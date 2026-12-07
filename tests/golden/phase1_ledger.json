@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.0",
+  "phase": 1,
+  "suite": "ledger_and_conservation",
+  "spec_ref": "docs/design/economy_v7.md §4.1, §4.2, §4.3, §4.5",
+  "initial_state": {
+    "money_scale": 100,
+    "accounts": [
+      {"type": "city", "id": "city_a", "initial_raw": 0},
+      {"type": "player", "id": "player_1", "initial_raw": 5000},
+      {"type": "trader", "id": "trader_1", "initial_raw": 1000}
+    ]
+  },
+  "operations": [
+    {
+      "id": "r1_resident_pay",
+      "round": 1,
+      "op": "transfer",
+      "category": "resident_payment",
+      "from": ["mars_pool", "MARS_POOL"],
+      "to": ["city", "city_a"],
+      "amount_raw": 2500,
+      "nature": "passive"
+    },
+    {
+      "id": "r1_city_wage_goes_negative",
+      "round": 1,
+      "op": "transfer",
+      "category": "wage",
+      "from": ["city", "city_a"],
+      "to": ["mars_pool", "MARS_POOL"],
+      "amount_raw": 4000,
+      "nature": "passive"
+    },
+    {
+      "id": "r1_rent_to_player",
+      "round": 1,
+      "op": "transfer",
+      "category": "rent",
+      "from": ["mars_pool", "MARS_POOL"],
+      "to": ["player", "player_1"],
+      "amount_raw": 600,
+      "nature": "passive"
+    },
+    {
+      "id": "r1_trader_buy_and_tax_atomic",
+      "round": 1,
+      "op": "transfer_atomic",
+      "entries": [
+        {
+          "category": "market_trade",
+          "from": ["trader", "trader_1"],
+          "to": ["city", "city_a"],
+          "amount_raw": 900,
+          "nature": "active"
+        },
+        {
+          "category": "trade_tax",
+          "from": ["trader", "trader_1"],
+          "to": ["city", "city_a"],
+          "amount_raw": 18,
+          "nature": "active"
+        }
+      ]
+    },
+    {
+      "id": "r1_trader_buy_rejected_insufficient",
+      "round": 1,
+      "op": "transfer_atomic",
+      "expect_error": "InsufficientFundsError",
+      "entries": [
+        {
+          "category": "market_trade",
+          "from": ["trader", "trader_1"],
+          "to": ["city", "city_a"],
+          "amount_raw": 100,
+          "nature": "active"
+        },
+        {
+          "category": "trade_tax",
+          "from": ["trader", "trader_1"],
+          "to": ["city", "city_a"],
+          "amount_raw": 2,
+          "nature": "active"
+        }
+      ]
+    },
+    {
+      "id": "r2_player_wage_passive_negative",
+      "round": 2,
+      "op": "transfer",
+      "category": "wage",
+      "from": ["player", "player_1"],
+      "to": ["mars_pool", "MARS_POOL"],
+      "amount_raw": 6000,
+      "nature": "passive"
+    },
+    {
+      "id": "r2_player_sell_to_city_while_in_debt",
+      "round": 2,
+      "op": "transfer_atomic",
+      "entries": [
+        {
+          "category": "market_trade",
+          "from": ["city", "city_a"],
+          "to": ["player", "player_1"],
+          "amount_raw": 1000,
+          "nature": "passive"
+        },
+        {
+          "category": "trade_tax",
+          "from": ["player", "player_1"],
+          "to": ["city", "city_a"],
+          "amount_raw": 20,
+          "nature": "passive"
+        }
+      ]
+    }
+  ],
+  "expected_result": {
+    "final_balances_raw": {
+      "city:city_a": -1562,
+      "mars_pool:MARS_POOL": 6900,
+      "player:player_1": 580,
+      "trader:trader_1": 82
+    },
+    "entry_count": 8,
+    "round_conservation": {
+      "1": {"wallet_net_raw": -900, "mars_pool_net_raw": 900, "imbalance_raw": 0},
+      "2": {"wallet_net_raw": -6000, "mars_pool_net_raw": 6000, "imbalance_raw": 0}
+    },
+    "cumulative_conservation": {
+      "wallet_net_raw": -6900,
+      "mars_pool_net_raw": 6900,
+      "imbalance_raw": 0
+    }
+  }
+}

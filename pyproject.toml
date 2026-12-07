@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-silver-sim"
+version = "0.1.0"
+description = "Headless reference implementation for Project-Silver economy_v7.md"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["silver_sim*", "config*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = ["src", "."]
+packages = ["silver_sim", "config", "tests"]
+warn_unreachable = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["pytest"]
+ignore_missing_imports = true

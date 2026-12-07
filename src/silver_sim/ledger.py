@@ -1,0 +1,351 @@
+"""錢包體系、火星池、分類帳與金錢守恆檢查器。
+
+規格依據：
+- docs/design/economy_v7.md §4.1（錢包與火星池、玩家／散商被動負債與主動餘額檢查）
+- docs/design/economy_v7.md §4.2（五大金錢流分類，不得有未分類轉移）
+- docs/design/economy_v7.md §4.5（所有錢包淨變動 + 火星池淨變動 = 0）
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from silver_sim.fixed_point import Money
+
+
+class AccountType(str, Enum):
+    """帳戶類型（對應 economy_v7.md §4.1）。"""
+
+    CITY = "city"
+    PLAYER = "player"
+    TRADER = "trader"
+    MARS_POOL = "mars_pool"
+
+
+@dataclass(frozen=True, order=True)
+class AccountId:
+    """具確定性排序的帳戶識別碼。"""
+
+    account_type: AccountType
+    entity_id: str
+
+    def __post_init__(self) -> None:
+        if not self.entity_id:
+            raise ValueError("AccountId.entity_id must be non-empty")
+
+
+MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
+
+
+class MoneyFlowCategory(str, Enum):
+    """economy_v7.md §4.2 定義的五大金錢流分類。"""
+
+    RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
+    WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
+    RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
+    MARKET_TRADE = "market_trade"  # 市場買賣：買方錢包 -> 賣方錢包
+    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 城市錢包
+
+
+class ExpenseNature(str, Enum):
+    """支出性質（對應 economy_v7.md §4.1）。"""
+
+    PASSIVE = "passive"  # 被動支出（如工資、賣出時扣稅）：玩家與散商允許變負
+    ACTIVE = "active"  # 主動支出（如向市場買貨及買入稅）：玩家與散商須餘額足夠
+
+
+class InvalidMoneyFlowError(ValueError):
+    """金錢流違反 economy_v7.md §4.2 分類或方向規則。"""
+
+
+class InsufficientFundsError(ValueError):
+    """玩家或散商進行主動支出時餘額不足。"""
+
+
+class ConservationViolationError(RuntimeError):
+    """違反 economy_v7.md §4.5 金錢守恆定律。"""
+
+
+@dataclass(frozen=True)
+class TransferSpec:
+    """單筆轉帳規格（供單筆或原子批次轉帳使用）。"""
+
+    category: MoneyFlowCategory
+    from_account: AccountId
+    to_account: AccountId
+    amount: Money
+    nature: ExpenseNature
+    memo: str = ""
+
+
+@dataclass(frozen=True)
+class LedgerEntry:
+    """不可變分類帳條目。"""
+
+    entry_id: int
+    round_index: int
+    category: MoneyFlowCategory
+    from_account: AccountId
+    to_account: AccountId
+    amount: Money
+    nature: ExpenseNature
+    memo: str
+
+
+@dataclass(frozen=True)
+class ConservationReport:
+    """從分類帳推算出的金錢守恆報告。"""
+
+    round_index: int | None
+    wallet_net_sum: Money
+    mars_pool_net: Money
+    imbalance: Money
+    entry_count: int
+    per_account_deltas: tuple[tuple[AccountId, Money], ...]
+
+
+_ALLOWED_FLOWS: dict[
+    MoneyFlowCategory, tuple[frozenset[AccountType], frozenset[AccountType]]
+] = {
+    MoneyFlowCategory.RESIDENT_PAYMENT: (
+        frozenset({AccountType.MARS_POOL}),
+        frozenset({AccountType.CITY}),
+    ),
+    MoneyFlowCategory.WAGE: (
+        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
+    MoneyFlowCategory.RENT: (
+        frozenset({AccountType.MARS_POOL}),
+        frozenset({AccountType.CITY, AccountType.PLAYER}),
+    ),
+    MoneyFlowCategory.MARKET_TRADE: (
+        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+    ),
+    MoneyFlowCategory.TRADE_TAX: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.CITY}),
+    ),
+}
+
+
+def _validate_flow_rule(spec: TransferSpec) -> None:
+    if not isinstance(spec.category, MoneyFlowCategory):
+        raise InvalidMoneyFlowError(
+            f"Unclassified transfer category: {spec.category!r}"
+        )
+    if spec.from_account == spec.to_account:
+        raise InvalidMoneyFlowError(
+            f"Self-transfer is not allowed: {spec.from_account}"
+        )
+    if spec.amount.raw <= 0:
+        raise InvalidMoneyFlowError(
+            f"Transfer amount must be positive, got raw={spec.amount.raw}"
+        )
+    allowed_from, allowed_to = _ALLOWED_FLOWS[spec.category]
+    if spec.from_account.account_type not in allowed_from:
+        raise InvalidMoneyFlowError(
+            f"Category {spec.category.value} does not allow sender type "
+            f"{spec.from_account.account_type.value}"
+        )
+    if spec.to_account.account_type not in allowed_to:
+        raise InvalidMoneyFlowError(
+            f"Category {spec.category.value} does not allow receiver type "
+            f"{spec.to_account.account_type.value}"
+        )
+
+
+class Ledger:
+    """集中式分類帳與錢包餘額管理。
+
+    所有金錢移動必須經由本類別記帳，確保每筆帳目皆屬 §4.2 五類之一，
+    且金錢守恆可隨時直接由分類帳推算驗證。
+    """
+
+    def __init__(self, money_scale: int) -> None:
+        if money_scale < 1:
+            raise ValueError(f"money_scale must be >= 1, got {money_scale}")
+        self._money_scale = money_scale
+        self._initial_balances: dict[AccountId, Money] = {}
+        self._balances: dict[AccountId, Money] = {}
+        self._entries: list[LedgerEntry] = []
+        self._next_entry_id = 1
+        # 自動註冊全世界唯一的火星池
+        self.register_account(MARS_POOL_ACCOUNT, Money.zero(money_scale))
+
+    @property
+    def money_scale(self) -> int:
+        return self._money_scale
+
+    @property
+    def entries(self) -> tuple[LedgerEntry, ...]:
+        return tuple(self._entries)
+
+    def register_account(
+        self, account_id: AccountId, initial_balance: Money | None = None
+    ) -> None:
+        """註冊錢包帳戶並設定期初餘額。"""
+        if account_id in self._balances:
+            raise ValueError(f"Account already registered: {account_id}")
+        if (
+            account_id.account_type is AccountType.MARS_POOL
+            and account_id != MARS_POOL_ACCOUNT
+        ):
+            raise ValueError("Only the single global MARS_POOL_ACCOUNT is allowed")
+        bal = (
+            Money.zero(self._money_scale)
+            if initial_balance is None
+            else initial_balance
+        )
+        if bal.scale != self._money_scale:
+            raise ValueError(
+                f"Initial balance scale {bal.scale} != ledger scale {self._money_scale}"
+            )
+        self._initial_balances[account_id] = bal
+        self._balances[account_id] = bal
+
+    def balance_of(self, account_id: AccountId) -> Money:
+        if account_id not in self._balances:
+            raise KeyError(f"Unregistered account: {account_id}")
+        return self._balances[account_id]
+
+    def list_accounts(self) -> tuple[AccountId, ...]:
+        """依 AccountId 確定性順序回傳所有已註冊帳戶。"""
+        return tuple(sorted(self._balances.keys()))
+
+    def transfer(self, round_index: int, spec: TransferSpec) -> LedgerEntry:
+        """執行單筆分類帳轉帳。"""
+        created = self.transfer_atomic(round_index, (spec,))
+        return created[0]
+
+    def transfer_atomic(
+        self, round_index: int, specs: tuple[TransferSpec, ...]
+    ) -> tuple[LedgerEntry, ...]:
+        """以原子方式驗證並提交一組轉帳（例如買入貨款＋買入貿易稅）。
+
+        若任一筆違反流向規則或玩家／散商主動支出餘額不足，整批拒絕且不改動任何狀態。
+        """
+        if round_index < 0:
+            raise ValueError(f"round_index must be >= 0, got {round_index}")
+        if not specs:
+            return ()
+
+        # 1. 驗證所有條目合法性、幣制精度與帳戶存在性
+        for spec in specs:
+            _validate_flow_rule(spec)
+            if spec.amount.scale != self._money_scale:
+                raise ValueError(
+                    f"Amount scale {spec.amount.scale} != ledger scale {self._money_scale}"
+                )
+            if spec.from_account not in self._balances:
+                raise KeyError(f"Unregistered sender account: {spec.from_account}")
+            if spec.to_account not in self._balances:
+                raise KeyError(f"Unregistered receiver account: {spec.to_account}")
+
+        # 2. 驗證玩家與散商的主動支出總額不超過其當前餘額
+        active_outflows: dict[AccountId, Money] = {}
+        for spec in specs:
+            if (
+                spec.nature is ExpenseNature.ACTIVE
+                and spec.from_account.account_type
+                in (AccountType.PLAYER, AccountType.TRADER)
+            ):
+                prev = active_outflows.get(
+                    spec.from_account, Money.zero(self._money_scale)
+                )
+                active_outflows[spec.from_account] = prev + spec.amount
+
+        for acct in sorted(active_outflows.keys()):
+            required = active_outflows[acct]
+            available = self._balances[acct]
+            if available < required:
+                raise InsufficientFundsError(
+                    f"Account {acct} has insufficient funds for active expense: "
+                    f"available_raw={available.raw}, required_raw={required.raw}"
+                )
+
+        # 3. 全部驗證通過後，正式入帳並更新餘額
+        committed: list[LedgerEntry] = []
+        for spec in specs:
+            entry = LedgerEntry(
+                entry_id=self._next_entry_id,
+                round_index=round_index,
+                category=spec.category,
+                from_account=spec.from_account,
+                to_account=spec.to_account,
+                amount=spec.amount,
+                nature=spec.nature,
+                memo=spec.memo,
+            )
+            self._next_entry_id += 1
+            self._entries.append(entry)
+            self._balances[spec.from_account] = (
+                self._balances[spec.from_account] - spec.amount
+            )
+            self._balances[spec.to_account] = (
+                self._balances[spec.to_account] + spec.amount
+            )
+            committed.append(entry)
+        return tuple(committed)
+
+    def verify_conservation(
+        self, round_index: int | None = None
+    ) -> ConservationReport:
+        """從分類帳推算並驗證金錢守恆：所有錢包淨變動 + 火星池淨變動 = 0。
+
+        Args:
+            round_index: 若指定則僅檢查該輪；若為 None 則檢查全期累計並額外核對
+                所有帳戶「期初餘額 + 分類帳累計淨變動 == 當前餘額」。
+        """
+        zero = Money.zero(self._money_scale)
+        deltas: dict[AccountId, Money] = {
+            acct: zero for acct in self.list_accounts()
+        }
+        matched_count = 0
+        for entry in self._entries:
+            if round_index is not None and entry.round_index != round_index:
+                continue
+            matched_count += 1
+            deltas[entry.from_account] = deltas[entry.from_account] - entry.amount
+            deltas[entry.to_account] = deltas[entry.to_account] + entry.amount
+
+        wallet_net_sum = zero
+        mars_pool_net = zero
+        sorted_pairs: list[tuple[AccountId, Money]] = []
+        for acct in sorted(deltas.keys()):
+            delta = deltas[acct]
+            sorted_pairs.append((acct, delta))
+            if acct.account_type is AccountType.MARS_POOL:
+                mars_pool_net = mars_pool_net + delta
+            else:
+                wallet_net_sum = wallet_net_sum + delta
+
+        imbalance = wallet_net_sum + mars_pool_net
+        if imbalance != zero:
+            raise ConservationViolationError(
+                f"Money conservation violated (round={round_index}): "
+                f"wallet_net={wallet_net_sum.raw}, mars_pool_net={mars_pool_net.raw}, "
+                f"imbalance={imbalance.raw}"
+            )
+
+        if round_index is None:
+            for acct in self.list_accounts():
+                expected_balance = self._initial_balances[acct] + deltas[acct]
+                actual_balance = self._balances[acct]
+                if expected_balance != actual_balance:
+                    raise ConservationViolationError(
+                        f"Account balance mismatch for {acct}: "
+                        f"expected_raw={expected_balance.raw}, "
+                        f"actual_raw={actual_balance.raw}"
+                    )
+
+        return ConservationReport(
+            round_index=round_index,
+            wallet_net_sum=wallet_net_sum,
+            mars_pool_net=mars_pool_net,
+            imbalance=imbalance,
+            entry_count=matched_count,
+            per_account_deltas=tuple(sorted_pairs),
+        )

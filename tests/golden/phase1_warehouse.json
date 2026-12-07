@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "phase": 1,
+  "suite": "warehouse_weighted_average_cost",
+  "spec_ref": "docs/design/economy_v7.md §2, §4.4",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000,
+    "warehouses": [
+      {"owner_type": "city", "city_id": "city_a", "owner_id": "city_a"},
+      {"owner_type": "player", "city_id": "city_a", "owner_id": "player_1"}
+    ]
+  },
+  "operations": [
+    {
+      "id": "cold_start_rice",
+      "warehouse": "city:city_a:city_a",
+      "op": "initialize_cold_start",
+      "good_id": "rice",
+      "qty_raw": 10000,
+      "base_price_raw": 500
+    },
+    {
+      "id": "city_buys_rice_no_tax",
+      "warehouse": "city:city_a:city_a",
+      "op": "deposit_with_total_cost",
+      "good_id": "rice",
+      "qty_raw": 10000,
+      "total_cost_raw": 7000
+    },
+    {
+      "id": "city_withdraw_preserves_avg",
+      "warehouse": "city:city_a:city_a",
+      "op": "withdraw",
+      "good_id": "rice",
+      "qty_raw": 5000
+    },
+    {
+      "id": "player_buys_rice_with_tax",
+      "warehouse": "player:city_a:player_1",
+      "op": "deposit_with_total_cost",
+      "good_id": "rice",
+      "qty_raw": 10000,
+      "total_cost_raw": 10200
+    },
+    {
+      "id": "player_partial_production_absorbs_full_wages",
+      "warehouse": "player:city_a:player_1",
+      "op": "deposit_production",
+      "good_id": "flour",
+      "output_qty_raw": 2000,
+      "material_cost_num": 30,
+      "material_cost_den": 1,
+      "wages_raw": 2000
+    },
+    {
+      "id": "player_halted_production_sunk_wages",
+      "warehouse": "player:city_a:player_1",
+      "op": "deposit_production",
+      "good_id": "flour",
+      "output_qty_raw": 0,
+      "material_cost_num": 0,
+      "material_cost_den": 1,
+      "wages_raw": 2000
+    }
+  ],
+  "expected_result": {
+    "withdraw_costs": {
+      "city_withdraw_preserves_avg": {"numerator": 30, "denominator": 1}
+    },
+    "final_slots": {
+      "city:city_a:city_a": {
+        "rice": {
+          "qty_raw": 15000,
+          "avg_unit_cost_num": 6,
+          "avg_unit_cost_den": 1
+        }
+      },
+      "player:city_a:player_1": {
+        "flour": {
+          "qty_raw": 2000,
+          "avg_unit_cost_num": 25,
+          "avg_unit_cost_den": 1
+        },
+        "rice": {
+          "qty_raw": 10000,
+          "avg_unit_cost_num": 51,
+          "avg_unit_cost_den": 5
+        }
+      }
+    }
+  }
+}

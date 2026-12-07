@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "phase": 1,
+  "suite": "fixed_point_rounding",
+  "spec_ref": "docs/design/economy_v7.md §3, §4.3",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000
+  },
+  "operations": [
+    {
+      "id": "op_city_receives_ceil",
+      "op": "money_from_fraction",
+      "numerator": 1001,
+      "denominator": 1000,
+      "rounding": "ceil"
+    },
+    {
+      "id": "op_city_pays_floor",
+      "op": "money_from_fraction",
+      "numerator": 1009,
+      "denominator": 1000,
+      "rounding": "floor"
+    },
+    {
+      "id": "op_tax_city_receives_split_single",
+      "op": "money_apply_rate",
+      "base_raw": 333,
+      "rate_num": 2,
+      "rate_den": 100,
+      "rounding": "ceil"
+    },
+    {
+      "id": "op_tax_city_receives_split_part1",
+      "op": "money_apply_rate",
+      "base_raw": 111,
+      "rate_num": 2,
+      "rate_den": 100,
+      "rounding": "ceil"
+    },
+    {
+      "id": "op_tax_city_receives_split_part2",
+      "op": "money_apply_rate",
+      "base_raw": 111,
+      "rate_num": 2,
+      "rate_den": 100,
+      "rounding": "ceil"
+    },
+    {
+      "id": "op_tax_city_receives_split_part3",
+      "op": "money_apply_rate",
+      "base_raw": 111,
+      "rate_num": 2,
+      "rate_den": 100,
+      "rounding": "ceil"
+    },
+    {
+      "id": "op_qty_floor",
+      "op": "qty_from_fraction_floor",
+      "numerator": 7,
+      "denominator": 3
+    }
+  ],
+  "expected_result": {
+    "results": {
+      "op_city_receives_ceil": 101,
+      "op_city_pays_floor": 100,
+      "op_tax_city_receives_split_single": 7,
+      "op_tax_city_receives_split_part1": 3,
+      "op_tax_city_receives_split_part2": 3,
+      "op_tax_city_receives_split_part3": 3,
+      "op_qty_floor": 2333
+    },
+    "invariants": {
+      "split_tax_sum_gte_single_tax": true
+    }
+  }
+}
