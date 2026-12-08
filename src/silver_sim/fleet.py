@@ -1,0 +1,1057 @@
+"""船型、船隊編制、船艙總成本貨帳、港口裝卸買賣與全世界貨物守恆。
+
+規格依據：
+- docs/design/economy_v8.md §3.1（靠港最低停泊約束、同 tick 進港先後排隊）
+- docs/design/economy_v8.md §3.2（全圖含在途船艙之全世界貨物守恆）
+- docs/design/economy_v8.md §4.2, §4.4（船員日薪、船艙總成本帳、倉船互搬與拆併隊免稅移轉）
+- docs/design/economy_v8.md §7.2（船隊最慢速、共用混裝貨艙、各貨佔艙係數）
+- docs/design/economy_v8.md §7.4（玩家停港手動四操作：市場買賣、倉船搬貨、出航、同港編組）
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import Enum
+from fractions import Fraction
+
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.ledger import AccountId, AccountType
+from silver_sim.market import CityMarket, TradeReceipt
+from silver_sim.sea_chart import SeaChart, VoyageState
+from silver_sim.warehouse import (
+    InsufficientStockError,
+    InventorySlot,
+    Warehouse,
+    WarehouseOwnerType,
+)
+
+
+class CargoCapacityExceededError(ValueError):
+    """裝入貨物後超過船隊總貨艙容量上限。"""
+
+
+class FleetNotDockedError(ValueError):
+    """船隊目前在海上航行中，無法執行須停港才可進行的操作。"""
+
+
+class FleetNotDockedAtPortError(ValueError):
+    """船隊未停泊於指定城市港口。"""
+
+
+class FleetOwnershipError(ValueError):
+    """船隊或倉庫擁有者身分或歸屬不符操作要求。"""
+
+
+class PortStayNotMetError(ValueError):
+    """船隊尚未滿足靠港最低停泊 tick 數約束，暫無法離港。"""
+
+
+class GlobalGoodsConservationError(RuntimeError):
+    """違反 economy_v8.md §3.2 全世界（含在途船艙）貨物守恆定律。"""
+
+
+@dataclass(frozen=True)
+class ShipTypeSpec:
+    """船型規格（所有數值集中管理於外部設定，嚴禁於規則內硬編碼）。"""
+
+    ship_type_id: str
+    speed_cells_per_tick: Fraction
+    cargo_capacity: Fraction
+    crew_wage_per_day: Fraction
+
+    def __post_init__(self) -> None:
+        if not self.ship_type_id:
+            raise ValueError("ShipTypeSpec.ship_type_id must be non-empty")
+        if self.speed_cells_per_tick <= 0:
+            raise ValueError(
+                f"speed_cells_per_tick must be > 0, got {self.speed_cells_per_tick}"
+            )
+        if self.cargo_capacity < 0:
+            raise ValueError(
+                f"cargo_capacity must be >= 0, got {self.cargo_capacity}"
+            )
+        if self.crew_wage_per_day < 0:
+            raise ValueError(
+                f"crew_wage_per_day must be >= 0, got {self.crew_wage_per_day}"
+            )
+
+
+@dataclass(frozen=True, order=True)
+class Ship:
+    """單艘船隻個體（隸屬於某一支船隊）。"""
+
+    ship_id: str
+    ship_type: ShipTypeSpec
+
+    def __post_init__(self) -> None:
+        if not self.ship_id:
+            raise ValueError("Ship.ship_id must be non-empty")
+
+
+def resolve_good_cargo_space(
+    good_id: str,
+    *,
+    per_good_spaces: Mapping[str, Fraction] | None,
+    default_space: Fraction,
+) -> Fraction:
+    """查詢單一貨物之單位佔艙空間係數，並驗證結果嚴格大於 0。"""
+    space = (
+        per_good_spaces[good_id]
+        if per_good_spaces is not None and good_id in per_good_spaces
+        else default_space
+    )
+    if space <= 0:
+        raise ValueError(
+            f"Cargo space per unit for {good_id!r} must be > 0, got {space}"
+        )
+    return space
+
+
+def _to_non_negative_money(value: Fraction | Money, money_scale: int) -> Money:
+    if isinstance(value, Money):
+        if value.scale != money_scale:
+            raise ValueError(
+                f"Money scale {value.scale} != cargo_hold money_scale {money_scale}"
+            )
+        if value.raw < 0:
+            raise ValueError(f"Cost must be >= 0, got raw={value.raw}")
+        return value
+    if isinstance(value, Fraction):
+        if value < 0:
+            raise ValueError(f"Cost must be >= 0, got {value}")
+        return Money.from_fraction(
+            value, money_scale, rounding=MoneyRounding.CITY_PAYS
+        )
+    raise TypeError(f"Cost must be Fraction or Money, got {type(value).__name__}")
+
+
+@dataclass(frozen=True)
+class CargoLotAge:
+    """單一貨物在船艙內之貨齡紀錄（供 7A 漸進讓價與強制斬倉追蹤使用）。"""
+
+    hops_held: int
+    first_loaded_tick: int
+
+    def __post_init__(self) -> None:
+        if self.hops_held < 0:
+            raise ValueError(f"hops_held must be >= 0, got {self.hops_held}")
+        if self.first_loaded_tick < 0:
+            raise ValueError(
+                f"first_loaded_tick must be >= 0, got {self.first_loaded_tick}"
+            )
+
+
+class CargoHold:
+    """船隊共用混裝貨艙（採與倉庫一致之總成本記帳與出庫歸零規則）。"""
+
+    def __init__(self, *, qty_scale: int, money_scale: int) -> None:
+        if qty_scale < 1:
+            raise ValueError(f"qty_scale must be >= 1, got {qty_scale}")
+        if money_scale < 1:
+            raise ValueError(f"money_scale must be >= 1, got {money_scale}")
+        self._qty_scale = qty_scale
+        self._money_scale = money_scale
+        self._slots: dict[str, InventorySlot] = {}
+        self._lot_ages: dict[str, CargoLotAge] = {}
+
+    @property
+    def qty_scale(self) -> int:
+        return self._qty_scale
+
+    @property
+    def money_scale(self) -> int:
+        return self._money_scale
+
+    def _validate_qty(self, quantity: Quantity) -> None:
+        if not isinstance(quantity, Quantity):
+            raise TypeError(f"Expected Quantity, got {type(quantity).__name__}")
+        if quantity.scale != self._qty_scale:
+            raise ValueError(
+                f"Quantity scale {quantity.scale} != cargo_hold qty_scale {self._qty_scale}"
+            )
+
+    def quantity_of(self, good_id: str) -> Quantity:
+        slot = self._slots.get(good_id)
+        if slot is None:
+            return Quantity.zero(self._qty_scale)
+        return slot.quantity
+
+    def total_cost_of(self, good_id: str) -> Money:
+        slot = self._slots.get(good_id)
+        if slot is None or slot.quantity.raw == 0:
+            return Money.zero(self._money_scale)
+        return slot.total_cost
+
+    def avg_unit_cost_of(self, good_id: str) -> Fraction:
+        return self.slot_of(good_id).avg_unit_cost
+
+    def slot_of(self, good_id: str) -> InventorySlot:
+        return InventorySlot(
+            good_id=good_id,
+            quantity=self.quantity_of(good_id),
+            total_cost=self.total_cost_of(good_id),
+        )
+
+    def list_goods(self) -> tuple[str, ...]:
+        """依 good_id 字典序回傳目前有紀錄（含曾持有）之貨物 ID。"""
+        return tuple(sorted(self._slots.keys()))
+
+    def list_active_goods(self) -> tuple[str, ...]:
+        """依 good_id 字典序回傳目前貨量 > 0 之貨物 ID。"""
+        return tuple(
+            sorted(gid for gid, slot in self._slots.items() if slot.quantity.raw > 0)
+        )
+
+    def lot_age_of(self, good_id: str) -> CargoLotAge | None:
+        return self._lot_ages.get(good_id)
+
+    def used_cargo_space(
+        self,
+        *,
+        per_good_spaces: Mapping[str, Fraction] | None = None,
+        default_space: Fraction,
+    ) -> Fraction:
+        """依各貨單位佔艙係數計算目前總已佔用艙位。"""
+        total = Fraction(0)
+        for gid in self.list_active_goods():
+            qty = self.quantity_of(gid)
+            space = resolve_good_cargo_space(
+                gid,
+                per_good_spaces=per_good_spaces,
+                default_space=default_space,
+            )
+            total += qty.to_fraction() * space
+        return total
+
+    def deposit_with_total_cost(
+        self,
+        good_id: str,
+        quantity: Quantity,
+        total_cost: Fraction | Money,
+        *,
+        loaded_tick: int = 0,
+        source_lot_age: CargoLotAge | None = None,
+    ) -> InventorySlot:
+        """累加總成本入艙；若原未清倉即再裝入同貨，保留較舊貨齡以防無限重置。"""
+        self._validate_qty(quantity)
+        if quantity.raw <= 0:
+            raise ValueError(f"Deposit quantity must be > 0, got raw={quantity.raw}")
+        if loaded_tick < 0:
+            raise ValueError(f"loaded_tick must be >= 0, got {loaded_tick}")
+        added_cost = _to_non_negative_money(total_cost, self._money_scale)
+
+        old_qty = self.quantity_of(good_id)
+        old_total_cost = self.total_cost_of(good_id)
+        new_qty = old_qty + quantity
+        new_total_cost = old_total_cost + added_cost
+
+        incoming_age = (
+            source_lot_age
+            if source_lot_age is not None
+            else CargoLotAge(hops_held=0, first_loaded_tick=loaded_tick)
+        )
+        if old_qty.raw == 0:
+            self._lot_ages[good_id] = incoming_age
+        else:
+            prev_age = self._lot_ages[good_id]
+            self._lot_ages[good_id] = CargoLotAge(
+                hops_held=max(prev_age.hops_held, incoming_age.hops_held),
+                first_loaded_tick=min(
+                    prev_age.first_loaded_tick, incoming_age.first_loaded_tick
+                ),
+            )
+
+        slot = InventorySlot(
+            good_id=good_id,
+            quantity=new_qty,
+            total_cost=new_total_cost,
+        )
+        self._slots[good_id] = slot
+        return slot
+
+    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
+        """出艙並按 §4.4 向下取整規則扣減總成本（歸零時總成本與貨齡強制歸零）。"""
+        self._validate_qty(quantity)
+        if quantity.raw < 0:
+            raise ValueError(
+                f"Withdraw quantity must be >= 0, got raw={quantity.raw}"
+            )
+        if quantity.raw == 0:
+            return Money.zero(self._money_scale)
+
+        current_qty = self.quantity_of(good_id)
+        if quantity > current_qty:
+            raise InsufficientStockError(
+                f"CargoHold has insufficient stock of {good_id!r}: "
+                f"available_raw={current_qty.raw}, requested_raw={quantity.raw}"
+            )
+
+        current_total_cost = self.total_cost_of(good_id)
+        remaining_qty = current_qty - quantity
+
+        if remaining_qty.raw == 0:
+            withdrawn_cost = current_total_cost
+            remaining_total_cost = Money.zero(self._money_scale)
+            self._lot_ages.pop(good_id, None)
+        else:
+            withdrawn_raw = (current_total_cost.raw * quantity.raw) // current_qty.raw
+            withdrawn_cost = Money(raw=withdrawn_raw, scale=self._money_scale)
+            remaining_total_cost = current_total_cost - withdrawn_cost
+
+        self._slots[good_id] = InventorySlot(
+            good_id=good_id,
+            quantity=remaining_qty,
+            total_cost=remaining_total_cost,
+        )
+        return withdrawn_cost
+
+    def increment_all_hops(self) -> None:
+        """船隊靠港時，為所有仍在船上之貨物跳港站數加 1。"""
+        for gid in self.list_active_goods():
+            age = self._lot_ages[gid]
+            self._lot_ages[gid] = CargoLotAge(
+                hops_held=age.hops_held + 1,
+                first_loaded_tick=age.first_loaded_tick,
+            )
+
+
+class FleetStatus(str, Enum):
+    """船隊航行狀態。"""
+
+    DOCKED = "docked"
+    SAILING = "sailing"
+
+
+class Fleet:
+    """海上船隊實體（可由 1 艘或多艘船組成，具統一航速與共用混裝總貨艙）。"""
+
+    def __init__(
+        self,
+        *,
+        fleet_id: str,
+        owner_account: AccountId,
+        ships: tuple[Ship, ...],
+        port_id: str,
+        qty_scale: int,
+        money_scale: int,
+        arrived_tick: int = 0,
+    ) -> None:
+        if not fleet_id:
+            raise ValueError("fleet_id must be non-empty")
+        if owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            raise FleetOwnershipError(
+                f"Fleet owner must be PLAYER or TRADER, got {owner_account.account_type.value}"
+            )
+        if not ships:
+            raise ValueError("Fleet must contain at least one ship")
+        if not port_id:
+            raise ValueError("Initial port_id must be non-empty")
+        if arrived_tick < 0:
+            raise ValueError(f"arrived_tick must be >= 0, got {arrived_tick}")
+
+        seen_ship_ids: set[str] = set()
+        for ship in ships:
+            if ship.ship_id in seen_ship_ids:
+                raise ValueError(f"Duplicate ship_id in fleet: {ship.ship_id!r}")
+            seen_ship_ids.add(ship.ship_id)
+
+        self._fleet_id = fleet_id
+        self._owner_account = owner_account
+        self._ships: tuple[Ship, ...] = tuple(sorted(ships, key=lambda s: s.ship_id))
+        self._status = FleetStatus.DOCKED
+        self._current_port_id: str | None = port_id
+        self._arrived_tick = arrived_tick
+        self._voyage: VoyageState | None = None
+        self._cargo_hold = CargoHold(qty_scale=qty_scale, money_scale=money_scale)
+
+    @property
+    def fleet_id(self) -> str:
+        return self._fleet_id
+
+    @property
+    def owner_account(self) -> AccountId:
+        return self._owner_account
+
+    @property
+    def ships(self) -> tuple[Ship, ...]:
+        return self._ships
+
+    @property
+    def status(self) -> FleetStatus:
+        return self._status
+
+    @property
+    def current_port_id(self) -> str | None:
+        return self._current_port_id
+
+    @property
+    def arrived_tick(self) -> int:
+        return self._arrived_tick
+
+    @property
+    def voyage(self) -> VoyageState | None:
+        return self._voyage
+
+    @property
+    def cargo_hold(self) -> CargoHold:
+        return self._cargo_hold
+
+    @property
+    def speed_cells_per_tick(self) -> Fraction:
+        """船隊航速取決於隊內最慢的那艘船（economy_v8.md §7.2）。"""
+        return min(s.ship_type.speed_cells_per_tick for s in self._ships)
+
+    @property
+    def total_cargo_capacity(self) -> Fraction:
+        """船隊共用總貨艙容量等於隊內各船容量加總（economy_v8.md §7.2）。"""
+        return sum((s.ship_type.cargo_capacity for s in self._ships), Fraction(0))
+
+    @property
+    def crew_wage_per_day(self) -> Fraction:
+        """船隊每日船員薪資總額（economy_v8.md §4.2）。"""
+        return sum((s.ship_type.crew_wage_per_day for s in self._ships), Fraction(0))
+
+    @property
+    def docked_sort_key(self) -> tuple[int, str]:
+        """同 tick 同港排隊固定順序：依進港先後，同 tick 依船隊編號字典序（§3.1）。"""
+        return (self._arrived_tick, self._fleet_id)
+
+    def remaining_cargo_space(
+        self,
+        *,
+        per_good_spaces: Mapping[str, Fraction] | None = None,
+        default_space: Fraction,
+    ) -> Fraction:
+        used = self._cargo_hold.used_cargo_space(
+            per_good_spaces=per_good_spaces,
+            default_space=default_space,
+        )
+        return self.total_cargo_capacity - used
+
+    def ensure_can_load(
+        self,
+        good_id: str,
+        quantity: Quantity,
+        *,
+        per_good_spaces: Mapping[str, Fraction] | None = None,
+        default_space: Fraction,
+    ) -> None:
+        if quantity.raw <= 0:
+            raise ValueError(f"Load quantity must be > 0, got raw={quantity.raw}")
+        unit_space = resolve_good_cargo_space(
+            good_id,
+            per_good_spaces=per_good_spaces,
+            default_space=default_space,
+        )
+        needed = quantity.to_fraction() * unit_space
+        remaining = self.remaining_cargo_space(
+            per_good_spaces=per_good_spaces,
+            default_space=default_space,
+        )
+        if needed > remaining:
+            raise CargoCapacityExceededError(
+                f"Fleet {self._fleet_id!r} cargo capacity exceeded loading {good_id!r}: "
+                f"needed_space={needed}, remaining_space={remaining}"
+            )
+
+    def replace_ships(self, new_ships: tuple[Ship, ...]) -> None:
+        if not new_ships:
+            raise ValueError("Fleet must keep at least one ship")
+        seen: set[str] = set()
+        for ship in new_ships:
+            if ship.ship_id in seen:
+                raise ValueError(f"Duplicate ship_id in fleet: {ship.ship_id!r}")
+            seen.add(ship.ship_id)
+        self._ships = tuple(sorted(new_ships, key=lambda s: s.ship_id))
+
+    def start_voyage(self, voyage: VoyageState) -> None:
+        if self._status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Fleet {self._fleet_id!r} is already sailing"
+            )
+        if self._current_port_id != voyage.route.origin_port_id:
+            raise FleetNotDockedAtPortError(
+                f"Fleet {self._fleet_id!r} is at {self._current_port_id!r}, "
+                f"cannot depart from {voyage.route.origin_port_id!r}"
+            )
+        self._status = FleetStatus.SAILING
+        self._current_port_id = None
+        self._voyage = voyage
+
+    def advance_voyage_tick(
+        self, *, current_tick: int, min_voyage_ticks: int
+    ) -> bool:
+        """若船隊正在海上航行，推進 1 tick 並回傳是否於本 tick 靠港。"""
+        if self._status is not FleetStatus.SAILING or self._voyage is None:
+            return False
+        next_voyage, arrived = self._voyage.advance_one_tick(
+            min_voyage_ticks=min_voyage_ticks
+        )
+        if arrived:
+            dest_port = self._voyage.route.destination_port_id
+            self._status = FleetStatus.DOCKED
+            self._current_port_id = dest_port
+            self._arrived_tick = current_tick
+            self._voyage = None
+            return True
+        self._voyage = next_voyage
+        return False
+
+
+def _ensure_docked_at_port(fleet: Fleet, port_id: str) -> None:
+    if fleet.status is not FleetStatus.DOCKED:
+        raise FleetNotDockedError(
+            f"Fleet {fleet.fleet_id!r} is sailing and cannot act at port {port_id!r}"
+        )
+    if fleet.current_port_id != port_id:
+        raise FleetNotDockedAtPortError(
+            f"Fleet {fleet.fleet_id!r} is docked at {fleet.current_port_id!r}, "
+            f"not at {port_id!r}"
+        )
+
+
+def fleet_buy_from_market(
+    *,
+    fleet: Fleet,
+    market: CityMarket,
+    round_index: int,
+    current_tick: int,
+    good_id: str,
+    quantity: Quantity,
+    per_good_spaces: Mapping[str, Fraction] | None = None,
+    default_good_cargo_space: Fraction,
+) -> TradeReceipt:
+    """停港船隊向城市市場買貨上船（含 2% 貿易稅進船艙總成本）。"""
+    _ensure_docked_at_port(fleet, market.city_id)
+    if quantity.scale != fleet.cargo_hold.qty_scale:
+        raise ValueError(
+            f"Quantity scale {quantity.scale} != fleet qty_scale {fleet.cargo_hold.qty_scale}"
+        )
+    fleet.ensure_can_load(
+        good_id,
+        quantity,
+        per_good_spaces=per_good_spaces,
+        default_space=default_good_cargo_space,
+    )
+    receipt = market.buy_from_city(
+        round_index=round_index,
+        buyer_account=fleet.owner_account,
+        good_id=good_id,
+        quantity=quantity,
+        buyer_warehouse=None,
+    )
+    total_cost_with_tax = receipt.quote.trade_amount + receipt.quote.tax_amount
+    fleet.cargo_hold.deposit_with_total_cost(
+        good_id,
+        quantity,
+        total_cost_with_tax,
+        loaded_tick=current_tick,
+    )
+    return receipt
+
+
+def fleet_sell_to_market(
+    *,
+    fleet: Fleet,
+    market: CityMarket,
+    round_index: int,
+    good_id: str,
+    quantity: Quantity,
+) -> TradeReceipt:
+    """停港船隊將船艙貨物賣給城市市場（賣出金額扣稅後進業主錢包，船艙扣減對應成本）。"""
+    _ensure_docked_at_port(fleet, market.city_id)
+    if quantity.scale != fleet.cargo_hold.qty_scale:
+        raise ValueError(
+            f"Quantity scale {quantity.scale} != fleet qty_scale {fleet.cargo_hold.qty_scale}"
+        )
+    if quantity.raw <= 0:
+        raise ValueError(f"Sell quantity must be > 0, got raw={quantity.raw}")
+    available = fleet.cargo_hold.quantity_of(good_id)
+    if quantity > available:
+        raise InsufficientStockError(
+            f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r} to sell: "
+            f"available_raw={available.raw}, requested_raw={quantity.raw}"
+        )
+    receipt = market.sell_to_city(
+        round_index=round_index,
+        seller_account=fleet.owner_account,
+        good_id=good_id,
+        quantity=quantity,
+        seller_warehouse=None,
+    )
+    fleet.cargo_hold.withdraw(good_id, quantity)
+    return receipt
+
+
+def _validate_player_warehouse_transfer(fleet: Fleet, warehouse: Warehouse) -> None:
+    wid = warehouse.warehouse_id
+    _ensure_docked_at_port(fleet, wid.city_id)
+    if fleet.owner_account.account_type is not AccountType.PLAYER:
+        raise FleetOwnershipError(
+            f"Only PLAYER fleets can transfer with player warehouses, "
+            f"got {fleet.owner_account}"
+        )
+    if wid.owner_type is not WarehouseOwnerType.PLAYER:
+        raise FleetOwnershipError(
+            f"Cannot transfer directly with non-player warehouse {wid}"
+        )
+    if wid.owner_id != fleet.owner_account.entity_id:
+        raise FleetOwnershipError(
+            f"Warehouse owner {wid.owner_id!r} != fleet owner "
+            f"{fleet.owner_account.entity_id!r}"
+        )
+    if warehouse.qty_scale != fleet.cargo_hold.qty_scale:
+        raise ValueError("Warehouse and fleet qty_scale mismatch")
+    if warehouse.money_scale != fleet.cargo_hold.money_scale:
+        raise ValueError("Warehouse and fleet money_scale mismatch")
+
+
+def transfer_warehouse_to_fleet(
+    *,
+    fleet: Fleet,
+    warehouse: Warehouse,
+    current_tick: int,
+    good_id: str,
+    quantity: Quantity,
+    per_good_spaces: Mapping[str, Fraction] | None = None,
+    default_good_cargo_space: Fraction,
+) -> Money:
+    """從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、無現金流、照原均價移轉總成本）。"""
+    _validate_player_warehouse_transfer(fleet, warehouse)
+    if quantity.scale != warehouse.qty_scale:
+        raise ValueError(
+            f"Quantity scale {quantity.scale} != warehouse qty_scale {warehouse.qty_scale}"
+        )
+    if quantity.raw <= 0:
+        raise ValueError(f"Transfer quantity must be > 0, got raw={quantity.raw}")
+    available = warehouse.quantity_of(good_id)
+    if quantity > available:
+        raise InsufficientStockError(
+            f"Warehouse {warehouse.warehouse_id} has insufficient {good_id!r}: "
+            f"available_raw={available.raw}, requested_raw={quantity.raw}"
+        )
+    fleet.ensure_can_load(
+        good_id,
+        quantity,
+        per_good_spaces=per_good_spaces,
+        default_space=default_good_cargo_space,
+    )
+    moved_cost = warehouse.withdraw(good_id, quantity)
+    fleet.cargo_hold.deposit_with_total_cost(
+        good_id,
+        quantity,
+        moved_cost,
+        loaded_tick=current_tick,
+    )
+    return moved_cost
+
+
+def transfer_fleet_to_warehouse(
+    *,
+    fleet: Fleet,
+    warehouse: Warehouse,
+    good_id: str,
+    quantity: Quantity,
+) -> Money:
+    """將停港船隊貨物卸入玩家本地邏輯倉庫（免稅、無現金流、照原均價移轉總成本）。"""
+    _validate_player_warehouse_transfer(fleet, warehouse)
+    if quantity.scale != fleet.cargo_hold.qty_scale:
+        raise ValueError(
+            f"Quantity scale {quantity.scale} != fleet qty_scale {fleet.cargo_hold.qty_scale}"
+        )
+    if quantity.raw <= 0:
+        raise ValueError(f"Transfer quantity must be > 0, got raw={quantity.raw}")
+    available = fleet.cargo_hold.quantity_of(good_id)
+    if quantity > available:
+        raise InsufficientStockError(
+            f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r}: "
+            f"available_raw={available.raw}, requested_raw={quantity.raw}"
+        )
+    moved_cost = fleet.cargo_hold.withdraw(good_id, quantity)
+    warehouse.deposit_with_total_cost(good_id, quantity, moved_cost)
+    return moved_cost
+
+
+class FleetRegistry:
+    """管理全海圖船隊、船隻唯一性、同港拆併編組與出航調度。"""
+
+    def __init__(self, *, qty_scale: int, money_scale: int) -> None:
+        if qty_scale < 1:
+            raise ValueError(f"qty_scale must be >= 1, got {qty_scale}")
+        if money_scale < 1:
+            raise ValueError(f"money_scale must be >= 1, got {money_scale}")
+        self._qty_scale = qty_scale
+        self._money_scale = money_scale
+        self._fleets: dict[str, Fleet] = {}
+        self._ship_ids: set[str] = set()
+
+    @property
+    def qty_scale(self) -> int:
+        return self._qty_scale
+
+    @property
+    def money_scale(self) -> int:
+        return self._money_scale
+
+    def create_fleet(
+        self,
+        fleet_id: str,
+        *,
+        owner_account: AccountId,
+        port_id: str,
+        ships: tuple[Ship, ...],
+        sea_chart: SeaChart,
+        arrived_tick: int = 0,
+    ) -> Fleet:
+        if fleet_id in self._fleets:
+            raise ValueError(f"Fleet already registered: {fleet_id!r}")
+        if not sea_chart.is_port(port_id):
+            raise ValueError(f"Unknown or non-port node: {port_id!r}")
+        for ship in ships:
+            if ship.ship_id in self._ship_ids:
+                raise ValueError(
+                    f"Ship {ship.ship_id!r} is already assigned to a fleet"
+                )
+        fleet = Fleet(
+            fleet_id=fleet_id,
+            owner_account=owner_account,
+            ships=ships,
+            port_id=port_id,
+            qty_scale=self._qty_scale,
+            money_scale=self._money_scale,
+            arrived_tick=arrived_tick,
+        )
+        self._fleets[fleet_id] = fleet
+        for ship in ships:
+            self._ship_ids.add(ship.ship_id)
+        return fleet
+
+    def get_fleet(self, fleet_id: str) -> Fleet:
+        if fleet_id not in self._fleets:
+            raise KeyError(f"Fleet not found: {fleet_id!r}")
+        return self._fleets[fleet_id]
+
+    def list_fleet_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._fleets.keys()))
+
+    def list_fleets(self) -> tuple[Fleet, ...]:
+        return tuple(self._fleets[fid] for fid in sorted(self._fleets.keys()))
+
+    def docked_fleets_at_port(self, port_id: str) -> tuple[Fleet, ...]:
+        """回傳目前停泊於指定港口之所有船隊（依進港先後、同 tick 依船隊編號排序）。"""
+        docked = [
+            fl
+            for fl in self._fleets.values()
+            if fl.status is FleetStatus.DOCKED and fl.current_port_id == port_id
+        ]
+        return tuple(sorted(docked, key=lambda fl: fl.docked_sort_key))
+
+    def merge_fleets(
+        self,
+        *,
+        target_fleet_id: str,
+        source_fleet_id: str,
+    ) -> Fleet:
+        """同港合併兩支同業主停泊船隊（無損合併船隻、貨量、總成本與較舊貨齡）。"""
+        if target_fleet_id == source_fleet_id:
+            raise ValueError("Cannot merge a fleet into itself")
+        target = self.get_fleet(target_fleet_id)
+        source = self.get_fleet(source_fleet_id)
+        if target.status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Target fleet {target_fleet_id!r} must be docked to merge"
+            )
+        if source.status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Source fleet {source_fleet_id!r} must be docked to merge"
+            )
+        if target.owner_account != source.owner_account:
+            raise FleetOwnershipError(
+                f"Cannot merge fleets of different owners: "
+                f"{target.owner_account} vs {source.owner_account}"
+            )
+        if target.current_port_id != source.current_port_id:
+            raise FleetNotDockedAtPortError(
+                f"Cannot merge fleets at different ports: "
+                f"{target.current_port_id!r} vs {source.current_port_id!r}"
+            )
+
+        target.replace_ships(target.ships + source.ships)
+        for gid in source.cargo_hold.list_active_goods():
+            qty = source.cargo_hold.quantity_of(gid)
+            lot_age = source.cargo_hold.lot_age_of(gid)
+            cost = source.cargo_hold.withdraw(gid, qty)
+            target.cargo_hold.deposit_with_total_cost(
+                gid,
+                qty,
+                cost,
+                source_lot_age=lot_age,
+            )
+
+        del self._fleets[source_fleet_id]
+        return target
+
+    def split_fleet(
+        self,
+        *,
+        source_fleet_id: str,
+        new_fleet_id: str,
+        moved_ship_ids: tuple[str, ...],
+        cargo_transfers: Mapping[str, Quantity] | None = None,
+        per_good_spaces: Mapping[str, Fraction] | None = None,
+        default_good_cargo_space: Fraction,
+    ) -> tuple[Fleet, Fleet]:
+        """同港將一支停泊船隊拆分為兩支（原子預檢雙方容量與貨量，無損移轉成本與貨齡）。"""
+        if not new_fleet_id:
+            raise ValueError("new_fleet_id must be non-empty")
+        if new_fleet_id in self._fleets:
+            raise ValueError(f"Fleet already registered: {new_fleet_id!r}")
+        source = self.get_fleet(source_fleet_id)
+        if source.status is not FleetStatus.DOCKED or source.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {source_fleet_id!r} must be docked to split"
+            )
+        if not moved_ship_ids:
+            raise ValueError("moved_ship_ids must be non-empty")
+        moved_set = set(moved_ship_ids)
+        if len(moved_set) != len(moved_ship_ids):
+            raise ValueError("moved_ship_ids contains duplicate ship IDs")
+
+        source_ship_map = {s.ship_id: s for s in source.ships}
+        for sid in moved_ship_ids:
+            if sid not in source_ship_map:
+                raise KeyError(
+                    f"Ship {sid!r} is not in source fleet {source_fleet_id!r}"
+                )
+        if len(moved_set) >= len(source.ships):
+            raise ValueError(
+                "split_fleet must leave at least one ship in source fleet"
+            )
+
+        moved_ships = tuple(s for s in source.ships if s.ship_id in moved_set)
+        kept_ships = tuple(s for s in source.ships if s.ship_id not in moved_set)
+
+        transfers_clean: list[tuple[str, Quantity]] = []
+        if cargo_transfers is not None:
+            for gid in sorted(cargo_transfers.keys()):
+                qty = cargo_transfers[gid]
+                if qty.scale != self._qty_scale:
+                    raise ValueError(
+                        f"Transfer qty scale {qty.scale} != {self._qty_scale}"
+                    )
+                if qty.raw < 0:
+                    raise ValueError(f"Transfer qty must be >= 0, got raw={qty.raw}")
+                if qty.raw == 0:
+                    continue
+                avail = source.cargo_hold.quantity_of(gid)
+                if qty > avail:
+                    raise InsufficientStockError(
+                        f"Source fleet {source_fleet_id!r} has insufficient {gid!r}: "
+                        f"available_raw={avail.raw}, requested_raw={qty.raw}"
+                    )
+                transfers_clean.append((gid, qty))
+
+        transfer_map = dict(transfers_clean)
+        kept_cap = sum((s.ship_type.cargo_capacity for s in kept_ships), Fraction(0))
+        moved_cap = sum((s.ship_type.cargo_capacity for s in moved_ships), Fraction(0))
+
+        kept_used = Fraction(0)
+        moved_used = Fraction(0)
+        for gid in source.cargo_hold.list_active_goods():
+            space = resolve_good_cargo_space(
+                gid,
+                per_good_spaces=per_good_spaces,
+                default_space=default_good_cargo_space,
+            )
+            orig_qty = source.cargo_hold.quantity_of(gid)
+            move_qty = transfer_map.get(gid, Quantity.zero(self._qty_scale))
+            keep_qty = orig_qty - move_qty
+            kept_used += keep_qty.to_fraction() * space
+            moved_used += move_qty.to_fraction() * space
+
+        if kept_used > kept_cap:
+            raise CargoCapacityExceededError(
+                f"Remaining ships in {source_fleet_id!r} would exceed capacity: "
+                f"used={kept_used}, cap={kept_cap}"
+            )
+        if moved_used > moved_cap:
+            raise CargoCapacityExceededError(
+                f"Split ships in {new_fleet_id!r} would exceed capacity: "
+                f"used={moved_used}, cap={moved_cap}"
+            )
+
+        # 原子驗證通過：正式建立新船隊並移轉船隻、貨量、成本與貨齡
+        new_fleet = Fleet(
+            fleet_id=new_fleet_id,
+            owner_account=source.owner_account,
+            ships=moved_ships,
+            port_id=source.current_port_id,
+            qty_scale=self._qty_scale,
+            money_scale=self._money_scale,
+            arrived_tick=source.arrived_tick,
+        )
+        source.replace_ships(kept_ships)
+        for gid, move_qty in transfers_clean:
+            orig_age = source.cargo_hold.lot_age_of(gid)
+            moved_cost = source.cargo_hold.withdraw(gid, move_qty)
+            new_fleet.cargo_hold.deposit_with_total_cost(
+                gid,
+                move_qty,
+                moved_cost,
+                source_lot_age=orig_age,
+            )
+
+        self._fleets[new_fleet_id] = new_fleet
+        return source, new_fleet
+
+    def depart_fleet(
+        self,
+        *,
+        fleet_id: str,
+        destination_port_id: str,
+        sea_chart: SeaChart,
+        current_tick: int,
+        port_min_stay_ticks: int,
+        min_voyage_ticks: int,
+    ) -> VoyageState:
+        """檢驗停泊約束與最短航路後，下令停港船隊起航（下個 tick 起推進航程）。"""
+        if port_min_stay_ticks < 0:
+            raise ValueError(
+                f"port_min_stay_ticks must be >= 0, got {port_min_stay_ticks}"
+            )
+        fleet = self.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is not docked and cannot depart"
+            )
+        stay_elapsed = current_tick - fleet.arrived_tick
+        if stay_elapsed < port_min_stay_ticks:
+            raise PortStayNotMetError(
+                f"Fleet {fleet_id!r} stayed {stay_elapsed} ticks at {fleet.current_port_id!r}, "
+                f"minimum required is {port_min_stay_ticks}"
+            )
+
+        route = sea_chart.shortest_route(fleet.current_port_id, destination_port_id)
+        voyage = VoyageState.start(
+            route,
+            departed_tick=current_tick,
+            speed_cells_per_tick=fleet.speed_cells_per_tick,
+            min_voyage_ticks=min_voyage_ticks,
+        )
+        fleet.start_voyage(voyage)
+        return voyage
+
+
+@dataclass(frozen=True)
+class GlobalGoodsConservationRecord:
+    """單種貨物之全世界（全圖倉庫＋在港與在途船艙）守恆紀錄。"""
+
+    good_id: str
+    before_total: Quantity
+    produced: Quantity
+    resident_consumed: Quantity
+    workshop_consumed: Quantity
+    expected_after: Quantity
+    actual_after: Quantity
+    imbalance: Quantity
+
+
+@dataclass(frozen=True)
+class GlobalGoodsConservationReport:
+    """全海圖所有貨物之全世界守恆驗算報告。"""
+
+    records: tuple[GlobalGoodsConservationRecord, ...]
+
+
+def snapshot_global_goods(
+    *,
+    warehouses: Iterable[Warehouse],
+    fleets: Iterable[Fleet],
+    qty_scale: int,
+) -> dict[str, Quantity]:
+    """彙總全海圖所有城市倉庫、玩家邏輯倉庫與所有船隊（停港及在途）之貨物總量。"""
+    if qty_scale < 1:
+        raise ValueError(f"qty_scale must be >= 1, got {qty_scale}")
+    totals: dict[str, int] = {}
+
+    for wh in warehouses:
+        if wh.qty_scale != qty_scale:
+            raise ValueError(
+                f"Warehouse {wh.warehouse_id} qty_scale {wh.qty_scale} != {qty_scale}"
+            )
+        for gid in wh.list_goods():
+            raw = wh.quantity_of(gid).raw
+            if raw > 0:
+                totals[gid] = totals.get(gid, 0) + raw
+
+    for fl in fleets:
+        if fl.cargo_hold.qty_scale != qty_scale:
+            raise ValueError(
+                f"Fleet {fl.fleet_id!r} qty_scale {fl.cargo_hold.qty_scale} != {qty_scale}"
+            )
+        for gid in fl.cargo_hold.list_active_goods():
+            raw = fl.cargo_hold.quantity_of(gid).raw
+            if raw > 0:
+                totals[gid] = totals.get(gid, 0) + raw
+
+    return {
+        gid: Quantity(raw=totals[gid], scale=qty_scale)
+        for gid in sorted(totals.keys())
+    }
+
+
+def verify_global_goods_conservation(
+    *,
+    before_totals: Mapping[str, Quantity],
+    after_totals: Mapping[str, Quantity],
+    qty_scale: int,
+    produced: Mapping[str, Quantity] | None = None,
+    resident_consumed: Mapping[str, Quantity] | None = None,
+    workshop_consumed: Mapping[str, Quantity] | None = None,
+) -> GlobalGoodsConservationReport:
+    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗。"""
+    zero = Quantity.zero(qty_scale)
+    prod_map = produced if produced is not None else {}
+    res_map = resident_consumed if resident_consumed is not None else {}
+    ws_map = workshop_consumed if workshop_consumed is not None else {}
+
+    all_goods = sorted(
+        set(before_totals.keys())
+        | set(after_totals.keys())
+        | set(prod_map.keys())
+        | set(res_map.keys())
+        | set(ws_map.keys())
+    )
+
+    records: list[GlobalGoodsConservationRecord] = []
+    for gid in all_goods:
+        before_q = before_totals.get(gid, zero)
+        actual_q = after_totals.get(gid, zero)
+        prod_q = prod_map.get(gid, zero)
+        res_q = res_map.get(gid, zero)
+        ws_q = ws_map.get(gid, zero)
+
+        expected_raw = before_q.raw + prod_q.raw - res_q.raw - ws_q.raw
+        expected_q = Quantity(raw=expected_raw, scale=qty_scale)
+        imbalance_q = Quantity(raw=actual_q.raw - expected_raw, scale=qty_scale)
+
+        if imbalance_q.raw != 0:
+            raise GlobalGoodsConservationError(
+                f"Global goods conservation violated for {gid!r}: "
+                f"expected_raw={expected_raw}, actual_raw={actual_q.raw}, "
+                f"imbalance_raw={imbalance_q.raw}"
+            )
+        records.append(
+            GlobalGoodsConservationRecord(
+                good_id=gid,
+                before_total=before_q,
+                produced=prod_q,
+                resident_consumed=res_q,
+                workshop_consumed=ws_q,
+                expected_after=expected_q,
+                actual_after=actual_q,
+                imbalance=imbalance_q,
+            )
+        )
+    return GlobalGoodsConservationReport(records=tuple(records))
