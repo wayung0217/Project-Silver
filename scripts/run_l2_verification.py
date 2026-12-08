@@ -1818,7 +1818,7 @@ def format_markdown_report(
             "## 五、關鍵平衡觀察與後續調參參考（B1／B3）",
             "",
             f"- **B1 單倉毛利排序與船隊運力觀察**：在目前統一設定單件占倉 `{float(DEFAULT_GOOD_CARGO_SPACE.value):g}`（`DEFAULT_GOOD_CARGO_SPACE`）下，糧食即使衝至 0 級天花板，其每單位毛利仍遠低於工具與珠寶等高價貨種（高單價貨每單位價差約為糧食數倍）；因此當散商船隊在多港間能自由選貨且總運力偏緊時，會依「整趟總淨利最大」原則優先裝滿高價工坊品，待其接近目標天數飽和後才回頭補運糧食（本驗證情境一配置 4 支船隊提供足額緊急運糧運力，方將重缺糧壓在 `{s1.funded_subrun.industry_shortage_days}` 天；情境二則配置 6 支船隊並確保農城長期產糧盈餘與純消費港適度開局緩衝，以兼顧 7B 空船調度與基礎供糧）。後續進入數值平衡階段時，可依此實測決定是否為大宗必需品與高價品導入差異化單體倉容或優先保底權重。",
-            f"- **散商資金最低谷與實盤啟動本金**：模式 A（開啟主動買貨透支）測得單商最大資金缺口最低谷為 `{s1.diagnostic_subrun.worst_trough_raw / m_scale:,.2f}` 元；模式 B（關閉透支）依 1.25 倍安全邊際配置 `{s1.funded_subrun.recommended_startup_capital_whole:,}` 元起手後，散商現金流全程維持正值且完成相同糧食救援任務。",
+            f"- **散商資金最低谷與實盤啟動本金**：模式 A（開啟主動買貨透支）測得單商最大資金缺口最低谷為 `{s1.diagnostic_subrun.worst_trough_raw / m_scale:,.2f}` 元；模式 B（關閉透支）依 1.25 倍安全邊際配置 `{s1.funded_subrun.initial_trader_cash_whole:,}` 元起手後，散商全程最低餘額為 `{s1.funded_subrun.worst_trough_raw / m_scale:,.2f}` 元，並完成相同糧食救援任務。",
             f"- **B3 人口遷入／失業降級動態觀察**：於 `{s4.b4_days}` 天壓測期間全海圖累計錄得貧民遷入 `{s4.b4_b3_total_poor_migrated:,}` 人、失業降級 `{s4.b4_b3_total_unemployed_demoted:,}` 人，後續調整城鄉貧民湧入與工坊轉型節奏時，可對應檢視 `MIGRATION_SPEED_PER_POINT`（目前待定 `{MIGRATION_SPEED_PER_POINT.value}`）與 `DAILY_UNEMPLOYED_DEMOTE_RATIO`（目前待定 `{DAILY_UNEMPLOYED_DEMOTE_RATIO.value}`）。",
             "",
         ]
