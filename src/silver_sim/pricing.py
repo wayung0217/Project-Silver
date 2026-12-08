@@ -349,25 +349,22 @@ def _build_clamped_knots(
     return tuple(deduped)
 
 
-def _eval_piecewise_linear(
+def _eval_piecewise_linear_segments(
+    segments: tuple[tuple[Fraction, Fraction, Fraction, Fraction, Fraction], ...],
     knots: tuple[tuple[Fraction, Fraction], ...],
     floor_price: Fraction,
     d: Fraction,
 ) -> Fraction:
     if d <= knots[0][0]:
         return knots[0][1]
-    for idx in range(len(knots) - 1):
-        xa, ya = knots[idx]
-        xb, yb = knots[idx + 1]
+    for xa, xb, ya, _, slope in segments:
         if xa <= d <= xb:
-            if xb == xa:
-                return ya
-            t = (d - xa) / (xb - xa)
-            return ya + (yb - ya) * t
+            return ya if slope == 0 else ya + slope * (d - xa)
     return floor_price
 
 
-def _integrate_piecewise_linear(
+def _integrate_piecewise_linear_segments(
+    segments: tuple[tuple[Fraction, Fraction, Fraction, Fraction, Fraction], ...],
     knots: tuple[tuple[Fraction, Fraction], ...],
     floor_price: Fraction,
     d_low: Fraction,
@@ -380,19 +377,20 @@ def _integrate_piecewise_linear(
     area = Fraction(0)
     half = Fraction(1, 2)
 
-    for idx in range(len(knots) - 1):
-        xa, ya = knots[idx]
-        xb, yb = knots[idx + 1]
-        seg_l = max(xa, d_low)
-        seg_r = min(xb, d_high)
+    for xa, xb, ya, _, slope in segments:
+        seg_l = xa if xa >= d_low else d_low
+        seg_r = xb if xb <= d_high else d_high
         if seg_r > seg_l:
-            pl = ya + (yb - ya) * (seg_l - xa) / (xb - xa)
-            pr = ya + (yb - ya) * (seg_r - xa) / (xb - xa)
-            area += (pl + pr) * half * (seg_r - seg_l)
+            if slope == 0:
+                area += ya * (seg_r - seg_l)
+            else:
+                pl = ya + slope * (seg_l - xa)
+                pr = ya + slope * (seg_r - xa)
+                area += (pl + pr) * half * (seg_r - seg_l)
 
     last_x = knots[-1][0]
     if d_high > last_x:
-        tail_l = max(last_x, d_low)
+        tail_l = last_x if last_x >= d_low else d_low
         area += floor_price * (d_high - tail_l)
 
     return area
@@ -405,6 +403,13 @@ class FiveBandPriceModel:
         self._profiles: dict[str, GoodPriceProfile] = dict(profiles)
         self._knots_cache: dict[
             tuple[str, bool], tuple[tuple[Fraction, Fraction], ...]
+        ] = {}
+        self._segments_cache: dict[
+            tuple[str, bool],
+            tuple[tuple[Fraction, Fraction, Fraction, Fraction, Fraction], ...],
+        ] = {}
+        self._float_knots_cache: dict[
+            tuple[str, bool], tuple[tuple[float, float], ...]
         ] = {}
 
     def _get_profile(self, good_id: str) -> GoodPriceProfile:
@@ -428,6 +433,41 @@ class FiveBandPriceModel:
         knots = _build_clamped_knots(profile, is_specialty=is_specialty)
         self._knots_cache[cache_key] = knots
         return knots
+
+    def clamped_days_knots_float(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[tuple[float, float], ...]:
+        """回傳唯讀浮點數快取折點序列（供大規模散商預篩使用）。"""
+        cache_key = (good_id, is_specialty)
+        cached = self._float_knots_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
+        fk = tuple((float(x), float(y)) for x, y in knots)
+        self._float_knots_cache[cache_key] = fk
+        return fk
+
+    def _clamped_segments(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[
+        tuple[tuple[Fraction, Fraction, Fraction, Fraction, Fraction], ...],
+        tuple[tuple[Fraction, Fraction], ...],
+    ]:
+        cache_key = (good_id, is_specialty)
+        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
+        segs = self._segments_cache.get(cache_key)
+        if segs is None:
+            built: list[
+                tuple[Fraction, Fraction, Fraction, Fraction, Fraction]
+            ] = []
+            for idx in range(len(knots) - 1):
+                xa, ya = knots[idx]
+                xb, yb = knots[idx + 1]
+                slope = (yb - ya) / (xb - xa) if xb != xa else Fraction(0)
+                built.append((xa, xb, ya, yb, slope))
+            segs = tuple(built)
+            self._segments_cache[cache_key] = segs
+        return (segs, knots)
 
     def band_at(
         self,
@@ -488,8 +528,8 @@ class FiveBandPriceModel:
             return profile.price_floor
 
         d = stock.to_fraction() / daily_consumption
-        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
-        return _eval_piecewise_linear(knots, profile.price_floor, d)
+        segs, knots = self._clamped_segments(good_id, is_specialty=is_specialty)
+        return _eval_piecewise_linear_segments(segs, knots, profile.price_floor, d)
 
     def trade_value(
         self,
@@ -521,8 +561,8 @@ class FiveBandPriceModel:
 
         d_low = q_low / daily_consumption
         d_high = q_high / daily_consumption
-        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
-        d_area = _integrate_piecewise_linear(
-            knots, profile.price_floor, d_low, d_high
+        segs, knots = self._clamped_segments(good_id, is_specialty=is_specialty)
+        d_area = _integrate_piecewise_linear_segments(
+            segs, knots, profile.price_floor, d_low, d_high
         )
         return d_area * daily_consumption

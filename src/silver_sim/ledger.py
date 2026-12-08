@@ -180,6 +180,10 @@ class Ledger:
         self._initial_balances: dict[AccountId, Money] = {}
         self._balances: dict[AccountId, Money] = {}
         self._min_balances: dict[AccountId, Money] = {}
+        self._cumulative_deltas_raw: dict[AccountId, int] = {}
+        self._round_deltas_raw: dict[int, dict[AccountId, int]] = {}
+        self._round_entry_counts: dict[int, int] = {}
+        self._sorted_accounts: tuple[AccountId, ...] = ()
         self._entries: list[LedgerEntry] = []
         self._next_entry_id = 1
         # 自動註冊全世界唯一的火星池
@@ -220,6 +224,8 @@ class Ledger:
         self._initial_balances[account_id] = bal
         self._balances[account_id] = bal
         self._min_balances[account_id] = bal
+        self._cumulative_deltas_raw[account_id] = 0
+        self._sorted_accounts = tuple(sorted(self._balances.keys()))
 
     def balance_of(self, account_id: AccountId) -> Money:
         if account_id not in self._balances:
@@ -234,7 +240,7 @@ class Ledger:
 
     def list_accounts(self) -> tuple[AccountId, ...]:
         """依 AccountId 確定性順序回傳所有已註冊帳戶。"""
-        return tuple(sorted(self._balances.keys()))
+        return self._sorted_accounts
 
     def transfer(self, round_index: int, spec: TransferSpec) -> LedgerEntry:
         """執行單筆分類帳轉帳。"""
@@ -291,9 +297,10 @@ class Ledger:
                     f"available_raw={available.raw}, required_raw={required.raw}"
                 )
 
-        # 3. 全部驗證通過後，正式入帳、更新餘額並刷新原子批次後最低谷餘額
+        # 3. 全部驗證通過後，正式入帳、更新餘額、累加 O(A) 變動帳本並刷新最低谷餘額
         committed: list[LedgerEntry] = []
         touched_accounts: set[AccountId] = set()
+        round_deltas = self._round_deltas_raw.setdefault(round_index, {})
         for spec in specs:
             entry = LedgerEntry(
                 entry_id=self._next_entry_id,
@@ -307,11 +314,23 @@ class Ledger:
             )
             self._next_entry_id += 1
             self._entries.append(entry)
+            amt_raw = spec.amount.raw
             self._balances[spec.from_account] = (
                 self._balances[spec.from_account] - spec.amount
             )
             self._balances[spec.to_account] = (
                 self._balances[spec.to_account] + spec.amount
+            )
+            self._cumulative_deltas_raw[spec.from_account] -= amt_raw
+            self._cumulative_deltas_raw[spec.to_account] += amt_raw
+            round_deltas[spec.from_account] = (
+                round_deltas.get(spec.from_account, 0) - amt_raw
+            )
+            round_deltas[spec.to_account] = (
+                round_deltas.get(spec.to_account, 0) + amt_raw
+            )
+            self._round_entry_counts[round_index] = (
+                self._round_entry_counts.get(round_index, 0) + 1
             )
             touched_accounts.add(spec.from_account)
             touched_accounts.add(spec.to_account)
@@ -324,55 +343,76 @@ class Ledger:
         return tuple(committed)
 
     def verify_conservation(
-        self, round_index: int | None = None
+        self, round_index: int | None = None, *, full_replay: bool = False
     ) -> ConservationReport:
-        """從分類帳推算並驗證金錢守恆：所有錢包淨變動 + 火星池淨變動 = 0。
+        """驗證金錢守恆：所有錢包淨變動 + 火星池淨變動 = 0。
 
-        Args:
-            round_index: 若指定則僅檢查該輪；若為 None 則檢查全期累計並額外核對
-                所有帳戶「期初餘額 + 分類帳累計淨變動 == 當前餘額」。
+        預設採 O(帳戶數) 增量核對（搭配全帳餘額對帳）；若 `full_replay=True`
+        則額外從頭重播所有分類帳條目比對是否與增量帳完全一致。
         """
         zero = Money.zero(self._money_scale)
-        deltas: dict[AccountId, Money] = {
-            acct: zero for acct in self.list_accounts()
-        }
-        matched_count = 0
-        for entry in self._entries:
-            if round_index is not None and entry.round_index != round_index:
-                continue
-            matched_count += 1
-            deltas[entry.from_account] = deltas[entry.from_account] - entry.amount
-            deltas[entry.to_account] = deltas[entry.to_account] + entry.amount
+        accounts = self.list_accounts()
 
-        wallet_net_sum = zero
-        mars_pool_net = zero
-        sorted_pairs: list[tuple[AccountId, Money]] = []
-        for acct in sorted(deltas.keys()):
-            delta = deltas[acct]
-            sorted_pairs.append((acct, delta))
+        if round_index is None:
+            raw_deltas: dict[AccountId, int] = {
+                acct: self._cumulative_deltas_raw[acct] for acct in accounts
+            }
+            matched_count = len(self._entries)
+        else:
+            rd = self._round_deltas_raw.get(round_index, {})
+            raw_deltas = {acct: rd.get(acct, 0) for acct in accounts}
+            matched_count = self._round_entry_counts.get(round_index, 0)
+
+        if full_replay:
+            replay_deltas: dict[AccountId, int] = {acct: 0 for acct in accounts}
+            replay_count = 0
+            for entry in self._entries:
+                if round_index is not None and entry.round_index != round_index:
+                    continue
+                replay_count += 1
+                replay_deltas[entry.from_account] -= entry.amount.raw
+                replay_deltas[entry.to_account] += entry.amount.raw
+            if replay_count != matched_count or replay_deltas != raw_deltas:
+                raise ConservationViolationError(
+                    f"Ledger full_replay mismatch (round={round_index}): "
+                    f"replay_count={replay_count}, tracked_count={matched_count}"
+                )
+
+        wallet_net_raw = 0
+        mars_pool_raw = 0
+        for acct in accounts:
+            d_raw = raw_deltas[acct]
             if acct.account_type is AccountType.MARS_POOL:
-                mars_pool_net = mars_pool_net + delta
+                mars_pool_raw += d_raw
             else:
-                wallet_net_sum = wallet_net_sum + delta
+                wallet_net_raw += d_raw
 
-        imbalance = wallet_net_sum + mars_pool_net
-        if imbalance != zero:
+        imbalance_raw = wallet_net_raw + mars_pool_raw
+        if imbalance_raw != 0:
             raise ConservationViolationError(
                 f"Money conservation violated (round={round_index}): "
-                f"wallet_net={wallet_net_sum.raw}, mars_pool_net={mars_pool_net.raw}, "
-                f"imbalance={imbalance.raw}"
+                f"wallet_net={wallet_net_raw}, mars_pool_net={mars_pool_raw}, "
+                f"imbalance={imbalance_raw}"
             )
 
         if round_index is None:
-            for acct in self.list_accounts():
-                expected_balance = self._initial_balances[acct] + deltas[acct]
-                actual_balance = self._balances[acct]
-                if expected_balance != actual_balance:
+            for acct in accounts:
+                expected_raw = self._initial_balances[acct].raw + raw_deltas[acct]
+                actual_raw = self._balances[acct].raw
+                if expected_raw != actual_raw:
                     raise ConservationViolationError(
                         f"Account balance mismatch for {acct}: "
-                        f"expected_raw={expected_balance.raw}, "
-                        f"actual_raw={actual_balance.raw}"
+                        f"expected_raw={expected_raw}, "
+                        f"actual_raw={actual_raw}"
                     )
+
+        scale = self._money_scale
+        sorted_pairs: list[tuple[AccountId, Money]] = [
+            (acct, Money(raw=raw_deltas[acct], scale=scale)) for acct in accounts
+        ]
+        wallet_net_sum = Money(raw=wallet_net_raw, scale=scale)
+        mars_pool_net = Money(raw=mars_pool_raw, scale=scale)
+        imbalance = zero
 
         return ConservationReport(
             round_index=round_index,

@@ -405,3 +405,54 @@ def test_trader_allow_negative_buy_switch_and_min_balance_trough() -> None:
             ),
         )
     assert ledger_diag.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+
+def test_conservation_incremental_matches_full_replay_and_detects_tampering() -> None:
+    ledger, city, gov, player, trader = _make_ledger()
+    ledger.transfer_atomic(
+        1,
+        (
+            TransferSpec(
+                category=MoneyFlowCategory.MARKET_TRADE,
+                from_account=trader,
+                to_account=city,
+                amount=Money(raw=300, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=trader,
+                to_account=gov,
+                amount=Money(raw=6, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+        ),
+    )
+    ledger.transfer(
+        2,
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=player,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=250, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+    )
+
+    assert ledger.verify_conservation(round_index=1, full_replay=False) == ledger.verify_conservation(
+        round_index=1, full_replay=True
+    )
+    assert ledger.verify_conservation(round_index=2, full_replay=False) == ledger.verify_conservation(
+        round_index=2, full_replay=True
+    )
+    assert ledger.verify_conservation(full_replay=False) == ledger.verify_conservation(
+        full_replay=True
+    )
+
+    # 篡改帳戶餘額時，兩種模式皆須抓出異常
+    ledger._balances[city] = Money(raw=12345, scale=TEST_MONEY_SCALE)  # noqa: SLF001
+    with pytest.raises(ConservationViolationError):
+        ledger.verify_conservation(full_replay=False)
+    with pytest.raises(ConservationViolationError):
+        ledger.verify_conservation(full_replay=True)
+

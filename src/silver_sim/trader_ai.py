@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING, Protocol
 
@@ -33,6 +33,9 @@ from silver_sim.warehouse import InsufficientStockError
 
 if TYPE_CHECKING:
     from silver_sim.world import MultiCityWorld
+
+
+EXACT_SHORTLIST_SIZE = 2
 
 
 def _ceil_fraction_to_int(val: Fraction) -> int:
@@ -120,6 +123,23 @@ class CityMarketIntel:
     specialty_goods: frozenset[str]
     stocks_by_good: Mapping[str, Quantity]
     observed_tick: int
+    _spot_price_cache: dict[str, Fraction] = field(
+        init=False, repr=False, compare=False
+    )
+    _spot_price_float_cache: dict[str, float] = field(
+        init=False, repr=False, compare=False
+    )
+    _stock_float_cache: dict[str, float] = field(
+        init=False, repr=False, compare=False
+    )
+    _consumption_float_cache: dict[str, float] = field(
+        init=False, repr=False, compare=False
+    )
+    _k_buy_float: float = field(init=False, repr=False, compare=False)
+    _k_sell_float: float = field(init=False, repr=False, compare=False)
+    _tradable_goods_cache: tuple[str, ...] = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if not self.city_id:
@@ -150,6 +170,20 @@ class CityMarketIntel:
                 )
             copied[gid] = qty
         object.__setattr__(self, "stocks_by_good", copied)
+        object.__setattr__(self, "_spot_price_cache", {})
+        object.__setattr__(self, "_spot_price_float_cache", {})
+        object.__setattr__(self, "_stock_float_cache", {})
+        object.__setattr__(self, "_consumption_float_cache", {})
+        object.__setattr__(
+            self, "_k_buy_float", float(Fraction(1, 1) + self.trade_tax_rate)
+        )
+        object.__setattr__(
+            self, "_k_sell_float", float(Fraction(1, 1) - self.trade_tax_rate)
+        )
+        tradable = tuple(
+            sorted(set(copied.keys()) | set(self.daily_consumption.list_goods()))
+        )
+        object.__setattr__(self, "_tradable_goods_cache", tradable)
 
     def stock_of(self, good_id: str) -> Quantity:
         return self.stocks_by_good.get(good_id, Quantity.zero(self.qty_scale))
@@ -161,25 +195,53 @@ class CityMarketIntel:
         return good_id in self.specialty_goods
 
     def list_tradable_goods(self) -> tuple[str, ...]:
-        goods = set(self.stocks_by_good.keys()) | set(
-            self.daily_consumption.list_goods()
-        )
-        return tuple(sorted(goods))
+        return self._tradable_goods_cache
 
     def current_price(
         self, good_id: str, *, stock_override: Quantity | None = None
     ) -> Fraction:
-        stock = (
-            stock_override
-            if stock_override is not None
-            else self.stock_of(good_id)
-        )
+        if stock_override is None:
+            cached = self._spot_price_cache.get(good_id)
+            if cached is not None:
+                return cached
+            price = self.price_model.price_at(
+                good_id,
+                self.stock_of(good_id),
+                self.consumption_of(good_id),
+                is_specialty=self.is_specialty(good_id),
+            )
+            self._spot_price_cache[good_id] = price
+            return price
         return self.price_model.price_at(
             good_id,
-            stock,
+            stock_override,
             self.consumption_of(good_id),
             is_specialty=self.is_specialty(good_id),
         )
+
+    def spot_price_float(self, good_id: str) -> float:
+        cached = self._spot_price_float_cache.get(good_id)
+        if cached is not None:
+            return cached
+        val = float(self.current_price(good_id))
+        self._spot_price_float_cache[good_id] = val
+        return val
+
+    def stock_float(self, good_id: str) -> float:
+        cached = self._stock_float_cache.get(good_id)
+        if cached is not None:
+            return cached
+        val = self.stock_of(good_id).raw / self.qty_scale
+        self._stock_float_cache[good_id] = val
+        return val
+
+    def consumption_float(self, good_id: str) -> float:
+        cached = self._consumption_float_cache.get(good_id)
+        if cached is not None:
+            return cached
+        val = float(self.consumption_of(good_id))
+        self._consumption_float_cache[good_id] = val
+        return val
 
     def quote_buy_total(
         self, good_id: str, quantity: Quantity
@@ -456,17 +518,15 @@ class _MarginalSpaceSegment:
     y1: Fraction
 
 
-def _continuous_five_band_price(
+def _continuous_price_from_knots(
     *,
-    model: FiveBandPriceModel,
-    good_id: str,
+    knots: tuple[tuple[Fraction, Fraction], ...],
+    floor_price: Fraction,
     stock_qty: Fraction,
     daily_consumption: Fraction,
-    is_specialty: bool,
 ) -> Fraction:
     if daily_consumption == 0:
-        return model.profile_of(good_id).price_floor
-    knots = model.clamped_days_knots(good_id, is_specialty=is_specialty)
+        return floor_price
     d = stock_qty / daily_consumption
     if d <= knots[0][0]:
         return knots[0][1]
@@ -477,7 +537,7 @@ def _continuous_five_band_price(
             if xb == xa:
                 return ya
             return ya + (yb - ya) * (d - xa) / (xb - xa)
-    return knots[-1][1]
+    return floor_price
 
 
 def build_good_marginal_segments(
@@ -530,60 +590,58 @@ def build_good_marginal_segments(
     if isinstance(model_a, FiveBandPriceModel) and isinstance(
         model_b, FiveBandPriceModel
     ):
+        knots_a = model_a.clamped_days_knots(good_id, is_specialty=spec_a)
+        knots_b = model_b.clamped_days_knots(good_id, is_specialty=spec_b)
+        floor_a = knots_a[-1][1]
+        floor_b = knots_b[-1][1]
+
         breakpoints: set[Fraction] = {Fraction(0), q_cap}
         if daily_a > 0:
-            for d_knot, _ in model_a.clamped_days_knots(
-                good_id, is_specialty=spec_a
-            ):
+            for d_knot, _ in knots_a:
                 q_pt = sa_frac - d_knot * daily_a
                 if Fraction(0) < q_pt < q_cap:
                     breakpoints.add(q_pt)
         if daily_b > 0:
-            for d_knot, _ in model_b.clamped_days_knots(
-                good_id, is_specialty=spec_b
-            ):
+            for d_knot, _ in knots_b:
                 q_pt = d_knot * daily_b - sb_frac
                 if Fraction(0) < q_pt < q_cap:
                     breakpoints.add(q_pt)
 
         sorted_pts = sorted(breakpoints)
         segments: list[_MarginalSpaceSegment] = []
+
+        qa = sorted_pts[0]
+        pa_curr = _continuous_price_from_knots(
+            knots=knots_a,
+            floor_price=floor_a,
+            stock_qty=sa_frac - qa,
+            daily_consumption=daily_a,
+        )
+        pb_curr = _continuous_price_from_knots(
+            knots=knots_b,
+            floor_price=floor_b,
+            stock_qty=sb_frac + qa,
+            daily_consumption=daily_b,
+        )
+        ma = k_b * pb_curr - k_a * pa_curr
+
         for idx in range(len(sorted_pts) - 1):
-            qa = sorted_pts[idx]
-            qb = sorted_pts[idx + 1]
-            pa_a = _continuous_five_band_price(
-                model=model_a,
-                good_id=good_id,
-                stock_qty=sa_frac - qa,
-                daily_consumption=daily_a,
-                is_specialty=spec_a,
-            )
-            pb_a = _continuous_five_band_price(
-                model=model_b,
-                good_id=good_id,
-                stock_qty=sb_frac + qa,
-                daily_consumption=daily_b,
-                is_specialty=spec_b,
-            )
-            ma = k_b * pb_a - k_a * pa_a
             if ma <= 0:
                 break
-
-            pa_b = _continuous_five_band_price(
-                model=model_a,
-                good_id=good_id,
+            qb = sorted_pts[idx + 1]
+            pa_next = _continuous_price_from_knots(
+                knots=knots_a,
+                floor_price=floor_a,
                 stock_qty=sa_frac - qb,
                 daily_consumption=daily_a,
-                is_specialty=spec_a,
             )
-            pb_b = _continuous_five_band_price(
-                model=model_b,
-                good_id=good_id,
+            pb_next = _continuous_price_from_knots(
+                knots=knots_b,
+                floor_price=floor_b,
                 stock_qty=sb_frac + qb,
                 daily_consumption=daily_b,
-                is_specialty=spec_b,
             )
-            mb = k_b * pb_b - k_a * pa_b
+            mb = k_b * pb_next - k_a * pa_next
 
             if mb >= 0:
                 segments.append(
@@ -597,6 +655,8 @@ def build_good_marginal_segments(
                 )
                 if mb == 0:
                     break
+                qa = qb
+                ma = mb
             else:
                 q_star = qa + (qb - qa) * ma / (ma - mb)
                 if q_star > qa:
@@ -1121,6 +1181,409 @@ def plan_trade_route(
     )
 
 
+def _eval_float_knots(
+    fk: tuple[tuple[float, float], ...],
+    daily: float,
+    stock_qty: float,
+) -> float:
+    if daily <= 0.0:
+        return fk[-1][1]
+    d = stock_qty / daily
+    if d <= fk[0][0]:
+        return fk[0][1]
+    for idx in range(len(fk) - 1):
+        xa, ya = fk[idx]
+        xb, yb = fk[idx + 1]
+        if xa <= d <= xb:
+            return ya if xb == xa else ya + (yb - ya) * (d - xa) / (xb - xa)
+    return fk[-1][1]
+
+
+def _eval_float_price_at(
+    intel: CityMarketIntel,
+    good_id: str,
+    stock_qty: float,
+) -> float:
+    model = intel.price_model
+    if isinstance(model, FiveBandPriceModel):
+        fk = model.clamped_days_knots_float(
+            good_id, is_specialty=intel.is_specialty(good_id)
+        )
+        return _eval_float_knots(fk, intel.consumption_float(good_id), stock_qty)
+    q = Quantity(
+        raw=max(0, round(stock_qty * intel.qty_scale)), scale=intel.qty_scale
+    )
+    return float(intel.current_price(good_id, stock_override=q))
+
+
+def _integrate_float_price(
+    intel: CityMarketIntel,
+    good_id: str,
+    q_lo: float,
+    q_hi: float,
+) -> float:
+    if q_hi <= q_lo:
+        return 0.0
+    model = intel.price_model
+    if isinstance(model, FiveBandPriceModel):
+        fk = model.clamped_days_knots_float(
+            good_id, is_specialty=intel.is_specialty(good_id)
+        )
+        daily = intel.consumption_float(good_id)
+        if daily <= 0.0:
+            return fk[-1][1] * (q_hi - q_lo)
+        d_lo = q_lo / daily
+        d_hi = q_hi / daily
+        area = 0.0
+        half = 0.5
+        for idx in range(len(fk) - 1):
+            xa, ya = fk[idx]
+            xb, yb = fk[idx + 1]
+            sl = xa if xa > d_lo else d_lo
+            sr = xb if xb < d_hi else d_hi
+            if sr > sl:
+                if xb == xa:
+                    area += ya * (sr - sl)
+                else:
+                    slope = (yb - ya) / (xb - xa)
+                    pl = ya + slope * (sl - xa)
+                    pr = ya + slope * (sr - xa)
+                    area += (pl + pr) * half * (sr - sl)
+        last_x = fk[-1][0]
+        if d_hi > last_x:
+            tail_l = last_x if last_x > d_lo else d_lo
+            area += fk[-1][1] * (d_hi - tail_l)
+        return area * daily
+
+    q0 = Quantity(raw=max(0, round(q_lo * intel.qty_scale)), scale=intel.qty_scale)
+    q1 = Quantity(raw=max(0, round(q_hi * intel.qty_scale)), scale=intel.qty_scale)
+    return float(
+        model.trade_value(
+            good_id,
+            q0,
+            q1,
+            intel.consumption_of(good_id),
+            is_specialty=intel.is_specialty(good_id),
+        )
+    )
+
+
+def _max_sell_float(
+    intel: CityMarketIntel,
+    good_id: str,
+    min_marginal_price: float,
+    max_qty: float,
+) -> float:
+    if max_qty <= 0.0:
+        return 0.0
+    model = intel.price_model
+    if isinstance(model, FiveBandPriceModel):
+        fk = model.clamped_days_knots_float(
+            good_id, is_specialty=intel.is_specialty(good_id)
+        )
+        daily = intel.consumption_float(good_id)
+        sb = intel.stock_float(good_id)
+        if daily <= 0.0:
+            return max_qty if fk[-1][1] >= min_marginal_price else 0.0
+        if min_marginal_price > fk[0][1]:
+            return 0.0
+        if min_marginal_price <= fk[-1][1]:
+            return max_qty
+        d_max = 0.0
+        for idx in range(len(fk) - 2, -1, -1):
+            xa, ya = fk[idx]
+            xb, yb = fk[idx + 1]
+            if yb >= min_marginal_price:
+                d_max = xb
+                break
+            if ya >= min_marginal_price:
+                d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
+                break
+        return min(max_qty, max(0.0, d_max * daily - sb))
+
+    q_sell = max_sell_qty_for_intel(
+        intel=intel,
+        good_id=good_id,
+        min_marginal_price=Fraction(min_marginal_price),
+        max_qty=Quantity(raw=round(max_qty * intel.qty_scale), scale=intel.qty_scale),
+    )
+    return q_sell.raw / intel.qty_scale
+
+
+def _fast_screen_route_float(
+    *,
+    origin_intel: CityMarketIntel,
+    dest_intel: CityMarketIntel,
+    remaining_cargo_space: float,
+    available_cash_float: float,
+    unlimited_cash: bool,
+    per_good_spaces_float: Mapping[str, float] | None,
+    default_space_float: float,
+    leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
+    config: TraderAIConfig,
+) -> tuple[float, int]:
+    """以純浮點折線解析與水準線掃描快速預篩單條航線預期淨利潤，回傳 `(淨利潤估值, 快篩跳過數)`。"""
+    k_a = origin_intel._k_buy_float  # noqa: SLF001
+    k_b = dest_intel._k_sell_float  # noqa: SLF001
+    k_sell_a = origin_intel._k_sell_float  # noqa: SLF001
+
+    leftover_gain = 0.0
+    leftover_base = 0.0
+    dest_offsets: dict[str, float] = {}
+
+    if leftover_goods and k_b > 0.0:
+        step_f = float(config.hop_discount_step)
+        min_ratio_f = float(config.min_discount_floor_ratio)
+        for gid in sorted(leftover_goods.keys()):
+            qty_l, avg_cost, age = leftover_goods[gid]
+            if qty_l.raw <= 0:
+                continue
+            qty_f = qty_l.raw / origin_intel.qty_scale
+            next_hops = age.hops_held + 1
+            floor_ratio = max(min_ratio_f, 1.0 - max(0, next_hops - 1) * step_f)
+            min_net = float(avg_cost) * floor_ratio
+            q_sell = _max_sell_float(dest_intel, gid, min_net / k_b, qty_f)
+            if q_sell <= 0.0:
+                continue
+            sb = dest_intel.stock_float(gid)
+            sa = origin_intel.stock_float(gid)
+            dest_net = k_b * _integrate_float_price(dest_intel, gid, sb, sb + q_sell)
+            if dest_net < q_sell * min_net:
+                continue
+            orig_net = k_sell_a * _integrate_float_price(
+                origin_intel, gid, sa, sa + q_sell
+            )
+            if dest_net > orig_net:
+                leftover_gain += dest_net - orig_net
+                leftover_base += orig_net
+                dest_offsets[gid] = q_sell
+
+    # `(x0, x1, y0, y1)` 線段在貨艙空間域上的集合
+    segs_by_good: dict[str, list[tuple[float, float, float, float]]] = {}
+    unit_spaces: dict[str, float] = {}
+    quick_rejects = 0
+
+    model_a = origin_intel.price_model
+    model_b = dest_intel.price_model
+    both_five_band = isinstance(model_a, FiveBandPriceModel) and isinstance(
+        model_b, FiveBandPriceModel
+    )
+
+    if remaining_cargo_space > 0.0 and (unlimited_cash or available_cash_float > 0.0):
+        for gid in origin_intel.list_tradable_goods():
+            sa = origin_intel.stock_float(gid)
+            if sa <= 0.0:
+                continue
+            unit_sp = (
+                per_good_spaces_float.get(gid, default_space_float)
+                if per_good_spaces_float
+                else default_space_float
+            )
+            p_a = origin_intel.spot_price_float(gid)
+            sb = dest_intel.stock_float(gid)
+            offset = dest_offsets.get(gid, 0.0)
+            sb_eff = sb + offset
+            p_b = (
+                dest_intel.spot_price_float(gid)
+                if offset == 0.0
+                else _eval_float_price_at(dest_intel, gid, sb_eff)
+            )
+            if k_b <= 0.0 or p_b * k_b <= p_a * k_a:
+                quick_rejects += 1
+                continue
+
+            q_cap = min(sa, remaining_cargo_space / unit_sp)
+            if q_cap <= 0.0:
+                continue
+
+            good_segs: list[tuple[float, float, float, float]] = []
+            if both_five_band:
+                assert isinstance(model_a, FiveBandPriceModel)
+                assert isinstance(model_b, FiveBandPriceModel)
+                fk_a = model_a.clamped_days_knots_float(
+                    gid, is_specialty=origin_intel.is_specialty(gid)
+                )
+                fk_b = model_b.clamped_days_knots_float(
+                    gid, is_specialty=dest_intel.is_specialty(gid)
+                )
+                da = origin_intel.consumption_float(gid)
+                db = dest_intel.consumption_float(gid)
+
+                pts_set: set[float] = {0.0, q_cap}
+                if da > 0.0:
+                    for dk, _ in fk_a:
+                        qp = sa - dk * da
+                        if 0.0 < qp < q_cap:
+                            pts_set.add(qp)
+                if db > 0.0:
+                    for dk, _ in fk_b:
+                        qp = dk * db - sb_eff
+                        if 0.0 < qp < q_cap:
+                            pts_set.add(qp)
+                pts = sorted(pts_set)
+
+                qa = pts[0]
+                ma = k_b * _eval_float_knots(fk_b, db, sb_eff + qa) - k_a * _eval_float_knots(
+                    fk_a, da, sa - qa
+                )
+                for idx in range(len(pts) - 1):
+                    if ma <= 0.0:
+                        break
+                    qb = pts[idx + 1]
+                    mb = k_b * _eval_float_knots(
+                        fk_b, db, sb_eff + qb
+                    ) - k_a * _eval_float_knots(fk_a, da, sa - qb)
+                    if mb >= 0.0:
+                        good_segs.append(
+                            (qa * unit_sp, qb * unit_sp, ma / unit_sp, mb / unit_sp)
+                        )
+                        if mb == 0.0:
+                            break
+                        qa = qb
+                        ma = mb
+                    else:
+                        denom = ma - mb
+                        q_star = qa + (qb - qa) * ma / denom if denom > 0.0 else qa
+                        if q_star > qa:
+                            good_segs.append(
+                                (qa * unit_sp, q_star * unit_sp, ma / unit_sp, 0.0)
+                            )
+                        break
+            else:
+                m0 = k_b * p_b - k_a * p_a
+                if m0 > 0.0:
+                    good_segs.append(
+                        (0.0, q_cap * unit_sp, m0 / unit_sp, 0.0)
+                    )
+
+            if good_segs:
+                segs_by_good[gid] = good_segs
+                unit_spaces[gid] = unit_sp
+
+    # 水平線掃描（Float Waterfill）與預算估算
+    alloc_qty: dict[str, float] = {}
+    new_buy_cost = 0.0
+    new_profit = 0.0
+
+    if segs_by_good:
+        gids = sorted(segs_by_good.keys())
+        alloc_sp: dict[str, float] = {g: 0.0 for g in gids}
+        snapshots: list[dict[str, float]] = [dict(alloc_sp)]
+        hset: set[float] = set()
+        for seg_list in segs_by_good.values():
+            for _, _, y0, y1 in seg_list:
+                hset.add(y0)
+                hset.add(y1)
+        heights = sorted(hset, reverse=True)
+        rem = remaining_cargo_space
+
+        for idx, hy in enumerate(heights):
+            if rem <= 0.0:
+                break
+            for g in gids:
+                for x0, x1, y0, y1 in segs_by_good[g]:
+                    if y0 == hy and y1 == hy and alloc_sp[g] <= x1 and rem > 0.0:
+                        sx = alloc_sp[g] if alloc_sp[g] > x0 else x0
+                        step = min(x1 - sx, rem)
+                        if step > 0.0:
+                            alloc_sp[g] = sx + step
+                            rem -= step
+                            snapshots.append(dict(alloc_sp))
+                if rem <= 0.0:
+                    break
+            if rem <= 0.0 or idx == len(heights) - 1:
+                break
+            ny = heights[idx + 1]
+            dy = hy - ny
+            if dy <= 0.0:
+                continue
+            slopes: list[tuple[str, float]] = []
+            tot_s = 0.0
+            for g in gids:
+                for x0, x1, y0, y1 in segs_by_good[g]:
+                    if y0 > y1 and y0 >= hy and y1 <= ny:
+                        s = (x1 - x0) / (y0 - y1)
+                        if s > 0.0:
+                            slopes.append((g, s))
+                            tot_s += s
+                        break
+            if tot_s <= 0.0:
+                continue
+            need = dy * tot_s
+            if need <= rem:
+                for g, s in slopes:
+                    alloc_sp[g] += dy * s
+                rem -= need
+                snapshots.append(dict(alloc_sp))
+            else:
+                ady = rem / tot_s
+                for g, s in slopes:
+                    alloc_sp[g] += ady * s
+                rem = 0.0
+                snapshots.append(dict(alloc_sp))
+                break
+
+        def _snap_buy_cost(sp_map: Mapping[str, float]) -> float:
+            cost = 0.0
+            for g, sp in sp_map.items():
+                if sp > 0.0:
+                    q = sp / unit_spaces[g]
+                    sa = origin_intel.stock_float(g)
+                    cost += k_a * _integrate_float_price(origin_intel, g, sa - q, sa)
+            return cost
+
+        chosen_sp: Mapping[str, float] = alloc_sp
+        if not unlimited_cash:
+            full_c = _snap_buy_cost(alloc_sp)
+            if full_c > available_cash_float and full_c > 0.0:
+                lo_s = snapshots[0]
+                hi_s = snapshots[-1]
+                lo_c = 0.0
+                hi_c = full_c
+                for s_idx in range(len(snapshots) - 1):
+                    c_nxt = _snap_buy_cost(snapshots[s_idx + 1])
+                    if c_nxt > available_cash_float:
+                        lo_s = snapshots[s_idx]
+                        hi_s = snapshots[s_idx + 1]
+                        hi_c = c_nxt
+                        break
+                    lo_c = c_nxt
+                denom = hi_c - lo_c
+                t = (
+                    max(0.0, min(1.0, (available_cash_float - lo_c) / denom))
+                    if denom > 0.0
+                    else 0.0
+                )
+                chosen_sp = {
+                    g: lo_s.get(g, 0.0) + (hi_s.get(g, 0.0) - lo_s.get(g, 0.0)) * t
+                    for g in gids
+                }
+
+        for g in gids:
+            sp = chosen_sp.get(g, 0.0)
+            if sp > 0.0:
+                q = sp / unit_spaces[g]
+                sa = origin_intel.stock_float(g)
+                sb_eff = dest_intel.stock_float(g) + dest_offsets.get(g, 0.0)
+                bc = k_a * _integrate_float_price(origin_intel, g, sa - q, sa)
+                sr = k_b * _integrate_float_price(dest_intel, g, sb_eff, sb_eff + q)
+                gp = sr - bc
+                if gp > 0.0:
+                    alloc_qty[g] = q
+                    new_buy_cost += bc
+                    new_profit += gp
+
+    total_net = new_profit + leftover_gain
+    total_cap = new_buy_cost + leftover_base
+    if total_net <= 0.0:
+        return (0.0, quick_rejects)
+    if total_net < float(config.min_dispatch_profit):
+        return (0.0, quick_rejects)
+    if total_cap > 0.0 and total_net < total_cap * float(config.min_dispatch_roi):
+        return (0.0, quick_rejects)
+    return (total_net, quick_rejects)
+
+
 class TrampTraderAI:
     """跨城散商船隊自動決策引擎（實作 world.TraderPortHandler 介面）。"""
 
@@ -1204,7 +1667,7 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
 
-        best_plan: PlannedTradeRoute | None = None
+        reachable: list[tuple[str, int]] = []
         for dest_id in world.list_city_ids():
             if dest_id == port_id:
                 continue
@@ -1217,6 +1680,55 @@ class TrampTraderAI:
                 fleet.speed_cells_per_tick,
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            reachable.append((dest_id, travel_ticks))
+
+        if not reachable:
+            return None
+
+        shortlisted: list[tuple[str, int]]
+        count_quick_rejects_during_exact: bool
+        if len(reachable) <= EXACT_SHORTLIST_SIZE:
+            shortlisted = reachable
+            count_quick_rejects_during_exact = True
+        else:
+            rem_f = float(remaining_space)
+            cash_f = float(available_cash.to_fraction())
+            per_good_f = (
+                {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+                if world.config.per_good_cargo_spaces
+                else None
+            )
+            def_sp_f = float(world.config.default_good_cargo_space)
+
+            scored: list[tuple[float, int, str, int]] = []
+            for dest_id, travel_ticks in reachable:
+                est_net, qr = _fast_screen_route_float(
+                    origin_intel=origin_intel,
+                    dest_intel=all_intel[dest_id],
+                    remaining_cargo_space=rem_f,
+                    available_cash_float=cash_f,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces_float=per_good_f,
+                    default_space_float=def_sp_f,
+                    leftover_goods=leftovers,
+                    config=self._config,
+                )
+                self._quick_reject_skips += qr
+                if est_net > 0.0:
+                    scored.append(
+                        (-(est_net / travel_ticks), travel_ticks, dest_id, travel_ticks)
+                    )
+            if not scored:
+                return None
+            scored.sort()
+            shortlisted = [
+                (dest_id, travel_ticks)
+                for _, _, dest_id, travel_ticks in scored[:EXACT_SHORTLIST_SIZE]
+            ]
+            count_quick_rejects_during_exact = False
+
+        best_plan: PlannedTradeRoute | None = None
+        for dest_id, travel_ticks in shortlisted:
             plan = plan_trade_route(
                 origin_intel=origin_intel,
                 dest_intel=all_intel[dest_id],
@@ -1229,7 +1741,8 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
             )
-            self._quick_reject_skips += plan.quick_rejects
+            if count_quick_rejects_during_exact:
+                self._quick_reject_skips += plan.quick_rejects
             if not plan.qualifies:
                 continue
             if best_plan is None or (
@@ -1644,10 +2157,9 @@ class TrampTraderAI:
             total_capacity = fleet.total_cargo_capacity
             unlimited_cash = world.ledger.trader_allow_negative_buy
             available_cash = world.ledger.balance_of(fleet.owner_account)
-            best_repo_x: str | None = None
-            best_repo_key: tuple[Fraction, int, int] | None = None
-
             city_ids = world.list_city_ids()
+
+            repo_pairs: list[tuple[str, int, str, int]] = []
             for x_id in city_ids:
                 if x_id == port_id:
                     continue
@@ -1660,7 +2172,6 @@ class TrampTraderAI:
                     fleet.speed_cells_per_tick,
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
-                origin_x = all_intel[x_id]
                 for y_id in city_ids:
                     if y_id == x_id:
                         continue
@@ -1673,37 +2184,83 @@ class TrampTraderAI:
                         fleet.speed_cells_per_tick,
                         min_voyage_ticks=world.config.min_voyage_ticks,
                     )
-                    plan_xy = plan_trade_route(
-                        origin_intel=origin_x,
+                    repo_pairs.append((x_id, t_hx, y_id, t_xy))
+
+            shortlisted_repo: list[tuple[str, int, str, int]]
+            count_qr_in_exact: bool
+            if len(repo_pairs) <= EXACT_SHORTLIST_SIZE:
+                shortlisted_repo = repo_pairs
+                count_qr_in_exact = True
+            else:
+                cap_f = float(total_capacity)
+                cash_f = float(available_cash.to_fraction())
+                per_good_f = (
+                    {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+                    if world.config.per_good_cargo_spaces
+                    else None
+                )
+                def_sp_f = float(world.config.default_good_cargo_space)
+                scored_repo: list[tuple[float, int, str, int, str, int]] = []
+                for x_id, t_hx, y_id, t_xy in repo_pairs:
+                    est_net, qr = _fast_screen_route_float(
+                        origin_intel=all_intel[x_id],
                         dest_intel=all_intel[y_id],
-                        travel_ticks=t_xy,
-                        remaining_cargo_space=total_capacity,
-                        available_cash=available_cash,
+                        remaining_cargo_space=cap_f,
+                        available_cash_float=cash_f,
                         unlimited_cash=unlimited_cash,
-                        per_good_spaces=world.config.per_good_cargo_spaces,
-                        default_good_cargo_space=world.config.default_good_cargo_space,
+                        per_good_spaces_float=per_good_f,
+                        default_space_float=def_sp_f,
                         leftover_goods=None,
                         config=self._config,
                     )
+                    self._quick_reject_skips += qr
+                    if est_net > 0.0:
+                        tot_t = t_hx + t_xy
+                        scored_repo.append(
+                            (-(est_net / tot_t), tot_t, x_id, t_hx, y_id, t_xy)
+                        )
+                scored_repo.sort()
+                shortlisted_repo = [
+                    (x_id, t_hx, y_id, t_xy)
+                    for _, _, x_id, t_hx, y_id, t_xy in scored_repo[:EXACT_SHORTLIST_SIZE]
+                ]
+                count_qr_in_exact = False
+
+            best_repo_x: str | None = None
+            best_repo_key: tuple[Fraction, int, int] | None = None
+            for x_id, t_hx, y_id, t_xy in shortlisted_repo:
+                plan_xy = plan_trade_route(
+                    origin_intel=all_intel[x_id],
+                    dest_intel=all_intel[y_id],
+                    travel_ticks=t_xy,
+                    remaining_cargo_space=total_capacity,
+                    available_cash=available_cash,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces=world.config.per_good_cargo_spaces,
+                    default_good_cargo_space=world.config.default_good_cargo_space,
+                    leftover_goods=None,
+                    config=self._config,
+                )
+                if count_qr_in_exact:
                     self._quick_reject_skips += plan_xy.quick_rejects
-                    if not plan_xy.qualifies:
-                        continue
-                    total_ticks = t_hx + t_xy
-                    repo_score = plan_xy.expected_net_profit.to_fraction() / Fraction(
-                        total_ticks, 1
-                    )
-                    cand_key = (
-                        repo_score,
-                        plan_xy.expected_net_profit.raw,
-                        -total_ticks,
-                    )
-                    if (
-                        best_repo_x is None
-                        or best_repo_key is None
-                        or cand_key > best_repo_key
-                    ):
-                        best_repo_x = x_id
-                        best_repo_key = cand_key
+                if not plan_xy.qualifies:
+                    continue
+                total_ticks = t_hx + t_xy
+                repo_score = plan_xy.expected_net_profit.to_fraction() / Fraction(
+                    total_ticks, 1
+                )
+                cand_key = (
+                    repo_score,
+                    plan_xy.expected_net_profit.raw,
+                    -total_ticks,
+                )
+                if (
+                    best_repo_x is None
+                    or best_repo_key is None
+                    or cand_key > best_repo_key
+                ):
+                    best_repo_x = x_id
+                    best_repo_key = cand_key
 
             if best_repo_x is not None:
                 self._idle_next_check_tick.pop(fid, None)
