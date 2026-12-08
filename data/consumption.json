@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0",
+  "status": "待定",
+  "description": "《白銀世紀》四階層每日消耗與滿意度階梯（嚴格遵守不雞生蛋原則；木材與磚瓦採極微量日常修繕消耗且不扣滿意度）",
+  "per_capita_daily": {
+    "poor": {
+      "rice": "0.20",
+      "salt": "0.06",
+      "tea": "0.03",
+      "sugar": "0.03",
+      "timber": "0.005",
+      "bricks": "0.005"
+    },
+    "middle": {
+      "rice": "0.20",
+      "salt": "0.06",
+      "tea": "0.03",
+      "sugar": "0.03",
+      "meat": "0.04",
+      "liquor": "0.03",
+      "tools": "0.025",
+      "cloth": "0.03",
+      "timber": "0.010",
+      "bricks": "0.010"
+    },
+    "elite": {
+      "rice": "0.20",
+      "salt": "0.06",
+      "tea": "0.03",
+      "sugar": "0.03",
+      "meat": "0.04",
+      "liquor": "0.03",
+      "tools": "0.025",
+      "cloth": "0.03",
+      "porcelain": "0.015",
+      "silk": "0.015",
+      "lacquerware": "0.015",
+      "spices": "0.015",
+      "timber": "0.015",
+      "bricks": "0.015"
+    },
+    "rich": {
+      "rice": "0.30",
+      "salt": "0.09",
+      "tea": "0.05",
+      "sugar": "0.05",
+      "meat": "0.07",
+      "liquor": "0.06",
+      "tools": "0.040",
+      "cloth": "0.050",
+      "porcelain": "0.030",
+      "silk": "0.030",
+      "lacquerware": "0.030",
+      "spices": "0.030",
+      "timber": "0.020",
+      "bricks": "0.020"
+    }
+  },
+  "necessity_shortage_penalties": {
+    "poor": {
+      "rice": "15",
+      "salt": "10"
+    },
+    "middle": {
+      "rice": "15",
+      "salt": "10",
+      "tea": "6",
+      "sugar": "6"
+    },
+    "elite": {
+      "rice": "15",
+      "salt": "10",
+      "tea": "6",
+      "sugar": "6",
+      "meat": "6",
+      "liquor": "5",
+      "tools": "5",
+      "cloth": "5"
+    },
+    "rich": {
+      "rice": "15",
+      "salt": "10",
+      "tea": "6",
+      "sugar": "6",
+      "meat": "6",
+      "liquor": "5",
+      "tools": "5",
+      "cloth": "5",
+      "porcelain": "5",
+      "silk": "5",
+      "lacquerware": "5",
+      "spices": "5"
+    }
+  },
+  "consumer_good_bonuses": {
+    "poor": {
+      "tea": "10",
+      "sugar": "10"
+    },
+    "middle": {
+      "meat": "5",
+      "liquor": "5",
+      "tools": "5",
+      "cloth": "5"
+    },
+    "elite": {
+      "porcelain": "5",
+      "silk": "5",
+      "lacquerware": "5",
+      "spices": "5"
+    },
+    "rich": {}
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "description": "《白銀世紀》三級船型規格與造船材料（一級小船純吃貧民材料、一二級無砲、三級配火炮）",
+  "ship_types": [
+    {
+      "ship_type_id": "small_junk",
+      "name_zh_tw": "小型快船",
+      "tier": 1,
+      "speed_cells_per_tick": "1.5",
+      "cargo_capacity": "120",
+      "crew_wage_per_day": "12",
+      "has_cannons": false,
+      "combat_capable": false,
+      "build_materials": {
+        "timber": "40",
+        "hemp": "25"
+      },
+      "status": "待定"
+    },
+    {
+      "ship_type_id": "medium_merchant",
+      "name_zh_tw": "中型商船",
+      "tier": 2,
+      "speed_cells_per_tick": "1.0",
+      "cargo_capacity": "260",
+      "crew_wage_per_day": "22",
+      "has_cannons": false,
+      "combat_capable": false,
+      "build_materials": {
+        "timber": "90",
+        "cloth": "40",
+        "tools": "30",
+        "tung_oil": "25"
+      },
+      "status": "待定"
+    },
+    {
+      "ship_type_id": "large_armed_junk",
+      "name_zh_tw": "大型武裝商船",
+      "tier": 3,
+      "speed_cells_per_tick": "0.8",
+      "cargo_capacity": "480",
+      "crew_wage_per_day": "38",
+      "has_cannons": true,
+      "combat_capable": true,
+      "build_materials": {
+        "timber": "160",
+        "cloth": "70",
+        "tools": "55",
+        "tung_oil": "50",
+        "cannons": "20"
+      },
+      "status": "待定"
+    }
+  ]
+}

@@ -1,0 +1,1974 @@
+"""跨引擎（Python + Godot/GDScript）通用世界資料檔載入器、靜態防呆驗證器與多城組裝器。
+
+設計目標：
+- 所有真實世界海圖、貨物、配方、消耗、船型與規則參數集中存放於 `data/*.json`，
+  供 Python 參考模擬核心與未來 Godot（GDScript）直接共用，零魔術數字。
+- 禁止 JSON 浮點數（`float`），所有小數一律以精確十進位字串儲存並解析為 `Fraction`。
+- 在進入模擬前即執行完整靜態防呆驗證（循環依賴、雞生蛋、B2 防刷錢、船材分級、海圖強連通等）。
+"""
+
+from __future__ import annotations
+
+import json
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.fleet import FleetRegistry, Ship, ShipTypeSpec
+from silver_sim.ledger import AccountId, AccountType, Ledger
+from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
+from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
+from silver_sim.sea_chart import SeaChart, SeaLane, SeaNode, SeaNodeType
+from silver_sim.settlement import EMPLOYABLE_CLASSES, RESIDENT_SUPPLY_PRIORITY, ResidentClass
+from silver_sim.simulation import (
+    CitySimulationConfig,
+    HousingBuildingSpec,
+    SingleCitySimulation,
+    WorkshopState,
+)
+from silver_sim.trader_ai import TraderAIConfig, TrampTraderAI
+from silver_sim.warehouse import WarehouseId, WarehouseOwnerType, WarehouseRegistry
+from silver_sim.world import MultiCityWorld, WorldSimulationConfig
+
+# 階層與等級對應常數（對應 economy_v8.md §2, §6）
+TIER_PRIMARY = 1
+TIER_SECONDARY = 2
+TIER_TERTIARY = 3
+VALID_TIERS: tuple[int, ...] = (TIER_PRIMARY, TIER_SECONDARY, TIER_TERTIARY)
+
+_TIER_TO_WORKER_CLASS: dict[int, ResidentClass] = {
+    TIER_PRIMARY: ResidentClass.POOR,
+    TIER_SECONDARY: ResidentClass.MIDDLE,
+    TIER_TERTIARY: ResidentClass.ELITE,
+}
+
+_CLASS_RANK: dict[ResidentClass, int] = {
+    cls: idx
+    for idx, cls in enumerate(
+        (
+            ResidentClass.POOR,
+            ResidentClass.MIDDLE,
+            ResidentClass.ELITE,
+            ResidentClass.RICH,
+        )
+    )
+}
+
+CANNON_GOOD_ID = "cannons"
+
+
+class WorldDataValidationError(ValueError):
+    """資料檔載入或靜態防呆驗證失敗。"""
+
+    def __init__(self, issues: tuple[str, ...]) -> None:
+        self.issues = issues
+        summary = "\n".join(f"- {issue}" for issue in issues)
+        super().__init__(f"世界資料檔驗證失敗（共 {len(issues)} 項）：\n{summary}")
+
+
+def _reject_json_float(literal: str) -> Any:
+    raise ValueError(
+        f"JSON 禁止使用浮點數字面值 {literal!r}，請改用精確十進位字串（例如 \"{literal}\"）"
+    )
+
+
+def _load_json_object(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise WorldDataValidationError((f"找不到資料檔：{path}",))
+    text = path.read_text(encoding="utf-8")
+    try:
+        parsed = json.loads(text, parse_float=_reject_json_float)
+    except ValueError as exc:
+        raise WorldDataValidationError((f"{path.name}: {exc}",)) from exc
+    if not isinstance(parsed, dict):
+        raise WorldDataValidationError((f"{path.name}: 頂層必須為 JSON 物件",))
+    return parsed
+
+
+def parse_exact_fraction(value: Any, *, field_name: str) -> Fraction:
+    """將 JSON 字串或整數轉為精確有理數，嚴禁浮點數與布林值。"""
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name}: 不可使用布林值代替數值")
+    if isinstance(value, float):
+        raise ValueError(f"{field_name}: 禁止使用浮點數 {value!r}，請改用精確字串")
+    if isinstance(value, int):
+        return Fraction(value, 1)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f"{field_name}: 數值字串不可為空")
+        try:
+            return Fraction(stripped)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise ValueError(f"{field_name}: 無法解析為精確有理數 ({value!r})") from exc
+    raise ValueError(f"{field_name}: 預期字串或整數，實際為 {type(value).__name__}")
+
+
+def parse_strict_int(value: Any, *, field_name: str) -> int:
+    """嚴格解析整數，拒絕布林值與浮點數。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"{field_name}: 預期整數，實際為 {type(value).__name__} ({value!r})"
+        )
+    return value
+
+
+def parse_strict_bool(value: Any, *, field_name: str) -> bool:
+    """嚴格解析布林值。"""
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"{field_name}: 預期布林值，實際為 {type(value).__name__} ({value!r})"
+        )
+    return value
+
+
+def _require_str(mapping: Mapping[str, Any], key: str, *, context: str) -> str:
+    val = mapping.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise ValueError(f"{context}.{key}: 須為非空字串")
+    return val
+
+
+def _require_optional_str(
+    mapping: Mapping[str, Any], key: str, *, context: str
+) -> str | None:
+    val = mapping.get(key)
+    if val is None:
+        return None
+    if not isinstance(val, str):
+        raise ValueError(f"{context}.{key}: 須為字串或 null")
+    return val
+
+
+def _require_mapping(
+    mapping: Mapping[str, Any], key: str, *, context: str
+) -> Mapping[str, Any]:
+    val = mapping.get(key)
+    if not isinstance(val, Mapping):
+        raise ValueError(f"{context}.{key}: 須為 JSON 物件")
+    return val
+
+
+def _require_list(
+    mapping: Mapping[str, Any], key: str, *, context: str
+) -> list[Any]:
+    val = mapping.get(key)
+    if not isinstance(val, list):
+        raise ValueError(f"{context}.{key}: 須為 JSON 陣列")
+    return val
+
+
+def _parse_resident_class(raw: str, *, context: str) -> ResidentClass:
+    try:
+        return ResidentClass(raw)
+    except ValueError as exc:
+        raise ValueError(f"{context}: 未知居民階層 {raw!r}") from exc
+
+
+def _parse_node_type(raw: str, *, context: str) -> SeaNodeType:
+    try:
+        return SeaNodeType(raw)
+    except ValueError as exc:
+        raise ValueError(f"{context}: 未知海圖節點類型 {raw!r}") from exc
+
+
+@dataclass(frozen=True)
+class EconomyRulesData:
+    """全域經濟、價格、人口與散商 AI 規則資料。"""
+
+    schema_version: str
+    money_scale: int
+    qty_scale: int
+    ticks_per_day: int
+    port_min_stay_ticks: int
+    min_voyage_ticks: int
+    default_trade_tax_rate: Fraction
+    band0_width_days: Fraction
+    band1_width_days: Fraction
+    band2_base_width_days: Fraction
+    specialty_band2_multiplier: Fraction
+    band2_half_swing_ratio: Fraction
+    band1_swing_ratio: Fraction
+    default_floor_ratio_of_base: Fraction
+    default_ceiling_ratio_of_base: Fraction
+    inactive_city_workshop_demand_weight: Fraction
+    labor_per_employable_resident: int
+    wages_by_class: Mapping[ResidentClass, Fraction]
+    rents_by_class: Mapping[ResidentClass, Fraction]
+    sat_max: Fraction
+    base_cap: Fraction
+    migration_threshold: Fraction
+    leave_threshold: Fraction
+    rich_demote_threshold: Fraction
+    rise_step: Fraction
+    fall_step: Fraction
+    shortage_min_speed_ratio: Fraction
+    daily_upgrade_rate_cap: Fraction
+    daily_unemployed_demote_ratio: Fraction
+    migration_speed_per_point: Fraction
+    unemployed_poor_migration_threshold: int
+    leave_speed_per_point: Fraction
+    rich_demote_speed_per_point: Fraction
+    poor_floor_vacancy_ratio: Fraction
+    trader_allow_negative_buy: bool
+    trader_min_dispatch_profit: Fraction
+    trader_min_dispatch_roi: Fraction
+    trader_idle_recheck_ticks: int
+    trader_hop_discount_step: Fraction
+    trader_min_discount_floor_ratio: Fraction
+    trader_max_cargo_hops: int
+    trader_max_cargo_hold_ticks: int
+    trader_initial_stagger_max_ticks: int
+    trader_initial_stagger_seed: int
+    trader_startup_capital_safety_multiplier: Fraction
+    trader_startup_capital_min_whole: int
+    trader_startup_capital_round_step_whole: int
+    default_good_cargo_space: Fraction
+
+
+@dataclass(frozen=True)
+class GoodData:
+    """單一貨物規格資料。"""
+
+    good_id: str
+    name_zh_tw: str
+    tier: int
+    category: str
+    tags: tuple[str, ...]
+    active_in_simulation: bool
+    reserved_reason: str | None
+    base_price: Fraction
+    elasticity: Fraction
+    cargo_space: Fraction
+    price_floor_override: Fraction | None
+    price_ceiling_override: Fraction | None
+    status: str
+
+    def resolved_floor(self, default_floor_ratio: Fraction) -> Fraction:
+        if self.price_floor_override is not None:
+            return self.price_floor_override
+        return self.base_price * default_floor_ratio
+
+    def resolved_ceiling(self, default_ceiling_ratio: Fraction) -> Fraction:
+        if self.price_ceiling_override is not None:
+            return self.price_ceiling_override
+        return self.base_price * default_ceiling_ratio
+
+
+@dataclass(frozen=True)
+class RecipeData:
+    """單一工坊生產配方資料。"""
+
+    recipe_id: str
+    output_good_id: str
+    worker_class: ResidentClass
+    output_per_worker_per_day: Fraction
+    inputs_per_worker_per_day: Mapping[str, Fraction]
+    status: str
+
+
+@dataclass(frozen=True)
+class ConsumptionData:
+    """四階層每人每日消耗、短缺扣分與消費品加成資料。"""
+
+    per_capita_daily: Mapping[ResidentClass, Mapping[str, Fraction]]
+    necessity_shortage_penalties: Mapping[ResidentClass, Mapping[str, Fraction]]
+    consumer_good_bonuses: Mapping[ResidentClass, Mapping[str, Fraction]]
+
+
+@dataclass(frozen=True)
+class ShipTypeData:
+    """船型規格與造船材料資料。"""
+
+    ship_type_id: str
+    name_zh_tw: str
+    tier: int
+    speed_cells_per_tick: Fraction
+    cargo_capacity: Fraction
+    crew_wage_per_day: Fraction
+    has_cannons: bool
+    combat_capable: bool
+    build_materials: Mapping[str, Fraction]
+    status: str
+
+    def to_spec(self) -> ShipTypeSpec:
+        return ShipTypeSpec(
+            ship_type_id=self.ship_type_id,
+            speed_cells_per_tick=self.speed_cells_per_tick,
+            cargo_capacity=self.cargo_capacity,
+            crew_wage_per_day=self.crew_wage_per_day,
+        )
+
+
+@dataclass(frozen=True)
+class GovernmentData:
+    """政權／政府帳號資料。"""
+
+    gov_id: str
+    name_zh_tw: str
+    default_trade_tax_rate: Fraction
+    status: str
+
+
+@dataclass(frozen=True)
+class SeaNodeData:
+    """海圖節點（城市港口或海上要衝）資料。"""
+
+    node_id: str
+    name_zh_tw: str
+    node_type: SeaNodeType
+    region: str
+    map_x: int
+    map_y: int
+
+
+@dataclass(frozen=True)
+class SeaLaneData:
+    """固定航道邊資料。"""
+
+    from_node_id: str
+    to_node_id: str
+    distance_cells: Fraction
+    bidirectional: bool
+    status: str
+
+
+@dataclass(frozen=True)
+class CityHousingData:
+    """城市住宅建築初始配置。"""
+
+    building_id: str
+    beds: int
+    location_score: int
+
+
+@dataclass(frozen=True)
+class CityWorkshopData:
+    """城市工坊初始配置。"""
+
+    workshop_id: str
+    recipe_id: str
+    active_workers: int
+    max_workers: int
+
+
+@dataclass(frozen=True)
+class CityData:
+    """單一城市完整資料與開局配置。"""
+
+    city_id: str
+    name_zh_tw: str
+    gov_id: str
+    trade_tax_rate: Fraction
+    specialty_goods: tuple[str, ...]
+    initial_populations: Mapping[ResidentClass, int]
+    housing_buildings: tuple[CityHousingData, ...]
+    workshops: tuple[CityWorkshopData, ...]
+    initial_stocks: Mapping[str, Fraction]
+    status: str
+
+
+@dataclass(frozen=True)
+class TraderShipInitData:
+    """散商船隊內單艘船隻初始配置。"""
+
+    ship_id: str
+    ship_type_id: str
+
+
+@dataclass(frozen=True)
+class TraderFleetInitData:
+    """散商初始船隊配置。"""
+
+    fleet_id: str
+    home_port_id: str
+    ships: tuple[TraderShipInitData, ...]
+
+
+@dataclass(frozen=True)
+class TraderInitData:
+    """散商初始帳號與名下船隊配置。"""
+
+    trader_id: str
+    initial_cash: Fraction
+    fleets: tuple[TraderFleetInitData, ...]
+    status: str
+
+
+@dataclass(frozen=True)
+class WorldMapData:
+    """完整世界海圖、政權、城市與散商初始配置。"""
+
+    governments: tuple[GovernmentData, ...]
+    nodes: tuple[SeaNodeData, ...]
+    lanes: tuple[SeaLaneData, ...]
+    cities: tuple[CityData, ...]
+    traders: tuple[TraderInitData, ...]
+
+
+@dataclass(frozen=True)
+class WorldDataBundle:
+    """從 `data/` 載入的完整跨引擎世界資料束。"""
+
+    rules: EconomyRulesData
+    goods: tuple[GoodData, ...]
+    recipes: tuple[RecipeData, ...]
+    consumption: ConsumptionData
+    ship_types: tuple[ShipTypeData, ...]
+    world_map: WorldMapData
+
+    def goods_by_id(self) -> dict[str, GoodData]:
+        return {g.good_id: g for g in self.goods}
+
+    def active_goods(self) -> tuple[GoodData, ...]:
+        return tuple(g for g in self.goods if g.active_in_simulation)
+
+    def recipes_by_id(self) -> dict[str, RecipeData]:
+        return {r.recipe_id: r for r in self.recipes}
+
+    def recipes_by_output_good(self) -> dict[str, RecipeData]:
+        return {r.output_good_id: r for r in self.recipes}
+
+    def ship_types_by_id(self) -> dict[str, ShipTypeData]:
+        return {s.ship_type_id: s for s in self.ship_types}
+
+    def governments_by_id(self) -> dict[str, GovernmentData]:
+        return {g.gov_id: g for g in self.world_map.governments}
+
+    def cities_by_id(self) -> dict[str, CityData]:
+        return {c.city_id: c for c in self.world_map.cities}
+
+
+@dataclass(frozen=True)
+class BuiltWorld:
+    """由 `WorldDataBundle` 組裝完成、立即可運行的多城市模擬世界快照。"""
+
+    bundle: WorldDataBundle
+    world: MultiCityWorld
+    ledger: Ledger
+    sea_chart: SeaChart
+    price_model: FiveBandPriceModel
+    city_configs: Mapping[str, CitySimulationConfig]
+    world_config: WorldSimulationConfig
+    trader_ai_config: TraderAIConfig
+    trader_ai: TrampTraderAI
+    ship_types: Mapping[str, ShipTypeSpec]
+    gov_accounts: Mapping[str, AccountId]
+    city_accounts: Mapping[str, AccountId]
+    trader_accounts: Mapping[str, AccountId]
+
+
+def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
+    schema_version = _require_str(raw, "schema_version", context="economy_rules")
+    precision = _require_mapping(raw, "precision", context="economy_rules")
+    time_sec = _require_mapping(raw, "time", context="economy_rules")
+    tax = _require_mapping(raw, "tax", context="economy_rules")
+    pricing = _require_mapping(raw, "pricing", context="economy_rules")
+    labor = _require_mapping(raw, "labor_and_housing", context="economy_rules")
+    sat = _require_mapping(raw, "satisfaction", context="economy_rules")
+    pop_flow = _require_mapping(raw, "population_flow", context="economy_rules")
+    trader = _require_mapping(raw, "trader_ai", context="economy_rules")
+    shipping = _require_mapping(raw, "shipping", context="economy_rules")
+
+    raw_wages = _require_mapping(labor, "wages_by_class", context="economy_rules.labor_and_housing")
+    wages: dict[ResidentClass, Fraction] = {}
+    for cls_str, val in raw_wages.items():
+        cls = _parse_resident_class(cls_str, context="economy_rules.labor_and_housing.wages_by_class")
+        wages[cls] = parse_exact_fraction(val, field_name=f"wages_by_class.{cls_str}")
+
+    raw_rents = _require_mapping(labor, "rents_by_class", context="economy_rules.labor_and_housing")
+    rents: dict[ResidentClass, Fraction] = {}
+    for cls_str, val in raw_rents.items():
+        cls = _parse_resident_class(cls_str, context="economy_rules.labor_and_housing.rents_by_class")
+        rents[cls] = parse_exact_fraction(val, field_name=f"rents_by_class.{cls_str}")
+
+    return EconomyRulesData(
+        schema_version=schema_version,
+        money_scale=parse_strict_int(precision.get("money_scale"), field_name="precision.money_scale"),
+        qty_scale=parse_strict_int(precision.get("qty_scale"), field_name="precision.qty_scale"),
+        ticks_per_day=parse_strict_int(time_sec.get("ticks_per_day"), field_name="time.ticks_per_day"),
+        port_min_stay_ticks=parse_strict_int(
+            time_sec.get("port_min_stay_ticks"), field_name="time.port_min_stay_ticks"
+        ),
+        min_voyage_ticks=parse_strict_int(
+            time_sec.get("min_voyage_ticks"), field_name="time.min_voyage_ticks"
+        ),
+        default_trade_tax_rate=parse_exact_fraction(
+            tax.get("default_trade_tax_rate"), field_name="tax.default_trade_tax_rate"
+        ),
+        band0_width_days=parse_exact_fraction(
+            pricing.get("band0_width_days"), field_name="pricing.band0_width_days"
+        ),
+        band1_width_days=parse_exact_fraction(
+            pricing.get("band1_width_days"), field_name="pricing.band1_width_days"
+        ),
+        band2_base_width_days=parse_exact_fraction(
+            pricing.get("band2_base_width_days"), field_name="pricing.band2_base_width_days"
+        ),
+        specialty_band2_multiplier=parse_exact_fraction(
+            pricing.get("specialty_band2_multiplier"), field_name="pricing.specialty_band2_multiplier"
+        ),
+        band2_half_swing_ratio=parse_exact_fraction(
+            pricing.get("band2_half_swing_ratio"), field_name="pricing.band2_half_swing_ratio"
+        ),
+        band1_swing_ratio=parse_exact_fraction(
+            pricing.get("band1_swing_ratio"), field_name="pricing.band1_swing_ratio"
+        ),
+        default_floor_ratio_of_base=parse_exact_fraction(
+            pricing.get("default_floor_ratio_of_base"), field_name="pricing.default_floor_ratio_of_base"
+        ),
+        default_ceiling_ratio_of_base=parse_exact_fraction(
+            pricing.get("default_ceiling_ratio_of_base"), field_name="pricing.default_ceiling_ratio_of_base"
+        ),
+        inactive_city_workshop_demand_weight=parse_exact_fraction(
+            pricing.get("inactive_city_workshop_demand_weight"),
+            field_name="pricing.inactive_city_workshop_demand_weight",
+        ),
+        labor_per_employable_resident=parse_strict_int(
+            labor.get("labor_per_employable_resident"),
+            field_name="labor_and_housing.labor_per_employable_resident",
+        ),
+        wages_by_class=wages,
+        rents_by_class=rents,
+        sat_max=parse_exact_fraction(sat.get("sat_max"), field_name="satisfaction.sat_max"),
+        base_cap=parse_exact_fraction(sat.get("base_cap"), field_name="satisfaction.base_cap"),
+        migration_threshold=parse_exact_fraction(
+            sat.get("migration_threshold"), field_name="satisfaction.migration_threshold"
+        ),
+        leave_threshold=parse_exact_fraction(
+            sat.get("leave_threshold"), field_name="satisfaction.leave_threshold"
+        ),
+        rich_demote_threshold=parse_exact_fraction(
+            sat.get("rich_demote_threshold"), field_name="satisfaction.rich_demote_threshold"
+        ),
+        rise_step=parse_exact_fraction(sat.get("rise_step"), field_name="satisfaction.rise_step"),
+        fall_step=parse_exact_fraction(sat.get("fall_step"), field_name="satisfaction.fall_step"),
+        shortage_min_speed_ratio=parse_exact_fraction(
+            sat.get("shortage_min_speed_ratio"), field_name="satisfaction.shortage_min_speed_ratio"
+        ),
+        daily_upgrade_rate_cap=parse_exact_fraction(
+            pop_flow.get("daily_upgrade_rate_cap"), field_name="population_flow.daily_upgrade_rate_cap"
+        ),
+        daily_unemployed_demote_ratio=parse_exact_fraction(
+            pop_flow.get("daily_unemployed_demote_ratio"),
+            field_name="population_flow.daily_unemployed_demote_ratio",
+        ),
+        migration_speed_per_point=parse_exact_fraction(
+            pop_flow.get("migration_speed_per_point"),
+            field_name="population_flow.migration_speed_per_point",
+        ),
+        unemployed_poor_migration_threshold=parse_strict_int(
+            pop_flow.get("unemployed_poor_migration_threshold"),
+            field_name="population_flow.unemployed_poor_migration_threshold",
+        ),
+        leave_speed_per_point=parse_exact_fraction(
+            pop_flow.get("leave_speed_per_point"), field_name="population_flow.leave_speed_per_point"
+        ),
+        rich_demote_speed_per_point=parse_exact_fraction(
+            pop_flow.get("rich_demote_speed_per_point"),
+            field_name="population_flow.rich_demote_speed_per_point",
+        ),
+        poor_floor_vacancy_ratio=parse_exact_fraction(
+            pop_flow.get("poor_floor_vacancy_ratio"),
+            field_name="population_flow.poor_floor_vacancy_ratio",
+        ),
+        trader_allow_negative_buy=parse_strict_bool(
+            trader.get("allow_negative_buy"), field_name="trader_ai.allow_negative_buy"
+        ),
+        trader_min_dispatch_profit=parse_exact_fraction(
+            trader.get("min_dispatch_profit"), field_name="trader_ai.min_dispatch_profit"
+        ),
+        trader_min_dispatch_roi=parse_exact_fraction(
+            trader.get("min_dispatch_roi"), field_name="trader_ai.min_dispatch_roi"
+        ),
+        trader_idle_recheck_ticks=parse_strict_int(
+            trader.get("idle_recheck_ticks"), field_name="trader_ai.idle_recheck_ticks"
+        ),
+        trader_hop_discount_step=parse_exact_fraction(
+            trader.get("hop_discount_step"), field_name="trader_ai.hop_discount_step"
+        ),
+        trader_min_discount_floor_ratio=parse_exact_fraction(
+            trader.get("min_discount_floor_ratio"),
+            field_name="trader_ai.min_discount_floor_ratio",
+        ),
+        trader_max_cargo_hops=parse_strict_int(
+            trader.get("max_cargo_hops"), field_name="trader_ai.max_cargo_hops"
+        ),
+        trader_max_cargo_hold_ticks=parse_strict_int(
+            trader.get("max_cargo_hold_ticks"), field_name="trader_ai.max_cargo_hold_ticks"
+        ),
+        trader_initial_stagger_max_ticks=parse_strict_int(
+            trader.get("initial_stagger_max_ticks"),
+            field_name="trader_ai.initial_stagger_max_ticks",
+        ),
+        trader_initial_stagger_seed=parse_strict_int(
+            trader.get("initial_stagger_seed"), field_name="trader_ai.initial_stagger_seed"
+        ),
+        trader_startup_capital_safety_multiplier=parse_exact_fraction(
+            trader.get("startup_capital_safety_multiplier"),
+            field_name="trader_ai.startup_capital_safety_multiplier",
+        ),
+        trader_startup_capital_min_whole=parse_strict_int(
+            trader.get("startup_capital_min_whole"),
+            field_name="trader_ai.startup_capital_min_whole",
+        ),
+        trader_startup_capital_round_step_whole=parse_strict_int(
+            trader.get("startup_capital_round_step_whole"),
+            field_name="trader_ai.startup_capital_round_step_whole",
+        ),
+        default_good_cargo_space=parse_exact_fraction(
+            shipping.get("default_good_cargo_space"),
+            field_name="shipping.default_good_cargo_space",
+        ),
+    )
+
+
+def _parse_goods(raw: dict[str, Any]) -> tuple[GoodData, ...]:
+    items = _require_list(raw, "goods", context="goods")
+    goods: list[GoodData] = []
+    for idx, entry in enumerate(items):
+        ctx = f"goods[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_tags = _require_list(entry, "tags", context=ctx)
+        tags: list[str] = []
+        for t_idx, t in enumerate(raw_tags):
+            if not isinstance(t, str) or not t.strip():
+                raise ValueError(f"{ctx}.tags[{t_idx}]: 須為非空字串")
+            tags.append(t)
+        floor_raw = entry.get("price_floor_override")
+        ceil_raw = entry.get("price_ceiling_override")
+        goods.append(
+            GoodData(
+                good_id=_require_str(entry, "good_id", context=ctx),
+                name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
+                tier=parse_strict_int(entry.get("tier"), field_name=f"{ctx}.tier"),
+                category=_require_str(entry, "category", context=ctx),
+                tags=tuple(tags),
+                active_in_simulation=parse_strict_bool(
+                    entry.get("active_in_simulation"),
+                    field_name=f"{ctx}.active_in_simulation",
+                ),
+                reserved_reason=_require_optional_str(
+                    entry, "reserved_reason", context=ctx
+                ),
+                base_price=parse_exact_fraction(
+                    entry.get("base_price"), field_name=f"{ctx}.base_price"
+                ),
+                elasticity=parse_exact_fraction(
+                    entry.get("elasticity"), field_name=f"{ctx}.elasticity"
+                ),
+                cargo_space=parse_exact_fraction(
+                    entry.get("cargo_space"), field_name=f"{ctx}.cargo_space"
+                ),
+                price_floor_override=(
+                    None
+                    if floor_raw is None
+                    else parse_exact_fraction(
+                        floor_raw, field_name=f"{ctx}.price_floor_override"
+                    )
+                ),
+                price_ceiling_override=(
+                    None
+                    if ceil_raw is None
+                    else parse_exact_fraction(
+                        ceil_raw, field_name=f"{ctx}.price_ceiling_override"
+                    )
+                ),
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+    return tuple(goods)
+
+
+def _parse_recipes(raw: dict[str, Any]) -> tuple[RecipeData, ...]:
+    items = _require_list(raw, "recipes", context="recipes")
+    recipes: list[RecipeData] = []
+    for idx, entry in enumerate(items):
+        ctx = f"recipes[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_inputs = _require_mapping(
+            entry, "inputs_per_worker_per_day", context=ctx
+        )
+        inputs: dict[str, Fraction] = {}
+        for gid, amt in raw_inputs.items():
+            if not isinstance(gid, str) or not gid.strip():
+                raise ValueError(f"{ctx}.inputs_per_worker_per_day: 貨物編號須為非空字串")
+            inputs[gid] = parse_exact_fraction(
+                amt, field_name=f"{ctx}.inputs_per_worker_per_day.{gid}"
+            )
+        recipes.append(
+            RecipeData(
+                recipe_id=_require_str(entry, "recipe_id", context=ctx),
+                output_good_id=_require_str(entry, "output_good_id", context=ctx),
+                worker_class=_parse_resident_class(
+                    _require_str(entry, "worker_class", context=ctx),
+                    context=f"{ctx}.worker_class",
+                ),
+                output_per_worker_per_day=parse_exact_fraction(
+                    entry.get("output_per_worker_per_day"),
+                    field_name=f"{ctx}.output_per_worker_per_day",
+                ),
+                inputs_per_worker_per_day=inputs,
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+    return tuple(recipes)
+
+
+def _parse_class_good_table(
+    raw_section: Mapping[str, Any], *, context: str
+) -> dict[ResidentClass, dict[str, Fraction]]:
+    table: dict[ResidentClass, dict[str, Fraction]] = {}
+    for cls_str, goods_map in raw_section.items():
+        cls = _parse_resident_class(cls_str, context=context)
+        if not isinstance(goods_map, Mapping):
+            raise ValueError(f"{context}.{cls_str}: 須為 JSON 物件")
+        parsed_goods: dict[str, Fraction] = {}
+        for gid, val in goods_map.items():
+            if not isinstance(gid, str) or not gid.strip():
+                raise ValueError(f"{context}.{cls_str}: 貨物編號須為非空字串")
+            parsed_goods[gid] = parse_exact_fraction(
+                val, field_name=f"{context}.{cls_str}.{gid}"
+            )
+        table[cls] = parsed_goods
+    return table
+
+
+def _parse_consumption(raw: dict[str, Any]) -> ConsumptionData:
+    per_capita = _parse_class_good_table(
+        _require_mapping(raw, "per_capita_daily", context="consumption"),
+        context="consumption.per_capita_daily",
+    )
+    penalties = _parse_class_good_table(
+        _require_mapping(raw, "necessity_shortage_penalties", context="consumption"),
+        context="consumption.necessity_shortage_penalties",
+    )
+    bonuses = _parse_class_good_table(
+        _require_mapping(raw, "consumer_good_bonuses", context="consumption"),
+        context="consumption.consumer_good_bonuses",
+    )
+    return ConsumptionData(
+        per_capita_daily=per_capita,
+        necessity_shortage_penalties=penalties,
+        consumer_good_bonuses=bonuses,
+    )
+
+
+def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
+    items = _require_list(raw, "ship_types", context="ships")
+    ship_types: list[ShipTypeData] = []
+    for idx, entry in enumerate(items):
+        ctx = f"ships.ship_types[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_mats = _require_mapping(entry, "build_materials", context=ctx)
+        mats: dict[str, Fraction] = {}
+        for gid, amt in raw_mats.items():
+            if not isinstance(gid, str) or not gid.strip():
+                raise ValueError(f"{ctx}.build_materials: 貨物編號須為非空字串")
+            mats[gid] = parse_exact_fraction(
+                amt, field_name=f"{ctx}.build_materials.{gid}"
+            )
+        ship_types.append(
+            ShipTypeData(
+                ship_type_id=_require_str(entry, "ship_type_id", context=ctx),
+                name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
+                tier=parse_strict_int(entry.get("tier"), field_name=f"{ctx}.tier"),
+                speed_cells_per_tick=parse_exact_fraction(
+                    entry.get("speed_cells_per_tick"),
+                    field_name=f"{ctx}.speed_cells_per_tick",
+                ),
+                cargo_capacity=parse_exact_fraction(
+                    entry.get("cargo_capacity"),
+                    field_name=f"{ctx}.cargo_capacity",
+                ),
+                crew_wage_per_day=parse_exact_fraction(
+                    entry.get("crew_wage_per_day"),
+                    field_name=f"{ctx}.crew_wage_per_day",
+                ),
+                has_cannons=parse_strict_bool(
+                    entry.get("has_cannons"), field_name=f"{ctx}.has_cannons"
+                ),
+                combat_capable=parse_strict_bool(
+                    entry.get("combat_capable"), field_name=f"{ctx}.combat_capable"
+                ),
+                build_materials=mats,
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+    return tuple(ship_types)
+
+
+def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
+    raw_govs = _require_list(raw, "governments", context="world_map")
+    govs: list[GovernmentData] = []
+    for idx, entry in enumerate(raw_govs):
+        ctx = f"world_map.governments[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        govs.append(
+            GovernmentData(
+                gov_id=_require_str(entry, "gov_id", context=ctx),
+                name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
+                default_trade_tax_rate=parse_exact_fraction(
+                    entry.get("default_trade_tax_rate"),
+                    field_name=f"{ctx}.default_trade_tax_rate",
+                ),
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+
+    raw_nodes = _require_list(raw, "nodes", context="world_map")
+    nodes: list[SeaNodeData] = []
+    for idx, entry in enumerate(raw_nodes):
+        ctx = f"world_map.nodes[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        nodes.append(
+            SeaNodeData(
+                node_id=_require_str(entry, "node_id", context=ctx),
+                name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
+                node_type=_parse_node_type(
+                    _require_str(entry, "node_type", context=ctx),
+                    context=f"{ctx}.node_type",
+                ),
+                region=_require_str(entry, "region", context=ctx),
+                map_x=parse_strict_int(entry.get("map_x"), field_name=f"{ctx}.map_x"),
+                map_y=parse_strict_int(entry.get("map_y"), field_name=f"{ctx}.map_y"),
+            )
+        )
+
+    raw_lanes = _require_list(raw, "lanes", context="world_map")
+    lanes: list[SeaLaneData] = []
+    for idx, entry in enumerate(raw_lanes):
+        ctx = f"world_map.lanes[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        lanes.append(
+            SeaLaneData(
+                from_node_id=_require_str(entry, "from_node_id", context=ctx),
+                to_node_id=_require_str(entry, "to_node_id", context=ctx),
+                distance_cells=parse_exact_fraction(
+                    entry.get("distance_cells"), field_name=f"{ctx}.distance_cells"
+                ),
+                bidirectional=parse_strict_bool(
+                    entry.get("bidirectional"), field_name=f"{ctx}.bidirectional"
+                ),
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+
+    raw_cities = _require_list(raw, "cities", context="world_map")
+    cities: list[CityData] = []
+    for idx, entry in enumerate(raw_cities):
+        ctx = f"world_map.cities[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_specs = _require_list(entry, "specialty_goods", context=ctx)
+        specs: list[str] = []
+        for s_idx, sg in enumerate(raw_specs):
+            if not isinstance(sg, str) or not sg.strip():
+                raise ValueError(f"{ctx}.specialty_goods[{s_idx}]: 須為非空字串")
+            specs.append(sg)
+
+        raw_pops = _require_mapping(entry, "initial_populations", context=ctx)
+        pops: dict[ResidentClass, int] = {}
+        for cls_str, count in raw_pops.items():
+            cls = _parse_resident_class(cls_str, context=f"{ctx}.initial_populations")
+            pops[cls] = parse_strict_int(
+                count, field_name=f"{ctx}.initial_populations.{cls_str}"
+            )
+
+        raw_housing = _require_list(entry, "housing_buildings", context=ctx)
+        housing: list[CityHousingData] = []
+        for h_idx, hb in enumerate(raw_housing):
+            h_ctx = f"{ctx}.housing_buildings[{h_idx}]"
+            if not isinstance(hb, Mapping):
+                raise ValueError(f"{h_ctx}: 須為 JSON 物件")
+            housing.append(
+                CityHousingData(
+                    building_id=_require_str(hb, "building_id", context=h_ctx),
+                    beds=parse_strict_int(hb.get("beds"), field_name=f"{h_ctx}.beds"),
+                    location_score=parse_strict_int(
+                        hb.get("location_score"), field_name=f"{h_ctx}.location_score"
+                    ),
+                )
+            )
+
+        raw_ws = _require_list(entry, "workshops", context=ctx)
+        workshops: list[CityWorkshopData] = []
+        for w_idx, ws in enumerate(raw_ws):
+            w_ctx = f"{ctx}.workshops[{w_idx}]"
+            if not isinstance(ws, Mapping):
+                raise ValueError(f"{w_ctx}: 須為 JSON 物件")
+            workshops.append(
+                CityWorkshopData(
+                    workshop_id=_require_str(ws, "workshop_id", context=w_ctx),
+                    recipe_id=_require_str(ws, "recipe_id", context=w_ctx),
+                    active_workers=parse_strict_int(
+                        ws.get("active_workers"), field_name=f"{w_ctx}.active_workers"
+                    ),
+                    max_workers=parse_strict_int(
+                        ws.get("max_workers"), field_name=f"{w_ctx}.max_workers"
+                    ),
+                )
+            )
+
+        raw_stocks = _require_mapping(entry, "initial_stocks", context=ctx)
+        stocks: dict[str, Fraction] = {}
+        for gid, amt in raw_stocks.items():
+            if not isinstance(gid, str) or not gid.strip():
+                raise ValueError(f"{ctx}.initial_stocks: 貨物編號須為非空字串")
+            stocks[gid] = parse_exact_fraction(
+                amt, field_name=f"{ctx}.initial_stocks.{gid}"
+            )
+
+        cities.append(
+            CityData(
+                city_id=_require_str(entry, "city_id", context=ctx),
+                name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
+                gov_id=_require_str(entry, "gov_id", context=ctx),
+                trade_tax_rate=parse_exact_fraction(
+                    entry.get("trade_tax_rate"), field_name=f"{ctx}.trade_tax_rate"
+                ),
+                specialty_goods=tuple(specs),
+                initial_populations=pops,
+                housing_buildings=tuple(housing),
+                workshops=tuple(workshops),
+                initial_stocks=stocks,
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+
+    raw_traders = _require_list(raw, "traders", context="world_map")
+    traders: list[TraderInitData] = []
+    for idx, entry in enumerate(raw_traders):
+        ctx = f"world_map.traders[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_fleets = _require_list(entry, "fleets", context=ctx)
+        fleets: list[TraderFleetInitData] = []
+        for f_idx, fl in enumerate(raw_fleets):
+            f_ctx = f"{ctx}.fleets[{f_idx}]"
+            if not isinstance(fl, Mapping):
+                raise ValueError(f"{f_ctx}: 須為 JSON 物件")
+            raw_ships = _require_list(fl, "ships", context=f_ctx)
+            ships: list[TraderShipInitData] = []
+            for s_idx, sh in enumerate(raw_ships):
+                s_ctx = f"{f_ctx}.ships[{s_idx}]"
+                if not isinstance(sh, Mapping):
+                    raise ValueError(f"{s_ctx}: 須為 JSON 物件")
+                ships.append(
+                    TraderShipInitData(
+                        ship_id=_require_str(sh, "ship_id", context=s_ctx),
+                        ship_type_id=_require_str(sh, "ship_type_id", context=s_ctx),
+                    )
+                )
+            fleets.append(
+                TraderFleetInitData(
+                    fleet_id=_require_str(fl, "fleet_id", context=f_ctx),
+                    home_port_id=_require_str(fl, "home_port_id", context=f_ctx),
+                    ships=tuple(ships),
+                )
+            )
+        traders.append(
+            TraderInitData(
+                trader_id=_require_str(entry, "trader_id", context=ctx),
+                initial_cash=parse_exact_fraction(
+                    entry.get("initial_cash"), field_name=f"{ctx}.initial_cash"
+                ),
+                fleets=tuple(fleets),
+                status=_require_str(entry, "status", context=ctx),
+            )
+        )
+
+    return WorldMapData(
+        governments=tuple(govs),
+        nodes=tuple(nodes),
+        lanes=tuple(lanes),
+        cities=tuple(cities),
+        traders=tuple(traders),
+    )
+
+
+def load_world_data(data_dir: Path, *, validate: bool = True) -> WorldDataBundle:
+    """從指定資料夾載入全套通用 JSON 資料檔，並預設執行完整靜態防呆驗證。"""
+    try:
+        rules = _parse_rules(_load_json_object(data_dir / "economy_rules.json"))
+        goods = _parse_goods(_load_json_object(data_dir / "goods.json"))
+        recipes = _parse_recipes(_load_json_object(data_dir / "recipes.json"))
+        consumption = _parse_consumption(_load_json_object(data_dir / "consumption.json"))
+        ship_types = _parse_ship_types(_load_json_object(data_dir / "ships.json"))
+        world_map = _parse_world_map(_load_json_object(data_dir / "world_map.json"))
+    except WorldDataValidationError:
+        raise
+    except ValueError as exc:
+        raise WorldDataValidationError((str(exc),)) from exc
+
+    bundle = WorldDataBundle(
+        rules=rules,
+        goods=goods,
+        recipes=recipes,
+        consumption=consumption,
+        ship_types=ship_types,
+        world_map=world_map,
+    )
+    if validate:
+        assert_valid_world_data(bundle)
+    return bundle
+
+
+def _recipe_topo_sort(
+    recipes: tuple[RecipeData, ...],
+    goods_map: Mapping[str, GoodData],
+) -> tuple[list[RecipeData], set[str]]:
+    """依原料依賴對配方進行 Kahn 拓樸排序，並回傳無法排序（含循環）的貨物 ID 集合。"""
+    # 只針對所有原料均在 goods_map 內且產量 > 0 的配方構圖
+    in_degree: dict[str, int] = {gid: 0 for gid in goods_map}
+    dependents: dict[str, list[str]] = {gid: [] for gid in goods_map}
+    recipes_by_out: dict[str, list[RecipeData]] = {gid: [] for gid in goods_map}
+
+    for r in recipes:
+        if r.output_good_id not in goods_map:
+            continue
+        recipes_by_out[r.output_good_id].append(r)
+
+    # 對每個貨物建立其所有合法原料邊（若該貨物有多條配方，此處確保全配方圖亦無循環）
+    edge_seen: set[tuple[str, str]] = set()
+    for r in recipes:
+        if r.output_good_id not in goods_map:
+            continue
+        for inp_gid in r.inputs_per_worker_per_day:
+            if inp_gid not in goods_map:
+                continue
+            edge = (inp_gid, r.output_good_id)
+            if edge not in edge_seen:
+                edge_seen.add(edge)
+                dependents[inp_gid].append(r.output_good_id)
+                in_degree[r.output_good_id] += 1
+
+    queue: deque[str] = deque(
+        sorted(gid for gid, deg in in_degree.items() if deg == 0)
+    )
+    ordered_goods: list[str] = []
+    while queue:
+        cur = queue.popleft()
+        ordered_goods.append(cur)
+        for nxt in sorted(dependents[cur]):
+            in_degree[nxt] -= 1
+            if in_degree[nxt] == 0:
+                queue.append(nxt)
+
+    cyclic_goods = {gid for gid, deg in in_degree.items() if deg > 0}
+    ordered_recipes: list[RecipeData] = []
+    for gid in ordered_goods:
+        for r in recipes_by_out[gid]:
+            ordered_recipes.append(r)
+    return ordered_recipes, cyclic_goods
+
+
+def compute_min_production_costs(bundle: WorldDataBundle) -> dict[str, Fraction]:
+    """依配方拓樸順序計算每種貨物的全世界最低理論單位生產成本（供 B2 檢查與報告使用）。"""
+    goods_map = bundle.goods_by_id()
+    ordered_recipes, cyclic_goods = _recipe_topo_sort(bundle.recipes, goods_map)
+    if cyclic_goods:
+        raise WorldDataValidationError(
+            (f"配方存在循環依賴，無法計算最低生產成本：{sorted(cyclic_goods)}",)
+        )
+
+    min_costs: dict[str, Fraction] = {}
+    for recipe in ordered_recipes:
+        if recipe.worker_class not in bundle.rules.wages_by_class:
+            raise WorldDataValidationError(
+                (f"缺乏階層 {recipe.worker_class.value} 之日薪設定，無法計算成本",)
+            )
+        if recipe.output_per_worker_per_day <= 0:
+            raise WorldDataValidationError(
+                (f"配方 {recipe.recipe_id} 產量須大於 0",)
+            )
+        wage = bundle.rules.wages_by_class[recipe.worker_class]
+        mat_cost = Fraction(0)
+        missing_input = False
+        for inp_gid, inp_qty in recipe.inputs_per_worker_per_day.items():
+            if inp_gid not in min_costs:
+                missing_input = True
+                break
+            mat_cost += inp_qty * min_costs[inp_gid]
+        if missing_input:
+            continue
+        unit_cost = (wage + mat_cost) / recipe.output_per_worker_per_day
+        prev = min_costs.get(recipe.output_good_id)
+        if prev is None or unit_cost < prev:
+            min_costs[recipe.output_good_id] = unit_cost
+
+    return min_costs
+
+
+def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -> None:
+    if rules.money_scale < 1:
+        add_issue(f"rules.money_scale 須 >= 1，實際為 {rules.money_scale}")
+    if rules.qty_scale < 1:
+        add_issue(f"rules.qty_scale 須 >= 1，實際為 {rules.qty_scale}")
+    if rules.ticks_per_day < 1:
+        add_issue(f"rules.ticks_per_day 須 >= 1，實際為 {rules.ticks_per_day}")
+    if rules.port_min_stay_ticks < 0:
+        add_issue(f"rules.port_min_stay_ticks 須 >= 0，實際為 {rules.port_min_stay_ticks}")
+    if rules.min_voyage_ticks < 1:
+        add_issue(f"rules.min_voyage_ticks 須 >= 1，實際為 {rules.min_voyage_ticks}")
+    if rules.default_trade_tax_rate < 0:
+        add_issue(f"rules.default_trade_tax_rate 須 >= 0，實際為 {rules.default_trade_tax_rate}")
+    if rules.band0_width_days <= 0:
+        add_issue("rules.band0_width_days 須 > 0")
+    if rules.band1_width_days <= 0:
+        add_issue("rules.band1_width_days 須 > 0")
+    if rules.band2_base_width_days <= 0:
+        add_issue("rules.band2_base_width_days 須 > 0")
+    if rules.specialty_band2_multiplier < 1:
+        add_issue("rules.specialty_band2_multiplier 須 >= 1")
+    if rules.band2_half_swing_ratio < 0:
+        add_issue("rules.band2_half_swing_ratio 須 >= 0")
+    if rules.band1_swing_ratio <= 0:
+        add_issue("rules.band1_swing_ratio 須 > 0")
+    if not (0 <= rules.default_floor_ratio_of_base < 1):
+        add_issue("rules.default_floor_ratio_of_base 須介於 [0, 1)")
+    if rules.default_ceiling_ratio_of_base <= 1:
+        add_issue("rules.default_ceiling_ratio_of_base 須 > 1")
+    if rules.inactive_city_workshop_demand_weight < 0:
+        add_issue("rules.inactive_city_workshop_demand_weight 須 >= 0")
+    if rules.labor_per_employable_resident < 1:
+        add_issue("rules.labor_per_employable_resident 須 >= 1")
+
+    for cls in sorted(EMPLOYABLE_CLASSES, key=lambda c: c.value):
+        if cls not in rules.wages_by_class:
+            add_issue(f"rules.wages_by_class 缺少就業階層 {cls.value}")
+        elif rules.wages_by_class[cls] <= 0:
+            add_issue(f"rules.wages_by_class[{cls.value}] 須 > 0")
+    for cls in RESIDENT_SUPPLY_PRIORITY:
+        if cls not in rules.rents_by_class:
+            add_issue(f"rules.rents_by_class 缺少階層 {cls.value}")
+        elif rules.rents_by_class[cls] < 0:
+            add_issue(f"rules.rents_by_class[{cls.value}] 須 >= 0")
+
+    if rules.sat_max <= 0:
+        add_issue("rules.sat_max 須 > 0")
+    if not (0 <= rules.base_cap <= rules.sat_max):
+        add_issue("rules.base_cap 須介於 [0, sat_max]")
+    if not (0 <= rules.migration_threshold <= rules.sat_max):
+        add_issue("rules.migration_threshold 須介於 [0, sat_max]")
+    if not (0 <= rules.leave_threshold <= rules.sat_max):
+        add_issue("rules.leave_threshold 須介於 [0, sat_max]")
+    if not (0 <= rules.rich_demote_threshold <= rules.sat_max):
+        add_issue("rules.rich_demote_threshold 須介於 [0, sat_max]")
+    if rules.rise_step < 0 or rules.fall_step < 0:
+        add_issue("rules.rise_step 與 fall_step 須 >= 0")
+    if not (0 < rules.shortage_min_speed_ratio <= 1):
+        add_issue("rules.shortage_min_speed_ratio 須介於 (0, 1]")
+
+    if not (0 <= rules.daily_upgrade_rate_cap <= 1):
+        add_issue("rules.daily_upgrade_rate_cap 須介於 [0, 1]")
+    if not (0 <= rules.daily_unemployed_demote_ratio <= 1):
+        add_issue("rules.daily_unemployed_demote_ratio 須介於 [0, 1]")
+    if rules.migration_speed_per_point < 0:
+        add_issue("rules.migration_speed_per_point 須 >= 0")
+    if rules.unemployed_poor_migration_threshold < 0:
+        add_issue("rules.unemployed_poor_migration_threshold 須 >= 0")
+    if rules.leave_speed_per_point < 0 or rules.rich_demote_speed_per_point < 0:
+        add_issue("rules.leave_speed_per_point 與 rich_demote_speed_per_point 須 >= 0")
+    if not (0 <= rules.poor_floor_vacancy_ratio <= 1):
+        add_issue("rules.poor_floor_vacancy_ratio 須介於 [0, 1]")
+
+    if rules.trader_min_dispatch_profit < 0 or rules.trader_min_dispatch_roi < 0:
+        add_issue("rules.trader_min_dispatch_profit 與 roi 須 >= 0")
+    if rules.trader_idle_recheck_ticks < 1:
+        add_issue("rules.trader_idle_recheck_ticks 須 >= 1")
+    if rules.trader_hop_discount_step < 0:
+        add_issue("rules.trader_hop_discount_step 須 >= 0")
+    if not (0 <= rules.trader_min_discount_floor_ratio <= 1):
+        add_issue("rules.trader_min_discount_floor_ratio 須介於 [0, 1]")
+    if rules.trader_max_cargo_hops < 1 or rules.trader_max_cargo_hold_ticks < 1:
+        add_issue("rules.trader_max_cargo_hops 與 max_cargo_hold_ticks 須 >= 1")
+    if rules.trader_initial_stagger_max_ticks < 0:
+        add_issue("rules.trader_initial_stagger_max_ticks 須 >= 0")
+    if rules.trader_startup_capital_safety_multiplier < 1:
+        add_issue("rules.trader_startup_capital_safety_multiplier 須 >= 1")
+    if rules.trader_startup_capital_min_whole < 0:
+        add_issue("rules.trader_startup_capital_min_whole 須 >= 0")
+    if rules.trader_startup_capital_round_step_whole < 1:
+        add_issue("rules.trader_startup_capital_round_step_whole 須 >= 1")
+    if rules.default_good_cargo_space <= 0:
+        add_issue("rules.default_good_cargo_space 須 > 0")
+
+
+def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
+    """對完整世界資料執行全套靜態防呆檢驗，回傳錯誤訊息清單（空 tuple 表示全數通過）。"""
+    issues: list[str] = []
+    add = issues.append
+    rules = bundle.rules
+
+    # 1. 全域規則邊界檢查
+    _validate_rules(rules, add)
+
+    # 2. 貨物基本檢驗
+    if not bundle.goods:
+        add("goods 不可為空")
+    goods_map: dict[str, GoodData] = {}
+    for g in bundle.goods:
+        if g.good_id in goods_map:
+            add(f"goods 重複編號：{g.good_id!r}")
+        else:
+            goods_map[g.good_id] = g
+        if g.tier not in VALID_TIERS:
+            add(f"good {g.good_id!r}: tier={g.tier} 非法（僅允許 {VALID_TIERS}）")
+        if g.base_price <= 0:
+            add(f"good {g.good_id!r}: base_price 須 > 0")
+        if g.elasticity <= 0:
+            add(f"good {g.good_id!r}: elasticity 須 > 0")
+        if g.cargo_space <= 0:
+            add(f"good {g.good_id!r}: cargo_space 須 > 0")
+        floor = g.resolved_floor(rules.default_floor_ratio_of_base)
+        ceiling = g.resolved_ceiling(rules.default_ceiling_ratio_of_base)
+        if not (0 <= floor < g.base_price):
+            add(
+                f"good {g.good_id!r}: floor={floor} 須滿足 0 <= floor < base_price={g.base_price}"
+            )
+        if ceiling <= g.base_price:
+            add(
+                f"good {g.good_id!r}: ceiling={ceiling} 須 > base_price={g.base_price}"
+            )
+
+    active_goods = {g.good_id: g for g in bundle.goods if g.active_in_simulation}
+    if not active_goods:
+        add("至少須有 1 種啟用中（active_in_simulation=true）的貨物")
+
+    # 3. 配方基本檢驗與 DAG / B2 檢驗
+    recipes_map: dict[str, RecipeData] = {}
+    recipes_by_good: dict[str, list[RecipeData]] = {}
+    for r in bundle.recipes:
+        if r.recipe_id in recipes_map:
+            add(f"recipes 重複編號：{r.recipe_id!r}")
+        else:
+            recipes_map[r.recipe_id] = r
+        if r.output_good_id not in goods_map:
+            add(f"recipe {r.recipe_id!r}: 未知產出貨物 {r.output_good_id!r}")
+            continue
+        recipes_by_good.setdefault(r.output_good_id, []).append(r)
+
+        out_good = goods_map[r.output_good_id]
+        if r.worker_class not in EMPLOYABLE_CLASSES:
+            add(f"recipe {r.recipe_id!r}: 工人階層 {r.worker_class.value} 不可參與就業")
+        elif out_good.tier in _TIER_TO_WORKER_CLASS and r.worker_class is not _TIER_TO_WORKER_CLASS[out_good.tier]:
+            add(
+                f"recipe {r.recipe_id!r}: 工人階層 {r.worker_class.value} "
+                f"與貨物層級 tier={out_good.tier} 不符"
+            )
+        if r.output_per_worker_per_day <= 0:
+            add(f"recipe {r.recipe_id!r}: output_per_worker_per_day 須 > 0")
+
+        for inp_gid, inp_qty in r.inputs_per_worker_per_day.items():
+            if inp_gid not in goods_map:
+                add(f"recipe {r.recipe_id!r}: 未知原料 {inp_gid!r}")
+            elif out_good.active_in_simulation and not goods_map[inp_gid].active_in_simulation:
+                add(
+                    f"recipe {r.recipe_id!r}: 啟用貨物 {out_good.good_id!r} "
+                    f"不可依賴未啟用預留原料 {inp_gid!r}"
+                )
+            if inp_qty <= 0:
+                add(f"recipe {r.recipe_id!r}: 原料 {inp_gid!r} 用量須 > 0")
+
+    for gid in goods_map:
+        if gid not in recipes_by_good:
+            add(f"good {gid!r}: 缺乏對應工坊生產配方")
+
+    _, cyclic_goods = _recipe_topo_sort(bundle.recipes, goods_map)
+    if cyclic_goods:
+        add(f"recipes 存在循環依賴：{sorted(cyclic_goods)}")
+    elif all(gid in recipes_by_good for gid in goods_map) and all(
+        cls in rules.wages_by_class for cls in EMPLOYABLE_CLASSES
+    ):
+        try:
+            min_costs = compute_min_production_costs(bundle)
+            for gid, g in goods_map.items():
+                if gid not in min_costs:
+                    add(f"B2: 無法計算貨物 {gid!r} 之最低理論成本")
+                    continue
+                floor = g.resolved_floor(rules.default_floor_ratio_of_base)
+                min_cost = min_costs[gid]
+                if not (floor < min_cost):
+                    add(
+                        f"B2 刷錢風險：good {gid!r} 地板價 {floor} 不低於最低成本 {min_cost}"
+                    )
+                if not (min_cost < g.base_price):
+                    add(
+                        f"good {gid!r}: 最低理論成本 {min_cost} 應低於基準價 {g.base_price}"
+                    )
+        except WorldDataValidationError as exc:
+            for item in exc.issues:
+                add(item)
+
+    # 4. 消費階梯與「不雞生蛋」檢驗
+    cons = bundle.consumption
+    for cls in RESIDENT_SUPPLY_PRIORITY:
+        if cls not in cons.per_capita_daily:
+            add(f"consumption.per_capita_daily 缺少階層 {cls.value}")
+        if cls not in cons.necessity_shortage_penalties:
+            add(f"consumption.necessity_shortage_penalties 缺少階層 {cls.value}")
+        if cls not in cons.consumer_good_bonuses:
+            add(f"consumption.consumer_good_bonuses 缺少階層 {cls.value}")
+
+    for cls, gmap in cons.per_capita_daily.items():
+        for gid, amt in gmap.items():
+            if gid not in goods_map:
+                add(f"consumption.per_capita_daily[{cls.value}]: 未知貨物 {gid!r}")
+            elif gid not in active_goods:
+                add(
+                    f"consumption.per_capita_daily[{cls.value}]: 不可消耗未啟用預留貨物 {gid!r}"
+                )
+            if amt < 0:
+                add(f"consumption.per_capita_daily[{cls.value}][{gid!r}] 不可為負")
+
+    necessity_sets: dict[ResidentClass, set[str]] = {}
+    consumer_sets: dict[ResidentClass, set[str]] = {}
+    for cls in RESIDENT_SUPPLY_PRIORITY:
+        pen_map = cons.necessity_shortage_penalties.get(cls, {})
+        bon_map = cons.consumer_good_bonuses.get(cls, {})
+        per_cap = cons.per_capita_daily.get(cls, {})
+        nec_set: set[str] = set()
+        con_set: set[str] = set()
+        for gid, w in pen_map.items():
+            if gid not in active_goods:
+                add(
+                    f"consumption.necessity_shortage_penalties[{cls.value}]: "
+                    f"貨物 {gid!r} 不存在或未啟用"
+                )
+            if w <= 0:
+                add(
+                    f"consumption.necessity_shortage_penalties[{cls.value}][{gid!r}] 須 > 0"
+                )
+            if per_cap.get(gid, Fraction(0)) <= 0:
+                add(
+                    f"consumption[{cls.value}]: 必需品 {gid!r} 之每人每日消耗量須 > 0"
+                )
+            nec_set.add(gid)
+        for gid, b in bon_map.items():
+            if gid not in active_goods:
+                add(
+                    f"consumption.consumer_good_bonuses[{cls.value}]: "
+                    f"貨物 {gid!r} 不存在或未啟用"
+                )
+            if b <= 0:
+                add(
+                    f"consumption.consumer_good_bonuses[{cls.value}][{gid!r}] 須 > 0"
+                )
+            if per_cap.get(gid, Fraction(0)) <= 0:
+                add(
+                    f"consumption[{cls.value}]: 消費品 {gid!r} 之每人每日消耗量須 > 0"
+                )
+            con_set.add(gid)
+        overlap = nec_set & con_set
+        if overlap:
+            add(f"consumption[{cls.value}]: 貨物同時為必需品與消費品：{sorted(overlap)}")
+        necessity_sets[cls] = nec_set
+        consumer_sets[cls] = con_set
+
+        # 不雞生蛋規則：本階層任何必需品或消費品，必須能由不高於本階層的工坊生產
+        for gid in sorted(nec_set | con_set):
+            prod_recipes = recipes_by_good.get(gid, [])
+            if not any(
+                _CLASS_RANK[r.worker_class] <= _CLASS_RANK[cls] for r in prod_recipes
+            ):
+                add(
+                    f"違反不雞生蛋原則：階層 {cls.value} 所需貨物 {gid!r} "
+                    f"不可僅由高於本階層之工坊生產"
+                )
+
+    if consumer_sets.get(ResidentClass.RICH):
+        add("consumption.consumer_good_bonuses[rich] 必須為空（富人無額外消費品）")
+
+    for cls in (ResidentClass.POOR, ResidentClass.MIDDLE, ResidentClass.ELITE):
+        bonus_sum = sum(cons.consumer_good_bonuses.get(cls, {}).values())
+        if rules.base_cap + bonus_sum < rules.sat_max:
+            add(
+                f"階層 {cls.value} 消費品加成總和不足以達到滿意度上限："
+                f"base_cap({rules.base_cap}) + bonus({bonus_sum}) < sat_max({rules.sat_max})"
+            )
+
+    ladder_pairs = (
+        (ResidentClass.POOR, ResidentClass.MIDDLE),
+        (ResidentClass.MIDDLE, ResidentClass.ELITE),
+        (ResidentClass.ELITE, ResidentClass.RICH),
+    )
+    for lower_cls, upper_cls in ladder_pairs:
+        expected = necessity_sets[lower_cls] | consumer_sets[lower_cls]
+        missing = expected - necessity_sets[upper_cls]
+        if missing:
+            add(
+                f"消費階梯斷鏈：{upper_cls.value} 必需品未包含 {lower_cls.value} "
+                f"之全部必需品與消費品，缺少：{sorted(missing)}"
+            )
+
+    # 5. 船型梯隊與材料規則檢驗
+    if not bundle.ship_types:
+        add("ships.ship_types 不可為空")
+    ship_type_ids: set[str] = set()
+    for st in bundle.ship_types:
+        if st.ship_type_id in ship_type_ids:
+            add(f"ships 重複船型編號：{st.ship_type_id!r}")
+        else:
+            ship_type_ids.add(st.ship_type_id)
+        if st.tier not in VALID_TIERS:
+            add(f"ship {st.ship_type_id!r}: tier={st.tier} 非法")
+        if st.speed_cells_per_tick <= 0:
+            add(f"ship {st.ship_type_id!r}: speed_cells_per_tick 須 > 0")
+        if st.cargo_capacity <= 0:
+            add(f"ship {st.ship_type_id!r}: cargo_capacity 須 > 0")
+        if st.crew_wage_per_day < 0:
+            add(f"ship {st.ship_type_id!r}: crew_wage_per_day 須 >= 0")
+
+        for mat_gid, amt in st.build_materials.items():
+            if mat_gid not in goods_map:
+                add(f"ship {st.ship_type_id!r}: 未知造船材料 {mat_gid!r}")
+            if amt <= 0:
+                add(f"ship {st.ship_type_id!r}: 造船材料 {mat_gid!r} 數量須 > 0")
+
+        if st.tier == TIER_PRIMARY:
+            if st.has_cannons or st.combat_capable:
+                add(f"一級小船 {st.ship_type_id!r} 不可配置火炮或具備戰鬥能力")
+            for mat_gid in st.build_materials:
+                mat_recipes = recipes_by_good.get(mat_gid, [])
+                if not any(
+                    r.worker_class is ResidentClass.POOR for r in mat_recipes
+                ):
+                    add(
+                        f"一級小船 {st.ship_type_id!r} 材料 {mat_gid!r} "
+                        f"必須全部為貧民一級產出"
+                    )
+        elif st.tier == TIER_SECONDARY:
+            if st.has_cannons or st.combat_capable:
+                add(f"二級中船 {st.ship_type_id!r} 不可配置火炮或具備戰鬥能力")
+            if CANNON_GOOD_ID in st.build_materials:
+                add(f"二級中船 {st.ship_type_id!r} 材料不可包含 {CANNON_GOOD_ID!r}")
+        elif st.tier == TIER_TERTIARY:
+            if not st.has_cannons or not st.combat_capable:
+                add(f"三級大船 {st.ship_type_id!r} 須配置火炮並具備戰鬥能力")
+            if CANNON_GOOD_ID not in st.build_materials:
+                add(f"三級大船 {st.ship_type_id!r} 造船材料須包含 {CANNON_GOOD_ID!r}")
+
+    # 6. 政權、海圖節點、航道與強連通檢驗
+    wm = bundle.world_map
+    if not wm.governments:
+        add("world_map.governments 不可為空")
+    gov_ids: set[str] = set()
+    for gov in wm.governments:
+        if gov.gov_id in gov_ids:
+            add(f"world_map.governments 重複編號：{gov.gov_id!r}")
+        else:
+            gov_ids.add(gov.gov_id)
+        if gov.default_trade_tax_rate < 0:
+            add(f"government {gov.gov_id!r}: default_trade_tax_rate 須 >= 0")
+
+    node_map: dict[str, SeaNodeData] = {}
+    for node in wm.nodes:
+        if node.node_id in node_map:
+            add(f"world_map.nodes 重複編號：{node.node_id!r}")
+        else:
+            node_map[node.node_id] = node
+
+    adj: dict[str, list[str]] = {nid: [] for nid in node_map}
+    directed_edges: set[tuple[str, str]] = set()
+    for lane in wm.lanes:
+        if lane.from_node_id not in node_map:
+            add(f"lane 起點未知：{lane.from_node_id!r}")
+            continue
+        if lane.to_node_id not in node_map:
+            add(f"lane 終點未知：{lane.to_node_id!r}")
+            continue
+        if lane.from_node_id == lane.to_node_id:
+            add(f"lane 禁止自環：{lane.from_node_id!r}")
+            continue
+        if lane.distance_cells <= 0:
+            add(f"lane ({lane.from_node_id}->{lane.to_node_id}) distance_cells 須 > 0")
+        pairs = [(lane.from_node_id, lane.to_node_id)]
+        if lane.bidirectional:
+            pairs.append((lane.to_node_id, lane.from_node_id))
+        for u, v in pairs:
+            if (u, v) in directed_edges:
+                add(f"lane 重複有向邊：{u!r} -> {v!r}")
+            else:
+                directed_edges.add((u, v))
+                adj[u].append(v)
+
+    # 7. 城市、港口一一對應、人口/床位/工坊、全圖強連通與啟用貨物全覆蓋
+    if not wm.cities:
+        add("world_map.cities 不可為空")
+    city_ids: set[str] = set()
+    housing_ids_global: set[str] = set()
+    workshop_ids_global: set[str] = set()
+    produced_active_goods: set[str] = set()
+
+    for city in wm.cities:
+        if city.city_id in city_ids:
+            add(f"world_map.cities 重複城市編號：{city.city_id!r}")
+        else:
+            city_ids.add(city.city_id)
+        if city.gov_id not in gov_ids:
+            add(f"city {city.city_id!r}: 未知政權 {city.gov_id!r}")
+        if city.trade_tax_rate < 0:
+            add(f"city {city.city_id!r}: trade_tax_rate 須 >= 0")
+
+        if not city.specialty_goods:
+            add(f"city {city.city_id!r}: specialty_goods 不可為空")
+        seen_specs: set[str] = set()
+        for sg in city.specialty_goods:
+            if sg in seen_specs:
+                add(f"city {city.city_id!r}: 特產重複 {sg!r}")
+            seen_specs.add(sg)
+            if sg not in goods_map:
+                add(f"city {city.city_id!r}: 未知特產貨物 {sg!r}")
+
+        total_pop = 0
+        for cls in RESIDENT_SUPPLY_PRIORITY:
+            cnt = city.initial_populations.get(cls, 0)
+            if cnt < 0:
+                add(f"city {city.city_id!r}: 階層 {cls.value} 初始人口不可為負")
+            total_pop += cnt
+
+        if not city.housing_buildings:
+            add(f"city {city.city_id!r}: 至少須有一棟住宅建築")
+        total_beds = 0
+        for hb in city.housing_buildings:
+            if hb.building_id in housing_ids_global:
+                add(f"住宅建築重複編號：{hb.building_id!r}")
+            housing_ids_global.add(hb.building_id)
+            if hb.beds < 0:
+                add(f"city {city.city_id!r} 住宅 {hb.building_id!r}: beds 不可為負")
+            total_beds += hb.beds
+        if total_pop > total_beds:
+            add(
+                f"city {city.city_id!r}: 初始總人口 {total_pop} 超過總床位 {total_beds}"
+            )
+
+        workers_by_class: dict[ResidentClass, int] = {}
+        for ws in city.workshops:
+            if ws.workshop_id in workshop_ids_global:
+                add(f"工坊重複編號：{ws.workshop_id!r}")
+            workshop_ids_global.add(ws.workshop_id)
+            if ws.recipe_id not in recipes_map:
+                add(f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: 未知配方 {ws.recipe_id!r}")
+                continue
+            recipe = recipes_map[ws.recipe_id]
+            ws_out_good = goods_map.get(recipe.output_good_id)
+            if ws_out_good is not None:
+                if not ws_out_good.active_in_simulation:
+                    add(
+                        f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: "
+                        f"不可啟用預留貨物 {ws_out_good.good_id!r} 之工坊"
+                    )
+                else:
+                    produced_active_goods.add(ws_out_good.good_id)
+            if ws.max_workers < 1:
+                add(f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: max_workers 須 >= 1")
+            if not (0 <= ws.active_workers <= ws.max_workers):
+                add(
+                    f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: "
+                    f"active_workers={ws.active_workers} 須介於 [0, {ws.max_workers}]"
+                )
+            workers_by_class[recipe.worker_class] = (
+                workers_by_class.get(recipe.worker_class, 0) + ws.active_workers
+            )
+
+        for cls, employed in workers_by_class.items():
+            pop_cls = city.initial_populations.get(cls, 0)
+            if employed > pop_cls:
+                add(
+                    f"city {city.city_id!r}: {cls.value} 在職人數 {employed} "
+                    f"超過初始人口 {pop_cls}"
+                )
+
+        for gid, amt in city.initial_stocks.items():
+            if gid not in active_goods:
+                add(f"city {city.city_id!r}: 初始庫存包含未知或未啟用貨物 {gid!r}")
+            if amt < 0:
+                add(f"city {city.city_id!r}: 初始庫存 {gid!r} 不可為負")
+
+    port_ids = {
+        nid for nid, node in node_map.items() if node.node_type is SeaNodeType.PORT
+    }
+    if city_ids != port_ids:
+        missing_in_cities = sorted(port_ids - city_ids)
+        missing_in_ports = sorted(city_ids - port_ids)
+        if missing_in_cities:
+            add(f"海圖 PORT 節點未在 cities 中定義：{missing_in_cities}")
+        if missing_in_ports:
+            add(f"cities 未在海圖中註冊為 PORT 節點：{missing_in_ports}")
+
+    # 檢查所有港口是否強連通（任意兩港皆可互相到達）
+    if len(port_ids) > 1:
+        sorted_ports = sorted(port_ids)
+        for origin in sorted_ports:
+            visited: set[str] = {origin}
+            q: deque[str] = deque([origin])
+            while q:
+                cur = q.popleft()
+                for nxt in adj.get(cur, ()):
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        q.append(nxt)
+            unreachable = sorted(port_ids - visited)
+            if unreachable:
+                add(f"海圖連通性失敗：港口 {origin!r} 無法航達 {unreachable}")
+
+    unproduced = sorted(set(active_goods.keys()) - produced_active_goods)
+    if unproduced:
+        add(f"全海圖缺乏工坊生產以下啟用貨物：{unproduced}")
+
+    # 8. 散商與船隊初始化檢驗
+    trader_ids: set[str] = set()
+    fleet_ids: set[str] = set()
+    ship_ids: set[str] = set()
+    for tr in wm.traders:
+        if tr.trader_id in trader_ids:
+            add(f"world_map.traders 重複編號：{tr.trader_id!r}")
+        trader_ids.add(tr.trader_id)
+        if tr.initial_cash < 0:
+            add(f"trader {tr.trader_id!r}: initial_cash 不可為負")
+        for fl in tr.fleets:
+            if fl.fleet_id in fleet_ids:
+                add(f"world_map.traders 重複船隊編號：{fl.fleet_id!r}")
+            fleet_ids.add(fl.fleet_id)
+            if fl.home_port_id not in port_ids:
+                add(f"fleet {fl.fleet_id!r}: 未知母港 {fl.home_port_id!r}")
+            if not fl.ships:
+                add(f"fleet {fl.fleet_id!r}: 船隊至少須包含 1 艘船")
+            for sh in fl.ships:
+                if sh.ship_id in ship_ids:
+                    add(f"world_map.traders 重複船隻編號：{sh.ship_id!r}")
+                ship_ids.add(sh.ship_id)
+                if sh.ship_type_id not in ship_type_ids:
+                    add(f"ship {sh.ship_id!r}: 未知船型 {sh.ship_type_id!r}")
+
+    return tuple(issues)
+
+
+def assert_valid_world_data(bundle: WorldDataBundle) -> None:
+    """驗證世界資料；若有任一違反即拋出 `WorldDataValidationError`。"""
+    issues = validate_world_data(bundle)
+    if issues:
+        raise WorldDataValidationError(issues)
+
+
+def build_world_from_data(
+    bundle: WorldDataBundle,
+    *,
+    trader_allow_negative_buy_override: bool | None = None,
+    initial_trader_cash_override: Fraction | None = None,
+) -> BuiltWorld:
+    """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
+    assert_valid_world_data(bundle)
+    rules = bundle.rules
+
+    allow_neg_buy = (
+        rules.trader_allow_negative_buy
+        if trader_allow_negative_buy_override is None
+        else trader_allow_negative_buy_override
+    )
+
+    # 1. 建立 18 種啟用貨物之價格曲線與單位佔艙空間
+    active_goods = bundle.active_goods()
+    active_good_ids = tuple(sorted(g.good_id for g in active_goods))
+    active_good_id_set = frozenset(active_good_ids)
+
+    price_profiles: dict[str, GoodPriceProfile] = {}
+    per_good_cargo_spaces: dict[str, Fraction] = {}
+    goods_map = bundle.goods_by_id()
+    for g in active_goods:
+        price_profiles[g.good_id] = GoodPriceProfile.from_base_ratios(
+            base_price=g.base_price,
+            floor_ratio_of_base=rules.default_floor_ratio_of_base,
+            ceiling_ratio_of_base=rules.default_ceiling_ratio_of_base,
+            elasticity=g.elasticity,
+            band0_width_days=rules.band0_width_days,
+            band1_width_days=rules.band1_width_days,
+            band2_base_width_days=rules.band2_base_width_days,
+            specialty_band2_multiplier=rules.specialty_band2_multiplier,
+            band2_half_swing_ratio=rules.band2_half_swing_ratio,
+            band1_swing_ratio=rules.band1_swing_ratio,
+            price_floor_override=g.price_floor_override,
+            price_ceiling_override=g.price_ceiling_override,
+        )
+        per_good_cargo_spaces[g.good_id] = g.cargo_space
+    price_model = FiveBandPriceModel(price_profiles)
+
+    # 2. 建立海圖
+    sea_nodes = tuple(
+        SeaNode(node_id=n.node_id, node_type=n.node_type)
+        for n in bundle.world_map.nodes
+    )
+    sea_lanes: list[SeaLane] = []
+    for lane in bundle.world_map.lanes:
+        if lane.bidirectional:
+            sea_lanes.extend(
+                SeaChart.bidirectional_lane(
+                    lane.from_node_id, lane.to_node_id, lane.distance_cells
+                )
+            )
+        else:
+            sea_lanes.append(
+                SeaLane(
+                    from_node_id=lane.from_node_id,
+                    to_node_id=lane.to_node_id,
+                    distance_cells=lane.distance_cells,
+                )
+            )
+    sea_chart = SeaChart(nodes=sea_nodes, lanes=tuple(sea_lanes))
+
+    # 3. 建立分類帳與政權政府帳戶（F4 多政府獨立帳戶）
+    ledger = Ledger(
+        money_scale=rules.money_scale,
+        trader_allow_negative_buy=allow_neg_buy,
+    )
+    gov_accounts: dict[str, AccountId] = {}
+    for gov in bundle.world_map.governments:
+        g_acct = AccountId(AccountType.GOV, gov.gov_id)
+        ledger.register_account(g_acct, Money.zero(rules.money_scale))
+        gov_accounts[gov.gov_id] = g_acct
+
+    # 4. 共用滿意度、人口流動與消費資料轉型
+    sat_cfg = SatisfactionConfig(
+        sat_max=rules.sat_max,
+        base_cap=rules.base_cap,
+        migration_threshold=rules.migration_threshold,
+        rise_step=rules.rise_step,
+        fall_step=rules.fall_step,
+        shortage_min_speed_ratio=rules.shortage_min_speed_ratio,
+    )
+    pop_cfg = PopulationFlowConfig(
+        sat_max=rules.sat_max,
+        migration_threshold=rules.migration_threshold,
+        leave_threshold=rules.leave_threshold,
+        rich_demote_threshold=rules.rich_demote_threshold,
+        daily_upgrade_rate_cap=rules.daily_upgrade_rate_cap,
+        daily_unemployed_demote_ratio=rules.daily_unemployed_demote_ratio,
+        migration_speed_per_point=rules.migration_speed_per_point,
+        unemployed_poor_migration_threshold=rules.unemployed_poor_migration_threshold,
+        leave_speed_per_point=rules.leave_speed_per_point,
+        rich_demote_speed_per_point=rules.rich_demote_speed_per_point,
+        poor_floor_vacancy_ratio=rules.poor_floor_vacancy_ratio,
+    )
+    per_capita_dict: dict[ResidentClass, dict[str, Fraction]] = {
+        cls: dict(bundle.consumption.per_capita_daily.get(cls, {}))
+        for cls in RESIDENT_SUPPLY_PRIORITY
+    }
+    penalties_dict: dict[ResidentClass, dict[str, Fraction]] = {
+        cls: dict(bundle.consumption.necessity_shortage_penalties.get(cls, {}))
+        for cls in RESIDENT_SUPPLY_PRIORITY
+    }
+    bonuses_dict: dict[ResidentClass, dict[str, Fraction]] = {
+        cls: dict(bundle.consumption.consumer_good_bonuses.get(cls, {}))
+        for cls in RESIDENT_SUPPLY_PRIORITY
+    }
+    wages_dict = dict(rules.wages_by_class)
+    rents_dict = dict(rules.rents_by_class)
+    recipes_map = bundle.recipes_by_id()
+
+    # 5. 建立 16 座城市模擬器
+    city_sims: dict[str, SingleCitySimulation] = {}
+    city_configs: dict[str, CitySimulationConfig] = {}
+    city_accounts: dict[str, AccountId] = {}
+    for city in bundle.world_map.cities:
+        c_acct = AccountId(AccountType.CITY, city.city_id)
+        ledger.register_account(c_acct, Money.zero(rules.money_scale))
+        city_accounts[city.city_id] = c_acct
+
+        wh_reg = WarehouseRegistry(
+            qty_scale=rules.qty_scale, money_scale=rules.money_scale
+        )
+        c_wid = WarehouseId(WarehouseOwnerType.CITY, city.city_id, city.city_id)
+        c_wh = wh_reg.create_warehouse(c_wid)
+        for gid in active_good_ids:
+            amt = city.initial_stocks.get(gid, Fraction(0))
+            if amt > 0:
+                c_wh.initialize_cold_start(
+                    gid,
+                    Quantity.from_fraction_floor(amt, rules.qty_scale),
+                    Money.from_fraction(
+                        goods_map[gid].base_price,
+                        rules.money_scale,
+                        rounding=MoneyRounding.CITY_PAYS,
+                    ),
+                )
+
+        city_cfg = CitySimulationConfig(
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+            trade_tax_rate=city.trade_tax_rate,
+            inactive_city_workshop_weight=rules.inactive_city_workshop_demand_weight,
+            per_capita_consumption=per_capita_dict,
+            necessity_shortage_penalties=penalties_dict,
+            consumer_good_bonuses=bonuses_dict,
+            wages_by_class=wages_dict,
+            rents_by_class=rents_dict,
+            satisfaction_config=sat_cfg,
+            population_flow_config=pop_cfg,
+        )
+        city_configs[city.city_id] = city_cfg
+
+        housing_specs = tuple(
+            HousingBuildingSpec(
+                building_id=hb.building_id,
+                owner_account=c_acct,
+                beds=hb.beds,
+                location_score=hb.location_score,
+            )
+            for hb in city.housing_buildings
+        )
+
+        workshops: list[WorkshopState] = []
+        for ws in city.workshops:
+            recipe = recipes_map[ws.recipe_id]
+            full_out = Quantity.from_fraction_floor(
+                recipe.output_per_worker_per_day * Fraction(ws.max_workers, 1),
+                rules.qty_scale,
+            )
+            full_inputs = tuple(
+                (
+                    inp_gid,
+                    Quantity.from_fraction_floor(
+                        inp_qty * Fraction(ws.max_workers, 1),
+                        rules.qty_scale,
+                    ),
+                )
+                for inp_gid, inp_qty in sorted(
+                    recipe.inputs_per_worker_per_day.items()
+                )
+            )
+            workshops.append(
+                WorkshopState(
+                    workshop_id=ws.workshop_id,
+                    owner_account=c_acct,
+                    warehouse_id=c_wid,
+                    worker_class=recipe.worker_class,
+                    active_workers=ws.active_workers,
+                    max_workers=ws.max_workers,
+                    is_mothballed=False,
+                    output_good_id=recipe.output_good_id,
+                    full_output_qty=full_out,
+                    full_input_demands=full_inputs,
+                )
+            )
+
+        active_specs = frozenset(
+            sg for sg in city.specialty_goods if sg in active_good_id_set
+        )
+        init_pops = {
+            cls: city.initial_populations.get(cls, 0)
+            for cls in RESIDENT_SUPPLY_PRIORITY
+        }
+
+        city_sims[city.city_id] = SingleCitySimulation(
+            city_id=city.city_id,
+            config=city_cfg,
+            price_model=price_model,
+            tracked_goods=active_good_ids,
+            specialty_goods=active_specs,
+            initial_populations=init_pops,
+            initial_satisfactions=None,
+            housing_buildings=housing_specs,
+            workshops=tuple(workshops),
+            ledger=ledger,
+            warehouse_registry=wh_reg,
+            city_account=c_acct,
+            gov_account=gov_accounts[city.gov_id],
+            city_warehouse=c_wh,
+        )
+
+    # 6. 建立船型、散商帳戶、船隊與 AI 控制器
+    ship_type_specs = {
+        st.ship_type_id: st.to_spec() for st in bundle.ship_types
+    }
+    fleet_registry = FleetRegistry(
+        qty_scale=rules.qty_scale, money_scale=rules.money_scale
+    )
+    trader_accounts: dict[str, AccountId] = {}
+    for tr in bundle.world_map.traders:
+        t_acct = AccountId(AccountType.TRADER, tr.trader_id)
+        cash_val = (
+            tr.initial_cash
+            if initial_trader_cash_override is None
+            else initial_trader_cash_override
+        )
+        ledger.register_account(
+            t_acct,
+            Money.from_fraction(
+                cash_val, rules.money_scale, rounding=MoneyRounding.CITY_PAYS
+            ),
+        )
+        trader_accounts[tr.trader_id] = t_acct
+        for fl in tr.fleets:
+            ship_objs = tuple(
+                Ship(
+                    ship_id=sh.ship_id,
+                    ship_type=ship_type_specs[sh.ship_type_id],
+                )
+                for sh in fl.ships
+            )
+            fleet_registry.create_fleet(
+                fl.fleet_id,
+                owner_account=t_acct,
+                port_id=fl.home_port_id,
+                ships=ship_objs,
+                sea_chart=sea_chart,
+            )
+
+    trader_ai_cfg = TraderAIConfig(
+        min_dispatch_profit=rules.trader_min_dispatch_profit,
+        min_dispatch_roi=rules.trader_min_dispatch_roi,
+        idle_recheck_ticks=rules.trader_idle_recheck_ticks,
+        hop_discount_step=rules.trader_hop_discount_step,
+        min_discount_floor_ratio=rules.trader_min_discount_floor_ratio,
+        max_cargo_hops=rules.trader_max_cargo_hops,
+        max_cargo_hold_ticks=rules.trader_max_cargo_hold_ticks,
+        initial_stagger_max_ticks=rules.trader_initial_stagger_max_ticks,
+        initial_stagger_seed=rules.trader_initial_stagger_seed,
+    )
+    trader_ai = TrampTraderAI(config=trader_ai_cfg)
+
+    world_cfg = WorldSimulationConfig(
+        money_scale=rules.money_scale,
+        qty_scale=rules.qty_scale,
+        ticks_per_day=rules.ticks_per_day,
+        port_min_stay_ticks=rules.port_min_stay_ticks,
+        min_voyage_ticks=rules.min_voyage_ticks,
+        default_good_cargo_space=rules.default_good_cargo_space,
+        per_good_cargo_spaces=per_good_cargo_spaces,
+    )
+
+    world = MultiCityWorld(
+        config=world_cfg,
+        sea_chart=sea_chart,
+        ledger=ledger,
+        cities=city_sims,
+        fleet_registry=fleet_registry,
+        trader_ai_handler=trader_ai,
+    )
+
+    return BuiltWorld(
+        bundle=bundle,
+        world=world,
+        ledger=ledger,
+        sea_chart=sea_chart,
+        price_model=price_model,
+        city_configs=city_configs,
+        world_config=world_cfg,
+        trader_ai_config=trader_ai_cfg,
+        trader_ai=trader_ai,
+        ship_types=ship_type_specs,
+        gov_accounts=gov_accounts,
+        city_accounts=city_accounts,
+        trader_accounts=trader_accounts,
+    )

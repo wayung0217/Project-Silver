@@ -1,0 +1,800 @@
+{
+  "schema_version": "1.0",
+  "status": "待定",
+  "description": "《白銀世紀》東亞・南海 16 座港口、6 個海上要衝、12 政權（含香港 0% 自由港）與初始散商船隊",
+  "governments": [
+    {
+      "gov_id": "gov_ming",
+      "name_zh_tw": "大明朝廷",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_japan",
+      "name_zh_tw": "日本幕府",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_joseon",
+      "name_zh_tw": "朝鮮王朝",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_ryukyu",
+      "name_zh_tw": "琉球王國",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_hongkong",
+      "name_zh_tw": "香港自由港",
+      "default_trade_tax_rate": "0",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_taiwan",
+      "name_zh_tw": "台灣商港",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_spanish_luzon",
+      "name_zh_tw": "西屬呂宋",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_brunei",
+      "name_zh_tw": "汶萊蘇丹國",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_quangnam",
+      "name_zh_tw": "廣南國",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_siam",
+      "name_zh_tw": "暹羅王國",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_melaka",
+      "name_zh_tw": "海峽總督府",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    },
+    {
+      "gov_id": "gov_voc",
+      "name_zh_tw": "荷屬東印度",
+      "default_trade_tax_rate": "0.02",
+      "status": "待定"
+    }
+  ],
+  "nodes": [
+    {
+      "node_id": "nagasaki",
+      "name_zh_tw": "長崎",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 830,
+      "map_y": 190
+    },
+    {
+      "node_id": "sakai",
+      "name_zh_tw": "堺",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 930,
+      "map_y": 150
+    },
+    {
+      "node_id": "busan",
+      "name_zh_tw": "釜山",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 780,
+      "map_y": 120
+    },
+    {
+      "node_id": "naha",
+      "name_zh_tw": "那霸",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 790,
+      "map_y": 320
+    },
+    {
+      "node_id": "ningbo",
+      "name_zh_tw": "寧波",
+      "node_type": "port",
+      "region": "east_south_china",
+      "map_x": 640,
+      "map_y": 260
+    },
+    {
+      "node_id": "fuzhou",
+      "name_zh_tw": "福州",
+      "node_type": "port",
+      "region": "east_south_china",
+      "map_x": 610,
+      "map_y": 360
+    },
+    {
+      "node_id": "yuegang",
+      "name_zh_tw": "月港",
+      "node_type": "port",
+      "region": "east_south_china",
+      "map_x": 575,
+      "map_y": 425
+    },
+    {
+      "node_id": "guangzhou",
+      "name_zh_tw": "廣州",
+      "node_type": "port",
+      "region": "east_south_china",
+      "map_x": 485,
+      "map_y": 470
+    },
+    {
+      "node_id": "hongkong",
+      "name_zh_tw": "香港",
+      "node_type": "port",
+      "region": "east_south_china",
+      "map_x": 505,
+      "map_y": 495
+    },
+    {
+      "node_id": "anping",
+      "name_zh_tw": "大員",
+      "node_type": "port",
+      "region": "taiwan_philippines_borneo",
+      "map_x": 645,
+      "map_y": 445
+    },
+    {
+      "node_id": "manila",
+      "name_zh_tw": "馬尼拉",
+      "node_type": "port",
+      "region": "taiwan_philippines_borneo",
+      "map_x": 655,
+      "map_y": 635
+    },
+    {
+      "node_id": "brunei",
+      "name_zh_tw": "汶萊",
+      "node_type": "port",
+      "region": "taiwan_philippines_borneo",
+      "map_x": 520,
+      "map_y": 810
+    },
+    {
+      "node_id": "hoian",
+      "name_zh_tw": "會安",
+      "node_type": "port",
+      "region": "southeast_asia",
+      "map_x": 390,
+      "map_y": 650
+    },
+    {
+      "node_id": "ayutthaya",
+      "name_zh_tw": "大城",
+      "node_type": "port",
+      "region": "southeast_asia",
+      "map_x": 245,
+      "map_y": 700
+    },
+    {
+      "node_id": "melaka",
+      "name_zh_tw": "麻六甲",
+      "node_type": "port",
+      "region": "southeast_asia",
+      "map_x": 225,
+      "map_y": 875
+    },
+    {
+      "node_id": "batavia",
+      "name_zh_tw": "巴達維亞",
+      "node_type": "port",
+      "region": "southeast_asia",
+      "map_x": 350,
+      "map_y": 945
+    },
+    {
+      "node_id": "wp_tsushima_strait",
+      "name_zh_tw": "對馬海峽",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 810,
+      "map_y": 155
+    },
+    {
+      "node_id": "wp_east_china_sea",
+      "name_zh_tw": "東海航點",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 740,
+      "map_y": 260
+    },
+    {
+      "node_id": "wp_taiwan_strait",
+      "name_zh_tw": "台灣海峽",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 610,
+      "map_y": 415
+    },
+    {
+      "node_id": "wp_luzon_strait",
+      "name_zh_tw": "呂宋海峽",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 630,
+      "map_y": 530
+    },
+    {
+      "node_id": "wp_south_china_sea",
+      "name_zh_tw": "南海中樞",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 495,
+      "map_y": 650
+    },
+    {
+      "node_id": "wp_malacca_java",
+      "name_zh_tw": "馬六甲與爪哇海口",
+      "node_type": "waypoint",
+      "region": "sea_lane",
+      "map_x": 340,
+      "map_y": 835
+    }
+  ],
+  "lanes": [
+    {"from_node_id": "busan", "to_node_id": "wp_tsushima_strait", "distance_cells": "12", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "nagasaki", "to_node_id": "wp_tsushima_strait", "distance_cells": "14", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "sakai", "to_node_id": "wp_tsushima_strait", "distance_cells": "26", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "wp_tsushima_strait", "to_node_id": "wp_east_china_sea", "distance_cells": "18", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "nagasaki", "to_node_id": "wp_east_china_sea", "distance_cells": "16", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "ningbo", "to_node_id": "wp_east_china_sea", "distance_cells": "18", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "fuzhou", "to_node_id": "wp_east_china_sea", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "naha", "to_node_id": "wp_east_china_sea", "distance_cells": "18", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "wp_east_china_sea", "to_node_id": "wp_taiwan_strait", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "fuzhou", "to_node_id": "wp_taiwan_strait", "distance_cells": "12", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "yuegang", "to_node_id": "wp_taiwan_strait", "distance_cells": "12", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "anping", "to_node_id": "wp_taiwan_strait", "distance_cells": "10", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "naha", "to_node_id": "wp_taiwan_strait", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "guangzhou", "to_node_id": "wp_taiwan_strait", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "hongkong", "to_node_id": "wp_taiwan_strait", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "guangzhou", "to_node_id": "hongkong", "distance_cells": "8", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "wp_taiwan_strait", "to_node_id": "wp_luzon_strait", "distance_cells": "18", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "anping", "to_node_id": "wp_luzon_strait", "distance_cells": "14", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "hongkong", "to_node_id": "wp_luzon_strait", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "manila", "to_node_id": "wp_luzon_strait", "distance_cells": "16", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "wp_luzon_strait", "to_node_id": "wp_south_china_sea", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "hongkong", "to_node_id": "wp_south_china_sea", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "guangzhou", "to_node_id": "wp_south_china_sea", "distance_cells": "26", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "manila", "to_node_id": "wp_south_china_sea", "distance_cells": "20", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "hoian", "to_node_id": "wp_south_china_sea", "distance_cells": "18", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "brunei", "to_node_id": "wp_south_china_sea", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "wp_south_china_sea", "to_node_id": "wp_malacca_java", "distance_cells": "28", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "hoian", "to_node_id": "wp_malacca_java", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "ayutthaya", "to_node_id": "wp_malacca_java", "distance_cells": "22", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "brunei", "to_node_id": "wp_malacca_java", "distance_cells": "24", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "melaka", "to_node_id": "wp_malacca_java", "distance_cells": "16", "bidirectional": true, "status": "待定"},
+    {"from_node_id": "batavia", "to_node_id": "wp_malacca_java", "distance_cells": "18", "bidirectional": true, "status": "待定"}
+  ],
+  "cities": [
+    {
+      "city_id": "nagasaki",
+      "name_zh_tw": "長崎",
+      "gov_id": "gov_japan",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["salt", "ore", "meat", "liquor", "lacquerware"],
+      "initial_populations": {"poor": 160, "middle": 90, "elite": 35, "rich": 10},
+      "housing_buildings": [
+        {"building_id": "h_nagasaki_core", "beds": 260, "location_score": 100},
+        {"building_id": "h_nagasaki_outer", "beds": 180, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_nagasaki_salt", "recipe_id": "ws_salt", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_nagasaki_ore", "recipe_id": "ws_ore", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_nagasaki_meat", "recipe_id": "ws_meat", "active_workers": 40, "max_workers": 60},
+        {"workshop_id": "ws_nagasaki_liquor", "recipe_id": "ws_liquor", "active_workers": 40, "max_workers": 60},
+        {"workshop_id": "ws_nagasaki_lacquerware", "recipe_id": "ws_lacquerware", "active_workers": 30, "max_workers": 50}
+      ],
+      "initial_stocks": {
+        "rice": 300, "salt": 600, "tea": 100, "sugar": 100, "timber": 150,
+        "bricks": 120, "ore": 400, "hemp": 100, "raw_silk": 80, "spices": 80,
+        "meat": 200, "liquor": 200, "tools": 100, "cloth": 100, "tung_oil": 120,
+        "porcelain": 60, "silk": 60, "lacquerware": 120
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "sakai",
+      "name_zh_tw": "堺",
+      "gov_id": "gov_japan",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["bricks", "tools", "cloth", "liquor", "weapons", "cannons"],
+      "initial_populations": {"poor": 140, "middle": 150, "elite": 30, "rich": 10},
+      "housing_buildings": [
+        {"building_id": "h_sakai_core", "beds": 300, "location_score": 100},
+        {"building_id": "h_sakai_outer", "beds": 200, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_sakai_bricks", "recipe_id": "ws_bricks", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_sakai_tools", "recipe_id": "ws_tools", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_sakai_cloth", "recipe_id": "ws_cloth", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_sakai_liquor", "recipe_id": "ws_liquor", "active_workers": 40, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 300, "salt": 150, "tea": 100, "sugar": 100, "timber": 150,
+        "bricks": 400, "ore": 200, "hemp": 200, "raw_silk": 80, "spices": 60,
+        "meat": 100, "liquor": 200, "tools": 250, "cloth": 250, "tung_oil": 80,
+        "porcelain": 60, "silk": 60, "lacquerware": 60
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "busan",
+      "name_zh_tw": "釜山",
+      "gov_id": "gov_joseon",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["rice", "salt", "timber", "hemp", "cloth"],
+      "initial_populations": {"poor": 300, "middle": 50, "elite": 15, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_busan_core", "beds": 320, "location_score": 100},
+        {"building_id": "h_busan_outer", "beds": 200, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_busan_rice", "recipe_id": "ws_rice", "active_workers": 100, "max_workers": 160},
+        {"workshop_id": "ws_busan_salt", "recipe_id": "ws_salt", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_busan_timber", "recipe_id": "ws_timber", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_busan_hemp", "recipe_id": "ws_hemp", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_busan_cloth", "recipe_id": "ws_cloth", "active_workers": 40, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 1000, "salt": 500, "tea": 80, "sugar": 80, "timber": 500,
+        "bricks": 120, "ore": 120, "hemp": 400, "raw_silk": 60, "spices": 50,
+        "meat": 80, "liquor": 80, "tools": 80, "cloth": 200, "tung_oil": 60,
+        "porcelain": 40, "silk": 40, "lacquerware": 40
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "naha",
+      "name_zh_tw": "那霸",
+      "gov_id": "gov_ryukyu",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["salt", "sugar", "bricks", "meat"],
+      "initial_populations": {"poor": 160, "middle": 40, "elite": 10, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_naha_core", "beds": 200, "location_score": 100},
+        {"building_id": "h_naha_outer", "beds": 120, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_naha_salt", "recipe_id": "ws_salt", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_naha_sugar", "recipe_id": "ws_sugar", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_naha_bricks", "recipe_id": "ws_bricks", "active_workers": 40, "max_workers": 60},
+        {"workshop_id": "ws_naha_meat", "recipe_id": "ws_meat", "active_workers": 30, "max_workers": 50}
+      ],
+      "initial_stocks": {
+        "rice": 280, "salt": 400, "tea": 80, "sugar": 350, "timber": 120,
+        "bricks": 300, "ore": 80, "hemp": 80, "raw_silk": 50, "spices": 50,
+        "meat": 180, "liquor": 70, "tools": 70, "cloth": 70, "tung_oil": 50,
+        "porcelain": 40, "silk": 40, "lacquerware": 40
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "ningbo",
+      "name_zh_tw": "寧波",
+      "gov_id": "gov_ming",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["rice", "tea", "raw_silk", "silk", "porcelain"],
+      "initial_populations": {"poor": 250, "middle": 80, "elite": 90, "rich": 20},
+      "housing_buildings": [
+        {"building_id": "h_ningbo_core", "beds": 400, "location_score": 100},
+        {"building_id": "h_ningbo_outer", "beds": 240, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_ningbo_rice", "recipe_id": "ws_rice", "active_workers": 90, "max_workers": 140},
+        {"workshop_id": "ws_ningbo_tea", "recipe_id": "ws_tea", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_ningbo_raw_silk", "recipe_id": "ws_raw_silk", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_ningbo_silk", "recipe_id": "ws_silk", "active_workers": 40, "max_workers": 70},
+        {"workshop_id": "ws_ningbo_porcelain", "recipe_id": "ws_porcelain", "active_workers": 40, "max_workers": 70}
+      ],
+      "initial_stocks": {
+        "rice": 1000, "salt": 150, "tea": 400, "sugar": 120, "timber": 200,
+        "bricks": 120, "ore": 120, "hemp": 120, "raw_silk": 400, "spices": 80,
+        "meat": 100, "liquor": 100, "tools": 150, "cloth": 150, "tung_oil": 80,
+        "porcelain": 220, "silk": 220, "lacquerware": 60
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "fuzhou",
+      "name_zh_tw": "福州",
+      "gov_id": "gov_ming",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["tea", "timber", "hemp", "cloth", "tung_oil"],
+      "initial_populations": {"poor": 220, "middle": 90, "elite": 20, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_fuzhou_core", "beds": 300, "location_score": 100},
+        {"building_id": "h_fuzhou_outer", "beds": 200, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_fuzhou_tea", "recipe_id": "ws_tea", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_fuzhou_timber", "recipe_id": "ws_timber", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_fuzhou_hemp", "recipe_id": "ws_hemp", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_fuzhou_cloth", "recipe_id": "ws_cloth", "active_workers": 40, "max_workers": 70},
+        {"workshop_id": "ws_fuzhou_tung_oil", "recipe_id": "ws_tung_oil", "active_workers": 40, "max_workers": 70}
+      ],
+      "initial_stocks": {
+        "rice": 320, "salt": 120, "tea": 400, "sugar": 100, "timber": 500,
+        "bricks": 120, "ore": 100, "hemp": 400, "raw_silk": 80, "spices": 60,
+        "meat": 90, "liquor": 90, "tools": 100, "cloth": 220, "tung_oil": 250,
+        "porcelain": 50, "silk": 50, "lacquerware": 50
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "yuegang",
+      "name_zh_tw": "月港",
+      "gov_id": "gov_ming",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["sugar", "bricks", "raw_silk", "liquor", "porcelain"],
+      "initial_populations": {"poor": 210, "middle": 60, "elite": 45, "rich": 10},
+      "housing_buildings": [
+        {"building_id": "h_yuegang_core", "beds": 300, "location_score": 100},
+        {"building_id": "h_yuegang_outer", "beds": 180, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_yuegang_sugar", "recipe_id": "ws_sugar", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_yuegang_bricks", "recipe_id": "ws_bricks", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_yuegang_raw_silk", "recipe_id": "ws_raw_silk", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_yuegang_liquor", "recipe_id": "ws_liquor", "active_workers": 40, "max_workers": 70},
+        {"workshop_id": "ws_yuegang_porcelain", "recipe_id": "ws_porcelain", "active_workers": 40, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 320, "salt": 120, "tea": 100, "sugar": 400, "timber": 200,
+        "bricks": 400, "ore": 100, "hemp": 100, "raw_silk": 320, "spices": 60,
+        "meat": 90, "liquor": 220, "tools": 150, "cloth": 100, "tung_oil": 80,
+        "porcelain": 220, "silk": 60, "lacquerware": 50
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "guangzhou",
+      "name_zh_tw": "廣州",
+      "gov_id": "gov_ming",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["raw_silk", "tools", "cloth", "silk", "porcelain", "weapons"],
+      "initial_populations": {"poor": 160, "middle": 120, "elite": 95, "rich": 25},
+      "housing_buildings": [
+        {"building_id": "h_guangzhou_core", "beds": 380, "location_score": 100},
+        {"building_id": "h_guangzhou_outer", "beds": 220, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_guangzhou_raw_silk", "recipe_id": "ws_raw_silk", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_guangzhou_tools", "recipe_id": "ws_tools", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_guangzhou_cloth", "recipe_id": "ws_cloth", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_guangzhou_silk", "recipe_id": "ws_silk", "active_workers": 45, "max_workers": 75},
+        {"workshop_id": "ws_guangzhou_porcelain", "recipe_id": "ws_porcelain", "active_workers": 40, "max_workers": 70}
+      ],
+      "initial_stocks": {
+        "rice": 350, "salt": 150, "tea": 120, "sugar": 120, "timber": 220,
+        "bricks": 150, "ore": 220, "hemp": 220, "raw_silk": 400, "spices": 80,
+        "meat": 110, "liquor": 110, "tools": 260, "cloth": 260, "tung_oil": 80,
+        "porcelain": 220, "silk": 240, "lacquerware": 60
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "hongkong",
+      "name_zh_tw": "香港",
+      "gov_id": "gov_hongkong",
+      "trade_tax_rate": "0",
+      "specialty_goods": ["salt", "spices", "meat", "lacquerware", "cannons"],
+      "initial_populations": {"poor": 150, "middle": 60, "elite": 40, "rich": 15},
+      "housing_buildings": [
+        {"building_id": "h_hongkong_core", "beds": 260, "location_score": 100},
+        {"building_id": "h_hongkong_outer", "beds": 160, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_hongkong_salt", "recipe_id": "ws_salt", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_hongkong_spices", "recipe_id": "ws_spices", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_hongkong_meat", "recipe_id": "ws_meat", "active_workers": 40, "max_workers": 70},
+        {"workshop_id": "ws_hongkong_lacquerware", "recipe_id": "ws_lacquerware", "active_workers": 35, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 280, "salt": 500, "tea": 90, "sugar": 90, "timber": 140,
+        "bricks": 100, "ore": 160, "hemp": 100, "raw_silk": 70, "spices": 350,
+        "meat": 220, "liquor": 90, "tools": 100, "cloth": 100, "tung_oil": 140,
+        "porcelain": 60, "silk": 60, "lacquerware": 180
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "anping",
+      "name_zh_tw": "大員",
+      "gov_id": "gov_taiwan",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["rice", "salt", "sugar", "timber", "meat"],
+      "initial_populations": {"poor": 300, "middle": 50, "elite": 15, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_anping_core", "beds": 340, "location_score": 100},
+        {"building_id": "h_anping_outer", "beds": 200, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_anping_rice", "recipe_id": "ws_rice", "active_workers": 90, "max_workers": 140},
+        {"workshop_id": "ws_anping_salt", "recipe_id": "ws_salt", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_anping_sugar", "recipe_id": "ws_sugar", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_anping_timber", "recipe_id": "ws_timber", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_anping_meat", "recipe_id": "ws_meat", "active_workers": 35, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 900, "salt": 500, "tea": 90, "sugar": 450, "timber": 500,
+        "bricks": 120, "ore": 90, "hemp": 100, "raw_silk": 60, "spices": 60,
+        "meat": 200, "liquor": 80, "tools": 80, "cloth": 80, "tung_oil": 60,
+        "porcelain": 40, "silk": 40, "lacquerware": 40
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "manila",
+      "name_zh_tw": "馬尼拉",
+      "gov_id": "gov_spanish_luzon",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["sugar", "ore", "hemp", "meat", "weapons"],
+      "initial_populations": {"poor": 220, "middle": 60, "elite": 25, "rich": 15},
+      "housing_buildings": [
+        {"building_id": "h_manila_core", "beds": 300, "location_score": 100},
+        {"building_id": "h_manila_outer", "beds": 180, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_manila_sugar", "recipe_id": "ws_sugar", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_manila_ore", "recipe_id": "ws_ore", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_manila_hemp", "recipe_id": "ws_hemp", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_manila_meat", "recipe_id": "ws_meat", "active_workers": 40, "max_workers": 70}
+      ],
+      "initial_stocks": {
+        "rice": 300, "salt": 160, "tea": 90, "sugar": 400, "timber": 140,
+        "bricks": 110, "ore": 450, "hemp": 400, "raw_silk": 70, "spices": 70,
+        "meat": 220, "liquor": 90, "tools": 100, "cloth": 100, "tung_oil": 60,
+        "porcelain": 60, "silk": 60, "lacquerware": 60
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "brunei",
+      "name_zh_tw": "汶萊",
+      "gov_id": "gov_brunei",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["salt", "timber", "spices", "tung_oil"],
+      "initial_populations": {"poor": 200, "middle": 50, "elite": 15, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_brunei_core", "beds": 250, "location_score": 100},
+        {"building_id": "h_brunei_outer", "beds": 150, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_brunei_salt", "recipe_id": "ws_salt", "active_workers": 50, "max_workers": 80},
+        {"workshop_id": "ws_brunei_timber", "recipe_id": "ws_timber", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_brunei_spices", "recipe_id": "ws_spices", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_brunei_tung_oil", "recipe_id": "ws_tung_oil", "active_workers": 40, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 280, "salt": 400, "tea": 80, "sugar": 80, "timber": 500,
+        "bricks": 100, "ore": 80, "hemp": 80, "raw_silk": 50, "spices": 350,
+        "meat": 80, "liquor": 70, "tools": 70, "cloth": 70, "tung_oil": 220,
+        "porcelain": 40, "silk": 40, "lacquerware": 40
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "hoian",
+      "name_zh_tw": "會安",
+      "gov_id": "gov_quangnam",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["rice", "tea", "raw_silk", "spices", "tung_oil"],
+      "initial_populations": {"poor": 290, "middle": 55, "elite": 20, "rich": 5},
+      "housing_buildings": [
+        {"building_id": "h_hoian_core", "beds": 340, "location_score": 100},
+        {"building_id": "h_hoian_outer", "beds": 200, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_hoian_rice", "recipe_id": "ws_rice", "active_workers": 90, "max_workers": 140},
+        {"workshop_id": "ws_hoian_tea", "recipe_id": "ws_tea", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_hoian_raw_silk", "recipe_id": "ws_raw_silk", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_hoian_spices", "recipe_id": "ws_spices", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_hoian_tung_oil", "recipe_id": "ws_tung_oil", "active_workers": 40, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 900, "salt": 120, "tea": 350, "sugar": 100, "timber": 220,
+        "bricks": 100, "ore": 90, "hemp": 100, "raw_silk": 320, "spices": 350,
+        "meat": 90, "liquor": 80, "tools": 80, "cloth": 80, "tung_oil": 220,
+        "porcelain": 50, "silk": 50, "lacquerware": 50
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "ayutthaya",
+      "name_zh_tw": "大城",
+      "gov_id": "gov_siam",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["rice", "timber", "bricks", "ore", "tools", "weapons"],
+      "initial_populations": {"poor": 360, "middle": 60, "elite": 20, "rich": 10},
+      "housing_buildings": [
+        {"building_id": "h_ayutthaya_core", "beds": 420, "location_score": 100},
+        {"building_id": "h_ayutthaya_outer", "beds": 260, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_ayutthaya_rice", "recipe_id": "ws_rice", "active_workers": 120, "max_workers": 180},
+        {"workshop_id": "ws_ayutthaya_timber", "recipe_id": "ws_timber", "active_workers": 80, "max_workers": 130},
+        {"workshop_id": "ws_ayutthaya_bricks", "recipe_id": "ws_bricks", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_ayutthaya_ore", "recipe_id": "ws_ore", "active_workers": 70, "max_workers": 110},
+        {"workshop_id": "ws_ayutthaya_tools", "recipe_id": "ws_tools", "active_workers": 45, "max_workers": 75}
+      ],
+      "initial_stocks": {
+        "rice": 1400, "salt": 140, "tea": 90, "sugar": 90, "timber": 600,
+        "bricks": 400, "ore": 400, "hemp": 100, "raw_silk": 60, "spices": 60,
+        "meat": 90, "liquor": 90, "tools": 220, "cloth": 90, "tung_oil": 60,
+        "porcelain": 50, "silk": 50, "lacquerware": 50
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "melaka",
+      "name_zh_tw": "麻六甲",
+      "gov_id": "gov_melaka",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["salt", "ore", "spices", "tools"],
+      "initial_populations": {"poor": 210, "middle": 50, "elite": 20, "rich": 10},
+      "housing_buildings": [
+        {"building_id": "h_melaka_core", "beds": 280, "location_score": 100},
+        {"building_id": "h_melaka_outer", "beds": 160, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_melaka_salt", "recipe_id": "ws_salt", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_melaka_ore", "recipe_id": "ws_ore", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_melaka_spices", "recipe_id": "ws_spices", "active_workers": 70, "max_workers": 110},
+        {"workshop_id": "ws_melaka_tools", "recipe_id": "ws_tools", "active_workers": 40, "max_workers": 65}
+      ],
+      "initial_stocks": {
+        "rice": 280, "salt": 450, "tea": 80, "sugar": 80, "timber": 120,
+        "bricks": 100, "ore": 400, "hemp": 80, "raw_silk": 60, "spices": 400,
+        "meat": 80, "liquor": 80, "tools": 220, "cloth": 80, "tung_oil": 60,
+        "porcelain": 50, "silk": 50, "lacquerware": 50
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    },
+    {
+      "city_id": "batavia",
+      "name_zh_tw": "巴達維亞",
+      "gov_id": "gov_voc",
+      "trade_tax_rate": "0.02",
+      "specialty_goods": ["sugar", "spices", "liquor", "lacquerware", "cannons"],
+      "initial_populations": {"poor": 160, "middle": 60, "elite": 40, "rich": 15},
+      "housing_buildings": [
+        {"building_id": "h_batavia_core", "beds": 260, "location_score": 100},
+        {"building_id": "h_batavia_outer", "beds": 160, "location_score": 60}
+      ],
+      "workshops": [
+        {"workshop_id": "ws_batavia_sugar", "recipe_id": "ws_sugar", "active_workers": 60, "max_workers": 100},
+        {"workshop_id": "ws_batavia_spices", "recipe_id": "ws_spices", "active_workers": 70, "max_workers": 120},
+        {"workshop_id": "ws_batavia_liquor", "recipe_id": "ws_liquor", "active_workers": 40, "max_workers": 70},
+        {"workshop_id": "ws_batavia_lacquerware", "recipe_id": "ws_lacquerware", "active_workers": 35, "max_workers": 60}
+      ],
+      "initial_stocks": {
+        "rice": 300, "salt": 150, "tea": 90, "sugar": 450, "timber": 150,
+        "bricks": 120, "ore": 160, "hemp": 100, "raw_silk": 70, "spices": 400,
+        "meat": 90, "liquor": 220, "tools": 100, "cloth": 100, "tung_oil": 140,
+        "porcelain": 60, "silk": 60, "lacquerware": 180
+      },
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2 正式校準幼苗開局）"
+    }
+  ],
+  "traders": [
+    {
+      "trader_id": "trader_ningbo",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_ningbo_1",
+          "home_port_id": "ningbo",
+          "ships": [{"ship_id": "ship_ningbo_1", "ship_type_id": "medium_merchant"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_guangzhou",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_guangzhou_1",
+          "home_port_id": "guangzhou",
+          "ships": [{"ship_id": "ship_guangzhou_1", "ship_type_id": "large_armed_junk"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_hongkong",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_hongkong_1",
+          "home_port_id": "hongkong",
+          "ships": [{"ship_id": "ship_hongkong_1", "ship_type_id": "small_junk"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_nagasaki",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_nagasaki_1",
+          "home_port_id": "nagasaki",
+          "ships": [{"ship_id": "ship_nagasaki_1", "ship_type_id": "medium_merchant"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_anping",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_anping_1",
+          "home_port_id": "anping",
+          "ships": [{"ship_id": "ship_anping_1", "ship_type_id": "small_junk"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_manila",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_manila_1",
+          "home_port_id": "manila",
+          "ships": [{"ship_id": "ship_manila_1", "ship_type_id": "medium_merchant"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_ayutthaya",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_ayutthaya_1",
+          "home_port_id": "ayutthaya",
+          "ships": [{"ship_id": "ship_ayutthaya_1", "ship_type_id": "large_armed_junk"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    },
+    {
+      "trader_id": "trader_batavia",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_batavia_1",
+          "home_port_id": "batavia",
+          "ships": [{"ship_id": "ship_batavia_1", "ship_type_id": "medium_merchant"}]
+        }
+      ],
+      "status": "待定（L3A-1 結構佔位，將於 L3A-2/3 正式校準本金與船隊規模）"
+    }
+  ]
+}

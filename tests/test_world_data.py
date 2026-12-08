@@ -1,0 +1,375 @@
+"""測試跨引擎通用 `data/` 資料檔載入、靜態防呆驗證與 F4 多政府建世運作。"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from silver_sim import (
+    AccountId,
+    AccountType,
+    Money,
+    Quantity,
+    ResidentClass,
+    SeaNodeType,
+    WorldDataBundle,
+    WorldDataValidationError,
+    build_world_from_data,
+    compute_min_production_costs,
+    load_world_data,
+    parse_exact_fraction,
+    validate_world_data,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = REPO_ROOT / "data"
+
+
+def _load_bundle() -> WorldDataBundle:
+    return load_world_data(DATA_DIR)
+
+
+# === 一、真實 `data/` 資料檔完整載入與規格斷言 ===
+
+
+def test_load_real_world_data_counts_and_structure() -> None:
+    bundle = _load_bundle()
+    assert validate_world_data(bundle) == ()
+
+    goods_map = bundle.goods_by_id()
+    assert len(bundle.goods) == 20
+    active_goods = bundle.active_goods()
+    assert len(active_goods) == 18
+    reserved_ids = {g.good_id for g in bundle.goods if not g.active_in_simulation}
+    assert reserved_ids == {"weapons", "cannons"}
+
+    assert len(bundle.recipes) == 20
+    assert len(bundle.ship_types) == 3
+
+    wm = bundle.world_map
+    ports = [n for n in wm.nodes if n.node_type is SeaNodeType.PORT]
+    waypoints = [n for n in wm.nodes if n.node_type is SeaNodeType.WAYPOINT]
+    assert len(ports) == 16
+    assert len(waypoints) == 6
+    assert len(wm.cities) == 16
+    assert len(wm.governments) == 12
+
+
+def test_ming_no_salt_specialty_counts_and_hongkong_tax_free() -> None:
+    bundle = _load_bundle()
+    cities = bundle.cities_by_id()
+
+    ming_cities = ("ningbo", "fuzhou", "yuegang", "guangzhou")
+    for cid in ming_cities:
+        assert "salt" not in cities[cid].specialty_goods
+        assert cities[cid].gov_id == "gov_ming"
+
+    for cid, city in cities.items():
+        assert 4 <= len(city.specialty_goods) <= 6, f"{cid} 特產數量不在 4-6 之間"
+        if cid == "hongkong":
+            assert city.gov_id == "gov_hongkong"
+            assert city.trade_tax_rate == Fraction(0)
+        else:
+            assert city.trade_tax_rate == Fraction(2, 100)
+
+
+def test_specific_recipes_and_ship_tier_material_rules() -> None:
+    bundle = _load_bundle()
+    goods_map = bundle.goods_by_id()
+    recipes_by_out = bundle.recipes_by_output_good()
+
+    # 磚瓦放貧民且無原料
+    assert goods_map["bricks"].tier == 1
+    assert recipes_by_out["bricks"].worker_class is ResidentClass.POOR
+    assert dict(recipes_by_out["bricks"].inputs_per_worker_per_day) == {}
+
+    # 工具僅用金屬礦
+    assert goods_map["tools"].tier == 2
+    assert recipes_by_out["tools"].worker_class is ResidentClass.MIDDLE
+    assert set(recipes_by_out["tools"].inputs_per_worker_per_day.keys()) == {"ore"}
+
+    # 肉放二級中產且原料為鹽
+    assert goods_map["meat"].tier == 2
+    assert recipes_by_out["meat"].worker_class is ResidentClass.MIDDLE
+    assert set(recipes_by_out["meat"].inputs_per_worker_per_day.keys()) == {"salt"}
+
+    # 船型材料與火炮規則
+    ships_map = bundle.ship_types_by_id()
+    small = ships_map["small_junk"]
+    assert small.tier == 1
+    assert not small.has_cannons
+    assert not small.combat_capable
+    assert set(small.build_materials.keys()) == {"timber", "hemp"}
+    for mat_gid in small.build_materials:
+        assert recipes_by_out[mat_gid].worker_class is ResidentClass.POOR
+
+    medium = ships_map["medium_merchant"]
+    assert medium.tier == 2
+    assert not medium.has_cannons
+    assert not medium.combat_capable
+    assert "cannons" not in medium.build_materials
+
+    large = ships_map["large_armed_junk"]
+    assert large.tier == 3
+    assert large.has_cannons
+    assert large.combat_capable
+    assert "cannons" in large.build_materials
+
+
+def test_all_twenty_goods_pass_b2_anti_arbitrage_margin() -> None:
+    bundle = _load_bundle()
+    min_costs = compute_min_production_costs(bundle)
+    assert len(min_costs) == 20
+
+    rules = bundle.rules
+    for g in bundle.goods:
+        floor = g.resolved_floor(rules.default_floor_ratio_of_base)
+        ceiling = g.resolved_ceiling(rules.default_ceiling_ratio_of_base)
+        min_cost = min_costs[g.good_id]
+        assert 0 <= floor < min_cost < g.base_price < ceiling, (
+            f"{g.good_id}: floor={floor}, cost={min_cost}, "
+            f"base={g.base_price}, ceiling={ceiling}"
+        )
+
+
+# === 二、靜態防呆負向測試（精準攔截至少 10 類破壞情境） ===
+
+
+def test_rejects_json_float_in_file_and_direct_parser(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="浮點數"):
+        parse_exact_fraction(0.25, field_name="test_val")
+
+    for p in DATA_DIR.glob("*.json"):
+        (tmp_path / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+
+    goods_json = json.loads((tmp_path / "goods.json").read_text(encoding="utf-8"))
+    goods_json["goods"][0]["elasticity"] = 0.35
+    (tmp_path / "goods.json").write_text(json.dumps(goods_json), encoding="utf-8")
+
+    with pytest.raises(WorldDataValidationError, match="浮點數"):
+        load_world_data(tmp_path)
+
+
+def test_rejects_unknown_good_id() -> None:
+    bundle = _load_bundle()
+    bad_recipes = list(bundle.recipes)
+    r0 = bad_recipes[0]
+    bad_recipes[0] = dataclasses.replace(
+        r0, inputs_per_worker_per_day={"nonexistent_good": Fraction(1, 2)}
+    )
+    bad_bundle = dataclasses.replace(bundle, recipes=tuple(bad_recipes))
+    issues = validate_world_data(bad_bundle)
+    assert any("未知原料" in msg for msg in issues)
+
+
+def test_rejects_chicken_and_egg_violation() -> None:
+    bundle = _load_bundle()
+    per_cap = {cls: dict(m) for cls, m in bundle.consumption.per_capita_daily.items()}
+    per_cap[ResidentClass.POOR]["tools"] = Fraction(1, 20)
+    bonuses = {cls: dict(m) for cls, m in bundle.consumption.consumer_good_bonuses.items()}
+    bonuses[ResidentClass.POOR]["tools"] = Fraction(5, 1)
+    bad_cons = dataclasses.replace(
+        bundle.consumption,
+        per_capita_daily=per_cap,
+        consumer_good_bonuses=bonuses,
+    )
+    bad_bundle = dataclasses.replace(bundle, consumption=bad_cons)
+    issues = validate_world_data(bad_bundle)
+    assert any("不雞生蛋" in msg for msg in issues)
+
+
+def test_rejects_broken_consumption_ladder() -> None:
+    bundle = _load_bundle()
+    penalties = {
+        cls: dict(m) for cls, m in bundle.consumption.necessity_shortage_penalties.items()
+    }
+    del penalties[ResidentClass.MIDDLE]["tea"]
+    bad_cons = dataclasses.replace(
+        bundle.consumption, necessity_shortage_penalties=penalties
+    )
+    bad_bundle = dataclasses.replace(bundle, consumption=bad_cons)
+    issues = validate_world_data(bad_bundle)
+    assert any("消費階梯斷鏈" in msg for msg in issues)
+
+
+def test_rejects_recipe_cycle() -> None:
+    bundle = _load_bundle()
+    recipes_list = list(bundle.recipes)
+    idx_rice = next(i for i, r in enumerate(recipes_list) if r.output_good_id == "rice")
+    idx_salt = next(i for i, r in enumerate(recipes_list) if r.output_good_id == "salt")
+    recipes_list[idx_rice] = dataclasses.replace(
+        recipes_list[idx_rice], inputs_per_worker_per_day={"salt": Fraction(1, 2)}
+    )
+    recipes_list[idx_salt] = dataclasses.replace(
+        recipes_list[idx_salt], inputs_per_worker_per_day={"rice": Fraction(1, 2)}
+    )
+    bad_bundle = dataclasses.replace(bundle, recipes=tuple(recipes_list))
+    issues = validate_world_data(bad_bundle)
+    assert any("循環依賴" in msg for msg in issues)
+
+
+def test_rejects_active_recipe_using_reserved_inactive_input() -> None:
+    bundle = _load_bundle()
+    recipes_list = list(bundle.recipes)
+    idx_tools = next(i for i, r in enumerate(recipes_list) if r.output_good_id == "tools")
+    recipes_list[idx_tools] = dataclasses.replace(
+        recipes_list[idx_tools],
+        inputs_per_worker_per_day={"ore": Fraction(4, 5), "weapons": Fraction(1, 5)},
+    )
+    bad_bundle = dataclasses.replace(bundle, recipes=tuple(recipes_list))
+    issues = validate_world_data(bad_bundle)
+    assert any("未啟用預留原料" in msg for msg in issues)
+
+
+def test_rejects_b2_floor_not_below_min_cost() -> None:
+    bundle = _load_bundle()
+    goods_list = list(bundle.goods)
+    idx_rice = next(i for i, g in enumerate(goods_list) if g.good_id == "rice")
+    goods_list[idx_rice] = dataclasses.replace(
+        goods_list[idx_rice], price_floor_override=Fraction(3, 1)
+    )
+    bad_bundle = dataclasses.replace(bundle, goods=tuple(goods_list))
+    issues = validate_world_data(bad_bundle)
+    assert any("B2 刷錢風險" in msg for msg in issues)
+
+
+def test_rejects_ship_tier_material_and_cannon_violations() -> None:
+    bundle = _load_bundle()
+    ships_list = list(bundle.ship_types)
+    idx_small = next(i for i, s in enumerate(ships_list) if s.ship_type_id == "small_junk")
+    idx_med = next(
+        i for i, s in enumerate(ships_list) if s.ship_type_id == "medium_merchant"
+    )
+    idx_large = next(
+        i for i, s in enumerate(ships_list) if s.ship_type_id == "large_armed_junk"
+    )
+
+    # 一級小船偷塞二級工具
+    bad_small = dataclasses.replace(
+        ships_list[idx_small],
+        build_materials={"timber": Fraction(40), "tools": Fraction(10)},
+    )
+    # 二級中船偷塞火炮
+    bad_med = dataclasses.replace(
+        ships_list[idx_med],
+        build_materials={"timber": Fraction(90), "cannons": Fraction(5)},
+    )
+    # 三級大船缺少火炮
+    bad_large = dataclasses.replace(
+        ships_list[idx_large],
+        build_materials={"timber": Fraction(160), "cloth": Fraction(70)},
+    )
+
+    bad_bundle = dataclasses.replace(
+        bundle, ship_types=(bad_small, bad_med, bad_large)
+    )
+    issues = validate_world_data(bad_bundle)
+    assert any("一級小船" in msg for msg in issues)
+    assert any("二級中船" in msg for msg in issues)
+    assert any("三級大船" in msg for msg in issues)
+
+
+def test_rejects_disconnected_port_and_one_way_dead_end() -> None:
+    bundle = _load_bundle()
+    # 孤立港口：移除通往 sakai 的航道
+    filtered_lanes = tuple(
+        lane
+        for lane in bundle.world_map.lanes
+        if "sakai" not in (lane.from_node_id, lane.to_node_id)
+    )
+    bad_wm_iso = dataclasses.replace(bundle.world_map, lanes=filtered_lanes)
+    issues_iso = validate_world_data(dataclasses.replace(bundle, world_map=bad_wm_iso))
+    assert any("海圖連通性失敗" in msg for msg in issues_iso)
+
+    # 單向死胡同：sakai 只進不出
+    one_way_lanes = tuple(
+        dataclasses.replace(lane, from_node_id="wp_tsushima_strait", to_node_id="sakai", bidirectional=False)
+        if "sakai" in (lane.from_node_id, lane.to_node_id)
+        else lane
+        for lane in bundle.world_map.lanes
+    )
+    bad_wm_oneway = dataclasses.replace(bundle.world_map, lanes=one_way_lanes)
+    issues_oneway = validate_world_data(
+        dataclasses.replace(bundle, world_map=bad_wm_oneway)
+    )
+    assert any("海圖連通性失敗" in msg and "'sakai'" in msg for msg in issues_oneway)
+
+
+def test_rejects_city_overemployment_and_overpopulation_and_unproduced_good() -> None:
+    bundle = _load_bundle()
+    cities_list = list(bundle.world_map.cities)
+    idx_hk = next(i for i, c in enumerate(cities_list) if c.city_id == "hongkong")
+    hk = cities_list[idx_hk]
+
+    # 在職人數超過該階層初始人口 + 總人口超過總床位
+    bad_pops = dict(hk.initial_populations)
+    bad_pops[ResidentClass.ELITE] = 1  # hongkong ws_lacquerware 需要 35 elite
+    bad_pops[ResidentClass.POOR] = 5000  # 超過床位 420
+    cities_list[idx_hk] = dataclasses.replace(hk, initial_populations=bad_pops)
+    bad_wm = dataclasses.replace(bundle.world_map, cities=tuple(cities_list))
+    issues = validate_world_data(dataclasses.replace(bundle, world_map=bad_wm))
+    assert any("在職人數" in msg and "超過初始人口" in msg for msg in issues)
+    assert any("初始總人口" in msg and "超過總床位" in msg for msg in issues)
+
+    # 移除全海圖所有 silk 工坊 -> 缺少啟用貨物產地
+    no_silk_cities = tuple(
+        dataclasses.replace(
+            c,
+            workshops=tuple(ws for ws in c.workshops if ws.recipe_id != "ws_silk"),
+        )
+        for c in bundle.world_map.cities
+    )
+    bad_wm2 = dataclasses.replace(bundle.world_map, cities=no_silk_cities)
+    issues2 = validate_world_data(dataclasses.replace(bundle, world_map=bad_wm2))
+    assert any("缺乏工坊生產" in msg and "silk" in msg for msg in issues2)
+
+
+# === 三、端對端建世與 F4 多政府／香港免稅／3 日守恆煙霧測試 ===
+
+
+def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> None:
+    bundle = _load_bundle()
+    built = build_world_from_data(bundle)
+    world = built.world
+    ledger = built.ledger
+
+    assert len(world.list_city_ids()) == 16
+    assert len(built.gov_accounts) == 12
+
+    # 驗證香港 0% 免稅與廣州 2% 稅入帳不同政府帳戶
+    test_buyer = AccountId(AccountType.PLAYER, "tax_probe_player")
+    ledger.register_account(test_buyer, Money.from_whole(10000, bundle.rules.money_scale))
+    qty = Quantity.from_whole(10, bundle.rules.qty_scale)
+
+    hk_sim = world.get_city("hongkong")
+    gz_sim = world.get_city("guangzhou")
+    assert hk_sim.gov_account == built.gov_accounts["gov_hongkong"]
+    assert gz_sim.gov_account == built.gov_accounts["gov_ming"]
+
+    hk_receipt = hk_sim.market.buy_from_city(
+        round_index=1, buyer_account=test_buyer, good_id="salt", quantity=qty
+    )
+    assert hk_receipt.quote.tax_amount.raw == 0
+    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]).raw == 0
+
+    gz_receipt = gz_sim.market.buy_from_city(
+        round_index=1, buyer_account=test_buyer, good_id="silk", quantity=qty
+    )
+    assert gz_receipt.quote.tax_amount.raw > 0
+    assert ledger.balance_of(built.gov_accounts["gov_ming"]) == gz_receipt.quote.tax_amount
+
+    # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0
+    clean_built = build_world_from_data(bundle)
+    for day in range(1, 4):
+        report = clean_built.world.advance_day()
+        assert report.day_index == day
+        assert len(report.tick_reports) == 24
+        assert report.settlement.money_conservation.imbalance.raw == 0
+        goods_records = report.settlement.global_goods_conservation.records
+        assert len(goods_records) == 18
+        assert all(rec.imbalance.raw == 0 for rec in goods_records)
+        assert clean_built.ledger.verify_conservation(full_replay=True).imbalance.raw == 0

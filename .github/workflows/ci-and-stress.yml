@@ -1,9 +1,10 @@
-name: L2 CI and Stress Verification
+name: CI and Stress Verification
 
 on:
   push:
     branches:
       - L2-MultiCity-Shipping
+      - L3-WorldData-Balance
   workflow_dispatch:
     inputs:
       b4_cities:

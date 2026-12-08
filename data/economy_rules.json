@@ -1,0 +1,213 @@
+{
+  "schema_version": "1.0",
+  "status": "待定",
+  "description": "《白銀世紀》全域經濟與多城船運規則參數（與 Python 參考核心及 Godot/GDScript 共用；所有小數一律以字串表達避免浮點數誤差）",
+  "precision": {
+    "money_scale": 100,
+    "qty_scale": 1000
+  },
+  "time": {
+    "ticks_per_day": 24,
+    "port_min_stay_ticks": 0,
+    "min_voyage_ticks": 1
+  },
+  "tax": {
+    "default_trade_tax_rate": "0.02"
+  },
+  "pricing": {
+    "band0_width_days": "3",
+    "band1_width_days": "7",
+    "band2_base_width_days": "10",
+    "specialty_band2_multiplier": "2",
+    "band2_half_swing_ratio": "0.05",
+    "band1_swing_ratio": "0.25",
+    "default_floor_ratio_of_base": "0.20",
+    "default_ceiling_ratio_of_base": "2.50",
+    "inactive_city_workshop_demand_weight": "1"
+  },
+  "labor_and_housing": {
+    "labor_per_employable_resident": 1,
+    "wages_by_class": {
+      "poor": "1",
+      "middle": "2",
+      "elite": "4"
+    },
+    "rents_by_class": {
+      "poor": "0.5",
+      "middle": "1",
+      "elite": "2",
+      "rich": "4"
+    }
+  },
+  "satisfaction": {
+    "sat_max": "100",
+    "base_cap": "80",
+    "migration_threshold": "60",
+    "leave_threshold": "30",
+    "rich_demote_threshold": "40",
+    "rise_step": "5",
+    "fall_step": "2",
+    "shortage_min_speed_ratio": "0.10"
+  },
+  "population_flow": {
+    "daily_upgrade_rate_cap": "0.10",
+    "daily_unemployed_demote_ratio": "1",
+    "migration_speed_per_point": "0.5",
+    "unemployed_poor_migration_threshold": 10,
+    "leave_speed_per_point": "0.01",
+    "rich_demote_speed_per_point": "0.01",
+    "poor_floor_vacancy_ratio": "0.50"
+  },
+  "trader_ai": {
+    "allow_negative_buy": false,
+    "min_dispatch_profit": "1",
+    "min_dispatch_roi": "0.01",
+    "idle_recheck_ticks": 6,
+    "hop_discount_step": "0.05",
+    "min_discount_floor_ratio": "0.50",
+    "max_cargo_hops": 3,
+    "max_cargo_hold_ticks": 336,
+    "initial_stagger_max_ticks": 24,
+    "initial_stagger_seed": 42,
+    "startup_capital_safety_multiplier": "1.25",
+    "startup_capital_min_whole": 5000,
+    "startup_capital_round_step_whole": 500
+  },
+  "shipping": {
+    "default_good_cargo_space": "1"
+  },
+  "parameter_metadata": {
+    "shipping.default_good_cargo_space": {
+      "purpose": "未額外指定單位佔艙空間時之預設貨物佔艙係數",
+      "unit": "艙位 / 貨物主單位",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §7.2"
+    },
+    "precision.money_scale": {
+      "purpose": "金錢定點小數精度分母（1 貨幣主單位 = N 個最小貨幣單位）",
+      "unit": "最小單位 / 貨幣",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §4.3"
+    },
+    "precision.qty_scale": {
+      "purpose": "貨物數量定點小數精度分母（1 貨物主單位 = N 個最小貨物單位）",
+      "unit": "最小單位 / 貨物單位",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §3.2"
+    },
+    "time.ticks_per_day": {
+      "purpose": "每日切分之時段數（預設 24，1 tick = 1 小時）",
+      "unit": "tick / 天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §3.1"
+    },
+    "time.port_min_stay_ticks": {
+      "purpose": "船隊靠港後須停留的最少時段數",
+      "unit": "tick",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §3.1"
+    },
+    "time.min_voyage_ticks": {
+      "purpose": "任何跨城航行之最短耗時下限（防止同 tick 瞬間跨海）",
+      "unit": "tick",
+      "status": "規格已定",
+      "source": "docs/design/economy_v8.md §3.1, §7.2"
+    },
+    "tax.default_trade_tax_rate": {
+      "purpose": "一般港口預設雙向貿易稅率（可由個別港口覆寫，如香港自由港設 0）",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §2, §4.3, F4"
+    },
+    "pricing.band0_width_days": {
+      "purpose": "0 級（嚴重缺貨）區間可支撐天數寬度",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.band1_width_days": {
+      "purpose": "1 級（偏缺）與 3 級（偏多）對稱可支撐天數寬度",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.band2_base_width_days": {
+      "purpose": "非特產城市 2 級（供需平衡）可支撐天數寬度",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.specialty_band2_multiplier": {
+      "purpose": "特產城市 2 級往右加寬倍數",
+      "unit": "倍數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.band2_half_swing_ratio": {
+      "purpose": "2 級微幅半波幅係數（乘上貨物彈性）",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.band1_swing_ratio": {
+      "purpose": "1 級與 3 級價格變動係數（乘上貨物彈性）",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.default_floor_ratio_of_base": {
+      "purpose": "預設地板價佔基準價比率",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.2, §5.6, B2"
+    },
+    "pricing.default_ceiling_ratio_of_base": {
+      "purpose": "預設天花板價佔基準價比率",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.6"
+    },
+    "pricing.inactive_city_workshop_demand_weight": {
+      "purpose": "封存或無員工城市工坊計入消耗量之滿編權重",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §5.2"
+    },
+    "labor_and_housing.labor_per_employable_resident": {
+      "purpose": "每名可就業居民對應之勞力份數（富人不就業）",
+      "unit": "份勞力 / 人",
+      "status": "規格已定",
+      "source": "docs/design/economy_v8.md §2"
+    },
+    "labor_and_housing.wages_by_class": {
+      "purpose": "各就業階層每人每日工資",
+      "unit": "貨幣主單位 / 人 / 天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §2, §4.2"
+    },
+    "labor_and_housing.rents_by_class": {
+      "purpose": "各階層每人每日住宅租金",
+      "unit": "貨幣主單位 / 人 / 天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §4.2"
+    },
+    "satisfaction": {
+      "purpose": "各階層共用滿意度上下限、門檻、步長與方案 a 最低扣減底速比",
+      "unit": "滿意度分數 / 天 / 比率",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §6"
+    },
+    "population_flow": {
+      "purpose": "升級上限、失業降級比、遷入與離城速度、貧民保底比例",
+      "unit": "比率 / 人 / 天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §6, D4"
+    },
+    "trader_ai": {
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支",
+      "unit": "混合（見欄位名稱）",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §4.1, §7.3, F6"
+    }
+  }
+}
