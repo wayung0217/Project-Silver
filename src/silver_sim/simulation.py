@@ -280,6 +280,10 @@ class SingleCitySimulation:
         return self._city_id
 
     @property
+    def tracked_goods(self) -> tuple[str, ...]:
+        return self._tracked_goods
+
+    @property
     def current_round(self) -> int:
         return self._current_round
 

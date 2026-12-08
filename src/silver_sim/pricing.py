@@ -403,6 +403,9 @@ class FiveBandPriceModel:
 
     def __init__(self, profiles: dict[str, GoodPriceProfile]) -> None:
         self._profiles: dict[str, GoodPriceProfile] = dict(profiles)
+        self._knots_cache: dict[
+            tuple[str, bool], tuple[tuple[Fraction, Fraction], ...]
+        ] = {}
 
     def _get_profile(self, good_id: str) -> GoodPriceProfile:
         if good_id not in self._profiles:
@@ -417,8 +420,14 @@ class FiveBandPriceModel:
         self, good_id: str, *, is_specialty: bool
     ) -> tuple[tuple[Fraction, Fraction], ...]:
         """回傳指定貨物在夾制後的五段折線精確折點序列（供驗證與解析計算使用）。"""
+        cache_key = (good_id, is_specialty)
+        cached = self._knots_cache.get(cache_key)
+        if cached is not None:
+            return cached
         profile = self._get_profile(good_id)
-        return _build_clamped_knots(profile, is_specialty=is_specialty)
+        knots = _build_clamped_knots(profile, is_specialty=is_specialty)
+        self._knots_cache[cache_key] = knots
+        return knots
 
     def band_at(
         self,
@@ -479,7 +488,7 @@ class FiveBandPriceModel:
             return profile.price_floor
 
         d = stock.to_fraction() / daily_consumption
-        knots = _build_clamped_knots(profile, is_specialty=is_specialty)
+        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
         return _eval_piecewise_linear(knots, profile.price_floor, d)
 
     def trade_value(
@@ -512,7 +521,7 @@ class FiveBandPriceModel:
 
         d_low = q_low / daily_consumption
         d_high = q_high / daily_consumption
-        knots = _build_clamped_knots(profile, is_specialty=is_specialty)
+        knots = self.clamped_days_knots(good_id, is_specialty=is_specialty)
         d_area = _integrate_piecewise_linear(
             knots, profile.price_floor, d_low, d_high
         )
