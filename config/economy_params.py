@@ -228,6 +228,143 @@ RENT_RICH_PER_DAY: ConfigParam[Fraction] = ConfigParam(
     source="docs/design/economy_v7.md §4.2（待定佔位）",
 )
 
+# === 階段四：階層滿意度與人口流動參數（全數待定佔位） ===
+
+SATISFACTION_MAX: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_MAX",
+    value=Fraction(100, 1),
+    status=ParamStatus.PENDING,
+    purpose="各階層共用滿意度上限（升級條件之一）",
+    unit="滿意度分數",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_BASE_CAP: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_BASE_CAP",
+    value=Fraction(80, 1),
+    status=ParamStatus.PENDING,
+    purpose="必需品全滿但無消費品加成時之滿意度基礎上限（消費品補足餘下至滿分）",
+    unit="滿意度分數",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_MIGRATION_THRESHOLD: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_MIGRATION_THRESHOLD",
+    value=Fraction(60, 1),
+    status=ParamStatus.PENDING,
+    purpose="貧民遷入門檻，同時作為空階層（0 人口）冷啟動滿意度初始值",
+    unit="滿意度分數",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_LEAVE_THRESHOLD: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_LEAVE_THRESHOLD",
+    value=Fraction(30, 1),
+    status=ParamStatus.PENDING,
+    purpose="各階層開始離城的滿意度門檻（低於此值才離城，越低越快）",
+    unit="滿意度分數",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_RICH_DEMOTE_THRESHOLD: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_RICH_DEMOTE_THRESHOLD",
+    value=Fraction(40, 1),
+    status=ParamStatus.PENDING,
+    purpose="富人滿意度低於此門檻時按速度退級為精英",
+    unit="滿意度分數",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_RISE_STEP: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_RISE_STEP",
+    value=Fraction(5, 1),
+    status=ParamStatus.PENDING,
+    purpose="必需品全滿且目前滿意度低於當日目標上限時之每日上升步長",
+    unit="滿意度分數 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_FALL_STEP: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_FALL_STEP",
+    value=Fraction(2, 1),
+    status=ParamStatus.PENDING,
+    purpose="必需品全滿但消費品不足致目前滿意度高於目標上限時之每日回落步長",
+    unit="滿意度分數 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+SATISFACTION_SHORTAGE_MIN_SPEED_RATIO: ConfigParam[Fraction] = ConfigParam(
+    name="SATISFACTION_SHORTAGE_MIN_SPEED_RATIO",
+    value=Fraction(10, 100),
+    status=ParamStatus.PENDING,
+    purpose="非線性短缺扣減（方案 a）於低滿意度時保留之最低底速比例，避免永遠扣不到 0",
+    unit="比率（無因次，0 < ratio <= 1）",
+    source="docs/design/economy_v7.md §6（方案 a，待定佔位）",
+)
+
+DAILY_UPGRADE_RATE_CAP: ConfigParam[Fraction] = ConfigParam(
+    name="DAILY_UPGRADE_RATE_CAP",
+    value=Fraction(10, 100),
+    status=ParamStatus.PENDING,
+    purpose="各階層（含精英升富人）每日最多可升級之人數比例上限",
+    unit="比率 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+DAILY_UNEMPLOYED_DEMOTE_RATIO: ConfigParam[Fraction] = ConfigParam(
+    name="DAILY_UNEMPLOYED_DEMOTE_RATIO",
+    value=Fraction(1, 1),
+    status=ParamStatus.PENDING,
+    purpose="補職與遷入後仍失業之精英／中產每日降一級之比例（1 = 100% 即時全降）",
+    unit="比率 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+MIGRATION_SPEED_PER_POINT: ConfigParam[Fraction] = ConfigParam(
+    name="MIGRATION_SPEED_PER_POINT",
+    value=Fraction(1, 2),
+    status=ParamStatus.PENDING,
+    purpose="貧民滿意度每超出遷入門檻 1 分所帶來的每日遷入人數係數",
+    unit="人 / 分 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+UNEMPLOYED_POOR_MIGRATION_THRESHOLD: ConfigParam[int] = ConfigParam(
+    name="UNEMPLOYED_POOR_MIGRATION_THRESHOLD",
+    value=10,
+    status=ParamStatus.PENDING,
+    purpose="無貧民職缺時，允許外來貧民繼續遷入之本城失業貧民人數上限閾值",
+    unit="人",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+LEAVE_SPEED_PER_POINT: ConfigParam[Fraction] = ConfigParam(
+    name="LEAVE_SPEED_PER_POINT",
+    value=Fraction(1, 100),
+    status=ParamStatus.PENDING,
+    purpose="各階層滿意度每低於離城門檻 1 分之每日離城人口比例係數",
+    unit="比率 / 分 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+RICH_DEMOTE_SPEED_PER_POINT: ConfigParam[Fraction] = ConfigParam(
+    name="RICH_DEMOTE_SPEED_PER_POINT",
+    value=Fraction(1, 100),
+    status=ParamStatus.PENDING,
+    purpose="富人滿意度每低於退級門檻 1 分之每日退為精英人口比例係數",
+    unit="比率 / 分 / 天",
+    source="docs/design/economy_v7.md §6（待定佔位）",
+)
+
+POOR_FLOOR_VACANCY_RATIO: ConfigParam[Fraction] = ConfigParam(
+    name="POOR_FLOOR_VACANCY_RATIO",
+    value=Fraction(50, 100),
+    status=ParamStatus.PENDING,
+    purpose="貧民保底暫定規則：本城貧民總職位數 × 比例，限制離城下限（不擋升級）",
+    unit="比率（無因次）",
+    source="docs/design/economy_v7.md §6, D4（暫定佔位）",
+)
+
 ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     MONEY_MIN_UNIT_SCALE,
     QTY_MIN_UNIT_SCALE,
@@ -252,6 +389,21 @@ ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     RENT_MIDDLE_PER_DAY,
     RENT_ELITE_PER_DAY,
     RENT_RICH_PER_DAY,
+    SATISFACTION_MAX,
+    SATISFACTION_BASE_CAP,
+    SATISFACTION_MIGRATION_THRESHOLD,
+    SATISFACTION_LEAVE_THRESHOLD,
+    SATISFACTION_RICH_DEMOTE_THRESHOLD,
+    SATISFACTION_RISE_STEP,
+    SATISFACTION_FALL_STEP,
+    SATISFACTION_SHORTAGE_MIN_SPEED_RATIO,
+    DAILY_UPGRADE_RATE_CAP,
+    DAILY_UNEMPLOYED_DEMOTE_RATIO,
+    MIGRATION_SPEED_PER_POINT,
+    UNEMPLOYED_POOR_MIGRATION_THRESHOLD,
+    LEAVE_SPEED_PER_POINT,
+    RICH_DEMOTE_SPEED_PER_POINT,
+    POOR_FLOOR_VACANCY_RATIO,
 )
 
 

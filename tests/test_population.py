@@ -1,0 +1,340 @@
+"""測試階段四：階層共用滿意度（方案 a 非線性扣減、消費品收斂、空階層）與 5 步人口流動。"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+
+from silver_sim.fixed_point import Money, Quantity
+from silver_sim.population import (
+    PopulationFlowConfig,
+    SatisfactionConfig,
+    WorkshopLaborState,
+    allocate_largest_remainder,
+    run_daily_population_flow,
+    update_class_satisfactions,
+)
+from silver_sim.settlement import ResidentClass, ResidentConsumptionRecord
+
+TEST_MONEY_SCALE = 100
+TEST_QTY_SCALE = 1000
+
+
+def _sat_cfg() -> SatisfactionConfig:
+    return SatisfactionConfig(
+        sat_max=Fraction(100, 1),
+        base_cap=Fraction(80, 1),
+        migration_threshold=Fraction(60, 1),
+        rise_step=Fraction(5, 1),
+        fall_step=Fraction(2, 1),
+        shortage_min_speed_ratio=Fraction(10, 100),
+    )
+
+
+def _flow_cfg(
+    *,
+    upgrade_cap: Fraction = Fraction(20, 100),
+    unemp_demote_ratio: Fraction = Fraction(1, 1),
+    poor_floor_ratio: Fraction = Fraction(50, 100),
+) -> PopulationFlowConfig:
+    return PopulationFlowConfig(
+        sat_max=Fraction(100, 1),
+        migration_threshold=Fraction(60, 1),
+        leave_threshold=Fraction(30, 1),
+        rich_demote_threshold=Fraction(40, 1),
+        daily_upgrade_rate_cap=upgrade_cap,
+        daily_unemployed_demote_ratio=unemp_demote_ratio,
+        migration_speed_per_point=Fraction(1, 2),
+        unemployed_poor_migration_threshold=5,
+        leave_speed_per_point=Fraction(5, 100),
+        rich_demote_speed_per_point=Fraction(5, 100),
+        poor_floor_vacancy_ratio=poor_floor_ratio,
+    )
+
+
+def _rec(cls: ResidentClass, good: str, satisfied: bool) -> ResidentConsumptionRecord:
+    q = Quantity.from_whole(1, TEST_QTY_SCALE)
+    return ResidentConsumptionRecord(
+        resident_class=cls,
+        good_id=good,
+        demanded=q,
+        supplied=q if satisfied else Quantity.zero(TEST_QTY_SCALE),
+        satisfied=satisfied,
+        payment=Money.zero(TEST_MONEY_SCALE),
+    )
+
+
+def test_largest_remainder_tie_breaks_by_building_id() -> None:
+    # 三間工坊缺口同為 10，分配 4 人：每人先拿 1 人（餘數皆 1/3），剩餘 1 人由 ID 最小者拿
+    alloc = allocate_largest_remainder(
+        4,
+        (("ws_c", 10), ("ws_a", 10), ("ws_b", 10)),
+    )
+    assert alloc == {"ws_a": 2, "ws_b": 1, "ws_c": 1}
+
+
+def test_empty_class_cold_start_and_nonlinear_shortage_decay_scheme_a() -> None:
+    cfg = _sat_cfg()
+    # 空階層（富人 = 0 人）滿意度固定等於遷入門檻 60
+    # 精英 100 分缺 1 種必需品（權重 20）：扣 20 * (100/100) = 20 -> 80
+    # 中產 50 分缺同樣 1 種必需品（權重 20）：扣 20 * (50/100) = 10 -> 40（越低扣越慢！）
+    # 貧民 50 分缺 2 種必需品（權重 20 + 10 = 30，疊加）：扣 30 * (50/100) = 15 -> 35
+    updated = update_class_satisfactions(
+        populations={
+            ResidentClass.RICH: 0,
+            ResidentClass.ELITE: 10,
+            ResidentClass.MIDDLE: 10,
+            ResidentClass.POOR: 10,
+        },
+        current_satisfactions={
+            ResidentClass.RICH: Fraction(10, 1),
+            ResidentClass.ELITE: Fraction(100, 1),
+            ResidentClass.MIDDLE: Fraction(50, 1),
+            ResidentClass.POOR: Fraction(50, 1),
+        },
+        consumption_records=(
+            _rec(ResidentClass.ELITE, "rice", False),
+            _rec(ResidentClass.MIDDLE, "rice", False),
+            _rec(ResidentClass.MIDDLE, "cloth", True),  # 必需品未滿時消費品加成不生效
+            _rec(ResidentClass.POOR, "rice", False),
+            _rec(ResidentClass.POOR, "salt", False),
+        ),
+        necessity_shortage_penalties={
+            ResidentClass.ELITE: {"rice": Fraction(20, 1)},
+            ResidentClass.MIDDLE: {"rice": Fraction(20, 1)},
+            ResidentClass.POOR: {"rice": Fraction(20, 1), "salt": Fraction(10, 1)},
+        },
+        consumer_good_bonuses={
+            ResidentClass.MIDDLE: {"cloth": Fraction(20, 1)},
+        },
+        config=cfg,
+    )
+
+    assert updated[ResidentClass.RICH] == Fraction(60, 1)
+    assert updated[ResidentClass.ELITE] == Fraction(80, 1)
+    assert updated[ResidentClass.MIDDLE] == Fraction(40, 1)
+    assert updated[ResidentClass.POOR] == Fraction(35, 1)
+
+
+def test_consumer_good_target_convergence_separate_rise_and_fall_steps() -> None:
+    cfg = _sat_cfg()
+    # 中產：必需品全滿、消費品(cloth)缺貨 -> 目標上限為 base_cap=80；原滿意度 90 -> 按 fall_step=2 回落至 88
+    # 精英：必需品全滿、消費品(wine)滿足(+20) -> 目標上限 100；原滿意度 82 -> 按 rise_step=5 上升至 87
+    # 貧民：無消費品，必需品全滿 -> 目標上限為 sat_max=100；原滿意度 98 -> 上升至 100（不超過上限）
+    updated = update_class_satisfactions(
+        populations={
+            ResidentClass.RICH: 0,
+            ResidentClass.ELITE: 10,
+            ResidentClass.MIDDLE: 10,
+            ResidentClass.POOR: 10,
+        },
+        current_satisfactions={
+            ResidentClass.ELITE: Fraction(82, 1),
+            ResidentClass.MIDDLE: Fraction(90, 1),
+            ResidentClass.POOR: Fraction(98, 1),
+        },
+        consumption_records=(
+            _rec(ResidentClass.ELITE, "rice", True),
+            _rec(ResidentClass.ELITE, "wine", True),
+            _rec(ResidentClass.MIDDLE, "rice", True),
+            _rec(ResidentClass.MIDDLE, "cloth", False),
+            _rec(ResidentClass.POOR, "rice", True),
+        ),
+        necessity_shortage_penalties={
+            ResidentClass.ELITE: {"rice": Fraction(20, 1)},
+            ResidentClass.MIDDLE: {"rice": Fraction(20, 1)},
+            ResidentClass.POOR: {"rice": Fraction(20, 1)},
+        },
+        consumer_good_bonuses={
+            ResidentClass.ELITE: {"wine": Fraction(20, 1)},
+            ResidentClass.MIDDLE: {"cloth": Fraction(20, 1)},
+        },
+        config=cfg,
+    )
+
+    assert updated[ResidentClass.MIDDLE] == Fraction(88, 1)
+    assert updated[ResidentClass.ELITE] == Fraction(87, 1)
+    assert updated[ResidentClass.POOR] == Fraction(100, 1)
+
+
+def test_elite_upgrade_frees_slot_for_middle_same_day_and_unemployed_first() -> None:
+    # 精英 10 人（全滿在職 10/10），滿意度 100 -> 升級速率上限 20% = 2 人升富人（免職缺），釋出 2 個精英職缺
+    # 中產 10 人（8 人在職、2 人失業），滿意度 100 -> 升級速率上限 20% = 2 人升精英，剛好補進剛釋出的 2 個精英職缺！
+    # 因中產有 2 名失業者，升級優先挑失業者，原本中產工坊 8 名在職員工完全不受打擾！
+    workshops = (
+        WorkshopLaborState("ws_elite_1", ResidentClass.ELITE, 10, 10, False),
+        WorkshopLaborState("ws_mid_1", ResidentClass.MIDDLE, 8, 10, False),
+    )
+    report = run_daily_population_flow(
+        populations={
+            ResidentClass.RICH: 0,
+            ResidentClass.ELITE: 10,
+            ResidentClass.MIDDLE: 10,
+            ResidentClass.POOR: 0,
+        },
+        satisfactions={
+            ResidentClass.RICH: Fraction(60, 1),
+            ResidentClass.ELITE: Fraction(100, 1),
+            ResidentClass.MIDDLE: Fraction(100, 1),
+            ResidentClass.POOR: Fraction(60, 1),
+        },
+        total_beds=50,
+        workshops=workshops,
+        config=_flow_cfg(upgrade_cap=Fraction(20, 100)),
+    )
+
+    assert report.upgraded_elite_to_rich == 2
+    assert report.upgraded_middle_to_elite == 2
+    assert report.populations[ResidentClass.RICH] == 2
+    assert report.populations[ResidentClass.ELITE] == 10
+    assert report.populations[ResidentClass.MIDDLE] == 8
+    by_ws = {w.workshop_id: w.active_workers for w in report.workshops}
+    assert by_ws["ws_elite_1"] == 10  # 釋出 2 職位當日即由中產升級補回
+    assert by_ws["ws_mid_1"] == 8  # 優先由中產失業者升級，在職者未被抽走
+
+
+def test_migration_unemployed_demotion_rich_demote_and_poor_floor_leaving() -> None:
+    # 場景 1：中產有 4 名失業者，每日降級比例 50% -> 2 名降為貧民（當日不補職）
+    # 富人 10 人滿意度 20（低於退級門檻 40 -> 退 10*20*0.05 = 10? 改設滿意度 36 -> deficit=4 -> floor(10*4*0.05)=2 退為精英，不當日再降或補職）
+    # 貧民 10 人（在職 8 人、失業 2 人），工坊總職位 10 -> 貧民保底 = floor(10 * 0.5) = 5 人
+    # 貧民滿意度 10（低於離城門檻 30，deficit=20 -> raw_leave=floor(10*20*0.05)=10），但受保底 5 人保護，最多只離城 5 人！
+    # 離城 5 人優先扣 2 名失業者，再從工坊扣 3 名在職者 -> 工坊剩 5 人在職。
+    workshops = (
+        WorkshopLaborState("ws_poor_1", ResidentClass.POOR, 8, 10, False),
+        WorkshopLaborState("ws_mid_1", ResidentClass.MIDDLE, 6, 6, False),
+    )
+    report = run_daily_population_flow(
+        populations={
+            ResidentClass.RICH: 10,
+            ResidentClass.ELITE: 0,
+            ResidentClass.MIDDLE: 10,  # 6 在職 + 4 失業
+            ResidentClass.POOR: 10,  # 8 在職 + 2 失業
+        },
+        satisfactions={
+            ResidentClass.RICH: Fraction(36, 1),  # 低於退級 40，高於離城 30 -> 只退級不離城
+            ResidentClass.ELITE: Fraction(60, 1),
+            ResidentClass.MIDDLE: Fraction(50, 1),  # 介於離城 30 與遷入 60 之間
+            ResidentClass.POOR: Fraction(10, 1),  # 嚴重不滿 -> 觸發離城但受貧民保底保護
+        },
+        total_beds=100,
+        workshops=workshops,
+        config=_flow_cfg(
+            unemp_demote_ratio=Fraction(50, 100),
+            poor_floor_ratio=Fraction(50, 100),
+        ),
+    )
+
+    # 步驟 2 本城補職：原本 2 名失業貧民補進 ws_poor_1（8 -> 10/10）
+    # 步驟 4 失業降級：中產 4 名失業者降 50% = 2 人降為貧民 -> 貧民變 12 人（10 在職 + 2 失業）
+    # 步驟 5 離城：12 人受貧民保底 5 人保護，最多離城 12 - 5 = 7 人（先扣 2 失業，再扣 5 在職 -> 工坊剩 5 人）
+    assert report.local_hired_by_class[ResidentClass.POOR] == 2
+    assert report.demoted_middle_to_poor == 2
+    assert report.demoted_rich_to_elite == 2
+    assert report.left_by_class[ResidentClass.POOR] == 7
+    assert report.populations[ResidentClass.RICH] == 8
+    assert report.populations[ResidentClass.ELITE] == 2
+    assert report.populations[ResidentClass.MIDDLE] == 8
+    assert report.populations[ResidentClass.POOR] == 5
+    by_ws = {w.workshop_id: w.active_workers for w in report.workshops}
+    assert by_ws["ws_poor_1"] == 5
+
+
+def test_poor_class_consumer_good_ladder_and_rich_no_consumer_goods() -> None:
+    cfg = _sat_cfg()
+    # 貧民有必需品(rice) + 消費品(beer，也是中產必需品)；若 beer 缺貨則貧民卡在 base_cap=80；
+    # 若 beer 滿足(+20) 則貧民目標上限達 100；富人無額外消費品，必需品全滿直接達 100
+    no_beer = update_class_satisfactions(
+        populations={ResidentClass.POOR: 10, ResidentClass.RICH: 5},
+        current_satisfactions={
+            ResidentClass.POOR: Fraction(80, 1),
+            ResidentClass.RICH: Fraction(98, 1),
+        },
+        consumption_records=(
+            _rec(ResidentClass.POOR, "rice", True),
+            _rec(ResidentClass.POOR, "beer", False),
+            _rec(ResidentClass.RICH, "rice", True),
+            _rec(ResidentClass.RICH, "wine", True),
+        ),
+        necessity_shortage_penalties={
+            ResidentClass.POOR: {"rice": Fraction(20, 1)},
+            ResidentClass.RICH: {"rice": Fraction(20, 1), "wine": Fraction(20, 1)},
+        },
+        consumer_good_bonuses={
+            ResidentClass.POOR: {"beer": Fraction(20, 1)},
+        },
+        config=cfg,
+    )
+    assert no_beer[ResidentClass.POOR] == Fraction(80, 1)
+    assert no_beer[ResidentClass.RICH] == Fraction(100, 1)
+
+    with_beer = update_class_satisfactions(
+        populations={ResidentClass.POOR: 10},
+        current_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+        consumption_records=(
+            _rec(ResidentClass.POOR, "rice", True),
+            _rec(ResidentClass.POOR, "beer", True),
+        ),
+        necessity_shortage_penalties={
+            ResidentClass.POOR: {"rice": Fraction(20, 1)},
+        },
+        consumer_good_bonuses={
+            ResidentClass.POOR: {"beer": Fraction(20, 1)},
+        },
+        config=cfg,
+    )
+    assert with_beer[ResidentClass.POOR] == Fraction(85, 1)
+
+
+def test_small_city_fractional_remainder_carry_over_and_reset_on_break() -> None:
+    # 小城只有 5 名精英，每日升級比例上限 10% -> 每日算出 0.5 人
+    # 第 1 天：累積 0.5 -> 升 0 人，餘數桶留 1/2
+    # 第 2 天：累積 0.5 + 0.5 = 1.0 -> 升 1 人，餘數桶變 0（精英剩 4 人）
+    # 第 3 天：4 * 10% = 0.4 -> 升 0 人，餘數桶留 2/5
+    # 第 4 天：精英滿意度跌破滿分（90 < 100）-> 條件中斷，餘數桶立刻歸零！
+    cfg = _flow_cfg(upgrade_cap=Fraction(10, 100))
+    workshops = (WorkshopLaborState("ws_e", ResidentClass.ELITE, 5, 10, False),)
+
+    r1 = run_daily_population_flow(
+        populations={ResidentClass.ELITE: 5},
+        satisfactions={ResidentClass.ELITE: Fraction(100, 1)},
+        total_beds=20,
+        workshops=workshops,
+        config=cfg,
+    )
+    assert r1.upgraded_elite_to_rich == 0
+    assert r1.remainders.upgrade_by_class[ResidentClass.ELITE] == Fraction(1, 2)
+
+    r2 = run_daily_population_flow(
+        populations=r1.populations,
+        satisfactions={ResidentClass.ELITE: Fraction(100, 1), ResidentClass.RICH: Fraction(60, 1)},
+        total_beds=20,
+        workshops=r1.workshops,
+        config=cfg,
+        remainders=r1.remainders,
+    )
+    assert r2.upgraded_elite_to_rich == 1
+    assert r2.populations[ResidentClass.ELITE] == 4
+    assert r2.populations[ResidentClass.RICH] == 1
+    assert r2.remainders.upgrade_by_class[ResidentClass.ELITE] == Fraction(0)
+
+    r3 = run_daily_population_flow(
+        populations=r2.populations,
+        satisfactions={ResidentClass.ELITE: Fraction(100, 1), ResidentClass.RICH: Fraction(60, 1)},
+        total_beds=20,
+        workshops=r2.workshops,
+        config=cfg,
+        remainders=r2.remainders,
+    )
+    assert r3.upgraded_elite_to_rich == 0
+    assert r3.remainders.upgrade_by_class[ResidentClass.ELITE] == Fraction(2, 5)
+
+    r4 = run_daily_population_flow(
+        populations=r3.populations,
+        satisfactions={ResidentClass.ELITE: Fraction(90, 1), ResidentClass.RICH: Fraction(60, 1)},
+        total_beds=20,
+        workshops=r3.workshops,
+        config=cfg,
+        remainders=r3.remainders,
+    )
+    assert r4.upgraded_elite_to_rich == 0
+    assert r4.remainders.upgrade_by_class[ResidentClass.ELITE] == Fraction(0)
+

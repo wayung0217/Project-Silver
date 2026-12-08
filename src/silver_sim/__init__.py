@@ -16,6 +16,16 @@ from silver_sim.ledger import (
     TransferSpec,
 )
 from silver_sim.market import CityMarket, TradeQuote, TradeReceipt, TradeSide
+from silver_sim.population import (
+    PopulationFlowConfig,
+    PopulationFlowReport,
+    PopulationRemainderBuckets,
+    SatisfactionConfig,
+    WorkshopLaborState,
+    allocate_largest_remainder,
+    run_daily_population_flow,
+    update_class_satisfactions,
+)
 from silver_sim.pricing import (
     DailyConsumptionSnapshot,
     FiveBandPriceModel,
@@ -73,12 +83,16 @@ __all__ = [
     "Money",
     "MoneyFlowCategory",
     "MoneyRounding",
+    "PopulationFlowConfig",
+    "PopulationFlowReport",
+    "PopulationRemainderBuckets",
     "PriceBand",
     "PriceModel",
     "Quantity",
     "RESIDENT_SUPPLY_PRIORITY",
     "ResidentClass",
     "ResidentConsumptionRecord",
+    "SatisfactionConfig",
     "SettlementReport",
     "TradeQuote",
     "TradeReceipt",
@@ -89,10 +103,14 @@ __all__ = [
     "WarehouseOwnerType",
     "WarehouseRegistry",
     "WorkshopDemandSpec",
+    "WorkshopLaborState",
     "WorkshopProductionRecord",
     "WorkshopSettlementSpec",
     "aggregate_resident_entitled_demands",
+    "allocate_largest_remainder",
     "compute_city_daily_consumption",
     "compute_resident_class_demands",
+    "run_daily_population_flow",
     "run_daily_settlement",
+    "update_class_satisfactions",
 ]

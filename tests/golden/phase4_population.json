@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "phase": 4,
+  "suite": "satisfaction_and_population_flow",
+  "spec_ref": "docs/design/economy_v7.md §6",
+  "initial_state": {
+    "populations": {
+      "rich": 0,
+      "elite": 10,
+      "middle": 10,
+      "poor": 10
+    },
+    "satisfactions": {
+      "rich": [60, 1],
+      "elite": [100, 1],
+      "middle": [82, 1],
+      "poor": [70, 1]
+    },
+    "total_beds": 40,
+    "workshops": [
+      {"workshop_id": "ws_elite_1", "worker_class": "elite", "active_workers": 10, "max_workers": 10, "is_mothballed": false},
+      {"workshop_id": "ws_mid_1", "worker_class": "middle", "active_workers": 6, "max_workers": 6, "is_mothballed": false},
+      {"workshop_id": "ws_poor_city", "worker_class": "poor", "active_workers": 5, "max_workers": 10, "is_mothballed": false},
+      {"workshop_id": "ws_poor_player", "worker_class": "poor", "active_workers": 5, "max_workers": 10, "is_mothballed": false}
+    ],
+    "satisfaction_config": {
+      "sat_max": [100, 1],
+      "base_cap": [80, 1],
+      "migration_threshold": [60, 1],
+      "rise_step": [5, 1],
+      "fall_step": [2, 1],
+      "shortage_min_speed_ratio": [10, 100]
+    },
+    "flow_config": {
+      "sat_max": [100, 1],
+      "migration_threshold": [60, 1],
+      "leave_threshold": [30, 1],
+      "rich_demote_threshold": [40, 1],
+      "daily_upgrade_rate_cap": [20, 100],
+      "daily_unemployed_demote_ratio": [50, 100],
+      "migration_speed_per_point": [1, 2],
+      "unemployed_poor_migration_threshold": 5,
+      "leave_speed_per_point": [5, 100],
+      "rich_demote_speed_per_point": [5, 100],
+      "poor_floor_vacancy_ratio": [50, 100]
+    },
+    "consumption_satisfied": {
+      "elite": {"rice": true, "wine": true},
+      "middle": {"rice": true, "cloth": false},
+      "poor": {"rice": true}
+    },
+    "necessity_penalties": {
+      "elite": {"rice": [20, 1]},
+      "middle": {"rice": [20, 1]},
+      "poor": {"rice": [20, 1]}
+    },
+    "consumer_bonuses": {
+      "elite": {"wine": [20, 1]},
+      "middle": {"cloth": [20, 1]}
+    }
+  },
+  "operations": [
+    {"op": "update_satisfaction_and_population_flow"}
+  ],
+  "expected_result": {
+    "updated_satisfactions": {
+      "rich": [60, 1],
+      "elite": [100, 1],
+      "middle": [80, 1],
+      "poor": [75, 1]
+    },
+    "final_populations": {
+      "rich": 2,
+      "elite": 8,
+      "middle": 8,
+      "poor": 19
+    },
+    "final_workshop_workers": {
+      "ws_elite_1": 8,
+      "ws_mid_1": 6,
+      "ws_poor_city": 9,
+      "ws_poor_player": 8
+    },
+    "events": {
+      "upgraded_elite_to_rich": 2,
+      "upgraded_middle_to_elite": 0,
+      "upgraded_poor_to_middle": 0,
+      "migrated_poor_to_jobs": 7,
+      "migrated_poor_unemployed": 0,
+      "demoted_middle_to_poor": 2
+    }
+  }
+}
