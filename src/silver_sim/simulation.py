@@ -276,8 +276,16 @@ class SingleCitySimulation:
         )
 
     @property
+    def city_id(self) -> str:
+        return self._city_id
+
+    @property
     def current_round(self) -> int:
         return self._current_round
+
+    @property
+    def warehouse_registry(self) -> WarehouseRegistry:
+        return self._warehouse_registry
 
     @property
     def gov_account(self) -> AccountId:
