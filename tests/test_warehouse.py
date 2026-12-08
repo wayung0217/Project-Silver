@@ -55,11 +55,40 @@ def test_cold_start_and_weighted_average_cost() -> None:
     assert slot2.quantity == Quantity.from_whole(20, TEST_QTY_SCALE)
     assert slot2.avg_unit_cost == Fraction(6, 1)
 
-    # 出庫 5 單位：成本 = 5 * 6 = 30，剩餘 15 單位均價維持 6 不變
+    # 出庫 5 單位：成本 = 30.00，剩餘 15 單位總成本 90.00，均價維持 6 不變
     cost = wh.withdraw("rice", Quantity.from_whole(5, TEST_QTY_SCALE))
-    assert cost == Fraction(30, 1)
+    assert cost == Money.from_whole(30, TEST_MONEY_SCALE)
     assert wh.quantity_of("rice") == Quantity.from_whole(15, TEST_QTY_SCALE)
+    assert wh.total_cost_of("rice") == Money.from_whole(90, TEST_MONEY_SCALE)
     assert wh.avg_unit_cost_of("rice") == Fraction(6, 1)
+
+
+def test_total_cost_floor_deduction_and_forced_zero_on_depletion() -> None:
+    wh = _make_city_warehouse()
+    # 3 單位貨，總成本 100 最小貨幣單位（1.00 貨幣），無法被 3 整除
+    wh.deposit_with_total_cost(
+        "salt",
+        Quantity.from_whole(3, TEST_QTY_SCALE),
+        Money(raw=100, scale=TEST_MONEY_SCALE),
+    )
+    # 第一次出庫 1 單位：floor(100 * 1000 / 3000) = 33，剩餘總成本 67
+    c1 = wh.withdraw("salt", Quantity.from_whole(1, TEST_QTY_SCALE))
+    assert c1 == Money(raw=33, scale=TEST_MONEY_SCALE)
+    assert wh.total_cost_of("salt") == Money(raw=67, scale=TEST_MONEY_SCALE)
+
+    # 第二次出庫 1 單位：floor(67 * 1000 / 2000) = 33，剩餘總成本 34
+    c2 = wh.withdraw("salt", Quantity.from_whole(1, TEST_QTY_SCALE))
+    assert c2 == Money(raw=33, scale=TEST_MONEY_SCALE)
+    assert wh.total_cost_of("salt") == Money(raw=34, scale=TEST_MONEY_SCALE)
+
+    # 第三次出庫最後 1 單位：庫存歸零，總成本強制歸零，剩餘 34 全數計入
+    c3 = wh.withdraw("salt", Quantity.from_whole(1, TEST_QTY_SCALE))
+    assert c3 == Money(raw=34, scale=TEST_MONEY_SCALE)
+    assert wh.quantity_of("salt") == Quantity.zero(TEST_QTY_SCALE)
+    assert wh.total_cost_of("salt") == Money.zero(TEST_MONEY_SCALE)
+    assert wh.avg_unit_cost_of("salt") == Fraction(0)
+    # 總出庫成本嚴格等於原入庫總成本，無殘留誤差
+    assert c1 + c2 + c3 == Money(raw=100, scale=TEST_MONEY_SCALE)
 
 
 def test_full_depletion_resets_avg_cost_and_insufficient_stock_raises() -> None:
@@ -73,8 +102,9 @@ def test_full_depletion_resets_avg_cost_and_insufficient_stock_raises() -> None:
         wh.withdraw("iron", Quantity.from_whole(5, TEST_QTY_SCALE))
 
     cost = wh.withdraw("iron", Quantity.from_whole(4, TEST_QTY_SCALE))
-    assert cost == Fraction(32, 1)
+    assert cost == Money.from_whole(32, TEST_MONEY_SCALE)
     assert wh.quantity_of("iron") == Quantity.zero(TEST_QTY_SCALE)
+    assert wh.total_cost_of("iron") == Money.zero(TEST_MONEY_SCALE)
     assert wh.avg_unit_cost_of("iron") == Fraction(0)
 
     # 清空後再入庫，完全採用新單價

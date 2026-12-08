@@ -154,6 +154,80 @@ INACTIVE_CITY_WORKSHOP_DEMAND_WEIGHT: ConfigParam[Fraction] = ConfigParam(
     source="docs/design/economy_v7.md §5.2（方案 A，待定佔位）",
 )
 
+# === 階段三：勞力規則、各階層工資與各階層租金 ===
+
+LABOR_PER_EMPLOYABLE_RESIDENT: ConfigParam[int] = ConfigParam(
+    name="LABOR_PER_EMPLOYABLE_RESIDENT",
+    value=1,
+    status=ParamStatus.SPEC_FIXED,
+    purpose="每名可就業居民對應的勞力份數（不使用家庭取整規則；富人不參與就業）",
+    unit="份勞力 / 人",
+    source="docs/design/economy_v7.md §2（規格已定）",
+)
+
+WAGE_POOR_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="WAGE_POOR_PER_DAY",
+    value=Fraction(1, 1),
+    status=ParamStatus.PENDING,
+    purpose="一級工坊聘用貧民之每人每日工資",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §2, §4.2（待定佔位）",
+)
+
+WAGE_MIDDLE_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="WAGE_MIDDLE_PER_DAY",
+    value=Fraction(2, 1),
+    status=ParamStatus.PENDING,
+    purpose="二級工坊聘用中產之每人每日工資",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §2, §4.2（待定佔位）",
+)
+
+WAGE_ELITE_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="WAGE_ELITE_PER_DAY",
+    value=Fraction(4, 1),
+    status=ParamStatus.PENDING,
+    purpose="三級工坊聘用精英之每人每日工資",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §2, §4.2（待定佔位）",
+)
+
+RENT_POOR_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="RENT_POOR_PER_DAY",
+    value=Fraction(1, 2),
+    status=ParamStatus.PENDING,
+    purpose="貧民每人每日租金（由火星池付予住宅業主）",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §4.2（待定佔位）",
+)
+
+RENT_MIDDLE_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="RENT_MIDDLE_PER_DAY",
+    value=Fraction(1, 1),
+    status=ParamStatus.PENDING,
+    purpose="中產每人每日租金（由火星池付予住宅業主）",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §4.2（待定佔位）",
+)
+
+RENT_ELITE_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="RENT_ELITE_PER_DAY",
+    value=Fraction(2, 1),
+    status=ParamStatus.PENDING,
+    purpose="精英每人每日租金（由火星池付予住宅業主）",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §4.2（待定佔位）",
+)
+
+RENT_RICH_PER_DAY: ConfigParam[Fraction] = ConfigParam(
+    name="RENT_RICH_PER_DAY",
+    value=Fraction(4, 1),
+    status=ParamStatus.PENDING,
+    purpose="富人每人每日租金（由火星池付予住宅業主）",
+    unit="貨幣主單位 / 人 / 天",
+    source="docs/design/economy_v7.md §4.2（待定佔位）",
+)
+
 ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     MONEY_MIN_UNIT_SCALE,
     QTY_MIN_UNIT_SCALE,
@@ -170,6 +244,14 @@ ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     PRICE_FLOOR_RATIO_OF_BASE,
     PRICE_CEILING_RATIO_OF_BASE,
     INACTIVE_CITY_WORKSHOP_DEMAND_WEIGHT,
+    LABOR_PER_EMPLOYABLE_RESIDENT,
+    WAGE_POOR_PER_DAY,
+    WAGE_MIDDLE_PER_DAY,
+    WAGE_ELITE_PER_DAY,
+    RENT_POOR_PER_DAY,
+    RENT_MIDDLE_PER_DAY,
+    RENT_ELITE_PER_DAY,
+    RENT_RICH_PER_DAY,
 )
 
 

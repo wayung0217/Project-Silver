@@ -181,13 +181,14 @@ def test_golden_phase1_warehouse() -> None:
                 Money(raw=op["total_cost_raw"], scale=money_scale),
             )
         elif kind == "withdraw":
-            cost = wh.withdraw(
+            cost_money = wh.withdraw(
                 op["good_id"],
                 Quantity(raw=op["qty_raw"], scale=qty_scale),
             )
+            cost_frac = cost_money.to_fraction()
             withdraw_costs[op["id"]] = {
-                "numerator": cost.numerator,
-                "denominator": cost.denominator,
+                "numerator": cost_frac.numerator,
+                "denominator": cost_frac.denominator,
             }
         elif kind == "deposit_production":
             wh.deposit_production(

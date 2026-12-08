@@ -1,0 +1,131 @@
+{
+  "schema_version": "1.0",
+  "phase": 3,
+  "suite": "daily_settlement_and_double_conservation",
+  "spec_ref": "docs/design/economy_v7.md §2, §3, §4.2, §4.4, §4.5, §5.4",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000,
+    "accounts": [
+      {"type": "city", "id": "city_a", "initial_raw": 0},
+      {"type": "player", "id": "player_1", "initial_raw": 1000}
+    ],
+    "city_cold_start": [
+      {"good_id": "rice", "qty_raw": 7000, "base_price_raw": 1000},
+      {"good_id": "wood", "qty_raw": 6000, "base_price_raw": 500}
+    ],
+    "player_cold_start": [
+      {"good_id": "wood", "qty_raw": 4000, "base_price_raw": 600}
+    ],
+    "locked_market_prices": {
+      "rice": [12, 1],
+      "wood": [5, 1]
+    },
+    "locked_populations": {
+      "rich": 2,
+      "elite": 3,
+      "middle": 4,
+      "poor": 0
+    },
+    "per_capita_consumption": {
+      "rich": {"rice": [1, 1]},
+      "elite": {"rice": [1, 1]},
+      "middle": {"rice": [1, 1]}
+    },
+    "workshops": [
+      {
+        "workshop_id": "ws_city_farm",
+        "owner_type": "city",
+        "owner_id": "city_a",
+        "worker_class": "poor",
+        "locked_workers": 5,
+        "max_workers": 10,
+        "is_mothballed": false,
+        "output_good_id": "rice",
+        "full_output_qty_raw": 10000,
+        "full_input_demands": []
+      },
+      {
+        "workshop_id": "ws_city_carpenter",
+        "owner_type": "city",
+        "owner_id": "city_a",
+        "worker_class": "middle",
+        "locked_workers": 10,
+        "max_workers": 10,
+        "is_mothballed": false,
+        "output_good_id": "furniture",
+        "full_output_qty_raw": 5000,
+        "full_input_demands": [["wood", 10000]]
+      },
+      {
+        "workshop_id": "ws_player_carpenter",
+        "owner_type": "player",
+        "owner_id": "player_1",
+        "worker_class": "middle",
+        "locked_workers": 10,
+        "max_workers": 10,
+        "is_mothballed": false,
+        "output_good_id": "furniture",
+        "full_output_qty_raw": 5000,
+        "full_input_demands": [["wood", 10000]]
+      }
+    ],
+    "housing_occupancies": [
+      {
+        "owner_type": "city",
+        "owner_id": "city_a",
+        "residents": [["rich", 2], ["elite", 3]]
+      },
+      {
+        "owner_type": "player",
+        "owner_id": "player_1",
+        "residents": [["middle", 4]]
+      }
+    ],
+    "wages_by_class": {
+      "poor": [1, 1],
+      "middle": [2, 1],
+      "elite": [4, 1]
+    },
+    "rents_by_class": {
+      "poor": [1, 2],
+      "middle": [1, 1],
+      "elite": [2, 1],
+      "rich": [4, 1]
+    }
+  },
+  "operations": [
+    {"op": "run_daily_settlement", "round": 1}
+  ],
+  "expected_result": {
+    "resident_satisfaction": {
+      "rich:rice": {"supplied_raw": 2000, "satisfied": true, "payment_raw": 2400},
+      "elite:rice": {"supplied_raw": 3000, "satisfied": true, "payment_raw": 3600},
+      "middle:rice": {"supplied_raw": 2000, "satisfied": false, "payment_raw": 2400}
+    },
+    "workshop_outputs": {
+      "ws_city_farm": {"output_raw": 5000, "material_cost_raw": 0, "wages_raw": 500},
+      "ws_city_carpenter": {"output_raw": 3000, "material_cost_raw": 3000, "wages_raw": 2000},
+      "ws_player_carpenter": {"output_raw": 2000, "material_cost_raw": 2400, "wages_raw": 2000}
+    },
+    "final_balances_raw": {
+      "city:city_a": 7300,
+      "mars_pool:MARS_POOL": -5700,
+      "player:player_1": -600
+    },
+    "city_slots": {
+      "furniture": {"qty_raw": 3000, "total_cost_raw": 5000},
+      "rice": {"qty_raw": 5000, "total_cost_raw": 500},
+      "wood": {"qty_raw": 0, "total_cost_raw": 0}
+    },
+    "player_slots": {
+      "furniture": {"qty_raw": 2000, "total_cost_raw": 4400},
+      "wood": {"qty_raw": 0, "total_cost_raw": 0}
+    },
+    "money_conservation": {
+      "wallet_net_raw": 5700,
+      "mars_pool_net_raw": -5700,
+      "imbalance_raw": 0
+    }
+  }
+}

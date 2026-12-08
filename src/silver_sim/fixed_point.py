@@ -194,6 +194,15 @@ class Quantity:
             raise ValueError(f"scale must be >= 1, got {scale}")
         return cls(raw=_floor_div_fraction(value * scale), scale=scale)
 
+    @classmethod
+    def from_fraction_ceil(cls, value: Fraction, scale: int) -> Quantity:
+        """由精確有理數（主單位）向上捨入至最小貨物單位（見 economy_v7.md §3 居民需求捨入）。"""
+        if not isinstance(value, Fraction):
+            raise TypeError(f"value must be Fraction, got {type(value).__name__}")
+        if scale < 1:
+            raise ValueError(f"scale must be >= 1, got {scale}")
+        return cls(raw=_ceil_div_fraction(value * scale), scale=scale)
+
     def to_fraction(self) -> Fraction:
         """轉為精確主單位有理數。"""
         return Fraction(self.raw, self.scale)

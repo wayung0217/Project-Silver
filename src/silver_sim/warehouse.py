@@ -1,8 +1,9 @@
-"""城市倉庫與玩家邏輯倉庫，以及倉庫加權平均成本帳。
+"""城市倉庫與玩家邏輯倉庫，以及總成本制倉庫均價帳。
 
 規格依據：
 - docs/design/economy_v7.md §2（城市倉庫；每名玩家每城僅一個邏輯倉庫，建築數僅影響容量且容量規則待決）
-- docs/design/economy_v7.md §4.4（倉庫加權平均成本、稅入買方成本、減產分攤全額工資、停產工資作沉沒費用、冷啟動初始均價）
+- docs/design/economy_v7.md §4.4（總成本記帳：每種貨記定點小數庫存總成本，均價由總成本 ÷ 數量推算；
+  出庫按固定可重現捨入規則扣減總成本；庫存歸零時總成本強制歸零）
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 
-from silver_sim.fixed_point import Money, Quantity
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 
 
 class WarehouseOwnerType(str, Enum):
@@ -42,31 +43,41 @@ class InsufficientStockError(ValueError):
 
 @dataclass(frozen=True)
 class InventorySlot:
-    """單一貨物的庫存與加權平均單位成本快照。
+    """單一貨物的庫存與庫存總成本快照。
 
-    avg_unit_cost 以精確有理數表示「每 1 貨物主單位對應之貨幣主單位成本」。
-    貨物帳不屬於金錢流，不計入 §4.5 金錢守恆式。
+    - total_cost 以定點小數 Money 儲存該貨之累計庫存總成本。
+    - avg_unit_cost 由 total_cost ÷ quantity 推算（精確有理數，庫存為 0 時為 0）。
+    - 貨物帳不屬於金錢流，不計入 §4.5 金錢守恆式。
     """
 
     good_id: str
     quantity: Quantity
-    avg_unit_cost: Fraction
+    total_cost: Money
+
+    @property
+    def avg_unit_cost(self) -> Fraction:
+        if self.quantity.raw == 0:
+            return Fraction(0)
+        return self.total_cost.to_fraction() / self.quantity.to_fraction()
 
 
-def _to_non_negative_fraction(value: Fraction | Money, money_scale: int) -> Fraction:
+def _to_non_negative_money(value: Fraction | Money, money_scale: int) -> Money:
     if isinstance(value, Money):
         if value.scale != money_scale:
             raise ValueError(
                 f"Money scale {value.scale} != warehouse money_scale {money_scale}"
             )
-        frac = value.to_fraction()
-    elif isinstance(value, Fraction):
-        frac = value
-    else:
-        raise TypeError(f"Cost must be Fraction or Money, got {type(value).__name__}")
-    if frac < 0:
-        raise ValueError(f"Cost must be >= 0, got {frac}")
-    return frac
+        if value.raw < 0:
+            raise ValueError(f"Cost must be >= 0, got raw={value.raw}")
+        return value
+    if isinstance(value, Fraction):
+        if value < 0:
+            raise ValueError(f"Cost must be >= 0, got {value}")
+        # 固定可重現捨入規則：向下取整至最小貨幣單位
+        return Money.from_fraction(
+            value, money_scale, rounding=MoneyRounding.CITY_PAYS
+        )
+    raise TypeError(f"Cost must be Fraction or Money, got {type(value).__name__}")
 
 
 class Warehouse:
@@ -128,17 +139,20 @@ class Warehouse:
             return Quantity.zero(self._qty_scale)
         return slot.quantity
 
-    def avg_unit_cost_of(self, good_id: str) -> Fraction:
+    def total_cost_of(self, good_id: str) -> Money:
         slot = self._slots.get(good_id)
         if slot is None or slot.quantity.raw == 0:
-            return Fraction(0)
-        return slot.avg_unit_cost
+            return Money.zero(self._money_scale)
+        return slot.total_cost
+
+    def avg_unit_cost_of(self, good_id: str) -> Fraction:
+        return self.slot_of(good_id).avg_unit_cost
 
     def slot_of(self, good_id: str) -> InventorySlot:
         return InventorySlot(
             good_id=good_id,
             quantity=self.quantity_of(good_id),
-            avg_unit_cost=self.avg_unit_cost_of(good_id),
+            total_cost=self.total_cost_of(good_id),
         )
 
     def list_goods(self) -> tuple[str, ...]:
@@ -151,7 +165,7 @@ class Warehouse:
         quantity: Quantity,
         base_price: Money,
     ) -> InventorySlot:
-        """冷啟動初始化起始庫存，初始加權平均成本設為該貨基準價（§4.4）。"""
+        """冷啟動初始化起始庫存，初始總成本按 基準價 × 起始庫存量 計算（§4.4）。"""
         self._validate_qty(quantity)
         if quantity.raw <= 0:
             raise ValueError(f"Cold start quantity must be > 0, got raw={quantity.raw}")
@@ -167,13 +181,29 @@ class Warehouse:
         quantity: Quantity,
         unit_cost: Fraction | Money,
     ) -> InventorySlot:
-        """按入庫單價入庫並重算加權平均成本（§4.4）。"""
+        """按入庫單價計算總成本並入庫（§4.4）。"""
         self._validate_qty(quantity)
         if quantity.raw <= 0:
             raise ValueError(f"Deposit quantity must be > 0, got raw={quantity.raw}")
-        unit_cost_frac = _to_non_negative_fraction(unit_cost, self._money_scale)
-        total_cost_frac = quantity.to_fraction() * unit_cost_frac
-        return self.deposit_with_total_cost(good_id, quantity, total_cost_frac)
+        if isinstance(unit_cost, Money):
+            if unit_cost.scale != self._money_scale:
+                raise ValueError(
+                    f"Money scale {unit_cost.scale} != warehouse money_scale {self._money_scale}"
+                )
+            unit_frac = unit_cost.to_fraction()
+        elif isinstance(unit_cost, Fraction):
+            unit_frac = unit_cost
+        else:
+            raise TypeError(
+                f"unit_cost must be Fraction or Money, got {type(unit_cost).__name__}"
+            )
+        if unit_frac < 0:
+            raise ValueError(f"unit_cost must be >= 0, got {unit_frac}")
+
+        total_cost = _to_non_negative_money(
+            quantity.to_fraction() * unit_frac, self._money_scale
+        )
+        return self.deposit_with_total_cost(good_id, quantity, total_cost)
 
     def deposit_with_total_cost(
         self,
@@ -181,7 +211,7 @@ class Warehouse:
         quantity: Quantity,
         total_cost: Fraction | Money,
     ) -> InventorySlot:
-        """按入庫總成本入庫並重算加權平均成本（避免中間除法捨入誤差）。
+        """直接累加庫存總成本入庫（§4.4）。
 
         適用情境：
         - 工坊產出入庫：total_cost = 實際原料成本 + 本輪實付全額工資（§4.4）
@@ -191,19 +221,17 @@ class Warehouse:
         self._validate_qty(quantity)
         if quantity.raw <= 0:
             raise ValueError(f"Deposit quantity must be > 0, got raw={quantity.raw}")
-        total_cost_frac = _to_non_negative_fraction(total_cost, self._money_scale)
+        added_cost = _to_non_negative_money(total_cost, self._money_scale)
 
         old_qty = self.quantity_of(good_id)
-        old_avg = self.avg_unit_cost_of(good_id)
+        old_total_cost = self.total_cost_of(good_id)
         new_qty = old_qty + quantity
-
-        old_total_cost = old_qty.to_fraction() * old_avg
-        new_avg = (old_total_cost + total_cost_frac) / new_qty.to_fraction()
+        new_total_cost = old_total_cost + added_cost
 
         slot = InventorySlot(
             good_id=good_id,
             quantity=new_qty,
-            avg_unit_cost=new_avg,
+            total_cost=new_total_cost,
         )
         self._slots[good_id] = slot
         return slot
@@ -213,22 +241,22 @@ class Warehouse:
         good_id: str,
         output_quantity: Quantity,
         *,
-        material_cost: Fraction,
+        material_cost: Fraction | Money,
         wages_paid: Money,
     ) -> InventorySlot | None:
         """處理工坊生產入庫（涵蓋滿產、部分減產與完全停產規則，§4.4）。
 
-        - 若 output_quantity > 0：將 (material_cost + wages_paid) 全額分攤至產出並重算均價。
+        - 若 output_quantity > 0：將 (material_cost + wages_paid) 全額累加入庫存總成本。
         - 若 output_quantity == 0（完全停產）：無貨入庫，工資列為業主當輪沉沒費用，
-          不改動倉庫庫存與既有均價，回傳 None。
+          不改動倉庫庫存與既有總成本，回傳 None。
         """
         self._validate_qty(output_quantity)
         if output_quantity.raw < 0:
             raise ValueError(
                 f"Production output cannot be negative, got raw={output_quantity.raw}"
             )
-        mat_frac = _to_non_negative_fraction(material_cost, self._money_scale)
-        wage_frac = _to_non_negative_fraction(wages_paid, self._money_scale)
+        mat_money = _to_non_negative_money(material_cost, self._money_scale)
+        wage_money = _to_non_negative_money(wages_paid, self._money_scale)
 
         if output_quantity.raw == 0:
             return None
@@ -236,13 +264,16 @@ class Warehouse:
         return self.deposit_with_total_cost(
             good_id,
             output_quantity,
-            mat_frac + wage_frac,
+            mat_money + wage_money,
         )
 
-    def withdraw(self, good_id: str, quantity: Quantity) -> Fraction:
-        """出庫並回傳按當時加權平均成本計算之原料／出庫成本（§4.4）。
+    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
+        """出庫並按固定可重現捨入規則扣減庫存總成本（§4.4）。
 
-        出庫不改變剩餘庫存的均價；若出庫後庫存歸零，均價重設為 0。
+        規則：
+        - 若出庫後庫存歸零：出庫成本 = 剩餘全部總成本，剩餘總成本強制歸零。
+        - 若部分出庫：出庫成本 = floor(總成本最小單位 × 出庫量最小單位 ÷ 原庫存最小單位)，
+          剩餘總成本 = 原總成本 − 出庫成本。
         """
         self._validate_qty(quantity)
         if quantity.raw < 0:
@@ -250,7 +281,7 @@ class Warehouse:
                 f"Withdraw quantity must be >= 0, got raw={quantity.raw}"
             )
         if quantity.raw == 0:
-            return Fraction(0)
+            return Money.zero(self._money_scale)
 
         current_qty = self.quantity_of(good_id)
         if quantity > current_qty:
@@ -259,23 +290,23 @@ class Warehouse:
                 f"available_raw={current_qty.raw}, requested_raw={quantity.raw}"
             )
 
-        current_avg = self.avg_unit_cost_of(good_id)
-        cost = quantity.to_fraction() * current_avg
+        current_total_cost = self.total_cost_of(good_id)
         remaining_qty = current_qty - quantity
 
         if remaining_qty.raw == 0:
-            self._slots[good_id] = InventorySlot(
-                good_id=good_id,
-                quantity=remaining_qty,
-                avg_unit_cost=Fraction(0),
-            )
+            withdrawn_cost = current_total_cost
+            remaining_total_cost = Money.zero(self._money_scale)
         else:
-            self._slots[good_id] = InventorySlot(
-                good_id=good_id,
-                quantity=remaining_qty,
-                avg_unit_cost=current_avg,
-            )
-        return cost
+            withdrawn_raw = (current_total_cost.raw * quantity.raw) // current_qty.raw
+            withdrawn_cost = Money(raw=withdrawn_raw, scale=self._money_scale)
+            remaining_total_cost = current_total_cost - withdrawn_cost
+
+        self._slots[good_id] = InventorySlot(
+            good_id=good_id,
+            quantity=remaining_qty,
+            total_cost=remaining_total_cost,
+        )
+        return withdrawn_cost
 
 
 class WarehouseRegistry:
