@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "phase": 2,
   "suite": "five_band_pricing",
-  "spec_ref": "docs/design/economy_v7.md §5.2, §5.3, §5.5, §5.6",
+  "spec_ref": "docs/design/economy_v8.md §5.2, §5.3, §5.5, §5.6",
   "initial_state": {
     "qty_scale": 1000,
     "profile": {
@@ -16,8 +16,7 @@
       "band2_base_width_days": [10, 1],
       "specialty_band2_multiplier": [2, 1],
       "band2_half_swing_ratio": [5, 100],
-      "band1_swing_ratio": [25, 100],
-      "band0_swing_ratio": [60, 100]
+      "band1_swing_ratio": [25, 100]
     }
   },
   "operations": [
@@ -75,7 +74,7 @@
   ],
   "expected_result": {
     "queries": {
-      "non_spec_band0_zero_stock": {"band": 0, "price": [190, 1]},
+      "non_spec_band0_zero_stock": {"band": 0, "price": [250, 1]},
       "non_spec_band2_midpoint": {"band": 2, "price": [100, 1]},
       "non_spec_band3_at_25_days": {"band": 3, "price": [540, 7]},
       "spec_band2_at_25_days": {"band": 2, "price": [195, 2]},

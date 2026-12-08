@@ -249,3 +249,159 @@ def test_conservation_detects_tampered_balance() -> None:
     ledger._balances[city] = Money(raw=999, scale=TEST_MONEY_SCALE)  # noqa: SLF001
     with pytest.raises(ConservationViolationError):
         ledger.verify_conservation()
+
+
+def test_crew_wage_category_allows_passive_debt_and_rejects_invalid_directions() -> None:
+    ledger, city, gov, player, trader = _make_ledger()
+
+    # 玩家與散商支付船員日薪給火星池（被動支出允許餘額變負）
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=player,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=6500, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="player_crew",
+        ),
+    )
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=trader,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=2500, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="trader_crew",
+        ),
+    )
+    assert ledger.balance_of(player) == Money(raw=-1500, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(trader) == Money(raw=-1500, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=9000, scale=TEST_MONEY_SCALE)
+    assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+    # 城市、政府、火星池不得作為 CREW_WAGE 發起方，非火星池不得作為接收方
+    invalid_specs = (
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=city,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=gov,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=player,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=player,
+            to_account=city,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+    )
+    for bad in invalid_specs:
+        with pytest.raises(InvalidMoneyFlowError):
+            ledger.transfer(1, bad)
+
+
+def test_trader_allow_negative_buy_switch_and_min_balance_trough() -> None:
+    # 預設關閉：散商主動買貨不可透支
+    ledger_strict = Ledger(money_scale=TEST_MONEY_SCALE)
+    assert ledger_strict.trader_allow_negative_buy is False
+    city = AccountId(AccountType.CITY, "city_a")
+    gov = AccountId(AccountType.GOV, "gov_a")
+    player = AccountId(AccountType.PLAYER, "player_1")
+    trader = AccountId(AccountType.TRADER, "trader_1")
+    ledger_strict.register_account(city, Money.zero(TEST_MONEY_SCALE))
+    ledger_strict.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger_strict.register_account(player, Money.zero(TEST_MONEY_SCALE))
+    ledger_strict.register_account(trader, Money.zero(TEST_MONEY_SCALE))
+
+    with pytest.raises(InsufficientFundsError):
+        ledger_strict.transfer_atomic(
+            1,
+            (
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=trader,
+                    to_account=city,
+                    amount=Money(raw=500, scale=TEST_MONEY_SCALE),
+                    nature=ExpenseNature.ACTIVE,
+                ),
+            ),
+        )
+    assert ledger_strict.min_balance_of(trader) == Money.zero(TEST_MONEY_SCALE)
+
+    # 開啟測試開關：散商主動買貨＋稅允許透支，且持續記錄最低谷；玩家仍嚴格禁止透支
+    ledger_diag = Ledger(money_scale=TEST_MONEY_SCALE, trader_allow_negative_buy=True)
+    assert ledger_diag.trader_allow_negative_buy is True
+    ledger_diag.register_account(city, Money.zero(TEST_MONEY_SCALE))
+    ledger_diag.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger_diag.register_account(player, Money.zero(TEST_MONEY_SCALE))
+    ledger_diag.register_account(trader, Money(raw=100, scale=TEST_MONEY_SCALE))
+
+    ledger_diag.transfer_atomic(
+        1,
+        (
+            TransferSpec(
+                category=MoneyFlowCategory.MARKET_TRADE,
+                from_account=trader,
+                to_account=city,
+                amount=Money(raw=500, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=trader,
+                to_account=gov,
+                amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+        ),
+    )
+    assert ledger_diag.balance_of(trader) == Money(raw=-410, scale=TEST_MONEY_SCALE)
+    assert ledger_diag.min_balance_of(trader) == Money(raw=-410, scale=TEST_MONEY_SCALE)
+
+    # 後續回補收入後餘額轉正，但 min_balance_of 仍忠實保留曾經達到的最低谷 -410
+    ledger_diag.transfer(
+        2,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city,
+            to_account=trader,
+            amount=Money(raw=1000, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+    )
+    assert ledger_diag.balance_of(trader) == Money(raw=590, scale=TEST_MONEY_SCALE)
+    assert ledger_diag.min_balance_of(trader) == Money(raw=-410, scale=TEST_MONEY_SCALE)
+
+    # 玩家即使在此診斷帳本中仍不允許主動透支
+    with pytest.raises(InsufficientFundsError):
+        ledger_diag.transfer_atomic(
+            2,
+            (
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=player,
+                    to_account=city,
+                    amount=Money(raw=100, scale=TEST_MONEY_SCALE),
+                    nature=ExpenseNature.ACTIVE,
+                ),
+            ),
+        )
+    assert ledger_diag.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)

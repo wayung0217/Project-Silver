@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "phase": 2,
   "suite": "city_market_trading",
-  "spec_ref": "docs/design/economy_v7.md §2, §4.3, §4.4, §4.6, §5.5",
+  "spec_ref": "docs/design/economy_v8.md §2, §4.3, §4.4, §4.6, §5.5",
   "initial_state": {
     "money_scale": 100,
     "qty_scale": 1000,
@@ -29,8 +29,7 @@
       "band2_base_width_days": [10, 1],
       "specialty_band2_multiplier": [2, 1],
       "band2_half_swing_ratio": [5, 100],
-      "band1_swing_ratio": [25, 100],
-      "band0_swing_ratio": [60, 100]
+      "band1_swing_ratio": [25, 100]
     }
   },
   "operations": [

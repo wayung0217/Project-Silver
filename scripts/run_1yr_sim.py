@@ -12,7 +12,6 @@ from config.economy_params import (
     MIGRATION_SPEED_PER_POINT,
     MONEY_MIN_UNIT_SCALE,
     POOR_FLOOR_VACANCY_RATIO,
-    PRICE_BAND0_SWING_RATIO,
     PRICE_BAND0_WIDTH_DAYS,
     PRICE_BAND1_SWING_RATIO,
     PRICE_BAND1_WIDTH_DAYS,
@@ -118,7 +117,6 @@ def main() -> None:
             specialty_band2_multiplier=PRICE_SPECIALTY_BAND2_MULTIPLIER.value,
             band2_half_swing_ratio=PRICE_BAND2_HALF_SWING_RATIO.value,
             band1_swing_ratio=PRICE_BAND1_SWING_RATIO.value,
-            band0_swing_ratio=PRICE_BAND0_SWING_RATIO.value,
         )
         for gid in base_prices
     }

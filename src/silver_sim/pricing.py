@@ -1,10 +1,9 @@
 """每日消耗量計算與可抽換價格機制介面（五段式折線價格模型）。
 
 規格依據：
-- docs/design/economy_v7.md §5.2（可支撐天數、0 消耗邊界、未滿編城市工坊口徑、排除封存／無員工／玩家工坊、交易期固定）
-- docs/design/economy_v7.md §5.3（各貨彈性、上下對稱）
-- docs/design/economy_v7.md §5.5, §5.6（曲線積分成交、點價查詢＋區間面積介面、上下限放 config）
-- 使用者階段二設計定案：0–4 五段燈號、2 級均衡區微幅滑動、特產往高庫存側加寬。
+- docs/design/economy_v8.md §5.2（可支撐天數、0 消耗邊界、未滿編城市工坊口徑、排除封存／無員工／玩家工坊、交易期固定）
+- docs/design/economy_v8.md §5.3（各貨彈性、上下對稱）
+- docs/design/economy_v8.md §5.5, §5.6（曲線積分成交、點價查詢＋區間面積介面、1–3 級彈性、0／4 級直衝上下限並維持斜率對稱）
 """
 
 from __future__ import annotations
@@ -20,11 +19,11 @@ from silver_sim.fixed_point import Quantity
 class PriceBand(IntEnum):
     """仿《大航海家》0–4 五段價格顯示器燈號。"""
 
-    BAND_0_CRITICAL = 0  # 嚴重缺貨（最貴，急漲向天花板價）
-    BAND_1_SHORTAGE = 1  # 供不應求（高於基準價，溫和上漲）
-    BAND_2_EQUILIBRIUM = 2  # 供需平衡區間（基準價附近微幅滑動；特產加寬）
-    BAND_3_SURPLUS = 3  # 供過於求（低於基準價，對稱溫和下跌）
-    BAND_4_GLUT = 4  # 嚴重過剩（急跌至地板價後卡平；含消耗量 = 0）
+    BAND_0_CRITICAL = 0  # 嚴重缺貨（最貴，線性急衝至天花板價）
+    BAND_1_SHORTAGE = 1  # 供不應求（高於基準價，依彈性溫和上漲）
+    BAND_2_EQUILIBRIUM = 2  # 供需平衡區間（基準價附近依彈性微幅滑動；特產加寬）
+    BAND_3_SURPLUS = 3  # 供過於求（低於基準價，依彈性對稱溫和下跌）
+    BAND_4_GLUT = 4  # 嚴重過剩（以與 0 級相同急斜率跌至地板價後卡平；含消耗量 = 0）
 
 
 @dataclass(frozen=True)
@@ -92,7 +91,7 @@ def compute_city_daily_consumption(
     workshops: tuple[WorkshopDemandSpec, ...],
     inactive_city_workshop_weight: Fraction,
 ) -> DailyConsumptionSnapshot:
-    """計算城市每日消耗量（economy_v7.md §5.2 方案 A）。
+    """計算城市每日消耗量（economy_v8.md §5.2 方案 A）。
 
     公式：
     每日消耗量 = 各階層居民應得足額需求
@@ -152,7 +151,6 @@ class GoodPriceProfile:
     specialty_band2_multiplier: Fraction
     band2_half_swing_ratio: Fraction
     band1_swing_ratio: Fraction
-    band0_swing_ratio: Fraction
 
     @classmethod
     def from_base_ratios(
@@ -168,7 +166,6 @@ class GoodPriceProfile:
         specialty_band2_multiplier: Fraction,
         band2_half_swing_ratio: Fraction,
         band1_swing_ratio: Fraction,
-        band0_swing_ratio: Fraction,
         price_floor_override: Fraction | None = None,
         price_ceiling_override: Fraction | None = None,
     ) -> GoodPriceProfile:
@@ -194,7 +191,6 @@ class GoodPriceProfile:
             specialty_band2_multiplier=specialty_band2_multiplier,
             band2_half_swing_ratio=band2_half_swing_ratio,
             band1_swing_ratio=band1_swing_ratio,
-            band0_swing_ratio=band0_swing_ratio,
         )
 
     def __post_init__(self) -> None:
@@ -224,8 +220,6 @@ class GoodPriceProfile:
             raise ValueError("band2_half_swing_ratio must be >= 0")
         if self.band1_swing_ratio <= 0:
             raise ValueError("band1_swing_ratio must be > 0")
-        if self.band0_swing_ratio <= 0:
-            raise ValueError("band0_swing_ratio must be > 0")
 
 
 class PriceModel(Protocol):
@@ -277,10 +271,11 @@ def _clamp(val: Fraction, low: Fraction, high: Fraction) -> Fraction:
 def _build_clamped_knots(
     profile: GoodPriceProfile, *, is_specialty: bool
 ) -> tuple[tuple[Fraction, Fraction], ...]:
-    """建構五段式折線在 [price_floor, price_ceiling] 夾制後的精確折點序列。
+    """建構五段式折線在 [price_floor, price_ceiling] 夾制後的精確折點序列（v8 §5.6）。
 
-    折點為 (days_of_supply, price)，按 days_of_supply 嚴格遞增；
-    超過最後一個折點後，價格恆等於 profile.price_floor。
+    - 1–3 級（偏缺、平衡、偏多）乘以貨物彈性，維持平緩與市場深度。
+    - 0 級（嚴重缺貨）不受低彈性壓扁，於 band0_width_days 內線性急衝至 0 天精準觸及天花板價。
+    - 4 級（嚴重過剩）維持與 0 級嚴格對稱之急斜率跌至地板價後卡平。
     """
     d0 = Fraction(0)
     d1 = profile.band0_width_days
@@ -295,17 +290,25 @@ def _build_clamped_knots(
 
     delta2 = profile.base_price * profile.elasticity * profile.band2_half_swing_ratio
     delta1 = profile.base_price * profile.elasticity * profile.band1_swing_ratio
-    delta0 = profile.base_price * profile.elasticity * profile.band0_swing_ratio
 
     u2_low = profile.base_price + delta2
     u2_high = profile.base_price - delta2
     u1 = u2_low + delta1
     u3 = u2_high - delta1
-    u0 = u1 + delta0
 
-    steep_slope = delta0 / profile.band0_width_days  # > 0（每天價格降幅）
-    if u3 > profile.price_floor:
-        d_floor = d3 + (u3 - profile.price_floor) / steep_slope
+    u1_clamped = _clamp(u1, profile.price_floor, profile.price_ceiling)
+    u3_clamped = _clamp(u3, profile.price_floor, profile.price_ceiling)
+    u0 = profile.price_ceiling
+
+    if u1_clamped < profile.price_ceiling:
+        steep_slope = (profile.price_ceiling - u1_clamped) / profile.band0_width_days
+    elif u3_clamped > profile.price_floor:
+        steep_slope = (u3_clamped - profile.price_floor) / profile.band0_width_days
+    else:
+        steep_slope = Fraction(0)
+
+    if u3_clamped > profile.price_floor and steep_slope > 0:
+        d_floor = d3 + (u3_clamped - profile.price_floor) / steep_slope
     else:
         d_floor = d3 + profile.band0_width_days
 
@@ -396,7 +399,7 @@ def _integrate_piecewise_linear(
 
 
 class FiveBandPriceModel:
-    """五段式折線價格模型（0–4 燈號、特產高庫存側加寬、對稱彈性、精確梯形積分）。"""
+    """五段式折線價格模型（0–4 燈號、特產高庫存側加寬、對稱彈性、0／4 級直衝上下限、精確梯形積分）。"""
 
     def __init__(self, profiles: dict[str, GoodPriceProfile]) -> None:
         self._profiles: dict[str, GoodPriceProfile] = dict(profiles)
@@ -405,6 +408,17 @@ class FiveBandPriceModel:
         if good_id not in self._profiles:
             raise KeyError(f"Unknown good price profile: {good_id!r}")
         return self._profiles[good_id]
+
+    def profile_of(self, good_id: str) -> GoodPriceProfile:
+        """查詢指定貨物之價格曲線參數設定（唯讀）。"""
+        return self._get_profile(good_id)
+
+    def clamped_days_knots(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[tuple[Fraction, Fraction], ...]:
+        """回傳指定貨物在夾制後的五段折線精確折點序列（供驗證與解析計算使用）。"""
+        profile = self._get_profile(good_id)
+        return _build_clamped_knots(profile, is_specialty=is_specialty)
 
     def band_at(
         self,

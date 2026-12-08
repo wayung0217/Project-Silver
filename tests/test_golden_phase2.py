@@ -48,7 +48,6 @@ def _build_profile(cfg: dict[str, Any]) -> GoodPriceProfile:
         specialty_band2_multiplier=_frac(cfg["specialty_band2_multiplier"]),
         band2_half_swing_ratio=_frac(cfg["band2_half_swing_ratio"]),
         band1_swing_ratio=_frac(cfg["band1_swing_ratio"]),
-        band0_swing_ratio=_frac(cfg["band0_swing_ratio"]),
     )
 
 

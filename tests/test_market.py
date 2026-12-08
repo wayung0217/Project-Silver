@@ -80,7 +80,6 @@ def _setup_market(
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
     )
     model = FiveBandPriceModel({"rice": profile})
     consumption = DailyConsumptionSnapshot.from_mapping({"rice": daily_rice_consumption})
@@ -257,3 +256,76 @@ def test_insufficient_funds_for_buy_plus_tax_rejects_atomically() -> None:
     assert len(ledger.entries) == 0
     assert city_wh.quantity_of("rice") == Quantity.from_whole(150, TEST_QTY_SCALE)
     assert player_wh.quantity_of("rice") == Quantity.zero(TEST_QTY_SCALE)
+
+
+def test_market_with_trader_negative_buy_switch_enabled() -> None:
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE, trader_allow_negative_buy=True)
+    city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
+    player_acct = AccountId(AccountType.PLAYER, "player_1")
+    trader_acct = AccountId(AccountType.TRADER, "trader_1")
+    ledger.register_account(city_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(trader_acct, Money.zero(TEST_MONEY_SCALE))
+
+    city_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "city_a", "city_a"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    city_wh.initialize_cold_start(
+        "rice",
+        Quantity.from_whole(150, TEST_QTY_SCALE),
+        Money.from_whole(100, TEST_MONEY_SCALE),
+    )
+    profile = GoodPriceProfile(
+        base_price=Fraction(100, 1),
+        price_floor=Fraction(20, 1),
+        price_ceiling=Fraction(250, 1),
+        elasticity=Fraction(1, 1),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    market = CityMarket(
+        city_id="city_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=FiveBandPriceModel({"rice": profile}),
+        trade_tax_rate=TEST_TAX_RATE,
+        daily_consumption=DailyConsumptionSnapshot.from_mapping(
+            {"rice": Fraction(10, 1)}
+        ),
+    )
+
+    # 零元散商在開啟透支開關後可順利向城市買貨並照繳 2% 貿易稅給 GOV
+    rcpt = market.buy_from_city(
+        round_index=1,
+        buyer_account=trader_acct,
+        good_id="rice",
+        quantity=Quantity.from_whole(20, TEST_QTY_SCALE),
+    )
+    expected_trader_bal = -(rcpt.quote.trade_amount + rcpt.quote.tax_amount)
+    assert ledger.balance_of(trader_acct) == expected_trader_bal
+    assert ledger.min_balance_of(trader_acct) == expected_trader_bal
+    assert ledger.balance_of(gov_acct) == rcpt.quote.tax_amount
+    assert city_wh.quantity_of("rice") == Quantity.from_whole(130, TEST_QTY_SCALE)
+
+    # 同場零元玩家買貨仍被原子拒絕，庫存與帳本不動
+    before_entries = len(ledger.entries)
+    with pytest.raises(InsufficientFundsError):
+        market.buy_from_city(
+            round_index=1,
+            buyer_account=player_acct,
+            good_id="rice",
+            quantity=Quantity.from_whole(1, TEST_QTY_SCALE),
+        )
+    assert len(ledger.entries) == before_entries
+    assert city_wh.quantity_of("rice") == Quantity.from_whole(130, TEST_QTY_SCALE)
+    assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)

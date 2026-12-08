@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0",
+  "phase": "L2-1",
+  "suite": "l2_phase1_foundation",
+  "spec_ref": "docs/design/economy_v8.md §4.1, §4.2, §5.6",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000,
+    "trade_tax_rate": [2, 100],
+    "trader_allow_negative_buy": true,
+    "daily_consumption": {"grain": [10, 1]},
+    "accounts": [
+      {"type": "city", "id": "city_a", "initial_raw": 0},
+      {"type": "gov", "id": "gov_a", "initial_raw": 0},
+      {"type": "trader", "id": "trader_1", "initial_raw": 5000}
+    ],
+    "city_cold_start": [
+      {"good_id": "grain", "qty_raw": 30000, "base_price_raw": 1000}
+    ],
+    "profile": {
+      "good_id": "grain",
+      "base_price": [10, 1],
+      "price_floor": [2, 1],
+      "price_ceiling": [25, 1],
+      "elasticity": [1, 4],
+      "band0_width_days": [3, 1],
+      "band1_width_days": [7, 1],
+      "band2_base_width_days": [10, 1],
+      "specialty_band2_multiplier": [2, 1],
+      "band2_half_swing_ratio": [5, 100],
+      "band1_swing_ratio": [25, 100]
+    }
+  },
+  "price_queries": [
+    {"id": "d0_ceiling", "stock_raw": 0, "is_specialty": false},
+    {"id": "d1_band0", "stock_raw": 10000, "is_specialty": false},
+    {"id": "d3_band1", "stock_raw": 30000, "is_specialty": false},
+    {"id": "d15_band2", "stock_raw": 150000, "is_specialty": false},
+    {"id": "d27_band3", "stock_raw": 270000, "is_specialty": false},
+    {"id": "d28_band4", "stock_raw": 280000, "is_specialty": false},
+    {"id": "d29_floor", "stock_raw": 290000, "is_specialty": false}
+  ],
+  "area_queries": [
+    {"id": "band0_30_to_0", "before_raw": 30000, "after_raw": 0, "is_specialty": false},
+    {"id": "all_bands_0_to_290", "before_raw": 0, "after_raw": 290000, "is_specialty": false}
+  ],
+  "operations": [
+    {
+      "id": "crew_wage_day1",
+      "round": 1,
+      "op": "crew_wage",
+      "owner": ["trader", "trader_1"],
+      "amount_raw": 7000
+    },
+    {
+      "id": "trader_buy_while_negative",
+      "round": 1,
+      "op": "buy_from_city",
+      "account": ["trader", "trader_1"],
+      "good_id": "grain",
+      "qty_raw": 30000
+    },
+    {
+      "id": "trader_sell_back_day2",
+      "round": 2,
+      "op": "sell_to_city",
+      "account": ["trader", "trader_1"],
+      "good_id": "grain",
+      "qty_raw": 30000
+    }
+  ],
+  "expected_result": {
+    "price_queries": {
+      "d0_ceiling": {"band": 0, "price": [25, 1]},
+      "d1_band0": {"band": 0, "price": [81, 4]},
+      "d3_band1": {"band": 1, "price": [43, 4]},
+      "d15_band2": {"band": 2, "price": [10, 1]},
+      "d27_band3": {"band": 3, "price": [37, 4]},
+      "d28_band4": {"band": 4, "price": [9, 2]},
+      "d29_floor": {"band": 4, "price": [2, 1]}
+    },
+    "area_queries": {
+      "band0_30_to_0": [2145, 4],
+      "all_bands_0_to_290": [57600, 19]
+    },
+    "final_balances_raw": {
+      "city:city_a": 0,
+      "gov:gov_a": 2146,
+      "mars_pool:MARS_POOL": 7000,
+      "trader:trader_1": -4146
+    },
+    "trader_min_balance_raw": -56698,
+    "conservation": {
+      "wallet_net_raw": -7000,
+      "mars_pool_net_raw": 7000,
+      "imbalance_raw": 0
+    }
+  }
+}

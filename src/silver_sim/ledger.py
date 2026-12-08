@@ -1,9 +1,9 @@
 """錢包體系、火星池、分類帳與金錢守恆檢查器。
 
 規格依據：
-- docs/design/economy_v7.md §4.1（錢包與火星池、玩家／散商被動負債與主動餘額檢查）
-- docs/design/economy_v7.md §4.2（五大金錢流分類，不得有未分類轉移）
-- docs/design/economy_v7.md §4.5（所有錢包淨變動 + 火星池淨變動 = 0）
+- docs/design/economy_v8.md §4.1（錢包與火星池、被動負債與主動餘額檢查、散商透支診斷開關）
+- docs/design/economy_v8.md §4.2（六大金錢流分類，不得有未分類轉移）
+- docs/design/economy_v8.md §4.5（所有錢包淨變動 + 火星池淨變動 = 0）
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from silver_sim.fixed_point import Money
 
 
 class AccountType(str, Enum):
-    """帳戶類型（對應 economy_v7.md §4.1）。"""
+    """帳戶類型（對應 economy_v8.md §4.1）。"""
 
     CITY = "city"
     GOV = "gov"
@@ -40,24 +40,25 @@ MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
 
 
 class MoneyFlowCategory(str, Enum):
-    """economy_v7.md §4.2 定義的五大金錢流分類。"""
+    """economy_v8.md §4.2 定義的六大金錢流分類。"""
 
     RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
     RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
     MARKET_TRADE = "market_trade"  # 市場買賣：買方錢包 -> 賣方錢包
     TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府錢包（GOV）
+    CREW_WAGE = "crew_wage"  # 船員日薪：船隊業主錢包（玩家／散商） -> 火星池
 
 
 class ExpenseNature(str, Enum):
-    """支出性質（對應 economy_v7.md §4.1）。"""
+    """支出性質（對應 economy_v8.md §4.1）。"""
 
-    PASSIVE = "passive"  # 被動支出（如工資、賣出時扣稅）：玩家與散商允許變負
-    ACTIVE = "active"  # 主動支出（如向市場買貨及買入稅）：玩家與散商須餘額足夠
+    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅）：玩家與散商允許變負
+    ACTIVE = "active"  # 主動支出（如向市場買貨及買入稅）：受主動餘額規則約束
 
 
 class InvalidMoneyFlowError(ValueError):
-    """金錢流違反 economy_v7.md §4.2 分類或方向規則。"""
+    """金錢流違反 economy_v8.md §4.2 分類或方向規則。"""
 
 
 class InsufficientFundsError(ValueError):
@@ -65,7 +66,7 @@ class InsufficientFundsError(ValueError):
 
 
 class ConservationViolationError(RuntimeError):
-    """違反 economy_v7.md §4.5 金錢守恆定律。"""
+    """違反 economy_v8.md §4.5 金錢守恆定律。"""
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,10 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
         frozenset({AccountType.GOV}),
     ),
+    MoneyFlowCategory.CREW_WAGE: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
 }
 
 
@@ -161,16 +166,20 @@ def _validate_flow_rule(spec: TransferSpec) -> None:
 class Ledger:
     """集中式分類帳與錢包餘額管理。
 
-    所有金錢移動必須經由本類別記帳，確保每筆帳目皆屬 §4.2 五類之一，
+    所有金錢移動必須經由本類別記帳，確保每筆帳目皆屬 §4.2 六類之一，
     且金錢守恆可隨時直接由分類帳推算驗證。
     """
 
-    def __init__(self, money_scale: int) -> None:
+    def __init__(
+        self, money_scale: int, *, trader_allow_negative_buy: bool = False
+    ) -> None:
         if money_scale < 1:
             raise ValueError(f"money_scale must be >= 1, got {money_scale}")
         self._money_scale = money_scale
+        self._trader_allow_negative_buy = trader_allow_negative_buy
         self._initial_balances: dict[AccountId, Money] = {}
         self._balances: dict[AccountId, Money] = {}
+        self._min_balances: dict[AccountId, Money] = {}
         self._entries: list[LedgerEntry] = []
         self._next_entry_id = 1
         # 自動註冊全世界唯一的火星池
@@ -179,6 +188,10 @@ class Ledger:
     @property
     def money_scale(self) -> int:
         return self._money_scale
+
+    @property
+    def trader_allow_negative_buy(self) -> bool:
+        return self._trader_allow_negative_buy
 
     @property
     def entries(self) -> tuple[LedgerEntry, ...]:
@@ -206,11 +219,18 @@ class Ledger:
             )
         self._initial_balances[account_id] = bal
         self._balances[account_id] = bal
+        self._min_balances[account_id] = bal
 
     def balance_of(self, account_id: AccountId) -> Money:
         if account_id not in self._balances:
             raise KeyError(f"Unregistered account: {account_id}")
         return self._balances[account_id]
+
+    def min_balance_of(self, account_id: AccountId) -> Money:
+        """查詢該帳戶自註冊以來（原子批次結清後）曾經達到的最低谷餘額。"""
+        if account_id not in self._min_balances:
+            raise KeyError(f"Unregistered account: {account_id}")
+        return self._min_balances[account_id]
 
     def list_accounts(self) -> tuple[AccountId, ...]:
         """依 AccountId 確定性順序回傳所有已註冊帳戶。"""
@@ -226,7 +246,7 @@ class Ledger:
     ) -> tuple[LedgerEntry, ...]:
         """以原子方式驗證並提交一組轉帳（例如買入貨款＋買入貿易稅）。
 
-        若任一筆違反流向規則或玩家／散商主動支出餘額不足，整批拒絕且不改動任何狀態。
+        若任一筆違反流向規則或受約束帳戶主動支出餘額不足，整批拒絕且不改動任何狀態。
         """
         if round_index < 0:
             raise ValueError(f"round_index must be >= 0, got {round_index}")
@@ -245,13 +265,17 @@ class Ledger:
             if spec.to_account not in self._balances:
                 raise KeyError(f"Unregistered receiver account: {spec.to_account}")
 
-        # 2. 驗證玩家與散商的主動支出總額不超過其當前餘額
+        # 2. 驗證受主動支出餘額規則約束之帳戶總額不超過其當前餘額
+        checked_active_types: tuple[AccountType, ...] = (
+            (AccountType.PLAYER,)
+            if self._trader_allow_negative_buy
+            else (AccountType.PLAYER, AccountType.TRADER)
+        )
         active_outflows: dict[AccountId, Money] = {}
         for spec in specs:
             if (
                 spec.nature is ExpenseNature.ACTIVE
-                and spec.from_account.account_type
-                in (AccountType.PLAYER, AccountType.TRADER)
+                and spec.from_account.account_type in checked_active_types
             ):
                 prev = active_outflows.get(
                     spec.from_account, Money.zero(self._money_scale)
@@ -267,8 +291,9 @@ class Ledger:
                     f"available_raw={available.raw}, required_raw={required.raw}"
                 )
 
-        # 3. 全部驗證通過後，正式入帳並更新餘額
+        # 3. 全部驗證通過後，正式入帳、更新餘額並刷新原子批次後最低谷餘額
         committed: list[LedgerEntry] = []
+        touched_accounts: set[AccountId] = set()
         for spec in specs:
             entry = LedgerEntry(
                 entry_id=self._next_entry_id,
@@ -288,7 +313,14 @@ class Ledger:
             self._balances[spec.to_account] = (
                 self._balances[spec.to_account] + spec.amount
             )
+            touched_accounts.add(spec.from_account)
+            touched_accounts.add(spec.to_account)
             committed.append(entry)
+
+        for acct in touched_accounts:
+            if self._balances[acct] < self._min_balances[acct]:
+                self._min_balances[acct] = self._balances[acct]
+
         return tuple(committed)
 
     def verify_conservation(

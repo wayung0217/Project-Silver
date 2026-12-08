@@ -37,7 +37,6 @@ def _make_profile(
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
     )
 
 

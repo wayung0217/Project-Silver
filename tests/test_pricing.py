@@ -41,7 +41,6 @@ def _make_profile(
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
     )
 
 
@@ -133,7 +132,6 @@ def test_per_good_floor_and_ceiling_scale_with_each_goods_base_price() -> None:
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
     )
     silk = GoodPriceProfile.from_base_ratios(
         base_price=Fraction(200, 1),
@@ -146,7 +144,6 @@ def test_per_good_floor_and_ceiling_scale_with_each_goods_base_price() -> None:
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
     )
     spice_custom = GoodPriceProfile.from_base_ratios(
         base_price=Fraction(300, 1),
@@ -159,7 +156,6 @@ def test_per_good_floor_and_ceiling_scale_with_each_goods_base_price() -> None:
         specialty_band2_multiplier=Fraction(2, 1),
         band2_half_swing_ratio=Fraction(5, 100),
         band1_swing_ratio=Fraction(25, 100),
-        band0_swing_ratio=Fraction(60, 100),
         price_floor_override=Fraction(45, 1),
         price_ceiling_override=Fraction(900, 1),
     )
@@ -270,3 +266,124 @@ def test_integral_area_additivity_roundtrip_cancellation_and_city_size_scaling()
 
     assert small_p_before == big_p_before == Fraction(100, 1)
     assert (big_p_before - big_p_after) < (small_p_before - small_p_after)
+
+
+def test_v8_low_elasticity_flat_middle_and_band0_ceiling_surge() -> None:
+    # 糧食（低彈性 0.25）：1–3 級保持深市場平緩波動，0 級嚴重缺貨直衝天花板 25.00，4 級同斜率跌至地板 2.00
+    grain_profile = GoodPriceProfile(
+        base_price=Fraction(10, 1),
+        price_floor=Fraction(2, 1),
+        price_ceiling=Fraction(25, 1),
+        elasticity=Fraction(1, 4),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    model = FiveBandPriceModel({"grain": grain_profile})
+    daily = Fraction(10, 1)  # 1 天 = 10 單位
+
+    # 1–3 級平緩範圍 [9.25, 10.75]
+    assert model.price_at("grain", Quantity.from_whole(270, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(925, 100)
+    assert model.price_at("grain", Quantity.from_whole(200, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(9875, 1000)
+    assert model.price_at("grain", Quantity.from_whole(150, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(10, 1)
+    assert model.price_at("grain", Quantity.from_whole(100, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(10125, 1000)
+    assert model.price_at("grain", Quantity.from_whole(30, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(1075, 100)
+
+    # 0 級線性急衝至天花板價 25.00（每少 1 天急漲 4.75）
+    assert model.price_at("grain", Quantity.from_whole(20, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(1550, 100)
+    assert model.price_at("grain", Quantity.from_whole(10, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(2025, 100)
+    assert model.price_at("grain", Quantity.from_whole(0, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(25, 1)
+
+    # 4 級維持與 0 級完全相同急斜率（4.75 / 天）下跌至地板價 2.00 後卡平
+    p_d27 = model.price_at("grain", Quantity.from_whole(270, TEST_QTY_SCALE), daily, is_specialty=False)
+    p_d28 = model.price_at("grain", Quantity.from_whole(280, TEST_QTY_SCALE), daily, is_specialty=False)
+    p_d0 = model.price_at("grain", Quantity.from_whole(0, TEST_QTY_SCALE), daily, is_specialty=False)
+    p_d1 = model.price_at("grain", Quantity.from_whole(10, TEST_QTY_SCALE), daily, is_specialty=False)
+    assert (p_d0 - p_d1) == (p_d27 - p_d28) == Fraction(19, 4)
+    assert p_d28 == Fraction(9, 2)
+    assert model.price_at("grain", Quantity.from_whole(285, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(17, 8)
+    assert model.price_at("grain", Quantity.from_whole(290, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(2, 1)
+    assert model.price_at("grain", Quantity.from_whole(400, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(2, 1)
+
+    # 跨全部五段之積分面積可加性與買賣抵銷
+    splits = [Quantity.from_whole(x, TEST_QTY_SCALE) for x in (0, 30, 100, 200, 270, 290, 400)]
+    whole_val = model.trade_value("grain", splits[0], splits[-1], daily, is_specialty=False)
+    parts_sum = sum(
+        (
+            model.trade_value("grain", splits[i], splits[i + 1], daily, is_specialty=False)
+            for i in range(len(splits) - 1)
+        ),
+        Fraction(0),
+    )
+    assert parts_sum == whole_val
+    assert model.trade_value("grain", splits[-1], splits[0], daily, is_specialty=False) == whole_val
+
+
+def test_v8_extreme_elasticity_band1_ceiling_clamping_fallback() -> None:
+    # u1 = 100 * (1 + 2 * 0.30) = 160 > ceiling(120)，4 級安全退回降至 floor(20)
+    high_e = GoodPriceProfile(
+        base_price=Fraction(100, 1),
+        price_floor=Fraction(20, 1),
+        price_ceiling=Fraction(120, 1),
+        elasticity=Fraction(2, 1),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    # 雙端同時夾制（u1=160 > 120 且 u3=40 < 80），不可發生除以零錯誤
+    both_clamped = GoodPriceProfile(
+        base_price=Fraction(100, 1),
+        price_floor=Fraction(80, 1),
+        price_ceiling=Fraction(120, 1),
+        elasticity=Fraction(2, 1),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    model = FiveBandPriceModel({"high_e": high_e, "both_clamped": both_clamped})
+    daily = Fraction(10, 1)
+
+    assert model.price_at("high_e", Quantity.from_whole(0, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(120, 1)
+    assert model.price_at("high_e", Quantity.from_whole(30, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(120, 1)
+    assert model.price_at("high_e", Quantity.from_whole(100, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(110, 1)
+    assert model.price_at("high_e", Quantity.from_whole(270, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(40, 1)
+    assert model.price_at("high_e", Quantity.from_whole(300, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(20, 1)
+    assert model.price_at("high_e", Quantity.from_whole(350, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(20, 1)
+
+    assert model.price_at("both_clamped", Quantity.from_whole(0, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(120, 1)
+    assert model.price_at("both_clamped", Quantity.from_whole(150, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(100, 1)
+    assert model.price_at("both_clamped", Quantity.from_whole(300, TEST_QTY_SCALE), daily, is_specialty=False) == Fraction(80, 1)
+
+
+def test_v8_clamped_days_knots_matches_price_at() -> None:
+    profile = _make_profile(elasticity=Fraction(1, 4))
+    model = FiveBandPriceModel({"rice": profile})
+    assert model.profile_of("rice") == profile
+
+    daily = Fraction(10, 1)
+    for is_spec in (False, True):
+        knots = model.clamped_days_knots("rice", is_specialty=is_spec)
+        assert len(knots) >= 2
+        for idx in range(len(knots) - 1):
+            assert knots[idx][0] < knots[idx + 1][0]
+        for d_days, k_price in knots:
+            stock_raw = int(d_days * daily * TEST_QTY_SCALE)
+            if Fraction(stock_raw, TEST_QTY_SCALE) / daily == d_days:
+                assert (
+                    model.price_at(
+                        "rice",
+                        Quantity(raw=stock_raw, scale=TEST_QTY_SCALE),
+                        daily,
+                        is_specialty=is_spec,
+                    )
+                    == k_price
+                )
