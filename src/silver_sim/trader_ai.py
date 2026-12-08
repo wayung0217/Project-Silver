@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -61,6 +62,8 @@ class TraderAIConfig:
     min_discount_floor_ratio: Fraction
     max_cargo_hops: int
     max_cargo_hold_ticks: int
+    initial_stagger_max_ticks: int = 0
+    initial_stagger_seed: int = 0
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -94,6 +97,11 @@ class TraderAIConfig:
         if self.max_cargo_hold_ticks < 1:
             raise ValueError(
                 f"max_cargo_hold_ticks must be >= 1, got {self.max_cargo_hold_ticks}"
+            )
+        if self.initial_stagger_max_ticks < 0:
+            raise ValueError(
+                f"initial_stagger_max_ticks must be >= 0, "
+                f"got {self.initial_stagger_max_ticks}"
             )
 
 
@@ -1602,6 +1610,8 @@ class TrampTraderAI:
         self._last_arrival_processed_tick: dict[str, int] = {}
         self._idle_next_check_tick: dict[str, int] = {}
         self._forced_liquidation_goods: dict[str, set[str]] = {}
+        self._initial_stagger_initialized: bool = False
+        self._initial_start_tick: dict[str, int] = {}
 
         self._decision_evaluations = 0
         self._idle_cooldown_skips = 0
@@ -1630,6 +1640,61 @@ class TrampTraderAI:
             stop_loss_local_liquidations=self._stop_loss_local_liquidations,
             stop_loss_relocation_dispatches=self._stop_loss_relocation_dispatches,
         )
+
+    def _ensure_initial_stagger_schedule(
+        self, world: MultiCityWorld, current_tick: int
+    ) -> None:
+        if self._initial_stagger_initialized:
+            return
+        self._initial_stagger_initialized = True
+        max_ticks = self._config.initial_stagger_max_ticks
+        if max_ticks <= 1:
+            return
+        rng = random.Random(self._config.initial_stagger_seed)
+        by_port: dict[str, list[Fleet]] = {}
+        for fl in world.fleet_registry.list_fleets():
+            if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            if fl.current_port_id is None:
+                continue
+            by_port.setdefault(fl.current_port_id, []).append(fl)
+        for pid in sorted(by_port.keys()):
+            pool = list(range(max_ticks))
+            rng.shuffle(pool)
+            for idx, fl in enumerate(by_port[pid]):
+                if idx > 0 and idx % max_ticks == 0:
+                    rng.shuffle(pool)
+                self._initial_start_tick[fl.fleet_id] = (
+                    current_tick + pool[idx % max_ticks]
+                )
+
+    def _has_profitable_export_from_port(
+        self,
+        *,
+        world: MultiCityWorld,
+        port_id: str,
+        good_id: str,
+        all_intel: Mapping[str, CityMarketIntel],
+    ) -> bool:
+        local_intel = all_intel[port_id]
+        local_buy_gross = (
+            local_intel.spot_price_float(good_id) * local_intel._k_buy_float
+        )
+        if local_buy_gross <= 0.0:
+            return False
+        for dest_id, dest_intel in all_intel.items():
+            if dest_id == port_id or dest_intel.consumption_float(good_id) <= 0.0:
+                continue
+            try:
+                world.sea_chart.shortest_route(port_id, dest_id)
+            except RouteNotFoundError:
+                continue
+            if (
+                dest_intel.spot_price_float(good_id) * dest_intel._k_sell_float
+                > local_buy_gross
+            ):
+                return True
+        return False
 
     def _is_cargo_overdue(self, age: CargoLotAge, current_tick: int) -> bool:
         return (
@@ -1986,7 +2051,15 @@ class TrampTraderAI:
             return
 
         fid = fleet.fleet_id
+        if not self._initial_stagger_initialized:
+            self._ensure_initial_stagger_schedule(world, current_tick)
+        start_tick = self._initial_start_tick.get(fid)
+        if start_tick is not None and current_tick < start_tick:
+            return
+
         local_market = world.get_city(port_id).market
+        all_intel: dict[str, CityMarketIntel] | None = None
+        local_intel_dirty = False
 
         # === Step 1：到港處理（每次靠港僅執行一次）：強制斬倉來貨清倉 ＋ 7A 漸進讓價保本先賣 ===
         if self._last_arrival_processed_tick.get(fid) != fleet.arrived_tick:
@@ -2005,6 +2078,7 @@ class TrampTraderAI:
                         quantity=qty,
                     )
                     self._stop_loss_local_liquidations += 1
+                    local_intel_dirty = True
 
             for gid in fleet.cargo_hold.list_active_goods():
                 age = fleet.cargo_hold.lot_age_of(gid)
@@ -2022,6 +2096,30 @@ class TrampTraderAI:
                     self._config.min_discount_floor_ratio,
                     Fraction(1, 1) - discount,
                 )
+                if floor_ratio < Fraction(1, 1):
+                    if all_intel is None:
+                        all_intel = self._intel_provider.get_all_city_intel(
+                            world,
+                            observer_port_id=port_id,
+                            current_tick=current_tick,
+                        )
+                        local_intel_dirty = False
+                    elif local_intel_dirty:
+                        all_intel[port_id] = self._intel_provider.get_city_intel(
+                            world,
+                            port_id,
+                            observer_port_id=port_id,
+                            current_tick=current_tick,
+                        )
+                        local_intel_dirty = False
+                    if self._has_profitable_export_from_port(
+                        world=world,
+                        port_id=port_id,
+                        good_id=gid,
+                        all_intel=all_intel,
+                    ):
+                        floor_ratio = Fraction(1, 1)
+
                 min_net_unit_price = (
                     fleet.cargo_hold.avg_unit_cost_of(gid) * floor_ratio
                 )
@@ -2049,6 +2147,7 @@ class TrampTraderAI:
                             good_id=gid,
                             quantity=sell_qty,
                         )
+                        local_intel_dirty = True
 
         # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
         overdue_goods = tuple(
@@ -2057,13 +2156,22 @@ class TrampTraderAI:
             if (age := fleet.cargo_hold.lot_age_of(gid)) is not None
             and self._is_cargo_overdue(age, current_tick)
         )
-        all_intel: dict[str, CityMarketIntel] | None = None
         if overdue_goods:
-            all_intel = self._intel_provider.get_all_city_intel(
-                world,
-                observer_port_id=port_id,
-                current_tick=current_tick,
-            )
+            if all_intel is None:
+                all_intel = self._intel_provider.get_all_city_intel(
+                    world,
+                    observer_port_id=port_id,
+                    current_tick=current_tick,
+                )
+                local_intel_dirty = False
+            elif local_intel_dirty:
+                all_intel[port_id] = self._intel_provider.get_city_intel(
+                    world,
+                    port_id,
+                    observer_port_id=port_id,
+                    current_tick=current_tick,
+                )
+                local_intel_dirty = False
             relocated_or_waiting = self._execute_stop_loss(
                 world=world,
                 fleet=fleet,
@@ -2074,6 +2182,7 @@ class TrampTraderAI:
             )
             if relocated_or_waiting:
                 return
+            local_intel_dirty = True
 
         # === Step 3：靠港最低停泊檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
         if current_tick - fleet.arrived_tick < world.config.port_min_stay_ticks:
@@ -2093,7 +2202,7 @@ class TrampTraderAI:
                 observer_port_id=port_id,
                 current_tick=current_tick,
             )
-        else:
+        elif local_intel_dirty:
             all_intel[port_id] = self._intel_provider.get_city_intel(
                 world,
                 port_id,

@@ -502,6 +502,51 @@ TRADER_MAX_CARGO_HOLD_TICKS: ConfigParam[int] = ConfigParam(
     source="docs/design/economy_v8.md §7.3（待定佔位）",
 )
 
+TRADER_INITIAL_STAGGER_MAX_TICKS: ConfigParam[int] = ConfigParam(
+    name="TRADER_INITIAL_STAGGER_MAX_TICKS",
+    value=24,
+    status=ParamStatus.PENDING,
+    purpose="開局散商船隊首次交易與出航之隨機錯開最大時段數（0 表示關閉錯開，預設 24 表示第 1 天內分時段開張）",
+    unit="tick",
+    source="docs/design/economy_v8.md §7.3（開局防同刻撞車，待定佔位）",
+)
+
+TRADER_INITIAL_STAGGER_SEED: ConfigParam[int] = ConfigParam(
+    name="TRADER_INITIAL_STAGGER_SEED",
+    value=42,
+    status=ParamStatus.PENDING,
+    purpose="開局散商船隊首次出航錯開使用之確定性隨機種子（同種子可 100% 重現）",
+    unit="無因次整數種子",
+    source="docs/design/economy_v8.md §7.3（開局防同刻撞車，待定佔位）",
+)
+
+TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER: ConfigParam[Fraction] = ConfigParam(
+    name="TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER",
+    value=Fraction(5, 4),
+    status=ParamStatus.PENDING,
+    purpose="依診斷模式資金最低谷推算散商實盤安全啟動本金時之安全邊際倍率（1.25 倍）",
+    unit="倍率（無因次）",
+    source="docs/design/economy_v8.md §4.1, §9（本金建議公式，待定佔位）",
+)
+
+TRADER_STARTUP_CAPITAL_MIN_WHOLE: ConfigParam[int] = ConfigParam(
+    name="TRADER_STARTUP_CAPITAL_MIN_WHOLE",
+    value=5000,
+    status=ParamStatus.PENDING,
+    purpose="推算散商實盤安全啟動本金之最低保底金額",
+    unit="貨幣主單位",
+    source="docs/design/economy_v8.md §4.1, §9（本金建議公式，待定佔位）",
+)
+
+TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE: ConfigParam[int] = ConfigParam(
+    name="TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE",
+    value=500,
+    status=ParamStatus.PENDING,
+    purpose="推算散商實盤安全啟動本金時向上取整之級距單位",
+    unit="貨幣主單位",
+    source="docs/design/economy_v8.md §4.1, §9（本金建議公式，待定佔位）",
+)
+
 ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     MONEY_MIN_UNIT_SCALE,
     QTY_MIN_UNIT_SCALE,
@@ -556,6 +601,11 @@ ALL_PARAMS: tuple[ConfigParam[Any], ...] = (
     TRADER_MIN_DISCOUNT_FLOOR_RATIO,
     TRADER_MAX_CARGO_HOPS,
     TRADER_MAX_CARGO_HOLD_TICKS,
+    TRADER_INITIAL_STAGGER_MAX_TICKS,
+    TRADER_INITIAL_STAGGER_SEED,
+    TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER,
+    TRADER_STARTUP_CAPITAL_MIN_WHOLE,
+    TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE,
 )
 
 

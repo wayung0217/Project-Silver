@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import resource
 import time
 from dataclasses import asdict, dataclass
@@ -63,11 +62,16 @@ from config.economy_params import (
     TRADE_TAX_RATE,
     TRADER_HOP_DISCOUNT_STEP,
     TRADER_IDLE_RECHECK_TICKS,
+    TRADER_INITIAL_STAGGER_MAX_TICKS,
+    TRADER_INITIAL_STAGGER_SEED,
     TRADER_MAX_CARGO_HOLD_TICKS,
     TRADER_MAX_CARGO_HOPS,
     TRADER_MIN_DISCOUNT_FLOOR_RATIO,
     TRADER_MIN_DISPATCH_PROFIT,
     TRADER_MIN_DISPATCH_ROI,
+    TRADER_STARTUP_CAPITAL_MIN_WHOLE,
+    TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE,
+    TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER,
     UNEMPLOYED_POOR_MIGRATION_THRESHOLD,
     WAGE_ELITE_PER_DAY,
     WAGE_MIDDLE_PER_DAY,
@@ -281,6 +285,8 @@ def _build_trader_ai_config() -> TraderAIConfig:
         min_discount_floor_ratio=TRADER_MIN_DISCOUNT_FLOOR_RATIO.value,
         max_cargo_hops=TRADER_MAX_CARGO_HOPS.value,
         max_cargo_hold_ticks=TRADER_MAX_CARGO_HOLD_TICKS.value,
+        initial_stagger_max_ticks=TRADER_INITIAL_STAGGER_MAX_TICKS.value,
+        initial_stagger_seed=TRADER_INITIAL_STAGGER_SEED.value,
     )
 
 
@@ -698,8 +704,19 @@ def _run_b1_subrun(
     trader_accts = traders
     mins_raw = {a.entity_id: ledger.min_balance_of(a).raw for a in trader_accts}
     worst_trough_raw = min(mins_raw.values())
-    needed_whole = math.ceil(max(0, -worst_trough_raw) / m_scale * 1.25)
-    recommended_whole = max(5000, ((needed_whole + 499) // 500) * 500)
+    needed_frac = (
+        Fraction(max(0, -worst_trough_raw), m_scale)
+        * TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER.value
+    )
+    needed_whole = (
+        (needed_frac.numerator + needed_frac.denominator - 1)
+        // needed_frac.denominator
+    )
+    step = TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE.value
+    recommended_whole = max(
+        TRADER_STARTUP_CAPITAL_MIN_WHOLE.value,
+        ((needed_whole + step - 1) // step) * step,
+    )
 
     return B1SubRunReport(
         mode_label=(
@@ -1749,6 +1766,11 @@ def format_markdown_report(
     lines.append("## 一、情境一：雙城互補 ＋ B1 低彈性必需品補給與散商本金最低谷專項")
     lines.append("")
     for sub in (s1.diagnostic_subrun, s1.funded_subrun):
+        capital_line = (
+            f"- **散商資金最低谷／期末餘額**：最低谷 `{sub.worst_trough_raw / m_scale:,.2f}` 元（依 `{float(TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER.value):g}` 倍安全邊際推算推薦啟動本金 `>= {sub.recommended_startup_capital_whole:,}` 元）；期末各商 `{ {k: round(v / m_scale, 2) for k, v in sub.trader_final_balances_raw.items()} }`"
+            if sub.trader_allow_negative_buy
+            else f"- **散商全程最低餘額／期末餘額**：全程最低餘額 `{sub.worst_trough_raw / m_scale:,.2f}` 元（開局採用推薦本金 `{sub.initial_trader_cash_whole:,}` 元，全程無透支）；期末各商 `{ {k: round(v / m_scale, 2) for k, v in sub.trader_final_balances_raw.items()} }`"
+        )
         lines.extend(
             [
                 f"### {sub.mode_label}（實跑 {sub.days} 天＝{sub.days * TICKS_PER_DAY.value} 小時）",
@@ -1756,7 +1778,7 @@ def format_markdown_report(
                 f"- **工業缺糧城實況**：缺糧天數 `{sub.industry_shortage_days}` 天；糧價區間 `{sub.industry_min_grain_price} ~ {sub.industry_max_grain_price}`（終盤 `{sub.industry_final_grain_price}`）",
                 f"- **日終糧價燈號分布**：0級 `{sub.industry_band_counts[0]}` 天 / 1級 `{sub.industry_band_counts[1]}` 天 / 2級 `{sub.industry_band_counts[2]}` 天 / 3級 `{sub.industry_band_counts[3]}` 天 / 4級 `{sub.industry_band_counts[4]}` 天",
                 f"- **人口變化**：農業城 `{sub.agro_pop_start} → {sub.agro_pop_end}` 人；工業缺糧城 `{sub.industry_pop_start} → {sub.industry_pop_end}` 人",
-                f"- **散商資金最低谷／期末餘額**：最低谷 `{sub.worst_trough_raw / m_scale:,.2f}` 元（推薦安全啟動本金 `>= {sub.recommended_startup_capital_whole:,}` 元）；期末各商 `{ {k: round(v / m_scale, 2) for k, v in sub.trader_final_balances_raw.items()} }`",
+                capital_line,
                 f"- **雙重守恆最大誤差（含全帳重播核對）**：金錢 `{sub.max_money_imbalance_raw}`（重播 `{sub.full_replay_money_imbalance_raw}`）／全世界貨物 `{sub.max_goods_imbalance_raw}`",
                 "",
             ]
@@ -1818,7 +1840,9 @@ def format_markdown_report(
             "## 五、關鍵平衡觀察與後續調參參考（B1／B3）",
             "",
             f"- **B1 單倉毛利排序與船隊運力觀察**：在目前統一設定單件占倉 `{float(DEFAULT_GOOD_CARGO_SPACE.value):g}`（`DEFAULT_GOOD_CARGO_SPACE`）下，糧食即使衝至 0 級天花板，其每單位毛利仍遠低於工具與珠寶等高價貨種（高單價貨每單位價差約為糧食數倍）；因此當散商船隊在多港間能自由選貨且總運力偏緊時，會依「整趟總淨利最大」原則優先裝滿高價工坊品，待其接近目標天數飽和後才回頭補運糧食（本驗證情境一配置 4 支船隊提供足額緊急運糧運力，方將重缺糧壓在 `{s1.funded_subrun.industry_shortage_days}` 天；情境二則配置 6 支船隊並確保農城長期產糧盈餘與純消費港適度開局緩衝，以兼顧 7B 空船調度與基礎供糧）。後續進入數值平衡階段時，可依此實測決定是否為大宗必需品與高價品導入差異化單體倉容或優先保底權重。",
-            f"- **散商資金最低谷與實盤啟動本金**：模式 A（開啟主動買貨透支）測得單商最大資金缺口最低谷為 `{s1.diagnostic_subrun.worst_trough_raw / m_scale:,.2f}` 元；模式 B（關閉透支）依 1.25 倍安全邊際配置 `{s1.funded_subrun.initial_trader_cash_whole:,}` 元起手後，散商全程最低餘額為 `{s1.funded_subrun.worst_trough_raw / m_scale:,.2f}` 元，並完成相同糧食救援任務。",
+            f"- **開局種子錯開與防原港虧本倒貨護欄**：透過 `TRADER_INITIAL_STAGGER_MAX_TICKS`（`{TRADER_INITIAL_STAGGER_MAX_TICKS.value}` tick）與 `TRADER_INITIAL_STAGGER_SEED`（`{TRADER_INITIAL_STAGGER_SEED.value}`）將同港散商開局首次交易錯開於第 1 天內不同時段，並禁止在仍具跨港正價差的便宜產地以折價虧本清倉，避免多船連體嬰同刻搶單後於原港虧稅又立即買回的空轉損耗。",
+            f"- **散商資金最低谷與實盤啟動本金**：模式 A（開啟主動買貨透支）測得單商最大資金缺口最低谷為 `{s1.diagnostic_subrun.worst_trough_raw / m_scale:,.2f}` 元；模式 B（關閉透支）依 `{float(TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER.value):g}` 倍安全邊際配置 `{s1.funded_subrun.initial_trader_cash_whole:,}` 元起手後，散商全程最低餘額為 `{s1.funded_subrun.worst_trough_raw / m_scale:,.2f}` 元，並完成相同糧食救援任務。",
+            "- **正式平衡待檢項目（價格坡度與貿易稅）**：目前雙向貿易稅（買 2% ＋ 賣 2%）與糧食低彈性（`0.25`）交互作用下，進口城糧食常態均衡停在 1 級中段（尚無法跨過雙向稅負推至 2 級）；後續正式調校數值時須一併檢討各貨種基準價、1～3 級彈性坡度與貿易稅率。",
             f"- **B3 人口遷入／失業降級動態觀察**：於 `{s4.b4_days}` 天壓測期間全海圖累計錄得貧民遷入 `{s4.b4_b3_total_poor_migrated:,}` 人、失業降級 `{s4.b4_b3_total_unemployed_demoted:,}` 人，後續調整城鄉貧民湧入與工坊轉型節奏時，可對應檢視 `MIGRATION_SPEED_PER_POINT`（目前待定 `{MIGRATION_SPEED_PER_POINT.value}`）與 `DAILY_UNEMPLOYED_DEMOTE_RATIO`（目前待定 `{DAILY_UNEMPLOYED_DEMOTE_RATIO.value}`）。",
             "",
         ]

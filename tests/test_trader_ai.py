@@ -1738,3 +1738,213 @@ def test_multigood_tight_cash_budget_scaling_and_fallback_price_model() -> None:
     assert plan.qualifies
     assert plan.expected_net_profit.raw > 0
 
+
+def test_no_loss_discount_dump_at_source_port_when_destination_pays_above_buy_gross() -> None:
+    """剩貨未超站數／天數時，若在便宜產地靠港且他港賣價高於本地買價，不得折價虧本倒貨再買回。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(4, 1)),
+    )
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+    cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    trader = AccountId(AccountType.TRADER, "trader_guard")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(trader, Money.from_whole(10000, TEST_MONEY_SCALE))
+
+    cities = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset({"grain"}),
+            initial_stocks_whole={"grain": 200},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 5},
+            poor_pop=10,
+        ),
+    }
+
+    ship_spec = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(4, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    fleet = fleets.create_fleet(
+        "f_guard",
+        owner_account=trader,
+        port_id="port_origin",
+        ships=(Ship("s1", ship_spec),),
+        sea_chart=chart,
+        arrived_tick=1,
+    )
+    qty_20 = Quantity.from_whole(20, TEST_QTY_SCALE)
+    fleet.cargo_hold.deposit_with_total_cost(
+        "grain",
+        qty_20,
+        Money.from_whole(220, TEST_MONEY_SCALE),  # 含稅成本 11.0（高於當地約 9.5 賣價）
+        source_lot_age=CargoLotAge(hops_held=2, first_loaded_tick=0),
+    )
+
+    ai = TrampTraderAI(
+        config=_trader_ai_config(
+            hop_discount_step=Fraction(15, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=4,
+        )
+    )
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+
+    ai.handle_docked_trader_fleet(world, fleet, "port_origin", current_tick=1)
+    origin_sell_entries = [
+        e
+        for e in ledger.entries
+        if e.category == MoneyFlowCategory.MARKET_TRADE
+        and e.from_account.entity_id == "port_origin"
+        and e.to_account == trader
+    ]
+    assert origin_sell_entries == []
+    assert fleet.status is FleetStatus.SAILING
+    assert (
+        fleet.voyage is not None
+        and fleet.voyage.route.destination_port_id == "port_dest"
+    )
+    assert fleet.cargo_hold.quantity_of("grain").raw >= qty_20.raw
+
+
+def test_initial_stagger_seed_spreads_same_port_fleets_deterministically() -> None:
+    """同港出發船隊應依確定性種子分散於指定時段開張，同種子完全重現、不同種子分布不同。"""
+
+    def _run_seed(seed: int) -> dict[str, int]:
+        chart = SeaChart(
+            nodes=(
+                SeaNode("port_a", SeaNodeType.PORT),
+                SeaNode("port_b", SeaNodeType.PORT),
+            ),
+            lanes=SeaChart.bidirectional_lane("port_a", "port_b", Fraction(4, 1)),
+        )
+        model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+        cfg = _city_sim_config(
+            per_capita_poor={"grain": Fraction(1, 1)},
+            shortage_penalties_poor={"grain": Fraction(15, 1)},
+        )
+        ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+        cities = {
+            "port_a": _build_city(
+                city_id="port_a",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg,
+                price_model=model,
+                tracked_goods=("grain",),
+                specialty_goods=frozenset({"grain"}),
+                initial_stocks_whole={"grain": 600},
+                poor_pop=10,
+            ),
+            "port_b": _build_city(
+                city_id="port_b",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg,
+                price_model=model,
+                tracked_goods=("grain",),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 2},
+                poor_pop=20,
+            ),
+        }
+        ship_spec = ShipTypeSpec(
+            ship_type_id="cog",
+            speed_cells_per_tick=Fraction(4, 1),
+            cargo_capacity=Fraction(50, 1),
+            crew_wage_per_day=Fraction(5, 1),
+        )
+        fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        for idx in range(1, 4):
+            acct = AccountId(AccountType.TRADER, f"t_{idx}")
+            ledger.register_account(acct, Money.from_whole(10000, TEST_MONEY_SCALE))
+            fleets.create_fleet(
+                f"f_{idx}",
+                owner_account=acct,
+                port_id="port_a",
+                ships=(Ship(f"s_{idx}", ship_spec),),
+                sea_chart=chart,
+                arrived_tick=0,
+            )
+        ai = TrampTraderAI(
+            config=TraderAIConfig(
+                min_dispatch_profit=Fraction(1, 1),
+                min_dispatch_roi=Fraction(1, 100),
+                idle_recheck_ticks=6,
+                hop_discount_step=Fraction(5, 100),
+                min_discount_floor_ratio=Fraction(50, 100),
+                max_cargo_hops=3,
+                max_cargo_hold_ticks=336,
+                initial_stagger_max_ticks=12,
+                initial_stagger_seed=seed,
+            )
+        )
+        world = MultiCityWorld(
+            config=_world_config(),
+            sea_chart=chart,
+            ledger=ledger,
+            cities=cities,
+            fleet_registry=fleets,
+            trader_ai_handler=ai,
+        )
+        depart_ticks: dict[str, int] = {}
+        for tick_num in range(1, 13):
+            world.advance_tick()
+            for idx in range(1, 4):
+                fid = f"f_{idx}"
+                if (
+                    fid not in depart_ticks
+                    and fleets.get_fleet(fid).status is FleetStatus.SAILING
+                ):
+                    depart_ticks[fid] = tick_num
+        return depart_ticks
+
+    s42_a = _run_seed(42)
+    s42_b = _run_seed(42)
+    s99 = _run_seed(99)
+
+    assert s42_a == s42_b
+    assert set(s42_a.keys()) == {"f_1", "f_2", "f_3"}
+    assert all(1 <= t <= 12 for t in s42_a.values())
+    assert len(set(s42_a.values())) == 3
+    assert set(s99.keys()) == {"f_1", "f_2", "f_3"}
+    assert all(1 <= t <= 12 for t in s99.values())
+    assert len(set(s99.values())) == 3
+    assert s42_a != s99
+
+

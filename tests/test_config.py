@@ -51,10 +51,15 @@ def test_l2_params_registered_and_band0_swing_ratio_removed() -> None:
         "TRADER_MIN_DISCOUNT_FLOOR_RATIO",
         "TRADER_MAX_CARGO_HOPS",
         "TRADER_MAX_CARGO_HOLD_TICKS",
+        "TRADER_INITIAL_STAGGER_MAX_TICKS",
+        "TRADER_INITIAL_STAGGER_SEED",
+        "TRADER_STARTUP_CAPITAL_SAFETY_MULTIPLIER",
+        "TRADER_STARTUP_CAPITAL_MIN_WHOLE",
+        "TRADER_STARTUP_CAPITAL_ROUND_STEP_WHOLE",
     }
     assert expected_l2_names.issubset(names)
-    assert len(ALL_PARAMS) == 53
-    assert len(get_pending_params()) == 51
+    assert len(ALL_PARAMS) == 58
+    assert len(get_pending_params()) == 56
     assert MIN_VOYAGE_TICKS.status is ParamStatus.SPEC_FIXED
     assert MIN_VOYAGE_TICKS.value == 1
     assert TICKS_PER_DAY.value == 24
