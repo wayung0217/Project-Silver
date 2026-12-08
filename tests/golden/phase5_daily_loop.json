@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "phase": 5,
+  "suite": "end_to_end_two_day_loop",
+  "spec_ref": "docs/design/economy_v7.md §3, §4, §5, §6, §9",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000,
+    "trade_tax_rate": [2, 100],
+    "trader_initial_raw": 1000000,
+    "city_cold_start": [
+      {"good_id": "rice", "qty_raw": 150000, "base_price_raw": 10000}
+    ],
+    "populations": {"poor": 10},
+    "satisfactions": {"poor": [70, 1]},
+    "total_beds": 30
+  },
+  "operations": [
+    {"day": 1, "op": "trader_buy", "good_id": "rice", "qty_raw": 50000},
+    {"day": 1, "op": "advance_day"},
+    {"day": 2, "op": "advance_day"}
+  ],
+  "expected_result": {
+    "day1": {
+      "locked_rice_price": [105, 1],
+      "poor_pop_after": 15,
+      "poor_sat_after": [75, 1],
+      "rice_qty_after_raw": 100000,
+      "daily_rice_consumption_after": [15, 1],
+      "post_rice_band": 1,
+      "post_rice_price": [2455, 21]
+    },
+    "day2": {
+      "locked_rice_price": [2455, 21],
+      "poor_pop_after": 15,
+      "poor_sat_after": [80, 1],
+      "rice_qty_after_raw": 95000,
+      "daily_rice_consumption_after": [15, 1],
+      "post_rice_band": 1
+    },
+    "final_conservation": {
+      "imbalance_raw": 0
+    }
+  }
+}
