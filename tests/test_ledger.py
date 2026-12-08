@@ -23,19 +23,21 @@ from silver_sim.ledger import (
 TEST_MONEY_SCALE = 100
 
 
-def _make_ledger() -> tuple[Ledger, AccountId, AccountId, AccountId]:
+def _make_ledger() -> tuple[Ledger, AccountId, AccountId, AccountId, AccountId]:
     ledger = Ledger(money_scale=TEST_MONEY_SCALE)
     city = AccountId(AccountType.CITY, "city_a")
+    gov = AccountId(AccountType.GOV, "gov_a")
     player = AccountId(AccountType.PLAYER, "player_1")
     trader = AccountId(AccountType.TRADER, "trader_1")
     ledger.register_account(city, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
     ledger.register_account(player, Money(raw=5000, scale=TEST_MONEY_SCALE))
     ledger.register_account(trader, Money(raw=1000, scale=TEST_MONEY_SCALE))
-    return ledger, city, player, trader
+    return ledger, city, gov, player, trader
 
 
 def test_all_five_categories_and_conservation() -> None:
-    ledger, city, player, trader = _make_ledger()
+    ledger, city, gov, player, trader = _make_ledger()
 
     # 1. 居民消費付款：火星池 -> 城市
     ledger.transfer(
@@ -70,7 +72,7 @@ def test_all_five_categories_and_conservation() -> None:
             nature=ExpenseNature.PASSIVE,
         ),
     )
-    # 4 & 5. 市場買賣 + 貿易稅（散商向城市買貨）
+    # 4 & 5. 市場買賣（貨款->城市）+ 貿易稅（稅收->政府 GOV）
     ledger.transfer_atomic(
         1,
         (
@@ -84,14 +86,15 @@ def test_all_five_categories_and_conservation() -> None:
             TransferSpec(
                 category=MoneyFlowCategory.TRADE_TAX,
                 from_account=trader,
-                to_account=city,
+                to_account=gov,
                 amount=Money(raw=18, scale=TEST_MONEY_SCALE),
                 nature=ExpenseNature.ACTIVE,
             ),
         ),
     )
 
-    assert ledger.balance_of(city) == Money(raw=-582, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(city) == Money(raw=-600, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(gov) == Money(raw=18, scale=TEST_MONEY_SCALE)
     assert ledger.balance_of(player) == Money(raw=5600, scale=TEST_MONEY_SCALE)
     assert ledger.balance_of(trader) == Money(raw=82, scale=TEST_MONEY_SCALE)
     assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=900, scale=TEST_MONEY_SCALE)
@@ -108,7 +111,7 @@ def test_all_five_categories_and_conservation() -> None:
 
 
 def test_player_and_trader_passive_debt_vs_active_buy_gate() -> None:
-    ledger, city, player, trader = _make_ledger()
+    ledger, city, gov, player, trader = _make_ledger()
 
     # 玩家被動支付工資允許餘額變負
     ledger.transfer(
@@ -139,7 +142,7 @@ def test_player_and_trader_passive_debt_vs_active_buy_gate() -> None:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=player,
-                    to_account=city,
+                    to_account=gov,
                     amount=Money(raw=2, scale=TEST_MONEY_SCALE),
                     nature=ExpenseNature.ACTIVE,
                 ),
@@ -162,7 +165,7 @@ def test_player_and_trader_passive_debt_vs_active_buy_gate() -> None:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=trader,
-                    to_account=city,
+                    to_account=gov,
                     amount=Money(raw=20, scale=TEST_MONEY_SCALE),
                     nature=ExpenseNature.ACTIVE,
                 ),
@@ -173,18 +176,29 @@ def test_player_and_trader_passive_debt_vs_active_buy_gate() -> None:
 
 
 def test_invalid_category_and_direction_rejected() -> None:
-    ledger, city, player, _ = _make_ledger()
+    ledger, city, gov, player, _ = _make_ledger()
 
-    # 城市不得付貿易稅
+    # 城市不得付貿易稅，且貿易稅不得收進城市錢包（只能進 GOV）
     with pytest.raises(InvalidMoneyFlowError):
         ledger.transfer(
             1,
             TransferSpec(
                 category=MoneyFlowCategory.TRADE_TAX,
                 from_account=city,
-                to_account=player,
+                to_account=gov,
                 amount=Money(raw=10, scale=TEST_MONEY_SCALE),
                 nature=ExpenseNature.PASSIVE,
+            ),
+        )
+    with pytest.raises(InvalidMoneyFlowError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=player,
+                to_account=city,
+                amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
             ),
         )
 
@@ -230,7 +244,7 @@ def test_invalid_category_and_direction_rejected() -> None:
 
 
 def test_conservation_detects_tampered_balance() -> None:
-    ledger, city, _, _ = _make_ledger()
+    ledger, city, _, _, _ = _make_ledger()
     # 模擬非法竄改餘額（未經分類帳憑空增減金錢）
     ledger._balances[city] = Money(raw=999, scale=TEST_MONEY_SCALE)  # noqa: SLF001
     with pytest.raises(ConservationViolationError):

@@ -227,6 +227,7 @@ class SingleCitySimulation:
         ledger: Ledger,
         warehouse_registry: WarehouseRegistry,
         city_account: AccountId,
+        gov_account: AccountId,
         city_warehouse: Warehouse,
     ) -> None:
         self._city_id = city_id
@@ -236,6 +237,7 @@ class SingleCitySimulation:
         self._ledger = ledger
         self._warehouse_registry = warehouse_registry
         self._city_account = city_account
+        self._gov_account = gov_account
         self._city_warehouse = city_warehouse
         self._housing_buildings = tuple(
             sorted(housing_buildings, key=lambda b: (-b.location_score, b.building_id))
@@ -264,6 +266,7 @@ class SingleCitySimulation:
         self._market = CityMarket(
             city_id=city_id,
             city_account=city_account,
+            gov_account=gov_account,
             city_warehouse=city_warehouse,
             ledger=ledger,
             price_model=price_model,
@@ -275,6 +278,10 @@ class SingleCitySimulation:
     @property
     def current_round(self) -> int:
         return self._current_round
+
+    @property
+    def gov_account(self) -> AccountId:
+        return self._gov_account
 
     @property
     def market(self) -> CityMarket:

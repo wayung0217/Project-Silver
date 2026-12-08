@@ -18,6 +18,7 @@ class AccountType(str, Enum):
     """帳戶類型（對應 economy_v7.md §4.1）。"""
 
     CITY = "city"
+    GOV = "gov"
     PLAYER = "player"
     TRADER = "trader"
     MARS_POOL = "mars_pool"
@@ -45,7 +46,7 @@ class MoneyFlowCategory(str, Enum):
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
     RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
     MARKET_TRADE = "market_trade"  # 市場買賣：買方錢包 -> 賣方錢包
-    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 城市錢包
+    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府錢包（GOV）
 
 
 class ExpenseNature(str, Enum):
@@ -126,7 +127,7 @@ _ALLOWED_FLOWS: dict[
     ),
     MoneyFlowCategory.TRADE_TAX: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
-        frozenset({AccountType.CITY}),
+        frozenset({AccountType.GOV}),
     ),
 }
 

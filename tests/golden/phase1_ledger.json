@@ -7,6 +7,7 @@
     "money_scale": 100,
     "accounts": [
       {"type": "city", "id": "city_a", "initial_raw": 0},
+      {"type": "gov", "id": "gov_a", "initial_raw": 0},
       {"type": "player", "id": "player_1", "initial_raw": 5000},
       {"type": "trader", "id": "trader_1", "initial_raw": 1000}
     ]
@@ -57,7 +58,7 @@
         {
           "category": "trade_tax",
           "from": ["trader", "trader_1"],
-          "to": ["city", "city_a"],
+          "to": ["gov", "gov_a"],
           "amount_raw": 18,
           "nature": "active"
         }
@@ -79,7 +80,7 @@
         {
           "category": "trade_tax",
           "from": ["trader", "trader_1"],
-          "to": ["city", "city_a"],
+          "to": ["gov", "gov_a"],
           "amount_raw": 2,
           "nature": "active"
         }
@@ -110,7 +111,7 @@
         {
           "category": "trade_tax",
           "from": ["player", "player_1"],
-          "to": ["city", "city_a"],
+          "to": ["gov", "gov_a"],
           "amount_raw": 20,
           "nature": "passive"
         }
@@ -119,7 +120,8 @@
   ],
   "expected_result": {
     "final_balances_raw": {
-      "city:city_a": -1562,
+      "city:city_a": -1600,
+      "gov:gov_a": 38,
       "mars_pool:MARS_POOL": 6900,
       "player:player_1": 580,
       "trader:trader_1": 82

@@ -37,8 +37,10 @@ def test_golden_phase5_daily_loop() -> None:
 
     ledger = Ledger(money_scale=money_scale)
     city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
     trader_acct = AccountId(AccountType.TRADER, "trader_1")
     ledger.register_account(city_acct, Money.zero(money_scale))
+    ledger.register_account(gov_acct, Money.zero(money_scale))
     ledger.register_account(
         trader_acct, Money(raw=init["trader_initial_raw"], scale=money_scale)
     )
@@ -136,6 +138,7 @@ def test_golden_phase5_daily_loop() -> None:
         ledger=ledger,
         warehouse_registry=wh_reg,
         city_account=city_acct,
+        gov_account=gov_acct,
         city_warehouse=city_wh,
     )
 

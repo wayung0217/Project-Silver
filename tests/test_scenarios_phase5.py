@@ -58,8 +58,10 @@ def _make_sim(
 ) -> tuple[SingleCitySimulation, AccountId, AccountId]:
     ledger = Ledger(money_scale=TEST_MONEY_SCALE)
     city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
     trader_acct = AccountId(AccountType.TRADER, "trader_1")
     ledger.register_account(city_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
     ledger.register_account(
         trader_acct, Money.from_whole(trader_cash_whole, TEST_MONEY_SCALE)
     )
@@ -146,6 +148,7 @@ def _make_sim(
         ledger=ledger,
         warehouse_registry=wh_reg,
         city_account=city_acct,
+        gov_account=gov_acct,
         city_warehouse=city_wh,
     )
     return sim, city_acct, trader_acct
@@ -459,8 +462,10 @@ def test_prime_location_housing_not_diluted_by_suburban_spam() -> None:
     def _run_with_suburban_count(suburban_houses: int) -> tuple[Money, Money]:
         ledger = Ledger(money_scale=TEST_MONEY_SCALE)
         city_acct = AccountId(AccountType.CITY, "city_a")
+        gov_acct = AccountId(AccountType.GOV, "gov_a")
         player_acct = AccountId(AccountType.PLAYER, "player_1")
         ledger.register_account(city_acct, Money.zero(TEST_MONEY_SCALE))
+        ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
         ledger.register_account(player_acct, Money.zero(TEST_MONEY_SCALE))
 
         wh_reg = WarehouseRegistry(
@@ -531,6 +536,7 @@ def test_prime_location_housing_not_diluted_by_suburban_spam() -> None:
             ledger=ledger,
             warehouse_registry=wh_reg,
             city_account=city_acct,
+            gov_account=gov_acct,
             city_warehouse=city_wh,
         )
         rep = sim.advance_day()

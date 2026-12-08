@@ -74,6 +74,7 @@ class CityMarket:
         *,
         city_id: str,
         city_account: AccountId,
+        gov_account: AccountId,
         city_warehouse: Warehouse,
         ledger: Ledger,
         price_model: PriceModel,
@@ -85,6 +86,8 @@ class CityMarket:
             raise ValueError("city_id must be non-empty")
         if city_account.account_type is not AccountType.CITY:
             raise ValueError("city_account must have AccountType.CITY")
+        if gov_account.account_type is not AccountType.GOV:
+            raise ValueError("gov_account must have AccountType.GOV")
         if city_warehouse.warehouse_id.owner_type is not WarehouseOwnerType.CITY:
             raise ValueError("city_warehouse must have WarehouseOwnerType.CITY")
         if city_warehouse.money_scale != ledger.money_scale:
@@ -94,6 +97,7 @@ class CityMarket:
 
         self._city_id = city_id
         self._city_account = city_account
+        self._gov_account = gov_account
         self._city_warehouse = city_warehouse
         self._ledger = ledger
         self._price_model = price_model
@@ -104,6 +108,10 @@ class CityMarket:
     @property
     def city_id(self) -> str:
         return self._city_id
+
+    @property
+    def gov_account(self) -> AccountId:
+        return self._gov_account
 
     @property
     def trade_tax_rate(self) -> Fraction:
@@ -297,7 +305,7 @@ class CityMarket:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=buyer_account,
-                    to_account=self._city_account,
+                    to_account=self._gov_account,
                     amount=quote.tax_amount,
                     nature=ExpenseNature.ACTIVE,
                     memo=f"buy_tax:{good_id}",
@@ -346,7 +354,7 @@ class CityMarket:
 
         quote = self.quote_sell(good_id, quantity)
 
-        # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與 2% 貿易稅（對手 -> 城市）
+        # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與 2% 貿易稅（對手 -> 政府）
         specs: list[TransferSpec] = []
         if quote.trade_amount.raw > 0:
             specs.append(
@@ -364,7 +372,7 @@ class CityMarket:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=seller_account,
-                    to_account=self._city_account,
+                    to_account=self._gov_account,
                     amount=quote.tax_amount,
                     nature=ExpenseNature.PASSIVE,
                     memo=f"sell_tax:{good_id}",

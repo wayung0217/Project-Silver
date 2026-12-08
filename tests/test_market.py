@@ -43,9 +43,11 @@ def _setup_market(
 ) -> tuple[CityMarket, Ledger, Warehouse, Warehouse, AccountId, AccountId, AccountId]:
     ledger = Ledger(money_scale=TEST_MONEY_SCALE)
     city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
     player_acct = AccountId(AccountType.PLAYER, "player_1")
     trader_acct = AccountId(AccountType.TRADER, "trader_1")
     ledger.register_account(city_acct, Money(raw=city_initial_money, scale=TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
     ledger.register_account(player_acct, Money(raw=player_initial_money, scale=TEST_MONEY_SCALE))
     ledger.register_account(trader_acct, Money(raw=trader_initial_money, scale=TEST_MONEY_SCALE))
 
@@ -87,6 +89,7 @@ def _setup_market(
     market = CityMarket(
         city_id="city_a",
         city_account=city_acct,
+        gov_account=gov_acct,
         city_warehouse=city_wh,
         ledger=ledger,
         price_model=model,
@@ -183,10 +186,14 @@ def test_player_buy_tax_in_cost_vs_city_buy_tax_excluded() -> None:
     ) / Fraction(160, 1)
     assert city_wh.avg_unit_cost_of("rice") == expected_city_avg
 
-    # 確認賣出在分類帳拆為 MARKET_TRADE（城市->散商）與 TRADE_TAX（散商->城市）
+    # 確認賣出在分類帳拆為 MARKET_TRADE（城市->散商）與 TRADE_TAX（散商->政府 GOV）
     last_two = ledger.entries[-2:]
     assert last_two[0].category is MoneyFlowCategory.MARKET_TRADE
     assert last_two[1].category is MoneyFlowCategory.TRADE_TAX
+    assert last_two[1].to_account == market.gov_account
+    assert ledger.balance_of(market.gov_account) == (
+        buy_rcpt.quote.tax_amount + sell_rcpt.quote.tax_amount
+    )
 
 
 def test_city_accepts_all_sell_orders_even_when_city_wallet_deeply_negative() -> None:

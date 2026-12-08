@@ -132,6 +132,7 @@ def test_golden_phase2_market() -> None:
     market = CityMarket(
         city_id="city_a",
         city_account=AccountId(AccountType.CITY, "city_a"),
+        gov_account=AccountId(AccountType.GOV, "gov_a"),
         city_warehouse=city_wh,
         ledger=ledger,
         price_model=model,
