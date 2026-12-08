@@ -1,0 +1,505 @@
+"""每日消耗量計算與可抽換價格機制介面（五段式折線價格模型）。
+
+規格依據：
+- docs/design/economy_v7.md §5.2（可支撐天數、0 消耗邊界、未滿編城市工坊口徑、排除封存／無員工／玩家工坊、交易期固定）
+- docs/design/economy_v7.md §5.3（各貨彈性、上下對稱）
+- docs/design/economy_v7.md §5.5, §5.6（曲線積分成交、點價查詢＋區間面積介面、上下限放 config）
+- 使用者階段二設計定案：0–4 五段燈號、2 級均衡區微幅滑動、特產往高庫存側加寬。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import IntEnum
+from fractions import Fraction
+from typing import Protocol
+
+from silver_sim.fixed_point import Quantity
+
+
+class PriceBand(IntEnum):
+    """仿《大航海家》0–4 五段價格顯示器燈號。"""
+
+    BAND_0_CRITICAL = 0  # 嚴重缺貨（最貴，急漲向天花板價）
+    BAND_1_SHORTAGE = 1  # 供不應求（高於基準價，溫和上漲）
+    BAND_2_EQUILIBRIUM = 2  # 供需平衡區間（基準價附近微幅滑動；特產加寬）
+    BAND_3_SURPLUS = 3  # 供過於求（低於基準價，對稱溫和下跌）
+    BAND_4_GLUT = 4  # 嚴重過剩（急跌至地板價後卡平；含消耗量 = 0）
+
+
+@dataclass(frozen=True)
+class WorkshopDemandSpec:
+    """用於計算城市每日消耗量的工坊資訊（§5.2）。"""
+
+    workshop_id: str
+    is_city_owned: bool
+    is_mothballed: bool
+    active_workers: int
+    max_workers: int
+    full_input_demands: tuple[tuple[str, Quantity], ...]
+
+    def __post_init__(self) -> None:
+        if not self.workshop_id:
+            raise ValueError("workshop_id must be non-empty")
+        if self.max_workers < 1:
+            raise ValueError(f"max_workers must be >= 1, got {self.max_workers}")
+        if self.active_workers < 0 or self.active_workers > self.max_workers:
+            raise ValueError(
+                f"active_workers must be in [0, {self.max_workers}], "
+                f"got {self.active_workers}"
+            )
+
+
+@dataclass(frozen=True)
+class DailyConsumptionSnapshot:
+    """交易期內鎖定不動的城市每日消耗量快照（§5.2）。
+
+    內部以精確有理數（貨物主單位 / 天）儲存，並提供確定性排序查詢。
+    """
+
+    _by_good: tuple[tuple[str, Fraction], ...]
+
+    @classmethod
+    def from_mapping(
+        cls, mapping: dict[str, Fraction]
+    ) -> DailyConsumptionSnapshot:
+        items: list[tuple[str, Fraction]] = []
+        for good_id in sorted(mapping.keys()):
+            val = mapping[good_id]
+            if val < 0:
+                raise ValueError(
+                    f"Daily consumption for {good_id!r} cannot be negative: {val}"
+                )
+            items.append((good_id, val))
+        return cls(_by_good=tuple(items))
+
+    def consumption_of(self, good_id: str) -> Fraction:
+        for gid, val in self._by_good:
+            if gid == good_id:
+                return val
+        return Fraction(0)
+
+    def list_goods(self) -> tuple[str, ...]:
+        return tuple(gid for gid, _ in self._by_good)
+
+    def as_dict(self) -> dict[str, Fraction]:
+        return {gid: val for gid, val in self._by_good}
+
+
+def compute_city_daily_consumption(
+    *,
+    resident_entitled_demands: dict[str, Quantity],
+    workshops: tuple[WorkshopDemandSpec, ...],
+    inactive_city_workshop_weight: Fraction,
+) -> DailyConsumptionSnapshot:
+    """計算城市每日消耗量（economy_v7.md §5.2 方案 A）。
+
+    公式：
+    每日消耗量 = 各階層居民應得足額需求
+               + 未封存且有在職員工之城市工坊的足額原料需求（按目前在職人數 100% 計入）
+               + 已封存或無員工之城市工坊的滿編原料需求 × inactive_city_workshop_weight
+
+    排除項目：
+    - 玩家工坊（is_city_owned=False）一律不計入。
+    """
+    if inactive_city_workshop_weight < 0:
+        raise ValueError(
+            f"inactive_city_workshop_weight must be >= 0, "
+            f"got {inactive_city_workshop_weight}"
+        )
+
+    totals: dict[str, Fraction] = {}
+
+    for good_id in sorted(resident_entitled_demands.keys()):
+        qty = resident_entitled_demands[good_id]
+        if qty.raw < 0:
+            raise ValueError(
+                f"Resident entitled demand for {good_id!r} cannot be negative"
+            )
+        totals[good_id] = totals.get(good_id, Fraction(0)) + qty.to_fraction()
+
+    for ws in sorted(workshops, key=lambda w: w.workshop_id):
+        if not ws.is_city_owned:
+            continue
+        if ws.is_mothballed or ws.active_workers == 0:
+            effective_ratio = inactive_city_workshop_weight
+        else:
+            effective_ratio = Fraction(ws.active_workers, ws.max_workers)
+        if effective_ratio == 0:
+            continue
+        for good_id, full_qty in sorted(ws.full_input_demands, key=lambda x: x[0]):
+            if full_qty.raw < 0:
+                raise ValueError(
+                    f"Workshop {ws.workshop_id!r} demand for {good_id!r} cannot be negative"
+                )
+            active_demand = full_qty.to_fraction() * effective_ratio
+            totals[good_id] = totals.get(good_id, Fraction(0)) + active_demand
+
+    return DailyConsumptionSnapshot.from_mapping(totals)
+
+
+@dataclass(frozen=True)
+class GoodPriceProfile:
+    """單一貨物之五段式折線價格參數（全部由外部設定傳入，無 magic number）。"""
+
+    base_price: Fraction
+    price_floor: Fraction
+    price_ceiling: Fraction
+    elasticity: Fraction
+    band0_width_days: Fraction
+    band1_width_days: Fraction
+    band2_base_width_days: Fraction
+    specialty_band2_multiplier: Fraction
+    band2_half_swing_ratio: Fraction
+    band1_swing_ratio: Fraction
+    band0_swing_ratio: Fraction
+
+    @classmethod
+    def from_base_ratios(
+        cls,
+        *,
+        base_price: Fraction,
+        floor_ratio_of_base: Fraction,
+        ceiling_ratio_of_base: Fraction,
+        elasticity: Fraction,
+        band0_width_days: Fraction,
+        band1_width_days: Fraction,
+        band2_base_width_days: Fraction,
+        specialty_band2_multiplier: Fraction,
+        band2_half_swing_ratio: Fraction,
+        band1_swing_ratio: Fraction,
+        band0_swing_ratio: Fraction,
+        price_floor_override: Fraction | None = None,
+        price_ceiling_override: Fraction | None = None,
+    ) -> GoodPriceProfile:
+        """依該貨基準價與預設比率建立個別貨物價格設定，並支援個別貨物覆寫上下限。"""
+        floor = (
+            price_floor_override
+            if price_floor_override is not None
+            else base_price * floor_ratio_of_base
+        )
+        ceiling = (
+            price_ceiling_override
+            if price_ceiling_override is not None
+            else base_price * ceiling_ratio_of_base
+        )
+        return cls(
+            base_price=base_price,
+            price_floor=floor,
+            price_ceiling=ceiling,
+            elasticity=elasticity,
+            band0_width_days=band0_width_days,
+            band1_width_days=band1_width_days,
+            band2_base_width_days=band2_base_width_days,
+            specialty_band2_multiplier=specialty_band2_multiplier,
+            band2_half_swing_ratio=band2_half_swing_ratio,
+            band1_swing_ratio=band1_swing_ratio,
+            band0_swing_ratio=band0_swing_ratio,
+        )
+
+    def __post_init__(self) -> None:
+        if self.base_price <= 0:
+            raise ValueError(f"base_price must be > 0, got {self.base_price}")
+        if self.price_floor < 0 or self.price_floor >= self.base_price:
+            raise ValueError(
+                f"price_floor must satisfy 0 <= floor < base_price, "
+                f"got floor={self.price_floor}, base={self.base_price}"
+            )
+        if self.price_ceiling <= self.base_price:
+            raise ValueError(
+                f"price_ceiling must be > base_price, "
+                f"got ceiling={self.price_ceiling}, base={self.base_price}"
+            )
+        if self.elasticity <= 0:
+            raise ValueError(f"elasticity must be > 0, got {self.elasticity}")
+        if self.band0_width_days <= 0:
+            raise ValueError("band0_width_days must be > 0")
+        if self.band1_width_days <= 0:
+            raise ValueError("band1_width_days must be > 0")
+        if self.band2_base_width_days <= 0:
+            raise ValueError("band2_base_width_days must be > 0")
+        if self.specialty_band2_multiplier < 1:
+            raise ValueError("specialty_band2_multiplier must be >= 1")
+        if self.band2_half_swing_ratio < 0:
+            raise ValueError("band2_half_swing_ratio must be >= 0")
+        if self.band1_swing_ratio <= 0:
+            raise ValueError("band1_swing_ratio must be > 0")
+        if self.band0_swing_ratio <= 0:
+            raise ValueError("band0_swing_ratio must be > 0")
+
+
+class PriceModel(Protocol):
+    """可抽換的價格機制介面（economy_v7.md §5.6）。"""
+
+    def price_at(
+        self,
+        good_id: str,
+        stock: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> Fraction:
+        """查詢給定庫存水平與每日消耗量下的即時邊際單價（貨幣主單位 / 貨物主單位）。"""
+        ...
+
+    def band_at(
+        self,
+        good_id: str,
+        stock: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> PriceBand:
+        """查詢給定庫存水平與每日消耗量對應的 0–4 價格燈號。"""
+        ...
+
+    def trade_value(
+        self,
+        good_id: str,
+        stock_before: Quantity,
+        stock_after: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> Fraction:
+        """計算交易區間內價格曲線下的精確無號面積（積分成交額，貨幣主單位）。"""
+        ...
+
+
+def _clamp(val: Fraction, low: Fraction, high: Fraction) -> Fraction:
+    if val < low:
+        return low
+    if val > high:
+        return high
+    return val
+
+
+def _build_clamped_knots(
+    profile: GoodPriceProfile, *, is_specialty: bool
+) -> tuple[tuple[Fraction, Fraction], ...]:
+    """建構五段式折線在 [price_floor, price_ceiling] 夾制後的精確折點序列。
+
+    折點為 (days_of_supply, price)，按 days_of_supply 嚴格遞增；
+    超過最後一個折點後，價格恆等於 profile.price_floor。
+    """
+    d0 = Fraction(0)
+    d1 = profile.band0_width_days
+    d2_low = d1 + profile.band1_width_days
+    band2_width = (
+        profile.band2_base_width_days * profile.specialty_band2_multiplier
+        if is_specialty
+        else profile.band2_base_width_days
+    )
+    d2_high = d2_low + band2_width
+    d3 = d2_high + profile.band1_width_days
+
+    delta2 = profile.base_price * profile.elasticity * profile.band2_half_swing_ratio
+    delta1 = profile.base_price * profile.elasticity * profile.band1_swing_ratio
+    delta0 = profile.base_price * profile.elasticity * profile.band0_swing_ratio
+
+    u2_low = profile.base_price + delta2
+    u2_high = profile.base_price - delta2
+    u1 = u2_low + delta1
+    u3 = u2_high - delta1
+    u0 = u1 + delta0
+
+    steep_slope = delta0 / profile.band0_width_days  # > 0（每天價格降幅）
+    if u3 > profile.price_floor:
+        d_floor = d3 + (u3 - profile.price_floor) / steep_slope
+    else:
+        d_floor = d3 + profile.band0_width_days
+
+    raw_knots: list[tuple[Fraction, Fraction]] = [
+        (d0, u0),
+        (d1, u1),
+        (d2_low, u2_low),
+        (d2_high, u2_high),
+        (d3, u3),
+        (d_floor, profile.price_floor),
+    ]
+
+    # 針對每一段線段插入恰好觸及 ceiling 或 floor 的精確交點，再夾制
+    clamped: list[tuple[Fraction, Fraction]] = []
+    for idx in range(len(raw_knots) - 1):
+        xa, ya = raw_knots[idx]
+        xb, yb = raw_knots[idx + 1]
+        clamped.append((xa, _clamp(ya, profile.price_floor, profile.price_ceiling)))
+
+        if ya != yb:
+            # 檢查是否穿過 ceiling（ya > ceiling > yb）
+            if ya > profile.price_ceiling > yb:
+                x_ceil = xa + (xb - xa) * (ya - profile.price_ceiling) / (ya - yb)
+                clamped.append((x_ceil, profile.price_ceiling))
+            # 檢查是否穿過 floor（ya > floor > yb）
+            if ya > profile.price_floor > yb:
+                x_floor = xa + (xb - xa) * (ya - profile.price_floor) / (ya - yb)
+                clamped.append((x_floor, profile.price_floor))
+
+    last_x, last_y = raw_knots[-1]
+    clamped.append((last_x, _clamp(last_y, profile.price_floor, profile.price_ceiling)))
+
+    # 去除重複 x 座標（保留確定性順序）
+    deduped: list[tuple[Fraction, Fraction]] = []
+    for pt in clamped:
+        if not deduped or pt[0] > deduped[-1][0]:
+            deduped.append(pt)
+    return tuple(deduped)
+
+
+def _eval_piecewise_linear(
+    knots: tuple[tuple[Fraction, Fraction], ...],
+    floor_price: Fraction,
+    d: Fraction,
+) -> Fraction:
+    if d <= knots[0][0]:
+        return knots[0][1]
+    for idx in range(len(knots) - 1):
+        xa, ya = knots[idx]
+        xb, yb = knots[idx + 1]
+        if xa <= d <= xb:
+            if xb == xa:
+                return ya
+            t = (d - xa) / (xb - xa)
+            return ya + (yb - ya) * t
+    return floor_price
+
+
+def _integrate_piecewise_linear(
+    knots: tuple[tuple[Fraction, Fraction], ...],
+    floor_price: Fraction,
+    d_low: Fraction,
+    d_high: Fraction,
+) -> Fraction:
+    """精確計算分段折線在 [d_low, d_high] 上的梯形積分面積。"""
+    if d_high <= d_low:
+        return Fraction(0)
+
+    area = Fraction(0)
+    half = Fraction(1, 2)
+
+    for idx in range(len(knots) - 1):
+        xa, ya = knots[idx]
+        xb, yb = knots[idx + 1]
+        seg_l = max(xa, d_low)
+        seg_r = min(xb, d_high)
+        if seg_r > seg_l:
+            pl = ya + (yb - ya) * (seg_l - xa) / (xb - xa)
+            pr = ya + (yb - ya) * (seg_r - xa) / (xb - xa)
+            area += (pl + pr) * half * (seg_r - seg_l)
+
+    last_x = knots[-1][0]
+    if d_high > last_x:
+        tail_l = max(last_x, d_low)
+        area += floor_price * (d_high - tail_l)
+
+    return area
+
+
+class FiveBandPriceModel:
+    """五段式折線價格模型（0–4 燈號、特產高庫存側加寬、對稱彈性、精確梯形積分）。"""
+
+    def __init__(self, profiles: dict[str, GoodPriceProfile]) -> None:
+        self._profiles: dict[str, GoodPriceProfile] = dict(profiles)
+
+    def _get_profile(self, good_id: str) -> GoodPriceProfile:
+        if good_id not in self._profiles:
+            raise KeyError(f"Unknown good price profile: {good_id!r}")
+        return self._profiles[good_id]
+
+    def band_at(
+        self,
+        good_id: str,
+        stock: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> PriceBand:
+        if stock.raw < 0:
+            raise ValueError(f"stock cannot be negative, got raw={stock.raw}")
+        if daily_consumption < 0:
+            raise ValueError(
+                f"daily_consumption cannot be negative, got {daily_consumption}"
+            )
+        profile = self._get_profile(good_id)
+        if daily_consumption == 0:
+            return PriceBand.BAND_4_GLUT
+
+        d = stock.to_fraction() / daily_consumption
+        d1 = profile.band0_width_days
+        d2_low = d1 + profile.band1_width_days
+        band2_width = (
+            profile.band2_base_width_days * profile.specialty_band2_multiplier
+            if is_specialty
+            else profile.band2_base_width_days
+        )
+        d2_high = d2_low + band2_width
+        d3 = d2_high + profile.band1_width_days
+
+        if d < d1:
+            return PriceBand.BAND_0_CRITICAL
+        if d < d2_low:
+            return PriceBand.BAND_1_SHORTAGE
+        if d <= d2_high:
+            return PriceBand.BAND_2_EQUILIBRIUM
+        if d <= d3:
+            return PriceBand.BAND_3_SURPLUS
+        return PriceBand.BAND_4_GLUT
+
+    def price_at(
+        self,
+        good_id: str,
+        stock: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> Fraction:
+        if stock.raw < 0:
+            raise ValueError(f"stock cannot be negative, got raw={stock.raw}")
+        if daily_consumption < 0:
+            raise ValueError(
+                f"daily_consumption cannot be negative, got {daily_consumption}"
+            )
+        profile = self._get_profile(good_id)
+        # §5.2：消耗量為 0 時可支撐天數視為無限大，價格等於價格下限
+        if daily_consumption == 0:
+            return profile.price_floor
+
+        d = stock.to_fraction() / daily_consumption
+        knots = _build_clamped_knots(profile, is_specialty=is_specialty)
+        return _eval_piecewise_linear(knots, profile.price_floor, d)
+
+    def trade_value(
+        self,
+        good_id: str,
+        stock_before: Quantity,
+        stock_after: Quantity,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> Fraction:
+        if stock_before.raw < 0 or stock_after.raw < 0:
+            raise ValueError("stock_before and stock_after must be >= 0")
+        if stock_before.scale != stock_after.scale:
+            raise ValueError("stock_before and stock_after scale mismatch")
+        if daily_consumption < 0:
+            raise ValueError(
+                f"daily_consumption cannot be negative, got {daily_consumption}"
+            )
+
+        profile = self._get_profile(good_id)
+        q_low = min(stock_before.to_fraction(), stock_after.to_fraction())
+        q_high = max(stock_before.to_fraction(), stock_after.to_fraction())
+        if q_high == q_low:
+            return Fraction(0)
+
+        # §5.2：消耗量為 0 時價格恆等於地板價，面積 = 地板價 × 交易量
+        if daily_consumption == 0:
+            return profile.price_floor * (q_high - q_low)
+
+        d_low = q_low / daily_consumption
+        d_high = q_high / daily_consumption
+        knots = _build_clamped_knots(profile, is_specialty=is_specialty)
+        d_area = _integrate_piecewise_linear(
+            knots, profile.price_floor, d_low, d_high
+        )
+        return d_area * daily_consumption

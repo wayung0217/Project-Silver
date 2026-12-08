@@ -15,6 +15,16 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
+from silver_sim.market import CityMarket, TradeQuote, TradeReceipt, TradeSide
+from silver_sim.pricing import (
+    DailyConsumptionSnapshot,
+    FiveBandPriceModel,
+    GoodPriceProfile,
+    PriceBand,
+    PriceModel,
+    WorkshopDemandSpec,
+    compute_city_daily_consumption,
+)
 from silver_sim.warehouse import (
     InsufficientStockError,
     InventorySlot,
@@ -27,9 +37,13 @@ from silver_sim.warehouse import (
 __all__ = [
     "AccountId",
     "AccountType",
+    "CityMarket",
     "ConservationReport",
     "ConservationViolationError",
+    "DailyConsumptionSnapshot",
     "ExpenseNature",
+    "FiveBandPriceModel",
+    "GoodPriceProfile",
     "InsufficientFundsError",
     "InsufficientStockError",
     "InvalidMoneyFlowError",
@@ -40,10 +54,17 @@ __all__ = [
     "Money",
     "MoneyFlowCategory",
     "MoneyRounding",
+    "PriceBand",
+    "PriceModel",
     "Quantity",
+    "TradeQuote",
+    "TradeReceipt",
+    "TradeSide",
     "TransferSpec",
     "Warehouse",
     "WarehouseId",
     "WarehouseOwnerType",
     "WarehouseRegistry",
+    "WorkshopDemandSpec",
+    "compute_city_daily_consumption",
 ]

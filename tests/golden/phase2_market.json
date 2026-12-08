@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "phase": 2,
+  "suite": "city_market_trading",
+  "spec_ref": "docs/design/economy_v7.md §2, §4.3, §4.4, §4.6, §5.5",
+  "initial_state": {
+    "money_scale": 100,
+    "qty_scale": 1000,
+    "trade_tax_rate": [2, 100],
+    "daily_consumption": {"rice": [10, 1]},
+    "specialty_goods": [],
+    "accounts": [
+      {"type": "city", "id": "city_a", "initial_raw": 0},
+      {"type": "player", "id": "player_1", "initial_raw": 1000000},
+      {"type": "trader", "id": "trader_1", "initial_raw": 1000000}
+    ],
+    "city_cold_start": [
+      {"good_id": "rice", "qty_raw": 150000, "base_price_raw": 10000}
+    ],
+    "profile": {
+      "good_id": "rice",
+      "base_price": [100, 1],
+      "price_floor": [20, 1],
+      "price_ceiling": [250, 1],
+      "elasticity": [1, 1],
+      "band0_width_days": [3, 1],
+      "band1_width_days": [7, 1],
+      "band2_base_width_days": [10, 1],
+      "specialty_band2_multiplier": [2, 1],
+      "band2_half_swing_ratio": [5, 100],
+      "band1_swing_ratio": [25, 100],
+      "band0_swing_ratio": [60, 100]
+    }
+  },
+  "operations": [
+    {
+      "id": "player_buys_50_into_warehouse",
+      "round": 1,
+      "op": "buy_from_city",
+      "account": ["player", "player_1"],
+      "good_id": "rice",
+      "qty_raw": 50000,
+      "use_player_warehouse": true
+    },
+    {
+      "id": "trader_sells_50_to_city",
+      "round": 1,
+      "op": "sell_to_city",
+      "account": ["trader", "trader_1"],
+      "good_id": "rice",
+      "qty_raw": 50000,
+      "use_player_warehouse": false
+    },
+    {
+      "id": "trader_buy_exceeds_stock_rejected",
+      "round": 1,
+      "op": "buy_from_city",
+      "account": ["trader", "trader_1"],
+      "good_id": "rice",
+      "qty_raw": 151000,
+      "use_player_warehouse": false,
+      "expect_error": "InsufficientStockError"
+    }
+  ],
+  "expected_result": {
+    "final_balances_raw": {
+      "city:city_a": 20500,
+      "mars_pool:MARS_POOL": 0,
+      "player:player_1": 477250,
+      "trader:trader_1": 1502250
+    },
+    "city_rice_slot": {
+      "qty_raw": 150000,
+      "avg_unit_cost": [605, 6]
+    },
+    "player_rice_slot": {
+      "qty_raw": 50000,
+      "avg_unit_cost": [2091, 20]
+    },
+    "conservation": {
+      "wallet_net_raw": 0,
+      "mars_pool_net_raw": 0,
+      "imbalance_raw": 0
+    }
+  }
+}

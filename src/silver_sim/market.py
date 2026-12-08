@@ -1,0 +1,389 @@
+"""城市市場交易櫃檯（拉桿式曲線積分成交、雙向貿易稅與倉庫均價聯動）。
+
+規格依據：
+- docs/design/economy_v7.md §2（市場不為居民保留庫存；玩家可買入存自家倉庫或賣給城市）
+- docs/design/economy_v7.md §4.3（雙向貿易稅、大單整筆計稅、所有捨入向城市有利）
+- docs/design/economy_v7.md §4.4（玩家買入均價含稅；城市倉庫買入均價不含稅）
+- docs/design/economy_v7.md §4.6（城市市場接受所有賣單，不因錢包餘額或庫存量拒絕）
+- docs/design/economy_v7.md §5.2, §5.5（交易期內每日消耗量固定；曲線積分成交）
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from fractions import Fraction
+
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.ledger import (
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    Ledger,
+    MoneyFlowCategory,
+    TransferSpec,
+)
+from silver_sim.pricing import DailyConsumptionSnapshot, PriceBand, PriceModel
+from silver_sim.warehouse import (
+    InsufficientStockError,
+    Warehouse,
+    WarehouseOwnerType,
+)
+
+
+class TradeSide(str, Enum):
+    """交易方向（以交易對手視角命名）。"""
+
+    BUY_FROM_CITY = "buy_from_city"
+    SELL_TO_CITY = "sell_to_city"
+
+
+@dataclass(frozen=True)
+class TradeQuote:
+    """交易試算報價（供介面拉桿即時預覽或實際下單使用）。"""
+
+    side: TradeSide
+    good_id: str
+    quantity: Quantity
+    raw_integral_value: Fraction
+    trade_amount: Money
+    tax_amount: Money
+    counterparty_net_cash_delta: Money
+    stock_before: Quantity
+    stock_after: Quantity
+    price_before: Fraction
+    price_after: Fraction
+    band_before: PriceBand
+    band_after: PriceBand
+
+
+@dataclass(frozen=True)
+class TradeReceipt:
+    """已完成並入帳之市場交易憑證。"""
+
+    round_index: int
+    counterparty: AccountId
+    quote: TradeQuote
+
+
+class CityMarket:
+    """單一城市之市場交易核心。"""
+
+    def __init__(
+        self,
+        *,
+        city_id: str,
+        city_account: AccountId,
+        city_warehouse: Warehouse,
+        ledger: Ledger,
+        price_model: PriceModel,
+        trade_tax_rate: Fraction,
+        daily_consumption: DailyConsumptionSnapshot,
+        specialty_goods: frozenset[str] = frozenset(),
+    ) -> None:
+        if not city_id:
+            raise ValueError("city_id must be non-empty")
+        if city_account.account_type is not AccountType.CITY:
+            raise ValueError("city_account must have AccountType.CITY")
+        if city_warehouse.warehouse_id.owner_type is not WarehouseOwnerType.CITY:
+            raise ValueError("city_warehouse must have WarehouseOwnerType.CITY")
+        if city_warehouse.money_scale != ledger.money_scale:
+            raise ValueError("city_warehouse.money_scale != ledger.money_scale")
+        if trade_tax_rate < 0:
+            raise ValueError(f"trade_tax_rate must be >= 0, got {trade_tax_rate}")
+
+        self._city_id = city_id
+        self._city_account = city_account
+        self._city_warehouse = city_warehouse
+        self._ledger = ledger
+        self._price_model = price_model
+        self._trade_tax_rate = trade_tax_rate
+        self._daily_consumption = daily_consumption
+        self._specialty_goods = specialty_goods
+
+    @property
+    def city_id(self) -> str:
+        return self._city_id
+
+    @property
+    def trade_tax_rate(self) -> Fraction:
+        return self._trade_tax_rate
+
+    @property
+    def daily_consumption(self) -> DailyConsumptionSnapshot:
+        return self._daily_consumption
+
+    def is_specialty(self, good_id: str) -> bool:
+        return good_id in self._specialty_goods
+
+    def update_daily_consumption(
+        self, new_snapshot: DailyConsumptionSnapshot
+    ) -> None:
+        """僅於每日結算結束後更新每日消耗量，作為下一交易期的基準（§5.2, §5.5）。"""
+        self._daily_consumption = new_snapshot
+
+    def max_buyable_quantity(self, good_id: str) -> Quantity:
+        """市場不為居民保留庫存，買入拉桿上限即城市倉庫現有庫存（§2）。"""
+        return self._city_warehouse.quantity_of(good_id)
+
+    def current_price(self, good_id: str) -> Fraction:
+        return self._price_model.price_at(
+            good_id,
+            self._city_warehouse.quantity_of(good_id),
+            self._daily_consumption.consumption_of(good_id),
+            is_specialty=self.is_specialty(good_id),
+        )
+
+    def current_band(self, good_id: str) -> PriceBand:
+        return self._price_model.band_at(
+            good_id,
+            self._city_warehouse.quantity_of(good_id),
+            self._daily_consumption.consumption_of(good_id),
+            is_specialty=self.is_specialty(good_id),
+        )
+
+    def _validate_counterparty(self, account_id: AccountId) -> None:
+        if account_id.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            raise ValueError(
+                f"Market counterparty must be PLAYER or TRADER, "
+                f"got {account_id.account_type.value}"
+            )
+
+    def _validate_quantity(self, quantity: Quantity) -> None:
+        if quantity.scale != self._city_warehouse.qty_scale:
+            raise ValueError(
+                f"Quantity scale {quantity.scale} != city_warehouse scale "
+                f"{self._city_warehouse.qty_scale}"
+            )
+        if quantity.raw <= 0:
+            raise ValueError(f"Trade quantity must be > 0, got raw={quantity.raw}")
+
+    def quote_buy(self, good_id: str, quantity: Quantity) -> TradeQuote:
+        """試算交易對手向城市買貨之成交額、貿易稅與交易前後價格。"""
+        self._validate_quantity(quantity)
+        stock_before = self._city_warehouse.quantity_of(good_id)
+        if quantity > stock_before:
+            raise InsufficientStockError(
+                f"City {self._city_id!r} has insufficient stock of {good_id!r}: "
+                f"available_raw={stock_before.raw}, requested_raw={quantity.raw}"
+            )
+        stock_after = stock_before - quantity
+        consumption = self._daily_consumption.consumption_of(good_id)
+        specialty = self.is_specialty(good_id)
+
+        price_before = self._price_model.price_at(
+            good_id, stock_before, consumption, is_specialty=specialty
+        )
+        price_after = self._price_model.price_at(
+            good_id, stock_after, consumption, is_specialty=specialty
+        )
+        band_before = self._price_model.band_at(
+            good_id, stock_before, consumption, is_specialty=specialty
+        )
+        band_after = self._price_model.band_at(
+            good_id, stock_after, consumption, is_specialty=specialty
+        )
+        raw_area = self._price_model.trade_value(
+            good_id, stock_before, stock_after, consumption, is_specialty=specialty
+        )
+
+        # §4.3：城市收貨款與貿易稅一律向上捨入；大單整筆計稅一次
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        tax_amount = trade_amount.apply_rate(
+            self._trade_tax_rate,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        net_delta = -(trade_amount + tax_amount)
+
+        return TradeQuote(
+            side=TradeSide.BUY_FROM_CITY,
+            good_id=good_id,
+            quantity=quantity,
+            raw_integral_value=raw_area,
+            trade_amount=trade_amount,
+            tax_amount=tax_amount,
+            counterparty_net_cash_delta=net_delta,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            price_before=price_before,
+            price_after=price_after,
+            band_before=band_before,
+            band_after=band_after,
+        )
+
+    def quote_sell(self, good_id: str, quantity: Quantity) -> TradeQuote:
+        """試算交易對手賣貨給城市之成交額、貿易稅與交易前後價格（城市永遠收購）。"""
+        self._validate_quantity(quantity)
+        stock_before = self._city_warehouse.quantity_of(good_id)
+        stock_after = stock_before + quantity
+        consumption = self._daily_consumption.consumption_of(good_id)
+        specialty = self.is_specialty(good_id)
+
+        price_before = self._price_model.price_at(
+            good_id, stock_before, consumption, is_specialty=specialty
+        )
+        price_after = self._price_model.price_at(
+            good_id, stock_after, consumption, is_specialty=specialty
+        )
+        band_before = self._price_model.band_at(
+            good_id, stock_before, consumption, is_specialty=specialty
+        )
+        band_after = self._price_model.band_at(
+            good_id, stock_after, consumption, is_specialty=specialty
+        )
+        raw_area = self._price_model.trade_value(
+            good_id, stock_before, stock_after, consumption, is_specialty=specialty
+        )
+
+        # §4.3：城市付貨款向下捨入；城市收貿易稅向上捨入；大單整筆計稅一次
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_PAYS,
+        )
+        tax_amount = trade_amount.apply_rate(
+            self._trade_tax_rate,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        net_delta = trade_amount - tax_amount
+
+        return TradeQuote(
+            side=TradeSide.SELL_TO_CITY,
+            good_id=good_id,
+            quantity=quantity,
+            raw_integral_value=raw_area,
+            trade_amount=trade_amount,
+            tax_amount=tax_amount,
+            counterparty_net_cash_delta=net_delta,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            price_before=price_before,
+            price_after=price_after,
+            band_before=band_before,
+            band_after=band_after,
+        )
+
+    def buy_from_city(
+        self,
+        *,
+        round_index: int,
+        buyer_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        buyer_warehouse: Warehouse | None = None,
+    ) -> TradeReceipt:
+        """執行交易對手向城市買貨，並自動驗證金錢守恆。"""
+        self._validate_counterparty(buyer_account)
+        quote = self.quote_buy(good_id, quantity)
+
+        specs: list[TransferSpec] = []
+        if quote.trade_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=buyer_account,
+                    to_account=self._city_account,
+                    amount=quote.trade_amount,
+                    nature=ExpenseNature.ACTIVE,
+                    memo=f"buy:{good_id}",
+                )
+            )
+        if quote.tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=buyer_account,
+                    to_account=self._city_account,
+                    amount=quote.tax_amount,
+                    nature=ExpenseNature.ACTIVE,
+                    memo=f"buy_tax:{good_id}",
+                )
+            )
+
+        # 原子扣款（若買方餘額不足付貨款＋稅，整筆拒絕，倉庫不動）
+        self._ledger.transfer_atomic(round_index, tuple(specs))
+
+        # 城市倉庫出貨（不改剩餘庫存均價）
+        self._city_warehouse.withdraw(good_id, quantity)
+
+        # §4.4：若玩家買入存入自家倉庫，入庫成本含 2% 貿易稅
+        if buyer_warehouse is not None:
+            total_buyer_cost = quote.trade_amount + quote.tax_amount
+            buyer_warehouse.deposit_with_total_cost(
+                good_id, quantity, total_buyer_cost
+            )
+
+        self._ledger.verify_conservation()
+        return TradeReceipt(
+            round_index=round_index,
+            counterparty=buyer_account,
+            quote=quote,
+        )
+
+    def sell_to_city(
+        self,
+        *,
+        round_index: int,
+        seller_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        seller_warehouse: Warehouse | None = None,
+    ) -> TradeReceipt:
+        """執行交易對手賣貨給城市（城市接受所有賣單），並自動驗證金錢守恆。"""
+        self._validate_counterparty(seller_account)
+        if seller_warehouse is not None:
+            available = seller_warehouse.quantity_of(good_id)
+            if quantity > available:
+                raise InsufficientStockError(
+                    f"Seller warehouse {seller_warehouse.warehouse_id} has "
+                    f"insufficient stock of {good_id!r}: "
+                    f"available_raw={available.raw}, requested_raw={quantity.raw}"
+                )
+
+        quote = self.quote_sell(good_id, quantity)
+
+        # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與 2% 貿易稅（對手 -> 城市）
+        specs: list[TransferSpec] = []
+        if quote.trade_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=self._city_account,
+                    to_account=seller_account,
+                    amount=quote.trade_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"sell:{good_id}",
+                )
+            )
+        if quote.tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=seller_account,
+                    to_account=self._city_account,
+                    amount=quote.tax_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"sell_tax:{good_id}",
+                )
+            )
+
+        self._ledger.transfer_atomic(round_index, tuple(specs))
+
+        if seller_warehouse is not None:
+            seller_warehouse.withdraw(good_id, quantity)
+
+        # §4.4：城市本身不付稅，城市倉庫入庫成本僅計成交額（不含稅）
+        self._city_warehouse.deposit_with_total_cost(
+            good_id, quantity, quote.trade_amount
+        )
+
+        self._ledger.verify_conservation()
+        return TradeReceipt(
+            round_index=round_index,
+            counterparty=seller_account,
+            quote=quote,
+        )
