@@ -77,7 +77,10 @@
     "in_transit_cargo_discount_ratio": "0.85",
     "planned_return_reservation_ratio": "0.85",
     "home_port_return_priority_multiplier": "2.0",
-    "home_port_max_away_hops": 2
+    "home_port_max_away_hops": 2,
+    "allow_reposition_piggyback_cargo": true,
+    "empty_reposition_vs_local_min_ratio": "1.35",
+    "reposition_origin_reservation_ratio": "0.85"
   },
   "workshop_standards": {
     "max_workers_by_tier": {
@@ -224,10 +227,10 @@
       "source": "docs/design/economy_v8.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支、停泊計分與母港往返／防撞單／防扎堆",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支、停泊計分與母港往返／順路載貨／安全倍率／產地避撞／防扎堆",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3A-3 修訂擬納入 economy_v9.md）"
+      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3A-3／L3A-4 修訂擬納入 economy_v9.md）"
     },
     "trader_ai.include_port_stay_in_score": {
       "purpose": "評估每小時預期淨利時是否將靠港裝卸停泊時間計入分母",
@@ -264,6 +267,24 @@
       "unit": "站數",
       "status": "待定",
       "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.allow_reposition_piggyback_cargo": {
+      "purpose": "決定 7B 兩段式調度先開往產地 X 時，若當前港 A->X 本身即具達標獲利貨物是否順路載貨前往",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "L3A-4 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.empty_reposition_vs_local_min_ratio": {
+      "purpose": "當地已有可賺錢直發航線時，放生本地貨改採 7B 空船兩段調度所需之最低預期時薪領先倍率（>= 1）",
+      "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "L3A-4 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.reposition_origin_reservation_ratio": {
+      "purpose": "他船已決定前往產地 X 拉貨賣向 Y 時，於 X 港採購預扣與 Y 港到貨預扣之保留比例（防自由散商搶同一產地導致連環空船）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "L3A-4 修訂（擬納入 economy_v9.md §7.3）"
     },
     "workshop_standards.max_workers_by_tier": {
       "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限",

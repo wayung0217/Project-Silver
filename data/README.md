@@ -29,7 +29,7 @@
 3. **「標準化小棟工坊」與「混合船隊（歸屬港 vs 自由散商）」約定**：
    - 工坊一律為獨立小棟建築，依產品層級統一每棟 `max_workers` 上限：`T1 = 30`、`T2 = 15`、`T3 = 10`（設定於 `economy_rules.json` 的 `workshop_standards.max_workers_by_tier`）。
    - `traders[].fleets[].bound_to_home_port` 為布林旗標：`true` 表示城市歸屬商隊（`home_port_id` 同時作為起點港與歸屬母港，會在保證不虧本前提下優先補母港缺口與賺取往返利潤），`false` 表示自由散商（只以 `home_port_id` 作為開局停靠起點港，出航後全海圖自由跑商）。
-   - `economy_rules.json` 的 `trader_ai` 區塊包含 6 項 L3A-3 排程與同城雙船避撞參數：`include_port_stay_in_score`、`compare_empty_reposition_against_local`、`in_transit_cargo_discount_ratio`、`planned_return_reservation_ratio`、`home_port_return_priority_multiplier`、`home_port_max_away_hops`。
+   - `economy_rules.json` 的 `trader_ai` 區塊包含 L3A-3／L3A-4 排程與避撞參數：`include_port_stay_in_score`、`compare_empty_reposition_against_local`、`in_transit_cargo_discount_ratio`、`planned_return_reservation_ratio`、`home_port_return_priority_multiplier`、`home_port_max_away_hops`、`allow_reposition_piggyback_cargo`、`empty_reposition_vs_local_min_ratio`、`reposition_origin_reservation_ratio`。
 4. **「待定」數值標註**：
    - `data/` 目錄下目前主要數值標記為 `L3A-3 初版平衡` 或 `待定`，供 L3A 靜態幼苗平衡與 L3B 動態擴建階段驗證後再正式定版。
 

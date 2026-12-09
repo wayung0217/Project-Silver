@@ -77,6 +77,9 @@ class TraderAIConfig:
     planned_return_reservation_ratio: Fraction = Fraction(0)
     home_port_return_priority_multiplier: Fraction = Fraction(1)
     home_port_max_away_hops: int = 0
+    allow_reposition_piggyback_cargo: bool = False
+    empty_reposition_vs_local_min_ratio: Fraction = Fraction(1)
+    reposition_origin_reservation_ratio: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -142,6 +145,19 @@ class TraderAIConfig:
                 f"home_port_max_away_hops must be >= 0, "
                 f"got {self.home_port_max_away_hops}"
             )
+        if self.empty_reposition_vs_local_min_ratio < 1:
+            raise ValueError(
+                f"empty_reposition_vs_local_min_ratio must be >= 1, "
+                f"got {self.empty_reposition_vs_local_min_ratio}"
+            )
+        if (
+            self.reposition_origin_reservation_ratio < 0
+            or self.reposition_origin_reservation_ratio > 1
+        ):
+            raise ValueError(
+                f"reposition_origin_reservation_ratio must be in [0, 1], "
+                f"got {self.reposition_origin_reservation_ratio}"
+            )
 
 
 @dataclass(frozen=True)
@@ -175,6 +191,10 @@ class FleetAITelemetry:
     goods_sold_qty_raw: int
     max_other_fleets_same_dest: int
     departures_with_3plus_en_route: int
+    reposition_piggyback_dispatches: int = 0
+    sum_trade_load_ratio: Fraction = field(default_factory=Fraction)
+    sum_trade_cargo_space: Fraction = field(default_factory=Fraction)
+    chained_empty_repositions: int = 0
 
 
 @dataclass
@@ -193,6 +213,11 @@ class _MutableFleetTelemetry:
     goods_sold_qty_raw: int = 0
     max_other_fleets_same_dest: int = 0
     departures_with_3plus_en_route: int = 0
+    reposition_piggyback_dispatches: int = 0
+    sum_trade_load_ratio: Fraction = field(default_factory=Fraction)
+    sum_trade_cargo_space: Fraction = field(default_factory=Fraction)
+    chained_empty_repositions: int = 0
+    last_dispatch_kind: str = ""
 
     def to_frozen(self) -> FleetAITelemetry:
         return FleetAITelemetry(
@@ -210,6 +235,10 @@ class _MutableFleetTelemetry:
             goods_sold_qty_raw=self.goods_sold_qty_raw,
             max_other_fleets_same_dest=self.max_other_fleets_same_dest,
             departures_with_3plus_en_route=self.departures_with_3plus_en_route,
+            reposition_piggyback_dispatches=self.reposition_piggyback_dispatches,
+            sum_trade_load_ratio=self.sum_trade_load_ratio,
+            sum_trade_cargo_space=self.sum_trade_cargo_space,
+            chained_empty_repositions=self.chained_empty_repositions,
         )
 
 
@@ -1784,11 +1813,14 @@ def _build_projected_intel_maps(
     exclude_fleet_id: str,
     config: TraderAIConfig,
     planned_returns: Mapping[str, tuple[str, str, dict[str, Quantity]]],
+    planned_reposition_buys: Mapping[str, tuple[str, str, dict[str, Quantity]]]
+    | None = None,
 ) -> tuple[dict[str, CityMarketIntel], dict[str, CityMarketIntel]]:
     """產生 `(sell_intel_by_city, future_buy_intel_by_city)` 供防扎堆與防同城撞單評估。"""
     in_transit_ratio = config.in_transit_cargo_discount_ratio
     ret_ratio = config.planned_return_reservation_ratio
-    if in_transit_ratio == 0 and ret_ratio == 0:
+    repo_res_ratio = config.reposition_origin_reservation_ratio
+    if in_transit_ratio == 0 and ret_ratio == 0 and repo_res_ratio == 0:
         copied = dict(raw_intel)
         return (copied, dict(raw_intel))
 
@@ -1839,6 +1871,33 @@ def _build_projected_intel_maps(
                         buy_map = future_buy_deltas.setdefault(ret_dest_id, {})
                         buy_map[gid] = buy_map.get(gid, 0) - res_raw
 
+        if (
+            repo_res_ratio > 0
+            and planned_reposition_buys is not None
+            and other.fleet_id in planned_reposition_buys
+        ):
+            repo_sell_id, repo_buy_id, repo_qtys = planned_reposition_buys[
+                other.fleet_id
+            ]
+            active_for_repo = (
+                other.status is FleetStatus.SAILING
+                and other.voyage is not None
+                and other.voyage.route.destination_port_id == repo_buy_id
+            ) or (
+                other.status is FleetStatus.DOCKED
+                and other.current_port_id == repo_buy_id
+            )
+            if active_for_repo:
+                for gid, q_repo in repo_qtys.items():
+                    res_raw = _floor_fraction_to_int(
+                        Fraction(q_repo.raw, 1) * repo_res_ratio
+                    )
+                    if res_raw > 0:
+                        sell_map = sell_deltas.setdefault(repo_sell_id, {})
+                        sell_map[gid] = sell_map.get(gid, 0) + res_raw
+                        buy_map = future_buy_deltas.setdefault(repo_buy_id, {})
+                        buy_map[gid] = buy_map.get(gid, 0) - res_raw
+
     sell_intel: dict[str, CityMarketIntel] = {}
     future_buy_intel: dict[str, CityMarketIntel] = {}
     for cid, intel in raw_intel.items():
@@ -1873,6 +1932,9 @@ class TrampTraderAI:
         self._initial_start_tick: dict[str, int] = {}
         self._away_hops: dict[str, int] = {}
         self._planned_returns: dict[str, tuple[str, str, dict[str, Quantity]]] = {}
+        self._planned_reposition_buys: dict[
+            str, tuple[str, str, dict[str, Quantity]]
+        ] = {}
         self._fleet_stats: dict[str, _MutableFleetTelemetry] = {}
 
         self._decision_evaluations = 0
@@ -1927,6 +1989,9 @@ class TrampTraderAI:
             or self._config.compare_empty_reposition_against_local
             or self._config.in_transit_cargo_discount_ratio > 0
             or self._config.planned_return_reservation_ratio > 0
+            or self._config.allow_reposition_piggyback_cargo
+            or self._config.empty_reposition_vs_local_min_ratio > 1
+            or self._config.reposition_origin_reservation_ratio > 0
         )
 
     def _score_stay_ticks(self, world: MultiCityWorld) -> int:
@@ -1944,6 +2009,7 @@ class TrampTraderAI:
         destination_port_id: str,
         current_tick: int,
         dispatch_kind: str,
+        is_reposition_piggyback: bool = False,
     ) -> None:
         fid = fleet.fleet_id
         stats = self._get_fleet_stats(fleet)
@@ -1960,6 +2026,12 @@ class TrampTraderAI:
             and other.voyage is not None
             and other.voyage.route.destination_port_id == destination_port_id
         )
+        if (
+            stats.last_dispatch_kind == "reposition"
+            and dispatch_kind == "reposition"
+        ):
+            stats.chained_empty_repositions += 1
+        stats.last_dispatch_kind = dispatch_kind
         stats.total_departures += 1
         stats.sum_departure_load_ratio += load_ratio
         if others > stats.max_other_fleets_same_dest:
@@ -1971,6 +2043,10 @@ class TrampTraderAI:
         if dispatch_kind == "trade":
             self._trade_dispatches += 1
             stats.trade_dispatches += 1
+            stats.sum_trade_load_ratio += load_ratio
+            stats.sum_trade_cargo_space += used_space
+            if is_reposition_piggyback:
+                stats.reposition_piggyback_dispatches += 1
         elif dispatch_kind == "reposition":
             self._reposition_dispatches += 1
             stats.empty_reposition_dispatches += 1
@@ -2388,6 +2464,7 @@ class TrampTraderAI:
         port_id: str,
         current_tick: int,
         plan: PlannedTradeRoute,
+        is_reposition_piggyback: bool = False,
     ) -> bool:
         market = world.get_city(port_id).market
         unlimited_cash = world.ledger.trader_allow_negative_buy
@@ -2466,6 +2543,84 @@ class TrampTraderAI:
             destination_port_id=plan.destination_port_id,
             current_tick=current_tick,
             dispatch_kind="trade",
+            is_reposition_piggyback=is_reposition_piggyback,
+        )
+        return True
+
+    def _execute_reposition_plan(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        current_tick: int,
+        raw_intel: Mapping[str, CityMarketIntel],
+        sell_intel: Mapping[str, CityMarketIntel],
+        repo_res: tuple[str, str, PlannedTradeRoute, Fraction],
+    ) -> bool:
+        """執行 7B 兩段式調度：登記目標產地預約，若首段順路有貨可賺錢則順路載貨前往。"""
+        fid = fleet.fleet_id
+        home_id = fleet.home_port_id
+        x_id, y_id, plan_xy, _ = repo_res
+        if home_id is not None and y_id == home_id and plan_xy.buy_quantities:
+            self._planned_returns[fid] = (
+                home_id,
+                x_id,
+                dict(plan_xy.buy_quantities),
+            )
+        elif (
+            plan_xy.buy_quantities
+            and self._config.reposition_origin_reservation_ratio > 0
+        ):
+            self._planned_reposition_buys[fid] = (
+                y_id,
+                x_id,
+                dict(plan_xy.buy_quantities),
+            )
+
+        if self._config.allow_reposition_piggyback_cargo:
+            try:
+                route_ax = world.sea_chart.shortest_route(port_id, x_id)
+            except RouteNotFoundError:
+                route_ax = None
+            if route_ax is not None:
+                t_ax = compute_voyage_ticks(
+                    route_ax.total_distance_cells,
+                    fleet.speed_cells_per_tick,
+                    min_voyage_ticks=world.config.min_voyage_ticks,
+                )
+                piggyback_plan = plan_trade_route(
+                    origin_intel=raw_intel[port_id],
+                    dest_intel=sell_intel[x_id],
+                    travel_ticks=t_ax,
+                    remaining_cargo_space=fleet.remaining_cargo_space(
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_space=world.config.default_good_cargo_space,
+                    ),
+                    available_cash=world.ledger.balance_of(fleet.owner_account),
+                    unlimited_cash=world.ledger.trader_allow_negative_buy,
+                    per_good_spaces=world.config.per_good_cargo_spaces,
+                    default_good_cargo_space=world.config.default_good_cargo_space,
+                    leftover_goods=None,
+                    config=self._config,
+                    port_min_stay_ticks=self._score_stay_ticks(world),
+                )
+                if piggyback_plan.qualifies and self._execute_outbound_plan(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    current_tick=current_tick,
+                    plan=piggyback_plan,
+                    is_reposition_piggyback=True,
+                ):
+                    return True
+
+        self._depart_fleet_tracked(
+            world=world,
+            fleet=fleet,
+            destination_port_id=x_id,
+            current_tick=current_tick,
+            dispatch_kind="reposition",
         )
         return True
 
@@ -2965,15 +3120,17 @@ class TrampTraderAI:
         raw_intel: Mapping[str, CityMarketIntel],
         allow_reposition: bool,
     ) -> bool:
-        """升級版綜合出發決策（母港往返／防撞單／防扎堆／外港優先返家／空船公平比價）。"""
+        """升級版綜合出發決策（母港往返／防撞單／防扎堆／外港優先返家／空船安全倍率與順路帶貨）。"""
         fid = fleet.fleet_id
         self._planned_returns.pop(fid, None)
+        self._planned_reposition_buys.pop(fid, None)
         sell_intel, future_buy_intel = _build_projected_intel_maps(
             world=world,
             raw_intel=raw_intel,
             exclude_fleet_id=fid,
             config=self._config,
             planned_returns=self._planned_returns,
+            planned_reposition_buys=self._planned_reposition_buys,
         )
 
         home_id = fleet.home_port_id
@@ -3001,21 +3158,15 @@ class TrampTraderAI:
                     apply_home_priority=True,
                 )
                 if repo is not None:
-                    x_id, y_id, plan_xy, _ = repo
-                    if y_id == home_id and plan_xy.buy_quantities:
-                        self._planned_returns[fid] = (
-                            home_id,
-                            x_id,
-                            dict(plan_xy.buy_quantities),
-                        )
-                    self._depart_fleet_tracked(
+                    return self._execute_reposition_plan(
                         world=world,
                         fleet=fleet,
-                        destination_port_id=x_id,
+                        port_id=port_id,
                         current_tick=current_tick,
-                        dispatch_kind="reposition",
+                        raw_intel=raw_intel,
+                        sell_intel=sell_intel,
+                        repo_res=repo,
                     )
-                    return True
             return False
 
         # 2. 母港歸屬商隊停在外港且已達最大離家站數：優先直接返家或兩段賺錢返家
@@ -3073,7 +3224,7 @@ class TrampTraderAI:
                 ):
                     return True
 
-        # 3. 外港或自由海商一般比較（含空船公平比價）
+        # 3. 外港或自由海商一般比較（含空船安全倍率比價＋順路帶貨＋產地避撞）
         local_res = self._find_best_outbound_plan_with_rank(
             world=world,
             fleet=fleet,
@@ -3102,24 +3253,24 @@ class TrampTraderAI:
             else None
         )
 
+        min_ratio = (
+            self._config.empty_reposition_vs_local_min_ratio
+            if best_local_plan is not None
+            else Fraction(1)
+        )
         if repo_res is not None and (
-            best_local_plan is None or repo_res[3] > best_local_rank
+            best_local_plan is None
+            or repo_res[3] > best_local_rank * min_ratio
         ):
-            x_id, y_id, plan_xy, _ = repo_res
-            if home_id is not None and y_id == home_id and plan_xy.buy_quantities:
-                self._planned_returns[fid] = (
-                    home_id,
-                    x_id,
-                    dict(plan_xy.buy_quantities),
-                )
-            self._depart_fleet_tracked(
+            return self._execute_reposition_plan(
                 world=world,
                 fleet=fleet,
-                destination_port_id=x_id,
+                port_id=port_id,
                 current_tick=current_tick,
-                dispatch_kind="reposition",
+                raw_intel=raw_intel,
+                sell_intel=sell_intel,
+                repo_res=repo_res,
             )
-            return True
 
         if best_local_plan is not None and self._execute_outbound_plan(
             world=world,
@@ -3248,6 +3399,7 @@ class TrampTraderAI:
             return False
 
         self._planned_returns.pop(fleet.fleet_id, None)
+        self._planned_reposition_buys.pop(fleet.fleet_id, None)
         self._forced_liquidation_goods[fleet.fleet_id] = set(
             off_port_local_nets.keys()
         )
@@ -3301,6 +3453,9 @@ class TrampTraderAI:
             planned_ret = self._planned_returns.get(fid)
             if planned_ret is not None and port_id != planned_ret[1]:
                 self._planned_returns.pop(fid, None)
+            planned_repo = self._planned_reposition_buys.get(fid)
+            if planned_repo is not None and port_id != planned_repo[1]:
+                self._planned_reposition_buys.pop(fid, None)
 
             forced_set = self._forced_liquidation_goods.pop(fid, set())
             for gid in sorted(forced_set):

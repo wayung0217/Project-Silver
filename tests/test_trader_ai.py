@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pytest
+
 from silver_sim.fixed_point import Money, Quantity
 from silver_sim.fleet import (
     CargoLotAge,
@@ -2592,6 +2594,663 @@ def test_in_transit_cargo_discount_ratio_reduces_herding() -> None:
 
     assert _second_fleet_dest(Fraction(0, 1)) == "port_b"
     assert _second_fleet_dest(Fraction(85, 100)) == "port_c"
+
+
+def test_reposition_piggyback_cargo_loads_profitable_first_leg_instead_of_empty() -> None:
+    """7B 決定經 X 搶佔高利航線時，若首段 A->X 本身即有達標獲利貨物，啟用順路帶貨應改載出發而非放空。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_x", SeaNodeType.PORT),
+            SeaNode("port_y", SeaNodeType.PORT),
+        ),
+        lanes=(
+            *SeaChart.bidirectional_lane("port_a", "port_x", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_x", "port_y", Fraction(2, 1)),
+        ),
+    )
+    model = FiveBandPriceModel(
+        {
+            "grain": _profile(10, Fraction(1, 4)),
+            "silk": _profile(100, Fraction(1, 4)),
+        }
+    )
+    ship_spec = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+
+    def _run_case(allow_piggyback: bool) -> tuple[int, int, int, int, int]:
+        ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        trader = AccountId(AccountType.TRADER, "trader_1")
+        ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+        ledger.register_account(trader, Money.from_whole(50000, TEST_MONEY_SCALE))
+        cities = {
+            "port_a": _build_city(
+                city_id="port_a",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=_city_sim_config(
+                    per_capita_poor={
+                        "grain": Fraction(1, 1),
+                        "silk": Fraction(1, 10),
+                    },
+                    shortage_penalties_poor={"grain": Fraction(10, 1)},
+                ),
+                price_model=model,
+                tracked_goods=("grain", "silk"),
+                specialty_goods=frozenset({"grain"}),
+                initial_stocks_whole={"grain": 400, "silk": 0},
+                poor_pop=10,
+            ),
+            "port_x": _build_city(
+                city_id="port_x",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=_city_sim_config(
+                    per_capita_poor={
+                        "grain": Fraction(2, 1),
+                        "silk": Fraction(1, 10),
+                    },
+                    shortage_penalties_poor={"grain": Fraction(10, 1)},
+                ),
+                price_model=model,
+                tracked_goods=("grain", "silk"),
+                specialty_goods=frozenset({"silk"}),
+                initial_stocks_whole={"grain": 0, "silk": 500},
+                poor_pop=10,
+            ),
+            "port_y": _build_city(
+                city_id="port_y",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=_city_sim_config(
+                    per_capita_poor={
+                        "grain": Fraction(2, 1),
+                        "silk": Fraction(2, 1),
+                    },
+                    shortage_penalties_poor={"grain": Fraction(10, 1)},
+                ),
+                price_model=model,
+                tracked_goods=("grain", "silk"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 400, "silk": 0},
+                poor_pop=20,
+            ),
+        }
+        fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        fleet = fleets.create_fleet(
+            "f_piggy",
+            owner_account=trader,
+            port_id="port_a",
+            ships=(Ship("s1", ship_spec),),
+            sea_chart=chart,
+        )
+        ai = TrampTraderAI(
+            config=TraderAIConfig(
+                min_dispatch_profit=Fraction(10, 1),
+                min_dispatch_roi=Fraction(2, 100),
+                idle_recheck_ticks=6,
+                hop_discount_step=Fraction(5, 100),
+                min_discount_floor_ratio=Fraction(50, 100),
+                max_cargo_hops=3,
+                max_cargo_hold_ticks=336,
+                include_port_stay_in_score=True,
+                compare_empty_reposition_against_local=True,
+                allow_reposition_piggyback_cargo=allow_piggyback,
+                empty_reposition_vs_local_min_ratio=Fraction(1, 1),
+            )
+        )
+        world = MultiCityWorld(
+            config=_world_config(),
+            sea_chart=chart,
+            ledger=ledger,
+            cities=cities,
+            fleet_registry=fleets,
+            trader_ai_handler=ai,
+        )
+        # Tick 1：於 port_a 決策前往 port_x
+        world.advance_tick()
+        assert fleet.status is FleetStatus.SAILING
+        assert fleet.voyage is not None
+        assert fleet.voyage.route.destination_port_id == "port_x"
+        grain_loaded_raw = fleet.cargo_hold.quantity_of("grain").raw
+        snap = ai.fleet_telemetry_snapshot()["f_piggy"]
+
+        # Tick 2：抵 port_x 後卸貨並接續載 silk 往 port_y
+        world.advance_tick()
+        assert fleet.status is FleetStatus.SAILING
+        assert fleet.voyage is not None
+        assert fleet.voyage.route.destination_port_id == "port_y"
+        silk_loaded_raw = fleet.cargo_hold.quantity_of("silk").raw
+        return (
+            grain_loaded_raw,
+            snap.empty_reposition_dispatches,
+            snap.trade_dispatches,
+            snap.reposition_piggyback_dispatches,
+            silk_loaded_raw,
+        )
+
+    no_piggy = _run_case(False)
+    assert no_piggy[0] == 0
+    assert no_piggy[1] == 1
+    assert no_piggy[2] == 0
+    assert no_piggy[3] == 0
+    assert no_piggy[4] > 0
+
+    with_piggy = _run_case(True)
+    assert with_piggy[0] > 0
+    assert with_piggy[1] == 0
+    assert with_piggy[2] == 1
+    assert with_piggy[3] == 1
+    assert with_piggy[4] > 0
+
+
+def test_empty_reposition_vs_local_min_ratio_blocks_marginal_empty_detour() -> None:
+    """驗證 7B 空船對本地貨物之安全領先倍率：僅小幅領先時留載本地貨，若無本地貨仍可空船調度。"""
+    def _invalid_cfg(
+        *,
+        empty_ratio: Fraction = Fraction(1, 1),
+        origin_res_ratio: Fraction = Fraction(0, 1),
+    ) -> TraderAIConfig:
+        return TraderAIConfig(
+            min_dispatch_profit=Fraction(10, 1),
+            min_dispatch_roi=Fraction(2, 100),
+            idle_recheck_ticks=6,
+            hop_discount_step=Fraction(5, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=3,
+            max_cargo_hold_ticks=336,
+            empty_reposition_vs_local_min_ratio=empty_ratio,
+            reposition_origin_reservation_ratio=origin_res_ratio,
+        )
+
+    with pytest.raises(ValueError, match="empty_reposition_vs_local_min_ratio"):
+        _invalid_cfg(empty_ratio=Fraction(99, 100))
+    with pytest.raises(ValueError, match="reposition_origin_reservation_ratio"):
+        _invalid_cfg(origin_res_ratio=Fraction(-1, 10))
+    with pytest.raises(ValueError, match="reposition_origin_reservation_ratio"):
+        _invalid_cfg(origin_res_ratio=Fraction(11, 10))
+
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_b", SeaNodeType.PORT),
+            SeaNode("port_x", SeaNodeType.PORT),
+            SeaNode("port_y", SeaNodeType.PORT),
+        ),
+        lanes=(
+            *SeaChart.bidirectional_lane("port_a", "port_b", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_a", "port_x", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_x", "port_y", Fraction(2, 1)),
+        ),
+    )
+    model = FiveBandPriceModel(
+        {
+            "grain": _profile(10, Fraction(1, 8)),
+            "spice": _profile(22, Fraction(1, 8)),
+        }
+    )
+    ship_spec = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+
+    def _run_dispatch(port_a_grain: int, min_ratio: Fraction) -> tuple[str, int, int]:
+        ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        trader = AccountId(AccountType.TRADER, "trader_1")
+        ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+        ledger.register_account(trader, Money.from_whole(50000, TEST_MONEY_SCALE))
+        cfg_city = _city_sim_config(
+            per_capita_poor={"grain": Fraction(1, 1), "spice": Fraction(1, 1)},
+            shortage_penalties_poor={"grain": Fraction(10, 1)},
+        )
+        cfg_grain_only = _city_sim_config(
+            per_capita_poor={"grain": Fraction(1, 1)},
+            shortage_penalties_poor={"grain": Fraction(10, 1)},
+        )
+        cities = {
+            "port_a": _build_city(
+                city_id="port_a",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_grain_only,
+                price_model=model,
+                tracked_goods=("grain", "spice"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": port_a_grain, "spice": 0},
+                poor_pop=10,
+            ),
+            "port_b": _build_city(
+                city_id="port_b",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_grain_only,
+                price_model=model,
+                tracked_goods=("grain", "spice"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 0, "spice": 0},
+                poor_pop=10,
+            ),
+            "port_x": _build_city(
+                city_id="port_x",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_city,
+                price_model=model,
+                tracked_goods=("grain", "spice"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 500, "spice": 600},
+                poor_pop=10,
+            ),
+            "port_y": _build_city(
+                city_id="port_y",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_city,
+                price_model=model,
+                tracked_goods=("grain", "spice"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 500, "spice": 0},
+                poor_pop=10,
+            ),
+        }
+        fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        fleet = fleets.create_fleet(
+            "f_margin",
+            owner_account=trader,
+            port_id="port_a",
+            ships=(Ship("s1", ship_spec),),
+            sea_chart=chart,
+        )
+        ai = TrampTraderAI(
+            config=TraderAIConfig(
+                min_dispatch_profit=Fraction(10, 1),
+                min_dispatch_roi=Fraction(2, 100),
+                idle_recheck_ticks=6,
+                hop_discount_step=Fraction(5, 100),
+                min_discount_floor_ratio=Fraction(50, 100),
+                max_cargo_hops=3,
+                max_cargo_hold_ticks=336,
+                include_port_stay_in_score=True,
+                compare_empty_reposition_against_local=True,
+                allow_reposition_piggyback_cargo=False,
+                empty_reposition_vs_local_min_ratio=min_ratio,
+            )
+        )
+        world = MultiCityWorld(
+            config=_world_config(),
+            sea_chart=chart,
+            ledger=ledger,
+            cities=cities,
+            fleet_registry=fleets,
+            trader_ai_handler=ai,
+        )
+        world.advance_tick()
+        assert fleet.status is FleetStatus.SAILING
+        assert fleet.voyage is not None
+        snap = ai.fleet_telemetry_snapshot()["f_margin"]
+        return (
+            fleet.voyage.route.destination_port_id,
+            snap.trade_dispatches,
+            snap.empty_reposition_dispatches,
+        )
+
+    # 倍率 1.0：7B 僅約 ~1.1x 時薪領先就放生本地 grain 空船改走 port_x
+    assert _run_dispatch(500, Fraction(1, 1)) == ("port_x", 0, 1)
+    # 倍率 1.35：未達 1.35x 安全領先倍率時，留在本港載 grain 直飛 port_b
+    assert _run_dispatch(500, Fraction(135, 100)) == ("port_b", 1, 0)
+    # 無本地貨物時，倍率 1.35 仍允許照常 7B 空船調度至 port_x
+    assert _run_dispatch(0, Fraction(135, 100)) == ("port_x", 0, 1)
+
+
+def test_reposition_origin_reservation_prevents_two_free_traders_rushing_same_origin() -> None:
+    """兩艘自由散商同泊無貨港時，產地預扣應避免第二艘繼續衝往已被第一艘選中的有限產地。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_start", SeaNodeType.PORT),
+            SeaNode("port_x1", SeaNodeType.PORT),
+            SeaNode("port_x2", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=(
+            *SeaChart.bidirectional_lane("port_start", "port_x1", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_start", "port_x2", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_x1", "port_dest", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_x2", "port_dest", Fraction(2, 1)),
+        ),
+    )
+    model = FiveBandPriceModel(
+        {
+            "good_a": _profile(102, Fraction(2, 1)),
+            "good_b": _profile(100, Fraction(2, 1)),
+        }
+    )
+    ship_spec = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+
+    def _run_free_pair(origin_res_ratio: Fraction) -> tuple[str | None, str | None]:
+        ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        tr1 = AccountId(AccountType.TRADER, "free_1")
+        tr2 = AccountId(AccountType.TRADER, "free_2")
+        ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+        ledger.register_account(tr1, Money.from_whole(50000, TEST_MONEY_SCALE))
+        ledger.register_account(tr2, Money.from_whole(50000, TEST_MONEY_SCALE))
+        cfg_small = _city_sim_config(
+            per_capita_poor={
+                "good_a": Fraction(1, 10),
+                "good_b": Fraction(1, 10),
+            },
+            shortage_penalties_poor={},
+        )
+        cfg_dest = _city_sim_config(
+            per_capita_poor={
+                "good_a": Fraction(1, 1),
+                "good_b": Fraction(1, 1),
+            },
+            shortage_penalties_poor={},
+        )
+        cities = {
+            "port_start": _build_city(
+                city_id="port_start",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_small,
+                price_model=model,
+                tracked_goods=("good_a", "good_b"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"good_a": 0, "good_b": 0},
+                poor_pop=10,
+            ),
+            "port_x1": _build_city(
+                city_id="port_x1",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_small,
+                price_model=model,
+                tracked_goods=("good_a", "good_b"),
+                specialty_goods=frozenset({"good_a"}),
+                initial_stocks_whole={"good_a": 60, "good_b": 0},
+                poor_pop=10,
+            ),
+            "port_x2": _build_city(
+                city_id="port_x2",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_small,
+                price_model=model,
+                tracked_goods=("good_a", "good_b"),
+                specialty_goods=frozenset({"good_b"}),
+                initial_stocks_whole={"good_a": 0, "good_b": 60},
+                poor_pop=10,
+            ),
+            "port_dest": _build_city(
+                city_id="port_dest",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg_dest,
+                price_model=model,
+                tracked_goods=("good_a", "good_b"),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"good_a": 0, "good_b": 0},
+                poor_pop=20,
+            ),
+        }
+        fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        f1 = fleets.create_fleet(
+            "f_free_1",
+            owner_account=tr1,
+            port_id="port_start",
+            ships=(Ship("s1", ship_spec),),
+            sea_chart=chart,
+            home_port_id=None,
+        )
+        f2 = fleets.create_fleet(
+            "f_free_2",
+            owner_account=tr2,
+            port_id="port_start",
+            ships=(Ship("s2", ship_spec),),
+            sea_chart=chart,
+            home_port_id=None,
+        )
+        ai = TrampTraderAI(
+            config=TraderAIConfig(
+                min_dispatch_profit=Fraction(10, 1),
+                min_dispatch_roi=Fraction(2, 100),
+                idle_recheck_ticks=6,
+                hop_discount_step=Fraction(5, 100),
+                min_discount_floor_ratio=Fraction(50, 100),
+                max_cargo_hops=3,
+                max_cargo_hold_ticks=336,
+                include_port_stay_in_score=True,
+                compare_empty_reposition_against_local=True,
+                in_transit_cargo_discount_ratio=Fraction(0, 1),
+                planned_return_reservation_ratio=Fraction(0, 1),
+                allow_reposition_piggyback_cargo=False,
+                reposition_origin_reservation_ratio=origin_res_ratio,
+            )
+        )
+        world = MultiCityWorld(
+            config=_world_config(),
+            sea_chart=chart,
+            ledger=ledger,
+            cities=cities,
+            fleet_registry=fleets,
+            trader_ai_handler=ai,
+        )
+        world.advance_tick()
+        d1 = f1.voyage.route.destination_port_id if f1.voyage is not None else None
+        d2 = f2.voyage.route.destination_port_id if f2.voyage is not None else None
+        return (d1, d2)
+
+    assert _run_free_pair(Fraction(0, 1)) == ("port_x1", "port_x1")
+    assert _run_free_pair(Fraction(85, 100)) == ("port_x1", "port_x2")
+
+
+def test_loaded_only_load_ratio_and_chained_empty_telemetry() -> None:
+    """驗證純帶貨趟滿載率／均載格數與連環空船（empty -> empty）遙測紀錄。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_b", SeaNodeType.PORT),
+            SeaNode("port_c", SeaNodeType.PORT),
+            SeaNode("port_d", SeaNodeType.PORT),
+            SeaNode("port_e", SeaNodeType.PORT),
+        ),
+        lanes=(
+            *SeaChart.bidirectional_lane("port_a", "port_b", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_b", "port_c", Fraction(2, 1)),
+            *SeaChart.bidirectional_lane("port_b", "port_d", Fraction(20, 1)),
+            *SeaChart.bidirectional_lane("port_c", "port_e", Fraction(2, 1)),
+        ),
+    )
+    model = FiveBandPriceModel(
+        {
+            "grain": _profile(10, Fraction(1, 2)),
+            "spice": _profile(500, Fraction(1, 4)),
+        }
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    tr_slow = AccountId(AccountType.TRADER, "trader_slow")
+    tr_fast = AccountId(AccountType.TRADER, "trader_fast")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(tr_slow, Money.from_whole(50000, TEST_MONEY_SCALE))
+    ledger.register_account(tr_fast, Money.from_whole(500000, TEST_MONEY_SCALE))
+
+    cfg_zero = _city_sim_config(per_capita_poor={}, shortage_penalties_poor={})
+    cfg_b_spice = _city_sim_config(
+        per_capita_poor={"spice": Fraction(1, 10)},
+        shortage_penalties_poor={},
+    )
+    cfg_c_grain = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 10)},
+        shortage_penalties_poor={},
+    )
+    cfg_dest_grain = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 2)},
+        shortage_penalties_poor={},
+    )
+    cfg_dest_spice = _city_sim_config(
+        per_capita_poor={"spice": Fraction(1, 2)},
+        shortage_penalties_poor={},
+    )
+    cities = {
+        "port_a": _build_city(
+            city_id="port_a",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_zero,
+            price_model=model,
+            tracked_goods=("grain", "spice"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 0, "spice": 0},
+            poor_pop=0,
+        ),
+        "port_b": _build_city(
+            city_id="port_b",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_b_spice,
+            price_model=model,
+            tracked_goods=("grain", "spice"),
+            specialty_goods=frozenset({"spice"}),
+            initial_stocks_whole={"grain": 0, "spice": 60},
+            poor_pop=10,
+        ),
+        "port_c": _build_city(
+            city_id="port_c",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_c_grain,
+            price_model=model,
+            tracked_goods=("grain", "spice"),
+            specialty_goods=frozenset({"grain"}),
+            initial_stocks_whole={"grain": 40, "spice": 0},
+            poor_pop=10,
+        ),
+        "port_d": _build_city(
+            city_id="port_d",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_dest_spice,
+            price_model=model,
+            tracked_goods=("grain", "spice"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 0, "spice": 0},
+            poor_pop=10,
+        ),
+        "port_e": _build_city(
+            city_id="port_e",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_dest_grain,
+            price_model=model,
+            tracked_goods=("grain", "spice"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 0, "spice": 0},
+            poor_pop=10,
+        ),
+    }
+
+    slow_spec = ShipTypeSpec(
+        ship_type_id="slow_cog",
+        speed_cells_per_tick=Fraction(1, 1),
+        cargo_capacity=Fraction(100, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+    fast_spec = ShipTypeSpec(
+        ship_type_id="fast_clipper",
+        speed_cells_per_tick=Fraction(4, 1),
+        cargo_capacity=Fraction(200, 1),
+        crew_wage_per_day=Fraction(5, 1),
+    )
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    f_slow = fleets.create_fleet(
+        "f_1_slow",
+        owner_account=tr_slow,
+        port_id="port_a",
+        ships=(Ship("s_slow", slow_spec),),
+        sea_chart=chart,
+        home_port_id=None,
+    )
+    fleets.create_fleet(
+        "f_2_fast",
+        owner_account=tr_fast,
+        port_id="port_b",
+        ships=(Ship("s_fast", fast_spec),),
+        sea_chart=chart,
+        home_port_id=None,
+    )
+
+    ai = TrampTraderAI(
+        config=TraderAIConfig(
+            min_dispatch_profit=Fraction(10, 1),
+            min_dispatch_roi=Fraction(2, 100),
+            idle_recheck_ticks=6,
+            hop_discount_step=Fraction(5, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=3,
+            max_cargo_hold_ticks=336,
+            include_port_stay_in_score=True,
+            compare_empty_reposition_against_local=True,
+            in_transit_cargo_discount_ratio=Fraction(1, 1),
+            allow_reposition_piggyback_cargo=False,
+            reposition_origin_reservation_ratio=Fraction(0, 1),
+        )
+    )
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+
+    # Tick 1：f_1_slow 先行自 port_a 空船開往 port_b；隨後同 tick 的 f_2_fast 在 port_b 掃光 spice 赴 port_d
+    world.advance_tick()
+    assert f_slow.voyage is not None
+    assert f_slow.voyage.route.destination_port_id == "port_b"
+
+    # Tick 2~3：f_1_slow 抵 port_b 時已無利可圖，觸發連環空船改往 port_c
+    world.advance_tick()
+    world.advance_tick()
+    assert f_slow.status is FleetStatus.SAILING
+    assert f_slow.voyage is not None
+    assert f_slow.voyage.route.destination_port_id == "port_c"
+
+    # Tick 4~5：f_1_slow 抵 port_c 僅能部分裝載 grain（<= 40/100 格）出發赴 port_e
+    world.advance_tick()
+    world.advance_tick()
+    assert f_slow.status is FleetStatus.SAILING
+    assert f_slow.voyage is not None
+    assert f_slow.voyage.route.destination_port_id == "port_e"
+    loaded_grain = f_slow.cargo_hold.quantity_of("grain").to_fraction()
+    assert Fraction(0, 1) < loaded_grain <= Fraction(40, 1)
+
+    snap = ai.fleet_telemetry_snapshot()["f_1_slow"]
+    assert snap.total_departures == 3
+    assert snap.empty_reposition_dispatches == 2
+    assert snap.chained_empty_repositions == 1
+    assert snap.trade_dispatches == 1
+    assert snap.sum_trade_load_ratio == snap.sum_departure_load_ratio
+    assert snap.sum_trade_cargo_space == loaded_grain
+    assert snap.sum_trade_load_ratio / snap.trade_dispatches > (
+        snap.sum_departure_load_ratio / snap.total_departures
+    )
+
 
 
 

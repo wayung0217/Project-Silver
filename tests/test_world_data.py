@@ -467,3 +467,28 @@ def test_sailor_wage_linkage_and_invalid_crew_bounds_rejected() -> None:
         "sailor_wage_per_day 須 >= 0" in msg
         for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_wage))
     )
+
+
+def test_l3a4_reposition_rules_loaded_and_validated() -> None:
+    bundle = _load_bundle()
+    assert bundle.rules.trader_allow_reposition_piggyback_cargo is True
+    assert bundle.rules.trader_empty_reposition_vs_local_min_ratio == Fraction(135, 100)
+    assert bundle.rules.trader_reposition_origin_reservation_ratio == Fraction(85, 100)
+
+    bad_min_ratio = dataclasses.replace(
+        bundle.rules, trader_empty_reposition_vs_local_min_ratio=Fraction(99, 100)
+    )
+    assert any(
+        "rules.trader_empty_reposition_vs_local_min_ratio 須 >= 1" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_min_ratio))
+    )
+
+    for bad_res_ratio in (Fraction(-1, 10), Fraction(11, 10)):
+        bad_res = dataclasses.replace(
+            bundle.rules, trader_reposition_origin_reservation_ratio=bad_res_ratio
+        )
+        assert any(
+            "rules.trader_reposition_origin_reservation_ratio 須介於 [0, 1]" in msg
+            for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_res))
+        )
+

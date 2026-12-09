@@ -233,6 +233,9 @@ class EconomyRulesData:
     trader_planned_return_reservation_ratio: Fraction
     trader_home_port_return_priority_multiplier: Fraction
     trader_home_port_max_away_hops: int
+    trader_allow_reposition_piggyback_cargo: bool
+    trader_empty_reposition_vs_local_min_ratio: Fraction
+    trader_reposition_origin_reservation_ratio: Fraction
     standard_workshop_max_workers_by_tier: Mapping[int, int]
     default_good_cargo_space: Fraction
     sailor_wage_per_day: Fraction
@@ -678,6 +681,18 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         trader_home_port_max_away_hops=parse_strict_int(
             trader.get("home_port_max_away_hops"),
             field_name="trader_ai.home_port_max_away_hops",
+        ),
+        trader_allow_reposition_piggyback_cargo=parse_strict_bool(
+            trader.get("allow_reposition_piggyback_cargo"),
+            field_name="trader_ai.allow_reposition_piggyback_cargo",
+        ),
+        trader_empty_reposition_vs_local_min_ratio=parse_exact_fraction(
+            trader.get("empty_reposition_vs_local_min_ratio"),
+            field_name="trader_ai.empty_reposition_vs_local_min_ratio",
+        ),
+        trader_reposition_origin_reservation_ratio=parse_exact_fraction(
+            trader.get("reposition_origin_reservation_ratio"),
+            field_name="trader_ai.reposition_origin_reservation_ratio",
         ),
         standard_workshop_max_workers_by_tier=ws_max_by_tier,
         default_good_cargo_space=parse_exact_fraction(
@@ -1285,6 +1300,10 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.trader_home_port_return_priority_multiplier 須 >= 1")
     if rules.trader_home_port_max_away_hops < 0:
         add_issue("rules.trader_home_port_max_away_hops 須 >= 0")
+    if rules.trader_empty_reposition_vs_local_min_ratio < 1:
+        add_issue("rules.trader_empty_reposition_vs_local_min_ratio 須 >= 1")
+    if not (0 <= rules.trader_reposition_origin_reservation_ratio <= 1):
+        add_issue("rules.trader_reposition_origin_reservation_ratio 須介於 [0, 1]")
     for tier in VALID_TIERS:
         if tier not in rules.standard_workshop_max_workers_by_tier:
             add_issue(f"rules.standard_workshop_max_workers_by_tier 缺少層級 {tier}")
@@ -2064,6 +2083,15 @@ def build_world_from_data(
             rules.trader_home_port_return_priority_multiplier
         ),
         home_port_max_away_hops=rules.trader_home_port_max_away_hops,
+        allow_reposition_piggyback_cargo=(
+            rules.trader_allow_reposition_piggyback_cargo
+        ),
+        empty_reposition_vs_local_min_ratio=(
+            rules.trader_empty_reposition_vs_local_min_ratio
+        ),
+        reposition_origin_reservation_ratio=(
+            rules.trader_reposition_origin_reservation_ratio
+        ),
     )
     trader_ai = TrampTraderAI(config=trader_ai_cfg)
 

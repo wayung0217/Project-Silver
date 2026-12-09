@@ -43,17 +43,25 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert len(sub.trader_records) == 22
         assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 19
         assert sum(1 for t in sub.trader_records if not t.bound_to_home_port) == 3
+        assert len(sub.ship_type_load_summaries) == 3
+        assert sum(s.fleet_count for s in sub.ship_type_load_summaries) == 22
         for tr in sub.trader_records:
             assert tr.pnl_reconciliation_diff_raw == 0
             assert (tr.sailing_ticks + tr.port_stay_ticks + tr.idle_ticks) == sub.total_ticks
+            assert tr.reposition_piggyback_dispatches >= 0
+            assert tr.chained_empty_repositions >= 0
+            assert tr.avg_trade_load_ratio_pct >= 0.0
+            assert tr.avg_trade_cargo_space >= 0.0
 
     serialized = json.dumps(asdict(report), ensure_ascii=False)
     assert "guangzhou" in serialized
 
     md = format_markdown_report(report)
+    assert "L3A-4" in md
     assert "水手編制閘口檢核" in md
     assert "16 城期初期末人口與床位總覽表" in md
     assert "全圖 18 種啟用貨物供需與加權均價表" in md
+    assert "各船型滿載率與空船調度拆解表" in md
     assert "22 支商隊逐船盈虧、行為與扎堆遙測報表" in md
     assert "對帳驗證" in md
     assert "香港 (hongkong)" in md
