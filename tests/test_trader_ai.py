@@ -6,6 +6,11 @@ from fractions import Fraction
 
 import pytest
 
+from silver_sim.construction import (
+    ConstructionRulesConfig,
+    ConstructionStatus,
+    HousingZoneQuota,
+)
 from silver_sim.fixed_point import Money, Quantity
 from silver_sim.fleet import (
     CargoLotAge,
@@ -128,6 +133,34 @@ def _city_sim_config(
     )
 
 
+def _test_construction_rules(
+    *,
+    price_multiplier: Fraction,
+    city_safety_reserve_days: Fraction = Fraction(5, 1),
+) -> ConstructionRulesConfig:
+    return ConstructionRulesConfig(
+        city_safety_reserve_days=city_safety_reserve_days,
+        buy_order_price_multiplier=price_multiplier,
+        player_safety_reserve_days=Fraction(0, 1),
+        city_wallet_gate_enabled=False,
+        housing_buy_order_priority_rank=0,
+        workshop_buy_order_priority_rank=1,
+    )
+
+
+def _test_housing_quota() -> HousingZoneQuota:
+    return HousingZoneQuota(
+        inner_core_score=100,
+        city_outer_score=60,
+        suburb_score=40,
+        inner_core_bed_capacity=200,
+        city_outer_bed_capacity=200,
+        initial_inner_used_beds=20,
+        initial_outer_used_beds=0,
+        initial_suburb_used_beds=0,
+    )
+
+
 def _build_city(
     *,
     city_id: str,
@@ -140,6 +173,8 @@ def _build_city(
     initial_stocks_whole: dict[str, int],
     poor_pop: int,
     workshops: tuple[tuple[str, str, int], ...] = (),
+    construction_rules: ConstructionRulesConfig | None = None,
+    housing_zone_quota: HousingZoneQuota | None = None,
 ) -> SingleCitySimulation:
     """建立測試用單城模擬（workshops 元素為 (ws_id, output_good_id, output_whole)）。"""
     c_acct = AccountId(AccountType.CITY, city_id)
@@ -190,6 +225,8 @@ def _build_city(
         city_account=c_acct,
         gov_account=gov,
         city_warehouse=wh,
+        housing_zone_quota=housing_zone_quota,
+        construction_rules=construction_rules,
     )
 
 
@@ -3345,6 +3382,463 @@ def test_realtime_intel_uses_pricing_reference_rate_for_local_production() -> No
     assert quote.trade_amount == Money.from_fraction(
         expected_val, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_RECEIVES
     )
+
+
+def _l3b_two_good_model() -> FiveBandPriceModel:
+    return FiveBandPriceModel(
+        {
+            "grain": _profile(10, Fraction(1, 2)),
+            "timber": _profile(10, Fraction(1, 2)),
+        }
+    )
+
+
+def test_trader_routes_and_delivers_to_zero_consumption_port_buy_order() -> None:
+    """散商應識別僅靠 PortBuyOrder 掛單之 0 日消耗港，出發採購建材並靠港完成交貨撤單。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(4, 1)),
+    )
+    model = _l3b_two_good_model()
+    cfg_origin = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    cfg_dest = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    trader = AccountId(AccountType.TRADER, "trader_builder")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(trader, Money.from_whole(10000, TEST_MONEY_SCALE))
+
+    cities = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_origin,
+            price_model=model,
+            tracked_goods=("grain", "timber"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 100, "timber": 500},
+            poor_pop=10,
+        ),
+        # port_dest 平日完全不消耗 timber，只有施工 PortBuyOrder 收購 15 單位 timber
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_dest,
+            price_model=model,
+            tracked_goods=("grain", "timber"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 100, "timber": 0},
+            poor_pop=10,
+            construction_rules=_test_construction_rules(price_multiplier=Fraction(2, 1)),
+            housing_zone_quota=_test_housing_quota(),
+        ),
+    }
+    dest_city = cities["port_dest"]
+
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    ship_type = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(15, 1),
+        crew_wage_per_day=Fraction(8, 1),
+    )
+    fleets.create_fleet(
+        "fleet_builder",
+        owner_account=trader,
+        port_id="port_origin",
+        ships=(Ship("ship_1", ship_type),),
+        sea_chart=chart,
+    )
+    ai = TrampTraderAI(config=_trader_ai_config())
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+    proj = dest_city.start_housing_construction(
+        owner_account=dest_city.city_account,
+        owner_warehouse=dest_city.city_warehouse,
+        beds=40,
+        required_materials={"timber": Quantity.from_whole(15, TEST_QTY_SCALE)},
+        base_prices={"grain": Fraction(10, 1), "timber": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.zero(TEST_MONEY_SCALE),
+        round_index=0,
+    )
+
+    # Tick 0：出航買 timber；distance=4, speed=2 -> Tick 2 抵達 port_dest 並交貨
+    for _ in range(4):
+        world.advance_tick()
+
+    assert dest_city.buy_order_book.is_empty()
+    assert dest_city.construction_manager is not None
+    assert (
+        dest_city.construction_manager.get_project(proj.project_id).status
+        is ConstructionStatus.BUILDING
+    )
+    assert ai.telemetry.buy_order_deliveries == 1
+    assert ai.fleet_telemetry_snapshot()["fleet_builder"].buy_order_delivered_qty_raw == (
+        Quantity.from_whole(15, TEST_QTY_SCALE).raw
+    )
+    assert ledger.verify_conservation().imbalance.raw == 0
+
+
+def test_trader_arrival_sale_tiebreak_prefers_buy_order_and_splits_higher_market() -> None:
+    """到港賣貨時同價優先填 PortBuyOrder；開放市場嚴格更高時先賣市場至跌到單價再交收購單。"""
+    from silver_sim.fleet import fleet_buy_from_market
+
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(2, 1)),
+    )
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+    cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+
+    # Case A：同價優先（port_dest 市價 = 10，收購單 max_unit_price = 10）
+    ledger_a = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov_a = AccountId(AccountType.GOV, "gov")
+    trader_a = AccountId(AccountType.TRADER, "trader_a")
+    ledger_a.register_account(gov_a, Money.zero(TEST_MONEY_SCALE))
+    ledger_a.register_account(trader_a, Money.from_whole(10000, TEST_MONEY_SCALE))
+    cities_a = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger_a,
+            gov=gov_a,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 500},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger_a,
+            gov=gov_a,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            # daily=10, 非特產 Band 2=[10,20] 中心=15 天 -> stock=150 精準等於市價 10.0
+            initial_stocks_whole={"grain": 150},
+            poor_pop=10,
+            construction_rules=_test_construction_rules(
+                price_multiplier=Fraction(1, 1),
+                city_safety_reserve_days=Fraction(100, 1),
+            ),
+            housing_zone_quota=_test_housing_quota(),
+        ),
+    }
+    dest_a = cities_a["port_dest"]
+    assert dest_a.market.current_price("grain") == Fraction(10, 1)
+    fleets_a = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    ship_type = ShipTypeSpec(
+        ship_type_id="cog",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(20, 1),
+        crew_wage_per_day=Fraction(8, 1),
+    )
+    fl_a = fleets_a.create_fleet(
+        "f_tie",
+        owner_account=trader_a,
+        port_id="port_origin",
+        ships=(Ship("s_tie", ship_type),),
+        sea_chart=chart,
+    )
+    # 讓 f_tie 載便宜穀物（地板 2 元）在 port_dest 靠港
+    fleet_buy_from_market(
+        fleet=fl_a,
+        market=cities_a["port_origin"].market,
+        round_index=0,
+        current_tick=0,
+        good_id="grain",
+        quantity=Quantity.from_whole(10, TEST_QTY_SCALE),
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1, 1),
+    )
+    fleets_a.depart_fleet(
+        fleet_id="f_tie",
+        destination_port_id="port_dest",
+        sea_chart=chart,
+        current_tick=0,
+        port_min_stay_ticks=0,
+        min_voyage_ticks=1,
+    )
+    ai_a = TrampTraderAI(config=_trader_ai_config())
+    world_a = MultiCityWorld(
+        config=_world_config(port_min_stay_ticks=1),
+        sea_chart=chart,
+        ledger=ledger_a,
+        cities=cities_a,
+        fleet_registry=fleets_a,
+        trader_ai_handler=ai_a,
+    )
+    dest_a.start_housing_construction(
+        owner_account=dest_a.city_account,
+        owner_warehouse=dest_a.city_warehouse,
+        beds=40,
+        required_materials={"grain": Quantity.from_whole(5, TEST_QTY_SCALE)},
+        base_prices={"grain": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.zero(TEST_MONEY_SCALE),
+        round_index=0,
+    )
+    world_a.advance_tick()
+    assert fl_a.current_port_id == "port_dest"
+    # 同價下先填滿 5 單位 PortBuyOrder（進入施工消耗不進倉庫），剩下 5 單位再賣給開放市場
+    assert dest_a.buy_order_book.is_empty()
+    assert ai_a.telemetry.buy_order_deliveries == 1
+    assert ai_a.fleet_telemetry_snapshot()["f_tie"].buy_order_delivered_qty_raw == (
+        Quantity.from_whole(5, TEST_QTY_SCALE).raw
+    )
+    assert dest_a.city_warehouse.quantity_of("grain") == Quantity.from_whole(155, TEST_QTY_SCALE)
+
+    # Case B：開放市場嚴格更高（Band 1 8d stock=80 > 10.25 vs 收購單 10 元），先賣 70 市場壓至 10 元後再交 30 給收購單、餘 20 賣市場
+    ledger_b = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov_b = AccountId(AccountType.GOV, "gov")
+    trader_b = AccountId(AccountType.TRADER, "trader_b")
+    ledger_b.register_account(gov_b, Money.zero(TEST_MONEY_SCALE))
+    ledger_b.register_account(trader_b, Money.from_whole(10000, TEST_MONEY_SCALE))
+    cities_b = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger_b,
+            gov=gov_b,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 500},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger_b,
+            gov=gov_b,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 80},
+            poor_pop=10,
+            construction_rules=_test_construction_rules(
+                price_multiplier=Fraction(1, 1),
+                city_safety_reserve_days=Fraction(100, 1),
+            ),
+            housing_zone_quota=_test_housing_quota(),
+        ),
+    }
+    dest_b = cities_b["port_dest"]
+    fleets_b = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    ship_type_big = ShipTypeSpec(
+        ship_type_id="carrack",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(150, 1),
+        crew_wage_per_day=Fraction(8, 1),
+    )
+    fl_b = fleets_b.create_fleet(
+        "f_split",
+        owner_account=trader_b,
+        port_id="port_origin",
+        ships=(Ship("s_split", ship_type_big),),
+        sea_chart=chart,
+    )
+    fleet_buy_from_market(
+        fleet=fl_b,
+        market=cities_b["port_origin"].market,
+        round_index=0,
+        current_tick=0,
+        good_id="grain",
+        quantity=Quantity.from_whole(120, TEST_QTY_SCALE),
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1, 1),
+    )
+    fleets_b.depart_fleet(
+        fleet_id="f_split",
+        destination_port_id="port_dest",
+        sea_chart=chart,
+        current_tick=0,
+        port_min_stay_ticks=0,
+        min_voyage_ticks=1,
+    )
+    ai_b = TrampTraderAI(config=_trader_ai_config())
+    world_b = MultiCityWorld(
+        config=_world_config(port_min_stay_ticks=1),
+        sea_chart=chart,
+        ledger=ledger_b,
+        cities=cities_b,
+        fleet_registry=fleets_b,
+        trader_ai_handler=ai_b,
+    )
+    dest_b.start_housing_construction(
+        owner_account=dest_b.city_account,
+        owner_warehouse=dest_b.city_warehouse,
+        beds=40,
+        required_materials={"grain": Quantity.from_whole(30, TEST_QTY_SCALE)},
+        base_prices={"grain": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.zero(TEST_MONEY_SCALE),
+        round_index=0,
+    )
+    world_b.advance_tick()
+    # 到港賣 120 單位：80->150 賣開放市場 70 單位跌至 10 元，再交 30 單位給收購單（不進倉庫），餘 20 單位賣市場（150->170）
+    assert dest_b.buy_order_book.is_empty()
+    assert ai_b.fleet_telemetry_snapshot()["f_split"].buy_order_delivered_qty_raw == (
+        Quantity.from_whole(30, TEST_QTY_SCALE).raw
+    )
+    assert dest_b.city_warehouse.quantity_of("grain") == Quantity.from_whole(170, TEST_QTY_SCALE)
+
+
+def test_trader_buy_order_no_cross_fleet_reservation_and_graceful_fallback() -> None:
+    """他船在途貨與預回購嚴格不預扣 PortBuyOrder（堅守不全知）；搶單落敗船到港平滑轉走市場與 7A。"""
+    from silver_sim.trader_ai import _build_projected_intel_maps
+
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(4, 1)),
+    )
+    model = _l3b_two_good_model()
+    cfg_origin = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    cfg_dest = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    t1 = AccountId(AccountType.TRADER, "trader_1")
+    t2 = AccountId(AccountType.TRADER, "trader_2")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(t1, Money.from_whole(10000, TEST_MONEY_SCALE))
+    ledger.register_account(t2, Money.from_whole(10000, TEST_MONEY_SCALE))
+
+    cities = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_origin,
+            price_model=model,
+            tracked_goods=("grain", "timber"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 100, "timber": 500},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg_dest,
+            price_model=model,
+            tracked_goods=("grain", "timber"),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 100, "timber": 0},
+            poor_pop=10,
+            construction_rules=_test_construction_rules(price_multiplier=Fraction(2, 1)),
+            housing_zone_quota=_test_housing_quota(),
+        ),
+    }
+    dest_city = cities["port_dest"]
+
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    s_fast = ShipTypeSpec(
+        ship_type_id="fast",
+        speed_cells_per_tick=Fraction(4, 1),
+        cargo_capacity=Fraction(10, 1),
+        crew_wage_per_day=Fraction(4, 1),
+    )
+    s_slow = ShipTypeSpec(
+        ship_type_id="slow",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(10, 1),
+        crew_wage_per_day=Fraction(4, 1),
+    )
+    f1 = fleets.create_fleet("f1", owner_account=t1, port_id="port_origin", ships=(Ship("s1", s_fast),), sea_chart=chart)
+    f2 = fleets.create_fleet("f2", owner_account=t2, port_id="port_origin", ships=(Ship("s2", s_slow),), sea_chart=chart)
+
+    ai_cfg = TraderAIConfig(
+        min_dispatch_profit=Fraction(1, 1),
+        min_dispatch_roi=Fraction(1, 100),
+        idle_recheck_ticks=1,
+        hop_discount_step=Fraction(5, 100),
+        min_discount_floor_ratio=Fraction(50, 100),
+        max_cargo_hops=2,
+        max_cargo_hold_ticks=48,
+        in_transit_cargo_discount_ratio=Fraction(1, 1),
+    )
+    ai = TrampTraderAI(config=ai_cfg)
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+    dest_city.start_housing_construction(
+        owner_account=dest_city.city_account,
+        owner_warehouse=dest_city.city_warehouse,
+        beds=40,
+        required_materials={"timber": Quantity.from_whole(10, TEST_QTY_SCALE)},
+        base_prices={"grain": Fraction(10, 1), "timber": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.zero(TEST_MONEY_SCALE),
+        round_index=0,
+    )
+
+    # Tick 0：兩船同時看到相同的 PortBuyOrder 出航
+    world.advance_tick()
+    assert f1.status is FleetStatus.SAILING and f2.status is FleetStatus.SAILING
+
+    # 直接檢查 _build_projected_intel_maps：雖然 f1 正在載 10 timber 飛向 port_dest，但嚴禁扣減 f2 可見之 buy_orders_by_good
+    rt = RealtimeMarketIntelProvider()
+    raw_intel = rt.get_all_city_intel(world, observer_port_id="port_origin", current_tick=world.current_tick)
+    sell_intel, future_buy_intel = _build_projected_intel_maps(
+        world=world,
+        raw_intel=raw_intel,
+        exclude_fleet_id="f2",
+        config=ai_cfg,
+        planned_returns={},
+    )
+    assert sell_intel["port_dest"].buy_orders_of("timber") == raw_intel["port_dest"].buy_orders_of("timber")
+    assert future_buy_intel["port_dest"].buy_orders_of("timber") == raw_intel["port_dest"].buy_orders_of("timber")
+
+    # 推進數天：f1 先到吃光單，f2 晚到搶輸，靠 7A／就地或返航清倉不當機、無僵屍船
+    for _ in range(72):
+        world.advance_tick()
+
+    assert dest_city.buy_order_book.is_empty()
+    assert ai.fleet_telemetry_snapshot()["f1"].buy_order_deliveries == 1
+    assert ai.fleet_telemetry_snapshot()["f2"].buy_order_deliveries == 0
+    assert ai.telemetry.stop_loss_local_liquidations >= 1 or f2.cargo_hold.list_active_goods() == ()
+    assert ledger.verify_conservation().imbalance.raw == 0
+
 
 
 

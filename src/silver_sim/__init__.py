@@ -19,6 +19,14 @@ from silver_sim.buy_orders import (
     PortBuyOrderBook,
     effective_buy_order_unit_price,
 )
+from silver_sim.city_expansion import (
+    CityD1Summary,
+    CityExpansionConfig,
+    CityExpansionEngine,
+    CityExpansionEvent,
+    CityExpansionTelemetry,
+    WorkshopRecipeBlueprint,
+)
 from silver_sim.construction import (
     ConstructionKind,
     ConstructionManager,
@@ -120,10 +128,12 @@ from silver_sim.simulation import (
     CitySimulationConfig,
     DailyStepReport,
     HousingBuildingSpec,
+    PreStep9CitySnapshot,
     SingleCitySimulation,
     WorkshopState,
 )
 from silver_sim.trader_ai import (
+    BuyOrderIntelEntry,
     CityMarketIntel,
     FleetAITelemetry,
     MarketIntelProvider,
@@ -143,6 +153,7 @@ from silver_sim.warehouse import (
     WarehouseRegistry,
 )
 from silver_sim.world import (
+    CityExpansionStepHandler,
     CrewWagePaymentRecord,
     MultiCityWorld,
     TickReport,
@@ -154,6 +165,7 @@ from silver_sim.world import (
 from silver_sim.world_data import (
     BuiltWorld,
     CityData,
+    CityExpansionRulesData,
     CityHousingData,
     CityWorkshopData,
     ConsumptionData,
@@ -190,12 +202,20 @@ __all__ = [
     "AutoRouteStop",
     "BuiltWorld",
     "BuyOrderDeliveryReceipt",
+    "BuyOrderIntelEntry",
     "BuyOrderPurpose",
     "BuyOrderQuote",
     "CargoCapacityExceededError",
     "CargoHold",
     "CargoLotAge",
+    "CityD1Summary",
     "CityData",
+    "CityExpansionConfig",
+    "CityExpansionEngine",
+    "CityExpansionEvent",
+    "CityExpansionRulesData",
+    "CityExpansionStepHandler",
+    "CityExpansionTelemetry",
     "CityHousingData",
     "CityMarket",
     "CityMarketIntel",
@@ -256,6 +276,7 @@ __all__ = [
     "PortBuyOrder",
     "PortBuyOrderBook",
     "PortStayNotMetError",
+    "PreStep9CitySnapshot",
     "PriceBand",
     "PriceModel",
     "Quantity",
@@ -300,6 +321,7 @@ __all__ = [
     "WorkshopProductionCapacitySpec",
     "WorkshopProductionRecord",
     "WorkshopProjectSpec",
+    "WorkshopRecipeBlueprint",
     "WorkshopSettlementSpec",
     "WorkshopState",
     "WorldDailySettlementReport",

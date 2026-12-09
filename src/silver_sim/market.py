@@ -160,6 +160,10 @@ class CityMarket:
     def pricing_reference_rate(self) -> DailyConsumptionSnapshot:
         return self._pricing_reference_rate
 
+    @property
+    def specialty_goods(self) -> frozenset[str]:
+        return self._specialty_goods
+
     def is_specialty(self, good_id: str) -> bool:
         return good_id in self._specialty_goods
 

@@ -339,12 +339,14 @@ def _run_subrun(
     days: int,
     trader_allow_negative_buy: bool,
     initial_trader_cash_whole: int,
+    seed_override: int | None = None,
 ) -> L3ASubRunReport:
     t0 = time.perf_counter()
     built: BuiltWorld = build_world_from_data(
         bundle,
         trader_allow_negative_buy_override=trader_allow_negative_buy,
         initial_trader_cash_override=Fraction(initial_trader_cash_whole, 1),
+        seed_override=seed_override,
     )
     world = built.world
     ledger = built.ledger
@@ -364,7 +366,6 @@ def _run_subrun(
     }
 
     pops_start: dict[str, dict[str, int]] = {}
-    beds_by_city: dict[str, int] = {}
     rice_short_days: dict[str, int] = {cid: 0 for cid in city_ids}
     salt_short_days: dict[str, int] = {cid: 0 for cid in city_ids}
     rice_bands: dict[str, dict[int, int]] = {
@@ -383,7 +384,6 @@ def _run_subrun(
     for cid in city_ids:
         sim = world.get_city(cid)
         pops_start[cid] = {cls.value: cnt for cls, cnt in sim.populations.items()}
-        beds_by_city[cid] = sum(hb.beds for hb in city_data_map[cid].housing_buildings)
 
     fleet_ship_type: dict[str, str] = {}
     sailing_ticks_by_fleet: dict[str, int] = {}
@@ -805,7 +805,7 @@ def _run_subrun(
         pops_end_cls = {cls.value: cnt for cls, cnt in sim.populations.items()}
         pop_s = sum(pops_start[cid].values())
         pop_e = sum(pops_end_cls.values())
-        beds = beds_by_city[cid]
+        beds = sim.total_beds
         occ_pct = (
             round((pop_e * PERCENT_MULTIPLIER) / beds, PCT_ROUND_DIGITS)
             if beds > 0
@@ -1007,6 +1007,7 @@ def run_l3a_baseline(
     *,
     data_dir: Path,
     days: int = DEFAULT_SIMULATION_DAYS,
+    seed_override: int | None = None,
     actions_run_url: str | None = None,
 ) -> L3ABaselineReport:
     """載入通用 `data/` 資料並執行完整 L3A 雙模式體檢。"""
@@ -1020,12 +1021,14 @@ def run_l3a_baseline(
         days=days,
         trader_allow_negative_buy=True,
         initial_trader_cash_whole=0,
+        seed_override=seed_override,
     )
     funded = _run_subrun(
         bundle,
         days=days,
         trader_allow_negative_buy=False,
         initial_trader_cash_whole=diag.recommended_startup_capital_whole,
+        seed_override=seed_override,
     )
 
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
@@ -1343,6 +1346,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="執行《白銀世紀》L3A-5 真實世界體檢模擬")
     parser.add_argument("--data-dir", type=Path, default=Path(DEFAULT_DATA_DIR))
     parser.add_argument("--days", type=int, default=DEFAULT_SIMULATION_DAYS)
+    parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--output-json", type=Path, default=None)
     parser.add_argument("--output-md", type=Path, default=None)
     parser.add_argument("--actions-run-url", type=str, default=None)
@@ -1354,6 +1358,7 @@ def main() -> int:
     report = run_l3a_baseline(
         data_dir=args.data_dir,
         days=args.days,
+        seed_override=args.seed,
         actions_run_url=args.actions_run_url,
     )
     md_text = format_markdown_report(report)

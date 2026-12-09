@@ -255,6 +255,14 @@ class PortBuyOrderBook:
             raise KeyError(f"PortBuyOrder not found in {self._city_id!r}: {order_id!r}")
         return self._orders[order_id]
 
+    def is_empty(self) -> bool:
+        """快速檢查本港目前是否無任何有效收購單（O(1)）。"""
+        return not self._orders
+
+    def active_good_ids(self) -> frozenset[str]:
+        """回傳本港目前有有效 PortBuyOrder 掛單之貨物編號集合。"""
+        return frozenset(o.good_id for o in self._orders.values())
+
     def list_active_orders(self) -> tuple[PortBuyOrder, ...]:
         """依優先序（priority_rank → created_day → order_id）回傳本港所有有效收購單。"""
         return tuple(

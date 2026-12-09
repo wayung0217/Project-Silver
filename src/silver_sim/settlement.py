@@ -172,6 +172,7 @@ class WorkshopProductionRecord:
     inputs_consumed: tuple[tuple[str, Quantity], ...]
     material_cost: Money
     wages_paid: Money
+    locked_workers: int = 0
 
 
 @dataclass(frozen=True)
@@ -549,6 +550,7 @@ def run_daily_settlement(
                     inputs_consumed=consumed_tuple,
                     material_cost=mat_cost,
                     wages_paid=wages_paid,
+                    locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
                 )
             )
         else:
@@ -560,6 +562,7 @@ def run_daily_settlement(
                     inputs_consumed=(),
                     material_cost=zero_money,
                     wages_paid=wages_paid,
+                    locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
                 )
             )
 

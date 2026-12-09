@@ -17,6 +17,16 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from silver_sim.city_expansion import (
+    CityExpansionConfig,
+    CityExpansionEngine,
+    WorkshopRecipeBlueprint,
+)
+from silver_sim.construction import (
+    ConstructionRulesConfig,
+    HousingZoneQuota,
+    HousingZoneRing,
+)
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import FleetRegistry, Ship, ShipTypeSpec
 from silver_sim.ledger import AccountId, AccountType, Ledger
@@ -177,6 +187,113 @@ def _parse_node_type(raw: str, *, context: str) -> SeaNodeType:
 
 
 @dataclass(frozen=True)
+class CityExpansionRulesData:
+    """`economy_rules.json` 中 `city_expansion` 區段之結構化規則資料。"""
+
+    enabled: bool
+    decision_interval_days: int
+    city_wallet_gate_enabled: bool
+    housing_standard_beds: int
+    housing_zone_scores: Mapping[str, int]
+    housing_zone_vacant_ratios: Mapping[str, Fraction]
+    housing_occupancy_trigger_ratio: Fraction
+    housing_lookahead_days: int
+    city_safety_reserve_days: Fraction
+    player_safety_reserve_days: Fraction
+    buy_order_price_multiplier: Fraction
+    housing_buy_order_priority_rank: int
+    workshop_buy_order_priority_rank: int
+    housing_build_days: int
+    workshop_build_days: int
+    construction_cash_cost_ratio_of_materials: Fraction
+    housing_build_materials: Mapping[str, Fraction]
+    workshop_build_materials_by_tier: Mapping[int, Mapping[str, Fraction]]
+    workshop_expansion_cooldown_days: int
+    existing_workshop_min_occupancy_ratio: Fraction
+    signal_window_days: int
+    high_price_ratio_of_base: Fraction
+    local_shortage_band_day_ratio: Fraction
+    local_tight_stock_days: Fraction
+    export_local_max_stock_days: Fraction
+    external_shortage_port_ratio: Fraction
+    min_expansion_margin_ratio: Fraction
+    upgrade_base_lookahead_days: int
+    upgrade_base_min_people: int
+    workshop_post_start_grace_days: int
+    workshop_mothball_cooldown_days: int
+    loss_window_days: int
+    loss_days_trigger: int
+    severe_loss_margin_threshold: Fraction
+    severe_loss_day_share_threshold: Fraction
+    workshop_reopen_cooldown_days: int
+    reopen_min_input_buffer_days: Fraction
+    reopen_local_max_stock_days: Fraction
+    reopen_export_max_stock_days: Fraction
+    ping_pong_window_days: int
+
+    def to_city_expansion_config(
+        self, *, enabled_override: bool | None = None
+    ) -> CityExpansionConfig:
+        return CityExpansionConfig(
+            enabled=self.enabled if enabled_override is None else enabled_override,
+            decision_interval_days=self.decision_interval_days,
+            city_wallet_gate_enabled=self.city_wallet_gate_enabled,
+            housing_standard_beds=self.housing_standard_beds,
+            housing_zone_scores=dict(self.housing_zone_scores),
+            housing_zone_vacant_ratios=dict(self.housing_zone_vacant_ratios),
+            housing_occupancy_trigger_ratio=self.housing_occupancy_trigger_ratio,
+            housing_lookahead_days=self.housing_lookahead_days,
+            city_safety_reserve_days=self.city_safety_reserve_days,
+            player_safety_reserve_days=self.player_safety_reserve_days,
+            buy_order_price_multiplier=self.buy_order_price_multiplier,
+            housing_buy_order_priority_rank=self.housing_buy_order_priority_rank,
+            workshop_buy_order_priority_rank=self.workshop_buy_order_priority_rank,
+            housing_build_days=self.housing_build_days,
+            workshop_build_days=self.workshop_build_days,
+            construction_cash_cost_ratio_of_materials=(
+                self.construction_cash_cost_ratio_of_materials
+            ),
+            housing_build_materials=dict(self.housing_build_materials),
+            workshop_build_materials_by_tier={
+                tier: dict(mats)
+                for tier, mats in self.workshop_build_materials_by_tier.items()
+            },
+            workshop_expansion_cooldown_days=self.workshop_expansion_cooldown_days,
+            existing_workshop_min_occupancy_ratio=self.existing_workshop_min_occupancy_ratio,
+            signal_window_days=self.signal_window_days,
+            high_price_ratio_of_base=self.high_price_ratio_of_base,
+            local_shortage_band_day_ratio=self.local_shortage_band_day_ratio,
+            local_tight_stock_days=self.local_tight_stock_days,
+            export_local_max_stock_days=self.export_local_max_stock_days,
+            external_shortage_port_ratio=self.external_shortage_port_ratio,
+            min_expansion_margin_ratio=self.min_expansion_margin_ratio,
+            upgrade_base_lookahead_days=self.upgrade_base_lookahead_days,
+            upgrade_base_min_people=self.upgrade_base_min_people,
+            workshop_post_start_grace_days=self.workshop_post_start_grace_days,
+            workshop_mothball_cooldown_days=self.workshop_mothball_cooldown_days,
+            loss_window_days=self.loss_window_days,
+            loss_days_trigger=self.loss_days_trigger,
+            severe_loss_margin_threshold=self.severe_loss_margin_threshold,
+            severe_loss_day_share_threshold=self.severe_loss_day_share_threshold,
+            workshop_reopen_cooldown_days=self.workshop_reopen_cooldown_days,
+            reopen_min_input_buffer_days=self.reopen_min_input_buffer_days,
+            reopen_local_max_stock_days=self.reopen_local_max_stock_days,
+            reopen_export_max_stock_days=self.reopen_export_max_stock_days,
+            ping_pong_window_days=self.ping_pong_window_days,
+        )
+
+    def to_construction_rules_config(self) -> ConstructionRulesConfig:
+        return ConstructionRulesConfig(
+            city_safety_reserve_days=self.city_safety_reserve_days,
+            buy_order_price_multiplier=self.buy_order_price_multiplier,
+            player_safety_reserve_days=self.player_safety_reserve_days,
+            city_wallet_gate_enabled=self.city_wallet_gate_enabled,
+            housing_buy_order_priority_rank=self.housing_buy_order_priority_rank,
+            workshop_buy_order_priority_rank=self.workshop_buy_order_priority_rank,
+        )
+
+
+@dataclass(frozen=True)
 class EconomyRulesData:
     """全域經濟、價格、人口與散商 AI 規則資料。"""
 
@@ -239,6 +356,7 @@ class EconomyRulesData:
     trader_allow_reposition_piggyback_cargo: bool
     trader_empty_reposition_vs_local_min_ratio: Fraction
     trader_reposition_origin_reservation_ratio: Fraction
+    city_expansion: CityExpansionRulesData
     standard_workshop_max_workers_by_tier: Mapping[int, int]
     default_good_cargo_space: Fraction
     sailor_wage_per_day: Fraction
@@ -482,6 +600,8 @@ class BuiltWorld:
     gov_accounts: Mapping[str, AccountId]
     city_accounts: Mapping[str, AccountId]
     trader_accounts: Mapping[str, AccountId]
+    city_expansion_config: CityExpansionConfig
+    city_expansion_engine: CityExpansionEngine
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -527,6 +647,226 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
     for cls_str, val in raw_rents.items():
         cls = _parse_resident_class(cls_str, context="economy_rules.labor_and_housing.rents_by_class")
         rents[cls] = parse_exact_fraction(val, field_name=f"rents_by_class.{cls_str}")
+
+    raw_ce = _require_mapping(raw, "city_expansion", context="economy_rules")
+    raw_zone_scores = _require_mapping(
+        raw_ce, "housing_zone_scores", context="economy_rules.city_expansion"
+    )
+    housing_zone_scores: dict[str, int] = {}
+    for r_key, val in raw_zone_scores.items():
+        if not isinstance(r_key, str) or not r_key.strip():
+            raise ValueError("economy_rules.city_expansion.housing_zone_scores key 須為非空字串")
+        housing_zone_scores[r_key] = parse_strict_int(
+            val, field_name=f"city_expansion.housing_zone_scores.{r_key}"
+        )
+
+    raw_zone_ratios = _require_mapping(
+        raw_ce, "housing_zone_vacant_ratios", context="economy_rules.city_expansion"
+    )
+    housing_zone_vacant_ratios: dict[str, Fraction] = {}
+    for r_key, val in raw_zone_ratios.items():
+        if not isinstance(r_key, str) or not r_key.strip():
+            raise ValueError(
+                "economy_rules.city_expansion.housing_zone_vacant_ratios key 須為非空字串"
+            )
+        housing_zone_vacant_ratios[r_key] = parse_exact_fraction(
+            val, field_name=f"city_expansion.housing_zone_vacant_ratios.{r_key}"
+        )
+
+    raw_h_mats = _require_mapping(
+        raw_ce, "housing_build_materials", context="economy_rules.city_expansion"
+    )
+    housing_build_materials: dict[str, Fraction] = {}
+    for gid, val in raw_h_mats.items():
+        if not isinstance(gid, str) or not gid.strip():
+            raise ValueError(
+                "economy_rules.city_expansion.housing_build_materials key 須為非空字串"
+            )
+        housing_build_materials[gid] = parse_exact_fraction(
+            val, field_name=f"city_expansion.housing_build_materials.{gid}"
+        )
+
+    raw_ws_mats_by_tier = _require_mapping(
+        raw_ce, "workshop_build_materials_by_tier", context="economy_rules.city_expansion"
+    )
+    workshop_build_materials_by_tier: dict[int, dict[str, Fraction]] = {}
+    for tier_str, mats_obj in raw_ws_mats_by_tier.items():
+        if not isinstance(tier_str, str) or not tier_str.strip():
+            raise ValueError(
+                "economy_rules.city_expansion.workshop_build_materials_by_tier key 須為層級字串"
+            )
+        try:
+            tier_num = int(tier_str)
+        except ValueError as exc:
+            raise ValueError(
+                "economy_rules.city_expansion.workshop_build_materials_by_tier "
+                f"未知層級 {tier_str!r}"
+            ) from exc
+        if not isinstance(mats_obj, Mapping):
+            raise ValueError(
+                f"economy_rules.city_expansion.workshop_build_materials_by_tier.{tier_str}: 須為 JSON 物件"
+            )
+        t_mats: dict[str, Fraction] = {}
+        for gid, val in mats_obj.items():
+            if not isinstance(gid, str) or not gid.strip():
+                raise ValueError(
+                    f"city_expansion.workshop_build_materials_by_tier.{tier_str} key 須為非空字串"
+                )
+            t_mats[gid] = parse_exact_fraction(
+                val,
+                field_name=f"city_expansion.workshop_build_materials_by_tier.{tier_str}.{gid}",
+            )
+        workshop_build_materials_by_tier[tier_num] = t_mats
+
+    ce_rules = CityExpansionRulesData(
+        enabled=parse_strict_bool(
+            raw_ce.get("enabled"), field_name="city_expansion.enabled"
+        ),
+        decision_interval_days=parse_strict_int(
+            raw_ce.get("decision_interval_days"),
+            field_name="city_expansion.decision_interval_days",
+        ),
+        city_wallet_gate_enabled=parse_strict_bool(
+            raw_ce.get("city_wallet_gate_enabled"),
+            field_name="city_expansion.city_wallet_gate_enabled",
+        ),
+        housing_standard_beds=parse_strict_int(
+            raw_ce.get("housing_standard_beds"),
+            field_name="city_expansion.housing_standard_beds",
+        ),
+        housing_zone_scores=housing_zone_scores,
+        housing_zone_vacant_ratios=housing_zone_vacant_ratios,
+        housing_occupancy_trigger_ratio=parse_exact_fraction(
+            raw_ce.get("housing_occupancy_trigger_ratio"),
+            field_name="city_expansion.housing_occupancy_trigger_ratio",
+        ),
+        housing_lookahead_days=parse_strict_int(
+            raw_ce.get("housing_lookahead_days"),
+            field_name="city_expansion.housing_lookahead_days",
+        ),
+        city_safety_reserve_days=parse_exact_fraction(
+            raw_ce.get("city_safety_reserve_days"),
+            field_name="city_expansion.city_safety_reserve_days",
+        ),
+        player_safety_reserve_days=parse_exact_fraction(
+            raw_ce.get("player_safety_reserve_days"),
+            field_name="city_expansion.player_safety_reserve_days",
+        ),
+        buy_order_price_multiplier=parse_exact_fraction(
+            raw_ce.get("buy_order_price_multiplier"),
+            field_name="city_expansion.buy_order_price_multiplier",
+        ),
+        housing_buy_order_priority_rank=parse_strict_int(
+            raw_ce.get("housing_buy_order_priority_rank"),
+            field_name="city_expansion.housing_buy_order_priority_rank",
+        ),
+        workshop_buy_order_priority_rank=parse_strict_int(
+            raw_ce.get("workshop_buy_order_priority_rank"),
+            field_name="city_expansion.workshop_buy_order_priority_rank",
+        ),
+        housing_build_days=parse_strict_int(
+            raw_ce.get("housing_build_days"),
+            field_name="city_expansion.housing_build_days",
+        ),
+        workshop_build_days=parse_strict_int(
+            raw_ce.get("workshop_build_days"),
+            field_name="city_expansion.workshop_build_days",
+        ),
+        construction_cash_cost_ratio_of_materials=parse_exact_fraction(
+            raw_ce.get("construction_cash_cost_ratio_of_materials"),
+            field_name="city_expansion.construction_cash_cost_ratio_of_materials",
+        ),
+        housing_build_materials=housing_build_materials,
+        workshop_build_materials_by_tier=workshop_build_materials_by_tier,
+        workshop_expansion_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_expansion_cooldown_days"),
+            field_name="city_expansion.workshop_expansion_cooldown_days",
+        ),
+        existing_workshop_min_occupancy_ratio=parse_exact_fraction(
+            raw_ce.get("existing_workshop_min_occupancy_ratio"),
+            field_name="city_expansion.existing_workshop_min_occupancy_ratio",
+        ),
+        signal_window_days=parse_strict_int(
+            raw_ce.get("signal_window_days"),
+            field_name="city_expansion.signal_window_days",
+        ),
+        high_price_ratio_of_base=parse_exact_fraction(
+            raw_ce.get("high_price_ratio_of_base"),
+            field_name="city_expansion.high_price_ratio_of_base",
+        ),
+        local_shortage_band_day_ratio=parse_exact_fraction(
+            raw_ce.get("local_shortage_band_day_ratio"),
+            field_name="city_expansion.local_shortage_band_day_ratio",
+        ),
+        local_tight_stock_days=parse_exact_fraction(
+            raw_ce.get("local_tight_stock_days"),
+            field_name="city_expansion.local_tight_stock_days",
+        ),
+        export_local_max_stock_days=parse_exact_fraction(
+            raw_ce.get("export_local_max_stock_days"),
+            field_name="city_expansion.export_local_max_stock_days",
+        ),
+        external_shortage_port_ratio=parse_exact_fraction(
+            raw_ce.get("external_shortage_port_ratio"),
+            field_name="city_expansion.external_shortage_port_ratio",
+        ),
+        min_expansion_margin_ratio=parse_exact_fraction(
+            raw_ce.get("min_expansion_margin_ratio"),
+            field_name="city_expansion.min_expansion_margin_ratio",
+        ),
+        upgrade_base_lookahead_days=parse_strict_int(
+            raw_ce.get("upgrade_base_lookahead_days"),
+            field_name="city_expansion.upgrade_base_lookahead_days",
+        ),
+        upgrade_base_min_people=parse_strict_int(
+            raw_ce.get("upgrade_base_min_people"),
+            field_name="city_expansion.upgrade_base_min_people",
+        ),
+        workshop_post_start_grace_days=parse_strict_int(
+            raw_ce.get("workshop_post_start_grace_days"),
+            field_name="city_expansion.workshop_post_start_grace_days",
+        ),
+        workshop_mothball_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_mothball_cooldown_days"),
+            field_name="city_expansion.workshop_mothball_cooldown_days",
+        ),
+        loss_window_days=parse_strict_int(
+            raw_ce.get("loss_window_days"),
+            field_name="city_expansion.loss_window_days",
+        ),
+        loss_days_trigger=parse_strict_int(
+            raw_ce.get("loss_days_trigger"),
+            field_name="city_expansion.loss_days_trigger",
+        ),
+        severe_loss_margin_threshold=parse_exact_fraction(
+            raw_ce.get("severe_loss_margin_threshold"),
+            field_name="city_expansion.severe_loss_margin_threshold",
+        ),
+        severe_loss_day_share_threshold=parse_exact_fraction(
+            raw_ce.get("severe_loss_day_share_threshold"),
+            field_name="city_expansion.severe_loss_day_share_threshold",
+        ),
+        workshop_reopen_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_reopen_cooldown_days"),
+            field_name="city_expansion.workshop_reopen_cooldown_days",
+        ),
+        reopen_min_input_buffer_days=parse_exact_fraction(
+            raw_ce.get("reopen_min_input_buffer_days"),
+            field_name="city_expansion.reopen_min_input_buffer_days",
+        ),
+        reopen_local_max_stock_days=parse_exact_fraction(
+            raw_ce.get("reopen_local_max_stock_days"),
+            field_name="city_expansion.reopen_local_max_stock_days",
+        ),
+        reopen_export_max_stock_days=parse_exact_fraction(
+            raw_ce.get("reopen_export_max_stock_days"),
+            field_name="city_expansion.reopen_export_max_stock_days",
+        ),
+        ping_pong_window_days=parse_strict_int(
+            raw_ce.get("ping_pong_window_days"),
+            field_name="city_expansion.ping_pong_window_days",
+        ),
+    )
 
     return EconomyRulesData(
         schema_version=schema_version,
@@ -710,6 +1050,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("reposition_origin_reservation_ratio"),
             field_name="trader_ai.reposition_origin_reservation_ratio",
         ),
+        city_expansion=ce_rules,
         standard_workshop_max_workers_by_tier=ws_max_by_tier,
         default_good_cargo_space=parse_exact_fraction(
             shipping.get("default_good_cargo_space"),
@@ -1378,6 +1719,110 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
     if rules.sailor_wage_per_day < 0:
         add_issue("rules.sailor_wage_per_day 須 >= 0")
 
+    ce = rules.city_expansion
+    if ce.decision_interval_days < 1:
+        add_issue("rules.city_expansion.decision_interval_days 須 >= 1")
+    if ce.housing_standard_beds < 1:
+        add_issue("rules.city_expansion.housing_standard_beds 須 >= 1")
+    inner_sc = ce.housing_zone_scores.get(HousingZoneRing.INNER_CORE.value)
+    outer_sc = ce.housing_zone_scores.get(HousingZoneRing.CITY_OUTER.value)
+    suburb_sc = ce.housing_zone_scores.get(HousingZoneRing.SUBURB.value)
+    if inner_sc is None or outer_sc is None or suburb_sc is None:
+        add_issue(
+            "rules.city_expansion.housing_zone_scores 須包含 inner_core, city_outer, suburb"
+        )
+    elif not (inner_sc > outer_sc > suburb_sc >= 0):
+        add_issue(
+            "rules.city_expansion.housing_zone_scores 須滿足 inner_core > city_outer > suburb >= 0"
+        )
+    for ring_key in (HousingZoneRing.INNER_CORE.value, HousingZoneRing.CITY_OUTER.value):
+        ratio = ce.housing_zone_vacant_ratios.get(ring_key)
+        if ratio is None or ratio < 0:
+            add_issue(
+                f"rules.city_expansion.housing_zone_vacant_ratios[{ring_key!r}] 須 >= 0"
+            )
+    if not (0 < ce.housing_occupancy_trigger_ratio <= 1):
+        add_issue("rules.city_expansion.housing_occupancy_trigger_ratio 須介於 (0, 1]")
+    if ce.housing_lookahead_days < 1:
+        add_issue("rules.city_expansion.housing_lookahead_days 須 >= 1")
+    if ce.city_safety_reserve_days < 0 or ce.player_safety_reserve_days < 0:
+        add_issue("rules.city_expansion safety_reserve_days 須 >= 0")
+    if ce.buy_order_price_multiplier <= 0:
+        add_issue("rules.city_expansion.buy_order_price_multiplier 須 > 0")
+    if (
+        ce.housing_buy_order_priority_rank < 0
+        or ce.workshop_buy_order_priority_rank <= ce.housing_buy_order_priority_rank
+    ):
+        add_issue("rules.city_expansion buy_order_priority_rank 須滿足 0 <= 住宅 < 工坊")
+    if ce.housing_build_days < 1 or ce.workshop_build_days < 1:
+        add_issue("rules.city_expansion housing_build_days 與 workshop_build_days 須 >= 1")
+    if ce.construction_cash_cost_ratio_of_materials < 0:
+        add_issue(
+            "rules.city_expansion.construction_cash_cost_ratio_of_materials 須 >= 0"
+        )
+    if not ce.housing_build_materials:
+        add_issue("rules.city_expansion.housing_build_materials 不可為空")
+    else:
+        for gid, amt in ce.housing_build_materials.items():
+            if not gid or amt <= 0:
+                add_issue(f"rules.city_expansion.housing_build_materials[{gid!r}] 須 > 0")
+    for tier in VALID_TIERS:
+        t_mats = ce.workshop_build_materials_by_tier.get(tier)
+        if not t_mats:
+            add_issue(
+                f"rules.city_expansion.workshop_build_materials_by_tier 缺少層級 {tier}"
+            )
+        else:
+            for gid, amt in t_mats.items():
+                if not gid or amt <= 0:
+                    add_issue(
+                        f"rules.city_expansion.workshop_build_materials_by_tier[{tier}][{gid!r}] 須 > 0"
+                    )
+    if ce.workshop_expansion_cooldown_days < 0:
+        add_issue("rules.city_expansion.workshop_expansion_cooldown_days 須 >= 0")
+    if not (0 < ce.existing_workshop_min_occupancy_ratio <= 1):
+        add_issue(
+            "rules.city_expansion.existing_workshop_min_occupancy_ratio 須介於 (0, 1]"
+        )
+    if ce.signal_window_days < 1:
+        add_issue("rules.city_expansion.signal_window_days 須 >= 1")
+    if ce.high_price_ratio_of_base < 1:
+        add_issue("rules.city_expansion.high_price_ratio_of_base 須 >= 1")
+    if not (0 < ce.local_shortage_band_day_ratio <= 1):
+        add_issue("rules.city_expansion.local_shortage_band_day_ratio 須介於 (0, 1]")
+    if ce.local_tight_stock_days < 0 or ce.export_local_max_stock_days < 0:
+        add_issue(
+            "rules.city_expansion local_tight_stock_days 與 export_local_max_stock_days 須 >= 0"
+        )
+    if not (0 < ce.external_shortage_port_ratio <= 1):
+        add_issue("rules.city_expansion.external_shortage_port_ratio 須介於 (0, 1]")
+    if ce.min_expansion_margin_ratio < 0:
+        add_issue("rules.city_expansion.min_expansion_margin_ratio 須 >= 0")
+    if ce.upgrade_base_lookahead_days < 1 or ce.upgrade_base_min_people < 0:
+        add_issue("rules.city_expansion upgrade_base 參數不合法")
+    if ce.workshop_post_start_grace_days < 0 or ce.workshop_mothball_cooldown_days < 0:
+        add_issue("rules.city_expansion grace/cooldown 天數須 >= 0")
+    if (
+        ce.loss_window_days < 1
+        or ce.loss_days_trigger < 1
+        or ce.loss_days_trigger > ce.loss_window_days
+    ):
+        add_issue("rules.city_expansion loss_window_days / loss_days_trigger 不合法")
+    if ce.severe_loss_margin_threshold > 0:
+        add_issue("rules.city_expansion.severe_loss_margin_threshold 須 <= 0")
+    if not (0 < ce.severe_loss_day_share_threshold <= 1):
+        add_issue("rules.city_expansion.severe_loss_day_share_threshold 須介於 (0, 1]")
+    if ce.workshop_reopen_cooldown_days < 0:
+        add_issue("rules.city_expansion.workshop_reopen_cooldown_days 須 >= 0")
+    if (
+        ce.reopen_min_input_buffer_days < 0
+        or ce.reopen_local_max_stock_days < 0
+        or ce.reopen_export_max_stock_days < 0
+    ):
+        add_issue("rules.city_expansion reopen 天數門檻須 >= 0")
+    if ce.ping_pong_window_days < 1:
+        add_issue("rules.city_expansion.ping_pong_window_days 須 >= 1")
+
 
 def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     """對完整世界資料執行全套靜態防呆檢驗，回傳錯誤訊息清單（空 tuple 表示全數通過）。"""
@@ -1419,6 +1864,30 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     active_goods = {g.good_id: g for g in bundle.goods if g.active_in_simulation}
     if not active_goods:
         add("至少須有 1 種啟用中（active_in_simulation=true）的貨物")
+
+    for mat_gid, mat_amt in rules.city_expansion.housing_build_materials.items():
+        if mat_gid not in goods_map:
+            add(f"city_expansion.housing_build_materials: 未知貨物 {mat_gid!r}")
+        elif mat_gid not in active_goods:
+            add(
+                f"city_expansion.housing_build_materials: 不可使用未啟用貨物 {mat_gid!r}"
+            )
+        if mat_amt <= 0:
+            add(f"city_expansion.housing_build_materials[{mat_gid!r}] 須 > 0")
+    for tier, mats in rules.city_expansion.workshop_build_materials_by_tier.items():
+        for mat_gid, mat_amt in mats.items():
+            if mat_gid not in goods_map:
+                add(
+                    f"city_expansion.workshop_build_materials_by_tier[{tier}]: 未知貨物 {mat_gid!r}"
+                )
+            elif mat_gid not in active_goods:
+                add(
+                    f"city_expansion.workshop_build_materials_by_tier[{tier}]: 不可使用未啟用貨物 {mat_gid!r}"
+                )
+            if mat_amt <= 0:
+                add(
+                    f"city_expansion.workshop_build_materials_by_tier[{tier}][{mat_gid!r}] 須 > 0"
+                )
 
     # 3. 配方基本檢驗與 DAG / B2 檢驗
     recipes_map: dict[str, RecipeData] = {}
@@ -1883,6 +2352,8 @@ def build_world_from_data(
     *,
     trader_allow_negative_buy_override: bool | None = None,
     initial_trader_cash_override: Fraction | None = None,
+    seed_override: int | None = None,
+    city_expansion_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -1893,6 +2364,18 @@ def build_world_from_data(
         if trader_allow_negative_buy_override is None
         else trader_allow_negative_buy_override
     )
+    effective_seed = (
+        rules.trader_initial_stagger_seed if seed_override is None else seed_override
+    )
+    ce_cfg = rules.city_expansion.to_city_expansion_config(
+        enabled_override=city_expansion_enabled_override
+    )
+    construction_rules = rules.city_expansion.to_construction_rules_config()
+    inner_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.INNER_CORE.value]
+    outer_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.CITY_OUTER.value]
+    suburb_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.SUBURB.value]
+    inner_vacant_ratio = ce_cfg.housing_zone_vacant_ratios[HousingZoneRing.INNER_CORE.value]
+    outer_vacant_ratio = ce_cfg.housing_zone_vacant_ratios[HousingZoneRing.CITY_OUTER.value]
 
     # 1. 建立 18 種啟用貨物之價格曲線與單位佔艙空間
     active_goods = bundle.active_goods()
@@ -1901,7 +2384,11 @@ def build_world_from_data(
 
     price_profiles: dict[str, GoodPriceProfile] = {}
     per_good_cargo_spaces: dict[str, Fraction] = {}
+    base_prices: dict[str, Fraction] = {}
+    good_tiers: dict[str, int] = {}
     goods_map = bundle.goods_by_id()
+    recipes_by_out_raw = bundle.recipes_by_output_good()
+    recipes_by_output: dict[str, WorkshopRecipeBlueprint] = {}
     for g in active_goods:
         price_profiles[g.good_id] = GoodPriceProfile.from_base_ratios(
             base_price=g.base_price,
@@ -1918,6 +2405,32 @@ def build_world_from_data(
             price_ceiling_override=g.price_ceiling_override,
         )
         per_good_cargo_spaces[g.good_id] = g.cargo_space
+        base_prices[g.good_id] = g.base_price
+        good_tiers[g.good_id] = g.tier
+        recipe = recipes_by_out_raw[g.good_id]
+        std_max_w = rules.standard_workshop_max_workers_by_tier[g.tier]
+        bp_full_out = Quantity.from_fraction_floor(
+            recipe.output_per_worker_per_day * Fraction(std_max_w, 1),
+            rules.qty_scale,
+        )
+        bp_full_inputs = tuple(
+            (
+                inp_gid,
+                Quantity.from_fraction_floor(
+                    inp_qty * Fraction(std_max_w, 1),
+                    rules.qty_scale,
+                ),
+            )
+            for inp_gid, inp_qty in sorted(recipe.inputs_per_worker_per_day.items())
+        )
+        recipes_by_output[g.good_id] = WorkshopRecipeBlueprint(
+            output_good_id=g.good_id,
+            tier=g.tier,
+            worker_class=recipe.worker_class,
+            max_workers=std_max_w,
+            full_output_qty=bp_full_out,
+            full_input_demands=bp_full_inputs,
+        )
     price_model = FiveBandPriceModel(price_profiles)
 
     # 2. 建立海圖
@@ -2092,6 +2605,42 @@ def build_world_from_data(
             for cls in RESIDENT_SUPPLY_PRIORITY
         }
 
+        inner_used = sum(
+            hb.beds for hb in housing_specs if hb.location_score >= inner_zone_score
+        )
+        outer_used = sum(
+            hb.beds
+            for hb in housing_specs
+            if outer_zone_score <= hb.location_score < inner_zone_score
+        )
+        suburb_used = sum(
+            hb.beds for hb in housing_specs if hb.location_score < outer_zone_score
+        )
+        inner_extra_f = Fraction(inner_used, 1) * inner_vacant_ratio
+        outer_extra_f = Fraction(outer_used, 1) * outer_vacant_ratio
+        inner_cap = inner_used + (
+            (inner_extra_f.numerator + inner_extra_f.denominator - 1)
+            // inner_extra_f.denominator
+            if inner_extra_f > 0
+            else 0
+        )
+        outer_cap = outer_used + (
+            (outer_extra_f.numerator + outer_extra_f.denominator - 1)
+            // outer_extra_f.denominator
+            if outer_extra_f > 0
+            else 0
+        )
+        zone_quota = HousingZoneQuota(
+            inner_core_score=inner_zone_score,
+            city_outer_score=outer_zone_score,
+            suburb_score=suburb_zone_score,
+            inner_core_bed_capacity=inner_cap,
+            city_outer_bed_capacity=outer_cap,
+            initial_inner_used_beds=inner_used,
+            initial_outer_used_beds=outer_used,
+            initial_suburb_used_beds=suburb_used,
+        )
+
         city_sims[city.city_id] = SingleCitySimulation(
             city_id=city.city_id,
             config=city_cfg,
@@ -2107,6 +2656,8 @@ def build_world_from_data(
             city_account=c_acct,
             gov_account=gov_accounts[city.gov_id],
             city_warehouse=c_wh,
+            housing_zone_quota=zone_quota,
+            construction_rules=construction_rules,
         )
 
     # 6. 建立船型、散商帳戶、船隊與 AI 控制器
@@ -2158,7 +2709,7 @@ def build_world_from_data(
         max_cargo_hops=rules.trader_max_cargo_hops,
         max_cargo_hold_ticks=rules.trader_max_cargo_hold_ticks,
         initial_stagger_max_ticks=rules.trader_initial_stagger_max_ticks,
-        initial_stagger_seed=rules.trader_initial_stagger_seed,
+        initial_stagger_seed=effective_seed,
         include_port_stay_in_score=rules.trader_include_port_stay_in_score,
         compare_empty_reposition_against_local=(
             rules.trader_compare_empty_reposition_against_local
@@ -2185,6 +2736,15 @@ def build_world_from_data(
     )
     trader_ai = TrampTraderAI(config=trader_ai_cfg)
 
+    city_expansion_engine = CityExpansionEngine(
+        config=ce_cfg,
+        base_prices=base_prices,
+        recipes_by_output=recipes_by_output,
+        good_tiers=good_tiers,
+        stagger_seed=effective_seed,
+    )
+    city_expansion_engine.initialize_phases(tuple(sorted(city_sims.keys())))
+
     world_cfg = WorldSimulationConfig(
         money_scale=rules.money_scale,
         qty_scale=rules.qty_scale,
@@ -2202,6 +2762,7 @@ def build_world_from_data(
         cities=city_sims,
         fleet_registry=fleet_registry,
         trader_ai_handler=trader_ai,
+        city_expansion_handler=city_expansion_engine,
     )
 
     return BuiltWorld(
@@ -2218,4 +2779,6 @@ def build_world_from_data(
         gov_accounts=gov_accounts,
         city_accounts=city_accounts,
         trader_accounts=trader_accounts,
+        city_expansion_config=ce_cfg,
+        city_expansion_engine=city_expansion_engine,
     )

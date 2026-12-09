@@ -642,3 +642,70 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     )
 
 
+def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
+    """L3B city_expansion 規則載入、共用種子錯開、建城三圈額度與材料貨物負向防呆驗證。"""
+    bundle = _load_bundle()
+    ce = bundle.rules.city_expansion
+    assert ce.enabled is True
+    assert ce.decision_interval_days == 7
+    assert ce.city_wallet_gate_enabled is False
+    assert ce.housing_standard_beds == 40
+    assert ce.housing_zone_scores["inner_core"] == 100
+    assert ce.housing_zone_scores["city_outer"] == 60
+    assert ce.housing_zone_scores["suburb"] == 40
+
+    # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天
+    built_default = build_world_from_data(bundle)
+    assert built_default.city_expansion_config.enabled is True
+    assert (
+        built_default.city_expansion_engine.stagger_seed
+        == built_default.trader_ai_config.initial_stagger_seed
+        == bundle.rules.trader_initial_stagger_seed
+    )
+    phases_default = built_default.city_expansion_engine.city_phases()
+    assert len(phases_default) == 16
+    assert set(phases_default.values()) == set(range(ce.decision_interval_days))
+
+    # seed_override 同步更換散商與城市擴建錯開種子；enabled_override 可單獨關閉擴建
+    built_seed101 = build_world_from_data(
+        bundle, seed_override=101, city_expansion_enabled_override=False
+    )
+    assert built_seed101.city_expansion_config.enabled is False
+    assert built_seed101.trader_ai_config.initial_stagger_seed == 101
+    assert built_seed101.city_expansion_engine.stagger_seed == 101
+    phases_101 = built_seed101.city_expansion_engine.city_phases()
+    assert phases_101 != phases_default
+
+    # 負向檢驗：施工材料含未知貨物、未啟用預留貨物或無效參數須被攔截
+    bad_unknown_mat = dataclasses.replace(
+        ce, housing_build_materials={"timber": Fraction(8, 1), "nonexistent": Fraction(1, 1)}
+    )
+    bad_rules_unknown = dataclasses.replace(bundle.rules, city_expansion=bad_unknown_mat)
+    assert any(
+        "未知貨物 'nonexistent'" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_unknown))
+    )
+
+    bad_inactive_mat = dataclasses.replace(
+        ce,
+        workshop_build_materials_by_tier={
+            **ce.workshop_build_materials_by_tier,
+            2: {"weapons": Fraction(2, 1)},
+        },
+    )
+    bad_rules_inactive = dataclasses.replace(bundle.rules, city_expansion=bad_inactive_mat)
+    assert any(
+        "不可使用未啟用貨物 'weapons'" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_inactive))
+    )
+
+    bad_scores = dataclasses.replace(
+        ce, housing_zone_scores={"inner_core": 50, "city_outer": 60, "suburb": 40}
+    )
+    bad_rules_scores = dataclasses.replace(bundle.rules, city_expansion=bad_scores)
+    assert any(
+        "housing_zone_scores" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_scores))
+    )
+
+

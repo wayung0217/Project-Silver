@@ -8,7 +8,7 @@
 
 | 檔案 | 內容說明 |
 |---|---|
-| `economy_rules.json` | 全域經濟規則數值（精度、每日 24 時段、預設稅率與城政拆帳比例 `tax.city_trade_tax_share`、價格曲線寬度與波幅、產地產能分母參考係數 `pricing.local_production_reference_weight`、加工鏈基準價最低毛利率 `pricing.min_processing_base_margin_ratio`、工資與租金、水手每日單人薪資 `sailor_wage_per_day = "2"`、標準工坊每棟人數上限 `workshop_standards.max_workers_by_tier`、滿意度與人口流動速度、散商 AI 門檻／斬倉／在途預期與歸屬港避撞參數） |
+| `economy_rules.json` | 全域經濟規則數值（精度、每日 24 時段、預設稅率與城政拆帳比例 `tax.city_trade_tax_share`、價格曲線寬度與波幅、產地產能分母參考係數 `pricing.local_production_reference_weight`、加工鏈基準價最低毛利率 `pricing.min_processing_base_margin_ratio`、工資與租金、水手每日單人薪資 `sailor_wage_per_day = "2"`、標準工坊每棟人數上限 `workshop_standards.max_workers_by_tier`、滿意度與人口流動速度、散商 AI 門檻／斬倉／在途預期與歸屬港避撞參數，以及 L3B `city_expansion` 動態擴建／三圈地段／建材工期／泛用收購單與工坊封存重啟參數） |
 | `goods.json` | 20 種正式貨物清單（名稱、層級、基準價、彈性、差異化單位佔艙空間、L3 啟用狀態與預留原因） |
 | `recipes.json` | 20 種工坊生產配方（工人階層、每人每日產量與所需原料配方） |
 | `consumption.json` | 四階層（貧民／中產／精英／富人）每人每日需求量、必需品缺貨扣分權重與消費品滿意度加成 |

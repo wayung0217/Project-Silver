@@ -48,7 +48,11 @@ from silver_sim.ledger import (
 )
 from silver_sim.market import TradeReceipt
 from silver_sim.sea_chart import SeaChart, VoyageState
-from silver_sim.simulation import DailyStepReport, SingleCitySimulation
+from silver_sim.simulation import (
+    DailyStepReport,
+    PreStep9CitySnapshot,
+    SingleCitySimulation,
+)
 from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
 
@@ -109,6 +113,19 @@ class TraderPortHandler(Protocol):
         ...
 
 
+class CityExpansionStepHandler(Protocol):
+    """D1 城市動態擴建／封存／重啟步驟 9 掛鉤介面（於全圖步驟 1～8 結束後、步驟 10 重算開盤價前執行）。"""
+
+    def on_daily_settlement_step9(
+        self,
+        world: MultiCityWorld,
+        *,
+        day_index: int,
+        pre_step9_by_city: Mapping[str, PreStep9CitySnapshot],
+    ) -> None:
+        ...
+
+
 @dataclass(frozen=True)
 class CrewWagePaymentRecord:
     """單支船隊之每日船員日薪結算紀錄。"""
@@ -163,6 +180,7 @@ class MultiCityWorld:
         cities: Mapping[str, SingleCitySimulation],
         fleet_registry: FleetRegistry,
         trader_ai_handler: TraderPortHandler | None = None,
+        city_expansion_handler: CityExpansionStepHandler | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -210,6 +228,7 @@ class MultiCityWorld:
         self._cities = city_map
         self._fleet_registry = fleet_registry
         self._trader_ai_handler = trader_ai_handler
+        self._city_expansion_handler = city_expansion_handler
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
@@ -246,6 +265,11 @@ class MultiCityWorld:
 
     def set_trader_ai_handler(self, handler: TraderPortHandler | None) -> None:
         self._trader_ai_handler = handler
+
+    def set_city_expansion_handler(
+        self, handler: CityExpansionStepHandler | None
+    ) -> None:
+        self._city_expansion_handler = handler
 
     def get_city(self, city_id: str) -> SingleCitySimulation:
         if city_id not in self._cities:
@@ -500,9 +524,21 @@ class MultiCityWorld:
         workshop_raw: dict[str, int] = {}
         construction_raw: dict[str, int] = {}
 
-        for cid in self.list_city_ids():
+        sorted_city_ids = self.list_city_ids()
+        pre_by_city: dict[str, PreStep9CitySnapshot] = {}
+        for cid in sorted_city_ids:
+            pre_by_city[cid] = self._cities[cid].advance_day_steps_1_to_8()
+
+        if self._city_expansion_handler is not None:
+            self._city_expansion_handler.on_daily_settlement_step9(
+                self,
+                day_index=day_index,
+                pre_step9_by_city=pre_by_city,
+            )
+
+        for cid in sorted_city_ids:
             city = self._cities[cid]
-            rep = city.advance_day()
+            rep = city.finalize_day_step_10(pre_by_city[cid])
             city_reports.append((cid, rep))
             for rec in rep.settlement.inventory_conservation:
                 gid = rec.good_id

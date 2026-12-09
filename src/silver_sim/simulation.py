@@ -203,6 +203,17 @@ class HousingBuildingSpec:
 
 
 @dataclass(frozen=True)
+class PreStep9CitySnapshot:
+    """單日結算完成步驟 1～8 後、進入步驟 9 週檢 D1 決策前的中繼快照。"""
+
+    round_index: int
+    locked_prices: dict[str, Fraction]
+    settlement: SettlementReport
+    population_flow: PopulationFlowReport
+    completed_project_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class DailyStepReport:
     """單日結算完整回報。"""
 
@@ -362,6 +373,14 @@ class SingleCitySimulation:
     @property
     def city_account(self) -> AccountId:
         return self._city_account
+
+    @property
+    def config(self) -> CitySimulationConfig:
+        return self._config
+
+    @property
+    def price_model(self) -> PriceModel:
+        return self._price_model
 
     @property
     def tracked_goods(self) -> tuple[str, ...]:
@@ -695,8 +714,8 @@ class SingleCitySimulation:
             for wid in self._warehouse_registry.list_warehouse_ids()
         }
 
-    def advance_day(self) -> DailyStepReport:
-        """執行本輪結算期（鎖價 → 居民／工坊／工地補料／工資租金與雙重守恆 → 滿意度 → 人口流動 → 完工落成 → 重算明日價格）。"""
+    def advance_day_steps_1_to_8(self) -> PreStep9CitySnapshot:
+        """執行本輪結算步驟 1～8（鎖價 → 貨物/工坊/工地補料/薪租 → 滿意度 → 人口流動 → 完工落成），回傳步驟 9 前快照。"""
         self._current_round += 1
         round_idx = self._current_round
 
@@ -826,7 +845,28 @@ class SingleCitySimulation:
                 self._total_beds = sum(b.beds for b in self._housing_buildings)
                 self._workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
 
-        # 6. 結算結束：以人口流動、完工落成與封存／重啟更新後的最新庫存與消耗／產能結構重算一次價格（§5.5）
+        # 暫行刷新步驟 8 後之消耗與價格分母參考規模，確保步驟 9 週檢使用最新人員與市場價格
+        provisional_consumption = self._compute_current_daily_consumption()
+        provisional_ref = self._compute_current_pricing_reference_rate(
+            provisional_consumption
+        )
+        self._market.update_daily_consumption(
+            provisional_consumption, pricing_reference_rate=provisional_ref
+        )
+
+        return PreStep9CitySnapshot(
+            round_index=round_idx,
+            locked_prices=locked_prices,
+            settlement=settlement_report,
+            population_flow=pop_report,
+            completed_project_ids=tuple(p.project_id for p in completed_projects),
+        )
+
+    def finalize_day_step_10(
+        self, pre_step9: PreStep9CitySnapshot
+    ) -> DailyStepReport:
+        """執行步驟 10：於步驟 9（週檢封存／重啟／擴建）完成後重算隔日消耗／產能參考與開盤價並檢核守恆。"""
+        round_idx = pre_step9.round_index
         new_consumption = self._compute_current_daily_consumption()
         new_pricing_ref = self._compute_current_pricing_reference_rate(
             new_consumption
@@ -841,17 +881,21 @@ class SingleCitySimulation:
             gid: self._market.current_band(gid) for gid in self._tracked_goods
         }
 
-        # 7. 最終金錢守恆斷言
         self._ledger.verify_conservation(round_index=round_idx)
         self._ledger.verify_conservation()
 
         return DailyStepReport(
             round_index=round_idx,
-            locked_prices=locked_prices,
-            settlement=settlement_report,
-            population_flow=pop_report,
+            locked_prices=pre_step9.locked_prices,
+            settlement=pre_step9.settlement,
+            population_flow=pre_step9.population_flow,
             new_daily_consumption=new_consumption,
             post_settlement_prices=post_prices,
             post_settlement_bands=post_bands,
-            completed_project_ids=tuple(p.project_id for p in completed_projects),
+            completed_project_ids=pre_step9.completed_project_ids,
         )
+
+    def advance_day(self) -> DailyStepReport:
+        """執行本輪完整結算期（步驟 1～8 → 步驟 10；單城測試預設不介入步驟 9 跨城 D1 決策）。"""
+        pre = self.advance_day_steps_1_to_8()
+        return self.finalize_day_step_10(pre)

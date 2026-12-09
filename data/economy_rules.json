@@ -96,6 +96,73 @@
     "default_good_cargo_space": "1",
     "sailor_wage_per_day": "2"
   },
+  "city_expansion": {
+    "enabled": true,
+    "decision_interval_days": 7,
+    "city_wallet_gate_enabled": false,
+    "housing_standard_beds": 40,
+    "housing_zone_scores": {
+      "inner_core": 100,
+      "city_outer": 60,
+      "suburb": 40
+    },
+    "housing_zone_vacant_ratios": {
+      "inner_core": "1.0",
+      "city_outer": "2.0"
+    },
+    "housing_occupancy_trigger_ratio": "0.85",
+    "housing_lookahead_days": 14,
+    "city_safety_reserve_days": "5",
+    "player_safety_reserve_days": "0",
+    "buy_order_price_multiplier": "1.15",
+    "housing_buy_order_priority_rank": 0,
+    "workshop_buy_order_priority_rank": 1,
+    "housing_build_days": 10,
+    "workshop_build_days": 14,
+    "construction_cash_cost_ratio_of_materials": "2.0",
+    "housing_build_materials": {
+      "timber": "8",
+      "bricks": "6"
+    },
+    "workshop_build_materials_by_tier": {
+      "1": {
+        "timber": "12",
+        "bricks": "8"
+      },
+      "2": {
+        "timber": "14",
+        "bricks": "10",
+        "tools": "4"
+      },
+      "3": {
+        "timber": "16",
+        "bricks": "12",
+        "tools": "6"
+      }
+    },
+    "workshop_expansion_cooldown_days": 28,
+    "existing_workshop_min_occupancy_ratio": "0.80",
+    "signal_window_days": 14,
+    "high_price_ratio_of_base": "1.05",
+    "local_shortage_band_day_ratio": "0.50",
+    "local_tight_stock_days": "15",
+    "export_local_max_stock_days": "22",
+    "external_shortage_port_ratio": "0.25",
+    "min_expansion_margin_ratio": "0.15",
+    "upgrade_base_lookahead_days": 30,
+    "upgrade_base_min_people": 2,
+    "workshop_post_start_grace_days": 21,
+    "workshop_mothball_cooldown_days": 21,
+    "loss_window_days": 14,
+    "loss_days_trigger": 10,
+    "severe_loss_margin_threshold": "-0.20",
+    "severe_loss_day_share_threshold": "0.50",
+    "workshop_reopen_cooldown_days": 14,
+    "reopen_min_input_buffer_days": "2",
+    "reopen_local_max_stock_days": "20",
+    "reopen_export_max_stock_days": "25",
+    "ping_pong_window_days": 60
+  },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
       "purpose": "未額外指定單位佔艙空間時之預設貨物佔艙係數",
@@ -312,6 +379,246 @@
       "unit": "人 / 棟",
       "status": "待定",
       "source": "L3A-3 標準化小工坊設計（使用者已拍板方向）"
+    },
+    "city_expansion.enabled": {
+      "purpose": "是否啟用 D1 城市自動擴建、工坊封存與免費重啟決策引擎",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.3"
+    },
+    "city_expansion.decision_interval_days": {
+      "purpose": "每座城市執行 D1 動態巡檢之週期間隔天數（16 城依共用種子確定性錯開至一週各天）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.3, F1"
+    },
+    "city_expansion.city_wallet_gate_enabled": {
+      "purpose": "城市自動擴建時是否強制檢查城市錢包餘額足夠支應現金造價（目前暫定關閉，等 5 年實測確定繁榮效果後再評估）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §4.1, §10"
+    },
+    "city_expansion.housing_standard_beds": {
+      "purpose": "城市自動擴建每棟標準住宅提供之固定床位數",
+      "unit": "床 / 棟",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2, §8.4"
+    },
+    "city_expansion.housing_zone_scores": {
+      "purpose": "城內三圈住宅地段（inner_core 內圈蛋黃區／city_outer 中圈城內外圍／suburb 外圈城外郊區）預設地段分數",
+      "unit": "地段分數（整數）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §2, §8.4"
+    },
+    "city_expansion.housing_zone_vacant_ratios": {
+      "purpose": "開局依各城現有內圈／中圈床位乘算之保留空地倍率（總容量 = 期初已用 + ceil(期初已用 × 倍率)；郊區不設上限）",
+      "unit": "倍率（無因次，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §2, §8.4"
+    },
+    "city_expansion.housing_occupancy_trigger_ratio": {
+      "purpose": "考慮近 14 天預期職缺遷入人口後之潛在佔床率觸發加蓋住宅門檻",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4"
+    },
+    "city_expansion.housing_lookahead_days": {
+      "purpose": "計算爆發期未來預期人口時所採用之貧民遷入前瞻觀察視窗天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4"
+    },
+    "city_expansion.city_safety_reserve_days": {
+      "purpose": "城市工地從城市倉庫自領建材時須為居民與工坊保留之最低日常消耗安全底倉天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §3.2, §8.2"
+    },
+    "city_expansion.player_safety_reserve_days": {
+      "purpose": "玩家工地從玩家倉庫自領建材時保留之安全底倉天數（預設 0 代表可全額動用）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2"
+    },
+    "city_expansion.buy_order_price_multiplier": {
+      "purpose": "港口臨時收購單（PortBuyOrder）掛牌最高收購單價相對於貨物基準價之工程溢價倍率",
+      "unit": "倍率（> 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.1, §8.2"
+    },
+    "city_expansion.housing_buy_order_priority_rank": {
+      "purpose": "同港同貨多張施工收購單集中填滿時，住宅工程之優先順位（數字越小越優先）",
+      "unit": "順位整數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.1"
+    },
+    "city_expansion.workshop_buy_order_priority_rank": {
+      "purpose": "同港同貨多張施工收購單集中填滿時，工坊工程之優先順位（嚴格後於住宅）",
+      "unit": "順位整數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.1"
+    },
+    "city_expansion.housing_build_days": {
+      "purpose": "標準住宅料齊進入施工階段後所需施工天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2"
+    },
+    "city_expansion.workshop_build_days": {
+      "purpose": "標準城市工坊料齊進入施工階段後所需施工天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2"
+    },
+    "city_expansion.construction_cash_cost_ratio_of_materials": {
+      "purpose": "每項建築立項時一次性繳付火星池之 CONSTRUCTION_COST 現金造價（＝ 所需建材依基準價計算總價值 × 本倍率）",
+      "unit": "倍率（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §4.2, §8.2"
+    },
+    "city_expansion.housing_build_materials": {
+      "purpose": "每棟標準住宅所需消耗建材清單（木材＋磚瓦）",
+      "unit": "貨物主單位 / 棟",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2"
+    },
+    "city_expansion.workshop_build_materials_by_tier": {
+      "purpose": "一／二／三級標準工坊所需消耗建材清單（T1 用木材＋磚瓦；T2／T3 用木材＋磚瓦＋工具）",
+      "unit": "貨物主單位 / 棟",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.2"
+    },
+    "city_expansion.workshop_expansion_cooldown_days": {
+      "purpose": "同城同貨上一座新工坊完工或舊工坊重啟後，再評估增建下一座之前必須經過的觀察冷卻天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5, §8.7"
+    },
+    "city_expansion.existing_workshop_min_occupancy_ratio": {
+      "purpose": "同城同貨既有未封存城市工坊合計在職率須達到此門檻才允許追加蓋新廠",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.signal_window_days": {
+      "purpose": "評估城市擴廠雙軌早鳥缺口訊號所使用之近期滑動觀察視窗天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.high_price_ratio_of_base": {
+      "purpose": "本地近期均價或已知外港需求加權均價達基準價幾倍時視為高價緊缺訊號",
+      "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5, §8.7"
+    },
+    "city_expansion.local_shortage_band_day_ratio": {
+      "purpose": "近觀察視窗內本地市場亮 0／1 級缺貨燈天數比例門檻（超過即觸發本地缺貨訊號）",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.local_tight_stock_days": {
+      "purpose": "本地庫存天數降至此水位以下且觀察視窗內庫存淨減少時，視為偏緊本地擴廠訊號",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.export_local_max_stock_days": {
+      "purpose": "觸發外銷情報早鳥擴廠軌時，本城庫存天數不可高於此安全上限（確認商船拉得走）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.external_shortage_port_ratio": {
+      "purpose": "已知有消費該貨之外港中，處於 0／1 級缺貨狀態之港口比例達到此門檻即視為外港普遍缺貨／早鳥需求訊號",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5, §8.6, §8.7"
+    },
+    "city_expansion.min_expansion_margin_ratio": {
+      "purpose": "擴建新工坊或重啟封存工坊時，按保守原料口徑 max(現價, 基準價) 計算之最低安全預期毛利率",
+      "unit": "比率（無因次，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5, §8.7"
+    },
+    "city_expansion.upgrade_base_lookahead_days": {
+      "purpose": "二／三級工坊擴建審核勞力接班時，前瞻計算低一階層穩定升級產出人力之觀察天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.upgrade_base_min_people": {
+      "purpose": "二／三級工坊擴建在低一階達滿意上限時，前瞻視窗內預期淨升級人數須至少達到之最低門檻",
+      "unit": "人",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.workshop_post_start_grace_days": {
+      "purpose": "新工坊完工或舊工坊重啟後，給予招工與出貨觀察之營運保護期天數（期間禁止封存）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6, §8.7"
+    },
+    "city_expansion.workshop_mothball_cooldown_days": {
+      "purpose": "同城同貨兩次封存事件之間須相隔之最短冷卻期天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.loss_window_days": {
+      "purpose": "工坊每日營運虧損紀錄之滑動視窗天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.loss_days_trigger": {
+      "purpose": "在虧損滑動視窗內累計達到此虧損天數以上，才進入封存分級審查",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.severe_loss_margin_threshold": {
+      "purpose": "單日營運虧損率低於此門檻（如 -0.20 即虧損超過 20%，或停產白付工資）計為嚴重虧損日",
+      "unit": "比率（無因次，<= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.severe_loss_day_share_threshold": {
+      "purpose": "虧損日中嚴重虧損日佔比達此門檻（預設 >= 0.50 即多數為嚴重虧損）時走嚴重虧損軌直接封存",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.workshop_reopen_cooldown_days": {
+      "purpose": "工坊被標記封存後，至少須經過此天數方可申請免費重啟",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.7"
+    },
+    "city_expansion.reopen_min_input_buffer_days": {
+      "purpose": "含原料之加工工坊重啟前，本城倉庫各種原料至少須備妥足以滿編開工的天數（須 < 0.25 × 10 = 2.5 天避免卡死）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.7"
+    },
+    "city_expansion.reopen_local_max_stock_days": {
+      "purpose": "重啟本地去化軌下，以假設重啟後預估產能參考規模換算之成品庫存天數上限",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.7"
+    },
+    "city_expansion.reopen_export_max_stock_days": {
+      "purpose": "重啟外銷早鳥軌下，本城未嚴重爆倉之假設重啟後成品庫存天數上限",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.7"
+    },
+    "city_expansion.ping_pong_window_days": {
+      "purpose": "遙測專用：同一座工坊於重啟後幾日內再度被封存即標記為乒乓震盪事件之判定視窗天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §10"
     }
   }
 }
