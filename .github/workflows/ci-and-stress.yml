@@ -5,6 +5,7 @@ on:
     branches:
       - L2-MultiCity-Shipping
       - L3-WorldData-Balance
+      - L3B-City-Expansion
   workflow_dispatch:
     inputs:
       b4_cities:
@@ -28,9 +29,24 @@ on:
         default: "360"
         type: string
       l3a_days:
-        description: "L3A 真實世界體檢模擬天數"
+        description: "L3A/L3B 真實世界單場體檢模擬天數"
         required: false
         default: "360"
+        type: string
+      run_long_horizon:
+        description: "是否啟動 L3B 多種子長期平行驗證（預設 3 場 5 年附 1/3/5 年里程碑快照）"
+        required: false
+        default: false
+        type: boolean
+      long_horizon_days:
+        description: "長期平行驗證模擬總天數（預設 5 年＝1800 天）"
+        required: false
+        default: "1800"
+        type: string
+      long_horizon_seeds:
+        description: "長期平行驗證隨機種子清單（逗號分隔，預設 42,101,202）"
+        required: false
+        default: "42,101,202"
         type: string
 
 jobs:
@@ -92,7 +108,7 @@ jobs:
   l3a-baseline-verification:
     runs-on: ubuntu-latest
     needs: ci-tests
-    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.ref == 'refs/heads/L3B-City-Expansion' || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -121,3 +137,9 @@ jobs:
           path: |
             l3a_baseline_report.md
             l3a_baseline_summary.json
+
+  # 預留掛載點（將於 L3B 多種子里程碑體檢腳本實作完成後啟用）：
+  # 當 workflow_dispatch 傳入 inputs.run_long_horizon == true 時，
+  # 啟動 3 場平行矩陣（預設種子 42,101,202，預設模擬 1800 天＝5 年並於第 360/1080/1800 天自動拍里程碑快照）
+  # 以及 1 個彙整三場對照總表之 summary job（產出並上傳多場對照 Artifacts）。
+
