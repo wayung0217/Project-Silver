@@ -74,7 +74,8 @@
     "startup_capital_round_step_whole": 500
   },
   "shipping": {
-    "default_good_cargo_space": "1"
+    "default_good_cargo_space": "1",
+    "sailor_wage_per_day": "1"
   },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
@@ -82,6 +83,12 @@
       "unit": "艙位 / 貨物主單位",
       "status": "待定",
       "source": "docs/design/economy_v8.md §7.2"
+    },
+    "shipping.sailor_wage_per_day": {
+      "purpose": "每名水手每日薪資，船隻日薪一律由水手數 × 此值算出",
+      "unit": "貨幣主單位 / 人 / 天",
+      "status": "待定",
+      "source": "docs/design/economy_v8.md §4.2, §7.2"
     },
     "precision.money_scale": {
       "purpose": "金錢定點小數精度分母（1 貨幣主單位 = N 個最小貨幣單位）",

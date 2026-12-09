@@ -27,6 +27,11 @@ on:
         required: false
         default: "360"
         type: string
+      l3a_days:
+        description: "L3A 真實世界體檢模擬天數"
+        required: false
+        default: "360"
+        type: string
 
 jobs:
   ci-tests:
@@ -83,3 +88,36 @@ jobs:
           path: |
             l2_verification_report.md
             l2_verification_summary.json
+
+  l3a-baseline-verification:
+    runs-on: ubuntu-latest
+    needs: ci-tests
+    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run full L3A 360-day real-world baseline diagnostic
+        run: |
+          PYTHONPATH=src:. python3 scripts/run_l3a_baseline.py \
+            --days "${{ github.event.inputs.l3a_days || '360' }}" \
+            --output-json l3a_baseline_summary.json \
+            --output-md l3a_baseline_report.md \
+            --actions-run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          cat l3a_baseline_report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "<<<L3A_REPORT_START>>>"
+          cat l3a_baseline_report.md
+          echo "<<<L3A_REPORT_END>>>"
+
+      - name: Upload L3A baseline report artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: l3a-baseline-report
+          path: |
+            l3a_baseline_report.md
+            l3a_baseline_summary.json

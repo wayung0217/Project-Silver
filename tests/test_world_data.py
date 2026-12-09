@@ -97,12 +97,13 @@ def test_specific_recipes_and_ship_tier_material_rules() -> None:
     assert recipes_by_out["meat"].worker_class is ResidentClass.MIDDLE
     assert set(recipes_by_out["meat"].inputs_per_worker_per_day.keys()) == {"salt"}
 
-    # 船型材料與火炮規則
+    # 船型材料、火炮與水手編制規則
     ships_map = bundle.ship_types_by_id()
     small = ships_map["small_junk"]
     assert small.tier == 1
     assert not small.has_cannons
     assert not small.combat_capable
+    assert (small.min_crew, small.standard_crew, small.max_crew) == (8, 12, 16)
     assert set(small.build_materials.keys()) == {"timber", "hemp"}
     for mat_gid in small.build_materials:
         assert recipes_by_out[mat_gid].worker_class is ResidentClass.POOR
@@ -111,12 +112,14 @@ def test_specific_recipes_and_ship_tier_material_rules() -> None:
     assert medium.tier == 2
     assert not medium.has_cannons
     assert not medium.combat_capable
+    assert (medium.min_crew, medium.standard_crew, medium.max_crew) == (16, 22, 32)
     assert "cannons" not in medium.build_materials
 
     large = ships_map["large_armed_junk"]
     assert large.tier == 3
     assert large.has_cannons
     assert large.combat_capable
+    assert (large.min_crew, large.standard_crew, large.max_crew) == (28, 38, 60)
     assert "cannons" in large.build_materials
 
 
@@ -362,8 +365,10 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     assert gz_receipt.quote.tax_amount.raw > 0
     assert ledger.balance_of(built.gov_accounts["gov_ming"]) == gz_receipt.quote.tax_amount
 
-    # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0
+    # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
+    initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
+    assert sum(initial_crews.values()) > 0
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
@@ -373,3 +378,52 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
         assert len(goods_records) == 18
         assert all(rec.imbalance.raw == 0 for rec in goods_records)
         assert clean_built.ledger.verify_conservation(full_replay=True).imbalance.raw == 0
+    assert clean_built.world.fleet_registry.snapshot_ship_crews() == initial_crews
+
+
+def test_sailor_wage_linkage_and_invalid_crew_bounds_rejected() -> None:
+    bundle = _load_bundle()
+    # 調高單人水手日薪或標準水手人數，須直接反映於 Fleet.crew_wage_per_day
+    doubled_rules = dataclasses.replace(bundle.rules, sailor_wage_per_day=Fraction(3, 2))
+    ships_list = list(bundle.ship_types)
+    idx_small = next(i for i, s in enumerate(ships_list) if s.ship_type_id == "small_junk")
+    ships_list[idx_small] = dataclasses.replace(ships_list[idx_small], standard_crew=14)
+    tuned_bundle = dataclasses.replace(
+        bundle, rules=doubled_rules, ship_types=tuple(ships_list)
+    )
+    built = build_world_from_data(tuned_bundle)
+    small_fleet = next(
+        fl
+        for fl in built.world.fleet_registry.list_fleets()
+        if fl.ships[0].ship_type.ship_type_id == "small_junk"
+    )
+    assert small_fleet.total_crew == 14
+    assert small_fleet.crew_wage_per_day == Fraction(14 * 3, 2)
+
+    # 非法水手編制應被 validate_world_data 精準攔截
+    bad_min = dataclasses.replace(ships_list[idx_small], min_crew=0)
+    assert any(
+        "min_crew 須 >= 1" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, ship_types=(bad_min, ships_list[1], ships_list[2]))
+        )
+    )
+    bad_std = dataclasses.replace(ships_list[idx_small], min_crew=15, standard_crew=12)
+    assert any(
+        "不可低於 min_crew" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, ship_types=(bad_std, ships_list[1], ships_list[2]))
+        )
+    )
+    bad_max = dataclasses.replace(ships_list[idx_small], standard_crew=18, max_crew=16)
+    assert any(
+        "不可低於 standard_crew" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, ship_types=(bad_max, ships_list[1], ships_list[2]))
+        )
+    )
+    bad_wage = dataclasses.replace(bundle.rules, sailor_wage_per_day=Fraction(-1, 1))
+    assert any(
+        "sailor_wage_per_day 須 >= 0" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_wage))
+    )

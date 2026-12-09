@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "《白銀世紀》三級船型規格與造船材料（一級小船純吃貧民材料、一二級無砲、三級配火炮）",
+  "description": "《白銀世紀》三級船型規格、三段水手編制（min/standard/max）與造船材料（日薪由水手數 × economy_rules.json 的每名水手日薪自動算出）",
   "ship_types": [
     {
       "ship_type_id": "small_junk",
@@ -8,7 +8,9 @@
       "tier": 1,
       "speed_cells_per_tick": "1.5",
       "cargo_capacity": "120",
-      "crew_wage_per_day": "12",
+      "min_crew": 8,
+      "standard_crew": 12,
+      "max_crew": 16,
       "has_cannons": false,
       "combat_capable": false,
       "build_materials": {
@@ -23,7 +25,9 @@
       "tier": 2,
       "speed_cells_per_tick": "1.0",
       "cargo_capacity": "260",
-      "crew_wage_per_day": "22",
+      "min_crew": 16,
+      "standard_crew": 22,
+      "max_crew": 32,
       "has_cannons": false,
       "combat_capable": false,
       "build_materials": {
@@ -40,7 +44,9 @@
       "tier": 3,
       "speed_cells_per_tick": "0.8",
       "cargo_capacity": "480",
-      "crew_wage_per_day": "38",
+      "min_crew": 28,
+      "standard_crew": 38,
+      "max_crew": 60,
       "has_cannons": true,
       "combat_capable": true,
       "build_materials": {

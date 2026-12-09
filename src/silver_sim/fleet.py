@@ -59,6 +59,10 @@ class ShipTypeSpec:
     speed_cells_per_tick: Fraction
     cargo_capacity: Fraction
     crew_wage_per_day: Fraction
+    min_crew: int = 0
+    standard_crew: int = 0
+    max_crew: int = 0
+    sailor_wage_per_day: Fraction | None = None
 
     def __post_init__(self) -> None:
         if not self.ship_type_id:
@@ -75,6 +79,33 @@ class ShipTypeSpec:
             raise ValueError(
                 f"crew_wage_per_day must be >= 0, got {self.crew_wage_per_day}"
             )
+        if isinstance(self.min_crew, bool) or not isinstance(self.min_crew, int):
+            raise TypeError("min_crew must be int")
+        if isinstance(self.standard_crew, bool) or not isinstance(self.standard_crew, int):
+            raise TypeError("standard_crew must be int")
+        if isinstance(self.max_crew, bool) or not isinstance(self.max_crew, int):
+            raise TypeError("max_crew must be int")
+        if self.min_crew < 0:
+            raise ValueError(f"min_crew must be >= 0, got {self.min_crew}")
+        if self.standard_crew < self.min_crew:
+            raise ValueError(
+                f"standard_crew ({self.standard_crew}) must be >= min_crew ({self.min_crew})"
+            )
+        if self.max_crew < self.standard_crew:
+            raise ValueError(
+                f"max_crew ({self.max_crew}) must be >= standard_crew ({self.standard_crew})"
+            )
+        if self.sailor_wage_per_day is not None:
+            if self.sailor_wage_per_day < 0:
+                raise ValueError(
+                    f"sailor_wage_per_day must be >= 0, got {self.sailor_wage_per_day}"
+                )
+            expected_wage = Fraction(self.standard_crew, 1) * self.sailor_wage_per_day
+            if self.crew_wage_per_day != expected_wage:
+                raise ValueError(
+                    f"crew_wage_per_day ({self.crew_wage_per_day}) must equal "
+                    f"standard_crew * sailor_wage_per_day ({expected_wage})"
+                )
 
 
 @dataclass(frozen=True, order=True)
@@ -83,10 +114,39 @@ class Ship:
 
     ship_id: str
     ship_type: ShipTypeSpec
+    crew_count: int | None = None
 
     def __post_init__(self) -> None:
         if not self.ship_id:
             raise ValueError("Ship.ship_id must be non-empty")
+        resolved_crew = (
+            self.ship_type.standard_crew
+            if self.crew_count is None
+            else self.crew_count
+        )
+        if isinstance(resolved_crew, bool) or not isinstance(resolved_crew, int):
+            raise TypeError("crew_count must be int")
+        if resolved_crew < 0:
+            raise ValueError(f"crew_count must be >= 0, got {resolved_crew}")
+        if self.ship_type.max_crew > 0 and resolved_crew > self.ship_type.max_crew:
+            raise ValueError(
+                f"crew_count ({resolved_crew}) exceeds max_crew ({self.ship_type.max_crew})"
+            )
+        object.__setattr__(self, "crew_count", resolved_crew)
+
+    @property
+    def effective_crew_count(self) -> int:
+        assert self.crew_count is not None
+        return self.crew_count
+
+    @property
+    def daily_crew_wage(self) -> Fraction:
+        if self.ship_type.sailor_wage_per_day is not None:
+            return (
+                Fraction(self.effective_crew_count, 1)
+                * self.ship_type.sailor_wage_per_day
+            )
+        return self.ship_type.crew_wage_per_day
 
 
 def resolve_good_cargo_space(
@@ -410,7 +470,12 @@ class Fleet:
     @property
     def crew_wage_per_day(self) -> Fraction:
         """船隊每日船員薪資總額（economy_v8.md §4.2）。"""
-        return sum((s.ship_type.crew_wage_per_day for s in self._ships), Fraction(0))
+        return sum((s.daily_crew_wage for s in self._ships), Fraction(0))
+
+    @property
+    def total_crew(self) -> int:
+        """船隊目前編制總水手人數。"""
+        return sum(s.effective_crew_count for s in self._ships)
 
     @property
     def docked_sort_key(self) -> tuple[int, str]:
@@ -737,6 +802,14 @@ class FleetRegistry:
 
     def list_fleets(self) -> tuple[Fleet, ...]:
         return tuple(self._fleets[fid] for fid in sorted(self._fleets.keys()))
+
+    def snapshot_ship_crews(self) -> dict[str, int]:
+        """依船隻編號字典序回傳全圖每艘船目前的水手人數快照。"""
+        crews: dict[str, int] = {}
+        for fl in self.list_fleets():
+            for ship in fl.ships:
+                crews[ship.ship_id] = ship.effective_crew_count
+        return {sid: crews[sid] for sid in sorted(crews.keys())}
 
     def docked_fleets_at_port(self, port_id: str) -> tuple[Fleet, ...]:
         """回傳目前停泊於指定港口之所有船隊（依進港先後、同 tick 依船隊編號排序）。"""

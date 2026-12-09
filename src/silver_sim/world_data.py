@@ -228,6 +228,7 @@ class EconomyRulesData:
     trader_startup_capital_min_whole: int
     trader_startup_capital_round_step_whole: int
     default_good_cargo_space: Fraction
+    sailor_wage_per_day: Fraction
 
 
 @dataclass(frozen=True)
@@ -289,18 +290,24 @@ class ShipTypeData:
     tier: int
     speed_cells_per_tick: Fraction
     cargo_capacity: Fraction
-    crew_wage_per_day: Fraction
+    min_crew: int
+    standard_crew: int
+    max_crew: int
     has_cannons: bool
     combat_capable: bool
     build_materials: Mapping[str, Fraction]
     status: str
 
-    def to_spec(self) -> ShipTypeSpec:
+    def to_spec(self, *, sailor_wage_per_day: Fraction) -> ShipTypeSpec:
         return ShipTypeSpec(
             ship_type_id=self.ship_type_id,
             speed_cells_per_tick=self.speed_cells_per_tick,
             cargo_capacity=self.cargo_capacity,
-            crew_wage_per_day=self.crew_wage_per_day,
+            crew_wage_per_day=Fraction(self.standard_crew, 1) * sailor_wage_per_day,
+            min_crew=self.min_crew,
+            standard_crew=self.standard_crew,
+            max_crew=self.max_crew,
+            sailor_wage_per_day=sailor_wage_per_day,
         )
 
 
@@ -624,6 +631,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             shipping.get("default_good_cargo_space"),
             field_name="shipping.default_good_cargo_space",
         ),
+        sailor_wage_per_day=parse_exact_fraction(
+            shipping.get("sailor_wage_per_day"),
+            field_name="shipping.sailor_wage_per_day",
+        ),
     )
 
 
@@ -788,9 +799,17 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
                     entry.get("cargo_capacity"),
                     field_name=f"{ctx}.cargo_capacity",
                 ),
-                crew_wage_per_day=parse_exact_fraction(
-                    entry.get("crew_wage_per_day"),
-                    field_name=f"{ctx}.crew_wage_per_day",
+                min_crew=parse_strict_int(
+                    entry.get("min_crew"),
+                    field_name=f"{ctx}.min_crew",
+                ),
+                standard_crew=parse_strict_int(
+                    entry.get("standard_crew"),
+                    field_name=f"{ctx}.standard_crew",
+                ),
+                max_crew=parse_strict_int(
+                    entry.get("max_crew"),
+                    field_name=f"{ctx}.max_crew",
                 ),
                 has_cannons=parse_strict_bool(
                     entry.get("has_cannons"), field_name=f"{ctx}.has_cannons"
@@ -1203,6 +1222,8 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.trader_startup_capital_round_step_whole 須 >= 1")
     if rules.default_good_cargo_space <= 0:
         add_issue("rules.default_good_cargo_space 須 > 0")
+    if rules.sailor_wage_per_day < 0:
+        add_issue("rules.sailor_wage_per_day 須 >= 0")
 
 
 def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
@@ -1427,8 +1448,18 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             add(f"ship {st.ship_type_id!r}: speed_cells_per_tick 須 > 0")
         if st.cargo_capacity <= 0:
             add(f"ship {st.ship_type_id!r}: cargo_capacity 須 > 0")
-        if st.crew_wage_per_day < 0:
-            add(f"ship {st.ship_type_id!r}: crew_wage_per_day 須 >= 0")
+        if st.min_crew < 1:
+            add(f"ship {st.ship_type_id!r}: min_crew 須 >= 1")
+        if st.standard_crew < st.min_crew:
+            add(
+                f"ship {st.ship_type_id!r}: standard_crew ({st.standard_crew}) "
+                f"不可低於 min_crew ({st.min_crew})"
+            )
+        if st.max_crew < st.standard_crew:
+            add(
+                f"ship {st.ship_type_id!r}: max_crew ({st.max_crew}) "
+                f"不可低於 standard_crew ({st.standard_crew})"
+            )
 
         for mat_gid, amt in st.build_materials.items():
             if mat_gid not in goods_map:
@@ -1889,7 +1920,8 @@ def build_world_from_data(
 
     # 6. 建立船型、散商帳戶、船隊與 AI 控制器
     ship_type_specs = {
-        st.ship_type_id: st.to_spec() for st in bundle.ship_types
+        st.ship_type_id: st.to_spec(sailor_wage_per_day=rules.sailor_wage_per_day)
+        for st in bundle.ship_types
     }
     fleet_registry = FleetRegistry(
         qty_scale=rules.qty_scale, money_scale=rules.money_scale
