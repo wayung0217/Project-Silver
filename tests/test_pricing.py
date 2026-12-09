@@ -523,3 +523,73 @@ def test_compute_city_pricing_reference_rate_rules_and_exclusions() -> None:
             extra_reference_rates={"salt": Fraction(-1, 1)},
         )
 
+
+def test_compute_city_pricing_reference_rate_symmetric_inactive_and_ramp_floor() -> None:
+    """驗證封存／0人空廠保留 0.25 產能基礎參考、在職>0 享 0.50 爬坡保底，且玩家工坊持續排除。"""
+    cons = DailyConsumptionSnapshot.from_mapping({"porcelain": Fraction(1, 10)})
+    workshops = (
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_mothballed",
+            is_city_owned=True,
+            is_mothballed=True,
+            active_workers=0,
+            max_workers=10,
+            output_good_id="raw_silk",
+            full_output_qty=Quantity.from_whole(20, TEST_QTY_SCALE),
+        ),
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_zero_worker_ramp",
+            is_city_owned=True,
+            is_mothballed=False,
+            active_workers=0,
+            max_workers=10,
+            output_good_id="raw_silk",
+            full_output_qty=Quantity.from_whole(20, TEST_QTY_SCALE),
+        ),
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_one_worker_ramp",
+            is_city_owned=True,
+            is_mothballed=False,
+            active_workers=1,
+            max_workers=10,
+            output_good_id="porcelain",
+            full_output_qty=Quantity.from_whole(20, TEST_QTY_SCALE),
+        ),
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_player_porcelain",
+            is_city_owned=False,
+            is_mothballed=False,
+            active_workers=10,
+            max_workers=10,
+            output_good_id="porcelain",
+            full_output_qty=Quantity.from_whole(100, TEST_QTY_SCALE),
+        ),
+    )
+
+    ref = compute_city_pricing_reference_rate(
+        daily_consumption=cons,
+        workshops=workshops,
+        local_production_reference_weight=Fraction(1, 2),
+        inactive_city_workshop_production_weight=Fraction(1, 4),
+        active_city_workshop_min_reference_ratio=Fraction(1, 2),
+    )
+    # raw_silk：2 座封存／0人廠各計 20*0.25 = 5，合計 10 再乘 0.50 = 5（絕不歸零死鎖）
+    assert ref.consumption_of("raw_silk") == Fraction(5, 1)
+    # porcelain：1 人在職（1/10 < 0.50 保底）計 20*0.50 = 10 再乘 0.50 = 5，玩家廠排除
+    assert ref.consumption_of("porcelain") == Fraction(5, 1)
+
+    with pytest.raises(ValueError, match="inactive_city_workshop_production_weight"):
+        compute_city_pricing_reference_rate(
+            daily_consumption=cons,
+            workshops=workshops,
+            local_production_reference_weight=Fraction(1, 2),
+            inactive_city_workshop_production_weight=Fraction(-1, 10),
+        )
+    with pytest.raises(ValueError, match="active_city_workshop_min_reference_ratio"):
+        compute_city_pricing_reference_rate(
+            daily_consumption=cons,
+            workshops=workshops,
+            local_production_reference_weight=Fraction(1, 2),
+            active_city_workshop_min_reference_ratio=Fraction(11, 10),
+        )
+

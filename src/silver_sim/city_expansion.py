@@ -53,7 +53,9 @@ class CityExpansionConfig:
     housing_zone_scores: Mapping[str, int]
     housing_zone_vacant_ratios: Mapping[str, Fraction]
     housing_occupancy_trigger_ratio: Fraction
+    housing_min_actual_occupancy_ratio: Fraction
     housing_lookahead_days: int
+    housing_max_new_per_review: int
     city_safety_reserve_days: Fraction
     player_safety_reserve_days: Fraction
     buy_order_price_multiplier: Fraction
@@ -76,12 +78,15 @@ class CityExpansionConfig:
     upgrade_base_lookahead_days: int
     upgrade_base_min_people: int
     workshop_post_start_grace_days: int
+    workshop_severe_post_start_grace_days: int
     workshop_mothball_cooldown_days: int
     loss_window_days: int
     loss_days_trigger: int
     severe_loss_margin_threshold: Fraction
-    severe_loss_day_share_threshold: Fraction
+    severe_loss_days_trigger: int
+    mothball_extreme_glut_stock_days: Fraction
     workshop_reopen_cooldown_days: int
+    workshop_t1_emergency_reopen_cooldown_days: int
     reopen_min_input_buffer_days: Fraction
     reopen_local_max_stock_days: Fraction
     reopen_export_max_stock_days: Fraction
@@ -117,8 +122,12 @@ class CityExpansionConfig:
                 )
         if not (0 < self.housing_occupancy_trigger_ratio <= 1):
             raise ValueError("housing_occupancy_trigger_ratio must be in (0, 1]")
+        if not (0 <= self.housing_min_actual_occupancy_ratio <= 1):
+            raise ValueError("housing_min_actual_occupancy_ratio must be in [0, 1]")
         if self.housing_lookahead_days < 1:
             raise ValueError("housing_lookahead_days must be >= 1")
+        if self.housing_max_new_per_review < 1:
+            raise ValueError("housing_max_new_per_review must be >= 1")
         if self.city_safety_reserve_days < 0 or self.player_safety_reserve_days < 0:
             raise ValueError("safety_reserve_days must be >= 0")
         if self.buy_order_price_multiplier <= 0:
@@ -164,6 +173,7 @@ class CityExpansionConfig:
             raise ValueError("Invalid upgrade_base parameters")
         if (
             self.workshop_post_start_grace_days < 0
+            or self.workshop_severe_post_start_grace_days < 0
             or self.workshop_mothball_cooldown_days < 0
         ):
             raise ValueError("workshop grace/cooldown days must be >= 0")
@@ -175,10 +185,18 @@ class CityExpansionConfig:
             raise ValueError("Invalid loss_window_days / loss_days_trigger")
         if self.severe_loss_margin_threshold > 0:
             raise ValueError("severe_loss_margin_threshold must be <= 0")
-        if not (0 < self.severe_loss_day_share_threshold <= 1):
-            raise ValueError("severe_loss_day_share_threshold must be in (0, 1]")
-        if self.workshop_reopen_cooldown_days < 0:
-            raise ValueError("workshop_reopen_cooldown_days must be >= 0")
+        if (
+            self.severe_loss_days_trigger < 1
+            or self.severe_loss_days_trigger > self.loss_window_days
+        ):
+            raise ValueError("severe_loss_days_trigger must be in [1, loss_window_days]")
+        if self.mothball_extreme_glut_stock_days < 0:
+            raise ValueError("mothball_extreme_glut_stock_days must be >= 0")
+        if (
+            self.workshop_reopen_cooldown_days < 0
+            or self.workshop_t1_emergency_reopen_cooldown_days < 0
+        ):
+            raise ValueError("workshop reopen cooldown days must be >= 0")
         if (
             self.reopen_min_input_buffer_days < 0
             or self.reopen_local_max_stock_days < 0
@@ -277,8 +295,8 @@ class CityExpansionTelemetry:
 @dataclass(frozen=True)
 class _DailyLossPoint:
     day_index: int
-    is_loss: bool
-    is_severe: bool
+    is_mild_loss: bool
+    is_severe_loss: bool
 
 
 @dataclass(frozen=True)
@@ -575,7 +593,7 @@ class CityExpansionEngine:
                         )
                     )
 
-        # 2. 記錄城市未封存且 locked_workers > 0 工坊之當日營運損益（0 人空廠絕不計虧損）
+        # 2. 記錄城市未封存且 locked_workers > 0 工坊之當日營運損益（0 人空廠絕不計虧損；輕微虧損於保護期內不計）
         ws_by_id = {ws.workshop_id: ws for ws in city.workshops}
         loss_win = self._config.loss_window_days
         for rec in pre_step9.settlement.workshop_records:
@@ -594,23 +612,40 @@ class CityExpansionEngine:
             revenue = rec.output_quantity.to_fraction() * locked_price
             total_cost = rec.material_cost.to_fraction() + rec.wages_paid.to_fraction()
             profit = revenue - total_cost
-            is_loss = profit < 0
-            is_severe = False
-            if is_loss:
+
+            last_reopen = ws.last_reopened_day if ws.last_reopened_day is not None else 0
+            start_ref = max(ws.completed_day, last_reopen)
+            days_since_start = day_index - start_ref
+            is_processing = len(ws.full_input_demands) > 0
+
+            is_mild_loss = (
+                days_since_start > self._config.workshop_post_start_grace_days
+                and profit < 0
+            )
+            is_severe_loss = False
+            if is_processing and profit < 0:
                 if rec.output_quantity.raw == 0 and rec.wages_paid.raw > 0:
-                    is_severe = True
-                elif total_cost > 0 and (profit / total_cost) < self._config.severe_loss_margin_threshold:
-                    is_severe = True
+                    is_severe_loss = True
+                elif (
+                    total_cost > 0
+                    and (profit / total_cost) < self._config.severe_loss_margin_threshold
+                ):
+                    is_severe_loss = True
+
             dq.append(
-                _DailyLossPoint(day_index=day_index, is_loss=is_loss, is_severe=is_severe)
+                _DailyLossPoint(
+                    day_index=day_index,
+                    is_mild_loss=is_mild_loss,
+                    is_severe_loss=is_severe_loss,
+                )
             )
 
-        # 3. 記錄各貨物近 14 天市場價格、燈號與庫存趨勢
-        sig_win = self._config.signal_window_days
+        # 3. 記錄各貨物近 max(signal_window_days, loss_window_days) 天市場價格、燈號與庫存趨勢
+        obs_win = max(self._config.signal_window_days, loss_win)
         city_sig = self._good_signal_history.setdefault(cid, {})
         for gid in city.tracked_goods:
             gdq = city_sig.setdefault(gid, deque())
-            while gdq and gdq[0].day_index <= day_index - sig_win:
+            while gdq and gdq[0].day_index <= day_index - obs_win:
                 gdq.popleft()
             gdq.append(
                 _DailyGoodSignalPoint(
@@ -678,19 +713,22 @@ class CityExpansionEngine:
         good_id: str,
         extra_full_output_qty: Quantity,
     ) -> tuple[Fraction, Fraction, Fraction]:
-        """計算「假設額外加入 1 座滿編工坊後」的參考規模、預估市價與預估庫存天數（§5.2, §8.5, §8.7）。"""
+        """計算「假設額外加入 1 座滿編新工坊後」的參考規模、預估市價與預估庫存天數（§8.5 專用於尚無現廠之新特產）。"""
         active_out = Fraction(0)
         for ws in city.workshops:
             if (
                 ws.is_city_owned
                 and not ws.is_mothballed
                 and ws.output_good_id == good_id
-                and ws.active_workers > 0
             ):
-                active_out += (
-                    ws.full_output_qty.to_fraction()
-                    * Fraction(ws.active_workers, ws.max_workers)
-                )
+                if ws.active_workers == 0:
+                    eff_ratio = city.config.inactive_city_workshop_production_weight
+                else:
+                    eff_ratio = max(
+                        Fraction(ws.active_workers, ws.max_workers),
+                        city.config.active_city_workshop_min_reference_ratio,
+                    )
+                active_out += ws.full_output_qty.to_fraction() * eff_ratio
         hyp_prod_ref = (
             active_out + extra_full_output_qty.to_fraction()
         ) * city.config.local_production_reference_weight
@@ -743,10 +781,12 @@ class CityExpansionEngine:
     ) -> None:
         cid = city.city_id
         stats = self._get_city_stats(cid)
-        grace_days = self._config.workshop_post_start_grace_days
+        mild_grace_days = self._config.workshop_post_start_grace_days
+        severe_grace_days = self._config.workshop_severe_post_start_grace_days
         cooldown_days = self._config.workshop_mothball_cooldown_days
-        loss_trigger = self._config.loss_days_trigger
-        severe_share_req = self._config.severe_loss_day_share_threshold
+        mild_trigger = self._config.loss_days_trigger
+        severe_trigger = self._config.severe_loss_days_trigger
+        loss_win = self._config.loss_window_days
         mb_cooldown_map = self._last_mothball_day_by_city_good.setdefault(cid, {})
 
         active_by_good: dict[str, list[int]] = {}
@@ -755,36 +795,64 @@ class CityExpansionEngine:
             if ws.is_city_owned and not ws.is_mothballed:
                 active_by_good.setdefault(ws.output_good_id, []).append(idx)
 
+        city_sig = self._good_signal_history.get(cid, {})
         for gid in sorted(active_by_good.keys()):
             last_mb_good = mb_cooldown_map.get(gid)
             if last_mb_good is not None and (day_index - last_mb_good) < cooldown_days:
                 continue
+
+            local_band = city.market.current_band(gid)
+            gdq_full = city_sig.get(gid)
+            band_pts = (
+                [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
+                if gdq_full
+                else []
+            )
+            chronic_band4_glut = (
+                local_band is PriceBand.BAND_4_GLUT
+                and len(band_pts) >= loss_win
+                and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
+            )
+            ext = self._compute_external_signal(
+                good_id=gid, external_intels=external_intels
+            )
+            cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
+            cur_stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
+            extreme_glut = (cur_ref <= 0 and cur_stock_frac > 0) or (
+                cur_ref > 0
+                and (cur_stock_frac / cur_ref)
+                > self._config.mothball_extreme_glut_stock_days
+            )
+            mild_external_protected = (
+                ext.has_intel and ext.is_shortage and not extreme_glut
+            )
 
             eligible = []
             for idx in active_by_good[gid]:
                 ws = city_workshops[idx]
                 last_reopen = ws.last_reopened_day if ws.last_reopened_day is not None else 0
                 start_ref = max(ws.completed_day, last_reopen)
-                if (day_index - start_ref) < grace_days:
-                    continue
+                days_since_start = day_index - start_ref
                 dq = self._ws_loss_history.get(ws.workshop_id)
                 if not dq:
                     continue
-                loss_days = sum(1 for pt in dq if pt.is_loss)
-                if loss_days < loss_trigger:
-                    continue
-                severe_days = sum(1 for pt in dq if pt.is_severe)
-                is_severe_track = (
-                    Fraction(severe_days, loss_days) >= severe_share_req
+
+                is_processing = len(ws.full_input_demands) > 0
+                severe_days = sum(1 for pt in dq if pt.is_severe_loss)
+                severe_track_ok = (
+                    is_processing
+                    and days_since_start >= severe_grace_days
+                    and severe_days >= severe_trigger
                 )
-                if not is_severe_track:
-                    local_band = city.market.current_band(gid)
-                    if local_band is not PriceBand.BAND_4_GLUT:
+                if not severe_track_ok:
+                    if days_since_start < mild_grace_days:
                         continue
-                    ext = self._compute_external_signal(
-                        good_id=gid, external_intels=external_intels
-                    )
-                    if ext.has_intel and ext.shortage_ratio >= self._config.external_shortage_port_ratio:
+                    mild_days = sum(1 for pt in dq if pt.is_mild_loss)
+                    if mild_days < mild_trigger:
+                        continue
+                    if not chronic_band4_glut:
+                        continue
+                    if mild_external_protected:
                         continue
                 eligible.append(ws)
 
@@ -833,6 +901,7 @@ class CityExpansionEngine:
         cid = city.city_id
         stats = self._get_city_stats(cid)
         reopen_cd = self._config.workshop_reopen_cooldown_days
+        t1_emergency_cd = self._config.workshop_t1_emergency_reopen_cooldown_days
         min_buf = self._config.reopen_min_input_buffer_days
         cd_map = self._last_ws_start_or_reopen_by_city_good.setdefault(cid, {})
 
@@ -843,11 +912,30 @@ class CityExpansionEngine:
                 mothballed_by_good.setdefault(ws.output_good_id, []).append(idx)
 
         for gid in sorted(mothballed_by_good.keys()):
+            real_band = city.market.current_band(gid)
+            real_price = city.market.current_price(gid)
+            cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
+            if real_band is PriceBand.BAND_4_GLUT or cur_ref <= 0:
+                continue
+            real_stock_days = (
+                city.city_warehouse.quantity_of(gid).to_fraction() / cur_ref
+            )
+            is_emergency_shortage = real_band in (
+                PriceBand.BAND_0_CRITICAL,
+                PriceBand.BAND_1_SHORTAGE,
+            )
+
             candidates: list[WorkshopState] = []
             for idx in mothballed_by_good[gid]:
                 ws = city_workshops[idx]
                 mb_day = ws.last_mothballed_day
-                if mb_day is None or (day_index - mb_day) >= reopen_cd:
+                is_t1_no_input = len(ws.full_input_demands) == 0
+                eff_cd = (
+                    t1_emergency_cd
+                    if (is_t1_no_input and is_emergency_shortage)
+                    else reopen_cd
+                )
+                if mb_day is None or (day_index - mb_day) >= eff_cd:
                     candidates.append(ws)
             if not candidates:
                 continue
@@ -871,31 +959,27 @@ class CityExpansionEngine:
             if not inputs_ready:
                 continue
 
-            # §5.2 & §8.7：以假設該工坊依滿編重啟後之預估價格分母參考規模換算預估市價與庫存天數
-            _, hyp_price, hyp_stock_days = self._hypothetical_price_and_days_for_workshop(
-                city=city,
-                good_id=gid,
-                extra_full_output_qty=chosen.full_output_qty,
-            )
-
+            # §8.7：嚴格依真實當前市價與保守原料口徑驗算毛利（已由對稱 0.25 產地參考分母解決死鎖，不再假想灌水）
             if not self._passes_conservative_margin(
                 city=city,
                 worker_class=chosen.worker_class,
                 max_workers=chosen.max_workers,
                 full_output_qty=chosen.full_output_qty,
                 full_input_demands=chosen.full_input_demands,
-                expected_sell_price=hyp_price,
+                expected_sell_price=real_price,
             ):
                 continue
 
-            local_destock_ok = hyp_stock_days <= self._config.reopen_local_max_stock_days
+            local_destock_ok = (
+                real_stock_days <= self._config.reopen_local_max_stock_days
+            )
             ext = self._compute_external_signal(
                 good_id=gid, external_intels=external_intels
             )
             export_early_ok = (
                 ext.has_intel
                 and ext.is_shortage
-                and hyp_stock_days <= self._config.reopen_export_max_stock_days
+                and real_stock_days <= self._config.reopen_export_max_stock_days
             )
             if not (local_destock_ok or export_early_ok):
                 continue
@@ -931,24 +1015,42 @@ class CityExpansionEngine:
         poor_sat = city.satisfactions[ResidentClass.POOR]
         if poor_sat <= pop_cfg.migration_threshold:
             return
+        if cm.has_gathering_city_housing():
+            return
 
-        open_ws_vac = sum(
+        total_pop = sum(city.populations.values())
+        potential_beds = city.total_beds + cm.counted_in_progress_housing_beds()
+        if (
+            potential_beds > 0
+            and Fraction(total_pop, potential_beds)
+            < self._config.housing_min_actual_occupancy_ratio
+        ):
+            return
+
+        open_poor_vac = sum(
             ws.max_workers - ws.active_workers
             for ws in city.workshops
-            if not ws.is_mothballed
+            if not ws.is_mothballed and ws.worker_class is ResidentClass.POOR
         )
-        in_progress_vac = sum(
-            cm.counted_in_progress_workshop_vacancies_by_class().values()
+        in_prog_poor_vac = cm.counted_in_progress_workshop_vacancies_by_class().get(
+            ResidentClass.POOR, 0
         )
-        total_vacancies = open_ws_vac + in_progress_vac
+        employed_poor = sum(
+            ws.active_workers
+            for ws in city.workshops
+            if ws.worker_class is ResidentClass.POOR
+        )
+        unemployed_poor = max(
+            0, city.populations.get(ResidentClass.POOR, 0) - employed_poor
+        )
+        net_ext_poor_vac = max(0, open_poor_vac + in_prog_poor_vac - unemployed_poor)
 
-        max_mig_14d = _floor_fraction_to_int(
+        max_mig_horizon = _floor_fraction_to_int(
             (poor_sat - pop_cfg.migration_threshold)
             * pop_cfg.migration_speed_per_point
             * Fraction(self._config.housing_lookahead_days, 1)
         )
-        projected_pop = sum(city.populations.values()) + min(total_vacancies, max_mig_14d)
-        potential_beds = city.total_beds + cm.counted_in_progress_housing_beds()
+        projected_pop = total_pop + min(net_ext_poor_vac, max_mig_horizon)
 
         qty_scale = city.config.qty_scale
         money_scale = city.config.money_scale
@@ -965,10 +1067,16 @@ class CityExpansionEngine:
 
         stats = self._get_city_stats(city.city_id)
         trigger_ratio = self._config.housing_occupancy_trigger_ratio
+        started_now = 0
+        max_new = self._config.housing_max_new_per_review
 
         while (
-            potential_beds == 0
-            or Fraction(projected_pop, potential_beds) >= trigger_ratio
+            started_now < max_new
+            and not cm.has_gathering_city_housing()
+            and (
+                potential_beds == 0
+                or Fraction(projected_pop, potential_beds) >= trigger_ratio
+            )
         ):
             if (
                 self._config.city_wallet_gate_enabled
@@ -988,6 +1096,7 @@ class CityExpansionEngine:
             assert proj.housing_spec is not None
             ring_val = proj.housing_spec.zone_ring.value
             potential_beds += proj.housing_spec.beds
+            started_now += 1
             stats.housing_started_total += 1
             stats.housing_started_by_ring[ring_val] = (
                 stats.housing_started_by_ring.get(ring_val, 0) + 1
@@ -1096,7 +1205,13 @@ class CityExpansionEngine:
             # 5. 雙軌早鳥缺口訊號
             base_px = self._base_prices[gid]
             high_px_line = base_px * self._config.high_price_ratio_of_base
-            hist = city_sig.get(gid)
+            gdq_full = city_sig.get(gid)
+            sig_win = self._config.signal_window_days
+            hist = (
+                [pt for pt in gdq_full if pt.day_index > day_index - sig_win]
+                if gdq_full
+                else []
+            )
             if hist:
                 avg_local_px = sum(
                     (pt.price for pt in hist), Fraction(0)

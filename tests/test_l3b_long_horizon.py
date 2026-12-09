@@ -3,14 +3,33 @@
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 from pathlib import Path
 
 from scripts.run_l3b_long_horizon import (
+    _inspect_zombie_fleets,
     format_single_seed_markdown,
     parse_milestones,
     run_long_horizon_seed,
 )
 from scripts.summarize_l3b_long_horizon import summarize_long_horizon_reports
+from silver_sim import (
+    AccountId,
+    AccountType,
+    FleetRegistry,
+    FleetStatus,
+    MultiCityWorld,
+    Quantity,
+    SeaChart,
+    SeaLane,
+    SeaNode,
+    SeaNodeType,
+    Ship,
+    ShipTypeSpec,
+    TraderAIConfig,
+    TrampTraderAI,
+    WorldSimulationConfig,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
@@ -52,6 +71,9 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["current_total_crew"] == 396
             assert rl["crew_mismatch_count"] == 0
             assert rl["zombie_fleets_count"] == 0
+            assert rl["zombie_fleets_details"] == []
+            assert rl["relocating_overdue_fleets_count"] == 0
+            assert rl["relocating_overdue_fleets_details"] == []
             assert rl["max_trader_pnl_diff_raw"] == 0
             assert rl["fleet_time_mismatch_count"] == 0
             assert len(m["cities"]) == 16
@@ -76,3 +98,81 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
     assert "Seeds: `[42, 101]`" in summary_md
     assert "第 2 天" in summary_md
     assert "第 5 天" in summary_md
+
+
+def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_relocation() -> None:
+    """驗證僵屍船檢查：停港超時判僵屍；已觸發 7A 強制轉港在航 10 天寬限內計為途清不判紅線，逾寬限才判僵屍。"""
+    chart = SeaChart(
+        nodes=(SeaNode("a", SeaNodeType.PORT), SeaNode("b", SeaNodeType.PORT)),
+        lanes=SeaChart.bidirectional_lane("a", "b", Fraction(100, 1)),
+    )
+    ship_spec = ShipTypeSpec(
+        ship_type_id="large",
+        speed_cells_per_tick=Fraction(1, 1),
+        cargo_capacity=Fraction(100, 1),
+        crew_wage_per_day=Fraction(0, 1),
+    )
+    reg = FleetRegistry(qty_scale=1000, money_scale=100)
+    owner = AccountId(AccountType.TRADER, "tr_1")
+    fl_sailing = reg.create_fleet(
+        "fleet_sailing_reloc",
+        owner_account=owner,
+        port_id="a",
+        ships=(Ship("s1", ship_spec),),
+        sea_chart=chart,
+    )
+    fl_docked = reg.create_fleet(
+        "fleet_docked_stuck",
+        owner_account=owner,
+        port_id="a",
+        ships=(Ship("s2", ship_spec),),
+        sea_chart=chart,
+    )
+    fl_sailing.cargo_hold.deposit_with_total_cost(
+        "ore", Quantity.from_whole(5, 1000), Fraction(50, 1), loaded_tick=0
+    )
+    fl_docked.cargo_hold.deposit_with_total_cost(
+        "ore", Quantity.from_whole(5, 1000), Fraction(50, 1), loaded_tick=0
+    )
+
+    reg.depart_fleet(
+        fleet_id="fleet_sailing_reloc",
+        destination_port_id="b",
+        sea_chart=chart,
+        current_tick=350,
+        port_min_stay_ticks=0,
+        min_voyage_ticks=1,
+    )
+    assert fl_sailing.status is FleetStatus.SAILING
+    assert fl_docked.status is FleetStatus.DOCKED
+
+    ai_cfg = TraderAIConfig(
+        min_dispatch_profit=Fraction(10, 1),
+        min_dispatch_roi=Fraction(2, 100),
+        idle_recheck_ticks=6,
+        hop_discount_step=Fraction(5, 100),
+        min_discount_floor_ratio=Fraction(50, 100),
+        max_cargo_hops=4,
+        max_cargo_hold_ticks=336,
+        initial_stagger_max_ticks=24,
+        initial_stagger_seed=42,
+    )
+    trader_ai = TrampTraderAI(config=ai_cfg)
+    trader_ai._forced_liquidation_goods["fleet_sailing_reloc"] = {"ore"}  # noqa: SLF001
+
+    # tick=360 (持有 15.0 天)：fl_docked 停港真卡死判 1 僵屍；fl_sailing 正強制清倉在途 -> 0 僵屍＋1 途清明細
+    z1, r1 = _inspect_zombie_fleets(
+        reg, ai_cfg, trader_ai, current_tick=360, ticks_per_day=24
+    )
+    assert len(z1) == 1
+    assert z1[0]["fleet_id"] == "fleet_docked_stuck"
+    assert len(r1) == 1
+    assert r1[0]["fleet_id"] == "fleet_sailing_reloc"
+    assert r1[0]["is_forced_liquidation_relocation"] is True
+
+    # tick=600 (持有 25.0 天，超過 15+10=25 天寬限)：兩支都判僵屍
+    z2, r2 = _inspect_zombie_fleets(
+        reg, ai_cfg, trader_ai, current_tick=600, ticks_per_day=24
+    )
+    assert len(z2) == 2
+    assert r2 == []

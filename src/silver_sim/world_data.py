@@ -197,7 +197,9 @@ class CityExpansionRulesData:
     housing_zone_scores: Mapping[str, int]
     housing_zone_vacant_ratios: Mapping[str, Fraction]
     housing_occupancy_trigger_ratio: Fraction
+    housing_min_actual_occupancy_ratio: Fraction
     housing_lookahead_days: int
+    housing_max_new_per_review: int
     city_safety_reserve_days: Fraction
     player_safety_reserve_days: Fraction
     buy_order_price_multiplier: Fraction
@@ -220,12 +222,15 @@ class CityExpansionRulesData:
     upgrade_base_lookahead_days: int
     upgrade_base_min_people: int
     workshop_post_start_grace_days: int
+    workshop_severe_post_start_grace_days: int
     workshop_mothball_cooldown_days: int
     loss_window_days: int
     loss_days_trigger: int
     severe_loss_margin_threshold: Fraction
-    severe_loss_day_share_threshold: Fraction
+    severe_loss_days_trigger: int
+    mothball_extreme_glut_stock_days: Fraction
     workshop_reopen_cooldown_days: int
+    workshop_t1_emergency_reopen_cooldown_days: int
     reopen_min_input_buffer_days: Fraction
     reopen_local_max_stock_days: Fraction
     reopen_export_max_stock_days: Fraction
@@ -242,7 +247,9 @@ class CityExpansionRulesData:
             housing_zone_scores=dict(self.housing_zone_scores),
             housing_zone_vacant_ratios=dict(self.housing_zone_vacant_ratios),
             housing_occupancy_trigger_ratio=self.housing_occupancy_trigger_ratio,
+            housing_min_actual_occupancy_ratio=self.housing_min_actual_occupancy_ratio,
             housing_lookahead_days=self.housing_lookahead_days,
+            housing_max_new_per_review=self.housing_max_new_per_review,
             city_safety_reserve_days=self.city_safety_reserve_days,
             player_safety_reserve_days=self.player_safety_reserve_days,
             buy_order_price_multiplier=self.buy_order_price_multiplier,
@@ -270,12 +277,17 @@ class CityExpansionRulesData:
             upgrade_base_lookahead_days=self.upgrade_base_lookahead_days,
             upgrade_base_min_people=self.upgrade_base_min_people,
             workshop_post_start_grace_days=self.workshop_post_start_grace_days,
+            workshop_severe_post_start_grace_days=self.workshop_severe_post_start_grace_days,
             workshop_mothball_cooldown_days=self.workshop_mothball_cooldown_days,
             loss_window_days=self.loss_window_days,
             loss_days_trigger=self.loss_days_trigger,
             severe_loss_margin_threshold=self.severe_loss_margin_threshold,
-            severe_loss_day_share_threshold=self.severe_loss_day_share_threshold,
+            severe_loss_days_trigger=self.severe_loss_days_trigger,
+            mothball_extreme_glut_stock_days=self.mothball_extreme_glut_stock_days,
             workshop_reopen_cooldown_days=self.workshop_reopen_cooldown_days,
+            workshop_t1_emergency_reopen_cooldown_days=(
+                self.workshop_t1_emergency_reopen_cooldown_days
+            ),
             reopen_min_input_buffer_days=self.reopen_min_input_buffer_days,
             reopen_local_max_stock_days=self.reopen_local_max_stock_days,
             reopen_export_max_stock_days=self.reopen_export_max_stock_days,
@@ -315,6 +327,8 @@ class EconomyRulesData:
     default_ceiling_ratio_of_base: Fraction
     inactive_city_workshop_demand_weight: Fraction
     local_production_reference_weight: Fraction
+    inactive_city_workshop_production_weight: Fraction
+    active_city_workshop_min_reference_ratio: Fraction
     min_processing_base_margin_ratio: Fraction
     labor_per_employable_resident: int
     wages_by_class: Mapping[ResidentClass, Fraction]
@@ -334,6 +348,7 @@ class EconomyRulesData:
     leave_speed_per_point: Fraction
     rich_demote_speed_per_point: Fraction
     poor_floor_vacancy_ratio: Fraction
+    mothballed_poor_floor_weight: Fraction
     trader_allow_negative_buy: bool
     trader_min_dispatch_profit: Fraction
     trader_min_dispatch_roi: Fraction
@@ -740,9 +755,17 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("housing_occupancy_trigger_ratio"),
             field_name="city_expansion.housing_occupancy_trigger_ratio",
         ),
+        housing_min_actual_occupancy_ratio=parse_exact_fraction(
+            raw_ce.get("housing_min_actual_occupancy_ratio", "0"),
+            field_name="city_expansion.housing_min_actual_occupancy_ratio",
+        ),
         housing_lookahead_days=parse_strict_int(
             raw_ce.get("housing_lookahead_days"),
             field_name="city_expansion.housing_lookahead_days",
+        ),
+        housing_max_new_per_review=parse_strict_int(
+            raw_ce.get("housing_max_new_per_review", 1),
+            field_name="city_expansion.housing_max_new_per_review",
         ),
         city_safety_reserve_days=parse_exact_fraction(
             raw_ce.get("city_safety_reserve_days"),
@@ -826,6 +849,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("workshop_post_start_grace_days"),
             field_name="city_expansion.workshop_post_start_grace_days",
         ),
+        workshop_severe_post_start_grace_days=parse_strict_int(
+            raw_ce.get("workshop_severe_post_start_grace_days", raw_ce.get("workshop_post_start_grace_days")),
+            field_name="city_expansion.workshop_severe_post_start_grace_days",
+        ),
         workshop_mothball_cooldown_days=parse_strict_int(
             raw_ce.get("workshop_mothball_cooldown_days"),
             field_name="city_expansion.workshop_mothball_cooldown_days",
@@ -842,13 +869,21 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("severe_loss_margin_threshold"),
             field_name="city_expansion.severe_loss_margin_threshold",
         ),
-        severe_loss_day_share_threshold=parse_exact_fraction(
-            raw_ce.get("severe_loss_day_share_threshold"),
-            field_name="city_expansion.severe_loss_day_share_threshold",
+        severe_loss_days_trigger=parse_strict_int(
+            raw_ce.get("severe_loss_days_trigger"),
+            field_name="city_expansion.severe_loss_days_trigger",
+        ),
+        mothball_extreme_glut_stock_days=parse_exact_fraction(
+            raw_ce.get("mothball_extreme_glut_stock_days"),
+            field_name="city_expansion.mothball_extreme_glut_stock_days",
         ),
         workshop_reopen_cooldown_days=parse_strict_int(
             raw_ce.get("workshop_reopen_cooldown_days"),
             field_name="city_expansion.workshop_reopen_cooldown_days",
+        ),
+        workshop_t1_emergency_reopen_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_t1_emergency_reopen_cooldown_days"),
+            field_name="city_expansion.workshop_t1_emergency_reopen_cooldown_days",
         ),
         reopen_min_input_buffer_days=parse_exact_fraction(
             raw_ce.get("reopen_min_input_buffer_days"),
@@ -918,6 +953,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             pricing.get("local_production_reference_weight", "0"),
             field_name="pricing.local_production_reference_weight",
         ),
+        inactive_city_workshop_production_weight=parse_exact_fraction(
+            pricing.get("inactive_city_workshop_production_weight", "0"),
+            field_name="pricing.inactive_city_workshop_production_weight",
+        ),
+        active_city_workshop_min_reference_ratio=parse_exact_fraction(
+            pricing.get("active_city_workshop_min_reference_ratio", "0"),
+            field_name="pricing.active_city_workshop_min_reference_ratio",
+        ),
         min_processing_base_margin_ratio=parse_exact_fraction(
             pricing.get("min_processing_base_margin_ratio", "0"),
             field_name="pricing.min_processing_base_margin_ratio",
@@ -969,6 +1012,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         poor_floor_vacancy_ratio=parse_exact_fraction(
             pop_flow.get("poor_floor_vacancy_ratio"),
             field_name="population_flow.poor_floor_vacancy_ratio",
+        ),
+        mothballed_poor_floor_weight=parse_exact_fraction(
+            pop_flow.get("mothballed_poor_floor_weight", "0"),
+            field_name="population_flow.mothballed_poor_floor_weight",
         ),
         trader_allow_negative_buy=parse_strict_bool(
             trader.get("allow_negative_buy"), field_name="trader_ai.allow_negative_buy"
@@ -1633,6 +1680,10 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.inactive_city_workshop_demand_weight 須 >= 0")
     if rules.local_production_reference_weight < 0:
         add_issue("rules.local_production_reference_weight 須 >= 0")
+    if rules.inactive_city_workshop_production_weight < 0:
+        add_issue("rules.inactive_city_workshop_production_weight 須 >= 0")
+    if not (0 <= rules.active_city_workshop_min_reference_ratio <= 1):
+        add_issue("rules.active_city_workshop_min_reference_ratio 須介於 [0, 1]")
     if rules.min_processing_base_margin_ratio < 0:
         add_issue("rules.min_processing_base_margin_ratio 須 >= 0")
     if rules.labor_per_employable_resident < 1:
@@ -1676,6 +1727,8 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.leave_speed_per_point 與 rich_demote_speed_per_point 須 >= 0")
     if not (0 <= rules.poor_floor_vacancy_ratio <= 1):
         add_issue("rules.poor_floor_vacancy_ratio 須介於 [0, 1]")
+    if not (0 <= rules.mothballed_poor_floor_weight <= 1):
+        add_issue("rules.mothballed_poor_floor_weight 須介於 [0, 1]")
 
     if rules.trader_min_dispatch_profit < 0 or rules.trader_min_dispatch_roi < 0:
         add_issue("rules.trader_min_dispatch_profit 與 roi 須 >= 0")
@@ -1743,8 +1796,12 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
             )
     if not (0 < ce.housing_occupancy_trigger_ratio <= 1):
         add_issue("rules.city_expansion.housing_occupancy_trigger_ratio 須介於 (0, 1]")
+    if not (0 <= ce.housing_min_actual_occupancy_ratio <= 1):
+        add_issue("rules.city_expansion.housing_min_actual_occupancy_ratio 須介於 [0, 1]")
     if ce.housing_lookahead_days < 1:
         add_issue("rules.city_expansion.housing_lookahead_days 須 >= 1")
+    if ce.housing_max_new_per_review < 1:
+        add_issue("rules.city_expansion.housing_max_new_per_review 須 >= 1")
     if ce.city_safety_reserve_days < 0 or ce.player_safety_reserve_days < 0:
         add_issue("rules.city_expansion safety_reserve_days 須 >= 0")
     if ce.buy_order_price_multiplier <= 0:
@@ -1800,7 +1857,11 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.city_expansion.min_expansion_margin_ratio 須 >= 0")
     if ce.upgrade_base_lookahead_days < 1 or ce.upgrade_base_min_people < 0:
         add_issue("rules.city_expansion upgrade_base 參數不合法")
-    if ce.workshop_post_start_grace_days < 0 or ce.workshop_mothball_cooldown_days < 0:
+    if (
+        ce.workshop_post_start_grace_days < 0
+        or ce.workshop_severe_post_start_grace_days < 0
+        or ce.workshop_mothball_cooldown_days < 0
+    ):
         add_issue("rules.city_expansion grace/cooldown 天數須 >= 0")
     if (
         ce.loss_window_days < 1
@@ -1810,10 +1871,18 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.city_expansion loss_window_days / loss_days_trigger 不合法")
     if ce.severe_loss_margin_threshold > 0:
         add_issue("rules.city_expansion.severe_loss_margin_threshold 須 <= 0")
-    if not (0 < ce.severe_loss_day_share_threshold <= 1):
-        add_issue("rules.city_expansion.severe_loss_day_share_threshold 須介於 (0, 1]")
-    if ce.workshop_reopen_cooldown_days < 0:
-        add_issue("rules.city_expansion.workshop_reopen_cooldown_days 須 >= 0")
+    if (
+        ce.severe_loss_days_trigger < 1
+        or ce.severe_loss_days_trigger > ce.loss_window_days
+    ):
+        add_issue("rules.city_expansion.severe_loss_days_trigger 須介於 [1, loss_window_days]")
+    if ce.mothball_extreme_glut_stock_days < 0:
+        add_issue("rules.city_expansion.mothball_extreme_glut_stock_days 須 >= 0")
+    if (
+        ce.workshop_reopen_cooldown_days < 0
+        or ce.workshop_t1_emergency_reopen_cooldown_days < 0
+    ):
+        add_issue("rules.city_expansion reopen 冷卻天數須 >= 0")
     if (
         ce.reopen_min_input_buffer_days < 0
         or ce.reopen_local_max_stock_days < 0
@@ -2488,6 +2557,7 @@ def build_world_from_data(
         leave_speed_per_point=rules.leave_speed_per_point,
         rich_demote_speed_per_point=rules.rich_demote_speed_per_point,
         poor_floor_vacancy_ratio=rules.poor_floor_vacancy_ratio,
+        mothballed_poor_floor_weight=rules.mothballed_poor_floor_weight,
     )
     per_capita_dict: dict[ResidentClass, dict[str, Fraction]] = {
         cls: dict(bundle.consumption.per_capita_daily.get(cls, {}))
@@ -2543,6 +2613,12 @@ def build_world_from_data(
             ),
             inactive_city_workshop_weight=rules.inactive_city_workshop_demand_weight,
             local_production_reference_weight=rules.local_production_reference_weight,
+            inactive_city_workshop_production_weight=(
+                rules.inactive_city_workshop_production_weight
+            ),
+            active_city_workshop_min_reference_ratio=(
+                rules.active_city_workshop_min_reference_ratio
+            ),
             per_capita_consumption=per_capita_dict,
             necessity_shortage_penalties=penalties_dict,
             consumer_good_bonuses=bonuses_dict,

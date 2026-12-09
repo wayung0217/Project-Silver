@@ -653,6 +653,21 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.housing_zone_scores["inner_core"] == 100
     assert ce.housing_zone_scores["city_outer"] == 60
     assert ce.housing_zone_scores["suburb"] == 40
+    assert ce.housing_min_actual_occupancy_ratio == Fraction(75, 100)
+    assert ce.housing_lookahead_days == 7
+    assert ce.housing_max_new_per_review == 1
+    assert ce.workshop_post_start_grace_days == 28
+    assert ce.workshop_severe_post_start_grace_days == 14
+    assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
+    assert ce.severe_loss_days_trigger == 10
+    assert ce.mothball_extreme_glut_stock_days == Fraction(90, 1)
+    assert ce.workshop_reopen_cooldown_days == 28
+    assert ce.workshop_t1_emergency_reopen_cooldown_days == 7
+    assert ce.reopen_local_max_stock_days == Fraction(15, 1)
+    assert ce.reopen_export_max_stock_days == Fraction(22, 1)
+    assert bundle.rules.inactive_city_workshop_production_weight == Fraction(25, 100)
+    assert bundle.rules.active_city_workshop_min_reference_ratio == Fraction(50, 100)
+    assert bundle.rules.mothballed_poor_floor_weight == Fraction(25, 100)
 
     # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天
     built_default = build_world_from_data(bundle)
@@ -706,6 +721,21 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert any(
         "housing_zone_scores" in msg
         for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_scores))
+    )
+
+    bad_severe_days = dataclasses.replace(ce, severe_loss_days_trigger=99)
+    assert any(
+        "severe_loss_days_trigger" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_severe_days)
+            )
+        )
+    )
+    bad_moth_w = dataclasses.replace(bundle.rules, mothballed_poor_floor_weight=Fraction(12, 10))
+    assert any(
+        "mothballed_poor_floor_weight" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_moth_w))
     )
 
 

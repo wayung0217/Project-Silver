@@ -174,14 +174,19 @@ def compute_city_pricing_reference_rate(
     workshops: tuple[WorkshopProductionCapacitySpec, ...],
     local_production_reference_weight: Fraction,
     extra_reference_rates: Mapping[str, Fraction] | None = None,
+    inactive_city_workshop_production_weight: Fraction = Fraction(0),
+    active_city_workshop_min_reference_ratio: Fraction = Fraction(0),
 ) -> DailyConsumptionSnapshot:
-    """計算城市價格曲線之分母參考規模（納入本地未封存城市工坊正常產能與預留轉口港吞吐介面）。
+    """計算城市價格曲線之分母參考規模（對稱納入封存／爬坡產能參考與預留轉口港吞吐介面）。
 
     公式：
     對每種貨物 g：
+      - 未封存且在職 > 0 之城市工坊：計入 滿編日產能 × max(在職比例, active_city_workshop_min_reference_ratio)
+      - 已封存或 0 人空轉之城市工坊：計入 滿編日產能 × inactive_city_workshop_production_weight（與消耗端 0.25 對稱防死鎖）
+      - 玩家工坊：一律不計入
       參考規模_g = max(
           本地每日消耗量_g,
-          本地未封存且在職 > 0 之城市工坊在職日產能_g × local_production_reference_weight,
+          本地城市工坊加權日產能_g × local_production_reference_weight,
           額外參考規模_g（預留未來轉口港接口，預設 0）,
       )
     """
@@ -189,6 +194,19 @@ def compute_city_pricing_reference_rate(
         raise ValueError(
             f"local_production_reference_weight must be >= 0, "
             f"got {local_production_reference_weight}"
+        )
+    if inactive_city_workshop_production_weight < 0:
+        raise ValueError(
+            f"inactive_city_workshop_production_weight must be >= 0, "
+            f"got {inactive_city_workshop_production_weight}"
+        )
+    if (
+        active_city_workshop_min_reference_ratio < 0
+        or active_city_workshop_min_reference_ratio > 1
+    ):
+        raise ValueError(
+            f"active_city_workshop_min_reference_ratio must be in [0, 1], "
+            f"got {active_city_workshop_min_reference_ratio}"
         )
 
     extra: dict[str, Fraction] = {}
@@ -204,11 +222,18 @@ def compute_city_pricing_reference_rate(
 
     local_prod: dict[str, Fraction] = {}
     for ws in sorted(workshops, key=lambda w: w.workshop_id):
-        if not ws.is_city_owned or ws.is_mothballed or ws.active_workers == 0:
+        if not ws.is_city_owned:
             continue
-        prod_qty = ws.full_output_qty.to_fraction() * Fraction(
-            ws.active_workers, ws.max_workers
-        )
+        if ws.is_mothballed or ws.active_workers == 0:
+            eff_ratio = inactive_city_workshop_production_weight
+        else:
+            eff_ratio = max(
+                Fraction(ws.active_workers, ws.max_workers),
+                active_city_workshop_min_reference_ratio,
+            )
+        if eff_ratio == 0:
+            continue
+        prod_qty = ws.full_output_qty.to_fraction() * eff_ratio
         if prod_qty > 0:
             local_prod[ws.output_good_id] = (
                 local_prod.get(ws.output_good_id, Fraction(0)) + prod_qty

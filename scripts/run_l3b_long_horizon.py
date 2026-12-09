@@ -30,6 +30,7 @@ from silver_sim import (
     MoneyFlowCategory,
     PriceBand,
     TraderAIConfig,
+    TrampTraderAI,
     WorldDataBundle,
     build_world_from_data,
     load_world_data,
@@ -53,6 +54,7 @@ RATIO_ROUND_DIGITS = 2
 PCT_ROUND_DIGITS = 1
 TIME_ROUND_DIGITS = 3
 STUCK_GATHERING_DAYS_THRESHOLD = 180
+FORCED_LIQUIDATION_RELOCATION_GRACE_DAYS = 10
 STAPLE_GOODS_TRACKED: tuple[str, str] = ("rice", "salt")
 MATERIAL_GOODS_TRACKED: tuple[str, str, str] = ("timber", "bricks", "tools")
 FOCUS_CITY_IDS: tuple[str, ...] = (
@@ -83,25 +85,58 @@ def parse_milestones(raw: str, *, total_days: int) -> tuple[int, ...]:
     return tuple(sorted(parsed))
 
 
-def _count_zombie_fleets(
+def _inspect_zombie_fleets(
     reg: FleetRegistry,
     ai_cfg: TraderAIConfig,
+    trader_ai: TrampTraderAI,
     *,
     current_tick: int,
     ticks_per_day: int,
-) -> int:
-    count = 0
-    for fl in reg.list_fleets():
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """檢查船隊貨艙滯留異常：區分「停港真卡死／超時未脫手」與「已觸發 7A 強制轉港清倉尚在航程寬限內」。"""
+    base_overdue_ticks = ai_cfg.max_cargo_hold_ticks + ticks_per_day
+    reloc_overdue_ticks = (
+        base_overdue_ticks + FORCED_LIQUIDATION_RELOCATION_GRACE_DAYS * ticks_per_day
+    )
+    zombie_details: list[dict[str, Any]] = []
+    relocating_overdue_details: list[dict[str, Any]] = []
+
+    for fl in sorted(reg.list_fleets(), key=lambda f: f.fleet_id):
+        forced_goods = trader_ai.forced_liquidation_goods_of(fl.fleet_id)
         for gid in fl.cargo_hold.list_active_goods():
             age = fl.cargo_hold.lot_age_of(gid)
-            if age is not None and (
-                age.hops_held > ai_cfg.max_cargo_hops
-                or (current_tick - age.first_loaded_tick)
-                >= (ai_cfg.max_cargo_hold_ticks + ticks_per_day)
-            ):
-                count += 1
+            if age is None:
+                continue
+            age_ticks = current_tick - age.first_loaded_tick
+            over_hops = age.hops_held > ai_cfg.max_cargo_hops
+            over_base_ticks = age_ticks >= base_overdue_ticks
+            if not (over_hops or over_base_ticks):
+                continue
+
+            is_forced_reloc = fl.status is FleetStatus.SAILING and gid in forced_goods
+            dest_port_id = (
+                fl.voyage.route.destination_port_id
+                if fl.voyage is not None
+                else None
+            )
+            detail = {
+                "fleet_id": fl.fleet_id,
+                "status": fl.status.value,
+                "current_port_id": fl.current_port_id,
+                "destination_port_id": dest_port_id,
+                "good_id": gid,
+                "qty": round(float(fl.cargo_hold.quantity_of(gid).to_fraction()), QTY_ROUND_DIGITS),
+                "hops_held": age.hops_held,
+                "age_ticks": age_ticks,
+                "age_days": round(age_ticks / float(ticks_per_day), RATIO_ROUND_DIGITS),
+                "is_forced_liquidation_relocation": is_forced_reloc,
+            }
+            if not over_hops and is_forced_reloc and age_ticks < reloc_overdue_ticks:
+                relocating_overdue_details.append(detail)
+            else:
+                zombie_details.append(detail)
                 break
-    return count
+    return zombie_details, relocating_overdue_details
 
 
 def _median_sorted(values: list[float]) -> float:
@@ -359,11 +394,16 @@ def run_long_horizon_seed(
         crew_mismatch_count = sum(
             1 for sid in all_sids if initial_crews.get(sid) != cur_crews.get(sid)
         )
-        zombie_count = _count_zombie_fleets(
+        zombie_details, relocating_overdue_details = _inspect_zombie_fleets(
             world.fleet_registry,
             built.trader_ai_config,
+            built.trader_ai,
             current_tick=world.current_tick,
             ticks_per_day=tpd,
+        )
+        zombie_count = len(zombie_details)
+        relocating_overdue_count = len(
+            {d["fleet_id"] for d in relocating_overdue_details}
         )
 
         # 商人遙測與逐帳核對
@@ -772,6 +812,9 @@ def run_long_horizon_seed(
                     "current_total_crew": cur_total_crew,
                     "crew_mismatch_count": crew_mismatch_count,
                     "zombie_fleets_count": zombie_count,
+                    "zombie_fleets_details": zombie_details,
+                    "relocating_overdue_fleets_count": relocating_overdue_count,
+                    "relocating_overdue_fleets_details": relocating_overdue_details,
                     "max_trader_pnl_diff_raw": max_trader_pnl_diff_raw,
                     "fleet_time_mismatch_count": fleet_time_mismatch_count,
                     "all_red_lines_passed": all_red_passed,
@@ -893,7 +936,7 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
 
     lines.extend(["", "## 各里程碑紅線與 D1 動態指標總覽", ""])
     lines.append(
-        "| 天數 | 紅線 | 總人口 / 總床位 (佔床率) | 蓋屋 (內/外/郊) | 建廠 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (格/量) | 商隊盈虧 (勝率/總淨利/谷底) |"
+        "| 天數 | 紅線 (僵屍/途清) | 總人口 / 總床位 (佔床率) | 蓋屋 (內/外/郊) | 建廠 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (格/量) | 商隊盈虧 (勝率/總淨利/谷底) |"
     )
     lines.append("|---:|:---:|---|---|---|---|---|---|")
 
@@ -914,8 +957,9 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
         hr = d1["housing_started_by_ring"]
         wt = d1["workshop_started_by_tier"]
         red_str = "PASS" if rl["all_red_lines_passed"] else "FAIL"
+        z_str = f"{rl['zombie_fleets_count']}/{rl.get('relocating_overdue_fleets_count', 0)}"
         lines.append(
-            f"| {m['day']} | {red_str} | {tot_pop:,} / {tot_beds:,} ({occ:.1f}%) | "
+            f"| {m['day']} | {red_str} ({z_str}) | {tot_pop:,} / {tot_beds:,} ({occ:.1f}%) | "
             f"{d1['housing_started_total']} ({hr.get('inner_core', 0)}/{hr.get('city_outer', 0)}/{hr.get('suburb', 0)}) | "
             f"{d1['workshop_started_total']} ({wt.get('1', 0)}/{wt.get('2', 0)}/{wt.get('3', 0)}) | "
             f"{d1['workshop_mothballed_total']} / {d1['workshop_reopened_total']} ({d1['ping_pong_events']}) | "

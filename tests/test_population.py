@@ -338,3 +338,44 @@ def test_small_city_fractional_remainder_carry_over_and_reset_on_break() -> None
     assert r4.upgraded_elite_to_rich == 0
     assert r4.remainders.upgrade_by_class[ResidentClass.ELITE] == Fraction(0)
 
+
+def test_mothballed_poor_floor_weight_prevents_zero_pop_ghost_town() -> None:
+    """驗證 P1 鬼城防呆：全一級城市工坊封存時，預設 0 維持既有行為，啟用 0.25 權重可留住基礎城鎮人口（玩家封存廠不計入）。"""
+    from dataclasses import replace
+
+    mothballed_workshops = (
+        WorkshopLaborState("ws_city_t1", ResidentClass.POOR, 0, 30, True, is_city_owned=True),
+        WorkshopLaborState("ws_player_t1", ResidentClass.POOR, 0, 30, True, is_city_owned=False),
+    )
+
+    # 預設 mothballed_poor_floor_weight = 0：全數可離城，低滿意度會把 4 人全趕走（L1/L2 舊行為相容）
+    cfg_zero = replace(
+        _flow_cfg(),
+        leave_speed_per_point=Fraction(1, 1),
+        mothballed_poor_floor_weight=Fraction(0),
+    )
+    res_zero = run_daily_population_flow(
+        populations={ResidentClass.POOR: 4},
+        satisfactions={ResidentClass.POOR: Fraction(0, 1)},
+        total_beds=100,
+        workshops=mothballed_workshops,
+        config=cfg_zero,
+    )
+    assert res_zero.populations[ResidentClass.POOR] == 0
+
+    # 啟用 0.25 權重：城市封存 30*0.25 = 7.5 算入貧民保底 0.50 -> poor_floor = floor(7.5*0.50) = 3（玩家封存廠不計入）
+    cfg_p1 = replace(
+        _flow_cfg(),
+        leave_speed_per_point=Fraction(1, 1),
+        mothballed_poor_floor_weight=Fraction(1, 4),
+    )
+    res_p1 = run_daily_population_flow(
+        populations={ResidentClass.POOR: 4},
+        satisfactions={ResidentClass.POOR: Fraction(0, 1)},
+        total_beds=100,
+        workshops=mothballed_workshops,
+        config=cfg_p1,
+    )
+    assert res_p1.left_by_class[ResidentClass.POOR] == 1
+    assert res_p1.populations[ResidentClass.POOR] == 3
+

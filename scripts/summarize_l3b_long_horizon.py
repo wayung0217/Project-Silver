@@ -99,6 +99,14 @@ def summarize_long_horizon_reports(
             day_val = int(m["day"])
             d1 = m["d1_telemetry"]
             cb = m["construction_and_buy_orders"]
+            rl = m["red_lines"]
+            for zd in rl.get("zombie_fleets_details", []):
+                anomaly_flags.append(
+                    f"[僵屍船明細] Seed {seed} 第 {day_val} 天：{zd.get('fleet_id')} "
+                    f"({zd.get('status')} {zd.get('current_port_id')}→{zd.get('destination_port_id')}, "
+                    f"{zd.get('good_id')}={zd.get('qty')}, 持有 {zd.get('age_days')} 天 / {zd.get('hops_held')} 跳, "
+                    f"強制清倉={zd.get('is_forced_liquidation_relocation')})"
+                )
             pp = int(d1.get("ping_pong_events", 0))
             if pp > 0:
                 criterion_3_no_ping_pong = False
@@ -195,7 +203,7 @@ def summarize_long_horizon_reports(
     # 一、紅線逐場檢核矩陣
     lines.extend(["", "---", "", "## 一、紅線零退化檢核矩陣（全種子 × 全里程碑）", ""])
     lines.append(
-        "| Seed | 里程碑 | 每日金錢誤差 | 重播誤差 | 全球貨物誤差 | 水手(初→末/不符) | 僵屍船 | 商人對帳誤差 | 工時不符 | 耗時(秒) | 通過 |"
+        "| Seed | 里程碑 | 每日金錢誤差 | 重播誤差 | 全球貨物誤差 | 水手(初→末/不符) | 僵屍船 (途清寬限) | 商人對帳誤差 | 工時不符 | 耗時(秒) | 通過 |"
     )
     lines.append("|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|:---:|")
     for rep in ordered:
@@ -203,11 +211,17 @@ def summarize_long_horizon_reports(
         for m in rep["milestones"]:
             rl = m["red_lines"]
             pass_str = "PASS" if rl["all_red_lines_passed"] else "**FAIL**"
+            reloc_cnt = int(rl.get("relocating_overdue_fleets_count", 0))
+            zombie_col = (
+                f"{rl['zombie_fleets_count']} ({reloc_cnt})"
+                if reloc_cnt > 0
+                else f"{rl['zombie_fleets_count']}"
+            )
             lines.append(
                 f"| {seed} | 第 {m['day']} 天 | {rl['max_daily_money_imbalance_raw']} | "
                 f"{rl['full_replay_money_imbalance_raw']} | {rl['max_daily_goods_imbalance_raw']} | "
                 f"{rl['initial_total_crew']}→{rl['current_total_crew']}/{rl['crew_mismatch_count']} | "
-                f"{rl['zombie_fleets_count']} | {rl['max_trader_pnl_diff_raw']} | "
+                f"{zombie_col} | {rl['max_trader_pnl_diff_raw']} | "
                 f"{rl['fleet_time_mismatch_count']} | {m['elapsed_seconds']} | {pass_str} |"
             )
 

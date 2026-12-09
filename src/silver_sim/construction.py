@@ -985,6 +985,17 @@ class ConstructionManager:
                 counts[cls] = counts.get(cls, 0) + p.workshop_spec.max_workers
         return counts
 
+    def has_gathering_city_housing(self) -> bool:
+        """檢查該城是否已有城市住宅工地尚卡在籌料中（防建材斷供時堆疊空殼工地）。"""
+        for p in self.active_projects():
+            if (
+                p.owner_account.account_type is AccountType.CITY
+                and p.kind is ConstructionKind.HOUSING
+                and p.status is ConstructionStatus.GATHERING_MATERIALS
+            ):
+                return True
+        return False
+
     def has_in_progress_city_workshop_for_good(self, good_id: str) -> bool:
         """檢查該城是否已有同貨城市在建工坊（籌料或施工中，依 §8.5.1）。"""
         for p in self.active_projects():

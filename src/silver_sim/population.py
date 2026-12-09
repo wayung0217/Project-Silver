@@ -170,6 +170,7 @@ class WorkshopLaborState:
     active_workers: int
     max_workers: int
     is_mothballed: bool
+    is_city_owned: bool = True
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
@@ -207,6 +208,7 @@ class PopulationFlowConfig:
     leave_speed_per_point: Fraction
     rich_demote_speed_per_point: Fraction
     poor_floor_vacancy_ratio: Fraction
+    mothballed_poor_floor_weight: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if self.sat_max <= 0:
@@ -228,6 +230,11 @@ class PopulationFlowConfig:
             raise ValueError("rich_demote_speed_per_point must be >= 0")
         if self.poor_floor_vacancy_ratio < 0:
             raise ValueError("poor_floor_vacancy_ratio must be >= 0")
+        if (
+            self.mothballed_poor_floor_weight < 0
+            or self.mothballed_poor_floor_weight > 1
+        ):
+            raise ValueError("mothballed_poor_floor_weight must be in [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -515,14 +522,19 @@ def run_daily_population_flow(
         pops[ResidentClass.RICH] -= demoted_r_to_e
         pops[ResidentClass.ELITE] += demoted_r_to_e
 
-    # 貧民保底（§6 暫定）：本城未封存一級工坊總職位數 × 比例
-    total_poor_job_slots = sum(
-        0 if w.is_mothballed else w.max_workers
-        for w in sorted_ws
-        if w.worker_class is ResidentClass.POOR
-    )
+    # 貧民保底（§6 暫定＋D1 鬼城防呆）：未封存一級工坊全額計入，已封存城市一級工坊按權重保留城鎮留守底線
+    effective_poor_slots = Fraction(0)
+    for w in sorted_ws:
+        if w.worker_class is not ResidentClass.POOR:
+            continue
+        if not w.is_mothballed:
+            effective_poor_slots += Fraction(w.max_workers, 1)
+        elif w.is_city_owned and config.mothballed_poor_floor_weight > 0:
+            effective_poor_slots += (
+                Fraction(w.max_workers, 1) * config.mothballed_poor_floor_weight
+            )
     poor_floor = _floor_fraction(
-        Fraction(total_poor_job_slots, 1) * config.poor_floor_vacancy_ratio
+        effective_poor_slots * config.poor_floor_vacancy_ratio
     )
 
     left_by_class: dict[ResidentClass, int] = {}

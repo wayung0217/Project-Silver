@@ -123,6 +123,7 @@ class WorkshopState:
             active_workers=self.active_workers,
             max_workers=self.max_workers,
             is_mothballed=self.is_mothballed,
+            is_city_owned=self.is_city_owned,
         )
 
     def with_active_workers(self, new_workers: int) -> WorkshopState:
@@ -163,6 +164,8 @@ class CitySimulationConfig:
     satisfaction_config: SatisfactionConfig
     population_flow_config: PopulationFlowConfig
     local_production_reference_weight: Fraction = Fraction(0)
+    inactive_city_workshop_production_weight: Fraction = Fraction(0)
+    active_city_workshop_min_reference_ratio: Fraction = Fraction(0)
     city_trade_tax_share: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
@@ -170,6 +173,19 @@ class CitySimulationConfig:
             raise ValueError(
                 f"local_production_reference_weight must be >= 0, "
                 f"got {self.local_production_reference_weight}"
+            )
+        if self.inactive_city_workshop_production_weight < 0:
+            raise ValueError(
+                f"inactive_city_workshop_production_weight must be >= 0, "
+                f"got {self.inactive_city_workshop_production_weight}"
+            )
+        if (
+            self.active_city_workshop_min_reference_ratio < 0
+            or self.active_city_workshop_min_reference_ratio > 1
+        ):
+            raise ValueError(
+                f"active_city_workshop_min_reference_ratio must be in [0, 1], "
+                f"got {self.active_city_workshop_min_reference_ratio}"
             )
         if self.city_trade_tax_share < 0 or self.city_trade_tax_share > 1:
             raise ValueError(
@@ -706,6 +722,12 @@ class SingleCitySimulation:
             daily_consumption=daily_consumption,
             workshops=tuple(ws.to_production_capacity_spec() for ws in self._workshops),
             local_production_reference_weight=self._config.local_production_reference_weight,
+            inactive_city_workshop_production_weight=(
+                self._config.inactive_city_workshop_production_weight
+            ),
+            active_city_workshop_min_reference_ratio=(
+                self._config.active_city_workshop_min_reference_ratio
+            ),
         )
 
     def _all_warehouses_map(self) -> dict[WarehouseId, Warehouse]:

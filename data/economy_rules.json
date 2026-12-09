@@ -26,6 +26,8 @@
     "default_ceiling_ratio_of_base": "2.50",
     "inactive_city_workshop_demand_weight": "0.25",
     "local_production_reference_weight": "0.50",
+    "inactive_city_workshop_production_weight": "0.25",
+    "active_city_workshop_min_reference_ratio": "0.50",
     "min_processing_base_margin_ratio": "0.20"
   },
   "labor_and_housing": {
@@ -59,7 +61,8 @@
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
     "rich_demote_speed_per_point": "0.01",
-    "poor_floor_vacancy_ratio": "0.50"
+    "poor_floor_vacancy_ratio": "0.50",
+    "mothballed_poor_floor_weight": "0.25"
   },
   "trader_ai": {
     "allow_negative_buy": false,
@@ -111,7 +114,9 @@
       "city_outer": "2.0"
     },
     "housing_occupancy_trigger_ratio": "0.85",
-    "housing_lookahead_days": 14,
+    "housing_min_actual_occupancy_ratio": "0.75",
+    "housing_lookahead_days": 7,
+    "housing_max_new_per_review": 1,
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
@@ -151,16 +156,19 @@
     "min_expansion_margin_ratio": "0.15",
     "upgrade_base_lookahead_days": 30,
     "upgrade_base_min_people": 2,
-    "workshop_post_start_grace_days": 21,
+    "workshop_post_start_grace_days": 28,
+    "workshop_severe_post_start_grace_days": 14,
     "workshop_mothball_cooldown_days": 21,
     "loss_window_days": 14,
     "loss_days_trigger": 10,
-    "severe_loss_margin_threshold": "-0.20",
-    "severe_loss_day_share_threshold": "0.50",
-    "workshop_reopen_cooldown_days": 14,
+    "severe_loss_margin_threshold": "-0.30",
+    "severe_loss_days_trigger": 10,
+    "mothball_extreme_glut_stock_days": "90",
+    "workshop_reopen_cooldown_days": 28,
+    "workshop_t1_emergency_reopen_cooldown_days": 7,
     "reopen_min_input_buffer_days": "2",
-    "reopen_local_max_stock_days": "20",
-    "reopen_export_max_stock_days": "25",
+    "reopen_local_max_stock_days": "15",
+    "reopen_export_max_stock_days": "22",
     "ping_pong_window_days": 60
   },
   "parameter_metadata": {
@@ -273,10 +281,22 @@
       "source": "docs/design/economy_v8.md §5.2"
     },
     "pricing.local_production_reference_weight": {
-      "purpose": "價格曲線分母納入本地未封存城市工坊正常產能之參考係數（0 退回純消耗量；0.50 納入半額正常日產能緩衝，兼顧產地財政、商隊價差與民生供糧）",
+      "purpose": "價格曲線分母納入本地城市工坊產能之參考係數（0 退回純消耗量；0.50 納入半額日產能緩衝，兼顧產地財政、商隊價差與民生供糧）",
       "unit": "比率（無因次，>= 0）",
       "status": "待定",
       "source": "L3A-5 基礎結構補強（2-A 外銷產區價格分母修訂，方案一實測拍板 0.50）"
+    },
+    "pricing.inactive_city_workshop_production_weight": {
+      "purpose": "封存或 0 人空轉城市工坊納入本地產出參考規模之基礎權重（與消耗端 0.25 對稱，避免純出口廠全封後分母歸零死鎖）",
+      "unit": "比率（無因次，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §5.2"
+    },
+    "pricing.active_city_workshop_min_reference_ratio": {
+      "purpose": "未封存且在職 > 0 之城市工坊於產出參考規模中至少計入之滿編保底比例（護航招工爬坡期不跌回地板價）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §5.2"
     },
     "pricing.min_processing_base_margin_ratio": {
       "purpose": "含原料配方於基準價計算加工成本時之最低正毛利率門檻（防基準價倒掛虧損）",
@@ -309,10 +329,10 @@
       "source": "docs/design/economy_v8.md §6"
     },
     "population_flow": {
-      "purpose": "升級上限、失業降級比、遷入與離城速度、貧民保底比例",
+      "purpose": "升級上限、失業降級比、遷入與離城速度、貧民保底比例，以及已封存城市一級工坊在貧民保底中之城鎮留守權重 mothballed_poor_floor_weight（防極端全封變 0 人死城）",
       "unit": "比率 / 人 / 天",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §6, D4"
+      "source": "docs/design/economy_v9.md §6, D4"
     },
     "trader_ai": {
       "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支、停泊計分與母港往返／順路載貨／安全倍率／產地避撞／防扎堆",
@@ -417,14 +437,26 @@
       "source": "docs/design/economy_v9.md §2, §8.4"
     },
     "city_expansion.housing_occupancy_trigger_ratio": {
-      "purpose": "考慮近 14 天預期職缺遷入人口後之潛在佔床率觸發加蓋住宅門檻",
+      "purpose": "考慮近 7 天淨外部貧民職缺遷入人口後之潛在佔床率觸發加蓋住宅門檻",
       "unit": "比率（無因次，(0, 1]）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.4"
     },
+    "city_expansion.housing_min_actual_occupancy_ratio": {
+      "purpose": "啟動前瞻預建住宅之前須已達到的現有實際佔床率（總人口÷含在建床位）下限，避免空床過多時誤觸超蓋",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4"
+    },
     "city_expansion.housing_lookahead_days": {
-      "purpose": "計算爆發期未來預期人口時所採用之貧民遷入前瞻觀察視窗天數",
+      "purpose": "計算未來預期人口時所採用之貧民遷入前瞻觀察視窗天數（對齊週檢週期）",
       "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4"
+    },
+    "city_expansion.housing_max_new_per_review": {
+      "purpose": "單座城市每次週檢最多立項之標準住宅棟數上限（防止單週暴衝超蓋）",
+      "unit": "棟 / 次週檢",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.4"
     },
@@ -510,7 +542,7 @@
       "purpose": "本地近期均價或已知外港需求加權均價達基準價幾倍時視為高價緊缺訊號",
       "unit": "倍率（>= 1）",
       "status": "待定",
-      "source": "docs/design/economy_v9.md §8.5, §8.7"
+      "source": "docs/design/economy_v9.md §8.5, §8.6, §8.7"
     },
     "city_expansion.local_shortage_band_day_ratio": {
       "purpose": "近觀察視窗內本地市場亮 0／1 級缺貨燈天數比例門檻（超過即觸發本地缺貨訊號）",
@@ -555,7 +587,13 @@
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.workshop_post_start_grace_days": {
-      "purpose": "新工坊完工或舊工坊重啟後，給予招工與出貨觀察之營運保護期天數（期間禁止封存）",
+      "purpose": "新工坊完工或舊工坊重啟後，給予一般爆倉軌（全工坊）招工爬坡之營運保護期天數（期間不計輕微虧損）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6, §8.7"
+    },
+    "city_expansion.workshop_severe_post_start_grace_days": {
+      "purpose": "新工坊完工或舊工坊重啟後，針對 T2／T3 加工工坊嚴重失血軌之最短保護期天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6, §8.7"
@@ -573,25 +611,37 @@
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.loss_days_trigger": {
-      "purpose": "在虧損滑動視窗內累計達到此虧損天數以上，才進入封存分級審查",
+      "purpose": "一般爆倉軌於保護期後在滑動視窗內須累計達到之輕微虧損天數門檻",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.severe_loss_margin_threshold": {
-      "purpose": "單日營運虧損率低於此門檻（如 -0.20 即虧損超過 20%，或停產白付工資）計為嚴重虧損日",
+      "purpose": "僅限有原料投入之 T2／T3 加工工坊：單日虧損率低於此門檻（如 -0.30 即虧損超過 30%，或斷料 0 產出白發薪）計為嚴重失血日",
       "unit": "比率（無因次，<= 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
-    "city_expansion.severe_loss_day_share_threshold": {
-      "purpose": "虧損日中嚴重虧損日佔比達此門檻（預設 >= 0.50 即多數為嚴重虧損）時走嚴重虧損軌直接封存",
-      "unit": "比率（無因次，(0, 1]）",
+    "city_expansion.severe_loss_days_trigger": {
+      "purpose": "僅限有原料投入之 T2／T3 加工工坊：獨立嚴重失血軌在滑動視窗內累計達此嚴重失血日數即直接停損封存",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6"
+    },
+    "city_expansion.mothball_extreme_glut_stock_days": {
+      "purpose": "極端爆倉止損閥：即使外港缺貨／高價緊缺，若本城持續 4 級且庫存天數超過此線（代表海運真的拉不走），仍允許一般爆倉軌封存止血",
+      "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.workshop_reopen_cooldown_days": {
-      "purpose": "工坊被標記封存後，至少須經過此天數方可申請免費重啟",
+      "purpose": "工坊被標記封存後之常規重啟最短冷卻天數（所有工坊常規重啟及 T2/T3 一律適用）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.7"
+    },
+    "city_expansion.workshop_t1_emergency_reopen_cooldown_days": {
+      "purpose": "無原料投入之 T1 基礎工坊於本城亮 0／1 級缺貨紅燈時享有之緊急提前喚醒冷卻天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
@@ -603,13 +653,13 @@
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.reopen_local_max_stock_days": {
-      "purpose": "重啟本地去化軌下，以假設重啟後預估產能參考規模換算之成品庫存天數上限",
+      "purpose": "重啟本地去化軌下，以真實價格分母參考規模換算之成品庫存天數上限（且不可處於 4 級過剩）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.reopen_export_max_stock_days": {
-      "purpose": "重啟外銷早鳥軌下，本城未嚴重爆倉之假設重啟後成品庫存天數上限",
+      "purpose": "重啟外銷早鳥軌下，以真實價格分母參考規模換算之成品庫存天數上限（且不可處於 4 級過剩）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"

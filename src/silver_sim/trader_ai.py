@@ -2752,6 +2752,10 @@ class TrampTraderAI:
     def config(self) -> TraderAIConfig:
         return self._config
 
+    def forced_liquidation_goods_of(self, fleet_id: str) -> frozenset[str]:
+        """查詢船隊目前正在趕往目的港強制斬倉清倉之貨物集合（唯讀，供紅線遙測區分）。"""
+        return frozenset(self._forced_liquidation_goods.get(fleet_id, ()))
+
     @property
     def intel_provider(self) -> MarketIntelProvider:
         return self._intel_provider
