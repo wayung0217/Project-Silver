@@ -1,0 +1,462 @@
+"""《白銀世紀》L3B 多種子・跨年期（1 年／3 年／5 年）對照彙整報表腳本。
+
+讀取各隨機種子產出之 `l3b_seed_*.json`，按隨機種子與里程碑天數（預設第 360 / 1,080 / 1,800 天）
+彙整產出跨場對照總表與《economy_v9.md》§10 四大驗收指標檢核報告（JSON ＋ 淺白繁體中文 Markdown）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+# 集中定義格式與自動警示門檻常數（零 magic number）
+SEED_FILE_GLOB = "l3b_seed_*.json"
+PERCENT_MULTIPLIER = 100
+MONEY_ROUND_DIGITS = 2
+PRICE_ROUND_DIGITS = 2
+QTY_ROUND_DIGITS = 2
+RATIO_ROUND_DIGITS = 2
+PCT_ROUND_DIGITS = 1
+FAMINE_WARNING_DAYS = 30
+FOCUS_CITY_IDS: tuple[str, ...] = (
+    "guangzhou",
+    "yuegang",
+    "nagasaki",
+    "batavia",
+    "ningbo",
+    "sakai",
+)
+MATERIAL_AND_STAPLE_GOODS: tuple[str, ...] = (
+    "rice",
+    "salt",
+    "timber",
+    "bricks",
+    "tools",
+)
+
+
+def _range_int_str(values: list[int]) -> str:
+    if not values:
+        return "0"
+    lo = min(values)
+    hi = max(values)
+    return f"{lo}" if lo == hi else f"{lo}～{hi}"
+
+
+def _range_float_str(values: list[float], *, digits: int = 1, signed: bool = False) -> str:
+    if not values:
+        return "0"
+    lo = min(values)
+    hi = max(values)
+    fmt = f"{{:+,.{digits}f}}" if signed else f"{{:,.{digits}f}}"
+    s_lo = fmt.format(lo)
+    s_hi = fmt.format(hi)
+    return s_lo if s_lo == s_hi else f"{s_lo}～{s_hi}"
+
+
+def _milestone_by_day(report: dict[str, Any]) -> dict[int, dict[str, Any]]:
+    return {int(m["day"]): m for m in report.get("milestones", [])}
+
+
+def summarize_long_horizon_reports(
+    reports: list[dict[str, Any]],
+    *,
+    actions_run_url: str = "",
+) -> tuple[dict[str, Any], str]:
+    """彙整多顆隨機種子的長期體檢 JSON，回傳 `(summary_dict, markdown_text)`。"""
+    if not reports:
+        raise ValueError("reports must contain at least one seed report")
+
+    ordered = sorted(reports, key=lambda r: int(r["seed"]))
+    seeds = [int(r["seed"]) for r in ordered]
+    common_days: list[int] = sorted(
+        {int(m["day"]) for rep in ordered for m in rep.get("milestones", [])}
+    )
+    resolved_actions_url = actions_run_url or next(
+        (str(r.get("actions_run_url", "")) for r in ordered if r.get("actions_run_url")),
+        "",
+    )
+
+    milestone_maps = [_milestone_by_day(r) for r in ordered]
+    first_rep = ordered[0]
+    days_total = int(first_rep["days"])
+
+    # 自動異常警訊掃描
+    anomaly_flags: list[str] = []
+    criterion_1_red_lines = True
+    criterion_3_no_ping_pong = True
+    criterion_4_no_stuck = True
+
+    for rep in ordered:
+        seed = int(rep["seed"])
+        if not bool(rep.get("all_red_lines_passed", False)):
+            criterion_1_red_lines = False
+            anomaly_flags.append(f"[紅線失敗] Seed {seed} 存在紅線守恆／編制／對帳／僵屍船異常")
+
+        for m in rep.get("milestones", []):
+            day_val = int(m["day"])
+            d1 = m["d1_telemetry"]
+            cb = m["construction_and_buy_orders"]
+            pp = int(d1.get("ping_pong_events", 0))
+            if pp > 0:
+                criterion_3_no_ping_pong = False
+                anomaly_flags.append(
+                    f"[乒乓警訊] Seed {seed} 第 {day_val} 天累計發生 {pp} 次工坊乒乓封存重啟"
+                )
+            stuck = int(cb.get("stuck_sites_count", 0))
+            if stuck > 0:
+                criterion_4_no_stuck = False
+                anomaly_flags.append(
+                    f"[卡單警訊] Seed {seed} 第 {day_val} 天存在 {stuck} 座等料超過 180 天之在建工地"
+                )
+
+    final_day = common_days[-1]
+    final_city_ids = [
+        str(c["city_id"]) for c in milestone_maps[0][final_day]["cities"]
+    ]
+    final_good_ids = [
+        str(g["good_id"]) for g in milestone_maps[0][final_day]["goods"]
+    ]
+
+    for idx, rep in enumerate(ordered):
+        seed = int(rep["seed"])
+        fm = milestone_maps[idx][final_day]
+        for c in fm["cities"]:
+            r_short = int(c["rice_shortage_days"])
+            if r_short > FAMINE_WARNING_DAYS:
+                anomaly_flags.append(
+                    f"[缺米警訊] Seed {seed} 期末第 {final_day} 天：{c['name_zh_tw']}({c['city_id']}) 累計缺米 {r_short} 天"
+                )
+        for tr in fm["traders"]["records"]:
+            if float(tr["net_profit_whole"]) < 0.0:
+                anomaly_flags.append(
+                    f"[商隊虧損] Seed {seed} 期末第 {final_day} 天：{tr['trader_id']} 淨損益 {tr['net_profit_whole']:+,.1f} 元"
+                )
+
+    criterion_2_growth = True
+    for idx in range(len(ordered)):
+        fm = milestone_maps[idx][final_day]
+        d1 = fm["d1_telemetry"]
+        if int(d1["housing_started_total"]) == 0 or int(d1["workshop_started_total"]) == 0:
+            criterion_2_growth = False
+
+    summary_payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "seeds": seeds,
+        "days": days_total,
+        "milestone_days": common_days,
+        "actions_run_url": resolved_actions_url,
+        "acceptance_criteria": {
+            "red_lines_zero_regression": criterion_1_red_lines,
+            "dynamic_growth_active": criterion_2_growth,
+            "mothball_zero_ping_pong": criterion_3_no_ping_pong,
+            "buy_order_zero_stuck_sites": criterion_4_no_stuck,
+            "overall_passed": (
+                criterion_1_red_lines
+                and criterion_2_growth
+                and criterion_3_no_ping_pong
+                and criterion_4_no_stuck
+            ),
+        },
+        "anomaly_flags": anomaly_flags,
+        "per_seed_summary": [
+            {
+                "seed": int(rep["seed"]),
+                "all_red_lines_passed": bool(rep["all_red_lines_passed"]),
+                "elapsed_seconds": rep["elapsed_seconds"],
+                "city_phases": rep["city_phases"],
+                "final_day": final_day,
+                "final_total_pop": sum(
+                    int(c["pop_now"]) for c in milestone_maps[i][final_day]["cities"]
+                ),
+                "final_total_beds": sum(
+                    int(c["total_beds"]) for c in milestone_maps[i][final_day]["cities"]
+                ),
+                "final_d1": milestone_maps[i][final_day]["d1_telemetry"],
+                "final_traders": milestone_maps[i][final_day]["traders"]["summary"],
+            }
+            for i, rep in enumerate(ordered)
+        ],
+    }
+
+    # === 產出淺白繁體中文跨年期對照 Markdown ===
+    lines: list[str] = [
+        f"# 《白銀世紀》L3B 多種子・跨年期體檢對照總表（Seeds: `{seeds}` / `{days_total}` 天）",
+        "",
+        f"- **驗證隨機種子**：`{seeds}`（共用影響 22 支商隊開局錯開順序與 16 座城市每週 D1 巡檢相位日）",
+        f"- **里程碑節點**：`{common_days}` 天",
+        f"- **總驗收判定**：`{'PASS（四大驗收標準全過，無警訊）' if not anomaly_flags and summary_payload['acceptance_criteria']['overall_passed'] else ('PASS（紅線／乒乓／卡單零異常，另有觀察項）' if summary_payload['acceptance_criteria']['overall_passed'] else 'FAIL（請立即檢視下方異常警訊）')}`",
+    ]
+    if resolved_actions_url:
+        lines.append(f"- **GitHub 雲端執行紀錄**：{resolved_actions_url}")
+
+    # 一、紅線逐場檢核矩陣
+    lines.extend(["", "---", "", "## 一、紅線零退化檢核矩陣（全種子 × 全里程碑）", ""])
+    lines.append(
+        "| Seed | 里程碑 | 每日金錢誤差 | 重播誤差 | 全球貨物誤差 | 水手(初→末/不符) | 僵屍船 | 商人對帳誤差 | 工時不符 | 耗時(秒) | 通過 |"
+    )
+    lines.append("|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|:---:|")
+    for rep in ordered:
+        seed = int(rep["seed"])
+        for m in rep["milestones"]:
+            rl = m["red_lines"]
+            pass_str = "PASS" if rl["all_red_lines_passed"] else "**FAIL**"
+            lines.append(
+                f"| {seed} | 第 {m['day']} 天 | {rl['max_daily_money_imbalance_raw']} | "
+                f"{rl['full_replay_money_imbalance_raw']} | {rl['max_daily_goods_imbalance_raw']} | "
+                f"{rl['initial_total_crew']}→{rl['current_total_crew']}/{rl['crew_mismatch_count']} | "
+                f"{rl['zombie_fleets_count']} | {rl['max_trader_pnl_diff_raw']} | "
+                f"{rl['fleet_time_mismatch_count']} | {m['elapsed_seconds']} | {pass_str} |"
+            )
+
+    # 二、1 年 / 3 年 / 5 年跨場全圖宏觀成長演變總覽
+    lines.extend(["", "---", "", "## 二、跨年期（1 年／3 年／5 年）全圖宏觀成長與 D1 動態對照", ""])
+    lines.append(
+        "| 里程碑 | 總人口 (跨種子區間) | 總床位 (佔床率) | 蓋屋累計 (內/外/郊) | 建廠累計 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (筆/量/現掛) | 16城總金庫 | 22商總淨利 (勝率/谷底) |"
+    )
+    lines.append("|---:|---|---|---|---|---|---|---:|---|")
+    for d in common_days:
+        pops: list[int] = []
+        beds: list[int] = []
+        occs: list[float] = []
+        h_tot: list[int] = []
+        h_in: list[int] = []
+        h_out: list[int] = []
+        h_sub: list[int] = []
+        w_tot: list[int] = []
+        w_t1: list[int] = []
+        w_t2: list[int] = []
+        w_t3: list[int] = []
+        mb: list[int] = []
+        re: list[int] = []
+        pp_list: list[int] = []
+        bo_deliv: list[int] = []
+        bo_qty: list[float] = []
+        bo_open: list[int] = []
+        wallets: list[float] = []
+        t_profit: list[float] = []
+        t_win: list[int] = []
+        t_trough: list[float] = []
+
+        for mmap in milestone_maps:
+            if d not in mmap:
+                continue
+            m = mmap[d]
+            p_sum = sum(int(c["pop_now"]) for c in m["cities"])
+            b_sum = sum(int(c["total_beds"]) for c in m["cities"])
+            pops.append(p_sum)
+            beds.append(b_sum)
+            occs.append(
+                round((p_sum * float(PERCENT_MULTIPLIER)) / b_sum, PCT_ROUND_DIGITS)
+                if b_sum > 0
+                else 0.0
+            )
+            d1 = m["d1_telemetry"]
+            h_tot.append(int(d1["housing_started_total"]))
+            hr = d1["housing_started_by_ring"]
+            h_in.append(int(hr.get("inner_core", 0)))
+            h_out.append(int(hr.get("city_outer", 0)))
+            h_sub.append(int(hr.get("suburb", 0)))
+            w_tot.append(int(d1["workshop_started_total"]))
+            wt = d1["workshop_started_by_tier"]
+            w_t1.append(int(wt.get("1", 0)))
+            w_t2.append(int(wt.get("2", 0)))
+            w_t3.append(int(wt.get("3", 0)))
+            mb.append(int(d1["workshop_mothballed_total"]))
+            re.append(int(d1["workshop_reopened_total"]))
+            pp_list.append(int(d1["ping_pong_events"]))
+            cb = m["construction_and_buy_orders"]
+            bo_deliv.append(int(cb["cumulative_buy_order_deliveries"]))
+            bo_qty.append(float(cb["cumulative_buy_order_delivered_qty"]))
+            bo_open.append(int(cb["open_buy_orders_count"]))
+            wallets.append(sum(float(c["city_wallet_whole"]) for c in m["cities"]))
+            ts = m["traders"]["summary"]
+            t_profit.append(float(ts["total_net_profit_whole"]))
+            t_win.append(int(ts["profitable_count"]))
+            t_trough.append(float(ts["worst_trough_whole"]))
+
+        lines.append(
+            f"| 第 {d} 天 | {_range_int_str(pops)} | {_range_int_str(beds)} ({_range_float_str(occs, digits=1)}%) | "
+            f"{_range_int_str(h_tot)} ({_range_int_str(h_in)}/{_range_int_str(h_out)}/{_range_int_str(h_sub)}) | "
+            f"{_range_int_str(w_tot)} ({_range_int_str(w_t1)}/{_range_int_str(w_t2)}/{_range_int_str(w_t3)}) | "
+            f"{_range_int_str(mb)} / {_range_int_str(re)} ({_range_int_str(pp_list)}) | "
+            f"{_range_int_str(bo_deliv)}筆 ({_range_float_str(bo_qty, digits=0)}/{_range_int_str(bo_open)}) | "
+            f"{_range_float_str(wallets, digits=0, signed=True)} | "
+            f"{_range_float_str(t_profit, digits=0, signed=True)} ({_range_int_str(t_win)}勝/谷{_range_float_str(t_trough, digits=0)}) |"
+        )
+
+    # 三、重點城市（含廣州／月港／長崎／巴達維亞／寧波／堺）及全 16 城期末第 final_day 天演化表
+    lines.extend(["", "---", "", f"## 三、全 16 城第 `{final_day}` 天期末演化區間（與重點城市軌跡）", ""])
+    lines.append("### 3.1 重點城市 1 年 → 3 年 → 5 年關鍵指標軌跡")
+    lines.append("")
+    lines.append(
+        "| 重點城市 | 里程碑 | 人口區間 | 床位區間 (佔床%) | 蓋屋 (內/外/郊) | 新建廠數 | 運作/封存廠 | 累計封/重/乒乓 | 城庫餘額區間 |"
+    )
+    lines.append("|---|---:|---|---|---|---|---|---|---|")
+    for cid in FOCUS_CITY_IDS:
+        for d in common_days:
+            c_rows = [
+                next(c for c in mmap[d]["cities"] if c["city_id"] == cid)
+                for mmap in milestone_maps
+                if d in mmap
+            ]
+            if not c_rows:
+                continue
+            cname = str(c_rows[0]["name_zh_tw"])
+            lines.append(
+                f"| {cname} ({cid}) | 第 {d} 天 | "
+                f"{_range_int_str([int(c['pop_now']) for c in c_rows])} | "
+                f"{_range_int_str([int(c['total_beds']) for c in c_rows])} ({_range_float_str([float(c['bed_occupancy_pct']) for c in c_rows], digits=1)}%) | "
+                f"{_range_int_str([int(c['housing_started']) for c in c_rows])} "
+                f"({_range_int_str([int(c['housing_by_ring'].get('inner_core', 0)) for c in c_rows])}/"
+                f"{_range_int_str([int(c['housing_by_ring'].get('city_outer', 0)) for c in c_rows])}/"
+                f"{_range_int_str([int(c['housing_by_ring'].get('suburb', 0)) for c in c_rows])}) | "
+                f"{_range_int_str([int(c['workshops_started']) for c in c_rows])} | "
+                f"{_range_int_str([int(c['active_workshops_count']) for c in c_rows])}/{_range_int_str([int(c['mothballed_workshops_count']) for c in c_rows])} | "
+                f"{_range_int_str([int(c['workshops_mothballed']) for c in c_rows])}/"
+                f"{_range_int_str([int(c['workshops_reopened']) for c in c_rows])}/"
+                f"{_range_int_str([int(c['ping_pong_events']) for c in c_rows])} | "
+                f"{_range_float_str([float(c['city_wallet_whole']) for c in c_rows], digits=0, signed=True)} |"
+            )
+
+    lines.extend(["", f"### 3.2 全 16 城期末（第 `{final_day}` 天）全覽對照表", ""])
+    lines.append(
+        "| 城市 | 開局→期末人口 | 開局→期末床位 (佔床%) | 蓋屋 (內/外/郊) | 新建工坊 | 封/重/乒乓 | 城庫餘額區間 | 缺米/缺鹽天 |"
+    )
+    lines.append("|---|---|---|---|---:|---|---|---|")
+    for cid in final_city_ids:
+        c_rows = [
+            next(c for c in mmap[final_day]["cities"] if c["city_id"] == cid)
+            for mmap in milestone_maps
+        ]
+        cname = str(c_rows[0]["name_zh_tw"])
+        p_s = int(c_rows[0]["pop_start"])
+        b_s = int(c_rows[0]["total_beds_start"])
+        lines.append(
+            f"| {cname} ({cid}) | {p_s}→{_range_int_str([int(c['pop_now']) for c in c_rows])} | "
+            f"{b_s}→{_range_int_str([int(c['total_beds']) for c in c_rows])} ({_range_float_str([float(c['bed_occupancy_pct']) for c in c_rows], digits=1)}%) | "
+            f"{_range_int_str([int(c['housing_started']) for c in c_rows])} "
+            f"({_range_int_str([int(c['housing_by_ring'].get('inner_core', 0)) for c in c_rows])}/"
+            f"{_range_int_str([int(c['housing_by_ring'].get('city_outer', 0)) for c in c_rows])}/"
+            f"{_range_int_str([int(c['housing_by_ring'].get('suburb', 0)) for c in c_rows])}) | "
+            f"{_range_int_str([int(c['workshops_started']) for c in c_rows])} | "
+            f"{_range_int_str([int(c['workshops_mothballed']) for c in c_rows])}/"
+            f"{_range_int_str([int(c['workshops_reopened']) for c in c_rows])}/"
+            f"{_range_int_str([int(c['ping_pong_events']) for c in c_rows])} | "
+            f"{_range_float_str([float(c['city_wallet_whole']) for c in c_rows], digits=0, signed=True)} | "
+            f"{_range_int_str([int(c['rice_shortage_days']) for c in c_rows])}/"
+            f"{_range_int_str([int(c['salt_shortage_days']) for c in c_rows])} |"
+        )
+
+    # 四、建材價格穩定度、工地等料卡單與 18 貨物對照
+    lines.extend(["", "---", "", f"## 四、`PortBuyOrder` 籌料健康度與全 18 種貨物期末（第 `{final_day}` 天）價格穩定度", ""])
+    lines.append(
+        "| Seed | 總立項 | 已完工 | 籌料中/施工中 | 完工均/最久等料(天) | 在建最久等料(天) | 卡死工地(>180天) | 期末現掛收購單 | 累計收購單交貨(筆/量) |"
+    )
+    lines.append("|---:|---:|---:|---|---:|---:|---:|---:|---|")
+    for i, rep in enumerate(ordered):
+        cb = milestone_maps[i][final_day]["construction_and_buy_orders"]
+        lines.append(
+            f"| {rep['seed']} | {cb['total_projects_started']} | {cb['total_projects_completed']} | "
+            f"{cb['still_gathering']}/{cb['still_building']} | "
+            f"{cb['avg_completed_gathering_wait_days']:.1f}/{cb['max_completed_gathering_wait_days']} | "
+            f"{cb['max_in_progress_wait_days']} | {cb['stuck_sites_count']} | "
+            f"{cb['open_buy_orders_count']} ({cb['open_buy_orders_remaining_qty']:.0f}) | "
+            f"{cb['cumulative_buy_order_deliveries']}筆 ({cb['cumulative_buy_order_delivered_qty']:,.0f}) |"
+        )
+
+    lines.extend(["", f"### 4.1 期末（第 `{final_day}` 天）全 18 種貨物供需與價格波動（重點關注米、鹽、木材、磚瓦、工具）", ""])
+    lines.append(
+        "| 貨物 | 基準價 | 產需比區間 | 期內加權均價 | 較基準% | 全期日均價最低～最高 | 期末末日均價 | 累計施工消耗 |"
+    )
+    lines.append("|---|---:|---|---|---:|---|---|---|")
+    for gid in final_good_ids:
+        g_rows = [
+            next(g for g in mmap[final_day]["goods"] if g["good_id"] == gid)
+            for mmap in milestone_maps
+        ]
+        gname = str(g_rows[0]["name_zh_tw"])
+        base_p = float(g_rows[0]["base_price"])
+        tag = "★" if gid in MATERIAL_AND_STAPLE_GOODS else ""
+        lines.append(
+            f"| {tag}{gname} ({gid}) | {base_p:.2f} | "
+            f"{_range_float_str([float(g['supply_demand_ratio']) for g in g_rows], digits=2)}x | "
+            f"{_range_float_str([float(g['weighted_avg_price']) for g in g_rows], digits=2)} | "
+            f"{_range_float_str([float(g['price_vs_base_pct']) for g in g_rows], digits=1, signed=True)}% | "
+            f"{_range_float_str([float(g['min_daily_weighted_price']) for g in g_rows], digits=2)}～"
+            f"{_range_float_str([float(g['max_daily_weighted_price']) for g in g_rows], digits=2)} | "
+            f"{_range_float_str([float(g['final_weighted_price']) for g in g_rows], digits=2)} | "
+            f"{_range_float_str([float(g['construction_consumed_total']) for g in g_rows], digits=0)} |"
+        )
+
+    # 五、22 商隊跨種子表現與異常警訊
+    lines.extend(["", "---", "", f"## 五、商隊表現分布（第 `{final_day}` 天）與自動警訊彙總", ""])
+    lines.append(
+        "| Seed | 獲利商數 | 總淨利 | 最低～中位～最高淨利 | 最低資金谷底 | 載貨/空船/順路/連空 | 斬倉(地/港) | 扎堆3+% (上限) | 收購單交貨 |"
+    )
+    lines.append("|---:|---:|---:|---|---:|---|---|---|---|")
+    for i, rep in enumerate(ordered):
+        ts = milestone_maps[i][final_day]["traders"]["summary"]
+        lines.append(
+            f"| {rep['seed']} | {ts['profitable_count']}/{ts['trader_count']} | "
+            f"{ts['total_net_profit_whole']:+,.0f} | "
+            f"{ts['min_net_profit_whole']:+,.0f} / {ts['median_net_profit_whole']:+,.0f} / {ts['max_net_profit_whole']:+,.0f} | "
+            f"{ts['worst_trough_whole']:,.0f} | "
+            f"{ts['trade_dispatches']}/{ts['empty_reposition_dispatches']}/{ts['reposition_piggyback_dispatches']}/{ts['chained_empty_repositions']} | "
+            f"{ts['stop_loss_local_liquidations']}/{ts['stop_loss_relocation_dispatches']} | "
+            f"{ts['clustering_3plus_pct']:.1f}% ({ts['max_other_fleets_same_dest']}) | "
+            f"{ts['total_buy_order_deliveries']}筆 ({ts['total_buy_order_delivered_qty']:,.0f}) |"
+        )
+
+    lines.extend(["", "### 自動驗收警訊清單", ""])
+    if anomaly_flags:
+        for flag in anomaly_flags:
+            lines.append(f"- {flag}")
+    else:
+        lines.append("- 全數隨機種子與全里程碑皆未檢出任何紅線誤差、工坊乒乓、卡死工地、長期飢荒或商隊虧損警訊。")
+    lines.append("")
+
+    return summary_payload, "\n".join(lines)
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="彙整《白銀世紀》L3B 多種子長期體檢 JSON 產出跨年期對照總表"
+    )
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--output-md", type=Path, required=True)
+    parser.add_argument("--output-json", type=Path, required=True)
+    parser.add_argument("--actions-run-url", type=str, default="")
+    return parser
+
+
+def main() -> int:
+    args = _build_arg_parser().parse_args()
+    json_paths = sorted(args.input_dir.rglob(SEED_FILE_GLOB))
+    if not json_paths:
+        raise FileNotFoundError(
+            f"No matching seed JSON files ({SEED_FILE_GLOB}) under {args.input_dir}"
+        )
+    reports: list[dict[str, Any]] = [
+        json.loads(p.read_text(encoding="utf-8")) for p in json_paths
+    ]
+    summary, md_text = summarize_long_horizon_reports(
+        reports, actions_run_url=args.actions_run_url
+    )
+    args.output_md.parent.mkdir(parents=True, exist_ok=True)
+    args.output_md.write_text(md_text, encoding="utf-8")
+    args.output_json.parent.mkdir(parents=True, exist_ok=True)
+    args.output_json.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(md_text)
+    if not summary["acceptance_criteria"]["red_lines_zero_regression"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

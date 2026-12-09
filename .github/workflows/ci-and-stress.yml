@@ -138,8 +138,128 @@ jobs:
             l3a_baseline_report.md
             l3a_baseline_summary.json
 
-  # 預留掛載點（將於 L3B 多種子里程碑體檢腳本實作完成後啟用）：
-  # 當 workflow_dispatch 傳入 inputs.run_long_horizon == true 時，
-  # 啟動 3 場平行矩陣（預設種子 42,101,202，預設模擬 1800 天＝5 年並於第 360/1080/1800 天自動拍里程碑快照）
-  # 以及 1 個彙整三場對照總表之 summary job（產出並上傳多場對照 Artifacts）。
+  l3b-long-horizon-prepare:
+    runs-on: ubuntu-latest
+    needs: ci-tests
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_long_horizon == true || github.event.inputs.run_long_horizon == 'true')
+    outputs:
+      seeds: ${{ steps.parse.outputs.seeds }}
+      milestones: ${{ steps.parse.outputs.milestones }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Parse long-horizon seeds and milestones
+        id: parse
+        run: |
+          PYTHONPATH=src:. python3 - <<'PY'
+          import json
+          import os
+          from scripts.run_l3b_long_horizon import parse_milestones
+
+          raw_seeds = os.environ["INPUT_SEEDS"]
+          days = int(os.environ["INPUT_DAYS"])
+          seeds = [int(part.strip()) for part in raw_seeds.split(",") if part.strip()]
+          if not seeds:
+              raise ValueError("long_horizon_seeds cannot be empty")
+          milestones = parse_milestones("360,1080,1800", total_days=days)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"seeds={json.dumps(seeds)}\n")
+              f.write("milestones=" + ",".join(str(d) for d in milestones) + "\n")
+          PY
+        env:
+          INPUT_SEEDS: ${{ github.event.inputs.long_horizon_seeds || '42,101,202' }}
+          INPUT_DAYS: ${{ github.event.inputs.long_horizon_days || '1800' }}
+
+  l3b-long-horizon-matrix:
+    runs-on: ubuntu-latest
+    needs: l3b-long-horizon-prepare
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_long_horizon == true || github.event.inputs.run_long_horizon == 'true')
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJson(needs.l3b-long-horizon-prepare.outputs.seeds) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run L3B long-horizon simulation for seed ${{ matrix.seed }}
+        run: |
+          PYTHONPATH=src:. python3 scripts/run_l3b_long_horizon.py \
+            --days "${{ github.event.inputs.long_horizon_days || '1800' }}" \
+            --milestones "${{ needs.l3b-long-horizon-prepare.outputs.milestones }}" \
+            --seed "${{ matrix.seed }}" \
+            --output-json "l3b_seed_${{ matrix.seed }}.json" \
+            --output-md "l3b_seed_${{ matrix.seed }}.md" \
+            --actions-run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Append seed summary to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f "l3b_seed_${{ matrix.seed }}.md" ]; then
+            cat "l3b_seed_${{ matrix.seed }}.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload seed ${{ matrix.seed }} artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l3b-long-horizon-seed-${{ matrix.seed }}
+          path: |
+            l3b_seed_${{ matrix.seed }}.md
+            l3b_seed_${{ matrix.seed }}.json
+
+  l3b-long-horizon-summary:
+    runs-on: ubuntu-latest
+    needs: [l3b-long-horizon-prepare, l3b-long-horizon-matrix]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.run_long_horizon == true || github.event.inputs.run_long_horizon == 'true') && needs.l3b-long-horizon-prepare.result == 'success'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download all seed artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: l3b-long-horizon-seed-*
+          path: l3b_artifacts
+
+      - name: Summarize multi-seed long-horizon results
+        run: |
+          PYTHONPATH=src:. python3 scripts/summarize_l3b_long_horizon.py \
+            --input-dir l3b_artifacts \
+            --output-md l3b_long_horizon_summary.md \
+            --output-json l3b_long_horizon_summary.json \
+            --actions-run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Append cross-seed summary to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f l3b_long_horizon_summary.md ]; then
+            cat l3b_long_horizon_summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload multi-seed summary artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l3b-long-horizon-summary
+          path: |
+            l3b_long_horizon_summary.md
+            l3b_long_horizon_summary.json
 
