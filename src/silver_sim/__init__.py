@@ -104,6 +104,7 @@ from silver_sim.simulation import (
 )
 from silver_sim.trader_ai import (
     CityMarketIntel,
+    FleetAITelemetry,
     MarketIntelProvider,
     PlannedTradeRoute,
     RealtimeMarketIntelProvider,
@@ -186,6 +187,7 @@ __all__ = [
     "ExpenseNature",
     "FiveBandPriceModel",
     "Fleet",
+    "FleetAITelemetry",
     "FleetNotDockedAtPortError",
     "FleetNotDockedError",
     "FleetOwnershipError",

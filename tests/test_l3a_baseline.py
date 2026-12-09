@@ -1,7 +1,9 @@
-"""測試 L3A-2 真實世界體檢腳本 `scripts/run_l3a_baseline.py`（短天數端對端煙霧與閘口檢查）。"""
+"""測試 L3A-3 真實世界體檢與平衡報表腳本 `scripts/run_l3a_baseline.py`。"""
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 from scripts.run_l3a_baseline import format_markdown_report, run_l3a_baseline
@@ -10,14 +12,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 
 
-def test_l3a_baseline_short_run_conserves_money_goods_crews_and_hongkong_tax() -> None:
+def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> None:
     report = run_l3a_baseline(data_dir=DATA_DIR, days=7)
 
     assert report.total_cities == 16
     assert report.total_waypoints == 6
     assert report.total_governments == 12
-    assert report.total_fleets == 28
-    assert report.total_standard_crew == 612
+    assert report.total_fleets == 22
+    assert report.total_home_bound_fleets == 19
+    assert report.total_free_fleets == 3
+    assert report.total_standard_crew == 396
     assert len(report.b2_checks) == 20
     assert all(chk.passed for chk in report.b2_checks)
 
@@ -25,17 +29,33 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_hongkong_tax() -
         assert sub.max_money_imbalance_raw == 0
         assert sub.full_replay_money_imbalance_raw == 0
         assert sub.max_goods_imbalance_raw == 0
-        assert sub.initial_total_crew == 612
-        assert sub.final_total_crew == 612
+        assert sub.max_trader_pnl_diff_raw == 0
+        assert sub.fleet_time_mismatch_count == 0
+        assert sub.initial_total_crew == 396
+        assert sub.final_total_crew == 396
         assert sub.total_crew_delta == 0
         assert sub.crew_mismatch_count == 0
         assert sub.zombie_fleet_count == 0
-        assert sub.gov_tax_revenues_whole["gov_hongkong"] == 0.0
+        assert sub.gov_tax_revenues_whole["gov_hongkong"] >= 0.0
+        assert sum(sub.gov_tax_revenues_whole.values()) > 0.0
         assert len(sub.city_reports) == 16
-        assert len(sub.trader_records) == 28
+        assert len(sub.good_summaries) == 18
+        assert len(sub.trader_records) == 22
+        assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 19
+        assert sum(1 for t in sub.trader_records if not t.bound_to_home_port) == 3
+        for tr in sub.trader_records:
+            assert tr.pnl_reconciliation_diff_raw == 0
+            assert (tr.sailing_ticks + tr.port_stay_ticks + tr.idle_ticks) == sub.total_ticks
+
+    serialized = json.dumps(asdict(report), ensure_ascii=False)
+    assert "guangzhou" in serialized
 
     md = format_markdown_report(report)
     assert "水手編制閘口檢核" in md
+    assert "16 城期初期末人口與床位總覽表" in md
+    assert "全圖 18 種啟用貨物供需與加權均價表" in md
+    assert "22 支商隊逐船盈虧、行為與扎堆遙測報表" in md
+    assert "對帳驗證" in md
     assert "香港 (hongkong)" in md
     assert "大城 (ayutthaya)" in md
     assert "本模式體檢自動發現問題清單" in md

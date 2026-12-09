@@ -8,7 +8,7 @@
   },
   "time": {
     "ticks_per_day": 24,
-    "port_min_stay_ticks": 0,
+    "port_min_stay_ticks": 8,
     "min_voyage_ticks": 1
   },
   "tax": {
@@ -20,10 +20,10 @@
     "band2_base_width_days": "10",
     "specialty_band2_multiplier": "2",
     "band2_half_swing_ratio": "0.05",
-    "band1_swing_ratio": "0.25",
+    "band1_swing_ratio": "0.45",
     "default_floor_ratio_of_base": "0.20",
     "default_ceiling_ratio_of_base": "2.50",
-    "inactive_city_workshop_demand_weight": "1"
+    "inactive_city_workshop_demand_weight": "0.25"
   },
   "labor_and_housing": {
     "labor_per_employable_resident": 1,
@@ -50,32 +50,45 @@
     "shortage_min_speed_ratio": "0.10"
   },
   "population_flow": {
-    "daily_upgrade_rate_cap": "0.10",
-    "daily_unemployed_demote_ratio": "1",
-    "migration_speed_per_point": "0.5",
-    "unemployed_poor_migration_threshold": 10,
+    "daily_upgrade_rate_cap": "0.008",
+    "daily_unemployed_demote_ratio": "0.15",
+    "migration_speed_per_point": "0.20",
+    "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
     "rich_demote_speed_per_point": "0.01",
     "poor_floor_vacancy_ratio": "0.50"
   },
   "trader_ai": {
     "allow_negative_buy": false,
-    "min_dispatch_profit": "1",
-    "min_dispatch_roi": "0.01",
+    "min_dispatch_profit": "10",
+    "min_dispatch_roi": "0.02",
     "idle_recheck_ticks": 6,
     "hop_discount_step": "0.05",
     "min_discount_floor_ratio": "0.50",
-    "max_cargo_hops": 3,
+    "max_cargo_hops": 4,
     "max_cargo_hold_ticks": 336,
     "initial_stagger_max_ticks": 24,
     "initial_stagger_seed": 42,
     "startup_capital_safety_multiplier": "1.25",
     "startup_capital_min_whole": 5000,
-    "startup_capital_round_step_whole": 500
+    "startup_capital_round_step_whole": 500,
+    "include_port_stay_in_score": true,
+    "compare_empty_reposition_against_local": true,
+    "in_transit_cargo_discount_ratio": "0.85",
+    "planned_return_reservation_ratio": "0.85",
+    "home_port_return_priority_multiplier": "2.0",
+    "home_port_max_away_hops": 2
+  },
+  "workshop_standards": {
+    "max_workers_by_tier": {
+      "1": 30,
+      "2": 15,
+      "3": 10
+    }
   },
   "shipping": {
     "default_good_cargo_space": "1",
-    "sailor_wage_per_day": "1"
+    "sailor_wage_per_day": "2"
   },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
@@ -211,10 +224,52 @@
       "source": "docs/design/economy_v8.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支、停泊計分與母港往返／防撞單／防扎堆",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.1, §7.3, F6"
+      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3A-3 修訂擬納入 economy_v9.md）"
+    },
+    "trader_ai.include_port_stay_in_score": {
+      "purpose": "評估每小時預期淨利時是否將靠港裝卸停泊時間計入分母",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.compare_empty_reposition_against_local": {
+      "purpose": "空艙時是否讓 7B 空船去大產地拉貨與原地微利直發公平比價",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.in_transit_cargo_discount_ratio": {
+      "purpose": "查詢目的港庫存時納入他船正在海上運往該港之實貨比例（防羊群扎堆）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.planned_return_reservation_ratio": {
+      "purpose": "同母港他船已出航預定回程採購量之預留折減比例（防同城商隊撞單）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.home_port_return_priority_multiplier": {
+      "purpose": "在母港或外港運回母港 0/1 級急缺品且確定賺錢時之比較權重倍率",
+      "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "trader_ai.home_port_max_away_hops": {
+      "purpose": "母港歸屬商隊離家最多連續站數上限（0 代表不強制返家）",
+      "unit": "站數",
+      "status": "待定",
+      "source": "L3A-3 修訂（擬納入 economy_v9.md §7.3）"
+    },
+    "workshop_standards.max_workers_by_tier": {
+      "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限",
+      "unit": "人 / 棟",
+      "status": "待定",
+      "source": "L3A-3 標準化小工坊設計（使用者已拍板方向）"
     }
   }
 }

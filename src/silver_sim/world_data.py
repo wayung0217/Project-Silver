@@ -227,6 +227,13 @@ class EconomyRulesData:
     trader_startup_capital_safety_multiplier: Fraction
     trader_startup_capital_min_whole: int
     trader_startup_capital_round_step_whole: int
+    trader_include_port_stay_in_score: bool
+    trader_compare_empty_reposition_against_local: bool
+    trader_in_transit_cargo_discount_ratio: Fraction
+    trader_planned_return_reservation_ratio: Fraction
+    trader_home_port_return_priority_multiplier: Fraction
+    trader_home_port_max_away_hops: int
+    standard_workshop_max_workers_by_tier: Mapping[int, int]
     default_good_cargo_space: Fraction
     sailor_wage_per_day: Fraction
 
@@ -394,6 +401,7 @@ class TraderFleetInitData:
     fleet_id: str
     home_port_id: str
     ships: tuple[TraderShipInitData, ...]
+    bound_to_home_port: bool = True
 
 
 @dataclass(frozen=True)
@@ -480,6 +488,26 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
     pop_flow = _require_mapping(raw, "population_flow", context="economy_rules")
     trader = _require_mapping(raw, "trader_ai", context="economy_rules")
     shipping = _require_mapping(raw, "shipping", context="economy_rules")
+    ws_standards = _require_mapping(raw, "workshop_standards", context="economy_rules")
+    raw_ws_max_by_tier = _require_mapping(
+        ws_standards,
+        "max_workers_by_tier",
+        context="economy_rules.workshop_standards",
+    )
+    ws_max_by_tier: dict[int, int] = {}
+    for tier_str, val in raw_ws_max_by_tier.items():
+        if not isinstance(tier_str, str) or not tier_str.strip():
+            raise ValueError("economy_rules.workshop_standards.max_workers_by_tier key 須為層級字串")
+        try:
+            tier_num = int(tier_str)
+        except ValueError as exc:
+            raise ValueError(
+                f"economy_rules.workshop_standards.max_workers_by_tier 未知層級 {tier_str!r}"
+            ) from exc
+        ws_max_by_tier[tier_num] = parse_strict_int(
+            val,
+            field_name=f"workshop_standards.max_workers_by_tier.{tier_str}",
+        )
 
     raw_wages = _require_mapping(labor, "wages_by_class", context="economy_rules.labor_and_housing")
     wages: dict[ResidentClass, Fraction] = {}
@@ -627,6 +655,31 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("startup_capital_round_step_whole"),
             field_name="trader_ai.startup_capital_round_step_whole",
         ),
+        trader_include_port_stay_in_score=parse_strict_bool(
+            trader.get("include_port_stay_in_score"),
+            field_name="trader_ai.include_port_stay_in_score",
+        ),
+        trader_compare_empty_reposition_against_local=parse_strict_bool(
+            trader.get("compare_empty_reposition_against_local"),
+            field_name="trader_ai.compare_empty_reposition_against_local",
+        ),
+        trader_in_transit_cargo_discount_ratio=parse_exact_fraction(
+            trader.get("in_transit_cargo_discount_ratio"),
+            field_name="trader_ai.in_transit_cargo_discount_ratio",
+        ),
+        trader_planned_return_reservation_ratio=parse_exact_fraction(
+            trader.get("planned_return_reservation_ratio"),
+            field_name="trader_ai.planned_return_reservation_ratio",
+        ),
+        trader_home_port_return_priority_multiplier=parse_exact_fraction(
+            trader.get("home_port_return_priority_multiplier"),
+            field_name="trader_ai.home_port_return_priority_multiplier",
+        ),
+        trader_home_port_max_away_hops=parse_strict_int(
+            trader.get("home_port_max_away_hops"),
+            field_name="trader_ai.home_port_max_away_hops",
+        ),
+        standard_workshop_max_workers_by_tier=ws_max_by_tier,
         default_good_cargo_space=parse_exact_fraction(
             shipping.get("default_good_cargo_space"),
             field_name="shipping.default_good_cargo_space",
@@ -994,6 +1047,10 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                     fleet_id=_require_str(fl, "fleet_id", context=f_ctx),
                     home_port_id=_require_str(fl, "home_port_id", context=f_ctx),
                     ships=tuple(ships),
+                    bound_to_home_port=parse_strict_bool(
+                        fl.get("bound_to_home_port"),
+                        field_name=f"{f_ctx}.bound_to_home_port",
+                    ),
                 )
             )
         traders.append(
@@ -1220,6 +1277,21 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.trader_startup_capital_min_whole 須 >= 0")
     if rules.trader_startup_capital_round_step_whole < 1:
         add_issue("rules.trader_startup_capital_round_step_whole 須 >= 1")
+    if not (0 <= rules.trader_in_transit_cargo_discount_ratio <= 1):
+        add_issue("rules.trader_in_transit_cargo_discount_ratio 須介於 [0, 1]")
+    if not (0 <= rules.trader_planned_return_reservation_ratio <= 1):
+        add_issue("rules.trader_planned_return_reservation_ratio 須介於 [0, 1]")
+    if rules.trader_home_port_return_priority_multiplier < 1:
+        add_issue("rules.trader_home_port_return_priority_multiplier 須 >= 1")
+    if rules.trader_home_port_max_away_hops < 0:
+        add_issue("rules.trader_home_port_max_away_hops 須 >= 0")
+    for tier in VALID_TIERS:
+        if tier not in rules.standard_workshop_max_workers_by_tier:
+            add_issue(f"rules.standard_workshop_max_workers_by_tier 缺少層級 {tier}")
+        elif rules.standard_workshop_max_workers_by_tier[tier] < 1:
+            add_issue(
+                f"rules.standard_workshop_max_workers_by_tier[{tier}] 須 >= 1"
+            )
     if rules.default_good_cargo_space <= 0:
         add_issue("rules.default_good_cargo_space 須 > 0")
     if rules.sailor_wage_per_day < 0:
@@ -1604,6 +1676,16 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                     produced_active_goods.add(ws_out_good.good_id)
             if ws.max_workers < 1:
                 add(f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: max_workers 須 >= 1")
+            elif (
+                ws_out_good is not None
+                and ws_out_good.tier in rules.standard_workshop_max_workers_by_tier
+            ):
+                std_max = rules.standard_workshop_max_workers_by_tier[ws_out_good.tier]
+                if ws.max_workers != std_max:
+                    add(
+                        f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: "
+                        f"第 {ws_out_good.tier} 級標準工坊滿編須為 {std_max} 人，實際為 {ws.max_workers}"
+                    )
             if not (0 <= ws.active_workers <= ws.max_workers):
                 add(
                     f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: "
@@ -1955,6 +2037,7 @@ def build_world_from_data(
                 port_id=fl.home_port_id,
                 ships=ship_objs,
                 sea_chart=sea_chart,
+                home_port_id=(fl.home_port_id if fl.bound_to_home_port else None),
             )
 
     trader_ai_cfg = TraderAIConfig(
@@ -1967,6 +2050,20 @@ def build_world_from_data(
         max_cargo_hold_ticks=rules.trader_max_cargo_hold_ticks,
         initial_stagger_max_ticks=rules.trader_initial_stagger_max_ticks,
         initial_stagger_seed=rules.trader_initial_stagger_seed,
+        include_port_stay_in_score=rules.trader_include_port_stay_in_score,
+        compare_empty_reposition_against_local=(
+            rules.trader_compare_empty_reposition_against_local
+        ),
+        in_transit_cargo_discount_ratio=(
+            rules.trader_in_transit_cargo_discount_ratio
+        ),
+        planned_return_reservation_ratio=(
+            rules.trader_planned_return_reservation_ratio
+        ),
+        home_port_return_priority_multiplier=(
+            rules.trader_home_port_return_priority_multiplier
+        ),
+        home_port_max_away_hops=rules.trader_home_port_max_away_hops,
     )
     trader_ai = TrampTraderAI(config=trader_ai_cfg)
 

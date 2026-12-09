@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）",
+  "status": "L3A-3 初版平衡",
   "description": "《白銀世紀》東亞・南海 16 座港口、6 個海上要衝、12 政權（含香港 0% 自由港）與初始散商船隊",
   "governments": [
     {
@@ -30,8 +30,8 @@
     {
       "gov_id": "gov_hongkong",
       "name_zh_tw": "香港自由港",
-      "default_trade_tax_rate": "0",
-      "status": "待定"
+      "default_trade_tax_rate": "0.02",
+      "status": "待定（L3A-3 暫設與其他港一致 2% 稅率以排除稅率干擾，保留多政府 F4 結構）"
     },
     {
       "gov_id": "gov_taiwan",
@@ -363,9 +363,9 @@
     {
       "from_node_id": "guangzhou",
       "to_node_id": "hongkong",
-      "distance_cells": "8",
+      "distance_cells": "12",
       "bidirectional": true,
-      "status": "待定"
+      "status": "待定（L3A-3 拉開廣州↔香港航距至 12 格，相當於 8 小時航程）"
     },
     {
       "from_node_id": "wp_taiwan_strait",
@@ -494,76 +494,76 @@
         "lacquerware"
       ],
       "initial_populations": {
-        "poor": 190,
-        "middle": 65,
-        "elite": 22,
+        "poor": 71,
+        "middle": 13,
+        "elite": 8,
         "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_nagasaki_core",
-          "beds": 280,
+          "beds": 108,
           "location_score": 100
         },
         {
           "building_id": "h_nagasaki_outer",
-          "beds": 180,
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_nagasaki_salt",
+          "workshop_id": "ws_nagasaki_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 50,
-          "max_workers": 80
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore",
+          "workshop_id": "ws_nagasaki_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 95,
-          "max_workers": 145
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat",
+          "workshop_id": "ws_nagasaki_ore_2",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_nagasaki_meat_1",
           "recipe_id": "ws_meat",
-          "active_workers": 18,
-          "max_workers": 34
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_nagasaki_liquor",
-          "recipe_id": "ws_liquor",
-          "active_workers": 18,
-          "max_workers": 34
-        },
-        {
-          "workshop_id": "ws_nagasaki_lacquerware",
+          "workshop_id": "ws_nagasaki_lacquerware_1",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 12,
-          "max_workers": 24
+          "active_workers": 7,
+          "max_workers": 10
         }
       ],
       "initial_stocks": {
-        "rice": 329,
-        "salt": 453,
-        "tea": 37,
-        "sugar": 109,
-        "timber": 11,
-        "bricks": 11,
-        "ore": 163,
+        "rice": 58,
+        "salt": 136,
+        "tea": 13,
+        "sugar": 13,
+        "timber": 5,
+        "bricks": 7,
+        "ore": 56,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 52,
-        "meat": 34,
-        "liquor": 27,
-        "tools": 10,
-        "cloth": 13,
-        "tung_oil": 77,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 10
+        "spices": 33,
+        "meat": 17,
+        "liquor": 14,
+        "tools": 8,
+        "cloth": 10,
+        "tung_oil": 43,
+        "porcelain": 7,
+        "silk": 7,
+        "lacquerware": 9
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "sakai",
@@ -579,70 +579,64 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 110,
-        "middle": 120,
-        "elite": 35,
-        "rich": 10
+        "poor": 27,
+        "middle": 24,
+        "elite": 0,
+        "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_sakai_core",
-          "beds": 270,
+          "beds": 72,
           "location_score": 100
         },
         {
           "building_id": "h_sakai_outer",
-          "beds": 180,
+          "beds": 48,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_sakai_bricks",
+          "workshop_id": "ws_sakai_bricks_1",
           "recipe_id": "ws_bricks",
-          "active_workers": 15,
-          "max_workers": 40
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_tools",
+          "workshop_id": "ws_sakai_tools_1",
           "recipe_id": "ws_tools",
-          "active_workers": 20,
-          "max_workers": 38
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_sakai_cloth",
-          "recipe_id": "ws_cloth",
-          "active_workers": 20,
-          "max_workers": 36
-        },
-        {
-          "workshop_id": "ws_sakai_liquor",
+          "workshop_id": "ws_sakai_liquor_1",
           "recipe_id": "ws_liquor",
-          "active_workers": 18,
-          "max_workers": 34
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 323,
-        "salt": 67,
-        "tea": 36,
-        "sugar": 108,
-        "timber": 12,
-        "bricks": 26,
-        "ore": 256,
-        "hemp": 256,
+        "rice": 119,
+        "salt": 13,
+        "tea": 8,
+        "sugar": 50,
+        "timber": 3,
+        "bricks": 6,
+        "ore": 134,
+        "hemp": 0,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 27,
-        "liquor": 47,
-        "tools": 35,
-        "cloth": 46,
+        "spices": 4,
+        "meat": 13,
+        "liquor": 14,
+        "tools": 11,
+        "cloth": 14,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 4,
+        "silk": 4,
+        "lacquerware": 4
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "busan",
@@ -657,76 +651,100 @@
         "cloth"
       ],
       "initial_populations": {
-        "poor": 340,
-        "middle": 45,
-        "elite": 15,
-        "rich": 4
+        "poor": 181,
+        "middle": 13,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_busan_core",
-          "beds": 380,
+          "beds": 204,
           "location_score": 100
         },
         {
           "building_id": "h_busan_outer",
-          "beds": 250,
+          "beds": 136,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_busan_rice",
+          "workshop_id": "ws_busan_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 110,
-          "max_workers": 170
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_salt",
+          "workshop_id": "ws_busan_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_3",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 55,
-          "max_workers": 90
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_timber",
+          "workshop_id": "ws_busan_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 55,
-          "max_workers": 85
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_hemp",
+          "workshop_id": "ws_busan_hemp_1",
           "recipe_id": "ws_hemp",
-          "active_workers": 105,
-          "max_workers": 160
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_cloth",
+          "workshop_id": "ws_busan_hemp_2",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_hemp_3",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 18,
-          "max_workers": 34
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 552,
-        "salt": 207,
-        "tea": 52,
-        "sugar": 52,
-        "timber": 30,
-        "bricks": 14,
+        "rice": 146,
+        "salt": 55,
+        "tea": 23,
+        "sugar": 23,
+        "timber": 12,
+        "bricks": 12,
         "ore": 0,
-        "hemp": 490,
+        "hemp": 173,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 11,
-        "liquor": 9,
-        "tools": 6,
-        "cloth": 18,
+        "spices": 3,
+        "meat": 8,
+        "liquor": 7,
+        "tools": 5,
+        "cloth": 8,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "naha",
@@ -740,70 +758,58 @@
         "meat"
       ],
       "initial_populations": {
-        "poor": 125,
-        "middle": 35,
-        "elite": 10,
+        "poor": 49,
+        "middle": 0,
+        "elite": 0,
         "rich": 4
       },
       "housing_buildings": [
         {
           "building_id": "h_naha_core",
-          "beds": 170,
+          "beds": 66,
           "location_score": 100
         },
         {
           "building_id": "h_naha_outer",
-          "beds": 110,
+          "beds": 44,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_naha_salt",
+          "workshop_id": "ws_naha_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 50,
-          "max_workers": 80
-        },
-        {
-          "workshop_id": "ws_naha_sugar",
-          "recipe_id": "ws_sugar",
-          "active_workers": 45,
-          "max_workers": 70
-        },
-        {
-          "workshop_id": "ws_naha_bricks",
-          "recipe_id": "ws_bricks",
-          "active_workers": 12,
+          "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_meat",
-          "recipe_id": "ws_meat",
-          "active_workers": 12,
-          "max_workers": 24
+          "workshop_id": "ws_naha_sugar_1",
+          "recipe_id": "ws_sugar",
+          "active_workers": 22,
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 113,
-        "salt": 293,
-        "tea": 23,
-        "sugar": 48,
-        "timber": 7,
-        "bricks": 14,
+        "rice": 31,
+        "salt": 15,
+        "tea": 6,
+        "sugar": 8,
+        "timber": 3,
+        "bricks": 4,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 17,
-        "liquor": 7,
-        "tools": 5,
-        "cloth": 7,
+        "spices": 2,
+        "meat": 3,
+        "liquor": 2,
+        "tools": 2,
+        "cloth": 2,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 2,
+        "silk": 2,
+        "lacquerware": 2
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "ningbo",
@@ -818,76 +824,82 @@
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 275,
-        "middle": 70,
-        "elite": 45,
-        "rich": 12
+        "poor": 137,
+        "middle": 0,
+        "elite": 0,
+        "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_ningbo_core",
-          "beds": 390,
+          "beds": 150,
           "location_score": 100
         },
         {
           "building_id": "h_ningbo_outer",
-          "beds": 260,
+          "beds": 100,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_ningbo_rice",
+          "workshop_id": "ws_ningbo_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 130,
-          "max_workers": 190
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_tea",
+          "workshop_id": "ws_ningbo_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_rice_3",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_1",
           "recipe_id": "ws_tea",
-          "active_workers": 75,
-          "max_workers": 120
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_raw_silk",
+          "workshop_id": "ws_ningbo_tea_2",
+          "recipe_id": "ws_tea",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_raw_silk_1",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 50,
-          "max_workers": 85
-        },
-        {
-          "workshop_id": "ws_ningbo_silk",
-          "recipe_id": "ws_silk",
-          "active_workers": 18,
-          "max_workers": 36
-        },
-        {
-          "workshop_id": "ws_ningbo_porcelain",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 12,
-          "max_workers": 24
+          "active_workers": 22,
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 555,
-        "salt": 97,
-        "tea": 111,
-        "sugar": 52,
-        "timber": 170,
-        "bricks": 16,
+        "rice": 107,
+        "salt": 31,
+        "tea": 22,
+        "sugar": 17,
+        "timber": 7,
+        "bricks": 9,
         "ore": 0,
         "hemp": 0,
-        "raw_silk": 367,
-        "spices": 7,
-        "meat": 21,
-        "liquor": 17,
-        "tools": 90,
-        "cloth": 132,
+        "raw_silk": 35,
+        "spices": 4,
+        "meat": 5,
+        "liquor": 4,
+        "tools": 3,
+        "cloth": 4,
         "tung_oil": 0,
-        "porcelain": 12,
-        "silk": 12,
-        "lacquerware": 6
+        "porcelain": 6,
+        "silk": 6,
+        "lacquerware": 4
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "fuzhou",
@@ -902,76 +914,88 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 275,
-        "middle": 65,
-        "elite": 20,
-        "rich": 4
+        "poor": 115,
+        "middle": 24,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_fuzhou_core",
-          "beds": 350,
+          "beds": 150,
           "location_score": 100
         },
         {
           "building_id": "h_fuzhou_outer",
-          "beds": 230,
+          "beds": 100,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_fuzhou_tea",
+          "workshop_id": "ws_fuzhou_tea_1",
           "recipe_id": "ws_tea",
-          "active_workers": 75,
-          "max_workers": 120
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_fuzhou_timber",
+          "workshop_id": "ws_fuzhou_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 75,
-          "max_workers": 115
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_fuzhou_hemp",
+          "workshop_id": "ws_fuzhou_timber_2",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_fuzhou_hemp_1",
           "recipe_id": "ws_hemp",
-          "active_workers": 110,
-          "max_workers": 165
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_fuzhou_cloth",
+          "workshop_id": "ws_fuzhou_hemp_2",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_fuzhou_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 18,
-          "max_workers": 34
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_fuzhou_tung_oil",
+          "workshop_id": "ws_fuzhou_tung_oil_1",
           "recipe_id": "ws_tung_oil",
-          "active_workers": 18,
-          "max_workers": 35
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 234,
-        "salt": 88,
-        "tea": 100,
-        "sugar": 47,
-        "timber": 518,
-        "bricks": 14,
+        "rice": 83,
+        "salt": 31,
+        "tea": 23,
+        "sugar": 18,
+        "timber": 182,
+        "bricks": 9,
         "ore": 0,
-        "hemp": 490,
+        "hemp": 173,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 15,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 25,
-        "tung_oil": 101,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "spices": 3,
+        "meat": 12,
+        "liquor": 10,
+        "tools": 8,
+        "cloth": 12,
+        "tung_oil": 44,
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "yuegang",
@@ -986,76 +1010,70 @@
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 145,
-        "middle": 55,
-        "elite": 25,
+        "poor": 49,
+        "middle": 13,
+        "elite": 8,
         "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_yuegang_core",
-          "beds": 230,
+          "beds": 90,
           "location_score": 100
         },
         {
           "building_id": "h_yuegang_outer",
-          "beds": 150,
+          "beds": 60,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_yuegang_sugar",
+          "workshop_id": "ws_yuegang_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 60,
-          "max_workers": 95
-        },
-        {
-          "workshop_id": "ws_yuegang_bricks",
-          "recipe_id": "ws_bricks",
-          "active_workers": 16,
-          "max_workers": 45
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 40,
-          "max_workers": 65
-        },
-        {
-          "workshop_id": "ws_yuegang_liquor",
-          "recipe_id": "ws_liquor",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_porcelain",
+          "workshop_id": "ws_yuegang_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_liquor_1",
+          "recipe_id": "ws_liquor",
+          "active_workers": 11,
+          "max_workers": 15
+        },
+        {
+          "workshop_id": "ws_yuegang_porcelain_1",
           "recipe_id": "ws_porcelain",
-          "active_workers": 10,
-          "max_workers": 20
+          "active_workers": 7,
+          "max_workers": 10
         }
       ],
       "initial_stocks": {
-        "rice": 278,
-        "salt": 56,
-        "tea": 30,
-        "sugar": 200,
-        "timber": 137,
-        "bricks": 20,
+        "rice": 128,
+        "salt": 16,
+        "tea": 10,
+        "sugar": 67,
+        "timber": 91,
+        "bricks": 7,
         "ore": 0,
         "hemp": 0,
-        "raw_silk": 90,
+        "raw_silk": 35,
         "spices": 5,
-        "meat": 14,
-        "liquor": 25,
-        "tools": 73,
-        "cloth": 11,
+        "meat": 12,
+        "liquor": 13,
+        "tools": 51,
+        "cloth": 9,
         "tung_oil": 0,
-        "porcelain": 10,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 7,
+        "silk": 6,
+        "lacquerware": 6
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "guangzhou",
@@ -1071,82 +1089,94 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 160,
-        "middle": 110,
-        "elite": 55,
-        "rich": 14
+        "poor": 27,
+        "middle": 35,
+        "elite": 22,
+        "rich": 10
       },
       "housing_buildings": [
         {
           "building_id": "h_guangzhou_core",
-          "beds": 340,
+          "beds": 102,
           "location_score": 100
         },
         {
           "building_id": "h_guangzhou_outer",
-          "beds": 220,
+          "beds": 68,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_guangzhou_raw_silk",
+          "workshop_id": "ws_guangzhou_raw_silk_1",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 50,
-          "max_workers": 85
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_guangzhou_tools",
+          "workshop_id": "ws_guangzhou_tools_1",
           "recipe_id": "ws_tools",
-          "active_workers": 20,
-          "max_workers": 38
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_guangzhou_cloth",
+          "workshop_id": "ws_guangzhou_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 20,
-          "max_workers": 36
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_guangzhou_silk",
+          "workshop_id": "ws_guangzhou_cloth_2",
+          "recipe_id": "ws_cloth",
+          "active_workers": 11,
+          "max_workers": 15
+        },
+        {
+          "workshop_id": "ws_guangzhou_silk_1",
           "recipe_id": "ws_silk",
-          "active_workers": 18,
-          "max_workers": 36
+          "active_workers": 7,
+          "max_workers": 10
         },
         {
-          "workshop_id": "ws_guangzhou_porcelain",
+          "workshop_id": "ws_guangzhou_silk_2",
+          "recipe_id": "ws_silk",
+          "active_workers": 7,
+          "max_workers": 10
+        },
+        {
+          "workshop_id": "ws_guangzhou_porcelain_1",
           "recipe_id": "ws_porcelain",
-          "active_workers": 13,
-          "max_workers": 26
+          "active_workers": 7,
+          "max_workers": 10
         }
       ],
       "initial_stocks": {
-        "rice": 221,
-        "salt": 82,
-        "tea": 44,
-        "sugar": 44,
-        "timber": 181,
-        "bricks": 15,
-        "ore": 256,
-        "hemp": 256,
-        "raw_silk": 367,
-        "spices": 8,
-        "meat": 30,
-        "liquor": 24,
-        "tools": 215,
-        "cloth": 295,
+        "rice": 55,
+        "salt": 20,
+        "tea": 14,
+        "sugar": 14,
+        "timber": 93,
+        "bricks": 9,
+        "ore": 134,
+        "hemp": 269,
+        "raw_silk": 167,
+        "spices": 11,
+        "meat": 28,
+        "liquor": 23,
+        "tools": 79,
+        "cloth": 140,
         "tung_oil": 0,
-        "porcelain": 14,
-        "silk": 14,
-        "lacquerware": 7
+        "porcelain": 15,
+        "silk": 15,
+        "lacquerware": 12
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "hongkong",
       "name_zh_tw": "香港",
       "gov_id": "gov_hongkong",
-      "trade_tax_rate": "0",
+      "trade_tax_rate": "0.02",
       "specialty_goods": [
         "salt",
         "spices",
@@ -1155,70 +1185,64 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 130,
-        "middle": 55,
-        "elite": 25,
+        "poor": 49,
+        "middle": 13,
+        "elite": 0,
         "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_hongkong_core",
-          "beds": 220,
+          "beds": 84,
           "location_score": 100
         },
         {
           "building_id": "h_hongkong_outer",
-          "beds": 140,
+          "beds": 56,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_hongkong_salt",
+          "workshop_id": "ws_hongkong_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 65,
-          "max_workers": 100
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_spices",
+          "workshop_id": "ws_hongkong_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 35,
-          "max_workers": 55
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_meat",
+          "workshop_id": "ws_hongkong_meat_1",
           "recipe_id": "ws_meat",
-          "active_workers": 18,
-          "max_workers": 34
-        },
-        {
-          "workshop_id": "ws_hongkong_lacquerware",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 12,
-          "max_workers": 24
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 142,
-        "salt": 419,
-        "tea": 28,
-        "sugar": 28,
-        "timber": 9,
-        "bricks": 9,
-        "ore": 77,
+        "rice": 41,
+        "salt": 128,
+        "tea": 9,
+        "sugar": 9,
+        "timber": 4,
+        "bricks": 5,
+        "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 110,
-        "meat": 32,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 12,
-        "tung_oil": 77,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 10
+        "spices": 5,
+        "meat": 12,
+        "liquor": 8,
+        "tools": 6,
+        "cloth": 8,
+        "tung_oil": 0,
+        "porcelain": 4,
+        "silk": 4,
+        "lacquerware": 6
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "anping",
@@ -1233,76 +1257,82 @@
         "meat"
       ],
       "initial_populations": {
-        "poor": 345,
-        "middle": 45,
-        "elite": 12,
-        "rich": 4
+        "poor": 137,
+        "middle": 0,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_anping_core",
-          "beds": 390,
+          "beds": 150,
           "location_score": 100
         },
         {
           "building_id": "h_anping_outer",
-          "beds": 260,
+          "beds": 100,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_anping_rice",
+          "workshop_id": "ws_anping_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 140,
-          "max_workers": 200
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_salt",
+          "workshop_id": "ws_anping_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_anping_rice_3",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_anping_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 60,
-          "max_workers": 95
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_sugar",
+          "workshop_id": "ws_anping_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 70,
-          "max_workers": 110
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_timber",
+          "workshop_id": "ws_anping_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 60,
-          "max_workers": 90
-        },
-        {
-          "workshop_id": "ws_anping_meat",
-          "recipe_id": "ws_meat",
-          "active_workers": 16,
-          "max_workers": 28
+          "active_workers": 22,
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 555,
-        "salt": 480,
-        "tea": 52,
-        "sugar": 111,
-        "timber": 30,
-        "bricks": 14,
+        "rice": 105,
+        "salt": 39,
+        "tea": 17,
+        "sugar": 21,
+        "timber": 8,
+        "bricks": 9,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 22,
-        "liquor": 8,
-        "tools": 6,
-        "cloth": 8,
+        "spices": 3,
+        "meat": 5,
+        "liquor": 3,
+        "tools": 3,
+        "cloth": 3,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "manila",
@@ -1317,70 +1347,88 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 275,
-        "middle": 60,
-        "elite": 20,
+        "poor": 137,
+        "middle": 13,
+        "elite": 0,
         "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_manila_core",
-          "beds": 360,
+          "beds": 162,
           "location_score": 100
         },
         {
           "building_id": "h_manila_outer",
-          "beds": 240,
+          "beds": 108,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_manila_sugar",
+          "workshop_id": "ws_manila_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 60,
-          "max_workers": 95
-        },
-        {
-          "workshop_id": "ws_manila_ore",
-          "recipe_id": "ws_ore",
-          "active_workers": 95,
-          "max_workers": 145
-        },
-        {
-          "workshop_id": "ws_manila_hemp",
-          "recipe_id": "ws_hemp",
-          "active_workers": 105,
-          "max_workers": 155
-        },
-        {
-          "workshop_id": "ws_manila_meat",
-          "recipe_id": "ws_meat",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_ore_1",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_ore_2",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_1",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_2",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_3",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_meat_1",
+          "recipe_id": "ws_meat",
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 235,
-        "salt": 216,
-        "tea": 47,
-        "sugar": 100,
-        "timber": 14,
-        "bricks": 14,
-        "ore": 332,
-        "hemp": 368,
+        "rice": 91,
+        "salt": 118,
+        "tea": 19,
+        "sugar": 24,
+        "timber": 7,
+        "bricks": 10,
+        "ore": 110,
+        "hemp": 165,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 32,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 12,
+        "spices": 4,
+        "meat": 12,
+        "liquor": 8,
+        "tools": 6,
+        "cloth": 8,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 4,
+        "silk": 4,
+        "lacquerware": 4
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "brunei",
@@ -1394,70 +1442,70 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 155,
-        "middle": 35,
-        "elite": 10,
-        "rich": 3
+        "poor": 71,
+        "middle": 13,
+        "elite": 0,
+        "rich": 4
       },
       "housing_buildings": [
         {
           "building_id": "h_brunei_core",
-          "beds": 200,
+          "beds": 102,
           "location_score": 100
         },
         {
           "building_id": "h_brunei_outer",
-          "beds": 130,
+          "beds": 68,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_brunei_salt",
+          "workshop_id": "ws_brunei_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 45,
-          "max_workers": 75
-        },
-        {
-          "workshop_id": "ws_brunei_timber",
-          "recipe_id": "ws_timber",
-          "active_workers": 65,
-          "max_workers": 100
-        },
-        {
-          "workshop_id": "ws_brunei_spices",
-          "recipe_id": "ws_spices",
-          "active_workers": 30,
-          "max_workers": 50
-        },
-        {
-          "workshop_id": "ws_brunei_tung_oil",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_tung_oil_1",
+          "recipe_id": "ws_tung_oil",
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 131,
-        "salt": 104,
-        "tea": 26,
-        "sugar": 26,
-        "timber": 451,
-        "bricks": 8,
+        "rice": 50,
+        "salt": 24,
+        "tea": 11,
+        "sugar": 11,
+        "timber": 178,
+        "bricks": 6,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 10,
-        "meat": 8,
+        "spices": 3,
+        "meat": 7,
         "liquor": 6,
-        "tools": 5,
+        "tools": 4,
         "cloth": 6,
-        "tung_oil": 90,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "tung_oil": 44,
+        "porcelain": 2,
+        "silk": 2,
+        "lacquerware": 2
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "hoian",
@@ -1472,76 +1520,70 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 300,
-        "middle": 45,
-        "elite": 15,
-        "rich": 4
+        "poor": 93,
+        "middle": 0,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_hoian_core",
-          "beds": 360,
+          "beds": 108,
           "location_score": 100
         },
         {
           "building_id": "h_hoian_outer",
-          "beds": 230,
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_hoian_rice",
+          "workshop_id": "ws_hoian_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 150,
-          "max_workers": 220
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_tea",
+          "workshop_id": "ws_hoian_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_tea_1",
           "recipe_id": "ws_tea",
-          "active_workers": 60,
-          "max_workers": 90
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_raw_silk",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 40,
-          "max_workers": 65
-        },
-        {
-          "workshop_id": "ws_hoian_spices",
+          "workshop_id": "ws_hoian_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 35,
-          "max_workers": 55
-        },
-        {
-          "workshop_id": "ws_hoian_tung_oil",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 498,
-        "salt": 88,
-        "tea": 100,
-        "sugar": 47,
-        "timber": 218,
-        "bricks": 13,
+        "rice": 73,
+        "salt": 21,
+        "tea": 15,
+        "sugar": 12,
+        "timber": 5,
+        "bricks": 6,
         "ore": 0,
         "hemp": 0,
-        "raw_silk": 90,
-        "spices": 10,
-        "meat": 11,
-        "liquor": 9,
-        "tools": 6,
-        "cloth": 8,
-        "tung_oil": 90,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "raw_silk": 0,
+        "spices": 4,
+        "meat": 4,
+        "liquor": 3,
+        "tools": 3,
+        "cloth": 3,
+        "tung_oil": 0,
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "ayutthaya",
@@ -1557,76 +1599,106 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 440,
-        "middle": 60,
-        "elite": 18,
-        "rich": 5
+        "poor": 203,
+        "middle": 13,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_ayutthaya_core",
-          "beds": 520,
+          "beds": 222,
           "location_score": 100
         },
         {
           "building_id": "h_ayutthaya_outer",
-          "beds": 330,
+          "beds": 148,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_ayutthaya_rice",
+          "workshop_id": "ws_ayutthaya_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 220,
-          "max_workers": 320
-        },
-        {
-          "workshop_id": "ws_ayutthaya_timber",
-          "recipe_id": "ws_timber",
-          "active_workers": 85,
-          "max_workers": 130
-        },
-        {
-          "workshop_id": "ws_ayutthaya_bricks",
-          "recipe_id": "ws_bricks",
-          "active_workers": 17,
-          "max_workers": 45
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore",
-          "recipe_id": "ws_ore",
-          "active_workers": 100,
-          "max_workers": 155
-        },
-        {
-          "workshop_id": "ws_ayutthaya_tools",
-          "recipe_id": "ws_tools",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_3",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_4",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_bricks_1",
+          "recipe_id": "ws_bricks",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_ore_1",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_ore_2",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_ore_3",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_tools_1",
+          "recipe_id": "ws_tools",
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 715,
-        "salt": 126,
-        "tea": 67,
-        "sugar": 67,
-        "timber": 39,
-        "bricks": 39,
-        "ore": 435,
+        "rice": 162,
+        "salt": 47,
+        "tea": 26,
+        "sugar": 26,
+        "timber": 13,
+        "bricks": 17,
+        "ore": 173,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 14,
-        "liquor": 11,
-        "tools": 18,
-        "cloth": 11,
+        "spices": 3,
+        "meat": 8,
+        "liquor": 7,
+        "tools": 7,
+        "cloth": 7,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "melaka",
@@ -1640,70 +1712,76 @@
         "tools"
       ],
       "initial_populations": {
-        "poor": 195,
-        "middle": 45,
-        "elite": 15,
-        "rich": 4
+        "poor": 93,
+        "middle": 13,
+        "elite": 0,
+        "rich": 6
       },
       "housing_buildings": [
         {
           "building_id": "h_melaka_core",
-          "beds": 260,
+          "beds": 120,
           "location_score": 100
         },
         {
           "building_id": "h_melaka_outer",
-          "beds": 160,
+          "beds": 80,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_melaka_salt",
+          "workshop_id": "ws_melaka_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 55,
-          "max_workers": 80
-        },
-        {
-          "workshop_id": "ws_melaka_ore",
-          "recipe_id": "ws_ore",
-          "active_workers": 90,
-          "max_workers": 135
-        },
-        {
-          "workshop_id": "ws_melaka_spices",
-          "recipe_id": "ws_spices",
-          "active_workers": 35,
-          "max_workers": 60
-        },
-        {
-          "workshop_id": "ws_melaka_tools",
-          "recipe_id": "ws_tools",
-          "active_workers": 16,
+          "active_workers": 22,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_ore_1",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_ore_2",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_tools_1",
+          "recipe_id": "ws_tools",
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 167,
-        "salt": 133,
-        "tea": 33,
-        "sugar": 33,
-        "timber": 10,
-        "bricks": 10,
-        "ore": 435,
+        "rice": 64,
+        "salt": 31,
+        "tea": 14,
+        "sugar": 14,
+        "timber": 5,
+        "bricks": 7,
+        "ore": 173,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 10,
-        "meat": 11,
-        "liquor": 9,
-        "tools": 14,
-        "cloth": 8,
+        "spices": 4,
+        "meat": 8,
+        "liquor": 7,
+        "tools": 7,
+        "cloth": 7,
         "tung_oil": 0,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
     {
       "city_id": "batavia",
@@ -1718,80 +1796,87 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 135,
-        "middle": 55,
-        "elite": 25,
+        "poor": 71,
+        "middle": 13,
+        "elite": 8,
         "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_batavia_core",
-          "beds": 230,
+          "beds": 108,
           "location_score": 100
         },
         {
           "building_id": "h_batavia_outer",
-          "beds": 140,
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_batavia_sugar",
+          "workshop_id": "ws_batavia_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 65,
-          "max_workers": 100
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_spices",
+          "workshop_id": "ws_batavia_sugar_2",
+          "recipe_id": "ws_sugar",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_batavia_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 35,
-          "max_workers": 60
+          "active_workers": 22,
+          "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_liquor",
+          "workshop_id": "ws_batavia_liquor_1",
           "recipe_id": "ws_liquor",
-          "active_workers": 18,
-          "max_workers": 32
+          "active_workers": 11,
+          "max_workers": 15
         },
         {
-          "workshop_id": "ws_batavia_lacquerware",
+          "workshop_id": "ws_batavia_lacquerware_1",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 12,
-          "max_workers": 24
+          "active_workers": 7,
+          "max_workers": 10
         }
       ],
       "initial_stocks": {
-        "rice": 289,
-        "salt": 54,
-        "tea": 29,
-        "sugar": 215,
-        "timber": 9,
-        "bricks": 9,
-        "ore": 77,
+        "rice": 142,
+        "salt": 22,
+        "tea": 13,
+        "sugar": 71,
+        "timber": 5,
+        "bricks": 7,
+        "ore": 43,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 110,
-        "meat": 15,
-        "liquor": 26,
-        "tools": 9,
-        "cloth": 12,
-        "tung_oil": 77,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 10
+        "spices": 43,
+        "meat": 13,
+        "liquor": 14,
+        "tools": 8,
+        "cloth": 10,
+        "tung_oil": 43,
+        "porcelain": 7,
+        "silk": 7,
+        "lacquerware": 9
       },
-      "status": "待定（L3A-2 健康幼苗初版，將於 L3A-3 調參校準）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）"
     }
   ],
   "traders": [
     {
       "trader_id": "trader_guangzhou_1",
-      "initial_cash": "5000",
+      "initial_cash": "8000",
       "fleets": [
         {
           "fleet_id": "fleet_guangzhou_1",
           "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_guangzhou_1",
@@ -1800,7 +1885,7 @@
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_guangzhou_2",
@@ -1809,66 +1894,34 @@
         {
           "fleet_id": "fleet_guangzhou_2",
           "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_guangzhou_2",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_hongkong_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hongkong_1",
-          "home_port_id": "hongkong",
-          "ships": [
-            {
-              "ship_id": "ship_hongkong_1",
-              "ship_type_id": "large_armed_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_hongkong_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hongkong_2",
-          "home_port_id": "hongkong",
-          "ships": [
-            {
-              "ship_id": "ship_hongkong_2",
               "ship_type_id": "small_junk"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_ningbo_1",
-      "initial_cash": "5000",
+      "initial_cash": "6000",
       "fleets": [
         {
           "fleet_id": "fleet_ningbo_1",
           "home_port_id": "ningbo",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_ningbo_1",
-              "ship_type_id": "large_armed_junk"
+              "ship_type_id": "medium_merchant"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_ningbo_2",
@@ -1877,125 +1930,25 @@
         {
           "fleet_id": "fleet_ningbo_2",
           "home_port_id": "ningbo",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_ningbo_2",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_yuegang_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_yuegang_1",
-          "home_port_id": "yuegang",
-          "ships": [
-            {
-              "ship_id": "ship_yuegang_1",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_yuegang_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_yuegang_2",
-          "home_port_id": "yuegang",
-          "ships": [
-            {
-              "ship_id": "ship_yuegang_2",
               "ship_type_id": "small_junk"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_nagasaki_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_nagasaki_1",
-          "home_port_id": "nagasaki",
-          "ships": [
-            {
-              "ship_id": "ship_nagasaki_1",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_nagasaki_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_nagasaki_2",
-          "home_port_id": "nagasaki",
-          "ships": [
-            {
-              "ship_id": "ship_nagasaki_2",
-              "ship_type_id": "small_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_sakai_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_sakai_1",
-          "home_port_id": "sakai",
-          "ships": [
-            {
-              "ship_id": "ship_sakai_1",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_sakai_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_sakai_2",
-          "home_port_id": "sakai",
-          "ships": [
-            {
-              "ship_id": "ship_sakai_2",
-              "ship_type_id": "small_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_ayutthaya_1",
-      "initial_cash": "5000",
+      "initial_cash": "8000",
       "fleets": [
         {
           "fleet_id": "fleet_ayutthaya_1",
           "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_ayutthaya_1",
@@ -2004,7 +1957,7 @@
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_ayutthaya_2",
@@ -2013,185 +1966,70 @@
         {
           "fleet_id": "fleet_ayutthaya_2",
           "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_ayutthaya_2",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_hoian_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hoian_1",
-          "home_port_id": "hoian",
-          "ships": [
-            {
-              "ship_id": "ship_hoian_1",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_hoian_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hoian_2",
-          "home_port_id": "hoian",
-          "ships": [
-            {
-              "ship_id": "ship_hoian_2",
               "ship_type_id": "small_junk"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
-      "trader_id": "trader_manila_1",
-      "initial_cash": "5000",
+      "trader_id": "trader_hongkong_1",
+      "initial_cash": "6000",
       "fleets": [
         {
-          "fleet_id": "fleet_manila_1",
-          "home_port_id": "manila",
+          "fleet_id": "fleet_hongkong_1",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_manila_1",
-              "ship_type_id": "large_armed_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_manila_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_manila_2",
-          "home_port_id": "manila",
-          "ships": [
-            {
-              "ship_id": "ship_manila_2",
-              "ship_type_id": "small_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_batavia_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_batavia_1",
-          "home_port_id": "batavia",
-          "ships": [
-            {
-              "ship_id": "ship_batavia_1",
-              "ship_type_id": "large_armed_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_batavia_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_batavia_2",
-          "home_port_id": "batavia",
-          "ships": [
-            {
-              "ship_id": "ship_batavia_2",
+              "ship_id": "ship_hongkong_1",
               "ship_type_id": "medium_merchant"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
-      "trader_id": "trader_anping_1",
-      "initial_cash": "5000",
+      "trader_id": "trader_nagasaki_1",
+      "initial_cash": "6000",
       "fleets": [
         {
-          "fleet_id": "fleet_anping_1",
-          "home_port_id": "anping",
+          "fleet_id": "fleet_nagasaki_1",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_anping_1",
+              "ship_id": "ship_nagasaki_1",
               "ship_type_id": "medium_merchant"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
-      "trader_id": "trader_anping_2",
+      "trader_id": "trader_sakai_1",
       "initial_cash": "5000",
       "fleets": [
         {
-          "fleet_id": "fleet_anping_2",
-          "home_port_id": "anping",
+          "fleet_id": "fleet_sakai_1",
+          "home_port_id": "sakai",
+          "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_anping_2",
+              "ship_id": "ship_sakai_1",
               "ship_type_id": "small_junk"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_melaka_1",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_melaka_1",
-          "home_port_id": "melaka",
-          "ships": [
-            {
-              "ship_id": "ship_melaka_1",
-              "ship_type_id": "medium_merchant"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
-    },
-    {
-      "trader_id": "trader_melaka_2",
-      "initial_cash": "5000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_melaka_2",
-          "home_port_id": "melaka",
-          "ships": [
-            {
-              "ship_id": "ship_melaka_2",
-              "ship_type_id": "small_junk"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_busan_1",
@@ -2200,15 +2038,16 @@
         {
           "fleet_id": "fleet_busan_1",
           "home_port_id": "busan",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_busan_1",
-              "ship_type_id": "medium_merchant"
+              "ship_type_id": "small_junk"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_naha_1",
@@ -2217,6 +2056,7 @@
         {
           "fleet_id": "fleet_naha_1",
           "home_port_id": "naha",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_naha_1",
@@ -2225,7 +2065,7 @@
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_fuzhou_1",
@@ -2234,15 +2074,70 @@
         {
           "fleet_id": "fleet_fuzhou_1",
           "home_port_id": "fuzhou",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_fuzhou_1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_yuegang_1",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_yuegang_1",
+          "home_port_id": "yuegang",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_yuegang_1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_anping_1",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_anping_1",
+          "home_port_id": "anping",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_anping_1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_manila_1",
+      "initial_cash": "6000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_manila_1",
+          "home_port_id": "manila",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_manila_1",
               "ship_type_id": "medium_merchant"
             }
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     },
     {
       "trader_id": "trader_brunei_1",
@@ -2251,6 +2146,7 @@
         {
           "fleet_id": "fleet_brunei_1",
           "home_port_id": "brunei",
+          "bound_to_home_port": true,
           "ships": [
             {
               "ship_id": "ship_brunei_1",
@@ -2259,7 +2155,115 @@
           ]
         }
       ],
-      "status": "待定（L3A-2 初版配置，將於 L3A-3 校準起手本金）"
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_hoian_1",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_hoian_1",
+          "home_port_id": "hoian",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_hoian_1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_melaka_1",
+      "initial_cash": "5000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_melaka_1",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_melaka_1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_batavia_1",
+      "initial_cash": "6000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_batavia_1",
+          "home_port_id": "batavia",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_batavia_1",
+              "ship_type_id": "medium_merchant"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_free_nagasaki",
+      "initial_cash": "6000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_free_nagasaki",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_nagasaki",
+              "ship_type_id": "medium_merchant"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_free_manila",
+      "initial_cash": "6000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_free_manila",
+          "home_port_id": "manila",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_manila",
+              "ship_type_id": "medium_merchant"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+    },
+    {
+      "trader_id": "trader_free_melaka",
+      "initial_cash": "6000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_free_melaka",
+          "home_port_id": "melaka",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_melaka",
+              "ship_type_id": "medium_merchant"
+            }
+          ]
+        }
+      ],
+      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
     }
   ]
 }

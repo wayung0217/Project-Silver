@@ -1,10 +1,13 @@
-"""《白銀世紀》L3A-2 真實世界資料檔 360 天裸跑體檢腳本。
+"""《白銀世紀》L3A-3 真實世界資料檔 360 天體檢與平衡報表腳本。
 
 特色：
 - 100% 由 `data/` 通用 JSON 資料檔組裝世界（`load_world_data` + `build_world_from_data`），
   不寫死任何貨價、地圖、船型或配方。
 - 執行「模式 A：診斷模式（開啟透支量測最低谷本金）」與「模式 B：實盤模式（關閉透支以推薦本金起步）」。
-- 全程驗證每日金錢守恆誤差＝0、全帳重播誤差＝0、全世界貨物守恆誤差＝0，以及水手編制零流失閘口。
+- 逐 tick 統計 30 支商隊航行／靠港等待／閒置時數、逐帳彙總貨款／稅金／水手薪資／淨利潤，
+  並追蹤全海圖 18 種啟用貨物供需與需求加權均價、及同城雙船防扎堆遙測。
+- 全程驗證每日金錢守恆誤差＝0、全帳重播誤差＝0、全世界貨物守恆誤差＝0、水手編制零流失，
+  以及每位商人帳本淨變動誤差＝0、船隊工時守恆誤差＝0。
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from typing import Any
 from silver_sim import (
     BuiltWorld,
     FleetRegistry,
+    MoneyFlowCategory,
     PriceBand,
     ResidentClass,
     TraderAIConfig,
@@ -30,12 +34,21 @@ from silver_sim import (
     compute_min_production_costs,
     load_world_data,
 )
+from silver_sim.fleet import FleetStatus
 
 # 預設執行設定與報告門檻常數（集中定義，不寫死於邏輯中）
 DEFAULT_DATA_DIR = "data"
 DEFAULT_SIMULATION_DAYS = 360
 PERCENT_MULTIPLIER = 100
 BYTES_PER_KIB = 1024
+MS_PER_SECOND = 1000
+MONEY_ROUND_DIGITS = 2
+PRICE_ROUND_DIGITS = 2
+QTY_ROUND_DIGITS = 2
+RATIO_ROUND_DIGITS = 2
+PCT_ROUND_DIGITS = 1
+COST_ROUND_DIGITS = 3
+TIME_ROUND_DIGITS = 3
 REPORT_MAJORITY_BAND01_RATIO = Fraction(1, 2)
 REPORT_CONSUMER_BOTTLENECK_RATIO = Fraction(1, 2)
 REPORT_LOW_CASH_RESERVE_RATIO = Fraction(1, 10)
@@ -68,6 +81,26 @@ class B2CostCheckRecord:
 
 
 @dataclass(frozen=True)
+class GoodMarketSummary:
+    good_id: str
+    name_zh_tw: str
+    tier: int
+    base_price: float
+    cargo_space: float
+    day1_supply: float
+    day1_demand: float
+    avg_daily_supply: float
+    avg_daily_demand: float
+    avg_daily_consumption: float
+    supply_demand_ratio: float
+    final_supply: float
+    final_demand: float
+    weighted_avg_price: float
+    final_weighted_price: float
+    price_vs_base_pct: float
+
+
+@dataclass(frozen=True)
 class CityHealthReport:
     city_id: str
     name_zh_tw: str
@@ -91,12 +124,38 @@ class CityHealthReport:
 @dataclass(frozen=True)
 class TraderHealthRecord:
     trader_id: str
+    fleet_id: str
     home_port_id: str
+    bound_to_home_port: bool
     ship_type_id: str
     standard_crew: int
     initial_cash_whole: float
     min_balance_whole: float
     final_balance_whole: float
+    net_profit_whole: float
+    goods_buy_spend_whole: float
+    goods_sell_revenue_whole: float
+    trade_tax_paid_whole: float
+    crew_wage_paid_whole: float
+    pnl_reconciliation_diff_raw: int
+    total_departures: int
+    trade_dispatches: int
+    empty_reposition_dispatches: int
+    stop_loss_local_liquidations: int
+    stop_loss_relocation_dispatches: int
+    home_arrivals: int
+    avg_load_ratio_pct: float
+    goods_bought_qty: float
+    goods_bought_space: float
+    goods_sold_qty: float
+    max_other_fleets_same_dest: int
+    departures_with_3plus_en_route: int
+    sailing_ticks: int
+    port_stay_ticks: int
+    idle_ticks: int
+    sailing_days: float
+    port_stay_days: float
+    idle_days: float
 
 
 @dataclass(frozen=True)
@@ -112,6 +171,8 @@ class L3ASubRunReport:
     max_money_imbalance_raw: int
     full_replay_money_imbalance_raw: int
     max_goods_imbalance_raw: int
+    max_trader_pnl_diff_raw: int
+    fleet_time_mismatch_count: int
     initial_total_crew: int
     final_total_crew: int
     total_crew_delta: int
@@ -126,6 +187,7 @@ class L3ASubRunReport:
     dispatches_by_ship_type: dict[str, int]
     gov_tax_revenues_whole: dict[str, float]
     city_reports: tuple[CityHealthReport, ...]
+    good_summaries: tuple[GoodMarketSummary, ...]
     trader_records: tuple[TraderHealthRecord, ...]
     diagnostic_findings: tuple[str, ...]
 
@@ -138,6 +200,8 @@ class L3ABaselineReport:
     total_waypoints: int
     total_governments: int
     total_fleets: int
+    total_home_bound_fleets: int
+    total_free_fleets: int
     total_standard_crew: int
     b2_checks: tuple[B2CostCheckRecord, ...]
     diagnostic_subrun: L3ASubRunReport
@@ -198,10 +262,10 @@ def _compute_b2_checks(bundle: WorldDataBundle) -> tuple[B2CostCheckRecord, ...]
                 name_zh_tw=g.name_zh_tw,
                 tier=g.tier,
                 active_in_simulation=g.active_in_simulation,
-                price_floor=round(float(floor), 4),
-                min_unit_cost=round(float(cost), 4),
-                base_price=round(float(g.base_price), 4),
-                price_ceiling=round(float(ceiling), 4),
+                price_floor=round(float(floor), MONEY_ROUND_DIGITS),
+                min_unit_cost=round(float(cost), COST_ROUND_DIGITS),
+                base_price=round(float(g.base_price), MONEY_ROUND_DIGITS),
+                price_ceiling=round(float(ceiling), MONEY_ROUND_DIGITS),
                 passed=passed,
             )
         )
@@ -215,7 +279,7 @@ def _median_sorted(values: list[float]) -> float:
     mid = n // 2
     if n % 2 == 1:
         return values[mid]
-    return (values[mid - 1] + values[mid]) / 2.0
+    return (values[mid - 1] + values[mid]) / float(len((values[mid - 1], values[mid])))
 
 
 def _run_subrun(
@@ -240,6 +304,13 @@ def _run_subrun(
 
     city_data_map = bundle.cities_by_id()
     city_ids = world.list_city_ids()
+    active_goods = tuple(g.good_id for g in bundle.active_goods())
+    goods_by_id = bundle.goods_by_id()
+
+    initial_cash_raw_by_trader: dict[str, int] = {
+        tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
+        for tr in bundle.world_map.traders
+    }
 
     pops_start: dict[str, dict[str, int]] = {}
     beds_by_city: dict[str, int] = {}
@@ -264,31 +335,77 @@ def _run_subrun(
         beds_by_city[cid] = sum(hb.beds for hb in city_data_map[cid].housing_buildings)
 
     fleet_ship_type: dict[str, str] = {}
+    sailing_ticks_by_fleet: dict[str, int] = {}
+    port_stay_ticks_by_fleet: dict[str, int] = {}
+    idle_ticks_by_fleet: dict[str, int] = {}
     for fl in world.fleet_registry.list_fleets():
         fleet_ship_type[fl.fleet_id] = fl.ships[0].ship_type.ship_type_id
+        sailing_ticks_by_fleet[fl.fleet_id] = 0
+        port_stay_ticks_by_fleet[fl.fleet_id] = 0
+        idle_ticks_by_fleet[fl.fleet_id] = 0
     dispatches_by_ship_type: dict[str, int] = {
         st.ship_type_id: 0 for st in bundle.ship_types
     }
 
+    # 全海圖 18 種貨物供需與加權均價累計容器
+    sum_supply: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    sum_demand: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    sum_cons: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    sum_weighted_price_num: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    sum_simple_avg_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    day1_supply: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    day1_demand: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    final_supply: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    final_demand: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    final_weighted_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+    locked_day_demand: dict[str, dict[str, Fraction]] = {}
+
     max_money_imb = 0
     max_goods_imb = 0
+    total_ticks = days * rules.ticks_per_day
 
-    for _ in range(days):
-        day_rep = world.advance_day()
-        for t_rep in day_rep.tick_reports:
-            for fid in t_rep.departed_fleet_ids:
-                stid = fleet_ship_type[fid]
-                dispatches_by_ship_type[stid] = (
-                    dispatches_by_ship_type.get(stid, 0) + 1
-                )
+    for _ in range(total_ticks):
+        tick_rep = world.advance_tick()
+
+        if tick_rep.tick_in_day == 1:
+            locked_day_demand = {
+                cid: {
+                    gid: world.get_city(cid).market.daily_consumption.consumption_of(gid)
+                    for gid in active_goods
+                }
+                for cid in city_ids
+            }
+
+        for fid in tick_rep.departed_fleet_ids:
+            stid = fleet_ship_type[fid]
+            dispatches_by_ship_type[stid] = dispatches_by_ship_type.get(stid, 0) + 1
+
+        for fl in world.fleet_registry.list_fleets():
+            fid = fl.fleet_id
+            if fl.status is FleetStatus.SAILING:
+                sailing_ticks_by_fleet[fid] += 1
+            elif (tick_rep.tick_index - fl.arrived_tick) < rules.port_min_stay_ticks:
+                port_stay_ticks_by_fleet[fid] += 1
+            else:
+                idle_ticks_by_fleet[fid] += 1
+
+        ds = tick_rep.daily_settlement
+        if ds is None:
+            continue
 
         max_money_imb = max(
-            max_money_imb, abs(day_rep.settlement.money_conservation.imbalance.raw)
+            max_money_imb, abs(ds.money_conservation.imbalance.raw)
         )
-        for grec in day_rep.settlement.global_goods_conservation.records:
+        for grec in ds.global_goods_conservation.records:
             max_goods_imb = max(max_goods_imb, abs(grec.imbalance.raw))
 
-        for cid, crep in day_rep.settlement.city_reports:
+        day_sup: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+        day_dem: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+        day_con: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+        day_wp_num: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+        day_sp_sum: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+
+        for cid, crep in ds.city_reports:
             unmet_goods: set[str] = set()
             for rrec in crep.settlement.resident_records:
                 if not rrec.satisfied:
@@ -310,9 +427,44 @@ def _run_subrun(
                 if crep.post_settlement_bands[cg] is PriceBand.BAND_4_GLUT:
                     consumer_band4_days[cid][cg] += 1
 
+            for irec in crep.settlement.inventory_conservation:
+                gid = irec.good_id
+                if gid in day_sup:
+                    day_sup[gid] += Fraction(irec.new_output.raw, irec.new_output.scale)
+                    day_con[gid] += Fraction(
+                        irec.resident_used.raw + irec.workshop_inputs.raw,
+                        irec.resident_used.scale,
+                    )
+
+            city_dem = locked_day_demand[cid]
+            for gid in active_goods:
+                d_qty = city_dem[gid]
+                px = crep.post_settlement_prices[gid]
+                day_dem[gid] += d_qty
+                day_wp_num[gid] += d_qty * px
+                day_sp_sum[gid] += px
+
+        city_count_frac = Fraction(len(ds.city_reports), 1)
+        for gid in active_goods:
+            sum_supply[gid] += day_sup[gid]
+            sum_demand[gid] += day_dem[gid]
+            sum_cons[gid] += day_con[gid]
+            sum_weighted_price_num[gid] += day_wp_num[gid]
+            day_simple_avg = day_sp_sum[gid] / city_count_frac
+            sum_simple_avg_price[gid] += day_simple_avg
+            day_w_price = (
+                day_wp_num[gid] / day_dem[gid] if day_dem[gid] > 0 else day_simple_avg
+            )
+            if tick_rep.day_index == 1:
+                day1_supply[gid] = day_sup[gid]
+                day1_demand[gid] = day_dem[gid]
+            if tick_rep.day_index == days:
+                final_supply[gid] = day_sup[gid]
+                final_demand[gid] = day_dem[gid]
+                final_weighted_price[gid] = day_w_price
+
     elapsed = time.perf_counter() - t0
-    total_ticks = days * rules.ticks_per_day
-    ms_per_tick = (elapsed * 1000.0) / total_ticks if total_ticks > 0 else 0.0
+    ms_per_tick = (elapsed * float(MS_PER_SECOND)) / total_ticks if total_ticks > 0 else 0.0
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak_mb = rss_kb / float(BYTES_PER_KIB)
 
@@ -332,33 +484,163 @@ def _run_subrun(
         ticks_per_day=rules.ticks_per_day,
     )
 
+    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資與淨利潤 0 誤差
+    trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
+    buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+
+    for entry in ledger.entries:
+        if entry.category is MoneyFlowCategory.MARKET_TRADE:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                buy_spend_raw[tid_from] += entry.amount.raw
+            tid_to = trader_acct_to_id.get(entry.to_account)
+            if tid_to is not None:
+                sell_rev_raw[tid_to] += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.TRADE_TAX:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                trade_tax_raw[tid_from] += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.CREW_WAGE:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                crew_wage_raw[tid_from] += entry.amount.raw
+
+    fleet_snaps = built.trader_ai.fleet_telemetry_snapshot()
+    m_scale = rules.money_scale
+    q_scale = rules.qty_scale
+    tpd_float = float(rules.ticks_per_day)
+
     trader_records: list[TraderHealthRecord] = []
     worst_trough_raw = 0
     first_trough = True
     final_wholes: list[float] = []
-    m_scale = rules.money_scale
+    max_trader_pnl_diff_raw = 0
+    fleet_time_mismatch_count = 0
 
     for tr in bundle.world_map.traders:
-        acct = built.trader_accounts[tr.trader_id]
+        tid = tr.trader_id
+        acct = built.trader_accounts[tid]
+        init_raw = initial_cash_raw_by_trader[tid]
         min_raw = ledger.min_balance_of(acct).raw
         fin_raw = ledger.balance_of(acct).raw
         if first_trough or min_raw < worst_trough_raw:
             worst_trough_raw = min_raw
             first_trough = False
-        fin_whole = round(fin_raw / m_scale, 2)
+
+        net_cash_delta_raw = fin_raw - init_raw
+        ledger_net_raw = (
+            sell_rev_raw[tid]
+            - buy_spend_raw[tid]
+            - trade_tax_raw[tid]
+            - crew_wage_raw[tid]
+        )
+        pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
+        max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
+
+        fin_whole = round(fin_raw / m_scale, MONEY_ROUND_DIGITS)
         final_wholes.append(fin_whole)
+
         fl0 = tr.fleets[0]
+        fid = fl0.fleet_id
         sh0 = fl0.ships[0]
         ship_spec = built.ship_types[sh0.ship_type_id]
+        snap = fleet_snaps[fid]
+
+        s_ticks = sailing_ticks_by_fleet[fid]
+        p_ticks = port_stay_ticks_by_fleet[fid]
+        i_ticks = idle_ticks_by_fleet[fid]
+        if (s_ticks + p_ticks + i_ticks) != total_ticks:
+            fleet_time_mismatch_count += 1
+
+        avg_load_pct = (
+            round(
+                float(snap.sum_departure_load_ratio / snap.total_departures)
+                * float(PERCENT_MULTIPLIER),
+                PCT_ROUND_DIGITS,
+            )
+            if snap.total_departures > 0
+            else 0.0
+        )
+
         trader_records.append(
             TraderHealthRecord(
-                trader_id=tr.trader_id,
+                trader_id=tid,
+                fleet_id=fid,
                 home_port_id=fl0.home_port_id,
+                bound_to_home_port=fl0.bound_to_home_port,
                 ship_type_id=sh0.ship_type_id,
                 standard_crew=ship_spec.standard_crew,
-                initial_cash_whole=float(initial_trader_cash_whole),
-                min_balance_whole=round(min_raw / m_scale, 2),
+                initial_cash_whole=round(init_raw / m_scale, MONEY_ROUND_DIGITS),
+                min_balance_whole=round(min_raw / m_scale, MONEY_ROUND_DIGITS),
                 final_balance_whole=fin_whole,
+                net_profit_whole=round(net_cash_delta_raw / m_scale, MONEY_ROUND_DIGITS),
+                goods_buy_spend_whole=round(buy_spend_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
+                goods_sell_revenue_whole=round(sell_rev_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
+                trade_tax_paid_whole=round(trade_tax_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
+                crew_wage_paid_whole=round(crew_wage_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
+                pnl_reconciliation_diff_raw=pnl_diff_raw,
+                total_departures=snap.total_departures,
+                trade_dispatches=snap.trade_dispatches,
+                empty_reposition_dispatches=snap.empty_reposition_dispatches,
+                stop_loss_local_liquidations=snap.stop_loss_local_liquidations,
+                stop_loss_relocation_dispatches=snap.stop_loss_relocation_dispatches,
+                home_arrivals=snap.home_arrivals,
+                avg_load_ratio_pct=avg_load_pct,
+                goods_bought_qty=round(snap.goods_bought_qty_raw / q_scale, QTY_ROUND_DIGITS),
+                goods_bought_space=round(float(snap.goods_bought_space), QTY_ROUND_DIGITS),
+                goods_sold_qty=round(snap.goods_sold_qty_raw / q_scale, QTY_ROUND_DIGITS),
+                max_other_fleets_same_dest=snap.max_other_fleets_same_dest,
+                departures_with_3plus_en_route=snap.departures_with_3plus_en_route,
+                sailing_ticks=s_ticks,
+                port_stay_ticks=p_ticks,
+                idle_ticks=i_ticks,
+                sailing_days=round(s_ticks / tpd_float, PCT_ROUND_DIGITS),
+                port_stay_days=round(p_ticks / tpd_float, PCT_ROUND_DIGITS),
+                idle_days=round(i_ticks / tpd_float, PCT_ROUND_DIGITS),
+            )
+        )
+
+    days_frac = Fraction(days, 1)
+    good_summaries: list[GoodMarketSummary] = []
+    for gid in active_goods:
+        g_meta = goods_by_id[gid]
+        avg_sup = sum_supply[gid] / days_frac
+        avg_dem = sum_demand[gid] / days_frac
+        avg_con = sum_cons[gid] / days_frac
+        ratio = (avg_sup / avg_dem) if avg_dem > 0 else Fraction(0, 1)
+        w_avg_px = (
+            sum_weighted_price_num[gid] / sum_demand[gid]
+            if sum_demand[gid] > 0
+            else (sum_simple_avg_price[gid] / days_frac)
+        )
+        vs_base_pct = (
+            ((w_avg_px - g_meta.base_price) * PERCENT_MULTIPLIER) / g_meta.base_price
+            if g_meta.base_price > 0
+            else Fraction(0, 1)
+        )
+        good_summaries.append(
+            GoodMarketSummary(
+                good_id=gid,
+                name_zh_tw=g_meta.name_zh_tw,
+                tier=g_meta.tier,
+                base_price=round(float(g_meta.base_price), PRICE_ROUND_DIGITS),
+                cargo_space=round(float(g_meta.cargo_space), RATIO_ROUND_DIGITS),
+                day1_supply=round(float(day1_supply[gid]), QTY_ROUND_DIGITS),
+                day1_demand=round(float(day1_demand[gid]), QTY_ROUND_DIGITS),
+                avg_daily_supply=round(float(avg_sup), QTY_ROUND_DIGITS),
+                avg_daily_demand=round(float(avg_dem), QTY_ROUND_DIGITS),
+                avg_daily_consumption=round(float(avg_con), QTY_ROUND_DIGITS),
+                supply_demand_ratio=round(float(ratio), RATIO_ROUND_DIGITS),
+                final_supply=round(float(final_supply[gid]), QTY_ROUND_DIGITS),
+                final_demand=round(float(final_demand[gid]), QTY_ROUND_DIGITS),
+                weighted_avg_price=round(float(w_avg_px), PRICE_ROUND_DIGITS),
+                final_weighted_price=round(
+                    float(final_weighted_price[gid]), PRICE_ROUND_DIGITS
+                ),
+                price_vs_base_pct=round(float(vs_base_pct), PCT_ROUND_DIGITS),
             )
         )
 
@@ -366,7 +648,7 @@ def _run_subrun(
     recommended_whole = _compute_recommended_capital_whole(worst_trough_raw, bundle)
 
     gov_taxes = {
-        gid: round(ledger.balance_of(acct).raw / m_scale, 2)
+        gid: round(ledger.balance_of(acct).raw / m_scale, MONEY_ROUND_DIGITS)
         for gid, acct in sorted(built.gov_accounts.items())
     }
 
@@ -378,9 +660,14 @@ def _run_subrun(
         pop_s = sum(pops_start[cid].values())
         pop_e = sum(pops_end_cls.values())
         beds = beds_by_city[cid]
-        occ_pct = round((pop_e * PERCENT_MULTIPLIER) / beds, 1) if beds > 0 else 0.0
+        occ_pct = (
+            round((pop_e * PERCENT_MULTIPLIER) / beds, PCT_ROUND_DIGITS)
+            if beds > 0
+            else 0.0
+        )
         sats = {
-            cls.value: round(float(val), 2) for cls, val in sim.satisfactions.items()
+            cls.value: round(float(val), MONEY_ROUND_DIGITS)
+            for cls, val in sim.satisfactions.items()
         }
         city_reports.append(
             CityHealthReport(
@@ -422,18 +709,20 @@ def _run_subrun(
         initial_trader_cash_whole=initial_trader_cash_whole,
         days=days,
         total_ticks=total_ticks,
-        elapsed_seconds=round(elapsed, 3),
-        ms_per_tick=round(ms_per_tick, 3),
-        peak_memory_mb=round(peak_mb, 2),
+        elapsed_seconds=round(elapsed, TIME_ROUND_DIGITS),
+        ms_per_tick=round(ms_per_tick, TIME_ROUND_DIGITS),
+        peak_memory_mb=round(peak_mb, MONEY_ROUND_DIGITS),
         max_money_imbalance_raw=max_money_imb,
         full_replay_money_imbalance_raw=full_replay.imbalance.raw,
         max_goods_imbalance_raw=max_goods_imb,
+        max_trader_pnl_diff_raw=max_trader_pnl_diff_raw,
+        fleet_time_mismatch_count=fleet_time_mismatch_count,
         initial_total_crew=initial_total_crew,
         final_total_crew=final_total_crew,
         total_crew_delta=final_total_crew - initial_total_crew,
         crew_mismatch_count=crew_mismatch_count,
         zombie_fleet_count=zombie_count,
-        worst_trough_whole=round(worst_trough_raw / m_scale, 2),
+        worst_trough_whole=round(worst_trough_raw / m_scale, MONEY_ROUND_DIGITS),
         recommended_startup_capital_whole=recommended_whole,
         min_trader_final_whole=sorted_finals[0] if sorted_finals else 0.0,
         median_trader_final_whole=_median_sorted(sorted_finals),
@@ -442,6 +731,7 @@ def _run_subrun(
         dispatches_by_ship_type=dispatches_by_ship_type,
         gov_tax_revenues_whole=gov_taxes,
         city_reports=tuple(city_reports),
+        good_summaries=tuple(good_summaries),
         trader_records=tuple(trader_records),
         diagnostic_findings=tuple(findings),
     )
@@ -527,14 +817,26 @@ def _summarize_findings(
     if bottleneck_goods:
         findings.append(f"多城普遍長期短缺之消費品（供需張力／缺口訊號）：{', '.join(bottleneck_goods)}")
 
+    total_dep = sum(t.total_departures for t in trader_records)
+    crowded_dep = sum(t.departures_with_3plus_en_route for t in trader_records)
+    if total_dep > 0:
+        crowd_pct = round(
+            float(Fraction(crowded_dep * PERCENT_MULTIPLIER, total_dep)), PCT_ROUND_DIGITS
+        )
+        findings.append(
+            f"商隊扎堆遙測：3 艘以上同往相同目的港出航 {crowded_dep}/{total_dep} 次（{crowd_pct}%）"
+        )
+
     if not trader_allow_negative_buy:
         loss_traders = [
-            f"{t.trader_id}({t.final_balance_whole})"
+            f"{t.trader_id}({t.net_profit_whole:+.0f})"
             for t in trader_records
-            if t.final_balance_whole < initial_trader_cash_whole
+            if t.net_profit_whole < 0
         ]
         if loss_traders:
-            findings.append(f"期末資金低於開局本金之散商：{', '.join(loss_traders)}")
+            findings.append(f"期末淨虧損（低於開局本金）之散商：{', '.join(loss_traders)}")
+        else:
+            findings.append(f"實盤模式全數 {len(trader_records)} 支商隊皆為正盈餘")
         low_cash = [
             f"{t.trader_id}(最低{t.min_balance_whole})"
             for t in trader_records
@@ -574,6 +876,10 @@ def run_l3a_baseline(
 
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
     total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    total_home_bound_fleets = sum(
+        1 for t in bundle.world_map.traders for fl in t.fleets if fl.bound_to_home_port
+    )
+    total_free_fleets = total_fleets - total_home_bound_fleets
     return L3ABaselineReport(
         data_dir=str(data_dir),
         days=days,
@@ -581,6 +887,8 @@ def run_l3a_baseline(
         total_waypoints=waypoints,
         total_governments=len(bundle.world_map.governments),
         total_fleets=total_fleets,
+        total_home_bound_fleets=total_home_bound_fleets,
+        total_free_fleets=total_free_fleets,
         total_standard_crew=diag.initial_total_crew,
         b2_checks=b2_checks,
         diagnostic_subrun=diag,
@@ -590,11 +898,11 @@ def run_l3a_baseline(
 
 
 def format_markdown_report(report: L3ABaselineReport) -> str:
-    """輸出繁體中文 Markdown 格式之 L3A-2 初版裸跑體檢報告。"""
+    """輸出繁體中文 Markdown 格式之 L3A-3 真實世界體檢與平衡報表。"""
     lines: list[str] = [
-        f"# 《白銀世紀》L3A-2 真實世界初版（{report.days} 天）裸跑體檢報告",
+        f"# 《白銀世紀》L3A-3 真實世界初版平衡（{report.days} 天）體檢驗證報告",
         "",
-        f"- **資料來源**：`{report.data_dir}/`（16 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支散商船隊、合計 {report.total_standard_crew} 名標準水手）",
+        f"- **資料來源**：`{report.data_dir}/`（16 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
         f"- **模擬天數**：`{report.days}` 天（`{report.days * 24}` 小時）",
     ]
     if report.actions_run_url:
@@ -613,6 +921,16 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
 
     for idx, sub in enumerate((report.diagnostic_subrun, report.funded_subrun), start=1):
         sec_num = "二" if idx == 1 else "三"
+        total_dep = sum(t.total_departures for t in sub.trader_records)
+        total_crowded = sum(t.departures_with_3plus_en_route for t in sub.trader_records)
+        max_other_dest = max(
+            (t.max_other_fleets_same_dest for t in sub.trader_records), default=0
+        )
+        crowd_pct = (
+            round((total_crowded * float(PERCENT_MULTIPLIER)) / total_dep, PCT_ROUND_DIGITS)
+            if total_dep > 0
+            else 0.0
+        )
         lines.extend(
             [
                 "",
@@ -623,14 +941,75 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"- **開局每商本金／透支開關**：`{sub.initial_trader_cash_whole:,}` 元，`trader_allow_negative_buy={sub.trader_allow_negative_buy}`",
                 f"- **效能指標**：耗時 `{sub.elapsed_seconds}` 秒（平均 `{sub.ms_per_tick}` ms/tick），尖峰記憶體 `{sub.peak_memory_mb}` MB",
                 f"- **守恆誤差檢核**：每日金錢誤差 `{sub.max_money_imbalance_raw}`／全帳重播誤差 `{sub.full_replay_money_imbalance_raw}`／全世界貨物誤差 `{sub.max_goods_imbalance_raw}`",
+                f"- **商隊對帳與工時守恆**：商人逐帳淨盈虧誤差上限 `{sub.max_trader_pnl_diff_raw}`／船隊工時加總不符數 `{sub.fleet_time_mismatch_count}`（應全為 `0`）",
                 f"- **水手編制閘口檢核**：開局 `{sub.initial_total_crew}` 人 → 期末 `{sub.final_total_crew}` 人（總差 `{sub.total_crew_delta}`、逐船不符數 `{sub.crew_mismatch_count}`）",
                 f"- **僵屍卡死船數**：`{sub.zombie_fleet_count}` 支",
                 f"- **散商最低谷／推薦起步本金／期末資金分布**：最低谷 `{sub.worst_trough_whole:,.2f}` 元 → 推薦本金 `>= {sub.recommended_startup_capital_whole:,}` 元；期末最低 `{sub.min_trader_final_whole:,.2f}` ／ 中位 `{sub.median_trader_final_whole:,.2f}` ／ 最高 `{sub.max_trader_final_whole:,.2f}` 元",
-                f"- **散商遙測**：評估 `{sub.telemetry.decision_evaluations}`、出航 `{sub.telemetry.trade_dispatches}`、7B 空船 `{sub.telemetry.reposition_dispatches}`、7A 就地斬倉 `{sub.telemetry.stop_loss_local_liquidations}`、7A 跨港斬倉 `{sub.telemetry.stop_loss_relocation_dispatches}`、快篩 `{sub.telemetry.quick_reject_skips}`、冷卻 `{sub.telemetry.idle_cooldown_skips}`",
+                f"- **散商遙測**：評估 `{sub.telemetry.decision_evaluations}`、帶貨出航 `{sub.telemetry.trade_dispatches}`、7B 空船 `{sub.telemetry.reposition_dispatches}`、7A 就地斬倉 `{sub.telemetry.stop_loss_local_liquidations}`、7A 跨港斬倉 `{sub.telemetry.stop_loss_relocation_dispatches}`、快篩 `{sub.telemetry.quick_reject_skips}`、冷卻 `{sub.telemetry.idle_cooldown_skips}`",
+                f"- **防扎堆遙測**：3+ 艘同往他港出航 `{total_crowded}/{total_dep}` 次（`{crowd_pct}%`），單次同港在途最高併發 `{max_other_dest}` 艘",
                 f"- **各船型出航次數**：`{sub.dispatches_by_ship_type}`",
                 "",
                 "### F4 各政權累計貿易稅收",
                 f"- `{sub.gov_tax_revenues_whole}`",
+                "",
+                "### 16 城期初期末人口與床位總覽表",
+                "",
+                "| 城市 | 期初人口 (貧/中/精/富) | 期末人口 (貧/中/精/富) | 淨變化 | 總床位 | 期末佔床率 |",
+                "|---|---|---|---:|---:|---:|",
+            ]
+        )
+        sum_pop_s = 0
+        sum_pop_e = 0
+        sum_beds = 0
+        sum_s_cls = {"poor": 0, "middle": 0, "elite": 0, "rich": 0}
+        sum_e_cls = {"poor": 0, "middle": 0, "elite": 0, "rich": 0}
+        for c in sub.city_reports:
+            ps = c.pops_start_by_class
+            pe = c.pops_end_by_class
+            sum_pop_s += c.pop_start
+            sum_pop_e += c.pop_end
+            sum_beds += c.total_beds
+            for k in sum_s_cls:
+                sum_s_cls[k] += ps[k]
+                sum_e_cls[k] += pe[k]
+            delta_p = c.pop_end - c.pop_start
+            lines.append(
+                f"| {c.name_zh_tw} ({c.city_id}) | "
+                f"{c.pop_start} ({ps['poor']}/{ps['middle']}/{ps['elite']}/{ps['rich']}) | "
+                f"{c.pop_end} ({pe['poor']}/{pe['middle']}/{pe['elite']}/{pe['rich']}) | "
+                f"{delta_p:+d} | {c.total_beds} | {c.bed_occupancy_end_pct:.1f}% |"
+            )
+        tot_occ = (
+            round((sum_pop_e * float(PERCENT_MULTIPLIER)) / sum_beds, PCT_ROUND_DIGITS)
+            if sum_beds > 0
+            else 0.0
+        )
+        lines.append(
+            f"| **合計** | **{sum_pop_s}** ({sum_s_cls['poor']}/{sum_s_cls['middle']}/{sum_s_cls['elite']}/{sum_s_cls['rich']}) | "
+            f"**{sum_pop_e}** ({sum_e_cls['poor']}/{sum_e_cls['middle']}/{sum_e_cls['elite']}/{sum_e_cls['rich']}) | "
+            f"**{sum_pop_e - sum_pop_s:+d}** | **{sum_beds}** | **{tot_occ:.1f}%** |"
+        )
+
+        lines.extend(
+            [
+                "",
+                "### 全圖 18 種啟用貨物供需與加權均價表",
+                "",
+                "| 貨物 | 層級 | 佔艙 | 基準價 | 首日產/需 | 期均日產 | 期均日需 | 期均實耗 | 產需比 | 末日產/需 | 期內加權均價 | 末日均價 | 較基準價 |",
+                "|---|---:|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|",
+            ]
+        )
+        for gs in sub.good_summaries:
+            lines.append(
+                f"| {gs.name_zh_tw} ({gs.good_id}) | {gs.tier} | {gs.cargo_space:.1f} | {gs.base_price:.2f} | "
+                f"{gs.day1_supply:.1f}/{gs.day1_demand:.1f} | {gs.avg_daily_supply:.2f} | "
+                f"{gs.avg_daily_demand:.2f} | {gs.avg_daily_consumption:.2f} | {gs.supply_demand_ratio:.2f}x | "
+                f"{gs.final_supply:.1f}/{gs.final_demand:.1f} | {gs.weighted_avg_price:.2f} | "
+                f"{gs.final_weighted_price:.2f} | {gs.price_vs_base_pct:+.1f}% |"
+            )
+
+        lines.extend(
+            [
                 "",
                 "### 16 城逐城健康體檢表",
                 "",
@@ -669,6 +1048,87 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"{cs['lacquerware']} | {cs['spices']} |"
             )
 
+        lines.extend(
+            [
+                "",
+                f"### {len(sub.trader_records)} 支商隊逐船盈虧、行為與扎堆遙測報表",
+                "",
+                "| 商人 | 歸屬 | 母港/起點 | 船型 | 開局/最低/期末資金 | 淨盈虧 | 出航(貨/空) | 買貨金額(數量) | 賣貨收入 | 貿易稅 | 水手薪 | 斬倉(地/港) | 滿載% | 返母港 | 航行/停港/閒置天 | 扎堆3+(上限) |",
+                "|---|---|---|---|---|---:|---|---:|---:|---:|---:|---|---:|---:|---|---|",
+            ]
+        )
+        tot_init = 0.0
+        tot_fin = 0.0
+        tot_profit = 0.0
+        tot_buy = 0.0
+        tot_buy_qty = 0.0
+        tot_sell = 0.0
+        tot_tax = 0.0
+        tot_wage = 0.0
+        tot_trade_dep = 0
+        tot_empty_dep = 0
+        tot_sl_local = 0
+        tot_sl_reloc = 0
+        tot_home_arr = 0
+        tot_sail_d = 0.0
+        tot_stay_d = 0.0
+        tot_idle_d = 0.0
+        weighted_load_sum = 0.0
+        min_bal_min = sub.trader_records[0].min_balance_whole if sub.trader_records else 0.0
+        for tr in sub.trader_records:
+            mode_str = "母港" if tr.bound_to_home_port else "自由"
+            tot_init += tr.initial_cash_whole
+            tot_fin += tr.final_balance_whole
+            tot_profit += tr.net_profit_whole
+            tot_buy += tr.goods_buy_spend_whole
+            tot_buy_qty += tr.goods_bought_qty
+            tot_sell += tr.goods_sell_revenue_whole
+            tot_tax += tr.trade_tax_paid_whole
+            tot_wage += tr.crew_wage_paid_whole
+            tot_trade_dep += tr.trade_dispatches
+            tot_empty_dep += tr.empty_reposition_dispatches
+            tot_sl_local += tr.stop_loss_local_liquidations
+            tot_sl_reloc += tr.stop_loss_relocation_dispatches
+            tot_home_arr += tr.home_arrivals
+            tot_sail_d += tr.sailing_days
+            tot_stay_d += tr.port_stay_days
+            tot_idle_d += tr.idle_days
+            weighted_load_sum += tr.avg_load_ratio_pct * tr.total_departures
+            min_bal_min = min(min_bal_min, tr.min_balance_whole)
+            lines.append(
+                f"| {tr.trader_id} | {mode_str} | {tr.home_port_id} | {tr.ship_type_id} | "
+                f"{tr.initial_cash_whole:,.0f}/{tr.min_balance_whole:,.0f}/{tr.final_balance_whole:,.0f} | "
+                f"{tr.net_profit_whole:+,.1f} | {tr.total_departures}({tr.trade_dispatches}/{tr.empty_reposition_dispatches}) | "
+                f"{tr.goods_buy_spend_whole:,.0f}({tr.goods_bought_qty:,.0f}) | {tr.goods_sell_revenue_whole:,.0f} | "
+                f"{tr.trade_tax_paid_whole:,.0f} | {tr.crew_wage_paid_whole:,.0f} | "
+                f"{tr.stop_loss_local_liquidations + tr.stop_loss_relocation_dispatches}"
+                f"({tr.stop_loss_local_liquidations}/{tr.stop_loss_relocation_dispatches}) | "
+                f"{tr.avg_load_ratio_pct:.1f}% | {tr.home_arrivals} | "
+                f"{tr.sailing_days:.1f}/{tr.port_stay_days:.1f}/{tr.idle_days:.1f} | "
+                f"{tr.departures_with_3plus_en_route}({tr.max_other_fleets_same_dest}) |"
+            )
+        n_fleets = len(sub.trader_records)
+        avg_load_all = (
+            round(weighted_load_sum / total_dep, PCT_ROUND_DIGITS) if total_dep > 0 else 0.0
+        )
+        avg_sail_d = round(tot_sail_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
+        avg_stay_d = round(tot_stay_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
+        avg_idle_d = round(tot_idle_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
+        lines.append(
+            f"| **合計／平均** | **{n_fleets}隊** | **16港** | — | "
+            f"**{tot_init:,.0f}/{min_bal_min:,.0f}/{tot_fin:,.0f}** | "
+            f"**{tot_profit:+,.1f}** | **{total_dep}({tot_trade_dep}/{tot_empty_dep})** | "
+            f"**{tot_buy:,.0f}({tot_buy_qty:,.0f})** | **{tot_sell:,.0f}** | "
+            f"**{tot_tax:,.0f}** | **{tot_wage:,.0f}** | "
+            f"**{tot_sl_local + tot_sl_reloc}({tot_sl_local}/{tot_sl_reloc})** | "
+            f"**{avg_load_all:.1f}%** | **{tot_home_arr}** | "
+            f"**均{avg_sail_d:.1f}/{avg_stay_d:.1f}/{avg_idle_d:.1f}** | "
+            f"**{total_crowded}({max_other_dest})** |"
+        )
+        lines.append(
+            f"- **對帳驗證**：全體 {n_fleets} 位商人「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；全體船隊「航行＋強制停港＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
+        )
+
         lines.extend(["", "### 本模式體檢自動發現問題清單", ""])
         for item in sub.diagnostic_findings:
             lines.append(f"- {item}")
@@ -678,7 +1138,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="執行《白銀世紀》L3A-2 真實世界體檢模擬")
+    parser = argparse.ArgumentParser(description="執行《白銀世紀》L3A-3 真實世界體檢模擬")
     parser.add_argument("--data-dir", type=Path, default=Path(DEFAULT_DATA_DIR))
     parser.add_argument("--days", type=int, default=DEFAULT_SIMULATION_DAYS)
     parser.add_argument("--output-json", type=Path, default=None)

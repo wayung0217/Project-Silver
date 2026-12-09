@@ -396,6 +396,7 @@ class Fleet:
         qty_scale: int,
         money_scale: int,
         arrived_tick: int = 0,
+        home_port_id: str | None = None,
     ) -> None:
         if not fleet_id:
             raise ValueError("fleet_id must be non-empty")
@@ -409,6 +410,8 @@ class Fleet:
             raise ValueError("Initial port_id must be non-empty")
         if arrived_tick < 0:
             raise ValueError(f"arrived_tick must be >= 0, got {arrived_tick}")
+        if home_port_id is not None and not home_port_id.strip():
+            raise ValueError("home_port_id must be non-empty when provided")
 
         seen_ship_ids: set[str] = set()
         for ship in ships:
@@ -422,12 +425,17 @@ class Fleet:
         self._status = FleetStatus.DOCKED
         self._current_port_id: str | None = port_id
         self._arrived_tick = arrived_tick
+        self._home_port_id: str | None = home_port_id
         self._voyage: VoyageState | None = None
         self._cargo_hold = CargoHold(qty_scale=qty_scale, money_scale=money_scale)
 
     @property
     def fleet_id(self) -> str:
         return self._fleet_id
+
+    @property
+    def home_port_id(self) -> str | None:
+        return self._home_port_id
 
     @property
     def owner_account(self) -> AccountId:
@@ -768,11 +776,14 @@ class FleetRegistry:
         ships: tuple[Ship, ...],
         sea_chart: SeaChart,
         arrived_tick: int = 0,
+        home_port_id: str | None = None,
     ) -> Fleet:
         if fleet_id in self._fleets:
             raise ValueError(f"Fleet already registered: {fleet_id!r}")
         if not sea_chart.is_port(port_id):
             raise ValueError(f"Unknown or non-port node: {port_id!r}")
+        if home_port_id is not None and not sea_chart.is_port(home_port_id):
+            raise ValueError(f"Unknown or non-port home_port_id: {home_port_id!r}")
         for ship in ships:
             if ship.ship_id in self._ship_ids:
                 raise ValueError(
@@ -786,6 +797,7 @@ class FleetRegistry:
             qty_scale=self._qty_scale,
             money_scale=self._money_scale,
             arrived_tick=arrived_tick,
+            home_port_id=home_port_id,
         )
         self._fleets[fleet_id] = fleet
         for ship in ships:
@@ -963,6 +975,7 @@ class FleetRegistry:
             qty_scale=self._qty_scale,
             money_scale=self._money_scale,
             arrived_tick=source.arrived_tick,
+            home_port_id=source.home_port_id,
         )
         source.replace_ships(kept_ships)
         for gid, move_qty in transfers_clean:

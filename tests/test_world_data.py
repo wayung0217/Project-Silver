@@ -59,22 +59,22 @@ def test_load_real_world_data_counts_and_structure() -> None:
     assert len(wm.governments) == 12
 
 
-def test_ming_no_salt_specialty_counts_and_hongkong_tax_free() -> None:
+def test_ming_no_salt_specialty_counts_and_l3a3_uniform_tax_with_gov_hongkong() -> None:
     bundle = _load_bundle()
     cities = bundle.cities_by_id()
+    govs = {g.gov_id: g for g in bundle.world_map.governments}
 
     ming_cities = ("ningbo", "fuzhou", "yuegang", "guangzhou")
     for cid in ming_cities:
         assert "salt" not in cities[cid].specialty_goods
         assert cities[cid].gov_id == "gov_ming"
 
+    assert govs["gov_hongkong"].default_trade_tax_rate == Fraction(2, 100)
     for cid, city in cities.items():
         assert 4 <= len(city.specialty_goods) <= 6, f"{cid} 特產數量不在 4-6 之間"
         if cid == "hongkong":
             assert city.gov_id == "gov_hongkong"
-            assert city.trade_tax_rate == Fraction(0)
-        else:
-            assert city.trade_tax_rate == Fraction(2, 100)
+        assert city.trade_tax_rate == Fraction(2, 100)
 
 
 def test_specific_recipes_and_ship_tier_material_rules() -> None:
@@ -310,13 +310,21 @@ def test_rejects_city_overemployment_and_overpopulation_and_unproduced_good() ->
 
     # 在職人數超過該階層初始人口 + 總人口超過總床位
     bad_pops = dict(hk.initial_populations)
-    bad_pops[ResidentClass.ELITE] = 1  # hongkong ws_lacquerware 需要 35 elite
-    bad_pops[ResidentClass.POOR] = 5000  # 超過床位 420
+    bad_pops[ResidentClass.MIDDLE] = 1  # hongkong ws_hongkong_meat_1 需要 10 middle
+    bad_pops[ResidentClass.POOR] = 5000  # 超過總床位
     cities_list[idx_hk] = dataclasses.replace(hk, initial_populations=bad_pops)
     bad_wm = dataclasses.replace(bundle.world_map, cities=tuple(cities_list))
     issues = validate_world_data(dataclasses.replace(bundle, world_map=bad_wm))
     assert any("在職人數" in msg and "超過初始人口" in msg for msg in issues)
     assert any("初始總人口" in msg and "超過總床位" in msg for msg in issues)
+
+    # 非標準工坊滿編人數應被拒絕（T1 須為 30）
+    bad_ws = (dataclasses.replace(hk.workshops[0], max_workers=40),) + hk.workshops[1:]
+    cities_list_ws = list(bundle.world_map.cities)
+    cities_list_ws[idx_hk] = dataclasses.replace(hk, workshops=bad_ws)
+    bad_wm_ws = dataclasses.replace(bundle.world_map, cities=tuple(cities_list_ws))
+    issues_ws = validate_world_data(dataclasses.replace(bundle, world_map=bad_wm_ws))
+    assert any("標準工坊滿編須為 30 人" in msg for msg in issues_ws)
 
     # 移除全海圖所有 silk 工坊 -> 缺少啟用貨物產地
     no_silk_cities = tuple(
@@ -331,7 +339,7 @@ def test_rejects_city_overemployment_and_overpopulation_and_unproduced_good() ->
     assert any("缺乏工坊生產" in msg and "silk" in msg for msg in issues2)
 
 
-# === 三、端對端建世與 F4 多政府／香港免稅／3 日守恆煙霧測試 ===
+# === 三、端對端建世與 F4 多政府／混合歸屬船隊／3 日守恆煙霧測試 ===
 
 
 def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> None:
@@ -343,7 +351,16 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     assert len(world.list_city_ids()) == 16
     assert len(built.gov_accounts) == 12
 
-    # 驗證香港 0% 免稅與廣州 2% 稅入帳不同政府帳戶
+    # 驗證混合 22 支船隊（19 支歸屬母港 + 3 支自由散商）
+    fleets = world.fleet_registry.list_fleets()
+    assert len(fleets) == 22
+    home_bound = [fl for fl in fleets if fl.home_port_id is not None]
+    free_fleets = [fl for fl in fleets if fl.home_port_id is None]
+    assert len(home_bound) == 19
+    assert len(free_fleets) == 3
+    assert all(fl.home_port_id == fl.current_port_id for fl in home_bound)
+
+    # 驗證 L3A-3 統一 2% 稅率下香港與廣州仍各自獨立入帳不同政府帳戶
     test_buyer = AccountId(AccountType.PLAYER, "tax_probe_player")
     ledger.register_account(test_buyer, Money.from_whole(10000, bundle.rules.money_scale))
     qty = Quantity.from_whole(10, bundle.rules.qty_scale)
@@ -356,8 +373,8 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     hk_receipt = hk_sim.market.buy_from_city(
         round_index=1, buyer_account=test_buyer, good_id="salt", quantity=qty
     )
-    assert hk_receipt.quote.tax_amount.raw == 0
-    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]).raw == 0
+    assert hk_receipt.quote.tax_amount.raw > 0
+    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]) == hk_receipt.quote.tax_amount
 
     gz_receipt = gz_sim.market.buy_from_city(
         round_index=1, buyer_account=test_buyer, good_id="silk", quantity=qty
@@ -365,10 +382,33 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     assert gz_receipt.quote.tax_amount.raw > 0
     assert ledger.balance_of(built.gov_accounts["gov_ming"]) == gz_receipt.quote.tax_amount
 
+    # 另驗證引擎完整保留 F4 香港 0% 免稅自由港能力
+    tax_free_cities = tuple(
+        dataclasses.replace(c, trade_tax_rate=Fraction(0))
+        if c.city_id == "hongkong"
+        else c
+        for c in bundle.world_map.cities
+    )
+    tax_free_built = build_world_from_data(
+        dataclasses.replace(
+            bundle,
+            world_map=dataclasses.replace(bundle.world_map, cities=tax_free_cities),
+        )
+    )
+    tax_free_buyer = AccountId(AccountType.PLAYER, "tax_free_probe")
+    tax_free_built.ledger.register_account(
+        tax_free_buyer, Money.from_whole(10000, bundle.rules.money_scale)
+    )
+    hk_free_receipt = tax_free_built.world.get_city("hongkong").market.buy_from_city(
+        round_index=1, buyer_account=tax_free_buyer, good_id="salt", quantity=qty
+    )
+    assert hk_free_receipt.quote.tax_amount.raw == 0
+    assert tax_free_built.ledger.balance_of(tax_free_built.gov_accounts["gov_hongkong"]).raw == 0
+
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) > 0
+    assert sum(initial_crews.values()) == 396
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING, Protocol
@@ -28,7 +28,12 @@ from silver_sim.fleet import (
     resolve_good_cargo_space,
 )
 from silver_sim.ledger import AccountType
-from silver_sim.pricing import DailyConsumptionSnapshot, FiveBandPriceModel, PriceModel
+from silver_sim.pricing import (
+    DailyConsumptionSnapshot,
+    FiveBandPriceModel,
+    PriceBand,
+    PriceModel,
+)
 from silver_sim.sea_chart import RouteNotFoundError, SeaRoute, compute_voyage_ticks
 from silver_sim.warehouse import InsufficientStockError
 
@@ -37,6 +42,8 @@ if TYPE_CHECKING:
 
 
 EXACT_SHORTLIST_SIZE = 2
+ROUND_TRIP_SHORTLIST_SIZE = 3
+HERD_CONGESTION_FLEET_THRESHOLD = 3
 
 
 def _ceil_fraction_to_int(val: Fraction) -> int:
@@ -64,6 +71,12 @@ class TraderAIConfig:
     max_cargo_hold_ticks: int
     initial_stagger_max_ticks: int = 0
     initial_stagger_seed: int = 0
+    include_port_stay_in_score: bool = False
+    compare_empty_reposition_against_local: bool = False
+    in_transit_cargo_discount_ratio: Fraction = Fraction(0)
+    planned_return_reservation_ratio: Fraction = Fraction(0)
+    home_port_return_priority_multiplier: Fraction = Fraction(1)
+    home_port_max_away_hops: int = 0
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -103,6 +116,32 @@ class TraderAIConfig:
                 f"initial_stagger_max_ticks must be >= 0, "
                 f"got {self.initial_stagger_max_ticks}"
             )
+        if (
+            self.in_transit_cargo_discount_ratio < 0
+            or self.in_transit_cargo_discount_ratio > 1
+        ):
+            raise ValueError(
+                f"in_transit_cargo_discount_ratio must be in [0, 1], "
+                f"got {self.in_transit_cargo_discount_ratio}"
+            )
+        if (
+            self.planned_return_reservation_ratio < 0
+            or self.planned_return_reservation_ratio > 1
+        ):
+            raise ValueError(
+                f"planned_return_reservation_ratio must be in [0, 1], "
+                f"got {self.planned_return_reservation_ratio}"
+            )
+        if self.home_port_return_priority_multiplier < 1:
+            raise ValueError(
+                f"home_port_return_priority_multiplier must be >= 1, "
+                f"got {self.home_port_return_priority_multiplier}"
+            )
+        if self.home_port_max_away_hops < 0:
+            raise ValueError(
+                f"home_port_max_away_hops must be >= 0, "
+                f"got {self.home_port_max_away_hops}"
+            )
 
 
 @dataclass(frozen=True)
@@ -116,6 +155,62 @@ class TraderAITelemetry:
     reposition_dispatches: int
     stop_loss_local_liquidations: int
     stop_loss_relocation_dispatches: int
+
+
+@dataclass(frozen=True)
+class FleetAITelemetry:
+    """單一散商船隊完整營運與決策遙測快照。"""
+
+    fleet_id: str
+    home_port_id: str | None
+    trade_dispatches: int
+    empty_reposition_dispatches: int
+    stop_loss_local_liquidations: int
+    stop_loss_relocation_dispatches: int
+    home_arrivals: int
+    total_departures: int
+    sum_departure_load_ratio: Fraction
+    goods_bought_qty_raw: int
+    goods_bought_space: Fraction
+    goods_sold_qty_raw: int
+    max_other_fleets_same_dest: int
+    departures_with_3plus_en_route: int
+
+
+@dataclass
+class _MutableFleetTelemetry:
+    fleet_id: str
+    home_port_id: str | None
+    trade_dispatches: int = 0
+    empty_reposition_dispatches: int = 0
+    stop_loss_local_liquidations: int = 0
+    stop_loss_relocation_dispatches: int = 0
+    home_arrivals: int = 0
+    total_departures: int = 0
+    sum_departure_load_ratio: Fraction = field(default_factory=Fraction)
+    goods_bought_qty_raw: int = 0
+    goods_bought_space: Fraction = field(default_factory=Fraction)
+    goods_sold_qty_raw: int = 0
+    max_other_fleets_same_dest: int = 0
+    departures_with_3plus_en_route: int = 0
+
+    def to_frozen(self) -> FleetAITelemetry:
+        return FleetAITelemetry(
+            fleet_id=self.fleet_id,
+            home_port_id=self.home_port_id,
+            trade_dispatches=self.trade_dispatches,
+            empty_reposition_dispatches=self.empty_reposition_dispatches,
+            stop_loss_local_liquidations=self.stop_loss_local_liquidations,
+            stop_loss_relocation_dispatches=self.stop_loss_relocation_dispatches,
+            home_arrivals=self.home_arrivals,
+            total_departures=self.total_departures,
+            sum_departure_load_ratio=self.sum_departure_load_ratio,
+            goods_bought_qty_raw=self.goods_bought_qty_raw,
+            goods_bought_space=self.goods_bought_space,
+            goods_sold_qty_raw=self.goods_sold_qty_raw,
+            max_other_fleets_same_dest=self.max_other_fleets_same_dest,
+            departures_with_3plus_en_route=self.departures_with_3plus_en_route,
+        )
 
 
 @dataclass(frozen=True)
@@ -743,6 +838,8 @@ class PlannedTradeRoute:
     score_per_tick: Fraction
     qualifies: bool
     quick_rejects: int
+    dest_leftover_sold: tuple[tuple[str, Quantity], ...] = ()
+    expected_leftover_sell_net_raw: int = 0
 
 
 def _waterfill_space_trajectory(
@@ -887,10 +984,13 @@ def plan_trade_route(
     default_good_cargo_space: Fraction,
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
+    port_min_stay_ticks: int = 0,
 ) -> PlannedTradeRoute:
     """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3）。"""
     if travel_ticks < 1:
         raise ValueError(f"travel_ticks must be >= 1, got {travel_ticks}")
+    if port_min_stay_ticks < 0:
+        raise ValueError(f"port_min_stay_ticks must be >= 0, got {port_min_stay_ticks}")
     qty_scale = origin_intel.qty_scale
     money_scale = origin_intel.money_scale
     zero_money = Money.zero(money_scale)
@@ -898,6 +998,7 @@ def plan_trade_route(
     # Step A：評估船上既有剩貨帶往候選港 B 相較原地處分之淨增值
     leftover_gain_raw = 0
     leftover_base_raw = 0
+    leftover_sell_net_raw = 0
     dest_stock_offsets: dict[str, Quantity] = {}
 
     if leftover_goods:
@@ -930,6 +1031,7 @@ def plan_trade_route(
             if dest_net.raw > orig_net.raw:
                 leftover_gain_raw += dest_net.raw - orig_net.raw
                 leftover_base_raw += orig_net.raw
+                leftover_sell_net_raw += dest_net.raw
                 dest_stock_offsets[gid] = q_sell
 
     # Step B：蒐集各貨從 A -> B 之邊際淨利線段（含 2 次乘法快篩與折點解析）
@@ -1168,8 +1270,13 @@ def plan_trade_route(
         and total_net_gain_money.to_fraction() >= config.min_dispatch_profit
         and roi_ok
     )
+    score_denom = (
+        travel_ticks + port_min_stay_ticks
+        if config.include_port_stay_in_score
+        else travel_ticks
+    )
     score = (
-        total_net_gain_money.to_fraction() / Fraction(travel_ticks, 1)
+        total_net_gain_money.to_fraction() / Fraction(score_denom, 1)
         if qualifies
         else Fraction(0)
     )
@@ -1186,6 +1293,8 @@ def plan_trade_route(
         score_per_tick=score if total_net_gain_raw > 0 else zero_money.to_fraction(),
         qualifies=qualifies,
         quick_rejects=quick_rejects,
+        dest_leftover_sold=tuple(sorted(dest_stock_offsets.items())),
+        expected_leftover_sell_net_raw=leftover_sell_net_raw,
     )
 
 
@@ -1318,7 +1427,7 @@ def _max_sell_float(
     return q_sell.raw / intel.qty_scale
 
 
-def _fast_screen_route_float(
+def _fast_screen_route_float_detail(
     *,
     origin_intel: CityMarketIntel,
     dest_intel: CityMarketIntel,
@@ -1329,8 +1438,8 @@ def _fast_screen_route_float(
     default_space_float: float,
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
-) -> tuple[float, int]:
-    """以純浮點折線解析與水準線掃描快速預篩單條航線預期淨利潤，回傳 `(淨利潤估值, 快篩跳過數)`。"""
+) -> tuple[float, int, dict[str, float], dict[str, float]]:
+    """以純浮點折線解析與水準線掃描快速預篩單條航線，回傳 `(淨利潤估值, 快篩跳過數, 預估買量, 預估賣出剩貨量)`。"""
     k_a = origin_intel._k_buy_float  # noqa: SLF001
     k_b = dest_intel._k_sell_float  # noqa: SLF001
     k_sell_a = origin_intel._k_sell_float  # noqa: SLF001
@@ -1584,12 +1693,162 @@ def _fast_screen_route_float(
     total_net = new_profit + leftover_gain
     total_cap = new_buy_cost + leftover_base
     if total_net <= 0.0:
-        return (0.0, quick_rejects)
+        return (0.0, quick_rejects, {}, {})
     if total_net < float(config.min_dispatch_profit):
-        return (0.0, quick_rejects)
+        return (0.0, quick_rejects, {}, {})
     if total_cap > 0.0 and total_net < total_cap * float(config.min_dispatch_roi):
-        return (0.0, quick_rejects)
-    return (total_net, quick_rejects)
+        return (0.0, quick_rejects, {}, {})
+    return (total_net, quick_rejects, alloc_qty, dest_offsets)
+
+
+def _fast_screen_route_float(
+    *,
+    origin_intel: CityMarketIntel,
+    dest_intel: CityMarketIntel,
+    remaining_cargo_space: float,
+    available_cash_float: float,
+    unlimited_cash: bool,
+    per_good_spaces_float: Mapping[str, float] | None,
+    default_space_float: float,
+    leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
+    config: TraderAIConfig,
+) -> tuple[float, int]:
+    """以純浮點折線解析與水準線掃描快速預篩單條航線預期淨利潤，回傳 `(淨利潤估值, 快篩跳過數)`。"""
+    est_net, qr, _, _ = _fast_screen_route_float_detail(
+        origin_intel=origin_intel,
+        dest_intel=dest_intel,
+        remaining_cargo_space=remaining_cargo_space,
+        available_cash_float=available_cash_float,
+        unlimited_cash=unlimited_cash,
+        per_good_spaces_float=per_good_spaces_float,
+        default_space_float=default_space_float,
+        leftover_goods=leftover_goods,
+        config=config,
+    )
+    return (est_net, qr)
+
+
+def _clone_intel_with_stock_deltas(
+    intel: CityMarketIntel,
+    deltas_raw: Mapping[str, int],
+) -> CityMarketIntel:
+    """依各貨庫存調整量產生不可變 CityMarketIntel 副本（夾制 >= 0）。"""
+    if not deltas_raw:
+        return intel
+    new_stocks = dict(intel.stocks_by_good)
+    changed = False
+    for gid, delta in deltas_raw.items():
+        if delta == 0:
+            continue
+        cur_raw = new_stocks[gid].raw if gid in new_stocks else 0
+        nxt_raw = max(0, cur_raw + delta)
+        if nxt_raw != cur_raw:
+            new_stocks[gid] = Quantity(raw=nxt_raw, scale=intel.qty_scale)
+            changed = True
+    if not changed:
+        return intel
+    return CityMarketIntel(
+        city_id=intel.city_id,
+        qty_scale=intel.qty_scale,
+        money_scale=intel.money_scale,
+        trade_tax_rate=intel.trade_tax_rate,
+        price_model=intel.price_model,
+        daily_consumption=intel.daily_consumption,
+        specialty_goods=intel.specialty_goods,
+        stocks_by_good=new_stocks,
+        observed_tick=intel.observed_tick,
+    )
+
+
+def _has_urgent_band_at_dest(
+    dest_intel: CityMarketIntel,
+    good_ids: Iterable[str],
+) -> bool:
+    """檢查待運往目的港的任一貨物是否於該港亮起 0 級或 1 級缺貨預警。"""
+    for gid in good_ids:
+        band = dest_intel.price_model.band_at(
+            gid,
+            dest_intel.stock_of(gid),
+            dest_intel.consumption_of(gid),
+            is_specialty=dest_intel.is_specialty(gid),
+        )
+        if band is PriceBand.BAND_0_CRITICAL or band is PriceBand.BAND_1_SHORTAGE:
+            return True
+    return False
+
+
+def _build_projected_intel_maps(
+    *,
+    world: MultiCityWorld,
+    raw_intel: Mapping[str, CityMarketIntel],
+    exclude_fleet_id: str,
+    config: TraderAIConfig,
+    planned_returns: Mapping[str, tuple[str, str, dict[str, Quantity]]],
+) -> tuple[dict[str, CityMarketIntel], dict[str, CityMarketIntel]]:
+    """產生 `(sell_intel_by_city, future_buy_intel_by_city)` 供防扎堆與防同城撞單評估。"""
+    in_transit_ratio = config.in_transit_cargo_discount_ratio
+    ret_ratio = config.planned_return_reservation_ratio
+    if in_transit_ratio == 0 and ret_ratio == 0:
+        copied = dict(raw_intel)
+        return (copied, dict(raw_intel))
+
+    sell_deltas: dict[str, dict[str, int]] = {}
+    future_buy_deltas: dict[str, dict[str, int]] = {}
+
+    for other in world.fleet_registry.list_fleets():
+        if other.fleet_id == exclude_fleet_id:
+            continue
+        if other.owner_account.account_type is not AccountType.TRADER:
+            continue
+
+        if (
+            in_transit_ratio > 0
+            and other.status is FleetStatus.SAILING
+            and other.voyage is not None
+        ):
+            dest_id = other.voyage.route.destination_port_id
+            for gid in other.cargo_hold.list_active_goods():
+                qty_raw = other.cargo_hold.quantity_of(gid).raw
+                if qty_raw <= 0:
+                    continue
+                add_raw = _floor_fraction_to_int(
+                    Fraction(qty_raw, 1) * in_transit_ratio
+                )
+                if add_raw > 0:
+                    d_map = sell_deltas.setdefault(dest_id, {})
+                    d_map[gid] = d_map.get(gid, 0) + add_raw
+
+        if ret_ratio > 0 and other.fleet_id in planned_returns:
+            ret_home_id, ret_dest_id, ret_qtys = planned_returns[other.fleet_id]
+            active_for_return = (
+                other.status is FleetStatus.SAILING
+                and other.voyage is not None
+                and other.voyage.route.destination_port_id == ret_dest_id
+            ) or (
+                other.status is FleetStatus.DOCKED
+                and other.current_port_id == ret_dest_id
+            )
+            if active_for_return:
+                for gid, q_ret in ret_qtys.items():
+                    res_raw = _floor_fraction_to_int(
+                        Fraction(q_ret.raw, 1) * ret_ratio
+                    )
+                    if res_raw > 0:
+                        home_map = sell_deltas.setdefault(ret_home_id, {})
+                        home_map[gid] = home_map.get(gid, 0) + res_raw
+                        buy_map = future_buy_deltas.setdefault(ret_dest_id, {})
+                        buy_map[gid] = buy_map.get(gid, 0) - res_raw
+
+    sell_intel: dict[str, CityMarketIntel] = {}
+    future_buy_intel: dict[str, CityMarketIntel] = {}
+    for cid, intel in raw_intel.items():
+        sell_intel[cid] = _clone_intel_with_stock_deltas(
+            intel, sell_deltas.get(cid, {})
+        )
+        future_buy_intel[cid] = _clone_intel_with_stock_deltas(
+            intel, future_buy_deltas.get(cid, {})
+        )
+    return (sell_intel, future_buy_intel)
 
 
 class TrampTraderAI:
@@ -1612,6 +1871,9 @@ class TrampTraderAI:
         self._forced_liquidation_goods: dict[str, set[str]] = {}
         self._initial_stagger_initialized: bool = False
         self._initial_start_tick: dict[str, int] = {}
+        self._away_hops: dict[str, int] = {}
+        self._planned_returns: dict[str, tuple[str, str, dict[str, Quantity]]] = {}
+        self._fleet_stats: dict[str, _MutableFleetTelemetry] = {}
 
         self._decision_evaluations = 0
         self._idle_cooldown_skips = 0
@@ -1639,6 +1901,92 @@ class TrampTraderAI:
             reposition_dispatches=self._reposition_dispatches,
             stop_loss_local_liquidations=self._stop_loss_local_liquidations,
             stop_loss_relocation_dispatches=self._stop_loss_relocation_dispatches,
+        )
+
+    def fleet_telemetry_snapshot(self) -> dict[str, FleetAITelemetry]:
+        """回傳目前所有已知散商船隊之不可變營運遙測快照。"""
+        return {
+            fid: self._fleet_stats[fid].to_frozen()
+            for fid in sorted(self._fleet_stats.keys())
+        }
+
+    def _get_fleet_stats(self, fleet: Fleet) -> _MutableFleetTelemetry:
+        stats = self._fleet_stats.get(fleet.fleet_id)
+        if stats is None:
+            stats = _MutableFleetTelemetry(
+                fleet_id=fleet.fleet_id,
+                home_port_id=fleet.home_port_id,
+            )
+            self._fleet_stats[fleet.fleet_id] = stats
+        return stats
+
+    def _is_upgraded_mode(self, fleet: Fleet) -> bool:
+        return (
+            fleet.home_port_id is not None
+            or self._config.include_port_stay_in_score
+            or self._config.compare_empty_reposition_against_local
+            or self._config.in_transit_cargo_discount_ratio > 0
+            or self._config.planned_return_reservation_ratio > 0
+        )
+
+    def _score_stay_ticks(self, world: MultiCityWorld) -> int:
+        return (
+            world.config.port_min_stay_ticks
+            if self._config.include_port_stay_in_score
+            else 0
+        )
+
+    def _depart_fleet_tracked(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        destination_port_id: str,
+        current_tick: int,
+        dispatch_kind: str,
+    ) -> None:
+        fid = fleet.fleet_id
+        stats = self._get_fleet_stats(fleet)
+        used_space = fleet.cargo_hold.used_cargo_space(
+            per_good_spaces=world.config.per_good_cargo_spaces,
+            default_space=world.config.default_good_cargo_space,
+        )
+        cap = fleet.total_cargo_capacity
+        load_ratio = used_space / cap if cap > 0 else Fraction(0)
+        others = sum(
+            1
+            for other in world.fleet_registry.list_fleets()
+            if other.fleet_id != fid
+            and other.voyage is not None
+            and other.voyage.route.destination_port_id == destination_port_id
+        )
+        stats.total_departures += 1
+        stats.sum_departure_load_ratio += load_ratio
+        if others > stats.max_other_fleets_same_dest:
+            stats.max_other_fleets_same_dest = others
+        if others >= HERD_CONGESTION_FLEET_THRESHOLD:
+            stats.departures_with_3plus_en_route += 1
+
+        self._idle_next_check_tick.pop(fid, None)
+        if dispatch_kind == "trade":
+            self._trade_dispatches += 1
+            stats.trade_dispatches += 1
+        elif dispatch_kind == "reposition":
+            self._reposition_dispatches += 1
+            stats.empty_reposition_dispatches += 1
+        elif dispatch_kind == "stop_loss_relocation":
+            self._stop_loss_relocation_dispatches += 1
+            stats.stop_loss_relocation_dispatches += 1
+        else:
+            raise ValueError(f"Unknown dispatch_kind: {dispatch_kind!r}")
+
+        world.fleet_registry.depart_fleet(
+            fleet_id=fid,
+            destination_port_id=destination_port_id,
+            sea_chart=world.sea_chart,
+            current_tick=current_tick,
+            port_min_stay_ticks=world.config.port_min_stay_ticks,
+            min_voyage_ticks=world.config.min_voyage_ticks,
         )
 
     def _ensure_initial_stagger_schedule(
@@ -1715,15 +2063,17 @@ class TrampTraderAI:
                 result[gid] = (qty, avg_cost, age)
         return result
 
-    def _find_best_outbound_plan(
+    def _find_best_outbound_plan_with_rank(
         self,
         *,
         world: MultiCityWorld,
         fleet: Fleet,
         port_id: str,
-        all_intel: Mapping[str, CityMarketIntel],
-    ) -> PlannedTradeRoute | None:
-        origin_intel = all_intel[port_id]
+        origin_intel_map: Mapping[str, CityMarketIntel],
+        dest_intel_map: Mapping[str, CityMarketIntel],
+        apply_home_priority: bool,
+    ) -> tuple[PlannedTradeRoute, Fraction] | None:
+        origin_intel = origin_intel_map[port_id]
         remaining_space = fleet.remaining_cargo_space(
             per_good_spaces=world.config.per_good_cargo_spaces,
             default_space=world.config.default_good_cargo_space,
@@ -1731,6 +2081,8 @@ class TrampTraderAI:
         leftovers = self._leftover_snapshot(fleet)
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
+        stay = self._score_stay_ticks(world)
+        home_id = fleet.home_port_id
 
         reachable: list[tuple[str, int]] = []
         for dest_id in world.list_city_ids():
@@ -1764,12 +2116,13 @@ class TrampTraderAI:
                 else None
             )
             def_sp_f = float(world.config.default_good_cargo_space)
+            mult_f = float(self._config.home_port_return_priority_multiplier)
 
             scored: list[tuple[float, int, str, int]] = []
             for dest_id, travel_ticks in reachable:
-                est_net, qr = _fast_screen_route_float(
+                est_net, qr, est_buys, est_left_sold = _fast_screen_route_float_detail(
                     origin_intel=origin_intel,
-                    dest_intel=all_intel[dest_id],
+                    dest_intel=dest_intel_map[dest_id],
                     remaining_cargo_space=rem_f,
                     available_cash_float=cash_f,
                     unlimited_cash=unlimited_cash,
@@ -1780,9 +2133,18 @@ class TrampTraderAI:
                 )
                 self._quick_reject_skips += qr
                 if est_net > 0.0:
-                    scored.append(
-                        (-(est_net / travel_ticks), travel_ticks, dest_id, travel_ticks)
-                    )
+                    denom = travel_ticks + stay
+                    rank_f = est_net / denom
+                    if (
+                        apply_home_priority
+                        and home_id is not None
+                        and dest_id == home_id
+                        and mult_f > 1.0
+                    ):
+                        delivered = set(est_buys.keys()) | set(est_left_sold.keys())
+                        if _has_urgent_band_at_dest(dest_intel_map[dest_id], delivered):
+                            rank_f *= mult_f
+                    scored.append((-rank_f, travel_ticks, dest_id, travel_ticks))
             if not scored:
                 return None
             scored.sort()
@@ -1793,10 +2155,11 @@ class TrampTraderAI:
             count_quick_rejects_during_exact = False
 
         best_plan: PlannedTradeRoute | None = None
+        best_rank = Fraction(0)
         for dest_id, travel_ticks in shortlisted:
             plan = plan_trade_route(
                 origin_intel=origin_intel,
-                dest_intel=all_intel[dest_id],
+                dest_intel=dest_intel_map[dest_id],
                 travel_ticks=travel_ticks,
                 remaining_cargo_space=remaining_space,
                 available_cash=available_cash,
@@ -1805,22 +2168,217 @@ class TrampTraderAI:
                 default_good_cargo_space=world.config.default_good_cargo_space,
                 leftover_goods=leftovers,
                 config=self._config,
+                port_min_stay_ticks=stay,
             )
             if count_quick_rejects_during_exact:
                 self._quick_reject_skips += plan.quick_rejects
             if not plan.qualifies:
                 continue
+            rank_score = plan.score_per_tick
+            if (
+                apply_home_priority
+                and home_id is not None
+                and dest_id == home_id
+                and self._config.home_port_return_priority_multiplier > 1
+            ):
+                delivered_exact = {g for g, _ in plan.buy_quantities} | {
+                    g for g, _ in plan.dest_leftover_sold
+                }
+                if _has_urgent_band_at_dest(dest_intel_map[dest_id], delivered_exact):
+                    rank_score *= self._config.home_port_return_priority_multiplier
             if best_plan is None or (
+                rank_score,
                 plan.score_per_tick,
                 plan.expected_net_profit.raw,
                 -plan.travel_ticks,
             ) > (
+                best_rank,
                 best_plan.score_per_tick,
                 best_plan.expected_net_profit.raw,
                 -best_plan.travel_ticks,
             ):
                 best_plan = plan
-        return best_plan
+                best_rank = rank_score
+        if best_plan is None:
+            return None
+        return (best_plan, best_rank)
+
+    def _find_best_outbound_plan(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        all_intel: Mapping[str, CityMarketIntel],
+    ) -> PlannedTradeRoute | None:
+        found = self._find_best_outbound_plan_with_rank(
+            world=world,
+            fleet=fleet,
+            port_id=port_id,
+            origin_intel_map=all_intel,
+            dest_intel_map=all_intel,
+            apply_home_priority=False,
+        )
+        return found[0] if found is not None else None
+
+    def _find_best_reposition_candidate(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        buy_intel_map: Mapping[str, CityMarketIntel],
+        sell_intel_map: Mapping[str, CityMarketIntel],
+        fixed_final_dest_id: str | None = None,
+        apply_home_priority: bool = False,
+    ) -> tuple[str, str, PlannedTradeRoute, Fraction] | None:
+        total_capacity = fleet.total_cargo_capacity
+        unlimited_cash = world.ledger.trader_allow_negative_buy
+        available_cash = world.ledger.balance_of(fleet.owner_account)
+        city_ids = world.list_city_ids()
+        stay = self._score_stay_ticks(world)
+        home_id = fleet.home_port_id
+
+        repo_pairs: list[tuple[str, int, str, int]] = []
+        for x_id in city_ids:
+            if x_id == port_id:
+                continue
+            try:
+                route_hx = world.sea_chart.shortest_route(port_id, x_id)
+            except RouteNotFoundError:
+                continue
+            t_hx = compute_voyage_ticks(
+                route_hx.total_distance_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=world.config.min_voyage_ticks,
+            )
+            y_candidates = (
+                (fixed_final_dest_id,)
+                if fixed_final_dest_id is not None
+                else city_ids
+            )
+            for y_id in y_candidates:
+                if y_id == x_id:
+                    continue
+                try:
+                    route_xy = world.sea_chart.shortest_route(x_id, y_id)
+                except RouteNotFoundError:
+                    continue
+                t_xy = compute_voyage_ticks(
+                    route_xy.total_distance_cells,
+                    fleet.speed_cells_per_tick,
+                    min_voyage_ticks=world.config.min_voyage_ticks,
+                )
+                repo_pairs.append((x_id, t_hx, y_id, t_xy))
+
+        if not repo_pairs:
+            return None
+
+        shortlisted_repo: list[tuple[str, int, str, int]]
+        count_qr_in_exact: bool
+        if len(repo_pairs) <= EXACT_SHORTLIST_SIZE:
+            shortlisted_repo = repo_pairs
+            count_qr_in_exact = True
+        else:
+            cap_f = float(total_capacity)
+            cash_f = float(available_cash.to_fraction())
+            per_good_f = (
+                {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+                if world.config.per_good_cargo_spaces
+                else None
+            )
+            def_sp_f = float(world.config.default_good_cargo_space)
+            mult_f = float(self._config.home_port_return_priority_multiplier)
+            scored_repo: list[tuple[float, int, str, int, str, int]] = []
+            for x_id, t_hx, y_id, t_xy in repo_pairs:
+                est_net, qr, est_buys, _ = _fast_screen_route_float_detail(
+                    origin_intel=buy_intel_map[x_id],
+                    dest_intel=sell_intel_map[y_id],
+                    remaining_cargo_space=cap_f,
+                    available_cash_float=cash_f,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces_float=per_good_f,
+                    default_space_float=def_sp_f,
+                    leftover_goods=None,
+                    config=self._config,
+                )
+                self._quick_reject_skips += qr
+                if est_net > 0.0:
+                    tot_t = t_hx + stay + t_xy + stay
+                    rank_f = est_net / tot_t
+                    if (
+                        apply_home_priority
+                        and home_id is not None
+                        and y_id == home_id
+                        and mult_f > 1.0
+                    ):
+                        if _has_urgent_band_at_dest(sell_intel_map[y_id], est_buys.keys()):
+                            rank_f *= mult_f
+                    scored_repo.append((-rank_f, tot_t, x_id, t_hx, y_id, t_xy))
+            if not scored_repo:
+                return None
+            scored_repo.sort()
+            shortlisted_repo = [
+                (x_id, t_hx, y_id, t_xy)
+                for _, _, x_id, t_hx, y_id, t_xy in scored_repo[:EXACT_SHORTLIST_SIZE]
+            ]
+            count_qr_in_exact = False
+
+        best_x: str | None = None
+        best_y: str | None = None
+        best_plan_xy: PlannedTradeRoute | None = None
+        best_rank_score = Fraction(0)
+        best_key: tuple[Fraction, Fraction, int, int] | None = None
+        for x_id, t_hx, y_id, t_xy in shortlisted_repo:
+            plan_xy = plan_trade_route(
+                origin_intel=buy_intel_map[x_id],
+                dest_intel=sell_intel_map[y_id],
+                travel_ticks=t_xy,
+                remaining_cargo_space=total_capacity,
+                available_cash=available_cash,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_good_cargo_space=world.config.default_good_cargo_space,
+                leftover_goods=None,
+                config=self._config,
+                port_min_stay_ticks=stay,
+            )
+            if count_qr_in_exact:
+                self._quick_reject_skips += plan_xy.quick_rejects
+            if not plan_xy.qualifies:
+                continue
+            total_ticks = t_hx + stay + t_xy + stay
+            raw_repo_score = plan_xy.expected_net_profit.to_fraction() / Fraction(
+                total_ticks, 1
+            )
+            rank_score = raw_repo_score
+            if (
+                apply_home_priority
+                and home_id is not None
+                and y_id == home_id
+                and self._config.home_port_return_priority_multiplier > 1
+            ):
+                if _has_urgent_band_at_dest(
+                    sell_intel_map[y_id],
+                    (g for g, _ in plan_xy.buy_quantities),
+                ):
+                    rank_score *= self._config.home_port_return_priority_multiplier
+            cand_key = (
+                rank_score,
+                raw_repo_score,
+                plan_xy.expected_net_profit.raw,
+                -total_ticks,
+            )
+            if best_key is None or cand_key > best_key:
+                best_x = x_id
+                best_y = y_id
+                best_plan_xy = plan_xy
+                best_rank_score = rank_score
+                best_key = cand_key
+
+        if best_x is None or best_y is None or best_plan_xy is None:
+            return None
+        return (best_x, best_y, best_plan_xy, best_rank_score)
 
     def _execute_outbound_plan(
         self,
@@ -1834,6 +2392,7 @@ class TrampTraderAI:
         market = world.get_city(port_id).market
         unlimited_cash = world.ledger.trader_allow_negative_buy
         qty_scale = world.config.qty_scale
+        stats = self._get_fleet_stats(fleet)
 
         bought_any = False
         for gid, planned_qty in plan.buy_quantities:
@@ -1889,6 +2448,8 @@ class TrampTraderAI:
                 per_good_spaces=world.config.per_good_cargo_spaces,
                 default_good_cargo_space=world.config.default_good_cargo_space,
             )
+            stats.goods_bought_qty_raw += buy_qty.raw
+            stats.goods_bought_space += buy_qty.to_fraction() * unit_sp
             bought_any = True
 
         # 防護：若非延遲餘貨計劃且實際一單位都沒買成且空艙，不空航誤出發
@@ -1899,17 +2460,677 @@ class TrampTraderAI:
         ):
             return False
 
-        self._idle_next_check_tick.pop(fleet.fleet_id, None)
-        self._trade_dispatches += 1
-        world.fleet_registry.depart_fleet(
-            fleet_id=fleet.fleet_id,
+        self._depart_fleet_tracked(
+            world=world,
+            fleet=fleet,
             destination_port_id=plan.destination_port_id,
-            sea_chart=world.sea_chart,
             current_tick=current_tick,
-            port_min_stay_ticks=world.config.port_min_stay_ticks,
-            min_voyage_ticks=world.config.min_voyage_ticks,
+            dispatch_kind="trade",
         )
         return True
+
+    def _try_dispatch_home_port(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        home_id: str,
+        current_tick: int,
+        raw_intel: Mapping[str, CityMarketIntel],
+        sell_intel: Mapping[str, CityMarketIntel],
+        future_buy_intel: Mapping[str, CityMarketIntel],
+    ) -> bool:
+        """母港停泊決策：評估「去程＋回程」往返綜合收益（允許去程空跑專程拉母港缺貨回賣，且不虧本）。"""
+        fid = fleet.fleet_id
+        leftovers = self._leftover_snapshot(fleet)
+        is_hold_empty = not leftovers
+        remaining_space = fleet.remaining_cargo_space(
+            per_good_spaces=world.config.per_good_cargo_spaces,
+            default_space=world.config.default_good_cargo_space,
+        )
+        total_capacity = fleet.total_cargo_capacity
+        unlimited_cash = world.ledger.trader_allow_negative_buy
+        available_cash = world.ledger.balance_of(fleet.owner_account)
+        stay = self._score_stay_ticks(world)
+        qty_scale = world.config.qty_scale
+        money_scale = world.config.money_scale
+
+        rem_f = float(remaining_space)
+        cap_f = float(total_capacity)
+        cash_f = float(available_cash.to_fraction())
+        per_good_f = (
+            {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+            if world.config.per_good_cargo_spaces
+            else None
+        )
+        def_sp_f = float(world.config.default_good_cargo_space)
+        mult_f = float(self._config.home_port_return_priority_multiplier)
+
+        scored_b: list[tuple[float, int, str, int, int | None]] = []
+        for dest_id in world.list_city_ids():
+            if dest_id == home_id:
+                continue
+            try:
+                r_hb = world.sea_chart.shortest_route(home_id, dest_id)
+            except RouteNotFoundError:
+                continue
+            t_hb = compute_voyage_ticks(
+                r_hb.total_distance_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=world.config.min_voyage_ticks,
+            )
+            t_bh: int | None = None
+            try:
+                r_bh = world.sea_chart.shortest_route(dest_id, home_id)
+                t_bh = compute_voyage_ticks(
+                    r_bh.total_distance_cells,
+                    fleet.speed_cells_per_tick,
+                    min_voyage_ticks=world.config.min_voyage_ticks,
+                )
+            except RouteNotFoundError:
+                t_bh = None
+
+            est_out, qr1, _, _ = _fast_screen_route_float_detail(
+                origin_intel=raw_intel[home_id],
+                dest_intel=sell_intel[dest_id],
+                remaining_cargo_space=rem_f,
+                available_cash_float=cash_f,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces_float=per_good_f,
+                default_space_float=def_sp_f,
+                leftover_goods=leftovers,
+                config=self._config,
+            )
+            self._quick_reject_skips += qr1
+            out_ok = est_out > 0.0
+
+            est_ret = 0.0
+            ret_alloc: dict[str, float] = {}
+            if t_bh is not None:
+                est_ret, qr2, ret_alloc, _ = _fast_screen_route_float_detail(
+                    origin_intel=future_buy_intel[dest_id],
+                    dest_intel=sell_intel[home_id],
+                    remaining_cargo_space=cap_f,
+                    available_cash_float=cash_f + (est_out if out_ok else 0.0),
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces_float=per_good_f,
+                    default_space_float=def_sp_f,
+                    leftover_goods=None,
+                    config=self._config,
+                )
+                self._quick_reject_skips += qr2
+            ret_ok = t_bh is not None and est_ret > 0.0 and (out_ok or is_hold_empty)
+
+            if ret_ok and t_bh is not None:
+                ret_mult = (
+                    mult_f
+                    if mult_f > 1.0
+                    and _has_urgent_band_at_dest(sell_intel[home_id], ret_alloc.keys())
+                    else 1.0
+                )
+                denom = float(t_hb + stay + t_bh + stay)
+                rank_f = ((est_out if out_ok else 0.0) + est_ret * ret_mult) / denom
+                scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
+            elif out_ok:
+                rank_f = est_out / float(t_hb + stay)
+                scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
+
+        if not scored_b:
+            return False
+
+        scored_b.sort()
+        shortlisted = scored_b[:ROUND_TRIP_SHORTLIST_SIZE]
+
+        best_choice: tuple[
+            tuple[Fraction, int, int],
+            str,
+            PlannedTradeRoute,
+            PlannedTradeRoute | None,
+            bool,
+        ] | None = None
+
+        for _, _, dest_id, t_hb, t_bh in shortlisted:
+            out_plan = plan_trade_route(
+                origin_intel=raw_intel[home_id],
+                dest_intel=sell_intel[dest_id],
+                travel_ticks=t_hb,
+                remaining_cargo_space=remaining_space,
+                available_cash=available_cash,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_good_cargo_space=world.config.default_good_cargo_space,
+                leftover_goods=leftovers,
+                config=self._config,
+                port_min_stay_ticks=stay,
+            )
+
+            ret_plan: PlannedTradeRoute | None = None
+            sell_h_after = sell_intel[home_id]
+            if t_bh is not None and (out_plan.qualifies or is_hold_empty):
+                if out_plan.qualifies:
+                    h_deltas = {g: -q.raw for g, q in out_plan.buy_quantities}
+                    sell_h_after = _clone_intel_with_stock_deltas(
+                        sell_intel[home_id], h_deltas
+                    )
+                    b_deltas = {g: q.raw for g, q in out_plan.buy_quantities}
+                    for g, q in out_plan.dest_leftover_sold:
+                        b_deltas[g] = b_deltas.get(g, 0) + q.raw
+                    b_after = _clone_intel_with_stock_deltas(
+                        future_buy_intel[dest_id], b_deltas
+                    )
+                    cash_at_b = Money(
+                        raw=max(
+                            0,
+                            available_cash.raw
+                            + out_plan.expected_new_profit.raw
+                            + out_plan.expected_leftover_sell_net_raw,
+                        ),
+                        scale=money_scale,
+                    )
+                    sold_left_map = dict(out_plan.dest_leftover_sold)
+                    unsold_space = Fraction(0)
+                    for gid, (q_l, _, _) in leftovers.items():
+                        sold_q = sold_left_map.get(gid, Quantity.zero(qty_scale))
+                        rem_raw = max(0, q_l.raw - sold_q.raw)
+                        if rem_raw > 0:
+                            u_sp = resolve_good_cargo_space(
+                                gid,
+                                per_good_spaces=world.config.per_good_cargo_spaces,
+                                default_space=world.config.default_good_cargo_space,
+                            )
+                            unsold_space += (
+                                Quantity(raw=rem_raw, scale=qty_scale).to_fraction()
+                                * u_sp
+                            )
+                    ret_rem_space = max(Fraction(0), total_capacity - unsold_space)
+                else:
+                    b_after = future_buy_intel[dest_id]
+                    cash_at_b = available_cash
+                    ret_rem_space = total_capacity
+
+                ret_plan = plan_trade_route(
+                    origin_intel=b_after,
+                    dest_intel=sell_h_after,
+                    travel_ticks=t_bh,
+                    remaining_cargo_space=ret_rem_space,
+                    available_cash=cash_at_b,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces=world.config.per_good_cargo_spaces,
+                    default_good_cargo_space=world.config.default_good_cargo_space,
+                    leftover_goods=None,
+                    config=self._config,
+                    port_min_stay_ticks=stay,
+                )
+
+            rank_score: Fraction
+            total_net_raw: int
+            rt_ticks: int
+            is_empty_fetch = False
+
+            if out_plan.qualifies and ret_plan is not None and ret_plan.qualifies and t_bh is not None:
+                ret_goods = tuple(g for g, _ in ret_plan.buy_quantities)
+                mult = (
+                    self._config.home_port_return_priority_multiplier
+                    if self._config.home_port_return_priority_multiplier > 1
+                    and _has_urgent_band_at_dest(sell_h_after, ret_goods)
+                    else Fraction(1)
+                )
+                rt_ticks = t_hb + stay + t_bh + stay
+                rank_score = (
+                    out_plan.expected_net_profit.to_fraction()
+                    + ret_plan.expected_net_profit.to_fraction() * mult
+                ) / Fraction(rt_ticks, 1)
+                total_net_raw = (
+                    out_plan.expected_net_profit.raw + ret_plan.expected_net_profit.raw
+                )
+            elif out_plan.qualifies:
+                rank_score = out_plan.score_per_tick
+                total_net_raw = out_plan.expected_net_profit.raw
+                rt_ticks = t_hb + stay
+                ret_plan = None
+            elif (
+                not out_plan.qualifies
+                and is_hold_empty
+                and ret_plan is not None
+                and ret_plan.qualifies
+                and t_bh is not None
+            ):
+                ret_goods = tuple(g for g, _ in ret_plan.buy_quantities)
+                mult = (
+                    self._config.home_port_return_priority_multiplier
+                    if self._config.home_port_return_priority_multiplier > 1
+                    and _has_urgent_band_at_dest(sell_h_after, ret_goods)
+                    else Fraction(1)
+                )
+                rt_ticks = t_hb + stay + t_bh + stay
+                rank_score = (
+                    ret_plan.expected_net_profit.to_fraction() * mult
+                ) / Fraction(rt_ticks, 1)
+                total_net_raw = ret_plan.expected_net_profit.raw
+                is_empty_fetch = True
+            else:
+                continue
+
+            key = (rank_score, total_net_raw, -rt_ticks)
+            if best_choice is None or key > best_choice[0]:
+                best_choice = (key, dest_id, out_plan, ret_plan, is_empty_fetch)
+
+        if best_choice is None:
+            return False
+
+        _, chosen_dest, chosen_out, chosen_ret, is_empty_fetch = best_choice
+        if chosen_ret is not None and chosen_ret.buy_quantities:
+            self._planned_returns[fid] = (
+                home_id,
+                chosen_dest,
+                dict(chosen_ret.buy_quantities),
+            )
+        if is_empty_fetch:
+            self._depart_fleet_tracked(
+                world=world,
+                fleet=fleet,
+                destination_port_id=chosen_dest,
+                current_tick=current_tick,
+                dispatch_kind="reposition",
+            )
+            return True
+
+        dispatched = self._execute_outbound_plan(
+            world=world,
+            fleet=fleet,
+            port_id=home_id,
+            current_tick=current_tick,
+            plan=chosen_out,
+        )
+        if not dispatched:
+            self._planned_returns.pop(fid, None)
+        return dispatched
+
+    def _try_dispatch_forced_2hop_return(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        home_id: str,
+        current_tick: int,
+        raw_intel: Mapping[str, CityMarketIntel],
+        sell_intel: Mapping[str, CityMarketIntel],
+        future_buy_intel: Mapping[str, CityMarketIntel],
+    ) -> bool:
+        """達遠航上限且無法直返母港賺錢時，尋找可賺錢的 A -> X -> H 兩段返家路徑。"""
+        fid = fleet.fleet_id
+        leftovers = self._leftover_snapshot(fleet)
+        is_hold_empty = not leftovers
+        remaining_space = fleet.remaining_cargo_space(
+            per_good_spaces=world.config.per_good_cargo_spaces,
+            default_space=world.config.default_good_cargo_space,
+        )
+        total_capacity = fleet.total_cargo_capacity
+        unlimited_cash = world.ledger.trader_allow_negative_buy
+        available_cash = world.ledger.balance_of(fleet.owner_account)
+        stay = self._score_stay_ticks(world)
+        qty_scale = world.config.qty_scale
+        money_scale = world.config.money_scale
+
+        rem_f = float(remaining_space)
+        cap_f = float(total_capacity)
+        cash_f = float(available_cash.to_fraction())
+        per_good_f = (
+            {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+            if world.config.per_good_cargo_spaces
+            else None
+        )
+        def_sp_f = float(world.config.default_good_cargo_space)
+
+        scored_x: list[tuple[float, int, str, int, int]] = []
+        for x_id in world.list_city_ids():
+            if x_id == port_id or x_id == home_id:
+                continue
+            try:
+                r_ax = world.sea_chart.shortest_route(port_id, x_id)
+                r_xh = world.sea_chart.shortest_route(x_id, home_id)
+            except RouteNotFoundError:
+                continue
+            t_ax = compute_voyage_ticks(
+                r_ax.total_distance_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=world.config.min_voyage_ticks,
+            )
+            t_xh = compute_voyage_ticks(
+                r_xh.total_distance_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=world.config.min_voyage_ticks,
+            )
+            est_ax, qr1, _, _ = _fast_screen_route_float_detail(
+                origin_intel=raw_intel[port_id],
+                dest_intel=sell_intel[x_id],
+                remaining_cargo_space=rem_f,
+                available_cash_float=cash_f,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces_float=per_good_f,
+                default_space_float=def_sp_f,
+                leftover_goods=leftovers,
+                config=self._config,
+            )
+            self._quick_reject_skips += qr1
+            ax_ok = est_ax > 0.0
+            if not ax_ok and not is_hold_empty:
+                continue
+            est_xh, qr2, _, _ = _fast_screen_route_float_detail(
+                origin_intel=future_buy_intel[x_id],
+                dest_intel=sell_intel[home_id],
+                remaining_cargo_space=cap_f,
+                available_cash_float=cash_f + (est_ax if ax_ok else 0.0),
+                unlimited_cash=unlimited_cash,
+                per_good_spaces_float=per_good_f,
+                default_space_float=def_sp_f,
+                leftover_goods=None,
+                config=self._config,
+            )
+            self._quick_reject_skips += qr2
+            if est_xh > 0.0:
+                tot_t = t_ax + stay + t_xh + stay
+                rank_f = ((est_ax if ax_ok else 0.0) + est_xh) / float(tot_t)
+                scored_x.append((-rank_f, tot_t, x_id, t_ax, t_xh))
+
+        if not scored_x:
+            return False
+
+        scored_x.sort()
+        best: tuple[
+            tuple[Fraction, int, int],
+            str,
+            PlannedTradeRoute | None,
+            PlannedTradeRoute,
+        ] | None = None
+        for _, _, x_id, t_ax, t_xh in scored_x[:ROUND_TRIP_SHORTLIST_SIZE]:
+            plan_ax = plan_trade_route(
+                origin_intel=raw_intel[port_id],
+                dest_intel=sell_intel[x_id],
+                travel_ticks=t_ax,
+                remaining_cargo_space=remaining_space,
+                available_cash=available_cash,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_good_cargo_space=world.config.default_good_cargo_space,
+                leftover_goods=leftovers,
+                config=self._config,
+                port_min_stay_ticks=stay,
+            )
+            if not plan_ax.qualifies and not is_hold_empty:
+                continue
+
+            if plan_ax.qualifies:
+                x_deltas = {g: q.raw for g, q in plan_ax.buy_quantities}
+                for g, q in plan_ax.dest_leftover_sold:
+                    x_deltas[g] = x_deltas.get(g, 0) + q.raw
+                x_after = _clone_intel_with_stock_deltas(future_buy_intel[x_id], x_deltas)
+                cash_at_x = Money(
+                    raw=max(
+                        0,
+                        available_cash.raw
+                        + plan_ax.expected_new_profit.raw
+                        + plan_ax.expected_leftover_sell_net_raw,
+                    ),
+                    scale=money_scale,
+                )
+                sold_left = dict(plan_ax.dest_leftover_sold)
+                unsold_sp = Fraction(0)
+                for gid, (q_l, _, _) in leftovers.items():
+                    sold_q = sold_left.get(gid, Quantity.zero(qty_scale))
+                    rem_raw = max(0, q_l.raw - sold_q.raw)
+                    if rem_raw > 0:
+                        u_sp = resolve_good_cargo_space(
+                            gid,
+                            per_good_spaces=world.config.per_good_cargo_spaces,
+                            default_space=world.config.default_good_cargo_space,
+                        )
+                        unsold_sp += (
+                            Quantity(raw=rem_raw, scale=qty_scale).to_fraction() * u_sp
+                        )
+                xh_space = max(Fraction(0), total_capacity - unsold_sp)
+            else:
+                x_after = future_buy_intel[x_id]
+                cash_at_x = available_cash
+                xh_space = total_capacity
+
+            plan_xh = plan_trade_route(
+                origin_intel=x_after,
+                dest_intel=sell_intel[home_id],
+                travel_ticks=t_xh,
+                remaining_cargo_space=xh_space,
+                available_cash=cash_at_x,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_good_cargo_space=world.config.default_good_cargo_space,
+                leftover_goods=None,
+                config=self._config,
+                port_min_stay_ticks=stay,
+            )
+            if not plan_xh.qualifies:
+                continue
+
+            tot_ticks = t_ax + stay + t_xh + stay
+            net_frac = (
+                (plan_ax.expected_net_profit.to_fraction() if plan_ax.qualifies else Fraction(0))
+                + plan_xh.expected_net_profit.to_fraction()
+            )
+            net_raw = (
+                (plan_ax.expected_net_profit.raw if plan_ax.qualifies else 0)
+                + plan_xh.expected_net_profit.raw
+            )
+            key = (net_frac / Fraction(tot_ticks, 1), net_raw, -tot_ticks)
+            if best is None or key > best[0]:
+                best = (key, x_id, plan_ax if plan_ax.qualifies else None, plan_xh)
+
+        if best is None:
+            return False
+
+        _, chosen_x, chosen_ax, chosen_xh = best
+        if chosen_xh.buy_quantities:
+            self._planned_returns[fid] = (
+                home_id,
+                chosen_x,
+                dict(chosen_xh.buy_quantities),
+            )
+        if chosen_ax is not None:
+            dispatched = self._execute_outbound_plan(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                current_tick=current_tick,
+                plan=chosen_ax,
+            )
+            if not dispatched:
+                self._planned_returns.pop(fid, None)
+            return dispatched
+
+        self._depart_fleet_tracked(
+            world=world,
+            fleet=fleet,
+            destination_port_id=chosen_x,
+            current_tick=current_tick,
+            dispatch_kind="reposition",
+        )
+        return True
+
+    def _try_dispatch_upgraded(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        current_tick: int,
+        raw_intel: Mapping[str, CityMarketIntel],
+        allow_reposition: bool,
+    ) -> bool:
+        """升級版綜合出發決策（母港往返／防撞單／防扎堆／外港優先返家／空船公平比價）。"""
+        fid = fleet.fleet_id
+        self._planned_returns.pop(fid, None)
+        sell_intel, future_buy_intel = _build_projected_intel_maps(
+            world=world,
+            raw_intel=raw_intel,
+            exclude_fleet_id=fid,
+            config=self._config,
+            planned_returns=self._planned_returns,
+        )
+
+        home_id = fleet.home_port_id
+        is_hold_empty = not fleet.cargo_hold.list_active_goods()
+
+        # 1. 母港歸屬商隊停在母港：先進行往返綜合決策（含空船去產地拉缺貨回家）
+        if home_id is not None and port_id == home_id:
+            if self._try_dispatch_home_port(
+                world=world,
+                fleet=fleet,
+                home_id=home_id,
+                current_tick=current_tick,
+                raw_intel=raw_intel,
+                sell_intel=sell_intel,
+                future_buy_intel=future_buy_intel,
+            ):
+                return True
+            if allow_reposition and is_hold_empty:
+                repo = self._find_best_reposition_candidate(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    buy_intel_map=future_buy_intel,
+                    sell_intel_map=sell_intel,
+                    apply_home_priority=True,
+                )
+                if repo is not None:
+                    x_id, y_id, plan_xy, _ = repo
+                    if y_id == home_id and plan_xy.buy_quantities:
+                        self._planned_returns[fid] = (
+                            home_id,
+                            x_id,
+                            dict(plan_xy.buy_quantities),
+                        )
+                    self._depart_fleet_tracked(
+                        world=world,
+                        fleet=fleet,
+                        destination_port_id=x_id,
+                        current_tick=current_tick,
+                        dispatch_kind="reposition",
+                    )
+                    return True
+            return False
+
+        # 2. 母港歸屬商隊停在外港且已達最大離家站數：優先直接返家或兩段賺錢返家
+        if home_id is not None and port_id != home_id:
+            away_hops = self._away_hops.get(fid, 0)
+            force_home = (
+                self._config.home_port_max_away_hops > 0
+                and away_hops >= self._config.home_port_max_away_hops
+            )
+            if force_home:
+                stay = self._score_stay_ticks(world)
+                try:
+                    r_home = world.sea_chart.shortest_route(port_id, home_id)
+                except RouteNotFoundError:
+                    r_home = None
+                if r_home is not None:
+                    t_ah = compute_voyage_ticks(
+                        r_home.total_distance_cells,
+                        fleet.speed_cells_per_tick,
+                        min_voyage_ticks=world.config.min_voyage_ticks,
+                    )
+                    home_plan = plan_trade_route(
+                        origin_intel=raw_intel[port_id],
+                        dest_intel=sell_intel[home_id],
+                        travel_ticks=t_ah,
+                        remaining_cargo_space=fleet.remaining_cargo_space(
+                            per_good_spaces=world.config.per_good_cargo_spaces,
+                            default_space=world.config.default_good_cargo_space,
+                        ),
+                        available_cash=world.ledger.balance_of(fleet.owner_account),
+                        unlimited_cash=world.ledger.trader_allow_negative_buy,
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_good_cargo_space=world.config.default_good_cargo_space,
+                        leftover_goods=self._leftover_snapshot(fleet),
+                        config=self._config,
+                        port_min_stay_ticks=stay,
+                    )
+                    if home_plan.qualifies and self._execute_outbound_plan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        plan=home_plan,
+                    ):
+                        return True
+                if self._try_dispatch_forced_2hop_return(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    home_id=home_id,
+                    current_tick=current_tick,
+                    raw_intel=raw_intel,
+                    sell_intel=sell_intel,
+                    future_buy_intel=future_buy_intel,
+                ):
+                    return True
+
+        # 3. 外港或自由海商一般比較（含空船公平比價）
+        local_res = self._find_best_outbound_plan_with_rank(
+            world=world,
+            fleet=fleet,
+            port_id=port_id,
+            origin_intel_map=raw_intel,
+            dest_intel_map=sell_intel,
+            apply_home_priority=(home_id is not None),
+        )
+        best_local_plan = local_res[0] if local_res is not None else None
+        best_local_rank = local_res[1] if local_res is not None else Fraction(0)
+
+        should_check_repo = allow_reposition and is_hold_empty and (
+            self._config.compare_empty_reposition_against_local
+            or best_local_plan is None
+        )
+        repo_res = (
+            self._find_best_reposition_candidate(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                buy_intel_map=future_buy_intel,
+                sell_intel_map=sell_intel,
+                apply_home_priority=(home_id is not None),
+            )
+            if should_check_repo
+            else None
+        )
+
+        if repo_res is not None and (
+            best_local_plan is None or repo_res[3] > best_local_rank
+        ):
+            x_id, y_id, plan_xy, _ = repo_res
+            if home_id is not None and y_id == home_id and plan_xy.buy_quantities:
+                self._planned_returns[fid] = (
+                    home_id,
+                    x_id,
+                    dict(plan_xy.buy_quantities),
+                )
+            self._depart_fleet_tracked(
+                world=world,
+                fleet=fleet,
+                destination_port_id=x_id,
+                current_tick=current_tick,
+                dispatch_kind="reposition",
+            )
+            return True
+
+        if best_local_plan is not None and self._execute_outbound_plan(
+            world=world,
+            fleet=fleet,
+            port_id=port_id,
+            current_tick=current_tick,
+            plan=best_local_plan,
+        ):
+            return True
+
+        return False
 
     def _execute_stop_loss(
         self,
@@ -1924,6 +3145,7 @@ class TrampTraderAI:
         """執行 7A 強制斬倉；若須離港前往更高價有需求港清倉並已觸發離港（或待命等停泊）則回傳 True。"""
         local_market = world.get_city(port_id).market
         local_intel = all_intel[port_id]
+        stats = self._get_fleet_stats(fleet)
 
         liquidate_locally: list[str] = []
         off_port_local_nets: dict[str, Money] = {}
@@ -1968,7 +3190,9 @@ class TrampTraderAI:
                     good_id=gid,
                     quantity=rem_qty,
                 )
+                stats.goods_sold_qty_raw += rem_qty.raw
                 self._stop_loss_local_liquidations += 1
+                stats.stop_loss_local_liquidations += 1
 
         if not off_port_local_nets:
             return False
@@ -2018,21 +3242,21 @@ class TrampTraderAI:
                         good_id=gid,
                         quantity=rem_qty,
                     )
+                    stats.goods_sold_qty_raw += rem_qty.raw
                     self._stop_loss_local_liquidations += 1
+                    stats.stop_loss_local_liquidations += 1
             return False
 
-        self._idle_next_check_tick.pop(fleet.fleet_id, None)
+        self._planned_returns.pop(fleet.fleet_id, None)
         self._forced_liquidation_goods[fleet.fleet_id] = set(
             off_port_local_nets.keys()
         )
-        self._stop_loss_relocation_dispatches += 1
-        world.fleet_registry.depart_fleet(
-            fleet_id=fleet.fleet_id,
+        self._depart_fleet_tracked(
+            world=world,
+            fleet=fleet,
             destination_port_id=best_dest,
-            sea_chart=world.sea_chart,
             current_tick=current_tick,
-            port_min_stay_ticks=world.config.port_min_stay_ticks,
-            min_voyage_ticks=world.config.min_voyage_ticks,
+            dispatch_kind="stop_loss_relocation",
         )
         return True
 
@@ -2051,6 +3275,7 @@ class TrampTraderAI:
             return
 
         fid = fleet.fleet_id
+        stats = self._get_fleet_stats(fleet)
         if not self._initial_stagger_initialized:
             self._ensure_initial_stagger_schedule(world, current_tick)
         start_tick = self._initial_start_tick.get(fid)
@@ -2066,6 +3291,17 @@ class TrampTraderAI:
             self._last_arrival_processed_tick[fid] = fleet.arrived_tick
             self._idle_next_check_tick.pop(fid, None)
 
+            if fleet.arrived_tick > 0 and fleet.home_port_id is not None:
+                if port_id == fleet.home_port_id:
+                    self._away_hops[fid] = 0
+                    stats.home_arrivals += 1
+                else:
+                    self._away_hops[fid] = self._away_hops.get(fid, 0) + 1
+
+            planned_ret = self._planned_returns.get(fid)
+            if planned_ret is not None and port_id != planned_ret[1]:
+                self._planned_returns.pop(fid, None)
+
             forced_set = self._forced_liquidation_goods.pop(fid, set())
             for gid in sorted(forced_set):
                 qty = fleet.cargo_hold.quantity_of(gid)
@@ -2077,7 +3313,9 @@ class TrampTraderAI:
                         good_id=gid,
                         quantity=qty,
                     )
+                    stats.goods_sold_qty_raw += qty.raw
                     self._stop_loss_local_liquidations += 1
+                    stats.stop_loss_local_liquidations += 1
                     local_intel_dirty = True
 
             for gid in fleet.cargo_hold.list_active_goods():
@@ -2147,6 +3385,7 @@ class TrampTraderAI:
                             good_id=gid,
                             quantity=sell_qty,
                         )
+                        stats.goods_sold_qty_raw += sell_qty.raw
                         local_intel_dirty = True
 
         # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
@@ -2210,20 +3449,32 @@ class TrampTraderAI:
                 current_tick=current_tick,
             )
 
-        best_plan = self._find_best_outbound_plan(
-            world=world,
-            fleet=fleet,
-            port_id=port_id,
-            all_intel=all_intel,
-        )
-        if best_plan is not None and self._execute_outbound_plan(
-            world=world,
-            fleet=fleet,
-            port_id=port_id,
-            current_tick=current_tick,
-            plan=best_plan,
-        ):
-            return
+        upgraded = self._is_upgraded_mode(fleet)
+        if upgraded:
+            if self._try_dispatch_upgraded(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                current_tick=current_tick,
+                raw_intel=all_intel,
+                allow_reposition=True,
+            ):
+                return
+        else:
+            best_plan = self._find_best_outbound_plan(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                all_intel=all_intel,
+            )
+            if best_plan is not None and self._execute_outbound_plan(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                current_tick=current_tick,
+                plan=best_plan,
+            ):
+                return
 
         # === Step 5：7A 強制斬倉條件（2）剩貨佔艙導致找不到任何可行航線（防僵屍船卡死） ===
         remaining_goods = fleet.cargo_hold.list_active_goods()
@@ -2246,141 +3497,50 @@ class TrampTraderAI:
                 observer_port_id=port_id,
                 current_tick=current_tick,
             )
-            best_after_clear = self._find_best_outbound_plan(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                all_intel=all_intel,
-            )
-            if best_after_clear is not None and self._execute_outbound_plan(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                plan=best_after_clear,
-            ):
-                return
+            if upgraded:
+                if self._try_dispatch_upgraded(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    current_tick=current_tick,
+                    raw_intel=all_intel,
+                    allow_reposition=True,
+                ):
+                    return
+            else:
+                best_after_clear = self._find_best_outbound_plan(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    all_intel=all_intel,
+                )
+                if best_after_clear is not None and self._execute_outbound_plan(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    current_tick=current_tick,
+                    plan=best_after_clear,
+                ):
+                    return
 
         # === Step 6：7B 空船調度 (H -> X -> Y) 或進入待機冷卻 ===
-        if not fleet.cargo_hold.list_active_goods():
-            total_capacity = fleet.total_cargo_capacity
-            unlimited_cash = world.ledger.trader_allow_negative_buy
-            available_cash = world.ledger.balance_of(fleet.owner_account)
-            city_ids = world.list_city_ids()
-
-            repo_pairs: list[tuple[str, int, str, int]] = []
-            for x_id in city_ids:
-                if x_id == port_id:
-                    continue
-                try:
-                    route_hx = world.sea_chart.shortest_route(port_id, x_id)
-                except RouteNotFoundError:
-                    continue
-                t_hx = compute_voyage_ticks(
-                    route_hx.total_distance_cells,
-                    fleet.speed_cells_per_tick,
-                    min_voyage_ticks=world.config.min_voyage_ticks,
-                )
-                for y_id in city_ids:
-                    if y_id == x_id:
-                        continue
-                    try:
-                        route_xy = world.sea_chart.shortest_route(x_id, y_id)
-                    except RouteNotFoundError:
-                        continue
-                    t_xy = compute_voyage_ticks(
-                        route_xy.total_distance_cells,
-                        fleet.speed_cells_per_tick,
-                        min_voyage_ticks=world.config.min_voyage_ticks,
-                    )
-                    repo_pairs.append((x_id, t_hx, y_id, t_xy))
-
-            shortlisted_repo: list[tuple[str, int, str, int]]
-            count_qr_in_exact: bool
-            if len(repo_pairs) <= EXACT_SHORTLIST_SIZE:
-                shortlisted_repo = repo_pairs
-                count_qr_in_exact = True
-            else:
-                cap_f = float(total_capacity)
-                cash_f = float(available_cash.to_fraction())
-                per_good_f = (
-                    {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
-                    if world.config.per_good_cargo_spaces
-                    else None
-                )
-                def_sp_f = float(world.config.default_good_cargo_space)
-                scored_repo: list[tuple[float, int, str, int, str, int]] = []
-                for x_id, t_hx, y_id, t_xy in repo_pairs:
-                    est_net, qr = _fast_screen_route_float(
-                        origin_intel=all_intel[x_id],
-                        dest_intel=all_intel[y_id],
-                        remaining_cargo_space=cap_f,
-                        available_cash_float=cash_f,
-                        unlimited_cash=unlimited_cash,
-                        per_good_spaces_float=per_good_f,
-                        default_space_float=def_sp_f,
-                        leftover_goods=None,
-                        config=self._config,
-                    )
-                    self._quick_reject_skips += qr
-                    if est_net > 0.0:
-                        tot_t = t_hx + t_xy
-                        scored_repo.append(
-                            (-(est_net / tot_t), tot_t, x_id, t_hx, y_id, t_xy)
-                        )
-                scored_repo.sort()
-                shortlisted_repo = [
-                    (x_id, t_hx, y_id, t_xy)
-                    for _, _, x_id, t_hx, y_id, t_xy in scored_repo[:EXACT_SHORTLIST_SIZE]
-                ]
-                count_qr_in_exact = False
-
-            best_repo_x: str | None = None
-            best_repo_key: tuple[Fraction, int, int] | None = None
-            for x_id, t_hx, y_id, t_xy in shortlisted_repo:
-                plan_xy = plan_trade_route(
-                    origin_intel=all_intel[x_id],
-                    dest_intel=all_intel[y_id],
-                    travel_ticks=t_xy,
-                    remaining_cargo_space=total_capacity,
-                    available_cash=available_cash,
-                    unlimited_cash=unlimited_cash,
-                    per_good_spaces=world.config.per_good_cargo_spaces,
-                    default_good_cargo_space=world.config.default_good_cargo_space,
-                    leftover_goods=None,
-                    config=self._config,
-                )
-                if count_qr_in_exact:
-                    self._quick_reject_skips += plan_xy.quick_rejects
-                if not plan_xy.qualifies:
-                    continue
-                total_ticks = t_hx + t_xy
-                repo_score = plan_xy.expected_net_profit.to_fraction() / Fraction(
-                    total_ticks, 1
-                )
-                cand_key = (
-                    repo_score,
-                    plan_xy.expected_net_profit.raw,
-                    -total_ticks,
-                )
-                if (
-                    best_repo_x is None
-                    or best_repo_key is None
-                    or cand_key > best_repo_key
-                ):
-                    best_repo_x = x_id
-                    best_repo_key = cand_key
-
-            if best_repo_x is not None:
-                self._idle_next_check_tick.pop(fid, None)
-                self._reposition_dispatches += 1
-                world.fleet_registry.depart_fleet(
-                    fleet_id=fid,
+        if not fleet.cargo_hold.list_active_goods() and not upgraded:
+            repo_res = self._find_best_reposition_candidate(
+                world=world,
+                fleet=fleet,
+                port_id=port_id,
+                buy_intel_map=all_intel,
+                sell_intel_map=all_intel,
+                apply_home_priority=False,
+            )
+            if repo_res is not None:
+                best_repo_x = repo_res[0]
+                self._depart_fleet_tracked(
+                    world=world,
+                    fleet=fleet,
                     destination_port_id=best_repo_x,
-                    sea_chart=world.sea_chart,
                     current_tick=current_tick,
-                    port_min_stay_ticks=world.config.port_min_stay_ticks,
-                    min_voyage_ticks=world.config.min_voyage_ticks,
+                    dispatch_kind="reposition",
                 )
                 return
 
