@@ -495,3 +495,105 @@ def test_conservation_incremental_matches_full_replay_and_detects_tampering() ->
     with pytest.raises(ConservationViolationError):
         ledger.verify_conservation(full_replay=True)
 
+
+def test_construction_cost_category_and_directions() -> None:
+    ledger, city, gov, player, trader = _make_ledger()
+
+    # 1. 城市支付建築現金費給火星池（PASSIVE 允許城市錢包變負）
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=city,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=3000, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="city_build_house",
+        ),
+    )
+    assert ledger.balance_of(city) == Money(raw=-3000, scale=TEST_MONEY_SCALE)
+
+    # 2. 玩家支付建築現金費給火星池（ACTIVE 須有足夠餘額，餘額不足必拒絕）
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=player,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=4500, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="player_build_workshop",
+        ),
+    )
+    assert ledger.balance_of(player) == Money(raw=500, scale=TEST_MONEY_SCALE)
+
+    with pytest.raises(InsufficientFundsError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.CONSTRUCTION_COST,
+                from_account=player,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money(raw=600, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="player_insufficient",
+            ),
+        )
+    assert ledger.balance_of(player) == Money(raw=500, scale=TEST_MONEY_SCALE)
+
+    # 3. 禁止散商／政府／火星池作為發起方，禁止非火星池作為接收方
+    invalid_specs = (
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=trader,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=gov,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=city,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=city,
+            to_account=gov,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=player,
+            to_account=city,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.CONSTRUCTION_COST,
+            from_account=player,
+            to_account=trader,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+    )
+    for bad in invalid_specs:
+        with pytest.raises(InvalidMoneyFlowError):
+            ledger.transfer(1, bad)
+
+    rep_r1 = ledger.verify_conservation(round_index=1, full_replay=True)
+    assert rep_r1.imbalance == Money.zero(TEST_MONEY_SCALE)
+    rep_all = ledger.verify_conservation(full_replay=True)
+    assert rep_all.imbalance == Money.zero(TEST_MONEY_SCALE)
+    assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=7500, scale=TEST_MONEY_SCALE)
+
+

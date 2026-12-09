@@ -118,10 +118,27 @@ class CityMarket:
         )
         self._specialty_goods = specialty_goods
         self._city_trade_tax_share = city_trade_tax_share
+        self._min_buy_price_today: dict[str, Fraction] = {}
 
     @property
     def city_id(self) -> str:
         return self._city_id
+
+    @property
+    def city_account(self) -> AccountId:
+        return self._city_account
+
+    @property
+    def city_warehouse(self) -> Warehouse:
+        return self._city_warehouse
+
+    @property
+    def ledger(self) -> Ledger:
+        return self._ledger
+
+    @property
+    def price_model(self) -> PriceModel:
+        return self._price_model
 
     @property
     def gov_account(self) -> AccountId:
@@ -146,6 +163,10 @@ class CityMarket:
     def is_specialty(self, good_id: str) -> bool:
         return good_id in self._specialty_goods
 
+    def min_buy_price_today(self, good_id: str) -> Fraction | None:
+        """回傳當日交易期內已成交買單之最低起始市價（供 PortBuyOrder 防同城套利護欄使用）。"""
+        return self._min_buy_price_today.get(good_id)
+
     def update_daily_consumption(
         self,
         new_snapshot: DailyConsumptionSnapshot,
@@ -157,6 +178,7 @@ class CityMarket:
         self._pricing_reference_rate = (
             new_snapshot if pricing_reference_rate is None else pricing_reference_rate
         )
+        self._min_buy_price_today.clear()
 
     def _split_trade_tax(self, tax_amount: Money) -> tuple[Money, Money]:
         """依 city_trade_tax_share 精確拆算城市與政府貿易稅（確保兩者合計等於總稅額）。"""
@@ -168,6 +190,15 @@ class CityMarket:
         )
         gov_tax = tax_amount - city_tax
         return city_tax, gov_tax
+
+    def compute_trade_tax(self, trade_amount: Money) -> tuple[Money, Money, Money]:
+        """依本城稅率與城政拆帳比例計算貿易稅，回傳 (total_tax, city_tax, gov_tax)。"""
+        tax_amount = trade_amount.apply_rate(
+            self._trade_tax_rate,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        city_tax, gov_tax = self._split_trade_tax(tax_amount)
+        return tax_amount, city_tax, gov_tax
 
     def max_buyable_quantity(self, good_id: str) -> Quantity:
         """市場不為居民保留庫存，買入拉桿上限即城市倉庫現有庫存（§2）。"""
@@ -240,11 +271,7 @@ class CityMarket:
             self._ledger.money_scale,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
-        tax_amount = trade_amount.apply_rate(
-            self._trade_tax_rate,
-            rounding=MoneyRounding.CITY_RECEIVES,
-        )
-        city_tax, gov_tax = self._split_trade_tax(tax_amount)
+        tax_amount, city_tax, gov_tax = self.compute_trade_tax(trade_amount)
         net_delta = -(trade_amount + tax_amount)
 
         return TradeQuote(
@@ -295,11 +322,7 @@ class CityMarket:
             self._ledger.money_scale,
             rounding=MoneyRounding.CITY_PAYS,
         )
-        tax_amount = trade_amount.apply_rate(
-            self._trade_tax_rate,
-            rounding=MoneyRounding.CITY_RECEIVES,
-        )
-        city_tax, gov_tax = self._split_trade_tax(tax_amount)
+        tax_amount, city_tax, gov_tax = self.compute_trade_tax(trade_amount)
         net_delta = trade_amount - tax_amount
 
         return TradeQuote(
@@ -373,6 +396,11 @@ class CityMarket:
 
         # 城市倉庫出貨（不改剩餘庫存均價）
         self._city_warehouse.withdraw(good_id, quantity)
+
+        # 記錄當日最低買價（供同港 PortBuyOrder 防套利護欄使用）
+        prev_min = self._min_buy_price_today.get(good_id)
+        if prev_min is None or quote.price_before < prev_min:
+            self._min_buy_price_today[good_id] = quote.price_before
 
         # §4.4：若玩家買入存入自家倉庫，入庫成本含 2% 貿易稅
         if buyer_warehouse is not None:

@@ -1,11 +1,11 @@
 """24 tick 多城市世界推進時鐘、全城同步日結算、船員日薪與全世界雙重守恆控制器。
 
 規格依據：
-- docs/design/economy_v8.md §3.1（每日 N tick 推進、每 tick 先航行靠港再港口交易／裝卸／起航、
+- docs/design/economy_v9.md §3.1（每日 N tick 推進、每 tick 先航行靠港再港口交易／收購單交貨／裝卸／起航、
   末 tick 全城同步日結算、自動船隊同港依進港先後公平排隊）
-- docs/design/economy_v8.md §3.2（全圖含在途船艙之全世界貨物守恆）
-- docs/design/economy_v8.md §4.2, §4.5（每日船員日薪與全圖金錢守恆）
-- docs/design/economy_v8.md §7.3, §7.4（散商掛鉤預留與玩家手動／自動循環航線整合）
+- docs/design/economy_v9.md §3.2（全圖含在途船艙與施工消耗之全世界貨物守恆）
+- docs/design/economy_v9.md §4.2, §4.5（每日船員日薪與全圖金錢守恆）
+- docs/design/economy_v9.md §7.3, §7.4, §8.1（散商掛鉤、玩家手動／自動循環航線與港口臨時收購單整合）
 """
 
 from __future__ import annotations
@@ -20,9 +20,11 @@ from silver_sim.auto_route import (
     PlayerAutoRoute,
     execute_player_auto_route_at_port,
 )
+from silver_sim.buy_orders import BuyOrderDeliveryReceipt
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     Fleet,
+    FleetNotDockedError,
     FleetOwnershipError,
     FleetRegistry,
     FleetStatus,
@@ -443,6 +445,50 @@ class MultiCityWorld:
             default_good_cargo_space=self._config.default_good_cargo_space,
         )
 
+    # === 停港船隊向港口臨時收購單交貨入口（§8.1） ===
+
+    def deliver_fleet_to_port_buy_orders(
+        self,
+        *,
+        fleet_id: str,
+        good_id: str,
+        max_quantity: Quantity,
+    ) -> tuple[BuyOrderDeliveryReceipt, ...]:
+        """停港船隊依集中優先序對所在港口之有效 PortBuyOrder 交貨。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is sailing and cannot deliver to buy orders"
+            )
+        city = self.get_city(fleet.current_port_id)
+        return city.deliver_fleet_to_buy_orders(
+            fleet=fleet,
+            good_id=good_id,
+            max_quantity=max_quantity,
+            round_index=self.active_round_index,
+        )
+
+    def deliver_fleet_to_port_buy_order(
+        self,
+        *,
+        fleet_id: str,
+        order_id: str,
+        quantity: Quantity,
+    ) -> BuyOrderDeliveryReceipt:
+        """停港船隊向所在港口指定單張 PortBuyOrder 交貨。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is sailing and cannot deliver to buy order"
+            )
+        city = self.get_city(fleet.current_port_id)
+        return city.deliver_fleet_to_buy_order(
+            fleet=fleet,
+            order_id=order_id,
+            quantity=quantity,
+            round_index=self.active_round_index,
+        )
+
     # === 核心時間推進與日終同步結算（§3.1, §3.2, §4.2, §4.5） ===
 
     def _run_world_daily_settlement(
@@ -452,9 +498,11 @@ class MultiCityWorld:
         produced_raw: dict[str, int] = {}
         resident_raw: dict[str, int] = {}
         workshop_raw: dict[str, int] = {}
+        construction_raw: dict[str, int] = {}
 
         for cid in self.list_city_ids():
-            rep = self._cities[cid].advance_day()
+            city = self._cities[cid]
+            rep = city.advance_day()
             city_reports.append((cid, rep))
             for rec in rep.settlement.inventory_conservation:
                 gid = rec.good_id
@@ -467,6 +515,15 @@ class MultiCityWorld:
                 workshop_raw[gid] = (
                     workshop_raw.get(gid, 0) + rec.workshop_inputs.raw
                 )
+                if rec.construction_used.raw > 0:
+                    construction_raw[gid] = (
+                        construction_raw.get(gid, 0) + rec.construction_used.raw
+                    )
+
+            pending_const = city.consume_pending_construction_consumed()
+            for gid, val in pending_const.items():
+                if val > 0:
+                    construction_raw[gid] = construction_raw.get(gid, 0) + val
 
         # §4.2：全圖所有船隊（停港與海上在途）結算每日船員日薪（被動支出 -> 火星池）
         crew_payments: list[CrewWagePaymentRecord] = []
@@ -500,7 +557,7 @@ class MultiCityWorld:
         self._ledger.verify_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
 
-        # §3.2：全世界（全圖倉庫＋停港與在途船艙）貨物守恆
+        # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工消耗）貨物守恆
         qty_scale = self._config.qty_scale
         day_end_goods = self.snapshot_all_goods()
         goods_conservation = verify_global_goods_conservation(
@@ -518,6 +575,10 @@ class MultiCityWorld:
             workshop_consumed={
                 gid: Quantity(raw=val, scale=qty_scale)
                 for gid, val in workshop_raw.items()
+            },
+            construction_consumed={
+                gid: Quantity(raw=val, scale=qty_scale)
+                for gid, val in construction_raw.items()
             },
         )
         self._day_start_goods = day_end_goods

@@ -1,0 +1,583 @@
+"""泛用港口臨時收購單（PortBuyOrder）與港口收購簿管理。
+
+規格依據：
+- docs/design/economy_v9.md §3.1（靠港船隊向本港有效 PortBuyOrder 交貨與施工消耗歸集）
+- docs/design/economy_v9.md §4.2, §4.3（MARKET_TRADE + TRADE_TAX 帳務、城政拆帳與向城市有利捨入）
+- docs/design/economy_v9.md §8.1（泛用結構、防同城套利護欄、集中優先填滿、自動撤單）
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from enum import Enum
+from fractions import Fraction
+
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.fleet import (
+    Fleet,
+    FleetNotDockedAtPortError,
+    FleetNotDockedError,
+    FleetStatus,
+)
+from silver_sim.ledger import (
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    MoneyFlowCategory,
+    TransferSpec,
+)
+from silver_sim.market import CityMarket
+from silver_sim.warehouse import InsufficientStockError, Warehouse, WarehouseId
+
+
+class BuyOrderPurpose(str, Enum):
+    """泛用港口臨時收購單用途分類（economy_v9.md §8.1）。"""
+
+    CONSTRUCTION = "construction"
+    SHIPBUILDING = "shipbuilding"
+    DEFENSE = "defense"
+    RELIEF = "relief"
+    PLAYER_ORDER = "player_order"
+
+
+@dataclass(frozen=True)
+class PortBuyOrder:
+    """單張港口臨時收購單（不改變市場 daily_consumption，收滿即撤單）。"""
+
+    order_id: str
+    city_id: str
+    owner_account: AccountId
+    purpose: BuyOrderPurpose
+    target_id: str
+    good_id: str
+    remaining_qty: Quantity
+    max_unit_price: Fraction
+    priority_rank: int
+    created_day: int
+    destination_warehouse_id: WarehouseId | None = None
+
+    def __post_init__(self) -> None:
+        if not self.order_id:
+            raise ValueError("PortBuyOrder.order_id must be non-empty")
+        if not self.city_id:
+            raise ValueError("PortBuyOrder.city_id must be non-empty")
+        if self.owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
+            raise ValueError(
+                "PortBuyOrder.owner_account must be CITY or PLAYER, "
+                f"got {self.owner_account.account_type.value}"
+            )
+        if not isinstance(self.purpose, BuyOrderPurpose):
+            raise TypeError(f"Expected BuyOrderPurpose, got {self.purpose!r}")
+        if not self.target_id:
+            raise ValueError("PortBuyOrder.target_id must be non-empty")
+        if not self.good_id:
+            raise ValueError("PortBuyOrder.good_id must be non-empty")
+        if self.remaining_qty.raw <= 0:
+            raise ValueError(
+                f"PortBuyOrder.remaining_qty must be > 0, got raw={self.remaining_qty.raw}"
+            )
+        if self.max_unit_price <= 0:
+            raise ValueError(
+                f"PortBuyOrder.max_unit_price must be > 0, got {self.max_unit_price}"
+            )
+        if isinstance(self.priority_rank, bool) or not isinstance(
+            self.priority_rank, int
+        ):
+            raise TypeError("priority_rank must be int")
+        if self.priority_rank < 0:
+            raise ValueError(
+                f"priority_rank must be >= 0, got {self.priority_rank}"
+            )
+        if isinstance(self.created_day, bool) or not isinstance(self.created_day, int):
+            raise TypeError("created_day must be int")
+        if self.created_day < 0:
+            raise ValueError(f"created_day must be >= 0, got {self.created_day}")
+
+        if self.purpose is BuyOrderPurpose.CONSTRUCTION:
+            if self.destination_warehouse_id is not None:
+                raise ValueError(
+                    "CONSTRUCTION PortBuyOrder must have destination_warehouse_id=None"
+                )
+        else:
+            if self.destination_warehouse_id is None:
+                raise ValueError(
+                    f"{self.purpose.value} PortBuyOrder requires destination_warehouse_id"
+                )
+            if self.destination_warehouse_id.city_id != self.city_id:
+                raise ValueError(
+                    f"destination_warehouse_id city {self.destination_warehouse_id.city_id!r} "
+                    f"!= order city {self.city_id!r}"
+                )
+
+    def with_remaining_qty(self, new_qty: Quantity) -> PortBuyOrder:
+        """回傳更新剩餘收購量之複本（new_qty 須 > 0）。"""
+        return replace(self, remaining_qty=new_qty)
+
+
+@dataclass(frozen=True)
+class BuyOrderQuote:
+    """向港口臨時收購單交貨之試算報價。"""
+
+    order_id: str
+    city_id: str
+    owner_account: AccountId
+    purpose: BuyOrderPurpose
+    target_id: str
+    good_id: str
+    quantity: Quantity
+    effective_unit_price: Fraction
+    gross_amount: Money
+    tax_amount: Money
+    city_tax_amount: Money
+    gov_tax_amount: Money
+    seller_net_cash_delta: Money
+
+
+@dataclass(frozen=True)
+class BuyOrderDeliveryReceipt:
+    """已完成並入帳之港口臨時收購單交貨憑證。"""
+
+    round_index: int
+    fleet_id: str
+    seller_account: AccountId
+    quote: BuyOrderQuote
+    order_closed: bool
+
+
+def effective_buy_order_unit_price(order: PortBuyOrder, market: CityMarket) -> Fraction:
+    """計算防同城套利夾制後之當前有效收購單價（economy_v9.md §8.1）。
+
+    - 若市場當前仍有現貨（stock > 0）：受當前市價夾制（買進立刻賣回絕不獲利，即使 0% 免稅亦然）。
+    - 若當日交易期已有買單從本城市場買入（min_buy_price_today）：亦受該最低買價夾制，
+      杜絕同日掃空市場拉抬市價後再轉交本港收購單的同城套利漏洞。
+    - 若市場無現貨且當日無低價買入紀錄：外來商船可領取完整掛牌 max_unit_price。
+    """
+    if order.city_id != market.city_id:
+        raise ValueError(
+            f"Order city {order.city_id!r} != market city {market.city_id!r}"
+        )
+    price = order.max_unit_price
+    if market.max_buyable_quantity(order.good_id).raw > 0:
+        cur_price = market.current_price(order.good_id)
+        if cur_price < price:
+            price = cur_price
+    min_buy_today = market.min_buy_price_today(order.good_id)
+    if min_buy_today is not None and min_buy_today < price:
+        price = min_buy_today
+    return price
+
+
+class PortBuyOrderBook:
+    """單一港口之泛用臨時收購單簿（支援確定性排序、集中優先填滿與守恆交貨）。"""
+
+    def __init__(self, *, city_id: str, qty_scale: int) -> None:
+        if not city_id:
+            raise ValueError("city_id must be non-empty")
+        if isinstance(qty_scale, bool) or not isinstance(qty_scale, int):
+            raise TypeError("qty_scale must be int")
+        if qty_scale < 1:
+            raise ValueError(f"qty_scale must be >= 1, got {qty_scale}")
+        self._city_id = city_id
+        self._qty_scale = qty_scale
+        self._orders: dict[str, PortBuyOrder] = {}
+        self._next_seq = 1
+
+    @property
+    def city_id(self) -> str:
+        return self._city_id
+
+    @property
+    def qty_scale(self) -> int:
+        return self._qty_scale
+
+    def create_order(
+        self,
+        *,
+        owner_account: AccountId,
+        purpose: BuyOrderPurpose,
+        target_id: str,
+        good_id: str,
+        quantity: Quantity,
+        max_unit_price: Fraction,
+        priority_rank: int,
+        created_day: int,
+        destination_warehouse_id: WarehouseId | None = None,
+        order_id: str | None = None,
+    ) -> PortBuyOrder:
+        """建立並掛入一張新港口臨時收購單。"""
+        if order_id is None:
+            candidate = f"pbo_{self._city_id}_{self._next_seq:06d}"
+            while candidate in self._orders:
+                self._next_seq += 1
+                candidate = f"pbo_{self._city_id}_{self._next_seq:06d}"
+            resolved_id = candidate
+        else:
+            resolved_id = order_id
+
+        order = PortBuyOrder(
+            order_id=resolved_id,
+            city_id=self._city_id,
+            owner_account=owner_account,
+            purpose=purpose,
+            target_id=target_id,
+            good_id=good_id,
+            remaining_qty=quantity,
+            max_unit_price=max_unit_price,
+            priority_rank=priority_rank,
+            created_day=created_day,
+            destination_warehouse_id=destination_warehouse_id,
+        )
+        added = self.add_order(order)
+        if order_id is None:
+            self._next_seq += 1
+        return added
+
+    def add_order(self, order: PortBuyOrder) -> PortBuyOrder:
+        if order.city_id != self._city_id:
+            raise ValueError(
+                f"Order city {order.city_id!r} != buy order book city {self._city_id!r}"
+            )
+        if order.remaining_qty.scale != self._qty_scale:
+            raise ValueError(
+                f"Order qty scale {order.remaining_qty.scale} != book qty_scale {self._qty_scale}"
+            )
+        if order.order_id in self._orders:
+            raise ValueError(f"Duplicate order_id in {self._city_id!r}: {order.order_id!r}")
+        self._orders[order.order_id] = order
+        return order
+
+    def has_order(self, order_id: str) -> bool:
+        return order_id in self._orders
+
+    def get_order(self, order_id: str) -> PortBuyOrder:
+        if order_id not in self._orders:
+            raise KeyError(f"PortBuyOrder not found in {self._city_id!r}: {order_id!r}")
+        return self._orders[order_id]
+
+    def list_active_orders(self) -> tuple[PortBuyOrder, ...]:
+        """依優先序（priority_rank → created_day → order_id）回傳本港所有有效收購單。"""
+        return tuple(
+            sorted(
+                self._orders.values(),
+                key=lambda o: (o.priority_rank, o.created_day, o.order_id),
+            )
+        )
+
+    def active_orders_for_good(
+        self,
+        good_id: str,
+        market: CityMarket,
+        *,
+        exclude_owner: AccountId | None = None,
+    ) -> tuple[PortBuyOrder, ...]:
+        """回傳本港指定貨物之有效收購單，依集中填滿順序（有效單價降冪 → priority_rank → created_day → order_id）排列。"""
+        if market.city_id != self._city_id:
+            raise ValueError(
+                f"Market city {market.city_id!r} != book city {self._city_id!r}"
+            )
+        matching = [
+            o
+            for o in self._orders.values()
+            if o.good_id == good_id
+            and (exclude_owner is None or o.owner_account != exclude_owner)
+        ]
+        return tuple(
+            sorted(
+                matching,
+                key=lambda o: (
+                    -effective_buy_order_unit_price(o, market),
+                    o.priority_rank,
+                    o.created_day,
+                    o.order_id,
+                ),
+            )
+        )
+
+    def reduce_order(self, order_id: str, quantity: Quantity) -> PortBuyOrder | None:
+        """扣減收購單剩餘數量；歸零時自動撤單並回傳 None。"""
+        order = self.get_order(order_id)
+        if quantity.scale != self._qty_scale:
+            raise ValueError(
+                f"Quantity scale {quantity.scale} != book qty_scale {self._qty_scale}"
+            )
+        if quantity.raw < 0:
+            raise ValueError(f"Reduce quantity must be >= 0, got raw={quantity.raw}")
+        if quantity.raw == 0:
+            return order
+        if quantity > order.remaining_qty:
+            raise ValueError(
+                f"Cannot reduce order {order_id!r} by raw={quantity.raw}: "
+                f"remaining_raw={order.remaining_qty.raw}"
+            )
+        new_rem = order.remaining_qty - quantity
+        if new_rem.raw == 0:
+            del self._orders[order_id]
+            return None
+        updated = order.with_remaining_qty(new_rem)
+        self._orders[order_id] = updated
+        return updated
+
+    def quote_delivery(
+        self, order_id: str, quantity: Quantity, market: CityMarket
+    ) -> BuyOrderQuote:
+        """試算對指定港口臨時收購單交貨之有效單價、總金額、貿易稅拆帳與賣方淨收現。"""
+        order = self.get_order(order_id)
+        if market.city_id != self._city_id:
+            raise ValueError(
+                f"Market city {market.city_id!r} != book city {self._city_id!r}"
+            )
+        if quantity.scale != self._qty_scale:
+            raise ValueError(
+                f"Quantity scale {quantity.scale} != book qty_scale {self._qty_scale}"
+            )
+        if quantity.raw <= 0:
+            raise ValueError(
+                f"Delivery quantity must be > 0, got raw={quantity.raw}"
+            )
+        if quantity > order.remaining_qty:
+            raise ValueError(
+                f"Requested delivery raw={quantity.raw} exceeds remaining_qty "
+                f"raw={order.remaining_qty.raw} on {order_id!r}"
+            )
+
+        eff_price = effective_buy_order_unit_price(order, market)
+        # §4.3 / §8.1：買方（城市或買家收購單）付款向下捨入；貿易稅向上捨入
+        gross_amount = Money.from_fraction(
+            quantity.to_fraction() * eff_price,
+            market.ledger.money_scale,
+            rounding=MoneyRounding.CITY_PAYS,
+        )
+        tax_amount, city_tax, gov_tax = market.compute_trade_tax(gross_amount)
+        seller_net = gross_amount - tax_amount
+        return BuyOrderQuote(
+            order_id=order.order_id,
+            city_id=order.city_id,
+            owner_account=order.owner_account,
+            purpose=order.purpose,
+            target_id=order.target_id,
+            good_id=order.good_id,
+            quantity=quantity,
+            effective_unit_price=eff_price,
+            gross_amount=gross_amount,
+            tax_amount=tax_amount,
+            city_tax_amount=city_tax,
+            gov_tax_amount=gov_tax,
+            seller_net_cash_delta=seller_net,
+        )
+
+    def execute_fleet_delivery_to_order(
+        self,
+        *,
+        order_id: str,
+        fleet: Fleet,
+        market: CityMarket,
+        round_index: int,
+        quantity: Quantity,
+        warehouses: Mapping[WarehouseId, Warehouse] | None = None,
+        on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
+    ) -> BuyOrderDeliveryReceipt:
+        """停港船隊向單張指定 PortBuyOrder 交貨（嚴格先檢帳與去向再原子入帳與減艙）。"""
+        if fleet.status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Fleet {fleet.fleet_id!r} is sailing and cannot deliver to buy order"
+            )
+        if fleet.current_port_id != self._city_id:
+            raise FleetNotDockedAtPortError(
+                f"Fleet {fleet.fleet_id!r} is at {fleet.current_port_id!r}, "
+                f"not at {self._city_id!r}"
+            )
+        if market.city_id != self._city_id:
+            raise ValueError(
+                f"Market city {market.city_id!r} != book city {self._city_id!r}"
+            )
+
+        order = self.get_order(order_id)
+        if order.owner_account == fleet.owner_account:
+            raise ValueError(
+                f"Fleet owner {fleet.owner_account} cannot deliver to own buy order {order_id!r}"
+            )
+        if quantity.scale != self._qty_scale or fleet.cargo_hold.qty_scale != self._qty_scale:
+            raise ValueError(
+                f"Quantity/fleet scale mismatch with book qty_scale {self._qty_scale}"
+            )
+        if quantity.raw <= 0:
+            raise ValueError(f"Delivery quantity must be > 0, got raw={quantity.raw}")
+        if quantity > order.remaining_qty:
+            raise ValueError(
+                f"Requested delivery raw={quantity.raw} exceeds remaining_qty "
+                f"raw={order.remaining_qty.raw} on {order_id!r}"
+            )
+
+        held = fleet.cargo_hold.quantity_of(order.good_id)
+        if quantity > held:
+            raise InsufficientStockError(
+                f"Fleet {fleet.fleet_id!r} has insufficient {order.good_id!r}: "
+                f"available_raw={held.raw}, requested_raw={quantity.raw}"
+            )
+
+        if order.purpose is BuyOrderPurpose.CONSTRUCTION:
+            if on_construction_delivery is None:
+                raise ValueError(
+                    "on_construction_delivery callback is required for CONSTRUCTION buy orders"
+                )
+        else:
+            if (
+                warehouses is None
+                or order.destination_warehouse_id is None
+                or order.destination_warehouse_id not in warehouses
+            ):
+                raise KeyError(
+                    f"Destination warehouse {order.destination_warehouse_id} not available "
+                    f"for buy order {order_id!r}"
+                )
+
+        quote = self.quote_delivery(order_id, quantity, market)
+
+        buyer_nature = (
+            ExpenseNature.ACTIVE
+            if order.owner_account.account_type is AccountType.PLAYER
+            else ExpenseNature.PASSIVE
+        )
+        specs: list[TransferSpec] = []
+        if quote.gross_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=order.owner_account,
+                    to_account=fleet.owner_account,
+                    amount=quote.gross_amount,
+                    nature=buyer_nature,
+                    memo=f"buy_order:{order.order_id}:{order.good_id}",
+                )
+            )
+        if quote.city_tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=fleet.owner_account,
+                    to_account=market.city_account,
+                    amount=quote.city_tax_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"buy_order_city_tax:{order.order_id}:{order.good_id}",
+                )
+            )
+        if quote.gov_tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=fleet.owner_account,
+                    to_account=market.gov_account,
+                    amount=quote.gov_tax_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"buy_order_tax:{order.order_id}:{order.good_id}",
+                )
+            )
+
+        # 先執行分類帳原子轉帳；若玩家買家餘額不足，整筆拒絕不改動船艙與收購單
+        market.ledger.transfer_atomic(round_index, tuple(specs))
+
+        # 從船艙扣除交貨貨物（照 §4.4 規則歸零或依比例扣總成本）
+        fleet.cargo_hold.withdraw(order.good_id, quantity)
+
+        # 貨物去向入帳（工地直接籌料 vs 目標倉庫入庫）
+        if order.purpose is BuyOrderPurpose.CONSTRUCTION:
+            assert on_construction_delivery is not None
+            on_construction_delivery(order.target_id, order.good_id, quantity)
+        else:
+            assert warehouses is not None and order.destination_warehouse_id is not None
+            warehouses[order.destination_warehouse_id].deposit_with_total_cost(
+                order.good_id, quantity, quote.gross_amount
+            )
+
+        updated = self.reduce_order(order_id, quantity)
+        market.ledger.verify_conservation()
+        return BuyOrderDeliveryReceipt(
+            round_index=round_index,
+            fleet_id=fleet.fleet_id,
+            seller_account=fleet.owner_account,
+            quote=quote,
+            order_closed=updated is None,
+        )
+
+    def execute_fleet_delivery(
+        self,
+        *,
+        fleet: Fleet,
+        market: CityMarket,
+        round_index: int,
+        good_id: str,
+        max_quantity: Quantity,
+        warehouses: Mapping[WarehouseId, Warehouse] | None = None,
+        on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
+    ) -> tuple[BuyOrderDeliveryReceipt, ...]:
+        """依集中優先序依次對本港有效 PortBuyOrder 交貨（自動跳過餘額不足之玩家訂單）。"""
+        if fleet.status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Fleet {fleet.fleet_id!r} is sailing and cannot deliver to buy orders"
+            )
+        if fleet.current_port_id != self._city_id:
+            raise FleetNotDockedAtPortError(
+                f"Fleet {fleet.fleet_id!r} is at {fleet.current_port_id!r}, "
+                f"not at {self._city_id!r}"
+            )
+        if max_quantity.scale != self._qty_scale or fleet.cargo_hold.qty_scale != self._qty_scale:
+            raise ValueError(
+                f"Quantity/fleet scale mismatch with book qty_scale {self._qty_scale}"
+            )
+        if max_quantity.raw < 0:
+            raise ValueError(f"max_quantity must be >= 0, got raw={max_quantity.raw}")
+
+        held = fleet.cargo_hold.quantity_of(good_id)
+        if max_quantity > held:
+            raise InsufficientStockError(
+                f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r}: "
+                f"available_raw={held.raw}, requested_raw={max_quantity.raw}"
+            )
+        if max_quantity.raw == 0:
+            return ()
+
+        remaining_to_deliver = max_quantity
+        receipts: list[BuyOrderDeliveryReceipt] = []
+        ordered = self.active_orders_for_good(
+            good_id, market, exclude_owner=fleet.owner_account
+        )
+        for order in ordered:
+            if remaining_to_deliver.raw == 0:
+                break
+            deliver_qty = (
+                remaining_to_deliver
+                if remaining_to_deliver <= order.remaining_qty
+                else order.remaining_qty
+            )
+            if order.owner_account.account_type is AccountType.PLAYER:
+                avail_money_raw = market.ledger.balance_of(order.owner_account).raw
+                if avail_money_raw <= 0:
+                    continue
+                eff_price = effective_buy_order_unit_price(order, market)
+                if eff_price.numerator > 0:
+                    r_max = (
+                        (avail_money_raw + 1) * self._qty_scale * eff_price.denominator - 1
+                    ) // (eff_price.numerator * market.ledger.money_scale)
+                    if r_max <= 0:
+                        continue
+                    max_affordable = Quantity(raw=r_max, scale=self._qty_scale)
+                    if max_affordable < deliver_qty:
+                        deliver_qty = max_affordable
+
+            if deliver_qty.raw <= 0:
+                continue
+
+            receipt = self.execute_fleet_delivery_to_order(
+                order_id=order.order_id,
+                fleet=fleet,
+                market=market,
+                round_index=round_index,
+                quantity=deliver_qty,
+                warehouses=warehouses,
+                on_construction_delivery=on_construction_delivery,
+            )
+            receipts.append(receipt)
+            remaining_to_deliver = remaining_to_deliver - deliver_qty
+
+        return tuple(receipts)

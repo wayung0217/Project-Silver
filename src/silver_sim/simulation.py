@@ -1,16 +1,26 @@
-"""單一城市完整每日迴圈整合器（交易期 → 結算期 → 滿意度與人口流動 → 結算末重算價格）。
+"""單一城市完整每日迴圈整合器（交易期 → 結算期 → 滿意度與人口流動 → 施工落成 → 結算末重算價格）。
 
 規格依據：
-- docs/design/economy_v7.md §3, §4, §5, §6, §9
-- 單城範圍：僅涵蓋單一城市及其市場，不包含多城、跨城運輸與散商 AI 決策。
+- docs/design/economy_v9.md §2, §3.2, §4, §5, §6, §8.1, §8.2, §9
+- 單城範圍：僅涵蓋單一城市、市場、港口收購簿與兩階段工地施工整合；多城運輸與散商 AI 位於 world.py / trader_ai.py。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
+from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
+from silver_sim.construction import (
+    ConstructionKind,
+    ConstructionManager,
+    ConstructionProject,
+    ConstructionRulesConfig,
+    HousingZoneQuota,
+)
 from silver_sim.fixed_point import Money, Quantity
+from silver_sim.fleet import Fleet
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.population import (
@@ -51,7 +61,7 @@ from silver_sim.warehouse import (
 
 @dataclass(frozen=True)
 class WorkshopState:
-    """單一工坊之完整狀態（統合消耗量、生產與勞力資訊）。"""
+    """單一工坊之完整狀態（統合消耗量、生產、勞力與封存／重啟週期資訊）。"""
 
     workshop_id: str
     owner_account: AccountId
@@ -63,6 +73,9 @@ class WorkshopState:
     output_good_id: str
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
+    completed_day: int = 0
+    last_mothballed_day: int | None = None
+    last_reopened_day: int | None = None
 
     @property
     def is_city_owned(self) -> bool:
@@ -113,17 +126,24 @@ class WorkshopState:
         )
 
     def with_active_workers(self, new_workers: int) -> WorkshopState:
-        return WorkshopState(
-            workshop_id=self.workshop_id,
-            owner_account=self.owner_account,
-            warehouse_id=self.warehouse_id,
-            worker_class=self.worker_class,
-            active_workers=new_workers,
-            max_workers=self.max_workers,
-            is_mothballed=self.is_mothballed,
-            output_good_id=self.output_good_id,
-            full_output_qty=self.full_output_qty,
-            full_input_demands=self.full_input_demands,
+        return replace(self, active_workers=new_workers)
+
+    def with_mothballed(self, is_mothballed: bool, *, day: int) -> WorkshopState:
+        """設定工坊封存／重啟狀態：封存立刻遣散所有在職員工；重啟亦維持 active_workers=0 等次日補職。"""
+        if isinstance(day, bool) or not isinstance(day, int) or day < 0:
+            raise ValueError(f"day must be >= 0 int, got {day!r}")
+        if is_mothballed:
+            return replace(
+                self,
+                is_mothballed=True,
+                active_workers=0,
+                last_mothballed_day=day,
+            )
+        return replace(
+            self,
+            is_mothballed=False,
+            active_workers=0,
+            last_reopened_day=day,
         )
 
 
@@ -160,7 +180,7 @@ class CitySimulationConfig:
 
 @dataclass(frozen=True)
 class HousingBuildingSpec:
-    """單棟住宅建築規格（用於地段優先住滿制租金結算，economy_v7.md §4.2）。"""
+    """單棟住宅建築規格（用於地段優先住滿制租金結算，economy_v9.md §2, §4.2）。"""
 
     building_id: str
     owner_account: AccountId
@@ -175,6 +195,12 @@ class HousingBuildingSpec:
         if self.beds < 0:
             raise ValueError(f"beds must be >= 0, got {self.beds}")
 
+    def with_location_score(self, new_score: int) -> HousingBuildingSpec:
+        """預留未來擴建城牆／城市升格時調整單棟住宅地段分。"""
+        if isinstance(new_score, bool) or not isinstance(new_score, int):
+            raise TypeError("new_score must be int")
+        return replace(self, location_score=new_score)
+
 
 @dataclass(frozen=True)
 class DailyStepReport:
@@ -187,6 +213,7 @@ class DailyStepReport:
     new_daily_consumption: DailyConsumptionSnapshot
     post_settlement_prices: dict[str, Fraction]
     post_settlement_bands: dict[str, PriceBand]
+    completed_project_ids: tuple[str, ...] = ()
 
 
 def _build_housing_occupancies(
@@ -237,7 +264,7 @@ def _build_housing_occupancies(
 
 
 class SingleCitySimulation:
-    """單一城市完整日迴圈控制器（交易期 → 結算期 → 滿意度／人口 → 重算價格）。"""
+    """單一城市完整日迴圈控制器（交易期 → 結算期 → 滿意度／人口 → 完工落成 → 重算價格）。"""
 
     def __init__(
         self,
@@ -256,6 +283,8 @@ class SingleCitySimulation:
         city_account: AccountId,
         gov_account: AccountId,
         city_warehouse: Warehouse,
+        housing_zone_quota: HousingZoneQuota | None = None,
+        construction_rules: ConstructionRulesConfig | None = None,
     ) -> None:
         self._city_id = city_id
         self._config = config
@@ -289,6 +318,25 @@ class SingleCitySimulation:
         self._remainders = PopulationRemainderBuckets.zero()
         self._current_round = 0
 
+        self._buy_order_book = PortBuyOrderBook(
+            city_id=city_id, qty_scale=config.qty_scale
+        )
+        self._housing_zone_quota = housing_zone_quota
+        self._construction_rules = construction_rules
+        self._construction_manager: ConstructionManager | None = (
+            ConstructionManager(
+                city_id=city_id,
+                qty_scale=config.qty_scale,
+                money_scale=config.money_scale,
+                rules=construction_rules,
+                housing_zone_quota=housing_zone_quota,
+            )
+            if construction_rules is not None
+            else None
+        )
+        # 累計盤中直接經港口收購單交付工地或立項當下領走之施工消耗（待日終全球守恆一次取走核對）
+        self._pending_construction_consumed_raw: dict[str, int] = {}
+
         initial_consumption = self._compute_current_daily_consumption()
         initial_pricing_ref = self._compute_current_pricing_reference_rate(
             initial_consumption
@@ -310,6 +358,10 @@ class SingleCitySimulation:
     @property
     def city_id(self) -> str:
         return self._city_id
+
+    @property
+    def city_account(self) -> AccountId:
+        return self._city_account
 
     @property
     def tracked_goods(self) -> tuple[str, ...]:
@@ -340,6 +392,30 @@ class SingleCitySimulation:
         return self._city_warehouse
 
     @property
+    def housing_buildings(self) -> tuple[HousingBuildingSpec, ...]:
+        return self._housing_buildings
+
+    @property
+    def total_beds(self) -> int:
+        return self._total_beds
+
+    @property
+    def buy_order_book(self) -> PortBuyOrderBook:
+        return self._buy_order_book
+
+    @property
+    def housing_zone_quota(self) -> HousingZoneQuota | None:
+        return self._housing_zone_quota
+
+    @property
+    def construction_rules(self) -> ConstructionRulesConfig | None:
+        return self._construction_rules
+
+    @property
+    def construction_manager(self) -> ConstructionManager | None:
+        return self._construction_manager
+
+    @property
     def populations(self) -> dict[ResidentClass, int]:
         return dict(self._populations)
 
@@ -354,6 +430,240 @@ class SingleCitySimulation:
     @property
     def remainders(self) -> PopulationRemainderBuckets:
         return self._remainders
+
+    def consume_pending_construction_consumed(self) -> dict[str, int]:
+        """取出並清空自前次讀取以來於盤中／立項時消耗之施工材料（供 MultiCityWorld 全球守恆核對）。"""
+        snapshot = dict(self._pending_construction_consumed_raw)
+        self._pending_construction_consumed_raw.clear()
+        return snapshot
+
+    def start_housing_construction(
+        self,
+        *,
+        owner_account: AccountId,
+        owner_warehouse: Warehouse,
+        beds: int,
+        required_materials: Mapping[str, Quantity],
+        base_prices: Mapping[str, Fraction],
+        total_build_days: int,
+        cash_cost: Money,
+        round_index: int | None = None,
+        project_id: str | None = None,
+        building_id: str | None = None,
+    ) -> ConstructionProject:
+        """立項城市或玩家住宅工程（注意：嚴禁更動市場 daily_consumption）。"""
+        if self._construction_manager is None:
+            raise RuntimeError(
+                f"City {self._city_id!r} has no construction_rules configured"
+            )
+        if building_id is not None and any(
+            b.building_id == building_id for b in self._housing_buildings
+        ):
+            raise ValueError(f"Duplicate building_id already exists: {building_id!r}")
+
+        resolved_round = (
+            self._current_round + 1 if round_index is None else round_index
+        )
+        project, pulled = self._construction_manager.start_housing_project(
+            round_index=resolved_round,
+            owner_account=owner_account,
+            owner_warehouse=owner_warehouse,
+            ledger=self._ledger,
+            buy_order_book=self._buy_order_book,
+            daily_consumption=self._market.daily_consumption,
+            beds=beds,
+            required_materials=required_materials,
+            base_prices=base_prices,
+            total_build_days=total_build_days,
+            cash_cost=cash_cost,
+            project_id=project_id,
+            building_id=building_id,
+        )
+        for gid, qty in pulled.items():
+            if qty.raw > 0:
+                self._pending_construction_consumed_raw[gid] = (
+                    self._pending_construction_consumed_raw.get(gid, 0) + qty.raw
+                )
+        return project
+
+    def start_workshop_construction(
+        self,
+        *,
+        owner_account: AccountId,
+        owner_warehouse: Warehouse,
+        worker_class: ResidentClass,
+        max_workers: int,
+        output_good_id: str,
+        full_output_qty: Quantity,
+        full_input_demands: tuple[tuple[str, Quantity], ...],
+        required_materials: Mapping[str, Quantity],
+        base_prices: Mapping[str, Fraction],
+        total_build_days: int,
+        cash_cost: Money,
+        round_index: int | None = None,
+        project_id: str | None = None,
+        workshop_id: str | None = None,
+    ) -> ConstructionProject:
+        """立項城市或玩家郊區工坊工程（不佔住宅圈層；嚴禁更動 daily_consumption）。"""
+        if self._construction_manager is None:
+            raise RuntimeError(
+                f"City {self._city_id!r} has no construction_rules configured"
+            )
+        if workshop_id is not None and any(
+            ws.workshop_id == workshop_id for ws in self._workshops
+        ):
+            raise ValueError(f"Duplicate workshop_id already exists: {workshop_id!r}")
+
+        resolved_round = (
+            self._current_round + 1 if round_index is None else round_index
+        )
+        project, pulled = self._construction_manager.start_workshop_project(
+            round_index=resolved_round,
+            owner_account=owner_account,
+            owner_warehouse=owner_warehouse,
+            ledger=self._ledger,
+            buy_order_book=self._buy_order_book,
+            daily_consumption=self._market.daily_consumption,
+            worker_class=worker_class,
+            max_workers=max_workers,
+            output_good_id=output_good_id,
+            full_output_qty=full_output_qty,
+            full_input_demands=full_input_demands,
+            required_materials=required_materials,
+            base_prices=base_prices,
+            total_build_days=total_build_days,
+            cash_cost=cash_cost,
+            project_id=project_id,
+            workshop_id=workshop_id,
+        )
+        for gid, qty in pulled.items():
+            if qty.raw > 0:
+                self._pending_construction_consumed_raw[gid] = (
+                    self._pending_construction_consumed_raw.get(gid, 0) + qty.raw
+                )
+        return project
+
+    def _make_construction_delivery_callback(
+        self,
+    ) -> Callable[[str, str, Quantity], None] | None:
+        if self._construction_manager is None:
+            return None
+        cm = self._construction_manager
+
+        def _on_delivery(project_id: str, good_id: str, qty: Quantity) -> None:
+            cm.receive_buy_order_delivery(project_id, good_id, qty)
+            self._pending_construction_consumed_raw[good_id] = (
+                self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
+            )
+
+        return _on_delivery
+
+    def deliver_fleet_to_buy_order(
+        self,
+        *,
+        fleet: Fleet,
+        order_id: str,
+        quantity: Quantity,
+        round_index: int | None = None,
+    ) -> BuyOrderDeliveryReceipt:
+        """停港船隊對本城單張 PortBuyOrder 交貨。"""
+        resolved_round = (
+            self._current_round + 1 if round_index is None else round_index
+        )
+        return self._buy_order_book.execute_fleet_delivery_to_order(
+            order_id=order_id,
+            fleet=fleet,
+            market=self._market,
+            round_index=resolved_round,
+            quantity=quantity,
+            warehouses=self._all_warehouses_map(),
+            on_construction_delivery=self._make_construction_delivery_callback(),
+        )
+
+    def deliver_fleet_to_buy_orders(
+        self,
+        *,
+        fleet: Fleet,
+        good_id: str,
+        max_quantity: Quantity,
+        round_index: int | None = None,
+    ) -> tuple[BuyOrderDeliveryReceipt, ...]:
+        """停港船隊依集中優先序對本城指定貨物之有效 PortBuyOrder 交貨。"""
+        resolved_round = (
+            self._current_round + 1 if round_index is None else round_index
+        )
+        return self._buy_order_book.execute_fleet_delivery(
+            fleet=fleet,
+            market=self._market,
+            round_index=resolved_round,
+            good_id=good_id,
+            max_quantity=max_quantity,
+            warehouses=self._all_warehouses_map(),
+            on_construction_delivery=self._make_construction_delivery_callback(),
+        )
+
+    def mothball_workshop(
+        self, workshop_id: str, *, day: int | None = None
+    ) -> WorkshopState:
+        """主動封存指定工坊並立刻將 active_workers 歸零（釋放人力回失業池、隔日免付工資）。"""
+        resolved_day = self._current_round if day is None else day
+        updated_list: list[WorkshopState] = []
+        target_ws: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id:
+                if ws.is_mothballed:
+                    raise ValueError(f"Workshop {workshop_id!r} is already mothballed")
+                target_ws = ws.with_mothballed(True, day=resolved_day)
+                updated_list.append(target_ws)
+            else:
+                updated_list.append(ws)
+        if target_ws is None:
+            raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
+        self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        return target_ws
+
+    def reopen_workshop(
+        self, workshop_id: str, *, day: int | None = None
+    ) -> WorkshopState:
+        """免費重啟已封存之指定工坊（0 元、0 建材、0 工期；維持 active_workers=0 等次日自然補職）。"""
+        resolved_day = self._current_round if day is None else day
+        updated_list: list[WorkshopState] = []
+        target_ws: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id:
+                if not ws.is_mothballed:
+                    raise ValueError(f"Workshop {workshop_id!r} is not mothballed")
+                target_ws = ws.with_mothballed(False, day=resolved_day)
+                updated_list.append(target_ws)
+            else:
+                updated_list.append(ws)
+        if target_ws is None:
+            raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
+        self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        return target_ws
+
+    def update_housing_location_scores(
+        self, score_updates: Mapping[str, int]
+    ) -> tuple[HousingBuildingSpec, ...]:
+        """批量調整現有住宅地段分並維持確定性排序（預留未來擴建城牆／城市升格）。"""
+        existing_ids = {b.building_id for b in self._housing_buildings}
+        for bid in score_updates:
+            if bid not in existing_ids:
+                raise KeyError(
+                    f"Housing building {bid!r} not found in {self._city_id!r}"
+                )
+        updated = [
+            (
+                b.with_location_score(score_updates[b.building_id])
+                if b.building_id in score_updates
+                else b
+            )
+            for b in self._housing_buildings
+        ]
+        self._housing_buildings = tuple(
+            sorted(updated, key=lambda b: (-b.location_score, b.building_id))
+        )
+        return self._housing_buildings
 
     def _compute_current_daily_consumption(self) -> DailyConsumptionSnapshot:
         class_demands = compute_resident_class_demands(
@@ -386,7 +696,7 @@ class SingleCitySimulation:
         }
 
     def advance_day(self) -> DailyStepReport:
-        """執行本輪結算期（鎖價 → 居民／工坊／工資租金與雙重守恆 → 滿意度 → 人口流動 → 重算明日價格）。"""
+        """執行本輪結算期（鎖價 → 居民／工坊／工地補料／工資租金與雙重守恆 → 滿意度 → 人口流動 → 完工落成 → 重算明日價格）。"""
         self._current_round += 1
         round_idx = self._current_round
 
@@ -395,11 +705,32 @@ class SingleCitySimulation:
             gid: self._market.current_price(gid) for gid in self._tracked_goods
         }
 
-        # 2. 每日貨物結算、工坊生產、工資租金與雙重守恆（金錢＋貨物）
+        # 2. 每日貨物結算、工坊生產、步驟 4 工地自倉補料、工資租金與雙重守恆（金錢＋貨物）
         housing_occ = _build_housing_occupancies(
             populations=self._populations,
             housing_buildings=self._housing_buildings,
         )
+        pull_cb: (
+            Callable[
+                [dict[WarehouseId, Warehouse]],
+                Mapping[WarehouseId, Mapping[str, Quantity]],
+            ]
+            | None
+        ) = None
+        if self._construction_manager is not None:
+            cm = self._construction_manager
+
+            def _step4_pull(
+                whs: dict[WarehouseId, Warehouse],
+            ) -> Mapping[WarehouseId, Mapping[str, Quantity]]:
+                return cm.pull_warehouse_surplus_for_waiting_projects(
+                    warehouses=whs,
+                    daily_consumption=self._market.daily_consumption,
+                    buy_order_book=self._buy_order_book,
+                )
+
+            pull_cb = _step4_pull
+
         settlement_report = run_daily_settlement(
             round_index=round_idx,
             city_account=self._city_account,
@@ -413,6 +744,7 @@ class SingleCitySimulation:
             housing_occupancies=housing_occ,
             wages_by_class=self._config.wages_by_class,
             rents_by_class=self._config.rents_by_class,
+            construction_pull_callback=pull_cb,
         )
 
         # 3. 依本輪居民供應結果更新各階層共用滿意度
@@ -445,7 +777,56 @@ class SingleCitySimulation:
             for ws in self._workshops
         )
 
-        # 5. 結算結束：以人口流動更新後的最新庫存、最新消耗量與最新價格分母參考規模重算一次價格（§5.5）
+        # 5. 步驟 8：在建工地工期倒數與完工落成啟用（住宅增加總床位；工坊以 active_workers=0 開啟）
+        completed_projects: tuple[ConstructionProject, ...] = ()
+        if self._construction_manager is not None:
+            completed_projects = self._construction_manager.advance_building_day(
+                round_index=round_idx
+            )
+            if completed_projects:
+                houses = list(self._housing_buildings)
+                workshops = list(self._workshops)
+                for proj in completed_projects:
+                    if (
+                        proj.kind is ConstructionKind.HOUSING
+                        and proj.housing_spec is not None
+                    ):
+                        h_spec = proj.housing_spec
+                        houses.append(
+                            HousingBuildingSpec(
+                                building_id=h_spec.building_id,
+                                owner_account=proj.owner_account,
+                                beds=h_spec.beds,
+                                location_score=h_spec.location_score,
+                            )
+                        )
+                    elif (
+                        proj.kind is ConstructionKind.WORKSHOP
+                        and proj.workshop_spec is not None
+                    ):
+                        w_spec = proj.workshop_spec
+                        workshops.append(
+                            WorkshopState(
+                                workshop_id=w_spec.workshop_id,
+                                owner_account=proj.owner_account,
+                                warehouse_id=w_spec.warehouse_id,
+                                worker_class=w_spec.worker_class,
+                                active_workers=0,
+                                max_workers=w_spec.max_workers,
+                                is_mothballed=False,
+                                output_good_id=w_spec.output_good_id,
+                                full_output_qty=w_spec.full_output_qty,
+                                full_input_demands=w_spec.full_input_demands,
+                                completed_day=round_idx,
+                            )
+                        )
+                self._housing_buildings = tuple(
+                    sorted(houses, key=lambda b: (-b.location_score, b.building_id))
+                )
+                self._total_beds = sum(b.beds for b in self._housing_buildings)
+                self._workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
+
+        # 6. 結算結束：以人口流動、完工落成與封存／重啟更新後的最新庫存與消耗／產能結構重算一次價格（§5.5）
         new_consumption = self._compute_current_daily_consumption()
         new_pricing_ref = self._compute_current_pricing_reference_rate(
             new_consumption
@@ -460,7 +841,7 @@ class SingleCitySimulation:
             gid: self._market.current_band(gid) for gid in self._tracked_goods
         }
 
-        # 6. 最終金錢守恆斷言
+        # 7. 最終金錢守恆斷言
         self._ledger.verify_conservation(round_index=round_idx)
         self._ledger.verify_conservation()
 
@@ -472,4 +853,5 @@ class SingleCitySimulation:
             new_daily_consumption=new_consumption,
             post_settlement_prices=post_prices,
             post_settlement_bands=post_bands,
+            completed_project_ids=tuple(p.project_id for p in completed_projects),
         )

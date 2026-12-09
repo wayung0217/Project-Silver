@@ -48,7 +48,7 @@ class PortStayNotMetError(ValueError):
 
 
 class GlobalGoodsConservationError(RuntimeError):
-    """違反 economy_v8.md §3.2 全世界（含在途船艙）貨物守恆定律。"""
+    """違反 economy_v9.md §3.2 全世界（含在途船艙與施工消耗）貨物守恆定律。"""
 
 
 @dataclass(frozen=True)
@@ -1031,13 +1031,14 @@ class FleetRegistry:
 
 @dataclass(frozen=True)
 class GlobalGoodsConservationRecord:
-    """單種貨物之全世界（全圖倉庫＋在港與在途船艙）守恆紀錄。"""
+    """單種貨物之全世界（全圖倉庫＋在港與在途船艙＋施工消耗）守恆紀錄。"""
 
     good_id: str
     before_total: Quantity
     produced: Quantity
     resident_consumed: Quantity
     workshop_consumed: Quantity
+    construction_consumed: Quantity
     expected_after: Quantity
     actual_after: Quantity
     imbalance: Quantity
@@ -1095,12 +1096,14 @@ def verify_global_goods_conservation(
     produced: Mapping[str, Quantity] | None = None,
     resident_consumed: Mapping[str, Quantity] | None = None,
     workshop_consumed: Mapping[str, Quantity] | None = None,
+    construction_consumed: Mapping[str, Quantity] | None = None,
 ) -> GlobalGoodsConservationReport:
-    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗。"""
+    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗。"""
     zero = Quantity.zero(qty_scale)
     prod_map = produced if produced is not None else {}
     res_map = resident_consumed if resident_consumed is not None else {}
     ws_map = workshop_consumed if workshop_consumed is not None else {}
+    const_map = construction_consumed if construction_consumed is not None else {}
 
     all_goods = sorted(
         set(before_totals.keys())
@@ -1108,6 +1111,7 @@ def verify_global_goods_conservation(
         | set(prod_map.keys())
         | set(res_map.keys())
         | set(ws_map.keys())
+        | set(const_map.keys())
     )
 
     records: list[GlobalGoodsConservationRecord] = []
@@ -1117,8 +1121,9 @@ def verify_global_goods_conservation(
         prod_q = prod_map.get(gid, zero)
         res_q = res_map.get(gid, zero)
         ws_q = ws_map.get(gid, zero)
+        const_q = const_map.get(gid, zero)
 
-        expected_raw = before_q.raw + prod_q.raw - res_q.raw - ws_q.raw
+        expected_raw = before_q.raw + prod_q.raw - res_q.raw - ws_q.raw - const_q.raw
         expected_q = Quantity(raw=expected_raw, scale=qty_scale)
         imbalance_q = Quantity(raw=actual_q.raw - expected_raw, scale=qty_scale)
 
@@ -1135,6 +1140,7 @@ def verify_global_goods_conservation(
                 produced=prod_q,
                 resident_consumed=res_q,
                 workshop_consumed=ws_q,
+                construction_consumed=const_q,
                 expected_after=expected_q,
                 actual_after=actual_q,
                 imbalance=imbalance_q,

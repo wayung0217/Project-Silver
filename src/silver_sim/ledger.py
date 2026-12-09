@@ -1,9 +1,9 @@
 """錢包體系、火星池、分類帳與金錢守恆檢查器。
 
 規格依據：
-- docs/design/economy_v8.md §4.1（錢包與火星池、被動負債與主動餘額檢查、散商透支診斷開關）
-- docs/design/economy_v8.md §4.2（六大金錢流分類，不得有未分類轉移）
-- docs/design/economy_v8.md §4.5（所有錢包淨變動 + 火星池淨變動 = 0）
+- docs/design/economy_v9.md §4.1（錢包與火星池、被動負債與主動餘額檢查、散商透支診斷開關）
+- docs/design/economy_v9.md §4.2（七大金錢流分類，不得有未分類轉移）
+- docs/design/economy_v9.md §4.5（所有錢包淨變動 + 火星池淨變動 = 0）
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from silver_sim.fixed_point import Money
 
 
 class AccountType(str, Enum):
-    """帳戶類型（對應 economy_v8.md §4.1）。"""
+    """帳戶類型（對應 economy_v9.md §4.1）。"""
 
     CITY = "city"
     GOV = "gov"
@@ -40,25 +40,26 @@ MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
 
 
 class MoneyFlowCategory(str, Enum):
-    """economy_v8.md §4.2 定義的六大金錢流分類。"""
+    """economy_v9.md §4.2 定義的七大金錢流分類。"""
 
     RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
     RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
-    MARKET_TRADE = "market_trade"  # 市場買賣：買方錢包 -> 賣方錢包
+    MARKET_TRADE = "market_trade"  # 市場買賣（含泛用臨時收購單）：買方錢包 -> 賣方錢包
     TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府／城市錢包（預設 100% 歸 GOV，結構支援城政拆帳）
     CREW_WAGE = "crew_wage"  # 船員日薪：船隊業主錢包（玩家／散商） -> 火星池
+    CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／玩家） -> 火星池
 
 
 class ExpenseNature(str, Enum):
-    """支出性質（對應 economy_v8.md §4.1）。"""
+    """支出性質（對應 economy_v9.md §4.1）。"""
 
-    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅）：玩家與散商允許變負
-    ACTIVE = "active"  # 主動支出（如向市場買貨及買入稅）：受主動餘額規則約束
+    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅、城市主動擴建〔未開閘門〕）：允許變負
+    ACTIVE = "active"  # 主動支出（如向市場買貨、買入稅與玩家主動建築現金費）：受主動餘額規則約束
 
 
 class InvalidMoneyFlowError(ValueError):
-    """金錢流違反 economy_v8.md §4.2 分類或方向規則。"""
+    """金錢流違反 economy_v9.md §4.2 分類或方向規則。"""
 
 
 class InsufficientFundsError(ValueError):
@@ -66,7 +67,7 @@ class InsufficientFundsError(ValueError):
 
 
 class ConservationViolationError(RuntimeError):
-    """違反 economy_v8.md §4.5 金錢守恆定律。"""
+    """違反 economy_v9.md §4.5 金錢守恆定律。"""
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,10 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
         frozenset({AccountType.MARS_POOL}),
     ),
+    MoneyFlowCategory.CONSTRUCTION_COST: (
+        frozenset({AccountType.CITY, AccountType.PLAYER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
 }
 
 
@@ -166,7 +171,7 @@ def _validate_flow_rule(spec: TransferSpec) -> None:
 class Ledger:
     """集中式分類帳與錢包餘額管理。
 
-    所有金錢移動必須經由本類別記帳，確保每筆帳目皆屬 §4.2 六類之一，
+    所有金錢移動必須經由本類別記帳，確保每筆帳目皆屬 §4.2 七類之一，
     且金錢守恆可隨時直接由分類帳推算驗證。
     """
 
