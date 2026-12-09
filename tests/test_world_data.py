@@ -656,15 +656,22 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.housing_min_actual_occupancy_ratio == Fraction(75, 100)
     assert ce.housing_lookahead_days == 7
     assert ce.housing_max_new_per_review == 1
-    assert ce.workshop_post_start_grace_days == 28
+    assert ce.workshop_post_start_grace_days == 56
     assert ce.workshop_severe_post_start_grace_days == 14
     assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
     assert ce.severe_loss_days_trigger == 10
     assert ce.mothball_extreme_glut_stock_days == Fraction(90, 1)
-    assert ce.workshop_reopen_cooldown_days == 28
+    assert ce.workshop_reopen_cooldown_days == 21
     assert ce.workshop_t1_emergency_reopen_cooldown_days == 7
     assert ce.reopen_local_max_stock_days == Fraction(15, 1)
     assert ce.reopen_export_max_stock_days == Fraction(22, 1)
+    assert ce.workshop_capacity_band_step == Fraction(1, 5)
+    assert ce.workshop_hot_expansion_cooldown_days == 14
+    assert ce.hot_shortage_price_ratio_of_base == Fraction(115, 100)
+    assert ce.startup_zero_to_one_warmup_days == 35
+    assert ce.intel_max_age_days == 30
+    assert ce.external_producer_glut_port_ratio == Fraction(50, 100)
+    assert ce.external_priority_bonus_weight == Fraction(15, 100)
     assert bundle.rules.inactive_city_workshop_production_weight == Fraction(25, 100)
     assert bundle.rules.active_city_workshop_min_reference_ratio == Fraction(50, 100)
     assert bundle.rules.mothballed_poor_floor_weight == Fraction(25, 100)
@@ -729,6 +736,24 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
         for msg in validate_world_data(
             dataclasses.replace(
                 bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_severe_days)
+            )
+        )
+    )
+    bad_band_step = dataclasses.replace(ce, workshop_capacity_band_step=Fraction(0, 1))
+    assert any(
+        "workshop_capacity_band_step" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_band_step)
+            )
+        )
+    )
+    bad_intel_age = dataclasses.replace(ce, intel_max_age_days=-1)
+    assert any(
+        "intel_max_age_days" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_intel_age)
             )
         )
     )

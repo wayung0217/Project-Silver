@@ -48,6 +48,11 @@ on:
         required: false
         default: "42,101,202"
         type: string
+      long_horizon_milestones:
+        description: "長期平行驗證里程碑天數清單（逗號分隔，預設 360,1080,1800）"
+        required: false
+        default: "360,1080,1800"
+        type: string
 
 jobs:
   ci-tests:
@@ -163,11 +168,12 @@ jobs:
           from scripts.run_l3b_long_horizon import parse_milestones
 
           raw_seeds = os.environ["INPUT_SEEDS"]
+          raw_milestones = os.environ["INPUT_MILESTONES"]
           days = int(os.environ["INPUT_DAYS"])
           seeds = [int(part.strip()) for part in raw_seeds.split(",") if part.strip()]
           if not seeds:
               raise ValueError("long_horizon_seeds cannot be empty")
-          milestones = parse_milestones("360,1080,1800", total_days=days)
+          milestones = parse_milestones(raw_milestones, total_days=days)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"seeds={json.dumps(seeds)}\n")
               f.write("milestones=" + ",".join(str(d) for d in milestones) + "\n")
@@ -175,6 +181,7 @@ jobs:
         env:
           INPUT_SEEDS: ${{ github.event.inputs.long_horizon_seeds || '42,101,202' }}
           INPUT_DAYS: ${{ github.event.inputs.long_horizon_days || '1800' }}
+          INPUT_MILESTONES: ${{ github.event.inputs.long_horizon_milestones || '360,1080,1800' }}
 
   l3b-long-horizon-matrix:
     runs-on: ubuntu-latest

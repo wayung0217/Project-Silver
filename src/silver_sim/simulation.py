@@ -61,7 +61,7 @@ from silver_sim.warehouse import (
 
 @dataclass(frozen=True)
 class WorkshopState:
-    """單一工坊之完整狀態（統合消耗量、生產、勞力與封存／重啟週期資訊）。"""
+    """單一工坊之完整狀態（統合消耗量、生產、勞力與業主產能檔位／停工重啟週期資訊）。"""
 
     workshop_id: str
     owner_account: AccountId
@@ -76,10 +76,49 @@ class WorkshopState:
     completed_day: int = 0
     last_mothballed_day: int | None = None
     last_reopened_day: int | None = None
+    capacity_ratio: Fraction | None = None
+    last_throttled_day: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.capacity_ratio is None:
+            resolved_ratio = Fraction(0) if self.is_mothballed else Fraction(1)
+            object.__setattr__(self, "capacity_ratio", resolved_ratio)
+        else:
+            if not isinstance(self.capacity_ratio, Fraction):
+                raise TypeError(
+                    f"capacity_ratio must be Fraction | None, got {type(self.capacity_ratio).__name__}"
+                )
+            if self.capacity_ratio < 0 or self.capacity_ratio > 1:
+                raise ValueError(
+                    f"capacity_ratio must be in [0, 1], got {self.capacity_ratio}"
+                )
+            if self.capacity_ratio == 0 and not self.is_mothballed:
+                object.__setattr__(self, "is_mothballed", True)
+            elif self.capacity_ratio > 0 and self.is_mothballed:
+                raise ValueError(
+                    f"Cannot set is_mothballed=True when capacity_ratio={self.capacity_ratio} > 0"
+                )
 
     @property
     def is_city_owned(self) -> bool:
         return self.owner_account.account_type is AccountType.CITY
+
+    @property
+    def effective_capacity_ratio(self) -> Fraction:
+        if self.is_mothballed:
+            return Fraction(0)
+        assert self.capacity_ratio is not None
+        return self.capacity_ratio
+
+    @property
+    def effective_max_workers(self) -> int:
+        if self.is_mothballed:
+            return 0
+        ratio = self.effective_capacity_ratio
+        if ratio <= 0:
+            return 0
+        scaled = Fraction(self.max_workers, 1) * ratio
+        return scaled.numerator // scaled.denominator
 
     def to_demand_spec(self) -> WorkshopDemandSpec:
         return WorkshopDemandSpec(
@@ -124,10 +163,46 @@ class WorkshopState:
             max_workers=self.max_workers,
             is_mothballed=self.is_mothballed,
             is_city_owned=self.is_city_owned,
+            effective_max_workers=self.effective_max_workers,
         )
 
     def with_active_workers(self, new_workers: int) -> WorkshopState:
         return replace(self, active_workers=new_workers)
+
+    def with_capacity_ratio(self, new_ratio: Fraction, *, day: int) -> WorkshopState:
+        """設定工坊業主產能檔位 [0, 1]：超過新上限的多餘員工當場釋出，不足處等次日自然補職。"""
+        if isinstance(day, bool) or not isinstance(day, int) or day < 0:
+            raise ValueError(f"day must be >= 0 int, got {day!r}")
+        if new_ratio < 0 or new_ratio > 1:
+            raise ValueError(f"new_ratio must be in [0, 1], got {new_ratio}")
+
+        old_ratio = self.effective_capacity_ratio
+        if new_ratio == 0:
+            new_cap = 0
+        else:
+            scaled = Fraction(self.max_workers, 1) * new_ratio
+            new_cap = scaled.numerator // scaled.denominator
+        new_active = min(self.active_workers, new_cap)
+
+        next_mb_day = self.last_mothballed_day
+        next_ro_day = self.last_reopened_day
+        next_th_day = self.last_throttled_day
+        if new_ratio < old_ratio:
+            next_th_day = day
+            if new_ratio == 0:
+                next_mb_day = day
+        elif new_ratio > old_ratio:
+            next_ro_day = day
+
+        return replace(
+            self,
+            is_mothballed=(new_ratio == 0),
+            capacity_ratio=new_ratio,
+            active_workers=new_active,
+            last_mothballed_day=next_mb_day,
+            last_reopened_day=next_ro_day,
+            last_throttled_day=next_th_day,
+        )
 
     def with_mothballed(self, is_mothballed: bool, *, day: int) -> WorkshopState:
         """設定工坊封存／重啟狀態：封存立刻遣散所有在職員工；重啟亦維持 active_workers=0 等次日補職。"""
@@ -137,12 +212,15 @@ class WorkshopState:
             return replace(
                 self,
                 is_mothballed=True,
+                capacity_ratio=Fraction(0),
                 active_workers=0,
                 last_mothballed_day=day,
+                last_throttled_day=day,
             )
         return replace(
             self,
             is_mothballed=False,
+            capacity_ratio=Fraction(1),
             active_workers=0,
             last_reopened_day=day,
         )
@@ -677,6 +755,51 @@ class SingleCitySimulation:
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
         return target_ws
 
+    def owner_good_capacity_ratio(
+        self, owner_account: AccountId, good_id: str
+    ) -> Fraction:
+        """查詢指定業主於本城特定貨物之現行產能檔位（無既有廠則預設滿編 1）。"""
+        ratios = [
+            ws.effective_capacity_ratio
+            for ws in self._workshops
+            if ws.owner_account == owner_account and ws.output_good_id == good_id
+        ]
+        if not ratios:
+            return Fraction(1)
+        return max(ratios)
+
+    def set_owner_good_capacity_ratio(
+        self,
+        *,
+        owner_account: AccountId,
+        good_id: str,
+        capacity_ratio: Fraction,
+        day: int | None = None,
+    ) -> tuple[WorkshopState, ...]:
+        """統一調整本城「指定業主 × 指定貨物」全體工坊之產能檔位（他方業主同貨工坊完全不受影響）。"""
+        if capacity_ratio < 0 or capacity_ratio > 1:
+            raise ValueError(
+                f"capacity_ratio must be in [0, 1], got {capacity_ratio}"
+            )
+        resolved_day = self._current_round if day is None else day
+        updated_list: list[WorkshopState] = []
+        changed: list[WorkshopState] = []
+        found = False
+        for ws in self._workshops:
+            if ws.owner_account == owner_account and ws.output_good_id == good_id:
+                found = True
+                next_ws = ws.with_capacity_ratio(capacity_ratio, day=resolved_day)
+                updated_list.append(next_ws)
+                changed.append(next_ws)
+            else:
+                updated_list.append(ws)
+        if not found:
+            raise KeyError(
+                f"No workshop for owner {owner_account!r} good {good_id!r} in {self._city_id!r}"
+            )
+        self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        return tuple(changed)
+
     def update_housing_location_scores(
         self, score_updates: Mapping[str, int]
     ) -> tuple[HousingBuildingSpec, ...]:
@@ -846,6 +969,9 @@ class SingleCitySimulation:
                         and proj.workshop_spec is not None
                     ):
                         w_spec = proj.workshop_spec
+                        owner_ratio = self.owner_good_capacity_ratio(
+                            proj.owner_account, w_spec.output_good_id
+                        )
                         workshops.append(
                             WorkshopState(
                                 workshop_id=w_spec.workshop_id,
@@ -854,11 +980,12 @@ class SingleCitySimulation:
                                 worker_class=w_spec.worker_class,
                                 active_workers=0,
                                 max_workers=w_spec.max_workers,
-                                is_mothballed=False,
+                                is_mothballed=(owner_ratio == 0),
                                 output_good_id=w_spec.output_good_id,
                                 full_output_qty=w_spec.full_output_qty,
                                 full_input_demands=w_spec.full_input_demands,
                                 completed_day=round_idx,
+                                capacity_ratio=owner_ratio,
                             )
                         )
                 self._housing_buildings = tuple(

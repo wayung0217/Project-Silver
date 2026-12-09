@@ -54,15 +54,33 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert rep["days"] == 5
         assert rep["milestone_days"] == [2, 5]
         assert rep["all_red_lines_passed"] is True
+        assert rep["ms_per_day"] >= 0.0
+        assert rep["d1_elapsed_seconds"] >= 0.0
+        assert rep["d1_ms_per_day"] >= 0.0
+        assert 0.0 <= rep["d1_pct_of_total_runtime"] <= 100.0
 
         md = format_single_seed_markdown(rep)
         assert f"Seed `{seed}`" in md
         assert "PASS" in md
+        assert "運行時間與 D1 模組計算負擔檢查點" in md
 
         milestones = rep["milestones"]
         assert isinstance(milestones, list)
         assert [m["day"] for m in milestones] == [2, 5]
+        prev_m_day = 0
         for m in milestones:
+            assert m["ms_per_day"] >= 0.0
+            assert m["interval_days"] == m["day"] - prev_m_day
+            assert m["interval_elapsed_seconds"] >= 0.0
+            assert m["interval_ms_per_day"] >= 0.0
+            assert m["d1_elapsed_seconds"] >= 0.0
+            assert m["d1_ms_per_day"] >= 0.0
+            assert 0.0 <= m["d1_pct_of_total_runtime"] <= 100.0
+            assert m["interval_d1_ms_per_day"] >= 0.0
+            assert 0.0 <= m["interval_d1_pct_of_runtime"] <= 100.0
+            assert m["d1_telemetry"]["workshop_stopped_zero_total"] >= 0
+            prev_m_day = int(m["day"])
+
             rl = m["red_lines"]
             assert rl["max_daily_money_imbalance_raw"] == 0
             assert rl["max_daily_goods_imbalance_raw"] == 0
@@ -77,6 +95,12 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["max_trader_pnl_diff_raw"] == 0
             assert rl["fleet_time_mismatch_count"] == 0
             assert len(m["cities"]) == 16
+            sample_city = m["cities"][0]
+            assert "full_workshops_count" in sample_city
+            assert "throttled_workshops_count" in sample_city
+            assert "stopped_zero_workshops_count" in sample_city
+            assert "city_capacity_bands_by_good" in sample_city
+            assert "workshops_stopped_zero" in sample_city
             assert len(m["goods"]) == 18
             assert len(m["traders"]["records"]) == 22
 
@@ -94,7 +118,10 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
     assert summary["seeds"] == [42, 101]
     assert summary["milestone_days"] == [2, 5]
     assert summary["acceptance_criteria"]["red_lines_zero_regression"] is True
+    assert "d1_performance" in summary
+    assert len(summary["d1_performance"]["by_milestone"]) == 2
     assert "紅線零退化檢核矩陣" in summary_md
+    assert "運行時間與 D1 模組計算負擔檢查點" in summary_md
     assert "Seeds: `[42, 101]`" in summary_md
     assert "第 2 天" in summary_md
     assert "第 5 天" in summary_md

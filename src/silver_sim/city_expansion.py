@@ -1,15 +1,16 @@
-"""D1 每週錯開城市動態擴建、住宅三圈選址、工坊封存與免費重啟決策引擎。
+"""D1 每週確定性錯開之城市動態擴建、住宅三圈選址、業主 20% 產能檔位減產與高級商人統一決策引擎。
 
 規格依據：
-- docs/design/economy_v9.md §5.2（建造需求不併入 daily_consumption；重啟評估使用假設重啟後預估參考規模）
-- docs/design/economy_v9.md §6（封存即時遣散 active_workers 歸零；新建／重啟以 active_workers=0 開啟隔日自然補職）
-- docs/design/economy_v9.md §8.2～§8.7（施工紀律、確定性週檢錯開、三圈住宅擴建、雙軌早鳥工坊擴建、分級封存與免費優先重啟）
-- docs/design/economy_v9.md §10（Ping-Pong 震盪遙測與 L3B 四大驗收指標）
+- docs/design/economy_v9.md §5.2（建造需求不併入 daily_consumption；減產於 20～100% 享有 50% 產能參考保底，0% 留對稱 25% 參考殘影）
+- docs/design/economy_v9.md §6（降檔即時釋出超額在職人力；升檔與新建次日自然補職）
+- docs/design/economy_v9.md §8.2～§8.7（施工紀律、確定性週檢錯開、三圈住宅擴建、高級商人四象限增減產與競爭小步接力）
+- docs/design/economy_v9.md §10（Ping-Pong 震盪遙測與 D1 運行效能追蹤）
 """
 
 from __future__ import annotations
 
 import random
+import time
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -19,6 +20,15 @@ from typing import TYPE_CHECKING
 from silver_sim.construction import ConstructionKind, HousingZoneRing
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import AccountType
+from silver_sim.merchant_advisor import (
+    ExternalGoodView,
+    MarketQuadrant,
+    MerchantAdvisorConfig,
+    analyze_external_good_view,
+    classify_good_quadrant,
+    compute_expansion_priority_score,
+    filter_fresh_external_intels,
+)
 from silver_sim.pricing import PriceBand
 from silver_sim.settlement import EMPLOYABLE_CLASSES, ResidentClass
 from silver_sim.simulation import (
@@ -44,7 +54,7 @@ def _floor_fraction_to_int(val: Fraction) -> int:
 
 @dataclass(frozen=True)
 class CityExpansionConfig:
-    """L3B D1 城市動態擴建、封存與重啟完整參數設定（全部集中於 data/economy_rules.json，零 magic number）。"""
+    """L3B D1 城市動態擴建、20% 產能檔位調控與高級商人決策完整參數（零 magic number）。"""
 
     enabled: bool
     decision_interval_days: int
@@ -66,14 +76,21 @@ class CityExpansionConfig:
     construction_cash_cost_ratio_of_materials: Fraction
     housing_build_materials: Mapping[str, Fraction]
     workshop_build_materials_by_tier: Mapping[int, Mapping[str, Fraction]]
+    workshop_capacity_band_step: Fraction
     workshop_expansion_cooldown_days: int
+    workshop_hot_expansion_cooldown_days: int
     existing_workshop_min_occupancy_ratio: Fraction
     signal_window_days: int
     high_price_ratio_of_base: Fraction
+    hot_shortage_price_ratio_of_base: Fraction
     local_shortage_band_day_ratio: Fraction
     local_tight_stock_days: Fraction
     export_local_max_stock_days: Fraction
+    startup_zero_to_one_warmup_days: int
+    intel_max_age_days: int
     external_shortage_port_ratio: Fraction
+    external_producer_glut_port_ratio: Fraction
+    external_priority_bonus_weight: Fraction
     min_expansion_margin_ratio: Fraction
     upgrade_base_lookahead_days: int
     upgrade_base_min_people: int
@@ -153,20 +170,31 @@ class CityExpansionConfig:
             for gid, amt in t_mats.items():
                 if not gid or amt <= 0:
                     raise ValueError(f"Invalid tier {tier} material {gid!r}={amt}")
-        if self.workshop_expansion_cooldown_days < 0:
-            raise ValueError("workshop_expansion_cooldown_days must be >= 0")
+        if not (0 < self.workshop_capacity_band_step <= 1):
+            raise ValueError("workshop_capacity_band_step must be in (0, 1]")
+        if (
+            self.workshop_expansion_cooldown_days < 0
+            or self.workshop_hot_expansion_cooldown_days < 0
+        ):
+            raise ValueError("workshop expansion cooldown days must be >= 0")
         if not (0 < self.existing_workshop_min_occupancy_ratio <= 1):
             raise ValueError("existing_workshop_min_occupancy_ratio must be in (0, 1]")
         if self.signal_window_days < 1:
             raise ValueError("signal_window_days must be >= 1")
-        if self.high_price_ratio_of_base < 1:
-            raise ValueError("high_price_ratio_of_base must be >= 1")
+        if self.high_price_ratio_of_base < 1 or self.hot_shortage_price_ratio_of_base < 1:
+            raise ValueError("price ratio thresholds must be >= 1")
         if not (0 < self.local_shortage_band_day_ratio <= 1):
             raise ValueError("local_shortage_band_day_ratio must be in (0, 1]")
         if self.local_tight_stock_days < 0 or self.export_local_max_stock_days < 0:
             raise ValueError("stock day thresholds must be >= 0")
+        if self.startup_zero_to_one_warmup_days < 0 or self.intel_max_age_days < 0:
+            raise ValueError("warmup and intel age thresholds must be >= 0")
         if not (0 < self.external_shortage_port_ratio <= 1):
             raise ValueError("external_shortage_port_ratio must be in (0, 1]")
+        if not (0 < self.external_producer_glut_port_ratio <= 1):
+            raise ValueError("external_producer_glut_port_ratio must be in (0, 1]")
+        if self.external_priority_bonus_weight < 0:
+            raise ValueError("external_priority_bonus_weight must be >= 0")
         if self.min_expansion_margin_ratio < 0:
             raise ValueError("min_expansion_margin_ratio must be >= 0")
         if self.upgrade_base_lookahead_days < 1 or self.upgrade_base_min_people < 0:
@@ -206,6 +234,20 @@ class CityExpansionConfig:
         if self.ping_pong_window_days < 1:
             raise ValueError("ping_pong_window_days must be >= 1")
 
+    def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
+        return MerchantAdvisorConfig(
+            high_price_ratio_of_base=self.high_price_ratio_of_base,
+            hot_shortage_price_ratio_of_base=self.hot_shortage_price_ratio_of_base,
+            local_shortage_band_day_ratio=self.local_shortage_band_day_ratio,
+            local_tight_stock_days=self.local_tight_stock_days,
+            export_local_max_stock_days=self.export_local_max_stock_days,
+            external_shortage_port_ratio=self.external_shortage_port_ratio,
+            external_producer_glut_port_ratio=self.external_producer_glut_port_ratio,
+            external_priority_bonus_weight=self.external_priority_bonus_weight,
+            mothball_extreme_glut_stock_days=self.mothball_extreme_glut_stock_days,
+            intel_max_age_days=self.intel_max_age_days,
+        )
+
 
 @dataclass(frozen=True)
 class WorkshopRecipeBlueprint:
@@ -244,11 +286,12 @@ class CityExpansionEvent:
     zone_ring: str | None = None
     cash_cost_raw: int = 0
     is_ping_pong: bool = False
+    capacity_ratio: Fraction | None = None
 
 
 @dataclass(frozen=True)
 class CityD1Summary:
-    """單一城市累積 D1 動態擴建／封存／重啟遙測快照。"""
+    """單一城市累積 D1 動態擴建／檔位調控／重啟遙測快照。"""
 
     city_id: str
     review_phase_day: int
@@ -267,11 +310,12 @@ class CityD1Summary:
     workshop_reopened_by_good: dict[str, int]
     ping_pong_events: int
     construction_cash_cost_raw: int
+    workshop_stopped_zero_total: int = 0
 
 
 @dataclass(frozen=True)
 class CityExpansionTelemetry:
-    """全海圖 D1 動態決策累積遙測快照。"""
+    """全海圖 D1 動態決策累積遙測快照（含 D1 累計計算耗時）。"""
 
     enabled: bool
     decision_interval_days: int
@@ -290,11 +334,14 @@ class CityExpansionTelemetry:
     ping_pong_events: int
     construction_cash_cost_raw: int
     by_city: dict[str, CityD1Summary]
+    workshop_stopped_zero_total: int = 0
+    d1_elapsed_seconds_total: float = 0.0
 
 
 @dataclass(frozen=True)
-class _DailyLossPoint:
+class _DailyGroupLossPoint:
     day_index: int
+    actual_profit: Fraction
     is_mild_loss: bool
     is_severe_loss: bool
 
@@ -305,14 +352,6 @@ class _DailyGoodSignalPoint:
     price: Fraction
     band: PriceBand
     stock_raw: int
-
-
-@dataclass(frozen=True)
-class _ExternalGoodSignal:
-    has_intel: bool
-    weighted_avg_price: Fraction
-    shortage_ratio: Fraction
-    is_shortage: bool
 
 
 @dataclass
@@ -346,6 +385,7 @@ class _MutableCityD1Stats:
     workshop_started_by_good: dict[str, int] = field(default_factory=dict)
     workshop_mothballed_total: int = 0
     workshop_reopened_total: int = 0
+    workshop_stopped_zero_total: int = 0
     workshop_mothballed_by_good: dict[str, int] = field(default_factory=dict)
     workshop_reopened_by_good: dict[str, int] = field(default_factory=dict)
     ping_pong_events: int = 0
@@ -366,6 +406,7 @@ class _MutableCityD1Stats:
             workshop_started_by_good=dict(sorted(self.workshop_started_by_good.items())),
             workshop_mothballed_total=self.workshop_mothballed_total,
             workshop_reopened_total=self.workshop_reopened_total,
+            workshop_stopped_zero_total=self.workshop_stopped_zero_total,
             workshop_mothballed_by_good=dict(
                 sorted(self.workshop_mothballed_by_good.items())
             ),
@@ -397,7 +438,7 @@ def _compute_cash_cost_money(
 
 
 class CityExpansionEngine:
-    """每週確定性錯開之城市動態擴建（住宅＋雙軌工坊）、分級封存與免費重啟控制器。"""
+    """每週確定性錯開之城市動態擴建（住宅＋競爭小步接力工坊）與業主 20% 檔位調控控制器。"""
 
     def __init__(
         self,
@@ -410,6 +451,7 @@ class CityExpansionEngine:
         intel_provider: MarketIntelProvider | None = None,
     ) -> None:
         self._config = config
+        self._advisor_cfg = config.to_merchant_advisor_config()
         self._base_prices = dict(base_prices)
         self._recipes_by_output = dict(recipes_by_output)
         self._good_tiers = dict(good_tiers)
@@ -422,12 +464,14 @@ class CityExpansionEngine:
 
         self._phases_initialized = False
         self._city_phases: dict[str, int] = {}
-        self._ws_loss_history: dict[str, deque[_DailyLossPoint]] = {}
+        self._group_loss_history: dict[str, dict[str, deque[_DailyGroupLossPoint]]] = {}
         self._good_signal_history: dict[str, dict[str, deque[_DailyGoodSignalPoint]]] = {}
-        self._last_mothball_day_by_city_good: dict[str, dict[str, int]] = {}
-        self._last_ws_start_or_reopen_by_city_good: dict[str, dict[str, int]] = {}
+        self._last_step_down_by_city_good: dict[str, dict[str, int]] = {}
+        self._last_step_up_by_city_good: dict[str, dict[str, int]] = {}
+        self._last_ws_full_or_start_by_city_good: dict[str, dict[str, int]] = {}
         self._stats_by_city: dict[str, _MutableCityD1Stats] = {}
         self._events: list[CityExpansionEvent] = []
+        self._d1_elapsed_seconds_total: float = 0.0
 
     @property
     def config(self) -> CityExpansionConfig:
@@ -440,6 +484,10 @@ class CityExpansionEngine:
     @property
     def events(self) -> tuple[CityExpansionEvent, ...]:
         return tuple(self._events)
+
+    @property
+    def d1_elapsed_seconds_total(self) -> float:
+        return self._d1_elapsed_seconds_total
 
     def city_phases(self) -> dict[str, int]:
         return dict(sorted(self._city_phases.items()))
@@ -491,6 +539,7 @@ class CityExpansionEngine:
         w_comp = 0
         mb_tot = 0
         re_tot = 0
+        stop_zero_tot = 0
         pp_tot = 0
         cash_raw = 0
         by_city: dict[str, CityD1Summary] = {}
@@ -504,6 +553,7 @@ class CityExpansionEngine:
             w_comp += c_sum.workshop_completed_total
             mb_tot += c_sum.workshop_mothballed_total
             re_tot += c_sum.workshop_reopened_total
+            stop_zero_tot += c_sum.workshop_stopped_zero_total
             pp_tot += c_sum.ping_pong_events
             cash_raw += c_sum.construction_cash_cost_raw
             for r_k, val in c_sum.housing_started_by_ring.items():
@@ -532,10 +582,39 @@ class CityExpansionEngine:
             workshop_started_by_good=dict(sorted(w_started_by_good.items())),
             workshop_mothballed_total=mb_tot,
             workshop_reopened_total=re_tot,
+            workshop_stopped_zero_total=stop_zero_tot,
             ping_pong_events=pp_tot,
             construction_cash_cost_raw=cash_raw,
             by_city=by_city,
+            d1_elapsed_seconds_total=self._d1_elapsed_seconds_total,
         )
+
+    def _group_last_up_day(
+        self, cid: str, gid: str, group_ws: list[WorkshopState]
+    ) -> int:
+        ref = self._last_step_up_by_city_good.get(cid, {}).get(gid, 0)
+        for ws in group_ws:
+            ws_ref = max(
+                ws.completed_day,
+                ws.last_reopened_day if ws.last_reopened_day is not None else 0,
+            )
+            if ws_ref > ref:
+                ref = ws_ref
+        return ref
+
+    def _group_last_down_day(
+        self, cid: str, gid: str, group_ws: list[WorkshopState]
+    ) -> int | None:
+        ref = self._last_step_down_by_city_good.get(cid, {}).get(gid)
+        for ws in group_ws:
+            cand = (
+                ws.last_throttled_day
+                if ws.last_throttled_day is not None
+                else ws.last_mothballed_day
+            )
+            if cand is not None and (ref is None or cand > ref):
+                ref = cand
+        return ref
 
     def _record_daily_city_observations(
         self,
@@ -544,7 +623,7 @@ class CityExpansionEngine:
         day_index: int,
         pre_step9: PreStep9CitySnapshot,
     ) -> None:
-        """每日記錄城市工坊損益、貨物市場歷史訊號與步驟 8 完工事件（即使非該城週檢日亦每日記錄）。"""
+        """每日按（城市×貨類）彙總城市工坊營運損益、市況訊號與完工事件（非週檢日亦每日記錄）。"""
         cid = city.city_id
         stats = self._get_city_stats(cid)
 
@@ -576,7 +655,7 @@ class CityExpansionEngine:
                         stats.workshop_completed_by_tier.get(tier, 0) + 1
                     )
                     if proj.owner_account.account_type is AccountType.CITY:
-                        cd_map = self._last_ws_start_or_reopen_by_city_good.setdefault(
+                        cd_map = self._last_ws_full_or_start_by_city_good.setdefault(
                             cid, {}
                         )
                         prev = cd_map.get(out_gid)
@@ -593,54 +672,85 @@ class CityExpansionEngine:
                         )
                     )
 
-        # 2. 記錄城市未封存且 locked_workers > 0 工坊之當日營運損益（0 人空廠絕不計虧損；輕微虧損於保護期內不計）
-        ws_by_id = {ws.workshop_id: ws for ws in city.workshops}
-        loss_win = self._config.loss_window_days
+        # 2. 按「城市業主 × 貨物」群組彙總當日損益（0 人空群組絕不計虧損；嚴重失血軌依基準價嚴格鎖定原料倒掛）
+        city_ws_by_good: dict[str, list[WorkshopState]] = {}
+        ws_by_id: dict[str, WorkshopState] = {}
+        for ws in city.workshops:
+            ws_by_id[ws.workshop_id] = ws
+            if ws.is_city_owned:
+                city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
+
+        workers_by_good: dict[str, int] = {}
+        output_raw_by_good: dict[str, int] = {}
+        output_frac_by_good: dict[str, Fraction] = {}
+        mat_cost_by_good: dict[str, Fraction] = {}
+        wages_raw_by_good: dict[str, int] = {}
+        wages_frac_by_good: dict[str, Fraction] = {}
+
         for rec in pre_step9.settlement.workshop_records:
-            ws = ws_by_id.get(rec.workshop_id)
-            if ws is None or ws.owner_account.account_type is not AccountType.CITY:
+            ws_obj = ws_by_id.get(rec.workshop_id)
+            if ws_obj is None or not ws_obj.is_city_owned:
                 continue
-            dq = self._ws_loss_history.setdefault(ws.workshop_id, deque())
+            gid = rec.output_good_id
+            workers_by_good[gid] = workers_by_good.get(gid, 0) + rec.locked_workers
+            output_raw_by_good[gid] = output_raw_by_good.get(gid, 0) + rec.output_quantity.raw
+            output_frac_by_good[gid] = (
+                output_frac_by_good.get(gid, Fraction(0))
+                + rec.output_quantity.to_fraction()
+            )
+            mat_cost_by_good[gid] = (
+                mat_cost_by_good.get(gid, Fraction(0)) + rec.material_cost.to_fraction()
+            )
+            wages_raw_by_good[gid] = wages_raw_by_good.get(gid, 0) + rec.wages_paid.raw
+            wages_frac_by_good[gid] = (
+                wages_frac_by_good.get(gid, Fraction(0)) + rec.wages_paid.to_fraction()
+            )
+
+        loss_win = self._config.loss_window_days
+        city_loss_map = self._group_loss_history.setdefault(cid, {})
+        for gid, group_ws in city_ws_by_good.items():
+            dq = city_loss_map.setdefault(gid, deque())
             while dq and dq[0].day_index <= day_index - loss_win:
                 dq.popleft()
-            if rec.locked_workers <= 0:
+            if workers_by_good.get(gid, 0) <= 0:
                 continue
 
-            locked_price = pre_step9.locked_prices.get(
-                rec.output_good_id, self._base_prices.get(rec.output_good_id, Fraction(0))
-            )
-            revenue = rec.output_quantity.to_fraction() * locked_price
-            total_cost = rec.material_cost.to_fraction() + rec.wages_paid.to_fraction()
-            profit = revenue - total_cost
+            base_px = self._base_prices.get(gid, Fraction(0))
+            locked_px = pre_step9.locked_prices.get(gid, base_px)
+            out_frac = output_frac_by_good.get(gid, Fraction(0))
+            mat_cost = mat_cost_by_good.get(gid, Fraction(0))
+            wages_frac = wages_frac_by_good.get(gid, Fraction(0))
+            total_cost = mat_cost + wages_frac
+            actual_profit = out_frac * locked_px - total_cost
 
-            last_reopen = ws.last_reopened_day if ws.last_reopened_day is not None else 0
-            start_ref = max(ws.completed_day, last_reopen)
-            days_since_start = day_index - start_ref
-            is_processing = len(ws.full_input_demands) > 0
-
+            days_since_up = day_index - self._group_last_up_day(cid, gid, group_ws)
             is_mild_loss = (
-                days_since_start > self._config.workshop_post_start_grace_days
-                and profit < 0
+                days_since_up > self._config.workshop_post_start_grace_days
+                and actual_profit < 0
             )
+
+            has_processing = any(len(w.full_input_demands) > 0 for w in group_ws)
             is_severe_loss = False
-            if is_processing and profit < 0:
-                if rec.output_quantity.raw == 0 and rec.wages_paid.raw > 0:
+            if has_processing:
+                out_raw = output_raw_by_good.get(gid, 0)
+                wages_raw = wages_raw_by_good.get(gid, 0)
+                if out_raw == 0 and wages_raw > 0:
                     is_severe_loss = True
-                elif (
-                    total_cost > 0
-                    and (profit / total_cost) < self._config.severe_loss_margin_threshold
-                ):
-                    is_severe_loss = True
+                elif total_cost > 0:
+                    base_profit = out_frac * base_px - total_cost
+                    if (base_profit / total_cost) < self._config.severe_loss_margin_threshold:
+                        is_severe_loss = True
 
             dq.append(
-                _DailyLossPoint(
+                _DailyGroupLossPoint(
                     day_index=day_index,
+                    actual_profit=actual_profit,
                     is_mild_loss=is_mild_loss,
                     is_severe_loss=is_severe_loss,
                 )
             )
 
-        # 3. 記錄各貨物近 max(signal_window_days, loss_window_days) 天市場價格、燈號與庫存趨勢
+        # 3. 記錄各貨物近觀察視窗市場價格、燈號與庫存趨勢
         obs_win = max(self._config.signal_window_days, loss_win)
         city_sig = self._good_signal_history.setdefault(cid, {})
         for gid in city.tracked_goods:
@@ -656,56 +766,6 @@ class CityExpansionEngine:
                 )
             )
 
-    def _compute_external_signal(
-        self,
-        *,
-        good_id: str,
-        external_intels: Mapping[str, CityMarketIntel],
-    ) -> _ExternalGoodSignal:
-        base_price = self._base_prices[good_id]
-        weighted_num = Fraction(0)
-        total_weight = Fraction(0)
-        demand_ports = 0
-        shortage_ports = 0
-
-        for ext in external_intels.values():
-            true_dem = ext.true_consumption_of(good_id)
-            if true_dem <= 0:
-                continue
-            demand_ports += 1
-            px = ext.current_price(good_id)
-            band = ext.price_model.band_at(
-                good_id,
-                ext.stock_of(good_id),
-                ext.consumption_of(good_id),
-                is_specialty=ext.is_specialty(good_id),
-            )
-            if band is PriceBand.BAND_0_CRITICAL or band is PriceBand.BAND_1_SHORTAGE:
-                shortage_ports += 1
-            weighted_num += true_dem * px
-            total_weight += true_dem
-
-        if demand_ports == 0 or total_weight <= 0:
-            return _ExternalGoodSignal(
-                has_intel=False,
-                weighted_avg_price=base_price,
-                shortage_ratio=Fraction(0),
-                is_shortage=False,
-            )
-
-        avg_px = weighted_num / total_weight
-        short_ratio = Fraction(shortage_ports, demand_ports)
-        is_short = (
-            avg_px >= base_price * self._config.high_price_ratio_of_base
-            or short_ratio >= self._config.external_shortage_port_ratio
-        )
-        return _ExternalGoodSignal(
-            has_intel=True,
-            weighted_avg_price=avg_px,
-            shortage_ratio=short_ratio,
-            is_shortage=is_short,
-        )
-
     def _hypothetical_price_and_days_for_workshop(
         self,
         *,
@@ -713,7 +773,7 @@ class CityExpansionEngine:
         good_id: str,
         extra_full_output_qty: Quantity,
     ) -> tuple[Fraction, Fraction, Fraction]:
-        """計算「假設額外加入 1 座滿編新工坊後」的參考規模、預估市價與預估庫存天數（§8.5 專用於尚無現廠之新特產）。"""
+        """計算「假設額外加入 1 座滿編新工坊後」的參考規模、預估市價與預估庫存天數（專用於 0→1 開荒）。"""
         active_out = Fraction(0)
         for ws in city.workshops:
             if (
@@ -757,7 +817,7 @@ class CityExpansionEngine:
         full_input_demands: tuple[tuple[str, Quantity], ...],
         expected_sell_price: Fraction,
     ) -> bool:
-        """依保守原料口徑 max(本城當前市價, 基準價) 計算預估毛利率是否達安全門檻（§8.5.3, §8.7.2）。"""
+        """依保守原料口徑 max(本城當前市價, 基準價) 計算預估毛利率是否達安全門檻（§8.5, §8.7）。"""
         input_cost = Fraction(0)
         for inp_gid, inp_qty in full_input_demands:
             local_px = city.market.current_price(inp_gid)
@@ -772,12 +832,12 @@ class CityExpansionEngine:
         margin_ratio = (revenue - total_cost) / total_cost
         return margin_ratio >= self._config.min_expansion_margin_ratio
 
-    def _run_step9_1_mothball(
+    def _run_step9_1_capacity_step_down(
         self,
         *,
         city: SingleCitySimulation,
         day_index: int,
-        external_intels: Mapping[str, CityMarketIntel],
+        ext_views: Mapping[str, ExternalGoodView],
     ) -> None:
         cid = city.city_id
         stats = self._get_city_stats(cid)
@@ -787,35 +847,40 @@ class CityExpansionEngine:
         mild_trigger = self._config.loss_days_trigger
         severe_trigger = self._config.severe_loss_days_trigger
         loss_win = self._config.loss_window_days
-        mb_cooldown_map = self._last_mothball_day_by_city_good.setdefault(cid, {})
+        band_step = self._config.workshop_capacity_band_step
 
-        active_by_good: dict[str, list[int]] = {}
-        city_workshops = list(city.workshops)
-        for idx, ws in enumerate(city_workshops):
-            if ws.is_city_owned and not ws.is_mothballed:
-                active_by_good.setdefault(ws.output_good_id, []).append(idx)
+        group_by_good: dict[str, list[WorkshopState]] = {}
+        for ws in city.workshops:
+            if ws.is_city_owned:
+                group_by_good.setdefault(ws.output_good_id, []).append(ws)
 
         city_sig = self._good_signal_history.get(cid, {})
-        for gid in sorted(active_by_good.keys()):
-            last_mb_good = mb_cooldown_map.get(gid)
-            if last_mb_good is not None and (day_index - last_mb_good) < cooldown_days:
+        city_loss_map = self._group_loss_history.setdefault(cid, {})
+        step_down_map = self._last_step_down_by_city_good.setdefault(cid, {})
+        step_up_map = self._last_step_up_by_city_good.get(cid, {})
+
+        for gid in sorted(group_by_good.keys()):
+            group_ws = group_by_good[gid]
+            cur_ratio = max(ws.effective_capacity_ratio for ws in group_ws)
+            if cur_ratio <= 0:
                 continue
 
+            dq = city_loss_map.get(gid)
+            if not dq:
+                continue
+
+            days_since_up = day_index - self._group_last_up_day(cid, gid, group_ws)
+            has_processing = any(len(ws.full_input_demands) > 0 for ws in group_ws)
+
+            # 軌道 ④ 上游斷血／基準價原料倒掛（僅加工廠）：直降 0% 全面停工止血
+            severe_days = sum(1 for pt in dq if pt.is_severe_loss)
+            severe_track_ok = (
+                has_processing
+                and days_since_up >= severe_grace_days
+                and severe_days >= severe_trigger
+            )
+
             local_band = city.market.current_band(gid)
-            gdq_full = city_sig.get(gid)
-            band_pts = (
-                [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
-                if gdq_full
-                else []
-            )
-            chronic_band4_glut = (
-                local_band is PriceBand.BAND_4_GLUT
-                and len(band_pts) >= loss_win
-                and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
-            )
-            ext = self._compute_external_signal(
-                good_id=gid, external_intels=external_intels
-            )
             cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
             cur_stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
             extreme_glut = (cur_ref <= 0 and cur_stock_frac > 0) or (
@@ -823,170 +888,204 @@ class CityExpansionEngine:
                 and (cur_stock_frac / cur_ref)
                 > self._config.mothball_extreme_glut_stock_days
             )
-            mild_external_protected = (
-                ext.has_intel and ext.is_shortage and not extreme_glut
-            )
+            ext_view = ext_views[gid]
 
-            eligible = []
-            for idx in active_by_good[gid]:
-                ws = city_workshops[idx]
-                last_reopen = ws.last_reopened_day if ws.last_reopened_day is not None else 0
-                start_ref = max(ws.completed_day, last_reopen)
-                days_since_start = day_index - start_ref
-                dq = self._ws_loss_history.get(ws.workshop_id)
-                if not dq:
+            new_ratio: Fraction | None = None
+            if severe_track_ok:
+                new_ratio = Fraction(0)
+            else:
+                last_down = self._group_last_down_day(cid, gid, group_ws)
+                if last_down is not None and (day_index - last_down) < cooldown_days:
+                    continue
+                if days_since_up < mild_grace_days:
+                    continue
+                mild_days = sum(1 for pt in dq if pt.is_mild_loss)
+                if mild_days < mild_trigger:
+                    continue
+                gdq_full = city_sig.get(gid)
+                band_pts = (
+                    [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
+                    if gdq_full
+                    else []
+                )
+                chronic_band4_glut = (
+                    local_band is PriceBand.BAND_4_GLUT
+                    and len(band_pts) >= loss_win
+                    and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
+                )
+                if not chronic_band4_glut:
                     continue
 
-                is_processing = len(ws.full_input_demands) > 0
-                severe_days = sum(1 for pt in dq if pt.is_severe_loss)
-                severe_track_ok = (
-                    is_processing
-                    and days_since_start >= severe_grace_days
-                    and severe_days >= severe_trigger
+                quadrant = classify_good_quadrant(
+                    local_band=local_band,
+                    extreme_glut=extreme_glut,
+                    severe_distress=False,
+                    local_tight_ok=False,
+                    ext_view=ext_view,
                 )
-                if not severe_track_ok:
-                    if days_since_start < mild_grace_days:
-                        continue
-                    mild_days = sum(1 for pt in dq if pt.is_mild_loss)
-                    if mild_days < mild_trigger:
-                        continue
-                    if not chronic_band4_glut:
-                        continue
-                    if mild_external_protected:
-                        continue
-                eligible.append(ws)
+                if quadrant is not MarketQuadrant.TRUE_GLUT:
+                    continue
 
-            if not eligible:
+                # 狀態 ③ 全區真過剩：依商業判斷每次溫和降 1 檔（20%），可一路降至 0%
+                new_ratio = max(Fraction(0), cur_ratio - band_step)
+
+            if new_ratio is None or new_ratio >= cur_ratio:
                 continue
 
-            # 同貨每次週檢最多封存 1 棟：優先選在職人數最少者，同人數按 workshop_id 字典序排後者
-            eligible.sort(key=lambda w: w.workshop_id, reverse=True)
-            eligible.sort(key=lambda w: w.active_workers)
-            chosen = eligible[0]
-
-            was_reopened_recently = (
-                chosen.last_reopened_day is not None
-                and (day_index - chosen.last_reopened_day)
-                <= self._config.ping_pong_window_days
+            city.set_owner_good_capacity_ratio(
+                owner_account=city.city_account,
+                good_id=gid,
+                capacity_ratio=new_ratio,
+                day=day_index,
             )
-            city.mothball_workshop(chosen.workshop_id, day=day_index)
-            self._ws_loss_history.pop(chosen.workshop_id, None)
-            mb_cooldown_map[gid] = day_index
+            city_loss_map[gid].clear()
+            step_down_map[gid] = day_index
 
+            last_up_ev = step_up_map.get(gid)
+            was_stepped_up_recently = (
+                last_up_ev is not None
+                and (day_index - last_up_ev) <= self._config.ping_pong_window_days
+            )
             stats.workshop_mothballed_total += 1
             stats.workshop_mothballed_by_good[gid] = (
                 stats.workshop_mothballed_by_good.get(gid, 0) + 1
             )
-            if was_reopened_recently:
+            if new_ratio == 0:
+                stats.workshop_stopped_zero_total += 1
+            if was_stepped_up_recently:
                 stats.ping_pong_events += 1
             self._events.append(
                 CityExpansionEvent(
                     day_index=day_index,
                     city_id=cid,
                     kind="workshop_mothballed",
-                    target_id=chosen.workshop_id,
+                    target_id=f"{cid}:{gid}",
                     good_id=gid,
                     tier=self._good_tiers.get(gid, 1),
-                    is_ping_pong=was_reopened_recently,
+                    is_ping_pong=was_stepped_up_recently,
+                    capacity_ratio=new_ratio,
                 )
             )
 
-    def _run_step9_2_reopen(
+    def _run_step9_2_capacity_step_up(
         self,
         *,
         city: SingleCitySimulation,
         day_index: int,
-        external_intels: Mapping[str, CityMarketIntel],
+        ext_views: Mapping[str, ExternalGoodView],
     ) -> None:
         cid = city.city_id
         stats = self._get_city_stats(cid)
         reopen_cd = self._config.workshop_reopen_cooldown_days
-        t1_emergency_cd = self._config.workshop_t1_emergency_reopen_cooldown_days
+        emergency_cd = self._config.workshop_t1_emergency_reopen_cooldown_days
         min_buf = self._config.reopen_min_input_buffer_days
-        cd_map = self._last_ws_start_or_reopen_by_city_good.setdefault(cid, {})
+        band_step = self._config.workshop_capacity_band_step
 
-        mothballed_by_good: dict[str, list[int]] = {}
-        city_workshops = list(city.workshops)
-        for idx, ws in enumerate(city_workshops):
-            if ws.is_city_owned and ws.is_mothballed:
-                mothballed_by_good.setdefault(ws.output_good_id, []).append(idx)
+        group_by_good: dict[str, list[WorkshopState]] = {}
+        for ws in city.workshops:
+            if ws.is_city_owned:
+                group_by_good.setdefault(ws.output_good_id, []).append(ws)
 
-        for gid in sorted(mothballed_by_good.keys()):
+        city_loss_map = self._group_loss_history.setdefault(cid, {})
+        step_up_map = self._last_step_up_by_city_good.setdefault(cid, {})
+        step_down_map = self._last_step_down_by_city_good.get(cid, {})
+        full_cd_map = self._last_ws_full_or_start_by_city_good.setdefault(cid, {})
+
+        for gid in sorted(group_by_good.keys()):
+            group_ws = group_by_good[gid]
+            cur_ratio = max(ws.effective_capacity_ratio for ws in group_ws)
+            if cur_ratio >= Fraction(1):
+                continue
+
             real_band = city.market.current_band(gid)
             real_price = city.market.current_price(gid)
             cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
             if real_band is PriceBand.BAND_4_GLUT or cur_ref <= 0:
                 continue
-            real_stock_days = (
-                city.city_warehouse.quantity_of(gid).to_fraction() / cur_ref
-            )
-            is_emergency_shortage = real_band in (
-                PriceBand.BAND_0_CRITICAL,
-                PriceBand.BAND_1_SHORTAGE,
-            )
 
-            candidates: list[WorkshopState] = []
-            for idx in mothballed_by_good[gid]:
-                ws = city_workshops[idx]
-                mb_day = ws.last_mothballed_day
-                is_t1_no_input = len(ws.full_input_demands) == 0
+            has_processing = any(len(ws.full_input_demands) > 0 for ws in group_ws)
+            is_t1_no_input = not has_processing
+
+            if cur_ratio == 0:
+                # 僅「完全停工 0% 之 T1 無原料農礦且亮 0 級嚴重紅燈」方享 7 天緊急喚醒；其餘等 21 天
                 eff_cd = (
-                    t1_emergency_cd
-                    if (is_t1_no_input and is_emergency_shortage)
+                    emergency_cd
+                    if (is_t1_no_input and real_band is PriceBand.BAND_0_CRITICAL)
                     else reopen_cd
                 )
-                if mb_day is None or (day_index - mb_day) >= eff_cd:
-                    candidates.append(ws)
-            if not candidates:
+            else:
+                # 尚在運轉之減產中產能（20～80%）遇 0/1 級缺貨可 7 天快速回檔
+                eff_cd = (
+                    emergency_cd
+                    if real_band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                    else reopen_cd
+                )
+
+            last_down = self._group_last_down_day(cid, gid, group_ws)
+            last_up_ev = step_up_map.get(gid)
+            last_change: int | None = last_down
+            if last_up_ev is not None and (last_change is None or last_up_ev > last_change):
+                last_change = last_up_ev
+            if last_change is None:
+                cand_down = step_down_map.get(gid)
+                last_change = cand_down
+            if last_change is not None and (day_index - last_change) < eff_cd:
                 continue
 
-            # 同貨優先選封存最久者，同日封存按 workshop_id 字典序前者；每次週檢最多重啟 1 棟
-            candidates.sort(
-                key=lambda w: (
-                    w.last_mothballed_day if w.last_mothballed_day is not None else -1,
-                    w.workshop_id,
-                )
-            )
-            chosen = candidates[0]
+            next_ratio = min(Fraction(1), cur_ratio + band_step)
 
-            # 加工原料至少須備妥 2 天滿編用量（嚴格小於 0.25 * 10 = 2.5 天避免死鎖）
+            # 加工原料至少須備妥目標新檔位之安全備料天數
+            sum_inp: dict[str, Fraction] = {}
+            sum_out = Fraction(0)
+            sum_workers = 0
+            for ws in group_ws:
+                sum_out += ws.full_output_qty.to_fraction()
+                sum_workers += ws.max_workers
+                for inp_gid, full_q in ws.full_input_demands:
+                    sum_inp[inp_gid] = sum_inp.get(inp_gid, Fraction(0)) + full_q.to_fraction()
+
             inputs_ready = True
-            for inp_gid, full_inp_qty in chosen.full_input_demands:
-                needed_buf = full_inp_qty.to_fraction() * min_buf
+            for inp_gid, full_inp_frac in sum_inp.items():
+                needed_buf = full_inp_frac * next_ratio * min_buf
                 if city.city_warehouse.quantity_of(inp_gid).to_fraction() < needed_buf:
                     inputs_ready = False
                     break
             if not inputs_ready:
                 continue
 
-            # §8.7：嚴格依真實當前市價與保守原料口徑驗算毛利（已由對稱 0.25 產地參考分母解決死鎖，不再假想灌水）
+            rep_ws = group_ws[0]
             if not self._passes_conservative_margin(
                 city=city,
-                worker_class=chosen.worker_class,
-                max_workers=chosen.max_workers,
-                full_output_qty=chosen.full_output_qty,
-                full_input_demands=chosen.full_input_demands,
+                worker_class=rep_ws.worker_class,
+                max_workers=rep_ws.max_workers,
+                full_output_qty=rep_ws.full_output_qty,
+                full_input_demands=rep_ws.full_input_demands,
                 expected_sell_price=real_price,
             ):
                 continue
 
-            local_destock_ok = (
-                real_stock_days <= self._config.reopen_local_max_stock_days
-            )
-            ext = self._compute_external_signal(
-                good_id=gid, external_intels=external_intels
-            )
+            real_stock_days = city.city_warehouse.quantity_of(gid).to_fraction() / cur_ref
+            ext_view = ext_views[gid]
+            local_destock_ok = real_stock_days <= self._config.reopen_local_max_stock_days
             export_early_ok = (
-                ext.has_intel
-                and ext.is_shortage
+                ext_view.consumer_is_shortage
+                and not ext_view.producer_is_glutted
                 and real_stock_days <= self._config.reopen_export_max_stock_days
             )
             if not (local_destock_ok or export_early_ok):
                 continue
 
-            city.reopen_workshop(chosen.workshop_id, day=day_index)
-            self._ws_loss_history.pop(chosen.workshop_id, None)
-            cd_map[gid] = day_index
+            city.set_owner_good_capacity_ratio(
+                owner_account=city.city_account,
+                good_id=gid,
+                capacity_ratio=next_ratio,
+                day=day_index,
+            )
+            city_loss_map.setdefault(gid, deque()).clear()
+            step_up_map[gid] = day_index
+            if next_ratio >= Fraction(1):
+                full_cd_map[gid] = day_index
+
             stats.workshop_reopened_total += 1
             stats.workshop_reopened_by_good[gid] = (
                 stats.workshop_reopened_by_good.get(gid, 0) + 1
@@ -996,9 +1095,10 @@ class CityExpansionEngine:
                     day_index=day_index,
                     city_id=cid,
                     kind="workshop_reopened",
-                    target_id=chosen.workshop_id,
+                    target_id=f"{cid}:{gid}",
                     good_id=gid,
                     tier=self._good_tiers.get(gid, 1),
+                    capacity_ratio=next_ratio,
                 )
             )
 
@@ -1028,7 +1128,7 @@ class CityExpansionEngine:
             return
 
         open_poor_vac = sum(
-            ws.max_workers - ws.active_workers
+            max(0, ws.effective_max_workers - ws.active_workers)
             for ws in city.workshops
             if not ws.is_mothballed and ws.worker_class is ResidentClass.POOR
         )
@@ -1118,7 +1218,7 @@ class CityExpansionEngine:
         *,
         city: SingleCitySimulation,
         day_index: int,
-        external_intels: Mapping[str, CityMarketIntel],
+        ext_views: Mapping[str, ExternalGoodView],
     ) -> None:
         cm = city.construction_manager
         if cm is None:
@@ -1126,7 +1226,7 @@ class CityExpansionEngine:
         cid = city.city_id
         stats = self._get_city_stats(cid)
 
-        # 統計當前各就業階層未就業人數與「既有開放職缺 + 納入計算之在建工坊滿編職缺」
+        # 統計當前各就業階層未就業人數與「既有開放職缺(依有效減產上限) + 納入 AI 視野之在建工坊滿編職缺」
         employed_by_class: dict[ResidentClass, int] = {
             cls: 0 for cls in EMPLOYABLE_CLASSES
         }
@@ -1136,7 +1236,9 @@ class CityExpansionEngine:
         for ws in city.workshops:
             employed_by_class[ws.worker_class] += ws.active_workers
             if not ws.is_mothballed:
-                open_vac_by_class[ws.worker_class] += ws.max_workers - ws.active_workers
+                open_vac_by_class[ws.worker_class] += max(
+                    0, ws.effective_max_workers - ws.active_workers
+                )
 
         unemployed_by_class: dict[ResidentClass, int] = {
             cls: max(0, city.populations.get(cls, 0) - employed_by_class[cls])
@@ -1149,7 +1251,8 @@ class CityExpansionEngine:
         }
 
         city_sig = self._good_signal_history.get(cid, {})
-        cd_map = self._last_ws_start_or_reopen_by_city_good.get(cid, {})
+        city_loss_map = self._group_loss_history.get(cid, {})
+        full_cd_map = self._last_ws_full_or_start_by_city_good.get(cid, {})
         candidates: list[tuple[Fraction, str, WorkshopRecipeBlueprint]] = []
 
         for gid in sorted(city.market.specialty_goods):
@@ -1163,19 +1266,38 @@ class CityExpansionEngine:
                 if ws.is_city_owned and ws.output_good_id == gid
             ]
 
-            # 1. 有舊廠封存時須先走重啟，禁止同時蓋新廠
-            if any(ws.is_mothballed for ws in city_ws_for_good):
+            # 1. 先復滿再蓋新：既有該貨群組未達 100% 滿編檔位時，嚴禁同時蓋新廠
+            if city_ws_for_good:
+                cur_ratio = max(ws.effective_capacity_ratio for ws in city_ws_for_good)
+                if cur_ratio < Fraction(1):
+                    continue
+
+            # 2. 本城尚有同貨城市工坊在籌料／施工中，絕不重複立項
+            if cm.has_in_progress_city_workshop_for_good(gid):
                 continue
 
-            # 2. 本城尚有同貨城市工坊在籌料／施工（或計入 AI 視野之同貨在建工坊）時不重複立項
-            if (
-                cm.has_in_progress_city_workshop_for_good(gid)
-                or cm.has_counted_in_progress_workshop_for_good(gid)
+            local_band = city.market.current_band(gid)
+            local_price = city.market.current_price(gid)
+            base_px = self._base_prices[gid]
+
+            # 3. 競爭對手檢核：無視缺料空殼，僅認對手正式 BUILDING 施工廠；若公開碼頭依然 0/1 級缺貨則照搶
+            if cm.has_rival_building_workshop_for_good(gid) and local_band not in (
+                PriceBand.BAND_0_CRITICAL,
+                PriceBand.BAND_1_SHORTAGE,
             ):
                 continue
 
-            # 3. 距離上一座該貨工坊完工或重啟須已滿冷卻期
-            last_event_day: int | None = cd_map.get(gid)
+            # 4. 熱度調適冷卻期：滾燙急缺用 14 天高頻小步接力，一般緊缺等 28 天
+            is_hot_shortage = (
+                local_band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                and local_price >= base_px * self._config.hot_shortage_price_ratio_of_base
+            )
+            eff_cd = (
+                self._config.workshop_hot_expansion_cooldown_days
+                if is_hot_shortage
+                else self._config.workshop_expansion_cooldown_days
+            )
+            last_event_day: int | None = full_cd_map.get(gid)
             for ws in city_ws_for_good:
                 ws_ref = max(
                     ws.completed_day,
@@ -1183,27 +1305,31 @@ class CityExpansionEngine:
                 )
                 if last_event_day is None or ws_ref > last_event_day:
                     last_event_day = ws_ref
-            if (
-                last_event_day is not None
-                and (day_index - last_event_day)
-                < self._config.workshop_expansion_cooldown_days
-            ):
+            if last_event_day is not None and (day_index - last_event_day) < eff_cd:
                 continue
 
-            # 4. 既有未封存同貨城市工坊合計在職率門檻
-            active_city_ws = [ws for ws in city_ws_for_good if not ws.is_mothballed]
-            if active_city_ws:
-                sum_active = sum(ws.active_workers for ws in active_city_ws)
-                sum_max = sum(ws.max_workers for ws in active_city_ws)
+            # 5. 既有城市工坊體檢：在職率 >= 80% 且近視窗整體必須賺錢（賠錢生意不擴張）
+            if city_ws_for_good:
+                sum_active = sum(ws.active_workers for ws in city_ws_for_good)
+                sum_cap = sum(ws.effective_max_workers for ws in city_ws_for_good)
                 if (
-                    sum_max <= 0
-                    or Fraction(sum_active, sum_max)
+                    sum_cap <= 0
+                    or Fraction(sum_active, sum_cap)
                     < self._config.existing_workshop_min_occupancy_ratio
                 ):
                     continue
+                gdq_loss = city_loss_map.get(gid)
+                sig_win = self._config.signal_window_days
+                if gdq_loss:
+                    recent_losses = [
+                        pt for pt in gdq_loss if pt.day_index > day_index - sig_win
+                    ]
+                    if recent_losses and sum(
+                        (pt.actual_profit for pt in recent_losses), Fraction(0)
+                    ) < Fraction(0):
+                        continue
 
-            # 5. 雙軌早鳥缺口訊號
-            base_px = self._base_prices[gid]
+            # 6. 高級商人真實需求訊號（自家帳本為主＋產地×銷地交叉過濾缺船）
             high_px_line = base_px * self._config.high_price_ratio_of_base
             gdq_full = city_sig.get(gid)
             sig_win = self._config.signal_window_days
@@ -1223,70 +1349,89 @@ class CityExpansionEngine:
                 )
                 net_decreasing = len(hist) >= 2 and hist[-1].stock_raw < hist[0].stock_raw
             else:
-                avg_local_px = city.market.current_price(gid)
-                cur_b = city.market.current_band(gid)
+                avg_local_px = local_price
                 band01_days = (
                     1
-                    if cur_b in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                    if local_band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
                     else 0
                 )
                 net_decreasing = False
 
             cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
             cur_stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
-            cur_stock_days = (
-                cur_stock_frac / cur_ref if cur_ref > 0 else None
-            )
+            cur_stock_days = cur_stock_frac / cur_ref if cur_ref > 0 else None
 
-            track1_ok = avg_local_px >= high_px_line
-            if not track1_ok and hist:
+            local_tight_ok = avg_local_px >= high_px_line
+            if not local_tight_ok and hist:
                 if (
                     Fraction(band01_days, len(hist))
                     > self._config.local_shortage_band_day_ratio
                 ):
-                    track1_ok = True
+                    local_tight_ok = True
             if (
-                not track1_ok
+                not local_tight_ok
                 and cur_stock_days is not None
                 and cur_stock_days <= self._config.local_tight_stock_days
                 and net_decreasing
+                and local_price >= base_px
             ):
-                track1_ok = True
+                local_tight_ok = True
 
-            ext = self._compute_external_signal(
-                good_id=gid, external_intels=external_intels
-            )
-            if cur_stock_days is not None:
-                eff_local_days = cur_stock_days
+            ext_view = ext_views[gid]
+            if city_ws_for_good:
+                # 已有廠之城市：必須自家碼頭親眼見緊，且若產地普遍爆倉則判為缺船不擴建（除非自己 0/1 級缺）
+                if not local_tight_ok:
+                    continue
+                if ext_view.producer_is_glutted and local_band not in (
+                    PriceBand.BAND_0_CRITICAL,
+                    PriceBand.BAND_1_SHORTAGE,
+                ):
+                    continue
             else:
-                _, _, hyp_days = self._hypothetical_price_and_days_for_workshop(
-                    city=city,
-                    good_id=gid,
-                    extra_full_output_qty=bp.full_output_qty,
+                # 0→1 開荒特例：先過 35 天海運暖機（除非自己已亮 0/1 級急缺），並以銷地缺口且產地未爆倉為據
+                if (
+                    day_index < self._config.startup_zero_to_one_warmup_days
+                    and local_band
+                    not in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                ):
+                    continue
+                if cur_stock_days is not None:
+                    eff_local_days = cur_stock_days
+                else:
+                    _, _, hyp_days = self._hypothetical_price_and_days_for_workshop(
+                        city=city,
+                        good_id=gid,
+                        extra_full_output_qty=bp.full_output_qty,
+                    )
+                    eff_local_days = hyp_days
+                startup_ext_ok = (
+                    ext_view.consumer_is_shortage
+                    and not ext_view.producer_is_glutted
+                    and eff_local_days <= self._config.export_local_max_stock_days
                 )
-                eff_local_days = hyp_days
+                if not (local_tight_ok or startup_ext_ok):
+                    continue
 
-            track2_ok = (
-                ext.has_intel
-                and ext.is_shortage
-                and eff_local_days <= self._config.export_local_max_stock_days
-            )
-            if not (track1_ok or track2_ok):
+            # 7. 上游原料防斷供（本城不 0 級，且若已知上游產地全數 0 級斷供先踩煞車）＋ 保守毛利驗算
+            upstream_blocked = False
+            for inp_gid, _ in bp.full_input_demands:
+                inp_local_band = city.market.current_band(inp_gid)
+                if inp_local_band is PriceBand.BAND_0_CRITICAL:
+                    upstream_blocked = True
+                    break
+                inp_ext_view = ext_views.get(inp_gid)
+                if (
+                    inp_ext_view is not None
+                    and inp_ext_view.producer_all_band0_critical
+                    and inp_local_band not in (PriceBand.BAND_3_SURPLUS, PriceBand.BAND_4_GLUT)
+                ):
+                    upstream_blocked = True
+                    break
+            if upstream_blocked:
                 continue
 
-            # 6. 加工料非 0 級斷供 ＋ 保守獲利試算（若目前本城無產該貨則採假設新廠 100% 參考價）
-            if any(
-                city.market.current_band(inp_gid) is PriceBand.BAND_0_CRITICAL
-                for inp_gid, _ in bp.full_input_demands
-            ):
-                continue
-
-            has_any_active_local = any(
-                not ws.is_mothballed and ws.output_good_id == gid
-                for ws in city.workshops
-            )
-            if has_any_active_local:
-                expected_sell_px = city.market.current_price(gid)
+            if city_ws_for_good:
+                expected_sell_px = local_price
             else:
                 _, expected_sell_px, _ = self._hypothetical_price_and_days_for_workshop(
                     city=city,
@@ -1304,13 +1449,18 @@ class CityExpansionEngine:
             ):
                 continue
 
-            urgency = avg_local_px / base_px if base_px > 0 else Fraction(1)
-            candidates.append((urgency, gid, bp))
+            priority = compute_expansion_priority_score(
+                avg_local_price=avg_local_px,
+                base_price=base_px,
+                ext_view=ext_view,
+                config=self._advisor_cfg,
+            )
+            candidates.append((priority, gid, bp))
 
         if not candidates:
             return
 
-        # 依缺口迫切度由高至低（同分按 good_id 字典序）逐一審核勞力接班與核准
+        # 依優先度由高至低（同分按 good_id 字典序）逐一審核勞力接班與核准
         candidates.sort(key=lambda item: (-item[0], item[1]))
         pop_cfg = city.config.population_flow_config
         sat_cfg = city.config.satisfaction_config
@@ -1420,62 +1570,98 @@ class CityExpansionEngine:
         day_index: int,
         pre_step9_by_city: Mapping[str, PreStep9CitySnapshot],
     ) -> None:
-        """每日結算步驟 9：先記錄全城當日營運與完工資料，再對輪到週檢相位之城市執行 D1 決策。"""
-        if not self._phases_initialized:
-            self.initialize_phases(world.list_city_ids())
+        """每日結算步驟 9：記錄營運損益與市況，再依排定相位對到期城市執行 20% 檔位調控與擴建。"""
+        t_start = time.perf_counter()
+        try:
+            if not self._phases_initialized:
+                self.initialize_phases(world.list_city_ids())
 
-        city_ids = world.list_city_ids()
-        for cid in city_ids:
-            self._record_daily_city_observations(
-                city=world.get_city(cid),
-                day_index=day_index,
-                pre_step9=pre_step9_by_city[cid],
-            )
+            city_ids = world.list_city_ids()
+            for cid in city_ids:
+                self._record_daily_city_observations(
+                    city=world.get_city(cid),
+                    day_index=day_index,
+                    pre_step9=pre_step9_by_city[cid],
+                )
 
-        if not self._config.enabled:
-            return
+            if not self._config.enabled:
+                return
 
-        interval = self._config.decision_interval_days
-        due_cities = [
-            cid
-            for cid in city_ids
-            if (day_index - 1) % interval == self._city_phases[cid]
-        ]
-        if not due_cities:
-            return
+            interval = self._config.decision_interval_days
+            due_cities = [
+                cid
+                for cid in city_ids
+                if (day_index - 1) % interval == self._city_phases[cid]
+            ]
+            if not due_cities:
+                return
 
-        all_intel = self._intel_provider.get_all_city_intel(
-            world,
-            observer_port_id=due_cities[0],
-            current_tick=world.current_tick,
-        )
-        for cid in due_cities:
-            city = world.get_city(cid)
-            if city.construction_manager is None:
-                continue
-            # 若採可抽換非全知情報提供者（如未來 F2 牙行），對每城獨立查詢其可見窗口
-            city_all_intel = (
-                all_intel
-                if isinstance(self._intel_provider, RealtimeMarketIntelProvider)
-                else self._intel_provider.get_all_city_intel(
+            max_age_ticks = self._config.intel_max_age_days * world.config.ticks_per_day
+            is_realtime = isinstance(self._intel_provider, RealtimeMarketIntelProvider)
+            shared_raw_intel = (
+                self._intel_provider.get_all_city_intel(
                     world,
-                    observer_port_id=cid,
+                    observer_port_id=due_cities[0],
                     current_tick=world.current_tick,
                 )
+                if is_realtime
+                else None
             )
-            external_intels = {
-                other_cid: intel
-                for other_cid, intel in city_all_intel.items()
-                if other_cid != cid
-            }
 
-            self._run_step9_1_mothball(
-                city=city, day_index=day_index, external_intels=external_intels
-            )
-            self._run_step9_2_reopen(
-                city=city, day_index=day_index, external_intels=external_intels
-            )
-            self._run_step9_3_housing_expansion(city=city, day_index=day_index)
-            self._run_step9_4_workshop_expansion(
-                city=city, day_index=day_index, external_intels=external_intels
-            )
+            for cid in due_cities:
+                city = world.get_city(cid)
+                if city.construction_manager is None:
+                    continue
+                raw_intels = (
+                    shared_raw_intel
+                    if shared_raw_intel is not None
+                    else self._intel_provider.get_all_city_intel(
+                        world,
+                        observer_port_id=cid,
+                        current_tick=world.current_tick,
+                    )
+                )
+                fresh_ext = filter_fresh_external_intels(
+                    raw_intels,
+                    observer_port_id=cid,
+                    current_tick=world.current_tick,
+                    max_age_ticks=max_age_ticks,
+                )
+
+                # 本城週檢內只分析一次所需各貨外港交叉視圖，避免重複計算降低每日運算負擔
+                goods_to_eval = set(city.tracked_goods)
+                for ws in city.workshops:
+                    if ws.is_city_owned:
+                        goods_to_eval.add(ws.output_good_id)
+                        for inp_gid, _ in ws.full_input_demands:
+                            goods_to_eval.add(inp_gid)
+                for sg in city.market.specialty_goods:
+                    goods_to_eval.add(sg)
+                    bp = self._recipes_by_output.get(sg)
+                    if bp is not None:
+                        for inp_gid, _ in bp.full_input_demands:
+                            goods_to_eval.add(inp_gid)
+
+                ext_views: dict[str, ExternalGoodView] = {
+                    gid: analyze_external_good_view(
+                        gid,
+                        base_price=self._base_prices[gid],
+                        fresh_external_intels=fresh_ext,
+                        config=self._advisor_cfg,
+                    )
+                    for gid in sorted(goods_to_eval)
+                    if gid in self._base_prices
+                }
+
+                self._run_step9_1_capacity_step_down(
+                    city=city, day_index=day_index, ext_views=ext_views
+                )
+                self._run_step9_2_capacity_step_up(
+                    city=city, day_index=day_index, ext_views=ext_views
+                )
+                self._run_step9_3_housing_expansion(city=city, day_index=day_index)
+                self._run_step9_4_workshop_expansion(
+                    city=city, day_index=day_index, ext_views=ext_views
+                )
+        finally:
+            self._d1_elapsed_seconds_total += time.perf_counter() - t_start

@@ -1018,3 +1018,16 @@ class ConstructionManager:
             ):
                 return True
         return False
+
+    def has_rival_building_workshop_for_good(self, good_id: str) -> bool:
+        """檢查是否有競爭對手（非城市）已料齊進入 BUILDING 施工中的同貨工坊（徹底無視缺料空殼）。"""
+        for p in self.active_projects():
+            if (
+                p.owner_account.account_type is not AccountType.CITY
+                and p.kind is ConstructionKind.WORKSHOP
+                and p.status is ConstructionStatus.BUILDING
+                and p.workshop_spec is not None
+                and p.workshop_spec.output_good_id == good_id
+            ):
+                return True
+        return False

@@ -379,3 +379,50 @@ def test_mothballed_poor_floor_weight_prevents_zero_pop_ghost_town() -> None:
     assert res_p1.left_by_class[ResidentClass.POOR] == 1
     assert res_p1.populations[ResidentClass.POOR] == 3
 
+
+def test_monotonic_p1_poor_floor_across_20pct_throttled_and_0pct_city_workshops() -> None:
+    """驗證 P1 單調保底：城市一級工坊在 40%(12職位→保底6)、20%(6職位<7.5→保底3)、0%(0<7.5→保底3) 嚴格單調；玩家廠不享 0.25 城市留守權重。"""
+    from dataclasses import replace
+
+    cfg = replace(
+        _flow_cfg(),
+        leave_speed_per_point=Fraction(1, 1),
+        poor_floor_vacancy_ratio=Fraction(1, 2),
+        mothballed_poor_floor_weight=Fraction(1, 4),
+    )
+
+    def _retained_floor(workshops: tuple[WorkshopLaborState, ...]) -> int:
+        res = run_daily_population_flow(
+            populations={ResidentClass.POOR: 10},
+            satisfactions={ResidentClass.POOR: Fraction(0, 1)},
+            total_beds=100,
+            workshops=workshops,
+            config=cfg,
+        )
+        return res.populations[ResidentClass.POOR]
+
+    # 城市 T1 max=30：40% -> cap=12 -> floor(12*0.5)=6；20% -> cap=6 < 7.5 -> max(6,7.5)=7.5 -> 3；0% -> 3
+    pop_40 = _retained_floor(
+        (WorkshopLaborState("ws_c", ResidentClass.POOR, 0, 30, False, is_city_owned=True, effective_max_workers=12),)
+    )
+    pop_20 = _retained_floor(
+        (WorkshopLaborState("ws_c", ResidentClass.POOR, 0, 30, False, is_city_owned=True, effective_max_workers=6),)
+    )
+    pop_0 = _retained_floor(
+        (WorkshopLaborState("ws_c", ResidentClass.POOR, 0, 30, True, is_city_owned=True, effective_max_workers=0),)
+    )
+    assert pop_40 == 6
+    assert pop_20 == 3
+    assert pop_0 == 3
+    assert pop_40 >= pop_20 >= pop_0
+
+    # 玩家 T1 max=30：僅按 effective_max_workers 計（20%->3, 0%->0），無城市 0.25 留守權重
+    player_20 = _retained_floor(
+        (WorkshopLaborState("ws_p", ResidentClass.POOR, 0, 30, False, is_city_owned=False, effective_max_workers=6),)
+    )
+    player_0 = _retained_floor(
+        (WorkshopLaborState("ws_p", ResidentClass.POOR, 0, 30, True, is_city_owned=False, effective_max_workers=0),)
+    )
+    assert player_20 == 3
+    assert player_0 == 0
+

@@ -102,6 +102,7 @@ def _base_expansion_config(
     housing_lookahead_days: int = 7,
     housing_max_new_per_review: int = 1,
     workshop_expansion_cooldown_days: int = 28,
+    workshop_hot_expansion_cooldown_days: int = 14,
     workshop_post_start_grace_days: int = 28,
     workshop_severe_post_start_grace_days: int = 14,
     workshop_mothball_cooldown_days: int = 21,
@@ -113,6 +114,12 @@ def _base_expansion_config(
     reopen_local_max_stock_days: Fraction = Fraction(15, 1),
     reopen_export_max_stock_days: Fraction = Fraction(22, 1),
     mothball_extreme_glut_stock_days: Fraction = Fraction(90, 1),
+    workshop_capacity_band_step: Fraction = Fraction(1, 5),
+    hot_shortage_price_ratio_of_base: Fraction = Fraction(115, 100),
+    startup_zero_to_one_warmup_days: int = 0,
+    intel_max_age_days: int = 30,
+    external_producer_glut_port_ratio: Fraction = Fraction(50, 100),
+    external_priority_bonus_weight: Fraction = Fraction(15, 100),
 ) -> CityExpansionConfig:
     return CityExpansionConfig(
         enabled=enabled,
@@ -142,14 +149,21 @@ def _base_expansion_config(
             2: {"timber": Fraction(14, 1), "bricks": Fraction(10, 1), "tools": Fraction(4, 1)},
             3: {"timber": Fraction(16, 1), "bricks": Fraction(12, 1), "tools": Fraction(6, 1)},
         },
+        workshop_capacity_band_step=workshop_capacity_band_step,
         workshop_expansion_cooldown_days=workshop_expansion_cooldown_days,
+        workshop_hot_expansion_cooldown_days=workshop_hot_expansion_cooldown_days,
         existing_workshop_min_occupancy_ratio=Fraction(80, 100),
         signal_window_days=14,
         high_price_ratio_of_base=Fraction(105, 100),
+        hot_shortage_price_ratio_of_base=hot_shortage_price_ratio_of_base,
         local_shortage_band_day_ratio=Fraction(50, 100),
         local_tight_stock_days=Fraction(15, 1),
         export_local_max_stock_days=Fraction(22, 1),
+        startup_zero_to_one_warmup_days=startup_zero_to_one_warmup_days,
+        intel_max_age_days=intel_max_age_days,
         external_shortage_port_ratio=Fraction(25, 100),
+        external_producer_glut_port_ratio=external_producer_glut_port_ratio,
+        external_priority_bonus_weight=external_priority_bonus_weight,
         min_expansion_margin_ratio=Fraction(15, 100),
         upgrade_base_lookahead_days=30,
         upgrade_base_min_people=2,
@@ -568,7 +582,7 @@ class _CustomExternalIntelProvider(MarketIntelProvider):
 
 
 def test_dual_track_workshop_expansion_external_early_warning_and_cooldowns() -> None:
-    """驗證工坊雙軌早鳥擴建：外港缺貨＋本城未囤貨可觸發軌道二（無外部情報時安全跳過）；嚴格遵守冷卻、在職率與安全毛利。"""
+    """驗證 B-1 大商賈擴建：0→1 暖機與外部開荒、既有廠拒跟風爆倉、滾燙急缺 14 天快步冷卻與對手工地禮讓/照搶。"""
     base_prices = {
         "rice": Fraction(10, 1),
         "timber": Fraction(20, 1),
@@ -583,26 +597,48 @@ def test_dual_track_workshop_expansion_external_early_warning_and_cooldowns() ->
     )
 
     def _run_scenario(
-        *, expose_external: bool, initial_completed_day: int, cooldown_days: int
+        *,
+        expose_external: bool,
+        rice_stock: int,
+        ws_workers: int,
+        days: int,
+        warmup_days: int = 35,
+        cooldown_days: int = 28,
+        hot_cooldown_days: int = 14,
+        glut_prod_stock: int | None = None,
+        rival_status: ConstructionStatus | None = None,
     ) -> tuple[int, int]:
         ce = _base_expansion_config(
             decision_interval_days=1,
             workshop_expansion_cooldown_days=cooldown_days,
+            workshop_hot_expansion_cooldown_days=hot_cooldown_days,
+            startup_zero_to_one_warmup_days=warmup_days,
         )
         ledger = Ledger(money_scale=MONEY_SCALE)
         gov = AccountId(AccountType.GOV, "gov")
         ledger.register_account(gov, Money.zero(MONEY_SCALE))
 
         def _make_city(
-            cid: str, rice_stock: int, spec: frozenset[str], pop: int, ws_workers: int
+            cid: str,
+            r_stock: int,
+            spec: frozenset[str],
+            pop: int,
+            workers: int,
+            prepare_rival_materials: bool = False,
         ) -> SingleCitySimulation:
             c_acct = AccountId(AccountType.CITY, cid)
+            p_acct = AccountId(AccountType.PLAYER, f"pl_{cid}")
             ledger.register_account(c_acct, Money.zero(MONEY_SCALE))
+            ledger.register_account(p_acct, Money.from_whole(100000, MONEY_SCALE))
             wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
             wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, cid, cid))
-            wh.initialize_cold_start("rice", Quantity.from_whole(rice_stock, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+            wh.initialize_cold_start("rice", Quantity.from_whole(r_stock, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
             wh.initialize_cold_start("timber", Quantity.from_whole(200, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
             wh.initialize_cold_start("bricks", Quantity.from_whole(200, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
+            p_wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.PLAYER, cid, f"pl_{cid}"))
+            if prepare_rival_materials:
+                p_wh.initialize_cold_start("timber", Quantity.from_whole(12, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+                p_wh.initialize_cold_start("bricks", Quantity.from_whole(8, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
             workshops = (
                 (
                     WorkshopState(
@@ -610,15 +646,15 @@ def test_dual_track_workshop_expansion_external_early_warning_and_cooldowns() ->
                         owner_account=c_acct,
                         warehouse_id=wh.warehouse_id,
                         worker_class=ResidentClass.POOR,
-                        active_workers=ws_workers,
+                        active_workers=workers,
                         max_workers=30,
                         is_mothballed=False,
                         output_good_id="rice",
                         full_output_qty=Quantity.from_whole(30, QTY_SCALE),
-                        completed_day=initial_completed_day,
+                        completed_day=0,
                     ),
                 )
-                if ws_workers > 0
+                if workers > 0
                 else ()
             )
             return SingleCitySimulation(
@@ -640,10 +676,22 @@ def test_dual_track_workshop_expansion_external_early_warning_and_cooldowns() ->
                 construction_rules=_construction_rules(ce),
             )
 
-        # prod_port：本地消耗 150*0.2 = 30，產出 30（淨變動 0/天）-> 庫存 570 穩居 19.0 天（Band 2 正中心偏穩、不觸發 Track 1），另有失業貧民 120 人；
-        # 若有外部情報見 ext_port 缺貨，透過 Track 2 即早蓋米坊（19 天 <= 22 天未囤貨）
-        prod_city = _make_city("prod_port", 570, frozenset({"rice"}), pop=150, ws_workers=30)
-        ext_city = _make_city("ext_port", 700, frozenset(), pop=100, ws_workers=0)
+        prod_city = _make_city(
+            "prod_port",
+            rice_stock,
+            frozenset({"rice"}),
+            pop=150,
+            workers=ws_workers,
+            prepare_rival_materials=(rival_status is ConstructionStatus.BUILDING),
+        )
+        cities_map = {
+            "prod_port": prod_city,
+            "ext_port": _make_city("ext_port", 700, frozenset(), pop=100, workers=0),
+        }
+        if glut_prod_stock is not None:
+            cities_map["other_prod"] = _make_city(
+                "other_prod", glut_prod_stock, frozenset({"rice"}), pop=100, workers=30
+            )
         bp = WorkshopRecipeBlueprint(
             output_good_id="rice",
             tier=1,
@@ -662,36 +710,80 @@ def test_dual_track_workshop_expansion_external_early_warning_and_cooldowns() ->
                 expose_external=expose_external, ext_rice_stock=10
             ),
         )
-        world = _dummy_world(
-            cities={"prod_port": prod_city, "ext_port": ext_city},
-            ledger=ledger,
-            engine=engine,
-        )
-        _advance_days(world, 30)
+        world = _dummy_world(cities=cities_map, ledger=ledger, engine=engine)
+        if rival_status is not None:
+            p_acct = AccountId(AccountType.PLAYER, "pl_prod_port")
+            p_wh = prod_city.warehouse_registry.get_warehouse(
+                WarehouseId(WarehouseOwnerType.PLAYER, "prod_port", "pl_prod_port")
+            )
+            proj = prod_city.start_workshop_construction(
+                owner_account=p_acct,
+                owner_warehouse=p_wh,
+                worker_class=ResidentClass.POOR,
+                max_workers=30,
+                output_good_id="rice",
+                full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+                full_input_demands=(),
+                required_materials={
+                    "timber": Quantity.from_whole(12, QTY_SCALE),
+                    "bricks": Quantity.from_whole(8, QTY_SCALE),
+                },
+                base_prices=base_prices,
+                total_build_days=50,
+                cash_cost=Money.zero(MONEY_SCALE),
+                round_index=0,
+            )
+            assert proj.status is rival_status
+        _advance_days(world, days)
         tel = engine.telemetry_snapshot()
         return (
             tel.by_city["prod_port"].workshop_started_total,
             tel.by_city["ext_port"].workshop_started_total,
         )
 
-    # 有外部情報＋已滿 28 天冷卻：ext_port 缺貨透過 Track 2 使 prod_port 立項擴建 1 座米坊（ext_port 無 rice 特產不蓋）
-    p_yes, e_yes = _run_scenario(
-        expose_external=True, initial_completed_day=0, cooldown_days=28
-    )
+    # 1. 既有有廠城市且本地平穩（19d, 現價==基準價）：即使外港缺貨亦不盲目跟風擴建
+    assert _run_scenario(expose_external=True, rice_stock=570, ws_workers=30, days=30, warmup_days=0) == (0, 0)
+
+    # 2. 0→1 開荒：35 天暖機期內本地不 0/1 級缺貨時暫緩；過 35 天暖機後外港缺貨（且無產地爆倉）准予開荒立項
+    p_warm, _ = _run_scenario(expose_external=True, rice_stock=1600, ws_workers=0, days=20, warmup_days=35)
+    assert p_warm == 0
+    p_yes, e_yes = _run_scenario(expose_external=True, rice_stock=1600, ws_workers=0, days=36, warmup_days=35)
     assert p_yes == 1
     assert e_yes == 0
 
-    # 無外部情報（例如未來 F2 孤立港）且本地維持於 Band 2 平穩時：Track 2 安全跳過不誤蓋
-    p_no, _ = _run_scenario(
-        expose_external=False, initial_completed_day=0, cooldown_days=28
-    )
+    # 3. 孤立港（無外港情報）且本地不缺時安全跳過
+    p_no, _ = _run_scenario(expose_external=False, rice_stock=2000, ws_workers=0, days=40, warmup_days=35)
     assert p_no == 0
 
-    # 雖有外部情報但距上一座完成仍未滿冷卻期時，受冷卻期阻擋不得重覆開蓋
-    p_cd, _ = _run_scenario(
-        expose_external=True, initial_completed_day=0, cooldown_days=40
+    # 4. 滾燙急缺（0/1 級且現價 >= 1.15x）使用 14 天快步冷卻：第 14 天立即立項
+    p_hot, _ = _run_scenario(
+        expose_external=False, rice_stock=50, ws_workers=30, days=14, cooldown_days=28, hot_cooldown_days=14
     )
-    assert p_cd == 0
+    assert p_hot == 1
+
+    # 5. 對手行為禮讓邊界：有對手已料齊 BUILDING 且本地非 0/1 級急缺時禮讓不搶；對手只是 GATHERING 空殼時照蓋
+    p_yield, _ = _run_scenario(
+        expose_external=True, rice_stock=1600, ws_workers=0, days=36, warmup_days=35,
+        rival_status=ConstructionStatus.BUILDING,
+    )
+    assert p_yield == 0
+    p_shell, _ = _run_scenario(
+        expose_external=True, rice_stock=1600, ws_workers=0, days=36, warmup_days=35,
+        rival_status=ConstructionStatus.GATHERING_MATERIALS,
+    )
+    assert p_shell == 1
+    # 公開碼頭已亮 0/1 級紅燈時，即使對手在 BUILDING 仍照搶蓋
+    p_rush, _ = _run_scenario(
+        expose_external=False, rice_stock=50, ws_workers=30, days=14,
+        rival_status=ConstructionStatus.BUILDING,
+    )
+    assert p_rush == 1
+    # 外港顯示其他同貨產地普遍爆倉 (Band 4, 2000 份)，判為缺船而非缺產能，開荒踩煞車
+    p_bn, _ = _run_scenario(
+        expose_external=True, rice_stock=1600, ws_workers=0, days=36, warmup_days=35,
+        glut_prod_stock=2000,
+    )
+    assert p_bn == 0
 
 
 def test_workshop_expansion_conservative_margin_band0_input_and_t2_upgrade_base() -> None:
@@ -863,14 +955,14 @@ def test_mothball_zero_worker_exemption_tiered_rules_and_free_reopen_deadlock_es
         completed_day=0,
     )
     ws_idle = WorkshopState(
-        workshop_id="ws_bricks_idle",
+        workshop_id="ws_tools_idle",
         owner_account=c_acct,
         warehouse_id=wh.warehouse_id,
         worker_class=ResidentClass.MIDDLE,
         active_workers=0,
         max_workers=15,
         is_mothballed=False,
-        output_good_id="bricks",
+        output_good_id="tools",
         full_output_qty=Quantity.from_whole(15, QTY_SCALE),
         full_input_demands=(("timber", Quantity.from_whole(10, QTY_SCALE)),),
         completed_day=0,
@@ -911,14 +1003,17 @@ def test_mothball_zero_worker_exemption_tiered_rules_and_free_reopen_deadlock_es
     )
     world = _dummy_world(cities={"sakai": city}, ledger=ledger, engine=engine)
 
-    # 跑 12 天（> 5d 保護期＋10 天虧損）：應封存 ws_bricks_active，且 0 人空廠 ws_bricks_idle 絕不誤封
+    # 跑 12 天（> 5d 保護期＋10 天虧損）：應把 bricks 群組直降至 0%，且 0 人空廠群組 ws_tools_idle 絕不誤封
     _advance_days(world, 12)
     tel_mid = engine.telemetry_snapshot()
     assert tel_mid.workshop_mothballed_total == 1
+    assert tel_mid.workshop_stopped_zero_total == 1
     ws_map = {w.workshop_id: w for w in city.workshops}
     assert ws_map["ws_bricks_active"].is_mothballed is True
+    assert ws_map["ws_bricks_active"].effective_capacity_ratio == Fraction(0)
     assert ws_map["ws_bricks_active"].active_workers == 0
-    assert ws_map["ws_bricks_idle"].is_mothballed is False
+    assert ws_map["ws_tools_idle"].is_mothballed is False
+    assert ws_map["ws_tools_idle"].effective_capacity_ratio == Fraction(1)
     # 兩棟無員工工坊皆依 0.25 權重計入原料需求：(10 + 10)*0.25 = 5
     assert city.market.daily_consumption.consumption_of("timber") == Fraction(5, 1)
 
@@ -1215,23 +1310,34 @@ def test_mothball_t1_exempt_from_severe_track_grace_isolation_and_extreme_glut_o
         assert engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total == 0
         _advance_days(world, 9)
         assert engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total == 0
-        _advance_days(world, 1)  # 第 38 天：滿 10 天輕微虧損＋14 天全 4 級
+        _advance_days(world, 1)  # 第 38 天：滿 10 天輕微虧損＋14 天全 4 級 -> 溫和降 1 檔至 80%（上限與在職齊降為 24 人，6 人立即釋出）
         if not expose_shortage:
             assert (
                 engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total
                 == 1
             )
-            assert farm_city.workshops[0].last_mothballed_day == 38
+            assert engine.telemetry_snapshot().workshop_stopped_zero_total == 0
+            ws_now = farm_city.workshops[0]
+            assert ws_now.effective_capacity_ratio == Fraction(4, 5)
+            assert ws_now.effective_max_workers == 24
+            assert ws_now.active_workers == 24
+            assert ws_now.last_throttled_day == 38
+            assert ws_now.is_mothballed is False
             return engine
 
         # 有外港缺貨情報時，庫存 <= 90 天（第 38..46 天 81.3..89.3 天）仍獲外銷保護；
-        # 第 47 天庫存達 1355（90.33 天 > 90 天極端爆倉閥）照樣強制停損封存！
+        # 第 47 天庫存達 1355（90.33 天 > 90 天極端爆倉閥）強制先降 1 檔（100% -> 80%）止血！
         assert engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total == 0
         _advance_days(world, 8)  # 第 46 天
         assert engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total == 0
         _advance_days(world, 1)  # 第 47 天
         assert engine.telemetry_snapshot().by_city["farm_port"].workshop_mothballed_total == 1
-        assert farm_city.workshops[0].last_mothballed_day == 47
+        ws_now2 = farm_city.workshops[0]
+        assert ws_now2.effective_capacity_ratio == Fraction(4, 5)
+        assert ws_now2.effective_max_workers == 24
+        assert ws_now2.active_workers == 24
+        assert ws_now2.last_throttled_day == 47
+        assert ws_now2.is_mothballed is False
         return engine
 
     _run_t1_glut(expose_shortage=False)
@@ -1385,9 +1491,15 @@ def test_mothball_t2_processing_severe_track_in_band2_finished_good() -> None:
 
 
 def test_reopen_t1_emergency_7d_vs_t2_strict_28d_cooldown() -> None:
-    """驗證 T1 在 0/1 級缺貨享 7 天緊急喚醒（2 級仍等 28 天），而 T2 即使 0 級缺貨也嚴守 28 天冷卻。"""
+    """驗證 T1 0% 全停僅 0 級紅燈享 7 天緊急喚醒（1/2 級等常規冷卻），減產中 20% 群組遇 0/1 級享 7 天快補，而 T2 全停即使 0 級亦嚴守常規冷卻。"""
 
-    def _run_probe(*, is_t2: bool, initial_out_stock: int, days: int) -> int | None:
+    def _run_probe(
+        *,
+        is_t2: bool,
+        initial_out_stock: int,
+        days: int,
+        initial_ratio: Fraction = Fraction(0),
+    ) -> tuple[int | None, Fraction]:
         ce = _base_expansion_config(
             decision_interval_days=1,
             workshop_reopen_cooldown_days=28,
@@ -1405,7 +1517,7 @@ def test_reopen_t1_emergency_7d_vs_t2_strict_28d_cooldown() -> None:
         model = FiveBandPriceModel(
             {gid: _profile(int(px)) for gid, px in base_prices.items()}
         )
-        # 若測 T1 rice 讓居民不吃米，使市場完全由對稱 0.25 參考分母凍結庫存天數；測 T2 cloth 則照常吃米
+        # 若測 T1 rice 讓居民不吃米，使市場完全由對稱 0.25/0.50 參考分母計算；測 T2 cloth 則照常吃米
         pc = {"timber": Fraction(1, 2)} if not is_t2 else {"rice": Fraction(1, 2)}
         cfg = _sim_cfg(
             per_capita_poor=pc,
@@ -1439,11 +1551,13 @@ def test_reopen_t1_emergency_7d_vs_t2_strict_28d_cooldown() -> None:
                 worker_class=ResidentClass.POOR,
                 active_workers=0,
                 max_workers=30,
-                is_mothballed=True,
+                is_mothballed=(initial_ratio == 0),
                 output_good_id="rice",
                 full_output_qty=Quantity.from_whole(30, QTY_SCALE),
                 full_input_demands=(),
-                last_mothballed_day=0,
+                last_mothballed_day=(0 if initial_ratio == 0 else None),
+                capacity_ratio=initial_ratio,
+                last_throttled_day=(0 if 0 < initial_ratio < 1 else None),
             )
             specs = frozenset({"rice"})
         else:
@@ -1460,11 +1574,13 @@ def test_reopen_t1_emergency_7d_vs_t2_strict_28d_cooldown() -> None:
                 worker_class=ResidentClass.MIDDLE,
                 active_workers=0,
                 max_workers=15,
-                is_mothballed=True,
+                is_mothballed=(initial_ratio == 0),
                 output_good_id="cloth",
                 full_output_qty=Quantity.from_whole(15, QTY_SCALE),
                 full_input_demands=(("hemp", Quantity.from_whole(10, QTY_SCALE)),),
-                last_mothballed_day=0,
+                last_mothballed_day=(0 if initial_ratio == 0 else None),
+                capacity_ratio=initial_ratio,
+                last_throttled_day=(0 if 0 < initial_ratio < 1 else None),
             )
             specs = frozenset({"cloth"})
 
@@ -1495,19 +1611,31 @@ def test_reopen_t1_emergency_7d_vs_t2_strict_28d_cooldown() -> None:
         )
         world = _dummy_world(cities={"wake_port": city}, ledger=ledger, engine=engine)
         _advance_days(world, days)
-        return city.workshops[0].last_reopened_day
+        return city.workshops[0].last_reopened_day, city.workshops[0].effective_capacity_ratio
 
-    # 1. T1 在 1 級偏缺（20 / 3.75 = 5.33 天）：第 6 天未重啟，第 7 天緊急喚醒
-    assert _run_probe(is_t2=False, initial_out_stock=20, days=6) is None
-    assert _run_probe(is_t2=False, initial_out_stock=20, days=7) == 7
+    # 1a. 0% T1 在 0 級嚴重紅燈（5 / 3.75 = 1.33 天 <= 3 天）：第 6 天未喚醒，第 7 天緊急升檔至 20%
+    assert _run_probe(is_t2=False, initial_out_stock=5, days=6) == (None, Fraction(0))
+    assert _run_probe(is_t2=False, initial_out_stock=5, days=7) == (7, Fraction(1, 5))
 
-    # 2. T1 在 2 級平穩（45 / 3.75 = 12.0 天）：不享 7 天特例，第 27 天仍關，第 28 天才重啟
-    assert _run_probe(is_t2=False, initial_out_stock=45, days=27) is None
-    assert _run_probe(is_t2=False, initial_out_stock=45, days=28) == 28
+    # 1b. 0% T1 僅 1 級偏缺（20 / 3.75 = 5.33 天）：嚴等 28 天；但運作中 20% 減產群組遇 1 級（約 5.7 天）於第 7 天快補升至 40%
+    assert _run_probe(is_t2=False, initial_out_stock=20, days=27) == (None, Fraction(0))
+    assert _run_probe(is_t2=False, initial_out_stock=20, days=28) == (28, Fraction(1, 5))
+    assert _run_probe(is_t2=False, initial_out_stock=1, days=6, initial_ratio=Fraction(1, 5)) == (
+        None,
+        Fraction(1, 5),
+    )
+    assert _run_probe(is_t2=False, initial_out_stock=1, days=7, initial_ratio=Fraction(1, 5)) == (
+        7,
+        Fraction(2, 5),
+    )
 
-    # 3. T2 即使成品在 0 級嚴重缺貨（1 / 1.875 = 0.53 天）且原料足，仍嚴等 28 天冷卻
-    assert _run_probe(is_t2=True, initial_out_stock=1, days=27) is None
-    assert _run_probe(is_t2=True, initial_out_stock=1, days=28) == 28
+    # 2. 0% T1 在 2 級平穩（45 / 3.75 = 12.0 天）：不享 7 天特例，第 27 天仍關，第 28 天才重啟
+    assert _run_probe(is_t2=False, initial_out_stock=45, days=27) == (None, Fraction(0))
+    assert _run_probe(is_t2=False, initial_out_stock=45, days=28) == (28, Fraction(1, 5))
+
+    # 3. 0% T2 即使成品在 0 級嚴重缺貨（1 / 1.875 = 0.53 天）且原料足，仍嚴等 28 天冷卻
+    assert _run_probe(is_t2=True, initial_out_stock=1, days=27) == (None, Fraction(0))
+    assert _run_probe(is_t2=True, initial_out_stock=1, days=28) == (28, Fraction(1, 5))
 
 
 def test_housing_v2_five_gates_net_poor_vacancies_actual_floor_gathering_pause_and_weekly_cap() -> None:
@@ -1746,4 +1874,496 @@ def test_housing_v2_five_gates_net_poor_vacancies_actual_floor_gathering_pause_a
         pending_poor_workshop_vacancies=(40,),
     )
     assert started_4 == 1
+
+
+def test_owner_good_20pct_banding_isolation_integer_steps_and_zero_floor() -> None:
+    """驗證同業主×同貨 20% 同步階梯調產（可一路降至 0%）、T1/T2/T3 整數編制精確、與玩家同貨 100% 完全隔離。"""
+    # 1. 驗證 T1=30 / T2=15 / T3=10 在 100%→80%→60%→40%→20%→0% 六檔均為精確整數
+    c_dummy = AccountId(AccountType.CITY, "c")
+    w_dummy = WarehouseId(WarehouseOwnerType.CITY, "c", "c")
+    expected_caps = {
+        30: [30, 24, 18, 12, 6, 0],
+        15: [15, 12, 9, 6, 3, 0],
+        10: [10, 8, 6, 4, 2, 0],
+    }
+    ratios = [Fraction(k, 5) for k in range(5, -1, -1)]
+    for max_w, exp_list in expected_caps.items():
+        base_ws = WorkshopState(
+            workshop_id=f"ws_{max_w}",
+            owner_account=c_dummy,
+            warehouse_id=w_dummy,
+            worker_class=ResidentClass.POOR,
+            active_workers=max_w,
+            max_workers=max_w,
+            is_mothballed=False,
+            output_good_id="rice",
+            full_output_qty=Quantity.from_whole(max_w, QTY_SCALE),
+        )
+        got = [base_ws.with_capacity_ratio(r, day=1).effective_max_workers for r in ratios]
+        assert got == exp_list
+
+    # 2. 實跑城市連虧 20% 逐步降檔（100%→80%→60%→40%→20%→0%），同步調控城市 2 座米坊並立即釋放多餘人力，玩家 1 座米坊絲毫不受影響
+    ce = _base_expansion_config(
+        decision_interval_days=1,
+        workshop_post_start_grace_days=1,
+        workshop_severe_post_start_grace_days=99,
+        workshop_mothball_cooldown_days=2,
+        loss_window_days=4,
+        loss_days_trigger=4,
+        severe_loss_days_trigger=4,
+        workshop_expansion_cooldown_days=999,
+    )
+    base_prices = {"rice": Fraction(10, 1), "timber": Fraction(20, 1), "bricks": Fraction(14, 1)}
+    model = FiveBandPriceModel({gid: _profile(int(px)) for gid, px in base_prices.items()})
+    cfg = _sim_cfg(
+        per_capita_poor={"rice": Fraction(1, 4)},
+        wages_by_class={ResidentClass.POOR: Fraction(5, 1)},
+        migration_speed=Fraction(0, 1),
+        upgrade_rate=Fraction(0, 1),
+    )
+    ledger = Ledger(money_scale=MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    c_acct = AccountId(AccountType.CITY, "glut_port")
+    p_acct = AccountId(AccountType.PLAYER, "player_1")
+    ledger.register_account(gov, Money.zero(MONEY_SCALE))
+    ledger.register_account(c_acct, Money.from_whole(100000, MONEY_SCALE))
+    ledger.register_account(p_acct, Money.from_whole(100000, MONEY_SCALE))
+    wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+    c_wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "glut_port", "glut_port"))
+    p_wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.PLAYER, "glut_port", "player_1"))
+    # Band 4 爆倉（800 份），4 級地板價 2 元 vs 薪資 5 元 -> 穩定虧損
+    c_wh.initialize_cold_start("rice", Quantity.from_whole(800, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+
+    ws_city_1 = WorkshopState(
+        workshop_id="ws_c_1",
+        owner_account=c_acct,
+        warehouse_id=c_wh.warehouse_id,
+        worker_class=ResidentClass.POOR,
+        active_workers=30,
+        max_workers=30,
+        is_mothballed=False,
+        output_good_id="rice",
+        full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+        completed_day=0,
+    )
+    ws_city_2 = WorkshopState(
+        workshop_id="ws_c_2",
+        owner_account=c_acct,
+        warehouse_id=c_wh.warehouse_id,
+        worker_class=ResidentClass.POOR,
+        active_workers=30,
+        max_workers=30,
+        is_mothballed=False,
+        output_good_id="rice",
+        full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+        completed_day=0,
+    )
+    ws_player = WorkshopState(
+        workshop_id="ws_p_1",
+        owner_account=p_acct,
+        warehouse_id=p_wh.warehouse_id,
+        worker_class=ResidentClass.POOR,
+        active_workers=30,
+        max_workers=30,
+        is_mothballed=False,
+        output_good_id="rice",
+        full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+        completed_day=0,
+    )
+    city = SingleCitySimulation(
+        city_id="glut_port",
+        config=cfg,
+        price_model=model,
+        tracked_goods=("rice", "timber", "bricks"),
+        specialty_goods=frozenset({"rice"}),
+        initial_populations={ResidentClass.POOR: 90},
+        initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+        housing_buildings=(HousingBuildingSpec("h_g", c_acct, beds=200, location_score=100),),
+        workshops=(ws_city_1, ws_city_2, ws_player),
+        ledger=ledger,
+        warehouse_registry=wh_reg,
+        city_account=c_acct,
+        gov_account=gov,
+        city_warehouse=c_wh,
+        housing_zone_quota=_quota(inner_cap=400, outer_cap=400, inner_used=200),
+        construction_rules=_construction_rules(ce),
+    )
+    engine = CityExpansionEngine(
+        config=ce,
+        base_prices=base_prices,
+        recipes_by_output={},
+        good_tiers={"rice": 1, "timber": 1, "bricks": 1},
+        stagger_seed=42,
+    )
+    world = _dummy_world(cities={"glut_port": city}, ledger=ledger, engine=engine)
+
+    # 每次降檔需過至少 4 天虧損累積＋4 天 4 級視窗，逐步看城市 2 廠同步走過 80% -> 60% -> 40% -> 20% -> 0%
+    seen_ratios: list[Fraction] = []
+    for _ in range(35):
+        _advance_days(world, 1)
+        ws_now = {w.workshop_id: w for w in city.workshops}
+        # 玩家同貨米坊永遠保持 100% (30/30)，絲毫不受城市調產影響
+        assert ws_now["ws_p_1"].effective_capacity_ratio == Fraction(1)
+        assert ws_now["ws_p_1"].active_workers == 30
+        assert ws_now["ws_c_1"].effective_capacity_ratio == ws_now["ws_c_2"].effective_capacity_ratio
+        cur_c_ratio = ws_now["ws_c_1"].effective_capacity_ratio
+        if not seen_ratios or seen_ratios[-1] != cur_c_ratio:
+            seen_ratios.append(cur_c_ratio)
+
+    assert seen_ratios == [Fraction(1), Fraction(4, 5), Fraction(3, 5), Fraction(2, 5), Fraction(1, 5), Fraction(0)]
+    tel = engine.telemetry_snapshot()
+    assert tel.workshop_mothballed_total == 5
+    assert tel.workshop_stopped_zero_total == 1
+    ws_final = {w.workshop_id: w for w in city.workshops}
+    assert ws_final["ws_c_1"].is_mothballed is True
+    assert ws_final["ws_c_2"].is_mothballed is True
+    assert ws_final["ws_c_1"].active_workers == 0
+    assert ws_final["ws_p_1"].effective_capacity_ratio == Fraction(1)
+
+
+def test_severe_track_evaluates_base_price_and_isolates_band4_finished_good_glut() -> None:
+    """驗證嚴重失血軌依基準價評估：成品 4 級地板價爆倉不誤觸發嚴重直降 0%；真原料飆漲使基準價毛利 <-30% 才於 14 天直落 0%。"""
+    base_prices = {
+        "rice": Fraction(10, 1),
+        "wine": Fraction(20, 1),
+        "timber": Fraction(20, 1),
+        "bricks": Fraction(14, 1),
+    }
+
+    def _run_wine_case(
+        *, rice_stock_whole: int, rice_unit_cost: int, wine_stock_whole: int, days: int
+    ) -> tuple[bool, int, int]:
+        ce = _base_expansion_config(
+            decision_interval_days=1,
+            workshop_post_start_grace_days=56,
+            workshop_severe_post_start_grace_days=14,
+            loss_window_days=14,
+            loss_days_trigger=10,
+            severe_loss_days_trigger=10,
+        )
+        # rice 在庫存極缺時可急漲至天花板價 50（5 倍基準），足以把 15*20=300 基準價營收打成負超過 30%
+        wine_prof = _profile(20)
+        rice_prof = GoodPriceProfile(
+            base_price=Fraction(10, 1),
+            price_floor=Fraction(2, 1),
+            price_ceiling=Fraction(50, 1),
+            elasticity=Fraction(1, 2),
+            band0_width_days=Fraction(3, 1),
+            band1_width_days=Fraction(7, 1),
+            band2_base_width_days=Fraction(10, 1),
+            specialty_band2_multiplier=Fraction(2, 1),
+            band2_half_swing_ratio=Fraction(5, 100),
+            band1_swing_ratio=Fraction(25, 100),
+        )
+        model = FiveBandPriceModel(
+            {
+                "rice": rice_prof,
+                "wine": wine_prof,
+                "timber": _profile(20),
+                "bricks": _profile(14),
+            }
+        )
+        cfg = _sim_cfg(
+            per_capita_poor={"rice": Fraction(1, 4)},
+            wages_by_class={ResidentClass.MIDDLE: Fraction(2, 1)},
+            migration_speed=Fraction(0, 1),
+            upgrade_rate=Fraction(0, 1),
+        )
+        ledger = Ledger(money_scale=MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        c_acct = AccountId(AccountType.CITY, "wine_port")
+        ledger.register_account(gov, Money.zero(MONEY_SCALE))
+        ledger.register_account(c_acct, Money.from_whole(100000, MONEY_SCALE))
+        wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+        wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "wine_port", "wine_port"))
+        wh.initialize_cold_start("rice", Quantity.from_whole(rice_stock_whole, QTY_SCALE), Money.from_whole(rice_unit_cost, MONEY_SCALE))
+        wh.initialize_cold_start("wine", Quantity.from_whole(wine_stock_whole, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+
+        ws_wine = WorkshopState(
+            workshop_id="ws_wine",
+            owner_account=c_acct,
+            warehouse_id=wh.warehouse_id,
+            worker_class=ResidentClass.MIDDLE,
+            active_workers=15,
+            max_workers=15,
+            is_mothballed=False,
+            output_good_id="wine",
+            full_output_qty=Quantity.from_whole(15, QTY_SCALE),
+            full_input_demands=(("rice", Quantity.from_whole(10, QTY_SCALE)),),
+            completed_day=0,
+        )
+        city = SingleCitySimulation(
+            city_id="wine_port",
+            config=cfg,
+            price_model=model,
+            tracked_goods=tuple(base_prices.keys()),
+            specialty_goods=frozenset({"wine"}),
+            initial_populations={ResidentClass.POOR: 20, ResidentClass.MIDDLE: 15},
+            initial_satisfactions={ResidentClass.POOR: Fraction(80, 1), ResidentClass.MIDDLE: Fraction(80, 1)},
+            housing_buildings=(HousingBuildingSpec("h_w", c_acct, beds=100, location_score=100),),
+            workshops=(ws_wine,),
+            ledger=ledger,
+            warehouse_registry=wh_reg,
+            city_account=c_acct,
+            gov_account=gov,
+            city_warehouse=wh,
+            housing_zone_quota=_quota(),
+            construction_rules=_construction_rules(ce),
+        )
+        engine = CityExpansionEngine(
+            config=ce,
+            base_prices=base_prices,
+            recipes_by_output={},
+            good_tiers={"rice": 1, "wine": 2, "timber": 1, "bricks": 1},
+            stagger_seed=42,
+        )
+        world = _dummy_world(cities={"wine_port": city}, ledger=ledger, engine=engine)
+        _advance_days(world, days)
+        tel = engine.telemetry_snapshot()
+        return city.workshops[0].is_mothballed, tel.workshop_mothballed_total, tel.workshop_stopped_zero_total
+
+    # 1. 酒跌至 4 級地板價 4 元（實價虧損 -53%），但米 10 元時基準價毛利 +130% >= -30%，
+    #    前 20 天（56 天保護期內）絕不誤走嚴重失血軌直殺
+    mb1, step1, zero1 = _run_wine_case(
+        rice_stock_whole=1000, rice_unit_cost=10, wine_stock_whole=1000, days=20
+    )
+    assert mb1 is False
+    assert step1 == 0
+    assert zero1 == 0
+
+    # 2. 對照：高帳面成本 50 元/米（10*50 + 30 = 530 vs 基準價產出 300 -> -43.4% < -30%）且每天維持高成本時，滿 14 天嚴重失血直落 0%
+    mb2, step2, zero2 = _run_wine_case(
+        rice_stock_whole=300, rice_unit_cost=50, wine_stock_whole=1000, days=14
+    )
+    assert mb2 is True
+    assert step2 == 1
+    assert zero2 == 1
+
+
+def test_master_merchant_profit_gate_and_all_upstream_band0_brake() -> None:
+    """驗證大商賈 B-1 擴建雙剎車：(1) 既有群組近視窗虧損不盲目擴建；(2) 上游已知產地全亮 0 級斷供時暫緩蓋加工廠（除非本地料已寬裕）。"""
+    base_prices = {
+        "rice": Fraction(10, 1),
+        "hemp": Fraction(12, 1),
+        "cloth": Fraction(25, 1),
+        "timber": Fraction(20, 1),
+        "bricks": Fraction(14, 1),
+        "tools": Fraction(30, 1),
+    }
+    model = FiveBandPriceModel({gid: _profile(int(px)) for gid, px in base_prices.items()})
+
+    # === Part A: 既有廠近視窗淨虧損閘門 ===
+    def _run_profit_gate(*, poor_wage: int) -> int:
+        ce = _base_expansion_config(
+            decision_interval_days=1,
+            workshop_expansion_cooldown_days=0,
+            workshop_hot_expansion_cooldown_days=0,
+            workshop_post_start_grace_days=99,
+            workshop_severe_post_start_grace_days=99,
+        )
+        cfg = _sim_cfg(
+            per_capita_poor={"rice": Fraction(1, 5)},
+            wages_by_class={ResidentClass.POOR: Fraction(poor_wage, 1)},
+            migration_speed=Fraction(0, 1),
+            upgrade_rate=Fraction(0, 1),
+        )
+        ledger = Ledger(money_scale=MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        c_acct = AccountId(AccountType.CITY, "p_gate")
+        ledger.register_account(gov, Money.zero(MONEY_SCALE))
+        ledger.register_account(c_acct, Money.from_whole(100000, MONEY_SCALE))
+        wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+        wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "p_gate", "p_gate"))
+        wh.initialize_cold_start("rice", Quantity.from_whole(300, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+        wh.initialize_cold_start("timber", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+        wh.initialize_cold_start("bricks", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
+        ws = WorkshopState(
+            workshop_id="ws_r1",
+            owner_account=c_acct,
+            warehouse_id=wh.warehouse_id,
+            worker_class=ResidentClass.POOR,
+            active_workers=30,
+            max_workers=30,
+            is_mothballed=False,
+            output_good_id="rice",
+            full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+            completed_day=0,
+        )
+        city = SingleCitySimulation(
+            city_id="p_gate",
+            config=cfg,
+            price_model=model,
+            tracked_goods=("rice", "timber", "bricks"),
+            specialty_goods=frozenset({"rice"}),
+            initial_populations={ResidentClass.POOR: 300},  # 日食 60 >> 日產 30 -> 很快跌進 0/1 級缺貨
+            initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+            housing_buildings=(HousingBuildingSpec("h1", c_acct, beds=500, location_score=100),),
+            workshops=(ws,),
+            ledger=ledger,
+            warehouse_registry=wh_reg,
+            city_account=c_acct,
+            gov_account=gov,
+            city_warehouse=wh,
+            housing_zone_quota=_quota(inner_cap=1000, outer_cap=1000, inner_used=500),
+            construction_rules=_construction_rules(ce),
+        )
+        bp = WorkshopRecipeBlueprint(
+            output_good_id="rice",
+            tier=1,
+            worker_class=ResidentClass.POOR,
+            max_workers=30,
+            full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+        )
+        engine = CityExpansionEngine(
+            config=ce,
+            base_prices=base_prices,
+            recipes_by_output={"rice": bp},
+            good_tiers={"rice": 1, "timber": 1, "bricks": 1},
+            stagger_seed=42,
+        )
+        world = _dummy_world(cities={"p_gate": city}, ledger=ledger, engine=engine)
+        _advance_days(world, 6)
+        return engine.telemetry_snapshot().workshop_started_total
+
+    # 薪資 100 元/人（營收僅 ~750 vs 薪資 3000 連日虧損）-> 賠錢生意絕不加蓋（但本地緊缺下仍可先測試攔截）
+    assert _run_profit_gate(poor_wage=100) == 0
+    # 薪資 1 元/人（大賺）-> 同樣 6 天立刻加蓋
+    assert _run_profit_gate(poor_wage=1) == 1
+
+    # === Part B: 已知上游產地全數 BAND_0_CRITICAL 時，T2 加工廠踩煞車（除非本地原料已達 Band 3/4 寬裕） ===
+    def _run_upstream_brake(*, local_hemp_stock: int) -> int:
+        ce = _base_expansion_config(
+            decision_interval_days=1,
+            workshop_expansion_cooldown_days=0,
+            workshop_hot_expansion_cooldown_days=0,
+            startup_zero_to_one_warmup_days=0,
+        )
+        base_cfg = _sim_cfg(
+            per_capita_poor={"rice": Fraction(1, 2), "cloth": Fraction(1, 2)},
+            wages_by_class={ResidentClass.POOR: Fraction(1, 1), ResidentClass.MIDDLE: Fraction(2, 1)},
+            migration_speed=Fraction(0, 1),
+            upgrade_rate=Fraction(0, 1),
+        )
+        cfg = replace(
+            base_cfg,
+            population_flow_config=replace(
+                base_cfg.population_flow_config,
+                daily_unemployed_demote_ratio=Fraction(0, 1),
+            ),
+        )
+        ledger = Ledger(money_scale=MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        c_cloth = AccountId(AccountType.CITY, "cloth_port")
+        c_hemp = AccountId(AccountType.CITY, "hemp_origin")
+        ledger.register_account(gov, Money.zero(MONEY_SCALE))
+        ledger.register_account(c_cloth, Money.from_whole(100000, MONEY_SCALE))
+        ledger.register_account(c_hemp, Money.from_whole(100000, MONEY_SCALE))
+        wh_reg_c = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+        wh_c = wh_reg_c.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "cloth_port", "cloth_port"))
+        wh_c.initialize_cold_start("rice", Quantity.from_whole(5000, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+        wh_c.initialize_cold_start("hemp", Quantity.from_whole(local_hemp_stock, QTY_SCALE), Money.from_whole(12, MONEY_SCALE))
+        # cloth_port 40 人日耗 cloth 20，開局 160 份於第 1/2 天穩居 Band 1 缺貨（local_tight_ok=True）
+        wh_c.initialize_cold_start("cloth", Quantity.from_whole(160, QTY_SCALE), Money.from_whole(25, MONEY_SCALE))
+        wh_c.initialize_cold_start("timber", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+        wh_c.initialize_cold_start("bricks", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
+        wh_c.initialize_cold_start("tools", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(30, MONEY_SCALE))
+
+        wh_reg_h = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+        wh_h = wh_reg_h.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "hemp_origin", "hemp_origin"))
+        wh_h.initialize_cold_start("rice", Quantity.from_whole(5000, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+        wh_h.initialize_cold_start("cloth", Quantity.from_whole(5000, QTY_SCALE), Money.from_whole(25, MONEY_SCALE))
+        # hemp_origin（唯一已知麻產地）麻庫存只有 1 份且停產待命，維持 BAND_0_CRITICAL
+        wh_h.initialize_cold_start("hemp", Quantity.from_whole(1, QTY_SCALE), Money.from_whole(12, MONEY_SCALE))
+        ws_h = WorkshopState(
+            workshop_id="ws_h",
+            owner_account=c_hemp,
+            warehouse_id=wh_h.warehouse_id,
+            worker_class=ResidentClass.POOR,
+            active_workers=0,
+            max_workers=30,
+            is_mothballed=True,
+            output_good_id="hemp",
+            full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+            completed_day=0,
+        )
+
+        # cloth_port 有 20 名失業中產，另設停產空廠穩定產生 10/天 hemp 價格分母而不耗料亦不搶中產人力
+        city_c = SingleCitySimulation(
+            city_id="cloth_port",
+            config=cfg,
+            price_model=model,
+            tracked_goods=tuple(base_prices.keys()),
+            specialty_goods=frozenset({"cloth"}),
+            initial_populations={ResidentClass.POOR: 20, ResidentClass.MIDDLE: 20},
+            initial_satisfactions={ResidentClass.POOR: Fraction(80, 1), ResidentClass.MIDDLE: Fraction(80, 1)},
+            housing_buildings=(HousingBuildingSpec("hc", c_cloth, beds=200, location_score=100),),
+            workshops=(
+                WorkshopState(
+                    workshop_id="ws_hemp_ref_only",
+                    owner_account=c_cloth,
+                    warehouse_id=wh_c.warehouse_id,
+                    worker_class=ResidentClass.MIDDLE,
+                    active_workers=0,
+                    max_workers=15,
+                    is_mothballed=True,
+                    output_good_id="tools",
+                    full_output_qty=Quantity.from_whole(15, QTY_SCALE),
+                    full_input_demands=(("hemp", Quantity.from_whole(40, QTY_SCALE)),),
+                ),
+            ),
+            ledger=ledger,
+            warehouse_registry=wh_reg_c,
+            city_account=c_cloth,
+            gov_account=gov,
+            city_warehouse=wh_c,
+            housing_zone_quota=_quota(inner_cap=400, outer_cap=400, inner_used=200),
+            construction_rules=_construction_rules(ce),
+        )
+        city_h = SingleCitySimulation(
+            city_id="hemp_origin",
+            config=cfg,
+            price_model=model,
+            tracked_goods=tuple(base_prices.keys()),
+            specialty_goods=frozenset({"hemp"}),
+            initial_populations={ResidentClass.POOR: 30},
+            initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+            housing_buildings=(HousingBuildingSpec("hh", c_hemp, beds=100, location_score=100),),
+            workshops=(ws_h,),
+            ledger=ledger,
+            warehouse_registry=wh_reg_h,
+            city_account=c_hemp,
+            gov_account=gov,
+            city_warehouse=wh_h,
+            housing_zone_quota=_quota(),
+            construction_rules=_construction_rules(ce),
+        )
+        bp_cloth = WorkshopRecipeBlueprint(
+            output_good_id="cloth",
+            tier=2,
+            worker_class=ResidentClass.MIDDLE,
+            max_workers=15,
+            full_output_qty=Quantity.from_whole(30, QTY_SCALE),
+            full_input_demands=(("hemp", Quantity.from_whole(15, QTY_SCALE)),),
+        )
+        engine = CityExpansionEngine(
+            config=ce,
+            base_prices=base_prices,
+            recipes_by_output={"cloth": bp_cloth},
+            good_tiers={g: (2 if g == "cloth" else 1) for g in base_prices},
+            stagger_seed=42,
+            intel_provider=_CustomExternalIntelProvider(expose_external=True, ext_rice_stock=10),
+        )
+        world = _dummy_world(
+            cities={"cloth_port": city_c, "hemp_origin": city_h},
+            ledger=ledger,
+            engine=engine,
+        )
+        _advance_days(world, 2)
+        return engine.telemetry_snapshot().by_city["cloth_port"].workshop_started_total
+
+    # 本城麻庫存 200 (20 天 Band 2 平穩)，但已知唯一上游產地 hemp_origin 亮 Band 0 -> 踩煞車不蓋布坊
+    assert _run_upstream_brake(local_hemp_stock=200) == 0
+    # 本城麻庫存達 350 (35 天 Band 3 寬裕)，自給綽綽有餘 -> 解除上游限制照樣核准立項
+    assert _run_upstream_brake(local_hemp_stock=350) == 1
+
 

@@ -210,14 +210,21 @@ class CityExpansionRulesData:
     construction_cash_cost_ratio_of_materials: Fraction
     housing_build_materials: Mapping[str, Fraction]
     workshop_build_materials_by_tier: Mapping[int, Mapping[str, Fraction]]
+    workshop_capacity_band_step: Fraction
     workshop_expansion_cooldown_days: int
+    workshop_hot_expansion_cooldown_days: int
     existing_workshop_min_occupancy_ratio: Fraction
     signal_window_days: int
     high_price_ratio_of_base: Fraction
+    hot_shortage_price_ratio_of_base: Fraction
     local_shortage_band_day_ratio: Fraction
     local_tight_stock_days: Fraction
     export_local_max_stock_days: Fraction
+    startup_zero_to_one_warmup_days: int
+    intel_max_age_days: int
     external_shortage_port_ratio: Fraction
+    external_producer_glut_port_ratio: Fraction
+    external_priority_bonus_weight: Fraction
     min_expansion_margin_ratio: Fraction
     upgrade_base_lookahead_days: int
     upgrade_base_min_people: int
@@ -265,14 +272,21 @@ class CityExpansionRulesData:
                 tier: dict(mats)
                 for tier, mats in self.workshop_build_materials_by_tier.items()
             },
+            workshop_capacity_band_step=self.workshop_capacity_band_step,
             workshop_expansion_cooldown_days=self.workshop_expansion_cooldown_days,
+            workshop_hot_expansion_cooldown_days=self.workshop_hot_expansion_cooldown_days,
             existing_workshop_min_occupancy_ratio=self.existing_workshop_min_occupancy_ratio,
             signal_window_days=self.signal_window_days,
             high_price_ratio_of_base=self.high_price_ratio_of_base,
+            hot_shortage_price_ratio_of_base=self.hot_shortage_price_ratio_of_base,
             local_shortage_band_day_ratio=self.local_shortage_band_day_ratio,
             local_tight_stock_days=self.local_tight_stock_days,
             export_local_max_stock_days=self.export_local_max_stock_days,
+            startup_zero_to_one_warmup_days=self.startup_zero_to_one_warmup_days,
+            intel_max_age_days=self.intel_max_age_days,
             external_shortage_port_ratio=self.external_shortage_port_ratio,
+            external_producer_glut_port_ratio=self.external_producer_glut_port_ratio,
+            external_priority_bonus_weight=self.external_priority_bonus_weight,
             min_expansion_margin_ratio=self.min_expansion_margin_ratio,
             upgrade_base_lookahead_days=self.upgrade_base_lookahead_days,
             upgrade_base_min_people=self.upgrade_base_min_people,
@@ -801,9 +815,17 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         ),
         housing_build_materials=housing_build_materials,
         workshop_build_materials_by_tier=workshop_build_materials_by_tier,
+        workshop_capacity_band_step=parse_exact_fraction(
+            raw_ce.get("workshop_capacity_band_step"),
+            field_name="city_expansion.workshop_capacity_band_step",
+        ),
         workshop_expansion_cooldown_days=parse_strict_int(
             raw_ce.get("workshop_expansion_cooldown_days"),
             field_name="city_expansion.workshop_expansion_cooldown_days",
+        ),
+        workshop_hot_expansion_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_hot_expansion_cooldown_days"),
+            field_name="city_expansion.workshop_hot_expansion_cooldown_days",
         ),
         existing_workshop_min_occupancy_ratio=parse_exact_fraction(
             raw_ce.get("existing_workshop_min_occupancy_ratio"),
@@ -817,6 +839,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("high_price_ratio_of_base"),
             field_name="city_expansion.high_price_ratio_of_base",
         ),
+        hot_shortage_price_ratio_of_base=parse_exact_fraction(
+            raw_ce.get("hot_shortage_price_ratio_of_base"),
+            field_name="city_expansion.hot_shortage_price_ratio_of_base",
+        ),
         local_shortage_band_day_ratio=parse_exact_fraction(
             raw_ce.get("local_shortage_band_day_ratio"),
             field_name="city_expansion.local_shortage_band_day_ratio",
@@ -829,9 +855,25 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("export_local_max_stock_days"),
             field_name="city_expansion.export_local_max_stock_days",
         ),
+        startup_zero_to_one_warmup_days=parse_strict_int(
+            raw_ce.get("startup_zero_to_one_warmup_days"),
+            field_name="city_expansion.startup_zero_to_one_warmup_days",
+        ),
+        intel_max_age_days=parse_strict_int(
+            raw_ce.get("intel_max_age_days"),
+            field_name="city_expansion.intel_max_age_days",
+        ),
         external_shortage_port_ratio=parse_exact_fraction(
             raw_ce.get("external_shortage_port_ratio"),
             field_name="city_expansion.external_shortage_port_ratio",
+        ),
+        external_producer_glut_port_ratio=parse_exact_fraction(
+            raw_ce.get("external_producer_glut_port_ratio"),
+            field_name="city_expansion.external_producer_glut_port_ratio",
+        ),
+        external_priority_bonus_weight=parse_exact_fraction(
+            raw_ce.get("external_priority_bonus_weight"),
+            field_name="city_expansion.external_priority_bonus_weight",
         ),
         min_expansion_margin_ratio=parse_exact_fraction(
             raw_ce.get("min_expansion_margin_ratio"),
@@ -1835,24 +1877,41 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
                     add_issue(
                         f"rules.city_expansion.workshop_build_materials_by_tier[{tier}][{gid!r}] 須 > 0"
                     )
-    if ce.workshop_expansion_cooldown_days < 0:
-        add_issue("rules.city_expansion.workshop_expansion_cooldown_days 須 >= 0")
+    if not (0 < ce.workshop_capacity_band_step <= 1):
+        add_issue("rules.city_expansion.workshop_capacity_band_step 須介於 (0, 1]")
+    if (
+        ce.workshop_expansion_cooldown_days < 0
+        or ce.workshop_hot_expansion_cooldown_days < 0
+    ):
+        add_issue("rules.city_expansion 擴廠冷卻天數須 >= 0")
     if not (0 < ce.existing_workshop_min_occupancy_ratio <= 1):
         add_issue(
             "rules.city_expansion.existing_workshop_min_occupancy_ratio 須介於 (0, 1]"
         )
     if ce.signal_window_days < 1:
         add_issue("rules.city_expansion.signal_window_days 須 >= 1")
-    if ce.high_price_ratio_of_base < 1:
-        add_issue("rules.city_expansion.high_price_ratio_of_base 須 >= 1")
+    if ce.high_price_ratio_of_base < 1 or ce.hot_shortage_price_ratio_of_base < 1:
+        add_issue(
+            "rules.city_expansion high_price_ratio_of_base 與 hot_shortage_price_ratio_of_base 須 >= 1"
+        )
     if not (0 < ce.local_shortage_band_day_ratio <= 1):
         add_issue("rules.city_expansion.local_shortage_band_day_ratio 須介於 (0, 1]")
     if ce.local_tight_stock_days < 0 or ce.export_local_max_stock_days < 0:
         add_issue(
             "rules.city_expansion local_tight_stock_days 與 export_local_max_stock_days 須 >= 0"
         )
+    if ce.startup_zero_to_one_warmup_days < 0 or ce.intel_max_age_days < 0:
+        add_issue(
+            "rules.city_expansion startup_zero_to_one_warmup_days 與 intel_max_age_days 須 >= 0"
+        )
     if not (0 < ce.external_shortage_port_ratio <= 1):
         add_issue("rules.city_expansion.external_shortage_port_ratio 須介於 (0, 1]")
+    if not (0 < ce.external_producer_glut_port_ratio <= 1):
+        add_issue(
+            "rules.city_expansion.external_producer_glut_port_ratio 須介於 (0, 1]"
+        )
+    if ce.external_priority_bonus_weight < 0:
+        add_issue("rules.city_expansion.external_priority_bonus_weight 須 >= 0")
     if ce.min_expansion_margin_ratio < 0:
         add_issue("rules.city_expansion.min_expansion_margin_ratio 須 >= 0")
     if ce.upgrade_base_lookahead_days < 1 or ce.upgrade_base_min_people < 0:

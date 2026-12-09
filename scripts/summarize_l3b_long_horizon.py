@@ -19,6 +19,8 @@ PRICE_ROUND_DIGITS = 2
 QTY_ROUND_DIGITS = 2
 RATIO_ROUND_DIGITS = 2
 PCT_ROUND_DIGITS = 1
+TIME_ROUND_DIGITS = 3
+MS_PER_SECOND = 1000
 FAMINE_WARNING_DAYS = 30
 FOCUS_CITY_IDS: tuple[str, ...] = (
     "guangzhou",
@@ -150,6 +152,124 @@ def summarize_long_horizon_reports(
         if int(d1["housing_started_total"]) == 0 or int(d1["workshop_started_total"]) == 0:
             criterion_2_growth = False
 
+    per_seed_summary_rows: list[dict[str, Any]] = []
+    perf_by_milestone: list[dict[str, Any]] = []
+    for d in common_days:
+        m_elapsed = [float(mmap[d].get("elapsed_seconds", 0.0)) for mmap in milestone_maps if d in mmap]
+        m_ms_day = [
+            float(
+                mmap[d].get(
+                    "ms_per_day",
+                    (float(mmap[d].get("elapsed_seconds", 0.0)) * float(MS_PER_SECOND)) / float(d)
+                    if d > 0
+                    else 0.0,
+                )
+            )
+            for mmap in milestone_maps
+            if d in mmap
+        ]
+        m_int_days = [int(mmap[d].get("interval_days", d)) for mmap in milestone_maps if d in mmap]
+        m_int_sec = [
+            float(mmap[d].get("interval_elapsed_seconds", mmap[d].get("elapsed_seconds", 0.0)))
+            for mmap in milestone_maps
+            if d in mmap
+        ]
+        m_int_ms_day = [
+            float(mmap[d].get("interval_ms_per_day", 0.0)) for mmap in milestone_maps if d in mmap
+        ]
+        m_d1_ms_day = [
+            float(mmap[d].get("d1_ms_per_day", 0.0)) for mmap in milestone_maps if d in mmap
+        ]
+        m_int_d1_ms_day = [
+            float(mmap[d].get("interval_d1_ms_per_day", 0.0)) for mmap in milestone_maps if d in mmap
+        ]
+        m_d1_pct = [
+            float(mmap[d].get("d1_pct_of_total_runtime", 0.0)) for mmap in milestone_maps if d in mmap
+        ]
+        m_int_d1_pct = [
+            float(mmap[d].get("interval_d1_pct_of_runtime", 0.0)) for mmap in milestone_maps if d in mmap
+        ]
+        m_peak_mb = [float(mmap[d].get("peak_memory_mb", 0.0)) for mmap in milestone_maps if d in mmap]
+        perf_by_milestone.append(
+            {
+                "day": d,
+                "interval_days": m_int_days[0] if m_int_days else d,
+                "elapsed_seconds_range": [min(m_elapsed), max(m_elapsed)] if m_elapsed else [0.0, 0.0],
+                "ms_per_day_range": [min(m_ms_day), max(m_ms_day)] if m_ms_day else [0.0, 0.0],
+                "interval_elapsed_seconds_range": [min(m_int_sec), max(m_int_sec)] if m_int_sec else [0.0, 0.0],
+                "interval_ms_per_day_range": [min(m_int_ms_day), max(m_int_ms_day)] if m_int_ms_day else [0.0, 0.0],
+                "d1_ms_per_day_range": [min(m_d1_ms_day), max(m_d1_ms_day)] if m_d1_ms_day else [0.0, 0.0],
+                "interval_d1_ms_per_day_range": [min(m_int_d1_ms_day), max(m_int_d1_ms_day)] if m_int_d1_ms_day else [0.0, 0.0],
+                "d1_pct_of_total_runtime_range": [min(m_d1_pct), max(m_d1_pct)] if m_d1_pct else [0.0, 0.0],
+                "interval_d1_pct_of_runtime_range": [min(m_int_d1_pct), max(m_int_d1_pct)] if m_int_d1_pct else [0.0, 0.0],
+                "peak_memory_mb_range": [min(m_peak_mb), max(m_peak_mb)] if m_peak_mb else [0.0, 0.0],
+            }
+        )
+
+    tot_elapsed_all: list[float] = []
+    tot_ms_day_all: list[float] = []
+    tot_d1_elapsed_all: list[float] = []
+    tot_d1_ms_day_all: list[float] = []
+    tot_d1_pct_all: list[float] = []
+    tot_peak_mb_all: list[float] = []
+    for i, rep in enumerate(ordered):
+        rep_days = int(rep["days"])
+        rep_elapsed = float(rep.get("elapsed_seconds", 0.0))
+        rep_ms_day = float(
+            rep.get(
+                "ms_per_day",
+                round((rep_elapsed * float(MS_PER_SECOND)) / float(rep_days), TIME_ROUND_DIGITS)
+                if rep_days > 0
+                else 0.0,
+            )
+        )
+        rep_d1_elapsed = float(rep.get("d1_elapsed_seconds", 0.0))
+        rep_d1_ms_day = float(
+            rep.get(
+                "d1_ms_per_day",
+                round((rep_d1_elapsed * float(MS_PER_SECOND)) / float(rep_days), TIME_ROUND_DIGITS)
+                if rep_days > 0
+                else 0.0,
+            )
+        )
+        rep_d1_pct = float(
+            rep.get(
+                "d1_pct_of_total_runtime",
+                round((rep_d1_elapsed * float(PERCENT_MULTIPLIER)) / rep_elapsed, PCT_ROUND_DIGITS)
+                if rep_elapsed > 0
+                else 0.0,
+            )
+        )
+        rep_peak_mb = float(rep.get("peak_memory_mb", 0.0))
+        tot_elapsed_all.append(rep_elapsed)
+        tot_ms_day_all.append(rep_ms_day)
+        tot_d1_elapsed_all.append(rep_d1_elapsed)
+        tot_d1_ms_day_all.append(rep_d1_ms_day)
+        tot_d1_pct_all.append(rep_d1_pct)
+        tot_peak_mb_all.append(rep_peak_mb)
+        per_seed_summary_rows.append(
+            {
+                "seed": int(rep["seed"]),
+                "all_red_lines_passed": bool(rep["all_red_lines_passed"]),
+                "elapsed_seconds": rep_elapsed,
+                "ms_per_day": rep_ms_day,
+                "d1_elapsed_seconds": rep_d1_elapsed,
+                "d1_ms_per_day": rep_d1_ms_day,
+                "d1_pct_of_total_runtime": rep_d1_pct,
+                "peak_memory_mb": rep_peak_mb,
+                "city_phases": rep["city_phases"],
+                "final_day": final_day,
+                "final_total_pop": sum(
+                    int(c["pop_now"]) for c in milestone_maps[i][final_day]["cities"]
+                ),
+                "final_total_beds": sum(
+                    int(c["total_beds"]) for c in milestone_maps[i][final_day]["cities"]
+                ),
+                "final_d1": milestone_maps[i][final_day]["d1_telemetry"],
+                "final_traders": milestone_maps[i][final_day]["traders"]["summary"],
+            }
+        )
+
     summary_payload: dict[str, Any] = {
         "schema_version": "1.0",
         "seeds": seeds,
@@ -168,25 +288,17 @@ def summarize_long_horizon_reports(
                 and criterion_4_no_stuck
             ),
         },
+        "d1_performance": {
+            "elapsed_seconds_range": [min(tot_elapsed_all), max(tot_elapsed_all)],
+            "ms_per_day_range": [min(tot_ms_day_all), max(tot_ms_day_all)],
+            "d1_elapsed_seconds_range": [min(tot_d1_elapsed_all), max(tot_d1_elapsed_all)],
+            "d1_ms_per_day_range": [min(tot_d1_ms_day_all), max(tot_d1_ms_day_all)],
+            "d1_pct_of_total_runtime_range": [min(tot_d1_pct_all), max(tot_d1_pct_all)],
+            "peak_memory_mb_range": [min(tot_peak_mb_all), max(tot_peak_mb_all)],
+            "by_milestone": perf_by_milestone,
+        },
         "anomaly_flags": anomaly_flags,
-        "per_seed_summary": [
-            {
-                "seed": int(rep["seed"]),
-                "all_red_lines_passed": bool(rep["all_red_lines_passed"]),
-                "elapsed_seconds": rep["elapsed_seconds"],
-                "city_phases": rep["city_phases"],
-                "final_day": final_day,
-                "final_total_pop": sum(
-                    int(c["pop_now"]) for c in milestone_maps[i][final_day]["cities"]
-                ),
-                "final_total_beds": sum(
-                    int(c["total_beds"]) for c in milestone_maps[i][final_day]["cities"]
-                ),
-                "final_d1": milestone_maps[i][final_day]["d1_telemetry"],
-                "final_traders": milestone_maps[i][final_day]["traders"]["summary"],
-            }
-            for i, rep in enumerate(ordered)
-        ],
+        "per_seed_summary": per_seed_summary_rows,
     }
 
     # === 產出淺白繁體中文跨年期對照 Markdown ===
@@ -422,6 +534,42 @@ def summarize_long_horizon_reports(
             f"{ts['stop_loss_local_liquidations']}/{ts['stop_loss_relocation_dispatches']} | "
             f"{ts['clustering_3plus_pct']:.1f}% ({ts['max_other_fleets_same_dest']}) | "
             f"{ts['total_buy_order_deliveries']}筆 ({ts['total_buy_order_delivered_qty']:,.0f}) |"
+        )
+
+    # 六、運行時間與 D1 模組計算負擔檢查點（5 年效能壓測）
+    lines.extend(["", "---", "", f"## 六、運行時間與 D1 模組計算負擔檢查點（`{days_total}` 天壓測）", ""])
+    lines.append("### 6.1 單種子全期效能與 D1 獨立耗時佔比")
+    lines.append("")
+    lines.append(
+        "| Seed | 總耗時 (秒) | 全期均速 (ms/天) | D1 模組純耗時 (秒) | D1 均速 (ms/天) | D1 佔總運算 (%) | 尖峰記憶體 (MB) |"
+    )
+    lines.append("|---:|---:|---:|---:|---:|---:|---:|")
+    for p_row in per_seed_summary_rows:
+        lines.append(
+            f"| {p_row['seed']} | {float(p_row['elapsed_seconds']):.2f} | "
+            f"{float(p_row['ms_per_day']):.2f} | {float(p_row['d1_elapsed_seconds']):.2f} | "
+            f"{float(p_row['d1_ms_per_day']):.2f} | {float(p_row['d1_pct_of_total_runtime']):.1f}% | "
+            f"{float(p_row['peak_memory_mb']):.1f} |"
+        )
+
+    lines.extend(["", "### 6.2 分段期間每日耗時走勢（檢核是否隨年數惡化）", ""])
+    lines.append(
+        "| 分段里程碑 | 本段天數 | 本段耗時區間 (秒) | 本段均速 (ms/天) | D1 本段均速 (ms/天) | D1 本段佔比 (%) | 累計均速 (ms/天) | 尖峰記憶體 (MB) |"
+    )
+    lines.append("|---:|---:|---|---|---|---|---|---|")
+    prev_pm_day = 0
+    for pm in perf_by_milestone:
+        m_day = int(pm["day"])
+        span_label = f"第 {prev_pm_day + 1}～{m_day} 天"
+        prev_pm_day = m_day
+        lines.append(
+            f"| {span_label} | {int(pm['interval_days'])} | "
+            f"{_range_float_str(list(pm['interval_elapsed_seconds_range']), digits=2)} | "
+            f"{_range_float_str(list(pm['interval_ms_per_day_range']), digits=2)} | "
+            f"{_range_float_str(list(pm['interval_d1_ms_per_day_range']), digits=2)} | "
+            f"{_range_float_str(list(pm['interval_d1_pct_of_runtime_range']), digits=1)}% | "
+            f"{_range_float_str(list(pm['ms_per_day_range']), digits=2)} | "
+            f"{_range_float_str(list(pm['peak_memory_mb_range']), digits=1)} |"
         )
 
     lines.extend(["", "### 自動驗收警訊清單", ""])

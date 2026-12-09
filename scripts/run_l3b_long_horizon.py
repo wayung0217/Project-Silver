@@ -254,6 +254,9 @@ def run_long_horizon_seed(
 
     max_daily_money_imb = 0
     max_daily_goods_imb = 0
+    prev_milestone_day = 0
+    prev_milestone_elapsed = 0.0
+    prev_milestone_d1_elapsed = 0.0
     milestone_snapshots: list[dict[str, Any]] = []
 
     for _ in range(total_ticks):
@@ -603,16 +606,33 @@ def run_long_horizon_seed(
 
             active_ws_cnt = 0
             mothballed_ws_cnt = 0
+            full_ws_cnt = 0
+            throttled_ws_cnt = 0
+            stopped_zero_ws_cnt = 0
             active_ws_by_good: dict[str, int] = {}
             mothballed_ws_by_good: dict[str, int] = {}
+            city_capacity_bands_by_good: dict[str, int] = {}
             for ws in sim.workshops:
+                if ws.is_city_owned:
+                    band_pct = round(
+                        float(ws.effective_capacity_ratio) * float(PERCENT_MULTIPLIER)
+                    )
+                    prev_band = city_capacity_bands_by_good.get(ws.output_good_id)
+                    city_capacity_bands_by_good[ws.output_good_id] = (
+                        band_pct if prev_band is None else max(prev_band, band_pct)
+                    )
                 if ws.is_mothballed:
                     mothballed_ws_cnt += 1
+                    stopped_zero_ws_cnt += 1
                     mothballed_ws_by_good[ws.output_good_id] = (
                         mothballed_ws_by_good.get(ws.output_good_id, 0) + 1
                     )
                 else:
                     active_ws_cnt += 1
+                    if ws.effective_capacity_ratio < 1:
+                        throttled_ws_cnt += 1
+                    else:
+                        full_ws_cnt += 1
                     active_ws_by_good[ws.output_good_id] = (
                         active_ws_by_good.get(ws.output_good_id, 0) + 1
                     )
@@ -700,8 +720,12 @@ def run_long_horizon_seed(
                     ),
                     "active_workshops_count": active_ws_cnt,
                     "mothballed_workshops_count": mothballed_ws_cnt,
+                    "full_workshops_count": full_ws_cnt,
+                    "throttled_workshops_count": throttled_ws_cnt,
+                    "stopped_zero_workshops_count": stopped_zero_ws_cnt,
                     "active_workshops_by_good": dict(sorted(active_ws_by_good.items())),
                     "mothballed_workshops_by_good": dict(sorted(mothballed_ws_by_good.items())),
+                    "city_capacity_bands_by_good": dict(sorted(city_capacity_bands_by_good.items())),
                     "housing_started": d1_city.housing_started_total if d1_city else 0,
                     "housing_completed": d1_city.housing_completed_total if d1_city else 0,
                     "housing_by_ring": (
@@ -716,6 +740,9 @@ def run_long_horizon_seed(
                         d1_city.workshop_mothballed_total if d1_city else 0
                     ),
                     "workshops_reopened": d1_city.workshop_reopened_total if d1_city else 0,
+                    "workshops_stopped_zero": (
+                        d1_city.workshop_stopped_zero_total if d1_city else 0
+                    ),
                     "ping_pong_events": d1_city.ping_pong_events if d1_city else 0,
                     "in_progress_gathering": c_gathering,
                     "in_progress_building": c_building,
@@ -785,6 +812,41 @@ def run_long_horizon_seed(
         avg_comp_wait, max_comp_wait = _avg_and_max(all_completed_waits)
         avg_prog_wait, max_prog_wait = _avg_and_max(all_in_progress_waits)
 
+        ms_per_day_now = (
+            (elapsed_so_far * float(MS_PER_SECOND)) / float(day_idx)
+            if day_idx > 0
+            else 0.0
+        )
+        interval_days = day_idx - prev_milestone_day
+        interval_elapsed = max(0.0, elapsed_so_far - prev_milestone_elapsed)
+        interval_ms_per_day = (
+            (interval_elapsed * float(MS_PER_SECOND)) / float(interval_days)
+            if interval_days > 0
+            else 0.0
+        )
+        d1_elapsed_now = d1_tel.d1_elapsed_seconds_total
+        d1_ms_per_day_now = (
+            (d1_elapsed_now * float(MS_PER_SECOND)) / float(day_idx)
+            if day_idx > 0
+            else 0.0
+        )
+        d1_pct_now = (
+            (d1_elapsed_now * float(PERCENT_MULTIPLIER)) / elapsed_so_far
+            if elapsed_so_far > 0.0
+            else 0.0
+        )
+        interval_d1_elapsed = max(0.0, d1_elapsed_now - prev_milestone_d1_elapsed)
+        interval_d1_ms_per_day = (
+            (interval_d1_elapsed * float(MS_PER_SECOND)) / float(interval_days)
+            if interval_days > 0
+            else 0.0
+        )
+        interval_d1_pct = (
+            (interval_d1_elapsed * float(PERCENT_MULTIPLIER)) / interval_elapsed
+            if interval_elapsed > 0.0
+            else 0.0
+        )
+
         all_red_passed = (
             max_daily_money_imb == 0
             and max_daily_goods_imb == 0
@@ -802,6 +864,16 @@ def run_long_horizon_seed(
                 "years": round(day_idx / float(DAYS_PER_YEAR_DISPLAY), RATIO_ROUND_DIGITS),
                 "elapsed_seconds": round(elapsed_so_far, TIME_ROUND_DIGITS),
                 "ms_per_tick": round(ms_per_tick_now, TIME_ROUND_DIGITS),
+                "ms_per_day": round(ms_per_day_now, TIME_ROUND_DIGITS),
+                "interval_days": interval_days,
+                "interval_elapsed_seconds": round(interval_elapsed, TIME_ROUND_DIGITS),
+                "interval_ms_per_day": round(interval_ms_per_day, TIME_ROUND_DIGITS),
+                "d1_elapsed_seconds": round(d1_elapsed_now, TIME_ROUND_DIGITS),
+                "d1_ms_per_day": round(d1_ms_per_day_now, TIME_ROUND_DIGITS),
+                "d1_pct_of_total_runtime": round(d1_pct_now, PCT_ROUND_DIGITS),
+                "interval_d1_elapsed_seconds": round(interval_d1_elapsed, TIME_ROUND_DIGITS),
+                "interval_d1_ms_per_day": round(interval_d1_ms_per_day, TIME_ROUND_DIGITS),
+                "interval_d1_pct_of_runtime": round(interval_d1_pct, PCT_ROUND_DIGITS),
                 "peak_memory_mb": round(peak_mb_now, MONEY_ROUND_DIGITS),
                 "city_phases": built.city_expansion_engine.city_phases(),
                 "red_lines": {
@@ -835,6 +907,7 @@ def run_long_horizon_seed(
                     "workshop_started_by_good": dict(d1_tel.workshop_started_by_good),
                     "workshop_mothballed_total": d1_tel.workshop_mothballed_total,
                     "workshop_reopened_total": d1_tel.workshop_reopened_total,
+                    "workshop_stopped_zero_total": d1_tel.workshop_stopped_zero_total,
                     "workshop_mothballed_by_good": dict(sorted(mothballed_by_good_total.items())),
                     "workshop_reopened_by_good": dict(sorted(reopened_by_good_total.items())),
                     "ping_pong_events": d1_tel.ping_pong_events,
@@ -877,10 +950,25 @@ def run_long_horizon_seed(
                 },
             }
         )
+        prev_milestone_day = day_idx
+        prev_milestone_elapsed = elapsed_so_far
+        prev_milestone_d1_elapsed = d1_elapsed_now
 
     total_elapsed = time.perf_counter() - t0
     final_ms_per_tick = (
         (total_elapsed * float(MS_PER_SECOND)) / total_ticks if total_ticks > 0 else 0.0
+    )
+    final_ms_per_day = (
+        (total_elapsed * float(MS_PER_SECOND)) / float(days) if days > 0 else 0.0
+    )
+    final_d1_elapsed = built.city_expansion_engine.d1_elapsed_seconds_total
+    final_d1_ms_per_day = (
+        (final_d1_elapsed * float(MS_PER_SECOND)) / float(days) if days > 0 else 0.0
+    )
+    final_d1_pct = (
+        (final_d1_elapsed * float(PERCENT_MULTIPLIER)) / total_elapsed
+        if total_elapsed > 0.0
+        else 0.0
     )
     final_peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
@@ -909,6 +997,10 @@ def run_long_horizon_seed(
         "milestones": milestone_snapshots,
         "elapsed_seconds": round(total_elapsed, TIME_ROUND_DIGITS),
         "ms_per_tick": round(final_ms_per_tick, TIME_ROUND_DIGITS),
+        "ms_per_day": round(final_ms_per_day, TIME_ROUND_DIGITS),
+        "d1_elapsed_seconds": round(final_d1_elapsed, TIME_ROUND_DIGITS),
+        "d1_ms_per_day": round(final_d1_ms_per_day, TIME_ROUND_DIGITS),
+        "d1_pct_of_total_runtime": round(final_d1_pct, PCT_ROUND_DIGITS),
         "peak_memory_mb": round(final_peak_mb, MONEY_ROUND_DIGITS),
         "all_red_lines_passed": all(
             bool(m["red_lines"]["all_red_lines_passed"]) for m in milestone_snapshots
@@ -921,26 +1013,52 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
     """產出單一種子多年期里程碑體檢 Markdown 報告（供雲端 Summary 與單場查閱）。"""
     seed = report["seed"]
     days = report["days"]
+    ms_per_day_top = float(
+        report.get(
+            "ms_per_day",
+            (float(report["elapsed_seconds"]) * float(MS_PER_SECOND)) / float(days)
+            if days > 0
+            else 0.0,
+        )
+    )
+    d1_sec_top = float(report.get("d1_elapsed_seconds", 0.0))
+    d1_ms_day_top = float(report.get("d1_ms_per_day", 0.0))
+    d1_pct_top = float(report.get("d1_pct_of_total_runtime", 0.0))
     lines: list[str] = [
         f"# 《白銀世紀》L3B 長期實盤體檢報告（Seed `{seed}` / `{days}` 天）",
         "",
         f"- **隨機種子**：`{seed}`（共用決定 22 支商隊開局錯開順序與 16 城每週 D1 相位）",
         f"- **模擬天數／時段**：`{days}` 天（`{report['total_ticks']}` ticks），里程碑：`{report['milestone_days']}`",
         f"- **D1 開關**：`enabled={report['city_expansion_enabled']}`、`city_wallet_gate_enabled={report['city_wallet_gate_enabled']}`",
-        f"- **執行效能**：總耗時 `{report['elapsed_seconds']}` 秒（`{report['ms_per_tick']}` ms/tick），尖峰記憶體 `{report['peak_memory_mb']}` MB",
+        f"- **執行效能**：總耗時 `{report['elapsed_seconds']}` 秒（`{report['ms_per_tick']}` ms/tick，**`{ms_per_day_top:.2f}` ms/天**），D1 模組純耗時 `{d1_sec_top:.3f}` 秒（`{d1_ms_day_top:.3f}` ms/天，佔 `{d1_pct_top:.1f}%`），尖峰記憶體 `{report['peak_memory_mb']}` MB",
         f"- **紅線總結論**：{'PASS（全里程碑零誤差）' if report['all_red_lines_passed'] else 'FAIL（出現紅線異常）'}",
     ]
     actions_url = str(report.get("actions_run_url", ""))
     if actions_url:
         lines.append(f"- **GitHub Actions 執行紀錄**：{actions_url}")
 
+    milestones: list[dict[str, Any]] = report["milestones"]
+    lines.extend(["", "## 運行時間與 D1 模組計算負擔檢查點", ""])
+    lines.append(
+        "| 里程碑 | 本段天數 | 本段耗時(秒) | 本段均速(ms/天) | D1 本段均速(ms/天) | D1 本段佔比(%) | 累計總耗時(秒) | 累計均速(ms/天) |"
+    )
+    lines.append("|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for m in milestones:
+        lines.append(
+            f"| 第 {m['day']} 天 | {m.get('interval_days', m['day'])} | "
+            f"{float(m.get('interval_elapsed_seconds', m['elapsed_seconds'])):.2f} | "
+            f"{float(m.get('interval_ms_per_day', 0.0)):.2f} | "
+            f"{float(m.get('interval_d1_ms_per_day', 0.0)):.3f} | "
+            f"{float(m.get('interval_d1_pct_of_runtime', 0.0)):.1f}% | "
+            f"{float(m['elapsed_seconds']):.2f} | "
+            f"{float(m.get('ms_per_day', 0.0)):.2f} |"
+        )
+
     lines.extend(["", "## 各里程碑紅線與 D1 動態指標總覽", ""])
     lines.append(
-        "| 天數 | 紅線 (僵屍/途清) | 總人口 / 總床位 (佔床率) | 蓋屋 (內/外/郊) | 建廠 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (格/量) | 商隊盈虧 (勝率/總淨利/谷底) |"
+        "| 天數 | 紅線 (僵屍/途清) | 總人口 / 總床位 (佔床率) | 蓋屋 (內/外/郊) | 建廠 (T1/T2/T3) | 降檔 / 升檔 (歸零/乒乓) | 收購單交貨 (格/量) | 商隊盈虧 (勝率/總淨利/谷底) |"
     )
     lines.append("|---:|:---:|---|---|---|---|---|---|")
-
-    milestones: list[dict[str, Any]] = report["milestones"]
     for m in milestones:
         rl = m["red_lines"]
         d1 = m["d1_telemetry"]
@@ -962,7 +1080,7 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
             f"| {m['day']} | {red_str} ({z_str}) | {tot_pop:,} / {tot_beds:,} ({occ:.1f}%) | "
             f"{d1['housing_started_total']} ({hr.get('inner_core', 0)}/{hr.get('city_outer', 0)}/{hr.get('suburb', 0)}) | "
             f"{d1['workshop_started_total']} ({wt.get('1', 0)}/{wt.get('2', 0)}/{wt.get('3', 0)}) | "
-            f"{d1['workshop_mothballed_total']} / {d1['workshop_reopened_total']} ({d1['ping_pong_events']}) | "
+            f"{d1['workshop_mothballed_total']} / {d1['workshop_reopened_total']} ({d1.get('workshop_stopped_zero_total', 0)}/{d1['ping_pong_events']}) | "
             f"{cb['cumulative_buy_order_deliveries']}筆 ({cb['cumulative_buy_order_delivered_qty']:,.0f}) | "
             f"{ts['profitable_count']}/{ts['trader_count']} ({ts['total_net_profit_whole']:+,.0f} / 谷底{ts['worst_trough_whole']:,.0f}) |"
         )

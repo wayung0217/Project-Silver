@@ -145,18 +145,25 @@
         "tools": "6"
       }
     },
+    "workshop_capacity_band_step": "0.20",
     "workshop_expansion_cooldown_days": 28,
+    "workshop_hot_expansion_cooldown_days": 14,
     "existing_workshop_min_occupancy_ratio": "0.80",
     "signal_window_days": 14,
     "high_price_ratio_of_base": "1.05",
+    "hot_shortage_price_ratio_of_base": "1.15",
     "local_shortage_band_day_ratio": "0.50",
     "local_tight_stock_days": "15",
     "export_local_max_stock_days": "22",
+    "startup_zero_to_one_warmup_days": 35,
+    "intel_max_age_days": 30,
     "external_shortage_port_ratio": "0.25",
+    "external_producer_glut_port_ratio": "0.50",
+    "external_priority_bonus_weight": "0.15",
     "min_expansion_margin_ratio": "0.15",
     "upgrade_base_lookahead_days": 30,
     "upgrade_base_min_people": 2,
-    "workshop_post_start_grace_days": 28,
+    "workshop_post_start_grace_days": 56,
     "workshop_severe_post_start_grace_days": 14,
     "workshop_mothball_cooldown_days": 21,
     "loss_window_days": 14,
@@ -164,7 +171,7 @@
     "severe_loss_margin_threshold": "-0.30",
     "severe_loss_days_trigger": 10,
     "mothball_extreme_glut_stock_days": "90",
-    "workshop_reopen_cooldown_days": 28,
+    "workshop_reopen_cooldown_days": 21,
     "workshop_t1_emergency_reopen_cooldown_days": 7,
     "reopen_min_input_buffer_days": "2",
     "reopen_local_max_stock_days": "15",
@@ -520,29 +527,47 @@
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.2"
     },
+    "city_expansion.workshop_capacity_band_step": {
+      "purpose": "業主×同貨工坊減產／復產之每階產能檔位步長（0.20 即 100/80/60/40/20/0% 六檔，對 T1=30、T2=15、T3=10 人力與耗料完全整除）",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.6, §8.7"
+    },
     "city_expansion.workshop_expansion_cooldown_days": {
-      "purpose": "同城同貨上一座新工坊完工或舊工坊重啟後，再評估增建下一座之前必須經過的觀察冷卻天數",
+      "purpose": "一般緊缺狀況下，同城同貨上一座新工坊完工／復滿至 100% 後再蓋下一座須經之冷卻天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5, §8.7"
     },
+    "city_expansion.workshop_hot_expansion_cooldown_days": {
+      "purpose": "滾燙急缺（本城亮 0/1 級且市價 >= 1.15×基價）下，為與對手搶市佔採行高頻小步接力之縮短冷卻天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
     "city_expansion.existing_workshop_min_occupancy_ratio": {
-      "purpose": "同城同貨既有未封存城市工坊合計在職率須達到此門檻才允許追加蓋新廠",
+      "purpose": "同城同貨既有在開工城市工坊合計相對當前檔位目標上限之在職率下限",
       "unit": "比率（無因次，(0, 1]）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.signal_window_days": {
-      "purpose": "評估城市擴廠雙軌早鳥缺口訊號所使用之近期滑動觀察視窗天數",
+      "purpose": "評估城市擴廠訊號與既有廠近況損益所使用之近期滑動觀察視窗天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.high_price_ratio_of_base": {
-      "purpose": "本地近期均價或已知外港需求加權均價達基準價幾倍時視為高價緊缺訊號",
+      "purpose": "本地近期均價或已知銷地外港需求加權均價達基準價幾倍時視為高價緊缺訊號",
       "unit": "倍率（>= 1）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5, §8.6, §8.7"
+    },
+    "city_expansion.hot_shortage_price_ratio_of_base": {
+      "purpose": "本城當前市價達基準價幾倍以上（且亮 0/1 級燈）時觸發滾燙急缺 14 天快速接力冷卻",
+      "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.local_shortage_band_day_ratio": {
       "purpose": "近觀察視窗內本地市場亮 0／1 級缺貨燈天數比例門檻（超過即觸發本地缺貨訊號）",
@@ -551,25 +576,49 @@
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.local_tight_stock_days": {
-      "purpose": "本地庫存天數降至此水位以下且觀察視窗內庫存淨減少時，視為偏緊本地擴廠訊號",
+      "purpose": "本地庫存天數降至此水位以下且觀察視窗內庫存淨減少（且價挺 >= 基價）時，視為偏緊本地擴廠訊號",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.export_local_max_stock_days": {
-      "purpose": "觸發外銷情報早鳥擴廠軌時，本城庫存天數不可高於此安全上限（確認商船拉得走）",
+      "purpose": "0→1 開荒由外銷情報帶動擴廠時，本城庫存天數不可高於此安全上限（確認非滿倉硬蓋）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5"
     },
+    "city_expansion.startup_zero_to_one_warmup_days": {
+      "purpose": "開局海運暖機天數：前 N 天暫不依外港快照為目前 0 座廠之特產進行 0→1 開荒擴廠（待商隊完成首輪鋪貨）",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
+    "city_expansion.intel_max_age_days": {
+      "purpose": "跨城牙行快照最大有效天數，逾期未更新之外港快照一律作廢不採信",
+      "unit": "天",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4, F2"
+    },
     "city_expansion.external_shortage_port_ratio": {
-      "purpose": "已知有消費該貨之外港中，處於 0／1 級缺貨狀態之港口比例達到此門檻即視為外港普遍缺貨／早鳥需求訊號",
+      "purpose": "新鮮快照中有消費該貨之外港處於 0／1 級缺貨狀態之港口比例門檻（達標視為銷地普遍缺貨）",
       "unit": "比率（無因次，(0, 1]）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5, §8.6, §8.7"
     },
+    "city_expansion.external_producer_glut_port_ratio": {
+      "purpose": "新鮮快照中有特產產出該貨之外港處於 4 級爆倉之比例達此線時，判為「全區不缺廠、只缺船調度」",
+      "unit": "比率（無因次，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.4, §8.5, §8.7"
+    },
+    "city_expansion.external_priority_bonus_weight": {
+      "purpose": "多特產同時缺貨排隊擴廠時，新鮮銷地外港缺貨所提供之排序加分權重",
+      "unit": "權重（無因次，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.5"
+    },
     "city_expansion.min_expansion_margin_ratio": {
-      "purpose": "擴建新工坊或重啟封存工坊時，按保守原料口徑 max(現價, 基準價) 計算之最低安全預期毛利率",
+      "purpose": "擴建新工坊或升檔復產時，按保守原料口徑 max(現價, 基準價) 計算之最低安全預期毛利率",
       "unit": "比率（無因次，>= 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5, §8.7"
@@ -587,85 +636,85 @@
       "source": "docs/design/economy_v9.md §8.5"
     },
     "city_expansion.workshop_post_start_grace_days": {
-      "purpose": "新工坊完工或舊工坊重啟後，給予一般爆倉軌（全工坊）招工爬坡之營運保護期天數（期間不計輕微虧損）",
+      "purpose": "新工坊完工、復滿或升檔後，一般爆倉軌須經幾日保護期方起計輕微虧損（整 8 週 56 天＋10 天確認，徹底錯開 60 天乒乓窗）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6, §8.7"
     },
     "city_expansion.workshop_severe_post_start_grace_days": {
-      "purpose": "新工坊完工或舊工坊重啟後，針對 T2／T3 加工工坊嚴重失血軌之最短保護期天數",
+      "purpose": "加工工坊原料斷供／基準價原料倒掛嚴重失血軌之最短保護期天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6, §8.7"
     },
     "city_expansion.workshop_mothball_cooldown_days": {
-      "purpose": "同城同貨兩次封存事件之間須相隔之最短冷卻期天數",
+      "purpose": "同城同貨兩次商業降檔動作之間須相隔之最短冷卻天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.loss_window_days": {
-      "purpose": "工坊每日營運虧損紀錄之滑動視窗天數",
+      "purpose": "城市同貨工坊每日實際／基準價損益紀錄之滑動視窗天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.loss_days_trigger": {
-      "purpose": "一般爆倉軌於保護期後在滑動視窗內須累計達到之輕微虧損天數門檻",
+      "purpose": "一般爆倉軌於保護期後在滑動視窗內須累計達到之輕微虧損天數門檻（觸發降一檔 20%，可一路降至 0%）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.severe_loss_margin_threshold": {
-      "purpose": "僅限有原料投入之 T2／T3 加工工坊：單日虧損率低於此門檻（如 -0.30 即虧損超過 30%，或斷料 0 產出白發薪）計為嚴重失血日",
+      "purpose": "僅限有原料投入之 T2／T3 加工工坊：斷料 0 產出白發薪或按正常基準價賣出仍因原料飆漲虧損低於此門檻（如 -0.30）即判嚴重失血日",
       "unit": "比率（無因次，<= 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.severe_loss_days_trigger": {
-      "purpose": "僅限有原料投入之 T2／T3 加工工坊：獨立嚴重失血軌在滑動視窗內累計達此嚴重失血日數即直接停損封存",
+      "purpose": "僅限有原料投入之 T2／T3 加工工坊：嚴重失血日在滑動視窗內累計達此天數即直降 0% 全面停工止血",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.mothball_extreme_glut_stock_days": {
-      "purpose": "極端爆倉止損閥：即使外港缺貨／高價緊缺，若本城持續 4 級且庫存天數超過此線（代表海運真的拉不走），仍允許一般爆倉軌封存止血",
+      "purpose": "極端爆倉止損閥：即使銷地外港缺貨，若本城持續 4 級且庫存天數超過此線（海運拉不動），仍允許一般爆倉降檔（直至 0%）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.6"
     },
     "city_expansion.workshop_reopen_cooldown_days": {
-      "purpose": "工坊被標記封存後之常規重啟最短冷卻天數（所有工坊常規重啟及 T2/T3 一律適用）",
+      "purpose": "降檔或停工後常規升一檔復產之最短冷卻天數（所有工坊與非緊急市況適用）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.workshop_t1_emergency_reopen_cooldown_days": {
-      "purpose": "無原料投入之 T1 基礎工坊於本城亮 0／1 級缺貨紅燈時享有之緊急提前喚醒冷卻天數",
+      "purpose": "減產中（0% < 檔位 < 100%）逢 0/1 級缺貨，或完全 0% 停工之 T1 基礎農礦逢 0 級嚴重缺貨紅燈時享有之快速回檔冷卻天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.reopen_min_input_buffer_days": {
-      "purpose": "含原料之加工工坊重啟前，本城倉庫各種原料至少須備妥足以滿編開工的天數（須 < 0.25 × 10 = 2.5 天避免卡死）",
+      "purpose": "含原料加工工坊升檔復產前，本城倉庫各種原料至少須備妥目標新檔位幾日用量（< 0.25 × 10 = 2.5 天防卡死）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.reopen_local_max_stock_days": {
-      "purpose": "重啟本地去化軌下，以真實價格分母參考規模換算之成品庫存天數上限（且不可處於 4 級過剩）",
+      "purpose": "升檔本地去化軌下，以真實價格分母參考規模換算之成品庫存天數上限（且不可處於 4 級過剩）",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.reopen_export_max_stock_days": {
-      "purpose": "重啟外銷早鳥軌下，以真實價格分母參考規模換算之成品庫存天數上限（且不可處於 4 級過剩）",
+      "purpose": "升檔外銷早鳥軌下（銷地缺貨且外港產地未過半爆倉），以真實參考規模換算之成品庫存天數上限",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.7"
     },
     "city_expansion.ping_pong_window_days": {
-      "purpose": "遙測專用：同一座工坊於重啟後幾日內再度被封存即標記為乒乓震盪事件之判定視窗天數",
+      "purpose": "遙測專用：同城同貨於升檔後幾日內再度發生降檔或停工即標記為乒乓震盪事件之判定視窗天數",
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §10"

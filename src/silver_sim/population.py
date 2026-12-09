@@ -163,7 +163,7 @@ def update_class_satisfactions(
 
 @dataclass(frozen=True)
 class WorkshopLaborState:
-    """工坊勞力狀態（城市工坊與玩家工坊一視同仁）。"""
+    """工坊勞力狀態（城市工坊與玩家工坊一視同仁；支援業主減產上限 effective_max_workers）。"""
 
     workshop_id: str
     worker_class: ResidentClass
@@ -171,6 +171,7 @@ class WorkshopLaborState:
     max_workers: int
     is_mothballed: bool
     is_city_owned: bool = True
+    effective_max_workers: int | None = None
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
@@ -181,16 +182,32 @@ class WorkshopLaborState:
             )
         if self.max_workers < 1:
             raise ValueError("max_workers must be >= 1")
+        if self.effective_max_workers is not None:
+            if isinstance(self.effective_max_workers, bool) or not isinstance(
+                self.effective_max_workers, int
+            ):
+                raise TypeError("effective_max_workers must be int | None")
+            if self.effective_max_workers < 0 or self.effective_max_workers > self.max_workers:
+                raise ValueError(
+                    f"effective_max_workers must be in [0, {self.max_workers}], "
+                    f"got {self.effective_max_workers}"
+                )
         if self.active_workers < 0 or self.active_workers > self.max_workers:
             raise ValueError(
                 f"active_workers must be in [0, {self.max_workers}], got {self.active_workers}"
             )
 
     @property
-    def open_vacancies(self) -> int:
+    def target_max_workers(self) -> int:
         if self.is_mothballed:
             return 0
-        return self.max_workers - self.active_workers
+        if self.effective_max_workers is not None:
+            return self.effective_max_workers
+        return self.max_workers
+
+    @property
+    def open_vacancies(self) -> int:
+        return max(0, self.target_max_workers - self.active_workers)
 
 
 @dataclass(frozen=True)
@@ -357,7 +374,7 @@ def run_daily_population_flow(
 
     def _vacancies_list(cls: ResidentClass) -> tuple[tuple[str, int], ...]:
         return tuple(
-            (w.workshop_id, 0 if w.is_mothballed else w.max_workers - ws_workers[w.workshop_id])
+            (w.workshop_id, max(0, w.target_max_workers - ws_workers[w.workshop_id]))
             for w in sorted_ws
             if w.worker_class is cls
         )
@@ -522,17 +539,16 @@ def run_daily_population_flow(
         pops[ResidentClass.RICH] -= demoted_r_to_e
         pops[ResidentClass.ELITE] += demoted_r_to_e
 
-    # 貧民保底（§6 暫定＋D1 鬼城防呆）：未封存一級工坊全額計入，已封存城市一級工坊按權重保留城鎮留守底線
+    # 貧民保底（§6 暫定＋D1 鬼城防呆）：未達 25% 保底之一級城市工坊按 0.25 權重留守城鎮人口
     effective_poor_slots = Fraction(0)
     for w in sorted_ws:
         if w.worker_class is not ResidentClass.POOR:
             continue
-        if not w.is_mothballed:
-            effective_poor_slots += Fraction(w.max_workers, 1)
-        elif w.is_city_owned and config.mothballed_poor_floor_weight > 0:
-            effective_poor_slots += (
-                Fraction(w.max_workers, 1) * config.mothballed_poor_floor_weight
-            )
+        if w.is_city_owned and config.mothballed_poor_floor_weight > 0:
+            floor_min = Fraction(w.max_workers, 1) * config.mothballed_poor_floor_weight
+            effective_poor_slots += max(Fraction(w.target_max_workers, 1), floor_min)
+        elif not w.is_mothballed:
+            effective_poor_slots += Fraction(w.target_max_workers, 1)
     poor_floor = _floor_fraction(
         effective_poor_slots * config.poor_floor_vacancy_ratio
     )
@@ -588,6 +604,8 @@ def run_daily_population_flow(
             active_workers=ws_workers[w.workshop_id],
             max_workers=w.max_workers,
             is_mothballed=w.is_mothballed,
+            is_city_owned=w.is_city_owned,
+            effective_max_workers=w.effective_max_workers,
         )
         for w in sorted_ws
     )
