@@ -550,18 +550,18 @@
         "sugar": 13,
         "timber": 5,
         "bricks": 7,
-        "ore": 56,
+        "ore": 110,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 33,
-        "meat": 17,
+        "meat": 44,
         "liquor": 14,
         "tools": 8,
         "cloth": 10,
         "tung_oil": 43,
         "porcelain": 7,
         "silk": 7,
-        "lacquerware": 9
+        "lacquerware": 28
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -622,14 +622,14 @@
         "tea": 8,
         "sugar": 50,
         "timber": 3,
-        "bricks": 6,
+        "bricks": 48,
         "ore": 134,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 4,
         "meat": 13,
-        "liquor": 14,
-        "tools": 11,
+        "liquor": 44,
+        "tools": 44,
         "cloth": 14,
         "tung_oil": 0,
         "porcelain": 4,
@@ -651,7 +651,7 @@
         "cloth"
       ],
       "initial_populations": {
-        "poor": 181,
+        "poor": 159,
         "middle": 13,
         "elite": 0,
         "rich": 6
@@ -659,12 +659,12 @@
       "housing_buildings": [
         {
           "building_id": "h_busan_core",
-          "beds": 204,
+          "beds": 180,
           "location_score": 100
         },
         {
           "building_id": "h_busan_outer",
-          "beds": 136,
+          "beds": 120,
           "location_score": 60
         }
       ],
@@ -684,12 +684,6 @@
         {
           "workshop_id": "ws_busan_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_salt_1",
-          "recipe_id": "ws_salt",
           "active_workers": 22,
           "max_workers": 30
         },
@@ -725,11 +719,11 @@
         }
       ],
       "initial_stocks": {
-        "rice": 146,
-        "salt": 55,
-        "tea": 23,
-        "sugar": 23,
-        "timber": 12,
+        "rice": 264,
+        "salt": 48,
+        "tea": 21,
+        "sugar": 21,
+        "timber": 70,
         "bricks": 12,
         "ore": 0,
         "hemp": 173,
@@ -738,13 +732,13 @@
         "meat": 8,
         "liquor": 7,
         "tools": 5,
-        "cloth": 8,
+        "cloth": 44,
         "tung_oil": 0,
         "porcelain": 3,
         "silk": 3,
         "lacquerware": 3
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-5 幼苗平衡重分配）"
     },
     {
       "city_id": "naha",
@@ -791,9 +785,9 @@
       ],
       "initial_stocks": {
         "rice": 31,
-        "salt": 15,
+        "salt": 88,
         "tea": 6,
-        "sugar": 8,
+        "sugar": 55,
         "timber": 3,
         "bricks": 4,
         "ore": 0,
@@ -817,49 +811,32 @@
       "gov_id": "gov_ming",
       "trade_tax_rate": "0.02",
       "specialty_goods": [
-        "rice",
         "tea",
         "raw_silk",
+        "cloth",
+        "liquor",
         "silk",
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 137,
-        "middle": 0,
+        "poor": 71,
+        "middle": 13,
         "elite": 0,
         "rich": 8
       },
       "housing_buildings": [
         {
           "building_id": "h_ningbo_core",
-          "beds": 150,
+          "beds": 108,
           "location_score": 100
         },
         {
           "building_id": "h_ningbo_outer",
-          "beds": 100,
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
-        {
-          "workshop_id": "ws_ningbo_rice_1",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_rice_2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_rice_3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
         {
           "workshop_id": "ws_ningbo_tea_1",
           "recipe_id": "ws_tea",
@@ -877,29 +854,35 @@
           "recipe_id": "ws_raw_silk",
           "active_workers": 22,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_cloth_1",
+          "recipe_id": "ws_cloth",
+          "active_workers": 11,
+          "max_workers": 15
         }
       ],
       "initial_stocks": {
-        "rice": 107,
-        "salt": 31,
-        "tea": 22,
-        "sugar": 17,
-        "timber": 7,
-        "bricks": 9,
+        "rice": 55,
+        "salt": 20,
+        "tea": 110,
+        "sugar": 12,
+        "timber": 5,
+        "bricks": 7,
         "ore": 0,
-        "hemp": 0,
+        "hemp": 173,
         "raw_silk": 35,
         "spices": 4,
-        "meat": 5,
-        "liquor": 4,
-        "tools": 3,
-        "cloth": 4,
+        "meat": 8,
+        "liquor": 7,
+        "tools": 5,
+        "cloth": 44,
         "tung_oil": 0,
-        "porcelain": 6,
-        "silk": 6,
+        "porcelain": 4,
+        "silk": 4,
         "lacquerware": 4
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-5 幼苗平衡重分配）"
     },
     {
       "city_id": "fuzhou",
@@ -978,7 +961,7 @@
       "initial_stocks": {
         "rice": 83,
         "salt": 31,
-        "tea": 23,
+        "tea": 55,
         "sugar": 18,
         "timber": 182,
         "bricks": 9,
@@ -989,7 +972,7 @@
         "meat": 12,
         "liquor": 10,
         "tools": 8,
-        "cloth": 12,
+        "cloth": 44,
         "tung_oil": 44,
         "porcelain": 3,
         "silk": 3,
@@ -1010,7 +993,7 @@
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 49,
+        "poor": 71,
         "middle": 13,
         "elite": 8,
         "rich": 6
@@ -1018,12 +1001,12 @@
       "housing_buildings": [
         {
           "building_id": "h_yuegang_core",
-          "beds": 90,
+          "beds": 108,
           "location_score": 100
         },
         {
           "building_id": "h_yuegang_outer",
-          "beds": 60,
+          "beds": 72,
           "location_score": 60
         }
       ],
@@ -1041,6 +1024,12 @@
           "max_workers": 30
         },
         {
+          "workshop_id": "ws_yuegang_bricks_1",
+          "recipe_id": "ws_bricks",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
           "workshop_id": "ws_yuegang_liquor_1",
           "recipe_id": "ws_liquor",
           "active_workers": 11,
@@ -1054,26 +1043,26 @@
         }
       ],
       "initial_stocks": {
-        "rice": 128,
-        "salt": 16,
-        "tea": 10,
+        "rice": 140,
+        "salt": 20,
+        "tea": 12,
         "sugar": 67,
         "timber": 91,
-        "bricks": 7,
+        "bricks": 48,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 35,
         "spices": 5,
         "meat": 12,
-        "liquor": 13,
+        "liquor": 44,
         "tools": 51,
         "cloth": 9,
         "tung_oil": 0,
-        "porcelain": 7,
+        "porcelain": 28,
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-5 幼苗平衡重分配）"
     },
     {
       "city_id": "guangzhou",
@@ -1090,7 +1079,7 @@
       ],
       "initial_populations": {
         "poor": 27,
-        "middle": 35,
+        "middle": 24,
         "elite": 22,
         "rich": 10
       },
@@ -1126,12 +1115,6 @@
           "max_workers": 15
         },
         {
-          "workshop_id": "ws_guangzhou_cloth_2",
-          "recipe_id": "ws_cloth",
-          "active_workers": 11,
-          "max_workers": 15
-        },
-        {
           "workshop_id": "ws_guangzhou_silk_1",
           "recipe_id": "ws_silk",
           "active_workers": 7,
@@ -1158,7 +1141,7 @@
         "timber": 93,
         "bricks": 9,
         "ore": 134,
-        "hemp": 269,
+        "hemp": 135,
         "raw_silk": 167,
         "spices": 11,
         "meat": 28,
@@ -1166,11 +1149,11 @@
         "tools": 79,
         "cloth": 140,
         "tung_oil": 0,
-        "porcelain": 15,
-        "silk": 15,
+        "porcelain": 28,
+        "silk": 56,
         "lacquerware": 12
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-5 幼苗平衡重分配）"
     },
     {
       "city_id": "hongkong",
@@ -1232,8 +1215,8 @@
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 5,
-        "meat": 12,
+        "spices": 22,
+        "meat": 44,
         "liquor": 8,
         "tools": 6,
         "cloth": 8,
@@ -1313,11 +1296,11 @@
         }
       ],
       "initial_stocks": {
-        "rice": 105,
-        "salt": 39,
+        "rice": 264,
+        "salt": 88,
         "tea": 17,
-        "sugar": 21,
-        "timber": 8,
+        "sugar": 55,
+        "timber": 70,
         "bricks": 9,
         "ore": 0,
         "hemp": 0,
@@ -1412,14 +1395,14 @@
         "rice": 91,
         "salt": 118,
         "tea": 19,
-        "sugar": 24,
+        "sugar": 55,
         "timber": 7,
         "bricks": 10,
         "ore": 110,
         "hemp": 165,
         "raw_silk": 0,
         "spices": 4,
-        "meat": 12,
+        "meat": 44,
         "liquor": 8,
         "tools": 6,
         "cloth": 8,
@@ -1487,7 +1470,7 @@
       ],
       "initial_stocks": {
         "rice": 50,
-        "salt": 24,
+        "salt": 88,
         "tea": 11,
         "sugar": 11,
         "timber": 178,
@@ -1495,7 +1478,7 @@
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 3,
+        "spices": 22,
         "meat": 7,
         "liquor": 6,
         "tools": 4,
@@ -1520,7 +1503,7 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 93,
+        "poor": 115,
         "middle": 0,
         "elite": 0,
         "rich": 6
@@ -1528,12 +1511,12 @@
       "housing_buildings": [
         {
           "building_id": "h_hoian_core",
-          "beds": 108,
+          "beds": 132,
           "location_score": 100
         },
         {
           "building_id": "h_hoian_outer",
-          "beds": 72,
+          "beds": 88,
           "location_score": 60
         }
       ],
@@ -1546,6 +1529,12 @@
         },
         {
           "workshop_id": "ws_hoian_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_3",
           "recipe_id": "ws_rice",
           "active_workers": 22,
           "max_workers": 30
@@ -1564,16 +1553,16 @@
         }
       ],
       "initial_stocks": {
-        "rice": 73,
-        "salt": 21,
-        "tea": 15,
-        "sugar": 12,
-        "timber": 5,
-        "bricks": 6,
+        "rice": 264,
+        "salt": 26,
+        "tea": 55,
+        "sugar": 15,
+        "timber": 6,
+        "bricks": 8,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 4,
+        "spices": 22,
         "meat": 4,
         "liquor": 3,
         "tools": 3,
@@ -1583,7 +1572,7 @@
         "silk": 3,
         "lacquerware": 3
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-5 幼苗平衡重分配）"
     },
     {
       "city_id": "ayutthaya",
@@ -1679,19 +1668,19 @@
         }
       ],
       "initial_stocks": {
-        "rice": 162,
+        "rice": 352,
         "salt": 47,
         "tea": 26,
         "sugar": 26,
-        "timber": 13,
-        "bricks": 17,
+        "timber": 70,
+        "bricks": 48,
         "ore": 173,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 3,
         "meat": 8,
         "liquor": 7,
-        "tools": 7,
+        "tools": 44,
         "cloth": 7,
         "tung_oil": 0,
         "porcelain": 3,
@@ -1763,7 +1752,7 @@
       ],
       "initial_stocks": {
         "rice": 64,
-        "salt": 31,
+        "salt": 88,
         "tea": 14,
         "sugar": 14,
         "timber": 5,
@@ -1771,10 +1760,10 @@
         "ore": 173,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 4,
+        "spices": 22,
         "meat": 8,
         "liquor": 7,
-        "tools": 7,
+        "tools": 44,
         "cloth": 7,
         "tung_oil": 0,
         "porcelain": 3,
@@ -1849,7 +1838,7 @@
         "rice": 142,
         "salt": 22,
         "tea": 13,
-        "sugar": 71,
+        "sugar": 110,
         "timber": 5,
         "bricks": 7,
         "ore": 43,
@@ -1857,13 +1846,13 @@
         "raw_silk": 0,
         "spices": 43,
         "meat": 13,
-        "liquor": 14,
+        "liquor": 44,
         "tools": 8,
         "cloth": 10,
         "tung_oil": 43,
         "porcelain": 7,
         "silk": 7,
-        "lacquerware": 9
+        "lacquerware": 28
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     }

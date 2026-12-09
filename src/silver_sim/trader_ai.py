@@ -487,6 +487,7 @@ class RealtimeMarketIntelProvider:
             set(city.tracked_goods)
             | set(city.city_warehouse.list_goods())
             | set(market.daily_consumption.list_goods())
+            | set(market.pricing_reference_rate.list_goods())
         )
         stocks = {g: city.city_warehouse.quantity_of(g) for g in all_goods}
         specialties = frozenset(g for g in all_goods if market.is_specialty(g))
@@ -497,7 +498,7 @@ class RealtimeMarketIntelProvider:
             money_scale=world.config.money_scale,
             trade_tax_rate=market.trade_tax_rate,
             price_model=price_model,
-            daily_consumption=market.daily_consumption,
+            daily_consumption=market.pricing_reference_rate,
             specialty_goods=specialties,
             stocks_by_good=stocks,
             observed_tick=current_tick,
@@ -2500,7 +2501,7 @@ class TrampTraderAI:
                     money_scale=world.config.money_scale,
                     trade_tax_rate=market.trade_tax_rate,
                     price_model=market._price_model,  # noqa: SLF001
-                    daily_consumption=market.daily_consumption,
+                    daily_consumption=market.pricing_reference_rate,
                     specialty_goods=frozenset(
                         {gid} if market.is_specialty(gid) else ()
                     ),

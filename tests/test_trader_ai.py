@@ -3252,5 +3252,101 @@ def test_loaded_only_load_ratio_and_chained_empty_telemetry() -> None:
     )
 
 
+def test_realtime_intel_uses_pricing_reference_rate_for_local_production() -> None:
+    """產區城市啟用本地產能價格參考權重後，RealtimeMarketIntelProvider 與市價買入報價一致。"""
+    from dataclasses import replace
+
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_prod", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_prod", "port_dest", Fraction(4, 1)),
+    )
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+    base_cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(15, 1)},
+    )
+    cfg = replace(base_cfg, local_production_reference_weight=Fraction(1, 1))
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+
+    # port_prod 消耗=10/天，但本地工坊日產=40/天 -> pricing_reference_rate=40/天
+    # 庫存 600 = 15 天（依消耗 10 誤判為 60 天地板 2.00；依參考規模 40 正確為基準價 10.00）
+    cities = {
+        "port_prod": _build_city(
+            city_id="port_prod",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 600},
+            poor_pop=10,
+            workshops=(("ws_prod_grain", "grain", 40),),
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 10},
+            poor_pop=10,
+        ),
+    }
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    ai = TrampTraderAI(config=_trader_ai_config())
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+
+    prod_market = world.get_city("port_prod").market
+    assert prod_market.daily_consumption.consumption_of("grain") == Fraction(10, 1)
+    assert prod_market.pricing_reference_rate.consumption_of("grain") == Fraction(40, 1)
+    assert prod_market.current_price("grain") == Fraction(10, 1)
+
+    rt = RealtimeMarketIntelProvider()
+    intel_prod = rt.get_city_intel(
+        world, "port_prod", observer_port_id="port_prod", current_tick=1
+    )
+    assert intel_prod.daily_consumption.consumption_of("grain") == Fraction(40, 1)
+
+    projected_price = intel_prod.price_model.price_at(
+        "grain",
+        intel_prod.stocks_by_good["grain"],
+        intel_prod.daily_consumption.consumption_of("grain"),
+        is_specialty=("grain" in intel_prod.specialty_goods),
+    )
+    assert projected_price == prod_market.current_price("grain") == Fraction(10, 1)
+
+    # 測試預估 40 單位買入貨款與 CityMarket.quote_buy 精準一致（含向上取整）
+    from silver_sim.fixed_point import MoneyRounding
+
+    buy_qty = Quantity.from_whole(40, TEST_QTY_SCALE)
+    expected_val = intel_prod.price_model.trade_value(
+        "grain",
+        intel_prod.stocks_by_good["grain"],
+        intel_prod.stocks_by_good["grain"] - buy_qty,
+        intel_prod.daily_consumption.consumption_of("grain"),
+        is_specialty=False,
+    )
+    quote = prod_market.quote_buy("grain", buy_qty)
+    assert quote.trade_amount == Money.from_fraction(
+        expected_val, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_RECEIVES
+    )
+
+
+
 
 

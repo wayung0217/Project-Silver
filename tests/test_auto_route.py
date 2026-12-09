@@ -319,3 +319,82 @@ def test_auto_route_validation_pause_resume_and_min_stay_no_duplicate_exec() -> 
     assert r7 == () and np7 == "port_b"
     assert fleet.cargo_hold.quantity_of("grain") == Quantity.from_whole(30, TEST_QTY_SCALE)
     assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+
+def test_auto_route_price_limits_follow_pricing_reference_rate() -> None:
+    profile = _grain_profile()
+    model = FiveBandPriceModel({"grain": profile})
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city_acct = AccountId(AccountType.CITY, "port_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
+    ledger.register_account(city_acct, Money.from_whole(10000, TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
+
+    city_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "port_a", "port_a"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    city_wh.initialize_cold_start(
+        "grain",
+        Quantity.from_whole(450, TEST_QTY_SCALE),
+        Money.from_whole(10, TEST_MONEY_SCALE),
+    )
+    daily_cons = DailyConsumptionSnapshot.from_mapping({"grain": Fraction(10, 1)})
+    pricing_ref = DailyConsumptionSnapshot.from_mapping({"grain": Fraction(30, 1)})
+    market = CityMarket(
+        city_id="port_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=TEST_TAX_RATE,
+        daily_consumption=daily_cons,
+        pricing_reference_rate=pricing_ref,
+    )
+
+    baseline_market = CityMarket(
+        city_id="port_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=TEST_TAX_RATE,
+        daily_consumption=daily_cons,
+    )
+
+    # 在 ref=30 下：450 = 15 天（10.00 元）；Band 1 端點 3 天為 10.75 元、10 天為 10.125 元，
+    # 買限價 10.50 元對應 5.8 天（174 單位）-> 可買 450 - 174 = 276 單位
+    buy_qty = max_buy_qty_within_price_limit(
+        market=market,
+        good_id="grain",
+        max_marginal_price=Fraction(105, 10),
+        max_qty=Quantity.from_whole(500, TEST_QTY_SCALE),
+    )
+    assert buy_qty == Quantity.from_whole(276, TEST_QTY_SCALE)
+    wrong_buy_qty = max_buy_qty_within_price_limit(
+        market=baseline_market,
+        good_id="grain",
+        max_marginal_price=Fraction(105, 10),
+        max_qty=Quantity.from_whole(500, TEST_QTY_SCALE),
+    )
+    assert buy_qty != wrong_buy_qty
+
+    # 在 ref=30 下：賣限價 9.50 元對應 24.2 天（726 單位）-> 可賣 726 - 450 = 276 單位
+    sell_qty = max_sell_qty_within_price_limit(
+        market=market,
+        good_id="grain",
+        min_marginal_price=Fraction(95, 10),
+        max_qty=Quantity.from_whole(500, TEST_QTY_SCALE),
+    )
+    assert sell_qty == Quantity.from_whole(276, TEST_QTY_SCALE)
+    wrong_sell_qty = max_sell_qty_within_price_limit(
+        market=baseline_market,
+        good_id="grain",
+        min_marginal_price=Fraction(95, 10),
+        max_qty=Quantity.from_whole(500, TEST_QTY_SCALE),
+    )
+    assert sell_qty != wrong_sell_qty
+

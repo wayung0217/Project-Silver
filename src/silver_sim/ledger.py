@@ -46,7 +46,7 @@ class MoneyFlowCategory(str, Enum):
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
     RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
     MARKET_TRADE = "market_trade"  # 市場買賣：買方錢包 -> 賣方錢包
-    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府錢包（GOV）
+    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府／城市錢包（預設 100% 歸 GOV，結構支援城政拆帳）
     CREW_WAGE = "crew_wage"  # 船員日薪：船隊業主錢包（玩家／散商） -> 火星池
 
 
@@ -128,7 +128,7 @@ _ALLOWED_FLOWS: dict[
     ),
     MoneyFlowCategory.TRADE_TAX: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
-        frozenset({AccountType.GOV}),
+        frozenset({AccountType.GOV, AccountType.CITY}),
     ),
     MoneyFlowCategory.CREW_WAGE: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),

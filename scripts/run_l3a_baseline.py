@@ -1,4 +1,4 @@
-"""《白銀世紀》L3A-3 真實世界資料檔 360 天體檢與平衡報表腳本。
+"""《白銀世紀》L3A-5 真實世界資料檔 360 天體檢與平衡報表腳本。
 
 特色：
 - 100% 由 `data/` 通用 JSON 資料檔組裝世界（`load_world_data` + `build_world_from_data`），
@@ -31,6 +31,7 @@ from silver_sim import (
     TraderAITelemetry,
     WorldDataBundle,
     build_world_from_data,
+    compute_base_price_processing_costs,
     compute_min_production_costs,
     load_world_data,
 )
@@ -77,6 +78,9 @@ class B2CostCheckRecord:
     min_unit_cost: float
     base_price: float
     price_ceiling: float
+    base_input_processing_cost: float
+    base_margin_pct: float
+    margin_passed: bool
     passed: bool
 
 
@@ -119,6 +123,8 @@ class CityHealthReport:
     salt_band_days: dict[int, int]
     consumer_shortage_days: dict[str, int]
     consumer_band4_days: dict[str, int]
+    final_city_wallet_whole: float
+    city_tax_revenue_whole: float
 
 
 @dataclass(frozen=True)
@@ -271,12 +277,33 @@ def _compute_recommended_capital_whole(
 def _compute_b2_checks(bundle: WorldDataBundle) -> tuple[B2CostCheckRecord, ...]:
     rules = bundle.rules
     min_costs = compute_min_production_costs(bundle)
+    proc_costs = compute_base_price_processing_costs(bundle)
     records: list[B2CostCheckRecord] = []
     for g in bundle.goods:
         floor = g.resolved_floor(rules.default_floor_ratio_of_base)
         ceiling = g.resolved_ceiling(rules.default_ceiling_ratio_of_base)
         cost = min_costs[g.good_id]
-        passed = 0 <= floor < cost < g.base_price < ceiling
+        proc_cost = proc_costs[g.good_id]
+        has_inputs = any(
+            r.inputs_per_worker_per_day
+            for r in bundle.recipes
+            if r.output_good_id == g.good_id
+        )
+        margin_pct = (
+            round(
+                float(((g.base_price - proc_cost) / proc_cost) * PERCENT_MULTIPLIER),
+                PCT_ROUND_DIGITS,
+            )
+            if proc_cost > 0
+            else 0.0
+        )
+        if has_inputs:
+            margin_passed = g.base_price >= proc_cost * (
+                Fraction(1) + rules.min_processing_base_margin_ratio
+            )
+        else:
+            margin_passed = g.base_price > proc_cost
+        passed = (0 <= floor < cost < g.base_price < ceiling) and margin_passed
         records.append(
             B2CostCheckRecord(
                 good_id=g.good_id,
@@ -287,6 +314,9 @@ def _compute_b2_checks(bundle: WorldDataBundle) -> tuple[B2CostCheckRecord, ...]
                 min_unit_cost=round(float(cost), COST_ROUND_DIGITS),
                 base_price=round(float(g.base_price), MONEY_ROUND_DIGITS),
                 price_ceiling=round(float(ceiling), MONEY_ROUND_DIGITS),
+                base_input_processing_cost=round(float(proc_cost), COST_ROUND_DIGITS),
+                base_margin_pct=margin_pct,
+                margin_passed=margin_passed,
                 passed=passed,
             )
         )
@@ -505,12 +535,14 @@ def _run_subrun(
         ticks_per_day=rules.ticks_per_day,
     )
 
-    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資與淨利潤 0 誤差
+    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資與淨利潤 0 誤差，並統計城市實得稅收
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
+    city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
     buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
 
     for entry in ledger.entries:
         if entry.category is MoneyFlowCategory.MARKET_TRADE:
@@ -524,6 +556,9 @@ def _run_subrun(
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
                 trade_tax_raw[tid_from] += entry.amount.raw
+            cid_to = city_acct_to_id.get(entry.to_account)
+            if cid_to is not None:
+                city_tax_raw[cid_to] += entry.amount.raw
         elif entry.category is MoneyFlowCategory.CREW_WAGE:
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
@@ -799,6 +834,13 @@ def _run_subrun(
                 salt_band_days=salt_bands[cid],
                 consumer_shortage_days=consumer_short_days[cid],
                 consumer_band4_days=consumer_band4_days[cid],
+                final_city_wallet_whole=round(
+                    ledger.balance_of(built.city_accounts[cid]).raw / m_scale,
+                    MONEY_ROUND_DIGITS,
+                ),
+                city_tax_revenue_whole=round(
+                    city_tax_raw[cid] / m_scale, MONEY_ROUND_DIGITS
+                ),
             )
         )
 
@@ -1010,25 +1052,30 @@ def run_l3a_baseline(
 
 
 def format_markdown_report(report: L3ABaselineReport) -> str:
-    """輸出繁體中文 Markdown 格式之 L3A-4 真實世界體檢與平衡報表。"""
+    """輸出繁體中文 Markdown 格式之 L3A-5 基礎結構與價格曲線校準體檢報表。"""
     lines: list[str] = [
-        f"# 《白銀世紀》L3A-4 真實世界初版平衡（{report.days} 天）體檢驗證報告",
+        f"# 《白銀世紀》L3A-5 基礎結構與價格曲線校準（{report.days} 天）體檢驗證報告",
         "",
         f"- **資料來源**：`{report.data_dir}/`（16 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
         f"- **模擬天數**：`{report.days}` 天（`{report.days * 24}` 小時）",
     ]
     if report.actions_run_url:
         lines.append(f"- **GitHub 雲端自動化執行紀錄**：{report.actions_run_url}")
-    lines.extend(["", "---", "", "## 一、B2 全 20 種貨物地板價防刷錢靜態檢查", ""])
-    lines.append("| 貨物 | 名稱 | 層級 | L3 啟用 | 地板價 | 最低理論成本 | 基準價 | 天花板價 | 通過 |")
-    lines.append("|---|---|---:|:---:|---:|---:|---:|---:|:---:|")
+    lines.extend(["", "---", "", "## 一、B2 全 20 種貨物地板價與 1-A 基準價毛利靜態檢查", ""])
+    lines.append(
+        "| 貨物 | 名稱 | 層級 | L3 啟用 | 地板價 | 最低理論成本 | 按基準價加工成本 | 基準價 | 基準毛利率 | 天花板價 | 通過 |"
+    )
+    lines.append("|---|---|---:|:---:|---:|---:|---:|---:|---:|---:|:---:|")
     for chk in report.b2_checks:
         active_str = "啟用" if chk.active_in_simulation else "預留"
-        pass_str = "通過" if chk.passed else "**失敗**"
+        pass_str = (
+            "通過" if (chk.passed and chk.margin_passed) else "**失敗**"
+        )
         lines.append(
             f"| {chk.good_id} | {chk.name_zh_tw} | {chk.tier} | {active_str} | "
-            f"{chk.price_floor:.2f} | {chk.min_unit_cost:.3f} | {chk.base_price:.2f} | "
-            f"{chk.price_ceiling:.2f} | {pass_str} |"
+            f"{chk.price_floor:.2f} | {chk.min_unit_cost:.3f} | "
+            f"{chk.base_input_processing_cost:.3f} | {chk.base_price:.2f} | "
+            f"{chk.base_margin_pct:+.1f}% | {chk.price_ceiling:.2f} | {pass_str} |"
         )
 
     for idx, sub in enumerate((report.diagnostic_subrun, report.funded_subrun), start=1):
@@ -1069,6 +1116,11 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "",
                 "### F4 各政權累計貿易稅收",
                 f"- `{sub.gov_tax_revenues_whole}`",
+                (
+                    f"- **16 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
+                    f"（非負城市 `{sum(1 for c in sub.city_reports if c.final_city_wallet_whole >= 0)}/{len(sub.city_reports)}` 座），"
+                    f"城市實得貿易稅合計 `{sum(c.city_tax_revenue_whole for c in sub.city_reports):,.1f}` 元"
+                ),
                 "",
                 "### 16 城期初期末人口與床位總覽表",
                 "",
@@ -1131,8 +1183,8 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "",
                 "### 16 城逐城健康體檢表",
                 "",
-                "| 城市 | 期初→期末人口（床位／佔床率） | 期末四階層（貧/中/精/富） | 期末滿意度（貧/中/精/富） | 缺米天／米燈號(0/1/2/3/4) | 缺鹽天／鹽燈號(0/1/2/3/4) |",
-                "|---|---|---|---|---|---|",
+                "| 城市 | 期初→期末人口（床位／佔床率） | 期末四階層（貧/中/精/富） | 期末滿意度（貧/中/精/富） | 缺米天／米燈號(0/1/2/3/4) | 缺鹽天／鹽燈號(0/1/2/3/4) | 期末城庫資金 | 城分貿易稅 |",
+                "|---|---|---|---|---|---|---:|---:|",
             ]
         )
         for c in sub.city_reports:
@@ -1146,7 +1198,8 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"{p_end['poor']}/{p_end['middle']}/{p_end['elite']}/{p_end['rich']} | "
                 f"{s_end['poor']:.0f}/{s_end['middle']:.0f}/{s_end['elite']:.0f}/{s_end['rich']:.0f} | "
                 f"{c.rice_shortage_days}天 ({r_b[0]}/{r_b[1]}/{r_b[2]}/{r_b[3]}/{r_b[4]}) | "
-                f"{c.salt_shortage_days}天 ({s_b[0]}/{s_b[1]}/{s_b[2]}/{s_b[3]}/{s_b[4]}) |"
+                f"{c.salt_shortage_days}天 ({s_b[0]}/{s_b[1]}/{s_b[2]}/{s_b[3]}/{s_b[4]}) | "
+                f"{c.final_city_wallet_whole:+,.1f} | {c.city_tax_revenue_whole:,.1f} |"
             )
 
         lines.extend(
@@ -1287,7 +1340,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="執行《白銀世紀》L3A-4 真實世界體檢模擬")
+    parser = argparse.ArgumentParser(description="執行《白銀世紀》L3A-5 真實世界體檢模擬")
     parser.add_argument("--data-dir", type=Path, default=Path(DEFAULT_DATA_DIR))
     parser.add_argument("--days", type=int, default=DEFAULT_SIMULATION_DAYS)
     parser.add_argument("--output-json", type=Path, default=None)

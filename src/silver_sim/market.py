@@ -55,6 +55,8 @@ class TradeQuote:
     price_after: Fraction
     band_before: PriceBand
     band_after: PriceBand
+    city_tax_amount: Money
+    gov_tax_amount: Money
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,8 @@ class CityMarket:
         trade_tax_rate: Fraction,
         daily_consumption: DailyConsumptionSnapshot,
         specialty_goods: frozenset[str] = frozenset(),
+        pricing_reference_rate: DailyConsumptionSnapshot | None = None,
+        city_trade_tax_share: Fraction = Fraction(0),
     ) -> None:
         if not city_id:
             raise ValueError("city_id must be non-empty")
@@ -94,6 +98,10 @@ class CityMarket:
             raise ValueError("city_warehouse.money_scale != ledger.money_scale")
         if trade_tax_rate < 0:
             raise ValueError(f"trade_tax_rate must be >= 0, got {trade_tax_rate}")
+        if city_trade_tax_share < 0 or city_trade_tax_share > 1:
+            raise ValueError(
+                f"city_trade_tax_share must be in [0, 1], got {city_trade_tax_share}"
+            )
 
         self._city_id = city_id
         self._city_account = city_account
@@ -103,7 +111,13 @@ class CityMarket:
         self._price_model = price_model
         self._trade_tax_rate = trade_tax_rate
         self._daily_consumption = daily_consumption
+        self._pricing_reference_rate = (
+            daily_consumption
+            if pricing_reference_rate is None
+            else pricing_reference_rate
+        )
         self._specialty_goods = specialty_goods
+        self._city_trade_tax_share = city_trade_tax_share
 
     @property
     def city_id(self) -> str:
@@ -118,17 +132,42 @@ class CityMarket:
         return self._trade_tax_rate
 
     @property
+    def city_trade_tax_share(self) -> Fraction:
+        return self._city_trade_tax_share
+
+    @property
     def daily_consumption(self) -> DailyConsumptionSnapshot:
         return self._daily_consumption
+
+    @property
+    def pricing_reference_rate(self) -> DailyConsumptionSnapshot:
+        return self._pricing_reference_rate
 
     def is_specialty(self, good_id: str) -> bool:
         return good_id in self._specialty_goods
 
     def update_daily_consumption(
-        self, new_snapshot: DailyConsumptionSnapshot
+        self,
+        new_snapshot: DailyConsumptionSnapshot,
+        *,
+        pricing_reference_rate: DailyConsumptionSnapshot | None = None,
     ) -> None:
-        """僅於每日結算結束後更新每日消耗量，作為下一交易期的基準（§5.2, §5.5）。"""
+        """僅於每日結算結束後更新每日消耗量與價格分母參考規模，作為下一交易期的基準（§5.2, §5.5）。"""
         self._daily_consumption = new_snapshot
+        self._pricing_reference_rate = (
+            new_snapshot if pricing_reference_rate is None else pricing_reference_rate
+        )
+
+    def _split_trade_tax(self, tax_amount: Money) -> tuple[Money, Money]:
+        """依 city_trade_tax_share 精確拆算城市與政府貿易稅（確保兩者合計等於總稅額）。"""
+        if self._city_trade_tax_share == 0 or tax_amount.raw == 0:
+            return Money.zero(self._ledger.money_scale), tax_amount
+        city_tax = tax_amount.apply_rate(
+            self._city_trade_tax_share,
+            rounding=MoneyRounding.CITY_PAYS,
+        )
+        gov_tax = tax_amount - city_tax
+        return city_tax, gov_tax
 
     def max_buyable_quantity(self, good_id: str) -> Quantity:
         """市場不為居民保留庫存，買入拉桿上限即城市倉庫現有庫存（§2）。"""
@@ -138,7 +177,7 @@ class CityMarket:
         return self._price_model.price_at(
             good_id,
             self._city_warehouse.quantity_of(good_id),
-            self._daily_consumption.consumption_of(good_id),
+            self._pricing_reference_rate.consumption_of(good_id),
             is_specialty=self.is_specialty(good_id),
         )
 
@@ -146,7 +185,7 @@ class CityMarket:
         return self._price_model.band_at(
             good_id,
             self._city_warehouse.quantity_of(good_id),
-            self._daily_consumption.consumption_of(good_id),
+            self._pricing_reference_rate.consumption_of(good_id),
             is_specialty=self.is_specialty(good_id),
         )
 
@@ -176,23 +215,23 @@ class CityMarket:
                 f"available_raw={stock_before.raw}, requested_raw={quantity.raw}"
             )
         stock_after = stock_before - quantity
-        consumption = self._daily_consumption.consumption_of(good_id)
+        ref_rate = self._pricing_reference_rate.consumption_of(good_id)
         specialty = self.is_specialty(good_id)
 
         price_before = self._price_model.price_at(
-            good_id, stock_before, consumption, is_specialty=specialty
+            good_id, stock_before, ref_rate, is_specialty=specialty
         )
         price_after = self._price_model.price_at(
-            good_id, stock_after, consumption, is_specialty=specialty
+            good_id, stock_after, ref_rate, is_specialty=specialty
         )
         band_before = self._price_model.band_at(
-            good_id, stock_before, consumption, is_specialty=specialty
+            good_id, stock_before, ref_rate, is_specialty=specialty
         )
         band_after = self._price_model.band_at(
-            good_id, stock_after, consumption, is_specialty=specialty
+            good_id, stock_after, ref_rate, is_specialty=specialty
         )
         raw_area = self._price_model.trade_value(
-            good_id, stock_before, stock_after, consumption, is_specialty=specialty
+            good_id, stock_before, stock_after, ref_rate, is_specialty=specialty
         )
 
         # §4.3：城市收貨款與貿易稅一律向上捨入；大單整筆計稅一次
@@ -205,6 +244,7 @@ class CityMarket:
             self._trade_tax_rate,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
+        city_tax, gov_tax = self._split_trade_tax(tax_amount)
         net_delta = -(trade_amount + tax_amount)
 
         return TradeQuote(
@@ -221,6 +261,8 @@ class CityMarket:
             price_after=price_after,
             band_before=band_before,
             band_after=band_after,
+            city_tax_amount=city_tax,
+            gov_tax_amount=gov_tax,
         )
 
     def quote_sell(self, good_id: str, quantity: Quantity) -> TradeQuote:
@@ -228,23 +270,23 @@ class CityMarket:
         self._validate_quantity(quantity)
         stock_before = self._city_warehouse.quantity_of(good_id)
         stock_after = stock_before + quantity
-        consumption = self._daily_consumption.consumption_of(good_id)
+        ref_rate = self._pricing_reference_rate.consumption_of(good_id)
         specialty = self.is_specialty(good_id)
 
         price_before = self._price_model.price_at(
-            good_id, stock_before, consumption, is_specialty=specialty
+            good_id, stock_before, ref_rate, is_specialty=specialty
         )
         price_after = self._price_model.price_at(
-            good_id, stock_after, consumption, is_specialty=specialty
+            good_id, stock_after, ref_rate, is_specialty=specialty
         )
         band_before = self._price_model.band_at(
-            good_id, stock_before, consumption, is_specialty=specialty
+            good_id, stock_before, ref_rate, is_specialty=specialty
         )
         band_after = self._price_model.band_at(
-            good_id, stock_after, consumption, is_specialty=specialty
+            good_id, stock_after, ref_rate, is_specialty=specialty
         )
         raw_area = self._price_model.trade_value(
-            good_id, stock_before, stock_after, consumption, is_specialty=specialty
+            good_id, stock_before, stock_after, ref_rate, is_specialty=specialty
         )
 
         # §4.3：城市付貨款向下捨入；城市收貿易稅向上捨入；大單整筆計稅一次
@@ -257,6 +299,7 @@ class CityMarket:
             self._trade_tax_rate,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
+        city_tax, gov_tax = self._split_trade_tax(tax_amount)
         net_delta = trade_amount - tax_amount
 
         return TradeQuote(
@@ -273,6 +316,8 @@ class CityMarket:
             price_after=price_after,
             band_before=band_before,
             band_after=band_after,
+            city_tax_amount=city_tax,
+            gov_tax_amount=gov_tax,
         )
 
     def buy_from_city(
@@ -300,13 +345,24 @@ class CityMarket:
                     memo=f"buy:{good_id}",
                 )
             )
-        if quote.tax_amount.raw > 0:
+        if quote.city_tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=buyer_account,
+                    to_account=self._city_account,
+                    amount=quote.city_tax_amount,
+                    nature=ExpenseNature.ACTIVE,
+                    memo=f"buy_city_tax:{good_id}",
+                )
+            )
+        if quote.gov_tax_amount.raw > 0:
             specs.append(
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=buyer_account,
                     to_account=self._gov_account,
-                    amount=quote.tax_amount,
+                    amount=quote.gov_tax_amount,
                     nature=ExpenseNature.ACTIVE,
                     memo=f"buy_tax:{good_id}",
                 )
@@ -354,7 +410,7 @@ class CityMarket:
 
         quote = self.quote_sell(good_id, quantity)
 
-        # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與 2% 貿易稅（對手 -> 政府）
+        # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與貿易稅（對手 -> 政府／城市拆帳）
         specs: list[TransferSpec] = []
         if quote.trade_amount.raw > 0:
             specs.append(
@@ -367,13 +423,24 @@ class CityMarket:
                     memo=f"sell:{good_id}",
                 )
             )
-        if quote.tax_amount.raw > 0:
+        if quote.city_tax_amount.raw > 0:
+            specs.append(
+                TransferSpec(
+                    category=MoneyFlowCategory.TRADE_TAX,
+                    from_account=seller_account,
+                    to_account=self._city_account,
+                    amount=quote.city_tax_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"sell_city_tax:{good_id}",
+                )
+            )
+        if quote.gov_tax_amount.raw > 0:
             specs.append(
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=seller_account,
                     to_account=self._gov_account,
-                    amount=quote.tax_amount,
+                    amount=quote.gov_tax_amount,
                     nature=ExpenseNature.PASSIVE,
                     memo=f"sell_tax:{good_id}",
                 )

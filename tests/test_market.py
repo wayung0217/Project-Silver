@@ -329,3 +329,246 @@ def test_market_with_trader_negative_buy_switch_enabled() -> None:
     assert len(ledger.entries) == before_entries
     assert city_wh.quantity_of("rice") == Quantity.from_whole(130, TEST_QTY_SCALE)
     assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+
+def test_city_trade_tax_share_zero_and_split_with_odd_rounding_conservation() -> None:
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
+    player_acct = AccountId(AccountType.PLAYER, "player_1")
+    ledger.register_account(city_acct, Money.from_whole(1000, TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player_acct, Money.from_whole(1000, TEST_MONEY_SCALE))
+
+    city_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "city_a", "city_a"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    # 500 庫存 @ daily_consumption=10 -> 50 天，處於 Band 4 地板價 1.00 元（單價恆為 1.00 元）
+    city_wh.initialize_cold_start(
+        "rice",
+        Quantity.from_whole(500, TEST_QTY_SCALE),
+        Money.from_whole(1, TEST_MONEY_SCALE),
+    )
+    player_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, "city_a", "player_1"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    profile = GoodPriceProfile(
+        base_price=Fraction(10, 1),
+        price_floor=Fraction(1, 1),
+        price_ceiling=Fraction(25, 1),
+        elasticity=Fraction(1, 1),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    model = FiveBandPriceModel({"rice": profile})
+    cons = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(10, 1)})
+
+    # 無效分帳比例須拒絕
+    for bad_share in (Fraction(-1, 10), Fraction(11, 10)):
+        with pytest.raises(ValueError, match="city_trade_tax_share"):
+            CityMarket(
+                city_id="city_a",
+                city_account=city_acct,
+                gov_account=gov_acct,
+                city_warehouse=city_wh,
+                ledger=ledger,
+                price_model=model,
+                trade_tax_rate=Fraction(3, 100),
+                daily_consumption=cons,
+                city_trade_tax_share=bad_share,
+            )
+
+    # 1. city_trade_tax_share = 0：100% 進 gov_acct，city_acct 不收稅且不產生 0 元稅帳
+    m0 = CityMarket(
+        city_id="city_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=Fraction(3, 100),
+        daily_consumption=cons,
+        city_trade_tax_share=Fraction(0, 1),
+    )
+    city_before = ledger.balance_of(city_acct)
+    gov_before = ledger.balance_of(gov_acct)
+    rcpt0 = m0.buy_from_city(
+        round_index=1,
+        buyer_account=player_acct,
+        good_id="rice",
+        quantity=Quantity.from_whole(1, TEST_QTY_SCALE),
+        buyer_warehouse=player_wh,
+    )
+    assert rcpt0.quote.tax_amount == Money(raw=3, scale=TEST_MONEY_SCALE)
+    assert rcpt0.quote.city_tax_amount == Money.zero(TEST_MONEY_SCALE)
+    assert rcpt0.quote.gov_tax_amount == Money(raw=3, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(city_acct) == city_before + rcpt0.quote.trade_amount
+    assert ledger.balance_of(gov_acct) == gov_before + Money(raw=3, scale=TEST_MONEY_SCALE)
+    assert all(e.amount.raw > 0 for e in ledger.entries)
+
+    # 2. city_trade_tax_share = 1/2 且總稅為奇數 3 raw：城市向下取整拿 1 raw，政權拿剩餘 2 raw
+    m50 = CityMarket(
+        city_id="city_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=Fraction(3, 100),
+        daily_consumption=cons,
+        city_trade_tax_share=Fraction(1, 2),
+    )
+    city_before = ledger.balance_of(city_acct)
+    gov_before = ledger.balance_of(gov_acct)
+    buy_rcpt = m50.buy_from_city(
+        round_index=2,
+        buyer_account=player_acct,
+        good_id="rice",
+        quantity=Quantity.from_whole(1, TEST_QTY_SCALE),
+        buyer_warehouse=player_wh,
+    )
+    assert buy_rcpt.quote.tax_amount.raw == 3
+    assert buy_rcpt.quote.city_tax_amount.raw == 1
+    assert buy_rcpt.quote.gov_tax_amount.raw == 2
+    assert (
+        buy_rcpt.quote.city_tax_amount + buy_rcpt.quote.gov_tax_amount
+        == buy_rcpt.quote.tax_amount
+    )
+    assert (
+        ledger.balance_of(city_acct)
+        == city_before + buy_rcpt.quote.trade_amount + buy_rcpt.quote.city_tax_amount
+    )
+    assert ledger.balance_of(gov_acct) == gov_before + buy_rcpt.quote.gov_tax_amount
+
+    # 賣回時同樣按 1/2 分帳且奇數 raw 稅金嚴格守恆
+    city_before = ledger.balance_of(city_acct)
+    gov_before = ledger.balance_of(gov_acct)
+    sell_rcpt = m50.sell_to_city(
+        round_index=2,
+        seller_account=player_acct,
+        good_id="rice",
+        quantity=Quantity.from_whole(1, TEST_QTY_SCALE),
+        seller_warehouse=player_wh,
+    )
+    assert sell_rcpt.quote.tax_amount.raw == 3
+    assert sell_rcpt.quote.city_tax_amount.raw == 1
+    assert sell_rcpt.quote.gov_tax_amount.raw == 2
+    assert (
+        ledger.balance_of(city_acct)
+        == city_before - sell_rcpt.quote.trade_amount + sell_rcpt.quote.city_tax_amount
+    )
+    assert ledger.balance_of(gov_acct) == gov_before + sell_rcpt.quote.gov_tax_amount
+
+    # 3. 總稅為 1 raw 且 city_share = 1/2 -> city_tax = 0 raw (不寫 0 元分錄), gov_tax = 1 raw
+    m1_odd = CityMarket(
+        city_id="city_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=Fraction(1, 100),
+        daily_consumption=cons,
+        city_trade_tax_share=Fraction(1, 2),
+    )
+    entry_count_before = len(ledger.entries)
+    rcpt1 = m1_odd.buy_from_city(
+        round_index=3,
+        buyer_account=player_acct,
+        good_id="rice",
+        quantity=Quantity.from_whole(1, TEST_QTY_SCALE),
+        buyer_warehouse=player_wh,
+    )
+    assert rcpt1.quote.tax_amount.raw == 1
+    assert rcpt1.quote.city_tax_amount.raw == 0
+    assert rcpt1.quote.gov_tax_amount.raw == 1
+    assert len(ledger.entries) == entry_count_before + 2
+    assert all(e.amount.raw > 0 for e in ledger.entries)
+    assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+
+def test_market_pricing_reference_rate_preserves_daily_consumption() -> None:
+    from silver_sim.fixed_point import MoneyRounding
+    from silver_sim.pricing import PriceBand
+
+    market_cons = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(10, 1)})
+    ref_rate = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(20, 1)})
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city_acct = AccountId(AccountType.CITY, "city_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
+    ledger.register_account(city_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
+
+    city_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "city_a", "city_a"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    # 300 庫存：依消耗量 10 = 30 天（Band 4 地板價），依參考規模 20 = 15 天（Band 2 基準價 100）
+    city_wh.initialize_cold_start(
+        "rice",
+        Quantity.from_whole(300, TEST_QTY_SCALE),
+        Money.from_whole(100, TEST_MONEY_SCALE),
+    )
+    profile = GoodPriceProfile(
+        base_price=Fraction(100, 1),
+        price_floor=Fraction(20, 1),
+        price_ceiling=Fraction(250, 1),
+        elasticity=Fraction(1, 1),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(25, 100),
+    )
+    model = FiveBandPriceModel({"rice": profile})
+    market = CityMarket(
+        city_id="city_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=TEST_TAX_RATE,
+        daily_consumption=market_cons,
+        pricing_reference_rate=ref_rate,
+    )
+
+    assert market.daily_consumption.consumption_of("rice") == Fraction(10, 1)
+    assert market.pricing_reference_rate.consumption_of("rice") == Fraction(20, 1)
+    assert market.current_band("rice") is PriceBand.BAND_2_EQUILIBRIUM
+    assert market.current_price("rice") == Fraction(100, 1)
+
+    q_qty = Quantity.from_whole(20, TEST_QTY_SCALE)
+    buy_q = market.quote_buy("rice", q_qty)
+    sell_q = market.quote_sell("rice", q_qty)
+    expected_buy_val = model.trade_value(
+        "rice",
+        Quantity.from_whole(300, TEST_QTY_SCALE),
+        Quantity.from_whole(280, TEST_QTY_SCALE),
+        Fraction(20, 1),
+        is_specialty=False,
+    )
+    expected_sell_val = model.trade_value(
+        "rice",
+        Quantity.from_whole(300, TEST_QTY_SCALE),
+        Quantity.from_whole(320, TEST_QTY_SCALE),
+        Fraction(20, 1),
+        is_specialty=False,
+    )
+    assert buy_q.trade_amount == Money.from_fraction(
+        expected_buy_val, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_RECEIVES
+    )
+    assert sell_q.trade_amount == Money.from_fraction(
+        expected_sell_val, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_PAYS
+    )
+

@@ -176,9 +176,9 @@ def test_player_and_trader_passive_debt_vs_active_buy_gate() -> None:
 
 
 def test_invalid_category_and_direction_rejected() -> None:
-    ledger, city, gov, player, _ = _make_ledger()
+    ledger, city, gov, player, trader = _make_ledger()
 
-    # 城市不得付貿易稅，且貿易稅不得收進城市錢包（只能進 GOV）
+    # 城市不得付貿易稅，且貿易稅不得收進火星池或交易者錢包（只允許進 GOV 與 CITY）
     with pytest.raises(InvalidMoneyFlowError):
         ledger.transfer(
             1,
@@ -196,11 +196,50 @@ def test_invalid_category_and_direction_rejected() -> None:
             TransferSpec(
                 category=MoneyFlowCategory.TRADE_TAX,
                 from_account=player,
-                to_account=city,
+                to_account=MARS_POOL_ACCOUNT,
                 amount=Money(raw=10, scale=TEST_MONEY_SCALE),
                 nature=ExpenseNature.ACTIVE,
             ),
         )
+    with pytest.raises(InvalidMoneyFlowError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=player,
+                to_account=trader,
+                amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+        )
+
+    # 支援貿易稅同時分拆入帳至 GOV 與 CITY 且維持金錢守恆
+    ledger.transfer_atomic(
+        1,
+        (
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=player,
+                to_account=city,
+                amount=Money(raw=6, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="tax_city_split",
+            ),
+            TransferSpec(
+                category=MoneyFlowCategory.TRADE_TAX,
+                from_account=player,
+                to_account=gov,
+                amount=Money(raw=14, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="tax_gov_split",
+            ),
+        ),
+    )
+    assert ledger.balance_of(city) == Money(raw=6, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(gov) == Money(raw=14, scale=TEST_MONEY_SCALE)
+    assert ledger.verify_conservation(round_index=1, full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
 
     # 居民付款只能從火星池到城市
     with pytest.raises(InvalidMoneyFlowError):

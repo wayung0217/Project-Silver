@@ -12,7 +12,8 @@
     "min_voyage_ticks": 1
   },
   "tax": {
-    "default_trade_tax_rate": "0.02"
+    "default_trade_tax_rate": "0.02",
+    "city_trade_tax_share": "0"
   },
   "pricing": {
     "band0_width_days": "3",
@@ -23,7 +24,9 @@
     "band1_swing_ratio": "0.45",
     "default_floor_ratio_of_base": "0.20",
     "default_ceiling_ratio_of_base": "2.50",
-    "inactive_city_workshop_demand_weight": "0.25"
+    "inactive_city_workshop_demand_weight": "0.25",
+    "local_production_reference_weight": "0.50",
+    "min_processing_base_margin_ratio": "0.20"
   },
   "labor_and_housing": {
     "labor_per_employable_resident": 1,
@@ -142,6 +145,12 @@
       "status": "待定",
       "source": "docs/design/economy_v8.md §2, §4.3, F4"
     },
+    "tax.city_trade_tax_share": {
+      "purpose": "貿易稅撥歸所在城市錢包之拆帳比例（0 代表 100% 歸政權 GOV；保留未來港口抽成介面）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "L3A-5 基礎結構補強（1-C 預設 0，維持政權全拿）"
+    },
     "pricing.band0_width_days": {
       "purpose": "0 級（嚴重缺貨）區間可支撐天數寬度",
       "unit": "天",
@@ -195,6 +204,18 @@
       "unit": "比率（無因次）",
       "status": "待定",
       "source": "docs/design/economy_v8.md §5.2"
+    },
+    "pricing.local_production_reference_weight": {
+      "purpose": "價格曲線分母納入本地未封存城市工坊正常產能之參考係數（0 退回純消耗量；0.50 納入半額正常日產能緩衝，兼顧產地財政、商隊價差與民生供糧）",
+      "unit": "比率（無因次，>= 0）",
+      "status": "待定",
+      "source": "L3A-5 基礎結構補強（2-A 外銷產區價格分母修訂，方案一實測拍板 0.50）"
+    },
+    "pricing.min_processing_base_margin_ratio": {
+      "purpose": "含原料配方於基準價計算加工成本時之最低正毛利率門檻（防基準價倒掛虧損）",
+      "unit": "比率（無因次，>= 0）",
+      "status": "待定",
+      "source": "L3A-5 基礎結構補強（1-A 加工鏈基準價靜態檢查）"
     },
     "labor_and_housing.labor_per_employable_resident": {
       "purpose": "每名可就業居民對應之勞力份數（富人不就業）",

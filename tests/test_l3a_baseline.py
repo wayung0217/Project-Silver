@@ -23,7 +23,8 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert report.total_free_fleets == 3
     assert report.total_standard_crew == 396
     assert len(report.b2_checks) == 20
-    assert all(chk.passed for chk in report.b2_checks)
+    assert all(chk.passed and chk.margin_passed for chk in report.b2_checks)
+    assert all(chk.base_input_processing_cost > 0.0 for chk in report.b2_checks)
 
     for sub in (report.diagnostic_subrun, report.funded_subrun):
         assert sub.max_money_imbalance_raw == 0
@@ -39,6 +40,9 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sub.gov_tax_revenues_whole["gov_hongkong"] >= 0.0
         assert sum(sub.gov_tax_revenues_whole.values()) > 0.0
         assert len(sub.city_reports) == 16
+        for cr in sub.city_reports:
+            assert cr.city_tax_revenue_whole == 0.0
+            assert isinstance(cr.final_city_wallet_whole, float)
         assert len(sub.good_summaries) == 18
         assert len(sub.trader_records) == 22
         assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 19
@@ -57,7 +61,9 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert "guangzhou" in serialized
 
     md = format_markdown_report(report)
-    assert "L3A-4" in md
+    assert "L3A-5" in md
+    assert "16 城城市金庫與分稅合計" in md
+    assert "期末城庫資金" in md
     assert "水手編制閘口檢核" in md
     assert "16 城期初期末人口與床位總覽表" in md
     assert "全圖 18 種啟用貨物供需與加權均價表" in md

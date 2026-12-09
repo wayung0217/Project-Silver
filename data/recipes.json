@@ -46,7 +46,7 @@
       "recipe_id": "ws_bricks",
       "output_good_id": "bricks",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.32",
+      "output_per_worker_per_day": "0.22",
       "inputs_per_worker_per_day": {},
       "status": "待定"
     },

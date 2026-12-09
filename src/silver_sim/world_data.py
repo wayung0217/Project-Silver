@@ -187,6 +187,7 @@ class EconomyRulesData:
     port_min_stay_ticks: int
     min_voyage_ticks: int
     default_trade_tax_rate: Fraction
+    city_trade_tax_share: Fraction
     band0_width_days: Fraction
     band1_width_days: Fraction
     band2_base_width_days: Fraction
@@ -196,6 +197,8 @@ class EconomyRulesData:
     default_floor_ratio_of_base: Fraction
     default_ceiling_ratio_of_base: Fraction
     inactive_city_workshop_demand_weight: Fraction
+    local_production_reference_weight: Fraction
+    min_processing_base_margin_ratio: Fraction
     labor_per_employable_resident: int
     wages_by_class: Mapping[ResidentClass, Fraction]
     rents_by_class: Mapping[ResidentClass, Fraction]
@@ -387,6 +390,7 @@ class CityData:
     workshops: tuple[CityWorkshopData, ...]
     initial_stocks: Mapping[str, Fraction]
     status: str
+    city_trade_tax_share: Fraction | None = None
 
 
 @dataclass(frozen=True)
@@ -538,6 +542,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         default_trade_tax_rate=parse_exact_fraction(
             tax.get("default_trade_tax_rate"), field_name="tax.default_trade_tax_rate"
         ),
+        city_trade_tax_share=parse_exact_fraction(
+            tax.get("city_trade_tax_share", "0"),
+            field_name="tax.city_trade_tax_share",
+        ),
         band0_width_days=parse_exact_fraction(
             pricing.get("band0_width_days"), field_name="pricing.band0_width_days"
         ),
@@ -565,6 +573,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         inactive_city_workshop_demand_weight=parse_exact_fraction(
             pricing.get("inactive_city_workshop_demand_weight"),
             field_name="pricing.inactive_city_workshop_demand_weight",
+        ),
+        local_production_reference_weight=parse_exact_fraction(
+            pricing.get("local_production_reference_weight", "0"),
+            field_name="pricing.local_production_reference_weight",
+        ),
+        min_processing_base_margin_ratio=parse_exact_fraction(
+            pricing.get("min_processing_base_margin_ratio", "0"),
+            field_name="pricing.min_processing_base_margin_ratio",
         ),
         labor_per_employable_resident=parse_strict_int(
             labor.get("labor_per_employable_resident"),
@@ -1016,6 +1032,15 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 amt, field_name=f"{ctx}.initial_stocks.{gid}"
             )
 
+        raw_city_tax_share = entry.get("city_trade_tax_share")
+        city_tax_share = (
+            None
+            if raw_city_tax_share is None
+            else parse_exact_fraction(
+                raw_city_tax_share, field_name=f"{ctx}.city_trade_tax_share"
+            )
+        )
+
         cities.append(
             CityData(
                 city_id=_require_str(entry, "city_id", context=ctx),
@@ -1030,6 +1055,7 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 workshops=tuple(workshops),
                 initial_stocks=stocks,
                 status=_require_str(entry, "status", context=ctx),
+                city_trade_tax_share=city_tax_share,
             )
         )
 
@@ -1201,6 +1227,36 @@ def compute_min_production_costs(bundle: WorldDataBundle) -> dict[str, Fraction]
     return min_costs
 
 
+def compute_base_price_processing_costs(
+    bundle: WorldDataBundle,
+) -> dict[str, Fraction]:
+    """依每種貨物的原料「基準價」＋工資計算加工單位成本（供 1-A 正毛利防呆檢查使用）。"""
+    goods_map = bundle.goods_by_id()
+    proc_costs: dict[str, Fraction] = {}
+    for recipe in bundle.recipes:
+        if recipe.worker_class not in bundle.rules.wages_by_class:
+            raise WorldDataValidationError(
+                (f"缺乏階層 {recipe.worker_class.value} 之日薪設定，無法計算成本",)
+            )
+        if recipe.output_per_worker_per_day <= 0:
+            raise WorldDataValidationError(
+                (f"配方 {recipe.recipe_id} 產量須大於 0",)
+            )
+        wage = bundle.rules.wages_by_class[recipe.worker_class]
+        mat_cost = Fraction(0)
+        for inp_gid, inp_qty in recipe.inputs_per_worker_per_day.items():
+            if inp_gid not in goods_map:
+                raise WorldDataValidationError(
+                    (f"配方 {recipe.recipe_id} 引用未知原料 {inp_gid!r}",)
+                )
+            mat_cost += inp_qty * goods_map[inp_gid].base_price
+        unit_cost = (wage + mat_cost) / recipe.output_per_worker_per_day
+        prev = proc_costs.get(recipe.output_good_id)
+        if prev is None or unit_cost < prev:
+            proc_costs[recipe.output_good_id] = unit_cost
+    return proc_costs
+
+
 def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -> None:
     if rules.money_scale < 1:
         add_issue(f"rules.money_scale 須 >= 1，實際為 {rules.money_scale}")
@@ -1214,6 +1270,8 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue(f"rules.min_voyage_ticks 須 >= 1，實際為 {rules.min_voyage_ticks}")
     if rules.default_trade_tax_rate < 0:
         add_issue(f"rules.default_trade_tax_rate 須 >= 0，實際為 {rules.default_trade_tax_rate}")
+    if not (0 <= rules.city_trade_tax_share <= 1):
+        add_issue("rules.city_trade_tax_share 須介於 [0, 1]")
     if rules.band0_width_days <= 0:
         add_issue("rules.band0_width_days 須 > 0")
     if rules.band1_width_days <= 0:
@@ -1232,6 +1290,10 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.default_ceiling_ratio_of_base 須 > 1")
     if rules.inactive_city_workshop_demand_weight < 0:
         add_issue("rules.inactive_city_workshop_demand_weight 須 >= 0")
+    if rules.local_production_reference_weight < 0:
+        add_issue("rules.local_production_reference_weight 須 >= 0")
+    if rules.min_processing_base_margin_ratio < 0:
+        add_issue("rules.min_processing_base_margin_ratio 須 >= 0")
     if rules.labor_per_employable_resident < 1:
         add_issue("rules.labor_per_employable_resident 須 >= 1")
 
@@ -1418,6 +1480,24 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 if not (min_cost < g.base_price):
                     add(
                         f"good {gid!r}: 最低理論成本 {min_cost} 應低於基準價 {g.base_price}"
+                    )
+            proc_costs = compute_base_price_processing_costs(bundle)
+            for gid, g in goods_map.items():
+                has_inputs = any(
+                    r.inputs_per_worker_per_day
+                    for r in bundle.recipes
+                    if r.output_good_id == gid
+                )
+                if not has_inputs or gid not in proc_costs:
+                    continue
+                proc_cost = proc_costs[gid]
+                required_price = proc_cost * (
+                    Fraction(1) + rules.min_processing_base_margin_ratio
+                )
+                if g.base_price < required_price:
+                    add(
+                        f"加工毛利不足：good {gid!r} 基準價 {g.base_price} "
+                        f"低於所需最低基準價 {required_price}（按原料基準價＋工資成本 {proc_cost}）"
                     )
         except WorldDataValidationError as exc:
             for item in exc.issues:
@@ -1642,6 +1722,10 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             add(f"city {city.city_id!r}: 未知政權 {city.gov_id!r}")
         if city.trade_tax_rate < 0:
             add(f"city {city.city_id!r}: trade_tax_rate 須 >= 0")
+        if city.city_trade_tax_share is not None and not (
+            0 <= city.city_trade_tax_share <= 1
+        ):
+            add(f"city {city.city_id!r}: city_trade_tax_share 須介於 [0, 1]")
 
         if not city.specialty_goods:
             add(f"city {city.city_id!r}: specialty_goods 不可為空")
@@ -1939,7 +2023,13 @@ def build_world_from_data(
             money_scale=rules.money_scale,
             qty_scale=rules.qty_scale,
             trade_tax_rate=city.trade_tax_rate,
+            city_trade_tax_share=(
+                rules.city_trade_tax_share
+                if city.city_trade_tax_share is None
+                else city.city_trade_tax_share
+            ),
             inactive_city_workshop_weight=rules.inactive_city_workshop_demand_weight,
+            local_production_reference_weight=rules.local_production_reference_weight,
             per_capita_consumption=per_capita_dict,
             necessity_shortage_penalties=penalties_dict,
             consumer_good_bonuses=bonuses_dict,

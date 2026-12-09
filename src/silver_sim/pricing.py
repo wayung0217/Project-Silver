@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 from fractions import Fraction
@@ -46,6 +47,36 @@ class WorkshopDemandSpec:
             raise ValueError(
                 f"active_workers must be in [0, {self.max_workers}], "
                 f"got {self.active_workers}"
+            )
+
+
+@dataclass(frozen=True)
+class WorkshopProductionCapacitySpec:
+    """用於計算城市價格分母參考規模的工坊產能資訊（2-A 外銷產區緩衝）。"""
+
+    workshop_id: str
+    is_city_owned: bool
+    is_mothballed: bool
+    active_workers: int
+    max_workers: int
+    output_good_id: str
+    full_output_qty: Quantity
+
+    def __post_init__(self) -> None:
+        if not self.workshop_id:
+            raise ValueError("workshop_id must be non-empty")
+        if not self.output_good_id:
+            raise ValueError("output_good_id must be non-empty")
+        if self.max_workers < 1:
+            raise ValueError(f"max_workers must be >= 1, got {self.max_workers}")
+        if self.active_workers < 0 or self.active_workers > self.max_workers:
+            raise ValueError(
+                f"active_workers must be in [0, {self.max_workers}], "
+                f"got {self.active_workers}"
+            )
+        if self.full_output_qty.raw < 0:
+            raise ValueError(
+                f"full_output_qty cannot be negative, got raw={self.full_output_qty.raw}"
             )
 
 
@@ -135,6 +166,67 @@ def compute_city_daily_consumption(
             totals[good_id] = totals.get(good_id, Fraction(0)) + active_demand
 
     return DailyConsumptionSnapshot.from_mapping(totals)
+
+
+def compute_city_pricing_reference_rate(
+    *,
+    daily_consumption: DailyConsumptionSnapshot,
+    workshops: tuple[WorkshopProductionCapacitySpec, ...],
+    local_production_reference_weight: Fraction,
+    extra_reference_rates: Mapping[str, Fraction] | None = None,
+) -> DailyConsumptionSnapshot:
+    """計算城市價格曲線之分母參考規模（納入本地未封存城市工坊正常產能與預留轉口港吞吐介面）。
+
+    公式：
+    對每種貨物 g：
+      參考規模_g = max(
+          本地每日消耗量_g,
+          本地未封存且在職 > 0 之城市工坊在職日產能_g × local_production_reference_weight,
+          額外參考規模_g（預留未來轉口港接口，預設 0）,
+      )
+    """
+    if local_production_reference_weight < 0:
+        raise ValueError(
+            f"local_production_reference_weight must be >= 0, "
+            f"got {local_production_reference_weight}"
+        )
+
+    extra: dict[str, Fraction] = {}
+    if extra_reference_rates is not None:
+        for gid, val in extra_reference_rates.items():
+            if not gid:
+                raise ValueError("extra_reference_rates key must be non-empty")
+            if val < 0:
+                raise ValueError(
+                    f"extra_reference_rates[{gid!r}] cannot be negative: {val}"
+                )
+            extra[gid] = val
+
+    local_prod: dict[str, Fraction] = {}
+    for ws in sorted(workshops, key=lambda w: w.workshop_id):
+        if not ws.is_city_owned or ws.is_mothballed or ws.active_workers == 0:
+            continue
+        prod_qty = ws.full_output_qty.to_fraction() * Fraction(
+            ws.active_workers, ws.max_workers
+        )
+        if prod_qty > 0:
+            local_prod[ws.output_good_id] = (
+                local_prod.get(ws.output_good_id, Fraction(0)) + prod_qty
+            )
+
+    all_goods = (
+        set(daily_consumption.list_goods())
+        | set(local_prod.keys())
+        | set(extra.keys())
+    )
+    refs: dict[str, Fraction] = {}
+    for gid in sorted(all_goods):
+        cons_val = daily_consumption.consumption_of(gid)
+        prod_ref = local_prod.get(gid, Fraction(0)) * local_production_reference_weight
+        extra_val = extra.get(gid, Fraction(0))
+        refs[gid] = max(cons_val, prod_ref, extra_val)
+
+    return DailyConsumptionSnapshot.from_mapping(refs)
 
 
 @dataclass(frozen=True)

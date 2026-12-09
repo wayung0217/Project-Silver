@@ -27,7 +27,9 @@ from silver_sim.pricing import (
     PriceBand,
     PriceModel,
     WorkshopDemandSpec,
+    WorkshopProductionCapacitySpec,
     compute_city_daily_consumption,
+    compute_city_pricing_reference_rate,
 )
 from silver_sim.settlement import (
     RESIDENT_SUPPLY_PRIORITY,
@@ -74,6 +76,17 @@ class WorkshopState:
             active_workers=self.active_workers,
             max_workers=self.max_workers,
             full_input_demands=self.full_input_demands,
+        )
+
+    def to_production_capacity_spec(self) -> WorkshopProductionCapacitySpec:
+        return WorkshopProductionCapacitySpec(
+            workshop_id=self.workshop_id,
+            is_city_owned=self.is_city_owned,
+            is_mothballed=self.is_mothballed,
+            active_workers=self.active_workers,
+            max_workers=self.max_workers,
+            output_good_id=self.output_good_id,
+            full_output_qty=self.full_output_qty,
         )
 
     def to_settlement_spec(self) -> WorkshopSettlementSpec:
@@ -129,6 +142,20 @@ class CitySimulationConfig:
     rents_by_class: dict[ResidentClass, Fraction]
     satisfaction_config: SatisfactionConfig
     population_flow_config: PopulationFlowConfig
+    local_production_reference_weight: Fraction = Fraction(0)
+    city_trade_tax_share: Fraction = Fraction(0)
+
+    def __post_init__(self) -> None:
+        if self.local_production_reference_weight < 0:
+            raise ValueError(
+                f"local_production_reference_weight must be >= 0, "
+                f"got {self.local_production_reference_weight}"
+            )
+        if self.city_trade_tax_share < 0 or self.city_trade_tax_share > 1:
+            raise ValueError(
+                f"city_trade_tax_share must be in [0, 1], "
+                f"got {self.city_trade_tax_share}"
+            )
 
 
 @dataclass(frozen=True)
@@ -263,6 +290,9 @@ class SingleCitySimulation:
         self._current_round = 0
 
         initial_consumption = self._compute_current_daily_consumption()
+        initial_pricing_ref = self._compute_current_pricing_reference_rate(
+            initial_consumption
+        )
         self._market = CityMarket(
             city_id=city_id,
             city_account=city_account,
@@ -273,6 +303,8 @@ class SingleCitySimulation:
             trade_tax_rate=config.trade_tax_rate,
             daily_consumption=initial_consumption,
             specialty_goods=specialty_goods,
+            pricing_reference_rate=initial_pricing_ref,
+            city_trade_tax_share=config.city_trade_tax_share,
         )
 
     @property
@@ -336,6 +368,15 @@ class SingleCitySimulation:
             resident_entitled_demands=resident_totals,
             workshops=tuple(ws.to_demand_spec() for ws in self._workshops),
             inactive_city_workshop_weight=self._config.inactive_city_workshop_weight,
+        )
+
+    def _compute_current_pricing_reference_rate(
+        self, daily_consumption: DailyConsumptionSnapshot
+    ) -> DailyConsumptionSnapshot:
+        return compute_city_pricing_reference_rate(
+            daily_consumption=daily_consumption,
+            workshops=tuple(ws.to_production_capacity_spec() for ws in self._workshops),
+            local_production_reference_weight=self._config.local_production_reference_weight,
         )
 
     def _all_warehouses_map(self) -> dict[WarehouseId, Warehouse]:
@@ -404,9 +445,14 @@ class SingleCitySimulation:
             for ws in self._workshops
         )
 
-        # 5. 結算結束：以人口流動更新後的最新庫存與最新消耗量重算一次價格（§5.5）
+        # 5. 結算結束：以人口流動更新後的最新庫存、最新消耗量與最新價格分母參考規模重算一次價格（§5.5）
         new_consumption = self._compute_current_daily_consumption()
-        self._market.update_daily_consumption(new_consumption)
+        new_pricing_ref = self._compute_current_pricing_reference_rate(
+            new_consumption
+        )
+        self._market.update_daily_consumption(
+            new_consumption, pricing_reference_rate=new_pricing_ref
+        )
         post_prices = {
             gid: self._market.current_price(gid) for gid in self._tracked_goods
         }

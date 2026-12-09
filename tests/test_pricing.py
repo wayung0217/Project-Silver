@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pytest
+
 from silver_sim.fixed_point import Quantity
 from silver_sim.pricing import (
+    DailyConsumptionSnapshot,
     FiveBandPriceModel,
     GoodPriceProfile,
     PriceBand,
     WorkshopDemandSpec,
+    WorkshopProductionCapacitySpec,
     compute_city_daily_consumption,
+    compute_city_pricing_reference_rate,
 )
 
 TEST_QTY_SCALE = 1000
@@ -387,3 +392,134 @@ def test_v8_clamped_days_knots_matches_price_at() -> None:
                     )
                     == k_price
                 )
+
+
+def test_compute_city_pricing_reference_rate_rules_and_exclusions() -> None:
+    cons = DailyConsumptionSnapshot.from_mapping(
+        {"grain": Fraction(10, 1), "salt": Fraction(4, 1)}
+    )
+    workshops = (
+        # 城市擁有、未封存、半數在職 -> 產能貢獻 = 40 * (15/30) = 20
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_grain_active",
+            is_city_owned=True,
+            is_mothballed=False,
+            active_workers=15,
+            max_workers=30,
+            output_good_id="grain",
+            full_output_qty=Quantity.from_whole(40, TEST_QTY_SCALE),
+        ),
+        # 封存工坊 -> 忽略
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_grain_mothballed",
+            is_city_owned=True,
+            is_mothballed=True,
+            active_workers=30,
+            max_workers=30,
+            output_good_id="grain",
+            full_output_qty=Quantity.from_whole(100, TEST_QTY_SCALE),
+        ),
+        # 零人停產 -> 忽略
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_grain_idle",
+            is_city_owned=True,
+            is_mothballed=False,
+            active_workers=0,
+            max_workers=30,
+            output_good_id="grain",
+            full_output_qty=Quantity.from_whole(100, TEST_QTY_SCALE),
+        ),
+        # 玩家工坊 -> 忽略
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_grain_player",
+            is_city_owned=False,
+            is_mothballed=False,
+            active_workers=30,
+            max_workers=30,
+            output_good_id="grain",
+            full_output_qty=Quantity.from_whole(100, TEST_QTY_SCALE),
+        ),
+        # 未消費但有本地產能的出口加工品 -> 納入參考規模 12 * 1 = 12
+        WorkshopProductionCapacitySpec(
+            workshop_id="ws_cloth_export",
+            is_city_owned=True,
+            is_mothballed=False,
+            active_workers=10,
+            max_workers=15,
+            output_good_id="cloth",
+            full_output_qty=Quantity.from_whole(18, TEST_QTY_SCALE),
+        ),
+    )
+
+    # weight = 1.0：grain 取 max(10, 20*1)=20，salt 取消耗 4，cloth 取產能 12
+    ref1 = compute_city_pricing_reference_rate(
+        daily_consumption=cons,
+        workshops=workshops,
+        local_production_reference_weight=Fraction(1, 1),
+    )
+    assert ref1.consumption_of("grain") == Fraction(20, 1)
+    assert ref1.consumption_of("salt") == Fraction(4, 1)
+    assert ref1.consumption_of("cloth") == Fraction(12, 1)
+
+    # weight = 1/4：grain 取 max(10, 20*1/4)=10（不低於消耗量），cloth 取 12*1/4=3
+    ref_small_w = compute_city_pricing_reference_rate(
+        daily_consumption=cons,
+        workshops=workshops,
+        local_production_reference_weight=Fraction(1, 4),
+    )
+    assert ref_small_w.consumption_of("grain") == Fraction(10, 1)
+    assert ref_small_w.consumption_of("cloth") == Fraction(3, 1)
+
+    # extra_reference_rates 預留轉口港介面：salt 額外 50 > 4 -> 50
+    ref_with_extra = compute_city_pricing_reference_rate(
+        daily_consumption=cons,
+        workshops=workshops,
+        local_production_reference_weight=Fraction(1, 1),
+        extra_reference_rates={"salt": Fraction(50, 1)},
+    )
+    assert ref_with_extra.consumption_of("salt") == Fraction(50, 1)
+    assert ref_with_extra.consumption_of("grain") == Fraction(20, 1)
+
+    # weight = 0 完全退回 daily_consumption
+    ref_zero_w = compute_city_pricing_reference_rate(
+        daily_consumption=cons,
+        workshops=workshops,
+        local_production_reference_weight=Fraction(0, 1),
+    )
+    assert ref_zero_w.consumption_of("grain") == Fraction(10, 1)
+    assert ref_zero_w.consumption_of("salt") == Fraction(4, 1)
+    assert ref_zero_w.consumption_of("cloth") == Fraction(0, 1)
+
+    # 無消耗且無在產產能 -> 維持 0，B2 鎖地板價不變
+    ref_zero_all = compute_city_pricing_reference_rate(
+        daily_consumption=DailyConsumptionSnapshot.from_mapping({}),
+        workshops=workshops[1:4],
+        local_production_reference_weight=Fraction(1, 1),
+    )
+    assert ref_zero_all.consumption_of("grain") == Fraction(0, 1)
+    floor_profile = _make_profile()
+    model = FiveBandPriceModel({"grain": floor_profile})
+    assert (
+        model.price_at(
+            "grain",
+            Quantity.from_whole(10, TEST_QTY_SCALE),
+            ref_zero_all.consumption_of("grain"),
+            is_specialty=False,
+        )
+        == floor_profile.price_floor
+    )
+
+    with pytest.raises(ValueError, match="local_production_reference_weight"):
+        compute_city_pricing_reference_rate(
+            daily_consumption=cons,
+            workshops=workshops,
+            local_production_reference_weight=Fraction(-1, 10),
+        )
+    with pytest.raises(ValueError, match="extra_reference_rates"):
+        compute_city_pricing_reference_rate(
+            daily_consumption=cons,
+            workshops=workshops,
+            local_production_reference_weight=Fraction(1, 1),
+            extra_reference_rates={"salt": Fraction(-1, 1)},
+        )
+

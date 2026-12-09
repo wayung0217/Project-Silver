@@ -68,7 +68,7 @@ def max_buy_qty_within_price_limit(
     if cap_raw <= 0:
         return Quantity.zero(qty_scale)
 
-    daily = market.daily_consumption.consumption_of(good_id)
+    daily = market.pricing_reference_rate.consumption_of(good_id)
     is_spec = market.is_specialty(good_id)
     price_model = market._price_model  # noqa: SLF001
 
@@ -149,7 +149,7 @@ def max_sell_qty_within_price_limit(
         return Quantity.zero(qty_scale)
 
     stock_before = market.max_buyable_quantity(good_id)
-    daily = market.daily_consumption.consumption_of(good_id)
+    daily = market.pricing_reference_rate.consumption_of(good_id)
     is_spec = market.is_specialty(good_id)
     price_model = market._price_model  # noqa: SLF001
 

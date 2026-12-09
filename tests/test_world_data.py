@@ -13,12 +13,14 @@ from silver_sim import (
     AccountId,
     AccountType,
     Money,
+    PriceBand,
     Quantity,
     ResidentClass,
     SeaNodeType,
     WorldDataBundle,
     WorldDataValidationError,
     build_world_from_data,
+    compute_base_price_processing_costs,
     compute_min_production_costs,
     load_world_data,
     parse_exact_fraction,
@@ -491,4 +493,152 @@ def test_l3a4_reposition_rules_loaded_and_validated() -> None:
             "rules.trader_reposition_origin_reservation_ratio 須介於 [0, 1]" in msg
             for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_res))
         )
+
+
+def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
+    bundle = _load_bundle()
+    rules = bundle.rules
+    assert rules.city_trade_tax_share == Fraction(0, 1)
+    assert rules.local_production_reference_weight == Fraction(1, 2)
+    assert rules.min_processing_base_margin_ratio == Fraction(2, 10)
+
+    goods_map = bundle.goods_by_id()
+    recipes_map = bundle.recipes_by_id()
+    recipes_by_out = bundle.recipes_by_output_good()
+    cities = bundle.cities_by_id()
+
+    # 寧波方案 A：6 項特產（去掉米、同時補上布與酒），移轉杭州/廣州布坊配平並加回會安稻作、拔除釜山鹽坊保留鹽特產、補月港磚窯
+    ningbo = cities["ningbo"]
+    assert set(ningbo.specialty_goods) == {
+        "tea",
+        "raw_silk",
+        "cloth",
+        "liquor",
+        "silk",
+        "porcelain",
+    }
+    assert len(ningbo.specialty_goods) == 6
+    assert "rice" not in ningbo.specialty_goods
+    ningbo_out_counts: dict[str, int] = {}
+    for ws in ningbo.workshops:
+        out_gid = recipes_map[ws.recipe_id].output_good_id
+        ningbo_out_counts[out_gid] = ningbo_out_counts.get(out_gid, 0) + 1
+    assert ningbo_out_counts.get("rice", 0) == 0
+    assert ningbo_out_counts.get("cloth", 0) == 1
+    assert "ws_ningbo_cloth_1" in {ws.workshop_id for ws in ningbo.workshops}
+
+    gz_cloth = [
+        ws
+        for ws in cities["guangzhou"].workshops
+        if recipes_map[ws.recipe_id].output_good_id == "cloth"
+    ]
+    assert len(gz_cloth) == 1
+
+    hoian_rice = [
+        ws
+        for ws in cities["hoian"].workshops
+        if recipes_map[ws.recipe_id].output_good_id == "rice"
+    ]
+    assert len(hoian_rice) == 3
+
+    busan = cities["busan"]
+    assert "salt" in busan.specialty_goods
+    assert not any(
+        recipes_map[ws.recipe_id].output_good_id == "salt" for ws in busan.workshops
+    )
+
+    yuegang_ids = {ws.workshop_id for ws in cities["yuegang"].workshops}
+    assert "ws_yuegang_bricks_1" in yuegang_ids
+
+    world_ws_counts: dict[str, int] = {}
+    for city in bundle.world_map.cities:
+        for ws in city.workshops:
+            out_gid = recipes_map[ws.recipe_id].output_good_id
+            world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
+    assert world_ws_counts["rice"] == 13
+    assert world_ws_counts["salt"] == 6
+    assert world_ws_counts["bricks"] == 3
+    assert world_ws_counts["cloth"] == 4
+
+    # 磚瓦輕量化與產能微調
+    assert goods_map["bricks"].cargo_space == Fraction(1, 1)
+    assert goods_map["bricks"].base_price == Fraction(14, 1)
+    assert recipes_by_out["bricks"].output_per_worker_per_day == Fraction(22, 100)
+
+    # 1-A 全體 10 項加工品按原料基準價＋工資須至少保有 20% 毛利
+    proc_costs = compute_base_price_processing_costs(bundle)
+    processing_goods = [
+        r.output_good_id for r in bundle.recipes if r.inputs_per_worker_per_day
+    ]
+    assert len(processing_goods) == 10
+    for gid in processing_goods:
+        g = goods_map[gid]
+        required = proc_costs[gid] * (Fraction(1) + rules.min_processing_base_margin_ratio)
+        assert g.base_price >= required, f"{gid}: base={g.base_price} < {required}"
+
+    # 2-A 與開局庫存對齊驗證：所有產地工坊產出品第 0 天必須處於 2 級平穩區
+    built = build_world_from_data(bundle)
+    for city in bundle.world_map.cities:
+        market = built.world.get_city(city.city_id).market
+        for ws in city.workshops:
+            out_gid = recipes_map[ws.recipe_id].output_good_id
+            assert market.current_band(out_gid) is PriceBand.BAND_2_EQUILIBRIUM, (
+                f"{city.city_id}.{out_gid} 開局不在 Band 2"
+            )
+
+    # 負向驗證 1：壓低加工品基準價低於原料基準價成本×(1+min_margin) 須被 1-A 攔截
+    low_cloth_goods = tuple(
+        dataclasses.replace(g, base_price=proc_costs["cloth"])
+        if g.good_id == "cloth"
+        else g
+        for g in bundle.goods
+    )
+    assert any(
+        "加工毛利不足" in msg and "'cloth'" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, goods=low_cloth_goods)
+        )
+    )
+
+    # 負向驗證 2：city_trade_tax_share 越界（全域與單城）須被攔截
+    for bad_share in (Fraction(-1, 10), Fraction(11, 10)):
+        bad_rules_share = dataclasses.replace(rules, city_trade_tax_share=bad_share)
+        assert any(
+            "rules.city_trade_tax_share 須介於 [0, 1]" in msg
+            for msg in validate_world_data(
+                dataclasses.replace(bundle, rules=bad_rules_share)
+            )
+        )
+        bad_cities = tuple(
+            dataclasses.replace(c, city_trade_tax_share=bad_share)
+            if c.city_id == "hongkong"
+            else c
+            for c in bundle.world_map.cities
+        )
+        assert any(
+            "city_trade_tax_share 須介於 [0, 1]" in msg
+            for msg in validate_world_data(
+                dataclasses.replace(
+                    bundle,
+                    world_map=dataclasses.replace(bundle.world_map, cities=bad_cities),
+                )
+            )
+        )
+
+    # 負向驗證 3：local_production_reference_weight 與 min_processing_base_margin_ratio 不可為負
+    bad_ref_w = dataclasses.replace(
+        rules, local_production_reference_weight=Fraction(-1, 10)
+    )
+    assert any(
+        "rules.local_production_reference_weight 須 >= 0" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_ref_w))
+    )
+    bad_margin_r = dataclasses.replace(
+        rules, min_processing_base_margin_ratio=Fraction(-1, 10)
+    )
+    assert any(
+        "rules.min_processing_base_margin_ratio 須 >= 0" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_margin_r))
+    )
+
 
