@@ -81,6 +81,7 @@ class TraderAIConfig:
     allow_reposition_piggyback_cargo: bool = False
     empty_reposition_vs_local_min_ratio: Fraction = Fraction(1)
     reposition_origin_reservation_ratio: Fraction = Fraction(0)
+    voyage_consumption_projection_ratio: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -159,6 +160,14 @@ class TraderAIConfig:
                 f"reposition_origin_reservation_ratio must be in [0, 1], "
                 f"got {self.reposition_origin_reservation_ratio}"
             )
+        if (
+            self.voyage_consumption_projection_ratio < 0
+            or self.voyage_consumption_projection_ratio > 1
+        ):
+            raise ValueError(
+                f"voyage_consumption_projection_ratio must be in [0, 1], "
+                f"got {self.voyage_consumption_projection_ratio}"
+            )
 
 
 @dataclass(frozen=True)
@@ -199,6 +208,7 @@ class FleetAITelemetry:
     chained_empty_repositions: int = 0
     buy_order_deliveries: int = 0
     buy_order_delivered_qty_raw: int = 0
+    goods_bought_qty_raw_by_good: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -223,6 +233,7 @@ class _MutableFleetTelemetry:
     chained_empty_repositions: int = 0
     buy_order_deliveries: int = 0
     buy_order_delivered_qty_raw: int = 0
+    goods_bought_qty_raw_by_good: dict[str, int] = field(default_factory=dict)
     last_dispatch_kind: str = ""
 
     def to_frozen(self) -> FleetAITelemetry:
@@ -247,6 +258,9 @@ class _MutableFleetTelemetry:
             chained_empty_repositions=self.chained_empty_repositions,
             buy_order_deliveries=self.buy_order_deliveries,
             buy_order_delivered_qty_raw=self.buy_order_delivered_qty_raw,
+            goods_bought_qty_raw_by_good=dict(
+                sorted(self.goods_bought_qty_raw_by_good.items())
+            ),
         )
 
 
@@ -412,6 +426,7 @@ class CityMarketIntel:
         default_factory=dict
     )
     true_daily_consumption: DailyConsumptionSnapshot | None = None
+    local_daily_production: Mapping[str, Fraction] | None = None
     _spot_price_cache: dict[str, Fraction] = field(
         init=False, repr=False, compare=False
     )
@@ -422,6 +437,9 @@ class CityMarketIntel:
         init=False, repr=False, compare=False
     )
     _consumption_float_cache: dict[str, float] = field(
+        init=False, repr=False, compare=False
+    )
+    _net_drawdown_float_cache: dict[str, float] = field(
         init=False, repr=False, compare=False
     )
     _buy_orders_float_cache: dict[str, tuple[tuple[float, float], ...]] = field(
@@ -481,12 +499,22 @@ class CityMarketIntel:
             if valid_entries:
                 copied_orders[gid] = valid_entries
 
+        copied_local_prod: dict[str, Fraction] | None = None
+        if self.local_daily_production is not None:
+            copied_local_prod = {
+                gid: val
+                for gid, val in self.local_daily_production.items()
+                if val > 0
+            }
+
         object.__setattr__(self, "stocks_by_good", copied)
         object.__setattr__(self, "buy_orders_by_good", copied_orders)
+        object.__setattr__(self, "local_daily_production", copied_local_prod)
         object.__setattr__(self, "_spot_price_cache", {})
         object.__setattr__(self, "_spot_price_float_cache", {})
         object.__setattr__(self, "_stock_float_cache", {})
         object.__setattr__(self, "_consumption_float_cache", {})
+        object.__setattr__(self, "_net_drawdown_float_cache", {})
         object.__setattr__(self, "_buy_orders_float_cache", {})
         object.__setattr__(
             self, "_k_buy_float", float(Fraction(1, 1) + self.trade_tax_rate)
@@ -513,6 +541,15 @@ class CityMarketIntel:
         if self.true_daily_consumption is not None:
             return self.true_daily_consumption.consumption_of(good_id)
         return self.consumption_of(good_id)
+
+    def local_production_of(self, good_id: str) -> Fraction:
+        if self.local_daily_production is None:
+            return Fraction(0)
+        return self.local_daily_production.get(good_id, Fraction(0))
+
+    def net_daily_drawdown_of(self, good_id: str) -> Fraction:
+        net = self.true_consumption_of(good_id) - self.local_production_of(good_id)
+        return net if net > 0 else Fraction(0)
 
     def is_specialty(self, good_id: str) -> bool:
         return good_id in self.specialty_goods
@@ -614,6 +651,7 @@ class CityMarketIntel:
             observed_tick=self.observed_tick,
             buy_orders_by_good=new_orders,
             true_daily_consumption=self.true_daily_consumption,
+            local_daily_production=self.local_daily_production,
         )
 
     def current_price(
@@ -660,6 +698,14 @@ class CityMarketIntel:
             return cached
         val = float(self.consumption_of(good_id))
         self._consumption_float_cache[good_id] = val
+        return val
+
+    def net_daily_drawdown_float(self, good_id: str) -> float:
+        cached = self._net_drawdown_float_cache.get(good_id)
+        if cached is not None:
+            return cached
+        val = float(self.net_daily_drawdown_of(good_id))
+        self._net_drawdown_float_cache[good_id] = val
         return val
 
     def quote_buy_total(
@@ -846,6 +892,18 @@ class RealtimeMarketIntelProvider:
                         for o in active
                     )
 
+        local_prod: dict[str, Fraction] = {}
+        for ws in city.workshops:
+            if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
+                continue
+            ws_out = ws.full_output_qty.to_fraction() * Fraction(
+                ws.active_workers, ws.max_workers
+            )
+            if ws_out > 0:
+                local_prod[ws.output_good_id] = (
+                    local_prod.get(ws.output_good_id, Fraction(0)) + ws_out
+                )
+
         return CityMarketIntel(
             city_id=city_id,
             qty_scale=world.config.qty_scale,
@@ -858,6 +916,7 @@ class RealtimeMarketIntelProvider:
             observed_tick=current_tick,
             buy_orders_by_good=buy_orders,
             true_daily_consumption=market.daily_consumption,
+            local_daily_production=local_prod,
         )
 
     def get_all_city_intel(
@@ -1567,15 +1626,30 @@ def plan_trade_route(
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
     port_min_stay_ticks: int = 0,
+    ticks_per_day: int = 24,
+    projection_ticks: int | None = None,
 ) -> PlannedTradeRoute:
     """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3 / §8.1）。"""
     if travel_ticks < 1:
         raise ValueError(f"travel_ticks must be >= 1, got {travel_ticks}")
     if port_min_stay_ticks < 0:
         raise ValueError(f"port_min_stay_ticks must be >= 0, got {port_min_stay_ticks}")
+    if ticks_per_day < 1:
+        raise ValueError(f"ticks_per_day must be >= 1, got {ticks_per_day}")
+    if projection_ticks is not None and projection_ticks < 0:
+        raise ValueError(f"projection_ticks must be >= 0, got {projection_ticks}")
     qty_scale = origin_intel.qty_scale
     money_scale = origin_intel.money_scale
     zero_money = Money.zero(money_scale)
+
+    if config.voyage_consumption_projection_ratio > 0:
+        proj_t = travel_ticks if projection_ticks is None else projection_ticks
+        dest_intel = _project_dest_intel_for_voyage(
+            dest_intel,
+            voyage_ticks=proj_t,
+            ticks_per_day=ticks_per_day,
+            projection_ratio=config.voyage_consumption_projection_ratio,
+        )
 
     # Step A：評估船上既有剩貨帶往候選港 B 相較原地處分之淨增值
     leftover_gain_raw = 0
@@ -2078,6 +2152,8 @@ def _max_sell_float(
     good_id: str,
     min_marginal_price: float,
     max_qty: float,
+    *,
+    stock_override_float: float | None = None,
 ) -> float:
     if max_qty <= 0.0:
         return 0.0
@@ -2088,13 +2164,13 @@ def _max_sell_float(
         if ord_cap >= max_qty:
             return max_qty
 
+    sb = intel.stock_float(good_id) if stock_override_float is None else stock_override_float
     model = intel.price_model
     if isinstance(model, FiveBandPriceModel):
         fk = model.clamped_days_knots_float(
             good_id, is_specialty=intel.is_specialty(good_id)
         )
         daily = intel.consumption_float(good_id)
-        sb = intel.stock_float(good_id)
         if daily <= 0.0:
             return max_qty if fk[-1][1] >= min_marginal_price else min(max_qty, ord_cap)
         if min_marginal_price > fk[0][1]:
@@ -2115,8 +2191,13 @@ def _max_sell_float(
             mkt_cap = max(0.0, d_max * daily - sb)
         return min(max_qty, ord_cap + mkt_cap)
 
+    eff_intel = intel
+    if stock_override_float is not None:
+        delta_raw = round(sb * intel.qty_scale) - intel.stock_of(good_id).raw
+        if delta_raw != 0:
+            eff_intel = _clone_intel_with_stock_deltas(intel, {good_id: delta_raw})
     q_sell = max_sell_qty_for_intel(
-        intel=intel,
+        intel=eff_intel,
         good_id=good_id,
         min_marginal_price=Fraction(min_marginal_price),
         max_qty=Quantity(raw=round(max_qty * intel.qty_scale), scale=intel.qty_scale),
@@ -2135,6 +2216,7 @@ def _fast_screen_route_float_detail(
     default_space_float: float,
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
+    voyage_days_float: float = 0.0,
 ) -> tuple[float, int, dict[str, float], dict[str, float]]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線，回傳 `(淨利潤估值, 快篩跳過數, 預估買量, 預估賣出剩貨量)`。"""
     k_a = origin_intel._k_buy_float  # noqa: SLF001
@@ -2158,10 +2240,21 @@ def _fast_screen_route_float_detail(
             next_hops = age.hops_held + 1
             floor_ratio = max(min_ratio_f, 1.0 - max(0, next_hops - 1) * step_f)
             min_net = float(avg_cost) * floor_ratio
-            q_sell = _max_sell_float(dest_intel, gid, min_net / k_b, qty_f)
+            sb_orig = dest_intel.stock_float(gid)
+            sb = sb_orig
+            if voyage_days_float > 0.0:
+                dd_f = dest_intel.net_daily_drawdown_float(gid)
+                if dd_f > 0.0:
+                    sb = max(0.0, sb_orig - dd_f * voyage_days_float)
+            q_sell = _max_sell_float(
+                dest_intel,
+                gid,
+                min_net / k_b,
+                qty_f,
+                stock_override_float=sb if sb != sb_orig else None,
+            )
             if q_sell <= 0.0:
                 continue
-            sb = dest_intel.stock_float(gid)
             sa = origin_intel.stock_float(gid)
             orders_f = dest_intel.buy_orders_float_of(gid)
             if not orders_f:
@@ -2183,7 +2276,12 @@ def _fast_screen_route_float_detail(
                     raw=min(qty_l.raw, round(q_sell * dest_intel.qty_scale)),
                     scale=dest_intel.qty_scale,
                 )
-                dest_net = float(dest_intel.quote_sell_net(gid, q_obj)[2].to_fraction())
+                eff_dest = dest_intel
+                if sb != sb_orig:
+                    delta_raw = round(sb * dest_intel.qty_scale) - dest_intel.stock_of(gid).raw
+                    if delta_raw != 0:
+                        eff_dest = _clone_intel_with_stock_deltas(dest_intel, {gid: delta_raw})
+                dest_net = float(eff_dest.quote_sell_net(gid, q_obj)[2].to_fraction())
                 ord_cons_f = 0.0
                 mkt_add_f = q_sell
 
@@ -2233,12 +2331,17 @@ def _fast_screen_route_float_detail(
                 else default_space_float
             )
             p_a = origin_intel.spot_price_float(gid)
-            sb = dest_intel.stock_float(gid)
+            sb_orig = dest_intel.stock_float(gid)
+            sb = sb_orig
+            if voyage_days_float > 0.0:
+                dd_f = dest_intel.net_daily_drawdown_float(gid)
+                if dd_f > 0.0:
+                    sb = max(0.0, sb_orig - dd_f * voyage_days_float)
             offset = dest_mkt_offsets.get(gid, 0.0)
             sb_eff = sb + offset
             p_b = (
                 dest_intel.spot_price_float(gid)
-                if offset == 0.0
+                if sb_eff == sb_orig
                 else _eval_float_price_at(dest_intel, gid, sb_eff)
             )
             rem_orders_f = dest_rem_orders_f.get(
@@ -2496,7 +2599,12 @@ def _fast_screen_route_float_detail(
             if sp > 0.0:
                 q = sp / unit_spaces[g]
                 sa = origin_intel.stock_float(g)
-                sb_eff = dest_intel.stock_float(g) + dest_mkt_offsets.get(g, 0.0)
+                sb_base = dest_intel.stock_float(g)
+                if voyage_days_float > 0.0:
+                    dd_f = dest_intel.net_daily_drawdown_float(g)
+                    if dd_f > 0.0:
+                        sb_base = max(0.0, sb_base - dd_f * voyage_days_float)
+                sb_eff = sb_base + dest_mkt_offsets.get(g, 0.0)
                 bc = k_a * _integrate_float_price(origin_intel, g, sa - q, sa)
                 rem_ord = good_rem_orders.get(g, ())
                 if not rem_ord:
@@ -2541,6 +2649,7 @@ def _fast_screen_route_float(
     default_space_float: float,
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
+    voyage_days_float: float = 0.0,
 ) -> tuple[float, int]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線預期淨利潤，回傳 `(淨利潤估值, 快篩跳過數)`。"""
     est_net, qr, _, _ = _fast_screen_route_float_detail(
@@ -2553,6 +2662,7 @@ def _fast_screen_route_float(
         default_space_float=default_space_float,
         leftover_goods=leftover_goods,
         config=config,
+        voyage_days_float=voyage_days_float,
     )
     return (est_net, qr)
 
@@ -2588,18 +2698,59 @@ def _clone_intel_with_stock_deltas(
         observed_tick=intel.observed_tick,
         buy_orders_by_good=intel.buy_orders_by_good,
         true_daily_consumption=intel.true_daily_consumption,
+        local_daily_production=intel.local_daily_production,
     )
+
+
+def _project_dest_intel_for_voyage(
+    dest_intel: CityMarketIntel,
+    *,
+    voyage_ticks: int,
+    ticks_per_day: int,
+    projection_ratio: Fraction,
+) -> CityMarketIntel:
+    """依航程天數與目的港每日淨消耗（真消耗 − 本地產出），預估船隊抵達時該港剩餘庫存。"""
+    if projection_ratio <= 0 or voyage_ticks <= 0 or ticks_per_day <= 0:
+        return dest_intel
+    voyage_days = Fraction(voyage_ticks, ticks_per_day) * projection_ratio
+    if voyage_days <= 0:
+        return dest_intel
+    qty_scale_frac = Fraction(dest_intel.qty_scale, 1)
+    deltas: dict[str, int] = {}
+    for gid in dest_intel.list_tradable_goods():
+        net_dd = dest_intel.net_daily_drawdown_of(gid)
+        if net_dd <= 0:
+            continue
+        draw_raw = _floor_fraction_to_int(net_dd * voyage_days * qty_scale_frac)
+        if draw_raw > 0:
+            deltas[gid] = -draw_raw
+    if not deltas:
+        return dest_intel
+    return _clone_intel_with_stock_deltas(dest_intel, deltas)
 
 
 def _has_urgent_band_at_dest(
     dest_intel: CityMarketIntel,
     good_ids: Iterable[str],
+    *,
+    voyage_days: Fraction = Fraction(0),
 ) -> bool:
-    """檢查待運往目的港的任一貨物是否於該港亮起 0 級或 1 級缺貨預警。"""
+    """檢查待運往目的港的任一貨物是否於預計到港時亮起 0 級或 1 級缺貨預警。"""
+    qty_scale_frac = Fraction(dest_intel.qty_scale, 1)
     for gid in good_ids:
+        stock_q = dest_intel.stock_of(gid)
+        if voyage_days > 0:
+            net_dd = dest_intel.net_daily_drawdown_of(gid)
+            if net_dd > 0:
+                draw_raw = _floor_fraction_to_int(net_dd * voyage_days * qty_scale_frac)
+                if draw_raw > 0:
+                    stock_q = Quantity(
+                        raw=max(0, stock_q.raw - draw_raw),
+                        scale=dest_intel.qty_scale,
+                    )
         band = dest_intel.price_model.band_at(
             gid,
-            dest_intel.stock_of(gid),
+            stock_q,
             dest_intel.consumption_of(gid),
             is_specialty=dest_intel.is_specialty(gid),
         )
@@ -3124,6 +3275,9 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
         stay = self._score_stay_ticks(world)
+        tpd = world.config.ticks_per_day
+        proj_ratio = self._config.voyage_consumption_projection_ratio
+        proj_ratio_f = float(proj_ratio)
         home_id = fleet.home_port_id
 
         reachable: list[tuple[str, int]] = []
@@ -3162,6 +3316,7 @@ class TrampTraderAI:
 
             scored: list[tuple[float, int, str, int]] = []
             for dest_id, travel_ticks in reachable:
+                v_days_f = (travel_ticks / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
                 est_net, qr, est_buys, est_left_sold = _fast_screen_route_float_detail(
                     origin_intel=origin_intel,
                     dest_intel=dest_intel_map[dest_id],
@@ -3172,6 +3327,7 @@ class TrampTraderAI:
                     default_space_float=def_sp_f,
                     leftover_goods=leftovers,
                     config=self._config,
+                    voyage_days_float=v_days_f,
                 )
                 self._quick_reject_skips += qr
                 if est_net > 0.0:
@@ -3184,7 +3340,10 @@ class TrampTraderAI:
                         and mult_f > 1.0
                     ):
                         delivered = set(est_buys.keys()) | set(est_left_sold.keys())
-                        if _has_urgent_band_at_dest(dest_intel_map[dest_id], delivered):
+                        v_days = Fraction(travel_ticks, tpd) * proj_ratio if proj_ratio > 0 else Fraction(0)
+                        if _has_urgent_band_at_dest(
+                            dest_intel_map[dest_id], delivered, voyage_days=v_days
+                        ):
                             rank_f *= mult_f
                     scored.append((-rank_f, travel_ticks, dest_id, travel_ticks))
             if not scored:
@@ -3211,6 +3370,7 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 port_min_stay_ticks=stay,
+                ticks_per_day=tpd,
             )
             if count_quick_rejects_during_exact:
                 self._quick_reject_skips += plan.quick_rejects
@@ -3226,7 +3386,10 @@ class TrampTraderAI:
                 delivered_exact = {g for g, _ in plan.buy_quantities} | {
                     g for g, _ in plan.dest_leftover_sold
                 }
-                if _has_urgent_band_at_dest(dest_intel_map[dest_id], delivered_exact):
+                v_days = Fraction(travel_ticks, tpd) * proj_ratio if proj_ratio > 0 else Fraction(0)
+                if _has_urgent_band_at_dest(
+                    dest_intel_map[dest_id], delivered_exact, voyage_days=v_days
+                ):
                     rank_score *= self._config.home_port_return_priority_multiplier
             if best_plan is None or (
                 rank_score,
@@ -3279,6 +3442,9 @@ class TrampTraderAI:
         available_cash = world.ledger.balance_of(fleet.owner_account)
         city_ids = world.list_city_ids()
         stay = self._score_stay_ticks(world)
+        tpd = world.config.ticks_per_day
+        proj_ratio = self._config.voyage_consumption_projection_ratio
+        proj_ratio_f = float(proj_ratio)
         home_id = fleet.home_port_id
 
         repo_pairs: list[tuple[str, int, str, int]] = []
@@ -3333,6 +3499,7 @@ class TrampTraderAI:
             mult_f = float(self._config.home_port_return_priority_multiplier)
             scored_repo: list[tuple[float, int, str, int, str, int]] = []
             for x_id, t_hx, y_id, t_xy in repo_pairs:
+                v_xy_f = (t_xy / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
                 est_net, qr, est_buys, _ = _fast_screen_route_float_detail(
                     origin_intel=buy_intel_map[x_id],
                     dest_intel=sell_intel_map[y_id],
@@ -3343,6 +3510,7 @@ class TrampTraderAI:
                     default_space_float=def_sp_f,
                     leftover_goods=None,
                     config=self._config,
+                    voyage_days_float=v_xy_f,
                 )
                 self._quick_reject_skips += qr
                 if est_net > 0.0:
@@ -3354,7 +3522,10 @@ class TrampTraderAI:
                         and y_id == home_id
                         and mult_f > 1.0
                     ):
-                        if _has_urgent_band_at_dest(sell_intel_map[y_id], est_buys.keys()):
+                        v_xy_days = Fraction(t_xy, tpd) * proj_ratio if proj_ratio > 0 else Fraction(0)
+                        if _has_urgent_band_at_dest(
+                            sell_intel_map[y_id], est_buys.keys(), voyage_days=v_xy_days
+                        ):
                             rank_f *= mult_f
                     scored_repo.append((-rank_f, tot_t, x_id, t_hx, y_id, t_xy))
             if not scored_repo:
@@ -3384,6 +3555,7 @@ class TrampTraderAI:
                 leftover_goods=None,
                 config=self._config,
                 port_min_stay_ticks=stay,
+                ticks_per_day=tpd,
             )
             if count_qr_in_exact:
                 self._quick_reject_skips += plan_xy.quick_rejects
@@ -3400,9 +3572,11 @@ class TrampTraderAI:
                 and y_id == home_id
                 and self._config.home_port_return_priority_multiplier > 1
             ):
+                v_xy_days = Fraction(t_xy, tpd) * proj_ratio if proj_ratio > 0 else Fraction(0)
                 if _has_urgent_band_at_dest(
                     sell_intel_map[y_id],
                     (g for g, _ in plan_xy.buy_quantities),
+                    voyage_days=v_xy_days,
                 ):
                     rank_score *= self._config.home_port_return_priority_multiplier
             cand_key = (
@@ -3492,6 +3666,9 @@ class TrampTraderAI:
                 default_good_cargo_space=world.config.default_good_cargo_space,
             )
             stats.goods_bought_qty_raw += buy_qty.raw
+            stats.goods_bought_qty_raw_by_good[gid] = (
+                stats.goods_bought_qty_raw_by_good.get(gid, 0) + buy_qty.raw
+            )
             stats.goods_bought_space += buy_qty.to_fraction() * unit_sp
             bought_any = True
 
@@ -3570,6 +3747,7 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     port_min_stay_ticks=self._score_stay_ticks(world),
+                    ticks_per_day=world.config.ticks_per_day,
                 )
                 if piggyback_plan.qualifies and self._execute_outbound_plan(
                     world=world,
@@ -3613,6 +3791,9 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
         stay = self._score_stay_ticks(world)
+        tpd = world.config.ticks_per_day
+        proj_ratio = self._config.voyage_consumption_projection_ratio
+        proj_ratio_f = float(proj_ratio)
         qty_scale = world.config.qty_scale
         money_scale = world.config.money_scale
 
@@ -3651,6 +3832,7 @@ class TrampTraderAI:
             except RouteNotFoundError:
                 t_bh = None
 
+            v_hb_f = (t_hb / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
             est_out, qr1, _, _ = _fast_screen_route_float_detail(
                 origin_intel=raw_intel[home_id],
                 dest_intel=sell_intel[dest_id],
@@ -3661,13 +3843,21 @@ class TrampTraderAI:
                 default_space_float=def_sp_f,
                 leftover_goods=leftovers,
                 config=self._config,
+                voyage_days_float=v_hb_f,
             )
             self._quick_reject_skips += qr1
             out_ok = est_out > 0.0
 
             est_ret = 0.0
             ret_alloc: dict[str, float] = {}
+            ret_proj_t = 0
             if t_bh is not None:
+                ret_proj_t = t_hb + stay + t_bh
+                v_ret_f = (
+                    (ret_proj_t / float(tpd)) * proj_ratio_f
+                    if proj_ratio_f > 0.0
+                    else 0.0
+                )
                 est_ret, qr2, ret_alloc, _ = _fast_screen_route_float_detail(
                     origin_intel=future_buy_intel[dest_id],
                     dest_intel=sell_intel[home_id],
@@ -3678,15 +3868,23 @@ class TrampTraderAI:
                     default_space_float=def_sp_f,
                     leftover_goods=None,
                     config=self._config,
+                    voyage_days_float=v_ret_f,
                 )
                 self._quick_reject_skips += qr2
             ret_ok = t_bh is not None and est_ret > 0.0 and (out_ok or is_hold_empty)
 
             if ret_ok and t_bh is not None:
+                ret_v_days = (
+                    Fraction(ret_proj_t, tpd) * proj_ratio
+                    if proj_ratio > 0
+                    else Fraction(0)
+                )
                 ret_mult = (
                     mult_f
                     if mult_f > 1.0
-                    and _has_urgent_band_at_dest(sell_intel[home_id], ret_alloc.keys())
+                    and _has_urgent_band_at_dest(
+                        sell_intel[home_id], ret_alloc.keys(), voyage_days=ret_v_days
+                    )
                     else 1.0
                 )
                 denom = float(t_hb + stay + t_bh + stay)
@@ -3723,11 +3921,14 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 port_min_stay_ticks=stay,
+                ticks_per_day=tpd,
             )
 
             ret_plan: PlannedTradeRoute | None = None
             sell_h_after = sell_intel[home_id]
+            ret_proj_t_exact = 0
             if t_bh is not None and (out_plan.qualifies or is_hold_empty):
+                ret_proj_t_exact = t_hb + stay + t_bh
                 if out_plan.qualifies:
                     h_deltas = {g: -q.raw for g, q in out_plan.buy_quantities}
                     sell_h_after = _clone_intel_with_stock_deltas(
@@ -3781,6 +3982,8 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     port_min_stay_ticks=stay,
+                    ticks_per_day=tpd,
+                    projection_ticks=ret_proj_t_exact,
                 )
 
             rank_score: Fraction
@@ -3790,10 +3993,17 @@ class TrampTraderAI:
 
             if out_plan.qualifies and ret_plan is not None and ret_plan.qualifies and t_bh is not None:
                 ret_goods = tuple(g for g, _ in ret_plan.buy_quantities)
+                ret_v_days_exact = (
+                    Fraction(ret_proj_t_exact, tpd) * proj_ratio
+                    if proj_ratio > 0
+                    else Fraction(0)
+                )
                 mult = (
                     self._config.home_port_return_priority_multiplier
                     if self._config.home_port_return_priority_multiplier > 1
-                    and _has_urgent_band_at_dest(sell_h_after, ret_goods)
+                    and _has_urgent_band_at_dest(
+                        sell_h_after, ret_goods, voyage_days=ret_v_days_exact
+                    )
                     else Fraction(1)
                 )
                 rt_ticks = t_hb + stay + t_bh + stay
@@ -3817,10 +4027,17 @@ class TrampTraderAI:
                 and t_bh is not None
             ):
                 ret_goods = tuple(g for g, _ in ret_plan.buy_quantities)
+                ret_v_days_exact = (
+                    Fraction(ret_proj_t_exact, tpd) * proj_ratio
+                    if proj_ratio > 0
+                    else Fraction(0)
+                )
                 mult = (
                     self._config.home_port_return_priority_multiplier
                     if self._config.home_port_return_priority_multiplier > 1
-                    and _has_urgent_band_at_dest(sell_h_after, ret_goods)
+                    and _has_urgent_band_at_dest(
+                        sell_h_after, ret_goods, voyage_days=ret_v_days_exact
+                    )
                     else Fraction(1)
                 )
                 rt_ticks = t_hb + stay + t_bh + stay
@@ -3891,6 +4108,8 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
         stay = self._score_stay_ticks(world)
+        tpd = world.config.ticks_per_day
+        proj_ratio_f = float(self._config.voyage_consumption_projection_ratio)
         qty_scale = world.config.qty_scale
         money_scale = world.config.money_scale
 
@@ -3923,6 +4142,7 @@ class TrampTraderAI:
                 fleet.speed_cells_per_tick,
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            v_ax_f = (t_ax / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
             est_ax, qr1, _, _ = _fast_screen_route_float_detail(
                 origin_intel=raw_intel[port_id],
                 dest_intel=sell_intel[x_id],
@@ -3933,11 +4153,17 @@ class TrampTraderAI:
                 default_space_float=def_sp_f,
                 leftover_goods=leftovers,
                 config=self._config,
+                voyage_days_float=v_ax_f,
             )
             self._quick_reject_skips += qr1
             ax_ok = est_ax > 0.0
             if not ax_ok and not is_hold_empty:
                 continue
+            v_xh_f = (
+                ((t_ax + stay + t_xh) / float(tpd)) * proj_ratio_f
+                if proj_ratio_f > 0.0
+                else 0.0
+            )
             est_xh, qr2, _, _ = _fast_screen_route_float_detail(
                 origin_intel=future_buy_intel[x_id],
                 dest_intel=sell_intel[home_id],
@@ -3948,6 +4174,7 @@ class TrampTraderAI:
                 default_space_float=def_sp_f,
                 leftover_goods=None,
                 config=self._config,
+                voyage_days_float=v_xh_f,
             )
             self._quick_reject_skips += qr2
             if est_xh > 0.0:
@@ -3978,6 +4205,7 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 port_min_stay_ticks=stay,
+                ticks_per_day=tpd,
             )
             if not plan_ax.qualifies and not is_hold_empty:
                 continue
@@ -4028,6 +4256,8 @@ class TrampTraderAI:
                 leftover_goods=None,
                 config=self._config,
                 port_min_stay_ticks=stay,
+                ticks_per_day=tpd,
+                projection_ticks=t_ax + stay + t_xh,
             )
             if not plan_xh.qualifies:
                 continue
@@ -4169,6 +4399,7 @@ class TrampTraderAI:
                         leftover_goods=self._leftover_snapshot(fleet),
                         config=self._config,
                         port_min_stay_ticks=stay,
+                        ticks_per_day=world.config.ticks_per_day,
                     )
                     if home_plan.qualifies and self._execute_outbound_plan(
                         world=world,

@@ -3840,7 +3840,141 @@ def test_trader_buy_order_no_cross_fleet_reservation_and_graceful_fallback() -> 
     assert ledger.verify_conservation().imbalance.raw == 0
 
 
+def _build_projection_test_world(
+    *,
+    projection_ratio: Fraction,
+    dest_workshops: tuple[tuple[str, str, int], ...] = (),
+) -> tuple[MultiCityWorld, TrampTraderAI, AccountId, Ledger]:
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_b", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_a", "port_b", Fraction(168, 1)),
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    trader = AccountId(AccountType.TRADER, "trader_1")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(trader, Money.from_whole(50000, TEST_MONEY_SCALE))
+
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 1))})
+    cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(10, 1)},
+    )
+    cities = {
+        "port_a": _build_city(
+            city_id="port_a",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset({"grain"}),
+            initial_stocks_whole={"grain": 240},
+            poor_pop=10,
+            workshops=(("ws_a_grain", "grain", 20),),
+        ),
+        "port_b": _build_city(
+            city_id="port_b",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 150},
+            poor_pop=10,
+            workshops=dest_workshops,
+        ),
+    }
+    ship_spec = ShipTypeSpec(
+        ship_type_id="junk",
+        speed_cells_per_tick=Fraction(1, 1),
+        cargo_capacity=Fraction(100, 1),
+        crew_wage_per_day=Fraction(1, 1),
+    )
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    fleets.create_fleet(
+        "f_proj",
+        owner_account=trader,
+        port_id="port_a",
+        ships=(Ship("s1", ship_spec),),
+        sea_chart=chart,
+    )
+    ai = TrampTraderAI(
+        config=TraderAIConfig(
+            min_dispatch_profit=Fraction(1, 1),
+            min_dispatch_roi=Fraction(1, 100),
+            idle_recheck_ticks=6,
+            hop_discount_step=Fraction(5, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=2,
+            max_cargo_hold_ticks=336,
+            voyage_consumption_projection_ratio=projection_ratio,
+        )
+    )
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+    return world, ai, trader, ledger
 
 
+def test_voyage_consumption_projection_enables_earlier_shipment_and_larger_load() -> None:
+    """關閉到港淨耗預估時 7 天長途不划算按兵不動；開啟後依實質在途淨消耗提前大批量出航。"""
+    world_off, ai_off, _, _ = _build_projection_test_world(
+        projection_ratio=Fraction(0, 1)
+    )
+    world_off.advance_tick()
+    fl_off = world_off.fleet_registry.get_fleet("f_proj")
+    assert fl_off.status is FleetStatus.DOCKED
+    assert ai_off.telemetry.trade_dispatches == 0
+
+    world_on, ai_on, _, ledger_on = _build_projection_test_world(
+        projection_ratio=Fraction(1, 1)
+    )
+    world_on.advance_tick()
+    fl_on = world_on.fleet_registry.get_fleet("f_proj")
+    assert fl_on.status is FleetStatus.SAILING
+    assert fl_on.cargo_hold.quantity_of("grain").raw > 0
+    assert ai_on.telemetry.trade_dispatches == 1
+    assert ledger_on.verify_conservation().imbalance.raw == 0
 
 
+def test_voyage_consumption_projection_respects_local_production_zero_net_drawdown() -> None:
+    """目的港本地未封存工坊日產能 >= 日消耗時淨消耗歸零，即使開啟預估亦不會憑空扣減或錯運產地。"""
+    world, ai, _, _ = _build_projection_test_world(
+        projection_ratio=Fraction(1, 1),
+        dest_workshops=(("ws_b_grain", "grain", 12),),
+    )
+    rt = RealtimeMarketIntelProvider()
+    intel_b = rt.get_city_intel(
+        world, "port_b", observer_port_id="port_a", current_tick=0
+    )
+    assert intel_b.local_production_of("grain") == Fraction(12, 1)
+    assert intel_b.true_consumption_of("grain") == Fraction(10, 1)
+    assert intel_b.net_daily_drawdown_of("grain") == Fraction(0, 1)
+
+    world.advance_tick()
+    fl = world.fleet_registry.get_fleet("f_proj")
+    assert fl.status is FleetStatus.DOCKED
+    assert ai.telemetry.trade_dispatches == 0
+
+
+def test_fleet_telemetry_records_goods_bought_qty_raw_by_good_matching_total() -> None:
+    """驗證船隊遙測分貨裝船量加總與總買入量及在艙數量完全一致。"""
+    world, ai, _, _ = _build_projection_test_world(projection_ratio=Fraction(1, 1))
+    world.advance_tick()
+    fl = world.fleet_registry.get_fleet("f_proj")
+    snap = ai.fleet_telemetry_snapshot()["f_proj"]
+    assert snap.trade_dispatches == 1
+    assert snap.goods_bought_qty_raw > 0
+    assert sum(snap.goods_bought_qty_raw_by_good.values()) == snap.goods_bought_qty_raw
+    assert snap.goods_bought_qty_raw_by_good["grain"] == snap.goods_bought_qty_raw
+    assert fl.cargo_hold.quantity_of("grain").raw == snap.goods_bought_qty_raw

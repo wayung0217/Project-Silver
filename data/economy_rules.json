@@ -56,7 +56,7 @@
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
-    "daily_unemployed_demote_ratio": "0.15",
+    "daily_unemployed_demote_ratio": "0",
     "migration_speed_per_point": "0.20",
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
@@ -65,7 +65,7 @@
     "mothballed_poor_floor_weight": "0.25"
   },
   "trader_ai": {
-    "allow_negative_buy": false,
+    "allow_negative_buy": true,
     "min_dispatch_profit": "10",
     "min_dispatch_roi": "0.02",
     "idle_recheck_ticks": 6,
@@ -86,13 +86,14 @@
     "home_port_max_away_hops": 2,
     "allow_reposition_piggyback_cargo": true,
     "empty_reposition_vs_local_min_ratio": "1.35",
-    "reposition_origin_reservation_ratio": "0.85"
+    "reposition_origin_reservation_ratio": "0.85",
+    "voyage_consumption_projection_ratio": "1.0"
   },
   "workshop_standards": {
     "max_workers_by_tier": {
       "1": 30,
-      "2": 15,
-      "3": 10
+      "2": 30,
+      "3": 30
     }
   },
   "shipping": {
@@ -336,16 +337,16 @@
       "source": "docs/design/economy_v8.md §6"
     },
     "population_flow": {
-      "purpose": "升級上限、失業降級比、遷入與離城速度、貧民保底比例，以及已封存城市一級工坊在貧民保底中之城鎮留守權重 mothballed_poor_floor_weight（防極端全封變 0 人死城）",
+      "purpose": "升級上限、失業降級比（L3B v4 診斷暫關 daily_unemployed_demote_ratio=0，保留滿意度低離城與富人降級）、遷入與離城速度、貧民保底比例及封存權重",
       "unit": "比率 / 人 / 天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、F6 關閉透支、停泊計分與母港往返／順路載貨／安全倍率／產地避撞／防扎堆",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、透支開關（L3B v4 診斷暫開 allow_negative_buy=true 觀測純運力）、停泊計分與到港淨消耗預估",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3A-3／L3A-4 修訂擬納入 economy_v9.md）"
+      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3B v4 修訂納入 economy_v9.md）"
     },
     "trader_ai.include_port_stay_in_score": {
       "purpose": "評估每小時預期淨利時是否將靠港裝卸停泊時間計入分母",
@@ -401,11 +402,17 @@
       "status": "待定",
       "source": "L3A-4 修訂（擬納入 economy_v9.md §7.3）"
     },
+    "trader_ai.voyage_consumption_projection_ratio": {
+      "purpose": "決策估價時對目的港扣除『航程天數 × (真消耗 − 本地產出) × 此比例』之到港剩餘庫存預估係數（全 18 貨通用純商業邏輯，[0, 1]）",
+      "unit": "比率（無因次，[0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §7.3（L3B v4 新增）"
+    },
     "workshop_standards.max_workers_by_tier": {
-      "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限",
+      "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限（L3B v4 統一 30 人）",
       "unit": "人 / 棟",
       "status": "待定",
-      "source": "L3A-3 標準化小工坊設計（使用者已拍板方向）"
+      "source": "docs/design/economy_v9.md §2, §8.5（L3B v4 使用者拍板）"
     },
     "city_expansion.enabled": {
       "purpose": "是否啟用 D1 城市自動擴建、工坊封存與免費重啟決策引擎",

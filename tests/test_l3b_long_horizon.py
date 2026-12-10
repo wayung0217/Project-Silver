@@ -52,6 +52,9 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         reports.append(rep)
         assert rep["seed"] == seed
         assert rep["days"] == 5
+        assert rep["total_traders"] == 22
+        assert rep["total_fleets"] == 66
+        assert rep["trader_allow_negative_buy"] is True
         assert rep["milestone_days"] == [2, 5]
         assert rep["all_red_lines_passed"] is True
         assert rep["ms_per_day"] >= 0.0
@@ -63,6 +66,7 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert f"Seed `{seed}`" in md
         assert "PASS" in md
         assert "運行時間與 D1 模組計算負擔檢查點" in md
+        assert "海運運力專項分析" in md
 
         milestones = rep["milestones"]
         assert isinstance(milestones, list)
@@ -85,8 +89,8 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["max_daily_money_imbalance_raw"] == 0
             assert rl["max_daily_goods_imbalance_raw"] == 0
             assert rl["full_replay_money_imbalance_raw"] == 0
-            assert rl["initial_total_crew"] == 396
-            assert rl["current_total_crew"] == 396
+            assert rl["initial_total_crew"] == 924
+            assert rl["current_total_crew"] == 924
             assert rl["crew_mismatch_count"] == 0
             assert rl["zombie_fleets_count"] == 0
             assert rl["zombie_fleets_details"] == []
@@ -103,6 +107,9 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert "workshops_stopped_zero" in sample_city
             assert len(m["goods"]) == 18
             assert len(m["traders"]["records"]) == 22
+            sc = m["shipping_capacity"]
+            assert sc["fleet_count"] == 66
+            assert "rice_logistics" in sc
 
         out_json = tmp_path / f"l3b_seed_{seed}.json"
         out_json.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
@@ -119,9 +126,12 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
     assert summary["milestone_days"] == [2, 5]
     assert summary["acceptance_criteria"]["red_lines_zero_regression"] is True
     assert "d1_performance" in summary
+    assert "shipping_capacity" in summary
+    assert len(summary["shipping_capacity"]["by_milestone"]) == 2
     assert len(summary["d1_performance"]["by_milestone"]) == 2
     assert "紅線零退化檢核矩陣" in summary_md
     assert "運行時間與 D1 模組計算負擔檢查點" in summary_md
+    assert "七、海運運力專項分析" in summary_md
     assert "Seeds: `[42, 101]`" in summary_md
     assert "第 2 天" in summary_md
     assert "第 5 天" in summary_md

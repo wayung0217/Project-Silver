@@ -385,6 +385,7 @@ class EconomyRulesData:
     trader_allow_reposition_piggyback_cargo: bool
     trader_empty_reposition_vs_local_min_ratio: Fraction
     trader_reposition_origin_reservation_ratio: Fraction
+    trader_voyage_consumption_projection_ratio: Fraction
     city_expansion: CityExpansionRulesData
     standard_workshop_max_workers_by_tier: Mapping[int, int]
     default_good_cargo_space: Fraction
@@ -1139,6 +1140,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("reposition_origin_reservation_ratio"),
             field_name="trader_ai.reposition_origin_reservation_ratio",
         ),
+        trader_voyage_consumption_projection_ratio=parse_exact_fraction(
+            trader.get("voyage_consumption_projection_ratio"),
+            field_name="trader_ai.voyage_consumption_projection_ratio",
+        ),
         city_expansion=ce_rules,
         standard_workshop_max_workers_by_tier=ws_max_by_tier,
         default_good_cargo_space=parse_exact_fraction(
@@ -1802,6 +1807,8 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.trader_empty_reposition_vs_local_min_ratio 須 >= 1")
     if not (0 <= rules.trader_reposition_origin_reservation_ratio <= 1):
         add_issue("rules.trader_reposition_origin_reservation_ratio 須介於 [0, 1]")
+    if not (0 <= rules.trader_voyage_consumption_projection_ratio <= 1):
+        add_issue("rules.trader_voyage_consumption_projection_ratio 須介於 [0, 1]")
     for tier in VALID_TIERS:
         if tier not in rules.standard_workshop_max_workers_by_tier:
             add_issue(f"rules.standard_workshop_max_workers_by_tier 缺少層級 {tier}")
@@ -2867,6 +2874,9 @@ def build_world_from_data(
         ),
         reposition_origin_reservation_ratio=(
             rules.trader_reposition_origin_reservation_ratio
+        ),
+        voyage_consumption_projection_ratio=(
+            rules.trader_voyage_consumption_projection_ratio
         ),
     )
     trader_ai = TrampTraderAI(config=trader_ai_cfg)

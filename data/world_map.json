@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "status": "L3A-3 初版平衡",
+  "status": "L3B v4 平衡測試版（全工坊 30 人、22 商 66 船、開局庫存對齊 Band 2）",
   "description": "《白銀世紀》東亞・南海 16 座港口、6 個海上要衝、12 政權（含香港 0% 自由港）與初始散商船隊",
   "governments": [
     {
@@ -534,34 +534,34 @@
           "workshop_id": "ws_nagasaki_meat_1",
           "recipe_id": "ws_meat",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_lacquerware_1",
           "recipe_id": "ws_lacquerware",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
         "rice": 58,
-        "salt": 136,
+        "salt": 92,
         "tea": 13,
         "sugar": 13,
         "timber": 5,
-        "bricks": 7,
+        "bricks": 12,
         "ore": 110,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 33,
-        "meat": 44,
+        "meat": 30,
         "liquor": 14,
-        "tools": 8,
-        "cloth": 10,
+        "tools": 13,
+        "cloth": 16,
         "tung_oil": 43,
         "porcelain": 7,
         "silk": 7,
-        "lacquerware": 28
+        "lacquerware": 21
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -607,13 +607,13 @@
           "workshop_id": "ws_sakai_tools_1",
           "recipe_id": "ws_tools",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_sakai_liquor_1",
           "recipe_id": "ws_liquor",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -628,13 +628,13 @@
         "raw_silk": 0,
         "spices": 4,
         "meat": 13,
-        "liquor": 44,
-        "tools": 44,
+        "liquor": 30,
+        "tools": 30,
         "cloth": 14,
         "tung_oil": 0,
-        "porcelain": 4,
-        "silk": 4,
-        "lacquerware": 4
+        "porcelain": 6,
+        "silk": 6,
+        "lacquerware": 6
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -715,7 +715,7 @@
           "workshop_id": "ws_busan_cloth_1",
           "recipe_id": "ws_cloth",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -726,17 +726,17 @@
         "timber": 70,
         "bricks": 12,
         "ore": 0,
-        "hemp": 173,
+        "hemp": 165,
         "raw_silk": 0,
         "spices": 3,
         "meat": 8,
         "liquor": 7,
-        "tools": 5,
-        "cloth": 44,
+        "tools": 8,
+        "cloth": 30,
         "tung_oil": 0,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-5 幼苗平衡重分配）"
     },
@@ -786,7 +786,7 @@
       "initial_stocks": {
         "rice": 31,
         "salt": 88,
-        "tea": 6,
+        "tea": 9,
         "sugar": 55,
         "timber": 3,
         "bricks": 4,
@@ -795,13 +795,13 @@
         "raw_silk": 0,
         "spices": 2,
         "meat": 3,
-        "liquor": 2,
+        "liquor": 3,
         "tools": 2,
         "cloth": 2,
         "tung_oil": 0,
-        "porcelain": 2,
-        "silk": 2,
-        "lacquerware": 2
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -859,7 +859,7 @@
           "workshop_id": "ws_ningbo_cloth_1",
           "recipe_id": "ws_cloth",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -873,14 +873,14 @@
         "hemp": 173,
         "raw_silk": 35,
         "spices": 4,
-        "meat": 8,
-        "liquor": 7,
-        "tools": 5,
-        "cloth": 44,
+        "meat": 13,
+        "liquor": 12,
+        "tools": 9,
+        "cloth": 30,
         "tung_oil": 0,
-        "porcelain": 4,
-        "silk": 4,
-        "lacquerware": 4
+        "porcelain": 6,
+        "silk": 6,
+        "lacquerware": 6
       },
       "status": "待定（L3A-5 幼苗平衡重分配）"
     },
@@ -949,13 +949,13 @@
           "workshop_id": "ws_fuzhou_cloth_1",
           "recipe_id": "ws_cloth",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_fuzhou_tung_oil_1",
           "recipe_id": "ws_tung_oil",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -963,20 +963,20 @@
         "salt": 31,
         "tea": 55,
         "sugar": 18,
-        "timber": 182,
-        "bricks": 9,
+        "timber": 141,
+        "bricks": 15,
         "ore": 0,
-        "hemp": 173,
+        "hemp": 110,
         "raw_silk": 0,
         "spices": 3,
         "meat": 12,
-        "liquor": 10,
+        "liquor": 15,
         "tools": 8,
-        "cloth": 44,
-        "tung_oil": 44,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "cloth": 30,
+        "tung_oil": 30,
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1033,20 +1033,20 @@
           "workshop_id": "ws_yuegang_liquor_1",
           "recipe_id": "ws_liquor",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_yuegang_porcelain_1",
           "recipe_id": "ws_porcelain",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
         "rice": 140,
         "salt": 20,
-        "tea": 12,
-        "sugar": 67,
+        "tea": 18,
+        "sugar": 55,
         "timber": 91,
         "bricks": 48,
         "ore": 0,
@@ -1054,11 +1054,11 @@
         "raw_silk": 35,
         "spices": 5,
         "meat": 12,
-        "liquor": 44,
+        "liquor": 30,
         "tools": 51,
-        "cloth": 9,
+        "cloth": 14,
         "tung_oil": 0,
-        "porcelain": 28,
+        "porcelain": 21,
         "silk": 6,
         "lacquerware": 6
       },
@@ -1106,31 +1106,31 @@
           "workshop_id": "ws_guangzhou_tools_1",
           "recipe_id": "ws_tools",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_guangzhou_cloth_1",
           "recipe_id": "ws_cloth",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_guangzhou_silk_1",
           "recipe_id": "ws_silk",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_guangzhou_silk_2",
           "recipe_id": "ws_silk",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_guangzhou_porcelain_1",
           "recipe_id": "ws_porcelain",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1142,15 +1142,15 @@
         "bricks": 9,
         "ore": 134,
         "hemp": 135,
-        "raw_silk": 167,
+        "raw_silk": 59,
         "spices": 11,
         "meat": 28,
         "liquor": 23,
-        "tools": 79,
-        "cloth": 140,
+        "tools": 51,
+        "cloth": 78,
         "tung_oil": 0,
-        "porcelain": 28,
-        "silk": 56,
+        "porcelain": 22,
+        "silk": 42,
         "lacquerware": 12
       },
       "status": "待定（L3A-5 幼苗平衡重分配）"
@@ -1202,27 +1202,27 @@
           "workshop_id": "ws_hongkong_meat_1",
           "recipe_id": "ws_meat",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
         "rice": 41,
-        "salt": 128,
+        "salt": 88,
         "tea": 9,
         "sugar": 9,
         "timber": 4,
-        "bricks": 5,
+        "bricks": 8,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 22,
-        "meat": 44,
-        "liquor": 8,
-        "tools": 6,
+        "meat": 30,
+        "liquor": 12,
+        "tools": 9,
         "cloth": 8,
         "tung_oil": 0,
-        "porcelain": 4,
-        "silk": 4,
+        "porcelain": 6,
+        "silk": 6,
         "lacquerware": 6
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
@@ -1301,19 +1301,19 @@
         "tea": 17,
         "sugar": 55,
         "timber": 70,
-        "bricks": 9,
+        "bricks": 14,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 3,
         "meat": 5,
-        "liquor": 3,
+        "liquor": 5,
         "tools": 3,
         "cloth": 3,
         "tung_oil": 0,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1388,7 +1388,7 @@
           "workshop_id": "ws_manila_meat_1",
           "recipe_id": "ws_meat",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1397,19 +1397,19 @@
         "tea": 19,
         "sugar": 55,
         "timber": 7,
-        "bricks": 10,
+        "bricks": 16,
         "ore": 110,
         "hemp": 165,
         "raw_silk": 0,
         "spices": 4,
-        "meat": 44,
-        "liquor": 8,
-        "tools": 6,
+        "meat": 30,
+        "liquor": 12,
+        "tools": 9,
         "cloth": 8,
         "tung_oil": 0,
-        "porcelain": 4,
-        "silk": 4,
-        "lacquerware": 4
+        "porcelain": 6,
+        "silk": 6,
+        "lacquerware": 6
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1465,7 +1465,7 @@
           "workshop_id": "ws_brunei_tung_oil_1",
           "recipe_id": "ws_tung_oil",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1473,20 +1473,20 @@
         "salt": 88,
         "tea": 11,
         "sugar": 11,
-        "timber": 178,
-        "bricks": 6,
+        "timber": 94,
+        "bricks": 9,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 22,
         "meat": 7,
         "liquor": 6,
-        "tools": 4,
+        "tools": 7,
         "cloth": 6,
-        "tung_oil": 44,
-        "porcelain": 2,
-        "silk": 2,
-        "lacquerware": 2
+        "tung_oil": 30,
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1564,13 +1564,13 @@
         "raw_silk": 0,
         "spices": 22,
         "meat": 4,
-        "liquor": 3,
+        "liquor": 5,
         "tools": 3,
         "cloth": 3,
         "tung_oil": 0,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-5 幼苗平衡重分配）"
     },
@@ -1664,7 +1664,7 @@
           "workshop_id": "ws_ayutthaya_tools_1",
           "recipe_id": "ws_tools",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1674,18 +1674,18 @@
         "sugar": 26,
         "timber": 70,
         "bricks": 48,
-        "ore": 173,
+        "ore": 165,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 3,
         "meat": 8,
         "liquor": 7,
-        "tools": 44,
+        "tools": 30,
         "cloth": 7,
         "tung_oil": 0,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1747,7 +1747,7 @@
           "workshop_id": "ws_melaka_tools_1",
           "recipe_id": "ws_tools",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1756,19 +1756,19 @@
         "tea": 14,
         "sugar": 14,
         "timber": 5,
-        "bricks": 7,
-        "ore": 173,
+        "bricks": 12,
+        "ore": 110,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 22,
         "meat": 8,
         "liquor": 7,
-        "tools": 44,
+        "tools": 30,
         "cloth": 7,
         "tung_oil": 0,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "porcelain": 5,
+        "silk": 5,
+        "lacquerware": 5
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     },
@@ -1825,13 +1825,13 @@
           "workshop_id": "ws_batavia_liquor_1",
           "recipe_id": "ws_liquor",
           "active_workers": 11,
-          "max_workers": 15
+          "max_workers": 30
         },
         {
           "workshop_id": "ws_batavia_lacquerware_1",
           "recipe_id": "ws_lacquerware",
           "active_workers": 7,
-          "max_workers": 10
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1840,19 +1840,19 @@
         "tea": 13,
         "sugar": 110,
         "timber": 5,
-        "bricks": 7,
+        "bricks": 12,
         "ore": 43,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 43,
+        "spices": 24,
         "meat": 13,
-        "liquor": 44,
-        "tools": 8,
-        "cloth": 10,
+        "liquor": 30,
+        "tools": 13,
+        "cloth": 16,
         "tung_oil": 43,
         "porcelain": 7,
         "silk": 7,
-        "lacquerware": 28
+        "lacquerware": 21
       },
       "status": "待定（L3A-3 幼苗成長平衡版開局）"
     }
@@ -1872,9 +1872,31 @@
               "ship_type_id": "large_armed_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_guangzhou_1_aux1",
+          "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_guangzhou_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_guangzhou_1_aux2",
+          "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_guangzhou_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_guangzhou_2",
@@ -1890,9 +1912,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_guangzhou_2_aux1",
+          "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_guangzhou_2_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_guangzhou_2_aux2",
+          "home_port_id": "guangzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_guangzhou_2_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_ningbo_1",
@@ -1908,9 +1952,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_ningbo_1_aux1",
+          "home_port_id": "ningbo",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ningbo_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_ningbo_1_aux2",
+          "home_port_id": "ningbo",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ningbo_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_ningbo_2",
@@ -1926,9 +1992,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_ningbo_2_aux1",
+          "home_port_id": "ningbo",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ningbo_2_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_ningbo_2_aux2",
+          "home_port_id": "ningbo",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ningbo_2_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_ayutthaya_1",
@@ -1944,9 +2032,31 @@
               "ship_type_id": "large_armed_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_ayutthaya_1_aux1",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ayutthaya_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_ayutthaya_1_aux2",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ayutthaya_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_ayutthaya_2",
@@ -1962,9 +2072,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_ayutthaya_2_aux1",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ayutthaya_2_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_ayutthaya_2_aux2",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_ayutthaya_2_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_hongkong_1",
@@ -1980,9 +2112,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_hongkong_1_aux1",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_hongkong_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_hongkong_1_aux2",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_hongkong_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_nagasaki_1",
@@ -1998,9 +2152,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_nagasaki_1_aux1",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_nagasaki_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_nagasaki_1_aux2",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_nagasaki_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_sakai_1",
@@ -2016,9 +2192,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_sakai_1_aux1",
+          "home_port_id": "sakai",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_sakai_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_sakai_1_aux2",
+          "home_port_id": "sakai",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_sakai_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_busan_1",
@@ -2034,9 +2232,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_busan_1_aux1",
+          "home_port_id": "busan",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_busan_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_busan_1_aux2",
+          "home_port_id": "busan",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_busan_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_naha_1",
@@ -2052,9 +2272,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_naha_1_aux1",
+          "home_port_id": "naha",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_naha_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_naha_1_aux2",
+          "home_port_id": "naha",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_naha_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_fuzhou_1",
@@ -2070,9 +2312,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_fuzhou_1_aux1",
+          "home_port_id": "fuzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_fuzhou_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_fuzhou_1_aux2",
+          "home_port_id": "fuzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_fuzhou_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_yuegang_1",
@@ -2088,9 +2352,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_yuegang_1_aux1",
+          "home_port_id": "yuegang",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_yuegang_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_yuegang_1_aux2",
+          "home_port_id": "yuegang",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_yuegang_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_anping_1",
@@ -2106,9 +2392,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_anping_1_aux1",
+          "home_port_id": "anping",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_anping_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_anping_1_aux2",
+          "home_port_id": "anping",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_anping_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_manila_1",
@@ -2124,9 +2432,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_manila_1_aux1",
+          "home_port_id": "manila",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_manila_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_manila_1_aux2",
+          "home_port_id": "manila",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_manila_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_brunei_1",
@@ -2142,9 +2472,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_brunei_1_aux1",
+          "home_port_id": "brunei",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_brunei_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_brunei_1_aux2",
+          "home_port_id": "brunei",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_brunei_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_hoian_1",
@@ -2160,9 +2512,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_hoian_1_aux1",
+          "home_port_id": "hoian",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_hoian_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_hoian_1_aux2",
+          "home_port_id": "hoian",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_hoian_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_melaka_1",
@@ -2178,9 +2552,31 @@
               "ship_type_id": "small_junk"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_melaka_1_aux1",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_melaka_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_melaka_1_aux2",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_melaka_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_batavia_1",
@@ -2196,9 +2592,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_batavia_1_aux1",
+          "home_port_id": "batavia",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_batavia_1_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_batavia_1_aux2",
+          "home_port_id": "batavia",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "ship_batavia_1_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_free_nagasaki",
@@ -2214,9 +2632,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_free_nagasaki_aux1",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_nagasaki_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_free_nagasaki_aux2",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_nagasaki_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_free_manila",
@@ -2232,9 +2672,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_free_manila_aux1",
+          "home_port_id": "manila",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_manila_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_free_manila_aux2",
+          "home_port_id": "manila",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_manila_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     },
     {
       "trader_id": "trader_free_melaka",
@@ -2250,9 +2712,31 @@
               "ship_type_id": "medium_merchant"
             }
           ]
+        },
+        {
+          "fleet_id": "fleet_free_melaka_aux1",
+          "home_port_id": "melaka",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_melaka_aux1",
+              "ship_type_id": "small_junk"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_free_melaka_aux2",
+          "home_port_id": "melaka",
+          "bound_to_home_port": false,
+          "ships": [
+            {
+              "ship_id": "ship_free_melaka_aux2",
+              "ship_type_id": "small_junk"
+            }
+          ]
         }
       ],
-      "status": "待定（L3A-3 幼苗運力校準：19歸屬母港＋3自由散商，起手本金待 180 天驗證）"
+      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
     }
   ]
 }

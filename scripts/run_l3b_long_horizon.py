@@ -163,6 +163,7 @@ def run_long_horizon_seed(
     milestones: tuple[int, ...] = (360, 1080, 1800),
     seed: int = DEFAULT_SEED,
     initial_cash_override: Fraction | None = None,
+    allow_negative_buy_override: bool | None = None,
     actions_run_url: str = "",
 ) -> dict[str, Any]:
     """對單一隨機種子執行長期模擬並於各里程碑天數拍下完整體檢快照。"""
@@ -175,7 +176,7 @@ def run_long_horizon_seed(
     bundle: WorldDataBundle = load_world_data(data_dir)
     built: BuiltWorld = build_world_from_data(
         bundle,
-        trader_allow_negative_buy_override=False,
+        trader_allow_negative_buy_override=allow_negative_buy_override,
         initial_trader_cash_override=initial_cash_override,
         seed_override=seed,
     )
@@ -193,9 +194,25 @@ def run_long_horizon_seed(
     initial_total_crew = sum(initial_crews.values())
 
     city_data_map = bundle.cities_by_id()
+    recipes_by_id = bundle.recipes_by_id()
     city_ids = world.list_city_ids()
     active_goods = tuple(g.good_id for g in bundle.active_goods())
     goods_by_id = bundle.goods_by_id()
+
+    rice_origin_city_ids = tuple(
+        sorted(
+            c.city_id
+            for c in bundle.world_map.cities
+            if any(
+                recipes_by_id[ws.recipe_id].output_good_id == "rice"
+                for ws in c.workshops
+            )
+        )
+    )
+    rice_origin_set = set(rice_origin_city_ids)
+    rice_non_origin_city_ids = tuple(
+        sorted(cid for cid in city_ids if cid not in rice_origin_set)
+    )
 
     initial_cash_raw_by_trader: dict[str, int] = {
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
@@ -239,6 +256,8 @@ def run_long_horizon_seed(
     last_day_demand: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     last_daily_w_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     cum_construction_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    sum_rice_origin_surplus = Fraction(0, 1)
+    sum_rice_non_origin_demand = Fraction(0, 1)
     locked_day_demand: dict[str, dict[str, Fraction]] = {}
 
     # 增量帳本掃描游標與累計容器
@@ -298,6 +317,8 @@ def run_long_horizon_seed(
         day_con: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
         day_wp_num: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
         day_sp_sum: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
+        day_rice_origin_surplus = Fraction(0, 1)
+        day_rice_non_origin_demand = Fraction(0, 1)
 
         for cid, crep in ds.city_reports:
             unmet_goods = {
@@ -313,10 +334,14 @@ def run_long_horizon_seed(
             rice_bands[cid][rice_band] += 1
             salt_bands[cid][salt_band] += 1
 
+            city_rice_prod = Fraction(0, 1)
             for irec in crep.settlement.inventory_conservation:
                 gid = irec.good_id
                 if gid in day_sup:
-                    day_sup[gid] += Fraction(irec.new_output.raw, irec.new_output.scale)
+                    out_f = Fraction(irec.new_output.raw, irec.new_output.scale)
+                    day_sup[gid] += out_f
+                    if gid == "rice":
+                        city_rice_prod = out_f
                     day_con[gid] += Fraction(
                         irec.resident_used.raw + irec.workshop_inputs.raw,
                         irec.resident_used.scale,
@@ -329,8 +354,15 @@ def run_long_horizon_seed(
                 day_dem[gid] += d_qty
                 day_wp_num[gid] += d_qty * px
                 day_sp_sum[gid] += px
+            rice_dem_cid = city_dem.get("rice", Fraction(0, 1))
+            if cid in rice_origin_set:
+                day_rice_origin_surplus += city_rice_prod - rice_dem_cid
+            else:
+                day_rice_non_origin_demand += rice_dem_cid
 
         city_count_frac = Fraction(len(ds.city_reports), 1)
+        sum_rice_origin_surplus += day_rice_origin_surplus
+        sum_rice_non_origin_demand += day_rice_non_origin_demand
         for gid in active_goods:
             sum_supply[gid] += day_sup[gid]
             sum_demand[gid] += day_dem[gid]
@@ -409,7 +441,7 @@ def run_long_horizon_seed(
             {d["fleet_id"] for d in relocating_overdue_details}
         )
 
-        # 商人遙測與逐帳核對
+        # 商人遙測、多船隊彙總與逐帳核對
         fleet_snaps = built.trader_ai.fleet_telemetry_snapshot()
         trader_records: list[dict[str, Any]] = []
         worst_trough_raw = 0
@@ -428,6 +460,43 @@ def run_long_horizon_seed(
         sum_tot_dep = 0
         sum_crowded_dep = 0
         max_other_dest_all = 0
+        sum_all_load_ratio = Fraction(0, 1)
+        sum_trade_load_ratio = Fraction(0, 1)
+        sum_trade_cargo_space = Fraction(0, 1)
+        sum_goods_bought_space = Fraction(0, 1)
+        sum_rice_shipped_raw = 0
+        sum_sailing_ticks_all = 0
+        sum_port_stay_ticks_all = 0
+        sum_idle_ticks_all = 0
+        total_cargo_capacity_all = Fraction(0, 1)
+        total_fleet_count = 0
+
+        ship_type_acc: dict[str, dict[str, Any]] = {
+            st.ship_type_id: {
+                "ship_type_id": st.ship_type_id,
+                "name_zh_tw": st.name_zh_tw,
+                "cargo_capacity_per_ship": round(
+                    float(st.cargo_capacity), QTY_ROUND_DIGITS
+                ),
+                "fleet_count": 0,
+                "cargo_capacity_total": Fraction(0, 1),
+                "standard_crew_total": 0,
+                "total_departures": 0,
+                "trade_dispatches": 0,
+                "empty_reposition_dispatches": 0,
+                "reposition_piggyback_dispatches": 0,
+                "chained_empty_repositions": 0,
+                "sum_all_load_ratio": Fraction(0, 1),
+                "sum_trade_load_ratio": Fraction(0, 1),
+                "sum_trade_cargo_space": Fraction(0, 1),
+                "goods_bought_space": Fraction(0, 1),
+                "rice_bought_raw": 0,
+                "sailing_ticks": 0,
+                "port_stay_ticks": 0,
+                "idle_ticks": 0,
+            }
+            for st in bundle.ship_types
+        }
 
         for tr in bundle.world_map.traders:
             tid = tr.trader_id
@@ -453,83 +522,195 @@ def run_long_horizon_seed(
             profit_wholes.append(net_profit_whole)
 
             fl0 = tr.fleets[0]
-            fid = fl0.fleet_id
-            sh0 = fl0.ships[0]
-            ship_spec = built.ship_types[sh0.ship_type_id]
-            snap = fleet_snaps[fid]
+            tr_fleet_ids: list[str] = []
+            tr_ship_type_ids: list[str] = []
+            tr_fleet_cap = Fraction(0, 1)
+            tr_crew_total = 0
+            tr_s_ticks = 0
+            tr_p_ticks = 0
+            tr_i_ticks = 0
+            tr_tot_dep = 0
+            tr_trade_dep = 0
+            tr_empty_rep = 0
+            tr_piggyback = 0
+            tr_chained_empty = 0
+            tr_sl_local = 0
+            tr_sl_reloc = 0
+            tr_bo_deliv = 0
+            tr_bo_qty_raw = 0
+            tr_home_arr = 0
+            tr_crowded_dep = 0
+            tr_max_other = 0
+            tr_sum_all_ratio = Fraction(0, 1)
+            tr_sum_trd_ratio = Fraction(0, 1)
+            tr_sum_trd_space = Fraction(0, 1)
+            tr_goods_bought_space = Fraction(0, 1)
+            tr_rice_bought_raw = 0
 
-            s_ticks = sailing_ticks_by_fleet[fid]
-            p_ticks = port_stay_ticks_by_fleet[fid]
-            i_ticks = idle_ticks_by_fleet[fid]
-            if (s_ticks + p_ticks + i_ticks) != elapsed_ticks:
-                fleet_time_mismatch_count += 1
+            for tr_fl in tr.fleets:
+                fid = tr_fl.fleet_id
+                sh0 = tr_fl.ships[0]
+                st_id = sh0.ship_type_id
+                fl_cap = sum(
+                    (built.ship_types[sh.ship_type_id].cargo_capacity for sh in tr_fl.ships),
+                    Fraction(0, 1),
+                )
+                fl_crew = sum(
+                    built.ship_types[sh.ship_type_id].standard_crew for sh in tr_fl.ships
+                )
+                snap = fleet_snaps[fid]
 
-            sum_buy_order_deliveries += snap.buy_order_deliveries
-            sum_buy_order_qty_raw += snap.buy_order_delivered_qty_raw
-            sum_trade_dispatches += snap.trade_dispatches
-            sum_piggyback += snap.reposition_piggyback_dispatches
-            sum_empty_rep += snap.empty_reposition_dispatches
-            sum_chained_empty += snap.chained_empty_repositions
-            sum_sl_local += snap.stop_loss_local_liquidations
-            sum_sl_reloc += snap.stop_loss_relocation_dispatches
-            sum_tot_dep += snap.total_departures
-            sum_crowded_dep += snap.departures_with_3plus_en_route
-            max_other_dest_all = max(max_other_dest_all, snap.max_other_fleets_same_dest)
+                s_ticks = sailing_ticks_by_fleet[fid]
+                p_ticks = port_stay_ticks_by_fleet[fid]
+                i_ticks = idle_ticks_by_fleet[fid]
+                if (s_ticks + p_ticks + i_ticks) != elapsed_ticks:
+                    fleet_time_mismatch_count += 1
+
+                rice_raw = snap.goods_bought_qty_raw_by_good.get("rice", 0)
+
+                total_fleet_count += 1
+                total_cargo_capacity_all += fl_cap
+                tr_fleet_ids.append(fid)
+                tr_ship_type_ids.append(st_id)
+                tr_fleet_cap += fl_cap
+                tr_crew_total += fl_crew
+                tr_s_ticks += s_ticks
+                tr_p_ticks += p_ticks
+                tr_i_ticks += i_ticks
+                tr_tot_dep += snap.total_departures
+                tr_trade_dep += snap.trade_dispatches
+                tr_empty_rep += snap.empty_reposition_dispatches
+                tr_piggyback += snap.reposition_piggyback_dispatches
+                tr_chained_empty += snap.chained_empty_repositions
+                tr_sl_local += snap.stop_loss_local_liquidations
+                tr_sl_reloc += snap.stop_loss_relocation_dispatches
+                tr_bo_deliv += snap.buy_order_deliveries
+                tr_bo_qty_raw += snap.buy_order_delivered_qty_raw
+                tr_home_arr += snap.home_arrivals
+                tr_crowded_dep += snap.departures_with_3plus_en_route
+                tr_max_other = max(tr_max_other, snap.max_other_fleets_same_dest)
+                tr_sum_all_ratio += snap.sum_departure_load_ratio
+                tr_sum_trd_ratio += snap.sum_trade_load_ratio
+                tr_sum_trd_space += snap.sum_trade_cargo_space
+                tr_goods_bought_space += snap.goods_bought_space
+                tr_rice_bought_raw += rice_raw
+
+                sum_buy_order_deliveries += snap.buy_order_deliveries
+                sum_buy_order_qty_raw += snap.buy_order_delivered_qty_raw
+                sum_trade_dispatches += snap.trade_dispatches
+                sum_piggyback += snap.reposition_piggyback_dispatches
+                sum_empty_rep += snap.empty_reposition_dispatches
+                sum_chained_empty += snap.chained_empty_repositions
+                sum_sl_local += snap.stop_loss_local_liquidations
+                sum_sl_reloc += snap.stop_loss_relocation_dispatches
+                sum_tot_dep += snap.total_departures
+                sum_crowded_dep += snap.departures_with_3plus_en_route
+                max_other_dest_all = max(
+                    max_other_dest_all, snap.max_other_fleets_same_dest
+                )
+                sum_all_load_ratio += snap.sum_departure_load_ratio
+                sum_trade_load_ratio += snap.sum_trade_load_ratio
+                sum_trade_cargo_space += snap.sum_trade_cargo_space
+                sum_goods_bought_space += snap.goods_bought_space
+                sum_rice_shipped_raw += rice_raw
+                sum_sailing_ticks_all += s_ticks
+                sum_port_stay_ticks_all += p_ticks
+                sum_idle_ticks_all += i_ticks
+
+                st_bucket = ship_type_acc[st_id]
+                st_bucket["fleet_count"] += 1
+                st_bucket["cargo_capacity_total"] += fl_cap
+                st_bucket["standard_crew_total"] += fl_crew
+                st_bucket["total_departures"] += snap.total_departures
+                st_bucket["trade_dispatches"] += snap.trade_dispatches
+                st_bucket["empty_reposition_dispatches"] += (
+                    snap.empty_reposition_dispatches
+                )
+                st_bucket["reposition_piggyback_dispatches"] += (
+                    snap.reposition_piggyback_dispatches
+                )
+                st_bucket["chained_empty_repositions"] += snap.chained_empty_repositions
+                st_bucket["sum_all_load_ratio"] += snap.sum_departure_load_ratio
+                st_bucket["sum_trade_load_ratio"] += snap.sum_trade_load_ratio
+                st_bucket["sum_trade_cargo_space"] += snap.sum_trade_cargo_space
+                st_bucket["goods_bought_space"] += snap.goods_bought_space
+                st_bucket["rice_bought_raw"] += rice_raw
+                st_bucket["sailing_ticks"] += s_ticks
+                st_bucket["port_stay_ticks"] += p_ticks
+                st_bucket["idle_ticks"] += i_ticks
 
             avg_load_pct = (
                 round(
-                    float(snap.sum_departure_load_ratio / snap.total_departures)
-                    * float(PERCENT_MULTIPLIER),
+                    float(tr_sum_all_ratio / tr_tot_dep) * float(PERCENT_MULTIPLIER),
                     PCT_ROUND_DIGITS,
                 )
-                if snap.total_departures > 0
+                if tr_tot_dep > 0
                 else 0.0
             )
             avg_trade_load_pct = (
                 round(
-                    float(snap.sum_trade_load_ratio / snap.trade_dispatches)
-                    * float(PERCENT_MULTIPLIER),
+                    float(tr_sum_trd_ratio / tr_trade_dep) * float(PERCENT_MULTIPLIER),
                     PCT_ROUND_DIGITS,
                 )
-                if snap.trade_dispatches > 0
+                if tr_trade_dep > 0
                 else 0.0
             )
             trader_records.append(
                 {
                     "trader_id": tid,
-                    "fleet_id": fid,
+                    "fleet_id": fl0.fleet_id,
+                    "fleet_count": len(tr.fleets),
+                    "fleet_ids": tr_fleet_ids,
                     "home_port_id": fl0.home_port_id,
                     "bound_to_home_port": fl0.bound_to_home_port,
-                    "ship_type_id": sh0.ship_type_id,
-                    "standard_crew": ship_spec.standard_crew,
+                    "ship_type_id": tr_ship_type_ids[0],
+                    "ship_type_ids": tr_ship_type_ids,
+                    "cargo_capacity_space": round(
+                        float(tr_fleet_cap), QTY_ROUND_DIGITS
+                    ),
+                    "standard_crew": tr_crew_total,
                     "initial_cash_whole": round(init_raw / m_scale, MONEY_ROUND_DIGITS),
                     "min_balance_whole": round(min_raw / m_scale, MONEY_ROUND_DIGITS),
                     "final_balance_whole": round(fin_raw / m_scale, MONEY_ROUND_DIGITS),
                     "net_profit_whole": net_profit_whole,
-                    "goods_buy_spend_whole": round(buy_spend_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
-                    "goods_sell_revenue_whole": round(sell_rev_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
-                    "trade_tax_paid_whole": round(trade_tax_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
-                    "crew_wage_paid_whole": round(crew_wage_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
-                    "pnl_reconciliation_diff_raw": pnl_diff_raw,
-                    "total_departures": snap.total_departures,
-                    "trade_dispatches": snap.trade_dispatches,
-                    "empty_reposition_dispatches": snap.empty_reposition_dispatches,
-                    "reposition_piggyback_dispatches": snap.reposition_piggyback_dispatches,
-                    "chained_empty_repositions": snap.chained_empty_repositions,
-                    "stop_loss_local_liquidations": snap.stop_loss_local_liquidations,
-                    "stop_loss_relocation_dispatches": snap.stop_loss_relocation_dispatches,
-                    "buy_order_deliveries": snap.buy_order_deliveries,
-                    "buy_order_delivered_qty": round(
-                        snap.buy_order_delivered_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    "goods_buy_spend_whole": round(
+                        buy_spend_raw[tid] / m_scale, MONEY_ROUND_DIGITS
                     ),
-                    "home_arrivals": snap.home_arrivals,
+                    "goods_sell_revenue_whole": round(
+                        sell_rev_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "trade_tax_paid_whole": round(
+                        trade_tax_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "crew_wage_paid_whole": round(
+                        crew_wage_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "pnl_reconciliation_diff_raw": pnl_diff_raw,
+                    "total_departures": tr_tot_dep,
+                    "trade_dispatches": tr_trade_dep,
+                    "empty_reposition_dispatches": tr_empty_rep,
+                    "reposition_piggyback_dispatches": tr_piggyback,
+                    "chained_empty_repositions": tr_chained_empty,
+                    "stop_loss_local_liquidations": tr_sl_local,
+                    "stop_loss_relocation_dispatches": tr_sl_reloc,
+                    "buy_order_deliveries": tr_bo_deliv,
+                    "buy_order_delivered_qty": round(
+                        tr_bo_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
+                    "goods_bought_space": round(
+                        float(tr_goods_bought_space), QTY_ROUND_DIGITS
+                    ),
+                    "rice_bought_qty": round(
+                        tr_rice_bought_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
+                    "home_arrivals": tr_home_arr,
                     "avg_load_ratio_pct": avg_load_pct,
                     "avg_trade_load_ratio_pct": avg_trade_load_pct,
-                    "departures_with_3plus_en_route": snap.departures_with_3plus_en_route,
-                    "max_other_fleets_same_dest": snap.max_other_fleets_same_dest,
-                    "sailing_days": round(s_ticks / tpd_float, PCT_ROUND_DIGITS),
-                    "port_stay_days": round(p_ticks / tpd_float, PCT_ROUND_DIGITS),
-                    "idle_days": round(i_ticks / tpd_float, PCT_ROUND_DIGITS),
+                    "departures_with_3plus_en_route": tr_crowded_dep,
+                    "max_other_fleets_same_dest": tr_max_other,
+                    "sailing_days": round(tr_s_ticks / tpd_float, PCT_ROUND_DIGITS),
+                    "port_stay_days": round(tr_p_ticks / tpd_float, PCT_ROUND_DIGITS),
+                    "idle_days": round(tr_i_ticks / tpd_float, PCT_ROUND_DIGITS),
                 }
             )
 
@@ -544,6 +725,10 @@ def run_long_horizon_seed(
         )
         traders_summary = {
             "trader_count": len(trader_records),
+            "total_fleets": total_fleet_count,
+            "total_cargo_capacity_space": round(
+                float(total_cargo_capacity_all), QTY_ROUND_DIGITS
+            ),
             "profitable_count": sum(1 for p in profit_wholes if p > 0.0),
             "min_net_profit_whole": sorted_profits[0] if sorted_profits else 0.0,
             "median_net_profit_whole": _median_sorted(sorted_profits),
@@ -812,6 +997,281 @@ def run_long_horizon_seed(
         avg_comp_wait, max_comp_wait = _avg_and_max(all_completed_waits)
         avg_prog_wait, max_prog_wait = _avg_and_max(all_in_progress_waits)
 
+        # 全船隊 × 各船型 × 米糧跨海運力專項統計
+        rice_cargo_space = goods_by_id["rice"].cargo_space
+        total_produced_space = sum(
+            (sum_supply[gid] * goods_by_id[gid].cargo_space for gid in active_goods),
+            Fraction(0, 1),
+        )
+        avg_daily_produced_space = total_produced_space / days_frac
+        avg_daily_shipped_space = sum_goods_bought_space / days_frac
+        shipped_vs_produced_space_pct = (
+            (sum_goods_bought_space * PERCENT_MULTIPLIER) / total_produced_space
+            if total_produced_space > 0
+            else Fraction(0, 1)
+        )
+        rice_shipped_qty = Fraction(sum_rice_shipped_raw, q_scale)
+        rice_shipped_space = rice_shipped_qty * rice_cargo_space
+        rice_share_of_shipped_pct = (
+            (rice_shipped_space * PERCENT_MULTIPLIER) / sum_goods_bought_space
+            if sum_goods_bought_space > 0
+            else Fraction(0, 1)
+        )
+        avg_daily_rice_shipped = rice_shipped_qty / days_frac
+        avg_daily_rice_origin_surplus = sum_rice_origin_surplus / days_frac
+        avg_daily_rice_non_origin_demand = sum_rice_non_origin_demand / days_frac
+        rice_vs_non_origin_pct = (
+            (rice_shipped_qty * PERCENT_MULTIPLIER) / sum_rice_non_origin_demand
+            if sum_rice_non_origin_demand > 0
+            else Fraction(0, 1)
+        )
+        rice_vs_origin_surplus_pct = (
+            (rice_shipped_qty * PERCENT_MULTIPLIER) / sum_rice_origin_surplus
+            if sum_rice_origin_surplus > 0
+            else Fraction(0, 1)
+        )
+        total_fleet_ticks = total_fleet_count * elapsed_ticks
+
+        by_ship_type_rows: list[dict[str, Any]] = []
+        for st in bundle.ship_types:
+            st_b = ship_type_acc[st.ship_type_id]
+            st_fcount = int(st_b["fleet_count"])
+            if st_fcount == 0:
+                continue
+            st_tot_dep = int(st_b["total_departures"])
+            st_trd_dep = int(st_b["trade_dispatches"])
+            st_emp_dep = int(st_b["empty_reposition_dispatches"])
+            st_s_ticks = int(st_b["sailing_ticks"])
+            st_p_ticks = int(st_b["port_stay_ticks"])
+            st_i_ticks = int(st_b["idle_ticks"])
+            st_fleet_ticks = st_fcount * elapsed_ticks
+            st_rice_qty = Fraction(int(st_b["rice_bought_raw"]), q_scale)
+            st_rice_space = st_rice_qty * rice_cargo_space
+            st_shipped_space = st_b["goods_bought_space"]
+            by_ship_type_rows.append(
+                {
+                    "ship_type_id": st_b["ship_type_id"],
+                    "name_zh_tw": st_b["name_zh_tw"],
+                    "cargo_capacity_per_ship": st_b["cargo_capacity_per_ship"],
+                    "fleet_count": st_fcount,
+                    "cargo_capacity_total": round(
+                        float(st_b["cargo_capacity_total"]), QTY_ROUND_DIGITS
+                    ),
+                    "standard_crew_total": int(st_b["standard_crew_total"]),
+                    "total_departures": st_tot_dep,
+                    "trade_dispatches": st_trd_dep,
+                    "empty_reposition_dispatches": st_emp_dep,
+                    "reposition_piggyback_dispatches": int(
+                        st_b["reposition_piggyback_dispatches"]
+                    ),
+                    "chained_empty_repositions": int(st_b["chained_empty_repositions"]),
+                    "empty_dispatch_ratio_pct": (
+                        round(
+                            (st_emp_dep * float(PERCENT_MULTIPLIER)) / st_tot_dep,
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_tot_dep > 0
+                        else 0.0
+                    ),
+                    "avg_all_load_ratio_pct": (
+                        round(
+                            float(st_b["sum_all_load_ratio"] / st_tot_dep)
+                            * float(PERCENT_MULTIPLIER),
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_tot_dep > 0
+                        else 0.0
+                    ),
+                    "avg_trade_load_ratio_pct": (
+                        round(
+                            float(st_b["sum_trade_load_ratio"] / st_trd_dep)
+                            * float(PERCENT_MULTIPLIER),
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_trd_dep > 0
+                        else 0.0
+                    ),
+                    "avg_trade_cargo_space": (
+                        round(
+                            float(st_b["sum_trade_cargo_space"] / st_trd_dep),
+                            QTY_ROUND_DIGITS,
+                        )
+                        if st_trd_dep > 0
+                        else 0.0
+                    ),
+                    "total_shipped_space": round(
+                        float(st_shipped_space), QTY_ROUND_DIGITS
+                    ),
+                    "avg_daily_shipped_space": round(
+                        float(st_shipped_space / days_frac), QTY_ROUND_DIGITS
+                    ),
+                    "sailing_time_share_pct": (
+                        round(
+                            (st_s_ticks * float(PERCENT_MULTIPLIER)) / st_fleet_ticks,
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_fleet_ticks > 0
+                        else 0.0
+                    ),
+                    "port_stay_time_share_pct": (
+                        round(
+                            (st_p_ticks * float(PERCENT_MULTIPLIER)) / st_fleet_ticks,
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_fleet_ticks > 0
+                        else 0.0
+                    ),
+                    "idle_time_share_pct": (
+                        round(
+                            (st_i_ticks * float(PERCENT_MULTIPLIER)) / st_fleet_ticks,
+                            PCT_ROUND_DIGITS,
+                        )
+                        if st_fleet_ticks > 0
+                        else 0.0
+                    ),
+                    "avg_sailing_days_per_fleet": round(
+                        st_s_ticks / (tpd_float * st_fcount), PCT_ROUND_DIGITS
+                    ),
+                    "avg_idle_days_per_fleet": round(
+                        st_i_ticks / (tpd_float * st_fcount), PCT_ROUND_DIGITS
+                    ),
+                    "rice_shipped_qty": round(float(st_rice_qty), QTY_ROUND_DIGITS),
+                    "rice_shipped_space": round(float(st_rice_space), QTY_ROUND_DIGITS),
+                }
+            )
+
+        shipping_capacity = {
+            "trader_count": len(bundle.world_map.traders),
+            "fleet_count": total_fleet_count,
+            "total_cargo_capacity_space": round(
+                float(total_cargo_capacity_all), QTY_ROUND_DIGITS
+            ),
+            "total_departures": sum_tot_dep,
+            "trade_dispatches": sum_trade_dispatches,
+            "empty_reposition_dispatches": sum_empty_rep,
+            "reposition_piggyback_dispatches": sum_piggyback,
+            "chained_empty_repositions": sum_chained_empty,
+            "empty_dispatch_ratio_pct": (
+                round(
+                    (sum_empty_rep * float(PERCENT_MULTIPLIER)) / sum_tot_dep,
+                    PCT_ROUND_DIGITS,
+                )
+                if sum_tot_dep > 0
+                else 0.0
+            ),
+            "avg_all_load_ratio_pct": (
+                round(
+                    float(sum_all_load_ratio / sum_tot_dep)
+                    * float(PERCENT_MULTIPLIER),
+                    PCT_ROUND_DIGITS,
+                )
+                if sum_tot_dep > 0
+                else 0.0
+            ),
+            "avg_trade_load_ratio_pct": (
+                round(
+                    float(sum_trade_load_ratio / sum_trade_dispatches)
+                    * float(PERCENT_MULTIPLIER),
+                    PCT_ROUND_DIGITS,
+                )
+                if sum_trade_dispatches > 0
+                else 0.0
+            ),
+            "avg_trade_cargo_space": (
+                round(
+                    float(sum_trade_cargo_space / sum_trade_dispatches),
+                    QTY_ROUND_DIGITS,
+                )
+                if sum_trade_dispatches > 0
+                else 0.0
+            ),
+            "total_shipped_space": round(
+                float(sum_goods_bought_space), QTY_ROUND_DIGITS
+            ),
+            "avg_daily_shipped_space": round(
+                float(avg_daily_shipped_space), QTY_ROUND_DIGITS
+            ),
+            "total_produced_space": round(
+                float(total_produced_space), QTY_ROUND_DIGITS
+            ),
+            "avg_daily_produced_space": round(
+                float(avg_daily_produced_space), QTY_ROUND_DIGITS
+            ),
+            "shipped_vs_produced_space_pct": round(
+                float(shipped_vs_produced_space_pct), PCT_ROUND_DIGITS
+            ),
+            "sailing_time_share_pct": (
+                round(
+                    (sum_sailing_ticks_all * float(PERCENT_MULTIPLIER))
+                    / total_fleet_ticks,
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_ticks > 0
+                else 0.0
+            ),
+            "port_stay_time_share_pct": (
+                round(
+                    (sum_port_stay_ticks_all * float(PERCENT_MULTIPLIER))
+                    / total_fleet_ticks,
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_ticks > 0
+                else 0.0
+            ),
+            "idle_time_share_pct": (
+                round(
+                    (sum_idle_ticks_all * float(PERCENT_MULTIPLIER))
+                    / total_fleet_ticks,
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_ticks > 0
+                else 0.0
+            ),
+            "avg_sailing_days_per_fleet": (
+                round(
+                    sum_sailing_ticks_all / (tpd_float * total_fleet_count),
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_count > 0
+                else 0.0
+            ),
+            "avg_idle_days_per_fleet": (
+                round(
+                    sum_idle_ticks_all / (tpd_float * total_fleet_count),
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_count > 0
+                else 0.0
+            ),
+            "by_ship_type": by_ship_type_rows,
+            "rice_logistics": {
+                "rice_shipped_total_qty": round(
+                    float(rice_shipped_qty), QTY_ROUND_DIGITS
+                ),
+                "avg_daily_rice_shipped_qty": round(
+                    float(avg_daily_rice_shipped), QTY_ROUND_DIGITS
+                ),
+                "rice_shipped_total_space": round(
+                    float(rice_shipped_space), QTY_ROUND_DIGITS
+                ),
+                "rice_share_of_shipped_space_pct": round(
+                    float(rice_share_of_shipped_pct), PCT_ROUND_DIGITS
+                ),
+                "avg_daily_rice_origin_surplus": round(
+                    float(avg_daily_rice_origin_surplus), QTY_ROUND_DIGITS
+                ),
+                "avg_daily_rice_non_origin_demand": round(
+                    float(avg_daily_rice_non_origin_demand), QTY_ROUND_DIGITS
+                ),
+                "rice_shipped_vs_non_origin_demand_pct": round(
+                    float(rice_vs_non_origin_pct), PCT_ROUND_DIGITS
+                ),
+                "rice_shipped_vs_origin_surplus_pct": round(
+                    float(rice_vs_origin_surplus_pct), PCT_ROUND_DIGITS
+                ),
+            },
+        }
+
         ms_per_day_now = (
             (elapsed_so_far * float(MS_PER_SECOND)) / float(day_idx)
             if day_idx > 0
@@ -948,6 +1408,7 @@ def run_long_horizon_seed(
                     "summary": traders_summary,
                     "records": trader_records,
                 },
+                "shipping_capacity": shipping_capacity,
             }
         )
         prev_milestone_day = day_idx
@@ -973,6 +1434,15 @@ def run_long_horizon_seed(
     final_peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
     total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    total_cargo_capacity_space = sum(
+        (
+            built.ship_types[sh.ship_type_id].cargo_capacity
+            for tr in bundle.world_map.traders
+            for fl in tr.fleets
+            for sh in fl.ships
+        ),
+        Fraction(0, 1),
+    )
 
     return {
         "schema_version": "1.0",
@@ -984,11 +1454,15 @@ def run_long_horizon_seed(
         "total_cities": len(city_ids),
         "total_waypoints": waypoints,
         "total_governments": len(bundle.world_map.governments),
+        "total_traders": len(bundle.world_map.traders),
         "total_fleets": total_fleets,
+        "total_cargo_capacity_space": round(
+            float(total_cargo_capacity_space), QTY_ROUND_DIGITS
+        ),
         "total_standard_crew": initial_total_crew,
         "city_expansion_enabled": built.city_expansion_config.enabled,
         "city_wallet_gate_enabled": built.city_expansion_config.city_wallet_gate_enabled,
-        "trader_allow_negative_buy": False,
+        "trader_allow_negative_buy": built.ledger.trader_allow_negative_buy,
         "initial_cash_override_whole": (
             float(initial_cash_override) if initial_cash_override is not None else None
         ),
@@ -1027,9 +1501,17 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
     lines: list[str] = [
         f"# 《白銀世紀》L3B 長期實盤體檢報告（Seed `{seed}` / `{days}` 天）",
         "",
-        f"- **隨機種子**：`{seed}`（共用決定 22 支商隊開局錯開順序與 16 城每週 D1 相位）",
+        (
+            f"- **隨機種子**：`{seed}`（共用決定 {report.get('total_traders', 22)} 名散商／"
+            f"{report.get('total_fleets', 66)} 支船隊（總倉容 {report.get('total_cargo_capacity_space', 0):,.0f} 格、"
+            f"標準水手 {report.get('total_standard_crew', 0)} 人）開局錯開順序與 16 城每週 D1 相位）"
+        ),
         f"- **模擬天數／時段**：`{days}` 天（`{report['total_ticks']}` ticks），里程碑：`{report['milestone_days']}`",
-        f"- **D1 開關**：`enabled={report['city_expansion_enabled']}`、`city_wallet_gate_enabled={report['city_wallet_gate_enabled']}`",
+        (
+            f"- **D1 與散商開關**：`enabled={report['city_expansion_enabled']}`、"
+            f"`city_wallet_gate_enabled={report['city_wallet_gate_enabled']}`、"
+            f"`trader_allow_negative_buy={report.get('trader_allow_negative_buy', False)}`"
+        ),
         f"- **執行效能**：總耗時 `{report['elapsed_seconds']}` 秒（`{report['ms_per_tick']}` ms/tick，**`{ms_per_day_top:.2f}` ms/天**），D1 模組純耗時 `{d1_sec_top:.3f}` 秒（`{d1_ms_day_top:.3f}` ms/天，佔 `{d1_pct_top:.1f}%`），尖峰記憶體 `{report['peak_memory_mb']}` MB",
         f"- **紅線總結論**：{'PASS（全里程碑零誤差）' if report['all_red_lines_passed'] else 'FAIL（出現紅線異常）'}",
     ]
@@ -1114,6 +1596,56 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
             f"{gs['min_daily_weighted_price']:.2f}~{gs['max_daily_weighted_price']:.2f} | "
             f"{gs['final_weighted_price']:.2f} | {gs['construction_consumed_total']:,.1f} |"
         )
+
+    sc = final_m.get("shipping_capacity")
+    if isinstance(sc, dict):
+        rl_sc = sc.get("rice_logistics", {})
+        lines.extend(
+            [
+                "",
+                f"## 海運運力專項分析（全船隊 × 各船型 × 米糧跨海覆蓋率，截至第 `{final_m['day']}` 天）",
+                "",
+                (
+                    f"- **船隊總規模**：`{sc['trader_count']}` 名商人・`{sc['fleet_count']}` 支船隊，"
+                    f"靜態總倉容 `{sc['total_cargo_capacity_space']:,.0f}` 格"
+                ),
+                (
+                    f"- **出航與空間利用率**：總出航 `{sc['total_departures']:,}` 次"
+                    f"（載貨 `{sc['trade_dispatches']:,}` / 空船 `{sc['empty_reposition_dispatches']:,}`〔占比 `{sc['empty_dispatch_ratio_pct']:.1f}%`〕/"
+                    f"順路改載 `{sc['reposition_piggyback_dispatches']:,}` / 連環空船 `{sc['chained_empty_repositions']:,}`）；"
+                    f"全出航滿載 `{sc['avg_all_load_ratio_pct']:.1f}%`、載貨趟滿載 `{sc['avg_trade_load_ratio_pct']:.1f}%`（均載 `{sc['avg_trade_cargo_space']:.1f}` 格）"
+                ),
+                (
+                    f"- **全期貨運總量 vs 總產出體積**：累計裝船 `{sc['total_shipped_space']:,.0f}` 格（日均 `{sc['avg_daily_shipped_space']:,.1f}` 格）"
+                    f" vs 全圖工坊產出 `{sc['total_produced_space']:,.0f}` 格（日均 `{sc['avg_daily_produced_space']:,.1f}` 格），"
+                    f"跨海搬運率 **`{sc['shipped_vs_produced_space_pct']:.1f}%`**"
+                ),
+                (
+                    f"- **工時佔比（全船平均）**：航行 `{sc['sailing_time_share_pct']:.1f}%`（均 `{sc['avg_sailing_days_per_fleet']:.1f}` 天）、"
+                    f"停港 `{sc['port_stay_time_share_pct']:.1f}%`、閒置 `{sc['idle_time_share_pct']:.1f}%`（均 `{sc['avg_idle_days_per_fleet']:.1f}` 天）"
+                ),
+                (
+                    f"- **米糧跨海專項**：累計裝運米 `{rl_sc.get('rice_shipped_total_qty', 0):,.0f}` 單位"
+                    f"（日均 `{rl_sc.get('avg_daily_rice_shipped_qty', 0):.1f}` 單位、佔總海運艙位 `{rl_sc.get('rice_share_of_shipped_space_pct', 0):.1f}%`），"
+                    f"對比非米產地日均需求 `{rl_sc.get('avg_daily_rice_non_origin_demand', 0):.1f}` 單位（覆蓋 `{rl_sc.get('rice_shipped_vs_non_origin_demand_pct', 0):.1f}%`）、"
+                    f"對比米產地日均淨餘糧 `{rl_sc.get('avg_daily_rice_origin_surplus', 0):.1f}` 單位（運走餘糧比例 `{rl_sc.get('rice_shipped_vs_origin_surplus_pct', 0):.1f}%`）"
+                ),
+                "",
+                "| 船型 | 船隊數 | 總倉容(格) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 全期載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
+                "|---|---:|---:|---|---:|---:|---|---:|",
+            ]
+        )
+        for st_row in sc.get("by_ship_type", []):
+            lines.append(
+                f"| {st_row['name_zh_tw']} ({st_row['ship_type_id']}) | "
+                f"{st_row['fleet_count']} | {st_row['cargo_capacity_total']:,.0f} | "
+                f"{st_row['total_departures']:,} ({st_row['trade_dispatches']:,}/{st_row['empty_dispatch_ratio_pct']:.1f}%) | "
+                f"{st_row['avg_trade_load_ratio_pct']:.1f}% ({st_row['avg_trade_cargo_space']:.1f}) | "
+                f"{st_row['total_shipped_space']:,.0f} ({st_row['avg_daily_shipped_space']:.1f}/日) | "
+                f"{st_row['sailing_time_share_pct']:.1f}%/{st_row['port_stay_time_share_pct']:.1f}%/{st_row['idle_time_share_pct']:.1f}% | "
+                f"{st_row['rice_shipped_qty']:,.0f} |"
+            )
+
     lines.append("")
     return "\n".join(lines)
 

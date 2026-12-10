@@ -166,6 +166,7 @@ class TraderHealthRecord:
     sailing_days: float
     port_stay_days: float
     idle_days: float
+    fleet_count: int = 1
 
 
 @dataclass(frozen=True)
@@ -600,52 +601,91 @@ def _run_subrun(
         final_wholes.append(fin_whole)
 
         fl0 = tr.fleets[0]
-        fid = fl0.fleet_id
-        sh0 = fl0.ships[0]
-        ship_spec = built.ship_types[sh0.ship_type_id]
-        snap = fleet_snaps[fid]
+        tr_crew_total = 0
+        tr_s_ticks = 0
+        tr_p_ticks = 0
+        tr_i_ticks = 0
+        tr_tot_dep = 0
+        tr_trade_dep = 0
+        tr_empty_rep = 0
+        tr_piggyback = 0
+        tr_chained_empty = 0
+        tr_sl_local = 0
+        tr_sl_reloc = 0
+        tr_home_arr = 0
+        tr_crowded_dep = 0
+        tr_max_other = 0
+        tr_goods_bought_qty_raw = 0
+        tr_goods_bought_space = Fraction(0, 1)
+        tr_goods_sold_qty_raw = 0
+        tr_sum_all_ratio = Fraction(0, 1)
+        tr_sum_trd_ratio = Fraction(0, 1)
+        tr_sum_trd_space = Fraction(0, 1)
 
-        s_ticks = sailing_ticks_by_fleet[fid]
-        p_ticks = port_stay_ticks_by_fleet[fid]
-        i_ticks = idle_ticks_by_fleet[fid]
-        if (s_ticks + p_ticks + i_ticks) != total_ticks:
-            fleet_time_mismatch_count += 1
+        for tr_fl in tr.fleets:
+            fid = tr_fl.fleet_id
+            snap = fleet_snaps[fid]
+            tr_crew_total += sum(
+                built.ship_types[sh.ship_type_id].standard_crew for sh in tr_fl.ships
+            )
+            s_ticks = sailing_ticks_by_fleet[fid]
+            p_ticks = port_stay_ticks_by_fleet[fid]
+            i_ticks = idle_ticks_by_fleet[fid]
+            if (s_ticks + p_ticks + i_ticks) != total_ticks:
+                fleet_time_mismatch_count += 1
+            tr_s_ticks += s_ticks
+            tr_p_ticks += p_ticks
+            tr_i_ticks += i_ticks
+            tr_tot_dep += snap.total_departures
+            tr_trade_dep += snap.trade_dispatches
+            tr_empty_rep += snap.empty_reposition_dispatches
+            tr_piggyback += snap.reposition_piggyback_dispatches
+            tr_chained_empty += snap.chained_empty_repositions
+            tr_sl_local += snap.stop_loss_local_liquidations
+            tr_sl_reloc += snap.stop_loss_relocation_dispatches
+            tr_home_arr += snap.home_arrivals
+            tr_crowded_dep += snap.departures_with_3plus_en_route
+            tr_max_other = max(tr_max_other, snap.max_other_fleets_same_dest)
+            tr_goods_bought_qty_raw += snap.goods_bought_qty_raw
+            tr_goods_bought_space += snap.goods_bought_space
+            tr_goods_sold_qty_raw += snap.goods_sold_qty_raw
+            tr_sum_all_ratio += snap.sum_departure_load_ratio
+            tr_sum_trd_ratio += snap.sum_trade_load_ratio
+            tr_sum_trd_space += snap.sum_trade_cargo_space
 
         avg_load_pct = (
             round(
-                float(snap.sum_departure_load_ratio / snap.total_departures)
-                * float(PERCENT_MULTIPLIER),
+                float(tr_sum_all_ratio / tr_tot_dep) * float(PERCENT_MULTIPLIER),
                 PCT_ROUND_DIGITS,
             )
-            if snap.total_departures > 0
+            if tr_tot_dep > 0
             else 0.0
         )
         avg_trade_load_pct = (
             round(
-                float(snap.sum_trade_load_ratio / snap.trade_dispatches)
-                * float(PERCENT_MULTIPLIER),
+                float(tr_sum_trd_ratio / tr_trade_dep) * float(PERCENT_MULTIPLIER),
                 PCT_ROUND_DIGITS,
             )
-            if snap.trade_dispatches > 0
+            if tr_trade_dep > 0
             else 0.0
         )
         avg_trade_space = (
             round(
-                float(snap.sum_trade_cargo_space / snap.trade_dispatches),
+                float(tr_sum_trd_space / tr_trade_dep),
                 PCT_ROUND_DIGITS,
             )
-            if snap.trade_dispatches > 0
+            if tr_trade_dep > 0
             else 0.0
         )
 
         trader_records.append(
             TraderHealthRecord(
                 trader_id=tid,
-                fleet_id=fid,
+                fleet_id=fl0.fleet_id,
                 home_port_id=fl0.home_port_id,
                 bound_to_home_port=fl0.bound_to_home_port,
-                ship_type_id=sh0.ship_type_id,
-                standard_crew=ship_spec.standard_crew,
+                ship_type_id=fl0.ships[0].ship_type_id,
+                standard_crew=tr_crew_total,
                 initial_cash_whole=round(init_raw / m_scale, MONEY_ROUND_DIGITS),
                 min_balance_whole=round(min_raw / m_scale, MONEY_ROUND_DIGITS),
                 final_balance_whole=fin_whole,
@@ -655,28 +695,29 @@ def _run_subrun(
                 trade_tax_paid_whole=round(trade_tax_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
                 crew_wage_paid_whole=round(crew_wage_raw[tid] / m_scale, MONEY_ROUND_DIGITS),
                 pnl_reconciliation_diff_raw=pnl_diff_raw,
-                total_departures=snap.total_departures,
-                trade_dispatches=snap.trade_dispatches,
-                empty_reposition_dispatches=snap.empty_reposition_dispatches,
-                reposition_piggyback_dispatches=snap.reposition_piggyback_dispatches,
-                chained_empty_repositions=snap.chained_empty_repositions,
-                stop_loss_local_liquidations=snap.stop_loss_local_liquidations,
-                stop_loss_relocation_dispatches=snap.stop_loss_relocation_dispatches,
-                home_arrivals=snap.home_arrivals,
+                total_departures=tr_tot_dep,
+                trade_dispatches=tr_trade_dep,
+                empty_reposition_dispatches=tr_empty_rep,
+                reposition_piggyback_dispatches=tr_piggyback,
+                chained_empty_repositions=tr_chained_empty,
+                stop_loss_local_liquidations=tr_sl_local,
+                stop_loss_relocation_dispatches=tr_sl_reloc,
+                home_arrivals=tr_home_arr,
                 avg_load_ratio_pct=avg_load_pct,
                 avg_trade_load_ratio_pct=avg_trade_load_pct,
                 avg_trade_cargo_space=avg_trade_space,
-                goods_bought_qty=round(snap.goods_bought_qty_raw / q_scale, QTY_ROUND_DIGITS),
-                goods_bought_space=round(float(snap.goods_bought_space), QTY_ROUND_DIGITS),
-                goods_sold_qty=round(snap.goods_sold_qty_raw / q_scale, QTY_ROUND_DIGITS),
-                max_other_fleets_same_dest=snap.max_other_fleets_same_dest,
-                departures_with_3plus_en_route=snap.departures_with_3plus_en_route,
-                sailing_ticks=s_ticks,
-                port_stay_ticks=p_ticks,
-                idle_ticks=i_ticks,
-                sailing_days=round(s_ticks / tpd_float, PCT_ROUND_DIGITS),
-                port_stay_days=round(p_ticks / tpd_float, PCT_ROUND_DIGITS),
-                idle_days=round(i_ticks / tpd_float, PCT_ROUND_DIGITS),
+                goods_bought_qty=round(tr_goods_bought_qty_raw / q_scale, QTY_ROUND_DIGITS),
+                goods_bought_space=round(float(tr_goods_bought_space), QTY_ROUND_DIGITS),
+                goods_sold_qty=round(tr_goods_sold_qty_raw / q_scale, QTY_ROUND_DIGITS),
+                max_other_fleets_same_dest=tr_max_other,
+                departures_with_3plus_en_route=tr_crowded_dep,
+                sailing_ticks=tr_s_ticks,
+                port_stay_ticks=tr_p_ticks,
+                idle_ticks=tr_i_ticks,
+                sailing_days=round(tr_s_ticks / tpd_float, PCT_ROUND_DIGITS),
+                port_stay_days=round(tr_p_ticks / tpd_float, PCT_ROUND_DIGITS),
+                idle_days=round(tr_i_ticks / tpd_float, PCT_ROUND_DIGITS),
+                fleet_count=len(tr.fleets),
             )
         )
 
@@ -684,9 +725,10 @@ def _run_subrun(
     for st in bundle.ship_types:
         st_id = st.ship_type_id
         matching_fids = [
-            tr.fleets[0].fleet_id
+            tr_fl.fleet_id
             for tr in bundle.world_map.traders
-            if tr.fleets[0].ships[0].ship_type_id == st_id
+            for tr_fl in tr.fleets
+            if tr_fl.ships[0].ship_type_id == st_id
         ]
         st_tot_dep = sum(fleet_snaps[fid].total_departures for fid in matching_fids)
         st_trd_dep = sum(fleet_snaps[fid].trade_dispatches for fid in matching_fids)
@@ -1242,7 +1284,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                f"### {len(sub.trader_records)} 支商隊逐船盈虧、行為與扎堆遙測報表",
+                f"### {len(sub.trader_records)} 名散商（共 {report.total_fleets} 支船隊）盈虧、行為與扎堆遙測報表",
                 "",
                 "| 商人 | 歸屬 | 母港/起點 | 船型 | 開局/最低/期末資金 | 淨盈虧 | 出航(貨/空/順路/連空) | 買貨金額(數量) | 賣貨收入 | 貿易稅 | 水手薪 | 斬倉(地/港) | 滿載%(全/載) | 均載格 | 返母港 | 航行/停港/閒置天 | 扎堆3+(上限) |",
                 "|---|---|---|---|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---|---|",
@@ -1302,7 +1344,8 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"{tr.sailing_days:.1f}/{tr.port_stay_days:.1f}/{tr.idle_days:.1f} | "
                 f"{tr.departures_with_3plus_en_route}({tr.max_other_fleets_same_dest}) |"
             )
-        n_fleets = len(sub.trader_records)
+        n_traders = len(sub.trader_records)
+        n_fleets = sum(tr.fleet_count for tr in sub.trader_records)
         avg_load_all = (
             round(weighted_load_sum / total_dep, PCT_ROUND_DIGITS) if total_dep > 0 else 0.0
         )
@@ -1320,7 +1363,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         avg_stay_d = round(tot_stay_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         avg_idle_d = round(tot_idle_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         lines.append(
-            f"| **合計／平均** | **{n_fleets}隊** | **16港** | — | "
+            f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **16港** | — | "
             f"**{tot_init:,.0f}/{min_bal_min:,.0f}/{tot_fin:,.0f}** | "
             f"**{tot_profit:+,.1f}** | **{total_dep}({tot_trade_dep}/{tot_empty_dep}/{tot_piggyback}/{tot_chained_empty})** | "
             f"**{tot_buy:,.0f}({tot_buy_qty:,.0f})** | **{tot_sell:,.0f}** | "
@@ -1331,7 +1374,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
             f"**{total_crowded}({max_other_dest})** |"
         )
         lines.append(
-            f"- **對帳驗證**：全體 {n_fleets} 位商人「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；全體船隊「航行＋強制停港＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
+            f"- **對帳驗證**：全體 {n_traders} 位商人（{n_fleets} 支船隊）「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；全體船隊「航行＋強制停港＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
         )
 
         lines.extend(["", "### 本模式體檢自動發現問題清單", ""])

@@ -353,13 +353,13 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     assert len(world.list_city_ids()) == 16
     assert len(built.gov_accounts) == 12
 
-    # 驗證混合 22 支船隊（19 支歸屬母港 + 3 支自由散商）
+    # 驗證 22 名散商混合 66 支船隊（57 支歸屬母港 + 9 支自由散商）
     fleets = world.fleet_registry.list_fleets()
-    assert len(fleets) == 22
+    assert len(fleets) == 66
     home_bound = [fl for fl in fleets if fl.home_port_id is not None]
     free_fleets = [fl for fl in fleets if fl.home_port_id is None]
-    assert len(home_bound) == 19
-    assert len(free_fleets) == 3
+    assert len(home_bound) == 57
+    assert len(free_fleets) == 9
     assert all(fl.home_port_id == fl.current_port_id for fl in home_bound)
 
     # 驗證 L3A-3 統一 2% 稅率下香港與廣州仍各自獨立入帳不同政府帳戶
@@ -410,7 +410,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) == 396
+    assert sum(initial_crews.values()) == 924
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
@@ -764,3 +764,30 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     )
 
 
+def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
+    """驗證 L3B v4 統一 30 人標準廠、失業降級開關、診斷透支與到港淨耗預估參數及負向邊界。"""
+    bundle = _load_bundle()
+    rules = bundle.rules
+    assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
+    assert rules.daily_unemployed_demote_ratio == Fraction(0, 1)
+    assert rules.trader_allow_negative_buy is True
+    assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
+
+    built = build_world_from_data(bundle)
+    assert (
+        built.trader_ai_config.voyage_consumption_projection_ratio
+        == rules.trader_voyage_consumption_projection_ratio
+    )
+    assert built.ledger.trader_allow_negative_buy is True
+
+    # 負向檢驗：trader_voyage_consumption_projection_ratio 越界 [0, 1] 須被攔截
+    for bad_ratio in (Fraction(-1, 10), Fraction(11, 10)):
+        bad_rules = dataclasses.replace(
+            rules, trader_voyage_consumption_projection_ratio=bad_ratio
+        )
+        assert any(
+            "trader_voyage_consumption_projection_ratio" in msg
+            for msg in validate_world_data(
+                dataclasses.replace(bundle, rules=bad_rules)
+            )
+        )

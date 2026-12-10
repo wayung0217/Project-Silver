@@ -201,12 +201,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "24",
+      "base_price": "32",
       "elasticity": "0.65",
       "cargo_space": "1.4",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "liquor",
@@ -219,12 +219,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "36",
+      "base_price": "44",
       "elasticity": "0.70",
       "cargo_space": "1.6",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "tools",
@@ -239,12 +239,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "38",
+      "base_price": "46",
       "elasticity": "0.75",
       "cargo_space": "1.8",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "cloth",
@@ -259,12 +259,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "38",
+      "base_price": "46",
       "elasticity": "0.75",
       "cargo_space": "1.5",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "tung_oil",
@@ -278,12 +278,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "32",
+      "base_price": "42",
       "elasticity": "0.70",
       "cargo_space": "1.4",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "weapons",
@@ -296,7 +296,7 @@
       ],
       "active_in_simulation": false,
       "reserved_reason": "L4/L5 城防與海盜攻港系統建立後啟用",
-      "base_price": "50",
+      "base_price": "60",
       "elasticity": "0.85",
       "cargo_space": "1.8",
       "price_floor_override": null,
@@ -315,12 +315,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "88",
+      "base_price": "126",
       "elasticity": "0.95",
       "cargo_space": "2.6",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "silk",
@@ -333,12 +333,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "100",
+      "base_price": "140",
       "elasticity": "0.95",
       "cargo_space": "2.4",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "lacquerware",
@@ -351,12 +351,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "100",
+      "base_price": "140",
       "elasticity": "0.95",
       "cargo_space": "2.6",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "L3B v4 全工坊 30 人基準價重校"
     },
     {
       "good_id": "cannons",
@@ -370,7 +370,7 @@
       ],
       "active_in_simulation": false,
       "reserved_reason": "L4/L5 三級武裝大船造船與海戰系統建立後啟用",
-      "base_price": "192",
+      "base_price": "256",
       "elasticity": "1.00",
       "cargo_space": "3.5",
       "price_floor_override": null,

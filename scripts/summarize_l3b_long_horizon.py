@@ -270,6 +270,174 @@ def summarize_long_horizon_reports(
             }
         )
 
+    shipping_by_milestone: list[dict[str, Any]] = []
+    for d in common_days:
+        sc_list = [
+            mmap[d]["shipping_capacity"]
+            for mmap in milestone_maps
+            if d in mmap and isinstance(mmap[d].get("shipping_capacity"), dict)
+        ]
+        if not sc_list:
+            continue
+        rice_logs = [sc.get("rice_logistics", {}) for sc in sc_list]
+        shipping_by_milestone.append(
+            {
+                "day": d,
+                "fleet_count": int(sc_list[0]["fleet_count"]),
+                "total_cargo_capacity_space": float(sc_list[0]["total_cargo_capacity_space"]),
+                "total_departures_range": [
+                    min(int(sc["total_departures"]) for sc in sc_list),
+                    max(int(sc["total_departures"]) for sc in sc_list),
+                ],
+                "trade_dispatches_range": [
+                    min(int(sc["trade_dispatches"]) for sc in sc_list),
+                    max(int(sc["trade_dispatches"]) for sc in sc_list),
+                ],
+                "empty_dispatch_ratio_pct_range": [
+                    min(float(sc["empty_dispatch_ratio_pct"]) for sc in sc_list),
+                    max(float(sc["empty_dispatch_ratio_pct"]) for sc in sc_list),
+                ],
+                "avg_all_load_ratio_pct_range": [
+                    min(float(sc["avg_all_load_ratio_pct"]) for sc in sc_list),
+                    max(float(sc["avg_all_load_ratio_pct"]) for sc in sc_list),
+                ],
+                "avg_trade_load_ratio_pct_range": [
+                    min(float(sc["avg_trade_load_ratio_pct"]) for sc in sc_list),
+                    max(float(sc["avg_trade_load_ratio_pct"]) for sc in sc_list),
+                ],
+                "avg_trade_cargo_space_range": [
+                    min(float(sc["avg_trade_cargo_space"]) for sc in sc_list),
+                    max(float(sc["avg_trade_cargo_space"]) for sc in sc_list),
+                ],
+                "avg_daily_shipped_space_range": [
+                    min(float(sc["avg_daily_shipped_space"]) for sc in sc_list),
+                    max(float(sc["avg_daily_shipped_space"]) for sc in sc_list),
+                ],
+                "avg_daily_produced_space_range": [
+                    min(float(sc["avg_daily_produced_space"]) for sc in sc_list),
+                    max(float(sc["avg_daily_produced_space"]) for sc in sc_list),
+                ],
+                "shipped_vs_produced_space_pct_range": [
+                    min(float(sc["shipped_vs_produced_space_pct"]) for sc in sc_list),
+                    max(float(sc["shipped_vs_produced_space_pct"]) for sc in sc_list),
+                ],
+                "sailing_time_share_pct_range": [
+                    min(float(sc["sailing_time_share_pct"]) for sc in sc_list),
+                    max(float(sc["sailing_time_share_pct"]) for sc in sc_list),
+                ],
+                "port_stay_time_share_pct_range": [
+                    min(float(sc["port_stay_time_share_pct"]) for sc in sc_list),
+                    max(float(sc["port_stay_time_share_pct"]) for sc in sc_list),
+                ],
+                "idle_time_share_pct_range": [
+                    min(float(sc["idle_time_share_pct"]) for sc in sc_list),
+                    max(float(sc["idle_time_share_pct"]) for sc in sc_list),
+                ],
+                "rice_shipped_total_qty_range": [
+                    min(float(rl.get("rice_shipped_total_qty", 0.0)) for rl in rice_logs),
+                    max(float(rl.get("rice_shipped_total_qty", 0.0)) for rl in rice_logs),
+                ],
+                "avg_daily_rice_shipped_qty_range": [
+                    min(float(rl.get("avg_daily_rice_shipped_qty", 0.0)) for rl in rice_logs),
+                    max(float(rl.get("avg_daily_rice_shipped_qty", 0.0)) for rl in rice_logs),
+                ],
+                "rice_share_of_shipped_space_pct_range": [
+                    min(float(rl.get("rice_share_of_shipped_space_pct", 0.0)) for rl in rice_logs),
+                    max(float(rl.get("rice_share_of_shipped_space_pct", 0.0)) for rl in rice_logs),
+                ],
+                "rice_shipped_vs_non_origin_demand_pct_range": [
+                    min(
+                        float(rl.get("rice_shipped_vs_non_origin_demand_pct", 0.0))
+                        for rl in rice_logs
+                    ),
+                    max(
+                        float(rl.get("rice_shipped_vs_non_origin_demand_pct", 0.0))
+                        for rl in rice_logs
+                    ),
+                ],
+                "rice_shipped_vs_origin_surplus_pct_range": [
+                    min(
+                        float(rl.get("rice_shipped_vs_origin_surplus_pct", 0.0))
+                        for rl in rice_logs
+                    ),
+                    max(
+                        float(rl.get("rice_shipped_vs_origin_surplus_pct", 0.0))
+                        for rl in rice_logs
+                    ),
+                ],
+            }
+        )
+
+    sc_per_seed_final: list[dict[str, Any]] = []
+    for i, rep in enumerate(ordered):
+        sc_fin = milestone_maps[i][final_day].get("shipping_capacity")
+        if isinstance(sc_fin, dict):
+            sc_per_seed_final.append({"seed": int(rep["seed"]), **sc_fin})
+
+    sc_final_by_ship_type: list[dict[str, Any]] = []
+    if sc_per_seed_final:
+        st_ids = [str(row["ship_type_id"]) for row in sc_per_seed_final[0].get("by_ship_type", [])]
+        for st_id in st_ids:
+            st_rows = [
+                next(r for r in sc["by_ship_type"] if r["ship_type_id"] == st_id)
+                for sc in sc_per_seed_final
+                if any(r["ship_type_id"] == st_id for r in sc.get("by_ship_type", []))
+            ]
+            if not st_rows:
+                continue
+            sc_final_by_ship_type.append(
+                {
+                    "ship_type_id": st_id,
+                    "name_zh_tw": str(st_rows[0]["name_zh_tw"]),
+                    "fleet_count": int(st_rows[0]["fleet_count"]),
+                    "cargo_capacity_total": float(st_rows[0]["cargo_capacity_total"]),
+                    "total_departures_range": [
+                        min(int(r["total_departures"]) for r in st_rows),
+                        max(int(r["total_departures"]) for r in st_rows),
+                    ],
+                    "trade_dispatches_range": [
+                        min(int(r["trade_dispatches"]) for r in st_rows),
+                        max(int(r["trade_dispatches"]) for r in st_rows),
+                    ],
+                    "empty_dispatch_ratio_pct_range": [
+                        min(float(r["empty_dispatch_ratio_pct"]) for r in st_rows),
+                        max(float(r["empty_dispatch_ratio_pct"]) for r in st_rows),
+                    ],
+                    "avg_trade_load_ratio_pct_range": [
+                        min(float(r["avg_trade_load_ratio_pct"]) for r in st_rows),
+                        max(float(r["avg_trade_load_ratio_pct"]) for r in st_rows),
+                    ],
+                    "avg_trade_cargo_space_range": [
+                        min(float(r["avg_trade_cargo_space"]) for r in st_rows),
+                        max(float(r["avg_trade_cargo_space"]) for r in st_rows),
+                    ],
+                    "total_shipped_space_range": [
+                        min(float(r["total_shipped_space"]) for r in st_rows),
+                        max(float(r["total_shipped_space"]) for r in st_rows),
+                    ],
+                    "avg_daily_shipped_space_range": [
+                        min(float(r["avg_daily_shipped_space"]) for r in st_rows),
+                        max(float(r["avg_daily_shipped_space"]) for r in st_rows),
+                    ],
+                    "sailing_time_share_pct_range": [
+                        min(float(r["sailing_time_share_pct"]) for r in st_rows),
+                        max(float(r["sailing_time_share_pct"]) for r in st_rows),
+                    ],
+                    "port_stay_time_share_pct_range": [
+                        min(float(r["port_stay_time_share_pct"]) for r in st_rows),
+                        max(float(r["port_stay_time_share_pct"]) for r in st_rows),
+                    ],
+                    "idle_time_share_pct_range": [
+                        min(float(r["idle_time_share_pct"]) for r in st_rows),
+                        max(float(r["idle_time_share_pct"]) for r in st_rows),
+                    ],
+                    "rice_shipped_qty_range": [
+                        min(float(r["rice_shipped_qty"]) for r in st_rows),
+                        max(float(r["rice_shipped_qty"]) for r in st_rows),
+                    ],
+                }
+            )
+
     summary_payload: dict[str, Any] = {
         "schema_version": "1.0",
         "seeds": seeds,
@@ -297,15 +465,29 @@ def summarize_long_horizon_reports(
             "peak_memory_mb_range": [min(tot_peak_mb_all), max(tot_peak_mb_all)],
             "by_milestone": perf_by_milestone,
         },
+        "shipping_capacity": {
+            "by_milestone": shipping_by_milestone,
+            "final_by_ship_type": sc_final_by_ship_type,
+            "per_seed_final": sc_per_seed_final,
+        },
         "anomaly_flags": anomaly_flags,
         "per_seed_summary": per_seed_summary_rows,
     }
+
+    first_traders_count = int(first_rep.get("total_traders", 22))
+    first_fleets_count = int(first_rep.get("total_fleets", 22))
+    first_cargo_cap = float(first_rep.get("total_cargo_capacity_space", 0.0))
+    first_neg_buy = bool(first_rep.get("trader_allow_negative_buy", False))
 
     # === 產出淺白繁體中文跨年期對照 Markdown ===
     lines: list[str] = [
         f"# 《白銀世紀》L3B 多種子・跨年期體檢對照總表（Seeds: `{seeds}` / `{days_total}` 天）",
         "",
-        f"- **驗證隨機種子**：`{seeds}`（共用影響 22 支商隊開局錯開順序與 16 座城市每週 D1 巡檢相位日）",
+        (
+            f"- **驗證隨機種子與運力規模**：`{seeds}`（{first_traders_count} 名商人／"
+            f"{first_fleets_count} 支船隊／總倉容 `{first_cargo_cap:,.0f}` 格；"
+            f"`trader_allow_negative_buy={first_neg_buy}`）"
+        ),
         f"- **里程碑節點**：`{common_days}` 天",
         f"- **總驗收判定**：`{'PASS（四大驗收標準全過，無警訊）' if not anomaly_flags and summary_payload['acceptance_criteria']['overall_passed'] else ('PASS（紅線／乒乓／卡單零異常，另有觀察項）' if summary_payload['acceptance_criteria']['overall_passed'] else 'FAIL（請立即檢視下方異常警訊）')}`",
     ]
@@ -340,7 +522,7 @@ def summarize_long_horizon_reports(
     # 二、1 年 / 3 年 / 5 年跨場全圖宏觀成長演變總覽
     lines.extend(["", "---", "", "## 二、跨年期（1 年／3 年／5 年）全圖宏觀成長與 D1 動態對照", ""])
     lines.append(
-        "| 里程碑 | 總人口 (跨種子區間) | 總床位 (佔床率) | 蓋屋累計 (內/外/郊) | 建廠累計 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (筆/量/現掛) | 16城總金庫 | 22商總淨利 (勝率/谷底) |"
+        f"| 里程碑 | 總人口 (跨種子區間) | 總床位 (佔床率) | 蓋屋累計 (內/外/郊) | 建廠累計 (T1/T2/T3) | 封存 / 重啟 (乒乓) | 收購單交貨 (筆/量/現掛) | 16城總金庫 | {first_traders_count}商總淨利 (勝率/谷底) |"
     )
     lines.append("|---:|---|---|---|---|---|---|---:|---|")
     for d in common_days:
@@ -571,6 +753,86 @@ def summarize_long_horizon_reports(
             f"{_range_float_str(list(pm['ms_per_day_range']), digits=2)} | "
             f"{_range_float_str(list(pm['peak_memory_mb_range']), digits=1)} |"
         )
+
+    if shipping_by_milestone:
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## 七、海運運力專項分析（全船隊 × 各船型 × 米糧跨海覆蓋率）",
+                "",
+                "### 7.1 跨年期海運總運力、貨運搬運率與工時利用率",
+                "",
+                "| 里程碑 | 船隊數 (總倉容) | 總出航區間 (載貨/空船%) | 滿載%(全/載貨) | 日均裝船 vs 產出體積 (搬運率%) | 航行/停港/閒置% | 米糧佔艙% (對非產地需求覆蓋%) |",
+                "|---|---:|---|---|---|---|---|",
+            ]
+        )
+        for scm in shipping_by_milestone:
+            lines.append(
+                f"| 第 {scm['day']} 天 | {scm['fleet_count']}隊 ({scm['total_cargo_capacity_space']:,.0f}格) | "
+                f"{_range_int_str(list(scm['total_departures_range']))} "
+                f"({_range_int_str(list(scm['trade_dispatches_range']))}/{_range_float_str(list(scm['empty_dispatch_ratio_pct_range']), digits=1)}%) | "
+                f"{_range_float_str(list(scm['avg_all_load_ratio_pct_range']), digits=1)}%/"
+                f"{_range_float_str(list(scm['avg_trade_load_ratio_pct_range']), digits=1)}% | "
+                f"{_range_float_str(list(scm['avg_daily_shipped_space_range']), digits=1)} vs "
+                f"{_range_float_str(list(scm['avg_daily_produced_space_range']), digits=1)} "
+                f"({_range_float_str(list(scm['shipped_vs_produced_space_pct_range']), digits=1)}%) | "
+                f"{_range_float_str(list(scm['sailing_time_share_pct_range']), digits=1)}%/"
+                f"{_range_float_str(list(scm['port_stay_time_share_pct_range']), digits=1)}%/"
+                f"{_range_float_str(list(scm['idle_time_share_pct_range']), digits=1)}% | "
+                f"{_range_float_str(list(scm['rice_share_of_shipped_space_pct_range']), digits=1)}% "
+                f"({_range_float_str(list(scm['rice_shipped_vs_non_origin_demand_pct_range']), digits=1)}%) |"
+            )
+
+        lines.extend(
+            [
+                "",
+                f"### 7.2 期末（第 `{final_day}` 天）各種子海運實績與米糧跨海細項",
+                "",
+                "| Seed | 總出航 | 載貨/空船% | 滿載%(全/載) | 日均裝船(格) | 搬運/產出比 | 航行/停港/閒置% | 日均運米(份) | 米佔艙% | 覆蓋非產地需求% | 運走產地餘糧% |",
+                "|---:|---:|---|---:|---:|---:|---|---:|---:|---:|---:|",
+            ]
+        )
+        for scs in sc_per_seed_final:
+            rl_s = scs.get("rice_logistics", {})
+            lines.append(
+                f"| {scs['seed']} | {scs['total_departures']:,} | "
+                f"{scs['trade_dispatches']:,}/{scs['empty_dispatch_ratio_pct']:.1f}% | "
+                f"{scs['avg_all_load_ratio_pct']:.1f}%/{scs['avg_trade_load_ratio_pct']:.1f}% | "
+                f"{scs['avg_daily_shipped_space']:,.1f} | "
+                f"{scs['shipped_vs_produced_space_pct']:.1f}% | "
+                f"{scs['sailing_time_share_pct']:.1f}%/{scs['port_stay_time_share_pct']:.1f}%/{scs['idle_time_share_pct']:.1f}% | "
+                f"{float(rl_s.get('avg_daily_rice_shipped_qty', 0.0)):.1f} | "
+                f"{float(rl_s.get('rice_share_of_shipped_space_pct', 0.0)):.1f}% | "
+                f"{float(rl_s.get('rice_shipped_vs_non_origin_demand_pct', 0.0)):.1f}% | "
+                f"{float(rl_s.get('rice_shipped_vs_origin_surplus_pct', 0.0)):.1f}% |"
+            )
+
+        if sc_final_by_ship_type:
+            lines.extend(
+                [
+                    "",
+                    f"### 7.3 期末（第 `{final_day}` 天）各船型運力比較（跨種子區間）",
+                    "",
+                    "| 船型 | 船數 (總倉容) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 日均載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
+                    "|---|---:|---|---|---|---|---|",
+                ]
+            )
+            for st_r in sc_final_by_ship_type:
+                lines.append(
+                    f"| {st_r['name_zh_tw']} ({st_r['ship_type_id']}) | "
+                    f"{st_r['fleet_count']} ({st_r['cargo_capacity_total']:,.0f}格) | "
+                    f"{_range_int_str(list(st_r['total_departures_range']))} "
+                    f"({_range_int_str(list(st_r['trade_dispatches_range']))}/{_range_float_str(list(st_r['empty_dispatch_ratio_pct_range']), digits=1)}%) | "
+                    f"{_range_float_str(list(st_r['avg_trade_load_ratio_pct_range']), digits=1)}% "
+                    f"({_range_float_str(list(st_r['avg_trade_cargo_space_range']), digits=1)}) | "
+                    f"{_range_float_str(list(st_r['avg_daily_shipped_space_range']), digits=1)} | "
+                    f"{_range_float_str(list(st_r['sailing_time_share_pct_range']), digits=1)}%/"
+                    f"{_range_float_str(list(st_r['port_stay_time_share_pct_range']), digits=1)}%/"
+                    f"{_range_float_str(list(st_r['idle_time_share_pct_range']), digits=1)}% | "
+                    f"{_range_float_str(list(st_r['rice_shipped_qty_range']), digits=0)} |"
+                )
 
     lines.extend(["", "### 自動驗收警訊清單", ""])
     if anomaly_flags:

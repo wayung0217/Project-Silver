@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "《白銀世紀》20 種工坊生產配方（含磚瓦下放貧民、工具僅用金屬礦、肉以鹽加工及武器／火炮預留配方）",
+  "description": "《白銀世紀》20 種工坊生產配方（全工坊統一 30 人滿編：T1 不變、T2 折半維持單座日產 6.0、T3 採有限十進位維持單座日產 4.20；含武器／火炮預留配方）",
   "recipes": [
     {
       "recipe_id": "ws_rice",
@@ -86,61 +86,61 @@
       "recipe_id": "ws_meat",
       "output_good_id": "meat",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "salt": "0.50"
+        "salt": "0.25"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_liquor",
       "output_good_id": "liquor",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "rice": "0.50",
-        "sugar": "0.25"
+        "rice": "0.25",
+        "sugar": "0.125"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_tools",
       "output_good_id": "tools",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "ore": "0.80"
+        "ore": "0.40"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_cloth",
       "output_good_id": "cloth",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "hemp": "0.80"
+        "hemp": "0.40"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_tung_oil",
       "output_good_id": "tung_oil",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "timber": "0.80"
+        "timber": "0.40"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_weapons",
       "output_good_id": "weapons",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.20",
       "inputs_per_worker_per_day": {
-        "ore": "0.80",
-        "timber": "0.40"
+        "ore": "0.40",
+        "timber": "0.20"
       },
       "status": "L3預留"
     },
@@ -148,45 +148,45 @@
       "recipe_id": "ws_porcelain",
       "output_good_id": "porcelain",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.14",
       "inputs_per_worker_per_day": {
-        "tools": "0.40",
-        "timber": "0.80"
+        "tools": "0.14",
+        "timber": "0.28"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_silk",
       "output_good_id": "silk",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.14",
       "inputs_per_worker_per_day": {
-        "raw_silk": "0.60",
-        "cloth": "0.40"
+        "raw_silk": "0.21",
+        "cloth": "0.14"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_lacquerware",
       "output_good_id": "lacquerware",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.14",
       "inputs_per_worker_per_day": {
-        "ore": "0.40",
-        "tung_oil": "0.40",
-        "spices": "0.25"
+        "ore": "0.14",
+        "tung_oil": "0.14",
+        "spices": "0.0875"
       },
-      "status": "待定"
+      "status": "待定（L3B v4 全工坊 30 人）"
     },
     {
       "recipe_id": "ws_cannons",
       "output_good_id": "cannons",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.25",
+      "output_per_worker_per_day": "0.085",
       "inputs_per_worker_per_day": {
-        "ore": "1.00",
-        "tools": "0.40",
-        "timber": "0.60"
+        "ore": "0.34",
+        "tools": "0.136",
+        "timber": "0.204"
       },
       "status": "L3預留"
     }
