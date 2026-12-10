@@ -410,6 +410,7 @@ class SingleCitySimulation:
             sorted(workshops, key=lambda w: w.workshop_id)
         )
         self._cached_active_daily_production: Mapping[str, Fraction] | None = None
+        self._cached_active_workshop_counts: Mapping[str, int] | None = None
         self._populations: dict[ResidentClass, int] = {
             cls: initial_populations.get(cls, 0) for cls in RESIDENT_SUPPLY_PRIORITY
         }
@@ -537,6 +538,10 @@ class SingleCitySimulation:
         return dict(self._populations)
 
     @property
+    def total_population(self) -> int:
+        return sum(self._populations.values())
+
+    @property
     def satisfactions(self) -> dict[ResidentClass, Fraction]:
         return dict(self._satisfactions)
 
@@ -546,6 +551,7 @@ class SingleCitySimulation:
 
     def _invalidate_workshop_caches(self) -> None:
         self._cached_active_daily_production = None
+        self._cached_active_workshop_counts = None
 
     @property
     def active_daily_production_by_good(self) -> Mapping[str, Fraction]:
@@ -566,6 +572,21 @@ class SingleCitySimulation:
                 )
         frozen: Mapping[str, Fraction] = MappingProxyType(local_prod)
         self._cached_active_daily_production = frozen
+        return frozen
+
+    @property
+    def active_workshop_counts_by_good(self) -> Mapping[str, int]:
+        """回傳本城當下各貨在職且未封存工坊棟數（惰性快取，工坊狀態異動即自動失效）。"""
+        cached = self._cached_active_workshop_counts
+        if cached is not None:
+            return cached
+        counts: dict[str, int] = {}
+        for ws in self._workshops:
+            if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
+                continue
+            counts[ws.output_good_id] = counts.get(ws.output_good_id, 0) + 1
+        frozen: Mapping[str, int] = MappingProxyType(counts)
+        self._cached_active_workshop_counts = frozen
         return frozen
 
     @property

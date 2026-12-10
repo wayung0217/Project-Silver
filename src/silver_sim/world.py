@@ -121,6 +121,28 @@ class TraderPortHandler(Protocol):
         ...
 
 
+class FleetIntelSyncHook(Protocol):
+    """牙行情報雙向同步掛鉤（僅於靠港瞬間與出航瞬間觸發）。"""
+
+    def on_fleet_arrival(
+        self,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        current_tick: int,
+    ) -> None:
+        ...
+
+    def on_fleet_departure(
+        self,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        origin_port_id: str,
+        current_tick: int,
+    ) -> None:
+        ...
+
+
 class CityExpansionStepHandler(Protocol):
     """D1 城市動態擴建／封存／重啟步驟 9 掛鉤介面（於全圖步驟 1～8 結束後、步驟 10 重算開盤價前執行）。"""
 
@@ -189,6 +211,7 @@ class MultiCityWorld:
         fleet_registry: FleetRegistry,
         trader_ai_handler: TraderPortHandler | None = None,
         city_expansion_handler: CityExpansionStepHandler | None = None,
+        intel_sync_hook: FleetIntelSyncHook | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -237,6 +260,7 @@ class MultiCityWorld:
         self._fleet_registry = fleet_registry
         self._trader_ai_handler = trader_ai_handler
         self._city_expansion_handler = city_expansion_handler
+        self._intel_sync_hook = intel_sync_hook
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
@@ -253,6 +277,10 @@ class MultiCityWorld:
             setter = getattr(self._trader_ai_handler, "set_phase_timings", None)
             if callable(setter):
                 setter(timings)
+        if self._intel_sync_hook is not None:
+            hook_setter = getattr(self._intel_sync_hook, "set_phase_timings", None)
+            if callable(hook_setter):
+                hook_setter(timings)
         return timings
 
     def phase_timings_snapshot(self) -> dict[str, float]:
@@ -290,6 +318,10 @@ class MultiCityWorld:
         """目前正在進行中的交易／結算日編號（第 1 日 = 1）。"""
         return self._current_day + 1
 
+    @property
+    def intel_sync_hook(self) -> FleetIntelSyncHook | None:
+        return self._intel_sync_hook
+
     def set_trader_ai_handler(self, handler: TraderPortHandler | None) -> None:
         self._trader_ai_handler = handler
         if self._phase_timings is not None and handler is not None:
@@ -301,6 +333,13 @@ class MultiCityWorld:
         self, handler: CityExpansionStepHandler | None
     ) -> None:
         self._city_expansion_handler = handler
+
+    def set_intel_sync_hook(self, hook: FleetIntelSyncHook | None) -> None:
+        self._intel_sync_hook = hook
+        if self._phase_timings is not None and hook is not None:
+            setter = getattr(hook, "set_phase_timings", None)
+            if callable(setter):
+                setter(self._phase_timings)
 
     def get_city(self, city_id: str) -> SingleCitySimulation:
         if city_id not in self._cities:
@@ -458,19 +497,45 @@ class MultiCityWorld:
             quantity=quantity,
         )
 
+    def depart_fleet_with_hooks(
+        self,
+        *,
+        fleet_id: str,
+        destination_port_id: str,
+        current_tick: int | None = None,
+    ) -> VoyageState:
+        """執行船隊出航（若掛有牙行情報同步鉤子，成功出航後觸發離港快照與郵袋封裝）。"""
+        tick = self._current_tick if current_tick is None else current_tick
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        origin_port_id = fleet.current_port_id
+        voyage = self._fleet_registry.depart_fleet(
+            fleet_id=fleet_id,
+            destination_port_id=destination_port_id,
+            sea_chart=self._sea_chart,
+            current_tick=tick,
+            port_min_stay_ticks=self._config.port_min_stay_ticks,
+            min_voyage_ticks=self._config.min_voyage_ticks,
+        )
+        if (
+            self._intel_sync_hook is not None
+            and origin_port_id is not None
+            and origin_port_id in self._cities
+        ):
+            self._intel_sync_hook.on_fleet_departure(
+                self, fleet, origin_port_id, tick
+            )
+        return voyage
+
     def player_depart_fleet(
         self,
         *,
         fleet_id: str,
         destination_port_id: str,
     ) -> VoyageState:
-        return self._fleet_registry.depart_fleet(
+        return self.depart_fleet_with_hooks(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
-            sea_chart=self._sea_chart,
             current_tick=self._current_tick,
-            port_min_stay_ticks=self._config.port_min_stay_ticks,
-            min_voyage_ticks=self._config.min_voyage_ticks,
         )
 
     def player_merge_fleets(
@@ -873,6 +938,14 @@ class MultiCityWorld:
                 if arrived:
                     fl.cargo_hold.increment_all_hops()
                     arrived_ids.append(fl.fleet_id)
+                    if (
+                        self._intel_sync_hook is not None
+                        and fl.current_port_id is not None
+                        and fl.current_port_id in self._cities
+                    ):
+                        self._intel_sync_hook.on_fleet_arrival(
+                            self, fl, fl.current_port_id, tick_idx
+                        )
         if timings is not None:
             t_port_start = time.perf_counter()
             timings["tick_voyage"] = timings.get("tick_voyage", 0.0) + (
@@ -930,13 +1003,10 @@ class MultiCityWorld:
                         if recs:
                             auto_records.append((fl.fleet_id, recs))
                         if next_port is not None:
-                            self._fleet_registry.depart_fleet(
+                            self.depart_fleet_with_hooks(
                                 fleet_id=fl.fleet_id,
                                 destination_port_id=next_port,
-                                sea_chart=self._sea_chart,
                                 current_tick=tick_idx,
-                                port_min_stay_ticks=self._config.port_min_stay_ticks,
-                                min_voyage_ticks=self._config.min_voyage_ticks,
                             )
                             departed_ids.append(fl.fleet_id)
                         if timings is not None:

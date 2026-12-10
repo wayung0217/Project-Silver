@@ -17,6 +17,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from silver_sim.broker_intel import BrokerIntelConfig, BrokerIntelNetwork
 from silver_sim.city_expansion import (
     CityExpansionConfig,
     CityExpansionEngine,
@@ -40,7 +41,13 @@ from silver_sim.simulation import (
     SingleCitySimulation,
     WorkshopState,
 )
-from silver_sim.trader_ai import FleetExpansionConfig, TraderAIConfig, TrampTraderAI
+from silver_sim.trader_ai import (
+    FleetExpansionConfig,
+    MarketIntelProvider,
+    RealtimeMarketIntelProvider,
+    TraderAIConfig,
+    TrampTraderAI,
+)
 from silver_sim.warehouse import WarehouseId, WarehouseOwnerType, WarehouseRegistry
 from silver_sim.world import MultiCityWorld, WorldSimulationConfig
 
@@ -245,6 +252,8 @@ class CityExpansionRulesData:
     buy_order_market_premium_multiplier: Fraction = Fraction(0)
     initial_city_cash: Fraction = Fraction(0)
     city_wallet_safety_reserve: Fraction = Fraction(0)
+    min_external_consumer_ports: int = 1
+    min_external_producer_ports: int = 1
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -311,6 +320,8 @@ class CityExpansionRulesData:
             reopen_local_max_stock_days=self.reopen_local_max_stock_days,
             reopen_export_max_stock_days=self.reopen_export_max_stock_days,
             ping_pong_window_days=self.ping_pong_window_days,
+            min_external_consumer_ports=self.min_external_consumer_ports,
+            min_external_producer_ports=self.min_external_producer_ports,
         )
 
     def to_construction_rules_config(self) -> ConstructionRulesConfig:
@@ -345,6 +356,30 @@ class FleetExpansionRulesData:
             max_ships_per_fleet=self.max_ships_per_fleet,
             cash_reserve_after_purchase=self.cash_reserve_after_purchase,
             ship_purchase_cost_by_type=dict(self.ship_purchase_cost_by_type),
+        )
+
+
+@dataclass(frozen=True)
+class BrokerIntelRulesData:
+    """F2 牙行延遲情報系統資料檔結構（集中於 data/economy_rules.json）。"""
+
+    enabled: bool
+    seed_initial_world_snapshots: bool
+    reversion_horizon_days: int
+    stale_specialty_target_days: Fraction
+    stale_non_specialty_target_days: Fraction
+    unknown_port_fallback_daily_demand: Fraction
+    global_broadcast_buy_orders: bool
+
+    def to_broker_intel_config(self) -> BrokerIntelConfig:
+        return BrokerIntelConfig(
+            enabled=self.enabled,
+            seed_initial_world_snapshots=self.seed_initial_world_snapshots,
+            reversion_horizon_days=self.reversion_horizon_days,
+            stale_specialty_target_days=self.stale_specialty_target_days,
+            stale_non_specialty_target_days=self.stale_non_specialty_target_days,
+            unknown_port_fallback_daily_demand=self.unknown_port_fallback_daily_demand,
+            global_broadcast_buy_orders=self.global_broadcast_buy_orders,
         )
 
 
@@ -420,6 +455,17 @@ class EconomyRulesData:
     default_good_cargo_space: Fraction
     sailor_wage_per_day: Fraction
     trader_fleet_expansion: FleetExpansionRulesData | None = None
+    trader_same_owner_reservation_only: bool = False
+    trader_enable_freshness_risk_discount: bool = False
+    trader_freshness_discount_horizon_days: int = 30
+    trader_freshness_min_confidence_ratio: Fraction = Fraction(7, 10)
+    trader_enable_top_k_route_dispersion: bool = False
+    trader_dispersion_top_k: int = 3
+    trader_dispersion_score_min_ratio: Fraction = Fraction(88, 100)
+    trader_enable_home_port_preventive_restock: bool = False
+    trader_preventive_restock_low_stock_days: Fraction = Fraction(15)
+    trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
+    broker_intel: BrokerIntelRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -663,6 +709,7 @@ class BuiltWorld:
     trader_accounts: Mapping[str, AccountId]
     city_expansion_config: CityExpansionConfig
     city_expansion_engine: CityExpansionEngine
+    broker_intel: BrokerIntelNetwork | None = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -987,6 +1034,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("ping_pong_window_days"),
             field_name="city_expansion.ping_pong_window_days",
         ),
+        min_external_consumer_ports=parse_strict_int(
+            raw_ce.get("min_external_consumer_ports", 1),
+            field_name="city_expansion.min_external_consumer_ports",
+        ),
+        min_external_producer_ports=parse_strict_int(
+            raw_ce.get("min_external_producer_ports", 1),
+            field_name="city_expansion.min_external_producer_ports",
+        ),
     )
 
     return EconomyRulesData(
@@ -1199,6 +1254,84 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         ),
         trader_fleet_expansion=_parse_fleet_expansion_rules(
             trader.get("fleet_expansion")
+        ),
+        trader_same_owner_reservation_only=parse_strict_bool(
+            trader.get("same_owner_reservation_only", False),
+            field_name="trader_ai.same_owner_reservation_only",
+        ),
+        trader_enable_freshness_risk_discount=parse_strict_bool(
+            trader.get("enable_freshness_risk_discount", False),
+            field_name="trader_ai.enable_freshness_risk_discount",
+        ),
+        trader_freshness_discount_horizon_days=parse_strict_int(
+            trader.get("freshness_discount_horizon_days", 30),
+            field_name="trader_ai.freshness_discount_horizon_days",
+        ),
+        trader_freshness_min_confidence_ratio=parse_exact_fraction(
+            trader.get("freshness_min_confidence_ratio", "0.70"),
+            field_name="trader_ai.freshness_min_confidence_ratio",
+        ),
+        trader_enable_top_k_route_dispersion=parse_strict_bool(
+            trader.get("enable_top_k_route_dispersion", False),
+            field_name="trader_ai.enable_top_k_route_dispersion",
+        ),
+        trader_dispersion_top_k=parse_strict_int(
+            trader.get("dispersion_top_k", 3),
+            field_name="trader_ai.dispersion_top_k",
+        ),
+        trader_dispersion_score_min_ratio=parse_exact_fraction(
+            trader.get("dispersion_score_min_ratio", "0.88"),
+            field_name="trader_ai.dispersion_score_min_ratio",
+        ),
+        trader_enable_home_port_preventive_restock=parse_strict_bool(
+            trader.get("enable_home_port_preventive_restock", False),
+            field_name="trader_ai.enable_home_port_preventive_restock",
+        ),
+        trader_preventive_restock_low_stock_days=parse_exact_fraction(
+            trader.get("preventive_restock_low_stock_days", "15"),
+            field_name="trader_ai.preventive_restock_low_stock_days",
+        ),
+        trader_preventive_restock_priority_multiplier=parse_exact_fraction(
+            trader.get("preventive_restock_priority_multiplier", "1.5"),
+            field_name="trader_ai.preventive_restock_priority_multiplier",
+        ),
+        broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
+    )
+
+
+def _parse_broker_intel_rules(raw_bi: Any) -> BrokerIntelRulesData | None:
+    if raw_bi is None:
+        return None
+    if not isinstance(raw_bi, Mapping):
+        raise ValueError("broker_intel 須為 JSON 物件")
+    return BrokerIntelRulesData(
+        enabled=parse_strict_bool(
+            raw_bi.get("enabled"),
+            field_name="broker_intel.enabled",
+        ),
+        seed_initial_world_snapshots=parse_strict_bool(
+            raw_bi.get("seed_initial_world_snapshots"),
+            field_name="broker_intel.seed_initial_world_snapshots",
+        ),
+        reversion_horizon_days=parse_strict_int(
+            raw_bi.get("reversion_horizon_days"),
+            field_name="broker_intel.reversion_horizon_days",
+        ),
+        stale_specialty_target_days=parse_exact_fraction(
+            raw_bi.get("stale_specialty_target_days"),
+            field_name="broker_intel.stale_specialty_target_days",
+        ),
+        stale_non_specialty_target_days=parse_exact_fraction(
+            raw_bi.get("stale_non_specialty_target_days"),
+            field_name="broker_intel.stale_non_specialty_target_days",
+        ),
+        unknown_port_fallback_daily_demand=parse_exact_fraction(
+            raw_bi.get("unknown_port_fallback_daily_demand"),
+            field_name="broker_intel.unknown_port_fallback_daily_demand",
+        ),
+        global_broadcast_buy_orders=parse_strict_bool(
+            raw_bi.get("global_broadcast_buy_orders"),
+            field_name="broker_intel.global_broadcast_buy_orders",
         ),
     )
 
@@ -1916,6 +2049,28 @@ def _validate_rules(
         add_issue("rules.trader_reposition_origin_reservation_ratio 須介於 [0, 1]")
     if not (0 <= rules.trader_voyage_consumption_projection_ratio <= 1):
         add_issue("rules.trader_voyage_consumption_projection_ratio 須介於 [0, 1]")
+    if rules.trader_freshness_discount_horizon_days < 1:
+        add_issue("rules.trader_freshness_discount_horizon_days 須 >= 1")
+    if not (0 <= rules.trader_freshness_min_confidence_ratio <= 1):
+        add_issue("rules.trader_freshness_min_confidence_ratio 須介於 [0, 1]")
+    if rules.trader_dispersion_top_k < 1:
+        add_issue("rules.trader_dispersion_top_k 須 >= 1")
+    if not (0 <= rules.trader_dispersion_score_min_ratio <= 1):
+        add_issue("rules.trader_dispersion_score_min_ratio 須介於 [0, 1]")
+    if rules.trader_preventive_restock_low_stock_days < 0:
+        add_issue("rules.trader_preventive_restock_low_stock_days 須 >= 0")
+    if rules.trader_preventive_restock_priority_multiplier < 1:
+        add_issue("rules.trader_preventive_restock_priority_multiplier 須 >= 1")
+    if rules.broker_intel is not None:
+        bi = rules.broker_intel
+        if bi.reversion_horizon_days < 1:
+            add_issue("rules.broker_intel.reversion_horizon_days 須 >= 1")
+        if bi.stale_specialty_target_days < 0:
+            add_issue("rules.broker_intel.stale_specialty_target_days 須 >= 0")
+        if bi.stale_non_specialty_target_days < 0:
+            add_issue("rules.broker_intel.stale_non_specialty_target_days 須 >= 0")
+        if bi.unknown_port_fallback_daily_demand <= 0:
+            add_issue("rules.broker_intel.unknown_port_fallback_daily_demand 須 > 0")
     for tier in VALID_TIERS:
         if tier not in rules.standard_workshop_max_workers_by_tier:
             add_issue(f"rules.standard_workshop_max_workers_by_tier 缺少層級 {tier}")
@@ -2046,6 +2201,10 @@ def _validate_rules(
         add_issue(
             "rules.city_expansion startup_zero_to_one_warmup_days 與 intel_max_age_days 須 >= 0"
         )
+    if ce.min_external_consumer_ports < 1:
+        add_issue("rules.city_expansion.min_external_consumer_ports 須 >= 1")
+    if ce.min_external_producer_ports < 1:
+        add_issue("rules.city_expansion.min_external_producer_ports 須 >= 1")
     if not (0 < ce.external_shortage_port_ratio <= 1):
         add_issue("rules.city_expansion.external_shortage_port_ratio 須介於 (0, 1]")
     if not (0 < ce.external_producer_glut_port_ratio <= 1):
@@ -2630,6 +2789,7 @@ def build_world_from_data(
     initial_trader_cash_override: Fraction | None = None,
     seed_override: int | None = None,
     city_expansion_enabled_override: bool | None = None,
+    broker_intel_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -2995,6 +3155,11 @@ def build_world_from_data(
                 home_port_id=(fl.home_port_id if fl.bound_to_home_port else None),
             )
 
+    poor_necessities = frozenset(
+        bundle.consumption.necessity_shortage_penalties.get(
+            ResidentClass.POOR, {}
+        ).keys()
+    )
     trader_ai_cfg = TraderAIConfig(
         min_dispatch_profit=rules.trader_min_dispatch_profit,
         min_dispatch_roi=rules.trader_min_dispatch_roi,
@@ -3036,14 +3201,50 @@ def build_world_from_data(
             if rules.trader_fleet_expansion is not None
             else None
         ),
+        same_owner_reservation_only=rules.trader_same_owner_reservation_only,
+        enable_freshness_risk_discount=rules.trader_enable_freshness_risk_discount,
+        freshness_discount_horizon_days=rules.trader_freshness_discount_horizon_days,
+        freshness_min_confidence_ratio=rules.trader_freshness_min_confidence_ratio,
+        enable_top_k_route_dispersion=rules.trader_enable_top_k_route_dispersion,
+        dispersion_top_k=rules.trader_dispersion_top_k,
+        dispersion_score_min_ratio=rules.trader_dispersion_score_min_ratio,
+        enable_home_port_preventive_restock=rules.trader_enable_home_port_preventive_restock,
+        preventive_restock_low_stock_days=rules.trader_preventive_restock_low_stock_days,
+        preventive_restock_priority_multiplier=(
+            rules.trader_preventive_restock_priority_multiplier
+        ),
+        preventive_restock_good_ids=poor_necessities,
     )
-    trader_ai = TrampTraderAI(config=trader_ai_cfg)
+
+    use_broker_intel = (
+        (rules.broker_intel is not None and rules.broker_intel.enabled)
+        if broker_intel_enabled_override is None
+        else broker_intel_enabled_override
+    )
+    broker_intel_net: BrokerIntelNetwork | None = None
+    intel_provider: MarketIntelProvider
+    if use_broker_intel:
+        broker_cfg = (
+            rules.broker_intel.to_broker_intel_config()
+            if rules.broker_intel is not None
+            else BrokerIntelConfig(enabled=True)
+        )
+        broker_intel_net = BrokerIntelNetwork(config=broker_cfg)
+        intel_provider = broker_intel_net
+    else:
+        intel_provider = RealtimeMarketIntelProvider()
+
+    trader_ai = TrampTraderAI(
+        config=trader_ai_cfg,
+        intel_provider=intel_provider,
+    )
 
     city_expansion_engine = CityExpansionEngine(
         config=ce_cfg,
         base_prices=base_prices,
         recipes_by_output=recipes_by_output,
         good_tiers=good_tiers,
+        intel_provider=intel_provider,
         stagger_seed=effective_seed,
     )
     city_expansion_engine.initialize_phases(tuple(sorted(city_sims.keys())))
@@ -3066,7 +3267,10 @@ def build_world_from_data(
         fleet_registry=fleet_registry,
         trader_ai_handler=trader_ai,
         city_expansion_handler=city_expansion_engine,
+        intel_sync_hook=broker_intel_net,
     )
+    if broker_intel_net is not None:
+        broker_intel_net.initialize_world(world, current_tick=0)
 
     return BuiltWorld(
         bundle=bundle,
@@ -3084,4 +3288,5 @@ def build_world_from_data(
         trader_accounts=trader_accounts,
         city_expansion_config=ce_cfg,
         city_expansion_engine=city_expansion_engine,
+        broker_intel=broker_intel_net,
     )

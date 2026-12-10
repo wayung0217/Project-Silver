@@ -43,6 +43,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
     "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_broker_intel_sync": "每小時：牙行情報靠港／出航雙向同步",
     "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
     "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
     "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
@@ -480,8 +481,188 @@ def summarize_long_horizon_reports(
                         min(float(r["rice_shipped_qty"]) for r in st_rows),
                         max(float(r["rice_shipped_qty"]) for r in st_rows),
                     ],
+                    "ship_days_range": [
+                        min(int(r.get("ship_days", 0)) for r in st_rows),
+                        max(int(r.get("ship_days", 0)) for r in st_rows),
+                    ],
+                    "expected_trade_profit_whole_range": [
+                        min(float(r.get("expected_trade_profit_whole", 0.0)) for r in st_rows),
+                        max(float(r.get("expected_trade_profit_whole", 0.0)) for r in st_rows),
+                    ],
+                    "expected_profit_per_ship_day_range": [
+                        min(float(r.get("expected_profit_per_ship_day", 0.0)) for r in st_rows),
+                        max(float(r.get("expected_profit_per_ship_day", 0.0)) for r in st_rows),
+                    ],
+                    "shipped_space_per_ship_day_range": [
+                        min(float(r.get("shipped_space_per_ship_day", 0.0)) for r in st_rows),
+                        max(float(r.get("shipped_space_per_ship_day", 0.0)) for r in st_rows),
+                    ],
                 }
             )
+
+    l4a_per_seed_final: list[dict[str, Any]] = []
+    for i, rep in enumerate(ordered):
+        l4a_fin = milestone_maps[i][final_day].get("l4a_telemetry")
+        if isinstance(l4a_fin, dict):
+            l4a_per_seed_final.append({"seed": int(rep["seed"]), **l4a_fin})
+
+    l4a_summary: dict[str, Any] = {}
+    if l4a_per_seed_final:
+        bih_rows = [r.get("broker_intel_health", {}) for r in l4a_per_seed_final]
+        ht_rows = [r.get("herding_and_tools", {}) for r in l4a_per_seed_final]
+        slb_rows = [r.get("stop_loss_breakdown", {}) for r in l4a_per_seed_final]
+        tp_rows = [r.get("trader_profitability", {}) for r in l4a_per_seed_final]
+
+        focus_ids = sorted(
+            {
+                str(cid)
+                for b in bih_rows
+                for cid in (b.get("focus_ports") or {}).keys()
+            }
+        )
+        focus_ports_summary: dict[str, dict[str, Any]] = {}
+        for cid in focus_ids:
+            fp_items = [
+                (b.get("focus_ports") or {}).get(cid, {})
+                for b in bih_rows
+                if cid in (b.get("focus_ports") or {})
+            ]
+            if fp_items:
+                focus_ports_summary[cid] = {
+                    "avg_external_age_days_range": [
+                        min(float(p.get("avg_external_age_days", 0.0)) for p in fp_items),
+                        max(float(p.get("avg_external_age_days", 0.0)) for p in fp_items),
+                    ],
+                    "max_external_age_days_range": [
+                        min(float(p.get("max_external_age_days", 0.0)) for p in fp_items),
+                        max(float(p.get("max_external_age_days", 0.0)) for p in fp_items),
+                    ],
+                }
+
+        l4a_summary = {
+            "per_seed_final": l4a_per_seed_final,
+            "broker_intel_health": {
+                "enabled": any(bool(b.get("enabled", False)) for b in bih_rows),
+                "coverage_pct_range": [
+                    min(float(b.get("coverage_pct", 0.0)) for b in bih_rows),
+                    max(float(b.get("coverage_pct", 0.0)) for b in bih_rows),
+                ],
+                "avg_external_age_days_range": [
+                    min(float(b.get("avg_external_age_days", 0.0)) for b in bih_rows),
+                    max(float(b.get("avg_external_age_days", 0.0)) for b in bih_rows),
+                ],
+                "max_external_age_days_range": [
+                    min(float(b.get("max_external_age_days", 0.0)) for b in bih_rows),
+                    max(float(b.get("max_external_age_days", 0.0)) for b in bih_rows),
+                ],
+                "peak_avg_external_age_days_range": [
+                    min(float(b.get("peak_avg_external_age_days", 0.0)) for b in bih_rows),
+                    max(float(b.get("peak_avg_external_age_days", 0.0)) for b in bih_rows),
+                ],
+                "peak_max_external_age_days_range": [
+                    min(float(b.get("peak_max_external_age_days", 0.0)) for b in bih_rows),
+                    max(float(b.get("peak_max_external_age_days", 0.0)) for b in bih_rows),
+                ],
+                "arrival_sync_count_range": [
+                    min(int(b.get("arrival_sync_count", 0)) for b in bih_rows),
+                    max(int(b.get("arrival_sync_count", 0)) for b in bih_rows),
+                ],
+                "departure_sync_count_range": [
+                    min(int(b.get("departure_sync_count", 0)) for b in bih_rows),
+                    max(int(b.get("departure_sync_count", 0)) for b in bih_rows),
+                ],
+                "mailbag_deliveries_range": [
+                    min(int(b.get("mailbag_deliveries", 0)) for b in bih_rows),
+                    max(int(b.get("mailbag_deliveries", 0)) for b in bih_rows),
+                ],
+                "focus_ports": focus_ports_summary,
+            },
+            "herding_and_tools": {
+                "clustering_3plus_pct_range": [
+                    min(float(h.get("clustering_3plus_pct", 0.0)) for h in ht_rows),
+                    max(float(h.get("clustering_3plus_pct", 0.0)) for h in ht_rows),
+                ],
+                "max_other_fleets_same_dest_range": [
+                    min(int(h.get("max_other_fleets_same_dest", 0)) for h in ht_rows),
+                    max(int(h.get("max_other_fleets_same_dest", 0)) for h in ht_rows),
+                ],
+                "same_good_clustering_3plus_pct_range": [
+                    min(float(h.get("same_good_clustering_3plus_pct", 0.0)) for h in ht_rows),
+                    max(float(h.get("same_good_clustering_3plus_pct", 0.0)) for h in ht_rows),
+                ],
+                "max_other_fleets_same_dest_good_range": [
+                    min(int(h.get("max_other_fleets_same_dest_good", 0)) for h in ht_rows),
+                    max(int(h.get("max_other_fleets_same_dest_good", 0)) for h in ht_rows),
+                ],
+                "top_k_dispersed_dispatches_range": [
+                    min(int(h.get("top_k_dispersed_dispatches", 0)) for h in ht_rows),
+                    max(int(h.get("top_k_dispersed_dispatches", 0)) for h in ht_rows),
+                ],
+                "top_k_dispersion_pct_range": [
+                    min(float(h.get("top_k_dispersion_pct", 0.0)) for h in ht_rows),
+                    max(float(h.get("top_k_dispersion_pct", 0.0)) for h in ht_rows),
+                ],
+                "preventive_restock_dispatches_range": [
+                    min(int(h.get("preventive_restock_dispatches", 0)) for h in ht_rows),
+                    max(int(h.get("preventive_restock_dispatches", 0)) for h in ht_rows),
+                ],
+            },
+            "stop_loss_breakdown": {
+                "stop_loss_local_liquidations_range": [
+                    min(int(s.get("stop_loss_local_liquidations", 0)) for s in slb_rows),
+                    max(int(s.get("stop_loss_local_liquidations", 0)) for s in slb_rows),
+                ],
+                "stop_loss_local_sold_qty_range": [
+                    min(float(s.get("stop_loss_local_sold_qty", 0.0)) for s in slb_rows),
+                    max(float(s.get("stop_loss_local_sold_qty", 0.0)) for s in slb_rows),
+                ],
+                "stop_loss_relocation_dispatches_range": [
+                    min(int(s.get("stop_loss_relocation_dispatches", 0)) for s in slb_rows),
+                    max(int(s.get("stop_loss_relocation_dispatches", 0)) for s in slb_rows),
+                ],
+                "stop_loss_relocation_qty_range": [
+                    min(float(s.get("stop_loss_relocation_qty", 0.0)) for s in slb_rows),
+                    max(float(s.get("stop_loss_relocation_qty", 0.0)) for s in slb_rows),
+                ],
+            },
+            "trader_profitability": {
+                "allow_negative_buy": any(
+                    bool(t.get("allow_negative_buy", False)) for t in tp_rows
+                ),
+                "dip_negative_count_range": [
+                    min(int(t.get("dip_negative_count", 0)) for t in tp_rows),
+                    max(int(t.get("dip_negative_count", 0)) for t in tp_rows),
+                ],
+                "worst_trough_whole_range": [
+                    min(float(t.get("worst_trough_whole", 0.0)) for t in tp_rows),
+                    max(float(t.get("worst_trough_whole", 0.0)) for t in tp_rows),
+                ],
+                "total_net_profit_whole_range": [
+                    min(float(t.get("total_net_profit_whole", 0.0)) for t in tp_rows),
+                    max(float(t.get("total_net_profit_whole", 0.0)) for t in tp_rows),
+                ],
+                "total_expected_trade_profit_whole_range": [
+                    min(float(t.get("total_expected_trade_profit_whole", 0.0)) for t in tp_rows),
+                    max(float(t.get("total_expected_trade_profit_whole", 0.0)) for t in tp_rows),
+                ],
+                "total_ship_days_range": [
+                    min(int(t.get("total_ship_days", 0)) for t in tp_rows),
+                    max(int(t.get("total_ship_days", 0)) for t in tp_rows),
+                ],
+                "net_profit_per_ship_day_range": [
+                    min(float(t.get("net_profit_per_ship_day", 0.0)) for t in tp_rows),
+                    max(float(t.get("net_profit_per_ship_day", 0.0)) for t in tp_rows),
+                ],
+                "revenue_per_ship_day_range": [
+                    min(float(t.get("revenue_per_ship_day", 0.0)) for t in tp_rows),
+                    max(float(t.get("revenue_per_ship_day", 0.0)) for t in tp_rows),
+                ],
+                "shipped_space_per_ship_day_range": [
+                    min(float(t.get("shipped_space_per_ship_day", 0.0)) for t in tp_rows),
+                    max(float(t.get("shipped_space_per_ship_day", 0.0)) for t in tp_rows),
+                ],
+            },
+        }
 
     summary_payload: dict[str, Any] = {
         "schema_version": "1.0",
@@ -515,6 +696,7 @@ def summarize_long_horizon_reports(
             "final_by_ship_type": sc_final_by_ship_type,
             "per_seed_final": sc_per_seed_final,
         },
+        "l4a_summary": l4a_summary,
         "anomaly_flags": anomaly_flags,
         "per_seed_summary": per_seed_summary_rows,
     }
@@ -958,6 +1140,121 @@ def summarize_long_horizon_reports(
                     f"{_range_float_str(list(st_r['port_stay_time_share_pct_range']), digits=1)}%/"
                     f"{_range_float_str(list(st_r['idle_time_share_pct_range']), digits=1)}% | "
                     f"{_range_float_str(list(st_r['rice_shipped_qty_range']), digits=0)} |"
+                )
+
+    if l4a_per_seed_final and l4a_summary:
+        bih_sum = l4a_summary["broker_intel_health"]
+        ht_sum = l4a_summary["herding_and_tools"]
+        slb_sum = l4a_summary["stop_loss_breakdown"]
+        tp_sum = l4a_summary["trader_profitability"]
+        lines.extend(
+            [
+                "",
+                "## 八、L4A 牙行延遲情報、防扎堆工具、跳港斬倉與商隊效率專項",
+                "",
+                f"### 8.1 牙行情報年齡健康度、同步計數與重點港（期末第 `{final_day}` 天跨種子區間）",
+                "",
+            ]
+        )
+        if bih_sum.get("enabled"):
+            lines.extend(
+                [
+                    (
+                        f"- **雙向同步次數與郵袋傳遞**：靠港同步 `{_range_int_str(list(bih_sum['arrival_sync_count_range']))}` 次、"
+                        f"出航同步 `{_range_int_str(list(bih_sum['departure_sync_count_range']))}` 次、"
+                        f"隨船郵袋交寄 `{_range_int_str(list(bih_sum['mailbag_deliveries_range']))}` 次"
+                    ),
+                    (
+                        f"- **全海圖外港牙行覆蓋與情報年齡**：已知率 `{_range_float_str(list(bih_sum['coverage_pct_range']), digits=1)}%`；"
+                        f"期末均齡 `{_range_float_str(list(bih_sum['avg_external_age_days_range']), digits=2)}` 天 / "
+                        f"最舊 `{_range_float_str(list(bih_sum['max_external_age_days_range']), digits=2)}` 天；"
+                        f"全期尖峰均齡 `{_range_float_str(list(bih_sum['peak_avg_external_age_days_range']), digits=2)}` 天 / "
+                        f"最舊 `{_range_float_str(list(bih_sum['peak_max_external_age_days_range']), digits=2)}` 天"
+                    ),
+                ]
+            )
+            fp_sum = bih_sum.get("focus_ports", {})
+            if isinstance(fp_sum, dict) and fp_sum:
+                fp_parts = [
+                    f"{cid}: 均 `{_range_float_str(list(fp['avg_external_age_days_range']), digits=1)}` 天 / "
+                    f"最舊 `{_range_float_str(list(fp['max_external_age_days_range']), digits=1)}` 天"
+                    for cid, fp in sorted(fp_sum.items())
+                ]
+                lines.append(f"- **邊陲／重點港外部情報延遲**：{' ｜ '.join(fp_parts)}")
+        else:
+            lines.append("- **牙行模式**：未啟用（即時行情對照組）")
+
+        lines.extend(
+            [
+                "",
+                f"### 8.2 防扎堆、工具觸發、跳港斬倉與商隊單位船日效率（期末第 `{final_day}` 天）",
+                "",
+                (
+                    f"- **商隊扎堆（跨種子區間）**：同目的港 3+ 扎堆率 **`{_range_float_str(list(ht_sum['clustering_3plus_pct_range']), digits=1)}%`**"
+                    f"（單港最高 `{_range_int_str(list(ht_sum['max_other_fleets_same_dest_range']))}` 隊）；"
+                    f"同港同貨 3+ 扎堆率 **`{_range_float_str(list(ht_sum['same_good_clustering_3plus_pct_range']), digits=1)}%`**"
+                    f"（同貨最高 `{_range_int_str(list(ht_sum['max_other_fleets_same_dest_good_range']))}` 隊）"
+                ),
+                (
+                    f"- **工具 2 與工具 3 觸發次數**：Top-K 分流 `{_range_int_str(list(ht_sum['top_k_dispersed_dispatches_range']))}` 趟"
+                    f"（`{_range_float_str(list(ht_sum['top_k_dispersion_pct_range']), digits=1)}%`），"
+                    f"母港預防補糧 `{_range_int_str(list(ht_sum['preventive_restock_dispatches_range']))}` 趟"
+                ),
+                (
+                    f"- **7A 斬倉拆解**：現地清倉 `{_range_int_str(list(slb_sum['stop_loss_local_liquidations_range']))}` 次"
+                    f"（貨量 `{_range_float_str(list(slb_sum['stop_loss_local_sold_qty_range']), digits=1)}`），"
+                    f"跳港斬倉 `{_range_int_str(list(slb_sum['stop_loss_relocation_dispatches_range']))}` 次"
+                    f"（貨量 `{_range_float_str(list(slb_sum['stop_loss_relocation_qty_range']), digits=1)}`）"
+                ),
+                (
+                    f"- **商隊盈利與船日效率**（`allow_negative_buy={tp_sum.get('allow_negative_buy', False)}`）："
+                    f"曾負現金過渡 `{_range_int_str(list(tp_sum['dip_negative_count_range']))}` 商"
+                    f"（最低谷底 `{_range_float_str(list(tp_sum['worst_trough_whole_range']), digits=1)}` 元）；"
+                    f"實際淨利 `{_range_float_str(list(tp_sum['total_net_profit_whole_range']), digits=0, signed=True)}` 元 vs "
+                    f"預期交易毛利 `{_range_float_str(list(tp_sum['total_expected_trade_profit_whole_range']), digits=0, signed=True)}` 元；"
+                    f"日均單船營收 `{_range_float_str(list(tp_sum['revenue_per_ship_day_range']), digits=1)}` 元 / "
+                    f"淨利 `{_range_float_str(list(tp_sum['net_profit_per_ship_day_range']), digits=1, signed=True)}` 元 / "
+                    f"裝運 `{_range_float_str(list(tp_sum['shipped_space_per_ship_day_range']), digits=2)}` 格"
+                ),
+                "",
+                "| Seed | 同港3+扎堆% | 同港同貨3+% | Top-K分流% | 預防補糧 | 現地斬倉(次/量) | 跳港斬倉(次/量) | 負現金商(谷底) | 實際總淨利(預期毛利) | 總船日 | 日均單船淨利/裝運 |",
+                "|---:|---:|---:|---:|---:|---|---|---|---:|---:|---|",
+            ]
+        )
+        for row in l4a_per_seed_final:
+            ht_r = row.get("herding_and_tools", {})
+            sl_r = row.get("stop_loss_breakdown", {})
+            tp_r = row.get("trader_profitability", {})
+            lines.append(
+                f"| {row['seed']} | {float(ht_r.get('clustering_3plus_pct', 0.0)):.1f}% | "
+                f"{float(ht_r.get('same_good_clustering_3plus_pct', 0.0)):.1f}% | "
+                f"{float(ht_r.get('top_k_dispersion_pct', 0.0)):.1f}% | "
+                f"{int(ht_r.get('preventive_restock_dispatches', 0)):,} | "
+                f"{int(sl_r.get('stop_loss_local_liquidations', 0)):,}/{float(sl_r.get('stop_loss_local_sold_qty', 0.0)):,.0f} | "
+                f"{int(sl_r.get('stop_loss_relocation_dispatches', 0)):,}/{float(sl_r.get('stop_loss_relocation_qty', 0.0)):,.0f} | "
+                f"{int(tp_r.get('dip_negative_count', 0))}/{int(tp_r.get('trader_count', 0))} ({float(tp_r.get('worst_trough_whole', 0.0)):,.0f}) | "
+                f"{float(tp_r.get('total_net_profit_whole', 0.0)):+,.0f} ({float(tp_r.get('total_expected_trade_profit_whole', 0.0)):+,.0f}) | "
+                f"{int(tp_r.get('total_ship_days', 0)):,} | "
+                f"{float(tp_r.get('net_profit_per_ship_day', 0.0)):+.1f}元 / {float(tp_r.get('shipped_space_per_ship_day', 0.0)):.2f}格 |"
+            )
+
+        if sc_final_by_ship_type:
+            lines.extend(
+                [
+                    "",
+                    f"### 8.3 各船型單位船日裝運與預期毛利比較（期末第 `{final_day}` 天跨種子區間）",
+                    "",
+                    "| 船型 | 累積船日(船·日) | 累計預期交易毛利(元) | 日均單船預期毛利(元/船·日) | 日均單船裝運體積(格/船·日) |",
+                    "|---|---:|---:|---:|---:|",
+                ]
+            )
+            for st_r in sc_final_by_ship_type:
+                lines.append(
+                    f"| {st_r['name_zh_tw']} ({st_r['ship_type_id']}) | "
+                    f"{_range_int_str(list(st_r['ship_days_range']))} | "
+                    f"{_range_float_str(list(st_r['expected_trade_profit_whole_range']), digits=0, signed=True)} | "
+                    f"{_range_float_str(list(st_r['expected_profit_per_ship_day_range']), digits=1, signed=True)} | "
+                    f"{_range_float_str(list(st_r['shipped_space_per_ship_day_range']), digits=2)} |"
                 )
 
     lines.extend(["", "### 自動驗收警訊清單", ""])

@@ -114,6 +114,8 @@ class CityExpansionConfig:
     ping_pong_window_days: int
     buy_order_market_premium_multiplier: Fraction = Fraction(0)
     city_wallet_safety_reserve: Fraction = Fraction(0)
+    min_external_consumer_ports: int = 1
+    min_external_producer_ports: int = 1
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -248,6 +250,10 @@ class CityExpansionConfig:
             raise ValueError("reopen day thresholds must be >= 0")
         if self.ping_pong_window_days < 1:
             raise ValueError("ping_pong_window_days must be >= 1")
+        if self.min_external_consumer_ports < 1:
+            raise ValueError("min_external_consumer_ports must be >= 1")
+        if self.min_external_producer_ports < 1:
+            raise ValueError("min_external_producer_ports must be >= 1")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -261,6 +267,8 @@ class CityExpansionConfig:
             external_priority_bonus_weight=self.external_priority_bonus_weight,
             mothball_extreme_glut_stock_days=self.mothball_extreme_glut_stock_days,
             intel_max_age_days=self.intel_max_age_days,
+            min_external_consumer_ports=self.min_external_consumer_ports,
+            min_external_producer_ports=self.min_external_producer_ports,
         )
 
 

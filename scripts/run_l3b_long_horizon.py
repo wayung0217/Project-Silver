@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from silver_sim import (
+    AccountType,
     BuiltWorld,
     ConstructionKind,
     ConstructionStatus,
@@ -67,6 +68,7 @@ FOCUS_CITY_IDS: tuple[str, ...] = (
 )
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_broker_intel_sync": "每小時：牙行靠港／出航雙向同步情報簿",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
@@ -264,11 +266,16 @@ def run_long_horizon_seed(
     sailing_ticks_by_fleet: dict[str, int] = {}
     port_stay_ticks_by_fleet: dict[str, int] = {}
     idle_ticks_by_fleet: dict[str, int] = {}
+    ship_days_by_fleet: dict[str, int] = {}
     for fl in world.fleet_registry.list_fleets():
         fleet_ship_type[fl.fleet_id] = fl.ships[0].ship_type.ship_type_id
         sailing_ticks_by_fleet[fl.fleet_id] = 0
         port_stay_ticks_by_fleet[fl.fleet_id] = 0
         idle_ticks_by_fleet[fl.fleet_id] = 0
+        ship_days_by_fleet[fl.fleet_id] = 0
+
+    peak_broker_avg_age_days = 0.0
+    peak_broker_max_age_days = 0.0
 
     # 貨物與施工消耗累計容器
     sum_supply: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
@@ -338,6 +345,21 @@ def run_long_horizon_seed(
             continue
 
         day_idx = ds.day_index
+        for fl in world.fleet_registry.list_fleets():
+            if fl.owner_account.account_type is AccountType.TRADER:
+                ship_days_by_fleet[fl.fleet_id] = (
+                    ship_days_by_fleet.get(fl.fleet_id, 0) + len(fl.ships)
+                )
+        if built.broker_intel is not None:
+            bi_day = built.broker_intel.world_intel_health_snapshot(
+                world, current_tick=world.current_tick
+            )
+            peak_broker_avg_age_days = max(
+                peak_broker_avg_age_days, float(bi_day.avg_external_age_days)
+            )
+            peak_broker_max_age_days = max(
+                peak_broker_max_age_days, float(bi_day.max_external_age_days)
+            )
         max_daily_money_imb = max(
             max_daily_money_imb, abs(ds.money_conservation.imbalance.raw)
         )
@@ -505,9 +527,19 @@ def run_long_horizon_seed(
         sum_chained_empty = 0
         sum_sl_local = 0
         sum_sl_reloc = 0
+        sum_sl_local_qty_raw = 0
+        sum_sl_reloc_qty_raw = 0
         sum_tot_dep = 0
         sum_crowded_dep = 0
         max_other_dest_all = 0
+        sum_same_good_crowded = 0
+        max_same_good_other_all = 0
+        sum_top_k_dispersed = 0
+        sum_preventive_restock = 0
+        sum_expected_profit_raw = 0
+        sum_sell_rev_raw = 0
+        total_ship_days_all = 0
+        dip_negative_count = 0
         sum_all_load_ratio = Fraction(0, 1)
         sum_trade_load_ratio = Fraction(0, 1)
         sum_trade_cargo_space = Fraction(0, 1)
@@ -547,6 +579,8 @@ def run_long_horizon_seed(
                 "sailing_ticks": 0,
                 "port_stay_ticks": 0,
                 "idle_ticks": 0,
+                "ship_days": 0,
+                "expected_trade_profit_raw": 0,
             }
             for st in bundle.ship_types
         }
@@ -557,6 +591,8 @@ def run_long_horizon_seed(
             init_raw = initial_cash_raw_by_trader[tid]
             min_raw = ledger.min_balance_of(acct).raw
             fin_raw = ledger.balance_of(acct).raw
+            if min_raw < 0:
+                dip_negative_count += 1
             if first_trough or min_raw < worst_trough_raw:
                 worst_trough_raw = min_raw
                 first_trough = False
@@ -572,6 +608,7 @@ def run_long_horizon_seed(
             pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
             max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
             total_ship_purchase_raw += ship_purchase_raw[tid]
+            sum_sell_rev_raw += sell_rev_raw[tid]
 
             net_profit_whole = round(net_cash_delta_raw / m_scale, MONEY_ROUND_DIGITS)
             profit_wholes.append(net_profit_whole)
@@ -593,11 +630,19 @@ def run_long_horizon_seed(
             tr_chained_empty = 0
             tr_sl_local = 0
             tr_sl_reloc = 0
+            tr_sl_local_qty_raw = 0
+            tr_sl_reloc_qty_raw = 0
             tr_bo_deliv = 0
             tr_bo_qty_raw = 0
             tr_home_arr = 0
             tr_crowded_dep = 0
             tr_max_other = 0
+            tr_same_good_crowded = 0
+            tr_max_same_good_other = 0
+            tr_top_k_disp = 0
+            tr_prev_restock = 0
+            tr_exp_profit_raw = 0
+            tr_ship_days = 0
             tr_sum_all_ratio = Fraction(0, 1)
             tr_sum_trd_ratio = Fraction(0, 1)
             tr_sum_trd_space = Fraction(0, 1)
@@ -622,6 +667,7 @@ def run_long_horizon_seed(
                 if (s_ticks + p_ticks + i_ticks) != elapsed_ticks:
                     fleet_time_mismatch_count += 1
 
+                fl_ship_days = ship_days_by_fleet.get(fid, 0)
                 rice_raw = snap.goods_bought_qty_raw_by_good.get("rice", 0)
 
                 total_fleet_count += 1
@@ -644,11 +690,21 @@ def run_long_horizon_seed(
                 tr_chained_empty += snap.chained_empty_repositions
                 tr_sl_local += snap.stop_loss_local_liquidations
                 tr_sl_reloc += snap.stop_loss_relocation_dispatches
+                tr_sl_local_qty_raw += snap.stop_loss_local_sold_qty_raw
+                tr_sl_reloc_qty_raw += snap.stop_loss_relocation_qty_raw
                 tr_bo_deliv += snap.buy_order_deliveries
                 tr_bo_qty_raw += snap.buy_order_delivered_qty_raw
                 tr_home_arr += snap.home_arrivals
                 tr_crowded_dep += snap.departures_with_3plus_en_route
                 tr_max_other = max(tr_max_other, snap.max_other_fleets_same_dest)
+                tr_same_good_crowded += snap.departures_with_3plus_same_good_en_route
+                tr_max_same_good_other = max(
+                    tr_max_same_good_other, snap.max_other_fleets_same_dest_good
+                )
+                tr_top_k_disp += snap.top_k_dispersed_dispatches
+                tr_prev_restock += snap.preventive_restock_dispatches
+                tr_exp_profit_raw += snap.expected_trade_profit_raw_total
+                tr_ship_days += fl_ship_days
                 tr_sum_all_ratio += snap.sum_departure_load_ratio
                 tr_sum_trd_ratio += snap.sum_trade_load_ratio
                 tr_sum_trd_space += snap.sum_trade_cargo_space
@@ -663,11 +719,21 @@ def run_long_horizon_seed(
                 sum_chained_empty += snap.chained_empty_repositions
                 sum_sl_local += snap.stop_loss_local_liquidations
                 sum_sl_reloc += snap.stop_loss_relocation_dispatches
+                sum_sl_local_qty_raw += snap.stop_loss_local_sold_qty_raw
+                sum_sl_reloc_qty_raw += snap.stop_loss_relocation_qty_raw
                 sum_tot_dep += snap.total_departures
                 sum_crowded_dep += snap.departures_with_3plus_en_route
                 max_other_dest_all = max(
                     max_other_dest_all, snap.max_other_fleets_same_dest
                 )
+                sum_same_good_crowded += snap.departures_with_3plus_same_good_en_route
+                max_same_good_other_all = max(
+                    max_same_good_other_all, snap.max_other_fleets_same_dest_good
+                )
+                sum_top_k_dispersed += snap.top_k_dispersed_dispatches
+                sum_preventive_restock += snap.preventive_restock_dispatches
+                sum_expected_profit_raw += snap.expected_trade_profit_raw_total
+                total_ship_days_all += fl_ship_days
                 sum_all_load_ratio += snap.sum_departure_load_ratio
                 sum_trade_load_ratio += snap.sum_trade_load_ratio
                 sum_trade_cargo_space += snap.sum_trade_cargo_space
@@ -700,6 +766,10 @@ def run_long_horizon_seed(
                 st_bucket["sailing_ticks"] += s_ticks
                 st_bucket["port_stay_ticks"] += p_ticks
                 st_bucket["idle_ticks"] += i_ticks
+                st_bucket["ship_days"] += fl_ship_days
+                st_bucket["expected_trade_profit_raw"] += (
+                    snap.expected_trade_profit_raw_total
+                )
 
             avg_load_pct = (
                 round(
@@ -737,6 +807,15 @@ def run_long_horizon_seed(
                     "min_balance_whole": round(min_raw / m_scale, MONEY_ROUND_DIGITS),
                     "final_balance_whole": round(fin_raw / m_scale, MONEY_ROUND_DIGITS),
                     "net_profit_whole": net_profit_whole,
+                    "expected_trade_profit_whole": round(
+                        tr_exp_profit_raw / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "ship_days": tr_ship_days,
+                    "net_profit_per_ship_day": (
+                        round(net_profit_whole / float(tr_ship_days), MONEY_ROUND_DIGITS)
+                        if tr_ship_days > 0
+                        else 0.0
+                    ),
                     "goods_buy_spend_whole": round(
                         buy_spend_raw[tid] / m_scale, MONEY_ROUND_DIGITS
                     ),
@@ -760,6 +839,12 @@ def run_long_horizon_seed(
                     "chained_empty_repositions": tr_chained_empty,
                     "stop_loss_local_liquidations": tr_sl_local,
                     "stop_loss_relocation_dispatches": tr_sl_reloc,
+                    "stop_loss_local_sold_qty": round(
+                        tr_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
+                    "stop_loss_relocation_qty": round(
+                        tr_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
                     "buy_order_deliveries": tr_bo_deliv,
                     "buy_order_delivered_qty": round(
                         tr_bo_qty_raw / q_scale, QTY_ROUND_DIGITS
@@ -775,6 +860,10 @@ def run_long_horizon_seed(
                     "avg_trade_load_ratio_pct": avg_trade_load_pct,
                     "departures_with_3plus_en_route": tr_crowded_dep,
                     "max_other_fleets_same_dest": tr_max_other,
+                    "departures_with_3plus_same_good_en_route": tr_same_good_crowded,
+                    "max_other_fleets_same_dest_good": tr_max_same_good_other,
+                    "top_k_dispersed_dispatches": tr_top_k_disp,
+                    "preventive_restock_dispatches": tr_prev_restock,
                     "sailing_days": round(tr_s_ticks / tpd_float, PCT_ROUND_DIGITS),
                     "port_stay_days": round(tr_p_ticks / tpd_float, PCT_ROUND_DIGITS),
                     "idle_days": round(tr_i_ticks / tpd_float, PCT_ROUND_DIGITS),
@@ -785,6 +874,14 @@ def run_long_horizon_seed(
         crowd_pct = (
             round(
                 (sum_crowded_dep * float(PERCENT_MULTIPLIER)) / sum_tot_dep,
+                PCT_ROUND_DIGITS,
+            )
+            if sum_tot_dep > 0
+            else 0.0
+        )
+        same_good_crowd_pct = (
+            round(
+                (sum_same_good_crowded * float(PERCENT_MULTIPLIER)) / sum_tot_dep,
                 PCT_ROUND_DIGITS,
             )
             if sum_tot_dep > 0
@@ -802,10 +899,20 @@ def run_long_horizon_seed(
                 float(total_cargo_capacity_all), QTY_ROUND_DIGITS
             ),
             "profitable_count": sum(1 for p in profit_wholes if p > 0.0),
+            "dip_negative_count": dip_negative_count,
             "min_net_profit_whole": sorted_profits[0] if sorted_profits else 0.0,
             "median_net_profit_whole": _median_sorted(sorted_profits),
             "max_net_profit_whole": sorted_profits[-1] if sorted_profits else 0.0,
             "total_net_profit_whole": round(sum(profit_wholes), MONEY_ROUND_DIGITS),
+            "total_expected_trade_profit_whole": round(
+                sum_expected_profit_raw / m_scale, MONEY_ROUND_DIGITS
+            ),
+            "total_ship_days": total_ship_days_all,
+            "net_profit_per_ship_day": (
+                round(sum(profit_wholes) / float(total_ship_days_all), MONEY_ROUND_DIGITS)
+                if total_ship_days_all > 0
+                else 0.0
+            ),
             "worst_trough_whole": round(worst_trough_raw / m_scale, MONEY_ROUND_DIGITS),
             "total_buy_order_deliveries": sum_buy_order_deliveries,
             "total_buy_order_delivered_qty": round(
@@ -817,10 +924,21 @@ def run_long_horizon_seed(
             "chained_empty_repositions": sum_chained_empty,
             "stop_loss_local_liquidations": sum_sl_local,
             "stop_loss_relocation_dispatches": sum_sl_reloc,
+            "stop_loss_local_sold_qty": round(
+                sum_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+            ),
+            "stop_loss_relocation_qty": round(
+                sum_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
+            ),
             "total_departures": sum_tot_dep,
             "departures_3plus_en_route": sum_crowded_dep,
             "clustering_3plus_pct": crowd_pct,
             "max_other_fleets_same_dest": max_other_dest_all,
+            "departures_3plus_same_good_en_route": sum_same_good_crowded,
+            "same_good_clustering_3plus_pct": same_good_crowd_pct,
+            "max_other_fleets_same_dest_good": max_same_good_other_all,
+            "top_k_dispersed_dispatches": sum_top_k_dispersed,
+            "preventive_restock_dispatches": sum_preventive_restock,
         }
 
         # D1 與工地／收購單指標彙總
@@ -1211,6 +1329,28 @@ def run_long_horizon_seed(
                     ),
                     "rice_shipped_qty": round(float(st_rice_qty), QTY_ROUND_DIGITS),
                     "rice_shipped_space": round(float(st_rice_space), QTY_ROUND_DIGITS),
+                    "ship_days": int(st_b["ship_days"]),
+                    "expected_trade_profit_whole": round(
+                        int(st_b["expected_trade_profit_raw"]) / m_scale,
+                        MONEY_ROUND_DIGITS,
+                    ),
+                    "expected_profit_per_ship_day": (
+                        round(
+                            (int(st_b["expected_trade_profit_raw"]) / m_scale)
+                            / float(st_b["ship_days"]),
+                            MONEY_ROUND_DIGITS,
+                        )
+                        if int(st_b["ship_days"]) > 0
+                        else 0.0
+                    ),
+                    "shipped_space_per_ship_day": (
+                        round(
+                            float(st_shipped_space) / float(st_b["ship_days"]),
+                            QTY_ROUND_DIGITS,
+                        )
+                        if int(st_b["ship_days"]) > 0
+                        else 0.0
+                    ),
                 }
             )
 
@@ -1225,8 +1365,28 @@ def run_long_horizon_seed(
             "total_cargo_capacity_space": round(
                 float(total_cargo_capacity_all), QTY_ROUND_DIGITS
             ),
+            "total_ship_days": total_ship_days_all,
             "total_departures": sum_tot_dep,
             "trade_dispatches": sum_trade_dispatches,
+            "departures_3plus_en_route": sum_crowded_dep,
+            "clustering_3plus_pct": crowd_pct,
+            "departures_3plus_same_good_en_route": sum_same_good_crowded,
+            "same_good_clustering_3plus_pct": same_good_crowd_pct,
+            "shipped_space_per_ship_day": (
+                round(float(sum_goods_bought_space) / float(total_ship_days_all), QTY_ROUND_DIGITS)
+                if total_ship_days_all > 0
+                else 0.0
+            ),
+            "net_profit_per_ship_day": (
+                round(sum(profit_wholes) / float(total_ship_days_all), MONEY_ROUND_DIGITS)
+                if total_ship_days_all > 0
+                else 0.0
+            ),
+            "revenue_per_ship_day": (
+                round((sum_sell_rev_raw / m_scale) / float(total_ship_days_all), MONEY_ROUND_DIGITS)
+                if total_ship_days_all > 0
+                else 0.0
+            ),
             "empty_reposition_dispatches": sum_empty_rep,
             "reposition_piggyback_dispatches": sum_piggyback,
             "chained_empty_repositions": sum_chained_empty,
@@ -1411,6 +1571,160 @@ def run_long_horizon_seed(
             for pk, val in sorted(cur_phases.items())
         }
 
+        if built.broker_intel is not None:
+            bi_now = built.broker_intel.world_intel_health_snapshot(
+                world, current_tick=world.current_tick
+            )
+            cov_pct = (
+                round(
+                    (bi_now.known_external_pairs * float(PERCENT_MULTIPLIER))
+                    / bi_now.total_external_pairs,
+                    PCT_ROUND_DIGITS,
+                )
+                if bi_now.total_external_pairs > 0
+                else 0.0
+            )
+            broker_health_dict: dict[str, Any] = {
+                "enabled": True,
+                "arrival_sync_count": bi_now.arrival_sync_count,
+                "departure_sync_count": bi_now.departure_sync_count,
+                "mailbag_deliveries": bi_now.mailbag_deliveries,
+                "port_snapshots_updated_by_mailbag": bi_now.port_snapshots_updated_by_mailbag,
+                "owner_snapshots_pulled_from_port": bi_now.owner_snapshots_pulled_from_port,
+                "known_external_pairs": bi_now.known_external_pairs,
+                "total_external_pairs": bi_now.total_external_pairs,
+                "unknown_external_pairs": bi_now.unknown_external_pairs,
+                "coverage_pct": cov_pct,
+                "avg_external_age_days": round(
+                    float(bi_now.avg_external_age_days), RATIO_ROUND_DIGITS
+                ),
+                "max_external_age_days": round(
+                    float(bi_now.max_external_age_days), RATIO_ROUND_DIGITS
+                ),
+                "peak_avg_external_age_days": round(
+                    peak_broker_avg_age_days, RATIO_ROUND_DIGITS
+                ),
+                "peak_max_external_age_days": round(
+                    peak_broker_max_age_days, RATIO_ROUND_DIGITS
+                ),
+                "avg_owner_known_ports": round(
+                    float(bi_now.avg_owner_known_ports), RATIO_ROUND_DIGITS
+                ),
+                "focus_ports": {
+                    fcid: {
+                        "known_external_ports": bi_now.per_port_stats[fcid].known_external_ports,
+                        "total_external_ports": bi_now.per_port_stats[fcid].total_external_ports,
+                        "avg_external_age_days": round(
+                            float(bi_now.per_port_stats[fcid].avg_external_age_days),
+                            RATIO_ROUND_DIGITS,
+                        ),
+                        "max_external_age_days": round(
+                            float(bi_now.per_port_stats[fcid].max_external_age_days),
+                            RATIO_ROUND_DIGITS,
+                        ),
+                        "oldest_external_port_id": bi_now.per_port_stats[fcid].oldest_external_port_id,
+                    }
+                    for fcid in FOCUS_CITY_IDS
+                    if fcid in bi_now.per_port_stats
+                },
+            }
+        else:
+            broker_health_dict = {"enabled": False}
+
+        top_stop_loss_traders = sorted(
+            trader_records,
+            key=lambda r: (
+                int(r["stop_loss_relocation_dispatches"]) + int(r["stop_loss_local_liquidations"]),
+                int(r["stop_loss_relocation_qty"]),
+            ),
+            reverse=True,
+        )[:5]
+        l4a_telemetry = {
+            "broker_intel_health": broker_health_dict,
+            "stop_loss_breakdown": {
+                "stop_loss_local_liquidations": sum_sl_local,
+                "stop_loss_local_sold_qty": round(
+                    sum_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
+                "stop_loss_relocation_dispatches": sum_sl_reloc,
+                "stop_loss_relocation_qty": round(
+                    sum_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
+                "top_traders": [
+                    {
+                        "trader_id": r["trader_id"],
+                        "home_port_id": r["home_port_id"],
+                        "local_liquidations": r["stop_loss_local_liquidations"],
+                        "local_sold_qty": r["stop_loss_local_sold_qty"],
+                        "relocations": r["stop_loss_relocation_dispatches"],
+                        "relocation_qty": r["stop_loss_relocation_qty"],
+                    }
+                    for r in top_stop_loss_traders
+                ],
+            },
+            "herding_and_tools": {
+                "total_departures": sum_tot_dep,
+                "trade_dispatches": sum_trade_dispatches,
+                "departures_3plus_en_route": sum_crowded_dep,
+                "clustering_3plus_pct": crowd_pct,
+                "max_other_fleets_same_dest": max_other_dest_all,
+                "departures_3plus_same_good_en_route": sum_same_good_crowded,
+                "same_good_clustering_3plus_pct": same_good_crowd_pct,
+                "max_other_fleets_same_dest_good": max_same_good_other_all,
+                "top_k_dispersed_dispatches": sum_top_k_dispersed,
+                "top_k_dispersion_pct": (
+                    round(
+                        (sum_top_k_dispersed * float(PERCENT_MULTIPLIER))
+                        / sum_trade_dispatches,
+                        PCT_ROUND_DIGITS,
+                    )
+                    if sum_trade_dispatches > 0
+                    else 0.0
+                ),
+                "preventive_restock_dispatches": sum_preventive_restock,
+            },
+            "trader_profitability": {
+                "allow_negative_buy": built.ledger.trader_allow_negative_buy,
+                "trader_count": len(trader_records),
+                "profitable_count": sum(1 for p in profit_wholes if p > 0.0),
+                "dip_negative_count": dip_negative_count,
+                "worst_trough_whole": round(
+                    worst_trough_raw / m_scale, MONEY_ROUND_DIGITS
+                ),
+                "total_net_profit_whole": round(
+                    sum(profit_wholes), MONEY_ROUND_DIGITS
+                ),
+                "total_expected_trade_profit_whole": round(
+                    sum_expected_profit_raw / m_scale, MONEY_ROUND_DIGITS
+                ),
+                "total_sell_revenue_whole": round(
+                    sum_sell_rev_raw / m_scale, MONEY_ROUND_DIGITS
+                ),
+                "total_ship_days": total_ship_days_all,
+                "net_profit_per_ship_day": (
+                    round(sum(profit_wholes) / float(total_ship_days_all), MONEY_ROUND_DIGITS)
+                    if total_ship_days_all > 0
+                    else 0.0
+                ),
+                "revenue_per_ship_day": (
+                    round(
+                        (sum_sell_rev_raw / m_scale) / float(total_ship_days_all),
+                        MONEY_ROUND_DIGITS,
+                    )
+                    if total_ship_days_all > 0
+                    else 0.0
+                ),
+                "shipped_space_per_ship_day": (
+                    round(
+                        float(sum_goods_bought_space) / float(total_ship_days_all),
+                        QTY_ROUND_DIGITS,
+                    )
+                    if total_ship_days_all > 0
+                    else 0.0
+                ),
+            },
+        }
+
         milestone_snapshots.append(
             {
                 "day": day_idx,
@@ -1506,6 +1820,7 @@ def run_long_horizon_seed(
                     "records": trader_records,
                 },
                 "shipping_capacity": shipping_capacity,
+                "l4a_telemetry": l4a_telemetry,
             }
         )
         prev_milestone_day = day_idx
@@ -1586,6 +1901,13 @@ def run_long_horizon_seed(
         "city_expansion_enabled": built.city_expansion_config.enabled,
         "city_wallet_gate_enabled": built.city_expansion_config.city_wallet_gate_enabled,
         "trader_allow_negative_buy": built.ledger.trader_allow_negative_buy,
+        "broker_intel_enabled": built.broker_intel is not None,
+        "trader_tools_enabled": {
+            "same_owner_reservation_only": built.trader_ai_config.same_owner_reservation_only,
+            "freshness_risk_discount": built.trader_ai_config.enable_freshness_risk_discount,
+            "top_k_route_dispersion": built.trader_ai_config.enable_top_k_route_dispersion,
+            "home_port_preventive_restock": built.trader_ai_config.enable_home_port_preventive_restock,
+        },
         "initial_cash_override_whole": (
             float(initial_cash_override) if initial_cash_override is not None else None
         ),
@@ -1798,6 +2120,61 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                 f"{st_row['sailing_time_share_pct']:.1f}%/{st_row['port_stay_time_share_pct']:.1f}%/{st_row['idle_time_share_pct']:.1f}% | "
                 f"{st_row['rice_shipped_qty']:,.0f} |"
             )
+
+    l4a = final_m.get("l4a_telemetry")
+    if isinstance(l4a, dict):
+        bih = l4a.get("broker_intel_health", {})
+        slb = l4a.get("stop_loss_breakdown", {})
+        ht = l4a.get("herding_and_tools", {})
+        tp = l4a.get("trader_profitability", {})
+        lines.extend(
+            [
+                "",
+                f"## L4A 牙行延遲情報、防扎堆工具、跳港斬倉與商隊效率專項（期末第 `{final_m['day']}` 天）",
+                "",
+            ]
+        )
+        if bih.get("enabled"):
+            lines.append(
+                f"- **牙行雙向同步與情報年齡**：累計靠港同步 `{bih.get('arrival_sync_count', 0):,}` 次 / 出航同步 `{bih.get('departure_sync_count', 0):,}` 次"
+                f"（郵袋交寄 `{bih.get('mailbag_deliveries', 0):,}`、更新牙行快照 `{bih.get('port_snapshots_updated_by_mailbag', 0):,}`、拉回業主簿 `{bih.get('owner_snapshots_pulled_from_port', 0):,}`）；"
+                f"外港已知 `{bih.get('known_external_pairs', 0)}/{bih.get('total_external_pairs', 0)}` 對"
+                f"（未知 `{bih.get('unknown_external_pairs', 0)}` 對），"
+                f"期末均齡 **`{float(bih.get('avg_external_age_days', 0.0)):.2f}` 天** / 期末最舊 **`{float(bih.get('max_external_age_days', 0.0)):.2f}` 天**"
+                f"（全期尖峰均齡 `{float(bih.get('peak_avg_external_age_days', 0.0)):.2f}` 天 / 最舊 `{float(bih.get('peak_max_external_age_days', 0.0)):.2f}` 天）"
+            )
+            focus_ports = bih.get("focus_ports", {})
+            if focus_ports:
+                fp_parts = [
+                    f"{cid}:均{float(pdata.get('avg_external_age_days', 0.0)):.1f}d/最舊{float(pdata.get('max_external_age_days', 0.0)):.1f}d"
+                    for cid, pdata in sorted(focus_ports.items())
+                ]
+                lines.append(f"- **重點港外港情報延遲**：{' | '.join(fp_parts)}")
+        else:
+            lines.append("- **牙行模式**：未啟用（即時行情對照組）")
+        lines.extend(
+            [
+                (
+                    f"- **商隊扎堆與工具觸發**：同目的港 3+ 扎堆 `{ht.get('departures_3plus_en_route', 0):,}` / `{ht.get('total_departures', 0):,}` 趟"
+                    f"（**`{float(ht.get('clustering_3plus_pct', 0.0)):.1f}%`**，單港最高 `{ht.get('max_other_fleets_same_dest', 0)}` 隊）；"
+                    f"**同港同貨 3+ 扎堆 `{ht.get('departures_3plus_same_good_en_route', 0):,}` 趟"
+                    f"（`{float(ht.get('same_good_clustering_3plus_pct', 0.0)):.1f}%`，同貨最高 `{ht.get('max_other_fleets_same_dest_good', 0)}` 隊）**；"
+                    f"Top-K 分流 `{ht.get('top_k_dispersed_dispatches', 0):,}` 趟（`{float(ht.get('top_k_dispersion_pct', 0.0)):.1f}%`）、"
+                    f"母港預防補糧 `{ht.get('preventive_restock_dispatches', 0):,}` 趟"
+                ),
+                (
+                    f"- **7A 斬倉行為拆解**：現地清倉 `{slb.get('stop_loss_local_liquidations', 0):,}` 次（貨量 `{float(slb.get('stop_loss_local_sold_qty', 0.0)):,.1f}`），"
+                    f"**跳港斬倉 `{slb.get('stop_loss_relocation_dispatches', 0):,}` 次（貨量 `{float(slb.get('stop_loss_relocation_qty', 0.0)):,.1f}`）**"
+                ),
+                (
+                    f"- **盈利與單位船日效率**（`allow_negative_buy={tp.get('allow_negative_buy', False)}`）："
+                    f"負現金過渡商數 `{tp.get('dip_negative_count', 0)}/{tp.get('trader_count', 0)}`（最低谷底 `{float(tp.get('worst_trough_whole', 0.0)):,.1f}` 元）；"
+                    f"實際總淨利 `{float(tp.get('total_net_profit_whole', 0.0)):+,.0f}` 元 vs 預期交易毛利 `{float(tp.get('total_expected_trade_profit_whole', 0.0)):+,.0f}` 元；"
+                    f"全期船日 `{tp.get('total_ship_days', 0):,}` 船·日，"
+                    f"日均單船營收 `{float(tp.get('revenue_per_ship_day', 0.0)):.1f}` 元 / 淨利 `{float(tp.get('net_profit_per_ship_day', 0.0)):+.1f}` 元 / 裝運 `{float(tp.get('shipped_space_per_ship_day', 0.0)):.2f}` 格"
+                ),
+            ]
+        )
 
     lines.append("")
     return "\n".join(lines)

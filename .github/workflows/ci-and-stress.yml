@@ -6,6 +6,7 @@ on:
       - L2-MultiCity-Shipping
       - L3-WorldData-Balance
       - L3B-City-Expansion
+      - L4A-Broker-Intel
   workflow_dispatch:
     inputs:
       b4_cities:
@@ -113,7 +114,7 @@ jobs:
   l3a-baseline-verification:
     runs-on: ubuntu-latest
     needs: ci-tests
-    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.ref == 'refs/heads/L3B-City-Expansion' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.ref == 'refs/heads/L3B-City-Expansion' || github.ref == 'refs/heads/L4A-Broker-Intel' || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

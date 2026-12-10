@@ -65,7 +65,7 @@
     "mothballed_poor_floor_weight": "0.25"
   },
   "trader_ai": {
-    "allow_negative_buy": false,
+    "allow_negative_buy": true,
     "min_dispatch_profit": "10",
     "min_dispatch_roi": "0.02",
     "idle_recheck_ticks": 6,
@@ -88,6 +88,16 @@
     "empty_reposition_vs_local_min_ratio": "1.35",
     "reposition_origin_reservation_ratio": "0.85",
     "voyage_consumption_projection_ratio": "1.0",
+    "same_owner_reservation_only": true,
+    "enable_freshness_risk_discount": true,
+    "freshness_discount_horizon_days": 30,
+    "freshness_min_confidence_ratio": "0.70",
+    "enable_top_k_route_dispersion": true,
+    "dispersion_top_k": 3,
+    "dispersion_score_min_ratio": "0.88",
+    "enable_home_port_preventive_restock": true,
+    "preventive_restock_low_stock_days": "15",
+    "preventive_restock_priority_multiplier": "1.5",
     "fleet_expansion": {
       "enabled": true,
       "review_interval_days": 30,
@@ -100,6 +110,15 @@
         "large_armed_junk": "25000"
       }
     }
+  },
+  "broker_intel": {
+    "enabled": true,
+    "seed_initial_world_snapshots": true,
+    "reversion_horizon_days": 30,
+    "stale_specialty_target_days": "28",
+    "stale_non_specialty_target_days": "10",
+    "unknown_port_fallback_daily_demand": "1",
+    "global_broadcast_buy_orders": true
   },
   "workshop_standards": {
     "max_workers_by_tier": {
@@ -173,6 +192,8 @@
     "export_local_max_stock_days": "22",
     "startup_zero_to_one_warmup_days": 35,
     "intel_max_age_days": 30,
+    "min_external_consumer_ports": 3,
+    "min_external_producer_ports": 2,
     "external_shortage_port_ratio": "0.25",
     "external_producer_glut_port_ratio": "0.50",
     "external_priority_bonus_weight": "0.15",
@@ -358,10 +379,10 @@
       "source": "docs/design/economy_v9.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限（含剩貨到港超時防呆）、錯開種子、透支開關（L3B v5 切回實盤 allow_negative_buy=false）、停泊計分與到港淨消耗預估",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、L4A 診斷透支開關（allow_negative_buy=true 量測谷底）、停泊計分、到港淨消耗預估及防扎堆工具 1/2/3",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3B v4/v5 修訂納入 economy_v9.md）"
+      "source": "docs/design/economy_v10.md §4.1, §7.3, F6"
     },
     "trader_ai.include_port_stay_in_score": {
       "purpose": "評估每小時預期淨利時是否將靠港裝卸停泊時間計入分母",
@@ -764,6 +785,120 @@
       "unit": "天",
       "status": "待定",
       "source": "docs/design/economy_v9.md §10"
+    },
+    "trader_ai.same_owner_reservation_only": {
+      "purpose": "在途貨量折減、母港回程預留與 7B 產地預留是否僅計算同業主帳號旗下自家船隊（禁止跨散商偷窺預扣）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.enable_freshness_risk_discount": {
+      "purpose": "工具 1 開關：是否依外港牙行情報年齡對預期商業評分套用線性新鮮度風險折減",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.freshness_discount_horizon_days": {
+      "purpose": "工具 1 新鮮度折減由 1.0 線性遞減至保底置信度所需之天數跨度",
+      "unit": "天（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.freshness_min_confidence_ratio": {
+      "purpose": "工具 1 達最大折減天數或未知港時套用之保底置信倍率",
+      "unit": "比率（[0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.enable_top_k_route_dispersion": {
+      "purpose": "工具 2 開關：是否對高分相近之前 Top-K 航線啟用確定性加權隨機分流，降低商隊單點扎堆",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.dispersion_top_k": {
+      "purpose": "工具 2 納入加權分流之最高分候選路線數目上限",
+      "unit": "條路線（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.dispersion_score_min_ratio": {
+      "purpose": "工具 2 候選路線得納入分流之最低評分門檻（相對第一名之比率）",
+      "unit": "比率（[0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.enable_home_port_preventive_restock": {
+      "purpose": "工具 3 開關：是否優先引導母港歸屬船隊於現地零產出貧民必需品抵港庫存偏低前預防性補糧",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.preventive_restock_low_stock_days": {
+      "purpose": "工具 3 判定母港現地零產出貧民必需品觸發預防性補貨之預估抵港可支撐天數警戒線",
+      "unit": "天（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.preventive_restock_priority_multiplier": {
+      "purpose": "工具 3 觸發預防性補糧且交易確定賺錢時，往返／返家路線評分所乘上之優先倍率",
+      "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.enabled": {
+      "purpose": "F2 牙行延遲情報系統總開關（false 時退回全圖即時行情 RealtimeMarketIntelProvider）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3, §11.E"
+    },
+    "broker_intel.seed_initial_world_snapshots": {
+      "purpose": "開局第 0 天是否替 16 座港牙行與各散商情報簿預播全圖第 0 天基準市場快照",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.reversion_horizon_days": {
+      "purpose": "散商讀取過期外港快照時，觀測庫存天數線性回歸至結構常態天數所需之天數跨度（永不硬刪冷港）",
+      "unit": "天（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.stale_specialty_target_days": {
+      "purpose": "快照當時具備現地在職產出之貨物於均值回歸終點趨近之結構常態庫存天數",
+      "unit": "天（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.stale_non_specialty_target_days": {
+      "purpose": "快照當時無現地在職產出之貨物於均值回歸終點趨近之結構常態庫存天數",
+      "unit": "天（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.unknown_port_fallback_daily_demand": {
+      "purpose": "對從未探明之未知港口建構探索估值基價時採用的保底日均需求尺度（不偷窺即時市況）",
+      "unit": "貨物主單位 / 天（> 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "broker_intel.global_broadcast_buy_orders": {
+      "purpose": "是否將所有港口的 PortBuyOrder 工程急單作為全球海圖公開廣播（與未來玩家海圖 UI 急單圖示同規）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3, §8.1"
+    },
+    "city_expansion.min_external_consumer_ports": {
+      "purpose": "B-1 大商賈顧問採信本港牙行外部銷地需求訊號前所需之最少新鮮外部銷地港樣本數（樣本不足則退回本地保守判斷）",
+      "unit": "城市數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §8.5"
+    },
+    "city_expansion.min_external_producer_ports": {
+      "purpose": "B-1 大商賈顧問採信本港牙行外部產地過剩／斷供訊號前所需之最少新鮮外部產地港樣本數",
+      "unit": "城市數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §8.5"
     }
   }
 }

@@ -11,6 +11,13 @@ from silver_sim.auto_route import (
     max_buy_qty_within_price_limit,
     max_sell_qty_within_price_limit,
 )
+from silver_sim.broker_intel import (
+    BrokerIntelConfig,
+    BrokerIntelNetwork,
+    BrokerIntelTelemetry,
+    BrokerPortAgeStats,
+    owner_book_key,
+)
 from silver_sim.buy_orders import (
     BuyOrderDeliveryReceipt,
     BuyOrderPurpose,
@@ -149,11 +156,13 @@ from silver_sim.trader_ai import (
     FleetAITelemetry,
     FleetExpansionConfig,
     MarketIntelProvider,
+    OwnerAwareMarketIntelProvider,
     PlannedTradeRoute,
     RealtimeMarketIntelProvider,
     TraderAIConfig,
     TraderAITelemetry,
     TrampTraderAI,
+    capture_live_city_intel,
     plan_trade_route,
 )
 from silver_sim.warehouse import (
@@ -167,6 +176,7 @@ from silver_sim.warehouse import (
 from silver_sim.world import (
     CityExpansionStepHandler,
     CrewWagePaymentRecord,
+    FleetIntelSyncHook,
     MultiCityWorld,
     TickReport,
     TraderPortHandler,
@@ -175,6 +185,7 @@ from silver_sim.world import (
     WorldSimulationConfig,
 )
 from silver_sim.world_data import (
+    BrokerIntelRulesData,
     BuiltWorld,
     CityData,
     CityExpansionRulesData,
@@ -213,6 +224,11 @@ __all__ = [
     "AutoRouteActionRecord",
     "AutoRouteActionType",
     "AutoRouteStop",
+    "BrokerIntelConfig",
+    "BrokerIntelNetwork",
+    "BrokerIntelRulesData",
+    "BrokerIntelTelemetry",
+    "BrokerPortAgeStats",
     "BuiltWorld",
     "BuyOrderDeliveryReceipt",
     "BuyOrderIntelEntry",
@@ -254,6 +270,7 @@ __all__ = [
     "FleetAITelemetry",
     "FleetExpansionConfig",
     "FleetExpansionRulesData",
+    "FleetIntelSyncHook",
     "FleetNotDockedAtPortError",
     "FleetNotDockedError",
     "FleetOwnershipError",
@@ -287,6 +304,7 @@ __all__ = [
     "MoneyFlowCategory",
     "MoneyRounding",
     "MultiCityWorld",
+    "OwnerAwareMarketIntelProvider",
     "PlannedTradeRoute",
     "PlayerAutoRoute",
     "PopulationFlowConfig",
@@ -355,6 +373,7 @@ __all__ = [
     "analyze_external_good_view",
     "assert_valid_world_data",
     "build_world_from_data",
+    "capture_live_city_intel",
     "classify_good_quadrant",
     "compute_base_price_processing_costs",
     "compute_city_daily_consumption",
@@ -372,6 +391,7 @@ __all__ = [
     "max_affordable_buy_qty",
     "max_buy_qty_within_price_limit",
     "max_sell_qty_within_price_limit",
+    "owner_book_key",
     "parse_exact_fraction",
     "parse_strict_bool",
     "parse_strict_int",

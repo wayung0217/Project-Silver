@@ -796,7 +796,7 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
     assert rules.daily_unemployed_demote_ratio == Fraction(10, 100)
-    assert rules.trader_allow_negative_buy is False
+    assert rules.trader_allow_negative_buy is True
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
 
     expected_cash = {
@@ -813,7 +813,11 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
         built.trader_ai_config.voyage_consumption_projection_ratio
         == rules.trader_voyage_consumption_projection_ratio
     )
-    assert built.ledger.trader_allow_negative_buy is False
+    assert built.ledger.trader_allow_negative_buy is True
+    built_strict_cash = build_world_from_data(
+        bundle, trader_allow_negative_buy_override=False
+    )
+    assert built_strict_cash.ledger.trader_allow_negative_buy is False
 
     # 負向檢驗：trader_voyage_consumption_projection_ratio 越界 [0, 1] 須被攔截
     for bad_ratio in (Fraction(-1, 10), Fraction(11, 10)):

@@ -55,7 +55,8 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert rep["days"] == 5
         assert rep["total_traders"] == 22
         assert rep["total_fleets"] == 66
-        assert rep["trader_allow_negative_buy"] is False
+        assert rep["trader_allow_negative_buy"] is True
+        assert rep["broker_intel_enabled"] is True
         assert rep["milestone_days"] == [2, 5]
         assert rep["all_red_lines_passed"] is True
         assert rep["ms_per_day"] >= 0.0
@@ -68,10 +69,12 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert "PASS" in md
         assert "運行時間與 D1 模組計算負擔檢查點" in md
         assert "海運運力專項分析" in md
+        assert "L4A 牙行延遲情報" in md
 
         milestones = rep["milestones"]
         assert isinstance(milestones, list)
         assert [m["day"] for m in milestones] == [2, 5]
+        assert "l4a_telemetry" in milestones[-1]
         prev_m_day = 0
         for m in milestones:
             assert m["ms_per_day"] >= 0.0
@@ -128,11 +131,13 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
     assert summary["acceptance_criteria"]["red_lines_zero_regression"] is True
     assert "d1_performance" in summary
     assert "shipping_capacity" in summary
+    assert "l4a_summary" in summary
     assert len(summary["shipping_capacity"]["by_milestone"]) == 2
     assert len(summary["d1_performance"]["by_milestone"]) == 2
     assert "紅線零退化檢核矩陣" in summary_md
     assert "運行時間與 D1 模組計算負擔檢查點" in summary_md
     assert "七、海運運力專項分析" in summary_md
+    assert "八、L4A 牙行延遲情報" in summary_md
     assert "Seeds: `[42, 101]`" in summary_md
     assert "第 2 天" in summary_md
     assert "第 5 天" in summary_md

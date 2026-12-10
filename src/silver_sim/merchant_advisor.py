@@ -41,6 +41,8 @@ class MerchantAdvisorConfig:
     external_priority_bonus_weight: Fraction
     mothball_extreme_glut_stock_days: Fraction
     intel_max_age_days: int
+    min_external_consumer_ports: int = 1
+    min_external_producer_ports: int = 1
 
     def __post_init__(self) -> None:
         if self.high_price_ratio_of_base < 1:
@@ -61,6 +63,10 @@ class MerchantAdvisorConfig:
             raise ValueError("mothball_extreme_glut_stock_days must be >= 0")
         if self.intel_max_age_days < 0:
             raise ValueError("intel_max_age_days must be >= 0")
+        if self.min_external_consumer_ports < 1:
+            raise ValueError("min_external_consumer_ports must be >= 1")
+        if self.min_external_producer_ports < 1:
+            raise ValueError("min_external_producer_ports must be >= 1")
 
 
 @dataclass(frozen=True)
@@ -152,7 +158,7 @@ def analyze_external_good_view(
             elif band is PriceBand.BAND_0_CRITICAL:
                 producer_band0_ports += 1
 
-    has_consumer = consumer_ports > 0 and total_weight > 0
+    has_consumer = consumer_ports >= config.min_external_consumer_ports and total_weight > 0
     if has_consumer:
         avg_px = weighted_num / total_weight
         short_ratio = Fraction(consumer_shortage_ports, consumer_ports)
@@ -165,7 +171,7 @@ def analyze_external_good_view(
         short_ratio = Fraction(0)
         consumer_shortage = False
 
-    has_producer = producer_ports > 0
+    has_producer = producer_ports >= config.min_external_producer_ports
     prod_glut_ratio = (
         Fraction(producer_glut_ports, producer_ports) if has_producer else Fraction(0)
     )
