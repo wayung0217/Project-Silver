@@ -34,6 +34,11 @@ on:
         required: false
         default: "360"
         type: string
+      run_l4a_diagnostic:
+        description: "是否手動觸發 L4A 唯讀三組病因診斷（預設僅於 L4A-Broker-Intel push 自動跑）"
+        required: false
+        default: false
+        type: boolean
       run_long_horizon:
         description: "是否啟動 L3B 多種子長期平行驗證（預設 3 場 5 年附 1/3/5 年里程碑快照）"
         required: false
@@ -143,6 +148,39 @@ jobs:
           path: |
             l3a_baseline_report.md
             l3a_baseline_summary.json
+
+  l4a-diagnostic:
+    runs-on: ubuntu-latest
+    needs: ci-tests
+    if: github.ref == 'refs/heads/L4A-Broker-Intel' || (github.event_name == 'workflow_dispatch' && (inputs.run_l4a_diagnostic == true || github.event.inputs.run_l4a_diagnostic == 'true'))
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run L4A Step 1 read-only 360-day diagnostic
+        run: |
+          PYTHONPATH=src:. python3 scripts/run_l4a_diagnostic.py \
+            --days "${{ github.event.inputs.l3a_days || '360' }}" \
+            --output-json l4a_diagnostic_summary.json \
+            --output-md l4a_diagnostic_report.md \
+            --actions-run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          cat l4a_diagnostic_report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "<<<L4A_DIAG_START>>>"
+          cat l4a_diagnostic_report.md
+          echo "<<<L4A_DIAG_END>>>"
+
+      - name: Upload L4A diagnostic report artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4a-diagnostic-report
+          path: |
+            l4a_diagnostic_report.md
+            l4a_diagnostic_summary.json
 
   l3b-long-horizon-prepare:
     runs-on: ubuntu-latest
