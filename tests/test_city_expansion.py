@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from types import MappingProxyType
 
 from silver_sim import (
     AccountId,
@@ -2551,6 +2552,149 @@ def test_phase_profiling_zero_game_impact_and_records_all_core_buckets() -> None
     assert expected_keys.issubset(set(snap.keys()))
     assert all(val >= 0.0 for val in snap.values())
     assert sum(snap.values()) > 0.0
+
+
+def test_active_daily_production_cache_invalidates_and_matches_recompute() -> None:
+    """驗證城市工坊日產能快取唯讀性、全部變更路徑皆會即時失效，且 20 天實盤與逐座重算 100% 一致。"""
+
+    def _recompute(sim: SingleCitySimulation) -> dict[str, Fraction]:
+        expected: dict[str, Fraction] = {}
+        for ws in sim.workshops:
+            if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
+                continue
+            ws_out = ws.full_output_qty.to_fraction() * Fraction(
+                ws.active_workers, ws.max_workers
+            )
+            if ws_out > 0:
+                expected[ws.output_good_id] = (
+                    expected.get(ws.output_good_id, Fraction(0)) + ws_out
+                )
+        return expected
+
+    ce = _base_expansion_config()
+    cfg = _sim_cfg()
+    model = FiveBandPriceModel(
+        {
+            "rice": _profile(10),
+            "timber": _profile(10),
+            "bricks": _profile(14),
+        }
+    )
+    ledger = Ledger(money_scale=MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    c_acct = AccountId(AccountType.CITY, "cache_city")
+    ledger.register_account(gov, Money.zero(MONEY_SCALE))
+    ledger.register_account(c_acct, Money.from_whole(100000, MONEY_SCALE))
+    wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+    wh = wh_reg.create_warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "cache_city", "cache_city")
+    )
+    wh.initialize_cold_start(
+        "rice", Quantity.from_whole(200, QTY_SCALE), Money.from_whole(10, MONEY_SCALE)
+    )
+    wh.initialize_cold_start(
+        "timber", Quantity.from_whole(200, QTY_SCALE), Money.from_whole(10, MONEY_SCALE)
+    )
+    wh.initialize_cold_start(
+        "bricks", Quantity.from_whole(200, QTY_SCALE), Money.from_whole(14, MONEY_SCALE)
+    )
+    city = SingleCitySimulation(
+        city_id="cache_city",
+        config=cfg,
+        price_model=model,
+        tracked_goods=("rice", "timber", "bricks"),
+        specialty_goods=frozenset({"rice", "timber"}),
+        initial_populations={ResidentClass.POOR: 60},
+        initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+        housing_buildings=(
+            HousingBuildingSpec("h0", c_acct, beds=100, location_score=100),
+        ),
+        workshops=(
+            WorkshopState(
+                workshop_id="ws_rice_1",
+                owner_account=c_acct,
+                warehouse_id=wh.warehouse_id,
+                worker_class=ResidentClass.POOR,
+                active_workers=10,
+                max_workers=30,
+                is_mothballed=False,
+                output_good_id="rice",
+                full_output_qty=Quantity.from_whole(6, QTY_SCALE),
+            ),
+            WorkshopState(
+                workshop_id="ws_rice_2",
+                owner_account=c_acct,
+                warehouse_id=wh.warehouse_id,
+                worker_class=ResidentClass.POOR,
+                active_workers=30,
+                max_workers=30,
+                is_mothballed=False,
+                output_good_id="rice",
+                full_output_qty=Quantity.from_whole(6, QTY_SCALE),
+            ),
+            WorkshopState(
+                workshop_id="ws_timber",
+                owner_account=c_acct,
+                warehouse_id=wh.warehouse_id,
+                worker_class=ResidentClass.POOR,
+                active_workers=15,
+                max_workers=30,
+                is_mothballed=False,
+                output_good_id="timber",
+                full_output_qty=Quantity.from_whole(10, QTY_SCALE),
+            ),
+        ),
+        ledger=ledger,
+        warehouse_registry=wh_reg,
+        city_account=c_acct,
+        gov_account=gov,
+        city_warehouse=wh,
+        housing_zone_quota=_quota(inner_cap=200, outer_cap=200, inner_used=100),
+        construction_rules=_construction_rules(ce),
+    )
+
+    prod_0 = city.active_daily_production_by_good
+    assert isinstance(prod_0, MappingProxyType)
+    assert getattr(prod_0, "__setitem__", None) is None
+    assert city.active_daily_production_by_good is prod_0
+    assert dict(prod_0) == _recompute(city)
+    assert prod_0["rice"] == Fraction(8, 1)
+    assert prod_0["timber"] == Fraction(5, 1)
+
+    city.set_owner_good_capacity_ratio(
+        owner_account=c_acct,
+        good_id="rice",
+        capacity_ratio=Fraction(1, 2),
+        day=1,
+    )
+    prod_throttled = city.active_daily_production_by_good
+    assert prod_throttled is not prod_0
+    assert dict(prod_throttled) == _recompute(city)
+    assert prod_throttled["rice"] == Fraction(5, 1)
+
+    city.mothball_workshop("ws_timber", day=1)
+    assert dict(city.active_daily_production_by_good) == _recompute(city)
+    assert "timber" not in city.active_daily_production_by_good
+
+    city.reopen_workshop("ws_timber", day=2)
+    assert dict(city.active_daily_production_by_good) == _recompute(city)
+
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(bundle, seed_override=42)
+    world = built.world
+    tpd = bundle.rules.ticks_per_day
+    for day_idx in range(1, 21):
+        for _ in range(tpd):
+            world.advance_tick()
+            for cid in world.list_city_ids():
+                sim = world.get_city(cid)
+                cached = sim.active_daily_production_by_good
+                assert sim.active_daily_production_by_good is cached
+                assert dict(cached) == _recompute(sim)
+        assert built.ledger.verify_conservation(
+            round_index=day_idx
+        ).imbalance == Money.zero(bundle.rules.money_scale)
+
 
 
 

@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from types import MappingProxyType
 
 from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
 from silver_sim.construction import (
@@ -408,6 +409,7 @@ class SingleCitySimulation:
         self._workshops: tuple[WorkshopState, ...] = tuple(
             sorted(workshops, key=lambda w: w.workshop_id)
         )
+        self._cached_active_daily_production: Mapping[str, Fraction] | None = None
         self._populations: dict[ResidentClass, int] = {
             cls: initial_populations.get(cls, 0) for cls in RESIDENT_SUPPLY_PRIORITY
         }
@@ -541,6 +543,30 @@ class SingleCitySimulation:
     @property
     def workshops(self) -> tuple[WorkshopState, ...]:
         return self._workshops
+
+    def _invalidate_workshop_caches(self) -> None:
+        self._cached_active_daily_production = None
+
+    @property
+    def active_daily_production_by_good(self) -> Mapping[str, Fraction]:
+        """回傳本城當下所有在職且未封存工坊之各貨日產能彙總（惰性快取，工坊狀態異動即自動失效）。"""
+        cached = self._cached_active_daily_production
+        if cached is not None:
+            return cached
+        local_prod: dict[str, Fraction] = {}
+        for ws in self._workshops:
+            if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
+                continue
+            ws_out = ws.full_output_qty.to_fraction() * Fraction(
+                ws.active_workers, ws.max_workers
+            )
+            if ws_out > 0:
+                local_prod[ws.output_good_id] = (
+                    local_prod.get(ws.output_good_id, Fraction(0)) + ws_out
+                )
+        frozen: Mapping[str, Fraction] = MappingProxyType(local_prod)
+        self._cached_active_daily_production = frozen
+        return frozen
 
     @property
     def remainders(self) -> PopulationRemainderBuckets:
@@ -735,6 +761,7 @@ class SingleCitySimulation:
         if target_ws is None:
             raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
         return target_ws
 
     def reopen_workshop(
@@ -755,6 +782,7 @@ class SingleCitySimulation:
         if target_ws is None:
             raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
         return target_ws
 
     def owner_good_capacity_ratio(
@@ -800,6 +828,7 @@ class SingleCitySimulation:
                 f"No workshop for owner {owner_account!r} good {good_id!r} in {self._city_id!r}"
             )
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
         return tuple(changed)
 
     def update_housing_location_scores(
@@ -962,6 +991,7 @@ class SingleCitySimulation:
             ws.with_active_workers(new_workers_map[ws.workshop_id])
             for ws in self._workshops
         )
+        self._invalidate_workshop_caches()
         if timings is not None:
             now_t = time.perf_counter()
             timings["day_city_pop_and_labor"] = timings.get(
@@ -1021,6 +1051,7 @@ class SingleCitySimulation:
                 )
                 self._total_beds = sum(b.beds for b in self._housing_buildings)
                 self._workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
+                self._invalidate_workshop_caches()
 
         # 暫行刷新步驟 8 後之消耗與價格分母參考規模，確保步驟 9 週檢使用最新人員與市場價格
         provisional_consumption = self._compute_current_daily_consumption()

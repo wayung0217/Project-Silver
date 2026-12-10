@@ -956,17 +956,7 @@ class RealtimeMarketIntelProvider:
                         for o in active
                     )
 
-        local_prod: dict[str, Fraction] = {}
-        for ws in city.workshops:
-            if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
-                continue
-            ws_out = ws.full_output_qty.to_fraction() * Fraction(
-                ws.active_workers, ws.max_workers
-            )
-            if ws_out > 0:
-                local_prod[ws.output_good_id] = (
-                    local_prod.get(ws.output_good_id, Fraction(0)) + ws_out
-                )
+        local_prod = city.active_daily_production_by_good
 
         return CityMarketIntel(
             city_id=city_id,
