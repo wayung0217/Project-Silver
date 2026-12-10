@@ -16,7 +16,7 @@ import argparse
 import json
 import resource
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -67,6 +67,7 @@ CONSUMER_GOODS_TRACKED: tuple[str, ...] = (
     "lacquerware",
     "spices",
 )
+L4A_FOCUS_PORTS: tuple[str, ...] = ("ningbo", "batavia", "sakai", "brunei", "naha")
 
 
 @dataclass(frozen=True)
@@ -219,6 +220,19 @@ class L3ASubRunReport:
     good_summaries: tuple[GoodMarketSummary, ...]
     trader_records: tuple[TraderHealthRecord, ...]
     diagnostic_findings: tuple[str, ...]
+    departures_3plus_same_good_en_route: int = 0
+    same_good_clustering_3plus_pct: float = 0.0
+    max_other_fleets_same_dest_good: int = 0
+    broker_intel_enabled: bool = False
+    broker_avg_external_age_days: float = 0.0
+    broker_max_external_age_days: float = 0.0
+    broker_arrival_sync_count: int = 0
+    broker_departure_sync_count: int = 0
+    broker_mailbag_deliveries: int = 0
+    broker_focus_ports_age: dict[str, tuple[float, float]] = field(default_factory=dict)
+    stop_loss_local_sold_qty: float = 0.0
+    stop_loss_relocation_qty: float = 0.0
+    expected_trade_profit_whole: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -918,6 +932,47 @@ def _run_subrun(
         initial_trader_cash_whole=initial_trader_cash_whole,
     )
 
+    ai_telem = built.trader_ai.telemetry
+    tot_dep_all = sum(fleet_snaps[fid].total_departures for fid in fleet_snaps)
+    same_good_3plus = sum(
+        fleet_snaps[fid].departures_with_3plus_same_good_en_route for fid in fleet_snaps
+    )
+    same_good_pct = (
+        round(
+            (same_good_3plus * float(PERCENT_MULTIPLIER)) / tot_dep_all,
+            PCT_ROUND_DIGITS,
+        )
+        if tot_dep_all > 0
+        else 0.0
+    )
+    max_same_good = max(
+        (fleet_snaps[fid].max_other_fleets_same_dest_good for fid in fleet_snaps),
+        default=0,
+    )
+    broker_enabled = built.broker_intel is not None
+    broker_avg_age = 0.0
+    broker_max_age = 0.0
+    broker_arr_cnt = 0
+    broker_dep_cnt = 0
+    broker_bag_cnt = 0
+    broker_focus_age: dict[str, tuple[float, float]] = {}
+    if built.broker_intel is not None:
+        bih = built.broker_intel.world_intel_health_snapshot(
+            world, current_tick=world.current_tick
+        )
+        broker_avg_age = round(float(bih.avg_external_age_days), TIME_ROUND_DIGITS)
+        broker_max_age = round(float(bih.max_external_age_days), TIME_ROUND_DIGITS)
+        broker_arr_cnt = bih.arrival_sync_count
+        broker_dep_cnt = bih.departure_sync_count
+        broker_bag_cnt = bih.mailbag_deliveries
+        for fcid in L4A_FOCUS_PORTS:
+            if fcid in bih.per_port_stats:
+                ps = bih.per_port_stats[fcid]
+                broker_focus_age[fcid] = (
+                    round(float(ps.avg_external_age_days), PCT_ROUND_DIGITS),
+                    round(float(ps.max_external_age_days), PCT_ROUND_DIGITS),
+                )
+
     return L3ASubRunReport(
         mode_label=(
             "模式 A：診斷模式（開啟散商透支量測本金最低谷）"
@@ -946,7 +1001,7 @@ def _run_subrun(
         min_trader_final_whole=sorted_finals[0] if sorted_finals else 0.0,
         median_trader_final_whole=_median_sorted(sorted_finals),
         max_trader_final_whole=sorted_finals[-1] if sorted_finals else 0.0,
-        telemetry=built.trader_ai.telemetry,
+        telemetry=ai_telem,
         dispatches_by_ship_type=dispatches_by_ship_type,
         ship_type_load_summaries=tuple(ship_type_load_summaries),
         gov_tax_revenues_whole=gov_taxes,
@@ -954,6 +1009,25 @@ def _run_subrun(
         good_summaries=tuple(good_summaries),
         trader_records=tuple(trader_records),
         diagnostic_findings=tuple(findings),
+        departures_3plus_same_good_en_route=same_good_3plus,
+        same_good_clustering_3plus_pct=same_good_pct,
+        max_other_fleets_same_dest_good=max_same_good,
+        broker_intel_enabled=broker_enabled,
+        broker_avg_external_age_days=broker_avg_age,
+        broker_max_external_age_days=broker_max_age,
+        broker_arrival_sync_count=broker_arr_cnt,
+        broker_departure_sync_count=broker_dep_cnt,
+        broker_mailbag_deliveries=broker_bag_cnt,
+        broker_focus_ports_age=broker_focus_age,
+        stop_loss_local_sold_qty=round(
+            ai_telem.stop_loss_local_sold_qty_raw / q_scale, QTY_ROUND_DIGITS
+        ),
+        stop_loss_relocation_qty=round(
+            ai_telem.stop_loss_relocation_qty_raw / q_scale, QTY_ROUND_DIGITS
+        ),
+        expected_trade_profit_whole=round(
+            ai_telem.expected_trade_profit_raw_total / m_scale, MONEY_ROUND_DIGITS
+        ),
     )
 
 
@@ -1165,6 +1239,18 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
             if total_dep > 0
             else 0.0
         )
+        gross_trade_profit_whole = sum(
+            t.goods_sell_revenue_whole - t.goods_buy_spend_whole - t.trade_tax_paid_whole
+            for t in sub.trader_records
+        )
+        focus_age_str = (
+            " ｜ ".join(
+                f"{cid}:均{ages[0]:.1f}d/最舊{ages[1]:.1f}d"
+                for cid, ages in sorted(sub.broker_focus_ports_age.items())
+            )
+            if sub.broker_focus_ports_age
+            else "無"
+        )
         lines.extend(
             [
                 "",
@@ -1181,6 +1267,18 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"- **散商最低谷／推薦起步本金／期末資金分布**：最低谷 `{sub.worst_trough_whole:,.2f}` 元 → 推薦本金 `>= {sub.recommended_startup_capital_whole:,}` 元；期末最低 `{sub.min_trader_final_whole:,.2f}` ／ 中位 `{sub.median_trader_final_whole:,.2f}` ／ 最高 `{sub.max_trader_final_whole:,.2f}` 元",
                 f"- **散商遙測**：評估 `{sub.telemetry.decision_evaluations}`、帶貨出航 `{sub.telemetry.trade_dispatches}`（含順路改載 `{tot_piggyback}`）、7B 空船 `{sub.telemetry.reposition_dispatches}`（連環空船 `{tot_chained_empty}`）、7A 就地斬倉 `{sub.telemetry.stop_loss_local_liquidations}`、7A 跨港斬倉 `{sub.telemetry.stop_loss_relocation_dispatches}`、快篩 `{sub.telemetry.quick_reject_skips}`、冷卻 `{sub.telemetry.idle_cooldown_skips}`",
                 f"- **防扎堆遙測**：3+ 艘同往他港出航 `{total_crowded}/{total_dep}` 次（`{crowd_pct}%`），單次同港在途最高併發 `{max_other_dest}` 艘",
+                (
+                    f"- **L4A 同貨扎堆／工具與斬倉明細**：同港同貨 3+ 出航 `{sub.departures_3plus_same_good_en_route}/{total_dep}` 次"
+                    f"（`{sub.same_good_clustering_3plus_pct}%`，同貨最高 `{sub.max_other_fleets_same_dest_good}` 艘）；"
+                    f"Top-K 分流 `{sub.telemetry.top_k_dispersed_dispatches}` 趟、母港預防補糧 `{sub.telemetry.preventive_restock_dispatches}` 趟；"
+                    f"斬倉貨量 `{sub.stop_loss_local_sold_qty:,.1f}`（現地）＋ `{sub.stop_loss_relocation_qty:,.1f}`（跳港）；"
+                    f"預期交易毛利 `{sub.expected_trade_profit_whole:,.0f}` 元 vs 實際交易毛利（賣−買−稅）`{gross_trade_profit_whole:+,.0f}` 元"
+                ),
+                (
+                    f"- **L4A 牙行延遲情報網**（`enabled={sub.broker_intel_enabled}`）：期末全海圖外港均齡 `{sub.broker_avg_external_age_days:.2f}` 天 ／ 最舊 `{sub.broker_max_external_age_days:.2f}` 天；"
+                    f"累計靠港同步 `{sub.broker_arrival_sync_count:,}` 次 ／ 出航同步 `{sub.broker_departure_sync_count:,}` 次 ／ 郵袋交寄 `{sub.broker_mailbag_deliveries:,}` 次"
+                    f"（重點港：{focus_age_str}）"
+                ),
                 f"- **各船型出航次數**：`{sub.dispatches_by_ship_type}`",
                 "",
                 "### F4 各政權累計貿易稅收",

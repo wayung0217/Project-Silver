@@ -978,7 +978,7 @@ def test_l4a_9_ten_day_real_world_smoke_and_red_lines() -> None:
     assert rep["trader_allow_negative_buy"] is True
     assert rep["trader_tools_enabled"] == {
         "same_owner_reservation_only": True,
-        "freshness_risk_discount": True,
+        "freshness_risk_discount": False,
         "top_k_route_dispersion": True,
         "home_port_preventive_restock": True,
     }

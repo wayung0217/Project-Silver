@@ -89,7 +89,7 @@
     "reposition_origin_reservation_ratio": "0.85",
     "voyage_consumption_projection_ratio": "1.0",
     "same_owner_reservation_only": true,
-    "enable_freshness_risk_discount": true,
+    "enable_freshness_risk_discount": false,
     "freshness_discount_horizon_days": 30,
     "freshness_min_confidence_ratio": "0.70",
     "enable_top_k_route_dispersion": true,
@@ -99,7 +99,7 @@
     "preventive_restock_low_stock_days": "15",
     "preventive_restock_priority_multiplier": "1.5",
     "fleet_expansion": {
-      "enabled": true,
+      "enabled": false,
       "review_interval_days": 30,
       "min_recent_trade_load_ratio": "0.65",
       "max_ships_per_fleet": 8,
@@ -116,7 +116,7 @@
     "seed_initial_world_snapshots": true,
     "reversion_horizon_days": 30,
     "stale_specialty_target_days": "28",
-    "stale_non_specialty_target_days": "10",
+    "stale_non_specialty_target_days": "15",
     "unknown_port_fallback_daily_demand": "1",
     "global_broadcast_buy_orders": true
   },

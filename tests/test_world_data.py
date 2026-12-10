@@ -843,7 +843,7 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
     assert ce.initial_city_cash == Fraction(50000, 1)
     assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
     assert fe is not None
-    assert fe.enabled is True
+    assert fe.enabled is False
     assert fe.review_interval_days == 30
     assert fe.min_recent_trade_load_ratio == Fraction(65, 100)
     assert fe.max_ships_per_fleet == 8
@@ -859,7 +859,7 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         105, 100
     )
     assert built.trader_ai_config.fleet_expansion is not None
-    assert built.trader_ai_config.fleet_expansion.enabled is True
+    assert built.trader_ai_config.fleet_expansion.enabled is False
     assert built.trader_ai_config.fleet_expansion.max_ships_per_fleet == 8
 
     # 負向檢驗 1：buy_order_market_premium_multiplier / initial_city_cash / city_wallet_safety_reserve < 0 須被攔截
