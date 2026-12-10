@@ -272,6 +272,7 @@ def run_long_horizon_seed(
     sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
     city_construction_cost_raw: dict[str, int] = {cid: 0 for cid in city_ids}
 
@@ -411,6 +412,10 @@ def run_long_horizon_seed(
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
                     crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    ship_purchase_raw[tid_from] += entry.amount.raw
             elif entry.category is MoneyFlowCategory.CONSTRUCTION_COST:
                 cid_from = city_acct_to_id.get(entry.from_account)
                 if cid_from is not None:
@@ -427,11 +432,15 @@ def run_long_horizon_seed(
         peak_mb_now = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
 
         full_replay = ledger.verify_conservation(full_replay=True)
+        added_crews = built.trader_ai.added_ship_crews()
+        expected_crews = {**initial_crews, **added_crews}
+        added_total_crew = sum(added_crews.values())
+        expected_total_crew = initial_total_crew + added_total_crew
         cur_crews = world.fleet_registry.snapshot_ship_crews()
         cur_total_crew = sum(cur_crews.values())
-        all_sids = set(initial_crews.keys()) | set(cur_crews.keys())
+        all_sids = set(expected_crews.keys()) | set(cur_crews.keys())
         crew_mismatch_count = sum(
-            1 for sid in all_sids if initial_crews.get(sid) != cur_crews.get(sid)
+            1 for sid in all_sids if expected_crews.get(sid) != cur_crews.get(sid)
         )
         zombie_details, relocating_overdue_details = _inspect_zombie_fleets(
             world.fleet_registry,
@@ -474,6 +483,9 @@ def run_long_horizon_seed(
         sum_idle_ticks_all = 0
         total_cargo_capacity_all = Fraction(0, 1)
         total_fleet_count = 0
+        total_ship_count = 0
+        total_ships_added = 0
+        total_ship_purchase_raw = 0
 
         ship_type_acc: dict[str, dict[str, Any]] = {
             st.ship_type_id: {
@@ -483,6 +495,8 @@ def run_long_horizon_seed(
                     float(st.cargo_capacity), QTY_ROUND_DIGITS
                 ),
                 "fleet_count": 0,
+                "ship_count": 0,
+                "ships_added": 0,
                 "cargo_capacity_total": Fraction(0, 1),
                 "standard_crew_total": 0,
                 "total_departures": 0,
@@ -518,9 +532,11 @@ def run_long_horizon_seed(
                 - buy_spend_raw[tid]
                 - trade_tax_raw[tid]
                 - crew_wage_raw[tid]
+                - ship_purchase_raw[tid]
             )
             pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
             max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
+            total_ship_purchase_raw += ship_purchase_raw[tid]
 
             net_profit_whole = round(net_cash_delta_raw / m_scale, MONEY_ROUND_DIGITS)
             profit_wholes.append(net_profit_whole)
@@ -528,6 +544,8 @@ def run_long_horizon_seed(
             fl0 = tr.fleets[0]
             tr_fleet_ids: list[str] = []
             tr_ship_type_ids: list[str] = []
+            tr_ship_count = 0
+            tr_ships_added = 0
             tr_fleet_cap = Fraction(0, 1)
             tr_crew_total = 0
             tr_s_ticks = 0
@@ -553,14 +571,13 @@ def run_long_horizon_seed(
 
             for tr_fl in tr.fleets:
                 fid = tr_fl.fleet_id
-                sh0 = tr_fl.ships[0]
-                st_id = sh0.ship_type_id
-                fl_cap = sum(
-                    (built.ship_types[sh.ship_type_id].cargo_capacity for sh in tr_fl.ships),
-                    Fraction(0, 1),
-                )
+                live_fl = world.fleet_registry.get_fleet(fid)
+                st_id = live_fl.ships[0].ship_type.ship_type_id
+                fl_ship_count = len(live_fl.ships)
+                fl_cap = live_fl.total_cargo_capacity
                 fl_crew = sum(
-                    built.ship_types[sh.ship_type_id].standard_crew for sh in tr_fl.ships
+                    sh.crew_count if sh.crew_count is not None else 0
+                    for sh in live_fl.ships
                 )
                 snap = fleet_snaps[fid]
 
@@ -573,9 +590,13 @@ def run_long_horizon_seed(
                 rice_raw = snap.goods_bought_qty_raw_by_good.get("rice", 0)
 
                 total_fleet_count += 1
+                total_ship_count += fl_ship_count
+                total_ships_added += snap.ships_added
                 total_cargo_capacity_all += fl_cap
                 tr_fleet_ids.append(fid)
                 tr_ship_type_ids.append(st_id)
+                tr_ship_count += fl_ship_count
+                tr_ships_added += snap.ships_added
                 tr_fleet_cap += fl_cap
                 tr_crew_total += fl_crew
                 tr_s_ticks += s_ticks
@@ -623,6 +644,8 @@ def run_long_horizon_seed(
 
                 st_bucket = ship_type_acc[st_id]
                 st_bucket["fleet_count"] += 1
+                st_bucket["ship_count"] += fl_ship_count
+                st_bucket["ships_added"] += snap.ships_added
                 st_bucket["cargo_capacity_total"] += fl_cap
                 st_bucket["standard_crew_total"] += fl_crew
                 st_bucket["total_departures"] += snap.total_departures
@@ -664,6 +687,8 @@ def run_long_horizon_seed(
                     "trader_id": tid,
                     "fleet_id": fl0.fleet_id,
                     "fleet_count": len(tr.fleets),
+                    "ship_count": tr_ship_count,
+                    "ships_added": tr_ships_added,
                     "fleet_ids": tr_fleet_ids,
                     "home_port_id": fl0.home_port_id,
                     "bound_to_home_port": fl0.bound_to_home_port,
@@ -688,6 +713,9 @@ def run_long_horizon_seed(
                     ),
                     "crew_wage_paid_whole": round(
                         crew_wage_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "ship_purchase_spend_whole": round(
+                        ship_purchase_raw[tid] / m_scale, MONEY_ROUND_DIGITS
                     ),
                     "pnl_reconciliation_diff_raw": pnl_diff_raw,
                     "total_departures": tr_tot_dep,
@@ -730,6 +758,11 @@ def run_long_horizon_seed(
         traders_summary = {
             "trader_count": len(trader_records),
             "total_fleets": total_fleet_count,
+            "current_total_ships": total_ship_count,
+            "ships_added_total": total_ships_added,
+            "ship_purchase_spend_whole": round(
+                total_ship_purchase_raw / m_scale, MONEY_ROUND_DIGITS
+            ),
             "total_cargo_capacity_space": round(
                 float(total_cargo_capacity_all), QTY_ROUND_DIGITS
             ),
@@ -1058,6 +1091,8 @@ def run_long_horizon_seed(
                     "name_zh_tw": st_b["name_zh_tw"],
                     "cargo_capacity_per_ship": st_b["cargo_capacity_per_ship"],
                     "fleet_count": st_fcount,
+                    "ship_count": int(st_b["ship_count"]),
+                    "ships_added": int(st_b["ships_added"]),
                     "cargo_capacity_total": round(
                         float(st_b["cargo_capacity_total"]), QTY_ROUND_DIGITS
                     ),
@@ -1147,6 +1182,11 @@ def run_long_horizon_seed(
         shipping_capacity = {
             "trader_count": len(bundle.world_map.traders),
             "fleet_count": total_fleet_count,
+            "current_total_ships": total_ship_count,
+            "ships_added_total": total_ships_added,
+            "ship_purchase_spend_whole": round(
+                total_ship_purchase_raw / m_scale, MONEY_ROUND_DIGITS
+            ),
             "total_cargo_capacity_space": round(
                 float(total_cargo_capacity_all), QTY_ROUND_DIGITS
             ),
@@ -1316,7 +1356,7 @@ def run_long_horizon_seed(
             and max_daily_goods_imb == 0
             and full_replay.imbalance.raw == 0
             and crew_mismatch_count == 0
-            and cur_total_crew == initial_total_crew
+            and cur_total_crew == expected_total_crew
             and zombie_count == 0
             and max_trader_pnl_diff_raw == 0
             and fleet_time_mismatch_count == 0
@@ -1345,6 +1385,8 @@ def run_long_horizon_seed(
                     "max_daily_goods_imbalance_raw": max_daily_goods_imb,
                     "full_replay_money_imbalance_raw": full_replay.imbalance.raw,
                     "initial_total_crew": initial_total_crew,
+                    "added_total_crew": added_total_crew,
+                    "expected_total_crew": expected_total_crew,
                     "current_total_crew": cur_total_crew,
                     "crew_mismatch_count": crew_mismatch_count,
                     "zombie_fleets_count": zombie_count,
@@ -1604,6 +1646,10 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
     sc = final_m.get("shipping_capacity")
     if isinstance(sc, dict):
         rl_sc = sc.get("rice_logistics", {})
+        cur_ships_raw = sc.get("current_total_ships")
+        cur_ships = int(cur_ships_raw) if cur_ships_raw is not None else int(sc["fleet_count"])
+        ships_added = int(sc.get("ships_added_total", 0))
+        ship_spend = float(sc.get("ship_purchase_spend_whole", 0.0))
         lines.extend(
             [
                 "",
@@ -1611,7 +1657,8 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                 "",
                 (
                     f"- **船隊總規模**：`{sc['trader_count']}` 名商人・`{sc['fleet_count']}` 支船隊，"
-                    f"靜態總倉容 `{sc['total_cargo_capacity_space']:,.0f}` 格"
+                    f"期末總船數 `{cur_ships}` 艘（動態擴編 `+{ships_added}` 艘、買船總花費 `{ship_spend:,.0f}` 元），"
+                    f"期末總倉容 `{sc['total_cargo_capacity_space']:,.0f}` 格"
                 ),
                 (
                     f"- **出航與空間利用率**：總出航 `{sc['total_departures']:,}` 次"
@@ -1635,14 +1682,16 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                     f"對比米產地日均淨餘糧 `{rl_sc.get('avg_daily_rice_origin_surplus', 0):.1f}` 單位（運走餘糧比例 `{rl_sc.get('rice_shipped_vs_origin_surplus_pct', 0):.1f}%`）"
                 ),
                 "",
-                "| 船型 | 船隊數 | 總倉容(格) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 全期載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
+                "| 船型 | 船隊數 (期末船數/加掛) | 總倉容(格) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 全期載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
                 "|---|---:|---:|---|---:|---:|---|---:|",
             ]
         )
         for st_row in sc.get("by_ship_type", []):
+            st_ships = int(st_row.get("ship_count", st_row["fleet_count"]))
+            st_added = int(st_row.get("ships_added", 0))
             lines.append(
                 f"| {st_row['name_zh_tw']} ({st_row['ship_type_id']}) | "
-                f"{st_row['fleet_count']} | {st_row['cargo_capacity_total']:,.0f} | "
+                f"{st_row['fleet_count']}隊 ({st_ships}艘/+{st_added}) | {st_row['cargo_capacity_total']:,.0f} | "
                 f"{st_row['total_departures']:,} ({st_row['trade_dispatches']:,}/{st_row['empty_dispatch_ratio_pct']:.1f}%) | "
                 f"{st_row['avg_trade_load_ratio_pct']:.1f}% ({st_row['avg_trade_cargo_space']:.1f}) | "
                 f"{st_row['total_shipped_space']:,.0f} ({st_row['avg_daily_shipped_space']:.1f}/日) | "

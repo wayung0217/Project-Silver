@@ -87,7 +87,19 @@
     "allow_reposition_piggyback_cargo": true,
     "empty_reposition_vs_local_min_ratio": "1.35",
     "reposition_origin_reservation_ratio": "0.85",
-    "voyage_consumption_projection_ratio": "1.0"
+    "voyage_consumption_projection_ratio": "1.0",
+    "fleet_expansion": {
+      "enabled": true,
+      "review_interval_days": 30,
+      "min_recent_trade_load_ratio": "0.65",
+      "max_ships_per_fleet": 8,
+      "cash_reserve_after_purchase": "15000",
+      "ship_purchase_cost_by_type": {
+        "small_junk": "3500",
+        "medium_merchant": "12000",
+        "large_armed_junk": "25000"
+      }
+    }
   },
   "workshop_standards": {
     "max_workers_by_tier": {
@@ -121,6 +133,7 @@
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
+    "buy_order_market_premium_multiplier": "1.05",
     "housing_buy_order_priority_rank": 0,
     "workshop_buy_order_priority_rank": 1,
     "housing_build_days": 10,
@@ -408,6 +421,12 @@
       "status": "待定",
       "source": "docs/design/economy_v9.md §7.3（L3B v4 新增）"
     },
+    "trader_ai.fleet_expansion": {
+      "purpose": "散商極簡動態原地加掛同型船參數（每 30 天檢視滿載率 >= 65% 且扣船價後留足 15,000 周轉金時，停港直接扣款向火星池支付並加掛 1 艘同型船，單隊上限 8 艘）",
+      "unit": "混合（天 / 比率 / 艘 / 貨幣主單位）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §4.2, §7.3（L3B v6 新增）"
+    },
     "workshop_standards.max_workers_by_tier": {
       "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限（L3B v4 統一 30 人）",
       "unit": "人 / 棟",
@@ -487,10 +506,16 @@
       "source": "docs/design/economy_v9.md §8.2"
     },
     "city_expansion.buy_order_price_multiplier": {
-      "purpose": "港口臨時收購單（PortBuyOrder）掛牌最高收購單價相對於貨物基準價之工程溢價倍率",
+      "purpose": "港口臨時收購單（PortBuyOrder）保底掛牌單價相對於貨物基準價之工程溢價倍率",
       "unit": "倍率（> 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.1, §8.2"
+    },
+    "city_expansion.buy_order_market_premium_multiplier": {
+      "purpose": "城市施工急單隨本城即時市價動態上浮之溢價倍率（有效上限取 max(基價×1.15, 即時市價×本倍率) 並封頂天花板價，仍受防同城套利夾制；0 表示僅採固定保底）",
+      "unit": "倍率（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §8.1（L3B v6 新增）"
     },
     "city_expansion.housing_buy_order_priority_rank": {
       "purpose": "同港同貨多張施工收購單集中填滿時，住宅工程之優先順位（數字越小越優先）",

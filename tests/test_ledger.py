@@ -597,3 +597,89 @@ def test_construction_cost_category_and_directions() -> None:
     assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=7500, scale=TEST_MONEY_SCALE)
 
 
+def test_ship_purchase_money_flow_and_active_balance_check() -> None:
+    """驗證 L3B-v6 第 8 類金錢流 SHIP_PURCHASE（玩家／散商 -> 火星池）之主動餘額檢查與禁則。"""
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city = AccountId(AccountType.CITY, "guangzhou")
+    gov = AccountId(AccountType.GOV, "gov_ming")
+    player = AccountId(AccountType.PLAYER, "p1")
+    trader = AccountId(AccountType.TRADER, "tr1")
+
+    ledger.register_account(city, Money.from_whole(1000, TEST_MONEY_SCALE))
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player, Money.from_whole(5000, TEST_MONEY_SCALE))
+    ledger.register_account(trader, Money.from_whole(4000, TEST_MONEY_SCALE))
+
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_PURCHASE,
+            from_account=trader,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money.from_whole(3500, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="trader_add_small_junk",
+        ),
+    )
+    assert ledger.balance_of(trader) == Money.from_whole(500, TEST_MONEY_SCALE)
+
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_PURCHASE,
+            from_account=player,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money.from_whole(3500, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="player_add_small_junk",
+        ),
+    )
+    assert ledger.balance_of(player) == Money.from_whole(1500, TEST_MONEY_SCALE)
+
+    with pytest.raises(InsufficientFundsError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.SHIP_PURCHASE,
+                from_account=trader,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money.from_whole(600, TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="trader_insufficient_for_ship",
+            ),
+        )
+
+    invalid_specs = (
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_PURCHASE,
+            from_account=city,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money.from_whole(100, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_PURCHASE,
+            from_account=gov,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money.from_whole(100, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_PURCHASE,
+            from_account=trader,
+            to_account=city,
+            amount=Money.from_whole(100, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+    )
+    for bad in invalid_specs:
+        with pytest.raises(InvalidMoneyFlowError):
+            ledger.transfer(1, bad)
+
+    assert ledger.verify_conservation(round_index=1, full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+    assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money.from_whole(7000, TEST_MONEY_SCALE)
+
+
+

@@ -40,7 +40,7 @@ from silver_sim.simulation import (
     SingleCitySimulation,
     WorkshopState,
 )
-from silver_sim.trader_ai import TraderAIConfig, TrampTraderAI
+from silver_sim.trader_ai import FleetExpansionConfig, TraderAIConfig, TrampTraderAI
 from silver_sim.warehouse import WarehouseId, WarehouseOwnerType, WarehouseRegistry
 from silver_sim.world import MultiCityWorld, WorldSimulationConfig
 
@@ -242,6 +242,7 @@ class CityExpansionRulesData:
     reopen_local_max_stock_days: Fraction
     reopen_export_max_stock_days: Fraction
     ping_pong_window_days: int
+    buy_order_market_premium_multiplier: Fraction = Fraction(0)
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -260,6 +261,7 @@ class CityExpansionRulesData:
             city_safety_reserve_days=self.city_safety_reserve_days,
             player_safety_reserve_days=self.player_safety_reserve_days,
             buy_order_price_multiplier=self.buy_order_price_multiplier,
+            buy_order_market_premium_multiplier=self.buy_order_market_premium_multiplier,
             housing_buy_order_priority_rank=self.housing_buy_order_priority_rank,
             workshop_buy_order_priority_rank=self.workshop_buy_order_priority_rank,
             housing_build_days=self.housing_build_days,
@@ -316,6 +318,29 @@ class CityExpansionRulesData:
             city_wallet_gate_enabled=self.city_wallet_gate_enabled,
             housing_buy_order_priority_rank=self.housing_buy_order_priority_rank,
             workshop_buy_order_priority_rank=self.workshop_buy_order_priority_rank,
+            buy_order_market_premium_multiplier=self.buy_order_market_premium_multiplier,
+        )
+
+
+@dataclass(frozen=True)
+class FleetExpansionRulesData:
+    """散商極簡動態原地加掛同型船資料檔結構（集中於 data/economy_rules.json）。"""
+
+    enabled: bool
+    review_interval_days: int
+    min_recent_trade_load_ratio: Fraction
+    max_ships_per_fleet: int
+    cash_reserve_after_purchase: Fraction
+    ship_purchase_cost_by_type: Mapping[str, Fraction]
+
+    def to_fleet_expansion_config(self) -> FleetExpansionConfig:
+        return FleetExpansionConfig(
+            enabled=self.enabled,
+            review_interval_days=self.review_interval_days,
+            min_recent_trade_load_ratio=self.min_recent_trade_load_ratio,
+            max_ships_per_fleet=self.max_ships_per_fleet,
+            cash_reserve_after_purchase=self.cash_reserve_after_purchase,
+            ship_purchase_cost_by_type=dict(self.ship_purchase_cost_by_type),
         )
 
 
@@ -390,6 +415,7 @@ class EconomyRulesData:
     standard_workshop_max_workers_by_tier: Mapping[int, int]
     default_good_cargo_space: Fraction
     sailor_wage_per_day: Fraction
+    trader_fleet_expansion: FleetExpansionRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -794,6 +820,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("buy_order_price_multiplier"),
             field_name="city_expansion.buy_order_price_multiplier",
         ),
+        buy_order_market_premium_multiplier=parse_exact_fraction(
+            raw_ce.get("buy_order_market_premium_multiplier", "0"),
+            field_name="city_expansion.buy_order_market_premium_multiplier",
+        ),
         housing_buy_order_priority_rank=parse_strict_int(
             raw_ce.get("housing_buy_order_priority_rank"),
             field_name="city_expansion.housing_buy_order_priority_rank",
@@ -1154,6 +1184,56 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             shipping.get("sailor_wage_per_day"),
             field_name="shipping.sailor_wage_per_day",
         ),
+        trader_fleet_expansion=_parse_fleet_expansion_rules(
+            trader.get("fleet_expansion")
+        ),
+    )
+
+
+def _parse_fleet_expansion_rules(
+    raw_fe: Any,
+) -> FleetExpansionRulesData | None:
+    if raw_fe is None:
+        return None
+    if not isinstance(raw_fe, Mapping):
+        raise ValueError("trader_ai.fleet_expansion 須為 JSON 物件")
+    raw_costs = raw_fe.get("ship_purchase_cost_by_type")
+    if not isinstance(raw_costs, Mapping):
+        raise ValueError(
+            "trader_ai.fleet_expansion.ship_purchase_cost_by_type 須為 JSON 物件"
+        )
+    costs: dict[str, Fraction] = {}
+    for st_id, val in raw_costs.items():
+        if not isinstance(st_id, str) or not st_id:
+            raise ValueError(
+                "trader_ai.fleet_expansion.ship_purchase_cost_by_type 鍵須為非空字串"
+            )
+        costs[st_id] = parse_exact_fraction(
+            val,
+            field_name=f"trader_ai.fleet_expansion.ship_purchase_cost_by_type.{st_id}",
+        )
+    return FleetExpansionRulesData(
+        enabled=parse_strict_bool(
+            raw_fe.get("enabled"),
+            field_name="trader_ai.fleet_expansion.enabled",
+        ),
+        review_interval_days=parse_strict_int(
+            raw_fe.get("review_interval_days"),
+            field_name="trader_ai.fleet_expansion.review_interval_days",
+        ),
+        min_recent_trade_load_ratio=parse_exact_fraction(
+            raw_fe.get("min_recent_trade_load_ratio"),
+            field_name="trader_ai.fleet_expansion.min_recent_trade_load_ratio",
+        ),
+        max_ships_per_fleet=parse_strict_int(
+            raw_fe.get("max_ships_per_fleet"),
+            field_name="trader_ai.fleet_expansion.max_ships_per_fleet",
+        ),
+        cash_reserve_after_purchase=parse_exact_fraction(
+            raw_fe.get("cash_reserve_after_purchase"),
+            field_name="trader_ai.fleet_expansion.cash_reserve_after_purchase",
+        ),
+        ship_purchase_cost_by_type=costs,
     )
 
 
@@ -1692,7 +1772,12 @@ def compute_base_price_processing_costs(
     return proc_costs
 
 
-def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -> None:
+def _validate_rules(
+    rules: EconomyRulesData,
+    add_issue: Callable[[str], None],
+    *,
+    known_ship_ids: frozenset[str],
+) -> None:
     if rules.money_scale < 1:
         add_issue(f"rules.money_scale 須 >= 1，實際為 {rules.money_scale}")
     if rules.qty_scale < 1:
@@ -1855,6 +1940,30 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.city_expansion safety_reserve_days 須 >= 0")
     if ce.buy_order_price_multiplier <= 0:
         add_issue("rules.city_expansion.buy_order_price_multiplier 須 > 0")
+    if ce.buy_order_market_premium_multiplier < 0:
+        add_issue("rules.city_expansion.buy_order_market_premium_multiplier 須 >= 0")
+
+    fe = rules.trader_fleet_expansion
+    if fe is not None:
+        if fe.review_interval_days < 1:
+            add_issue("rules.trader_fleet_expansion.review_interval_days 須 >= 1")
+        if not (0 < fe.min_recent_trade_load_ratio <= 1):
+            add_issue(
+                "rules.trader_fleet_expansion.min_recent_trade_load_ratio 須介於 (0, 1]"
+            )
+        if fe.max_ships_per_fleet < 1:
+            add_issue("rules.trader_fleet_expansion.max_ships_per_fleet 須 >= 1")
+        if fe.cash_reserve_after_purchase < 0:
+            add_issue("rules.trader_fleet_expansion.cash_reserve_after_purchase 須 >= 0")
+        for st_id, cost in fe.ship_purchase_cost_by_type.items():
+            if st_id not in known_ship_ids:
+                add_issue(
+                    f"rules.trader_fleet_expansion.ship_purchase_cost_by_type 含未知船型 {st_id!r}"
+                )
+            elif cost <= 0:
+                add_issue(
+                    f"rules.trader_fleet_expansion.ship_purchase_cost_by_type[{st_id!r}] 須 > 0"
+                )
     if (
         ce.housing_buy_order_priority_rank < 0
         or ce.workshop_buy_order_priority_rank <= ce.housing_buy_order_priority_rank
@@ -1966,7 +2075,11 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     rules = bundle.rules
 
     # 1. 全域規則邊界檢查
-    _validate_rules(rules, add)
+    _validate_rules(
+        rules,
+        add,
+        known_ship_ids=frozenset(st.ship_type_id for st in bundle.ship_types),
+    )
 
     # 2. 貨物基本檢驗
     if not bundle.goods:
@@ -2877,6 +2990,11 @@ def build_world_from_data(
         ),
         voyage_consumption_projection_ratio=(
             rules.trader_voyage_consumption_projection_ratio
+        ),
+        fleet_expansion=(
+            rules.trader_fleet_expansion.to_fleet_expansion_config()
+            if rules.trader_fleet_expansion is not None
+            else None
         ),
     )
     trader_ai = TrampTraderAI(config=trader_ai_cfg)

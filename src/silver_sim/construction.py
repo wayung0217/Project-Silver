@@ -185,6 +185,7 @@ class ConstructionRulesConfig:
     city_wallet_gate_enabled: bool = False
     housing_buy_order_priority_rank: int = 0
     workshop_buy_order_priority_rank: int = 1
+    buy_order_market_premium_multiplier: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if self.city_safety_reserve_days < 0:
@@ -198,6 +199,11 @@ class ConstructionRulesConfig:
         if self.buy_order_price_multiplier <= 0:
             raise ValueError(
                 f"buy_order_price_multiplier must be > 0, got {self.buy_order_price_multiplier}"
+            )
+        if self.buy_order_market_premium_multiplier < 0:
+            raise ValueError(
+                "buy_order_market_premium_multiplier must be >= 0, "
+                f"got {self.buy_order_market_premium_multiplier}"
             )
         if isinstance(self.city_wallet_gate_enabled, bool) is False:
             raise TypeError("city_wallet_gate_enabled must be bool")
@@ -602,6 +608,14 @@ class ConstructionManager:
             shortfall = req_qty - pull_qty
             if shortfall.raw > 0:
                 max_price = base_prices[gid] * self._rules.buy_order_price_multiplier
+                dyn_mult = (
+                    self._rules.buy_order_market_premium_multiplier
+                    if (
+                        owner_account.account_type is AccountType.CITY
+                        and self._rules.buy_order_market_premium_multiplier > 0
+                    )
+                    else None
+                )
                 order = buy_order_book.create_order(
                     owner_account=owner_account,
                     purpose=BuyOrderPurpose.CONSTRUCTION,
@@ -612,6 +626,7 @@ class ConstructionManager:
                     priority_rank=priority_rank,
                     created_day=round_index,
                     destination_warehouse_id=None,
+                    market_premium_multiplier=dyn_mult,
                 )
                 order_pairs.append((gid, order.order_id))
 

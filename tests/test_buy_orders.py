@@ -6,17 +6,29 @@ from fractions import Fraction
 
 import pytest
 
+from silver_sim.auto_route import (
+    AutoRouteAction,
+    AutoRouteActionType,
+    AutoRouteStop,
+    PlayerAutoRoute,
+)
 from silver_sim.buy_orders import (
     BuyOrderPurpose,
     PortBuyOrder,
     PortBuyOrderBook,
     effective_buy_order_unit_price,
 )
+from silver_sim.construction import (
+    ConstructionRulesConfig,
+    ConstructionStatus,
+    HousingZoneQuota,
+)
 from silver_sim.fixed_point import Money, Quantity
 from silver_sim.fleet import (
     Fleet,
     FleetNotDockedAtPortError,
     FleetNotDockedError,
+    FleetRegistry,
     Ship,
     ShipTypeSpec,
     fleet_buy_from_market,
@@ -29,18 +41,27 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
 )
 from silver_sim.market import CityMarket
+from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
 from silver_sim.pricing import (
     DailyConsumptionSnapshot,
     FiveBandPriceModel,
     GoodPriceProfile,
 )
 from silver_sim.sea_chart import SeaChart, SeaNode, SeaNodeType, VoyageState
+from silver_sim.settlement import ResidentClass
+from silver_sim.simulation import (
+    CitySimulationConfig,
+    HousingBuildingSpec,
+    SingleCitySimulation,
+)
 from silver_sim.warehouse import (
     InsufficientStockError,
     Warehouse,
     WarehouseId,
     WarehouseOwnerType,
+    WarehouseRegistry,
 )
+from silver_sim.world import MultiCityWorld, WorldSimulationConfig
 
 TEST_MONEY_SCALE = 100
 TEST_QTY_SCALE = 1000
@@ -754,3 +775,339 @@ def test_player_buy_order_cash_gate_atomicity_and_batch_fallback() -> None:
     assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
         TEST_MONEY_SCALE
     )
+
+
+def test_dynamic_market_linked_urgent_order_ceiling_and_zero_tax_anti_arbitrage() -> None:
+    """驗證 L3B-v6 動態市價跟隨急單價（max(base×1.15, live×1.05) 封頂天花板）與 0% 免稅港防同城套利硬護欄。"""
+    # 情境 1：倉庫見底（0 天庫存 -> 即時市價觸及 25 天花板），動態急單應隨市價上調至封頂 25，不再卡死在 11.5
+    market, book, ledger, _, city_acct, _, _, _, _, _ = _setup_port(
+        trade_tax_rate=Fraction(2, 100),
+        initial_timber_whole=0,
+        daily_timber_rate=Fraction(1, 1),
+    )
+    order = book.create_order(
+        owner_account=city_acct,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="ws_1",
+        good_id="timber",
+        quantity=Quantity.from_whole(30, TEST_QTY_SCALE),
+        max_unit_price=Fraction(115, 10),  # 11.5 = base 10 * 1.15
+        market_premium_multiplier=Fraction(105, 100),
+        priority_rank=0,
+        created_day=1,
+    )
+    assert market.current_price("timber") == Fraction(25, 1)
+    assert effective_buy_order_unit_price(order, market) == Fraction(25, 1)
+
+    disp = book.inspect_market_sell_display("timber", market)
+    assert disp.normal_market_price == Fraction(25, 1)
+    assert disp.urgent_top_unit_price == Fraction(25, 1)
+    assert disp.urgent_remaining_qty == Quantity.from_whole(30, TEST_QTY_SCALE)
+
+    # 情境 2：0% 稅自由港且有現貨（即時市價 ~14.7），動態目標價 14.7×1.05 > 14.7，
+    # 但因防同城套利護欄（stock > 0 -> clamp <= cur_price，且買空後仍受 min_buy_today 夾制），
+    # 同港買貨再轉交急單絕不可獲利！
+    (
+        mkt_free,
+        book_free,
+        ledger_free,
+        _,
+        city_free,
+        _,
+        _,
+        trader_free,
+        fleet_free,
+        _,
+    ) = _setup_port(
+        trade_tax_rate=Fraction(0, 1),
+        initial_timber_whole=4,
+        daily_timber_rate=Fraction(1, 1),
+    )
+    cur_px_before = mkt_free.current_price("timber")
+    assert cur_px_before > Fraction(115, 10)
+    dyn_order = book_free.create_order(
+        owner_account=city_free,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="ws_free",
+        good_id="timber",
+        quantity=Quantity.from_whole(10, TEST_QTY_SCALE),
+        max_unit_price=Fraction(115, 10),
+        market_premium_multiplier=Fraction(105, 100),
+        priority_rank=0,
+        created_day=1,
+    )
+    # 尚有現貨時，有效急單價受即時市價護欄壓制 <= cur_px_before
+    assert effective_buy_order_unit_price(dyn_order, mkt_free) <= cur_px_before
+
+    bal_before = ledger_free.balance_of(trader_free)
+    buy_qty = Quantity.from_whole(4, TEST_QTY_SCALE)
+    fleet_buy_from_market(
+        fleet=fleet_free,
+        market=mkt_free,
+        round_index=1,
+        current_tick=1,
+        good_id="timber",
+        quantity=buy_qty,
+        default_good_cargo_space=Fraction(1, 1),
+    )
+    book_free.execute_fleet_delivery_to_order(
+        order_id=dyn_order.order_id,
+        fleet=fleet_free,
+        market=mkt_free,
+        round_index=1,
+        quantity=buy_qty,
+        on_construction_delivery=lambda *_: None,
+    )
+    assert ledger_free.balance_of(trader_free) <= bal_before
+    assert ledger_free.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+    assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+
+
+def test_unified_market_sell_and_player_auto_route_fulfill_urgent_order_first() -> None:
+    """驗證市場統一賣出（手動 sell_fleet_cargo_at_port 與自動航線 SELL_TO_MARKET）：賣 35 單位時先吃 30 急單再賣 5 普通市場。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_b", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_a", "port_b", Fraction(1, 1)),
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    player = AccountId(AccountType.PLAYER, "p1")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player, Money.from_whole(10000, TEST_MONEY_SCALE))
+
+    model = FiveBandPriceModel({"timber": _test_profile(10)})
+    sat_cfg = SatisfactionConfig(
+        sat_max=Fraction(100, 1),
+        base_cap=Fraction(60, 1),
+        migration_threshold=Fraction(60, 1),
+        rise_step=Fraction(2, 1),
+        fall_step=Fraction(2, 1),
+        shortage_min_speed_ratio=Fraction(1, 10),
+    )
+    pop_cfg = PopulationFlowConfig(
+        sat_max=Fraction(100, 1),
+        migration_threshold=Fraction(60, 1),
+        leave_threshold=Fraction(30, 1),
+        rich_demote_threshold=Fraction(40, 1),
+        daily_upgrade_rate_cap=Fraction(10, 100),
+        daily_unemployed_demote_ratio=Fraction(0, 1),
+        migration_speed_per_point=Fraction(0, 1),
+        unemployed_poor_migration_threshold=10,
+        leave_speed_per_point=Fraction(1, 100),
+        rich_demote_speed_per_point=Fraction(1, 100),
+        poor_floor_vacancy_ratio=Fraction(50, 100),
+    )
+    sim_cfg = CitySimulationConfig(
+        money_scale=TEST_MONEY_SCALE,
+        qty_scale=TEST_QTY_SCALE,
+        trade_tax_rate=Fraction(2, 100),
+        per_capita_consumption={
+            ResidentClass.POOR: {"timber": Fraction(1, 1)},
+            ResidentClass.MIDDLE: {},
+            ResidentClass.ELITE: {},
+            ResidentClass.RICH: {},
+        },
+        necessity_shortage_penalties={ResidentClass.POOR: {}},
+        consumer_good_bonuses={},
+        wages_by_class={c: Fraction(1, 1) for c in ResidentClass},
+        rents_by_class={c: Fraction(0, 1) for c in ResidentClass},
+        inactive_city_workshop_weight=Fraction(25, 100),
+        satisfaction_config=sat_cfg,
+        population_flow_config=pop_cfg,
+    )
+
+    c_rules = ConstructionRulesConfig(
+        city_safety_reserve_days=Fraction(5, 1),
+        buy_order_price_multiplier=Fraction(115, 100),
+        buy_order_market_premium_multiplier=Fraction(105, 100),
+        player_safety_reserve_days=Fraction(0, 1),
+        city_wallet_gate_enabled=False,
+        housing_buy_order_priority_rank=0,
+        workshop_buy_order_priority_rank=1,
+    )
+
+    def _mk_city(cid: str, init_stock: int) -> SingleCitySimulation:
+        city_acct = AccountId(AccountType.CITY, cid)
+        ledger.register_account(city_acct, Money.from_whole(50000, TEST_MONEY_SCALE))
+        wh_reg = WarehouseRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        wid = WarehouseId(WarehouseOwnerType.CITY, cid, cid)
+        city_wh = wh_reg.create_warehouse(wid)
+        if init_stock > 0:
+            city_wh.initialize_cold_start(
+                "timber",
+                Quantity.from_whole(init_stock, TEST_QTY_SCALE),
+                Money.from_whole(10, TEST_MONEY_SCALE),
+            )
+        quota = HousingZoneQuota(
+            inner_core_score=100,
+            city_outer_score=60,
+            suburb_score=40,
+            inner_core_bed_capacity=200,
+            city_outer_bed_capacity=200,
+            initial_inner_used_beds=100,
+            initial_outer_used_beds=0,
+            initial_suburb_used_beds=0,
+        )
+        return SingleCitySimulation(
+            city_id=cid,
+            config=sim_cfg,
+            price_model=model,
+            tracked_goods=("timber",),
+            specialty_goods=frozenset(),
+            initial_populations={ResidentClass.POOR: 1},
+            initial_satisfactions={ResidentClass.POOR: Fraction(60, 1)},
+            housing_buildings=(
+                HousingBuildingSpec("h1", city_acct, beds=100, location_score=100),
+            ),
+            workshops=(),
+            ledger=ledger,
+            warehouse_registry=wh_reg,
+            city_account=city_acct,
+            gov_account=gov,
+            city_warehouse=city_wh,
+            construction_rules=c_rules,
+            housing_zone_quota=quota,
+        )
+
+    city_a = _mk_city("port_a", init_stock=0)
+    city_b = _mk_city("port_b", init_stock=0)
+
+    # port_a 立項蓋屋需 30 木材（倉庫 0 -> 自動掛出動態跟市價急單，單價 25）
+    proj_a = city_a.start_housing_construction(
+        owner_account=city_a.city_account,
+        owner_warehouse=city_a.market.city_warehouse,
+        beds=40,
+        required_materials={"timber": Quantity.from_whole(30, TEST_QTY_SCALE)},
+        base_prices={"timber": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.from_whole(50, TEST_MONEY_SCALE),
+        project_id="house_a",
+    )
+    assert proj_a.status is ConstructionStatus.GATHERING_MATERIALS
+
+    spec = ShipTypeSpec("junk", Fraction(1, 1), Fraction(100, 1), Fraction(0, 1))
+    reg = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    fl_manual = reg.create_fleet(
+        "f_player_manual",
+        owner_account=player,
+        port_id="port_a",
+        ships=(Ship("s_p1", spec),),
+        sea_chart=chart,
+    )
+    fl_manual.cargo_hold.deposit_with_total_cost(
+        "timber",
+        Quantity.from_whole(35, TEST_QTY_SCALE),
+        Money.from_whole(280, TEST_MONEY_SCALE),
+    )
+
+    world = MultiCityWorld(
+        config=WorldSimulationConfig(
+            ticks_per_day=24,
+            port_min_stay_ticks=0,
+            min_voyage_ticks=1,
+            money_scale=TEST_MONEY_SCALE,
+            qty_scale=TEST_QTY_SCALE,
+            default_good_cargo_space=Fraction(1, 1),
+        ),
+        sea_chart=chart,
+        ledger=ledger,
+        cities={"port_a": city_a, "port_b": city_b},
+        fleet_registry=reg,
+    )
+
+    # 市場雙價顯示快照：同時給出普通市價與急單價＋剩餘量
+    disp = world.get_port_market_sell_display("port_a", "timber")
+    assert disp.normal_market_price == Fraction(25, 1)
+    assert disp.urgent_remaining_qty == Quantity.from_whole(30, TEST_QTY_SCALE)
+    assert disp.urgent_top_unit_price == Fraction(25, 1)
+
+    # 玩家手動賣 35 單位：自動 30 吃急單（工地立即料齊轉 BUILDING）+ 5 走普通市場
+    report = world.sell_fleet_cargo_at_port(
+        fleet_id="f_player_manual",
+        good_id="timber",
+        quantity=Quantity.from_whole(35, TEST_QTY_SCALE),
+    )
+    assert report.total_sold_qty == Quantity.from_whole(35, TEST_QTY_SCALE)
+    assert len(report.buy_order_receipts) == 1
+    assert report.buy_order_receipts[0].quote.quantity == Quantity.from_whole(
+        30, TEST_QTY_SCALE
+    )
+    assert report.buy_order_receipts[0].order_closed is True
+    assert len(report.market_receipts) == 1
+    assert report.market_receipts[0].quote.quantity == Quantity.from_whole(
+        5, TEST_QTY_SCALE
+    )
+    assert fl_manual.cargo_hold.quantity_of("timber").raw == 0
+    assert city_a.market.city_warehouse.quantity_of("timber") == Quantity.from_whole(
+        5, TEST_QTY_SCALE
+    )
+    assert city_a.construction_manager is not None
+    assert (
+        city_a.construction_manager.get_project("house_a").status
+        is ConstructionStatus.BUILDING
+    )
+
+    # 再測玩家自動航線 SELL_TO_MARKET 於 port_b 同樣自動優先撮合急單
+    proj_b = city_b.start_housing_construction(
+        owner_account=city_b.city_account,
+        owner_warehouse=city_b.market.city_warehouse,
+        beds=40,
+        required_materials={"timber": Quantity.from_whole(30, TEST_QTY_SCALE)},
+        base_prices={"timber": Fraction(10, 1)},
+        total_build_days=10,
+        cash_cost=Money.from_whole(50, TEST_MONEY_SCALE),
+        project_id="house_b",
+    )
+    assert proj_b.status is ConstructionStatus.GATHERING_MATERIALS
+    fl_auto = reg.create_fleet(
+        "f_player_auto",
+        owner_account=player,
+        port_id="port_b",
+        ships=(Ship("s_p2", spec),),
+        sea_chart=chart,
+    )
+    fl_auto.cargo_hold.deposit_with_total_cost(
+        "timber",
+        Quantity.from_whole(35, TEST_QTY_SCALE),
+        Money.from_whole(280, TEST_MONEY_SCALE),
+    )
+    auto_route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="port_b",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="timber",
+                        quantity=Quantity.from_whole(35, TEST_QTY_SCALE),
+                    ),
+                ),
+            ),
+            AutoRouteStop(port_id="port_a", actions=()),
+        ),
+        sea_chart=chart,
+    )
+    world.set_player_auto_route("f_player_auto", auto_route)
+    world.advance_tick()
+
+    assert fl_auto.cargo_hold.quantity_of("timber").raw == 0
+    assert city_b.buy_order_book.is_empty()
+    assert city_b.market.city_warehouse.quantity_of("timber") == Quantity.from_whole(
+        5, TEST_QTY_SCALE
+    )
+    assert city_b.construction_manager is not None
+    assert (
+        city_b.construction_manager.get_project("house_b").status
+        is ConstructionStatus.BUILDING
+    )
+    assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+

@@ -1070,6 +1070,7 @@
       "gov_id": "gov_ming",
       "trade_tax_rate": "0.02",
       "specialty_goods": [
+        "rice",
         "raw_silk",
         "tools",
         "cloth",
@@ -1078,7 +1079,7 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 27,
+        "poor": 52,
         "middle": 24,
         "elite": 22,
         "rich": 10
@@ -1086,16 +1087,22 @@
       "housing_buildings": [
         {
           "building_id": "h_guangzhou_core",
-          "beds": 102,
+          "beds": 126,
           "location_score": 100
         },
         {
           "building_id": "h_guangzhou_outer",
-          "beds": 68,
+          "beds": 84,
           "location_score": 60
         }
       ],
       "workshops": [
+        {
+          "workshop_id": "ws_guangzhou_rice_1",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
         {
           "workshop_id": "ws_guangzhou_raw_silk_1",
           "recipe_id": "ws_raw_silk",
@@ -1134,8 +1141,8 @@
         }
       ],
       "initial_stocks": {
-        "rice": 55,
-        "salt": 20,
+        "rice": 109,
+        "salt": 26,
         "tea": 14,
         "sugar": 14,
         "timber": 93,
@@ -1153,7 +1160,7 @@
         "silk": 42,
         "lacquerware": 12
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）"
+      "status": "待定（L3B v6 廣州補入米特產與開局米坊）"
     },
     {
       "city_id": "hongkong",

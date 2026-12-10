@@ -535,11 +535,14 @@ def _run_subrun(
 
     full_replay = ledger.verify_conservation(full_replay=True)
 
+    added_crews = built.trader_ai.added_ship_crews()
+    expected_crews = {**initial_crews, **added_crews}
+    expected_total_crew = sum(expected_crews.values())
     final_crews = world.fleet_registry.snapshot_ship_crews()
     final_total_crew = sum(final_crews.values())
-    all_ship_ids = set(initial_crews.keys()) | set(final_crews.keys())
+    all_ship_ids = set(expected_crews.keys()) | set(final_crews.keys())
     crew_mismatch_count = sum(
-        1 for sid in all_ship_ids if initial_crews.get(sid) != final_crews.get(sid)
+        1 for sid in all_ship_ids if expected_crews.get(sid) != final_crews.get(sid)
     )
 
     zombie_count = _count_zombie_fleets(
@@ -549,13 +552,14 @@ def _run_subrun(
         ticks_per_day=rules.ticks_per_day,
     )
 
-    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資與淨利潤 0 誤差，並統計城市實得稅收
+    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資／買船支出與淨利潤 0 誤差，並統計城市實得稅收
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
     city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
     buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
 
     for entry in ledger.entries:
@@ -577,6 +581,10 @@ def _run_subrun(
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
                 crew_wage_raw[tid_from] += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                ship_purchase_raw[tid_from] += entry.amount.raw
 
     fleet_snaps = built.trader_ai.fleet_telemetry_snapshot()
     m_scale = rules.money_scale
@@ -606,6 +614,7 @@ def _run_subrun(
             - buy_spend_raw[tid]
             - trade_tax_raw[tid]
             - crew_wage_raw[tid]
+            - ship_purchase_raw[tid]
         )
         pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
         max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -637,9 +646,11 @@ def _run_subrun(
 
         for tr_fl in tr.fleets:
             fid = tr_fl.fleet_id
+            live_fl = world.fleet_registry.get_fleet(fid)
             snap = fleet_snaps[fid]
             tr_crew_total += sum(
-                built.ship_types[sh.ship_type_id].standard_crew for sh in tr_fl.ships
+                sh.crew_count if sh.crew_count is not None else 0
+                for sh in live_fl.ships
             )
             s_ticks = sailing_ticks_by_fleet[fid]
             p_ticks = port_stay_ticks_by_fleet[fid]
@@ -927,7 +938,7 @@ def _run_subrun(
         fleet_time_mismatch_count=fleet_time_mismatch_count,
         initial_total_crew=initial_total_crew,
         final_total_crew=final_total_crew,
-        total_crew_delta=final_total_crew - initial_total_crew,
+        total_crew_delta=final_total_crew - expected_total_crew,
         crew_mismatch_count=crew_mismatch_count,
         zombie_fleet_count=zombie_count,
         worst_trough_whole=round(worst_trough_raw / m_scale, MONEY_ROUND_DIGITS),

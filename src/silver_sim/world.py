@@ -19,8 +19,14 @@ from silver_sim.auto_route import (
     AutoRouteActionRecord,
     PlayerAutoRoute,
     execute_player_auto_route_at_port,
+    max_sell_qty_within_price_limit,
 )
-from silver_sim.buy_orders import BuyOrderDeliveryReceipt
+from silver_sim.buy_orders import (
+    BuyOrderDeliveryReceipt,
+    MarketSellDisplaySnapshot,
+    UnifiedMarketSellReport,
+    effective_buy_order_unit_price,
+)
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     Fleet,
@@ -42,6 +48,7 @@ from silver_sim.ledger import (
     AccountType,
     ConservationReport,
     ExpenseNature,
+    InsufficientFundsError,
     Ledger,
     MoneyFlowCategory,
     TransferSpec,
@@ -513,6 +520,171 @@ class MultiCityWorld:
             round_index=self.active_round_index,
         )
 
+    def get_port_market_sell_display(
+        self,
+        city_id: str,
+        good_id: str,
+        *,
+        exclude_owner: AccountId | None = None,
+    ) -> MarketSellDisplaySnapshot:
+        """查詢港口市場介面單一貨物之雙價檢視（急單動態價＋剩餘需求量 vs 普通市場價）。"""
+        city = self.get_city(city_id)
+        return city.buy_order_book.inspect_market_sell_display(
+            good_id, city.market, exclude_owner=exclude_owner
+        )
+
+    def sell_fleet_cargo_at_port(
+        self,
+        *,
+        fleet_id: str,
+        good_id: str,
+        quantity: Quantity,
+        min_marginal_price: Fraction | None = None,
+    ) -> UnifiedMarketSellReport:
+        """統一市場賣貨入口（玩家與自動航線皆適用）：高價優先（同價優先）自動吃滿急單，剩餘無縫轉賣普通市場。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is sailing and cannot sell at port"
+            )
+        port_id = fleet.current_port_id
+        city = self.get_city(port_id)
+        market = city.market
+        qty_scale = self._config.qty_scale
+        money_scale = self._config.money_scale
+        if quantity.scale != qty_scale:
+            raise ValueError(
+                f"quantity scale {quantity.scale} != world qty_scale {qty_scale}"
+            )
+        if quantity.raw < 0:
+            raise ValueError(f"quantity must be >= 0, got raw={quantity.raw}")
+
+        held = fleet.cargo_hold.quantity_of(good_id)
+        remaining = quantity if quantity <= held else held
+        min_px = min_marginal_price if min_marginal_price is not None else Fraction(0)
+
+        bo_receipts: list[BuyOrderDeliveryReceipt] = []
+        mkt_receipts: list[TradeReceipt] = []
+        total_sold_raw = 0
+        total_net_raw = 0
+        skipped_order_ids: set[str] = set()
+
+        while remaining.raw > 0:
+            top_order_id: str | None = None
+            top_order_owner: AccountId | None = None
+            top_order_rem: Quantity | None = None
+            top_order_price = Fraction(-1)
+            if not city.buy_order_book.is_empty():
+                active_orders = city.buy_order_book.active_orders_for_good(
+                    good_id, market, exclude_owner=fleet.owner_account
+                )
+                for cand in active_orders:
+                    if cand.order_id in skipped_order_ids:
+                        continue
+                    eff_px = effective_buy_order_unit_price(cand, market)
+                    if eff_px < min_px:
+                        continue
+                    top_order_id = cand.order_id
+                    top_order_owner = cand.owner_account
+                    top_order_rem = cand.remaining_qty
+                    top_order_price = eff_px
+                    break
+
+            cur_mkt_price = market.current_price(good_id)
+            if (
+                top_order_id is None or cur_mkt_price > top_order_price
+            ) and cur_mkt_price >= min_px:
+                mkt_limit = (
+                    max(min_px, top_order_price)
+                    if top_order_id is not None
+                    else min_px
+                )
+                mkt_chunk = (
+                    remaining
+                    if (top_order_id is None and min_marginal_price is None)
+                    else max_sell_qty_within_price_limit(
+                        market=market,
+                        good_id=good_id,
+                        min_marginal_price=mkt_limit,
+                        max_qty=remaining,
+                    )
+                )
+                if mkt_chunk.raw > 0:
+                    rcpt = fleet_sell_to_market(
+                        fleet=fleet,
+                        market=market,
+                        round_index=self.active_round_index,
+                        good_id=good_id,
+                        quantity=mkt_chunk,
+                    )
+                    mkt_receipts.append(rcpt)
+                    total_sold_raw += mkt_chunk.raw
+                    total_net_raw += rcpt.quote.counterparty_net_cash_delta.raw
+                    remaining = remaining - mkt_chunk
+                    continue
+                if top_order_id is None:
+                    break
+
+            if top_order_id is None or top_order_rem is None or top_order_owner is None:
+                break
+
+            deliver_qty = remaining if remaining <= top_order_rem else top_order_rem
+            if top_order_owner.account_type is AccountType.PLAYER:
+                avail_money_raw = max(0, self._ledger.balance_of(top_order_owner).raw)
+                if avail_money_raw <= 0 or top_order_price.numerator <= 0:
+                    skipped_order_ids.add(top_order_id)
+                    continue
+                max_aff_raw = (
+                    (avail_money_raw + 1) * qty_scale * top_order_price.denominator - 1
+                ) // (top_order_price.numerator * money_scale)
+                capped_q: Quantity | None = None
+                while max_aff_raw > 0:
+                    cand_q = Quantity(
+                        raw=min(deliver_qty.raw, max_aff_raw), scale=qty_scale
+                    )
+                    q_quote = city.buy_order_book.quote_delivery(
+                        top_order_id, cand_q, market
+                    )
+                    if q_quote.gross_amount.raw <= avail_money_raw:
+                        capped_q = cand_q
+                        break
+                    max_aff_raw = cand_q.raw - 1
+                if capped_q is None or capped_q.raw <= 0:
+                    skipped_order_ids.add(top_order_id)
+                    continue
+                deliver_qty = capped_q
+
+            if deliver_qty.raw <= 0:
+                skipped_order_ids.add(top_order_id)
+                continue
+
+            try:
+                bo_rcpt = city.deliver_fleet_to_buy_order(
+                    fleet=fleet,
+                    order_id=top_order_id,
+                    quantity=deliver_qty,
+                    round_index=self.active_round_index,
+                )
+            except InsufficientFundsError:
+                skipped_order_ids.add(top_order_id)
+                continue
+
+            bo_receipts.append(bo_rcpt)
+            deliv = bo_rcpt.quote.quantity
+            total_sold_raw += deliv.raw
+            total_net_raw += bo_rcpt.quote.seller_net_cash_delta.raw
+            remaining = remaining - deliv
+
+        return UnifiedMarketSellReport(
+            city_id=port_id,
+            fleet_id=fleet_id,
+            good_id=good_id,
+            buy_order_receipts=tuple(bo_receipts),
+            market_receipts=tuple(mkt_receipts),
+            total_sold_qty=Quantity(raw=total_sold_raw, scale=qty_scale),
+            total_net_cash_delta=Money(raw=total_net_raw, scale=money_scale),
+        )
+
     # === 核心時間推進與日終同步結算（§3.1, §3.2, §4.2, §4.5） ===
 
     def _run_world_daily_settlement(
@@ -589,6 +761,14 @@ class MultiCityWorld:
                 )
             )
 
+        # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
+        if self._trader_ai_handler is not None:
+            review_fn = getattr(
+                self._trader_ai_handler, "review_fleet_expansions", None
+            )
+            if callable(review_fn):
+                review_fn(self, day_index)
+
         # §4.5：當日與全期金錢守恆
         self._ledger.verify_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
@@ -650,6 +830,21 @@ class MultiCityWorld:
         # 2. 港口自動執行（玩家自動循環航線與散商共依進港先後排隊，同 tick 同時抵港依船隊編號排序）
         auto_records: list[tuple[str, tuple[AutoRouteActionRecord, ...]]] = []
         departed_ids: list[str] = []
+
+        def _auto_sell_unified(
+            target_fleet: Fleet,
+            gid: str,
+            qty: Quantity,
+            price_limit: Fraction | None,
+        ) -> tuple[Quantity, Money]:
+            rep = self.sell_fleet_cargo_at_port(
+                fleet_id=target_fleet.fleet_id,
+                good_id=gid,
+                quantity=qty,
+                min_marginal_price=price_limit,
+            )
+            return rep.total_sold_qty, rep.total_net_cash_delta
+
         for port_id in self._sea_chart.list_port_ids():
             if port_id not in self._cities:
                 continue
@@ -673,6 +868,7 @@ class MultiCityWorld:
                             port_min_stay_ticks=self._config.port_min_stay_ticks,
                             per_good_spaces=self._config.per_good_cargo_spaces,
                             default_good_cargo_space=self._config.default_good_cargo_space,
+                            sell_unified=_auto_sell_unified,
                         )
                         if recs:
                             auto_records.append((fl.fleet_id, recs))

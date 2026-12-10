@@ -33,6 +33,7 @@ from silver_sim.simulation import (
 )
 from silver_sim.trader_ai import (
     CityMarketIntel,
+    FleetExpansionConfig,
     MarketIntelProvider,
     RealtimeMarketIntelProvider,
     TraderAIConfig,
@@ -4112,4 +4113,155 @@ def test_leftover_eta_guard_blocks_expiring_normal_voyage_and_triggers_stop_loss
     assert fl_with_near.status is FleetStatus.SAILING
     assert fl_with_near.voyage is not None
     assert fl_with_near.voyage.route.destination_port_id == "port_near"
+
+
+def test_dynamic_same_type_fleet_expansion_on_dock_reserve_cap_and_conservation() -> None:
+    """驗證 L3B-v6 散商極簡動態原地加掛同型船：滿載達標掛牌、預備金門檻、停港扣款 SHIP_PURCHASE、上限封頂與零金錢誤差。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(2, 1)),
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    trader_rich = AccountId(AccountType.TRADER, "tr_rich")
+    trader_poor = AccountId(AccountType.TRADER, "tr_poor")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    # rich：22,000 >= 3,500 + 15,000 足以加掛 2 艘（但受 max_ships_per_fleet=2 上限最多只加 1 艘）
+    ledger.register_account(trader_rich, Money.from_whole(22000, TEST_MONEY_SCALE))
+    # poor：16,000 < 3,500 + 15,000 預備金不足，不可加掛
+    ledger.register_account(trader_poor, Money.from_whole(16000, TEST_MONEY_SCALE))
+
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+    cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(10, 1)},
+    )
+    cities = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset({"grain"}),
+            initial_stocks_whole={"grain": 600},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 10},
+            poor_pop=10,
+        ),
+    }
+
+    ship_spec = ShipTypeSpec(
+        ship_type_id="small_junk",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+        min_crew=8,
+        standard_crew=12,
+        max_crew=16,
+    )
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    fl_rich = fleets.create_fleet(
+        "f_rich",
+        owner_account=trader_rich,
+        port_id="port_origin",
+        ships=(Ship("s_r1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+    fl_poor = fleets.create_fleet(
+        "f_poor",
+        owner_account=trader_poor,
+        port_id="port_origin",
+        ships=(Ship("s_p1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+
+    exp_cfg = FleetExpansionConfig(
+        enabled=True,
+        review_interval_days=30,
+        min_recent_trade_load_ratio=Fraction(65, 100),
+        max_ships_per_fleet=2,
+        cash_reserve_after_purchase=Fraction(15000, 1),
+        ship_purchase_cost_by_type={"small_junk": Fraction(3500, 1)},
+    )
+    ai = TrampTraderAI(
+        config=TraderAIConfig(
+            min_dispatch_profit=Fraction(1, 1),
+            min_dispatch_roi=Fraction(1, 100),
+            idle_recheck_ticks=6,
+            hop_discount_step=Fraction(5, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=4,
+            max_cargo_hold_ticks=336,
+            fleet_expansion=exp_cfg,
+        )
+    )
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+
+    # 注入過去 30 天視窗內高滿載記錄（80% >= 65%）
+    ai._exp_window_trade_dispatches["f_rich"] = 2  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_rich"] = Fraction(16, 10)  # noqa: SLF001
+    ai._exp_window_trade_dispatches["f_poor"] = 2  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_poor"] = Fraction(16, 10)  # noqa: SLF001
+
+    # 非第 30 天（day=29）不觸發巡檢
+    ai.review_fleet_expansions(world, day_index=29)
+    assert len(fl_rich.ships) == 1
+    assert len(fl_poor.ships) == 1
+
+    # 第 30 天巡檢：f_rich 現金夠且停港 -> 立即扣 3,500 元加掛第 2 艘；f_poor 現金不足不買
+    ai.review_fleet_expansions(world, day_index=30)
+    rich_after_30 = fleets.get_fleet("f_rich")
+    poor_after_30 = fleets.get_fleet("f_poor")
+    assert len(rich_after_30.ships) == 2
+    assert rich_after_30.total_cargo_capacity == Fraction(100, 1)
+    assert ledger.balance_of(trader_rich) == Money.from_whole(18500, TEST_MONEY_SCALE)
+    assert len(poor_after_30.ships) == 1
+    assert ledger.balance_of(trader_poor) == Money.from_whole(16000, TEST_MONEY_SCALE)
+
+    # 驗證遙測、水手紅線登錄與 SHIP_PURCHASE 分類帳
+    added = ai.added_ship_crews()
+    assert len(added) == 1
+    assert list(added.values()) == [12]
+    assert ai.telemetry.ships_added == 1
+    assert ai.telemetry.crew_added == 12
+    assert ai.telemetry.ship_purchase_spend_raw == Money.from_whole(
+        3500, TEST_MONEY_SCALE
+    ).raw
+    assert any(
+        e.category is MoneyFlowCategory.SHIP_PURCHASE for e in ledger.entries
+    )
+
+    # 第 60 天再檢：f_rich 已達 max_ships_per_fleet=2 不再加掛；
+    ai._exp_window_trade_dispatches["f_rich"] = 2  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_rich"] = Fraction(18, 10)  # noqa: SLF001
+    ai.review_fleet_expansions(world, day_index=60)
+    assert len(fleets.get_fleet("f_rich").ships) == 2
+    assert ai.telemetry.ships_added == 1
+    assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+
 

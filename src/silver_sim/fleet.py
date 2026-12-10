@@ -877,6 +877,23 @@ class FleetRegistry:
         del self._fleets[source_fleet_id]
         return target
 
+    def add_ship_to_fleet(self, fleet_id: str, ship: Ship) -> Fleet:
+        """為停泊中之現有船隊原地加掛一艘新船（檢查停港狀態與全海圖船號唯一性）。"""
+        fleet = self.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} must be docked to add a ship"
+            )
+        for existing_fleet in self._fleets.values():
+            for existing_ship in existing_fleet.ships:
+                if existing_ship.ship_id == ship.ship_id:
+                    raise ValueError(
+                        f"Duplicate ship_id {ship.ship_id!r} already exists in fleet "
+                        f"{existing_fleet.fleet_id!r}"
+                    )
+        fleet.replace_ships(fleet.ships + (ship,))
+        return fleet
+
     def split_fleet(
         self,
         *,

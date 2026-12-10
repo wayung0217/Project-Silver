@@ -284,7 +284,19 @@ def summarize_long_horizon_reports(
             {
                 "day": d,
                 "fleet_count": int(sc_list[0]["fleet_count"]),
+                "current_total_ships_range": [
+                    min(int(sc.get("current_total_ships", sc["fleet_count"])) for sc in sc_list),
+                    max(int(sc.get("current_total_ships", sc["fleet_count"])) for sc in sc_list),
+                ],
+                "ships_added_total_range": [
+                    min(int(sc.get("ships_added_total", 0)) for sc in sc_list),
+                    max(int(sc.get("ships_added_total", 0)) for sc in sc_list),
+                ],
                 "total_cargo_capacity_space": float(sc_list[0]["total_cargo_capacity_space"]),
+                "total_cargo_capacity_space_range": [
+                    min(float(sc["total_cargo_capacity_space"]) for sc in sc_list),
+                    max(float(sc["total_cargo_capacity_space"]) for sc in sc_list),
+                ],
                 "total_departures_range": [
                     min(int(sc["total_departures"]) for sc in sc_list),
                     max(int(sc["total_departures"]) for sc in sc_list),
@@ -390,7 +402,19 @@ def summarize_long_horizon_reports(
                     "ship_type_id": st_id,
                     "name_zh_tw": str(st_rows[0]["name_zh_tw"]),
                     "fleet_count": int(st_rows[0]["fleet_count"]),
+                    "ship_count_range": [
+                        min(int(r.get("ship_count", r["fleet_count"])) for r in st_rows),
+                        max(int(r.get("ship_count", r["fleet_count"])) for r in st_rows),
+                    ],
+                    "ships_added_range": [
+                        min(int(r.get("ships_added", 0)) for r in st_rows),
+                        max(int(r.get("ships_added", 0)) for r in st_rows),
+                    ],
                     "cargo_capacity_total": float(st_rows[0]["cargo_capacity_total"]),
+                    "cargo_capacity_total_range": [
+                        min(float(r["cargo_capacity_total"]) for r in st_rows),
+                        max(float(r["cargo_capacity_total"]) for r in st_rows),
+                    ],
                     "total_departures_range": [
                         min(int(r["total_departures"]) for r in st_rows),
                         max(int(r["total_departures"]) for r in st_rows),
@@ -511,10 +535,16 @@ def summarize_long_horizon_reports(
                 if reloc_cnt > 0
                 else f"{rl['zombie_fleets_count']}"
             )
+            added_crew = int(rl.get("added_total_crew", 0))
+            crew_col = (
+                f"{rl['initial_total_crew']}(+{added_crew})→{rl['current_total_crew']}/{rl['crew_mismatch_count']}"
+                if added_crew > 0
+                else f"{rl['initial_total_crew']}→{rl['current_total_crew']}/{rl['crew_mismatch_count']}"
+            )
             lines.append(
                 f"| {seed} | 第 {m['day']} 天 | {rl['max_daily_money_imbalance_raw']} | "
                 f"{rl['full_replay_money_imbalance_raw']} | {rl['max_daily_goods_imbalance_raw']} | "
-                f"{rl['initial_total_crew']}→{rl['current_total_crew']}/{rl['crew_mismatch_count']} | "
+                f"{crew_col} | "
                 f"{zombie_col} | {rl['max_trader_pnl_diff_raw']} | "
                 f"{rl['fleet_time_mismatch_count']} | {m['elapsed_seconds']} | {pass_str} |"
             )
@@ -764,13 +794,16 @@ def summarize_long_horizon_reports(
                 "",
                 "### 7.1 跨年期海運總運力、貨運搬運率與工時利用率",
                 "",
-                "| 里程碑 | 船隊數 (總倉容) | 總出航區間 (載貨/空船%) | 滿載%(全/載貨) | 日均裝船 vs 產出體積 (搬運率%) | 航行/停港/閒置% | 米糧佔艙% (對非產地需求覆蓋%) |",
+                "| 里程碑 | 船隊/期末船數 (加掛 / 總倉容) | 總出航區間 (載貨/空船%) | 滿載%(全/載貨) | 日均裝船 vs 產出體積 (搬運率%) | 航行/停港/閒置% | 米糧佔艙% (對非產地需求覆蓋%) |",
                 "|---|---:|---|---|---|---|---|",
             ]
         )
         for scm in shipping_by_milestone:
+            ships_str = _range_int_str(list(scm["current_total_ships_range"]))
+            added_str = _range_int_str(list(scm["ships_added_total_range"]))
+            cap_str = _range_float_str(list(scm["total_cargo_capacity_space_range"]), digits=0)
             lines.append(
-                f"| 第 {scm['day']} 天 | {scm['fleet_count']}隊 ({scm['total_cargo_capacity_space']:,.0f}格) | "
+                f"| 第 {scm['day']} 天 | {scm['fleet_count']}隊/{ships_str}艘 (+{added_str} / {cap_str}格) | "
                 f"{_range_int_str(list(scm['total_departures_range']))} "
                 f"({_range_int_str(list(scm['trade_dispatches_range']))}/{_range_float_str(list(scm['empty_dispatch_ratio_pct_range']), digits=1)}%) | "
                 f"{_range_float_str(list(scm['avg_all_load_ratio_pct_range']), digits=1)}%/"
@@ -790,14 +823,17 @@ def summarize_long_horizon_reports(
                 "",
                 f"### 7.2 期末（第 `{final_day}` 天）各種子海運實績與米糧跨海細項",
                 "",
-                "| Seed | 總出航 | 載貨/空船% | 滿載%(全/載) | 日均裝船(格) | 搬運/產出比 | 航行/停港/閒置% | 日均運米(份) | 米佔艙% | 覆蓋非產地需求% | 運走產地餘糧% |",
-                "|---:|---:|---|---:|---:|---:|---|---:|---:|---:|---:|",
+                "| Seed | 期末船數(+擴編/總倉容) | 總出航 | 載貨/空船% | 滿載%(全/載) | 日均裝船(格) | 搬運/產出比 | 航行/停港/閒置% | 日均運米(份) | 米佔艙% | 覆蓋非產地需求% | 運走產地餘糧% |",
+                "|---:|---|---:|---|---:|---:|---:|---|---:|---:|---:|---:|",
             ]
         )
         for scs in sc_per_seed_final:
             rl_s = scs.get("rice_logistics", {})
+            scs_ships = int(scs.get("current_total_ships", scs["fleet_count"]))
+            scs_added = int(scs.get("ships_added_total", 0))
             lines.append(
-                f"| {scs['seed']} | {scs['total_departures']:,} | "
+                f"| {scs['seed']} | {scs_ships}艘 (+{scs_added} / {scs['total_cargo_capacity_space']:,.0f}格) | "
+                f"{scs['total_departures']:,} | "
                 f"{scs['trade_dispatches']:,}/{scs['empty_dispatch_ratio_pct']:.1f}% | "
                 f"{scs['avg_all_load_ratio_pct']:.1f}%/{scs['avg_trade_load_ratio_pct']:.1f}% | "
                 f"{scs['avg_daily_shipped_space']:,.1f} | "
@@ -815,14 +851,17 @@ def summarize_long_horizon_reports(
                     "",
                     f"### 7.3 期末（第 `{final_day}` 天）各船型運力比較（跨種子區間）",
                     "",
-                    "| 船型 | 船數 (總倉容) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 日均載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
+                    "| 船型 | 隊數/期末船數 (加掛 / 總倉容) | 總出航 (載貨/空船%) | 載貨滿載%(均格) | 日均載貨體積(格/日) | 航行/停港/閒置% | 累計運米(份) |",
                     "|---|---:|---|---|---|---|---|",
                 ]
             )
             for st_r in sc_final_by_ship_type:
+                st_ships_str = _range_int_str(list(st_r["ship_count_range"]))
+                st_added_str = _range_int_str(list(st_r["ships_added_range"]))
+                st_cap_str = _range_float_str(list(st_r["cargo_capacity_total_range"]), digits=0)
                 lines.append(
                     f"| {st_r['name_zh_tw']} ({st_r['ship_type_id']}) | "
-                    f"{st_r['fleet_count']} ({st_r['cargo_capacity_total']:,.0f}格) | "
+                    f"{st_r['fleet_count']}隊/{st_ships_str}艘 (+{st_added_str} / {st_cap_str}格) | "
                     f"{_range_int_str(list(st_r['total_departures_range']))} "
                     f"({_range_int_str(list(st_r['trade_dispatches_range']))}/{_range_float_str(list(st_r['empty_dispatch_ratio_pct_range']), digits=1)}%) | "
                     f"{_range_float_str(list(st_r['avg_trade_load_ratio_pct_range']), digits=1)}% "

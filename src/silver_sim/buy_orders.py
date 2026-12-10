@@ -27,7 +27,8 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
-from silver_sim.market import CityMarket
+from silver_sim.market import CityMarket, TradeReceipt
+from silver_sim.pricing import FiveBandPriceModel
 from silver_sim.warehouse import InsufficientStockError, Warehouse, WarehouseId
 
 
@@ -56,6 +57,7 @@ class PortBuyOrder:
     priority_rank: int
     created_day: int
     destination_warehouse_id: WarehouseId | None = None
+    market_premium_multiplier: Fraction | None = None
 
     def __post_init__(self) -> None:
         if not self.order_id:
@@ -80,6 +82,14 @@ class PortBuyOrder:
         if self.max_unit_price <= 0:
             raise ValueError(
                 f"PortBuyOrder.max_unit_price must be > 0, got {self.max_unit_price}"
+            )
+        if (
+            self.market_premium_multiplier is not None
+            and self.market_premium_multiplier <= 0
+        ):
+            raise ValueError(
+                "PortBuyOrder.market_premium_multiplier must be > 0 when set, "
+                f"got {self.market_premium_multiplier}"
             )
         if isinstance(self.priority_rank, bool) or not isinstance(
             self.priority_rank, int
@@ -145,21 +155,58 @@ class BuyOrderDeliveryReceipt:
     order_closed: bool
 
 
+@dataclass(frozen=True)
+class MarketSellDisplaySnapshot:
+    """港口市場介面單一貨物雙價檢視快照（急單動態價＋剩餘需求量 vs 普通市場價）。"""
+
+    city_id: str
+    good_id: str
+    normal_market_price: Fraction
+    urgent_remaining_qty: Quantity
+    urgent_top_unit_price: Fraction | None
+
+
+@dataclass(frozen=True)
+class UnifiedMarketSellReport:
+    """統一市場賣貨回執（高價優先自動吃滿急單，剩餘無縫轉賣普通市場）。"""
+
+    city_id: str
+    fleet_id: str
+    good_id: str
+    buy_order_receipts: tuple[BuyOrderDeliveryReceipt, ...]
+    market_receipts: tuple[TradeReceipt, ...]
+    total_sold_qty: Quantity
+    total_net_cash_delta: Money
+
+
 def effective_buy_order_unit_price(order: PortBuyOrder, market: CityMarket) -> Fraction:
     """計算防同城套利夾制後之當前有效收購單價（economy_v9.md §8.1）。
 
-    - 若市場當前仍有現貨（stock > 0）：受當前市價夾制（買進立刻賣回絕不獲利，即使 0% 免稅亦然）。
+    - 若單據啟用動態跟市價倍率（market_premium_multiplier，如城市施工急單 1.05）：
+      上限先取 max(max_unit_price, 當前市價 × market_premium_multiplier)，並受天花板價封頂；
+      固定限價單（market_premium_multiplier is None，如玩家限價單）維持 max_unit_price。
+    - 若市場當前仍有現貨（stock > 0）：受當前市價夾制（買進立刻賣回絕不獲利，即使 0% 免稅亦然）；
+      同價時統一賣貨介面仍優先填滿急單且急單全程平價不滑點。
     - 若當日交易期已有買單從本城市場買入（min_buy_price_today）：亦受該最低買價夾制，
       杜絕同日掃空市場拉抬市價後再轉交本港收購單的同城套利漏洞。
-    - 若市場無現貨且當日無低價買入紀錄：外來商船可領取完整掛牌 max_unit_price。
+    - 若市場無現貨且當日無低價買入紀錄：外來商船可領取完整急單掛牌價。
     """
     if order.city_id != market.city_id:
         raise ValueError(
             f"Order city {order.city_id!r} != market city {market.city_id!r}"
         )
     price = order.max_unit_price
+    cur_price = market.current_price(order.good_id)
+    if order.market_premium_multiplier is not None:
+        dynamic_price = cur_price * order.market_premium_multiplier
+        if isinstance(market.price_model, FiveBandPriceModel):
+            ceil_price = market.price_model.profile_of(order.good_id).price_ceiling
+            if dynamic_price > ceil_price:
+                dynamic_price = ceil_price
+        if dynamic_price > price:
+            price = dynamic_price
+
     if market.max_buyable_quantity(order.good_id).raw > 0:
-        cur_price = market.current_price(order.good_id)
         if cur_price < price:
             price = cur_price
     min_buy_today = market.min_buy_price_today(order.good_id)
@@ -204,6 +251,7 @@ class PortBuyOrderBook:
         created_day: int,
         destination_warehouse_id: WarehouseId | None = None,
         order_id: str | None = None,
+        market_premium_multiplier: Fraction | None = None,
     ) -> PortBuyOrder:
         """建立並掛入一張新港口臨時收購單。"""
         if order_id is None:
@@ -227,6 +275,7 @@ class PortBuyOrderBook:
             priority_rank=priority_rank,
             created_day=created_day,
             destination_warehouse_id=destination_warehouse_id,
+            market_premium_multiplier=market_premium_multiplier,
         )
         added = self.add_order(order)
         if order_id is None:
@@ -589,3 +638,33 @@ class PortBuyOrderBook:
             remaining_to_deliver = remaining_to_deliver - deliver_qty
 
         return tuple(receipts)
+
+    def inspect_market_sell_display(
+        self,
+        good_id: str,
+        market: CityMarket,
+        *,
+        exclude_owner: AccountId | None = None,
+    ) -> MarketSellDisplaySnapshot:
+        """回傳港口市場介面單一貨物之雙價快照（急單最高有效價＋總剩餘需求量 vs 普通市場價）。"""
+        normal_price = market.current_price(good_id)
+        orders = self.active_orders_for_good(
+            good_id, market, exclude_owner=exclude_owner
+        )
+        if not orders:
+            return MarketSellDisplaySnapshot(
+                city_id=self._city_id,
+                good_id=good_id,
+                normal_market_price=normal_price,
+                urgent_remaining_qty=Quantity.zero(self._qty_scale),
+                urgent_top_unit_price=None,
+            )
+        total_raw = sum(o.remaining_qty.raw for o in orders)
+        top_price = effective_buy_order_unit_price(orders[0], market)
+        return MarketSellDisplaySnapshot(
+            city_id=self._city_id,
+            good_id=good_id,
+            normal_market_price=normal_price,
+            urgent_remaining_qty=Quantity(raw=total_raw, scale=self._qty_scale),
+            urgent_top_unit_price=top_price,
+        )

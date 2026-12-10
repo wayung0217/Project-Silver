@@ -112,6 +112,7 @@ class CityExpansionConfig:
     reopen_local_max_stock_days: Fraction
     reopen_export_max_stock_days: Fraction
     ping_pong_window_days: int
+    buy_order_market_premium_multiplier: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -155,6 +156,8 @@ class CityExpansionConfig:
             raise ValueError("safety_reserve_days must be >= 0")
         if self.buy_order_price_multiplier <= 0:
             raise ValueError("buy_order_price_multiplier must be > 0")
+        if self.buy_order_market_premium_multiplier < 0:
+            raise ValueError("buy_order_market_premium_multiplier must be >= 0")
         if (
             self.housing_buy_order_priority_rank < 0
             or self.workshop_buy_order_priority_rank <= self.housing_buy_order_priority_rank

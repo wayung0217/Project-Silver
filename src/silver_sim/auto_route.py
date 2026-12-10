@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
@@ -410,6 +410,7 @@ def execute_player_auto_route_at_port(
     port_min_stay_ticks: int,
     per_good_spaces: Mapping[str, Fraction] | None,
     default_good_cargo_space: Fraction,
+    sell_unified: Callable[[Fleet, str, Quantity, Fraction | None], tuple[Quantity, Money]] | None = None,
 ) -> tuple[tuple[AutoRouteActionRecord, ...], str | None]:
     """為停港玩家船隊執行自動循環航線當站動作，並於滿足停泊時數後回傳下一站港 ID。"""
     if fleet.owner_account.account_type is not AccountType.PLAYER:
@@ -517,40 +518,54 @@ def execute_player_auto_route_at_port(
                 cap_qty = Quantity(
                     raw=min(in_hold.raw, desired_raw), scale=qty_scale
                 )
-                if cap_qty.raw > 0 and action.price_limit is not None:
-                    cap_qty = max_sell_qty_within_price_limit(
-                        market=market,
-                        good_id=action.good_id,
-                        min_marginal_price=action.price_limit,
-                        max_qty=cap_qty,
-                    )
-                if cap_qty.raw > 0:
-                    rcpt = fleet_sell_to_market(
-                        fleet=fleet,
-                        market=market,
-                        round_index=round_index,
-                        good_id=action.good_id,
-                        quantity=cap_qty,
+                if sell_unified is not None and cap_qty.raw > 0:
+                    exec_qty, net_delta = sell_unified(
+                        fleet, action.good_id, cap_qty, action.price_limit
                     )
                     records.append(
                         AutoRouteActionRecord(
                             stop_port_id=port_id,
                             action_type=action.action_type,
                             good_id=action.good_id,
-                            executed_qty=cap_qty,
-                            net_cash_delta=rcpt.quote.counterparty_net_cash_delta,
+                            executed_qty=exec_qty,
+                            net_cash_delta=net_delta,
                         )
                     )
                 else:
-                    records.append(
-                        AutoRouteActionRecord(
-                            stop_port_id=port_id,
-                            action_type=action.action_type,
+                    if cap_qty.raw > 0 and action.price_limit is not None:
+                        cap_qty = max_sell_qty_within_price_limit(
+                            market=market,
                             good_id=action.good_id,
-                            executed_qty=zero_qty,
-                            net_cash_delta=zero_money,
+                            min_marginal_price=action.price_limit,
+                            max_qty=cap_qty,
                         )
-                    )
+                    if cap_qty.raw > 0:
+                        rcpt = fleet_sell_to_market(
+                            fleet=fleet,
+                            market=market,
+                            round_index=round_index,
+                            good_id=action.good_id,
+                            quantity=cap_qty,
+                        )
+                        records.append(
+                            AutoRouteActionRecord(
+                                stop_port_id=port_id,
+                                action_type=action.action_type,
+                                good_id=action.good_id,
+                                executed_qty=cap_qty,
+                                net_cash_delta=rcpt.quote.counterparty_net_cash_delta,
+                            )
+                        )
+                    else:
+                        records.append(
+                            AutoRouteActionRecord(
+                                stop_port_id=port_id,
+                                action_type=action.action_type,
+                                good_id=action.good_id,
+                                executed_qty=zero_qty,
+                                net_cash_delta=zero_money,
+                            )
+                        )
 
             elif action.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
                 if player_warehouse is None:

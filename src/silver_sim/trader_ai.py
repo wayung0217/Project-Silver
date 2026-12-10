@@ -24,11 +24,19 @@ from silver_sim.fleet import (
     Fleet,
     FleetOwnershipError,
     FleetStatus,
+    Ship,
     fleet_buy_from_market,
     fleet_sell_to_market,
     resolve_good_cargo_space,
 )
-from silver_sim.ledger import AccountType, InsufficientFundsError
+from silver_sim.ledger import (
+    MARS_POOL_ACCOUNT,
+    AccountType,
+    ExpenseNature,
+    InsufficientFundsError,
+    MoneyFlowCategory,
+    TransferSpec,
+)
 from silver_sim.pricing import (
     DailyConsumptionSnapshot,
     FiveBandPriceModel,
@@ -60,6 +68,48 @@ def _floor_fraction_to_int(val: Fraction) -> int:
 
 
 @dataclass(frozen=True)
+class FleetExpansionConfig:
+    """散商極簡動態原地加掛同型船參數（全數集中定義於 data/，零 magic number）。"""
+
+    enabled: bool = False
+    review_interval_days: int = 30
+    min_recent_trade_load_ratio: Fraction = Fraction(65, 100)
+    max_ships_per_fleet: int = 8
+    cash_reserve_after_purchase: Fraction = Fraction(15000, 1)
+    ship_purchase_cost_by_type: Mapping[str, Fraction] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise TypeError("FleetExpansionConfig.enabled must be bool")
+        if self.review_interval_days < 1:
+            raise ValueError(
+                f"review_interval_days must be >= 1, got {self.review_interval_days}"
+            )
+        if not (0 < self.min_recent_trade_load_ratio <= 1):
+            raise ValueError(
+                "min_recent_trade_load_ratio must be in (0, 1], "
+                f"got {self.min_recent_trade_load_ratio}"
+            )
+        if self.max_ships_per_fleet < 1:
+            raise ValueError(
+                f"max_ships_per_fleet must be >= 1, got {self.max_ships_per_fleet}"
+            )
+        if self.cash_reserve_after_purchase < 0:
+            raise ValueError(
+                "cash_reserve_after_purchase must be >= 0, "
+                f"got {self.cash_reserve_after_purchase}"
+            )
+        copied: dict[str, Fraction] = {}
+        for st_id, cost in self.ship_purchase_cost_by_type.items():
+            if not st_id or cost <= 0:
+                raise ValueError(
+                    f"Invalid ship_purchase_cost_by_type[{st_id!r}]={cost}"
+                )
+            copied[st_id] = cost
+        object.__setattr__(self, "ship_purchase_cost_by_type", copied)
+
+
+@dataclass(frozen=True)
 class TraderAIConfig:
     """散商 AI 決策參數設定（全部由外部集中設定傳入，零 magic number）。"""
 
@@ -82,6 +132,7 @@ class TraderAIConfig:
     empty_reposition_vs_local_min_ratio: Fraction = Fraction(1)
     reposition_origin_reservation_ratio: Fraction = Fraction(0)
     voyage_consumption_projection_ratio: Fraction = Fraction(0)
+    fleet_expansion: FleetExpansionConfig | None = None
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -172,7 +223,7 @@ class TraderAIConfig:
 
 @dataclass(frozen=True)
 class TraderAITelemetry:
-    """散商 AI 運作統計遙測（用於驗證計算減重、調度、斬倉與收購單交貨行為）。"""
+    """散商 AI 運作統計遙測（用於驗證計算減重、調度、斬倉、收購單交貨與動態加船行為）。"""
 
     decision_evaluations: int
     idle_cooldown_skips: int
@@ -182,6 +233,9 @@ class TraderAITelemetry:
     stop_loss_local_liquidations: int
     stop_loss_relocation_dispatches: int
     buy_order_deliveries: int = 0
+    ships_added: int = 0
+    crew_added: int = 0
+    ship_purchase_spend_raw: int = 0
 
 
 @dataclass(frozen=True)
@@ -209,6 +263,9 @@ class FleetAITelemetry:
     buy_order_deliveries: int = 0
     buy_order_delivered_qty_raw: int = 0
     goods_bought_qty_raw_by_good: Mapping[str, int] = field(default_factory=dict)
+    ships_added: int = 0
+    crew_added: int = 0
+    ship_purchase_spend_raw: int = 0
 
 
 @dataclass
@@ -235,6 +292,9 @@ class _MutableFleetTelemetry:
     buy_order_delivered_qty_raw: int = 0
     goods_bought_qty_raw_by_good: dict[str, int] = field(default_factory=dict)
     last_dispatch_kind: str = ""
+    ships_added: int = 0
+    crew_added: int = 0
+    ship_purchase_spend_raw: int = 0
 
     def to_frozen(self) -> FleetAITelemetry:
         return FleetAITelemetry(
@@ -261,6 +321,9 @@ class _MutableFleetTelemetry:
             goods_bought_qty_raw_by_good=dict(
                 sorted(self.goods_bought_qty_raw_by_good.items())
             ),
+            ships_added=self.ships_added,
+            crew_added=self.crew_added,
+            ship_purchase_spend_raw=self.ship_purchase_spend_raw,
         )
 
 
@@ -2889,6 +2952,11 @@ class TrampTraderAI:
             str, tuple[str, str, dict[str, Quantity]]
         ] = {}
         self._fleet_stats: dict[str, _MutableFleetTelemetry] = {}
+        self._exp_window_trade_dispatches: dict[str, int] = {}
+        self._exp_window_trade_load_sum: dict[str, Fraction] = {}
+        self._pending_ship_expansion: set[str] = set()
+        self._added_ship_seq: dict[str, int] = {}
+        self._added_ship_crews: dict[str, int] = {}
 
         self._decision_evaluations = 0
         self._idle_cooldown_skips = 0
@@ -2898,6 +2966,9 @@ class TrampTraderAI:
         self._stop_loss_local_liquidations = 0
         self._stop_loss_relocation_dispatches = 0
         self._buy_order_deliveries = 0
+        self._ships_added = 0
+        self._crew_added = 0
+        self._ship_purchase_spend_raw = 0
 
     @property
     def config(self) -> TraderAIConfig:
@@ -2906,6 +2977,10 @@ class TrampTraderAI:
     def forced_liquidation_goods_of(self, fleet_id: str) -> frozenset[str]:
         """查詢船隊目前正在趕往目的港強制斬倉清倉之貨物集合（唯讀，供紅線遙測區分）。"""
         return frozenset(self._forced_liquidation_goods.get(fleet_id, ()))
+
+    def added_ship_crews(self) -> dict[str, int]:
+        """回傳動態擴編新增之各船編號與標準水手編制（供水手編制守恆紅線核對）。"""
+        return dict(self._added_ship_crews)
 
     @property
     def intel_provider(self) -> MarketIntelProvider:
@@ -2922,7 +2997,114 @@ class TrampTraderAI:
             stop_loss_local_liquidations=self._stop_loss_local_liquidations,
             stop_loss_relocation_dispatches=self._stop_loss_relocation_dispatches,
             buy_order_deliveries=self._buy_order_deliveries,
+            ships_added=self._ships_added,
+            crew_added=self._crew_added,
+            ship_purchase_spend_raw=self._ship_purchase_spend_raw,
         )
+
+    def review_fleet_expansions(
+        self, world: MultiCityWorld, day_index: int
+    ) -> int:
+        """定期檢視高滿載散商船隊，標記待擴編並為已在港船隊原地扣款加掛同型船。"""
+        exp_cfg = self._config.fleet_expansion
+        if exp_cfg is None or not exp_cfg.enabled:
+            return 0
+        if day_index < 1 or (day_index % exp_cfg.review_interval_days) != 0:
+            return 0
+
+        added_now = 0
+        for fl in sorted(
+            world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id
+        ):
+            if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            fid = fl.fleet_id
+            w_dep = self._exp_window_trade_dispatches.pop(fid, 0)
+            w_load = self._exp_window_trade_load_sum.pop(fid, Fraction(0))
+            if (
+                w_dep <= 0
+                or len(fl.ships) >= exp_cfg.max_ships_per_fleet
+            ):
+                continue
+            avg_load = w_load / Fraction(w_dep, 1)
+            if avg_load < exp_cfg.min_recent_trade_load_ratio:
+                continue
+            self._pending_ship_expansion.add(fid)
+            if fl.status is FleetStatus.DOCKED:
+                if self._try_execute_pending_ship_expansion(
+                    world=world, fleet=fl, round_index=day_index
+                ):
+                    added_now += 1
+        return added_now
+
+    def _try_execute_pending_ship_expansion(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        round_index: int,
+    ) -> bool:
+        """若停港船隊已排入擴編名單且業主現金扣船價後仍留足安全周轉金，即原地扣款加掛 1 艘同型船。"""
+        fid = fleet.fleet_id
+        if fid not in self._pending_ship_expansion:
+            return False
+        self._pending_ship_expansion.discard(fid)
+
+        exp_cfg = self._config.fleet_expansion
+        if exp_cfg is None or not exp_cfg.enabled:
+            return False
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            return False
+        if len(fleet.ships) >= exp_cfg.max_ships_per_fleet:
+            return False
+
+        primary_ship_type = fleet.ships[0].ship_type
+        cost_frac = exp_cfg.ship_purchase_cost_by_type.get(
+            primary_ship_type.ship_type_id
+        )
+        if cost_frac is None or cost_frac <= 0:
+            return False
+
+        money_scale = world.config.money_scale
+        cost_money = Money.from_fraction(
+            cost_frac, money_scale, rounding=MoneyRounding.CITY_RECEIVES
+        )
+        reserve_money = Money.from_fraction(
+            exp_cfg.cash_reserve_after_purchase,
+            money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        if world.ledger.balance_of(fleet.owner_account) < (cost_money + reserve_money):
+            return False
+
+        seq = self._added_ship_seq.get(fid, 0) + 1
+        new_ship_id = f"{fid}_dyn_{seq:03d}"
+        new_ship = Ship(ship_id=new_ship_id, ship_type=primary_ship_type)
+
+        world.ledger.transfer(
+            round_index,
+            TransferSpec(
+                category=MoneyFlowCategory.SHIP_PURCHASE,
+                from_account=fleet.owner_account,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=cost_money,
+                nature=ExpenseNature.ACTIVE,
+                memo=f"ship_purchase:{fid}:{new_ship_id}",
+            ),
+        )
+        world.fleet_registry.add_ship_to_fleet(fid, new_ship)
+        self._added_ship_seq[fid] = seq
+        crew_cnt = new_ship.effective_crew_count
+        self._added_ship_crews[new_ship_id] = crew_cnt
+
+        stats = self._get_fleet_stats(fleet)
+        stats.ships_added += 1
+        stats.crew_added += crew_cnt
+        stats.ship_purchase_spend_raw += cost_money.raw
+        self._ships_added += 1
+        self._crew_added += crew_cnt
+        self._ship_purchase_spend_raw += cost_money.raw
+        return True
 
     def _sell_fleet_cargo_at_port(
         self,
@@ -3159,6 +3341,12 @@ class TrampTraderAI:
             stats.trade_dispatches += 1
             stats.sum_trade_load_ratio += load_ratio
             stats.sum_trade_cargo_space += used_space
+            self._exp_window_trade_dispatches[fid] = (
+                self._exp_window_trade_dispatches.get(fid, 0) + 1
+            )
+            self._exp_window_trade_load_sum[fid] = (
+                self._exp_window_trade_load_sum.get(fid, Fraction(0)) + load_ratio
+            )
             if is_reposition_piggyback:
                 stats.reposition_piggyback_dispatches += 1
         elif dispatch_kind == "reposition":
@@ -4815,6 +5003,14 @@ class TrampTraderAI:
             if relocated_or_waiting:
                 return
             local_intel_dirty = True
+
+        # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛同型船 ===
+        if fid in self._pending_ship_expansion:
+            self._try_execute_pending_ship_expansion(
+                world=world,
+                fleet=fleet,
+                round_index=world.active_round_index,
+            )
 
         # === Step 3：靠港最低停泊檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
         if current_tick - fleet.arrived_tick < world.config.port_min_stay_ticks:

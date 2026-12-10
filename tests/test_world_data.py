@@ -71,9 +71,13 @@ def test_ming_no_salt_specialty_counts_and_l3a3_uniform_tax_with_gov_hongkong() 
         assert "salt" not in cities[cid].specialty_goods
         assert cities[cid].gov_id == "gov_ming"
 
+    goods_map = bundle.goods_by_id()
     assert govs["gov_hongkong"].default_trade_tax_rate == Fraction(2, 100)
     for cid, city in cities.items():
-        assert 4 <= len(city.specialty_goods) <= 6, f"{cid} 特產數量不在 4-6 之間"
+        active_specs = [
+            gid for gid in city.specialty_goods if goods_map[gid].active_in_simulation
+        ]
+        assert 4 <= len(active_specs) <= 6, f"{cid} 啟用特產數量不在 4-6 之間"
         if cid == "hongkong":
             assert city.gov_id == "gov_hongkong"
         assert city.trade_tax_rate == Fraction(2, 100)
@@ -550,12 +554,16 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     yuegang_ids = {ws.workshop_id for ws in cities["yuegang"].workshops}
     assert "ws_yuegang_bricks_1" in yuegang_ids
 
+    gz = cities["guangzhou"]
+    assert "rice" in gz.specialty_goods
+    assert any(ws.workshop_id == "ws_guangzhou_rice_1" for ws in gz.workshops)
+
     world_ws_counts: dict[str, int] = {}
     for city in bundle.world_map.cities:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
-    assert world_ws_counts["rice"] == 13
+    assert world_ws_counts["rice"] == 14
     assert world_ws_counts["salt"] == 6
     assert world_ws_counts["bricks"] == 3
     assert world_ws_counts["cloth"] == 4
@@ -811,3 +819,86 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
                 dataclasses.replace(bundle, rules=bad_rules)
             )
         )
+
+
+def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
+    """驗證 L3B v6 動態加掛同型船與動態市價跟隨急單參數載入、接線與負向防呆。"""
+    bundle = _load_bundle()
+    rules = bundle.rules
+    ce = rules.city_expansion
+    fe = rules.trader_fleet_expansion
+
+    assert ce.buy_order_market_premium_multiplier == Fraction(105, 100)
+    assert fe is not None
+    assert fe.enabled is True
+    assert fe.review_interval_days == 30
+    assert fe.min_recent_trade_load_ratio == Fraction(65, 100)
+    assert fe.max_ships_per_fleet == 8
+    assert fe.cash_reserve_after_purchase == Fraction(15000, 1)
+    assert dict(fe.ship_purchase_cost_by_type) == {
+        "small_junk": Fraction(3500, 1),
+        "medium_merchant": Fraction(12000, 1),
+        "large_armed_junk": Fraction(25000, 1),
+    }
+
+    built = build_world_from_data(bundle)
+    assert built.city_expansion_config.buy_order_market_premium_multiplier == Fraction(
+        105, 100
+    )
+    assert built.trader_ai_config.fleet_expansion is not None
+    assert built.trader_ai_config.fleet_expansion.enabled is True
+    assert built.trader_ai_config.fleet_expansion.max_ships_per_fleet == 8
+
+    # 負向檢驗 1：buy_order_market_premium_multiplier < 0 須被攔截
+    bad_ce = dataclasses.replace(ce, buy_order_market_premium_multiplier=Fraction(-1, 10))
+    assert any(
+        "buy_order_market_premium_multiplier" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(rules, city_expansion=bad_ce))
+        )
+    )
+
+    # 負向檢驗 2：未知船型價目、非法滿載率、非法單隊船數上限與負預備金皆須攔截
+    bad_fe_unknown = dataclasses.replace(
+        fe,
+        ship_purchase_cost_by_type={
+            **dict(fe.ship_purchase_cost_by_type),
+            "unknown_boat": Fraction(1000, 1),
+        },
+    )
+    assert any(
+        "未知船型" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_unknown)
+            )
+        )
+    )
+    bad_fe_ratio = dataclasses.replace(fe, min_recent_trade_load_ratio=Fraction(0, 1))
+    assert any(
+        "min_recent_trade_load_ratio" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_ratio)
+            )
+        )
+    )
+    bad_fe_max = dataclasses.replace(fe, max_ships_per_fleet=0)
+    assert any(
+        "max_ships_per_fleet" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_max)
+            )
+        )
+    )
+    bad_fe_res = dataclasses.replace(fe, cash_reserve_after_purchase=Fraction(-1, 1))
+    assert any(
+        "cash_reserve_after_purchase" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_res)
+            )
+        )
+    )
+
