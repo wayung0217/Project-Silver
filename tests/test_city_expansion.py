@@ -98,6 +98,7 @@ def _base_expansion_config(
     enabled: bool = True,
     decision_interval_days: int = 7,
     city_wallet_gate_enabled: bool = False,
+    city_wallet_safety_reserve: Fraction = Fraction(0, 1),
     housing_min_actual_occupancy_ratio: Fraction = Fraction(75, 100),
     housing_lookahead_days: int = 7,
     housing_max_new_per_review: int = 1,
@@ -125,6 +126,7 @@ def _base_expansion_config(
         enabled=enabled,
         decision_interval_days=decision_interval_days,
         city_wallet_gate_enabled=city_wallet_gate_enabled,
+        city_wallet_safety_reserve=city_wallet_safety_reserve,
         housing_standard_beds=40,
         housing_zone_scores={"inner_core": 100, "city_outer": 60, "suburb": 40},
         housing_zone_vacant_ratios={
@@ -190,6 +192,7 @@ def _construction_rules(ce: CityExpansionConfig) -> ConstructionRulesConfig:
         buy_order_price_multiplier=ce.buy_order_price_multiplier,
         player_safety_reserve_days=ce.player_safety_reserve_days,
         city_wallet_gate_enabled=ce.city_wallet_gate_enabled,
+        city_wallet_safety_reserve=ce.city_wallet_safety_reserve,
         housing_buy_order_priority_rank=ce.housing_buy_order_priority_rank,
         workshop_buy_order_priority_rank=ce.workshop_buy_order_priority_rank,
     )
@@ -2437,6 +2440,75 @@ def test_unlimited_housing_per_review_converges_cleanly_and_rejects_negative() -
     assert _run_once(timber_stock=500, bricks_stock=500) == 4
     # 建材不足（第 1 棟即進入 GATHERING_MATERIALS）-> 立刻停於 1 棟，絕不連開空殼
     assert _run_once(timber_stock=2, bricks_stock=2) == 1
+
+
+def test_city_wallet_gate_with_safety_reserve_limits_housing_expansion() -> None:
+    """驗證 L3B-v7 城市錢包閘門＋安全預備金（20,000）：動工扣完現金費後不可跌破安全預備金，且零守恆誤差。"""
+    # 每棟住宅建材基準值 = 8*20 + 6*14 = 244，現金費倍率 2.0 -> 單棟現金費 = 488 元
+    # 開局給 20,800 元（預備金 20,000 元 -> 僅夠蓋 1 棟扣 488 元，蓋第 2 棟會跌破 20,000 故自動停手）
+    ce = _base_expansion_config(
+        decision_interval_days=1,
+        city_wallet_gate_enabled=True,
+        city_wallet_safety_reserve=Fraction(20000, 1),
+        housing_max_new_per_review=7,
+        housing_min_actual_occupancy_ratio=Fraction(75, 100),
+    )
+    cfg = _sim_cfg(
+        per_capita_poor={"rice": Fraction(1, 10)},
+        migration_speed=Fraction(0, 1),
+        upgrade_rate=Fraction(0, 1),
+    )
+    base_prices = {
+        "rice": Fraction(10, 1),
+        "timber": Fraction(20, 1),
+        "bricks": Fraction(14, 1),
+    }
+    model = FiveBandPriceModel(
+        {"rice": _profile(10), "timber": _profile(20), "bricks": _profile(14)}
+    )
+    ledger = Ledger(money_scale=MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    c_acct = AccountId(AccountType.CITY, "p_gate")
+    ledger.register_account(gov, Money.zero(MONEY_SCALE))
+    ledger.register_account(c_acct, Money.from_whole(20800, MONEY_SCALE))
+    wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+    wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "p_gate", "p_gate"))
+    wh.initialize_cold_start("rice", Quantity.from_whole(5000, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+    wh.initialize_cold_start("timber", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+    wh.initialize_cold_start("bricks", Quantity.from_whole(500, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
+    city = SingleCitySimulation(
+        city_id="p_gate",
+        config=cfg,
+        price_model=model,
+        tracked_goods=("rice", "timber", "bricks"),
+        specialty_goods=frozenset(),
+        initial_populations={ResidentClass.POOR: 200},
+        initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+        housing_buildings=(HousingBuildingSpec("h0", c_acct, beds=100, location_score=100),),
+        workshops=(),
+        ledger=ledger,
+        warehouse_registry=wh_reg,
+        city_account=c_acct,
+        gov_account=gov,
+        city_warehouse=wh,
+        housing_zone_quota=_quota(inner_cap=400, outer_cap=400, inner_used=100),
+        construction_rules=_construction_rules(ce),
+    )
+    engine = CityExpansionEngine(
+        config=ce,
+        base_prices=base_prices,
+        recipes_by_output={},
+        good_tiers={"rice": 1, "timber": 1, "bricks": 1},
+        stagger_seed=42,
+    )
+    world = _dummy_world(cities={"p_gate": city}, ledger=ledger, engine=engine)
+    _advance_days(world, 1)
+
+    # 雖 200 人/100 床缺 4 棟，但因 20,000 安全預備金閘門，當日僅立項 1 棟且餘額保持 >= 20,000
+    assert engine.telemetry_snapshot().housing_started_total == 1
+    assert ledger.balance_of(c_acct) >= Money.from_whole(20000, MONEY_SCALE)
+    assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(MONEY_SCALE)
+
 
 
 

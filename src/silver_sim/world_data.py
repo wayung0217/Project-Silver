@@ -243,6 +243,8 @@ class CityExpansionRulesData:
     reopen_export_max_stock_days: Fraction
     ping_pong_window_days: int
     buy_order_market_premium_multiplier: Fraction = Fraction(0)
+    initial_city_cash: Fraction = Fraction(0)
+    city_wallet_safety_reserve: Fraction = Fraction(0)
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -251,6 +253,7 @@ class CityExpansionRulesData:
             enabled=self.enabled if enabled_override is None else enabled_override,
             decision_interval_days=self.decision_interval_days,
             city_wallet_gate_enabled=self.city_wallet_gate_enabled,
+            city_wallet_safety_reserve=self.city_wallet_safety_reserve,
             housing_standard_beds=self.housing_standard_beds,
             housing_zone_scores=dict(self.housing_zone_scores),
             housing_zone_vacant_ratios=dict(self.housing_zone_vacant_ratios),
@@ -316,6 +319,7 @@ class CityExpansionRulesData:
             buy_order_price_multiplier=self.buy_order_price_multiplier,
             player_safety_reserve_days=self.player_safety_reserve_days,
             city_wallet_gate_enabled=self.city_wallet_gate_enabled,
+            city_wallet_safety_reserve=self.city_wallet_safety_reserve,
             housing_buy_order_priority_rank=self.housing_buy_order_priority_rank,
             workshop_buy_order_priority_rank=self.workshop_buy_order_priority_rank,
             buy_order_market_premium_multiplier=self.buy_order_market_premium_multiplier,
@@ -565,6 +569,7 @@ class CityData:
     initial_stocks: Mapping[str, Fraction]
     status: str
     city_trade_tax_share: Fraction | None = None
+    initial_cash: Fraction | None = None
 
 
 @dataclass(frozen=True)
@@ -785,6 +790,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         city_wallet_gate_enabled=parse_strict_bool(
             raw_ce.get("city_wallet_gate_enabled"),
             field_name="city_expansion.city_wallet_gate_enabled",
+        ),
+        initial_city_cash=parse_exact_fraction(
+            raw_ce.get("initial_city_cash", "0"),
+            field_name="city_expansion.initial_city_cash",
+        ),
+        city_wallet_safety_reserve=parse_exact_fraction(
+            raw_ce.get("city_wallet_safety_reserve", "0"),
+            field_name="city_expansion.city_wallet_safety_reserve",
         ),
         housing_standard_beds=parse_strict_int(
             raw_ce.get("housing_standard_beds"),
@@ -1555,6 +1568,14 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 raw_city_tax_share, field_name=f"{ctx}.city_trade_tax_share"
             )
         )
+        raw_city_initial_cash = entry.get("initial_cash")
+        city_initial_cash = (
+            None
+            if raw_city_initial_cash is None
+            else parse_exact_fraction(
+                raw_city_initial_cash, field_name=f"{ctx}.initial_cash"
+            )
+        )
 
         cities.append(
             CityData(
@@ -1571,6 +1592,7 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 initial_stocks=stocks,
                 status=_require_str(entry, "status", context=ctx),
                 city_trade_tax_share=city_tax_share,
+                initial_cash=city_initial_cash,
             )
         )
 
@@ -1942,6 +1964,10 @@ def _validate_rules(
         add_issue("rules.city_expansion.buy_order_price_multiplier 須 > 0")
     if ce.buy_order_market_premium_multiplier < 0:
         add_issue("rules.city_expansion.buy_order_market_premium_multiplier 須 >= 0")
+    if ce.initial_city_cash < 0:
+        add_issue("rules.city_expansion.initial_city_cash 須 >= 0")
+    if ce.city_wallet_safety_reserve < 0:
+        add_issue("rules.city_expansion.city_wallet_safety_reserve 須 >= 0")
 
     fe = rules.trader_fleet_expansion
     if fe is not None:
@@ -2443,6 +2469,8 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             0 <= city.city_trade_tax_share <= 1
         ):
             add(f"city {city.city_id!r}: city_trade_tax_share 須介於 [0, 1]")
+        if city.initial_cash is not None and city.initial_cash < 0:
+            add(f"city {city.city_id!r}: initial_cash 不可為負")
 
         if not city.specialty_goods:
             add(f"city {city.city_id!r}: specialty_goods 不可為空")
@@ -2760,7 +2788,19 @@ def build_world_from_data(
     city_accounts: dict[str, AccountId] = {}
     for city in bundle.world_map.cities:
         c_acct = AccountId(AccountType.CITY, city.city_id)
-        ledger.register_account(c_acct, Money.zero(rules.money_scale))
+        city_init_cash = (
+            rules.city_expansion.initial_city_cash
+            if city.initial_cash is None
+            else city.initial_cash
+        )
+        ledger.register_account(
+            c_acct,
+            Money.from_fraction(
+                city_init_cash,
+                rules.money_scale,
+                rounding=MoneyRounding.CITY_PAYS,
+            ),
+        )
         city_accounts[city.city_id] = c_acct
 
         wh_reg = WarehouseRegistry(

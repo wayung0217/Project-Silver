@@ -16,7 +16,7 @@ from enum import Enum
 from fractions import Fraction
 
 from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrderBook
-from silver_sim.fixed_point import Money, Quantity
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import (
     MARS_POOL_ACCOUNT,
     AccountId,
@@ -186,6 +186,7 @@ class ConstructionRulesConfig:
     housing_buy_order_priority_rank: int = 0
     workshop_buy_order_priority_rank: int = 1
     buy_order_market_premium_multiplier: Fraction = Fraction(0)
+    city_wallet_safety_reserve: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if self.city_safety_reserve_days < 0:
@@ -207,6 +208,11 @@ class ConstructionRulesConfig:
             )
         if isinstance(self.city_wallet_gate_enabled, bool) is False:
             raise TypeError("city_wallet_gate_enabled must be bool")
+        if self.city_wallet_safety_reserve < 0:
+            raise ValueError(
+                "city_wallet_safety_reserve must be >= 0, "
+                f"got {self.city_wallet_safety_reserve}"
+            )
         for name, rank in (
             ("housing_buy_order_priority_rank", self.housing_buy_order_priority_rank),
             ("workshop_buy_order_priority_rank", self.workshop_buy_order_priority_rank),
@@ -540,20 +546,27 @@ class ConstructionManager:
         cash_cost: Money,
         project_id: str,
     ) -> None:
-        if cash_cost.raw == 0:
-            return
         # 注意：Ledger 預設僅檢核 PLAYER / TRADER 的 ACTIVE 餘額；
-        # 若城市錢包擴建閘門啟用，須在此明確檢查城市餘額是否足夠支付建築現金費。
+        # 若城市錢包擴建閘門啟用，須在此明確檢查城市餘額是否足夠支付「建築現金費＋安全預備金」。
         if (
             owner_account.account_type is AccountType.CITY
             and self._rules.city_wallet_gate_enabled
         ):
             available = ledger.balance_of(owner_account)
-            if available < cash_cost:
+            reserve_money = Money.from_fraction(
+                self._rules.city_wallet_safety_reserve,
+                cash_cost.scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            )
+            required = cash_cost + reserve_money
+            if available < required:
                 raise InsufficientFundsError(
                     f"City {owner_account} has insufficient funds for gated construction: "
-                    f"available_raw={available.raw}, required_raw={cash_cost.raw}"
+                    f"available_raw={available.raw}, required_raw={required.raw} "
+                    f"(cash_cost_raw={cash_cost.raw}, reserve_raw={reserve_money.raw})"
                 )
+        if cash_cost.raw == 0:
+            return
 
         nature = (
             ExpenseNature.ACTIVE

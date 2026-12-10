@@ -56,7 +56,7 @@
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
-    "daily_unemployed_demote_ratio": "0",
+    "daily_unemployed_demote_ratio": "0.10",
     "migration_speed_per_point": "0.20",
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
@@ -115,7 +115,9 @@
   "city_expansion": {
     "enabled": true,
     "decision_interval_days": 7,
-    "city_wallet_gate_enabled": false,
+    "city_wallet_gate_enabled": true,
+    "initial_city_cash": "50000",
+    "city_wallet_safety_reserve": "20000",
     "housing_standard_beds": 40,
     "housing_zone_scores": {
       "inner_core": 100,
@@ -129,7 +131,7 @@
     "housing_occupancy_trigger_ratio": "0.85",
     "housing_min_actual_occupancy_ratio": "0.75",
     "housing_lookahead_days": 7,
-    "housing_max_new_per_review": 0,
+    "housing_max_new_per_review": 7,
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
@@ -160,8 +162,8 @@
       }
     },
     "workshop_capacity_band_step": "0.20",
-    "workshop_expansion_cooldown_days": 0,
-    "workshop_hot_expansion_cooldown_days": 0,
+    "workshop_expansion_cooldown_days": 14,
+    "workshop_hot_expansion_cooldown_days": 7,
     "existing_workshop_min_occupancy_ratio": "0.80",
     "signal_window_days": 14,
     "high_price_ratio_of_base": "1.05",
@@ -446,10 +448,22 @@
       "source": "docs/design/economy_v9.md §8.3, F1"
     },
     "city_expansion.city_wallet_gate_enabled": {
-      "purpose": "城市自動擴建時是否強制檢查城市錢包餘額足夠支應現金造價（目前暫定關閉，等 5 年實測確定繁榮效果後再評估）",
+      "purpose": "城市自動擴建時是否強制檢查城市錢包餘額足夠支應「建築現金費＋安全預備金」（L3B-v7 起啟用實測）",
       "unit": "布林開關",
       "status": "待定",
+      "source": "docs/design/economy_v9.md §4.1, §8.2, §10"
+    },
+    "city_expansion.initial_city_cash": {
+      "purpose": "各城市錢包開局預設初始資金（可由 world_map.json 單城 initial_cash 覆寫）",
+      "unit": "元（十進位字串，>= 0）",
+      "status": "待定",
       "source": "docs/design/economy_v9.md §4.1, §10"
+    },
+    "city_expansion.city_wallet_safety_reserve": {
+      "purpose": "啟用城市錢包擴建閘門時，動工扣除建築現金費後城庫至少須保留之固定安全預備金（須滿足 餘額 >= 現金費 + 安全預備金）",
+      "unit": "元（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v9.md §4.1, §8.2, §10"
     },
     "city_expansion.housing_standard_beds": {
       "purpose": "城市自動擴建每棟標準住宅提供之固定床位數",

@@ -656,14 +656,16 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     ce = bundle.rules.city_expansion
     assert ce.enabled is True
     assert ce.decision_interval_days == 7
-    assert ce.city_wallet_gate_enabled is False
+    assert ce.city_wallet_gate_enabled is True
+    assert ce.initial_city_cash == Fraction(50000, 1)
+    assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
     assert ce.housing_standard_beds == 40
     assert ce.housing_zone_scores["inner_core"] == 100
     assert ce.housing_zone_scores["city_outer"] == 60
     assert ce.housing_zone_scores["suburb"] == 40
     assert ce.housing_min_actual_occupancy_ratio == Fraction(75, 100)
     assert ce.housing_lookahead_days == 7
-    assert ce.housing_max_new_per_review == 0
+    assert ce.housing_max_new_per_review == 7
     assert ce.workshop_post_start_grace_days == 56
     assert ce.workshop_severe_post_start_grace_days == 14
     assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
@@ -674,8 +676,8 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.reopen_local_max_stock_days == Fraction(15, 1)
     assert ce.reopen_export_max_stock_days == Fraction(22, 1)
     assert ce.workshop_capacity_band_step == Fraction(1, 5)
-    assert ce.workshop_expansion_cooldown_days == 0
-    assert ce.workshop_hot_expansion_cooldown_days == 0
+    assert ce.workshop_expansion_cooldown_days == 14
+    assert ce.workshop_hot_expansion_cooldown_days == 7
     assert ce.hot_shortage_price_ratio_of_base == Fraction(115, 100)
     assert ce.startup_zero_to_one_warmup_days == 35
     assert ce.intel_max_age_days == 30
@@ -685,9 +687,14 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert bundle.rules.active_city_workshop_min_reference_ratio == Fraction(50, 100)
     assert bundle.rules.mothballed_poor_floor_weight == Fraction(25, 100)
 
-    # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天
+    # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天，且開局各城錢包皆為 50,000 元
     built_default = build_world_from_data(bundle)
     assert built_default.city_expansion_config.enabled is True
+    assert built_default.city_expansion_config.city_wallet_safety_reserve == Fraction(20000, 1)
+    for c_acct in built_default.city_accounts.values():
+        assert built_default.ledger.balance_of(c_acct) == Money.from_whole(
+            50000, bundle.rules.money_scale
+        )
     assert (
         built_default.city_expansion_engine.stagger_seed
         == built_default.trader_ai_config.initial_stagger_seed
@@ -784,11 +791,11 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
 
 
 def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
-    """驗證 L3B v4/v5 統一 30 人標準廠、失業降級開關、實盤無透支＋本金分級與到港淨耗預估參數及負向邊界。"""
+    """驗證 L3B v4–v7 統一 30 人標準廠、失業降級回歸、實盤無透支＋本金分級與到港淨耗預估參數及負向邊界。"""
     bundle = _load_bundle()
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
-    assert rules.daily_unemployed_demote_ratio == Fraction(0, 1)
+    assert rules.daily_unemployed_demote_ratio == Fraction(10, 100)
     assert rules.trader_allow_negative_buy is False
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
 
@@ -822,13 +829,15 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
 
 
 def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
-    """驗證 L3B v6 動態加掛同型船與動態市價跟隨急單參數載入、接線與負向防呆。"""
+    """驗證 L3B v6/v7 動態加掛同型船、動態市價跟隨急單與城市開局城庫／安全預備金參數載入與負向防呆。"""
     bundle = _load_bundle()
     rules = bundle.rules
     ce = rules.city_expansion
     fe = rules.trader_fleet_expansion
 
     assert ce.buy_order_market_premium_multiplier == Fraction(105, 100)
+    assert ce.initial_city_cash == Fraction(50000, 1)
+    assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
     assert fe is not None
     assert fe.enabled is True
     assert fe.review_interval_days == 30
@@ -849,12 +858,30 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
     assert built.trader_ai_config.fleet_expansion.enabled is True
     assert built.trader_ai_config.fleet_expansion.max_ships_per_fleet == 8
 
-    # 負向檢驗 1：buy_order_market_premium_multiplier < 0 須被攔截
+    # 負向檢驗 1：buy_order_market_premium_multiplier / initial_city_cash / city_wallet_safety_reserve < 0 須被攔截
     bad_ce = dataclasses.replace(ce, buy_order_market_premium_multiplier=Fraction(-1, 10))
     assert any(
         "buy_order_market_premium_multiplier" in msg
         for msg in validate_world_data(
             dataclasses.replace(bundle, rules=dataclasses.replace(rules, city_expansion=bad_ce))
+        )
+    )
+    bad_init_cash = dataclasses.replace(ce, initial_city_cash=Fraction(-1, 1))
+    assert any(
+        "initial_city_cash" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, city_expansion=bad_init_cash)
+            )
+        )
+    )
+    bad_safety_res = dataclasses.replace(ce, city_wallet_safety_reserve=Fraction(-1, 1))
+    assert any(
+        "city_wallet_safety_reserve" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, city_expansion=bad_safety_res)
+            )
         )
     )
 

@@ -138,6 +138,7 @@ def _default_sim_config(
 def _setup_single_city(
     *,
     city_wallet_gate_enabled: bool = False,
+    city_wallet_safety_reserve: Fraction = Fraction(0, 1),
     city_initial_money: int = 0,
     player_initial_money: int = 5000,
     inner_cap: int = 100,
@@ -198,6 +199,7 @@ def _setup_single_city(
         buy_order_price_multiplier=Fraction(115, 100),
         player_safety_reserve_days=Fraction(0, 1),
         city_wallet_gate_enabled=city_wallet_gate_enabled,
+        city_wallet_safety_reserve=city_wallet_safety_reserve,
     )
     default_ws = (
         (
@@ -479,6 +481,46 @@ def test_construction_cash_gate_safety_reserve_and_market_isolation() -> None:
     assert len(sim_gated.buy_order_book.list_active_orders()) == 0
     assert sim_gated.construction_manager is not None
     assert len(sim_gated.construction_manager.active_projects()) == 0
+
+    # 3. 驗證 city_wallet_safety_reserve=20,000 時，餘額須 >= cash_cost + 20,000（零副作用拒單，達標準許動工）
+    sim_res_fail, ledger_rf, city_acct_rf, _, _ = _setup_single_city(
+        city_wallet_gate_enabled=True,
+        city_wallet_safety_reserve=Fraction(20000, 1),
+        city_initial_money=20020,
+    )
+    with pytest.raises(InsufficientFundsError):
+        sim_res_fail.start_housing_construction(
+            owner_account=city_acct_rf,
+            owner_warehouse=sim_res_fail.city_warehouse,
+            beds=40,
+            required_materials={"timber": Quantity.from_whole(5, TEST_QTY_SCALE)},
+            base_prices=_base_prices(),
+            total_build_days=2,
+            cash_cost=Money.from_whole(25, TEST_MONEY_SCALE),
+        )
+    assert ledger_rf.balance_of(city_acct_rf) == Money.from_whole(20020, TEST_MONEY_SCALE)
+    assert sim_res_fail.construction_manager is not None
+    assert len(sim_res_fail.construction_manager.active_projects()) == 0
+
+    sim_res_ok, ledger_ro, city_acct_ro, _, _ = _setup_single_city(
+        city_wallet_gate_enabled=True,
+        city_wallet_safety_reserve=Fraction(20000, 1),
+        city_initial_money=20025,
+    )
+    proj_ok = sim_res_ok.start_housing_construction(
+        owner_account=city_acct_ro,
+        owner_warehouse=sim_res_ok.city_warehouse,
+        beds=40,
+        required_materials={"timber": Quantity.from_whole(5, TEST_QTY_SCALE)},
+        base_prices=_base_prices(),
+        total_build_days=2,
+        cash_cost=Money.from_whole(25, TEST_MONEY_SCALE),
+    )
+    assert proj_ok.project_id
+    assert ledger_ro.balance_of(city_acct_ro) == Money.from_whole(20000, TEST_MONEY_SCALE)
+    assert ledger_ro.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
 
 
 def test_new_production_isolation_step4_pull_countdown_and_ai_visibility() -> None:

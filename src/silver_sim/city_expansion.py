@@ -113,6 +113,7 @@ class CityExpansionConfig:
     reopen_export_max_stock_days: Fraction
     ping_pong_window_days: int
     buy_order_market_premium_multiplier: Fraction = Fraction(0)
+    city_wallet_safety_reserve: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -123,6 +124,11 @@ class CityExpansionConfig:
             )
         if not isinstance(self.city_wallet_gate_enabled, bool):
             raise TypeError("city_wallet_gate_enabled must be bool")
+        if self.city_wallet_safety_reserve < 0:
+            raise ValueError(
+                "city_wallet_safety_reserve must be >= 0, "
+                f"got {self.city_wallet_safety_reserve}"
+            )
         if self.housing_standard_beds < 1:
             raise ValueError(
                 f"housing_standard_beds must be >= 1, got {self.housing_standard_beds}"
@@ -1190,11 +1196,14 @@ class CityExpansionEngine:
                 or Fraction(projected_pop, potential_beds) >= trigger_ratio
             )
         ):
-            if (
-                self._config.city_wallet_gate_enabled
-                and city.ledger.balance_of(city.city_account) < cash_cost
-            ):
-                break
+            if self._config.city_wallet_gate_enabled:
+                reserve_money = Money.from_fraction(
+                    self._config.city_wallet_safety_reserve,
+                    cash_cost.scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                )
+                if city.ledger.balance_of(city.city_account) < (cash_cost + reserve_money):
+                    break
             proj = city.start_housing_construction(
                 owner_account=city.city_account,
                 owner_warehouse=city.city_warehouse,
@@ -1533,11 +1542,14 @@ class CityExpansionEngine:
                 ratio=self._config.construction_cash_cost_ratio_of_materials,
                 money_scale=money_scale,
             )
-            if (
-                self._config.city_wallet_gate_enabled
-                and city.ledger.balance_of(city.city_account) < cash_cost
-            ):
-                continue
+            if self._config.city_wallet_gate_enabled:
+                reserve_money = Money.from_fraction(
+                    self._config.city_wallet_safety_reserve,
+                    cash_cost.scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                )
+                if city.ledger.balance_of(city.city_account) < (cash_cost + reserve_money):
+                    continue
 
             proj = city.start_workshop_construction(
                 owner_account=city.city_account,

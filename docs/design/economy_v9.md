@@ -252,7 +252,7 @@ v9 正式將**跨引擎資料驅動與靜態防呆、D1 城市自動擴建、泛
   - 同日 5 步人口流動嚴格順序：**1. 升級（精→富、中→精、貧→中） → 2. 本城補職 → 3. 貧民遷入 → 4. 本輪仍失業者降級（精→中、中→貧） → 5. 富人退級與各階層離城**；
   - 各自維護小數餘數滾存桶（條件中斷或達硬上限即歸零）；補職與抽人採用確定性**最大餘數法**（同分按建築 ID 字典序）；升級與離城皆優先抽失業者；貧民保底限制離城。
 - **與 D1 系統銜接與鬼城防呆規則【v9 修訂・已定】**：
-  - 當同業主同貨工坊調低產能檔位（如 `100% → 80%` 或直落 `0%`）時，當下按 `floor(滿編 × 新比例)` 收緊每棟 `effective_max_workers`，**超出新上限之現職工人當下立即遣散釋放回本城同階層失業池**（不再額外佔缺、後續薪資只按實際減編後人數計算；降為 `0%` 時即相當於 `is_mothballed = True`、在職歸零並免付工資）；後續若無足夠同階層空缺，失業中產／精英原則依 `daily_unemployed_demote_ratio` 逐日自然降級。**【L3B v4 診斷開關】** 目前 `data/economy_rules.json` 暫將 `daily_unemployed_demote_ratio` 設為 `"0"`（僅暫停失業自動降級，低滿意度離城與富人退級維持啟用），用以純粹觀測海運運力擴編與供需平衡是否能形成正向就業循環；
+  - 當同業主同貨工坊調低產能檔位（如 `100% → 80%` 或直落 `0%`）時，當下按 `floor(滿編 × 新比例)` 收緊每棟 `effective_max_workers`，**超出新上限之現職工人當下立即遣散釋放回本城同階層失業池**（不再額外佔缺、後續薪資只按實際減編後人數計算；降為 `0%` 時即相當於 `is_mothballed = True`、在職歸零並免付工資）；後續若無足夠同階層空缺，失業中產／精英依 `daily_unemployed_demote_ratio` 逐日自然降級（L3B v7 起恢復為溫和 `"0.10"`，約 10 天自然降級；低滿意度離城與富人退級維持啟用）；
   - 新建工坊完工時繼承同業主同貨之現行產能檔位（未設定則 `100%`），並以 `active_workers = 0` 加入開放目標編制內職缺；當同業主同貨上調產能檔位（如 `0% → 20%` 或 `40% → 60%`）時，次日起交由 5 步人口流動按公平最大餘數法自然補入開放職缺（城市與玩家工坊按 `owner_account` 完全隔離獨立）；
   - **貧民保底單調鬼城防呆（P1）**：計算 `貧民離城保底` 時，城市擁有（`CITY`）之一級工坊計入 `max(目前目標有效職位, 滿編職位 × mothballed_poor_floor_weight)`（目前佔位 `"0.25"`），確保 `20%` 減產與 `0%` 停產之間保底嚴格單調不反轉，徹底防止極端全停加上短期缺糧使總人口歸零而鎖死為永久鬼城（玩家工坊維持按目標有效職位計入）。
 
@@ -359,7 +359,7 @@ v9 正式將**跨引擎資料驅動與靜態防呆、D1 城市自動擴建、泛
    - `淨外部貧民缺口` = `max(0, 開放中貧民工坊空缺 + 納入計算之在建貧民工坊滿編職位數 − 城內現有失業貧民人數)`（先由城內現有失業貧民就近補缺，且中產／精英升級職缺改由低階升補，絕不重複估算為外來新移民）；
    - `未來預期人口` = `目前總人口 + min(淨外部貧民缺口, 近 7 天〔前瞻視窗天數〕最大理論貧民遷入人數)`；
    - 當 `總潛在床位 == 0` 或 `未來預期人口 ÷ 總潛在床位 >= housing_occupancy_trigger_ratio`（佔位 **`0.85`**），即核准立項標準住宅（每棟 `+40` 床）。
-5. **單週立項上限（支援 `0 = 不限` 診斷）＋三圈地段選址**：每次週檢每城最多立項 `housing_max_new_per_review` 棟（`>= 0`；設為 `0` 表示取消單週棟數上限，迴圈仍會於「預期佔床率降至 `< 0.85`」或「建材不足轉入籌料中」時自然收斂；L3B v5 診斷暫設 `0` 觀察不卡建築時之節奏）；新建住宅依順序優先扣除「內圈蛋黃區（`100`）剩餘空地 → 中圈城內外圍（`60`）剩餘空地 → 城外郊區（`40`）」額度，決定該棟建築之 `location_score`。
+5. **單週立項上限＋三圈地段選址＋城市錢包閘門**：每次週檢每城最多立項 `housing_max_new_per_review` 棟（`>= 0`，`0` 表不限；L3B v7 設為 **`7`** 棟／週〔折合平均每天 1 棟〕，迴圈仍會於預期佔床率 `< 0.85` 或建材不足轉入籌料中時自然收斂）；當 `city_wallet_gate_enabled = true`（L3B v7 啟用，開局每城 `initial_city_cash = 50,000` 元）時，動工前須滿足「`城市錢包餘額 >= 該棟建築現金費 + city_wallet_safety_reserve`（佔位 **`20,000` 元**）」；新建住宅依順序優先扣除「內圈蛋黃區（`100`）剩餘空地 → 中圈城內外圍（`60`）剩餘空地 → 城外郊區（`40`）」額度，決定該棟建築之 `location_score`。
 
 #### 8.5 城市工坊自動擴建規則（B-1 大商賈跨港交叉情報顧問）
 
@@ -370,7 +370,7 @@ v9 正式將**跨引擎資料驅動與靜態防呆、D1 城市自動擴建、泛
    - 本城目前**沒有**該貨正在籌料或施工中的城市在建工坊；
    - **競爭對手工地禮讓／照搶**：完全無視對手 `GATHERING_MATERIALS` 空殼單；只有存在非 `CITY` 對手已備齊料進入 `BUILDING` 的同貨工坊時，若本城公開碼頭已脫離 0／1 級緊缺則禮讓暫停，**若本城仍亮 0／1 級紅燈則照搶蓋**。
 2. **熱度調適觀察冷卻期**：
-   - 若本城該貨目前亮 0／1 級紅燈且即時市價 `>= 基準價 × hot_shortage_price_ratio_of_base`（佔位 **`1.15`**），適用滾燙急缺快步接力冷卻 `workshop_hot_expansion_cooldown_days`（原佔位 `14` 天，L3B v5 診斷暫設 `0`）；其餘適用一般冷卻 `workshop_expansion_cooldown_days`（原佔位 `28` 天，L3B v5 診斷暫設 `0`），距離上一座同貨新廠完工日或群組最近重回 `100%` 日（取較晚者）須達該冷卻天數（即使冷卻設為 `0`，仍受「同貨不可同時兩座在建」與「既有廠在職率 `>= 80%`」自然節流）。
+   - 若本城該貨目前亮 0／1 級紅燈且即時市價 `>= 基準價 × hot_shortage_price_ratio_of_base`（佔位 **`1.15`**），適用滾燙急缺快步接力冷卻 `workshop_hot_expansion_cooldown_days`（L3B v7 設為 **`7` 天**）；其餘適用一般冷卻 `workshop_expansion_cooldown_days`（L3B v7 設為 **`14` 天**），距離上一座同貨新廠完工日或群組最近重回 `100%` 日（取較晚者）須達該冷卻天數（且同時受「同貨不可同時兩座在建」、「既有廠在職率 `>= 80%`」及「城市錢包 `>= 建築現金費 + 20,000` 安全預備金」約束）。
 3. **既有廠體檢（有廠城市才檢查）**：
    - 既有同貨城市工坊合計在職率（`合計在職 ÷ 合計有效目標上限`）須 **`>= 0.80`**；
    - 近 `14` 天觀察視窗內該業主同貨群組合計實際營運淨利 **`>= 0`（賠錢生意絕不盲目加廠）**。
@@ -506,7 +506,7 @@ flowchart LR
 - **D2. 長期負債或破產後果**【v7 待決，暫不實作】：玩家／散商因被動支出進入負數後的長期處理機制。
 - **D3. 玩家倉庫容量規則**【v7 待決】：倉庫建築數量如何換算為邏輯倉庫容量上限（目前仍暫不設上限）。
 - **D4. 貧民保底規則**【v7 暫定／v9 單調鬼城防呆 P1】：城市擁有一級工坊按 `max(目前目標有效職位, 滿編 × 0.25)` 計入貧民保底（放 `data/`，待定）。
-- **城市錢包擴建閘門評估**：待 L3B 多場 5 年驗證確認動態擴建能帶來城市繁榮後，再決定是否將 `city_wallet_gate_enabled` 改為 `true`（搭配安全預備金與貿易稅城政拆帳調參）。
+- **城市錢包擴建閘門（L3B v7 起啟用實測）**：`city_wallet_gate_enabled = true`、開局各城城庫預設 `initial_city_cash = "50000"` 元、固定安全預備金 `city_wallet_safety_reserve = "20000"` 元（動工前須滿足 `城庫餘額 >= 該棟建築現金費 + 20,000`，開局可動工空間 `30,000` 元）。
 
 #### 未來擴充與效能優化備忘（F1–F6）
 - **F1. 降頻與效能架構**：散商比價是主要耗時來源；D1 城市擴建／20% 階梯調產採每週（7 天）錯開巡檢，並於每週檢對本城所需貨物只執行一次外港交叉視圖預計算，全年總耗時極微。
@@ -538,7 +538,7 @@ flowchart LR
 - **檢查 L3A-3～L3A-5 結構強化**：`compute_city_pricing_reference_rate`（`local_production_reference_weight` + 對稱停產/爬坡權重 + 轉口港預留口）、`city_trade_tax_share` 城政精確拆帳（`city_tax + gov_tax == tax_amount`）、混合船隊 `bound_to_home_port`、防扎堆與 7B 順路改載／產地預留、F6 實盤起步本金。
 
 #### D. L3B（D1 動態擴建、泛用收購單、20% 階梯調產與多種子長期驗證）核對項
-- **檢查第 7、8 類金錢流 `CONSTRUCTION_COST` 與 `SHIP_PURCHASE`**：業主錢包（城市／玩家）→ 火星池支付建築現金費（玩家受餘額檢查，城市依 `city_wallet_gate_enabled` 控制，升檔／重啟免費）；船隊業主錢包（玩家／散商）→ 火星池支付購船擴編費（主動支出受餘額檢查）。
+- **檢查第 7、8 類金錢流 `CONSTRUCTION_COST` 與 `SHIP_PURCHASE`**：業主錢包（城市／玩家）→ 火星池支付建築現金費（玩家受餘額檢查，城市依 `city_wallet_gate_enabled` 與 `city_wallet_safety_reserve` 控制，升檔／重啟免費）；船隊業主錢包（玩家／散商）→ 火星池支付購船擴編費（主動支出受餘額檢查）。
 - **檢查含施工消耗之全世界貨物守恆**：每日結算後驗算全圖倉庫（城市＋玩家）與船艙淨變動精確等於 `全圖產出 − 居民實耗 − 工坊實耗 − 建築施工消耗（construction_consumed）`，涵蓋商船直接交貨給施工 `PortBuyOrder` 及日終工地自倉領料兩大來源。
 - **檢查三圈住宅地段與郊區工坊**：住宅依 `100 → 60 → 40` 由內往外填滿（每棟 `40` 床），城市與玩家共用三圈地段額度；工坊建於郊區，不佔城內住宅地皮；保留 `location_score` 可調性。
 - **檢查建造與市場定價隔離及安全底倉**：工地建材需求**嚴禁**併入 `daily_consumption`；城市自倉領料必保留 `5` 天安全底倉（玩家 `0`）；本輪工坊新產貨不滲入本輪工地自倉補料；無每日領料上限；已開工絕不中途取消。
@@ -550,12 +550,12 @@ flowchart LR
 
 #### E. `data/economy_rules.json` 新增待定參數清點與禁止事項
 - 所有新增遊戲數值、門檻、建材與費用倍率、冷卻天數、土地圈層容量比率與開關皆須集中放於 `data/economy_rules.json`（禁止 JSON 浮點數）並寫明 `parameter_metadata`（`purpose`、`unit`、`status`、`source`）：
-  - `pricing.inactive_city_workshop_production_weight`（佔位 `"0.25"`）、`pricing.active_city_workshop_min_reference_ratio`（佔位 `"0.50"`）、`population_flow.mothballed_poor_floor_weight`（佔位 `"0.25"`）；
+  - `pricing.inactive_city_workshop_production_weight`（佔位 `"0.25"`）、`pricing.active_city_workshop_min_reference_ratio`（佔位 `"0.50"`）、`population_flow.mothballed_poor_floor_weight`（佔位 `"0.25"`）、`population_flow.daily_unemployed_demote_ratio`（L3B v7 `"0.10"`）；
   - `trader_ai.fleet_expansion`：`enabled`（`true`）、`review_interval_days`（`30` 天）、`min_recent_trade_load_ratio`（`"0.65"`）、`max_ships_per_fleet`（`8` 艘）、`cash_reserve_after_purchase`（`"15000"`）、`ship_purchase_costs`（`small_junk: "3500"`、`medium_merchant: "12000"`、`large_armed_junk: "25000"`）；
-  - `decision_interval_days`（佔位 `7` 天）、`city_wallet_gate_enabled`（暫定開關 `false`）；
+  - `decision_interval_days`（佔位 `7` 天）、`city_wallet_gate_enabled`（L3B v7 `true`）、`initial_city_cash`（L3B v7 `"50000"`）、`city_wallet_safety_reserve`（L3B v7 `"20000"`）；
   - `housing_standard_beds`（佔位 `40`）、`housing_zone_scores`（`100/60/40`）、開局各圈空地佔比；
-  - `housing_occupancy_trigger_ratio`（佔位 `0.85`）、`housing_min_actual_occupancy_ratio`（佔位 `0.75`）、`housing_lookahead_days`（佔位 `7` 天）、`housing_max_new_per_review`（佔位 `0`＝診斷不限，原 `1` 棟）；
+  - `housing_occupancy_trigger_ratio`（佔位 `0.85`）、`housing_min_actual_occupancy_ratio`（佔位 `0.75`）、`housing_lookahead_days`（佔位 `7` 天）、`housing_max_new_per_review`（L3B v7 `7` 棟／週，折合日均 1 棟）；
   - 各建築類型／層級之建材清單（住宅與 T1 用木材＋磚瓦；T2/T3 用木材＋磚瓦＋工具）、施工工期（住宅 `10` 天、工坊 `14` 天）、建築現金費比率、城市安全底倉天數（佔位 `5` 天）、`PortBuyOrder` 基礎掛牌溢價倍率（`buy_order_premium_multiplier = "1.15"`）與**即時市價隨行溢價倍率（`buy_order_market_premium_multiplier = "1.05"`）**；
-  - 大商賈顧問與工坊擴建參數（`workshop_capacity_band_step = "0.20"`、一般／滾燙冷卻目前診斷暫設 `0`〔原 `28/14` 天〕、`hot_shortage_price_ratio_of_base = "1.15"`、`startup_zero_to_one_warmup_days = 35`、`intel_max_age_days = 30`、`external_shortage_port_ratio = "0.25"`、`external_producer_glut_port_ratio = "0.50"`、`external_priority_bonus_weight = "0.15"`、既有廠在職率 `0.80`、本地／外港漲價比 `1.05`、本地緊缺天數 `15`、外銷未囤貨天數 `22`、最低安全毛利率 `0.15`、二三級升級基數觀察天數 `30` 與最低人數 `2`）；
+  - 大商賈顧問與工坊擴建參數（`workshop_capacity_band_step = "0.20"`、L3B v7 一般／滾燙冷卻 `14/7` 天、`hot_shortage_price_ratio_of_base = "1.15"`、`startup_zero_to_one_warmup_days = 35`、`intel_max_age_days = 30`、`external_shortage_port_ratio = "0.25"`、`external_producer_glut_port_ratio = "0.50"`、`external_priority_bonus_weight = "0.15"`、既有廠在職率 `0.80`、本地／外港漲價比 `1.05`、本地緊缺天數 `15`、外銷未囤貨天數 `22`、最低安全毛利率 `0.15`、二三級升級基數觀察天數 `30` 與最低人數 `2`）；
   - 工坊降檔停產與升檔重啟參數（一般保護期 `56` 天、T2/T3 嚴重軌保護期 `14` 天、同貨降檔冷卻 `21` 天、滑動視窗 `14` 天、一般／嚴重虧損門檻各 `10` 天、基準價嚴重虧損線 `-0.30`、極端爆倉穿透線 `90` 天、常規重啟冷卻 `21` 天、緊急喚醒／減產回補冷卻 `7` 天、目標檔位原料備料門檻 `2` 天、重啟去化 `15` 天／早鳥去化 `22` 天、乒乓觀察窗 `60` 天）。
 - **嚴格禁令**：不得寫死任何 Magic Number、不得使用 JSON 浮點數、不得修改凍結分支或覆蓋 `economy_v6.md`～`economy_v8.md` 與歷史報告、不得把工地需求併入 `daily_consumption`、不得替 `PortBuyOrder` 做跨船預扣、不得擅自實作玩家手動建造或城牆／船體／牙行／中途改道／海盜等範圍外機制，遇未明定之處一律先停下提問並附建議。
