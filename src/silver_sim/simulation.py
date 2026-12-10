@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -441,6 +442,7 @@ class SingleCitySimulation:
         )
         # 累計盤中直接經港口收購單交付工地或立項當下領走之施工消耗（待日終全球守恆一次取走核對）
         self._pending_construction_consumed_raw: dict[str, int] = {}
+        self._phase_timings: dict[str, float] | None = None
 
         initial_consumption = self._compute_current_daily_consumption()
         initial_pricing_ref = self._compute_current_pricing_reference_rate(
@@ -859,8 +861,15 @@ class SingleCitySimulation:
             for wid in self._warehouse_registry.list_warehouse_ids()
         }
 
+    def set_phase_timings(self, timings: dict[str, float] | None) -> None:
+        """掛載或停用效能分階段計時器（僅觀測耗時，不影響任何遊戲規則與計算結果）。"""
+        self._phase_timings = timings
+
     def advance_day_steps_1_to_8(self) -> PreStep9CitySnapshot:
         """執行本輪結算步驟 1～8（鎖價 → 貨物/工坊/工地補料/薪租 → 滿意度 → 人口流動 → 完工落成），回傳步驟 9 前快照。"""
+        timings = self._phase_timings
+        t_stage = time.perf_counter() if timings is not None else 0.0
+
         self._current_round += 1
         round_idx = self._current_round
 
@@ -874,6 +883,13 @@ class SingleCitySimulation:
             populations=self._populations,
             housing_buildings=self._housing_buildings,
         )
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_lock_and_housing"] = timings.get(
+                "day_city_lock_and_housing", 0.0
+            ) + (now_t - t_stage)
+            t_stage = now_t
+
         pull_cb: (
             Callable[
                 [dict[WarehouseId, Warehouse]],
@@ -910,6 +926,12 @@ class SingleCitySimulation:
             rents_by_class=self._config.rents_by_class,
             construction_pull_callback=pull_cb,
         )
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_settlement"] = timings.get(
+                "day_city_settlement", 0.0
+            ) + (now_t - t_stage)
+            t_stage = now_t
 
         # 3. 依本輪居民供應結果更新各階層共用滿意度
         updated_sats = update_class_satisfactions(
@@ -940,6 +962,12 @@ class SingleCitySimulation:
             ws.with_active_workers(new_workers_map[ws.workshop_id])
             for ws in self._workshops
         )
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_pop_and_labor"] = timings.get(
+                "day_city_pop_and_labor", 0.0
+            ) + (now_t - t_stage)
+            t_stage = now_t
 
         # 5. 步驟 8：在建工地工期倒數與完工落成啟用（住宅增加總床位；工坊以 active_workers=0 開啟）
         completed_projects: tuple[ConstructionProject, ...] = ()
@@ -1002,6 +1030,11 @@ class SingleCitySimulation:
         self._market.update_daily_consumption(
             provisional_consumption, pricing_reference_rate=provisional_ref
         )
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_construction_finish"] = timings.get(
+                "day_city_construction_finish", 0.0
+            ) + (now_t - t_stage)
 
         return PreStep9CitySnapshot(
             round_index=round_idx,
@@ -1015,6 +1048,9 @@ class SingleCitySimulation:
         self, pre_step9: PreStep9CitySnapshot
     ) -> DailyStepReport:
         """執行步驟 10：於步驟 9（週檢封存／重啟／擴建）完成後重算隔日消耗／產能參考與開盤價並檢核守恆。"""
+        timings = self._phase_timings
+        t_stage = time.perf_counter() if timings is not None else 0.0
+
         round_idx = pre_step9.round_index
         new_consumption = self._compute_current_daily_consumption()
         new_pricing_ref = self._compute_current_pricing_reference_rate(
@@ -1029,9 +1065,20 @@ class SingleCitySimulation:
         post_bands = {
             gid: self._market.current_band(gid) for gid in self._tracked_goods
         }
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_step10_pricing"] = timings.get(
+                "day_city_step10_pricing", 0.0
+            ) + (now_t - t_stage)
+            t_stage = now_t
 
         self._ledger.verify_conservation(round_index=round_idx)
         self._ledger.verify_conservation()
+        if timings is not None:
+            now_t = time.perf_counter()
+            timings["day_city_step10_ledger_verify"] = timings.get(
+                "day_city_step10_ledger_verify", 0.0
+            ) + (now_t - t_stage)
 
         return DailyStepReport(
             round_index=round_idx,

@@ -2510,5 +2510,49 @@ def test_city_wallet_gate_with_safety_reserve_limits_housing_expansion() -> None
     assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(MONEY_SCALE)
 
 
+def test_phase_profiling_zero_game_impact_and_records_all_core_buckets() -> None:
+    """開啟全系統效能剖析不可改變任何遊戲結果，並須完整紀錄每小時與每日結算核心環節耗時。"""
+    bundle = load_world_data(DATA_DIR)
+    built_base = build_world_from_data(bundle, seed_override=42)
+    built_prof = build_world_from_data(bundle, seed_override=42)
+    built_prof.world.enable_phase_profiling()
+
+    tpd = bundle.rules.ticks_per_day
+    for _ in range(3 * tpd):
+        built_base.world.advance_tick()
+        built_prof.world.advance_tick()
+
+    for acct in built_base.ledger.list_accounts():
+        assert built_base.ledger.balance_of(acct) == built_prof.ledger.balance_of(acct)
+    for cid in built_base.world.list_city_ids():
+        assert (
+            built_base.world.get_city(cid).populations
+            == built_prof.world.get_city(cid).populations
+        )
+
+    snap = built_prof.world.phase_timings_snapshot()
+    expected_keys = {
+        "tick_voyage",
+        "tick_port_scan_overhead",
+        "tick_trader_arrival_sell",
+        "tick_trader_intel_fetch",
+        "tick_trader_route_eval_buy",
+        "day_city_lock_and_housing",
+        "day_city_settlement",
+        "day_city_pop_and_labor",
+        "day_city_construction_finish",
+        "day_d1_city_expansion",
+        "day_city_step10_pricing",
+        "day_city_step10_ledger_verify",
+        "day_world_crew_wages",
+        "day_world_fleet_expansion",
+        "day_world_conservation",
+    }
+    assert expected_keys.issubset(set(snap.keys()))
+    assert all(val >= 0.0 for val in snap.values())
+    assert sum(snap.values()) > 0.0
+
+
+
 
 

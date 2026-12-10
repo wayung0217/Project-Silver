@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -240,6 +241,25 @@ class MultiCityWorld:
         self._current_tick = 0
         self._current_day = 0
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
+        self._phase_timings: dict[str, float] | None = None
+
+    def enable_phase_profiling(self) -> dict[str, float]:
+        """啟用全系統各階段耗時剖析（零規則影響；僅紀錄各步驟 wall-clock 秒數）。"""
+        timings: dict[str, float] = {}
+        self._phase_timings = timings
+        for sim in self._cities.values():
+            sim.set_phase_timings(timings)
+        if self._trader_ai_handler is not None:
+            setter = getattr(self._trader_ai_handler, "set_phase_timings", None)
+            if callable(setter):
+                setter(timings)
+        return timings
+
+    def phase_timings_snapshot(self) -> dict[str, float]:
+        """回傳目前累計的各階段耗時快照（秒）。"""
+        if self._phase_timings is None:
+            return {}
+        return dict(self._phase_timings)
 
     @property
     def config(self) -> WorldSimulationConfig:
@@ -272,6 +292,10 @@ class MultiCityWorld:
 
     def set_trader_ai_handler(self, handler: TraderPortHandler | None) -> None:
         self._trader_ai_handler = handler
+        if self._phase_timings is not None and handler is not None:
+            setter = getattr(handler, "set_phase_timings", None)
+            if callable(setter):
+                setter(self._phase_timings)
 
     def set_city_expansion_handler(
         self, handler: CityExpansionStepHandler | None
@@ -690,6 +714,7 @@ class MultiCityWorld:
     def _run_world_daily_settlement(
         self, day_index: int
     ) -> WorldDailySettlementReport:
+        timings = self._phase_timings
         city_reports: list[tuple[str, DailyStepReport]] = []
         produced_raw: dict[str, int] = {}
         resident_raw: dict[str, int] = {}
@@ -702,11 +727,16 @@ class MultiCityWorld:
             pre_by_city[cid] = self._cities[cid].advance_day_steps_1_to_8()
 
         if self._city_expansion_handler is not None:
+            t_d1 = time.perf_counter() if timings is not None else 0.0
             self._city_expansion_handler.on_daily_settlement_step9(
                 self,
                 day_index=day_index,
                 pre_step9_by_city=pre_by_city,
             )
+            if timings is not None:
+                timings["day_d1_city_expansion"] = timings.get(
+                    "day_d1_city_expansion", 0.0
+                ) + (time.perf_counter() - t_d1)
 
         for cid in sorted_city_ids:
             city = self._cities[cid]
@@ -734,6 +764,7 @@ class MultiCityWorld:
                     construction_raw[gid] = construction_raw.get(gid, 0) + val
 
         # §4.2：全圖所有船隊（停港與海上在途）結算每日船員日薪（被動支出 -> 火星池）
+        t_crew = time.perf_counter() if timings is not None else 0.0
         crew_payments: list[CrewWagePaymentRecord] = []
         for fl in self._fleet_registry.list_fleets():
             wage_money = Money.from_fraction(
@@ -760,6 +791,10 @@ class MultiCityWorld:
                     amount=wage_money,
                 )
             )
+        if timings is not None:
+            timings["day_world_crew_wages"] = timings.get(
+                "day_world_crew_wages", 0.0
+            ) + (time.perf_counter() - t_crew)
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._trader_ai_handler is not None:
@@ -767,9 +802,15 @@ class MultiCityWorld:
                 self._trader_ai_handler, "review_fleet_expansions", None
             )
             if callable(review_fn):
+                t_fexp = time.perf_counter() if timings is not None else 0.0
                 review_fn(self, day_index)
+                if timings is not None:
+                    timings["day_world_fleet_expansion"] = timings.get(
+                        "day_world_fleet_expansion", 0.0
+                    ) + (time.perf_counter() - t_fexp)
 
         # §4.5：當日與全期金錢守恆
+        t_cons = time.perf_counter() if timings is not None else 0.0
         self._ledger.verify_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
 
@@ -799,6 +840,10 @@ class MultiCityWorld:
         )
         self._day_start_goods = day_end_goods
         self._current_day += 1
+        if timings is not None:
+            timings["day_world_conservation"] = timings.get(
+                "day_world_conservation", 0.0
+            ) + (time.perf_counter() - t_cons)
 
         return WorldDailySettlementReport(
             day_index=day_index,
@@ -810,12 +855,14 @@ class MultiCityWorld:
 
     def advance_tick(self) -> TickReport:
         """推進 1 個小時（tick）：海上航行與靠港 → 港口自動貿易裝卸起航 → 末 tick 日結算。"""
+        timings = self._phase_timings
         self._current_tick += 1
         tick_idx = self._current_tick
         day_index = self._current_day + 1
         tick_in_day = ((tick_idx - 1) % self._config.ticks_per_day) + 1
 
         # 1. 海上航行與靠港
+        t_voyage = time.perf_counter() if timings is not None else 0.0
         arrived_ids: list[str] = []
         for fl in self._fleet_registry.list_fleets():
             if fl.status is FleetStatus.SAILING:
@@ -826,6 +873,13 @@ class MultiCityWorld:
                 if arrived:
                     fl.cargo_hold.increment_all_hops()
                     arrived_ids.append(fl.fleet_id)
+        if timings is not None:
+            t_port_start = time.perf_counter()
+            timings["tick_voyage"] = timings.get("tick_voyage", 0.0) + (
+                t_port_start - t_voyage
+            )
+        else:
+            t_port_start = 0.0
 
         # 2. 港口自動執行（玩家自動循環航線與散商共依進港先後排隊，同 tick 同時抵港依船隊編號排序）
         auto_records: list[tuple[str, tuple[AutoRouteActionRecord, ...]]] = []
@@ -845,6 +899,8 @@ class MultiCityWorld:
             )
             return rep.total_sold_qty, rep.total_net_cash_delta
 
+        player_elapsed = 0.0
+        trader_elapsed = 0.0
         for port_id in self._sea_chart.list_port_ids():
             if port_id not in self._cities:
                 continue
@@ -854,6 +910,7 @@ class MultiCityWorld:
                 if fl.owner_account.account_type is AccountType.PLAYER:
                     auto_route = self._auto_routes.get(fl.fleet_id)
                     if auto_route is not None and auto_route.enabled:
+                        t_pl = time.perf_counter() if timings is not None else 0.0
                         player_wh = self.get_player_warehouse(
                             port_id, fl.owner_account.entity_id
                         )
@@ -882,15 +939,31 @@ class MultiCityWorld:
                                 min_voyage_ticks=self._config.min_voyage_ticks,
                             )
                             departed_ids.append(fl.fleet_id)
+                        if timings is not None:
+                            player_elapsed += time.perf_counter() - t_pl
                 elif (
                     fl.owner_account.account_type is AccountType.TRADER
                     and self._trader_ai_handler is not None
                 ):
+                    t_tr = time.perf_counter() if timings is not None else 0.0
                     self._trader_ai_handler.handle_docked_trader_fleet(
                         self, fl, port_id, tick_idx
                     )
                     if fl.voyage is not None:
                         departed_ids.append(fl.fleet_id)
+                    if timings is not None:
+                        trader_elapsed += time.perf_counter() - t_tr
+
+        if timings is not None:
+            port_loop_total = time.perf_counter() - t_port_start
+            if player_elapsed > 0.0:
+                timings["tick_port_player_auto"] = (
+                    timings.get("tick_port_player_auto", 0.0) + player_elapsed
+                )
+            scan_overhead = max(0.0, port_loop_total - player_elapsed - trader_elapsed)
+            timings["tick_port_scan_overhead"] = (
+                timings.get("tick_port_scan_overhead", 0.0) + scan_overhead
+            )
 
         # 3. 當日最後一個 tick 結束：全城同步日結算＋船員日薪＋雙重守恆
         daily_settlement: WorldDailySettlementReport | None = None

@@ -37,6 +37,27 @@ MATERIAL_AND_STAPLE_GOODS: tuple[str, ...] = (
     "bricks",
     "tools",
 )
+PHASE_TIMING_LABELS: dict[str, str] = {
+    "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
+    "tick_port_player_auto": "每小時：玩家自動航線",
+    "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
+    "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
+    "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
+    "day_city_pop_and_labor": "每日結算：滿意度更新＋5步人口流動＋補職",
+    "day_city_construction_finish": "每日結算：工地落成啟用＋暫行重算消耗／價目",
+    "day_d1_city_expansion": "每日結算：D1 城市動態擴建／減產／重啟週檢",
+    "day_city_step10_pricing": "每日結算：步驟10重算隔日開盤價",
+    "day_city_step10_ledger_verify": "每日結算：步驟10單城帳本守恆檢查",
+    "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
+    "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
+    "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
+    "harness_setup": "體檢腳本：讀檔與世界初始化",
+    "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
+    "harness_milestone_snapshot": "體檢腳本：里程碑全帳重播與報表快照",
+}
 
 
 def _range_int_str(values: list[int]) -> str:
@@ -783,6 +804,72 @@ def summarize_long_horizon_reports(
             f"{_range_float_str(list(pm['ms_per_day_range']), digits=2)} | "
             f"{_range_float_str(list(pm['peak_memory_mb_range']), digits=1)} |"
         )
+
+    phase_keys_present: list[str] = sorted(
+        {
+            str(k)
+            for rep in ordered
+            for k in (rep.get("phase_timings_seconds") or {}).keys()
+        }
+    )
+    if phase_keys_present:
+        ranked_phases: list[tuple[str, list[float], list[float], list[float]]] = []
+        for pk in phase_keys_present:
+            secs_list: list[float] = []
+            ms_day_list: list[float] = []
+            pct_list: list[float] = []
+            for rep in ordered:
+                pt_map = rep.get("phase_timings_seconds") or {}
+                sec_val = float(pt_map.get(pk, 0.0))
+                rep_d = max(1, int(rep["days"]))
+                rep_tot = float(rep.get("elapsed_seconds", 0.0))
+                secs_list.append(sec_val)
+                ms_day_list.append((sec_val * float(MS_PER_SECOND)) / float(rep_d))
+                pct_list.append(
+                    (sec_val * float(PERCENT_MULTIPLIER)) / rep_tot
+                    if rep_tot > 0.0
+                    else 0.0
+                )
+            ranked_phases.append((pk, secs_list, ms_day_list, pct_list))
+        ranked_phases.sort(key=lambda item: sum(item[1]) / len(item[1]), reverse=True)
+
+        lines.extend(
+            [
+                "",
+                "### 6.3 全系統各環節耗時熱點剖析（由耗時高至低排序）",
+                "",
+                "| 排名 | 環節 | 全期總耗時 (秒) | 全期均速 (ms/天) | 佔比 (%) | 各分段均速走勢 (ms/天) |",
+                "|---:|---|---:|---:|---:|---|",
+            ]
+        )
+        for rank_idx, (pk, secs_list, ms_day_list, pct_list) in enumerate(
+            ranked_phases, start=1
+        ):
+            label = PHASE_TIMING_LABELS.get(pk, pk)
+            trend_parts: list[str] = []
+            for d in common_days:
+                seg_vals: list[float] = []
+                for mmap in milestone_maps:
+                    if d not in mmap:
+                        continue
+                    m_obj = mmap[d]
+                    int_d = max(1, int(m_obj.get("interval_days", d)))
+                    int_map = m_obj.get("phase_timings_interval_seconds") or {}
+                    seg_vals.append(
+                        (float(int_map.get(pk, 0.0)) * float(MS_PER_SECOND))
+                        / float(int_d)
+                    )
+                if seg_vals:
+                    trend_parts.append(
+                        f"D{d}:{_range_float_str(seg_vals, digits=1)}"
+                    )
+            lines.append(
+                f"| {rank_idx} | {label} (`{pk}`) | "
+                f"{_range_float_str(secs_list, digits=2)} | "
+                f"{_range_float_str(ms_day_list, digits=2)} | "
+                f"{_range_float_str(pct_list, digits=1)}% | "
+                f"{' → '.join(trend_parts)} |"
+            )
 
     if shipping_by_milestone:
         lines.extend(

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import random
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -2969,6 +2970,11 @@ class TrampTraderAI:
         self._ships_added = 0
         self._crew_added = 0
         self._ship_purchase_spend_raw = 0
+        self._phase_timings: dict[str, float] | None = None
+
+    def set_phase_timings(self, timings: dict[str, float] | None) -> None:
+        """掛載或停用效能分階段計時器（僅觀測耗時，不影響任何遊戲規則與計算結果）。"""
+        self._phase_timings = timings
 
     @property
     def config(self) -> TraderAIConfig:
@@ -4860,233 +4866,214 @@ class TrampTraderAI:
         if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id != port_id:
             return
 
-        fid = fleet.fleet_id
-        stats = self._get_fleet_stats(fleet)
-        if not self._initial_stagger_initialized:
-            self._ensure_initial_stagger_schedule(world, current_tick)
-        start_tick = self._initial_start_tick.get(fid)
-        if start_tick is not None and current_tick < start_tick:
-            return
+        timings = self._phase_timings
+        t_phase = time.perf_counter() if timings is not None else 0.0
+        active_phase = "tick_trader_arrival_sell"
 
-        local_market = world.get_city(port_id).market
-        all_intel: dict[str, CityMarketIntel] | None = None
-        local_intel_dirty = False
+        def _switch_phase(next_phase: str) -> None:
+            nonlocal t_phase, active_phase
+            if timings is not None:
+                now_t = time.perf_counter()
+                timings[active_phase] = timings.get(active_phase, 0.0) + (
+                    now_t - t_phase
+                )
+                t_phase = now_t
+                active_phase = next_phase
 
-        # === Step 1：到港處理（每次靠港僅執行一次）：強制斬倉來貨清倉 ＋ 7A 漸進讓價保本先賣 ===
-        if self._last_arrival_processed_tick.get(fid) != fleet.arrived_tick:
-            self._last_arrival_processed_tick[fid] = fleet.arrived_tick
-            self._idle_next_check_tick.pop(fid, None)
+        try:
+            fid = fleet.fleet_id
+            stats = self._get_fleet_stats(fleet)
+            if not self._initial_stagger_initialized:
+                self._ensure_initial_stagger_schedule(world, current_tick)
+            start_tick = self._initial_start_tick.get(fid)
+            if start_tick is not None and current_tick < start_tick:
+                return
 
-            if fleet.arrived_tick > 0 and fleet.home_port_id is not None:
-                if port_id == fleet.home_port_id:
-                    self._away_hops[fid] = 0
-                    stats.home_arrivals += 1
-                else:
-                    self._away_hops[fid] = self._away_hops.get(fid, 0) + 1
+            local_market = world.get_city(port_id).market
+            all_intel: dict[str, CityMarketIntel] | None = None
+            local_intel_dirty = False
 
-            planned_ret = self._planned_returns.get(fid)
-            if planned_ret is not None and port_id != planned_ret[1]:
-                self._planned_returns.pop(fid, None)
-            planned_repo = self._planned_reposition_buys.get(fid)
-            if planned_repo is not None and port_id != planned_repo[1]:
-                self._planned_reposition_buys.pop(fid, None)
+            # === Step 1：到港處理（每次靠港僅執行一次）：強制斬倉來貨清倉 ＋ 7A 漸進讓價保本先賣 ===
+            if self._last_arrival_processed_tick.get(fid) != fleet.arrived_tick:
+                self._last_arrival_processed_tick[fid] = fleet.arrived_tick
+                self._idle_next_check_tick.pop(fid, None)
 
-            forced_set = self._forced_liquidation_goods.pop(fid, set())
-            for gid in sorted(forced_set):
-                qty = fleet.cargo_hold.quantity_of(gid)
-                if qty.raw > 0:
+                if fleet.arrived_tick > 0 and fleet.home_port_id is not None:
+                    if port_id == fleet.home_port_id:
+                        self._away_hops[fid] = 0
+                        stats.home_arrivals += 1
+                    else:
+                        self._away_hops[fid] = self._away_hops.get(fid, 0) + 1
+
+                planned_ret = self._planned_returns.get(fid)
+                if planned_ret is not None and port_id != planned_ret[1]:
+                    self._planned_returns.pop(fid, None)
+                planned_repo = self._planned_reposition_buys.get(fid)
+                if planned_repo is not None and port_id != planned_repo[1]:
+                    self._planned_reposition_buys.pop(fid, None)
+
+                forced_set = self._forced_liquidation_goods.pop(fid, set())
+                for gid in sorted(forced_set):
+                    qty = fleet.cargo_hold.quantity_of(gid)
+                    if qty.raw > 0:
+                        sold = self._sell_fleet_cargo_at_port(
+                            world=world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            good_id=gid,
+                            max_qty=qty,
+                            min_mkt_price=Fraction(0),
+                            min_net_unit_price=Fraction(0),
+                        )
+                        if sold.raw > 0:
+                            self._stop_loss_local_liquidations += 1
+                            stats.stop_loss_local_liquidations += 1
+                            local_intel_dirty = True
+
+                for gid in fleet.cargo_hold.list_active_goods():
+                    age = fleet.cargo_hold.lot_age_of(gid)
+                    qty_held = fleet.cargo_hold.quantity_of(gid)
+                    if age is None or qty_held.raw <= 0:
+                        continue
+                    if age.hops_held == 0 or self._is_cargo_overdue(age, current_tick):
+                        continue
+
+                    discount = (
+                        Fraction(max(0, age.hops_held - 1), 1)
+                        * self._config.hop_discount_step
+                    )
+                    floor_ratio = max(
+                        self._config.min_discount_floor_ratio,
+                        Fraction(1, 1) - discount,
+                    )
+                    if floor_ratio < Fraction(1, 1):
+                        if all_intel is None:
+                            _switch_phase("tick_trader_intel_fetch")
+                            all_intel = self._intel_provider.get_all_city_intel(
+                                world,
+                                observer_port_id=port_id,
+                                current_tick=current_tick,
+                            )
+                            _switch_phase("tick_trader_arrival_sell")
+                            local_intel_dirty = False
+                        elif local_intel_dirty:
+                            _switch_phase("tick_trader_intel_fetch")
+                            all_intel[port_id] = self._intel_provider.get_city_intel(
+                                world,
+                                port_id,
+                                observer_port_id=port_id,
+                                current_tick=current_tick,
+                            )
+                            _switch_phase("tick_trader_arrival_sell")
+                            local_intel_dirty = False
+                        if self._has_profitable_export_from_port(
+                            world=world,
+                            port_id=port_id,
+                            good_id=gid,
+                            all_intel=all_intel,
+                        ):
+                            floor_ratio = Fraction(1, 1)
+
+                    min_net_unit_price = (
+                        fleet.cargo_hold.avg_unit_cost_of(gid) * floor_ratio
+                    )
+                    if local_market.trade_tax_rate >= Fraction(1, 1):
+                        continue
+                    min_mkt_price = min_net_unit_price / (
+                        Fraction(1, 1) - local_market.trade_tax_rate
+                    )
                     sold = self._sell_fleet_cargo_at_port(
                         world=world,
                         fleet=fleet,
                         port_id=port_id,
                         good_id=gid,
-                        max_qty=qty,
-                        min_mkt_price=Fraction(0),
-                        min_net_unit_price=Fraction(0),
+                        max_qty=qty_held,
+                        min_mkt_price=min_mkt_price,
+                        min_net_unit_price=min_net_unit_price,
                     )
                     if sold.raw > 0:
-                        self._stop_loss_local_liquidations += 1
-                        stats.stop_loss_local_liquidations += 1
                         local_intel_dirty = True
 
-            for gid in fleet.cargo_hold.list_active_goods():
-                age = fleet.cargo_hold.lot_age_of(gid)
-                qty_held = fleet.cargo_hold.quantity_of(gid)
-                if age is None or qty_held.raw <= 0:
-                    continue
-                if age.hops_held == 0 or self._is_cargo_overdue(age, current_tick):
-                    continue
-
-                discount = (
-                    Fraction(max(0, age.hops_held - 1), 1)
-                    * self._config.hop_discount_step
-                )
-                floor_ratio = max(
-                    self._config.min_discount_floor_ratio,
-                    Fraction(1, 1) - discount,
-                )
-                if floor_ratio < Fraction(1, 1):
-                    if all_intel is None:
-                        all_intel = self._intel_provider.get_all_city_intel(
-                            world,
-                            observer_port_id=port_id,
-                            current_tick=current_tick,
-                        )
-                        local_intel_dirty = False
-                    elif local_intel_dirty:
-                        all_intel[port_id] = self._intel_provider.get_city_intel(
-                            world,
-                            port_id,
-                            observer_port_id=port_id,
-                            current_tick=current_tick,
-                        )
-                        local_intel_dirty = False
-                    if self._has_profitable_export_from_port(
-                        world=world,
-                        port_id=port_id,
-                        good_id=gid,
-                        all_intel=all_intel,
-                    ):
-                        floor_ratio = Fraction(1, 1)
-
-                min_net_unit_price = (
-                    fleet.cargo_hold.avg_unit_cost_of(gid) * floor_ratio
-                )
-                if local_market.trade_tax_rate >= Fraction(1, 1):
-                    continue
-                min_mkt_price = min_net_unit_price / (
-                    Fraction(1, 1) - local_market.trade_tax_rate
-                )
-                sold = self._sell_fleet_cargo_at_port(
+            # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
+            overdue_goods = tuple(
+                gid
+                for gid in fleet.cargo_hold.list_active_goods()
+                if (age := fleet.cargo_hold.lot_age_of(gid)) is not None
+                and self._is_cargo_overdue(age, current_tick)
+            )
+            if overdue_goods:
+                if all_intel is None:
+                    _switch_phase("tick_trader_intel_fetch")
+                    all_intel = self._intel_provider.get_all_city_intel(
+                        world,
+                        observer_port_id=port_id,
+                        current_tick=current_tick,
+                    )
+                    _switch_phase("tick_trader_arrival_sell")
+                    local_intel_dirty = False
+                elif local_intel_dirty:
+                    _switch_phase("tick_trader_intel_fetch")
+                    all_intel[port_id] = self._intel_provider.get_city_intel(
+                        world,
+                        port_id,
+                        observer_port_id=port_id,
+                        current_tick=current_tick,
+                    )
+                    _switch_phase("tick_trader_arrival_sell")
+                    local_intel_dirty = False
+                relocated_or_waiting = self._execute_stop_loss(
                     world=world,
                     fleet=fleet,
                     port_id=port_id,
-                    good_id=gid,
-                    max_qty=qty_held,
-                    min_mkt_price=min_mkt_price,
-                    min_net_unit_price=min_net_unit_price,
+                    current_tick=current_tick,
+                    target_goods=overdue_goods,
+                    all_intel=all_intel,
                 )
-                if sold.raw > 0:
-                    local_intel_dirty = True
+                if relocated_or_waiting:
+                    return
+                local_intel_dirty = True
 
-        # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
-        overdue_goods = tuple(
-            gid
-            for gid in fleet.cargo_hold.list_active_goods()
-            if (age := fleet.cargo_hold.lot_age_of(gid)) is not None
-            and self._is_cargo_overdue(age, current_tick)
-        )
-        if overdue_goods:
+            # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛同型船 ===
+            if fid in self._pending_ship_expansion:
+                self._try_execute_pending_ship_expansion(
+                    world=world,
+                    fleet=fleet,
+                    round_index=world.active_round_index,
+                )
+
+            _switch_phase("tick_trader_route_eval_buy")
+
+            # === Step 3：靠港最低停泊檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
+            if current_tick - fleet.arrived_tick < world.config.port_min_stay_ticks:
+                return
+            if (
+                not fleet.cargo_hold.list_active_goods()
+                and self._idle_next_check_tick.get(fid, -1) > current_tick
+            ):
+                self._idle_cooldown_skips += 1
+                return
+
+            # === Step 4：直接從目前港口出發之最佳混裝航線評估 ===
+            self._decision_evaluations += 1
             if all_intel is None:
+                _switch_phase("tick_trader_intel_fetch")
                 all_intel = self._intel_provider.get_all_city_intel(
                     world,
                     observer_port_id=port_id,
                     current_tick=current_tick,
                 )
-                local_intel_dirty = False
+                _switch_phase("tick_trader_route_eval_buy")
             elif local_intel_dirty:
+                _switch_phase("tick_trader_intel_fetch")
                 all_intel[port_id] = self._intel_provider.get_city_intel(
                     world,
                     port_id,
                     observer_port_id=port_id,
                     current_tick=current_tick,
                 )
-                local_intel_dirty = False
-            relocated_or_waiting = self._execute_stop_loss(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                target_goods=overdue_goods,
-                all_intel=all_intel,
-            )
-            if relocated_or_waiting:
-                return
-            local_intel_dirty = True
+                _switch_phase("tick_trader_route_eval_buy")
 
-        # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛同型船 ===
-        if fid in self._pending_ship_expansion:
-            self._try_execute_pending_ship_expansion(
-                world=world,
-                fleet=fleet,
-                round_index=world.active_round_index,
-            )
-
-        # === Step 3：靠港最低停泊檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
-        if current_tick - fleet.arrived_tick < world.config.port_min_stay_ticks:
-            return
-        if (
-            not fleet.cargo_hold.list_active_goods()
-            and self._idle_next_check_tick.get(fid, -1) > current_tick
-        ):
-            self._idle_cooldown_skips += 1
-            return
-
-        # === Step 4：直接從目前港口出發之最佳混裝航線評估 ===
-        self._decision_evaluations += 1
-        if all_intel is None:
-            all_intel = self._intel_provider.get_all_city_intel(
-                world,
-                observer_port_id=port_id,
-                current_tick=current_tick,
-            )
-        elif local_intel_dirty:
-            all_intel[port_id] = self._intel_provider.get_city_intel(
-                world,
-                port_id,
-                observer_port_id=port_id,
-                current_tick=current_tick,
-            )
-
-        upgraded = self._is_upgraded_mode(fleet)
-        if upgraded:
-            if self._try_dispatch_upgraded(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                raw_intel=all_intel,
-                allow_reposition=True,
-            ):
-                return
-        else:
-            best_plan = self._find_best_outbound_plan(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                all_intel=all_intel,
-            )
-            if best_plan is not None and self._execute_outbound_plan(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                plan=best_plan,
-            ):
-                return
-
-        # === Step 5：7A 強制斬倉條件（2）剩貨佔艙導致找不到任何可行航線（防僵屍船卡死） ===
-        remaining_goods = fleet.cargo_hold.list_active_goods()
-        if remaining_goods:
-            relocated_or_waiting = self._execute_stop_loss(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                current_tick=current_tick,
-                target_goods=remaining_goods,
-                all_intel=all_intel,
-            )
-            if relocated_or_waiting:
-                return
-
-            # 就地清倉後更新本地情報，立即嘗試一次空船直發或接續空船調度
-            all_intel[port_id] = self._intel_provider.get_city_intel(
-                world,
-                port_id,
-                observer_port_id=port_id,
-                current_tick=current_tick,
-            )
+            upgraded = self._is_upgraded_mode(fleet)
             if upgraded:
                 if self._try_dispatch_upgraded(
                     world=world,
@@ -5098,43 +5085,98 @@ class TrampTraderAI:
                 ):
                     return
             else:
-                best_after_clear = self._find_best_outbound_plan(
+                best_plan = self._find_best_outbound_plan(
                     world=world,
                     fleet=fleet,
                     port_id=port_id,
                     current_tick=current_tick,
                     all_intel=all_intel,
                 )
-                if best_after_clear is not None and self._execute_outbound_plan(
+                if best_plan is not None and self._execute_outbound_plan(
                     world=world,
                     fleet=fleet,
                     port_id=port_id,
                     current_tick=current_tick,
-                    plan=best_after_clear,
+                    plan=best_plan,
                 ):
                     return
 
-        # === Step 6：7B 空船調度 (H -> X -> Y) 或進入待機冷卻 ===
-        if not fleet.cargo_hold.list_active_goods() and not upgraded:
-            repo_res = self._find_best_reposition_candidate(
-                world=world,
-                fleet=fleet,
-                port_id=port_id,
-                buy_intel_map=all_intel,
-                sell_intel_map=all_intel,
-                apply_home_priority=False,
-            )
-            if repo_res is not None:
-                best_repo_x = repo_res[0]
-                self._depart_fleet_tracked(
+            # === Step 5：7A 強制斬倉條件（2）剩貨佔艙導致找不到任何可行航線（防僵屍船卡死） ===
+            remaining_goods = fleet.cargo_hold.list_active_goods()
+            if remaining_goods:
+                relocated_or_waiting = self._execute_stop_loss(
                     world=world,
                     fleet=fleet,
-                    destination_port_id=best_repo_x,
+                    port_id=port_id,
                     current_tick=current_tick,
-                    dispatch_kind="reposition",
+                    target_goods=remaining_goods,
+                    all_intel=all_intel,
                 )
-                return
+                if relocated_or_waiting:
+                    return
 
-        self._idle_next_check_tick[fid] = (
-            current_tick + self._config.idle_recheck_ticks
-        )
+                # 就地清倉後更新本地情報，立即嘗試一次空船直發或接續空船調度
+                _switch_phase("tick_trader_intel_fetch")
+                all_intel[port_id] = self._intel_provider.get_city_intel(
+                    world,
+                    port_id,
+                    observer_port_id=port_id,
+                    current_tick=current_tick,
+                )
+                _switch_phase("tick_trader_route_eval_buy")
+                if upgraded:
+                    if self._try_dispatch_upgraded(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        raw_intel=all_intel,
+                        allow_reposition=True,
+                    ):
+                        return
+                else:
+                    best_after_clear = self._find_best_outbound_plan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        all_intel=all_intel,
+                    )
+                    if best_after_clear is not None and self._execute_outbound_plan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        plan=best_after_clear,
+                    ):
+                        return
+
+            # === Step 6：7B 空船調度 (H -> X -> Y) 或進入待機冷卻 ===
+            if not fleet.cargo_hold.list_active_goods() and not upgraded:
+                repo_res = self._find_best_reposition_candidate(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    buy_intel_map=all_intel,
+                    sell_intel_map=all_intel,
+                    apply_home_priority=False,
+                )
+                if repo_res is not None:
+                    best_repo_x = repo_res[0]
+                    self._depart_fleet_tracked(
+                        world=world,
+                        fleet=fleet,
+                        destination_port_id=best_repo_x,
+                        current_tick=current_tick,
+                        dispatch_kind="reposition",
+                    )
+                    return
+
+            self._idle_next_check_tick[fid] = (
+                current_tick + self._config.idle_recheck_ticks
+            )
+        finally:
+            if timings is not None:
+                timings[active_phase] = timings.get(active_phase, 0.0) + (
+                    time.perf_counter() - t_phase
+                )

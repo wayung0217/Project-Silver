@@ -65,6 +65,27 @@ FOCUS_CITY_IDS: tuple[str, ...] = (
     "ningbo",
     "sakai",
 )
+PHASE_TIMING_LABELS: dict[str, str] = {
+    "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
+    "tick_port_player_auto": "每小時：玩家自動航線",
+    "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
+    "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
+    "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
+    "day_city_pop_and_labor": "每日結算：滿意度更新＋5步人口流動＋補職",
+    "day_city_construction_finish": "每日結算：工地落成啟用＋暫行重算消耗／價目",
+    "day_d1_city_expansion": "每日結算：D1 城市動態擴建／減產／重啟週檢",
+    "day_city_step10_pricing": "每日結算：步驟10重算隔日開盤價",
+    "day_city_step10_ledger_verify": "每日結算：步驟10單城帳本守恆檢查",
+    "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
+    "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
+    "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
+    "harness_setup": "體檢腳本：讀檔與世界初始化",
+    "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
+    "harness_milestone_snapshot": "體檢腳本：里程碑全帳重播與報表快照",
+}
 
 
 def parse_milestones(raw: str, *, total_days: int) -> tuple[int, ...]:
@@ -185,6 +206,7 @@ def run_long_horizon_seed(
         seed_override=seed,
     )
     world = built.world
+    phase_timings = world.enable_phase_profiling()
     ledger = built.ledger
     rules = bundle.rules
 
@@ -281,10 +303,13 @@ def run_long_horizon_seed(
     prev_milestone_day = 0
     prev_milestone_elapsed = 0.0
     prev_milestone_d1_elapsed = 0.0
+    prev_milestone_phases: dict[str, float] = {}
     milestone_snapshots: list[dict[str, Any]] = []
+    phase_timings["harness_setup"] = time.perf_counter() - t0
 
     for _ in range(total_ticks):
         tick_rep = world.advance_tick()
+        t_hstats = time.perf_counter()
 
         if tick_rep.tick_in_day == 1:
             locked_day_demand = {
@@ -306,6 +331,10 @@ def run_long_horizon_seed(
 
         ds = tick_rep.daily_settlement
         if ds is None:
+            phase_timings["harness_daily_stats"] = (
+                phase_timings.get("harness_daily_stats", 0.0)
+                + (time.perf_counter() - t_hstats)
+            )
             continue
 
         day_idx = ds.day_index
@@ -388,10 +417,16 @@ def run_long_horizon_seed(
             last_day_demand[gid] = day_dem[gid]
             last_daily_w_price[gid] = day_w_px
 
+        phase_timings["harness_daily_stats"] = (
+            phase_timings.get("harness_daily_stats", 0.0)
+            + (time.perf_counter() - t_hstats)
+        )
+
         if day_idx not in milestone_set:
             continue
 
         # === 到達里程碑：增量掃描分類帳＋全帳重播＋完整快照 ===
+        t_snap_start = time.perf_counter()
         entries = ledger.entries
         for entry in entries[last_ledger_idx:]:
             if entry.category is MoneyFlowCategory.MARKET_TRADE:
@@ -1362,6 +1397,20 @@ def run_long_horizon_seed(
             and fleet_time_mismatch_count == 0
         )
 
+        phase_timings["harness_milestone_snapshot"] = (
+            phase_timings.get("harness_milestone_snapshot", 0.0)
+            + (time.perf_counter() - t_snap_start)
+        )
+        cur_phases = world.phase_timings_snapshot()
+        interval_phases = {
+            pk: round(max(0.0, val - prev_milestone_phases.get(pk, 0.0)), TIME_ROUND_DIGITS)
+            for pk, val in sorted(cur_phases.items())
+        }
+        cum_phases = {
+            pk: round(val, TIME_ROUND_DIGITS)
+            for pk, val in sorted(cur_phases.items())
+        }
+
         milestone_snapshots.append(
             {
                 "day": day_idx,
@@ -1378,6 +1427,8 @@ def run_long_horizon_seed(
                 "interval_d1_elapsed_seconds": round(interval_d1_elapsed, TIME_ROUND_DIGITS),
                 "interval_d1_ms_per_day": round(interval_d1_ms_per_day, TIME_ROUND_DIGITS),
                 "interval_d1_pct_of_runtime": round(interval_d1_pct, PCT_ROUND_DIGITS),
+                "phase_timings_cumulative_seconds": cum_phases,
+                "phase_timings_interval_seconds": interval_phases,
                 "peak_memory_mb": round(peak_mb_now, MONEY_ROUND_DIGITS),
                 "city_phases": built.city_expansion_engine.city_phases(),
                 "red_lines": {
@@ -1460,6 +1511,7 @@ def run_long_horizon_seed(
         prev_milestone_day = day_idx
         prev_milestone_elapsed = elapsed_so_far
         prev_milestone_d1_elapsed = d1_elapsed_now
+        prev_milestone_phases = dict(cur_phases)
 
     total_elapsed = time.perf_counter() - t0
     final_ms_per_tick = (
@@ -1477,6 +1529,31 @@ def run_long_horizon_seed(
         if total_elapsed > 0.0
         else 0.0
     )
+    final_phases_raw = world.phase_timings_snapshot()
+    final_phases_seconds = {
+        pk: round(val, TIME_ROUND_DIGITS)
+        for pk, val in sorted(final_phases_raw.items())
+    }
+    final_phases_breakdown = [
+        {
+            "phase": pk,
+            "label_zh_tw": PHASE_TIMING_LABELS.get(pk, pk),
+            "seconds": round(val, TIME_ROUND_DIGITS),
+            "ms_per_day": round(
+                (val * float(MS_PER_SECOND)) / float(days) if days > 0 else 0.0,
+                TIME_ROUND_DIGITS,
+            ),
+            "pct_of_total": round(
+                (val * float(PERCENT_MULTIPLIER)) / total_elapsed
+                if total_elapsed > 0.0
+                else 0.0,
+                PCT_ROUND_DIGITS,
+            ),
+        }
+        for pk, val in sorted(
+            final_phases_raw.items(), key=lambda kv: kv[1], reverse=True
+        )
+    ]
     final_peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
     total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
@@ -1521,6 +1598,8 @@ def run_long_horizon_seed(
         "d1_elapsed_seconds": round(final_d1_elapsed, TIME_ROUND_DIGITS),
         "d1_ms_per_day": round(final_d1_ms_per_day, TIME_ROUND_DIGITS),
         "d1_pct_of_total_runtime": round(final_d1_pct, PCT_ROUND_DIGITS),
+        "phase_timings_seconds": final_phases_seconds,
+        "phase_timings_breakdown": final_phases_breakdown,
         "peak_memory_mb": round(final_peak_mb, MONEY_ROUND_DIGITS),
         "all_red_lines_passed": all(
             bool(m["red_lines"]["all_red_lines_passed"]) for m in milestone_snapshots
@@ -1581,6 +1660,27 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
             f"{float(m['elapsed_seconds']):.2f} | "
             f"{float(m.get('ms_per_day', 0.0)):.2f} |"
         )
+
+    phase_breakdown: list[dict[str, Any]] = report.get("phase_timings_breakdown", [])
+    if phase_breakdown:
+        lines.extend(["", "### 全系統各環節耗時熱點剖析（由耗時高至低排序）", ""])
+        lines.append(
+            "| 排名 | 環節 | 全期總耗時(秒) | 全期均速(ms/天) | 佔比(%) | 各分段均速走勢 (ms/天) |"
+        )
+        lines.append("|---:|---|---:|---:|---:|---|")
+        for rank_idx, row in enumerate(phase_breakdown, start=1):
+            pk = str(row["phase"])
+            trend_parts: list[str] = []
+            for m in milestones:
+                int_days = max(1, int(m.get("interval_days", m["day"])))
+                int_map = m.get("phase_timings_interval_seconds") or {}
+                int_ms_d = (float(int_map.get(pk, 0.0)) * float(MS_PER_SECOND)) / float(int_days)
+                trend_parts.append(f"D{m['day']}:{int_ms_d:.1f}")
+            lines.append(
+                f"| {rank_idx} | {row['label_zh_tw']} (`{pk}`) | "
+                f"{float(row['seconds']):.2f} | {float(row['ms_per_day']):.2f} | "
+                f"{float(row['pct_of_total']):.1f}% | {' → '.join(trend_parts)} |"
+            )
 
     lines.extend(["", "## 各里程碑紅線與 D1 動態指標總覽", ""])
     lines.append(
