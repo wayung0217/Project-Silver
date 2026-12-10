@@ -6,6 +6,7 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
+from scripts.run_l3a_baseline import _count_zombie_fleets
 from scripts.run_l3b_long_horizon import (
     _inspect_zombie_fleets,
     format_single_seed_markdown,
@@ -54,7 +55,7 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert rep["days"] == 5
         assert rep["total_traders"] == 22
         assert rep["total_fleets"] == 66
-        assert rep["trader_allow_negative_buy"] is True
+        assert rep["trader_allow_negative_buy"] is False
         assert rep["milestone_days"] == [2, 5]
         assert rep["all_red_lines_passed"] is True
         assert rep["ms_per_day"] >= 0.0
@@ -138,7 +139,7 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
 
 
 def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_relocation() -> None:
-    """驗證僵屍船檢查：停港超時判僵屍；已觸發 7A 強制轉港在航 10 天寬限內計為途清不判紅線，逾寬限才判僵屍。"""
+    """驗證僵屍船檢查：停港逾 15 天零容忍判僵屍；在航未超站於 10 天寬限內計途清（含強制轉港與一般航行），逾 25 天才判僵屍。"""
     chart = SeaChart(
         nodes=(SeaNode("a", SeaNodeType.PORT), SeaNode("b", SeaNodeType.PORT)),
         lanes=SeaChart.bidirectional_lane("a", "b", Fraction(100, 1)),
@@ -151,11 +152,18 @@ def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_rel
     )
     reg = FleetRegistry(qty_scale=1000, money_scale=100)
     owner = AccountId(AccountType.TRADER, "tr_1")
-    fl_sailing = reg.create_fleet(
+    fl_sailing_forced = reg.create_fleet(
         "fleet_sailing_reloc",
         owner_account=owner,
         port_id="a",
         ships=(Ship("s1", ship_spec),),
+        sea_chart=chart,
+    )
+    fl_sailing_normal = reg.create_fleet(
+        "fleet_sailing_normal",
+        owner_account=owner,
+        port_id="a",
+        ships=(Ship("s3", ship_spec),),
         sea_chart=chart,
     )
     fl_docked = reg.create_fleet(
@@ -165,12 +173,10 @@ def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_rel
         ships=(Ship("s2", ship_spec),),
         sea_chart=chart,
     )
-    fl_sailing.cargo_hold.deposit_with_total_cost(
-        "ore", Quantity.from_whole(5, 1000), Fraction(50, 1), loaded_tick=0
-    )
-    fl_docked.cargo_hold.deposit_with_total_cost(
-        "ore", Quantity.from_whole(5, 1000), Fraction(50, 1), loaded_tick=0
-    )
+    for fl in (fl_sailing_forced, fl_sailing_normal, fl_docked):
+        fl.cargo_hold.deposit_with_total_cost(
+            "ore", Quantity.from_whole(5, 1000), Fraction(50, 1), loaded_tick=0
+        )
 
     reg.depart_fleet(
         fleet_id="fleet_sailing_reloc",
@@ -180,7 +186,16 @@ def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_rel
         port_min_stay_ticks=0,
         min_voyage_ticks=1,
     )
-    assert fl_sailing.status is FleetStatus.SAILING
+    reg.depart_fleet(
+        fleet_id="fleet_sailing_normal",
+        destination_port_id="b",
+        sea_chart=chart,
+        current_tick=350,
+        port_min_stay_ticks=0,
+        min_voyage_ticks=1,
+    )
+    assert fl_sailing_forced.status is FleetStatus.SAILING
+    assert fl_sailing_normal.status is FleetStatus.SAILING
     assert fl_docked.status is FleetStatus.DOCKED
 
     ai_cfg = TraderAIConfig(
@@ -197,19 +212,22 @@ def test_inspect_zombie_fleets_distinguishes_docked_stuck_and_sailing_forced_rel
     trader_ai = TrampTraderAI(config=ai_cfg)
     trader_ai._forced_liquidation_goods["fleet_sailing_reloc"] = {"ore"}  # noqa: SLF001
 
-    # tick=360 (持有 15.0 天)：fl_docked 停港真卡死判 1 僵屍；fl_sailing 正強制清倉在途 -> 0 僵屍＋1 途清明細
+    # tick=360 (持有 15.0 天)：fl_docked 停港真卡死判 1 僵屍；兩支在航皆計入途清寬限（保留 forced 標記區分）
     z1, r1 = _inspect_zombie_fleets(
         reg, ai_cfg, trader_ai, current_tick=360, ticks_per_day=24
     )
     assert len(z1) == 1
     assert z1[0]["fleet_id"] == "fleet_docked_stuck"
-    assert len(r1) == 1
-    assert r1[0]["fleet_id"] == "fleet_sailing_reloc"
-    assert r1[0]["is_forced_liquidation_relocation"] is True
+    assert len(r1) == 2
+    r1_by_id = {d["fleet_id"]: d for d in r1}
+    assert r1_by_id["fleet_sailing_reloc"]["is_forced_liquidation_relocation"] is True
+    assert r1_by_id["fleet_sailing_normal"]["is_forced_liquidation_relocation"] is False
+    assert _count_zombie_fleets(reg, ai_cfg, current_tick=360, ticks_per_day=24) == 1
 
-    # tick=600 (持有 25.0 天，超過 15+10=25 天寬限)：兩支都判僵屍
+    # tick=600 (持有 25.0 天，超過 15+10=25 天寬限)：三支皆判僵屍
     z2, r2 = _inspect_zombie_fleets(
         reg, ai_cfg, trader_ai, current_tick=600, ticks_per_day=24
     )
-    assert len(z2) == 2
+    assert len(z2) == 3
     assert r2 == []
+    assert _count_zombie_fleets(reg, ai_cfg, current_tick=600, ticks_per_day=24) == 3

@@ -46,6 +46,10 @@ if TYPE_CHECKING:
     from silver_sim.world import MultiCityWorld
 
 
+# 單次週檢住宅不限立項上限之哨兵常數（0 = 不設每週棟數上限，仍受佔床率與籌料防呆自然收斂）
+UNLIMITED_HOUSING_PER_REVIEW = 0
+
+
 def _floor_fraction_to_int(val: Fraction) -> int:
     if val <= 0:
         return 0
@@ -143,8 +147,10 @@ class CityExpansionConfig:
             raise ValueError("housing_min_actual_occupancy_ratio must be in [0, 1]")
         if self.housing_lookahead_days < 1:
             raise ValueError("housing_lookahead_days must be >= 1")
-        if self.housing_max_new_per_review < 1:
-            raise ValueError("housing_max_new_per_review must be >= 1")
+        if self.housing_max_new_per_review < UNLIMITED_HOUSING_PER_REVIEW:
+            raise ValueError(
+                "housing_max_new_per_review must be >= 0 (0 = unlimited per review)"
+            )
         if self.city_safety_reserve_days < 0 or self.player_safety_reserve_days < 0:
             raise ValueError("safety_reserve_days must be >= 0")
         if self.buy_order_price_multiplier <= 0:
@@ -1171,7 +1177,10 @@ class CityExpansionEngine:
         max_new = self._config.housing_max_new_per_review
 
         while (
-            started_now < max_new
+            (
+                max_new == UNLIMITED_HOUSING_PER_REVIEW
+                or started_now < max_new
+            )
             and not cm.has_gathering_city_housing()
             and (
                 potential_beds == 0

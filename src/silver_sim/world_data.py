@@ -1849,8 +1849,8 @@ def _validate_rules(rules: EconomyRulesData, add_issue: Callable[[str], None]) -
         add_issue("rules.city_expansion.housing_min_actual_occupancy_ratio 須介於 [0, 1]")
     if ce.housing_lookahead_days < 1:
         add_issue("rules.city_expansion.housing_lookahead_days 須 >= 1")
-    if ce.housing_max_new_per_review < 1:
-        add_issue("rules.city_expansion.housing_max_new_per_review 須 >= 1")
+    if ce.housing_max_new_per_review < 0:
+        add_issue("rules.city_expansion.housing_max_new_per_review 須 >= 0（0 表示不限每週上限）")
     if ce.city_safety_reserve_days < 0 or ce.player_safety_reserve_days < 0:
         add_issue("rules.city_expansion safety_reserve_days 須 >= 0")
     if ce.buy_order_price_multiplier <= 0:

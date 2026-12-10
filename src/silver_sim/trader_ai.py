@@ -3256,12 +3256,36 @@ class TrampTraderAI:
                 result[gid] = (qty, avg_cost, age)
         return result
 
+    def _max_leftover_age_ticks(
+        self,
+        leftovers: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]],
+        current_tick: int,
+    ) -> int | None:
+        """回傳目前船艙所有剩貨中已持有最久的 tick 數；空艙回傳 None。"""
+        if not leftovers:
+            return None
+        return max(
+            current_tick - age.first_loaded_tick
+            for _, _, age in leftovers.values()
+        )
+
+    def _leftover_would_expire_en_route(
+        self, max_leftover_age_ticks: int | None, travel_ticks: int
+    ) -> bool:
+        """若帶剩貨走此航段到港時持倉時間將超過 max_cargo_hold_ticks，回傳 True。"""
+        return (
+            max_leftover_age_ticks is not None
+            and (max_leftover_age_ticks + travel_ticks)
+            > self._config.max_cargo_hold_ticks
+        )
+
     def _find_best_outbound_plan_with_rank(
         self,
         *,
         world: MultiCityWorld,
         fleet: Fleet,
         port_id: str,
+        current_tick: int,
         origin_intel_map: Mapping[str, CityMarketIntel],
         dest_intel_map: Mapping[str, CityMarketIntel],
         apply_home_priority: bool,
@@ -3272,6 +3296,7 @@ class TrampTraderAI:
             default_space=world.config.default_good_cargo_space,
         )
         leftovers = self._leftover_snapshot(fleet)
+        max_leftover_age = self._max_leftover_age_ticks(leftovers, current_tick)
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
         stay = self._score_stay_ticks(world)
@@ -3293,6 +3318,8 @@ class TrampTraderAI:
                 fleet.speed_cells_per_tick,
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            if self._leftover_would_expire_en_route(max_leftover_age, travel_ticks):
+                continue
             reachable.append((dest_id, travel_ticks))
 
         if not reachable:
@@ -3414,12 +3441,14 @@ class TrampTraderAI:
         world: MultiCityWorld,
         fleet: Fleet,
         port_id: str,
+        current_tick: int,
         all_intel: Mapping[str, CityMarketIntel],
     ) -> PlannedTradeRoute | None:
         found = self._find_best_outbound_plan_with_rank(
             world=world,
             fleet=fleet,
             port_id=port_id,
+            current_tick=current_tick,
             origin_intel_map=all_intel,
             dest_intel_map=all_intel,
             apply_home_priority=False,
@@ -3782,6 +3811,7 @@ class TrampTraderAI:
         """母港停泊決策：評估「去程＋回程」往返綜合收益（允許去程空跑專程拉母港缺貨回賣，且不虧本）。"""
         fid = fleet.fleet_id
         leftovers = self._leftover_snapshot(fleet)
+        max_leftover_age = self._max_leftover_age_ticks(leftovers, current_tick)
         is_hold_empty = not leftovers
         remaining_space = fleet.remaining_cargo_space(
             per_good_spaces=world.config.per_good_cargo_spaces,
@@ -3821,6 +3851,8 @@ class TrampTraderAI:
                 fleet.speed_cells_per_tick,
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            if self._leftover_would_expire_en_route(max_leftover_age, t_hb):
+                continue
             t_bh: int | None = None
             try:
                 r_bh = world.sea_chart.shortest_route(dest_id, home_id)
@@ -4099,6 +4131,7 @@ class TrampTraderAI:
         """達遠航上限且無法直返母港賺錢時，尋找可賺錢的 A -> X -> H 兩段返家路徑。"""
         fid = fleet.fleet_id
         leftovers = self._leftover_snapshot(fleet)
+        max_leftover_age = self._max_leftover_age_ticks(leftovers, current_tick)
         is_hold_empty = not leftovers
         remaining_space = fleet.remaining_cargo_space(
             per_good_spaces=world.config.per_good_cargo_spaces,
@@ -4137,6 +4170,8 @@ class TrampTraderAI:
                 fleet.speed_cells_per_tick,
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            if self._leftover_would_expire_en_route(max_leftover_age, t_ax):
+                continue
             t_xh = compute_voyage_ticks(
                 r_xh.total_distance_cells,
                 fleet.speed_cells_per_tick,
@@ -4384,31 +4419,38 @@ class TrampTraderAI:
                         fleet.speed_cells_per_tick,
                         min_voyage_ticks=world.config.min_voyage_ticks,
                     )
-                    home_plan = plan_trade_route(
-                        origin_intel=raw_intel[port_id],
-                        dest_intel=sell_intel[home_id],
-                        travel_ticks=t_ah,
-                        remaining_cargo_space=fleet.remaining_cargo_space(
-                            per_good_spaces=world.config.per_good_cargo_spaces,
-                            default_space=world.config.default_good_cargo_space,
-                        ),
-                        available_cash=world.ledger.balance_of(fleet.owner_account),
-                        unlimited_cash=world.ledger.trader_allow_negative_buy,
-                        per_good_spaces=world.config.per_good_cargo_spaces,
-                        default_good_cargo_space=world.config.default_good_cargo_space,
-                        leftover_goods=self._leftover_snapshot(fleet),
-                        config=self._config,
-                        port_min_stay_ticks=stay,
-                        ticks_per_day=world.config.ticks_per_day,
+                    home_leftovers = self._leftover_snapshot(fleet)
+                    home_max_leftover_age = self._max_leftover_age_ticks(
+                        home_leftovers, current_tick
                     )
-                    if home_plan.qualifies and self._execute_outbound_plan(
-                        world=world,
-                        fleet=fleet,
-                        port_id=port_id,
-                        current_tick=current_tick,
-                        plan=home_plan,
+                    if not self._leftover_would_expire_en_route(
+                        home_max_leftover_age, t_ah
                     ):
-                        return True
+                        home_plan = plan_trade_route(
+                            origin_intel=raw_intel[port_id],
+                            dest_intel=sell_intel[home_id],
+                            travel_ticks=t_ah,
+                            remaining_cargo_space=fleet.remaining_cargo_space(
+                                per_good_spaces=world.config.per_good_cargo_spaces,
+                                default_space=world.config.default_good_cargo_space,
+                            ),
+                            available_cash=world.ledger.balance_of(fleet.owner_account),
+                            unlimited_cash=world.ledger.trader_allow_negative_buy,
+                            per_good_spaces=world.config.per_good_cargo_spaces,
+                            default_good_cargo_space=world.config.default_good_cargo_space,
+                            leftover_goods=home_leftovers,
+                            config=self._config,
+                            port_min_stay_ticks=stay,
+                            ticks_per_day=world.config.ticks_per_day,
+                        )
+                        if home_plan.qualifies and self._execute_outbound_plan(
+                            world=world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            current_tick=current_tick,
+                            plan=home_plan,
+                        ):
+                            return True
                 if self._try_dispatch_forced_2hop_return(
                     world=world,
                     fleet=fleet,
@@ -4426,6 +4468,7 @@ class TrampTraderAI:
             world=world,
             fleet=fleet,
             port_id=port_id,
+            current_tick=current_tick,
             origin_intel_map=raw_intel,
             dest_intel_map=sell_intel,
             apply_home_priority=(home_id is not None),
@@ -4815,6 +4858,7 @@ class TrampTraderAI:
                 world=world,
                 fleet=fleet,
                 port_id=port_id,
+                current_tick=current_tick,
                 all_intel=all_intel,
             )
             if best_plan is not None and self._execute_outbound_plan(
@@ -4862,6 +4906,7 @@ class TrampTraderAI:
                     world=world,
                     fleet=fleet,
                     port_id=port_id,
+                    current_tick=current_tick,
                     all_intel=all_intel,
                 )
                 if best_after_clear is not None and self._execute_outbound_plan(

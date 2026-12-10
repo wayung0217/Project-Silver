@@ -53,6 +53,7 @@ TIME_ROUND_DIGITS = 3
 REPORT_MAJORITY_BAND01_RATIO = Fraction(1, 2)
 REPORT_CONSUMER_BOTTLENECK_RATIO = Fraction(1, 2)
 REPORT_LOW_CASH_RESERVE_RATIO = Fraction(1, 10)
+IN_TRANSIT_OVERDUE_GRACE_DAYS = 10
 STAPLE_GOODS_TRACKED: tuple[str, str] = ("rice", "salt")
 CONSUMER_GOODS_TRACKED: tuple[str, ...] = (
     "tea",
@@ -244,17 +245,29 @@ def _count_zombie_fleets(
     current_tick: int,
     ticks_per_day: int,
 ) -> int:
+    base_overdue_ticks = ai_cfg.max_cargo_hold_ticks + ticks_per_day
+    sailing_grace_overdue_ticks = (
+        base_overdue_ticks + IN_TRANSIT_OVERDUE_GRACE_DAYS * ticks_per_day
+    )
     count = 0
     for fl in reg.list_fleets():
         for gid in fl.cargo_hold.list_active_goods():
             age = fl.cargo_hold.lot_age_of(gid)
-            if age is not None and (
-                age.hops_held > ai_cfg.max_cargo_hops
-                or (current_tick - age.first_loaded_tick)
-                >= (ai_cfg.max_cargo_hold_ticks + ticks_per_day)
+            if age is None:
+                continue
+            age_ticks = current_tick - age.first_loaded_tick
+            over_hops = age.hops_held > ai_cfg.max_cargo_hops
+            over_base_ticks = age_ticks >= base_overdue_ticks
+            if not (over_hops or over_base_ticks):
+                continue
+            if (
+                fl.status is FleetStatus.SAILING
+                and not over_hops
+                and age_ticks < sailing_grace_overdue_ticks
             ):
-                count += 1
-                break
+                continue
+            count += 1
+            break
     return count
 
 

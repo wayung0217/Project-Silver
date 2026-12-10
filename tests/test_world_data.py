@@ -655,7 +655,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.housing_zone_scores["suburb"] == 40
     assert ce.housing_min_actual_occupancy_ratio == Fraction(75, 100)
     assert ce.housing_lookahead_days == 7
-    assert ce.housing_max_new_per_review == 1
+    assert ce.housing_max_new_per_review == 0
     assert ce.workshop_post_start_grace_days == 56
     assert ce.workshop_severe_post_start_grace_days == 14
     assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
@@ -666,7 +666,8 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.reopen_local_max_stock_days == Fraction(15, 1)
     assert ce.reopen_export_max_stock_days == Fraction(22, 1)
     assert ce.workshop_capacity_band_step == Fraction(1, 5)
-    assert ce.workshop_hot_expansion_cooldown_days == 14
+    assert ce.workshop_expansion_cooldown_days == 0
+    assert ce.workshop_hot_expansion_cooldown_days == 0
     assert ce.hot_shortage_price_ratio_of_base == Fraction(115, 100)
     assert ce.startup_zero_to_one_warmup_days == 35
     assert ce.intel_max_age_days == 30
@@ -730,6 +731,16 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
         for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_scores))
     )
 
+    bad_housing_cap = dataclasses.replace(ce, housing_max_new_per_review=-1)
+    assert any(
+        "housing_max_new_per_review" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_housing_cap)
+            )
+        )
+    )
+
     bad_severe_days = dataclasses.replace(ce, severe_loss_days_trigger=99)
     assert any(
         "severe_loss_days_trigger" in msg
@@ -765,20 +776,29 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
 
 
 def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
-    """驗證 L3B v4 統一 30 人標準廠、失業降級開關、診斷透支與到港淨耗預估參數及負向邊界。"""
+    """驗證 L3B v4/v5 統一 30 人標準廠、失業降級開關、實盤無透支＋本金分級與到港淨耗預估參數及負向邊界。"""
     bundle = _load_bundle()
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
     assert rules.daily_unemployed_demote_ratio == Fraction(0, 1)
-    assert rules.trader_allow_negative_buy is True
+    assert rules.trader_allow_negative_buy is False
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
+
+    expected_cash = {
+        "small_junk": Fraction(6000, 1),
+        "medium_merchant": Fraction(8000, 1),
+        "large_armed_junk": Fraction(10000, 1),
+    }
+    for tr in bundle.world_map.traders:
+        primary_type = tr.fleets[0].ships[0].ship_type_id
+        assert tr.initial_cash == expected_cash[primary_type]
 
     built = build_world_from_data(bundle)
     assert (
         built.trader_ai_config.voyage_consumption_projection_ratio
         == rules.trader_voyage_consumption_projection_ratio
     )
-    assert built.ledger.trader_allow_negative_buy is True
+    assert built.ledger.trader_allow_negative_buy is False
 
     # 負向檢驗：trader_voyage_consumption_projection_ratio 越界 [0, 1] 須被攔截
     for bad_ratio in (Fraction(-1, 10), Fraction(11, 10)):

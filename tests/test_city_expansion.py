@@ -2367,3 +2367,76 @@ def test_master_merchant_profit_gate_and_all_upstream_band0_brake() -> None:
     assert _run_upstream_brake(local_hemp_stock=350) == 1
 
 
+def test_unlimited_housing_per_review_converges_cleanly_and_rejects_negative() -> None:
+    """驗證 housing_max_new_per_review=0 不限單週棟數時：料足一次補滿至 <85% 自然停止；缺料進入籌料即刻停手；負值拋錯。"""
+    import pytest
+
+    with pytest.raises(ValueError, match="housing_max_new_per_review"):
+        _base_expansion_config(housing_max_new_per_review=-1)
+
+    def _run_once(*, timber_stock: int, bricks_stock: int) -> int:
+        ce = _base_expansion_config(
+            decision_interval_days=1,
+            housing_max_new_per_review=0,
+            housing_min_actual_occupancy_ratio=Fraction(75, 100),
+        )
+        cfg = _sim_cfg(
+            per_capita_poor={"rice": Fraction(1, 10)},
+            migration_speed=Fraction(0, 1),
+            upgrade_rate=Fraction(0, 1),
+        )
+        base_prices = {
+            "rice": Fraction(10, 1),
+            "timber": Fraction(20, 1),
+            "bricks": Fraction(14, 1),
+        }
+        model = FiveBandPriceModel(
+            {"rice": _profile(10), "timber": _profile(20), "bricks": _profile(14)}
+        )
+        ledger = Ledger(money_scale=MONEY_SCALE)
+        gov = AccountId(AccountType.GOV, "gov")
+        c_acct = AccountId(AccountType.CITY, "p_unlim")
+        ledger.register_account(gov, Money.zero(MONEY_SCALE))
+        ledger.register_account(c_acct, Money.from_whole(100000, MONEY_SCALE))
+        wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
+        wh = wh_reg.create_warehouse(WarehouseId(WarehouseOwnerType.CITY, "p_unlim", "p_unlim"))
+        wh.initialize_cold_start("rice", Quantity.from_whole(5000, QTY_SCALE), Money.from_whole(10, MONEY_SCALE))
+        wh.initialize_cold_start("timber", Quantity.from_whole(timber_stock, QTY_SCALE), Money.from_whole(20, MONEY_SCALE))
+        wh.initialize_cold_start("bricks", Quantity.from_whole(bricks_stock, QTY_SCALE), Money.from_whole(14, MONEY_SCALE))
+        city = SingleCitySimulation(
+            city_id="p_unlim",
+            config=cfg,
+            price_model=model,
+            tracked_goods=("rice", "timber", "bricks"),
+            specialty_goods=frozenset(),
+            initial_populations={ResidentClass.POOR: 200},
+            initial_satisfactions={ResidentClass.POOR: Fraction(80, 1)},
+            housing_buildings=(HousingBuildingSpec("h0", c_acct, beds=100, location_score=100),),
+            workshops=(),
+            ledger=ledger,
+            warehouse_registry=wh_reg,
+            city_account=c_acct,
+            gov_account=gov,
+            city_warehouse=wh,
+            housing_zone_quota=_quota(inner_cap=400, outer_cap=400, inner_used=100),
+            construction_rules=_construction_rules(ce),
+        )
+        engine = CityExpansionEngine(
+            config=ce,
+            base_prices=base_prices,
+            recipes_by_output={},
+            good_tiers={"rice": 1, "timber": 1, "bricks": 1},
+            stagger_seed=42,
+        )
+        world = _dummy_world(cities={"p_unlim": city}, ledger=ledger, engine=engine)
+        _advance_days(world, 1)
+        assert ledger.verify_conservation().imbalance.raw == 0
+        return engine.telemetry_snapshot().housing_started_total
+
+    # 200 人 / 100 床，料足一次立項 4 棟 (+160 床 -> 260 床，200/260 = 0.769 < 0.85) 即自然停止
+    assert _run_once(timber_stock=500, bricks_stock=500) == 4
+    # 建材不足（第 1 棟即進入 GATHERING_MATERIALS）-> 立刻停於 1 棟，絕不連開空殼
+    assert _run_once(timber_stock=2, bricks_stock=2) == 1
+
+
+

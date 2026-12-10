@@ -3978,3 +3978,138 @@ def test_fleet_telemetry_records_goods_bought_qty_raw_by_good_matching_total() -
     assert sum(snap.goods_bought_qty_raw_by_good.values()) == snap.goods_bought_qty_raw
     assert snap.goods_bought_qty_raw_by_good["grain"] == snap.goods_bought_qty_raw
     assert fl.cargo_hold.quantity_of("grain").raw == snap.goods_bought_qty_raw
+
+
+def test_leftover_eta_guard_blocks_expiring_normal_voyage_and_triggers_stop_loss() -> None:
+    """驗證高齡剩貨防呆：剩貨已持 12 天（距 14 天上限剩 2 天）時，拒走 3 天遠航並就地斬倉，或允許改走 1 天近航。"""
+    from silver_sim.fleet import Fleet
+    from silver_sim.sea_chart import SeaLane
+
+    def _run_case(*, include_near_port: bool) -> tuple[Fleet, TrampTraderAI]:
+        nodes: list[SeaNode] = [
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_far", SeaNodeType.PORT),
+        ]
+        lanes: list[SeaLane] = list(
+            SeaChart.bidirectional_lane("port_a", "port_far", Fraction(72, 1))
+        )
+        if include_near_port:
+            nodes.append(SeaNode("port_near", SeaNodeType.PORT))
+            lanes.extend(
+                SeaChart.bidirectional_lane("port_a", "port_near", Fraction(24, 1))
+            )
+        chart = SeaChart(nodes=tuple(nodes), lanes=tuple(lanes))
+        ledger = Ledger(money_scale=TEST_MONEY_SCALE, trader_allow_negative_buy=False)
+        gov = AccountId(AccountType.GOV, "gov")
+        trader = AccountId(AccountType.TRADER, "tr_eta")
+        ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+        ledger.register_account(trader, Money.from_whole(10000, TEST_MONEY_SCALE))
+
+        model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 1))})
+        cfg = _city_sim_config(
+            per_capita_poor={"grain": Fraction(1, 1)},
+            shortage_penalties_poor={"grain": Fraction(10, 1)},
+        )
+        cities = {
+            "port_a": _build_city(
+                city_id="port_a",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg,
+                price_model=model,
+                tracked_goods=("grain",),
+                specialty_goods=frozenset({"grain"}),
+                initial_stocks_whole={"grain": 600},
+                poor_pop=10,
+            ),
+            "port_far": _build_city(
+                city_id="port_far",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg,
+                price_model=model,
+                tracked_goods=("grain",),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 10},
+                poor_pop=10,
+            ),
+        }
+        if include_near_port:
+            cities["port_near"] = _build_city(
+                city_id="port_near",
+                ledger=ledger,
+                gov=gov,
+                sim_cfg=cfg,
+                price_model=model,
+                tracked_goods=("grain",),
+                specialty_goods=frozenset(),
+                initial_stocks_whole={"grain": 50},
+                poor_pop=10,
+            )
+
+        ship_spec = ShipTypeSpec(
+            ship_type_id="junk",
+            speed_cells_per_tick=Fraction(1, 1),
+            cargo_capacity=Fraction(100, 1),
+            crew_wage_per_day=Fraction(1, 1),
+        )
+        fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+        fl = fleets.create_fleet(
+            "f_eta",
+            owner_account=trader,
+            port_id="port_a",
+            ships=(Ship("s1", ship_spec),),
+            sea_chart=chart,
+            arrived_tick=0,
+            home_port_id="port_a",
+        )
+        # 裝入高價剩貨（均價 200 元 > 本地低價，確保靠港普通保本賣出不會賣掉），已持 12 天（loaded_tick=0）
+        fl.cargo_hold.deposit_with_total_cost(
+            "grain",
+            Quantity.from_whole(10, TEST_QTY_SCALE),
+            Money.from_whole(2000, TEST_MONEY_SCALE),
+            source_lot_age=CargoLotAge(hops_held=1, first_loaded_tick=0),
+        )
+        ai = TrampTraderAI(
+            config=TraderAIConfig(
+                min_dispatch_profit=Fraction(1, 1),
+                min_dispatch_roi=Fraction(1, 100),
+                idle_recheck_ticks=6,
+                hop_discount_step=Fraction(5, 100),
+                min_discount_floor_ratio=Fraction(50, 100),
+                max_cargo_hops=4,
+                max_cargo_hold_ticks=336,
+                include_port_stay_in_score=True,
+                compare_empty_reposition_against_local=True,
+            )
+        )
+        world = MultiCityWorld(
+            config=_world_config(),
+            sea_chart=chart,
+            ledger=ledger,
+            cities=cities,
+            fleet_registry=fleets,
+            trader_ai_handler=ai,
+        )
+        # 於 tick=288（剩貨已持有 12 天，距 14 天上限僅剩 48 tick）執行靠港決策
+        ai.handle_docked_trader_fleet(world, fl, port_id="port_a", current_tick=288)
+        assert ledger.verify_conservation().imbalance.raw == 0
+        return fl, ai
+
+    # 情境 A：僅有 3 天遠港 port_far（288+72=360 > 336）-> 拒帶高齡剩貨遠航，觸發本地 7A 斬倉清空後才載新貨啟航
+    fl_far_only, ai_far_only = _run_case(include_near_port=False)
+    assert ai_far_only.telemetry.stop_loss_local_liquidations == 1
+    assert fl_far_only.status is FleetStatus.SAILING
+    assert fl_far_only.voyage is not None
+    assert fl_far_only.voyage.route.destination_port_id == "port_far"
+    new_age = fl_far_only.cargo_hold.lot_age_of("grain")
+    assert new_age is not None
+    assert new_age.first_loaded_tick == 288
+
+    # 情境 B：另有 1 天近港 port_near（288+24=312 <= 336）-> 過濾 port_far、不需斬倉直接走短程 port_near
+    fl_with_near, ai_with_near = _run_case(include_near_port=True)
+    assert ai_with_near.telemetry.stop_loss_local_liquidations == 0
+    assert fl_with_near.status is FleetStatus.SAILING
+    assert fl_with_near.voyage is not None
+    assert fl_with_near.voyage.route.destination_port_id == "port_near"
+

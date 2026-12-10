@@ -93,7 +93,7 @@ def _inspect_zombie_fleets(
     current_tick: int,
     ticks_per_day: int,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """檢查船隊貨艙滯留異常：區分「停港真卡死／超時未脫手」與「已觸發 7A 強制轉港清倉尚在航程寬限內」。"""
+    """檢查船隊貨艙滯留異常：停港逾 15 天或超站零容忍判僵屍；在航未超站且在 10 天寬限內計為途清不判紅線。"""
     base_overdue_ticks = ai_cfg.max_cargo_hold_ticks + ticks_per_day
     reloc_overdue_ticks = (
         base_overdue_ticks + FORCED_LIQUIDATION_RELOCATION_GRACE_DAYS * ticks_per_day
@@ -131,7 +131,11 @@ def _inspect_zombie_fleets(
                 "age_days": round(age_ticks / float(ticks_per_day), RATIO_ROUND_DIGITS),
                 "is_forced_liquidation_relocation": is_forced_reloc,
             }
-            if not over_hops and is_forced_reloc and age_ticks < reloc_overdue_ticks:
+            if (
+                fl.status is FleetStatus.SAILING
+                and not over_hops
+                and age_ticks < reloc_overdue_ticks
+            ):
                 relocating_overdue_details.append(detail)
             else:
                 zombie_details.append(detail)

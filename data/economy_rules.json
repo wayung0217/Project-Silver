@@ -65,7 +65,7 @@
     "mothballed_poor_floor_weight": "0.25"
   },
   "trader_ai": {
-    "allow_negative_buy": true,
+    "allow_negative_buy": false,
     "min_dispatch_profit": "10",
     "min_dispatch_roi": "0.02",
     "idle_recheck_ticks": 6,
@@ -117,7 +117,7 @@
     "housing_occupancy_trigger_ratio": "0.85",
     "housing_min_actual_occupancy_ratio": "0.75",
     "housing_lookahead_days": 7,
-    "housing_max_new_per_review": 1,
+    "housing_max_new_per_review": 0,
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
@@ -147,8 +147,8 @@
       }
     },
     "workshop_capacity_band_step": "0.20",
-    "workshop_expansion_cooldown_days": 28,
-    "workshop_hot_expansion_cooldown_days": 14,
+    "workshop_expansion_cooldown_days": 0,
+    "workshop_hot_expansion_cooldown_days": 0,
     "existing_workshop_min_occupancy_ratio": "0.80",
     "signal_window_days": 14,
     "high_price_ratio_of_base": "1.05",
@@ -343,10 +343,10 @@
       "source": "docs/design/economy_v9.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、透支開關（L3B v4 診斷暫開 allow_negative_buy=true 觀測純運力）、停泊計分與到港淨消耗預估",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限（含剩貨到港超時防呆）、錯開種子、透支開關（L3B v5 切回實盤 allow_negative_buy=false）、停泊計分與到港淨消耗預估",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3B v4 修訂納入 economy_v9.md）"
+      "source": "docs/design/economy_v8.md §4.1, §7.3, F6（L3B v4/v5 修訂納入 economy_v9.md）"
     },
     "trader_ai.include_port_stay_in_score": {
       "purpose": "評估每小時預期淨利時是否將靠港裝卸停泊時間計入分母",
@@ -469,8 +469,8 @@
       "source": "docs/design/economy_v9.md §8.4"
     },
     "city_expansion.housing_max_new_per_review": {
-      "purpose": "單座城市每次週檢最多立項之標準住宅棟數上限（防止單週暴衝超蓋）",
-      "unit": "棟 / 次週檢",
+      "purpose": "單座城市每次週檢最多立項之標準住宅棟數上限（0 表示不設單週上限，L3B v5 診斷暫設 0 觀察不卡建築時之自然收斂）",
+      "unit": "棟 / 次週檢（>= 0，0 = 不限）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.4"
     },
@@ -541,14 +541,14 @@
       "source": "docs/design/economy_v9.md §8.6, §8.7"
     },
     "city_expansion.workshop_expansion_cooldown_days": {
-      "purpose": "一般緊缺狀況下，同城同貨上一座新工坊完工／復滿至 100% 後再蓋下一座須經之冷卻天數",
-      "unit": "天",
+      "purpose": "一般緊缺狀況下，同城同貨上一座新工坊完工／復滿至 100% 後再蓋下一座須經之冷卻天數（L3B v5 診斷暫設 0 觀察不卡建築時之節奏）",
+      "unit": "天（>= 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5, §8.7"
     },
     "city_expansion.workshop_hot_expansion_cooldown_days": {
-      "purpose": "滾燙急缺（本城亮 0/1 級且市價 >= 1.15×基價）下，為與對手搶市佔採行高頻小步接力之縮短冷卻天數",
-      "unit": "天",
+      "purpose": "滾燙急缺（本城亮 0/1 級且市價 >= 1.15×基價）下，為與對手搶市佔採行高頻小步接力之縮短冷卻天數（L3B v5 診斷暫設 0）",
+      "unit": "天（>= 0）",
       "status": "待定",
       "source": "docs/design/economy_v9.md §8.5"
     },
