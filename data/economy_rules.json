@@ -164,8 +164,8 @@
     },
     "staple_feeder_low_stock_days": "15",
     "home_staple_deficit_stock_days": "5",
-    "home_staple_recovery_stock_days": "7",
-    "home_staple_self_rescue_bonus": "1.15",
+    "home_staple_recovery_stock_days": "10",
+    "home_staple_self_rescue_bonus": "1.00",
     "staple_feeder_bonus_multiplier": "1.50",
     "max_triangle_loops_per_anchor": 30,
     "triangle_neighbor_pool_size": 8,
@@ -545,7 +545,7 @@
       "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
     },
     "trader_ai.fleet_expansion.cash_reserve_after_purchase": {
-      "purpose": "買船扣款後商會至少須保留之基礎現金安全墊（還會再疊加現有總船數乘以單船動態周轉金）",
+      "purpose": "買船扣款後商會至少須保留之基礎現金安全墊（啟用 require_retained_earnings_only 時實取 max(此基礎值, 商會開局初始現金) 作為基底，再疊加現有總船數乘以單船動態周轉金）",
       "unit": "元（十進位字串，>= 0）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
@@ -1151,19 +1151,19 @@
       "source": "docs/design/economy_v11.md §7.3"
     },
     "trader_advisor.home_staple_deficit_stock_days": {
-      "purpose": "歸屬母港之穩糧班輪（STAPLE_FEEDER_LOOP）判定近海民生商母港進入核心主食（動態取 staple_good_ids 中真實日耗最大者）結構性急缺自救模式的最大庫存天數進入門檻（須同時滿足該主食本地日產 < 真實日耗且返港段有效裝載正毛利；設 0 可停用全部母港自救，並與 home_staple_recovery_stock_days 構成進入／解除遲滯區間）",
+      "purpose": "僅近海民生商（regional_staple）之 STAPLE_FEEDER_LOOP 判定母港進入核心主食（動態取 staple_good_ids 中真實日耗最大者）結構性急缺自救模式的最大庫存天數進入門檻（須同時滿足該主食本地日產 < 真實日耗且返港段有效裝載正毛利；設 0 可停用全部母港自救，並與 home_staple_recovery_stock_days 構成進入／解除遲滯區間；非民生商不進入此自救）",
       "unit": "消耗天數（>= 0，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
     },
     "trader_advisor.home_staple_recovery_stock_days": {
-      "purpose": "已處於母港核心主食自救狀態之近海民生商（regional_staple）班輪解除自救遲滯區間（Schmitt Trigger）的庫存回復天數門檻（設 7 天落於 Band 1 偏緊中段，保有抗震盪緩衝同時確保補貨後正常退場；非民生商不啟用跨週鎖定，惟返港段毛利<=0或實載為0仍自動退場）",
+      "purpose": "已處於母港核心主食自救狀態之近海民生商（regional_staple）班輪解除自救遲滯區間（Schmitt Trigger）的庫存回復天數門檻（設 10 天對齊 Band 1→Band 2 平衡邊界，防小港被單趟小船灌穿後立即解除並來回震盪；返港段毛利<=0或實載為0仍自動退場）",
       "unit": "消耗天數（>= home_staple_deficit_stock_days，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
     },
     "trader_advisor.home_staple_self_rescue_bonus": {
-      "purpose": "非區域民生商（trunk_merchant／venture_arbitrageur）之 STAPLE_FEEDER_LOOP 槽位僅於母港核心主食正處於 BAND_0_CRITICAL 紅燈危機且返港段有效裝載該主食時套用之額外自救軟加成倍率（嚴格低於 1.20x 換線慣性且不作跨週鎖定，保護大港主力長線同時支援紅燈缺糧重選）",
+      "purpose": "保留予非區域民生商（trunk_merchant／venture_arbitrageur）之 STAPLE_FEEDER_LOOP 母港自救軟加成預留參數（現行設 1.00 且非民生商完全不進入 HOME_FEEDER 分支，使 8 家主幹商與 4 家冒險商 100% 維持零干擾常態商業決策）",
       "unit": "無因次倍率（>= 1，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"

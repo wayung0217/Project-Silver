@@ -4549,6 +4549,42 @@ def test_fleet_expansion_four_guardrails_and_post_expansion_reset() -> None:
     assert ai.review_fleet_expansions(world, day_index=300) == 1
     assert len(fleets.get_fleet("f_main_hi").ships) == 3
 
+    # 5b) 驗證開局本金 > 基礎儲備金（trader_burn=32,000 > 24,000）時，周轉金基底須錨定 max(24000, 32000)=32,000：
+    # trader_burn 目前現金 33,000；再賺 +3,500（總餘額 36,500；買船後剩 33,000 >= 32,000 初始本金且 >= 26,500 未錨定門檻），
+    # 因 33,000 < max(24,000, 32,000) + 2,500*1 = 34,500 仍須被攔截；再補賺 +1,500（買船後剩 34,500）於第 420 天才准加購第 2 艘
+    ledger.transfer(
+        330,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_burn,
+            amount=Money.from_whole(3500, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_burn_anchor_block",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_burn"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_burn"] = Fraction(57, 10)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=360) == 0
+    assert len(fleets.get_fleet("f_burn").ships) == 1
+
+    ledger.transfer(
+        390,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_burn,
+            amount=Money.from_whole(1500, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_burn_anchor_pass",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_burn"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_burn"] = Fraction(57, 10)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=420) == 1
+    assert len(fleets.get_fleet("f_burn").ships) == 2
+    assert ledger.balance_of(trader_burn) == Money.from_whole(34500, TEST_MONEY_SCALE)
+
     # 6) 驗證 7A 現地斬倉在班輪 vs 機動船隊的遙測精確拆解
     fl_hi = fleets.get_fleet("f_main_hi")
     fl_lo = fleets.get_fleet("f_main_low")

@@ -4320,8 +4320,8 @@ class TrampTraderAI:
         if remaining_raw < 0:
             return False
 
+        initial_balance = world.ledger.initial_balance_of(fleet.owner_account)
         if exp_cfg.require_retained_earnings_only:
-            initial_balance = world.ledger.initial_balance_of(fleet.owner_account)
             if remaining_raw < initial_balance.raw:
                 return False
 
@@ -4334,8 +4334,14 @@ class TrampTraderAI:
             for owner_fl in world.fleet_registry.list_fleets()
             if owner_fl.owner_account == fleet.owner_account
         )
+        initial_balance_frac = Fraction(initial_balance.raw, money_scale)
+        reserve_base_frac = (
+            max(exp_cfg.cash_reserve_after_purchase, initial_balance_frac)
+            if exp_cfg.require_retained_earnings_only
+            else exp_cfg.cash_reserve_after_purchase
+        )
         required_reserve_frac = (
-            exp_cfg.cash_reserve_after_purchase
+            reserve_base_frac
             + exp_cfg.working_capital_per_existing_ship
             * Fraction(owner_total_ships, 1)
         )

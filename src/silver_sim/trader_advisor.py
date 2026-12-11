@@ -89,8 +89,8 @@ class TraderAdvisorConfig:
     )
     staple_feeder_low_stock_days: Fraction = Fraction(15, 1)
     home_staple_deficit_stock_days: Fraction = Fraction(5, 1)
-    home_staple_recovery_stock_days: Fraction = Fraction(7, 1)
-    home_staple_self_rescue_bonus: Fraction = Fraction(23, 20)
+    home_staple_recovery_stock_days: Fraction = Fraction(10, 1)
+    home_staple_self_rescue_bonus: Fraction = Fraction(1, 1)
     staple_feeder_bonus_multiplier: Fraction = Fraction(3, 2)
     max_triangle_loops_per_anchor: int = 30
     triangle_neighbor_pool_size: int = 8
@@ -927,8 +927,14 @@ def _compute_deficient_home_staples(
     ]
     | None = None,
 ) -> dict[str, float]:
-    """判斷歸屬母港之核心主食是否處於結構性缺口（民生商 5 天進／7 天出遲滯；非民生商僅 BAND_0_CRITICAL 不鎖定）。"""
-    if anchor_intel is None or threshold_days_f <= 0.0 or not staple_good_ids:
+    """判斷歸屬母港之核心主食是否處於結構性缺口（僅限近海民生商 5 天進／10 天出遲滯，非民生商不介入）。"""
+    del band_bounds_cache
+    if (
+        archetype is not MerchantArchetype.REGIONAL_STAPLE
+        or anchor_intel is None
+        or threshold_days_f <= 0.0
+        or not staple_good_ids
+    ):
         return {}
     primary = _primary_staple_for_anchor(anchor_intel, staple_good_ids=staple_good_ids)
     if primary is None:
@@ -945,36 +951,13 @@ def _compute_deficient_home_staples(
     stock_f = anchor_intel.stock_float(primary_gid)
     cons_ref_f = anchor_intel.consumption_float(primary_gid)
     stock_days_f = (stock_f / cons_ref_f) if cons_ref_f > 0.0 else 0.0
-
-    if archetype is MerchantArchetype.REGIONAL_STAPLE:
-        eff_recovery_f = (
-            max(threshold_days_f, recovery_threshold_days_f)
-            if recovery_threshold_days_f is not None
-            else threshold_days_f
-        )
-        limit_f = eff_recovery_f if primary_gid in continuing_rescue_goods else threshold_days_f
-        return {primary_gid: stock_days_f} if stock_days_f < limit_f else {}
-
-    is_spec = anchor_intel.is_specialty(primary_gid)
-    if isinstance(anchor_intel.price_model, FiveBandPriceModel):
-        _, anchor_band = _eval_five_band_float(
-            anchor_intel.price_model,
-            primary_gid,
-            stock_f,
-            cons_ref_f,
-            is_specialty=is_spec,
-            band_bounds_cache=band_bounds_cache,
-        )
-    else:
-        anchor_band = anchor_intel.price_model.band_at(
-            primary_gid,
-            anchor_intel.stock_of(primary_gid),
-            anchor_intel.consumption_of(primary_gid),
-            is_specialty=is_spec,
-        )
-    if anchor_band is PriceBand.BAND_0_CRITICAL:
-        return {primary_gid: stock_days_f}
-    return {}
+    eff_recovery_f = (
+        max(threshold_days_f, recovery_threshold_days_f)
+        if recovery_threshold_days_f is not None
+        else threshold_days_f
+    )
+    limit_f = eff_recovery_f if primary_gid in continuing_rescue_goods else threshold_days_f
+    return {primary_gid: stock_days_f} if stock_days_f < limit_f else {}
 
 
 def _packed_goods_for_return_leg(
@@ -1087,10 +1070,14 @@ def _evaluate_feeder_loop_priority(
     ]
     | None = None,
 ) -> tuple[int, int, str, tuple[str, ...]]:
-    """計算班輪對稱與流派分層優先級（情況 A 民生商硬優先自救／主幹冒險商軟加成；情況 B 對外穩糧）。"""
+    """計算班輪對稱與流派分層優先級（僅限近海民生商執行母港核心主食自救，其餘流派一律維持正常對外／商業排程）。"""
     if role is not MandateRole.STAPLE_FEEDER_LOOP:
         return (0, base_score, base_reason, ())
-    if is_home_bound and deficient_home_staples:
+    if (
+        archetype is MerchantArchetype.REGIONAL_STAPLE
+        and is_home_bound
+        and deficient_home_staples
+    ):
         return_orig, home_fed = _home_fed_staple_goods(
             loop_ports,
             anchor=anchor,
@@ -1110,30 +1097,16 @@ def _evaluate_feeder_loop_priority(
                         round(eff_score * float(config.staple_feeder_bonus_multiplier))
                     ),
                 )
-            if archetype is MerchantArchetype.REGIONAL_STAPLE:
-                tier = (
-                    3
-                    if (
-                        most_urgent_home_staple is not None
-                        and most_urgent_home_staple in home_fed
-                    )
-                    else 2
+            tier = (
+                3
+                if (
+                    most_urgent_home_staple is not None
+                    and most_urgent_home_staple in home_fed
                 )
-                home_rescue_goods = fed_sorted
-            else:
-                tier = 1
-                if config.enable_staple_feeder_bonus:
-                    eff_score = max(
-                        1,
-                        int(
-                            round(
-                                eff_score * float(config.home_staple_self_rescue_bonus)
-                            )
-                        ),
-                    )
-                home_rescue_goods = ()
+                else 2
+            )
             eff_reason = f"HOME_FEEDER:{'+'.join(fed_sorted)}@{return_orig}->{anchor}"
-            return (tier, eff_score, eff_reason, home_rescue_goods)
+            return (tier, eff_score, eff_reason, fed_sorted)
     tier = 1 if is_external_feeder else 0
     return (tier, base_score, base_reason, ())
 
@@ -1329,7 +1302,11 @@ def assign_guild_mandates(
 
         deficient_home_staples: Mapping[str, float] = {}
         most_urgent_home_staple: str | None = None
-        if is_home_bound and role is MandateRole.STAPLE_FEEDER_LOOP:
+        if (
+            archetype is MerchantArchetype.REGIONAL_STAPLE
+            and is_home_bound
+            and role is MandateRole.STAPLE_FEEDER_LOOP
+        ):
             prev_m = (
                 existing_mandates.get(fl.fleet_id)
                 if existing_mandates is not None
