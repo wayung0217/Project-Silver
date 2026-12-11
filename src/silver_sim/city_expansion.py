@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrder
 from silver_sim.construction import ConstructionKind, HousingZoneRing
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import AccountType
@@ -117,12 +116,6 @@ class CityExpansionConfig:
     city_wallet_safety_reserve: Fraction = Fraction(0)
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
-    enable_necessity_relief_buy_orders: bool = False
-    necessity_relief_trigger_stock_days: Fraction = Fraction(5, 1)
-    necessity_relief_target_stock_days: Fraction = Fraction(10, 1)
-    necessity_relief_buy_order_premium_multiplier: Fraction = Fraction(115, 100)
-    necessity_relief_buy_order_market_premium_multiplier: Fraction = Fraction(105, 100)
-    necessity_relief_buy_order_priority_rank: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -261,31 +254,6 @@ class CityExpansionConfig:
             raise ValueError("min_external_consumer_ports must be >= 1")
         if self.min_external_producer_ports < 1:
             raise ValueError("min_external_producer_ports must be >= 1")
-        if not isinstance(self.enable_necessity_relief_buy_orders, bool):
-            raise TypeError("enable_necessity_relief_buy_orders must be bool")
-        if self.necessity_relief_trigger_stock_days <= 0:
-            raise ValueError("necessity_relief_trigger_stock_days must be > 0")
-        if (
-            self.necessity_relief_target_stock_days
-            <= self.necessity_relief_trigger_stock_days
-        ):
-            raise ValueError(
-                "necessity_relief_target_stock_days must be > necessity_relief_trigger_stock_days"
-            )
-        if self.necessity_relief_buy_order_premium_multiplier <= 0:
-            raise ValueError(
-                "necessity_relief_buy_order_premium_multiplier must be > 0"
-            )
-        if self.necessity_relief_buy_order_market_premium_multiplier < 0:
-            raise ValueError(
-                "necessity_relief_buy_order_market_premium_multiplier must be >= 0"
-            )
-        if (
-            isinstance(self.necessity_relief_buy_order_priority_rank, bool)
-            or not isinstance(self.necessity_relief_buy_order_priority_rank, int)
-            or self.necessity_relief_buy_order_priority_rank < 0
-        ):
-            raise ValueError("necessity_relief_buy_order_priority_rank must be >= 0")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -391,12 +359,6 @@ class CityExpansionTelemetry:
     by_city: dict[str, CityD1Summary]
     workshop_stopped_zero_total: int = 0
     d1_elapsed_seconds_total: float = 0.0
-    relief_orders_created_total: int = 0
-    relief_orders_topped_up_total: int = 0
-    relief_orders_canceled_total: int = 0
-    relief_orders_active_days_total: int = 0
-    relief_orders_created_by_city: dict[str, int] = field(default_factory=dict)
-    relief_orders_active_days_by_city: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -510,7 +472,6 @@ class CityExpansionEngine:
         good_tiers: Mapping[str, int],
         stagger_seed: int,
         intel_provider: MarketIntelProvider | None = None,
-        poor_necessity_goods: frozenset[str] = frozenset(),
     ) -> None:
         self._config = config
         self._advisor_cfg = config.to_merchant_advisor_config()
@@ -523,7 +484,6 @@ class CityExpansionEngine:
             if intel_provider is not None
             else RealtimeMarketIntelProvider()
         )
-        self._poor_necessity_goods: frozenset[str] = frozenset(poor_necessity_goods)
 
         self._phases_initialized = False
         self._city_phases: dict[str, int] = {}
@@ -535,12 +495,6 @@ class CityExpansionEngine:
         self._stats_by_city: dict[str, _MutableCityD1Stats] = {}
         self._events: list[CityExpansionEvent] = []
         self._d1_elapsed_seconds_total: float = 0.0
-        self._relief_orders_created_total: int = 0
-        self._relief_orders_topped_up_total: int = 0
-        self._relief_orders_canceled_total: int = 0
-        self._relief_orders_active_days_total: int = 0
-        self._relief_orders_created_by_city: dict[str, int] = {}
-        self._relief_orders_active_days_by_city: dict[str, int] = {}
 
     @property
     def config(self) -> CityExpansionConfig:
@@ -656,16 +610,6 @@ class CityExpansionEngine:
             construction_cash_cost_raw=cash_raw,
             by_city=by_city,
             d1_elapsed_seconds_total=self._d1_elapsed_seconds_total,
-            relief_orders_created_total=self._relief_orders_created_total,
-            relief_orders_topped_up_total=self._relief_orders_topped_up_total,
-            relief_orders_canceled_total=self._relief_orders_canceled_total,
-            relief_orders_active_days_total=self._relief_orders_active_days_total,
-            relief_orders_created_by_city=dict(
-                sorted(self._relief_orders_created_by_city.items())
-            ),
-            relief_orders_active_days_by_city=dict(
-                sorted(self._relief_orders_active_days_by_city.items())
-            ),
         )
 
     def _group_last_up_day(
@@ -1753,123 +1697,3 @@ class CityExpansionEngine:
                 )
         finally:
             self._d1_elapsed_seconds_total += time.perf_counter() - t_start
-
-    def on_daily_post_step10(
-        self,
-        world: MultiCityWorld,
-        *,
-        day_index: int,
-    ) -> None:
-        """步驟 10 後依真實日消耗與城庫餘額更新城市貧民必需品救援收購單（RELIEF）。"""
-        if (
-            not self._config.enabled
-            or not self._config.enable_necessity_relief_buy_orders
-            or not self._poor_necessity_goods
-        ):
-            return
-
-        trigger_days = self._config.necessity_relief_trigger_stock_days
-        target_days = self._config.necessity_relief_target_stock_days
-        base_mult = self._config.necessity_relief_buy_order_premium_multiplier
-        mkt_mult = self._config.necessity_relief_buy_order_market_premium_multiplier
-        dyn_mult = mkt_mult if mkt_mult > 0 else None
-        priority_rank = self._config.necessity_relief_buy_order_priority_rank
-
-        for cid in world.list_city_ids():
-            city = world.get_city(cid)
-            book = city.buy_order_book
-            qty_scale = city.city_warehouse.qty_scale
-
-            if self._config.city_wallet_gate_enabled:
-                reserve_money = Money.from_fraction(
-                    self._config.city_wallet_safety_reserve,
-                    city.ledger.money_scale,
-                    rounding=MoneyRounding.CITY_RECEIVES,
-                )
-                wallet_ok = city.ledger.balance_of(city.city_account) > reserve_money
-            else:
-                wallet_ok = True
-
-            existing_by_good: dict[str, list[PortBuyOrder]] = {}
-            for order in book.list_active_orders():
-                if (
-                    order.purpose is BuyOrderPurpose.RELIEF
-                    and order.owner_account == city.city_account
-                ):
-                    existing_by_good.setdefault(order.good_id, []).append(order)
-
-            local_prod_map = city.active_daily_production_by_good
-            candidate_goods = sorted(
-                self._poor_necessity_goods | set(existing_by_good.keys())
-            )
-            for gid in candidate_goods:
-                existing_list = existing_by_good.get(gid, [])
-                true_daily = city.market.daily_consumption.consumption_of(gid)
-                local_prod = local_prod_map.get(gid, Fraction(0))
-                base_price = self._base_prices.get(gid)
-                eligible = (
-                    gid in self._poor_necessity_goods
-                    and base_price is not None
-                    and wallet_ok
-                    and true_daily > 0
-                    and local_prod < true_daily
-                )
-                if not eligible:
-                    for stale in existing_list:
-                        book.cancel_order(stale.order_id)
-                        self._relief_orders_canceled_total += 1
-                    continue
-
-                assert base_price is not None
-                stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
-                stock_days = stock_frac / true_daily
-                deficit_frac = target_days * true_daily - stock_frac
-                if stock_days >= target_days or deficit_frac <= 0:
-                    for stale in existing_list:
-                        book.cancel_order(stale.order_id)
-                        self._relief_orders_canceled_total += 1
-                    continue
-
-                desired_qty = Quantity.from_fraction_ceil(deficit_frac, qty_scale)
-                if stock_days < trigger_days:
-                    if not existing_list:
-                        book.create_order(
-                            owner_account=city.city_account,
-                            purpose=BuyOrderPurpose.RELIEF,
-                            target_id=f"relief:{cid}:{gid}",
-                            good_id=gid,
-                            quantity=desired_qty,
-                            max_unit_price=base_price * base_mult,
-                            priority_rank=priority_rank,
-                            created_day=day_index,
-                            destination_warehouse_id=city.city_warehouse.warehouse_id,
-                            market_premium_multiplier=dyn_mult,
-                        )
-                        self._relief_orders_created_total += 1
-                        self._relief_orders_created_by_city[cid] = (
-                            self._relief_orders_created_by_city.get(cid, 0) + 1
-                        )
-                    else:
-                        for dup in existing_list[1:]:
-                            book.cancel_order(dup.order_id)
-                            self._relief_orders_canceled_total += 1
-                        primary = existing_list[0]
-                        if desired_qty.raw != primary.remaining_qty.raw:
-                            book.update_order_remaining_qty(primary.order_id, desired_qty)
-                            if desired_qty.raw > primary.remaining_qty.raw:
-                                self._relief_orders_topped_up_total += 1
-                    self._relief_orders_active_days_total += 1
-                    self._relief_orders_active_days_by_city[cid] = (
-                        self._relief_orders_active_days_by_city.get(cid, 0) + 1
-                    )
-                elif existing_list:
-                    for dup in existing_list[1:]:
-                        book.cancel_order(dup.order_id)
-                        self._relief_orders_canceled_total += 1
-                    primary = existing_list[0]
-                    if primary.remaining_qty.raw > desired_qty.raw:
-                        book.update_order_remaining_qty(primary.order_id, desired_qty)
-                    self._relief_orders_active_days_total += 1
-                    self._relief_orders_active_days_by_city[cid] = (
-                        self._relief_orders_active_days_by_city.get(cid, 0) + 1
-                    )

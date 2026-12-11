@@ -98,13 +98,6 @@
     "enable_home_port_preventive_restock": true,
     "preventive_restock_low_stock_days": "15",
     "preventive_restock_priority_multiplier": "1.5",
-    "enable_differentiated_risk_discount": false,
-    "risk_time_horizon_days": 30,
-    "risk_time_min_ratio": "0.75",
-    "risk_depth_start_days": "2",
-    "risk_depth_full_days": "12",
-    "risk_depth_min_ratio": "0.70",
-    "risk_combined_min_ratio": "0.55",
     "fleet_expansion": {
       "enabled": false,
       "review_interval_days": 30,
@@ -220,13 +213,7 @@
     "reopen_min_input_buffer_days": "2",
     "reopen_local_max_stock_days": "15",
     "reopen_export_max_stock_days": "22",
-    "ping_pong_window_days": 60,
-    "enable_necessity_relief_buy_orders": true,
-    "necessity_relief_trigger_stock_days": "5",
-    "necessity_relief_target_stock_days": "10",
-    "necessity_relief_buy_order_premium_multiplier": "1.15",
-    "necessity_relief_buy_order_market_premium_multiplier": "1.05",
-    "necessity_relief_buy_order_priority_rank": 0
+    "ping_pong_window_days": 60
   },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
@@ -859,48 +846,6 @@
       "status": "待定",
       "source": "docs/design/economy_v10.md §7.3"
     },
-    "trader_ai.enable_differentiated_risk_discount": {
-      "purpose": "L4A 第二步開關：是否依「情報年齡＋航程」與「單船貨量 ÷ 目的港參考日消耗」對逐貨預期淨賣價與進貨規劃套用差異化風險折減（嚴守單船自家視角）",
-      "unit": "布林開關",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_time_horizon_days": {
-      "purpose": "第二步時間風險折減之完整線性遞減時間視窗（情報年齡天數＋有效航程天數達到此上限時降至保底倍率）",
-      "unit": "天（>= 1）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_time_min_ratio": {
-      "purpose": "第二步時間風險折減之保底倍率（當不確定天數達視窗上限或面對未知港探索估值時套用）",
-      "unit": "比例（(0, 1]）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_depth_start_days": {
-      "purpose": "第二步貨量深度風險折減之免折減安全門檻（累計待賣貨量佔目的港定價參考日消耗在此天數內不打折）",
-      "unit": "天（>= 0）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_depth_full_days": {
-      "purpose": "第二步貨量深度風險折減達至深度保底之天數上限（高於起折門檻至本上限間線性遞減）",
-      "unit": "天（> risk_depth_start_days）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_depth_min_ratio": {
-      "purpose": "第二步貨量深度風險折減之單項保底倍率（含目的港日消耗為 0 或負值時之保底）",
-      "unit": "比例（(0, 1]）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
-    "trader_ai.risk_combined_min_ratio": {
-      "purpose": "第二步複合風險折減（時間折減 × 貨量深度折減）之總複合保底倍率（須同時不超過兩項單項保底）",
-      "unit": "比例（(0, 1]）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §7.3"
-    },
     "broker_intel.enabled": {
       "purpose": "F2 牙行延遲情報系統總開關（false 時退回全圖即時行情 RealtimeMarketIntelProvider）",
       "unit": "布林開關",
@@ -954,42 +899,6 @@
       "unit": "城市數（>= 1）",
       "status": "待定",
       "source": "docs/design/economy_v10.md §8.5"
-    },
-    "city_expansion.enable_necessity_relief_buy_orders": {
-      "purpose": "L4A 第三步城市貧民必需品牙行限定救援收購單（RELIEF）總開關（只看本港消耗與倉存，絕不進入全圖廣播）",
-      "unit": "布林開關",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
-    },
-    "city_expansion.necessity_relief_trigger_stock_days": {
-      "purpose": "日終步驟 10 後本城無自產／產不足耗貧民必需品庫存低於此天數且城庫達標時，觸發或補足 RELIEF 收購單",
-      "unit": "天（> 0）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
-    },
-    "city_expansion.necessity_relief_target_stock_days": {
-      "purpose": "觸發或補足 RELIEF 收購單時之補滿目標庫存天數，且庫存回升達此天數時自動撤單（5～10 天構成遲滯緩衝區）",
-      "unit": "天（> necessity_relief_trigger_stock_days）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
-    },
-    "city_expansion.necessity_relief_buy_order_premium_multiplier": {
-      "purpose": "城市貧民必需品 RELIEF 收購單之保底基準價倍率（max_unit_price = 基準價 × 此倍率）",
-      "unit": "倍率（> 0）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
-    },
-    "city_expansion.necessity_relief_buy_order_market_premium_multiplier": {
-      "purpose": "城市貧民必需品 RELIEF 收購單之即時市價隨行溢價倍率（max(保底價, 即時市價 × 此倍率) 並受天花板價封頂）",
-      "unit": "倍率（>= 0）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
-    },
-    "city_expansion.necessity_relief_buy_order_priority_rank": {
-      "purpose": "城市貧民必需品 RELIEF 收購單在同一港口帳本中之優先序（高價仍優先，同價時依此欄序集中填滿）",
-      "unit": "排序順位（>= 0 整數）",
-      "status": "待定",
-      "source": "docs/design/economy_v10.md §8.1"
     }
   }
 }

@@ -254,12 +254,6 @@ class CityExpansionRulesData:
     city_wallet_safety_reserve: Fraction = Fraction(0)
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
-    enable_necessity_relief_buy_orders: bool = False
-    necessity_relief_trigger_stock_days: Fraction = Fraction(5, 1)
-    necessity_relief_target_stock_days: Fraction = Fraction(10, 1)
-    necessity_relief_buy_order_premium_multiplier: Fraction = Fraction(115, 100)
-    necessity_relief_buy_order_market_premium_multiplier: Fraction = Fraction(105, 100)
-    necessity_relief_buy_order_priority_rank: int = 0
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -328,18 +322,6 @@ class CityExpansionRulesData:
             ping_pong_window_days=self.ping_pong_window_days,
             min_external_consumer_ports=self.min_external_consumer_ports,
             min_external_producer_ports=self.min_external_producer_ports,
-            enable_necessity_relief_buy_orders=self.enable_necessity_relief_buy_orders,
-            necessity_relief_trigger_stock_days=self.necessity_relief_trigger_stock_days,
-            necessity_relief_target_stock_days=self.necessity_relief_target_stock_days,
-            necessity_relief_buy_order_premium_multiplier=(
-                self.necessity_relief_buy_order_premium_multiplier
-            ),
-            necessity_relief_buy_order_market_premium_multiplier=(
-                self.necessity_relief_buy_order_market_premium_multiplier
-            ),
-            necessity_relief_buy_order_priority_rank=(
-                self.necessity_relief_buy_order_priority_rank
-            ),
         )
 
     def to_construction_rules_config(self) -> ConstructionRulesConfig:
@@ -483,13 +465,6 @@ class EconomyRulesData:
     trader_enable_home_port_preventive_restock: bool = False
     trader_preventive_restock_low_stock_days: Fraction = Fraction(15)
     trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
-    trader_enable_differentiated_risk_discount: bool = False
-    trader_risk_time_horizon_days: int = 30
-    trader_risk_time_min_ratio: Fraction = Fraction(75, 100)
-    trader_risk_depth_start_days: Fraction = Fraction(2, 1)
-    trader_risk_depth_full_days: Fraction = Fraction(12, 1)
-    trader_risk_depth_min_ratio: Fraction = Fraction(70, 100)
-    trader_risk_combined_min_ratio: Fraction = Fraction(55, 100)
     broker_intel: BrokerIntelRulesData | None = None
 
 
@@ -1067,30 +1042,6 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("min_external_producer_ports", 1),
             field_name="city_expansion.min_external_producer_ports",
         ),
-        enable_necessity_relief_buy_orders=parse_strict_bool(
-            raw_ce.get("enable_necessity_relief_buy_orders", False),
-            field_name="city_expansion.enable_necessity_relief_buy_orders",
-        ),
-        necessity_relief_trigger_stock_days=parse_exact_fraction(
-            raw_ce.get("necessity_relief_trigger_stock_days", "5"),
-            field_name="city_expansion.necessity_relief_trigger_stock_days",
-        ),
-        necessity_relief_target_stock_days=parse_exact_fraction(
-            raw_ce.get("necessity_relief_target_stock_days", "10"),
-            field_name="city_expansion.necessity_relief_target_stock_days",
-        ),
-        necessity_relief_buy_order_premium_multiplier=parse_exact_fraction(
-            raw_ce.get("necessity_relief_buy_order_premium_multiplier", "1.15"),
-            field_name="city_expansion.necessity_relief_buy_order_premium_multiplier",
-        ),
-        necessity_relief_buy_order_market_premium_multiplier=parse_exact_fraction(
-            raw_ce.get("necessity_relief_buy_order_market_premium_multiplier", "1.05"),
-            field_name="city_expansion.necessity_relief_buy_order_market_premium_multiplier",
-        ),
-        necessity_relief_buy_order_priority_rank=parse_strict_int(
-            raw_ce.get("necessity_relief_buy_order_priority_rank", 0),
-            field_name="city_expansion.necessity_relief_buy_order_priority_rank",
-        ),
     )
 
     return EconomyRulesData(
@@ -1343,34 +1294,6 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         trader_preventive_restock_priority_multiplier=parse_exact_fraction(
             trader.get("preventive_restock_priority_multiplier", "1.5"),
             field_name="trader_ai.preventive_restock_priority_multiplier",
-        ),
-        trader_enable_differentiated_risk_discount=parse_strict_bool(
-            trader.get("enable_differentiated_risk_discount", False),
-            field_name="trader_ai.enable_differentiated_risk_discount",
-        ),
-        trader_risk_time_horizon_days=parse_strict_int(
-            trader.get("risk_time_horizon_days", 30),
-            field_name="trader_ai.risk_time_horizon_days",
-        ),
-        trader_risk_time_min_ratio=parse_exact_fraction(
-            trader.get("risk_time_min_ratio", "0.75"),
-            field_name="trader_ai.risk_time_min_ratio",
-        ),
-        trader_risk_depth_start_days=parse_exact_fraction(
-            trader.get("risk_depth_start_days", "2"),
-            field_name="trader_ai.risk_depth_start_days",
-        ),
-        trader_risk_depth_full_days=parse_exact_fraction(
-            trader.get("risk_depth_full_days", "12"),
-            field_name="trader_ai.risk_depth_full_days",
-        ),
-        trader_risk_depth_min_ratio=parse_exact_fraction(
-            trader.get("risk_depth_min_ratio", "0.70"),
-            field_name="trader_ai.risk_depth_min_ratio",
-        ),
-        trader_risk_combined_min_ratio=parse_exact_fraction(
-            trader.get("risk_combined_min_ratio", "0.55"),
-            field_name="trader_ai.risk_combined_min_ratio",
         ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
     )
@@ -2138,22 +2061,6 @@ def _validate_rules(
         add_issue("rules.trader_preventive_restock_low_stock_days 須 >= 0")
     if rules.trader_preventive_restock_priority_multiplier < 1:
         add_issue("rules.trader_preventive_restock_priority_multiplier 須 >= 1")
-    if rules.trader_risk_time_horizon_days < 1:
-        add_issue("rules.trader_risk_time_horizon_days 須 >= 1")
-    if not (0 < rules.trader_risk_time_min_ratio <= 1):
-        add_issue("rules.trader_risk_time_min_ratio 須介於 (0, 1]")
-    if rules.trader_risk_depth_start_days < 0:
-        add_issue("rules.trader_risk_depth_start_days 須 >= 0")
-    if rules.trader_risk_depth_full_days <= rules.trader_risk_depth_start_days:
-        add_issue("rules.trader_risk_depth_full_days 須 > trader_risk_depth_start_days")
-    if not (0 < rules.trader_risk_depth_min_ratio <= 1):
-        add_issue("rules.trader_risk_depth_min_ratio 須介於 (0, 1]")
-    if not (0 < rules.trader_risk_combined_min_ratio <= 1):
-        add_issue("rules.trader_risk_combined_min_ratio 須介於 (0, 1]")
-    if rules.trader_risk_combined_min_ratio > rules.trader_risk_time_min_ratio:
-        add_issue("rules.trader_risk_combined_min_ratio 須 <= trader_risk_time_min_ratio")
-    if rules.trader_risk_combined_min_ratio > rules.trader_risk_depth_min_ratio:
-        add_issue("rules.trader_risk_combined_min_ratio 須 <= trader_risk_depth_min_ratio")
     if rules.broker_intel is not None:
         bi = rules.broker_intel
         if bi.reversion_horizon_days < 1:
@@ -2216,25 +2123,6 @@ def _validate_rules(
         add_issue("rules.city_expansion.initial_city_cash 須 >= 0")
     if ce.city_wallet_safety_reserve < 0:
         add_issue("rules.city_expansion.city_wallet_safety_reserve 須 >= 0")
-    if ce.necessity_relief_trigger_stock_days <= 0:
-        add_issue("rules.city_expansion.necessity_relief_trigger_stock_days 須 > 0")
-    if ce.necessity_relief_target_stock_days <= ce.necessity_relief_trigger_stock_days:
-        add_issue(
-            "rules.city_expansion.necessity_relief_target_stock_days 須 > necessity_relief_trigger_stock_days"
-        )
-    if ce.necessity_relief_buy_order_premium_multiplier <= 0:
-        add_issue(
-            "rules.city_expansion.necessity_relief_buy_order_premium_multiplier 須 > 0"
-        )
-    if ce.necessity_relief_buy_order_market_premium_multiplier < 0:
-        add_issue(
-            "rules.city_expansion.necessity_relief_buy_order_market_premium_multiplier 須 >= 0"
-        )
-    if (
-        isinstance(ce.necessity_relief_buy_order_priority_rank, bool)
-        or ce.necessity_relief_buy_order_priority_rank < 0
-    ):
-        add_issue("rules.city_expansion.necessity_relief_buy_order_priority_rank 須 >= 0")
 
     fe = rules.trader_fleet_expansion
     if fe is not None:
@@ -3326,13 +3214,6 @@ def build_world_from_data(
             rules.trader_preventive_restock_priority_multiplier
         ),
         preventive_restock_good_ids=poor_necessities,
-        enable_differentiated_risk_discount=rules.trader_enable_differentiated_risk_discount,
-        risk_time_horizon_days=rules.trader_risk_time_horizon_days,
-        risk_time_min_ratio=rules.trader_risk_time_min_ratio,
-        risk_depth_start_days=rules.trader_risk_depth_start_days,
-        risk_depth_full_days=rules.trader_risk_depth_full_days,
-        risk_depth_min_ratio=rules.trader_risk_depth_min_ratio,
-        risk_combined_min_ratio=rules.trader_risk_combined_min_ratio,
     )
 
     use_broker_intel = (
@@ -3365,7 +3246,6 @@ def build_world_from_data(
         good_tiers=good_tiers,
         intel_provider=intel_provider,
         stagger_seed=effective_seed,
-        poor_necessity_goods=poor_necessities,
     )
     city_expansion_engine.initialize_phases(tuple(sorted(city_sims.keys())))
 

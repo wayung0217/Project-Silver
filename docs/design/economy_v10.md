@@ -293,25 +293,21 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
      - **快照欄位擴充**：每筆 `CityMarketIntel` 快照除了 `observed_tick`、稅率、特產列表、各貨庫存、定價參考日消耗量、真實日消耗量與現地在職產出外，另新增 **`total_population`** 與 **`active_workshop_counts_by_good`** 供未來擴充與顧問判讀。
   2. **連續均值回歸與未知港保底（不硬刪冷港）**：
      - 取消「超過 28／30 天即整城刪除」之舊設計，改對散商觀測外港市場庫存實施**連續均值回歸**：若外港快照年齡為 `age_days > 0`，且該貨存在正參考消耗率，先換算觀測可支撐天數 `obs_days = 觀測庫存 / 參考日消耗`，再於 `reversion_horizon_days`（佔位 `30` 天）內線性回歸向該貨結構常態天數（若快照當時現地日產出 `> 0` 則為 `stale_specialty_target_days = 28` 天，否則為 `stale_non_specialty_target_days = 15` 天〔對齊非產地 Band 2 中點〕；滿 `30` 天後平穩維持常態天數，不再繼續惡化或跌落）；若外港從無快照，以 `unknown_port_fallback_daily_demand`（佔位 `1`）與結構常態天數推算探索基價（並僅對「航程天數」扣減預估在途淨消耗，不重覆扣減已過期 `age_days`）。
-  3. **建造急單維持全球即時廣播 vs 救援收購單僅限牙行流轉**：與未來世界海圖 UI「港口旁常駐顯示急單圖示」公平同規，**公共工程／建築急單（`CONSTRUCTION`）**之剩餘需求量與即時有效收購單價一律對散商與玩家全球即時可見；**城市貧民必需品救援收購單（`RELIEF`）**則**絕不進入全圖廣播**，僅隨本港快照存於各港牙行與船隊郵袋（靠港或經由牙行交換取得該港快照的商隊方能看見，不對未知港補充、亦嚴禁跨船預扣），靠港當下無縫走同一套市場雙價自動撮合與 7A 剩貨機制。
+  3. **`PortBuyOrder` 急單維持全球即時廣播**：與未來世界海圖 UI「港口旁常駐顯示急單圖示」公平同規，不論距離或牙行過期與否，`PortBuyOrder` 剩餘需求量與即時有效收購單價一律對散商與玩家全球即時可見；依舊嚴格遵守「嚴禁跨船搶單預扣」，靠港當下無縫走市場雙價自動撮合與 7A 剩貨機制。
   4. **嚴守不全知防扎堆＋三項可獨立切換之穩糧工具（全部保留獨立開關）**：
      - **收緊為同業主預留（`same_owner_reservation_only = true`）**：`in_transit_cargo_discount_ratio`、`planned_return_reservation_ratio` 與 `reposition_origin_reservation_ratio` 僅計算**與當前船隊同 `owner_account` 之自家其他船隊**，徹底根絕散商之間偷窺他船在途貨量或航向計畫的隱性上帝視角。
      - **工具 1（`enable_freshness_risk_discount = false`〔暫關以避重複扣分〕）**：若啟用，依外港快照年齡對預期商業利潤套用線性新鮮度折減，0 天為 `1.0`，至 `freshness_discount_horizon_days`（`30` 天）線性降至 `freshness_min_confidence_ratio`（`"0.70"`）。
      - **工具 2（`enable_top_k_route_dispersion = true`）**：於正規出航與母港迴圈比價中，所有合格且評分不低於最高分 `× dispersion_score_min_ratio`（`"0.88"`）之前 `dispersion_top_k`（`3`）名候選路線，依「確定性隨機種子＋船隊 ID＋tick＋港口」產生固定權重加權隨機分流（不引入額外全知資訊）。
      - **工具 3（`enable_home_port_preventive_restock = true`）**：母港歸屬船隊評選「補回母港」航線時，若載運母港現地零產出且屬於貧民必需品清單（動態讀取自 `data/consumption.json` 之 `necessity_shortage_penalties.poor`，嚴禁寫死貨名）的貨物，且依本船預估抵港時刻換算母港預計庫存 `<= preventive_restock_low_stock_days`（`15` 天）並保證有利可圖，則優先倍率乘上 `preventive_restock_priority_multiplier`（`"1.5"`），平順預防性穩糧、減緩寧波／巴達維亞／堺脈衝斷米。
-     - **L4A 第二步：逐貨「情報新鮮度＋航程＋貨量深度」差異化風險折減（`enable_differentiated_risk_discount`；第三步單變因實驗期間調回 `false` 保留程式碼與測試）**：嚴守「僅用自家情報簿與本船自身貨量、嚴禁跨商偷窺」原則，將折減率直接套入目的港逐貨積分淨賣價與進貨數量規劃（`build_good_marginal_segments`、`plan_trade_route` 與快篩同規），使大船自然抑制對淺港單次灌貨深度，而小船對淺港仍具性價比優勢：
-       1. **時間折減倍率 `m_time`**：依 `不確定天數 = (當前時刻 − 目的港情報觀察時刻) + 有效航程` 於 `risk_time_horizon_days`（`30` 天）視窗內由 `1.0` 線性遞減至 `risk_time_min_ratio`（`"0.75"`）；未知探索港直套 `"0.75"`；
-       2. **貨量深度折減倍率 `m_depth`**：依「本次擬賣累計貨量 ÷ 目的港參考日消耗」計算佔用天數，在 `risk_depth_start_days`（`2` 天）內不打折，超過至 `risk_depth_full_days`（`12` 天）間線性遞減至 `risk_depth_min_ratio`（`"0.70"`；即每多 `1` 天多折 `3%`），參考日消耗 `<= 0` 直接套 `"0.70"`；
-       3. **逐單位邊際複合折減 `m_eff(q)`**：取 `max(risk_combined_min_ratio ("0.55"), m_time × m_depth(q))`，並於目的港五段售價折線與收購單階梯上逐區間精確積分 `∫ p(stock + u) × m_eff(self_offset + u) du`，同步反映於打平點 $q^*$、水線混裝與路線期望淨利（未賣剩貨維持按物理淨價判別能否跨越多跳保底線，再乘折減比較改運淨增值）。
-  5. **防作弊驗收準則（Zero-Leakage Hard Checks）**：必須以自動化測試嚴格驗證「牙行跨商零洩漏（商人 A 看不到商人 B 帶給他港以外的私人快照）」、「出航零時差接力不可能發生（須待下艘船實質航行靠港）」、「跨船預扣零跨商洩漏」、「城市救援收購單 `RELIEF` 不全局廣播」與「無開關直看即時市場價格庫存（除 `CONSTRUCTION` 急單廣播外）」。
+  5. **防作弊驗收準則（Zero-Leakage Hard Checks）**：必須以自動化測試嚴格驗證「牙行跨商零洩漏（商人 A 看不到商人 B 帶給他港以外的私人快照）」、「出航零時差接力不可能發生（須待下艘船實質航行靠港）」、「跨船預扣零跨商洩漏」與「無開關直看即時市場價格庫存（除 `PortBuyOrder` 急單廣播外）」。
 - **散商 AI 與泛用 `PortBuyOrder` 整合規則【v9 新增・已定／v10 L4A 修訂】**：
-  1. **雙層情報暴露邊界**：建築工程急單（`CONSTRUCTION`）作為海圖共用公告看板對玩家與散商同步即時曝光；城市貧民必需品救援單（`RELIEF`）僅存於本港牙行與隨船快照，一般貨物市價／庫存／消耗亦嚴格受牙行延遲快照＋連續均值回歸支配。
+  1. **全球廣播急單介面**：`PortBuyOrder` 作為海圖共用公告看板對玩家與散商同步即時曝光；一般貨物市價／庫存／消耗則嚴格受牙行延遲快照＋連續均值回歸支配。
   2. **嚴禁跨船搶單預扣（堅守商人之間不全知）**：不同於自家船隊內部協調，針對 `PortBuyOrder`，嚴禁跨船搶單預扣。多支商船可同時聞風競逐同一張收購單；晚到靠港者發現已被吃掉時，於靠港當下即時無縫轉走現有市場與 7A 剩貨／跳港斬倉機制（並單獨記錄跳港斬倉數量 `stop_loss_relocation` 與現地斬倉 `local_liquidation`）。
-  3. **市場統一自動優先撮合**：船隊抵達港口賣貨時，與玩家採完全一致之市場統一賣出規則——先按淨單價由高至低優先吃掉急單 `PortBuyOrder`，剩餘貨量無縫按普通市場價格曲線成交（並正確反映入城市倉之救援單對後續普通市場賣壓與餘貨折算的即時推擠）。
+  3. **市場統一自動優先撮合**：船隊抵達港口賣貨時，與玩家採完全一致之市場統一賣出規則——先按淨單價由高至低優先吃掉急單 `PortBuyOrder`，剩餘貨量無縫按普通市場價格曲線成交。
 
 #### 7.4 玩家船運操作介面【v8 已定／v9 L3B-v6 補明／v10 L4A 公平同步】
 
-- 完整保留 v8 停港手動四操作與玩家自動循環航線；玩家與散商共用同一 `OwnerIntelBook` 與靠港／出航 `PortBrokerLedger` 同步鉤子（`world.player_depart_fleet` 與自動循環出航一律觸發同一牙行同步），且海圖急單看板僅即時廣播建築等 `CONSTRUCTION` 類急單。
+- 完整保留 v8 停港手動四操作與玩家自動循環航線；玩家與散商共用同一 `OwnerIntelBook` 與靠港／出航 `PortBrokerLedger` 同步鉤子（`world.player_depart_fleet` 與自動循環出航一律觸發同一牙行同步），且海圖急單看板同樣即時廣播可見。
 
 ---
 
@@ -331,7 +327,7 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
    - `city_id`：掛單所在港口；
    - `owner_account`：買方付款錢包（城市、政府或玩家；未來玩家掛單亦走同一結構）；
    - `purpose`：用途標籤（如 `construction`、`shipbuilding`、`defense`、`relief`、`player_order`）；
-   - `target_id`：關聯標的編號（如在建工地 `project_id` 或 `relief:<city_id>:<good_id>`）；
+   - `target_id`：關聯標的編號（如在建工地 `project_id`）；
    - `good_id`：收購貨物；
    - `remaining_qty`：尚須收購量（`Quantity`，歸 `0` 時立即自動撤單）；
    - `max_unit_price`：保底基礎收購單價（放 `data/` 按 `基準價 × buy_order_premium_multiplier`，目前 `1.15`）；
@@ -347,14 +343,7 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
    - 同港口、同貨物同時存在多張有效 `PortBuyOrder` 時，先比較有效單價（高價優先）；同價時採**集中填滿（先滿足住宅工程、再依立項先後與 `order_id` 順序填滿第一張再填下一張）**，避免多張工地平均分攤而同時卡在半途。
 4. **金錢與貨物帳口徑**：
    - 買賣現金走標準 `MARKET_TRADE`（買方 `owner_account` → 交貨船隊業主錢包），貿易稅走 `TRADE_TAX`（交貨船隊業主錢包 → 政府／城市拆帳），捨入向城市／政府有利。
-   - 若 `purpose == construction`，交貨之貨物直接從交貨船艙扣除（連同該貨在船均價成本歸檔消耗），進入工地已收料進度，並計入當日 `construction_consumed`；若 `purpose == relief`（`destination_warehouse_id == city.city_warehouse.warehouse_id`），交貨貨物直接進入城市市場倉供隔日居民消費，**絕不**計入 `daily_consumption`；若為一般儲備收購（未來擴充），則進入業主倉庫並累加倉庫總成本。
-5. **L4A 第三步：城市貧民必需品救援收購單（`BuyOrderPurpose.RELIEF`）生命週期規則**：
-   - **標的範圍**：動態讀取 `data/consumption.json` 之 `necessity_shortage_penalties.poor`（嚴禁寫死貨名，目前為米 `rice` 與鹽 `salt`），且僅針對該城「現地無自產或日產小於真實日消耗」（`active_daily_production < true_daily_consumption`）之貨物掛單。
-   - **每日觸發與遲滯撤單（步驟 10 後執行一次）**：每日結算步驟 10 重算完隔日真實日消耗後，檢查 `city_warehouse` 庫存可支撐天數與城庫餘額（啟用 `city_wallet_gate_enabled` 時須嚴格高於 `city_wallet_safety_reserve = 20,000` 元）：
-     - 若 `stock_days < necessity_relief_trigger_stock_days`（`5` 天）且錢包達標：無單則掛出、有單則更新補足至補滿 `necessity_relief_target_stock_days`（`10` 天）真實日消耗所需數量（向上進位至 `qty_scale`）；
-     - 若 `5 <= stock_days < 10` 天：進入遲滯緩衝帶，既有單不新掛也不上調，僅當缺口縮小低於原單剩餘量時同步下調，避免臨界反覆撤掛；
-     - 若 `stock_days >= 10` 天、城庫餘額跌破安全線、或當地已可自給自足（`local_prod >= true_daily`）：立即自動撤銷該貨 `RELIEF` 收購單。
-   - **情報可見範圍與定價**：`max_unit_price = 基準價 × 1.15` 搭配 `market_premium_multiplier = 1.05`（最高不破天花板價，受同城防套利夾制，收購量內不隨倒貨量滑價）；`RELIEF` **絕不**進入全球廣播，只隨各港市場快照存進港口牙行與船隊郵袋，靠港或透過牙行交換收到快照的商隊方能看見，且嚴禁跨船預扣。
+   - 若 `purpose == construction`，交貨之貨物直接從交貨船艙扣除（連同該貨在船均價成本歸檔消耗），進入工地已收料進度，並計入當日 `construction_consumed`；若為一般儲備收購（未來擴充），則進入業主倉庫並累加倉庫總成本。
 
 #### 8.2 建造流程、建材分級與施工紀律
 
@@ -582,17 +571,16 @@ flowchart LR
   - 商人 A 與商人 B 共用同港牙行時，A 不會偷讀到「B 自己帶回但尚未交寄至本港牙行」之他港私人快照；
   - 禁止零時差跨海接力：X 船靠港 A 將 Z 快照交寄至 A 港牙行，停於 A 港剛出航之 Y 船無法把剛自 A 港拿到的遠處 Z2 寫進 A 港、且 X 不會在未實質航行靠 B 港前讓 B 港同 tick 看見遠方 Z 快照；
   - `same_owner_reservation_only = true` 下，A 商車隊在途貨量、母港返航預留與 7B 產地預留絕不向 B 商洩漏；
-  - 除全球廣播之建造急單 `PortBuyOrder`（`CONSTRUCTION`）與本港即時行情外，外港普通市場價格、庫存與**城市貧民必需品救援收購單（`RELIEF`）**絕不繞過 `BrokerIntelNetwork` 偷讀即時現況。
+  - 除全球廣播之 `PortBuyOrder` 急單與本港即時行情外，外港普通市場價格與庫存絕不繞過 `BrokerIntelNetwork` 偷讀即時現況。
 - **檢查連續均值回歸與未知港保底**：超過 `reversion_horizon_days`（`30` 天）之非本地港口絕不被硬刪除，且僅針對航程天數扣減預估在途淨消耗；未知港使用 `unknown_port_fallback_daily_demand` 與結構常態天數推算探索估值；B-1 顧問讀取原汁原味本港牙行未回歸快照且受 `min_external_consumer_ports = 3`、`min_external_producer_ports = 2` 小樣本防呆保護。
-- **檢查可獨立開關之工具 1／2／3、第二步差異化風險折減、第三步牙行救援單與 L4A 遙測**：工具 1（`enable_freshness_risk_discount`）、工具 2（`enable_top_k_route_dispersion`）、工具 3（`enable_home_port_preventive_restock`，目標貧民必需品從 `consumption.json` 動態讀取）、第二步差異化風險折減（`enable_differentiated_risk_discount`，第三步單變因實驗時調回 `false`）及第三步城市救援單（`enable_necessity_relief_buy_orders = true`，`RELIEF` 僅於步驟 10 後依真實日消耗 `< 5` 天且 `city_cash > 20,000` 掛單補滿 `10` 天、嚴格不廣播並隨牙行快照流通、買入直接入城市市場倉不計入 `daily_consumption`）皆可獨立開啟或關閉而不互相破壞；全系統耗時追蹤納入 `tick_broker_intel_sync` 與 `day_city_relief_orders`；長期報告保留全部舊有經濟指標並補齊 `broker_intel_health`、`stop_loss_relocation` vs `local_liquidation`、同港同貨扎堆指標（含 `RELIEF` 趟次 vs 一般趟次對比）及運輸效率／盈利與負現金谷底觀測。
+- **檢查可獨立開關之工具 1／2／3 與 L4A 遙測**：工具 1（`enable_freshness_risk_discount`）、工具 2（`enable_top_k_route_dispersion`）、工具 3（`enable_home_port_preventive_restock`，且目標貧民必需品須從 `consumption.json` 動態讀取，禁止寫死貨名）皆可獨立開啟或關閉而不互相破壞；全系統 19 環節耗時追蹤納入 `tick_broker_intel_sync`；長期報告保留全部舊有經濟指標並補齊 `broker_intel_health`、`stop_loss_relocation` vs `local_liquidation`、同港同貨扎堆指標及運輸效率／盈利與負現金谷底觀測。
 
 #### F. `data/economy_rules.json` 新增待定參數清點與禁止事項
 - 所有新增遊戲數值、門檻、建材與費用倍率、冷卻天數、土地圈層容量比率與開關皆須集中放於 `data/economy_rules.json`（禁止 JSON 浮點數）並寫明 `parameter_metadata`（`purpose`、`unit`、`status`、`source`）：
   - `pricing.inactive_city_workshop_production_weight`（佔位 `"0.25"`）、`pricing.active_city_workshop_min_reference_ratio`（佔位 `"0.50"`）、`population_flow.mothballed_poor_floor_weight`（佔位 `"0.25"`）、`population_flow.daily_unemployed_demote_ratio`（L3B v7 `"0.10"`）；
   - `trader_ai.fleet_expansion`：`enabled`（L4A 單變因扎堆實驗暫設 `false`）、`review_interval_days`（`30` 天）、`min_recent_trade_load_ratio`（`"0.65"`）、`max_ships_per_fleet`（`8` 艘）、`cash_reserve_after_purchase`（`"15000"`）、`ship_purchase_costs`（`small_junk: "3500"`、`medium_merchant: "12000"`、`large_armed_junk: "25000"`）；
-  - `broker_intel`：`enabled`（`true`）、`seed_initial_world_snapshots`（`true`）、`reversion_horizon_days`（`30` 天）、`stale_specialty_target_days`（`28` 天）、`stale_non_specialty_target_days`（`15` 天）、`unknown_port_fallback_daily_demand`（`"1"`）、`global_broadcast_buy_orders`（`true`，僅涵蓋建造 `CONSTRUCTION` 等公共工程急單）；
-  - `trader_ai`（L4A 新增／修訂）：`allow_negative_buy`（L4A 診斷期暫為 `true`）、`same_owner_reservation_only`（`true`）、工具 1（`enable_freshness_risk_discount = false`〔暫關以避重複扣分〕、`freshness_discount_horizon_days = 30`、`freshness_min_confidence_ratio = "0.70"`）、工具 2（`enable_top_k_route_dispersion = true`、`dispersion_top_k = 3`、`dispersion_score_min_ratio = "0.88"`）、工具 3（`enable_home_port_preventive_restock = true`、`preventive_restock_low_stock_days = 15`、`preventive_restock_priority_multiplier = "1.5"`）、第二步差異化風險折減（`enable_differentiated_risk_discount = false`〔第三步單變因實驗期間暫回關〕、`risk_time_horizon_days = 30`、`risk_time_min_ratio = "0.75"`、`risk_depth_start_days = "2"`、`risk_depth_full_days = "12"`、`risk_depth_min_ratio = "0.70"`、`risk_combined_min_ratio = "0.55"`）；
-  - **第三步城市貧民必需品救援收購單（`city_expansion.necessity_relief_*`）**：`enable_necessity_relief_buy_orders = true`、`necessity_relief_trigger_stock_days = "5"`、`necessity_relief_target_stock_days = "10"`、`necessity_relief_buy_order_premium_multiplier = "1.15"`、`necessity_relief_buy_order_market_premium_multiplier = "1.05"`、`necessity_relief_buy_order_priority_rank = 0`；
+  - `broker_intel`：`enabled`（`true`）、`seed_initial_world_snapshots`（`true`）、`reversion_horizon_days`（`30` 天）、`stale_specialty_target_days`（`28` 天）、`stale_non_specialty_target_days`（`15` 天）、`unknown_port_fallback_daily_demand`（`"1"`）、`global_broadcast_buy_orders`（`true`）；
+  - `trader_ai`（L4A 新增／修訂）：`allow_negative_buy`（L4A 診斷期暫為 `true`）、`same_owner_reservation_only`（`true`）、工具 1（`enable_freshness_risk_discount = false`〔暫關以避重複扣分〕、`freshness_discount_horizon_days = 30`、`freshness_min_confidence_ratio = "0.70"`）、工具 2（`enable_top_k_route_dispersion = true`、`dispersion_top_k = 3`、`dispersion_score_min_ratio = "0.88"`）、工具 3（`enable_home_port_preventive_restock = true`、`preventive_restock_low_stock_days = 15`、`preventive_restock_priority_multiplier = "1.5"`）；
   - `decision_interval_days`（佔位 `7` 天）、`city_wallet_gate_enabled`（L3B v7 `true`）、`initial_city_cash`（L3B v7 `"50000"`）、`city_wallet_safety_reserve`（L3B v7 `"20000"`）；
   - `housing_standard_beds`（佔位 `40`）、`housing_zone_scores`（`100/60/40`）、開局各圈空地佔比；
   - `housing_occupancy_trigger_ratio`（佔位 `0.85`）、`housing_min_actual_occupancy_ratio`（佔位 `0.75`）、`housing_lookahead_days`（佔位 `7` 天）、`housing_max_new_per_review`（L3B v7 `7` 棟／週，折合日均 1 棟）；

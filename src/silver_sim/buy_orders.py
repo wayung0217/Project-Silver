@@ -375,30 +375,6 @@ class PortBuyOrderBook:
         self._orders[order_id] = updated
         return updated
 
-    def cancel_order(self, order_id: str) -> PortBuyOrder:
-        """主動撤銷指定港口臨時收購單並回傳原單據。"""
-        order = self.get_order(order_id)
-        del self._orders[order_id]
-        return order
-
-    def update_order_remaining_qty(
-        self, order_id: str, new_qty: Quantity
-    ) -> PortBuyOrder | None:
-        """更新收購單尚須收購量；若歸零則自動撤單並回傳 None。"""
-        order = self.get_order(order_id)
-        if new_qty.scale != self._qty_scale:
-            raise ValueError(
-                f"Quantity scale {new_qty.scale} != book qty_scale {self._qty_scale}"
-            )
-        if new_qty.raw < 0:
-            raise ValueError(f"new_qty must be >= 0, got raw={new_qty.raw}")
-        if new_qty.raw == 0:
-            del self._orders[order_id]
-            return None
-        updated = order.with_remaining_qty(new_qty)
-        self._orders[order_id] = updated
-        return updated
-
     def quote_delivery(
         self, order_id: str, quantity: Quantity, market: CityMarket
     ) -> BuyOrderQuote:

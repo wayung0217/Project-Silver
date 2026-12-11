@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import random
 import time
 from collections.abc import Iterable, Mapping
@@ -20,11 +19,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from silver_sim.auto_route import max_sell_qty_within_price_limit
-from silver_sim.buy_orders import (
-    BuyOrderPurpose,
-    PortBuyOrder,
-    effective_buy_order_unit_price,
-)
+from silver_sim.buy_orders import PortBuyOrder, effective_buy_order_unit_price
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     CargoLotAge,
@@ -152,13 +147,6 @@ class TraderAIConfig:
     preventive_restock_low_stock_days: Fraction = Fraction(15)
     preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
     preventive_restock_good_ids: frozenset[str] = field(default_factory=frozenset)
-    enable_differentiated_risk_discount: bool = False
-    risk_time_horizon_days: int = 30
-    risk_time_min_ratio: Fraction = Fraction(3, 4)
-    risk_depth_start_days: Fraction = Fraction(2, 1)
-    risk_depth_full_days: Fraction = Fraction(12, 1)
-    risk_depth_min_ratio: Fraction = Fraction(7, 10)
-    risk_combined_min_ratio: Fraction = Fraction(11, 20)
 
     def __post_init__(self) -> None:
         if self.min_dispatch_profit < 0:
@@ -287,33 +275,6 @@ class TraderAIConfig:
             raise ValueError(
                 "preventive_restock_priority_multiplier must be >= 1, "
                 f"got {self.preventive_restock_priority_multiplier}"
-            )
-        if not isinstance(self.enable_differentiated_risk_discount, bool):
-            raise ValueError("enable_differentiated_risk_discount must be bool")
-        if self.risk_time_horizon_days < 1:
-            raise ValueError(
-                f"risk_time_horizon_days must be >= 1, got {self.risk_time_horizon_days}"
-            )
-        if self.risk_time_min_ratio <= 0 or self.risk_time_min_ratio > 1:
-            raise ValueError(
-                f"risk_time_min_ratio must be in (0, 1], got {self.risk_time_min_ratio}"
-            )
-        if self.risk_depth_start_days < 0:
-            raise ValueError(
-                f"risk_depth_start_days must be >= 0, got {self.risk_depth_start_days}"
-            )
-        if self.risk_depth_full_days <= self.risk_depth_start_days:
-            raise ValueError(
-                f"risk_depth_full_days ({self.risk_depth_full_days}) must be > "
-                f"risk_depth_start_days ({self.risk_depth_start_days})"
-            )
-        if self.risk_depth_min_ratio <= 0 or self.risk_depth_min_ratio > 1:
-            raise ValueError(
-                f"risk_depth_min_ratio must be in (0, 1], got {self.risk_depth_min_ratio}"
-            )
-        if self.risk_combined_min_ratio <= 0 or self.risk_combined_min_ratio > 1:
-            raise ValueError(
-                f"risk_combined_min_ratio must be in (0, 1], got {self.risk_combined_min_ratio}"
             )
 
 
@@ -457,8 +418,6 @@ class BuyOrderIntelEntry:
 
     remaining_qty: Quantity
     effective_unit_price: Fraction
-    purpose: BuyOrderPurpose | None = None
-    deposits_to_city_market: bool = False
 
     def __post_init__(self) -> None:
         if self.remaining_qty.raw <= 0:
@@ -503,28 +462,6 @@ def _five_band_market_sell_pieces(
     return pieces
 
 
-def _advance_mkt_pieces_frac(
-    mkt_pieces: list[tuple[Fraction | None, Fraction, Fraction]],
-    mkt_idx: int,
-    rem_dx: Fraction | None,
-    mkt_p0: Fraction,
-    mkt_p1: Fraction,
-    delta_q: Fraction,
-) -> tuple[int, Fraction | None, Fraction, Fraction]:
-    """依已併入城市市場庫存的貨量 delta_q 往前推進開放市場價格區段（不重複產出線段）。"""
-    left = delta_q
-    while left > 0 and rem_dx is not None:
-        if left < rem_dx:
-            mkt_p0 = mkt_p0 + (mkt_p1 - mkt_p0) * (left / rem_dx)
-            rem_dx = rem_dx - left
-            left = Fraction(0)
-        else:
-            left -= rem_dx
-            mkt_idx += 1
-            rem_dx, mkt_p0, mkt_p1 = mkt_pieces[mkt_idx]
-    return (mkt_idx, rem_dx, mkt_p0, mkt_p1)
-
-
 def _merge_buy_orders_with_market_frac(
     *,
     price_model: FiveBandPriceModel,
@@ -564,17 +501,12 @@ def _merge_buy_orders_with_market_frac(
         has_ord = ord_idx < len(sorted_orders)
         ord_px = sorted_orders[ord_idx].effective_unit_price if has_ord else Fraction(-1)
         if has_ord and ord_px >= mkt_p0:
-            ord_entry = sorted_orders[ord_idx]
-            ord_rem = ord_entry.remaining_qty.to_fraction()
+            ord_rem = sorted_orders[ord_idx].remaining_qty.to_fraction()
             take_q = ord_rem if ord_rem <= need else need
             if take_q > 0:
                 segments.append((q_cur, q_cur + take_q, ord_px, ord_px))
                 q_cur += take_q
                 ord_consumed += take_q
-                if ord_entry.deposits_to_city_market:
-                    mkt_idx, rem_dx, mkt_p0, mkt_p1 = _advance_mkt_pieces_frac(
-                        mkt_pieces, mkt_idx, rem_dx, mkt_p0, mkt_p1, take_q
-                    )
             ord_idx += 1
             continue
 
@@ -661,7 +593,7 @@ class CityMarketIntel:
     _net_drawdown_float_cache: dict[str, float] = field(
         init=False, repr=False, compare=False
     )
-    _buy_orders_float_cache: dict[str, tuple[tuple[float, float, bool], ...]] = field(
+    _buy_orders_float_cache: dict[str, tuple[tuple[float, float], ...]] = field(
         init=False, repr=False, compare=False
     )
     _k_buy_float: float = field(init=False, repr=False, compare=False)
@@ -794,28 +726,18 @@ class CityMarketIntel:
     def buy_orders_of(self, good_id: str) -> tuple[BuyOrderIntelEntry, ...]:
         return self.buy_orders_by_good.get(good_id, ())
 
-    def buy_orders_float_of(
-        self, good_id: str
-    ) -> tuple[tuple[float, float, bool], ...]:
+    def buy_orders_float_of(self, good_id: str) -> tuple[tuple[float, float], ...]:
         cached = self._buy_orders_float_cache.get(good_id)
         if cached is not None:
             return cached
         orders = self.buy_orders_of(good_id)
-        if not orders:
-            self._buy_orders_float_cache[good_id] = ()
-            return ()
-        sorted_orders = (
-            orders
-            if len(orders) <= 1
-            else sorted(orders, key=lambda o: o.effective_unit_price, reverse=True)
-        )
-        val = tuple(
-            (
-                o.remaining_qty.raw / self.qty_scale,
-                float(o.effective_unit_price),
-                o.deposits_to_city_market,
+        val = (
+            tuple(
+                (o.remaining_qty.raw / self.qty_scale, float(o.effective_unit_price))
+                for o in orders
             )
-            for o in sorted_orders
+            if orders
+            else ()
         )
         self._buy_orders_float_cache[good_id] = val
         return val
@@ -855,49 +777,28 @@ class CityMarketIntel:
                     qty.raw, _floor_fraction_to_int(ord_cons * Fraction(self.qty_scale, 1))
                 )
                 mkt_add_raw = qty.raw - ord_cons_raw
-                sorted_orders = (
-                    orders
-                    if len(orders) <= 1
-                    else tuple(
-                        sorted(
-                            orders,
-                            key=lambda o: o.effective_unit_price,
-                            reverse=True,
-                        )
+                if mkt_add_raw > 0:
+                    new_stocks[gid] = Quantity(
+                        raw=base_s.raw + mkt_add_raw, scale=self.qty_scale
                     )
-                )
                 rem_consume_raw = ord_cons_raw
-                relief_add_raw = 0
                 updated_list: list[BuyOrderIntelEntry] = []
-                for entry in sorted_orders:
+                for entry in orders:
                     if rem_consume_raw <= 0:
                         updated_list.append(entry)
                     elif entry.remaining_qty.raw <= rem_consume_raw:
-                        take_raw = entry.remaining_qty.raw
-                        rem_consume_raw -= take_raw
-                        if entry.deposits_to_city_market:
-                            relief_add_raw += take_raw
+                        rem_consume_raw -= entry.remaining_qty.raw
                     else:
-                        take_raw = rem_consume_raw
-                        if entry.deposits_to_city_market:
-                            relief_add_raw += take_raw
                         updated_list.append(
                             BuyOrderIntelEntry(
                                 remaining_qty=Quantity(
-                                    raw=entry.remaining_qty.raw - take_raw,
+                                    raw=entry.remaining_qty.raw - rem_consume_raw,
                                     scale=self.qty_scale,
                                 ),
                                 effective_unit_price=entry.effective_unit_price,
-                                purpose=entry.purpose,
-                                deposits_to_city_market=entry.deposits_to_city_market,
                             )
                         )
                         rem_consume_raw = 0
-                total_mkt_add_raw = mkt_add_raw + relief_add_raw
-                if total_mkt_add_raw > 0:
-                    new_stocks[gid] = Quantity(
-                        raw=base_s.raw + total_mkt_add_raw, scale=self.qty_scale
-                    )
                 if updated_list:
                     new_orders[gid] = tuple(updated_list)
                 else:
@@ -1084,8 +985,6 @@ class CityMarketIntel:
                     take = rem_q if rem_q <= ord_entry.remaining_qty else ord_entry.remaining_qty
                     raw_area += take.to_fraction() * ord_entry.effective_unit_price
                     rem_q = rem_q - take
-                    if ord_entry.deposits_to_city_market:
-                        cur_mkt = cur_mkt + take
             if rem_q.raw > 0:
                 raw_area += self.price_model.trade_value(
                     good_id,
@@ -1180,15 +1079,10 @@ def capture_live_city_intel(
         for gid in sorted(book.active_good_ids()):
             active = book.active_orders_for_good(gid, market)
             if active:
-                city_wh_id = city.city_warehouse.warehouse_id
                 buy_orders[gid] = tuple(
                     BuyOrderIntelEntry(
                         remaining_qty=o.remaining_qty,
                         effective_unit_price=effective_buy_order_unit_price(o, market),
-                        purpose=o.purpose,
-                        deposits_to_city_market=(
-                            o.destination_warehouse_id == city_wh_id
-                        ),
                     )
                     for o in active
                 )
@@ -1279,176 +1173,72 @@ def max_sell_qty_for_intel(
     price_model = intel.price_model
 
     orders = intel.buy_orders_of(good_id)
-    has_city_deposit_orders = any(o.deposits_to_city_market for o in orders)
-    if not has_city_deposit_orders:
-        ord_cap_raw = 0
-        if orders:
-            ord_cap_raw = sum(
-                o.remaining_qty.raw
-                for o in orders
-                if o.effective_unit_price >= min_marginal_price
-            )
-            if ord_cap_raw >= max_qty.raw:
-                return max_qty
+    ord_cap_raw = 0
+    if orders:
+        ord_cap_raw = sum(
+            o.remaining_qty.raw
+            for o in orders
+            if o.effective_unit_price >= min_marginal_price
+        )
+        if ord_cap_raw >= max_qty.raw:
+            return max_qty
 
-        if daily == 0:
-            floor_price = price_model.price_at(
-                good_id, stock_before, daily, is_specialty=is_spec
-            )
-            if floor_price >= min_marginal_price:
-                return max_qty
-            return Quantity(raw=min(max_qty.raw, ord_cap_raw), scale=intel.qty_scale)
-
-        if isinstance(price_model, FiveBandPriceModel):
-            knots = price_model.clamped_days_knots(good_id, is_specialty=is_spec)
-            y_ceiling = knots[0][1]
-            y_floor = knots[-1][1]
-            if min_marginal_price > y_ceiling:
-                mkt_raw = 0
-            elif min_marginal_price <= y_floor:
-                return max_qty
-            else:
-                d_max = Fraction(0)
-                for idx in range(len(knots) - 2, -1, -1):
-                    xa, ya = knots[idx]
-                    xb, yb = knots[idx + 1]
-                    if yb >= min_marginal_price:
-                        d_max = xb
-                        break
-                    if ya >= min_marginal_price:
-                        d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
-                        break
-
-                exact_max_raw = d_max * daily * Fraction(intel.qty_scale, 1)
-                max_stock_raw = _floor_fraction_to_int(exact_max_raw)
-                mkt_raw = max(0, max_stock_raw - stock_before.raw)
-            return Quantity(
-                raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale
-            )
-
-        if (
-            price_model.price_at(good_id, stock_before, daily, is_specialty=is_spec)
-            < min_marginal_price
-        ):
-            mkt_raw = 0
-        else:
-            rem_cap = max_qty.raw - ord_cap_raw
-            lo = 0
-            hi = rem_cap
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                after_q = Quantity(raw=stock_before.raw + mid, scale=intel.qty_scale)
-                if (
-                    price_model.price_at(good_id, after_q, daily, is_specialty=is_spec)
-                    >= min_marginal_price
-                ):
-                    lo = mid
-                else:
-                    hi = mid - 1
-            mkt_raw = lo
-        return Quantity(raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale)
-
-    eligible_orders = sorted(
-        (o for o in orders if o.effective_unit_price >= min_marginal_price),
-        key=lambda o: o.effective_unit_price,
-        reverse=True,
-    )
     if daily == 0:
         floor_price = price_model.price_at(
             good_id, stock_before, daily, is_specialty=is_spec
         )
         if floor_price >= min_marginal_price:
             return max_qty
-        return Quantity(
-            raw=min(max_qty.raw, sum(o.remaining_qty.raw for o in eligible_orders)),
-            scale=intel.qty_scale,
-        )
+        return Quantity(raw=min(max_qty.raw, ord_cap_raw), scale=intel.qty_scale)
 
     if isinstance(price_model, FiveBandPriceModel):
         knots = price_model.clamped_days_knots(good_id, is_specialty=is_spec)
         y_ceiling = knots[0][1]
         y_floor = knots[-1][1]
-        if min_marginal_price <= y_floor:
+        if min_marginal_price > y_ceiling:
+            mkt_raw = 0
+        elif min_marginal_price <= y_floor:
             return max_qty
-
-        def _five_band_max_stock_raw(target_px: Fraction) -> int | None:
-            if target_px > y_ceiling:
-                return 0
-            if target_px <= y_floor:
-                return None
-            d_lim = Fraction(0)
+        else:
+            d_max = Fraction(0)
             for idx in range(len(knots) - 2, -1, -1):
                 xa, ya = knots[idx]
                 xb, yb = knots[idx + 1]
-                if yb >= target_px:
-                    d_lim = xb
+                if yb >= min_marginal_price:
+                    d_max = xb
                     break
-                if ya >= target_px:
-                    d_lim = xa + (xb - xa) * (ya - target_px) / (ya - yb)
+                if ya >= min_marginal_price:
+                    d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
                     break
-            return _floor_fraction_to_int(d_lim * daily * Fraction(intel.qty_scale, 1))
 
-        cur_mkt_raw = stock_before.raw
-        total_sell_raw = 0
-        for o in eligible_orders:
-            lim_raw = _five_band_max_stock_raw(o.effective_unit_price)
-            if lim_raw is not None and lim_raw > cur_mkt_raw:
-                add_mkt = lim_raw - cur_mkt_raw
-                total_sell_raw += add_mkt
-                cur_mkt_raw += add_mkt
-                if total_sell_raw >= max_qty.raw:
-                    return max_qty
-            take_ord = o.remaining_qty.raw
-            total_sell_raw += take_ord
-            if o.deposits_to_city_market:
-                cur_mkt_raw += take_ord
-            if total_sell_raw >= max_qty.raw:
-                return max_qty
+            exact_max_raw = d_max * daily * Fraction(intel.qty_scale, 1)
+            max_stock_raw = _floor_fraction_to_int(exact_max_raw)
+            mkt_raw = max(0, max_stock_raw - stock_before.raw)
+        return Quantity(
+            raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale
+        )
 
-        end_lim_raw = _five_band_max_stock_raw(min_marginal_price)
-        if end_lim_raw is None:
-            return max_qty
-        if end_lim_raw > cur_mkt_raw:
-            total_sell_raw += end_lim_raw - cur_mkt_raw
-        return Quantity(raw=min(max_qty.raw, total_sell_raw), scale=intel.qty_scale)
-
-    cur_mkt_raw = stock_before.raw
-    total_sell_raw = 0
-
-    def _fallback_mkt_add(start_raw: int, target_px: Fraction, limit_add: int) -> int:
-        start_q = Quantity(raw=start_raw, scale=intel.qty_scale)
-        if price_model.price_at(good_id, start_q, daily, is_specialty=is_spec) < target_px:
-            return 0
+    if (
+        price_model.price_at(good_id, stock_before, daily, is_specialty=is_spec)
+        < min_marginal_price
+    ):
+        mkt_raw = 0
+    else:
+        rem_cap = max_qty.raw - ord_cap_raw
         lo = 0
-        hi = limit_add
+        hi = rem_cap
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            after_q = Quantity(raw=start_raw + mid, scale=intel.qty_scale)
-            if price_model.price_at(good_id, after_q, daily, is_specialty=is_spec) >= target_px:
+            after_q = Quantity(raw=stock_before.raw + mid, scale=intel.qty_scale)
+            if (
+                price_model.price_at(good_id, after_q, daily, is_specialty=is_spec)
+                >= min_marginal_price
+            ):
                 lo = mid
             else:
                 hi = mid - 1
-        return lo
-
-    for o in eligible_orders:
-        add_mkt = _fallback_mkt_add(
-            cur_mkt_raw, o.effective_unit_price, max_qty.raw - total_sell_raw
-        )
-        total_sell_raw += add_mkt
-        cur_mkt_raw += add_mkt
-        if total_sell_raw >= max_qty.raw:
-            return max_qty
-        take_ord = o.remaining_qty.raw
-        total_sell_raw += take_ord
-        if o.deposits_to_city_market:
-            cur_mkt_raw += take_ord
-        if total_sell_raw >= max_qty.raw:
-            return max_qty
-
-    add_end = _fallback_mkt_add(
-        cur_mkt_raw, min_marginal_price, max_qty.raw - total_sell_raw
-    )
-    return Quantity(raw=min(max_qty.raw, total_sell_raw + add_end), scale=intel.qty_scale)
+        mkt_raw = lo
+    return Quantity(raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale)
 
 
 def max_affordable_buy_qty_for_intel(
@@ -1558,12 +1348,12 @@ def _combined_dest_price_at_frac(
         return segs[-1][3]
 
     # 非 FiveBandPriceModel 保底：按訂單排序扣減後查價
-    cur_mkt = Quantity.from_fraction_floor(base_stock, qty_scale)
+    base_qty = Quantity.from_fraction_floor(base_stock, qty_scale)
     rem_frac = sold_qty
     for ord_entry in sorted(orders, key=lambda o: o.effective_unit_price, reverse=True):
         cur_px = price_model.price_at(
             good_id,
-            cur_mkt,
+            base_qty + Quantity.from_fraction_floor(rem_frac, qty_scale),
             daily,
             is_specialty=is_specialty,
         )
@@ -1573,262 +1363,12 @@ def _combined_dest_price_at_frac(
         if rem_frac < o_q:
             return ord_entry.effective_unit_price
         rem_frac -= o_q
-        if ord_entry.deposits_to_city_market:
-            cur_mkt = cur_mkt + ord_entry.remaining_qty
     return price_model.price_at(
         good_id,
-        cur_mkt + Quantity.from_fraction_floor(rem_frac, qty_scale),
+        base_qty + Quantity.from_fraction_floor(rem_frac, qty_scale),
         daily,
         is_specialty=is_specialty,
     )
-
-
-def compute_time_risk_multiplier(
-    *,
-    dest_intel: CityMarketIntel,
-    current_tick: int,
-    effective_travel_ticks: int,
-    ticks_per_day: int,
-    config: TraderAIConfig,
-) -> Fraction:
-    """計算第二步「時間不確定性」折減倍率：依『情報年齡＋有效航程』於 30 天視窗內線性遞減，未知港直接給保底。"""
-    if not config.enable_differentiated_risk_discount:
-        return Fraction(1, 1)
-    if dest_intel.is_unknown_fallback:
-        return config.risk_time_min_ratio
-    age_ticks = max(0, current_tick - dest_intel.observed_tick)
-    uncertainty_ticks = age_ticks + max(0, effective_travel_ticks)
-    if uncertainty_ticks <= 0:
-        return Fraction(1, 1)
-    horizon_ticks = config.risk_time_horizon_days * max(1, ticks_per_day)
-    if uncertainty_ticks >= horizon_ticks:
-        return config.risk_time_min_ratio
-    return Fraction(1, 1) - (
-        (Fraction(1, 1) - config.risk_time_min_ratio)
-        * Fraction(uncertainty_ticks, horizon_ticks)
-    )
-
-
-def compute_depth_risk_multiplier(
-    *,
-    qty: Fraction,
-    daily_consumption: Fraction,
-    config: TraderAIConfig,
-) -> Fraction:
-    """計算第二步「貨量深度」折減倍率：依裝載量佔目的港日消耗天數，自起折線起線性遞減至深度保底。"""
-    if not config.enable_differentiated_risk_discount or qty <= 0:
-        return Fraction(1, 1)
-    if daily_consumption <= 0:
-        return config.risk_depth_min_ratio
-    load_days = qty / daily_consumption
-    start_d = config.risk_depth_start_days
-    full_d = config.risk_depth_full_days
-    if load_days <= start_d:
-        return Fraction(1, 1)
-    if load_days >= full_d:
-        return config.risk_depth_min_ratio
-    span = full_d - start_d
-    return Fraction(1, 1) - (
-        (Fraction(1, 1) - config.risk_depth_min_ratio)
-        * ((load_days - start_d) / span)
-    )
-
-
-def compute_combined_risk_multiplier(
-    *,
-    time_mult: Fraction,
-    qty: Fraction,
-    daily_consumption: Fraction,
-    config: TraderAIConfig,
-) -> Fraction:
-    """計算第二步複合風險折減倍率：max(複合保底, 時間折減 × 貨量深度折減)。"""
-    if not config.enable_differentiated_risk_discount:
-        return Fraction(1, 1)
-    depth_mult = compute_depth_risk_multiplier(
-        qty=qty,
-        daily_consumption=daily_consumption,
-        config=config,
-    )
-    combined = time_mult * depth_mult
-    if combined < config.risk_combined_min_ratio:
-        return config.risk_combined_min_ratio
-    return combined
-
-
-def _risk_multiplier_breakpoints(
-    *,
-    time_mult: Fraction,
-    daily_consumption: Fraction,
-    self_offset: Fraction,
-    q_cap: Fraction,
-    config: TraderAIConfig,
-) -> tuple[Fraction, ...]:
-    """回傳 `(0, q_cap)` 內複合風險折減率斜率轉折點 `u`（相對於本次新買起點）。"""
-    if (
-        not config.enable_differentiated_risk_discount
-        or daily_consumption <= 0
-        or q_cap <= 0
-        or config.risk_combined_min_ratio >= time_mult
-    ):
-        return ()
-
-    start_d = config.risk_depth_start_days
-    full_d = config.risk_depth_full_days
-    d_min = config.risk_depth_min_ratio
-    c_min = config.risk_combined_min_ratio
-
-    d_stop = full_d
-    if time_mult * d_min < c_min and time_mult > 0 and d_min < Fraction(1, 1):
-        d_floor = start_d + (full_d - start_d) * (
-            (Fraction(1, 1) - c_min / time_mult) / (Fraction(1, 1) - d_min)
-        )
-        if d_floor < d_stop:
-            d_stop = d_floor
-
-    pts: list[Fraction] = []
-    for d_pt in (start_d, d_stop):
-        u_pt = d_pt * daily_consumption - self_offset
-        if Fraction(0) < u_pt < q_cap and u_pt not in pts:
-            pts.append(u_pt)
-    pts.sort()
-    return tuple(pts)
-
-
-def quote_risk_discounted_sell_net(
-    *,
-    dest_intel: CityMarketIntel,
-    good_id: str,
-    quantity: Quantity,
-    time_mult: Fraction,
-    config: TraderAIConfig,
-    self_qty_offset: Fraction = Fraction(0),
-) -> Money:
-    """精確積分計算「風險折減後目的港預期淨賣價」（與五段價格及收購單階梯精確吻合）。"""
-    if not config.enable_differentiated_risk_discount or quantity.raw <= 0:
-        return dest_intel.quote_sell_net(good_id, quantity)[2]
-
-    q_total = quantity.to_fraction()
-    daily_b = dest_intel.consumption_of(good_id)
-    is_spec = dest_intel.is_specialty(good_id)
-    base_stock = dest_intel.stock_of(good_id).to_fraction()
-    orders = dest_intel.buy_orders_of(good_id)
-    model_b = dest_intel.price_model
-
-    if isinstance(model_b, FiveBandPriceModel):
-        dest_segs, _, _ = _merge_buy_orders_with_market_frac(
-            price_model=model_b,
-            good_id=good_id,
-            base_stock=base_stock,
-            daily=daily_b,
-            is_specialty=is_spec,
-            orders=orders,
-            max_total_q=q_total,
-        )
-        r_pts = _risk_multiplier_breakpoints(
-            time_mult=time_mult,
-            daily_consumption=daily_b,
-            self_offset=self_qty_offset,
-            q_cap=q_total,
-            config=config,
-        )
-        sixth = Fraction(1, 6)
-        raw_area = Fraction(0, 1)
-        for bq0, bq1, bp0, bp1 in dest_segs:
-            if bq1 <= bq0:
-                continue
-            sub_pts = [bq0]
-            for qp in r_pts:
-                if bq0 < qp < bq1:
-                    sub_pts.append(qp)
-            sub_pts.append(bq1)
-            b_span = bq1 - bq0
-            for idx in range(len(sub_pts) - 1):
-                u0 = sub_pts[idx]
-                u1 = sub_pts[idx + 1]
-                du = u1 - u0
-                if du <= 0:
-                    continue
-                p0 = bp0 if bp0 == bp1 else bp0 + (bp1 - bp0) * (u0 - bq0) / b_span
-                p1 = bp0 if bp0 == bp1 else bp0 + (bp1 - bp0) * (u1 - bq0) / b_span
-                m0 = compute_combined_risk_multiplier(
-                    time_mult=time_mult,
-                    qty=self_qty_offset + u0,
-                    daily_consumption=daily_b,
-                    config=config,
-                )
-                m1 = compute_combined_risk_multiplier(
-                    time_mult=time_mult,
-                    qty=self_qty_offset + u1,
-                    daily_consumption=daily_b,
-                    config=config,
-                )
-                raw_area += du * (
-                    2 * m0 * p0 + m0 * p1 + m1 * p0 + 2 * m1 * p1
-                ) * sixth
-    else:
-        _, _, undisc_net = dest_intel.quote_sell_net(good_id, quantity)
-        avg_m = (
-            compute_combined_risk_multiplier(
-                time_mult=time_mult,
-                qty=self_qty_offset,
-                daily_consumption=daily_b,
-                config=config,
-            )
-            + compute_combined_risk_multiplier(
-                time_mult=time_mult,
-                qty=self_qty_offset + q_total,
-                daily_consumption=daily_b,
-                config=config,
-            )
-        ) * Fraction(1, 2)
-        return Money.from_fraction(
-            undisc_net.to_fraction() * avg_m,
-            dest_intel.money_scale,
-            rounding=MoneyRounding.CITY_PAYS,
-        )
-
-    trade_amount = Money.from_fraction(
-        raw_area, dest_intel.money_scale, rounding=MoneyRounding.CITY_PAYS
-    )
-    tax_amount = trade_amount.apply_rate(
-        dest_intel.trade_tax_rate, rounding=MoneyRounding.CITY_RECEIVES
-    )
-    return trade_amount - tax_amount
-
-
-def _find_marginal_zero_crossing_frac(
-    *,
-    qa: Fraction,
-    qb: Fraction,
-    pa_qa: Fraction,
-    pa_qb: Fraction,
-    pb_qa: Fraction,
-    pb_qb: Fraction,
-    m_qa: Fraction,
-    m_qb: Fraction,
-    k_a: Fraction,
-    k_b: Fraction,
-) -> Fraction:
-    ma = k_b * pb_qa * m_qa - k_a * pa_qa
-    mb = k_b * pb_qb * m_qb - k_a * pa_qb
-    if m_qa == m_qb or pb_qa == pb_qb:
-        return qa + (qb - qa) * ma / (ma - mb)
-    lo_t = Fraction(0, 1)
-    hi_t = Fraction(1, 1)
-    dp_a = pa_qb - pa_qa
-    dp_b = pb_qb - pb_qa
-    dm_b = m_qb - m_qa
-    for _ in range(20):
-        mid_t = (lo_t + hi_t) * Fraction(1, 2)
-        val = (
-            k_b * (pb_qa + dp_b * mid_t) * (m_qa + dm_b * mid_t)
-            - k_a * (pa_qa + dp_a * mid_t)
-        )
-        if val > 0:
-            lo_t = mid_t
-        else:
-            hi_t = mid_t
-    return qa + (qb - qa) * ((lo_t + hi_t) * Fraction(1, 2))
 
 
 def build_good_marginal_segments(
@@ -1839,11 +1379,8 @@ def build_good_marginal_segments(
     dest_stock_offset: Quantity | None,
     max_space_qty: Fraction,
     unit_space: Fraction,
-    risk_time_multiplier: Fraction = Fraction(1, 1),
-    risk_config: TraderAIConfig | None = None,
-    self_qty_offset: Fraction = Fraction(0),
 ) -> tuple[tuple[_MarginalSpaceSegment, ...], bool]:
-    """利用五段折線轉折點（與港口臨時收購單階梯、風險折減轉折點）解析求出邊際打平點 q* 與單貨邊際淨利線段。
+    """利用五段折線轉折點（與港口臨時收購單階梯）解析求出邊際打平點 q* 與單貨邊際淨利線段。
 
     Returns:
         `(segments, was_quick_rejected)`
@@ -1860,22 +1397,8 @@ def build_good_marginal_segments(
         stock_b_eff = stock_b_eff + dest_stock_offset
 
     orders_b = dest_intel.buy_orders_of(good_id)
-    daily_b = dest_intel.consumption_of(good_id)
-    use_risk = (
-        risk_config is not None and risk_config.enable_differentiated_risk_discount
-    )
-    m_start = (
-        compute_combined_risk_multiplier(
-            time_mult=risk_time_multiplier,
-            qty=self_qty_offset,
-            daily_consumption=daily_b,
-            config=risk_config,
-        )
-        if risk_config is not None and use_risk
-        else Fraction(1, 1)
-    )
 
-    # 減重機制 #2：2 次乘法快篩（扣稅與出發折減後最高售價仍不具套利空間者直接跳過）
+    # 減重機制 #2：2 次乘法快篩（扣稅後最高售價仍不具套利空間者直接跳過）
     p_a = origin_intel.current_price(good_id)
     p_b = dest_intel.current_price(good_id, stock_override=stock_b_eff)
     p_b_top = p_b
@@ -1883,7 +1406,7 @@ def build_good_marginal_segments(
         p_b_top = orders_b[0].effective_unit_price
     k_a = Fraction(1, 1) + origin_intel.trade_tax_rate
     k_b = Fraction(1, 1) - dest_intel.trade_tax_rate
-    if k_b <= 0 or p_b_top * k_b * m_start <= p_a * k_a:
+    if k_b <= 0 or p_b_top * k_b <= p_a * k_a:
         return ((), True)
 
     q_cap = min(stock_a.to_fraction(), max_space_qty)
@@ -1893,22 +1416,11 @@ def build_good_marginal_segments(
     model_a = origin_intel.price_model
     model_b = dest_intel.price_model
     daily_a = origin_intel.consumption_of(good_id)
+    daily_b = dest_intel.consumption_of(good_id)
     spec_a = origin_intel.is_specialty(good_id)
     spec_b = dest_intel.is_specialty(good_id)
     sa_frac = stock_a.to_fraction()
     sb_frac = stock_b_eff.to_fraction()
-
-    r_pts: tuple[Fraction, ...] = (
-        _risk_multiplier_breakpoints(
-            time_mult=risk_time_multiplier,
-            daily_consumption=daily_b,
-            self_offset=self_qty_offset,
-            q_cap=q_cap,
-            config=risk_config,
-        )
-        if risk_config is not None and use_risk
-        else ()
-    )
 
     # 減重機制 #3：分段線性折線轉折點解析求交點（僅當兩端皆為 FiveBandPriceModel）
     if isinstance(model_a, FiveBandPriceModel) and isinstance(
@@ -1922,7 +1434,6 @@ def build_good_marginal_segments(
             floor_b = knots_b[-1][1]
 
             breakpoints: set[Fraction] = {Fraction(0), q_cap}
-            breakpoints.update(r_pts)
             if daily_a > 0:
                 for d_knot, _ in knots_a:
                     q_pt = sa_frac - d_knot * daily_a
@@ -1950,17 +1461,7 @@ def build_good_marginal_segments(
                 stock_qty=sb_frac + qa,
                 daily_consumption=daily_b,
             )
-            m_curr = (
-                compute_combined_risk_multiplier(
-                    time_mult=risk_time_multiplier,
-                    qty=self_qty_offset + qa,
-                    daily_consumption=daily_b,
-                    config=risk_config,
-                )
-                if risk_config is not None and use_risk
-                else Fraction(1, 1)
-            )
-            ma = k_b * pb_curr * m_curr - k_a * pa_curr
+            ma = k_b * pb_curr - k_a * pa_curr
 
             for idx in range(len(sorted_pts) - 1):
                 if ma <= 0:
@@ -1978,17 +1479,7 @@ def build_good_marginal_segments(
                     stock_qty=sb_frac + qb,
                     daily_consumption=daily_b,
                 )
-                m_next = (
-                    compute_combined_risk_multiplier(
-                        time_mult=risk_time_multiplier,
-                        qty=self_qty_offset + qb,
-                        daily_consumption=daily_b,
-                        config=risk_config,
-                    )
-                    if risk_config is not None and use_risk
-                    else Fraction(1, 1)
-                )
-                mb = k_b * pb_next * m_next - k_a * pa_next
+                mb = k_b * pb_next - k_a * pa_next
 
                 if mb >= 0:
                     segments.append(
@@ -2003,23 +1494,9 @@ def build_good_marginal_segments(
                     if mb == 0:
                         break
                     qa = qb
-                    pa_curr = pa_next
-                    pb_curr = pb_next
-                    m_curr = m_next
                     ma = mb
                 else:
-                    q_star = _find_marginal_zero_crossing_frac(
-                        qa=qa,
-                        qb=qb,
-                        pa_qa=pa_curr,
-                        pa_qb=pa_next,
-                        pb_qa=pb_curr,
-                        pb_qb=pb_next,
-                        m_qa=m_curr,
-                        m_qb=m_next,
-                        k_a=k_a,
-                        k_b=k_b,
-                    )
+                    q_star = qa + (qb - qa) * ma / (ma - mb)
                     if q_star > qa:
                         segments.append(
                             _MarginalSpaceSegment(
@@ -2033,7 +1510,7 @@ def build_good_marginal_segments(
                     break
             return (tuple(segments), False)
 
-        # 含港口臨時收購單：逐段走過收購單與五段開放市場的合併線段，並以來源端與風險折減轉折點細分
+        # 含港口臨時收購單：逐段走過收購單與五段開放市場的合併線段，並以來源端轉折點細分
         dest_segs, _, _ = _merge_buy_orders_with_market_frac(
             price_model=model_b,
             good_id=good_id,
@@ -2043,20 +1520,22 @@ def build_good_marginal_segments(
             orders=orders_b,
             max_total_q=q_cap,
         )
-        a_pts: set[Fraction] = set(r_pts)
+        a_pts: list[Fraction] = []
         if daily_a > 0:
-            for d_knot, _ in knots_a:
-                qp = sa_frac - d_knot * daily_a
-                if Fraction(0) < qp < q_cap:
-                    a_pts.add(qp)
-        sorted_extra = sorted(a_pts)
+            a_pts = sorted(
+                {
+                    sa_frac - d_knot * daily_a
+                    for d_knot, _ in knots_a
+                    if Fraction(0) < sa_frac - d_knot * daily_a < q_cap
+                }
+            )
 
         segments = []
         for bq0, bq1, bp0, bp1 in dest_segs:
             if bq1 <= bq0:
                 continue
             sub_pts = [bq0]
-            for qp in sorted_extra:
+            for qp in a_pts:
                 if bq0 < qp < bq1:
                     sub_pts.append(qp)
             sub_pts.append(bq1)
@@ -2076,17 +1555,7 @@ def build_good_marginal_segments(
                     if bp0 == bp1
                     else bp0 + (bp1 - bp0) * (qa - bq0) / b_span
                 )
-                m_qa = (
-                    compute_combined_risk_multiplier(
-                        time_mult=risk_time_multiplier,
-                        qty=self_qty_offset + qa,
-                        daily_consumption=daily_b,
-                        config=risk_config,
-                    )
-                    if risk_config is not None and use_risk
-                    else Fraction(1, 1)
-                )
-                ma = k_b * pb_qa * m_qa - k_a * pa_qa
+                ma = k_b * pb_qa - k_a * pa_qa
                 if ma <= 0:
                     return (tuple(segments), False)
 
@@ -2101,17 +1570,7 @@ def build_good_marginal_segments(
                     if bp0 == bp1
                     else bp0 + (bp1 - bp0) * (qb - bq0) / b_span
                 )
-                m_qb = (
-                    compute_combined_risk_multiplier(
-                        time_mult=risk_time_multiplier,
-                        qty=self_qty_offset + qb,
-                        daily_consumption=daily_b,
-                        config=risk_config,
-                    )
-                    if risk_config is not None and use_risk
-                    else Fraction(1, 1)
-                )
-                mb = k_b * pb_qb * m_qb - k_a * pa_qb
+                mb = k_b * pb_qb - k_a * pa_qb
 
                 if mb >= 0:
                     segments.append(
@@ -2126,18 +1585,7 @@ def build_good_marginal_segments(
                     if mb == 0:
                         return (tuple(segments), False)
                 else:
-                    q_star = _find_marginal_zero_crossing_frac(
-                        qa=qa,
-                        qb=qb,
-                        pa_qa=pa_qa,
-                        pa_qb=pa_qb,
-                        pb_qa=pb_qa,
-                        pb_qb=pb_qb,
-                        m_qa=m_qa,
-                        m_qb=m_qb,
-                        k_a=k_a,
-                        k_b=k_b,
-                    )
+                    q_star = qa + (qb - qa) * ma / (ma - mb)
                     if q_star > qa:
                         segments.append(
                             _MarginalSpaceSegment(
@@ -2180,17 +1628,7 @@ def build_good_marginal_segments(
                 sold_qty=dq.to_fraction(),
                 qty_scale=qty_scale,
             )
-        m_q = (
-            compute_combined_risk_multiplier(
-                time_mult=risk_time_multiplier,
-                qty=self_qty_offset + dq.to_fraction(),
-                daily_consumption=daily_b,
-                config=risk_config,
-            )
-            if risk_config is not None and use_risk
-            else Fraction(1, 1)
-        )
-        return k_b * p_sell * m_q - k_a * p_buy
+        return k_b * p_sell - k_a * p_buy
 
     m0 = _marginal_at_raw(0)
     if m0 <= 0:
@@ -2358,9 +1796,6 @@ def _current_good_marginal_per_space(
     planned_qty: Quantity,
     dest_stock_offset: Quantity | None,
     unit_space: Fraction,
-    risk_time_multiplier: Fraction = Fraction(1, 1),
-    risk_config: TraderAIConfig | None = None,
-    self_qty_offset: Fraction = Fraction(0),
 ) -> Fraction:
     stock_a = origin_intel.stock_of(good_id) - planned_qty
     p_a = origin_intel.current_price(good_id, stock_override=stock_a)
@@ -2368,7 +1803,6 @@ def _current_good_marginal_per_space(
     if dest_stock_offset is not None:
         base_b = base_b + dest_stock_offset
     orders_b = dest_intel.buy_orders_of(good_id)
-    daily_b = dest_intel.consumption_of(good_id)
     if not orders_b:
         p_b = dest_intel.current_price(good_id, stock_override=base_b + planned_qty)
     else:
@@ -2376,25 +1810,15 @@ def _current_good_marginal_per_space(
             price_model=dest_intel.price_model,
             good_id=good_id,
             base_stock=base_b.to_fraction(),
-            daily=daily_b,
+            daily=dest_intel.consumption_of(good_id),
             is_specialty=dest_intel.is_specialty(good_id),
             orders=orders_b,
             sold_qty=planned_qty.to_fraction(),
             qty_scale=dest_intel.qty_scale,
         )
-    m_q = (
-        compute_combined_risk_multiplier(
-            time_mult=risk_time_multiplier,
-            qty=self_qty_offset + planned_qty.to_fraction(),
-            daily_consumption=daily_b,
-            config=risk_config,
-        )
-        if risk_config is not None and risk_config.enable_differentiated_risk_discount
-        else Fraction(1, 1)
-    )
     k_a = Fraction(1, 1) + origin_intel.trade_tax_rate
     k_b = Fraction(1, 1) - dest_intel.trade_tax_rate
-    return (k_b * p_b * m_q - k_a * p_a) / unit_space
+    return (k_b * p_b - k_a * p_a) / unit_space
 
 
 def plan_trade_route(
@@ -2412,7 +1836,6 @@ def plan_trade_route(
     port_min_stay_ticks: int = 0,
     ticks_per_day: int = 24,
     projection_ticks: int | None = None,
-    current_tick: int | None = None,
 ) -> PlannedTradeRoute:
     """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3 / §8.1）。"""
     if travel_ticks < 1:
@@ -2427,20 +1850,11 @@ def plan_trade_route(
     money_scale = origin_intel.money_scale
     zero_money = Money.zero(money_scale)
 
-    eff_travel_ticks = travel_ticks if projection_ticks is None else projection_ticks
-    eff_now = origin_intel.observed_tick if current_tick is None else current_tick
-    time_mult = compute_time_risk_multiplier(
-        dest_intel=dest_intel,
-        current_tick=eff_now,
-        effective_travel_ticks=eff_travel_ticks,
-        ticks_per_day=ticks_per_day,
-        config=config,
-    )
-
     if config.voyage_consumption_projection_ratio > 0:
+        proj_t = travel_ticks if projection_ticks is None else projection_ticks
         dest_intel = _project_dest_intel_for_voyage(
             dest_intel,
-            voyage_ticks=eff_travel_ticks,
+            voyage_ticks=proj_t,
             ticks_per_day=ticks_per_day,
             projection_ratio=config.voyage_consumption_projection_ratio,
         )
@@ -2474,16 +1888,9 @@ def plan_trade_route(
             )
             if q_sell.raw <= 0:
                 continue
-            dest_net_physical = dest_intel.quote_sell_net(gid, q_sell)[2]
-            if dest_net_physical.to_fraction() < q_sell.to_fraction() * min_net_price:
+            dest_net = dest_intel.quote_sell_net(gid, q_sell)[2]
+            if dest_net.to_fraction() < q_sell.to_fraction() * min_net_price:
                 continue
-            dest_net = quote_risk_discounted_sell_net(
-                dest_intel=dest_intel,
-                good_id=gid,
-                quantity=q_sell,
-                time_mult=time_mult,
-                config=config,
-            )
             orig_net = origin_intel.quote_sell_net(gid, q_sell)[2]
             if dest_net.raw > orig_net.raw:
                 leftover_gain_raw += dest_net.raw - orig_net.raw
@@ -2497,7 +1904,7 @@ def plan_trade_route(
         else dest_intel
     )
 
-    # Step B：蒐集各貨從 A -> B 之邊際淨利線段（含 2 次乘法快篩、折點與風險折減解析）
+    # Step B：蒐集各貨從 A -> B 之邊際淨利線段（含 2 次乘法快篩與折點解析）
     candidate_goods = origin_intel.list_tradable_goods()
     segments_by_good: dict[str, tuple[_MarginalSpaceSegment, ...]] = {}
     unit_spaces: dict[str, Fraction] = {}
@@ -2512,11 +1919,6 @@ def plan_trade_route(
             default_space=default_good_cargo_space,
         )
         max_qty_for_space = remaining_cargo_space / unit_sp
-        self_off = (
-            dest_stock_offsets[gid].to_fraction()
-            if gid in dest_stock_offsets
-            else Fraction(0)
-        )
         segs, rejected = build_good_marginal_segments(
             origin_intel=origin_intel,
             dest_intel=dest_intel_for_new,
@@ -2524,9 +1926,6 @@ def plan_trade_route(
             dest_stock_offset=None,
             max_space_qty=max_qty_for_space,
             unit_space=unit_sp,
-            risk_time_multiplier=time_mult,
-            risk_config=config,
-            self_qty_offset=self_off,
         )
         if rejected:
             quick_rejects += 1
@@ -2628,11 +2027,6 @@ def plan_trade_route(
                         cur_raw = chosen_qtys.get(gid, Quantity.zero(qty_scale)).raw
                         if cur_raw >= seg_max_raw:
                             continue
-                        self_off = (
-                            dest_stock_offsets[gid].to_fraction()
-                            if gid in dest_stock_offsets
-                            else Fraction(0)
-                        )
                         marg = _current_good_marginal_per_space(
                             origin_intel=origin_intel,
                             dest_intel=dest_intel_for_new,
@@ -2640,9 +2034,6 @@ def plan_trade_route(
                             planned_qty=Quantity(raw=cur_raw, scale=qty_scale),
                             dest_stock_offset=None,
                             unit_space=unit_spaces[gid],
-                            risk_time_multiplier=time_mult,
-                            risk_config=config,
-                            self_qty_offset=self_off,
                         )
                         if marg > 0:
                             ranked.append((-marg, gid))
@@ -2687,28 +2078,11 @@ def plan_trade_route(
                         if b_lo > cur_raw:
                             new_q = Quantity(raw=b_lo, scale=qty_scale)
                             new_buy = origin_intel.quote_buy_total(gid, new_q)[2].raw
-                            self_off = (
-                                dest_stock_offsets[gid].to_fraction()
-                                if gid in dest_stock_offsets
-                                else Fraction(0)
-                            )
-                            new_sell = quote_risk_discounted_sell_net(
-                                dest_intel=dest_intel_for_new,
-                                good_id=gid,
-                                quantity=new_q,
-                                time_mult=time_mult,
-                                config=config,
-                                self_qty_offset=self_off,
-                            ).raw
+                            new_sell = dest_intel_for_new.quote_sell_net(
+                                gid, new_q
+                            )[2].raw
                             old_sell = (
-                                quote_risk_discounted_sell_net(
-                                    dest_intel=dest_intel_for_new,
-                                    good_id=gid,
-                                    quantity=prev_q,
-                                    time_mult=time_mult,
-                                    config=config,
-                                    self_qty_offset=self_off,
-                                ).raw
+                                dest_intel_for_new.quote_sell_net(gid, prev_q)[2].raw
                                 if cur_raw > 0
                                 else 0
                             )
@@ -2722,7 +2096,7 @@ def plan_trade_route(
                                 rem_sp = max(Fraction(0), rem_sp - added_sp)
                                 chosen_qtys[gid] = new_q
 
-    # Step E：逐項精確雙端積分（含第二步風險折減）驗證真實淨利與出航門檻檢查
+    # Step E：逐項精確雙端積分驗證真實淨利與出航門檻檢查
     verified_buys: list[tuple[str, Quantity]] = []
     new_buy_cost_raw = 0
     new_profit_raw = 0
@@ -2732,19 +2106,7 @@ def plan_trade_route(
         if qty.raw <= 0:
             continue
         buy_total = origin_intel.quote_buy_total(gid, qty)[2]
-        self_off = (
-            dest_stock_offsets[gid].to_fraction()
-            if gid in dest_stock_offsets
-            else Fraction(0)
-        )
-        sell_net = quote_risk_discounted_sell_net(
-            dest_intel=dest_intel_for_new,
-            good_id=gid,
-            quantity=qty,
-            time_mult=time_mult,
-            config=config,
-            self_qty_offset=self_off,
-        )
+        sell_net = dest_intel_for_new.quote_sell_net(gid, qty)[2]
         good_profit = sell_net - buy_total
         if good_profit.raw > 0:
             verified_buys.append((gid, qty))
@@ -2913,33 +2275,11 @@ def _five_band_market_sell_pieces_float(
     return pieces
 
 
-def _advance_mkt_pieces_float(
-    mkt_pieces: list[tuple[float | None, float, float]],
-    mkt_idx: int,
-    rem_dx: float | None,
-    mkt_p0: float,
-    mkt_p1: float,
-    delta_q: float,
-    half_eps: float = 1e-12,
-) -> tuple[int, float | None, float, float]:
-    left = delta_q
-    while left > half_eps and rem_dx is not None:
-        if left + half_eps < rem_dx:
-            mkt_p0 = mkt_p0 + (mkt_p1 - mkt_p0) * (left / rem_dx)
-            rem_dx = rem_dx - left
-            left = 0.0
-        else:
-            left -= rem_dx
-            mkt_idx += 1
-            rem_dx, mkt_p0, mkt_p1 = mkt_pieces[mkt_idx]
-    return (mkt_idx, rem_dx, mkt_p0, mkt_p1)
-
-
 def _merge_buy_orders_with_market_float(
     fk: tuple[tuple[float, float], ...],
     base_stock: float,
     daily: float,
-    orders_f: tuple[tuple[float, float, bool], ...],
+    orders_f: tuple[tuple[float, float], ...],
     max_total_q: float,
 ) -> tuple[list[tuple[float, float, float, float]], float, float]:
     if max_total_q <= 0.0:
@@ -2959,16 +2299,12 @@ def _merge_buy_orders_with_market_float(
         has_ord = ord_idx < len(orders_f)
         ord_px = orders_f[ord_idx][1] if has_ord else -1.0
         if has_ord and ord_px >= mkt_p0:
-            ord_rem, _, ord_dep = orders_f[ord_idx]
+            ord_rem = orders_f[ord_idx][0]
             take_q = ord_rem if ord_rem <= need else need
             if take_q > 0.0:
                 segments.append((q_cur, q_cur + take_q, ord_px, ord_px))
                 q_cur += take_q
                 ord_consumed += take_q
-                if ord_dep:
-                    mkt_idx, rem_dx, mkt_p0, mkt_p1 = _advance_mkt_pieces_float(
-                        mkt_pieces, mkt_idx, rem_dx, mkt_p0, mkt_p1, take_q, half_eps
-                    )
             ord_idx += 1
             continue
 
@@ -3030,53 +2366,11 @@ def _max_sell_float(
     if max_qty <= 0.0:
         return 0.0
     orders_f = intel.buy_orders_float_of(good_id)
-    has_city_deposit_orders = any(dep for _, _, dep in orders_f)
-    if not has_city_deposit_orders:
-        ord_cap = 0.0
-        if orders_f:
-            ord_cap = sum(q for q, p, _ in orders_f if p >= min_marginal_price)
-            if ord_cap >= max_qty:
-                return max_qty
-
-        sb = intel.stock_float(good_id) if stock_override_float is None else stock_override_float
-        model = intel.price_model
-        if isinstance(model, FiveBandPriceModel):
-            fk = model.clamped_days_knots_float(
-                good_id, is_specialty=intel.is_specialty(good_id)
-            )
-            daily = intel.consumption_float(good_id)
-            if daily <= 0.0:
-                return max_qty if fk[-1][1] >= min_marginal_price else min(max_qty, ord_cap)
-            if min_marginal_price > fk[0][1]:
-                mkt_cap = 0.0
-            elif min_marginal_price <= fk[-1][1]:
-                return max_qty
-            else:
-                d_max = 0.0
-                for idx in range(len(fk) - 2, -1, -1):
-                    xa, ya = fk[idx]
-                    xb, yb = fk[idx + 1]
-                    if yb >= min_marginal_price:
-                        d_max = xb
-                        break
-                    if ya >= min_marginal_price:
-                        d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
-                        break
-                mkt_cap = max(0.0, d_max * daily - sb)
-            return min(max_qty, ord_cap + mkt_cap)
-
-        eff_intel = intel
-        if stock_override_float is not None:
-            delta_raw = round(sb * intel.qty_scale) - intel.stock_of(good_id).raw
-            if delta_raw != 0:
-                eff_intel = _clone_intel_with_stock_deltas(intel, {good_id: delta_raw})
-        q_sell = max_sell_qty_for_intel(
-            intel=eff_intel,
-            good_id=good_id,
-            min_marginal_price=Fraction(min_marginal_price),
-            max_qty=Quantity(raw=round(max_qty * intel.qty_scale), scale=intel.qty_scale),
-        )
-        return q_sell.raw / intel.qty_scale
+    ord_cap = 0.0
+    if orders_f:
+        ord_cap = sum(q for q, p in orders_f if p >= min_marginal_price)
+        if ord_cap >= max_qty:
+            return max_qty
 
     sb = intel.stock_float(good_id) if stock_override_float is None else stock_override_float
     model = intel.price_model
@@ -3085,57 +2379,25 @@ def _max_sell_float(
             good_id, is_specialty=intel.is_specialty(good_id)
         )
         daily = intel.consumption_float(good_id)
-        eligible = sorted(
-            ((q, p, dep) for q, p, dep in orders_f if p >= min_marginal_price),
-            key=lambda x: x[1],
-            reverse=True,
-        )
         if daily <= 0.0:
-            if fk[-1][1] >= min_marginal_price:
-                return max_qty
-            return min(max_qty, sum(q for q, _, _ in eligible))
-        if min_marginal_price <= fk[-1][1]:
+            return max_qty if fk[-1][1] >= min_marginal_price else min(max_qty, ord_cap)
+        if min_marginal_price > fk[0][1]:
+            mkt_cap = 0.0
+        elif min_marginal_price <= fk[-1][1]:
             return max_qty
-
-        def _five_band_max_stock_f(target_px: float) -> float | None:
-            if target_px > fk[0][1]:
-                return 0.0
-            if target_px <= fk[-1][1]:
-                return None
-            d_lim = 0.0
+        else:
+            d_max = 0.0
             for idx in range(len(fk) - 2, -1, -1):
                 xa, ya = fk[idx]
                 xb, yb = fk[idx + 1]
-                if yb >= target_px:
-                    d_lim = xb
+                if yb >= min_marginal_price:
+                    d_max = xb
                     break
-                if ya >= target_px:
-                    d_lim = xa + (xb - xa) * (ya - target_px) / (ya - yb)
+                if ya >= min_marginal_price:
+                    d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
                     break
-            return d_lim * daily
-
-        cur_mkt = sb
-        total_sell = 0.0
-        for oq, op, odep in eligible:
-            lim = _five_band_max_stock_f(op)
-            if lim is not None and lim > cur_mkt:
-                add_mkt = lim - cur_mkt
-                total_sell += add_mkt
-                cur_mkt += add_mkt
-                if total_sell >= max_qty:
-                    return max_qty
-            total_sell += oq
-            if odep:
-                cur_mkt += oq
-            if total_sell >= max_qty:
-                return max_qty
-
-        end_lim = _five_band_max_stock_f(min_marginal_price)
-        if end_lim is None:
-            return max_qty
-        if end_lim > cur_mkt:
-            total_sell += end_lim - cur_mkt
-        return min(max_qty, total_sell)
+            mkt_cap = max(0.0, d_max * daily - sb)
+        return min(max_qty, ord_cap + mkt_cap)
 
     eff_intel = intel
     if stock_override_float is not None:
@@ -3151,126 +2413,6 @@ def _max_sell_float(
     return q_sell.raw / intel.qty_scale
 
 
-def _combined_risk_float(
-    time_mult: float,
-    qty: float,
-    daily_consumption: float,
-    start_d: float,
-    full_d: float,
-    d_min: float,
-    c_min: float,
-) -> float:
-    if qty <= 0.0:
-        depth_m = 1.0
-    elif daily_consumption <= 0.0:
-        depth_m = d_min
-    else:
-        load_d = qty / daily_consumption
-        if load_d <= start_d:
-            depth_m = 1.0
-        elif load_d >= full_d:
-            depth_m = d_min
-        else:
-            depth_m = 1.0 - (1.0 - d_min) * ((load_d - start_d) / (full_d - start_d))
-    c = time_mult * depth_m
-    return c_min if c < c_min else c
-
-
-def _risk_breakpoints_float(
-    time_mult: float,
-    daily_consumption: float,
-    self_offset: float,
-    q_cap: float,
-    start_d: float,
-    full_d: float,
-    d_min: float,
-    c_min: float,
-) -> tuple[float, ...]:
-    if daily_consumption <= 0.0 or q_cap <= 0.0 or c_min >= time_mult:
-        return ()
-    d_stop = full_d
-    if time_mult * d_min < c_min and time_mult > 0.0 and d_min < 1.0:
-        d_floor = start_d + (full_d - start_d) * ((1.0 - c_min / time_mult) / (1.0 - d_min))
-        if d_floor < d_stop:
-            d_stop = d_floor
-    pts: list[float] = []
-    for d_pt in (start_d, d_stop):
-        u_pt = d_pt * daily_consumption - self_offset
-        if 0.0 < u_pt < q_cap and all(abs(u_pt - x) > 1e-12 for x in pts):
-            pts.append(u_pt)
-    pts.sort()
-    return tuple(pts)
-
-
-def _integrate_risk_discounted_market_float(
-    fk_b: tuple[tuple[float, float], ...],
-    sb_f: float,
-    db_f: float,
-    orders_f: tuple[tuple[float, float, bool], ...],
-    q_total: float,
-    self_offset: float,
-    time_mult: float,
-    start_d: float,
-    full_d: float,
-    d_min: float,
-    c_min: float,
-) -> tuple[float, float, float]:
-    """浮點精確積分含收購單與風險折減之賣貨毛收入（稅前），回傳 `(毛收入, 收購單量, 市場合計量)`。"""
-    dest_segs, ord_cons, mkt_add = _merge_buy_orders_with_market_float(
-        fk_b, sb_f, db_f, orders_f, q_total
-    )
-    r_pts = _risk_breakpoints_float(
-        time_mult, db_f, self_offset, q_total, start_d, full_d, d_min, c_min
-    )
-    sixth = 1.0 / 6.0
-    area = 0.0
-    for bq0, bq1, bp0, bp1 in dest_segs:
-        if bq1 <= bq0:
-            continue
-        sub_pts = [bq0]
-        for qp in r_pts:
-            if bq0 < qp < bq1:
-                sub_pts.append(qp)
-        sub_pts.append(bq1)
-        b_span = bq1 - bq0
-        for idx in range(len(sub_pts) - 1):
-            u0 = sub_pts[idx]
-            u1 = sub_pts[idx + 1]
-            du = u1 - u0
-            if du <= 0.0:
-                continue
-            p0 = bp0 if bp0 == bp1 else bp0 + (bp1 - bp0) * (u0 - bq0) / b_span
-            p1 = bp0 if bp0 == bp1 else bp0 + (bp1 - bp0) * (u1 - bq0) / b_span
-            m0 = _combined_risk_float(
-                time_mult, self_offset + u0, db_f, start_d, full_d, d_min, c_min
-            )
-            m1 = _combined_risk_float(
-                time_mult, self_offset + u1, db_f, start_d, full_d, d_min, c_min
-            )
-            area += du * (2.0 * m0 * p0 + m0 * p1 + m1 * p0 + 2.0 * m1 * p1) * sixth
-    return (area, ord_cons, mkt_add)
-
-
-def _find_marginal_zero_crossing_float(
-    qa: float,
-    qb: float,
-    ma: float,
-    mb: float,
-    pb_qa: float,
-    pb_qb: float,
-    m_qa: float,
-    m_qb: float,
-    k_b: float,
-) -> float:
-    a_coef = k_b * (pb_qb - pb_qa) * (m_qb - m_qa)
-    b_coef = mb - ma - a_coef
-    denom = -b_coef + math.sqrt(max(0.0, b_coef * b_coef - 4.0 * a_coef * ma))
-    if denom <= 0.0:
-        return qa
-    t = max(0.0, min(1.0, (2.0 * ma) / denom))
-    return qa + (qb - qa) * t
-
-
 def _fast_screen_route_float_detail(
     *,
     origin_intel: CityMarketIntel,
@@ -3283,44 +2425,17 @@ def _fast_screen_route_float_detail(
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
     voyage_days_float: float = 0.0,
-    current_tick: int | None = None,
-    risk_travel_ticks: int | None = None,
-    ticks_per_day: int = 24,
 ) -> tuple[float, int, dict[str, float], dict[str, float]]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線，回傳 `(淨利潤估值, 快篩跳過數, 預估買量, 預估賣出剩貨量)`。"""
     k_a = origin_intel._k_buy_float  # noqa: SLF001
     k_b = dest_intel._k_sell_float  # noqa: SLF001
     k_sell_a = origin_intel._k_sell_float  # noqa: SLF001
 
-    use_risk = config.enable_differentiated_risk_discount
-    start_d_f = float(config.risk_depth_start_days)
-    full_d_f = float(config.risk_depth_full_days)
-    d_min_f = float(config.risk_depth_min_ratio)
-    c_min_f = float(config.risk_combined_min_ratio)
-    if use_risk:
-        eff_now = origin_intel.observed_tick if current_tick is None else current_tick
-        eff_tr = (
-            round(voyage_days_float * float(max(1, ticks_per_day)))
-            if risk_travel_ticks is None
-            else max(0, risk_travel_ticks)
-        )
-        time_mult_f = float(
-            compute_time_risk_multiplier(
-                dest_intel=dest_intel,
-                current_tick=eff_now,
-                effective_travel_ticks=eff_tr,
-                ticks_per_day=ticks_per_day,
-                config=config,
-            )
-        )
-    else:
-        time_mult_f = 1.0
-
     leftover_gain = 0.0
     leftover_base = 0.0
     dest_offsets: dict[str, float] = {}
     dest_mkt_offsets: dict[str, float] = {}
-    dest_rem_orders_f: dict[str, tuple[tuple[float, float, bool], ...]] = {}
+    dest_rem_orders_f: dict[str, tuple[tuple[float, float], ...]] = {}
 
     if leftover_goods and k_b > 0.0:
         step_f = float(config.hop_discount_step)
@@ -3350,40 +2465,20 @@ def _fast_screen_route_float_detail(
                 continue
             sa = origin_intel.stock_float(gid)
             orders_f = dest_intel.buy_orders_float_of(gid)
-            db_l = dest_intel.consumption_float(gid)
-            if isinstance(dest_intel.price_model, FiveBandPriceModel):
+            if not orders_f:
+                dest_net = k_b * _integrate_float_price(dest_intel, gid, sb, sb + q_sell)
+                ord_cons_f = 0.0
+                mkt_add_f = q_sell
+            elif isinstance(dest_intel.price_model, FiveBandPriceModel):
                 fk_d = dest_intel.price_model.clamped_days_knots_float(
                     gid, is_specialty=dest_intel.is_specialty(gid)
                 )
-                if not orders_f:
-                    dest_net_physical = k_b * _integrate_float_price(
-                        dest_intel, gid, sb, sb + q_sell
-                    )
-                    ord_cons_f = 0.0
-                    mkt_add_f = q_sell
-                    if use_risk:
-                        gross_r, _, _ = _integrate_risk_discounted_market_float(
-                            fk_d, sb, db_l, (), q_sell, 0.0, time_mult_f,
-                            start_d_f, full_d_f, d_min_f, c_min_f,
-                        )
-                        dest_net = k_b * gross_r
-                    else:
-                        dest_net = dest_net_physical
-                else:
-                    d_segs, ord_cons_f, mkt_add_f = _merge_buy_orders_with_market_float(
-                        fk_d, sb, db_l, orders_f, q_sell
-                    )
-                    dest_net_physical = k_b * sum(
-                        (p0 + p1) * 0.5 * (q1 - q0) for q0, q1, p0, p1 in d_segs
-                    )
-                    if use_risk:
-                        gross_r, _, _ = _integrate_risk_discounted_market_float(
-                            fk_d, sb, db_l, orders_f, q_sell, 0.0, time_mult_f,
-                            start_d_f, full_d_f, d_min_f, c_min_f,
-                        )
-                        dest_net = k_b * gross_r
-                    else:
-                        dest_net = dest_net_physical
+                d_segs, ord_cons_f, mkt_add_f = _merge_buy_orders_with_market_float(
+                    fk_d, sb, dest_intel.consumption_float(gid), orders_f, q_sell
+                )
+                dest_net = k_b * sum(
+                    (p0 + p1) * 0.5 * (q1 - q0) for q0, q1, p0, p1 in d_segs
+                )
             else:
                 q_obj = Quantity(
                     raw=min(qty_l.raw, round(q_sell * dest_intel.qty_scale)),
@@ -3394,23 +2489,11 @@ def _fast_screen_route_float_detail(
                     delta_raw = round(sb * dest_intel.qty_scale) - dest_intel.stock_of(gid).raw
                     if delta_raw != 0:
                         eff_dest = _clone_intel_with_stock_deltas(dest_intel, {gid: delta_raw})
-                dest_net_physical = float(eff_dest.quote_sell_net(gid, q_obj)[2].to_fraction())
+                dest_net = float(eff_dest.quote_sell_net(gid, q_obj)[2].to_fraction())
                 ord_cons_f = 0.0
                 mkt_add_f = q_sell
-                if use_risk:
-                    m_avg = 0.5 * (
-                        _combined_risk_float(
-                            time_mult_f, 0.0, db_l, start_d_f, full_d_f, d_min_f, c_min_f
-                        )
-                        + _combined_risk_float(
-                            time_mult_f, q_sell, db_l, start_d_f, full_d_f, d_min_f, c_min_f
-                        )
-                    )
-                    dest_net = dest_net_physical * m_avg
-                else:
-                    dest_net = dest_net_physical
 
-            if dest_net_physical < q_sell * min_net:
+            if dest_net < q_sell * min_net:
                 continue
             orig_net = k_sell_a * _integrate_float_price(
                 origin_intel, gid, sa, sa + q_sell
@@ -3419,29 +2502,24 @@ def _fast_screen_route_float_detail(
                 leftover_gain += dest_net - orig_net
                 leftover_base += orig_net
                 dest_offsets[gid] = q_sell
-                relief_add_f = 0.0
+                dest_mkt_offsets[gid] = mkt_add_f
                 if orders_f:
                     rem_c = ord_cons_f
-                    rem_list: list[tuple[float, float, bool]] = []
-                    for oq, op, odep in orders_f:
+                    rem_list: list[tuple[float, float]] = []
+                    for oq, op in orders_f:
                         if rem_c <= 0.0:
-                            rem_list.append((oq, op, odep))
+                            rem_list.append((oq, op))
                         elif oq <= rem_c:
-                            if odep:
-                                relief_add_f += oq
                             rem_c -= oq
                         else:
-                            if odep:
-                                relief_add_f += rem_c
-                            rem_list.append((oq - rem_c, op, odep))
+                            rem_list.append((oq - rem_c, op))
                             rem_c = 0.0
                     dest_rem_orders_f[gid] = tuple(rem_list)
-                dest_mkt_offsets[gid] = mkt_add_f + relief_add_f
 
     # `(x0, x1, y0, y1)` 線段在貨艙空間域上的集合
     segs_by_good: dict[str, list[tuple[float, float, float, float]]] = {}
     unit_spaces: dict[str, float] = {}
-    good_rem_orders: dict[str, tuple[tuple[float, float, bool], ...]] = {}
+    good_rem_orders: dict[str, tuple[tuple[float, float], ...]] = {}
     quick_rejects = 0
 
     model_a = origin_intel.price_model
@@ -3468,15 +2546,6 @@ def _fast_screen_route_float_detail(
                 if dd_f > 0.0:
                     sb = max(0.0, sb_orig - dd_f * voyage_days_float)
             offset = dest_mkt_offsets.get(gid, 0.0)
-            self_off_f = dest_offsets.get(gid, 0.0)
-            db = dest_intel.consumption_float(gid)
-            m_start_f = (
-                _combined_risk_float(
-                    time_mult_f, self_off_f, db, start_d_f, full_d_f, d_min_f, c_min_f
-                )
-                if use_risk
-                else 1.0
-            )
             sb_eff = sb + offset
             p_b = (
                 dest_intel.spot_price_float(gid)
@@ -3487,21 +2556,13 @@ def _fast_screen_route_float_detail(
                 gid, dest_intel.buy_orders_float_of(gid)
             )
             p_b_top = max(p_b, rem_orders_f[0][1]) if rem_orders_f else p_b
-            if k_b <= 0.0 or p_b_top * k_b * m_start_f <= p_a * k_a:
+            if k_b <= 0.0 or p_b_top * k_b <= p_a * k_a:
                 quick_rejects += 1
                 continue
 
             q_cap = min(sa, remaining_cargo_space / unit_sp)
             if q_cap <= 0.0:
                 continue
-
-            r_pts_f = (
-                _risk_breakpoints_float(
-                    time_mult_f, db, self_off_f, q_cap, start_d_f, full_d_f, d_min_f, c_min_f
-                )
-                if use_risk
-                else ()
-            )
 
             good_segs: list[tuple[float, float, float, float]] = []
             if both_five_band:
@@ -3514,10 +2575,10 @@ def _fast_screen_route_float_detail(
                     gid, is_specialty=dest_intel.is_specialty(gid)
                 )
                 da = origin_intel.consumption_float(gid)
+                db = dest_intel.consumption_float(gid)
 
                 if not rem_orders_f:
                     pts_set: set[float] = {0.0, q_cap}
-                    pts_set.update(r_pts_f)
                     if da > 0.0:
                         for dk, _ in fk_a:
                             qp = sa - dk * da
@@ -3531,30 +2592,16 @@ def _fast_screen_route_float_detail(
                     pts = sorted(pts_set)
 
                     qa = pts[0]
-                    pb_qa = _eval_float_knots(fk_b, db, sb_eff + qa)
-                    m_qa = (
-                        _combined_risk_float(
-                            time_mult_f, self_off_f + qa, db,
-                            start_d_f, full_d_f, d_min_f, c_min_f,
-                        )
-                        if use_risk
-                        else 1.0
+                    ma = k_b * _eval_float_knots(fk_b, db, sb_eff + qa) - k_a * _eval_float_knots(
+                        fk_a, da, sa - qa
                     )
-                    ma = k_b * pb_qa * m_qa - k_a * _eval_float_knots(fk_a, da, sa - qa)
                     for idx in range(len(pts) - 1):
                         if ma <= 0.0:
                             break
                         qb = pts[idx + 1]
-                        pb_qb = _eval_float_knots(fk_b, db, sb_eff + qb)
-                        m_qb = (
-                            _combined_risk_float(
-                                time_mult_f, self_off_f + qb, db,
-                                start_d_f, full_d_f, d_min_f, c_min_f,
-                            )
-                            if use_risk
-                            else 1.0
-                        )
-                        mb = k_b * pb_qb * m_qb - k_a * _eval_float_knots(fk_a, da, sa - qb)
+                        mb = k_b * _eval_float_knots(
+                            fk_b, db, sb_eff + qb
+                        ) - k_a * _eval_float_knots(fk_a, da, sa - qb)
                         if mb >= 0.0:
                             good_segs.append(
                                 (qa * unit_sp, qb * unit_sp, ma / unit_sp, mb / unit_sp)
@@ -3562,13 +2609,10 @@ def _fast_screen_route_float_detail(
                             if mb == 0.0:
                                 break
                             qa = qb
-                            pb_qa = pb_qb
-                            m_qa = m_qb
                             ma = mb
                         else:
-                            q_star = _find_marginal_zero_crossing_float(
-                                qa, qb, ma, mb, pb_qa, pb_qb, m_qa, m_qb, k_b
-                            )
+                            denom = ma - mb
+                            q_star = qa + (qb - qa) * ma / denom if denom > 0.0 else qa
                             if q_star > qa:
                                 good_segs.append(
                                     (qa * unit_sp, q_star * unit_sp, ma / unit_sp, 0.0)
@@ -3578,13 +2622,15 @@ def _fast_screen_route_float_detail(
                     dest_segs_f, _, _ = _merge_buy_orders_with_market_float(
                         fk_b, sb_eff, db, rem_orders_f, q_cap
                     )
-                    a_pts_set: set[float] = set(r_pts_f)
+                    a_pts_f: list[float] = []
                     if da > 0.0:
-                        for dk, _ in fk_a:
-                            qp = sa - dk * da
-                            if 0.0 < qp < q_cap:
-                                a_pts_set.add(qp)
-                    a_pts_f = sorted(a_pts_set)
+                        a_pts_f = sorted(
+                            {
+                                sa - dk * da
+                                for dk, _ in fk_a
+                                if 0.0 < sa - dk * da < q_cap
+                            }
+                        )
                     stopped = False
                     for bq0, bq1, bp0, bp1 in dest_segs_f:
                         if stopped or bq1 <= bq0:
@@ -3604,15 +2650,7 @@ def _fast_screen_route_float_detail(
                                 if bp0 == bp1
                                 else bp0 + (bp1 - bp0) * (qa - bq0) / b_span
                             )
-                            m_qa = (
-                                _combined_risk_float(
-                                    time_mult_f, self_off_f + qa, db,
-                                    start_d_f, full_d_f, d_min_f, c_min_f,
-                                )
-                                if use_risk
-                                else 1.0
-                            )
-                            ma = k_b * pb_qa * m_qa - k_a * pa_qa
+                            ma = k_b * pb_qa - k_a * pa_qa
                             if ma <= 0.0:
                                 stopped = True
                                 break
@@ -3622,15 +2660,7 @@ def _fast_screen_route_float_detail(
                                 if bp0 == bp1
                                 else bp0 + (bp1 - bp0) * (qb - bq0) / b_span
                             )
-                            m_qb = (
-                                _combined_risk_float(
-                                    time_mult_f, self_off_f + qb, db,
-                                    start_d_f, full_d_f, d_min_f, c_min_f,
-                                )
-                                if use_risk
-                                else 1.0
-                            )
-                            mb = k_b * pb_qb * m_qb - k_a * pa_qb
+                            mb = k_b * pb_qb - k_a * pa_qb
                             if mb >= 0.0:
                                 good_segs.append(
                                     (
@@ -3644,8 +2674,9 @@ def _fast_screen_route_float_detail(
                                     stopped = True
                                     break
                             else:
-                                q_star = _find_marginal_zero_crossing_float(
-                                    qa, qb, ma, mb, pb_qa, pb_qb, m_qa, m_qb, k_b
+                                denom = ma - mb
+                                q_star = (
+                                    qa + (qb - qa) * ma / denom if denom > 0.0 else qa
                                 )
                                 if q_star > qa:
                                     good_segs.append(
@@ -3660,7 +2691,7 @@ def _fast_screen_route_float_detail(
                                 break
                     good_rem_orders[gid] = rem_orders_f
             else:
-                m0 = k_b * p_b_top * m_start_f - k_a * p_a
+                m0 = k_b * p_b_top - k_a * p_a
                 if m0 > 0.0:
                     good_segs.append(
                         (0.0, q_cap * unit_sp, m0 / unit_sp, 0.0)
@@ -3784,47 +2815,20 @@ def _fast_screen_route_float_detail(
                 sb_eff = sb_base + dest_mkt_offsets.get(g, 0.0)
                 bc = k_a * _integrate_float_price(origin_intel, g, sa - q, sa)
                 rem_ord = good_rem_orders.get(g, ())
-                db_g = dest_intel.consumption_float(g)
-                self_off_g = dest_offsets.get(g, 0.0)
-                if isinstance(model_b, FiveBandPriceModel):
+                if not rem_ord:
+                    sr = k_b * _integrate_float_price(dest_intel, g, sb_eff, sb_eff + q)
+                elif isinstance(model_b, FiveBandPriceModel):
                     fk_b2 = model_b.clamped_days_knots_float(
                         g, is_specialty=dest_intel.is_specialty(g)
                     )
-                    if use_risk:
-                        gross_r, _, _ = _integrate_risk_discounted_market_float(
-                            fk_b2, sb_eff, db_g, rem_ord, q, self_off_g,
-                            time_mult_f, start_d_f, full_d_f, d_min_f, c_min_f,
-                        )
-                        sr = k_b * gross_r
-                    elif not rem_ord:
-                        sr = k_b * _integrate_float_price(dest_intel, g, sb_eff, sb_eff + q)
-                    else:
-                        segs_g, _, _ = _merge_buy_orders_with_market_float(
-                            fk_b2, sb_eff, db_g, rem_ord, q
-                        )
-                        sr = k_b * sum(
-                            (p0 + p1) * 0.5 * (q1 - q0) for q0, q1, p0, p1 in segs_g
-                        )
-                else:
-                    raw_sr = (
-                        k_b * _integrate_float_price(dest_intel, g, sb_eff, sb_eff + q)
-                        if not rem_ord
-                        else k_b * q * rem_ord[0][1]
+                    segs_g, _, _ = _merge_buy_orders_with_market_float(
+                        fk_b2, sb_eff, dest_intel.consumption_float(g), rem_ord, q
                     )
-                    if use_risk:
-                        m_avg = 0.5 * (
-                            _combined_risk_float(
-                                time_mult_f, self_off_g, db_g,
-                                start_d_f, full_d_f, d_min_f, c_min_f,
-                            )
-                            + _combined_risk_float(
-                                time_mult_f, self_off_g + q, db_g,
-                                start_d_f, full_d_f, d_min_f, c_min_f,
-                            )
-                        )
-                        sr = raw_sr * m_avg
-                    else:
-                        sr = raw_sr
+                    sr = k_b * sum(
+                        (p0 + p1) * 0.5 * (q1 - q0) for q0, q1, p0, p1 in segs_g
+                    )
+                else:
+                    sr = k_b * q * rem_ord[0][1]
                 gp = sr - bc
                 if gp > 0.0:
                     alloc_qty[g] = q
@@ -3854,9 +2858,6 @@ def _fast_screen_route_float(
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
     voyage_days_float: float = 0.0,
-    current_tick: int | None = None,
-    risk_travel_ticks: int | None = None,
-    ticks_per_day: int = 24,
 ) -> tuple[float, int]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線預期淨利潤，回傳 `(淨利潤估值, 快篩跳過數)`。"""
     est_net, qr, _, _ = _fast_screen_route_float_detail(
@@ -3870,9 +2871,6 @@ def _fast_screen_route_float(
         leftover_goods=leftover_goods,
         config=config,
         voyage_days_float=voyage_days_float,
-        current_tick=current_tick,
-        risk_travel_ticks=risk_travel_ticks,
-        ticks_per_day=ticks_per_day,
     )
     return (est_net, qr)
 
@@ -4935,9 +3933,6 @@ class TrampTraderAI:
                     leftover_goods=leftovers,
                     config=self._config,
                     voyage_days_float=v_days_f,
-                    current_tick=current_tick,
-                    risk_travel_ticks=travel_ticks,
-                    ticks_per_day=tpd,
                 )
                 self._quick_reject_skips += qr
                 if est_net > 0.0:
@@ -4989,7 +3984,6 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
-                current_tick=current_tick,
             )
             if count_quick_rejects_during_exact:
                 self._quick_reject_skips += plan.quick_rejects
@@ -5142,9 +4136,6 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     voyage_days_float=v_xy_f,
-                    current_tick=current_tick,
-                    risk_travel_ticks=t_xy,
-                    ticks_per_day=tpd,
                 )
                 self._quick_reject_skips += qr
                 if est_net > 0.0:
@@ -5203,7 +4194,6 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
-                current_tick=current_tick,
             )
             if count_qr_in_exact:
                 self._quick_reject_skips += plan_xy.quick_rejects
@@ -5415,7 +4405,6 @@ class TrampTraderAI:
                     config=self._config,
                     port_min_stay_ticks=self._score_stay_ticks(world),
                     ticks_per_day=world.config.ticks_per_day,
-                    current_tick=current_tick,
                 )
                 if piggyback_plan.qualifies and self._execute_outbound_plan(
                     world=world,
@@ -5521,9 +4510,6 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 voyage_days_float=v_hb_f,
-                current_tick=current_tick,
-                risk_travel_ticks=t_hb,
-                ticks_per_day=tpd,
             )
             self._quick_reject_skips += qr1
             out_ok = est_out > 0.0
@@ -5549,9 +4535,6 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     voyage_days_float=v_ret_f,
-                    current_tick=current_tick,
-                    risk_travel_ticks=ret_proj_t,
-                    ticks_per_day=tpd,
                 )
                 self._quick_reject_skips += qr2
             ret_ok = t_bh is not None and est_ret > 0.0 and (out_ok or is_hold_empty)
@@ -5620,7 +4603,6 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
-                current_tick=current_tick,
             )
 
             ret_plan: PlannedTradeRoute | None = None
@@ -5683,7 +4665,6 @@ class TrampTraderAI:
                     port_min_stay_ticks=stay,
                     ticks_per_day=tpd,
                     projection_ticks=ret_proj_t_exact,
-                    current_tick=current_tick,
                 )
 
             conf_b = self._freshness_confidence_multiplier(
@@ -5890,9 +4871,6 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 voyage_days_float=v_ax_f,
-                current_tick=current_tick,
-                risk_travel_ticks=t_ax,
-                ticks_per_day=tpd,
             )
             self._quick_reject_skips += qr1
             ax_ok = est_ax > 0.0
@@ -5914,9 +4892,6 @@ class TrampTraderAI:
                 leftover_goods=None,
                 config=self._config,
                 voyage_days_float=v_xh_f,
-                current_tick=current_tick,
-                risk_travel_ticks=t_ax + stay + t_xh,
-                ticks_per_day=tpd,
             )
             self._quick_reject_skips += qr2
             if est_xh > 0.0:
@@ -5963,7 +4938,6 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
-                current_tick=current_tick,
             )
             if not plan_ax.qualifies and not is_hold_empty:
                 continue
@@ -6016,7 +4990,6 @@ class TrampTraderAI:
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
                 projection_ticks=t_ax + stay + t_xh,
-                current_tick=current_tick,
             )
             if not plan_xh.qualifies:
                 continue
@@ -6185,7 +5158,6 @@ class TrampTraderAI:
                             config=self._config,
                             port_min_stay_ticks=stay,
                             ticks_per_day=world.config.ticks_per_day,
-                            current_tick=current_tick,
                         )
                         if home_plan.qualifies:
                             home_goods = {g for g, _ in home_plan.buy_quantities} | {
