@@ -88,7 +88,8 @@ class TraderAdvisorConfig:
         )
     )
     staple_feeder_low_stock_days: Fraction = Fraction(15, 1)
-    home_staple_deficit_stock_days: Fraction = Fraction(18, 1)
+    home_staple_deficit_stock_days: Fraction = Fraction(5, 1)
+    home_staple_self_rescue_bonus: Fraction = Fraction(5, 4)
     staple_feeder_bonus_multiplier: Fraction = Fraction(3, 2)
     max_triangle_loops_per_anchor: int = 30
     triangle_neighbor_pool_size: int = 8
@@ -135,6 +136,8 @@ class TraderAdvisorConfig:
             raise ValueError("staple_feeder_low_stock_days must be >= 0")
         if self.home_staple_deficit_stock_days < 0:
             raise ValueError("home_staple_deficit_stock_days must be >= 0")
+        if self.home_staple_self_rescue_bonus < 1:
+            raise ValueError("home_staple_self_rescue_bonus must be >= 1")
         if self.staple_feeder_bonus_multiplier < 1:
             raise ValueError("staple_feeder_bonus_multiplier must be >= 1")
         if self.max_triangle_loops_per_anchor < 0:
@@ -914,6 +917,27 @@ def _compute_deficient_home_staples(
     return result
 
 
+def _packed_goods_for_return_leg(
+    loop_ports: tuple[str, ...],
+    *,
+    anchor: str,
+    fleet: FleetProfile,
+    leg_cache: Mapping[
+        tuple[str, str, Fraction, Fraction], tuple[float, bool, set[str], bool]
+    ],
+) -> AbstractSet[str]:
+    """自快取擷取返港航段實際裝艙後仍有分配艙位（且正邊際毛利）的貨種集合。"""
+    if len(loop_ports) < 2 or anchor not in loop_ports:
+        return frozenset()
+    return_orig = loop_ports[(loop_ports.index(anchor) - 1) % len(loop_ports)]
+    cached = leg_cache.get(
+        (return_orig, anchor, fleet.cargo_capacity, fleet.speed_cells_per_tick)
+    )
+    if cached is None:
+        return frozenset()
+    return cached[2]
+
+
 def _home_fed_staple_goods(
     loop_ports: tuple[str, ...],
     *,
@@ -921,8 +945,9 @@ def _home_fed_staple_goods(
     deficient_home_staples: Mapping[str, float],
     known_intels: Mapping[str, CityMarketIntel],
     profiles: Mapping[str, PortSupplyDemandProfile],
+    packed_return_goods: AbstractSet[str],
 ) -> tuple[str, frozenset[str]]:
-    """檢查環線返抵母港那一段是否自合格出口產地載回母港指定短缺民生品。"""
+    """檢查環線返抵母港那一段是否自合格出口產地實際裝艙載回母港指定短缺民生品（須有正邊際毛利與有效艙位）。"""
     if not deficient_home_staples or len(loop_ports) < 2 or anchor not in loop_ports:
         return ("", frozenset())
     anchor_idx = loop_ports.index(anchor)
@@ -935,7 +960,7 @@ def _home_fed_staple_goods(
     true_dc = orig_intel.true_daily_consumption
     matched: set[str] = set()
     for gid in deficient_home_staples:
-        if gid not in orig_prof.surplus_goods:
+        if gid not in orig_prof.surplus_goods or gid not in packed_return_goods:
             continue
         cons_ref_f = orig_intel.consumption_float(gid)
         true_cons_f = (
@@ -956,6 +981,7 @@ def _home_fed_staple_goods(
 def _evaluate_feeder_loop_priority(
     *,
     role: MandateRole,
+    archetype: MerchantArchetype,
     is_home_bound: bool,
     anchor: str,
     loop_ports: tuple[str, ...],
@@ -966,9 +992,10 @@ def _evaluate_feeder_loop_priority(
     most_urgent_home_staple: str | None,
     known_intels: Mapping[str, CityMarketIntel],
     profiles: Mapping[str, PortSupplyDemandProfile],
+    packed_return_goods: AbstractSet[str],
     config: TraderAdvisorConfig,
 ) -> tuple[int, int, str]:
-    """計算班輪對稱優先級（情況 A 母港結構性缺口自救優先；情況 B 產地／寬裕港對外穩糧）。"""
+    """計算班輪對稱與流派分層優先級（情況 A 民生商硬優先自救／主幹冒險商軟加成；情況 B 對外穩糧）。"""
     if role is not MandateRole.STAPLE_FEEDER_LOOP:
         return (0, base_score, base_reason)
     if is_home_bound and deficient_home_staples:
@@ -978,26 +1005,39 @@ def _evaluate_feeder_loop_priority(
             deficient_home_staples=deficient_home_staples,
             known_intels=known_intels,
             profiles=profiles,
+            packed_return_goods=packed_return_goods,
         )
-        eff_score = base_score
-        if home_fed and (not is_external_feeder) and config.enable_staple_feeder_bonus:
-            eff_score = max(
-                1, int(round(base_score * float(config.staple_feeder_bonus_multiplier)))
-            )
-        if most_urgent_home_staple is not None and most_urgent_home_staple in home_fed:
-            tier = 3
-        elif home_fed:
-            tier = 2
-        elif is_external_feeder:
-            tier = 1
-        else:
-            tier = 0
-        eff_reason = (
-            f"HOME_FEEDER:{'+'.join(sorted(home_fed))}@{return_orig}->{anchor}"
-            if home_fed
-            else base_reason
-        )
-        return (tier, eff_score, eff_reason)
+        if home_fed:
+            eff_score = base_score
+            if (not is_external_feeder) and config.enable_staple_feeder_bonus:
+                eff_score = max(
+                    1,
+                    int(
+                        round(eff_score * float(config.staple_feeder_bonus_multiplier))
+                    ),
+                )
+            if archetype is MerchantArchetype.REGIONAL_STAPLE:
+                tier = (
+                    3
+                    if (
+                        most_urgent_home_staple is not None
+                        and most_urgent_home_staple in home_fed
+                    )
+                    else 2
+                )
+            else:
+                tier = 1
+                if config.enable_staple_feeder_bonus:
+                    eff_score = max(
+                        1,
+                        int(
+                            round(
+                                eff_score * float(config.home_staple_self_rescue_bonus)
+                            )
+                        ),
+                    )
+            eff_reason = f"HOME_FEEDER:{'+'.join(sorted(home_fed))}@{return_orig}->{anchor}"
+            return (tier, eff_score, eff_reason)
     tier = 1 if is_external_feeder else 0
     return (tier, base_score, base_reason)
 
@@ -1241,8 +1281,19 @@ def assign_guild_mandates(
             )
             if sc <= 0:
                 continue
+            packed_ret_goods = (
+                _packed_goods_for_return_leg(
+                    loop,
+                    anchor=anchor,
+                    fleet=fl,
+                    leg_cache=leg_cache,
+                )
+                if (is_home_bound and deficient_home_staples)
+                else frozenset()
+            )
             tier, eff_sc, eff_reason = _evaluate_feeder_loop_priority(
                 role=role,
+                archetype=archetype,
                 is_home_bound=is_home_bound,
                 anchor=anchor,
                 loop_ports=loop,
@@ -1253,6 +1304,7 @@ def assign_guild_mandates(
                 most_urgent_home_staple=most_urgent_home_staple,
                 known_intels=known_intels,
                 profiles=profiles,
+                packed_return_goods=packed_ret_goods,
                 config=config,
             )
             disjoint_bonus = 1 if not (ext_set & used_ext_ports) else 0
@@ -1312,9 +1364,20 @@ def assign_guild_mandates(
                         _voyage_ticks_cache=voyage_ticks_cache,
                     )
                     if old_sc > 0:
+                        old_packed_ret_goods = (
+                            _packed_goods_for_return_leg(
+                                old_m.loop_ports,
+                                anchor=anchor,
+                                fleet=fl,
+                                leg_cache=leg_cache,
+                            )
+                            if (is_home_bound and deficient_home_staples)
+                            else frozenset()
+                        )
                         old_tier, old_eff_sc, old_eff_reason = (
                             _evaluate_feeder_loop_priority(
                                 role=role,
+                                archetype=archetype,
                                 is_home_bound=is_home_bound,
                                 anchor=anchor,
                                 loop_ports=old_m.loop_ports,
@@ -1325,6 +1388,7 @@ def assign_guild_mandates(
                                 most_urgent_home_staple=most_urgent_home_staple,
                                 known_intels=known_intels,
                                 profiles=profiles,
+                                packed_return_goods=old_packed_ret_goods,
                                 config=config,
                             )
                         )
