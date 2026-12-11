@@ -1072,6 +1072,7 @@ def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -
 
     # 2) trader_advisor 關鍵閾值檢查
     assert ta.home_staple_deficit_stock_days == Fraction(5, 1)
+    assert ta.home_staple_recovery_stock_days == Fraction(10, 1)
     assert ta.home_staple_self_rescue_bonus == Fraction(5, 4)
     invalid_advisor_cases = (
         ("review_interval_days", dataclasses.replace(ta, review_interval_days=0)),
@@ -1082,6 +1083,14 @@ def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -
         (
             "home_staple_deficit_stock_days",
             dataclasses.replace(ta, home_staple_deficit_stock_days=Fraction(-1, 1)),
+        ),
+        (
+            "home_staple_recovery_stock_days",
+            dataclasses.replace(ta, home_staple_recovery_stock_days=Fraction(-1, 1)),
+        ),
+        (
+            "home_staple_recovery_stock_days",
+            dataclasses.replace(ta, home_staple_recovery_stock_days=Fraction(3, 1)),
         ),
         (
             "home_staple_self_rescue_bonus",

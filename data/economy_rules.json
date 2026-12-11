@@ -164,6 +164,7 @@
     },
     "staple_feeder_low_stock_days": "15",
     "home_staple_deficit_stock_days": "5",
+    "home_staple_recovery_stock_days": "10",
     "home_staple_self_rescue_bonus": "1.25",
     "staple_feeder_bonus_multiplier": "1.50",
     "max_triangle_loops_per_anchor": 30,
@@ -1150,8 +1151,14 @@
       "source": "docs/design/economy_v11.md §7.3"
     },
     "trader_advisor.home_staple_deficit_stock_days": {
-      "purpose": "歸屬母港之穩糧班輪（STAPLE_FEEDER_LOOP）判定母港進入特定民生品結構性急缺自救模式的最大庫存天數門檻（緊貼 Band 0 紅燈線 3 天留航程緩衝；須同時滿足本地日產 < 真實日耗且返港段有效裝載正毛利）",
+      "purpose": "歸屬母港之穩糧班輪（STAPLE_FEEDER_LOOP）判定母港進入特定民生品結構性急缺自救模式的最大庫存天數進入門檻（緊貼 Band 0 紅燈線 3 天留航程緩衝；須同時滿足本地日產 < 真實日耗且返港段有效裝載正毛利，並與 home_staple_recovery_stock_days 構成進入／解除遲滯區間）",
       "unit": "消耗天數（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.home_staple_recovery_stock_days": {
+      "purpose": "已處於母港民生自救狀態之班輪解除自救遲滯區間（Schmitt Trigger）的庫存回復天數門檻（對齊 Band 1→Band 2 平衡邊界 10 天；未滿此值前持續視為待補缺口，惟返港段毛利<=0或實載為0仍自動退場）",
+      "unit": "消耗天數（>= home_staple_deficit_stock_days，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
     },

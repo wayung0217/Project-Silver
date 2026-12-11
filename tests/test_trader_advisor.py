@@ -1624,6 +1624,7 @@ def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() ->
         enable_mandate_hysteresis=True,
         mandate_switch_hysteresis_ratio=Fraction(2, 1),
         home_staple_deficit_stock_days=Fraction(5, 1),
+        home_staple_recovery_stock_days=Fraction(10, 1),
         home_staple_self_rescue_bonus=Fraction(5, 4),
         staple_feeder_low_stock_days=Fraction(15, 1),
         staple_good_ids=frozenset({"rice", "salt"}),
@@ -1691,6 +1692,7 @@ def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() ->
     assert feeder_m.role is MandateRole.STAPLE_FEEDER_LOOP
     assert feeder_m.loop_ports[-1] == "rice_prod"
     assert feeder_m.reason_tag == "HOME_FEEDER:rice@rice_prod->home"
+    assert feeder_m.home_rescue_goods == ("rice",)
 
     # 2) 米鹽雙缺且米更急迫（rice=10=2d vs salt=20=4d），即使舊線是高分 salt_prod 亦不被慣性卡死
     intels_both = _world_intels(home_rice=10, home_salt=20)
@@ -1704,6 +1706,7 @@ def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() ->
             issued_tick=0,
             expected_daily_score=999999,
             reason_tag="HOME_FEEDER:salt@salt_prod->home",
+            home_rescue_goods=("salt",),
         ),
     }
     mandates_both = assign_guild_mandates(
@@ -1721,6 +1724,7 @@ def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() ->
     assert feeder_urgent.role is MandateRole.STAPLE_FEEDER_LOOP
     assert feeder_urgent.loop_ports[-1] == "rice_prod"
     assert feeder_urgent.reason_tag.startswith("HOME_FEEDER:rice")
+    assert feeder_urgent.home_rescue_goods == ("rice",)
 
     # 3) 情況 B（自足產地母港）：home 自身米鹽日產 >= 真耗，維持對外港穩糧外送
     intels_prod = _world_intels(home_rice=150, home_salt=150, home_rice_prod=20, home_salt_prod=20)
@@ -1737,6 +1741,7 @@ def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() ->
     feeder_prod = mandates_prod["fl_feeder"]
     assert feeder_prod.role is MandateRole.STAPLE_FEEDER_LOOP
     assert feeder_prod.reason_tag.startswith("FEEDER:staple@")
+    assert feeder_prod.home_rescue_goods == ()
 
 
 def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering() -> None:
@@ -1853,7 +1858,7 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
     def_staples = {"rice": 4.0, "salt": 4.8}
 
     # 被擠佔或零負毛利線皆不得升格為 HOME_FEEDER
-    t_crowded, sc_crowded, r_crowded = _evaluate_feeder_loop_priority(
+    t_crowded, sc_crowded, r_crowded, rg_crowded = _evaluate_feeder_loop_priority(
         role=MandateRole.STAPLE_FEEDER_LOOP,
         archetype=MerchantArchetype.REGIONAL_STAPLE,
         is_home_bound=True,
@@ -1869,9 +1874,9 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
         packed_return_goods=_packed_goods_for_return_leg(("home", "silk_rice_prod"), anchor="home", fleet=fleet, leg_cache=leg_cache),
         config=cfg,
     )
-    assert t_crowded == 0 and sc_crowded == 20000 and not r_crowded.startswith("HOME_FEEDER:")
+    assert t_crowded == 0 and sc_crowded == 20000 and not r_crowded.startswith("HOME_FEEDER:") and rg_crowded == ()
 
-    t_tax, _, r_tax = _evaluate_feeder_loop_priority(
+    t_tax, _, r_tax, rg_tax = _evaluate_feeder_loop_priority(
         role=MandateRole.STAPLE_FEEDER_LOOP,
         archetype=MerchantArchetype.REGIONAL_STAPLE,
         is_home_bound=True,
@@ -1887,12 +1892,12 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
         packed_return_goods=_packed_goods_for_return_leg(("home", "neg_margin_salt"), anchor="home", fleet=fleet, leg_cache=leg_cache),
         config=cfg,
     )
-    assert t_tax == 0 and not r_tax.startswith("HOME_FEEDER:")
+    assert t_tax == 0 and not r_tax.startswith("HOME_FEEDER:") and rg_tax == ()
 
     # 流派分層：REGIONAL_STAPLE 拿 tier=3 硬優先級；TRUNK_MERCHANT 維持 tier=1 並享 1.25x 軟加成
     clean_loop = ("home", "clean_rice_prod")
     clean_packed_set = _packed_goods_for_return_leg(clean_loop, anchor="home", fleet=fleet, leg_cache=leg_cache)
-    t_reg, sc_reg, r_reg = _evaluate_feeder_loop_priority(
+    t_reg, sc_reg, r_reg, rg_reg = _evaluate_feeder_loop_priority(
         role=MandateRole.STAPLE_FEEDER_LOOP,
         archetype=MerchantArchetype.REGIONAL_STAPLE,
         is_home_bound=True,
@@ -1908,9 +1913,9 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
         packed_return_goods=clean_packed_set,
         config=cfg,
     )
-    assert t_reg == 3 and sc_reg == 8500 and r_reg == "HOME_FEEDER:rice@clean_rice_prod->home"
+    assert t_reg == 3 and sc_reg == 8500 and r_reg == "HOME_FEEDER:rice@clean_rice_prod->home" and rg_reg == ("rice",)
 
-    t_tr_hi, sc_tr_hi, r_tr_hi = _evaluate_feeder_loop_priority(
+    t_tr_hi, sc_tr_hi, r_tr_hi, rg_tr_hi = _evaluate_feeder_loop_priority(
         role=MandateRole.STAPLE_FEEDER_LOOP,
         archetype=MerchantArchetype.TRUNK_MERCHANT,
         is_home_bound=True,
@@ -1926,10 +1931,10 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
         packed_return_goods=clean_packed_set,
         config=cfg,
     )
-    assert t_tr_hi == 1 and sc_tr_hi == 10625 and r_tr_hi == "HOME_FEEDER:rice@clean_rice_prod->home"
+    assert t_tr_hi == 1 and sc_tr_hi == 10625 and r_tr_hi == "HOME_FEEDER:rice@clean_rice_prod->home" and rg_tr_hi == ("rice",)
 
     # 底分僅 5000 的低利自救（*1.25 = 6250）與高分外送（10000）同在 tier=1，絕不反客為主壓過主力線
-    t_tr_lo, sc_tr_lo, _ = _evaluate_feeder_loop_priority(
+    t_tr_lo, sc_tr_lo, _, rg_tr_lo = _evaluate_feeder_loop_priority(
         role=MandateRole.STAPLE_FEEDER_LOOP,
         archetype=MerchantArchetype.TRUNK_MERCHANT,
         is_home_bound=True,
@@ -1945,7 +1950,264 @@ def test_home_feeder_requires_packed_cargo_positive_margin_and_archetype_tiering
         packed_return_goods=clean_packed_set,
         config=cfg,
     )
-    assert t_tr_lo == 1 and sc_tr_lo == 6250 < 10000
+    assert t_tr_lo == 1 and sc_tr_lo == 6250 < 10000 and rg_tr_lo == ("rice",)
+
+
+def test_home_feeder_schmitt_trigger_hysteresis_and_origin_band1_stability() -> None:
+    """驗證三道防震盪修補：5d/10d 無狀態 Schmitt 遲滯、僅 self-rescue 升級破 1.20x 慣性、與產地 9.5d 非紅燈穩定合格。"""
+    from silver_sim.trader_advisor import (
+        _home_fed_staple_goods,
+        extract_port_supply_demand_profiles,
+    )
+
+    std_rice = GoodPriceProfile(
+        base_price=Fraction(10, 1),
+        price_floor=Fraction(2, 1),
+        price_ceiling=Fraction(25, 1),
+        elasticity=Fraction(45, 100),
+        band0_width_days=Fraction(3, 1),
+        band1_width_days=Fraction(7, 1),
+        band2_base_width_days=Fraction(10, 1),
+        specialty_band2_multiplier=Fraction(2, 1),
+        band2_half_swing_ratio=Fraction(5, 100),
+        band1_swing_ratio=Fraction(45, 100),
+    )
+    pm = FiveBandPriceModel(
+        {
+            "rice": std_rice,
+            "salt": _good_profile(10),
+            "silk": _good_profile(80),
+        }
+    )
+    dists = {
+        (a, b): Fraction(5 if {a, b} != {"home", "big_hub"} else 4, 1)
+        for a in ("home", "rice_prod", "big_hub")
+        for b in ("home", "rice_prod", "big_hub")
+        if a != b
+    }
+    cfg = TraderAdvisorConfig(
+        enabled=True,
+        enable_staple_feeder_bonus=True,
+        enable_mandate_hysteresis=True,
+        mandate_switch_hysteresis_ratio=Fraction(6, 5),
+        home_staple_deficit_stock_days=Fraction(5, 1),
+        home_staple_recovery_stock_days=Fraction(10, 1),
+        home_staple_self_rescue_bonus=Fraction(5, 4),
+        staple_feeder_low_stock_days=Fraction(15, 1),
+        staple_good_ids=frozenset({"rice", "salt"}),
+        liner_fleet_ratio=Fraction(2, 3),
+    )
+    fleets = (
+        FleetProfile("fl_trunk", "home", True, "home", Fraction(200, 1), Fraction(1, 1)),
+        FleetProfile("fl_feeder", "home", True, "home", Fraction(120, 1), Fraction(1, 1)),
+        FleetProfile("fl_roamer", "home", True, "home", Fraction(80, 1), Fraction(2, 1)),
+    )
+
+    def _build_intels(*, home_rice_days: float, prod_rice_days: float, hub_rice_days: float = 1.0, home_silk: int = 500, prod_silk: int = 10) -> dict[str, CityMarketIntel]:
+        return {
+            "home": _make_intel(
+                city_id="home",
+                price_model=pm,
+                consumption={"rice": Fraction(10), "salt": Fraction(5), "silk": Fraction(2)},
+                specialty_goods=frozenset({"silk"}),
+                stocks_whole={"rice": int(home_rice_days * 10), "salt": 150, "silk": home_silk},
+                local_daily_production={"silk": Fraction(20)},
+            ),
+            "rice_prod": _make_intel(
+                city_id="rice_prod",
+                price_model=pm,
+                consumption={"rice": Fraction(10), "salt": Fraction(5), "silk": Fraction(5)},
+                specialty_goods=frozenset({"rice"}),
+                stocks_whole={"rice": int(prod_rice_days * 10), "salt": 150, "silk": prod_silk},
+                local_daily_production={"rice": Fraction(40)},
+            ),
+            "big_hub": _make_intel(
+                city_id="big_hub",
+                price_model=pm,
+                consumption={"rice": Fraction(80), "salt": Fraction(5), "silk": Fraction(60)},
+                specialty_goods=frozenset(),
+                stocks_whole={"rice": int(hub_rice_days * 80), "salt": 150, "silk": 10},
+                local_daily_production={},
+            ),
+        }
+
+    # 1) Schmitt Trigger 無狀態雙門檻：6.5d 初審不進自救；4.0d 進入後紀錄 home_rescue_goods=("rice",)；
+    #    7.0d（5<=7<10）傳入上期 FleetMandate 續命保持自救；補回 10.5d (>=10d) 解除自救
+    intels_65 = _build_intels(home_rice_days=6.5, prod_rice_days=20.0)
+    m_fresh_65 = assign_guild_mandates(
+        owner_key="trader:schmitt",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_65,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    assert not m_fresh_65["fl_feeder"].reason_tag.startswith("HOME_FEEDER:")
+    assert m_fresh_65["fl_feeder"].home_rescue_goods == ()
+
+    intels_40 = _build_intels(home_rice_days=4.0, prod_rice_days=20.0)
+    m_enter_40 = assign_guild_mandates(
+        owner_key="trader:schmitt",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_40,
+        distance_cells_by_pair=dists,
+        current_tick=168,
+        config=cfg,
+        existing_mandates=m_fresh_65,
+    )
+    assert m_enter_40["fl_feeder"].loop_ports[-1] == "rice_prod"
+    assert m_enter_40["fl_feeder"].reason_tag == "HOME_FEEDER:rice@rice_prod->home"
+    assert m_enter_40["fl_feeder"].home_rescue_goods == ("rice",)
+
+    intels_70 = _build_intels(home_rice_days=7.0, prod_rice_days=20.0)
+    m_hold_70 = assign_guild_mandates(
+        owner_key="trader:schmitt",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_70,
+        distance_cells_by_pair=dists,
+        current_tick=336,
+        config=cfg,
+        existing_mandates=m_enter_40,
+    )
+    assert m_hold_70["fl_feeder"].loop_ports[-1] == "rice_prod"
+    assert m_hold_70["fl_feeder"].reason_tag == "HOME_FEEDER:rice@rice_prod->home"
+    assert m_hold_70["fl_feeder"].home_rescue_goods == ("rice",)
+
+    intels_105 = _build_intels(home_rice_days=10.5, prod_rice_days=20.0)
+    m_exit_105 = assign_guild_mandates(
+        owner_key="trader:schmitt",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_105,
+        distance_cells_by_pair=dists,
+        current_tick=504,
+        config=cfg,
+        existing_mandates=m_hold_70,
+    )
+    assert not m_exit_105["fl_feeder"].reason_tag.startswith("HOME_FEEDER:")
+    assert m_exit_105["fl_feeder"].home_rescue_goods == ()
+
+    # 2) 來源港穩定性：9.5d（Band 1 偏緊但未亮 BAND_0_CRITICAL 紅燈）淨出口產地仍合格；
+    #    跌破 3.0d 至 2.0d（BAND_0_CRITICAL）即被拒絶
+    intels_95_prod = _build_intels(home_rice_days=4.0, prod_rice_days=9.5)
+    m_prod_95 = assign_guild_mandates(
+        owner_key="trader:schmitt",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_95_prod,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    assert m_prod_95["fl_feeder"].loop_ports[-1] == "rice_prod"
+    assert m_prod_95["fl_feeder"].reason_tag == "HOME_FEEDER:rice@rice_prod->home"
+
+    intels_20_prod = _build_intels(home_rice_days=4.0, prod_rice_days=2.0)
+    profs_20 = extract_port_supply_demand_profiles(intels_20_prod, config=cfg)
+    _, fed_at_20 = _home_fed_staple_goods(
+        ("home", "rice_prod"),
+        anchor="home",
+        deficient_home_staples={"rice": 4.0},
+        known_intels=intels_20_prod,
+        profiles=profs_20,
+        packed_return_goods={"rice"},
+    )
+    assert fed_at_20 == frozenset()
+
+    # 3) 續命區間（7.0d）若來源港米價因缺貨高於母港致扣稅毛利 <= 0（無法實載），應自然退出而不強押虧本運送
+    intels_no_profit_70 = _build_intels(home_rice_days=7.0, prod_rice_days=4.0)
+    profs_70 = extract_port_supply_demand_profiles(intels_no_profit_70, config=cfg)
+    _, fed_no_profit = _home_fed_staple_goods(
+        ("home", "rice_prod"),
+        anchor="home",
+        deficient_home_staples={"rice": 7.0},
+        known_intels=intels_no_profit_70,
+        profiles=profs_70,
+        packed_return_goods=set(),
+    )
+    assert fed_no_profit == frozenset()
+
+    # 4) 慣性保護收緊：非自救 tier=0 舊線對新 tier=1 外送線，若新線未能超過 1.20x，必須守住舊線
+    intels_hyst_stable = {
+        "home": _make_intel(
+            city_id="home",
+            price_model=pm,
+            consumption={"rice": Fraction(10), "salt": Fraction(5), "silk": Fraction(2)},
+            specialty_goods=frozenset(),
+            stocks_whole={"rice": 250, "salt": 150, "silk": 100},
+            local_daily_production={"rice": Fraction(20), "salt": Fraction(10)},
+        ),
+        "rice_prod": _make_intel(
+            city_id="rice_prod",
+            price_model=pm,
+            consumption={"rice": Fraction(5), "salt": Fraction(5), "silk": Fraction(40)},
+            specialty_goods=frozenset({"silk"}),
+            stocks_whole={"rice": 150, "salt": 150, "silk": 5},
+            local_daily_production={},
+        ),
+        "big_hub": _make_intel(
+            city_id="big_hub",
+            price_model=pm,
+            consumption={"rice": Fraction(12), "salt": Fraction(5), "silk": Fraction(2)},
+            specialty_goods=frozenset(),
+            stocks_whole={"rice": 45, "salt": 150, "silk": 100},
+            local_daily_production={},
+        ),
+    }
+    single_feeder = (FleetProfile("fl_feeder", "home", True, "home", Fraction(120, 1), Fraction(1, 1)),)
+    profs_hs = extract_port_supply_demand_profiles(intels_hyst_stable, config=cfg)
+    trunk_sc, _, trunk_is_f, _ = score_candidate_loop(
+        loop_ports=("home", "rice_prod"),
+        fleet=single_feeder[0],
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        known_intels=intels_hyst_stable,
+        profiles=profs_hs,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    feeder_sc, _, feeder_is_f, _ = score_candidate_loop(
+        loop_ports=("home", "big_hub"),
+        fleet=single_feeder[0],
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        known_intels=intels_hyst_stable,
+        profiles=profs_hs,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    assert (not trunk_is_f) and feeder_is_f
+    assert feeder_sc < int(trunk_sc * 1.2)
+    kept_tier0 = assign_guild_mandates(
+        owner_key="trader:hyst",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=single_feeder,
+        known_intels=intels_hyst_stable,
+        distance_cells_by_pair=dists,
+        current_tick=168,
+        config=cfg,
+        existing_mandates={
+            "fl_feeder": FleetMandate(
+                fleet_id="fl_feeder",
+                role=MandateRole.STAPLE_FEEDER_LOOP,
+                loop_ports=("home", "rice_prod"),
+                focus_goods=("silk",),
+                issued_tick=0,
+                expected_daily_score=trunk_sc,
+                reason_tag="TRUNK:home->rice_prod",
+            )
+        },
+    )["fl_feeder"]
+    assert kept_tier0.loop_ports == ("home", "rice_prod"), f"tier 0->1 unexpectedly broke hysteresis: {kept_tier0}"
 
 
 def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
@@ -1980,17 +2242,22 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         if float(it.local_production_of("salt")) > float(it.true_consumption_of("salt"))
     }
 
-    # 2) 期中壓測（非產米港 2d 紅燈米、非產鹽港 6d 鹽、且廣州本身米緊僅 6d）：
-    #    四小港（堺／汶萊／那霸／麻六甲，民生商）＋馬尼拉（主幹商，靠 1.25x 軟加成）返港必自餘裕產米港拉米回家，並避開緊繃廣州
+    # 2) 期中壓測（非產米港 2d 紅燈米、非產鹽港 6d 鹽、且廣州本身陷入 2d 紅燈危機 + 其餘餘裕產地 9.5d Band-1 偏緊）：
+    #    四小港（堺／汶萊／那霸／麻六甲，民生商）＋馬尼拉（主幹商，靠 1.25x 軟加成）仍須自非紅燈淨產米港拉米回家，並避開紅燈廣州
     stress_intels: dict[str, CityMarketIntel] = {}
     for cid, it in live_intels.items():
         stocks = {g: it.stock_of(g) for g in it.list_tradable_goods()}
         if cid == "guangzhou":
             stocks["rice"] = Quantity(
-                raw=int(it.consumption_float("rice") * 6.0 * it.qty_scale),
+                raw=int(it.consumption_float("rice") * 2.0 * it.qty_scale),
                 scale=it.qty_scale,
             )
-        elif cid not in rice_exporters:
+        elif cid in rice_exporters:
+            stocks["rice"] = Quantity(
+                raw=int(it.consumption_float("rice") * 9.5 * it.qty_scale),
+                scale=it.qty_scale,
+            )
+        else:
             stocks["rice"] = Quantity(
                 raw=int(it.consumption_float("rice") * 2.0 * it.qty_scale),
                 scale=it.qty_scale,
@@ -2055,6 +2322,7 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         assert fm.role is MandateRole.STAPLE_FEEDER_LOOP
         assert fm.loop_ports[-1] in loose_rice_exporters, f"{feeder_fid} got {fm}"
         assert fm.reason_tag.startswith("HOME_FEEDER:rice@"), f"{feeder_fid} got {fm}"
+        assert "rice" in fm.home_rescue_goods
 
     # 3) 產米港（大員／大城二／釜山／廣州二／會安）即使本身不產鹽且鹽為 6d (>= 5d)，仍維持外送穩糧（情況 B）
     for prod_tid, prod_fid in (
@@ -2067,6 +2335,8 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         pm_out = _run_stress_for(prod_tid)[prod_fid]
         assert pm_out.role is MandateRole.STAPLE_FEEDER_LOOP
         assert pm_out.reason_tag.startswith("FEEDER:staple@"), f"{prod_fid} got {pm_out}"
+        assert pm_out.home_rescue_goods == ()
+
 
 
 

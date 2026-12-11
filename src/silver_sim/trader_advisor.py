@@ -89,6 +89,7 @@ class TraderAdvisorConfig:
     )
     staple_feeder_low_stock_days: Fraction = Fraction(15, 1)
     home_staple_deficit_stock_days: Fraction = Fraction(5, 1)
+    home_staple_recovery_stock_days: Fraction = Fraction(10, 1)
     home_staple_self_rescue_bonus: Fraction = Fraction(5, 4)
     staple_feeder_bonus_multiplier: Fraction = Fraction(3, 2)
     max_triangle_loops_per_anchor: int = 30
@@ -136,6 +137,12 @@ class TraderAdvisorConfig:
             raise ValueError("staple_feeder_low_stock_days must be >= 0")
         if self.home_staple_deficit_stock_days < 0:
             raise ValueError("home_staple_deficit_stock_days must be >= 0")
+        if self.home_staple_recovery_stock_days < 0:
+            raise ValueError("home_staple_recovery_stock_days must be >= 0")
+        if self.home_staple_recovery_stock_days < self.home_staple_deficit_stock_days:
+            raise ValueError(
+                "home_staple_recovery_stock_days must be >= home_staple_deficit_stock_days"
+            )
         if self.home_staple_self_rescue_bonus < 1:
             raise ValueError("home_staple_self_rescue_bonus must be >= 1")
         if self.staple_feeder_bonus_multiplier < 1:
@@ -261,6 +268,7 @@ class FleetMandate:
     issued_tick: int
     expected_daily_score: int
     reason_tag: str
+    home_rescue_goods: tuple[str, ...] = ()
 
 
 def _round_half_up_ratio(numerator: int, ratio: Fraction) -> int:
@@ -886,10 +894,17 @@ def _compute_deficient_home_staples(
     *,
     staple_good_ids: frozenset[str],
     threshold_days_f: float,
+    recovery_threshold_days_f: float | None = None,
+    continuing_rescue_goods: AbstractSet[str] = frozenset(),
 ) -> dict[str, float]:
-    """判斷歸屬母港是否對特定民生必需品處於結構性缺口（日產 < 真耗且庫存低於門檻）。"""
+    """判斷歸屬母港是否對特定民生必需品處於結構性缺口（支援 5 天進／10 天出遲滯雙門檻，嚴守無狀態純函數）。"""
     if anchor_intel is None or threshold_days_f <= 0.0 or not staple_good_ids:
         return {}
+    eff_recovery_f = (
+        max(threshold_days_f, recovery_threshold_days_f)
+        if recovery_threshold_days_f is not None
+        else threshold_days_f
+    )
     local_prod_map = anchor_intel.local_daily_production
     true_dc = anchor_intel.true_daily_consumption
     result: dict[str, float] = {}
@@ -912,7 +927,8 @@ def _compute_deficient_home_staples(
             if cons_ref_f > 0.0
             else 0.0
         )
-        if stock_days_f < threshold_days_f:
+        limit_f = eff_recovery_f if gid in continuing_rescue_goods else threshold_days_f
+        if stock_days_f < limit_f:
             result[gid] = stock_days_f
     return result
 
@@ -944,23 +960,31 @@ def _home_fed_staple_goods(
     anchor: str,
     deficient_home_staples: Mapping[str, float],
     known_intels: Mapping[str, CityMarketIntel],
-    profiles: Mapping[str, PortSupplyDemandProfile],
+    profiles: Mapping[str, PortSupplyDemandProfile] | None = None,
     packed_return_goods: AbstractSet[str],
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
 ) -> tuple[str, frozenset[str]]:
-    """檢查環線返抵母港那一段是否自合格出口產地實際裝艙載回母港指定短缺民生品（須有正邊際毛利與有效艙位）。"""
+    """檢查環線返抵母港那一段是否自合格淨出口產地（自身未亮 BAND_0_CRITICAL）實際裝艙載回母港短缺民生品。"""
+    del profiles
     if not deficient_home_staples or len(loop_ports) < 2 or anchor not in loop_ports:
         return ("", frozenset())
     anchor_idx = loop_ports.index(anchor)
     return_orig = loop_ports[(anchor_idx - 1) % len(loop_ports)]
     orig_intel = known_intels.get(return_orig)
-    orig_prof = profiles.get(return_orig)
-    if orig_intel is None or orig_prof is None:
+    if orig_intel is None:
         return (return_orig, frozenset())
     local_prod_map = orig_intel.local_daily_production
     true_dc = orig_intel.true_daily_consumption
+    is_orig_five_band = isinstance(orig_intel.price_model, FiveBandPriceModel)
     matched: set[str] = set()
     for gid in deficient_home_staples:
-        if gid not in orig_prof.surplus_goods or gid not in packed_return_goods:
+        if gid not in packed_return_goods:
+            continue
+        stock_f = orig_intel.stock_float(gid)
+        if stock_f <= 0.0:
             continue
         cons_ref_f = orig_intel.consumption_float(gid)
         true_cons_f = (
@@ -973,8 +997,28 @@ def _home_fed_staple_goods(
             if local_prod_map is not None
             else float(orig_intel.local_production_of(gid))
         )
-        if local_prod_f > true_cons_f and orig_intel.stock_float(gid) > 0.0:
-            matched.add(gid)
+        if local_prod_f <= true_cons_f:
+            continue
+        if is_orig_five_band:
+            assert isinstance(orig_intel.price_model, FiveBandPriceModel)
+            _, orig_band = _eval_five_band_float(
+                orig_intel.price_model,
+                gid,
+                stock_f,
+                cons_ref_f,
+                is_specialty=orig_intel.is_specialty(gid),
+                band_bounds_cache=band_bounds_cache,
+            )
+        else:
+            orig_band = orig_intel.price_model.band_at(
+                gid,
+                orig_intel.stock_of(gid),
+                orig_intel.consumption_of(gid),
+                is_specialty=orig_intel.is_specialty(gid),
+            )
+        if orig_band is PriceBand.BAND_0_CRITICAL:
+            continue
+        matched.add(gid)
     return (return_orig, frozenset(matched))
 
 
@@ -994,10 +1038,14 @@ def _evaluate_feeder_loop_priority(
     profiles: Mapping[str, PortSupplyDemandProfile],
     packed_return_goods: AbstractSet[str],
     config: TraderAdvisorConfig,
-) -> tuple[int, int, str]:
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+) -> tuple[int, int, str, tuple[str, ...]]:
     """計算班輪對稱與流派分層優先級（情況 A 民生商硬優先自救／主幹冒險商軟加成；情況 B 對外穩糧）。"""
     if role is not MandateRole.STAPLE_FEEDER_LOOP:
-        return (0, base_score, base_reason)
+        return (0, base_score, base_reason, ())
     if is_home_bound and deficient_home_staples:
         return_orig, home_fed = _home_fed_staple_goods(
             loop_ports,
@@ -1006,6 +1054,7 @@ def _evaluate_feeder_loop_priority(
             known_intels=known_intels,
             profiles=profiles,
             packed_return_goods=packed_return_goods,
+            band_bounds_cache=band_bounds_cache,
         )
         if home_fed:
             eff_score = base_score
@@ -1036,10 +1085,11 @@ def _evaluate_feeder_loop_priority(
                             )
                         ),
                     )
-            eff_reason = f"HOME_FEEDER:{'+'.join(sorted(home_fed))}@{return_orig}->{anchor}"
-            return (tier, eff_score, eff_reason)
+            home_rescue_goods = tuple(sorted(home_fed))
+            eff_reason = f"HOME_FEEDER:{'+'.join(home_rescue_goods)}@{return_orig}->{anchor}"
+            return (tier, eff_score, eff_reason, home_rescue_goods)
     tier = 1 if is_external_feeder else 0
-    return (tier, base_score, base_reason)
+    return (tier, base_score, base_reason, ())
 
 
 def assign_guild_mandates(
@@ -1219,8 +1269,9 @@ def assign_guild_mandates(
 
     used_ext_sets: list[frozenset[str]] = []
     used_ext_ports: set[str] = set()
-    home_deficits_cache: dict[str, dict[str, float]] = {}
+    home_deficits_cache: dict[tuple[str, frozenset[str]], dict[str, float]] = {}
     home_deficit_threshold_f = float(config.home_staple_deficit_stock_days)
+    home_recovery_threshold_f = float(config.home_staple_recovery_stock_days)
 
     for fl in liner_fleets:
         role = roles_by_fleet[fl.fleet_id]
@@ -1231,13 +1282,30 @@ def assign_guild_mandates(
         deficient_home_staples: Mapping[str, float] = {}
         most_urgent_home_staple: str | None = None
         if is_home_bound and role is MandateRole.STAPLE_FEEDER_LOOP:
-            if anchor not in home_deficits_cache:
-                home_deficits_cache[anchor] = _compute_deficient_home_staples(
+            prev_m = (
+                existing_mandates.get(fl.fleet_id)
+                if existing_mandates is not None
+                else None
+            )
+            continuing_rescue: frozenset[str] = (
+                frozenset(prev_m.home_rescue_goods)
+                if (
+                    prev_m is not None
+                    and prev_m.role is MandateRole.STAPLE_FEEDER_LOOP
+                    and prev_m.home_rescue_goods
+                )
+                else frozenset()
+            )
+            def_cache_key = (anchor, continuing_rescue)
+            if def_cache_key not in home_deficits_cache:
+                home_deficits_cache[def_cache_key] = _compute_deficient_home_staples(
                     known_intels.get(anchor),
                     staple_good_ids=config.staple_good_ids,
                     threshold_days_f=home_deficit_threshold_f,
+                    recovery_threshold_days_f=home_recovery_threshold_f,
+                    continuing_rescue_goods=continuing_rescue,
                 )
-            deficient_home_staples = home_deficits_cache[anchor]
+            deficient_home_staples = home_deficits_cache[def_cache_key]
             if deficient_home_staples:
                 most_urgent_home_staple = min(
                     deficient_home_staples,
@@ -1252,6 +1320,7 @@ def assign_guild_mandates(
                 tuple[str, ...],
                 str,
                 int,
+                tuple[str, ...],
             ]
         ] = []
         for loop in candidate_loops:
@@ -1291,7 +1360,7 @@ def assign_guild_mandates(
                 if (is_home_bound and deficient_home_staples)
                 else frozenset()
             )
-            tier, eff_sc, eff_reason = _evaluate_feeder_loop_priority(
+            tier, eff_sc, eff_reason, home_rescue_goods = _evaluate_feeder_loop_priority(
                 role=role,
                 archetype=archetype,
                 is_home_bound=is_home_bound,
@@ -1306,10 +1375,11 @@ def assign_guild_mandates(
                 profiles=profiles,
                 packed_return_goods=packed_ret_goods,
                 config=config,
+                band_bounds_cache=band_bounds_cache,
             )
             disjoint_bonus = 1 if not (ext_set & used_ext_ports) else 0
             sort_key = (tier, disjoint_bonus, eff_sc, -len(loop), loop)
-            scored.append((sort_key, loop, eff_sc, goods, eff_reason, tier))
+            scored.append((sort_key, loop, eff_sc, goods, eff_reason, tier, home_rescue_goods))
 
         scored.sort(
             key=lambda item: (
@@ -1326,11 +1396,18 @@ def assign_guild_mandates(
         chosen_goods: tuple[str, ...] = ()
         chosen_reason = "NO_VIABLE_LOOP"
         chosen_tier = 0
+        chosen_home_rescue_goods: tuple[str, ...] = ()
 
         if scored:
-            _, chosen_loop, chosen_score, chosen_goods, chosen_reason, chosen_tier = (
-                scored[0]
-            )
+            (
+                _,
+                chosen_loop,
+                chosen_score,
+                chosen_goods,
+                chosen_reason,
+                chosen_tier,
+                chosen_home_rescue_goods,
+            ) = scored[0]
 
         if (
             config.enable_mandate_hysteresis
@@ -1374,7 +1451,7 @@ def assign_guild_mandates(
                             if (is_home_bound and deficient_home_staples)
                             else frozenset()
                         )
-                        old_tier, old_eff_sc, old_eff_reason = (
+                        old_tier, old_eff_sc, old_eff_reason, old_home_rescue_goods = (
                             _evaluate_feeder_loop_priority(
                                 role=role,
                                 archetype=archetype,
@@ -1390,9 +1467,13 @@ def assign_guild_mandates(
                                 profiles=profiles,
                                 packed_return_goods=old_packed_ret_goods,
                                 config=config,
+                                band_bounds_cache=band_bounds_cache,
                             )
                         )
-                        if old_tier >= chosen_tier and (
+                        force_home_rescue_upgrade = (
+                            chosen_tier >= 2 and old_tier < chosen_tier
+                        )
+                        if (not force_home_rescue_upgrade) and (
                             not chosen_loop
                             or Fraction(chosen_score, 1)
                             < Fraction(old_eff_sc, 1)
@@ -1403,6 +1484,7 @@ def assign_guild_mandates(
                             chosen_goods = old_goods
                             chosen_reason = old_eff_reason
                             chosen_tier = old_tier
+                            chosen_home_rescue_goods = old_home_rescue_goods
 
         if not chosen_loop:
             result[fl.fleet_id] = FleetMandate(
@@ -1431,6 +1513,7 @@ def assign_guild_mandates(
             issued_tick=current_tick,
             expected_daily_score=chosen_score,
             reason_tag=chosen_reason,
+            home_rescue_goods=chosen_home_rescue_goods,
         )
 
     return result
