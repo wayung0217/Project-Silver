@@ -55,7 +55,7 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         assert rep["days"] == 5
         assert rep["total_traders"] == 22
         assert rep["total_fleets"] == 66
-        assert rep["trader_allow_negative_buy"] is True
+        assert rep["trader_allow_negative_buy"] is False
         assert rep["broker_intel_enabled"] is True
         assert rep["milestone_days"] == [2, 5]
         assert rep["all_red_lines_passed"] is True

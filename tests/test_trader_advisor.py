@@ -1602,3 +1602,263 @@ def test_all_advisor_feature_switches_and_disabled_bit_identical_parity() -> Non
         assert bw.trader_ai is not None
         assert bw.trader_ai.telemetry.advisor_reviews_run >= 1
 
+
+def test_staple_feeder_home_first_anti_mixing_urgency_hysteresis_and_case_b() -> None:
+    """驗證 STAPLE_FEEDER_LOOP 雙向對稱原則：母港只補真缺貨、急迫優先、不被大港吞吐或慣性攔截，且產地正常外送。"""
+    pm = FiveBandPriceModel(
+        {
+            "rice": _good_profile(10),
+            "salt": _good_profile(10),
+            "silk": _good_profile(80),
+        }
+    )
+    dists = {
+        (a, b): Fraction(5 if {a, b} != {"home", "big_hub"} else 8, 1)
+        for a in ("home", "rice_prod", "salt_prod", "big_hub")
+        for b in ("home", "rice_prod", "salt_prod", "big_hub")
+        if a != b
+    }
+    cfg = TraderAdvisorConfig(
+        enabled=True,
+        enable_staple_feeder_bonus=True,
+        enable_mandate_hysteresis=True,
+        mandate_switch_hysteresis_ratio=Fraction(2, 1),
+        home_staple_deficit_stock_days=Fraction(18, 1),
+        staple_feeder_low_stock_days=Fraction(15, 1),
+        staple_good_ids=frozenset({"rice", "salt"}),
+        liner_fleet_ratio=Fraction(2, 3),  # 3 fleets -> 2 liners + 1 roamer
+    )
+    fleets = (
+        FleetProfile("fl_trunk", "home", True, "home", Fraction(200, 1), Fraction(1, 1)),
+        FleetProfile("fl_feeder", "home", True, "home", Fraction(120, 1), Fraction(1, 1)),
+        FleetProfile("fl_roamer", "home", True, "home", Fraction(80, 1), Fraction(2, 1)),
+    )
+
+    def _world_intels(*, home_rice: int, home_salt: int, home_rice_prod: int = 0, home_salt_prod: int = 0) -> dict[str, CityMarketIntel]:
+        return {
+            "home": _make_intel(
+                city_id="home",
+                price_model=pm,
+                consumption={"rice": Fraction(5), "salt": Fraction(5), "silk": Fraction(2)},
+                specialty_goods=frozenset({"silk"}),
+                stocks_whole={"rice": home_rice, "salt": home_salt, "silk": 200},
+                local_daily_production={
+                    "rice": Fraction(home_rice_prod),
+                    "salt": Fraction(home_salt_prod),
+                    "silk": Fraction(20),
+                },
+            ),
+            "rice_prod": _make_intel(
+                city_id="rice_prod",
+                price_model=pm,
+                consumption={"rice": Fraction(5), "salt": Fraction(5), "silk": Fraction(10)},
+                specialty_goods=frozenset({"rice"}),
+                stocks_whole={"rice": 150, "salt": 35, "silk": 5},
+                local_daily_production={"rice": Fraction(40)},
+            ),
+            "salt_prod": _make_intel(
+                city_id="salt_prod",
+                price_model=pm,
+                consumption={"rice": Fraction(5), "salt": Fraction(5), "silk": Fraction(25)},
+                specialty_goods=frozenset({"salt"}),
+                stocks_whole={"rice": 35, "salt": 150, "silk": 5},
+                local_daily_production={"salt": Fraction(40)},
+            ),
+            "big_hub": _make_intel(
+                city_id="big_hub",
+                price_model=pm,
+                consumption={"rice": Fraction(60), "salt": Fraction(60), "silk": Fraction(50)},
+                specialty_goods=frozenset(),
+                stocks_whole={"rice": 40, "salt": 40, "silk": 10},
+                local_daily_production={},
+            ),
+        }
+
+    # 1) 情況 A（防米鹽混算＋防大樞紐輾壓）：home 只缺米（rice=25=5d < 18d），不缺鹽（salt=120=24d >= 18d）
+    intels_rice_only = _world_intels(home_rice=25, home_salt=120)
+    mandates_rice_only = assign_guild_mandates(
+        owner_key="trader:t_test",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_rice_only,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    feeder_m = mandates_rice_only["fl_feeder"]
+    assert feeder_m.role is MandateRole.STAPLE_FEEDER_LOOP
+    assert feeder_m.loop_ports[-1] == "rice_prod"
+    assert feeder_m.reason_tag == "HOME_FEEDER:rice@rice_prod->home"
+
+    # 2) 米鹽雙缺且米更急迫（rice=15=3d vs salt=60=12d），即使舊線是高分 salt_prod 亦不被慣性卡死
+    intels_both = _world_intels(home_rice=15, home_salt=60)
+    stale_old_salt = {
+        **mandates_rice_only,
+        "fl_feeder": FleetMandate(
+            fleet_id="fl_feeder",
+            role=MandateRole.STAPLE_FEEDER_LOOP,
+            loop_ports=("home", "salt_prod"),
+            focus_goods=("salt", "silk"),
+            issued_tick=0,
+            expected_daily_score=999999,
+            reason_tag="HOME_FEEDER:salt@salt_prod->home",
+        ),
+    }
+    mandates_both = assign_guild_mandates(
+        owner_key="trader:t_test",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_both,
+        distance_cells_by_pair=dists,
+        current_tick=240,
+        config=cfg,
+        existing_mandates=stale_old_salt,
+    )
+    feeder_urgent = mandates_both["fl_feeder"]
+    assert feeder_urgent.role is MandateRole.STAPLE_FEEDER_LOOP
+    assert feeder_urgent.loop_ports[-1] == "rice_prod"
+    assert feeder_urgent.reason_tag.startswith("HOME_FEEDER:rice")
+
+    # 3) 情況 B（自足產地母港）：home 自身米鹽日產 >= 真耗，維持對外港穩糧外送
+    intels_prod = _world_intels(home_rice=150, home_salt=150, home_rice_prod=20, home_salt_prod=20)
+    mandates_prod = assign_guild_mandates(
+        owner_key="trader:t_test",
+        archetype=MerchantArchetype.REGIONAL_STAPLE,
+        home_port_id="home",
+        fleets=fleets,
+        known_intels=intels_prod,
+        distance_cells_by_pair=dists,
+        current_tick=0,
+        config=cfg,
+    )
+    feeder_prod = mandates_prod["fl_feeder"]
+    assert feeder_prod.role is MandateRole.STAPLE_FEEDER_LOOP
+    assert feeder_prod.reason_tag.startswith("FEEDER:staple@")
+
+
+def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
+    """驗證真實世界第 0 天與缺米壓測狀態下，邊陲港穩糧班輪確實自合格餘裕產地載貨回家，產米港維持外送。"""
+    from silver_sim.trader_ai import capture_live_city_intel
+
+    bundle = load_world_data(Path("data"))
+    built = build_world_from_data(bundle, seed_override=42)
+    assert built.trader_ai is not None
+    assert built.trader_advisor_config is not None
+    adv_cfg = built.trader_advisor_config
+
+    built.trader_ai.initialize_advisor_mandates(built.world, current_tick=0)
+    snap = built.trader_ai.mandates_snapshot()
+    live_intels = {
+        cid: capture_live_city_intel(built.world, cid, current_tick=0, include_buy_orders=True)
+        for cid in built.world.list_city_ids()
+    }
+    rice_exporters = {
+        cid
+        for cid, it in live_intels.items()
+        if float(it.local_production_of("rice")) > float(it.true_consumption_of("rice"))
+    }
+    salt_exporters = {
+        cid
+        for cid, it in live_intels.items()
+        if float(it.local_production_of("salt")) > float(it.true_consumption_of("salt"))
+    }
+
+    # 第 0 天缺米港（汶萊／那霸／馬尼拉／麻六甲）：穩糧班輪返港來源必為合格產米港
+    for fid in (
+        "fleet_brunei_1",
+        "fleet_naha_1",
+        "fleet_manila_1_aux1",
+        "fleet_melaka_1",
+    ):
+        m = snap[fid]
+        assert m.role is MandateRole.STAPLE_FEEDER_LOOP
+        assert len(m.loop_ports) >= 2
+        assert m.loop_ports[-1] in rice_exporters, f"{fid} got {m}"
+        assert m.reason_tag.startswith("HOME_FEEDER:rice@"), f"{fid} got {m}"
+
+    # 第 0 天堺（初始米 20.6 天寬裕、鹽 11.7 天短缺）：返港來源必為合格產鹽港，而非跑去餵麻六甲
+    sakai_d0 = snap["fleet_sakai_1"]
+    assert sakai_d0.role is MandateRole.STAPLE_FEEDER_LOOP
+    assert sakai_d0.loop_ports[-1] in salt_exporters, f"sakai day0 got {sakai_d0}"
+    assert sakai_d0.reason_tag.startswith("HOME_FEEDER:salt@"), f"sakai day0 got {sakai_d0}"
+
+    # 第 0 天米鹽雙產自足港（大員）：維持對外港穩糧外送（情況 B）
+    anping_d0 = snap["fleet_anping_1"]
+    assert anping_d0.role is MandateRole.STAPLE_FEEDER_LOOP
+    assert anping_d0.reason_tag.startswith("FEEDER:staple@"), f"anping day0 got {anping_d0}"
+
+    # 中後期缺米情境（四港缺米 4d < 缺鹽 6d，且廣州本身米緊僅 6d）：返港來源必為餘裕產米港且避開緊繃廣州
+    stress_intels: dict[str, CityMarketIntel] = {}
+    for cid, it in live_intels.items():
+        stocks = {g: it.stock_of(g) for g in it.list_tradable_goods()}
+        if cid == "guangzhou":
+            stocks["rice"] = Quantity(
+                raw=int(it.consumption_float("rice") * 6.0 * it.qty_scale),
+                scale=it.qty_scale,
+            )
+        elif cid not in rice_exporters:
+            stocks["rice"] = Quantity(
+                raw=int(it.consumption_float("rice") * 4.0 * it.qty_scale),
+                scale=it.qty_scale,
+            )
+        if cid not in salt_exporters:
+            stocks["salt"] = Quantity(
+                raw=int(it.consumption_float("salt") * 6.0 * it.qty_scale),
+                scale=it.qty_scale,
+            )
+        stress_intels[cid] = dataclasses.replace(it, stocks_by_good=stocks)
+
+    chart = built.world.sea_chart
+    city_ids = sorted(stress_intels.keys())
+    dists = {
+        (a, b): chart.shortest_route(a, b).total_distance_cells
+        for a in city_ids
+        for b in city_ids
+        if a != b
+    }
+    loose_rice_exporters = rice_exporters - {"guangzhou"}
+    ship_specs = {s.ship_type_id: s for s in bundle.ship_types}
+
+    for tid, feeder_fid in (
+        ("trader_sakai_1", "fleet_sakai_1"),
+        ("trader_brunei_1", "fleet_brunei_1"),
+        ("trader_naha_1", "fleet_naha_1"),
+        ("trader_manila_1", "fleet_manila_1_aux1"),
+    ):
+        tr = next(t for t in bundle.world_map.traders if t.trader_id == tid)
+        hp = tr.fleets[0].home_port_id
+        assert hp is not None
+        profiles_f = tuple(
+            FleetProfile(
+                fleet_id=f.fleet_id,
+                home_port_id=f.home_port_id,
+                bound_to_home_port=f.bound_to_home_port,
+                current_or_dest_port_id=f.home_port_id or hp,
+                cargo_capacity=sum(
+                    (ship_specs[s.ship_type_id].cargo_capacity for s in f.ships),
+                    Fraction(0),
+                ),
+                speed_cells_per_tick=min(
+                    ship_specs[s.ship_type_id].speed_cells_per_tick for s in f.ships
+                ),
+            )
+            for f in tr.fleets
+        )
+        stress_mandates = assign_guild_mandates(
+            owner_key=f"trader:{tid}",
+            archetype=tr.archetype,
+            home_port_id=hp,
+            fleets=profiles_f,
+            known_intels=stress_intels,
+            distance_cells_by_pair=dists,
+            current_tick=0,
+            config=adv_cfg,
+        )
+        fm = stress_mandates[feeder_fid]
+        assert fm.role is MandateRole.STAPLE_FEEDER_LOOP
+        assert fm.loop_ports[-1] in loose_rice_exporters, f"{feeder_fid} got {fm}"
+        assert fm.reason_tag.startswith("HOME_FEEDER:rice@"), f"{feeder_fid} got {fm}"
+
+

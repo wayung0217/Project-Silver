@@ -425,6 +425,7 @@ class TraderAdvisorRulesData:
     trunk_specialty_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction]
     urgent_shortage_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction]
     staple_feeder_low_stock_days: Fraction
+    home_staple_deficit_stock_days: Fraction
     staple_feeder_bonus_multiplier: Fraction
     max_triangle_loops_per_anchor: int
     triangle_neighbor_pool_size: int
@@ -472,6 +473,7 @@ class TraderAdvisorRulesData:
                 self.urgent_shortage_multiplier_by_archetype
             ),
             staple_feeder_low_stock_days=self.staple_feeder_low_stock_days,
+            home_staple_deficit_stock_days=self.home_staple_deficit_stock_days,
             staple_feeder_bonus_multiplier=self.staple_feeder_bonus_multiplier,
             max_triangle_loops_per_anchor=self.max_triangle_loops_per_anchor,
             triangle_neighbor_pool_size=self.triangle_neighbor_pool_size,
@@ -1557,6 +1559,10 @@ def _parse_trader_advisor_rules(raw_ta: Any) -> TraderAdvisorRulesData | None:
             raw_ta.get("staple_feeder_low_stock_days"),
             field_name="trader_advisor.staple_feeder_low_stock_days",
         ),
+        home_staple_deficit_stock_days=parse_exact_fraction(
+            raw_ta.get("home_staple_deficit_stock_days"),
+            field_name="trader_advisor.home_staple_deficit_stock_days",
+        ),
         staple_feeder_bonus_multiplier=parse_exact_fraction(
             raw_ta.get("staple_feeder_bonus_multiplier"),
             field_name="trader_advisor.staple_feeder_bonus_multiplier",
@@ -2397,6 +2403,8 @@ def _validate_rules(
             add_issue("rules.trader_advisor.roamer_exact_shortlist_size 須 >= 1")
         if ta.staple_feeder_low_stock_days < 0:
             add_issue("rules.trader_advisor.staple_feeder_low_stock_days 須 >= 0")
+        if ta.home_staple_deficit_stock_days < 0:
+            add_issue("rules.trader_advisor.home_staple_deficit_stock_days 須 >= 0")
         if ta.staple_feeder_bonus_multiplier < 1:
             add_issue("rules.trader_advisor.staple_feeder_bonus_multiplier 須 >= 1")
         if ta.max_triangle_loops_per_anchor < 0:

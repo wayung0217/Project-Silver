@@ -975,7 +975,7 @@ def test_l4a_9_ten_day_real_world_smoke_and_red_lines() -> None:
     )
     assert rep["all_red_lines_passed"] is True
     assert rep["broker_intel_enabled"] is True
-    assert rep["trader_allow_negative_buy"] is True
+    assert rep["trader_allow_negative_buy"] is False
     assert rep["trader_tools_enabled"] == {
         "same_owner_reservation_only": True,
         "freshness_risk_discount": False,

@@ -791,33 +791,27 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
 
 
 def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
-    """驗證 L3B v4–v7 統一 30 人標準廠、失業降級回歸、實盤無透支＋本金分級與到港淨耗預估參數及負向邊界。"""
+    """驗證 L3B v4–v7 統一 30 人標準廠、失業降級回歸、v11 Mode B 實盤無透支＋22,000 開局本金與到港淨耗預估參數及負向邊界。"""
     bundle = _load_bundle()
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
     assert rules.daily_unemployed_demote_ratio == Fraction(10, 100)
-    assert rules.trader_allow_negative_buy is True
+    assert rules.trader_allow_negative_buy is False
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
 
-    expected_cash = {
-        "small_junk": Fraction(6000, 1),
-        "medium_merchant": Fraction(8000, 1),
-        "large_armed_junk": Fraction(10000, 1),
-    }
     for tr in bundle.world_map.traders:
-        primary_type = tr.fleets[0].ships[0].ship_type_id
-        assert tr.initial_cash == expected_cash[primary_type]
+        assert tr.initial_cash == Fraction(22000, 1)
 
     built = build_world_from_data(bundle)
     assert (
         built.trader_ai_config.voyage_consumption_projection_ratio
         == rules.trader_voyage_consumption_projection_ratio
     )
-    assert built.ledger.trader_allow_negative_buy is True
-    built_strict_cash = build_world_from_data(
-        bundle, trader_allow_negative_buy_override=False
+    assert built.ledger.trader_allow_negative_buy is False
+    built_diag_cash = build_world_from_data(
+        bundle, trader_allow_negative_buy_override=True
     )
-    assert built_strict_cash.ledger.trader_allow_negative_buy is False
+    assert built_diag_cash.ledger.trader_allow_negative_buy is True
 
     # 負向檢驗：trader_voyage_consumption_projection_ratio 越界 [0, 1] 須被攔截
     for bad_ratio in (Fraction(-1, 10), Fraction(11, 10)):
@@ -1077,11 +1071,16 @@ def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -
     )
 
     # 2) trader_advisor 關鍵閾值檢查
+    assert ta.home_staple_deficit_stock_days == Fraction(18, 1)
     invalid_advisor_cases = (
         ("review_interval_days", dataclasses.replace(ta, review_interval_days=0)),
         (
             "mandate_switch_hysteresis_ratio",
             dataclasses.replace(ta, mandate_switch_hysteresis_ratio=Fraction(9, 10)),
+        ),
+        (
+            "home_staple_deficit_stock_days",
+            dataclasses.replace(ta, home_staple_deficit_stock_days=Fraction(-1, 1)),
         ),
         ("liner_fleet_ratio", dataclasses.replace(ta, liner_fleet_ratio=Fraction(11, 10))),
         (

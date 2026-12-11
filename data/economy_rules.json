@@ -65,7 +65,7 @@
     "mothballed_poor_floor_weight": "0.25"
   },
   "trader_ai": {
-    "allow_negative_buy": true,
+    "allow_negative_buy": false,
     "min_dispatch_profit": "10",
     "min_dispatch_roi": "0.02",
     "idle_recheck_ticks": 6,
@@ -163,6 +163,7 @@
       "venture_arbitrageur": "1.25"
     },
     "staple_feeder_low_stock_days": "15",
+    "home_staple_deficit_stock_days": "18",
     "staple_feeder_bonus_multiplier": "1.50",
     "max_triangle_loops_per_anchor": 30,
     "triangle_neighbor_pool_size": 8,
@@ -434,7 +435,7 @@
       "source": "docs/design/economy_v9.md §6, D4"
     },
     "trader_ai": {
-      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、L4A 診斷透支開關（allow_negative_buy=true 量測谷底）、停泊計分、到港淨消耗預估及防扎堆工具 1/2/3",
+      "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、Mode B 正式零透支（allow_negative_buy=false）、停泊計分、到港淨消耗預估及防扎堆工具 1/2/3",
       "unit": "混合（見欄位名稱）",
       "status": "待定",
       "source": "docs/design/economy_v10.md §4.1, §7.3, F6"
@@ -1143,6 +1144,12 @@
     },
     "trader_advisor.staple_feeder_low_stock_days": {
       "purpose": "無現地自產貧民必需品之港口判定進入穩糧警戒缺口的最大可支撐庫存天數門檻",
+      "unit": "消耗天數（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.home_staple_deficit_stock_days": {
+      "purpose": "歸屬母港之穩糧班輪（STAPLE_FEEDER_LOOP）判定母港進入特定民生品結構性缺口自救模式的最大庫存天數門檻（須同時滿足本地日產 < 真實日耗）",
       "unit": "消耗天數（>= 0，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"

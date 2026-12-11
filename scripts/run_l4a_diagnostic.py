@@ -9,7 +9,7 @@
 
 設計紅線：
 - 嚴格唯讀觀測，只於腳本執行期間在外層包裝統計掛鉤，絕不改動任何市場、船隊、牙行、RNG 或資金／貨物狀態。
-- 與 `run_l3a_baseline.py` 實盤模式 B 完全相同環境（`initial_cash=26000`, `allow_negative_buy=False`, `360` 天）應達成逐 bit 相同結果。
+- 與 `run_l3a_baseline.py` 實盤模式 B 完全相同環境（`initial_cash=22000`, `allow_negative_buy=False`, `360` 天）應達成逐 bit 相同結果。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from silver_sim.trader_ai import (
 # 預設執行參數與診斷分箱常數（具名集中，避免魔術數字）
 DEFAULT_DATA_DIR = "data"
 DEFAULT_SIMULATION_DAYS = 360
-DEFAULT_STARTUP_CAPITAL_WHOLE = 26000
+DEFAULT_STARTUP_CAPITAL_WHOLE = 22000
 DEFAULT_ALLOW_NEGATIVE_BUY = False
 
 HOURS_PER_DAY = 24
