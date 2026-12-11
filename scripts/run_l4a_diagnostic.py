@@ -41,6 +41,8 @@ from silver_sim.trader_ai import (
     _build_projected_intel_maps,
     _project_dest_intel_for_voyage,
     capture_live_city_intel,
+    compute_time_risk_multiplier,
+    quote_risk_discounted_sell_net,
 )
 
 # 預設執行參數與診斷分箱常數（具名集中，避免魔術數字）
@@ -66,10 +68,27 @@ PERCENT_MULTIPLIER = 100
 PCT_ROUND_DIGITS = 1
 RATIO_ROUND_DIGITS = 2
 MONEY_ROUND_DIGITS = 1
+QTY_ROUND_DIGITS = 1
 MS_PER_SECOND = 1000
 KIB_DIVISOR = 1024
 
 SMALL_HUNGRY_PORTS: tuple[str, ...] = ("brunei", "naha", "sakai", "melaka")
+# 第一步（Run 48672998195，360 天）四小港運米基準與監測警戒線
+STEP1_SMALL_PORT_RICE_TRIPS_BASELINE: dict[str, int] = {
+    "brunei": 172,
+    "naha": 80,
+    "sakai": 223,
+    "melaka": 164,
+    "small_ports_total": 639,
+}
+STEP1_SMALL_PORT_MAX_GAP_DAYS_BASELINE: dict[str, float] = {
+    "brunei": 13.3,
+    "naha": 30.9,
+    "sakai": 10.5,
+    "melaka": 10.4,
+    "small_ports_total": 30.9,
+}
+SMALL_PORT_TRIP_DROP_ALERT_PCT = 15.0
 CONTRAST_PORTS: tuple[str, ...] = (
     "ningbo",
     "batavia",
@@ -216,6 +235,7 @@ class _DiagnosticLot:
     rem_qty_raw: int
     buy_cost_raw: int
     r_exp_raw: int
+    r_exp_risk_raw: int
     r_flat_exp_raw: int
     r_live_t0_proj_raw: int
     r_live_t0_raw: int
@@ -403,6 +423,10 @@ class ProfitGapWaterfallReport:
     self_impact_by_port_tier: list[SelfImpactBreakdownRow] = field(default_factory=list)
     same_day_collision_splits: list[CollisionSplitRow] = field(default_factory=list)
     rolling_24h_collision_splits: list[CollisionSplitRow] = field(default_factory=list)
+    in_transit_end_expected_risk_profit_whole: float = 0.0
+    arrived_expected_risk_profit_whole: float = 0.0
+    arrived_risk_profit_gap_whole: float = 0.0
+    arrived_risk_discount_reserve_whole: float = 0.0
 
 
 @dataclass
@@ -436,6 +460,10 @@ class L4ADiagnosticReport:
     dataset2_ports: list[RiceDeliveryPortSummary]
     dataset2_small_ports_by_ship_type: list[RiceDeliveryPortSummary]
     dataset3_profit_gap: ProfitGapWaterfallReport
+    differentiated_risk_discount_enabled: bool = False
+    stop_loss_local_sold_qty: float = 0.0
+    stop_loss_relocation_qty: float = 0.0
+    small_port_guardrail_alerts: list[str] = field(default_factory=list)
 
 
 def _summarize_arrival_timing(
@@ -776,7 +804,7 @@ def run_l4a_diagnostic(
         origin_port_id: str,
         current_tick: int,
         plan: PlannedTradeRoute,
-    ) -> CityMarketIntel:
+    ) -> tuple[CityMarketIntel, Fraction]:
         dest_id = plan.destination_port_id
         raw_dest = ai._fetch_city_intel(
             world,
@@ -799,6 +827,14 @@ def run_l4a_diagnostic(
         else:
             base_dest = raw_dest
 
+        time_mult = compute_time_risk_multiplier(
+            dest_intel=base_dest,
+            current_tick=current_tick,
+            effective_travel_ticks=plan.travel_ticks,
+            ticks_per_day=tpd,
+            config=ai.config,
+        )
+
         if ai.config.voyage_consumption_projection_ratio > 0:
             proj_dest = _project_dest_intel_for_voyage(
                 base_dest,
@@ -810,8 +846,8 @@ def run_l4a_diagnostic(
             proj_dest = base_dest
 
         if plan.dest_leftover_sold:
-            return proj_dest.with_consumed_self_sale(dict(plan.dest_leftover_sold))
-        return proj_dest
+            return (proj_dest.with_consumed_self_sale(dict(plan.dest_leftover_sold)), time_mult)
+        return (proj_dest, time_mult)
 
     def wrapped_execute_outbound_plan(
         *,
@@ -839,18 +875,19 @@ def run_l4a_diagnostic(
         origin_live_before = capture_live_city_intel(
             world, port_id, current_tick=current_tick, include_buy_orders=False
         )
-        dest_intel_chosen = _reconstruct_planned_dest_intel(
+        dest_intel_chosen, trip_time_mult = _reconstruct_planned_dest_intel(
             fleet=fleet,
             origin_port_id=port_id,
             current_tick=current_tick,
             plan=plan,
         )
+        dest_leftover_sold_map = dict(plan.dest_leftover_sold)
         dest_live_t0_raw_intel = capture_live_city_intel(
             world, dest_id, current_tick=current_tick, include_buy_orders=True
         )
         dest_live_t0_with_self = (
-            dest_live_t0_raw_intel.with_consumed_self_sale(dict(plan.dest_leftover_sold))
-            if plan.dest_leftover_sold
+            dest_live_t0_raw_intel.with_consumed_self_sale(dest_leftover_sold_map)
+            if dest_leftover_sold_map
             else dest_live_t0_raw_intel
         )
         if ai.config.voyage_consumption_projection_ratio > 0:
@@ -906,9 +943,21 @@ def run_l4a_diagnostic(
         for gid, planned_qty in plan.buy_quantities:
             after_raw = fleet.cargo_hold.quantity_of(gid).raw
             bought_raw = max(0, after_raw - cargo_before.get(gid, 0))
-            planned_r_exp = dest_intel_chosen.quote_sell_net(gid, planned_qty)[2].raw
+            self_off = (
+                dest_leftover_sold_map[gid].to_fraction()
+                if gid in dest_leftover_sold_map
+                else Fraction(0)
+            )
+            planned_r_exp_risk = quote_risk_discounted_sell_net(
+                dest_intel=dest_intel_chosen,
+                good_id=gid,
+                quantity=planned_qty,
+                time_mult=trip_time_mult,
+                config=ai.config,
+                self_qty_offset=self_off,
+            ).raw
             planned_cost = origin_live_before.quote_buy_total(gid, planned_qty)[2].raw
-            planned_profit = planned_r_exp - planned_cost
+            planned_profit = planned_r_exp_risk - planned_cost
 
             if bought_raw <= 0:
                 sum_plan_clamp_diff_raw += planned_profit
@@ -916,18 +965,26 @@ def run_l4a_diagnostic(
 
             bought_qty = Quantity(raw=bought_raw, scale=q_scale)
             buy_cost = origin_live_before.quote_buy_total(gid, bought_qty)[2].raw
-            r_exp = (
-                planned_r_exp
+            r_exp = dest_intel_chosen.quote_sell_net(gid, bought_qty)[2].raw
+            r_exp_risk = (
+                planned_r_exp_risk
                 if bought_raw == planned_qty.raw
-                else dest_intel_chosen.quote_sell_net(gid, bought_qty)[2].raw
+                else quote_risk_discounted_sell_net(
+                    dest_intel=dest_intel_chosen,
+                    good_id=gid,
+                    quantity=bought_qty,
+                    time_mult=trip_time_mult,
+                    config=ai.config,
+                    self_qty_offset=self_off,
+                ).raw
             )
             r_flat_exp = quote_flat_sell_net_raw(dest_intel_chosen, gid, bought_qty)
             r_live_t0_proj = dest_live_t0_proj.quote_sell_net(gid, bought_qty)[2].raw
             r_live_t0_raw = dest_live_t0_with_self.quote_sell_net(gid, bought_qty)[2].raw
 
-            clamp_diff = planned_profit - (r_exp - buy_cost)
+            clamp_diff = planned_profit - (r_exp_risk - buy_cost)
             sum_lot_buy_cost_raw += buy_cost
-            sum_lot_exp_profit_raw += r_exp - buy_cost
+            sum_lot_exp_profit_raw += r_exp_risk - buy_cost
             sum_plan_clamp_diff_raw += clamp_diff
 
             lot = _DiagnosticLot(
@@ -949,6 +1006,7 @@ def run_l4a_diagnostic(
                 rem_qty_raw=bought_raw,
                 buy_cost_raw=buy_cost,
                 r_exp_raw=r_exp,
+                r_exp_risk_raw=r_exp_risk,
                 r_flat_exp_raw=r_flat_exp,
                 r_live_t0_proj_raw=r_live_t0_proj,
                 r_live_t0_raw=r_live_t0_raw,
@@ -1484,11 +1542,15 @@ def run_l4a_diagnostic(
 
     in_transit_buy_raw = sum(l.buy_cost_raw for l in in_transit_lots)
     in_transit_exp_raw = sum(l.r_exp_raw - l.buy_cost_raw for l in in_transit_lots)
+    in_transit_exp_risk_raw = sum(l.r_exp_risk_raw - l.buy_cost_raw for l in in_transit_lots)
 
     arr_buy_raw = sum(l.buy_cost_raw for l in arrived_lots)
     arr_exp_profit_raw = sum(l.r_exp_raw - l.buy_cost_raw for l in arrived_lots)
+    arr_exp_risk_profit_raw = sum(l.r_exp_risk_raw - l.buy_cost_raw for l in arrived_lots)
     arr_real_profit_raw = sum(l.realized_profit_raw for l in arrived_lots)
     arr_gap_raw = arr_exp_profit_raw - arr_real_profit_raw
+    arr_risk_gap_raw = arr_exp_risk_profit_raw - arr_real_profit_raw
+    arr_risk_discount_reserve_raw = sum(l.r_exp_raw - l.r_exp_risk_raw for l in arrived_lots)
 
     d1_raw = sum(l.r_exp_raw - l.r_live_t0_proj_raw for l in arrived_lots)
     d2_raw = sum(l.r_live_t0_proj_raw - l.r_pre_same_day_raw for l in arrived_lots)
@@ -1596,6 +1658,29 @@ def run_l4a_diagnostic(
         ),
     ]
 
+    small_port_guardrail_alerts: list[str] = []
+    if days == DEFAULT_SIMULATION_DAYS:
+        for row in dataset2_ports:
+            if row.port_id not in SMALL_HUNGRY_PORTS:
+                continue
+            base_trips = STEP1_SMALL_PORT_RICE_TRIPS_BASELINE[row.port_id]
+            base_gap = STEP1_SMALL_PORT_MAX_GAP_DAYS_BASELINE[row.port_id]
+            trip_change_pct = (
+                ((row.trips - base_trips) / float(base_trips)) * float(PERCENT_MULTIPLIER)
+                if base_trips > 0
+                else 0.0
+            )
+            if trip_change_pct < -SMALL_PORT_TRIP_DROP_ALERT_PCT:
+                small_port_guardrail_alerts.append(
+                    f"{row.port_name_zh} ({row.port_id}) 送米趟數 {row.trips} 較第一步基準 {base_trips} "
+                    f"下跌 {abs(trip_change_pct):.1f}% (> {SMALL_PORT_TRIP_DROP_ALERT_PCT:.0f}%)"
+                )
+            if row.inter_arrival_max_days > base_gap:
+                small_port_guardrail_alerts.append(
+                    f"{row.port_name_zh} ({row.port_id}) 最長斷檔 {row.inter_arrival_max_days:.1f} 天 "
+                    f"超過第一步基準 {base_gap:.1f} 天"
+                )
+
     dataset3_profit_gap = ProfitGapWaterfallReport(
         headline_expected_trade_profit_whole=_money_whole(
             t_snap.expected_trade_profit_raw_total, m_scale
@@ -1646,6 +1731,10 @@ def run_l4a_diagnostic(
         self_impact_by_port_tier=self_impact_by_port_tier,
         same_day_collision_splits=same_day_collision_splits,
         rolling_24h_collision_splits=rolling_24h_collision_splits,
+        in_transit_end_expected_risk_profit_whole=_money_whole(in_transit_exp_risk_raw, m_scale),
+        arrived_expected_risk_profit_whole=_money_whole(arr_exp_risk_profit_raw, m_scale),
+        arrived_risk_profit_gap_whole=_money_whole(arr_risk_gap_raw, m_scale),
+        arrived_risk_discount_reserve_whole=_money_whole(arr_risk_discount_reserve_raw, m_scale),
     )
 
     return L4ADiagnosticReport(
@@ -1678,6 +1767,10 @@ def run_l4a_diagnostic(
         dataset2_ports=dataset2_ports,
         dataset2_small_ports_by_ship_type=dataset2_small_ports_by_ship_type,
         dataset3_profit_gap=dataset3_profit_gap,
+        differentiated_risk_discount_enabled=ai.config.enable_differentiated_risk_discount,
+        stop_loss_local_sold_qty=round(t_snap.stop_loss_local_sold_qty_raw / float(q_scale), QTY_ROUND_DIGITS),
+        stop_loss_relocation_qty=round(t_snap.stop_loss_relocation_qty_raw / float(q_scale), QTY_ROUND_DIGITS),
+        small_port_guardrail_alerts=small_port_guardrail_alerts,
     )
 
 
@@ -1687,13 +1780,13 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
     lines: list[str] = [
         f"# 《白銀世紀》L4A 第一步：三組病因唯讀診斷報告（{rep.days} 天）",
         "",
-        f"- **起步條件**：`startup_cash={rep.startup_cash_whole:,}` 元，`allow_negative_buy={rep.allow_negative_buy}`，模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）",
+        f"- **起步條件**：`startup_cash={rep.startup_cash_whole:,}` 元，`allow_negative_buy={rep.allow_negative_buy}`，`enable_differentiated_risk_discount={rep.differentiated_risk_discount_enabled}`，模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）",
     ]
     if rep.actions_run_url:
         lines.append(f"- **雲端紀錄**：{rep.actions_run_url}")
     lines.extend(
         [
-            f"- **基準核對（須與第二輪無掛鉤基準一致）**：總人口 `{rep.total_pop:,}`、總出航 `{rep.total_dispatches:,}`（貿易 `{rep.trade_dispatches:,}`／空船 `{rep.reposition_dispatches:,}`）、同貨 3+ 扎堆 `{rep.same_good_clustering_3plus_pct:.1f}%`、就地斬倉 `{rep.stop_loss_local_liquidations:,}` 次／跳港 `{rep.stop_loss_relocation_dispatches:,}` 次、預期毛利 `{rep.expected_trade_profit_whole:,.1f}` 元、實際交易毛利 `{rep.realized_gross_trade_profit_whole:+,.1f}` 元",
+            f"- **基準核對（須與無掛鉤同參數基準一致）**：總人口 `{rep.total_pop:,}`、總出航 `{rep.total_dispatches:,}`（貿易 `{rep.trade_dispatches:,}`／空船 `{rep.reposition_dispatches:,}`）、同貨 3+ 扎堆 `{rep.same_good_clustering_3plus_pct:.1f}%`、就地斬倉 `{rep.stop_loss_local_liquidations:,}` 次（`{rep.stop_loss_local_sold_qty:,.1f}` 單位）／跳港 `{rep.stop_loss_relocation_dispatches:,}` 次（`{rep.stop_loss_relocation_qty:,.1f}` 單位）、預期毛利 `{rep.expected_trade_profit_whole:,.1f}` 元、實際交易毛利 `{rep.realized_gross_trade_profit_whole:+,.1f}` 元",
             f"- **守恆與對帳精度檢查**：金錢守恆誤差 `{rep.max_money_imbalance_raw}`／重播誤差 `{rep.full_replay_money_imbalance_raw}`／貨物誤差 `{rep.max_goods_imbalance_raw}`；診斷掛鉤買貨支出誤差 `{rep.buy_cost_reconcile_diff_raw}` raw、FIFO 帳本毛利誤差 `{rep.fifo_vs_ledger_gross_profit_diff_raw}` raw、預期毛利還原誤差 `{rep.reconstructed_expected_profit_diff_raw}` raw",
             "",
             "---",
@@ -1792,7 +1885,50 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
             f"{r.p75_days_of_cons:.1f} / {r.max_days_of_cons:.1f} 天 | **{r.gt_10_days_pct:.1f}%** | {r.band_drop_ge2_pct:.1f}% |"
         )
 
+    lines.extend(
+        [
+            "",
+            "### 2-C 四座小港「第一步基準 vs 本輪實盤」監測護欄檢核（360 日基準）",
+            "",
+            "| 港口 | 本輪送米趟數 | 第一步基準趟數 | 趟數變化% | 本輪最長斷檔(天) | 第一步基準最長斷檔(天) | 監測判定 |",
+            "|---|---:|---:|---:|---:|---:|---|",
+        ]
+    )
+    port_row_map = {r.port_id: r for r in rep.dataset2_ports}
+    for pid in (*SMALL_HUNGRY_PORTS, "small_ports_total"):
+        pr = port_row_map.get(pid)
+        if pr is None:
+            continue
+        base_trips = STEP1_SMALL_PORT_RICE_TRIPS_BASELINE[pid]
+        base_gap = STEP1_SMALL_PORT_MAX_GAP_DAYS_BASELINE[pid]
+        chg_pct = (
+            ((pr.trips - base_trips) / float(base_trips)) * float(PERCENT_MULTIPLIER)
+            if base_trips > 0
+            else 0.0
+        )
+        if pid in SMALL_HUNGRY_PORTS and rep.days == DEFAULT_SIMULATION_DAYS:
+            tripped = (
+                chg_pct < -SMALL_PORT_TRIP_DROP_ALERT_PCT
+                or pr.inter_arrival_max_days > base_gap
+            )
+            status_txt = "⚠️ 觸發預警（建議提前評估第三步）" if tripped else "PASS"
+        else:
+            status_txt = "PASS" if rep.days == DEFAULT_SIMULATION_DAYS else "非360日略過"
+        lines.append(
+            f"| {pr.port_name_zh} ({pid}) | {pr.trips} | {base_trips} | {chg_pct:+.1f}% | "
+            f"{pr.inter_arrival_max_days:.1f} | {base_gap:.1f} | {status_txt} |"
+        )
+    if rep.small_port_guardrail_alerts:
+        lines.append("")
+        lines.append(f"- **小港監測警示明細**：{'；'.join(rep.small_port_guardrail_alerts)}")
+
     arr_gap = p3.arrived_profit_gap_whole
+    arr_risk_pct = _round_pct(
+        p3.arrived_realized_fifo_profit_whole, p3.arrived_expected_risk_profit_whole
+    )
+    arr_raw_pct = _round_pct(
+        p3.arrived_realized_fifo_profit_whole, p3.arrived_expected_new_profit_whole
+    )
     lines.extend(
         [
             "",
@@ -1804,15 +1940,17 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
             "",
             "| 帳務項目 | 金額（元） | 說明 |",
             "|---|---:|---|",
-            f"| 1. 總計預期交易毛利 (`expected_trade_profit`) | {p3.headline_expected_trade_profit_whole:,.1f} | 報表原本對比的帳面預期合計（含後續餘貨重算增值） |",
+            f"| 1. 總計預期交易毛利 (`expected_trade_profit`，AI 折減後帳面值) | {p3.headline_expected_trade_profit_whole:,.1f} | 報表原本對比的帳面預期合計（含後續餘貨重算增值） |",
             f"| └─ 其中：新買貨批原始預期 (`expected_new_profit`) | {p3.headline_expected_new_profit_whole:,.1f} | 每筆貨買上船當下計畫的淨利 |",
             f"| └─ 其中：餘貨改運重估增益 (`expected_leftover_gain`) | {p3.headline_expected_leftover_gain_whole:,.1f} | 未賣完餘貨在下個港口評估帶走比就地倒掉多出的估計值（原批次已計過預期，僅屬二次重算） |",
             f"| └─ 其中：執行買貨夾制差異 (`plan_clamp_diff`) | {p3.plan_clamp_diff_whole:+,.1f} | 買貨當下餘額/庫存略夾制與計畫數量的差 |",
-            f"| 2. 期末仍在途未到港貨批：總買貨支出（已於本年扣帳） | -{p3.in_transit_end_buy_cost_whole:,.1f} | 第 360 天收盤仍在海上的 `{p3.in_transit_end_lots_count}` 批貨已花成本 |",
-            f"| └─ 期末仍在途未到港貨批：原預期毛利 | {p3.in_transit_end_expected_profit_whole:,.1f} | 尚未抵達所以本年帳本賣貨收入為 0 |",
-            f"| 3. **已抵港新買貨批（實打實對齊基礎，共 `{p3.arrived_lots_count:,}` 批）**：帳面預期毛利 | **{p3.arrived_expected_new_profit_whole:,.1f}** | 買貨花費 `{p3.arrived_buy_cost_whole:,.1f}` 元 |",
-            f"| 4. **已抵港新買貨批**：FIFO 實際淨賺毛利 | **{p3.arrived_realized_fifo_profit_whole:+,.1f}** | 加上未抵港貨批買入即嚴格等於全帳實際毛利 `{p3.realized_gross_trade_profit_whole:+,.1f}` |",
-            f"| **5. 已抵港新買貨批毛利真實落差（`預期 − 實際`）** | **{arr_gap:,.1f}** | **以下 3-B 嚴格加總精確等於此數** |",
+            f"| 2. 期末仍在途未到港貨批：總買貨支出（已於本年扣帳） | -{p3.in_transit_end_buy_cost_whole:,.1f} | 第 `{rep.days}` 天收盤仍在海上的 `{p3.in_transit_end_lots_count}` 批貨已花成本 |",
+            f"| └─ 期末仍在途未到港貨批：帳面折減預期毛利 / 無折減預期毛利 | {p3.in_transit_end_expected_risk_profit_whole:,.1f} / {p3.in_transit_end_expected_profit_whole:,.1f} | 尚未抵達所以本年帳本賣貨收入為 0 |",
+            f"| 3a. **已抵港新買貨批（折減後帳面預期，共 `{p3.arrived_lots_count:,}` 批）**：帳面預期毛利 | **{p3.arrived_expected_risk_profit_whole:,.1f}** | 買貨花費 `{p3.arrived_buy_cost_whole:,.1f}` 元（已預扣風險折減保留 `{p3.arrived_risk_discount_reserve_whole:,.1f}` 元） |",
+            f"| 3b. **已抵港新買貨批（物理無折減定價口徑，與第一步同規對照）**：原始定價預期毛利 | {p3.arrived_expected_new_profit_whole:,.1f} | 依出發時牙行均值回歸折線不打風險折所算預期毛利 |",
+            f"| 4. **已抵港新買貨批**：FIFO 實際淨賺毛利 | **{p3.arrived_realized_fifo_profit_whole:+,.1f}** | **折減後預期實現率 `{arr_risk_pct:.1f}%`** ／ 物理無折減實現率 `{arr_raw_pct:.1f}%`（加上未抵港貨批買入嚴格等於全帳實際毛利 `{p3.realized_gross_trade_profit_whole:+,.1f}`） |",
+            f"| **5a. 折減後帳面預期落差（`折減後預期 − 實際`）** | **{p3.arrived_risk_profit_gap_whole:,.1f}** | 經第二步風險折減修正後仍餘下的真實落差 |",
+            f"| **5b. 物理無折減預期真實落差（`無折減預期 − 實際`）** | **{arr_gap:,.1f}** | **以下 3-B 嚴格加總精確等於此數（與第一步瀑布直接同口徑比較）** |",
             "",
             "### 3-B 已抵港新買貨批毛利落差精確瀑布（`預期 − 實際` 嚴格加總 = 100.0%）",
             "",

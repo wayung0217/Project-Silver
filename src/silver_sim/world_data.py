@@ -465,6 +465,13 @@ class EconomyRulesData:
     trader_enable_home_port_preventive_restock: bool = False
     trader_preventive_restock_low_stock_days: Fraction = Fraction(15)
     trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
+    trader_enable_differentiated_risk_discount: bool = False
+    trader_risk_time_horizon_days: int = 30
+    trader_risk_time_min_ratio: Fraction = Fraction(75, 100)
+    trader_risk_depth_start_days: Fraction = Fraction(2, 1)
+    trader_risk_depth_full_days: Fraction = Fraction(12, 1)
+    trader_risk_depth_min_ratio: Fraction = Fraction(70, 100)
+    trader_risk_combined_min_ratio: Fraction = Fraction(55, 100)
     broker_intel: BrokerIntelRulesData | None = None
 
 
@@ -1295,6 +1302,34 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("preventive_restock_priority_multiplier", "1.5"),
             field_name="trader_ai.preventive_restock_priority_multiplier",
         ),
+        trader_enable_differentiated_risk_discount=parse_strict_bool(
+            trader.get("enable_differentiated_risk_discount", False),
+            field_name="trader_ai.enable_differentiated_risk_discount",
+        ),
+        trader_risk_time_horizon_days=parse_strict_int(
+            trader.get("risk_time_horizon_days", 30),
+            field_name="trader_ai.risk_time_horizon_days",
+        ),
+        trader_risk_time_min_ratio=parse_exact_fraction(
+            trader.get("risk_time_min_ratio", "0.75"),
+            field_name="trader_ai.risk_time_min_ratio",
+        ),
+        trader_risk_depth_start_days=parse_exact_fraction(
+            trader.get("risk_depth_start_days", "2"),
+            field_name="trader_ai.risk_depth_start_days",
+        ),
+        trader_risk_depth_full_days=parse_exact_fraction(
+            trader.get("risk_depth_full_days", "12"),
+            field_name="trader_ai.risk_depth_full_days",
+        ),
+        trader_risk_depth_min_ratio=parse_exact_fraction(
+            trader.get("risk_depth_min_ratio", "0.70"),
+            field_name="trader_ai.risk_depth_min_ratio",
+        ),
+        trader_risk_combined_min_ratio=parse_exact_fraction(
+            trader.get("risk_combined_min_ratio", "0.55"),
+            field_name="trader_ai.risk_combined_min_ratio",
+        ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
     )
 
@@ -2061,6 +2096,22 @@ def _validate_rules(
         add_issue("rules.trader_preventive_restock_low_stock_days 須 >= 0")
     if rules.trader_preventive_restock_priority_multiplier < 1:
         add_issue("rules.trader_preventive_restock_priority_multiplier 須 >= 1")
+    if rules.trader_risk_time_horizon_days < 1:
+        add_issue("rules.trader_risk_time_horizon_days 須 >= 1")
+    if not (0 < rules.trader_risk_time_min_ratio <= 1):
+        add_issue("rules.trader_risk_time_min_ratio 須介於 (0, 1]")
+    if rules.trader_risk_depth_start_days < 0:
+        add_issue("rules.trader_risk_depth_start_days 須 >= 0")
+    if rules.trader_risk_depth_full_days <= rules.trader_risk_depth_start_days:
+        add_issue("rules.trader_risk_depth_full_days 須 > trader_risk_depth_start_days")
+    if not (0 < rules.trader_risk_depth_min_ratio <= 1):
+        add_issue("rules.trader_risk_depth_min_ratio 須介於 (0, 1]")
+    if not (0 < rules.trader_risk_combined_min_ratio <= 1):
+        add_issue("rules.trader_risk_combined_min_ratio 須介於 (0, 1]")
+    if rules.trader_risk_combined_min_ratio > rules.trader_risk_time_min_ratio:
+        add_issue("rules.trader_risk_combined_min_ratio 須 <= trader_risk_time_min_ratio")
+    if rules.trader_risk_combined_min_ratio > rules.trader_risk_depth_min_ratio:
+        add_issue("rules.trader_risk_combined_min_ratio 須 <= trader_risk_depth_min_ratio")
     if rules.broker_intel is not None:
         bi = rules.broker_intel
         if bi.reversion_horizon_days < 1:
@@ -3214,6 +3265,13 @@ def build_world_from_data(
             rules.trader_preventive_restock_priority_multiplier
         ),
         preventive_restock_good_ids=poor_necessities,
+        enable_differentiated_risk_discount=rules.trader_enable_differentiated_risk_discount,
+        risk_time_horizon_days=rules.trader_risk_time_horizon_days,
+        risk_time_min_ratio=rules.trader_risk_time_min_ratio,
+        risk_depth_start_days=rules.trader_risk_depth_start_days,
+        risk_depth_full_days=rules.trader_risk_depth_full_days,
+        risk_depth_min_ratio=rules.trader_risk_depth_min_ratio,
+        risk_combined_min_ratio=rules.trader_risk_combined_min_ratio,
     )
 
     use_broker_intel = (

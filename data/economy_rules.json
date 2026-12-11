@@ -98,6 +98,13 @@
     "enable_home_port_preventive_restock": true,
     "preventive_restock_low_stock_days": "15",
     "preventive_restock_priority_multiplier": "1.5",
+    "enable_differentiated_risk_discount": true,
+    "risk_time_horizon_days": 30,
+    "risk_time_min_ratio": "0.75",
+    "risk_depth_start_days": "2",
+    "risk_depth_full_days": "12",
+    "risk_depth_min_ratio": "0.70",
+    "risk_combined_min_ratio": "0.55",
     "fleet_expansion": {
       "enabled": false,
       "review_interval_days": 30,
@@ -843,6 +850,48 @@
     "trader_ai.preventive_restock_priority_multiplier": {
       "purpose": "工具 3 觸發預防性補糧且交易確定賺錢時，往返／返家路線評分所乘上之優先倍率",
       "unit": "倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.enable_differentiated_risk_discount": {
+      "purpose": "L4A 第二步開關：是否依「情報年齡＋航程」與「單船貨量 ÷ 目的港參考日消耗」對逐貨預期淨賣價與進貨規劃套用差異化風險折減（嚴守單船自家視角）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_time_horizon_days": {
+      "purpose": "第二步時間風險折減之完整線性遞減時間視窗（情報年齡天數＋有效航程天數達到此上限時降至保底倍率）",
+      "unit": "天（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_time_min_ratio": {
+      "purpose": "第二步時間風險折減之保底倍率（當不確定天數達視窗上限或面對未知港探索估值時套用）",
+      "unit": "比例（(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_depth_start_days": {
+      "purpose": "第二步貨量深度風險折減之免折減安全門檻（累計待賣貨量佔目的港定價參考日消耗在此天數內不打折）",
+      "unit": "天（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_depth_full_days": {
+      "purpose": "第二步貨量深度風險折減達至深度保底之天數上限（高於起折門檻至本上限間線性遞減）",
+      "unit": "天（> risk_depth_start_days）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_depth_min_ratio": {
+      "purpose": "第二步貨量深度風險折減之單項保底倍率（含目的港日消耗為 0 或負值時之保底）",
+      "unit": "比例（(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v10.md §7.3"
+    },
+    "trader_ai.risk_combined_min_ratio": {
+      "purpose": "第二步複合風險折減（時間折減 × 貨量深度折減）之總複合保底倍率（須同時不超過兩項單項保底）",
+      "unit": "比例（(0, 1]）",
       "status": "待定",
       "source": "docs/design/economy_v10.md §7.3"
     },

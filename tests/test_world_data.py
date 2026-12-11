@@ -933,3 +933,59 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         )
     )
 
+
+def test_l4a_step2_differentiated_risk_discount_rules() -> None:
+    """驗證 L4A 第二步差異化風險折減參數從 data/economy_rules.json 載入與負向防呆。"""
+    bundle = _load_bundle()
+    rules = bundle.rules
+
+    assert rules.trader_enable_differentiated_risk_discount is True
+    assert rules.trader_risk_time_horizon_days == 30
+    assert rules.trader_risk_time_min_ratio == Fraction(75, 100)
+    assert rules.trader_risk_depth_start_days == Fraction(2, 1)
+    assert rules.trader_risk_depth_full_days == Fraction(12, 1)
+    assert rules.trader_risk_depth_min_ratio == Fraction(70, 100)
+    assert rules.trader_risk_combined_min_ratio == Fraction(55, 100)
+
+    built = build_world_from_data(bundle)
+    cfg = built.trader_ai_config
+    assert cfg.enable_differentiated_risk_discount is True
+    assert cfg.risk_time_horizon_days == 30
+    assert cfg.risk_time_min_ratio == Fraction(75, 100)
+    assert cfg.risk_depth_start_days == Fraction(2, 1)
+    assert cfg.risk_depth_full_days == Fraction(12, 1)
+    assert cfg.risk_depth_min_ratio == Fraction(70, 100)
+    assert cfg.risk_combined_min_ratio == Fraction(55, 100)
+
+    # 負向防呆檢查
+    bad_horizon = dataclasses.replace(rules, trader_risk_time_horizon_days=0)
+    assert any(
+        "trader_risk_time_horizon_days" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_horizon))
+    )
+    bad_tmin = dataclasses.replace(rules, trader_risk_time_min_ratio=Fraction(0, 1))
+    assert any(
+        "trader_risk_time_min_ratio" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_tmin))
+    )
+    bad_dstart = dataclasses.replace(rules, trader_risk_depth_start_days=Fraction(-1, 1))
+    assert any(
+        "trader_risk_depth_start_days" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_dstart))
+    )
+    bad_dfull = dataclasses.replace(rules, trader_risk_depth_full_days=Fraction(2, 1))
+    assert any(
+        "trader_risk_depth_full_days" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_dfull))
+    )
+    bad_dmin = dataclasses.replace(rules, trader_risk_depth_min_ratio=Fraction(11, 10))
+    assert any(
+        "trader_risk_depth_min_ratio" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_dmin))
+    )
+    bad_cmin = dataclasses.replace(rules, trader_risk_combined_min_ratio=Fraction(80, 100))
+    assert any(
+        "trader_risk_combined_min_ratio" in msg
+        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_cmin))
+    )
+

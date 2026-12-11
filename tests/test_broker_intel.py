@@ -51,10 +51,18 @@ from silver_sim import (
     analyze_external_good_view,
     build_world_from_data,
     capture_live_city_intel,
+    compute_combined_risk_multiplier,
+    compute_depth_risk_multiplier,
+    compute_time_risk_multiplier,
     load_world_data,
     owner_book_key,
+    plan_trade_route,
+    quote_risk_discounted_sell_net,
 )
-from silver_sim.trader_ai import _build_projected_intel_maps
+from silver_sim.trader_ai import (
+    _build_projected_intel_maps,
+    _fast_screen_route_float_detail,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
@@ -1006,3 +1014,333 @@ def test_l4a_9_ten_day_real_world_smoke_and_red_lines() -> None:
     summary, summary_md = summarize_long_horizon_reports([rep])
     assert summary["l4a_summary"]["broker_intel_health"]["enabled"] is True
     assert "八、L4A 牙行延遲情報" in summary_md
+
+
+def test_l4a_step2_differentiated_risk_discount_math_and_planning() -> None:
+    """驗證 L4A 第二步差異化風險折減：時間/深度/複合公式、逐貨規劃整合、快篩一致與大/小船自然分流。"""
+    tpd = TEST_TICKS_PER_DAY
+    cfg_on = TraderAIConfig(
+        min_dispatch_profit=Fraction(1),
+        min_dispatch_roi=Fraction(1, 100),
+        idle_recheck_ticks=6,
+        hop_discount_step=Fraction(5, 100),
+        min_discount_floor_ratio=Fraction(50, 100),
+        max_cargo_hops=3,
+        max_cargo_hold_ticks=336,
+        initial_stagger_seed=42,
+        voyage_consumption_projection_ratio=Fraction(0),
+        enable_differentiated_risk_discount=True,
+        risk_time_horizon_days=30,
+        risk_time_min_ratio=Fraction(75, 100),
+        risk_depth_start_days=Fraction(2, 1),
+        risk_depth_full_days=Fraction(12, 1),
+        risk_depth_min_ratio=Fraction(70, 100),
+        risk_combined_min_ratio=Fraction(55, 100),
+    )
+    cfg_off = replace(cfg_on, enable_differentiated_risk_discount=False)
+
+    model = FiveBandPriceModel({"rice": _profile(10)})
+    cons_shallow = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(5)})
+    cons_deep = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(50)})
+    cons_origin = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(20)})
+    cons_zero = DailyConsumptionSnapshot.from_mapping({"rice": Fraction(0)})
+
+    def _make_intel(
+        *,
+        cid: str,
+        cons: DailyConsumptionSnapshot,
+        stock_whole: int,
+        observed_tick: int,
+        unknown: bool = False,
+    ) -> CityMarketIntel:
+        return CityMarketIntel(
+            city_id=cid,
+            qty_scale=TEST_QTY_SCALE,
+            money_scale=TEST_MONEY_SCALE,
+            trade_tax_rate=TEST_TAX_RATE,
+            price_model=model,
+            daily_consumption=cons,
+            specialty_goods=frozenset(),
+            stocks_by_good={"rice": Quantity.from_whole(stock_whole, TEST_QTY_SCALE)},
+            observed_tick=observed_tick,
+            true_daily_consumption=cons,
+            is_unknown_fallback=unknown,
+        )
+
+    cur_tick = 30 * tpd
+    known_intel = _make_intel(
+        cid="dest_port",
+        cons=cons_shallow,
+        stock_whole=5,
+        observed_tick=15 * tpd,
+    )
+    fresh_intel = _make_intel(
+        cid="dest_port",
+        cons=cons_shallow,
+        stock_whole=5,
+        observed_tick=cur_tick,
+    )
+    unknown_intel = _make_intel(
+        cid="unknown_port",
+        cons=cons_shallow,
+        stock_whole=5,
+        observed_tick=0,
+        unknown=True,
+    )
+
+    # 1. 時間折減倍率驗證（開關關閉時恆為 1）
+    assert compute_time_risk_multiplier(
+        dest_intel=fresh_intel,
+        current_tick=cur_tick,
+        effective_travel_ticks=0,
+        ticks_per_day=tpd,
+        config=cfg_on,
+    ) == Fraction(1, 1)
+    # age=15d, travel=0d -> 1 - 0.25 * (15/30) = 0.875
+    assert compute_time_risk_multiplier(
+        dest_intel=known_intel,
+        current_tick=cur_tick,
+        effective_travel_ticks=0,
+        ticks_per_day=tpd,
+        config=cfg_on,
+    ) == Fraction(7, 8)
+    # age=15d, travel=15d -> 30d window cap -> 0.75
+    assert compute_time_risk_multiplier(
+        dest_intel=known_intel,
+        current_tick=cur_tick,
+        effective_travel_ticks=15 * tpd,
+        ticks_per_day=tpd,
+        config=cfg_on,
+    ) == Fraction(3, 4)
+    assert compute_time_risk_multiplier(
+        dest_intel=unknown_intel,
+        current_tick=cur_tick,
+        effective_travel_ticks=2 * tpd,
+        ticks_per_day=tpd,
+        config=cfg_on,
+    ) == Fraction(3, 4)
+    assert compute_time_risk_multiplier(
+        dest_intel=known_intel,
+        current_tick=cur_tick,
+        effective_travel_ticks=15 * tpd,
+        ticks_per_day=tpd,
+        config=cfg_off,
+    ) == Fraction(1, 1)
+
+    # 2. 貨量深度折減倍率驗證（daily=5 -> 2d=10, 7d=35, 12d=60）
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(10), daily_consumption=Fraction(5), config=cfg_on
+    ) == Fraction(1, 1)
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(35), daily_consumption=Fraction(5), config=cfg_on
+    ) == Fraction(85, 100)
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(60), daily_consumption=Fraction(5), config=cfg_on
+    ) == Fraction(70, 100)
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(80), daily_consumption=Fraction(5), config=cfg_on
+    ) == Fraction(70, 100)
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(5), daily_consumption=Fraction(0), config=cfg_on
+    ) == Fraction(70, 100)
+    assert compute_depth_risk_multiplier(
+        qty=Fraction(80), daily_consumption=Fraction(5), config=cfg_off
+    ) == Fraction(1, 1)
+
+    # 3. 複合保底 0.55（0.75 * 0.70 = 0.525 -> clamp 至 0.55）
+    assert compute_combined_risk_multiplier(
+        time_mult=Fraction(75, 100),
+        qty=Fraction(60),
+        daily_consumption=Fraction(5),
+        config=cfg_on,
+    ) == Fraction(55, 100)
+
+    # 4. 逐貨買量規劃：在低日耗＋較舊／遠港上，第二步開關啟用會自動壓低買貨量並精確對應折減期望淨利
+    origin_abundant = _make_intel(
+        cid="origin_port",
+        cons=cons_origin,
+        stock_whole=600,  # 30 天 -> Band 4 地板/低價買貨
+        observed_tick=cur_tick,
+    )
+    shallow_target = _make_intel(
+        cid="shallow_port",
+        cons=cons_shallow,
+        stock_whole=10,  # 2 天 -> 高溢價 Band 0/1
+        observed_tick=cur_tick - 10 * tpd,
+    )
+    travel_t = 5 * tpd  # time window = 10 + 5 = 15 天 -> m_time = 0.875
+    plan_off = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=shallow_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(100),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_off,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    plan_on = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=shallow_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(100),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    assert plan_off.qualifies and plan_on.qualifies
+    qty_off = dict(plan_off.buy_quantities)["rice"]
+    qty_on = dict(plan_on.buy_quantities)["rice"]
+    assert qty_on < qty_off
+
+    # 驗證精確對帳：plan_on.expected_new_profit 精確等於 quote_risk_discounted_sell_net - buy_cost
+    expected_buy = origin_abundant.quote_buy_total("rice", qty_on)[2]
+    t_mult = compute_time_risk_multiplier(
+        dest_intel=shallow_target,
+        current_tick=cur_tick,
+        effective_travel_ticks=travel_t,
+        ticks_per_day=tpd,
+        config=cfg_on,
+    )
+    expected_sell_risk = quote_risk_discounted_sell_net(
+        dest_intel=shallow_target,
+        good_id="rice",
+        quantity=qty_on,
+        time_mult=t_mult,
+        config=cfg_on,
+    )
+    assert plan_on.expected_new_profit.raw == expected_sell_risk.raw - expected_buy.raw
+
+    # 關閉開關應完全退回無折減物理估值（與 quote_sell_net 一致）
+    assert quote_risk_discounted_sell_net(
+        dest_intel=shallow_target,
+        good_id="rice",
+        quantity=qty_off,
+        time_mult=Fraction(1),
+        config=cfg_off,
+    ) == shallow_target.quote_sell_net("rice", qty_off)[2]
+
+    # 驗證浮點快篩與精確規劃一致性
+    fast_net, _, fast_buys, _ = _fast_screen_route_float_detail(
+        origin_intel=origin_abundant,
+        dest_intel=shallow_target,
+        remaining_cargo_space=100.0,
+        available_cash_float=50000.0,
+        unlimited_cash=True,
+        per_good_spaces_float=None,
+        default_space_float=1.0,
+        leftover_goods=None,
+        config=cfg_on,
+        current_tick=cur_tick,
+        risk_travel_ticks=travel_t,
+        ticks_per_day=tpd,
+    )
+    assert abs(fast_net - float(plan_on.expected_net_profit.to_fraction())) < 2.0
+    assert abs(fast_buys["rice"] - float(qty_on.to_fraction())) < 0.5
+
+    # 5. 大船自然避開淺港轉往大港、小船於淺港仍不吃深度折減而具相對優勢
+    shallow_scarce_target = _make_intel(
+        cid="shallow_scarce_port",
+        cons=cons_shallow,  # daily=5
+        stock_whole=1,  # 0.2 天（Band 0 高溢價缺貨，但僅能吸收小量）
+        observed_tick=cur_tick - 10 * tpd,
+    )
+    deep_target = _make_intel(
+        cid="deep_port",
+        cons=cons_deep,  # daily=50
+        stock_whole=200,  # 4.0 天（Band 1 較平穩價位，但可容納整條大船不吃深度折減）
+        observed_tick=cur_tick - 10 * tpd,
+    )
+    # 小船（載重 10 <= 淺港 2 天消費量）：無深度折減 -> Band 0 淺港更賺
+    small_to_shallow = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=shallow_scarce_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(10),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    small_to_deep = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=deep_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(10),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    assert small_to_shallow.score_per_tick > small_to_deep.score_per_tick
+
+    # 大船（載重 100）：淺港僅 5/天，載多立刻砸穿價帶並吃滿深度折減 0.70；大港 50/天，載 100 僅 2 天零深度折減 -> 大港分數大勝
+    large_to_shallow = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=shallow_scarce_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(100),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    large_to_deep = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=deep_target,
+        travel_ticks=travel_t,
+        remaining_cargo_space=Fraction(100),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    assert large_to_deep.score_per_tick > large_to_shallow.score_per_tick
+
+    # 也檢查 daily=0 邊界不會報錯或出現負數
+    zero_target = _make_intel(
+        cid="zero_port",
+        cons=cons_zero,
+        stock_whole=0,
+        observed_tick=cur_tick,
+    )
+    zero_plan = plan_trade_route(
+        origin_intel=origin_abundant,
+        dest_intel=zero_target,
+        travel_ticks=tpd,
+        remaining_cargo_space=Fraction(50),
+        available_cash=Money.from_whole(50000, TEST_MONEY_SCALE),
+        unlimited_cash=True,
+        per_good_spaces=None,
+        default_good_cargo_space=Fraction(1),
+        leftover_goods=None,
+        config=cfg_on,
+        ticks_per_day=tpd,
+        current_tick=cur_tick,
+    )
+    assert zero_plan.expected_new_profit.raw >= 0
