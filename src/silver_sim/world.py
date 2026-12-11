@@ -828,6 +828,18 @@ class MultiCityWorld:
                 if val > 0:
                     construction_raw[gid] = construction_raw.get(gid, 0) + val
 
+        if self._city_expansion_handler is not None:
+            post_step10 = getattr(
+                self._city_expansion_handler, "on_daily_post_step10", None
+            )
+            if callable(post_step10):
+                t_relief = time.perf_counter() if timings is not None else 0.0
+                post_step10(self, day_index=day_index)
+                if timings is not None:
+                    timings["day_city_relief_orders"] = timings.get(
+                        "day_city_relief_orders", 0.0
+                    ) + (time.perf_counter() - t_relief)
+
         # §4.2：全圖所有船隊（停港與海上在途）結算每日船員日薪（被動支出 -> 火星池）
         t_crew = time.perf_counter() if timings is not None else 0.0
         crew_payments: list[CrewWagePaymentRecord] = []

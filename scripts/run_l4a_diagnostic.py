@@ -33,6 +33,7 @@ from silver_sim import (
     build_world_from_data,
     load_world_data,
 )
+from silver_sim.buy_orders import BuyOrderPurpose
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet
 from silver_sim.trader_ai import (
@@ -60,6 +61,8 @@ LARGE_CLUSTER_THRESHOLD = 5
 EXTREME_CLUSTER_THRESHOLD = 10
 
 RICE_GOOD_ID = "rice"
+SALT_GOOD_ID = "salt"
+NECESSITY_CONTROL_GOODS: tuple[str, ...] = (RICE_GOOD_ID, SALT_GOOD_ID)
 RICE_HIGH_DAYS_THRESHOLD = 10
 RICE_VERY_HIGH_DAYS_THRESHOLD = 20
 RICE_BAND_DROP_THRESHOLD = 2
@@ -73,6 +76,16 @@ MS_PER_SECOND = 1000
 KIB_DIVISOR = 1024
 
 SMALL_HUNGRY_PORTS: tuple[str, ...] = ("brunei", "naha", "sakai", "melaka")
+KEY_TRACKED_PORTS: tuple[str, ...] = (
+    "brunei",
+    "naha",
+    "sakai",
+    "melaka",
+    "ningbo",
+    "hoian",
+    "batavia",
+    "guangzhou",
+)
 # 第一步（Run 48672998195，360 天）四小港運米基準與監測警戒線
 STEP1_SMALL_PORT_RICE_TRIPS_BASELINE: dict[str, int] = {
     "brunei": 172,
@@ -198,6 +211,7 @@ class _ArrivalGoodEvent:
     ship_type_id: str
     qty_raw: int
     was_3plus_same_good_at_depart: bool
+    is_relief_related: bool = False
 
 
 @dataclass
@@ -240,6 +254,7 @@ class _DiagnosticLot:
     r_live_t0_proj_raw: int
     r_live_t0_raw: int
     plan_clamp_profit_diff_raw: int
+    is_relief_related: bool = False
     # 到港結算欄位
     has_arrived: bool = False
     arrival_tick: int = 0
@@ -293,6 +308,45 @@ class _ActiveTrip:
     dest_live_t0: CityMarketIntel
     dest_live_t0_proj: CityMarketIntel
     lots: list[_DiagnosticLot]
+
+
+@dataclass
+class ReliefClusteringSplitRow:
+    group_label: str
+    departed_lots: int
+    depart_3plus_count: int
+    depart_3plus_pct: float
+    arrived_events: int
+    arr_le_24h_pct: float
+    arr_same_day_3plus_pct: float
+    arr_same_day_max_cluster: int
+    arr_rolling_24h_3plus_pct: float
+    arr_rolling_24h_max_cluster: int
+
+
+@dataclass
+class ReliefOrderPortSummary:
+    port_id: str
+    port_name_zh: str
+    orders_created: int
+    order_active_days: int
+    deliveries_count: int
+    delivered_qty: float
+    delivered_net_cash_whole: float
+
+
+@dataclass
+class KeyPortPopTrajectoryRow:
+    port_id: str
+    port_name_zh: str
+    pop_start: int
+    pop_min: int
+    pop_median: float
+    pop_peak: int
+    pop_end: int
+    total_beds_end: int
+    rice_shortage_days: int
+    salt_shortage_days: int
 
 
 @dataclass
@@ -464,6 +518,19 @@ class L4ADiagnosticReport:
     stop_loss_local_sold_qty: float = 0.0
     stop_loss_relocation_qty: float = 0.0
     small_port_guardrail_alerts: list[str] = field(default_factory=list)
+    necessity_relief_buy_orders_enabled: bool = False
+    relief_orders_created_total: int = 0
+    relief_orders_topped_up_total: int = 0
+    relief_orders_canceled_total: int = 0
+    relief_orders_active_days_total: int = 0
+    relief_deliveries_total: int = 0
+    relief_delivered_qty_total: float = 0.0
+    relief_delivered_net_cash_whole: float = 0.0
+    dataset1_relief_splits: list[ReliefClusteringSplitRow] = field(default_factory=list)
+    dataset1_relief_by_port: list[ReliefOrderPortSummary] = field(default_factory=list)
+    dataset2_key_port_trajectories: list[KeyPortPopTrajectoryRow] = field(
+        default_factory=list
+    )
 
 
 def _summarize_arrival_timing(
@@ -791,12 +858,27 @@ def run_l4a_diagnostic(
     in_stop_loss_flag = False
     current_arrival_rice_sold_raw: dict[str, int] = {}
 
+    relief_deliveries_total = 0
+    relief_delivered_qty_raw = 0
+    relief_delivered_net_raw = 0
+    relief_deliv_count_by_port: Counter[str] = Counter()
+    relief_deliv_qty_raw_by_port: Counter[str] = Counter()
+    relief_deliv_net_raw_by_port: Counter[str] = Counter()
+
+    key_start_pop: dict[str, int] = {
+        cid: world.get_city(cid).total_population for cid in KEY_TRACKED_PORTS
+    }
+    key_pop_daily: dict[str, list[int]] = {cid: [] for cid in KEY_TRACKED_PORTS}
+    key_rice_short: Counter[str] = Counter()
+    key_salt_short: Counter[str] = Counter()
+
     # 取得原始方法（並用 setattr 替換，僅包覆該次 BuiltWorld 實例）
     orig_execute_outbound_plan = ai._execute_outbound_plan
     orig_sell_fleet_cargo_at_port = ai._sell_fleet_cargo_at_port
     orig_execute_stop_loss = ai._execute_stop_loss
     orig_depart_fleet_tracked = ai._depart_fleet_tracked
     orig_handle_docked_trader_fleet = ai.handle_docked_trader_fleet
+    orig_deliver_fleet_to_port_buy_order = world.deliver_fleet_to_port_buy_order
 
     def _reconstruct_planned_dest_intel(
         *,
@@ -986,6 +1068,10 @@ def run_l4a_diagnostic(
             sum_lot_buy_cost_raw += buy_cost
             sum_lot_exp_profit_raw += r_exp_risk - buy_cost
             sum_plan_clamp_diff_raw += clamp_diff
+            is_relief_lot = any(
+                o.purpose is BuyOrderPurpose.RELIEF
+                for o in dest_intel_chosen.buy_orders_of(gid)
+            )
 
             lot = _DiagnosticLot(
                 lot_id=next_lot_id,
@@ -1011,6 +1097,7 @@ def run_l4a_diagnostic(
                 r_live_t0_proj_raw=r_live_t0_proj,
                 r_live_t0_raw=r_live_t0_raw,
                 plan_clamp_profit_diff_raw=clamp_diff,
+                is_relief_related=is_relief_lot,
             )
             next_lot_id += 1
             fifo_queues[(fid, gid)].append(lot)
@@ -1175,6 +1262,11 @@ def run_l4a_diagnostic(
                 if arrived_trip is not None
                 else {}
             )
+            trip_relief_flags = (
+                {l.good_id: l.is_relief_related for l in arrived_trip.lots}
+                if arrived_trip is not None
+                else {}
+            )
             dest_live_arr = capture_live_city_intel(
                 world, port_id, current_tick=current_tick, include_buy_orders=True
             )
@@ -1184,11 +1276,12 @@ def run_l4a_diagnostic(
                 if qty_held.raw <= 0:
                     continue
                 was_3p = trip_good_flags.get(gid, False)
-                if not was_3p:
-                    # 檢查 fifo 隊列最前頭批是否出發時為 3+
-                    fq = fifo_queues.get((fid, gid))
-                    if fq:
-                        was_3p = any(l.was_3plus_same_good_at_depart for l in fq)
+                is_rel_ev = trip_relief_flags.get(gid, False)
+                fq = fifo_queues.get((fid, gid))
+                if not was_3p and fq:
+                    was_3p = any(l.was_3plus_same_good_at_depart for l in fq)
+                if not is_rel_ev and fq:
+                    is_rel_ev = any(l.is_relief_related for l in fq)
                 arrival_good_events.append(
                     _ArrivalGoodEvent(
                         arrival_tick=current_tick,
@@ -1199,6 +1292,7 @@ def run_l4a_diagnostic(
                         ship_type_id=ship_tid,
                         qty_raw=qty_held.raw,
                         was_3plus_same_good_at_depart=was_3p,
+                        is_relief_related=is_rel_ev,
                     )
                 )
 
@@ -1352,11 +1446,42 @@ def run_l4a_diagnostic(
                     else:
                         lot.arrival_clear_class = OUTCOME_SELF_IMPACT_CUTOFF
 
+    def wrapped_deliver_fleet_to_port_buy_order(
+        fleet_id: str,
+        order_id: str,
+        quantity: Quantity,
+    ) -> Any:
+        nonlocal relief_deliveries_total, relief_delivered_qty_raw, relief_delivered_net_raw
+        fl_obj = world.fleet_registry.get_fleet(fleet_id)
+        port_id_d = fl_obj.current_port_id
+        order_purpose: BuyOrderPurpose | None = None
+        if port_id_d is not None:
+            city_obj = world.get_city(port_id_d)
+            if city_obj.buy_order_book.has_order(order_id):
+                order_purpose = city_obj.buy_order_book.get_order(order_id).purpose
+        receipt = orig_deliver_fleet_to_port_buy_order(
+            fleet_id=fleet_id,
+            order_id=order_id,
+            quantity=quantity,
+        )
+        if order_purpose is BuyOrderPurpose.RELIEF and port_id_d is not None:
+            q_raw = receipt.quote.quantity.raw
+            net_raw = receipt.quote.seller_net_cash_delta.raw
+            if q_raw > 0:
+                relief_deliveries_total += 1
+                relief_delivered_qty_raw += q_raw
+                relief_delivered_net_raw += net_raw
+                relief_deliv_count_by_port[port_id_d] += 1
+                relief_deliv_qty_raw_by_port[port_id_d] += q_raw
+                relief_deliv_net_raw_by_port[port_id_d] += net_raw
+        return receipt
+
     setattr(ai, "_execute_outbound_plan", wrapped_execute_outbound_plan)
     setattr(ai, "_sell_fleet_cargo_at_port", wrapped_sell_fleet_cargo_at_port)
     setattr(ai, "_execute_stop_loss", wrapped_execute_stop_loss)
     setattr(ai, "_depart_fleet_tracked", wrapped_depart_fleet_tracked)
     setattr(ai, "handle_docked_trader_fleet", wrapped_handle_docked_trader_fleet)
+    setattr(world, "deliver_fleet_to_port_buy_order", wrapped_deliver_fleet_to_port_buy_order)
 
     max_money_imb = 0
     max_goods_imb = 0
@@ -1378,6 +1503,18 @@ def run_l4a_diagnostic(
             max_money_imb = max(max_money_imb, abs(ds.money_conservation.imbalance.raw))
             for grec in ds.global_goods_conservation.records:
                 max_goods_imb = max(max_goods_imb, abs(grec.imbalance.raw))
+            for cid, crep in ds.city_reports:
+                if cid in key_pop_daily:
+                    key_pop_daily[cid].append(world.get_city(cid).total_population)
+                    unmet_goods = {
+                        rrec.good_id
+                        for rrec in crep.settlement.resident_records
+                        if not rrec.satisfied
+                    }
+                    if RICE_GOOD_ID in unmet_goods:
+                        key_rice_short[cid] += 1
+                    if SALT_GOOD_ID in unmet_goods:
+                        key_salt_short[cid] += 1
 
     elapsed = time.perf_counter() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(KIB_DIVISOR)
@@ -1447,6 +1584,7 @@ def run_l4a_diagnostic(
             ship_type_id=l.ship_type_id,
             qty_raw=l.buy_qty_raw,
             was_3plus_same_good_at_depart=l.was_3plus_same_good_at_depart,
+            is_relief_related=l.is_relief_related,
         )
         for l in all_lots
         if l.has_arrived
@@ -1681,6 +1819,102 @@ def run_l4a_diagnostic(
                     f"超過第一步基準 {base_gap:.1f} 天"
                 )
 
+    control_set = set(NECESSITY_CONTROL_GOODS)
+
+    def _build_relief_split_row(
+        label: str,
+        lot_subset: list[_DiagnosticLot],
+        ev_subset: list[_ArrivalGoodEvent],
+    ) -> ReliefClusteringSplitRow:
+        dep_n = len(lot_subset)
+        dep_3p = sum(1 for l in lot_subset if l.was_3plus_same_good_at_depart)
+        ev_sum = _summarize_arrival_timing(label, ev_subset)
+        return ReliefClusteringSplitRow(
+            group_label=label,
+            departed_lots=dep_n,
+            depart_3plus_count=dep_3p,
+            depart_3plus_pct=_round_pct(float(dep_3p), float(dep_n)),
+            arrived_events=ev_sum.arrival_events,
+            arr_le_24h_pct=ev_sum.gap_le_24h_pct,
+            arr_same_day_3plus_pct=ev_sum.same_day_cluster_3plus_pct,
+            arr_same_day_max_cluster=ev_sum.same_day_max_cluster,
+            arr_rolling_24h_3plus_pct=ev_sum.rolling_24h_3plus_pct,
+            arr_rolling_24h_max_cluster=ev_sum.rolling_24h_max_cluster,
+        )
+
+    dataset1_relief_splits = [
+        _build_relief_split_row(
+            "救援收購單相關趟次 (RELIEF 可見)",
+            [l for l in all_lots if l.is_relief_related],
+            [e for e in arrival_good_events if e.is_relief_related],
+        ),
+        _build_relief_split_row(
+            "一般趟次（全貨種、無 RELIEF）",
+            [l for l in all_lots if not l.is_relief_related],
+            [e for e in arrival_good_events if not e.is_relief_related],
+        ),
+        _build_relief_split_row(
+            "一般米／鹽對照趟次（無 RELIEF）",
+            [l for l in all_lots if not l.is_relief_related and l.good_id in control_set],
+            [
+                e
+                for e in arrival_good_events
+                if not e.is_relief_related and e.good_id in control_set
+            ],
+        ),
+    ]
+
+    ce_snap = built.city_expansion_engine.telemetry_snapshot()
+    relief_ports_ordered = list(KEY_TRACKED_PORTS) + [
+        cid
+        for cid in city_ids
+        if cid not in KEY_TRACKED_PORTS
+        and (
+            ce_snap.relief_orders_created_by_city.get(cid, 0) > 0
+            or ce_snap.relief_orders_active_days_by_city.get(cid, 0) > 0
+            or relief_deliv_count_by_port.get(cid, 0) > 0
+        )
+    ]
+    dataset1_relief_by_port = [
+        ReliefOrderPortSummary(
+            port_id=cid,
+            port_name_zh=city_name_map.get(cid, cid),
+            orders_created=ce_snap.relief_orders_created_by_city.get(cid, 0),
+            order_active_days=ce_snap.relief_orders_active_days_by_city.get(cid, 0),
+            deliveries_count=relief_deliv_count_by_port.get(cid, 0),
+            delivered_qty=round(
+                relief_deliv_qty_raw_by_port.get(cid, 0) / float(q_scale),
+                QTY_ROUND_DIGITS,
+            ),
+            delivered_net_cash_whole=_money_whole(
+                relief_deliv_net_raw_by_port.get(cid, 0), m_scale
+            ),
+        )
+        for cid in relief_ports_ordered
+    ]
+
+    dataset2_key_port_trajectories: list[KeyPortPopTrajectoryRow] = []
+    for cid in KEY_TRACKED_PORTS:
+        pops_d = [float(p) for p in key_pop_daily[cid]]
+        if not pops_d:
+            pops_d = [float(key_start_pop[cid])]
+        sorted_p = sorted(pops_d)
+        sim_c = world.get_city(cid)
+        dataset2_key_port_trajectories.append(
+            KeyPortPopTrajectoryRow(
+                port_id=cid,
+                port_name_zh=city_name_map.get(cid, cid),
+                pop_start=key_start_pop[cid],
+                pop_min=int(sorted_p[0]),
+                pop_median=round(_quantile(sorted_p, 0.50), QTY_ROUND_DIGITS),
+                pop_peak=int(sorted_p[-1]),
+                pop_end=sim_c.total_population,
+                total_beds_end=sim_c.total_beds,
+                rice_shortage_days=key_rice_short[cid],
+                salt_shortage_days=key_salt_short[cid],
+            )
+        )
+
     dataset3_profit_gap = ProfitGapWaterfallReport(
         headline_expected_trade_profit_whole=_money_whole(
             t_snap.expected_trade_profit_raw_total, m_scale
@@ -1771,6 +2005,21 @@ def run_l4a_diagnostic(
         stop_loss_local_sold_qty=round(t_snap.stop_loss_local_sold_qty_raw / float(q_scale), QTY_ROUND_DIGITS),
         stop_loss_relocation_qty=round(t_snap.stop_loss_relocation_qty_raw / float(q_scale), QTY_ROUND_DIGITS),
         small_port_guardrail_alerts=small_port_guardrail_alerts,
+        necessity_relief_buy_orders_enabled=(
+            built.city_expansion_config.enable_necessity_relief_buy_orders
+        ),
+        relief_orders_created_total=ce_snap.relief_orders_created_total,
+        relief_orders_topped_up_total=ce_snap.relief_orders_topped_up_total,
+        relief_orders_canceled_total=ce_snap.relief_orders_canceled_total,
+        relief_orders_active_days_total=ce_snap.relief_orders_active_days_total,
+        relief_deliveries_total=relief_deliveries_total,
+        relief_delivered_qty_total=round(
+            relief_delivered_qty_raw / float(q_scale), QTY_ROUND_DIGITS
+        ),
+        relief_delivered_net_cash_whole=_money_whole(relief_delivered_net_raw, m_scale),
+        dataset1_relief_splits=dataset1_relief_splits,
+        dataset1_relief_by_port=dataset1_relief_by_port,
+        dataset2_key_port_trajectories=dataset2_key_port_trajectories,
     )
 
 
@@ -1778,9 +2027,14 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
     """輸出繁體中文 Markdown 診斷報告。"""
     p3 = rep.dataset3_profit_gap
     lines: list[str] = [
-        f"# 《白銀世紀》L4A 第一步：三組病因唯讀診斷報告（{rep.days} 天）",
+        f"# 《白銀世紀》L4A：三組病因與救援收購單實盤診斷報告（{rep.days} 天）",
         "",
-        f"- **起步條件**：`startup_cash={rep.startup_cash_whole:,}` 元，`allow_negative_buy={rep.allow_negative_buy}`，`enable_differentiated_risk_discount={rep.differentiated_risk_discount_enabled}`，模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）",
+        (
+            f"- **起步條件**：`startup_cash={rep.startup_cash_whole:,}` 元，`allow_negative_buy={rep.allow_negative_buy}`，"
+            f"`enable_differentiated_risk_discount={rep.differentiated_risk_discount_enabled}`，"
+            f"`enable_necessity_relief_buy_orders={rep.necessity_relief_buy_orders_enabled}`，"
+            f"模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）"
+        ),
     ]
     if rep.actions_run_url:
         lines.append(f"- **雲端紀錄**：{rep.actions_run_url}")
@@ -1846,6 +2100,40 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
             f"{row.same_day_cluster_3plus_pct:.1f}%({row.same_day_max_cluster}) | "
             f"{row.rolling_24h_3plus_pct:.1f}%({row.rolling_24h_max_cluster}) | "
             f"{row.rolling_7d_3plus_pct:.1f}%({row.rolling_7d_max_cluster}) |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "### 1-D 糧食救援收購單（`RELIEF`）相關趟次 vs 一般趟次堆札對比",
+            "",
+            "| 分組對照 | 出發買貨批數 | 出發時3+扎堆(佔比) | 到港事件數 | ≤24h到達% | 同日3+(最大) | 滾動24h 3+(最大) |",
+            "|---|---:|---|---:|---:|---|---|",
+        ]
+    )
+    for rs in rep.dataset1_relief_splits:
+        lines.append(
+            f"| {rs.group_label} | {rs.departed_lots:,} | {rs.depart_3plus_count:,} ({rs.depart_3plus_pct:.1f}%) | "
+            f"{rs.arrived_events:,} | {rs.arr_le_24h_pct:.1f}% | "
+            f"{rs.arr_same_day_3plus_pct:.1f}%({rs.arr_same_day_max_cluster}) | "
+            f"{rs.arr_rolling_24h_3plus_pct:.1f}%({rs.arr_rolling_24h_max_cluster}) |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "### 1-E 城市貧民必需品救援收購單（`RELIEF`）運作與交貨統計",
+            "",
+            f"- **全圖彙總**：建立 `{rep.relief_orders_created_total:,}` 張、補足上調 `{rep.relief_orders_topped_up_total:,}` 次、自動撤單 `{rep.relief_orders_canceled_total:,}` 次、有效掛單累積 `{rep.relief_orders_active_days_total:,}` 港日；實盤實際撮合交貨 `{rep.relief_deliveries_total:,}` 次、合計 `{rep.relief_delivered_qty_total:,.1f}` 單位、賣方實收淨現 `{rep.relief_delivered_net_cash_whole:,.1f}` 元。",
+            "",
+            "| 港口 | 掛單建立數 | 有效掛單天數 | 實際交貨次數 | 交貨總量 | 賣方實收淨現（元） |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for rp in rep.dataset1_relief_by_port:
+        lines.append(
+            f"| {rp.port_name_zh} ({rp.port_id}) | {rp.orders_created:,} | {rp.order_active_days:,} | "
+            f"{rp.deliveries_count:,} | {rp.delivered_qty:,.1f} | {rp.delivered_net_cash_whole:,.1f} |"
         )
 
     lines.extend(
@@ -1921,6 +2209,22 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
     if rep.small_port_guardrail_alerts:
         lines.append("")
         lines.append(f"- **小港監測警示明細**：{'；'.join(rep.small_port_guardrail_alerts)}")
+
+    lines.extend(
+        [
+            "",
+            "### 2-D 關鍵港口每日人口軌跡與缺糧統計",
+            "",
+            "| 港口 | 期初人口 | 谷底 / 中位 / 峰值 / 期末人口 | 期末總床數 | 缺米天數 | 缺鹽天數 |",
+            "|---|---:|---|---:|---:|---:|",
+        ]
+    )
+    for kp in rep.dataset2_key_port_trajectories:
+        lines.append(
+            f"| {kp.port_name_zh} ({kp.port_id}) | {kp.pop_start:,} | "
+            f"{kp.pop_min:,} / {kp.pop_median:.1f} / {kp.pop_peak:,} / {kp.pop_end:,} | "
+            f"{kp.total_beds_end:,} | {kp.rice_shortage_days} 天 | {kp.salt_shortage_days} 天 |"
+        )
 
     arr_gap = p3.arrived_profit_gap_whole
     arr_risk_pct = _round_pct(

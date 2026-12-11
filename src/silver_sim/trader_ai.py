@@ -20,7 +20,11 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from silver_sim.auto_route import max_sell_qty_within_price_limit
-from silver_sim.buy_orders import PortBuyOrder, effective_buy_order_unit_price
+from silver_sim.buy_orders import (
+    BuyOrderPurpose,
+    PortBuyOrder,
+    effective_buy_order_unit_price,
+)
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     CargoLotAge,
@@ -453,6 +457,8 @@ class BuyOrderIntelEntry:
 
     remaining_qty: Quantity
     effective_unit_price: Fraction
+    purpose: BuyOrderPurpose | None = None
+    deposits_to_city_market: bool = False
 
     def __post_init__(self) -> None:
         if self.remaining_qty.raw <= 0:
@@ -497,6 +503,28 @@ def _five_band_market_sell_pieces(
     return pieces
 
 
+def _advance_mkt_pieces_frac(
+    mkt_pieces: list[tuple[Fraction | None, Fraction, Fraction]],
+    mkt_idx: int,
+    rem_dx: Fraction | None,
+    mkt_p0: Fraction,
+    mkt_p1: Fraction,
+    delta_q: Fraction,
+) -> tuple[int, Fraction | None, Fraction, Fraction]:
+    """依已併入城市市場庫存的貨量 delta_q 往前推進開放市場價格區段（不重複產出線段）。"""
+    left = delta_q
+    while left > 0 and rem_dx is not None:
+        if left < rem_dx:
+            mkt_p0 = mkt_p0 + (mkt_p1 - mkt_p0) * (left / rem_dx)
+            rem_dx = rem_dx - left
+            left = Fraction(0)
+        else:
+            left -= rem_dx
+            mkt_idx += 1
+            rem_dx, mkt_p0, mkt_p1 = mkt_pieces[mkt_idx]
+    return (mkt_idx, rem_dx, mkt_p0, mkt_p1)
+
+
 def _merge_buy_orders_with_market_frac(
     *,
     price_model: FiveBandPriceModel,
@@ -536,12 +564,17 @@ def _merge_buy_orders_with_market_frac(
         has_ord = ord_idx < len(sorted_orders)
         ord_px = sorted_orders[ord_idx].effective_unit_price if has_ord else Fraction(-1)
         if has_ord and ord_px >= mkt_p0:
-            ord_rem = sorted_orders[ord_idx].remaining_qty.to_fraction()
+            ord_entry = sorted_orders[ord_idx]
+            ord_rem = ord_entry.remaining_qty.to_fraction()
             take_q = ord_rem if ord_rem <= need else need
             if take_q > 0:
                 segments.append((q_cur, q_cur + take_q, ord_px, ord_px))
                 q_cur += take_q
                 ord_consumed += take_q
+                if ord_entry.deposits_to_city_market:
+                    mkt_idx, rem_dx, mkt_p0, mkt_p1 = _advance_mkt_pieces_frac(
+                        mkt_pieces, mkt_idx, rem_dx, mkt_p0, mkt_p1, take_q
+                    )
             ord_idx += 1
             continue
 
@@ -628,7 +661,7 @@ class CityMarketIntel:
     _net_drawdown_float_cache: dict[str, float] = field(
         init=False, repr=False, compare=False
     )
-    _buy_orders_float_cache: dict[str, tuple[tuple[float, float], ...]] = field(
+    _buy_orders_float_cache: dict[str, tuple[tuple[float, float, bool], ...]] = field(
         init=False, repr=False, compare=False
     )
     _k_buy_float: float = field(init=False, repr=False, compare=False)
@@ -761,18 +794,28 @@ class CityMarketIntel:
     def buy_orders_of(self, good_id: str) -> tuple[BuyOrderIntelEntry, ...]:
         return self.buy_orders_by_good.get(good_id, ())
 
-    def buy_orders_float_of(self, good_id: str) -> tuple[tuple[float, float], ...]:
+    def buy_orders_float_of(
+        self, good_id: str
+    ) -> tuple[tuple[float, float, bool], ...]:
         cached = self._buy_orders_float_cache.get(good_id)
         if cached is not None:
             return cached
         orders = self.buy_orders_of(good_id)
-        val = (
-            tuple(
-                (o.remaining_qty.raw / self.qty_scale, float(o.effective_unit_price))
-                for o in orders
+        if not orders:
+            self._buy_orders_float_cache[good_id] = ()
+            return ()
+        sorted_orders = (
+            orders
+            if len(orders) <= 1
+            else sorted(orders, key=lambda o: o.effective_unit_price, reverse=True)
+        )
+        val = tuple(
+            (
+                o.remaining_qty.raw / self.qty_scale,
+                float(o.effective_unit_price),
+                o.deposits_to_city_market,
             )
-            if orders
-            else ()
+            for o in sorted_orders
         )
         self._buy_orders_float_cache[good_id] = val
         return val
@@ -812,28 +855,49 @@ class CityMarketIntel:
                     qty.raw, _floor_fraction_to_int(ord_cons * Fraction(self.qty_scale, 1))
                 )
                 mkt_add_raw = qty.raw - ord_cons_raw
-                if mkt_add_raw > 0:
-                    new_stocks[gid] = Quantity(
-                        raw=base_s.raw + mkt_add_raw, scale=self.qty_scale
+                sorted_orders = (
+                    orders
+                    if len(orders) <= 1
+                    else tuple(
+                        sorted(
+                            orders,
+                            key=lambda o: o.effective_unit_price,
+                            reverse=True,
+                        )
                     )
+                )
                 rem_consume_raw = ord_cons_raw
+                relief_add_raw = 0
                 updated_list: list[BuyOrderIntelEntry] = []
-                for entry in orders:
+                for entry in sorted_orders:
                     if rem_consume_raw <= 0:
                         updated_list.append(entry)
                     elif entry.remaining_qty.raw <= rem_consume_raw:
-                        rem_consume_raw -= entry.remaining_qty.raw
+                        take_raw = entry.remaining_qty.raw
+                        rem_consume_raw -= take_raw
+                        if entry.deposits_to_city_market:
+                            relief_add_raw += take_raw
                     else:
+                        take_raw = rem_consume_raw
+                        if entry.deposits_to_city_market:
+                            relief_add_raw += take_raw
                         updated_list.append(
                             BuyOrderIntelEntry(
                                 remaining_qty=Quantity(
-                                    raw=entry.remaining_qty.raw - rem_consume_raw,
+                                    raw=entry.remaining_qty.raw - take_raw,
                                     scale=self.qty_scale,
                                 ),
                                 effective_unit_price=entry.effective_unit_price,
+                                purpose=entry.purpose,
+                                deposits_to_city_market=entry.deposits_to_city_market,
                             )
                         )
                         rem_consume_raw = 0
+                total_mkt_add_raw = mkt_add_raw + relief_add_raw
+                if total_mkt_add_raw > 0:
+                    new_stocks[gid] = Quantity(
+                        raw=base_s.raw + total_mkt_add_raw, scale=self.qty_scale
+                    )
                 if updated_list:
                     new_orders[gid] = tuple(updated_list)
                 else:
@@ -1020,6 +1084,8 @@ class CityMarketIntel:
                     take = rem_q if rem_q <= ord_entry.remaining_qty else ord_entry.remaining_qty
                     raw_area += take.to_fraction() * ord_entry.effective_unit_price
                     rem_q = rem_q - take
+                    if ord_entry.deposits_to_city_market:
+                        cur_mkt = cur_mkt + take
             if rem_q.raw > 0:
                 raw_area += self.price_model.trade_value(
                     good_id,
@@ -1114,10 +1180,15 @@ def capture_live_city_intel(
         for gid in sorted(book.active_good_ids()):
             active = book.active_orders_for_good(gid, market)
             if active:
+                city_wh_id = city.city_warehouse.warehouse_id
                 buy_orders[gid] = tuple(
                     BuyOrderIntelEntry(
                         remaining_qty=o.remaining_qty,
                         effective_unit_price=effective_buy_order_unit_price(o, market),
+                        purpose=o.purpose,
+                        deposits_to_city_market=(
+                            o.destination_warehouse_id == city_wh_id
+                        ),
                     )
                     for o in active
                 )
@@ -1208,72 +1279,176 @@ def max_sell_qty_for_intel(
     price_model = intel.price_model
 
     orders = intel.buy_orders_of(good_id)
-    ord_cap_raw = 0
-    if orders:
-        ord_cap_raw = sum(
-            o.remaining_qty.raw
-            for o in orders
-            if o.effective_unit_price >= min_marginal_price
-        )
-        if ord_cap_raw >= max_qty.raw:
-            return max_qty
+    has_city_deposit_orders = any(o.deposits_to_city_market for o in orders)
+    if not has_city_deposit_orders:
+        ord_cap_raw = 0
+        if orders:
+            ord_cap_raw = sum(
+                o.remaining_qty.raw
+                for o in orders
+                if o.effective_unit_price >= min_marginal_price
+            )
+            if ord_cap_raw >= max_qty.raw:
+                return max_qty
 
+        if daily == 0:
+            floor_price = price_model.price_at(
+                good_id, stock_before, daily, is_specialty=is_spec
+            )
+            if floor_price >= min_marginal_price:
+                return max_qty
+            return Quantity(raw=min(max_qty.raw, ord_cap_raw), scale=intel.qty_scale)
+
+        if isinstance(price_model, FiveBandPriceModel):
+            knots = price_model.clamped_days_knots(good_id, is_specialty=is_spec)
+            y_ceiling = knots[0][1]
+            y_floor = knots[-1][1]
+            if min_marginal_price > y_ceiling:
+                mkt_raw = 0
+            elif min_marginal_price <= y_floor:
+                return max_qty
+            else:
+                d_max = Fraction(0)
+                for idx in range(len(knots) - 2, -1, -1):
+                    xa, ya = knots[idx]
+                    xb, yb = knots[idx + 1]
+                    if yb >= min_marginal_price:
+                        d_max = xb
+                        break
+                    if ya >= min_marginal_price:
+                        d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
+                        break
+
+                exact_max_raw = d_max * daily * Fraction(intel.qty_scale, 1)
+                max_stock_raw = _floor_fraction_to_int(exact_max_raw)
+                mkt_raw = max(0, max_stock_raw - stock_before.raw)
+            return Quantity(
+                raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale
+            )
+
+        if (
+            price_model.price_at(good_id, stock_before, daily, is_specialty=is_spec)
+            < min_marginal_price
+        ):
+            mkt_raw = 0
+        else:
+            rem_cap = max_qty.raw - ord_cap_raw
+            lo = 0
+            hi = rem_cap
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                after_q = Quantity(raw=stock_before.raw + mid, scale=intel.qty_scale)
+                if (
+                    price_model.price_at(good_id, after_q, daily, is_specialty=is_spec)
+                    >= min_marginal_price
+                ):
+                    lo = mid
+                else:
+                    hi = mid - 1
+            mkt_raw = lo
+        return Quantity(raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale)
+
+    eligible_orders = sorted(
+        (o for o in orders if o.effective_unit_price >= min_marginal_price),
+        key=lambda o: o.effective_unit_price,
+        reverse=True,
+    )
     if daily == 0:
         floor_price = price_model.price_at(
             good_id, stock_before, daily, is_specialty=is_spec
         )
         if floor_price >= min_marginal_price:
             return max_qty
-        return Quantity(raw=min(max_qty.raw, ord_cap_raw), scale=intel.qty_scale)
+        return Quantity(
+            raw=min(max_qty.raw, sum(o.remaining_qty.raw for o in eligible_orders)),
+            scale=intel.qty_scale,
+        )
 
     if isinstance(price_model, FiveBandPriceModel):
         knots = price_model.clamped_days_knots(good_id, is_specialty=is_spec)
         y_ceiling = knots[0][1]
         y_floor = knots[-1][1]
-        if min_marginal_price > y_ceiling:
-            mkt_raw = 0
-        elif min_marginal_price <= y_floor:
+        if min_marginal_price <= y_floor:
             return max_qty
-        else:
-            d_max = Fraction(0)
+
+        def _five_band_max_stock_raw(target_px: Fraction) -> int | None:
+            if target_px > y_ceiling:
+                return 0
+            if target_px <= y_floor:
+                return None
+            d_lim = Fraction(0)
             for idx in range(len(knots) - 2, -1, -1):
                 xa, ya = knots[idx]
                 xb, yb = knots[idx + 1]
-                if yb >= min_marginal_price:
-                    d_max = xb
+                if yb >= target_px:
+                    d_lim = xb
                     break
-                if ya >= min_marginal_price:
-                    d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
+                if ya >= target_px:
+                    d_lim = xa + (xb - xa) * (ya - target_px) / (ya - yb)
                     break
+            return _floor_fraction_to_int(d_lim * daily * Fraction(intel.qty_scale, 1))
 
-            exact_max_raw = d_max * daily * Fraction(intel.qty_scale, 1)
-            max_stock_raw = _floor_fraction_to_int(exact_max_raw)
-            mkt_raw = max(0, max_stock_raw - stock_before.raw)
-        return Quantity(
-            raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale
-        )
+        cur_mkt_raw = stock_before.raw
+        total_sell_raw = 0
+        for o in eligible_orders:
+            lim_raw = _five_band_max_stock_raw(o.effective_unit_price)
+            if lim_raw is not None and lim_raw > cur_mkt_raw:
+                add_mkt = lim_raw - cur_mkt_raw
+                total_sell_raw += add_mkt
+                cur_mkt_raw += add_mkt
+                if total_sell_raw >= max_qty.raw:
+                    return max_qty
+            take_ord = o.remaining_qty.raw
+            total_sell_raw += take_ord
+            if o.deposits_to_city_market:
+                cur_mkt_raw += take_ord
+            if total_sell_raw >= max_qty.raw:
+                return max_qty
 
-    if (
-        price_model.price_at(good_id, stock_before, daily, is_specialty=is_spec)
-        < min_marginal_price
-    ):
-        mkt_raw = 0
-    else:
-        rem_cap = max_qty.raw - ord_cap_raw
+        end_lim_raw = _five_band_max_stock_raw(min_marginal_price)
+        if end_lim_raw is None:
+            return max_qty
+        if end_lim_raw > cur_mkt_raw:
+            total_sell_raw += end_lim_raw - cur_mkt_raw
+        return Quantity(raw=min(max_qty.raw, total_sell_raw), scale=intel.qty_scale)
+
+    cur_mkt_raw = stock_before.raw
+    total_sell_raw = 0
+
+    def _fallback_mkt_add(start_raw: int, target_px: Fraction, limit_add: int) -> int:
+        start_q = Quantity(raw=start_raw, scale=intel.qty_scale)
+        if price_model.price_at(good_id, start_q, daily, is_specialty=is_spec) < target_px:
+            return 0
         lo = 0
-        hi = rem_cap
+        hi = limit_add
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            after_q = Quantity(raw=stock_before.raw + mid, scale=intel.qty_scale)
-            if (
-                price_model.price_at(good_id, after_q, daily, is_specialty=is_spec)
-                >= min_marginal_price
-            ):
+            after_q = Quantity(raw=start_raw + mid, scale=intel.qty_scale)
+            if price_model.price_at(good_id, after_q, daily, is_specialty=is_spec) >= target_px:
                 lo = mid
             else:
                 hi = mid - 1
-        mkt_raw = lo
-    return Quantity(raw=min(max_qty.raw, ord_cap_raw + mkt_raw), scale=intel.qty_scale)
+        return lo
+
+    for o in eligible_orders:
+        add_mkt = _fallback_mkt_add(
+            cur_mkt_raw, o.effective_unit_price, max_qty.raw - total_sell_raw
+        )
+        total_sell_raw += add_mkt
+        cur_mkt_raw += add_mkt
+        if total_sell_raw >= max_qty.raw:
+            return max_qty
+        take_ord = o.remaining_qty.raw
+        total_sell_raw += take_ord
+        if o.deposits_to_city_market:
+            cur_mkt_raw += take_ord
+        if total_sell_raw >= max_qty.raw:
+            return max_qty
+
+    add_end = _fallback_mkt_add(
+        cur_mkt_raw, min_marginal_price, max_qty.raw - total_sell_raw
+    )
+    return Quantity(raw=min(max_qty.raw, total_sell_raw + add_end), scale=intel.qty_scale)
 
 
 def max_affordable_buy_qty_for_intel(
@@ -1383,12 +1558,12 @@ def _combined_dest_price_at_frac(
         return segs[-1][3]
 
     # 非 FiveBandPriceModel 保底：按訂單排序扣減後查價
-    base_qty = Quantity.from_fraction_floor(base_stock, qty_scale)
+    cur_mkt = Quantity.from_fraction_floor(base_stock, qty_scale)
     rem_frac = sold_qty
     for ord_entry in sorted(orders, key=lambda o: o.effective_unit_price, reverse=True):
         cur_px = price_model.price_at(
             good_id,
-            base_qty + Quantity.from_fraction_floor(rem_frac, qty_scale),
+            cur_mkt,
             daily,
             is_specialty=is_specialty,
         )
@@ -1398,9 +1573,11 @@ def _combined_dest_price_at_frac(
         if rem_frac < o_q:
             return ord_entry.effective_unit_price
         rem_frac -= o_q
+        if ord_entry.deposits_to_city_market:
+            cur_mkt = cur_mkt + ord_entry.remaining_qty
     return price_model.price_at(
         good_id,
-        base_qty + Quantity.from_fraction_floor(rem_frac, qty_scale),
+        cur_mkt + Quantity.from_fraction_floor(rem_frac, qty_scale),
         daily,
         is_specialty=is_specialty,
     )
@@ -2736,11 +2913,33 @@ def _five_band_market_sell_pieces_float(
     return pieces
 
 
+def _advance_mkt_pieces_float(
+    mkt_pieces: list[tuple[float | None, float, float]],
+    mkt_idx: int,
+    rem_dx: float | None,
+    mkt_p0: float,
+    mkt_p1: float,
+    delta_q: float,
+    half_eps: float = 1e-12,
+) -> tuple[int, float | None, float, float]:
+    left = delta_q
+    while left > half_eps and rem_dx is not None:
+        if left + half_eps < rem_dx:
+            mkt_p0 = mkt_p0 + (mkt_p1 - mkt_p0) * (left / rem_dx)
+            rem_dx = rem_dx - left
+            left = 0.0
+        else:
+            left -= rem_dx
+            mkt_idx += 1
+            rem_dx, mkt_p0, mkt_p1 = mkt_pieces[mkt_idx]
+    return (mkt_idx, rem_dx, mkt_p0, mkt_p1)
+
+
 def _merge_buy_orders_with_market_float(
     fk: tuple[tuple[float, float], ...],
     base_stock: float,
     daily: float,
-    orders_f: tuple[tuple[float, float], ...],
+    orders_f: tuple[tuple[float, float, bool], ...],
     max_total_q: float,
 ) -> tuple[list[tuple[float, float, float, float]], float, float]:
     if max_total_q <= 0.0:
@@ -2760,12 +2959,16 @@ def _merge_buy_orders_with_market_float(
         has_ord = ord_idx < len(orders_f)
         ord_px = orders_f[ord_idx][1] if has_ord else -1.0
         if has_ord and ord_px >= mkt_p0:
-            ord_rem = orders_f[ord_idx][0]
+            ord_rem, _, ord_dep = orders_f[ord_idx]
             take_q = ord_rem if ord_rem <= need else need
             if take_q > 0.0:
                 segments.append((q_cur, q_cur + take_q, ord_px, ord_px))
                 q_cur += take_q
                 ord_consumed += take_q
+                if ord_dep:
+                    mkt_idx, rem_dx, mkt_p0, mkt_p1 = _advance_mkt_pieces_float(
+                        mkt_pieces, mkt_idx, rem_dx, mkt_p0, mkt_p1, take_q, half_eps
+                    )
             ord_idx += 1
             continue
 
@@ -2827,11 +3030,53 @@ def _max_sell_float(
     if max_qty <= 0.0:
         return 0.0
     orders_f = intel.buy_orders_float_of(good_id)
-    ord_cap = 0.0
-    if orders_f:
-        ord_cap = sum(q for q, p in orders_f if p >= min_marginal_price)
-        if ord_cap >= max_qty:
-            return max_qty
+    has_city_deposit_orders = any(dep for _, _, dep in orders_f)
+    if not has_city_deposit_orders:
+        ord_cap = 0.0
+        if orders_f:
+            ord_cap = sum(q for q, p, _ in orders_f if p >= min_marginal_price)
+            if ord_cap >= max_qty:
+                return max_qty
+
+        sb = intel.stock_float(good_id) if stock_override_float is None else stock_override_float
+        model = intel.price_model
+        if isinstance(model, FiveBandPriceModel):
+            fk = model.clamped_days_knots_float(
+                good_id, is_specialty=intel.is_specialty(good_id)
+            )
+            daily = intel.consumption_float(good_id)
+            if daily <= 0.0:
+                return max_qty if fk[-1][1] >= min_marginal_price else min(max_qty, ord_cap)
+            if min_marginal_price > fk[0][1]:
+                mkt_cap = 0.0
+            elif min_marginal_price <= fk[-1][1]:
+                return max_qty
+            else:
+                d_max = 0.0
+                for idx in range(len(fk) - 2, -1, -1):
+                    xa, ya = fk[idx]
+                    xb, yb = fk[idx + 1]
+                    if yb >= min_marginal_price:
+                        d_max = xb
+                        break
+                    if ya >= min_marginal_price:
+                        d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
+                        break
+                mkt_cap = max(0.0, d_max * daily - sb)
+            return min(max_qty, ord_cap + mkt_cap)
+
+        eff_intel = intel
+        if stock_override_float is not None:
+            delta_raw = round(sb * intel.qty_scale) - intel.stock_of(good_id).raw
+            if delta_raw != 0:
+                eff_intel = _clone_intel_with_stock_deltas(intel, {good_id: delta_raw})
+        q_sell = max_sell_qty_for_intel(
+            intel=eff_intel,
+            good_id=good_id,
+            min_marginal_price=Fraction(min_marginal_price),
+            max_qty=Quantity(raw=round(max_qty * intel.qty_scale), scale=intel.qty_scale),
+        )
+        return q_sell.raw / intel.qty_scale
 
     sb = intel.stock_float(good_id) if stock_override_float is None else stock_override_float
     model = intel.price_model
@@ -2840,25 +3085,57 @@ def _max_sell_float(
             good_id, is_specialty=intel.is_specialty(good_id)
         )
         daily = intel.consumption_float(good_id)
+        eligible = sorted(
+            ((q, p, dep) for q, p, dep in orders_f if p >= min_marginal_price),
+            key=lambda x: x[1],
+            reverse=True,
+        )
         if daily <= 0.0:
-            return max_qty if fk[-1][1] >= min_marginal_price else min(max_qty, ord_cap)
-        if min_marginal_price > fk[0][1]:
-            mkt_cap = 0.0
-        elif min_marginal_price <= fk[-1][1]:
+            if fk[-1][1] >= min_marginal_price:
+                return max_qty
+            return min(max_qty, sum(q for q, _, _ in eligible))
+        if min_marginal_price <= fk[-1][1]:
             return max_qty
-        else:
-            d_max = 0.0
+
+        def _five_band_max_stock_f(target_px: float) -> float | None:
+            if target_px > fk[0][1]:
+                return 0.0
+            if target_px <= fk[-1][1]:
+                return None
+            d_lim = 0.0
             for idx in range(len(fk) - 2, -1, -1):
                 xa, ya = fk[idx]
                 xb, yb = fk[idx + 1]
-                if yb >= min_marginal_price:
-                    d_max = xb
+                if yb >= target_px:
+                    d_lim = xb
                     break
-                if ya >= min_marginal_price:
-                    d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
+                if ya >= target_px:
+                    d_lim = xa + (xb - xa) * (ya - target_px) / (ya - yb)
                     break
-            mkt_cap = max(0.0, d_max * daily - sb)
-        return min(max_qty, ord_cap + mkt_cap)
+            return d_lim * daily
+
+        cur_mkt = sb
+        total_sell = 0.0
+        for oq, op, odep in eligible:
+            lim = _five_band_max_stock_f(op)
+            if lim is not None and lim > cur_mkt:
+                add_mkt = lim - cur_mkt
+                total_sell += add_mkt
+                cur_mkt += add_mkt
+                if total_sell >= max_qty:
+                    return max_qty
+            total_sell += oq
+            if odep:
+                cur_mkt += oq
+            if total_sell >= max_qty:
+                return max_qty
+
+        end_lim = _five_band_max_stock_f(min_marginal_price)
+        if end_lim is None:
+            return max_qty
+        if end_lim > cur_mkt:
+            total_sell += end_lim - cur_mkt
+        return min(max_qty, total_sell)
 
     eff_intel = intel
     if stock_override_float is not None:
@@ -2929,7 +3206,7 @@ def _integrate_risk_discounted_market_float(
     fk_b: tuple[tuple[float, float], ...],
     sb_f: float,
     db_f: float,
-    orders_f: tuple[tuple[float, float], ...],
+    orders_f: tuple[tuple[float, float, bool], ...],
     q_total: float,
     self_offset: float,
     time_mult: float,
@@ -3043,7 +3320,7 @@ def _fast_screen_route_float_detail(
     leftover_base = 0.0
     dest_offsets: dict[str, float] = {}
     dest_mkt_offsets: dict[str, float] = {}
-    dest_rem_orders_f: dict[str, tuple[tuple[float, float], ...]] = {}
+    dest_rem_orders_f: dict[str, tuple[tuple[float, float, bool], ...]] = {}
 
     if leftover_goods and k_b > 0.0:
         step_f = float(config.hop_discount_step)
@@ -3142,24 +3419,29 @@ def _fast_screen_route_float_detail(
                 leftover_gain += dest_net - orig_net
                 leftover_base += orig_net
                 dest_offsets[gid] = q_sell
-                dest_mkt_offsets[gid] = mkt_add_f
+                relief_add_f = 0.0
                 if orders_f:
                     rem_c = ord_cons_f
-                    rem_list: list[tuple[float, float]] = []
-                    for oq, op in orders_f:
+                    rem_list: list[tuple[float, float, bool]] = []
+                    for oq, op, odep in orders_f:
                         if rem_c <= 0.0:
-                            rem_list.append((oq, op))
+                            rem_list.append((oq, op, odep))
                         elif oq <= rem_c:
+                            if odep:
+                                relief_add_f += oq
                             rem_c -= oq
                         else:
-                            rem_list.append((oq - rem_c, op))
+                            if odep:
+                                relief_add_f += rem_c
+                            rem_list.append((oq - rem_c, op, odep))
                             rem_c = 0.0
                     dest_rem_orders_f[gid] = tuple(rem_list)
+                dest_mkt_offsets[gid] = mkt_add_f + relief_add_f
 
     # `(x0, x1, y0, y1)` 線段在貨艙空間域上的集合
     segs_by_good: dict[str, list[tuple[float, float, float, float]]] = {}
     unit_spaces: dict[str, float] = {}
-    good_rem_orders: dict[str, tuple[tuple[float, float], ...]] = {}
+    good_rem_orders: dict[str, tuple[tuple[float, float, bool], ...]] = {}
     quick_rejects = 0
 
     model_a = origin_intel.price_model

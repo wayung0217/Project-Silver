@@ -62,6 +62,10 @@ from silver_sim import (
 from silver_sim.trader_ai import (
     _build_projected_intel_maps,
     _fast_screen_route_float_detail,
+    _max_sell_float,
+    _merge_buy_orders_with_market_frac,
+    _merge_buy_orders_with_market_float,
+    max_sell_qty_for_intel,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1344,3 +1348,411 @@ def test_l4a_step2_differentiated_risk_discount_math_and_planning() -> None:
         current_tick=cur_tick,
     )
     assert zero_plan.expected_new_profit.raw >= 0
+
+
+def test_l4a_step3_relief_buy_order_broker_only_zero_leakage() -> None:
+    """L4A 第三步硬驗證：CONSTRUCTION 仍全圖廣播，RELIEF 救援單嚴格不廣播、只隨牙行／郵袋延遲流轉且無跨商洩漏。"""
+    world, broker, trader_a, trader_b, _ = _make_three_port_world(
+        broker_cfg=BrokerIntelConfig(
+            enabled=True,
+            seed_initial_world_snapshots=True,
+            reversion_horizon_days=30,
+            stale_specialty_target_days=Fraction(28),
+            stale_non_specialty_target_days=Fraction(10),
+            unknown_port_fallback_daily_demand=Fraction(1),
+            global_broadcast_buy_orders=True,
+        )
+    )
+    city_c = world.get_city("port_c")
+    c_acct = AccountId(AccountType.CITY, "port_c")
+    city_c.buy_order_book.create_order(
+        owner_account=c_acct,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="ws_c_const",
+        good_id="cloth",
+        quantity=Quantity.from_whole(15, TEST_QTY_SCALE),
+        max_unit_price=Fraction(45, 1),
+        priority_rank=0,
+        created_day=1,
+        destination_warehouse_id=None,
+        market_premium_multiplier=Fraction(105, 100),
+    )
+    city_c.buy_order_book.create_order(
+        owner_account=c_acct,
+        purpose=BuyOrderPurpose.RELIEF,
+        target_id="relief:port_c:grain",
+        good_id="grain",
+        quantity=Quantity.from_whole(25, TEST_QTY_SCALE),
+        max_unit_price=Fraction(12, 1),
+        priority_rank=0,
+        created_day=1,
+        destination_warehouse_id=city_c.city_warehouse.warehouse_id,
+        market_premium_multiplier=Fraction(105, 100),
+    )
+
+    # 1. 第 1 tick 無船從 port_c 出航：在 port_a 的 trader_a / trader_b 皆立即可見 CONSTRUCTION（cloth），絕看不到 RELIEF（grain）
+    for owner in (trader_a, trader_b):
+        view_c = broker.get_trader_city_intel(
+            world,
+            "port_c",
+            observer_port_id="port_a",
+            owner_account=owner_book_key(owner),
+            current_tick=1,
+        )
+        assert "cloth" in view_c.buy_orders_by_good
+        assert view_c.buy_orders_of("cloth")[0].purpose is BuyOrderPurpose.CONSTRUCTION
+        assert "grain" not in view_c.buy_orders_by_good
+
+    # 2. 未知港保底亦僅保留 CONSTRUCTION、絕不偷看 RELIEF
+    unseeded_world, unseeded_broker, u_a, _, _ = _make_three_port_world(
+        broker_cfg=BrokerIntelConfig(
+            enabled=True,
+            seed_initial_world_snapshots=False,
+            global_broadcast_buy_orders=True,
+        )
+    )
+    uc = unseeded_world.get_city("port_c")
+    uc_acct = AccountId(AccountType.CITY, "port_c")
+    uc.buy_order_book.create_order(
+        owner_account=uc_acct,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="ws_u_const",
+        good_id="cloth",
+        quantity=Quantity.from_whole(10, TEST_QTY_SCALE),
+        max_unit_price=Fraction(45, 1),
+        priority_rank=0,
+        created_day=1,
+    )
+    uc.buy_order_book.create_order(
+        owner_account=uc_acct,
+        purpose=BuyOrderPurpose.RELIEF,
+        target_id="relief:port_c:grain",
+        good_id="grain",
+        quantity=Quantity.from_whole(25, TEST_QTY_SCALE),
+        max_unit_price=Fraction(12, 1),
+        priority_rank=0,
+        created_day=1,
+        destination_warehouse_id=uc.city_warehouse.warehouse_id,
+    )
+    u_view = unseeded_broker.get_trader_city_intel(
+        unseeded_world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(u_a),
+        current_tick=1,
+    )
+    assert u_view.is_unknown_fallback is True
+    assert "cloth" in u_view.buy_orders_by_good
+    assert "grain" not in u_view.buy_orders_by_good
+
+    # 3. 實質航行傳遞：把 fleet_a2 移至 port_c 再出航回 port_a，僅 trader_a 自己業主簿能提前見 RELIEF，port_a 上的 trader_b 仍不知情
+    #    先讓 fleet_a2 從 port_b 航至 port_c（距離 5 tick）並折返 port_a（距離 10 tick）
+    world.depart_fleet_with_hooks(
+        fleet_id="fleet_a2",
+        destination_port_id="port_c",
+        current_tick=world.current_tick,
+    )
+    while world.fleet_registry.get_fleet("fleet_a2").voyage is not None:
+        world.advance_tick()
+    assert world.fleet_registry.get_fleet("fleet_a2").current_port_id == "port_c"
+
+    # 離開 port_c 往 port_a（總長 10 tick），中途在第 1 步尚未靠港前，trader_b 仍看不到 grain RELIEF
+    world.depart_fleet_with_hooks(
+        fleet_id="fleet_a2",
+        destination_port_id="port_a",
+        current_tick=world.current_tick,
+    )
+    world.advance_tick()
+    mid_b = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=world.current_tick,
+    )
+    assert "grain" not in mid_b.buy_orders_by_good
+
+    # fleet_a2 實際靠港 port_a 卸郵袋給 port_a 牙行後，port_a 上的 trader_b 方可透過本港牙行看見 port_c 的 RELIEF
+    while world.fleet_registry.get_fleet("fleet_a2").voyage is not None:
+        world.advance_tick()
+    after_b = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=world.current_tick,
+    )
+    assert "grain" in after_b.buy_orders_by_good
+    rel_entry = after_b.buy_orders_of("grain")[0]
+    assert rel_entry.purpose is BuyOrderPurpose.RELIEF
+    assert rel_entry.deposits_to_city_market is True
+    assert rel_entry.remaining_qty == Quantity.from_whole(25, TEST_QTY_SCALE)
+
+
+def test_l4a_step3_relief_daily_lifecycle_and_planner_deposit_parity() -> None:
+    """L4A 第三步生命週期（<5天觸發至10天/5-10天遲滯/>=10天撤單/產地排除/錢包守門）與入倉滑價規劃一致性。"""
+    world, _, trader_a, _, _ = _make_three_port_world(
+        broker_cfg=BrokerIntelConfig(enabled=False)
+    )
+    city_a = world.get_city("port_a")  # local grain prod > daily (producer)
+    city_b = world.get_city("port_b")  # no grain prod, daily=10
+    city_c = world.get_city("port_c")  # low wallet test
+
+    # 設定城庫餘額：port_b = 30,000（> 20,000）；port_c = 20,000（未嚴格高於 20,000）
+    base_prices = {
+        "grain": Fraction(10, 1),
+        "cloth": Fraction(30, 1),
+        "iron": Fraction(20, 1),
+    }
+    ce_cfg = CityExpansionConfig(
+        enabled=True,
+        decision_interval_days=7,
+        city_wallet_gate_enabled=True,
+        city_wallet_safety_reserve=Fraction(20000, 1),
+        housing_standard_beds=40,
+        housing_zone_scores={"inner_core": 100, "city_outer": 60, "suburb": 40},
+        housing_zone_vacant_ratios={
+            "inner_core": Fraction(1, 1),
+            "city_outer": Fraction(2, 1),
+        },
+        housing_occupancy_trigger_ratio=Fraction(85, 100),
+        housing_min_actual_occupancy_ratio=Fraction(75, 100),
+        housing_lookahead_days=7,
+        housing_max_new_per_review=1,
+        city_safety_reserve_days=Fraction(5, 1),
+        player_safety_reserve_days=Fraction(0, 1),
+        buy_order_price_multiplier=Fraction(115, 100),
+        buy_order_market_premium_multiplier=Fraction(105, 100),
+        housing_buy_order_priority_rank=0,
+        workshop_buy_order_priority_rank=1,
+        housing_build_days=10,
+        workshop_build_days=14,
+        construction_cash_cost_ratio_of_materials=Fraction(2, 1),
+        housing_build_materials={"cloth": Fraction(1, 1)},
+        workshop_build_materials_by_tier={
+            1: {"cloth": Fraction(1, 1)},
+            2: {"cloth": Fraction(1, 1)},
+            3: {"cloth": Fraction(1, 1)},
+        },
+        workshop_capacity_band_step=Fraction(20, 100),
+        workshop_expansion_cooldown_days=14,
+        workshop_hot_expansion_cooldown_days=7,
+        existing_workshop_min_occupancy_ratio=Fraction(80, 100),
+        signal_window_days=14,
+        high_price_ratio_of_base=Fraction(105, 100),
+        hot_shortage_price_ratio_of_base=Fraction(115, 100),
+        local_shortage_band_day_ratio=Fraction(50, 100),
+        local_tight_stock_days=Fraction(15, 1),
+        export_local_max_stock_days=Fraction(22, 1),
+        startup_zero_to_one_warmup_days=0,
+        intel_max_age_days=30,
+        external_shortage_port_ratio=Fraction(25, 100),
+        external_producer_glut_port_ratio=Fraction(50, 100),
+        external_priority_bonus_weight=Fraction(15, 100),
+        min_expansion_margin_ratio=Fraction(15, 100),
+        upgrade_base_lookahead_days=30,
+        upgrade_base_min_people=2,
+        workshop_post_start_grace_days=56,
+        workshop_severe_post_start_grace_days=14,
+        workshop_mothball_cooldown_days=21,
+        loss_window_days=14,
+        loss_days_trigger=10,
+        severe_loss_margin_threshold=Fraction(-30, 100),
+        severe_loss_days_trigger=10,
+        mothball_extreme_glut_stock_days=Fraction(90, 1),
+        workshop_reopen_cooldown_days=21,
+        workshop_t1_emergency_reopen_cooldown_days=7,
+        reopen_min_input_buffer_days=Fraction(2, 1),
+        reopen_local_max_stock_days=Fraction(15, 1),
+        reopen_export_max_stock_days=Fraction(22, 1),
+        ping_pong_window_days=60,
+        enable_necessity_relief_buy_orders=True,
+        necessity_relief_trigger_stock_days=Fraction(5, 1),
+        necessity_relief_target_stock_days=Fraction(10, 1),
+        necessity_relief_buy_order_premium_multiplier=Fraction(115, 100),
+        necessity_relief_buy_order_market_premium_multiplier=Fraction(105, 100),
+        necessity_relief_buy_order_priority_rank=0,
+    )
+    engine = CityExpansionEngine(
+        config=ce_cfg,
+        base_prices=base_prices,
+        recipes_by_output={},
+        good_tiers={"grain": 1, "cloth": 2, "iron": 2},
+        stagger_seed=42,
+        poor_necessity_goods=frozenset({"grain"}),
+    )
+
+    # 先調整帳戶餘額（透過 MARS_POOL 合法資金流注入測試城庫餘額邊界）
+    from silver_sim.ledger import (
+        MARS_POOL_ACCOUNT,
+        ExpenseNature,
+        MoneyFlowCategory,
+        TransferSpec,
+    )
+
+    world.ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.RESIDENT_PAYMENT,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=city_b.city_account,
+            amount=Money.from_whole(30000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="test_b_wallet",
+        ),
+    )
+    world.ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.RESIDENT_PAYMENT,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=city_c.city_account,
+            amount=Money.from_whole(20000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="test_c_wallet_boundary",
+        ),
+    )
+
+    # port_b grain 初始 100（=10 天），withdraw 60 降至 40（=4 天 < 5 天）
+    city_b.city_warehouse.withdraw("grain", Quantity.from_whole(60, TEST_QTY_SCALE))
+    city_a.city_warehouse.withdraw("grain", Quantity.from_whole(190, TEST_QTY_SCALE))  # prod 20 >= daily 10 -> 產地排除
+    city_c.city_warehouse.withdraw("grain", Quantity.from_whole(10, TEST_QTY_SCALE))  # wallet == 20,000 <= 20,000 門檻
+    # 停產 port_c 工坊以純測錢包門檻
+    city_c.mothball_workshop("ws_c_g", day=1)
+
+    engine.on_daily_post_step10(world, day_index=1)
+    assert city_a.buy_order_book.is_empty()
+    assert city_c.buy_order_book.is_empty()  # 剛好 20,000 不嚴格大於 20,000
+    b_orders = city_b.buy_order_book.active_orders_for_good("grain", city_b.market)
+    assert len(b_orders) == 1
+    assert b_orders[0].purpose is BuyOrderPurpose.RELIEF
+    assert b_orders[0].destination_warehouse_id == city_b.city_warehouse.warehouse_id
+    assert b_orders[0].remaining_qty == Quantity.from_whole(60, TEST_QTY_SCALE)  # 10d(100) - 40 = 60
+
+    # 1. 再跌至 20（=2 天）：補足上調至 80
+    city_b.city_warehouse.withdraw("grain", Quantity.from_whole(20, TEST_QTY_SCALE))
+    engine.on_daily_post_step10(world, day_index=2)
+    b_orders = city_b.buy_order_book.active_orders_for_good("grain", city_b.market)
+    assert b_orders[0].remaining_qty == Quantity.from_whole(80, TEST_QTY_SCALE)
+    assert engine.telemetry_snapshot().relief_orders_topped_up_total == 1
+
+    # 2. 回升至 60（=6 天，進入 5~10 天遲滯帶）：下調至 40（不超過目標 10 天）且不撤單
+    city_b.city_warehouse.deposit_with_total_cost(
+        "grain",
+        Quantity.from_whole(40, TEST_QTY_SCALE),
+        Money.zero(TEST_MONEY_SCALE),
+    )
+    engine.on_daily_post_step10(world, day_index=3)
+    b_orders = city_b.buy_order_book.active_orders_for_good("grain", city_b.market)
+    assert len(b_orders) == 1
+    assert b_orders[0].remaining_qty == Quantity.from_whole(40, TEST_QTY_SCALE)
+
+    # 若先降為 25（<= 40 缺口）再在 6 天遲滯帶重檢：不上調、不撤單
+    city_b.buy_order_book.update_order_remaining_qty(
+        b_orders[0].order_id, Quantity.from_whole(25, TEST_QTY_SCALE)
+    )
+    engine.on_daily_post_step10(world, day_index=4)
+    b_orders = city_b.buy_order_book.active_orders_for_good("grain", city_b.market)
+    assert b_orders[0].remaining_qty == Quantity.from_whole(25, TEST_QTY_SCALE)
+
+    # 3. 補滿至 100（=10 天）：自動撤單
+    city_b.city_warehouse.deposit_with_total_cost(
+        "grain",
+        Quantity.from_whole(40, TEST_QTY_SCALE),
+        Money.zero(TEST_MONEY_SCALE),
+    )
+    engine.on_daily_post_step10(world, day_index=5)
+    assert city_b.buy_order_book.is_empty()
+    assert engine.telemetry_snapshot().relief_orders_canceled_total >= 1
+
+    # 在 6 天庫存且無既有單時執行重檢：因未低於 5 天，不新掛單
+    city_b.city_warehouse.withdraw("grain", Quantity.from_whole(40, TEST_QTY_SCALE))
+    engine.on_daily_post_step10(world, day_index=6)
+    assert city_b.buy_order_book.is_empty()
+
+    # 4. 規劃 vs 實盤交易一致與不污染 daily_consumption 驗證：
+    # 降至 stock=0（< 5d -> 掛 100 單位 RELIEF），用船載 130 單位來賣並驗證規劃與實盤逐 unit 一致
+    city_b.city_warehouse.withdraw("grain", Quantity.from_whole(60, TEST_QTY_SCALE))
+    engine.on_daily_post_step10(world, day_index=7)
+    b_orders = city_b.buy_order_book.active_orders_for_good("grain", city_b.market)
+    assert b_orders[0].remaining_qty == Quantity.from_whole(100, TEST_QTY_SCALE)
+
+    # 船隊停靠 port_b 並取得乾淨貨艙（用空船直接從 city_a 倉庫無關調撥或給定現貨）
+    fleet_b = world.fleet_registry.get_fleet("fleet_a2")  # Docked at port_b initially!
+    assert fleet_b.current_port_id == "port_b"
+    # 重設 ships 空間足夠 150 單位：用兩艘或改借大載重測試船
+    big_type = ShipTypeSpec(
+        ship_type_id="galleon_test",
+        speed_cells_per_tick=Fraction(1, 1),
+        cargo_capacity=Fraction(200, 1),
+        crew_wage_per_day=Fraction(0, 1),
+    )
+    fleet_b2 = world.fleet_registry.create_fleet(
+        "fleet_big_b",
+        owner_account=trader_a,
+        port_id="port_b",
+        ships=(Ship("sb_big", big_type),),
+        sea_chart=world.sea_chart,
+    )
+    fleet_b2.cargo_hold.deposit_with_total_cost(
+        "grain",
+        Quantity.from_whole(130, TEST_QTY_SCALE),
+        Money.from_whole(1300, TEST_MONEY_SCALE),
+    )
+
+    intel_b = capture_live_city_intel(
+        world, "port_b", current_tick=world.current_tick, include_buy_orders=True
+    )
+    daily_before = city_b.market.daily_consumption.consumption_of("grain")
+    sell_q = Quantity.from_whole(130, TEST_QTY_SCALE)
+    planned_trade, planned_tax, planned_net = intel_b.quote_sell_net("grain", sell_q)
+
+    # 同時驗證 _merge_buy_orders_with_market_frac / _merge_buy_orders_with_market_float / max_sell_qty_for_intel / _max_sell_float 一致性
+    segs_exact, ord_c_ex, mkt_c_ex = _merge_buy_orders_with_market_frac(
+        price_model=city_b.market.price_model,  # type: ignore[arg-type]
+        good_id="grain",
+        base_stock=Fraction(0),
+        daily=daily_before,
+        is_specialty=False,
+        orders=intel_b.buy_orders_of("grain"),
+        max_total_q=Fraction(130),
+    )
+    segs_flt, ord_c_fl, mkt_c_fl = _merge_buy_orders_with_market_float(
+        city_b.market.price_model.clamped_days_knots_float("grain", is_specialty=False),  # type: ignore[attr-defined]
+        0.0,
+        float(daily_before),
+        intel_b.buy_orders_float_of("grain"),
+        130.0,
+    )
+    assert ord_c_ex == Fraction(100)
+    assert mkt_c_ex == Fraction(30)
+    assert abs(ord_c_fl - 100.0) < 1e-6
+    assert abs(mkt_c_fl - 30.0) < 1e-6
+
+    # RELIEF 佔滿 0..100（10 天，spot 降至 Band 1 下緣 10.5）；設 limit_px=10.2 應截停於 Band 2 前段而非再吃滿 130
+    limit_px = Fraction(102, 10)
+    cap_ex = max_sell_qty_for_intel(
+        intel=intel_b,
+        good_id="grain",
+        min_marginal_price=limit_px,
+        max_qty=sell_q,
+    )
+    cap_fl = _max_sell_float(intel_b, "grain", float(limit_px), 130.0)
+    assert 100 * TEST_QTY_SCALE < cap_ex.raw < sell_q.raw
+    assert abs((cap_ex.raw / TEST_QTY_SCALE) - cap_fl) < 1e-3
+
+    # 實盤賣出 130 單位：前 100 走 RELIEF（進 city_warehouse），後 30 從庫存 100 起跳滑價賣給開放市場
+    report = world.sell_fleet_cargo_at_port(
+        fleet_id="fleet_big_b",
+        good_id="grain",
+        quantity=sell_q,
+    )
+    assert report.total_sold_qty == sell_q
+    assert report.total_net_cash_delta == planned_net
+    assert city_b.city_warehouse.quantity_of("grain") == sell_q
+    assert city_b.market.daily_consumption.consumption_of("grain") == daily_before
+    assert world.ledger.verify_conservation().imbalance.raw == 0
+    assert planned_trade.raw > 0 and planned_tax.raw >= 0
+    assert len(segs_exact) > 0 and sum(
+        (p0 + p1) * 0.5 * (q1 - q0) for q0, q1, p0, p1 in segs_flt
+    ) > 0.0

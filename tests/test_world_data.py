@@ -935,11 +935,11 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
 
 
 def test_l4a_step2_differentiated_risk_discount_rules() -> None:
-    """驗證 L4A 第二步差異化風險折減參數從 data/economy_rules.json 載入與負向防呆。"""
+    """驗證 L4A 第二步差異化風險折減參數從 data/economy_rules.json 載入與負向防呆（第三步實驗期開關為 False）。"""
     bundle = _load_bundle()
     rules = bundle.rules
 
-    assert rules.trader_enable_differentiated_risk_discount is True
+    assert rules.trader_enable_differentiated_risk_discount is False
     assert rules.trader_risk_time_horizon_days == 30
     assert rules.trader_risk_time_min_ratio == Fraction(75, 100)
     assert rules.trader_risk_depth_start_days == Fraction(2, 1)
@@ -949,7 +949,7 @@ def test_l4a_step2_differentiated_risk_discount_rules() -> None:
 
     built = build_world_from_data(bundle)
     cfg = built.trader_ai_config
-    assert cfg.enable_differentiated_risk_discount is True
+    assert cfg.enable_differentiated_risk_discount is False
     assert cfg.risk_time_horizon_days == 30
     assert cfg.risk_time_min_ratio == Fraction(75, 100)
     assert cfg.risk_depth_start_days == Fraction(2, 1)
@@ -987,5 +987,68 @@ def test_l4a_step2_differentiated_risk_discount_rules() -> None:
     assert any(
         "trader_risk_combined_min_ratio" in msg
         for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_cmin))
+    )
+
+
+def test_l4a_step3_necessity_relief_buy_order_rules() -> None:
+    """驗證 L4A 第三步城市貧民必需品救援收購單（RELIEF）設定載入與負向防呆。"""
+    bundle = _load_bundle()
+    ce = bundle.rules.city_expansion
+
+    assert ce.enable_necessity_relief_buy_orders is True
+    assert ce.necessity_relief_trigger_stock_days == Fraction(5, 1)
+    assert ce.necessity_relief_target_stock_days == Fraction(10, 1)
+    assert ce.necessity_relief_buy_order_premium_multiplier == Fraction(115, 100)
+    assert ce.necessity_relief_buy_order_market_premium_multiplier == Fraction(105, 100)
+    assert ce.necessity_relief_buy_order_priority_rank == 0
+
+    built = build_world_from_data(bundle)
+    ce_cfg = built.city_expansion_config
+    assert ce_cfg.enable_necessity_relief_buy_orders is True
+    assert ce_cfg.necessity_relief_trigger_stock_days == Fraction(5, 1)
+    assert ce_cfg.necessity_relief_target_stock_days == Fraction(10, 1)
+    assert ce_cfg.necessity_relief_buy_order_premium_multiplier == Fraction(115, 100)
+    assert ce_cfg.necessity_relief_buy_order_market_premium_multiplier == Fraction(105, 100)
+    assert ce_cfg.necessity_relief_buy_order_priority_rank == 0
+
+    # 負向防呆檢查
+    bad_trig = dataclasses.replace(ce, necessity_relief_trigger_stock_days=Fraction(0, 1))
+    assert any(
+        "necessity_relief_trigger_stock_days" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_trig))
+        )
+    )
+    bad_targ = dataclasses.replace(ce, necessity_relief_target_stock_days=Fraction(5, 1))
+    assert any(
+        "necessity_relief_target_stock_days" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_targ))
+        )
+    )
+    bad_prem = dataclasses.replace(
+        ce, necessity_relief_buy_order_premium_multiplier=Fraction(0, 1)
+    )
+    assert any(
+        "necessity_relief_buy_order_premium_multiplier" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_prem))
+        )
+    )
+    bad_mprem = dataclasses.replace(
+        ce, necessity_relief_buy_order_market_premium_multiplier=Fraction(-1, 10)
+    )
+    assert any(
+        "necessity_relief_buy_order_market_premium_multiplier" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_mprem))
+        )
+    )
+    bad_rank = dataclasses.replace(ce, necessity_relief_buy_order_priority_rank=-1)
+    assert any(
+        "necessity_relief_buy_order_priority_rank" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, city_expansion=bad_rank))
+        )
     )
 

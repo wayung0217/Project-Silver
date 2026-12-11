@@ -254,6 +254,12 @@ class CityExpansionRulesData:
     city_wallet_safety_reserve: Fraction = Fraction(0)
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
+    enable_necessity_relief_buy_orders: bool = False
+    necessity_relief_trigger_stock_days: Fraction = Fraction(5, 1)
+    necessity_relief_target_stock_days: Fraction = Fraction(10, 1)
+    necessity_relief_buy_order_premium_multiplier: Fraction = Fraction(115, 100)
+    necessity_relief_buy_order_market_premium_multiplier: Fraction = Fraction(105, 100)
+    necessity_relief_buy_order_priority_rank: int = 0
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -322,6 +328,18 @@ class CityExpansionRulesData:
             ping_pong_window_days=self.ping_pong_window_days,
             min_external_consumer_ports=self.min_external_consumer_ports,
             min_external_producer_ports=self.min_external_producer_ports,
+            enable_necessity_relief_buy_orders=self.enable_necessity_relief_buy_orders,
+            necessity_relief_trigger_stock_days=self.necessity_relief_trigger_stock_days,
+            necessity_relief_target_stock_days=self.necessity_relief_target_stock_days,
+            necessity_relief_buy_order_premium_multiplier=(
+                self.necessity_relief_buy_order_premium_multiplier
+            ),
+            necessity_relief_buy_order_market_premium_multiplier=(
+                self.necessity_relief_buy_order_market_premium_multiplier
+            ),
+            necessity_relief_buy_order_priority_rank=(
+                self.necessity_relief_buy_order_priority_rank
+            ),
         )
 
     def to_construction_rules_config(self) -> ConstructionRulesConfig:
@@ -1048,6 +1066,30 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         min_external_producer_ports=parse_strict_int(
             raw_ce.get("min_external_producer_ports", 1),
             field_name="city_expansion.min_external_producer_ports",
+        ),
+        enable_necessity_relief_buy_orders=parse_strict_bool(
+            raw_ce.get("enable_necessity_relief_buy_orders", False),
+            field_name="city_expansion.enable_necessity_relief_buy_orders",
+        ),
+        necessity_relief_trigger_stock_days=parse_exact_fraction(
+            raw_ce.get("necessity_relief_trigger_stock_days", "5"),
+            field_name="city_expansion.necessity_relief_trigger_stock_days",
+        ),
+        necessity_relief_target_stock_days=parse_exact_fraction(
+            raw_ce.get("necessity_relief_target_stock_days", "10"),
+            field_name="city_expansion.necessity_relief_target_stock_days",
+        ),
+        necessity_relief_buy_order_premium_multiplier=parse_exact_fraction(
+            raw_ce.get("necessity_relief_buy_order_premium_multiplier", "1.15"),
+            field_name="city_expansion.necessity_relief_buy_order_premium_multiplier",
+        ),
+        necessity_relief_buy_order_market_premium_multiplier=parse_exact_fraction(
+            raw_ce.get("necessity_relief_buy_order_market_premium_multiplier", "1.05"),
+            field_name="city_expansion.necessity_relief_buy_order_market_premium_multiplier",
+        ),
+        necessity_relief_buy_order_priority_rank=parse_strict_int(
+            raw_ce.get("necessity_relief_buy_order_priority_rank", 0),
+            field_name="city_expansion.necessity_relief_buy_order_priority_rank",
         ),
     )
 
@@ -2174,6 +2216,25 @@ def _validate_rules(
         add_issue("rules.city_expansion.initial_city_cash 須 >= 0")
     if ce.city_wallet_safety_reserve < 0:
         add_issue("rules.city_expansion.city_wallet_safety_reserve 須 >= 0")
+    if ce.necessity_relief_trigger_stock_days <= 0:
+        add_issue("rules.city_expansion.necessity_relief_trigger_stock_days 須 > 0")
+    if ce.necessity_relief_target_stock_days <= ce.necessity_relief_trigger_stock_days:
+        add_issue(
+            "rules.city_expansion.necessity_relief_target_stock_days 須 > necessity_relief_trigger_stock_days"
+        )
+    if ce.necessity_relief_buy_order_premium_multiplier <= 0:
+        add_issue(
+            "rules.city_expansion.necessity_relief_buy_order_premium_multiplier 須 > 0"
+        )
+    if ce.necessity_relief_buy_order_market_premium_multiplier < 0:
+        add_issue(
+            "rules.city_expansion.necessity_relief_buy_order_market_premium_multiplier 須 >= 0"
+        )
+    if (
+        isinstance(ce.necessity_relief_buy_order_priority_rank, bool)
+        or ce.necessity_relief_buy_order_priority_rank < 0
+    ):
+        add_issue("rules.city_expansion.necessity_relief_buy_order_priority_rank 須 >= 0")
 
     fe = rules.trader_fleet_expansion
     if fe is not None:
@@ -3304,6 +3365,7 @@ def build_world_from_data(
         good_tiers=good_tiers,
         intel_provider=intel_provider,
         stagger_seed=effective_seed,
+        poor_necessity_goods=poor_necessities,
     )
     city_expansion_engine.initialize_phases(tuple(sorted(city_sims.keys())))
 

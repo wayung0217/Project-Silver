@@ -81,6 +81,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "day_d1_city_expansion": "每日結算：D1 城市動態擴建／減產／重啟週檢",
     "day_city_step10_pricing": "每日結算：步驟10重算隔日開盤價",
     "day_city_step10_ledger_verify": "每日結算：步驟10單城帳本守恆檢查",
+    "day_city_relief_orders": "每日結算：城市貧民必需品救援收購單更新",
     "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
     "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
     "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",

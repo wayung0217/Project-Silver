@@ -104,9 +104,16 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     # 4. JSON 序列化與 Markdown 報表完整性
     payload = json.dumps(asdict(rep), ensure_ascii=False)
     assert "dataset3_profit_gap" in payload
+    assert "dataset1_relief_splits" in payload
+    assert "dataset2_key_port_trajectories" in payload
+    assert len(rep.dataset1_relief_splits) == 3
+    assert len(rep.dataset2_key_port_trajectories) == 8
 
     md = format_markdown_report(rep)
     assert "資料集一：同港同貨抵達時間分布" in md
+    assert "1-D 糧食救援收購單（`RELIEF`）相關趟次 vs 一般趟次堆札對比" in md
+    assert "1-E 城市貧民必需品救援收購單（`RELIEF`）運作與交貨統計" in md
     assert "資料集二：運往小型港口與對照港口的「單趟米量 ÷ 目的地日消耗量」" in md
+    assert "2-D 關鍵港口每日人口軌跡與缺糧統計" in md
     assert "資料集三：預期毛利 vs 實際毛利落差精確瀑布拆解" in md
     assert "單艘船自身貨量壓低售價（Self-Price-Impact）" in md

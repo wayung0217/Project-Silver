@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from silver_sim.buy_orders import effective_buy_order_unit_price
+from silver_sim.buy_orders import BuyOrderPurpose, effective_buy_order_unit_price
 from silver_sim.fixed_point import Quantity
 from silver_sim.ledger import AccountId
 from silver_sim.pricing import DailyConsumptionSnapshot
@@ -26,6 +26,12 @@ from silver_sim.trader_ai import (
 if TYPE_CHECKING:
     from silver_sim.fleet import Fleet
     from silver_sim.world import MultiCityWorld
+
+
+# 全球海圖公開廣播之港口收購單用途（L4A 第三步：城市糧食救援急單 RELIEF 僅隨牙行快照流轉，嚴禁全局廣播）
+GLOBAL_BROADCAST_BUY_ORDER_PURPOSES: frozenset[BuyOrderPurpose] = frozenset(
+    {BuyOrderPurpose.CONSTRUCTION}
+)
 
 
 def owner_book_key(owner_account: AccountId | str) -> str:
@@ -302,7 +308,7 @@ class BrokerIntelNetwork:
         self._departure_sync_count += 1
         self._record_sync_elapsed(t0)
 
-    def _live_buy_orders_for_city(
+    def _live_broadcast_buy_orders_for_city(
         self,
         world: MultiCityWorld,
         city_id: str,
@@ -310,15 +316,21 @@ class BrokerIntelNetwork:
         dict[str, tuple[BuyOrderIntelEntry, ...]],
         tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...],
     ]:
+        """擷取指定城市目前對全海圖公開廣播之急單（排除僅隨牙行流轉之 RELIEF 等用途）。"""
         city = world.get_city(city_id)
         book = city.buy_order_book
         if book.is_empty():
             return {}, ()
         market = city.market
+        city_wh_id = city.city_warehouse.warehouse_id
         buy_orders: dict[str, tuple[BuyOrderIntelEntry, ...]] = {}
         fingerprint_items: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
         for gid in sorted(book.active_good_ids()):
-            active = book.active_orders_for_good(gid, market)
+            active = [
+                o
+                for o in book.active_orders_for_good(gid, market)
+                if o.purpose in GLOBAL_BROADCAST_BUY_ORDER_PURPOSES
+            ]
             if not active:
                 continue
             entries: list[BuyOrderIntelEntry] = []
@@ -329,6 +341,10 @@ class BrokerIntelNetwork:
                     BuyOrderIntelEntry(
                         remaining_qty=o.remaining_qty,
                         effective_unit_price=eff_px,
+                        purpose=o.purpose,
+                        deposits_to_city_market=(
+                            o.destination_warehouse_id == city_wh_id
+                        ),
                     )
                 )
                 entry_keys.append(
@@ -355,7 +371,9 @@ class BrokerIntelNetwork:
             self._reverted_cache_tick = current_tick
 
         if self._config.global_broadcast_buy_orders:
-            live_orders, orders_key = self._live_buy_orders_for_city(world, city_id)
+            live_orders, orders_key = self._live_broadcast_buy_orders_for_city(
+                world, city_id
+            )
         else:
             live_orders, orders_key = {}, ()
 
@@ -410,13 +428,31 @@ class BrokerIntelNetwork:
         *,
         current_tick: int,
     ) -> CityMarketIntel:
-        """對散商使用之外港過期快照套用連續庫存天數均值回歸，並視開關疊加全球即時急單。"""
+        """對散商使用之外港過期快照套用連續庫存天數均值回歸，並疊加「全球廣播急單 ＋ 牙行隨船收購單」。"""
         if self._reverted_cache_tick != current_tick:
             self._reverted_cache.clear()
             self._reverted_cache_tick = current_tick
 
         if self._config.global_broadcast_buy_orders:
-            orders, orders_key = self._live_buy_orders_for_city(world, raw_snap.city_id)
+            live_broadcast, orders_key = self._live_broadcast_buy_orders_for_city(
+                world, raw_snap.city_id
+            )
+            merged_orders: dict[str, tuple[BuyOrderIntelEntry, ...]] = {}
+            all_ord_gids = set(raw_snap.buy_orders_by_good.keys()) | set(
+                live_broadcast.keys()
+            )
+            for gid in sorted(all_ord_gids):
+                delayed_entries = [
+                    e
+                    for e in raw_snap.buy_orders_by_good.get(gid, ())
+                    if e.purpose not in GLOBAL_BROADCAST_BUY_ORDER_PURPOSES
+                ]
+                bcast_entries = list(live_broadcast.get(gid, ()))
+                combined = delayed_entries + bcast_entries
+                if combined:
+                    combined.sort(key=lambda e: e.effective_unit_price, reverse=True)
+                    merged_orders[gid] = tuple(combined)
+            orders = merged_orders
         else:
             orders = dict(raw_snap.buy_orders_by_good)
             orders_key = tuple(
