@@ -99,11 +99,16 @@
     "preventive_restock_low_stock_days": "15",
     "preventive_restock_priority_multiplier": "1.5",
     "fleet_expansion": {
-      "enabled": false,
-      "review_interval_days": 30,
-      "min_recent_trade_load_ratio": "0.65",
+      "enabled": true,
+      "review_interval_days": 60,
+      "min_recent_trade_load_ratio": "0.82",
       "max_ships_per_fleet": 8,
-      "cash_reserve_after_purchase": "15000",
+      "max_new_ships_per_trader_per_review": 1,
+      "min_trips_since_last_expansion": 6,
+      "cash_reserve_after_purchase": "24000",
+      "working_capital_per_existing_ship": "2500",
+      "require_retained_earnings_only": true,
+      "require_positive_recent_operating_profit": true,
       "ship_purchase_cost_by_type": {
         "small_junk": "3500",
         "medium_merchant": "12000",
@@ -495,10 +500,76 @@
       "source": "docs/design/economy_v9.md §7.3（L3B v4 新增）"
     },
     "trader_ai.fleet_expansion": {
-      "purpose": "散商極簡動態原地加掛同型船參數（每 30 天檢視滿載率 >= 65% 且扣船價後留足 15,000 周轉金時，停港直接扣款向火星池支付並加掛 1 艘同型船，單隊上限 8 艘）",
-      "unit": "混合（天 / 比率 / 艘 / 貨幣主單位）",
+      "purpose": "散商市場自適應原地加掛同型船與四道護欄參數（每 60 天檢視，僅限保留盈餘且近 60 天營運淨利為正、並按總船數留足動態周轉金，擇優為單隊加掛 1 艘且立即重置該隊滿載統計視窗）",
+      "unit": "混合（布林／天／比率／艘／趟／貨幣主單位）",
       "status": "待定",
-      "source": "docs/design/economy_v9.md §4.2, §7.3（L3B v6 新增）"
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.enabled": {
+      "purpose": "是否啟用散商動態原地加掛同型船擴編機制",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.review_interval_days": {
+      "purpose": "散商船隊擴編檢視之固定週期天數（兼作近期實質營運淨利回顧視窗天數）",
+      "unit": "天（整數，>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.min_recent_trade_load_ratio": {
+      "purpose": "候選船隊在至少完成擴編門檻趟數後，准予加掛同型船所需之平均貿易滿載率下限",
+      "unit": "比率（十進位字串，(0, 1]）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.max_ships_per_fleet": {
+      "purpose": "單一散商船隊允許同時編組之最大同型船艘數上限",
+      "unit": "艘（整數，>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L3B v6 / L4A 保留）"
+    },
+    "trader_ai.fleet_expansion.max_new_ships_per_trader_per_review": {
+      "purpose": "單一散商每次擴編週期檢視最多可核准加購之新船總數上限（擇優排序高滿載率船隊）",
+      "unit": "艘／商會／週期（整數，>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.min_trips_since_last_expansion": {
+      "purpose": "船隊自上次擴編或統計重置後，須累積完成之最少實際貿易航次（未達則保留累計至下次檢視；擴編後立即清零重計）",
+      "unit": "趟（整數，>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.cash_reserve_after_purchase": {
+      "purpose": "買船扣款後商會至少須保留之基礎現金安全墊（還會再疊加現有總船數乘以單船動態周轉金）",
+      "unit": "元（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.working_capital_per_existing_ship": {
+      "purpose": "每艘現有在籍船隻額外疊加之營運周轉金安全墊（動態隨商會總船數放大買船保留門檻）",
+      "unit": "元／艘（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.require_retained_earnings_only": {
+      "purpose": "是否禁止動用商會開局初始現金本金買船，要求買船扣款後剩餘現金不低於開局本金",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.require_positive_recent_operating_profit": {
+      "purpose": "是否要求商會最近一個擴編週期內實際營運淨利（銷貨進帳減進貨、關稅與水手日薪，不含買船支出）嚴格大於零才准買船",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
+    },
+    "trader_ai.fleet_expansion.ship_purchase_cost_by_type": {
+      "purpose": "各級船型原廠動態原地加掛擴編之購船單價對照表（由買方商會帳戶支付給火星池）",
+      "unit": "元／艘（物件映射十進位字串，> 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §2, §11（L3B v6 / L4A 保留）"
     },
     "workshop_standards.max_workers_by_tier": {
       "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限（L3B v4 統一 30 人）",

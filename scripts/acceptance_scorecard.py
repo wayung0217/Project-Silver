@@ -19,6 +19,10 @@ PERCENT_SCALE = 100.0
 ROUND_ONE_DIGIT = 1
 ROUND_TWO_DIGITS = 2
 ROUND_THREE_DIGITS = 3
+DAYS_PER_YEAR = 360
+MS_PER_SECOND = 1000.0
+UNPROFILED_OVERHEAD_THRESHOLD_SEC = 0.05
+MIN_INTERVAL_MILESTONES = 2
 
 TARGET_RICE_PORTS: tuple[tuple[str, str], ...] = (
     ("brunei", "汶萊"),
@@ -28,12 +32,37 @@ TARGET_RICE_PORTS: tuple[tuple[str, str], ...] = (
     ("ningbo", "寧波"),
     ("batavia", "巴達維亞"),
 )
+TIMELINE_FOCUS_PORTS: tuple[tuple[str, str], ...] = TARGET_RICE_PORTS
 
 ARCHETYPE_LABELS: tuple[tuple[str, str], ...] = (
     ("regional_staple", "近海民生商 (regional_staple)"),
     ("trunk_merchant", "主幹特產商 (trunk_merchant)"),
     ("venture_arbitrageur", "遠洋急單商 (venture_arbitrageur)"),
 )
+
+PHASE_TIMING_LABELS: dict[str, str] = {
+    "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_broker_intel_sync": "每小時：牙行靠港／出航雙向同步情報簿",
+    "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
+    "tick_port_player_auto": "每小時：玩家自動航線",
+    "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
+    "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
+    "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
+    "day_city_pop_and_labor": "每日結算：滿意度更新＋5步人口流動＋補職",
+    "day_city_construction_finish": "每日結算：工地落成啟用＋暫行重算消耗／價目",
+    "day_d1_city_expansion": "每日結算：D1 城市動態擴建／減產／重啟週檢",
+    "day_city_step10_pricing": "每日結算：步驟10重算隔日開盤價",
+    "day_city_step10_ledger_verify": "每日結算：步驟10單城帳本守恆檢查",
+    "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
+    "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
+    "day_trader_advisor_plan": "每日結算：L2 商會戰略顧問交錯週檢",
+    "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
+    "harness_setup": "體檢腳本：讀檔與世界初始化",
+    "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
+    "harness_milestone_snapshot": "體檢腳本：里程碑全帳重播與報表快照",
+}
 
 
 @dataclass(frozen=True)
@@ -67,6 +96,14 @@ class AcceptanceScorecard:
     archetype_rows: tuple[dict[str, Any], ...]
     rice_port_rows: tuple[dict[str, Any], ...]
     liner_vs_roamer_rows: tuple[dict[str, Any], ...]
+    timeline_columns: tuple[str, ...] = ()
+    timeline_rows: tuple[dict[str, Any], ...] = ()
+    city_timeline_rows: tuple[dict[str, Any], ...] = ()
+    runtime_total_seconds: float | None = None
+    runtime_ms_per_day: float | None = None
+    runtime_tracked_seconds: float | None = None
+    runtime_interval_columns: tuple[str, ...] = ()
+    runtime_phase_rows: tuple[dict[str, Any], ...] = ()
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -536,7 +573,49 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             1,
             lambda b, _d: _get_num(_funded_subrun(b), "stop_loss_local_sold_qty"),
         ),
+        MetricSpec(
+            "stop_loss_local_liner_count",
+            "clustering",
+            "7A 班輪就地斬倉筆數",
+            "次",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _as_dict((_funded_subrun(b) or {}).get("telemetry")),
+                    "liner_stop_loss_local_liquidations",
+                ),
+                _get_num(d, "liner_stop_loss_local_liquidations"),
+            ),
+        ),
+        MetricSpec(
+            "stop_loss_local_roamer_count",
+            "clustering",
+            "7A 機動就地斬倉筆數",
+            "次",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _as_dict((_funded_subrun(b) or {}).get("telemetry")),
+                    "roamer_stop_loss_local_liquidations",
+                ),
+                _get_num(d, "roamer_stop_loss_local_liquidations"),
+            ),
+        ),
         # 4. 商人健康與流派生態
+        MetricSpec(
+            "ships_added_total",
+            "trader_health",
+            "動態擴編新增船隻總數",
+            "艘",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _as_dict((_funded_subrun(b) or {}).get("telemetry")),
+                    "ships_added",
+                ),
+                _get_num(d, "ships_added"),
+            ),
+        ),
         MetricSpec(
             "traders_total_net_profit_whole",
             "trader_health",
@@ -646,6 +725,8 @@ def _extract_archetype_rows(
 
     cur_map = _pick_arch_map(cur_base, cur_diag) or {}
     cmp_map = _pick_arch_map(cmp_base, cmp_diag) or {}
+    if not cur_map and not cmp_map:
+        return ()
     rows: list[dict[str, Any]] = []
     for arch_key, arch_label in ARCHETYPE_LABELS:
         c_info = _as_dict(cur_map.get(arch_key))
@@ -655,6 +736,7 @@ def _extract_archetype_rows(
                 "archetype": arch_key,
                 "label_zh": arch_label,
                 "count": c_info.get("count") if c_info is not None else None,
+                "ships_added": c_info.get("ships_added") if c_info is not None else None,
                 "total_net_profit_whole": (
                     c_info.get("total_net_profit_whole")
                     if c_info is not None
@@ -678,6 +760,9 @@ def _extract_archetype_rows(
                     if c_info is not None
                     else None
                 ),
+                "compare_ships_added": (
+                    p_info.get("ships_added") if p_info is not None else None
+                ),
                 "compare_total_net_profit_whole": (
                     p_info.get("total_net_profit_whole")
                     if p_info is not None
@@ -697,6 +782,8 @@ def _extract_rice_port_rows(
     cur_diag: dict[str, Any] | None,
     cmp_diag: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], ...]:
+    if cur_diag is None and cmp_diag is None:
+        return ()
     rows: list[dict[str, Any]] = []
     for pid, label in TARGET_RICE_PORTS:
         c_row = _find_rice_port_row(cur_diag, pid)
@@ -751,23 +838,796 @@ def _extract_liner_vs_roamer_rows(
     return tuple(out)
 
 
+def _synthesize_baseline_from_lh(
+    lh: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """將 run_l3b_long_horizon.py 頂層＋最終里程碑轉為相容 funded_subrun 視圖。"""
+    if lh is None:
+        return None
+    milestones = _as_list(lh.get("milestones"))
+    if not milestones:
+        return None
+    m = milestones[-1]
+    rl = _as_dict(m.get("red_lines")) or {}
+    cities_raw = _as_list(m.get("cities"))
+    city_reports: list[dict[str, Any]] = []
+    for c in cities_raw:
+        city_reports.append(
+            {
+                "city_id": c.get("city_id"),
+                "name_zh_tw": c.get("name_zh_tw"),
+                "pop_start": c.get("pop_start"),
+                "pop_end": c.get("pop_now"),
+                "pops_end_by_class": c.get("pops_by_class"),
+                "rice_shortage_days": c.get("rice_shortage_days"),
+                "salt_shortage_days": c.get("salt_shortage_days"),
+                "active_workshops": c.get("active_workshops_count"),
+                "mothballed_workshops": c.get("mothballed_workshops_count"),
+                "built_housing_count": c.get("housing_completed"),
+                "built_workshop_count": c.get("workshops_completed"),
+            }
+        )
+
+    tr_block = _as_dict(m.get("traders")) or {}
+    tr_sum = _as_dict(tr_block.get("summary")) or {}
+    tr_recs = _as_list(tr_block.get("records"))
+    l4a = _as_dict(m.get("l4a_telemetry")) or {}
+    herding = _as_dict(l4a.get("herding_and_tools")) or {}
+    sl = _as_dict(l4a.get("stop_loss_breakdown")) or {}
+
+    weakest_cash: float | None = None
+    bal_vals = [
+        float(r["final_balance_whole"])
+        for r in tr_recs
+        if isinstance(r.get("final_balance_whole"), (int, float))
+    ]
+    if bal_vals:
+        weakest_cash = round(min(bal_vals), ROUND_ONE_DIGIT)
+
+    days_raw = _first_non_none(_get_num(lh, "days"), _get_num(m, "day"))
+    days_val = int(days_raw) if days_raw is not None else 0
+    phases_sec = (
+        _as_dict(lh.get("phase_timings_seconds"))
+        or _as_dict(m.get("phase_timings_cumulative_seconds"))
+        or {}
+    )
+    phases_ms_day: dict[str, float] = {}
+    if days_val > 0:
+        for pk, sec in phases_sec.items():
+            if isinstance(sec, (int, float)) and not isinstance(sec, bool):
+                phases_ms_day[pk] = round(
+                    (float(sec) * MS_PER_SECOND) / float(days_val),
+                    ROUND_THREE_DIGITS,
+                )
+
+    funded: dict[str, Any] = {
+        "days": days_val,
+        "max_money_imbalance_raw": rl.get("max_daily_money_imbalance_raw"),
+        "full_replay_money_imbalance_raw": rl.get("full_replay_money_imbalance_raw"),
+        "max_goods_imbalance_raw": rl.get("max_daily_goods_imbalance_raw"),
+        "crew_mismatch_count": rl.get("crew_mismatch_count"),
+        "zombie_fleet_count": rl.get("zombie_fleets_count"),
+        "max_trader_pnl_diff_raw": rl.get("max_trader_pnl_diff_raw"),
+        "fleet_time_mismatch_count": rl.get("fleet_time_mismatch_count"),
+        "city_reports": city_reports,
+        "same_good_clustering_3plus_pct": _first_non_none(
+            _get_num(herding, "same_good_clustering_3plus_pct"),
+            _get_num(tr_sum, "same_good_clustering_3plus_pct"),
+        ),
+        "telemetry": {
+            "ships_added": _first_non_none(
+                _get_num(_as_dict(m.get("shipping_capacity")), "ships_added_total"),
+                _get_num(tr_sum, "ships_added_total"),
+            ),
+            "stop_loss_local_liquidations": _first_non_none(
+                _get_num(sl, "stop_loss_local_liquidations"),
+                _get_num(tr_sum, "stop_loss_local_liquidations"),
+            ),
+            "liner_stop_loss_local_liquidations": _first_non_none(
+                _get_num(sl, "liner_stop_loss_local_liquidations"),
+                _get_num(tr_sum, "liner_stop_loss_local_liquidations"),
+            ),
+            "roamer_stop_loss_local_liquidations": _first_non_none(
+                _get_num(sl, "roamer_stop_loss_local_liquidations"),
+                _get_num(tr_sum, "roamer_stop_loss_local_liquidations"),
+            ),
+        },
+        "stop_loss_local_sold_qty": _first_non_none(
+            _get_num(sl, "stop_loss_local_sold_qty"),
+            _get_num(tr_sum, "stop_loss_local_sold_qty"),
+        ),
+        "liner_stop_loss_local_sold_qty": _first_non_none(
+            _get_num(sl, "liner_stop_loss_local_sold_qty"),
+            _get_num(tr_sum, "liner_stop_loss_local_sold_qty"),
+        ),
+        "roamer_stop_loss_local_sold_qty": _first_non_none(
+            _get_num(sl, "roamer_stop_loss_local_sold_qty"),
+            _get_num(tr_sum, "roamer_stop_loss_local_sold_qty"),
+        ),
+        "trader_records": tr_recs,
+        "min_trader_final_whole": weakest_cash,
+        "archetype_summaries": _as_dict(tr_block.get("archetype_summaries")),
+        "phase_timings_seconds": phases_sec,
+        "phase_timings_ms_per_day": phases_ms_day,
+        "elapsed_seconds": _first_non_none(
+            _get_num(lh, "elapsed_seconds"), _get_num(m, "elapsed_seconds")
+        ),
+        "ms_per_tick": _first_non_none(
+            _get_num(lh, "ms_per_tick"), _get_num(m, "ms_per_tick")
+        ),
+        "peak_memory_mb": _first_non_none(
+            _get_num(lh, "peak_memory_mb"), _get_num(m, "peak_memory_mb")
+        ),
+    }
+    return {"funded_subrun": funded}
+
+
+def _format_day_column_label(day_val: int) -> str:
+    if day_val <= 0:
+        return "開局 (第 0 天)"
+    if day_val % DAYS_PER_YEAR == 0:
+        return f"第 {day_val // DAYS_PER_YEAR} 年 ({day_val}天)"
+    return f"第 {day_val} 天"
+
+
+def _sum_nested_class(
+    city_items: list[dict[str, Any]], field_name: str, class_key: str
+) -> int | None:
+    if not city_items:
+        return None
+    total = 0
+    for c in city_items:
+        cmap = _as_dict(c.get(field_name))
+        if cmap is None or class_key not in cmap:
+            return None
+        val = cmap[class_key]
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        total += int(val)
+    return total
+
+
+def _extract_timeline(
+    *,
+    baseline_json: dict[str, Any] | None,
+    long_horizon_json: dict[str, Any] | None,
+) -> tuple[tuple[str, ...], tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
+    """萃取開局（第 0 天）vs 各年期／期末的縱向演變表與重點港口演變表。"""
+    timeline_defs: tuple[tuple[str, str, str, int], ...] = (
+        ("total_pop", "全海圖總人口", "人", 0),
+        ("pop_poor", "├─ 貧民", "人", 0),
+        ("pop_middle", "├─ 中產", "人", 0),
+        ("pop_elite", "├─ 精英", "人", 0),
+        ("pop_rich", "└─ 富戶", "人", 0),
+        ("total_beds", "全圖住宅總床位", "床", 0),
+        ("active_workshops", "在營工坊數", "座", 0),
+        ("mothballed_workshops", "停產封存工坊數", "座", 0),
+        ("built_housing", "累計 D1 完工住宅", "棟", 0),
+        ("built_workshops", "累計 D1 完工工坊", "座", 0),
+        ("rice_shortage_days", "全 16 城累計缺米", "城日", 0),
+        ("salt_shortage_days", "全 16 城累計缺鹽", "城日", 0),
+        ("total_ships", "散商總船數", "艘", 0),
+        ("ships_added_total", "累計動態新增船數", "艘", 0),
+        ("total_cargo_capacity_space", "總載貨倉容", "格", 0),
+        ("total_standard_crew", "總水手人數", "人", 0),
+        ("total_trader_cash_whole", "22 商合計現金", "元", 1),
+        ("total_net_profit_whole", "22 商累計實盤淨利", "元", 1),
+        ("weakest_trader_cash_whole", "22 商最弱現金", "元", 1),
+        ("profitable_count", "正盈餘商人數", "人", 0),
+        ("same_good_clustering_3plus_pct", "出發同貨 3+ 扎堆率", "%", 1),
+        ("stop_loss_local_liquidations", "7A 就地斬倉次數", "次", 0),
+        ("stop_loss_local_qty", "7A 斬倉貨物總量", "單位", 1),
+        ("ms_per_tick", "累計模擬均速", "ms/tick", 3),
+        ("interval_ms_per_day", "當期區間日均耗時", "ms/天", 2),
+        ("peak_memory_mb", "模擬峰值記憶體", "MB", 2),
+    )
+
+    col_maps: list[dict[str, float | int | None]] = []
+    columns: list[str] = []
+    city_pop_series_by_id: dict[str, list[str]] = {
+        pid: [] for pid, _ in TIMELINE_FOCUS_PORTS
+    }
+
+    milestones = (
+        _as_list(long_horizon_json.get("milestones"))
+        if long_horizon_json is not None
+        else []
+    )
+    if long_horizon_json is not None and milestones:
+        init_snap = _as_dict(long_horizon_json.get("initial_snapshot"))
+        m0 = milestones[0]
+        m0_cities = _as_list(m0.get("cities"))
+        m0_tr_recs = _as_list((_as_dict(m0.get("traders")) or {}).get("records"))
+        m0_sc = _as_dict(m0.get("shipping_capacity")) or {}
+
+        columns.append("開局 (第 0 天)")
+        if init_snap is not None:
+            init_cls = _as_dict(init_snap.get("pops_by_class")) or {}
+            day0_map: dict[str, float | int | None] = {
+                "total_pop": _get_num(init_snap, "total_pop"),
+                "pop_poor": _get_num(init_cls, "poor"),
+                "pop_middle": _get_num(init_cls, "middle"),
+                "pop_elite": _get_num(init_cls, "elite"),
+                "pop_rich": _get_num(init_cls, "rich"),
+                "total_beds": _get_num(init_snap, "total_beds"),
+                "active_workshops": _get_num(init_snap, "active_workshops_count"),
+                "mothballed_workshops": _get_num(init_snap, "mothballed_workshops_count"),
+                "built_housing": 0,
+                "built_workshops": 0,
+                "rice_shortage_days": 0,
+                "salt_shortage_days": 0,
+                "total_ships": _get_num(init_snap, "total_ships"),
+                "ships_added_total": 0,
+                "total_cargo_capacity_space": _get_num(
+                    init_snap, "total_cargo_capacity_space"
+                ),
+                "total_standard_crew": _get_num(init_snap, "total_standard_crew"),
+                "total_trader_cash_whole": _get_num(init_snap, "total_trader_cash_whole"),
+                "total_net_profit_whole": 0.0,
+                "weakest_trader_cash_whole": _get_num(
+                    init_snap, "weakest_trader_cash_whole"
+                ),
+                "profitable_count": 0,
+                "same_good_clustering_3plus_pct": None,
+                "stop_loss_local_liquidations": None,
+                "stop_loss_local_qty": None,
+                "ms_per_tick": None,
+                "interval_ms_per_day": None,
+                "peak_memory_mb": None,
+            }
+            init_city_by_id = {
+                str(c.get("city_id", "")): c
+                for c in _as_list(init_snap.get("cities"))
+            }
+            for pid, _ in TIMELINE_FOCUS_PORTS:
+                c0 = init_city_by_id.get(pid)
+                p0 = _get_num(c0, "pop")
+                city_pop_series_by_id[pid].append(
+                    _fmt_num(p0, 0) if p0 is not None else "N/A"
+                )
+        else:
+            pop0 = (
+                sum(int(c["pop_start"]) for c in m0_cities)
+                if m0_cities and all("pop_start" in c for c in m0_cities)
+                else None
+            )
+            beds0 = (
+                sum(int(c["total_beds_start"]) for c in m0_cities)
+                if m0_cities and all("total_beds_start" in c for c in m0_cities)
+                else None
+            )
+            cur_s0 = _get_num(m0_sc, "current_total_ships")
+            add_s0 = _get_num(m0_sc, "ships_added_total")
+            ships0: int | float | None = (
+                int(cur_s0) - int(add_s0)
+                if cur_s0 is not None and add_s0 is not None
+                else _get_num(long_horizon_json, "total_fleets")
+            )
+            m0_recs_valid = [
+                r
+                for r in m0_tr_recs
+                if isinstance(r.get("initial_cash_whole"), (int, float))
+            ]
+            cash0 = (
+                round(
+                    sum(float(r["initial_cash_whole"]) for r in m0_recs_valid),
+                    ROUND_ONE_DIGIT,
+                )
+                if m0_recs_valid and len(m0_recs_valid) == len(m0_tr_recs)
+                else None
+            )
+            weak0 = (
+                round(
+                    min(float(r["initial_cash_whole"]) for r in m0_recs_valid),
+                    ROUND_ONE_DIGIT,
+                )
+                if m0_recs_valid and len(m0_recs_valid) == len(m0_tr_recs)
+                else None
+            )
+            day0_map = {
+                "total_pop": pop0,
+                "pop_poor": None,
+                "pop_middle": None,
+                "pop_elite": None,
+                "pop_rich": None,
+                "total_beds": beds0,
+                "active_workshops": None,
+                "mothballed_workshops": None,
+                "built_housing": 0,
+                "built_workshops": 0,
+                "rice_shortage_days": 0,
+                "salt_shortage_days": 0,
+                "total_ships": ships0,
+                "ships_added_total": 0,
+                "total_cargo_capacity_space": _get_num(
+                    long_horizon_json, "total_cargo_capacity_space"
+                ),
+                "total_standard_crew": _get_num(
+                    long_horizon_json, "total_standard_crew"
+                ),
+                "total_trader_cash_whole": cash0,
+                "total_net_profit_whole": 0.0,
+                "weakest_trader_cash_whole": weak0,
+                "profitable_count": 0,
+                "same_good_clustering_3plus_pct": None,
+                "stop_loss_local_liquidations": None,
+                "stop_loss_local_qty": None,
+                "ms_per_tick": None,
+                "interval_ms_per_day": None,
+                "peak_memory_mb": None,
+            }
+            m0_city_by_id = {str(c.get("city_id", "")): c for c in m0_cities}
+            for pid, _ in TIMELINE_FOCUS_PORTS:
+                c0 = m0_city_by_id.get(pid)
+                p0 = _get_num(c0, "pop_start")
+                city_pop_series_by_id[pid].append(
+                    _fmt_num(p0, 0) if p0 is not None else "N/A"
+                )
+        col_maps.append(day0_map)
+
+        for m in milestones:
+            day_v = int(m.get("day", 0))
+            columns.append(_format_day_column_label(day_v))
+            mcities = _as_list(m.get("cities"))
+            d1 = _as_dict(m.get("d1_telemetry")) or {}
+            sc = _as_dict(m.get("shipping_capacity")) or {}
+            rl = _as_dict(m.get("red_lines")) or {}
+            tr_block = _as_dict(m.get("traders")) or {}
+            tr_sum = _as_dict(tr_block.get("summary")) or {}
+            tr_recs = _as_list(tr_block.get("records"))
+            l4a = _as_dict(m.get("l4a_telemetry")) or {}
+            herding = _as_dict(l4a.get("herding_and_tools")) or {}
+            sl = _as_dict(l4a.get("stop_loss_breakdown")) or {}
+
+            m_bals = [
+                float(r["final_balance_whole"])
+                for r in tr_recs
+                if isinstance(r.get("final_balance_whole"), (int, float))
+            ]
+            m_cash_tot = (
+                round(sum(m_bals), ROUND_ONE_DIGIT) if m_bals else None
+            )
+            m_weakest = (
+                round(min(m_bals), ROUND_ONE_DIGIT) if m_bals else None
+            )
+            col_maps.append(
+                {
+                    "total_pop": (
+                        sum(int(c["pop_now"]) for c in mcities)
+                        if mcities and all("pop_now" in c for c in mcities)
+                        else None
+                    ),
+                    "pop_poor": _sum_nested_class(mcities, "pops_by_class", "poor"),
+                    "pop_middle": _sum_nested_class(mcities, "pops_by_class", "middle"),
+                    "pop_elite": _sum_nested_class(mcities, "pops_by_class", "elite"),
+                    "pop_rich": _sum_nested_class(mcities, "pops_by_class", "rich"),
+                    "total_beds": (
+                        sum(int(c["total_beds"]) for c in mcities)
+                        if mcities and all("total_beds" in c for c in mcities)
+                        else None
+                    ),
+                    "active_workshops": (
+                        sum(int(c["active_workshops_count"]) for c in mcities)
+                        if mcities
+                        and all("active_workshops_count" in c for c in mcities)
+                        else None
+                    ),
+                    "mothballed_workshops": (
+                        sum(int(c["mothballed_workshops_count"]) for c in mcities)
+                        if mcities
+                        and all("mothballed_workshops_count" in c for c in mcities)
+                        else None
+                    ),
+                    "built_housing": _get_num(d1, "housing_completed_total"),
+                    "built_workshops": _get_num(d1, "workshop_completed_total"),
+                    "rice_shortage_days": (
+                        sum(int(c["rice_shortage_days"]) for c in mcities)
+                        if mcities and all("rice_shortage_days" in c for c in mcities)
+                        else None
+                    ),
+                    "salt_shortage_days": (
+                        sum(int(c["salt_shortage_days"]) for c in mcities)
+                        if mcities and all("salt_shortage_days" in c for c in mcities)
+                        else None
+                    ),
+                    "total_ships": _first_non_none(
+                        _get_num(sc, "current_total_ships"),
+                        _get_num(tr_sum, "current_total_ships"),
+                    ),
+                    "ships_added_total": _first_non_none(
+                        _get_num(sc, "ships_added_total"),
+                        _get_num(tr_sum, "ships_added_total"),
+                    ),
+                    "total_cargo_capacity_space": _first_non_none(
+                        _get_num(sc, "total_cargo_capacity_space"),
+                        _get_num(tr_sum, "total_cargo_capacity_space"),
+                    ),
+                    "total_standard_crew": _get_num(rl, "current_total_crew"),
+                    "total_trader_cash_whole": m_cash_tot,
+                    "total_net_profit_whole": _get_num(
+                        tr_sum, "total_net_profit_whole"
+                    ),
+                    "weakest_trader_cash_whole": m_weakest,
+                    "profitable_count": _get_num(tr_sum, "profitable_count"),
+                    "same_good_clustering_3plus_pct": _first_non_none(
+                        _get_num(herding, "same_good_clustering_3plus_pct"),
+                        _get_num(tr_sum, "same_good_clustering_3plus_pct"),
+                    ),
+                    "stop_loss_local_liquidations": _first_non_none(
+                        _get_num(sl, "stop_loss_local_liquidations"),
+                        _get_num(tr_sum, "stop_loss_local_liquidations"),
+                    ),
+                    "stop_loss_local_qty": _first_non_none(
+                        _get_num(sl, "stop_loss_local_sold_qty"),
+                        _get_num(tr_sum, "stop_loss_local_sold_qty"),
+                    ),
+                    "ms_per_tick": _get_num(m, "ms_per_tick"),
+                    "interval_ms_per_day": _first_non_none(
+                        _get_num(m, "interval_ms_per_day"), _get_num(m, "ms_per_day")
+                    ),
+                    "peak_memory_mb": _get_num(m, "peak_memory_mb"),
+                }
+            )
+            m_city_by_id = {str(c.get("city_id", "")): c for c in mcities}
+            for pid, _ in TIMELINE_FOCUS_PORTS:
+                mc = m_city_by_id.get(pid)
+                if mc is None:
+                    city_pop_series_by_id[pid].append("N/A")
+                else:
+                    p_now = _get_num(mc, "pop_now")
+                    r_sh = _get_num(mc, "rice_shortage_days")
+                    p_txt = _fmt_num(p_now, 0)
+                    r_txt = _fmt_num(r_sh, 0)
+                    city_pop_series_by_id[pid].append(f"{p_txt} (缺米 {r_txt}天)")
+    else:
+        sub = _funded_subrun(baseline_json)
+        if sub is None:
+            return ((), (), ())
+        days_num = _first_non_none(
+            _get_num(sub, "days"),
+            _get_num(baseline_json, "days"),
+        )
+        days_v = int(days_num) if days_num is not None else 0
+        creps = _as_list(sub.get("city_reports"))
+        trecs = _as_list(sub.get("trader_records"))
+        telem = _as_dict(sub.get("telemetry")) or {}
+        ship_sums = _as_list(sub.get("ship_type_load_summaries"))
+
+        total_fleets = _get_num(baseline_json, "total_fleets")
+        ships_added = _get_num(telem, "ships_added")
+        ships_end: float | int | None = (
+            int(total_fleets) + int(ships_added or 0)
+            if total_fleets is not None
+            else None
+        )
+        cap0: float | None = None
+        if ship_sums and all(
+            "fleet_count" in s and "cargo_capacity" in s for s in ship_sums
+        ):
+            cap0 = round(
+                sum(float(s["fleet_count"]) * float(s["cargo_capacity"]) for s in ship_sums),
+                0,
+            )
+        cap_end = cap0 if (ships_added or 0) == 0 else None
+
+        init_bals = [
+            float(r["initial_cash_whole"])
+            for r in trecs
+            if isinstance(r.get("initial_cash_whole"), (int, float))
+        ]
+        end_bals = [
+            float(r["final_balance_whole"])
+            for r in trecs
+            if isinstance(r.get("final_balance_whole"), (int, float))
+        ]
+        end_profits = [
+            float(r["net_profit_whole"])
+            for r in trecs
+            if isinstance(r.get("net_profit_whole"), (int, float))
+        ]
+
+        columns = [
+            "開局 (第 0 天)",
+            _format_day_column_label(days_v) if days_v > 0 else "期末",
+        ]
+        col_maps.append(
+            {
+                "total_pop": _sum_city_field(baseline_json, None, "pop_start"),
+                "pop_poor": _sum_nested_class(creps, "pops_start_by_class", "poor"),
+                "pop_middle": _sum_nested_class(creps, "pops_start_by_class", "middle"),
+                "pop_elite": _sum_nested_class(creps, "pops_start_by_class", "elite"),
+                "pop_rich": _sum_nested_class(creps, "pops_start_by_class", "rich"),
+                "total_beds": None,
+                "active_workshops": None,
+                "mothballed_workshops": None,
+                "built_housing": 0,
+                "built_workshops": 0,
+                "rice_shortage_days": 0,
+                "salt_shortage_days": 0,
+                "total_ships": total_fleets,
+                "ships_added_total": 0,
+                "total_cargo_capacity_space": cap0,
+                "total_standard_crew": _get_num(sub, "initial_total_crew"),
+                "total_trader_cash_whole": (
+                    round(sum(init_bals), ROUND_ONE_DIGIT) if init_bals else None
+                ),
+                "total_net_profit_whole": 0.0,
+                "weakest_trader_cash_whole": (
+                    round(min(init_bals), ROUND_ONE_DIGIT) if init_bals else None
+                ),
+                "profitable_count": 0,
+                "same_good_clustering_3plus_pct": None,
+                "stop_loss_local_liquidations": None,
+                "stop_loss_local_qty": None,
+                "ms_per_tick": None,
+                "interval_ms_per_day": None,
+                "peak_memory_mb": None,
+            }
+        )
+        col_maps.append(
+            {
+                "total_pop": _sum_city_field(baseline_json, None, "pop_end"),
+                "pop_poor": _sum_nested_class(creps, "pops_end_by_class", "poor"),
+                "pop_middle": _sum_nested_class(creps, "pops_end_by_class", "middle"),
+                "pop_elite": _sum_nested_class(creps, "pops_end_by_class", "elite"),
+                "pop_rich": _sum_nested_class(creps, "pops_end_by_class", "rich"),
+                "total_beds": _sum_city_field(baseline_json, None, "total_beds"),
+                "active_workshops": _sum_city_field(
+                    baseline_json, None, "active_workshops"
+                ),
+                "mothballed_workshops": _sum_city_field(
+                    baseline_json, None, "mothballed_workshops"
+                ),
+                "built_housing": _sum_city_field(
+                    baseline_json, None, "built_housing_count"
+                ),
+                "built_workshops": _sum_city_field(
+                    baseline_json, None, "built_workshop_count"
+                ),
+                "rice_shortage_days": _sum_city_field(
+                    baseline_json, None, "rice_shortage_days"
+                ),
+                "salt_shortage_days": _sum_city_field(
+                    baseline_json, None, "salt_shortage_days"
+                ),
+                "total_ships": ships_end,
+                "ships_added_total": ships_added if ships_added is not None else 0,
+                "total_cargo_capacity_space": cap_end,
+                "total_standard_crew": _get_num(sub, "final_total_crew"),
+                "total_trader_cash_whole": (
+                    round(sum(end_bals), ROUND_ONE_DIGIT) if end_bals else None
+                ),
+                "total_net_profit_whole": (
+                    round(sum(end_profits), ROUND_ONE_DIGIT) if end_profits else None
+                ),
+                "weakest_trader_cash_whole": _get_num(sub, "min_trader_final_whole"),
+                "profitable_count": (
+                    sum(1 for p in end_profits if p > 0.0) if end_profits else None
+                ),
+                "same_good_clustering_3plus_pct": _get_num(
+                    sub, "same_good_clustering_3plus_pct"
+                ),
+                "stop_loss_local_liquidations": _get_num(
+                    telem, "stop_loss_local_liquidations"
+                ),
+                "stop_loss_local_qty": _get_num(sub, "stop_loss_local_sold_qty"),
+                "ms_per_tick": _get_num(sub, "ms_per_tick"),
+                "interval_ms_per_day": _get_num(sub, "ms_per_day"),
+                "peak_memory_mb": _get_num(sub, "peak_memory_mb"),
+            }
+        )
+        rep_by_id = {str(c.get("city_id", "")): c for c in creps}
+        for pid, _ in TIMELINE_FOCUS_PORTS:
+            cr = rep_by_id.get(pid)
+            if cr is None:
+                city_pop_series_by_id[pid].extend(["N/A", "N/A"])
+            else:
+                p0_txt = _fmt_num(_get_num(cr, "pop_start"), 0)
+                pe_txt = _fmt_num(_get_num(cr, "pop_end"), 0)
+                r_txt = _fmt_num(_get_num(cr, "rice_shortage_days"), 0)
+                city_pop_series_by_id[pid].extend([p0_txt, f"{pe_txt} (缺米 {r_txt}天)"])
+
+    timeline_rows: list[dict[str, Any]] = []
+    for mid, label_zh, unit, digits in timeline_defs:
+        timeline_rows.append(
+            {
+                "metric_id": mid,
+                "label_zh": label_zh,
+                "unit": unit,
+                "digits": digits,
+                "values": [cmap.get(mid) for cmap in col_maps],
+            }
+        )
+
+    city_timeline_rows: list[dict[str, Any]] = []
+    for pid, pname in TIMELINE_FOCUS_PORTS:
+        city_timeline_rows.append(
+            {
+                "port_id": pid,
+                "name_zh": pname,
+                "cells": city_pop_series_by_id[pid],
+            }
+        )
+
+    return (tuple(columns), tuple(timeline_rows), tuple(city_timeline_rows))
+
+
+def _format_interval_label(prev_day: int, day_val: int) -> str:
+    if (
+        prev_day >= 0
+        and day_val > prev_day
+        and prev_day % DAYS_PER_YEAR == 0
+        and day_val % DAYS_PER_YEAR == 0
+    ):
+        start_yr = (prev_day // DAYS_PER_YEAR) + 1
+        end_yr = day_val // DAYS_PER_YEAR
+        if start_yr == end_yr:
+            return f"第 {end_yr} 年 ({prev_day + 1}–{day_val}天)"
+        return f"第 {start_yr}–{end_yr} 年 ({prev_day + 1}–{day_val}天)"
+    return f"{prev_day + 1}–{day_val}天"
+
+
+def _extract_runtime_breakdown(
+    *,
+    baseline_json: dict[str, Any] | None,
+    diag_json: dict[str, Any] | None,
+    long_horizon_json: dict[str, Any] | None,
+) -> tuple[
+    float | None,
+    float | None,
+    float | None,
+    tuple[str, ...],
+    tuple[dict[str, Any], ...],
+]:
+    """萃取整體遊戲運行時間各階段 CPU 耗時熱點排序及各年期區間日均耗時。"""
+    src: dict[str, Any] | None = None
+    days_val = 0
+
+    if long_horizon_json is not None and _as_dict(
+        long_horizon_json.get("phase_timings_seconds")
+    ):
+        src = long_horizon_json
+        days_val = int(_get_num(long_horizon_json, "days") or 0)
+    else:
+        sub = _funded_subrun(baseline_json)
+        if sub is not None and _as_dict(sub.get("phase_timings_seconds")):
+            src = sub
+            days_val = int(
+                _first_non_none(_get_num(sub, "days"), _get_num(baseline_json, "days"))
+                or 0
+            )
+        elif diag_json is not None and _as_dict(diag_json.get("phase_timings_seconds")):
+            src = diag_json
+            days_val = int(_get_num(diag_json, "days") or 0)
+
+    if src is None:
+        return (None, None, None, (), ())
+
+    phases_raw = _as_dict(src.get("phase_timings_seconds")) or {}
+    phases_ms_map = _as_dict(src.get("phase_timings_ms_per_day")) or {}
+    numeric_phases: list[tuple[str, float]] = [
+        (str(k), float(v))
+        for k, v in phases_raw.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
+    if not numeric_phases:
+        return (None, None, None, (), ())
+
+    sorted_phases = sorted(numeric_phases, key=lambda kv: (-kv[1], kv[0]))
+    tracked_total = sum(sec for _, sec in sorted_phases)
+    elapsed_num = _get_num(src, "elapsed_seconds")
+    wall_seconds = (
+        round(float(elapsed_num), ROUND_THREE_DIGITS)
+        if elapsed_num is not None
+        else round(tracked_total, ROUND_THREE_DIGITS)
+    )
+    ms_per_day_top: float | None = None
+    if _get_num(src, "ms_per_day") is not None:
+        ms_per_day_top = round(float(_get_num(src, "ms_per_day") or 0.0), ROUND_TWO_DIGITS)
+    elif days_val > 0 and wall_seconds > 0.0:
+        ms_per_day_top = round(
+            (wall_seconds * MS_PER_SECOND) / float(days_val), ROUND_TWO_DIGITS
+        )
+
+    interval_specs: list[tuple[str, int, dict[str, Any]]] = []
+    if long_horizon_json is not None:
+        ms_list = _as_list(long_horizon_json.get("milestones"))
+        if len(ms_list) >= MIN_INTERVAL_MILESTONES:
+            prev_d = 0
+            for m in ms_list:
+                d_cur = int(m.get("day", 0))
+                i_days = int(m.get("interval_days") or max(0, d_cur - prev_d))
+                i_map = _as_dict(m.get("phase_timings_interval_seconds"))
+                if i_map is not None and i_days > 0:
+                    interval_specs.append(
+                        (_format_interval_label(prev_d, d_cur), i_days, i_map)
+                    )
+                prev_d = d_cur
+
+    interval_cols = tuple(lbl for lbl, _, _ in interval_specs)
+    rows: list[dict[str, Any]] = []
+    running_sec = 0.0
+    for rank, (pk, sec) in enumerate(sorted_phases, start=1):
+        running_sec += sec
+        ms_day_num = _get_num(phases_ms_map, pk)
+        if ms_day_num is not None:
+            ms_day = round(float(ms_day_num), ROUND_TWO_DIGITS)
+        elif days_val > 0:
+            ms_day = round((sec * MS_PER_SECOND) / float(days_val), ROUND_TWO_DIGITS)
+        else:
+            ms_day = 0.0
+        pct = (
+            round((sec * PERCENT_SCALE) / tracked_total, ROUND_TWO_DIGITS)
+            if tracked_total > 0.0
+            else 0.0
+        )
+        cum_pct = (
+            round((running_sec * PERCENT_SCALE) / tracked_total, ROUND_TWO_DIGITS)
+            if tracked_total > 0.0
+            else 0.0
+        )
+        interval_ms_vals: list[float | None] = []
+        for _, i_days, i_map in interval_specs:
+            iv = _get_num(i_map, pk)
+            if iv is not None and i_days > 0:
+                interval_ms_vals.append(
+                    round((float(iv) * MS_PER_SECOND) / float(i_days), ROUND_TWO_DIGITS)
+                )
+            else:
+                interval_ms_vals.append(None)
+
+        rows.append(
+            {
+                "rank": rank,
+                "phase": pk,
+                "label_zh": PHASE_TIMING_LABELS.get(pk, pk),
+                "seconds": round(sec, ROUND_THREE_DIGITS),
+                "ms_per_day": ms_day,
+                "pct_of_tracked": pct,
+                "cumulative_pct": cum_pct,
+                "interval_ms_per_day": interval_ms_vals,
+            }
+        )
+
+    return (
+        wall_seconds,
+        ms_per_day_top,
+        round(tracked_total, ROUND_THREE_DIGITS),
+        interval_cols,
+        tuple(rows),
+    )
+
+
 def extract_scorecard(
     *,
     baseline_json: dict[str, Any] | None = None,
     diag_json: dict[str, Any] | None = None,
     compare_baseline_json: dict[str, Any] | None = None,
     compare_diag_json: dict[str, Any] | None = None,
+    long_horizon_json: dict[str, Any] | None = None,
+    compare_long_horizon_json: dict[str, Any] | None = None,
 ) -> AcceptanceScorecard:
     """萃取單頁純數據報表（絕不含自動及格／退回判定邏輯）。"""
+    eff_base = (
+        baseline_json
+        if baseline_json is not None
+        else _synthesize_baseline_from_lh(long_horizon_json)
+    )
+    eff_cmp_base = (
+        compare_baseline_json
+        if compare_baseline_json is not None
+        else _synthesize_baseline_from_lh(compare_long_horizon_json)
+    )
+
     groups, specs = build_metric_registry()
     has_compare = (
-        compare_baseline_json is not None or compare_diag_json is not None
+        eff_cmp_base is not None or compare_diag_json is not None
     )
     rows: list[ScorecardRow] = []
     for spec in specs:
-        cur_val = spec.extractor(baseline_json, diag_json)
+        cur_val = spec.extractor(eff_base, diag_json)
         cmp_val = (
-            spec.extractor(compare_baseline_json, compare_diag_json)
+            spec.extractor(eff_cmp_base, compare_diag_json)
             if has_compare
             else None
         )
@@ -789,15 +1649,39 @@ def extract_scorecard(
             )
         )
 
+    t_cols, t_rows, c_t_rows = _extract_timeline(
+        baseline_json=eff_base,
+        long_horizon_json=long_horizon_json,
+    )
+    (
+        rt_total,
+        rt_ms_day,
+        rt_tracked,
+        rt_int_cols,
+        rt_rows,
+    ) = _extract_runtime_breakdown(
+        baseline_json=eff_base,
+        diag_json=diag_json,
+        long_horizon_json=long_horizon_json,
+    )
+
     return AcceptanceScorecard(
-        schema_version="l4a_acceptance_scorecard_v1",
+        schema_version="l4a_acceptance_scorecard_v2",
         groups=groups,
         rows=tuple(rows),
         archetype_rows=_extract_archetype_rows(
-            baseline_json, diag_json, compare_baseline_json, compare_diag_json
+            eff_base, diag_json, eff_cmp_base, compare_diag_json
         ),
         rice_port_rows=_extract_rice_port_rows(diag_json, compare_diag_json),
         liner_vs_roamer_rows=_extract_liner_vs_roamer_rows(diag_json),
+        timeline_columns=t_cols,
+        timeline_rows=t_rows,
+        city_timeline_rows=c_t_rows,
+        runtime_total_seconds=rt_total,
+        runtime_ms_per_day=rt_ms_day,
+        runtime_tracked_seconds=rt_tracked,
+        runtime_interval_columns=rt_int_cols,
+        runtime_phase_rows=rt_rows,
     )
 
 
@@ -882,8 +1766,8 @@ def format_scorecard_markdown(
                 "",
                 "## 商號三大流派實盤損益與最弱期末現金",
                 "",
-                "| 流派 | 商人數 | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
-                "|---|---:|---:|---:|---:|---|---:|",
+                "| 流派 | 商人數 | 新增船數 | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
+                "|---|---:|---:|---:|---:|---:|---|---:|",
             ]
         )
         for ar in scorecard.archetype_rows:
@@ -891,6 +1775,7 @@ def format_scorecard_markdown(
             roamer_c = _fmt_num(ar["roamer_trade_dispatches"], 0)
             lines.append(
                 f"| {ar['label_zh']} | {_fmt_num(ar['count'], 0)} | "
+                f"{_fmt_num(ar.get('ships_added'), 0)} | "
                 f"{_fmt_num(ar['total_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['avg_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['weakest_final_balance_whole'], 1)} | "
@@ -919,6 +1804,102 @@ def format_scorecard_markdown(
             )
         lines.append("")
 
+    if scorecard.timeline_columns and scorecard.timeline_rows:
+        header_cols = " | ".join(scorecard.timeline_columns)
+        align_cols = " | ".join("---:" for _ in scorecard.timeline_columns)
+        lines.extend(
+            [
+                "---",
+                "",
+                "## 遊戲開局（第 0 天）vs 各年期演變總覽",
+                "",
+                f"| 指標名稱 | {header_cols} | 單位 |",
+                f"|---|{align_cols}|---|",
+            ]
+        )
+        for tr in scorecard.timeline_rows:
+            d = int(tr["digits"])
+            vals_str = " | ".join(_fmt_num(v, d) for v in tr["values"])
+            lines.append(f"| {tr['label_zh']} | {vals_str} | {tr['unit']} |")
+        lines.append("")
+
+        if scorecard.city_timeline_rows:
+            city_hdr = " | ".join(scorecard.timeline_columns)
+            city_align = " | ".join("---:" for _ in scorecard.timeline_columns)
+            lines.extend(
+                [
+                    "### 重點港口開局 vs 各年期人口與缺米演變",
+                    "",
+                    f"| 港口 | {city_hdr} |",
+                    f"|---|{city_align}|",
+                ]
+            )
+            for cr in scorecard.city_timeline_rows:
+                cells_str = " | ".join(str(c) for c in cr["cells"])
+                lines.append(f"| {cr['name_zh']} ({cr['port_id']}) | {cells_str} |")
+            lines.append("")
+
+    if scorecard.runtime_phase_rows:
+        wall_s = scorecard.runtime_total_seconds or 0.0
+        tracked_s = scorecard.runtime_tracked_seconds or 0.0
+        unprof_s = max(0.0, wall_s - tracked_s)
+        ms_day_s = (
+            f"{scorecard.runtime_ms_per_day:,.2f} ms/天"
+            if scorecard.runtime_ms_per_day is not None
+            else "N/A"
+        )
+        summary_line = (
+            f"- **模擬總耗時**：`{wall_s:,.3f}` 秒（日均 `{ms_day_s}`），"
+            f"各階段追蹤合計 `{tracked_s:,.3f}` 秒"
+        )
+        if unprof_s > UNPROFILED_OVERHEAD_THRESHOLD_SEC:
+            summary_line += f"（另有腳本／排程未納入分項計時差額 `{unprof_s:,.3f}` 秒）"
+
+        int_hdr = (
+            " | ".join(scorecard.runtime_interval_columns)
+            if scorecard.runtime_interval_columns
+            else ""
+        )
+        int_align = (
+            " | ".join("---:" for _ in scorecard.runtime_interval_columns)
+            if scorecard.runtime_interval_columns
+            else ""
+        )
+        hdr_row = "| 排名 | 運行環節 | 階段鍵 | 耗時(秒) | 日均(ms/天) | 佔比(%) | 累計佔比(%) |"
+        align_row = "|---:|---|---|---:|---:|---:|---:|"
+        if int_hdr:
+            hdr_row = f"{hdr_row} {int_hdr} |"
+            align_row = f"{align_row} {int_align} |"
+
+        lines.extend(
+            [
+                "---",
+                "",
+                "## 整體遊戲運行時間分佈（CPU 耗時熱點排序）",
+                "",
+                summary_line,
+                "",
+                hdr_row,
+                align_row,
+            ]
+        )
+        for rr in scorecard.runtime_phase_rows:
+            base_row = (
+                f"| {rr['rank']} | {rr['label_zh']} | `{rr['phase']}` | "
+                f"{_fmt_num(rr['seconds'], ROUND_THREE_DIGITS)} | "
+                f"{_fmt_num(rr['ms_per_day'], ROUND_TWO_DIGITS)} | "
+                f"{_fmt_num(rr['pct_of_tracked'], ROUND_TWO_DIGITS)}% | "
+                f"{_fmt_num(rr['cumulative_pct'], ROUND_TWO_DIGITS)}% |"
+            )
+            if int_hdr:
+                iv_cells = " | ".join(
+                    _fmt_num(iv, ROUND_TWO_DIGITS)
+                    for iv in rr["interval_ms_per_day"]
+                )
+                base_row = f"{base_row} {iv_cells} |"
+            lines.append(base_row)
+        lines.append("")
+
     return "\n".join(lines)
 
 
@@ -937,8 +1918,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--baseline-json", type=Path, default=None)
     parser.add_argument("--diag-json", type=Path, default=None)
+    parser.add_argument("--long-horizon-json", type=Path, default=None)
     parser.add_argument("--compare-baseline-json", type=Path, default=None)
     parser.add_argument("--compare-diag-json", type=Path, default=None)
+    parser.add_argument("--compare-long-horizon-json", type=Path, default=None)
     parser.add_argument("--out-md", type=Path, default=None)
     parser.add_argument("--out-json", type=Path, default=None)
     return parser
@@ -946,21 +1929,33 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = _build_arg_parser().parse_args()
-    if args.baseline_json is None and args.diag_json is None:
-        raise SystemExit("請至少提供 --baseline-json 或 --diag-json 之一")
+    if (
+        args.baseline_json is None
+        and args.diag_json is None
+        and args.long_horizon_json is None
+    ):
+        raise SystemExit(
+            "請至少提供 --baseline-json、--diag-json 或 --long-horizon-json 之一"
+        )
 
     cur_base = _load_optional_json(args.baseline_json)
     cur_diag = _load_optional_json(args.diag_json)
+    cur_lh = _load_optional_json(args.long_horizon_json)
     cmp_base = _load_optional_json(args.compare_baseline_json)
     cmp_diag = _load_optional_json(args.compare_diag_json)
+    cmp_lh = _load_optional_json(args.compare_long_horizon_json)
 
     scorecard = extract_scorecard(
         baseline_json=cur_base,
         diag_json=cur_diag,
         compare_baseline_json=cmp_base,
         compare_diag_json=cmp_diag,
+        long_horizon_json=cur_lh,
+        compare_long_horizon_json=cmp_lh,
     )
-    has_compare = cmp_base is not None or cmp_diag is not None
+    has_compare = (
+        cmp_base is not None or cmp_diag is not None or cmp_lh is not None
+    )
     md_text = format_scorecard_markdown(scorecard, has_compare=has_compare)
     if args.out_md is not None:
         args.out_md.write_text(md_text, encoding="utf-8")

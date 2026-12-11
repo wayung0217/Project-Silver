@@ -258,10 +258,72 @@ def run_long_horizon_seed(
     salt_bands: dict[str, dict[int, int]] = {
         cid: {int(b.value): 0 for b in PriceBand} for cid in city_ids
     }
-    for cid in city_ids:
+    init_pops_by_class: dict[str, int] = {}
+    init_active_ws_total = 0
+    init_mothballed_ws_total = 0
+    init_city_wallets_raw = 0
+    init_city_snapshots: list[dict[str, Any]] = []
+    for cid in sorted(city_ids):
         sim = world.get_city(cid)
-        pop_start_by_city[cid] = sum(sim.populations.values())
+        c_pops = {cls.value: cnt for cls, cnt in sim.populations.items()}
+        c_pop = sum(c_pops.values())
+        pop_start_by_city[cid] = c_pop
         beds_start_by_city[cid] = sim.total_beds
+        for cls_k, cnt in c_pops.items():
+            init_pops_by_class[cls_k] = init_pops_by_class.get(cls_k, 0) + cnt
+        c_active_ws = sum(1 for ws in sim.workshops if not ws.is_mothballed)
+        c_mothballed_ws = sum(1 for ws in sim.workshops if ws.is_mothballed)
+        init_active_ws_total += c_active_ws
+        init_mothballed_ws_total += c_mothballed_ws
+        c_wallet_raw = ledger.balance_of(built.city_accounts[cid]).raw
+        init_city_wallets_raw += c_wallet_raw
+        init_city_snapshots.append(
+            {
+                "city_id": cid,
+                "name_zh_tw": city_data_map[cid].name_zh_tw,
+                "pop": c_pop,
+                "pops_by_class": c_pops,
+                "total_beds": sim.total_beds,
+                "active_workshops_count": c_active_ws,
+                "mothballed_workshops_count": c_mothballed_ws,
+                "city_wallet_whole": round(c_wallet_raw / m_scale, MONEY_ROUND_DIGITS),
+            }
+        )
+
+    init_fleets = world.fleet_registry.list_fleets()
+    init_total_ships = sum(len(fl.ships) for fl in init_fleets)
+    init_total_cap = sum(
+        (fl.total_cargo_capacity for fl in init_fleets), Fraction(0, 1)
+    )
+    init_cash_vals = list(initial_cash_raw_by_trader.values())
+    initial_snapshot: dict[str, Any] = {
+        "day": 0,
+        "years": 0.0,
+        "total_pop": sum(pop_start_by_city.values()),
+        "pops_by_class": init_pops_by_class,
+        "total_beds": sum(beds_start_by_city.values()),
+        "active_workshops_count": init_active_ws_total,
+        "mothballed_workshops_count": init_mothballed_ws_total,
+        "total_city_wallets_whole": round(
+            init_city_wallets_raw / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "trader_count": len(bundle.world_map.traders),
+        "total_fleets": len(init_fleets),
+        "total_ships": init_total_ships,
+        "total_cargo_capacity_space": round(
+            float(init_total_cap), QTY_ROUND_DIGITS
+        ),
+        "total_standard_crew": initial_total_crew,
+        "total_trader_cash_whole": round(
+            sum(init_cash_vals) / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "weakest_trader_cash_whole": (
+            round(min(init_cash_vals) / m_scale, MONEY_ROUND_DIGITS)
+            if init_cash_vals
+            else 0.0
+        ),
+        "cities": init_city_snapshots,
+    }
 
     fleet_ship_type: dict[str, str] = {}
     sailing_ticks_by_fleet: dict[str, int] = {}
@@ -530,6 +592,10 @@ def run_long_horizon_seed(
         sum_sl_reloc = 0
         sum_sl_local_qty_raw = 0
         sum_sl_reloc_qty_raw = 0
+        sum_liner_sl_local = 0
+        sum_roamer_sl_local = 0
+        sum_liner_sl_local_qty_raw = 0
+        sum_roamer_sl_local_qty_raw = 0
         sum_tot_dep = 0
         sum_crowded_dep = 0
         max_other_dest_all = 0
@@ -633,6 +699,10 @@ def run_long_horizon_seed(
             tr_sl_reloc = 0
             tr_sl_local_qty_raw = 0
             tr_sl_reloc_qty_raw = 0
+            tr_liner_sl_local = 0
+            tr_roamer_sl_local = 0
+            tr_liner_sl_local_qty_raw = 0
+            tr_roamer_sl_local_qty_raw = 0
             tr_bo_deliv = 0
             tr_bo_qty_raw = 0
             tr_home_arr = 0
@@ -649,6 +719,8 @@ def run_long_horizon_seed(
             tr_sum_trd_space = Fraction(0, 1)
             tr_goods_bought_space = Fraction(0, 1)
             tr_rice_bought_raw = 0
+            tr_liner_trade = 0
+            tr_roamer_trade = 0
 
             for tr_fl in tr.fleets:
                 fid = tr_fl.fleet_id
@@ -693,6 +765,10 @@ def run_long_horizon_seed(
                 tr_sl_reloc += snap.stop_loss_relocation_dispatches
                 tr_sl_local_qty_raw += snap.stop_loss_local_sold_qty_raw
                 tr_sl_reloc_qty_raw += snap.stop_loss_relocation_qty_raw
+                tr_liner_sl_local += snap.liner_stop_loss_local_liquidations
+                tr_roamer_sl_local += snap.roamer_stop_loss_local_liquidations
+                tr_liner_sl_local_qty_raw += snap.liner_stop_loss_local_sold_qty_raw
+                tr_roamer_sl_local_qty_raw += snap.roamer_stop_loss_local_sold_qty_raw
                 tr_bo_deliv += snap.buy_order_deliveries
                 tr_bo_qty_raw += snap.buy_order_delivered_qty_raw
                 tr_home_arr += snap.home_arrivals
@@ -711,6 +787,8 @@ def run_long_horizon_seed(
                 tr_sum_trd_space += snap.sum_trade_cargo_space
                 tr_goods_bought_space += snap.goods_bought_space
                 tr_rice_bought_raw += rice_raw
+                tr_liner_trade += snap.liner_trade_dispatches
+                tr_roamer_trade += snap.roamer_trade_dispatches
 
                 sum_buy_order_deliveries += snap.buy_order_deliveries
                 sum_buy_order_qty_raw += snap.buy_order_delivered_qty_raw
@@ -722,6 +800,10 @@ def run_long_horizon_seed(
                 sum_sl_reloc += snap.stop_loss_relocation_dispatches
                 sum_sl_local_qty_raw += snap.stop_loss_local_sold_qty_raw
                 sum_sl_reloc_qty_raw += snap.stop_loss_relocation_qty_raw
+                sum_liner_sl_local += snap.liner_stop_loss_local_liquidations
+                sum_roamer_sl_local += snap.roamer_stop_loss_local_liquidations
+                sum_liner_sl_local_qty_raw += snap.liner_stop_loss_local_sold_qty_raw
+                sum_roamer_sl_local_qty_raw += snap.roamer_stop_loss_local_sold_qty_raw
                 sum_tot_dep += snap.total_departures
                 sum_crowded_dep += snap.departures_with_3plus_en_route
                 max_other_dest_all = max(
@@ -846,6 +928,14 @@ def run_long_horizon_seed(
                     "stop_loss_relocation_qty": round(
                         tr_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
                     ),
+                    "liner_stop_loss_local_liquidations": tr_liner_sl_local,
+                    "roamer_stop_loss_local_liquidations": tr_roamer_sl_local,
+                    "liner_stop_loss_local_sold_qty": round(
+                        tr_liner_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
+                    "roamer_stop_loss_local_sold_qty": round(
+                        tr_roamer_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                    ),
                     "buy_order_deliveries": tr_bo_deliv,
                     "buy_order_delivered_qty": round(
                         tr_bo_qty_raw / q_scale, QTY_ROUND_DIGITS
@@ -868,6 +958,9 @@ def run_long_horizon_seed(
                     "sailing_days": round(tr_s_ticks / tpd_float, PCT_ROUND_DIGITS),
                     "port_stay_days": round(tr_p_ticks / tpd_float, PCT_ROUND_DIGITS),
                     "idle_days": round(tr_i_ticks / tpd_float, PCT_ROUND_DIGITS),
+                    "archetype": tr.archetype.value,
+                    "liner_trade_dispatches": tr_liner_trade,
+                    "roamer_trade_dispatches": tr_roamer_trade,
                 }
             )
 
@@ -931,6 +1024,14 @@ def run_long_horizon_seed(
             "stop_loss_relocation_qty": round(
                 sum_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
             ),
+            "liner_stop_loss_local_liquidations": sum_liner_sl_local,
+            "roamer_stop_loss_local_liquidations": sum_roamer_sl_local,
+            "liner_stop_loss_local_sold_qty": round(
+                sum_liner_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+            ),
+            "roamer_stop_loss_local_sold_qty": round(
+                sum_roamer_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+            ),
             "total_departures": sum_tot_dep,
             "departures_3plus_en_route": sum_crowded_dep,
             "clustering_3plus_pct": crowd_pct,
@@ -941,6 +1042,54 @@ def run_long_horizon_seed(
             "top_k_dispersed_dispatches": sum_top_k_dispersed,
             "preventive_restock_dispatches": sum_preventive_restock,
         }
+
+        archetype_groups: dict[str, list[dict[str, Any]]] = {}
+        for rec in trader_records:
+            arch_key = str(rec["archetype"])
+            archetype_groups.setdefault(arch_key, []).append(rec)
+        archetype_summaries: dict[str, dict[str, Any]] = {}
+        for arch_key, recs_in_arch in sorted(archetype_groups.items()):
+            cnt_arch = len(recs_in_arch)
+            tot_net_arch = sum(float(r["net_profit_whole"]) for r in recs_in_arch)
+            weakest_arch = min(
+                float(r["final_balance_whole"]) for r in recs_in_arch
+            )
+            archetype_summaries[arch_key] = {
+                "count": cnt_arch,
+                "ship_count": sum(int(r["ship_count"]) for r in recs_in_arch),
+                "ships_added": sum(int(r["ships_added"]) for r in recs_in_arch),
+                "ship_purchase_spend_whole": round(
+                    sum(float(r["ship_purchase_spend_whole"]) for r in recs_in_arch),
+                    MONEY_ROUND_DIGITS,
+                ),
+                "total_net_profit_whole": round(tot_net_arch, MONEY_ROUND_DIGITS),
+                "avg_net_profit_whole": round(
+                    tot_net_arch / float(cnt_arch), MONEY_ROUND_DIGITS
+                ),
+                "weakest_final_balance_whole": round(
+                    weakest_arch, MONEY_ROUND_DIGITS
+                ),
+                "liner_trade_dispatches": sum(
+                    int(r["liner_trade_dispatches"]) for r in recs_in_arch
+                ),
+                "roamer_trade_dispatches": sum(
+                    int(r["roamer_trade_dispatches"]) for r in recs_in_arch
+                ),
+                "liner_stop_loss_local_liquidations": sum(
+                    int(r["liner_stop_loss_local_liquidations"]) for r in recs_in_arch
+                ),
+                "roamer_stop_loss_local_liquidations": sum(
+                    int(r["roamer_stop_loss_local_liquidations"]) for r in recs_in_arch
+                ),
+                "liner_stop_loss_local_sold_qty": round(
+                    sum(float(r["liner_stop_loss_local_sold_qty"]) for r in recs_in_arch),
+                    QTY_ROUND_DIGITS,
+                ),
+                "roamer_stop_loss_local_sold_qty": round(
+                    sum(float(r["roamer_stop_loss_local_sold_qty"]) for r in recs_in_arch),
+                    QTY_ROUND_DIGITS,
+                ),
+            }
 
         # D1 與工地／收購單指標彙總
         d1_tel = built.city_expansion_engine.telemetry_snapshot()
@@ -1647,6 +1796,14 @@ def run_long_horizon_seed(
                 "stop_loss_local_sold_qty": round(
                     sum_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
                 ),
+                "liner_stop_loss_local_liquidations": sum_liner_sl_local,
+                "liner_stop_loss_local_sold_qty": round(
+                    sum_liner_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
+                "roamer_stop_loss_local_liquidations": sum_roamer_sl_local,
+                "roamer_stop_loss_local_sold_qty": round(
+                    sum_roamer_sl_local_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
                 "stop_loss_relocation_dispatches": sum_sl_reloc,
                 "stop_loss_relocation_qty": round(
                     sum_sl_reloc_qty_raw / q_scale, QTY_ROUND_DIGITS
@@ -1657,6 +1814,8 @@ def run_long_horizon_seed(
                         "home_port_id": r["home_port_id"],
                         "local_liquidations": r["stop_loss_local_liquidations"],
                         "local_sold_qty": r["stop_loss_local_sold_qty"],
+                        "liner_local_liquidations": r["liner_stop_loss_local_liquidations"],
+                        "roamer_local_liquidations": r["roamer_stop_loss_local_liquidations"],
                         "relocations": r["stop_loss_relocation_dispatches"],
                         "relocation_qty": r["stop_loss_relocation_qty"],
                     }
@@ -1818,6 +1977,7 @@ def run_long_horizon_seed(
                 "goods": good_snapshots,
                 "traders": {
                     "summary": traders_summary,
+                    "archetype_summaries": archetype_summaries,
                     "records": trader_records,
                 },
                 "shipping_capacity": shipping_capacity,
@@ -1913,6 +2073,7 @@ def run_long_horizon_seed(
             float(initial_cash_override) if initial_cash_override is not None else None
         ),
         "city_phases": built.city_expansion_engine.city_phases(),
+        "initial_snapshot": initial_snapshot,
         "milestone_days": list(resolved_milestones),
         "milestones": milestone_snapshots,
         "elapsed_seconds": round(total_elapsed, TIME_ROUND_DIGITS),
@@ -2164,7 +2325,9 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                     f"母港預防補糧 `{ht.get('preventive_restock_dispatches', 0):,}` 趟"
                 ),
                 (
-                    f"- **7A 斬倉行為拆解**：現地清倉 `{slb.get('stop_loss_local_liquidations', 0):,}` 次（貨量 `{float(slb.get('stop_loss_local_sold_qty', 0.0)):,.1f}`），"
+                    f"- **7A 斬倉行為拆解**：現地清倉 `{slb.get('stop_loss_local_liquidations', 0):,}` 次（貨量 `{float(slb.get('stop_loss_local_sold_qty', 0.0)):,.1f}`；"
+                    f"班輪 `{slb.get('liner_stop_loss_local_liquidations', 0):,}` 次／`{float(slb.get('liner_stop_loss_local_sold_qty', 0.0)):,.1f}` 單位、"
+                    f"機動 `{slb.get('roamer_stop_loss_local_liquidations', 0):,}` 次／`{float(slb.get('roamer_stop_loss_local_sold_qty', 0.0)):,.1f}` 單位），"
                     f"**跳港斬倉 `{slb.get('stop_loss_relocation_dispatches', 0):,}` 次（貨量 `{float(slb.get('stop_loss_relocation_qty', 0.0)):,.1f}`）**"
                 ),
                 (

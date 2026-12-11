@@ -242,6 +242,12 @@ class Ledger:
             raise KeyError(f"Unregistered account: {account_id}")
         return self._balances[account_id]
 
+    def initial_balance_of(self, account_id: AccountId) -> Money:
+        """查詢該帳戶註冊時之開局初始餘額（供保留盈餘擴編護欄檢核）。"""
+        if account_id not in self._initial_balances:
+            raise KeyError(f"Unregistered account: {account_id}")
+        return self._initial_balances[account_id]
+
     def min_balance_of(self, account_id: AccountId) -> Money:
         """查詢該帳戶自註冊以來（原子批次結清後）曾經達到的最低谷餘額。"""
         if account_id not in self._min_balances:

@@ -113,6 +113,14 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     # 5. L4A v11 新增診斷與效能探針欄位驗證
     assert rep.ms_per_day > 0
+    assert rep.ships_added >= 0
+    assert (
+        rep.liner_stop_loss_local_liquidations + rep.roamer_stop_loss_local_liquidations
+        == rep.stop_loss_local_liquidations
+    )
+    assert round(
+        rep.liner_stop_loss_local_sold_qty + rep.roamer_stop_loss_local_sold_qty, 2
+    ) >= 0.0
     assert "day_trader_advisor_plan" in rep.phase_timings_seconds
     assert "day_trader_advisor_plan" in rep.phase_timings_ms_per_day
     assert len(rep.city_summaries) == 16
@@ -126,6 +134,17 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     diag_dict = json.loads(payload)
     scorecard = extract_scorecard(diag_json=diag_dict)
+    row_by_id = {r.metric_id: r for r in scorecard.rows}
+    assert row_by_id["ships_added_total"].current_value == rep.ships_added
+    assert (
+        row_by_id["stop_loss_local_liner_count"].current_value
+        == rep.liner_stop_loss_local_liquidations
+    )
+    assert (
+        row_by_id["stop_loss_local_roamer_count"].current_value
+        == rep.roamer_stop_loss_local_liquidations
+    )
+    assert all("ships_added" in ar for ar in scorecard.archetype_rows)
     card_md = format_scorecard_markdown(scorecard, has_compare=False)
     assert "day_trader_advisor_plan" in card_md
     for verdict in ("PASS", "WARN", "FAIL"):
@@ -147,4 +166,280 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     assert "N/A" in cmp_md
     for verdict in ("PASS", "WARN", "FAIL"):
         assert verdict not in cmp_md
+
+
+def test_scorecard_day0_vs_year1_and_runtime_breakdown_from_baseline_and_diag() -> None:
+    from scripts.acceptance_scorecard import extract_scorecard, format_scorecard_markdown
+
+    verdicts = ("PASS", "WARN", "FAIL")
+    sim_days = 360
+    start_pop = 1847
+    end_pop = 12297
+    start_cash_each = 22000.0
+    end_cash_each = 80000.0
+    net_each = end_cash_each - start_cash_each
+    baseline_json = {
+        "days": sim_days,
+        "total_fleets": 66,
+        "funded_subrun": {
+            "days": sim_days,
+            "initial_total_crew": 924,
+            "final_total_crew": 924,
+            "max_money_imbalance_raw": 0,
+            "full_replay_money_imbalance_raw": 0,
+            "max_goods_imbalance_raw": 0,
+            "crew_mismatch_count": 0,
+            "zombie_fleet_count": 0,
+            "max_trader_pnl_diff_raw": 0,
+            "fleet_time_mismatch_count": 0,
+            "min_trader_final_whole": end_cash_each,
+            "same_good_clustering_3plus_pct": 62.2,
+            "stop_loss_local_sold_qty": 87895.1,
+            "ms_per_tick": 22.341,
+            "ms_per_day": 536.18,
+            "elapsed_seconds": 193.024,
+            "peak_memory_mb": 220.25,
+            "telemetry": {"stop_loss_local_liquidations": 8523, "ships_added": 0},
+            "ship_type_load_summaries": [
+                {"ship_type_id": "small_junk", "fleet_count": 66, "cargo_capacity": 120.0}
+            ],
+            "city_reports": [
+                {
+                    "city_id": "brunei",
+                    "name_zh_tw": "汶萊",
+                    "pop_start": start_pop,
+                    "pop_end": end_pop,
+                    "pops_start_by_class": {"poor": 1491, "middle": 202, "elite": 46, "rich": 108},
+                    "pops_end_by_class": {"poor": 8642, "middle": 2617, "elite": 734, "rich": 304},
+                    "total_beds": 14610,
+                    "rice_shortage_days": 100,
+                    "salt_shortage_days": 14,
+                    "active_workshops": 401,
+                    "mothballed_workshops": 1,
+                    "built_housing_count": 282,
+                    "built_workshop_count": 316,
+                }
+            ],
+            "trader_records": [
+                {
+                    "trader_id": "trader_a",
+                    "initial_cash_whole": start_cash_each,
+                    "final_balance_whole": end_cash_each,
+                    "net_profit_whole": net_each,
+                }
+            ],
+            "phase_timings_seconds": {
+                "day_trader_advisor_plan": 9.721,
+                "tick_trader_route_eval_buy": 95.108,
+                "tick_trader_intel_fetch": 25.960,
+            },
+            "phase_timings_ms_per_day": {
+                "day_trader_advisor_plan": 27.004,
+                "tick_trader_route_eval_buy": 264.190,
+                "tick_trader_intel_fetch": 72.111,
+            },
+        },
+    }
+    diag_json = {
+        "days": sim_days,
+        "elapsed_seconds": 320.628,
+        "ms_per_tick": 37.11,
+        "peak_memory_mb": 354.9,
+    }
+
+    card = extract_scorecard(baseline_json=baseline_json, diag_json=diag_json)
+    assert card.timeline_columns == ("開局 (第 0 天)", "第 1 年 (360天)")
+    pop_row = next(r for r in card.timeline_rows if r["metric_id"] == "total_pop")
+    assert pop_row["values"] == [start_pop, end_pop]
+    assert card.runtime_phase_rows[0]["phase"] == "tick_trader_route_eval_buy"
+    assert card.runtime_phase_rows[0]["rank"] == 1
+    assert card.runtime_phase_rows[-1]["cumulative_pct"] == 100.0
+
+    md = format_scorecard_markdown(card, has_compare=False)
+    assert "遊戲開局（第 0 天）vs 各年期演變總覽" in md
+    assert "整體遊戲運行時間分佈（CPU 耗時熱點排序）" in md
+    assert "汶萊 (brunei)" in md
+    for verdict in verdicts:
+        assert verdict not in md
+
+
+def test_scorecard_multi_year_long_horizon_day0_1_3_5_and_interval_cpu() -> None:
+    from scripts.acceptance_scorecard import extract_scorecard, format_scorecard_markdown
+
+    verdicts = ("PASS", "WARN", "FAIL")
+    total_days = 1800
+    d1_day = 360
+    d3_day = 1080
+    d5_day = 1800
+    init_pop = 1847
+    init_ships = 66
+
+    def _mk_milestone(day_v: int, int_days: int, pop_v: int, ships_v: int, eval_s: float) -> dict[str, object]:
+        return {
+            "day": day_v,
+            "interval_days": int_days,
+            "ms_per_tick": 30.0,
+            "interval_ms_per_day": 700.0,
+            "peak_memory_mb": 250.0,
+            "phase_timings_interval_seconds": {
+                "tick_trader_route_eval_buy": eval_s,
+                "day_trader_advisor_plan": 10.0,
+            },
+            "red_lines": {
+                "max_daily_money_imbalance_raw": 0,
+                "full_replay_money_imbalance_raw": 0,
+                "max_daily_goods_imbalance_raw": 0,
+                "crew_mismatch_count": 0,
+                "zombie_fleets_count": 0,
+                "max_trader_pnl_diff_raw": 0,
+                "fleet_time_mismatch_count": 0,
+                "current_total_crew": 924 + (ships_v - init_ships) * 12,
+            },
+            "d1_telemetry": {"housing_completed_total": day_v, "workshop_completed_total": day_v},
+            "shipping_capacity": {
+                "current_total_ships": ships_v,
+                "ships_added_total": ships_v - init_ships,
+                "total_cargo_capacity_space": 9760.0 + (ships_v - init_ships) * 120.0,
+            },
+            "cities": [
+                {
+                    "city_id": "brunei",
+                    "name_zh_tw": "汶萊",
+                    "pop_start": init_pop,
+                    "pop_now": pop_v,
+                    "pops_by_class": {"poor": pop_v - 100, "middle": 80, "elite": 15, "rich": 5},
+                    "total_beds_start": 3330,
+                    "total_beds": pop_v + 500,
+                    "active_workshops_count": 100 + day_v // 10,
+                    "mothballed_workshops_count": 0,
+                    "housing_completed": day_v,
+                    "workshops_completed": day_v,
+                    "rice_shortage_days": 5,
+                    "salt_shortage_days": 0,
+                }
+            ],
+            "l4a_telemetry": {
+                "herding_and_tools": {"same_good_clustering_3plus_pct": 55.0},
+                "stop_loss_breakdown": {
+                    "stop_loss_local_liquidations": 1000,
+                    "stop_loss_local_sold_qty": 12000.0,
+                },
+            },
+            "traders": {
+                "summary": {
+                    "total_net_profit_whole": float(day_v * 100),
+                    "profitable_count": 22,
+                    "same_good_clustering_3plus_pct": 55.0,
+                },
+                "archetype_summaries": {
+                    "regional_staple": {
+                        "count": 10,
+                        "total_net_profit_whole": 1000.0,
+                        "avg_net_profit_whole": 100.0,
+                        "weakest_final_balance_whole": 25000.0,
+                        "liner_trade_dispatches": 100,
+                        "roamer_trade_dispatches": 50,
+                    }
+                },
+                "records": [
+                    {
+                        "trader_id": "trader_1",
+                        "initial_cash_whole": 22000.0,
+                        "final_balance_whole": 22000.0 + float(day_v * 100),
+                        "net_profit_whole": float(day_v * 100),
+                    }
+                ],
+            },
+        }
+
+    lh_payload = {
+        "days": total_days,
+        "total_fleets": 66,
+        "total_cargo_capacity_space": 9760.0,
+        "total_standard_crew": 924,
+        "elapsed_seconds": 600.0,
+        "ms_per_tick": 13.889,
+        "ms_per_day": 333.33,
+        "peak_memory_mb": 250.0,
+        "phase_timings_seconds": {
+            "tick_trader_route_eval_buy": 450.0,
+            "day_trader_advisor_plan": 30.0,
+        },
+        "initial_snapshot": {
+            "day": 0,
+            "total_pop": init_pop,
+            "pops_by_class": {"poor": 1491, "middle": 202, "elite": 46, "rich": 108},
+            "total_beds": 3330,
+            "active_workshops_count": 76,
+            "mothballed_workshops_count": 0,
+            "total_ships": init_ships,
+            "total_cargo_capacity_space": 9760.0,
+            "total_standard_crew": 924,
+            "total_trader_cash_whole": 484000.0,
+            "weakest_trader_cash_whole": 22000.0,
+            "cities": [{"city_id": "brunei", "name_zh_tw": "汶萊", "pop": 88}],
+        },
+        "milestones": [
+            _mk_milestone(d1_day, d1_day, 12000, 80, 100.0),
+            _mk_milestone(d3_day, d3_day - d1_day, 20000, 95, 170.0),
+            _mk_milestone(d5_day, d5_day - d3_day, 25000, 110, 180.0),
+        ],
+    }
+
+    card = extract_scorecard(long_horizon_json=lh_payload)
+    assert card.timeline_columns == (
+        "開局 (第 0 天)",
+        "第 1 年 (360天)",
+        "第 3 年 (1080天)",
+        "第 5 年 (1800天)",
+    )
+    assert card.runtime_interval_columns == (
+        "第 1 年 (1–360天)",
+        "第 2–3 年 (361–1080天)",
+        "第 4–5 年 (1081–1800天)",
+    )
+    pop_row = next(r for r in card.timeline_rows if r["metric_id"] == "total_pop")
+    assert pop_row["values"] == [init_pop, 12000, 20000, 25000]
+    md = format_scorecard_markdown(card, has_compare=False)
+    assert "第 3 年 (1080天)" in md
+    assert "第 5 年 (1800天)" in md
+    assert "第 2–3 年 (361–1080天)" in md
+    for verdict in verdicts:
+        assert verdict not in md
+
+    # 相容缺少 initial_snapshot 的舊版多年期 JSON
+    legacy_lh = dict(lh_payload)
+    legacy_lh.pop("initial_snapshot", None)
+    legacy_card = extract_scorecard(long_horizon_json=legacy_lh)
+    legacy_pop = next(r for r in legacy_card.timeline_rows if r["metric_id"] == "total_pop")
+    assert legacy_pop["values"] == [init_pop, 12000, 20000, 25000]
+
+
+def test_long_horizon_seed_records_initial_snapshot_and_archetype_summaries() -> None:
+    from scripts.acceptance_scorecard import extract_scorecard
+    from scripts.run_l3b_long_horizon import run_long_horizon_seed
+
+    short_days = 2
+    seed_val = 42
+    expected_init_pop = 1847
+    expected_init_ships = 66
+    expected_archetype_count = 3
+    report = run_long_horizon_seed(
+        data_dir=DATA_DIR,
+        days=short_days,
+        milestones=(1, short_days),
+        seed=seed_val,
+    )
+    init_snap = report["initial_snapshot"]
+    assert init_snap["day"] == 0
+    assert init_snap["total_pop"] == expected_init_pop
+    assert init_snap["total_ships"] == expected_init_ships
+    arch_sums = report["milestones"][-1]["traders"]["archetype_summaries"]
+    assert len(arch_sums) == expected_archetype_count
+    assert "regional_staple" in arch_sums
+
+    card = extract_scorecard(long_horizon_json=report)
+    assert card.timeline_columns == ("開局 (第 0 天)", "第 1 天", "第 2 天")
+    assert len(card.runtime_phase_rows) > 0
+
 

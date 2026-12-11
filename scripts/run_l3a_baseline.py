@@ -179,6 +179,11 @@ class TraderHealthRecord:
     archetype: str = "trunk_merchant"
     liner_trade_dispatches: int = 0
     roamer_trade_dispatches: int = 0
+    ships_added: int = 0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty: float = 0.0
+    roamer_stop_loss_local_sold_qty: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -242,6 +247,10 @@ class L3ASubRunReport:
     broker_focus_ports_age: dict[str, tuple[float, float]] = field(default_factory=dict)
     stop_loss_local_sold_qty: float = 0.0
     stop_loss_relocation_qty: float = 0.0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty: float = 0.0
+    roamer_stop_loss_local_sold_qty: float = 0.0
     expected_trade_profit_whole: float = 0.0
     ms_per_day: float = 0.0
     phase_timings_seconds: dict[str, float] = field(default_factory=dict)
@@ -674,6 +683,11 @@ def _run_subrun(
         tr_chained_empty = 0
         tr_sl_local = 0
         tr_sl_reloc = 0
+        tr_liner_sl_local = 0
+        tr_roamer_sl_local = 0
+        tr_liner_sl_qty_raw = 0
+        tr_roamer_sl_qty_raw = 0
+        tr_ships_added = 0
         tr_home_arr = 0
         tr_crowded_dep = 0
         tr_max_other = 0
@@ -709,6 +723,11 @@ def _run_subrun(
             tr_chained_empty += snap.chained_empty_repositions
             tr_sl_local += snap.stop_loss_local_liquidations
             tr_sl_reloc += snap.stop_loss_relocation_dispatches
+            tr_liner_sl_local += snap.liner_stop_loss_local_liquidations
+            tr_roamer_sl_local += snap.roamer_stop_loss_local_liquidations
+            tr_liner_sl_qty_raw += snap.liner_stop_loss_local_sold_qty_raw
+            tr_roamer_sl_qty_raw += snap.roamer_stop_loss_local_sold_qty_raw
+            tr_ships_added += snap.ships_added
             tr_home_arr += snap.home_arrivals
             tr_crowded_dep += snap.departures_with_3plus_en_route
             tr_max_other = max(tr_max_other, snap.max_other_fleets_same_dest)
@@ -787,6 +806,15 @@ def _run_subrun(
                 archetype=built.trader_ai.archetype_of(tid).value,
                 liner_trade_dispatches=tr_liner_trade_dep,
                 roamer_trade_dispatches=tr_roamer_trade_dep,
+                ships_added=tr_ships_added,
+                liner_stop_loss_local_liquidations=tr_liner_sl_local,
+                roamer_stop_loss_local_liquidations=tr_roamer_sl_local,
+                liner_stop_loss_local_sold_qty=round(
+                    tr_liner_sl_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
+                roamer_stop_loss_local_sold_qty=round(
+                    tr_roamer_sl_qty_raw / q_scale, QTY_ROUND_DIGITS
+                ),
             )
         )
 
@@ -984,11 +1012,24 @@ def _run_subrun(
         cnt_a = len(recs)
         archetype_summaries[arch_key] = {
             "count": cnt_a,
+            "ships_added": sum(r.ships_added for r in recs),
             "total_net_profit_whole": round(tot_np, MONEY_ROUND_DIGITS),
             "avg_net_profit_whole": round(tot_np / cnt_a, MONEY_ROUND_DIGITS),
             "weakest_final_balance_whole": min(r.final_balance_whole for r in recs),
             "liner_trade_dispatches": sum(r.liner_trade_dispatches for r in recs),
             "roamer_trade_dispatches": sum(r.roamer_trade_dispatches for r in recs),
+            "liner_stop_loss_local_liquidations": sum(
+                r.liner_stop_loss_local_liquidations for r in recs
+            ),
+            "roamer_stop_loss_local_liquidations": sum(
+                r.roamer_stop_loss_local_liquidations for r in recs
+            ),
+            "liner_stop_loss_local_sold_qty": round(
+                sum(r.liner_stop_loss_local_sold_qty for r in recs), QTY_ROUND_DIGITS
+            ),
+            "roamer_stop_loss_local_sold_qty": round(
+                sum(r.roamer_stop_loss_local_sold_qty for r in recs), QTY_ROUND_DIGITS
+            ),
         }
 
     findings = _summarize_findings(
@@ -1091,6 +1132,14 @@ def _run_subrun(
         ),
         stop_loss_relocation_qty=round(
             ai_telem.stop_loss_relocation_qty_raw / q_scale, QTY_ROUND_DIGITS
+        ),
+        liner_stop_loss_local_liquidations=ai_telem.liner_stop_loss_local_liquidations,
+        roamer_stop_loss_local_liquidations=ai_telem.roamer_stop_loss_local_liquidations,
+        liner_stop_loss_local_sold_qty=round(
+            ai_telem.liner_stop_loss_local_sold_qty_raw / q_scale, QTY_ROUND_DIGITS
+        ),
+        roamer_stop_loss_local_sold_qty=round(
+            ai_telem.roamer_stop_loss_local_sold_qty_raw / q_scale, QTY_ROUND_DIGITS
         ),
         expected_trade_profit_whole=round(
             ai_telem.expected_trade_profit_raw_total / m_scale, MONEY_ROUND_DIGITS
@@ -1336,13 +1385,13 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"- **水手編制閘口檢核**：開局 `{sub.initial_total_crew}` 人 → 期末 `{sub.final_total_crew}` 人（總差 `{sub.total_crew_delta}`、逐船不符數 `{sub.crew_mismatch_count}`）",
                 f"- **僵屍卡死船數**：`{sub.zombie_fleet_count}` 支",
                 f"- **散商最低谷／推薦起步本金／期末資金分布**：最低谷 `{sub.worst_trough_whole:,.2f}` 元 → 推薦本金 `>= {sub.recommended_startup_capital_whole:,}` 元；期末最低 `{sub.min_trader_final_whole:,.2f}` ／ 中位 `{sub.median_trader_final_whole:,.2f}` ／ 最高 `{sub.max_trader_final_whole:,.2f}` 元",
-                f"- **散商遙測**：評估 `{sub.telemetry.decision_evaluations}`、帶貨出航 `{sub.telemetry.trade_dispatches}`（含順路改載 `{tot_piggyback}`）、7B 空船 `{sub.telemetry.reposition_dispatches}`（連環空船 `{tot_chained_empty}`）、7A 就地斬倉 `{sub.telemetry.stop_loss_local_liquidations}`、7A 跨港斬倉 `{sub.telemetry.stop_loss_relocation_dispatches}`、快篩 `{sub.telemetry.quick_reject_skips}`、冷卻 `{sub.telemetry.idle_cooldown_skips}`",
+                f"- **散商遙測**：評估 `{sub.telemetry.decision_evaluations}`、帶貨出航 `{sub.telemetry.trade_dispatches}`（含順路改載 `{tot_piggyback}`）、7B 空船 `{sub.telemetry.reposition_dispatches}`（連環空船 `{tot_chained_empty}`）、7A 就地斬倉 `{sub.telemetry.stop_loss_local_liquidations}`、7A 跨港斬倉 `{sub.telemetry.stop_loss_relocation_dispatches}`、動態擴編 `+{sub.telemetry.ships_added}` 艘（花費 `{sub.telemetry.ship_purchase_spend_raw}` raw）、快篩 `{sub.telemetry.quick_reject_skips}`、冷卻 `{sub.telemetry.idle_cooldown_skips}`",
                 f"- **防扎堆遙測**：3+ 艘同往他港出航 `{total_crowded}/{total_dep}` 次（`{crowd_pct}%`），單次同港在途最高併發 `{max_other_dest}` 艘",
                 (
                     f"- **L4A 同貨扎堆／工具與斬倉明細**：同港同貨 3+ 出航 `{sub.departures_3plus_same_good_en_route}/{total_dep}` 次"
                     f"（`{sub.same_good_clustering_3plus_pct}%`，同貨最高 `{sub.max_other_fleets_same_dest_good}` 艘）；"
                     f"Top-K 分流 `{sub.telemetry.top_k_dispersed_dispatches}` 趟、母港預防補糧 `{sub.telemetry.preventive_restock_dispatches}` 趟；"
-                    f"斬倉貨量 `{sub.stop_loss_local_sold_qty:,.1f}`（現地）＋ `{sub.stop_loss_relocation_qty:,.1f}`（跳港）；"
+                    f"斬倉貨量 `{sub.stop_loss_local_sold_qty:,.1f}`（現地：班輪 `{sub.liner_stop_loss_local_liquidations}` 次／`{sub.liner_stop_loss_local_sold_qty:,.1f}` 單位、機動 `{sub.roamer_stop_loss_local_liquidations}` 次／`{sub.roamer_stop_loss_local_sold_qty:,.1f}` 單位）＋ `{sub.stop_loss_relocation_qty:,.1f}`（跳港）；"
                     f"預期交易毛利 `{sub.expected_trade_profit_whole:,.0f}` 元 vs 實際交易毛利（賣−買−稅）`{gross_trade_profit_whole:+,.0f}` 元"
                 ),
                 (
@@ -1571,12 +1620,13 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         )
 
         if sub.archetype_summaries:
-            lines.extend(["", "### 商號流派生態摘要", "", "| 流派 | 商人數 | 合計淨利(元) | 均淨利(元) | 最弱期末現金(元) | 班輪貿易/機動貿易 |", "|---|---:|---:|---:|---:|---|"])
+            lines.extend(["", "### 商號流派生態摘要", "", "| 流派 | 商人數 | 新增船數 | 合計淨利(元) | 均淨利(元) | 最弱期末現金(元) | 班輪貿易/機動貿易 | 班輪7A/機動7A(次) |", "|---|---:|---:|---:|---:|---:|---|---|"])
             for arch_k, a_info in sorted(sub.archetype_summaries.items()):
                 lines.append(
-                    f"| {arch_k} | {a_info['count']} | {a_info['total_net_profit_whole']:+,.1f} | "
+                    f"| {arch_k} | {a_info['count']} | {a_info.get('ships_added', 0)} | {a_info['total_net_profit_whole']:+,.1f} | "
                     f"{a_info['avg_net_profit_whole']:+,.1f} | {a_info['weakest_final_balance_whole']:,.1f} | "
-                    f"{a_info['liner_trade_dispatches']} / {a_info['roamer_trade_dispatches']} |"
+                    f"{a_info['liner_trade_dispatches']} / {a_info['roamer_trade_dispatches']} | "
+                    f"{a_info.get('liner_stop_loss_local_liquidations', 0)} / {a_info.get('roamer_stop_loss_local_liquidations', 0)} |"
                 )
 
         if sub.phase_timings_seconds:

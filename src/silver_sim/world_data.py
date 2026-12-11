@@ -351,6 +351,11 @@ class FleetExpansionRulesData:
     max_ships_per_fleet: int
     cash_reserve_after_purchase: Fraction
     ship_purchase_cost_by_type: Mapping[str, Fraction]
+    max_new_ships_per_trader_per_review: int = 1
+    min_trips_since_last_expansion: int = 1
+    working_capital_per_existing_ship: Fraction = Fraction(0)
+    require_retained_earnings_only: bool = False
+    require_positive_recent_operating_profit: bool = False
 
     def to_fleet_expansion_config(self) -> FleetExpansionConfig:
         return FleetExpansionConfig(
@@ -360,6 +365,11 @@ class FleetExpansionRulesData:
             max_ships_per_fleet=self.max_ships_per_fleet,
             cash_reserve_after_purchase=self.cash_reserve_after_purchase,
             ship_purchase_cost_by_type=dict(self.ship_purchase_cost_by_type),
+            max_new_ships_per_trader_per_review=self.max_new_ships_per_trader_per_review,
+            min_trips_since_last_expansion=self.min_trips_since_last_expansion,
+            working_capital_per_existing_ship=self.working_capital_per_existing_ship,
+            require_retained_earnings_only=self.require_retained_earnings_only,
+            require_positive_recent_operating_profit=self.require_positive_recent_operating_profit,
         )
 
 
@@ -1638,6 +1648,26 @@ def _parse_fleet_expansion_rules(
             field_name="trader_ai.fleet_expansion.cash_reserve_after_purchase",
         ),
         ship_purchase_cost_by_type=costs,
+        max_new_ships_per_trader_per_review=parse_strict_int(
+            raw_fe.get("max_new_ships_per_trader_per_review"),
+            field_name="trader_ai.fleet_expansion.max_new_ships_per_trader_per_review",
+        ),
+        min_trips_since_last_expansion=parse_strict_int(
+            raw_fe.get("min_trips_since_last_expansion"),
+            field_name="trader_ai.fleet_expansion.min_trips_since_last_expansion",
+        ),
+        working_capital_per_existing_ship=parse_exact_fraction(
+            raw_fe.get("working_capital_per_existing_ship"),
+            field_name="trader_ai.fleet_expansion.working_capital_per_existing_ship",
+        ),
+        require_retained_earnings_only=parse_strict_bool(
+            raw_fe.get("require_retained_earnings_only"),
+            field_name="trader_ai.fleet_expansion.require_retained_earnings_only",
+        ),
+        require_positive_recent_operating_profit=parse_strict_bool(
+            raw_fe.get("require_positive_recent_operating_profit"),
+            field_name="trader_ai.fleet_expansion.require_positive_recent_operating_profit",
+        ),
     )
 
 
@@ -2476,8 +2506,20 @@ def _validate_rules(
             )
         if fe.max_ships_per_fleet < 1:
             add_issue("rules.trader_fleet_expansion.max_ships_per_fleet 須 >= 1")
+        if fe.max_new_ships_per_trader_per_review < 1:
+            add_issue(
+                "rules.trader_fleet_expansion.max_new_ships_per_trader_per_review 須 >= 1"
+            )
+        if fe.min_trips_since_last_expansion < 1:
+            add_issue(
+                "rules.trader_fleet_expansion.min_trips_since_last_expansion 須 >= 1"
+            )
         if fe.cash_reserve_after_purchase < 0:
             add_issue("rules.trader_fleet_expansion.cash_reserve_after_purchase 須 >= 0")
+        if fe.working_capital_per_existing_ship < 0:
+            add_issue(
+                "rules.trader_fleet_expansion.working_capital_per_existing_ship 須 >= 0"
+            )
         for st_id, cost in fe.ship_purchase_cost_by_type.items():
             if st_id not in known_ship_ids:
                 add_issue(

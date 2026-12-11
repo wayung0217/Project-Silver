@@ -843,11 +843,16 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
     assert ce.initial_city_cash == Fraction(50000, 1)
     assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
     assert fe is not None
-    assert fe.enabled is False
-    assert fe.review_interval_days == 30
-    assert fe.min_recent_trade_load_ratio == Fraction(65, 100)
+    assert fe.enabled is True
+    assert fe.review_interval_days == 60
+    assert fe.min_recent_trade_load_ratio == Fraction(82, 100)
     assert fe.max_ships_per_fleet == 8
-    assert fe.cash_reserve_after_purchase == Fraction(15000, 1)
+    assert fe.max_new_ships_per_trader_per_review == 1
+    assert fe.min_trips_since_last_expansion == 6
+    assert fe.cash_reserve_after_purchase == Fraction(24000, 1)
+    assert fe.working_capital_per_existing_ship == Fraction(2500, 1)
+    assert fe.require_retained_earnings_only is True
+    assert fe.require_positive_recent_operating_profit is True
     assert dict(fe.ship_purchase_cost_by_type) == {
         "small_junk": Fraction(3500, 1),
         "medium_merchant": Fraction(12000, 1),
@@ -859,8 +864,25 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         105, 100
     )
     assert built.trader_ai_config.fleet_expansion is not None
-    assert built.trader_ai_config.fleet_expansion.enabled is False
+    assert built.trader_ai_config.fleet_expansion.enabled is True
+    assert built.trader_ai_config.fleet_expansion.review_interval_days == 60
+    assert built.trader_ai_config.fleet_expansion.min_recent_trade_load_ratio == Fraction(
+        82, 100
+    )
     assert built.trader_ai_config.fleet_expansion.max_ships_per_fleet == 8
+    assert built.trader_ai_config.fleet_expansion.max_new_ships_per_trader_per_review == 1
+    assert built.trader_ai_config.fleet_expansion.min_trips_since_last_expansion == 6
+    assert built.trader_ai_config.fleet_expansion.cash_reserve_after_purchase == Fraction(
+        24000, 1
+    )
+    assert built.trader_ai_config.fleet_expansion.working_capital_per_existing_ship == Fraction(
+        2500, 1
+    )
+    assert built.trader_ai_config.fleet_expansion.require_retained_earnings_only is True
+    assert (
+        built.trader_ai_config.fleet_expansion.require_positive_recent_operating_profit
+        is True
+    )
 
     # 負向檢驗 1：buy_order_market_premium_multiplier / initial_city_cash / city_wallet_safety_reserve < 0 須被攔截
     bad_ce = dataclasses.replace(ce, buy_order_market_premium_multiplier=Fraction(-1, 10))
@@ -889,7 +911,7 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         )
     )
 
-    # 負向檢驗 2：未知船型價目、非法滿載率、非法單隊船數上限與負預備金皆須攔截
+    # 負向檢驗 2：未知船型價目、非法滿載率、非法單隊船數上限、負預備金與四道護欄參數皆須攔截
     bad_fe_unknown = dataclasses.replace(
         fe,
         ship_purchase_cost_by_type={
@@ -929,6 +951,33 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         for msg in validate_world_data(
             dataclasses.replace(
                 bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_res)
+            )
+        )
+    )
+    bad_fe_cap = dataclasses.replace(fe, max_new_ships_per_trader_per_review=0)
+    assert any(
+        "max_new_ships_per_trader_per_review" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_cap)
+            )
+        )
+    )
+    bad_fe_trips = dataclasses.replace(fe, min_trips_since_last_expansion=0)
+    assert any(
+        "min_trips_since_last_expansion" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_trips)
+            )
+        )
+    )
+    bad_fe_wc = dataclasses.replace(fe, working_capital_per_existing_ship=Fraction(-1, 1))
+    assert any(
+        "working_capital_per_existing_ship" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(
+                bundle, rules=dataclasses.replace(rules, trader_fleet_expansion=bad_fe_wc)
             )
         )
     )
@@ -986,6 +1035,15 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
         assert mkey in meta, f"missing metadata for {mkey}"
         for req_field in ("purpose", "unit", "status", "source"):
             assert req_field in meta[mkey] and isinstance(meta[mkey][req_field], str)
+    for key in raw_rules["trader_ai"]["fleet_expansion"]:
+        mkey = f"trader_ai.fleet_expansion.{key}"
+        assert mkey in meta, f"missing metadata for {mkey}"
+        for req_field in ("purpose", "unit", "status", "source"):
+            assert (
+                req_field in meta[mkey]
+                and isinstance(meta[mkey][req_field], str)
+                and meta[mkey][req_field].strip() != ""
+            )
 
 
 def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -> None:

@@ -82,7 +82,7 @@ def _floor_fraction_to_int(val: Fraction) -> int:
 
 @dataclass(frozen=True)
 class FleetExpansionConfig:
-    """散商極簡動態原地加掛同型船參數（全數集中定義於 data/，零 magic number）。"""
+    """散商市場自適應原地加掛同型船與四道護欄參數（全數集中定義於 data/，零 magic number）。"""
 
     enabled: bool = False
     review_interval_days: int = 30
@@ -90,10 +90,23 @@ class FleetExpansionConfig:
     max_ships_per_fleet: int = 8
     cash_reserve_after_purchase: Fraction = Fraction(15000, 1)
     ship_purchase_cost_by_type: Mapping[str, Fraction] = field(default_factory=dict)
+    max_new_ships_per_trader_per_review: int = 1
+    min_trips_since_last_expansion: int = 1
+    working_capital_per_existing_ship: Fraction = Fraction(0)
+    require_retained_earnings_only: bool = False
+    require_positive_recent_operating_profit: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
             raise TypeError("FleetExpansionConfig.enabled must be bool")
+        if not isinstance(self.require_retained_earnings_only, bool):
+            raise TypeError(
+                "FleetExpansionConfig.require_retained_earnings_only must be bool"
+            )
+        if not isinstance(self.require_positive_recent_operating_profit, bool):
+            raise TypeError(
+                "FleetExpansionConfig.require_positive_recent_operating_profit must be bool"
+            )
         if self.review_interval_days < 1:
             raise ValueError(
                 f"review_interval_days must be >= 1, got {self.review_interval_days}"
@@ -107,10 +120,25 @@ class FleetExpansionConfig:
             raise ValueError(
                 f"max_ships_per_fleet must be >= 1, got {self.max_ships_per_fleet}"
             )
+        if self.max_new_ships_per_trader_per_review < 1:
+            raise ValueError(
+                "max_new_ships_per_trader_per_review must be >= 1, "
+                f"got {self.max_new_ships_per_trader_per_review}"
+            )
+        if self.min_trips_since_last_expansion < 1:
+            raise ValueError(
+                "min_trips_since_last_expansion must be >= 1, "
+                f"got {self.min_trips_since_last_expansion}"
+            )
         if self.cash_reserve_after_purchase < 0:
             raise ValueError(
                 "cash_reserve_after_purchase must be >= 0, "
                 f"got {self.cash_reserve_after_purchase}"
+            )
+        if self.working_capital_per_existing_ship < 0:
+            raise ValueError(
+                "working_capital_per_existing_ship must be >= 0, "
+                f"got {self.working_capital_per_existing_ship}"
             )
         copied: dict[str, Fraction] = {}
         for st_id, cost in self.ship_purchase_cost_by_type.items():
@@ -315,6 +343,10 @@ class TraderAITelemetry:
     advisor_reviews_run: int = 0
     burn_memory_records_logged: int = 0
     roamer_trade_dispatches: int = 0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty_raw: int = 0
+    roamer_stop_loss_local_sold_qty_raw: int = 0
 
 
 @dataclass(frozen=True)
@@ -357,6 +389,10 @@ class FleetAITelemetry:
     liner_empty_reposition_dispatches: int = 0
     liner_skip_stop_dispatches: int = 0
     liner_circuit_breaker_triggers: int = 0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty_raw: int = 0
+    roamer_stop_loss_local_sold_qty_raw: int = 0
 
 
 @dataclass
@@ -398,6 +434,10 @@ class _MutableFleetTelemetry:
     liner_empty_reposition_dispatches: int = 0
     liner_skip_stop_dispatches: int = 0
     liner_circuit_breaker_triggers: int = 0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty_raw: int = 0
+    roamer_stop_loss_local_sold_qty_raw: int = 0
 
     def to_frozen(self) -> FleetAITelemetry:
         return FleetAITelemetry(
@@ -441,6 +481,10 @@ class _MutableFleetTelemetry:
             liner_empty_reposition_dispatches=self.liner_empty_reposition_dispatches,
             liner_skip_stop_dispatches=self.liner_skip_stop_dispatches,
             liner_circuit_breaker_triggers=self.liner_circuit_breaker_triggers,
+            liner_stop_loss_local_liquidations=self.liner_stop_loss_local_liquidations,
+            roamer_stop_loss_local_liquidations=self.roamer_stop_loss_local_liquidations,
+            liner_stop_loss_local_sold_qty_raw=self.liner_stop_loss_local_sold_qty_raw,
+            roamer_stop_loss_local_sold_qty_raw=self.roamer_stop_loss_local_sold_qty_raw,
         )
 
 
@@ -3191,6 +3235,8 @@ class TrampTraderAI:
         self._pending_ship_expansion: set[str] = set()
         self._added_ship_seq: dict[str, int] = {}
         self._added_ship_crews: dict[str, int] = {}
+        self._last_review_operating_net_raw: dict[AccountId, int] = {}
+        self._exp_ledger_cursor: int = 0
 
         # L2 商會戰略顧問 ＋ 14 天自家踩坑私帳記憶 ＋ L1 班輪執行／熔斷狀態
         self._mandates: dict[str, FleetMandate] = {}
@@ -3230,6 +3276,10 @@ class TrampTraderAI:
         self._advisor_reviews_run = 0
         self._burn_memory_records_logged = 0
         self._roamer_trade_dispatches = 0
+        self._liner_stop_loss_local_liquidations = 0
+        self._roamer_stop_loss_local_liquidations = 0
+        self._liner_stop_loss_local_sold_qty_raw = 0
+        self._roamer_stop_loss_local_sold_qty_raw = 0
         self._phase_timings: dict[str, float] | None = None
 
     def set_phase_timings(self, timings: dict[str, float] | None) -> None:
@@ -3306,6 +3356,10 @@ class TrampTraderAI:
             advisor_reviews_run=self._advisor_reviews_run,
             burn_memory_records_logged=self._burn_memory_records_logged,
             roamer_trade_dispatches=self._roamer_trade_dispatches,
+            liner_stop_loss_local_liquidations=self._liner_stop_loss_local_liquidations,
+            roamer_stop_loss_local_liquidations=self._roamer_stop_loss_local_liquidations,
+            liner_stop_loss_local_sold_qty_raw=self._liner_stop_loss_local_sold_qty_raw,
+            roamer_stop_loss_local_sold_qty_raw=self._roamer_stop_loss_local_sold_qty_raw,
         )
 
     @staticmethod
@@ -4115,39 +4169,118 @@ class TrampTraderAI:
         self._get_fleet_stats(fleet).liner_circuit_breaker_triggers += 1
         return (True, None)
 
+    def _record_stop_loss_local_liquidation(
+        self,
+        *,
+        fleet: Fleet,
+        stats: _MutableFleetTelemetry,
+        sold_qty_raw: int,
+    ) -> None:
+        self._stop_loss_local_liquidations += 1
+        stats.stop_loss_local_liquidations += 1
+        self._stop_loss_local_sold_qty_raw += sold_qty_raw
+        stats.stop_loss_local_sold_qty_raw += sold_qty_raw
+        if self._active_liner_mandate(fleet.fleet_id) is not None:
+            self._liner_stop_loss_local_liquidations += 1
+            stats.liner_stop_loss_local_liquidations += 1
+            self._liner_stop_loss_local_sold_qty_raw += sold_qty_raw
+            stats.liner_stop_loss_local_sold_qty_raw += sold_qty_raw
+        elif self._advisor_enabled():
+            self._roamer_stop_loss_local_liquidations += 1
+            stats.roamer_stop_loss_local_liquidations += 1
+            self._roamer_stop_loss_local_sold_qty_raw += sold_qty_raw
+            stats.roamer_stop_loss_local_sold_qty_raw += sold_qty_raw
+
+    def _advance_recent_operating_net_by_trader(
+        self, world: MultiCityWorld
+    ) -> dict[AccountId, int]:
+        """計算自上次擴編檢視起各商會的實質營運淨利（raw 整數，排除買船資本支出）。"""
+        entries = world.ledger.entries
+        net_by_trader: dict[AccountId, int] = {}
+        for entry in entries[self._exp_ledger_cursor :]:
+            cat = entry.category
+            amt = entry.amount.raw
+            if cat is MoneyFlowCategory.MARKET_TRADE:
+                if entry.to_account.account_type is AccountType.TRADER:
+                    net_by_trader[entry.to_account] = (
+                        net_by_trader.get(entry.to_account, 0) + amt
+                    )
+                if entry.from_account.account_type is AccountType.TRADER:
+                    net_by_trader[entry.from_account] = (
+                        net_by_trader.get(entry.from_account, 0) - amt
+                    )
+            elif cat in (
+                MoneyFlowCategory.TRADE_TAX,
+                MoneyFlowCategory.CREW_WAGE,
+            ):
+                if entry.from_account.account_type is AccountType.TRADER:
+                    net_by_trader[entry.from_account] = (
+                        net_by_trader.get(entry.from_account, 0) - amt
+                    )
+        self._exp_ledger_cursor = len(entries)
+        return net_by_trader
+
     def review_fleet_expansions(
         self, world: MultiCityWorld, day_index: int
     ) -> int:
-        """定期檢視高滿載散商船隊，標記待擴編並為已在港船隊原地扣款加掛同型船。"""
+        """定期檢視高滿載散商船隊，依四道護欄擇優排入待擴編並為已在港船隊原地扣款加掛同型船。"""
         exp_cfg = self._config.fleet_expansion
         if exp_cfg is None or not exp_cfg.enabled:
             return 0
         if day_index < 1 or (day_index % exp_cfg.review_interval_days) != 0:
             return 0
 
-        added_now = 0
+        self._last_review_operating_net_raw = (
+            self._advance_recent_operating_net_by_trader(world)
+        )
+        self._pending_ship_expansion.clear()
+
+        candidates_by_owner: dict[AccountId, list[tuple[Fraction, int, Fleet]]] = {}
         for fl in sorted(
             world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id
         ):
             if fl.owner_account.account_type is not AccountType.TRADER:
                 continue
             fid = fl.fleet_id
+            if len(fl.ships) >= exp_cfg.max_ships_per_fleet:
+                self._exp_window_trade_dispatches.pop(fid, None)
+                self._exp_window_trade_load_sum.pop(fid, None)
+                continue
+            w_dep = self._exp_window_trade_dispatches.get(fid, 0)
+            if w_dep < exp_cfg.min_trips_since_last_expansion:
+                # 未達最低航次門檻者保留累計至下次檢視
+                continue
             w_dep = self._exp_window_trade_dispatches.pop(fid, 0)
             w_load = self._exp_window_trade_load_sum.pop(fid, Fraction(0))
-            if (
-                w_dep <= 0
-                or len(fl.ships) >= exp_cfg.max_ships_per_fleet
-            ):
+            if w_dep <= 0:
                 continue
             avg_load = w_load / Fraction(w_dep, 1)
             if avg_load < exp_cfg.min_recent_trade_load_ratio:
                 continue
-            self._pending_ship_expansion.add(fid)
-            if fl.status is FleetStatus.DOCKED:
-                if self._try_execute_pending_ship_expansion(
-                    world=world, fleet=fl, round_index=day_index
-                ):
-                    added_now += 1
+            candidates_by_owner.setdefault(fl.owner_account, []).append(
+                (avg_load, w_dep, fl)
+            )
+
+        added_now = 0
+        for owner_acct in sorted(candidates_by_owner.keys()):
+            if (
+                exp_cfg.require_positive_recent_operating_profit
+                and self._last_review_operating_net_raw.get(owner_acct, 0) <= 0
+            ):
+                continue
+            ranked = sorted(
+                candidates_by_owner[owner_acct],
+                key=lambda item: (-item[0], -item[1], item[2].fleet_id),
+            )
+            for _avg_load, _w_dep, fl in ranked[
+                : exp_cfg.max_new_ships_per_trader_per_review
+            ]:
+                self._pending_ship_expansion.add(fl.fleet_id)
+                if fl.status is FleetStatus.DOCKED:
+                    if self._try_execute_pending_ship_expansion(
+                        world=world, fleet=fl, round_index=day_index
+                    ):
+                        added_now += 1
         return added_now
 
     def _try_execute_pending_ship_expansion(
@@ -4157,7 +4290,7 @@ class TrampTraderAI:
         fleet: Fleet,
         round_index: int,
     ) -> bool:
-        """若停港船隊已排入擴編名單且業主現金扣船價後仍留足安全周轉金，即原地扣款加掛 1 艘同型船。"""
+        """若停港船隊已排入擴編名單且通過四道會計／產能護欄，即原地扣款加掛 1 艘同型船並重置統計視窗。"""
         fid = fleet.fleet_id
         if fid not in self._pending_ship_expansion:
             return False
@@ -4182,12 +4315,36 @@ class TrampTraderAI:
         cost_money = Money.from_fraction(
             cost_frac, money_scale, rounding=MoneyRounding.CITY_RECEIVES
         )
+        current_balance = world.ledger.balance_of(fleet.owner_account)
+        remaining_raw = current_balance.raw - cost_money.raw
+        if remaining_raw < 0:
+            return False
+
+        if exp_cfg.require_retained_earnings_only:
+            initial_balance = world.ledger.initial_balance_of(fleet.owner_account)
+            if remaining_raw < initial_balance.raw:
+                return False
+
+        if exp_cfg.require_positive_recent_operating_profit:
+            if self._last_review_operating_net_raw.get(fleet.owner_account, 0) <= 0:
+                return False
+
+        owner_total_ships = sum(
+            len(owner_fl.ships)
+            for owner_fl in world.fleet_registry.list_fleets()
+            if owner_fl.owner_account == fleet.owner_account
+        )
+        required_reserve_frac = (
+            exp_cfg.cash_reserve_after_purchase
+            + exp_cfg.working_capital_per_existing_ship
+            * Fraction(owner_total_ships, 1)
+        )
         reserve_money = Money.from_fraction(
-            exp_cfg.cash_reserve_after_purchase,
+            required_reserve_frac,
             money_scale,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
-        if world.ledger.balance_of(fleet.owner_account) < (cost_money + reserve_money):
+        if remaining_raw < reserve_money.raw:
             return False
 
         seq = self._added_ship_seq.get(fid, 0) + 1
@@ -4209,6 +4366,10 @@ class TrampTraderAI:
         self._added_ship_seq[fid] = seq
         crew_cnt = new_ship.effective_crew_count
         self._added_ship_crews[new_ship_id] = crew_cnt
+
+        # 成功加船後立即重置該隊擴編視窗統計，須在新船數規模下重跑至少 min_trips_since_last_expansion 趟
+        self._exp_window_trade_dispatches[fid] = 0
+        self._exp_window_trade_load_sum[fid] = Fraction(0)
 
         stats = self._get_fleet_stats(fleet)
         stats.ships_added += 1
@@ -6372,10 +6533,11 @@ class TrampTraderAI:
                     min_net_unit_price=Fraction(0),
                 )
                 if sold.raw > 0:
-                    self._stop_loss_local_liquidations += 1
-                    stats.stop_loss_local_liquidations += 1
-                    self._stop_loss_local_sold_qty_raw += sold.raw
-                    stats.stop_loss_local_sold_qty_raw += sold.raw
+                    self._record_stop_loss_local_liquidation(
+                        fleet=fleet,
+                        stats=stats,
+                        sold_qty_raw=sold.raw,
+                    )
 
         if not off_port_local_nets:
             return False
@@ -6431,10 +6593,11 @@ class TrampTraderAI:
                         min_net_unit_price=Fraction(0),
                     )
                     if sold.raw > 0:
-                        self._stop_loss_local_liquidations += 1
-                        stats.stop_loss_local_liquidations += 1
-                        self._stop_loss_local_sold_qty_raw += sold.raw
-                        stats.stop_loss_local_sold_qty_raw += sold.raw
+                        self._record_stop_loss_local_liquidation(
+                            fleet=fleet,
+                            stats=stats,
+                            sold_qty_raw=sold.raw,
+                        )
             return False
 
         reloc_qty_raw = sum(
@@ -6579,10 +6742,11 @@ class TrampTraderAI:
                             min_net_unit_price=Fraction(0),
                         )
                         if sold.raw > 0:
-                            self._stop_loss_local_liquidations += 1
-                            stats.stop_loss_local_liquidations += 1
-                            self._stop_loss_local_sold_qty_raw += sold.raw
-                            stats.stop_loss_local_sold_qty_raw += sold.raw
+                            self._record_stop_loss_local_liquidation(
+                                fleet=fleet,
+                                stats=stats,
+                                sold_qty_raw=sold.raw,
+                            )
                             local_intel_dirty = True
 
                 sold_qty_step1: dict[str, int] = {}

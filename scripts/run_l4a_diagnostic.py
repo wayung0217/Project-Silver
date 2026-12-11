@@ -455,6 +455,11 @@ class L4ADiagnosticReport:
     dataset1_by_mandate_role: list[ArrivalTimingGroupSummary] = field(default_factory=list)
     city_summaries: list[dict[str, Any]] = field(default_factory=list)
     trader_summary: dict[str, Any] = field(default_factory=dict)
+    ships_added: int = 0
+    liner_stop_loss_local_liquidations: int = 0
+    roamer_stop_loss_local_liquidations: int = 0
+    liner_stop_loss_local_sold_qty: float = 0.0
+    roamer_stop_loss_local_sold_qty: float = 0.0
 
 
 def _summarize_arrival_timing(
@@ -1776,11 +1781,30 @@ def run_l4a_diagnostic(
         net_whole_t = _money_whole(fin_raw_t - init_raw_t, m_scale)
         fin_whole_t = _money_whole(fin_raw_t, m_scale)
         arch_t = ai.archetype_of(tid).value
+        tr_ships_added = 0
+        tr_liner_sl = 0
+        tr_roamer_sl = 0
+        tr_liner_sl_qty_raw = 0
+        tr_roamer_sl_qty_raw = 0
+        for fl_m in tr.fleets:
+            fs = fleet_snaps.get(fl_m.fleet_id)
+            if fs is None:
+                continue
+            tr_ships_added += fs.ships_added
+            tr_liner_sl += fs.liner_stop_loss_local_liquidations
+            tr_roamer_sl += fs.roamer_stop_loss_local_liquidations
+            tr_liner_sl_qty_raw += fs.liner_stop_loss_local_sold_qty_raw
+            tr_roamer_sl_qty_raw += fs.roamer_stop_loss_local_sold_qty_raw
         row_t: dict[str, Any] = {
             "trader_id": tid,
             "archetype": arch_t,
             "final_balance_whole": fin_whole_t,
             "net_profit_whole": net_whole_t,
+            "ships_added": tr_ships_added,
+            "liner_stop_loss_local_liquidations": tr_liner_sl,
+            "roamer_stop_loss_local_liquidations": tr_roamer_sl,
+            "liner_stop_loss_local_sold_qty": _qty_whole(tr_liner_sl_qty_raw, q_scale),
+            "roamer_stop_loss_local_sold_qty": _qty_whole(tr_roamer_sl_qty_raw, q_scale),
         }
         per_trader_list.append(row_t)
         by_arch_rows[arch_t].append(row_t)
@@ -1791,10 +1815,25 @@ def run_l4a_diagnostic(
         cnt_a = len(rows_a)
         archetype_sums_diag[arch_k] = {
             "count": cnt_a,
+            "ships_added": sum(int(r["ships_added"]) for r in rows_a),
             "total_net_profit_whole": round(tot_np_a, MONEY_ROUND_DIGITS),
             "avg_net_profit_whole": round(tot_np_a / cnt_a, MONEY_ROUND_DIGITS),
             "weakest_final_balance_whole": min(
                 float(r["final_balance_whole"]) for r in rows_a
+            ),
+            "liner_stop_loss_local_liquidations": sum(
+                int(r["liner_stop_loss_local_liquidations"]) for r in rows_a
+            ),
+            "roamer_stop_loss_local_liquidations": sum(
+                int(r["roamer_stop_loss_local_liquidations"]) for r in rows_a
+            ),
+            "liner_stop_loss_local_sold_qty": round(
+                sum(float(r["liner_stop_loss_local_sold_qty"]) for r in rows_a),
+                RATIO_ROUND_DIGITS,
+            ),
+            "roamer_stop_loss_local_sold_qty": round(
+                sum(float(r["roamer_stop_loss_local_sold_qty"]) for r in rows_a),
+                RATIO_ROUND_DIGITS,
             ),
         }
     weakest_t = (
@@ -1908,6 +1947,15 @@ def run_l4a_diagnostic(
         dataset1_by_mandate_role=dataset1_by_mandate_role,
         city_summaries=city_summaries,
         trader_summary=trader_summary,
+        ships_added=t_snap.ships_added,
+        liner_stop_loss_local_liquidations=t_snap.liner_stop_loss_local_liquidations,
+        roamer_stop_loss_local_liquidations=t_snap.roamer_stop_loss_local_liquidations,
+        liner_stop_loss_local_sold_qty=_qty_whole(
+            t_snap.liner_stop_loss_local_sold_qty_raw, q_scale
+        ),
+        roamer_stop_loss_local_sold_qty=_qty_whole(
+            t_snap.roamer_stop_loss_local_sold_qty_raw, q_scale
+        ),
     )
 
 
@@ -1923,7 +1971,7 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
         lines.append(f"- **雲端紀錄**：{rep.actions_run_url}")
     lines.extend(
         [
-            f"- **基準核對（須與第二輪無掛鉤基準一致）**：總人口 `{rep.total_pop:,}`、總出航 `{rep.total_dispatches:,}`（貿易 `{rep.trade_dispatches:,}`／空船 `{rep.reposition_dispatches:,}`）、同貨 3+ 扎堆 `{rep.same_good_clustering_3plus_pct:.1f}%`、就地斬倉 `{rep.stop_loss_local_liquidations:,}` 次／跳港 `{rep.stop_loss_relocation_dispatches:,}` 次、預期毛利 `{rep.expected_trade_profit_whole:,.1f}` 元、實際交易毛利 `{rep.realized_gross_trade_profit_whole:+,.1f}` 元",
+            f"- **基準核對（須與第二輪無掛鉤基準一致）**：總人口 `{rep.total_pop:,}`、動態擴編 `+{rep.ships_added:,}` 艘、總出航 `{rep.total_dispatches:,}`（貿易 `{rep.trade_dispatches:,}`／空船 `{rep.reposition_dispatches:,}`）、同貨 3+ 扎堆 `{rep.same_good_clustering_3plus_pct:.1f}%`、就地斬倉 `{rep.stop_loss_local_liquidations:,}` 次（班輪 `{rep.liner_stop_loss_local_liquidations:,}`／機動 `{rep.roamer_stop_loss_local_liquidations:,}`）／跳港 `{rep.stop_loss_relocation_dispatches:,}` 次、預期毛利 `{rep.expected_trade_profit_whole:,.1f}` 元、實際交易毛利 `{rep.realized_gross_trade_profit_whole:+,.1f}` 元",
             f"- **守恆與對帳精度檢查**：金錢守恆誤差 `{rep.max_money_imbalance_raw}`／重播誤差 `{rep.full_replay_money_imbalance_raw}`／貨物誤差 `{rep.max_goods_imbalance_raw}`；診斷掛鉤買貨支出誤差 `{rep.buy_cost_reconcile_diff_raw}` raw、FIFO 帳本毛利誤差 `{rep.fifo_vs_ledger_gross_profit_diff_raw}` raw、預期毛利還原誤差 `{rep.reconstructed_expected_profit_diff_raw}` raw",
             "",
             "---",
@@ -2133,6 +2181,11 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
                 f"{col_row.realized_fifo_profit_whole:+,.1f} | **{col_row.realization_pct:.1f}%** | "
                 f"{col_row.stoploss_or_partial_lot_pct:.1f}% |"
             )
+        lines.append(
+            f"- **7A 現地斬倉與動態擴編拆解**：動態新增船 `{rep.ships_added:,}` 艘；"
+            f"現地 7A 合計 `{rep.stop_loss_local_liquidations:,}` 次（班輪 `{rep.liner_stop_loss_local_liquidations:,}` 次／`{rep.liner_stop_loss_local_sold_qty:,.1f}` 單位、"
+            f"機動 `{rep.roamer_stop_loss_local_liquidations:,}` 次／`{rep.roamer_stop_loss_local_sold_qty:,.1f}` 單位）"
+        )
 
     if rep.phase_timings_seconds:
         tot_p = sum(rep.phase_timings_seconds.values())

@@ -20,7 +20,15 @@ from silver_sim.fleet import (
     ShipTypeSpec,
     fleet_buy_from_market,
 )
-from silver_sim.ledger import AccountId, AccountType, Ledger, MoneyFlowCategory
+from silver_sim.ledger import (
+    MARS_POOL_ACCOUNT,
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    Ledger,
+    MoneyFlowCategory,
+    TransferSpec,
+)
 from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
 from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
 from silver_sim.sea_chart import SeaChart, SeaNode, SeaNodeType, VoyageState
@@ -30,6 +38,12 @@ from silver_sim.simulation import (
     HousingBuildingSpec,
     SingleCitySimulation,
     WorkshopState,
+)
+from silver_sim.trader_advisor import (
+    FleetMandate,
+    MandateRole,
+    MerchantArchetype,
+    TraderAdvisorConfig,
 )
 from silver_sim.trader_ai import (
     CityMarketIntel,
@@ -4260,6 +4274,319 @@ def test_dynamic_same_type_fleet_expansion_on_dock_reserve_cap_and_conservation(
     ai.review_fleet_expansions(world, day_index=60)
     assert len(fleets.get_fleet("f_rich").ships) == 2
     assert ai.telemetry.ships_added == 1
+    assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
+        TEST_MONEY_SCALE
+    )
+
+
+def test_fleet_expansion_four_guardrails_and_post_expansion_reset() -> None:
+    """驗證散商造船四道自適應護欄（60 天/單次 1 艘/0.82+6 趟與擴編後重計/保留盈餘與正營運淨利/動態周轉金）與 7A 軌別拆解。"""
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_origin", SeaNodeType.PORT),
+            SeaNode("port_dest", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_origin", "port_dest", Fraction(2, 1)),
+    )
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    gov = AccountId(AccountType.GOV, "gov")
+    trader_main = AccountId(AccountType.TRADER, "tr_main")
+    trader_loss = AccountId(AccountType.TRADER, "tr_loss")
+    trader_burn = AccountId(AccountType.TRADER, "tr_burn")
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(trader_main, Money.from_whole(22000, TEST_MONEY_SCALE))
+    ledger.register_account(trader_loss, Money.from_whole(40000, TEST_MONEY_SCALE))
+    ledger.register_account(trader_burn, Money.from_whole(32000, TEST_MONEY_SCALE))
+
+    model = FiveBandPriceModel({"grain": _profile(10, Fraction(1, 2))})
+    cfg = _city_sim_config(
+        per_capita_poor={"grain": Fraction(1, 1)},
+        shortage_penalties_poor={"grain": Fraction(10, 1)},
+    )
+    cities = {
+        "port_origin": _build_city(
+            city_id="port_origin",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset({"grain"}),
+            initial_stocks_whole={"grain": 600},
+            poor_pop=10,
+        ),
+        "port_dest": _build_city(
+            city_id="port_dest",
+            ledger=ledger,
+            gov=gov,
+            sim_cfg=cfg,
+            price_model=model,
+            tracked_goods=("grain",),
+            specialty_goods=frozenset(),
+            initial_stocks_whole={"grain": 10},
+            poor_pop=10,
+        ),
+    }
+    city_origin_acct = AccountId(AccountType.CITY, "port_origin")
+    # 供市場合法 MARKET_TRADE 盈利測試進帳
+    ledger.transfer(
+        0,
+        TransferSpec(
+            category=MoneyFlowCategory.RENT,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=city_origin_acct,
+            amount=Money.from_whole(100000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="test_seed_city",
+        ),
+    )
+
+    ship_spec = ShipTypeSpec(
+        ship_type_id="small_junk",
+        speed_cells_per_tick=Fraction(2, 1),
+        cargo_capacity=Fraction(50, 1),
+        crew_wage_per_day=Fraction(5, 1),
+        min_crew=8,
+        standard_crew=12,
+        max_crew=16,
+    )
+    fleets = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    fleets.create_fleet(
+        "f_main_low",
+        owner_account=trader_main,
+        port_id="port_origin",
+        ships=(Ship("s_ml1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+    fleets.create_fleet(
+        "f_main_hi",
+        owner_account=trader_main,
+        port_id="port_origin",
+        ships=(Ship("s_mh1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+    fleets.create_fleet(
+        "f_loss",
+        owner_account=trader_loss,
+        port_id="port_origin",
+        ships=(Ship("s_l1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+    fleets.create_fleet(
+        "f_burn",
+        owner_account=trader_burn,
+        port_id="port_origin",
+        ships=(Ship("s_b1", ship_spec, crew_count=12),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+
+    exp_cfg = FleetExpansionConfig(
+        enabled=True,
+        review_interval_days=60,
+        min_recent_trade_load_ratio=Fraction(82, 100),
+        max_ships_per_fleet=8,
+        max_new_ships_per_trader_per_review=1,
+        min_trips_since_last_expansion=6,
+        cash_reserve_after_purchase=Fraction(24000, 1),
+        working_capital_per_existing_ship=Fraction(2500, 1),
+        require_retained_earnings_only=True,
+        require_positive_recent_operating_profit=True,
+        ship_purchase_cost_by_type={"small_junk": Fraction(3500, 1)},
+    )
+    ai = TrampTraderAI(
+        config=TraderAIConfig(
+            min_dispatch_profit=Fraction(1, 1),
+            min_dispatch_roi=Fraction(1, 100),
+            idle_recheck_ticks=6,
+            hop_discount_step=Fraction(5, 100),
+            min_discount_floor_ratio=Fraction(50, 100),
+            max_cargo_hops=4,
+            max_cargo_hold_ticks=336,
+            fleet_expansion=exp_cfg,
+        ),
+        advisor_config=TraderAdvisorConfig(enabled=True),
+    )
+    world = MultiCityWorld(
+        config=_world_config(),
+        sea_chart=chart,
+        ledger=ledger,
+        cities=cities,
+        fleet_registry=fleets,
+        trader_ai_handler=ai,
+    )
+
+    # 1) 第 30 天（非 60 天倍數）不得觸發擴編
+    ai._exp_window_trade_dispatches["f_main_hi"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] = Fraction(54, 10)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=30) == 0
+
+    # 2) 第 60 天檢查各項攔截：
+    # - f_main_low：4 趟（< 6 趟）保留累計、暫不評估
+    # - f_main_hi：6 趟但平均 0.80 < 0.82，不達標且重置視窗
+    # - f_loss：滿載 0.95 且現金 40,000，但近期水手薪資造成營運淨利 -100 <= 0 -> 禁止買船
+    # - f_burn：初期本金 32,000，賺 +1,000（余 33,000 >= 動態周轉 26,500+3,500），但扣船價後 29,500 < 本金 32,000 -> 嚴禁啃老本攔截
+    ai._exp_window_trade_dispatches["f_main_low"] = 4  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_low"] = Fraction(38, 10)  # noqa: SLF001
+    ai._exp_window_trade_dispatches["f_main_hi"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] = Fraction(48, 10)  # noqa: SLF001
+    ai._exp_window_trade_dispatches["f_loss"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_loss"] = Fraction(57, 10)  # noqa: SLF001
+    ai._exp_window_trade_dispatches["f_burn"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_burn"] = Fraction(57, 10)  # noqa: SLF001
+
+    ledger.transfer(
+        45,
+        TransferSpec(
+            category=MoneyFlowCategory.CREW_WAGE,
+            from_account=trader_loss,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money.from_whole(100, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_loss",
+        ),
+    )
+    ledger.transfer(
+        45,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_burn,
+            amount=Money.from_whole(1000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_burn_profit",
+        ),
+    )
+    assert ai.review_fleet_expansions(world, day_index=60) == 0
+    assert ai._exp_window_trade_dispatches.get("f_main_low") == 4  # noqa: SLF001
+    assert "f_main_hi" not in ai._exp_window_trade_dispatches  # noqa: SLF001
+    assert len(fleets.get_fleet("f_loss").ships) == 1
+    assert len(fleets.get_fleet("f_burn").ships) == 1
+
+    # 3) 第 120 天：動態周轉金隨總船數（trader_main 現有 2 艘 -> 須留 24,000 + 2*2,500 = 29,000）攔截
+    # trader_main 獲利 +9,000（餘額 31,000）：買船後 27,500 >= 22,000（初始）且 >= 24,000（基礎），但 < 29,000（含 2 艘動態周轉金）
+    ledger.transfer(
+        90,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_main,
+            amount=Money.from_whole(9000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_main_gain_1",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_main_low"] = (  # noqa: SLF001
+        ai._exp_window_trade_dispatches.get("f_main_low", 0) + 2  # noqa: SLF001
+    )
+    ai._exp_window_trade_load_sum["f_main_low"] = (  # noqa: SLF001
+        ai._exp_window_trade_load_sum.get("f_main_low", Fraction(0)) + Fraction(17, 10)  # noqa: SLF001
+    )
+    ai._exp_window_trade_dispatches["f_main_hi"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] = Fraction(57, 10)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=120) == 0
+    assert len(fleets.get_fleet("f_main_hi").ships) == 1
+    assert len(fleets.get_fleet("f_main_low").ships) == 1
+
+    # 4) 第 180 天：補獲利 +4,000（餘額 35,000；買後 31,500 >= 29,000 且 >= 22,000），兩隊同達標時只買滿載率最高之 1 隊並重置該隊視窗
+    ledger.transfer(
+        150,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_main,
+            amount=Money.from_whole(4000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_main_gain_2",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_main_low"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_low"] = Fraction(51, 10)  # noqa: SLF001  # 0.85
+    ai._exp_window_trade_dispatches["f_main_hi"] = 6  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] = Fraction(57, 10)  # noqa: SLF001  # 0.95
+    assert ai.review_fleet_expansions(world, day_index=180) == 1
+    assert len(fleets.get_fleet("f_main_hi").ships) == 2
+    assert len(fleets.get_fleet("f_main_low").ships) == 1
+    assert ai._exp_window_trade_dispatches.get("f_main_hi") == 0  # noqa: SLF001
+    assert ai._exp_window_trade_load_sum.get("f_main_hi") == Fraction(0)  # noqa: SLF001
+
+    # 5) 擴編後重置保護（須在新船數規模重跑滿 6 趟）：第 240 天 f_main_hi 僅跑 5 趟（< 6 趟）不買，並保留 5 趟累計至第 300 天；
+    # 同時累積獲利 +4,000（餘額 35,500），且 3 艘船動態周轉金門檻已升至 24,000 + 3*2,500 = 31,500
+    ledger.transfer(
+        210,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_main,
+            amount=Money.from_whole(4000, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_main_gain_3",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_main_hi"] = 5  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] = Fraction(5, 1)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=240) == 0
+    assert len(fleets.get_fleet("f_main_hi").ships) == 2
+    assert ai._exp_window_trade_dispatches.get("f_main_hi") == 5  # noqa: SLF001
+
+    # f_main_hi 再跑第 6 趟後於第 300 天准購第 3 艘（餘額 35,500 - 3,500 = 32,000 >= 24,000 + 3*2,500 = 31,500）
+    ledger.transfer(
+        270,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_origin_acct,
+            to_account=trader_main,
+            amount=Money.from_whole(1, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+            memo="test_main_gain_4",
+        ),
+    )
+    ai._exp_window_trade_dispatches["f_main_hi"] += 1  # noqa: SLF001
+    ai._exp_window_trade_load_sum["f_main_hi"] += Fraction(1, 1)  # noqa: SLF001
+    assert ai.review_fleet_expansions(world, day_index=300) == 1
+    assert len(fleets.get_fleet("f_main_hi").ships) == 3
+
+    # 6) 驗證 7A 現地斬倉在班輪 vs 機動船隊的遙測精確拆解
+    fl_hi = fleets.get_fleet("f_main_hi")
+    fl_lo = fleets.get_fleet("f_main_low")
+    ai._mandates["f_main_hi"] = FleetMandate(  # noqa: SLF001
+        fleet_id="f_main_hi",
+        role=MandateRole.STAPLE_FEEDER_LOOP,
+        loop_ports=("port_origin", "port_dest"),
+        focus_goods=("grain",),
+        issued_tick=0,
+        expected_daily_score=10,
+        reason_tag="test_liner",
+    )
+    ai._mandates["f_main_low"] = FleetMandate(  # noqa: SLF001
+        fleet_id="f_main_low",
+        role=MandateRole.OPPORTUNIST_ROAMER,
+        loop_ports=(),
+        focus_goods=(),
+        issued_tick=0,
+        expected_daily_score=10,
+        reason_tag="test_roamer",
+    )
+    ai._record_stop_loss_local_liquidation(  # noqa: SLF001
+        fleet=fl_hi,
+        stats=ai._get_fleet_stats(fl_hi),  # noqa: SLF001
+        sold_qty_raw=5000,
+    )
+    ai._record_stop_loss_local_liquidation(  # noqa: SLF001
+        fleet=fl_lo,
+        stats=ai._get_fleet_stats(fl_lo),  # noqa: SLF001
+        sold_qty_raw=3000,
+    )
+    assert ai.telemetry.stop_loss_local_liquidations == 2
+    assert ai.telemetry.liner_stop_loss_local_liquidations == 1
+    assert ai.telemetry.roamer_stop_loss_local_liquidations == 1
+    assert ai.telemetry.liner_stop_loss_local_sold_qty_raw == 5000
+    assert ai.telemetry.roamer_stop_loss_local_sold_qty_raw == 3000
+    assert ai.telemetry.stop_loss_local_sold_qty_raw == 8000
+
     assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
         TEST_MONEY_SCALE
     )
