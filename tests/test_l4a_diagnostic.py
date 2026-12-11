@@ -110,3 +110,41 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     assert "資料集二：運往小型港口與對照港口的「單趟米量 ÷ 目的地日消耗量」" in md
     assert "資料集三：預期毛利 vs 實際毛利落差精確瀑布拆解" in md
     assert "單艘船自身貨量壓低售價（Self-Price-Impact）" in md
+
+    # 5. L4A v11 新增診斷與效能探針欄位驗證
+    assert rep.ms_per_day > 0
+    assert "day_trader_advisor_plan" in rep.phase_timings_seconds
+    assert "day_trader_advisor_plan" in rep.phase_timings_ms_per_day
+    assert len(rep.city_summaries) == 16
+    assert rep.trader_summary["trader_count"] == 22
+    assert "archetype_summaries" in rep.trader_summary
+    assert len(rep.dataset1_by_mandate_role) >= 1
+    assert len(p3.liner_vs_roamer_splits) >= 1
+
+    # 6. scripts/acceptance_scorecard 純數據萃取驗證（無 PASS/WARN/FAIL 判定）
+    from scripts.acceptance_scorecard import extract_scorecard, format_scorecard_markdown
+
+    diag_dict = json.loads(payload)
+    scorecard = extract_scorecard(diag_json=diag_dict)
+    card_md = format_scorecard_markdown(scorecard, has_compare=False)
+    assert "day_trader_advisor_plan" in card_md
+    for verdict in ("PASS", "WARN", "FAIL"):
+        assert verdict not in card_md
+
+    # 向下相容舊版 l4a-intel-baseline JSON：缺少 v11 新欄位時應安全回傳 N/A 而不報錯
+    legacy_diag = json.loads(payload)
+    legacy_diag.pop("phase_timings_seconds", None)
+    legacy_diag.pop("phase_timings_ms_per_day", None)
+    legacy_diag.pop("dataset1_by_mandate_role", None)
+    legacy_diag.pop("city_summaries", None)
+    if isinstance(legacy_diag.get("trader_summary"), dict):
+        legacy_diag["trader_summary"].pop("archetype_summaries", None)
+    if isinstance(legacy_diag.get("dataset3_profit_gap"), dict):
+        legacy_diag["dataset3_profit_gap"].pop("liner_vs_roamer_splits", None)
+
+    cmp_card = extract_scorecard(diag_json=diag_dict, compare_diag_json=legacy_diag)
+    cmp_md = format_scorecard_markdown(cmp_card, has_compare=True)
+    assert "N/A" in cmp_md
+    for verdict in ("PASS", "WARN", "FAIL"):
+        assert verdict not in cmp_md
+

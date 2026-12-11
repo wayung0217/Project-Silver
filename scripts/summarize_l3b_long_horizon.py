@@ -54,6 +54,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "day_city_step10_ledger_verify": "每日結算：步驟10單城帳本守恆檢查",
     "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
     "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
+    "day_trader_advisor_plan": "每日結算：L2 商會戰略顧問交錯週檢",
     "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
     "harness_setup": "體檢腳本：讀檔與世界初始化",
     "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",

@@ -1,0 +1,1198 @@
+"""L2 商會戰略顧問模組（純函數、無狀態、零副作用、玩家與 AI 100% 規則對等）。
+
+設計原則（docs/design/economy_v11.md §7.3, §11.G）：
+1. 完全與 World 解耦：不持有 World、Ledger 或 Fleet 實例，不修改任何遊戲狀態。
+2. 玩家對等介面：未來玩家開啟「商會航線參謀面板」輸入自身牙行快照即可取得相同 FleetMandate。
+3. 唯讀純代數估價與快取復用：借重 CityMarketIntel / FiveBandPriceModel 唯讀浮點快取極簡週檢耗時；私帳記憶介面仍保留精確 Fraction。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Set as AbstractSet
+from dataclasses import dataclass, field
+from enum import Enum
+from fractions import Fraction
+from typing import TYPE_CHECKING
+
+from silver_sim.fixed_point import Quantity
+from silver_sim.pricing import FiveBandPriceModel, PriceBand
+from silver_sim.sea_chart import compute_voyage_ticks
+
+if TYPE_CHECKING:
+    from silver_sim.trader_ai import CityMarketIntel
+
+
+class MerchantArchetype(str, Enum):
+    """商號公開流派（影響顧問距離衰減與貨類偏好，不改變實體成交價）。"""
+
+    REGIONAL_STAPLE = "regional_staple"
+    TRUNK_MERCHANT = "trunk_merchant"
+    VENTURE_ARBITRAGEUR = "venture_arbitrageur"
+
+
+class MandateRole(str, Enum):
+    """顧問核發給旗下船隊的戰略委任角色。"""
+
+    STAPLE_FEEDER_LOOP = "staple_feeder_loop"
+    TRUNK_TRADE_LOOP = "trunk_trade_loop"
+    OPPORTUNIST_ROAMER = "opportunist_roamer"
+
+
+@dataclass(frozen=True)
+class TraderAdvisorConfig:
+    """L2 散商戰略顧問設定參數（全部集中於 data/economy_rules.json，零 magic number）。"""
+
+    enabled: bool = False
+    enable_liner_loops: bool = True
+    enable_archetypes: bool = True
+    enable_burn_memory: bool = True
+    enable_staple_feeder_bonus: bool = True
+    enable_mandate_hysteresis: bool = True
+    enable_liner_circuit_breaker: bool = True
+    review_interval_days: int = 7
+    mandate_switch_hysteresis_ratio: Fraction = Fraction(6, 5)
+    emergency_replan_cooldown_days: int = 3
+    broken_loop_replan_delay_ticks: int = 12
+    broken_consecutive_unprofitable_legs: int = 2
+    roamer_exact_shortlist_size: int = 3
+    distance_exponent_by_archetype: Mapping[MerchantArchetype, Fraction] = field(
+        default_factory=lambda: {
+            MerchantArchetype.REGIONAL_STAPLE: Fraction(6, 5),
+            MerchantArchetype.TRUNK_MERCHANT: Fraction(1, 1),
+            MerchantArchetype.VENTURE_ARBITRAGEUR: Fraction(9, 10),
+        }
+    )
+    staple_score_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction] = field(
+        default_factory=lambda: {
+            MerchantArchetype.REGIONAL_STAPLE: Fraction(5, 4),
+            MerchantArchetype.TRUNK_MERCHANT: Fraction(1, 1),
+            MerchantArchetype.VENTURE_ARBITRAGEUR: Fraction(1, 1),
+        }
+    )
+    trunk_specialty_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction] = (
+        field(
+            default_factory=lambda: {
+                MerchantArchetype.REGIONAL_STAPLE: Fraction(1, 1),
+                MerchantArchetype.TRUNK_MERCHANT: Fraction(6, 5),
+                MerchantArchetype.VENTURE_ARBITRAGEUR: Fraction(1, 1),
+            }
+        )
+    )
+    urgent_shortage_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction] = (
+        field(
+            default_factory=lambda: {
+                MerchantArchetype.REGIONAL_STAPLE: Fraction(1, 1),
+                MerchantArchetype.TRUNK_MERCHANT: Fraction(1, 1),
+                MerchantArchetype.VENTURE_ARBITRAGEUR: Fraction(5, 4),
+            }
+        )
+    )
+    staple_feeder_low_stock_days: Fraction = Fraction(15, 1)
+    staple_feeder_bonus_multiplier: Fraction = Fraction(3, 2)
+    max_triangle_loops_per_anchor: int = 30
+    triangle_neighbor_pool_size: int = 8
+    triangle_min_complementary_legs: int = 2
+    max_focus_goods_per_mandate: int = 4
+    liner_fleet_ratio: Fraction = Fraction(7, 10)
+    score_scale: int = 100
+    burn_memory_horizon_days: int = 14
+    burn_realization_threshold: Fraction = Fraction(3, 10)
+    burn_initial_discount_ratio: Fraction = Fraction(65, 100)
+    algebraic_dest_depth_days: Fraction = Fraction(4, 1)
+    ticks_per_day: int = 24
+    port_min_stay_ticks: int = 8
+    min_voyage_ticks: int = 1
+    default_good_cargo_space: Fraction = Fraction(1, 1)
+    per_good_cargo_spaces: Mapping[str, Fraction] = field(default_factory=dict)
+    staple_good_ids: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        for flag_name in (
+            "enabled",
+            "enable_liner_loops",
+            "enable_archetypes",
+            "enable_burn_memory",
+            "enable_staple_feeder_bonus",
+            "enable_mandate_hysteresis",
+            "enable_liner_circuit_breaker",
+        ):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ValueError(f"{flag_name} must be bool")
+        if self.review_interval_days < 1:
+            raise ValueError("review_interval_days must be >= 1")
+        if self.mandate_switch_hysteresis_ratio < 1:
+            raise ValueError("mandate_switch_hysteresis_ratio must be >= 1")
+        if self.emergency_replan_cooldown_days < 0:
+            raise ValueError("emergency_replan_cooldown_days must be >= 0")
+        if self.broken_loop_replan_delay_ticks < 0:
+            raise ValueError("broken_loop_replan_delay_ticks must be >= 0")
+        if self.broken_consecutive_unprofitable_legs < 1:
+            raise ValueError("broken_consecutive_unprofitable_legs must be >= 1")
+        if self.roamer_exact_shortlist_size < 1:
+            raise ValueError("roamer_exact_shortlist_size must be >= 1")
+        if self.staple_feeder_low_stock_days < 0:
+            raise ValueError("staple_feeder_low_stock_days must be >= 0")
+        if self.staple_feeder_bonus_multiplier < 1:
+            raise ValueError("staple_feeder_bonus_multiplier must be >= 1")
+        if self.max_triangle_loops_per_anchor < 0:
+            raise ValueError("max_triangle_loops_per_anchor must be >= 0")
+        if self.triangle_neighbor_pool_size < 1:
+            raise ValueError("triangle_neighbor_pool_size must be >= 1")
+        if not (1 <= self.triangle_min_complementary_legs <= 3):
+            raise ValueError("triangle_min_complementary_legs must be in [1, 3]")
+        if self.max_focus_goods_per_mandate < 1:
+            raise ValueError("max_focus_goods_per_mandate must be >= 1")
+        if not (0 <= self.liner_fleet_ratio <= 1):
+            raise ValueError("liner_fleet_ratio must be in [0, 1]")
+        if self.score_scale < 1:
+            raise ValueError("score_scale must be >= 1")
+        if self.burn_memory_horizon_days < 1:
+            raise ValueError("burn_memory_horizon_days must be >= 1")
+        if not (0 <= self.burn_realization_threshold <= 1):
+            raise ValueError("burn_realization_threshold must be in [0, 1]")
+        if not (0 <= self.burn_initial_discount_ratio <= 1):
+            raise ValueError("burn_initial_discount_ratio must be in [0, 1]")
+        if self.algebraic_dest_depth_days <= 0:
+            raise ValueError("algebraic_dest_depth_days must be > 0")
+        if self.ticks_per_day < 1 or self.port_min_stay_ticks < 0 or self.min_voyage_ticks < 1:
+            raise ValueError("invalid time configuration")
+        if self.default_good_cargo_space <= 0:
+            raise ValueError("default_good_cargo_space must be > 0")
+        for arch in MerchantArchetype:
+            if arch not in self.distance_exponent_by_archetype:
+                raise ValueError(f"missing distance_exponent_by_archetype[{arch.value}]")
+            if self.distance_exponent_by_archetype[arch] <= 0:
+                raise ValueError("distance_exponent must be > 0")
+            for map_name in (
+                "staple_score_multiplier_by_archetype",
+                "trunk_specialty_multiplier_by_archetype",
+                "urgent_shortage_multiplier_by_archetype",
+            ):
+                mp = getattr(self, map_name)
+                if arch not in mp or mp[arch] <= 0:
+                    raise ValueError(f"invalid {map_name}[{arch.value}]")
+
+
+@dataclass(frozen=True)
+class FleetProfile:
+    """傳入顧問的純資料船隊規格摘要（不含 World／Fleet 參考）。"""
+
+    fleet_id: str
+    home_port_id: str | None
+    bound_to_home_port: bool
+    current_or_dest_port_id: str
+    cargo_capacity: Fraction
+    speed_cells_per_tick: Fraction
+
+
+@dataclass(frozen=True)
+class FleetBurnRecord:
+    """自家船隊在特定港口銷售特定貨物遭遇砸價虧損之私帳記憶。"""
+
+    port_id: str
+    good_id: str
+    last_burn_tick: int
+    severity: Fraction = Fraction(1, 1)
+
+
+@dataclass(frozen=True)
+class MerchantTradeMemoryView:
+    """單一商會之自家交易踩坑私帳唯讀檢視。"""
+
+    records_by_key: Mapping[tuple[str, str], FleetBurnRecord] = field(
+        default_factory=dict
+    )
+
+    def burn_multiplier(
+        self,
+        port_id: str,
+        good_id: str,
+        *,
+        current_tick: int,
+        config: TraderAdvisorConfig,
+    ) -> Fraction:
+        if not config.enable_burn_memory:
+            return Fraction(1, 1)
+        rec = self.records_by_key.get((port_id, good_id))
+        if rec is None:
+            return Fraction(1, 1)
+        age_ticks = current_tick - rec.last_burn_tick
+        if age_ticks < 0:
+            return Fraction(1, 1)
+        horizon_ticks = config.burn_memory_horizon_days * config.ticks_per_day
+        if age_ticks >= horizon_ticks:
+            return Fraction(1, 1)
+        floor_ratio = Fraction(1, 1) - (
+            Fraction(1, 1) - config.burn_initial_discount_ratio
+        ) * rec.severity
+        if floor_ratio < 0:
+            floor_ratio = Fraction(0)
+        if floor_ratio >= 1:
+            return Fraction(1, 1)
+        recovery = Fraction(age_ticks, horizon_ticks)
+        return floor_ratio + (Fraction(1, 1) - floor_ratio) * recovery
+
+
+@dataclass(frozen=True)
+class PortSupplyDemandProfile:
+    """單一港口供需提煉摘要（步驟 1 產出）。"""
+
+    city_id: str
+    surplus_goods: frozenset[str]
+    deficit_goods: frozenset[str]
+    staple_deficit_goods: frozenset[str]
+    urgent_buy_order_goods: frozenset[str]
+
+
+@dataclass(frozen=True)
+class FleetMandate:
+    """商會戰略顧問層對船長執行層的唯一輸出契約。"""
+
+    fleet_id: str
+    role: MandateRole
+    loop_ports: tuple[str, ...]
+    focus_goods: tuple[str, ...]
+    issued_tick: int
+    expected_daily_score: int
+    reason_tag: str
+
+
+def _round_half_up_ratio(numerator: int, ratio: Fraction) -> int:
+    prod = Fraction(numerator, 1) * ratio
+    return (prod.numerator * 2 + prod.denominator) // (2 * prod.denominator)
+
+
+def _eval_five_band_float(
+    price_model: FiveBandPriceModel,
+    good_id: str,
+    stock_f: float,
+    cons_ref_f: float,
+    *,
+    is_specialty: bool,
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+) -> tuple[float, PriceBand]:
+    """透過 FiveBandPriceModel 浮點折點快取以 O(1) 估算點價與價位燈號。"""
+    bounds_key = (good_id, is_specialty)
+    bounds = band_bounds_cache.get(bounds_key) if band_bounds_cache is not None else None
+    if bounds is None:
+        profile = price_model.profile_of(good_id)
+        d1 = float(profile.band0_width_days)
+        b1_w = float(profile.band1_width_days)
+        d2_low = d1 + b1_w
+        band2_w = float(profile.band2_base_width_days) * (
+            float(profile.specialty_band2_multiplier) if is_specialty else 1.0
+        )
+        d2_high = d2_low + band2_w
+        d3 = d2_high + b1_w
+        floor_f = float(profile.price_floor)
+        bounds = (d1, d2_low, d2_high, d3, floor_f)
+        if band_bounds_cache is not None:
+            band_bounds_cache[bounds_key] = bounds
+    else:
+        d1, d2_low, d2_high, d3, floor_f = bounds
+
+    if cons_ref_f <= 0.0:
+        return (floor_f, PriceBand.BAND_4_GLUT)
+
+    d = stock_f / cons_ref_f
+    knots = price_model.clamped_days_knots_float(good_id, is_specialty=is_specialty)
+    if d <= knots[0][0]:
+        px_f = knots[0][1]
+    elif d >= knots[-1][0]:
+        px_f = knots[-1][1]
+    else:
+        px_f = knots[-1][1]
+        for idx in range(len(knots) - 1):
+            x0, y0 = knots[idx]
+            x1, y1 = knots[idx + 1]
+            if d <= x1:
+                px_f = y0 if x1 <= x0 else y0 + (y1 - y0) * ((d - x0) / (x1 - x0))
+                break
+
+    if d < d1:
+        band = PriceBand.BAND_0_CRITICAL
+    elif d < d2_low:
+        band = PriceBand.BAND_1_SHORTAGE
+    elif d <= d2_high:
+        band = PriceBand.BAND_2_EQUILIBRIUM
+    elif d <= d3:
+        band = PriceBand.BAND_3_SURPLUS
+    else:
+        band = PriceBand.BAND_4_GLUT
+    return (px_f, band)
+
+
+def extract_port_supply_demand_profiles(
+    known_intels: Mapping[str, CityMarketIntel],
+    *,
+    config: TraderAdvisorConfig,
+    _band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+    _local_prod_goods_by_city: Mapping[str, AbstractSet[str]] | None = None,
+) -> dict[str, PortSupplyDemandProfile]:
+    """步驟 1：提煉各已知港口的穩定出口源、進口缺口與民生缺糧警戒貨種。"""
+    low_stock_days_f = float(config.staple_feeder_low_stock_days)
+    staple_goods = config.staple_good_ids
+    bounds_cache = _band_bounds_cache if _band_bounds_cache is not None else {}
+    profiles: dict[str, PortSupplyDemandProfile] = {}
+    for cid in sorted(known_intels.keys()):
+        intel = known_intels[cid]
+        surplus: set[str] = set()
+        deficit: set[str] = set()
+        staple_deficit: set[str] = set()
+        urgent_orders: set[str] = set()
+        is_five_band = isinstance(intel.price_model, FiveBandPriceModel)
+        local_prod_map = intel.local_daily_production
+        pos_prod_set = (
+            _local_prod_goods_by_city.get(cid)
+            if _local_prod_goods_by_city is not None
+            else None
+        )
+        true_dc = intel.true_daily_consumption
+
+        for gid in intel.list_tradable_goods():
+            is_spec = intel.is_specialty(gid)
+            if is_five_band:
+                assert isinstance(intel.price_model, FiveBandPriceModel)
+                stock_f = intel.stock_float(gid)
+                cons_ref_f = intel.consumption_float(gid)
+                true_cons_f = (
+                    float(true_dc.consumption_of(gid))
+                    if true_dc is not None
+                    else cons_ref_f
+                )
+                if pos_prod_set is not None and gid not in pos_prod_set:
+                    local_prod_f = 0.0
+                else:
+                    local_prod_f = (
+                        float(local_prod_map.get(gid, 0))
+                        if local_prod_map is not None
+                        else 0.0
+                    )
+                _, band = _eval_five_band_float(
+                    intel.price_model,
+                    gid,
+                    stock_f,
+                    cons_ref_f,
+                    is_specialty=is_spec,
+                    band_bounds_cache=bounds_cache,
+                )
+            else:
+                stock_qty = intel.stock_of(gid)
+                cons_ref = intel.consumption_of(gid)
+                stock_f = stock_qty.raw / intel.qty_scale
+                cons_ref_f = float(cons_ref)
+                true_cons_f = float(intel.true_consumption_of(gid))
+                local_prod_f = float(intel.local_production_of(gid))
+                band = intel.price_model.band_at(
+                    gid, stock_qty, cons_ref, is_specialty=is_spec
+                )
+
+            if band in (PriceBand.BAND_3_SURPLUS, PriceBand.BAND_4_GLUT) or (
+                band is PriceBand.BAND_2_EQUILIBRIUM
+                and (is_spec or local_prod_f > true_cons_f)
+            ):
+                surplus.add(gid)
+
+            orders = intel.buy_orders_of(gid)
+            if orders:
+                urgent_orders.add(gid)
+                deficit.add(gid)
+
+            if gid in staple_goods and local_prod_f <= 0.0 and true_cons_f > 0.0:
+                deficit.add(gid)
+                stock_days_f = (stock_f / cons_ref_f) if cons_ref_f > 0.0 else 0.0
+                if (
+                    stock_days_f <= low_stock_days_f
+                    or band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                ):
+                    staple_deficit.add(gid)
+
+            if band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE) and (
+                true_cons_f > 0.0 or bool(orders)
+            ):
+                deficit.add(gid)
+
+        profiles[cid] = PortSupplyDemandProfile(
+            city_id=cid,
+            surplus_goods=frozenset(sorted(surplus)),
+            deficit_goods=frozenset(sorted(deficit)),
+            staple_deficit_goods=frozenset(sorted(staple_deficit)),
+            urgent_buy_order_goods=frozenset(sorted(urgent_orders)),
+        )
+    return profiles
+
+
+def generate_candidate_loops(
+    *,
+    anchor_port_id: str,
+    known_port_ids: Iterable[str],
+    profiles: Mapping[str, PortSupplyDemandProfile],
+    distance_cells_by_pair: Mapping[tuple[str, str], Fraction],
+    config: TraderAdvisorConfig,
+    _distance_floats_by_pair: Mapping[tuple[str, str], float] | None = None,
+) -> tuple[tuple[str, ...], ...]:
+    """步驟 2：為錨點港生成雙港往復線與精選互補三角環線（不跑昂貴 Waterfilling）。"""
+    ports = tuple(sorted({pid for pid in known_port_ids if pid != anchor_port_id}))
+    two_port_loops: list[tuple[str, ...]] = []
+    valid_ports: list[str] = []
+    for pid in ports:
+        if (anchor_port_id, pid) in distance_cells_by_pair and (
+            pid,
+            anchor_port_id,
+        ) in distance_cells_by_pair:
+            two_port_loops.append((anchor_port_id, pid))
+            valid_ports.append(pid)
+
+    if config.max_triangle_loops_per_anchor <= 0 or len(valid_ports) < 2:
+        return tuple(two_port_loops)
+
+    dist_f = (
+        _distance_floats_by_pair
+        if _distance_floats_by_pair is not None
+        else {pair: float(val) for pair, val in distance_cells_by_pair.items()}
+    )
+    sorted_by_dist = sorted(
+        valid_ports,
+        key=lambda p: (
+            dist_f[(anchor_port_id, p)] + dist_f[(p, anchor_port_id)],
+            p,
+        ),
+    )
+    pool_set: set[str] = set(sorted_by_dist[: config.triangle_neighbor_pool_size])
+    for p in valid_ports:
+        prof = profiles.get(p)
+        if prof is not None and (
+            prof.staple_deficit_goods or prof.urgent_buy_order_goods
+        ):
+            pool_set.add(p)
+    pool = sorted(pool_set)
+
+    anchor_prof = profiles.get(anchor_port_id)
+    if anchor_prof is None:
+        return tuple(two_port_loops)
+
+    ranked_triangles: list[
+        tuple[tuple[int, int, int, float, str, str], tuple[str, ...]]
+    ] = []
+    for a in pool:
+        prof_a = profiles.get(a)
+        if prof_a is None:
+            continue
+        d_anchor_a = dist_f[(anchor_port_id, a)]
+        for b in pool:
+            if b == a or (a, b) not in dist_f:
+                continue
+            prof_b = profiles.get(b)
+            if prof_b is None:
+                continue
+            legs = ((anchor_prof, prof_a), (prof_a, prof_b), (prof_b, anchor_prof))
+            comp_legs = 0
+            staple_hits = 0
+            urgent_hits = 0
+            for orig_p, dest_p in legs:
+                has_comp = bool(orig_p.surplus_goods & dest_p.deficit_goods)
+                has_staple = bool(orig_p.surplus_goods & dest_p.staple_deficit_goods)
+                if has_comp or has_staple:
+                    comp_legs += 1
+                if has_staple:
+                    staple_hits += 1
+                if orig_p.surplus_goods & dest_p.urgent_buy_order_goods:
+                    urgent_hits += 1
+            if comp_legs < config.triangle_min_complementary_legs:
+                continue
+            loop_dist_f = d_anchor_a + dist_f[(a, b)] + dist_f[(b, anchor_port_id)]
+            rank_key = (staple_hits, urgent_hits, comp_legs, -loop_dist_f, a, b)
+            ranked_triangles.append((rank_key, (anchor_port_id, a, b)))
+
+    ranked_triangles.sort(
+        key=lambda item: (
+            -item[0][0],
+            -item[0][1],
+            -item[0][2],
+            -item[0][3],
+            item[0][4],
+            item[0][5],
+        )
+    )
+    selected_triangles = [
+        item[1] for item in ranked_triangles[: config.max_triangle_loops_per_anchor]
+    ]
+    return tuple(two_port_loops + selected_triangles)
+
+
+def _build_leg_candidates(
+    *,
+    origin_intel: CityMarketIntel,
+    dest_intel: CityMarketIntel,
+    dest_profile: PortSupplyDemandProfile | None,
+    travel_ticks: int,
+    archetype: MerchantArchetype,
+    current_tick: int,
+    config: TraderAdvisorConfig,
+    trade_memory: MerchantTradeMemoryView | None,
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+    orig_positive_prod_goods: AbstractSet[str] | None = None,
+    per_good_spaces_f: Mapping[str, float] | None = None,
+) -> tuple[tuple[float, float, str, bool, bool], ...]:
+    """預建與船隻載重無關的單段候選貨種排序表，供不同船型共用。"""
+    k_buy_f = origin_intel._k_buy_float  # noqa: SLF001
+    k_sell_f = dest_intel._k_sell_float  # noqa: SLF001
+    if k_sell_f <= 0.0:
+        return ()
+
+    voyage_days_f = travel_ticks / float(config.ticks_per_day)
+    depth_days_f = float(config.algebraic_dest_depth_days)
+    def_sp_f = float(config.default_good_cargo_space)
+    pg_f = (
+        per_good_spaces_f
+        if per_good_spaces_f is not None
+        else {gid: float(sp) for gid, sp in config.per_good_cargo_spaces.items()}
+    )
+    staple_goods = config.staple_good_ids
+    if orig_positive_prod_goods is None:
+        local_prod_orig = origin_intel.local_daily_production
+        pos_prod_goods: AbstractSet[str] = (
+            frozenset(gid for gid, val in local_prod_orig.items() if val > 0)
+            if local_prod_orig
+            else frozenset()
+        )
+    else:
+        pos_prod_goods = orig_positive_prod_goods
+
+    if config.enable_archetypes:
+        arch_staple_mult_f = float(config.staple_score_multiplier_by_archetype[archetype])
+        arch_trunk_mult_f = float(config.trunk_specialty_multiplier_by_archetype[archetype])
+        arch_urgent_mult_f = float(config.urgent_shortage_multiplier_by_archetype[archetype])
+    else:
+        arch_staple_mult_f = 1.0
+        arch_trunk_mult_f = 1.0
+        arch_urgent_mult_f = 1.0
+
+    burn_records = (
+        trade_memory.records_by_key
+        if (trade_memory is not None and config.enable_burn_memory and trade_memory.records_by_key)
+        else None
+    )
+    disc_f = float(config.burn_initial_discount_ratio)
+    horizon_ticks = config.burn_memory_horizon_days * config.ticks_per_day
+    dest_city_id = dest_intel.city_id
+    dest_qty_scale = dest_intel.qty_scale
+    dest_model = dest_intel.price_model
+    is_five_band_dest = isinstance(dest_model, FiveBandPriceModel)
+    staple_def_set = dest_profile.staple_deficit_goods if dest_profile is not None else ()
+
+    candidates: list[tuple[float, float, str, bool, bool]] = []
+    for gid in origin_intel.list_tradable_goods():
+        avail_qty_f = origin_intel.stock_float(gid)
+        if avail_qty_f <= 0.0:
+            continue
+        unit_sp_f = pg_f.get(gid, def_sp_f)
+        if unit_sp_f <= 0.0:
+            continue
+        orig_cost_f = origin_intel.spot_price_float(gid) * k_buy_f
+        if orig_cost_f <= 0.0:
+            continue
+
+        dest_stock_f = dest_intel.stock_float(gid)
+        draw_f = dest_intel.net_daily_drawdown_float(gid) * voyage_days_f
+        proj_stock_f = (dest_stock_f - draw_f) if dest_stock_f > draw_f else 0.0
+        cons_ref_f = dest_intel.consumption_float(gid)
+        is_dest_spec = dest_intel.is_specialty(gid)
+        if is_five_band_dest:
+            assert isinstance(dest_model, FiveBandPriceModel)
+            proj_spot_f, dest_band = _eval_five_band_float(
+                dest_model,
+                gid,
+                proj_stock_f,
+                cons_ref_f,
+                is_specialty=is_dest_spec,
+                band_bounds_cache=band_bounds_cache,
+            )
+        else:
+            proj_qty = Quantity(
+                raw=max(0, int(proj_stock_f * dest_qty_scale)),
+                scale=dest_qty_scale,
+            )
+            dest_band = dest_model.band_at(
+                gid, proj_qty, dest_intel.consumption_of(gid), is_specialty=is_dest_spec
+            )
+            proj_spot_f = float(dest_intel.current_price(gid, stock_override=proj_qty))
+
+        orders_f = dest_intel.buy_orders_float_of(gid)
+        order_rem_f = 0.0
+        top_order_px_f = 0.0
+        if orders_f:
+            for oq_f, opx_f in orders_f:
+                order_rem_f += oq_f
+                if opx_f > top_order_px_f:
+                    top_order_px_f = opx_f
+        eff_sell_px_f = (
+            top_order_px_f
+            if (order_rem_f > 0.0 and top_order_px_f > proj_spot_f)
+            else proj_spot_f
+        )
+        margin_unit_f = eff_sell_px_f * k_sell_f - orig_cost_f
+        if margin_unit_f <= 0.0:
+            continue
+
+        dest_cap_qty_f = cons_ref_f * depth_days_f
+        if order_rem_f > dest_cap_qty_f:
+            dest_cap_qty_f = order_rem_f
+        if dest_cap_qty_f <= 0.0:
+            continue
+        usable_qty_f = avail_qty_f if avail_qty_f < dest_cap_qty_f else dest_cap_qty_f
+        usable_space_f = usable_qty_f * unit_sp_f
+        if usable_space_f <= 0.0:
+            continue
+
+        mult_f = 1.0
+        if gid in staple_goods:
+            mult_f *= arch_staple_mult_f
+        elif origin_intel.is_specialty(gid):
+            mult_f *= arch_trunk_mult_f
+        has_urgent = bool(orders_f) or dest_band is PriceBand.BAND_0_CRITICAL
+        if has_urgent:
+            mult_f *= arch_urgent_mult_f
+        if burn_records is not None:
+            rec = burn_records.get((dest_city_id, gid))
+            if rec is not None and horizon_ticks > 0:
+                age_ticks = current_tick - rec.last_burn_tick
+                if 0 <= age_ticks < horizon_ticks:
+                    floor_r = 1.0 - (1.0 - disc_f) * float(rec.severity)
+                    if floor_r < 0.0:
+                        floor_r = 0.0
+                    if floor_r < 1.0:
+                        recovery_f = age_ticks / float(horizon_ticks)
+                        mult_f *= floor_r + (1.0 - floor_r) * recovery_f
+
+        weighted_margin_per_space = (margin_unit_f / unit_sp_f) * mult_f
+        is_feeder_good = (
+            gid in staple_goods
+            and gid in pos_prod_goods
+            and gid in staple_def_set
+        )
+        candidates.append(
+            (weighted_margin_per_space, usable_space_f, gid, is_feeder_good, has_urgent)
+        )
+
+    if not candidates:
+        return ()
+
+    candidates.sort(key=lambda x: (x[0], x[2]), reverse=True)
+    return tuple(candidates)
+
+
+def _pack_leg_candidates(
+    candidates: tuple[tuple[float, float, str, bool, bool], ...],
+    cap_f: float,
+) -> tuple[float, bool, set[str], bool]:
+    """依船隊實際倉容上限於 O(goods) 累計單段純代數潛力。"""
+    if not candidates or cap_f <= 0.0:
+        return (0.0, False, set(), False)
+    rem_space_f = cap_f
+    leg_score_f = 0.0
+    has_feeder = False
+    has_urgent_hit = False
+    top_goods: set[str] = set()
+    for w_mps_f, max_sp_f, gid, is_feeder, is_urg in candidates:
+        if rem_space_f <= 0.0:
+            break
+        take_sp_f = max_sp_f if max_sp_f <= rem_space_f else rem_space_f
+        leg_score_f += w_mps_f * take_sp_f
+        rem_space_f -= take_sp_f
+        top_goods.add(gid)
+        if is_feeder:
+            has_feeder = True
+        if is_urg:
+            has_urgent_hit = True
+    return (leg_score_f, has_feeder, top_goods, has_urgent_hit)
+
+
+def _score_leg_algebraic(
+    *,
+    origin_intel: CityMarketIntel,
+    dest_intel: CityMarketIntel,
+    dest_profile: PortSupplyDemandProfile | None,
+    travel_ticks: int,
+    cargo_capacity: Fraction,
+    archetype: MerchantArchetype,
+    current_tick: int,
+    config: TraderAdvisorConfig,
+    trade_memory: MerchantTradeMemoryView | None,
+) -> tuple[float, bool, set[str], bool]:
+    """純代數快速單段評分（復用唯讀浮點快取，不跑 Waterfilling 與高頻 Fraction 運算）。"""
+    ranked = _build_leg_candidates(
+        origin_intel=origin_intel,
+        dest_intel=dest_intel,
+        dest_profile=dest_profile,
+        travel_ticks=travel_ticks,
+        archetype=archetype,
+        current_tick=current_tick,
+        config=config,
+        trade_memory=trade_memory,
+    )
+    return _pack_leg_candidates(ranked, float(cargo_capacity))
+
+
+def score_candidate_loop(
+    *,
+    loop_ports: tuple[str, ...],
+    fleet: FleetProfile,
+    archetype: MerchantArchetype,
+    known_intels: Mapping[str, CityMarketIntel],
+    profiles: Mapping[str, PortSupplyDemandProfile],
+    distance_cells_by_pair: Mapping[tuple[str, str], Fraction],
+    current_tick: int,
+    config: TraderAdvisorConfig,
+    trade_memory: MerchantTradeMemoryView | None = None,
+    _leg_cache: dict[tuple[str, str, Fraction, Fraction], tuple[float, bool, set[str], bool]]
+    | None = None,
+    _leg_candidates_cache: dict[
+        tuple[str, str, int], tuple[tuple[float, float, str, bool, bool], ...]
+    ]
+    | None = None,
+    _band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+    _local_prod_goods_by_city: Mapping[str, AbstractSet[str]] | None = None,
+    _per_good_spaces_f: Mapping[str, float] | None = None,
+    _voyage_ticks_cache: dict[tuple[str, str, Fraction], int] | None = None,
+) -> tuple[int, tuple[str, ...], bool, str]:
+    """步驟 3：依純代數潛力、流派距離指數、踩坑折減與穩糧獎勵計算環線日均分。"""
+    n_stops = len(loop_ports)
+    if n_stops < 2:
+        return (0, (), False, "INVALID:too_short")
+
+    total_potential_f = 0.0
+    total_ticks = 0
+    any_feeder = False
+    any_urgent = False
+    focus_goods: set[str] = set()
+    feeder_targets: list[str] = []
+    cap_f = float(fleet.cargo_capacity)
+
+    for i in range(n_stops):
+        orig_id = loop_ports[i]
+        dest_id = loop_ports[(i + 1) % n_stops]
+        vt_key = (orig_id, dest_id, fleet.speed_cells_per_tick)
+        travel_ticks = (
+            _voyage_ticks_cache.get(vt_key) if _voyage_ticks_cache is not None else None
+        )
+        orig_intel = known_intels.get(orig_id)
+        dest_intel = known_intels.get(dest_id)
+        if orig_intel is None or dest_intel is None:
+            return (0, (), False, "INVALID:missing_leg")
+        if travel_ticks is None:
+            dist_cells = distance_cells_by_pair.get((orig_id, dest_id))
+            if dist_cells is None:
+                return (0, (), False, "INVALID:missing_leg")
+            travel_ticks = compute_voyage_ticks(
+                dist_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=config.min_voyage_ticks,
+            )
+            if _voyage_ticks_cache is not None:
+                _voyage_ticks_cache[vt_key] = travel_ticks
+        total_ticks += travel_ticks + config.port_min_stay_ticks
+
+        cache_key = (orig_id, dest_id, fleet.cargo_capacity, fleet.speed_cells_per_tick)
+        cached = _leg_cache.get(cache_key) if _leg_cache is not None else None
+        if cached is None:
+            cand_key = (orig_id, dest_id, travel_ticks)
+            ranked = (
+                _leg_candidates_cache.get(cand_key)
+                if _leg_candidates_cache is not None
+                else None
+            )
+            if ranked is None:
+                orig_pos = (
+                    _local_prod_goods_by_city.get(orig_id)
+                    if _local_prod_goods_by_city is not None
+                    else None
+                )
+                ranked = _build_leg_candidates(
+                    origin_intel=orig_intel,
+                    dest_intel=dest_intel,
+                    dest_profile=profiles.get(dest_id),
+                    travel_ticks=travel_ticks,
+                    archetype=archetype,
+                    current_tick=current_tick,
+                    config=config,
+                    trade_memory=trade_memory,
+                    band_bounds_cache=_band_bounds_cache,
+                    orig_positive_prod_goods=orig_pos,
+                    per_good_spaces_f=_per_good_spaces_f,
+                )
+                if _leg_candidates_cache is not None:
+                    _leg_candidates_cache[cand_key] = ranked
+            cached = _pack_leg_candidates(ranked, cap_f)
+            if _leg_cache is not None:
+                _leg_cache[cache_key] = cached
+
+        leg_score_f, leg_feeder, leg_goods, leg_urgent = cached
+        total_potential_f += leg_score_f
+        focus_goods.update(leg_goods)
+        if leg_feeder:
+            any_feeder = True
+            feeder_targets.append(dest_id)
+        if leg_urgent:
+            any_urgent = True
+
+    if total_potential_f <= 0.0 or total_ticks <= 0:
+        return (0, tuple(sorted(focus_goods))[: config.max_focus_goods_per_mandate], False, "NO_PROFIT")
+
+    if any_feeder and config.enable_staple_feeder_bonus:
+        total_potential_f *= float(config.staple_feeder_bonus_multiplier)
+
+    alpha_f = (
+        float(config.distance_exponent_by_archetype[archetype])
+        if config.enable_archetypes
+        else 1.0
+    )
+    loop_days_f = total_ticks / float(config.ticks_per_day)
+    denom_f = loop_days_f if alpha_f == 1.0 else (loop_days_f ** alpha_f)
+    if denom_f <= 0.0:
+        return (0, (), False, "INVALID:denom")
+    score_int = max(1, int(round((total_potential_f / denom_f) * config.score_scale)))
+
+    top_goods = tuple(sorted(focus_goods))[: config.max_focus_goods_per_mandate]
+    if any_feeder and feeder_targets:
+        reason = f"FEEDER:staple@{feeder_targets[0]}"
+    elif any_urgent:
+        reason = f"TRUNK:urgent@{loop_ports[1]}"
+    else:
+        reason = f"TRUNK:{'->'.join(loop_ports)}"
+    return (score_int, top_goods, any_feeder, reason)
+
+
+def assign_guild_mandates(
+    *,
+    owner_key: str,
+    archetype: MerchantArchetype,
+    home_port_id: str | None,
+    fleets: tuple[FleetProfile, ...],
+    known_intels: Mapping[str, CityMarketIntel],
+    distance_cells_by_pair: Mapping[tuple[str, str], Fraction],
+    current_tick: int,
+    config: TraderAdvisorConfig,
+    existing_mandates: Mapping[str, FleetMandate] | None = None,
+    trade_memory: MerchantTradeMemoryView | None = None,
+    broken_fleet_ids: AbstractSet[str] = frozenset(),
+) -> dict[str, FleetMandate]:
+    """步驟 4：依商會情報與船隊結構產生全商會「班輪＋機動」雙軌不重疊航線委任狀。"""
+    del owner_key  # 純函數不依賴商會名稱，僅以結構資料與玩家一視同仁運算
+    if not fleets:
+        return {}
+
+    if not config.enable_liner_loops:
+        return {
+            fl.fleet_id: FleetMandate(
+                fleet_id=fl.fleet_id,
+                role=MandateRole.OPPORTUNIST_ROAMER,
+                loop_ports=(),
+                focus_goods=(),
+                issued_tick=current_tick,
+                expected_daily_score=0,
+                reason_tag="ROAMER:liner_loops_disabled",
+            )
+            for fl in fleets
+        }
+
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ] = {}
+    local_prod_goods_by_city: dict[str, frozenset[str]] = {
+        cid: (
+            frozenset(
+                gid
+                for gid, val in intel.local_daily_production.items()
+                if val > 0
+            )
+            if intel.local_daily_production
+            else frozenset()
+        )
+        for cid, intel in known_intels.items()
+    }
+    distance_floats_by_pair: dict[tuple[str, str], float] = {
+        pair: float(dist_val) for pair, dist_val in distance_cells_by_pair.items()
+    }
+    per_good_spaces_f: dict[str, float] = {
+        gid: float(sp) for gid, sp in config.per_good_cargo_spaces.items()
+    }
+    profiles = extract_port_supply_demand_profiles(
+        known_intels,
+        config=config,
+        _band_bounds_cache=band_bounds_cache,
+        _local_prod_goods_by_city=local_prod_goods_by_city,
+    )
+    known_port_ids = tuple(sorted(known_intels.keys()))
+    loop_pool_by_anchor: dict[str, tuple[tuple[str, ...], ...]] = {}
+    leg_cache: dict[
+        tuple[str, str, Fraction, Fraction], tuple[float, bool, set[str], bool]
+    ] = {}
+    leg_candidates_cache: dict[
+        tuple[str, str, int], tuple[tuple[float, float, str, bool, bool], ...]
+    ] = {}
+    voyage_ticks_cache: dict[tuple[str, str, Fraction], int] = {}
+
+    def _loops_for_anchor(anchor: str) -> tuple[tuple[str, ...], ...]:
+        if anchor not in loop_pool_by_anchor:
+            loop_pool_by_anchor[anchor] = generate_candidate_loops(
+                anchor_port_id=anchor,
+                known_port_ids=known_port_ids,
+                profiles=profiles,
+                distance_cells_by_pair=distance_cells_by_pair,
+                config=config,
+                _distance_floats_by_pair=distance_floats_by_pair,
+            )
+        return loop_pool_by_anchor[anchor]
+
+    n_fleets = len(fleets)
+    fleet_ids_set = {fl.fleet_id for fl in fleets}
+    reuse_roles = (
+        config.enable_mandate_hysteresis
+        and existing_mandates is not None
+        and set(existing_mandates.keys()) == fleet_ids_set
+    )
+
+    roles_by_fleet: dict[str, MandateRole] = {}
+    if reuse_roles and existing_mandates is not None:
+        for fl in fleets:
+            roles_by_fleet[fl.fleet_id] = existing_mandates[fl.fleet_id].role
+    else:
+        if n_fleets == 1:
+            only_role = (
+                MandateRole.STAPLE_FEEDER_LOOP
+                if archetype is MerchantArchetype.REGIONAL_STAPLE
+                else MandateRole.TRUNK_TRADE_LOOP
+            )
+            roles_by_fleet[fleets[0].fleet_id] = only_role
+        else:
+            num_liners = max(
+                1,
+                min(
+                    n_fleets - 1,
+                    _round_half_up_ratio(n_fleets, config.liner_fleet_ratio),
+                ),
+            )
+            num_roamers = n_fleets - num_liners
+            # 按容量升序、速度降序挑選體型最小／最快者為機動船（同型同速取末順位編隊）
+            roamer_candidates = sorted(fleets, key=lambda f: f.fleet_id, reverse=True)
+            roamer_candidates.sort(
+                key=lambda f: (f.cargo_capacity, -f.speed_cells_per_tick)
+            )
+            roamer_ids = {f.fleet_id for f in roamer_candidates[:num_roamers]}
+            for fid in roamer_ids:
+                roles_by_fleet[fid] = MandateRole.OPPORTUNIST_ROAMER
+
+            liners = [f for f in fleets if f.fleet_id not in roamer_ids]
+            if len(liners) == 1:
+                only_l = liners[0]
+                roles_by_fleet[only_l.fleet_id] = (
+                    MandateRole.STAPLE_FEEDER_LOOP
+                    if archetype is MerchantArchetype.REGIONAL_STAPLE
+                    else MandateRole.TRUNK_TRADE_LOOP
+                )
+            else:
+                feeder_cnt = len(liners) // 2
+                liners_small_fast = sorted(
+                    liners,
+                    key=lambda f: (f.cargo_capacity, -f.speed_cells_per_tick, f.fleet_id),
+                )
+                feeder_ids = {f.fleet_id for f in liners_small_fast[:feeder_cnt]}
+                for f in liners:
+                    roles_by_fleet[f.fleet_id] = (
+                        MandateRole.STAPLE_FEEDER_LOOP
+                        if f.fleet_id in feeder_ids
+                        else MandateRole.TRUNK_TRADE_LOOP
+                    )
+
+    result: dict[str, FleetMandate] = {}
+    for fl in fleets:
+        if roles_by_fleet[fl.fleet_id] is MandateRole.OPPORTUNIST_ROAMER:
+            result[fl.fleet_id] = FleetMandate(
+                fleet_id=fl.fleet_id,
+                role=MandateRole.OPPORTUNIST_ROAMER,
+                loop_ports=(),
+                focus_goods=(),
+                issued_tick=current_tick,
+                expected_daily_score=0,
+                reason_tag="ROAMER:flexible_arbitrage",
+            )
+
+    liner_fleets = [
+        fl for fl in fleets if roles_by_fleet[fl.fleet_id] is not MandateRole.OPPORTUNIST_ROAMER
+    ]
+    if archetype is MerchantArchetype.REGIONAL_STAPLE:
+        liner_fleets.sort(
+            key=lambda f: (
+                0 if roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP else 1,
+                f.cargo_capacity,
+                f.fleet_id,
+            )
+        )
+    else:
+        liner_fleets.sort(
+            key=lambda f: (
+                0 if roles_by_fleet[f.fleet_id] is MandateRole.TRUNK_TRADE_LOOP else 1,
+                -f.cargo_capacity,
+                f.fleet_id,
+            )
+        )
+
+    used_ext_sets: list[frozenset[str]] = []
+    used_ext_ports: set[str] = set()
+
+    for fl in liner_fleets:
+        role = roles_by_fleet[fl.fleet_id]
+        anchor = (
+            home_port_id
+            if (fl.bound_to_home_port and home_port_id is not None)
+            else fl.current_or_dest_port_id
+        )
+        candidate_loops = _loops_for_anchor(anchor)
+
+        scored: list[
+            tuple[
+                tuple[int, int, int, int, tuple[str, ...]],
+                tuple[str, ...],
+                int,
+                tuple[str, ...],
+                str,
+            ]
+        ] = []
+        for loop in candidate_loops:
+            ext_set = (
+                frozenset(p for p in loop if p != anchor)
+                if (fl.bound_to_home_port and home_port_id is not None)
+                else frozenset(loop)
+            )
+            if ext_set in used_ext_sets:
+                continue
+            sc, goods, is_feeder, reason = score_candidate_loop(
+                loop_ports=loop,
+                fleet=fl,
+                archetype=archetype,
+                known_intels=known_intels,
+                profiles=profiles,
+                distance_cells_by_pair=distance_cells_by_pair,
+                current_tick=current_tick,
+                config=config,
+                trade_memory=trade_memory,
+                _leg_cache=leg_cache,
+                _leg_candidates_cache=leg_candidates_cache,
+                _band_bounds_cache=band_bounds_cache,
+                _local_prod_goods_by_city=local_prod_goods_by_city,
+                _per_good_spaces_f=per_good_spaces_f,
+                _voyage_ticks_cache=voyage_ticks_cache,
+            )
+            if sc <= 0:
+                continue
+            role_match = (
+                1
+                if (role is MandateRole.STAPLE_FEEDER_LOOP and is_feeder)
+                else 0
+            )
+            disjoint_bonus = 1 if not (ext_set & used_ext_ports) else 0
+            sort_key = (role_match, disjoint_bonus, sc, -len(loop), loop)
+            scored.append((sort_key, loop, sc, goods, reason))
+
+        scored.sort(
+            key=lambda item: (
+                -item[0][0],
+                -item[0][1],
+                -item[0][2],
+                -item[0][3],
+                item[0][4],
+            )
+        )
+
+        chosen_loop: tuple[str, ...] = ()
+        chosen_score = 0
+        chosen_goods: tuple[str, ...] = ()
+        chosen_reason = "NO_VIABLE_LOOP"
+
+        if scored:
+            _, chosen_loop, chosen_score, chosen_goods, chosen_reason = scored[0]
+
+        if (
+            config.enable_mandate_hysteresis
+            and existing_mandates is not None
+            and fl.fleet_id in existing_mandates
+            and fl.fleet_id not in broken_fleet_ids
+        ):
+            old_m = existing_mandates[fl.fleet_id]
+            if len(old_m.loop_ports) >= 2 and anchor in old_m.loop_ports:
+                old_ext = (
+                    frozenset(p for p in old_m.loop_ports if p != anchor)
+                    if (fl.bound_to_home_port and home_port_id is not None)
+                    else frozenset(old_m.loop_ports)
+                )
+                if old_ext not in used_ext_sets:
+                    old_sc, old_goods, _, old_reason = score_candidate_loop(
+                        loop_ports=old_m.loop_ports,
+                        fleet=fl,
+                        archetype=archetype,
+                        known_intels=known_intels,
+                        profiles=profiles,
+                        distance_cells_by_pair=distance_cells_by_pair,
+                        current_tick=current_tick,
+                        config=config,
+                        trade_memory=trade_memory,
+                        _leg_cache=leg_cache,
+                        _leg_candidates_cache=leg_candidates_cache,
+                        _band_bounds_cache=band_bounds_cache,
+                        _local_prod_goods_by_city=local_prod_goods_by_city,
+                        _per_good_spaces_f=per_good_spaces_f,
+                        _voyage_ticks_cache=voyage_ticks_cache,
+                    )
+                    if old_sc > 0 and (
+                        not chosen_loop
+                        or Fraction(chosen_score, 1)
+                        < Fraction(old_sc, 1) * config.mandate_switch_hysteresis_ratio
+                    ):
+                        chosen_loop = old_m.loop_ports
+                        chosen_score = old_sc
+                        chosen_goods = old_goods
+                        chosen_reason = old_reason
+
+        if not chosen_loop:
+            result[fl.fleet_id] = FleetMandate(
+                fleet_id=fl.fleet_id,
+                role=MandateRole.OPPORTUNIST_ROAMER,
+                loop_ports=(),
+                focus_goods=(),
+                issued_tick=current_tick,
+                expected_daily_score=0,
+                reason_tag="ROAMER:fallback_no_viable_loop",
+            )
+            continue
+
+        chosen_ext = (
+            frozenset(p for p in chosen_loop if p != anchor)
+            if (fl.bound_to_home_port and home_port_id is not None)
+            else frozenset(chosen_loop)
+        )
+        used_ext_sets.append(chosen_ext)
+        used_ext_ports.update(chosen_ext)
+        result[fl.fleet_id] = FleetMandate(
+            fleet_id=fl.fleet_id,
+            role=role,
+            loop_ports=chosen_loop,
+            focus_goods=chosen_goods,
+            issued_tick=current_tick,
+            expected_daily_score=chosen_score,
+            reason_tag=chosen_reason,
+        )
+
+    return result

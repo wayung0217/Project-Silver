@@ -35,6 +35,7 @@ from silver_sim import (
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet
+from silver_sim.trader_advisor import MandateRole
 from silver_sim.trader_ai import (
     CityMarketIntel,
     PlannedTradeRoute,
@@ -66,6 +67,7 @@ PERCENT_MULTIPLIER = 100
 PCT_ROUND_DIGITS = 1
 RATIO_ROUND_DIGITS = 2
 MONEY_ROUND_DIGITS = 1
+TIME_ROUND_DIGITS = 3
 MS_PER_SECOND = 1000
 KIB_DIVISOR = 1024
 
@@ -179,6 +181,9 @@ class _ArrivalGoodEvent:
     ship_type_id: str
     qty_raw: int
     was_3plus_same_good_at_depart: bool
+    mandate_role: str = "roamer"
+    raw_mandate_role: str = "opportunist_roamer"
+    archetype: str = "trunk_merchant"
 
 
 @dataclass
@@ -220,6 +225,9 @@ class _DiagnosticLot:
     r_live_t0_proj_raw: int
     r_live_t0_raw: int
     plan_clamp_profit_diff_raw: int
+    mandate_role: str = "roamer"
+    raw_mandate_role: str = "opportunist_roamer"
+    archetype: str = "trunk_merchant"
     # 到港結算欄位
     has_arrived: bool = False
     arrival_tick: int = 0
@@ -273,6 +281,9 @@ class _ActiveTrip:
     dest_live_t0: CityMarketIntel
     dest_live_t0_proj: CityMarketIntel
     lots: list[_DiagnosticLot]
+    mandate_role: str = "roamer"
+    raw_mandate_role: str = "opportunist_roamer"
+    archetype: str = "trunk_merchant"
 
 
 @dataclass
@@ -403,6 +414,7 @@ class ProfitGapWaterfallReport:
     self_impact_by_port_tier: list[SelfImpactBreakdownRow] = field(default_factory=list)
     same_day_collision_splits: list[CollisionSplitRow] = field(default_factory=list)
     rolling_24h_collision_splits: list[CollisionSplitRow] = field(default_factory=list)
+    liner_vs_roamer_splits: list[CollisionSplitRow] = field(default_factory=list)
 
 
 @dataclass
@@ -436,6 +448,13 @@ class L4ADiagnosticReport:
     dataset2_ports: list[RiceDeliveryPortSummary]
     dataset2_small_ports_by_ship_type: list[RiceDeliveryPortSummary]
     dataset3_profit_gap: ProfitGapWaterfallReport
+    ms_per_tick: float = 0.0
+    ms_per_day: float = 0.0
+    phase_timings_seconds: dict[str, float] = field(default_factory=dict)
+    phase_timings_ms_per_day: dict[str, float] = field(default_factory=dict)
+    dataset1_by_mandate_role: list[ArrivalTimingGroupSummary] = field(default_factory=list)
+    city_summaries: list[dict[str, Any]] = field(default_factory=list)
+    trader_summary: dict[str, Any] = field(default_factory=dict)
 
 
 def _summarize_arrival_timing(
@@ -708,6 +727,7 @@ def run_l4a_diagnostic(
         seed_override=seed_override,
     )
     world = built.world
+    world.enable_phase_profiling()
     ai = built.trader_ai
     ledger = built.ledger
     rules = bundle.rules
@@ -716,6 +736,22 @@ def run_l4a_diagnostic(
     q_scale = rules.qty_scale
     city_ids = world.list_city_ids()
     city_name_map = {c.city_id: c.name_zh_tw for c in bundle.world_map.cities}
+    rice_short_days_city: dict[str, int] = {cid: 0 for cid in city_ids}
+    salt_short_days_city: dict[str, int] = {cid: 0 for cid in city_ids}
+    initial_cash_raw_by_trader: dict[str, int] = {
+        tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
+        for tr in bundle.world_map.traders
+    }
+
+    def _resolve_fleet_role_and_arch(fleet_obj: Fleet) -> tuple[str, str, str]:
+        m = ai.mandate_of(fleet_obj.fleet_id)
+        is_liner = m is not None and m.role in (
+            MandateRole.STAPLE_FEEDER_LOOP,
+            MandateRole.TRUNK_TRADE_LOOP,
+        )
+        raw_r = m.role.value if m is not None else MandateRole.OPPORTUNIST_ROAMER.value
+        arch = ai.archetype_of(fleet_obj.owner_account.entity_id).value
+        return ("liner" if is_liner else "roamer", raw_r, arch)
 
     # --- 狀態容器（全數為外部唯讀觀測） ---
     day_start_tick = 0
@@ -898,6 +934,7 @@ def run_l4a_diagnostic(
         next_trip_id += 1
         cur_day = ((current_tick - 1) // tpd) + 1 if current_tick > 0 else 1
         ship_tid = fleet.ships[0].ship_type.ship_type_id
+        m_role, m_raw_role, m_arch = _resolve_fleet_role_and_arch(fleet)
         trip_lots: list[_DiagnosticLot] = []
         sum_lot_buy_cost_raw = 0
         sum_lot_exp_profit_raw = 0
@@ -953,6 +990,9 @@ def run_l4a_diagnostic(
                 r_live_t0_proj_raw=r_live_t0_proj,
                 r_live_t0_raw=r_live_t0_raw,
                 plan_clamp_profit_diff_raw=clamp_diff,
+                mandate_role=m_role,
+                raw_mandate_role=m_raw_role,
+                archetype=m_arch,
             )
             next_lot_id += 1
             fifo_queues[(fid, gid)].append(lot)
@@ -975,6 +1015,9 @@ def run_l4a_diagnostic(
             dest_live_t0=dest_live_t0_with_self,
             dest_live_t0_proj=dest_live_t0_proj,
             lots=trip_lots,
+            mandate_role=m_role,
+            raw_mandate_role=m_raw_role,
+            archetype=m_arch,
         )
 
         # 出發港剛買過貨，更新出發港即時市場歷史
@@ -1126,11 +1169,19 @@ def run_l4a_diagnostic(
                 if qty_held.raw <= 0:
                     continue
                 was_3p = trip_good_flags.get(gid, False)
-                if not was_3p:
-                    # 檢查 fifo 隊列最前頭批是否出發時為 3+
-                    fq = fifo_queues.get((fid, gid))
-                    if fq:
-                        was_3p = any(l.was_3plus_same_good_at_depart for l in fq)
+                fq = fifo_queues.get((fid, gid))
+                if not was_3p and fq:
+                    was_3p = any(l.was_3plus_same_good_at_depart for l in fq)
+                if arrived_trip is not None:
+                    ev_role = arrived_trip.mandate_role
+                    ev_raw_role = arrived_trip.raw_mandate_role
+                    ev_arch = arrived_trip.archetype
+                elif fq:
+                    ev_role = fq[0].mandate_role
+                    ev_raw_role = fq[0].raw_mandate_role
+                    ev_arch = fq[0].archetype
+                else:
+                    ev_role, ev_raw_role, ev_arch = _resolve_fleet_role_and_arch(fleet)
                 arrival_good_events.append(
                     _ArrivalGoodEvent(
                         arrival_tick=current_tick,
@@ -1141,6 +1192,9 @@ def run_l4a_diagnostic(
                         ship_type_id=ship_tid,
                         qty_raw=qty_held.raw,
                         was_3plus_same_good_at_depart=was_3p,
+                        mandate_role=ev_role,
+                        raw_mandate_role=ev_raw_role,
+                        archetype=ev_arch,
                     )
                 )
 
@@ -1320,8 +1374,33 @@ def run_l4a_diagnostic(
             max_money_imb = max(max_money_imb, abs(ds.money_conservation.imbalance.raw))
             for grec in ds.global_goods_conservation.records:
                 max_goods_imb = max(max_goods_imb, abs(grec.imbalance.raw))
+            for cid_s, crep in ds.city_reports:
+                unmet_g = {
+                    rrec.good_id
+                    for rrec in crep.settlement.resident_records
+                    if not rrec.satisfied
+                }
+                if RICE_GOOD_ID in unmet_g:
+                    rice_short_days_city[cid_s] += 1
+                if "salt" in unmet_g:
+                    salt_short_days_city[cid_s] += 1
 
     elapsed = time.perf_counter() - t0
+    ms_per_tick = (
+        (elapsed * float(MS_PER_SECOND)) / total_ticks if total_ticks > 0 else 0.0
+    )
+    ms_per_day = (elapsed * float(MS_PER_SECOND)) / days if days > 0 else 0.0
+    raw_phase_timings = world.phase_timings_snapshot()
+    phase_timings_seconds = {
+        k: round(v, TIME_ROUND_DIGITS) for k, v in sorted(raw_phase_timings.items())
+    }
+    phase_timings_ms_per_day = {
+        k: round(
+            (v * float(MS_PER_SECOND)) / days if days > 0 else 0.0,
+            TIME_ROUND_DIGITS,
+        )
+        for k, v in sorted(raw_phase_timings.items())
+    }
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(KIB_DIVISOR)
     full_replay = ledger.verify_conservation(full_replay=True)
 
@@ -1427,6 +1506,33 @@ def run_l4a_diagnostic(
             [e for e in arrival_good_events if e.good_id == gid],
         )
         for gid in FOCUS_GOODS_ORDER
+    ]
+
+    dataset1_by_mandate_role = [
+        _summarize_arrival_timing(
+            "定期班輪 (liner)",
+            [e for e in arrival_good_events if e.mandate_role == "liner"],
+        ),
+        _summarize_arrival_timing(
+            "機動船隊 (roamer)",
+            [e for e in arrival_good_events if e.mandate_role == "roamer"],
+        ),
+        _summarize_arrival_timing(
+            "└ 穩糧補給班輪 (staple_feeder_loop)",
+            [
+                e
+                for e in arrival_good_events
+                if e.raw_mandate_role == MandateRole.STAPLE_FEEDER_LOOP.value
+            ],
+        ),
+        _summarize_arrival_timing(
+            "└ 主幹特產班輪 (trunk_trade_loop)",
+            [
+                e
+                for e in arrival_good_events
+                if e.raw_mandate_role == MandateRole.TRUNK_TRADE_LOOP.value
+            ],
+        ),
     ]
 
     # --- 整理資料集 2：運米貨量 / 目的地日消耗 ---
@@ -1595,6 +1701,122 @@ def run_l4a_diagnostic(
             m_scale,
         ),
     ]
+    liner_vs_roamer_splits = [
+        _summarize_collision_split(
+            "定期班輪 (liner)",
+            [l for l in arrived_lots if l.mandate_role == "liner"],
+            n_arr_lots,
+            m_scale,
+        ),
+        _summarize_collision_split(
+            "機動船隊 (roamer)",
+            [l for l in arrived_lots if l.mandate_role == "roamer"],
+            n_arr_lots,
+            m_scale,
+        ),
+        _summarize_collision_split(
+            "└ 穩糧補給班輪 (staple_feeder_loop)",
+            [
+                l
+                for l in arrived_lots
+                if l.raw_mandate_role == MandateRole.STAPLE_FEEDER_LOOP.value
+            ],
+            n_arr_lots,
+            m_scale,
+        ),
+        _summarize_collision_split(
+            "└ 主幹特產班輪 (trunk_trade_loop)",
+            [
+                l
+                for l in arrived_lots
+                if l.raw_mandate_role == MandateRole.TRUNK_TRADE_LOOP.value
+            ],
+            n_arr_lots,
+            m_scale,
+        ),
+    ]
+
+    ce_snap = built.city_expansion_engine.telemetry_snapshot()
+    city_summaries: list[dict[str, Any]] = []
+    for cid in city_ids:
+        sim_c = world.get_city(cid)
+        c_d1 = ce_snap.by_city.get(cid)
+        city_summaries.append(
+            {
+                "city_id": cid,
+                "name_zh_tw": city_name_map.get(cid, cid),
+                "pop_end": sim_c.total_population,
+                "pops_end_by_class": {
+                    cls.value: cnt for cls, cnt in sim_c.populations.items()
+                },
+                "rice_shortage_days": rice_short_days_city[cid],
+                "salt_shortage_days": salt_short_days_city[cid],
+                "active_workshops": sum(
+                    1 for ws in sim_c.workshops if not ws.is_mothballed
+                ),
+                "mothballed_workshops": sum(
+                    1 for ws in sim_c.workshops if ws.is_mothballed
+                ),
+                "total_workshops": len(sim_c.workshops),
+                "built_housing_count": (
+                    c_d1.housing_completed_total if c_d1 is not None else 0
+                ),
+                "built_workshop_count": (
+                    c_d1.workshop_completed_total if c_d1 is not None else 0
+                ),
+            }
+        )
+
+    per_trader_list: list[dict[str, Any]] = []
+    by_arch_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for tr in bundle.world_map.traders:
+        tid = tr.trader_id
+        init_raw_t = initial_cash_raw_by_trader[tid]
+        fin_raw_t = ledger.balance_of(built.trader_accounts[tid]).raw
+        net_whole_t = _money_whole(fin_raw_t - init_raw_t, m_scale)
+        fin_whole_t = _money_whole(fin_raw_t, m_scale)
+        arch_t = ai.archetype_of(tid).value
+        row_t: dict[str, Any] = {
+            "trader_id": tid,
+            "archetype": arch_t,
+            "final_balance_whole": fin_whole_t,
+            "net_profit_whole": net_whole_t,
+        }
+        per_trader_list.append(row_t)
+        by_arch_rows[arch_t].append(row_t)
+
+    archetype_sums_diag: dict[str, dict[str, Any]] = {}
+    for arch_k, rows_a in sorted(by_arch_rows.items()):
+        tot_np_a = sum(float(r["net_profit_whole"]) for r in rows_a)
+        cnt_a = len(rows_a)
+        archetype_sums_diag[arch_k] = {
+            "count": cnt_a,
+            "total_net_profit_whole": round(tot_np_a, MONEY_ROUND_DIGITS),
+            "avg_net_profit_whole": round(tot_np_a / cnt_a, MONEY_ROUND_DIGITS),
+            "weakest_final_balance_whole": min(
+                float(r["final_balance_whole"]) for r in rows_a
+            ),
+        }
+    weakest_t = (
+        min(
+            per_trader_list,
+            key=lambda r: (float(r["final_balance_whole"]), str(r["trader_id"])),
+        )
+        if per_trader_list
+        else None
+    )
+    trader_summary: dict[str, Any] = {
+        "trader_count": len(per_trader_list),
+        "total_net_profit_whole": round(
+            sum(float(r["net_profit_whole"]) for r in per_trader_list), MONEY_ROUND_DIGITS
+        ),
+        "weakest_final_balance_whole": (
+            weakest_t["final_balance_whole"] if weakest_t is not None else 0.0
+        ),
+        "weakest_trader_id": weakest_t["trader_id"] if weakest_t is not None else "",
+        "archetype_summaries": archetype_sums_diag,
+        "traders": per_trader_list,
+    }
 
     dataset3_profit_gap = ProfitGapWaterfallReport(
         headline_expected_trade_profit_whole=_money_whole(
@@ -1646,13 +1868,14 @@ def run_l4a_diagnostic(
         self_impact_by_port_tier=self_impact_by_port_tier,
         same_day_collision_splits=same_day_collision_splits,
         rolling_24h_collision_splits=rolling_24h_collision_splits,
+        liner_vs_roamer_splits=liner_vs_roamer_splits,
     )
 
     return L4ADiagnosticReport(
         days=days,
         startup_cash_whole=startup_cash_whole,
         allow_negative_buy=allow_negative_buy,
-        elapsed_seconds=round(elapsed, 3),
+        elapsed_seconds=round(elapsed, TIME_ROUND_DIGITS),
         peak_memory_mb=round(peak_mb, 2),
         actions_run_url=actions_run_url,
         max_money_imbalance_raw=max_money_imb,
@@ -1678,6 +1901,13 @@ def run_l4a_diagnostic(
         dataset2_ports=dataset2_ports,
         dataset2_small_ports_by_ship_type=dataset2_small_ports_by_ship_type,
         dataset3_profit_gap=dataset3_profit_gap,
+        ms_per_tick=round(ms_per_tick, TIME_ROUND_DIGITS),
+        ms_per_day=round(ms_per_day, TIME_ROUND_DIGITS),
+        phase_timings_seconds=phase_timings_seconds,
+        phase_timings_ms_per_day=phase_timings_ms_per_day,
+        dataset1_by_mandate_role=dataset1_by_mandate_role,
+        city_summaries=city_summaries,
+        trader_summary=trader_summary,
     )
 
 
@@ -1863,6 +2093,68 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
             f"{col_row.expected_new_profit_whole:,.1f} | {col_row.arrival_curve_profit_whole:+,.1f} | "
             f"{col_row.realized_fifo_profit_whole:+,.1f} | **{col_row.realization_pct:.1f}%** | {col_row.stoploss_or_partial_lot_pct:.1f}% |"
         )
+
+    if rep.dataset1_by_mandate_role:
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## 四、班輪（Liner）vs 機動船（Roamer）雙軌與流派摘要",
+                "",
+                "### 4-A 抵港節奏與同日撞車拆分",
+                "",
+                "| 船隊軌別 | 抵港貨批數 | ≤24小時 | 24~72小時 | 間隔中位 / 均 (h) | 同日 3+ (最大) | 滾動24h 3+ |",
+                "|---|---:|---:|---:|---|---|---|",
+            ]
+        )
+        for row in rep.dataset1_by_mandate_role:
+            lines.append(
+                f"| {row.group_label} | {row.arrival_events:,} | {row.gap_le_24h_pct:.1f}% | "
+                f"{row.gap_24_to_72h_pct:.1f}% | {row.gap_median_hours:.1f} / {row.gap_mean_hours:.1f} | "
+                f"{row.same_day_cluster_3plus_pct:.1f}%({row.same_day_max_cluster}) | "
+                f"{row.rolling_24h_3plus_pct:.1f}%({row.rolling_24h_max_cluster}) |"
+            )
+
+    if p3.liner_vs_roamer_splits:
+        lines.extend(
+            [
+                "",
+                "### 4-B 毛利實現率拆分（班輪 vs 機動）",
+                "",
+                "| 船隊軌別 | 貨批數 | 佔比 | 買貨成本 | 原預期毛利 | FIFO 實際毛利 | 毛利實現率 | 未能全清/斬倉 |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for col_row in p3.liner_vs_roamer_splits:
+            lines.append(
+                f"| {col_row.group_label} | {col_row.lot_count:,} | {col_row.share_pct:.1f}% | "
+                f"{col_row.buy_cost_whole:,.1f} | {col_row.expected_new_profit_whole:,.1f} | "
+                f"{col_row.realized_fifo_profit_whole:+,.1f} | **{col_row.realization_pct:.1f}%** | "
+                f"{col_row.stoploss_or_partial_lot_pct:.1f}% |"
+            )
+
+    if rep.phase_timings_seconds:
+        tot_p = sum(rep.phase_timings_seconds.values())
+        lines.extend(
+            [
+                "",
+                f"### 4-C 效能耗時摘要（`{rep.elapsed_seconds}` 秒，均 `{rep.ms_per_tick}` ms/tick，記憶體 `{rep.peak_memory_mb}` MB）",
+                "",
+                "| 階段鍵 | 耗時(秒) | 日均(ms/天) | 佔比 |",
+                "|---|---:|---:|---:|",
+            ]
+        )
+        for pk, sec in sorted(
+            rep.phase_timings_seconds.items(), key=lambda kv: kv[1], reverse=True
+        )[:10]:
+            pct = (
+                round((sec * float(PERCENT_MULTIPLIER)) / tot_p, PCT_ROUND_DIGITS)
+                if tot_p > 0.0
+                else 0.0
+            )
+            ms_d = rep.phase_timings_ms_per_day.get(pk, 0.0)
+            lines.append(f"| `{pk}` | {sec:.3f} | {ms_d:.3f} | {pct:.1f}% |")
 
     lines.append("")
     return "\n".join(lines)

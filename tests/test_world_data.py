@@ -933,3 +933,140 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
         )
     )
 
+
+def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
+    """驗證所有 data/*.json 無浮點數、22 商流派完整、且 broker_intel/trader_advisor 全參數具 metadata。"""
+    import json
+    from pathlib import Path
+    from typing import Any
+    from silver_sim.trader_advisor import MerchantArchetype
+
+    def _find_floats(obj: Any, path: str = "") -> list[str]:
+        hits: list[str] = []
+        if isinstance(obj, float):
+            hits.append(f"{path}={obj}")
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                hits.extend(_find_floats(v, f"{path}.{k}" if path else str(k)))
+        elif isinstance(obj, list):
+            for idx, v in enumerate(obj):
+                hits.extend(_find_floats(v, f"{path}[{idx}]"))
+        return hits
+
+    data_dir = Path("data")
+    for json_path in sorted(data_dir.glob("*.json")):
+        parsed = json.loads(json_path.read_text(encoding="utf-8"))
+        assert _find_floats(parsed) == [], f"{json_path} contains floats"
+
+    raw_map = json.loads((data_dir / "world_map.json").read_text(encoding="utf-8"))
+    traders_raw = raw_map["traders"]
+    assert len(traders_raw) == 22
+    arch_counts: dict[str, int] = {}
+    allowed_arch = {a.value for a in MerchantArchetype}
+    for entry in traders_raw:
+        assert "archetype" in entry
+        arch_val = entry["archetype"]
+        assert isinstance(arch_val, str) and arch_val in allowed_arch
+        arch_counts[arch_val] = arch_counts.get(arch_val, 0) + 1
+    assert arch_counts == {
+        "regional_staple": 10,
+        "trunk_merchant": 8,
+        "venture_arbitrageur": 4,
+    }
+
+    raw_rules = json.loads((data_dir / "economy_rules.json").read_text(encoding="utf-8"))
+    meta = raw_rules["parameter_metadata"]
+    for key in raw_rules["broker_intel"]:
+        mkey = f"broker_intel.{key}"
+        assert mkey in meta, f"missing metadata for {mkey}"
+        for req_field in ("purpose", "unit", "status", "source"):
+            assert req_field in meta[mkey] and isinstance(meta[mkey][req_field], str)
+    for key in raw_rules["trader_advisor"]:
+        mkey = f"trader_advisor.{key}"
+        assert mkey in meta, f"missing metadata for {mkey}"
+        for req_field in ("purpose", "unit", "status", "source"):
+            assert req_field in meta[mkey] and isinstance(meta[mkey][req_field], str)
+
+
+def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -> None:
+    """驗證 validate_world_data 會攔截非法的粉筆註記、商會顧問閾值與商人流派。"""
+    from pathlib import Path
+    from typing import Any, cast
+    from silver_sim.trader_advisor import MerchantArchetype
+    from silver_sim.world_data import load_world_data
+
+    bundle = load_world_data(Path("data"))
+    rules = bundle.rules
+    assert rules.broker_intel is not None
+    assert rules.trader_advisor is not None
+    bi = rules.broker_intel
+    ta = rules.trader_advisor
+
+    # 1) broker_intel 粉筆註記邊界檢查
+    bad_weight = dataclasses.replace(bi, local_departure_projection_weight=Fraction(5, 4))
+    assert any(
+        "local_departure_projection_weight" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(rules, broker_intel=bad_weight))
+        )
+    )
+    bad_horizon = dataclasses.replace(bi, local_departure_horizon_days=0)
+    assert any(
+        "local_departure_horizon_days" in msg
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(rules, broker_intel=bad_horizon))
+        )
+    )
+
+    # 2) trader_advisor 關鍵閾值檢查
+    invalid_advisor_cases = (
+        ("review_interval_days", dataclasses.replace(ta, review_interval_days=0)),
+        (
+            "mandate_switch_hysteresis_ratio",
+            dataclasses.replace(ta, mandate_switch_hysteresis_ratio=Fraction(9, 10)),
+        ),
+        ("liner_fleet_ratio", dataclasses.replace(ta, liner_fleet_ratio=Fraction(11, 10))),
+        (
+            "triangle_min_complementary_legs",
+            dataclasses.replace(ta, triangle_min_complementary_legs=0),
+        ),
+        (
+            "max_focus_goods_per_mandate",
+            dataclasses.replace(ta, max_focus_goods_per_mandate=0),
+        ),
+        (
+            "burn_initial_discount_ratio",
+            dataclasses.replace(ta, burn_initial_discount_ratio=Fraction(3, 2)),
+        ),
+        (
+            "algebraic_dest_depth_days",
+            dataclasses.replace(ta, algebraic_dest_depth_days=Fraction(0, 1)),
+        ),
+        (
+            "distance_exponent_by_archetype",
+            dataclasses.replace(
+                ta,
+                distance_exponent_by_archetype={
+                    MerchantArchetype.REGIONAL_STAPLE: Fraction(0, 1),
+                    MerchantArchetype.TRUNK_MERCHANT: Fraction(1, 1),
+                    MerchantArchetype.VENTURE_ARBITRAGEUR: Fraction(9, 10),
+                },
+            ),
+        ),
+    )
+    for field_kw, bad_ta in invalid_advisor_cases:
+        errs = validate_world_data(
+            dataclasses.replace(bundle, rules=dataclasses.replace(rules, trader_advisor=bad_ta))
+        )
+        assert any(field_kw in msg for msg in errs), f"{field_kw} not flagged: {errs}"
+
+    # 3) 非法商人流派檢查
+    bad_traders = (
+        dataclasses.replace(bundle.world_map.traders[0], archetype=cast(Any, "invalid_arch")),
+        *bundle.world_map.traders[1:],
+    )
+    bad_map = dataclasses.replace(bundle.world_map, traders=bad_traders)
+    errs_arch = validate_world_data(dataclasses.replace(bundle, world_map=bad_map))
+    assert any("非法流派" in msg for msg in errs_arch)
+
+

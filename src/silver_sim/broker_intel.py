@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -20,6 +20,7 @@ from silver_sim.pricing import DailyConsumptionSnapshot
 from silver_sim.trader_ai import (
     BuyOrderIntelEntry,
     CityMarketIntel,
+    _clone_intel_with_stock_deltas,
     capture_live_city_intel,
 )
 
@@ -36,6 +37,16 @@ def owner_book_key(owner_account: AccountId | str) -> str:
 
 
 @dataclass(frozen=True)
+class _LocalDepartureChalkEntry:
+    """本港碼頭單筆出港報關粉筆註記（僅存於出發港牙行，絕不跨港同步）。"""
+
+    departure_tick: int
+    owner_key: str
+    dest_port_id: str
+    cargo_raw_by_good: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
 class BrokerIntelConfig:
     """F2 牙行延遲情報網參數（全由 data/economy_rules.json 集中載入）。"""
 
@@ -46,6 +57,9 @@ class BrokerIntelConfig:
     stale_non_specialty_target_days: Fraction = Fraction(10)
     unknown_port_fallback_daily_demand: Fraction = Fraction(1)
     global_broadcast_buy_orders: bool = True
+    enable_local_departure_chalkboard: bool = False
+    local_departure_projection_weight: Fraction = Fraction(3, 4)
+    local_departure_horizon_days: int = 7
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -72,6 +86,21 @@ class BrokerIntelConfig:
             )
         if not isinstance(self.global_broadcast_buy_orders, bool):
             raise ValueError("global_broadcast_buy_orders must be bool")
+        if not isinstance(self.enable_local_departure_chalkboard, bool):
+            raise ValueError("enable_local_departure_chalkboard must be bool")
+        if (
+            self.local_departure_projection_weight < 0
+            or self.local_departure_projection_weight > 1
+        ):
+            raise ValueError(
+                "local_departure_projection_weight must be in [0, 1], "
+                f"got {self.local_departure_projection_weight}"
+            )
+        if self.local_departure_horizon_days < 1:
+            raise ValueError(
+                "local_departure_horizon_days must be >= 1, "
+                f"got {self.local_departure_horizon_days}"
+            )
 
 
 @dataclass(frozen=True)
@@ -119,6 +148,7 @@ class BrokerIntelNetwork:
         self._port_ledgers: dict[str, dict[str, CityMarketIntel]] = {}
         self._owner_ledgers: dict[str, dict[str, CityMarketIntel]] = {}
         self._carried_mailbags: dict[str, dict[str, CityMarketIntel]] = {}
+        self._local_departures: dict[str, dict[str, list[_LocalDepartureChalkEntry]]] = {}
         self._phase_timings: dict[str, float] | None = None
 
         # 每 tick 重複比價時共用意義相同之均值回歸 CityMarketIntel 實例，避免冗餘浮點快取重建
@@ -152,6 +182,7 @@ class BrokerIntelNetwork:
         self._port_ledgers.clear()
         self._owner_ledgers.clear()
         self._carried_mailbags.clear()
+        self._local_departures.clear()
         self._reverted_cache_tick = -1
         self._reverted_cache.clear()
         self._arrival_sync_count = 0
@@ -199,6 +230,33 @@ class BrokerIntelNetwork:
             self._owner_ledgers[owner_key] = ledger
         return ledger
 
+    def _resolve_owner_key_and_ledger(
+        self, owner_account: str
+    ) -> tuple[str, dict[str, CityMarketIntel] | None]:
+        if owner_account in self._owner_ledgers:
+            return owner_account, self._owner_ledgers[owner_account]
+        if ":" not in owner_account:
+            trader_key = f"trader:{owner_account}"
+            if trader_key in self._owner_ledgers:
+                return trader_key, self._owner_ledgers[trader_key]
+            return trader_key, None
+        return owner_account, None
+
+    def _prune_chalkboard_on_snapshot(
+        self, observer_port_id: str, target_port_id: str, new_observed_tick: int
+    ) -> None:
+        by_dest = self._local_departures.get(observer_port_id)
+        if not by_dest:
+            return
+        entries = by_dest.get(target_port_id)
+        if not entries:
+            return
+        kept = [e for e in entries if e.departure_tick > new_observed_tick]
+        if kept:
+            by_dest[target_port_id] = kept
+        else:
+            by_dest.pop(target_port_id, None)
+
     def on_fleet_arrival(
         self,
         world: MultiCityWorld,
@@ -222,6 +280,9 @@ class BrokerIntelNetwork:
                 if existing is None or snap.observed_tick > existing.observed_tick:
                     port_ledger[cid] = snap
                     self._port_snapshots_updated_by_mailbag += 1
+                    self._prune_chalkboard_on_snapshot(
+                        port_id, cid, snap.observed_tick
+                    )
 
         live_port_snap = capture_live_city_intel(
             world,
@@ -299,6 +360,37 @@ class BrokerIntelNetwork:
                 self._owner_snapshots_pulled_from_port += 1
 
         self._carried_mailbags[fleet.fleet_id] = dict(owner_ledger)
+        if (
+            self._config.enable_local_departure_chalkboard
+            and fleet.voyage is not None
+        ):
+            dest_port_id = fleet.voyage.route.destination_port_id
+            cargo_items = tuple(
+                (gid, q_raw)
+                for gid in fleet.cargo_hold.list_active_goods()
+                if (q_raw := fleet.cargo_hold.quantity_of(gid).raw) > 0
+            )
+            if cargo_items:
+                horizon_ticks = (
+                    self._config.local_departure_horizon_days
+                    * world.config.ticks_per_day
+                )
+                min_keep_tick = current_tick - horizon_ticks
+                by_dest = self._local_departures.setdefault(origin_port_id, {})
+                entries = [
+                    e
+                    for e in by_dest.get(dest_port_id, ())
+                    if e.departure_tick >= min_keep_tick
+                ]
+                entries.append(
+                    _LocalDepartureChalkEntry(
+                        departure_tick=current_tick,
+                        owner_key=owner_key,
+                        dest_port_id=dest_port_id,
+                        cargo_raw_by_good=cargo_items,
+                    )
+                )
+                by_dest[dest_port_id] = entries
         self._departure_sync_count += 1
         self._record_sync_elapsed(t0)
 
@@ -566,6 +658,59 @@ class BrokerIntelNetwork:
 
     # --- OwnerAwareMarketIntelProvider（供散商／玩家讀取）---
 
+    def _apply_local_departure_chalkboard(
+        self,
+        *,
+        world: MultiCityWorld,
+        observer_port_id: str,
+        target_port_id: str,
+        resolved_owner_key: str,
+        base_snap: CityMarketIntel,
+        current_tick: int,
+    ) -> CityMarketIntel:
+        """套用出發港牙行之本港出港報關粉筆註記（僅限他商、較所選快照更新且於有效視窗內）。"""
+        if (
+            not self._config.enable_local_departure_chalkboard
+            or self._config.local_departure_projection_weight <= 0
+        ):
+            return base_snap
+        by_dest = self._local_departures.get(observer_port_id)
+        if not by_dest:
+            return base_snap
+        entries = by_dest.get(target_port_id)
+        if not entries:
+            return base_snap
+
+        horizon_ticks = (
+            self._config.local_departure_horizon_days * world.config.ticks_per_day
+        )
+        min_keep_tick = current_tick - horizon_ticks
+        snap_tick = base_snap.observed_tick
+
+        sum_raw_by_good: dict[str, int] = {}
+        for entry in entries:
+            if entry.owner_key == resolved_owner_key:
+                continue
+            if entry.departure_tick <= snap_tick:
+                continue
+            if entry.departure_tick < min_keep_tick or entry.departure_tick > current_tick:
+                continue
+            for gid, q_raw in entry.cargo_raw_by_good:
+                sum_raw_by_good[gid] = sum_raw_by_good.get(gid, 0) + q_raw
+
+        if not sum_raw_by_good:
+            return base_snap
+
+        weight = self._config.local_departure_projection_weight
+        deltas_raw: dict[str, int] = {}
+        for gid, tot_raw in sum_raw_by_good.items():
+            add_raw = (tot_raw * weight.numerator) // weight.denominator
+            if add_raw > 0:
+                deltas_raw[gid] = add_raw
+        if not deltas_raw:
+            return base_snap
+        return _clone_intel_with_stock_deltas(base_snap, deltas_raw)
+
     def get_trader_city_intel(
         self,
         world: MultiCityWorld,
@@ -575,7 +720,7 @@ class BrokerIntelNetwork:
         owner_account: str,
         current_tick: int,
     ) -> CityMarketIntel:
-        """依「停靠港即時＋自家業主簿 ∪ 本港牙行（取較新）＋均值回歸＋全球急單」回傳散商估值快照。"""
+        """依「停靠港即時＋自家業主簿 ∪ 本港牙行（取較新）＋均值回歸＋可選粉筆註記＋全球急單」回傳散商估值快照。"""
         if city_id == observer_port_id:
             return capture_live_city_intel(
                 world,
@@ -584,9 +729,9 @@ class BrokerIntelNetwork:
                 include_buy_orders=True,
             )
 
-        owner_ledger = self._owner_ledgers.get(owner_account)
-        if owner_ledger is None and ":" not in owner_account:
-            owner_ledger = self._owner_ledgers.get(f"trader:{owner_account}")
+        resolved_owner_key, owner_ledger = self._resolve_owner_key_and_ledger(
+            owner_account
+        )
         port_ledger = self._port_ledgers.get(observer_port_id)
 
         o_snap = owner_ledger.get(city_id) if owner_ledger is not None else None
@@ -599,14 +744,23 @@ class BrokerIntelNetwork:
             chosen = o_snap if o_snap is not None else p_snap
 
         if chosen is None:
-            return self._build_unknown_port_fallback(
+            base_snap = self._build_unknown_port_fallback(
                 world,
                 city_id,
                 current_tick=current_tick,
             )
-        return self._revert_snapshot_for_trader(
-            world,
-            chosen,
+        else:
+            base_snap = self._revert_snapshot_for_trader(
+                world,
+                chosen,
+                current_tick=current_tick,
+            )
+        return self._apply_local_departure_chalkboard(
+            world=world,
+            observer_port_id=observer_port_id,
+            target_port_id=city_id,
+            resolved_owner_key=resolved_owner_key,
+            base_snap=base_snap,
             current_tick=current_tick,
         )
 
@@ -630,6 +784,58 @@ class BrokerIntelNetwork:
             for cid in world.list_city_ids()
         }
 
+    def get_guild_advisor_intels(
+        self,
+        world: MultiCityWorld,
+        *,
+        owner_account: str,
+        legal_observer_port_ids: Iterable[str],
+        current_tick: int,
+    ) -> dict[str, CityMarketIntel]:
+        """依合法觀察港集合回傳商會戰略顧問可用之市場估值快照。
+
+        - `legal_observer_port_ids` 內之港口（如母港辦事處與當下停港船所在港）回傳當下即時快照；
+        - 其餘港口僅從「業主私人情報簿 ∪ 合法觀察港牙行簿」取最新快照並套用均值回歸；
+        - 若 `legal_observer_port_ids` 為空（如自由商全船在海），嚴格只讀業主私人簿，絕不偷窺任何港口牙行。
+        """
+        legal_ports = frozenset(legal_observer_port_ids)
+        _, owner_ledger = self._resolve_owner_key_and_ledger(owner_account)
+        sorted_legal = tuple(sorted(legal_ports))
+        result: dict[str, CityMarketIntel] = {}
+
+        for cid in world.list_city_ids():
+            if cid in legal_ports:
+                result[cid] = capture_live_city_intel(
+                    world,
+                    cid,
+                    current_tick=current_tick,
+                    include_buy_orders=True,
+                )
+                continue
+
+            best_snap = owner_ledger.get(cid) if owner_ledger is not None else None
+            for pid in sorted_legal:
+                p_ledger = self._port_ledgers.get(pid)
+                p_snap = p_ledger.get(cid) if p_ledger is not None else None
+                if p_snap is not None and (
+                    best_snap is None or p_snap.observed_tick > best_snap.observed_tick
+                ):
+                    best_snap = p_snap
+
+            if best_snap is None:
+                result[cid] = self._build_unknown_port_fallback(
+                    world,
+                    cid,
+                    current_tick=current_tick,
+                )
+            else:
+                result[cid] = self._revert_snapshot_for_trader(
+                    world,
+                    best_snap,
+                    current_tick=current_tick,
+                )
+        return result
+
     # --- 唯讀檢視與遙測 ---
 
     def port_ledger_snapshot(self, port_id: str) -> dict[str, CityMarketIntel]:
@@ -649,6 +855,27 @@ class BrokerIntelNetwork:
         if trader_key in self._owner_ledgers:
             return dict(self._owner_ledgers[trader_key])
         return {}
+
+    def local_departure_chalkboard_snapshot(
+        self, observer_port_id: str, dest_port_id: str | None = None
+    ) -> tuple[tuple[int, str, str, tuple[tuple[str, int], ...]], ...]:
+        """唯讀檢視指定港口牙行當前保管之本港出港粉筆註記明細。"""
+        by_dest = self._local_departures.get(observer_port_id)
+        if not by_dest:
+            return ()
+        if dest_port_id is not None:
+            entries = by_dest.get(dest_port_id, ())
+            return tuple(
+                (e.departure_tick, e.owner_key, e.dest_port_id, e.cargo_raw_by_good)
+                for e in entries
+            )
+        all_items: list[tuple[int, str, str, tuple[tuple[str, int], ...]]] = []
+        for d_id in sorted(by_dest.keys()):
+            for e in by_dest[d_id]:
+                all_items.append(
+                    (e.departure_tick, e.owner_key, e.dest_port_id, e.cargo_raw_by_good)
+                )
+        return tuple(all_items)
 
     def fleet_mailbag_snapshot(self, fleet_id: str) -> dict[str, CityMarketIntel]:
         """唯讀檢視指定在途船隊隨船郵袋內容。"""

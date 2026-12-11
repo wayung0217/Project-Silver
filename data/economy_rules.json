@@ -118,7 +118,57 @@
     "stale_specialty_target_days": "28",
     "stale_non_specialty_target_days": "15",
     "unknown_port_fallback_daily_demand": "1",
-    "global_broadcast_buy_orders": true
+    "global_broadcast_buy_orders": true,
+    "enable_local_departure_chalkboard": false,
+    "local_departure_projection_weight": "0.75",
+    "local_departure_horizon_days": 7
+  },
+  "trader_advisor": {
+    "enabled": true,
+    "enable_liner_loops": true,
+    "enable_archetypes": true,
+    "enable_burn_memory": true,
+    "enable_staple_feeder_bonus": true,
+    "enable_mandate_hysteresis": true,
+    "enable_liner_circuit_breaker": true,
+    "review_interval_days": 7,
+    "mandate_switch_hysteresis_ratio": "1.20",
+    "emergency_replan_cooldown_days": 3,
+    "broken_loop_replan_delay_ticks": 12,
+    "broken_consecutive_unprofitable_legs": 2,
+    "roamer_exact_shortlist_size": 3,
+    "distance_exponent_by_archetype": {
+      "regional_staple": "1.20",
+      "trunk_merchant": "1.00",
+      "venture_arbitrageur": "0.90"
+    },
+    "staple_score_multiplier_by_archetype": {
+      "regional_staple": "1.25",
+      "trunk_merchant": "1.00",
+      "venture_arbitrageur": "1.00"
+    },
+    "trunk_specialty_multiplier_by_archetype": {
+      "regional_staple": "1.00",
+      "trunk_merchant": "1.20",
+      "venture_arbitrageur": "1.00"
+    },
+    "urgent_shortage_multiplier_by_archetype": {
+      "regional_staple": "1.00",
+      "trunk_merchant": "1.00",
+      "venture_arbitrageur": "1.25"
+    },
+    "staple_feeder_low_stock_days": "15",
+    "staple_feeder_bonus_multiplier": "1.50",
+    "max_triangle_loops_per_anchor": 30,
+    "triangle_neighbor_pool_size": 8,
+    "triangle_min_complementary_legs": 2,
+    "max_focus_goods_per_mandate": 4,
+    "liner_fleet_ratio": "0.70",
+    "score_scale": 100,
+    "burn_memory_horizon_days": 14,
+    "burn_realization_threshold": "0.30",
+    "burn_initial_discount_ratio": "0.65",
+    "algebraic_dest_depth_days": "4"
   },
   "workshop_standards": {
     "max_workers_by_tier": {
@@ -899,6 +949,198 @@
       "unit": "城市數（>= 1）",
       "status": "待定",
       "source": "docs/design/economy_v10.md §8.5"
+    },
+    "broker_intel.enable_local_departure_chalkboard": {
+      "purpose": "獨立切換是否於出發港牙行啟用本港出港報關粉筆註記（預設關閉；僅限他商、僅存出發港、絕不跨港與洩漏給 B-1）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "broker_intel.local_departure_projection_weight": {
+      "purpose": "啟用本港出港報關粉筆註記時，將較所選快照更新之他商出發同向貨量計入目標港預估庫存之權重",
+      "unit": "無因次比例（0..1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "broker_intel.local_departure_horizon_days": {
+      "purpose": "本港出港報關粉筆註記在出發港牙行保留之有效天數上限（逾時或被更新郵袋覆蓋即自動清除）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enabled": {
+      "purpose": "L2 商會戰略顧問＋L1 班輪／機動雙軌總開關（關閉時退回 l4a-intel-baseline 原型）",
+      "unit": "布林開關",
+      "status": "已定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_liner_loops": {
+      "purpose": "獨立切換是否啟用商會班輪週期循環委任與 L1 班輪 O(1) 執行",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_archetypes": {
+      "purpose": "獨立切換是否套用商號公開流派距離衰減指數與貨類權重倍率",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_burn_memory": {
+      "purpose": "獨立切換是否啟用 14 天自家踩坑私帳記憶排序懲罰（嚴禁影響實體估價）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_staple_feeder_bonus": {
+      "purpose": "獨立切換是否啟用穩糧補給線對貧民必需品缺口港之分數加成",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_mandate_hysteresis": {
+      "purpose": "獨立切換是否啟用週檢換線與角色調整 1.20x 慣性保護門檻",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.enable_liner_circuit_breaker": {
+      "purpose": "獨立切換是否啟用班輪連續無利站數熔斷與緊急重簽機制",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.review_interval_days": {
+      "purpose": "L2 商會戰略顧問交錯週檢間隔天數",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.mandate_switch_hysteresis_ratio": {
+      "purpose": "週檢換線慣性門檻倍率，新環線日均分須達舊環線此倍數以上方允許換線",
+      "unit": "無因次倍率（>= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.emergency_replan_cooldown_days": {
+      "purpose": "同一商會觸發班輪熔斷緊急重簽之間的最短冷卻天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.broken_loop_replan_delay_ticks": {
+      "purpose": "班輪在無利港口至少停泊並嘗試檢查達此 tick 數後方計入熔斷無利站與允許觸發緊急重簽",
+      "unit": "模擬 Tick 數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.broken_consecutive_unprofitable_legs": {
+      "purpose": "觸發班輪熔斷所需連續無法出發且無利可圖的站點／檢查次數上限",
+      "unit": "次數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.roamer_exact_shortlist_size": {
+      "purpose": "機動船（OPPORTUNIST_ROAMER）正規全圖比價進入精算 Waterfilling 並供工具 2 隨機分流的候選港口數量",
+      "unit": "港口數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.distance_exponent_by_archetype": {
+      "purpose": "各公開流派之航線循環天數距離懲罰指數 α（regional_staple / trunk_merchant / venture_arbitrageur）",
+      "unit": "無因次指數（> 0，十進位字串對照表）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.staple_score_multiplier_by_archetype": {
+      "purpose": "各公開流派對貧民必需品民生貨（由 data/consumption.json 動態讀取）之顧問排序權重倍率",
+      "unit": "無因次倍率（> 0，十進位字串對照表）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.trunk_specialty_multiplier_by_archetype": {
+      "purpose": "各公開流派對非民生特產貨之顧問排序權重倍率",
+      "unit": "無因次倍率（> 0，十進位字串對照表）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.urgent_shortage_multiplier_by_archetype": {
+      "purpose": "各公開流派對急單 PortBuyOrder 或 0 級缺貨燈目標貨之顧問排序權重倍率",
+      "unit": "無因次倍率（> 0，十進位字串對照表）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.staple_feeder_low_stock_days": {
+      "purpose": "無現地自產貧民必需品之港口判定進入穩糧警戒缺口的最大可支撐庫存天數門檻",
+      "unit": "消耗天數（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.staple_feeder_bonus_multiplier": {
+      "purpose": "含穩糧補給命中貨段之候選環線所得分數加成倍率",
+      "unit": "無因次倍率（>= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.max_triangle_loops_per_anchor": {
+      "purpose": "單一錨點港於步驟 2 最多保留納入步驟 3 代數評分之互補三角環線數量上限",
+      "unit": "環線條數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.triangle_neighbor_pool_size": {
+      "purpose": "建立三角環線候選池時納入的最近鄰港口數量（另外無條件併入全部亮穩糧缺口或急單港）",
+      "unit": "港口數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.triangle_min_complementary_legs": {
+      "purpose": "候選三角環線三段航程中至少須具備供需互補（餘貨配缺口或穩糧缺口）的段數下限",
+      "unit": "航段數（1..3）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.max_focus_goods_per_mandate": {
+      "purpose": "單紙 FleetMandate 最多列舉之重點聚焦貨物數量上限",
+      "unit": "貨種數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.liner_fleet_ratio": {
+      "purpose": "單一商會船隊數 >= 2 時分配為定期班輪（TRUNK/FEEDER）之目標比例（其餘動態保留為機動船）",
+      "unit": "無因次比例（0..1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.score_scale": {
+      "purpose": "將步驟 3 代數日均評分換算為整數 expected_daily_score 的定點縮放倍率",
+      "unit": "整數倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.burn_memory_horizon_days": {
+      "purpose": "自家船隊於特定港貨踩坑虧損後之排序懲罰記憶線性恢復總天數",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.burn_realization_threshold": {
+      "purpose": "新買入到港貨批實際毛利低於預期毛利此比率時，觸發自家踩坑記憶登記",
+      "unit": "無因次比例（0..1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.burn_initial_discount_ratio": {
+      "purpose": "剛發生踩坑當下（age = 0）對該港該貨排序分數套用之初始折減係數",
+      "unit": "無因次比例（0..1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
+    },
+    "trader_advisor.algebraic_dest_depth_days": {
+      "purpose": "L2 週檢步驟 3 純代數評分估算單趟銷地吞吐空間時採用的標準參考消費天數視窗",
+      "unit": "消費天數（> 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v11.md §7.3"
     }
   }
 }

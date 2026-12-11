@@ -47,6 +47,16 @@ from silver_sim.pricing import (
     PriceModel,
 )
 from silver_sim.sea_chart import RouteNotFoundError, SeaRoute, compute_voyage_ticks
+from silver_sim.trader_advisor import (
+    FleetBurnRecord,
+    FleetMandate,
+    FleetProfile,
+    MandateRole,
+    MerchantArchetype,
+    MerchantTradeMemoryView,
+    TraderAdvisorConfig,
+    assign_guild_mandates,
+)
 from silver_sim.warehouse import InsufficientStockError
 
 if TYPE_CHECKING:
@@ -298,6 +308,13 @@ class TraderAITelemetry:
     expected_trade_profit_raw_total: int = 0
     top_k_dispersed_dispatches: int = 0
     preventive_restock_dispatches: int = 0
+    liner_trade_dispatches: int = 0
+    liner_empty_reposition_dispatches: int = 0
+    liner_skip_stop_dispatches: int = 0
+    liner_circuit_breaker_triggers: int = 0
+    advisor_reviews_run: int = 0
+    burn_memory_records_logged: int = 0
+    roamer_trade_dispatches: int = 0
 
 
 @dataclass(frozen=True)
@@ -335,6 +352,11 @@ class FleetAITelemetry:
     stop_loss_relocation_qty_raw: int = 0
     top_k_dispersed_dispatches: int = 0
     preventive_restock_dispatches: int = 0
+    liner_trade_dispatches: int = 0
+    roamer_trade_dispatches: int = 0
+    liner_empty_reposition_dispatches: int = 0
+    liner_skip_stop_dispatches: int = 0
+    liner_circuit_breaker_triggers: int = 0
 
 
 @dataclass
@@ -371,6 +393,11 @@ class _MutableFleetTelemetry:
     stop_loss_relocation_qty_raw: int = 0
     top_k_dispersed_dispatches: int = 0
     preventive_restock_dispatches: int = 0
+    liner_trade_dispatches: int = 0
+    roamer_trade_dispatches: int = 0
+    liner_empty_reposition_dispatches: int = 0
+    liner_skip_stop_dispatches: int = 0
+    liner_circuit_breaker_triggers: int = 0
 
     def to_frozen(self) -> FleetAITelemetry:
         return FleetAITelemetry(
@@ -409,6 +436,11 @@ class _MutableFleetTelemetry:
             stop_loss_relocation_qty_raw=self.stop_loss_relocation_qty_raw,
             top_k_dispersed_dispatches=self.top_k_dispersed_dispatches,
             preventive_restock_dispatches=self.preventive_restock_dispatches,
+            liner_trade_dispatches=self.liner_trade_dispatches,
+            roamer_trade_dispatches=self.roamer_trade_dispatches,
+            liner_empty_reposition_dispatches=self.liner_empty_reposition_dispatches,
+            liner_skip_stop_dispatches=self.liner_skip_stop_dispatches,
+            liner_circuit_breaker_triggers=self.liner_circuit_breaker_triggers,
         )
 
 
@@ -852,7 +884,33 @@ class CityMarketIntel:
         cached = self._spot_price_float_cache.get(good_id)
         if cached is not None:
             return cached
-        val = float(self.current_price(good_id))
+        if isinstance(self.price_model, FiveBandPriceModel):
+            cons_f = self.consumption_float(good_id)
+            if cons_f <= 0.0:
+                val = float(self.price_model.profile_of(good_id).price_floor)
+            else:
+                d = self.stock_float(good_id) / cons_f
+                knots = self.price_model.clamped_days_knots_float(
+                    good_id, is_specialty=self.is_specialty(good_id)
+                )
+                if d <= knots[0][0]:
+                    val = knots[0][1]
+                elif d >= knots[-1][0]:
+                    val = knots[-1][1]
+                else:
+                    val = knots[-1][1]
+                    for idx in range(len(knots) - 1):
+                        x0, y0 = knots[idx]
+                        x1, y1 = knots[idx + 1]
+                        if d <= x1:
+                            val = (
+                                y0
+                                if x1 <= x0
+                                else y0 + (y1 - y0) * ((d - x0) / (x1 - x0))
+                            )
+                            break
+        else:
+            val = float(self.current_price(good_id))
         self._spot_price_float_cache[good_id] = val
         return val
 
@@ -1047,6 +1105,21 @@ class OwnerAwareMarketIntelProvider(MarketIntelProvider, Protocol):
         *,
         observer_port_id: str,
         owner_account: str,
+        current_tick: int,
+    ) -> dict[str, CityMarketIntel]:
+        ...
+
+
+@runtime_checkable
+class GuildAdvisorIntelProvider(Protocol):
+    """商會戰略顧問週檢情報介面（嚴格限定合法觀察港清單；自由散商全船在海傳入空集合只讀私帳）。"""
+
+    def get_guild_advisor_intels(
+        self,
+        world: MultiCityWorld,
+        *,
+        owner_account: str,
+        legal_observer_port_ids: Iterable[str],
         current_tick: int,
     ) -> dict[str, CityMarketIntel]:
         ...
@@ -3089,12 +3162,18 @@ class TrampTraderAI:
         *,
         config: TraderAIConfig,
         intel_provider: MarketIntelProvider | None = None,
+        advisor_config: TraderAdvisorConfig | None = None,
+        trader_archetypes: Mapping[str, MerchantArchetype] | None = None,
     ) -> None:
         self._config = config
         self._intel_provider: MarketIntelProvider = (
             intel_provider
             if intel_provider is not None
             else RealtimeMarketIntelProvider()
+        )
+        self._advisor_config = advisor_config
+        self._trader_archetypes: dict[str, MerchantArchetype] = (
+            dict(trader_archetypes) if trader_archetypes is not None else {}
         )
         self._last_arrival_processed_tick: dict[str, int] = {}
         self._idle_next_check_tick: dict[str, int] = {}
@@ -3113,6 +3192,21 @@ class TrampTraderAI:
         self._added_ship_seq: dict[str, int] = {}
         self._added_ship_crews: dict[str, int] = {}
 
+        # L2 商會戰略顧問 ＋ 14 天自家踩坑私帳記憶 ＋ L1 班輪執行／熔斷狀態
+        self._mandates: dict[str, FleetMandate] = {}
+        self._advisor_owner_phase: dict[str, int] = {}
+        self._advisor_phases_initialized: bool = False
+        self._sea_distance_cache_cities: tuple[str, ...] = ()
+        self._sea_distance_cache: dict[tuple[str, str], Fraction] = {}
+        self._burn_memory: dict[str, dict[tuple[str, str], FleetBurnRecord]] = {}
+        self._pending_leg_expectations: dict[
+            str, tuple[str, int, tuple[tuple[str, int, Fraction], ...]]
+        ] = {}
+        self._liner_unprofitable_streak: dict[str, int] = {}
+        self._liner_last_fail_mark: dict[str, tuple[str, int, int]] = {}
+        self._broken_liner_fleets: dict[str, set[str]] = {}
+        self._last_emergency_replan_tick: dict[str, int] = {}
+
         self._decision_evaluations = 0
         self._idle_cooldown_skips = 0
         self._quick_reject_skips = 0
@@ -3129,6 +3223,13 @@ class TrampTraderAI:
         self._expected_trade_profit_raw_total = 0
         self._top_k_dispersed_dispatches = 0
         self._preventive_restock_dispatches = 0
+        self._liner_trade_dispatches = 0
+        self._liner_empty_reposition_dispatches = 0
+        self._liner_skip_stop_dispatches = 0
+        self._liner_circuit_breaker_triggers = 0
+        self._advisor_reviews_run = 0
+        self._burn_memory_records_logged = 0
+        self._roamer_trade_dispatches = 0
         self._phase_timings: dict[str, float] | None = None
 
     def set_phase_timings(self, timings: dict[str, float] | None) -> None:
@@ -3139,6 +3240,10 @@ class TrampTraderAI:
     def config(self) -> TraderAIConfig:
         return self._config
 
+    @property
+    def advisor_config(self) -> TraderAdvisorConfig | None:
+        return self._advisor_config
+
     def forced_liquidation_goods_of(self, fleet_id: str) -> frozenset[str]:
         """查詢船隊目前正在趕往目的港強制斬倉清倉之貨物集合（唯讀，供紅線遙測區分）。"""
         return frozenset(self._forced_liquidation_goods.get(fleet_id, ()))
@@ -3146,6 +3251,30 @@ class TrampTraderAI:
     def added_ship_crews(self) -> dict[str, int]:
         """回傳動態擴編新增之各船編號與標準水手編制（供水手編制守恆紅線核對）。"""
         return dict(self._added_ship_crews)
+
+    def archetype_of(self, owner_id: str) -> MerchantArchetype:
+        """查詢指定商人之公開商號流派（預設為 TRUNK_MERCHANT）。"""
+        key = owner_id.split(":", 1)[1] if ":" in owner_id else owner_id
+        return self._trader_archetypes.get(key, MerchantArchetype.TRUNK_MERCHANT)
+
+    def mandate_of(self, fleet_id: str) -> FleetMandate | None:
+        """唯讀查詢指定船隊目前持有之商會戰略委任狀。"""
+        return self._mandates.get(fleet_id)
+
+    def mandates_snapshot(self) -> dict[str, FleetMandate]:
+        """唯讀快照所有船隊當前之商會戰略委任狀。"""
+        return {fid: self._mandates[fid] for fid in sorted(self._mandates.keys())}
+
+    def burn_memory_snapshot(
+        self, owner_key: str
+    ) -> dict[tuple[str, str], FleetBurnRecord]:
+        """唯讀檢視指定商號自家 14 天踩坑私帳記憶。"""
+        resolved = (
+            owner_key
+            if ":" in owner_key
+            else f"{AccountType.TRADER.value}:{owner_key}"
+        )
+        return dict(self._burn_memory.get(resolved, ()))
 
     @property
     def intel_provider(self) -> MarketIntelProvider:
@@ -3170,7 +3299,821 @@ class TrampTraderAI:
             expected_trade_profit_raw_total=self._expected_trade_profit_raw_total,
             top_k_dispersed_dispatches=self._top_k_dispersed_dispatches,
             preventive_restock_dispatches=self._preventive_restock_dispatches,
+            liner_trade_dispatches=self._liner_trade_dispatches,
+            liner_empty_reposition_dispatches=self._liner_empty_reposition_dispatches,
+            liner_skip_stop_dispatches=self._liner_skip_stop_dispatches,
+            liner_circuit_breaker_triggers=self._liner_circuit_breaker_triggers,
+            advisor_reviews_run=self._advisor_reviews_run,
+            burn_memory_records_logged=self._burn_memory_records_logged,
+            roamer_trade_dispatches=self._roamer_trade_dispatches,
         )
+
+    @staticmethod
+    def _owner_key_from_account(owner_account: AccountId) -> str:
+        return f"{owner_account.account_type.value}:{owner_account.entity_id}"
+
+    def _advisor_enabled(self) -> bool:
+        return self._advisor_config is not None and self._advisor_config.enabled
+
+    def _get_sea_distances_by_pair(
+        self, world: MultiCityWorld
+    ) -> dict[tuple[str, str], Fraction]:
+        city_ids = tuple(sorted(world.list_city_ids()))
+        if self._sea_distance_cache_cities != city_ids or not self._sea_distance_cache:
+            dist_map: dict[tuple[str, str], Fraction] = {}
+            for orig_id in city_ids:
+                for dest_id in city_ids:
+                    if orig_id == dest_id:
+                        continue
+                    try:
+                        route = world.sea_chart.shortest_route(orig_id, dest_id)
+                        dist_map[(orig_id, dest_id)] = route.total_distance_cells
+                    except RouteNotFoundError:
+                        continue
+            self._sea_distance_cache_cities = city_ids
+            self._sea_distance_cache = dist_map
+        return self._sea_distance_cache
+
+    def _ensure_advisor_phases(self, owner_ids: Iterable[str]) -> None:
+        adv = self._advisor_config
+        if adv is None:
+            return
+        interval = adv.review_interval_days
+        sorted_owners = sorted(set(owner_ids))
+        if not self._advisor_phases_initialized:
+            self._advisor_phases_initialized = True
+            rng = random.Random(self._config.initial_stagger_seed)
+            pool = list(range(interval))
+            rng.shuffle(pool)
+            for idx, oid in enumerate(sorted_owners):
+                if idx > 0 and idx % interval == 0:
+                    rng.shuffle(pool)
+                self._advisor_owner_phase[oid] = pool[idx % interval]
+            return
+        for oid in sorted_owners:
+            if oid not in self._advisor_owner_phase:
+                self._advisor_owner_phase[oid] = len(self._advisor_owner_phase) % interval
+
+    def initialize_advisor_mandates(
+        self, world: MultiCityWorld, *, current_tick: int = 0
+    ) -> int:
+        """開局（tick 0）初始化全部商會戰略顧問週檢相位與首紙船隊委任狀。"""
+        adv = self._advisor_config
+        if adv is None or not adv.enabled:
+            return 0
+        fleets_by_owner: dict[str, list[Fleet]] = {}
+        for fl in sorted(world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
+            if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            fleets_by_owner.setdefault(fl.owner_account.entity_id, []).append(fl)
+        if not fleets_by_owner:
+            return 0
+        self._advisor_phases_initialized = False
+        self._advisor_owner_phase.clear()
+        self._ensure_advisor_phases(fleets_by_owner.keys())
+        reviewed = 0
+        for owner_id in sorted(fleets_by_owner.keys()):
+            self._review_single_owner_mandates(
+                world,
+                owner_id=owner_id,
+                current_tick=current_tick,
+                owner_fleets=fleets_by_owner[owner_id],
+            )
+            reviewed += 1
+        return reviewed
+
+    def review_trader_advisor_mandates(
+        self, world: MultiCityWorld, day_index: int
+    ) -> int:
+        """L2 交錯 7 天日終週檢：僅替當日相位到期之商會重新推論不重疊委任狀。"""
+        adv = self._advisor_config
+        if adv is None or not adv.enabled:
+            return 0
+        fleets_by_owner: dict[str, list[Fleet]] = {}
+        for fl in sorted(world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
+            if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            fleets_by_owner.setdefault(fl.owner_account.entity_id, []).append(fl)
+        if not fleets_by_owner:
+            return 0
+        self._ensure_advisor_phases(fleets_by_owner.keys())
+        interval = adv.review_interval_days
+        phase_due = day_index % interval
+        current_tick = day_index * world.config.ticks_per_day
+        reviewed = 0
+        for owner_id in sorted(fleets_by_owner.keys()):
+            if self._advisor_owner_phase.get(owner_id) != phase_due:
+                continue
+            self._review_single_owner_mandates(
+                world,
+                owner_id=owner_id,
+                current_tick=current_tick,
+                owner_fleets=fleets_by_owner[owner_id],
+            )
+            reviewed += 1
+        return reviewed
+
+    def _review_single_owner_mandates(
+        self,
+        world: MultiCityWorld,
+        *,
+        owner_id: str,
+        current_tick: int,
+        owner_fleets: Iterable[Fleet] | None = None,
+    ) -> dict[str, FleetMandate]:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled:
+            return {}
+        if owner_fleets is None:
+            fleets = tuple(
+                sorted(
+                    (
+                        fl
+                        for fl in world.fleet_registry.list_fleets()
+                        if fl.owner_account.account_type is AccountType.TRADER
+                        and fl.owner_account.entity_id == owner_id
+                    ),
+                    key=lambda f: f.fleet_id,
+                )
+            )
+        else:
+            fleets = tuple(sorted(owner_fleets, key=lambda f: f.fleet_id))
+        if not fleets:
+            return {}
+
+        home_port_id: str | None = None
+        legal_ports: set[str] = set()
+        profiles: list[FleetProfile] = []
+        for fl in fleets:
+            if fl.home_port_id is not None and home_port_id is None:
+                home_port_id = fl.home_port_id
+            if fl.status is FleetStatus.DOCKED and fl.current_port_id is not None:
+                legal_ports.add(fl.current_port_id)
+                cur_or_dest = fl.current_port_id
+            elif fl.voyage is not None:
+                cur_or_dest = fl.voyage.route.destination_port_id
+            else:
+                cur_or_dest = fl.home_port_id or ""
+            profiles.append(
+                FleetProfile(
+                    fleet_id=fl.fleet_id,
+                    home_port_id=fl.home_port_id,
+                    bound_to_home_port=(fl.home_port_id is not None),
+                    current_or_dest_port_id=cur_or_dest,
+                    cargo_capacity=fl.total_cargo_capacity,
+                    speed_cells_per_tick=fl.speed_cells_per_tick,
+                )
+            )
+        if home_port_id is not None:
+            legal_ports.add(home_port_id)
+
+        owner_key = f"{AccountType.TRADER.value}:{owner_id}"
+        if isinstance(self._intel_provider, GuildAdvisorIntelProvider):
+            known_intels = self._intel_provider.get_guild_advisor_intels(
+                world,
+                owner_account=owner_key,
+                legal_observer_port_ids=sorted(legal_ports),
+                current_tick=current_tick,
+            )
+        else:
+            obs_port = (
+                home_port_id
+                if home_port_id is not None
+                else (sorted(legal_ports)[0] if legal_ports else None)
+            )
+            if obs_port is not None:
+                known_intels = self._intel_provider.get_all_city_intel(
+                    world,
+                    observer_port_id=obs_port,
+                    current_tick=current_tick,
+                )
+            else:
+                known_intels = {
+                    cid: capture_live_city_intel(
+                        world, cid, current_tick=current_tick, include_buy_orders=True
+                    )
+                    for cid in world.list_city_ids()
+                }
+
+        existing = {
+            fl.fleet_id: self._mandates[fl.fleet_id]
+            for fl in fleets
+            if fl.fleet_id in self._mandates
+        }
+        mem_view = (
+            MerchantTradeMemoryView(records_by_key=self._burn_memory.get(owner_key, {}))
+            if adv.enable_burn_memory
+            else None
+        )
+        broken_ids = frozenset(self._broken_liner_fleets.get(owner_id, ()))
+        new_mandates = assign_guild_mandates(
+            owner_key=owner_key,
+            archetype=self.archetype_of(owner_id),
+            home_port_id=home_port_id,
+            fleets=tuple(profiles),
+            known_intels=known_intels,
+            distance_cells_by_pair=self._get_sea_distances_by_pair(world),
+            current_tick=current_tick,
+            config=adv,
+            existing_mandates=existing if existing else None,
+            trade_memory=mem_view,
+            broken_fleet_ids=broken_ids,
+        )
+        for fid, new_m in new_mandates.items():
+            old_m = self._mandates.get(fid)
+            self._mandates[fid] = new_m
+            if (
+                old_m is None
+                or old_m.loop_ports != new_m.loop_ports
+                or old_m.role is not new_m.role
+                or fid in broken_ids
+            ):
+                self._liner_unprofitable_streak.pop(fid, None)
+                self._liner_last_fail_mark.pop(fid, None)
+        if owner_id in self._broken_liner_fleets:
+            for fid in new_mandates:
+                self._broken_liner_fleets[owner_id].discard(fid)
+        self._advisor_reviews_run += 1
+        return new_mandates
+
+    def _has_burn_memory_for_owner(self, owner_account: AccountId) -> bool:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_burn_memory:
+            return False
+        return bool(self._burn_memory.get(self._owner_key_from_account(owner_account)))
+
+    def _record_burn_event(
+        self,
+        *,
+        owner_account: AccountId,
+        port_id: str,
+        good_id: str,
+        current_tick: int,
+        severity: Fraction = Fraction(1, 1),
+    ) -> None:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_burn_memory:
+            return
+        owner_key = self._owner_key_from_account(owner_account)
+        book = self._burn_memory.setdefault(owner_key, {})
+        book[(port_id, good_id)] = FleetBurnRecord(
+            port_id=port_id,
+            good_id=good_id,
+            last_burn_tick=current_tick,
+            severity=severity,
+        )
+        self._burn_memory_records_logged += 1
+
+    def _route_burn_multiplier(
+        self,
+        fleet: Fleet,
+        dest_id: str,
+        good_ids: Iterable[str],
+        current_tick: int,
+    ) -> Fraction:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_burn_memory:
+            return Fraction(1, 1)
+        owner_key = self._owner_key_from_account(fleet.owner_account)
+        records = self._burn_memory.get(owner_key)
+        if not records:
+            return Fraction(1, 1)
+        goods = tuple(good_ids)
+        if not goods:
+            return Fraction(1, 1)
+        if all((dest_id, gid) not in records for gid in goods):
+            return Fraction(1, 1)
+        mem = MerchantTradeMemoryView(records_by_key=records)
+        total = Fraction(0)
+        for gid in goods:
+            total += mem.burn_multiplier(
+                dest_id, gid, current_tick=current_tick, config=adv
+            )
+        return total / Fraction(len(goods), 1)
+
+    def _route_burn_multiplier_float(
+        self,
+        fleet: Fleet,
+        dest_id: str,
+        good_ids: Iterable[str],
+        current_tick: int,
+    ) -> float:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_burn_memory:
+            return 1.0
+        owner_key = self._owner_key_from_account(fleet.owner_account)
+        records = self._burn_memory.get(owner_key)
+        if not records:
+            return 1.0
+        horizon_ticks = adv.burn_memory_horizon_days * adv.ticks_per_day
+        if horizon_ticks <= 0:
+            return 1.0
+        disc_f = float(adv.burn_initial_discount_ratio)
+        total_f = 0.0
+        cnt = 0
+        for gid in good_ids:
+            cnt += 1
+            rec = records.get((dest_id, gid))
+            if rec is None:
+                total_f += 1.0
+                continue
+            age_ticks = current_tick - rec.last_burn_tick
+            if age_ticks < 0 or age_ticks >= horizon_ticks:
+                total_f += 1.0
+                continue
+            floor_r = 1.0 - (1.0 - disc_f) * float(rec.severity)
+            if floor_r < 0.0:
+                floor_r = 0.0
+            if floor_r >= 1.0:
+                total_f += 1.0
+            else:
+                total_f += floor_r + (1.0 - floor_r) * (age_ticks / float(horizon_ticks))
+        return (total_f / cnt) if cnt > 0 else 1.0
+
+    def _active_liner_mandate(self, fleet_id: str) -> FleetMandate | None:
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_liner_loops:
+            return None
+        mandate = self._mandates.get(fleet_id)
+        if mandate is None:
+            return None
+        if mandate.role not in (
+            MandateRole.STAPLE_FEEDER_LOOP,
+            MandateRole.TRUNK_TRADE_LOOP,
+        ):
+            return None
+        if len(mandate.loop_ports) < 2:
+            return None
+        return mandate
+
+    def _liner_target_ports(
+        self,
+        *,
+        world: MultiCityWorld,
+        port_id: str,
+        mandate: FleetMandate,
+    ) -> tuple[str, str, bool] | None:
+        loop = mandate.loop_ports
+        n_stops = len(loop)
+        if n_stops < 2:
+            return None
+        if port_id in loop:
+            idx = loop.index(port_id)
+            return (
+                loop[(idx + 1) % n_stops],
+                loop[(idx + 2) % n_stops],
+                False,
+            )
+        best_entry_idx: int | None = None
+        best_dist: Fraction | None = None
+        for idx, cand_port in enumerate(loop):
+            try:
+                route = world.sea_chart.shortest_route(port_id, cand_port)
+            except RouteNotFoundError:
+                continue
+            d = route.total_distance_cells
+            if best_dist is None or d < best_dist:
+                best_dist = d
+                best_entry_idx = idx
+        if best_entry_idx is None:
+            return None
+        return (
+            loop[best_entry_idx],
+            loop[(best_entry_idx + 1) % n_stops],
+            True,
+        )
+
+    def _fetch_liner_intel_subset(
+        self,
+        world: MultiCityWorld,
+        *,
+        fleet: Fleet,
+        port_id: str,
+        target_port_ids: Iterable[str],
+        current_tick: int,
+    ) -> dict[str, CityMarketIntel]:
+        seen: set[str] = set()
+        needed: list[str] = []
+        for cid in (port_id, *target_port_ids):
+            if cid and cid not in seen:
+                seen.add(cid)
+                needed.append(cid)
+        return {
+            cid: self._fetch_city_intel(
+                world,
+                cid,
+                fleet=fleet,
+                port_id=port_id,
+                current_tick=current_tick,
+            )
+            for cid in needed
+        }
+
+    def _reset_liner_failure(self, fleet_id: str) -> None:
+        self._liner_unprofitable_streak.pop(fleet_id, None)
+        self._liner_last_fail_mark.pop(fleet_id, None)
+
+    def _try_dispatch_liner(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        current_tick: int,
+        mandate: FleetMandate,
+        existing_intel: dict[str, CityMarketIntel] | None = None,
+    ) -> bool:
+        """L1 班輪 O(1) 執行：只抓 2～3 港情報並對指定環線下站執行精算／合法空跑／跳站。"""
+        targets = self._liner_target_ports(
+            world=world, port_id=port_id, mandate=mandate
+        )
+        if targets is None:
+            return False
+        next_stop, after_next, is_smooth_entry = targets
+        fid = fleet.fleet_id
+        stats = self._get_fleet_stats(fleet)
+        self._planned_returns.pop(fid, None)
+        self._planned_reposition_buys.pop(fid, None)
+
+        timings = self._phase_timings
+        t_fetch = time.perf_counter() if timings is not None else 0.0
+        if existing_intel is not None and port_id in existing_intel and next_stop in existing_intel and after_next in existing_intel:
+            raw_sub = existing_intel
+        else:
+            raw_sub = self._fetch_liner_intel_subset(
+                world,
+                fleet=fleet,
+                port_id=port_id,
+                target_port_ids=(next_stop, after_next),
+                current_tick=current_tick,
+            )
+        if timings is not None:
+            elapsed = time.perf_counter() - t_fetch
+            # handle_docked_trader_fleet 目前在 tick_trader_route_eval_buy，扣除切換時間記至 intel_fetch
+            timings["tick_trader_intel_fetch"] = (
+                timings.get("tick_trader_intel_fetch", 0.0) + elapsed
+            )
+            timings["tick_trader_route_eval_buy"] = (
+                timings.get("tick_trader_route_eval_buy", 0.0) - elapsed
+            )
+
+        if port_id not in raw_sub or next_stop not in raw_sub:
+            return False
+
+        if self._is_upgraded_mode(fleet):
+            sell_intel, future_buy_intel = _build_projected_intel_maps(
+                world=world,
+                raw_intel=raw_sub,
+                exclude_fleet_id=fid,
+                config=self._config,
+                planned_returns=self._planned_returns,
+                planned_reposition_buys=self._planned_reposition_buys,
+                owner_account=fleet.owner_account,
+            )
+        else:
+            sell_intel = raw_sub
+            future_buy_intel = raw_sub
+
+        leftovers = self._leftover_snapshot(fleet)
+        max_leftover_age = self._max_leftover_age_ticks(leftovers, current_tick)
+        rem_space = fleet.remaining_cargo_space(
+            per_good_spaces=world.config.per_good_cargo_spaces,
+            default_space=world.config.default_good_cargo_space,
+        )
+        available_cash = world.ledger.balance_of(fleet.owner_account)
+        unlimited_cash = world.ledger.trader_allow_negative_buy
+        stay = self._score_stay_ticks(world)
+        tpd = world.config.ticks_per_day
+        proj_ratio = self._config.voyage_consumption_projection_ratio
+        proj_ratio_f = float(proj_ratio)
+        home_id = fleet.home_port_id
+        rem_f = float(rem_space)
+        cap_f = float(fleet.total_cargo_capacity)
+        cash_f = float(available_cash.to_fraction())
+        per_good_f = (
+            {k: float(v) for k, v in world.config.per_good_cargo_spaces.items()}
+            if world.config.per_good_cargo_spaces
+            else None
+        )
+        def_sp_f = float(world.config.default_good_cargo_space)
+
+        # 1. 優先檢驗現行環線下站 port_id -> next_stop
+        t_next: int | None = None
+        try:
+            r_next = world.sea_chart.shortest_route(port_id, next_stop)
+            t_next = compute_voyage_ticks(
+                r_next.total_distance_cells,
+                fleet.speed_cells_per_tick,
+                min_voyage_ticks=world.config.min_voyage_ticks,
+            )
+        except RouteNotFoundError:
+            t_next = None
+
+        if t_next is not None and not self._leftover_would_expire_en_route(
+            max_leftover_age, t_next
+        ):
+            v_next_f = (
+                (t_next / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
+            )
+            est_primary, qr_prim, _, _ = _fast_screen_route_float_detail(
+                origin_intel=raw_sub[port_id],
+                dest_intel=sell_intel[next_stop],
+                remaining_cargo_space=rem_f,
+                available_cash_float=cash_f,
+                unlimited_cash=unlimited_cash,
+                per_good_spaces_float=per_good_f,
+                default_space_float=def_sp_f,
+                leftover_goods=leftovers,
+                config=self._config,
+                voyage_days_float=v_next_f,
+            )
+            self._quick_reject_skips += qr_prim
+            if est_primary > 0.0:
+                primary_plan = plan_trade_route(
+                    origin_intel=raw_sub[port_id],
+                    dest_intel=sell_intel[next_stop],
+                    travel_ticks=t_next,
+                    remaining_cargo_space=rem_space,
+                    available_cash=available_cash,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces=world.config.per_good_cargo_spaces,
+                    default_good_cargo_space=world.config.default_good_cargo_space,
+                    leftover_goods=leftovers,
+                    config=self._config,
+                    port_min_stay_ticks=stay,
+                    ticks_per_day=tpd,
+                )
+                if primary_plan.qualifies:
+                    is_prev = False
+                    if home_id is not None and next_stop == home_id:
+                        v_days = (
+                            Fraction(t_next, tpd) * proj_ratio
+                            if proj_ratio > 0
+                            else Fraction(0)
+                        )
+                        goods_del = {g for g, _ in primary_plan.buy_quantities} | {
+                            g for g, _ in primary_plan.dest_leftover_sold
+                        }
+                        _, is_prev = self._home_port_priority_multiplier(
+                            sell_intel[next_stop],
+                            goods_del,
+                            urgent_voyage_days=v_days,
+                            arrival_voyage_days=Fraction(t_next, tpd),
+                        )
+                    if self._execute_outbound_plan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        plan=primary_plan,
+                        was_preventive_restock=is_prev,
+                    ):
+                        self._reset_liner_failure(fid)
+                        self._liner_trade_dispatches += 1
+                        stats.liner_trade_dispatches += 1
+                        return True
+
+        # 2. 合法空跑補貨／拉糧：船艙潔淨無餘貨時，評估 port_id ->(空) next_stop ->(滿) after_next
+        if (
+            not leftovers
+            and t_next is not None
+            and after_next != next_stop
+            and next_stop in future_buy_intel
+            and after_next in sell_intel
+        ):
+            try:
+                r_na = world.sea_chart.shortest_route(next_stop, after_next)
+                t_na = compute_voyage_ticks(
+                    r_na.total_distance_cells,
+                    fleet.speed_cells_per_tick,
+                    min_voyage_ticks=world.config.min_voyage_ticks,
+                )
+            except RouteNotFoundError:
+                t_na = None
+            if t_na is not None:
+                proj_ticks_na = t_next + stay + t_na
+                v_na_f = (
+                    (proj_ticks_na / float(tpd)) * proj_ratio_f
+                    if proj_ratio_f > 0.0
+                    else 0.0
+                )
+                est_next, qr_next, _, _ = _fast_screen_route_float_detail(
+                    origin_intel=future_buy_intel[next_stop],
+                    dest_intel=sell_intel[after_next],
+                    remaining_cargo_space=cap_f,
+                    available_cash_float=cash_f,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces_float=per_good_f,
+                    default_space_float=def_sp_f,
+                    leftover_goods=None,
+                    config=self._config,
+                    voyage_days_float=v_na_f,
+                )
+                self._quick_reject_skips += qr_next
+                if est_next > 0.0:
+                    next_plan = plan_trade_route(
+                        origin_intel=future_buy_intel[next_stop],
+                        dest_intel=sell_intel[after_next],
+                        travel_ticks=t_na,
+                        remaining_cargo_space=fleet.total_cargo_capacity,
+                        available_cash=available_cash,
+                        unlimited_cash=unlimited_cash,
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_good_cargo_space=world.config.default_good_cargo_space,
+                        leftover_goods=None,
+                        config=self._config,
+                        port_min_stay_ticks=stay,
+                        ticks_per_day=tpd,
+                        projection_ticks=proj_ticks_na,
+                    )
+                    if (
+                        next_plan.qualifies
+                        and next_plan.buy_quantities
+                        and next_plan.expected_net_profit.raw > 0
+                    ):
+                        if home_id is not None and after_next == home_id:
+                            self._planned_returns[fid] = (
+                                home_id,
+                                next_stop,
+                                dict(next_plan.buy_quantities),
+                            )
+                        elif self._config.reposition_origin_reservation_ratio > 0:
+                            self._planned_reposition_buys[fid] = (
+                                after_next,
+                                next_stop,
+                                dict(next_plan.buy_quantities),
+                            )
+                        is_prev_repo = False
+                        if home_id is not None and after_next == home_id:
+                            v_days_na = (
+                                Fraction(proj_ticks_na, tpd) * proj_ratio
+                                if proj_ratio > 0
+                                else Fraction(0)
+                            )
+                            _, is_prev_repo = self._home_port_priority_multiplier(
+                                sell_intel[after_next],
+                                (g for g, _ in next_plan.buy_quantities),
+                                urgent_voyage_days=v_days_na,
+                                arrival_voyage_days=Fraction(proj_ticks_na, tpd),
+                            )
+                        self._reset_liner_failure(fid)
+                        self._liner_empty_reposition_dispatches += 1
+                        stats.liner_empty_reposition_dispatches += 1
+                        self._depart_fleet_tracked(
+                            world=world,
+                            fleet=fleet,
+                            destination_port_id=next_stop,
+                            current_tick=current_tick,
+                            dispatch_kind="reposition",
+                            was_preventive_restock=is_prev_repo,
+                        )
+                        return True
+
+        # 3. 3 港環線允許跳站減損：若 P_i -> P_{i+1} 連空跑亦無利，改測 P_i -> P_{i+2}
+        if (
+            len(mandate.loop_ports) >= 3
+            and not is_smooth_entry
+            and after_next not in (port_id, next_stop)
+            and after_next in sell_intel
+        ):
+            try:
+                r_skip = world.sea_chart.shortest_route(port_id, after_next)
+                t_skip = compute_voyage_ticks(
+                    r_skip.total_distance_cells,
+                    fleet.speed_cells_per_tick,
+                    min_voyage_ticks=world.config.min_voyage_ticks,
+                )
+            except RouteNotFoundError:
+                t_skip = None
+            if t_skip is not None and not self._leftover_would_expire_en_route(
+                max_leftover_age, t_skip
+            ):
+                v_skip_f = (
+                    (t_skip / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
+                )
+                est_skip, qr_skip, _, _ = _fast_screen_route_float_detail(
+                    origin_intel=raw_sub[port_id],
+                    dest_intel=sell_intel[after_next],
+                    remaining_cargo_space=rem_f,
+                    available_cash_float=cash_f,
+                    unlimited_cash=unlimited_cash,
+                    per_good_spaces_float=per_good_f,
+                    default_space_float=def_sp_f,
+                    leftover_goods=leftovers,
+                    config=self._config,
+                    voyage_days_float=v_skip_f,
+                )
+                self._quick_reject_skips += qr_skip
+                if est_skip > 0.0:
+                    skip_plan = plan_trade_route(
+                        origin_intel=raw_sub[port_id],
+                        dest_intel=sell_intel[after_next],
+                        travel_ticks=t_skip,
+                        remaining_cargo_space=rem_space,
+                        available_cash=available_cash,
+                        unlimited_cash=unlimited_cash,
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_good_cargo_space=world.config.default_good_cargo_space,
+                        leftover_goods=leftovers,
+                        config=self._config,
+                        port_min_stay_ticks=stay,
+                        ticks_per_day=tpd,
+                    )
+                    if skip_plan.qualifies:
+                        is_prev_skip = False
+                        if home_id is not None and after_next == home_id:
+                            v_days_s = (
+                                Fraction(t_skip, tpd) * proj_ratio
+                                if proj_ratio > 0
+                                else Fraction(0)
+                            )
+                            goods_s = {g for g, _ in skip_plan.buy_quantities} | {
+                                g for g, _ in skip_plan.dest_leftover_sold
+                            }
+                            _, is_prev_skip = self._home_port_priority_multiplier(
+                                sell_intel[after_next],
+                                goods_s,
+                                urgent_voyage_days=v_days_s,
+                                arrival_voyage_days=Fraction(t_skip, tpd),
+                            )
+                        if self._execute_outbound_plan(
+                            world=world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            current_tick=current_tick,
+                            plan=skip_plan,
+                            was_preventive_restock=is_prev_skip,
+                        ):
+                            self._reset_liner_failure(fid)
+                            self._liner_trade_dispatches += 1
+                            stats.liner_trade_dispatches += 1
+                            self._liner_skip_stop_dispatches += 1
+                            stats.liner_skip_stop_dispatches += 1
+                            return True
+
+        return False
+
+    def _record_liner_failure_and_maybe_replan(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        current_tick: int,
+    ) -> tuple[bool, int | None]:
+        """記錄班輪無利停留，達停泊延遲與連續失敗站門檻後觸發單商號緊急重簽。"""
+        adv = self._advisor_config
+        if adv is None or not adv.enabled or not adv.enable_liner_circuit_breaker:
+            return (False, None)
+        fid = fleet.fleet_id
+        delay_ticks = adv.broken_loop_replan_delay_ticks
+        elapsed_stay = current_tick - fleet.arrived_tick
+        if elapsed_stay < delay_ticks:
+            wake_tick = min(
+                current_tick + self._config.idle_recheck_ticks,
+                fleet.arrived_tick + delay_ticks,
+            )
+            return (False, wake_tick)
+
+        prev_mark = self._liner_last_fail_mark.get(fid)
+        should_increment = (
+            prev_mark is None
+            or prev_mark[0] != port_id
+            or prev_mark[1] != fleet.arrived_tick
+            or (current_tick - prev_mark[2])
+            >= max(self._config.idle_recheck_ticks, delay_ticks)
+        )
+        if should_increment:
+            self._liner_unprofitable_streak[fid] = (
+                self._liner_unprofitable_streak.get(fid, 0) + 1
+            )
+            self._liner_last_fail_mark[fid] = (
+                port_id,
+                fleet.arrived_tick,
+                current_tick,
+            )
+
+        streak = self._liner_unprofitable_streak.get(fid, 0)
+        if streak < adv.broken_consecutive_unprofitable_legs:
+            return (False, None)
+
+        owner_id = fleet.owner_account.entity_id
+        tpd = world.config.ticks_per_day
+        cooldown_ticks = adv.emergency_replan_cooldown_days * tpd
+        last_replan = self._last_emergency_replan_tick.get(owner_id)
+        if last_replan is not None and (current_tick - last_replan) < cooldown_ticks:
+            return (False, None)
+
+        self._broken_liner_fleets.setdefault(owner_id, set()).add(fid)
+        self._last_emergency_replan_tick[owner_id] = current_tick
+        self._review_single_owner_mandates(
+            world,
+            owner_id=owner_id,
+            current_tick=current_tick,
+        )
+        self._liner_circuit_breaker_triggers += 1
+        self._get_fleet_stats(fleet).liner_circuit_breaker_triggers += 1
+        return (True, None)
 
     def review_fleet_expansions(
         self, world: MultiCityWorld, day_index: int
@@ -3906,7 +4849,13 @@ class TrampTraderAI:
 
         shortlisted: list[tuple[str, int]]
         count_quick_rejects_during_exact: bool
-        if len(reachable) <= EXACT_SHORTLIST_SIZE:
+        shortlist_size = (
+            self._advisor_config.roamer_exact_shortlist_size
+            if self._advisor_config is not None and self._advisor_config.enabled
+            else EXACT_SHORTLIST_SIZE
+        )
+        has_burn = self._has_burn_memory_for_owner(fleet.owner_account)
+        if len(reachable) <= shortlist_size:
             shortlisted = reachable
             count_quick_rejects_during_exact = True
         else:
@@ -3943,6 +4892,11 @@ class TrampTraderAI:
                         )
                     )
                     rank_f = (est_net * conf_f) / denom
+                    if has_burn:
+                        delivered_f = set(est_buys.keys()) | set(est_left_sold.keys())
+                        rank_f *= self._route_burn_multiplier_float(
+                            fleet, dest_id, delivered_f, current_tick
+                        )
                     if (
                         apply_home_priority
                         and home_id is not None
@@ -3963,7 +4917,7 @@ class TrampTraderAI:
             scored.sort()
             shortlisted = [
                 (dest_id, travel_ticks)
-                for _, _, dest_id, travel_ticks in scored[:EXACT_SHORTLIST_SIZE]
+                for _, _, dest_id, travel_ticks in scored[:shortlist_size]
             ]
             count_quick_rejects_during_exact = False
 
@@ -3993,6 +4947,13 @@ class TrampTraderAI:
                 dest_intel_map[dest_id], current_tick, tpd
             )
             rank_score = plan.score_per_tick * conf_exact
+            if has_burn:
+                delivered_g = {g for g, _ in plan.buy_quantities} | {
+                    g for g, _ in plan.dest_leftover_sold
+                }
+                rank_score *= self._route_burn_multiplier(
+                    fleet, dest_id, delivered_g, current_tick
+                )
             is_prev_restock = False
             if (
                 apply_home_priority
@@ -4110,6 +5071,7 @@ class TrampTraderAI:
 
         shortlisted_repo: list[tuple[str, int, str, int]]
         count_qr_in_exact: bool
+        has_burn = self._has_burn_memory_for_owner(fleet.owner_account)
         if len(repo_pairs) <= EXACT_SHORTLIST_SIZE:
             shortlisted_repo = repo_pairs
             count_qr_in_exact = True
@@ -4151,6 +5113,10 @@ class TrampTraderAI:
                         )
                     )
                     rank_f = (est_net * conf_repo_f) / tot_t
+                    if has_burn:
+                        rank_f *= self._route_burn_multiplier_float(
+                            fleet, y_id, est_buys.keys(), current_tick
+                        )
                     if (
                         apply_home_priority
                         and home_id is not None
@@ -4212,6 +5178,13 @@ class TrampTraderAI:
                 ),
             )
             rank_score = raw_repo_score * conf_repo
+            if has_burn:
+                rank_score *= self._route_burn_multiplier(
+                    fleet,
+                    y_id,
+                    (g for g, _ in plan_xy.buy_quantities),
+                    current_tick,
+                )
             is_prev_restock = False
             if (
                 apply_home_priority
@@ -4260,6 +5233,21 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         qty_scale = world.config.qty_scale
         stats = self._get_fleet_stats(fleet)
+        track_burn = (
+            self._advisor_config is not None
+            and self._advisor_config.enabled
+            and self._advisor_config.enable_burn_memory
+            and bool(plan.buy_quantities)
+        )
+        pre_buy_raw_by_good: dict[str, int] = (
+            {
+                gid: fleet.cargo_hold.quantity_of(gid).raw
+                for gid, planned_qty in plan.buy_quantities
+                if planned_qty.raw > 0
+            }
+            if track_burn
+            else {}
+        )
 
         bought_any = False
         for gid, planned_qty in plan.buy_quantities:
@@ -4329,6 +5317,23 @@ class TrampTraderAI:
             and not fleet.cargo_hold.list_active_goods()
         ):
             return False
+
+        if track_burn and bought_any:
+            bought_entries = tuple(
+                (
+                    gid,
+                    after_raw - pre_raw,
+                    fleet.cargo_hold.avg_unit_cost_of(gid),
+                )
+                for gid, pre_raw in pre_buy_raw_by_good.items()
+                if (after_raw := fleet.cargo_hold.quantity_of(gid).raw) > pre_raw
+            )
+            if bought_entries:
+                self._pending_leg_expectations[fleet.fleet_id] = (
+                    plan.destination_port_id,
+                    plan.expected_new_profit.raw,
+                    bought_entries,
+                )
 
         self._depart_fleet_tracked(
             world=world,
@@ -4468,6 +5473,7 @@ class TrampTraderAI:
         )
         def_sp_f = float(world.config.default_good_cargo_space)
 
+        has_burn = self._has_burn_memory_for_owner(fleet.owner_account)
         scored_b: list[tuple[float, int, str, int, int | None]] = []
         for dest_id in world.list_city_ids():
             if (
@@ -4499,7 +5505,7 @@ class TrampTraderAI:
                 t_bh = None
 
             v_hb_f = (t_hb / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
-            est_out, qr1, _, _ = _fast_screen_route_float_detail(
+            est_out, qr1, est_out_buys, est_out_left = _fast_screen_route_float_detail(
                 origin_intel=raw_intel[home_id],
                 dest_intel=sell_intel[dest_id],
                 remaining_cargo_space=rem_f,
@@ -4549,6 +5555,23 @@ class TrampTraderAI:
                     future_buy_intel[dest_id], current_tick, tpd
                 )
             )
+            burn_out_f = (
+                self._route_burn_multiplier_float(
+                    fleet,
+                    dest_id,
+                    set(est_out_buys.keys()) | set(est_out_left.keys()),
+                    current_tick,
+                )
+                if (has_burn and out_ok)
+                else 1.0
+            )
+            burn_ret_f = (
+                self._route_burn_multiplier_float(
+                    fleet, home_id, ret_alloc.keys(), current_tick
+                )
+                if (has_burn and ret_ok)
+                else 1.0
+            )
             if ret_ok and t_bh is not None:
                 ret_v_days = (
                     Fraction(ret_proj_t, tpd) * proj_ratio
@@ -4564,12 +5587,12 @@ class TrampTraderAI:
                 ret_mult = float(ret_mult_exact)
                 denom = float(t_hb + stay + t_bh + stay)
                 rank_f = (
-                    (est_out * conf_b_f if out_ok else 0.0)
-                    + est_ret * conf_ret_b_f * ret_mult
+                    (est_out * conf_b_f * burn_out_f if out_ok else 0.0)
+                    + est_ret * conf_ret_b_f * ret_mult * burn_ret_f
                 ) / denom
                 scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
             elif out_ok:
-                rank_f = (est_out * conf_b_f) / float(t_hb + stay)
+                rank_f = (est_out * conf_b_f * burn_out_f) / float(t_hb + stay)
                 scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
 
         if not scored_b:
@@ -4678,6 +5701,27 @@ class TrampTraderAI:
             rt_ticks: int
             is_empty_fetch = False
             is_prev_restock = False
+            burn_out_ex = (
+                self._route_burn_multiplier(
+                    fleet,
+                    dest_id,
+                    {g for g, _ in out_plan.buy_quantities}
+                    | {g for g, _ in out_plan.dest_leftover_sold},
+                    current_tick,
+                )
+                if (has_burn and out_plan.qualifies)
+                else Fraction(1, 1)
+            )
+            burn_ret_ex = (
+                self._route_burn_multiplier(
+                    fleet,
+                    home_id,
+                    (g for g, _ in ret_plan.buy_quantities),
+                    current_tick,
+                )
+                if (has_burn and ret_plan is not None and ret_plan.qualifies)
+                else Fraction(1, 1)
+            )
 
             if (
                 out_plan.qualifies
@@ -4699,14 +5743,17 @@ class TrampTraderAI:
                 )
                 rt_ticks = t_hb + stay + t_bh + stay
                 rank_score = (
-                    out_plan.expected_net_profit.to_fraction() * conf_b
-                    + ret_plan.expected_net_profit.to_fraction() * conf_ret_b * mult
+                    out_plan.expected_net_profit.to_fraction() * conf_b * burn_out_ex
+                    + ret_plan.expected_net_profit.to_fraction()
+                    * conf_ret_b
+                    * mult
+                    * burn_ret_ex
                 ) / Fraction(rt_ticks, 1)
                 total_net_raw = (
                     out_plan.expected_net_profit.raw + ret_plan.expected_net_profit.raw
                 )
             elif out_plan.qualifies:
-                rank_score = out_plan.score_per_tick * conf_b
+                rank_score = out_plan.score_per_tick * conf_b * burn_out_ex
                 total_net_raw = out_plan.expected_net_profit.raw
                 rt_ticks = t_hb + stay
                 ret_plan = None
@@ -4731,7 +5778,10 @@ class TrampTraderAI:
                 )
                 rt_ticks = t_hb + stay + t_bh + stay
                 rank_score = (
-                    ret_plan.expected_net_profit.to_fraction() * conf_ret_b * mult
+                    ret_plan.expected_net_profit.to_fraction()
+                    * conf_ret_b
+                    * mult
+                    * burn_ret_ex
                 ) / Fraction(rt_ticks, 1)
                 total_net_raw = ret_plan.expected_net_profit.raw
                 is_empty_fetch = True
@@ -5435,6 +6485,7 @@ class TrampTraderAI:
                 t_phase = now_t
                 active_phase = next_phase
 
+        roamer_dispatch_base: int | None = None
         try:
             fid = fleet.fleet_id
             stats = self._get_fleet_stats(fleet)
@@ -5444,11 +6495,19 @@ class TrampTraderAI:
             if start_tick is not None and current_tick < start_tick:
                 return
 
-            local_market = world.get_city(port_id).market
+            city_obj = world.get_city(port_id)
+            local_market = city_obj.market
             all_intel: dict[str, CityMarketIntel] | None = None
+            liner_check_intel: dict[str, CityMarketIntel] | None = None
             local_intel_dirty = False
+            adv_cfg = self._advisor_config
+            track_burn = (
+                adv_cfg is not None
+                and adv_cfg.enabled
+                and adv_cfg.enable_burn_memory
+            )
 
-            # === Step 1：到港處理（每次靠港僅執行一次）：強制斬倉來貨清倉 ＋ 7A 漸進讓價保本先賣 ===
+            # === Step 1：到港處理（每次靠港僅執行一次）：強制斬倉來貨清倉 ＋ 7A 漸進讓價保本先賣 ＋ 踩坑私帳核對 ===
             if self._last_arrival_processed_tick.get(fid) != fleet.arrived_tick:
                 self._last_arrival_processed_tick[fid] = fleet.arrived_tick
                 self._idle_next_check_tick.pop(fid, None)
@@ -5466,6 +6525,45 @@ class TrampTraderAI:
                 planned_repo = self._planned_reposition_buys.get(fid)
                 if planned_repo is not None and port_id != planned_repo[1]:
                     self._planned_reposition_buys.pop(fid, None)
+
+                pending_exp = (
+                    self._pending_leg_expectations.pop(fid, None)
+                    if track_burn
+                    else None
+                )
+                if pending_exp is not None and pending_exp[0] != port_id:
+                    pending_exp = None
+
+                if track_burn:
+                    tau_open = local_market.trade_tax_rate
+                    if tau_open < Fraction(1, 1):
+                        for gid in fleet.cargo_hold.list_active_goods():
+                            age = fleet.cargo_hold.lot_age_of(gid)
+                            if age is None or age.hops_held == 0:
+                                continue
+                            avg_cost = fleet.cargo_hold.avg_unit_cost_of(gid)
+                            if avg_cost <= 0:
+                                continue
+                            top_px = local_market.current_price(gid)
+                            if not city_obj.buy_order_book.is_empty():
+                                orders = city_obj.buy_order_book.active_orders_for_good(
+                                    gid,
+                                    local_market,
+                                    exclude_owner=fleet.owner_account,
+                                )
+                                if orders:
+                                    top_ord = effective_buy_order_unit_price(
+                                        orders[0], local_market
+                                    )
+                                    if top_ord > top_px:
+                                        top_px = top_ord
+                            if top_px * (Fraction(1, 1) - tau_open) < avg_cost:
+                                self._record_burn_event(
+                                    owner_account=fleet.owner_account,
+                                    port_id=port_id,
+                                    good_id=gid,
+                                    current_tick=current_tick,
+                                )
 
                 forced_set = self._forced_liquidation_goods.pop(fid, set())
                 for gid in sorted(forced_set):
@@ -5487,6 +6585,8 @@ class TrampTraderAI:
                             stats.stop_loss_local_sold_qty_raw += sold.raw
                             local_intel_dirty = True
 
+                sold_qty_step1: dict[str, int] = {}
+                proceeds_step1_raw: dict[str, int] = {}
                 for gid in fleet.cargo_hold.list_active_goods():
                     age = fleet.cargo_hold.lot_age_of(gid)
                     qty_held = fleet.cargo_hold.quantity_of(gid)
@@ -5504,32 +6604,70 @@ class TrampTraderAI:
                         Fraction(1, 1) - discount,
                     )
                     if floor_ratio < Fraction(1, 1):
-                        if all_intel is None:
-                            _switch_phase("tick_trader_intel_fetch")
-                            all_intel = self._fetch_all_intel(
-                                world,
-                                fleet=fleet,
-                                port_id=port_id,
-                                current_tick=current_tick,
+                        step1_liner = self._active_liner_mandate(fid)
+                        if step1_liner is not None and all_intel is None:
+                            if liner_check_intel is None:
+                                _switch_phase("tick_trader_intel_fetch")
+                                step1_targets = self._liner_target_ports(
+                                    world=world,
+                                    port_id=port_id,
+                                    mandate=step1_liner,
+                                )
+                                liner_check_intel = self._fetch_liner_intel_subset(
+                                    world,
+                                    fleet=fleet,
+                                    port_id=port_id,
+                                    target_port_ids=(
+                                        step1_targets[:2]
+                                        if step1_targets is not None
+                                        else ()
+                                    ),
+                                    current_tick=current_tick,
+                                )
+                                _switch_phase("tick_trader_arrival_sell")
+                                local_intel_dirty = False
+                            elif local_intel_dirty:
+                                _switch_phase("tick_trader_intel_fetch")
+                                liner_check_intel[port_id] = self._fetch_city_intel(
+                                    world,
+                                    port_id,
+                                    fleet=fleet,
+                                    port_id=port_id,
+                                    current_tick=current_tick,
+                                )
+                                _switch_phase("tick_trader_arrival_sell")
+                                local_intel_dirty = False
+                            export_check_map: Mapping[str, CityMarketIntel] = (
+                                liner_check_intel
                             )
-                            _switch_phase("tick_trader_arrival_sell")
-                            local_intel_dirty = False
-                        elif local_intel_dirty:
-                            _switch_phase("tick_trader_intel_fetch")
-                            all_intel[port_id] = self._fetch_city_intel(
-                                world,
-                                port_id,
-                                fleet=fleet,
-                                port_id=port_id,
-                                current_tick=current_tick,
-                            )
-                            _switch_phase("tick_trader_arrival_sell")
-                            local_intel_dirty = False
+                        else:
+                            if all_intel is None:
+                                _switch_phase("tick_trader_intel_fetch")
+                                all_intel = self._fetch_all_intel(
+                                    world,
+                                    fleet=fleet,
+                                    port_id=port_id,
+                                    current_tick=current_tick,
+                                )
+                                _switch_phase("tick_trader_arrival_sell")
+                                local_intel_dirty = False
+                            elif local_intel_dirty:
+                                _switch_phase("tick_trader_intel_fetch")
+                                all_intel[port_id] = self._fetch_city_intel(
+                                    world,
+                                    port_id,
+                                    fleet=fleet,
+                                    port_id=port_id,
+                                    current_tick=current_tick,
+                                )
+                                _switch_phase("tick_trader_arrival_sell")
+                                local_intel_dirty = False
+                            export_check_map = all_intel
                         if self._has_profitable_export_from_port(
                             world=world,
                             port_id=port_id,
                             good_id=gid,
-                            all_intel=all_intel,
+                            all_intel=export_check_map,
                         ):
                             floor_ratio = Fraction(1, 1)
 
@@ -5541,6 +6679,11 @@ class TrampTraderAI:
                     min_mkt_price = min_net_unit_price / (
                         Fraction(1, 1) - local_market.trade_tax_rate
                     )
+                    c_before = (
+                        world.ledger.balance_of(fleet.owner_account).raw
+                        if pending_exp is not None
+                        else 0
+                    )
                     sold = self._sell_fleet_cargo_at_port(
                         world=world,
                         fleet=fleet,
@@ -5550,8 +6693,57 @@ class TrampTraderAI:
                         min_mkt_price=min_mkt_price,
                         min_net_unit_price=min_net_unit_price,
                     )
+                    if pending_exp is not None and sold.raw > 0:
+                        c_after = world.ledger.balance_of(fleet.owner_account).raw
+                        sold_qty_step1[gid] = sold_qty_step1.get(gid, 0) + sold.raw
+                        proceeds_step1_raw[gid] = proceeds_step1_raw.get(gid, 0) + (
+                            c_after - c_before
+                        )
                     if sold.raw > 0:
                         local_intel_dirty = True
+
+                if pending_exp is not None and adv_cfg is not None:
+                    _, expected_new_raw, bought_entries = pending_exp
+                    if expected_new_raw > 0 and bought_entries:
+                        q_scale = world.config.qty_scale
+                        m_scale = world.config.money_scale
+                        realized_total = Fraction(0)
+                        underperformed: list[str] = []
+                        for gid, bought_raw, unit_cost_frac in bought_entries:
+                            tot_sold_g = sold_qty_step1.get(gid, 0)
+                            bought_sold = min(bought_raw, tot_sold_g)
+                            if bought_sold > 0:
+                                rev_frac = Fraction(
+                                    proceeds_step1_raw.get(gid, 0) * bought_sold,
+                                    tot_sold_g,
+                                )
+                                cost_frac = (
+                                    Fraction(bought_sold, q_scale)
+                                    * unit_cost_frac
+                                    * Fraction(m_scale, 1)
+                                )
+                                g_realized = rev_frac - cost_frac
+                            else:
+                                g_realized = Fraction(0)
+                            realized_total += g_realized
+                            if bought_sold < bought_raw or g_realized <= 0:
+                                underperformed.append(gid)
+                        if (
+                            realized_total
+                            < Fraction(expected_new_raw, 1)
+                            * adv_cfg.burn_realization_threshold
+                        ):
+                            for gid in (
+                                underperformed
+                                if underperformed
+                                else [e[0] for e in bought_entries]
+                            ):
+                                self._record_burn_event(
+                                    owner_account=fleet.owner_account,
+                                    port_id=port_id,
+                                    good_id=gid,
+                                    current_tick=current_tick,
+                                )
 
             # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
             overdue_goods = tuple(
@@ -5614,8 +6806,139 @@ class TrampTraderAI:
                 self._idle_cooldown_skips += 1
                 return
 
-            # === Step 4：直接從目前港口出發之最佳混裝航線評估 ===
+            # === Step 4：優先走 L1 班輪 O(1) 執行，機動船或退回者走現行全圖掃描 ===
             self._decision_evaluations += 1
+            liner_mandate = self._active_liner_mandate(fid)
+            if liner_mandate is not None:
+                if local_intel_dirty:
+                    liner_check_intel = None
+                existing_sub: dict[str, CityMarketIntel] | None = None
+                if all_intel is not None and not local_intel_dirty:
+                    existing_sub = all_intel
+                elif liner_check_intel is not None:
+                    existing_sub = liner_check_intel
+
+                if self._try_dispatch_liner(
+                    world=world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    current_tick=current_tick,
+                    mandate=liner_mandate,
+                    existing_intel=existing_sub,
+                ):
+                    return
+
+                remaining_goods_liner = fleet.cargo_hold.list_active_goods()
+                if remaining_goods_liner:
+                    if all_intel is not None and not local_intel_dirty:
+                        local_intel_sl = all_intel[port_id]
+                    else:
+                        _switch_phase("tick_trader_intel_fetch")
+                        local_intel_sl = self._fetch_city_intel(
+                            world,
+                            port_id,
+                            fleet=fleet,
+                            port_id=port_id,
+                            current_tick=current_tick,
+                        )
+                        if all_intel is not None:
+                            all_intel[port_id] = local_intel_sl
+                        _switch_phase("tick_trader_route_eval_buy")
+                    needs_all_for_sl = any(
+                        local_intel_sl.consumption_of(gid) <= 0
+                        and not local_intel_sl.buy_orders_of(gid)
+                        for gid in remaining_goods_liner
+                    )
+                    if needs_all_for_sl and all_intel is None:
+                        _switch_phase("tick_trader_intel_fetch")
+                        all_intel = self._fetch_all_intel(
+                            world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            current_tick=current_tick,
+                        )
+                        _switch_phase("tick_trader_route_eval_buy")
+                        local_intel_dirty = False
+                    intel_for_sl: Mapping[str, CityMarketIntel] = (
+                        all_intel
+                        if all_intel is not None
+                        else {port_id: local_intel_sl}
+                    )
+                    relocated_or_waiting = self._execute_stop_loss(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        target_goods=remaining_goods_liner,
+                        all_intel=intel_for_sl,
+                    )
+                    if relocated_or_waiting:
+                        return
+                    _switch_phase("tick_trader_intel_fetch")
+                    fresh_local = self._fetch_city_intel(
+                        world,
+                        port_id,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                    )
+                    if all_intel is not None:
+                        all_intel[port_id] = fresh_local
+                        local_intel_dirty = False
+                    elif liner_check_intel is not None:
+                        liner_check_intel[port_id] = fresh_local
+                    _switch_phase("tick_trader_route_eval_buy")
+                    if self._try_dispatch_liner(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        mandate=liner_mandate,
+                        existing_intel=(
+                            all_intel if all_intel is not None else liner_check_intel
+                        ),
+                    ):
+                        return
+
+                if not fleet.cargo_hold.list_active_goods():
+                    replanned, wake_tick = self._record_liner_failure_and_maybe_replan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                    )
+                    if replanned:
+                        new_mandate = self._active_liner_mandate(fid)
+                        if new_mandate is not None:
+                            if self._try_dispatch_liner(
+                                world=world,
+                                fleet=fleet,
+                                port_id=port_id,
+                                current_tick=current_tick,
+                                mandate=new_mandate,
+                            ):
+                                return
+                            self._idle_next_check_tick[fid] = (
+                                current_tick + self._config.idle_recheck_ticks
+                            )
+                            return
+                        # 緊急重簽降轉為 OPPORTUNIST_ROAMER 時，平滑交棒給下方機動船全圖比價
+                    else:
+                        self._idle_next_check_tick[fid] = (
+                            wake_tick
+                            if wake_tick is not None
+                            else (current_tick + self._config.idle_recheck_ticks)
+                        )
+                        return
+                else:
+                    self._idle_next_check_tick[fid] = (
+                        current_tick + self._config.idle_recheck_ticks
+                    )
+                    return
+
+            if self._advisor_enabled():
+                roamer_dispatch_base = stats.trade_dispatches
+
             if all_intel is None:
                 _switch_phase("tick_trader_intel_fetch")
                 all_intel = self._fetch_all_intel(
@@ -5750,6 +7073,11 @@ class TrampTraderAI:
                 current_tick + self._config.idle_recheck_ticks
             )
         finally:
+            if roamer_dispatch_base is not None and self._advisor_enabled():
+                roamer_delta = stats.trade_dispatches - roamer_dispatch_base
+                if roamer_delta > 0:
+                    self._roamer_trade_dispatches += roamer_delta
+                    stats.roamer_trade_dispatches += roamer_delta
             if timings is not None:
                 timings[active_phase] = timings.get(active_phase, 0.0) + (
                     time.perf_counter() - t_phase

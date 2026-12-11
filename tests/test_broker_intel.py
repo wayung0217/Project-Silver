@@ -1006,3 +1006,188 @@ def test_l4a_9_ten_day_real_world_smoke_and_red_lines() -> None:
     summary, summary_md = summarize_long_horizon_reports([rep])
     assert summary["l4a_summary"]["broker_intel_health"]["enabled"] is True
     assert "八、L4A 牙行延遲情報" in summary_md
+
+
+def test_l4a_chalkboard_disabled_by_default_zero_effect() -> None:
+    """驗收：本港出港報關粉筆註記預設關閉，出港帶貨不留粉筆紀錄且完全不影響行情估值。"""
+    world, broker, trader_a, trader_b, _ = _make_three_port_world(
+        broker_cfg=BrokerIntelConfig()
+    )
+    assert broker._config.enable_local_departure_chalkboard is False
+    world.advance_tick()
+    assert world.current_tick == 1
+
+    world.player_buy_for_fleet(
+        fleet_id="fleet_a1",
+        good_id="grain",
+        quantity=Quantity.from_whole(20, TEST_QTY_SCALE),
+    )
+    world.depart_fleet_with_hooks(
+        fleet_id="fleet_a1",
+        destination_port_id="port_c",
+        current_tick=world.current_tick,
+    )
+    assert broker.local_departure_chalkboard_snapshot("port_a") == ()
+
+    snap_b = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=world.current_tick,
+    )
+    # 關閉粉筆註記時，即使剛有船載米自 port_a 出發前往 port_c，估值亦絕不疊加在途粉筆存量
+    raw_port_snap = broker.port_ledger_snapshot("port_a")["port_c"]
+    assert snap_b.observed_tick == raw_port_snap.observed_tick
+    # port_c 預設初始米為 20（小幅日均值回歸），不應暴增 20 * 0.75 = 15
+    assert snap_b.stocks_by_good["grain"].raw < Quantity.from_whole(25, TEST_QTY_SCALE).raw
+    assert owner_book_key(trader_a) != owner_book_key(trader_b)
+
+
+def test_l4a_chalkboard_enabled_projection_isolation_b1_prune_and_expiry() -> None:
+    """驗收：啟用粉筆註記後，僅作用於同港他商、不跨港不洩漏給 B-1、郵袋更新即清除、逾時即失效。"""
+    import dataclasses
+
+    cfg_on = BrokerIntelConfig(
+        enable_local_departure_chalkboard=True,
+        local_departure_projection_weight=Fraction(3, 4),
+        local_departure_horizon_days=7,
+    )
+    world, broker, trader_a, trader_b, _ = _make_three_port_world(broker_cfg=cfg_on)
+    # baseline (port_c) 無粉筆時之 tick=1 回歸存量
+    world_off, broker_off, _, trader_b_off, _ = _make_three_port_world(
+        broker_cfg=dataclasses.replace(cfg_on, enable_local_departure_chalkboard=False)
+    )
+    world.advance_tick()
+    world_off.advance_tick()
+
+    base_b_no_chalk = broker_off.get_trader_city_intel(
+        world_off,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b_off),
+        current_tick=1,
+    )
+    # trader_a 在 port_a 買 40 米後出航往 port_c（tick=1 > snap_tick=0）
+    world.player_buy_for_fleet(
+        fleet_id="fleet_a1",
+        good_id="grain",
+        quantity=Quantity.from_whole(40, TEST_QTY_SCALE),
+    )
+    world.depart_fleet_with_hooks(
+        fleet_id="fleet_a1",
+        destination_port_id="port_c",
+        current_tick=1,
+    )
+    chalk = broker.local_departure_chalkboard_snapshot("port_a", "port_c")
+    assert len(chalk) == 1
+    assert chalk[0][0] == 1
+    assert chalk[0][1] == owner_book_key(trader_a)
+    assert chalk[0][2] == "port_c"
+    assert chalk[0][3] == (("grain", Quantity.from_whole(40, TEST_QTY_SCALE).raw),)
+
+    # 1) 同港他商 trader_b 看到 +0.75 * 40 = +30 單位投射
+    b_on_a = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    expected_delta_raw = Quantity.from_whole(30, TEST_QTY_SCALE).raw
+    assert b_on_a.stocks_by_good["grain"].raw == base_b_no_chalk.stocks_by_good["grain"].raw + expected_delta_raw
+
+    # 2) 同商主 trader_a 停在同港時，排除自家出港粉筆註記，只看 base
+    a_on_a = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_a),
+        current_tick=1,
+    )
+    assert a_on_a.stocks_by_good["grain"].raw == base_b_no_chalk.stocks_by_good["grain"].raw
+
+    # 3) 他港 (port_b) 無跨港粉筆洩漏
+    b_on_other_port = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_b",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert b_on_other_port.stocks_by_good["grain"].raw == base_b_no_chalk.stocks_by_good["grain"].raw
+
+    # 4) B-1 大商賈 get_city_intel 絕不混入粉筆註記
+    b1_view = broker.get_city_intel(world, "port_c", observer_port_id="port_a", current_tick=1)
+    assert b1_view.stocks_by_good["grain"].raw == broker.port_ledger_snapshot("port_a")["port_c"].stocks_by_good["grain"].raw
+
+    # 5) 超過 valid horizon (7 天 = 168 刻) 後自動失效
+    horizon_ticks = 7 * TEST_TICKS_PER_DAY
+    b_expired = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1 + horizon_ticks + 1,
+    )
+    world_off_later, broker_off_later, _, t_off2, _ = _make_three_port_world(
+        broker_cfg=dataclasses.replace(cfg_on, enable_local_departure_chalkboard=False)
+    )
+    b_off_expired = broker_off_later.get_trader_city_intel(
+        world_off_later,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(t_off2),
+        current_tick=1 + horizon_ticks + 1,
+    )
+    assert b_expired.stocks_by_good["grain"].raw == b_off_expired.stocks_by_good["grain"].raw
+
+    # 6) fleet_a1 抵達 port_c (10 刻航程) 再回航 port_a 帶來 observed_tick > 1 郵袋時，port_a 粉筆自動清除
+    for _ in range(10):
+        world.advance_tick()
+    world.depart_fleet_with_hooks(
+        fleet_id="fleet_a1",
+        destination_port_id="port_a",
+        current_tick=world.current_tick,
+    )
+    for _ in range(10):
+        world.advance_tick()
+    assert broker.local_departure_chalkboard_snapshot("port_a", "port_c") == ()
+
+
+def test_l4a_get_guild_advisor_intels_home_vs_free_sea_zero_leak() -> None:
+    """驗收：有母港商讀『業主簿∪母港∪停港』；無母港全船在海僅讀『自家業主簿』，嚴禁偷看任何港牙行。"""
+    world, broker, trader_a, trader_b, _ = _make_three_port_world()
+    # fleet_a2 (trader_a) 從 port_b 出航前往 port_c（5 刻到港），拿到 tick=5 的 port_c 新快照後回 port_a 交郵袋
+    world.depart_fleet_with_hooks(fleet_id="fleet_a2", destination_port_id="port_c", current_tick=0)
+    for _ in range(5):
+        world.advance_tick()
+    world.depart_fleet_with_hooks(fleet_id="fleet_a2", destination_port_id="port_a", current_tick=5)
+    for _ in range(10):
+        world.advance_tick()
+    # 此時 port_a 牙行已透過 fleet_a2 郵袋獲得 observed_tick == 5 的 port_c 快照
+    assert broker.port_ledger_snapshot("port_a")["port_c"].observed_tick == 5
+    # 而 trader_b 從未去過 port_c（owner_ledger 仍停在 tick == 0）
+    assert broker.owner_ledger_snapshot(trader_b)["port_c"].observed_tick == 0
+
+    # 1) 有母港商（在 port_a 設有辦事處 / 停港）可合法取得即時 port_a＋port_a 牙行已知的 tick=5 port_c 情報
+    home_view = broker.get_guild_advisor_intels(
+        world,
+        owner_account=owner_book_key(trader_b),
+        legal_observer_port_ids=("port_a",),
+        current_tick=world.current_tick,
+    )
+    assert home_view["port_a"].observed_tick == world.current_tick
+    assert home_view["port_c"].observed_tick == 5
+
+    # 2) 無母港自由商全船在海（legal_observer_port_ids=()），嚴格只讀自家業主簿：
+    #    絕不可讀取 port_a 當下即時快照，也絕不可偷看 port_a 牙行裡的 tick=5 port_c 快照！
+    free_sea_view = broker.get_guild_advisor_intels(
+        world,
+        owner_account=owner_book_key(trader_b),
+        legal_observer_port_ids=(),
+        current_tick=world.current_tick,
+    )
+    assert free_sea_view["port_a"].observed_tick == 0
+    assert free_sea_view["port_c"].observed_tick == 0
+

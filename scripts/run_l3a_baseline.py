@@ -127,6 +127,13 @@ class CityHealthReport:
     consumer_band4_days: dict[str, int]
     final_city_wallet_whole: float
     city_tax_revenue_whole: float
+    active_workshops: int = 0
+    mothballed_workshops: int = 0
+    total_workshops: int = 0
+    built_housing_count: int = 0
+    built_workshop_count: int = 0
+    mothball_events: int = 0
+    reopen_events: int = 0
 
 
 @dataclass(frozen=True)
@@ -169,6 +176,9 @@ class TraderHealthRecord:
     port_stay_days: float
     idle_days: float
     fleet_count: int = 1
+    archetype: str = "trunk_merchant"
+    liner_trade_dispatches: int = 0
+    roamer_trade_dispatches: int = 0
 
 
 @dataclass(frozen=True)
@@ -233,6 +243,10 @@ class L3ASubRunReport:
     stop_loss_local_sold_qty: float = 0.0
     stop_loss_relocation_qty: float = 0.0
     expected_trade_profit_whole: float = 0.0
+    ms_per_day: float = 0.0
+    phase_timings_seconds: dict[str, float] = field(default_factory=dict)
+    phase_timings_ms_per_day: dict[str, float] = field(default_factory=dict)
+    archetype_summaries: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -377,6 +391,7 @@ def _run_subrun(
         seed_override=seed_override,
     )
     world = built.world
+    world.enable_phase_profiling()
     ledger = built.ledger
     rules = bundle.rules
 
@@ -544,6 +559,15 @@ def _run_subrun(
 
     elapsed = time.perf_counter() - t0
     ms_per_tick = (elapsed * float(MS_PER_SECOND)) / total_ticks if total_ticks > 0 else 0.0
+    ms_per_day = (elapsed * float(MS_PER_SECOND)) / days if days > 0 else 0.0
+    raw_phase_timings = world.phase_timings_snapshot()
+    phase_timings_seconds = {
+        k: round(v, TIME_ROUND_DIGITS) for k, v in sorted(raw_phase_timings.items())
+    }
+    phase_timings_ms_per_day = {
+        k: round((v * float(MS_PER_SECOND)) / days if days > 0 else 0.0, TIME_ROUND_DIGITS)
+        for k, v in sorted(raw_phase_timings.items())
+    }
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak_mb = rss_kb / float(BYTES_PER_KIB)
 
@@ -643,6 +667,8 @@ def _run_subrun(
         tr_i_ticks = 0
         tr_tot_dep = 0
         tr_trade_dep = 0
+        tr_liner_trade_dep = 0
+        tr_roamer_trade_dep = 0
         tr_empty_rep = 0
         tr_piggyback = 0
         tr_chained_empty = 0
@@ -676,6 +702,8 @@ def _run_subrun(
             tr_i_ticks += i_ticks
             tr_tot_dep += snap.total_departures
             tr_trade_dep += snap.trade_dispatches
+            tr_liner_trade_dep += snap.liner_trade_dispatches
+            tr_roamer_trade_dep += snap.roamer_trade_dispatches
             tr_empty_rep += snap.empty_reposition_dispatches
             tr_piggyback += snap.reposition_piggyback_dispatches
             tr_chained_empty += snap.chained_empty_repositions
@@ -756,6 +784,9 @@ def _run_subrun(
                 port_stay_days=round(tr_p_ticks / tpd_float, PCT_ROUND_DIGITS),
                 idle_days=round(tr_i_ticks / tpd_float, PCT_ROUND_DIGITS),
                 fleet_count=len(tr.fleets),
+                archetype=built.trader_ai.archetype_of(tid).value,
+                liner_trade_dispatches=tr_liner_trade_dep,
+                roamer_trade_dispatches=tr_roamer_trade_dep,
             )
         )
 
@@ -878,6 +909,7 @@ def _run_subrun(
         for gid, acct in sorted(built.gov_accounts.items())
     }
 
+    ce_snap = built.city_expansion_engine.telemetry_snapshot()
     city_reports: list[CityHealthReport] = []
     for cid in city_ids:
         sim = world.get_city(cid)
@@ -895,6 +927,9 @@ def _run_subrun(
             cls.value: round(float(val), MONEY_ROUND_DIGITS)
             for cls, val in sim.satisfactions.items()
         }
+        active_ws = sum(1 for ws in sim.workshops if not ws.is_mothballed)
+        moth_ws = sum(1 for ws in sim.workshops if ws.is_mothballed)
+        c_d1 = ce_snap.by_city.get(cid)
         city_reports.append(
             CityHealthReport(
                 city_id=cid,
@@ -921,8 +956,40 @@ def _run_subrun(
                 city_tax_revenue_whole=round(
                     city_tax_raw[cid] / m_scale, MONEY_ROUND_DIGITS
                 ),
+                active_workshops=active_ws,
+                mothballed_workshops=moth_ws,
+                total_workshops=len(sim.workshops),
+                built_housing_count=(
+                    c_d1.housing_completed_total if c_d1 is not None else 0
+                ),
+                built_workshop_count=(
+                    c_d1.workshop_completed_total if c_d1 is not None else 0
+                ),
+                mothball_events=(
+                    c_d1.workshop_mothballed_total if c_d1 is not None else 0
+                ),
+                reopen_events=(
+                    c_d1.workshop_reopened_total if c_d1 is not None else 0
+                ),
             )
         )
+
+    archetype_summaries: dict[str, dict[str, Any]] = {}
+    by_arch: dict[str, list[TraderHealthRecord]] = {}
+    for rec in trader_records:
+        by_arch.setdefault(rec.archetype, []).append(rec)
+    for arch_key in sorted(by_arch.keys()):
+        recs = by_arch[arch_key]
+        tot_np = sum(r.net_profit_whole for r in recs)
+        cnt_a = len(recs)
+        archetype_summaries[arch_key] = {
+            "count": cnt_a,
+            "total_net_profit_whole": round(tot_np, MONEY_ROUND_DIGITS),
+            "avg_net_profit_whole": round(tot_np / cnt_a, MONEY_ROUND_DIGITS),
+            "weakest_final_balance_whole": min(r.final_balance_whole for r in recs),
+            "liner_trade_dispatches": sum(r.liner_trade_dispatches for r in recs),
+            "roamer_trade_dispatches": sum(r.roamer_trade_dispatches for r in recs),
+        }
 
     findings = _summarize_findings(
         days=days,
@@ -1028,6 +1095,10 @@ def _run_subrun(
         expected_trade_profit_whole=round(
             ai_telem.expected_trade_profit_raw_total / m_scale, MONEY_ROUND_DIGITS
         ),
+        ms_per_day=round(ms_per_day, TIME_ROUND_DIGITS),
+        phase_timings_seconds=phase_timings_seconds,
+        phase_timings_ms_per_day=phase_timings_ms_per_day,
+        archetype_summaries=archetype_summaries,
     )
 
 
@@ -1498,6 +1569,37 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.append(
             f"- **對帳驗證**：全體 {n_traders} 位商人（{n_fleets} 支船隊）「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；全體船隊「航行＋強制停港＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
         )
+
+        if sub.archetype_summaries:
+            lines.extend(["", "### 商號流派生態摘要", "", "| 流派 | 商人數 | 合計淨利(元) | 均淨利(元) | 最弱期末現金(元) | 班輪貿易/機動貿易 |", "|---|---:|---:|---:|---:|---|"])
+            for arch_k, a_info in sorted(sub.archetype_summaries.items()):
+                lines.append(
+                    f"| {arch_k} | {a_info['count']} | {a_info['total_net_profit_whole']:+,.1f} | "
+                    f"{a_info['avg_net_profit_whole']:+,.1f} | {a_info['weakest_final_balance_whole']:,.1f} | "
+                    f"{a_info['liner_trade_dispatches']} / {a_info['roamer_trade_dispatches']} |"
+                )
+
+        if sub.phase_timings_seconds:
+            tot_sec = sum(sub.phase_timings_seconds.values())
+            lines.extend(
+                [
+                    "",
+                    f"### CPU 分階段耗時明細（總模擬時間 `{sub.elapsed_seconds}` 秒，均值 `{sub.ms_per_day}` ms/天）",
+                    "",
+                    "| 階段鍵 | 耗時(秒) | 日均(ms/天) | 佔比 |",
+                    "|---|---:|---:|---:|",
+                ]
+            )
+            for pk, sec in sorted(
+                sub.phase_timings_seconds.items(), key=lambda kv: kv[1], reverse=True
+            )[:12]:
+                pct = (
+                    round((sec * float(PERCENT_MULTIPLIER)) / tot_sec, PCT_ROUND_DIGITS)
+                    if tot_sec > 0.0
+                    else 0.0
+                )
+                ms_d = sub.phase_timings_ms_per_day.get(pk, 0.0)
+                lines.append(f"| `{pk}` | {sec:.3f} | {ms_d:.3f} | {pct:.1f}% |")
 
         lines.extend(["", "### 本模式體檢自動發現問題清單", ""])
         for item in sub.diagnostic_findings:

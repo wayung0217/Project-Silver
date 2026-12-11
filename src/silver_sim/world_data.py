@@ -41,6 +41,10 @@ from silver_sim.simulation import (
     SingleCitySimulation,
     WorkshopState,
 )
+from silver_sim.trader_advisor import (
+    MerchantArchetype,
+    TraderAdvisorConfig,
+)
 from silver_sim.trader_ai import (
     FleetExpansionConfig,
     MarketIntelProvider,
@@ -370,6 +374,9 @@ class BrokerIntelRulesData:
     stale_non_specialty_target_days: Fraction
     unknown_port_fallback_daily_demand: Fraction
     global_broadcast_buy_orders: bool
+    enable_local_departure_chalkboard: bool = False
+    local_departure_projection_weight: Fraction = Fraction(3, 4)
+    local_departure_horizon_days: int = 7
 
     def to_broker_intel_config(self) -> BrokerIntelConfig:
         return BrokerIntelConfig(
@@ -380,6 +387,98 @@ class BrokerIntelRulesData:
             stale_non_specialty_target_days=self.stale_non_specialty_target_days,
             unknown_port_fallback_daily_demand=self.unknown_port_fallback_daily_demand,
             global_broadcast_buy_orders=self.global_broadcast_buy_orders,
+            enable_local_departure_chalkboard=self.enable_local_departure_chalkboard,
+            local_departure_projection_weight=self.local_departure_projection_weight,
+            local_departure_horizon_days=self.local_departure_horizon_days,
+        )
+
+
+@dataclass(frozen=True)
+class TraderAdvisorRulesData:
+    """L2 商會戰略顧問資料檔結構（集中於 data/economy_rules.json）。"""
+
+    enabled: bool
+    enable_liner_loops: bool
+    enable_archetypes: bool
+    enable_burn_memory: bool
+    enable_staple_feeder_bonus: bool
+    enable_mandate_hysteresis: bool
+    enable_liner_circuit_breaker: bool
+    review_interval_days: int
+    mandate_switch_hysteresis_ratio: Fraction
+    emergency_replan_cooldown_days: int
+    broken_loop_replan_delay_ticks: int
+    broken_consecutive_unprofitable_legs: int
+    roamer_exact_shortlist_size: int
+    distance_exponent_by_archetype: Mapping[MerchantArchetype, Fraction]
+    staple_score_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction]
+    trunk_specialty_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction]
+    urgent_shortage_multiplier_by_archetype: Mapping[MerchantArchetype, Fraction]
+    staple_feeder_low_stock_days: Fraction
+    staple_feeder_bonus_multiplier: Fraction
+    max_triangle_loops_per_anchor: int
+    triangle_neighbor_pool_size: int
+    triangle_min_complementary_legs: int
+    max_focus_goods_per_mandate: int
+    liner_fleet_ratio: Fraction
+    score_scale: int
+    burn_memory_horizon_days: int
+    burn_realization_threshold: Fraction
+    burn_initial_discount_ratio: Fraction
+    algebraic_dest_depth_days: Fraction
+
+    def to_trader_advisor_config(
+        self,
+        *,
+        ticks_per_day: int,
+        port_min_stay_ticks: int,
+        min_voyage_ticks: int,
+        default_good_cargo_space: Fraction,
+        per_good_cargo_spaces: Mapping[str, Fraction],
+        staple_good_ids: frozenset[str],
+    ) -> TraderAdvisorConfig:
+        return TraderAdvisorConfig(
+            enabled=self.enabled,
+            enable_liner_loops=self.enable_liner_loops,
+            enable_archetypes=self.enable_archetypes,
+            enable_burn_memory=self.enable_burn_memory,
+            enable_staple_feeder_bonus=self.enable_staple_feeder_bonus,
+            enable_mandate_hysteresis=self.enable_mandate_hysteresis,
+            enable_liner_circuit_breaker=self.enable_liner_circuit_breaker,
+            review_interval_days=self.review_interval_days,
+            mandate_switch_hysteresis_ratio=self.mandate_switch_hysteresis_ratio,
+            emergency_replan_cooldown_days=self.emergency_replan_cooldown_days,
+            broken_loop_replan_delay_ticks=self.broken_loop_replan_delay_ticks,
+            broken_consecutive_unprofitable_legs=self.broken_consecutive_unprofitable_legs,
+            roamer_exact_shortlist_size=self.roamer_exact_shortlist_size,
+            distance_exponent_by_archetype=dict(self.distance_exponent_by_archetype),
+            staple_score_multiplier_by_archetype=dict(
+                self.staple_score_multiplier_by_archetype
+            ),
+            trunk_specialty_multiplier_by_archetype=dict(
+                self.trunk_specialty_multiplier_by_archetype
+            ),
+            urgent_shortage_multiplier_by_archetype=dict(
+                self.urgent_shortage_multiplier_by_archetype
+            ),
+            staple_feeder_low_stock_days=self.staple_feeder_low_stock_days,
+            staple_feeder_bonus_multiplier=self.staple_feeder_bonus_multiplier,
+            max_triangle_loops_per_anchor=self.max_triangle_loops_per_anchor,
+            triangle_neighbor_pool_size=self.triangle_neighbor_pool_size,
+            triangle_min_complementary_legs=self.triangle_min_complementary_legs,
+            max_focus_goods_per_mandate=self.max_focus_goods_per_mandate,
+            liner_fleet_ratio=self.liner_fleet_ratio,
+            score_scale=self.score_scale,
+            burn_memory_horizon_days=self.burn_memory_horizon_days,
+            burn_realization_threshold=self.burn_realization_threshold,
+            burn_initial_discount_ratio=self.burn_initial_discount_ratio,
+            algebraic_dest_depth_days=self.algebraic_dest_depth_days,
+            ticks_per_day=ticks_per_day,
+            port_min_stay_ticks=port_min_stay_ticks,
+            min_voyage_ticks=min_voyage_ticks,
+            default_good_cargo_space=default_good_cargo_space,
+            per_good_cargo_spaces=dict(per_good_cargo_spaces),
+            staple_good_ids=staple_good_ids,
         )
 
 
@@ -466,6 +565,7 @@ class EconomyRulesData:
     trader_preventive_restock_low_stock_days: Fraction = Fraction(15)
     trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
     broker_intel: BrokerIntelRulesData | None = None
+    trader_advisor: TraderAdvisorRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -644,6 +744,7 @@ class TraderInitData:
     initial_cash: Fraction
     fleets: tuple[TraderFleetInitData, ...]
     status: str
+    archetype: MerchantArchetype = MerchantArchetype.TRUNK_MERCHANT
 
 
 @dataclass(frozen=True)
@@ -710,6 +811,7 @@ class BuiltWorld:
     city_expansion_config: CityExpansionConfig
     city_expansion_engine: CityExpansionEngine
     broker_intel: BrokerIntelNetwork | None = None
+    trader_advisor_config: TraderAdvisorConfig | None = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1296,6 +1398,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             field_name="trader_ai.preventive_restock_priority_multiplier",
         ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
+        trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
     )
 
 
@@ -1332,6 +1435,161 @@ def _parse_broker_intel_rules(raw_bi: Any) -> BrokerIntelRulesData | None:
         global_broadcast_buy_orders=parse_strict_bool(
             raw_bi.get("global_broadcast_buy_orders"),
             field_name="broker_intel.global_broadcast_buy_orders",
+        ),
+        enable_local_departure_chalkboard=parse_strict_bool(
+            raw_bi.get("enable_local_departure_chalkboard", False),
+            field_name="broker_intel.enable_local_departure_chalkboard",
+        ),
+        local_departure_projection_weight=parse_exact_fraction(
+            raw_bi.get("local_departure_projection_weight", "0.75"),
+            field_name="broker_intel.local_departure_projection_weight",
+        ),
+        local_departure_horizon_days=parse_strict_int(
+            raw_bi.get("local_departure_horizon_days", 7),
+            field_name="broker_intel.local_departure_horizon_days",
+        ),
+    )
+
+
+def _parse_archetype_fraction_map(
+    raw_map: Any, *, field_name: str
+) -> dict[MerchantArchetype, Fraction]:
+    if not isinstance(raw_map, Mapping):
+        raise ValueError(f"{field_name} 須為 JSON 物件")
+    expected_keys = {arch.value for arch in MerchantArchetype}
+    actual_keys = set(raw_map.keys())
+    if actual_keys != expected_keys:
+        raise ValueError(
+            f"{field_name} 須包含完整流派鍵 {sorted(expected_keys)}，實得 {sorted(actual_keys)}"
+        )
+    return {
+        arch: parse_exact_fraction(
+            raw_map.get(arch.value), field_name=f"{field_name}.{arch.value}"
+        )
+        for arch in MerchantArchetype
+    }
+
+
+def _parse_trader_advisor_rules(raw_ta: Any) -> TraderAdvisorRulesData | None:
+    if raw_ta is None:
+        return None
+    if not isinstance(raw_ta, Mapping):
+        raise ValueError("trader_advisor 須為 JSON 物件")
+    return TraderAdvisorRulesData(
+        enabled=parse_strict_bool(
+            raw_ta.get("enabled"), field_name="trader_advisor.enabled"
+        ),
+        enable_liner_loops=parse_strict_bool(
+            raw_ta.get("enable_liner_loops"),
+            field_name="trader_advisor.enable_liner_loops",
+        ),
+        enable_archetypes=parse_strict_bool(
+            raw_ta.get("enable_archetypes"),
+            field_name="trader_advisor.enable_archetypes",
+        ),
+        enable_burn_memory=parse_strict_bool(
+            raw_ta.get("enable_burn_memory"),
+            field_name="trader_advisor.enable_burn_memory",
+        ),
+        enable_staple_feeder_bonus=parse_strict_bool(
+            raw_ta.get("enable_staple_feeder_bonus"),
+            field_name="trader_advisor.enable_staple_feeder_bonus",
+        ),
+        enable_mandate_hysteresis=parse_strict_bool(
+            raw_ta.get("enable_mandate_hysteresis"),
+            field_name="trader_advisor.enable_mandate_hysteresis",
+        ),
+        enable_liner_circuit_breaker=parse_strict_bool(
+            raw_ta.get("enable_liner_circuit_breaker"),
+            field_name="trader_advisor.enable_liner_circuit_breaker",
+        ),
+        review_interval_days=parse_strict_int(
+            raw_ta.get("review_interval_days"),
+            field_name="trader_advisor.review_interval_days",
+        ),
+        mandate_switch_hysteresis_ratio=parse_exact_fraction(
+            raw_ta.get("mandate_switch_hysteresis_ratio"),
+            field_name="trader_advisor.mandate_switch_hysteresis_ratio",
+        ),
+        emergency_replan_cooldown_days=parse_strict_int(
+            raw_ta.get("emergency_replan_cooldown_days"),
+            field_name="trader_advisor.emergency_replan_cooldown_days",
+        ),
+        broken_loop_replan_delay_ticks=parse_strict_int(
+            raw_ta.get("broken_loop_replan_delay_ticks"),
+            field_name="trader_advisor.broken_loop_replan_delay_ticks",
+        ),
+        broken_consecutive_unprofitable_legs=parse_strict_int(
+            raw_ta.get("broken_consecutive_unprofitable_legs"),
+            field_name="trader_advisor.broken_consecutive_unprofitable_legs",
+        ),
+        roamer_exact_shortlist_size=parse_strict_int(
+            raw_ta.get("roamer_exact_shortlist_size"),
+            field_name="trader_advisor.roamer_exact_shortlist_size",
+        ),
+        distance_exponent_by_archetype=_parse_archetype_fraction_map(
+            raw_ta.get("distance_exponent_by_archetype"),
+            field_name="trader_advisor.distance_exponent_by_archetype",
+        ),
+        staple_score_multiplier_by_archetype=_parse_archetype_fraction_map(
+            raw_ta.get("staple_score_multiplier_by_archetype"),
+            field_name="trader_advisor.staple_score_multiplier_by_archetype",
+        ),
+        trunk_specialty_multiplier_by_archetype=_parse_archetype_fraction_map(
+            raw_ta.get("trunk_specialty_multiplier_by_archetype"),
+            field_name="trader_advisor.trunk_specialty_multiplier_by_archetype",
+        ),
+        urgent_shortage_multiplier_by_archetype=_parse_archetype_fraction_map(
+            raw_ta.get("urgent_shortage_multiplier_by_archetype"),
+            field_name="trader_advisor.urgent_shortage_multiplier_by_archetype",
+        ),
+        staple_feeder_low_stock_days=parse_exact_fraction(
+            raw_ta.get("staple_feeder_low_stock_days"),
+            field_name="trader_advisor.staple_feeder_low_stock_days",
+        ),
+        staple_feeder_bonus_multiplier=parse_exact_fraction(
+            raw_ta.get("staple_feeder_bonus_multiplier"),
+            field_name="trader_advisor.staple_feeder_bonus_multiplier",
+        ),
+        max_triangle_loops_per_anchor=parse_strict_int(
+            raw_ta.get("max_triangle_loops_per_anchor"),
+            field_name="trader_advisor.max_triangle_loops_per_anchor",
+        ),
+        triangle_neighbor_pool_size=parse_strict_int(
+            raw_ta.get("triangle_neighbor_pool_size"),
+            field_name="trader_advisor.triangle_neighbor_pool_size",
+        ),
+        triangle_min_complementary_legs=parse_strict_int(
+            raw_ta.get("triangle_min_complementary_legs"),
+            field_name="trader_advisor.triangle_min_complementary_legs",
+        ),
+        max_focus_goods_per_mandate=parse_strict_int(
+            raw_ta.get("max_focus_goods_per_mandate"),
+            field_name="trader_advisor.max_focus_goods_per_mandate",
+        ),
+        liner_fleet_ratio=parse_exact_fraction(
+            raw_ta.get("liner_fleet_ratio"),
+            field_name="trader_advisor.liner_fleet_ratio",
+        ),
+        score_scale=parse_strict_int(
+            raw_ta.get("score_scale"),
+            field_name="trader_advisor.score_scale",
+        ),
+        burn_memory_horizon_days=parse_strict_int(
+            raw_ta.get("burn_memory_horizon_days"),
+            field_name="trader_advisor.burn_memory_horizon_days",
+        ),
+        burn_realization_threshold=parse_exact_fraction(
+            raw_ta.get("burn_realization_threshold"),
+            field_name="trader_advisor.burn_realization_threshold",
+        ),
+        burn_initial_discount_ratio=parse_exact_fraction(
+            raw_ta.get("burn_initial_discount_ratio"),
+            field_name="trader_advisor.burn_initial_discount_ratio",
+        ),
+        algebraic_dest_depth_days=parse_exact_fraction(
+            raw_ta.get("algebraic_dest_depth_days"),
+            field_name="trader_advisor.algebraic_dest_depth_days",
         ),
     )
 
@@ -1764,6 +2022,18 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                     ),
                 )
             )
+        raw_arch = entry.get("archetype")
+        if "archetype" in entry:
+            arch_str = _require_str(entry, "archetype", context=ctx)
+            try:
+                archetype = MerchantArchetype(arch_str)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{ctx}.archetype: 未知流派 {arch_str!r}（僅允許 {[a.value for a in MerchantArchetype]}）"
+                ) from exc
+        else:
+            del raw_arch
+            archetype = MerchantArchetype.TRUNK_MERCHANT
         traders.append(
             TraderInitData(
                 trader_id=_require_str(entry, "trader_id", context=ctx),
@@ -1772,6 +2042,7 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 ),
                 fleets=tuple(fleets),
                 status=_require_str(entry, "status", context=ctx),
+                archetype=archetype,
             )
         )
 
@@ -2071,6 +2342,77 @@ def _validate_rules(
             add_issue("rules.broker_intel.stale_non_specialty_target_days 須 >= 0")
         if bi.unknown_port_fallback_daily_demand <= 0:
             add_issue("rules.broker_intel.unknown_port_fallback_daily_demand 須 > 0")
+        if not (0 <= bi.local_departure_projection_weight <= 1):
+            add_issue(
+                "rules.broker_intel.local_departure_projection_weight 須介於 [0, 1]"
+            )
+        if bi.local_departure_horizon_days < 1:
+            add_issue("rules.broker_intel.local_departure_horizon_days 須 >= 1")
+
+    if rules.trader_advisor is not None:
+        ta = rules.trader_advisor
+        if ta.review_interval_days < 1:
+            add_issue("rules.trader_advisor.review_interval_days 須 >= 1")
+        if ta.mandate_switch_hysteresis_ratio < 1:
+            add_issue("rules.trader_advisor.mandate_switch_hysteresis_ratio 須 >= 1")
+        if ta.emergency_replan_cooldown_days < 0:
+            add_issue("rules.trader_advisor.emergency_replan_cooldown_days 須 >= 0")
+        if ta.broken_loop_replan_delay_ticks < 0:
+            add_issue("rules.trader_advisor.broken_loop_replan_delay_ticks 須 >= 0")
+        if ta.broken_consecutive_unprofitable_legs < 1:
+            add_issue(
+                "rules.trader_advisor.broken_consecutive_unprofitable_legs 須 >= 1"
+            )
+        if ta.roamer_exact_shortlist_size < 1:
+            add_issue("rules.trader_advisor.roamer_exact_shortlist_size 須 >= 1")
+        if ta.staple_feeder_low_stock_days < 0:
+            add_issue("rules.trader_advisor.staple_feeder_low_stock_days 須 >= 0")
+        if ta.staple_feeder_bonus_multiplier < 1:
+            add_issue("rules.trader_advisor.staple_feeder_bonus_multiplier 須 >= 1")
+        if ta.max_triangle_loops_per_anchor < 0:
+            add_issue("rules.trader_advisor.max_triangle_loops_per_anchor 須 >= 0")
+        if ta.triangle_neighbor_pool_size < 1:
+            add_issue("rules.trader_advisor.triangle_neighbor_pool_size 須 >= 1")
+        if not (1 <= ta.triangle_min_complementary_legs <= 3):
+            add_issue(
+                "rules.trader_advisor.triangle_min_complementary_legs 須介於 [1, 3]"
+            )
+        if ta.max_focus_goods_per_mandate < 1:
+            add_issue("rules.trader_advisor.max_focus_goods_per_mandate 須 >= 1")
+        if not (0 <= ta.liner_fleet_ratio <= 1):
+            add_issue("rules.trader_advisor.liner_fleet_ratio 須介於 [0, 1]")
+        if ta.score_scale < 1:
+            add_issue("rules.trader_advisor.score_scale 須 >= 1")
+        if ta.burn_memory_horizon_days < 1:
+            add_issue("rules.trader_advisor.burn_memory_horizon_days 須 >= 1")
+        if not (0 <= ta.burn_realization_threshold <= 1):
+            add_issue("rules.trader_advisor.burn_realization_threshold 須介於 [0, 1]")
+        if not (0 <= ta.burn_initial_discount_ratio <= 1):
+            add_issue("rules.trader_advisor.burn_initial_discount_ratio 須介於 [0, 1]")
+        if ta.algebraic_dest_depth_days <= 0:
+            add_issue("rules.trader_advisor.algebraic_dest_depth_days 須 > 0")
+        for map_label, map_val in (
+            ("distance_exponent_by_archetype", ta.distance_exponent_by_archetype),
+            (
+                "staple_score_multiplier_by_archetype",
+                ta.staple_score_multiplier_by_archetype,
+            ),
+            (
+                "trunk_specialty_multiplier_by_archetype",
+                ta.trunk_specialty_multiplier_by_archetype,
+            ),
+            (
+                "urgent_shortage_multiplier_by_archetype",
+                ta.urgent_shortage_multiplier_by_archetype,
+            ),
+        ):
+            for arch in MerchantArchetype:
+                if arch not in map_val:
+                    add_issue(f"rules.trader_advisor.{map_label} 缺少流派 {arch.value!r}")
+                elif map_val[arch] <= 0:
+                    add_issue(
+                        f"rules.trader_advisor.{map_label}[{arch.value!r}] 須 > 0"
+                    )
     for tier in VALID_TIERS:
         if tier not in rules.standard_workshop_max_workers_by_tier:
             add_issue(f"rules.standard_workshop_max_workers_by_tier 缺少層級 {tier}")
@@ -2755,6 +3097,9 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
         if tr.trader_id in trader_ids:
             add(f"world_map.traders 重複編號：{tr.trader_id!r}")
         trader_ids.add(tr.trader_id)
+        raw_arch_val: Any = tr.archetype
+        if not isinstance(raw_arch_val, MerchantArchetype):
+            add(f"trader {tr.trader_id!r}: 非法流派 {tr.archetype!r}")
         if tr.initial_cash < 0:
             add(f"trader {tr.trader_id!r}: initial_cash 不可為負")
         for fl in tr.fleets:
@@ -3234,9 +3579,27 @@ def build_world_from_data(
     else:
         intel_provider = RealtimeMarketIntelProvider()
 
+    trader_advisor_cfg = (
+        rules.trader_advisor.to_trader_advisor_config(
+            ticks_per_day=rules.ticks_per_day,
+            port_min_stay_ticks=rules.port_min_stay_ticks,
+            min_voyage_ticks=rules.min_voyage_ticks,
+            default_good_cargo_space=rules.default_good_cargo_space,
+            per_good_cargo_spaces=per_good_cargo_spaces,
+            staple_good_ids=poor_necessities,
+        )
+        if rules.trader_advisor is not None
+        else None
+    )
+    trader_archetypes = {
+        tr.trader_id: tr.archetype for tr in bundle.world_map.traders
+    }
+
     trader_ai = TrampTraderAI(
         config=trader_ai_cfg,
         intel_provider=intel_provider,
+        advisor_config=trader_advisor_cfg,
+        trader_archetypes=trader_archetypes,
     )
 
     city_expansion_engine = CityExpansionEngine(
@@ -3271,6 +3634,8 @@ def build_world_from_data(
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
+    if trader_advisor_cfg is not None and trader_advisor_cfg.enabled:
+        trader_ai.initialize_advisor_mandates(world, current_tick=0)
 
     return BuiltWorld(
         bundle=bundle,
@@ -3289,4 +3654,5 @@ def build_world_from_data(
         city_expansion_config=ce_cfg,
         city_expansion_engine=city_expansion_engine,
         broker_intel=broker_intel_net,
+        trader_advisor_config=trader_advisor_cfg,
     )

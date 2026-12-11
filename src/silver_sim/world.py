@@ -874,6 +874,19 @@ class MultiCityWorld:
                         "day_world_fleet_expansion", 0.0
                     ) + (time.perf_counter() - t_fexp)
 
+        # §7.3：L2 商會戰略顧問交錯日終週檢（於當日步驟 10 開盤定價／動態擴編後、守恆核對前執行）
+        if self._trader_ai_handler is not None:
+            advisor_fn = getattr(
+                self._trader_ai_handler, "review_trader_advisor_mandates", None
+            )
+            if callable(advisor_fn):
+                t_adv = time.perf_counter() if timings is not None else 0.0
+                advisor_fn(self, day_index)
+                if timings is not None:
+                    timings["day_trader_advisor_plan"] = timings.get(
+                        "day_trader_advisor_plan", 0.0
+                    ) + (time.perf_counter() - t_adv)
+
         # §4.5：當日與全期金錢守恆
         t_cons = time.perf_counter() if timings is not None else 0.0
         self._ledger.verify_conservation(round_index=day_index)
