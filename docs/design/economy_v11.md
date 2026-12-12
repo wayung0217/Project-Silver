@@ -1,7 +1,7 @@
 ## 《白銀世紀》經濟、居民、多城船運、城市動態擴建、牙行延遲情報與散商 AI 模組化架構｜概念設計交接稿 v11
 
 > **版本說明**：本版基於 v10 更新，v1–v10 原檔不覆蓋。
-> - **v11（L4A 散商 AI 模組化重構）**：依《散商模組化重構與防扎堆架構規格書》暨討論定案，將單體 `TrampTraderAI` 拆解為 **「L2 純函數無狀態商會戰略顧問（`trader_advisor.py`）＋ L1 輕量船長執行器（`trader_ai.py`）」**；納入 7 天交錯日終週檢、三大商號公開流派、船型動態分工與 1.20x 慣性、14 天自家踩坑記憶（僅扣選線排序分）、2 班輪 `O(1)` 執行＋1 機動船、預設關閉之本港出港粉筆註記與 8 個獨立開關，以及完整 360 日／長週期驗收口徑（見 7.3、10、11.F、11.G）。
+> - **v11（L4A 散商 AI 模組化重構・M3 驗收封存）**：依《散商模組化重構與防扎堆架構規格書》暨多輪實測定案，將單體 `TrampTraderAI` 拆解為 **「L2 純函數無狀態商會戰略顧問（`trader_advisor.py`）＋ L1 輕量船長執行器（`trader_ai.py`）」**；納入 7 天交錯日終週檢、三大商號公開流派、船型動態分工與 1.20x 慣性、`regional_staple` 專屬核心主食 5 天進／10 天出無狀態母港自救（非民生商維持零干擾）、14 天自家踩坑記憶（僅扣選線排序分）、2 班輪 `O(1)` 執行＋1 機動船、四道自適應動態造船護欄（含開局初始本金安全墊錨定）、Mode B `22,000` 元零透支實盤組態（`allow_negative_buy = false`）、預設關閉之本港出港粉筆註記與 8 個獨立開關，以及完整 360 日／5 年／12 年驗收口徑（見 7.3、10、11.F、11.G）。
 > - **v10（L4A 新增）**：正式納入 F2 牙行延遲情報系統（完整版）、同業主防扎堆機制、可獨立開關之穩糧工具 1～3 與全球急單廣播（見 7.3、7.4、8.5、11.E、11.F）。
 > - **v2–v7 歷史基礎**：金錢流與錢包體系（第 4 節）、價格機制介面與五段折線積分成交（第 5 節）、倉庫加權平均總成本帳與向城市有利捨入（4.3–4.4）、市場單一價格與接受所有賣單（4.6）、居民付款鎖價（5.4）、封存／無員工城市工坊權重（5.2）、消費品目標上限收斂與同日 5 步人口流動／餘數滾存桶／最大餘數法補職（6）。
 > - **v8 多城與船運基礎**：24 tick 時間切分與末 tick 日結算（3.1）、船員日薪與船艙總成本帳升級為全世界貨物守恆（3.2、4.2、4.4）、城市政府歸屬與分城稅率結構（2、4.3）、0／4 級極端區直衝上下限並維持斜率對稱（5.6）、海圖航道／船隊編制／散商 AI 深度積分與 7A 斬倉／7B 空船調度／玩家手動與自動循環航線（7）。
@@ -282,8 +282,8 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
   - **L3B v5 66 船隊實盤資金組態【L3B v5 設定／v11 終局定案】**：維持每位散商（共 22 名）各自 1 艘主船 ＋ 2 艘獨立 `small_junk` 船隊（全圖合計 `66` 支船隊：`57` 支母港＋`9` 支自由、開局總倉容 `9,760` 格、開局總水手 `924` 人）。原 L3B 暫用 `6,000／8,000／10,000` 元開局，L4A v11 依 Mode B 實盤谷底體檢正式將 22 名商人統一調升為開局 `"22000"` 元並關閉透支（`trader_ai.allow_negative_buy = false`）。
   - **市場自適應原地加掛同型船擴編＋四道護欄【L3B v6 新增／v11 補齊護欄並啟用實測】**：為解決多年期人口與產能成倍增長後固定船隊倉容飽和之運力瓶頸（且暫不引入 F3 造船廠吃建材卡單），於 `data/economy_rules.json` 配置 `trader_ai.fleet_expansion` 機制（目前 **v11 補齊四道自適應會計與產能護欄並設 `enabled = true`**）：
     1. **延長檢視週期與高滿載＋擴編後重置統計視窗**：每 `review_interval_days`（`60` 天）巡檢一次；檢視船隊時，若隊內累積貿易趟次未達 `min_trips_since_last_expansion`（`6` 趟），則**保留累積至下次檢視**；達門檻後重計該隊視窗，且僅當船隊規模 `< max_ships_per_fleet`（`8` 艘）、該視窗實際貿易航次 `>= 6` 趟、平均滿載率 `>= min_recent_trade_load_ratio`（`"0.82"`）時納入候選（另不對任何班輪寫死永久 2 艘上限，而於成功加船當下立即清零該隊滿載統計視窗，強制在新船數規模下重跑 `>= 6` 趟以由市場深度自然煞車）。
-    2. **單次擇優限購、保留盈餘、近期正營業淨利與隨船數放大營運周轉金，停港扣款原地加掛**：每次檢視將商會所有合資格候選船隊依平均滿載率降序排序，每位商人單次最多核准 `max_new_ships_per_trader_per_review`（`1`）艘，停港當下立刻執行或於下次靠港卸貨後、進行下一趟航線比價前兌現；兌現前須再次同時滿足：（a）若 `require_retained_earnings_only = true`，買船扣款後剩餘現金 `>= 該商會開局初始現金`（嚴禁挪用初始本金買船）；（b）若 `require_positive_recent_operating_profit = true`，商會於最近一個 `review_interval_days` 視窗之實質營運淨利（銷貨進帳 − 進貨成本 − 貿易稅 − 水手日薪，排除買船支出）嚴格 `> 0`；（c）買船扣款後剩餘現金 `>= cash_reserve_after_purchase`（`"24000"`）＋ `working_capital_per_existing_ship`（`"2500"`）× 該商會當前總船數。滿足後即透過第 8 類金錢流 `SHIP_PURCHASE`（`TRADER -> MARS_POOL`）扣款並直接原地掛入 1 艘同型船（補滿 `standard_crew` 且列入水手紅線預期編制），同時清零該隊擴編視窗統計。待未來 F3 造船系統實作時再替換為船廠購料造船。
-  - **F6 閉環實盤啟動本金與 L4A 診斷透支開關退場**：進入 L4A 不完全情報初期曾暫開 `allow_negative_buy = true` 量測現金谷底；隨 v11 Mode B 驗證 22 商開局 `22,000` 元全程零負債（最低谷底 `+4,771` 元），正式將 `data/world_map.json` 統一設為 `"22000"` 並將預設 `trader_ai.allow_negative_buy` 關閉為 `false`。
+    2. **單次擇優限購、保留盈餘、近期正營業淨利與隨船數放大營運周轉金，停港扣款原地加掛**：每次檢視將商會所有合資格候選船隊依平均滿載率降序排序，每位商人單次最多核准 `max_new_ships_per_trader_per_review`（`1`）艘，停港當下立刻執行或於下次靠港卸貨後、進行下一趟航線比價前兌現；兌現前須再次同時滿足：（a）若 `require_retained_earnings_only = true`，買船扣款後剩餘現金 `>= 該商會開局初始現金`（嚴禁挪用初始本金買船）；（b）若 `require_positive_recent_operating_profit = true`，商會於最近一個 `review_interval_days` 視窗之實質營運淨利（銷貨進帳 − 進貨成本 − 貿易稅 − 水手日薪，排除買船支出）嚴格 `> 0`；（c）買船扣款後剩餘現金 `>= (max(cash_reserve_after_purchase, 該商會開局初始現金) if require_retained_earnings_only else cash_reserve_after_purchase) ＋ working_capital_per_existing_ship × 該商會當前總船數`（其中 `cash_reserve_after_purchase = "24000"`、`working_capital_per_existing_ship = "2500"`）。滿足後即透過第 8 類金錢流 `SHIP_PURCHASE`（`TRADER -> MARS_POOL`）扣款並直接原地掛入 1 艘同型船（補滿 `standard_crew` 且列入水手紅線預期編制），同時清零該隊擴編視窗統計。待未來 F3 造船系統實作時再替換為船廠購料造船。
+  - **F6 閉環實盤啟動本金與 L4A 診斷透支開關退場**：進入 L4A 不完全情報初期曾暫開 `allow_negative_buy = true` 量測現金谷底；隨 v11 正式將 `data/world_map.json` 22 商開局統一落盤為 `"22000"` 元並將 `trader_ai.allow_negative_buy` 設為 `false`，經 `273d2b6` 實盤驗證全程零負現金（360 日固定 22k 診斷局 22/22 正盈餘、5 年 3 種子谷底 `+131～+3,672` 元、12 年種子 42 全程谷底 `+3,672` 元）。
 - **F2 牙行延遲情報系統（完整版）、嚴格不全知防扎堆與邊陲穩糧【v10 L4A 新增・已定】**：
   1. **雙層情報簿與純船隻郵袋傳遞**：
      - 全圖每座港口擁有獨立「港口牙行情報簿（`PortBrokerLedger`）」；每位業主（22 名散商與未來玩家，按 `owner_account` 分帳）擁有一本共用「業主情報簿（`OwnerIntelBook`）」，同一業主旗下多支船隊即時共用自家業主情報簿，不同業主之間嚴格零共享。
@@ -354,7 +354,7 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
    - `target_id`：關聯標的編號（如在建工地 `project_id`）；
    - `good_id`：收購貨物；
    - `remaining_qty`：尚須收購量（`Quantity`，歸 `0` 時立即自動撤單）；
-   - `max_unit_price`：保底基礎收購單價（放 `data/` 按 `基準價 × buy_order_premium_multiplier`，目前 `1.15`）；
+   - `max_unit_price`：保底基礎收購單價（放 `data/` 按 `基準價 × buy_order_price_multiplier`，目前 `1.15`）；
    - `market_premium_multiplier`：**【L3B v6 新增・已定】** 選填之「即時市價隨行溢價倍率」。城市工程急單設定為 `city_expansion.buy_order_market_premium_multiplier`（佔位 **`1.05`**），使急單出價隨港口市況動態調整為：
      $$\text{急單動態目標價} = \min\Big(\text{該貨天花板價},\ \max\big(\text{max\_unit\_price},\ \text{本港即時市價} \times \text{market\_premium\_multiplier}\big)\Big)$$
      當某種建材（如工具）因繁榮缺口漲破 `基準價 × 1.15` 時，城市急單仍能高於普通市價 `+5%` 吸引商船送貨，避免工程永遠卡死等料；玩家若於未來自設固定最高價單，則此欄留 `None` 維持固定上限；
@@ -511,7 +511,7 @@ flowchart LR
 | 城市動態擴建與三圈住宅 | 人口與職缺逼近床位 → 週檢依 `100→60→40` 三圈由內往外蓋新住宅；B-1 大商賈交叉顧問區分真缺產能與缺船假象（有廠須本地見緊且近視窗獲利；`0→1` 過 35 天暖機或急缺啟動；滾燙急缺快步接力）→ 蓋新工坊；超過 `5` 天底倉之料自領＋差額掛 `PortBuyOrder` | 若全圖木材／磚瓦／工具皆嚴重缺貨，工地會暫停工期倒數等待商船送貨，絕不推高市場日消費造成價格暴衝與崩盤。 |
 | 泛用 `PortBuyOrder` 競爭與止跌 | 船隊經情報介面見限量收購單競逐搶運 → 先到者以合理溢價成交撤單，晚到者靠保留 `5` 天底倉後的正常市場與 7A 剩貨分流消化 | 嚴格禁止跨船預扣，不保證每艘聞風出發的船都能搶到單；必須在長期多場測試中觀察是否有異常搶單損失。 |
 | 多城跨海補給與 0 級衝天花板回拉 | 缺貨使可支撐天數跌入 1 級微漲、進入 0 級急衝天花板價 → 跨城真實積分利潤大增 → 吸引散商與玩家搶運補貨 → 庫存回升 | 若外城產量本身亦不足，則靠 L3B 大商賈顧問逐步擴建或升檔補足。 |
-| 金錢鏈與雙重守恆 | 火星池、城市、政府、玩家、散商所有 8 類金錢流嚴格閉環；全圖倉庫、船艙與施工消耗總貨量嚴格守恆 | 城市錢包與政府錢包目前不作擴建閘門（預留 `city_wallet_gate_enabled`）；玩家／散商主動買貨、建造成本與購船擴編費受餘額約束。 |
+| 金錢鏈與雙重守恆 | 火星池、城市、政府、玩家、散商所有 8 類金錢流嚴格閉環；全圖倉庫、船艙與施工消耗總貨量嚴格守恆 | 城市錢包已啟用新擴建安全線閘門（`city_wallet_gate_enabled = true`，開局城庫 `"50000"` 元、安全預備金 `"20000"` 元），日常運作與工坊重啟維持不作閘門；政府錢包不作閘門；玩家／散商主動買貨、建造成本與購船擴編費受餘額約束。 |
 
 ---
 
@@ -565,6 +565,9 @@ flowchart LR
      - **防扎堆與毛利實現**：出發同貨 `3+` 扎堆率 `≤ 50.0%`；抵達 `≤ 24h` 同港同貨集中率 `≤ 50.0%`；抵達同日 `3+` 撞車率 `≤ 24.0%`；已抵港新買貨批毛利實現率 `≥ 65.0%`；`7A` 就地斬倉 `≤ 4,500` 筆；22 商實盤總淨利與最弱商人期末現金均優於 Step 1（`+915,157` / `35,364`），且 Mode A 建議起步本金 `≤ 26,000` 元。
      - **民生、小港與流派生態**：保留完整人口／四階層／工坊棟數／新建住宅與工坊／封存降檔／乒乓等統計；世界總人口 `≥ 9,000`、16 城城庫全正、永久卡死工地 `0`；全 16 城缺米合計 `≤ 320` 天；四小港（汶萊、那霸、堺、麻六甲）與寧波／巴達維亞人口正向成長無萎縮，且四小港最長運米斷檔 `≤ 18.0` 天；三大流派全員正盈餘且最弱流派人均淨利 `≥ 全體人均淨利的 50%`。
   3. **開啟造船之長週期回歸（5 年 3 種子 ＋ 12 年長跑）**：全里程碑硬紅線 100% 通過、22 商全員正盈餘且期末現金全正、16 城城庫全正、四階層完整無鬼城、牙行平均外港年齡受控、5 年日均耗時顯著優於 L3B 快取基準（`796.6 ms/天`）。
+  4. **L4A 終局驗收定案口徑與設計裁決（`l4a-accepted`／`273d2b6`）**：
+     - 正式採用 **Mode B 零透支實盤（`world_map.json` 統一開局 `"22000"` 元 ＋ `allow_negative_buy = false` ＋ `fleet_expansion.enabled = true` ＋ 四道造船護欄）** 作為 L4A 結案與 L4B 基準口徑，並經 360 日（Run `48810443075`）、5 年 3 種子（Run `48814454182`）與 12 年長跑（Run `48814469280`）全數通過 14 個里程碑硬紅線零誤差與全期零負現金驗證；
+     - **明確設計裁決**：保留「間歇性缺米窗口」與「堺港（`sakai`）遠東邊陲地位」作為未來玩家進場救市、長線保糧與高毛利套利之核心玩法利基（確認 12 年無死城、16 城全正庫存與城庫大增且全圖缺米 `5,125`／缺鹽 `1,197` 均優於 `l3b-accepted` 後，不再要求 AI 過度撫平市場，詳細數據歸檔於 `docs/reports/l4a_v11_verification.md`）。
 
 ---
 
@@ -613,11 +616,11 @@ flowchart LR
   - `trader_ai.fleet_expansion`：`enabled`（L4A 造船護欄實測啟用 `true`）、`review_interval_days`（`60` 天）、`min_recent_trade_load_ratio`（`"0.82"`）、`max_ships_per_fleet`（`8` 艘）、`max_new_ships_per_trader_per_review`（`1` 艘）、`min_trips_since_last_expansion`（`6` 趟，未達保留累計、擴編後立即重置該隊視窗）、`cash_reserve_after_purchase`（`"24000"`，啟用 `require_retained_earnings_only` 時基底為 `max("24000", 商會開局初始現金)`）、`working_capital_per_existing_ship`（`"2500"`）、`require_retained_earnings_only`（`true`）、`require_positive_recent_operating_profit`（`true`）、`ship_purchase_cost_by_type`（`small_junk: "3500"`、`medium_merchant: "12000"`、`large_armed_junk: "25000"`）；
   - `broker_intel`：`enabled`（`true`）、`seed_initial_world_snapshots`（`true`）、`reversion_horizon_days`（`30` 天）、`stale_specialty_target_days`（`28` 天）、`stale_non_specialty_target_days`（`15` 天）、`unknown_port_fallback_daily_demand`（`"1"`）、`global_broadcast_buy_orders`（`true`）、`enable_local_departure_chalkboard`（`false`）、`local_departure_projection_weight`（`"0.75"`）、`local_departure_horizon_days`（`7` 天）；
   - `trader_ai`（L4A 新增／修訂）：`allow_negative_buy`（`false`，Mode B 正式零透支；22 商開局統一 `"22000"` 元）、`same_owner_reservation_only`（`true`）、工具 1（`enable_freshness_risk_discount = false`〔暫關以避重複扣分〕、`freshness_discount_horizon_days = 30`、`freshness_min_confidence_ratio = "0.70"`）、工具 2（`enable_top_k_route_dispersion = true`、`dispersion_top_k = 3`、`dispersion_score_min_ratio = "0.88"`）、工具 3（`enable_home_port_preventive_restock = true`、`preventive_restock_low_stock_days = 15`、`preventive_restock_priority_multiplier = "1.5"`）；
-  - `trader_advisor`（v11 新增）：`enabled`（`true`）、`enable_liner_loops`、`enable_archetypes`、`enable_burn_memory`、`enable_staple_feeder_bonus`、`enable_mandate_hysteresis`、`enable_liner_circuit_breaker`、`review_interval_days`（`7`）、`mandate_switch_hysteresis_ratio`（`"1.20"`）、`emergency_replan_cooldown_days`（`3`）、`broken_loop_replan_delay_ticks`（`12`）、`broken_consecutive_unprofitable_legs`（`2`）、`roamer_exact_shortlist_size`（`3`）、`distance_exponent_by_archetype`、`staple_score_multiplier_by_archetype`、`trunk_specialty_multiplier_by_archetype`、`urgent_shortage_multiplier_by_archetype`、`staple_feeder_low_stock_days`（`"15"`）、`home_staple_deficit_stock_days`（`"5"`）、`home_staple_recovery_stock_days`（`"10"`）、`home_staple_self_rescue_bonus`（`"1.00"`，非民生商不啟用自救）、`staple_feeder_bonus_multiplier`（`"1.50"`）、`max_triangle_loops_per_anchor`（`30`）、`triangle_neighbor_pool_size`（`8`）、`liner_fleet_ratio`（`"0.70"`）、`score_scale`（`100`）、`burn_memory_horizon_days`（`14`）、`burn_realization_threshold`（`"0.30"`）、`burn_initial_discount_ratio`（`"0.65"`）、`algebraic_dest_depth_days`（`"4"`）；
+  - `trader_advisor`（v11 新增）：`enabled`（`true`）、`enable_liner_loops`、`enable_archetypes`、`enable_burn_memory`、`enable_staple_feeder_bonus`、`enable_mandate_hysteresis`、`enable_liner_circuit_breaker`、`review_interval_days`（`7`）、`mandate_switch_hysteresis_ratio`（`"1.20"`）、`emergency_replan_cooldown_days`（`3`）、`broken_loop_replan_delay_ticks`（`12`）、`broken_consecutive_unprofitable_legs`（`2`）、`roamer_exact_shortlist_size`（`3`）、`distance_exponent_by_archetype`、`staple_score_multiplier_by_archetype`、`trunk_specialty_multiplier_by_archetype`、`urgent_shortage_multiplier_by_archetype`、`staple_feeder_low_stock_days`（`"15"`）、`home_staple_deficit_stock_days`（`"5"`）、`home_staple_recovery_stock_days`（`"10"`）、`home_staple_self_rescue_bonus`（`"1.00"`，非民生商不啟用自救）、`staple_feeder_bonus_multiplier`（`"1.50"`）、`max_triangle_loops_per_anchor`（`30`）、`triangle_neighbor_pool_size`（`8`）、`triangle_min_complementary_legs`（`2`）、`max_focus_goods_per_mandate`（`4`）、`liner_fleet_ratio`（`"0.70"`）、`score_scale`（`100`）、`burn_memory_horizon_days`（`14`）、`burn_realization_threshold`（`"0.30"`）、`burn_initial_discount_ratio`（`"0.65"`）、`algebraic_dest_depth_days`（`"4"`）；
   - `decision_interval_days`（佔位 `7` 天）、`city_wallet_gate_enabled`（L3B v7 `true`）、`initial_city_cash`（L3B v7 `"50000"`）、`city_wallet_safety_reserve`（L3B v7 `"20000"`）；
   - `housing_standard_beds`（佔位 `40`）、`housing_zone_scores`（`100/60/40`）、開局各圈空地佔比；
   - `housing_occupancy_trigger_ratio`（佔位 `0.85`）、`housing_min_actual_occupancy_ratio`（佔位 `0.75`）、`housing_lookahead_days`（佔位 `7` 天）、`housing_max_new_per_review`（L3B v7 `7` 棟／週，折合日均 1 棟）；
-  - 各建築類型／層級之建材清單（住宅與 T1 用木材＋磚瓦；T2/T3 用木材＋磚瓦＋工具）、施工工期（住宅 `10` 天、工坊 `14` 天）、建築現金費比率、城市安全底倉天數（佔位 `5` 天）、`PortBuyOrder` 基礎掛牌溢價倍率（`buy_order_premium_multiplier = "1.15"`）與**即時市價隨行溢價倍率（`buy_order_market_premium_multiplier = "1.05"`）**；
+  - 各建築類型／層級之建材清單（住宅與 T1 用木材＋磚瓦；T2/T3 用木材＋磚瓦＋工具）、施工工期（住宅 `10` 天、工坊 `14` 天）、建築現金費比率、城市安全底倉天數（佔位 `5` 天）、`PortBuyOrder` 基礎掛牌溢價倍率（`buy_order_price_multiplier = "1.15"`）與**即時市價隨行溢價倍率（`buy_order_market_premium_multiplier = "1.05"`）**；
   - 大商賈顧問與工坊擴建參數、工坊降檔停產與升檔重啟參數（同 v10 全部具名保留）。
 - **嚴格禁令**：不得寫死任何 Magic Number（亦不得在核心程式寫死城市／貨物 ID）、不得使用 JSON 浮點數、不得修改凍結分支或覆蓋 `economy_v6.md`～`economy_v10.md` 與歷史報告、不得把工地需求併入 `daily_consumption`、不得替 `PortBuyOrder` 做跨船預扣或偷窺他商私人情報、不得擅自跨入 L4B／L4C 或玩家手動建造／城牆／中途改道／海盜／火器火炮等範圍外機制，遇未明定之處一律先停下提問並附建議。
 
