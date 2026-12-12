@@ -514,6 +514,11 @@ def execute_player_auto_route_at_port(
             )
             if fleet.min_hull_ratio <= check_thresh:
                 t_hr = time.perf_counter()
+                acct_hr_before = (
+                    phase_timings.get("accounting_pnl_aggregation", 0.0)
+                    if phase_timings is not None
+                    else 0.0
+                )
                 hull_repair_manager.try_auto_repair_fleet(
                     fleet,
                     port_id,
@@ -527,10 +532,14 @@ def execute_player_auto_route_at_port(
                     routine_target_override=auto_route.auto_repair_target_ratio,
                 )
                 if phase_timings is not None:
-                    phase_timings["tick_hull_wear_and_repair"] = (
-                        phase_timings.get("tick_hull_wear_and_repair", 0.0)
-                        + (time.perf_counter() - t_hr)
+                    acct_hr_delta = max(
+                        0.0,
+                        phase_timings.get("accounting_pnl_aggregation", 0.0)
+                        - acct_hr_before,
                     )
+                    phase_timings["tick_hull_wear_and_repair"] = phase_timings.get(
+                        "tick_hull_wear_and_repair", 0.0
+                    ) + max(0.0, (time.perf_counter() - t_hr) - acct_hr_delta)
             if fleet.is_repairing(current_tick) or (
                 fleet.min_hull_ratio
                 <= hull_cfg.red_zone_mandatory_ratio
@@ -795,6 +804,11 @@ def execute_player_auto_route_at_port(
             )
             if fleet.min_hull_ratio <= check_thresh:
                 t_hr = time.perf_counter()
+                acct_hr_before = (
+                    phase_timings.get("accounting_pnl_aggregation", 0.0)
+                    if phase_timings is not None
+                    else 0.0
+                )
                 hull_repair_manager.try_auto_repair_fleet(
                     fleet,
                     port_id,
@@ -808,10 +822,14 @@ def execute_player_auto_route_at_port(
                     routine_target_override=auto_route.auto_repair_target_ratio,
                 )
                 if phase_timings is not None:
-                    phase_timings["tick_hull_wear_and_repair"] = (
-                        phase_timings.get("tick_hull_wear_and_repair", 0.0)
-                        + (time.perf_counter() - t_hr)
+                    acct_hr_delta = max(
+                        0.0,
+                        phase_timings.get("accounting_pnl_aggregation", 0.0)
+                        - acct_hr_before,
                     )
+                    phase_timings["tick_hull_wear_and_repair"] = phase_timings.get(
+                        "tick_hull_wear_and_repair", 0.0
+                    ) + max(0.0, (time.perf_counter() - t_hr) - acct_hr_delta)
             if fleet.is_repairing(current_tick) or (
                 fleet.min_hull_ratio
                 <= hull_cfg.red_zone_mandatory_ratio

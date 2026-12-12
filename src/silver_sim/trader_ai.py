@@ -347,6 +347,7 @@ class TraderAITelemetry:
     roamer_stop_loss_local_liquidations: int = 0
     liner_stop_loss_local_sold_qty_raw: int = 0
     roamer_stop_loss_local_sold_qty_raw: int = 0
+    non_trade_ship_ai_purchase_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -1793,6 +1794,8 @@ class PlannedTradeRoute:
     quick_rejects: int
     dest_leftover_sold: tuple[tuple[str, Quantity], ...] = ()
     expected_leftover_sell_net_raw: int = 0
+    expected_lighterage_fee: Money | None = None
+    expected_lighterage_extra_ticks: int = 0
 
 
 def _waterfill_space_trajectory(
@@ -1953,8 +1956,10 @@ def plan_trade_route(
     port_min_stay_ticks: int = 0,
     ticks_per_day: int = 24,
     projection_ticks: int | None = None,
+    dest_lighterage_extra_ticks: int = 0,
+    dest_lighterage_fee_raw: int = 0,
 ) -> PlannedTradeRoute:
-    """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3 / §8.1）。"""
+    """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3 / §7.6 / §8.1）。"""
     if travel_ticks < 1:
         raise ValueError(f"travel_ticks must be >= 1, got {travel_ticks}")
     if port_min_stay_ticks < 0:
@@ -1963,6 +1968,14 @@ def plan_trade_route(
         raise ValueError(f"ticks_per_day must be >= 1, got {ticks_per_day}")
     if projection_ticks is not None and projection_ticks < 0:
         raise ValueError(f"projection_ticks must be >= 0, got {projection_ticks}")
+    if dest_lighterage_extra_ticks < 0:
+        raise ValueError(
+            f"dest_lighterage_extra_ticks must be >= 0, got {dest_lighterage_extra_ticks}"
+        )
+    if dest_lighterage_fee_raw < 0:
+        raise ValueError(
+            f"dest_lighterage_fee_raw must be >= 0, got {dest_lighterage_fee_raw}"
+        )
     qty_scale = origin_intel.qty_scale
     money_scale = origin_intel.money_scale
     zero_money = Money.zero(money_scale)
@@ -2238,26 +2251,32 @@ def plan_trade_route(
     leftover_gain_money = Money(raw=leftover_gain_raw, scale=money_scale)
     total_net_gain_money = Money(raw=total_net_gain_raw, scale=money_scale)
 
+    effective_net_gain_raw = total_net_gain_raw - max(0, dest_lighterage_fee_raw)
+    effective_net_gain_money = Money(raw=effective_net_gain_raw, scale=money_scale)
     roi_ok = (
         total_capital_base_raw == 0
-        or total_net_gain_money.to_fraction()
+        or effective_net_gain_money.to_fraction()
         >= Money(raw=total_capital_base_raw, scale=money_scale).to_fraction()
         * config.min_dispatch_roi
     )
     qualifies = (
-        total_net_gain_raw > 0
-        and total_net_gain_money.to_fraction() >= config.min_dispatch_profit
+        effective_net_gain_raw > 0
+        and effective_net_gain_money.to_fraction() >= config.min_dispatch_profit
         and roi_ok
     )
+    extra_stay_lt = max(0, dest_lighterage_extra_ticks)
     score_denom = (
-        travel_ticks + port_min_stay_ticks
+        travel_ticks + port_min_stay_ticks + extra_stay_lt
         if config.include_port_stay_in_score
-        else travel_ticks
+        else travel_ticks + extra_stay_lt
     )
     score = (
-        total_net_gain_money.to_fraction() / Fraction(score_denom, 1)
+        effective_net_gain_money.to_fraction() / Fraction(score_denom, 1)
         if qualifies
         else Fraction(0)
+    )
+    lighterage_fee_money = Money(
+        raw=max(0, dest_lighterage_fee_raw), scale=money_scale
     )
 
     return PlannedTradeRoute(
@@ -2269,11 +2288,15 @@ def plan_trade_route(
         expected_new_profit=new_profit_money,
         expected_leftover_gain=leftover_gain_money,
         expected_net_profit=total_net_gain_money,
-        score_per_tick=score if total_net_gain_raw > 0 else zero_money.to_fraction(),
+        score_per_tick=(
+            score if effective_net_gain_raw > 0 else zero_money.to_fraction()
+        ),
         qualifies=qualifies,
         quick_rejects=quick_rejects,
         dest_leftover_sold=tuple(sorted(dest_stock_offsets.items())),
         expected_leftover_sell_net_raw=leftover_sell_net_raw,
+        expected_lighterage_fee=lighterage_fee_money,
+        expected_lighterage_extra_ticks=extra_stay_lt,
     )
 
 
@@ -3280,6 +3303,7 @@ class TrampTraderAI:
         self._roamer_stop_loss_local_liquidations = 0
         self._liner_stop_loss_local_sold_qty_raw = 0
         self._roamer_stop_loss_local_sold_qty_raw = 0
+        self._non_trade_ship_ai_purchase_count = 0
         self._phase_timings: dict[str, float] | None = None
 
     def set_phase_timings(self, timings: dict[str, float] | None) -> None:
@@ -3360,7 +3384,24 @@ class TrampTraderAI:
             roamer_stop_loss_local_liquidations=self._roamer_stop_loss_local_liquidations,
             liner_stop_loss_local_sold_qty_raw=self._liner_stop_loss_local_sold_qty_raw,
             roamer_stop_loss_local_sold_qty_raw=self._roamer_stop_loss_local_sold_qty_raw,
+            non_trade_ship_ai_purchase_count=self._non_trade_ship_ai_purchase_count,
         )
+
+    @staticmethod
+    def _lighterage_penalty_for(
+        world: MultiCityWorld,
+        fleet: Fleet,
+        dest_port_id: str,
+    ) -> tuple[int, int]:
+        lt_mgr = world.harbor_lighterage_manager
+        if lt_mgr is None or not lt_mgr.enabled or not fleet.has_deep_draft_ship:
+            return (0, 0)
+        extra_ticks, fee_money = lt_mgr.estimate_arrival_penalty(
+            fleet_has_deep=fleet.has_deep_draft_ship,
+            deep_cargo_capacity=fleet.deep_draft_cargo_capacity,
+            port_id=dest_port_id,
+        )
+        return (extra_ticks, fee_money.raw)
 
     @staticmethod
     def _owner_key_from_account(owner_account: AccountId) -> str:
@@ -3516,6 +3557,8 @@ class TrampTraderAI:
                     current_or_dest_port_id=cur_or_dest,
                     cargo_capacity=fl.total_cargo_capacity,
                     speed_cells_per_tick=fl.speed_cells_per_tick,
+                    has_deep_draft_ship=fl.has_deep_draft_ship,
+                    deep_draft_cargo_capacity=fl.deep_draft_cargo_capacity,
                 )
             )
         if home_port_id is not None:
@@ -3560,6 +3603,15 @@ class TrampTraderAI:
             else None
         )
         broken_ids = frozenset(self._broken_liner_fleets.get(owner_id, ()))
+        lt_mgr = world.harbor_lighterage_manager
+        lt_enabled = lt_mgr is not None and lt_mgr.enabled
+        shallow_ports = lt_mgr.shallow_port_ids if (lt_mgr is not None and lt_enabled) else frozenset()
+        lt_extra_stay = lt_mgr.config.extra_stay_ticks if (lt_mgr is not None and lt_enabled) else 0
+        lt_fee_per_cap = (
+            lt_mgr.config.fee_per_deep_cargo_capacity
+            if (lt_mgr is not None and lt_enabled)
+            else Fraction(0)
+        )
         new_mandates = assign_guild_mandates(
             owner_key=owner_key,
             archetype=self.archetype_of(owner_id),
@@ -3572,6 +3624,9 @@ class TrampTraderAI:
             existing_mandates=existing if existing else None,
             trade_memory=mem_view,
             broken_fleet_ids=broken_ids,
+            shallow_port_ids=shallow_ports,
+            lighterage_extra_stay_ticks=lt_extra_stay,
+            lighterage_fee_per_deep_cap=lt_fee_per_cap,
         )
         for fid, new_m in new_mandates.items():
             old_m = self._mandates.get(fid)
@@ -3838,6 +3893,7 @@ class TrampTraderAI:
         unlimited_cash = world.ledger.trader_allow_negative_buy
         stay = self._score_stay_ticks(world)
         tpd = world.config.ticks_per_day
+        money_scale = world.config.money_scale
         proj_ratio = self._config.voyage_consumption_projection_ratio
         proj_ratio_f = float(proj_ratio)
         home_id = fleet.home_port_id
@@ -3863,6 +3919,15 @@ class TrampTraderAI:
         except RouteNotFoundError:
             t_next = None
 
+        lt_ext_next = 0
+        lt_fee_next_raw = 0
+        lt_fee_next_f = 0.0
+        if t_next is not None:
+            lt_ext_next, lt_fee_next_raw = self._lighterage_penalty_for(
+                world, fleet, next_stop
+            )
+            lt_fee_next_f = lt_fee_next_raw / float(money_scale)
+
         if t_next is not None and not self._leftover_would_expire_en_route(
             max_leftover_age, t_next
         ):
@@ -3882,7 +3947,7 @@ class TrampTraderAI:
                 voyage_days_float=v_next_f,
             )
             self._quick_reject_skips += qr_prim
-            if est_primary > 0.0:
+            if (est_primary - lt_fee_next_f) > 0.0:
                 primary_plan = plan_trade_route(
                     origin_intel=raw_sub[port_id],
                     dest_intel=sell_intel[next_stop],
@@ -3896,6 +3961,8 @@ class TrampTraderAI:
                     config=self._config,
                     port_min_stay_ticks=stay,
                     ticks_per_day=tpd,
+                    dest_lighterage_extra_ticks=lt_ext_next,
+                    dest_lighterage_fee_raw=lt_fee_next_raw,
                 )
                 if primary_plan.qualifies:
                     is_prev = False
@@ -3945,7 +4012,11 @@ class TrampTraderAI:
             except RouteNotFoundError:
                 t_na = None
             if t_na is not None:
-                proj_ticks_na = t_next + stay + t_na
+                lt_ext_after, lt_fee_after_raw = self._lighterage_penalty_for(
+                    world, fleet, after_next
+                )
+                lt_fee_after_f = lt_fee_after_raw / float(money_scale)
+                proj_ticks_na = t_next + stay + lt_ext_next + t_na
                 v_na_f = (
                     (proj_ticks_na / float(tpd)) * proj_ratio_f
                     if proj_ratio_f > 0.0
@@ -3955,7 +4026,7 @@ class TrampTraderAI:
                     origin_intel=future_buy_intel[next_stop],
                     dest_intel=sell_intel[after_next],
                     remaining_cargo_space=cap_f,
-                    available_cash_float=cash_f,
+                    available_cash_float=max(0.0, cash_f - lt_fee_next_f),
                     unlimited_cash=unlimited_cash,
                     per_good_spaces_float=per_good_f,
                     default_space_float=def_sp_f,
@@ -3964,13 +4035,17 @@ class TrampTraderAI:
                     voyage_days_float=v_na_f,
                 )
                 self._quick_reject_skips += qr_next
-                if est_next > 0.0:
+                if (est_next - lt_fee_next_f - lt_fee_after_f) > 0.0:
+                    avail_cash_next = Money(
+                        raw=max(0, available_cash.raw - lt_fee_next_raw),
+                        scale=money_scale,
+                    )
                     next_plan = plan_trade_route(
                         origin_intel=future_buy_intel[next_stop],
                         dest_intel=sell_intel[after_next],
                         travel_ticks=t_na,
                         remaining_cargo_space=fleet.total_cargo_capacity,
-                        available_cash=available_cash,
+                        available_cash=avail_cash_next,
                         unlimited_cash=unlimited_cash,
                         per_good_spaces=world.config.per_good_cargo_spaces,
                         default_good_cargo_space=world.config.default_good_cargo_space,
@@ -3979,11 +4054,18 @@ class TrampTraderAI:
                         port_min_stay_ticks=stay,
                         ticks_per_day=tpd,
                         projection_ticks=proj_ticks_na,
+                        dest_lighterage_extra_ticks=lt_ext_after,
+                        dest_lighterage_fee_raw=lt_fee_after_raw,
                     )
                     if (
                         next_plan.qualifies
                         and next_plan.buy_quantities
-                        and next_plan.expected_net_profit.raw > 0
+                        and (
+                            next_plan.expected_net_profit.raw
+                            - lt_fee_next_raw
+                            - lt_fee_after_raw
+                        )
+                        > 0
                     ):
                         if home_id is not None and after_next == home_id:
                             self._planned_returns[fid] = (
@@ -4042,6 +4124,10 @@ class TrampTraderAI:
             if t_skip is not None and not self._leftover_would_expire_en_route(
                 max_leftover_age, t_skip
             ):
+                lt_ext_skip, lt_fee_skip_raw = self._lighterage_penalty_for(
+                    world, fleet, after_next
+                )
+                lt_fee_skip_f = lt_fee_skip_raw / float(money_scale)
                 v_skip_f = (
                     (t_skip / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
                 )
@@ -4058,7 +4144,7 @@ class TrampTraderAI:
                     voyage_days_float=v_skip_f,
                 )
                 self._quick_reject_skips += qr_skip
-                if est_skip > 0.0:
+                if (est_skip - lt_fee_skip_f) > 0.0:
                     skip_plan = plan_trade_route(
                         origin_intel=raw_sub[port_id],
                         dest_intel=sell_intel[after_next],
@@ -4072,6 +4158,8 @@ class TrampTraderAI:
                         config=self._config,
                         port_min_stay_ticks=stay,
                         ticks_per_day=tpd,
+                        dest_lighterage_extra_ticks=lt_ext_skip,
+                        dest_lighterage_fee_raw=lt_fee_skip_raw,
                     )
                     if skip_plan.qualifies:
                         is_prev_skip = False
@@ -4214,6 +4302,7 @@ class TrampTraderAI:
                 MoneyFlowCategory.TRADE_TAX,
                 MoneyFlowCategory.CREW_WAGE,
                 MoneyFlowCategory.SHIP_REPAIR,
+                MoneyFlowCategory.HARBOR_LIGHTERAGE,
             ):
                 if entry.from_account.account_type is AccountType.TRADER:
                     net_by_trader[entry.from_account] = (
@@ -4242,6 +4331,8 @@ class TrampTraderAI:
             world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id
         ):
             if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            if not fl.ships[0].ship_type.is_ai_trade_ship:
                 continue
             fid = fl.fleet_id
             if len(fl.ships) >= exp_cfg.max_ships_per_fleet:
@@ -4307,10 +4398,14 @@ class TrampTraderAI:
             return False
 
         primary_ship_type = fleet.ships[0].ship_type
+        if not primary_ship_type.is_ai_trade_ship:
+            return False
         cost_frac = exp_cfg.ship_purchase_cost_by_type.get(
             primary_ship_type.ship_type_id
         )
-        if cost_frac is None or cost_frac <= 0:
+        if cost_frac is None:
+            cost_frac = primary_ship_type.effective_reference_price
+        if cost_frac <= 0:
             return False
 
         money_scale = world.config.money_scale
@@ -4380,6 +4475,12 @@ class TrampTraderAI:
             ),
         )
         world.fleet_registry.add_ship_to_fleet(fid, new_ship)
+        if world.accounting_engine is not None:
+            world.accounting_engine.record_ship_purchase(
+                owner_account=fleet.owner_account,
+                fleet_id=fid,
+                cost_raw=cost_money.raw,
+            )
         self._added_ship_seq[fid] = seq
         crew_cnt = new_ship.effective_crew_count
         self._added_ship_crews[new_ship_id] = crew_cnt
@@ -5045,9 +5146,12 @@ class TrampTraderAI:
                 else None
             )
             def_sp_f = float(world.config.default_good_cargo_space)
+            money_scale_f = float(world.config.money_scale)
 
             scored: list[tuple[float, int, str, int]] = []
             for dest_id, travel_ticks in reachable:
+                lt_ext, lt_fee_raw = self._lighterage_penalty_for(world, fleet, dest_id)
+                lt_fee_f = lt_fee_raw / money_scale_f
                 v_days_f = (travel_ticks / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
                 est_net, qr, est_buys, est_left_sold = _fast_screen_route_float_detail(
                     origin_intel=origin_intel,
@@ -5062,14 +5166,15 @@ class TrampTraderAI:
                     voyage_days_float=v_days_f,
                 )
                 self._quick_reject_skips += qr
-                if est_net > 0.0:
-                    denom = travel_ticks + stay
+                est_eff = est_net - lt_fee_f
+                if est_eff > 0.0:
+                    denom = travel_ticks + stay + lt_ext
                     conf_f = float(
                         self._freshness_confidence_multiplier(
                             dest_intel_map[dest_id], current_tick, tpd
                         )
                     )
-                    rank_f = (est_net * conf_f) / denom
+                    rank_f = (est_eff * conf_f) / denom
                     if has_burn:
                         delivered_f = set(est_buys.keys()) | set(est_left_sold.keys())
                         rank_f *= self._route_burn_multiplier_float(
@@ -5103,6 +5208,7 @@ class TrampTraderAI:
             tuple[tuple[Fraction, Fraction, int, int], Fraction, PlannedTradeRoute, bool]
         ] = []
         for dest_id, travel_ticks in shortlisted:
+            lt_ext, lt_fee_raw = self._lighterage_penalty_for(world, fleet, dest_id)
             plan = plan_trade_route(
                 origin_intel=origin_intel,
                 dest_intel=dest_intel_map[dest_id],
@@ -5116,6 +5222,8 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
+                dest_lighterage_extra_ticks=lt_ext,
+                dest_lighterage_fee_raw=lt_fee_raw,
             )
             if count_quick_rejects_during_exact:
                 self._quick_reject_skips += plan.quick_rejects
@@ -5152,7 +5260,7 @@ class TrampTraderAI:
             cand_key = (
                 rank_score,
                 plan.score_per_tick,
-                plan.expected_net_profit.raw,
+                plan.expected_net_profit.raw - lt_fee_raw,
                 -plan.travel_ticks,
             )
             exact_cands.append((cand_key, rank_score, plan, is_prev_restock))
@@ -5262,14 +5370,23 @@ class TrampTraderAI:
                 else None
             )
             def_sp_f = float(world.config.default_good_cargo_space)
+            money_scale_f = float(world.config.money_scale)
             scored_repo: list[tuple[float, int, str, int, str, int]] = []
             for x_id, t_hx, y_id, t_xy in repo_pairs:
+                lt_ext_hx, lt_fee_hx_raw = self._lighterage_penalty_for(
+                    world, fleet, x_id
+                )
+                lt_ext_xy, lt_fee_xy_raw = self._lighterage_penalty_for(
+                    world, fleet, y_id
+                )
+                lt_fee_hx_f = lt_fee_hx_raw / money_scale_f
+                lt_fee_xy_f = lt_fee_xy_raw / money_scale_f
                 v_xy_f = (t_xy / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
                 est_net, qr, est_buys, _ = _fast_screen_route_float_detail(
                     origin_intel=buy_intel_map[x_id],
                     dest_intel=sell_intel_map[y_id],
                     remaining_cargo_space=cap_f,
-                    available_cash_float=cash_f,
+                    available_cash_float=max(0.0, cash_f - lt_fee_hx_f),
                     unlimited_cash=unlimited_cash,
                     per_good_spaces_float=per_good_f,
                     default_space_float=def_sp_f,
@@ -5278,8 +5395,9 @@ class TrampTraderAI:
                     voyage_days_float=v_xy_f,
                 )
                 self._quick_reject_skips += qr
-                if est_net > 0.0:
-                    tot_t = t_hx + stay + t_xy + stay
+                est_eff = est_net - lt_fee_hx_f - lt_fee_xy_f
+                if est_eff > 0.0:
+                    tot_t = t_hx + stay + lt_ext_hx + t_xy + stay + lt_ext_xy
                     conf_repo_f = float(
                         min(
                             self._freshness_confidence_multiplier(
@@ -5290,7 +5408,7 @@ class TrampTraderAI:
                             ),
                         )
                     )
-                    rank_f = (est_net * conf_repo_f) / tot_t
+                    rank_f = (est_eff * conf_repo_f) / tot_t
                     if has_burn:
                         rank_f *= self._route_burn_multiplier_float(
                             fleet, y_id, est_buys.keys(), current_tick
@@ -5305,7 +5423,7 @@ class TrampTraderAI:
                             sell_intel_map[y_id],
                             est_buys.keys(),
                             urgent_voyage_days=v_xy_days,
-                            arrival_voyage_days=Fraction(t_hx + stay + t_xy, tpd),
+                            arrival_voyage_days=Fraction(t_hx + stay + lt_ext_hx + t_xy, tpd),
                         )
                         rank_f *= float(mult_exact)
                     scored_repo.append((-rank_f, tot_t, x_id, t_hx, y_id, t_xy))
@@ -5325,12 +5443,18 @@ class TrampTraderAI:
         best_prev_restock = False
         best_key: tuple[Fraction, Fraction, int, int] | None = None
         for x_id, t_hx, y_id, t_xy in shortlisted_repo:
+            lt_ext_hx, lt_fee_hx_raw = self._lighterage_penalty_for(world, fleet, x_id)
+            lt_ext_xy, lt_fee_xy_raw = self._lighterage_penalty_for(world, fleet, y_id)
+            avail_cash_x = Money(
+                raw=max(0, available_cash.raw - lt_fee_hx_raw),
+                scale=world.config.money_scale,
+            )
             plan_xy = plan_trade_route(
                 origin_intel=buy_intel_map[x_id],
                 dest_intel=sell_intel_map[y_id],
                 travel_ticks=t_xy,
                 remaining_cargo_space=total_capacity,
-                available_cash=available_cash,
+                available_cash=avail_cash_x,
                 unlimited_cash=unlimited_cash,
                 per_good_spaces=world.config.per_good_cargo_spaces,
                 default_good_cargo_space=world.config.default_good_cargo_space,
@@ -5338,15 +5462,22 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
+                dest_lighterage_extra_ticks=lt_ext_xy,
+                dest_lighterage_fee_raw=lt_fee_xy_raw,
             )
             if count_qr_in_exact:
                 self._quick_reject_skips += plan_xy.quick_rejects
             if not plan_xy.qualifies:
                 continue
-            total_ticks = t_hx + stay + t_xy + stay
-            raw_repo_score = plan_xy.expected_net_profit.to_fraction() / Fraction(
-                total_ticks, 1
+            eff_repo_net_raw = (
+                plan_xy.expected_net_profit.raw - lt_fee_xy_raw - lt_fee_hx_raw
             )
+            if eff_repo_net_raw <= 0:
+                continue
+            total_ticks = t_hx + stay + lt_ext_hx + t_xy + stay + lt_ext_xy
+            raw_repo_score = Money(
+                raw=eff_repo_net_raw, scale=world.config.money_scale
+            ).to_fraction() / Fraction(total_ticks, 1)
             conf_repo = min(
                 self._freshness_confidence_multiplier(
                     buy_intel_map[x_id], current_tick, tpd
@@ -5374,13 +5505,13 @@ class TrampTraderAI:
                     sell_intel_map[y_id],
                     (g for g, _ in plan_xy.buy_quantities),
                     urgent_voyage_days=v_xy_days,
-                    arrival_voyage_days=Fraction(t_hx + stay + t_xy, tpd),
+                    arrival_voyage_days=Fraction(t_hx + stay + lt_ext_hx + t_xy, tpd),
                 )
                 rank_score *= mult_exact
             cand_key = (
                 rank_score,
                 raw_repo_score,
-                plan_xy.expected_net_profit.raw,
+                eff_repo_net_raw,
                 -total_ticks,
             )
             if best_key is None or cand_key > best_key:
@@ -5572,6 +5703,9 @@ class TrampTraderAI:
                     world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
+                lt_ext_ax, lt_fee_ax_raw = self._lighterage_penalty_for(
+                    world, fleet, x_id
+                )
                 piggyback_plan = plan_trade_route(
                     origin_intel=raw_intel[port_id],
                     dest_intel=sell_intel[x_id],
@@ -5588,6 +5722,8 @@ class TrampTraderAI:
                     config=self._config,
                     port_min_stay_ticks=self._score_stay_ticks(world),
                     ticks_per_day=world.config.ticks_per_day,
+                    dest_lighterage_extra_ticks=lt_ext_ax,
+                    dest_lighterage_fee_raw=lt_fee_ax_raw,
                 )
                 if piggyback_plan.qualifies and self._execute_outbound_plan(
                     world=world,
@@ -5682,6 +5818,15 @@ class TrampTraderAI:
             except RouteNotFoundError:
                 t_bh = None
 
+            lt_ext_hb, lt_fee_hb_raw = self._lighterage_penalty_for(world, fleet, dest_id)
+            lt_fee_hb_f = lt_fee_hb_raw / float(money_scale)
+            lt_ext_bh, lt_fee_bh_raw = (
+                self._lighterage_penalty_for(world, fleet, home_id)
+                if t_bh is not None
+                else (0, 0)
+            )
+            lt_fee_bh_f = lt_fee_bh_raw / float(money_scale)
+
             v_hb_f = (t_hb / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
             est_out, qr1, est_out_buys, est_out_left = _fast_screen_route_float_detail(
                 origin_intel=raw_intel[home_id],
@@ -5696,13 +5841,15 @@ class TrampTraderAI:
                 voyage_days_float=v_hb_f,
             )
             self._quick_reject_skips += qr1
-            out_ok = est_out > 0.0
+            est_out_eff = est_out - lt_fee_hb_f
+            out_ok = est_out_eff > 0.0
 
             est_ret = 0.0
+            est_ret_leg_eff = 0.0
             ret_alloc: dict[str, float] = {}
             ret_proj_t = 0
             if t_bh is not None:
-                ret_proj_t = t_hb + stay + t_bh
+                ret_proj_t = t_hb + stay + lt_ext_hb + t_bh
                 v_ret_f = (
                     (ret_proj_t / float(tpd)) * proj_ratio_f
                     if proj_ratio_f > 0.0
@@ -5712,7 +5859,9 @@ class TrampTraderAI:
                     origin_intel=future_buy_intel[dest_id],
                     dest_intel=sell_intel[home_id],
                     remaining_cargo_space=cap_f,
-                    available_cash_float=cash_f + (est_out if out_ok else 0.0),
+                    available_cash_float=max(
+                        0.0, cash_f + (est_out_eff if out_ok else -lt_fee_hb_f)
+                    ),
                     unlimited_cash=unlimited_cash,
                     per_good_spaces_float=per_good_f,
                     default_space_float=def_sp_f,
@@ -5721,7 +5870,12 @@ class TrampTraderAI:
                     voyage_days_float=v_ret_f,
                 )
                 self._quick_reject_skips += qr2
-            ret_ok = t_bh is not None and est_ret > 0.0 and (out_ok or is_hold_empty)
+                est_ret_leg_eff = est_ret - lt_fee_bh_f
+            ret_ok = (
+                t_bh is not None
+                and est_ret_leg_eff > 0.0
+                and (out_ok or (is_hold_empty and (est_ret_leg_eff - lt_fee_hb_f) > 0.0))
+            )
 
             conf_b_f = float(
                 self._freshness_confidence_multiplier(
@@ -5763,14 +5917,23 @@ class TrampTraderAI:
                     arrival_voyage_days=Fraction(ret_proj_t, tpd),
                 )
                 ret_mult = float(ret_mult_exact)
-                denom = float(t_hb + stay + t_bh + stay)
-                rank_f = (
-                    (est_out * conf_b_f * burn_out_f if out_ok else 0.0)
-                    + est_ret * conf_ret_b_f * ret_mult * burn_ret_f
-                ) / denom
-                scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
+                denom = float(t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh)
+                if out_ok:
+                    rank_f = (
+                        est_out_eff * conf_b_f * burn_out_f
+                        + est_ret_leg_eff * conf_ret_b_f * ret_mult * burn_ret_f
+                    ) / denom
+                else:
+                    rank_f = (
+                        est_ret_leg_eff * conf_ret_b_f * ret_mult * burn_ret_f
+                        - lt_fee_hb_f
+                    ) / denom
+                if rank_f > 0.0:
+                    scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
             elif out_ok:
-                rank_f = (est_out * conf_b_f * burn_out_f) / float(t_hb + stay)
+                rank_f = (est_out_eff * conf_b_f * burn_out_f) / float(
+                    t_hb + stay + lt_ext_hb
+                )
                 scored_b.append((-rank_f, t_hb, dest_id, t_hb, t_bh))
 
         if not scored_b:
@@ -5791,6 +5954,12 @@ class TrampTraderAI:
         ] = []
 
         for _, _, dest_id, t_hb, t_bh in shortlisted:
+            lt_ext_hb, lt_fee_hb_raw = self._lighterage_penalty_for(world, fleet, dest_id)
+            lt_ext_bh, lt_fee_bh_raw = (
+                self._lighterage_penalty_for(world, fleet, home_id)
+                if t_bh is not None
+                else (0, 0)
+            )
             out_plan = plan_trade_route(
                 origin_intel=raw_intel[home_id],
                 dest_intel=sell_intel[dest_id],
@@ -5804,13 +5973,15 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
+                dest_lighterage_extra_ticks=lt_ext_hb,
+                dest_lighterage_fee_raw=lt_fee_hb_raw,
             )
 
             ret_plan: PlannedTradeRoute | None = None
             sell_h_after = sell_intel[home_id]
             ret_proj_t_exact = 0
             if t_bh is not None and (out_plan.qualifies or is_hold_empty):
-                ret_proj_t_exact = t_hb + stay + t_bh
+                ret_proj_t_exact = t_hb + stay + lt_ext_hb + t_bh
                 if out_plan.qualifies:
                     h_deltas = {g: -q.raw for g, q in out_plan.buy_quantities}
                     sell_h_after = _clone_intel_with_stock_deltas(
@@ -5827,7 +5998,8 @@ class TrampTraderAI:
                             0,
                             available_cash.raw
                             + out_plan.expected_new_profit.raw
-                            + out_plan.expected_leftover_sell_net_raw,
+                            + out_plan.expected_leftover_sell_net_raw
+                            - lt_fee_hb_raw,
                         ),
                         scale=money_scale,
                     )
@@ -5849,7 +6021,10 @@ class TrampTraderAI:
                     ret_rem_space = max(Fraction(0), total_capacity - unsold_space)
                 else:
                     b_after = future_buy_intel[dest_id]
-                    cash_at_b = available_cash
+                    cash_at_b = Money(
+                        raw=max(0, available_cash.raw - lt_fee_hb_raw),
+                        scale=money_scale,
+                    )
                     ret_rem_space = total_capacity
 
                 ret_plan = plan_trade_route(
@@ -5866,6 +6041,8 @@ class TrampTraderAI:
                     port_min_stay_ticks=stay,
                     ticks_per_day=tpd,
                     projection_ticks=ret_proj_t_exact,
+                    dest_lighterage_extra_ticks=lt_ext_bh,
+                    dest_lighterage_fee_raw=lt_fee_bh_raw,
                 )
 
             conf_b = self._freshness_confidence_multiplier(
@@ -5919,21 +6096,23 @@ class TrampTraderAI:
                     urgent_voyage_days=ret_v_days_exact,
                     arrival_voyage_days=Fraction(ret_proj_t_exact, tpd),
                 )
-                rt_ticks = t_hb + stay + t_bh + stay
+                out_eff_raw = out_plan.expected_net_profit.raw - lt_fee_hb_raw
+                ret_eff_raw = ret_plan.expected_net_profit.raw - lt_fee_bh_raw
+                rt_ticks = t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh
                 rank_score = (
-                    out_plan.expected_net_profit.to_fraction() * conf_b * burn_out_ex
-                    + ret_plan.expected_net_profit.to_fraction()
+                    Money(raw=out_eff_raw, scale=money_scale).to_fraction()
+                    * conf_b
+                    * burn_out_ex
+                    + Money(raw=ret_eff_raw, scale=money_scale).to_fraction()
                     * conf_ret_b
                     * mult
                     * burn_ret_ex
                 ) / Fraction(rt_ticks, 1)
-                total_net_raw = (
-                    out_plan.expected_net_profit.raw + ret_plan.expected_net_profit.raw
-                )
+                total_net_raw = out_eff_raw + ret_eff_raw
             elif out_plan.qualifies:
                 rank_score = out_plan.score_per_tick * conf_b * burn_out_ex
-                total_net_raw = out_plan.expected_net_profit.raw
-                rt_ticks = t_hb + stay
+                total_net_raw = out_plan.expected_net_profit.raw - lt_fee_hb_raw
+                rt_ticks = t_hb + stay + lt_ext_hb
                 ret_plan = None
             elif (
                 not out_plan.qualifies
@@ -5942,6 +6121,10 @@ class TrampTraderAI:
                 and ret_plan.qualifies
                 and t_bh is not None
             ):
+                ret_eff_raw = ret_plan.expected_net_profit.raw - lt_fee_bh_raw
+                total_net_raw = ret_eff_raw - lt_fee_hb_raw
+                if total_net_raw <= 0:
+                    continue
                 ret_goods = tuple(g for g, _ in ret_plan.buy_quantities)
                 ret_v_days_exact = (
                     Fraction(ret_proj_t_exact, tpd) * proj_ratio
@@ -5954,14 +6137,16 @@ class TrampTraderAI:
                     urgent_voyage_days=ret_v_days_exact,
                     arrival_voyage_days=Fraction(ret_proj_t_exact, tpd),
                 )
-                rt_ticks = t_hb + stay + t_bh + stay
+                rt_ticks = t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh
                 rank_score = (
-                    ret_plan.expected_net_profit.to_fraction()
+                    Money(raw=ret_eff_raw, scale=money_scale).to_fraction()
                     * conf_ret_b
                     * mult
                     * burn_ret_ex
+                    - Money(raw=lt_fee_hb_raw, scale=money_scale).to_fraction()
                 ) / Fraction(rt_ticks, 1)
-                total_net_raw = ret_plan.expected_net_profit.raw
+                if rank_score <= 0:
+                    continue
                 is_empty_fetch = True
             else:
                 continue
@@ -6087,6 +6272,10 @@ class TrampTraderAI:
                 world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            lt_ext_ax, lt_fee_ax_raw = self._lighterage_penalty_for(world, fleet, x_id)
+            lt_ext_xh, lt_fee_xh_raw = self._lighterage_penalty_for(world, fleet, home_id)
+            lt_fee_ax_f = lt_fee_ax_raw / float(money_scale)
+            lt_fee_xh_f = lt_fee_xh_raw / float(money_scale)
             v_ax_f = (t_ax / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
             est_ax, qr1, _, _ = _fast_screen_route_float_detail(
                 origin_intel=raw_intel[port_id],
@@ -6101,11 +6290,12 @@ class TrampTraderAI:
                 voyage_days_float=v_ax_f,
             )
             self._quick_reject_skips += qr1
-            ax_ok = est_ax > 0.0
+            est_ax_eff = est_ax - lt_fee_ax_f
+            ax_ok = est_ax_eff > 0.0
             if not ax_ok and not is_hold_empty:
                 continue
             v_xh_f = (
-                ((t_ax + stay + t_xh) / float(tpd)) * proj_ratio_f
+                ((t_ax + stay + lt_ext_ax + t_xh) / float(tpd)) * proj_ratio_f
                 if proj_ratio_f > 0.0
                 else 0.0
             )
@@ -6113,7 +6303,9 @@ class TrampTraderAI:
                 origin_intel=future_buy_intel[x_id],
                 dest_intel=sell_intel[home_id],
                 remaining_cargo_space=cap_f,
-                available_cash_float=cash_f + (est_ax if ax_ok else 0.0),
+                available_cash_float=max(
+                    0.0, cash_f + (est_ax_eff if ax_ok else -lt_fee_ax_f)
+                ),
                 unlimited_cash=unlimited_cash,
                 per_good_spaces_float=per_good_f,
                 default_space_float=def_sp_f,
@@ -6122,8 +6314,9 @@ class TrampTraderAI:
                 voyage_days_float=v_xh_f,
             )
             self._quick_reject_skips += qr2
-            if est_xh > 0.0:
-                tot_t = t_ax + stay + t_xh + stay
+            est_xh_eff = est_xh - lt_fee_xh_f
+            if est_xh_eff > 0.0:
+                tot_t = t_ax + stay + lt_ext_ax + t_xh + stay + lt_ext_xh
                 conf_ax_f = float(
                     self._freshness_confidence_multiplier(
                         sell_intel[x_id], current_tick, tpd
@@ -6137,10 +6330,13 @@ class TrampTraderAI:
                         ),
                     )
                 )
-                rank_f = (
-                    (est_ax * conf_ax_f if ax_ok else 0.0) + est_xh * conf_xh_f
-                ) / float(tot_t)
-                scored_x.append((-rank_f, tot_t, x_id, t_ax, t_xh))
+                net_f = (
+                    (est_ax_eff * conf_ax_f if ax_ok else -lt_fee_ax_f)
+                    + est_xh_eff * conf_xh_f
+                )
+                if net_f > 0.0:
+                    rank_f = net_f / float(tot_t)
+                    scored_x.append((-rank_f, tot_t, x_id, t_ax, t_xh))
 
         if not scored_x:
             return False
@@ -6153,6 +6349,8 @@ class TrampTraderAI:
             PlannedTradeRoute,
         ] | None = None
         for _, _, x_id, t_ax, t_xh in scored_x[:ROUND_TRIP_SHORTLIST_SIZE]:
+            lt_ext_ax, lt_fee_ax_raw = self._lighterage_penalty_for(world, fleet, x_id)
+            lt_ext_xh, lt_fee_xh_raw = self._lighterage_penalty_for(world, fleet, home_id)
             plan_ax = plan_trade_route(
                 origin_intel=raw_intel[port_id],
                 dest_intel=sell_intel[x_id],
@@ -6166,6 +6364,8 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
+                dest_lighterage_extra_ticks=lt_ext_ax,
+                dest_lighterage_fee_raw=lt_fee_ax_raw,
             )
             if not plan_ax.qualifies and not is_hold_empty:
                 continue
@@ -6180,7 +6380,8 @@ class TrampTraderAI:
                         0,
                         available_cash.raw
                         + plan_ax.expected_new_profit.raw
-                        + plan_ax.expected_leftover_sell_net_raw,
+                        + plan_ax.expected_leftover_sell_net_raw
+                        - lt_fee_ax_raw,
                     ),
                     scale=money_scale,
                 )
@@ -6201,7 +6402,9 @@ class TrampTraderAI:
                 xh_space = max(Fraction(0), total_capacity - unsold_sp)
             else:
                 x_after = future_buy_intel[x_id]
-                cash_at_x = available_cash
+                cash_at_x = Money(
+                    raw=max(0, available_cash.raw - lt_fee_ax_raw), scale=money_scale
+                )
                 xh_space = total_capacity
 
             plan_xh = plan_trade_route(
@@ -6217,12 +6420,14 @@ class TrampTraderAI:
                 config=self._config,
                 port_min_stay_ticks=stay,
                 ticks_per_day=tpd,
-                projection_ticks=t_ax + stay + t_xh,
+                projection_ticks=t_ax + stay + lt_ext_ax + t_xh,
+                dest_lighterage_extra_ticks=lt_ext_xh,
+                dest_lighterage_fee_raw=lt_fee_xh_raw,
             )
             if not plan_xh.qualifies:
                 continue
 
-            tot_ticks = t_ax + stay + t_xh + stay
+            tot_ticks = t_ax + stay + lt_ext_ax + t_xh + stay + lt_ext_xh
             conf_ax = self._freshness_confidence_multiplier(
                 sell_intel[x_id], current_tick, tpd
             )
@@ -6232,18 +6437,24 @@ class TrampTraderAI:
                     future_buy_intel[x_id], current_tick, tpd
                 ),
             )
+            ax_eff_raw = (
+                plan_ax.expected_net_profit.raw - lt_fee_ax_raw
+                if plan_ax.qualifies
+                else -lt_fee_ax_raw
+            )
+            xh_eff_raw = plan_xh.expected_net_profit.raw - lt_fee_xh_raw
+            net_raw = ax_eff_raw + xh_eff_raw
+            if net_raw <= 0:
+                continue
             net_frac = (
                 (
-                    plan_ax.expected_net_profit.to_fraction() * conf_ax
-                    if plan_ax.qualifies
-                    else Fraction(0)
+                    Money(raw=ax_eff_raw, scale=money_scale).to_fraction()
+                    * (conf_ax if plan_ax.qualifies else Fraction(1, 1))
                 )
-                + plan_xh.expected_net_profit.to_fraction() * conf_xh
+                + Money(raw=xh_eff_raw, scale=money_scale).to_fraction() * conf_xh
             )
-            net_raw = (
-                (plan_ax.expected_net_profit.raw if plan_ax.qualifies else 0)
-                + plan_xh.expected_net_profit.raw
-            )
+            if net_frac <= 0:
+                continue
             key = (net_frac / Fraction(tot_ticks, 1), net_raw, -tot_ticks)
             if best is None or key > best[0]:
                 best = (key, x_id, plan_ax if plan_ax.qualifies else None, plan_xh)
@@ -6370,6 +6581,9 @@ class TrampTraderAI:
                     if not self._leftover_would_expire_en_route(
                         home_max_leftover_age, t_ah
                     ):
+                        lt_ext_ah, lt_fee_ah = self._lighterage_penalty_for(
+                            world, fleet, home_id
+                        )
                         home_plan = plan_trade_route(
                             origin_intel=raw_intel[port_id],
                             dest_intel=sell_intel[home_id],
@@ -6386,6 +6600,8 @@ class TrampTraderAI:
                             config=self._config,
                             port_min_stay_ticks=stay,
                             ticks_per_day=world.config.ticks_per_day,
+                            dest_lighterage_extra_ticks=lt_ext_ah,
+                            dest_lighterage_fee_raw=lt_fee_ah,
                         )
                         if home_plan.qualifies:
                             home_goods = {g for g, _ in home_plan.buy_quantities} | {
@@ -6659,16 +6875,24 @@ class TrampTraderAI:
 
         timings = self._phase_timings
         t_phase = time.perf_counter() if timings is not None else 0.0
+        acct_phase_base = (
+            timings.get("accounting_pnl_aggregation", 0.0)
+            if timings is not None
+            else 0.0
+        )
         active_phase = "tick_trader_arrival_sell"
 
         def _switch_phase(next_phase: str) -> None:
-            nonlocal t_phase, active_phase
+            nonlocal t_phase, acct_phase_base, active_phase
             if timings is not None:
                 now_t = time.perf_counter()
-                timings[active_phase] = timings.get(active_phase, 0.0) + (
-                    now_t - t_phase
+                acct_now = timings.get("accounting_pnl_aggregation", 0.0)
+                acct_delta = max(0.0, acct_now - acct_phase_base)
+                timings[active_phase] = timings.get(active_phase, 0.0) + max(
+                    0.0, (now_t - t_phase) - acct_delta
                 )
                 t_phase = now_t
+                acct_phase_base = acct_now
                 active_phase = next_phase
 
         roamer_dispatch_base: int | None = None
@@ -7345,6 +7569,8 @@ class TrampTraderAI:
                     self._roamer_trade_dispatches += roamer_delta
                     stats.roamer_trade_dispatches += roamer_delta
             if timings is not None:
-                timings[active_phase] = timings.get(active_phase, 0.0) + (
-                    time.perf_counter() - t_phase
+                acct_now = timings.get("accounting_pnl_aggregation", 0.0)
+                acct_delta = max(0.0, acct_now - acct_phase_base)
+                timings[active_phase] = timings.get(active_phase, 0.0) + max(
+                    0.0, (time.perf_counter() - t_phase) - acct_delta
                 )

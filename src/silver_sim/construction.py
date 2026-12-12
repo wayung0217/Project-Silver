@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrderBook
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
@@ -30,6 +31,9 @@ from silver_sim.ledger import (
 from silver_sim.pricing import DailyConsumptionSnapshot
 from silver_sim.settlement import EMPLOYABLE_CLASSES, ResidentClass
 from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
+
+if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
 
 
 class HousingZoneRing(str, Enum):
@@ -256,6 +260,7 @@ class WorkshopProjectSpec:
     output_good_id: str
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
+    recipe_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
@@ -272,6 +277,8 @@ class WorkshopProjectSpec:
             raise ValueError("output_good_id must be non-empty")
         if self.full_output_qty.raw <= 0:
             raise ValueError("full_output_qty must be > 0")
+        if self.recipe_id is None:
+            object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
 @dataclass(frozen=True)
@@ -369,6 +376,14 @@ class ConstructionManager:
         self._housing_zone_quota = housing_zone_quota
         self._projects: dict[str, ConstructionProject] = {}
         self._next_seq = 1
+        self._accounting_engine: AccountingEngine | None = None
+
+    @property
+    def accounting_engine(self) -> AccountingEngine | None:
+        return self._accounting_engine
+
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        self._accounting_engine = engine
 
     @property
     def city_id(self) -> str:
@@ -584,6 +599,11 @@ class ConstructionManager:
                 memo=f"construction:{project_id}",
             ),
         )
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_construction_cash(
+                owner_account=owner_account,
+                cash_cost_raw=cash_cost.raw,
+            )
 
     def _initial_pull_and_post_orders(
         self,
@@ -614,7 +634,14 @@ class ConstructionManager:
             surplus = avail - reserve if avail > reserve else zero
             pull_qty = req_qty if surplus >= req_qty else surplus
             if pull_qty.raw > 0:
-                owner_warehouse.withdraw(gid, pull_qty)
+                _, pulled_acct_raw = owner_warehouse.withdraw_with_accounting(
+                    gid, pull_qty
+                )
+                if self._accounting_engine is not None and pulled_acct_raw > 0:
+                    self._accounting_engine.record_construction_material_pull(
+                        owner_account=owner_account,
+                        material_cost_raw=pulled_acct_raw,
+                    )
                 pulled[gid] = pull_qty
             delivered_pairs.append((gid, pull_qty))
 
@@ -770,6 +797,7 @@ class ConstructionManager:
         cash_cost: Money,
         project_id: str | None = None,
         workshop_id: str | None = None,
+        recipe_id: str | None = None,
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
         """立項一筆工坊建案（位於郊區，不佔城內住宅三圈額度）：扣費 → 自倉領料 → 差額發單。"""
         self._validate_owner_and_warehouse(owner_account, owner_warehouse, ledger)
@@ -804,6 +832,7 @@ class ConstructionManager:
             output_good_id=output_good_id,
             full_output_qty=full_output_qty,
             full_input_demands=tuple(sorted(full_input_demands, key=lambda x: x[0])),
+            recipe_id=output_good_id if recipe_id is None else recipe_id,
         )
         for existing in self._projects.values():
             if existing.workshop_spec is not None and existing.workshop_spec.workshop_id == resolved_wid:
@@ -891,7 +920,12 @@ class ConstructionManager:
                 if pull_qty.raw <= 0:
                     continue
 
-                wh.withdraw(gid, pull_qty)
+                _, pulled_acct_raw = wh.withdraw_with_accounting(gid, pull_qty)
+                if self._accounting_engine is not None and pulled_acct_raw > 0:
+                    self._accounting_engine.record_construction_material_pull(
+                        owner_account=project.owner_account,
+                        material_cost_raw=pulled_acct_raw,
+                    )
                 delivered_map[gid] = cur_deliv + pull_qty
                 changed = True
 

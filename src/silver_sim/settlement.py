@@ -115,6 +115,7 @@ class WorkshopSettlementSpec:
     output_good_id: str
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
+    recipe_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
@@ -133,6 +134,8 @@ class WorkshopSettlementSpec:
             )
         if self.full_output_qty.raw <= 0:
             raise ValueError("full_output_qty must be > 0")
+        if self.recipe_id is None:
+            object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
 @dataclass(frozen=True)
@@ -160,6 +163,7 @@ class ResidentConsumptionRecord:
     supplied: Quantity
     satisfied: bool
     payment: Money
+    accounting_cogs_raw: int = 0
 
 
 @dataclass(frozen=True)
@@ -173,6 +177,14 @@ class WorkshopProductionRecord:
     material_cost: Money
     wages_paid: Money
     locked_workers: int = 0
+    recipe_id: str = ""
+    owner_account: AccountId | None = None
+    max_workers: int = 0
+    is_mothballed: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.recipe_id:
+            object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
 @dataclass(frozen=True)
@@ -290,7 +302,9 @@ def run_daily_settlement(
                     raise KeyError(
                         f"Missing locked market price for good {good_id!r}"
                     )
-                city_warehouse.withdraw(good_id, supplied)
+                _, res_acct_cogs_raw = city_warehouse.withdraw_with_accounting(
+                    good_id, supplied
+                )
                 prev_used = resident_used[city_wid].get(good_id, zero_qty)
                 resident_used[city_wid][good_id] = prev_used + supplied
 
@@ -312,6 +326,8 @@ def run_daily_settlement(
                             memo=f"resident:{cls.value}:{good_id}",
                         ),
                     )
+            else:
+                res_acct_cogs_raw = 0
 
             resident_records.append(
                 ResidentConsumptionRecord(
@@ -321,6 +337,7 @@ def run_daily_settlement(
                     supplied=supplied,
                     satisfied=satisfied,
                     payment=payment,
+                    accounting_cogs_raw=res_acct_cogs_raw,
                 )
             )
 
@@ -333,7 +350,7 @@ def run_daily_settlement(
         if not ws.is_mothballed and ws.locked_workers > 0:
             active_by_wh.setdefault(ws.warehouse_id, []).append(ws)
 
-    # 暫存工坊本輪結果：workshop_id -> (ws, actual_output, consumed_list, material_cost)
+    # 暫存工坊本輪結果：workshop_id -> (ws, actual_output, consumed_list, material_cost, acct_mat_cost_raw)
     production_buffer: dict[
         str,
         tuple[
@@ -341,6 +358,7 @@ def run_daily_settlement(
             Quantity,
             tuple[tuple[str, Quantity], ...],
             Money,
+            int,
         ],
     ] = {}
 
@@ -417,6 +435,7 @@ def run_daily_settlement(
 
             consumed_pairs: list[tuple[str, Quantity]] = []
             mat_cost = zero_money
+            acct_mat_cost_raw = 0
 
             if actual_output.raw > 0:
                 output_scale_ratio = (
@@ -433,8 +452,11 @@ def run_daily_settlement(
                     avail_now = wh.quantity_of(good_id)
                     actual_in = min(needed_qty, cap_qty, avail_now)
                     if actual_in.raw > 0:
-                        cost_m = wh.withdraw(good_id, actual_in)
+                        cost_m, acct_in_raw = wh.withdraw_with_accounting(
+                            good_id, actual_in
+                        )
                         mat_cost = mat_cost + cost_m
+                        acct_mat_cost_raw += acct_in_raw
                         prev_in = workshop_inputs[wid].get(good_id, zero_qty)
                         workshop_inputs[wid][good_id] = prev_in + actual_in
                         consumed_pairs.append((good_id, actual_in))
@@ -444,6 +466,7 @@ def run_daily_settlement(
                 actual_output,
                 tuple(consumed_pairs),
                 mat_cost,
+                acct_mat_cost_raw,
             )
 
     # === 3. 既有在建工地當日自倉補料（僅領取超過安全底倉之多餘現貨；新產出尚未入庫故不供本輪領取） ===
@@ -524,16 +547,22 @@ def run_daily_settlement(
     workshop_records: list[WorkshopProductionRecord] = []
     for ws in sorted_workshops:
         wages_paid = wages_paid_by_ws[ws.workshop_id]
+        resolved_recipe_id = ws.recipe_id or ws.output_good_id
         if ws.workshop_id in production_buffer:
-            _, actual_output, consumed_tuple, mat_cost = production_buffer[
-                ws.workshop_id
-            ]
+            (
+                _,
+                actual_output,
+                consumed_tuple,
+                mat_cost,
+                acct_mat_cost_raw,
+            ) = production_buffer[ws.workshop_id]
             wh = warehouses[ws.warehouse_id]
             wh.deposit_production(
                 ws.output_good_id,
                 actual_output,
                 material_cost=mat_cost,
                 wages_paid=wages_paid,
+                accounting_material_cost_raw=acct_mat_cost_raw,
             )
             if actual_output.raw > 0:
                 prev_out = new_outputs[ws.warehouse_id].get(
@@ -551,6 +580,10 @@ def run_daily_settlement(
                     material_cost=mat_cost,
                     wages_paid=wages_paid,
                     locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
+                    recipe_id=resolved_recipe_id,
+                    owner_account=ws.owner_account,
+                    max_workers=ws.max_workers,
+                    is_mothballed=ws.is_mothballed,
                 )
             )
         else:
@@ -563,6 +596,10 @@ def run_daily_settlement(
                     material_cost=zero_money,
                     wages_paid=wages_paid,
                     locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
+                    recipe_id=resolved_recipe_id,
+                    owner_account=ws.owner_account,
+                    max_workers=ws.max_workers,
+                    is_mothballed=ws.is_mothballed,
                 )
             )
 

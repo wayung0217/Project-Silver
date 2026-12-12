@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
 from silver_sim.construction import (
@@ -25,6 +26,9 @@ from silver_sim.fixed_point import Money, Quantity
 from silver_sim.fleet import Fleet
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
+
+if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
 from silver_sim.population import (
     PopulationFlowConfig,
     PopulationFlowReport,
@@ -80,8 +84,11 @@ class WorkshopState:
     last_reopened_day: int | None = None
     capacity_ratio: Fraction | None = None
     last_throttled_day: int | None = None
+    recipe_id: str | None = None
 
     def __post_init__(self) -> None:
+        if self.recipe_id is None:
+            object.__setattr__(self, "recipe_id", self.output_good_id)
         if self.capacity_ratio is None:
             resolved_ratio = Fraction(0) if self.is_mothballed else Fraction(1)
             object.__setattr__(self, "capacity_ratio", resolved_ratio)
@@ -155,6 +162,7 @@ class WorkshopState:
             output_good_id=self.output_good_id,
             full_output_qty=self.full_output_qty,
             full_input_demands=self.full_input_demands,
+            recipe_id=self.recipe_id,
         )
 
     def to_labor_state(self) -> WorkshopLaborState:
@@ -465,6 +473,12 @@ class SingleCitySimulation:
             city_trade_tax_share=config.city_trade_tax_share,
         )
 
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        """掛載或停用獨立會計引擎（同步綁定至市場與工地管理器）。"""
+        self._market.set_accounting_engine(engine)
+        if self._construction_manager is not None:
+            self._construction_manager.set_accounting_engine(engine)
+
     @property
     def city_id(self) -> str:
         return self._city_id
@@ -665,6 +679,7 @@ class SingleCitySimulation:
         round_index: int | None = None,
         project_id: str | None = None,
         workshop_id: str | None = None,
+        recipe_id: str | None = None,
     ) -> ConstructionProject:
         """立項城市或玩家郊區工坊工程（不佔住宅圈層；嚴禁更動 daily_consumption）。"""
         if self._construction_manager is None:
@@ -697,6 +712,7 @@ class SingleCitySimulation:
             cash_cost=cash_cost,
             project_id=project_id,
             workshop_id=workshop_id,
+            recipe_id=recipe_id,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -961,6 +977,11 @@ class SingleCitySimulation:
 
             pull_cb = _step4_pull
 
+        acct_before_settle = (
+            timings.get("accounting_pnl_aggregation", 0.0)
+            if timings is not None
+            else 0.0
+        )
         settlement_report = run_daily_settlement(
             round_index=round_idx,
             city_account=self._city_account,
@@ -978,9 +999,12 @@ class SingleCitySimulation:
         )
         if timings is not None:
             now_t = time.perf_counter()
+            acct_delta_settle = max(
+                0.0, timings.get("accounting_pnl_aggregation", 0.0) - acct_before_settle
+            )
             timings["day_city_settlement"] = timings.get(
                 "day_city_settlement", 0.0
-            ) + (now_t - t_stage)
+            ) + max(0.0, (now_t - t_stage) - acct_delta_settle)
             t_stage = now_t
 
         # 3. 依本輪居民供應結果更新各階層共用滿意度
@@ -1065,6 +1089,7 @@ class SingleCitySimulation:
                                 full_input_demands=w_spec.full_input_demands,
                                 completed_day=round_idx,
                                 capacity_ratio=owner_ratio,
+                                recipe_id=w_spec.recipe_id,
                             )
                         )
                 self._housing_buildings = tuple(

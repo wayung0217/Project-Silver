@@ -2387,16 +2387,21 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
             config=adv_cfg,
         )
 
-    for tid, feeder_fid in (
-        ("trader_sakai_1", "fleet_sakai_1"),
-        ("trader_brunei_1", "fleet_brunei_1"),
-        ("trader_naha_1", "fleet_naha_1"),
-        ("trader_melaka_1", "fleet_melaka_1"),
+    for tid in (
+        "trader_sakai_1",
+        "trader_brunei_1",
+        "trader_naha_1",
+        "trader_melaka_1",
     ):
-        fm = _run_stress_for(tid)[feeder_fid]
-        assert fm.role is MandateRole.STAPLE_FEEDER_LOOP
-        assert fm.loop_ports[-1] in loose_rice_exporters, f"{feeder_fid} got {fm}"
-        assert fm.reason_tag.startswith("HOME_FEEDER:rice@"), f"{feeder_fid} got {fm}"
+        feeders = [
+            m
+            for m in _run_stress_for(tid).values()
+            if m.role is MandateRole.STAPLE_FEEDER_LOOP
+        ]
+        assert len(feeders) == 1
+        fm = feeders[0]
+        assert fm.loop_ports[-1] in loose_rice_exporters, f"{fm.fleet_id} got {fm}"
+        assert fm.reason_tag.startswith("HOME_FEEDER:rice@"), f"{fm.fleet_id} got {fm}"
         assert fm.home_rescue_goods == ("rice",)
 
     # 馬尼拉（主幹商）：即使母港 2.0d 紅燈米，非民生商亦完全不觸發 HOME_FEEDER（zero干擾）
@@ -2405,16 +2410,21 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         assert fm_manila.home_rescue_goods == ()
 
     # 3) 產米港（大員／大城二／釜山／廣州二／會安）即使本身不產鹽且鹽僅 1.0d 紅燈，仍完全免疫於拉鹽綁架，維持對外穩糧（情況 B）
-    for prod_tid, prod_fid in (
-        ("trader_anping_1", "fleet_anping_1"),
-        ("trader_ayutthaya_2", "fleet_ayutthaya_2"),
-        ("trader_busan_1", "fleet_busan_1"),
-        ("trader_guangzhou_2", "fleet_guangzhou_2"),
-        ("trader_hoian_1", "fleet_hoian_1"),
+    for prod_tid in (
+        "trader_anping_1",
+        "trader_ayutthaya_2",
+        "trader_busan_1",
+        "trader_guangzhou_2",
+        "trader_hoian_1",
     ):
-        pm_out = _run_stress_for(prod_tid, intels_map=stress_red_salt_intels)[prod_fid]
-        assert pm_out.role is MandateRole.STAPLE_FEEDER_LOOP
-        assert pm_out.reason_tag.startswith("FEEDER:staple@"), f"{prod_fid} got {pm_out}"
+        prod_feeders = [
+            m
+            for m in _run_stress_for(prod_tid, intels_map=stress_red_salt_intels).values()
+            if m.role is MandateRole.STAPLE_FEEDER_LOOP
+        ]
+        assert len(prod_feeders) == 1
+        pm_out = prod_feeders[0]
+        assert pm_out.reason_tag.startswith("FEEDER:staple@"), f"{pm_out.fleet_id} got {pm_out}"
         assert pm_out.home_rescue_goods == ()
 
 

@@ -40,6 +40,8 @@ MATERIAL_AND_STAPLE_GOODS: tuple[str, ...] = (
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
     "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
+    "tick_harbor_lighterage": "每小時：靠港淺水港駁船轉運結算",
+    "accounting_pnl_aggregation": "會計引擎：O(1) 損益與毛利／純利歸集",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
@@ -156,6 +158,30 @@ def summarize_long_horizon_reports(
                 criterion_1_red_lines = False
                 anomaly_flags.append(
                     f"[違規出航] Seed {seed} 第 {day_val} 天發生 {illegal_rep_dep} 次紅線危船或未完修出航"
+                )
+            acc_cash_diff = int(rl.get("accounting_cash_reconcile_max_diff_raw", 0))
+            if acc_cash_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[會計對帳異常] Seed {seed} 第 {day_val} 天現金對帳最大誤差 {acc_cash_diff} raw"
+                )
+            fleet_pnl_diff = int(rl.get("fleet_to_trader_pnl_max_diff_raw", 0))
+            if fleet_pnl_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[船隊歸屬異常] Seed {seed} 第 {day_val} 天現役＋結清桶 vs 總帳誤差 {fleet_pnl_diff} raw"
+                )
+            light_diff = int(rl.get("lighterage_fee_reconcile_diff_raw", 0))
+            if light_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[駁船對帳異常] Seed {seed} 第 {day_val} 天駁船費與專戶誤差 {light_diff} raw"
+                )
+            non_trade_buy = int(rl.get("non_trade_ship_ai_purchase_count", 0))
+            if non_trade_buy != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[AI誤購非商船] Seed {seed} 第 {day_val} 天檢出 {non_trade_buy} 次非商船購買"
                 )
 
     final_day = common_days[-1]
@@ -711,6 +737,76 @@ def summarize_long_horizon_reports(
             ],
         }
 
+    l4b2_per_seed_final: list[dict[str, Any]] = []
+    for rep in ordered:
+        fm = _milestone_by_day(rep)[final_day]
+        hl_b = fm.get("harbor_lighterage_telemetry")
+        acc_b = fm.get("accounting_summary")
+        if (isinstance(hl_b, dict) and hl_b) or (isinstance(acc_b, dict) and acc_b):
+            hl_d = hl_b if isinstance(hl_b, dict) else {}
+            acc_d = acc_b if isinstance(acc_b, dict) else {}
+            raw_tr_tot = acc_d.get("traders_total")
+            tr_tot: dict[str, Any] = (
+                raw_tr_tot if isinstance(raw_tr_tot, dict) else {}
+            )
+            l4b2_per_seed_final.append(
+                {
+                    "seed": int(rep["seed"]),
+                    "lighterage_wallet_balance_whole": float(
+                        hl_d.get("lighterage_wallet_balance_whole", 0.0)
+                    ),
+                    "lighterage_events": int(hl_d.get("lighterage_events", 0)),
+                    "extra_lighterage_ship_days": float(
+                        hl_d.get("extra_lighterage_ship_days", 0.0)
+                    ),
+                    "extra_lighterage_ship_days_pct": float(
+                        hl_d.get("extra_lighterage_ship_days_pct", 0.0)
+                    ),
+                    "traders_gross_margin_pct": tr_tot.get("gross_margin_pct"),
+                    "traders_operating_net_margin_pct": tr_tot.get(
+                        "operating_net_margin_pct"
+                    ),
+                    "accounting_cash_reconcile_max_diff_raw": int(
+                        acc_d.get("accounting_cash_reconcile_max_diff_raw", 0)
+                    ),
+                    "fleet_to_trader_pnl_max_diff_raw": int(
+                        acc_d.get("fleet_to_trader_pnl_max_diff_raw", 0)
+                    ),
+                    "accounting_engine_memory_mb": float(
+                        acc_d.get("accounting_engine_memory_mb", 0.0)
+                    ),
+                }
+            )
+    l4b2_summary: dict[str, Any] | None = None
+    if l4b2_per_seed_final:
+        gm_vals = [
+            float(r["traders_gross_margin_pct"])
+            for r in l4b2_per_seed_final
+            if isinstance(r.get("traders_gross_margin_pct"), (int, float))
+        ]
+        nm_vals = [
+            float(r["traders_operating_net_margin_pct"])
+            for r in l4b2_per_seed_final
+            if isinstance(r.get("traders_operating_net_margin_pct"), (int, float))
+        ]
+        l4b2_summary = {
+            "per_seed_final": l4b2_per_seed_final,
+            "lighterage_wallet_balance_whole_range": [
+                min(float(r["lighterage_wallet_balance_whole"]) for r in l4b2_per_seed_final),
+                max(float(r["lighterage_wallet_balance_whole"]) for r in l4b2_per_seed_final),
+            ],
+            "extra_lighterage_ship_days_pct_range": [
+                min(float(r["extra_lighterage_ship_days_pct"]) for r in l4b2_per_seed_final),
+                max(float(r["extra_lighterage_ship_days_pct"]) for r in l4b2_per_seed_final),
+            ],
+            "traders_gross_margin_pct_range": (
+                [min(gm_vals), max(gm_vals)] if gm_vals else []
+            ),
+            "traders_operating_net_margin_pct_range": (
+                [min(nm_vals), max(nm_vals)] if nm_vals else []
+            ),
+        }
+
     summary_payload: dict[str, Any] = {
         "schema_version": "1.0",
         "seeds": seeds,
@@ -745,6 +841,7 @@ def summarize_long_horizon_reports(
         },
         "l4a_summary": l4a_summary,
         "l4b_summary": l4b_summary,
+        "l4b2_summary": l4b2_summary,
         "anomaly_flags": anomaly_flags,
         "per_seed_summary": per_seed_summary_rows,
     }
@@ -1337,6 +1434,40 @@ def summarize_long_horizon_reports(
                 f"{float(lr.get('min_observed_hull_pct', 100.0)):.1f}%/{float(lr.get('final_avg_hull_pct', 100.0)):.1f}% | "
                 f"{int(lr.get('yellow_slowed_departures', 0)):,} | "
                 f"{float(lr.get('extra_repair_ship_days', 0.0)):,.1f} ({float(lr.get('extra_repair_ship_days_pct', 0.0)):.2f}%) |"
+            )
+
+    if l4b2_summary is not None:
+        l4b2_rows = list(l4b2_summary.get("per_seed_final", []))
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                f"## 十、L4B.2 淺港駁船與獨立會計跨種子對照（第 `{final_day}` 天）",
+                "",
+                (
+                    f"- **獨立駁船錢包累計吸金**：`{_range_float_str(list(l4b2_summary['lighterage_wallet_balance_whole_range']), digits=1)}` 元、"
+                    f"**額外駁船停泊佔總船日** `{_range_float_str(list(l4b2_summary['extra_lighterage_ship_days_pct_range']), digits=2)}%`、"
+                    f"**22 商毛利率** `{_range_float_str(list(l4b2_summary['traders_gross_margin_pct_range']), digits=1)}%`、"
+                    f"**22 商營業純利率** `{_range_float_str(list(l4b2_summary['traders_operating_net_margin_pct_range']), digits=1)}%`"
+                ),
+                "",
+                "| Seed | 駁船吸金(元) | 駁船次數 | 額外駁船船日(%) | 22商毛利率% | 22商純利率% | 現金對帳/歸屬誤差 | 會計記憶體(MB) |",
+                "|---:|---:|---:|---:|---:|---:|---|---:|",
+            ]
+        )
+        for lr2 in l4b2_rows:
+            gm_v = lr2.get("traders_gross_margin_pct")
+            nm_v = lr2.get("traders_operating_net_margin_pct")
+            gm_s = f"{float(gm_v):.1f}%" if isinstance(gm_v, (int, float)) else "N/A"
+            nm_s = f"{float(nm_v):.1f}%" if isinstance(nm_v, (int, float)) else "N/A"
+            lines.append(
+                f"| {lr2['seed']} | {float(lr2.get('lighterage_wallet_balance_whole', 0.0)):,.1f} | "
+                f"{int(lr2.get('lighterage_events', 0)):,} | "
+                f"{float(lr2.get('extra_lighterage_ship_days', 0.0)):,.1f} ({float(lr2.get('extra_lighterage_ship_days_pct', 0.0)):.2f}%) | "
+                f"{gm_s} | {nm_s} | "
+                f"{int(lr2.get('accounting_cash_reconcile_max_diff_raw', 0))}/{int(lr2.get('fleet_to_trader_pnl_max_diff_raw', 0))} | "
+                f"{float(lr2.get('accounting_engine_memory_mb', 0.0)):.4f} |"
             )
 
     lines.extend(["", "### 自動驗收警訊清單", ""])

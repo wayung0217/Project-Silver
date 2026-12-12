@@ -534,8 +534,10 @@ class PortBuyOrderBook:
         # 先執行分類帳原子轉帳；若玩家買家餘額不足，整筆拒絕不改動船艙與收購單
         market.ledger.transfer_atomic(round_index, tuple(specs))
 
-        # 從船艙扣除交貨貨物（照 §4.4 規則歸零或依比例扣總成本）
-        fleet.cargo_hold.withdraw(order.good_id, quantity)
+        # 從船艙扣除交貨貨物（照 §4.4 規則歸零或依比例扣總成本，同步取得不含稅 COGS）
+        _, seller_ex_tax_cogs_raw = fleet.cargo_hold.withdraw_with_ex_tax(
+            order.good_id, quantity
+        )
 
         # 貨物去向入帳（工地直接籌料 vs 目標倉庫入庫）
         if order.purpose is BuyOrderPurpose.CONSTRUCTION:
@@ -544,11 +546,30 @@ class PortBuyOrderBook:
         else:
             assert warehouses is not None and order.destination_warehouse_id is not None
             warehouses[order.destination_warehouse_id].deposit_with_total_cost(
-                order.good_id, quantity, quote.gross_amount
+                order.good_id,
+                quantity,
+                quote.gross_amount,
+                accounting_cost_raw=quote.gross_amount.raw,
             )
 
         updated = self.reduce_order(order_id, quantity)
         market.ledger.verify_conservation()
+        acct_engine = market.accounting_engine
+        if acct_engine is not None:
+            acct_engine.record_buy_order_delivery(
+                order_purpose_is_construction=(
+                    order.purpose is BuyOrderPurpose.CONSTRUCTION
+                ),
+                buyer_account=order.owner_account,
+                seller_account=fleet.owner_account,
+                fleet_id=fleet.fleet_id,
+                city_account=market.city_account,
+                gov_account=market.gov_account,
+                gross_amount_raw=quote.gross_amount.raw,
+                city_tax_raw=quote.city_tax_amount.raw,
+                gov_tax_raw=quote.gov_tax_amount.raw,
+                seller_cogs_raw=seller_ex_tax_cogs_raw,
+            )
         return BuyOrderDeliveryReceipt(
             round_index=round_index,
             fleet_id=fleet.fleet_id,

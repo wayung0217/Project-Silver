@@ -108,12 +108,7 @@
       "cash_reserve_after_purchase": "24000",
       "working_capital_per_existing_ship": "2500",
       "require_retained_earnings_only": true,
-      "require_positive_recent_operating_profit": true,
-      "ship_purchase_cost_by_type": {
-        "small_junk": "3500",
-        "medium_merchant": "12000",
-        "large_armed_junk": "25000"
-      }
+      "require_positive_recent_operating_profit": true
     }
   },
   "broker_intel": {
@@ -296,6 +291,15 @@
     "routine_repair_working_capital_per_fleet_ship": "2500",
     "enable_consumable_materials": false,
     "allow_manual_negative_repair_overdraft": false
+  },
+  "harbor_lighterage": {
+    "enabled": true,
+    "extra_stay_ticks": 8,
+    "fee_per_deep_cargo_capacity": "0.25",
+    "default_lighterage_revenue_share": "1.0",
+    "default_city_revenue_share": "0",
+    "default_gov_revenue_share": "0",
+    "default_mars_revenue_share": "0"
   },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
@@ -591,12 +595,6 @@
       "unit": "布林開關",
       "status": "待定",
       "source": "docs/design/economy_v11.md §2, §11（L4A 造船四道自適應護欄）"
-    },
-    "trader_ai.fleet_expansion.ship_purchase_cost_by_type": {
-      "purpose": "各級船型原廠動態原地加掛擴編之購船單價對照表（由買方商會帳戶支付給火星池）",
-      "unit": "元／艘（物件映射十進位字串，> 0）",
-      "status": "待定",
-      "source": "docs/design/economy_v11.md §2, §11（L3B v6 / L4A 保留）"
     },
     "workshop_standards.max_workers_by_tier": {
       "purpose": "一／二／三級標準規模獨立小工坊每棟滿編在職人數上限（L3B v4 統一 30 人）",
@@ -1395,6 +1393,48 @@
       "unit": "布林開關",
       "status": "規格已定",
       "source": "docs/design/economy_v12.md §7.5"
+    },
+    "harbor_lighterage.enabled": {
+      "purpose": "是否啟用深吃水船停靠淺水港之駁船轉運時間延長與費用機制（關閉時無駁船費與額外停泊延遲）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v13.md §7.6"
+    },
+    "harbor_lighterage.extra_stay_ticks": {
+      "purpose": "深吃水船隊靠泊淺水港時固定延長之駁船轉運停泊時數（與修船工期及最低停泊取 max 併算）",
+      "unit": "tick（1 tick = 1 小時，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §7.6"
+    },
+    "harbor_lighterage.fee_per_deep_cargo_capacity": {
+      "purpose": "深吃水船隊停靠淺水港時每格深吃水船倉容所需繳納之駁船轉運費（免貿易稅，PASSIVE 扣款）",
+      "unit": "元／格深船倉容（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §4.2, §7.6"
+    },
+    "harbor_lighterage.default_lighterage_revenue_share": {
+      "purpose": "淺港駁船費預設撥歸獨立駁船業主專戶（LIGHTERAGE）之拆帳比例（L4B.2 預設 1.0）",
+      "unit": "比例（[0, 1]，十進位字串，四方總和須等於 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §4.1, §4.2, §7.6"
+    },
+    "harbor_lighterage.default_city_revenue_share": {
+      "purpose": "淺港駁船費預設撥歸所在城市公庫（CITY）之拆帳比例（L4B.2 預設 0）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §4.1, §7.6"
+    },
+    "harbor_lighterage.default_gov_revenue_share": {
+      "purpose": "淺港駁船費預設撥歸所在政權金庫（GOV）之拆帳比例（L4B.2 預設 0）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §4.1, §7.6"
+    },
+    "harbor_lighterage.default_mars_revenue_share": {
+      "purpose": "淺港駁船費預設流向一般火星池（MARS_POOL）之拆帳比例（L4B.2 預設 0）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v13.md §4.1, §7.6"
     }
   }
 }

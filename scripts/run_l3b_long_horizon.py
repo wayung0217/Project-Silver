@@ -37,6 +37,10 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fleet import FleetStatus
+from scripts.l4b2_report_helpers import (
+    build_l4b2_report_payload,
+    collect_initial_ships_by_type,
+)
 
 # 預設執行設定與報告格式常數（集中定義，不寫死於邏輯中）
 DEFAULT_DATA_DIR = "data"
@@ -69,6 +73,8 @@ FOCUS_CITY_IDS: tuple[str, ...] = (
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
     "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
+    "tick_harbor_lighterage": "每小時：靠港淺水港駁船轉運結算",
+    "accounting_pnl_aggregation": "會計引擎：O(1) 損益與毛利／純利歸集",
     "tick_broker_intel_sync": "每小時：牙行靠港／出航雙向同步情報簿",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
@@ -324,6 +330,7 @@ def run_long_horizon_seed(
             else 0.0
         ),
         "dockyard_wallet_balance_whole": 0.0,
+        "lighterage_wallet_balance_whole": 0.0,
         "extra_repair_ship_days_pct": None,
         "emergency_credit_repair_events": 0,
         "cities": init_city_snapshots,
@@ -333,15 +340,19 @@ def run_long_horizon_seed(
     sailing_ticks_by_fleet: dict[str, int] = {}
     port_stay_ticks_by_fleet: dict[str, int] = {}
     repair_extra_ticks_by_fleet: dict[str, int] = {}
+    lighterage_extra_ticks_by_fleet: dict[str, int] = {}
     idle_ticks_by_fleet: dict[str, int] = {}
     ship_days_by_fleet: dict[str, int] = {}
     extra_repair_ship_ticks = 0
+    extra_lighterage_ship_ticks = 0
     total_available_ship_ticks = 0
+    initial_ships_by_type = collect_initial_ships_by_type(world)
     for fl in world.fleet_registry.list_fleets():
         fleet_ship_type[fl.fleet_id] = fl.ships[0].ship_type.ship_type_id
         sailing_ticks_by_fleet[fl.fleet_id] = 0
         port_stay_ticks_by_fleet[fl.fleet_id] = 0
         repair_extra_ticks_by_fleet[fl.fleet_id] = 0
+        lighterage_extra_ticks_by_fleet[fl.fleet_id] = 0
         idle_ticks_by_fleet[fl.fleet_id] = 0
         ship_days_by_fleet[fl.fleet_id] = 0
 
@@ -377,6 +388,9 @@ def run_long_horizon_seed(
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
+    harbor_lighterage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    harbor_lighterage_paid_total_raw = 0
+    harbor_lighterage_wallet_inflow_raw = 0
     city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
     city_construction_cost_raw: dict[str, int] = {cid: 0 for cid in city_ids}
 
@@ -415,6 +429,11 @@ def run_long_horizon_seed(
                     repair_extra_ticks_by_fleet.get(fid, 0) + 1
                 )
                 extra_repair_ship_ticks += ship_cnt
+            elif tick_rep.tick_index < fl.min_depart_tick_floor:
+                lighterage_extra_ticks_by_fleet[fid] = (
+                    lighterage_extra_ticks_by_fleet.get(fid, 0) + 1
+                )
+                extra_lighterage_ship_ticks += ship_cnt
             else:
                 idle_ticks_by_fleet[fid] = idle_ticks_by_fleet.get(fid, 0) + 1
 
@@ -563,6 +582,13 @@ def run_long_horizon_seed(
                 ship_repair_split_received_total_raw += entry.amount.raw
                 if entry.to_account.account_type is AccountType.DOCKYARD:
                     ship_repair_dockyard_inflow_raw += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.HARBOR_LIGHTERAGE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    harbor_lighterage_raw[tid_from] += entry.amount.raw
+                harbor_lighterage_paid_total_raw += entry.amount.raw
+                if entry.to_account.account_type is AccountType.LIGHTERAGE:
+                    harbor_lighterage_wallet_inflow_raw += entry.amount.raw
             elif entry.category is MoneyFlowCategory.CONSTRUCTION_COST:
                 cid_from = city_acct_to_id.get(entry.from_account)
                 if cid_from is not None:
@@ -642,6 +668,7 @@ def run_long_horizon_seed(
         sum_sailing_ticks_all = 0
         sum_port_stay_ticks_all = 0
         sum_repair_extra_ticks_all = 0
+        sum_lighterage_extra_ticks_all = 0
         sum_idle_ticks_all = 0
         total_cargo_capacity_all = Fraction(0, 1)
         total_fleet_count = 0
@@ -649,6 +676,7 @@ def run_long_horizon_seed(
         total_ships_added = 0
         total_ship_purchase_raw = 0
         total_ship_repair_raw = 0
+        total_harbor_lighterage_raw = 0
 
         ship_type_acc: dict[str, dict[str, Any]] = {
             st.ship_type_id: {
@@ -675,6 +703,7 @@ def run_long_horizon_seed(
                 "sailing_ticks": 0,
                 "port_stay_ticks": 0,
                 "repair_extra_ticks": 0,
+                "lighterage_extra_ticks": 0,
                 "idle_ticks": 0,
                 "ship_days": 0,
                 "expected_trade_profit_raw": 0,
@@ -702,11 +731,13 @@ def run_long_horizon_seed(
                 - crew_wage_raw[tid]
                 - ship_purchase_raw[tid]
                 - ship_repair_raw[tid]
+                - harbor_lighterage_raw[tid]
             )
             pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
             max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
             total_ship_purchase_raw += ship_purchase_raw[tid]
             total_ship_repair_raw += ship_repair_raw[tid]
+            total_harbor_lighterage_raw += harbor_lighterage_raw[tid]
             sum_sell_rev_raw += sell_rev_raw[tid]
 
             net_profit_whole = round(net_cash_delta_raw / m_scale, MONEY_ROUND_DIGITS)
@@ -722,6 +753,7 @@ def run_long_horizon_seed(
             tr_s_ticks = 0
             tr_p_ticks = 0
             tr_r_ticks = 0
+            tr_l_ticks = 0
             tr_i_ticks = 0
             tr_tot_dep = 0
             tr_trade_dep = 0
@@ -770,8 +802,9 @@ def run_long_horizon_seed(
                 s_ticks = sailing_ticks_by_fleet[fid]
                 p_ticks = port_stay_ticks_by_fleet[fid]
                 r_ticks = repair_extra_ticks_by_fleet[fid]
+                l_ticks = lighterage_extra_ticks_by_fleet[fid]
                 i_ticks = idle_ticks_by_fleet[fid]
-                if (s_ticks + p_ticks + r_ticks + i_ticks) != elapsed_ticks:
+                if (s_ticks + p_ticks + r_ticks + l_ticks + i_ticks) != elapsed_ticks:
                     fleet_time_mismatch_count += 1
 
                 fl_ship_days = ship_days_by_fleet.get(fid, 0)
@@ -790,6 +823,7 @@ def run_long_horizon_seed(
                 tr_s_ticks += s_ticks
                 tr_p_ticks += p_ticks
                 tr_r_ticks += r_ticks
+                tr_l_ticks += l_ticks
                 tr_i_ticks += i_ticks
                 tr_tot_dep += snap.total_departures
                 tr_trade_dep += snap.trade_dispatches
@@ -860,6 +894,7 @@ def run_long_horizon_seed(
                 sum_sailing_ticks_all += s_ticks
                 sum_port_stay_ticks_all += p_ticks
                 sum_repair_extra_ticks_all += r_ticks
+                sum_lighterage_extra_ticks_all += l_ticks
                 sum_idle_ticks_all += i_ticks
 
                 st_bucket = ship_type_acc[st_id]
@@ -885,6 +920,7 @@ def run_long_horizon_seed(
                 st_bucket["sailing_ticks"] += s_ticks
                 st_bucket["port_stay_ticks"] += p_ticks
                 st_bucket["repair_extra_ticks"] += r_ticks
+                st_bucket["lighterage_extra_ticks"] += l_ticks
                 st_bucket["idle_ticks"] += i_ticks
                 st_bucket["ship_days"] += fl_ship_days
                 st_bucket["expected_trade_profit_raw"] += (
@@ -956,6 +992,11 @@ def run_long_horizon_seed(
                     ),
                     "repair_extra_ticks": tr_r_ticks,
                     "repair_extra_days": round(tr_r_ticks / tpd_float, PCT_ROUND_DIGITS),
+                    "harbor_lighterage_spend_whole": round(
+                        harbor_lighterage_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                    ),
+                    "lighterage_extra_ticks": tr_l_ticks,
+                    "lighterage_extra_days": round(tr_l_ticks / tpd_float, PCT_ROUND_DIGITS),
                     "pnl_reconciliation_diff_raw": pnl_diff_raw,
                     "total_departures": tr_tot_dep,
                     "trade_dispatches": tr_trade_dep,
@@ -1034,6 +1075,9 @@ def run_long_horizon_seed(
             "ship_repair_spend_whole": round(
                 total_ship_repair_raw / m_scale, MONEY_ROUND_DIGITS
             ),
+            "harbor_lighterage_spend_whole": round(
+                total_harbor_lighterage_raw / m_scale, MONEY_ROUND_DIGITS
+            ),
             "total_cargo_capacity_space": round(
                 float(total_cargo_capacity_all), QTY_ROUND_DIGITS
             ),
@@ -1109,6 +1153,10 @@ def run_long_horizon_seed(
                 ),
                 "ship_repair_spend_whole": round(
                     sum(float(r["ship_repair_spend_whole"]) for r in recs_in_arch),
+                    MONEY_ROUND_DIGITS,
+                ),
+                "harbor_lighterage_spend_whole": round(
+                    sum(float(r["harbor_lighterage_spend_whole"]) for r in recs_in_arch),
                     MONEY_ROUND_DIGITS,
                 ),
                 "total_net_profit_whole": round(tot_net_arch, MONEY_ROUND_DIGITS),
@@ -1665,6 +1713,15 @@ def run_long_horizon_seed(
                 if total_fleet_ticks > 0
                 else 0.0
             ),
+            "lighterage_extra_time_share_pct": (
+                round(
+                    (sum_lighterage_extra_ticks_all * float(PERCENT_MULTIPLIER))
+                    / total_fleet_ticks,
+                    PCT_ROUND_DIGITS,
+                )
+                if total_fleet_ticks > 0
+                else 0.0
+            ),
             "idle_time_share_pct": (
                 round(
                     (sum_idle_ticks_all * float(PERCENT_MULTIPLIER))
@@ -1877,6 +1934,22 @@ def run_long_horizon_seed(
             ),
         }
 
+        l4b2_payload = build_l4b2_report_payload(
+            bundle=bundle,
+            built=built,
+            fleet_snaps=fleet_snaps,
+            initial_ships_by_type=initial_ships_by_type,
+            harbor_lighterage_raw_by_trader=harbor_lighterage_raw,
+            harbor_lighterage_paid_total_raw=harbor_lighterage_paid_total_raw,
+            harbor_lighterage_wallet_inflow_raw=harbor_lighterage_wallet_inflow_raw,
+            extra_lighterage_ship_ticks=extra_lighterage_ship_ticks,
+            total_available_ship_ticks=total_available_ship_ticks,
+        )
+        l4b2_acc_cash_diff = int(l4b2_payload["accounting_cash_reconcile_max_diff_raw"])
+        l4b2_fleet_pnl_diff = int(l4b2_payload["fleet_to_trader_pnl_max_diff_raw"])
+        l4b2_lighterage_diff = int(l4b2_payload["lighterage_fee_reconcile_diff_raw"])
+        l4b2_non_trade_ai = int(l4b2_payload["non_trade_ship_ai_purchase_count"])
+
         all_red_passed = (
             max_daily_money_imb == 0
             and max_daily_goods_imb == 0
@@ -1888,6 +1961,10 @@ def run_long_horizon_seed(
             and fleet_time_mismatch_count == 0
             and ship_repair_dockyard_wallet_diff_raw == 0
             and illegal_damaged_or_repairing_departure_count == 0
+            and l4b2_acc_cash_diff == 0
+            and l4b2_fleet_pnl_diff == 0
+            and l4b2_lighterage_diff == 0
+            and l4b2_non_trade_ai == 0
         )
 
         phase_timings["harness_milestone_snapshot"] = (
@@ -2107,6 +2184,10 @@ def run_long_horizon_seed(
                     "illegal_damaged_or_repairing_departure_count": (
                         illegal_damaged_or_repairing_departure_count
                     ),
+                    "accounting_cash_reconcile_max_diff_raw": l4b2_acc_cash_diff,
+                    "fleet_to_trader_pnl_max_diff_raw": l4b2_fleet_pnl_diff,
+                    "lighterage_fee_reconcile_diff_raw": l4b2_lighterage_diff,
+                    "non_trade_ship_ai_purchase_count": l4b2_non_trade_ai,
                     "all_red_lines_passed": all_red_passed,
                 },
                 "d1_telemetry": {
@@ -2170,6 +2251,9 @@ def run_long_horizon_seed(
                 "shipping_capacity": shipping_capacity,
                 "l4a_telemetry": l4a_telemetry,
                 "hull_repair_telemetry": hull_repair_telemetry,
+                "harbor_lighterage_telemetry": l4b2_payload["harbor_lighterage_telemetry"],
+                "ship_type_ecology": l4b2_payload["ship_type_ecology"],
+                "accounting_summary": l4b2_payload["accounting_summary"],
             }
         )
         prev_milestone_day = day_idx
@@ -2554,6 +2638,36 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                     f"額外停塢 `{float(l4b.get('extra_repair_ship_days', 0.0)):,.1f}` 船日"
                     f"（佔總可用 `{float(l4b.get('extra_repair_ship_days_pct', 0.0)):.2f}%`）、"
                     f"違規出航 `{int(l4b.get('illegal_damaged_or_repairing_departure_count', 0))}` 次"
+                ),
+            ]
+        )
+
+    l4b2_hl = final_m.get("harbor_lighterage_telemetry")
+    l4b2_acc = final_m.get("accounting_summary")
+    if isinstance(l4b2_hl, dict) and l4b2_hl:
+        acc_tr = l4b2_acc.get("traders_total", {}) if isinstance(l4b2_acc, dict) else {}
+        gm_val = acc_tr.get("gross_margin_pct")
+        nm_val = acc_tr.get("operating_net_margin_pct")
+        gm_txt = f"{float(gm_val):.1f}%" if isinstance(gm_val, (int, float)) else "N/A"
+        nm_txt = f"{float(nm_val):.1f}%" if isinstance(nm_val, (int, float)) else "N/A"
+        lines.extend(
+            [
+                "",
+                f"## L4B.2 淺港駁船與獨立會計損益（期末第 `{final_m['day']}` 天）",
+                "",
+                (
+                    f"- **駁船轉運**：`enabled={bool(l4b2_hl.get('enabled', False))}`，"
+                    f"獨立駁船錢包 `{float(l4b2_hl.get('lighterage_wallet_balance_whole', 0.0)):,.1f}` 元、"
+                    f"駁船 `{int(l4b2_hl.get('lighterage_events', 0)):,}` 次、"
+                    f"額外停泊 `{float(l4b2_hl.get('extra_lighterage_ship_days', 0.0)):,.1f}` 船日"
+                    f"（佔總可用 `{float(l4b2_hl.get('extra_lighterage_ship_days_pct', 0.0)):.2f}%`）、"
+                    f"對帳誤差 `{int(l4b2_hl.get('lighterage_fee_reconcile_diff_raw', 0))}` raw"
+                ),
+                (
+                    f"- **獨立會計引擎**：現金對帳誤差 `{int((l4b2_acc or {}).get('accounting_cash_reconcile_max_diff_raw', 0))}` raw、"
+                    f"船隊歸屬誤差 `{int((l4b2_acc or {}).get('fleet_to_trader_pnl_max_diff_raw', 0))}` raw、"
+                    f"22 商毛利率 `{gm_txt}`／純利率 `{nm_txt}`、"
+                    f"記憶體 `{float((l4b2_acc or {}).get('accounting_engine_memory_mb', 0.0)):.4f}` MB"
                 ),
             ]
         )

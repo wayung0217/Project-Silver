@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
+from typing import TYPE_CHECKING, Any
 
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.hull_repair import HullRepairConfig, compute_hull_speed_multiplier
@@ -26,6 +27,9 @@ from silver_sim.warehouse import (
     Warehouse,
     WarehouseOwnerType,
 )
+
+if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
 
 
 class CargoCapacityExceededError(ValueError):
@@ -60,6 +64,27 @@ class GlobalGoodsConservationError(RuntimeError):
     """違反 economy_v9.md §3.2 全世界（含在途船艙與施工消耗）貨物守恆定律。"""
 
 
+class ShipRole(str, Enum):
+    """船型定位分類（禁止寫死 ship_type_id，改依定位檢核商貿與擴編資格）。"""
+
+    TRADE = "trade"
+    ARMED_TRADE = "armed_trade"
+    WARSHIP = "warship"
+    PIRATE_EXCLUSIVE = "pirate_exclusive"
+
+
+class DraftClass(str, Enum):
+    """船隻吃水等級（shallow 可自由進出淺水港；deep 停靠淺水港須經駁船轉運）。"""
+
+    SHALLOW = "shallow"
+    DEEP = "deep"
+
+
+AI_MERCHANT_SHIP_ROLES: frozenset[ShipRole] = frozenset(
+    {ShipRole.TRADE, ShipRole.ARMED_TRADE}
+)
+
+
 @dataclass(frozen=True)
 class ShipTypeSpec:
     """船型規格（所有數值集中管理於外部設定，嚴禁於規則內硬編碼）。"""
@@ -76,6 +101,17 @@ class ShipTypeSpec:
     base_wear_rate_per_sailing_day: Fraction = Fraction(0, 1)
     rough_sea_wear_factor: Fraction = Fraction(1, 1)
     base_price: Fraction = Fraction(0, 1)
+    ship_role: ShipRole = ShipRole.TRADE
+    buildable: bool = True
+    capturable: bool = False
+    draft_class: DraftClass = DraftClass.SHALLOW
+    cannons: int = 0
+    deterrence_rating: Fraction = Fraction(0, 1)
+    boarding_mult: Fraction = Fraction(1, 1)
+    anti_boarding: bool = False
+    origin_region: str = ""
+    repair_cost_multiplier: Fraction = Fraction(1, 1)
+    reference_price: Fraction = Fraction(0, 1)
 
     def __post_init__(self) -> None:
         if not self.ship_type_id:
@@ -100,20 +136,41 @@ class ShipTypeSpec:
             raise TypeError("max_crew must be int")
         if self.min_crew < 0:
             raise ValueError(f"min_crew must be >= 0, got {self.min_crew}")
-        if self.standard_crew < self.min_crew:
+        if self.standard_crew < 0:
+            raise ValueError(f"standard_crew must be >= 0, got {self.standard_crew}")
+        if self.max_crew < 0:
+            raise ValueError(f"max_crew must be >= 0, got {self.max_crew}")
+
+        # 兩段水手制向下相容：若未單獨填寫 standard_crew，自動對齊 min_crew
+        resolved_standard = (
+            self.min_crew
+            if self.standard_crew == 0 and self.min_crew > 0
+            else self.standard_crew
+        )
+        if resolved_standard != self.standard_crew:
+            object.__setattr__(self, "standard_crew", resolved_standard)
+        if resolved_standard < self.min_crew:
             raise ValueError(
-                f"standard_crew ({self.standard_crew}) must be >= min_crew ({self.min_crew})"
+                f"standard_crew ({resolved_standard}) must be >= min_crew ({self.min_crew})"
             )
-        if self.max_crew < self.standard_crew:
+        resolved_max = (
+            resolved_standard
+            if self.max_crew == 0 and resolved_standard > 0
+            else self.max_crew
+        )
+        if resolved_max != self.max_crew:
+            object.__setattr__(self, "max_crew", resolved_max)
+        if resolved_max < resolved_standard:
             raise ValueError(
-                f"max_crew ({self.max_crew}) must be >= standard_crew ({self.standard_crew})"
+                f"max_crew ({resolved_max}) must be >= standard_crew ({resolved_standard})"
             )
+
         if self.sailor_wage_per_day is not None:
             if self.sailor_wage_per_day < 0:
                 raise ValueError(
                     f"sailor_wage_per_day must be >= 0, got {self.sailor_wage_per_day}"
                 )
-            expected_wage = Fraction(self.standard_crew, 1) * self.sailor_wage_per_day
+            expected_wage = Fraction(resolved_standard, 1) * self.sailor_wage_per_day
             if self.crew_wage_per_day != expected_wage:
                 raise ValueError(
                     f"crew_wage_per_day ({self.crew_wage_per_day}) must equal "
@@ -132,6 +189,59 @@ class ShipTypeSpec:
             )
         if self.base_price < 0:
             raise ValueError(f"base_price must be >= 0, got {self.base_price}")
+        if self.reference_price < 0:
+            raise ValueError(f"reference_price must be >= 0, got {self.reference_price}")
+        if self.reference_price == 0 and self.base_price > 0:
+            object.__setattr__(self, "reference_price", self.base_price)
+        elif self.base_price == 0 and self.reference_price > 0:
+            object.__setattr__(self, "base_price", self.reference_price)
+        elif (
+            self.reference_price > 0
+            and self.base_price > 0
+            and self.reference_price != self.base_price
+        ):
+            raise ValueError(
+                f"reference_price ({self.reference_price}) != base_price ({self.base_price})"
+            )
+
+        raw_role: Any = self.ship_role
+        if not isinstance(raw_role, ShipRole):
+            object.__setattr__(self, "ship_role", ShipRole(raw_role))
+        raw_draft: Any = self.draft_class
+        if not isinstance(raw_draft, DraftClass):
+            object.__setattr__(self, "draft_class", DraftClass(raw_draft))
+        if not isinstance(self.buildable, bool):
+            raise TypeError("buildable must be bool")
+        if not isinstance(self.capturable, bool):
+            raise TypeError("capturable must be bool")
+        if isinstance(self.cannons, bool) or not isinstance(self.cannons, int):
+            raise TypeError("cannons must be int")
+        if self.cannons < 0:
+            raise ValueError(f"cannons must be >= 0, got {self.cannons}")
+        if self.deterrence_rating < 0:
+            raise ValueError(
+                f"deterrence_rating must be >= 0, got {self.deterrence_rating}"
+            )
+        if self.boarding_mult <= 0:
+            raise ValueError(f"boarding_mult must be > 0, got {self.boarding_mult}")
+        if not isinstance(self.anti_boarding, bool):
+            raise TypeError("anti_boarding must be bool")
+        if self.repair_cost_multiplier <= 0:
+            raise ValueError(
+                f"repair_cost_multiplier must be > 0, got {self.repair_cost_multiplier}"
+            )
+
+    @property
+    def effective_reference_price(self) -> Fraction:
+        return self.reference_price if self.reference_price > 0 else self.base_price
+
+    @property
+    def is_ai_trade_ship(self) -> bool:
+        return self.buildable and self.ship_role in AI_MERCHANT_SHIP_ROLES
+
+    @property
+    def is_deep_draft(self) -> bool:
+        return self.draft_class is DraftClass.DEEP
 
 
 @dataclass(frozen=True, order=True)
@@ -292,6 +402,7 @@ class CargoHold:
         self._money_scale = money_scale
         self._slots: dict[str, InventorySlot] = {}
         self._lot_ages: dict[str, CargoLotAge] = {}
+        self._ex_tax_costs_raw: dict[str, int] = {}
 
     @property
     def qty_scale(self) -> int:
@@ -320,6 +431,21 @@ class CargoHold:
         if slot is None or slot.quantity.raw == 0:
             return Money.zero(self._money_scale)
         return slot.total_cost
+
+    def ex_tax_cost_raw_of(self, good_id: str) -> int:
+        """查詢船艙單一貨物平行維護之不含稅會計帳面成本（raw 整數）。"""
+        slot = self._slots.get(good_id)
+        if slot is None or slot.quantity.raw == 0:
+            return 0
+        return self._ex_tax_costs_raw.get(good_id, 0)
+
+    def total_ex_tax_inventory_value_raw(self) -> int:
+        """回傳全船艙所有在艙貨物之不含稅會計帳面成本總和（raw 整數，O(|goods|)）。"""
+        return sum(
+            self._ex_tax_costs_raw.get(gid, 0)
+            for gid, slot in self._slots.items()
+            if slot.quantity.raw > 0
+        )
 
     def avg_unit_cost_of(self, good_id: str) -> Fraction:
         return self.slot_of(good_id).avg_unit_cost
@@ -370,17 +496,27 @@ class CargoHold:
         *,
         loaded_tick: int = 0,
         source_lot_age: CargoLotAge | None = None,
+        ex_tax_cost_raw: int | None = None,
     ) -> InventorySlot:
-        """累加總成本入艙；若原未清倉即再裝入同貨，保留較舊貨齡以防無限重置。"""
+        """累加總成本入艙；平行記錄不含稅會計成本；保留較舊貨齡以防無限重置。"""
         self._validate_qty(quantity)
         if quantity.raw <= 0:
             raise ValueError(f"Deposit quantity must be > 0, got raw={quantity.raw}")
         if loaded_tick < 0:
             raise ValueError(f"loaded_tick must be >= 0, got {loaded_tick}")
         added_cost = _to_non_negative_money(total_cost, self._money_scale)
+        if ex_tax_cost_raw is not None:
+            if isinstance(ex_tax_cost_raw, bool) or not isinstance(ex_tax_cost_raw, int):
+                raise TypeError("ex_tax_cost_raw must be int | None")
+            if ex_tax_cost_raw < 0:
+                raise ValueError(f"ex_tax_cost_raw must be >= 0, got {ex_tax_cost_raw}")
+            added_ex_tax_raw = ex_tax_cost_raw
+        else:
+            added_ex_tax_raw = added_cost.raw
 
         old_qty = self.quantity_of(good_id)
         old_total_cost = self.total_cost_of(good_id)
+        old_ex_tax_raw = self.ex_tax_cost_raw_of(good_id)
         new_qty = old_qty + quantity
         new_total_cost = old_total_cost + added_cost
 
@@ -406,17 +542,20 @@ class CargoHold:
             total_cost=new_total_cost,
         )
         self._slots[good_id] = slot
+        self._ex_tax_costs_raw[good_id] = old_ex_tax_raw + added_ex_tax_raw
         return slot
 
-    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
-        """出艙並按 §4.4 向下取整規則扣減總成本（歸零時總成本與貨齡強制歸零）。"""
+    def withdraw_with_ex_tax(
+        self, good_id: str, quantity: Quantity
+    ) -> tuple[Money, int]:
+        """出艙並同時回傳 (含稅傳統總成本 Money, 不含稅會計進貨成本 raw)。"""
         self._validate_qty(quantity)
         if quantity.raw < 0:
             raise ValueError(
                 f"Withdraw quantity must be >= 0, got raw={quantity.raw}"
             )
         if quantity.raw == 0:
-            return Money.zero(self._money_scale)
+            return (Money.zero(self._money_scale), 0)
 
         current_qty = self.quantity_of(good_id)
         if quantity > current_qty:
@@ -426,23 +565,33 @@ class CargoHold:
             )
 
         current_total_cost = self.total_cost_of(good_id)
+        current_ex_tax_raw = self.ex_tax_cost_raw_of(good_id)
         remaining_qty = current_qty - quantity
 
         if remaining_qty.raw == 0:
             withdrawn_cost = current_total_cost
             remaining_total_cost = Money.zero(self._money_scale)
+            withdrawn_ex_tax_raw = current_ex_tax_raw
+            remaining_ex_tax_raw = 0
             self._lot_ages.pop(good_id, None)
         else:
             withdrawn_raw = (current_total_cost.raw * quantity.raw) // current_qty.raw
             withdrawn_cost = Money(raw=withdrawn_raw, scale=self._money_scale)
             remaining_total_cost = current_total_cost - withdrawn_cost
+            withdrawn_ex_tax_raw = (current_ex_tax_raw * quantity.raw) // current_qty.raw
+            remaining_ex_tax_raw = current_ex_tax_raw - withdrawn_ex_tax_raw
 
         self._slots[good_id] = InventorySlot(
             good_id=good_id,
             quantity=remaining_qty,
             total_cost=remaining_total_cost,
         )
-        return withdrawn_cost
+        self._ex_tax_costs_raw[good_id] = remaining_ex_tax_raw
+        return (withdrawn_cost, withdrawn_ex_tax_raw)
+
+    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
+        """出艙並按 §4.4 向下取整規則扣減總成本（歸零時總成本與貨齡強制歸零）。"""
+        return self.withdraw_with_ex_tax(good_id, quantity)[0]
 
     def increment_all_hops(self) -> None:
         """船隊靠港時，為所有仍在船上之貨物跳港站數加 1。"""
@@ -503,6 +652,13 @@ class Fleet:
         self._owner_account = owner_account
         self._ships: tuple[Ship, ...] = tuple(sorted(ships, key=lambda s: s.ship_id))
         self._min_hull_ratio: Fraction = min(s.hull_ratio for s in self._ships)
+        self._has_deep_draft_ship: bool = any(
+            s.ship_type.is_deep_draft for s in self._ships
+        )
+        self._deep_draft_cargo_capacity: Fraction = sum(
+            (s.ship_type.cargo_capacity for s in self._ships if s.ship_type.is_deep_draft),
+            Fraction(0),
+        )
         self._status = FleetStatus.DOCKED
         self._current_port_id: str | None = port_id
         self._arrived_tick = arrived_tick
@@ -599,6 +755,16 @@ class Fleet:
         return sum((s.ship_type.cargo_capacity for s in self._ships), Fraction(0))
 
     @property
+    def has_deep_draft_ship(self) -> bool:
+        """隊內是否含至少一艘深吃水船隻（L4B.2 淺水港駁船判準）。"""
+        return self._has_deep_draft_ship
+
+    @property
+    def deep_draft_cargo_capacity(self) -> Fraction:
+        """隊內深吃水船隻合計倉容（供抵港駁船費用計算）。"""
+        return self._deep_draft_cargo_capacity
+
+    @property
     def crew_wage_per_day(self) -> Fraction:
         """船隊每日船員薪資總額（economy_v8.md §4.2）。"""
         return sum((s.daily_crew_wage for s in self._ships), Fraction(0))
@@ -661,6 +827,11 @@ class Fleet:
             seen.add(ship.ship_id)
         self._ships = tuple(sorted(new_ships, key=lambda s: s.ship_id))
         self._min_hull_ratio = min(s.hull_ratio for s in self._ships)
+        self._has_deep_draft_ship = any(s.ship_type.is_deep_draft for s in self._ships)
+        self._deep_draft_cargo_capacity = sum(
+            (s.ship_type.cargo_capacity for s in self._ships if s.ship_type.is_deep_draft),
+            Fraction(0),
+        )
 
     def update_ships_hull(
         self, updated_hull_raw_by_ship_id: Mapping[str, int]
@@ -781,6 +952,7 @@ def fleet_buy_from_market(
         good_id=good_id,
         quantity=quantity,
         buyer_warehouse=None,
+        fleet_id=fleet.fleet_id,
     )
     total_cost_with_tax = receipt.quote.trade_amount + receipt.quote.tax_amount
     fleet.cargo_hold.deposit_with_total_cost(
@@ -788,6 +960,7 @@ def fleet_buy_from_market(
         quantity,
         total_cost_with_tax,
         loaded_tick=current_tick,
+        ex_tax_cost_raw=receipt.quote.trade_amount.raw,
     )
     return receipt
 
@@ -820,9 +993,23 @@ def fleet_sell_to_market(
         good_id=good_id,
         quantity=quantity,
         seller_warehouse=None,
+        defer_accounting=True,
     )
-    fleet.cargo_hold.withdraw(good_id, quantity)
-    return receipt
+    _, seller_ex_tax_cogs_raw = fleet.cargo_hold.withdraw_with_ex_tax(
+        good_id, quantity
+    )
+    market.record_fleet_sell_accounting(
+        receipt=receipt,
+        fleet_id=fleet.fleet_id,
+        seller_cogs_raw=seller_ex_tax_cogs_raw,
+    )
+    return TradeReceipt(
+        round_index=receipt.round_index,
+        counterparty=receipt.counterparty,
+        quote=receipt.quote,
+        city_accounting_cogs_raw=receipt.city_accounting_cogs_raw,
+        seller_accounting_cogs_raw=seller_ex_tax_cogs_raw,
+    )
 
 
 def _validate_player_warehouse_transfer(fleet: Fleet, warehouse: Warehouse) -> None:
@@ -878,12 +1065,13 @@ def transfer_warehouse_to_fleet(
         per_good_spaces=per_good_spaces,
         default_space=default_good_cargo_space,
     )
-    moved_cost = warehouse.withdraw(good_id, quantity)
+    moved_cost, moved_acct_raw = warehouse.withdraw_with_accounting(good_id, quantity)
     fleet.cargo_hold.deposit_with_total_cost(
         good_id,
         quantity,
         moved_cost,
         loaded_tick=current_tick,
+        ex_tax_cost_raw=moved_acct_raw,
     )
     return moved_cost
 
@@ -909,8 +1097,15 @@ def transfer_fleet_to_warehouse(
             f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r}: "
             f"available_raw={available.raw}, requested_raw={quantity.raw}"
         )
-    moved_cost = fleet.cargo_hold.withdraw(good_id, quantity)
-    warehouse.deposit_with_total_cost(good_id, quantity, moved_cost)
+    moved_cost, moved_ex_tax_raw = fleet.cargo_hold.withdraw_with_ex_tax(
+        good_id, quantity
+    )
+    warehouse.deposit_with_total_cost(
+        good_id,
+        quantity,
+        moved_cost,
+        accounting_cost_raw=moved_ex_tax_raw,
+    )
     return moved_cost
 
 
@@ -926,6 +1121,14 @@ class FleetRegistry:
         self._money_scale = money_scale
         self._fleets: dict[str, Fleet] = {}
         self._ship_ids: set[str] = set()
+        self._accounting_engine: AccountingEngine | None = None
+
+    @property
+    def accounting_engine(self) -> AccountingEngine | None:
+        return self._accounting_engine
+
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        self._accounting_engine = engine
 
     @property
     def qty_scale(self) -> int:
@@ -1058,14 +1261,20 @@ class FleetRegistry:
         for gid in source.cargo_hold.list_active_goods():
             qty = source.cargo_hold.quantity_of(gid)
             lot_age = source.cargo_hold.lot_age_of(gid)
-            cost = source.cargo_hold.withdraw(gid, qty)
+            cost, ex_tax_raw = source.cargo_hold.withdraw_with_ex_tax(gid, qty)
             target.cargo_hold.deposit_with_total_cost(
                 gid,
                 qty,
                 cost,
                 source_lot_age=lot_age,
+                ex_tax_cost_raw=ex_tax_raw,
             )
 
+        if self._accounting_engine is not None:
+            self._accounting_engine.retire_fleets_for_reorg(
+                owner_account=target.owner_account,
+                fleet_ids=(target_fleet_id, source_fleet_id),
+            )
         del self._fleets[source_fleet_id]
         return target
 
@@ -1197,14 +1406,22 @@ class FleetRegistry:
         source.replace_ships(kept_ships)
         for gid, move_qty in transfers_clean:
             orig_age = source.cargo_hold.lot_age_of(gid)
-            moved_cost = source.cargo_hold.withdraw(gid, move_qty)
+            moved_cost, moved_ex_tax_raw = source.cargo_hold.withdraw_with_ex_tax(
+                gid, move_qty
+            )
             new_fleet.cargo_hold.deposit_with_total_cost(
                 gid,
                 move_qty,
                 moved_cost,
                 source_lot_age=orig_age,
+                ex_tax_cost_raw=moved_ex_tax_raw,
             )
 
+        if self._accounting_engine is not None:
+            self._accounting_engine.retire_fleets_for_reorg(
+                owner_account=source.owner_account,
+                fleet_ids=(source_fleet_id,),
+            )
         self._fleets[new_fleet_id] = new_fleet
         return source, new_fleet
 

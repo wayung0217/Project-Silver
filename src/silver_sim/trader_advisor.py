@@ -196,6 +196,8 @@ class FleetProfile:
     current_or_dest_port_id: str
     cargo_capacity: Fraction
     speed_cells_per_tick: Fraction
+    has_deep_draft_ship: bool = False
+    deep_draft_cargo_capacity: Fraction = Fraction(0)
 
 
 @dataclass(frozen=True)
@@ -768,6 +770,9 @@ def score_candidate_loop(
     current_tick: int,
     config: TraderAdvisorConfig,
     trade_memory: MerchantTradeMemoryView | None = None,
+    shallow_port_ids: AbstractSet[str] = frozenset(),
+    lighterage_extra_stay_ticks: int = 0,
+    lighterage_fee_per_deep_cap: Fraction = Fraction(0),
     _leg_cache: dict[tuple[str, str, Fraction, Fraction], tuple[float, bool, set[str], bool]]
     | None = None,
     _leg_candidates_cache: dict[
@@ -782,7 +787,7 @@ def score_candidate_loop(
     _per_good_spaces_f: Mapping[str, float] | None = None,
     _voyage_ticks_cache: dict[tuple[str, str, Fraction], int] | None = None,
 ) -> tuple[int, tuple[str, ...], bool, str]:
-    """步驟 3：依純代數潛力、流派距離指數、踩坑折減與穩糧獎勵計算環線日均分。"""
+    """步驟 3：依純代數潛力、流派距離指數、踩坑折減與穩糧獎勵計算環線日均分（含深吃水淺港駁船成本）。"""
     n_stops = len(loop_ports)
     if n_stops < 2:
         return (0, (), False, "INVALID:too_short")
@@ -794,6 +799,11 @@ def score_candidate_loop(
     focus_goods: set[str] = set()
     feeder_targets: list[str] = []
     cap_f = float(fleet.cargo_capacity)
+    deep_lighterage_fee_f = (
+        float(fleet.deep_draft_cargo_capacity * lighterage_fee_per_deep_cap)
+        if fleet.has_deep_draft_ship and lighterage_fee_per_deep_cap > 0
+        else 0.0
+    )
 
     for i in range(n_stops):
         orig_id = loop_ports[i]
@@ -818,6 +828,10 @@ def score_candidate_loop(
             if _voyage_ticks_cache is not None:
                 _voyage_ticks_cache[vt_key] = travel_ticks
         total_ticks += travel_ticks + config.port_min_stay_ticks
+        if fleet.has_deep_draft_ship and dest_id in shallow_port_ids:
+            if lighterage_extra_stay_ticks > 0:
+                total_ticks += lighterage_extra_stay_ticks
+            total_potential_f -= deep_lighterage_fee_f
 
         cache_key = (orig_id, dest_id, fleet.cargo_capacity, fleet.speed_cells_per_tick)
         cached = _leg_cache.get(cache_key) if _leg_cache is not None else None
@@ -1124,6 +1138,9 @@ def assign_guild_mandates(
     existing_mandates: Mapping[str, FleetMandate] | None = None,
     trade_memory: MerchantTradeMemoryView | None = None,
     broken_fleet_ids: AbstractSet[str] = frozenset(),
+    shallow_port_ids: AbstractSet[str] = frozenset(),
+    lighterage_extra_stay_ticks: int = 0,
+    lighterage_fee_per_deep_cap: Fraction = Fraction(0),
 ) -> dict[str, FleetMandate]:
     """步驟 4：依商會情報與船隊結構產生全商會「班輪＋機動」雙軌不重疊航線委任狀。"""
     del owner_key  # 純函數不依賴商會名稱，僅以結構資料與玩家一視同仁運算
@@ -1369,6 +1386,9 @@ def assign_guild_mandates(
                 current_tick=current_tick,
                 config=config,
                 trade_memory=trade_memory,
+                shallow_port_ids=shallow_port_ids,
+                lighterage_extra_stay_ticks=lighterage_extra_stay_ticks,
+                lighterage_fee_per_deep_cap=lighterage_fee_per_deep_cap,
                 _leg_cache=leg_cache,
                 _leg_candidates_cache=leg_candidates_cache,
                 _band_bounds_cache=band_bounds_cache,
@@ -1461,6 +1481,9 @@ def assign_guild_mandates(
                         current_tick=current_tick,
                         config=config,
                         trade_memory=trade_memory,
+                        shallow_port_ids=shallow_port_ids,
+                        lighterage_extra_stay_ticks=lighterage_extra_stay_ticks,
+                        lighterage_fee_per_deep_cap=lighterage_fee_per_deep_cap,
                         _leg_cache=leg_cache,
                         _leg_candidates_cache=leg_candidates_cache,
                         _band_bounds_cache=band_bounds_cache,

@@ -43,6 +43,7 @@ from silver_sim.fleet import (
     transfer_warehouse_to_fleet,
     verify_global_goods_conservation,
 )
+from silver_sim.harbor_lighterage import HarborLighterageManager
 from silver_sim.hull_repair import (
     FleetRepairQuote,
     FleetRepairReceipt,
@@ -60,6 +61,10 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
 from silver_sim.market import TradeReceipt
 from silver_sim.sea_chart import SeaChart, VoyageState
 from silver_sim.simulation import (
@@ -219,6 +224,8 @@ class MultiCityWorld:
         city_expansion_handler: CityExpansionStepHandler | None = None,
         intel_sync_hook: FleetIntelSyncHook | None = None,
         hull_repair_manager: HullRepairManager | None = None,
+        harbor_lighterage_manager: HarborLighterageManager | None = None,
+        accounting_engine: AccountingEngine | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -269,11 +276,15 @@ class MultiCityWorld:
         self._city_expansion_handler = city_expansion_handler
         self._intel_sync_hook = intel_sync_hook
         self._hull_repair_manager = hull_repair_manager
+        self._harbor_lighterage_manager = harbor_lighterage_manager
+        self._accounting_engine = accounting_engine
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
         self._phase_timings: dict[str, float] | None = None
+        if accounting_engine is not None:
+            self.set_accounting_engine(accounting_engine)
 
     def enable_phase_profiling(self) -> dict[str, float]:
         """啟用全系統各階段耗時剖析（零規則影響；僅紀錄各步驟 wall-clock 秒數）。"""
@@ -289,6 +300,8 @@ class MultiCityWorld:
             hook_setter = getattr(self._intel_sync_hook, "set_phase_timings", None)
             if callable(hook_setter):
                 hook_setter(timings)
+        if self._accounting_engine is not None:
+            self._accounting_engine.set_phase_timings(timings)
         return timings
 
     def phase_timings_snapshot(self) -> dict[str, float]:
@@ -316,6 +329,35 @@ class MultiCityWorld:
     @property
     def hull_repair_manager(self) -> HullRepairManager | None:
         return self._hull_repair_manager
+
+    @property
+    def harbor_lighterage_manager(self) -> HarborLighterageManager | None:
+        return self._harbor_lighterage_manager
+
+    @property
+    def accounting_engine(self) -> AccountingEngine | None:
+        return self._accounting_engine
+
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        """掛載或停用獨立會計損益引擎，同步綁定至全城市場／工地、船隊管理器與船塢系統並建立初始存貨基準。"""
+        self._accounting_engine = engine
+        for sim in self._cities.values():
+            sim.set_accounting_engine(engine)
+        self._fleet_registry.set_accounting_engine(engine)
+        if self._hull_repair_manager is not None:
+            self._hull_repair_manager.set_accounting_engine(engine)
+        if engine is not None:
+            if self._phase_timings is not None:
+                engine.set_phase_timings(self._phase_timings)
+            engine.capture_initial_baselines(self)
+
+    def upgrade_harbor_to_deep(self, port_id: str) -> bool:
+        """預留港口疏浚航道接口：永久將淺水港升級為深水港。"""
+        if self._harbor_lighterage_manager is None:
+            raise RuntimeError(
+                "HarborLighterageManager is not configured on MultiCityWorld"
+            )
+        return self._harbor_lighterage_manager.upgrade_harbor_to_deep(port_id)
 
     @property
     def current_tick(self) -> int:
@@ -930,20 +972,35 @@ class MultiCityWorld:
 
         if self._city_expansion_handler is not None:
             t_d1 = time.perf_counter() if timings is not None else 0.0
+            acct_d1_before = (
+                timings.get("accounting_pnl_aggregation", 0.0)
+                if timings is not None
+                else 0.0
+            )
             self._city_expansion_handler.on_daily_settlement_step9(
                 self,
                 day_index=day_index,
                 pre_step9_by_city=pre_by_city,
             )
             if timings is not None:
+                acct_d1_delta = max(
+                    0.0, timings.get("accounting_pnl_aggregation", 0.0) - acct_d1_before
+                )
                 timings["day_d1_city_expansion"] = timings.get(
                     "day_d1_city_expansion", 0.0
-                ) + (time.perf_counter() - t_d1)
+                ) + max(0.0, (time.perf_counter() - t_d1) - acct_d1_delta)
 
         for cid in sorted_city_ids:
             city = self._cities[cid]
             rep = city.finalize_day_step_10(pre_by_city[cid])
             city_reports.append((cid, rep))
+            if self._accounting_engine is not None:
+                self._accounting_engine.record_city_daily_settlement(
+                    city_id=cid,
+                    city_account=city.city_account,
+                    settlement=rep.settlement,
+                    locked_market_prices=rep.locked_prices,
+                )
             for rec in rep.settlement.inventory_conservation:
                 gid = rec.good_id
                 produced_raw[gid] = (
@@ -998,6 +1055,9 @@ class MultiCityWorld:
                 "day_world_crew_wages", 0.0
             ) + (time.perf_counter() - t_crew)
 
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_crew_wages(tuple(crew_payments))
+
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._trader_ai_handler is not None:
             review_fn = getattr(
@@ -1005,11 +1065,21 @@ class MultiCityWorld:
             )
             if callable(review_fn):
                 t_fexp = time.perf_counter() if timings is not None else 0.0
+                acct_fexp_before = (
+                    timings.get("accounting_pnl_aggregation", 0.0)
+                    if timings is not None
+                    else 0.0
+                )
                 review_fn(self, day_index)
                 if timings is not None:
+                    acct_fexp_delta = max(
+                        0.0,
+                        timings.get("accounting_pnl_aggregation", 0.0)
+                        - acct_fexp_before,
+                    )
                     timings["day_world_fleet_expansion"] = timings.get(
                         "day_world_fleet_expansion", 0.0
-                    ) + (time.perf_counter() - t_fexp)
+                    ) + max(0.0, (time.perf_counter() - t_fexp) - acct_fexp_delta)
 
         # §7.3：L2 商會戰略顧問交錯日終週檢（於當日步驟 10 開盤定價／動態擴編後、守恆核對前執行）
         if self._trader_ai_handler is not None:
@@ -1121,7 +1191,46 @@ class MultiCityWorld:
                     "tick_hull_wear_and_repair", 0.0
                 ) + (time.perf_counter() - t_hull)
 
+        if (
+            arrived_voyages
+            and self._harbor_lighterage_manager is not None
+            and self._harbor_lighterage_manager.enabled
+        ):
+            t_lt = time.perf_counter() if timings is not None else 0.0
+            acct_lt_before = (
+                timings.get("accounting_pnl_aggregation", 0.0)
+                if timings is not None
+                else 0.0
+            )
+            for arrived_fl, _comp_voyage in arrived_voyages:
+                if (
+                    arrived_fl.current_port_id is not None
+                    and arrived_fl.current_port_id in self._cities
+                ):
+                    self._harbor_lighterage_manager.apply_arrival_lighterage(
+                        arrived_fl,
+                        arrived_fl.current_port_id,
+                        ledger=self._ledger,
+                        round_index=day_index,
+                        current_tick=tick_idx,
+                        port_min_stay_ticks=self._config.port_min_stay_ticks,
+                        accounting_engine=self._accounting_engine,
+                    )
+            if timings is not None:
+                acct_lt_delta = max(
+                    0.0,
+                    timings.get("accounting_pnl_aggregation", 0.0) - acct_lt_before,
+                )
+                timings["tick_harbor_lighterage"] = timings.get(
+                    "tick_harbor_lighterage", 0.0
+                ) + max(0.0, (time.perf_counter() - t_lt) - acct_lt_delta)
+
         t_port_start = time.perf_counter() if timings is not None else 0.0
+        acct_port_before = (
+            timings.get("accounting_pnl_aggregation", 0.0)
+            if timings is not None
+            else 0.0
+        )
 
         # 2. 港口自動執行（玩家自動循環航線與散商共依進港先後排隊，同 tick 同時抵港依船隊編號排序）
         auto_records: list[tuple[str, tuple[AutoRouteActionRecord, ...]]] = []
@@ -1159,6 +1268,11 @@ class MultiCityWorld:
                             if timings is not None
                             else 0.0
                         )
+                        acct_pl_before = (
+                            timings.get("accounting_pnl_aggregation", 0.0)
+                            if timings is not None
+                            else 0.0
+                        )
                         player_wh = self.get_player_warehouse(
                             port_id, fl.owner_account.entity_id
                         )
@@ -1193,9 +1307,14 @@ class MultiCityWorld:
                                 timings.get("tick_hull_wear_and_repair", 0.0)
                                 - hull_before,
                             )
+                            acct_pl_delta = max(
+                                0.0,
+                                timings.get("accounting_pnl_aggregation", 0.0)
+                                - acct_pl_before,
+                            )
                             hull_player_elapsed += hull_delta
                             player_elapsed += max(
-                                0.0, (t_pl_done - t_pl) - hull_delta
+                                0.0, (t_pl_done - t_pl) - hull_delta - acct_pl_delta
                             )
                 elif (
                     fl.owner_account.account_type is AccountType.TRADER
@@ -1211,6 +1330,10 @@ class MultiCityWorld:
                         trader_elapsed += time.perf_counter() - t_tr
         if timings is not None:
             port_loop_total = time.perf_counter() - t_port_start
+            port_loop_acct = max(
+                0.0,
+                timings.get("accounting_pnl_aggregation", 0.0) - acct_port_before,
+            )
             if player_elapsed > 0.0:
                 timings["tick_port_player_auto"] = (
                     timings.get("tick_port_player_auto", 0.0) + player_elapsed
@@ -1220,7 +1343,8 @@ class MultiCityWorld:
                 port_loop_total
                 - player_elapsed
                 - hull_player_elapsed
-                - trader_elapsed,
+                - trader_elapsed
+                - port_loop_acct,
             )
             timings["tick_port_scan_overhead"] = (
                 timings.get("tick_port_scan_overhead", 0.0) + scan_overhead

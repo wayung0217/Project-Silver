@@ -21,7 +21,7 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert report.total_fleets == 66
     assert report.total_home_bound_fleets == 57
     assert report.total_free_fleets == 9
-    assert report.total_standard_crew == 924
+    assert report.total_standard_crew == 992
     assert len(report.b2_checks) == 20
     assert all(chk.passed and chk.margin_passed for chk in report.b2_checks)
     assert all(chk.base_input_processing_cost > 0.0 for chk in report.b2_checks)
@@ -32,8 +32,8 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sub.max_goods_imbalance_raw == 0
         assert sub.max_trader_pnl_diff_raw == 0
         assert sub.fleet_time_mismatch_count == 0
-        assert sub.initial_total_crew == 924
-        assert sub.final_total_crew == 924
+        assert sub.initial_total_crew == 992
+        assert sub.final_total_crew == 992
         assert sub.total_crew_delta == 0
         assert sub.crew_mismatch_count == 0
         assert sub.zombie_fleet_count == 0
@@ -48,12 +48,16 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sum(t.fleet_count for t in sub.trader_records) == 66
         assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 19
         assert sum(1 for t in sub.trader_records if not t.bound_to_home_port) == 3
-        assert len(sub.ship_type_load_summaries) == 3
+        assert len(sub.ship_type_load_summaries) == 8
         assert sum(s.fleet_count for s in sub.ship_type_load_summaries) == 66
         for tr in sub.trader_records:
             assert tr.pnl_reconciliation_diff_raw == 0
             assert (
-                tr.sailing_ticks + tr.port_stay_ticks + tr.idle_ticks
+                tr.sailing_ticks
+                + tr.port_stay_ticks
+                + tr.repair_extra_ticks
+                + tr.lighterage_extra_ticks
+                + tr.idle_ticks
             ) == sub.total_ticks * tr.fleet_count
             assert tr.reposition_piggyback_dispatches >= 0
             assert tr.chained_empty_repositions >= 0

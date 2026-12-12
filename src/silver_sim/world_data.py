@@ -17,6 +17,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from silver_sim.accounting import AccountingEngine
 from silver_sim.broker_intel import BrokerIntelConfig, BrokerIntelNetwork
 from silver_sim.city_expansion import (
     CityExpansionConfig,
@@ -29,7 +30,21 @@ from silver_sim.construction import (
     HousingZoneRing,
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
-from silver_sim.fleet import FleetRegistry, Ship, ShipTypeSpec
+from silver_sim.fleet import (
+    AI_MERCHANT_SHIP_ROLES,
+    DraftClass,
+    FleetRegistry,
+    Ship,
+    ShipRole,
+    ShipTypeSpec,
+)
+from silver_sim.harbor_lighterage import (
+    DEFAULT_LIGHTERAGE_ENTITY_ID,
+    HarborDepth,
+    HarborLighterageConfig,
+    HarborLighterageManager,
+    PortHarborSpec,
+)
 from silver_sim.hull_repair import HullRepairConfig, HullRepairManager, PortShipyard
 from silver_sim.ledger import MARS_POOL_ACCOUNT, AccountId, AccountType, Ledger
 from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
@@ -356,12 +371,12 @@ class FleetExpansionRulesData:
     min_recent_trade_load_ratio: Fraction
     max_ships_per_fleet: int
     cash_reserve_after_purchase: Fraction
-    ship_purchase_cost_by_type: Mapping[str, Fraction]
     max_new_ships_per_trader_per_review: int = 1
     min_trips_since_last_expansion: int = 1
     working_capital_per_existing_ship: Fraction = Fraction(0)
     require_retained_earnings_only: bool = False
     require_positive_recent_operating_profit: bool = False
+    ship_purchase_cost_by_type: Mapping[str, Fraction] = field(default_factory=dict)
 
     def to_fleet_expansion_config(self) -> FleetExpansionConfig:
         return FleetExpansionConfig(
@@ -468,6 +483,34 @@ class HullWearRepairRulesData:
             ),
             enable_consumable_materials=self.enable_consumable_materials,
             allow_manual_negative_repair_overdraft=self.allow_manual_negative_repair_overdraft,
+        )
+
+
+@dataclass(frozen=True)
+class HarborLighterageRulesData:
+    """L4B.2 淺港駁船轉運規則資料檔結構（集中於 data/economy_rules.json）。"""
+
+    enabled: bool = True
+    extra_stay_ticks: int = 8
+    fee_per_deep_cargo_capacity: Fraction = Fraction(1, 4)
+    default_lighterage_revenue_share: Fraction = Fraction(1, 1)
+    default_city_revenue_share: Fraction = Fraction(0, 1)
+    default_gov_revenue_share: Fraction = Fraction(0, 1)
+    default_mars_revenue_share: Fraction = Fraction(0, 1)
+
+    def to_harbor_lighterage_config(
+        self,
+        *,
+        enabled_override: bool | None = None,
+    ) -> HarborLighterageConfig:
+        return HarborLighterageConfig(
+            enabled=self.enabled if enabled_override is None else enabled_override,
+            extra_stay_ticks=self.extra_stay_ticks,
+            fee_per_deep_cargo_capacity=self.fee_per_deep_cargo_capacity,
+            default_lighterage_revenue_share=self.default_lighterage_revenue_share,
+            default_city_revenue_share=self.default_city_revenue_share,
+            default_gov_revenue_share=self.default_gov_revenue_share,
+            default_mars_revenue_share=self.default_mars_revenue_share,
         )
 
 
@@ -651,6 +694,7 @@ class EconomyRulesData:
     broker_intel: BrokerIntelRulesData | None = None
     trader_advisor: TraderAdvisorRulesData | None = None
     hull_wear_repair: HullWearRepairRulesData | None = None
+    harbor_lighterage: HarborLighterageRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -705,24 +749,39 @@ class ConsumptionData:
 
 @dataclass(frozen=True)
 class ShipTypeData:
-    """船型規格、L4B 耐久／損耗屬性與造船材料資料。"""
+    """船型規格、兩段水手制、吃水／角色／耐久屬性與造船材料資料。"""
 
     ship_type_id: str
     name_zh_tw: str
-    tier: int
     speed_cells_per_tick: Fraction
     cargo_capacity: Fraction
     min_crew: int
     standard_crew: int
     max_crew: int
-    has_cannons: bool
-    combat_capable: bool
     build_materials: Mapping[str, Fraction]
     status: str
+    tier: int | None = None
+    has_cannons: bool = False
+    combat_capable: bool = False
     max_hull: Fraction = Fraction(100, 1)
     base_wear_rate_per_sailing_day: Fraction = Fraction(0, 1)
     rough_sea_wear_factor: Fraction = Fraction(1, 1)
     base_price: Fraction = Fraction(0, 1)
+    ship_role: ShipRole = ShipRole.TRADE
+    buildable: bool = True
+    capturable: bool = False
+    draft_class: DraftClass = DraftClass.SHALLOW
+    cannons: int = 0
+    deterrence_rating: Fraction = Fraction(0, 1)
+    boarding_mult: Fraction = Fraction(1, 1)
+    anti_boarding: bool = False
+    origin_region: str = ""
+    repair_cost_multiplier: Fraction = Fraction(1, 1)
+    reference_price: Fraction = Fraction(0, 1)
+
+    @property
+    def effective_reference_price(self) -> Fraction:
+        return self.reference_price if self.reference_price > 0 else self.base_price
 
     def to_spec(self, *, sailor_wage_per_day: Fraction) -> ShipTypeSpec:
         return ShipTypeSpec(
@@ -738,6 +797,17 @@ class ShipTypeData:
             base_wear_rate_per_sailing_day=self.base_wear_rate_per_sailing_day,
             rough_sea_wear_factor=self.rough_sea_wear_factor,
             base_price=self.base_price,
+            ship_role=self.ship_role,
+            buildable=self.buildable,
+            capturable=self.capturable,
+            draft_class=self.draft_class,
+            cannons=self.cannons,
+            deterrence_rating=self.deterrence_rating,
+            boarding_mult=self.boarding_mult,
+            anti_boarding=self.anti_boarding,
+            origin_region=self.origin_region,
+            repair_cost_multiplier=self.repair_cost_multiplier,
+            reference_price=self.effective_reference_price,
         )
 
 
@@ -809,6 +879,18 @@ class CityShipyardData:
 
 
 @dataclass(frozen=True)
+class CityLighterageData:
+    """單城選填淺港駁船業主與分流拆帳覆寫設定。"""
+
+    owner_account_type: AccountType = AccountType.LIGHTERAGE
+    owner_entity_id: str = DEFAULT_LIGHTERAGE_ENTITY_ID
+    lighterage_revenue_share: Fraction | None = None
+    city_revenue_share: Fraction | None = None
+    gov_revenue_share: Fraction | None = None
+    mars_revenue_share: Fraction | None = None
+
+
+@dataclass(frozen=True)
 class CityData:
     """單一城市完整資料與開局配置。"""
 
@@ -825,6 +907,8 @@ class CityData:
     city_trade_tax_share: Fraction | None = None
     initial_cash: Fraction | None = None
     shipyard: CityShipyardData | None = None
+    harbor_depth: HarborDepth = HarborDepth.DEEP
+    lighterage: CityLighterageData | None = None
 
 
 @dataclass(frozen=True)
@@ -924,6 +1008,10 @@ class BuiltWorld:
     dockyard_accounts: Mapping[str, AccountId] = field(default_factory=dict)
     hull_repair_config: HullRepairConfig | None = None
     hull_repair_manager: HullRepairManager | None = None
+    lighterage_accounts: Mapping[str, AccountId] = field(default_factory=dict)
+    harbor_lighterage_config: HarborLighterageConfig | None = None
+    harbor_lighterage_manager: HarborLighterageManager | None = None
+    accounting_engine: AccountingEngine | None = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1512,6 +1600,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
         trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
         hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
+        harbor_lighterage=_parse_harbor_lighterage_rules(raw.get("harbor_lighterage")),
     )
 
 
@@ -1727,20 +1816,21 @@ def _parse_fleet_expansion_rules(
     if not isinstance(raw_fe, Mapping):
         raise ValueError("trader_ai.fleet_expansion 須為 JSON 物件")
     raw_costs = raw_fe.get("ship_purchase_cost_by_type")
-    if not isinstance(raw_costs, Mapping):
-        raise ValueError(
-            "trader_ai.fleet_expansion.ship_purchase_cost_by_type 須為 JSON 物件"
-        )
     costs: dict[str, Fraction] = {}
-    for st_id, val in raw_costs.items():
-        if not isinstance(st_id, str) or not st_id:
+    if raw_costs is not None:
+        if not isinstance(raw_costs, Mapping):
             raise ValueError(
-                "trader_ai.fleet_expansion.ship_purchase_cost_by_type 鍵須為非空字串"
+                "trader_ai.fleet_expansion.ship_purchase_cost_by_type 須為 JSON 物件"
             )
-        costs[st_id] = parse_exact_fraction(
-            val,
-            field_name=f"trader_ai.fleet_expansion.ship_purchase_cost_by_type.{st_id}",
-        )
+        for st_id, val in raw_costs.items():
+            if not isinstance(st_id, str) or not st_id:
+                raise ValueError(
+                    "trader_ai.fleet_expansion.ship_purchase_cost_by_type 鍵須為非空字串"
+                )
+            costs[st_id] = parse_exact_fraction(
+                val,
+                field_name=f"trader_ai.fleet_expansion.ship_purchase_cost_by_type.{st_id}",
+            )
     return FleetExpansionRulesData(
         enabled=parse_strict_bool(
             raw_fe.get("enabled"),
@@ -1880,6 +1970,44 @@ def _parse_hull_wear_repair_rules(
         allow_manual_negative_repair_overdraft=parse_strict_bool(
             raw_hw.get("allow_manual_negative_repair_overdraft"),
             field_name=f"{ctx}.allow_manual_negative_repair_overdraft",
+        ),
+    )
+
+
+def _parse_harbor_lighterage_rules(
+    raw_hl: Any,
+) -> HarborLighterageRulesData | None:
+    if raw_hl is None:
+        return None
+    if not isinstance(raw_hl, Mapping):
+        raise ValueError("harbor_lighterage 須為 JSON 物件")
+    ctx = "harbor_lighterage"
+    return HarborLighterageRulesData(
+        enabled=parse_strict_bool(
+            raw_hl.get("enabled"), field_name=f"{ctx}.enabled"
+        ),
+        extra_stay_ticks=parse_strict_int(
+            raw_hl.get("extra_stay_ticks"), field_name=f"{ctx}.extra_stay_ticks"
+        ),
+        fee_per_deep_cargo_capacity=parse_exact_fraction(
+            raw_hl.get("fee_per_deep_cargo_capacity"),
+            field_name=f"{ctx}.fee_per_deep_cargo_capacity",
+        ),
+        default_lighterage_revenue_share=parse_exact_fraction(
+            raw_hl.get("default_lighterage_revenue_share"),
+            field_name=f"{ctx}.default_lighterage_revenue_share",
+        ),
+        default_city_revenue_share=parse_exact_fraction(
+            raw_hl.get("default_city_revenue_share"),
+            field_name=f"{ctx}.default_city_revenue_share",
+        ),
+        default_gov_revenue_share=parse_exact_fraction(
+            raw_hl.get("default_gov_revenue_share"),
+            field_name=f"{ctx}.default_gov_revenue_share",
+        ),
+        default_mars_revenue_share=parse_exact_fraction(
+            raw_hl.get("default_mars_revenue_share"),
+            field_name=f"{ctx}.default_mars_revenue_share",
         ),
     )
 
@@ -2032,11 +2160,86 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
             mats[gid] = parse_exact_fraction(
                 amt, field_name=f"{ctx}.build_materials.{gid}"
             )
+        min_crew = parse_strict_int(
+            entry.get("min_crew"),
+            field_name=f"{ctx}.min_crew",
+        )
+        raw_std_crew = entry.get("standard_crew")
+        standard_crew = (
+            min_crew
+            if raw_std_crew is None
+            else parse_strict_int(raw_std_crew, field_name=f"{ctx}.standard_crew")
+        )
+        max_crew = parse_strict_int(
+            entry.get("max_crew"),
+            field_name=f"{ctx}.max_crew",
+        )
+
+        raw_role = entry.get("ship_role", ShipRole.TRADE.value)
+        if not isinstance(raw_role, str):
+            raise ValueError(f"{ctx}.ship_role: 須為字串")
+        try:
+            ship_role = ShipRole(raw_role)
+        except ValueError as exc:
+            raise ValueError(f"{ctx}.ship_role: 未知船型角色 {raw_role!r}") from exc
+
+        raw_draft = entry.get("draft_class", DraftClass.SHALLOW.value)
+        if not isinstance(raw_draft, str):
+            raise ValueError(f"{ctx}.draft_class: 須為字串")
+        try:
+            draft_class = DraftClass(raw_draft)
+        except ValueError as exc:
+            raise ValueError(f"{ctx}.draft_class: 未知吃水等級 {raw_draft!r}") from exc
+
+        cannons = (
+            0
+            if entry.get("cannons") is None
+            else parse_strict_int(entry.get("cannons"), field_name=f"{ctx}.cannons")
+        )
+        raw_has_cannons = entry.get("has_cannons")
+        has_cannons = (
+            cannons > 0
+            if raw_has_cannons is None
+            else parse_strict_bool(raw_has_cannons, field_name=f"{ctx}.has_cannons")
+        )
+        raw_combat = entry.get("combat_capable")
+        combat_capable = (
+            (cannons > 0 or ship_role is not ShipRole.TRADE)
+            if raw_combat is None
+            else parse_strict_bool(raw_combat, field_name=f"{ctx}.combat_capable")
+        )
+
+        raw_ref_px = entry.get("reference_price")
+        raw_base_px = entry.get("base_price")
+        if raw_ref_px is not None:
+            ref_px = parse_exact_fraction(raw_ref_px, field_name=f"{ctx}.reference_price")
+            base_px = (
+                ref_px
+                if raw_base_px is None
+                else parse_exact_fraction(raw_base_px, field_name=f"{ctx}.base_price")
+            )
+        elif raw_base_px is not None:
+            base_px = parse_exact_fraction(raw_base_px, field_name=f"{ctx}.base_price")
+            ref_px = base_px
+        else:
+            ref_px = Fraction(0, 1)
+            base_px = Fraction(0, 1)
+
+        raw_tier = entry.get("tier")
+        tier_val = (
+            None
+            if raw_tier is None
+            else parse_strict_int(raw_tier, field_name=f"{ctx}.tier")
+        )
+        raw_region = entry.get("origin_region", "")
+        if not isinstance(raw_region, str):
+            raise ValueError(f"{ctx}.origin_region: 須為字串")
+
         ship_types.append(
             ShipTypeData(
                 ship_type_id=_require_str(entry, "ship_type_id", context=ctx),
                 name_zh_tw=_require_str(entry, "name_zh_tw", context=ctx),
-                tier=parse_strict_int(entry.get("tier"), field_name=f"{ctx}.tier"),
+                tier=tier_val,
                 speed_cells_per_tick=parse_exact_fraction(
                     entry.get("speed_cells_per_tick"),
                     field_name=f"{ctx}.speed_cells_per_tick",
@@ -2045,24 +2248,11 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
                     entry.get("cargo_capacity"),
                     field_name=f"{ctx}.cargo_capacity",
                 ),
-                min_crew=parse_strict_int(
-                    entry.get("min_crew"),
-                    field_name=f"{ctx}.min_crew",
-                ),
-                standard_crew=parse_strict_int(
-                    entry.get("standard_crew"),
-                    field_name=f"{ctx}.standard_crew",
-                ),
-                max_crew=parse_strict_int(
-                    entry.get("max_crew"),
-                    field_name=f"{ctx}.max_crew",
-                ),
-                has_cannons=parse_strict_bool(
-                    entry.get("has_cannons"), field_name=f"{ctx}.has_cannons"
-                ),
-                combat_capable=parse_strict_bool(
-                    entry.get("combat_capable"), field_name=f"{ctx}.combat_capable"
-                ),
+                min_crew=min_crew,
+                standard_crew=standard_crew,
+                max_crew=max_crew,
+                has_cannons=has_cannons,
+                combat_capable=combat_capable,
                 build_materials=mats,
                 status=_require_str(entry, "status", context=ctx),
                 max_hull=parse_exact_fraction(
@@ -2074,13 +2264,48 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
                     field_name=f"{ctx}.base_wear_rate_per_sailing_day",
                 ),
                 rough_sea_wear_factor=parse_exact_fraction(
-                    entry.get("rough_sea_wear_factor"),
+                    entry.get("rough_sea_wear_factor", "1.0"),
                     field_name=f"{ctx}.rough_sea_wear_factor",
                 ),
-                base_price=parse_exact_fraction(
-                    entry.get("base_price"),
-                    field_name=f"{ctx}.base_price",
+                base_price=base_px,
+                ship_role=ship_role,
+                buildable=(
+                    True
+                    if entry.get("buildable") is None
+                    else parse_strict_bool(
+                        entry.get("buildable"), field_name=f"{ctx}.buildable"
+                    )
                 ),
+                capturable=(
+                    False
+                    if entry.get("capturable") is None
+                    else parse_strict_bool(
+                        entry.get("capturable"), field_name=f"{ctx}.capturable"
+                    )
+                ),
+                draft_class=draft_class,
+                cannons=cannons,
+                deterrence_rating=parse_exact_fraction(
+                    entry.get("deterrence_rating", "0"),
+                    field_name=f"{ctx}.deterrence_rating",
+                ),
+                boarding_mult=parse_exact_fraction(
+                    entry.get("boarding_mult", "1.0"),
+                    field_name=f"{ctx}.boarding_mult",
+                ),
+                anti_boarding=(
+                    False
+                    if entry.get("anti_boarding") is None
+                    else parse_strict_bool(
+                        entry.get("anti_boarding"), field_name=f"{ctx}.anti_boarding"
+                    )
+                ),
+                origin_region=raw_region,
+                repair_cost_multiplier=parse_exact_fraction(
+                    entry.get("repair_cost_multiplier", "1.0"),
+                    field_name=f"{ctx}.repair_cost_multiplier",
+                ),
+                reference_price=ref_px,
             )
         )
     return tuple(ship_types)
@@ -2303,6 +2528,73 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 ),
             )
 
+        raw_depth_str = entry.get("harbor_depth", HarborDepth.DEEP.value)
+        if not isinstance(raw_depth_str, str):
+            raise ValueError(f"{ctx}.harbor_depth: 須為字串")
+        try:
+            harbor_depth = HarborDepth(raw_depth_str)
+        except ValueError as exc:
+            raise ValueError(
+                f"{ctx}.harbor_depth: 未知港口水深 {raw_depth_str!r}"
+            ) from exc
+
+        raw_lighterage = entry.get("lighterage")
+        lighterage_data: CityLighterageData | None = None
+        if raw_lighterage is not None:
+            lt_ctx = f"{ctx}.lighterage"
+            if not isinstance(raw_lighterage, Mapping):
+                raise ValueError(f"{lt_ctx}: 須為 JSON 物件")
+            raw_lt_otype = raw_lighterage.get(
+                "owner_account_type", AccountType.LIGHTERAGE.value
+            )
+            if not isinstance(raw_lt_otype, str):
+                raise ValueError(f"{lt_ctx}.owner_account_type: 須為字串")
+            try:
+                lt_otype = AccountType(raw_lt_otype)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{lt_ctx}.owner_account_type: 未知帳戶類型 {raw_lt_otype!r}"
+                ) from exc
+            lt_oentity = str(
+                raw_lighterage.get("owner_entity_id", DEFAULT_LIGHTERAGE_ENTITY_ID)
+            )
+            lighterage_data = CityLighterageData(
+                owner_account_type=lt_otype,
+                owner_entity_id=lt_oentity,
+                lighterage_revenue_share=(
+                    None
+                    if raw_lighterage.get("lighterage_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_lighterage.get("lighterage_revenue_share"),
+                        field_name=f"{lt_ctx}.lighterage_revenue_share",
+                    )
+                ),
+                city_revenue_share=(
+                    None
+                    if raw_lighterage.get("city_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_lighterage.get("city_revenue_share"),
+                        field_name=f"{lt_ctx}.city_revenue_share",
+                    )
+                ),
+                gov_revenue_share=(
+                    None
+                    if raw_lighterage.get("gov_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_lighterage.get("gov_revenue_share"),
+                        field_name=f"{lt_ctx}.gov_revenue_share",
+                    )
+                ),
+                mars_revenue_share=(
+                    None
+                    if raw_lighterage.get("mars_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_lighterage.get("mars_revenue_share"),
+                        field_name=f"{lt_ctx}.mars_revenue_share",
+                    )
+                ),
+            )
+
         cities.append(
             CityData(
                 city_id=_require_str(entry, "city_id", context=ctx),
@@ -2320,6 +2612,8 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 city_trade_tax_share=city_tax_share,
                 initial_cash=city_initial_cash,
                 shipyard=shipyard_data,
+                harbor_depth=harbor_depth,
+                lighterage=lighterage_data,
             )
         )
 
@@ -3019,6 +3313,31 @@ def _validate_rules(
                 f"rules.hull_wear_repair 預設四方分流比例總和須為 1，實際為 {share_sum}"
             )
 
+    hl = rules.harbor_lighterage
+    if hl is not None:
+        if hl.extra_stay_ticks < 0:
+            add_issue("rules.harbor_lighterage.extra_stay_ticks 須 >= 0")
+        if hl.fee_per_deep_cargo_capacity < 0:
+            add_issue("rules.harbor_lighterage.fee_per_deep_cargo_capacity 須 >= 0")
+        for fname, val in (
+            ("default_lighterage_revenue_share", hl.default_lighterage_revenue_share),
+            ("default_city_revenue_share", hl.default_city_revenue_share),
+            ("default_gov_revenue_share", hl.default_gov_revenue_share),
+            ("default_mars_revenue_share", hl.default_mars_revenue_share),
+        ):
+            if val < 0 or val > 1:
+                add_issue(f"rules.harbor_lighterage.{fname} 須介於 [0, 1]")
+        hl_sum = (
+            hl.default_lighterage_revenue_share
+            + hl.default_city_revenue_share
+            + hl.default_gov_revenue_share
+            + hl.default_mars_revenue_share
+        )
+        if hl_sum != Fraction(1, 1):
+            add_issue(
+                f"rules.harbor_lighterage 預設四方分流比例總和須為 1，實際為 {hl_sum}"
+            )
+
 
 def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     """對完整世界資料執行全套靜態防呆檢驗，回傳錯誤訊息清單（空 tuple 表示全數通過）。"""
@@ -3273,17 +3592,25 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 f"之全部必需品與消費品，缺少：{sorted(missing)}"
             )
 
-    # 5. 船型梯隊與材料規則檢驗
+    # 5. 船型定位、吃水、兩段水手與建造材料規則檢驗（全面資料驅動）
     if not bundle.ship_types:
         add("ships.ship_types 不可為空")
     ship_type_ids: set[str] = set()
+    ship_types_by_id: dict[str, ShipTypeData] = {}
     for st in bundle.ship_types:
         if st.ship_type_id in ship_type_ids:
             add(f"ships 重複船型編號：{st.ship_type_id!r}")
         else:
             ship_type_ids.add(st.ship_type_id)
-        if st.tier not in VALID_TIERS:
+            ship_types_by_id[st.ship_type_id] = st
+        if st.tier is not None and st.tier not in VALID_TIERS:
             add(f"ship {st.ship_type_id!r}: tier={st.tier} 非法")
+        raw_role_val: Any = st.ship_role
+        if not isinstance(raw_role_val, ShipRole):
+            add(f"ship {st.ship_type_id!r}: 非法船型角色 {st.ship_role!r}")
+        raw_draft_val: Any = st.draft_class
+        if not isinstance(raw_draft_val, DraftClass):
+            add(f"ship {st.ship_type_id!r}: 非法吃水等級 {st.draft_class!r}")
         if st.speed_cells_per_tick <= 0:
             add(f"ship {st.ship_type_id!r}: speed_cells_per_tick 須 > 0")
         if st.cargo_capacity <= 0:
@@ -3314,19 +3641,39 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             )
         if st.rough_sea_wear_factor < 0:
             add(f"ship {st.ship_type_id!r}: rough_sea_wear_factor 須 >= 0")
-        if st.base_price < 0:
-            add(f"ship {st.ship_type_id!r}: base_price 須 >= 0")
+        if st.repair_cost_multiplier <= 0:
+            add(f"ship {st.ship_type_id!r}: repair_cost_multiplier 須 > 0")
+        if st.deterrence_rating < 0:
+            add(f"ship {st.ship_type_id!r}: deterrence_rating 須 >= 0")
+        if st.boarding_mult <= 0:
+            add(f"ship {st.ship_type_id!r}: boarding_mult 須 > 0")
+        if st.cannons < 0:
+            add(f"ship {st.ship_type_id!r}: cannons 須 >= 0")
+
+        eff_price = st.effective_reference_price
+        if st.reference_price < 0 or st.base_price < 0:
+            add(f"ship {st.ship_type_id!r}: reference_price / base_price 不可為負")
         elif (
-            st.base_price > 0
-            and rules.trader_fleet_expansion is not None
+            st.reference_price > 0
+            and st.base_price > 0
+            and st.reference_price != st.base_price
+        ):
+            add(
+                f"ship {st.ship_type_id!r}: reference_price ({st.reference_price}) "
+                f"與 base_price ({st.base_price}) 不一致"
+            )
+        elif eff_price <= 0:
+            add(f"ship {st.ship_type_id!r}: reference_price 須 > 0")
+        elif (
+            rules.trader_fleet_expansion is not None
             and st.ship_type_id in rules.trader_fleet_expansion.ship_purchase_cost_by_type
         ):
             exp_cost = rules.trader_fleet_expansion.ship_purchase_cost_by_type[
                 st.ship_type_id
             ]
-            if st.base_price != exp_cost:
+            if eff_price != exp_cost:
                 add(
-                    f"ship {st.ship_type_id!r}: base_price ({st.base_price}) "
+                    f"ship {st.ship_type_id!r}: reference_price ({eff_price}) "
                     f"與 fleet_expansion.ship_purchase_cost_by_type ({exp_cost}) 不一致"
                 )
 
@@ -3336,28 +3683,24 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             if amt <= 0:
                 add(f"ship {st.ship_type_id!r}: 造船材料 {mat_gid!r} 數量須 > 0")
 
-        if st.tier == TIER_PRIMARY:
-            if st.has_cannons or st.combat_capable:
-                add(f"一級小船 {st.ship_type_id!r} 不可配置火炮或具備戰鬥能力")
-            for mat_gid in st.build_materials:
-                mat_recipes = recipes_by_good.get(mat_gid, [])
-                if not any(
-                    r.worker_class is ResidentClass.POOR for r in mat_recipes
-                ):
+        if st.ship_role is ShipRole.PIRATE_EXCLUSIVE and st.buildable:
+            add(f"ship {st.ship_type_id!r}: 海盜專屬船型須設 buildable=false")
+        if st.buildable:
+            if not st.build_materials:
+                add(f"可建造船型 {st.ship_type_id!r} 不可缺少 build_materials")
+            if st.cannons > 0:
+                mat_cannon = st.build_materials.get(CANNON_GOOD_ID)
+                if mat_cannon != Fraction(st.cannons, 1):
                     add(
-                        f"一級小船 {st.ship_type_id!r} 材料 {mat_gid!r} "
-                        f"必須全部為貧民一級產出"
+                        f"火炮船型 {st.ship_type_id!r} 造船材料 {CANNON_GOOD_ID!r}={mat_cannon} "
+                        f"須等於 cannons={st.cannons}"
                     )
-        elif st.tier == TIER_SECONDARY:
-            if st.has_cannons or st.combat_capable:
-                add(f"二級中船 {st.ship_type_id!r} 不可配置火炮或具備戰鬥能力")
-            if CANNON_GOOD_ID in st.build_materials:
-                add(f"二級中船 {st.ship_type_id!r} 材料不可包含 {CANNON_GOOD_ID!r}")
-        elif st.tier == TIER_TERTIARY:
-            if not st.has_cannons or not st.combat_capable:
-                add(f"三級大船 {st.ship_type_id!r} 須配置火炮並具備戰鬥能力")
-            if CANNON_GOOD_ID not in st.build_materials:
-                add(f"三級大船 {st.ship_type_id!r} 造船材料須包含 {CANNON_GOOD_ID!r}")
+            elif CANNON_GOOD_ID in st.build_materials:
+                add(
+                    f"無炮船型 {st.ship_type_id!r} (cannons=0) 材料不可包含 {CANNON_GOOD_ID!r}"
+                )
+        if st.ship_role is ShipRole.WARSHIP and st.cannons <= 0 and st.boarding_mult <= 1:
+            add(f"戰艦船型 {st.ship_type_id!r} 須具備 cannons > 0 或 boarding_mult > 1")
 
     # 6. 政權、海圖節點、航道與強連通檢驗
     wm = bundle.world_map
@@ -3475,6 +3818,52 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 ):
                     add(
                         f"city {city.city_id!r}.shipyard: 四方修船分流比例須皆在 [0, 1] 且總和為 1"
+                    )
+
+        raw_depth_val: Any = city.harbor_depth
+        if not isinstance(raw_depth_val, HarborDepth):
+            add(f"city {city.city_id!r}: 非法港口水深 {city.harbor_depth!r}")
+        if city.lighterage is not None:
+            lt = city.lighterage
+            if lt.owner_account_type not in (
+                AccountType.LIGHTERAGE,
+                AccountType.CITY,
+                AccountType.GOV,
+                AccountType.PLAYER,
+                AccountType.MARS_POOL,
+            ):
+                add(
+                    f"city {city.city_id!r}.lighterage: 非法業主帳戶類型 {lt.owner_account_type!r}"
+                )
+            if not lt.owner_entity_id:
+                add(f"city {city.city_id!r}.lighterage: owner_entity_id 不可為空")
+            if rules.harbor_lighterage is not None:
+                hl = rules.harbor_lighterage
+                lt_ls = (
+                    hl.default_lighterage_revenue_share
+                    if lt.lighterage_revenue_share is None
+                    else lt.lighterage_revenue_share
+                )
+                lt_cs = (
+                    hl.default_city_revenue_share
+                    if lt.city_revenue_share is None
+                    else lt.city_revenue_share
+                )
+                lt_gs = (
+                    hl.default_gov_revenue_share
+                    if lt.gov_revenue_share is None
+                    else lt.gov_revenue_share
+                )
+                lt_ms = (
+                    hl.default_mars_revenue_share
+                    if lt.mars_revenue_share is None
+                    else lt.mars_revenue_share
+                )
+                if any(s < 0 or s > 1 for s in (lt_ls, lt_cs, lt_gs, lt_ms)) or (
+                    lt_ls + lt_cs + lt_gs + lt_ms != Fraction(1, 1)
+                ):
+                    add(
+                        f"city {city.city_id!r}.lighterage: 四方駁船分流比例須皆在 [0, 1] 且總和為 1"
                     )
 
         if not city.specialty_goods:
@@ -3620,6 +4009,13 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 ship_ids.add(sh.ship_id)
                 if sh.ship_type_id not in ship_type_ids:
                     add(f"ship {sh.ship_id!r}: 未知船型 {sh.ship_type_id!r}")
+                else:
+                    sh_spec = ship_types_by_id[sh.ship_type_id]
+                    if not sh_spec.buildable or sh_spec.ship_role not in AI_MERCHANT_SHIP_ROLES:
+                        add(
+                            f"ship {sh.ship_id!r}: 散商初始船隊僅允許配置可建造商船／武裝商船，"
+                            f"不可配置 {sh.ship_type_id!r} (role={sh_spec.ship_role.value}, buildable={sh_spec.buildable})"
+                        )
 
     return tuple(issues)
 
@@ -3640,6 +4036,7 @@ def build_world_from_data(
     city_expansion_enabled_override: bool | None = None,
     broker_intel_enabled_override: bool | None = None,
     hull_wear_repair_enabled_override: bool | None = None,
+    harbor_lighterage_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -3662,6 +4059,13 @@ def build_world_from_data(
             enabled_override=hull_wear_repair_enabled_override,
         )
         if rules.hull_wear_repair is not None
+        else None
+    )
+    lighterage_cfg: HarborLighterageConfig | None = (
+        rules.harbor_lighterage.to_harbor_lighterage_config(
+            enabled_override=harbor_lighterage_enabled_override,
+        )
+        if rules.harbor_lighterage is not None
         else None
     )
     construction_rules = rules.city_expansion.to_construction_rules_config()
@@ -3724,6 +4128,7 @@ def build_world_from_data(
             max_workers=std_max_w,
             full_output_qty=bp_full_out,
             full_input_demands=bp_full_inputs,
+            recipe_id=recipe.recipe_id,
         )
     price_model = FiveBandPriceModel(price_profiles)
 
@@ -3781,6 +4186,23 @@ def build_world_from_data(
                 )
                 ledger.register_account(custom_dy, Money.zero(rules.money_scale))
                 dockyard_accounts[city.shipyard.owner_entity_id] = custom_dy
+
+    lighterage_accounts: dict[str, AccountId] = {}
+    if lighterage_cfg is not None:
+        default_lt = AccountId(AccountType.LIGHTERAGE, DEFAULT_LIGHTERAGE_ENTITY_ID)
+        ledger.register_account(default_lt, Money.zero(rules.money_scale))
+        lighterage_accounts[DEFAULT_LIGHTERAGE_ENTITY_ID] = default_lt
+        for city in bundle.world_map.cities:
+            if (
+                city.lighterage is not None
+                and city.lighterage.owner_account_type is AccountType.LIGHTERAGE
+                and city.lighterage.owner_entity_id not in lighterage_accounts
+            ):
+                custom_lt = AccountId(
+                    AccountType.LIGHTERAGE, city.lighterage.owner_entity_id
+                )
+                ledger.register_account(custom_lt, Money.zero(rules.money_scale))
+                lighterage_accounts[city.lighterage.owner_entity_id] = custom_lt
 
     # 4. 共用滿意度、人口流動與消費資料轉型
     sat_cfg = SatisfactionConfig(
@@ -3928,6 +4350,7 @@ def build_world_from_data(
                     output_good_id=recipe.output_good_id,
                     full_output_qty=full_out,
                     full_input_demands=full_inputs,
+                    recipe_id=recipe.recipe_id,
                 )
             )
 
@@ -4246,6 +4669,82 @@ def build_world_from_data(
             money_scale=rules.money_scale,
         )
 
+    harbor_lighterage_mgr: HarborLighterageManager | None = None
+    if lighterage_cfg is not None:
+        ports_by_id: dict[str, PortHarborSpec] = {}
+        for city in bundle.world_map.cities:
+            lt_ov = city.lighterage
+            if lt_ov is None:
+                lt_owner_acct = lighterage_accounts[DEFAULT_LIGHTERAGE_ENTITY_ID]
+                lt_share = lighterage_cfg.default_lighterage_revenue_share
+                lt_c_share = lighterage_cfg.default_city_revenue_share
+                lt_g_share = lighterage_cfg.default_gov_revenue_share
+                lt_m_share = lighterage_cfg.default_mars_revenue_share
+            else:
+                if lt_ov.owner_account_type is AccountType.LIGHTERAGE:
+                    lt_owner_acct = lighterage_accounts[lt_ov.owner_entity_id]
+                elif lt_ov.owner_account_type is AccountType.CITY:
+                    lt_owner_acct = city_accounts.get(
+                        lt_ov.owner_entity_id,
+                        AccountId(AccountType.CITY, lt_ov.owner_entity_id),
+                    )
+                elif lt_ov.owner_account_type is AccountType.GOV:
+                    lt_owner_acct = gov_accounts.get(
+                        lt_ov.owner_entity_id,
+                        AccountId(AccountType.GOV, lt_ov.owner_entity_id),
+                    )
+                elif lt_ov.owner_account_type is AccountType.MARS_POOL:
+                    lt_owner_acct = MARS_POOL_ACCOUNT
+                else:
+                    lt_owner_acct = AccountId(
+                        lt_ov.owner_account_type, lt_ov.owner_entity_id
+                    )
+                    if lt_owner_acct not in ledger.list_accounts():
+                        ledger.register_account(
+                            lt_owner_acct, Money.zero(rules.money_scale)
+                        )
+                lt_share = (
+                    lighterage_cfg.default_lighterage_revenue_share
+                    if lt_ov.lighterage_revenue_share is None
+                    else lt_ov.lighterage_revenue_share
+                )
+                lt_c_share = (
+                    lighterage_cfg.default_city_revenue_share
+                    if lt_ov.city_revenue_share is None
+                    else lt_ov.city_revenue_share
+                )
+                lt_g_share = (
+                    lighterage_cfg.default_gov_revenue_share
+                    if lt_ov.gov_revenue_share is None
+                    else lt_ov.gov_revenue_share
+                )
+                lt_m_share = (
+                    lighterage_cfg.default_mars_revenue_share
+                    if lt_ov.mars_revenue_share is None
+                    else lt_ov.mars_revenue_share
+                )
+            ports_by_id[city.city_id] = PortHarborSpec(
+                port_id=city.city_id,
+                harbor_depth=city.harbor_depth,
+                owner_account=lt_owner_acct,
+                city_account=city_accounts[city.city_id],
+                gov_account=gov_accounts[city.gov_id],
+                lighterage_share=lt_share,
+                city_share=lt_c_share,
+                gov_share=lt_g_share,
+                mars_share=lt_m_share,
+            )
+        harbor_lighterage_mgr = HarborLighterageManager(
+            config=lighterage_cfg,
+            ports=ports_by_id,
+            money_scale=rules.money_scale,
+        )
+
+    accounting_engine = AccountingEngine(
+        money_scale=rules.money_scale,
+        qty_scale=rules.qty_scale,
+    )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -4256,6 +4755,8 @@ def build_world_from_data(
         city_expansion_handler=city_expansion_engine,
         intel_sync_hook=broker_intel_net,
         hull_repair_manager=hull_repair_mgr,
+        harbor_lighterage_manager=harbor_lighterage_mgr,
+        accounting_engine=accounting_engine,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -4283,4 +4784,8 @@ def build_world_from_data(
         dockyard_accounts=dockyard_accounts,
         hull_repair_config=hull_cfg,
         hull_repair_manager=hull_repair_mgr,
+        lighterage_accounts=lighterage_accounts,
+        harbor_lighterage_config=lighterage_cfg,
+        harbor_lighterage_manager=harbor_lighterage_mgr,
+        accounting_engine=accounting_engine,
     )

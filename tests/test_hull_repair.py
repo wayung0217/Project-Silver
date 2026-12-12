@@ -152,10 +152,11 @@ def _load_custom_4type_bundle() -> WorldDataBundle:
     base = load_world_data(DATA_DIR)
     by_tier: dict[int, ShipTypeData] = {}
     for st in base.ship_types:
-        by_tier.setdefault(st.tier, st)
-    t1 = by_tier[1]
-    t2 = by_tier[2]
-    t3 = by_tier[3]
+        if st.tier is not None:
+            by_tier.setdefault(st.tier, st)
+    t1 = by_tier.get(1, base.ship_types[0])
+    t2 = by_tier.get(2, base.ship_types[0])
+    t3 = by_tier.get(3, base.ship_types[0])
 
     custom_types: tuple[ShipTypeData, ...] = (
         dataclasses.replace(
@@ -166,6 +167,7 @@ def _load_custom_4type_bundle() -> WorldDataBundle:
             base_wear_rate_per_sailing_day=Fraction(7, 1000),
             rough_sea_wear_factor=Fraction(1, 1),
             base_price=Fraction(3500, 1),
+            reference_price=Fraction(3500, 1),
         ),
         dataclasses.replace(
             t2,
@@ -175,6 +177,7 @@ def _load_custom_4type_bundle() -> WorldDataBundle:
             base_wear_rate_per_sailing_day=Fraction(8, 1000),
             rough_sea_wear_factor=Fraction(1, 1),
             base_price=Fraction(12000, 1),
+            reference_price=Fraction(12000, 1),
         ),
         dataclasses.replace(
             t3,
@@ -184,6 +187,7 @@ def _load_custom_4type_bundle() -> WorldDataBundle:
             base_wear_rate_per_sailing_day=Fraction(10, 1000),
             rough_sea_wear_factor=Fraction(3, 2),
             base_price=Fraction(25000, 1),
+            reference_price=Fraction(25000, 1),
         ),
         dataclasses.replace(
             t2,
@@ -193,10 +197,14 @@ def _load_custom_4type_bundle() -> WorldDataBundle:
             base_wear_rate_per_sailing_day=Fraction(5, 1000),
             rough_sea_wear_factor=Fraction(4, 5),
             base_price=Fraction(18000, 1),
+            reference_price=Fraction(18000, 1),
         ),
     )
     tier_to_custom = {1: "fuchuan", 2: "shachuan", 3: "guangchuan"}
-    orig_tier_by_id = {st.ship_type_id: st.tier for st in base.ship_types}
+    orig_tier_by_id: dict[str, int] = {
+        st.ship_type_id: (st.tier if st.tier is not None else 2)
+        for st in base.ship_types
+    }
 
     new_traders: list[TraderInitData] = []
     ship_counter = 0

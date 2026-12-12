@@ -15,13 +15,14 @@ from silver_sim.fixed_point import Money
 
 
 class AccountType(str, Enum):
-    """帳戶類型（對應 economy_v12.md §4.1）。"""
+    """帳戶類型（對應 economy_v13.md §4.1）。"""
 
     CITY = "city"
     GOV = "gov"
     PLAYER = "player"
     TRADER = "trader"
     DOCKYARD = "dockyard"
+    LIGHTERAGE = "lighterage"
     MARS_POOL = "mars_pool"
 
 
@@ -41,7 +42,7 @@ MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
 
 
 class MoneyFlowCategory(str, Enum):
-    """economy_v12.md §4.2 定義的金錢流分類。"""
+    """economy_v13.md §4.2 定義的金錢流分類。"""
 
     RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
@@ -52,6 +53,7 @@ class MoneyFlowCategory(str, Enum):
     CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／玩家） -> 火星池
     SHIP_PURCHASE = "ship_purchase"  # 購船／船隊擴編費：船隊業主錢包（玩家／散商） -> 火星池
     SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（L4B 預設 100% 歸 DOCKYARD）
+    HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（L4B.2 預設 100% 歸 LIGHTERAGE）
 
 
 class ExpenseNature(str, Enum):
@@ -154,6 +156,17 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY,
                 AccountType.GOV,
                 AccountType.PLAYER,
+                AccountType.MARS_POOL,
+            }
+        ),
+    ),
+    MoneyFlowCategory.HARBOR_LIGHTERAGE: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {
+                AccountType.LIGHTERAGE,
+                AccountType.CITY,
+                AccountType.GOV,
                 AccountType.MARS_POOL,
             }
         ),

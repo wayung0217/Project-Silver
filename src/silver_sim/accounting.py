@@ -1,0 +1,1272 @@
+"""獨立 O(1) 會計損益與財務對帳模組（L4B.2，唯讀觀察與分層統計，零副作用）。
+
+規格依據：
+- docs/design/economy_v13.md §4.4, §4.8, §7.7, §11.I
+- 核心設計原則：
+  1. 僅採 O(1) 整數累計計數桶，嚴禁儲存或複製逐筆交易明細列表（CPU 目標 < 0.2%、記憶體 < 2 MB）。
+  2. 所有非火星錢包採嚴格現金會計＋純商品／原物料不含稅／不含工坊工資存貨帳面切分，確保
+     `現金淨變動 == 營業純利 - 對帳存貨淨變動 - 資本支出（CapEx） + 業外淨收支`（誤差恆為 0）。
+  3. 船隊利潤中心支援 split_fleet / merge_fleets 歸檔至業主 retired_fleets 桶並歸零重算，
+     而原地動態擴編（add_ship_to_fleet）絕不歸零既有船隊損益。
+  4. 工坊群組（owner_id × city_id × recipe_id）管理損益採當日鎖定市價計算內部產值與內部用料成本，
+     僅作管理分析，不反向污染城市公庫外部現金總帳與對帳恆等式。
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import Enum
+from fractions import Fraction
+from statistics import median
+from typing import TYPE_CHECKING, Any
+
+from silver_sim.fixed_point import Money
+from silver_sim.ledger import AccountId, AccountType
+from silver_sim.warehouse import WarehouseOwnerType
+
+if TYPE_CHECKING:
+    from silver_sim.settlement import SettlementReport
+    from silver_sim.world import CrewWagePaymentRecord, MultiCityWorld
+
+
+@dataclass
+class PnLBucket:
+    """單一實體錢包、船隊或已結清歷史歸檔桶之 O(1) 整數損益累計器（單位均為 raw 最小貨幣單位）。"""
+
+    # 營業收入 (Revenue)
+    sales_revenue_raw: int = 0
+    repair_income_raw: int = 0
+    lighterage_income_raw: int = 0
+    rent_income_raw: int = 0
+    city_tax_income_raw: int = 0
+    gov_tax_income_raw: int = 0
+
+    # 營業成本 (COGS，不含貿易稅與工坊工資)
+    cogs_raw: int = 0
+
+    # 營業費用 (OpEx，純現金制)
+    trade_tax_raw: int = 0
+    crew_wages_raw: int = 0
+    ship_repair_raw: int = 0
+    lighterage_fee_raw: int = 0
+    workshop_wages_raw: int = 0
+    land_rent_raw: int = 0
+
+    # 資本支出 (CapEx，列於純利下方，不計入毛利率／純利率)
+    capex_ship_purchase_raw: int = 0
+    capex_construction_cash_raw: int = 0
+    capex_construction_materials_raw: int = 0
+
+    # 業外淨收支 (Non-Operating Net)
+    non_operating_net_raw: int = 0
+
+    @property
+    def total_revenue_raw(self) -> int:
+        return (
+            self.sales_revenue_raw
+            + self.repair_income_raw
+            + self.lighterage_income_raw
+            + self.rent_income_raw
+            + self.city_tax_income_raw
+            + self.gov_tax_income_raw
+        )
+
+    @property
+    def gross_profit_raw(self) -> int:
+        return self.total_revenue_raw - self.cogs_raw
+
+    @property
+    def total_opex_raw(self) -> int:
+        return (
+            self.trade_tax_raw
+            + self.crew_wages_raw
+            + self.ship_repair_raw
+            + self.lighterage_fee_raw
+            + self.workshop_wages_raw
+            + self.land_rent_raw
+        )
+
+    @property
+    def operating_net_profit_raw(self) -> int:
+        return self.gross_profit_raw - self.total_opex_raw
+
+    @property
+    def total_capex_raw(self) -> int:
+        return (
+            self.capex_ship_purchase_raw
+            + self.capex_construction_cash_raw
+            + self.capex_construction_materials_raw
+        )
+
+    def gross_margin_ratio(self) -> Fraction | None:
+        rev = self.total_revenue_raw
+        if rev <= 0:
+            return None
+        return Fraction(self.gross_profit_raw, rev)
+
+    def operating_net_margin_ratio(self) -> Fraction | None:
+        rev = self.total_revenue_raw
+        if rev <= 0:
+            return None
+        return Fraction(self.operating_net_profit_raw, rev)
+
+    def add_from(self, other: PnLBucket) -> None:
+        self.sales_revenue_raw += other.sales_revenue_raw
+        self.repair_income_raw += other.repair_income_raw
+        self.lighterage_income_raw += other.lighterage_income_raw
+        self.rent_income_raw += other.rent_income_raw
+        self.city_tax_income_raw += other.city_tax_income_raw
+        self.gov_tax_income_raw += other.gov_tax_income_raw
+        self.cogs_raw += other.cogs_raw
+        self.trade_tax_raw += other.trade_tax_raw
+        self.crew_wages_raw += other.crew_wages_raw
+        self.ship_repair_raw += other.ship_repair_raw
+        self.lighterage_fee_raw += other.lighterage_fee_raw
+        self.workshop_wages_raw += other.workshop_wages_raw
+        self.land_rent_raw += other.land_rent_raw
+        self.capex_ship_purchase_raw += other.capex_ship_purchase_raw
+        self.capex_construction_cash_raw += other.capex_construction_cash_raw
+        self.capex_construction_materials_raw += other.capex_construction_materials_raw
+        self.non_operating_net_raw += other.non_operating_net_raw
+
+    def copy(self) -> PnLBucket:
+        return PnLBucket(
+            sales_revenue_raw=self.sales_revenue_raw,
+            repair_income_raw=self.repair_income_raw,
+            lighterage_income_raw=self.lighterage_income_raw,
+            rent_income_raw=self.rent_income_raw,
+            city_tax_income_raw=self.city_tax_income_raw,
+            gov_tax_income_raw=self.gov_tax_income_raw,
+            cogs_raw=self.cogs_raw,
+            trade_tax_raw=self.trade_tax_raw,
+            crew_wages_raw=self.crew_wages_raw,
+            ship_repair_raw=self.ship_repair_raw,
+            lighterage_fee_raw=self.lighterage_fee_raw,
+            workshop_wages_raw=self.workshop_wages_raw,
+            land_rent_raw=self.land_rent_raw,
+            capex_ship_purchase_raw=self.capex_ship_purchase_raw,
+            capex_construction_cash_raw=self.capex_construction_cash_raw,
+            capex_construction_materials_raw=self.capex_construction_materials_raw,
+            non_operating_net_raw=self.non_operating_net_raw,
+        )
+
+    def reset(self) -> None:
+        self.sales_revenue_raw = 0
+        self.repair_income_raw = 0
+        self.lighterage_income_raw = 0
+        self.rent_income_raw = 0
+        self.city_tax_income_raw = 0
+        self.gov_tax_income_raw = 0
+        self.cogs_raw = 0
+        self.trade_tax_raw = 0
+        self.crew_wages_raw = 0
+        self.ship_repair_raw = 0
+        self.lighterage_fee_raw = 0
+        self.workshop_wages_raw = 0
+        self.land_rent_raw = 0
+        self.capex_ship_purchase_raw = 0
+        self.capex_construction_cash_raw = 0
+        self.capex_construction_materials_raw = 0
+        self.non_operating_net_raw = 0
+
+    def to_dict(self, money_scale: int) -> dict[str, Any]:
+        gm = self.gross_margin_ratio()
+        nm = self.operating_net_margin_ratio()
+        return {
+            "total_revenue_raw": self.total_revenue_raw,
+            "total_revenue": float(Fraction(self.total_revenue_raw, money_scale)),
+            "sales_revenue_raw": self.sales_revenue_raw,
+            "repair_income_raw": self.repair_income_raw,
+            "lighterage_income_raw": self.lighterage_income_raw,
+            "rent_income_raw": self.rent_income_raw,
+            "city_tax_income_raw": self.city_tax_income_raw,
+            "gov_tax_income_raw": self.gov_tax_income_raw,
+            "cogs_raw": self.cogs_raw,
+            "cogs": float(Fraction(self.cogs_raw, money_scale)),
+            "gross_profit_raw": self.gross_profit_raw,
+            "gross_profit": float(Fraction(self.gross_profit_raw, money_scale)),
+            "gross_margin_pct": float(gm * 100) if gm is not None else None,
+            "total_opex_raw": self.total_opex_raw,
+            "total_opex": float(Fraction(self.total_opex_raw, money_scale)),
+            "trade_tax_raw": self.trade_tax_raw,
+            "trade_tax": float(Fraction(self.trade_tax_raw, money_scale)),
+            "crew_wages_raw": self.crew_wages_raw,
+            "crew_wages": float(Fraction(self.crew_wages_raw, money_scale)),
+            "ship_repair_raw": self.ship_repair_raw,
+            "ship_repair": float(Fraction(self.ship_repair_raw, money_scale)),
+            "lighterage_fee_raw": self.lighterage_fee_raw,
+            "lighterage_fee": float(Fraction(self.lighterage_fee_raw, money_scale)),
+            "workshop_wages_raw": self.workshop_wages_raw,
+            "workshop_wages": float(Fraction(self.workshop_wages_raw, money_scale)),
+            "land_rent_raw": self.land_rent_raw,
+            "operating_net_profit_raw": self.operating_net_profit_raw,
+            "operating_net_profit": float(
+                Fraction(self.operating_net_profit_raw, money_scale)
+            ),
+            "operating_net_margin_pct": float(nm * 100) if nm is not None else None,
+            "total_capex_raw": self.total_capex_raw,
+            "total_capex": float(Fraction(self.total_capex_raw, money_scale)),
+            "capex_ship_purchase_raw": self.capex_ship_purchase_raw,
+            "capex_ship_purchase": float(
+                Fraction(self.capex_ship_purchase_raw, money_scale)
+            ),
+            "capex_construction_cash_raw": self.capex_construction_cash_raw,
+            "capex_construction_materials_raw": self.capex_construction_materials_raw,
+            "non_operating_net_raw": self.non_operating_net_raw,
+        }
+
+
+@dataclass
+class WorkshopGroupPnLBucket:
+    """工坊群組（owner_id × city_id × recipe_id）O(1) 內部轉移價管理損益桶。"""
+
+    owner_account: AccountId
+    city_id: str
+    recipe_id: str
+    output_good_id: str
+    internal_output_value_raw: int = 0
+    internal_input_cost_raw: int = 0
+    wages_paid_raw: int = 0
+    land_rent_raw: int = 0
+    mothball_maintenance_raw: int = 0
+    output_qty_raw: int = 0
+    workshop_days: int = 0
+    producing_days: int = 0
+    locked_worker_days: int = 0
+    max_worker_days: int = 0
+
+    @property
+    def gross_profit_raw(self) -> int:
+        return self.internal_output_value_raw - self.internal_input_cost_raw
+
+    @property
+    def net_profit_raw(self) -> int:
+        return (
+            self.gross_profit_raw
+            - self.wages_paid_raw
+            - self.land_rent_raw
+            - self.mothball_maintenance_raw
+        )
+
+    def gross_margin_ratio(self) -> Fraction | None:
+        if self.internal_output_value_raw <= 0:
+            return None
+        return Fraction(self.gross_profit_raw, self.internal_output_value_raw)
+
+    def net_margin_ratio(self) -> Fraction | None:
+        if self.internal_output_value_raw <= 0:
+            return None
+        return Fraction(self.net_profit_raw, self.internal_output_value_raw)
+
+    def to_dict(self, money_scale: int, qty_scale: int) -> dict[str, Any]:
+        gm = self.gross_margin_ratio()
+        nm = self.net_margin_ratio()
+        return {
+            "owner": f"{self.owner_account.account_type.value}:{self.owner_account.entity_id}",
+            "city_id": self.city_id,
+            "recipe_id": self.recipe_id,
+            "output_good_id": self.output_good_id,
+            "internal_output_value_raw": self.internal_output_value_raw,
+            "internal_output_value": float(
+                Fraction(self.internal_output_value_raw, money_scale)
+            ),
+            "internal_input_cost_raw": self.internal_input_cost_raw,
+            "internal_input_cost": float(
+                Fraction(self.internal_input_cost_raw, money_scale)
+            ),
+            "gross_profit_raw": self.gross_profit_raw,
+            "gross_profit": float(Fraction(self.gross_profit_raw, money_scale)),
+            "wages_paid_raw": self.wages_paid_raw,
+            "wages_paid": float(Fraction(self.wages_paid_raw, money_scale)),
+            "net_profit_raw": self.net_profit_raw,
+            "net_profit": float(Fraction(self.net_profit_raw, money_scale)),
+            "gross_margin_pct": float(gm * 100) if gm is not None else None,
+            "net_margin_pct": float(nm * 100) if nm is not None else None,
+            "output_qty": float(Fraction(self.output_qty_raw, qty_scale)),
+            "workshop_days": self.workshop_days,
+            "producing_days": self.producing_days,
+            "locked_worker_days": self.locked_worker_days,
+            "max_worker_days": self.max_worker_days,
+        }
+
+
+@dataclass(frozen=True)
+class AccountCashReconciliationRecord:
+    """單一非火星帳戶之現金 vs 損益／對帳存貨／資本支出／業外資金對帳明細。"""
+
+    account: AccountId
+    cash_delta_raw: int
+    inventory_delta_raw: int
+    operating_net_profit_raw: int
+    capex_raw: int
+    non_operating_net_raw: int
+    expected_cash_delta_raw: int
+    diff_raw: int
+
+
+@dataclass(frozen=True)
+class AccountingCashReconciliationReport:
+    """全圖所有非火星錢包對帳驗算報告（max_abs_diff_raw 必須恆為 0）。"""
+
+    records: tuple[AccountCashReconciliationRecord, ...]
+    max_abs_diff_raw: int
+
+
+@dataclass(frozen=True)
+class FleetToOwnerReconciliationRecord:
+    """單一商人／玩家之現役船隊＋已結清桶＋非船隊項 vs 商會總帳對帳明細。"""
+
+    owner_account: AccountId
+    revenue_diff_raw: int
+    cogs_diff_raw: int
+    opex_diff_raw: int
+    net_profit_diff_raw: int
+    capex_diff_raw: int
+    max_abs_diff_raw: int
+
+
+@dataclass(frozen=True)
+class FleetToOwnerReconciliationReport:
+    """全圖商人／玩家船隊利潤中心對商會總帳對帳驗算報告（max_abs_diff_raw 必須恆為 0）。"""
+
+    records: tuple[FleetToOwnerReconciliationRecord, ...]
+    max_abs_diff_raw: int
+
+
+def _quantile_summary(values: list[float]) -> dict[str, float | None]:
+    if not values:
+        return {"median": None, "min": None, "max": None}
+    return {
+        "median": float(median(values)),
+        "min": float(min(values)),
+        "max": float(max(values)),
+    }
+
+
+def _inventory_value_by_account(world: MultiCityWorld) -> dict[AccountId, int]:
+    totals: dict[AccountId, int] = {}
+    city_accounts = {
+        cid: world.get_city(cid).city_account for cid in world.list_city_ids()
+    }
+    for wh in world.all_warehouses():
+        wid = wh.warehouse_id
+        if wid.owner_type is WarehouseOwnerType.CITY:
+            acct = city_accounts[wid.city_id]
+        else:
+            acct = AccountId(AccountType.PLAYER, wid.owner_id)
+        totals[acct] = (
+            totals.get(acct, 0) + wh.total_accounting_inventory_value_raw()
+        )
+    for fl in world.fleet_registry.list_fleets():
+        acct = fl.owner_account
+        totals[acct] = (
+            totals.get(acct, 0) + fl.cargo_hold.total_ex_tax_inventory_value_raw()
+        )
+    return totals
+
+
+class AccountingEngine:
+    """獨立 O(1) 會計損益與財務對帳引擎（零副作用、無逐筆明細）。"""
+
+    def __init__(self, *, money_scale: int, qty_scale: int) -> None:
+        if money_scale < 1:
+            raise ValueError(f"money_scale must be >= 1, got {money_scale}")
+        if qty_scale < 1:
+            raise ValueError(f"qty_scale must be >= 1, got {qty_scale}")
+        self._money_scale = money_scale
+        self._qty_scale = qty_scale
+        self._phase_timings: dict[str, float] | None = None
+        self._account_buckets: dict[AccountId, PnLBucket] = {}
+        self._fleet_buckets: dict[str, PnLBucket] = {}
+        self._fleet_owners: dict[str, AccountId] = {}
+        self._retired_fleet_buckets: dict[AccountId, PnLBucket] = {}
+        self._owner_non_fleet_buckets: dict[AccountId, PnLBucket] = {}
+        self._workshop_group_buckets: dict[
+            tuple[AccountId, str, str], WorkshopGroupPnLBucket
+        ] = {}
+        self._initial_inventory_raw: dict[AccountId, int] = {}
+
+    @property
+    def money_scale(self) -> int:
+        return self._money_scale
+
+    @property
+    def qty_scale(self) -> int:
+        return self._qty_scale
+
+    def set_phase_timings(self, timings: dict[str, float] | None) -> None:
+        """掛載或停用效能分階段計時器（僅觀測耗時，不影響任何會計數值）。"""
+        self._phase_timings = timings
+
+    def _acct_bucket(self, account_id: AccountId) -> PnLBucket:
+        b = self._account_buckets.get(account_id)
+        if b is None:
+            b = PnLBucket()
+            self._account_buckets[account_id] = b
+        return b
+
+    def _fleet_or_non_fleet_bucket(
+        self, owner_account: AccountId, fleet_id: str | None
+    ) -> PnLBucket | None:
+        if fleet_id is not None:
+            fb = self._fleet_buckets.get(fleet_id)
+            if fb is None:
+                fb = PnLBucket()
+                self._fleet_buckets[fleet_id] = fb
+            self._fleet_owners[fleet_id] = owner_account
+            return fb
+        if owner_account.account_type in (AccountType.TRADER, AccountType.PLAYER):
+            nf = self._owner_non_fleet_buckets.get(owner_account)
+            if nf is None:
+                nf = PnLBucket()
+                self._owner_non_fleet_buckets[owner_account] = nf
+            return nf
+        return None
+
+    def capture_initial_baselines(self, world: MultiCityWorld) -> None:
+        """鎖定開局當下各帳戶冷啟動存貨與船隊業主歸屬，作為現金流對帳基準。"""
+        self._initial_inventory_raw = _inventory_value_by_account(world)
+        for acct in world.ledger.list_accounts():
+            if acct.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(acct)
+        for fl in world.fleet_registry.list_fleets():
+            self._fleet_owners[fl.fleet_id] = fl.owner_account
+            if fl.fleet_id not in self._fleet_buckets:
+                self._fleet_buckets[fl.fleet_id] = PnLBucket()
+
+    def add_initial_inventory_baseline(
+        self, owner_account: AccountId, raw_value: int
+    ) -> None:
+        """補登運行期新掛載之已帶初始存貨玩家倉庫基準（避免誤判存貨淨變動）。"""
+        if raw_value != 0 and owner_account.account_type is not AccountType.MARS_POOL:
+            self._initial_inventory_raw[owner_account] = (
+                self._initial_inventory_raw.get(owner_account, 0) + raw_value
+            )
+
+    def account_bucket_of(self, account_id: AccountId) -> PnLBucket:
+        b = self._account_buckets.get(account_id)
+        return b.copy() if b is not None else PnLBucket()
+
+    def fleet_bucket_of(self, fleet_id: str) -> PnLBucket:
+        b = self._fleet_buckets.get(fleet_id)
+        return b.copy() if b is not None else PnLBucket()
+
+    def retired_fleet_bucket_of(self, owner_account: AccountId) -> PnLBucket:
+        b = self._retired_fleet_buckets.get(owner_account)
+        return b.copy() if b is not None else PnLBucket()
+
+    def owner_non_fleet_bucket_of(self, owner_account: AccountId) -> PnLBucket:
+        b = self._owner_non_fleet_buckets.get(owner_account)
+        return b.copy() if b is not None else PnLBucket()
+
+    def workshop_group_buckets(
+        self,
+    ) -> dict[tuple[AccountId, str, str], WorkshopGroupPnLBucket]:
+        return dict(self._workshop_group_buckets)
+
+    def record_market_buy(
+        self,
+        *,
+        city_account: AccountId,
+        gov_account: AccountId,
+        buyer_account: AccountId,
+        fleet_id: str | None,
+        trade_amount_raw: int,
+        city_tax_raw: int,
+        gov_tax_raw: int,
+        city_cogs_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        c_b = self._acct_bucket(city_account)
+        c_b.sales_revenue_raw += trade_amount_raw
+        c_b.cogs_raw += city_cogs_raw
+        c_b.city_tax_income_raw += city_tax_raw
+
+        if gov_tax_raw > 0 and gov_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(gov_account).gov_tax_income_raw += gov_tax_raw
+
+        total_tax = city_tax_raw + gov_tax_raw
+        if buyer_account.account_type is not AccountType.MARS_POOL:
+            b_b = self._acct_bucket(buyer_account)
+            b_b.trade_tax_raw += total_tax
+            fb = self._fleet_or_non_fleet_bucket(buyer_account, fleet_id)
+            if fb is not None:
+                fb.trade_tax_raw += total_tax
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_market_sell(
+        self,
+        *,
+        city_account: AccountId,
+        gov_account: AccountId,
+        seller_account: AccountId,
+        fleet_id: str | None,
+        trade_amount_raw: int,
+        city_tax_raw: int,
+        gov_tax_raw: int,
+        seller_cogs_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        total_tax = city_tax_raw + gov_tax_raw
+        if seller_account.account_type is not AccountType.MARS_POOL:
+            s_b = self._acct_bucket(seller_account)
+            s_b.sales_revenue_raw += trade_amount_raw
+            s_b.cogs_raw += seller_cogs_raw
+            s_b.trade_tax_raw += total_tax
+            fb = self._fleet_or_non_fleet_bucket(seller_account, fleet_id)
+            if fb is not None:
+                fb.sales_revenue_raw += trade_amount_raw
+                fb.cogs_raw += seller_cogs_raw
+                fb.trade_tax_raw += total_tax
+
+        if city_tax_raw > 0:
+            self._acct_bucket(city_account).city_tax_income_raw += city_tax_raw
+        if gov_tax_raw > 0 and gov_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(gov_account).gov_tax_income_raw += gov_tax_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_buy_order_delivery(
+        self,
+        *,
+        order_purpose_is_construction: bool,
+        buyer_account: AccountId,
+        seller_account: AccountId,
+        fleet_id: str | None,
+        city_account: AccountId,
+        gov_account: AccountId,
+        gross_amount_raw: int,
+        city_tax_raw: int,
+        gov_tax_raw: int,
+        seller_cogs_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        total_tax = city_tax_raw + gov_tax_raw
+        if seller_account.account_type is not AccountType.MARS_POOL:
+            s_b = self._acct_bucket(seller_account)
+            s_b.sales_revenue_raw += gross_amount_raw
+            s_b.cogs_raw += seller_cogs_raw
+            s_b.trade_tax_raw += total_tax
+            fb = self._fleet_or_non_fleet_bucket(seller_account, fleet_id)
+            if fb is not None:
+                fb.sales_revenue_raw += gross_amount_raw
+                fb.cogs_raw += seller_cogs_raw
+                fb.trade_tax_raw += total_tax
+
+        if (
+            order_purpose_is_construction
+            and gross_amount_raw > 0
+            and buyer_account.account_type is not AccountType.MARS_POOL
+        ):
+            self._acct_bucket(buyer_account).capex_construction_materials_raw += (
+                gross_amount_raw
+            )
+            nf = self._fleet_or_non_fleet_bucket(buyer_account, None)
+            if nf is not None:
+                nf.capex_construction_materials_raw += gross_amount_raw
+
+        if city_tax_raw > 0:
+            self._acct_bucket(city_account).city_tax_income_raw += city_tax_raw
+        if gov_tax_raw > 0 and gov_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(gov_account).gov_tax_income_raw += gov_tax_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_ship_repair(
+        self,
+        *,
+        payer_account: AccountId,
+        fleet_id: str,
+        net_paid_raw: int,
+        revenue_transfers: Iterable[tuple[AccountId, Money]],
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        if net_paid_raw > 0 and payer_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(payer_account).ship_repair_raw += net_paid_raw
+            fb = self._fleet_or_non_fleet_bucket(payer_account, fleet_id)
+            if fb is not None:
+                fb.ship_repair_raw += net_paid_raw
+
+        for recipient, amount in revenue_transfers:
+            if amount.raw <= 0 or recipient.account_type is AccountType.MARS_POOL:
+                continue
+            self._acct_bucket(recipient).repair_income_raw += amount.raw
+            nf = self._fleet_or_non_fleet_bucket(recipient, None)
+            if nf is not None:
+                nf.repair_income_raw += amount.raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_harbor_lighterage(
+        self,
+        *,
+        payer_account: AccountId,
+        fleet_id: str,
+        net_paid_raw: int,
+        revenue_transfers: Iterable[tuple[AccountId, Money]],
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        if net_paid_raw > 0 and payer_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(payer_account).lighterage_fee_raw += net_paid_raw
+            fb = self._fleet_or_non_fleet_bucket(payer_account, fleet_id)
+            if fb is not None:
+                fb.lighterage_fee_raw += net_paid_raw
+
+        for recipient, amount in revenue_transfers:
+            if amount.raw <= 0 or recipient.account_type is AccountType.MARS_POOL:
+                continue
+            self._acct_bucket(recipient).lighterage_income_raw += amount.raw
+            nf = self._fleet_or_non_fleet_bucket(recipient, None)
+            if nf is not None:
+                nf.lighterage_income_raw += amount.raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_ship_purchase(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_id: str,
+        cost_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        if cost_raw > 0 and owner_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(owner_account).capex_ship_purchase_raw += cost_raw
+            fb = self._fleet_or_non_fleet_bucket(owner_account, fleet_id)
+            if fb is not None:
+                fb.capex_ship_purchase_raw += cost_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_construction_cash(
+        self,
+        *,
+        owner_account: AccountId,
+        cash_cost_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        if cash_cost_raw > 0 and owner_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(owner_account).capex_construction_cash_raw += cash_cost_raw
+            nf = self._fleet_or_non_fleet_bucket(owner_account, None)
+            if nf is not None:
+                nf.capex_construction_cash_raw += cash_cost_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_construction_material_pull(
+        self,
+        *,
+        owner_account: AccountId,
+        material_cost_raw: int,
+    ) -> None:
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        if (
+            material_cost_raw > 0
+            and owner_account.account_type is not AccountType.MARS_POOL
+        ):
+            self._acct_bucket(owner_account).capex_construction_materials_raw += (
+                material_cost_raw
+            )
+            nf = self._fleet_or_non_fleet_bucket(owner_account, None)
+            if nf is not None:
+                nf.capex_construction_materials_raw += material_cost_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def retire_fleets_for_reorg(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_ids: tuple[str, ...],
+    ) -> None:
+        """拆／併隊重編時將參與舊隊之累計損益凍結滾入業主 retired_fleets 歸檔桶並歸零重算。
+
+        注意：原地動態擴編（add_ship_to_fleet）絕對不可呼叫此方法，以完整保留長期損益追蹤。
+        """
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        retired = self._retired_fleet_buckets.get(owner_account)
+        if retired is None:
+            retired = PnLBucket()
+            self._retired_fleet_buckets[owner_account] = retired
+
+        for fid in fleet_ids:
+            fb = self._fleet_buckets.pop(fid, None)
+            self._fleet_owners.pop(fid, None)
+            if fb is not None:
+                retired.add_from(fb)
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_city_daily_settlement(
+        self,
+        *,
+        city_id: str,
+        city_account: AccountId,
+        settlement: SettlementReport,
+        locked_market_prices: Mapping[str, Fraction],
+    ) -> None:
+        """彙總單城每日結算（居民銷貨營收/COGS、租金、工坊實付工資現金 OpEx 與選項 6.2 B 群組管理損益）。"""
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        # 1. 居民消費現金營收與不含稅／工資會計 COGS
+        res_rev_raw = 0
+        res_cogs_raw = 0
+        for rec in settlement.resident_records:
+            res_rev_raw += rec.payment.raw
+            res_cogs_raw += rec.accounting_cogs_raw
+        c_b = self._acct_bucket(city_account)
+        c_b.sales_revenue_raw += res_rev_raw
+        c_b.cogs_raw += res_cogs_raw
+
+        # 2. 住宅租金收入
+        for rent_acct, rent_money in settlement.rent_payments:
+            if rent_money.raw > 0 and rent_acct.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(rent_acct).rent_income_raw += rent_money.raw
+                nf = self._fleet_or_non_fleet_bucket(rent_acct, None)
+                if nf is not None:
+                    nf.rent_income_raw += rent_money.raw
+
+        # 3. 工坊實付現金工資 (OpEx.workshop_wages) ＋ 依 (owner, recipe) 預聚合作 6.2 B 內部轉移價評價
+        ws_records = settlement.workshop_records
+        if ws_records:
+            wages_by_owner: dict[AccountId, int] = {}
+            grp_totals: dict[tuple[AccountId, str], list[Any]] = {}
+            grp_inputs: dict[tuple[AccountId, str], dict[str, int]] = {}
+
+            for ws_rec in ws_records:
+                ws_owner = (
+                    city_account
+                    if ws_rec.owner_account is None
+                    else ws_rec.owner_account
+                )
+                w_paid = ws_rec.wages_paid.raw
+                if w_paid > 0:
+                    wages_by_owner[ws_owner] = wages_by_owner.get(ws_owner, 0) + w_paid
+
+                key = (ws_owner, ws_rec.recipe_id or ws_rec.output_good_id)
+                out_raw = ws_rec.output_quantity.raw
+                is_prod = 1 if out_raw > 0 else 0
+                acc = grp_totals.get(key)
+                if acc is None:
+                    grp_totals[key] = [
+                        ws_rec.output_good_id,
+                        out_raw,
+                        w_paid,
+                        1,
+                        is_prod,
+                        ws_rec.locked_workers,
+                        ws_rec.max_workers,
+                    ]
+                    in_map: dict[str, int] = {}
+                    grp_inputs[key] = in_map
+                else:
+                    acc[1] += out_raw
+                    acc[2] += w_paid
+                    acc[3] += 1
+                    acc[4] += is_prod
+                    acc[5] += ws_rec.locked_workers
+                    acc[6] += ws_rec.max_workers
+                    in_map = grp_inputs[key]
+                for inp_gid, inp_qty in ws_rec.inputs_consumed:
+                    if inp_qty.raw > 0:
+                        in_map[inp_gid] = in_map.get(inp_gid, 0) + inp_qty.raw
+
+            for ws_owner, w_raw in wages_by_owner.items():
+                if ws_owner.account_type is not AccountType.MARS_POOL:
+                    self._acct_bucket(ws_owner).workshop_wages_raw += w_raw
+                    nf = self._fleet_or_non_fleet_bucket(ws_owner, None)
+                    if nf is not None:
+                        nf.workshop_wages_raw += w_raw
+
+            # 將本城市價換算為整數比率 (num * money_scale, den * qty_scale)，避免在迴圈內配置 Fraction
+            m_scale = self._money_scale
+            q_scale = self._qty_scale
+            price_ratios = {
+                gid: (px.numerator * m_scale, px.denominator * q_scale)
+                for gid, px in locked_market_prices.items()
+            }
+
+            for (ws_owner, recipe_id), acc in grp_totals.items():
+                out_good_id: str = acc[0]
+                out_qty_raw: int = acc[1]
+                w_paid_sum: int = acc[2]
+                ws_days: int = acc[3]
+                prod_days: int = acc[4]
+                l_workers: int = acc[5]
+                m_workers: int = acc[6]
+
+                out_val_raw = 0
+                if out_qty_raw > 0 and out_good_id in price_ratios:
+                    p_num, p_den = price_ratios[out_good_id]
+                    out_val_raw = (out_qty_raw * p_num) // p_den
+
+                in_val_raw = 0
+                for inp_gid, inp_qty_raw in grp_inputs[(ws_owner, recipe_id)].items():
+                    if inp_gid in price_ratios:
+                        p_num, p_den = price_ratios[inp_gid]
+                        in_val_raw += (inp_qty_raw * p_num) // p_den
+
+                gb_key = (ws_owner, city_id, recipe_id)
+                gb = self._workshop_group_buckets.get(gb_key)
+                if gb is None:
+                    gb = WorkshopGroupPnLBucket(
+                        owner_account=ws_owner,
+                        city_id=city_id,
+                        recipe_id=recipe_id,
+                        output_good_id=out_good_id,
+                    )
+                    self._workshop_group_buckets[gb_key] = gb
+                gb.internal_output_value_raw += out_val_raw
+                gb.internal_input_cost_raw += in_val_raw
+                gb.wages_paid_raw += w_paid_sum
+                gb.output_qty_raw += out_qty_raw
+                gb.workshop_days += ws_days
+                gb.producing_days += prod_days
+                gb.locked_worker_days += l_workers
+                gb.max_worker_days += m_workers
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def record_crew_wages(
+        self, crew_payments: tuple[CrewWagePaymentRecord, ...]
+    ) -> None:
+        """日終彙總船員日薪至業主與各船隊利潤中心。"""
+        timings = self._phase_timings
+        t0 = time.perf_counter() if timings is not None else 0.0
+
+        for rec in crew_payments:
+            amt_raw = rec.amount.raw
+            if amt_raw <= 0:
+                continue
+            owner = rec.owner_account
+            if owner.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(owner).crew_wages_raw += amt_raw
+                fb = self._fleet_or_non_fleet_bucket(owner, rec.fleet_id)
+                if fb is not None:
+                    fb.crew_wages_raw += amt_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] = timings.get(
+                "accounting_pnl_aggregation", 0.0
+            ) + (time.perf_counter() - t0)
+
+    def verify_cash_reconciliation(
+        self, world: MultiCityWorld
+    ) -> AccountingCashReconciliationReport:
+        """驗算所有非火星帳戶 `現金淨變動 == 營業純利 - 對帳存貨淨變動 - CapEx + 業外淨收支`。"""
+        cur_inv_by_acct = _inventory_value_by_account(world)
+        records: list[AccountCashReconciliationRecord] = []
+        max_abs_diff = 0
+
+        for acct in world.ledger.list_accounts():
+            if acct.account_type is AccountType.MARS_POOL:
+                continue
+            b = self._account_buckets.get(acct)
+            if b is None:
+                b = PnLBucket()
+            cash_delta_raw = (
+                world.ledger.balance_of(acct).raw
+                - world.ledger.initial_balance_of(acct).raw
+            )
+            inv_delta_raw = cur_inv_by_acct.get(acct, 0) - self._initial_inventory_raw.get(
+                acct, 0
+            )
+            op_net_raw = b.operating_net_profit_raw
+            capex_raw = b.total_capex_raw
+            non_op_raw = b.non_operating_net_raw
+            expected_cash_delta_raw = op_net_raw - inv_delta_raw - capex_raw + non_op_raw
+            diff_raw = cash_delta_raw - expected_cash_delta_raw
+            abs_diff = abs(diff_raw)
+            if abs_diff > max_abs_diff:
+                max_abs_diff = abs_diff
+            records.append(
+                AccountCashReconciliationRecord(
+                    account=acct,
+                    cash_delta_raw=cash_delta_raw,
+                    inventory_delta_raw=inv_delta_raw,
+                    operating_net_profit_raw=op_net_raw,
+                    capex_raw=capex_raw,
+                    non_operating_net_raw=non_op_raw,
+                    expected_cash_delta_raw=expected_cash_delta_raw,
+                    diff_raw=diff_raw,
+                )
+            )
+
+        return AccountingCashReconciliationReport(
+            records=tuple(records),
+            max_abs_diff_raw=max_abs_diff,
+        )
+
+    def verify_fleet_to_owner_reconciliation(
+        self, world: MultiCityWorld
+    ) -> FleetToOwnerReconciliationReport:
+        """驗算所有 TRADER／PLAYER 業主之現役船隊＋已結清桶＋非船隊桶與大錢包總帳 0 誤差對齊。"""
+        active_by_owner: dict[AccountId, PnLBucket] = {}
+        for fl in world.fleet_registry.list_fleets():
+            fb = self._fleet_buckets.get(fl.fleet_id)
+            if fb is None:
+                continue
+            agg = active_by_owner.get(fl.owner_account)
+            if agg is None:
+                agg = PnLBucket()
+                active_by_owner[fl.owner_account] = agg
+            agg.add_from(fb)
+
+        owners: set[AccountId] = set()
+        for acct in world.ledger.list_accounts():
+            if acct.account_type in (AccountType.TRADER, AccountType.PLAYER):
+                owners.add(acct)
+        owners.update(active_by_owner.keys())
+        owners.update(self._retired_fleet_buckets.keys())
+        owners.update(self._owner_non_fleet_buckets.keys())
+
+        records: list[FleetToOwnerReconciliationRecord] = []
+        max_abs_diff = 0
+        for owner in sorted(owners):
+            owner_total = self._account_buckets.get(owner, PnLBucket())
+            recon = PnLBucket()
+            if owner in active_by_owner:
+                recon.add_from(active_by_owner[owner])
+            if owner in self._retired_fleet_buckets:
+                recon.add_from(self._retired_fleet_buckets[owner])
+            if owner in self._owner_non_fleet_buckets:
+                recon.add_from(self._owner_non_fleet_buckets[owner])
+
+            rev_diff = owner_total.total_revenue_raw - recon.total_revenue_raw
+            cogs_diff = owner_total.cogs_raw - recon.cogs_raw
+            opex_diff = owner_total.total_opex_raw - recon.total_opex_raw
+            net_diff = (
+                owner_total.operating_net_profit_raw - recon.operating_net_profit_raw
+            )
+            capex_diff = owner_total.total_capex_raw - recon.total_capex_raw
+            rec_max = max(
+                abs(rev_diff),
+                abs(cogs_diff),
+                abs(opex_diff),
+                abs(net_diff),
+                abs(capex_diff),
+            )
+            if rec_max > max_abs_diff:
+                max_abs_diff = rec_max
+            records.append(
+                FleetToOwnerReconciliationRecord(
+                    owner_account=owner,
+                    revenue_diff_raw=rev_diff,
+                    cogs_diff_raw=cogs_diff,
+                    opex_diff_raw=opex_diff,
+                    net_profit_diff_raw=net_diff,
+                    capex_diff_raw=capex_diff,
+                    max_abs_diff_raw=rec_max,
+                )
+            )
+
+        return FleetToOwnerReconciliationReport(
+            records=tuple(records),
+            max_abs_diff_raw=max_abs_diff,
+        )
+
+    def export_summary_dict(
+        self,
+        world: MultiCityWorld,
+        *,
+        trader_archetypes: Mapping[str, Enum | str] | None = None,
+    ) -> dict[str, Any]:
+        """匯出結構化會計損益與對帳摘要（供診斷腳本、長跑里程碑與 acceptance_scorecard 使用）。"""
+        m_scale = self._money_scale
+        q_scale = self._qty_scale
+        cash_recon = self.verify_cash_reconciliation(world)
+        fleet_recon = self.verify_fleet_to_owner_reconciliation(world)
+
+        # 1. 22 商（總計＋按三大流派）會計損益
+        traders_total = PnLBucket()
+        by_archetype: dict[str, PnLBucket] = {}
+        trader_accounts = [
+            acct
+            for acct in world.ledger.list_accounts()
+            if acct.account_type is AccountType.TRADER
+        ]
+        for acct in trader_accounts:
+            b = self._account_buckets.get(acct, PnLBucket())
+            traders_total.add_from(b)
+            arch_val = "unknown"
+            if trader_archetypes is not None and acct.entity_id in trader_archetypes:
+                raw_arch = trader_archetypes[acct.entity_id]
+                arch_val = (
+                    raw_arch.value if isinstance(raw_arch, Enum) else str(raw_arch)
+                )
+            arch_b = by_archetype.get(arch_val)
+            if arch_b is None:
+                arch_b = PnLBucket()
+                by_archetype[arch_val] = arch_b
+            arch_b.add_from(b)
+
+        # 2. 城市公庫、GOV、船塢、駁船與玩家帳戶彙總
+        city_total = PnLBucket()
+        gov_total = PnLBucket()
+        dockyard_total = PnLBucket()
+        lighterage_total = PnLBucket()
+        player_total = PnLBucket()
+        city_count = 0
+        player_count = 0
+        for acct in world.ledger.list_accounts():
+            if acct.account_type is AccountType.MARS_POOL:
+                continue
+            b = self._account_buckets.get(acct, PnLBucket())
+            if acct.account_type is AccountType.CITY:
+                city_total.add_from(b)
+                city_count += 1
+            elif acct.account_type is AccountType.GOV:
+                gov_total.add_from(b)
+            elif acct.account_type is AccountType.DOCKYARD:
+                dockyard_total.add_from(b)
+            elif acct.account_type is AccountType.LIGHTERAGE:
+                lighterage_total.add_from(b)
+            elif acct.account_type is AccountType.PLAYER:
+                player_total.add_from(b)
+                player_count += 1
+
+        # 3. 現役船隊利潤中心績效分佈
+        active_trader_fleets = [
+            fl
+            for fl in world.fleet_registry.list_fleets()
+            if fl.owner_account.account_type is AccountType.TRADER
+        ]
+        fleet_gm_pcts: list[float] = []
+        fleet_nm_pcts: list[float] = []
+        positive_net_fleets = 0
+        for fl in active_trader_fleets:
+            fb = self._fleet_buckets.get(fl.fleet_id, PnLBucket())
+            if fb.operating_net_profit_raw > 0:
+                positive_net_fleets += 1
+            gm_r = fb.gross_margin_ratio()
+            nm_r = fb.operating_net_margin_ratio()
+            if gm_r is not None:
+                fleet_gm_pcts.append(float(gm_r * 100))
+            if nm_r is not None:
+                fleet_nm_pcts.append(float(nm_r * 100))
+        active_fleet_count = len(active_trader_fleets)
+
+        # 4. 工坊產業群組（owner × city × recipe）管理損益＋前/後 5 名＋20 配方彙總
+        ws_out_raw = 0
+        ws_in_raw = 0
+        ws_wages_raw = 0
+        positive_ws_groups = 0
+        operating_groups: list[WorkshopGroupPnLBucket] = []
+        margin_groups: list[tuple[Fraction, WorkshopGroupPnLBucket]] = []
+        by_recipe: dict[str, dict[str, Any]] = {}
+
+        for gb in sorted(
+            self._workshop_group_buckets.values(),
+            key=lambda item: (
+                item.owner_account,
+                item.city_id,
+                item.recipe_id,
+            ),
+        ):
+            ws_out_raw += gb.internal_output_value_raw
+            ws_in_raw += gb.internal_input_cost_raw
+            ws_wages_raw += gb.wages_paid_raw
+            if gb.workshop_days > 0:
+                operating_groups.append(gb)
+            if gb.net_profit_raw > 0:
+                positive_ws_groups += 1
+            nm_r = gb.net_margin_ratio()
+            if nm_r is not None:
+                margin_groups.append((nm_r, gb))
+
+            rec_agg = by_recipe.get(gb.recipe_id)
+            if rec_agg is None:
+                rec_agg = {
+                    "recipe_id": gb.recipe_id,
+                    "output_good_id": gb.output_good_id,
+                    "group_count": 0,
+                    "positive_net_groups": 0,
+                    "internal_output_value_raw": 0,
+                    "internal_input_cost_raw": 0,
+                    "wages_paid_raw": 0,
+                    "output_qty_raw": 0,
+                }
+                by_recipe[gb.recipe_id] = rec_agg
+            rec_agg["group_count"] += 1
+            if gb.net_profit_raw > 0:
+                rec_agg["positive_net_groups"] += 1
+            rec_agg["internal_output_value_raw"] += gb.internal_output_value_raw
+            rec_agg["internal_input_cost_raw"] += gb.internal_input_cost_raw
+            rec_agg["wages_paid_raw"] += gb.wages_paid_raw
+            rec_agg["output_qty_raw"] += gb.output_qty_raw
+
+        ws_gross_raw = ws_out_raw - ws_in_raw
+        ws_net_raw = ws_gross_raw - ws_wages_raw
+        ws_group_count = len(self._workshop_group_buckets)
+
+        sorted_desc = sorted(
+            margin_groups,
+            key=lambda item: (
+                -item[0],
+                -item[1].net_profit_raw,
+                item[1].city_id,
+                item[1].recipe_id,
+            ),
+        )
+        sorted_asc = sorted(
+            margin_groups,
+            key=lambda item: (
+                item[0],
+                item[1].net_profit_raw,
+                item[1].city_id,
+                item[1].recipe_id,
+            ),
+        )
+        top_5_groups = [
+            gb.to_dict(m_scale, q_scale) for _, gb in sorted_desc[:5]
+        ]
+        bottom_5_groups = [
+            gb.to_dict(m_scale, q_scale) for _, gb in sorted_asc[:5]
+        ]
+
+        recipe_summary_list: list[dict[str, Any]] = []
+        for r_id in sorted(by_recipe.keys()):
+            r_item = by_recipe[r_id]
+            r_out = r_item["internal_output_value_raw"]
+            r_in = r_item["internal_input_cost_raw"]
+            r_wages = r_item["wages_paid_raw"]
+            r_gross = r_out - r_in
+            r_net = r_gross - r_wages
+            recipe_summary_list.append(
+                {
+                    "recipe_id": r_id,
+                    "output_good_id": r_item["output_good_id"],
+                    "group_count": r_item["group_count"],
+                    "positive_net_groups": r_item["positive_net_groups"],
+                    "internal_output_value": float(Fraction(r_out, m_scale)),
+                    "internal_input_cost": float(Fraction(r_in, m_scale)),
+                    "gross_profit": float(Fraction(r_gross, m_scale)),
+                    "wages_paid": float(Fraction(r_wages, m_scale)),
+                    "net_profit": float(Fraction(r_net, m_scale)),
+                    "gross_margin_pct": (
+                        float(Fraction(r_gross, r_out) * 100) if r_out > 0 else None
+                    ),
+                    "net_margin_pct": (
+                        float(Fraction(r_net, r_out) * 100) if r_out > 0 else None
+                    ),
+                    "output_qty": float(Fraction(r_item["output_qty_raw"], q_scale)),
+                }
+            )
+
+        return {
+            "accounting_cash_reconcile_max_diff_raw": cash_recon.max_abs_diff_raw,
+            "fleet_to_trader_pnl_max_diff_raw": fleet_recon.max_abs_diff_raw,
+            "traders_total": traders_total.to_dict(m_scale),
+            "traders_by_archetype": {
+                arch: by_archetype[arch].to_dict(m_scale)
+                for arch in sorted(by_archetype.keys())
+            },
+            "cities_total": {
+                "city_count": city_count,
+                **city_total.to_dict(m_scale),
+            },
+            "gov_total": gov_total.to_dict(m_scale),
+            "dockyard_total": dockyard_total.to_dict(m_scale),
+            "lighterage_total": lighterage_total.to_dict(m_scale),
+            "player_total": (
+                {"player_count": player_count, **player_total.to_dict(m_scale)}
+                if player_count > 0
+                else None
+            ),
+            "fleet_profit_centers": {
+                "active_fleet_count": active_fleet_count,
+                "positive_net_profit_count": positive_net_fleets,
+                "positive_net_profit_pct": (
+                    float(Fraction(positive_net_fleets, active_fleet_count) * 100)
+                    if active_fleet_count > 0
+                    else None
+                ),
+                "gross_margin_pct": _quantile_summary(fleet_gm_pcts),
+                "net_margin_pct": _quantile_summary(fleet_nm_pcts),
+            },
+            "workshop_groups": {
+                "group_count": ws_group_count,
+                "active_group_count": len(operating_groups),
+                "positive_net_profit_count": positive_ws_groups,
+                "positive_net_profit_pct": (
+                    float(Fraction(positive_ws_groups, ws_group_count) * 100)
+                    if ws_group_count > 0
+                    else None
+                ),
+                "internal_output_value_raw": ws_out_raw,
+                "internal_output_value": float(Fraction(ws_out_raw, m_scale)),
+                "internal_input_cost_raw": ws_in_raw,
+                "internal_input_cost": float(Fraction(ws_in_raw, m_scale)),
+                "gross_profit_raw": ws_gross_raw,
+                "gross_profit": float(Fraction(ws_gross_raw, m_scale)),
+                "wages_paid_raw": ws_wages_raw,
+                "wages_paid": float(Fraction(ws_wages_raw, m_scale)),
+                "net_profit_raw": ws_net_raw,
+                "net_profit": float(Fraction(ws_net_raw, m_scale)),
+                "gross_margin_pct": (
+                    float(Fraction(ws_gross_raw, ws_out_raw) * 100)
+                    if ws_out_raw > 0
+                    else None
+                ),
+                "net_margin_pct": (
+                    float(Fraction(ws_net_raw, ws_out_raw) * 100)
+                    if ws_out_raw > 0
+                    else None
+                ),
+                "top_5_by_net_margin": top_5_groups,
+                "bottom_5_by_net_margin": bottom_5_groups,
+                "by_recipe": recipe_summary_list,
+            },
+        }

@@ -282,6 +282,7 @@ class WorkshopRecipeBlueprint:
     max_workers: int
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
+    recipe_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.output_good_id:
@@ -294,6 +295,8 @@ class WorkshopRecipeBlueprint:
             raise ValueError("max_workers must be >= 1")
         if self.full_output_qty.raw <= 0:
             raise ValueError("full_output_qty must be > 0")
+        if self.recipe_id is None:
+            object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
 @dataclass(frozen=True)
@@ -1572,6 +1575,7 @@ class CityExpansionEngine:
                 total_build_days=self._config.workshop_build_days,
                 cash_cost=cash_cost,
                 round_index=day_index,
+                recipe_id=bp.recipe_id,
             )
             committed_vac_by_class[cls] += bp.max_workers
             stats.workshop_started_total += 1

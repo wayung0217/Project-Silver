@@ -43,6 +43,8 @@ ARCHETYPE_LABELS: tuple[tuple[str, str], ...] = (
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
     "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
+    "tick_harbor_lighterage": "每小時：靠港淺水港駁船轉運結算",
+    "accounting_pnl_aggregation": "會計引擎：O(1) 損益與毛利／純利歸集",
     "tick_broker_intel_sync": "每小時：牙行靠港／出航雙向同步情報簿",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
@@ -105,6 +107,8 @@ class AcceptanceScorecard:
     runtime_tracked_seconds: float | None = None
     runtime_interval_columns: tuple[str, ...] = ()
     runtime_phase_rows: tuple[dict[str, Any], ...] = ()
+    ship_type_ecology_rows: tuple[dict[str, Any], ...] = ()
+    accounting_summary: dict[str, Any] | None = None
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -260,10 +264,64 @@ def _hull_num(
     return _get_num(_hull_tel(base, diag), key)
 
 
+def _lighterage_tel(
+    base: dict[str, Any] | None, diag: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    sub = _funded_subrun(base)
+    if sub is not None:
+        hl = _as_dict(sub.get("harbor_lighterage_telemetry"))
+        if hl:
+            return hl
+    if diag is not None:
+        hl = _as_dict(diag.get("harbor_lighterage_telemetry"))
+        if hl:
+            return hl
+    return None
+
+
+def _lighterage_num(
+    base: dict[str, Any] | None,
+    diag: dict[str, Any] | None,
+    key: str,
+) -> float | int | None:
+    return _get_num(_lighterage_tel(base, diag), key)
+
+
+def _accounting_sum(
+    base: dict[str, Any] | None, diag: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    sub = _funded_subrun(base)
+    if sub is not None:
+        acc = _as_dict(sub.get("accounting_summary"))
+        if acc:
+            return acc
+    if diag is not None:
+        acc = _as_dict(diag.get("accounting_summary"))
+        if acc:
+            return acc
+    return None
+
+
+def _ship_ecology_rows(
+    base: dict[str, Any] | None, diag: dict[str, Any] | None
+) -> tuple[dict[str, Any], ...]:
+    sub = _funded_subrun(base)
+    if sub is not None:
+        eco = _as_list(sub.get("ship_type_ecology"))
+        if eco:
+            return tuple(eco)
+    if diag is not None:
+        eco = _as_list(diag.get("ship_type_ecology"))
+        if eco:
+            return tuple(eco)
+    return ()
+
+
 def _phase_ms_per_day(
     base: dict[str, Any] | None,
     diag: dict[str, Any] | None,
     *phase_keys: str,
+    digits: int = ROUND_TWO_DIGITS,
 ) -> float | None:
     src = _phase_Source(base, diag)
     if src is None:
@@ -278,7 +336,7 @@ def _phase_ms_per_day(
         v = ms_map.get(pk, 0.0)
         if isinstance(v, (int, float)):
             total += float(v)
-    return round(total, ROUND_TWO_DIGITS)
+    return round(total, digits)
 
 
 def _trader_net_profit_total(
@@ -351,6 +409,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         ("trader_health", "四、22 商實盤健康與流派生態平衡"),
         ("performance", "五、效能與算力預算"),
         ("hull_repair", "六、船體損耗與船塢維修（L4B）"),
+        ("lighterage", "七、吃水與淺港駁船轉運（L4B.2）"),
     )
 
     specs: tuple[MetricSpec, ...] = (
@@ -471,6 +530,68 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
                 _hull_num(b, None, "illegal_damaged_or_repairing_departure_count"),
                 _get_num(d, "illegal_damaged_or_repairing_departure_count"),
                 _hull_num(None, d, "illegal_damaged_or_repairing_departure_count"),
+            ),
+        ),
+        MetricSpec(
+            "accounting_cash_reconcile_max_diff_raw",
+            "conservation",
+            "會計總帳現金調節最大誤差",
+            "raw",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _funded_subrun(b), "accounting_cash_reconcile_max_diff_raw"
+                ),
+                _get_num(
+                    _accounting_sum(b, None),
+                    "accounting_cash_reconcile_max_diff_raw",
+                ),
+                _get_num(d, "accounting_cash_reconcile_max_diff_raw"),
+                _get_num(
+                    _accounting_sum(None, d),
+                    "accounting_cash_reconcile_max_diff_raw",
+                ),
+            ),
+        ),
+        MetricSpec(
+            "fleet_to_trader_pnl_max_diff_raw",
+            "conservation",
+            "船隊利潤中心對商會總帳誤差",
+            "raw",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(_funded_subrun(b), "fleet_to_trader_pnl_max_diff_raw"),
+                _get_num(
+                    _accounting_sum(b, None), "fleet_to_trader_pnl_max_diff_raw"
+                ),
+                _get_num(d, "fleet_to_trader_pnl_max_diff_raw"),
+                _get_num(
+                    _accounting_sum(None, d), "fleet_to_trader_pnl_max_diff_raw"
+                ),
+            ),
+        ),
+        MetricSpec(
+            "lighterage_fee_reconcile_diff_raw",
+            "conservation",
+            "駁船費 vs 獨立駁船專戶對帳誤差",
+            "raw",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(_funded_subrun(b), "lighterage_fee_reconcile_diff_raw"),
+                _lighterage_num(b, None, "lighterage_fee_reconcile_diff_raw"),
+                _get_num(d, "lighterage_fee_reconcile_diff_raw"),
+                _lighterage_num(None, d, "lighterage_fee_reconcile_diff_raw"),
+            ),
+        ),
+        MetricSpec(
+            "non_trade_ship_ai_purchase_count",
+            "conservation",
+            "AI 誤購非商船／戰船次數",
+            "次",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(_funded_subrun(b), "non_trade_ship_ai_purchase_count"),
+                _get_num(d, "non_trade_ship_ai_purchase_count"),
             ),
         ),
         # 2. 人口與民生穩糧
@@ -767,6 +888,42 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             2,
             lambda b, d: _phase_share_pct(b, d, "tick_hull_wear_and_repair"),
         ),
+        MetricSpec(
+            "tick_harbor_lighterage_ms_per_day",
+            "performance",
+            "L4B.2 淺港駁船轉運日均耗時 (tick_harbor_lighterage)",
+            "ms/天",
+            3,
+            lambda b, d: _phase_ms_per_day(
+                b, d, "tick_harbor_lighterage", digits=ROUND_THREE_DIGITS
+            ),
+        ),
+        MetricSpec(
+            "tick_harbor_lighterage_pct",
+            "performance",
+            "L4B.2 淺港駁船轉運佔總耗時比例",
+            "%",
+            2,
+            lambda b, d: _phase_share_pct(b, d, "tick_harbor_lighterage"),
+        ),
+        MetricSpec(
+            "accounting_pnl_aggregation_ms_per_day",
+            "performance",
+            "L4B.2 獨立會計損益歸集日均耗時 (accounting_pnl_aggregation)",
+            "ms/天",
+            3,
+            lambda b, d: _phase_ms_per_day(
+                b, d, "accounting_pnl_aggregation", digits=ROUND_THREE_DIGITS
+            ),
+        ),
+        MetricSpec(
+            "accounting_pnl_aggregation_pct",
+            "performance",
+            "L4B.2 獨立會計損益歸集佔總耗時比例",
+            "%",
+            2,
+            lambda b, d: _phase_share_pct(b, d, "accounting_pnl_aggregation"),
+        ),
         # 6. 船體損耗與船塢維修（L4B）
         MetricSpec(
             "dockyard_wallet_balance_whole",
@@ -880,6 +1037,39 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             2,
             lambda b, d: _hull_num(b, d, "extra_repair_ship_days_pct"),
         ),
+        # 7. 吃水與淺港駁船轉運（L4B.2）
+        MetricSpec(
+            "lighterage_wallet_balance_whole",
+            "lighterage",
+            "獨立駁船專戶期末累計吸金總額",
+            "元",
+            1,
+            lambda b, d: _lighterage_num(b, d, "lighterage_wallet_balance_whole"),
+        ),
+        MetricSpec(
+            "lighterage_events",
+            "lighterage",
+            "深吃水船靠泊淺水港觸發駁船次數",
+            "次",
+            0,
+            lambda b, d: _lighterage_num(b, d, "lighterage_events"),
+        ),
+        MetricSpec(
+            "extra_lighterage_ship_days",
+            "lighterage",
+            "駁船額外停泊損失總船日",
+            "船日",
+            1,
+            lambda b, d: _lighterage_num(b, d, "extra_lighterage_ship_days"),
+        ),
+        MetricSpec(
+            "extra_lighterage_ship_days_pct",
+            "lighterage",
+            "駁船額外停泊佔總可用船日比例",
+            "%",
+            2,
+            lambda b, d: _lighterage_num(b, d, "extra_lighterage_ship_days_pct"),
+        ),
     )
     return (groups, specs)
 
@@ -925,6 +1115,11 @@ def _extract_archetype_rows(
                     if c_info is not None
                     else None
                 ),
+                "harbor_lighterage_spend_whole": (
+                    c_info.get("harbor_lighterage_spend_whole")
+                    if c_info is not None
+                    else None
+                ),
                 "total_net_profit_whole": (
                     c_info.get("total_net_profit_whole")
                     if c_info is not None
@@ -953,6 +1148,11 @@ def _extract_archetype_rows(
                 ),
                 "compare_ship_repair_spend_whole": (
                     p_info.get("ship_repair_spend_whole")
+                    if p_info is not None
+                    else None
+                ),
+                "compare_harbor_lighterage_spend_whole": (
+                    p_info.get("harbor_lighterage_spend_whole")
                     if p_info is not None
                     else None
                 ),
@@ -1108,7 +1308,24 @@ def _synthesize_baseline_from_lh(
         "illegal_damaged_or_repairing_departure_count": rl.get(
             "illegal_damaged_or_repairing_departure_count"
         ),
+        "accounting_cash_reconcile_max_diff_raw": rl.get(
+            "accounting_cash_reconcile_max_diff_raw"
+        ),
+        "fleet_to_trader_pnl_max_diff_raw": rl.get(
+            "fleet_to_trader_pnl_max_diff_raw"
+        ),
+        "lighterage_fee_reconcile_diff_raw": rl.get(
+            "lighterage_fee_reconcile_diff_raw"
+        ),
+        "non_trade_ship_ai_purchase_count": rl.get(
+            "non_trade_ship_ai_purchase_count"
+        ),
         "hull_repair_telemetry": _as_dict(m.get("hull_repair_telemetry")) or {},
+        "harbor_lighterage_telemetry": (
+            _as_dict(m.get("harbor_lighterage_telemetry")) or {}
+        ),
+        "ship_type_ecology": _as_list(m.get("ship_type_ecology")),
+        "accounting_summary": _as_dict(m.get("accounting_summary")) or {},
         "city_reports": city_reports,
         "same_good_clustering_3plus_pct": _first_non_none(
             _get_num(herding, "same_good_clustering_3plus_pct"),
@@ -1223,6 +1440,9 @@ def _extract_timeline(
         ("dockyard_wallet_balance_whole", "獨立船塢錢包累計吸金", "元", 1),
         ("extra_repair_ship_days_pct", "額外停塢佔總船日", "%", 2),
         ("emergency_credit_repair_events", "紅線掛帳急救次數", "次", 0),
+        ("traders_gross_margin_pct", "22 商整體毛利率", "%", 1),
+        ("traders_operating_net_margin_pct", "22 商整體營業純利率", "%", 1),
+        ("lighterage_wallet_balance_whole", "獨立駁船錢包累計吸金", "元", 1),
     )
 
     col_maps: list[dict[str, float | int | None]] = []
@@ -1240,6 +1460,9 @@ def _extract_timeline(
         init_snap = _as_dict(long_horizon_json.get("initial_snapshot"))
         has_l4b_lh = any(
             bool(_as_dict(ms.get("hull_repair_telemetry"))) for ms in milestones
+        )
+        has_l4b2_hl_lh = any(
+            bool(_as_dict(ms.get("harbor_lighterage_telemetry"))) for ms in milestones
         )
         m0 = milestones[0]
         m0_cities = _as_list(m0.get("cities"))
@@ -1293,6 +1516,15 @@ def _extract_timeline(
                         _get_num(init_snap, "emergency_credit_repair_events"), 0
                     )
                     if has_l4b_lh
+                    else None
+                ),
+                "traders_gross_margin_pct": None,
+                "traders_operating_net_margin_pct": None,
+                "lighterage_wallet_balance_whole": (
+                    _first_non_none(
+                        _get_num(init_snap, "lighterage_wallet_balance_whole"), 0.0
+                    )
+                    if has_l4b2_hl_lh
                     else None
                 ),
             }
@@ -1379,6 +1611,9 @@ def _extract_timeline(
                 "dockyard_wallet_balance_whole": 0.0 if has_l4b_lh else None,
                 "extra_repair_ship_days_pct": None,
                 "emergency_credit_repair_events": 0 if has_l4b_lh else None,
+                "traders_gross_margin_pct": None,
+                "traders_operating_net_margin_pct": None,
+                "lighterage_wallet_balance_whole": 0.0 if has_l4b2_hl_lh else None,
             }
             m0_city_by_id = {str(c.get("city_id", "")): c for c in m0_cities}
             for pid, _ in TIMELINE_FOCUS_PORTS:
@@ -1403,6 +1638,9 @@ def _extract_timeline(
             herding = _as_dict(l4a.get("herding_and_tools")) or {}
             sl = _as_dict(l4a.get("stop_loss_breakdown")) or {}
             m_ht = _as_dict(m.get("hull_repair_telemetry"))
+            m_hl = _as_dict(m.get("harbor_lighterage_telemetry"))
+            m_acc = _as_dict(m.get("accounting_summary"))
+            m_acc_tr = _as_dict((m_acc or {}).get("traders_total"))
 
             m_bals = [
                 float(r["final_balance_whole"])
@@ -1500,6 +1738,13 @@ def _extract_timeline(
                     "emergency_credit_repair_events": _get_num(
                         m_ht, "emergency_credit_repair_events"
                     ),
+                    "traders_gross_margin_pct": _get_num(m_acc_tr, "gross_margin_pct"),
+                    "traders_operating_net_margin_pct": _get_num(
+                        m_acc_tr, "operating_net_margin_pct"
+                    ),
+                    "lighterage_wallet_balance_whole": _get_num(
+                        m_hl, "lighterage_wallet_balance_whole"
+                    ),
                 }
             )
             m_city_by_id = {str(c.get("city_id", "")): c for c in mcities}
@@ -1562,6 +1807,10 @@ def _extract_timeline(
 
         b_ht = _as_dict(sub.get("hull_repair_telemetry"))
         has_b_l4b = bool(b_ht)
+        b_hl = _as_dict(sub.get("harbor_lighterage_telemetry"))
+        has_b_l4b2 = bool(b_hl)
+        b_acc = _as_dict(sub.get("accounting_summary"))
+        b_acc_tr = _as_dict((b_acc or {}).get("traders_total"))
         columns = [
             "開局 (第 0 天)",
             _format_day_column_label(days_v) if days_v > 0 else "期末",
@@ -1601,6 +1850,9 @@ def _extract_timeline(
                 "dockyard_wallet_balance_whole": 0.0 if has_b_l4b else None,
                 "extra_repair_ship_days_pct": None,
                 "emergency_credit_repair_events": 0 if has_b_l4b else None,
+                "traders_gross_margin_pct": None,
+                "traders_operating_net_margin_pct": None,
+                "lighterage_wallet_balance_whole": 0.0 if has_b_l4b2 else None,
             }
         )
         col_maps.append(
@@ -1661,6 +1913,13 @@ def _extract_timeline(
                 ),
                 "emergency_credit_repair_events": _get_num(
                     b_ht, "emergency_credit_repair_events"
+                ),
+                "traders_gross_margin_pct": _get_num(b_acc_tr, "gross_margin_pct"),
+                "traders_operating_net_margin_pct": _get_num(
+                    b_acc_tr, "operating_net_margin_pct"
+                ),
+                "lighterage_wallet_balance_whole": _get_num(
+                    b_hl, "lighterage_wallet_balance_whole"
                 ),
             }
         )
@@ -1914,7 +2173,7 @@ def extract_scorecard(
     )
 
     return AcceptanceScorecard(
-        schema_version="l4a_acceptance_scorecard_v2",
+        schema_version="l4b2_acceptance_scorecard_v3",
         groups=groups,
         rows=tuple(rows),
         archetype_rows=_extract_archetype_rows(
@@ -1930,6 +2189,8 @@ def extract_scorecard(
         runtime_tracked_seconds=rt_tracked,
         runtime_interval_columns=rt_int_cols,
         runtime_phase_rows=rt_rows,
+        ship_type_ecology_rows=_ship_ecology_rows(eff_base, diag_json),
+        accounting_summary=_accounting_sum(eff_base, diag_json),
     )
 
 
@@ -1959,7 +2220,7 @@ def format_scorecard_markdown(
     digits_by_id = {s.metric_id: s.digits for s in specs}
 
     lines: list[str] = [
-        "# 《白銀世紀》散商 AI 模組化重構（v11）驗收數據總覽（純客觀數據萃取）",
+        "# 《白銀世紀》經濟模擬驗收數據總覽（純客觀數據萃取）",
         "",
         "> 說明：本報告僅自動萃取並彙整模擬數據（不內嵌及格／失敗自動裁決），供人工對照檢視。",
         "",
@@ -1969,7 +2230,7 @@ def format_scorecard_markdown(
         g_rows = [r for r in scorecard.rows if r.group_key == g_key]
         lines.extend(["---", "", f"## {g_title}", ""])
         if has_compare:
-            lines.append("| 指標名稱 | 本次重構數值 | 對照基線數值 | 差值 (本次−基線) | 單位 |")
+            lines.append("| 指標名稱 | 本次實測數值 | 對照基線數值 | 差值 (本次−基線) | 單位 |")
             lines.append("|---|---:|---:|---:|---|")
             for row in g_rows:
                 d = digits_by_id[row.metric_id]
@@ -2014,8 +2275,8 @@ def format_scorecard_markdown(
                 "",
                 "## 商號三大流派實盤損益與最弱期末現金",
                 "",
-                "| 流派 | 商人數 | 新增船數 | 本次修船總支出(元) | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
-                "|---|---:|---:|---:|---:|---:|---:|---|---:|",
+                "| 流派 | 商人數 | 新增船數 | 本次修船總支出(元) | 駁船支出(元) | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---|---:|",
             ]
         )
         for ar in scorecard.archetype_rows:
@@ -2025,6 +2286,7 @@ def format_scorecard_markdown(
                 f"| {ar['label_zh']} | {_fmt_num(ar['count'], 0)} | "
                 f"{_fmt_num(ar.get('ships_added'), 0)} | "
                 f"{_fmt_num(ar.get('ship_repair_spend_whole'), 1)} | "
+                f"{_fmt_num(ar.get('harbor_lighterage_spend_whole'), 1)} | "
                 f"{_fmt_num(ar['total_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['avg_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['weakest_final_balance_whole'], 1)} | "
@@ -2032,6 +2294,180 @@ def format_scorecard_markdown(
                 f"{_fmt_num(ar['compare_total_net_profit_whole'], 1)} |"
             )
         lines.append("")
+
+    if scorecard.ship_type_ecology_rows:
+        lines.extend(
+            [
+                "---",
+                "",
+                "## 船型動態生態與吃水運行一覽",
+                "",
+                "| 船型 | 定位 | 吃水 | 參考價(元) | 倉容/航速/水手 | 初始→期末(+擴編) | 總出航(貿易) | 貿易滿載% | 駁船(次) | 期末均耐久% |",
+                "|---|---|---|---:|---|---|---|---:|---:|---:|",
+            ]
+        )
+        for sr in scorecard.ship_type_ecology_rows:
+            cap_v = _fmt_num(sr.get("cargo_capacity_per_ship"), 0)
+            spd_v = _fmt_num(sr.get("speed_cells_per_tick"), 1)
+            crew_v = _fmt_num(sr.get("min_crew"), 0)
+            init_s = _fmt_num(sr.get("initial_ships"), 0)
+            fin_s = _fmt_num(sr.get("final_ships"), 0)
+            add_s = _fmt_num(sr.get("ships_added"), 0)
+            tot_d = _fmt_num(sr.get("total_departures"), 0)
+            trd_d = _fmt_num(sr.get("trade_dispatches"), 0)
+            hull_v = sr.get("final_avg_hull_pct")
+            hull_str = f"{_fmt_num(hull_v, 1)}%" if hull_v is not None else "N/A"
+            lines.append(
+                f"| {sr.get('name_zh_tw', sr.get('ship_type_id'))} (`{sr.get('ship_type_id')}`) | "
+                f"{sr.get('ship_role', 'N/A')} | {sr.get('draft_class', 'N/A')} | "
+                f"{_fmt_num(sr.get('reference_price_whole'), 0)} | "
+                f"{cap_v} / {spd_v} / {crew_v} | "
+                f"{init_s} → {fin_s} (+{add_s}) | {tot_d} ({trd_d}) | "
+                f"{_fmt_num(sr.get('avg_trade_load_ratio_pct'), 1)}% | "
+                f"{_fmt_num(sr.get('lighterage_events'), 0)} | {hull_str} |"
+            )
+        lines.append("")
+
+    if scorecard.accounting_summary:
+        acc = scorecard.accounting_summary
+        arch_label_map = dict(ARCHETYPE_LABELS)
+        tr_tot = _as_dict(acc.get("traders_total")) or {}
+        tr_arch = _as_dict(acc.get("traders_by_archetype")) or {}
+        cities_tot = _as_dict(acc.get("cities_total")) or {}
+        gov_tot = _as_dict(acc.get("gov_total")) or {}
+        dock_tot = _as_dict(acc.get("dockyard_total")) or {}
+        light_tot = _as_dict(acc.get("lighterage_total")) or {}
+
+        lines.extend(
+            [
+                "---",
+                "",
+                "## 獨立會計損益與毛利／純利率總覽",
+                "",
+                (
+                    f"- **對帳與記憶體驗證**：全圖現金調節最大誤差 `{acc.get('accounting_cash_reconcile_max_diff_raw', 'N/A')}` raw、"
+                    f"船隊利潤中心對總帳最大誤差 `{acc.get('fleet_to_trader_pnl_max_diff_raw', 'N/A')}` raw、"
+                    f"會計引擎實測佔用記憶體 `{_fmt_num(acc.get('accounting_engine_memory_mb'), 4)}` MB"
+                ),
+                "",
+                "### 1. 商號三大流派與公私體系會計損益總表",
+                "",
+                "| 主體分組 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 貿易稅(元) | 水手薪(元) | 修船費(元) | 駁船費(元) | 營業純利(元) | 營業純利率% | 買船 CapEx(元) |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+
+        def _append_pnl_row(label: str, b: dict[str, Any]) -> None:
+            gm = b.get("gross_margin_pct")
+            nm = b.get("operating_net_margin_pct")
+            lines.append(
+                f"| {label} | {_fmt_num(b.get('total_revenue'), 1)} | "
+                f"{_fmt_num(b.get('cogs'), 1)} | {_fmt_num(b.get('gross_profit'), 1)} | "
+                f"{f'{_fmt_num(gm, 1)}%' if gm is not None else 'N/A'} | "
+                f"{_fmt_num(b.get('trade_tax'), 1)} | {_fmt_num(b.get('crew_wages'), 1)} | "
+                f"{_fmt_num(b.get('ship_repair'), 1)} | {_fmt_num(b.get('lighterage_fee'), 1)} | "
+                f"{_fmt_num(b.get('operating_net_profit'), 1)} | "
+                f"{f'{_fmt_num(nm, 1)}%' if nm is not None else 'N/A'} | "
+                f"{_fmt_num(b.get('capex_ship_purchase'), 1)} |"
+            )
+
+        for ak, _ in ARCHETYPE_LABELS:
+            ab = _as_dict(tr_arch.get(ak))
+            if ab is not None:
+                _append_pnl_row(arch_label_map.get(ak, ak), ab)
+        _append_pnl_row("**22 商合計 (traders_total)**", tr_tot)
+        _append_pnl_row(
+            f"16 城城市公庫 ({cities_tot.get('city_count', 16)}城合計)", cities_tot
+        )
+        _append_pnl_row("各政權稅收專戶合計", gov_tot)
+        _append_pnl_row("獨立船塢業主專戶合計", dock_tot)
+        _append_pnl_row("獨立駁船業主專戶合計", light_tot)
+        lines.append("")
+
+        fpc = _as_dict(acc.get("fleet_profit_centers"))
+        if fpc is not None:
+            gm_q = _as_dict(fpc.get("gross_margin_pct")) or {}
+            nm_q = _as_dict(fpc.get("net_margin_pct")) or {}
+            lines.extend(
+                [
+                    "### 2. 現役船隊利潤中心績效分佈摘要",
+                    "",
+                    "| 現役船隊數 | 正營業純利船隊(佔比) | 毛利率 Min / 中位 / Max | 營業純利率 Min / 中位 / Max |",
+                    "|---:|---:|---|---|",
+                    (
+                        f"| {_fmt_num(fpc.get('active_fleet_count'), 0)} | "
+                        f"{_fmt_num(fpc.get('positive_net_profit_count'), 0)} "
+                        f"({_fmt_num(fpc.get('positive_net_profit_pct'), 1)}%) | "
+                        f"{_fmt_num(gm_q.get('min'), 1)}% / {_fmt_num(gm_q.get('median'), 1)}% / {_fmt_num(gm_q.get('max'), 1)}% | "
+                        f"{_fmt_num(nm_q.get('min'), 1)}% / {_fmt_num(nm_q.get('median'), 1)}% / {_fmt_num(nm_q.get('max'), 1)}% |"
+                    ),
+                    "",
+                ]
+            )
+
+        wsg = _as_dict(acc.get("workshop_groups"))
+        if wsg is not None:
+            lines.extend(
+                [
+                    "### 3. 工坊群組（業主 × 城市 × 配方）管理損益摘要（內部轉移定價口徑）",
+                    "",
+                    (
+                        f"- **全圖工坊合計**：群組數 `{_fmt_num(wsg.get('group_count'), 0)}`（活躍 `{_fmt_num(wsg.get('active_group_count'), 0)}`、正純利 `{_fmt_num(wsg.get('positive_net_profit_count'), 0)}` / `{_fmt_num(wsg.get('positive_net_profit_pct'), 1)}%`）；"
+                        f"內部產值 `{_fmt_num(wsg.get('internal_output_value'), 1)}` 元、原料成本 `{_fmt_num(wsg.get('internal_input_cost'), 1)}` 元、"
+                        f"工資 `{_fmt_num(wsg.get('wages_paid'), 1)}` 元、毛利率 `{_fmt_num(wsg.get('gross_margin_pct'), 1)}%`、純利率 `{_fmt_num(wsg.get('net_margin_pct'), 1)}%`"
+                    ),
+                    "",
+                ]
+            )
+            top5 = _as_list(wsg.get("top_5_by_net_margin"))
+            bot5 = _as_list(wsg.get("bottom_5_by_net_margin"))
+            if top5 or bot5:
+                lines.extend(
+                    [
+                        "#### 純利率最高前 5 ＋ 最低前 5 工坊群組",
+                        "",
+                        "| 分榜 | 業主 | 城市 | 配方 | 內部產值(元) | 原料成本(元) | 工資(元) | 純利(元) | 毛利率% | 純利率% |",
+                        "|---|---|---|---|---:|---:|---:|---:|---:|---:|",
+                    ]
+                )
+                for rank_idx, g_row in enumerate(top5, start=1):
+                    lines.append(
+                        f"| Top {rank_idx} | `{g_row.get('owner')}` | {g_row.get('city_id')} | "
+                        f"`{g_row.get('recipe_id')}` | {_fmt_num(g_row.get('internal_output_value'), 1)} | "
+                        f"{_fmt_num(g_row.get('internal_input_cost'), 1)} | {_fmt_num(g_row.get('wages_paid'), 1)} | "
+                        f"{_fmt_num(g_row.get('net_profit'), 1)} | {_fmt_num(g_row.get('gross_margin_pct'), 1)}% | "
+                        f"{_fmt_num(g_row.get('net_margin_pct'), 1)}% |"
+                    )
+                for rank_idx, g_row in enumerate(bot5, start=1):
+                    lines.append(
+                        f"| Bottom {rank_idx} | `{g_row.get('owner')}` | {g_row.get('city_id')} | "
+                        f"`{g_row.get('recipe_id')}` | {_fmt_num(g_row.get('internal_output_value'), 1)} | "
+                        f"{_fmt_num(g_row.get('internal_input_cost'), 1)} | {_fmt_num(g_row.get('wages_paid'), 1)} | "
+                        f"{_fmt_num(g_row.get('net_profit'), 1)} | {_fmt_num(g_row.get('gross_margin_pct'), 1)}% | "
+                        f"{_fmt_num(g_row.get('net_margin_pct'), 1)}% |"
+                    )
+                lines.append("")
+
+            by_rec = _as_list(wsg.get("by_recipe"))
+            if by_rec:
+                lines.extend(
+                    [
+                        "#### 按 20 種工坊配方彙總管理損益",
+                        "",
+                        "| 配方 | 產出貨物 | 群組(正利) | 總產量 | 內部產值(元) | 原料成本(元) | 工資(元) | 純利(元) | 毛利率% | 純利率% |",
+                        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+                    ]
+                )
+                for rr_ws in by_rec:
+                    lines.append(
+                        f"| `{rr_ws.get('recipe_id')}` | `{rr_ws.get('output_good_id')}` | "
+                        f"{_fmt_num(rr_ws.get('group_count'), 0)} ({_fmt_num(rr_ws.get('positive_net_groups'), 0)}) | "
+                        f"{_fmt_num(rr_ws.get('output_qty'), 1)} | {_fmt_num(rr_ws.get('internal_output_value'), 1)} | "
+                        f"{_fmt_num(rr_ws.get('internal_input_cost'), 1)} | {_fmt_num(rr_ws.get('wages_paid'), 1)} | "
+                        f"{_fmt_num(rr_ws.get('net_profit'), 1)} | {_fmt_num(rr_ws.get('gross_margin_pct'), 1)}% | "
+                        f"{_fmt_num(rr_ws.get('net_margin_pct'), 1)}% |"
+                    )
+                lines.append("")
 
     if scorecard.liner_vs_roamer_rows:
         lines.extend(

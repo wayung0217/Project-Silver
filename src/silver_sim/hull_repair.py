@@ -28,6 +28,7 @@ from silver_sim.ledger import (
 from silver_sim.sea_chart import SeaRoute
 
 if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
     from silver_sim.fleet import Fleet, Ship, ShipTypeSpec
 
 # 純數學百分比換算（1 完整耐久比例 = 100 個百分點）與基點二分搜尋分母（0.01% 精度）
@@ -418,7 +419,8 @@ def compute_ship_repair_cost(
         return Money.zero(money_scale)
     exact_cost = (
         (hi - lo)
-        * ship_type.base_price
+        * ship_type.effective_reference_price
+        * ship_type.repair_cost_multiplier
         * config.full_repair_cost_ratio_of_ship_price
         * dockyard_price_multiplier
     )
@@ -653,6 +655,14 @@ class HullRepairManager:
         self._ticks_per_day = ticks_per_day
         self._money_scale = money_scale
         self._telemetry = HullRepairTelemetry()
+        self._accounting_engine: AccountingEngine | None = None
+
+    @property
+    def accounting_engine(self) -> AccountingEngine | None:
+        return self._accounting_engine
+
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        self._accounting_engine = engine
 
     @property
     def config(self) -> HullRepairConfig:
@@ -964,10 +974,22 @@ class HullRepairManager:
             tel.emergency_credit_repair_events += 1
             tel.emergency_credit_total_raw += passive_credit_raw
 
-        normal_depart = max(current_tick, fleet.arrived_tick + port_min_stay_ticks)
+        normal_depart = max(
+            current_tick,
+            fleet.arrived_tick + port_min_stay_ticks,
+            fleet.min_depart_tick_floor,
+        )
         extra_ticks = max(0, complete_tick - normal_depart)
         tel.scheduled_extra_repair_ticks += extra_ticks
         tel.scheduled_extra_repair_ship_ticks += extra_ticks * len(fleet.ships)
+
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_ship_repair(
+                payer_account=payer,
+                fleet_id=fleet.fleet_id,
+                net_paid_raw=net_paid_raw,
+                revenue_transfers=tuple(posted_transfers),
+            )
 
         return FleetRepairReceipt(
             fleet_id=fleet.fleet_id,

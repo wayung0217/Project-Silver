@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import (
@@ -29,6 +30,9 @@ from silver_sim.warehouse import (
     Warehouse,
     WarehouseOwnerType,
 )
+
+if TYPE_CHECKING:
+    from silver_sim.accounting import AccountingEngine
 
 
 class TradeSide(str, Enum):
@@ -66,6 +70,8 @@ class TradeReceipt:
     round_index: int
     counterparty: AccountId
     quote: TradeQuote
+    city_accounting_cogs_raw: int = 0
+    seller_accounting_cogs_raw: int = 0
 
 
 class CityMarket:
@@ -119,6 +125,14 @@ class CityMarket:
         self._specialty_goods = specialty_goods
         self._city_trade_tax_share = city_trade_tax_share
         self._min_buy_price_today: dict[str, Fraction] = {}
+        self._accounting_engine: AccountingEngine | None = None
+
+    @property
+    def accounting_engine(self) -> AccountingEngine | None:
+        return self._accounting_engine
+
+    def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
+        self._accounting_engine = engine
 
     @property
     def city_id(self) -> str:
@@ -355,6 +369,7 @@ class CityMarket:
         good_id: str,
         quantity: Quantity,
         buyer_warehouse: Warehouse | None = None,
+        fleet_id: str | None = None,
     ) -> TradeReceipt:
         """執行交易對手向城市買貨，並自動驗證金錢守恆。"""
         self._validate_counterparty(buyer_account)
@@ -398,26 +413,43 @@ class CityMarket:
         # 原子扣款（若買方餘額不足付貨款＋稅，整筆拒絕，倉庫不動）
         self._ledger.transfer_atomic(round_index, tuple(specs))
 
-        # 城市倉庫出貨（不改剩餘庫存均價）
-        self._city_warehouse.withdraw(good_id, quantity)
+        # 城市倉庫出貨（不改剩餘庫存均價，同步取得會計 COGS）
+        _, city_acct_cogs_raw = self._city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
 
         # 記錄當日最低買價（供同港 PortBuyOrder 防套利護欄使用）
         prev_min = self._min_buy_price_today.get(good_id)
         if prev_min is None or quote.price_before < prev_min:
             self._min_buy_price_today[good_id] = quote.price_before
 
-        # §4.4：若玩家買入存入自家倉庫，入庫成本含 2% 貿易稅
+        # §4.4：若玩家買入存入自家倉庫，入庫成本含 2% 貿易稅；平行會計成本僅計成交額
         if buyer_warehouse is not None:
             total_buyer_cost = quote.trade_amount + quote.tax_amount
             buyer_warehouse.deposit_with_total_cost(
-                good_id, quantity, total_buyer_cost
+                good_id,
+                quantity,
+                total_buyer_cost,
+                accounting_cost_raw=quote.trade_amount.raw,
             )
 
         self._ledger.verify_conservation()
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_market_buy(
+                city_account=self._city_account,
+                gov_account=self._gov_account,
+                buyer_account=buyer_account,
+                fleet_id=fleet_id,
+                trade_amount_raw=quote.trade_amount.raw,
+                city_tax_raw=quote.city_tax_amount.raw,
+                gov_tax_raw=quote.gov_tax_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+            )
         return TradeReceipt(
             round_index=round_index,
             counterparty=buyer_account,
             quote=quote,
+            city_accounting_cogs_raw=city_acct_cogs_raw,
         )
 
     def sell_to_city(
@@ -428,6 +460,7 @@ class CityMarket:
         good_id: str,
         quantity: Quantity,
         seller_warehouse: Warehouse | None = None,
+        defer_accounting: bool = False,
     ) -> TradeReceipt:
         """執行交易對手賣貨給城市（城市接受所有賣單），並自動驗證金錢守恆。"""
         self._validate_counterparty(seller_account)
@@ -480,17 +513,58 @@ class CityMarket:
 
         self._ledger.transfer_atomic(round_index, tuple(specs))
 
+        seller_acct_cogs_raw = 0
         if seller_warehouse is not None:
-            seller_warehouse.withdraw(good_id, quantity)
+            _, seller_acct_cogs_raw = seller_warehouse.withdraw_with_accounting(
+                good_id, quantity
+            )
 
         # §4.4：城市本身不付稅，城市倉庫入庫成本僅計成交額（不含稅）
         self._city_warehouse.deposit_with_total_cost(
-            good_id, quantity, quote.trade_amount
+            good_id,
+            quantity,
+            quote.trade_amount,
+            accounting_cost_raw=quote.trade_amount.raw,
         )
 
         self._ledger.verify_conservation()
-        return TradeReceipt(
+        receipt = TradeReceipt(
             round_index=round_index,
             counterparty=seller_account,
             quote=quote,
+            seller_accounting_cogs_raw=seller_acct_cogs_raw,
+        )
+        if not defer_accounting and self._accounting_engine is not None:
+            self._accounting_engine.record_market_sell(
+                city_account=self._city_account,
+                gov_account=self._gov_account,
+                seller_account=seller_account,
+                fleet_id=None,
+                trade_amount_raw=quote.trade_amount.raw,
+                city_tax_raw=quote.city_tax_amount.raw,
+                gov_tax_raw=quote.gov_tax_amount.raw,
+                seller_cogs_raw=seller_acct_cogs_raw,
+            )
+        return receipt
+
+    def record_fleet_sell_accounting(
+        self,
+        *,
+        receipt: TradeReceipt,
+        fleet_id: str,
+        seller_cogs_raw: int,
+    ) -> None:
+        """船隊賣貨並結清不含稅貨艙 COGS 後，將完整交易彙算至獨立會計引擎。"""
+        if self._accounting_engine is None:
+            return
+        q = receipt.quote
+        self._accounting_engine.record_market_sell(
+            city_account=self._city_account,
+            gov_account=self._gov_account,
+            seller_account=receipt.counterparty,
+            fleet_id=fleet_id,
+            trade_amount_raw=q.trade_amount.raw,
+            city_tax_raw=q.city_tax_amount.raw,
+            gov_tax_raw=q.gov_tax_amount.raw,
+            seller_cogs_raw=seller_cogs_raw,
         )

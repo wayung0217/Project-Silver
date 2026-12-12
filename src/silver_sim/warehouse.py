@@ -102,6 +102,7 @@ class Warehouse:
         self._money_scale = money_scale
         self._building_count = building_count
         self._slots: dict[str, InventorySlot] = {}
+        self._accounting_costs_raw: dict[str, int] = {}
 
     @property
     def warehouse_id(self) -> WarehouseId:
@@ -144,6 +145,21 @@ class Warehouse:
         if slot is None or slot.quantity.raw == 0:
             return Money.zero(self._money_scale)
         return slot.total_cost
+
+    def accounting_cost_raw_of(self, good_id: str) -> int:
+        """查詢單一貨物目前平行維護之不含稅／不含工坊工資會計存貨帳面成本（raw 整數）。"""
+        slot = self._slots.get(good_id)
+        if slot is None or slot.quantity.raw == 0:
+            return 0
+        return self._accounting_costs_raw.get(good_id, 0)
+
+    def total_accounting_inventory_value_raw(self) -> int:
+        """回傳全倉庫所有在庫貨物之會計帳面成本總和（raw 整數，O(|goods|)）。"""
+        return sum(
+            self._accounting_costs_raw.get(gid, 0)
+            for gid, slot in self._slots.items()
+            if slot.quantity.raw > 0
+        )
 
     def avg_unit_cost_of(self, good_id: str) -> Fraction:
         return self.slot_of(good_id).avg_unit_cost
@@ -210,21 +226,36 @@ class Warehouse:
         good_id: str,
         quantity: Quantity,
         total_cost: Fraction | Money,
+        *,
+        accounting_cost_raw: int | None = None,
     ) -> InventorySlot:
-        """直接累加庫存總成本入庫（§4.4）。
+        """直接累加庫存總成本入庫（§4.4），並平行累計不含稅／不含工資之會計帳面成本。
 
         適用情境：
-        - 工坊產出入庫：total_cost = 實際原料成本 + 本輪實付全額工資（§4.4）
-        - 玩家自城市市場買入：total_cost = 成交額 + 2% 貿易稅（§4.4）
-        - 城市市場向對手買入：total_cost = 成交額（城市本身不付稅，§4.4）
+        - 工坊產出入庫：total_cost = 實際原料成本 + 本輪實付全額工資（§4.4）；會計帳僅累加原料成本
+        - 玩家自城市市場買入：total_cost = 成交額 + 2% 貿易稅（§4.4）；會計帳僅累加成交額（不含稅）
+        - 城市市場向對手買入：total_cost = 成交額（城市本身不付稅，§4.4）；會計帳同為成交額
         """
         self._validate_qty(quantity)
         if quantity.raw <= 0:
             raise ValueError(f"Deposit quantity must be > 0, got raw={quantity.raw}")
         added_cost = _to_non_negative_money(total_cost, self._money_scale)
+        if accounting_cost_raw is not None:
+            if isinstance(accounting_cost_raw, bool) or not isinstance(
+                accounting_cost_raw, int
+            ):
+                raise TypeError("accounting_cost_raw must be int | None")
+            if accounting_cost_raw < 0:
+                raise ValueError(
+                    f"accounting_cost_raw must be >= 0, got {accounting_cost_raw}"
+                )
+            added_acct_raw = accounting_cost_raw
+        else:
+            added_acct_raw = added_cost.raw
 
         old_qty = self.quantity_of(good_id)
         old_total_cost = self.total_cost_of(good_id)
+        old_acct_raw = self.accounting_cost_raw_of(good_id)
         new_qty = old_qty + quantity
         new_total_cost = old_total_cost + added_cost
 
@@ -234,6 +265,7 @@ class Warehouse:
             total_cost=new_total_cost,
         )
         self._slots[good_id] = slot
+        self._accounting_costs_raw[good_id] = old_acct_raw + added_acct_raw
         return slot
 
     def deposit_production(
@@ -243,10 +275,12 @@ class Warehouse:
         *,
         material_cost: Fraction | Money,
         wages_paid: Money,
+        accounting_material_cost_raw: int | None = None,
     ) -> InventorySlot | None:
         """處理工坊生產入庫（涵蓋滿產、部分減產與完全停產規則，§4.4）。
 
-        - 若 output_quantity > 0：將 (material_cost + wages_paid) 全額累加入庫存總成本。
+        - 若 output_quantity > 0：將 (material_cost + wages_paid) 全額累加入庫存總成本；
+          平行會計帳僅累計不含工資之原料成本（工資作現金營業費用認列於 OpEx.workshop_wages）。
         - 若 output_quantity == 0（完全停產）：無貨入庫，工資列為業主當輪沉沒費用，
           不改動倉庫庫存與既有總成本，回傳 None。
         """
@@ -257,6 +291,19 @@ class Warehouse:
             )
         mat_money = _to_non_negative_money(material_cost, self._money_scale)
         wage_money = _to_non_negative_money(wages_paid, self._money_scale)
+        if accounting_material_cost_raw is not None:
+            if isinstance(accounting_material_cost_raw, bool) or not isinstance(
+                accounting_material_cost_raw, int
+            ):
+                raise TypeError("accounting_material_cost_raw must be int | None")
+            if accounting_material_cost_raw < 0:
+                raise ValueError(
+                    "accounting_material_cost_raw must be >= 0, "
+                    f"got {accounting_material_cost_raw}"
+                )
+            acct_mat_raw = accounting_material_cost_raw
+        else:
+            acct_mat_raw = mat_money.raw
 
         if output_quantity.raw == 0:
             return None
@@ -265,23 +312,20 @@ class Warehouse:
             good_id,
             output_quantity,
             mat_money + wage_money,
+            accounting_cost_raw=acct_mat_raw,
         )
 
-    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
-        """出庫並按固定可重現捨入規則扣減庫存總成本（§4.4）。
-
-        規則：
-        - 若出庫後庫存歸零：出庫成本 = 剩餘全部總成本，剩餘總成本強制歸零。
-        - 若部分出庫：出庫成本 = floor(總成本最小單位 × 出庫量最小單位 ÷ 原庫存最小單位)，
-          剩餘總成本 = 原總成本 − 出庫成本。
-        """
+    def withdraw_with_accounting(
+        self, good_id: str, quantity: Quantity
+    ) -> tuple[Money, int]:
+        """出庫並同時回傳 (傳統總成本 Money, 不含稅／不含工資之會計帳面成本 raw)。"""
         self._validate_qty(quantity)
         if quantity.raw < 0:
             raise ValueError(
                 f"Withdraw quantity must be >= 0, got raw={quantity.raw}"
             )
         if quantity.raw == 0:
-            return Money.zero(self._money_scale)
+            return (Money.zero(self._money_scale), 0)
 
         current_qty = self.quantity_of(good_id)
         if quantity > current_qty:
@@ -291,22 +335,38 @@ class Warehouse:
             )
 
         current_total_cost = self.total_cost_of(good_id)
+        current_acct_raw = self.accounting_cost_raw_of(good_id)
         remaining_qty = current_qty - quantity
 
         if remaining_qty.raw == 0:
             withdrawn_cost = current_total_cost
             remaining_total_cost = Money.zero(self._money_scale)
+            withdrawn_acct_raw = current_acct_raw
+            remaining_acct_raw = 0
         else:
             withdrawn_raw = (current_total_cost.raw * quantity.raw) // current_qty.raw
             withdrawn_cost = Money(raw=withdrawn_raw, scale=self._money_scale)
             remaining_total_cost = current_total_cost - withdrawn_cost
+            withdrawn_acct_raw = (current_acct_raw * quantity.raw) // current_qty.raw
+            remaining_acct_raw = current_acct_raw - withdrawn_acct_raw
 
         self._slots[good_id] = InventorySlot(
             good_id=good_id,
             quantity=remaining_qty,
             total_cost=remaining_total_cost,
         )
-        return withdrawn_cost
+        self._accounting_costs_raw[good_id] = remaining_acct_raw
+        return (withdrawn_cost, withdrawn_acct_raw)
+
+    def withdraw(self, good_id: str, quantity: Quantity) -> Money:
+        """出庫並按固定可重現捨入規則扣減庫存總成本（§4.4）。
+
+        規則：
+        - 若出庫後庫存歸零：出庫成本 = 剩餘全部總成本，剩餘總成本強制歸零。
+        - 若部分出庫：出庫成本 = floor(總成本最小單位 × 出庫量最小單位 ÷ 原庫存最小單位)，
+          剩餘總成本 = 原總成本 − 出庫成本。
+        """
+        return self.withdraw_with_accounting(good_id, quantity)[0]
 
 
 class WarehouseRegistry:

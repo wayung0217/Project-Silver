@@ -37,6 +37,10 @@ from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet, FleetStatus
 from silver_sim.ledger import AccountType
 from silver_sim.trader_advisor import MandateRole
+from scripts.l4b2_report_helpers import (
+    build_l4b2_report_payload,
+    collect_initial_ships_by_type,
+)
 from silver_sim.trader_ai import (
     CityMarketIntel,
     PlannedTradeRoute,
@@ -71,6 +75,9 @@ MONEY_ROUND_DIGITS = 1
 TIME_ROUND_DIGITS = 3
 MS_PER_SECOND = 1000
 KIB_DIVISOR = 1024
+# 資料集二無 tier 欄位時之載貨倉容分組閾值（僅作報表小／中／大型船視覺分組，非遊戲規則）
+SMALL_CAPACITY_BUCKET_MAX = Fraction(150, 1)
+MEDIUM_CAPACITY_BUCKET_MAX = Fraction(300, 1)
 
 SMALL_HUNGRY_PORTS: tuple[str, ...] = ("brunei", "naha", "sakai", "melaka")
 CONTRAST_PORTS: tuple[str, ...] = (
@@ -464,6 +471,13 @@ class L4ADiagnosticReport:
     ship_repair_dockyard_wallet_diff_raw: int = 0
     illegal_damaged_or_repairing_departure_count: int = 0
     hull_repair_telemetry: dict[str, Any] = field(default_factory=dict)
+    accounting_cash_reconcile_max_diff_raw: int = 0
+    fleet_to_trader_pnl_max_diff_raw: int = 0
+    lighterage_fee_reconcile_diff_raw: int = 0
+    non_trade_ship_ai_purchase_count: int = 0
+    harbor_lighterage_telemetry: dict[str, Any] = field(default_factory=dict)
+    ship_type_ecology: list[dict[str, Any]] = field(default_factory=list)
+    accounting_summary: dict[str, Any] = field(default_factory=dict)
 
 
 def _summarize_arrival_timing(
@@ -753,6 +767,7 @@ def run_l4a_diagnostic(
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
     }
+    initial_ships_by_type = collect_initial_ships_by_type(world)
 
     def _resolve_fleet_role_and_arch(fleet_obj: Fleet) -> tuple[str, str, str]:
         m = ai.mandate_of(fleet_obj.fleet_id)
@@ -1369,6 +1384,7 @@ def run_l4a_diagnostic(
     max_goods_imb = 0
     total_ticks = days * tpd
     extra_repair_ship_ticks = 0
+    extra_lighterage_ship_ticks = 0
     total_available_ship_ticks = 0
 
     for _ in range(total_ticks):
@@ -1388,9 +1404,11 @@ def run_l4a_diagnostic(
             if (
                 fl.status is FleetStatus.DOCKED
                 and (tick_rep.tick_index - fl.arrived_tick) >= rules.port_min_stay_ticks
-                and fl.is_repairing(tick_rep.tick_index)
             ):
-                extra_repair_ship_ticks += ship_cnt
+                if fl.is_repairing(tick_rep.tick_index):
+                    extra_repair_ship_ticks += ship_cnt
+                elif tick_rep.tick_index < fl.min_depart_tick_floor:
+                    extra_lighterage_ship_ticks += ship_cnt
         if tick_rep.daily_settlement is not None:
             ds = tick_rep.daily_settlement
             max_money_imb = max(max_money_imb, abs(ds.money_conservation.imbalance.raw))
@@ -1461,6 +1479,11 @@ def run_l4a_diagnostic(
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
+    harbor_lighterage_raw_by_trader: dict[str, int] = {
+        tid: 0 for tid in trader_acct_to_id.values()
+    }
+    harbor_lighterage_paid_total_raw = 0
+    harbor_lighterage_wallet_inflow_raw = 0
     for entry in ledger.entries:
         if entry.category is MoneyFlowCategory.MARKET_TRADE:
             if entry.from_account in trader_accts:
@@ -1482,6 +1505,13 @@ def run_l4a_diagnostic(
             ship_repair_split_received_total_raw += entry.amount.raw
             if entry.to_account.account_type is AccountType.DOCKYARD:
                 ship_repair_dockyard_inflow_raw += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.HARBOR_LIGHTERAGE:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                harbor_lighterage_raw_by_trader[tid_from] += entry.amount.raw
+            harbor_lighterage_paid_total_raw += entry.amount.raw
+            if entry.to_account.account_type is AccountType.LIGHTERAGE:
+                harbor_lighterage_wallet_inflow_raw += entry.amount.raw
     realized_gross_raw = sell_rev_raw - buy_spend_raw - trade_tax_raw
 
     # FIFO 對帳（所有批次賣出總現金 - 總買入支出 vs ledger 實際交易毛利）
@@ -1585,7 +1615,16 @@ def run_l4a_diagnostic(
         rice_by_port[re.port_id].append(re)
 
     ship_tier_by_id: dict[str, int] = {
-        st.ship_type_id: st.tier for st in bundle.ship_types
+        st.ship_type_id: (
+            st.tier
+            if st.tier is not None
+            else (
+                1
+                if st.cargo_capacity <= SMALL_CAPACITY_BUCKET_MAX
+                else (2 if st.cargo_capacity <= MEDIUM_CAPACITY_BUCKET_MAX else 3)
+            )
+        )
+        for st in bundle.ship_types
     }
     ship_type_specs_ordered = tuple(bundle.ship_types)
     ship_type_names: dict[str, str] = {
@@ -1850,6 +1889,9 @@ def run_l4a_diagnostic(
             "ship_repair_spend_whole": _money_whole(
                 ship_repair_raw_by_trader[tid], m_scale
             ),
+            "harbor_lighterage_spend_whole": _money_whole(
+                harbor_lighterage_raw_by_trader[tid], m_scale
+            ),
             "liner_stop_loss_local_liquidations": tr_liner_sl,
             "roamer_stop_loss_local_liquidations": tr_roamer_sl,
             "liner_stop_loss_local_sold_qty": _qty_whole(tr_liner_sl_qty_raw, q_scale),
@@ -1867,6 +1909,10 @@ def run_l4a_diagnostic(
             "ships_added": sum(int(r["ships_added"]) for r in rows_a),
             "ship_repair_spend_whole": round(
                 sum(float(r["ship_repair_spend_whole"]) for r in rows_a),
+                MONEY_ROUND_DIGITS,
+            ),
+            "harbor_lighterage_spend_whole": round(
+                sum(float(r["harbor_lighterage_spend_whole"]) for r in rows_a),
                 MONEY_ROUND_DIGITS,
             ),
             "total_net_profit_whole": round(tot_np_a, MONEY_ROUND_DIGITS),
@@ -2076,6 +2122,18 @@ def run_l4a_diagnostic(
         ),
     }
 
+    l4b2_payload = build_l4b2_report_payload(
+        bundle=bundle,
+        built=built,
+        fleet_snaps=fleet_snaps,
+        initial_ships_by_type=initial_ships_by_type,
+        harbor_lighterage_raw_by_trader=harbor_lighterage_raw_by_trader,
+        harbor_lighterage_paid_total_raw=harbor_lighterage_paid_total_raw,
+        harbor_lighterage_wallet_inflow_raw=harbor_lighterage_wallet_inflow_raw,
+        extra_lighterage_ship_ticks=extra_lighterage_ship_ticks,
+        total_available_ship_ticks=total_available_ship_ticks,
+    )
+
     return L4ADiagnosticReport(
         days=days,
         startup_cash_whole=startup_cash_whole,
@@ -2127,6 +2185,21 @@ def run_l4a_diagnostic(
             illegal_damaged_or_repairing_departure_count
         ),
         hull_repair_telemetry=hull_repair_telemetry,
+        accounting_cash_reconcile_max_diff_raw=int(
+            l4b2_payload["accounting_cash_reconcile_max_diff_raw"]
+        ),
+        fleet_to_trader_pnl_max_diff_raw=int(
+            l4b2_payload["fleet_to_trader_pnl_max_diff_raw"]
+        ),
+        lighterage_fee_reconcile_diff_raw=int(
+            l4b2_payload["lighterage_fee_reconcile_diff_raw"]
+        ),
+        non_trade_ship_ai_purchase_count=int(
+            l4b2_payload["non_trade_ship_ai_purchase_count"]
+        ),
+        harbor_lighterage_telemetry=dict(l4b2_payload["harbor_lighterage_telemetry"]),
+        ship_type_ecology=list(l4b2_payload["ship_type_ecology"]),
+        accounting_summary=dict(l4b2_payload["accounting_summary"]),
     )
 
 
@@ -2143,7 +2216,10 @@ def format_markdown_report(rep: L4ADiagnosticReport) -> str:
     lines.extend(
         [
             f"- **基準核對（須與第二輪無掛鉤基準一致）**：總人口 `{rep.total_pop:,}`、動態擴編 `+{rep.ships_added:,}` 艘、總出航 `{rep.total_dispatches:,}`（貿易 `{rep.trade_dispatches:,}`／空船 `{rep.reposition_dispatches:,}`）、同貨 3+ 扎堆 `{rep.same_good_clustering_3plus_pct:.1f}%`、就地斬倉 `{rep.stop_loss_local_liquidations:,}` 次（班輪 `{rep.liner_stop_loss_local_liquidations:,}`／機動 `{rep.roamer_stop_loss_local_liquidations:,}`）／跳港 `{rep.stop_loss_relocation_dispatches:,}` 次、預期毛利 `{rep.expected_trade_profit_whole:,.1f}` 元、實際交易毛利 `{rep.realized_gross_trade_profit_whole:+,.1f}` 元",
-            f"- **守恆與對帳精度檢查**：金錢守恆誤差 `{rep.max_money_imbalance_raw}`／重播誤差 `{rep.full_replay_money_imbalance_raw}`／貨物誤差 `{rep.max_goods_imbalance_raw}`；診斷掛鉤買貨支出誤差 `{rep.buy_cost_reconcile_diff_raw}` raw、FIFO 帳本毛利誤差 `{rep.fifo_vs_ledger_gross_profit_diff_raw}` raw、預期毛利還原誤差 `{rep.reconstructed_expected_profit_diff_raw}` raw",
+            f"- **守恆與對帳精度檢查**：金錢守恆誤差 `{rep.max_money_imbalance_raw}`／重播誤差 `{rep.full_replay_money_imbalance_raw}`／貨物誤差 `{rep.max_goods_imbalance_raw}`；診斷掛鉤買貨支出誤差 `{rep.buy_cost_reconcile_diff_raw}` raw、FIFO 帳本毛利誤差 `{rep.fifo_vs_ledger_gross_profit_diff_raw}` raw、預期毛利還原誤差 `{rep.reconstructed_expected_profit_diff_raw}` raw；修船對帳 `{rep.ship_repair_dockyard_wallet_diff_raw}`／違規出航 `{rep.illegal_damaged_or_repairing_departure_count}`／會計現金 `{rep.accounting_cash_reconcile_max_diff_raw}`／船隊歸屬 `{rep.fleet_to_trader_pnl_max_diff_raw}`／駁船對帳 `{rep.lighterage_fee_reconcile_diff_raw}`／AI非商船購置 `{rep.non_trade_ship_ai_purchase_count}`",
+            (
+                f"- **L4B.2 駁船與獨立會計**：獨立駁船錢包 `{float(rep.harbor_lighterage_telemetry.get('lighterage_wallet_balance_whole', 0.0)):,.1f}` 元（`{int(rep.harbor_lighterage_telemetry.get('lighterage_events', 0)):,}` 次、額外停泊 `{float(rep.harbor_lighterage_telemetry.get('extra_lighterage_ship_days', 0.0)):,.1f}` 船日／`{float(rep.harbor_lighterage_telemetry.get('extra_lighterage_ship_days_pct', 0.0)):.2f}%`）、會計引擎 `{float(rep.accounting_summary.get('accounting_engine_memory_mb', 0.0)):.4f}` MB"
+            ),
             "",
             "---",
             "",
