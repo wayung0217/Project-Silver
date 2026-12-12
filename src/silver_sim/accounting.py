@@ -32,6 +32,13 @@ if TYPE_CHECKING:
 
 _perf_counter = time.perf_counter
 
+PERCENT_MULTIPLIER = 100
+TOP_BOTTOM_RANK_LIMIT = 5
+LINER_MANDATE_ROLES: frozenset[str] = frozenset(
+    {"staple_feeder_loop", "trunk_trade_loop"}
+)
+ROAMER_MANDATE_ROLE = "opportunist_roamer"
+
 
 @dataclass(slots=True)
 class PnLBucket:
@@ -113,6 +120,27 @@ class PnLBucket:
         if rev <= 0:
             return None
         return Fraction(self.operating_net_profit_raw, rev)
+
+    def has_any_activity(self) -> bool:
+        return (
+            self.sales_revenue_raw != 0
+            or self.repair_income_raw != 0
+            or self.lighterage_income_raw != 0
+            or self.rent_income_raw != 0
+            or self.city_tax_income_raw != 0
+            or self.gov_tax_income_raw != 0
+            or self.cogs_raw != 0
+            or self.trade_tax_raw != 0
+            or self.crew_wages_raw != 0
+            or self.ship_repair_raw != 0
+            or self.lighterage_fee_raw != 0
+            or self.workshop_wages_raw != 0
+            or self.land_rent_raw != 0
+            or self.capex_ship_purchase_raw != 0
+            or self.capex_construction_cash_raw != 0
+            or self.capex_construction_materials_raw != 0
+            or self.non_operating_net_raw != 0
+        )
 
     def add_from(self, other: PnLBucket) -> None:
         self.sales_revenue_raw += other.sales_revenue_raw
@@ -1242,12 +1270,19 @@ class AccountingEngine:
         world: MultiCityWorld,
         *,
         trader_archetypes: Mapping[str, Enum | str] | None = None,
+        ship_type_names: Mapping[str, str] | None = None,
+        fleet_mandate_roles: Mapping[str, Enum | str] | None = None,
     ) -> dict[str, Any]:
         """匯出結構化會計損益與對帳摘要（供診斷腳本、長跑里程碑與 acceptance_scorecard 使用）。"""
         m_scale = self._money_scale
         q_scale = self._qty_scale
         cash_recon = self.verify_cash_reconciliation(world)
         fleet_recon = self.verify_fleet_to_owner_reconciliation(world)
+
+        def _unwrap_enum(raw_val: Enum | str | None, default: str) -> str:
+            if raw_val is None:
+                return default
+            return raw_val.value if isinstance(raw_val, Enum) else str(raw_val)
 
         # 1. 22 商（總計＋按三大流派）會計損益
         traders_total = PnLBucket()
@@ -1260,12 +1295,11 @@ class AccountingEngine:
         for acct in trader_accounts:
             b = self._account_buckets.get(acct, PnLBucket())
             traders_total.add_from(b)
-            arch_val = "unknown"
-            if trader_archetypes is not None and acct.entity_id in trader_archetypes:
-                raw_arch = trader_archetypes[acct.entity_id]
-                arch_val = (
-                    raw_arch.value if isinstance(raw_arch, Enum) else str(raw_arch)
-                )
+            arch_val = (
+                _unwrap_enum(trader_archetypes.get(acct.entity_id), "unknown")
+                if trader_archetypes is not None
+                else "unknown"
+            )
             arch_b = by_archetype.get(arch_val)
             if arch_b is None:
                 arch_b = PnLBucket()
@@ -1297,7 +1331,7 @@ class AccountingEngine:
                 player_total.add_from(b)
                 player_count += 1
 
-        # 3. 現役船隊利潤中心績效分佈
+        # 3. 現役船隊利潤中心績效分佈＋依主船型彙總＋前／後 5 名明細＋已結清歸檔桶
         active_trader_fleets = [
             fl
             for fl in world.fleet_registry.list_fleets()
@@ -1306,6 +1340,14 @@ class AccountingEngine:
         fleet_gm_pcts: list[float] = []
         fleet_nm_pcts: list[float] = []
         positive_net_fleets = 0
+        by_type_acc: dict[str, dict[str, Any]] = {}
+        top_candidates: list[
+            tuple[Fraction, int, str, dict[str, Any]]
+        ] = []
+        bottom_candidates: list[
+            tuple[int, Fraction, int, str, dict[str, Any]]
+        ] = []
+
         for fl in active_trader_fleets:
             fb = self._fleet_buckets.get(fl.fleet_id, PnLBucket())
             if fb.operating_net_profit_raw > 0:
@@ -1313,9 +1355,173 @@ class AccountingEngine:
             gm_r = fb.gross_margin_ratio()
             nm_r = fb.operating_net_margin_ratio()
             if gm_r is not None:
-                fleet_gm_pcts.append(float(gm_r * 100))
+                fleet_gm_pcts.append(float(gm_r * PERCENT_MULTIPLIER))
             if nm_r is not None:
-                fleet_nm_pcts.append(float(nm_r * 100))
+                fleet_nm_pcts.append(float(nm_r * PERCENT_MULTIPLIER))
+
+            ship_counts: dict[str, int] = {}
+            ship_first_idx: dict[str, int] = {}
+            for idx_sh, sh in enumerate(fl.ships):
+                st_id = sh.ship_type.ship_type_id
+                if st_id not in ship_first_idx:
+                    ship_first_idx[st_id] = idx_sh
+                ship_counts[st_id] = ship_counts.get(st_id, 0) + 1
+            primary_st_id = (
+                max(ship_counts.keys(), key=lambda k: ship_counts[k])
+                if ship_counts
+                else "unknown"
+            )
+            primary_st_name = (
+                ship_type_names.get(primary_st_id, primary_st_id)
+                if ship_type_names is not None
+                else primary_st_id
+            )
+
+            t_acc = by_type_acc.get(primary_st_id)
+            if t_acc is None:
+                t_acc = {
+                    "ship_type_id": primary_st_id,
+                    "name_zh_tw": primary_st_name,
+                    "active_fleet_count": 0,
+                    "positive_net_profit_fleets": 0,
+                    "final_ship_count": 0,
+                    "bucket": PnLBucket(),
+                }
+                by_type_acc[primary_st_id] = t_acc
+            t_acc["active_fleet_count"] += 1
+            if fb.operating_net_profit_raw > 0:
+                t_acc["positive_net_profit_fleets"] += 1
+            t_acc["final_ship_count"] += len(fl.ships)
+            t_acc["bucket"].add_from(fb)
+
+            if nm_r is not None or fb.operating_net_profit_raw < 0:
+                owner_id = fl.owner_account.entity_id
+                arch_val = (
+                    _unwrap_enum(trader_archetypes.get(owner_id), "unknown")
+                    if trader_archetypes is not None
+                    else "unknown"
+                )
+                m_role_val = (
+                    _unwrap_enum(fleet_mandate_roles.get(fl.fleet_id), "unassigned")
+                    if fleet_mandate_roles is not None
+                    else "unassigned"
+                )
+                if m_role_val in LINER_MANDATE_ROLES:
+                    m_track = "liner"
+                elif m_role_val == ROAMER_MANDATE_ROLE:
+                    m_track = "roamer"
+                else:
+                    m_track = "unassigned"
+                ships_by_type_list = [
+                    {
+                        "ship_type_id": st_id,
+                        "name_zh_tw": (
+                            ship_type_names.get(st_id, st_id)
+                            if ship_type_names is not None
+                            else st_id
+                        ),
+                        "count": cnt,
+                    }
+                    for st_id, cnt in sorted(
+                        ship_counts.items(),
+                        key=lambda kv: (-kv[1], ship_first_idx[kv[0]]),
+                    )
+                ]
+                fl_meta = {
+                    "fleet_id": fl.fleet_id,
+                    "owner_id": owner_id,
+                    "owner_account": str(fl.owner_account),
+                    "archetype": arch_val,
+                    "primary_ship_type_id": primary_st_id,
+                    "primary_ship_type_name_zh_tw": primary_st_name,
+                    "ship_count": len(fl.ships),
+                    "ships_by_type": ships_by_type_list,
+                    "mandate_role": m_role_val,
+                    "mandate_track": m_track,
+                    "bucket": fb,
+                }
+                if nm_r is not None:
+                    top_candidates.append(
+                        (nm_r, fb.operating_net_profit_raw, fl.fleet_id, fl_meta)
+                    )
+                    bottom_candidates.append(
+                        (1, nm_r, fb.operating_net_profit_raw, fl.fleet_id, fl_meta)
+                    )
+                else:
+                    bottom_candidates.append(
+                        (
+                            0,
+                            Fraction(0, 1),
+                            fb.operating_net_profit_raw,
+                            fl.fleet_id,
+                            fl_meta,
+                        )
+                    )
+
+        ordered_ship_type_ids: list[str] = []
+        seen_ship_type_ids: set[str] = set()
+        if ship_type_names is not None:
+            for st_id in ship_type_names.keys():
+                if st_id in by_type_acc and st_id not in seen_ship_type_ids:
+                    ordered_ship_type_ids.append(st_id)
+                    seen_ship_type_ids.add(st_id)
+        for st_id in sorted(by_type_acc.keys()):
+            if st_id not in seen_ship_type_ids:
+                ordered_ship_type_ids.append(st_id)
+                seen_ship_type_ids.add(st_id)
+
+        fleet_by_ship_type: list[dict[str, Any]] = []
+        for st_id in ordered_ship_type_ids:
+            t_acc = by_type_acc[st_id]
+            t_bucket: PnLBucket = t_acc["bucket"]
+            fleet_by_ship_type.append(
+                {
+                    "ship_type_id": t_acc["ship_type_id"],
+                    "name_zh_tw": t_acc["name_zh_tw"],
+                    "active_fleet_count": t_acc["active_fleet_count"],
+                    "positive_net_profit_fleets": t_acc["positive_net_profit_fleets"],
+                    "final_ship_count": t_acc["final_ship_count"],
+                    **t_bucket.to_dict(m_scale),
+                }
+            )
+
+        retired_traders_total = PnLBucket()
+        for acct, rb in self._retired_fleet_buckets.items():
+            if acct.account_type is AccountType.TRADER:
+                retired_traders_total.add_from(rb)
+
+        non_fleet_traders_total = PnLBucket()
+        for acct, nf in self._owner_non_fleet_buckets.items():
+            if acct.account_type is AccountType.TRADER:
+                non_fleet_traders_total.add_from(nf)
+
+        top_candidates.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        bottom_candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+
+        def _serialize_fleet_meta(meta: dict[str, Any]) -> dict[str, Any]:
+            bucket: PnLBucket = meta["bucket"]
+            return {
+                "fleet_id": meta["fleet_id"],
+                "owner_id": meta["owner_id"],
+                "owner_account": meta["owner_account"],
+                "archetype": meta["archetype"],
+                "primary_ship_type_id": meta["primary_ship_type_id"],
+                "primary_ship_type_name_zh_tw": meta["primary_ship_type_name_zh_tw"],
+                "ship_count": meta["ship_count"],
+                "ships_by_type": meta["ships_by_type"],
+                "mandate_role": meta["mandate_role"],
+                "mandate_track": meta["mandate_track"],
+                **bucket.to_dict(m_scale),
+            }
+
+        top_5_fleets = [
+            _serialize_fleet_meta(item[3])
+            for item in top_candidates[:TOP_BOTTOM_RANK_LIMIT]
+        ]
+        bottom_5_fleets = [
+            _serialize_fleet_meta(item[4])
+            for item in bottom_candidates[:TOP_BOTTOM_RANK_LIMIT]
+        ]
         active_fleet_count = len(active_trader_fleets)
 
         # 4. 工坊產業群組（owner × city × recipe）管理損益＋前/後 5 名＋20 配方彙總
@@ -1390,10 +1596,12 @@ class AccountingEngine:
             ),
         )
         top_5_groups = [
-            gb.to_dict(m_scale, q_scale) for _, gb in sorted_desc[:5]
+            gb.to_dict(m_scale, q_scale)
+            for _, gb in sorted_desc[:TOP_BOTTOM_RANK_LIMIT]
         ]
         bottom_5_groups = [
-            gb.to_dict(m_scale, q_scale) for _, gb in sorted_asc[:5]
+            gb.to_dict(m_scale, q_scale)
+            for _, gb in sorted_asc[:TOP_BOTTOM_RANK_LIMIT]
         ]
 
         recipe_summary_list: list[dict[str, Any]] = []
@@ -1416,10 +1624,14 @@ class AccountingEngine:
                     "wages_paid": float(Fraction(r_wages, m_scale)),
                     "net_profit": float(Fraction(r_net, m_scale)),
                     "gross_margin_pct": (
-                        float(Fraction(r_gross, r_out) * 100) if r_out > 0 else None
+                        float(Fraction(r_gross, r_out) * PERCENT_MULTIPLIER)
+                        if r_out > 0
+                        else None
                     ),
                     "net_margin_pct": (
-                        float(Fraction(r_net, r_out) * 100) if r_out > 0 else None
+                        float(Fraction(r_net, r_out) * PERCENT_MULTIPLIER)
+                        if r_out > 0
+                        else None
                     ),
                     "output_qty": float(Fraction(r_item["output_qty_raw"], q_scale)),
                 }
@@ -1449,19 +1661,38 @@ class AccountingEngine:
                 "active_fleet_count": active_fleet_count,
                 "positive_net_profit_count": positive_net_fleets,
                 "positive_net_profit_pct": (
-                    float(Fraction(positive_net_fleets, active_fleet_count) * 100)
+                    float(
+                        Fraction(positive_net_fleets, active_fleet_count)
+                        * PERCENT_MULTIPLIER
+                    )
                     if active_fleet_count > 0
                     else None
                 ),
                 "gross_margin_pct": _quantile_summary(fleet_gm_pcts),
                 "net_margin_pct": _quantile_summary(fleet_nm_pcts),
+                "by_ship_type": fleet_by_ship_type,
+                "retired_fleets_total": (
+                    retired_traders_total.to_dict(m_scale)
+                    if retired_traders_total.has_any_activity()
+                    else None
+                ),
+                "non_fleet_traders_total": (
+                    non_fleet_traders_total.to_dict(m_scale)
+                    if non_fleet_traders_total.has_any_activity()
+                    else None
+                ),
+                "top_5_by_net_margin": top_5_fleets,
+                "bottom_5_by_net_margin": bottom_5_fleets,
             },
             "workshop_groups": {
                 "group_count": ws_group_count,
                 "active_group_count": len(operating_groups),
                 "positive_net_profit_count": positive_ws_groups,
                 "positive_net_profit_pct": (
-                    float(Fraction(positive_ws_groups, ws_group_count) * 100)
+                    float(
+                        Fraction(positive_ws_groups, ws_group_count)
+                        * PERCENT_MULTIPLIER
+                    )
                     if ws_group_count > 0
                     else None
                 ),
@@ -1476,12 +1707,12 @@ class AccountingEngine:
                 "net_profit_raw": ws_net_raw,
                 "net_profit": float(Fraction(ws_net_raw, m_scale)),
                 "gross_margin_pct": (
-                    float(Fraction(ws_gross_raw, ws_out_raw) * 100)
+                    float(Fraction(ws_gross_raw, ws_out_raw) * PERCENT_MULTIPLIER)
                     if ws_out_raw > 0
                     else None
                 ),
                 "net_margin_pct": (
-                    float(Fraction(ws_net_raw, ws_out_raw) * 100)
+                    float(Fraction(ws_net_raw, ws_out_raw) * PERCENT_MULTIPLIER)
                     if ws_out_raw > 0
                     else None
                 ),

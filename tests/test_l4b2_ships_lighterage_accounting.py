@@ -1032,6 +1032,87 @@ def test_l4b2_acceptance_scorecard_and_legacy_na_compatibility() -> None:
                     "positive_net_profit_pct": 93.94,
                     "gross_margin_pct": {"min": 12.0, "median": 33.5, "max": 52.0},
                     "net_margin_pct": {"min": -4.0, "median": 17.8, "max": 38.0},
+                    "by_ship_type": [
+                        {
+                            "ship_type_id": "niaochuan",
+                            "name_zh_tw": "鳥船（閩浙快哨船）",
+                            "active_fleet_count": 32,
+                            "positive_net_profit_fleets": 31,
+                            "final_ship_count": 33,
+                            "total_revenue": 1000000.0,
+                            "cogs": 650000.0,
+                            "gross_profit": 350000.0,
+                            "gross_margin_pct": 35.0,
+                            "trade_tax": 40000.0,
+                            "crew_wages": 100000.0,
+                            "ship_repair": 15000.0,
+                            "lighterage_fee": 0.0,
+                            "operating_net_profit": 195000.0,
+                            "operating_net_margin_pct": 19.5,
+                        }
+                    ],
+                    "retired_fleets_total": {
+                        "total_revenue": 200000.0,
+                        "cogs": 130000.0,
+                        "gross_profit": 70000.0,
+                        "gross_margin_pct": 35.0,
+                        "trade_tax": 8000.0,
+                        "crew_wages": 20000.0,
+                        "ship_repair": 3000.0,
+                        "lighterage_fee": 12450.0,
+                        "operating_net_profit": 26550.0,
+                        "operating_net_margin_pct": 13.28,
+                    },
+                    "top_5_by_net_margin": [
+                        {
+                            "fleet_id": "trader_sakai_1_fleet_0",
+                            "owner_id": "trader_sakai_1",
+                            "archetype": "regional_staple",
+                            "ships_by_type": [
+                                {
+                                    "ship_type_id": "niaochuan",
+                                    "name_zh_tw": "鳥船（閩浙快哨船）",
+                                    "count": 2,
+                                }
+                            ],
+                            "mandate_role": "staple_feeder_loop",
+                            "mandate_track": "liner",
+                            "total_revenue": 80000.0,
+                            "cogs": 50000.0,
+                            "gross_profit": 30000.0,
+                            "gross_margin_pct": 37.5,
+                            "crew_wages": 6000.0,
+                            "ship_repair": 1000.0,
+                            "lighterage_fee": 0.0,
+                            "operating_net_profit": 20000.0,
+                            "operating_net_margin_pct": 25.0,
+                        }
+                    ],
+                    "bottom_5_by_net_margin": [
+                        {
+                            "fleet_id": "trader_batavia_1_fleet_0",
+                            "owner_id": "trader_batavia_1",
+                            "archetype": "trunk_merchant",
+                            "ships_by_type": [
+                                {
+                                    "ship_type_id": "galleon",
+                                    "name_zh_tw": "卡拉克／蓋倫遠洋巨舶",
+                                    "count": 1,
+                                }
+                            ],
+                            "mandate_role": "opportunist_roamer",
+                            "mandate_track": "roamer",
+                            "total_revenue": 25000.0,
+                            "cogs": 20000.0,
+                            "gross_profit": 5000.0,
+                            "gross_margin_pct": 20.0,
+                            "crew_wages": 5000.0,
+                            "ship_repair": 800.0,
+                            "lighterage_fee": 200.0,
+                            "operating_net_profit": -1000.0,
+                            "operating_net_margin_pct": -4.0,
+                        }
+                    ],
                 },
                 "workshop_groups": {
                     "group_count": 48,
@@ -1135,10 +1216,37 @@ def test_l4b2_acceptance_scorecard_and_legacy_na_compatibility() -> None:
     assert "獨立會計損益與毛利／純利率總覽" in md
     assert "商號三大流派與公私體系會計損益總表" in md
     assert "現役船隊利潤中心績效分佈摘要" in md
+    assert "#### 按船隊主船型彙總損益與利潤率" in md
+    assert "| 船型 | 現役隊數(正純利) | 期末總船數 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 貿易稅(元) | 水手薪(元) | 修船費(元) | 駁船費(元) | 營業純利(元) | 營業純利率% |" in md
+    assert "已結清歸檔船隊 (`retired_fleets`)" in md
+    assert "#### 營業純利率最高前 5 ＋ 最低前 5 現役船隊明細" in md
+    assert "| 分榜 | 船隊 ID | 所屬商號（及流派） | 船型×艘數 | 當前委任角色 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 水手薪(元) | 修船費(元) | 駁船費(元) | 營業純利(元) | 營業純利率% |" in md
+    assert "`trader_sakai_1` (近海民生)" in md
+    assert "班輪 (穩糧補給)" in md
+    assert "`trader_batavia_1` (主幹特產)" in md
+    assert "機動 (自由套利)" in md
     assert "工坊群組（業主 × 城市 × 配方）管理損益摘要" in md
     assert "N/A" in md
     for forbidden in ("PASS", "WARN", "FAIL"):
         assert forbidden not in md
+
+    # 舊版僅含分位數、缺船隊明細子表之 L4B.2 JSON 亦須無誤略過且維持摘要渲染
+    older_l4b2 = copy.deepcopy(l4b2_base)
+    older_fpc = older_l4b2["funded_subrun"]["accounting_summary"]["fleet_profit_centers"]
+    for new_k in (
+        "by_ship_type",
+        "retired_fleets_total",
+        "non_fleet_traders_total",
+        "top_5_by_net_margin",
+        "bottom_5_by_net_margin",
+    ):
+        older_fpc.pop(new_k, None)
+    older_md = format_scorecard_markdown(
+        extract_scorecard(baseline_json=older_l4b2), has_compare=False
+    )
+    assert "### 2. 現役船隊利潤中心績效分佈摘要" in older_md
+    assert "#### 按船隊主船型彙總損益與利潤率" not in older_md
+    assert "#### 營業純利率最高前 5 ＋ 最低前 5 現役船隊明細" not in older_md
 
 
 def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
@@ -1309,4 +1417,156 @@ def test_l4b2_hull_deferral_cache_exact_equivalence() -> None:
     assert fleet.fleet_id not in hull_mgr._routine_defer_cache
     assert ship0.ship_id in {s.ship_id for s in fleet.ships}
     assert fleet.min_hull_ratio == hull_mgr.config.routine_repair_target_ratio
+
+
+def test_l4b2_fleet_pnl_breakdown_export_and_reconciliation() -> None:
+    """驗證船隊按主船型彙總、前／後 5 名明細、已結清歸檔桶與 traders_total 全欄位 0 誤差對帳。"""
+    from silver_sim.world import CrewWagePaymentRecord
+
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(bundle, seed_override=TEST_SEED)
+    w = built.world
+    ae = built.accounting_engine
+    assert ae is not None
+    assert built.trader_ai is not None
+
+    for _ in range(SMOKE_DAYS):
+        w.advance_day()
+
+    trader_archetypes = {t.trader_id: t.archetype for t in bundle.world_map.traders}
+    ship_type_names = {st.ship_type_id: st.name_zh_tw for st in bundle.ship_types}
+    mandate_roles = {
+        fid: m.role for fid, m in built.trader_ai.mandates_snapshot().items()
+    }
+    summary = ae.export_summary_dict(
+        w,
+        trader_archetypes=trader_archetypes,
+        ship_type_names=ship_type_names,
+        fleet_mandate_roles=mandate_roles,
+    )
+    assert summary["accounting_cash_reconcile_max_diff_raw"] == 0
+    assert summary["fleet_to_trader_pnl_max_diff_raw"] == 0
+
+    fpc = summary["fleet_profit_centers"]
+    by_st = fpc["by_ship_type"]
+    retired = fpc["retired_fleets_total"] or {}
+    non_fleet = fpc["non_fleet_traders_total"] or {}
+    traders_tot = summary["traders_total"]
+
+    assert len(by_st) > 0
+    expected_order = [
+        st.ship_type_id
+        for st in bundle.ship_types
+        if any(row["ship_type_id"] == st.ship_type_id for row in by_st)
+    ]
+    assert [row["ship_type_id"] for row in by_st] == expected_order
+
+    reconcile_raw_fields = (
+        "total_revenue_raw",
+        "cogs_raw",
+        "gross_profit_raw",
+        "trade_tax_raw",
+        "crew_wages_raw",
+        "ship_repair_raw",
+        "lighterage_fee_raw",
+        "operating_net_profit_raw",
+        "capex_ship_purchase_raw",
+    )
+    for field_name in reconcile_raw_fields:
+        agg_val = (
+            sum(int(row[field_name]) for row in by_st)
+            + int(retired.get(field_name, 0))
+            + int(non_fleet.get(field_name, 0))
+        )
+        assert agg_val == int(traders_tot[field_name])
+
+    top5 = fpc["top_5_by_net_margin"]
+    bot5 = fpc["bottom_5_by_net_margin"]
+    assert 1 <= len(top5) <= 5
+    assert 1 <= len(bot5) <= 5
+    for idx in range(len(top5) - 1):
+        assert float(top5[idx]["operating_net_margin_pct"]) >= float(
+            top5[idx + 1]["operating_net_margin_pct"]
+        )
+    for fl_entry in [*top5, *bot5]:
+        exp_role = mandate_roles.get(fl_entry["fleet_id"])
+        if exp_role is not None:
+            assert fl_entry["mandate_role"] == exp_role.value
+            if exp_role in (MandateRole.STAPLE_FEEDER_LOOP, MandateRole.TRUNK_TRADE_LOOP):
+                assert fl_entry["mandate_track"] == "liner"
+            else:
+                assert fl_entry["mandate_track"] == "roamer"
+
+    # 2. 驗證 retired_fleets_total 非 0 與零營收虧損船隊進入 Bottom 5 第一位（且對帳維持 0 誤差）
+    built2 = build_world_from_data(bundle, seed_override=TEST_SEED)
+    w2 = built2.world
+    ae2 = built2.accounting_engine
+    assert ae2 is not None
+    trader_fleets = [
+        fl
+        for fl in w2.fleet_registry.list_fleets()
+        if fl.owner_account.account_type is AccountType.TRADER
+    ]
+    fl_win = trader_fleets[0]
+    fl_zero_loss = trader_fleets[1]
+    fl_retire = trader_fleets[2]
+    city_id = w2.list_city_ids()[0]
+    city = w2.get_city(city_id)
+    m_scale = w2.config.money_scale
+
+    ae2.record_market_sell(
+        city_account=city.city_account,
+        gov_account=city.gov_account,
+        seller_account=fl_win.owner_account,
+        fleet_id=fl_win.fleet_id,
+        trade_amount_raw=100 * m_scale,
+        city_tax_raw=5 * m_scale,
+        gov_tax_raw=0,
+        seller_cogs_raw=40 * m_scale,
+    )
+    ae2.record_market_sell(
+        city_account=city.city_account,
+        gov_account=city.gov_account,
+        seller_account=fl_retire.owner_account,
+        fleet_id=fl_retire.fleet_id,
+        trade_amount_raw=80 * m_scale,
+        city_tax_raw=4 * m_scale,
+        gov_tax_raw=0,
+        seller_cogs_raw=30 * m_scale,
+    )
+    ae2.retire_fleets_for_reorg(
+        owner_account=fl_retire.owner_account,
+        fleet_ids=(fl_retire.fleet_id,),
+    )
+    ae2.record_crew_wages(
+        (
+            CrewWagePaymentRecord(
+                fleet_id=fl_zero_loss.fleet_id,
+                owner_account=fl_zero_loss.owner_account,
+                amount=Money(raw=50 * m_scale, scale=m_scale),
+            ),
+        )
+    )
+    assert ae2.verify_fleet_to_owner_reconciliation(w2).max_abs_diff_raw == 0
+
+    summary2 = ae2.export_summary_dict(
+        w2,
+        trader_archetypes=trader_archetypes,
+        ship_type_names=ship_type_names,
+    )
+    assert summary2["fleet_to_trader_pnl_max_diff_raw"] == 0
+    fpc2 = summary2["fleet_profit_centers"]
+    assert fpc2["retired_fleets_total"] is not None
+    assert fpc2["retired_fleets_total"]["total_revenue_raw"] == 80 * m_scale
+    assert fpc2["bottom_5_by_net_margin"][0]["fleet_id"] == fl_zero_loss.fleet_id
+    assert fpc2["bottom_5_by_net_margin"][0]["operating_net_margin_pct"] is None
+    assert fpc2["bottom_5_by_net_margin"][0]["operating_net_profit_raw"] == -50 * m_scale
+
+    for field_name in reconcile_raw_fields:
+        agg_val2 = (
+            sum(int(row[field_name]) for row in fpc2["by_ship_type"])
+            + int(fpc2["retired_fleets_total"].get(field_name, 0))
+            + int((fpc2["non_fleet_traders_total"] or {}).get(field_name, 0))
+        )
+        assert agg_val2 == int(summary2["traders_total"][field_name])
 

@@ -40,6 +40,20 @@ ARCHETYPE_LABELS: tuple[tuple[str, str], ...] = (
     ("venture_arbitrageur", "遠洋急單商 (venture_arbitrageur)"),
 )
 
+ARCHETYPE_SHORT_LABELS: dict[str, str] = {
+    "regional_staple": "近海民生",
+    "trunk_merchant": "主幹特產",
+    "venture_arbitrageur": "遠洋急單",
+}
+
+MANDATE_ROLE_LABELS: dict[str, str] = {
+    "staple_feeder_loop": "班輪 (穩糧補給)",
+    "trunk_trade_loop": "班輪 (主幹特產)",
+    "opportunist_roamer": "機動 (自由套利)",
+    "liner": "班輪",
+    "roamer": "機動",
+}
+
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
     "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
@@ -2404,6 +2418,134 @@ def format_scorecard_markdown(
                     "",
                 ]
             )
+
+            by_ship_type = _as_list(fpc.get("by_ship_type"))
+            retired_tot = _as_dict(fpc.get("retired_fleets_total"))
+            non_fleet_tot = _as_dict(fpc.get("non_fleet_traders_total"))
+            if by_ship_type or retired_tot is not None or non_fleet_tot is not None:
+                lines.extend(
+                    [
+                        "#### 按船隊主船型彙總損益與利潤率",
+                        "",
+                        "| 船型 | 現役隊數(正純利) | 期末總船數 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 貿易稅(元) | 水手薪(元) | 修船費(元) | 駁船費(元) | 營業純利(元) | 營業純利率% |",
+                        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                    ]
+                )
+
+                def _append_fleet_type_row(
+                    label: str,
+                    fleets_col: str,
+                    ships_col: str,
+                    row_data: dict[str, Any],
+                ) -> None:
+                    gm_v = row_data.get("gross_margin_pct")
+                    nm_v = row_data.get("operating_net_margin_pct")
+                    gm_str = f"{_fmt_num(gm_v, 1)}%" if gm_v is not None else "N/A"
+                    nm_str = f"{_fmt_num(nm_v, 1)}%" if nm_v is not None else "N/A"
+                    lines.append(
+                        f"| {label} | {fleets_col} | {ships_col} | "
+                        f"{_fmt_num(row_data.get('total_revenue'), 1)} | "
+                        f"{_fmt_num(row_data.get('cogs'), 1)} | "
+                        f"{_fmt_num(row_data.get('gross_profit'), 1)} | "
+                        f"{gm_str} | "
+                        f"{_fmt_num(row_data.get('trade_tax'), 1)} | "
+                        f"{_fmt_num(row_data.get('crew_wages'), 1)} | "
+                        f"{_fmt_num(row_data.get('ship_repair'), 1)} | "
+                        f"{_fmt_num(row_data.get('lighterage_fee'), 1)} | "
+                        f"{_fmt_num(row_data.get('operating_net_profit'), 1)} | "
+                        f"{nm_str} |"
+                    )
+
+                for st_row in by_ship_type:
+                    st_id = str(st_row.get("ship_type_id", "unknown"))
+                    st_name = str(st_row.get("name_zh_tw") or st_id)
+                    st_label = (
+                        f"{st_name} (`{st_id}`)"
+                        if st_name != st_id
+                        else f"`{st_id}`"
+                    )
+                    fleets_col = (
+                        f"{_fmt_num(st_row.get('active_fleet_count'), 0)} "
+                        f"({_fmt_num(st_row.get('positive_net_profit_fleets'), 0)})"
+                    )
+                    ships_col = _fmt_num(st_row.get("final_ship_count"), 0)
+                    _append_fleet_type_row(st_label, fleets_col, ships_col, st_row)
+
+                if retired_tot:
+                    _append_fleet_type_row(
+                        "已結清歸檔船隊 (`retired_fleets`)", "-", "0", retired_tot
+                    )
+                if non_fleet_tot:
+                    _append_fleet_type_row(
+                        "商號非船隊項目 (`non_fleet`)", "-", "0", non_fleet_tot
+                    )
+                lines.append("")
+
+            top5_fl = _as_list(fpc.get("top_5_by_net_margin"))
+            bot5_fl = _as_list(fpc.get("bottom_5_by_net_margin"))
+            if top5_fl or bot5_fl:
+                lines.extend(
+                    [
+                        "#### 營業純利率最高前 5 ＋ 最低前 5 現役船隊明細",
+                        "",
+                        "| 分榜 | 船隊 ID | 所屬商號（及流派） | 船型×艘數 | 當前委任角色 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 水手薪(元) | 修船費(元) | 駁船費(元) | 營業純利(元) | 營業純利率% |",
+                        "|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                    ]
+                )
+
+                def _append_fleet_rank_row(rank_label: str, fl_row: dict[str, Any]) -> None:
+                    fid = str(fl_row.get("fleet_id", "N/A"))
+                    owner_id = str(fl_row.get("owner_id", "N/A"))
+                    arch = str(fl_row.get("archetype", "unknown"))
+                    owner_cell = (
+                        f"`{owner_id}` ({ARCHETYPE_SHORT_LABELS.get(arch, arch)})"
+                    )
+                    sbt = _as_list(fl_row.get("ships_by_type"))
+                    if sbt:
+                        comp_parts: list[str] = []
+                        for s_item in sbt:
+                            s_id = str(s_item.get("ship_type_id", "unknown"))
+                            s_name = str(s_item.get("name_zh_tw") or s_id)
+                            s_cnt = _fmt_num(s_item.get("count"), 0)
+                            if s_name != s_id:
+                                comp_parts.append(f"{s_name} (`{s_id}`) ×{s_cnt}")
+                            else:
+                                comp_parts.append(f"`{s_id}` ×{s_cnt}")
+                        comp_cell = " + ".join(comp_parts)
+                    else:
+                        p_id = str(fl_row.get("primary_ship_type_id", "unknown"))
+                        p_name = str(fl_row.get("primary_ship_type_name_zh_tw") or p_id)
+                        s_cnt = _fmt_num(fl_row.get("ship_count"), 0)
+                        if p_name != p_id:
+                            comp_cell = f"{p_name} (`{p_id}`) ×{s_cnt}"
+                        else:
+                            comp_cell = f"`{p_id}` ×{s_cnt}"
+
+                    m_role = str(fl_row.get("mandate_role", ""))
+                    m_track = str(fl_row.get("mandate_track", ""))
+                    mandate_cell = MANDATE_ROLE_LABELS.get(
+                        m_role, MANDATE_ROLE_LABELS.get(m_track, "N/A")
+                    )
+                    gm_v = fl_row.get("gross_margin_pct")
+                    nm_v = fl_row.get("operating_net_margin_pct")
+                    gm_str = f"{_fmt_num(gm_v, 1)}%" if gm_v is not None else "N/A"
+                    nm_str = f"{_fmt_num(nm_v, 1)}%" if nm_v is not None else "N/A"
+                    lines.append(
+                        f"| {rank_label} | `{fid}` | {owner_cell} | {comp_cell} | "
+                        f"{mandate_cell} | {_fmt_num(fl_row.get('total_revenue'), 1)} | "
+                        f"{_fmt_num(fl_row.get('cogs'), 1)} | "
+                        f"{_fmt_num(fl_row.get('gross_profit'), 1)} | {gm_str} | "
+                        f"{_fmt_num(fl_row.get('crew_wages'), 1)} | "
+                        f"{_fmt_num(fl_row.get('ship_repair'), 1)} | "
+                        f"{_fmt_num(fl_row.get('lighterage_fee'), 1)} | "
+                        f"{_fmt_num(fl_row.get('operating_net_profit'), 1)} | {nm_str} |"
+                    )
+
+                for rank_idx, fl_row in enumerate(top5_fl, start=1):
+                    _append_fleet_rank_row(f"Top {rank_idx}", fl_row)
+                for rank_idx, fl_row in enumerate(bot5_fl, start=1):
+                    _append_fleet_rank_row(f"Bottom {rank_idx}", fl_row)
+                lines.append("")
 
         wsg = _as_dict(acc.get("workshop_groups"))
         if wsg is not None:

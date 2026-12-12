@@ -256,9 +256,21 @@ def build_l4b2_report_payload(
     # 3. 獨立會計引擎對帳與損益摘要＋記憶體用量檢查
     ae = built.accounting_engine
     trader_archetypes = {tr.trader_id: tr.archetype for tr in bundle.world_map.traders}
+    ship_type_names = {st.ship_type_id: st.name_zh_tw for st in bundle.ship_types}
+    fleet_mandate_roles: dict[str, Enum | str] = (
+        {
+            fid: mandate.role
+            for fid, mandate in built.trader_ai.mandates_snapshot().items()
+        }
+        if built.trader_ai is not None
+        else {}
+    )
     if ae is not None:
         accounting_summary = ae.export_summary_dict(
-            world, trader_archetypes=trader_archetypes
+            world,
+            trader_archetypes=trader_archetypes,
+            ship_type_names=ship_type_names,
+            fleet_mandate_roles=fleet_mandate_roles,
         )
         mem_bytes = estimate_accounting_engine_memory_bytes(ae)
         accounting_summary["accounting_engine_memory_bytes"] = mem_bytes
