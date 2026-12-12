@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
 
@@ -143,6 +143,8 @@ class Ship:
     crew_count: int | None = None
     hull_scale: int = 100
     current_hull_raw: int | None = None
+    _max_hull_raw: int = field(init=False, repr=False, compare=False)
+    _hull_ratio: Fraction = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.ship_id:
@@ -181,10 +183,12 @@ class Ship:
                 f"current_hull_raw ({resolved_hull}) out of bounds [0, {max_raw}]"
             )
         object.__setattr__(self, "current_hull_raw", resolved_hull)
+        object.__setattr__(self, "_max_hull_raw", max_raw)
+        object.__setattr__(self, "_hull_ratio", Fraction(resolved_hull, max_raw))
 
     @property
     def max_hull_raw(self) -> int:
-        return (self.ship_type.max_hull * self.hull_scale).numerator
+        return self._max_hull_raw
 
     @property
     def effective_hull_raw(self) -> int:
@@ -193,7 +197,7 @@ class Ship:
 
     @property
     def hull_ratio(self) -> Fraction:
-        return Fraction(self.effective_hull_raw, self.max_hull_raw)
+        return self._hull_ratio
 
     @property
     def current_hull(self) -> Fraction:
@@ -498,6 +502,7 @@ class Fleet:
         self._fleet_id = fleet_id
         self._owner_account = owner_account
         self._ships: tuple[Ship, ...] = tuple(sorted(ships, key=lambda s: s.ship_id))
+        self._min_hull_ratio: Fraction = min(s.hull_ratio for s in self._ships)
         self._status = FleetStatus.DOCKED
         self._current_port_id: str | None = port_id
         self._arrived_tick = arrived_tick
@@ -561,7 +566,7 @@ class Fleet:
     @property
     def min_hull_ratio(self) -> Fraction:
         """隊內所有船隻之最低船體耐久比例（[0, 1]）。"""
-        return min(s.hull_ratio for s in self._ships)
+        return self._min_hull_ratio
 
     def effective_speed_cells_per_tick(
         self, hull_config: HullRepairConfig | None = None
@@ -655,6 +660,7 @@ class Fleet:
                 raise ValueError(f"Duplicate ship_id in fleet: {ship.ship_id!r}")
             seen.add(ship.ship_id)
         self._ships = tuple(sorted(new_ships, key=lambda s: s.ship_id))
+        self._min_hull_ratio = min(s.hull_ratio for s in self._ships)
 
     def update_ships_hull(
         self, updated_hull_raw_by_ship_id: Mapping[str, int]
@@ -668,6 +674,7 @@ class Fleet:
             else ship
             for ship in self._ships
         )
+        self._min_hull_ratio = min(s.hull_ratio for s in self._ships)
 
     def start_repair(
         self,

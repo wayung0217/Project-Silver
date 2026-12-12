@@ -316,18 +316,15 @@ def compute_voyage_hull_wear_ratio(
     if ship_type.base_wear_rate_per_sailing_day == 0:
         return Fraction(0, 1)
 
-    total_days = Fraction(actual_voyage_ticks, ticks_per_day)
-    total_dist = route.total_distance_cells
-    total_wear = Fraction(0, 1)
-    for seg in route.segments:
-        seg_days = total_days * (seg.distance_cells / total_dist)
-        total_wear += (
-            seg_days
-            * ship_type.base_wear_rate_per_sailing_day
-            * seg.sea_condition_wear_mult
-            * ship_type.rough_sea_wear_factor
-        )
-    return total_wear
+    if route.total_distance_cells <= 0 or not route.segments:
+        return Fraction(0, 1)
+
+    return (
+        Fraction(actual_voyage_ticks, ticks_per_day)
+        * route.weighted_wear_distance_ratio
+        * ship_type.base_wear_rate_per_sailing_day
+        * ship_type.rough_sea_wear_factor
+    )
 
 
 def compute_repair_hours(
@@ -706,6 +703,10 @@ class HullRepairManager:
         actual_voyage_ticks = max(1, current_tick - completed_voyage.departed_tick)
         updated_raw_by_ship: dict[str, int] = {}
         changed = False
+        floor_ratio = self._config.natural_wear_floor_ratio
+        floor_num = floor_ratio.numerator
+        floor_den = floor_ratio.denominator
+        cur_min = self._telemetry.min_observed_hull_ratio
 
         for ship in fleet.ships:
             wear_ratio = compute_voyage_hull_wear_ratio(
@@ -716,18 +717,28 @@ class HullRepairManager:
             )
             max_raw = ship.max_hull_raw
             old_raw = ship.effective_hull_raw
-            floor_raw = _ceil_fraction_to_int(
-                self._config.natural_wear_floor_ratio * Fraction(max_raw, 1)
+            floor_raw = (
+                (floor_num * max_raw + floor_den - 1) // floor_den
+                if floor_num > 0
+                else 0
             )
             if wear_ratio <= 0 or old_raw <= floor_raw:
                 new_raw = old_raw
             else:
-                wear_raw = _ceil_fraction_to_int(wear_ratio * Fraction(max_raw, 1))
+                wear_raw = (
+                    wear_ratio.numerator * max_raw + wear_ratio.denominator - 1
+                ) // wear_ratio.denominator
                 new_raw = max(floor_raw, old_raw - wear_raw)
             if new_raw != old_raw:
                 updated_raw_by_ship[ship.ship_id] = new_raw
                 changed = True
-            self._telemetry.observe_hull_ratio(Fraction(new_raw, max_raw))
+            if (
+                cur_min is None
+                or new_raw * cur_min.denominator < cur_min.numerator * max_raw
+            ):
+                obs_ratio = Fraction(new_raw, max_raw)
+                self._telemetry.observe_hull_ratio(obs_ratio)
+                cur_min = obs_ratio
 
         if changed:
             fleet.update_ships_hull(updated_raw_by_ship)
@@ -1000,6 +1011,14 @@ class HullRepairManager:
         if mandatory_only and not is_red:
             return None
 
+        routine_thresh = (
+            self._config.routine_repair_threshold_ratio
+            if routine_threshold_override is None
+            else routine_threshold_override
+        )
+        if not is_red and min_ratio > routine_thresh:
+            return None
+
         shipyard = self.get_shipyard(port_id)
         payer = fleet.owner_account
         balance = ledger.balance_of(payer)
@@ -1106,14 +1125,6 @@ class HullRepairManager:
             )
 
         # 常規保養（> 20% 且 <= threshold）：嚴格為主動 ACTIVE 支出且必保周轉金底線
-        routine_thresh = (
-            self._config.routine_repair_threshold_ratio
-            if routine_threshold_override is None
-            else routine_threshold_override
-        )
-        if min_ratio > routine_thresh:
-            return None
-
         routine_quote = self.quote_fleet_repair(
             fleet, port_id, target_ratio=routine_target
         )

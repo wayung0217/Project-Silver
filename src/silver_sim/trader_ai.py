@@ -6984,7 +6984,15 @@ class TrampTraderAI:
 
             # === Step 2.2：L4B 船體紅線（<= 20%）本港清倉強制進塢 ＋ 常規保養（<= 70% 空艙＋留存周轉金） ===
             hull_mgr = world.hull_repair_manager
-            if hull_mgr is not None and hull_mgr.enabled:
+            if (
+                hull_mgr is not None
+                and hull_mgr.enabled
+                and fleet.min_hull_ratio
+                <= max(
+                    hull_mgr.config.red_zone_mandatory_ratio,
+                    hull_mgr.config.routine_repair_threshold_ratio,
+                )
+            ):
                 _switch_phase("tick_hull_wear_and_repair")
                 if world.fleet_requires_mandatory_repair(fleet):
                     for gid in fleet.cargo_hold.list_active_goods():

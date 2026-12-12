@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import heapq
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
 
@@ -76,6 +76,20 @@ class SeaRoute:
     segments: tuple[SeaLane, ...]
     node_path: tuple[str, ...]
     total_distance_cells: Fraction
+    weighted_wear_distance_ratio: Fraction = field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if not self.segments or self.total_distance_cells <= 0:
+            ratio = Fraction(1, 1)
+        else:
+            weighted = sum(
+                (seg.distance_cells * seg.sea_condition_wear_mult for seg in self.segments),
+                Fraction(0, 1),
+            )
+            ratio = weighted / self.total_distance_cells
+        object.__setattr__(self, "weighted_wear_distance_ratio", ratio)
 
 
 class RouteNotFoundError(ValueError):

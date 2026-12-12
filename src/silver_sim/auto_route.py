@@ -501,27 +501,39 @@ def execute_player_auto_route_at_port(
     # 若船隊停靠在非目標站（例如剛切回自動航線），先檢查是否須強制出紅線或滿足停泊／出塢時間
     if port_id != target_port:
         if l4b_active and hull_repair_manager is not None:
-            t_hr = time.perf_counter()
-            hull_repair_manager.try_auto_repair_fleet(
-                fleet,
-                port_id,
-                ledger=ledger,
-                round_index=round_index,
-                current_tick=current_tick,
-                port_min_stay_ticks=port_min_stay_ticks,
-                allow_negative_buy=False,
-                mandatory_only=not auto_route.auto_repair_enabled,
-                routine_threshold_override=auto_route.auto_repair_threshold_ratio,
-                routine_target_override=auto_route.auto_repair_target_ratio,
-            )
-            if phase_timings is not None:
-                phase_timings["tick_hull_wear_and_repair"] = (
-                    phase_timings.get("tick_hull_wear_and_repair", 0.0)
-                    + (time.perf_counter() - t_hr)
+            hull_cfg = hull_repair_manager.config
+            check_thresh = (
+                max(
+                    hull_cfg.red_zone_mandatory_ratio,
+                    hull_cfg.routine_repair_threshold_ratio
+                    if auto_route.auto_repair_threshold_ratio is None
+                    else auto_route.auto_repair_threshold_ratio,
                 )
+                if auto_route.auto_repair_enabled
+                else hull_cfg.red_zone_mandatory_ratio
+            )
+            if fleet.min_hull_ratio <= check_thresh:
+                t_hr = time.perf_counter()
+                hull_repair_manager.try_auto_repair_fleet(
+                    fleet,
+                    port_id,
+                    ledger=ledger,
+                    round_index=round_index,
+                    current_tick=current_tick,
+                    port_min_stay_ticks=port_min_stay_ticks,
+                    allow_negative_buy=False,
+                    mandatory_only=not auto_route.auto_repair_enabled,
+                    routine_threshold_override=auto_route.auto_repair_threshold_ratio,
+                    routine_target_override=auto_route.auto_repair_target_ratio,
+                )
+                if phase_timings is not None:
+                    phase_timings["tick_hull_wear_and_repair"] = (
+                        phase_timings.get("tick_hull_wear_and_repair", 0.0)
+                        + (time.perf_counter() - t_hr)
+                    )
             if fleet.is_repairing(current_tick) or (
                 fleet.min_hull_ratio
-                <= hull_repair_manager.config.red_zone_mandatory_ratio
+                <= hull_cfg.red_zone_mandatory_ratio
             ):
                 return ((), None)
         if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
@@ -770,27 +782,39 @@ def execute_player_auto_route_at_port(
 
         assert hull_repair_manager is not None
         if auto_route.last_buy_executed_arrived_tick != fleet.arrived_tick:
-            t_hr = time.perf_counter()
-            hull_repair_manager.try_auto_repair_fleet(
-                fleet,
-                port_id,
-                ledger=ledger,
-                round_index=round_index,
-                current_tick=current_tick,
-                port_min_stay_ticks=port_min_stay_ticks,
-                allow_negative_buy=False,
-                mandatory_only=not auto_route.auto_repair_enabled,
-                routine_threshold_override=auto_route.auto_repair_threshold_ratio,
-                routine_target_override=auto_route.auto_repair_target_ratio,
-            )
-            if phase_timings is not None:
-                phase_timings["tick_hull_wear_and_repair"] = (
-                    phase_timings.get("tick_hull_wear_and_repair", 0.0)
-                    + (time.perf_counter() - t_hr)
+            hull_cfg = hull_repair_manager.config
+            check_thresh = (
+                max(
+                    hull_cfg.red_zone_mandatory_ratio,
+                    hull_cfg.routine_repair_threshold_ratio
+                    if auto_route.auto_repair_threshold_ratio is None
+                    else auto_route.auto_repair_threshold_ratio,
                 )
+                if auto_route.auto_repair_enabled
+                else hull_cfg.red_zone_mandatory_ratio
+            )
+            if fleet.min_hull_ratio <= check_thresh:
+                t_hr = time.perf_counter()
+                hull_repair_manager.try_auto_repair_fleet(
+                    fleet,
+                    port_id,
+                    ledger=ledger,
+                    round_index=round_index,
+                    current_tick=current_tick,
+                    port_min_stay_ticks=port_min_stay_ticks,
+                    allow_negative_buy=False,
+                    mandatory_only=not auto_route.auto_repair_enabled,
+                    routine_threshold_override=auto_route.auto_repair_threshold_ratio,
+                    routine_target_override=auto_route.auto_repair_target_ratio,
+                )
+                if phase_timings is not None:
+                    phase_timings["tick_hull_wear_and_repair"] = (
+                        phase_timings.get("tick_hull_wear_and_repair", 0.0)
+                        + (time.perf_counter() - t_hr)
+                    )
             if fleet.is_repairing(current_tick) or (
                 fleet.min_hull_ratio
-                <= hull_repair_manager.config.red_zone_mandatory_ratio
+                <= hull_cfg.red_zone_mandatory_ratio
             ):
                 return (tuple(records), None)
 
