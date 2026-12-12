@@ -36,6 +36,7 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fleet import FleetStatus
+from silver_sim.ledger import AccountType
 
 # 預設執行設定與報告門檻常數（集中定義，不寫死於邏輯中）
 DEFAULT_DATA_DIR = "data"
@@ -184,6 +185,9 @@ class TraderHealthRecord:
     roamer_stop_loss_local_liquidations: int = 0
     liner_stop_loss_local_sold_qty: float = 0.0
     roamer_stop_loss_local_sold_qty: float = 0.0
+    ship_repair_spend_whole: float = 0.0
+    repair_extra_ticks: int = 0
+    repair_extra_days: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -256,6 +260,9 @@ class L3ASubRunReport:
     phase_timings_seconds: dict[str, float] = field(default_factory=dict)
     phase_timings_ms_per_day: dict[str, float] = field(default_factory=dict)
     archetype_summaries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    ship_repair_dockyard_wallet_diff_raw: int = 0
+    illegal_damaged_or_repairing_departure_count: int = 0
+    hull_repair_telemetry: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -440,11 +447,15 @@ def _run_subrun(
     fleet_ship_type: dict[str, str] = {}
     sailing_ticks_by_fleet: dict[str, int] = {}
     port_stay_ticks_by_fleet: dict[str, int] = {}
+    repair_extra_ticks_by_fleet: dict[str, int] = {}
     idle_ticks_by_fleet: dict[str, int] = {}
+    extra_repair_ship_ticks = 0
+    total_available_ship_ticks = 0
     for fl in world.fleet_registry.list_fleets():
         fleet_ship_type[fl.fleet_id] = fl.ships[0].ship_type.ship_type_id
         sailing_ticks_by_fleet[fl.fleet_id] = 0
         port_stay_ticks_by_fleet[fl.fleet_id] = 0
+        repair_extra_ticks_by_fleet[fl.fleet_id] = 0
         idle_ticks_by_fleet[fl.fleet_id] = 0
     dispatches_by_ship_type: dict[str, int] = {
         st.ship_type_id: 0 for st in bundle.ship_types
@@ -485,12 +496,19 @@ def _run_subrun(
 
         for fl in world.fleet_registry.list_fleets():
             fid = fl.fleet_id
+            ship_cnt = len(fl.ships)
+            total_available_ship_ticks += ship_cnt
             if fl.status is FleetStatus.SAILING:
-                sailing_ticks_by_fleet[fid] += 1
+                sailing_ticks_by_fleet[fid] = sailing_ticks_by_fleet.get(fid, 0) + 1
             elif (tick_rep.tick_index - fl.arrived_tick) < rules.port_min_stay_ticks:
-                port_stay_ticks_by_fleet[fid] += 1
+                port_stay_ticks_by_fleet[fid] = port_stay_ticks_by_fleet.get(fid, 0) + 1
+            elif fl.is_repairing(tick_rep.tick_index):
+                repair_extra_ticks_by_fleet[fid] = (
+                    repair_extra_ticks_by_fleet.get(fid, 0) + 1
+                )
+                extra_repair_ship_ticks += ship_cnt
             else:
-                idle_ticks_by_fleet[fid] += 1
+                idle_ticks_by_fleet[fid] = idle_ticks_by_fleet.get(fid, 0) + 1
 
         ds = tick_rep.daily_settlement
         if ds is None:
@@ -607,6 +625,10 @@ def _run_subrun(
     trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_repair_paid_total_raw = 0
+    ship_repair_split_received_total_raw = 0
+    ship_repair_dockyard_inflow_raw = 0
     city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
 
     for entry in ledger.entries:
@@ -632,6 +654,14 @@ def _run_subrun(
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
                 ship_purchase_raw[tid_from] += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.SHIP_REPAIR:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                ship_repair_raw[tid_from] += entry.amount.raw
+            ship_repair_paid_total_raw += entry.amount.raw
+            ship_repair_split_received_total_raw += entry.amount.raw
+            if entry.to_account.account_type is AccountType.DOCKYARD:
+                ship_repair_dockyard_inflow_raw += entry.amount.raw
 
     fleet_snaps = built.trader_ai.fleet_telemetry_snapshot()
     m_scale = rules.money_scale
@@ -662,6 +692,7 @@ def _run_subrun(
             - trade_tax_raw[tid]
             - crew_wage_raw[tid]
             - ship_purchase_raw[tid]
+            - ship_repair_raw[tid]
         )
         pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
         max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -673,6 +704,7 @@ def _run_subrun(
         tr_crew_total = 0
         tr_s_ticks = 0
         tr_p_ticks = 0
+        tr_r_ticks = 0
         tr_i_ticks = 0
         tr_tot_dep = 0
         tr_trade_dep = 0
@@ -708,11 +740,13 @@ def _run_subrun(
             )
             s_ticks = sailing_ticks_by_fleet[fid]
             p_ticks = port_stay_ticks_by_fleet[fid]
+            r_ticks = repair_extra_ticks_by_fleet[fid]
             i_ticks = idle_ticks_by_fleet[fid]
-            if (s_ticks + p_ticks + i_ticks) != total_ticks:
+            if (s_ticks + p_ticks + r_ticks + i_ticks) != total_ticks:
                 fleet_time_mismatch_count += 1
             tr_s_ticks += s_ticks
             tr_p_ticks += p_ticks
+            tr_r_ticks += r_ticks
             tr_i_ticks += i_ticks
             tr_tot_dep += snap.total_departures
             tr_trade_dep += snap.trade_dispatches
@@ -815,6 +849,11 @@ def _run_subrun(
                 roamer_stop_loss_local_sold_qty=round(
                     tr_roamer_sl_qty_raw / q_scale, QTY_ROUND_DIGITS
                 ),
+                ship_repair_spend_whole=round(
+                    ship_repair_raw[tid] / m_scale, MONEY_ROUND_DIGITS
+                ),
+                repair_extra_ticks=tr_r_ticks,
+                repair_extra_days=round(tr_r_ticks / tpd_float, PCT_ROUND_DIGITS),
             )
         )
 
@@ -1030,6 +1069,9 @@ def _run_subrun(
             "roamer_stop_loss_local_sold_qty": round(
                 sum(r.roamer_stop_loss_local_sold_qty for r in recs), QTY_ROUND_DIGITS
             ),
+            "ship_repair_spend_whole": round(
+                sum(r.ship_repair_spend_whole for r in recs), MONEY_ROUND_DIGITS
+            ),
         }
 
     findings = _summarize_findings(
@@ -1080,6 +1122,118 @@ def _run_subrun(
                     round(float(ps.avg_external_age_days), PCT_ROUND_DIGITS),
                     round(float(ps.max_external_age_days), PCT_ROUND_DIGITS),
                 )
+
+    dockyard_wallet_total_raw = sum(
+        ledger.balance_of(acct).raw for acct in built.dockyard_accounts.values()
+    )
+    hrm = built.hull_repair_manager
+    hrm_tel = hrm.telemetry if hrm is not None else None
+    hrm_total_cost_raw = hrm_tel.total_repair_cost_raw if hrm_tel is not None else 0
+    hrm_split_received_raw = (
+        hrm_tel.split_received_total_raw if hrm_tel is not None else 0
+    )
+    hrm_dockyard_received_raw = (
+        hrm_tel.dockyard_received_raw if hrm_tel is not None else 0
+    )
+    ship_repair_dockyard_wallet_diff_raw = (
+        abs(ship_repair_paid_total_raw - hrm_total_cost_raw)
+        + abs(ship_repair_paid_total_raw - hrm_split_received_raw)
+        + abs(dockyard_wallet_total_raw - ship_repair_dockyard_inflow_raw)
+        + abs(dockyard_wallet_total_raw - hrm_dockyard_received_raw)
+    )
+    illegal_damaged_or_repairing_departure_count = (
+        hrm_tel.illegal_damaged_or_repairing_departure_count
+        if hrm_tel is not None
+        else 0
+    )
+    trader_repair_total_raw = sum(ship_repair_raw.values())
+    trader_crew_wage_total_raw = sum(crew_wage_raw.values())
+    all_live_ships = [
+        s for fl in world.fleet_registry.list_fleets() for s in fl.ships
+    ]
+    final_avg_hull_pct = (
+        round(
+            (sum(float(s.hull_ratio) for s in all_live_ships) * float(PERCENT_MULTIPLIER))
+            / len(all_live_ships),
+            MONEY_ROUND_DIGITS,
+        )
+        if all_live_ships
+        else float(PERCENT_MULTIPLIER)
+    )
+    hull_repair_telemetry: dict[str, Any] = {
+        "enabled": bool(hrm is not None and hrm.config.enabled),
+        "dockyard_wallet_balance_whole": round(
+            dockyard_wallet_total_raw / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "total_repair_spend_whole": round(
+            ship_repair_paid_total_raw / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "trader_repair_spend_whole": round(
+            trader_repair_total_raw / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "trader_crew_wage_whole": round(
+            trader_crew_wage_total_raw / m_scale, MONEY_ROUND_DIGITS
+        ),
+        "repair_cost_vs_crew_wage_pct": (
+            round(
+                (trader_repair_total_raw * float(PERCENT_MULTIPLIER))
+                / trader_crew_wage_total_raw,
+                PCT_ROUND_DIGITS,
+            )
+            if trader_crew_wage_total_raw > 0
+            else 0.0
+        ),
+        "repair_fleet_events": hrm_tel.repair_fleet_events if hrm_tel is not None else 0,
+        "repair_ship_events": hrm_tel.repair_ship_events if hrm_tel is not None else 0,
+        "routine_repair_events": hrm_tel.routine_repair_events if hrm_tel is not None else 0,
+        "mandatory_repair_events": hrm_tel.mandatory_repair_events if hrm_tel is not None else 0,
+        "manual_repair_events": hrm_tel.manual_repair_events if hrm_tel is not None else 0,
+        "manual_emergency_repair_events": (
+            hrm_tel.manual_emergency_repair_events if hrm_tel is not None else 0
+        ),
+        "routine_repair_deferred_low_cash": (
+            hrm_tel.routine_repair_deferred_low_cash if hrm_tel is not None else 0
+        ),
+        "emergency_credit_repair_events": (
+            hrm_tel.emergency_credit_repair_events if hrm_tel is not None else 0
+        ),
+        "emergency_credit_total_whole": round(
+            (hrm_tel.emergency_credit_total_raw if hrm_tel is not None else 0)
+            / m_scale,
+            MONEY_ROUND_DIGITS,
+        ),
+        "min_observed_hull_pct": (
+            round(
+                float(hrm_tel.min_observed_hull_ratio) * float(PERCENT_MULTIPLIER),
+                MONEY_ROUND_DIGITS,
+            )
+            if hrm_tel is not None
+            else float(PERCENT_MULTIPLIER)
+        ),
+        "final_avg_hull_pct": final_avg_hull_pct,
+        "yellow_slowed_departures": (
+            hrm_tel.yellow_slowed_departures if hrm_tel is not None else 0
+        ),
+        "extra_repair_ship_days": round(
+            extra_repair_ship_ticks / tpd_float, MONEY_ROUND_DIGITS
+        ),
+        "total_available_ship_days": round(
+            total_available_ship_ticks / tpd_float, MONEY_ROUND_DIGITS
+        ),
+        "extra_repair_ship_days_pct": (
+            round(
+                (extra_repair_ship_ticks * float(PERCENT_MULTIPLIER))
+                / total_available_ship_ticks,
+                MONEY_ROUND_DIGITS,
+            )
+            if total_available_ship_ticks > 0
+            else 0.0
+        ),
+        "ship_repair_dockyard_wallet_diff_raw": ship_repair_dockyard_wallet_diff_raw,
+        "illegal_damaged_or_repairing_departure_count": (
+            illegal_damaged_or_repairing_departure_count
+        ),
+    }
 
     return L3ASubRunReport(
         mode_label=(
@@ -1148,6 +1302,11 @@ def _run_subrun(
         phase_timings_seconds=phase_timings_seconds,
         phase_timings_ms_per_day=phase_timings_ms_per_day,
         archetype_summaries=archetype_summaries,
+        ship_repair_dockyard_wallet_diff_raw=ship_repair_dockyard_wallet_diff_raw,
+        illegal_damaged_or_repairing_departure_count=(
+            illegal_damaged_or_repairing_departure_count
+        ),
+        hull_repair_telemetry=hull_repair_telemetry,
     )
 
 
@@ -1381,7 +1540,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"- **開局每商本金／透支開關**：`{sub.initial_trader_cash_whole:,}` 元，`trader_allow_negative_buy={sub.trader_allow_negative_buy}`",
                 f"- **效能指標**：耗時 `{sub.elapsed_seconds}` 秒（平均 `{sub.ms_per_tick}` ms/tick），尖峰記憶體 `{sub.peak_memory_mb}` MB",
                 f"- **守恆誤差檢核**：每日金錢誤差 `{sub.max_money_imbalance_raw}`／全帳重播誤差 `{sub.full_replay_money_imbalance_raw}`／全世界貨物誤差 `{sub.max_goods_imbalance_raw}`",
-                f"- **商隊對帳與工時守恆**：商人逐帳淨盈虧誤差上限 `{sub.max_trader_pnl_diff_raw}`／船隊工時加總不符數 `{sub.fleet_time_mismatch_count}`（應全為 `0`）",
+                f"- **商隊對帳與工時守恆**：商人逐帳淨盈虧誤差上限 `{sub.max_trader_pnl_diff_raw}`／船隊工時加總不符數 `{sub.fleet_time_mismatch_count}`／修船 vs 船塢錢包誤差 `{sub.ship_repair_dockyard_wallet_diff_raw}`／危船或未完修違規出航 `{sub.illegal_damaged_or_repairing_departure_count}`（應全為 `0`）",
                 f"- **水手編制閘口檢核**：開局 `{sub.initial_total_crew}` 人 → 期末 `{sub.final_total_crew}` 人（總差 `{sub.total_crew_delta}`、逐船不符數 `{sub.crew_mismatch_count}`）",
                 f"- **僵屍卡死船數**：`{sub.zombie_fleet_count}` 支",
                 f"- **散商最低谷／推薦起步本金／期末資金分布**：最低谷 `{sub.worst_trough_whole:,.2f}` 元 → 推薦本金 `>= {sub.recommended_startup_capital_whole:,}` 元；期末最低 `{sub.min_trader_final_whole:,.2f}` ／ 中位 `{sub.median_trader_final_whole:,.2f}` ／ 最高 `{sub.max_trader_final_whole:,.2f}` 元",
@@ -1398,6 +1557,18 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                     f"- **L4A 牙行延遲情報網**（`enabled={sub.broker_intel_enabled}`）：期末全海圖外港均齡 `{sub.broker_avg_external_age_days:.2f}` 天 ／ 最舊 `{sub.broker_max_external_age_days:.2f}` 天；"
                     f"累計靠港同步 `{sub.broker_arrival_sync_count:,}` 次 ／ 出航同步 `{sub.broker_departure_sync_count:,}` 次 ／ 郵袋交寄 `{sub.broker_mailbag_deliveries:,}` 次"
                     f"（重點港：{focus_age_str}）"
+                ),
+                (
+                    f"- **L4B 船體損耗與船塢維修**（`enabled={bool(sub.hull_repair_telemetry.get('enabled', False))}`）："
+                    f"獨立船塢錢包吸金 `{float(sub.hull_repair_telemetry.get('dockyard_wallet_balance_whole', 0.0)):,.1f}` 元"
+                    f"（佔水手薪 `{float(sub.hull_repair_telemetry.get('repair_cost_vs_crew_wage_pct', 0.0)):.1f}%`）、"
+                    f"進塢 `{int(sub.hull_repair_telemetry.get('repair_fleet_events', 0)):,}` 隊／`{int(sub.hull_repair_telemetry.get('repair_ship_events', 0)):,}` 艘次"
+                    f"（常規 `{int(sub.hull_repair_telemetry.get('routine_repair_events', 0)):,}`、紅線強制 `{int(sub.hull_repair_telemetry.get('mandatory_repair_events', 0)):,}`、"
+                    f"周轉金不足暫緩 `{int(sub.hull_repair_telemetry.get('routine_repair_deferred_low_cash', 0)):,}`、"
+                    f"掛帳急救 `{int(sub.hull_repair_telemetry.get('emergency_credit_repair_events', 0)):,}` 次／`{float(sub.hull_repair_telemetry.get('emergency_credit_total_whole', 0.0)):,.1f}` 元）、"
+                    f"最低耐久 `{float(sub.hull_repair_telemetry.get('min_observed_hull_pct', 100.0)):.1f}%`／期末均耐久 `{float(sub.hull_repair_telemetry.get('final_avg_hull_pct', 100.0)):.1f}%`、"
+                    f"黃燈降速 `{int(sub.hull_repair_telemetry.get('yellow_slowed_departures', 0)):,}` 趟、"
+                    f"額外停塢 `{float(sub.hull_repair_telemetry.get('extra_repair_ship_days', 0.0)):,.1f}` 船日（`{float(sub.hull_repair_telemetry.get('extra_repair_ship_days_pct', 0.0)):.2f}%`）"
                 ),
                 f"- **各船型出航次數**：`{sub.dispatches_by_ship_type}`",
                 "",
@@ -1528,8 +1699,8 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "",
                 f"### {len(sub.trader_records)} 名散商（共 {report.total_fleets} 支船隊）盈虧、行為與扎堆遙測報表",
                 "",
-                "| 商人 | 歸屬 | 母港/起點 | 船型 | 開局/最低/期末資金 | 淨盈虧 | 出航(貨/空/順路/連空) | 買貨金額(數量) | 賣貨收入 | 貿易稅 | 水手薪 | 斬倉(地/港) | 滿載%(全/載) | 均載格 | 返母港 | 航行/停港/閒置天 | 扎堆3+(上限) |",
-                "|---|---|---|---|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---|---|",
+                "| 商人 | 歸屬 | 母港/起點 | 船型 | 開局/最低/期末資金 | 淨盈虧 | 出航(貨/空/順路/連空) | 買貨金額(數量) | 賣貨收入 | 貿易稅 | 水手薪 | 修船費 | 斬倉(地/港) | 滿載%(全/載) | 均載格 | 返母港 | 航行/停港/修塢/閒置天 | 扎堆3+(上限) |",
+                "|---|---|---|---|---|---:|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---|---|",
             ]
         )
         tot_init = 0.0
@@ -1540,6 +1711,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         tot_sell = 0.0
         tot_tax = 0.0
         tot_wage = 0.0
+        tot_repair = 0.0
         tot_trade_dep = 0
         tot_empty_dep = 0
         tot_sl_local = 0
@@ -1547,6 +1719,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         tot_home_arr = 0
         tot_sail_d = 0.0
         tot_stay_d = 0.0
+        tot_repair_d = 0.0
         tot_idle_d = 0.0
         weighted_load_sum = 0.0
         weighted_trade_load_sum = 0.0
@@ -1562,6 +1735,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
             tot_sell += tr.goods_sell_revenue_whole
             tot_tax += tr.trade_tax_paid_whole
             tot_wage += tr.crew_wage_paid_whole
+            tot_repair += tr.ship_repair_spend_whole
             tot_trade_dep += tr.trade_dispatches
             tot_empty_dep += tr.empty_reposition_dispatches
             tot_sl_local += tr.stop_loss_local_liquidations
@@ -1569,6 +1743,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
             tot_home_arr += tr.home_arrivals
             tot_sail_d += tr.sailing_days
             tot_stay_d += tr.port_stay_days
+            tot_repair_d += tr.repair_extra_days
             tot_idle_d += tr.idle_days
             weighted_load_sum += tr.avg_load_ratio_pct * tr.total_departures
             weighted_trade_load_sum += tr.avg_trade_load_ratio_pct * tr.trade_dispatches
@@ -1579,11 +1754,11 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 f"{tr.initial_cash_whole:,.0f}/{tr.min_balance_whole:,.0f}/{tr.final_balance_whole:,.0f} | "
                 f"{tr.net_profit_whole:+,.1f} | {tr.total_departures}({tr.trade_dispatches}/{tr.empty_reposition_dispatches}/{tr.reposition_piggyback_dispatches}/{tr.chained_empty_repositions}) | "
                 f"{tr.goods_buy_spend_whole:,.0f}({tr.goods_bought_qty:,.0f}) | {tr.goods_sell_revenue_whole:,.0f} | "
-                f"{tr.trade_tax_paid_whole:,.0f} | {tr.crew_wage_paid_whole:,.0f} | "
+                f"{tr.trade_tax_paid_whole:,.0f} | {tr.crew_wage_paid_whole:,.0f} | {tr.ship_repair_spend_whole:,.0f} | "
                 f"{tr.stop_loss_local_liquidations + tr.stop_loss_relocation_dispatches}"
                 f"({tr.stop_loss_local_liquidations}/{tr.stop_loss_relocation_dispatches}) | "
                 f"{tr.avg_load_ratio_pct:.1f}%/{tr.avg_trade_load_ratio_pct:.1f}% | {tr.avg_trade_cargo_space:.1f} | {tr.home_arrivals} | "
-                f"{tr.sailing_days:.1f}/{tr.port_stay_days:.1f}/{tr.idle_days:.1f} | "
+                f"{tr.sailing_days:.1f}/{tr.port_stay_days:.1f}/{tr.repair_extra_days:.1f}/{tr.idle_days:.1f} | "
                 f"{tr.departures_with_3plus_en_route}({tr.max_other_fleets_same_dest}) |"
             )
         n_traders = len(sub.trader_records)
@@ -1603,27 +1778,28 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         )
         avg_sail_d = round(tot_sail_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         avg_stay_d = round(tot_stay_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
+        avg_repair_d = round(tot_repair_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         avg_idle_d = round(tot_idle_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         lines.append(
             f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **16港** | — | "
             f"**{tot_init:,.0f}/{min_bal_min:,.0f}/{tot_fin:,.0f}** | "
             f"**{tot_profit:+,.1f}** | **{total_dep}({tot_trade_dep}/{tot_empty_dep}/{tot_piggyback}/{tot_chained_empty})** | "
             f"**{tot_buy:,.0f}({tot_buy_qty:,.0f})** | **{tot_sell:,.0f}** | "
-            f"**{tot_tax:,.0f}** | **{tot_wage:,.0f}** | "
+            f"**{tot_tax:,.0f}** | **{tot_wage:,.0f}** | **{tot_repair:,.0f}** | "
             f"**{tot_sl_local + tot_sl_reloc}({tot_sl_local}/{tot_sl_reloc})** | "
             f"**{avg_load_all:.1f}%/{avg_trade_load_all:.1f}%** | **{avg_trade_space_all:.1f}** | **{tot_home_arr}** | "
-            f"**均{avg_sail_d:.1f}/{avg_stay_d:.1f}/{avg_idle_d:.1f}** | "
+            f"**均{avg_sail_d:.1f}/{avg_stay_d:.1f}/{avg_repair_d:.1f}/{avg_idle_d:.1f}** | "
             f"**{total_crowded}({max_other_dest})** |"
         )
         lines.append(
-            f"- **對帳驗證**：全體 {n_traders} 位商人（{n_fleets} 支船隊）「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；全體船隊「航行＋強制停港＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
+            f"- **對帳驗證**：全體 {n_traders} 位商人（{n_fleets} 支船隊）「賣貨收入 − 買貨成本 − 貿易稅 − 水手薪資 − 修船支出 vs 現金淨變動」最大誤差＝`{sub.max_trader_pnl_diff_raw}` raw；修船支出 vs 獨立船塢錢包誤差＝`{sub.ship_repair_dockyard_wallet_diff_raw}` raw；全體船隊「航行＋強制停港＋額外停塢修船＋閒置 tick vs 總 tick」不符船數＝`{sub.fleet_time_mismatch_count}`。"
         )
 
         if sub.archetype_summaries:
-            lines.extend(["", "### 商號流派生態摘要", "", "| 流派 | 商人數 | 新增船數 | 合計淨利(元) | 均淨利(元) | 最弱期末現金(元) | 班輪貿易/機動貿易 | 班輪7A/機動7A(次) |", "|---|---:|---:|---:|---:|---:|---|---|"])
+            lines.extend(["", "### 商號流派生態摘要", "", "| 流派 | 商人數 | 新增船數 | 本次修船總支出(元) | 合計淨利(元) | 均淨利(元) | 最弱期末現金(元) | 班輪貿易/機動貿易 | 班輪7A/機動7A(次) |", "|---|---:|---:|---:|---:|---:|---:|---|---|"])
             for arch_k, a_info in sorted(sub.archetype_summaries.items()):
                 lines.append(
-                    f"| {arch_k} | {a_info['count']} | {a_info.get('ships_added', 0)} | {a_info['total_net_profit_whole']:+,.1f} | "
+                    f"| {arch_k} | {a_info['count']} | {a_info.get('ships_added', 0)} | {a_info.get('ship_repair_spend_whole', 0.0):,.1f} | {a_info['total_net_profit_whole']:+,.1f} | "
                     f"{a_info['avg_net_profit_whole']:+,.1f} | {a_info['weakest_final_balance_whole']:,.1f} | "
                     f"{a_info['liner_trade_dispatches']} / {a_info['roamer_trade_dispatches']} | "
                     f"{a_info.get('liner_stop_loss_local_liquidations', 0)} / {a_info.get('roamer_stop_loss_local_liquidations', 0)} |"

@@ -39,6 +39,7 @@ MATERIAL_AND_STAPLE_GOODS: tuple[str, ...] = (
 )
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
@@ -143,6 +144,18 @@ def summarize_long_horizon_reports(
                 criterion_4_no_stuck = False
                 anomaly_flags.append(
                     f"[卡單警訊] Seed {seed} 第 {day_val} 天存在 {stuck} 座等料超過 180 天之在建工地"
+                )
+            rep_diff = int(rl.get("ship_repair_dockyard_wallet_diff_raw", 0))
+            if rep_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[修船對帳異常] Seed {seed} 第 {day_val} 天船塢修船支出與獨立錢包誤差 {rep_diff} raw"
+                )
+            illegal_rep_dep = int(rl.get("illegal_damaged_or_repairing_departure_count", 0))
+            if illegal_rep_dep != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[違規出航] Seed {seed} 第 {day_val} 天發生 {illegal_rep_dep} 次紅線危船或未完修出航"
                 )
 
     final_day = common_days[-1]
@@ -665,6 +678,39 @@ def summarize_long_horizon_reports(
             },
         }
 
+    l4b_per_seed_final: list[dict[str, Any]] = []
+    for rep in ordered:
+        fm = _milestone_by_day(rep)[final_day]
+        ht_b = fm.get("hull_repair_telemetry")
+        if isinstance(ht_b, dict) and ht_b:
+            l4b_per_seed_final.append({"seed": int(rep["seed"]), **ht_b})
+    l4b_summary: dict[str, Any] | None = None
+    if l4b_per_seed_final:
+        l4b_summary = {
+            "enabled": any(bool(r.get("enabled", False)) for r in l4b_per_seed_final),
+            "per_seed_final": l4b_per_seed_final,
+            "dockyard_wallet_balance_whole_range": [
+                min(float(r.get("dockyard_wallet_balance_whole", 0.0)) for r in l4b_per_seed_final),
+                max(float(r.get("dockyard_wallet_balance_whole", 0.0)) for r in l4b_per_seed_final),
+            ],
+            "repair_cost_vs_crew_wage_pct_range": [
+                min(float(r.get("repair_cost_vs_crew_wage_pct", 0.0)) for r in l4b_per_seed_final),
+                max(float(r.get("repair_cost_vs_crew_wage_pct", 0.0)) for r in l4b_per_seed_final),
+            ],
+            "extra_repair_ship_days_pct_range": [
+                min(float(r.get("extra_repair_ship_days_pct", 0.0)) for r in l4b_per_seed_final),
+                max(float(r.get("extra_repair_ship_days_pct", 0.0)) for r in l4b_per_seed_final),
+            ],
+            "mandatory_repair_events_range": [
+                min(int(r.get("mandatory_repair_events", 0)) for r in l4b_per_seed_final),
+                max(int(r.get("mandatory_repair_events", 0)) for r in l4b_per_seed_final),
+            ],
+            "emergency_credit_repair_events_range": [
+                min(int(r.get("emergency_credit_repair_events", 0)) for r in l4b_per_seed_final),
+                max(int(r.get("emergency_credit_repair_events", 0)) for r in l4b_per_seed_final),
+            ],
+        }
+
     summary_payload: dict[str, Any] = {
         "schema_version": "1.0",
         "seeds": seeds,
@@ -698,6 +744,7 @@ def summarize_long_horizon_reports(
             "per_seed_final": sc_per_seed_final,
         },
         "l4a_summary": l4a_summary,
+        "l4b_summary": l4b_summary,
         "anomaly_flags": anomaly_flags,
         "per_seed_summary": per_seed_summary_rows,
     }
@@ -1257,6 +1304,40 @@ def summarize_long_horizon_reports(
                     f"{_range_float_str(list(st_r['expected_profit_per_ship_day_range']), digits=1, signed=True)} | "
                     f"{_range_float_str(list(st_r['shipped_space_per_ship_day_range']), digits=2)} |"
                 )
+
+    if l4b_summary is not None:
+        l4b_rows = list(l4b_summary.get("per_seed_final", []))
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                f"## 九、L4B 船體自然損耗與船塢維修跨種子對照（第 `{final_day}` 天）",
+                "",
+                (
+                    f"- **獨立船塢錢包累計吸金**：`{_range_float_str(list(l4b_summary['dockyard_wallet_balance_whole_range']), digits=1)}` 元"
+                    f"（佔 22 商水手薪 `{_range_float_str(list(l4b_summary['repair_cost_vs_crew_wage_pct_range']), digits=1)}%`）、"
+                    f"**額外停塢佔總船日** `{_range_float_str(list(l4b_summary['extra_repair_ship_days_pct_range']), digits=2)}%`、"
+                    f"**紅線強制進塢** `{_range_int_str(list(l4b_summary['mandatory_repair_events_range']))}` 次、"
+                    f"**紅線被動掛帳急救** `{_range_int_str(list(l4b_summary['emergency_credit_repair_events_range']))}` 次"
+                ),
+                "",
+                "| Seed | 船塢吸金(元) | 修船/水手薪% | 進塢(隊/艘) | 常規/紅線強制 | 周轉金暫緩 | 掛帳急救(次/元) | 最低/期末均耐久% | 黃燈降速趟 | 額外停塢船日(%) |",
+                "|---:|---:|---:|---|---|---:|---|---|---:|---:|",
+            ]
+        )
+        for lr in l4b_rows:
+            lines.append(
+                f"| {lr['seed']} | {float(lr.get('dockyard_wallet_balance_whole', 0.0)):,.1f} | "
+                f"{float(lr.get('repair_cost_vs_crew_wage_pct', 0.0)):.1f}% | "
+                f"{int(lr.get('repair_fleet_events', 0)):,}/{int(lr.get('repair_ship_events', 0)):,} | "
+                f"{int(lr.get('routine_repair_events', 0)):,}/{int(lr.get('mandatory_repair_events', 0)):,} | "
+                f"{int(lr.get('routine_repair_deferred_low_cash', 0)):,} | "
+                f"{int(lr.get('emergency_credit_repair_events', 0)):,}/{float(lr.get('emergency_credit_total_whole', 0.0)):,.1f} | "
+                f"{float(lr.get('min_observed_hull_pct', 100.0)):.1f}%/{float(lr.get('final_avg_hull_pct', 100.0)):.1f}% | "
+                f"{int(lr.get('yellow_slowed_departures', 0)):,} | "
+                f"{float(lr.get('extra_repair_ship_days', 0.0)):,.1f} ({float(lr.get('extra_repair_ship_days_pct', 0.0)):.2f}%) |"
+            )
 
     lines.extend(["", "### 自動驗收警訊清單", ""])
     if anomaly_flags:

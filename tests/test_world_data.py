@@ -6,6 +6,7 @@ import dataclasses
 import json
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,6 +27,7 @@ from silver_sim import (
     parse_exact_fraction,
     validate_world_data,
 )
+from silver_sim.world_data import CityShipyardData, HullWearRepairRulesData
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
@@ -1141,3 +1143,106 @@ def test_l4a_v11_validation_rejects_invalid_advisor_chalkboard_and_archetype() -
     assert any("非法流派" in msg for msg in errs_arch)
 
 
+def test_l4b_hull_wear_repair_data_integrity_and_validation() -> None:
+    """驗證 L4B 資料檔參數（ships.json / world_map.json / economy_rules.json）、metadata 完整與靜態檢查。"""
+    from silver_sim.hull_repair import HullRepairConfig
+
+    bundle = load_world_data(DATA_DIR)
+    cfg_rules = bundle.rules.hull_wear_repair
+    assert isinstance(cfg_rules, HullWearRepairRulesData)
+    cfg = cfg_rules.to_hull_repair_config(hours_per_day=bundle.rules.ticks_per_day)
+    assert isinstance(cfg, HullRepairConfig)
+    assert cfg.enabled is True
+    assert cfg.hull_scale == 100
+    assert cfg.natural_wear_floor_ratio == Fraction(1, 10)
+    assert cfg.red_zone_mandatory_ratio == Fraction(1, 5)
+    assert cfg.yellow_zone_upper_ratio == Fraction(3, 5)
+    assert cfg.routine_repair_threshold_ratio == Fraction(7, 10)
+    assert cfg.emergency_repair_target_ratio == Fraction(2, 5)
+    assert cfg.default_dockyard_revenue_share == Fraction(1, 1)
+    assert (
+        cfg.default_city_revenue_share
+        + cfg.default_gov_revenue_share
+        + cfg.default_mars_revenue_share
+        + cfg.default_dockyard_revenue_share
+    ) == Fraction(1, 1)
+
+    # 嚴禁 JSON 浮點數＋每個 hull_wear_repair 鍵都必須具備完整 parameter_metadata
+    def _reject_float(raw: str) -> Any:
+        raise ValueError(f"JSON float forbidden: {raw}")
+
+    raw_rules = json.loads(
+        (DATA_DIR / "economy_rules.json").read_text(encoding="utf-8"),
+        parse_float=_reject_float,
+    )
+    hwr_raw = raw_rules["hull_wear_repair"]
+    meta = raw_rules["parameter_metadata"]
+    assert "hull_wear_repair" in meta
+    for key in hwr_raw:
+        mkey = f"hull_wear_repair.{key}"
+        assert mkey in meta, f"Missing parameter_metadata for {mkey}"
+        for req_field in ("purpose", "unit", "source"):
+            assert meta[mkey].get(req_field), f"Empty {req_field} in metadata.{mkey}"
+
+    # 動態檢查所有船型與所有港口船塢欄位皆正確解析（不寫死船型名稱）
+    assert len(bundle.ship_types) >= 1
+    for st in bundle.ship_types:
+        assert st.max_hull > 0
+        assert st.base_wear_rate_per_sailing_day > 0
+        assert st.rough_sea_wear_factor > 0
+        assert st.base_price > 0
+    for city in bundle.world_map.cities:
+        if city.shipyard is not None:
+            assert city.shipyard.owner_entity_id
+            if city.shipyard.price_multiplier is not None:
+                assert city.shipyard.price_multiplier > 0
+            if city.shipyard.speed_multiplier is not None:
+                assert city.shipyard.speed_multiplier > 0
+    for lane in bundle.world_map.lanes:
+        assert lane.sea_condition_wear_mult > 0
+
+    # 獨立船塢錢包預設期初為 0，且各城 shipyards 的 owner_account 與分流比例皆已裝配
+    built = build_world_from_data(bundle)
+    assert built.dockyard_accounts
+    for acct in built.dockyard_accounts.values():
+        assert built.ledger.balance_of(acct).raw == 0
+    assert built.hull_repair_manager is not None
+    assert built.world.hull_repair_manager is built.hull_repair_manager
+    for city in bundle.world_map.cities:
+        sy = built.hull_repair_manager.get_shipyard(city.city_id)
+        assert sy.owner_account.account_type is AccountType.DOCKYARD
+        assert sy.price_multiplier > 0
+        assert sy.speed_multiplier > 0
+
+    # 非法 L4B 設定檢查（區間順序錯誤／分成總和不等於 1）
+    with pytest.raises(ValueError):
+        HullRepairConfig(
+            natural_wear_floor_ratio=Fraction(3, 10),
+            red_zone_mandatory_ratio=Fraction(1, 5),
+        )
+    with pytest.raises(ValueError):
+        HullRepairConfig(
+            default_dockyard_revenue_share=Fraction(1, 2),
+            default_city_revenue_share=Fraction(1, 4),
+        )
+    with pytest.raises(ValueError):
+        HullRepairConfig(
+            red_zone_mandatory_ratio=Fraction(3, 5),
+            yellow_zone_upper_ratio=Fraction(3, 5),
+        )
+    errs_bad_city_dock = validate_world_data(
+        dataclasses.replace(
+            bundle,
+            world_map=dataclasses.replace(
+                bundle.world_map,
+                cities=(
+                    dataclasses.replace(
+                        bundle.world_map.cities[0],
+                        shipyard=CityShipyardData(price_multiplier=Fraction(0, 1)),
+                    ),
+                    *bundle.world_map.cities[1:],
+                ),
+            ),
+        )
+    )
+    assert errs_bad_city_dock

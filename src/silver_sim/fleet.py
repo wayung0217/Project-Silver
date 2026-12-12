@@ -16,6 +16,7 @@ from enum import Enum
 from fractions import Fraction
 
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.hull_repair import HullRepairConfig, compute_hull_speed_multiplier
 from silver_sim.ledger import AccountId, AccountType
 from silver_sim.market import CityMarket, TradeReceipt
 from silver_sim.sea_chart import SeaChart, VoyageState
@@ -47,6 +48,14 @@ class PortStayNotMetError(ValueError):
     """船隊尚未滿足靠港最低停泊 tick 數約束，暫無法離港。"""
 
 
+class FleetHullTooDamagedError(ValueError):
+    """船隊含紅燈危船（耐久度低於或等於紅線門檻），未修復前禁止出航。"""
+
+
+class FleetRepairInProgressError(ValueError):
+    """船隊尚在船塢施工維修中，完成出塢前禁止出航、拆分或合併。"""
+
+
 class GlobalGoodsConservationError(RuntimeError):
     """違反 economy_v9.md §3.2 全世界（含在途船艙與施工消耗）貨物守恆定律。"""
 
@@ -63,6 +72,10 @@ class ShipTypeSpec:
     standard_crew: int = 0
     max_crew: int = 0
     sailor_wage_per_day: Fraction | None = None
+    max_hull: Fraction = Fraction(100, 1)
+    base_wear_rate_per_sailing_day: Fraction = Fraction(0, 1)
+    rough_sea_wear_factor: Fraction = Fraction(1, 1)
+    base_price: Fraction = Fraction(0, 1)
 
     def __post_init__(self) -> None:
         if not self.ship_type_id:
@@ -106,15 +119,30 @@ class ShipTypeSpec:
                     f"crew_wage_per_day ({self.crew_wage_per_day}) must equal "
                     f"standard_crew * sailor_wage_per_day ({expected_wage})"
                 )
+        if self.max_hull <= 0:
+            raise ValueError(f"max_hull must be > 0, got {self.max_hull}")
+        if self.base_wear_rate_per_sailing_day < 0:
+            raise ValueError(
+                f"base_wear_rate_per_sailing_day must be >= 0, "
+                f"got {self.base_wear_rate_per_sailing_day}"
+            )
+        if self.rough_sea_wear_factor < 0:
+            raise ValueError(
+                f"rough_sea_wear_factor must be >= 0, got {self.rough_sea_wear_factor}"
+            )
+        if self.base_price < 0:
+            raise ValueError(f"base_price must be >= 0, got {self.base_price}")
 
 
 @dataclass(frozen=True, order=True)
 class Ship:
-    """單艘船隻個體（隸屬於某一支船隊）。"""
+    """單艘船隻個體（隸屬於某一支船隊，獨立持有定點耐久）。"""
 
     ship_id: str
     ship_type: ShipTypeSpec
     crew_count: int | None = None
+    hull_scale: int = 100
+    current_hull_raw: int | None = None
 
     def __post_init__(self) -> None:
         if not self.ship_id:
@@ -133,6 +161,52 @@ class Ship:
                 f"crew_count ({resolved_crew}) exceeds max_crew ({self.ship_type.max_crew})"
             )
         object.__setattr__(self, "crew_count", resolved_crew)
+
+        if isinstance(self.hull_scale, bool) or not isinstance(self.hull_scale, int):
+            raise TypeError("hull_scale must be int")
+        if self.hull_scale < 1:
+            raise ValueError(f"hull_scale must be >= 1, got {self.hull_scale}")
+        max_hull_scaled = self.ship_type.max_hull * self.hull_scale
+        if max_hull_scaled.denominator != 1 or max_hull_scaled.numerator < 1:
+            raise ValueError(
+                f"max_hull ({self.ship_type.max_hull}) * hull_scale ({self.hull_scale}) "
+                f"must be a positive exact integer, got {max_hull_scaled}"
+            )
+        max_raw = max_hull_scaled.numerator
+        resolved_hull = max_raw if self.current_hull_raw is None else self.current_hull_raw
+        if isinstance(resolved_hull, bool) or not isinstance(resolved_hull, int):
+            raise TypeError("current_hull_raw must be int")
+        if resolved_hull < 0 or resolved_hull > max_raw:
+            raise ValueError(
+                f"current_hull_raw ({resolved_hull}) out of bounds [0, {max_raw}]"
+            )
+        object.__setattr__(self, "current_hull_raw", resolved_hull)
+
+    @property
+    def max_hull_raw(self) -> int:
+        return (self.ship_type.max_hull * self.hull_scale).numerator
+
+    @property
+    def effective_hull_raw(self) -> int:
+        assert self.current_hull_raw is not None
+        return self.current_hull_raw
+
+    @property
+    def hull_ratio(self) -> Fraction:
+        return Fraction(self.effective_hull_raw, self.max_hull_raw)
+
+    @property
+    def current_hull(self) -> Fraction:
+        return Fraction(self.effective_hull_raw, self.hull_scale)
+
+    def with_hull_raw(self, new_hull_raw: int) -> Ship:
+        return Ship(
+            ship_id=self.ship_id,
+            ship_type=self.ship_type,
+            crew_count=self.effective_crew_count,
+            hull_scale=self.hull_scale,
+            current_hull_raw=new_hull_raw,
+        )
 
     @property
     def effective_crew_count(self) -> int:
@@ -397,6 +471,8 @@ class Fleet:
         money_scale: int,
         arrived_tick: int = 0,
         home_port_id: str | None = None,
+        repair_complete_tick: int = 0,
+        min_depart_tick_floor: int = 0,
     ) -> None:
         if not fleet_id:
             raise ValueError("fleet_id must be non-empty")
@@ -428,6 +504,8 @@ class Fleet:
         self._home_port_id: str | None = home_port_id
         self._voyage: VoyageState | None = None
         self._cargo_hold = CargoHold(qty_scale=qty_scale, money_scale=money_scale)
+        self._repair_complete_tick: int = repair_complete_tick
+        self._min_depart_tick_floor: int = min_depart_tick_floor
 
     @property
     def fleet_id(self) -> str:
@@ -456,6 +534,46 @@ class Fleet:
     @property
     def arrived_tick(self) -> int:
         return self._arrived_tick
+
+    @property
+    def repair_complete_tick(self) -> int:
+        return self._repair_complete_tick
+
+    @property
+    def min_depart_tick_floor(self) -> int:
+        return self._min_depart_tick_floor
+
+    def is_repairing(self, current_tick: int) -> bool:
+        """回傳船隊是否仍於船塢施工期間（嚴禁逐小時掃描，僅比對完成時刻）。"""
+        return (
+            self._status is FleetStatus.DOCKED
+            and current_tick < self._repair_complete_tick
+        )
+
+    def earliest_departure_tick(self, port_min_stay_ticks: int) -> int:
+        """實際可離港時刻 = max(抵港 + 最低停泊, 維修完成時刻, 併隊保留下限)。"""
+        return max(
+            self._arrived_tick + port_min_stay_ticks,
+            self._repair_complete_tick,
+            self._min_depart_tick_floor,
+        )
+
+    @property
+    def min_hull_ratio(self) -> Fraction:
+        """隊內所有船隻之最低船體耐久比例（[0, 1]）。"""
+        return min(s.hull_ratio for s in self._ships)
+
+    def effective_speed_cells_per_tick(
+        self, hull_config: HullRepairConfig | None = None
+    ) -> Fraction:
+        """隊內最慢有效航速（綠燈 100%，黃燈線性降速，關閉開關時回傳原基準航速）。"""
+        if hull_config is None or not hull_config.enabled:
+            return self.speed_cells_per_tick
+        return min(
+            s.ship_type.speed_cells_per_tick
+            * compute_hull_speed_multiplier(s.hull_ratio, hull_config)
+            for s in self._ships
+        )
 
     @property
     def voyage(self) -> VoyageState | None:
@@ -538,6 +656,47 @@ class Fleet:
             seen.add(ship.ship_id)
         self._ships = tuple(sorted(new_ships, key=lambda s: s.ship_id))
 
+    def update_ships_hull(
+        self, updated_hull_raw_by_ship_id: Mapping[str, int]
+    ) -> None:
+        """就地更新船隊內指定船隻之定點耐久度（保持順序與其餘屬性不變）。"""
+        if not updated_hull_raw_by_ship_id:
+            return
+        self._ships = tuple(
+            ship.with_hull_raw(updated_hull_raw_by_ship_id[ship.ship_id])
+            if ship.ship_id in updated_hull_raw_by_ship_id
+            else ship
+            for ship in self._ships
+        )
+
+    def start_repair(
+        self,
+        *,
+        complete_tick: int,
+        updated_hull_raw_by_ship_id: Mapping[str, int],
+    ) -> None:
+        """進入船塢施工，鎖定預計完成時刻並寫入修後耐久值。"""
+        if self._status is not FleetStatus.DOCKED:
+            raise FleetNotDockedError(
+                f"Fleet {self._fleet_id!r} must be docked to start repair"
+            )
+        if complete_tick < 0:
+            raise ValueError(f"complete_tick must be >= 0, got {complete_tick}")
+        self._repair_complete_tick = max(self._repair_complete_tick, complete_tick)
+        self.update_ships_hull(updated_hull_raw_by_ship_id)
+
+    def set_dock_timing_state(
+        self,
+        *,
+        arrived_tick: int,
+        repair_complete_tick: int,
+        min_depart_tick_floor: int,
+    ) -> None:
+        """更新船隊停泊與冷卻時刻狀態（主要供同港併隊保持較晚限制時刻用）。"""
+        self._arrived_tick = arrived_tick
+        self._repair_complete_tick = repair_complete_tick
+        self._min_depart_tick_floor = min_depart_tick_floor
+
     def start_voyage(self, voyage: VoyageState) -> None:
         if self._status is not FleetStatus.DOCKED:
             raise FleetNotDockedError(
@@ -550,6 +709,8 @@ class Fleet:
             )
         self._status = FleetStatus.SAILING
         self._current_port_id = None
+        self._repair_complete_tick = 0
+        self._min_depart_tick_floor = 0
         self._voyage = voyage
 
     def advance_voyage_tick(
@@ -837,8 +998,10 @@ class FleetRegistry:
         *,
         target_fleet_id: str,
         source_fleet_id: str,
+        current_tick: int | None = None,
+        port_min_stay_ticks: int = 0,
     ) -> Fleet:
-        """同港合併兩支同業主停泊船隊（無損合併船隻、貨量、總成本與較舊貨齡）。"""
+        """同港合併兩支同業主停泊船隊（無損合併船隻／貨量／總成本與較舊貨齡，取 max 冷卻時刻防作弊）。"""
         if target_fleet_id == source_fleet_id:
             raise ValueError("Cannot merge a fleet into itself")
         target = self.get_fleet(target_fleet_id)
@@ -861,8 +1024,30 @@ class FleetRegistry:
                 f"Cannot merge fleets at different ports: "
                 f"{target.current_port_id!r} vs {source.current_port_id!r}"
             )
+        if current_tick is not None:
+            if target.is_repairing(current_tick):
+                raise FleetRepairInProgressError(
+                    f"Target fleet {target_fleet_id!r} is repairing until tick "
+                    f"{target.repair_complete_tick} and cannot merge"
+                )
+            if source.is_repairing(current_tick):
+                raise FleetRepairInProgressError(
+                    f"Source fleet {source_fleet_id!r} is repairing until tick "
+                    f"{source.repair_complete_tick} and cannot merge"
+                )
 
+        merged_arrived = max(target.arrived_tick, source.arrived_tick)
+        merged_repair = max(target.repair_complete_tick, source.repair_complete_tick)
+        merged_floor = max(
+            target.earliest_departure_tick(port_min_stay_ticks),
+            source.earliest_departure_tick(port_min_stay_ticks),
+        )
         target.replace_ships(target.ships + source.ships)
+        target.set_dock_timing_state(
+            arrived_tick=merged_arrived,
+            repair_complete_tick=merged_repair,
+            min_depart_tick_floor=merged_floor,
+        )
         for gid in source.cargo_hold.list_active_goods():
             qty = source.cargo_hold.quantity_of(gid)
             lot_age = source.cargo_hold.lot_age_of(gid)
@@ -903,8 +1088,9 @@ class FleetRegistry:
         cargo_transfers: Mapping[str, Quantity] | None = None,
         per_good_spaces: Mapping[str, Fraction] | None = None,
         default_good_cargo_space: Fraction,
+        current_tick: int | None = None,
     ) -> tuple[Fleet, Fleet]:
-        """同港將一支停泊船隊拆分為兩支（原子預檢雙方容量與貨量，無損移轉成本與貨齡）。"""
+        """同港將一支停泊船隊拆分為兩支（原子預檢雙方容量與貨量，禁拆維修中船隊）。"""
         if not new_fleet_id:
             raise ValueError("new_fleet_id must be non-empty")
         if new_fleet_id in self._fleets:
@@ -913,6 +1099,11 @@ class FleetRegistry:
         if source.status is not FleetStatus.DOCKED or source.current_port_id is None:
             raise FleetNotDockedError(
                 f"Fleet {source_fleet_id!r} must be docked to split"
+            )
+        if current_tick is not None and source.is_repairing(current_tick):
+            raise FleetRepairInProgressError(
+                f"Fleet {source_fleet_id!r} is repairing until tick "
+                f"{source.repair_complete_tick} and cannot split"
             )
         if not moved_ship_ids:
             raise ValueError("moved_ship_ids must be non-empty")
@@ -983,7 +1174,7 @@ class FleetRegistry:
                 f"used={moved_used}, cap={moved_cap}"
             )
 
-        # 原子驗證通過：正式建立新船隊並移轉船隻、貨量、成本與貨齡
+        # 原子驗證通過：正式建立新船隊並移轉船隻、貨量、成本與貨齡（繼承原隊停泊與維修冷卻時刻）
         new_fleet = Fleet(
             fleet_id=new_fleet_id,
             owner_account=source.owner_account,
@@ -993,6 +1184,8 @@ class FleetRegistry:
             money_scale=self._money_scale,
             arrived_tick=source.arrived_tick,
             home_port_id=source.home_port_id,
+            repair_complete_tick=source.repair_complete_tick,
+            min_depart_tick_floor=source.min_depart_tick_floor,
         )
         source.replace_ships(kept_ships)
         for gid, move_qty in transfers_clean:
@@ -1017,8 +1210,9 @@ class FleetRegistry:
         current_tick: int,
         port_min_stay_ticks: int,
         min_voyage_ticks: int,
+        hull_config: HullRepairConfig | None = None,
     ) -> VoyageState:
-        """檢驗停泊約束與最短航路後，下令停港船隊起航（下個 tick 起推進航程）。"""
+        """檢驗停泊與出塢約束、紅線禁航與最短航路後，下令船隊以鎖定有效航速起航。"""
         if port_min_stay_ticks < 0:
             raise ValueError(
                 f"port_min_stay_ticks must be >= 0, got {port_min_stay_ticks}"
@@ -1028,18 +1222,34 @@ class FleetRegistry:
             raise FleetNotDockedError(
                 f"Fleet {fleet_id!r} is not docked and cannot depart"
             )
-        stay_elapsed = current_tick - fleet.arrived_tick
-        if stay_elapsed < port_min_stay_ticks:
+        if fleet.is_repairing(current_tick):
+            raise FleetRepairInProgressError(
+                f"Fleet {fleet_id!r} is repairing at {fleet.current_port_id!r} until tick "
+                f"{fleet.repair_complete_tick} (current_tick={current_tick})"
+            )
+        earliest = fleet.earliest_departure_tick(port_min_stay_ticks)
+        if current_tick < earliest:
+            stay_elapsed = current_tick - fleet.arrived_tick
             raise PortStayNotMetError(
-                f"Fleet {fleet_id!r} stayed {stay_elapsed} ticks at {fleet.current_port_id!r}, "
-                f"minimum required is {port_min_stay_ticks}"
+                f"Fleet {fleet_id!r} cannot depart until tick {earliest} "
+                f"(stayed {stay_elapsed} ticks, min_stay={port_min_stay_ticks})"
+            )
+        if (
+            hull_config is not None
+            and hull_config.enabled
+            and fleet.min_hull_ratio <= hull_config.red_zone_mandatory_ratio
+        ):
+            raise FleetHullTooDamagedError(
+                f"Fleet {fleet_id!r} min_hull_ratio {fleet.min_hull_ratio} is <= "
+                f"red_zone_mandatory_ratio {hull_config.red_zone_mandatory_ratio}"
             )
 
         route = sea_chart.shortest_route(fleet.current_port_id, destination_port_id)
+        depart_speed = fleet.effective_speed_cells_per_tick(hull_config)
         voyage = VoyageState.start(
             route,
             departed_tick=current_tick,
-            speed_cells_per_tick=fleet.speed_cells_per_tick,
+            speed_cells_per_tick=depart_speed,
             min_voyage_ticks=min_voyage_ticks,
         )
         fleet.start_voyage(voyage)

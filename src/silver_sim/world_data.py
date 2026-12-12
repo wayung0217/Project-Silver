@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -30,7 +30,8 @@ from silver_sim.construction import (
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import FleetRegistry, Ship, ShipTypeSpec
-from silver_sim.ledger import AccountId, AccountType, Ledger
+from silver_sim.hull_repair import HullRepairConfig, HullRepairManager, PortShipyard
+from silver_sim.ledger import MARS_POOL_ACCOUNT, AccountId, AccountType, Ledger
 from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
 from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
 from silver_sim.sea_chart import SeaChart, SeaLane, SeaNode, SeaNodeType
@@ -60,6 +61,11 @@ TIER_PRIMARY = 1
 TIER_SECONDARY = 2
 TIER_TERTIARY = 3
 VALID_TIERS: tuple[int, ...] = (TIER_PRIMARY, TIER_SECONDARY, TIER_TERTIARY)
+
+# L4B 船塢預設專戶與時間／定點比例換算預設常數（非業務規則；具體參數優先讀自 data/economy_rules.json）
+DEFAULT_DOCKYARD_ENTITY_ID = "world_dockyard"
+DEFAULT_HOURS_PER_DAY = 24
+DEFAULT_HULL_SCALE = 100
 
 _TIER_TO_WORKER_CLASS: dict[int, ResidentClass] = {
     TIER_PRIMARY: ResidentClass.POOR,
@@ -404,6 +410,68 @@ class BrokerIntelRulesData:
 
 
 @dataclass(frozen=True)
+class HullWearRepairRulesData:
+    """L4B 船體自然損耗與船塢維修資料檔結構（集中於 data/economy_rules.json）。"""
+
+    enabled: bool = True
+    hull_scale: int = 100
+    natural_wear_floor_ratio: Fraction = Fraction(1, 10)
+    yellow_zone_upper_ratio: Fraction = Fraction(3, 5)
+    yellow_min_speed_ratio: Fraction = Fraction(1, 2)
+    red_zone_mandatory_ratio: Fraction = Fraction(1, 5)
+    routine_repair_threshold_ratio: Fraction = Fraction(7, 10)
+    routine_repair_target_ratio: Fraction = Fraction(1, 1)
+    emergency_repair_target_ratio: Fraction = Fraction(2, 5)
+    full_repair_cost_ratio_of_ship_price: Fraction = Fraction(1, 5)
+    red_zone_repair_hours_per_pct: Fraction = Fraction(6, 1)
+    yellow_zone_repair_hours_per_pct: Fraction = Fraction(4, 1)
+    green_zone_repair_hours_per_pct: Fraction = Fraction(1, 2)
+    default_dockyard_price_multiplier: Fraction = Fraction(1, 1)
+    default_dockyard_speed_multiplier: Fraction = Fraction(1, 1)
+    default_city_revenue_share: Fraction = Fraction(0, 1)
+    default_gov_revenue_share: Fraction = Fraction(0, 1)
+    default_mars_revenue_share: Fraction = Fraction(0, 1)
+    default_dockyard_revenue_share: Fraction = Fraction(1, 1)
+    routine_repair_working_capital_per_fleet_ship: Fraction = Fraction(2500, 1)
+    enable_consumable_materials: bool = False
+    allow_manual_negative_repair_overdraft: bool = False
+
+    def to_hull_repair_config(
+        self,
+        *,
+        hours_per_day: int = 24,
+        enabled_override: bool | None = None,
+    ) -> HullRepairConfig:
+        return HullRepairConfig(
+            enabled=self.enabled if enabled_override is None else enabled_override,
+            hull_scale=self.hull_scale,
+            hours_per_day=hours_per_day,
+            natural_wear_floor_ratio=self.natural_wear_floor_ratio,
+            yellow_zone_upper_ratio=self.yellow_zone_upper_ratio,
+            yellow_min_speed_ratio=self.yellow_min_speed_ratio,
+            red_zone_mandatory_ratio=self.red_zone_mandatory_ratio,
+            routine_repair_threshold_ratio=self.routine_repair_threshold_ratio,
+            routine_repair_target_ratio=self.routine_repair_target_ratio,
+            emergency_repair_target_ratio=self.emergency_repair_target_ratio,
+            full_repair_cost_ratio_of_ship_price=self.full_repair_cost_ratio_of_ship_price,
+            red_zone_repair_hours_per_pct=self.red_zone_repair_hours_per_pct,
+            yellow_zone_repair_hours_per_pct=self.yellow_zone_repair_hours_per_pct,
+            green_zone_repair_hours_per_pct=self.green_zone_repair_hours_per_pct,
+            default_dockyard_price_multiplier=self.default_dockyard_price_multiplier,
+            default_dockyard_speed_multiplier=self.default_dockyard_speed_multiplier,
+            default_city_revenue_share=self.default_city_revenue_share,
+            default_gov_revenue_share=self.default_gov_revenue_share,
+            default_mars_revenue_share=self.default_mars_revenue_share,
+            default_dockyard_revenue_share=self.default_dockyard_revenue_share,
+            routine_repair_working_capital_per_fleet_ship=(
+                self.routine_repair_working_capital_per_fleet_ship
+            ),
+            enable_consumable_materials=self.enable_consumable_materials,
+            allow_manual_negative_repair_overdraft=self.allow_manual_negative_repair_overdraft,
+        )
+
+
+@dataclass(frozen=True)
 class TraderAdvisorRulesData:
     """L2 商會戰略顧問資料檔結構（集中於 data/economy_rules.json）。"""
 
@@ -582,6 +650,7 @@ class EconomyRulesData:
     trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
     broker_intel: BrokerIntelRulesData | None = None
     trader_advisor: TraderAdvisorRulesData | None = None
+    hull_wear_repair: HullWearRepairRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -636,7 +705,7 @@ class ConsumptionData:
 
 @dataclass(frozen=True)
 class ShipTypeData:
-    """船型規格與造船材料資料。"""
+    """船型規格、L4B 耐久／損耗屬性與造船材料資料。"""
 
     ship_type_id: str
     name_zh_tw: str
@@ -650,6 +719,10 @@ class ShipTypeData:
     combat_capable: bool
     build_materials: Mapping[str, Fraction]
     status: str
+    max_hull: Fraction = Fraction(100, 1)
+    base_wear_rate_per_sailing_day: Fraction = Fraction(0, 1)
+    rough_sea_wear_factor: Fraction = Fraction(1, 1)
+    base_price: Fraction = Fraction(0, 1)
 
     def to_spec(self, *, sailor_wage_per_day: Fraction) -> ShipTypeSpec:
         return ShipTypeSpec(
@@ -661,6 +734,10 @@ class ShipTypeData:
             standard_crew=self.standard_crew,
             max_crew=self.max_crew,
             sailor_wage_per_day=sailor_wage_per_day,
+            max_hull=self.max_hull,
+            base_wear_rate_per_sailing_day=self.base_wear_rate_per_sailing_day,
+            rough_sea_wear_factor=self.rough_sea_wear_factor,
+            base_price=self.base_price,
         )
 
 
@@ -688,13 +765,14 @@ class SeaNodeData:
 
 @dataclass(frozen=True)
 class SeaLaneData:
-    """固定航道邊資料。"""
+    """固定航道邊資料（含海況損耗倍率接口）。"""
 
     from_node_id: str
     to_node_id: str
     distance_cells: Fraction
     bidirectional: bool
     status: str
+    sea_condition_wear_mult: Fraction = Fraction(1, 1)
 
 
 @dataclass(frozen=True)
@@ -717,6 +795,20 @@ class CityWorkshopData:
 
 
 @dataclass(frozen=True)
+class CityShipyardData:
+    """單城選填船塢業主、效率／費率倍率與修船拆帳覆寫設定。"""
+
+    owner_account_type: AccountType = AccountType.DOCKYARD
+    owner_entity_id: str = "world_dockyard"
+    price_multiplier: Fraction | None = None
+    speed_multiplier: Fraction | None = None
+    city_revenue_share: Fraction | None = None
+    gov_revenue_share: Fraction | None = None
+    mars_revenue_share: Fraction | None = None
+    dockyard_revenue_share: Fraction | None = None
+
+
+@dataclass(frozen=True)
 class CityData:
     """單一城市完整資料與開局配置。"""
 
@@ -732,6 +824,7 @@ class CityData:
     status: str
     city_trade_tax_share: Fraction | None = None
     initial_cash: Fraction | None = None
+    shipyard: CityShipyardData | None = None
 
 
 @dataclass(frozen=True)
@@ -828,6 +921,9 @@ class BuiltWorld:
     city_expansion_engine: CityExpansionEngine
     broker_intel: BrokerIntelNetwork | None = None
     trader_advisor_config: TraderAdvisorConfig | None = None
+    dockyard_accounts: Mapping[str, AccountId] = field(default_factory=dict)
+    hull_repair_config: HullRepairConfig | None = None
+    hull_repair_manager: HullRepairManager | None = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1415,6 +1511,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
         trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
+        hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
     )
 
 
@@ -1689,6 +1786,104 @@ def _parse_fleet_expansion_rules(
     )
 
 
+def _parse_hull_wear_repair_rules(
+    raw_hw: Any,
+) -> HullWearRepairRulesData | None:
+    if raw_hw is None:
+        return None
+    if not isinstance(raw_hw, Mapping):
+        raise ValueError("hull_wear_repair 須為 JSON 物件")
+    ctx = "hull_wear_repair"
+    return HullWearRepairRulesData(
+        enabled=parse_strict_bool(
+            raw_hw.get("enabled"), field_name=f"{ctx}.enabled"
+        ),
+        hull_scale=parse_strict_int(
+            raw_hw.get("hull_scale"), field_name=f"{ctx}.hull_scale"
+        ),
+        natural_wear_floor_ratio=parse_exact_fraction(
+            raw_hw.get("natural_wear_floor_ratio"),
+            field_name=f"{ctx}.natural_wear_floor_ratio",
+        ),
+        yellow_zone_upper_ratio=parse_exact_fraction(
+            raw_hw.get("yellow_zone_upper_ratio"),
+            field_name=f"{ctx}.yellow_zone_upper_ratio",
+        ),
+        yellow_min_speed_ratio=parse_exact_fraction(
+            raw_hw.get("yellow_min_speed_ratio"),
+            field_name=f"{ctx}.yellow_min_speed_ratio",
+        ),
+        red_zone_mandatory_ratio=parse_exact_fraction(
+            raw_hw.get("red_zone_mandatory_ratio"),
+            field_name=f"{ctx}.red_zone_mandatory_ratio",
+        ),
+        routine_repair_threshold_ratio=parse_exact_fraction(
+            raw_hw.get("routine_repair_threshold_ratio"),
+            field_name=f"{ctx}.routine_repair_threshold_ratio",
+        ),
+        routine_repair_target_ratio=parse_exact_fraction(
+            raw_hw.get("routine_repair_target_ratio"),
+            field_name=f"{ctx}.routine_repair_target_ratio",
+        ),
+        emergency_repair_target_ratio=parse_exact_fraction(
+            raw_hw.get("emergency_repair_target_ratio"),
+            field_name=f"{ctx}.emergency_repair_target_ratio",
+        ),
+        full_repair_cost_ratio_of_ship_price=parse_exact_fraction(
+            raw_hw.get("full_repair_cost_ratio_of_ship_price"),
+            field_name=f"{ctx}.full_repair_cost_ratio_of_ship_price",
+        ),
+        red_zone_repair_hours_per_pct=parse_exact_fraction(
+            raw_hw.get("red_zone_repair_hours_per_pct"),
+            field_name=f"{ctx}.red_zone_repair_hours_per_pct",
+        ),
+        yellow_zone_repair_hours_per_pct=parse_exact_fraction(
+            raw_hw.get("yellow_zone_repair_hours_per_pct"),
+            field_name=f"{ctx}.yellow_zone_repair_hours_per_pct",
+        ),
+        green_zone_repair_hours_per_pct=parse_exact_fraction(
+            raw_hw.get("green_zone_repair_hours_per_pct"),
+            field_name=f"{ctx}.green_zone_repair_hours_per_pct",
+        ),
+        default_dockyard_price_multiplier=parse_exact_fraction(
+            raw_hw.get("default_dockyard_price_multiplier"),
+            field_name=f"{ctx}.default_dockyard_price_multiplier",
+        ),
+        default_dockyard_speed_multiplier=parse_exact_fraction(
+            raw_hw.get("default_dockyard_speed_multiplier"),
+            field_name=f"{ctx}.default_dockyard_speed_multiplier",
+        ),
+        default_city_revenue_share=parse_exact_fraction(
+            raw_hw.get("default_city_revenue_share"),
+            field_name=f"{ctx}.default_city_revenue_share",
+        ),
+        default_gov_revenue_share=parse_exact_fraction(
+            raw_hw.get("default_gov_revenue_share"),
+            field_name=f"{ctx}.default_gov_revenue_share",
+        ),
+        default_mars_revenue_share=parse_exact_fraction(
+            raw_hw.get("default_mars_revenue_share"),
+            field_name=f"{ctx}.default_mars_revenue_share",
+        ),
+        default_dockyard_revenue_share=parse_exact_fraction(
+            raw_hw.get("default_dockyard_revenue_share"),
+            field_name=f"{ctx}.default_dockyard_revenue_share",
+        ),
+        routine_repair_working_capital_per_fleet_ship=parse_exact_fraction(
+            raw_hw.get("routine_repair_working_capital_per_fleet_ship"),
+            field_name=f"{ctx}.routine_repair_working_capital_per_fleet_ship",
+        ),
+        enable_consumable_materials=parse_strict_bool(
+            raw_hw.get("enable_consumable_materials"),
+            field_name=f"{ctx}.enable_consumable_materials",
+        ),
+        allow_manual_negative_repair_overdraft=parse_strict_bool(
+            raw_hw.get("allow_manual_negative_repair_overdraft"),
+            field_name=f"{ctx}.allow_manual_negative_repair_overdraft",
+        ),
+    )
+
+
 def _parse_goods(raw: dict[str, Any]) -> tuple[GoodData, ...]:
     items = _require_list(raw, "goods", context="goods")
     goods: list[GoodData] = []
@@ -1870,6 +2065,22 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
                 ),
                 build_materials=mats,
                 status=_require_str(entry, "status", context=ctx),
+                max_hull=parse_exact_fraction(
+                    entry.get("max_hull"),
+                    field_name=f"{ctx}.max_hull",
+                ),
+                base_wear_rate_per_sailing_day=parse_exact_fraction(
+                    entry.get("base_wear_rate_per_sailing_day"),
+                    field_name=f"{ctx}.base_wear_rate_per_sailing_day",
+                ),
+                rough_sea_wear_factor=parse_exact_fraction(
+                    entry.get("rough_sea_wear_factor"),
+                    field_name=f"{ctx}.rough_sea_wear_factor",
+                ),
+                base_price=parse_exact_fraction(
+                    entry.get("base_price"),
+                    field_name=f"{ctx}.base_price",
+                ),
             )
         )
     return tuple(ship_types)
@@ -1931,6 +2142,10 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                     entry.get("bidirectional"), field_name=f"{ctx}.bidirectional"
                 ),
                 status=_require_str(entry, "status", context=ctx),
+                sea_condition_wear_mult=parse_exact_fraction(
+                    entry.get("sea_condition_wear_mult", "1.0"),
+                    field_name=f"{ctx}.sea_condition_wear_mult",
+                ),
             )
         )
 
@@ -2015,6 +2230,78 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 raw_city_initial_cash, field_name=f"{ctx}.initial_cash"
             )
         )
+        raw_shipyard = entry.get("shipyard")
+        shipyard_data: CityShipyardData | None = None
+        if raw_shipyard is not None:
+            sy_ctx = f"{ctx}.shipyard"
+            if not isinstance(raw_shipyard, Mapping):
+                raise ValueError(f"{sy_ctx}: 須為 JSON 物件")
+            raw_otype = raw_shipyard.get(
+                "owner_account_type", AccountType.DOCKYARD.value
+            )
+            if not isinstance(raw_otype, str):
+                raise ValueError(f"{sy_ctx}.owner_account_type: 須為字串")
+            try:
+                otype = AccountType(raw_otype)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{sy_ctx}.owner_account_type: 未知帳戶類型 {raw_otype!r}"
+                ) from exc
+            oentity = str(
+                raw_shipyard.get("owner_entity_id", DEFAULT_DOCKYARD_ENTITY_ID)
+            )
+            shipyard_data = CityShipyardData(
+                owner_account_type=otype,
+                owner_entity_id=oentity,
+                price_multiplier=(
+                    None
+                    if raw_shipyard.get("price_multiplier") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("price_multiplier"),
+                        field_name=f"{sy_ctx}.price_multiplier",
+                    )
+                ),
+                speed_multiplier=(
+                    None
+                    if raw_shipyard.get("speed_multiplier") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("speed_multiplier"),
+                        field_name=f"{sy_ctx}.speed_multiplier",
+                    )
+                ),
+                city_revenue_share=(
+                    None
+                    if raw_shipyard.get("city_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("city_revenue_share"),
+                        field_name=f"{sy_ctx}.city_revenue_share",
+                    )
+                ),
+                gov_revenue_share=(
+                    None
+                    if raw_shipyard.get("gov_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("gov_revenue_share"),
+                        field_name=f"{sy_ctx}.gov_revenue_share",
+                    )
+                ),
+                mars_revenue_share=(
+                    None
+                    if raw_shipyard.get("mars_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("mars_revenue_share"),
+                        field_name=f"{sy_ctx}.mars_revenue_share",
+                    )
+                ),
+                dockyard_revenue_share=(
+                    None
+                    if raw_shipyard.get("dockyard_revenue_share") is None
+                    else parse_exact_fraction(
+                        raw_shipyard.get("dockyard_revenue_share"),
+                        field_name=f"{sy_ctx}.dockyard_revenue_share",
+                    )
+                ),
+            )
 
         cities.append(
             CityData(
@@ -2032,6 +2319,7 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 status=_require_str(entry, "status", context=ctx),
                 city_trade_tax_share=city_tax_share,
                 initial_cash=city_initial_cash,
+                shipyard=shipyard_data,
             )
         )
 
@@ -2664,6 +2952,73 @@ def _validate_rules(
     if ce.ping_pong_window_days < 1:
         add_issue("rules.city_expansion.ping_pong_window_days 須 >= 1")
 
+    hw = rules.hull_wear_repair
+    if hw is not None:
+        if hw.hull_scale < 1:
+            add_issue("rules.hull_wear_repair.hull_scale 須 >= 1")
+        for fname, val in (
+            ("natural_wear_floor_ratio", hw.natural_wear_floor_ratio),
+            ("yellow_zone_upper_ratio", hw.yellow_zone_upper_ratio),
+            ("yellow_min_speed_ratio", hw.yellow_min_speed_ratio),
+            ("red_zone_mandatory_ratio", hw.red_zone_mandatory_ratio),
+            ("routine_repair_threshold_ratio", hw.routine_repair_threshold_ratio),
+            ("routine_repair_target_ratio", hw.routine_repair_target_ratio),
+            ("emergency_repair_target_ratio", hw.emergency_repair_target_ratio),
+            ("default_city_revenue_share", hw.default_city_revenue_share),
+            ("default_gov_revenue_share", hw.default_gov_revenue_share),
+            ("default_mars_revenue_share", hw.default_mars_revenue_share),
+            ("default_dockyard_revenue_share", hw.default_dockyard_revenue_share),
+        ):
+            if val < 0 or val > 1:
+                add_issue(f"rules.hull_wear_repair.{fname} 須介於 [0, 1]")
+        if hw.natural_wear_floor_ratio > hw.red_zone_mandatory_ratio:
+            add_issue(
+                "rules.hull_wear_repair.natural_wear_floor_ratio 須 <= red_zone_mandatory_ratio"
+            )
+        if not (hw.red_zone_mandatory_ratio < hw.yellow_zone_upper_ratio <= 1):
+            add_issue(
+                "rules.hull_wear_repair 須滿足 0 <= red_zone_mandatory_ratio < yellow_zone_upper_ratio <= 1"
+            )
+        if hw.yellow_min_speed_ratio <= 0:
+            add_issue("rules.hull_wear_repair.yellow_min_speed_ratio 須 > 0")
+        if not (hw.red_zone_mandatory_ratio < hw.emergency_repair_target_ratio <= 1):
+            add_issue(
+                "rules.hull_wear_repair 須滿足 red_zone_mandatory_ratio < emergency_repair_target_ratio <= 1"
+            )
+        if (
+            hw.routine_repair_threshold_ratio <= 0
+            or hw.routine_repair_target_ratio <= 0
+            or hw.routine_repair_threshold_ratio > hw.routine_repair_target_ratio
+        ):
+            add_issue(
+                "rules.hull_wear_repair routine_repair_threshold_ratio 須在 (0, routine_repair_target_ratio]"
+            )
+        if (
+            hw.full_repair_cost_ratio_of_ship_price < 0
+            or hw.red_zone_repair_hours_per_pct < 0
+            or hw.yellow_zone_repair_hours_per_pct < 0
+            or hw.green_zone_repair_hours_per_pct < 0
+            or hw.routine_repair_working_capital_per_fleet_ship < 0
+        ):
+            add_issue("rules.hull_wear_repair 費用比率、修船時薪與周轉金底線不可為負")
+        if (
+            hw.default_dockyard_price_multiplier <= 0
+            or hw.default_dockyard_speed_multiplier <= 0
+        ):
+            add_issue(
+                "rules.hull_wear_repair default_dockyard_price_multiplier 與 speed_multiplier 須 > 0"
+            )
+        share_sum = (
+            hw.default_city_revenue_share
+            + hw.default_gov_revenue_share
+            + hw.default_mars_revenue_share
+            + hw.default_dockyard_revenue_share
+        )
+        if share_sum != Fraction(1, 1):
+            add_issue(
+                f"rules.hull_wear_repair 預設四方分流比例總和須為 1，實際為 {share_sum}"
+            )
+
 
 def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     """對完整世界資料執行全套靜態防呆檢驗，回傳錯誤訊息清單（空 tuple 表示全數通過）。"""
@@ -2945,6 +3300,35 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 f"ship {st.ship_type_id!r}: max_crew ({st.max_crew}) "
                 f"不可低於 standard_crew ({st.standard_crew})"
             )
+        if st.max_hull <= 0:
+            add(f"ship {st.ship_type_id!r}: max_hull 須 > 0")
+        elif rules.hull_wear_repair is not None:
+            hull_scaled = st.max_hull * rules.hull_wear_repair.hull_scale
+            if hull_scaled.denominator != 1 or hull_scaled.numerator < 1:
+                add(
+                    f"ship {st.ship_type_id!r}: max_hull * hull_scale 須為正整數"
+                )
+        if st.base_wear_rate_per_sailing_day < 0:
+            add(
+                f"ship {st.ship_type_id!r}: base_wear_rate_per_sailing_day 須 >= 0"
+            )
+        if st.rough_sea_wear_factor < 0:
+            add(f"ship {st.ship_type_id!r}: rough_sea_wear_factor 須 >= 0")
+        if st.base_price < 0:
+            add(f"ship {st.ship_type_id!r}: base_price 須 >= 0")
+        elif (
+            st.base_price > 0
+            and rules.trader_fleet_expansion is not None
+            and st.ship_type_id in rules.trader_fleet_expansion.ship_purchase_cost_by_type
+        ):
+            exp_cost = rules.trader_fleet_expansion.ship_purchase_cost_by_type[
+                st.ship_type_id
+            ]
+            if st.base_price != exp_cost:
+                add(
+                    f"ship {st.ship_type_id!r}: base_price ({st.base_price}) "
+                    f"與 fleet_expansion.ship_purchase_cost_by_type ({exp_cost}) 不一致"
+                )
 
         for mat_gid, amt in st.build_materials.items():
             if mat_gid not in goods_map:
@@ -3009,6 +3393,10 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             continue
         if lane.distance_cells <= 0:
             add(f"lane ({lane.from_node_id}->{lane.to_node_id}) distance_cells 須 > 0")
+        if lane.sea_condition_wear_mult < 0:
+            add(
+                f"lane ({lane.from_node_id}->{lane.to_node_id}) sea_condition_wear_mult 須 >= 0"
+            )
         pairs = [(lane.from_node_id, lane.to_node_id)]
         if lane.bidirectional:
             pairs.append((lane.to_node_id, lane.from_node_id))
@@ -3042,6 +3430,52 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             add(f"city {city.city_id!r}: city_trade_tax_share 須介於 [0, 1]")
         if city.initial_cash is not None and city.initial_cash < 0:
             add(f"city {city.city_id!r}: initial_cash 不可為負")
+        if city.shipyard is not None:
+            sy = city.shipyard
+            if sy.owner_account_type not in (
+                AccountType.DOCKYARD,
+                AccountType.CITY,
+                AccountType.GOV,
+                AccountType.PLAYER,
+                AccountType.MARS_POOL,
+            ):
+                add(
+                    f"city {city.city_id!r}.shipyard: 非法業主帳戶類型 {sy.owner_account_type!r}"
+                )
+            if not sy.owner_entity_id:
+                add(f"city {city.city_id!r}.shipyard: owner_entity_id 不可為空")
+            if sy.price_multiplier is not None and sy.price_multiplier <= 0:
+                add(f"city {city.city_id!r}.shipyard: price_multiplier 須 > 0")
+            if sy.speed_multiplier is not None and sy.speed_multiplier <= 0:
+                add(f"city {city.city_id!r}.shipyard: speed_multiplier 須 > 0")
+            if rules.hull_wear_repair is not None:
+                hw = rules.hull_wear_repair
+                cs = (
+                    hw.default_city_revenue_share
+                    if sy.city_revenue_share is None
+                    else sy.city_revenue_share
+                )
+                gs = (
+                    hw.default_gov_revenue_share
+                    if sy.gov_revenue_share is None
+                    else sy.gov_revenue_share
+                )
+                ms = (
+                    hw.default_mars_revenue_share
+                    if sy.mars_revenue_share is None
+                    else sy.mars_revenue_share
+                )
+                ds = (
+                    hw.default_dockyard_revenue_share
+                    if sy.dockyard_revenue_share is None
+                    else sy.dockyard_revenue_share
+                )
+                if any(s < 0 or s > 1 for s in (cs, gs, ms, ds)) or (
+                    cs + gs + ms + ds != Fraction(1, 1)
+                ):
+                    add(
+                        f"city {city.city_id!r}.shipyard: 四方修船分流比例須皆在 [0, 1] 且總和為 1"
+                    )
 
         if not city.specialty_goods:
             add(f"city {city.city_id!r}: specialty_goods 不可為空")
@@ -3205,6 +3639,7 @@ def build_world_from_data(
     seed_override: int | None = None,
     city_expansion_enabled_override: bool | None = None,
     broker_intel_enabled_override: bool | None = None,
+    hull_wear_repair_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -3220,6 +3655,14 @@ def build_world_from_data(
     )
     ce_cfg = rules.city_expansion.to_city_expansion_config(
         enabled_override=city_expansion_enabled_override
+    )
+    hull_cfg: HullRepairConfig | None = (
+        rules.hull_wear_repair.to_hull_repair_config(
+            hours_per_day=DEFAULT_HOURS_PER_DAY,
+            enabled_override=hull_wear_repair_enabled_override,
+        )
+        if rules.hull_wear_repair is not None
+        else None
     )
     construction_rules = rules.city_expansion.to_construction_rules_config()
     inner_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.INNER_CORE.value]
@@ -3294,7 +3737,10 @@ def build_world_from_data(
         if lane.bidirectional:
             sea_lanes.extend(
                 SeaChart.bidirectional_lane(
-                    lane.from_node_id, lane.to_node_id, lane.distance_cells
+                    lane.from_node_id,
+                    lane.to_node_id,
+                    lane.distance_cells,
+                    sea_condition_wear_mult=lane.sea_condition_wear_mult,
                 )
             )
         else:
@@ -3303,11 +3749,12 @@ def build_world_from_data(
                     from_node_id=lane.from_node_id,
                     to_node_id=lane.to_node_id,
                     distance_cells=lane.distance_cells,
+                    sea_condition_wear_mult=lane.sea_condition_wear_mult,
                 )
             )
     sea_chart = SeaChart(nodes=sea_nodes, lanes=tuple(sea_lanes))
 
-    # 3. 建立分類帳與政權政府帳戶（F4 多政府獨立帳戶）
+    # 3. 建立分類帳、政權政府帳戶與獨立船塢業主專戶（DOCKYARD）
     ledger = Ledger(
         money_scale=rules.money_scale,
         trader_allow_negative_buy=allow_neg_buy,
@@ -3317,6 +3764,23 @@ def build_world_from_data(
         g_acct = AccountId(AccountType.GOV, gov.gov_id)
         ledger.register_account(g_acct, Money.zero(rules.money_scale))
         gov_accounts[gov.gov_id] = g_acct
+
+    dockyard_accounts: dict[str, AccountId] = {}
+    if hull_cfg is not None:
+        default_dy = AccountId(AccountType.DOCKYARD, DEFAULT_DOCKYARD_ENTITY_ID)
+        ledger.register_account(default_dy, Money.zero(rules.money_scale))
+        dockyard_accounts[DEFAULT_DOCKYARD_ENTITY_ID] = default_dy
+        for city in bundle.world_map.cities:
+            if (
+                city.shipyard is not None
+                and city.shipyard.owner_account_type is AccountType.DOCKYARD
+                and city.shipyard.owner_entity_id not in dockyard_accounts
+            ):
+                custom_dy = AccountId(
+                    AccountType.DOCKYARD, city.shipyard.owner_entity_id
+                )
+                ledger.register_account(custom_dy, Money.zero(rules.money_scale))
+                dockyard_accounts[city.shipyard.owner_entity_id] = custom_dy
 
     # 4. 共用滿意度、人口流動與消費資料轉型
     sat_cfg = SatisfactionConfig(
@@ -3553,11 +4017,15 @@ def build_world_from_data(
             ),
         )
         trader_accounts[tr.trader_id] = t_acct
+        ship_hull_scale = (
+            hull_cfg.hull_scale if hull_cfg is not None else DEFAULT_HULL_SCALE
+        )
         for fl in tr.fleets:
             ship_objs = tuple(
                 Ship(
                     ship_id=sh.ship_id,
                     ship_type=ship_type_specs[sh.ship_type_id],
+                    hull_scale=ship_hull_scale,
                 )
                 for sh in fl.ships
             )
@@ -3692,6 +4160,92 @@ def build_world_from_data(
         per_good_cargo_spaces=per_good_cargo_spaces,
     )
 
+    hull_repair_mgr: HullRepairManager | None = None
+    if hull_cfg is not None:
+        shipyards_by_port: dict[str, PortShipyard] = {}
+        for city in bundle.world_map.cities:
+            sy_ov = city.shipyard
+            if sy_ov is None:
+                owner_acct = dockyard_accounts[DEFAULT_DOCKYARD_ENTITY_ID]
+                price_mult = hull_cfg.default_dockyard_price_multiplier
+                speed_mult = hull_cfg.default_dockyard_speed_multiplier
+                c_share = hull_cfg.default_city_revenue_share
+                g_share = hull_cfg.default_gov_revenue_share
+                m_share = hull_cfg.default_mars_revenue_share
+                d_share = hull_cfg.default_dockyard_revenue_share
+            else:
+                if sy_ov.owner_account_type is AccountType.DOCKYARD:
+                    owner_acct = dockyard_accounts[sy_ov.owner_entity_id]
+                elif sy_ov.owner_account_type is AccountType.CITY:
+                    owner_acct = city_accounts.get(
+                        sy_ov.owner_entity_id,
+                        AccountId(AccountType.CITY, sy_ov.owner_entity_id),
+                    )
+                elif sy_ov.owner_account_type is AccountType.GOV:
+                    owner_acct = gov_accounts.get(
+                        sy_ov.owner_entity_id,
+                        AccountId(AccountType.GOV, sy_ov.owner_entity_id),
+                    )
+                elif sy_ov.owner_account_type is AccountType.MARS_POOL:
+                    owner_acct = MARS_POOL_ACCOUNT
+                else:
+                    owner_acct = AccountId(
+                        sy_ov.owner_account_type, sy_ov.owner_entity_id
+                    )
+                    if owner_acct not in ledger.list_accounts():
+                        ledger.register_account(
+                            owner_acct, Money.zero(rules.money_scale)
+                        )
+                price_mult = (
+                    hull_cfg.default_dockyard_price_multiplier
+                    if sy_ov.price_multiplier is None
+                    else sy_ov.price_multiplier
+                )
+                speed_mult = (
+                    hull_cfg.default_dockyard_speed_multiplier
+                    if sy_ov.speed_multiplier is None
+                    else sy_ov.speed_multiplier
+                )
+                c_share = (
+                    hull_cfg.default_city_revenue_share
+                    if sy_ov.city_revenue_share is None
+                    else sy_ov.city_revenue_share
+                )
+                g_share = (
+                    hull_cfg.default_gov_revenue_share
+                    if sy_ov.gov_revenue_share is None
+                    else sy_ov.gov_revenue_share
+                )
+                m_share = (
+                    hull_cfg.default_mars_revenue_share
+                    if sy_ov.mars_revenue_share is None
+                    else sy_ov.mars_revenue_share
+                )
+                d_share = (
+                    hull_cfg.default_dockyard_revenue_share
+                    if sy_ov.dockyard_revenue_share is None
+                    else sy_ov.dockyard_revenue_share
+                )
+            shipyards_by_port[city.city_id] = PortShipyard(
+                port_id=city.city_id,
+                owner_account=owner_acct,
+                city_account=city_accounts[city.city_id],
+                gov_account=gov_accounts[city.gov_id],
+                price_multiplier=price_mult,
+                speed_multiplier=speed_mult,
+                city_share=c_share,
+                gov_share=g_share,
+                mars_share=m_share,
+                dockyard_share=d_share,
+                consume_materials=hull_cfg.enable_consumable_materials,
+            )
+        hull_repair_mgr = HullRepairManager(
+            config=hull_cfg,
+            shipyards_by_port=shipyards_by_port,
+            ticks_per_day=rules.ticks_per_day,
+            money_scale=rules.money_scale,
+        )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -3701,6 +4255,7 @@ def build_world_from_data(
         trader_ai_handler=trader_ai,
         city_expansion_handler=city_expansion_engine,
         intel_sync_hook=broker_intel_net,
+        hull_repair_manager=hull_repair_mgr,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -3725,4 +4280,7 @@ def build_world_from_data(
         city_expansion_engine=city_expansion_engine,
         broker_intel=broker_intel_net,
         trader_advisor_config=trader_advisor_cfg,
+        dockyard_accounts=dockyard_accounts,
+        hull_repair_config=hull_cfg,
+        hull_repair_manager=hull_repair_mgr,
     )

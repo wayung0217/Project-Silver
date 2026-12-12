@@ -42,6 +42,7 @@ ARCHETYPE_LABELS: tuple[tuple[str, str], ...] = (
 
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
+    "tick_hull_wear_and_repair": "每小時：靠港船體自然損耗與船塢維修檢查",
     "tick_broker_intel_sync": "每小時：牙行靠港／出航雙向同步情報簿",
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
@@ -225,15 +226,38 @@ def _phase_share_pct(
     if src is None:
         return None
     secs_map = _as_dict(src.get("phase_timings_seconds"))
-    if not secs_map:
+    if not secs_map or phase_key not in secs_map:
         return None
     tot = sum(float(v) for v in secs_map.values() if isinstance(v, (int, float)))
     if tot <= 0.0:
         return None
-    val = secs_map.get(phase_key, 0.0)
+    val = secs_map[phase_key]
     if not isinstance(val, (int, float)):
         return None
     return round((float(val) * PERCENT_SCALE) / tot, ROUND_TWO_DIGITS)
+
+
+def _hull_tel(
+    base: dict[str, Any] | None, diag: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    sub = _funded_subrun(base)
+    if sub is not None:
+        ht = _as_dict(sub.get("hull_repair_telemetry"))
+        if ht:
+            return ht
+    if diag is not None:
+        ht = _as_dict(diag.get("hull_repair_telemetry"))
+        if ht:
+            return ht
+    return None
+
+
+def _hull_num(
+    base: dict[str, Any] | None,
+    diag: dict[str, Any] | None,
+    key: str,
+) -> float | int | None:
+    return _get_num(_hull_tel(base, diag), key)
 
 
 def _phase_ms_per_day(
@@ -319,13 +343,14 @@ def _profit_realization_pct(diag: dict[str, Any] | None) -> float | None:
 
 
 def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSpec, ...]]:
-    """建構可擴充之五類核對指標註冊清單。"""
+    """建構可擴充之六類核對指標註冊清單。"""
     groups: tuple[tuple[str, str], ...] = (
         ("conservation", "一、守恆與對帳零誤差硬紅線"),
         ("livelihood", "二、人口、工坊與民生穩糧供給（實盤模式）"),
         ("clustering", "三、扎堆、撞車與交易品質"),
         ("trader_health", "四、22 商實盤健康與流派生態平衡"),
         ("performance", "五、效能與算力預算"),
+        ("hull_repair", "六、船體損耗與船塢維修（L4B）"),
     )
 
     specs: tuple[MetricSpec, ...] = (
@@ -418,6 +443,35 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             "raw",
             0,
             lambda _b, d: _get_num(d, "reconstructed_expected_profit_diff_raw"),
+        ),
+        MetricSpec(
+            "ship_repair_dockyard_wallet_diff_raw",
+            "conservation",
+            "修船支出 vs 獨立船塢錢包對帳誤差",
+            "raw",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(_funded_subrun(b), "ship_repair_dockyard_wallet_diff_raw"),
+                _hull_num(b, None, "ship_repair_dockyard_wallet_diff_raw"),
+                _get_num(d, "ship_repair_dockyard_wallet_diff_raw"),
+                _hull_num(None, d, "ship_repair_dockyard_wallet_diff_raw"),
+            ),
+        ),
+        MetricSpec(
+            "illegal_damaged_or_repairing_departure_count",
+            "conservation",
+            "紅線危船或未完修違規出航次數",
+            "次",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _funded_subrun(b),
+                    "illegal_damaged_or_repairing_departure_count",
+                ),
+                _hull_num(b, None, "illegal_damaged_or_repairing_departure_count"),
+                _get_num(d, "illegal_damaged_or_repairing_departure_count"),
+                _hull_num(None, d, "illegal_damaged_or_repairing_departure_count"),
+            ),
         ),
         # 2. 人口與民生穩糧
         MetricSpec(
@@ -697,6 +751,135 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
                 _get_num(_funded_subrun(b), "peak_memory_mb"),
             ),
         ),
+        MetricSpec(
+            "tick_hull_wear_and_repair_ms_per_day",
+            "performance",
+            "L4B 船體損耗與維修日均耗時 (tick_hull_wear_and_repair)",
+            "ms/天",
+            3,
+            lambda b, d: _phase_ms_per_day(b, d, "tick_hull_wear_and_repair"),
+        ),
+        MetricSpec(
+            "tick_hull_wear_and_repair_pct",
+            "performance",
+            "L4B 船體損耗與維修佔總耗時比例",
+            "%",
+            2,
+            lambda b, d: _phase_share_pct(b, d, "tick_hull_wear_and_repair"),
+        ),
+        # 6. 船體損耗與船塢維修（L4B）
+        MetricSpec(
+            "dockyard_wallet_balance_whole",
+            "hull_repair",
+            "獨立船塢錢包期末累計吸金總額",
+            "元",
+            1,
+            lambda b, d: _hull_num(b, d, "dockyard_wallet_balance_whole"),
+        ),
+        MetricSpec(
+            "repair_cost_vs_crew_wage_pct",
+            "hull_repair",
+            "22 商修船總支出佔水手總薪資比例",
+            "%",
+            1,
+            lambda b, d: _hull_num(b, d, "repair_cost_vs_crew_wage_pct"),
+        ),
+        MetricSpec(
+            "repair_fleet_events",
+            "hull_repair",
+            "累計進塢維修船隊次數",
+            "次",
+            0,
+            lambda b, d: _hull_num(b, d, "repair_fleet_events"),
+        ),
+        MetricSpec(
+            "repair_ship_events",
+            "hull_repair",
+            "累計維修船隻艘次",
+            "艘次",
+            0,
+            lambda b, d: _hull_num(b, d, "repair_ship_events"),
+        ),
+        MetricSpec(
+            "routine_repair_events",
+            "hull_repair",
+            "常規保養進塢次數",
+            "次",
+            0,
+            lambda b, d: _hull_num(b, d, "routine_repair_events"),
+        ),
+        MetricSpec(
+            "mandatory_repair_events",
+            "hull_repair",
+            "紅線 (<= 20%) 強制進塢次數",
+            "次",
+            0,
+            lambda b, d: _hull_num(b, d, "mandatory_repair_events"),
+        ),
+        MetricSpec(
+            "routine_repair_deferred_low_cash",
+            "hull_repair",
+            "因留存買貨周轉金不足暫緩常規保養次數",
+            "次",
+            0,
+            lambda b, d: _hull_num(b, d, "routine_repair_deferred_low_cash"),
+        ),
+        MetricSpec(
+            "emergency_credit_repair_events",
+            "hull_repair",
+            "紅線現金見底被動掛帳修至 40% 次數",
+            "次",
+            0,
+            lambda b, d: _hull_num(b, d, "emergency_credit_repair_events"),
+        ),
+        MetricSpec(
+            "emergency_credit_total_whole",
+            "hull_repair",
+            "紅線被動掛帳修船總額",
+            "元",
+            1,
+            lambda b, d: _hull_num(b, d, "emergency_credit_total_whole"),
+        ),
+        MetricSpec(
+            "min_observed_hull_pct",
+            "hull_repair",
+            "全期觀測最低單船耐久",
+            "%",
+            2,
+            lambda b, d: _hull_num(b, d, "min_observed_hull_pct"),
+        ),
+        MetricSpec(
+            "final_avg_hull_pct",
+            "hull_repair",
+            "期末全圖平均船體耐久",
+            "%",
+            2,
+            lambda b, d: _hull_num(b, d, "final_avg_hull_pct"),
+        ),
+        MetricSpec(
+            "yellow_slowed_departures",
+            "hull_repair",
+            "黃燈降速出航趟數",
+            "趟",
+            0,
+            lambda b, d: _hull_num(b, d, "yellow_slowed_departures"),
+        ),
+        MetricSpec(
+            "extra_repair_ship_days",
+            "hull_repair",
+            "額外停塢維修損失總船日",
+            "船日",
+            1,
+            lambda b, d: _hull_num(b, d, "extra_repair_ship_days"),
+        ),
+        MetricSpec(
+            "extra_repair_ship_days_pct",
+            "hull_repair",
+            "額外停塢佔全圖總可用船日比例",
+            "%",
+            2,
+            lambda b, d: _hull_num(b, d, "extra_repair_ship_days_pct"),
+        ),
     )
     return (groups, specs)
 
@@ -737,6 +920,11 @@ def _extract_archetype_rows(
                 "label_zh": arch_label,
                 "count": c_info.get("count") if c_info is not None else None,
                 "ships_added": c_info.get("ships_added") if c_info is not None else None,
+                "ship_repair_spend_whole": (
+                    c_info.get("ship_repair_spend_whole")
+                    if c_info is not None
+                    else None
+                ),
                 "total_net_profit_whole": (
                     c_info.get("total_net_profit_whole")
                     if c_info is not None
@@ -762,6 +950,11 @@ def _extract_archetype_rows(
                 ),
                 "compare_ships_added": (
                     p_info.get("ships_added") if p_info is not None else None
+                ),
+                "compare_ship_repair_spend_whole": (
+                    p_info.get("ship_repair_spend_whole")
+                    if p_info is not None
+                    else None
                 ),
                 "compare_total_net_profit_whole": (
                     p_info.get("total_net_profit_whole")
@@ -909,6 +1102,13 @@ def _synthesize_baseline_from_lh(
         "zombie_fleet_count": rl.get("zombie_fleets_count"),
         "max_trader_pnl_diff_raw": rl.get("max_trader_pnl_diff_raw"),
         "fleet_time_mismatch_count": rl.get("fleet_time_mismatch_count"),
+        "ship_repair_dockyard_wallet_diff_raw": rl.get(
+            "ship_repair_dockyard_wallet_diff_raw"
+        ),
+        "illegal_damaged_or_repairing_departure_count": rl.get(
+            "illegal_damaged_or_repairing_departure_count"
+        ),
+        "hull_repair_telemetry": _as_dict(m.get("hull_repair_telemetry")) or {},
         "city_reports": city_reports,
         "same_good_clustering_3plus_pct": _first_non_none(
             _get_num(herding, "same_good_clustering_3plus_pct"),
@@ -1020,6 +1220,9 @@ def _extract_timeline(
         ("ms_per_tick", "累計模擬均速", "ms/tick", 3),
         ("interval_ms_per_day", "當期區間日均耗時", "ms/天", 2),
         ("peak_memory_mb", "模擬峰值記憶體", "MB", 2),
+        ("dockyard_wallet_balance_whole", "獨立船塢錢包累計吸金", "元", 1),
+        ("extra_repair_ship_days_pct", "額外停塢佔總船日", "%", 2),
+        ("emergency_credit_repair_events", "紅線掛帳急救次數", "次", 0),
     )
 
     col_maps: list[dict[str, float | int | None]] = []
@@ -1035,6 +1238,9 @@ def _extract_timeline(
     )
     if long_horizon_json is not None and milestones:
         init_snap = _as_dict(long_horizon_json.get("initial_snapshot"))
+        has_l4b_lh = any(
+            bool(_as_dict(ms.get("hull_repair_telemetry"))) for ms in milestones
+        )
         m0 = milestones[0]
         m0_cities = _as_list(m0.get("cities"))
         m0_tr_recs = _as_list((_as_dict(m0.get("traders")) or {}).get("records"))
@@ -1074,6 +1280,21 @@ def _extract_timeline(
                 "ms_per_tick": None,
                 "interval_ms_per_day": None,
                 "peak_memory_mb": None,
+                "dockyard_wallet_balance_whole": (
+                    _first_non_none(
+                        _get_num(init_snap, "dockyard_wallet_balance_whole"), 0.0
+                    )
+                    if has_l4b_lh
+                    else None
+                ),
+                "extra_repair_ship_days_pct": None,
+                "emergency_credit_repair_events": (
+                    _first_non_none(
+                        _get_num(init_snap, "emergency_credit_repair_events"), 0
+                    )
+                    if has_l4b_lh
+                    else None
+                ),
             }
             init_city_by_id = {
                 str(c.get("city_id", "")): c
@@ -1155,6 +1376,9 @@ def _extract_timeline(
                 "ms_per_tick": None,
                 "interval_ms_per_day": None,
                 "peak_memory_mb": None,
+                "dockyard_wallet_balance_whole": 0.0 if has_l4b_lh else None,
+                "extra_repair_ship_days_pct": None,
+                "emergency_credit_repair_events": 0 if has_l4b_lh else None,
             }
             m0_city_by_id = {str(c.get("city_id", "")): c for c in m0_cities}
             for pid, _ in TIMELINE_FOCUS_PORTS:
@@ -1178,6 +1402,7 @@ def _extract_timeline(
             l4a = _as_dict(m.get("l4a_telemetry")) or {}
             herding = _as_dict(l4a.get("herding_and_tools")) or {}
             sl = _as_dict(l4a.get("stop_loss_breakdown")) or {}
+            m_ht = _as_dict(m.get("hull_repair_telemetry"))
 
             m_bals = [
                 float(r["final_balance_whole"])
@@ -1266,6 +1491,15 @@ def _extract_timeline(
                         _get_num(m, "interval_ms_per_day"), _get_num(m, "ms_per_day")
                     ),
                     "peak_memory_mb": _get_num(m, "peak_memory_mb"),
+                    "dockyard_wallet_balance_whole": _get_num(
+                        m_ht, "dockyard_wallet_balance_whole"
+                    ),
+                    "extra_repair_ship_days_pct": _get_num(
+                        m_ht, "extra_repair_ship_days_pct"
+                    ),
+                    "emergency_credit_repair_events": _get_num(
+                        m_ht, "emergency_credit_repair_events"
+                    ),
                 }
             )
             m_city_by_id = {str(c.get("city_id", "")): c for c in mcities}
@@ -1326,6 +1560,8 @@ def _extract_timeline(
             if isinstance(r.get("net_profit_whole"), (int, float))
         ]
 
+        b_ht = _as_dict(sub.get("hull_repair_telemetry"))
+        has_b_l4b = bool(b_ht)
         columns = [
             "開局 (第 0 天)",
             _format_day_column_label(days_v) if days_v > 0 else "期末",
@@ -1362,6 +1598,9 @@ def _extract_timeline(
                 "ms_per_tick": None,
                 "interval_ms_per_day": None,
                 "peak_memory_mb": None,
+                "dockyard_wallet_balance_whole": 0.0 if has_b_l4b else None,
+                "extra_repair_ship_days_pct": None,
+                "emergency_credit_repair_events": 0 if has_b_l4b else None,
             }
         )
         col_maps.append(
@@ -1414,6 +1653,15 @@ def _extract_timeline(
                 "ms_per_tick": _get_num(sub, "ms_per_tick"),
                 "interval_ms_per_day": _get_num(sub, "ms_per_day"),
                 "peak_memory_mb": _get_num(sub, "peak_memory_mb"),
+                "dockyard_wallet_balance_whole": _get_num(
+                    b_ht, "dockyard_wallet_balance_whole"
+                ),
+                "extra_repair_ship_days_pct": _get_num(
+                    b_ht, "extra_repair_ship_days_pct"
+                ),
+                "emergency_credit_repair_events": _get_num(
+                    b_ht, "emergency_credit_repair_events"
+                ),
             }
         )
         rep_by_id = {str(c.get("city_id", "")): c for c in creps}
@@ -1766,8 +2014,8 @@ def format_scorecard_markdown(
                 "",
                 "## 商號三大流派實盤損益與最弱期末現金",
                 "",
-                "| 流派 | 商人數 | 新增船數 | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
-                "|---|---:|---:|---:|---:|---:|---|---:|",
+                "| 流派 | 商人數 | 新增船數 | 本次修船總支出(元) | 本次總淨利(元) | 本次均淨利(元) | 本次最弱期末現金(元) | 班輪貿易/機動貿易 | 基線總淨利(元) |",
+                "|---|---:|---:|---:|---:|---:|---:|---|---:|",
             ]
         )
         for ar in scorecard.archetype_rows:
@@ -1776,6 +2024,7 @@ def format_scorecard_markdown(
             lines.append(
                 f"| {ar['label_zh']} | {_fmt_num(ar['count'], 0)} | "
                 f"{_fmt_num(ar.get('ships_added'), 0)} | "
+                f"{_fmt_num(ar.get('ship_repair_spend_whole'), 1)} | "
                 f"{_fmt_num(ar['total_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['avg_net_profit_whole'], 1)} | "
                 f"{_fmt_num(ar['weakest_final_balance_whole'], 1)} | "

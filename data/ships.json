@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "《白銀世紀》三級船型規格、三段水手編制（min/standard/max）與造船材料（日薪由水手數 × economy_rules.json 的每名水手日薪自動算出）",
+  "description": "《白銀世紀》船型規格、三段水手編制（min/standard/max）、L4B 船體耐久與基礎損耗屬性及造船材料（日薪由水手數 × economy_rules.json 的每名水手日薪自動算出）",
   "ship_types": [
     {
       "ship_type_id": "small_junk",
@@ -11,6 +11,10 @@
       "min_crew": 8,
       "standard_crew": 12,
       "max_crew": 16,
+      "max_hull": "100",
+      "base_wear_rate_per_sailing_day": "0.007",
+      "rough_sea_wear_factor": "1.0",
+      "base_price": "3500",
       "has_cannons": false,
       "combat_capable": false,
       "build_materials": {
@@ -28,6 +32,10 @@
       "min_crew": 16,
       "standard_crew": 22,
       "max_crew": 32,
+      "max_hull": "200",
+      "base_wear_rate_per_sailing_day": "0.007",
+      "rough_sea_wear_factor": "1.0",
+      "base_price": "12000",
       "has_cannons": false,
       "combat_capable": false,
       "build_materials": {
@@ -47,6 +55,10 @@
       "min_crew": 28,
       "standard_crew": 38,
       "max_crew": 60,
+      "max_hull": "350",
+      "base_wear_rate_per_sailing_day": "0.007",
+      "rough_sea_wear_factor": "1.0",
+      "base_price": "25000",
       "has_cannons": true,
       "combat_capable": true,
       "build_materials": {

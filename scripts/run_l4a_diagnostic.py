@@ -34,7 +34,8 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
-from silver_sim.fleet import Fleet
+from silver_sim.fleet import Fleet, FleetStatus
+from silver_sim.ledger import AccountType
 from silver_sim.trader_advisor import MandateRole
 from silver_sim.trader_ai import (
     CityMarketIntel,
@@ -460,6 +461,9 @@ class L4ADiagnosticReport:
     roamer_stop_loss_local_liquidations: int = 0
     liner_stop_loss_local_sold_qty: float = 0.0
     roamer_stop_loss_local_sold_qty: float = 0.0
+    ship_repair_dockyard_wallet_diff_raw: int = 0
+    illegal_damaged_or_repairing_departure_count: int = 0
+    hull_repair_telemetry: dict[str, Any] = field(default_factory=dict)
 
 
 def _summarize_arrival_timing(
@@ -575,6 +579,7 @@ def _summarize_rice_deliveries(
     port_name_zh: str,
     events: list[_RiceArrivalEvent],
     qty_scale: int,
+    ship_tier_by_id: dict[str, int] | None = None,
 ) -> RiceDeliveryPortSummary:
     if not events:
         return RiceDeliveryPortSummary(
@@ -604,9 +609,10 @@ def _summarize_rice_deliveries(
         )
 
     n = len(events)
-    small_cnt = sum(1 for e in events if e.ship_type_id == "small_junk")
-    med_cnt = sum(1 for e in events if e.ship_type_id == "medium_merchant")
-    large_cnt = sum(1 for e in events if e.ship_type_id == "large_armed_junk")
+    tiers = ship_tier_by_id or {}
+    small_cnt = sum(1 for e in events if tiers.get(e.ship_type_id, 0) == 1)
+    med_cnt = sum(1 for e in events if tiers.get(e.ship_type_id, 0) == 2)
+    large_cnt = sum(1 for e in events if tiers.get(e.ship_type_id, 0) >= 3)
 
     qtys = sorted(e.rice_qty_raw / float(qty_scale) for e in events)
     cons_list = sorted(e.true_daily_cons_whole for e in events)
@@ -1362,6 +1368,8 @@ def run_l4a_diagnostic(
     max_money_imb = 0
     max_goods_imb = 0
     total_ticks = days * tpd
+    extra_repair_ship_ticks = 0
+    total_available_ship_ticks = 0
 
     for _ in range(total_ticks):
         if world.current_tick % tpd == 0:
@@ -1374,6 +1382,15 @@ def run_l4a_diagnostic(
                 _record_city_history(cid, day_start_tick, snap)
 
         tick_rep = world.advance_tick()
+        for fl in world.fleet_registry.list_fleets():
+            ship_cnt = len(fl.ships)
+            total_available_ship_ticks += ship_cnt
+            if (
+                fl.status is FleetStatus.DOCKED
+                and (tick_rep.tick_index - fl.arrived_tick) >= rules.port_min_stay_ticks
+                and fl.is_repairing(tick_rep.tick_index)
+            ):
+                extra_repair_ship_ticks += ship_cnt
         if tick_rep.daily_settlement is not None:
             ds = tick_rep.daily_settlement
             max_money_imb = max(max_money_imb, abs(ds.money_conservation.imbalance.raw))
@@ -1429,11 +1446,21 @@ def run_l4a_diagnostic(
                 lot.good_id, Quantity(raw=lot.rem_qty_raw, scale=q_scale)
             )[2].raw
 
-    # 從帳本核算總實際交易毛利（賣−買−稅）
+    # 從帳本核算總實際交易毛利（賣−買−稅）與 L4B 修船／薪資分流
+    trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
     trader_accts = set(built.trader_accounts.values())
     buy_spend_raw = 0
     sell_rev_raw = 0
     trade_tax_raw = 0
+    crew_wage_raw_by_trader: dict[str, int] = {
+        tid: 0 for tid in trader_acct_to_id.values()
+    }
+    ship_repair_raw_by_trader: dict[str, int] = {
+        tid: 0 for tid in trader_acct_to_id.values()
+    }
+    ship_repair_paid_total_raw = 0
+    ship_repair_split_received_total_raw = 0
+    ship_repair_dockyard_inflow_raw = 0
     for entry in ledger.entries:
         if entry.category is MoneyFlowCategory.MARKET_TRADE:
             if entry.from_account in trader_accts:
@@ -1443,6 +1470,18 @@ def run_l4a_diagnostic(
         elif entry.category is MoneyFlowCategory.TRADE_TAX:
             if entry.from_account in trader_accts:
                 trade_tax_raw += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.CREW_WAGE:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                crew_wage_raw_by_trader[tid_from] += entry.amount.raw
+        elif entry.category is MoneyFlowCategory.SHIP_REPAIR:
+            tid_from = trader_acct_to_id.get(entry.from_account)
+            if tid_from is not None:
+                ship_repair_raw_by_trader[tid_from] += entry.amount.raw
+            ship_repair_paid_total_raw += entry.amount.raw
+            ship_repair_split_received_total_raw += entry.amount.raw
+            if entry.to_account.account_type is AccountType.DOCKYARD:
+                ship_repair_dockyard_inflow_raw += entry.amount.raw
     realized_gross_raw = sell_rev_raw - buy_spend_raw - trade_tax_raw
 
     # FIFO 對帳（所有批次賣出總現金 - 總買入支出 vs ledger 實際交易毛利）
@@ -1545,6 +1584,14 @@ def run_l4a_diagnostic(
     for re in rice_arrival_events:
         rice_by_port[re.port_id].append(re)
 
+    ship_tier_by_id: dict[str, int] = {
+        st.ship_type_id: st.tier for st in bundle.ship_types
+    }
+    ship_type_specs_ordered = tuple(bundle.ship_types)
+    ship_type_names: dict[str, str] = {
+        st.ship_type_id: f"{st.name_zh_tw} ({st.ship_type_id})"
+        for st in ship_type_specs_ordered
+    }
     dataset2_ports: list[RiceDeliveryPortSummary] = []
     for cid in SMALL_HUNGRY_PORTS:
         dataset2_ports.append(
@@ -1553,6 +1600,7 @@ def run_l4a_diagnostic(
                 port_name_zh=city_name_map.get(cid, cid),
                 events=rice_by_port.get(cid, []),
                 qty_scale=q_scale,
+                ship_tier_by_id=ship_tier_by_id,
             )
         )
     small_rice_all = [re for re in rice_arrival_events if re.port_id in small_set]
@@ -1562,6 +1610,7 @@ def run_l4a_diagnostic(
             port_name_zh="【4 小港合計】",
             events=small_rice_all,
             qty_scale=q_scale,
+            ship_tier_by_id=ship_tier_by_id,
         )
     )
     for cid in CONTRAST_PORTS:
@@ -1571,22 +1620,19 @@ def run_l4a_diagnostic(
                 port_name_zh=city_name_map.get(cid, cid),
                 events=rice_by_port.get(cid, []),
                 qty_scale=q_scale,
+                ship_tier_by_id=ship_tier_by_id,
             )
         )
 
-    ship_type_names = {
-        "small_junk": "小型快船 (small_junk)",
-        "medium_merchant": "中型商船 (medium_merchant)",
-        "large_armed_junk": "大型武裝商船 (large_armed_junk)",
-    }
     dataset2_small_ports_by_ship_type = [
         _summarize_rice_deliveries(
-            port_id=st_id,
-            port_name_zh=ship_type_names[st_id],
-            events=[e for e in small_rice_all if e.ship_type_id == st_id],
+            port_id=st.ship_type_id,
+            port_name_zh=ship_type_names[st.ship_type_id],
+            events=[e for e in small_rice_all if e.ship_type_id == st.ship_type_id],
             qty_scale=q_scale,
+            ship_tier_by_id=ship_tier_by_id,
         )
-        for st_id in ("small_junk", "medium_merchant", "large_armed_junk")
+        for st in ship_type_specs_ordered
     ]
 
     # --- 整理資料集 3：預期毛利 vs 實際毛利瀑布 ---
@@ -1637,11 +1683,11 @@ def run_l4a_diagnostic(
 
     self_impact_by_ship_type = [
         _summarize_self_impact_group(
-            ship_type_names[st_id],
-            [l for l in arrived_lots if l.ship_type_id == st_id],
+            ship_type_names[st.ship_type_id],
+            [l for l in arrived_lots if l.ship_type_id == st.ship_type_id],
             m_scale,
         )
-        for st_id in ("small_junk", "medium_merchant", "large_armed_junk")
+        for st in ship_type_specs_ordered
     ]
     self_impact_by_port_tier = [
         _summarize_self_impact_group(
@@ -1801,6 +1847,9 @@ def run_l4a_diagnostic(
             "final_balance_whole": fin_whole_t,
             "net_profit_whole": net_whole_t,
             "ships_added": tr_ships_added,
+            "ship_repair_spend_whole": _money_whole(
+                ship_repair_raw_by_trader[tid], m_scale
+            ),
             "liner_stop_loss_local_liquidations": tr_liner_sl,
             "roamer_stop_loss_local_liquidations": tr_roamer_sl,
             "liner_stop_loss_local_sold_qty": _qty_whole(tr_liner_sl_qty_raw, q_scale),
@@ -1816,6 +1865,10 @@ def run_l4a_diagnostic(
         archetype_sums_diag[arch_k] = {
             "count": cnt_a,
             "ships_added": sum(int(r["ships_added"]) for r in rows_a),
+            "ship_repair_spend_whole": round(
+                sum(float(r["ship_repair_spend_whole"]) for r in rows_a),
+                MONEY_ROUND_DIGITS,
+            ),
             "total_net_profit_whole": round(tot_np_a, MONEY_ROUND_DIGITS),
             "avg_net_profit_whole": round(tot_np_a / cnt_a, MONEY_ROUND_DIGITS),
             "weakest_final_balance_whole": min(
@@ -1910,6 +1963,119 @@ def run_l4a_diagnostic(
         liner_vs_roamer_splits=liner_vs_roamer_splits,
     )
 
+    dockyard_wallet_total_raw = sum(
+        ledger.balance_of(acct).raw for acct in built.dockyard_accounts.values()
+    )
+    hrm = built.hull_repair_manager
+    hrm_tel = hrm.telemetry if hrm is not None else None
+    hrm_total_cost_raw = hrm_tel.total_repair_cost_raw if hrm_tel is not None else 0
+    hrm_split_received_raw = (
+        hrm_tel.split_received_total_raw if hrm_tel is not None else 0
+    )
+    hrm_dockyard_received_raw = (
+        hrm_tel.dockyard_received_raw if hrm_tel is not None else 0
+    )
+    ship_repair_dockyard_wallet_diff_raw = (
+        abs(ship_repair_paid_total_raw - hrm_total_cost_raw)
+        + abs(ship_repair_paid_total_raw - hrm_split_received_raw)
+        + abs(dockyard_wallet_total_raw - ship_repair_dockyard_inflow_raw)
+        + abs(dockyard_wallet_total_raw - hrm_dockyard_received_raw)
+    )
+    illegal_damaged_or_repairing_departure_count = (
+        hrm_tel.illegal_damaged_or_repairing_departure_count
+        if hrm_tel is not None
+        else 0
+    )
+    trader_repair_total_raw = sum(ship_repair_raw_by_trader.values())
+    trader_crew_wage_total_raw = sum(crew_wage_raw_by_trader.values())
+    tpd_float = float(tpd)
+    all_live_ships = [
+        s for fl in world.fleet_registry.list_fleets() for s in fl.ships
+    ]
+    final_avg_hull_pct = (
+        round(
+            (sum(float(s.hull_ratio) for s in all_live_ships) * float(PERCENT_MULTIPLIER))
+            / len(all_live_ships),
+            RATIO_ROUND_DIGITS,
+        )
+        if all_live_ships
+        else float(PERCENT_MULTIPLIER)
+    )
+    hull_repair_telemetry: dict[str, Any] = {
+        "enabled": bool(hrm is not None and hrm.config.enabled),
+        "dockyard_wallet_balance_whole": round(
+            dockyard_wallet_total_raw / m_scale, RATIO_ROUND_DIGITS
+        ),
+        "total_repair_spend_whole": round(
+            ship_repair_paid_total_raw / m_scale, RATIO_ROUND_DIGITS
+        ),
+        "trader_repair_spend_whole": round(
+            trader_repair_total_raw / m_scale, RATIO_ROUND_DIGITS
+        ),
+        "trader_crew_wage_whole": round(
+            trader_crew_wage_total_raw / m_scale, RATIO_ROUND_DIGITS
+        ),
+        "repair_cost_vs_crew_wage_pct": (
+            round(
+                (trader_repair_total_raw * float(PERCENT_MULTIPLIER))
+                / trader_crew_wage_total_raw,
+                PCT_ROUND_DIGITS,
+            )
+            if trader_crew_wage_total_raw > 0
+            else 0.0
+        ),
+        "repair_fleet_events": hrm_tel.repair_fleet_events if hrm_tel is not None else 0,
+        "repair_ship_events": hrm_tel.repair_ship_events if hrm_tel is not None else 0,
+        "routine_repair_events": hrm_tel.routine_repair_events if hrm_tel is not None else 0,
+        "mandatory_repair_events": hrm_tel.mandatory_repair_events if hrm_tel is not None else 0,
+        "manual_repair_events": hrm_tel.manual_repair_events if hrm_tel is not None else 0,
+        "manual_emergency_repair_events": (
+            hrm_tel.manual_emergency_repair_events if hrm_tel is not None else 0
+        ),
+        "routine_repair_deferred_low_cash": (
+            hrm_tel.routine_repair_deferred_low_cash if hrm_tel is not None else 0
+        ),
+        "emergency_credit_repair_events": (
+            hrm_tel.emergency_credit_repair_events if hrm_tel is not None else 0
+        ),
+        "emergency_credit_total_whole": round(
+            (hrm_tel.emergency_credit_total_raw if hrm_tel is not None else 0)
+            / m_scale,
+            RATIO_ROUND_DIGITS,
+        ),
+        "min_observed_hull_pct": (
+            round(
+                float(hrm_tel.min_observed_hull_ratio) * float(PERCENT_MULTIPLIER),
+                RATIO_ROUND_DIGITS,
+            )
+            if hrm_tel is not None
+            else float(PERCENT_MULTIPLIER)
+        ),
+        "final_avg_hull_pct": final_avg_hull_pct,
+        "yellow_slowed_departures": (
+            hrm_tel.yellow_slowed_departures if hrm_tel is not None else 0
+        ),
+        "extra_repair_ship_days": round(
+            extra_repair_ship_ticks / tpd_float, RATIO_ROUND_DIGITS
+        ),
+        "total_available_ship_days": round(
+            total_available_ship_ticks / tpd_float, RATIO_ROUND_DIGITS
+        ),
+        "extra_repair_ship_days_pct": (
+            round(
+                (extra_repair_ship_ticks * float(PERCENT_MULTIPLIER))
+                / total_available_ship_ticks,
+                RATIO_ROUND_DIGITS,
+            )
+            if total_available_ship_ticks > 0
+            else 0.0
+        ),
+        "ship_repair_dockyard_wallet_diff_raw": ship_repair_dockyard_wallet_diff_raw,
+        "illegal_damaged_or_repairing_departure_count": (
+            illegal_damaged_or_repairing_departure_count
+        ),
+    }
+
     return L4ADiagnosticReport(
         days=days,
         startup_cash_whole=startup_cash_whole,
@@ -1956,6 +2122,11 @@ def run_l4a_diagnostic(
         roamer_stop_loss_local_sold_qty=_qty_whole(
             t_snap.roamer_stop_loss_local_sold_qty_raw, q_scale
         ),
+        ship_repair_dockyard_wallet_diff_raw=ship_repair_dockyard_wallet_diff_raw,
+        illegal_damaged_or_repairing_departure_count=(
+            illegal_damaged_or_repairing_departure_count
+        ),
+        hull_repair_telemetry=hull_repair_telemetry,
     )
 
 

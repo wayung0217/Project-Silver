@@ -3857,7 +3857,7 @@ class TrampTraderAI:
             r_next = world.sea_chart.shortest_route(port_id, next_stop)
             t_next = compute_voyage_ticks(
                 r_next.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
         except RouteNotFoundError:
@@ -3939,7 +3939,7 @@ class TrampTraderAI:
                 r_na = world.sea_chart.shortest_route(next_stop, after_next)
                 t_na = compute_voyage_ticks(
                     r_na.total_distance_cells,
-                    fleet.speed_cells_per_tick,
+                    world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
             except RouteNotFoundError:
@@ -4034,7 +4034,7 @@ class TrampTraderAI:
                 r_skip = world.sea_chart.shortest_route(port_id, after_next)
                 t_skip = compute_voyage_ticks(
                     r_skip.total_distance_cells,
-                    fleet.speed_cells_per_tick,
+                    world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
             except RouteNotFoundError:
@@ -4121,11 +4121,12 @@ class TrampTraderAI:
             return (False, None)
         fid = fleet.fleet_id
         delay_ticks = adv.broken_loop_replan_delay_ticks
-        elapsed_stay = current_tick - fleet.arrived_tick
+        dock_anchor_tick = max(fleet.arrived_tick, fleet.repair_complete_tick)
+        elapsed_stay = current_tick - dock_anchor_tick
         if elapsed_stay < delay_ticks:
             wake_tick = min(
                 current_tick + self._config.idle_recheck_ticks,
-                fleet.arrived_tick + delay_ticks,
+                dock_anchor_tick + delay_ticks,
             )
             return (False, wake_tick)
 
@@ -4133,7 +4134,7 @@ class TrampTraderAI:
         should_increment = (
             prev_mark is None
             or prev_mark[0] != port_id
-            or prev_mark[1] != fleet.arrived_tick
+            or prev_mark[1] != dock_anchor_tick
             or (current_tick - prev_mark[2])
             >= max(self._config.idle_recheck_ticks, delay_ticks)
         )
@@ -4143,7 +4144,7 @@ class TrampTraderAI:
             )
             self._liner_last_fail_mark[fid] = (
                 port_id,
-                fleet.arrived_tick,
+                dock_anchor_tick,
                 current_tick,
             )
 
@@ -4212,6 +4213,7 @@ class TrampTraderAI:
             elif cat in (
                 MoneyFlowCategory.TRADE_TAX,
                 MoneyFlowCategory.CREW_WAGE,
+                MoneyFlowCategory.SHIP_REPAIR,
             ):
                 if entry.from_account.account_type is AccountType.TRADER:
                     net_by_trader[entry.from_account] = (
@@ -4355,7 +4357,16 @@ class TrampTraderAI:
 
         seq = self._added_ship_seq.get(fid, 0) + 1
         new_ship_id = f"{fid}_dyn_{seq:03d}"
-        new_ship = Ship(ship_id=new_ship_id, ship_type=primary_ship_type)
+        ship_hull_scale = (
+            world.hull_repair_manager.config.hull_scale
+            if world.hull_repair_manager is not None
+            else fleet.ships[0].hull_scale
+        )
+        new_ship = Ship(
+            ship_id=new_ship_id,
+            ship_type=primary_ship_type,
+            hull_scale=ship_hull_scale,
+        )
 
         world.ledger.transfer(
             round_index,
@@ -5004,7 +5015,7 @@ class TrampTraderAI:
                 continue
             travel_ticks = compute_voyage_ticks(
                 sea_route.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             if self._leftover_would_expire_en_route(max_leftover_age, travel_ticks):
@@ -5211,7 +5222,7 @@ class TrampTraderAI:
                 continue
             t_hx = compute_voyage_ticks(
                 route_hx.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             y_candidates = (
@@ -5228,7 +5239,7 @@ class TrampTraderAI:
                     continue
                 t_xy = compute_voyage_ticks(
                     route_xy.total_distance_cells,
-                    fleet.speed_cells_per_tick,
+                    world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
                 repo_pairs.append((x_id, t_hx, y_id, t_xy))
@@ -5558,7 +5569,7 @@ class TrampTraderAI:
             if route_ax is not None:
                 t_ax = compute_voyage_ticks(
                     route_ax.total_distance_cells,
-                    fleet.speed_cells_per_tick,
+                    world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
                 piggyback_plan = plan_trade_route(
@@ -5655,7 +5666,7 @@ class TrampTraderAI:
                 continue
             t_hb = compute_voyage_ticks(
                 r_hb.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             if self._leftover_would_expire_en_route(max_leftover_age, t_hb):
@@ -5665,7 +5676,7 @@ class TrampTraderAI:
                 r_bh = world.sea_chart.shortest_route(dest_id, home_id)
                 t_bh = compute_voyage_ticks(
                     r_bh.total_distance_cells,
-                    fleet.speed_cells_per_tick,
+                    world.fleet_effective_speed(fleet),
                     min_voyage_ticks=world.config.min_voyage_ticks,
                 )
             except RouteNotFoundError:
@@ -6066,14 +6077,14 @@ class TrampTraderAI:
                 continue
             t_ax = compute_voyage_ticks(
                 r_ax.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             if self._leftover_would_expire_en_route(max_leftover_age, t_ax):
                 continue
             t_xh = compute_voyage_ticks(
                 r_xh.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             v_ax_f = (t_ax / float(tpd)) * proj_ratio_f if proj_ratio_f > 0.0 else 0.0
@@ -6349,7 +6360,7 @@ class TrampTraderAI:
                 ):
                     t_ah = compute_voyage_ticks(
                         r_home.total_distance_cells,
-                        fleet.speed_cells_per_tick,
+                        world.fleet_effective_speed(fleet),
                         min_voyage_ticks=world.config.min_voyage_ticks,
                     )
                     home_leftovers = self._leftover_snapshot(fleet)
@@ -6492,6 +6503,7 @@ class TrampTraderAI:
         """執行 7A 強制斬倉；若須離港前往更高價有需求港清倉並已觸發離港（或待命等停泊）則回傳 True。"""
         local_intel = all_intel[port_id]
         stats = self._get_fleet_stats(fleet)
+        force_local_only = world.fleet_requires_mandatory_repair(fleet)
 
         liquidate_locally: list[str] = []
         off_port_local_nets: dict[str, Money] = {}
@@ -6500,7 +6512,11 @@ class TrampTraderAI:
             qty = fleet.cargo_hold.quantity_of(gid)
             if qty.raw <= 0:
                 continue
-            if local_intel.consumption_of(gid) > 0 or local_intel.buy_orders_of(gid):
+            if (
+                force_local_only
+                or local_intel.consumption_of(gid) > 0
+                or local_intel.buy_orders_of(gid)
+            ):
                 liquidate_locally.append(gid)
                 continue
 
@@ -6548,8 +6564,9 @@ class TrampTraderAI:
         if not off_port_local_nets:
             return False
 
-        stay_elapsed = current_tick - fleet.arrived_tick
-        if stay_elapsed < world.config.port_min_stay_ticks:
+        if current_tick < fleet.earliest_departure_tick(
+            world.config.port_min_stay_ticks
+        ):
             return True
 
         best_dest: str | None = None
@@ -6564,7 +6581,7 @@ class TrampTraderAI:
                 continue
             travel_ticks = compute_voyage_ticks(
                 route.total_distance_cells,
-                fleet.speed_cells_per_tick,
+                world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
             has_better_good = False
@@ -6662,6 +6679,15 @@ class TrampTraderAI:
                 self._ensure_initial_stagger_schedule(world, current_tick)
             start_tick = self._initial_start_tick.get(fid)
             if start_tick is not None and current_tick < start_tick:
+                return
+
+            hull_mgr_early = world.hull_repair_manager
+            if (
+                hull_mgr_early is not None
+                and hull_mgr_early.enabled
+                and fleet.is_repairing(current_tick)
+            ):
+                _switch_phase("tick_hull_wear_and_repair")
                 return
 
             city_obj = world.get_city(port_id)
@@ -6956,6 +6982,66 @@ class TrampTraderAI:
                     return
                 local_intel_dirty = True
 
+            # === Step 2.2：L4B 船體紅線（<= 20%）本港清倉強制進塢 ＋ 常規保養（<= 70% 空艙＋留存周轉金） ===
+            hull_mgr = world.hull_repair_manager
+            if hull_mgr is not None and hull_mgr.enabled:
+                _switch_phase("tick_hull_wear_and_repair")
+                if world.fleet_requires_mandatory_repair(fleet):
+                    for gid in fleet.cargo_hold.list_active_goods():
+                        rem_qty = fleet.cargo_hold.quantity_of(gid)
+                        if rem_qty.raw <= 0:
+                            continue
+                        age = fleet.cargo_hold.lot_age_of(gid)
+                        was_overdue = age is not None and self._is_cargo_overdue(
+                            age, current_tick
+                        )
+                        sold = self._sell_fleet_cargo_at_port(
+                            world=world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            good_id=gid,
+                            max_qty=rem_qty,
+                            min_mkt_price=Fraction(0),
+                            min_net_unit_price=Fraction(0),
+                        )
+                        if sold.raw > 0:
+                            local_intel_dirty = True
+                            if was_overdue:
+                                self._record_stop_loss_local_liquidation(
+                                    fleet=fleet,
+                                    stats=stats,
+                                    sold_qty_raw=sold.raw,
+                                )
+                    hull_mgr.try_auto_repair_fleet(
+                        fleet,
+                        port_id,
+                        ledger=world.ledger,
+                        round_index=world.active_round_index,
+                        current_tick=current_tick,
+                        port_min_stay_ticks=world.config.port_min_stay_ticks,
+                        allow_negative_buy=world.ledger.trader_allow_negative_buy,
+                        mandatory_only=False,
+                    )
+                    if (
+                        fleet.is_repairing(current_tick)
+                        or world.fleet_requires_mandatory_repair(fleet)
+                    ):
+                        return
+                elif not fleet.cargo_hold.list_active_goods():
+                    hull_mgr.try_auto_repair_fleet(
+                        fleet,
+                        port_id,
+                        ledger=world.ledger,
+                        round_index=world.active_round_index,
+                        current_tick=current_tick,
+                        port_min_stay_ticks=world.config.port_min_stay_ticks,
+                        allow_negative_buy=world.ledger.trader_allow_negative_buy,
+                        mandatory_only=False,
+                    )
+                    if fleet.is_repairing(current_tick):
+                        return
+                _switch_phase("tick_trader_arrival_sell")
+
             # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛同型船 ===
             if fid in self._pending_ship_expansion:
                 self._try_execute_pending_ship_expansion(
@@ -6966,8 +7052,10 @@ class TrampTraderAI:
 
             _switch_phase("tick_trader_route_eval_buy")
 
-            # === Step 3：靠港最低停泊檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
-            if current_tick - fleet.arrived_tick < world.config.port_min_stay_ticks:
+            # === Step 3：靠港最低停泊與出塢時刻檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
+            if current_tick < fleet.earliest_departure_tick(
+                world.config.port_min_stay_ticks
+            ):
                 return
             if (
                 not fleet.cargo_hold.list_active_goods()

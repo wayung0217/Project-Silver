@@ -43,6 +43,12 @@ from silver_sim.fleet import (
     transfer_warehouse_to_fleet,
     verify_global_goods_conservation,
 )
+from silver_sim.hull_repair import (
+    FleetRepairQuote,
+    FleetRepairReceipt,
+    HullRepairManager,
+    RepairTriggerKind,
+)
 from silver_sim.ledger import (
     MARS_POOL_ACCOUNT,
     AccountId,
@@ -212,6 +218,7 @@ class MultiCityWorld:
         trader_ai_handler: TraderPortHandler | None = None,
         city_expansion_handler: CityExpansionStepHandler | None = None,
         intel_sync_hook: FleetIntelSyncHook | None = None,
+        hull_repair_manager: HullRepairManager | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -261,6 +268,7 @@ class MultiCityWorld:
         self._trader_ai_handler = trader_ai_handler
         self._city_expansion_handler = city_expansion_handler
         self._intel_sync_hook = intel_sync_hook
+        self._hull_repair_manager = hull_repair_manager
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
@@ -304,6 +312,10 @@ class MultiCityWorld:
     @property
     def fleet_registry(self) -> FleetRegistry:
         return self._fleet_registry
+
+    @property
+    def hull_repair_manager(self) -> HullRepairManager | None:
+        return self._hull_repair_manager
 
     @property
     def current_tick(self) -> int:
@@ -504,10 +516,15 @@ class MultiCityWorld:
         destination_port_id: str,
         current_tick: int | None = None,
     ) -> VoyageState:
-        """執行船隊出航（若掛有牙行情報同步鉤子，成功出航後觸發離港快照與郵袋封裝）。"""
+        """執行船隊出航（檢驗耐久／出塢約束、記錄出航狀態，並觸發牙行離港快照）。"""
         tick = self._current_tick if current_tick is None else current_tick
         fleet = self._fleet_registry.get_fleet(fleet_id)
         origin_port_id = fleet.current_port_id
+        hull_cfg = (
+            self._hull_repair_manager.config
+            if self._hull_repair_manager is not None
+            else None
+        )
         voyage = self._fleet_registry.depart_fleet(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
@@ -515,7 +532,10 @@ class MultiCityWorld:
             current_tick=tick,
             port_min_stay_ticks=self._config.port_min_stay_ticks,
             min_voyage_ticks=self._config.min_voyage_ticks,
+            hull_config=hull_cfg,
         )
+        if self._hull_repair_manager is not None:
+            self._hull_repair_manager.record_departure(fleet, current_tick=tick)
         if (
             self._intel_sync_hook is not None
             and origin_port_id is not None
@@ -525,6 +545,120 @@ class MultiCityWorld:
                 self, fleet, origin_port_id, tick
             )
         return voyage
+
+    def fleet_effective_speed(self, fleet: Fleet) -> Fraction:
+        """查詢船隊目前有效航速（已計入黃燈線性降速，未啟用 L4B 時等於基準航速）。"""
+        if self._hull_repair_manager is None:
+            return fleet.speed_cells_per_tick
+        return self._hull_repair_manager.fleet_effective_speed(fleet)
+
+    def fleet_requires_mandatory_repair(self, fleet: Fleet) -> bool:
+        """回傳船隊是否觸發紅線危船（<= 20%）禁航／強制進塢門檻。"""
+        if self._hull_repair_manager is None:
+            return False
+        return self._hull_repair_manager.fleet_requires_mandatory_repair(fleet)
+
+    def quote_fleet_repair(
+        self,
+        *,
+        fleet_id: str,
+        target_ratio: Fraction | None = None,
+    ) -> FleetRepairQuote:
+        """於船隊目前停靠港口估算進塢維修費用明細與工期。"""
+        if self._hull_repair_manager is None:
+            raise RuntimeError("HullRepairManager is not configured on MultiCityWorld")
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} must be docked to quote repair"
+            )
+        return self._hull_repair_manager.quote_fleet_repair(
+            fleet, fleet.current_port_id, target_ratio=target_ratio
+        )
+
+    def player_repair_fleet(
+        self,
+        *,
+        fleet_id: str,
+        target_ratio: Fraction | None = None,
+    ) -> FleetRepairReceipt:
+        """玩家手動下令停港船隊進塢維修（絕不自動觸發，支援指定部分或滿耐久修復，預設定價 ACTIVE 扣款）。"""
+        if self._hull_repair_manager is None or not self._hull_repair_manager.enabled:
+            raise RuntimeError("Hull wear and repair is not enabled")
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.owner_account.account_type is not AccountType.PLAYER:
+            raise FleetOwnershipError(
+                f"player_repair_fleet only supports PLAYER fleets, got {fleet.owner_account}"
+            )
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} must be docked to repair"
+            )
+        resolved_target = (
+            self._hull_repair_manager.config.routine_repair_target_ratio
+            if target_ratio is None
+            else target_ratio
+        )
+        expense_nature = (
+            ExpenseNature.PASSIVE
+            if self._hull_repair_manager.config.allow_manual_negative_repair_overdraft
+            else ExpenseNature.ACTIVE
+        )
+        return self._hull_repair_manager.execute_repair(
+            fleet,
+            fleet.current_port_id,
+            ledger=self._ledger,
+            round_index=self.active_round_index,
+            current_tick=self._current_tick,
+            port_min_stay_ticks=self._config.port_min_stay_ticks,
+            target_ratio=resolved_target,
+            trigger_kind=RepairTriggerKind.MANUAL,
+            expense_nature=expense_nature,
+        )
+
+    def player_emergency_repair_fleet(
+        self,
+        *,
+        fleet_id: str,
+    ) -> FleetRepairReceipt:
+        """玩家手動緊急賒帳急救（僅限紅線 <= 20% 且現金不足修至 40% 時允許被動掛帳保底出紅線）。"""
+        if self._hull_repair_manager is None or not self._hull_repair_manager.enabled:
+            raise RuntimeError("Hull wear and repair is not enabled")
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.owner_account.account_type is not AccountType.PLAYER:
+            raise FleetOwnershipError(
+                f"player_emergency_repair_fleet only supports PLAYER fleets, got {fleet.owner_account}"
+            )
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} must be docked for emergency repair"
+            )
+        cfg = self._hull_repair_manager.config
+        if fleet.min_hull_ratio > cfg.red_zone_mandatory_ratio:
+            raise ValueError(
+                f"Emergency credit repair only allowed at red zone (<= {cfg.red_zone_mandatory_ratio}), "
+                f"got min_hull_ratio={fleet.min_hull_ratio}"
+            )
+        quote = self._hull_repair_manager.quote_fleet_repair(
+            fleet, fleet.current_port_id, target_ratio=cfg.emergency_repair_target_ratio
+        )
+        bal = self._ledger.balance_of(fleet.owner_account)
+        if bal >= quote.total_cost:
+            raise ValueError(
+                f"Cash balance {bal} is sufficient for {quote.total_cost}; "
+                "use player_repair_fleet instead of emergency overdraft"
+            )
+        return self._hull_repair_manager.execute_repair(
+            fleet,
+            fleet.current_port_id,
+            ledger=self._ledger,
+            round_index=self.active_round_index,
+            current_tick=self._current_tick,
+            port_min_stay_ticks=self._config.port_min_stay_ticks,
+            target_ratio=cfg.emergency_repair_target_ratio,
+            trigger_kind=RepairTriggerKind.MANUAL_EMERGENCY,
+            expense_nature=ExpenseNature.PASSIVE,
+        )
 
     def player_depart_fleet(
         self,
@@ -544,6 +678,8 @@ class MultiCityWorld:
         merged = self._fleet_registry.merge_fleets(
             target_fleet_id=target_fleet_id,
             source_fleet_id=source_fleet_id,
+            current_tick=self._current_tick,
+            port_min_stay_ticks=self._config.port_min_stay_ticks,
         )
         self._auto_routes.pop(source_fleet_id, None)
         return merged
@@ -563,6 +699,7 @@ class MultiCityWorld:
             cargo_transfers=cargo_transfers,
             per_good_spaces=self._config.per_good_cargo_spaces,
             default_good_cargo_space=self._config.default_good_cargo_space,
+            current_tick=self._current_tick,
         )
 
     # === 停港船隊向港口臨時收購單交貨入口（§8.1） ===
@@ -942,8 +1079,10 @@ class MultiCityWorld:
         # 1. 海上航行與靠港
         t_voyage = time.perf_counter() if timings is not None else 0.0
         arrived_ids: list[str] = []
+        arrived_voyages: list[tuple[Fleet, VoyageState]] = []
         for fl in self._fleet_registry.list_fleets():
             if fl.status is FleetStatus.SAILING:
+                completed_voyage = fl.voyage
                 arrived = fl.advance_voyage_tick(
                     current_tick=tick_idx,
                     min_voyage_ticks=self._config.min_voyage_ticks,
@@ -951,6 +1090,8 @@ class MultiCityWorld:
                 if arrived:
                     fl.cargo_hold.increment_all_hops()
                     arrived_ids.append(fl.fleet_id)
+                    if completed_voyage is not None:
+                        arrived_voyages.append((fl, completed_voyage))
                     if (
                         self._intel_sync_hook is not None
                         and fl.current_port_id is not None
@@ -960,12 +1101,27 @@ class MultiCityWorld:
                             self, fl, fl.current_port_id, tick_idx
                         )
         if timings is not None:
-            t_port_start = time.perf_counter()
+            t_voyage_end = time.perf_counter()
             timings["tick_voyage"] = timings.get("tick_voyage", 0.0) + (
-                t_port_start - t_voyage
+                t_voyage_end - t_voyage
             )
-        else:
-            t_port_start = 0.0
+
+        if (
+            arrived_voyages
+            and self._hull_repair_manager is not None
+            and self._hull_repair_manager.enabled
+        ):
+            t_hull = time.perf_counter() if timings is not None else 0.0
+            for arrived_fl, comp_voyage in arrived_voyages:
+                self._hull_repair_manager.apply_arrival_wear(
+                    arrived_fl, comp_voyage, current_tick=tick_idx
+                )
+            if timings is not None:
+                timings["tick_hull_wear_and_repair"] = timings.get(
+                    "tick_hull_wear_and_repair", 0.0
+                ) + (time.perf_counter() - t_hull)
+
+        t_port_start = time.perf_counter() if timings is not None else 0.0
 
         # 2. 港口自動執行（玩家自動循環航線與散商共依進港先後排隊，同 tick 同時抵港依船隊編號排序）
         auto_records: list[tuple[str, tuple[AutoRouteActionRecord, ...]]] = []
@@ -986,6 +1142,7 @@ class MultiCityWorld:
             return rep.total_sold_qty, rep.total_net_cash_delta
 
         player_elapsed = 0.0
+        hull_player_elapsed = 0.0
         trader_elapsed = 0.0
         for port_id in self._sea_chart.list_port_ids():
             if port_id not in self._cities:
@@ -997,6 +1154,11 @@ class MultiCityWorld:
                     auto_route = self._auto_routes.get(fl.fleet_id)
                     if auto_route is not None and auto_route.enabled:
                         t_pl = time.perf_counter() if timings is not None else 0.0
+                        hull_before = (
+                            timings.get("tick_hull_wear_and_repair", 0.0)
+                            if timings is not None
+                            else 0.0
+                        )
                         player_wh = self.get_player_warehouse(
                             port_id, fl.owner_account.entity_id
                         )
@@ -1012,6 +1174,8 @@ class MultiCityWorld:
                             per_good_spaces=self._config.per_good_cargo_spaces,
                             default_good_cargo_space=self._config.default_good_cargo_space,
                             sell_unified=_auto_sell_unified,
+                            hull_repair_manager=self._hull_repair_manager,
+                            phase_timings=timings,
                         )
                         if recs:
                             auto_records.append((fl.fleet_id, recs))
@@ -1023,7 +1187,16 @@ class MultiCityWorld:
                             )
                             departed_ids.append(fl.fleet_id)
                         if timings is not None:
-                            player_elapsed += time.perf_counter() - t_pl
+                            t_pl_done = time.perf_counter()
+                            hull_delta = max(
+                                0.0,
+                                timings.get("tick_hull_wear_and_repair", 0.0)
+                                - hull_before,
+                            )
+                            hull_player_elapsed += hull_delta
+                            player_elapsed += max(
+                                0.0, (t_pl_done - t_pl) - hull_delta
+                            )
                 elif (
                     fl.owner_account.account_type is AccountType.TRADER
                     and self._trader_ai_handler is not None
@@ -1036,14 +1209,19 @@ class MultiCityWorld:
                         departed_ids.append(fl.fleet_id)
                     if timings is not None:
                         trader_elapsed += time.perf_counter() - t_tr
-
         if timings is not None:
             port_loop_total = time.perf_counter() - t_port_start
             if player_elapsed > 0.0:
                 timings["tick_port_player_auto"] = (
                     timings.get("tick_port_player_auto", 0.0) + player_elapsed
                 )
-            scan_overhead = max(0.0, port_loop_total - player_elapsed - trader_elapsed)
+            scan_overhead = max(
+                0.0,
+                port_loop_total
+                - player_elapsed
+                - hull_player_elapsed
+                - trader_elapsed,
+            )
             timings["tick_port_scan_overhead"] = (
                 timings.get("tick_port_scan_overhead", 0.0) + scan_overhead
             )

@@ -273,6 +273,30 @@
     "reopen_export_max_stock_days": "22",
     "ping_pong_window_days": 60
   },
+  "hull_wear_repair": {
+    "enabled": true,
+    "hull_scale": 100,
+    "natural_wear_floor_ratio": "0.10",
+    "yellow_zone_upper_ratio": "0.60",
+    "yellow_min_speed_ratio": "0.50",
+    "red_zone_mandatory_ratio": "0.20",
+    "routine_repair_threshold_ratio": "0.70",
+    "routine_repair_target_ratio": "1.00",
+    "emergency_repair_target_ratio": "0.40",
+    "full_repair_cost_ratio_of_ship_price": "0.20",
+    "red_zone_repair_hours_per_pct": "6.0",
+    "yellow_zone_repair_hours_per_pct": "4.0",
+    "green_zone_repair_hours_per_pct": "0.5",
+    "default_dockyard_price_multiplier": "1.0",
+    "default_dockyard_speed_multiplier": "1.0",
+    "default_city_revenue_share": "0",
+    "default_gov_revenue_share": "0",
+    "default_mars_revenue_share": "0",
+    "default_dockyard_revenue_share": "1.0",
+    "routine_repair_working_capital_per_fleet_ship": "2500",
+    "enable_consumable_materials": false,
+    "allow_manual_negative_repair_overdraft": false
+  },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
       "purpose": "未額外指定單位佔艙空間時之預設貨物佔艙係數",
@@ -1233,6 +1257,144 @@
       "unit": "消費天數（> 0，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
+    },
+    "hull_wear_repair": {
+      "purpose": "L4B 船體自然損耗、三段健康降速／禁航、連續三段積分船塢工期、修船費用定價／四方分流與散商／自動航線維修決策總參數群組",
+      "unit": "群組物件",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.2-7.5, §11.H"
+    },
+    "hull_wear_repair.enabled": {
+      "purpose": "L4B 船體自然損耗與船塢維修總開關（設為 false 時須與 l4a-accepted 基線 100% 零回歸對齊）",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5, §11.H"
+    },
+    "hull_wear_repair.hull_scale": {
+      "purpose": "每艘船耐久比例與定點耐久儲存之整數縮放倍率（100 代表精確至 0.01，即 0.01% = 1 raw）",
+      "unit": "整數縮放倍率（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §3, §7.5"
+    },
+    "hull_wear_repair.natural_wear_floor_ratio": {
+      "purpose": "單純航行自然磨損不會跌破之耐久比例下限（0.10 代表保底 10%，絕不因自然磨損沉船）",
+      "unit": "比例（0 <= x <= 1，十進位字串）",
+      "status": "規格已定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.yellow_zone_upper_ratio": {
+      "purpose": "健康綠燈與黃燈降速區間之分界比例（> 此比例為 100% 全速綠燈，對齊修船綠／黃工期分界 60%）",
+      "unit": "比例（0 < x <= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.yellow_min_speed_ratio": {
+      "purpose": "黃燈區間（red_zone_mandatory_ratio < r <= yellow_zone_upper_ratio）下緣對應的最低航速倍率（線性由 1.00 降至 0.50）",
+      "unit": "無因次倍率（0 < x <= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.red_zone_mandatory_ratio": {
+      "purpose": "紅燈危船禁航與強制進塢門檻（<= 20% 嚴禁出航，散商AI／自動航線強制先清倉後進塢維修）",
+      "unit": "比例（0 <= x < yellow_zone_upper_ratio，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.routine_repair_threshold_ratio": {
+      "purpose": "散商 AI 與自動航線預設常規保養進塢門檻（高於紅線且 <= 70% 時於無剩貨且保周轉金下修船）",
+      "unit": "比例（0 < x <= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.routine_repair_target_ratio": {
+      "purpose": "常規保養修復之目標耐久比例（預設 1.00 即修滿至 100%）",
+      "unit": "比例（0 < x <= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.emergency_repair_target_ratio": {
+      "purpose": "紅線危船現金見底時允許被動掛帳或玩家緊急賒帳修復之保底目標耐久比例（40%）",
+      "unit": "比例（red_zone_mandatory_ratio < x <= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.full_repair_cost_ratio_of_ship_price": {
+      "purpose": "從 0% 修至 100% 滿耐久相當於該船型基準船價（base_price）之全修費用係數（0.20 即 20%）",
+      "unit": "無因次倍率（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.red_zone_repair_hours_per_pct": {
+      "purpose": "紅燈龍骨大修區（0%–20%）每修復 1% 耐久所需基準船塢小時數（6.0 小時／%）",
+      "unit": "小時／1%（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.yellow_zone_repair_hours_per_pct": {
+      "purpose": "黃燈攤船換板區（20%–60%）每修復 1% 耐久所需基準船塢小時數（4.0 小時／%）",
+      "unit": "小時／1%（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.green_zone_repair_hours_per_pct": {
+      "purpose": "綠燈表層補艌區（60%–100%）每修復 1% 耐久所需基準船塢小時數（0.5 小時／%）",
+      "unit": "小時／1%（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.default_dockyard_price_multiplier": {
+      "purpose": "各港船塢預設修船費率倍率（可由 world_map.json 單城 shipyard.price_multiplier 覆寫）",
+      "unit": "無因次倍率（> 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.default_dockyard_speed_multiplier": {
+      "purpose": "各港船塢預設修船施工效率倍率（工期除以此倍率，可由 world_map.json 覆寫）",
+      "unit": "無因次倍率（> 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.default_city_revenue_share": {
+      "purpose": "船塢修船費預設撥歸所在城市錢包（CITY）之拆帳比例（L4B 設 0 以隔離 16 城庫對照）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §4.1, §4.2, §7.5"
+    },
+    "hull_wear_repair.default_gov_revenue_share": {
+      "purpose": "船塢修船費預設撥歸政權金庫（GOV）之拆帳比例（L4B 設 0）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §4.1, §4.2, §7.5"
+    },
+    "hull_wear_repair.default_mars_revenue_share": {
+      "purpose": "船塢修船費預設流向一般火星池（MARS_POOL）之拆帳比例（L4B 設 0 以免混入其他黑洞）",
+      "unit": "比例（[0, 1]，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §4.1, §4.2, §7.5"
+    },
+    "hull_wear_repair.default_dockyard_revenue_share": {
+      "purpose": "船塢修船費預設撥歸獨立船塢業主錢包（DOCKYARD）之拆帳比例（L4B 預設 1.0 即 100% 獨立統計修船吸金量）",
+      "unit": "比例（[0, 1]，十進位字串，四方總和須等於 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §4.1, §4.2, §7.5"
+    },
+    "hull_wear_repair.routine_repair_working_capital_per_fleet_ship": {
+      "purpose": "散商 AI（不開 allow_negative_buy 時）觸發常規保養扣完修船費後，至少須保留的每船買貨周轉金底線（不足則暫緩常規保養）",
+      "unit": "元／艘（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.enable_consumable_materials": {
+      "purpose": "是否於修船時扣除實體材料如木材／桐油（L4B 鎖定為 false 純現金包工包料，介面預留至 L4C 評估）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v12.md §7.5"
+    },
+    "hull_wear_repair.allow_manual_negative_repair_overdraft": {
+      "purpose": "玩家手動一般進塢修船（非紅線急救）時是否允許透支（L4B 鎖定為 false，手動不自動也不隨意透支）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v12.md §7.5"
     }
   }
 }

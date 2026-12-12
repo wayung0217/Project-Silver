@@ -682,4 +682,102 @@ def test_ship_purchase_money_flow_and_active_balance_check() -> None:
     assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money.from_whole(7000, TEST_MONEY_SCALE)
 
 
+def test_ship_repair_dockyard_wallet_and_validation() -> None:
+    """驗證 L4B 獨立船塢錢包（DOCKYARD）與 SHIP_REPAIR 分類帳方向、主動/掛帳模式及全帳守恆。"""
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city = AccountId(AccountType.CITY, "guangzhou")
+    gov = AccountId(AccountType.GOV, "gov_ming")
+    player = AccountId(AccountType.PLAYER, "player_1")
+    trader = AccountId(AccountType.TRADER, "tr_1")
+    dockyard = AccountId(AccountType.DOCKYARD, "world_dockyard")
+
+    ledger.register_account(city, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(gov, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player, Money.from_whole(1000, TEST_MONEY_SCALE))
+    ledger.register_account(trader, Money.from_whole(150, TEST_MONEY_SCALE))
+    ledger.register_account(dockyard, Money.zero(TEST_MONEY_SCALE))
+
+    # 1. 常規主動修船費：交易者 -> 獨立船塢錢包（100% 收款），支援分帳
+    ledger.transfer_atomic(
+        1,
+        (
+            TransferSpec(
+                category=MoneyFlowCategory.SHIP_REPAIR,
+                from_account=player,
+                to_account=dockyard,
+                amount=Money.from_whole(400, TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="player_manual_repair",
+            ),
+            TransferSpec(
+                category=MoneyFlowCategory.SHIP_REPAIR,
+                from_account=player,
+                to_account=city,
+                amount=Money.from_whole(50, TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="optional_city_dock_split",
+            ),
+        ),
+    )
+    assert ledger.balance_of(player) == Money.from_whole(550, TEST_MONEY_SCALE)
+    assert ledger.balance_of(dockyard) == Money.from_whole(400, TEST_MONEY_SCALE)
+    assert ledger.balance_of(city) == Money.from_whole(50, TEST_MONEY_SCALE)
+
+    # 2. ACTIVE 修船超出餘額必須被拒；紅線急救使用 PASSIVE 允許掛帳
+    with pytest.raises(InsufficientFundsError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.SHIP_REPAIR,
+                from_account=trader,
+                to_account=dockyard,
+                amount=Money.from_whole(250, TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+            ),
+        )
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_REPAIR,
+            from_account=trader,
+            to_account=dockyard,
+            amount=Money.from_whole(250, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="emergency_credit_repair",
+        ),
+    )
+    assert ledger.balance_of(trader) == Money.from_whole(-100, TEST_MONEY_SCALE)
+    assert ledger.balance_of(dockyard) == Money.from_whole(650, TEST_MONEY_SCALE)
+
+    # 3. 禁止獨立船塢錢包主動付款或城市收受以外的違法方向
+    bad_specs = (
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_REPAIR,
+            from_account=dockyard,
+            to_account=trader,
+            amount=Money.from_whole(10, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_REPAIR,
+            from_account=trader,
+            to_account=trader,
+            amount=Money.from_whole(10, TEST_MONEY_SCALE),
+            nature=ExpenseNature.ACTIVE,
+        ),
+        TransferSpec(
+            category=MoneyFlowCategory.SHIP_REPAIR,
+            from_account=city,
+            to_account=dockyard,
+            amount=Money.from_whole(10, TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
+    )
+    for bad in bad_specs:
+        with pytest.raises(InvalidMoneyFlowError):
+            ledger.transfer(1, bad)
+
+    # 4. 獨立船塢錢包嚴格納入每日＋全帳金錢守恆核對
+    report = ledger.verify_conservation(round_index=1, full_replay=True)
+    assert report.imbalance == Money.zero(TEST_MONEY_SCALE)
 

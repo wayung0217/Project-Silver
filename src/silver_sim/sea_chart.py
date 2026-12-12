@@ -35,11 +35,12 @@ class SeaNode:
 
 @dataclass(frozen=True)
 class SeaLane:
-    """有向固定航道邊（支援預設對稱雙向與未來順逆風不對稱格數）。"""
+    """有向固定航道邊（支援預設對稱雙向與未來順逆風不對稱格數及海況損耗倍率）。"""
 
     from_node_id: str
     to_node_id: str
     distance_cells: Fraction
+    sea_condition_wear_mult: Fraction = Fraction(1, 1)
 
     def __post_init__(self) -> None:
         if not self.from_node_id:
@@ -53,6 +54,16 @@ class SeaLane:
         if self.distance_cells <= 0:
             raise ValueError(
                 f"SeaLane.distance_cells must be > 0, got {self.distance_cells}"
+            )
+        if not isinstance(self.sea_condition_wear_mult, Fraction):
+            raise TypeError(
+                f"SeaLane.sea_condition_wear_mult must be Fraction, "
+                f"got {type(self.sea_condition_wear_mult).__name__}"
+            )
+        if self.sea_condition_wear_mult < 0:
+            raise ValueError(
+                f"SeaLane.sea_condition_wear_mult must be >= 0, "
+                f"got {self.sea_condition_wear_mult}"
             )
 
 
@@ -222,12 +233,26 @@ class SeaChart:
 
     @staticmethod
     def bidirectional_lane(
-        node_a: str, node_b: str, distance_cells: Fraction
+        node_a: str,
+        node_b: str,
+        distance_cells: Fraction,
+        *,
+        sea_condition_wear_mult: Fraction = Fraction(1, 1),
     ) -> tuple[SeaLane, SeaLane]:
-        """建立一對去回同距的雙向固定航道。"""
+        """建立一對去回同距的雙向固定航道（可選預留海況損耗倍率）。"""
         return (
-            SeaLane(from_node_id=node_a, to_node_id=node_b, distance_cells=distance_cells),
-            SeaLane(from_node_id=node_b, to_node_id=node_a, distance_cells=distance_cells),
+            SeaLane(
+                from_node_id=node_a,
+                to_node_id=node_b,
+                distance_cells=distance_cells,
+                sea_condition_wear_mult=sea_condition_wear_mult,
+            ),
+            SeaLane(
+                from_node_id=node_b,
+                to_node_id=node_a,
+                distance_cells=distance_cells,
+                sea_condition_wear_mult=sea_condition_wear_mult,
+            ),
         )
 
     def has_node(self, node_id: str) -> bool:
