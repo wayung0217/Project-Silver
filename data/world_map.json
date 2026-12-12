@@ -1884,7 +1884,7 @@
     {
       "trader_id": "trader_guangzhou_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_guangzhou_1",
@@ -1925,7 +1925,7 @@
     {
       "trader_id": "trader_guangzhou_2",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_guangzhou_2",
@@ -1966,7 +1966,7 @@
     {
       "trader_id": "trader_ningbo_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_ningbo_1",
@@ -2007,7 +2007,7 @@
     {
       "trader_id": "trader_ningbo_2",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_ningbo_2",
@@ -2048,7 +2048,7 @@
     {
       "trader_id": "trader_ayutthaya_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_ayutthaya_1",
@@ -2089,7 +2089,7 @@
     {
       "trader_id": "trader_ayutthaya_2",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_ayutthaya_2",
@@ -2130,7 +2130,7 @@
     {
       "trader_id": "trader_hongkong_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_hongkong_1",
@@ -2171,7 +2171,7 @@
     {
       "trader_id": "trader_nagasaki_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_nagasaki_1",
@@ -2212,7 +2212,7 @@
     {
       "trader_id": "trader_sakai_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_sakai_1",
@@ -2253,7 +2253,7 @@
     {
       "trader_id": "trader_busan_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_busan_1",
@@ -2294,7 +2294,7 @@
     {
       "trader_id": "trader_naha_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_naha_1",
@@ -2335,7 +2335,7 @@
     {
       "trader_id": "trader_fuzhou_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_fuzhou_1",
@@ -2376,7 +2376,7 @@
     {
       "trader_id": "trader_yuegang_1",
       "archetype": "venture_arbitrageur",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_yuegang_1",
@@ -2417,7 +2417,7 @@
     {
       "trader_id": "trader_anping_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_anping_1",
@@ -2458,7 +2458,7 @@
     {
       "trader_id": "trader_manila_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "80000",
       "fleets": [
         {
           "fleet_id": "fleet_manila_1",
@@ -2499,7 +2499,7 @@
     {
       "trader_id": "trader_brunei_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_brunei_1",
@@ -2540,7 +2540,7 @@
     {
       "trader_id": "trader_hoian_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_hoian_1",
@@ -2581,7 +2581,7 @@
     {
       "trader_id": "trader_melaka_1",
       "archetype": "regional_staple",
-      "initial_cash": "22000",
+      "initial_cash": "30000",
       "fleets": [
         {
           "fleet_id": "fleet_melaka_1",
@@ -2622,7 +2622,7 @@
     {
       "trader_id": "trader_batavia_1",
       "archetype": "trunk_merchant",
-      "initial_cash": "22000",
+      "initial_cash": "80000",
       "fleets": [
         {
           "fleet_id": "fleet_batavia_1",
@@ -2663,7 +2663,7 @@
     {
       "trader_id": "trader_free_nagasaki",
       "archetype": "venture_arbitrageur",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_free_nagasaki",
@@ -2704,7 +2704,7 @@
     {
       "trader_id": "trader_free_manila",
       "archetype": "venture_arbitrageur",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_free_manila",
@@ -2745,7 +2745,7 @@
     {
       "trader_id": "trader_free_melaka",
       "archetype": "venture_arbitrageur",
-      "initial_cash": "22000",
+      "initial_cash": "50000",
       "fleets": [
         {
           "fleet_id": "fleet_free_melaka",

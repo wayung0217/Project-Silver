@@ -6911,7 +6911,6 @@ class TrampTraderAI:
                 and hull_mgr_early.enabled
                 and fleet.is_repairing(current_tick)
             ):
-                _switch_phase("tick_hull_wear_and_repair")
                 return
 
             city_obj = world.get_city(port_id)
@@ -7208,13 +7207,16 @@ class TrampTraderAI:
 
             # === Step 2.2：L4B 船體紅線（<= 20%）本港清倉強制進塢 ＋ 常規保養（<= 70% 空艙＋留存周轉金） ===
             hull_mgr = world.hull_repair_manager
+            has_cargo = fleet.cargo_hold.has_active_cargo()
             if (
                 hull_mgr is not None
                 and hull_mgr.enabled
-                and fleet.min_hull_ratio
-                <= max(
-                    hull_mgr.config.red_zone_mandatory_ratio,
-                    hull_mgr.config.routine_repair_threshold_ratio,
+                and hull_mgr.needs_auto_repair_evaluation(
+                    fleet,
+                    port_id,
+                    balance_raw=world.ledger.balance_of(fleet.owner_account).raw,
+                    allow_negative_buy=world.ledger.trader_allow_negative_buy,
+                    has_cargo=has_cargo,
                 )
             ):
                 _switch_phase("tick_hull_wear_and_repair")
@@ -7259,7 +7261,8 @@ class TrampTraderAI:
                         or world.fleet_requires_mandatory_repair(fleet)
                     ):
                         return
-                elif not fleet.cargo_hold.list_active_goods():
+                    has_cargo = fleet.cargo_hold.has_active_cargo()
+                elif not has_cargo:
                     hull_mgr.try_auto_repair_fleet(
                         fleet,
                         port_id,
@@ -7281,6 +7284,7 @@ class TrampTraderAI:
                     fleet=fleet,
                     round_index=world.active_round_index,
                 )
+                has_cargo = fleet.cargo_hold.has_active_cargo()
 
             _switch_phase("tick_trader_route_eval_buy")
 
@@ -7290,7 +7294,7 @@ class TrampTraderAI:
             ):
                 return
             if (
-                not fleet.cargo_hold.list_active_goods()
+                not has_cargo
                 and self._idle_next_check_tick.get(fid, -1) > current_tick
             ):
                 self._idle_cooldown_skips += 1

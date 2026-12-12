@@ -836,7 +836,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
 
 
 def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
-    """驗證 L3B v4–v7 統一 30 人標準廠、失業降級回歸、v11 Mode B 實盤無透支＋22,000 開局本金與到港淨耗預估參數及負向邊界。"""
+    """驗證 L3B v4–v7 統一 30 人標準廠、失業降級回歸、L4B.2 Mode B 實盤無透支＋三層分層開局本金與到港淨耗預估參數及負向邊界。"""
     bundle = _load_bundle()
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
@@ -844,8 +844,21 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     assert rules.trader_allow_negative_buy is False
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
 
+    total_init_cash = Fraction(0, 1)
     for tr in bundle.world_map.traders:
-        assert tr.initial_cash == Fraction(22000, 1)
+        has_galleon = any(
+            sh.ship_type_id == "galleon"
+            for fl in tr.fleets
+            for sh in fl.ships
+        )
+        if has_galleon:
+            assert tr.initial_cash == Fraction(80000, 1)
+        elif tr.archetype == "regional_staple":
+            assert tr.initial_cash == Fraction(30000, 1)
+        else:
+            assert tr.initial_cash == Fraction(50000, 1)
+        total_init_cash += tr.initial_cash
+    assert total_init_cash == Fraction(960000, 1)
 
     built = build_world_from_data(bundle)
     assert (

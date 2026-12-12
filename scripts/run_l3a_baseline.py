@@ -217,7 +217,7 @@ class ShipTypeLoadSummary:
 class L3ASubRunReport:
     mode_label: str
     trader_allow_negative_buy: bool
-    initial_trader_cash_whole: int
+    initial_trader_cash_whole: int | None
     days: int
     total_ticks: int
     elapsed_seconds: float
@@ -277,6 +277,8 @@ class L3ASubRunReport:
     harbor_lighterage_telemetry: dict[str, Any] = field(default_factory=dict)
     ship_type_ecology: list[dict[str, Any]] = field(default_factory=list)
     accounting_summary: dict[str, Any] = field(default_factory=dict)
+    initial_total_cash_whole: float = 0.0
+    min_initial_cash_whole: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -410,14 +412,18 @@ def _run_subrun(
     *,
     days: int,
     trader_allow_negative_buy: bool,
-    initial_trader_cash_whole: int,
+    initial_trader_cash_whole: int | None,
     seed_override: int | None = None,
 ) -> L3ASubRunReport:
     t0 = time.perf_counter()
     built: BuiltWorld = build_world_from_data(
         bundle,
         trader_allow_negative_buy_override=trader_allow_negative_buy,
-        initial_trader_cash_override=Fraction(initial_trader_cash_whole, 1),
+        initial_trader_cash_override=(
+            Fraction(initial_trader_cash_whole, 1)
+            if initial_trader_cash_whole is not None
+            else None
+        ),
         seed_override=seed_override,
     )
     world = built.world
@@ -437,6 +443,15 @@ def _run_subrun(
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
     }
+    m_scale_init = rules.money_scale
+    initial_total_cash_whole = round(
+        sum(initial_cash_raw_by_trader.values()) / m_scale_init, MONEY_ROUND_DIGITS
+    )
+    min_initial_cash_whole = round(
+        (min(initial_cash_raw_by_trader.values()) if initial_cash_raw_by_trader else 0)
+        / m_scale_init,
+        MONEY_ROUND_DIGITS,
+    )
 
     pops_start: dict[str, dict[str, int]] = {}
     rice_short_days: dict[str, int] = {cid: 0 for cid in city_ids}
@@ -1296,7 +1311,11 @@ def _run_subrun(
         mode_label=(
             "模式 A：診斷模式（開啟散商透支量測本金最低谷）"
             if trader_allow_negative_buy
-            else "模式 B：實盤模式（F6 關閉透支＋依推薦本金起步）"
+            else (
+                "模式 B：實盤模式（F6 關閉透支＋讀取 world_map.json 分層開局本金）"
+                if initial_trader_cash_whole is None
+                else "模式 B：實盤模式（F6 關閉透支＋依指定本金起步）"
+            )
         ),
         trader_allow_negative_buy=trader_allow_negative_buy,
         initial_trader_cash_whole=initial_trader_cash_whole,
@@ -1379,6 +1398,8 @@ def _run_subrun(
         harbor_lighterage_telemetry=dict(l4b2_payload["harbor_lighterage_telemetry"]),
         ship_type_ecology=list(l4b2_payload["ship_type_ecology"]),
         accounting_summary=dict(l4b2_payload["accounting_summary"]),
+        initial_total_cash_whole=initial_total_cash_whole,
+        min_initial_cash_whole=min_initial_cash_whole,
     )
 
 
@@ -1388,7 +1409,7 @@ def _summarize_findings(
     city_reports: list[CityHealthReport],
     trader_records: list[TraderHealthRecord],
     trader_allow_negative_buy: bool,
-    initial_trader_cash_whole: int,
+    initial_trader_cash_whole: int | None,
 ) -> list[str]:
     findings: list[str] = []
 
@@ -1486,7 +1507,14 @@ def _summarize_findings(
             f"{t.trader_id}(最低{t.min_balance_whole})"
             for t in trader_records
             if t.min_balance_whole
-            < float(Fraction(initial_trader_cash_whole, 1) * REPORT_LOW_CASH_RESERVE_RATIO)
+            < (
+                t.initial_cash_whole * float(REPORT_LOW_CASH_RESERVE_RATIO)
+                if initial_trader_cash_whole is None
+                else float(
+                    Fraction(initial_trader_cash_whole, 1)
+                    * REPORT_LOW_CASH_RESERVE_RATIO
+                )
+            )
         ]
         if low_cash:
             findings.append(f"營運期間最低資金低於開局 10% 之散商：{', '.join(low_cash)}")
@@ -1518,7 +1546,7 @@ def run_l3a_baseline(
         bundle,
         days=days,
         trader_allow_negative_buy=False,
-        initial_trader_cash_whole=diag.recommended_startup_capital_whole,
+        initial_trader_cash_whole=None,
         seed_override=seed_override,
     )
 
@@ -1602,6 +1630,11 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
             if sub.broker_focus_ports_age
             else "無"
         )
+        init_cash_desc = (
+            f"`{sub.initial_trader_cash_whole:,}` 元"
+            if sub.initial_trader_cash_whole is not None
+            else f"分層開局本金（合計 `{sub.initial_total_cash_whole:,.0f}` 元、單商最低 `{sub.min_initial_cash_whole:,.0f}` 元，讀取自 `world_map.json`）"
+        )
         lines.extend(
             [
                 "",
@@ -1609,7 +1642,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "",
                 f"## {sec_num}、{sub.mode_label}",
                 "",
-                f"- **開局每商本金／透支開關**：`{sub.initial_trader_cash_whole:,}` 元，`trader_allow_negative_buy={sub.trader_allow_negative_buy}`",
+                f"- **開局每商本金／透支開關**：{init_cash_desc}，`trader_allow_negative_buy={sub.trader_allow_negative_buy}`",
                 f"- **效能指標**：耗時 `{sub.elapsed_seconds}` 秒（平均 `{sub.ms_per_tick}` ms/tick），尖峰記憶體 `{sub.peak_memory_mb}` MB",
                 f"- **守恆誤差檢核**：每日金錢誤差 `{sub.max_money_imbalance_raw}`／全帳重播誤差 `{sub.full_replay_money_imbalance_raw}`／全世界貨物誤差 `{sub.max_goods_imbalance_raw}`",
                 f"- **商隊對帳與工時守恆**：商人逐帳淨盈虧誤差上限 `{sub.max_trader_pnl_diff_raw}`／船隊工時加總不符數 `{sub.fleet_time_mismatch_count}`／修船 vs 船塢錢包誤差 `{sub.ship_repair_dockyard_wallet_diff_raw}`／危船或未完修違規出航 `{sub.illegal_damaged_or_repairing_departure_count}`／會計現金對帳 `{sub.accounting_cash_reconcile_max_diff_raw}`／船隊歸屬對帳 `{sub.fleet_to_trader_pnl_max_diff_raw}`／駁船專戶對帳 `{sub.lighterage_fee_reconcile_diff_raw}`／AI誤購非商船 `{sub.non_trade_ship_ai_purchase_count}`（應全為 `0`）",

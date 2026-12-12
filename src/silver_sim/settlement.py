@@ -211,6 +211,8 @@ class SettlementReport:
     rent_payments: tuple[tuple[AccountId, Money], ...]
     money_conservation: ConservationReport
     inventory_conservation: tuple[InventoryConservationRecord, ...]
+    total_resident_payment_raw: int = 0
+    total_resident_accounting_cogs_raw: int = 0
 
 
 def run_daily_settlement(
@@ -285,6 +287,8 @@ def run_daily_settlement(
     )
     resident_records: list[ResidentConsumptionRecord] = []
     city_wid = city_warehouse.warehouse_id
+    total_resident_payment_raw = 0
+    total_resident_accounting_cogs_raw = 0
 
     for cls in RESIDENT_SUPPLY_PRIORITY:
         demands_for_cls = class_demands.get(cls, {})
@@ -326,6 +330,8 @@ def run_daily_settlement(
                             memo=f"resident:{cls.value}:{good_id}",
                         ),
                     )
+                total_resident_payment_raw += payment.raw
+                total_resident_accounting_cogs_raw += res_acct_cogs_raw
             else:
                 res_acct_cogs_raw = 0
 
@@ -653,4 +659,6 @@ def run_daily_settlement(
         rent_payments=tuple(rent_payments),
         money_conservation=money_report,
         inventory_conservation=tuple(inv_records),
+        total_resident_payment_raw=total_resident_payment_raw,
+        total_resident_accounting_cogs_raw=total_resident_accounting_cogs_raw,
     )

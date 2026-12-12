@@ -467,6 +467,13 @@ class CargoHold:
             sorted(gid for gid, slot in self._slots.items() if slot.quantity.raw > 0)
         )
 
+    def has_active_cargo(self) -> bool:
+        """O(N_slots) 零配置快速檢查艙內是否尚有任何貨量 > 0 之貨物。"""
+        for slot in self._slots.values():
+            if slot.quantity.raw > 0:
+                return True
+        return False
+
     def lot_age_of(self, good_id: str) -> CargoLotAge | None:
         return self._lot_ages.get(good_id)
 

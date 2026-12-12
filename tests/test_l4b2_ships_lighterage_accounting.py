@@ -1130,6 +1130,8 @@ def test_l4b2_acceptance_scorecard_and_legacy_na_compatibility() -> None:
     assert "# 《白銀世紀》經濟模擬驗收數據總覽" in md
     assert "七、吃水與淺港駁船轉運（L4B.2）" in md
     assert "船型動態生態與吃水運行一覽" in md
+    assert "| 駁船(艘次) |" in md
+    assert "| 駁船(次) |" not in md
     assert "獨立會計損益與毛利／純利率總覽" in md
     assert "商號三大流派與公私體系會計損益總表" in md
     assert "現役船隊利潤中心績效分佈摘要" in md
@@ -1137,3 +1139,174 @@ def test_l4b2_acceptance_scorecard_and_legacy_na_compatibility() -> None:
     assert "N/A" in md
     for forbidden in ("PASS", "WARN", "FAIL"):
         assert forbidden not in md
+
+
+def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
+    """驗證 L4B.2 三層分層開局本金（30k/50k/80k，合計 960,000）且三大實盤腳本皆不覆蓋 initial_cash。"""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from scripts.run_l3a_baseline import run_l3a_baseline
+    from scripts.run_l3b_long_horizon import run_long_horizon_seed
+    from scripts.run_l4a_diagnostic import run_l4a_diagnostic
+
+    bundle = load_world_data(DATA_DIR)
+    by_id = {t.trader_id: t.initial_cash for t in bundle.world_map.traders}
+    assert len(by_id) == 22
+    assert sum(by_id.values()) == Fraction(960000, 1)
+    assert min(by_id.values()) == Fraction(30000, 1)
+    assert by_id["trader_manila_1"] == Fraction(80000, 1)
+    assert by_id["trader_batavia_1"] == Fraction(80000, 1)
+
+    baseline_rep = run_l3a_baseline(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
+    funded = baseline_rep.funded_subrun
+    assert funded.initial_trader_cash_whole is None
+    assert funded.initial_total_cash_whole == 960000.0
+    assert funded.min_initial_cash_whole == 30000.0
+    funded_init_by_trader = {r.trader_id: r.initial_cash_whole for r in funded.trader_records}
+    assert funded_init_by_trader["trader_manila_1"] == 80000.0
+    assert funded_init_by_trader["trader_batavia_1"] == 80000.0
+    assert funded_init_by_trader["trader_sakai_1"] == 30000.0
+    assert funded_init_by_trader["trader_hongkong_1"] == 50000.0
+
+    diag_rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
+    assert diag_rep.startup_cash_whole is None
+    assert diag_rep.initial_total_cash_whole == 960000.0
+    assert diag_rep.min_initial_cash_whole == 30000.0
+
+    lh_rep = run_long_horizon_seed(
+        data_dir=DATA_DIR,
+        days=2,
+        milestones=(2,),
+        seed=TEST_SEED,
+    )
+    day0_snap = lh_rep["initial_snapshot"]
+    assert day0_snap["total_trader_cash_whole"] == 960000.0
+    assert day0_snap["weakest_trader_cash_whole"] == 30000.0
+
+
+def test_l4b2_hull_deferral_cache_exact_equivalence() -> None:
+    """驗證 HullRepairManager 常規維修暫緩快取在低現金待機期間零誤觸、入帳後即時恢復修船，結果與未快取完全一致。"""
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(bundle, seed_override=TEST_SEED)
+    w = built.world
+    hull_mgr = w.hull_repair_manager
+    assert hull_mgr is not None and hull_mgr.enabled
+
+    fleet = next(fl for fl in w.fleet_registry.list_fleets() if fl.current_port_id)
+    port_id = fleet.current_port_id
+    assert port_id is not None
+    owner = fleet.owner_account
+    ship0 = fleet.ships[0]
+
+    # 讓船降至 65%（常規保養區間 > 20% 且 <= 70%）
+    mid_raw = (ship0.max_hull_raw * 65) // 100
+    fleet.update_ships_hull({ship0.ship_id: mid_raw})
+    quote = hull_mgr.quote_fleet_repair(fleet, port_id, target_ratio=hull_mgr.config.routine_repair_target_ratio)
+    reserve_raw = hull_mgr._default_reserve_money_raw(len(fleet.ships))
+    need_bal_raw = quote.total_cost.raw + reserve_raw
+
+    # 將業主餘額精確設為差 1 raw 不足
+    cur_bal = w.ledger.balance_of(owner)
+    target_low = Money(raw=need_bal_raw - 1, scale=w.config.money_scale)
+    delta_raw = cur_bal.raw - target_low.raw
+    city_acct = w.get_city(port_id).city_account
+    if delta_raw > 0:
+        w.ledger.transfer(
+            w.active_round_index,
+            TransferSpec(
+                category=MoneyFlowCategory.CREW_WAGE,
+                from_account=owner,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money(raw=delta_raw, scale=w.config.money_scale),
+                nature=ExpenseNature.PASSIVE,
+                memo="test_set_low_bal",
+            ),
+        )
+    elif delta_raw < 0:
+        w.ledger.transfer(
+            w.active_round_index,
+            TransferSpec(
+                category=MoneyFlowCategory.MARKET_TRADE,
+                from_account=city_acct,
+                to_account=owner,
+                amount=Money(raw=-delta_raw, scale=w.config.money_scale),
+                nature=ExpenseNature.PASSIVE,
+                memo="test_set_low_bal",
+            ),
+        )
+
+    assert not fleet.cargo_hold.has_active_cargo()
+    # 首次檢查：應進入評估、估價並記錄 1 次暫緩，同時寫入快取
+    assert hull_mgr.needs_auto_repair_evaluation(
+        fleet,
+        port_id,
+        balance_raw=w.ledger.balance_of(owner).raw,
+        allow_negative_buy=False,
+        has_cargo=False,
+    )
+    r1 = hull_mgr.try_auto_repair_fleet(
+        fleet,
+        port_id,
+        ledger=w.ledger,
+        round_index=w.active_round_index,
+        current_tick=1,
+        port_min_stay_ticks=w.config.port_min_stay_ticks,
+        allow_negative_buy=False,
+    )
+    assert r1 is None
+    deferred_cnt_1 = hull_mgr.telemetry.routine_repair_deferred_low_cash
+    assert deferred_cnt_1 >= 1
+
+    # 同條件再次檢查：前置快篩直接略過，直接呼叫 try_auto_repair_fleet 亦命中快取返回 None 且不重複計數
+    assert not hull_mgr.needs_auto_repair_evaluation(
+        fleet,
+        port_id,
+        balance_raw=w.ledger.balance_of(owner).raw,
+        allow_negative_buy=False,
+        has_cargo=False,
+    )
+    r2 = hull_mgr.try_auto_repair_fleet(
+        fleet,
+        port_id,
+        ledger=w.ledger,
+        round_index=w.active_round_index,
+        current_tick=2,
+        port_min_stay_ticks=w.config.port_min_stay_ticks,
+        allow_negative_buy=False,
+    )
+    assert r2 is None
+    assert hull_mgr.telemetry.routine_repair_deferred_low_cash == deferred_cnt_1
+
+    # 補足最後 1 raw（剛好到達 need_bal_raw）：快篩立刻放行並完成維修與清快取
+    w.ledger.transfer(
+        w.active_round_index,
+        TransferSpec(
+            category=MoneyFlowCategory.MARKET_TRADE,
+            from_account=city_acct,
+            to_account=owner,
+            amount=Money(raw=1, scale=w.config.money_scale),
+            nature=ExpenseNature.PASSIVE,
+            memo="test_topup_1_raw",
+        ),
+    )
+    assert hull_mgr.needs_auto_repair_evaluation(
+        fleet,
+        port_id,
+        balance_raw=w.ledger.balance_of(owner).raw,
+        allow_negative_buy=False,
+        has_cargo=False,
+    )
+    r3 = hull_mgr.try_auto_repair_fleet(
+        fleet,
+        port_id,
+        ledger=w.ledger,
+        round_index=w.active_round_index,
+        current_tick=3,
+        port_min_stay_ticks=w.config.port_min_stay_ticks,
+        allow_negative_buy=False,
+    )
+    assert r3 is not None
+    assert fleet.fleet_id not in hull_mgr._routine_defer_cache
+    assert ship0.ship_id in {s.ship_id for s in fleet.ships}
+    assert fleet.min_hull_ratio == hull_mgr.config.routine_repair_target_ratio
+

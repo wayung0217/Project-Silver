@@ -25,7 +25,11 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     ref = build_world_from_data(
         bundle,
         trader_allow_negative_buy_override=DEFAULT_ALLOW_NEGATIVE_BUY,
-        initial_trader_cash_override=Fraction(DEFAULT_STARTUP_CAPITAL_WHOLE, 1),
+        initial_trader_cash_override=(
+            Fraction(DEFAULT_STARTUP_CAPITAL_WHOLE, 1)
+            if DEFAULT_STARTUP_CAPITAL_WHOLE is not None
+            else None
+        ),
     )
     tpd = bundle.rules.ticks_per_day
     m_scale = bundle.rules.money_scale
@@ -55,7 +59,10 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=SMOKE_DAYS)
 
-    # 1. 嚴格唯讀無侵入：5 天執行結果與無掛鉤完全一致
+    # 1. 嚴格唯讀無侵入：5 天執行結果與無掛鉤完全一致，且預設真實讀取 world_map.json 分層開局本金
+    assert rep.startup_cash_whole is None
+    assert rep.initial_total_cash_whole == 960000.0
+    assert rep.min_initial_cash_whole == 30000.0
     assert rep.max_money_imbalance_raw == 0
     assert rep.full_replay_money_imbalance_raw == 0
     assert rep.max_goods_imbalance_raw == 0

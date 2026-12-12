@@ -9,7 +9,7 @@
 
 設計紅線：
 - 嚴格唯讀觀測，只於腳本執行期間在外層包裝統計掛鉤，絕不改動任何市場、船隊、牙行、RNG 或資金／貨物狀態。
-- 與 `run_l3a_baseline.py` 實盤模式 B 完全相同環境（`initial_cash=22000`, `allow_negative_buy=False`, `360` 天）應達成逐 bit 相同結果。
+- 與 `run_l3a_baseline.py` 實盤模式 B 完全相同環境（預設讀取 `world_map.json` 分層開局本金、`allow_negative_buy=False`, `360` 天）應達成逐 bit 相同結果。
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from silver_sim.trader_ai import (
 # 預設執行參數與診斷分箱常數（具名集中，避免魔術數字）
 DEFAULT_DATA_DIR = "data"
 DEFAULT_SIMULATION_DAYS = 360
-DEFAULT_STARTUP_CAPITAL_WHOLE = 22000
+DEFAULT_STARTUP_CAPITAL_WHOLE: int | None = None
 DEFAULT_ALLOW_NEGATIVE_BUY = False
 
 HOURS_PER_DAY = 24
@@ -428,7 +428,7 @@ class ProfitGapWaterfallReport:
 @dataclass
 class L4ADiagnosticReport:
     days: int
-    startup_cash_whole: int
+    startup_cash_whole: int | None
     allow_negative_buy: bool
     elapsed_seconds: float
     peak_memory_mb: float
@@ -478,6 +478,8 @@ class L4ADiagnosticReport:
     harbor_lighterage_telemetry: dict[str, Any] = field(default_factory=dict)
     ship_type_ecology: list[dict[str, Any]] = field(default_factory=list)
     accounting_summary: dict[str, Any] = field(default_factory=dict)
+    initial_total_cash_whole: float = 0.0
+    min_initial_cash_whole: float = 0.0
 
 
 def _summarize_arrival_timing(
@@ -737,7 +739,7 @@ def run_l4a_diagnostic(
     *,
     data_dir: Path = Path(DEFAULT_DATA_DIR),
     days: int = DEFAULT_SIMULATION_DAYS,
-    startup_cash_whole: int = DEFAULT_STARTUP_CAPITAL_WHOLE,
+    startup_cash_whole: int | None = DEFAULT_STARTUP_CAPITAL_WHOLE,
     allow_negative_buy: bool = DEFAULT_ALLOW_NEGATIVE_BUY,
     seed_override: int | None = None,
     actions_run_url: str | None = None,
@@ -748,7 +750,11 @@ def run_l4a_diagnostic(
     built: BuiltWorld = build_world_from_data(
         bundle,
         trader_allow_negative_buy_override=allow_negative_buy,
-        initial_trader_cash_override=Fraction(startup_cash_whole, 1),
+        initial_trader_cash_override=(
+            Fraction(startup_cash_whole, 1)
+            if startup_cash_whole is not None
+            else None
+        ),
         seed_override=seed_override,
     )
     world = built.world
@@ -767,6 +773,13 @@ def run_l4a_diagnostic(
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
     }
+    initial_total_cash_whole = _money_whole(
+        sum(initial_cash_raw_by_trader.values()), m_scale
+    )
+    min_initial_cash_whole = _money_whole(
+        min(initial_cash_raw_by_trader.values()) if initial_cash_raw_by_trader else 0,
+        m_scale,
+    )
     initial_ships_by_type = collect_initial_ships_by_type(world)
 
     def _resolve_fleet_role_and_arch(fleet_obj: Fleet) -> tuple[str, str, str]:
@@ -2200,16 +2213,23 @@ def run_l4a_diagnostic(
         harbor_lighterage_telemetry=dict(l4b2_payload["harbor_lighterage_telemetry"]),
         ship_type_ecology=list(l4b2_payload["ship_type_ecology"]),
         accounting_summary=dict(l4b2_payload["accounting_summary"]),
+        initial_total_cash_whole=initial_total_cash_whole,
+        min_initial_cash_whole=min_initial_cash_whole,
     )
 
 
 def format_markdown_report(rep: L4ADiagnosticReport) -> str:
     """輸出繁體中文 Markdown 診斷報告。"""
     p3 = rep.dataset3_profit_gap
+    startup_cash_desc = (
+        f"`startup_cash={rep.startup_cash_whole:,}` 元"
+        if rep.startup_cash_whole is not None
+        else f"`startup_cash=world_map.json 分層本金`（合計 `{rep.initial_total_cash_whole:,.0f}` 元、單商最低 `{rep.min_initial_cash_whole:,.0f}` 元）"
+    )
     lines: list[str] = [
         f"# 《白銀世紀》L4A 第一步：三組病因唯讀診斷報告（{rep.days} 天）",
         "",
-        f"- **起步條件**：`startup_cash={rep.startup_cash_whole:,}` 元，`allow_negative_buy={rep.allow_negative_buy}`，模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）",
+        f"- **起步條件**：{startup_cash_desc}，`allow_negative_buy={rep.allow_negative_buy}`，模擬 `{rep.days}` 天（`{rep.elapsed_seconds}` 秒，記憶體 `{rep.peak_memory_mb}` MB）",
     ]
     if rep.actions_run_url:
         lines.append(f"- **雲端紀錄**：{rep.actions_run_url}")

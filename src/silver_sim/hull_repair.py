@@ -656,6 +656,14 @@ class HullRepairManager:
         self._money_scale = money_scale
         self._telemetry = HullRepairTelemetry()
         self._accounting_engine: AccountingEngine | None = None
+        self._auto_upper_ratio = max(
+            config.red_zone_mandatory_ratio,
+            config.routine_repair_threshold_ratio,
+        )
+        self._default_reserve_by_ship_count: dict[int, int] = {}
+        self._routine_defer_cache: dict[
+            str, tuple[str, int, int, Fraction, int, Fraction, Fraction, int, int]
+        ] = {}
 
     @property
     def accounting_engine(self) -> AccountingEngine | None:
@@ -675,6 +683,71 @@ class HullRepairManager:
     @property
     def telemetry(self) -> HullRepairTelemetry:
         return self._telemetry
+
+    def _default_reserve_money_raw(self, ship_count: int) -> int:
+        cached = self._default_reserve_by_ship_count.get(ship_count)
+        if cached is not None:
+            return cached
+        val = Money.from_fraction(
+            self._config.routine_repair_working_capital_per_fleet_ship
+            * Fraction(ship_count, 1),
+            scale=self._money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        ).raw
+        self._default_reserve_by_ship_count[ship_count] = val
+        return val
+
+    def needs_auto_repair_evaluation(
+        self,
+        fleet: Fleet,
+        port_id: str,
+        *,
+        balance_raw: int,
+        allow_negative_buy: bool,
+        has_cargo: bool,
+    ) -> bool:
+        """O(1) 前置快篩：判斷停港船隊是否真的需要切進修船階段執行估價／進塢（零規則改動）。"""
+        if not self._config.enabled:
+            return False
+        min_ratio = fleet.min_hull_ratio
+        if min_ratio > self._auto_upper_ratio:
+            return False
+        if min_ratio <= self._config.red_zone_mandatory_ratio:
+            return True
+        if min_ratio > self._config.routine_repair_threshold_ratio:
+            return False
+        if has_cargo:
+            return False
+        if not allow_negative_buy:
+            cached = self._routine_defer_cache.get(fleet.fleet_id)
+            if cached is not None:
+                (
+                    c_port,
+                    c_arrived,
+                    c_cnt,
+                    c_min_ratio,
+                    c_hull_sum,
+                    c_target,
+                    c_price_mult,
+                    c_reserve_raw,
+                    c_req_bal_raw,
+                ) = cached
+                shipyard = self._shipyards.get(port_id)
+                ship_count = len(fleet.ships)
+                if (
+                    shipyard is not None
+                    and c_port == port_id
+                    and c_arrived == fleet.arrived_tick
+                    and c_cnt == ship_count
+                    and c_min_ratio == min_ratio
+                    and c_target == self._config.routine_repair_target_ratio
+                    and c_price_mult == shipyard.price_multiplier
+                    and c_reserve_raw == self._default_reserve_money_raw(ship_count)
+                    and balance_raw < c_req_bal_raw
+                    and c_hull_sum == sum(s.effective_hull_raw for s in fleet.ships)
+                ):
+                    return False
+        return True
 
     def get_shipyard(self, port_id: str) -> PortShipyard:
         if port_id not in self._shipyards:
@@ -710,6 +783,7 @@ class HullRepairManager:
         if not self._config.enabled:
             return
 
+        self._routine_defer_cache.pop(fleet.fleet_id, None)
         actual_voyage_ticks = max(1, current_tick - completed_voyage.departed_tick)
         updated_raw_by_ship: dict[str, int] = {}
         changed = False
@@ -880,6 +954,7 @@ class HullRepairManager:
                 f"{fleet.repair_complete_tick} (current_tick={current_tick})"
             )
 
+        self._routine_defer_cache.pop(fleet.fleet_id, None)
         shipyard = self.get_shipyard(port_id)
         quote = self.quote_fleet_repair(fleet, port_id, target_ratio=target_ratio)
         if quote.repaired_ship_count == 0:
@@ -1147,6 +1222,35 @@ class HullRepairManager:
             )
 
         # 常規保養（> 20% 且 <= threshold）：嚴格為主動 ACTIVE 支出且必保周轉金底線
+        ship_count = len(fleet.ships)
+        hull_sum_raw = sum(s.effective_hull_raw for s in fleet.ships)
+        if not allow_negative_buy:
+            cached = self._routine_defer_cache.get(fleet.fleet_id)
+            if cached is not None:
+                (
+                    c_port,
+                    c_arrived,
+                    c_cnt,
+                    c_min_ratio,
+                    c_hull_sum,
+                    c_target,
+                    c_price_mult,
+                    c_reserve_raw,
+                    c_req_bal_raw,
+                ) = cached
+                if (
+                    c_port == port_id
+                    and c_arrived == fleet.arrived_tick
+                    and c_cnt == ship_count
+                    and c_min_ratio == min_ratio
+                    and c_hull_sum == hull_sum_raw
+                    and c_target == routine_target
+                    and c_price_mult == shipyard.price_multiplier
+                    and c_reserve_raw == reserve_money.raw
+                    and balance.raw < c_req_bal_raw
+                ):
+                    return None
+
         routine_quote = self.quote_fleet_repair(
             fleet, port_id, target_ratio=routine_target
         )
@@ -1157,6 +1261,17 @@ class HullRepairManager:
             balance.raw - routine_quote.total_cost.raw < reserve_money.raw
         ):
             self._telemetry.record_deferred_routine(fleet.fleet_id, fleet.arrived_tick)
+            self._routine_defer_cache[fleet.fleet_id] = (
+                port_id,
+                fleet.arrived_tick,
+                ship_count,
+                min_ratio,
+                hull_sum_raw,
+                routine_target,
+                shipyard.price_multiplier,
+                reserve_money.raw,
+                routine_quote.total_cost.raw + reserve_money.raw,
+            )
             return None
 
         return self.execute_repair(
