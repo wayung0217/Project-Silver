@@ -430,6 +430,7 @@ v10 在 v9 基礎上正式納入 **F2 牙行延遲情報系統（完整版）、
    - 每支現役船隊持有獨立 `PnLBucket` 追蹤該隊累計營收、不含稅 COGS、稅費、水手日薪、修船費、駁船費與業外買船 CapEx。
    - **拆／併隊歸檔（`split_fleet` / `merge_fleets`）**：當船隊進行拆分或合併導致舊隊壽命結束或重編時，將參與拆併之舊隊累計損益凍結滾入業主專屬 `retired_fleets` 歸檔桶並歸零重算，確保 `所有現役船隊損益 ＋ retired_fleets == 業主合計營業損益`（`fleet_to_trader_pnl_max_diff_raw == 0`）。
    - **原地動態擴編例外**：商會動態擴編在原船隊原地加掛同型船（`add_ship_to_fleet`，`fleet_id` 不變）**不屬於拆併**，嚴禁將該船隊既有累計損益歸零，以完整保留長期經營績效追蹤。
+   - **現役船隊損益匯出與報表細分口徑**：期末報告同步序列化現役船隊明細與歸檔桶彙總（動態依 `primary_ship_type_id` 分組輸出 `by_ship_type`、`retired_fleets_total`／`non_fleet_traders_total` 對帳桶，以及營業純利率 `top_5_by_net_margin`／`bottom_5_by_net_margin` 榜單，並記錄各隊當前委任角色與船型組成），供 `acceptance_scorecard.py` 呈現按主船型與單隊排行之兩張利潤中心子表，且全額加總須與 22 商會總帳達成 `0` 誤差核對。
 
 ---
 
@@ -677,7 +678,7 @@ flowchart LR
 
 - **L4B.2 八種史實船型、吃水淺港駁船與獨立會計損益（v13）驗收指標口徑【v13 已定】**：
   1. **硬紅線（零容忍）**：每日金錢誤差（含 `DOCKYARD` 與 `LIGHTERAGE` 獨立專戶）`0`、全帳重播誤差 `0`、全球貨物誤差 `0`、水手守恆按 `min_crew` 誤差 `0`、僵屍船 `0`、全圖非火星帳戶現金與會計純利對帳最大誤差 `accounting_cash_reconcile_max_diff_raw = 0`、船隊損益對業主損益最大誤差 `fleet_to_trader_pnl_max_diff_raw = 0`、駁船專戶實收誤差 `lighterage_fee_reconcile_diff_raw = 0`、AI 誤購非商船次數 `non_trade_ship_ai_purchase_count = 0`；`tick_harbor_lighterage` 與 `accounting_pnl_aggregation` 獨立 CPU 佔比目標皆 `< 0.2%`、記憶體增量 `< 2 MB`。
-  2. **雲端經濟重測與生態驗證**：經 GitHub Actions 完成 360 日、5 年 3 種子（`42 / 101 / 202`）與 12 年（`42`）重測，確認 8 種明清船型＋16 城 8 深 8 淺水深＋66 艘重配開局（總倉容 `12,040`、水手 `992`）全期無死城、外緣港不致枯竭、三流派均健康營利且 `acceptance_scorecard.py` 完整匯出船型生態、駁船與三大會計損益摘要表。
+  2. **雲端經濟重測與生態驗證**：經 GitHub Actions 完成 360 日、5 年 3 種子（`42 / 101 / 202`）與 12 年（`42`）重測，確認 8 種明清船型＋16 城 8 深 8 淺水深＋66 艘重配開局（總倉容 `12,040`、水手 `992`）＋22 家商號三檔分層開局本金（近海民生 `30000` 元 × 10、一般主幹與遠洋急單 `50000` 元 × 10、蓋倫遠洋巨商 `80000` 元 × 2，Day 0 合計 `960,000` 元）全期無死城、外緣港不致枯竭、三流派均健康營利；`acceptance_scorecard.py` 完整匯出船型生態表（含單船口徑 `駁船(艘次)` 欄位，區別於第七組按船隊靠港統計之次數）、駁船統計、三大會計損益摘要表及「現役船隊利潤中心績效」兩張明細子表（按船隊主船型彙總損益表〔含 `retired_fleets` 歸檔桶對帳列〕與營業純利率 Top 5 / Bottom 5 現役船隊明細表）。
 
 ---
 
@@ -761,6 +762,6 @@ flowchart LR
   - 工坊群組管理損益 `(owner_id, city_id, recipe_id)` 採「產出與用料皆按當日鎖定市價計內部轉移價」（選項 6.2 B），`O(1)` 反映加工利潤且不污染 `CITY` 外部總帳；
   - 船隊 `split_fleet` / `merge_fleets` 將舊隊累計損益歸檔滾入業主 `retired_fleets` 桶並歸零重算，滿足 `所有現役船隊損益 + retired_fleets == 業主本金總營業損益`（`fleet_to_trader_pnl_max_diff_raw == 0`）；**原地動態加掛新船（`add_ship_to_fleet`）嚴禁將既有船隊累計損益歸零**；
   - 禁止逐筆明細列表，計時鍵 `tick_harbor_lighterage` 與 `accounting_pnl_aggregation` 目標皆 `< 0.2%` CPU、記憶體增量 `< 2 MB`。
-- **驗收計分卡升級**：`scripts/acceptance_scorecard.py` 更新通用標題、補齊第 1 組 4 項 0 誤差紅線、第 5 組 2 個 CPU 計時鍵、動態船型生態與駁船專區、會計損益三大摘要表（含純利率最高前 5 ＋ 最低前 5 工坊群組與 20 種配方彙總表）及演化總表新增欄，並維持舊版 JSON 顯示 `N/A` 向下相容。
+- **驗收計分卡升級**：`scripts/acceptance_scorecard.py` 更新通用標題、補齊第 1 組 4 項 0 誤差紅線、第 5 組 2 個 CPU 計時鍵、動態船型生態與駁船專區（其中船型動態生態表之 `駁船(艘次)` 欄定義為單船累計駁船艘次，以區別於第 7 組按船隊靠港統計之 `深吃水船靠泊淺水港觸發駁船次數`）、會計損益三大摘要表（含 **2. 現役船隊利潤中心績效** 下之「按船隊主船型彙總損益與利潤率表」〔動態依主 `ship_type_id` 分組且支援非 0 `retired_fleets` / `non_fleet` 對帳列〕與「營業純利率最高前 5 ＋ 最低前 5 現役船隊明細表」〔含商號／流派、船型×艘數、當前委任角色〕，以及 **3. 工坊群組** 之純利率最高前 5 ＋ 最低前 5 群組與 20 種配方彙總表）及演化總表新增欄，並維持對舊版 L4B JSON 與僅含分位數之早期 L4B.2 JSON 自動顯示 `N/A` 或略過細表之向下相容。
 
 
