@@ -331,3 +331,99 @@ def test_new_output_cannot_feed_same_round_residents_or_downstream_and_player_is
     # 城市期初 0 - 農場工資 5.00 - 磨坊工資 10.00 + 租金(2*0.5=1.00) = -14.00
     assert ledger.balance_of(city_acct) == Money.from_whole(-14, TEST_MONEY_SCALE)
     assert report.money_conservation.imbalance == Money.zero(TEST_MONEY_SCALE)
+
+
+def test_wave3_batch_shortage_withdrawal_zero_drift_against_sequential() -> None:
+    """Wave 3 防 1 分錢漂移檢核：同配方多座工坊缺料按比例領料，批次整數扣帳必須與原逐座領料 0 raw 等價。"""
+    ledger, city_acct, _, city_wh, _, warehouses = _make_base_env()
+    # 刻意配置無法整除之餘數庫存與雙帳面成本，放大逐座向下取整的累積邊界
+    init_wheat_qty_raw = 7003
+    init_wheat_cost_raw = 1397
+    init_wheat_acct_raw = 1511
+    init_wheat_qty = Quantity(raw=init_wheat_qty_raw, scale=TEST_QTY_SCALE)
+    init_wheat_trad = Money(raw=init_wheat_cost_raw, scale=TEST_MONEY_SCALE)
+    city_wh.deposit_with_total_cost(
+        "wheat",
+        init_wheat_qty,
+        init_wheat_trad,
+        accounting_cost_raw=init_wheat_acct_raw,
+    )
+
+    workshop_count = 7
+    workers_each = 10
+    max_workers_each = 10
+    full_out = Quantity.from_whole(2, TEST_QTY_SCALE)
+    full_in = Quantity.from_whole(2, TEST_QTY_SCALE)
+    workshops = tuple(
+        WorkshopSettlementSpec(
+            workshop_id=f"ws_mill_{idx:02d}",
+            owner_account=city_acct,
+            warehouse_id=city_wh.warehouse_id,
+            worker_class=ResidentClass.MIDDLE,
+            locked_workers=workers_each,
+            max_workers=max_workers_each,
+            is_mothballed=False,
+            output_good_id="flour",
+            full_output_qty=full_out,
+            full_input_demands=(("wheat", full_in),),
+        )
+        for idx in range(workshop_count)
+    )
+
+    report = run_daily_settlement(
+        round_index=1,
+        city_account=city_acct,
+        city_warehouse=city_wh,
+        warehouses=warehouses,
+        ledger=ledger,
+        locked_market_prices={"wheat": Fraction(3, 1), "flour": Fraction(5, 1)},
+        locked_populations={},
+        per_capita_consumption={},
+        workshops=workshops,
+        housing_occupancies=(),
+        wages_by_class={ResidentClass.MIDDLE: Fraction(2, 1)},
+        rents_by_class={},
+    )
+
+    # 對照組：在獨立倉庫上嚴格依 workshop_id 順序逐座執行原版 withdraw_with_accounting
+    ref_wh = Warehouse(
+        city_wh.warehouse_id, qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE
+    )
+    ref_wh.deposit_with_total_cost(
+        "wheat",
+        init_wheat_qty,
+        init_wheat_trad,
+        accounting_cost_raw=init_wheat_acct_raw,
+    )
+    total_wheat_needed_raw = workshop_count * full_in.raw
+    seq_mat_costs: list[int] = []
+    seq_acct_costs: list[int] = []
+    for rec in report.workshop_records:
+        # 驗證個別工坊縮放產量按比例向下取整
+        assert rec.inputs_consumed[0][1].raw == (
+            (full_in.raw * init_wheat_qty_raw) // total_wheat_needed_raw
+        )
+        w_trad_cost, w_acct_raw = ref_wh.withdraw_with_accounting(
+            "wheat", rec.inputs_consumed[0][1]
+        )
+        seq_mat_costs.append(w_trad_cost.raw)
+        seq_acct_costs.append(w_acct_raw)
+
+    assert [r.material_cost.raw for r in report.workshop_records] == seq_mat_costs
+    assert city_wh.quantity_of("wheat").raw == ref_wh.quantity_of("wheat").raw
+    assert city_wh.total_cost_of("wheat").raw == ref_wh.total_cost_of("wheat").raw
+    assert city_wh.accounting_cost_raw_of("wheat") == ref_wh.accounting_cost_raw_of("wheat")
+    # 新產出入庫的不含工資會計成本也必等於逐座扣帳之 acct_raw 總和
+    assert city_wh.accounting_cost_raw_of("flour") == sum(seq_acct_costs)
+
+    # 群組小計必須與逐座明細彙總 0 raw 一致
+    assert len(report.workshop_group_summaries) == 1
+    gs = report.workshop_group_summaries[0]
+    assert gs.workshop_days == workshop_count
+    assert gs.producing_days == workshop_count
+    assert gs.output_qty_raw == sum(r.output_quantity.raw for r in report.workshop_records)
+    assert gs.material_cost_raw == sum(r.material_cost.raw for r in report.workshop_records)
+    assert gs.wages_paid_raw == sum(r.wages_paid.raw for r in report.workshop_records)
+    assert dict(gs.inputs_consumed_raw) == {
+        "wheat": sum(r.inputs_consumed[0][1].raw for r in report.workshop_records)
+    }

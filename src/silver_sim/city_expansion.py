@@ -718,40 +718,58 @@ class CityExpansionEngine:
 
         # 2. 按「城市業主 × 貨物」群組彙總當日損益（0 人空群組絕不計虧損；嚴重失血軌依基準價嚴格鎖定原料倒掛）
         city_ws_by_good: dict[str, list[WorkshopState]] = {}
-        ws_by_id: dict[str, WorkshopState] = {}
-        for ws in city.workshops:
-            ws_by_id[ws.workshop_id] = ws
-            if ws.is_city_owned:
-                city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
-
         workers_by_good: dict[str, int] = {}
         output_raw_by_good: dict[str, int] = {}
-        output_frac_by_good: dict[str, Fraction] = {}
-        mat_cost_by_good: dict[str, Fraction] = {}
+        mat_cost_raw_by_good: dict[str, int] = {}
         wages_raw_by_good: dict[str, int] = {}
-        wages_frac_by_good: dict[str, Fraction] = {}
 
-        for rec in pre_step9.settlement.workshop_records:
-            ws_obj = ws_by_id.get(rec.workshop_id)
-            if ws_obj is None or not ws_obj.is_city_owned:
-                continue
-            gid = rec.output_good_id
-            workers_by_good[gid] = workers_by_good.get(gid, 0) + rec.locked_workers
-            output_raw_by_good[gid] = output_raw_by_good.get(gid, 0) + rec.output_quantity.raw
-            output_frac_by_good[gid] = (
-                output_frac_by_good.get(gid, Fraction(0))
-                + rec.output_quantity.to_fraction()
-            )
-            mat_cost_by_good[gid] = (
-                mat_cost_by_good.get(gid, Fraction(0)) + rec.material_cost.to_fraction()
-            )
-            wages_raw_by_good[gid] = wages_raw_by_good.get(gid, 0) + rec.wages_paid.raw
-            wages_frac_by_good[gid] = (
-                wages_frac_by_good.get(gid, Fraction(0)) + rec.wages_paid.to_fraction()
-            )
+        group_summaries = pre_step9.settlement.workshop_group_summaries
+        if group_summaries:
+            for ws in city.workshops:
+                if ws.is_city_owned:
+                    city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
+            for gs in group_summaries:
+                if gs.owner_account.account_type is not AccountType.CITY:
+                    continue
+                gid = gs.output_good_id
+                workers_by_good[gid] = (
+                    workers_by_good.get(gid, 0) + gs.locked_worker_days
+                )
+                output_raw_by_good[gid] = (
+                    output_raw_by_good.get(gid, 0) + gs.output_qty_raw
+                )
+                mat_cost_raw_by_good[gid] = (
+                    mat_cost_raw_by_good.get(gid, 0) + gs.material_cost_raw
+                )
+                wages_raw_by_good[gid] = (
+                    wages_raw_by_good.get(gid, 0) + gs.wages_paid_raw
+                )
+        else:
+            ws_by_id: dict[str, WorkshopState] = {}
+            for ws in city.workshops:
+                ws_by_id[ws.workshop_id] = ws
+                if ws.is_city_owned:
+                    city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
+            for rec in pre_step9.settlement.workshop_records:
+                ws_obj = ws_by_id.get(rec.workshop_id)
+                if ws_obj is None or not ws_obj.is_city_owned:
+                    continue
+                gid = rec.output_good_id
+                workers_by_good[gid] = workers_by_good.get(gid, 0) + rec.locked_workers
+                output_raw_by_good[gid] = (
+                    output_raw_by_good.get(gid, 0) + rec.output_quantity.raw
+                )
+                mat_cost_raw_by_good[gid] = (
+                    mat_cost_raw_by_good.get(gid, 0) + rec.material_cost.raw
+                )
+                wages_raw_by_good[gid] = (
+                    wages_raw_by_good.get(gid, 0) + rec.wages_paid.raw
+                )
 
         loss_win = self._config.loss_window_days
         city_loss_map = self._group_loss_history.setdefault(cid, {})
+        qty_scale = city.config.qty_scale
+        money_scale = city.config.money_scale
         for gid, group_ws in city_ws_by_good.items():
             dq = city_loss_map.setdefault(gid, deque())
             while dq and dq[0].day_index <= day_index - loss_win:
@@ -761,9 +779,12 @@ class CityExpansionEngine:
 
             base_px = self._base_prices.get(gid, Fraction(0))
             locked_px = pre_step9.locked_prices.get(gid, base_px)
-            out_frac = output_frac_by_good.get(gid, Fraction(0))
-            mat_cost = mat_cost_by_good.get(gid, Fraction(0))
-            wages_frac = wages_frac_by_good.get(gid, Fraction(0))
+            out_raw = output_raw_by_good.get(gid, 0)
+            mat_raw = mat_cost_raw_by_good.get(gid, 0)
+            wages_raw = wages_raw_by_good.get(gid, 0)
+            out_frac = Fraction(out_raw, qty_scale)
+            mat_cost = Fraction(mat_raw, money_scale)
+            wages_frac = Fraction(wages_raw, money_scale)
             total_cost = mat_cost + wages_frac
             actual_profit = out_frac * locked_px - total_cost
 
@@ -776,8 +797,6 @@ class CityExpansionEngine:
             has_processing = any(len(w.full_input_demands) > 0 for w in group_ws)
             is_severe_loss = False
             if has_processing:
-                out_raw = output_raw_by_good.get(gid, 0)
-                wages_raw = wages_raw_by_good.get(gid, 0)
                 if out_raw == 0 and wages_raw > 0:
                     is_severe_loss = True
                 elif total_cost > 0:
@@ -1079,18 +1098,15 @@ class CityExpansionEngine:
             next_ratio = min(Fraction(1), cur_ratio + band_step)
 
             # 加工原料至少須備妥目標新檔位之安全備料天數
-            sum_inp: dict[str, Fraction] = {}
-            sum_out = Fraction(0)
-            sum_workers = 0
+            sum_inp_raw: dict[str, int] = {}
             for ws in group_ws:
-                sum_out += ws.full_output_qty.to_fraction()
-                sum_workers += ws.max_workers
                 for inp_gid, full_q in ws.full_input_demands:
-                    sum_inp[inp_gid] = sum_inp.get(inp_gid, Fraction(0)) + full_q.to_fraction()
+                    sum_inp_raw[inp_gid] = sum_inp_raw.get(inp_gid, 0) + full_q.raw
 
+            qty_scale = city.config.qty_scale
             inputs_ready = True
-            for inp_gid, full_inp_frac in sum_inp.items():
-                needed_buf = full_inp_frac * next_ratio * min_buf
+            for inp_gid, full_inp_raw in sum_inp_raw.items():
+                needed_buf = Fraction(full_inp_raw, qty_scale) * next_ratio * min_buf
                 if city.city_warehouse.quantity_of(inp_gid).to_fraction() < needed_buf:
                     inputs_ready = False
                     break
@@ -1171,18 +1187,18 @@ class CityExpansionEngine:
         ):
             return
 
-        open_poor_vac = sum(
-            max(0, ws.effective_max_workers - ws.active_workers)
-            for ws in city.workshops
-            if not ws.is_mothballed and ws.worker_class is ResidentClass.POOR
-        )
+        open_poor_vac = 0
+        employed_poor = 0
+        for ws in city.workshops:
+            if ws.worker_class is ResidentClass.POOR:
+                act = ws.active_workers
+                employed_poor += act
+                if not ws.is_mothballed:
+                    vac = ws.effective_max_workers - act
+                    if vac > 0:
+                        open_poor_vac += vac
         in_prog_poor_vac = cm.counted_in_progress_workshop_vacancies_by_class().get(
             ResidentClass.POOR, 0
-        )
-        employed_poor = sum(
-            ws.active_workers
-            for ws in city.workshops
-            if ws.worker_class is ResidentClass.POOR
         )
         unemployed_poor = max(
             0, city.populations.get(ResidentClass.POOR, 0) - employed_poor
@@ -1283,12 +1299,17 @@ class CityExpansionEngine:
         open_vac_by_class: dict[ResidentClass, int] = {
             cls: 0 for cls in EMPLOYABLE_CLASSES
         }
+        city_ws_by_good: dict[str, list[WorkshopState]] = {}
         for ws in city.workshops:
-            employed_by_class[ws.worker_class] += ws.active_workers
+            wcls = ws.worker_class
+            act = ws.active_workers
+            employed_by_class[wcls] += act
             if not ws.is_mothballed:
-                open_vac_by_class[ws.worker_class] += max(
-                    0, ws.effective_max_workers - ws.active_workers
-                )
+                vac = ws.effective_max_workers - act
+                if vac > 0:
+                    open_vac_by_class[wcls] += vac
+            if ws.is_city_owned:
+                city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
 
         unemployed_by_class: dict[ResidentClass, int] = {
             cls: max(0, city.populations.get(cls, 0) - employed_by_class[cls])
@@ -1310,11 +1331,7 @@ class CityExpansionEngine:
             if bp is None:
                 continue
 
-            city_ws_for_good = [
-                ws
-                for ws in city.workshops
-                if ws.is_city_owned and ws.output_good_id == gid
-            ]
+            city_ws_for_good = city_ws_by_good.get(gid, ())
 
             # 1. 先復滿再蓋新：既有該貨群組未達 100% 滿編檔位時，嚴禁同時蓋新廠
             if city_ws_for_good:

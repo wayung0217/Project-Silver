@@ -426,3 +426,43 @@ def test_monotonic_p1_poor_floor_across_20pct_throttled_and_0pct_city_workshops(
     assert player_20 == 3
     assert player_0 == 0
 
+
+def test_wave3_integer_allocate_largest_remainder_exact_tie_break() -> None:
+    """Wave 3 等價驗證：純整數 divmod 版 allocate_largest_remainder 在多組平手餘數與亂序輸入下必須與 Fraction 原版完全一致。"""
+    cases: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = (
+        (0, (("b_2", 3), ("b_1", 3))),
+        (1, (("ws_c", 2), ("ws_a", 2), ("ws_b", 2), ("ws_z", 0))),
+        (5, (("ws_3", 4), ("ws_1", 4), ("ws_2", 4), ("ws_0", 2))),
+        (7, (("b_d", 10), ("b_b", 5), ("b_a", 5), ("b_c", 0), ("b_e", 3))),
+        (13, (("w_9", 7), ("w_2", 7), ("w_5", 7), ("w_1", 11))),
+    )
+    for total, weights in cases:
+        sorted_w = sorted(weights, key=lambda item: item[0])
+        ref: dict[str, int] = {bid: 0 for bid, _ in sorted_w}
+        if total > 0:
+            positive = [(bid, w) for bid, w in sorted_w if w > 0]
+            w_sum = sum(w for _, w in positive)
+            rems: list[tuple[Fraction, str]] = []
+            alloc_sum = 0
+            for bid, w in positive:
+                exact = Fraction(total * w, w_sum)
+                base = exact.numerator // exact.denominator
+                ref[bid] = base
+                alloc_sum += base
+                rems.append((exact - base, bid))
+            rems.sort(key=lambda item: (-item[0], item[1]))
+            for idx in range(total - alloc_sum):
+                ref[rems[idx][1]] += 1
+        assert allocate_largest_remainder(total, weights) == ref
+
+    # 穩態人口流動中未更動在職人數之工坊直接保留原實例
+    ws_unchanged = WorkshopLaborState("ws_keep", ResidentClass.POOR, 10, 10, False)
+    rep = run_daily_population_flow(
+        populations={ResidentClass.POOR: 10},
+        satisfactions={ResidentClass.POOR: Fraction(60, 1)},
+        total_beds=20,
+        workshops=(ws_unchanged,),
+        config=_flow_cfg(),
+    )
+    assert rep.workshops[0] is ws_unchanged
+

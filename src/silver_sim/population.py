@@ -47,14 +47,13 @@ def allocate_largest_remainder(
             f"Cannot allocate total={total} exceeding sum of weights={weight_sum}"
         )
 
-    remainders: list[tuple[Fraction, str]] = []
+    remainders: list[tuple[int, str]] = []
     allocated_sum = 0
     for bid, w in positive:
-        exact = Fraction(total * w, weight_sum)
-        base = _floor_fraction(exact)
+        base, rem = divmod(total * w, weight_sum)
         result[bid] = base
         allocated_sum += base
-        remainders.append((exact - base, bid))
+        remainders.append((rem, bid))
 
     leftover = total - allocated_sum
     # 餘數由大到小；同餘數時按建築 ID 字典序升冪（確定性破平手）
@@ -161,7 +160,7 @@ def update_class_satisfactions(
     return updated
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkshopLaborState:
     """工坊勞力狀態（城市工坊與玩家工坊一視同仁；支援業主減產上限 effective_max_workers）。"""
 
@@ -359,51 +358,107 @@ def run_daily_population_flow(
         cls: satisfactions.get(cls, config.migration_threshold)
         for cls in RESIDENT_SUPPLY_PRIORITY
     }
-    sorted_ws = sorted(workshops, key=lambda w: w.workshop_id)
-    ws_workers: dict[str, int] = {w.workshop_id: w.active_workers for w in sorted_ws}
+    is_sorted = True
+    prev_wid = ""
+    for w in workshops:
+        wid = w.workshop_id
+        if wid < prev_wid:
+            is_sorted = False
+            break
+        prev_wid = wid
+    sorted_ws: tuple[WorkshopLaborState, ...] = (
+        workshops
+        if is_sorted
+        else tuple(sorted(workshops, key=lambda w: w.workshop_id))
+    )
+
+    ws_workers: dict[str, int] = {}
+    ws_target: dict[str, int] = {}
+    ws_by_class: dict[ResidentClass, list[WorkshopLaborState]] = {
+        cls: [] for cls in EMPLOYABLE_CLASSES
+    }
+    employed_by_class: dict[ResidentClass, int] = {
+        cls: 0 for cls in EMPLOYABLE_CLASSES
+    }
+    vacancies_by_class: dict[ResidentClass, int] = {
+        cls: 0 for cls in EMPLOYABLE_CLASSES
+    }
+    for w in sorted_ws:
+        wid = w.workshop_id
+        act = w.active_workers
+        tgt = w.target_max_workers
+        ws_workers[wid] = act
+        ws_target[wid] = tgt
+        wcls = w.worker_class
+        ws_by_class[wcls].append(w)
+        employed_by_class[wcls] += act
+        if tgt > act:
+            vacancies_by_class[wcls] += tgt - act
 
     def _employed(cls: ResidentClass) -> int:
-        return sum(
-            ws_workers[w.workshop_id]
-            for w in sorted_ws
-            if w.worker_class is cls
-        )
+        return employed_by_class[cls]
 
     def _unemployed(cls: ResidentClass) -> int:
-        return pops[cls] - _employed(cls)
-
-    def _vacancies_list(cls: ResidentClass) -> tuple[tuple[str, int], ...]:
-        return tuple(
-            (w.workshop_id, max(0, w.target_max_workers - ws_workers[w.workshop_id]))
-            for w in sorted_ws
-            if w.worker_class is cls
-        )
+        return pops[cls] - employed_by_class[cls]
 
     def _total_vacancies(cls: ResidentClass) -> int:
-        return sum(v for _, v in _vacancies_list(cls))
+        return vacancies_by_class[cls]
 
     def _remove_from_class_workers(cls: ResidentClass, count: int) -> None:
         """優先由失業者扣除，不足時按各工坊在職人數比例（最大餘數法，同分按建築 ID）抽調。"""
         if count <= 0:
             return
-        unemp = _unemployed(cls)
-        from_employed = max(0, count - unemp)
+        unemp = pops[cls] - employed_by_class[cls]
+        from_employed = count - unemp
         if from_employed > 0:
             active_weights = tuple(
-                (w.workshop_id, ws_workers[w.workshop_id])
-                for w in sorted_ws
-                if w.worker_class is cls
+                (w.workshop_id, act)
+                for w in ws_by_class[cls]
+                if (act := ws_workers[w.workshop_id]) > 0
             )
             taken = allocate_largest_remainder(from_employed, active_weights)
+            emp_delta = 0
+            vac_delta = 0
             for bid, dec in taken.items():
-                ws_workers[bid] -= dec
+                if dec > 0:
+                    old_act = ws_workers[bid]
+                    new_act = old_act - dec
+                    ws_workers[bid] = new_act
+                    emp_delta += dec
+                    tgt = ws_target[bid]
+                    old_vac = tgt - old_act
+                    if old_vac < 0:
+                        old_vac = 0
+                    new_vac = tgt - new_act
+                    if new_vac < 0:
+                        new_vac = 0
+                    vac_delta += new_vac - old_vac
+            employed_by_class[cls] -= emp_delta
+            vacancies_by_class[cls] += vac_delta
 
     def _assign_to_class_vacancies(cls: ResidentClass, count: int) -> None:
         if count <= 0:
             return
-        added = allocate_largest_remainder(count, _vacancies_list(cls))
+        vac_weights = tuple(
+            (w.workshop_id, vac)
+            for w in ws_by_class[cls]
+            if (vac := ws_target[w.workshop_id] - ws_workers[w.workshop_id]) > 0
+        )
+        added = allocate_largest_remainder(count, vac_weights)
+        emp_delta = 0
+        vac_delta = 0
         for bid, inc in added.items():
-            ws_workers[bid] += inc
+            if inc > 0:
+                old_act = ws_workers[bid]
+                new_act = old_act + inc
+                ws_workers[bid] = new_act
+                emp_delta += inc
+                tgt = ws_target[bid]
+                old_vac = tgt - old_act
+                new_vac = tgt - new_act
+                vac_delta += (new_vac if new_vac > 0 else 0) - old_vac
+        employed_by_class[cls] += emp_delta
+        vacancies_by_class[cls] += vac_delta
 
     # 驗證期初合法性（各階層在職人數不得超過該階層人口）
     for cls in EMPLOYABLE_CLASSES:
@@ -540,18 +595,21 @@ def run_daily_population_flow(
         pops[ResidentClass.ELITE] += demoted_r_to_e
 
     # 貧民保底（§6 暫定＋D1 鬼城防呆）：未達 25% 保底之一級城市工坊按 0.25 權重留守城鎮人口
-    effective_poor_slots = Fraction(0)
-    for w in sorted_ws:
-        if w.worker_class is not ResidentClass.POOR:
-            continue
-        if w.is_city_owned and config.mothballed_poor_floor_weight > 0:
-            floor_min = Fraction(w.max_workers, 1) * config.mothballed_poor_floor_weight
-            effective_poor_slots += max(Fraction(w.target_max_workers, 1), floor_min)
+    moth_weight = config.mothballed_poor_floor_weight
+    m_num = moth_weight.numerator
+    m_den = moth_weight.denominator
+    vac_ratio = config.poor_floor_vacancy_ratio
+    v_num = vac_ratio.numerator
+    v_den = vac_ratio.denominator
+    scaled_poor_slots = 0
+    for w in ws_by_class[ResidentClass.POOR]:
+        if w.is_city_owned and m_num > 0:
+            tgt_scaled = w.target_max_workers * m_den
+            floor_scaled = w.max_workers * m_num
+            scaled_poor_slots += tgt_scaled if tgt_scaled >= floor_scaled else floor_scaled
         elif not w.is_mothballed:
-            effective_poor_slots += Fraction(w.target_max_workers, 1)
-    poor_floor = _floor_fraction(
-        effective_poor_slots * config.poor_floor_vacancy_ratio
-    )
+            scaled_poor_slots += w.target_max_workers * m_den
+    poor_floor = (scaled_poor_slots * v_num) // (m_den * v_den)
 
     left_by_class: dict[ResidentClass, int] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
@@ -598,7 +656,9 @@ def run_daily_population_flow(
         )
 
     final_workshops = tuple(
-        WorkshopLaborState(
+        w
+        if ws_workers[w.workshop_id] == w.active_workers
+        else WorkshopLaborState(
             workshop_id=w.workshop_id,
             worker_class=w.worker_class,
             active_workers=ws_workers[w.workshop_id],

@@ -66,7 +66,7 @@ from silver_sim.warehouse import (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkshopState:
     """單一工坊之完整狀態（統合消耗量、生產、勞力與業主產能檔位／停工重啟週期資訊）。"""
 
@@ -283,7 +283,7 @@ class CitySimulationConfig:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HousingBuildingSpec:
     """單棟住宅建築規格（用於地段優先住滿制租金結算，economy_v9.md §2, §4.2）。"""
 
@@ -307,7 +307,7 @@ class HousingBuildingSpec:
         return replace(self, location_score=new_score)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PreStep9CitySnapshot:
     """單日結算完成步驟 1～8 後、進入步驟 9 週檢 D1 決策前的中繼快照。"""
 
@@ -318,7 +318,7 @@ class PreStep9CitySnapshot:
     completed_project_ids: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DailyStepReport:
     """單日結算完整回報。"""
 
@@ -336,35 +336,63 @@ def _build_housing_occupancies(
     *,
     populations: dict[ResidentClass, int],
     housing_buildings: tuple[HousingBuildingSpec, ...],
+    buildings_presorted: bool = False,
 ) -> tuple[HousingOccupancySpec, ...]:
     """依地段優先住滿制（地段分數由高至低、同分按建築 ID）由富→精→中→貧依序住滿並彙總各業主入住人數。"""
     if not housing_buildings:
         return ()
 
-    ordered_buildings = sorted(
-        housing_buildings,
-        key=lambda b: (-b.location_score, b.building_id),
+    ordered_buildings = (
+        housing_buildings
+        if buildings_presorted
+        else tuple(
+            sorted(
+                housing_buildings,
+                key=lambda b: (-b.location_score, b.building_id),
+            )
+        )
     )
-    free_beds: dict[str, int] = {b.building_id: b.beds for b in ordered_buildings}
-    owner_class_counts: dict[AccountId, dict[ResidentClass, int]] = {}
-    for b in ordered_buildings:
-        owner_class_counts.setdefault(b.owner_account, {})
+    n_buildings = len(ordered_buildings)
+    b_idx = 0
+    first_b = ordered_buildings[0]
+    avail = first_b.beds
+    cur_owner = first_b.owner_account
+    cur_owner_map: dict[ResidentClass, int] = {}
+    owner_class_counts: dict[AccountId, dict[ResidentClass, int]] = {
+        cur_owner: cur_owner_map
+    }
 
     for cls in RESIDENT_SUPPLY_PRIORITY:
+        if b_idx >= n_buildings:
+            break
         remaining = populations.get(cls, 0)
-        if remaining <= 0:
-            continue
-        for b in ordered_buildings:
-            if remaining <= 0:
+        while remaining > 0:
+            while avail == 0:
+                b_idx += 1
+                if b_idx >= n_buildings:
+                    break
+                b = ordered_buildings[b_idx]
+                avail = b.beds
+                owner = b.owner_account
+                if owner != cur_owner:
+                    cur_owner = owner
+                    existing_map = owner_class_counts.get(owner)
+                    if existing_map is None:
+                        cur_owner_map = {}
+                        owner_class_counts[owner] = cur_owner_map
+                    else:
+                        cur_owner_map = existing_map
+            if b_idx >= n_buildings:
                 break
-            avail = free_beds[b.building_id]
-            if avail <= 0:
-                continue
-            seated = min(remaining, avail)
-            free_beds[b.building_id] = avail - seated
+            seated = remaining if remaining < avail else avail
+            cur_owner_map[cls] = cur_owner_map.get(cls, 0) + seated
             remaining -= seated
-            cls_map = owner_class_counts[b.owner_account]
-            cls_map[cls] = cls_map.get(cls, 0) + seated
+            avail -= seated
+
+    for idx in range(b_idx + 1, n_buildings):
+        owner = ordered_buildings[idx].owner_account
+        if owner not in owner_class_counts:
+            owner_class_counts[owner] = {}
 
     return tuple(
         HousingOccupancySpec(
@@ -439,6 +467,13 @@ class SingleCitySimulation:
         self._populations: dict[ResidentClass, int] = {
             cls: initial_populations.get(cls, 0) for cls in RESIDENT_SUPPLY_PRIORITY
         }
+        self._cached_resident_class_demands: dict[ResidentClass, dict[str, Quantity]] | None = None
+        self._cached_resident_demands_pops: dict[ResidentClass, int] | None = None
+        self._consumption_and_ref_dirty: bool = True
+        self._cached_daily_consumption: DailyConsumptionSnapshot | None = None
+        self._cached_pricing_reference_rate: DailyConsumptionSnapshot | None = None
+        self._cached_consumption_populations: dict[ResidentClass, int] | None = None
+        self._cached_consumption_workshops_ref: tuple[WorkshopState, ...] | None = None
         # §6 冷啟動與空階層：無人口階層滿意度以遷入門檻起步
         self._satisfactions: dict[ResidentClass, Fraction] = {}
         for cls in RESIDENT_SUPPLY_PRIORITY:
@@ -477,10 +512,14 @@ class SingleCitySimulation:
         ) = None
         self._phase_timings: dict[str, float] | None = None
 
-        initial_consumption = self._compute_current_daily_consumption()
-        initial_pricing_ref = self._compute_current_pricing_reference_rate(
-            initial_consumption
+        initial_consumption, initial_pricing_ref = (
+            self._compute_current_consumption_and_pricing_ref()
         )
+        self._cached_daily_consumption = initial_consumption
+        self._cached_pricing_reference_rate = initial_pricing_ref
+        self._cached_consumption_populations = dict(self._populations)
+        self._cached_consumption_workshops_ref = self._workshops
+        self._consumption_and_ref_dirty = False
         self._market = CityMarket(
             city_id=city_id,
             city_account=city_account,
@@ -603,6 +642,7 @@ class SingleCitySimulation:
     def _invalidate_workshop_caches(self) -> None:
         self._cached_active_daily_production = None
         self._cached_active_workshop_counts = None
+        self._consumption_and_ref_dirty = True
 
     @property
     def active_daily_production_by_good(self) -> Mapping[str, Fraction]:
@@ -610,17 +650,18 @@ class SingleCitySimulation:
         cached = self._cached_active_daily_production
         if cached is not None:
             return cached
-        local_prod: dict[str, Fraction] = {}
+        active_num_sums: dict[tuple[str, Quantity, int], int] = {}
         for ws in self._workshops:
             if ws.is_mothballed or ws.active_workers <= 0 or ws.max_workers <= 0:
                 continue
-            ws_out = ws.full_output_qty.to_fraction() * Fraction(
-                ws.active_workers, ws.max_workers
-            )
+            if ws.full_output_qty.raw > 0:
+                key = (ws.output_good_id, ws.full_output_qty, ws.max_workers)
+                active_num_sums[key] = active_num_sums.get(key, 0) + ws.active_workers
+        local_prod: dict[str, Fraction] = {}
+        for (out_gid, out_qty, max_workers), active_sum in active_num_sums.items():
+            ws_out = out_qty.to_fraction() * Fraction(active_sum, max_workers)
             if ws_out > 0:
-                local_prod[ws.output_good_id] = (
-                    local_prod.get(ws.output_good_id, Fraction(0)) + ws_out
-                )
+                local_prod[out_gid] = local_prod.get(out_gid, Fraction(0)) + ws_out
         frozen: Mapping[str, Fraction] = MappingProxyType(local_prod)
         self._cached_active_daily_production = frozen
         return frozen
@@ -977,18 +1018,52 @@ class SingleCitySimulation:
         )
         return self._housing_buildings
 
-    def _compute_current_daily_consumption(self) -> DailyConsumptionSnapshot:
-        class_demands = compute_resident_class_demands(
+    def _get_resident_class_demands(self) -> dict[ResidentClass, dict[str, Quantity]]:
+        cached = self._cached_resident_class_demands
+        if cached is not None and self._cached_resident_demands_pops == self._populations:
+            return cached
+        demands = compute_resident_class_demands(
             populations=self._populations,
             per_capita_consumption=self._config.per_capita_consumption,
             qty_scale=self._config.qty_scale,
         )
+        self._cached_resident_class_demands = demands
+        self._cached_resident_demands_pops = dict(self._populations)
+        return demands
+
+    def _compute_current_consumption_and_pricing_ref(
+        self,
+    ) -> tuple[DailyConsumptionSnapshot, DailyConsumptionSnapshot]:
+        class_demands = self._get_resident_class_demands()
+        resident_totals = aggregate_resident_entitled_demands(
+            class_demands, qty_scale=self._config.qty_scale
+        )
+        daily_cons = compute_city_daily_consumption(
+            resident_entitled_demands=resident_totals,
+            workshops=self._workshops,
+            inactive_city_workshop_weight=self._config.inactive_city_workshop_weight,
+        )
+        pricing_ref = compute_city_pricing_reference_rate(
+            daily_consumption=daily_cons,
+            workshops=self._workshops,
+            local_production_reference_weight=self._config.local_production_reference_weight,
+            inactive_city_workshop_production_weight=(
+                self._config.inactive_city_workshop_production_weight
+            ),
+            active_city_workshop_min_reference_ratio=(
+                self._config.active_city_workshop_min_reference_ratio
+            ),
+        )
+        return daily_cons, pricing_ref
+
+    def _compute_current_daily_consumption(self) -> DailyConsumptionSnapshot:
+        class_demands = self._get_resident_class_demands()
         resident_totals = aggregate_resident_entitled_demands(
             class_demands, qty_scale=self._config.qty_scale
         )
         return compute_city_daily_consumption(
             resident_entitled_demands=resident_totals,
-            workshops=tuple(ws.to_demand_spec() for ws in self._workshops),
+            workshops=self._workshops,
             inactive_city_workshop_weight=self._config.inactive_city_workshop_weight,
         )
 
@@ -997,7 +1072,7 @@ class SingleCitySimulation:
     ) -> DailyConsumptionSnapshot:
         return compute_city_pricing_reference_rate(
             daily_consumption=daily_consumption,
-            workshops=tuple(ws.to_production_capacity_spec() for ws in self._workshops),
+            workshops=self._workshops,
             local_production_reference_weight=self._config.local_production_reference_weight,
             inactive_city_workshop_production_weight=(
                 self._config.inactive_city_workshop_production_weight
@@ -1034,6 +1109,7 @@ class SingleCitySimulation:
         housing_occ = _build_housing_occupancies(
             populations=self._populations,
             housing_buildings=self._housing_buildings,
+            buildings_presorted=True,
         )
         if timings is not None:
             now_t = time.perf_counter()
@@ -1068,6 +1144,7 @@ class SingleCitySimulation:
             if timings is not None
             else 0.0
         )
+        step2_class_demands = self._get_resident_class_demands()
         settlement_report = run_daily_settlement(
             round_index=round_idx,
             city_account=self._city_account,
@@ -1082,6 +1159,7 @@ class SingleCitySimulation:
             wages_by_class=self._config.wages_by_class,
             rents_by_class=self._config.rents_by_class,
             construction_pull_callback=pull_cb,
+            precomputed_class_demands=step2_class_demands,
         )
         if timings is not None:
             now_t = time.perf_counter()
@@ -1118,11 +1196,18 @@ class SingleCitySimulation:
         self._satisfactions = dict(pop_report.satisfactions)
         self._remainders = pop_report.remainders
         new_workers_map = {w.workshop_id: w.active_workers for w in pop_report.workshops}
-        self._workshops = tuple(
-            ws.with_active_workers(new_workers_map[ws.workshop_id])
-            for ws in self._workshops
-        )
-        self._invalidate_workshop_caches()
+        updated_workshops: list[WorkshopState] = []
+        workers_changed = False
+        for ws in self._workshops:
+            new_act = new_workers_map[ws.workshop_id]
+            if new_act != ws.active_workers:
+                updated_workshops.append(ws.with_active_workers(new_act))
+                workers_changed = True
+            else:
+                updated_workshops.append(ws)
+        if workers_changed:
+            self._workshops = tuple(updated_workshops)
+            self._invalidate_workshop_caches()
         if timings is not None:
             now_t = time.perf_counter()
             timings["day_city_pop_and_labor"] = timings.get(
@@ -1137,13 +1222,15 @@ class SingleCitySimulation:
                 round_index=round_idx
             )
             if completed_projects:
-                houses = list(self._housing_buildings)
-                workshops = list(self._workshops)
+                houses: list[HousingBuildingSpec] | None = None
+                workshops: list[WorkshopState] | None = None
                 for proj in completed_projects:
                     if (
                         proj.kind is ConstructionKind.HOUSING
                         and proj.housing_spec is not None
                     ):
+                        if houses is None:
+                            houses = list(self._housing_buildings)
                         h_spec = proj.housing_spec
                         houses.append(
                             HousingBuildingSpec(
@@ -1157,6 +1244,8 @@ class SingleCitySimulation:
                         proj.kind is ConstructionKind.WORKSHOP
                         and proj.workshop_spec is not None
                     ):
+                        if workshops is None:
+                            workshops = list(self._workshops)
                         w_spec = proj.workshop_spec
                         owner_ratio = self.owner_good_capacity_ratio(
                             proj.owner_account, w_spec.output_good_id
@@ -1178,18 +1267,34 @@ class SingleCitySimulation:
                                 recipe_id=w_spec.recipe_id,
                             )
                         )
-                self._housing_buildings = tuple(
-                    sorted(houses, key=lambda b: (-b.location_score, b.building_id))
-                )
-                self._total_beds = sum(b.beds for b in self._housing_buildings)
-                self._workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
-                self._invalidate_workshop_caches()
+                if houses is not None:
+                    self._housing_buildings = tuple(
+                        sorted(houses, key=lambda b: (-b.location_score, b.building_id))
+                    )
+                    self._total_beds = sum(b.beds for b in self._housing_buildings)
+                if workshops is not None:
+                    self._workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
+                    self._invalidate_workshop_caches()
 
         # 暫行刷新步驟 8 後之消耗與價格分母參考規模，確保步驟 9 週檢使用最新人員與市場價格
-        provisional_consumption = self._compute_current_daily_consumption()
-        provisional_ref = self._compute_current_pricing_reference_rate(
-            provisional_consumption
-        )
+        if (
+            not self._consumption_and_ref_dirty
+            and self._cached_daily_consumption is not None
+            and self._cached_pricing_reference_rate is not None
+            and self._cached_consumption_workshops_ref is self._workshops
+            and self._cached_consumption_populations == self._populations
+        ):
+            provisional_consumption = self._cached_daily_consumption
+            provisional_ref = self._cached_pricing_reference_rate
+        else:
+            provisional_consumption, provisional_ref = (
+                self._compute_current_consumption_and_pricing_ref()
+            )
+            self._cached_daily_consumption = provisional_consumption
+            self._cached_pricing_reference_rate = provisional_ref
+            self._cached_consumption_populations = dict(self._populations)
+            self._cached_consumption_workshops_ref = self._workshops
+            self._consumption_and_ref_dirty = False
         self._market.update_daily_consumption(
             provisional_consumption, pricing_reference_rate=provisional_ref
         )
@@ -1215,10 +1320,24 @@ class SingleCitySimulation:
         t_stage = time.perf_counter() if timings is not None else 0.0
 
         round_idx = pre_step9.round_index
-        new_consumption = self._compute_current_daily_consumption()
-        new_pricing_ref = self._compute_current_pricing_reference_rate(
-            new_consumption
-        )
+        if (
+            not self._consumption_and_ref_dirty
+            and self._cached_daily_consumption is not None
+            and self._cached_pricing_reference_rate is not None
+            and self._cached_consumption_workshops_ref is self._workshops
+            and self._cached_consumption_populations == self._populations
+        ):
+            new_consumption = self._cached_daily_consumption
+            new_pricing_ref = self._cached_pricing_reference_rate
+        else:
+            new_consumption, new_pricing_ref = (
+                self._compute_current_consumption_and_pricing_ref()
+            )
+            self._cached_daily_consumption = new_consumption
+            self._cached_pricing_reference_rate = new_pricing_ref
+            self._cached_consumption_populations = dict(self._populations)
+            self._cached_consumption_workshops_ref = self._workshops
+            self._consumption_and_ref_dirty = False
         self._market.update_daily_consumption(
             new_consumption, pricing_reference_rate=new_pricing_ref
         )

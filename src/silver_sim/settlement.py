@@ -67,6 +67,7 @@ def compute_resident_class_demands(
 
     本函式為單一事實來源：滿意度判定與每日消耗量計算必須共用此結果。
     """
+    zero_qty = Quantity.zero(qty_scale)
     result: dict[ResidentClass, dict[str, Quantity]] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
         pop = populations.get(cls, 0)
@@ -80,8 +81,13 @@ def compute_resident_class_demands(
                 raise ValueError(
                     f"per_capita_consumption for ({cls.value}, {good_id!r}) cannot be negative"
                 )
-            exact = Fraction(pop, 1) * per_capita
-            cls_demands[good_id] = Quantity.from_fraction_ceil(exact, qty_scale)
+            pn = per_capita.numerator
+            if pop == 0 or pn == 0:
+                cls_demands[good_id] = zero_qty
+            else:
+                pd = per_capita.denominator
+                raw = (pop * pn * qty_scale + pd - 1) // pd
+                cls_demands[good_id] = Quantity._from_trusted_raw(raw, qty_scale)
         result[cls] = cls_demands
     return result
 
@@ -92,16 +98,22 @@ def aggregate_resident_entitled_demands(
     qty_scale: int,
 ) -> dict[str, Quantity]:
     """將各階層已向上捨入的居民應得需求彙總為各商品總需求（供每日消耗量計算共用）。"""
-    totals: dict[str, Quantity] = {}
+    totals_raw: dict[str, int] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
         goods_map = class_demands.get(cls, {})
-        for good_id in sorted(goods_map.keys()):
-            prev = totals.get(good_id, Quantity.zero(qty_scale))
-            totals[good_id] = prev + goods_map[good_id]
-    return {gid: totals[gid] for gid in sorted(totals.keys())}
+        for good_id, qty in goods_map.items():
+            if qty.scale != qty_scale:
+                raise ValueError(f"Quantity scale mismatch: {qty.scale} != {qty_scale}")
+            totals_raw[good_id] = totals_raw.get(good_id, 0) + qty.raw
+    if totals_raw and qty_scale <= 0:
+        raise ValueError(f"qty_scale must be positive, got {qty_scale}")
+    return {
+        gid: Quantity._from_trusted_raw(totals_raw[gid], qty_scale)
+        for gid in sorted(totals_raw.keys())
+    }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkshopSettlementSpec:
     """結算開始時鎖定的單一工坊快照。"""
 
@@ -138,7 +150,7 @@ class WorkshopSettlementSpec:
             object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HousingOccupancySpec:
     """結算開始時鎖定的單一住宅業主入住人口快照（供租金結算使用）。"""
 
@@ -153,7 +165,7 @@ class HousingOccupancySpec:
                 raise ValueError(f"Resident count for {cls.value} cannot be negative")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ResidentConsumptionRecord:
     """單一階層對單一商品的結算供應與滿意度滿足判定紀錄。"""
 
@@ -166,7 +178,7 @@ class ResidentConsumptionRecord:
     accounting_cogs_raw: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkshopProductionRecord:
     """單一工坊的結算生產與成本紀錄。"""
 
@@ -187,7 +199,7 @@ class WorkshopProductionRecord:
             object.__setattr__(self, "recipe_id", self.output_good_id)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class InventoryConservationRecord:
     """單一倉庫單一貨物的貨物守恆驗算紀錄。"""
 
@@ -201,7 +213,24 @@ class InventoryConservationRecord:
     end_stock: Quantity
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
+class WorkshopGroupSettlementSummary:
+    """單日單一（業主, 配方, 產出物）工坊群組彙總小計（供會計與 D1 擴建引擎 O(|群組|) 直通讀取）。"""
+
+    owner_account: AccountId
+    recipe_id: str
+    output_good_id: str
+    workshop_days: int
+    producing_days: int
+    output_qty_raw: int
+    material_cost_raw: int
+    wages_paid_raw: int
+    locked_worker_days: int
+    max_worker_days: int
+    inputs_consumed_raw: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SettlementReport:
     """每日貨物與金錢結算完整回報。"""
 
@@ -213,6 +242,7 @@ class SettlementReport:
     inventory_conservation: tuple[InventoryConservationRecord, ...]
     total_resident_payment_raw: int = 0
     total_resident_accounting_cogs_raw: int = 0
+    workshop_group_summaries: tuple[WorkshopGroupSettlementSummary, ...] = ()
 
 
 def run_daily_settlement(
@@ -236,6 +266,7 @@ def run_daily_settlement(
         ]
         | None
     ) = None,
+    precomputed_class_demands: dict[ResidentClass, dict[str, Quantity]] | None = None,
 ) -> SettlementReport:
     """執行嚴格依照 economy_v9.md §3.2 與 §4 順序的單輪每日結算，並自動驗算金錢與貨物雙重守恆。
 
@@ -260,33 +291,40 @@ def run_daily_settlement(
     money_scale = ledger.money_scale
     zero_qty = Quantity.zero(qty_scale)
     zero_money = Money.zero(money_scale)
+    zero_frac = Fraction(0)
+    one_frac = Fraction(1, 1)
 
     # === 0. 結算開始快照 ===
     sorted_wh_ids = tuple(sorted(warehouses.keys()))
     start_stocks: dict[WarehouseId, dict[str, Quantity]] = {}
-    resident_used: dict[WarehouseId, dict[str, Quantity]] = {}
-    workshop_inputs: dict[WarehouseId, dict[str, Quantity]] = {}
-    construction_used: dict[WarehouseId, dict[str, Quantity]] = {}
-    new_outputs: dict[WarehouseId, dict[str, Quantity]] = {}
+    resident_used_raw: dict[WarehouseId, dict[str, int]] = {}
+    workshop_inputs_raw: dict[WarehouseId, dict[str, int]] = {}
+    construction_used_raw: dict[WarehouseId, dict[str, int]] = {}
+    new_outputs_raw: dict[WarehouseId, dict[str, int]] = {}
 
     for wid in sorted_wh_ids:
         wh = warehouses[wid]
         start_stocks[wid] = {
             gid: wh.quantity_of(gid) for gid in wh.list_goods()
         }
-        resident_used[wid] = {}
-        workshop_inputs[wid] = {}
-        construction_used[wid] = {}
-        new_outputs[wid] = {}
+        resident_used_raw[wid] = {}
+        workshop_inputs_raw[wid] = {}
+        construction_used_raw[wid] = {}
+        new_outputs_raw[wid] = {}
 
     # === 1. 居民用貨與付款（富 → 精 → 中 → 貧） ===
-    class_demands = compute_resident_class_demands(
-        populations=locked_populations,
-        per_capita_consumption=per_capita_consumption,
-        qty_scale=qty_scale,
+    class_demands = (
+        precomputed_class_demands
+        if precomputed_class_demands is not None
+        else compute_resident_class_demands(
+            populations=locked_populations,
+            per_capita_consumption=per_capita_consumption,
+            qty_scale=qty_scale,
+        )
     )
     resident_records: list[ResidentConsumptionRecord] = []
     city_wid = city_warehouse.warehouse_id
+    city_res_used_raw = resident_used_raw[city_wid]
     total_resident_payment_raw = 0
     total_resident_accounting_cogs_raw = 0
 
@@ -297,8 +335,8 @@ def run_daily_settlement(
             if demanded.raw == 0:
                 continue
             available = city_warehouse.quantity_of(good_id)
-            supplied = demanded if available >= demanded else available
-            satisfied = supplied == demanded
+            supplied = demanded if available.raw >= demanded.raw else available
+            satisfied = supplied.raw == demanded.raw
 
             payment = zero_money
             if supplied.raw > 0:
@@ -309,8 +347,9 @@ def run_daily_settlement(
                 _, res_acct_cogs_raw = city_warehouse.withdraw_with_accounting(
                     good_id, supplied
                 )
-                prev_used = resident_used[city_wid].get(good_id, zero_qty)
-                resident_used[city_wid][good_id] = prev_used + supplied
+                city_res_used_raw[good_id] = (
+                    city_res_used_raw.get(good_id, 0) + supplied.raw
+                )
 
                 # §4.3 & §5.4：城市收款向上捨入，採用結算開始鎖定市價
                 payment = Money.from_fraction(
@@ -348,7 +387,19 @@ def run_daily_settlement(
             )
 
     # === 2. 工坊用料與生產（新產出暫存於 buffer，結算末才入庫） ===
-    sorted_workshops = tuple(sorted(workshops, key=lambda w: w.workshop_id))
+    is_ws_sorted = True
+    prev_ws_id = ""
+    for ws in workshops:
+        if ws.workshop_id < prev_ws_id:
+            is_ws_sorted = False
+            break
+        prev_ws_id = ws.workshop_id
+    sorted_workshops = (
+        workshops
+        if is_ws_sorted
+        else tuple(sorted(workshops, key=lambda w: w.workshop_id))
+    )
+
     active_by_wh: dict[WarehouseId, list[WorkshopSettlementSpec]] = {}
     for ws in sorted_workshops:
         if ws.warehouse_id not in warehouses:
@@ -371,109 +422,211 @@ def run_daily_settlement(
     for wid in sorted(active_by_wh.keys()):
         wh = warehouses[wid]
         ws_list = active_by_wh[wid]
+        wh_in_raw = workshop_inputs_raw[wid]
 
-        # 2a. 計算該倉庫每間運作工坊的在職比例、最大產出與各原料需求
-        ws_max_output: dict[str, Fraction] = {}
-        ws_input_demands: dict[str, dict[str, Fraction]] = {}
-        total_demand_by_good: dict[str, Fraction] = {}
+        # 2a. 按 (locked_workers, max_workers, full_output_raw, normalized_inputs) 群組共算產能與原料需求
+        ws_sigs: list[tuple[int, int, int, tuple[tuple[str, int], ...]]] = []
+        unique_sigs: list[tuple[int, int, int, tuple[tuple[str, int], ...]]] = []
+        group_counts: dict[tuple[int, int, int, tuple[tuple[str, int], ...]], int] = {}
 
         for ws in ws_list:
-            util = Fraction(ws.locked_workers, ws.max_workers)
-            ws_max_output[ws.workshop_id] = ws.full_output_qty.to_fraction() * util
-            demands_map: dict[str, Fraction] = {}
-            for good_id, full_qty in sorted(ws.full_input_demands, key=lambda x: x[0]):
-                if full_qty.raw == 0:
-                    continue
-                d_frac = full_qty.to_fraction() * util
-                demands_map[good_id] = d_frac
-                total_demand_by_good[good_id] = (
-                    total_demand_by_good.get(good_id, Fraction(0)) + d_frac
+            demands = ws.full_input_demands
+            n_dem = len(demands)
+            if n_dem == 0:
+                in_key: tuple[tuple[str, int], ...] = ()
+            elif n_dem == 1:
+                g0, q0 = demands[0]
+                in_key = ((g0, q0.raw),) if q0.raw > 0 else ()
+            else:
+                in_key = tuple(
+                    (g, q.raw)
+                    for g, q in sorted(demands, key=lambda x: x[0])
+                    if q.raw > 0
                 )
-            ws_input_demands[ws.workshop_id] = demands_map
+            sig = (ws.locked_workers, ws.max_workers, ws.full_output_qty.raw, in_key)
+            ws_sigs.append(sig)
+            prev_cnt = group_counts.get(sig, 0)
+            if prev_cnt == 0:
+                unique_sigs.append(sig)
+            group_counts[sig] = prev_cnt + 1
+
+        sig_max_out: dict[
+            tuple[int, int, int, tuple[tuple[str, int], ...]], Fraction
+        ] = {}
+        sig_demands: dict[
+            tuple[int, int, int, tuple[tuple[str, int], ...]], dict[str, Fraction]
+        ] = {}
+        total_demand_by_good: dict[str, Fraction] = {}
+
+        for sig in unique_sigs:
+            locked_w, max_w, full_out_raw, in_key = sig
+            cnt = group_counts[sig]
+            util = Fraction(locked_w, max_w)
+            sig_max_out[sig] = Fraction(full_out_raw, qty_scale) * util
+            demands_map: dict[str, Fraction] = {}
+            for gid, full_in_raw in in_key:
+                d_frac = Fraction(full_in_raw, qty_scale) * util
+                demands_map[gid] = d_frac
+                total_demand_by_good[gid] = (
+                    total_demand_by_good.get(gid, zero_frac) + d_frac * cnt
+                )
+            sig_demands[sig] = demands_map
 
         # 2b. 同一倉庫內對每種短缺原料按需求比例分配（向下取整到最小單位；餘料留庫不重分）
-        # allocated_frac[ws_id][good_id] 用於計算瓶頸產能比例
-        # allocated_cap[ws_id][good_id] 為該工坊實際最多可扣領之 Quantity 上限
-        allocated_frac: dict[str, dict[str, Fraction]] = {
-            ws.workshop_id: {} for ws in ws_list
-        }
-        allocated_cap: dict[str, dict[str, Quantity]] = {
-            ws.workshop_id: {} for ws in ws_list
-        }
+        sig_alloc_frac: dict[
+            tuple[int, int, int, tuple[tuple[str, int], ...]], dict[str, Fraction]
+        ] = {sig: {} for sig in unique_sigs}
+        sig_alloc_cap_raw: dict[
+            tuple[int, int, int, tuple[tuple[str, int], ...]], dict[str, int]
+        ] = {sig: {} for sig in unique_sigs}
 
-        for good_id in sorted(total_demand_by_good.keys()):
-            total_d = total_demand_by_good[good_id]
-            avail_qty = wh.quantity_of(good_id)
+        for gid in sorted(total_demand_by_good.keys()):
+            total_d = total_demand_by_good[gid]
+            avail_qty = wh.quantity_of(gid)
+            avail_raw = avail_qty.raw
             avail_frac = avail_qty.to_fraction()
 
             if avail_frac >= total_d:
-                # 原料充裕：各工坊獲得其足額需求，不因分配產生人為短缺
-                for ws in ws_list:
-                    d_i = ws_input_demands[ws.workshop_id].get(good_id)
+                for sig in unique_sigs:
+                    d_i = sig_demands[sig].get(gid)
                     if d_i is not None:
-                        allocated_frac[ws.workshop_id][good_id] = d_i
-                        allocated_cap[ws.workshop_id][good_id] = avail_qty
+                        sig_alloc_frac[sig][gid] = d_i
+                        sig_alloc_cap_raw[sig][gid] = avail_raw
             else:
-                # 原料短缺：按需求比例分配並向下取整至最小貨物單位，餘料留庫不重分
-                for ws in ws_list:
-                    d_i = ws_input_demands[ws.workshop_id].get(good_id)
+                for sig in unique_sigs:
+                    d_i = sig_demands[sig].get(gid)
                     if d_i is not None:
                         share_frac = avail_frac * (d_i / total_d)
                         share_qty = Quantity.from_fraction_floor(share_frac, qty_scale)
-                        allocated_frac[ws.workshop_id][good_id] = share_qty.to_fraction()
-                        allocated_cap[ws.workshop_id][good_id] = share_qty
+                        sig_alloc_frac[sig][gid] = share_qty.to_fraction()
+                        sig_alloc_cap_raw[sig][gid] = share_qty.raw
 
-        # 2c. 嚴格生產次序：先按最短缺原料算產能比例 -> 產量向下取整 -> 按取整後產量算實際用料並扣除
-        for ws in ws_list:
-            demands_map = ws_input_demands[ws.workshop_id]
-            ratio = Fraction(1, 1)
-            for good_id in sorted(demands_map.keys()):
-                d_i = demands_map[good_id]
+        # 2c-1. 每組簽章共算瓶頸產能比例、取整產出與目標原料扣領量
+        sig_plan: dict[
+            tuple[int, int, int, tuple[tuple[str, int], ...]],
+            tuple[
+                Quantity,
+                tuple[tuple[str, int], ...],
+                tuple[tuple[str, Quantity], ...],
+            ],
+        ] = {}
+        for sig in unique_sigs:
+            _, _, full_out_raw, in_key = sig
+            demands_map = sig_demands[sig]
+            alloc_map = sig_alloc_frac[sig]
+            ratio = one_frac
+            for gid, d_i in demands_map.items():
                 if d_i > 0:
-                    alloc_i = allocated_frac[ws.workshop_id][good_id]
-                    cand = alloc_i / d_i
+                    cand = alloc_map[gid] / d_i
                     if cand < ratio:
                         ratio = cand
 
             actual_output = Quantity.from_fraction_floor(
-                ws_max_output[ws.workshop_id] * ratio, qty_scale
+                sig_max_out[sig] * ratio, qty_scale
             )
-
-            consumed_pairs: list[tuple[str, Quantity]] = []
-            mat_cost = zero_money
-            acct_mat_cost_raw = 0
-
-            if actual_output.raw > 0:
-                output_scale_ratio = (
-                    actual_output.to_fraction() / ws.full_output_qty.to_fraction()
-                )
-                for good_id, full_in_qty in sorted(
-                    ws.full_input_demands, key=lambda x: x[0]
-                ):
-                    if full_in_qty.raw == 0:
-                        continue
-                    exact_in = full_in_qty.to_fraction() * output_scale_ratio
-                    needed_qty = Quantity.from_fraction_ceil(exact_in, qty_scale)
-                    cap_qty = allocated_cap[ws.workshop_id][good_id]
-                    avail_now = wh.quantity_of(good_id)
-                    actual_in = min(needed_qty, cap_qty, avail_now)
-                    if actual_in.raw > 0:
-                        cost_m, acct_in_raw = wh.withdraw_with_accounting(
-                            good_id, actual_in
+            if actual_output.raw > 0 and in_key:
+                cap_map = sig_alloc_cap_raw[sig]
+                want_list: list[tuple[str, int]] = []
+                default_qty_list: list[tuple[str, Quantity]] = []
+                act_raw = actual_output.raw
+                for gid, full_in_raw in in_key:
+                    needed_raw = (full_in_raw * act_raw + full_out_raw - 1) // full_out_raw
+                    cap_raw = cap_map[gid]
+                    want_raw = needed_raw if needed_raw <= cap_raw else cap_raw
+                    if want_raw > 0:
+                        want_list.append((gid, want_raw))
+                        default_qty_list.append(
+                            (gid, Quantity._from_trusted_raw(want_raw, qty_scale))  # noqa: SLF001
                         )
-                        mat_cost = mat_cost + cost_m
-                        acct_mat_cost_raw += acct_in_raw
-                        prev_in = workshop_inputs[wid].get(good_id, zero_qty)
-                        workshop_inputs[wid][good_id] = prev_in + actual_in
-                        consumed_pairs.append((good_id, actual_in))
+                sig_plan[sig] = (
+                    actual_output,
+                    tuple(want_list),
+                    tuple(default_qty_list),
+                )
+            else:
+                sig_plan[sig] = (actual_output, (), ())
 
+        # 2c-2. 嚴防 1 分錢漂移：緊湊純整數迴圈嚴格依 workshop_id 順序逐座扣帳後一次寫回倉庫
+        live_slots: dict[str, list[int]] = {}
+        for ws, sig in zip(ws_list, ws_sigs):
+            actual_output, want_inputs, default_consumed = sig_plan[sig]
+            if actual_output.raw == 0 or not want_inputs:
+                production_buffer[ws.workshop_id] = (
+                    ws,
+                    actual_output,
+                    (),
+                    zero_money,
+                    0,
+                )
+                continue
+
+            mat_cost_raw = 0
+            acct_mat_cost_raw = 0
+            all_unclipped = True
+            consumed_raw_list: list[tuple[str, int]] = []
+
+            for gid, want_raw in want_inputs:
+                st = live_slots.get(gid)
+                if st is None:
+                    sq0, sc0, sa0 = wh.export_slot_raw_state(gid)
+                    st = [sq0, sc0, sa0, 0]
+                    live_slots[gid] = st
+                cur_qty = st[0]
+                if cur_qty <= 0:
+                    all_unclipped = False
+                    continue
+                if want_raw <= cur_qty:
+                    actual_in_raw = want_raw
+                else:
+                    actual_in_raw = cur_qty
+                    all_unclipped = False
+                st[3] = 1
+                if cur_qty == actual_in_raw:
+                    w_cost_raw = st[1]
+                    w_acct_raw = st[2]
+                    st[0] = 0
+                    st[1] = 0
+                    st[2] = 0
+                else:
+                    w_cost_raw = (st[1] * actual_in_raw) // cur_qty
+                    w_acct_raw = (st[2] * actual_in_raw) // cur_qty
+                    st[0] = cur_qty - actual_in_raw
+                    st[1] -= w_cost_raw
+                    st[2] -= w_acct_raw
+                mat_cost_raw += w_cost_raw
+                acct_mat_cost_raw += w_acct_raw
+                wh_in_raw[gid] = wh_in_raw.get(gid, 0) + actual_in_raw
+                consumed_raw_list.append((gid, actual_in_raw))
+
+            consumed_tuple = (
+                default_consumed
+                if all_unclipped
+                else tuple(
+                    (g, Quantity._from_trusted_raw(r, qty_scale))  # noqa: SLF001
+                    for g, r in consumed_raw_list
+                )
+            )
+            mat_cost_m = (
+                zero_money
+                if mat_cost_raw == 0
+                else Money._from_trusted_raw(mat_cost_raw, money_scale)  # noqa: SLF001
+            )
             production_buffer[ws.workshop_id] = (
                 ws,
                 actual_output,
-                tuple(consumed_pairs),
-                mat_cost,
+                consumed_tuple,
+                mat_cost_m,
                 acct_mat_cost_raw,
             )
+
+        for gid, st in live_slots.items():
+            if st[3]:
+                wh.commit_slot_raw_state(
+                    gid,
+                    qty_raw=st[0],
+                    total_cost_raw=st[1],
+                    accounting_cost_raw=st[2],
+                )
 
     # === 3. 既有在建工地當日自倉補料（僅領取超過安全底倉之多餘現貨；新產出尚未入庫故不供本輪領取） ===
     if construction_pull_callback is not None:
@@ -483,6 +636,7 @@ def run_daily_settlement(
                 raise KeyError(
                     f"construction_pull_callback returned unknown warehouse {wid}"
                 )
+            c_raw_map = construction_used_raw[wid]
             for gid, qty in goods_pulled.items():
                 if qty.scale != qty_scale:
                     raise ValueError(
@@ -493,22 +647,26 @@ def run_daily_settlement(
                         f"Construction pull qty cannot be negative for ({wid}, {gid!r})"
                     )
                 if qty.raw > 0:
-                    prev_c = construction_used[wid].get(gid, zero_qty)
-                    construction_used[wid][gid] = prev_c + qty
+                    c_raw_map[gid] = c_raw_map.get(gid, 0) + qty.raw
 
     # === 4. 工資與租金結算 ===
+    wage_cache: dict[tuple[ResidentClass, int], Money] = {}
     wages_paid_by_ws: dict[str, Money] = {}
     for ws in sorted_workshops:
         if ws.is_mothballed or ws.locked_workers == 0:
             wages_paid_by_ws[ws.workshop_id] = zero_money
             continue
-        if ws.worker_class not in wages_by_class:
-            raise KeyError(f"Missing wage rate for class {ws.worker_class.value}")
-        wage_frac = Fraction(ws.locked_workers, 1) * wages_by_class[ws.worker_class]
-        # 城市／玩家採同套規則：付款向下捨入至最小貨幣單位
-        wage_money = Money.from_fraction(
-            wage_frac, money_scale, rounding=MoneyRounding.CITY_PAYS
-        )
+        w_key = (ws.worker_class, ws.locked_workers)
+        wage_money = wage_cache.get(w_key)
+        if wage_money is None:
+            if ws.worker_class not in wages_by_class:
+                raise KeyError(f"Missing wage rate for class {ws.worker_class.value}")
+            wage_frac = Fraction(ws.locked_workers, 1) * wages_by_class[ws.worker_class]
+            # 城市／玩家採同套規則：付款向下捨入至最小貨幣單位
+            wage_money = Money.from_fraction(
+                wage_frac, money_scale, rounding=MoneyRounding.CITY_PAYS
+            )
+            wage_cache[w_key] = wage_money
         wages_paid_by_ws[ws.workshop_id] = wage_money
         if wage_money.raw > 0:
             ledger.transfer(
@@ -525,7 +683,7 @@ def run_daily_settlement(
 
     rent_payments: list[tuple[AccountId, Money]] = []
     for occ in sorted(housing_occupancies, key=lambda h: h.owner_account):
-        total_rent_frac = Fraction(0)
+        total_rent_frac = zero_frac
         for cls, count in occ.residents_by_class:
             if count == 0:
                 continue
@@ -549,65 +707,130 @@ def run_daily_settlement(
             )
         rent_payments.append((occ.owner_account, rent_money))
 
-    # === 5. 結算末新產出入庫 ===
+    # === 5. 結算末新產出合併入庫 ＋ 同步彙總工坊群組小計 ===
     workshop_records: list[WorkshopProductionRecord] = []
+    # (wid, output_good_id) -> [total_out_raw, total_trad_cost_raw, total_acct_mat_raw]
+    batched_deposits: dict[tuple[WarehouseId, str], list[int]] = {}
+    # (owner_account, recipe_id, output_good_id) -> [ws_days, prod_days, out_raw, mat_raw, wage_raw, locked_days, max_days, inputs_raw_dict]
+    group_accum: dict[
+        tuple[AccountId, str, str],
+        tuple[int, int, int, int, int, int, int, dict[str, int]],
+    ] = {}
+
     for ws in sorted_workshops:
         wages_paid = wages_paid_by_ws[ws.workshop_id]
+        w_paid_raw = wages_paid.raw
         resolved_recipe_id = ws.recipe_id or ws.output_good_id
-        if ws.workshop_id in production_buffer:
+        buf_entry = production_buffer.get(ws.workshop_id)
+        if buf_entry is not None:
             (
                 _,
                 actual_output,
                 consumed_tuple,
                 mat_cost,
                 acct_mat_cost_raw,
-            ) = production_buffer[ws.workshop_id]
-            wh = warehouses[ws.warehouse_id]
-            wh.deposit_production(
-                ws.output_good_id,
-                actual_output,
+            ) = buf_entry
+            act_raw = actual_output.raw
+            m_cost_raw = mat_cost.raw
+            locked_w = 0 if ws.is_mothballed else ws.locked_workers
+            if act_raw > 0:
+                dep_key = (ws.warehouse_id, ws.output_good_id)
+                dep_acc = batched_deposits.get(dep_key)
+                trad_raw = m_cost_raw + w_paid_raw
+                if dep_acc is None:
+                    batched_deposits[dep_key] = [act_raw, trad_raw, acct_mat_cost_raw]
+                else:
+                    dep_acc[0] += act_raw
+                    dep_acc[1] += trad_raw
+                    dep_acc[2] += acct_mat_cost_raw
+                out_map = new_outputs_raw[ws.warehouse_id]
+                out_map[ws.output_good_id] = out_map.get(ws.output_good_id, 0) + act_raw
+        else:
+            actual_output = zero_qty
+            consumed_tuple = ()
+            mat_cost = zero_money
+            act_raw = 0
+            m_cost_raw = 0
+            locked_w = 0 if ws.is_mothballed else ws.locked_workers
+
+        workshop_records.append(
+            WorkshopProductionRecord(
+                workshop_id=ws.workshop_id,
+                output_good_id=ws.output_good_id,
+                output_quantity=actual_output,
+                inputs_consumed=consumed_tuple,
                 material_cost=mat_cost,
                 wages_paid=wages_paid,
-                accounting_material_cost_raw=acct_mat_cost_raw,
+                locked_workers=locked_w,
+                recipe_id=resolved_recipe_id,
+                owner_account=ws.owner_account,
+                max_workers=ws.max_workers,
+                is_mothballed=ws.is_mothballed,
             )
-            if actual_output.raw > 0:
-                prev_out = new_outputs[ws.warehouse_id].get(
-                    ws.output_good_id, zero_qty
-                )
-                new_outputs[ws.warehouse_id][ws.output_good_id] = (
-                    prev_out + actual_output
-                )
-            workshop_records.append(
-                WorkshopProductionRecord(
-                    workshop_id=ws.workshop_id,
-                    output_good_id=ws.output_good_id,
-                    output_quantity=actual_output,
-                    inputs_consumed=consumed_tuple,
-                    material_cost=mat_cost,
-                    wages_paid=wages_paid,
-                    locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
-                    recipe_id=resolved_recipe_id,
-                    owner_account=ws.owner_account,
-                    max_workers=ws.max_workers,
-                    is_mothballed=ws.is_mothballed,
-                )
+        )
+
+        g_key = (ws.owner_account, resolved_recipe_id, ws.output_good_id)
+        prev_grp = group_accum.get(g_key)
+        prod_inc = 1 if act_raw > 0 else 0
+        if prev_grp is None:
+            inp_raw_map: dict[str, int] = {}
+            for inp_gid, inp_qty in consumed_tuple:
+                if inp_qty.raw > 0:
+                    inp_raw_map[inp_gid] = inp_raw_map.get(inp_gid, 0) + inp_qty.raw
+            group_accum[g_key] = (
+                1,
+                prod_inc,
+                act_raw,
+                m_cost_raw,
+                w_paid_raw,
+                locked_w,
+                ws.max_workers,
+                inp_raw_map,
             )
         else:
-            workshop_records.append(
-                WorkshopProductionRecord(
-                    workshop_id=ws.workshop_id,
-                    output_good_id=ws.output_good_id,
-                    output_quantity=zero_qty,
-                    inputs_consumed=(),
-                    material_cost=zero_money,
-                    wages_paid=wages_paid,
-                    locked_workers=(0 if ws.is_mothballed else ws.locked_workers),
-                    recipe_id=resolved_recipe_id,
-                    owner_account=ws.owner_account,
-                    max_workers=ws.max_workers,
-                    is_mothballed=ws.is_mothballed,
-                )
+            ws_d, p_d, o_r, mc_r, wp_r, lw_d, mw_d, inp_raw_map = prev_grp
+            for inp_gid, inp_qty in consumed_tuple:
+                if inp_qty.raw > 0:
+                    inp_raw_map[inp_gid] = inp_raw_map.get(inp_gid, 0) + inp_qty.raw
+            group_accum[g_key] = (
+                ws_d + 1,
+                p_d + prod_inc,
+                o_r + act_raw,
+                mc_r + m_cost_raw,
+                wp_r + w_paid_raw,
+                lw_d + locked_w,
+                mw_d + ws.max_workers,
+                inp_raw_map,
             )
+
+    for (wid, out_gid), (tot_out_raw, tot_trad_raw, tot_acct_raw) in sorted(
+        batched_deposits.items(), key=lambda kv: kv[0]
+    ):
+        warehouses[wid].deposit_with_total_cost(
+            out_gid,
+            Quantity._from_trusted_raw(tot_out_raw, qty_scale),  # noqa: SLF001
+            Money._from_trusted_raw(tot_trad_raw, money_scale),  # noqa: SLF001
+            accounting_cost_raw=tot_acct_raw,
+        )
+
+    group_summaries = tuple(
+        WorkshopGroupSettlementSummary(
+            owner_account=g_key[0],
+            recipe_id=g_key[1],
+            output_good_id=g_key[2],
+            workshop_days=ws_d,
+            producing_days=p_d,
+            output_qty_raw=o_r,
+            material_cost_raw=mc_r,
+            wages_paid_raw=wp_r,
+            locked_worker_days=lw_d,
+            max_worker_days=mw_d,
+            inputs_consumed_raw=tuple(sorted(inp_map.items())),
+        )
+        for g_key, (ws_d, p_d, o_r, mc_r, wp_r, lw_d, mw_d, inp_map) in sorted(
+            group_accum.items(), key=lambda kv: kv[0]
+        )
+    )
 
     # === 6. 雙重守恆自動驗算（金錢守恆 + 全倉庫貨物守恆） ===
     money_report = ledger.verify_conservation(round_index=round_index)
@@ -616,28 +839,35 @@ def run_daily_settlement(
     inv_records: list[InventoryConservationRecord] = []
     for wid in sorted_wh_ids:
         wh = warehouses[wid]
+        r_raw_map = resident_used_raw[wid]
+        w_raw_map = workshop_inputs_raw[wid]
+        c_raw_map = construction_used_raw[wid]
+        n_raw_map = new_outputs_raw[wid]
         all_goods: set[str] = set(wh.list_goods())
         all_goods.update(start_stocks[wid].keys())
-        all_goods.update(resident_used[wid].keys())
-        all_goods.update(workshop_inputs[wid].keys())
-        all_goods.update(construction_used[wid].keys())
-        all_goods.update(new_outputs[wid].keys())
+        all_goods.update(r_raw_map.keys())
+        all_goods.update(w_raw_map.keys())
+        all_goods.update(c_raw_map.keys())
+        all_goods.update(n_raw_map.keys())
 
         for gid in sorted(all_goods):
             s_start = start_stocks[wid].get(gid, zero_qty)
-            r_used = resident_used[wid].get(gid, zero_qty)
-            w_in = workshop_inputs[wid].get(gid, zero_qty)
-            c_used = construction_used[wid].get(gid, zero_qty)
-            n_out = new_outputs[wid].get(gid, zero_qty)
+            r_val = r_raw_map.get(gid, 0)
+            w_val = w_raw_map.get(gid, 0)
+            c_val = c_raw_map.get(gid, 0)
+            n_val = n_raw_map.get(gid, 0)
+            r_used = zero_qty if r_val == 0 else Quantity._from_trusted_raw(r_val, qty_scale)  # noqa: SLF001
+            w_in = zero_qty if w_val == 0 else Quantity._from_trusted_raw(w_val, qty_scale)  # noqa: SLF001
+            c_used = zero_qty if c_val == 0 else Quantity._from_trusted_raw(c_val, qty_scale)  # noqa: SLF001
+            n_out = zero_qty if n_val == 0 else Quantity._from_trusted_raw(n_val, qty_scale)  # noqa: SLF001
             s_end = wh.quantity_of(gid)
 
-            expected_end = s_start - r_used - w_in - c_used + n_out
-            if expected_end != s_end:
+            if s_start.raw - r_val - w_val - c_val + n_val != s_end.raw:
                 raise InventoryConservationError(
                     f"Inventory conservation violated for ({wid}, {gid!r}): "
                     f"start({s_start.raw}) - resident({r_used.raw}) - "
                     f"workshop_in({w_in.raw}) - construction({c_used.raw}) + "
-                    f"new_out({n_out.raw}) = {expected_end.raw} != end({s_end.raw})"
+                    f"new_out({n_out.raw}) = {s_start.raw - r_val - w_val - c_val + n_val} != end({s_end.raw})"
                 )
             inv_records.append(
                 InventoryConservationRecord(
@@ -661,4 +891,5 @@ def run_daily_settlement(
         inventory_conservation=tuple(inv_records),
         total_resident_payment_raw=total_resident_payment_raw,
         total_resident_accounting_cogs_raw=total_resident_accounting_cogs_raw,
+        workshop_group_summaries=group_summaries,
     )

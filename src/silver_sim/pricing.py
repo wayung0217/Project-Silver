@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from fractions import Fraction
@@ -17,6 +17,38 @@ from typing import Protocol
 from silver_sim.fixed_point import Quantity
 
 _ZERO_FRACTION = Fraction(0)
+
+
+class _WorkshopDemandLike(Protocol):
+    @property
+    def workshop_id(self) -> str: ...
+    @property
+    def is_city_owned(self) -> bool: ...
+    @property
+    def is_mothballed(self) -> bool: ...
+    @property
+    def active_workers(self) -> int: ...
+    @property
+    def max_workers(self) -> int: ...
+    @property
+    def full_input_demands(self) -> tuple[tuple[str, Quantity], ...]: ...
+
+
+class _WorkshopProductionCapacityLike(Protocol):
+    @property
+    def workshop_id(self) -> str: ...
+    @property
+    def is_city_owned(self) -> bool: ...
+    @property
+    def is_mothballed(self) -> bool: ...
+    @property
+    def active_workers(self) -> int: ...
+    @property
+    def max_workers(self) -> int: ...
+    @property
+    def output_good_id(self) -> str: ...
+    @property
+    def full_output_qty(self) -> Quantity: ...
 
 
 class PriceBand(IntEnum):
@@ -129,7 +161,7 @@ class DailyConsumptionSnapshot:
 def compute_city_daily_consumption(
     *,
     resident_entitled_demands: dict[str, Quantity],
-    workshops: tuple[WorkshopDemandSpec, ...],
+    workshops: Sequence[_WorkshopDemandLike],
     inactive_city_workshop_weight: Fraction,
 ) -> DailyConsumptionSnapshot:
     """計算城市每日消耗量（economy_v8.md §5.2 方案 A）。
@@ -158,30 +190,64 @@ def compute_city_daily_consumption(
             )
         totals[good_id] = totals.get(good_id, Fraction(0)) + qty.to_fraction()
 
-    for ws in sorted(workshops, key=lambda w: w.workshop_id):
+    inactive_counts: dict[tuple[tuple[str, Quantity], ...], int] = {}
+    active_num_sums: dict[tuple[tuple[tuple[str, Quantity], ...], int], int] = {}
+    inactive_nonzero = inactive_city_workshop_weight > 0
+
+    for ws in workshops:
         if not ws.is_city_owned:
             continue
         if ws.is_mothballed or ws.active_workers == 0:
-            effective_ratio = inactive_city_workshop_weight
+            if inactive_nonzero:
+                demands_key = ws.full_input_demands
+                inactive_counts[demands_key] = inactive_counts.get(demands_key, 0) + 1
         else:
-            effective_ratio = Fraction(ws.active_workers, ws.max_workers)
-        if effective_ratio == 0:
-            continue
-        for good_id, full_qty in sorted(ws.full_input_demands, key=lambda x: x[0]):
-            if full_qty.raw < 0:
-                raise ValueError(
-                    f"Workshop {ws.workshop_id!r} demand for {good_id!r} cannot be negative"
-                )
-            active_demand = full_qty.to_fraction() * effective_ratio
-            totals[good_id] = totals.get(good_id, Fraction(0)) + active_demand
+            key = (ws.full_input_demands, ws.max_workers)
+            active_num_sums[key] = active_num_sums.get(key, 0) + ws.active_workers
 
-    return DailyConsumptionSnapshot.from_mapping(totals)
+    def _raise_on_negative_input(demands_key: tuple[tuple[str, Quantity], ...]) -> None:
+        for ws in sorted(workshops, key=lambda w: w.workshop_id):
+            if not ws.is_city_owned:
+                continue
+            if ws.is_mothballed or ws.active_workers == 0:
+                if not inactive_nonzero:
+                    continue
+            for gid, fq in sorted(ws.full_input_demands, key=lambda x: x[0]):
+                if fq.raw < 0:
+                    raise ValueError(
+                        f"Workshop {ws.workshop_id!r} demand for {gid!r} cannot be negative"
+                    )
+        for gid, fq in demands_key:
+            if fq.raw < 0:
+                raise ValueError(f"Workshop demand for {gid!r} cannot be negative")
+
+    if inactive_counts:
+        for demands_key, count in inactive_counts.items():
+            eff_weight = inactive_city_workshop_weight * count
+            for good_id, full_qty in demands_key:
+                if full_qty.raw < 0:
+                    _raise_on_negative_input(demands_key)
+                active_demand = full_qty.to_fraction() * eff_weight
+                totals[good_id] = totals.get(good_id, Fraction(0)) + active_demand
+
+    if active_num_sums:
+        for (demands_key, max_workers), active_sum in active_num_sums.items():
+            eff_weight = Fraction(active_sum, max_workers)
+            for good_id, full_qty in demands_key:
+                if full_qty.raw < 0:
+                    _raise_on_negative_input(demands_key)
+                active_demand = full_qty.to_fraction() * eff_weight
+                totals[good_id] = totals.get(good_id, Fraction(0)) + active_demand
+
+    return DailyConsumptionSnapshot.from_mapping(
+        {gid: totals[gid] for gid in sorted(totals.keys())}
+    )
 
 
 def compute_city_pricing_reference_rate(
     *,
     daily_consumption: DailyConsumptionSnapshot,
-    workshops: tuple[WorkshopProductionCapacitySpec, ...],
+    workshops: Sequence[_WorkshopProductionCapacityLike],
     local_production_reference_weight: Fraction,
     extra_reference_rates: Mapping[str, Fraction] | None = None,
     inactive_city_workshop_production_weight: Fraction = Fraction(0),
@@ -230,24 +296,43 @@ def compute_city_pricing_reference_rate(
                 )
             extra[gid] = val
 
-    local_prod: dict[str, Fraction] = {}
-    for ws in sorted(workshops, key=lambda w: w.workshop_id):
+    inactive_counts: dict[tuple[str, Quantity], int] = {}
+    clamped_counts: dict[tuple[str, Quantity], int] = {}
+    active_num_sums: dict[tuple[str, Quantity, int], int] = {}
+
+    inactive_nonzero = inactive_city_workshop_production_weight > 0
+    min_ref_num = active_city_workshop_min_reference_ratio.numerator
+    min_ref_den = active_city_workshop_min_reference_ratio.denominator
+    min_ref_nonzero = min_ref_num > 0
+
+    for ws in workshops:
         if not ws.is_city_owned:
             continue
         if ws.is_mothballed or ws.active_workers == 0:
-            eff_ratio = inactive_city_workshop_production_weight
-        else:
-            eff_ratio = max(
-                Fraction(ws.active_workers, ws.max_workers),
-                active_city_workshop_min_reference_ratio,
-            )
-        if eff_ratio == 0:
-            continue
-        prod_qty = ws.full_output_qty.to_fraction() * eff_ratio
+            if inactive_nonzero and ws.full_output_qty.raw > 0:
+                p_key = (ws.output_good_id, ws.full_output_qty)
+                inactive_counts[p_key] = inactive_counts.get(p_key, 0) + 1
+        elif min_ref_nonzero and ws.active_workers * min_ref_den < min_ref_num * ws.max_workers:
+            if ws.full_output_qty.raw > 0:
+                p_key = (ws.output_good_id, ws.full_output_qty)
+                clamped_counts[p_key] = clamped_counts.get(p_key, 0) + 1
+        elif ws.full_output_qty.raw > 0:
+            a_key = (ws.output_good_id, ws.full_output_qty, ws.max_workers)
+            active_num_sums[a_key] = active_num_sums.get(a_key, 0) + ws.active_workers
+
+    local_prod: dict[str, Fraction] = {}
+    for (out_gid, out_qty), count in inactive_counts.items():
+        prod_qty = out_qty.to_fraction() * (inactive_city_workshop_production_weight * count)
         if prod_qty > 0:
-            local_prod[ws.output_good_id] = (
-                local_prod.get(ws.output_good_id, Fraction(0)) + prod_qty
-            )
+            local_prod[out_gid] = local_prod.get(out_gid, Fraction(0)) + prod_qty
+    for (out_gid, out_qty), count in clamped_counts.items():
+        prod_qty = out_qty.to_fraction() * (active_city_workshop_min_reference_ratio * count)
+        if prod_qty > 0:
+            local_prod[out_gid] = local_prod.get(out_gid, Fraction(0)) + prod_qty
+    for (out_gid, out_qty, max_workers), active_sum in active_num_sums.items():
+        prod_qty = out_qty.to_fraction() * Fraction(active_sum, max_workers)
+        if prod_qty > 0:
+            local_prod[out_gid] = local_prod.get(out_gid, Fraction(0)) + prod_qty
 
     all_goods = (
         set(daily_consumption.list_goods())

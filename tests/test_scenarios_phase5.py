@@ -549,3 +549,110 @@ def test_prime_location_housing_not_diluted_by_suburban_spam() -> None:
 
     assert p_rent_1 == p_rent_100 == Money(raw=6250, scale=TEST_MONEY_SCALE)
     assert c_rent_1 == c_rent_100 == Money(raw=250, scale=TEST_MONEY_SCALE)
+
+
+def test_wave3_step8_to_step10_dirty_flag_and_two_pointer_housing() -> None:
+    """Wave 3 防呆測試：Step 8→10 無工坊異動但倉庫被抽貨時仍須重算隔日開盤價，D1 降檔時必重算消耗；雙指標住宅入住含空床業主 1:1 等價。"""
+    from silver_sim.settlement import HousingOccupancySpec, RESIDENT_SUPPLY_PRIORITY
+    from silver_sim.simulation import _build_housing_occupancies
+
+    sim, _, _ = _make_sim(
+        populations={ResidentClass.POOR: 10},
+        cold_start_goods={"rice": (100, 1000), "wheat": (100, 1000), "flour": (10, 1000)},
+        profiles={
+            "rice": _make_profile(),
+            "wheat": _make_profile(),
+            "flour": _make_profile(),
+        },
+        per_capita={ResidentClass.POOR: {"rice": Fraction(1, 1)}},
+        workshops=(
+            WorkshopState(
+                workshop_id="ws_city_mill",
+                owner_account=AccountId(AccountType.CITY, "city_a"),
+                warehouse_id=WarehouseId(WarehouseOwnerType.CITY, "city_a", "city_a"),
+                worker_class=ResidentClass.POOR,
+                active_workers=5,
+                max_workers=10,
+                is_mothballed=False,
+                output_good_id="flour",
+                full_output_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
+                full_input_demands=(
+                    ("wheat", Quantity.from_whole(10, TEST_QTY_SCALE)),
+                ),
+            ),
+        ),
+        total_beds=100,
+    )
+
+    # 情境 A：Step 8 後無工坊或人口變動，但模擬 Step 9.5 船塢直接自城市倉抽走大批庫存 -> Step 10 必照常刷新開盤市價
+    pre_a = sim.advance_day_steps_1_to_8()
+    cached_cons_after_step8 = sim.market.daily_consumption
+    assert getattr(sim, "_consumption_and_ref_dirty") is False
+    stock_before_pull = sim.city_warehouse.quantity_of("rice")
+    pull_qty = Quantity(raw=(stock_before_pull.raw * 9) // 10, scale=TEST_QTY_SCALE)
+    sim.city_warehouse.withdraw("rice", pull_qty)
+    rep_a = sim.finalize_day_step_10(pre_a)
+    assert rep_a.new_daily_consumption == cached_cons_after_step8
+    assert rep_a.new_daily_consumption == sim._compute_current_daily_consumption()
+    assert rep_a.post_settlement_prices["rice"] > pre_a.locked_prices["rice"]
+
+    # 情境 B：Step 8 後由 D1 降檔工坊產能 -> _consumption_and_ref_dirty 立即置位，Step 10 必重算最新消耗與參考規模
+    pre_b = sim.advance_day_steps_1_to_8()
+    prev_cons_wheat = sim.market.daily_consumption.consumption_of("wheat")
+    prev_ref_wheat = sim.market.pricing_reference_rate.consumption_of("wheat")
+    assert prev_cons_wheat == Fraction(10, 1)
+    sim.set_owner_good_capacity_ratio(
+        owner_account=sim.city_account,
+        good_id="flour",
+        capacity_ratio=Fraction(1, 2),
+        day=pre_b.round_index,
+    )
+    assert getattr(sim, "_consumption_and_ref_dirty") is True
+    rep_b = sim.finalize_day_step_10(pre_b)
+    assert rep_b.new_daily_consumption == sim._compute_current_daily_consumption()
+    assert rep_b.new_daily_consumption.consumption_of("wheat") == Fraction(5, 1)
+    assert sim.market.pricing_reference_rate.consumption_of("wheat") < prev_ref_wheat
+
+    # 情境 C：雙指標 _build_housing_occupancies 含零床位建築、空城餘額業主與溢出住滿，與原始逐階掃描完全一致
+    city_acct = AccountId(AccountType.CITY, "city_a")
+    player_acct = AccountId(AccountType.PLAYER, "player_1")
+    empty_acct = AccountId(AccountType.PLAYER, "player_empty")
+    buildings = (
+        HousingBuildingSpec("h_zero", empty_acct, beds=0, location_score=99),
+        HousingBuildingSpec("h_p1", player_acct, beds=6, location_score=80),
+        HousingBuildingSpec("h_c1", city_acct, beds=10, location_score=50),
+        HousingBuildingSpec("h_tail", empty_acct, beds=5, location_score=1),
+    )
+    pops = {
+        ResidentClass.RICH: 4,
+        ResidentClass.ELITE: 5,
+        ResidentClass.MIDDLE: 3,
+        ResidentClass.POOR: 8,
+    }
+    expected_occ: tuple[HousingOccupancySpec, ...] = (
+        HousingOccupancySpec(
+            owner_account=city_acct,
+            residents_by_class=(
+                (ResidentClass.ELITE, 3),
+                (ResidentClass.MIDDLE, 3),
+                (ResidentClass.POOR, 4),
+            ),
+        ),
+        HousingOccupancySpec(
+            owner_account=player_acct,
+            residents_by_class=(
+                (ResidentClass.RICH, 4),
+                (ResidentClass.ELITE, 2),
+            ),
+        ),
+        HousingOccupancySpec(
+            owner_account=empty_acct,
+            residents_by_class=((ResidentClass.POOR, 4),),
+        ),
+    )
+    assert _build_housing_occupancies(populations=pops, housing_buildings=buildings) == expected_occ
+    # 未住滿情境仍須保留所有尾部零入住業主
+    zero_pops = {cls: 0 for cls in RESIDENT_SUPPLY_PRIORITY}
+    occ_zero = _build_housing_occupancies(populations=zero_pops, housing_buildings=buildings)
+    assert [spec.owner_account for spec in occ_zero] == sorted([city_acct, player_acct, empty_acct])
+    assert all(spec.residents_by_class == () for spec in occ_zero)

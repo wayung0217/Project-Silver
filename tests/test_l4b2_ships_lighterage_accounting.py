@@ -1572,3 +1572,62 @@ def test_l4b2_fleet_pnl_breakdown_export_and_reconciliation() -> None:
         )
         assert agg_val2 == int(summary2["traders_total"][field_name])
 
+
+def test_wave3_accounting_group_summary_fast_path_zero_drift() -> None:
+    """Wave 3 會計直通驗證：AccountingEngine 直讀 workshop_group_summaries 必須與退回逐座 workshop_records 路徑 0 raw 完全一致。"""
+    from dataclasses import replace
+
+    bundle = load_world_data(DATA_DIR)
+    built_fast = build_world_from_data(bundle, seed_override=TEST_SEED)
+
+    w_fast = built_fast.world
+    ae_fast = AccountingEngine(
+        money_scale=w_fast.config.money_scale,
+        qty_scale=w_fast.config.qty_scale,
+    )
+    ae_slow = AccountingEngine(
+        money_scale=w_fast.config.money_scale,
+        qty_scale=w_fast.config.qty_scale,
+    )
+
+    test_days = 5
+    for _ in range(test_days):
+        rep_fast = w_fast.advance_day()
+        for cid, city_rep in rep_fast.settlement.city_reports:
+            c_fast = w_fast.get_city(cid)
+            assert len(city_rep.settlement.workshop_group_summaries) > 0
+            ae_fast.record_city_daily_settlement(
+                city_id=cid,
+                city_account=c_fast.city_account,
+                settlement=city_rep.settlement,
+                locked_market_prices=city_rep.locked_prices,
+            )
+            fallback_settlement = replace(
+                city_rep.settlement, workshop_group_summaries=()
+            )
+            ae_slow.record_city_daily_settlement(
+                city_id=cid,
+                city_account=c_fast.city_account,
+                settlement=fallback_settlement,
+                locked_market_prices=city_rep.locked_prices,
+            )
+
+    assert len(ae_fast._workshop_group_buckets) > 0
+    assert set(ae_fast._workshop_group_buckets.keys()) == set(
+        ae_slow._workshop_group_buckets.keys()
+    )
+    for key, b_fast in ae_fast._workshop_group_buckets.items():
+        b_slow = ae_slow._workshop_group_buckets[key]
+        assert b_fast.wages_paid_raw == b_slow.wages_paid_raw
+        assert b_fast.workshop_days == b_slow.workshop_days
+        assert b_fast.producing_days == b_slow.producing_days
+        assert b_fast.output_qty_raw == b_slow.output_qty_raw
+        assert b_fast.locked_worker_days == b_slow.locked_worker_days
+        assert b_fast.max_worker_days == b_slow.max_worker_days
+        assert b_fast.internal_output_value_raw == b_slow.internal_output_value_raw
+        assert b_fast.internal_input_cost_raw == b_slow.internal_input_cost_raw
+
+    for cid in w_fast.list_city_ids():
+        acct = w_fast.get_city(cid).city_account
+        assert ae_fast._acct_bucket(acct) == ae_slow._acct_bucket(acct)
+

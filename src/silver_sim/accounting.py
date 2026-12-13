@@ -1206,8 +1206,9 @@ class AccountingEngine:
                             nf.rent_income_raw += r_raw
 
         # 3. 工坊實付現金工資 (OpEx.workshop_wages) ＋ 依 (owner, recipe) 直接歸集至持久化群組桶
+        gs_summaries = settlement.workshop_group_summaries
         ws_records = settlement.workshop_records
-        if ws_records:
+        if gs_summaries or ws_records:
             city_grp_cache = self._city_default_ws_groups.get(city_id)
             if city_grp_cache is None:
                 city_grp_cache = {}
@@ -1219,77 +1220,154 @@ class AccountingEngine:
                 None
             )
 
-            for ws_rec in ws_records:
-                ws_owner = ws_rec.owner_account
-                w_paid = ws_rec.wages_paid.raw
-                recipe_id = ws_rec.recipe_id or ws_rec.output_good_id
+            if gs_summaries:
+                for gs in gs_summaries:
+                    ws_owner = gs.owner_account
+                    w_paid = gs.wages_paid_raw
+                    recipe_id = gs.recipe_id or gs.output_good_id
 
-                if (
-                    ws_owner is city_account
-                    or ws_owner is None
-                    or ws_owner == city_account
-                ):
-                    if w_paid > 0:
-                        city_wages_raw += w_paid
-                    gb = city_grp_cache.get(recipe_id)
-                    if gb is None:
-                        gb_key = (city_account, city_id, recipe_id)
-                        gb = ws_group_buckets.get(gb_key)
+                    if ws_owner is city_account or ws_owner == city_account:
+                        if w_paid > 0:
+                            city_wages_raw += w_paid
+                        gb = city_grp_cache.get(recipe_id)
                         if gb is None:
-                            gb = WorkshopGroupPnLBucket(
-                                owner_account=city_account,
-                                city_id=city_id,
-                                recipe_id=recipe_id,
-                                output_good_id=ws_rec.output_good_id,
-                            )
-                            ws_group_buckets[gb_key] = gb
-                        city_grp_cache[recipe_id] = gb
-                else:
-                    if w_paid > 0:
-                        if other_wages is None:
-                            other_wages = {ws_owner: w_paid}
-                        else:
-                            other_wages[ws_owner] = other_wages.get(ws_owner, 0) + w_paid
-                    og_key = (ws_owner, recipe_id)
-                    gb = (
-                        other_groups.get(og_key) if other_groups is not None else None
-                    )
-                    if gb is None:
-                        gb_key = (ws_owner, city_id, recipe_id)
-                        gb = ws_group_buckets.get(gb_key)
+                            gb_key = (city_account, city_id, recipe_id)
+                            gb = ws_group_buckets.get(gb_key)
+                            if gb is None:
+                                gb = WorkshopGroupPnLBucket(
+                                    owner_account=city_account,
+                                    city_id=city_id,
+                                    recipe_id=recipe_id,
+                                    output_good_id=gs.output_good_id,
+                                )
+                                ws_group_buckets[gb_key] = gb
+                            city_grp_cache[recipe_id] = gb
+                    else:
+                        if w_paid > 0:
+                            if other_wages is None:
+                                other_wages = {ws_owner: w_paid}
+                            else:
+                                other_wages[ws_owner] = (
+                                    other_wages.get(ws_owner, 0) + w_paid
+                                )
+                        og_key = (ws_owner, recipe_id)
+                        gb = (
+                            other_groups.get(og_key)
+                            if other_groups is not None
+                            else None
+                        )
                         if gb is None:
-                            gb = WorkshopGroupPnLBucket(
-                                owner_account=ws_owner,
-                                city_id=city_id,
-                                recipe_id=recipe_id,
-                                output_good_id=ws_rec.output_good_id,
-                            )
-                            ws_group_buckets[gb_key] = gb
-                        if other_groups is None:
-                            other_groups = {og_key: gb}
-                        else:
-                            other_groups[og_key] = gb
+                            gb_key = (ws_owner, city_id, recipe_id)
+                            gb = ws_group_buckets.get(gb_key)
+                            if gb is None:
+                                gb = WorkshopGroupPnLBucket(
+                                    owner_account=ws_owner,
+                                    city_id=city_id,
+                                    recipe_id=recipe_id,
+                                    output_good_id=gs.output_good_id,
+                                )
+                                ws_group_buckets[gb_key] = gb
+                            if other_groups is None:
+                                other_groups = {og_key: gb}
+                            else:
+                                other_groups[og_key] = gb
 
-                out_raw = ws_rec.output_quantity.raw
-                gb.wages_paid_raw += w_paid
-                gb.workshop_days += 1
-                if out_raw > 0:
-                    gb.producing_days += 1
-                    gb.output_qty_raw += out_raw
-                    gb._day_out_raw += out_raw
-                gb.locked_worker_days += ws_rec.locked_workers
-                gb.max_worker_days += ws_rec.max_workers
+                    out_raw = gs.output_qty_raw
+                    gb.wages_paid_raw += w_paid
+                    gb.workshop_days += gs.workshop_days
+                    if gs.producing_days > 0:
+                        gb.producing_days += gs.producing_days
+                    if out_raw > 0:
+                        gb.output_qty_raw += out_raw
+                        gb._day_out_raw += out_raw
+                    gb.locked_worker_days += gs.locked_worker_days
+                    gb.max_worker_days += gs.max_worker_days
 
-                inputs = ws_rec.inputs_consumed
-                if inputs:
-                    day_in = gb._day_in_raw
-                    if day_in is None:
-                        day_in = {}
-                        gb._day_in_raw = day_in
-                    for inp_gid, inp_qty in inputs:
-                        iq_raw = inp_qty.raw
-                        if iq_raw > 0:
-                            day_in[inp_gid] = day_in.get(inp_gid, 0) + iq_raw
+                    inputs_raw = gs.inputs_consumed_raw
+                    if inputs_raw:
+                        day_in = gb._day_in_raw
+                        if day_in is None:
+                            day_in = {}
+                            gb._day_in_raw = day_in
+                        for inp_gid, iq_raw in inputs_raw:
+                            if iq_raw > 0:
+                                day_in[inp_gid] = day_in.get(inp_gid, 0) + iq_raw
+            else:
+                for ws_rec in ws_records:
+                    rec_owner = ws_rec.owner_account
+                    w_paid = ws_rec.wages_paid.raw
+                    recipe_id = ws_rec.recipe_id or ws_rec.output_good_id
+
+                    if (
+                        rec_owner is city_account
+                        or rec_owner is None
+                        or rec_owner == city_account
+                    ):
+                        if w_paid > 0:
+                            city_wages_raw += w_paid
+                        gb = city_grp_cache.get(recipe_id)
+                        if gb is None:
+                            gb_key = (city_account, city_id, recipe_id)
+                            gb = ws_group_buckets.get(gb_key)
+                            if gb is None:
+                                gb = WorkshopGroupPnLBucket(
+                                    owner_account=city_account,
+                                    city_id=city_id,
+                                    recipe_id=recipe_id,
+                                    output_good_id=ws_rec.output_good_id,
+                                )
+                                ws_group_buckets[gb_key] = gb
+                            city_grp_cache[recipe_id] = gb
+                    else:
+                        if w_paid > 0:
+                            if other_wages is None:
+                                other_wages = {rec_owner: w_paid}
+                            else:
+                                other_wages[rec_owner] = (
+                                    other_wages.get(rec_owner, 0) + w_paid
+                                )
+                        og_key = (rec_owner, recipe_id)
+                        gb = (
+                            other_groups.get(og_key)
+                            if other_groups is not None
+                            else None
+                        )
+                        if gb is None:
+                            gb_key = (rec_owner, city_id, recipe_id)
+                            gb = ws_group_buckets.get(gb_key)
+                            if gb is None:
+                                gb = WorkshopGroupPnLBucket(
+                                    owner_account=rec_owner,
+                                    city_id=city_id,
+                                    recipe_id=recipe_id,
+                                    output_good_id=ws_rec.output_good_id,
+                                )
+                                ws_group_buckets[gb_key] = gb
+                            if other_groups is None:
+                                other_groups = {og_key: gb}
+                            else:
+                                other_groups[og_key] = gb
+
+                    out_raw = ws_rec.output_quantity.raw
+                    gb.wages_paid_raw += w_paid
+                    gb.workshop_days += 1
+                    if out_raw > 0:
+                        gb.producing_days += 1
+                        gb.output_qty_raw += out_raw
+                        gb._day_out_raw += out_raw
+                    gb.locked_worker_days += ws_rec.locked_workers
+                    gb.max_worker_days += ws_rec.max_workers
+
+                    inputs = ws_rec.inputs_consumed
+                    if inputs:
+                        day_in = gb._day_in_raw
+                        if day_in is None:
+                            day_in = {}
+                            gb._day_in_raw = day_in
+                        for inp_gid, inp_qty in inputs:
+                            iq_raw = inp_qty.raw
+                            if iq_raw > 0:
+                                day_in[inp_gid] = day_in.get(inp_gid, 0) + iq_raw
 
             if city_wages_raw > 0:
                 c_b.workshop_wages_raw += city_wages_raw

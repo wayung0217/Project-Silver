@@ -41,7 +41,7 @@ class InsufficientStockError(ValueError):
     """倉庫庫存不足以支應出庫需求。"""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class InventorySlot:
     """單一貨物的庫存與庫存總成本快照。
 
@@ -101,6 +101,8 @@ class Warehouse:
         self._qty_scale = qty_scale
         self._money_scale = money_scale
         self._building_count = building_count
+        self._zero_qty = Quantity.zero(qty_scale)
+        self._zero_money = Money.zero(money_scale)
         self._slots: dict[str, InventorySlot] = {}
         self._accounting_costs_raw: dict[str, int] = {}
 
@@ -137,13 +139,13 @@ class Warehouse:
     def quantity_of(self, good_id: str) -> Quantity:
         slot = self._slots.get(good_id)
         if slot is None:
-            return Quantity.zero(self._qty_scale)
+            return self._zero_qty
         return slot.quantity
 
     def total_cost_of(self, good_id: str) -> Money:
         slot = self._slots.get(good_id)
         if slot is None or slot.quantity.raw == 0:
-            return Money.zero(self._money_scale)
+            return self._zero_money
         return slot.total_cost
 
     def accounting_cost_raw_of(self, good_id: str) -> int:
@@ -256,8 +258,12 @@ class Warehouse:
         old_qty = self.quantity_of(good_id)
         old_total_cost = self.total_cost_of(good_id)
         old_acct_raw = self.accounting_cost_raw_of(good_id)
-        new_qty = old_qty + quantity
-        new_total_cost = old_total_cost + added_cost
+        new_qty = Quantity._from_trusted_raw(  # noqa: SLF001
+            old_qty.raw + quantity.raw, self._qty_scale
+        )
+        new_total_cost = Money._from_trusted_raw(  # noqa: SLF001
+            old_total_cost.raw + added_cost.raw, self._money_scale
+        )
 
         slot = InventorySlot(
             good_id=good_id,
@@ -311,9 +317,65 @@ class Warehouse:
         return self.deposit_with_total_cost(
             good_id,
             output_quantity,
-            mat_money + wage_money,
+            Money._from_trusted_raw(  # noqa: SLF001
+                mat_money.raw + wage_money.raw, self._money_scale
+            ),
             accounting_cost_raw=acct_mat_raw,
         )
+
+    def export_slot_raw_state(self, good_id: str) -> tuple[int, int, int]:
+        """匯出指定貨物當下原始狀態 `(qty_raw, total_cost_raw, accounting_cost_raw)` 供批次純整數逐筆扣帳。"""
+        slot = self._slots.get(good_id)
+        if slot is None or slot.quantity.raw == 0:
+            return (0, 0, 0)
+        return (
+            slot.quantity.raw,
+            slot.total_cost.raw,
+            self._accounting_costs_raw.get(good_id, 0),
+        )
+
+    def commit_slot_raw_state(
+        self,
+        good_id: str,
+        *,
+        qty_raw: int,
+        total_cost_raw: int,
+        accounting_cost_raw: int,
+    ) -> InventorySlot:
+        """一次寫回純整數逐筆扣帳後的最終槽位狀態（庫存歸零時同步強制成本歸零）。"""
+        if (
+            isinstance(qty_raw, bool)
+            or not isinstance(qty_raw, int)
+            or isinstance(total_cost_raw, bool)
+            or not isinstance(total_cost_raw, int)
+            or isinstance(accounting_cost_raw, bool)
+            or not isinstance(accounting_cost_raw, int)
+        ):
+            raise TypeError("Raw slot state fields must be int")
+        if qty_raw < 0 or total_cost_raw < 0 or accounting_cost_raw < 0:
+            raise ValueError("Raw slot state fields must be >= 0")
+        if qty_raw == 0 and (total_cost_raw != 0 or accounting_cost_raw != 0):
+            raise ValueError(
+                "Empty slot state must have zero total_cost_raw and accounting_cost_raw"
+            )
+        qty_obj = (
+            self._zero_qty
+            if qty_raw == 0
+            else Quantity._from_trusted_raw(qty_raw, self._qty_scale)  # noqa: SLF001
+        )
+        cost_obj = (
+            self._zero_money
+            if total_cost_raw == 0
+            else Money._from_trusted_raw(total_cost_raw, self._money_scale)  # noqa: SLF001
+        )
+        slot = InventorySlot(
+            good_id=good_id,
+            quantity=qty_obj,
+            total_cost=cost_obj,
+        )
+        self._slots[good_id] = slot
+        self._accounting_costs_raw[good_id] = accounting_cost_raw
+        return slot
 
     def withdraw_with_accounting(
         self, good_id: str, quantity: Quantity
@@ -325,10 +387,10 @@ class Warehouse:
                 f"Withdraw quantity must be >= 0, got raw={quantity.raw}"
             )
         if quantity.raw == 0:
-            return (Money.zero(self._money_scale), 0)
+            return (self._zero_money, 0)
 
         current_qty = self.quantity_of(good_id)
-        if quantity > current_qty:
+        if quantity.raw > current_qty.raw:
             raise InsufficientStockError(
                 f"Insufficient stock of {good_id!r} in {self._warehouse_id}: "
                 f"available_raw={current_qty.raw}, requested_raw={quantity.raw}"
@@ -336,17 +398,23 @@ class Warehouse:
 
         current_total_cost = self.total_cost_of(good_id)
         current_acct_raw = self.accounting_cost_raw_of(good_id)
-        remaining_qty = current_qty - quantity
+        rem_raw = current_qty.raw - quantity.raw
 
-        if remaining_qty.raw == 0:
+        if rem_raw == 0:
             withdrawn_cost = current_total_cost
-            remaining_total_cost = Money.zero(self._money_scale)
+            remaining_qty = self._zero_qty
+            remaining_total_cost = self._zero_money
             withdrawn_acct_raw = current_acct_raw
             remaining_acct_raw = 0
         else:
+            remaining_qty = Quantity._from_trusted_raw(rem_raw, self._qty_scale)  # noqa: SLF001
             withdrawn_raw = (current_total_cost.raw * quantity.raw) // current_qty.raw
-            withdrawn_cost = Money(raw=withdrawn_raw, scale=self._money_scale)
-            remaining_total_cost = current_total_cost - withdrawn_cost
+            withdrawn_cost = Money._from_trusted_raw(  # noqa: SLF001
+                withdrawn_raw, self._money_scale
+            )
+            remaining_total_cost = Money._from_trusted_raw(  # noqa: SLF001
+                current_total_cost.raw - withdrawn_raw, self._money_scale
+            )
             withdrawn_acct_raw = (current_acct_raw * quantity.raw) // current_qty.raw
             remaining_acct_raw = current_acct_raw - withdrawn_acct_raw
 
