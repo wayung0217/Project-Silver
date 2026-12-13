@@ -126,8 +126,10 @@ from silver_sim.ledger import (
     InsufficientFundsError,
     InvalidMoneyFlowError,
     Ledger,
+    LedgerArchiveReport,
     LedgerEntry,
     MoneyFlowCategory,
+    StaleLedgerCursorError,
     TransferSpec,
 )
 from silver_sim.market import CityMarket, TradeQuote, TradeReceipt, TradeSide
@@ -403,6 +405,7 @@ __all__ = [
     "InventoryConservationRecord",
     "InventorySlot",
     "Ledger",
+    "LedgerArchiveReport",
     "LedgerEntry",
     "LighterageReceipt",
     "MARS_POOL_ACCOUNT",
@@ -473,6 +476,7 @@ __all__ = [
     "ShipyardTierRulesData",
     "ShipyardTierSpec",
     "SingleCitySimulation",
+    "StaleLedgerCursorError",
     "TickReport",
     "TradeQuote",
     "TradeReceipt",

@@ -1235,8 +1235,8 @@ class SingleCitySimulation:
             ) + (now_t - t_stage)
             t_stage = now_t
 
-        self._ledger.verify_conservation(round_index=round_idx)
-        self._ledger.verify_conservation()
+        self._ledger.assert_conservation(round_index=round_idx)
+        self._ledger.assert_conservation()
         if timings is not None:
             now_t = time.perf_counter()
             timings["day_city_step10_ledger_verify"] = timings.get(

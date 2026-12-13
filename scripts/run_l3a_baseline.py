@@ -517,6 +517,100 @@ def _run_subrun(
     final_weighted_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     locked_day_demand: dict[str, dict[str, Fraction]] = {}
 
+    trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
+    city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
+    last_ledger_seq = 0
+    buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    ship_repair_paid_total_raw = 0
+    ship_repair_split_received_total_raw = 0
+    ship_repair_dockyard_inflow_raw = 0
+    harbor_lighterage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    harbor_lighterage_paid_total_raw = 0
+    harbor_lighterage_wallet_inflow_raw = 0
+    city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
+    sb_ledger_prepaid_raw = 0
+    sb_ledger_refund_raw = 0
+    sb_ledger_ordnance_raw = 0
+    sb_ledger_direct_buy_raw = 0
+    sb_ledger_buy_order_raw = 0
+    sb_ledger_margin_split_raw = 0
+
+    def _consume_ledger_since() -> None:
+        nonlocal last_ledger_seq
+        nonlocal ship_repair_paid_total_raw
+        nonlocal ship_repair_split_received_total_raw
+        nonlocal ship_repair_dockyard_inflow_raw
+        nonlocal harbor_lighterage_paid_total_raw
+        nonlocal harbor_lighterage_wallet_inflow_raw
+        nonlocal sb_ledger_prepaid_raw
+        nonlocal sb_ledger_refund_raw
+        nonlocal sb_ledger_ordnance_raw
+        nonlocal sb_ledger_direct_buy_raw
+        nonlocal sb_ledger_buy_order_raw
+        nonlocal sb_ledger_margin_split_raw
+        for entry in ledger.iter_entries_since(last_ledger_seq):
+            if entry.category is MoneyFlowCategory.MARKET_TRADE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    buy_spend_raw[tid_from] += entry.amount.raw
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    sell_rev_raw[tid_to] += entry.amount.raw
+                if entry.memo.startswith("shipbuilding_direct:"):
+                    sb_ledger_direct_buy_raw += entry.amount.raw
+                elif (
+                    entry.from_account.account_type is AccountType.DOCKYARD
+                    and entry.memo.startswith("buy_order:")
+                ):
+                    sb_ledger_buy_order_raw += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.TRADE_TAX:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    trade_tax_raw[tid_from] += entry.amount.raw
+                cid_to = city_acct_to_id.get(entry.to_account)
+                if cid_to is not None:
+                    city_tax_raw[cid_to] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.CREW_WAGE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    ship_purchase_raw[tid_from] += entry.amount.raw
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    ship_purchase_raw[tid_to] -= entry.amount.raw
+                if entry.memo.startswith("shipbuilding_order:"):
+                    sb_ledger_prepaid_raw += entry.amount.raw
+                elif entry.memo.startswith("shipbuilding_cancel_refund:"):
+                    sb_ledger_refund_raw += entry.amount.raw
+                elif entry.memo.startswith("shipbuilding_ordnance:"):
+                    sb_ledger_ordnance_raw += entry.amount.raw
+                elif entry.memo.startswith("shipbuilding_split:"):
+                    sb_ledger_margin_split_raw += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SHIP_REPAIR:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    ship_repair_raw[tid_from] += entry.amount.raw
+                ship_repair_paid_total_raw += entry.amount.raw
+                ship_repair_split_received_total_raw += entry.amount.raw
+                if entry.to_account.account_type is AccountType.DOCKYARD:
+                    ship_repair_dockyard_inflow_raw += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.HARBOR_LIGHTERAGE:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    harbor_lighterage_raw[tid_from] += entry.amount.raw
+                harbor_lighterage_paid_total_raw += entry.amount.raw
+                if entry.to_account.account_type is AccountType.LIGHTERAGE:
+                    harbor_lighterage_wallet_inflow_raw += entry.amount.raw
+        last_ledger_seq = ledger.total_entry_count
+
     max_money_imb = 0
     max_goods_imb = 0
     total_ticks = days * rules.ticks_per_day
@@ -633,6 +727,12 @@ def _run_subrun(
                 final_demand[gid] = day_dem[gid]
                 final_weighted_price[gid] = day_w_price
 
+        _consume_ledger_since()
+        ledger.archive_entries(
+            up_to_seq=last_ledger_seq,
+            prune_rounds_up_to=ds.day_index,
+        )
+
     elapsed = time.perf_counter() - t0
     ms_per_tick = (elapsed * float(MS_PER_SECOND)) / total_ticks if total_ticks > 0 else 0.0
     ms_per_day = (elapsed * float(MS_PER_SECOND)) / days if days > 0 else 0.0
@@ -647,6 +747,7 @@ def _run_subrun(
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     peak_mb = rss_kb / float(BYTES_PER_KIB)
 
+    _consume_ledger_since()
     full_replay = ledger.verify_conservation(full_replay=True)
 
     added_crews = built.trader_ai.added_ship_crews()
@@ -665,86 +766,6 @@ def _run_subrun(
         current_tick=world.current_tick,
         ticks_per_day=rules.ticks_per_day,
     )
-
-    # 帳本流水掃描：核對每位商人的貨款買入／賣出／貿易稅／水手薪資／買船支出與淨利潤 0 誤差，並統計城市實得稅收
-    trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
-    city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
-    buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    trade_tax_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    ship_repair_paid_total_raw = 0
-    ship_repair_split_received_total_raw = 0
-    ship_repair_dockyard_inflow_raw = 0
-    harbor_lighterage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
-    harbor_lighterage_paid_total_raw = 0
-    harbor_lighterage_wallet_inflow_raw = 0
-    city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
-    sb_ledger_prepaid_raw = 0
-    sb_ledger_refund_raw = 0
-    sb_ledger_ordnance_raw = 0
-    sb_ledger_direct_buy_raw = 0
-    sb_ledger_buy_order_raw = 0
-    sb_ledger_margin_split_raw = 0
-
-    for entry in ledger.entries:
-        if entry.category is MoneyFlowCategory.MARKET_TRADE:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                buy_spend_raw[tid_from] += entry.amount.raw
-            tid_to = trader_acct_to_id.get(entry.to_account)
-            if tid_to is not None:
-                sell_rev_raw[tid_to] += entry.amount.raw
-            if entry.memo.startswith("shipbuilding_direct:"):
-                sb_ledger_direct_buy_raw += entry.amount.raw
-            elif (
-                entry.from_account.account_type is AccountType.DOCKYARD
-                and entry.memo.startswith("buy_order:")
-            ):
-                sb_ledger_buy_order_raw += entry.amount.raw
-        elif entry.category is MoneyFlowCategory.TRADE_TAX:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                trade_tax_raw[tid_from] += entry.amount.raw
-            cid_to = city_acct_to_id.get(entry.to_account)
-            if cid_to is not None:
-                city_tax_raw[cid_to] += entry.amount.raw
-        elif entry.category is MoneyFlowCategory.CREW_WAGE:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                crew_wage_raw[tid_from] += entry.amount.raw
-        elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                ship_purchase_raw[tid_from] += entry.amount.raw
-            tid_to = trader_acct_to_id.get(entry.to_account)
-            if tid_to is not None:
-                ship_purchase_raw[tid_to] -= entry.amount.raw
-            if entry.memo.startswith("shipbuilding_order:"):
-                sb_ledger_prepaid_raw += entry.amount.raw
-            elif entry.memo.startswith("shipbuilding_cancel_refund:"):
-                sb_ledger_refund_raw += entry.amount.raw
-            elif entry.memo.startswith("shipbuilding_ordnance:"):
-                sb_ledger_ordnance_raw += entry.amount.raw
-            elif entry.memo.startswith("shipbuilding_split:"):
-                sb_ledger_margin_split_raw += entry.amount.raw
-        elif entry.category is MoneyFlowCategory.SHIP_REPAIR:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                ship_repair_raw[tid_from] += entry.amount.raw
-            ship_repair_paid_total_raw += entry.amount.raw
-            ship_repair_split_received_total_raw += entry.amount.raw
-            if entry.to_account.account_type is AccountType.DOCKYARD:
-                ship_repair_dockyard_inflow_raw += entry.amount.raw
-        elif entry.category is MoneyFlowCategory.HARBOR_LIGHTERAGE:
-            tid_from = trader_acct_to_id.get(entry.from_account)
-            if tid_from is not None:
-                harbor_lighterage_raw[tid_from] += entry.amount.raw
-            harbor_lighterage_paid_total_raw += entry.amount.raw
-            if entry.to_account.account_type is AccountType.LIGHTERAGE:
-                harbor_lighterage_wallet_inflow_raw += entry.amount.raw
 
     fleet_snaps = built.trader_ai.fleet_telemetry_snapshot()
     m_scale = rules.money_scale

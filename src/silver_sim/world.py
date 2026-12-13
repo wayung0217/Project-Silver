@@ -282,6 +282,7 @@ class MultiCityWorld:
         self._sea_chart = sea_chart
         self._ledger = ledger
         self._cities = city_map
+        self._city_ids: tuple[str, ...] = tuple(sorted(city_map.keys()))
         self._fleet_registry = fleet_registry
         self._trader_ai_handler = trader_ai_handler
         self._city_expansion_handler = city_expansion_handler
@@ -555,7 +556,7 @@ class MultiCityWorld:
         return self._cities[city_id]
 
     def list_city_ids(self) -> tuple[str, ...]:
-        return tuple(sorted(self._cities.keys()))
+        return self._city_ids
 
     def get_player_warehouse(
         self, city_id: str, player_id: str
@@ -1277,7 +1278,7 @@ class MultiCityWorld:
 
         # §4.5：當日與全期金錢守恆
         t_cons = time.perf_counter() if timings is not None else 0.0
-        self._ledger.verify_conservation(round_index=day_index)
+        self._ledger.assert_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
 
         # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工消耗）貨物守恆

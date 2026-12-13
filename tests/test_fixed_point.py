@@ -133,3 +133,84 @@ def test_money_and_quantity_arithmetic_and_hashing() -> None:
     assert qa + qb == Quantity(raw=5000, scale=TEST_QTY_SCALE)
     assert qa - qb == Quantity(raw=3000, scale=TEST_QTY_SCALE)
     assert len({qa, Quantity(raw=4000, scale=TEST_QTY_SCALE)}) == 1
+
+
+class _IntTag(int):
+    pass
+
+
+def test_money_and_quantity_slots_and_exact_rounding_parity() -> None:
+    """驗證 slots=True 記憶體瘦身、zero 快取保護與正零負有理數捨入與原公式 100% 逐位元一致。"""
+    m = Money(raw=123, scale=TEST_MONEY_SCALE)
+    q = Quantity(raw=456, scale=TEST_QTY_SCALE)
+    assert not hasattr(m, "__dict__")
+    assert not hasattr(q, "__dict__")
+
+    assert Money.zero(TEST_MONEY_SCALE) is Money.zero(TEST_MONEY_SCALE)
+    assert Quantity.zero(TEST_QTY_SCALE) is Quantity.zero(TEST_QTY_SCALE)
+    with pytest.raises(ValueError):
+        Money.zero(0)
+    with pytest.raises(TypeError):
+        Money.zero(True)
+    with pytest.raises(ValueError):
+        Quantity.zero(0)
+    with pytest.raises(TypeError):
+        Quantity.zero(True)
+
+    # int 子類別允許但不得污染標準 int zero 快取，bool 一律拒絕
+    m_sub = Money(raw=_IntTag(5), scale=_IntTag(TEST_MONEY_SCALE))
+    assert m_sub.raw == 5
+    with pytest.raises(TypeError):
+        Money(raw=True, scale=TEST_MONEY_SCALE)
+    with pytest.raises(TypeError):
+        Quantity(raw=False, scale=TEST_QTY_SCALE)
+
+    sample_fractions = (
+        Fraction(-1001, 1000),
+        Fraction(-7, 3),
+        Fraction(-1, 200),
+        Fraction(0, 1),
+        Fraction(1, 200),
+        Fraction(7, 3),
+        Fraction(1001, 1000),
+        Fraction(333, 100),
+    )
+    for frac in sample_fractions:
+        scaled = frac * TEST_MONEY_SCALE
+        expected_floor = scaled.numerator // scaled.denominator
+        expected_ceil = -((-scaled.numerator) // scaled.denominator)
+        assert (
+            Money.from_fraction(
+                frac, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_PAYS
+            ).raw
+            == expected_floor
+        )
+        assert (
+            Money.from_fraction(
+                frac, TEST_MONEY_SCALE, rounding=MoneyRounding.CITY_RECEIVES
+            ).raw
+            == expected_ceil
+        )
+
+        q_scaled = frac * TEST_QTY_SCALE
+        assert (
+            Quantity.from_fraction_floor(frac, TEST_QTY_SCALE).raw
+            == q_scaled.numerator // q_scaled.denominator
+        )
+        assert (
+            Quantity.from_fraction_ceil(frac, TEST_QTY_SCALE).raw
+            == -((-q_scaled.numerator) // q_scaled.denominator)
+        )
+
+    for raw_val in (-333, -1, 0, 1, 333):
+        base_m = Money(raw=raw_val, scale=TEST_MONEY_SCALE)
+        rate = Fraction(3, 100)
+        exact = base_m.to_fraction() * rate * TEST_MONEY_SCALE
+        assert (
+            base_m.apply_rate(rate, rounding=MoneyRounding.CITY_PAYS).raw
+            == exact.numerator // exact.denominator
+        )
+        assert (
+            base_m.apply_rate(rate, rounding=MoneyRounding.CITY_RECEIVES).raw
+            == -((-exact.numerator) // exact.denominator)
+        )

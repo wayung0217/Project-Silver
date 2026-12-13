@@ -590,7 +590,7 @@ class PortBuyOrderBook:
             )
 
         updated = self.reduce_order(order_id, quantity)
-        market.ledger.verify_conservation()
+        market.ledger.assert_conservation()
         acct_engine = market.accounting_engine
         if acct_engine is not None:
             acct_engine.record_buy_order_delivery(

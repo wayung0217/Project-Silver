@@ -33,7 +33,7 @@ def _ceil_div_fraction(value: Fraction) -> int:
     return -((-value.numerator) // value.denominator)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class Money:
     """金錢定點小數（以最小貨幣單位整數儲存）。
 
@@ -46,20 +46,41 @@ class Money:
     scale: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.raw, bool) or not isinstance(self.raw, int):
+        if type(self.raw) is not int and (
+            isinstance(self.raw, bool) or not isinstance(self.raw, int)
+        ):
             raise TypeError(f"Money.raw must be int, got {type(self.raw).__name__}")
-        if isinstance(self.scale, bool) or not isinstance(self.scale, int):
+        if type(self.scale) is not int and (
+            isinstance(self.scale, bool) or not isinstance(self.scale, int)
+        ):
             raise TypeError(f"Money.scale must be int, got {type(self.scale).__name__}")
         if self.scale < 1:
             raise ValueError(f"Money.scale must be >= 1, got {self.scale}")
 
     @classmethod
+    def _from_trusted_raw(cls, raw: int, scale: int) -> Money:
+        """內部快速建構路徑（供已確認 raw: int 與 scale >= 1 之算術運算使用）。"""
+        inst = object.__new__(cls)
+        object.__setattr__(inst, "raw", raw)
+        object.__setattr__(inst, "scale", scale)
+        return inst
+
+    @classmethod
     def zero(cls, scale: int) -> Money:
+        if cls is Money and type(scale) is int and scale >= 1:
+            cached = _MONEY_ZERO_CACHE.get(scale)
+            if cached is not None:
+                return cached
+            inst = cls._from_trusted_raw(0, scale)
+            _MONEY_ZERO_CACHE[scale] = inst
+            return inst
         return cls(raw=0, scale=scale)
 
     @classmethod
     def from_whole(cls, whole: int, scale: int) -> Money:
-        if isinstance(whole, bool) or not isinstance(whole, int):
+        if type(whole) is not int and (
+            isinstance(whole, bool) or not isinstance(whole, int)
+        ):
             raise TypeError(f"whole must be int, got {type(whole).__name__}")
         return cls(raw=whole * scale, scale=scale)
 
@@ -72,18 +93,23 @@ class Money:
         rounding: MoneyRounding,
     ) -> Money:
         """由精確有理數（主單位）依指定向城市有利捨入規則轉為 Money。"""
-        if not isinstance(value, Fraction):
+        if type(value) is not Fraction and not isinstance(value, Fraction):
             raise TypeError(f"value must be Fraction, got {type(value).__name__}")
+        if type(scale) is not int and (
+            isinstance(scale, bool) or not isinstance(scale, int)
+        ):
+            raise TypeError(f"Money.scale must be int, got {type(scale).__name__}")
         if scale < 1:
             raise ValueError(f"scale must be >= 1, got {scale}")
-        scaled = value * scale
+        scaled_num = value.numerator * scale
+        den = value.denominator
         if rounding is MoneyRounding.CITY_RECEIVES:
-            raw = _ceil_div_fraction(scaled)
+            raw = -((-scaled_num) // den)
         elif rounding is MoneyRounding.CITY_PAYS:
-            raw = _floor_div_fraction(scaled)
+            raw = scaled_num // den
         else:
             raise ValueError(f"Unsupported MoneyRounding: {rounding}")
-        return cls(raw=raw, scale=scale)
+        return cls._from_trusted_raw(raw, scale)
 
     def to_fraction(self) -> Fraction:
         """轉為精確主單位有理數。"""
@@ -91,16 +117,20 @@ class Money:
 
     def apply_rate(self, rate: Fraction, *, rounding: MoneyRounding) -> Money:
         """乘上無因次比率（例如貿易稅率）並依向城市有利規則捨入。"""
-        if not isinstance(rate, Fraction):
+        if type(rate) is not Fraction and not isinstance(rate, Fraction):
             raise TypeError(f"rate must be Fraction, got {type(rate).__name__}")
-        return Money.from_fraction(
-            self.to_fraction() * rate,
-            scale=self.scale,
-            rounding=rounding,
-        )
+        num = self.raw * rate.numerator
+        den = rate.denominator
+        if rounding is MoneyRounding.CITY_RECEIVES:
+            raw = -((-num) // den)
+        elif rounding is MoneyRounding.CITY_PAYS:
+            raw = num // den
+        else:
+            raise ValueError(f"Unsupported MoneyRounding: {rounding}")
+        return Money._from_trusted_raw(raw, self.scale)
 
     def _require_same_type_and_scale(self, other: object) -> Money:
-        if not isinstance(other, Money):
+        if type(other) is not Money and not isinstance(other, Money):
             raise TypeError(
                 f"Cannot operate between Money and {type(other).__name__}"
             )
@@ -112,17 +142,17 @@ class Money:
 
     def __add__(self, other: Money) -> Money:
         rhs = self._require_same_type_and_scale(other)
-        return Money(raw=self.raw + rhs.raw, scale=self.scale)
+        return Money._from_trusted_raw(self.raw + rhs.raw, self.scale)
 
     def __sub__(self, other: Money) -> Money:
         rhs = self._require_same_type_and_scale(other)
-        return Money(raw=self.raw - rhs.raw, scale=self.scale)
+        return Money._from_trusted_raw(self.raw - rhs.raw, self.scale)
 
     def __neg__(self) -> Money:
-        return Money(raw=-self.raw, scale=self.scale)
+        return Money._from_trusted_raw(-self.raw, self.scale)
 
     def __abs__(self) -> Money:
-        return Money(raw=abs(self.raw), scale=self.scale)
+        return Money._from_trusted_raw(abs(self.raw), self.scale)
 
     def __eq__(self, other: object) -> bool:
         if other is None:
@@ -153,7 +183,7 @@ class Money:
         return hash((Money, self.raw, self.scale))
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class Quantity:
     """貨物數量定點小數（以最小貨物單位整數儲存）。
 
@@ -166,9 +196,13 @@ class Quantity:
     scale: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.raw, bool) or not isinstance(self.raw, int):
+        if type(self.raw) is not int and (
+            isinstance(self.raw, bool) or not isinstance(self.raw, int)
+        ):
             raise TypeError(f"Quantity.raw must be int, got {type(self.raw).__name__}")
-        if isinstance(self.scale, bool) or not isinstance(self.scale, int):
+        if type(self.scale) is not int and (
+            isinstance(self.scale, bool) or not isinstance(self.scale, int)
+        ):
             raise TypeError(
                 f"Quantity.scale must be int, got {type(self.scale).__name__}"
             )
@@ -176,39 +210,66 @@ class Quantity:
             raise ValueError(f"Quantity.scale must be >= 1, got {self.scale}")
 
     @classmethod
+    def _from_trusted_raw(cls, raw: int, scale: int) -> Quantity:
+        """內部快速建構路徑（供已確認 raw: int 與 scale >= 1 之算術運算使用）。"""
+        inst = object.__new__(cls)
+        object.__setattr__(inst, "raw", raw)
+        object.__setattr__(inst, "scale", scale)
+        return inst
+
+    @classmethod
     def zero(cls, scale: int) -> Quantity:
+        if cls is Quantity and type(scale) is int and scale >= 1:
+            cached = _QUANTITY_ZERO_CACHE.get(scale)
+            if cached is not None:
+                return cached
+            inst = cls._from_trusted_raw(0, scale)
+            _QUANTITY_ZERO_CACHE[scale] = inst
+            return inst
         return cls(raw=0, scale=scale)
 
     @classmethod
     def from_whole(cls, whole: int, scale: int) -> Quantity:
-        if isinstance(whole, bool) or not isinstance(whole, int):
+        if type(whole) is not int and (
+            isinstance(whole, bool) or not isinstance(whole, int)
+        ):
             raise TypeError(f"whole must be int, got {type(whole).__name__}")
         return cls(raw=whole * scale, scale=scale)
 
     @classmethod
     def from_fraction_floor(cls, value: Fraction, scale: int) -> Quantity:
         """由精確有理數（主單位）向下取整至最小貨物單位（見 economy_v7.md §3）。"""
-        if not isinstance(value, Fraction):
+        if type(value) is not Fraction and not isinstance(value, Fraction):
             raise TypeError(f"value must be Fraction, got {type(value).__name__}")
+        if type(scale) is not int and (
+            isinstance(scale, bool) or not isinstance(scale, int)
+        ):
+            raise TypeError(f"Quantity.scale must be int, got {type(scale).__name__}")
         if scale < 1:
             raise ValueError(f"scale must be >= 1, got {scale}")
-        return cls(raw=_floor_div_fraction(value * scale), scale=scale)
+        raw = (value.numerator * scale) // value.denominator
+        return cls._from_trusted_raw(raw, scale)
 
     @classmethod
     def from_fraction_ceil(cls, value: Fraction, scale: int) -> Quantity:
         """由精確有理數（主單位）向上捨入至最小貨物單位（見 economy_v7.md §3 居民需求捨入）。"""
-        if not isinstance(value, Fraction):
+        if type(value) is not Fraction and not isinstance(value, Fraction):
             raise TypeError(f"value must be Fraction, got {type(value).__name__}")
+        if type(scale) is not int and (
+            isinstance(scale, bool) or not isinstance(scale, int)
+        ):
+            raise TypeError(f"Quantity.scale must be int, got {type(scale).__name__}")
         if scale < 1:
             raise ValueError(f"scale must be >= 1, got {scale}")
-        return cls(raw=_ceil_div_fraction(value * scale), scale=scale)
+        raw = -((-(value.numerator * scale)) // value.denominator)
+        return cls._from_trusted_raw(raw, scale)
 
     def to_fraction(self) -> Fraction:
         """轉為精確主單位有理數。"""
         return Fraction(self.raw, self.scale)
 
     def _require_same_type_and_scale(self, other: object) -> Quantity:
-        if not isinstance(other, Quantity):
+        if type(other) is not Quantity and not isinstance(other, Quantity):
             raise TypeError(
                 f"Cannot operate between Quantity and {type(other).__name__}"
             )
@@ -220,17 +281,17 @@ class Quantity:
 
     def __add__(self, other: Quantity) -> Quantity:
         rhs = self._require_same_type_and_scale(other)
-        return Quantity(raw=self.raw + rhs.raw, scale=self.scale)
+        return Quantity._from_trusted_raw(self.raw + rhs.raw, self.scale)
 
     def __sub__(self, other: Quantity) -> Quantity:
         rhs = self._require_same_type_and_scale(other)
-        return Quantity(raw=self.raw - rhs.raw, scale=self.scale)
+        return Quantity._from_trusted_raw(self.raw - rhs.raw, self.scale)
 
     def __neg__(self) -> Quantity:
-        return Quantity(raw=-self.raw, scale=self.scale)
+        return Quantity._from_trusted_raw(-self.raw, self.scale)
 
     def __abs__(self) -> Quantity:
-        return Quantity(raw=abs(self.raw), scale=self.scale)
+        return Quantity._from_trusted_raw(abs(self.raw), self.scale)
 
     def __eq__(self, other: object) -> bool:
         if other is None:
@@ -259,3 +320,7 @@ class Quantity:
 
     def __hash__(self) -> int:
         return hash((Quantity, self.raw, self.scale))
+
+
+_MONEY_ZERO_CACHE: dict[int, Money] = {}
+_QUANTITY_ZERO_CACHE: dict[int, Quantity] = {}

@@ -952,7 +952,7 @@ class ShipbuildingManager:
                     memo=f"shipbuilding_order:{order_id}:{ship_type_id}",
                 ),
             )
-            world.ledger.verify_conservation()
+            world.ledger.assert_conservation()
 
         if world.accounting_engine is not None:
             world.accounting_engine.record_shipbuilding_prepayment(
@@ -1192,7 +1192,7 @@ class ShipbuildingManager:
                     memo=f"shipbuilding_ordnance:{order.order_id}",
                 ),
             )
-            world.ledger.verify_conservation()
+            world.ledger.assert_conservation()
             if world.accounting_engine is not None:
                 world.accounting_engine.record_shipbuilding_ordnance_cost(
                     dockyard_account=fac.owner_account,
@@ -1310,7 +1310,7 @@ class ShipbuildingManager:
                         tel.dockyard_wallet_expected_net_raw -= part_raw
                     if recipient.account_type is AccountType.DOCKYARD:
                         tel.dockyard_wallet_expected_net_raw += part_raw
-                world.ledger.verify_conservation()
+                world.ledger.assert_conservation()
 
     def activate_pending_orders(
         self, world: MultiCityWorld, *, current_day: int, current_tick: int
@@ -1656,7 +1656,7 @@ class ShipbuildingManager:
                     memo=f"shipbuilding_cancel_refund:{order.order_id}",
                 ),
             )
-            world.ledger.verify_conservation()
+            world.ledger.assert_conservation()
 
         if world.accounting_engine is not None:
             world.accounting_engine.record_shipbuilding_cancellation(

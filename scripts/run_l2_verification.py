@@ -1689,6 +1689,7 @@ def run_scenario_4_b2_and_b4_stress(
             total_unemp_demoted += (
                 pf.demoted_elite_to_middle + pf.demoted_middle_to_poor
             )
+        ledger.archive_entries(prune_rounds_up_to=ds.day_index)
 
     elapsed = time.perf_counter() - t_start
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
@@ -1708,7 +1709,7 @@ def run_scenario_4_b2_and_b4_stress(
         b4_elapsed_seconds=round(elapsed, 3),
         b4_ms_per_tick=round((elapsed * 1000.0) / world.current_tick, 3),
         b4_peak_memory_mb=round(peak_mb, 2),
-        b4_total_ledger_entries=len(ledger.entries),
+        b4_total_ledger_entries=ledger.total_entry_count,
         b4_zombie_fleet_count=_count_zombie_fleets(fleets, ai_cfg, world.current_tick),
         b4_min_trader_balance_raw=min(balances),
         b4_max_trader_balance_raw=max(balances),

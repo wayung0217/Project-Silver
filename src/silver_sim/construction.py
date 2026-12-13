@@ -375,8 +375,19 @@ class ConstructionManager:
         self._rules = rules
         self._housing_zone_quota = housing_zone_quota
         self._projects: dict[str, ConstructionProject] = {}
+        self._active_project_ids: set[str] = set()
+        self._used_building_ids: set[str] = set()
+        self._used_workshop_ids: set[str] = set()
         self._next_seq = 1
         self._accounting_engine: AccountingEngine | None = None
+
+    @staticmethod
+    def _project_sort_key(project: ConstructionProject) -> tuple[int, int, str]:
+        return (
+            0 if project.kind is ConstructionKind.HOUSING else 1,
+            project.created_day,
+            project.project_id,
+        )
 
     @property
     def accounting_engine(self) -> AccountingEngine | None:
@@ -409,19 +420,18 @@ class ConstructionManager:
         return tuple(
             sorted(
                 self._projects.values(),
-                key=lambda p: (
-                    0 if p.kind is ConstructionKind.HOUSING else 1,
-                    p.created_day,
-                    p.project_id,
-                ),
+                key=self._project_sort_key,
             )
         )
 
     def active_projects(self) -> tuple[ConstructionProject, ...]:
+        if not self._active_project_ids:
+            return ()
         return tuple(
-            p
-            for p in self.list_projects()
-            if p.status is not ConstructionStatus.COMPLETED
+            sorted(
+                (self._projects[pid] for pid in self._active_project_ids),
+                key=self._project_sort_key,
+            )
         )
 
     def completed_projects(self) -> tuple[ConstructionProject, ...]:
@@ -718,9 +728,8 @@ class ConstructionManager:
         )
         if not resolved_bid:
             raise ValueError("building_id must be non-empty")
-        for existing in self._projects.values():
-            if existing.housing_spec is not None and existing.housing_spec.building_id == resolved_bid:
-                raise ValueError(f"Duplicate building_id in projects: {resolved_bid!r}")
+        if resolved_bid in self._used_building_ids:
+            raise ValueError(f"Duplicate building_id in projects: {resolved_bid!r}")
 
         # 預先檢驗三圈地段（SUBURB 無上限故只檢參數合法性）
         self._housing_zone_quota.next_ring_for_beds(beds)
@@ -772,9 +781,11 @@ class ConstructionManager:
             workshop_spec=None,
         )
         self._projects[resolved_pid] = project
+        self._active_project_ids.add(resolved_pid)
+        self._used_building_ids.add(resolved_bid)
         if used_auto_seq:
             self._next_seq += 1
-        ledger.verify_conservation()
+        ledger.assert_conservation()
         return project, pulled
 
     def start_workshop_project(
@@ -834,9 +845,8 @@ class ConstructionManager:
             full_input_demands=tuple(sorted(full_input_demands, key=lambda x: x[0])),
             recipe_id=output_good_id if recipe_id is None else recipe_id,
         )
-        for existing in self._projects.values():
-            if existing.workshop_spec is not None and existing.workshop_spec.workshop_id == resolved_wid:
-                raise ValueError(f"Duplicate workshop_id in projects: {resolved_wid!r}")
+        if resolved_wid in self._used_workshop_ids:
+            raise ValueError(f"Duplicate workshop_id in projects: {resolved_wid!r}")
 
         # 先扣款（確保餘額不足或閘門攔截時所有狀態零改動）
         self._charge_construction_cost(
@@ -879,9 +889,11 @@ class ConstructionManager:
             workshop_spec=spec,
         )
         self._projects[resolved_pid] = project
+        self._active_project_ids.add(resolved_pid)
+        self._used_workshop_ids.add(resolved_wid)
         if used_auto_seq:
             self._next_seq += 1
-        ledger.verify_conservation()
+        ledger.assert_conservation()
         return project, pulled
 
     def pull_warehouse_surplus_for_waiting_projects(
@@ -897,7 +909,7 @@ class ConstructionManager:
 
         waiting = [
             p
-            for p in self.list_projects()
+            for p in self.active_projects()
             if p.status is ConstructionStatus.GATHERING_MATERIALS
         ]
         for project in waiting:
@@ -994,7 +1006,7 @@ class ConstructionManager:
         completed: list[ConstructionProject] = []
         building = [
             p
-            for p in self.list_projects()
+            for p in self.active_projects()
             if p.status is ConstructionStatus.BUILDING
         ]
         for project in building:
@@ -1007,6 +1019,7 @@ class ConstructionManager:
                     completed_day=round_index,
                 )
                 self._projects[project.project_id] = done
+                self._active_project_ids.discard(project.project_id)
                 completed.append(done)
             else:
                 self._projects[project.project_id] = replace(

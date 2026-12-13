@@ -611,7 +611,7 @@ def run_daily_settlement(
 
     # === 6. 雙重守恆自動驗算（金錢守恆 + 全倉庫貨物守恆） ===
     money_report = ledger.verify_conservation(round_index=round_index)
-    ledger.verify_conservation()
+    ledger.assert_conservation()
 
     inv_records: list[InventoryConservationRecord] = []
     for wid in sorted_wh_ids:

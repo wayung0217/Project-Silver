@@ -239,6 +239,20 @@ class SeaChart:
             adj[lane.from_node_id].append(lane)
 
         self._nodes = node_map
+        self._port_ids: tuple[str, ...] = tuple(
+            sorted(
+                nid
+                for nid, node in node_map.items()
+                if node.node_type is SeaNodeType.PORT
+            )
+        )
+        self._waypoint_ids: tuple[str, ...] = tuple(
+            sorted(
+                nid
+                for nid, node in node_map.items()
+                if node.node_type is SeaNodeType.WAYPOINT
+            )
+        )
         self._adj: dict[str, tuple[SeaLane, ...]] = {
             nid: tuple(sorted(edges, key=lambda e: e.to_node_id))
             for nid, edges in adj.items()
@@ -278,23 +292,11 @@ class SeaChart:
 
     def list_port_ids(self) -> tuple[str, ...]:
         """依字典序回傳海圖上所有城市港口 ID。"""
-        return tuple(
-            sorted(
-                nid
-                for nid, node in self._nodes.items()
-                if node.node_type is SeaNodeType.PORT
-            )
-        )
+        return self._port_ids
 
     def list_waypoint_ids(self) -> tuple[str, ...]:
         """依字典序回傳海圖上所有海上要衝節點 ID。"""
-        return tuple(
-            sorted(
-                nid
-                for nid, node in self._nodes.items()
-                if node.node_type is SeaNodeType.WAYPOINT
-            )
-        )
+        return self._waypoint_ids
 
     def neighbors(self, node_id: str) -> tuple[SeaLane, ...]:
         if node_id not in self._adj:

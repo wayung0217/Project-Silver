@@ -593,3 +593,22 @@ def test_compute_city_pricing_reference_rate_symmetric_inactive_and_ramp_floor()
             active_city_workshop_min_reference_ratio=Fraction(11, 10),
         )
 
+
+def test_daily_consumption_snapshot_o1_lookup_and_hashability() -> None:
+    """驗證 DailyConsumptionSnapshot 使用 slots 且維持 O(1) 查表、等價比較與可雜湊鍵行為。"""
+    snap_a = DailyConsumptionSnapshot.from_mapping(
+        {"salt": Fraction(3, 2), "rice": Fraction(12, 1)}
+    )
+    snap_b = DailyConsumptionSnapshot.from_mapping(
+        {"rice": Fraction(12, 1), "salt": Fraction(3, 2)}
+    )
+    assert not hasattr(snap_a, "__dict__")
+    assert snap_a.consumption_of("rice") == Fraction(12, 1)
+    assert snap_a.consumption_of("salt") == Fraction(3, 2)
+    assert snap_a.consumption_of("silk") == Fraction(0)
+    assert snap_a.list_goods() == ("rice", "salt")
+    assert snap_a.as_dict() == {"rice": Fraction(12, 1), "salt": Fraction(3, 2)}
+    assert snap_a == snap_b
+    assert hash(snap_a) == hash(snap_b)
+    assert {snap_a: 1}[snap_b] == 1
+

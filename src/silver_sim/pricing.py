@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 from fractions import Fraction
 from typing import Protocol
 
 from silver_sim.fixed_point import Quantity
+
+_ZERO_FRACTION = Fraction(0)
 
 
 class PriceBand(IntEnum):
@@ -80,14 +82,25 @@ class WorkshopProductionCapacitySpec:
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DailyConsumptionSnapshot:
     """交易期內鎖定不動的城市每日消耗量快照（§5.2）。
 
-    內部以精確有理數（貨物主單位 / 天）儲存，並提供確定性排序查詢。
+    內部以精確有理數（貨物主單位 / 天）儲存，並提供確定性排序與 O(1) 查詢。
     """
 
     _by_good: tuple[tuple[str, Fraction], ...]
+    _lookup: dict[str, Fraction] = field(init=False, repr=False, compare=False)
+    _goods: tuple[str, ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        lookup: dict[str, Fraction] = {}
+        goods: list[str] = []
+        for gid, val in self._by_good:
+            lookup.setdefault(gid, val)
+            goods.append(gid)
+        object.__setattr__(self, "_lookup", lookup)
+        object.__setattr__(self, "_goods", tuple(goods))
 
     @classmethod
     def from_mapping(
@@ -104,13 +117,10 @@ class DailyConsumptionSnapshot:
         return cls(_by_good=tuple(items))
 
     def consumption_of(self, good_id: str) -> Fraction:
-        for gid, val in self._by_good:
-            if gid == good_id:
-                return val
-        return Fraction(0)
+        return self._lookup.get(good_id, _ZERO_FRACTION)
 
     def list_goods(self) -> tuple[str, ...]:
-        return tuple(gid for gid, _ in self._by_good)
+        return self._goods
 
     def as_dict(self) -> dict[str, Fraction]:
         return {gid: val for gid, val in self._by_good}

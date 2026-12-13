@@ -449,7 +449,7 @@ class CityMarket:
                 accounting_cost_raw=quote.trade_amount.raw,
             )
 
-        self._ledger.verify_conservation()
+        self._ledger.assert_conservation()
         if self._accounting_engine is not None:
             self._accounting_engine.record_market_buy(
                 city_account=self._city_account,
@@ -544,7 +544,7 @@ class CityMarket:
             accounting_cost_raw=quote.trade_amount.raw,
         )
 
-        self._ledger.verify_conservation()
+        self._ledger.assert_conservation()
         receipt = TradeReceipt(
             round_index=round_index,
             counterparty=seller_account,
@@ -674,7 +674,7 @@ class CityMarket:
         _, city_acct_cogs_raw = self._city_warehouse.withdraw_with_accounting(
             good_id, quantity
         )
-        self._ledger.verify_conservation()
+        self._ledger.assert_conservation()
         if self._accounting_engine is not None:
             self._accounting_engine.record_shipyard_direct_material_buy(
                 city_account=self._city_account,

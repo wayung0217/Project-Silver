@@ -3241,6 +3241,16 @@ class TrampTraderAI:
             if intel_provider is not None
             else RealtimeMarketIntelProvider()
         )
+        self._owner_aware_intel_provider: OwnerAwareMarketIntelProvider | None = (
+            self._intel_provider
+            if isinstance(self._intel_provider, OwnerAwareMarketIntelProvider)
+            else None
+        )
+        self._guild_advisor_intel_provider: GuildAdvisorIntelProvider | None = (
+            self._intel_provider
+            if isinstance(self._intel_provider, GuildAdvisorIntelProvider)
+            else None
+        )
         self._advisor_config = advisor_config
         self._trader_archetypes: dict[str, MerchantArchetype] = (
             dict(trader_archetypes) if trader_archetypes is not None else {}
@@ -3263,6 +3273,7 @@ class TrampTraderAI:
         self._added_ship_seq: dict[str, int] = {}
         self._added_ship_crews: dict[str, int] = {}
         self._last_review_operating_net_raw: dict[AccountId, int] = {}
+        self._pending_review_operating_net_raw: dict[AccountId, int] = {}
         self._exp_ledger_cursor: int = 0
 
         # L2 商會戰略顧問 ＋ 14 天自家踩坑私帳記憶 ＋ L1 班輪執行／熔斷狀態
@@ -3417,7 +3428,7 @@ class TrampTraderAI:
     def _get_sea_distances_by_pair(
         self, world: MultiCityWorld
     ) -> dict[tuple[str, str], Fraction]:
-        city_ids = tuple(sorted(world.list_city_ids()))
+        city_ids = world.list_city_ids()
         if self._sea_distance_cache_cities != city_ids or not self._sea_distance_cache:
             dist_map: dict[tuple[str, str], Fraction] = {}
             for orig_id in city_ids:
@@ -3569,8 +3580,8 @@ class TrampTraderAI:
             legal_ports.add(home_port_id)
 
         owner_key = f"{AccountType.TRADER.value}:{owner_id}"
-        if isinstance(self._intel_provider, GuildAdvisorIntelProvider):
-            known_intels = self._intel_provider.get_guild_advisor_intels(
+        if self._guild_advisor_intel_provider is not None:
+            known_intels = self._guild_advisor_intel_provider.get_guild_advisor_intels(
                 world,
                 owner_account=owner_key,
                 legal_observer_port_ids=sorted(legal_ports),
@@ -4284,23 +4295,24 @@ class TrampTraderAI:
             self._roamer_stop_loss_local_sold_qty_raw += sold_qty_raw
             stats.roamer_stop_loss_local_sold_qty_raw += sold_qty_raw
 
-    def _advance_recent_operating_net_by_trader(
+    def _accumulate_operating_net_from_ledger(
         self, world: MultiCityWorld
-    ) -> dict[AccountId, int]:
-        """計算自上次擴編檢視起各商會的實質營運淨利（raw 整數，排除買船資本支出）。"""
-        entries = world.ledger.entries
-        net_by_trader: dict[AccountId, int] = {}
-        for entry in entries[self._exp_ledger_cursor :]:
+    ) -> None:
+        """以 O(1) 增量游標累計尚未結算之各商會實質營運淨利，確保日終封存前完成游標推進。"""
+        ledger = world.ledger
+        total_seq = ledger.total_entry_count
+        if self._exp_ledger_cursor >= total_seq:
+            return
+        pending = self._pending_review_operating_net_raw
+        for entry in ledger.iter_entries_since(self._exp_ledger_cursor):
             cat = entry.category
             amt = entry.amount.raw
             if cat is MoneyFlowCategory.MARKET_TRADE:
                 if entry.to_account.account_type is AccountType.TRADER:
-                    net_by_trader[entry.to_account] = (
-                        net_by_trader.get(entry.to_account, 0) + amt
-                    )
+                    pending[entry.to_account] = pending.get(entry.to_account, 0) + amt
                 if entry.from_account.account_type is AccountType.TRADER:
-                    net_by_trader[entry.from_account] = (
-                        net_by_trader.get(entry.from_account, 0) - amt
+                    pending[entry.from_account] = (
+                        pending.get(entry.from_account, 0) - amt
                     )
             elif cat in (
                 MoneyFlowCategory.TRADE_TAX,
@@ -4309,10 +4321,18 @@ class TrampTraderAI:
                 MoneyFlowCategory.HARBOR_LIGHTERAGE,
             ):
                 if entry.from_account.account_type is AccountType.TRADER:
-                    net_by_trader[entry.from_account] = (
-                        net_by_trader.get(entry.from_account, 0) - amt
+                    pending[entry.from_account] = (
+                        pending.get(entry.from_account, 0) - amt
                     )
-        self._exp_ledger_cursor = len(entries)
+        self._exp_ledger_cursor = total_seq
+
+    def _advance_recent_operating_net_by_trader(
+        self, world: MultiCityWorld
+    ) -> dict[AccountId, int]:
+        """計算自上次擴編檢視起各商會的實質營運淨利（raw 整數，排除買船資本支出）。"""
+        self._accumulate_operating_net_from_ledger(world)
+        net_by_trader = dict(self._pending_review_operating_net_raw)
+        self._pending_review_operating_net_raw.clear()
         return net_by_trader
 
     def review_fleet_expansions(
@@ -4322,6 +4342,7 @@ class TrampTraderAI:
         exp_cfg = self._config.fleet_expansion
         if exp_cfg is None or not exp_cfg.enabled:
             return 0
+        self._accumulate_operating_net_from_ledger(world)
         if day_index < 1 or (day_index % exp_cfg.review_interval_days) != 0:
             return 0
 
@@ -4401,6 +4422,7 @@ class TrampTraderAI:
                         world=world, fleet=fl, round_index=day_index
                     ):
                         added_now += 1
+        self._accumulate_operating_net_from_ledger(world)
         return added_now
 
     def _can_afford_shipbuilding_order(
@@ -5024,12 +5046,12 @@ class TrampTraderAI:
         port_id: str,
         current_tick: int,
     ) -> dict[str, CityMarketIntel]:
-        if isinstance(self._intel_provider, OwnerAwareMarketIntelProvider):
+        if self._owner_aware_intel_provider is not None:
             owner_key = (
                 f"{fleet.owner_account.account_type.value}:"
                 f"{fleet.owner_account.entity_id}"
             )
-            return self._intel_provider.get_all_trader_city_intel(
+            return self._owner_aware_intel_provider.get_all_trader_city_intel(
                 world,
                 observer_port_id=port_id,
                 owner_account=owner_key,
@@ -5050,12 +5072,12 @@ class TrampTraderAI:
         port_id: str,
         current_tick: int,
     ) -> CityMarketIntel:
-        if isinstance(self._intel_provider, OwnerAwareMarketIntelProvider):
+        if self._owner_aware_intel_provider is not None:
             owner_key = (
                 f"{fleet.owner_account.account_type.value}:"
                 f"{fleet.owner_account.entity_id}"
             )
-            res = self._intel_provider.get_trader_city_intel(
+            res = self._owner_aware_intel_provider.get_trader_city_intel(
                 world,
                 city_id,
                 observer_port_id=port_id,

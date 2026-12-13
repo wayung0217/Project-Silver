@@ -981,3 +981,94 @@ def test_multicity_world_24_tick_construction_and_buy_order_conservation() -> No
     assert any(
         e.category is MoneyFlowCategory.CONSTRUCTION_COST for e in ledger.entries
     )
+
+
+def test_construction_active_project_set_sync_and_duplicate_id_guards() -> None:
+    """驗證 active_projects 集合在建案推進與完工全程精確同步，且完工後重複 ID 仍被阻擋。"""
+    sim, _, city_acct, _, _ = _setup_single_city(
+        inner_cap=120,
+        inner_used=40,
+        outer_cap=80,
+        outer_used=0,
+        poor_pop=100,
+    )
+    base = _base_prices()
+
+    h1 = sim.start_housing_construction(
+        owner_account=city_acct,
+        owner_warehouse=sim.city_warehouse,
+        beds=20,
+        required_materials={
+            "timber": Quantity.from_whole(5, TEST_QTY_SCALE),
+            "bricks": Quantity.from_whole(5, TEST_QTY_SCALE),
+        },
+        base_prices=base,
+        total_build_days=1,
+        cash_cost=Money.from_whole(10, TEST_MONEY_SCALE),
+        project_id="proj_h1",
+        building_id="house_unique_1",
+    )
+    # 故意下高需求讓第二案停在 GATHERING_MATERIALS
+    w1 = sim.start_workshop_construction(
+        owner_account=city_acct,
+        owner_warehouse=sim.city_warehouse,
+        worker_class=ResidentClass.POOR,
+        max_workers=10,
+        output_good_id="bricks",
+        full_output_qty=Quantity.from_whole(5, TEST_QTY_SCALE),
+        full_input_demands=(("timber", Quantity.from_whole(2, TEST_QTY_SCALE)),),
+        required_materials={"timber": Quantity.from_whole(500, TEST_QTY_SCALE)},
+        base_prices=base,
+        total_build_days=2,
+        cash_cost=Money.from_whole(10, TEST_MONEY_SCALE),
+        project_id="proj_w1",
+        workshop_id="ws_unique_1",
+    )
+
+    mgr = sim.construction_manager
+    assert mgr is not None
+    assert h1.status is ConstructionStatus.BUILDING
+    assert w1.status is ConstructionStatus.GATHERING_MATERIALS
+    assert [p.project_id for p in mgr.active_projects()] == [
+        p.project_id
+        for p in mgr.list_projects()
+        if p.status is not ConstructionStatus.COMPLETED
+    ]
+
+    # 推進 1 天：h1 完工移出 active_projects，w1 仍在 active_projects
+    sim.advance_day()
+    assert mgr.get_project("proj_h1").status is ConstructionStatus.COMPLETED
+    assert [p.project_id for p in mgr.active_projects()] == ["proj_w1"]
+    assert [p.project_id for p in mgr.active_projects()] == [
+        p.project_id
+        for p in mgr.list_projects()
+        if p.status is not ConstructionStatus.COMPLETED
+    ]
+
+    # 即使已完工，重複 building_id 或尚在建重複 workshop_id 仍必須拒絕
+    with pytest.raises(ValueError, match="Duplicate building_id"):
+        sim.start_housing_construction(
+            owner_account=city_acct,
+            owner_warehouse=sim.city_warehouse,
+            beds=10,
+            required_materials={"timber": Quantity.from_whole(1, TEST_QTY_SCALE)},
+            base_prices=base,
+            total_build_days=1,
+            cash_cost=Money.from_whole(5, TEST_MONEY_SCALE),
+            building_id="house_unique_1",
+        )
+    with pytest.raises(ValueError, match="Duplicate workshop_id"):
+        sim.start_workshop_construction(
+            owner_account=city_acct,
+            owner_warehouse=sim.city_warehouse,
+            worker_class=ResidentClass.POOR,
+            max_workers=10,
+            output_good_id="bricks",
+            full_output_qty=Quantity.from_whole(5, TEST_QTY_SCALE),
+            full_input_demands=(),
+            required_materials={"timber": Quantity.from_whole(1, TEST_QTY_SCALE)},
+            base_prices=base,
+            total_build_days=1,
+            cash_cost=Money.from_whole(5, TEST_MONEY_SCALE),
+            workshop_id="ws_unique_1",
+        )
