@@ -523,6 +523,40 @@ def _integrate_piecewise_linear_segments(
     return area
 
 
+@dataclass(frozen=True, slots=True)
+class _ExactCurveData:
+    """五段式折線之預展開整數有理數快取，供零配置精確查價與梯形積分使用。"""
+
+    first_x_n: int
+    first_x_d: int
+    first_y: Fraction
+    last_x_n: int
+    last_x_d: int
+    floor_price: Fraction
+    floor_n: int
+    floor_d: int
+    # (xa_n, xa_d, xb_n, xb_d, ya_n, ya_d, yb_n, yb_d, sl_n, sl_d, fa_n, fa_d, ya, yb)
+    segs: tuple[
+        tuple[
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            Fraction,
+            Fraction,
+        ],
+        ...,
+    ]
+
+
 class FiveBandPriceModel:
     """五段式折線價格模型（0–4 燈號、特產高庫存側加寬、對稱彈性、0／4 級直衝上下限、精確梯形積分）。"""
 
@@ -535,8 +569,19 @@ class FiveBandPriceModel:
             tuple[str, bool],
             tuple[tuple[Fraction, Fraction, Fraction, Fraction, Fraction], ...],
         ] = {}
+        self._exact_curve_cache: dict[tuple[str, bool], _ExactCurveData] = {}
+        self._band_bounds_int_cache: dict[
+            tuple[str, bool], tuple[int, int, int, int, int, int, int, int]
+        ] = {}
+        self._band_bounds_float_cache: dict[
+            tuple[str, bool], tuple[float, float, float, float, float]
+        ] = {}
         self._float_knots_cache: dict[
             tuple[str, bool], tuple[tuple[float, float], ...]
+        ] = {}
+        self._float_segments_cache: dict[
+            tuple[str, bool],
+            tuple[tuple[float, float, float, float, float, float], ...],
         ] = {}
 
     def _get_profile(self, good_id: str) -> GoodPriceProfile:
@@ -574,6 +619,85 @@ class FiveBandPriceModel:
         self._float_knots_cache[cache_key] = fk
         return fk
 
+    def clamped_float_segments(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[tuple[float, float, float, float, float, float], ...]:
+        """回傳預計算斜率與全段面積（IEEE-754 位元一致）的唯讀浮點線段快取 `(xa, xb, ya, yb, slope, full_area)`。"""
+        cache_key = (good_id, is_specialty)
+        cached = self._float_segments_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        fk = self.clamped_days_knots_float(good_id, is_specialty=is_specialty)
+        built: list[tuple[float, float, float, float, float, float]] = []
+        half = 0.5
+        for idx in range(len(fk) - 1):
+            xa, ya = fk[idx]
+            xb, yb = fk[idx + 1]
+            if xb == xa:
+                slope = 0.0
+                full_area = ya * (xb - xa)
+            else:
+                slope = (yb - ya) / (xb - xa)
+                pl = ya + slope * 0.0
+                pr = ya + slope * (xb - xa)
+                full_area = (pl + pr) * half * (xb - xa)
+            built.append((xa, xb, ya, yb, slope, full_area))
+        segs = tuple(built)
+        self._float_segments_cache[cache_key] = segs
+        return segs
+
+    def band_bounds_float(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[float, float, float, float, float]:
+        """回傳預計算浮點價位燈號邊界與地板價 `(d1, d2_low, d2_high, d3, floor_f)`。"""
+        cache_key = (good_id, is_specialty)
+        cached = self._band_bounds_float_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        profile = self._get_profile(good_id)
+        d1 = float(profile.band0_width_days)
+        b1_w = float(profile.band1_width_days)
+        d2_low = d1 + b1_w
+        band2_w = float(profile.band2_base_width_days) * (
+            float(profile.specialty_band2_multiplier) if is_specialty else 1.0
+        )
+        d2_high = d2_low + band2_w
+        d3 = d2_high + b1_w
+        floor_f = float(profile.price_floor)
+        bounds = (d1, d2_low, d2_high, d3, floor_f)
+        self._band_bounds_float_cache[cache_key] = bounds
+        return bounds
+
+    def _get_band_bounds_int(
+        self, good_id: str, *, is_specialty: bool
+    ) -> tuple[int, int, int, int, int, int, int, int]:
+        cache_key = (good_id, is_specialty)
+        cached = self._band_bounds_int_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        profile = self._get_profile(good_id)
+        d1 = profile.band0_width_days
+        d2_low = d1 + profile.band1_width_days
+        band2_width = (
+            profile.band2_base_width_days * profile.specialty_band2_multiplier
+            if is_specialty
+            else profile.band2_base_width_days
+        )
+        d2_high = d2_low + band2_width
+        d3 = d2_high + profile.band1_width_days
+        bounds = (
+            d1.numerator,
+            d1.denominator,
+            d2_low.numerator,
+            d2_low.denominator,
+            d2_high.numerator,
+            d2_high.denominator,
+            d3.numerator,
+            d3.denominator,
+        )
+        self._band_bounds_int_cache[cache_key] = bounds
+        return bounds
+
     def _clamped_segments(
         self, good_id: str, *, is_specialty: bool
     ) -> tuple[
@@ -590,11 +714,122 @@ class FiveBandPriceModel:
             for idx in range(len(knots) - 1):
                 xa, ya = knots[idx]
                 xb, yb = knots[idx + 1]
-                slope = (yb - ya) / (xb - xa) if xb != xa else Fraction(0)
+                slope = (yb - ya) / (xb - xa) if xb != xa else _ZERO_FRACTION
                 built.append((xa, xb, ya, yb, slope))
             segs = tuple(built)
             self._segments_cache[cache_key] = segs
         return (segs, knots)
+
+    def _get_exact_curve(
+        self, good_id: str, *, is_specialty: bool
+    ) -> _ExactCurveData:
+        cache_key = (good_id, is_specialty)
+        cached = self._exact_curve_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        profile = self._get_profile(good_id)
+        segs, knots = self._clamped_segments(good_id, is_specialty=is_specialty)
+        half = Fraction(1, 2)
+        built: list[
+            tuple[
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                int,
+                Fraction,
+                Fraction,
+            ]
+        ] = []
+        for xa, xb, ya, yb, slope in segs:
+            fa = (ya + yb) * half * (xb - xa)
+            built.append(
+                (
+                    xa.numerator,
+                    xa.denominator,
+                    xb.numerator,
+                    xb.denominator,
+                    ya.numerator,
+                    ya.denominator,
+                    yb.numerator,
+                    yb.denominator,
+                    slope.numerator,
+                    slope.denominator,
+                    fa.numerator,
+                    fa.denominator,
+                    ya,
+                    yb,
+                )
+            )
+        floor_p = profile.price_floor
+        curve = _ExactCurveData(
+            first_x_n=knots[0][0].numerator,
+            first_x_d=knots[0][0].denominator,
+            first_y=knots[0][1],
+            last_x_n=knots[-1][0].numerator,
+            last_x_d=knots[-1][0].denominator,
+            floor_price=floor_p,
+            floor_n=floor_p.numerator,
+            floor_d=floor_p.denominator,
+            segs=tuple(built),
+        )
+        self._exact_curve_cache[cache_key] = curve
+        return curve
+
+    def eval_continuous_price_at_stock(
+        self,
+        good_id: str,
+        stock_qty: Fraction,
+        daily_consumption: Fraction,
+        *,
+        is_specialty: bool,
+    ) -> Fraction:
+        """依精確有理數庫存量查詢連續五段折線邊際單價（零中介 Fraction 物件分配）。"""
+        curve = self._get_exact_curve(good_id, is_specialty=is_specialty)
+        cn = daily_consumption.numerator
+        if cn <= 0:
+            return curve.floor_price
+        n = stock_qty.numerator * daily_consumption.denominator
+        den = stock_qty.denominator * cn
+        if n * curve.first_x_d <= curve.first_x_n * den:
+            return curve.first_y
+        if n * curve.last_x_d > curve.last_x_n * den:
+            return curve.floor_price
+        for (
+            xa_n,
+            xa_d,
+            xb_n,
+            xb_d,
+            ya_n,
+            ya_d,
+            _,
+            _,
+            sl_n,
+            sl_d,
+            _,
+            _,
+            ya,
+            yb,
+        ) in curve.segs:
+            if xa_n * den <= n * xa_d and n * xb_d <= xb_n * den:
+                if sl_n == 0 or n * xa_d == xa_n * den:
+                    return ya
+                if n * xb_d == xb_n * den:
+                    return yb
+                dx_n = n * xa_d - xa_n * den
+                dx_d = den * xa_d
+                return Fraction(
+                    ya_n * sl_d * dx_d + sl_n * ya_d * dx_n,
+                    ya_d * sl_d * dx_d,
+                )
+        return curve.floor_price
 
     def band_at(
         self,
@@ -606,32 +841,26 @@ class FiveBandPriceModel:
     ) -> PriceBand:
         if stock.raw < 0:
             raise ValueError(f"stock cannot be negative, got raw={stock.raw}")
-        if daily_consumption < 0:
+        cn = daily_consumption.numerator
+        if cn < 0:
             raise ValueError(
                 f"daily_consumption cannot be negative, got {daily_consumption}"
             )
-        profile = self._get_profile(good_id)
-        if daily_consumption == 0:
+        d1_n, d1_d, d2l_n, d2l_d, d2h_n, d2h_d, d3_n, d3_d = self._get_band_bounds_int(
+            good_id, is_specialty=is_specialty
+        )
+        if cn == 0:
             return PriceBand.BAND_4_GLUT
 
-        d = stock.to_fraction() / daily_consumption
-        d1 = profile.band0_width_days
-        d2_low = d1 + profile.band1_width_days
-        band2_width = (
-            profile.band2_base_width_days * profile.specialty_band2_multiplier
-            if is_specialty
-            else profile.band2_base_width_days
-        )
-        d2_high = d2_low + band2_width
-        d3 = d2_high + profile.band1_width_days
-
-        if d < d1:
+        n = stock.raw * daily_consumption.denominator
+        den = stock.scale * cn
+        if n * d1_d < d1_n * den:
             return PriceBand.BAND_0_CRITICAL
-        if d < d2_low:
+        if n * d2l_d < d2l_n * den:
             return PriceBand.BAND_1_SHORTAGE
-        if d <= d2_high:
+        if n * d2h_d <= d2h_n * den:
             return PriceBand.BAND_2_EQUILIBRIUM
-        if d <= d3:
+        if n * d3_d <= d3_n * den:
             return PriceBand.BAND_3_SURPLUS
         return PriceBand.BAND_4_GLUT
 
@@ -645,18 +874,51 @@ class FiveBandPriceModel:
     ) -> Fraction:
         if stock.raw < 0:
             raise ValueError(f"stock cannot be negative, got raw={stock.raw}")
-        if daily_consumption < 0:
+        cn = daily_consumption.numerator
+        if cn < 0:
             raise ValueError(
                 f"daily_consumption cannot be negative, got {daily_consumption}"
             )
-        profile = self._get_profile(good_id)
+        curve = self._get_exact_curve(good_id, is_specialty=is_specialty)
         # §5.2：消耗量為 0 時可支撐天數視為無限大，價格等於價格下限
-        if daily_consumption == 0:
-            return profile.price_floor
+        if cn == 0:
+            return curve.floor_price
 
-        d = stock.to_fraction() / daily_consumption
-        segs, knots = self._clamped_segments(good_id, is_specialty=is_specialty)
-        return _eval_piecewise_linear_segments(segs, knots, profile.price_floor, d)
+        n = stock.raw * daily_consumption.denominator
+        den = stock.scale * cn
+        if n * curve.first_x_d <= curve.first_x_n * den:
+            return curve.first_y
+        if n * curve.last_x_d > curve.last_x_n * den:
+            return curve.floor_price
+
+        for (
+            xa_n,
+            xa_d,
+            xb_n,
+            xb_d,
+            ya_n,
+            ya_d,
+            _,
+            _,
+            sl_n,
+            sl_d,
+            _,
+            _,
+            ya,
+            yb,
+        ) in curve.segs:
+            if xa_n * den <= n * xa_d and n * xb_d <= xb_n * den:
+                if sl_n == 0 or n * xa_d == xa_n * den:
+                    return ya
+                if n * xb_d == xb_n * den:
+                    return yb
+                dx_n = n * xa_d - xa_n * den
+                dx_d = den * xa_d
+                return Fraction(
+                    ya_n * sl_d * dx_d + sl_n * ya_d * dx_n,
+                    ya_d * sl_d * dx_d,
+                )
+        return curve.floor_price
 
     def trade_value(
         self,
@@ -667,29 +929,117 @@ class FiveBandPriceModel:
         *,
         is_specialty: bool,
     ) -> Fraction:
-        if stock_before.raw < 0 or stock_after.raw < 0:
+        r_b = stock_before.raw
+        r_a = stock_after.raw
+        if r_b < 0 or r_a < 0:
             raise ValueError("stock_before and stock_after must be >= 0")
-        if stock_before.scale != stock_after.scale:
+        scale = stock_before.scale
+        if scale != stock_after.scale:
             raise ValueError("stock_before and stock_after scale mismatch")
-        if daily_consumption < 0:
+        cn = daily_consumption.numerator
+        if cn < 0:
             raise ValueError(
                 f"daily_consumption cannot be negative, got {daily_consumption}"
             )
 
-        profile = self._get_profile(good_id)
-        q_low = min(stock_before.to_fraction(), stock_after.to_fraction())
-        q_high = max(stock_before.to_fraction(), stock_after.to_fraction())
-        if q_high == q_low:
-            return Fraction(0)
+        curve = self._get_exact_curve(good_id, is_specialty=is_specialty)
+        if r_b == r_a:
+            return _ZERO_FRACTION
+        q_low_raw = r_b if r_b < r_a else r_a
+        q_high_raw = r_a if r_b < r_a else r_b
 
         # §5.2：消耗量為 0 時價格恆等於地板價，面積 = 地板價 × 交易量
-        if daily_consumption == 0:
-            return profile.price_floor * (q_high - q_low)
+        if cn == 0:
+            return Fraction(curve.floor_n * (q_high_raw - q_low_raw), curve.floor_d * scale)
 
-        d_low = q_low / daily_consumption
-        d_high = q_high / daily_consumption
-        segs, knots = self._clamped_segments(good_id, is_specialty=is_specialty)
-        d_area = _integrate_piecewise_linear_segments(
-            segs, knots, profile.price_floor, d_low, d_high
-        )
-        return d_area * daily_consumption
+        cd = daily_consumption.denominator
+        nl = q_low_raw * cd
+        nh = q_high_raw * cd
+        den = scale * cn
+
+        acc_n = 0
+        acc_d = 1
+
+        for (
+            xa_n,
+            xa_d,
+            xb_n,
+            xb_d,
+            ya_n,
+            ya_d,
+            _,
+            _,
+            sl_n,
+            sl_d,
+            fa_n,
+            fa_d,
+            _,
+            _,
+        ) in curve.segs:
+            if xb_n * den <= nl * xb_d:
+                continue
+            if xa_n * den >= nh * xa_d:
+                break
+
+            if nl * xa_d <= xa_n * den and xb_n * den <= nh * xb_d:
+                seg_n = fa_n
+                seg_d = fa_d
+            else:
+                if xa_n * den >= nl * xa_d:
+                    l_n = xa_n
+                    l_d = xa_d
+                else:
+                    l_n = nl
+                    l_d = den
+
+                if xb_n * den <= nh * xb_d:
+                    r_n = xb_n
+                    r_d = xb_d
+                else:
+                    r_n = nh
+                    r_d = den
+
+                width_n = r_n * l_d - l_n * r_d
+                if width_n <= 0:
+                    continue
+                width_d = r_d * l_d
+                if sl_n == 0:
+                    seg_n = ya_n * width_n
+                    seg_d = ya_d * width_d
+                else:
+                    sum_lr_n = l_n * r_d + r_n * l_d
+                    diff_n = sum_lr_n * xa_d - 2 * xa_n * width_d
+                    mid_p_n = 2 * ya_n * sl_d * width_d * xa_d + ya_d * sl_n * diff_n
+                    mid_p_d = 2 * ya_d * sl_d * width_d * xa_d
+                    seg_n = width_n * mid_p_n
+                    seg_d = width_d * mid_p_d
+
+            if seg_n != 0:
+                if acc_n == 0:
+                    acc_n = seg_n
+                    acc_d = seg_d
+                else:
+                    acc_n = acc_n * seg_d + seg_n * acc_d
+                    acc_d = acc_d * seg_d
+
+        if nh * curve.last_x_d > curve.last_x_n * den:
+            if nl * curve.last_x_d >= curve.last_x_n * den:
+                tl_n = nl
+                tl_d = den
+            else:
+                tl_n = curve.last_x_n
+                tl_d = curve.last_x_d
+            tail_w_n = nh * tl_d - tl_n * den
+            if tail_w_n > 0:
+                tail_n = curve.floor_n * tail_w_n
+                tail_d = curve.floor_d * den * tl_d
+                if acc_n == 0:
+                    acc_n = tail_n
+                    acc_d = tail_d
+                else:
+                    acc_n = acc_n * tail_d + tail_n * acc_d
+                    acc_d = acc_d * tail_d
+
+        if acc_n == 0:
+            return _ZERO_FRACTION
+        return Fraction(acc_n * cn, acc_d * cd)

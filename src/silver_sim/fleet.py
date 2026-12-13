@@ -663,14 +663,15 @@ class Fleet:
         self._fleet_id = fleet_id
         self._owner_account = owner_account
         self._ships: tuple[Ship, ...] = tuple(sorted(ships, key=lambda s: s.ship_id))
-        self._min_hull_ratio: Fraction = min(s.hull_ratio for s in self._ships)
-        self._has_deep_draft_ship: bool = any(
-            s.ship_type.is_deep_draft for s in self._ships
-        )
-        self._deep_draft_cargo_capacity: Fraction = sum(
-            (s.ship_type.cargo_capacity for s in self._ships if s.ship_type.is_deep_draft),
-            Fraction(0),
-        )
+        self._min_hull_ratio: Fraction = Fraction(1)
+        self._has_deep_draft_ship: bool = False
+        self._deep_draft_cargo_capacity: Fraction = Fraction(0)
+        self._speed_cells_per_tick: Fraction = Fraction(0)
+        self._total_cargo_capacity: Fraction = Fraction(0)
+        self._crew_wage_per_day: Fraction = Fraction(0)
+        self._total_crew: int = 0
+        self._effective_speed_cache: tuple[HullRepairConfig, Fraction] | None = None
+        self._refresh_ship_caches()
         self._status = FleetStatus.DOCKED
         self._current_port_id: str | None = port_id
         self._arrived_tick = arrived_tick
@@ -736,17 +737,50 @@ class Fleet:
         """隊內所有船隻之最低船體耐久比例（[0, 1]）。"""
         return self._min_hull_ratio
 
+    def _refresh_ship_caches(self) -> None:
+        ships = self._ships
+        self._min_hull_ratio = min(s.hull_ratio for s in ships)
+        has_deep = False
+        deep_cap = Fraction(0)
+        min_speed = ships[0].ship_type.speed_cells_per_tick
+        tot_cap = Fraction(0)
+        tot_wage = Fraction(0)
+        tot_crew = 0
+        for s in ships:
+            st = s.ship_type
+            cap = st.cargo_capacity
+            tot_cap += cap
+            if st.is_deep_draft:
+                has_deep = True
+                deep_cap += cap
+            if st.speed_cells_per_tick < min_speed:
+                min_speed = st.speed_cells_per_tick
+            tot_wage += s.daily_crew_wage
+            tot_crew += s.effective_crew_count
+        self._has_deep_draft_ship = has_deep
+        self._deep_draft_cargo_capacity = deep_cap
+        self._speed_cells_per_tick = min_speed
+        self._total_cargo_capacity = tot_cap
+        self._crew_wage_per_day = tot_wage
+        self._total_crew = tot_crew
+        self._effective_speed_cache = None
+
     def effective_speed_cells_per_tick(
         self, hull_config: HullRepairConfig | None = None
     ) -> Fraction:
         """隊內最慢有效航速（綠燈 100%，黃燈線性降速，關閉開關時回傳原基準航速）。"""
         if hull_config is None or not hull_config.enabled:
-            return self.speed_cells_per_tick
-        return min(
+            return self._speed_cells_per_tick
+        cached = self._effective_speed_cache
+        if cached is not None and (cached[0] is hull_config or cached[0] == hull_config):
+            return cached[1]
+        speed = min(
             s.ship_type.speed_cells_per_tick
             * compute_hull_speed_multiplier(s.hull_ratio, hull_config)
             for s in self._ships
         )
+        self._effective_speed_cache = (hull_config, speed)
+        return speed
 
     @property
     def voyage(self) -> VoyageState | None:
@@ -759,12 +793,12 @@ class Fleet:
     @property
     def speed_cells_per_tick(self) -> Fraction:
         """船隊航速取決於隊內最慢的那艘船（economy_v8.md §7.2）。"""
-        return min(s.ship_type.speed_cells_per_tick for s in self._ships)
+        return self._speed_cells_per_tick
 
     @property
     def total_cargo_capacity(self) -> Fraction:
         """船隊共用總貨艙容量等於隊內各船容量加總（economy_v8.md §7.2）。"""
-        return sum((s.ship_type.cargo_capacity for s in self._ships), Fraction(0))
+        return self._total_cargo_capacity
 
     @property
     def has_deep_draft_ship(self) -> bool:
@@ -779,12 +813,12 @@ class Fleet:
     @property
     def crew_wage_per_day(self) -> Fraction:
         """船隊每日船員薪資總額（economy_v8.md §4.2）。"""
-        return sum((s.daily_crew_wage for s in self._ships), Fraction(0))
+        return self._crew_wage_per_day
 
     @property
     def total_crew(self) -> int:
         """船隊目前編制總水手人數。"""
-        return sum(s.effective_crew_count for s in self._ships)
+        return self._total_crew
 
     @property
     def docked_sort_key(self) -> tuple[int, str]:
@@ -838,12 +872,7 @@ class Fleet:
                 raise ValueError(f"Duplicate ship_id in fleet: {ship.ship_id!r}")
             seen.add(ship.ship_id)
         self._ships = tuple(sorted(new_ships, key=lambda s: s.ship_id))
-        self._min_hull_ratio = min(s.hull_ratio for s in self._ships)
-        self._has_deep_draft_ship = any(s.ship_type.is_deep_draft for s in self._ships)
-        self._deep_draft_cargo_capacity = sum(
-            (s.ship_type.cargo_capacity for s in self._ships if s.ship_type.is_deep_draft),
-            Fraction(0),
-        )
+        self._refresh_ship_caches()
 
     def update_ships_hull(
         self, updated_hull_raw_by_ship_id: Mapping[str, int]
@@ -858,6 +887,7 @@ class Fleet:
             for ship in self._ships
         )
         self._min_hull_ratio = min(s.hull_ratio for s in self._ships)
+        self._effective_speed_cache = None
 
     def start_repair(
         self,
@@ -1134,6 +1164,12 @@ class FleetRegistry:
         self._fleets: dict[str, Fleet] = {}
         self._ship_ids: set[str] = set()
         self._accounting_engine: AccountingEngine | None = None
+        self._sorted_fleet_ids_cache: tuple[str, ...] | None = None
+        self._sorted_fleets_cache: tuple[Fleet, ...] | None = None
+
+    def _invalidate_fleet_list_caches(self) -> None:
+        self._sorted_fleet_ids_cache = None
+        self._sorted_fleets_cache = None
 
     @property
     def accounting_engine(self) -> AccountingEngine | None:
@@ -1183,6 +1219,7 @@ class FleetRegistry:
             home_port_id=home_port_id,
         )
         self._fleets[fleet_id] = fleet
+        self._invalidate_fleet_list_caches()
         for ship in ships:
             self._ship_ids.add(ship.ship_id)
         return fleet
@@ -1193,10 +1230,15 @@ class FleetRegistry:
         return self._fleets[fleet_id]
 
     def list_fleet_ids(self) -> tuple[str, ...]:
-        return tuple(sorted(self._fleets.keys()))
+        if self._sorted_fleet_ids_cache is None:
+            self._sorted_fleet_ids_cache = tuple(sorted(self._fleets.keys()))
+        return self._sorted_fleet_ids_cache
 
     def list_fleets(self) -> tuple[Fleet, ...]:
-        return tuple(self._fleets[fid] for fid in sorted(self._fleets.keys()))
+        if self._sorted_fleets_cache is None:
+            fids = self.list_fleet_ids()
+            self._sorted_fleets_cache = tuple(self._fleets[fid] for fid in fids)
+        return self._sorted_fleets_cache
 
     def snapshot_ship_crews(self) -> dict[str, int]:
         """依船隻編號字典序回傳全圖每艘船目前的水手人數快照。"""
@@ -1288,6 +1330,7 @@ class FleetRegistry:
                 fleet_ids=(target_fleet_id, source_fleet_id),
             )
         del self._fleets[source_fleet_id]
+        self._invalidate_fleet_list_caches()
         return target
 
     def add_ship_to_fleet(self, fleet_id: str, ship: Ship) -> Fleet:
@@ -1435,6 +1478,7 @@ class FleetRegistry:
                 fleet_ids=(source_fleet_id,),
             )
         self._fleets[new_fleet_id] = new_fleet
+        self._invalidate_fleet_list_caches()
         return source, new_fleet
 
     def depart_fleet(

@@ -1191,3 +1191,155 @@ def test_l4a_get_guild_advisor_intels_home_vs_free_sea_zero_leak() -> None:
     assert free_sea_view["port_a"].observed_tick == 0
     assert free_sea_view["port_c"].observed_tick == 0
 
+
+def test_pure_integer_mean_reversion_bit_exact_vs_fraction_formula() -> None:
+    """驗證 Wave 2 純整數均值回歸＋飽和跨刻快取，與原 Fraction 參考公式於各天數邊界 100% 逐位元一致。"""
+    cfg = BrokerIntelConfig(
+        stale_specialty_target_days=Fraction(27, 4),
+        stale_non_specialty_target_days=Fraction(13, 3),
+        reversion_horizon_days=7,
+    )
+    world, broker, _, _, _ = _make_three_port_world(broker_cfg=cfg)
+    raw_snap = broker.port_ledger_snapshot("port_a")["port_c"]
+    obs_tick = raw_snap.observed_tick
+    tpd = world.config.ticks_per_day
+    horizon = Fraction(cfg.reversion_horizon_days, 1)
+    horizon_ticks = cfg.reversion_horizon_days * tpd
+    qty_scale_frac = Fraction(raw_snap.qty_scale, 1)
+
+    def _reference_reverted_raw(gid: str, current_tick: int) -> int:
+        orig_qty = raw_snap.stock_of(gid)
+        age_ticks = max(0, current_tick - obs_tick)
+        if age_ticks <= 0:
+            return orig_qty.raw
+        cons_ref = raw_snap.consumption_of(gid)
+        if cons_ref <= 0:
+            return orig_qty.raw
+        age_days = Fraction(age_ticks, tpd)
+        weight = Fraction(1, 1) if age_days >= horizon else (age_days / horizon)
+        one_minus_w = Fraction(1, 1) - weight
+        obs_days = orig_qty.to_fraction() / cons_ref
+        target_days = (
+            cfg.stale_specialty_target_days
+            if raw_snap.local_production_of(gid) > 0
+            else cfg.stale_non_specialty_target_days
+        )
+        reverted_days = obs_days * one_minus_w + target_days * weight
+        reverted_raw_frac = reverted_days * cons_ref * qty_scale_frac
+        return max(0, reverted_raw_frac.numerator // reverted_raw_frac.denominator)
+
+    test_ticks = (
+        obs_tick,
+        obs_tick + 1,
+        obs_tick + 7,
+        obs_tick + 13,
+        obs_tick + tpd,
+        obs_tick + 83,
+        obs_tick + horizon_ticks - 1,
+        obs_tick + horizon_ticks,
+        obs_tick + horizon_ticks + 1,
+        obs_tick + horizon_ticks + 47,
+    )
+    for t in test_ticks:
+        reverted = broker._revert_snapshot_for_trader(  # noqa: SLF001
+            world, raw_snap, current_tick=t
+        )
+        for gid in ("grain", "cloth", "iron"):
+            assert reverted.stock_of(gid).raw == _reference_reverted_raw(gid, t)
+
+
+def test_broker_intel_refreshes_immediately_on_l4c_price_escalation_and_market_change() -> None:
+    """驗證急單建單、L4C 階梯追價與目的港庫存／市價變動後，牙行廣播快取立即反映最新急單單價。"""
+    from silver_sim.buy_orders import PortBuyOrder
+
+    cfg = BrokerIntelConfig(global_broadcast_buy_orders=True)
+    world, broker, _, trader_b, player_1 = _make_three_port_world(broker_cfg=cfg)
+    city_c = world.get_city("port_c")
+    # 清空 port_c 鐵礦庫存，讓缺料急單可取得完整 max_unit_price（無現貨套利夾制）
+    city_c.market.city_warehouse.withdraw("iron", Quantity.from_whole(50, TEST_QTY_SCALE))
+
+    # 1) 同 tick 先建立初始快取（無急單）
+    initial_intel = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert initial_intel.buy_orders_of("iron") == ()
+    assert initial_intel.buy_orders_of("grain") == ()
+
+    # 2) 新增兩張急單（iron 固定上限價、grain 掛市價 1.2x 倍率）-> 同 tick 必須立刻刷新
+    iron_order = PortBuyOrder(
+        order_id="bo_l4c_iron",
+        city_id="port_c",
+        owner_account=player_1,
+        purpose=BuyOrderPurpose.SHIPBUILDING,
+        target_id="ship_1",
+        good_id="iron",
+        remaining_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
+        max_unit_price=Fraction(25, 1),
+        priority_rank=1,
+        created_day=0,
+    )
+    grain_order = PortBuyOrder(
+        order_id="bo_mkt_grain",
+        city_id="port_c",
+        owner_account=player_1,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="house_c",
+        good_id="grain",
+        remaining_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
+        max_unit_price=Fraction(100, 1),
+        priority_rank=2,
+        created_day=0,
+        market_premium_multiplier=Fraction(6, 5),
+    )
+    city_c.buy_order_book.add_order(iron_order)
+    city_c.buy_order_book.add_order(grain_order)
+
+    intel_after_add = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert intel_after_add.buy_orders_of("iron")[0].effective_unit_price == Fraction(25, 1)
+    grain_eff_before = intel_after_add.buy_orders_of("grain")[0].effective_unit_price
+
+    # 3) 觸發 L4C 階梯追價 update_order_max_unit_price -> 不可命中陳舊 25 元快取
+    city_c.buy_order_book.update_order_max_unit_price("bo_l4c_iron", Fraction(33, 1))
+    intel_after_escalate = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert intel_after_escalate.buy_orders_of("iron")[0].effective_unit_price == Fraction(33, 1)
+
+    # 4) 市場庫存驟降推升現貨價格 -> 掛勾市價／上限之 grain 急單有效單價於同 tick 即時同步上升
+    city_c.market.city_warehouse.withdraw("grain", Quantity.from_whole(15, TEST_QTY_SCALE))
+    intel_after_mkt = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert intel_after_mkt.buy_orders_of("grain")[0].effective_unit_price > grain_eff_before
+
+    # 5) 城市倉庫補入現貨後（warehouse stock 變動），iron 有效急單價受市價夾制並即時失效更新
+    city_c.market.city_warehouse.deposit(
+        "iron", Quantity.from_whole(50, TEST_QTY_SCALE), Fraction(4, 1)
+    )
+    intel_after_restock = broker.get_trader_city_intel(
+        world,
+        "port_c",
+        observer_port_id="port_a",
+        owner_account=owner_book_key(trader_b),
+        current_tick=1,
+    )
+    assert intel_after_restock.buy_orders_of("iron")[0].effective_unit_price == Fraction(4, 1)
+

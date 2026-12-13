@@ -103,19 +103,20 @@ def compute_voyage_ticks(
     min_voyage_ticks: int,
 ) -> int:
     """依航程總格數、船隊航速與最短航程下限精確計算預計航行 tick 數（向上取整）。"""
-    if total_distance_cells <= 0:
+    if total_distance_cells.numerator <= 0:
         raise ValueError(
             f"total_distance_cells must be > 0, got {total_distance_cells}"
         )
-    if speed_cells_per_tick <= 0:
+    if speed_cells_per_tick.numerator <= 0:
         raise ValueError(
             f"speed_cells_per_tick must be > 0, got {speed_cells_per_tick}"
         )
     if min_voyage_ticks < 1:
         raise ValueError(f"min_voyage_ticks must be >= 1, got {min_voyage_ticks}")
 
-    ratio = total_distance_cells / speed_cells_per_tick
-    raw_ticks = (ratio.numerator + ratio.denominator - 1) // ratio.denominator
+    num = total_distance_cells.numerator * speed_cells_per_tick.denominator
+    den = total_distance_cells.denominator * speed_cells_per_tick.numerator
+    raw_ticks = (num + den - 1) // den
     return max(min_voyage_ticks, raw_ticks)
 
 

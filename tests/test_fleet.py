@@ -616,3 +616,107 @@ def test_global_goods_conservation_tracks_warehouses_and_in_transit_fleets() -> 
         verify_global_goods_conservation(
             before_totals=before, after_totals=tampered, qty_scale=TEST_QTY_SCALE
         )
+
+
+def test_fleet_cached_attributes_and_effective_speed_invalidation() -> None:
+    """驗證 Fleet 聚合屬性快取與有效航速快取在耗損、修船、加船與拆併隊後即時更新，絕無陳舊快取。"""
+    from silver_sim.fleet import DraftClass
+    from silver_sim.hull_repair import HullRepairConfig
+
+    chart, _, _, _, _, _, registry, _, player_acct, _ = _setup_two_port_env()
+    fast_shallow = ShipTypeSpec(
+        ship_type_id="fast_shallow",
+        speed_cells_per_tick=Fraction(8, 1),
+        cargo_capacity=Fraction(40, 1),
+        crew_wage_per_day=Fraction(20, 1),
+        min_crew=5,
+        standard_crew=10,
+        max_crew=10,
+        sailor_wage_per_day=Fraction(2, 1),
+        draft_class=DraftClass.SHALLOW,
+    )
+    slow_deep = ShipTypeSpec(
+        ship_type_id="slow_deep",
+        speed_cells_per_tick=Fraction(4, 1),
+        cargo_capacity=Fraction(60, 1),
+        crew_wage_per_day=Fraction(45, 1),
+        min_crew=8,
+        standard_crew=15,
+        max_crew=15,
+        sailor_wage_per_day=Fraction(3, 1),
+        draft_class=DraftClass.DEEP,
+    )
+    hull_cfg = HullRepairConfig(
+        enabled=True,
+        yellow_zone_upper_ratio=Fraction(3, 5),
+        yellow_min_speed_ratio=Fraction(1, 2),
+        red_zone_mandatory_ratio=Fraction(1, 5),
+    )
+
+    fl = registry.create_fleet(
+        "f_cached",
+        owner_account=player_acct,
+        port_id="port_a",
+        ships=(Ship("s1", fast_shallow, crew_count=10, hull_scale=100, current_hull_raw=10000),),
+        sea_chart=chart,
+    )
+    assert registry.list_fleet_ids() == ("f_cached",)
+    assert registry.list_fleets() == (fl,)
+    assert fl.speed_cells_per_tick == Fraction(8, 1)
+    assert fl.total_cargo_capacity == Fraction(40, 1)
+    assert fl.total_crew == 10
+    assert fl.crew_wage_per_day == Fraction(20, 1)
+    assert bool(fl.has_deep_draft_ship) is False
+    assert fl.deep_draft_cargo_capacity == Fraction(0, 1)
+    # 連續查詢兩次覆蓋快取命中與等價 HullRepairConfig 比較路徑
+    assert fl.effective_speed_cells_per_tick(hull_cfg) == Fraction(8, 1)
+    assert fl.effective_speed_cells_per_tick(
+        HullRepairConfig(
+            enabled=True,
+            yellow_zone_upper_ratio=Fraction(3, 5),
+            yellow_min_speed_ratio=Fraction(1, 2),
+            red_zone_mandatory_ratio=Fraction(1, 5),
+        )
+    ) == Fraction(8, 1)
+
+    # 1) 船體損耗至黃燈中點（40% 耐久 -> [20%, 60%] 線性折減係數 0.75，8 * 0.75 = 6）
+    fl.update_ships_hull({"s1": 4000})
+    assert fl.effective_speed_cells_per_tick(hull_cfg) == Fraction(6, 1)
+
+    # 2) 進塢維修恢復至 100% -> 航速快取必須即時恢復滿速 8
+    fl.start_repair(complete_tick=5, updated_hull_raw_by_ship_id={"s1": 10000})
+    assert fl.effective_speed_cells_per_tick(hull_cfg) == Fraction(8, 1)
+
+    # 3) 加掛慢速深吃水船隻 -> 所有聚合作業屬性與有效航速立即更新
+    registry.add_ship_to_fleet(
+        "f_cached",
+        Ship("s2", slow_deep, crew_count=15, hull_scale=100, current_hull_raw=10000),
+    )
+    assert fl.speed_cells_per_tick == Fraction(4, 1)
+    assert fl.effective_speed_cells_per_tick(hull_cfg) == Fraction(4, 1)
+    assert fl.total_cargo_capacity == Fraction(100, 1)
+    assert fl.total_crew == 25
+    assert fl.crew_wage_per_day == Fraction(65, 1)
+    assert bool(fl.has_deep_draft_ship) is True
+    assert fl.deep_draft_cargo_capacity == Fraction(60, 1)
+
+    # 4) 拆隊與併隊後，FleetRegistry 清單快取與兩隊個別屬性即時刷新
+    src, new_fl = registry.split_fleet(
+        source_fleet_id="f_cached",
+        new_fleet_id="f_split",
+        moved_ship_ids=("s2",),
+        default_good_cargo_space=TEST_DEFAULT_SPACE,
+    )
+    assert registry.list_fleet_ids() == ("f_cached", "f_split")
+    assert registry.list_fleets() == (src, new_fl)
+    assert src.speed_cells_per_tick == Fraction(8, 1)
+    assert bool(src.has_deep_draft_ship) is False
+    assert new_fl.speed_cells_per_tick == Fraction(4, 1)
+    assert bool(new_fl.has_deep_draft_ship) is True
+
+    registry.merge_fleets(target_fleet_id="f_cached", source_fleet_id="f_split")
+    assert registry.list_fleet_ids() == ("f_cached",)
+    assert registry.list_fleets() == (fl,)
+    assert fl.speed_cells_per_tick == Fraction(4, 1)
+    assert bool(fl.has_deep_draft_ship) is True
+    assert fl.total_cargo_capacity == Fraction(100, 1)

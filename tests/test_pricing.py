@@ -612,3 +612,126 @@ def test_daily_consumption_snapshot_o1_lookup_and_hashability() -> None:
     assert hash(snap_a) == hash(snap_b)
     assert {snap_a: 1}[snap_b] == 1
 
+
+def test_five_band_exact_integer_fast_paths_match_reference_segments() -> None:
+    """驗證 Wave 2 FiveBandPriceModel 純整數價格與積分快路徑與參考 Fraction 分段公式完全 0 誤差。"""
+    from silver_sim.pricing import (
+        _eval_piecewise_linear_segments,
+        _integrate_piecewise_linear_segments,
+    )
+
+    profiles = {
+        "standard": _make_profile(),
+        "clamped": _make_profile(
+            base_price=Fraction(100, 1),
+            price_floor=Fraction(92, 1),
+            price_ceiling=Fraction(106, 1),
+            elasticity=Fraction(3, 2),
+        ),
+    }
+    model = FiveBandPriceModel(profiles)
+    daily_cases = (Fraction(0), Fraction(10, 1), Fraction(7, 3))
+
+    for gid in ("standard", "clamped"):
+        for is_spec in (False, True):
+            segs, knots = model._clamped_segments(gid, is_specialty=is_spec)  # noqa: SLF001
+            floor_px = profiles[gid].price_floor
+            profile = profiles[gid]
+            b2_w = (
+                profile.band2_base_width_days * profile.specialty_band2_multiplier
+                if is_spec
+                else profile.band2_base_width_days
+            )
+            d1 = profile.band0_width_days
+            d2l = d1 + profile.band1_width_days
+            d2h = d2l + b2_w
+            d3 = d2h + profile.band1_width_days
+
+            for daily in daily_cases:
+                sample_days: tuple[Fraction, ...]
+                if daily == 0:
+                    sample_days = (Fraction(0), Fraction(5, 1))
+                else:
+                    sample_days = (
+                        Fraction(0),
+                        Fraction(3, 2),
+                        d1,
+                        d1 + Fraction(1, 100),
+                        (d1 + d2l) / 2,
+                        d2l,
+                        d2h,
+                        d3,
+                        knots[-1][0],
+                        knots[-1][0] + Fraction(15, 1),
+                    )
+                for d_val in sample_days:
+                    stock_f = d_val * daily
+                    stock_q = Quantity(
+                        raw=round(stock_f * TEST_QTY_SCALE), scale=TEST_QTY_SCALE
+                    )
+                    exact_d = stock_q.to_fraction() / daily if daily > 0 else Fraction(0)
+
+                    # 1) band_at 參考比對
+                    if daily == 0:
+                        ref_band = PriceBand.BAND_4_GLUT
+                    elif exact_d < d1:
+                        ref_band = PriceBand.BAND_0_CRITICAL
+                    elif exact_d < d2l:
+                        ref_band = PriceBand.BAND_1_SHORTAGE
+                    elif exact_d <= d2h:
+                        ref_band = PriceBand.BAND_2_EQUILIBRIUM
+                    elif exact_d <= d3:
+                        ref_band = PriceBand.BAND_3_SURPLUS
+                    else:
+                        ref_band = PriceBand.BAND_4_GLUT
+                    assert model.band_at(gid, stock_q, daily, is_specialty=is_spec) is ref_band
+
+                    # 2) price_at 參考比對
+                    ref_price = (
+                        floor_px
+                        if daily == 0
+                        else _eval_piecewise_linear_segments(segs, knots, floor_px, exact_d)
+                    )
+                    assert model.price_at(gid, stock_q, daily, is_specialty=is_spec) == ref_price
+
+                    # 3) eval_continuous_price_at_stock 任意有理數庫存比對
+                    frac_stock = (d_val + Fraction(1, 7)) * daily
+                    ref_cont = (
+                        floor_px
+                        if daily == 0
+                        else _eval_piecewise_linear_segments(
+                            segs, knots, floor_px, frac_stock / daily
+                        )
+                    )
+                    assert (
+                        model.eval_continuous_price_at_stock(
+                            gid, frac_stock, daily, is_specialty=is_spec
+                        )
+                        == ref_cont
+                    )
+
+                # 4) trade_value 跨區段買賣對稱比對
+                q_lo = Quantity.from_whole(12, TEST_QTY_SCALE)
+                q_hi = Quantity.from_whole(275, TEST_QTY_SCALE)
+                if daily == 0:
+                    ref_val = floor_px * (q_hi.to_fraction() - q_lo.to_fraction())
+                else:
+                    ref_val = (
+                        _integrate_piecewise_linear_segments(
+                            segs,
+                            knots,
+                            floor_px,
+                            q_lo.to_fraction() / daily,
+                            q_hi.to_fraction() / daily,
+                        )
+                        * daily
+                    )
+                assert (
+                    model.trade_value(gid, q_lo, q_hi, daily, is_specialty=is_spec)
+                    == ref_val
+                )
+                assert (
+                    model.trade_value(gid, q_hi, q_lo, daily, is_specialty=is_spec)
+                    == ref_val
+                )
+

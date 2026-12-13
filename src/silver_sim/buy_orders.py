@@ -242,6 +242,9 @@ class PortBuyOrderBook:
         self._qty_scale = qty_scale
         self._orders: dict[str, PortBuyOrder] = {}
         self._next_seq = 1
+        self._version = 0
+        self._active_good_ids_sorted_cache: tuple[str, ...] | None = None
+        self._active_good_ids_set_cache: frozenset[str] | None = None
 
     @property
     def city_id(self) -> str:
@@ -250,6 +253,16 @@ class PortBuyOrderBook:
     @property
     def qty_scale(self) -> int:
         return self._qty_scale
+
+    @property
+    def version(self) -> int:
+        """單調遞增版本號：凡增單、減量、撤單或階梯調價皆必遞增，供牙行情報快取精確失效。"""
+        return self._version
+
+    def _bump_version(self) -> None:
+        self._version += 1
+        self._active_good_ids_sorted_cache = None
+        self._active_good_ids_set_cache = None
 
     def create_order(
         self,
@@ -307,6 +320,7 @@ class PortBuyOrderBook:
         if order.order_id in self._orders:
             raise ValueError(f"Duplicate order_id in {self._city_id!r}: {order.order_id!r}")
         self._orders[order.order_id] = order
+        self._bump_version()
         return order
 
     def has_order(self, order_id: str) -> bool:
@@ -321,9 +335,30 @@ class PortBuyOrderBook:
         """快速檢查本港目前是否無任何有效收購單（O(1)）。"""
         return not self._orders
 
+    def sorted_active_good_ids(self) -> tuple[str, ...]:
+        """回傳已排序並快取的本港有效收購單貨種 tuple。"""
+        cached = self._active_good_ids_sorted_cache
+        if cached is None:
+            if not self._orders:
+                cached = ()
+            else:
+                cached = tuple(sorted({o.good_id for o in self._orders.values()}))
+            self._active_good_ids_sorted_cache = cached
+        return cached
+
     def active_good_ids(self) -> frozenset[str]:
-        """回傳本港目前有有效 PortBuyOrder 掛單之貨物編號集合。"""
-        return frozenset(o.good_id for o in self._orders.values())
+        """回傳本港目前有有效 PortBuyOrder 掛單之貨物編號集合（含快取）。"""
+        cached = self._active_good_ids_set_cache
+        if cached is None:
+            cached = frozenset(self.sorted_active_good_ids())
+            self._active_good_ids_set_cache = cached
+        return cached
+
+    def has_orders_for_good(self, good_id: str) -> bool:
+        """O(1) 檢查指定貨物於本港是否有掛單中急單。"""
+        if not self._orders:
+            return False
+        return good_id in self.active_good_ids()
 
     def list_active_orders(self) -> tuple[PortBuyOrder, ...]:
         """依優先序（priority_rank → created_day → order_id）回傳本港所有有效收購單。"""
@@ -383,14 +418,19 @@ class PortBuyOrderBook:
         new_rem = order.remaining_qty - quantity
         if new_rem.raw == 0:
             del self._orders[order_id]
+            self._bump_version()
             return None
         updated = order.with_remaining_qty(new_rem)
         self._orders[order_id] = updated
+        self._bump_version()
         return updated
 
     def cancel_order(self, order_id: str) -> PortBuyOrder | None:
         """強制撤銷尚未收滿之收購單（供玩家退單撤回造船急單）；不存在時回傳 None。"""
-        return self._orders.pop(order_id, None)
+        removed = self._orders.pop(order_id, None)
+        if removed is not None:
+            self._bump_version()
+        return removed
 
     def update_order_max_unit_price(
         self, order_id: str, new_max_unit_price: Fraction
@@ -399,6 +439,7 @@ class PortBuyOrderBook:
         order = self.get_order(order_id)
         updated = order.with_max_unit_price(new_max_unit_price)
         self._orders[order_id] = updated
+        self._bump_version()
         return updated
 
     def quote_delivery(

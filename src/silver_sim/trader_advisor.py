@@ -109,6 +109,17 @@ class TraderAdvisorConfig:
     per_good_cargo_spaces: Mapping[str, Fraction] = field(default_factory=dict)
     staple_good_ids: frozenset[str] = field(default_factory=frozenset)
     prefer_shallow_draft_for_feeder: bool = False
+    _ticks_per_day_f: float = field(init=False, repr=False, compare=False)
+    _staple_feeder_low_stock_days_f: float = field(init=False, repr=False, compare=False)
+    _algebraic_dest_depth_days_f: float = field(init=False, repr=False, compare=False)
+    _default_good_cargo_space_f: float = field(init=False, repr=False, compare=False)
+    _burn_initial_discount_ratio_f: float = field(init=False, repr=False, compare=False)
+    _staple_feeder_bonus_multiplier_f: float = field(init=False, repr=False, compare=False)
+    _per_good_cargo_spaces_f: dict[str, float] = field(init=False, repr=False, compare=False)
+    _distance_exponent_f: dict[MerchantArchetype, float] = field(init=False, repr=False, compare=False)
+    _staple_score_mult_f: dict[MerchantArchetype, float] = field(init=False, repr=False, compare=False)
+    _trunk_specialty_mult_f: dict[MerchantArchetype, float] = field(init=False, repr=False, compare=False)
+    _urgent_shortage_mult_f: dict[MerchantArchetype, float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for flag_name in (
@@ -186,6 +197,56 @@ class TraderAdvisorConfig:
                 mp = getattr(self, map_name)
                 if arch not in mp or mp[arch] <= 0:
                     raise ValueError(f"invalid {map_name}[{arch.value}]")
+        object.__setattr__(self, "_ticks_per_day_f", float(self.ticks_per_day))
+        object.__setattr__(
+            self, "_staple_feeder_low_stock_days_f", float(self.staple_feeder_low_stock_days)
+        )
+        object.__setattr__(
+            self, "_algebraic_dest_depth_days_f", float(self.algebraic_dest_depth_days)
+        )
+        object.__setattr__(
+            self, "_default_good_cargo_space_f", float(self.default_good_cargo_space)
+        )
+        object.__setattr__(
+            self, "_burn_initial_discount_ratio_f", float(self.burn_initial_discount_ratio)
+        )
+        object.__setattr__(
+            self, "_staple_feeder_bonus_multiplier_f", float(self.staple_feeder_bonus_multiplier)
+        )
+        object.__setattr__(
+            self,
+            "_per_good_cargo_spaces_f",
+            {gid: float(sp) for gid, sp in self.per_good_cargo_spaces.items()},
+        )
+        object.__setattr__(
+            self,
+            "_distance_exponent_f",
+            {arch: float(val) for arch, val in self.distance_exponent_by_archetype.items()},
+        )
+        object.__setattr__(
+            self,
+            "_staple_score_mult_f",
+            {
+                arch: float(val)
+                for arch, val in self.staple_score_multiplier_by_archetype.items()
+            },
+        )
+        object.__setattr__(
+            self,
+            "_trunk_specialty_mult_f",
+            {
+                arch: float(val)
+                for arch, val in self.trunk_specialty_multiplier_by_archetype.items()
+            },
+        )
+        object.__setattr__(
+            self,
+            "_urgent_shortage_mult_f",
+            {
+                arch: float(val)
+                for arch, val in self.urgent_shortage_multiplier_by_archetype.items()
+            },
+        )
 
 
 @dataclass(frozen=True)
@@ -280,6 +341,42 @@ def _round_half_up_ratio(numerator: int, ratio: Fraction) -> int:
     return (prod.numerator * 2 + prod.denominator) // (2 * prod.denominator)
 
 
+def _band_five_band_float(
+    price_model: FiveBandPriceModel,
+    good_id: str,
+    stock_f: float,
+    cons_ref_f: float,
+    *,
+    is_specialty: bool,
+    band_bounds_cache: dict[
+        tuple[str, bool], tuple[float, float, float, float, float]
+    ]
+    | None = None,
+) -> PriceBand:
+    """僅透過 FiveBandPriceModel 預計算邊界以 O(1) 估算價位燈號。"""
+    bounds_key = (good_id, is_specialty)
+    bounds = band_bounds_cache.get(bounds_key) if band_bounds_cache is not None else None
+    if bounds is None:
+        bounds = price_model.band_bounds_float(good_id, is_specialty=is_specialty)
+        if band_bounds_cache is not None:
+            band_bounds_cache[bounds_key] = bounds
+    d1, d2_low, d2_high, d3, _ = bounds
+
+    if cons_ref_f <= 0.0:
+        return PriceBand.BAND_4_GLUT
+
+    d = stock_f / cons_ref_f
+    if d < d1:
+        return PriceBand.BAND_0_CRITICAL
+    if d < d2_low:
+        return PriceBand.BAND_1_SHORTAGE
+    if d <= d2_high:
+        return PriceBand.BAND_2_EQUILIBRIUM
+    if d <= d3:
+        return PriceBand.BAND_3_SURPLUS
+    return PriceBand.BAND_4_GLUT
+
+
 def _eval_five_band_float(
     price_model: FiveBandPriceModel,
     good_id: str,
@@ -296,21 +393,10 @@ def _eval_five_band_float(
     bounds_key = (good_id, is_specialty)
     bounds = band_bounds_cache.get(bounds_key) if band_bounds_cache is not None else None
     if bounds is None:
-        profile = price_model.profile_of(good_id)
-        d1 = float(profile.band0_width_days)
-        b1_w = float(profile.band1_width_days)
-        d2_low = d1 + b1_w
-        band2_w = float(profile.band2_base_width_days) * (
-            float(profile.specialty_band2_multiplier) if is_specialty else 1.0
-        )
-        d2_high = d2_low + band2_w
-        d3 = d2_high + b1_w
-        floor_f = float(profile.price_floor)
-        bounds = (d1, d2_low, d2_high, d3, floor_f)
+        bounds = price_model.band_bounds_float(good_id, is_specialty=is_specialty)
         if band_bounds_cache is not None:
             band_bounds_cache[bounds_key] = bounds
-    else:
-        d1, d2_low, d2_high, d3, floor_f = bounds
+    d1, d2_low, d2_high, d3, floor_f = bounds
 
     if cons_ref_f <= 0.0:
         return (floor_f, PriceBand.BAND_4_GLUT)
@@ -354,7 +440,7 @@ def extract_port_supply_demand_profiles(
     _local_prod_goods_by_city: Mapping[str, AbstractSet[str]] | None = None,
 ) -> dict[str, PortSupplyDemandProfile]:
     """步驟 1：提煉各已知港口的穩定出口源、進口缺口與民生缺糧警戒貨種。"""
-    low_stock_days_f = float(config.staple_feeder_low_stock_days)
+    low_stock_days_f = config._staple_feeder_low_stock_days_f  # noqa: SLF001
     staple_goods = config.staple_good_ids
     bounds_cache = _band_bounds_cache if _band_bounds_cache is not None else {}
     profiles: dict[str, PortSupplyDemandProfile] = {}
@@ -364,7 +450,7 @@ def extract_port_supply_demand_profiles(
         deficit: set[str] = set()
         staple_deficit: set[str] = set()
         urgent_orders: set[str] = set()
-        is_five_band = isinstance(intel.price_model, FiveBandPriceModel)
+        is_five_band = intel._is_five_band  # noqa: SLF001
         local_prod_map = intel.local_daily_production
         pos_prod_set = (
             _local_prod_goods_by_city.get(cid)
@@ -388,11 +474,11 @@ def extract_port_supply_demand_profiles(
                     local_prod_f = 0.0
                 else:
                     local_prod_f = (
-                        float(local_prod_map.get(gid, 0))
-                        if local_prod_map is not None
+                        float(local_prod_map[gid])
+                        if local_prod_map is not None and gid in local_prod_map
                         else 0.0
                     )
-                _, band = _eval_five_band_float(
+                band = _band_five_band_float(
                     intel.price_model,
                     gid,
                     stock_f,
@@ -567,19 +653,19 @@ def _build_leg_candidates(
     if k_sell_f <= 0.0:
         return ()
 
-    voyage_days_f = travel_ticks / float(config.ticks_per_day)
-    depth_days_f = float(config.algebraic_dest_depth_days)
-    def_sp_f = float(config.default_good_cargo_space)
+    voyage_days_f = travel_ticks / config._ticks_per_day_f  # noqa: SLF001
+    depth_days_f = config._algebraic_dest_depth_days_f  # noqa: SLF001
+    def_sp_f = config._default_good_cargo_space_f  # noqa: SLF001
     pg_f = (
         per_good_spaces_f
         if per_good_spaces_f is not None
-        else {gid: float(sp) for gid, sp in config.per_good_cargo_spaces.items()}
+        else config._per_good_cargo_spaces_f  # noqa: SLF001
     )
     staple_goods = config.staple_good_ids
     if orig_positive_prod_goods is None:
         local_prod_orig = origin_intel.local_daily_production
         pos_prod_goods: AbstractSet[str] = (
-            frozenset(gid for gid, val in local_prod_orig.items() if val > 0)
+            frozenset(local_prod_orig.keys())
             if local_prod_orig
             else frozenset()
         )
@@ -587,9 +673,9 @@ def _build_leg_candidates(
         pos_prod_goods = orig_positive_prod_goods
 
     if config.enable_archetypes:
-        arch_staple_mult_f = float(config.staple_score_multiplier_by_archetype[archetype])
-        arch_trunk_mult_f = float(config.trunk_specialty_multiplier_by_archetype[archetype])
-        arch_urgent_mult_f = float(config.urgent_shortage_multiplier_by_archetype[archetype])
+        arch_staple_mult_f = config._staple_score_mult_f[archetype]  # noqa: SLF001
+        arch_trunk_mult_f = config._trunk_specialty_mult_f[archetype]  # noqa: SLF001
+        arch_urgent_mult_f = config._urgent_shortage_mult_f[archetype]  # noqa: SLF001
     else:
         arch_staple_mult_f = 1.0
         arch_trunk_mult_f = 1.0
@@ -600,12 +686,13 @@ def _build_leg_candidates(
         if (trade_memory is not None and config.enable_burn_memory and trade_memory.records_by_key)
         else None
     )
-    disc_f = float(config.burn_initial_discount_ratio)
+    disc_f = config._burn_initial_discount_ratio_f  # noqa: SLF001
     horizon_ticks = config.burn_memory_horizon_days * config.ticks_per_day
+    horizon_ticks_f = float(horizon_ticks)
     dest_city_id = dest_intel.city_id
     dest_qty_scale = dest_intel.qty_scale
     dest_model = dest_intel.price_model
-    is_five_band_dest = isinstance(dest_model, FiveBandPriceModel)
+    is_five_band_dest = dest_intel._is_five_band  # noqa: SLF001
     staple_def_set = dest_profile.staple_deficit_goods if dest_profile is not None else ()
 
     candidates: list[tuple[float, float, str, bool, bool]] = []
@@ -627,14 +714,25 @@ def _build_leg_candidates(
         is_dest_spec = dest_intel.is_specialty(gid)
         if is_five_band_dest:
             assert isinstance(dest_model, FiveBandPriceModel)
-            proj_spot_f, dest_band = _eval_five_band_float(
-                dest_model,
-                gid,
-                proj_stock_f,
-                cons_ref_f,
-                is_specialty=is_dest_spec,
-                band_bounds_cache=band_bounds_cache,
-            )
+            if proj_stock_f == dest_stock_f:
+                proj_spot_f = dest_intel.spot_price_float(gid)
+                dest_band = _band_five_band_float(
+                    dest_model,
+                    gid,
+                    proj_stock_f,
+                    cons_ref_f,
+                    is_specialty=is_dest_spec,
+                    band_bounds_cache=band_bounds_cache,
+                )
+            else:
+                proj_spot_f, dest_band = _eval_five_band_float(
+                    dest_model,
+                    gid,
+                    proj_stock_f,
+                    cons_ref_f,
+                    is_specialty=is_dest_spec,
+                    band_bounds_cache=band_bounds_cache,
+                )
         else:
             proj_qty = Quantity(
                 raw=max(0, int(proj_stock_f * dest_qty_scale)),
@@ -689,7 +787,7 @@ def _build_leg_candidates(
                     if floor_r < 0.0:
                         floor_r = 0.0
                     if floor_r < 1.0:
-                        recovery_f = age_ticks / float(horizon_ticks)
+                        recovery_f = age_ticks / horizon_ticks_f
                         mult_f *= floor_r + (1.0 - floor_r) * recovery_f
 
         weighted_margin_per_space = (margin_unit_f / unit_sp_f) * mult_f
@@ -882,14 +980,14 @@ def score_candidate_loop(
         return (0, tuple(sorted(focus_goods))[: config.max_focus_goods_per_mandate], False, "NO_PROFIT")
 
     if any_feeder and config.enable_staple_feeder_bonus:
-        total_potential_f *= float(config.staple_feeder_bonus_multiplier)
+        total_potential_f *= config._staple_feeder_bonus_multiplier_f  # noqa: SLF001
 
     alpha_f = (
-        float(config.distance_exponent_by_archetype[archetype])
+        config._distance_exponent_f[archetype]  # noqa: SLF001
         if config.enable_archetypes
         else 1.0
     )
-    loop_days_f = total_ticks / float(config.ticks_per_day)
+    loop_days_f = total_ticks / config._ticks_per_day_f  # noqa: SLF001
     denom_f = loop_days_f if alpha_f == 1.0 else (loop_days_f ** alpha_f)
     if denom_f <= 0.0:
         return (0, (), False, "INVALID:denom")
@@ -1021,7 +1119,7 @@ def _home_fed_staple_goods(
         return (return_orig, frozenset())
     local_prod_map = orig_intel.local_daily_production
     true_dc = orig_intel.true_daily_consumption
-    is_orig_five_band = isinstance(orig_intel.price_model, FiveBandPriceModel)
+    is_orig_five_band = orig_intel._is_five_band  # noqa: SLF001
     matched: set[str] = set()
     for gid in deficient_home_staples:
         if gid not in packed_return_goods:
@@ -1036,15 +1134,15 @@ def _home_fed_staple_goods(
             else cons_ref_f
         )
         local_prod_f = (
-            float(local_prod_map.get(gid, 0))
-            if local_prod_map is not None
-            else float(orig_intel.local_production_of(gid))
+            float(local_prod_map[gid])
+            if local_prod_map is not None and gid in local_prod_map
+            else 0.0
         )
         if local_prod_f <= true_cons_f:
             continue
         if is_orig_five_band:
             assert isinstance(orig_intel.price_model, FiveBandPriceModel)
-            _, orig_band = _eval_five_band_float(
+            orig_band = _band_five_band_float(
                 orig_intel.price_model,
                 gid,
                 stock_f,
@@ -1110,7 +1208,7 @@ def _evaluate_feeder_loop_priority(
                 eff_score = max(
                     1,
                     int(
-                        round(eff_score * float(config.staple_feeder_bonus_multiplier))
+                        round(eff_score * config._staple_feeder_bonus_multiplier_f)  # noqa: SLF001
                     ),
                 )
             tier = (
@@ -1143,6 +1241,7 @@ def assign_guild_mandates(
     shallow_port_ids: AbstractSet[str] = frozenset(),
     lighterage_extra_stay_ticks: int = 0,
     lighterage_fee_per_deep_cap: Fraction = Fraction(0),
+    _distance_floats_by_pair: Mapping[tuple[str, str], float] | None = None,
 ) -> dict[str, FleetMandate]:
     """步驟 4：依商會情報與船隊結構產生全商會「班輪＋機動」雙軌不重疊航線委任狀。"""
     del owner_key  # 純函數不依賴商會名稱，僅以結構資料與玩家一視同仁運算
@@ -1168,22 +1267,18 @@ def assign_guild_mandates(
     ] = {}
     local_prod_goods_by_city: dict[str, frozenset[str]] = {
         cid: (
-            frozenset(
-                gid
-                for gid, val in intel.local_daily_production.items()
-                if val > 0
-            )
+            frozenset(intel.local_daily_production.keys())
             if intel.local_daily_production
             else frozenset()
         )
         for cid, intel in known_intels.items()
     }
-    distance_floats_by_pair: dict[tuple[str, str], float] = {
-        pair: float(dist_val) for pair, dist_val in distance_cells_by_pair.items()
-    }
-    per_good_spaces_f: dict[str, float] = {
-        gid: float(sp) for gid, sp in config.per_good_cargo_spaces.items()
-    }
+    distance_floats_by_pair: Mapping[tuple[str, str], float] = (
+        _distance_floats_by_pair
+        if _distance_floats_by_pair is not None
+        else {pair: float(dist_val) for pair, dist_val in distance_cells_by_pair.items()}
+    )
+    per_good_spaces_f = config._per_good_cargo_spaces_f  # noqa: SLF001
     profiles = extract_port_supply_demand_profiles(
         known_intels,
         config=config,

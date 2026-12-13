@@ -1114,3 +1114,81 @@ def test_unified_market_sell_and_player_auto_route_fulfill_urgent_order_first() 
         TEST_MONEY_SCALE
     )
 
+
+def test_buy_order_book_version_increments_on_all_mutations() -> None:
+    """驗證 Wave 2 PortBuyOrderBook 版本號在建單、改量、全收、撤單與 L4C 階梯調價時必定遞增，無操作時不誤增。"""
+    book = PortBuyOrderBook(city_id="port_a", qty_scale=TEST_QTY_SCALE)
+    city_acct = AccountId(AccountType.CITY, "port_a")
+
+    assert book.version == 0
+    assert book.sorted_active_good_ids() == ()
+    assert book.active_good_ids() == frozenset()
+    assert book.has_orders_for_good("grain") is False
+
+    o1 = PortBuyOrder(
+        order_id="bo_1",
+        city_id="port_a",
+        owner_account=city_acct,
+        purpose=BuyOrderPurpose.SHIPBUILDING,
+        target_id="ship_1",
+        good_id="grain",
+        remaining_qty=Quantity.from_whole(20, TEST_QTY_SCALE),
+        max_unit_price=Fraction(20, 1),
+        priority_rank=1,
+        created_day=0,
+    )
+    book.add_order(o1)
+    assert book.version == 1
+    assert book.has_orders_for_good("grain") is True
+    assert book.has_orders_for_good("timber") is False
+    assert book.sorted_active_good_ids() == ("grain",)
+    assert book.active_good_ids() == frozenset({"grain"})
+
+    o2 = PortBuyOrder(
+        order_id="bo_2",
+        city_id="port_a",
+        owner_account=city_acct,
+        purpose=BuyOrderPurpose.SHIPBUILDING,
+        target_id="ship_2",
+        good_id="timber",
+        remaining_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
+        max_unit_price=Fraction(30, 1),
+        priority_rank=2,
+        created_day=0,
+    )
+    book.add_order(o2)
+    assert book.version == 2
+    assert book.sorted_active_good_ids() == ("grain", "timber")
+    assert book.active_good_ids() == frozenset({"grain", "timber"})
+
+    # L4C 每日階梯追價必定遞增版本號
+    updated_o1 = book.update_order_max_unit_price("bo_1", Fraction(28, 1))
+    assert updated_o1.max_unit_price == Fraction(28, 1)
+    assert book.version == 3
+
+    # 零數量減單與撤銷不存在單號皆屬無實質異動，不得誤觸版本號
+    no_op_rem = book.reduce_order("bo_1", Quantity.zero(TEST_QTY_SCALE))
+    assert no_op_rem is not None
+    assert book.version == 3
+    assert book.cancel_order("nonexistent_order") is None
+    assert book.version == 3
+
+    # 部分交貨、全額收滿與撤單皆必遞增版本號且同步清理活躍貨物清單
+    part_rem = book.reduce_order("bo_1", Quantity.from_whole(5, TEST_QTY_SCALE))
+    assert part_rem is not None and part_rem.remaining_qty == Quantity.from_whole(15, TEST_QTY_SCALE)
+    assert book.version == 4
+    assert book.has_orders_for_good("grain") is True
+
+    full_rem = book.reduce_order("bo_1", Quantity.from_whole(15, TEST_QTY_SCALE))
+    assert full_rem is None
+    assert book.version == 5
+    assert book.has_orders_for_good("grain") is False
+    assert book.sorted_active_good_ids() == ("timber",)
+
+    removed = book.cancel_order("bo_2")
+    assert removed is not None
+    assert book.version == 6
+    assert book.has_orders_for_good("timber") is False
+    assert book.sorted_active_good_ids() == ()
+    assert book.active_good_ids() == frozenset()
+

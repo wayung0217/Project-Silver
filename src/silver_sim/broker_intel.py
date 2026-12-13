@@ -25,6 +25,7 @@ from silver_sim.trader_ai import (
 )
 
 if TYPE_CHECKING:
+    from silver_sim.buy_orders import PortBuyOrderBook
     from silver_sim.fleet import Fleet
     from silver_sim.world import MultiCityWorld
 
@@ -157,6 +158,17 @@ class BrokerIntelNetwork:
             tuple[str, int, tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...]],
             tuple[CityMarketIntel | None, CityMarketIntel],
         ] = {}
+        self._live_orders_cache: dict[
+            str,
+            tuple[
+                PortBuyOrderBook,
+                int,
+                DailyConsumptionSnapshot,
+                tuple[tuple[str, int, Fraction | None], ...],
+                dict[str, tuple[BuyOrderIntelEntry, ...]],
+                tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...],
+            ],
+        ] = {}
 
         # 累計統計計數器
         self._arrival_sync_count = 0
@@ -185,6 +197,7 @@ class BrokerIntelNetwork:
         self._local_departures.clear()
         self._reverted_cache_tick = -1
         self._reverted_cache.clear()
+        self._live_orders_cache.clear()
         self._arrival_sync_count = 0
         self._departure_sync_count = 0
         self._mailbag_deliveries = 0
@@ -406,10 +419,28 @@ class BrokerIntelNetwork:
         book = city.buy_order_book
         if book.is_empty():
             return {}, ()
+        book_ver = book.version
+        active_goods = book.sorted_active_good_ids()
         market = city.market
+        city_wh = city.city_warehouse
+        ref_rate = market.pricing_reference_rate
+        goods_state = tuple(
+            (gid, city_wh.quantity_of(gid).raw, market.min_buy_price_today(gid))
+            for gid in active_goods
+        )
+        cached = self._live_orders_cache.get(city_id)
+        if (
+            cached is not None
+            and cached[0] is book
+            and cached[1] == book_ver
+            and cached[2] is ref_rate
+            and cached[3] == goods_state
+        ):
+            return cached[4], cached[5]
+
         buy_orders: dict[str, tuple[BuyOrderIntelEntry, ...]] = {}
         fingerprint_items: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
-        for gid in sorted(book.active_good_ids()):
+        for gid in active_goods:
             active = book.active_orders_for_good(gid, market)
             if not active:
                 continue
@@ -432,7 +463,16 @@ class BrokerIntelNetwork:
                 )
             buy_orders[gid] = tuple(entries)
             fingerprint_items.append((gid, tuple(entry_keys)))
-        return buy_orders, tuple(fingerprint_items)
+        fp_tuple = tuple(fingerprint_items)
+        self._live_orders_cache[city_id] = (
+            book,
+            book_ver,
+            ref_rate,
+            goods_state,
+            buy_orders,
+            fp_tuple,
+        )
+        return buy_orders, fp_tuple
 
     def _build_unknown_port_fallback(
         self,
@@ -507,100 +547,114 @@ class BrokerIntelNetwork:
             self._reverted_cache.clear()
             self._reverted_cache_tick = current_tick
 
-        if self._config.global_broadcast_buy_orders:
+        global_orders = self._config.global_broadcast_buy_orders
+        orders: Mapping[str, tuple[BuyOrderIntelEntry, ...]]
+        orders_key: tuple[object, ...]
+        if global_orders:
             orders, orders_key = self._live_buy_orders_for_city(world, raw_snap.city_id)
         else:
-            orders = dict(raw_snap.buy_orders_by_good)
-            orders_key = tuple(
-                (
-                    gid,
-                    tuple(
-                        (
-                            e.remaining_qty.raw,
-                            e.effective_unit_price.numerator,
-                            e.effective_unit_price.denominator,
-                        )
-                        for e in entries
-                    ),
-                )
-                for gid, entries in sorted(orders.items())
-            )
+            orders = raw_snap.buy_orders_by_good
+            orders_key = ()
 
         cache_key = (raw_snap.city_id, id(raw_snap), orders_key)
         cached_pair = self._reverted_cache.get(cache_key)
         if cached_pair is not None and cached_pair[0] is raw_snap:
             return cached_pair[1]
 
-        age_ticks = max(0, current_tick - raw_snap.observed_tick)
+        age_ticks = current_tick - raw_snap.observed_tick
         if age_ticks <= 0:
-            if not self._config.global_broadcast_buy_orders or orders == dict(
-                raw_snap.buy_orders_by_good
-            ):
+            if not global_orders or orders == raw_snap.buy_orders_by_good:
                 self._reverted_cache[cache_key] = (raw_snap, raw_snap)
                 return raw_snap
-            reverted_snap = CityMarketIntel(
-                city_id=raw_snap.city_id,
-                qty_scale=raw_snap.qty_scale,
-                money_scale=raw_snap.money_scale,
-                trade_tax_rate=raw_snap.trade_tax_rate,
-                price_model=raw_snap.price_model,
-                daily_consumption=raw_snap.daily_consumption,
-                specialty_goods=raw_snap.specialty_goods,
+            reverted_snap = CityMarketIntel._from_derived(  # noqa: SLF001
+                raw_snap,
                 stocks_by_good=raw_snap.stocks_by_good,
-                observed_tick=raw_snap.observed_tick,
                 buy_orders_by_good=orders,
-                true_daily_consumption=raw_snap.true_daily_consumption,
-                local_daily_production=raw_snap.local_daily_production,
-                total_population=raw_snap.total_population,
-                active_workshop_counts_by_good=raw_snap.active_workshop_counts_by_good,
                 is_unknown_fallback=raw_snap.is_unknown_fallback,
+                stocks_same_keys=True,
             )
             self._reverted_cache[cache_key] = (raw_snap, reverted_snap)
             return reverted_snap
 
-        age_days = Fraction(age_ticks, world.config.ticks_per_day)
-        horizon = Fraction(self._config.reversion_horizon_days, 1)
-        weight = Fraction(1, 1) if age_days >= horizon else (age_days / horizon)
-        one_minus_w = Fraction(1, 1) - weight
-        qty_scale = raw_snap.qty_scale
-        qty_scale_frac = Fraction(qty_scale, 1)
-
-        new_stocks: dict[str, Quantity] = {}
-        for gid, orig_qty in raw_snap.stocks_by_good.items():
-            cons_ref = raw_snap.consumption_of(gid)
-            if cons_ref <= 0:
-                new_stocks[gid] = orig_qty
-                continue
-            obs_days = orig_qty.to_fraction() / cons_ref
-            target_days = (
-                self._config.stale_specialty_target_days
-                if raw_snap.local_production_of(gid) > 0
-                else self._config.stale_non_specialty_target_days
-            )
-            reverted_days = obs_days * one_minus_w + target_days * weight
-            reverted_raw_frac = reverted_days * cons_ref * qty_scale_frac
-            raw_val = max(
-                0, reverted_raw_frac.numerator // reverted_raw_frac.denominator
-            )
-            new_stocks[gid] = Quantity(raw=raw_val, scale=qty_scale)
-
-        reverted_snap = CityMarketIntel(
-            city_id=raw_snap.city_id,
-            qty_scale=qty_scale,
-            money_scale=raw_snap.money_scale,
-            trade_tax_rate=raw_snap.trade_tax_rate,
-            price_model=raw_snap.price_model,
-            daily_consumption=raw_snap.daily_consumption,
-            specialty_goods=raw_snap.specialty_goods,
-            stocks_by_good=new_stocks,
-            observed_tick=raw_snap.observed_tick,
-            buy_orders_by_good=orders,
-            true_daily_consumption=raw_snap.true_daily_consumption,
-            local_daily_production=raw_snap.local_daily_production,
-            total_population=raw_snap.total_population,
-            active_workshop_counts_by_good=raw_snap.active_workshop_counts_by_good,
-            is_unknown_fallback=False,
+        horizon_ticks = (
+            self._config.reversion_horizon_days * world.config.ticks_per_day
         )
+        is_saturated = age_ticks >= horizon_ticks
+        spec_target = self._config.stale_specialty_target_days
+        non_spec_target = self._config.stale_non_specialty_target_days
+        prep_key = (spec_target, non_spec_target)
+
+        if is_saturated:
+            sat_cache_key: object = (prep_key, global_orders, orders_key)
+            sat_cached = raw_snap._saturated_reverted_cache  # noqa: SLF001
+            if sat_cached is not None and sat_cached[0] == sat_cache_key:
+                sat_intel = sat_cached[1]
+                self._reverted_cache[cache_key] = (raw_snap, sat_intel)
+                return sat_intel
+        else:
+            sat_cache_key = None
+
+        qty_scale = raw_snap.qty_scale
+        prep_cache = raw_snap._reversion_prep_cache  # noqa: SLF001
+        if prep_cache is not None and prep_cache[0] == prep_key:
+            _, prep_items, saturated_stocks = prep_cache
+        else:
+            built_prep: list[tuple[str, int, int, int, Quantity]] = []
+            saturated_stocks = {}
+            local_prod = raw_snap.local_daily_production
+            for gid, orig_qty in raw_snap.stocks_by_good.items():
+                cons_ref = raw_snap.consumption_of(gid)
+                cn = cons_ref.numerator
+                if cn <= 0:
+                    built_prep.append((gid, orig_qty.raw, 0, 0, orig_qty))
+                    saturated_stocks[gid] = orig_qty
+                    continue
+                is_prod = local_prod is not None and gid in local_prod
+                target_days = spec_target if is_prod else non_spec_target
+                t_num = target_days.numerator * cn * qty_scale
+                t_den = target_days.denominator * cons_ref.denominator
+                sat_raw = t_num // t_den
+                if sat_raw < 0:
+                    sat_raw = 0
+                sat_qty = Quantity._from_trusted_raw(sat_raw, qty_scale)  # noqa: SLF001
+                built_prep.append((gid, orig_qty.raw, t_num, t_den, sat_qty))
+                saturated_stocks[gid] = sat_qty
+            prep_items = tuple(built_prep)
+            object.__setattr__(
+                raw_snap,
+                "_reversion_prep_cache",
+                (prep_key, prep_items, saturated_stocks),
+            )
+
+        if is_saturated:
+            new_stocks = saturated_stocks
+        else:
+            rem_ticks = horizon_ticks - age_ticks
+            new_stocks = {}
+            for gid, orig_raw, t_num, t_den, orig_or_sat in prep_items:
+                if t_den == 0:
+                    new_stocks[gid] = orig_or_sat
+                    continue
+                raw_val = (orig_raw * rem_ticks * t_den + t_num * age_ticks) // (
+                    horizon_ticks * t_den
+                )
+                if raw_val < 0:
+                    raw_val = 0
+                new_stocks[gid] = Quantity._from_trusted_raw(raw_val, qty_scale)  # noqa: SLF001
+
+        reverted_snap = CityMarketIntel._from_derived(  # noqa: SLF001
+            raw_snap,
+            stocks_by_good=new_stocks,
+            buy_orders_by_good=orders,
+            is_unknown_fallback=False,
+            stocks_same_keys=True,
+        )
+        if is_saturated:
+            object.__setattr__(
+                raw_snap,
+                "_saturated_reverted_cache",
+                (sat_cache_key, reverted_snap),
+            )
         self._reverted_cache[cache_key] = (raw_snap, reverted_snap)
         return reverted_snap
 

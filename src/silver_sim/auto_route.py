@@ -104,10 +104,14 @@ def max_buy_qty_within_price_limit(
                 d_min = xa + (xb - xa) * (ya - max_marginal_price) / (ya - yb)
                 break
 
-        exact_min_raw = d_min * daily * Fraction(qty_scale, 1)
-        min_stock_raw = _ceil_fraction_to_int(exact_min_raw)
+        min_num = d_min.numerator * daily.numerator * qty_scale
+        if min_num <= 0:
+            min_stock_raw = 0
+        else:
+            min_den = d_min.denominator * daily.denominator
+            min_stock_raw = (min_num + min_den - 1) // min_den
         max_buy_raw = max(0, stock_before.raw - min_stock_raw)
-        return Quantity(raw=min(cap_raw, max_buy_raw), scale=qty_scale)
+        return Quantity._from_trusted_raw(min(cap_raw, max_buy_raw), qty_scale)  # noqa: SLF001
 
     # 非五段折線之可抽換模型保底：於整數最小單位區間二分搜尋
     if (
@@ -142,7 +146,8 @@ def max_sell_qty_within_price_limit(
         raise ValueError(
             f"min_marginal_price must be >= 0, got {min_marginal_price}"
         )
-    qty_scale = market.max_buyable_quantity(good_id).scale
+    stock_before = market.max_buyable_quantity(good_id)
+    qty_scale = stock_before.scale
     if max_qty.scale != qty_scale:
         raise ValueError(
             f"max_qty scale {max_qty.scale} != market qty_scale {qty_scale}"
@@ -150,12 +155,11 @@ def max_sell_qty_within_price_limit(
     if max_qty.raw <= 0:
         return Quantity.zero(qty_scale)
 
-    stock_before = market.max_buyable_quantity(good_id)
     daily = market.pricing_reference_rate.consumption_of(good_id)
     is_spec = market.is_specialty(good_id)
     price_model = market._price_model  # noqa: SLF001
 
-    if daily == 0:
+    if daily.numerator == 0:
         floor_price = price_model.price_at(
             good_id, stock_before, daily, is_specialty=is_spec
         )
@@ -185,10 +189,14 @@ def max_sell_qty_within_price_limit(
                 d_max = xa + (xb - xa) * (ya - min_marginal_price) / (ya - yb)
                 break
 
-        exact_max_raw = d_max * daily * Fraction(qty_scale, 1)
-        max_stock_raw = _floor_fraction_to_int(exact_max_raw)
+        max_num = d_max.numerator * daily.numerator * qty_scale
+        max_stock_raw = (
+            max_num // (d_max.denominator * daily.denominator)
+            if max_num > 0
+            else 0
+        )
         max_sell_raw = max(0, max_stock_raw - stock_before.raw)
-        return Quantity(raw=min(max_qty.raw, max_sell_raw), scale=qty_scale)
+        return Quantity._from_trusted_raw(min(max_qty.raw, max_sell_raw), qty_scale)  # noqa: SLF001
 
     # 非五段折線之可抽換模型保底：二分搜尋
     if (
