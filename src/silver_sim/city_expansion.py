@@ -496,8 +496,26 @@ class CityExpansionEngine:
         self._last_step_up_by_city_good: dict[str, dict[str, int]] = {}
         self._last_ws_full_or_start_by_city_good: dict[str, dict[str, int]] = {}
         self._stats_by_city: dict[str, _MutableCityD1Stats] = {}
+        self._workshop_expansion_skip_reasons: dict[str, dict[str, dict[str, int]]] = {}
         self._events: list[CityExpansionEvent] = []
         self._d1_elapsed_seconds_total: float = 0.0
+
+    def _record_ws_skip(self, city_id: str, good_id: str, reason: str) -> None:
+        city_map = self._workshop_expansion_skip_reasons.setdefault(city_id, {})
+        good_map = city_map.setdefault(good_id, {})
+        good_map[reason] = good_map.get(reason, 0) + 1
+
+    def workshop_expansion_skip_reasons_snapshot(
+        self,
+    ) -> dict[str, dict[str, dict[str, int]]]:
+        """回傳每週 D1 巡檢評估各城各貨工坊擴建未立項／核准原因計數快照。"""
+        return {
+            cid: {
+                gid: dict(sorted(reasons.items()))
+                for gid, reasons in sorted(good_map.items())
+            }
+            for cid, good_map in sorted(self._workshop_expansion_skip_reasons.items())
+        }
 
     @property
     def config(self) -> CityExpansionConfig:
@@ -1302,10 +1320,12 @@ class CityExpansionEngine:
             if city_ws_for_good:
                 cur_ratio = max(ws.effective_capacity_ratio for ws in city_ws_for_good)
                 if cur_ratio < Fraction(1):
+                    self._record_ws_skip(cid, gid, "not_full_capacity")
                     continue
 
             # 2. 本城尚有同貨城市工坊在籌料／施工中，絕不重複立項
             if cm.has_in_progress_city_workshop_for_good(gid):
+                self._record_ws_skip(cid, gid, "already_building")
                 continue
 
             local_band = city.market.current_band(gid)
@@ -1317,6 +1337,7 @@ class CityExpansionEngine:
                 PriceBand.BAND_0_CRITICAL,
                 PriceBand.BAND_1_SHORTAGE,
             ):
+                self._record_ws_skip(cid, gid, "rival_building")
                 continue
 
             # 4. 熱度調適冷卻期：滾燙急缺用 14 天高頻小步接力，一般緊缺等 28 天
@@ -1338,6 +1359,7 @@ class CityExpansionEngine:
                 if last_event_day is None or ws_ref > last_event_day:
                     last_event_day = ws_ref
             if last_event_day is not None and (day_index - last_event_day) < eff_cd:
+                self._record_ws_skip(cid, gid, "cooldown")
                 continue
 
             # 5. 既有城市工坊體檢：在職率 >= 80% 且近視窗整體必須賺錢（賠錢生意不擴張）
@@ -1349,6 +1371,7 @@ class CityExpansionEngine:
                     or Fraction(sum_active, sum_cap)
                     < self._config.existing_workshop_min_occupancy_ratio
                 ):
+                    self._record_ws_skip(cid, gid, "low_occupancy")
                     continue
                 gdq_loss = city_loss_map.get(gid)
                 sig_win = self._config.signal_window_days
@@ -1359,6 +1382,7 @@ class CityExpansionEngine:
                     if recent_losses and sum(
                         (pt.actual_profit for pt in recent_losses), Fraction(0)
                     ) < Fraction(0):
+                        self._record_ws_skip(cid, gid, "recent_loss")
                         continue
 
             # 6. 高級商人真實需求訊號（自家帳本為主＋產地×銷地交叉過濾缺船）
@@ -1413,11 +1437,13 @@ class CityExpansionEngine:
             if city_ws_for_good:
                 # 已有廠之城市：必須自家碼頭親眼見緊，且若產地普遍爆倉則判為缺船不擴建（除非自己 0/1 級缺）
                 if not local_tight_ok:
+                    self._record_ws_skip(cid, gid, "not_locally_tight")
                     continue
                 if ext_view.producer_is_glutted and local_band not in (
                     PriceBand.BAND_0_CRITICAL,
                     PriceBand.BAND_1_SHORTAGE,
                 ):
+                    self._record_ws_skip(cid, gid, "producer_glut")
                     continue
             else:
                 # 0→1 開荒特例：先過 35 天海運暖機（除非自己已亮 0/1 級急缺），並以銷地缺口且產地未爆倉為據
@@ -1426,6 +1452,7 @@ class CityExpansionEngine:
                     and local_band
                     not in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
                 ):
+                    self._record_ws_skip(cid, gid, "startup_warmup")
                     continue
                 if cur_stock_days is not None:
                     eff_local_days = cur_stock_days
@@ -1442,6 +1469,7 @@ class CityExpansionEngine:
                     and eff_local_days <= self._config.export_local_max_stock_days
                 )
                 if not (local_tight_ok or startup_ext_ok):
+                    self._record_ws_skip(cid, gid, "startup_no_demand")
                     continue
 
             # 7. 上游原料防斷供（本城不 0 級，且若已知上游產地全數 0 級斷供先踩煞車）＋ 保守毛利驗算
@@ -1460,6 +1488,7 @@ class CityExpansionEngine:
                     upstream_blocked = True
                     break
             if upstream_blocked:
+                self._record_ws_skip(cid, gid, "upstream_shortage")
                 continue
 
             if city_ws_for_good:
@@ -1479,6 +1508,7 @@ class CityExpansionEngine:
                 full_input_demands=bp.full_input_demands,
                 expected_sell_price=expected_sell_px,
             ):
+                self._record_ws_skip(cid, gid, "margin_too_low")
                 continue
 
             priority = compute_expansion_priority_score(
@@ -1540,6 +1570,7 @@ class CityExpansionEngine:
                             labor_ok = True
 
             if not labor_ok:
+                self._record_ws_skip(cid, gid, "no_labor")
                 continue
 
             raw_mats = self._config.workshop_build_materials_by_tier[bp.tier]
@@ -1560,6 +1591,7 @@ class CityExpansionEngine:
                     rounding=MoneyRounding.CITY_RECEIVES,
                 )
                 if city.ledger.balance_of(city.city_account) < (cash_cost + reserve_money):
+                    self._record_ws_skip(cid, gid, "city_wallet_gate")
                     continue
 
             proj = city.start_workshop_construction(
@@ -1577,6 +1609,7 @@ class CityExpansionEngine:
                 round_index=day_index,
                 recipe_id=bp.recipe_id,
             )
+            self._record_ws_skip(cid, gid, "approved")
             committed_vac_by_class[cls] += bp.max_workers
             stats.workshop_started_total += 1
             stats.workshop_started_by_tier[bp.tier] = (

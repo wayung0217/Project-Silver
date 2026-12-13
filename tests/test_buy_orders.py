@@ -202,25 +202,28 @@ def test_generic_purposes_and_destination_warehouse_validation() -> None:
     city_wid = WarehouseId(WarehouseOwnerType.CITY, "city_a", "city_a")
     player_wid = WarehouseId(WarehouseOwnerType.PLAYER, "city_a", "player_1")
 
-    # CONSTRUCTION 必須 destination_warehouse_id=None
-    with pytest.raises(ValueError):
-        PortBuyOrder(
-            order_id="bad_const",
-            city_id="city_a",
-            owner_account=city_acct,
-            purpose=BuyOrderPurpose.CONSTRUCTION,
-            target_id="proj_1",
-            good_id="timber",
-            remaining_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
-            max_unit_price=Fraction(12, 1),
-            priority_rank=0,
-            created_day=1,
-            destination_warehouse_id=city_wid,
-        )
-
-    # 非 CONSTRUCTION（如 DEFENSE / SHIPBUILDING / RELIEF / PLAYER_ORDER）必須有同城倉庫
-    for non_const in (
+    # CONSTRUCTION 與 SHIPBUILDING 必須 destination_warehouse_id=None（直入工地／造船單並立即消耗）
+    for direct_consume_purpose in (
+        BuyOrderPurpose.CONSTRUCTION,
         BuyOrderPurpose.SHIPBUILDING,
+    ):
+        with pytest.raises(ValueError):
+            PortBuyOrder(
+                order_id=f"bad_{direct_consume_purpose.value}",
+                city_id="city_a",
+                owner_account=city_acct,
+                purpose=direct_consume_purpose,
+                target_id="proj_1",
+                good_id="timber",
+                remaining_qty=Quantity.from_whole(10, TEST_QTY_SCALE),
+                max_unit_price=Fraction(12, 1),
+                priority_rank=0,
+                created_day=1,
+                destination_warehouse_id=city_wid,
+            )
+
+    # 非直消類別（DEFENSE / RELIEF / PLAYER_ORDER）必須有同城倉庫
+    for non_const in (
         BuyOrderPurpose.DEFENSE,
         BuyOrderPurpose.RELIEF,
         BuyOrderPurpose.PLAYER_ORDER,

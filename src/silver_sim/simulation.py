@@ -20,6 +20,7 @@ from silver_sim.construction import (
     ConstructionManager,
     ConstructionProject,
     ConstructionRulesConfig,
+    ConstructionStatus,
     HousingZoneQuota,
 )
 from silver_sim.fixed_point import Money, Quantity
@@ -400,6 +401,8 @@ class SingleCitySimulation:
         city_warehouse: Warehouse,
         housing_zone_quota: HousingZoneQuota | None = None,
         construction_rules: ConstructionRulesConfig | None = None,
+        governor_account: AccountId | None = None,
+        municipal_treasury_account: AccountId | None = None,
     ) -> None:
         self._city_id = city_id
         self._config = config
@@ -408,6 +411,20 @@ class SingleCitySimulation:
         self._ledger = ledger
         self._warehouse_registry = warehouse_registry
         self._city_account = city_account
+        resolved_treasury = (
+            city_account
+            if municipal_treasury_account is None
+            else municipal_treasury_account
+        )
+        if resolved_treasury.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+        ):
+            raise ValueError(
+                f"municipal_treasury_account must be CITY or CITY_TREASURY, got {resolved_treasury}"
+            )
+        self._governor_account = governor_account
+        self._municipal_treasury_account = resolved_treasury
         self._gov_account = gov_account
         self._city_warehouse = city_warehouse
         self._housing_buildings = tuple(
@@ -453,6 +470,11 @@ class SingleCitySimulation:
         )
         # 累計盤中直接經港口收購單交付工地或立項當下領走之施工消耗（待日終全球守恆一次取走核對）
         self._pending_construction_consumed_raw: dict[str, int] = {}
+        # 累計盤中直接經港口收購單交付造船或日終造船直購領走之造船實體建材消耗（獨立追蹤桶，與 construction_consumed 分離）
+        self._pending_shipbuilding_consumed_raw: dict[str, int] = {}
+        self._shipbuilding_delivery_callback: (
+            Callable[[str, str, Quantity, int], None] | None
+        ) = None
         self._phase_timings: dict[str, float] | None = None
 
         initial_consumption = self._compute_current_daily_consumption()
@@ -471,6 +493,7 @@ class SingleCitySimulation:
             specialty_goods=specialty_goods,
             pricing_reference_rate=initial_pricing_ref,
             city_trade_tax_share=config.city_trade_tax_share,
+            city_tax_account=resolved_treasury,
         )
 
     def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
@@ -479,6 +502,12 @@ class SingleCitySimulation:
         if self._construction_manager is not None:
             self._construction_manager.set_accounting_engine(engine)
 
+    def set_shipbuilding_delivery_callback(
+        self, callback: Callable[[str, str, Quantity, int], None] | None
+    ) -> None:
+        """掛載或停用造船廠 PortBuyOrder 交貨回調。"""
+        self._shipbuilding_delivery_callback = callback
+
     @property
     def city_id(self) -> str:
         return self._city_id
@@ -486,6 +515,14 @@ class SingleCitySimulation:
     @property
     def city_account(self) -> AccountId:
         return self._city_account
+
+    @property
+    def governor_account(self) -> AccountId | None:
+        return self._governor_account
+
+    @property
+    def municipal_treasury_account(self) -> AccountId:
+        return self._municipal_treasury_account
 
     @property
     def config(self) -> CitySimulationConfig:
@@ -613,6 +650,36 @@ class SingleCitySimulation:
         self._pending_construction_consumed_raw.clear()
         return snapshot
 
+    def record_shipbuilding_consumed(self, good_id: str, qty_raw: int) -> None:
+        """登記船塢直接消耗之實體建材量（供 MultiCityWorld 全球貨物守恆核對）。"""
+        if qty_raw > 0:
+            self._pending_shipbuilding_consumed_raw[good_id] = (
+                self._pending_shipbuilding_consumed_raw.get(good_id, 0) + qty_raw
+            )
+
+    def consume_pending_shipbuilding_consumed(self) -> dict[str, int]:
+        """取出並清空自前次讀取以來於盤中／日終消耗之造船實體建材（供 MultiCityWorld 全球守恆核對）。"""
+        snapshot = dict(self._pending_shipbuilding_consumed_raw)
+        self._pending_shipbuilding_consumed_raw.clear()
+        return snapshot
+
+    def has_gathering_city_construction_for_good(self, good_id: str) -> bool:
+        """檢查本城當下是否有任何尚在 GATHERING_MATERIALS 且仍缺指定材料之城市建築工地（住宅／工坊優先）。"""
+        if self._construction_manager is None:
+            return False
+        for proj in self._construction_manager.list_projects():
+            if proj.owner_account.account_type not in (
+                AccountType.CITY,
+                AccountType.CITY_TREASURY,
+            ):
+                continue
+            if proj.status is not ConstructionStatus.GATHERING_MATERIALS:
+                continue
+            rem = proj.shortfall_of(good_id, self._config.qty_scale)
+            if rem.raw > 0:
+                return True
+        return False
+
     def start_housing_construction(
         self,
         *,
@@ -736,6 +803,23 @@ class SingleCitySimulation:
 
         return _on_delivery
 
+    def _make_shipbuilding_delivery_callback(
+        self,
+    ) -> Callable[[str, str, Quantity, int], None] | None:
+        cb = self._shipbuilding_delivery_callback
+        if cb is None:
+            return None
+
+        def _on_sb_delivery(
+            order_id: str, good_id: str, qty: Quantity, gross_amount_raw: int
+        ) -> None:
+            cb(order_id, good_id, qty, gross_amount_raw)
+            self._pending_shipbuilding_consumed_raw[good_id] = (
+                self._pending_shipbuilding_consumed_raw.get(good_id, 0) + qty.raw
+            )
+
+        return _on_sb_delivery
+
     def deliver_fleet_to_buy_order(
         self,
         *,
@@ -756,6 +840,7 @@ class SingleCitySimulation:
             quantity=quantity,
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
+            on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
         )
 
     def deliver_fleet_to_buy_orders(
@@ -778,6 +863,7 @@ class SingleCitySimulation:
             max_quantity=max_quantity,
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
+            on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
         )
 
     def mothball_workshop(

@@ -346,7 +346,9 @@ def test_l4b2_warships_pirate_ship_wear_repair_and_ai_purchase_guard() -> None:
     assert world.ledger.verify_conservation().imbalance.raw == 0
 
     # 測試 AI 擴編防呆：為 AI 商人配發戰船與海盜船隊，即使滿載與淨利達標也絕不加掛購買
-    built_ai = build_world_from_data(bundle, seed_override=TEST_SEED)
+    built_ai = build_world_from_data(
+        bundle, shipbuilding_enabled_override=False, seed_override=TEST_SEED
+    )
     ai = built_ai.trader_ai
     exp_cfg = ai.config.fleet_expansion
     assert exp_cfg is not None

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "《白銀世紀》L4B.2 八種明清東亞與南洋史實特色船型規格、兩段水手編制（min_crew 日常商貿／max_crew 預留 L5 作戰滿編）、吃水等級、船體耐久與維修屬性及 L4C 預留造船材料（嚴禁 JSON 浮點數）",
+  "description": "《白銀世紀》船型定義檔（L4B.2 八種明清海疆史實船型、兩段水手制、吃水與載重定位 + L4C 各船型標準造船工期 build_days；Python 與 Godot/GDScript 共用）",
   "ship_types": [
     {
       "ship_type_id": "niaochuan",
@@ -27,7 +27,8 @@
         "timber": "40",
         "hemp": "25"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 10
     },
     {
       "ship_type_id": "shachuan",
@@ -55,7 +56,8 @@
         "hemp": "30",
         "cloth": "30"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 16
     },
     {
       "ship_type_id": "fuchuan",
@@ -85,7 +87,8 @@
         "tung_oil": "30",
         "cannons": "6"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 24
     },
     {
       "ship_type_id": "guangchuan",
@@ -115,7 +118,8 @@
         "tung_oil": "35",
         "cannons": "12"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 28
     },
     {
       "ship_type_id": "galleon",
@@ -145,7 +149,8 @@
         "tung_oil": "55",
         "cannons": "24"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 45
     },
     {
       "ship_type_id": "sekibune",
@@ -175,7 +180,8 @@
         "weapons": "20",
         "cannons": "4"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 16
     },
     {
       "ship_type_id": "geobukseon",
@@ -205,7 +211,8 @@
         "tung_oil": "40",
         "cannons": "18"
       },
-      "status": "待定"
+      "status": "待定",
+      "build_days": 35
     },
     {
       "ship_type_id": "lancaran",
@@ -229,7 +236,8 @@
       "origin_region": "nanyang_pirate",
       "reference_price": "14000",
       "build_materials": {},
-      "status": "待定"
+      "status": "待定",
+      "build_days": 0
     }
   ]
 }

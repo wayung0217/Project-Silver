@@ -64,9 +64,14 @@ class PortBuyOrder:
             raise ValueError("PortBuyOrder.order_id must be non-empty")
         if not self.city_id:
             raise ValueError("PortBuyOrder.city_id must be non-empty")
-        if self.owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
+        if self.owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.PLAYER,
+            AccountType.DOCKYARD,
+        ):
             raise ValueError(
-                "PortBuyOrder.owner_account must be CITY or PLAYER, "
+                "PortBuyOrder.owner_account must be CITY, CITY_TREASURY, PLAYER, or DOCKYARD, "
                 f"got {self.owner_account.account_type.value}"
             )
         if not isinstance(self.purpose, BuyOrderPurpose):
@@ -104,10 +109,10 @@ class PortBuyOrder:
         if self.created_day < 0:
             raise ValueError(f"created_day must be >= 0, got {self.created_day}")
 
-        if self.purpose is BuyOrderPurpose.CONSTRUCTION:
+        if self.purpose in (BuyOrderPurpose.CONSTRUCTION, BuyOrderPurpose.SHIPBUILDING):
             if self.destination_warehouse_id is not None:
                 raise ValueError(
-                    "CONSTRUCTION PortBuyOrder must have destination_warehouse_id=None"
+                    f"{self.purpose.value.upper()} PortBuyOrder must have destination_warehouse_id=None"
                 )
         else:
             if self.destination_warehouse_id is None:
@@ -375,6 +380,10 @@ class PortBuyOrderBook:
         self._orders[order_id] = updated
         return updated
 
+    def cancel_order(self, order_id: str) -> PortBuyOrder | None:
+        """強制撤銷尚未收滿之收購單（供玩家退單撤回造船急單）；不存在時回傳 None。"""
+        return self._orders.pop(order_id, None)
+
     def quote_delivery(
         self, order_id: str, quantity: Quantity, market: CityMarket
     ) -> BuyOrderQuote:
@@ -433,6 +442,7 @@ class PortBuyOrderBook:
         quantity: Quantity,
         warehouses: Mapping[WarehouseId, Warehouse] | None = None,
         on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
+        on_shipbuilding_delivery: Callable[[str, str, Quantity, int], None] | None = None,
     ) -> BuyOrderDeliveryReceipt:
         """停港船隊向單張指定 PortBuyOrder 交貨（嚴格先檢帳與去向再原子入帳與減艙）。"""
         if fleet.status is not FleetStatus.DOCKED:
@@ -478,6 +488,11 @@ class PortBuyOrderBook:
                 raise ValueError(
                     "on_construction_delivery callback is required for CONSTRUCTION buy orders"
                 )
+        elif order.purpose is BuyOrderPurpose.SHIPBUILDING:
+            if on_shipbuilding_delivery is None:
+                raise ValueError(
+                    "on_shipbuilding_delivery callback is required for SHIPBUILDING buy orders"
+                )
         else:
             if (
                 warehouses is None
@@ -513,7 +528,7 @@ class PortBuyOrderBook:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=fleet.owner_account,
-                    to_account=market.city_account,
+                    to_account=market.city_tax_account,
                     amount=quote.city_tax_amount,
                     nature=ExpenseNature.PASSIVE,
                     memo=f"buy_order_city_tax:{order.order_id}:{order.good_id}",
@@ -539,10 +554,15 @@ class PortBuyOrderBook:
             order.good_id, quantity
         )
 
-        # 貨物去向入帳（工地直接籌料 vs 目標倉庫入庫）
+        # 貨物去向入帳（工地直接籌料 vs 造船廠直接吃料 vs 目標倉庫入庫）
         if order.purpose is BuyOrderPurpose.CONSTRUCTION:
             assert on_construction_delivery is not None
             on_construction_delivery(order.target_id, order.good_id, quantity)
+        elif order.purpose is BuyOrderPurpose.SHIPBUILDING:
+            assert on_shipbuilding_delivery is not None
+            on_shipbuilding_delivery(
+                order.target_id, order.good_id, quantity, quote.gross_amount.raw
+            )
         else:
             assert warehouses is not None and order.destination_warehouse_id is not None
             warehouses[order.destination_warehouse_id].deposit_with_total_cost(
@@ -560,10 +580,13 @@ class PortBuyOrderBook:
                 order_purpose_is_construction=(
                     order.purpose is BuyOrderPurpose.CONSTRUCTION
                 ),
+                order_purpose_is_shipbuilding=(
+                    order.purpose is BuyOrderPurpose.SHIPBUILDING
+                ),
                 buyer_account=order.owner_account,
                 seller_account=fleet.owner_account,
                 fleet_id=fleet.fleet_id,
-                city_account=market.city_account,
+                city_account=market.city_tax_account,
                 gov_account=market.gov_account,
                 gross_amount_raw=quote.gross_amount.raw,
                 city_tax_raw=quote.city_tax_amount.raw,
@@ -588,6 +611,7 @@ class PortBuyOrderBook:
         max_quantity: Quantity,
         warehouses: Mapping[WarehouseId, Warehouse] | None = None,
         on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
+        on_shipbuilding_delivery: Callable[[str, str, Quantity, int], None] | None = None,
     ) -> tuple[BuyOrderDeliveryReceipt, ...]:
         """依集中優先序依次對本港有效 PortBuyOrder 交貨（自動跳過餘額不足之玩家訂單）。"""
         if fleet.status is not FleetStatus.DOCKED:
@@ -654,6 +678,7 @@ class PortBuyOrderBook:
                 quantity=deliver_qty,
                 warehouses=warehouses,
                 on_construction_delivery=on_construction_delivery,
+                on_shipbuilding_delivery=on_shipbuilding_delivery,
             )
             receipts.append(receipt)
             remaining_to_deliver = remaining_to_deliver - deliver_qty

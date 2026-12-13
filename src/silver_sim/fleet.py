@@ -112,6 +112,7 @@ class ShipTypeSpec:
     origin_region: str = ""
     repair_cost_multiplier: Fraction = Fraction(1, 1)
     reference_price: Fraction = Fraction(0, 1)
+    build_days: int = 0
 
     def __post_init__(self) -> None:
         if not self.ship_type_id:
@@ -230,6 +231,10 @@ class ShipTypeSpec:
             raise ValueError(
                 f"repair_cost_multiplier must be > 0, got {self.repair_cost_multiplier}"
             )
+        if isinstance(self.build_days, bool) or not isinstance(self.build_days, int):
+            raise TypeError("build_days must be int")
+        if self.build_days < 0:
+            raise ValueError(f"build_days must be >= 0, got {self.build_days}")
 
     @property
     def effective_reference_price(self) -> Fraction:
@@ -1489,7 +1494,7 @@ class FleetRegistry:
 
 @dataclass(frozen=True)
 class GlobalGoodsConservationRecord:
-    """單種貨物之全世界（全圖倉庫＋在港與在途船艙＋施工消耗）守恆紀錄。"""
+    """單種貨物之全世界（全圖倉庫＋在港與在途船艙＋施工與造船消耗）守恆紀錄。"""
 
     good_id: str
     before_total: Quantity
@@ -1497,6 +1502,7 @@ class GlobalGoodsConservationRecord:
     resident_consumed: Quantity
     workshop_consumed: Quantity
     construction_consumed: Quantity
+    shipbuilding_consumed: Quantity
     expected_after: Quantity
     actual_after: Quantity
     imbalance: Quantity
@@ -1555,13 +1561,15 @@ def verify_global_goods_conservation(
     resident_consumed: Mapping[str, Quantity] | None = None,
     workshop_consumed: Mapping[str, Quantity] | None = None,
     construction_consumed: Mapping[str, Quantity] | None = None,
+    shipbuilding_consumed: Mapping[str, Quantity] | None = None,
 ) -> GlobalGoodsConservationReport:
-    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗。"""
+    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗 − 造船消耗。"""
     zero = Quantity.zero(qty_scale)
     prod_map = produced if produced is not None else {}
     res_map = resident_consumed if resident_consumed is not None else {}
     ws_map = workshop_consumed if workshop_consumed is not None else {}
     const_map = construction_consumed if construction_consumed is not None else {}
+    ship_map = shipbuilding_consumed if shipbuilding_consumed is not None else {}
 
     all_goods = sorted(
         set(before_totals.keys())
@@ -1570,6 +1578,7 @@ def verify_global_goods_conservation(
         | set(res_map.keys())
         | set(ws_map.keys())
         | set(const_map.keys())
+        | set(ship_map.keys())
     )
 
     records: list[GlobalGoodsConservationRecord] = []
@@ -1580,8 +1589,16 @@ def verify_global_goods_conservation(
         res_q = res_map.get(gid, zero)
         ws_q = ws_map.get(gid, zero)
         const_q = const_map.get(gid, zero)
+        ship_q = ship_map.get(gid, zero)
 
-        expected_raw = before_q.raw + prod_q.raw - res_q.raw - ws_q.raw - const_q.raw
+        expected_raw = (
+            before_q.raw
+            + prod_q.raw
+            - res_q.raw
+            - ws_q.raw
+            - const_q.raw
+            - ship_q.raw
+        )
         expected_q = Quantity(raw=expected_raw, scale=qty_scale)
         imbalance_q = Quantity(raw=actual_q.raw - expected_raw, scale=qty_scale)
 
@@ -1599,6 +1616,7 @@ def verify_global_goods_conservation(
                 resident_consumed=res_q,
                 workshop_consumed=ws_q,
                 construction_consumed=const_q,
+                shipbuilding_consumed=ship_q,
                 expected_after=expected_q,
                 actual_after=actual_q,
                 imbalance=imbalance_q,

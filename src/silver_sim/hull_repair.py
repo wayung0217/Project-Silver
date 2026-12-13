@@ -229,6 +229,7 @@ class PortShipyard:
         allowed_owners = {
             AccountType.DOCKYARD,
             AccountType.CITY,
+            AccountType.CITY_TREASURY,
             AccountType.GOV,
             AccountType.PLAYER,
             AccountType.MARS_POOL,
@@ -237,9 +238,12 @@ class PortShipyard:
             raise ValueError(
                 f"Invalid PortShipyard.owner_account type: {self.owner_account.account_type}"
             )
-        if self.city_account.account_type is not AccountType.CITY:
+        if self.city_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+        ):
             raise ValueError(
-                f"PortShipyard.city_account must have AccountType.CITY, got {self.city_account}"
+                f"PortShipyard.city_account must be CITY or CITY_TREASURY, got {self.city_account}"
             )
         if self.gov_account.account_type is not AccountType.GOV:
             raise ValueError(

@@ -108,6 +108,7 @@ class TraderAdvisorConfig:
     default_good_cargo_space: Fraction = Fraction(1, 1)
     per_good_cargo_spaces: Mapping[str, Fraction] = field(default_factory=dict)
     staple_good_ids: frozenset[str] = field(default_factory=frozenset)
+    prefer_shallow_draft_for_feeder: bool = False
 
     def __post_init__(self) -> None:
         for flag_name in (
@@ -118,6 +119,7 @@ class TraderAdvisorConfig:
             "enable_staple_feeder_bonus",
             "enable_mandate_hysteresis",
             "enable_liner_circuit_breaker",
+            "prefer_shallow_draft_for_feeder",
         ):
             if not isinstance(getattr(self, flag_name), bool):
                 raise ValueError(f"{flag_name} must be bool")
@@ -1239,11 +1241,20 @@ def assign_guild_mandates(
                 ),
             )
             num_roamers = n_fleets - num_liners
-            # 按容量升序、速度降序挑選體型最小／最快者為機動船（同型同速取末順位編隊）
+            # 按純屬性挑選體型／吃水角色：開啟 prefer_shallow_draft_for_feeder 時，輕快淺吃水船優先任機動與淺港民生支線
             roamer_candidates = sorted(fleets, key=lambda f: f.fleet_id, reverse=True)
-            roamer_candidates.sort(
-                key=lambda f: (f.cargo_capacity, -f.speed_cells_per_tick)
-            )
+            if config.prefer_shallow_draft_for_feeder:
+                roamer_candidates.sort(
+                    key=lambda f: (
+                        1 if f.has_deep_draft_ship else 0,
+                        -f.speed_cells_per_tick,
+                        f.cargo_capacity,
+                    )
+                )
+            else:
+                roamer_candidates.sort(
+                    key=lambda f: (f.cargo_capacity, -f.speed_cells_per_tick)
+                )
             roamer_ids = {f.fleet_id for f in roamer_candidates[:num_roamers]}
             for fid in roamer_ids:
                 roles_by_fleet[fid] = MandateRole.OPPORTUNIST_ROAMER
@@ -1258,11 +1269,26 @@ def assign_guild_mandates(
                 )
             else:
                 feeder_cnt = len(liners) // 2
-                liners_small_fast = sorted(
-                    liners,
-                    key=lambda f: (f.cargo_capacity, -f.speed_cells_per_tick, f.fleet_id),
-                )
-                feeder_ids = {f.fleet_id for f in liners_small_fast[:feeder_cnt]}
+                if config.prefer_shallow_draft_for_feeder:
+                    liners_for_feeder = sorted(
+                        liners,
+                        key=lambda f: (
+                            1 if f.has_deep_draft_ship else 0,
+                            -f.cargo_capacity,
+                            -f.speed_cells_per_tick,
+                            f.fleet_id,
+                        ),
+                    )
+                else:
+                    liners_for_feeder = sorted(
+                        liners,
+                        key=lambda f: (
+                            f.cargo_capacity,
+                            -f.speed_cells_per_tick,
+                            f.fleet_id,
+                        ),
+                    )
+                feeder_ids = {f.fleet_id for f in liners_for_feeder[:feeder_cnt]}
                 for f in liners:
                     roles_by_fleet[f.fleet_id] = (
                         MandateRole.STAPLE_FEEDER_LOOP
@@ -1286,7 +1312,26 @@ def assign_guild_mandates(
     liner_fleets = [
         fl for fl in fleets if roles_by_fleet[fl.fleet_id] is not MandateRole.OPPORTUNIST_ROAMER
     ]
-    if archetype is MerchantArchetype.REGIONAL_STAPLE:
+    if config.prefer_shallow_draft_for_feeder:
+        if archetype is MerchantArchetype.REGIONAL_STAPLE:
+            liner_fleets.sort(
+                key=lambda f: (
+                    0 if roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP else 1,
+                    1 if f.has_deep_draft_ship else 0,
+                    -f.cargo_capacity,
+                    f.fleet_id,
+                )
+            )
+        else:
+            liner_fleets.sort(
+                key=lambda f: (
+                    0 if roles_by_fleet[f.fleet_id] is MandateRole.TRUNK_TRADE_LOOP else 1,
+                    0 if f.has_deep_draft_ship else 1,
+                    -f.cargo_capacity,
+                    f.fleet_id,
+                )
+            )
+    elif archetype is MerchantArchetype.REGIONAL_STAPLE:
         liner_fleets.sort(
             key=lambda f: (
                 0 if roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP else 1,
@@ -1359,7 +1404,7 @@ def assign_guild_mandates(
 
         scored: list[
             tuple[
-                tuple[int, int, int, int, tuple[str, ...]],
+                tuple[int, int, int, int, int, tuple[str, ...]],
                 tuple[str, ...],
                 int,
                 tuple[str, ...],
@@ -1426,7 +1471,14 @@ def assign_guild_mandates(
                 band_bounds_cache=band_bounds_cache,
             )
             disjoint_bonus = 1 if not (ext_set & used_ext_ports) else 0
-            sort_key = (tier, disjoint_bonus, eff_sc, -len(loop), loop)
+            shallow_pref = 0
+            if config.prefer_shallow_draft_for_feeder and shallow_port_ids:
+                shallow_cnt = sum(1 for p in loop if p in shallow_port_ids)
+                if fl.has_deep_draft_ship:
+                    shallow_pref = -shallow_cnt
+                elif role is MandateRole.STAPLE_FEEDER_LOOP:
+                    shallow_pref = shallow_cnt
+            sort_key = (tier, disjoint_bonus, eff_sc, shallow_pref, -len(loop), loop)
             scored.append((sort_key, loop, eff_sc, goods, eff_reason, tier, home_rescue_goods))
 
         scored.sort(
@@ -1435,7 +1487,8 @@ def assign_guild_mandates(
                 -item[0][1],
                 -item[0][2],
                 -item[0][3],
-                item[0][4],
+                -item[0][4],
+                item[0][5],
             )
         )
 

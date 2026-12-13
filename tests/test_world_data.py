@@ -1343,3 +1343,99 @@ def test_l4b2_harbor_depth_and_lighterage_rules_and_metadata() -> None:
     meta = rules_json["parameter_metadata"]
     assert "harbor_lighterage" in meta or "harbor_lighterage.fee_per_deep_cargo_capacity" in meta
 
+
+def test_l4c_shipbuilding_rules_tiers_build_days_and_validation() -> None:
+    """驗證 L4C 造船規則參數、8深8淺三級船廠預設、build_days 完整性與靜態防呆檢核。"""
+    from silver_sim.harbor_lighterage import HarborDepth
+    from silver_sim.shipbuilding import ShipyardTier
+    from silver_sim.world_data import ShipyardTierRulesData
+
+    bundle = _load_bundle()
+    assert validate_world_data(bundle) == ()
+    sb = bundle.rules.shipbuilding
+    assert sb is not None
+    assert sb.enabled is True
+    assert sb.default_shallow_shipyard_tier is ShipyardTier.SMALL
+    assert sb.default_deep_shipyard_tier is ShipyardTier.MEDIUM
+    assert sb.shipyard_tiers[ShipyardTier.SMALL] == ShipyardTierRulesData(
+        max_active_orders=2, slipways=1
+    )
+    assert sb.shipyard_tiers[ShipyardTier.MEDIUM] == ShipyardTierRulesData(
+        max_active_orders=3, slipways=2
+    )
+    assert sb.shipyard_tiers[ShipyardTier.LARGE] == ShipyardTierRulesData(
+        max_active_orders=5, slipways=3
+    )
+
+    for c in bundle.world_map.cities:
+        if c.harbor_depth is HarborDepth.DEEP:
+            assert c.shipyard_tier is ShipyardTier.MEDIUM
+        else:
+            assert c.shipyard_tier is ShipyardTier.SMALL
+        assert len(c.shipyard_regions) >= 1
+
+    for st in bundle.ship_types:
+        if st.buildable:
+            assert st.build_days >= 1
+        else:
+            assert st.build_days == 0
+
+    rules_json = json.loads((DATA_DIR / "economy_rules.json").read_text(encoding="utf-8"))
+    meta = rules_json["parameter_metadata"]
+    assert "shipbuilding.shipyard_tiers" in meta or "shipbuilding" in meta
+    assert "shipbuilding.pickup_overdue_redirect_days" in meta
+
+    # 非法 build_days 檢核（可建造船 build_days <= 0 / 不可建造船 build_days != 0）
+    buildable_idx = next(i for i, st in enumerate(bundle.ship_types) if st.buildable)
+    bad_ships = list(bundle.ship_types)
+    bad_ships[buildable_idx] = dataclasses.replace(bad_ships[buildable_idx], build_days=0)
+    errs_bad_bd = validate_world_data(dataclasses.replace(bundle, ship_types=tuple(bad_ships)))
+    assert any("build_days" in e for e in errs_bad_bd)
+
+    non_buildable_idx = next(i for i, st in enumerate(bundle.ship_types) if not st.buildable)
+    bad_ships2 = list(bundle.ship_types)
+    bad_ships2[non_buildable_idx] = dataclasses.replace(
+        bad_ships2[non_buildable_idx], build_days=5
+    )
+    errs_bad_nbd = validate_world_data(dataclasses.replace(bundle, ship_types=tuple(bad_ships2)))
+    assert any("build_days" in e for e in errs_bad_nbd)
+
+    # 非法 shipyard_regions（空白）與船塢分成總和 != 1
+    bad_cities = list(bundle.world_map.cities)
+    bad_cities[0] = dataclasses.replace(bad_cities[0], shipyard_regions=("  ",))
+    errs_bad_reg = validate_world_data(
+        dataclasses.replace(
+            bundle, world_map=dataclasses.replace(bundle.world_map, cities=tuple(bad_cities))
+        )
+    )
+    assert any("shipyard_regions" in e for e in errs_bad_reg)
+
+    bad_cities2 = list(bundle.world_map.cities)
+    bad_cities2[0] = dataclasses.replace(
+        bad_cities2[0],
+        shipyard=CityShipyardData(city_revenue_share=Fraction(1, 2)),
+    )
+    errs_bad_share = validate_world_data(
+        dataclasses.replace(
+            bundle, world_map=dataclasses.replace(bundle.world_map, cities=tuple(bad_cities2))
+        )
+    )
+    assert any("總和為 1" in e for e in errs_bad_share)
+
+    # 非法 slipways / max_active_orders 結構檢查
+    from silver_sim.shipbuilding import ShipyardTierSpec
+
+    bad_sb = dataclasses.replace(
+        sb,
+        shipyard_tiers={
+            **sb.shipyard_tiers,
+            ShipyardTier.SMALL: ShipyardTierRulesData(max_active_orders=1, slipways=2),
+        },
+    )
+    errs_bad_tier = validate_world_data(
+        dataclasses.replace(bundle, rules=dataclasses.replace(bundle.rules, shipbuilding=bad_sb))
+    )
+    assert any("max_active_orders" in e for e in errs_bad_tier)
+    with pytest.raises(ValueError):
+        ShipyardTierSpec(tier=ShipyardTier.SMALL, max_active_orders=1, slipways=2)
+

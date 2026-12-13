@@ -564,7 +564,12 @@
         "silk": 7,
         "lacquerware": 21
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "japan"
+      ]
     },
     {
       "city_id": "sakai",
@@ -638,7 +643,12 @@
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "japan"
+      ]
     },
     {
       "city_id": "busan",
@@ -741,7 +751,12 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）"
+      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "joseon"
+      ]
     },
     {
       "city_id": "naha",
@@ -807,7 +822,12 @@
         "silk": 3,
         "lacquerware": 3
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "ryukyu"
+      ]
     },
     {
       "city_id": "ningbo",
@@ -887,7 +907,13 @@
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）"
+      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "jiangnan",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "fuzhou",
@@ -984,7 +1010,13 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "fujian",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "yuegang",
@@ -1069,7 +1101,13 @@
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）"
+      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "fujian",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "guangzhou",
@@ -1168,7 +1206,13 @@
         "silk": 42,
         "lacquerware": 12
       },
-      "status": "待定（L3B v6 廣州補入米特產與開局米坊）"
+      "status": "待定（L3B v6 廣州補入米特產與開局米坊）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "guangdong",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "hongkong",
@@ -1241,7 +1285,13 @@
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "guangdong",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "anping",
@@ -1332,7 +1382,13 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "fujian",
+        "ming_coastal"
+      ]
     },
     {
       "city_id": "manila",
@@ -1429,7 +1485,12 @@
         "silk": 6,
         "lacquerware": 6
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "european_colonial"
+      ]
     },
     {
       "city_id": "brunei",
@@ -1507,7 +1568,12 @@
         "silk": 3,
         "lacquerware": 3
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "nanyang"
+      ]
     },
     {
       "city_id": "hoian",
@@ -1592,7 +1658,12 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）"
+      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "nanyang"
+      ]
     },
     {
       "city_id": "ayutthaya",
@@ -1708,7 +1779,12 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "nanyang"
+      ]
     },
     {
       "city_id": "melaka",
@@ -1792,7 +1868,13 @@
         "silk": 5,
         "lacquerware": 5
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "nanyang",
+        "european_colonial"
+      ]
     },
     {
       "city_id": "batavia",
@@ -1877,7 +1959,12 @@
         "silk": 7,
         "lacquerware": 21
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）"
+      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "european_colonial"
+      ]
     }
   ],
   "traders": [

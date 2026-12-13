@@ -41,6 +41,11 @@ from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
 )
+from scripts.l4c_report_helpers import (
+    L4CDailyMaterialObserver,
+    build_l4c_report_payload,
+    compute_dockyard_repair_and_shipbuilding_reconcile,
+)
 
 # 預設執行設定與報告門檻常數（集中定義，不寫死於邏輯中）
 DEFAULT_DATA_DIR = "data"
@@ -279,6 +284,10 @@ class L3ASubRunReport:
     accounting_summary: dict[str, Any] = field(default_factory=dict)
     initial_total_cash_whole: float = 0.0
     min_initial_cash_whole: float = 0.0
+    shipbuilding_goods_conservation_max_diff_raw: int = 0
+    shipbuilding_cash_reconcile_diff_raw: int = 0
+    illegal_shipbuilding_violation_count: int = 0
+    shipbuilding_telemetry: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -483,6 +492,7 @@ def _run_subrun(
     extra_lighterage_ship_ticks = 0
     total_available_ship_ticks = 0
     initial_ships_by_type = collect_initial_ships_by_type(world)
+    l4c_observer = L4CDailyMaterialObserver(built)
     for fl in world.fleet_registry.list_fleets():
         fleet_ship_type[fl.fleet_id] = fl.ships[0].ship_type.ship_type_id
         sailing_ticks_by_fleet[fl.fleet_id] = 0
@@ -551,6 +561,7 @@ def _run_subrun(
         ds = tick_rep.daily_settlement
         if ds is None:
             continue
+        l4c_observer.observe_day(world, ds)
 
         max_money_imb = max(
             max_money_imb, abs(ds.money_conservation.imbalance.raw)
@@ -671,6 +682,12 @@ def _run_subrun(
     harbor_lighterage_paid_total_raw = 0
     harbor_lighterage_wallet_inflow_raw = 0
     city_tax_raw: dict[str, int] = {cid: 0 for cid in city_ids}
+    sb_ledger_prepaid_raw = 0
+    sb_ledger_refund_raw = 0
+    sb_ledger_ordnance_raw = 0
+    sb_ledger_direct_buy_raw = 0
+    sb_ledger_buy_order_raw = 0
+    sb_ledger_margin_split_raw = 0
 
     for entry in ledger.entries:
         if entry.category is MoneyFlowCategory.MARKET_TRADE:
@@ -680,6 +697,13 @@ def _run_subrun(
             tid_to = trader_acct_to_id.get(entry.to_account)
             if tid_to is not None:
                 sell_rev_raw[tid_to] += entry.amount.raw
+            if entry.memo.startswith("shipbuilding_direct:"):
+                sb_ledger_direct_buy_raw += entry.amount.raw
+            elif (
+                entry.from_account.account_type is AccountType.DOCKYARD
+                and entry.memo.startswith("buy_order:")
+            ):
+                sb_ledger_buy_order_raw += entry.amount.raw
         elif entry.category is MoneyFlowCategory.TRADE_TAX:
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
@@ -695,6 +719,17 @@ def _run_subrun(
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
                 ship_purchase_raw[tid_from] += entry.amount.raw
+            tid_to = trader_acct_to_id.get(entry.to_account)
+            if tid_to is not None:
+                ship_purchase_raw[tid_to] -= entry.amount.raw
+            if entry.memo.startswith("shipbuilding_order:"):
+                sb_ledger_prepaid_raw += entry.amount.raw
+            elif entry.memo.startswith("shipbuilding_cancel_refund:"):
+                sb_ledger_refund_raw += entry.amount.raw
+            elif entry.memo.startswith("shipbuilding_ordnance:"):
+                sb_ledger_ordnance_raw += entry.amount.raw
+            elif entry.memo.startswith("shipbuilding_split:"):
+                sb_ledger_margin_split_raw += entry.amount.raw
         elif entry.category is MoneyFlowCategory.SHIP_REPAIR:
             tid_from = trader_acct_to_id.get(entry.from_account)
             if tid_from is not None:
@@ -1195,11 +1230,24 @@ def _run_subrun(
     hrm_dockyard_received_raw = (
         hrm_tel.dockyard_received_raw if hrm_tel is not None else 0
     )
-    ship_repair_dockyard_wallet_diff_raw = (
-        abs(ship_repair_paid_total_raw - hrm_total_cost_raw)
-        + abs(ship_repair_paid_total_raw - hrm_split_received_raw)
-        + abs(dockyard_wallet_total_raw - ship_repair_dockyard_inflow_raw)
-        + abs(dockyard_wallet_total_raw - hrm_dockyard_received_raw)
+    (
+        ship_repair_dockyard_wallet_diff_raw,
+        shipbuilding_cash_reconcile_diff_raw,
+    ) = compute_dockyard_repair_and_shipbuilding_reconcile(
+        dockyard_wallet_total_raw=dockyard_wallet_total_raw,
+        ship_repair_paid_total_raw=ship_repair_paid_total_raw,
+        ship_repair_split_received_total_raw=ship_repair_split_received_total_raw,
+        ship_repair_dockyard_inflow_raw=ship_repair_dockyard_inflow_raw,
+        hrm_total_cost_raw=hrm_total_cost_raw,
+        hrm_split_received_raw=hrm_split_received_raw,
+        hrm_dockyard_received_raw=hrm_dockyard_received_raw,
+        sbm=world.shipbuilding_manager,
+        sb_ledger_prepaid_raw=sb_ledger_prepaid_raw,
+        sb_ledger_refund_raw=sb_ledger_refund_raw,
+        sb_ledger_ordnance_raw=sb_ledger_ordnance_raw,
+        sb_ledger_direct_buy_raw=sb_ledger_direct_buy_raw,
+        sb_ledger_buy_order_raw=sb_ledger_buy_order_raw,
+        sb_ledger_margin_split_raw=sb_ledger_margin_split_raw,
     )
     illegal_damaged_or_repairing_departure_count = (
         hrm_tel.illegal_damaged_or_repairing_departure_count
@@ -1306,6 +1354,13 @@ def _run_subrun(
         extra_lighterage_ship_ticks=extra_lighterage_ship_ticks,
         total_available_ship_ticks=total_available_ship_ticks,
     )
+    l4c_payload = build_l4c_report_payload(
+        bundle=bundle,
+        built=built,
+        observer=l4c_observer,
+        shipbuilding_cash_reconcile_diff_raw=shipbuilding_cash_reconcile_diff_raw,
+        current_day=days,
+    )
 
     return L3ASubRunReport(
         mode_label=(
@@ -1400,6 +1455,16 @@ def _run_subrun(
         accounting_summary=dict(l4b2_payload["accounting_summary"]),
         initial_total_cash_whole=initial_total_cash_whole,
         min_initial_cash_whole=min_initial_cash_whole,
+        shipbuilding_goods_conservation_max_diff_raw=int(
+            l4c_payload["shipbuilding_goods_conservation_max_diff_raw"]
+        ),
+        shipbuilding_cash_reconcile_diff_raw=int(
+            l4c_payload["shipbuilding_cash_reconcile_diff_raw"]
+        ),
+        illegal_shipbuilding_violation_count=int(
+            l4c_payload["illegal_shipbuilding_violation_count"]
+        ),
+        shipbuilding_telemetry=dict(l4c_payload["shipbuilding_telemetry"]),
     )
 
 
@@ -1681,6 +1746,15 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                     f"駁船 `{int(sub.harbor_lighterage_telemetry.get('lighterage_events', 0)):,}` 次、"
                     f"額外駁船 `{float(sub.harbor_lighterage_telemetry.get('extra_lighterage_ship_days', 0.0)):,.1f}` 船日（`{float(sub.harbor_lighterage_telemetry.get('extra_lighterage_ship_days_pct', 0.0)):.2f}%`）、"
                     f"會計引擎記憶體 `{float(sub.accounting_summary.get('accounting_engine_memory_mb', 0.0)):.4f}` MB"
+                ),
+                (
+                    f"- **L4C 動態造船與建材閉環**（`enabled={bool(sub.shipbuilding_telemetry.get('enabled', False))}`）："
+                    f"下單 `{int(sub.shipbuilding_telemetry.get('summary', {}).get('orders_placed_total', 0)):,}`／"
+                    f"完工 `{int(sub.shipbuilding_telemetry.get('summary', {}).get('orders_completed_total', 0)):,}`／"
+                    f"交船 `{int(sub.shipbuilding_telemetry.get('summary', {}).get('orders_claimed_total', 0)):,}` 單、"
+                    f"造船貨物守恆誤差 `{sub.shipbuilding_goods_conservation_max_diff_raw}`／"
+                    f"造船對帳誤差 `{sub.shipbuilding_cash_reconcile_diff_raw}`／"
+                    f"違規造船交船 `{sub.illegal_shipbuilding_violation_count}`"
                 ),
                 f"- **各船型出航次數**：`{sub.dispatches_by_ship_type}`",
                 "",

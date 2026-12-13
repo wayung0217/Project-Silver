@@ -91,11 +91,22 @@ class CityMarket:
         specialty_goods: frozenset[str] = frozenset(),
         pricing_reference_rate: DailyConsumptionSnapshot | None = None,
         city_trade_tax_share: Fraction = Fraction(0),
+        city_tax_account: AccountId | None = None,
     ) -> None:
         if not city_id:
             raise ValueError("city_id must be non-empty")
         if city_account.account_type is not AccountType.CITY:
             raise ValueError("city_account must have AccountType.CITY")
+        resolved_city_tax = (
+            city_account if city_tax_account is None else city_tax_account
+        )
+        if resolved_city_tax.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+        ):
+            raise ValueError(
+                f"city_tax_account must be CITY or CITY_TREASURY, got {resolved_city_tax}"
+            )
         if gov_account.account_type is not AccountType.GOV:
             raise ValueError("gov_account must have AccountType.GOV")
         if city_warehouse.warehouse_id.owner_type is not WarehouseOwnerType.CITY:
@@ -111,6 +122,7 @@ class CityMarket:
 
         self._city_id = city_id
         self._city_account = city_account
+        self._city_tax_account = resolved_city_tax
         self._gov_account = gov_account
         self._city_warehouse = city_warehouse
         self._ledger = ledger
@@ -141,6 +153,10 @@ class CityMarket:
     @property
     def city_account(self) -> AccountId:
         return self._city_account
+
+    @property
+    def city_tax_account(self) -> AccountId:
+        return self._city_tax_account
 
     @property
     def city_warehouse(self) -> Warehouse:
@@ -392,7 +408,7 @@ class CityMarket:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=buyer_account,
-                    to_account=self._city_account,
+                    to_account=self._city_tax_account,
                     amount=quote.city_tax_amount,
                     nature=ExpenseNature.ACTIVE,
                     memo=f"buy_city_tax:{good_id}",
@@ -444,6 +460,7 @@ class CityMarket:
                 city_tax_raw=quote.city_tax_amount.raw,
                 gov_tax_raw=quote.gov_tax_amount.raw,
                 city_cogs_raw=city_acct_cogs_raw,
+                city_tax_account=self._city_tax_account,
             )
         return TradeReceipt(
             round_index=round_index,
@@ -493,7 +510,7 @@ class CityMarket:
                 TransferSpec(
                     category=MoneyFlowCategory.TRADE_TAX,
                     from_account=seller_account,
-                    to_account=self._city_account,
+                    to_account=self._city_tax_account,
                     amount=quote.city_tax_amount,
                     nature=ExpenseNature.PASSIVE,
                     memo=f"sell_city_tax:{good_id}",
@@ -544,6 +561,7 @@ class CityMarket:
                 city_tax_raw=quote.city_tax_amount.raw,
                 gov_tax_raw=quote.gov_tax_amount.raw,
                 seller_cogs_raw=seller_acct_cogs_raw,
+                city_tax_account=self._city_tax_account,
             )
         return receipt
 
@@ -567,4 +585,106 @@ class CityMarket:
             city_tax_raw=q.city_tax_amount.raw,
             gov_tax_raw=q.gov_tax_amount.raw,
             seller_cogs_raw=seller_cogs_raw,
+            city_tax_account=self._city_tax_account,
+        )
+
+    def execute_shipyard_direct_buy(
+        self,
+        *,
+        round_index: int,
+        buyer_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        memo: str = "",
+    ) -> TradeReceipt:
+        """船塢依五段價格曲線梯形積分向本城倉庫直購安全底倉以上之實體建材（免貿易稅、PASSIVE 扣款）。"""
+        if buyer_account.account_type not in (
+            AccountType.DOCKYARD,
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.PLAYER,
+        ):
+            raise ValueError(
+                f"Shipyard direct buyer must be DOCKYARD, CITY, CITY_TREASURY, or PLAYER, "
+                f"got {buyer_account.account_type.value}"
+            )
+        self._validate_quantity(quantity)
+        stock_before = self._city_warehouse.quantity_of(good_id)
+        if quantity > stock_before:
+            raise InsufficientStockError(
+                f"City {self._city_id!r} has insufficient stock of {good_id!r}: "
+                f"available_raw={stock_before.raw}, requested_raw={quantity.raw}"
+            )
+        stock_after = stock_before - quantity
+        ref_rate = self._pricing_reference_rate.consumption_of(good_id)
+        specialty = self.is_specialty(good_id)
+
+        price_before = self._price_model.price_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        price_after = self._price_model.price_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        band_before = self._price_model.band_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        band_after = self._price_model.band_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        raw_area = self._price_model.trade_value(
+            good_id, stock_before, stock_after, ref_rate, is_specialty=specialty
+        )
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        zero_money = Money.zero(self._ledger.money_scale)
+        quote = TradeQuote(
+            side=TradeSide.BUY_FROM_CITY,
+            good_id=good_id,
+            quantity=quantity,
+            raw_integral_value=raw_area,
+            trade_amount=trade_amount,
+            tax_amount=zero_money,
+            counterparty_net_cash_delta=-trade_amount,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            price_before=price_before,
+            price_after=price_after,
+            band_before=band_before,
+            band_after=band_after,
+            city_tax_amount=zero_money,
+            gov_tax_amount=zero_money,
+        )
+
+        if trade_amount.raw > 0 and buyer_account != self._city_account:
+            self._ledger.transfer(
+                round_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=buyer_account,
+                    to_account=self._city_account,
+                    amount=trade_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=memo or f"shipyard_direct_buy:{good_id}",
+                ),
+            )
+
+        _, city_acct_cogs_raw = self._city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
+        self._ledger.verify_conservation()
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_shipyard_direct_material_buy(
+                city_account=self._city_account,
+                buyer_account=buyer_account,
+                trade_amount_raw=trade_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+            )
+        return TradeReceipt(
+            round_index=round_index,
+            counterparty=buyer_account,
+            quote=quote,
+            city_accounting_cogs_raw=city_acct_cogs_raw,
         )

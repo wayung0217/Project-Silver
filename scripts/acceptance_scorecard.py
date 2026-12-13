@@ -75,6 +75,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
     "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
     "day_trader_advisor_plan": "每日結算：L2 商會戰略顧問交錯週檢",
+    "day_shipbuilding_progression": "每日結算：L4C 船塢造船補料／施工推進與交船",
     "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
     "harness_setup": "體檢腳本：讀檔與世界初始化",
     "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
@@ -123,6 +124,7 @@ class AcceptanceScorecard:
     runtime_phase_rows: tuple[dict[str, Any], ...] = ()
     ship_type_ecology_rows: tuple[dict[str, Any], ...] = ()
     accounting_summary: dict[str, Any] | None = None
+    shipbuilding_telemetry: dict[str, Any] | None = None
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -316,6 +318,57 @@ def _accounting_sum(
     return None
 
 
+def _shipbuilding_tel(
+    base: dict[str, Any] | None, diag: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    sub = _funded_subrun(base)
+    if sub is not None:
+        sb = _as_dict(sub.get("shipbuilding_telemetry"))
+        if sb:
+            return sb
+    if diag is not None:
+        sb = _as_dict(diag.get("shipbuilding_telemetry"))
+        if sb:
+            return sb
+    return None
+
+
+def _shipbuilding_top_num(
+    base: dict[str, Any] | None,
+    diag: dict[str, Any] | None,
+    key: str,
+) -> float | int | None:
+    return _first_non_none(
+        _get_num(_funded_subrun(base), key),
+        _get_num(diag, key),
+    )
+
+
+def _shipbuilding_sum_num(
+    base: dict[str, Any] | None,
+    diag: dict[str, Any] | None,
+    key: str,
+) -> float | int | None:
+    sb = _shipbuilding_tel(base, diag)
+    if sb is None:
+        return None
+    return _get_num(_as_dict(sb.get("summary")), key)
+
+
+def _shipbuilding_wait_avg(
+    base: dict[str, Any] | None,
+    diag: dict[str, Any] | None,
+    stage_key: str,
+) -> float | int | None:
+    sb = _shipbuilding_tel(base, diag)
+    if sb is None:
+        return None
+    waits = _as_dict(sb.get("wait_stages"))
+    if waits is None:
+        return None
+    return _get_num(_as_dict(waits.get(stage_key)), "avg")
+
+
 def _ship_ecology_rows(
     base: dict[str, Any] | None, diag: dict[str, Any] | None
 ) -> tuple[dict[str, Any], ...]:
@@ -424,6 +477,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         ("performance", "五、效能與算力預算"),
         ("hull_repair", "六、船體損耗與船塢維修（L4B）"),
         ("lighterage", "七、吃水與淺港駁船轉運（L4B.2）"),
+        ("shipbuilding", "八、動態造船與建材需求閉環（L4C）"),
     )
 
     specs: tuple[MetricSpec, ...] = (
@@ -606,6 +660,36 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             lambda b, d: _first_non_none(
                 _get_num(_funded_subrun(b), "non_trade_ship_ai_purchase_count"),
                 _get_num(d, "non_trade_ship_ai_purchase_count"),
+            ),
+        ),
+        MetricSpec(
+            "shipbuilding_goods_conservation_max_diff_raw",
+            "conservation",
+            "造船消耗全球貨物守恆誤差",
+            "raw",
+            0,
+            lambda b, d: _shipbuilding_top_num(
+                b, d, "shipbuilding_goods_conservation_max_diff_raw"
+            ),
+        ),
+        MetricSpec(
+            "shipbuilding_cash_reconcile_diff_raw",
+            "conservation",
+            "造船雙向船塢與退單現金對帳誤差",
+            "raw",
+            0,
+            lambda b, d: _shipbuilding_top_num(
+                b, d, "shipbuilding_cash_reconcile_diff_raw"
+            ),
+        ),
+        MetricSpec(
+            "illegal_shipbuilding_violation_count",
+            "conservation",
+            "違規跨港交船或淺港造深船次數",
+            "次",
+            0,
+            lambda b, d: _shipbuilding_top_num(
+                b, d, "illegal_shipbuilding_violation_count"
             ),
         ),
         # 2. 人口與民生穩糧
@@ -938,6 +1022,24 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             2,
             lambda b, d: _phase_share_pct(b, d, "accounting_pnl_aggregation"),
         ),
+        MetricSpec(
+            "day_shipbuilding_progression_ms_per_day",
+            "performance",
+            "L4C 動態造船推進日均耗時 (day_shipbuilding_progression)",
+            "ms/天",
+            3,
+            lambda b, d: _phase_ms_per_day(
+                b, d, "day_shipbuilding_progression", digits=ROUND_THREE_DIGITS
+            ),
+        ),
+        MetricSpec(
+            "day_shipbuilding_progression_pct",
+            "performance",
+            "L4C 動態造船推進佔總耗時比例",
+            "%",
+            2,
+            lambda b, d: _phase_share_pct(b, d, "day_shipbuilding_progression"),
+        ),
         # 6. 船體損耗與船塢維修（L4B）
         MetricSpec(
             "dockyard_wallet_balance_whole",
@@ -1083,6 +1185,127 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             "%",
             2,
             lambda b, d: _lighterage_num(b, d, "extra_lighterage_ship_days_pct"),
+        ),
+        # 8. 動態造船與建材需求閉環（L4C）
+        MetricSpec(
+            "sb_orders_placed_total",
+            "shipbuilding",
+            "累計造船下單數",
+            "單",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "orders_placed_total"),
+        ),
+        MetricSpec(
+            "sb_orders_completed_total",
+            "shipbuilding",
+            "累計造船完工下水數",
+            "單",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "orders_completed_total"),
+        ),
+        MetricSpec(
+            "sb_orders_claimed_total",
+            "shipbuilding",
+            "累計領取入隊交船數",
+            "單",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "orders_claimed_total"),
+        ),
+        MetricSpec(
+            "sb_orders_cancelled_total",
+            "shipbuilding",
+            "累計開工前退單數",
+            "單",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "orders_cancelled_total"),
+        ),
+        MetricSpec(
+            "sb_slipway_utilization_pct",
+            "shipbuilding",
+            "全海圖船台稼動率",
+            "%",
+            1,
+            lambda b, d: _shipbuilding_sum_num(b, d, "slipway_utilization_pct"),
+        ),
+        MetricSpec(
+            "sb_local_self_sufficiency_pct",
+            "shipbuilding",
+            "本港倉庫建材自給率",
+            "%",
+            1,
+            lambda b, d: _shipbuilding_sum_num(b, d, "local_self_sufficiency_pct"),
+        ),
+        MetricSpec(
+            "sb_gross_margin_pct",
+            "shipbuilding",
+            "船塢造船毛利率",
+            "%",
+            1,
+            lambda b, d: _shipbuilding_sum_num(b, d, "gross_margin_pct"),
+        ),
+        MetricSpec(
+            "sb_total_ordnance_cost_whole",
+            "shipbuilding",
+            "未啟用軍械外包費總額",
+            "元",
+            1,
+            lambda b, d: _shipbuilding_sum_num(b, d, "total_ordnance_cost_whole"),
+        ),
+        MetricSpec(
+            "sb_stage0_seek_avg",
+            "shipbuilding",
+            "Stage 0 尋港下單平均等待",
+            "天",
+            1,
+            lambda b, d: _shipbuilding_wait_avg(b, d, "stage0_seek"),
+        ),
+        MetricSpec(
+            "sb_stage1_gather_avg",
+            "shipbuilding",
+            "Stage 1 等料平均天數",
+            "天",
+            1,
+            lambda b, d: _shipbuilding_wait_avg(b, d, "stage1_gather"),
+        ),
+        MetricSpec(
+            "sb_stage2_slipway_wait_avg",
+            "shipbuilding",
+            "Stage 2 等船台平均天數",
+            "天",
+            1,
+            lambda b, d: _shipbuilding_wait_avg(b, d, "stage2_slipway_wait"),
+        ),
+        MetricSpec(
+            "sb_stage3_build_avg",
+            "shipbuilding",
+            "Stage 3 船台施工平均天數",
+            "天",
+            1,
+            lambda b, d: _shipbuilding_wait_avg(b, d, "stage3_build"),
+        ),
+        MetricSpec(
+            "sb_stage4_pickup_avg",
+            "shipbuilding",
+            "Stage 4 完工待領平均天數",
+            "天",
+            1,
+            lambda b, d: _shipbuilding_wait_avg(b, d, "stage4_pickup"),
+        ),
+        MetricSpec(
+            "sb_overdue_pickup_redirects",
+            "shipbuilding",
+            ">14 天逾期導航領船次數",
+            "次",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "overdue_pickup_redirects"),
+        ),
+        MetricSpec(
+            "sb_stalled_over_90d_count",
+            "shipbuilding",
+            "逾 90 天未齊料卡單數",
+            "單",
+            0,
+            lambda b, d: _shipbuilding_sum_num(b, d, "stalled_over_90d_count"),
         ),
     )
     return (groups, specs)
@@ -1334,12 +1557,22 @@ def _synthesize_baseline_from_lh(
         "non_trade_ship_ai_purchase_count": rl.get(
             "non_trade_ship_ai_purchase_count"
         ),
+        "shipbuilding_goods_conservation_max_diff_raw": rl.get(
+            "shipbuilding_goods_conservation_max_diff_raw"
+        ),
+        "shipbuilding_cash_reconcile_diff_raw": rl.get(
+            "shipbuilding_cash_reconcile_diff_raw"
+        ),
+        "illegal_shipbuilding_violation_count": rl.get(
+            "illegal_shipbuilding_violation_count"
+        ),
         "hull_repair_telemetry": _as_dict(m.get("hull_repair_telemetry")) or {},
         "harbor_lighterage_telemetry": (
             _as_dict(m.get("harbor_lighterage_telemetry")) or {}
         ),
         "ship_type_ecology": _as_list(m.get("ship_type_ecology")),
         "accounting_summary": _as_dict(m.get("accounting_summary")) or {},
+        "shipbuilding_telemetry": _as_dict(m.get("shipbuilding_telemetry")) or {},
         "city_reports": city_reports,
         "same_good_clustering_3plus_pct": _first_non_none(
             _get_num(herding, "same_good_clustering_3plus_pct"),
@@ -2187,7 +2420,7 @@ def extract_scorecard(
     )
 
     return AcceptanceScorecard(
-        schema_version="l4b2_acceptance_scorecard_v3",
+        schema_version="l4c_acceptance_scorecard_v4",
         groups=groups,
         rows=tuple(rows),
         archetype_rows=_extract_archetype_rows(
@@ -2205,6 +2438,7 @@ def extract_scorecard(
         runtime_phase_rows=rt_rows,
         ship_type_ecology_rows=_ship_ecology_rows(eff_base, diag_json),
         accounting_summary=_accounting_sum(eff_base, diag_json),
+        shipbuilding_telemetry=_shipbuilding_tel(eff_base, diag_json),
     )
 
 
@@ -2609,6 +2843,196 @@ def format_scorecard_markdown(
                         f"{_fmt_num(rr_ws.get('net_profit'), 1)} | {_fmt_num(rr_ws.get('gross_margin_pct'), 1)}% | "
                         f"{_fmt_num(rr_ws.get('net_margin_pct'), 1)}% |"
                     )
+                lines.append("")
+
+    if scorecard.shipbuilding_telemetry:
+        sb = scorecard.shipbuilding_telemetry
+        sb_sum = _as_dict(sb.get("summary")) or {}
+        sb_waits = _as_dict(sb.get("wait_stages")) or {}
+        lines.extend(
+            [
+                "---",
+                "",
+                "## 第八組 A — 船廠營運效率與五段全週期等待拆解（L4C）",
+                "",
+                (
+                    f"- **造船總覽**（`enabled={bool(sb.get('enabled', False))}`）："
+                    f"獨立船塢專戶餘額 `{_fmt_num(_get_num(sb, 'dockyard_wallet_balance_whole'), 1)}` 元、"
+                    f"造船雙向淨現金流 `{_fmt_num(_get_num(sb, 'shipbuilding_dockyard_net_whole'), 1)}` 元；"
+                    f"累計下單 `{_fmt_num(_get_num(sb_sum, 'orders_placed_total'), 0)}`／"
+                    f"完工 `{_fmt_num(_get_num(sb_sum, 'orders_completed_total'), 0)}`／"
+                    f"交船 `{_fmt_num(_get_num(sb_sum, 'orders_claimed_total'), 0)}`／"
+                    f"退單 `{_fmt_num(_get_num(sb_sum, 'orders_cancelled_total'), 0)}` 單；"
+                    f"船台稼動率 `{_fmt_num(_get_num(sb_sum, 'slipway_utilization_pct'), 1)}%`、"
+                    f"逾 14 天導航領船 `{_fmt_num(_get_num(sb_sum, 'overdue_pickup_redirects'), 0)}` 次、"
+                    f"尋港導航下單 `{_fmt_num(_get_num(sb_sum, 'seek_order_redirects'), 0)}` 次、"
+                    f"逾 `{_fmt_num(_get_num(sb_sum, 'long_gather_warning_days'), 0)}` 天未齊料卡單 `{_fmt_num(_get_num(sb_sum, 'stalled_over_90d_count'), 0)}` 單"
+                ),
+                "",
+                "### A1. 五段互斥全週期等待天數拆解",
+                "",
+                "| 等待階段 | 樣本數 | 平均天數 | P90 天數 | 最長天數 |",
+                "|---|---:|---:|---:|---:|",
+            ]
+        )
+        stage_labels: tuple[tuple[str, str], ...] = (
+            ("stage0_seek", "Stage 0 尋港下單等待（核准→下單）"),
+            ("stage1_gather", "Stage 1 等料天數（啟動籌料→建材全齊）"),
+            ("stage2_slipway_wait", "Stage 2 等船台天數（齊料→上台開工）"),
+            ("stage3_build", "Stage 3 船台施工天數（上台→完工下水）"),
+            ("stage4_pickup", "Stage 4 完工待領天數（下水→入隊領走）"),
+        )
+        for st_key, st_label in stage_labels:
+            ws_row = _as_dict(sb_waits.get(st_key)) or {}
+            lines.append(
+                f"| {st_label} | {_fmt_num(_get_num(ws_row, 'count'), 0)} | "
+                f"{_fmt_num(_get_num(ws_row, 'avg'), 1)} | "
+                f"{_fmt_num(_get_num(ws_row, 'p90'), 1)} | "
+                f"{_fmt_num(_get_num(ws_row, 'max'), 0)} |"
+            )
+        lines.append("")
+
+        by_tier_rows = _as_list(sb.get("by_tier"))
+        if by_tier_rows:
+            lines.extend(
+                [
+                    "### A2. 按造船廠等級產能坪效與毛利率",
+                    "",
+                    "| 等級 | 港數 | 上限(接單/船台) | 下單/完工/交船/退單 | 期末(待/籌/台/建/領) | 船台稼動率% | 滿單拒收 | 自給率% | 外包費(元) | 淨營收(元) | COGS(元) | 毛利率% | 單台年均毛利(元) |",
+                    "|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for tr_row in by_tier_rows:
+                sc = _as_dict(tr_row.get("end_status_counts")) or {}
+                gm_p = _get_num(tr_row, "gross_margin_pct")
+                ss_p = _get_num(tr_row, "local_self_sufficiency_pct")
+                lines.append(
+                    f"| {tr_row.get('tier', 'N/A')} | {_fmt_num(_get_num(tr_row, 'port_count'), 0)} | "
+                    f"{_fmt_num(_get_num(tr_row, 'max_active_orders_per_port'), 0)}/{_fmt_num(_get_num(tr_row, 'slipways_per_port'), 0)} | "
+                    f"{_fmt_num(_get_num(tr_row, 'orders_placed'), 0)}/{_fmt_num(_get_num(tr_row, 'orders_completed'), 0)}/{_fmt_num(_get_num(tr_row, 'orders_claimed'), 0)}/{_fmt_num(_get_num(tr_row, 'orders_cancelled'), 0)} | "
+                    f"{int(sc.get('pending', 0))}/{int(sc.get('gathering', 0))}/{int(sc.get('waiting_slipway', 0))}/{int(sc.get('building', 0))}/{int(sc.get('ready_pickup', 0))} | "
+                    f"{_fmt_num(_get_num(tr_row, 'slipway_utilization_pct'), 1)}% | "
+                    f"{_fmt_num(_get_num(tr_row, 'slot_full_rejections'), 0)} | "
+                    f"{f'{_fmt_num(ss_p, 1)}%' if ss_p is not None else 'N/A'} | "
+                    f"{_fmt_num(_get_num(tr_row, 'ordnance_cost_whole'), 1)} | "
+                    f"{_fmt_num(_get_num(tr_row, 'revenue_net_whole'), 1)} | "
+                    f"{_fmt_num(_get_num(tr_row, 'cogs_whole'), 1)} | "
+                    f"{f'{_fmt_num(gm_p, 1)}%' if gm_p is not None else 'N/A'} | "
+                    f"{_fmt_num(_get_num(tr_row, 'annual_gross_profit_per_slipway_whole'), 1)} |"
+                )
+            lines.append("")
+
+        by_port_rows = _as_list(sb.get("by_port"))
+        if by_port_rows:
+            lines.extend(
+                [
+                    "### A3. 全 16 港造船廠產能坪效與財務明細",
+                    "",
+                    "| 港口 | 水深/規模 | 接單/船台 | 下單/完工/交船/退單 | 期末(待/籌/台/建/領) | 稼動率% | 拒收 | 自給率% | 外包費(元) | 淨營收(元) | COGS(元) | 毛利率% | 單台年均毛利(元) |",
+                    "|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for pr_row in by_port_rows:
+                sc = _as_dict(pr_row.get("end_status_counts")) or {}
+                gm_p = _get_num(pr_row, "gross_margin_pct")
+                ss_p = _get_num(pr_row, "local_self_sufficiency_pct")
+                lines.append(
+                    f"| {pr_row.get('name_zh_tw', '')} ({pr_row.get('port_id', '')}) | "
+                    f"{pr_row.get('harbor_depth', '')}/{pr_row.get('shipyard_tier', '')} | "
+                    f"{_fmt_num(_get_num(pr_row, 'max_active_orders'), 0)}/{_fmt_num(_get_num(pr_row, 'slipways'), 0)} | "
+                    f"{_fmt_num(_get_num(pr_row, 'orders_placed'), 0)}/{_fmt_num(_get_num(pr_row, 'orders_completed'), 0)}/{_fmt_num(_get_num(pr_row, 'orders_claimed'), 0)}/{_fmt_num(_get_num(pr_row, 'orders_cancelled'), 0)} | "
+                    f"{int(sc.get('pending', 0))}/{int(sc.get('gathering', 0))}/{int(sc.get('waiting_slipway', 0))}/{int(sc.get('building', 0))}/{int(sc.get('ready_pickup', 0))} | "
+                    f"{_fmt_num(_get_num(pr_row, 'slipway_utilization_pct'), 1)}% | "
+                    f"{_fmt_num(_get_num(pr_row, 'slot_full_rejections'), 0)} | "
+                    f"{f'{_fmt_num(ss_p, 1)}%' if ss_p is not None else 'N/A'} | "
+                    f"{_fmt_num(_get_num(pr_row, 'ordnance_cost_whole'), 1)} | "
+                    f"{_fmt_num(_get_num(pr_row, 'revenue_net_whole'), 1)} | "
+                    f"{_fmt_num(_get_num(pr_row, 'cogs_whole'), 1)} | "
+                    f"{f'{_fmt_num(gm_p, 1)}%' if gm_p is not None else 'N/A'} | "
+                    f"{_fmt_num(_get_num(pr_row, 'annual_gross_profit_per_slipway_whole'), 1)} |"
+                )
+            lines.append("")
+
+        mat_rows = _as_list(sb.get("materials_chain"))
+        if mat_rows:
+            lines.extend(
+                [
+                    "## 第八組 B — 造船建材全鏈路供需與「卡料元兇」歸因（L4C）",
+                    "",
+                    "| 貨物 | 全圖產出 | 非造船消耗 | 造船總需求(佔全需求%) | 本港直購 | 急單交貨 | 自給率% | 期末缺口 | 壓軸卡關(完工+尚缺) | 單材湊齊均/最長(天) | 產地工坊(開局→末/均檔%) | 產地緊缺0-1% / 爆倉4% |",
+                    "|---|---:|---:|---|---:|---:|---:|---:|---|---|---|---|",
+                ]
+            )
+            for mr in mat_rows:
+                dem_s = _get_num(mr, "shipbuilding_demand_share_pct")
+                ss_m = _get_num(mr, "local_self_sufficiency_pct")
+                band_m = _get_num(mr, "origin_avg_capacity_band_pct")
+                tight_m = _get_num(mr, "origin_tight_days_pct")
+                glut_m = _get_num(mr, "origin_glut_days_pct")
+                comp_bn = int(_get_num(mr, "completed_last_arrival_bottleneck_count") or 0)
+                open_bn = int(_get_num(mr, "end_open_missing_count") or 0)
+                lines.append(
+                    f"| {mr.get('name_zh_tw', '')} (`{mr.get('good_id', '')}`) | "
+                    f"{_fmt_num(_get_num(mr, 'produced_qty'), 1)} | "
+                    f"{_fmt_num(_get_num(mr, 'non_shipbuilding_consumed_qty'), 1)} | "
+                    f"{_fmt_num(_get_num(mr, 'shipbuilding_demanded_qty'), 1)} ({f'{_fmt_num(dem_s, 1)}%' if dem_s is not None else 'N/A'}) | "
+                    f"{_fmt_num(_get_num(mr, 'shipbuilding_direct_buy_qty'), 1)} | "
+                    f"{_fmt_num(_get_num(mr, 'shipbuilding_buy_order_qty'), 1)} | "
+                    f"{f'{_fmt_num(ss_m, 1)}%' if ss_m is not None else 'N/A'} | "
+                    f"{_fmt_num(_get_num(mr, 'end_unfulfilled_shortfall_qty'), 1)} | "
+                    f"{comp_bn + open_bn} ({comp_bn}+{open_bn}) | "
+                    f"{_fmt_num(_get_num(mr, 'gather_days_avg'), 1)} / {_fmt_num(_get_num(mr, 'gather_days_max'), 0)} | "
+                    f"{_fmt_num(_get_num(mr, 'origin_workshops_start'), 0)}→{_fmt_num(_get_num(mr, 'origin_workshops_end'), 0)} ({f'{_fmt_num(band_m, 1)}%' if band_m is not None else 'N/A'}) | "
+                    f"{f'{_fmt_num(tight_m, 1)}%' if tight_m is not None else 'N/A'} / {f'{_fmt_num(glut_m, 1)}%' if glut_m is not None else 'N/A'} |"
+                )
+            lines.append("")
+
+        supply_ws = _as_list(sb.get("ship_supply_workshops"))
+        if supply_ws:
+            lines.extend(
+                [
+                    "## 第八組 C — 船供品工坊轉盈驗證與 D1 未擴建歸因（L4C）",
+                    "",
+                ]
+            )
+            for ss_item in supply_ws:
+                lines.extend(
+                    [
+                        f"### {ss_item.get('name_zh_tw', '')} (`{ss_item.get('good_id', '')}` / `{ss_item.get('recipe_id', '')}`)",
+                        "",
+                        "| 產地港口／彙總 | 工坊(開局→期末) | 均產能檔位% | 內部移轉營收(元) | 內部原料成本(元) | 工資(元) | 純利(元) | 純利率% | D1 週檢未擴建原因分佈 |",
+                        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+                    ]
+                )
+
+                def _append_ws_supply_row(lbl: str, rdata: dict[str, Any]) -> None:
+                    band_v = _get_num(rdata, "avg_capacity_band_pct")
+                    nm_v = _get_num(rdata, "net_margin_pct")
+                    skips_map = _as_dict(rdata.get("d1_skip_reasons")) or {}
+                    skip_str = (
+                        ", ".join(f"{k}:{v}" for k, v in sorted(skips_map.items()))
+                        if skips_map
+                        else "無"
+                    )
+                    lines.append(
+                        f"| {lbl} | {_fmt_num(_get_num(rdata, 'workshops_start'), 0)}→{_fmt_num(_get_num(rdata, 'workshops_end'), 0)} | "
+                        f"{f'{_fmt_num(band_v, 1)}%' if band_v is not None else 'N/A'} | "
+                        f"{_fmt_num(_get_num(rdata, 'internal_output_value_whole'), 1)} | "
+                        f"{_fmt_num(_get_num(rdata, 'internal_input_cost_whole'), 1)} | "
+                        f"{_fmt_num(_get_num(rdata, 'wages_paid_whole'), 1)} | "
+                        f"{_fmt_num(_get_num(rdata, 'net_profit_whole'), 1)} | "
+                        f"{f'{_fmt_num(nm_v, 1)}%' if nm_v is not None else 'N/A'} | "
+                        f"{skip_str} |"
+                    )
+
+                for p_row in _as_list(ss_item.get("by_origin_port")):
+                    _append_ws_supply_row(
+                        f"{p_row.get('name_zh_tw', '')} ({p_row.get('city_id', '')})",
+                        p_row,
+                    )
+                wt = _as_dict(ss_item.get("world_total"))
+                if wt is not None:
+                    _append_ws_supply_row("**全海圖合計**", wt)
                 lines.append("")
 
     if scorecard.liner_vs_roamer_rows:

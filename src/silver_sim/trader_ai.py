@@ -31,6 +31,9 @@ from silver_sim.fleet import (
     fleet_sell_to_market,
     resolve_good_cargo_space,
 )
+from silver_sim.harbor_lighterage import HarborDepth
+if TYPE_CHECKING:
+    from silver_sim.shipbuilding import ShipbuildingManager
 from silver_sim.ledger import (
     MARS_POOL_ACCOUNT,
     AccountId,
@@ -3256,6 +3259,7 @@ class TrampTraderAI:
         self._exp_window_trade_dispatches: dict[str, int] = {}
         self._exp_window_trade_load_sum: dict[str, Fraction] = {}
         self._pending_ship_expansion: set[str] = set()
+        self._pending_expansion_approved_day: dict[str, int] = {}
         self._added_ship_seq: dict[str, int] = {}
         self._added_ship_crews: dict[str, int] = {}
         self._last_review_operating_net_raw: dict[AccountId, int] = {}
@@ -4314,7 +4318,7 @@ class TrampTraderAI:
     def review_fleet_expansions(
         self, world: MultiCityWorld, day_index: int
     ) -> int:
-        """定期檢視高滿載散商船隊，依四道護欄擇優排入待擴編並為已在港船隊原地扣款加掛同型船。"""
+        """定期檢視高滿載散商船隊，依四道護欄擇優排入待擴編並為已在港船隊原地加掛或下單造船。"""
         exp_cfg = self._config.fleet_expansion
         if exp_cfg is None or not exp_cfg.enabled:
             return 0
@@ -4325,6 +4329,10 @@ class TrampTraderAI:
             self._advance_recent_operating_net_by_trader(world)
         )
         self._pending_ship_expansion.clear()
+        self._pending_expansion_approved_day.clear()
+
+        sbm = world.shipbuilding_manager
+        use_shipbuilding = sbm is not None and sbm.enabled
 
         candidates_by_owner: dict[AccountId, list[tuple[Fraction, int, Fleet]]] = {}
         for fl in sorted(
@@ -4339,6 +4347,14 @@ class TrampTraderAI:
                 self._exp_window_trade_dispatches.pop(fid, None)
                 self._exp_window_trade_load_sum.pop(fid, None)
                 continue
+            if use_shipbuilding:
+                assert sbm is not None
+                open_fl = sbm.open_orders_for_fleet_count(fid)
+                if (
+                    open_fl >= sbm.config.max_concurrent_orders_per_fleet
+                    or (len(fl.ships) + open_fl) >= exp_cfg.max_ships_per_fleet
+                ):
+                    continue
             w_dep = self._exp_window_trade_dispatches.get(fid, 0)
             if w_dep < exp_cfg.min_trips_since_last_expansion:
                 # 未達最低航次門檻者保留累計至下次檢視
@@ -4361,20 +4377,325 @@ class TrampTraderAI:
                 and self._last_review_operating_net_raw.get(owner_acct, 0) <= 0
             ):
                 continue
+            slot_budget = exp_cfg.max_new_ships_per_trader_per_review
+            if use_shipbuilding:
+                assert sbm is not None
+                open_owner = sbm.open_orders_for_owner_count(owner_acct)
+                if open_owner >= sbm.config.max_concurrent_orders_per_trader:
+                    continue
+                slot_budget = min(
+                    slot_budget,
+                    sbm.config.max_concurrent_orders_per_trader - open_owner,
+                )
             ranked = sorted(
                 candidates_by_owner[owner_acct],
                 key=lambda item: (-item[0], -item[1], item[2].fleet_id),
             )
-            for _avg_load, _w_dep, fl in ranked[
-                : exp_cfg.max_new_ships_per_trader_per_review
-            ]:
+            for _avg_load, _w_dep, fl in ranked[:slot_budget]:
                 self._pending_ship_expansion.add(fl.fleet_id)
+                self._pending_expansion_approved_day[fl.fleet_id] = day_index
                 if fl.status is FleetStatus.DOCKED:
+                    if use_shipbuilding and fl.is_repairing(world.current_tick):
+                        continue
                     if self._try_execute_pending_ship_expansion(
                         world=world, fleet=fl, round_index=day_index
                     ):
                         added_now += 1
         return added_now
+
+    def _can_afford_shipbuilding_order(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        cost_raw: int,
+    ) -> bool:
+        """檢核 L4C 造船預付現金、保留盈餘、近期營業淨利及含在途訂單總船數周轉安全墊。"""
+        exp_cfg = self._config.fleet_expansion
+        if exp_cfg is None or not exp_cfg.enabled or cost_raw <= 0:
+            return False
+
+        money_scale = world.config.money_scale
+        current_balance = world.ledger.balance_of(fleet.owner_account)
+        remaining_raw = current_balance.raw - cost_raw
+        if remaining_raw < 0:
+            return False
+
+        initial_balance = world.ledger.initial_balance_of(fleet.owner_account)
+        if exp_cfg.require_retained_earnings_only and remaining_raw < initial_balance.raw:
+            return False
+
+        if (
+            exp_cfg.require_positive_recent_operating_profit
+            and self._last_review_operating_net_raw.get(fleet.owner_account, 0) <= 0
+        ):
+            return False
+
+        sbm = world.shipbuilding_manager
+        open_owner_orders = (
+            sbm.open_orders_for_owner_count(fleet.owner_account)
+            if sbm is not None and sbm.enabled
+            else 0
+        )
+        owner_total_ships = (
+            sum(
+                len(owner_fl.ships)
+                for owner_fl in world.fleet_registry.list_fleets()
+                if owner_fl.owner_account == fleet.owner_account
+            )
+            + open_owner_orders
+        )
+        initial_balance_frac = Fraction(initial_balance.raw, money_scale)
+        reserve_base_frac = (
+            max(exp_cfg.cash_reserve_after_purchase, initial_balance_frac)
+            if exp_cfg.require_retained_earnings_only
+            else exp_cfg.cash_reserve_after_purchase
+        )
+        required_reserve_frac = reserve_base_frac + (
+            exp_cfg.working_capital_per_existing_ship
+            * Fraction(owner_total_ships, 1)
+        )
+        reserve_money = Money.from_fraction(
+            required_reserve_frac,
+            money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        return remaining_raw >= reserve_money.raw
+
+    def _try_execute_pending_shipbuilding_order(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        round_index: int,
+        sbm: ShipbuildingManager,
+    ) -> bool:
+        """L4C 動態造船模式：保留擴編資格至靠泊合資格有空位且通過財力護欄之港口下單。"""
+        fid = fleet.fleet_id
+        if fid not in self._pending_ship_expansion:
+            return False
+
+        exp_cfg = self._config.fleet_expansion
+        if exp_cfg is None or not exp_cfg.enabled:
+            self._pending_ship_expansion.discard(fid)
+            self._pending_expansion_approved_day.pop(fid, None)
+            return False
+
+        primary_ship_type = fleet.ships[0].ship_type
+        open_fl = sbm.open_orders_for_fleet_count(fid)
+        open_owner = sbm.open_orders_for_owner_count(fleet.owner_account)
+        if (
+            not primary_ship_type.is_ai_trade_ship
+            or (len(fleet.ships) + open_fl) >= exp_cfg.max_ships_per_fleet
+            or open_fl >= sbm.config.max_concurrent_orders_per_fleet
+            or open_owner >= sbm.config.max_concurrent_orders_per_trader
+        ):
+            self._pending_ship_expansion.discard(fid)
+            self._pending_expansion_approved_day.pop(fid, None)
+            return False
+
+        if (
+            fleet.status is not FleetStatus.DOCKED
+            or fleet.current_port_id is None
+            or fleet.is_repairing(world.current_tick)
+        ):
+            return False
+
+        port_id = fleet.current_port_id
+        lt_mgr = world.harbor_lighterage_manager
+        depth = (
+            lt_mgr.harbor_depth_of(port_id)
+            if lt_mgr is not None
+            else HarborDepth.DEEP
+        )
+        eligible, _ = sbm.check_eligibility(
+            port_id,
+            primary_ship_type.ship_type_id,
+            harbor_depth=depth,
+        )
+        if not eligible or not sbm.has_free_order_slot(port_id):
+            return False
+
+        approved_day = self._pending_expansion_approved_day.get(fid, round_index)
+        wait_days = max(0, round_index - approved_day)
+        liner_mandate = self._active_liner_mandate(fid)
+        if liner_mandate is not None:
+            eligible_loop_ports: list[str] = []
+            for lp in liner_mandate.loop_ports:
+                lp_depth = (
+                    lt_mgr.harbor_depth_of(lp)
+                    if lt_mgr is not None
+                    else HarborDepth.DEEP
+                )
+                lp_ok, _ = sbm.check_eligibility(
+                    lp,
+                    primary_ship_type.ship_type_id,
+                    harbor_depth=lp_depth,
+                )
+                if lp_ok:
+                    eligible_loop_ports.append(lp)
+            if eligible_loop_ports:
+                if (
+                    port_id not in eligible_loop_ports
+                    and wait_days < sbm.config.order_seek_redirect_days
+                ):
+                    return False
+                home_id = fleet.home_port_id
+                if (
+                    home_id is not None
+                    and home_id in eligible_loop_ports
+                    and port_id != home_id
+                    and sbm.has_free_order_slot(home_id)
+                    and wait_days < max(1, sbm.config.order_seek_redirect_days // 2)
+                ):
+                    return False
+
+        quote = sbm.quote_order(
+            port_id,
+            primary_ship_type.ship_type_id,
+            harbor_depth=depth,
+        )
+        if not self._can_afford_shipbuilding_order(
+            world=world,
+            fleet=fleet,
+            cost_raw=quote.prepaid_price.raw,
+        ):
+            return False
+
+        order = sbm.place_order(
+            world=world,
+            port_id=port_id,
+            buyer_account=fleet.owner_account,
+            ship_type_id=primary_ship_type.ship_type_id,
+            target_fleet_id=fid,
+            approved_day=approved_day,
+            enforce_concurrent_limits=True,
+            max_ships_per_fleet=exp_cfg.max_ships_per_fleet,
+        )
+        self._pending_ship_expansion.discard(fid)
+        self._pending_expansion_approved_day.pop(fid, None)
+        self._exp_window_trade_dispatches[fid] = 0
+        self._exp_window_trade_load_sum[fid] = Fraction(0)
+
+        stats = self._get_fleet_stats(fleet)
+        stats.ship_purchase_spend_raw += order.prepaid_price_raw
+        self._ship_purchase_spend_raw += order.prepaid_price_raw
+        return True
+
+    def _try_redirect_fleet_to_port(
+        self,
+        *,
+        world: MultiCityWorld,
+        fleet: Fleet,
+        port_id: str,
+        dest_port_id: str,
+        current_tick: int,
+        existing_intel: Mapping[str, CityMarketIntel] | None = None,
+    ) -> bool:
+        """L4C 逾期導航領船／尋港造船（允許沿途順路載正毛利貨；無正毛利貨則直接空航前往）。"""
+        if dest_port_id == port_id:
+            return False
+        try:
+            sea_route = world.sea_chart.shortest_route(port_id, dest_port_id)
+        except RouteNotFoundError:
+            return False
+
+        travel_ticks = compute_voyage_ticks(
+            sea_route.total_distance_cells,
+            world.fleet_effective_speed(fleet),
+            min_voyage_ticks=world.config.min_voyage_ticks,
+        )
+        leftovers = self._leftover_snapshot(fleet)
+        max_leftover_age = self._max_leftover_age_ticks(leftovers, current_tick)
+        if self._leftover_would_expire_en_route(max_leftover_age, travel_ticks):
+            return False
+
+        if self._config.allow_reposition_piggyback_cargo:
+            timings = self._phase_timings
+            t_fetch = time.perf_counter() if timings is not None else 0.0
+            if (
+                existing_intel is not None
+                and port_id in existing_intel
+                and dest_port_id in existing_intel
+            ):
+                raw_sub: Mapping[str, CityMarketIntel] = existing_intel
+            else:
+                raw_sub = self._fetch_liner_intel_subset(
+                    world,
+                    fleet=fleet,
+                    port_id=port_id,
+                    target_port_ids=(dest_port_id,),
+                    current_tick=current_tick,
+                )
+                if timings is not None:
+                    elapsed = time.perf_counter() - t_fetch
+                    timings["tick_trader_intel_fetch"] = (
+                        timings.get("tick_trader_intel_fetch", 0.0) + elapsed
+                    )
+                    timings["tick_trader_route_eval_buy"] = (
+                        timings.get("tick_trader_route_eval_buy", 0.0) - elapsed
+                    )
+            if port_id in raw_sub and dest_port_id in raw_sub:
+                if self._is_upgraded_mode(fleet):
+                    sell_intel, _ = _build_projected_intel_maps(
+                        world=world,
+                        raw_intel=raw_sub,
+                        exclude_fleet_id=fleet.fleet_id,
+                        config=self._config,
+                        planned_returns=self._planned_returns,
+                        planned_reposition_buys=self._planned_reposition_buys,
+                        owner_account=fleet.owner_account,
+                    )
+                else:
+                    sell_intel = dict(raw_sub)
+                lt_ext, lt_fee_raw = self._lighterage_penalty_for(
+                    world, fleet, dest_port_id
+                )
+                piggyback_plan = plan_trade_route(
+                    origin_intel=raw_sub[port_id],
+                    dest_intel=sell_intel[dest_port_id],
+                    travel_ticks=travel_ticks,
+                    remaining_cargo_space=fleet.remaining_cargo_space(
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_space=world.config.default_good_cargo_space,
+                    ),
+                    available_cash=world.ledger.balance_of(fleet.owner_account),
+                    unlimited_cash=world.ledger.trader_allow_negative_buy,
+                    per_good_spaces=world.config.per_good_cargo_spaces,
+                    default_good_cargo_space=world.config.default_good_cargo_space,
+                    leftover_goods=leftovers if leftovers else None,
+                    config=self._config,
+                    port_min_stay_ticks=self._score_stay_ticks(world),
+                    ticks_per_day=world.config.ticks_per_day,
+                    dest_lighterage_extra_ticks=lt_ext,
+                    dest_lighterage_fee_raw=lt_fee_raw,
+                )
+                if (
+                    piggyback_plan.qualifies
+                    and (
+                        piggyback_plan.buy_quantities
+                        or piggyback_plan.dest_leftover_sold
+                    )
+                    and piggyback_plan.expected_net_profit.raw > 0
+                    and self._execute_outbound_plan(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        current_tick=current_tick,
+                        plan=piggyback_plan,
+                        is_reposition_piggyback=True,
+                    )
+                ):
+                    return True
+
+        self._depart_fleet_tracked(
+            world=world,
+            fleet=fleet,
+            destination_port_id=dest_port_id,
+            current_tick=current_tick,
+            dispatch_kind="reposition",
+        )
+        return True
 
     def _try_execute_pending_ship_expansion(
         self,
@@ -4383,7 +4704,16 @@ class TrampTraderAI:
         fleet: Fleet,
         round_index: int,
     ) -> bool:
-        """若停港船隊已排入擴編名單且通過四道會計／產能護欄，即原地扣款加掛 1 艘同型船並重置統計視窗。"""
+        """若停港船隊已排入擴編名單且通過四道會計／產能護欄，即原地加掛同型船或向港口船塢下單造船。"""
+        sbm = world.shipbuilding_manager
+        if sbm is not None and sbm.enabled:
+            return self._try_execute_pending_shipbuilding_order(
+                world=world,
+                fleet=fleet,
+                round_index=round_index,
+                sbm=sbm,
+            )
+
         fid = fleet.fleet_id
         if fid not in self._pending_ship_expansion:
             return False
@@ -7277,7 +7607,33 @@ class TrampTraderAI:
                         return
                 _switch_phase("tick_trader_arrival_sell")
 
-            # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛同型船 ===
+            # === Step 2.4：L4C 靠泊造船港領取 READY_FOR_PICKUP 完工新船並保留船隊損益 ===
+            sbm_port = world.shipbuilding_manager
+            if sbm_port is not None and sbm_port.enabled:
+                for ready_ord in sbm_port.ready_orders_for_fleet(fid):
+                    if ready_ord.port_id != port_id:
+                        continue
+                    if fleet.is_repairing(current_tick):
+                        break
+                    claim_receipt = sbm_port.claim_order(
+                        world=world,
+                        order_id=ready_ord.order_id,
+                        claimant_account=fleet.owner_account,
+                        target_fleet_id=fid,
+                        current_day=world.active_round_index,
+                        current_tick=current_tick,
+                    )
+                    self._added_ship_crews[claim_receipt.ship_id] = (
+                        claim_receipt.crew_assigned
+                    )
+                    self._exp_window_trade_dispatches[fid] = 0
+                    self._exp_window_trade_load_sum[fid] = Fraction(0)
+                    stats.ships_added += 1
+                    stats.crew_added += claim_receipt.crew_assigned
+                    self._ships_added += 1
+                    self._crew_added += claim_receipt.crew_assigned
+
+            # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛或下單造船 ===
             if fid in self._pending_ship_expansion:
                 self._try_execute_pending_ship_expansion(
                     world=world,
@@ -7288,11 +7644,104 @@ class TrampTraderAI:
 
             _switch_phase("tick_trader_route_eval_buy")
 
-            # === Step 3：靠港最低停泊與出塢時刻檢查 ＋ 空船待機冷卻閘門（減重 #4） ===
+            # === Step 3：靠港最低停泊與出塢時刻檢查 ＋ 造船領船／下單逾期導航 ＋ 空船待機冷卻閘門 ===
             if current_tick < fleet.earliest_departure_tick(
                 world.config.port_min_stay_ticks
             ):
                 return
+
+            # === Step 3.5：L4C 逾期導航領船（>= 14 天全船隊通用）與逾期尋港下單（>= 30 天空船） ===
+            if sbm_port is not None and sbm_port.enabled:
+                clean_existing = (
+                    all_intel
+                    if (all_intel is not None and not local_intel_dirty)
+                    else (
+                        liner_check_intel
+                        if (liner_check_intel is not None and not local_intel_dirty)
+                        else None
+                    )
+                )
+                cur_round = world.active_round_index
+                overdue_ready = next(
+                    (
+                        o
+                        for o in sbm_port.ready_orders_for_fleet(fid)
+                        if o.port_id != port_id
+                        and o.ready_day is not None
+                        and (cur_round - o.ready_day)
+                        >= sbm_port.config.pickup_overdue_redirect_days
+                    ),
+                    None,
+                )
+                if overdue_ready is not None:
+                    if self._try_redirect_fleet_to_port(
+                        world=world,
+                        fleet=fleet,
+                        port_id=port_id,
+                        dest_port_id=overdue_ready.port_id,
+                        current_tick=current_tick,
+                        existing_intel=clean_existing,
+                    ):
+                        sbm_port.telemetry.overdue_pickup_redirects += 1
+                        return
+
+                if fid in self._pending_ship_expansion and not has_cargo:
+                    approved_day = self._pending_expansion_approved_day.get(fid)
+                    if (
+                        approved_day is not None
+                        and (cur_round - approved_day)
+                        >= sbm_port.config.order_seek_redirect_days
+                    ):
+                        primary_st = fleet.ships[0].ship_type
+                        lt_mgr = world.harbor_lighterage_manager
+                        seek_cands: list[tuple[Fraction, str]] = []
+                        if primary_st.is_ai_trade_ship:
+                            for cand_port in world.list_city_ids():
+                                if cand_port == port_id:
+                                    continue
+                                cand_depth = (
+                                    lt_mgr.harbor_depth_of(cand_port)
+                                    if lt_mgr is not None
+                                    else HarborDepth.DEEP
+                                )
+                                cand_ok, _ = sbm_port.check_eligibility(
+                                    cand_port,
+                                    primary_st.ship_type_id,
+                                    harbor_depth=cand_depth,
+                                )
+                                if not cand_ok or not sbm_port.has_free_order_slot(cand_port):
+                                    continue
+                                cand_quote = sbm_port.quote_order(
+                                    cand_port,
+                                    primary_st.ship_type_id,
+                                    harbor_depth=cand_depth,
+                                )
+                                if not self._can_afford_shipbuilding_order(
+                                    world=world,
+                                    fleet=fleet,
+                                    cost_raw=cand_quote.prepaid_price.raw,
+                                ):
+                                    continue
+                                try:
+                                    s_route = world.sea_chart.shortest_route(
+                                        port_id, cand_port
+                                    )
+                                except RouteNotFoundError:
+                                    continue
+                                seek_cands.append((s_route.total_distance_cells, cand_port))
+                        seek_cands.sort(key=lambda item: (item[0], item[1]))
+                        for _, dest_cand in seek_cands:
+                            if self._try_redirect_fleet_to_port(
+                                world=world,
+                                fleet=fleet,
+                                port_id=port_id,
+                                dest_port_id=dest_cand,
+                                current_tick=current_tick,
+                                existing_intel=clean_existing,
+                            ):
+                                sbm_port.telemetry.seek_order_redirects += 1
+                                return
+
             if (
                 not has_cargo
                 and self._idle_next_check_tick.get(fid, -1) > current_tick

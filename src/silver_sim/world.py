@@ -43,12 +43,22 @@ from silver_sim.fleet import (
     transfer_warehouse_to_fleet,
     verify_global_goods_conservation,
 )
-from silver_sim.harbor_lighterage import HarborLighterageManager
+from silver_sim.harbor_lighterage import HarborDepth, HarborLighterageManager
 from silver_sim.hull_repair import (
     FleetRepairQuote,
     FleetRepairReceipt,
     HullRepairManager,
     RepairTriggerKind,
+)
+from silver_sim.shipbuilding import (
+    ShipbuildingCancellationReceipt,
+    ShipbuildingClaimReceipt,
+    ShipbuildingManager,
+    ShipbuildingOrder,
+    ShipbuildingQuote,
+    ShipbuildingStatus,
+    ShipyardInspectionSnapshot,
+    ShipyardTier,
 )
 from silver_sim.ledger import (
     MARS_POOL_ACCOUNT,
@@ -226,6 +236,7 @@ class MultiCityWorld:
         hull_repair_manager: HullRepairManager | None = None,
         harbor_lighterage_manager: HarborLighterageManager | None = None,
         accounting_engine: AccountingEngine | None = None,
+        shipbuilding_manager: ShipbuildingManager | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -278,11 +289,31 @@ class MultiCityWorld:
         self._hull_repair_manager = hull_repair_manager
         self._harbor_lighterage_manager = harbor_lighterage_manager
         self._accounting_engine = accounting_engine
+        self._shipbuilding_manager = shipbuilding_manager
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
         self._phase_timings: dict[str, float] | None = None
+        if shipbuilding_manager is not None:
+            def _on_sb_delivery(
+                order_id: str,
+                good_id: str,
+                qty: Quantity,
+                gross_amount_raw: int,
+            ) -> None:
+                assert self._shipbuilding_manager is not None
+                self._shipbuilding_manager.receive_buy_order_delivery(
+                    order_id=order_id,
+                    good_id=good_id,
+                    quantity=qty,
+                    gross_amount_raw=gross_amount_raw,
+                    world=self,
+                    current_day=self.active_round_index,
+                )
+
+            for sim in city_map.values():
+                sim.set_shipbuilding_delivery_callback(_on_sb_delivery)
         if accounting_engine is not None:
             self.set_accounting_engine(accounting_engine)
 
@@ -338,6 +369,10 @@ class MultiCityWorld:
     def accounting_engine(self) -> AccountingEngine | None:
         return self._accounting_engine
 
+    @property
+    def shipbuilding_manager(self) -> ShipbuildingManager | None:
+        return self._shipbuilding_manager
+
     def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
         """掛載或停用獨立會計損益引擎，同步綁定至全城市場／工地、船隊管理器與船塢系統並建立初始存貨基準。"""
         self._accounting_engine = engine
@@ -358,6 +393,125 @@ class MultiCityWorld:
                 "HarborLighterageManager is not configured on MultiCityWorld"
             )
         return self._harbor_lighterage_manager.upgrade_harbor_to_deep(port_id)
+
+    def upgrade_shipyard_tier(
+        self, city_id: str, new_tier: ShipyardTier | str
+    ) -> ShipyardTier:
+        """預留港口造船廠建築等級升級接口（L4C 僅供玩家／腳本測試呼叫，嚴禁城建 AI 自動呼叫）。"""
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        return self._shipbuilding_manager.upgrade_tier(city_id, new_tier)
+
+    def inspect_shipyard(self, city_id: str) -> ShipyardInspectionSnapshot:
+        """查詢指定港口造船廠等級、空位、施工船台與可建船型。"""
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        depth = (
+            self._harbor_lighterage_manager.harbor_depth_of(city_id)
+            if self._harbor_lighterage_manager is not None
+            else HarborDepth.DEEP
+        )
+        return self._shipbuilding_manager.inspect_shipyard(city_id, harbor_depth=depth)
+
+    def quote_shipbuilding_order(
+        self, city_id: str, ship_type_id: str
+    ) -> ShipbuildingQuote:
+        """試算於指定港口造指定船型之預付總價、工期、實體建材與軍械外包明細。"""
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        depth = (
+            self._harbor_lighterage_manager.harbor_depth_of(city_id)
+            if self._harbor_lighterage_manager is not None
+            else HarborDepth.DEEP
+        )
+        return self._shipbuilding_manager.quote_order(
+            city_id, ship_type_id, harbor_depth=depth
+        )
+
+    def player_order_ship(
+        self,
+        *,
+        player_account: AccountId,
+        port_id: str,
+        ship_type_id: str,
+        target_fleet_id: str | None = None,
+    ) -> ShipbuildingOrder:
+        """玩家手動向港口造船廠預付下單建造新船（ACTIVE 餘額檢查，立項為 PENDING 保護同 tick 誤點）。"""
+        if player_account.account_type is not AccountType.PLAYER:
+            raise PermissionError(
+                f"player_order_ship requires AccountType.PLAYER, got {player_account}"
+            )
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        return self._shipbuilding_manager.place_order(
+            world=self,
+            port_id=port_id,
+            buyer_account=player_account,
+            ship_type_id=ship_type_id,
+            target_fleet_id=target_fleet_id,
+            enforce_concurrent_limits=False,
+        )
+
+    def player_cancel_shipbuilding_order(
+        self,
+        *,
+        player_account: AccountId,
+        order_id: str,
+    ) -> ShipbuildingCancellationReceipt:
+        """玩家於尚未排上施工船台開工前退單（同 tick 全額無損；已買料後退回未買料與工錢並完成雙邊會計沖銷）。"""
+        if player_account.account_type is not AccountType.PLAYER:
+            raise PermissionError(
+                f"player_cancel_shipbuilding_order requires AccountType.PLAYER, got {player_account}"
+            )
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        return self._shipbuilding_manager.cancel_player_order(
+            world=self,
+            order_id=order_id,
+            player_account=player_account,
+            round_index=self.active_round_index,
+        )
+
+    def player_claim_shipbuilding_order(
+        self,
+        *,
+        player_account: AccountId,
+        order_id: str,
+        target_fleet_id: str | None = None,
+        new_fleet_id: str | None = None,
+    ) -> ShipbuildingClaimReceipt:
+        """玩家於造船港領取 READY_FOR_PICKUP 新船，併入同港未維修自家船隊或成立新船隊。"""
+        if player_account.account_type is not AccountType.PLAYER:
+            raise PermissionError(
+                f"player_claim_shipbuilding_order requires AccountType.PLAYER, got {player_account}"
+            )
+        if self._shipbuilding_manager is None:
+            raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        return self._shipbuilding_manager.claim_order(
+            world=self,
+            order_id=order_id,
+            claimant_account=player_account,
+            target_fleet_id=target_fleet_id,
+            new_fleet_id=new_fleet_id,
+            current_day=self.active_round_index,
+            current_tick=self._current_tick,
+        )
+
+    def list_shipbuilding_orders(
+        self,
+        *,
+        port_id: str | None = None,
+        buyer_account: AccountId | None = None,
+        status: ShipbuildingStatus | None = None,
+    ) -> tuple[ShipbuildingOrder, ...]:
+        """查詢全海圖或特定港口／業主之造船訂單進度。"""
+        if self._shipbuilding_manager is None:
+            return ()
+        return self._shipbuilding_manager.list_orders(
+            port_id=port_id,
+            buyer_account=buyer_account,
+            status=status,
+        )
 
     @property
     def current_tick(self) -> int:
@@ -964,6 +1118,7 @@ class MultiCityWorld:
         resident_raw: dict[str, int] = {}
         workshop_raw: dict[str, int] = {}
         construction_raw: dict[str, int] = {}
+        shipbuilding_raw: dict[str, int] = {}
 
         sorted_city_ids = self.list_city_ids()
         pre_by_city: dict[str, PreStep9CitySnapshot] = {}
@@ -989,6 +1144,28 @@ class MultiCityWorld:
                 timings["day_d1_city_expansion"] = timings.get(
                     "day_d1_city_expansion", 0.0
                 ) + max(0.0, (time.perf_counter() - t_d1) - acct_d1_delta)
+
+        if (
+            self._shipbuilding_manager is not None
+            and self._shipbuilding_manager.enabled
+        ):
+            t_sb = time.perf_counter() if timings is not None else 0.0
+            acct_sb_before = (
+                timings.get("accounting_pnl_aggregation", 0.0)
+                if timings is not None
+                else 0.0
+            )
+            self._shipbuilding_manager.run_daily_settlement_step(
+                self, day_index=day_index, pre_step9_by_city=pre_by_city
+            )
+            if timings is not None:
+                acct_sb_delta = max(
+                    0.0,
+                    timings.get("accounting_pnl_aggregation", 0.0) - acct_sb_before,
+                )
+                timings["day_shipbuilding_progression"] = timings.get(
+                    "day_shipbuilding_progression", 0.0
+                ) + max(0.0, (time.perf_counter() - t_sb) - acct_sb_delta)
 
         for cid in sorted_city_ids:
             city = self._cities[cid]
@@ -1021,6 +1198,10 @@ class MultiCityWorld:
             for gid, val in pending_const.items():
                 if val > 0:
                     construction_raw[gid] = construction_raw.get(gid, 0) + val
+            pending_sb = city.consume_pending_shipbuilding_consumed()
+            for gid, val in pending_sb.items():
+                if val > 0:
+                    shipbuilding_raw[gid] = shipbuilding_raw.get(gid, 0) + val
 
         # §4.2：全圖所有船隊（停港與海上在途）結算每日船員日薪（被動支出 -> 火星池）
         t_crew = time.perf_counter() if timings is not None else 0.0
@@ -1122,6 +1303,10 @@ class MultiCityWorld:
                 gid: Quantity(raw=val, scale=qty_scale)
                 for gid, val in construction_raw.items()
             },
+            shipbuilding_consumed={
+                gid: Quantity(raw=val, scale=qty_scale)
+                for gid, val in shipbuilding_raw.items()
+            },
         )
         self._day_start_goods = day_end_goods
         self._current_day += 1
@@ -1145,6 +1330,29 @@ class MultiCityWorld:
         tick_idx = self._current_tick
         day_index = self._current_day + 1
         tick_in_day = ((tick_idx - 1) % self._config.ticks_per_day) + 1
+
+        if (
+            self._shipbuilding_manager is not None
+            and self._shipbuilding_manager.enabled
+            and self._shipbuilding_manager.has_pending_orders()
+        ):
+            t_sb_act = time.perf_counter() if timings is not None else 0.0
+            acct_sb_before = (
+                timings.get("accounting_pnl_aggregation", 0.0)
+                if timings is not None
+                else 0.0
+            )
+            self._shipbuilding_manager.activate_pending_orders(
+                self, current_day=day_index, current_tick=tick_idx
+            )
+            if timings is not None:
+                acct_sb_delta = max(
+                    0.0,
+                    timings.get("accounting_pnl_aggregation", 0.0) - acct_sb_before,
+                )
+                timings["day_shipbuilding_progression"] = timings.get(
+                    "day_shipbuilding_progression", 0.0
+                ) + max(0.0, (time.perf_counter() - t_sb_act) - acct_sb_delta)
 
         # 1. 海上航行與靠港
         t_voyage = time.perf_counter() if timings is not None else 0.0

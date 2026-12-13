@@ -47,6 +47,7 @@ class PnLBucket:
     # 營業收入 (Revenue)
     sales_revenue_raw: int = 0
     repair_income_raw: int = 0
+    shipbuilding_income_raw: int = 0
     lighterage_income_raw: int = 0
     rent_income_raw: int = 0
     city_tax_income_raw: int = 0
@@ -68,14 +69,16 @@ class PnLBucket:
     capex_construction_cash_raw: int = 0
     capex_construction_materials_raw: int = 0
 
-    # 業外淨收支 (Non-Operating Net)
+    # 業外收支 (Non-Operating)
     non_operating_net_raw: int = 0
+    non_operating_expense_raw: int = 0
 
     @property
     def total_revenue_raw(self) -> int:
         return (
             self.sales_revenue_raw
             + self.repair_income_raw
+            + self.shipbuilding_income_raw
             + self.lighterage_income_raw
             + self.rent_income_raw
             + self.city_tax_income_raw
@@ -125,6 +128,7 @@ class PnLBucket:
         return (
             self.sales_revenue_raw != 0
             or self.repair_income_raw != 0
+            or self.shipbuilding_income_raw != 0
             or self.lighterage_income_raw != 0
             or self.rent_income_raw != 0
             or self.city_tax_income_raw != 0
@@ -140,11 +144,13 @@ class PnLBucket:
             or self.capex_construction_cash_raw != 0
             or self.capex_construction_materials_raw != 0
             or self.non_operating_net_raw != 0
+            or self.non_operating_expense_raw != 0
         )
 
     def add_from(self, other: PnLBucket) -> None:
         self.sales_revenue_raw += other.sales_revenue_raw
         self.repair_income_raw += other.repair_income_raw
+        self.shipbuilding_income_raw += other.shipbuilding_income_raw
         self.lighterage_income_raw += other.lighterage_income_raw
         self.rent_income_raw += other.rent_income_raw
         self.city_tax_income_raw += other.city_tax_income_raw
@@ -160,11 +166,13 @@ class PnLBucket:
         self.capex_construction_cash_raw += other.capex_construction_cash_raw
         self.capex_construction_materials_raw += other.capex_construction_materials_raw
         self.non_operating_net_raw += other.non_operating_net_raw
+        self.non_operating_expense_raw += other.non_operating_expense_raw
 
     def copy(self) -> PnLBucket:
         return PnLBucket(
             sales_revenue_raw=self.sales_revenue_raw,
             repair_income_raw=self.repair_income_raw,
+            shipbuilding_income_raw=self.shipbuilding_income_raw,
             lighterage_income_raw=self.lighterage_income_raw,
             rent_income_raw=self.rent_income_raw,
             city_tax_income_raw=self.city_tax_income_raw,
@@ -180,11 +188,13 @@ class PnLBucket:
             capex_construction_cash_raw=self.capex_construction_cash_raw,
             capex_construction_materials_raw=self.capex_construction_materials_raw,
             non_operating_net_raw=self.non_operating_net_raw,
+            non_operating_expense_raw=self.non_operating_expense_raw,
         )
 
     def reset(self) -> None:
         self.sales_revenue_raw = 0
         self.repair_income_raw = 0
+        self.shipbuilding_income_raw = 0
         self.lighterage_income_raw = 0
         self.rent_income_raw = 0
         self.city_tax_income_raw = 0
@@ -200,6 +210,7 @@ class PnLBucket:
         self.capex_construction_cash_raw = 0
         self.capex_construction_materials_raw = 0
         self.non_operating_net_raw = 0
+        self.non_operating_expense_raw = 0
 
     def to_dict(self, money_scale: int) -> dict[str, Any]:
         gm = self.gross_margin_ratio()
@@ -209,6 +220,10 @@ class PnLBucket:
             "total_revenue": float(Fraction(self.total_revenue_raw, money_scale)),
             "sales_revenue_raw": self.sales_revenue_raw,
             "repair_income_raw": self.repair_income_raw,
+            "shipbuilding_income_raw": self.shipbuilding_income_raw,
+            "shipbuilding_income": float(
+                Fraction(self.shipbuilding_income_raw, money_scale)
+            ),
             "lighterage_income_raw": self.lighterage_income_raw,
             "rent_income_raw": self.rent_income_raw,
             "city_tax_income_raw": self.city_tax_income_raw,
@@ -245,6 +260,10 @@ class PnLBucket:
             "capex_construction_cash_raw": self.capex_construction_cash_raw,
             "capex_construction_materials_raw": self.capex_construction_materials_raw,
             "non_operating_net_raw": self.non_operating_net_raw,
+            "non_operating_expense_raw": self.non_operating_expense_raw,
+            "non_operating_expense": float(
+                Fraction(self.non_operating_expense_raw, money_scale)
+            ),
         }
 
 
@@ -337,6 +356,7 @@ class AccountCashReconciliationRecord:
     non_operating_net_raw: int
     expected_cash_delta_raw: int
     diff_raw: int
+    non_operating_expense_raw: int = 0
 
 
 @dataclass(frozen=True)
@@ -358,6 +378,7 @@ class FleetToOwnerReconciliationRecord:
     net_profit_diff_raw: int
     capex_diff_raw: int
     max_abs_diff_raw: int
+    non_operating_expense_diff_raw: int = 0
 
 
 @dataclass(frozen=True)
@@ -438,6 +459,18 @@ class AccountingEngine:
         if timings is not None:
             timings.setdefault("accounting_pnl_aggregation", 0.0)
         self._phase_timings = timings
+
+    def workshop_group_buckets_for_output_good(
+        self, output_good_id: str
+    ) -> tuple[WorkshopGroupPnLBucket, ...]:
+        """唯讀回傳指定產出貨物之所有工坊群組（業主 × 城市 × 配方）管理損益桶快照。"""
+        matched = [
+            gb
+            for gb in self._workshop_group_buckets.values()
+            if gb.output_good_id == output_good_id
+        ]
+        matched.sort(key=lambda item: (item.city_id, item.owner_account, item.recipe_id))
+        return tuple(matched)
 
     def _acct_bucket(self, account_id: AccountId) -> PnLBucket:
         b = self._account_buckets.get(account_id)
@@ -524,6 +557,7 @@ class AccountingEngine:
         city_tax_raw: int,
         gov_tax_raw: int,
         city_cogs_raw: int,
+        city_tax_account: AccountId | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -541,7 +575,14 @@ class AccountingEngine:
             c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += trade_amount_raw
         c_b.cogs_raw += city_cogs_raw
-        c_b.city_tax_income_raw += city_tax_raw
+        if city_tax_raw > 0:
+            if city_tax_account is None or city_tax_account == city_account:
+                c_b.city_tax_income_raw += city_tax_raw
+            else:
+                ct_b = acct_buckets.get(city_tax_account)
+                if ct_b is None:
+                    ct_b = self._acct_bucket(city_tax_account)
+                ct_b.city_tax_income_raw += city_tax_raw
 
         gov_type = gov_account.account_type
         if gov_tax_raw > 0 and gov_type is not AccountType.MARS_POOL:
@@ -593,6 +634,7 @@ class AccountingEngine:
         city_tax_raw: int,
         gov_tax_raw: int,
         seller_cogs_raw: int,
+        city_tax_account: AccountId | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -633,13 +675,16 @@ class AccountingEngine:
                 nf.trade_tax_raw += total_tax
 
         if city_tax_raw > 0:
+            target_tax_acct = (
+                city_account if city_tax_account is None else city_tax_account
+            )
             c_b = (
-                city_buckets.get(city_account.entity_id)
-                if city_account.account_type is AccountType.CITY
-                else acct_buckets.get(city_account)
+                city_buckets.get(target_tax_acct.entity_id)
+                if target_tax_acct.account_type is AccountType.CITY
+                else acct_buckets.get(target_tax_acct)
             )
             if c_b is None:
-                c_b = self._acct_bucket(city_account)
+                c_b = self._acct_bucket(target_tax_acct)
             c_b.city_tax_income_raw += city_tax_raw
         gov_type = gov_account.account_type
         if gov_tax_raw > 0 and gov_type is not AccountType.MARS_POOL:
@@ -668,6 +713,7 @@ class AccountingEngine:
         city_tax_raw: int,
         gov_tax_raw: int,
         seller_cogs_raw: int,
+        order_purpose_is_shipbuilding: bool = False,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -731,6 +777,29 @@ class AccountingEngine:
                     nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = nf
                 nf.capex_construction_materials_raw += gross_amount_raw
+        elif (
+            order_purpose_is_shipbuilding
+            and gross_amount_raw > 0
+            and buyer_type is not AccountType.MARS_POOL
+        ):
+            by_b = (
+                city_buckets.get(buyer_account.entity_id)
+                if buyer_type is AccountType.CITY
+                else (
+                    trader_buckets.get(buyer_account.entity_id)
+                    if buyer_type is AccountType.TRADER
+                    else acct_buckets.get(buyer_account)
+                )
+            )
+            if by_b is None:
+                by_b = self._acct_bucket(buyer_account)
+            by_b.cogs_raw += gross_amount_raw
+            if buyer_type is AccountType.TRADER or buyer_type is AccountType.PLAYER:
+                nf = self._owner_non_fleet_buckets.get(buyer_account)
+                if nf is None:
+                    nf = PnLBucket()
+                    self._owner_non_fleet_buckets[buyer_account] = nf
+                nf.cogs_raw += gross_amount_raw
 
         if city_tax_raw > 0:
             c_b = (
@@ -826,6 +895,179 @@ class AccountingEngine:
             fb = self._fleet_or_non_fleet_bucket(owner_account, fleet_id)
             if fb is not None:
                 fb.capex_ship_purchase_raw += cost_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_shipbuilding_prepayment(
+        self,
+        *,
+        buyer_account: AccountId,
+        target_fleet_id: str | None,
+        dockyard_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        """造船下單全額預付：買方計入 CapEx、船塢業主計入造船營業收入。"""
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        if amount_raw > 0:
+            if buyer_account.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(buyer_account).capex_ship_purchase_raw += amount_raw
+                fb = self._fleet_or_non_fleet_bucket(buyer_account, target_fleet_id)
+                if fb is not None:
+                    fb.capex_ship_purchase_raw += amount_raw
+            if dockyard_account.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(dockyard_account).shipbuilding_income_raw += amount_raw
+                nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
+                if nf is not None:
+                    nf.shipbuilding_income_raw += amount_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_shipyard_direct_material_buy(
+        self,
+        *,
+        city_account: AccountId,
+        buyer_account: AccountId,
+        trade_amount_raw: int,
+        city_cogs_raw: int,
+    ) -> None:
+        """船塢向本城倉庫直購安全底倉以上實體建材：城市認列銷貨營收／COGS，船塢認列直接原料 COGS。"""
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        c_b = self._acct_bucket(city_account)
+        c_b.sales_revenue_raw += trade_amount_raw
+        c_b.cogs_raw += city_cogs_raw
+
+        if buyer_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(buyer_account).cogs_raw += trade_amount_raw
+            nf = self._fleet_or_non_fleet_bucket(buyer_account, None)
+            if nf is not None:
+                nf.cogs_raw += trade_amount_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_shipbuilding_ordnance_cost(
+        self,
+        *,
+        dockyard_account: AccountId,
+        cost_raw: int,
+    ) -> None:
+        """未啟用軍械於上船台瞬間外包支付火星池：即時認列船塢造船 COGS。"""
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        if cost_raw > 0 and dockyard_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(dockyard_account).cogs_raw += cost_raw
+            nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
+            if nf is not None:
+                nf.cogs_raw += cost_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_shipbuilding_margin_split(
+        self,
+        *,
+        dockyard_account: AccountId,
+        recipient_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        """完工交船後若設有城市／政權／火星池造船淨利分帳，同步移轉造船收入歸屬。"""
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        if amount_raw > 0:
+            if dockyard_account.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(dockyard_account).shipbuilding_income_raw -= amount_raw
+                nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
+                if nf is not None:
+                    nf.shipbuilding_income_raw -= amount_raw
+            if recipient_account.account_type is not AccountType.MARS_POOL:
+                self._acct_bucket(recipient_account).shipbuilding_income_raw += amount_raw
+                nf = self._fleet_or_non_fleet_bucket(recipient_account, None)
+                if nf is not None:
+                    nf.shipbuilding_income_raw += amount_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_shipbuilding_cancellation(
+        self,
+        *,
+        buyer_account: AccountId,
+        capex_fleet_id: str | None,
+        dockyard_account: AccountId,
+        prepaid_raw: int,
+        refund_raw: int,
+        sunk_loss_raw: int,
+    ) -> None:
+        """開工前退單雙邊會計沖銷：船塢減記造船收入 R；買方沖回全部 CapEx P 並認列業外報廢損失 L。"""
+        if prepaid_raw != refund_raw + sunk_loss_raw:
+            raise ValueError(
+                f"Cancellation accounting mismatch: prepaid={prepaid_raw} != "
+                f"refund={refund_raw} + sunk={sunk_loss_raw}"
+            )
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        if refund_raw > 0 and dockyard_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(dockyard_account).shipbuilding_income_raw -= refund_raw
+            nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
+            if nf is not None:
+                nf.shipbuilding_income_raw -= refund_raw
+
+        if buyer_account.account_type is not AccountType.MARS_POOL:
+            bb = self._acct_bucket(buyer_account)
+            bb.capex_ship_purchase_raw -= prepaid_raw
+            bb.non_operating_expense_raw += sunk_loss_raw
+
+            if capex_fleet_id is not None:
+                sub_b = self._fleet_buckets.get(capex_fleet_id)
+                if sub_b is None:
+                    sub_b = self._retired_fleet_buckets.get(buyer_account)
+                    if sub_b is None:
+                        sub_b = PnLBucket()
+                        self._retired_fleet_buckets[buyer_account] = sub_b
+            else:
+                sub_b = self._fleet_or_non_fleet_bucket(buyer_account, None)
+            if sub_b is not None:
+                sub_b.capex_ship_purchase_raw -= prepaid_raw
+                sub_b.non_operating_expense_raw += sunk_loss_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def reattribute_shipbuilding_capex_to_fleet(
+        self,
+        *,
+        owner_account: AccountId,
+        from_fleet_id: str | None,
+        to_fleet_id: str,
+        amount_raw: int,
+    ) -> None:
+        """領船成立新船隊或併入不同船隊時，將造船 CapEx 從原暫掛桶無損移轉至實際領船船隊桶。"""
+        if amount_raw == 0 or from_fleet_id == to_fleet_id:
+            return
+        if owner_account.account_type is AccountType.MARS_POOL:
+            return
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        if from_fleet_id is not None:
+            src_b = self._fleet_buckets.get(from_fleet_id)
+            if src_b is None:
+                src_b = self._retired_fleet_buckets.get(owner_account)
+        else:
+            src_b = self._fleet_or_non_fleet_bucket(owner_account, None)
+        dst_b = self._fleet_or_non_fleet_bucket(owner_account, to_fleet_id)
+        if src_b is not None and dst_b is not None:
+            src_b.capex_ship_purchase_raw -= amount_raw
+            dst_b.capex_ship_purchase_raw += amount_raw
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1153,7 +1395,7 @@ class AccountingEngine:
     def verify_cash_reconciliation(
         self, world: MultiCityWorld
     ) -> AccountingCashReconciliationReport:
-        """驗算所有非火星帳戶 `現金淨變動 == 營業純利 - 對帳存貨淨變動 - CapEx + 業外淨收支`。"""
+        """驗算所有非火星帳戶 `現金淨變動 == 營業純利 - 對帳存貨淨變動 - CapEx + 業外淨收支 - 業外損失`。"""
         cur_inv_by_acct = _inventory_value_by_account(world)
         records: list[AccountCashReconciliationRecord] = []
         max_abs_diff = 0
@@ -1174,7 +1416,10 @@ class AccountingEngine:
             op_net_raw = b.operating_net_profit_raw
             capex_raw = b.total_capex_raw
             non_op_raw = b.non_operating_net_raw
-            expected_cash_delta_raw = op_net_raw - inv_delta_raw - capex_raw + non_op_raw
+            non_op_exp_raw = b.non_operating_expense_raw
+            expected_cash_delta_raw = (
+                op_net_raw - inv_delta_raw - capex_raw + non_op_raw - non_op_exp_raw
+            )
             diff_raw = cash_delta_raw - expected_cash_delta_raw
             abs_diff = abs(diff_raw)
             if abs_diff > max_abs_diff:
@@ -1189,6 +1434,7 @@ class AccountingEngine:
                     non_operating_net_raw=non_op_raw,
                     expected_cash_delta_raw=expected_cash_delta_raw,
                     diff_raw=diff_raw,
+                    non_operating_expense_raw=non_op_exp_raw,
                 )
             )
 
@@ -1239,12 +1485,16 @@ class AccountingEngine:
                 owner_total.operating_net_profit_raw - recon.operating_net_profit_raw
             )
             capex_diff = owner_total.total_capex_raw - recon.total_capex_raw
+            non_op_exp_diff = (
+                owner_total.non_operating_expense_raw - recon.non_operating_expense_raw
+            )
             rec_max = max(
                 abs(rev_diff),
                 abs(cogs_diff),
                 abs(opex_diff),
                 abs(net_diff),
                 abs(capex_diff),
+                abs(non_op_exp_diff),
             )
             if rec_max > max_abs_diff:
                 max_abs_diff = rec_max
@@ -1257,6 +1507,7 @@ class AccountingEngine:
                     net_profit_diff_raw=net_diff,
                     capex_diff_raw=capex_diff,
                     max_abs_diff_raw=rec_max,
+                    non_operating_expense_diff_raw=non_op_exp_diff,
                 )
             )
 
@@ -1306,13 +1557,15 @@ class AccountingEngine:
                 by_archetype[arch_val] = arch_b
             arch_b.add_from(b)
 
-        # 2. 城市公庫、GOV、船塢、駁船與玩家帳戶彙總
+        # 2. 城市公庫、市政金庫、GOV、船塢、駁船與玩家帳戶彙總
         city_total = PnLBucket()
+        city_treasury_total = PnLBucket()
         gov_total = PnLBucket()
         dockyard_total = PnLBucket()
         lighterage_total = PnLBucket()
         player_total = PnLBucket()
         city_count = 0
+        city_treasury_count = 0
         player_count = 0
         for acct in world.ledger.list_accounts():
             if acct.account_type is AccountType.MARS_POOL:
@@ -1321,6 +1574,9 @@ class AccountingEngine:
             if acct.account_type is AccountType.CITY:
                 city_total.add_from(b)
                 city_count += 1
+            elif acct.account_type is AccountType.CITY_TREASURY:
+                city_treasury_total.add_from(b)
+                city_treasury_count += 1
             elif acct.account_type is AccountType.GOV:
                 gov_total.add_from(b)
             elif acct.account_type is AccountType.DOCKYARD:
@@ -1649,6 +1905,14 @@ class AccountingEngine:
                 "city_count": city_count,
                 **city_total.to_dict(m_scale),
             },
+            "city_treasury_total": (
+                {
+                    "city_treasury_count": city_treasury_count,
+                    **city_treasury_total.to_dict(m_scale),
+                }
+                if city_treasury_count > 0
+                else None
+            ),
             "gov_total": gov_total.to_dict(m_scale),
             "dockyard_total": dockyard_total.to_dict(m_scale),
             "lighterage_total": lighterage_total.to_dict(m_scale),

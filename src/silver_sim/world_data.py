@@ -51,6 +51,13 @@ from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
 from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
 from silver_sim.sea_chart import SeaChart, SeaLane, SeaNode, SeaNodeType
 from silver_sim.settlement import EMPLOYABLE_CLASSES, RESIDENT_SUPPLY_PRIORITY, ResidentClass
+from silver_sim.shipbuilding import (
+    PortShipyardFacility,
+    ShipbuildingConfig,
+    ShipbuildingManager,
+    ShipyardTier,
+    ShipyardTierSpec,
+)
 from silver_sim.simulation import (
     CitySimulationConfig,
     HousingBuildingSpec,
@@ -279,6 +286,7 @@ class CityExpansionRulesData:
     city_wallet_safety_reserve: Fraction = Fraction(0)
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
+    separate_city_treasury_enabled: bool = False
 
     def to_city_expansion_config(
         self, *, enabled_override: bool | None = None
@@ -550,6 +558,7 @@ class TraderAdvisorRulesData:
     burn_realization_threshold: Fraction
     burn_initial_discount_ratio: Fraction
     algebraic_dest_depth_days: Fraction
+    prefer_shallow_draft_for_feeder: bool = False
 
     def to_trader_advisor_config(
         self,
@@ -560,6 +569,7 @@ class TraderAdvisorRulesData:
         default_good_cargo_space: Fraction,
         per_good_cargo_spaces: Mapping[str, Fraction],
         staple_good_ids: frozenset[str],
+        prefer_shallow_draft_override: bool | None = None,
     ) -> TraderAdvisorConfig:
         return TraderAdvisorConfig(
             enabled=self.enabled,
@@ -606,6 +616,74 @@ class TraderAdvisorRulesData:
             default_good_cargo_space=default_good_cargo_space,
             per_good_cargo_spaces=dict(per_good_cargo_spaces),
             staple_good_ids=staple_good_ids,
+            prefer_shallow_draft_for_feeder=(
+                self.prefer_shallow_draft_for_feeder
+                if prefer_shallow_draft_override is None
+                else prefer_shallow_draft_override
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class ShipyardTierRulesData:
+    """單一造船廠等級產能規格（來自 data/economy_rules.json）。"""
+
+    max_active_orders: int
+    slipways: int
+
+
+@dataclass(frozen=True)
+class ShipbuildingRulesData:
+    """L4C 動態造船、軍械外包過渡與三級造船廠規則資料。"""
+
+    enabled: bool
+    enforce_warship_origin_region: bool
+    enforce_trade_ship_origin_region: bool
+    unactivated_material_cost_multiplier: Fraction
+    city_safety_reserve_days: Fraction
+    buy_order_price_multiplier: Fraction
+    buy_order_market_premium_multiplier: Fraction
+    buy_order_priority_rank: int
+    max_concurrent_orders_per_trader: int
+    max_concurrent_orders_per_fleet: int
+    order_seek_redirect_days: int
+    pickup_overdue_redirect_days: int
+    long_gather_warning_days: int
+    default_shallow_shipyard_tier: ShipyardTier
+    default_deep_shipyard_tier: ShipyardTier
+    shipyard_tiers: Mapping[ShipyardTier, ShipyardTierRulesData]
+
+    def to_shipbuilding_config(
+        self, *, enabled_override: bool | None = None
+    ) -> ShipbuildingConfig:
+        return ShipbuildingConfig(
+            enabled=self.enabled if enabled_override is None else enabled_override,
+            enforce_warship_origin_region=self.enforce_warship_origin_region,
+            enforce_trade_ship_origin_region=self.enforce_trade_ship_origin_region,
+            unactivated_material_cost_multiplier=(
+                self.unactivated_material_cost_multiplier
+            ),
+            city_safety_reserve_days=self.city_safety_reserve_days,
+            buy_order_price_multiplier=self.buy_order_price_multiplier,
+            buy_order_market_premium_multiplier=(
+                self.buy_order_market_premium_multiplier
+            ),
+            buy_order_priority_rank=self.buy_order_priority_rank,
+            max_concurrent_orders_per_trader=self.max_concurrent_orders_per_trader,
+            max_concurrent_orders_per_fleet=self.max_concurrent_orders_per_fleet,
+            order_seek_redirect_days=self.order_seek_redirect_days,
+            pickup_overdue_redirect_days=self.pickup_overdue_redirect_days,
+            long_gather_warning_days=self.long_gather_warning_days,
+            default_shallow_shipyard_tier=self.default_shallow_shipyard_tier,
+            default_deep_shipyard_tier=self.default_deep_shipyard_tier,
+            shipyard_tiers={
+                tier: ShipyardTierSpec(
+                    tier=tier,
+                    max_active_orders=tier_data.max_active_orders,
+                    slipways=tier_data.slipways,
+                )
+                for tier, tier_data in self.shipyard_tiers.items()
+            },
         )
 
 
@@ -695,6 +773,7 @@ class EconomyRulesData:
     trader_advisor: TraderAdvisorRulesData | None = None
     hull_wear_repair: HullWearRepairRulesData | None = None
     harbor_lighterage: HarborLighterageRulesData | None = None
+    shipbuilding: ShipbuildingRulesData | None = None
 
 
 @dataclass(frozen=True)
@@ -778,6 +857,7 @@ class ShipTypeData:
     origin_region: str = ""
     repair_cost_multiplier: Fraction = Fraction(1, 1)
     reference_price: Fraction = Fraction(0, 1)
+    build_days: int = 0
 
     @property
     def effective_reference_price(self) -> Fraction:
@@ -808,6 +888,7 @@ class ShipTypeData:
             origin_region=self.origin_region,
             repair_cost_multiplier=self.repair_cost_multiplier,
             reference_price=self.effective_reference_price,
+            build_days=self.build_days,
         )
 
 
@@ -909,6 +990,9 @@ class CityData:
     shipyard: CityShipyardData | None = None
     harbor_depth: HarborDepth = HarborDepth.DEEP
     lighterage: CityLighterageData | None = None
+    governor_account: str | None = None
+    shipyard_tier: ShipyardTier | None = None
+    shipyard_regions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1012,6 +1096,9 @@ class BuiltWorld:
     harbor_lighterage_config: HarborLighterageConfig | None = None
     harbor_lighterage_manager: HarborLighterageManager | None = None
     accounting_engine: AccountingEngine | None = None
+    shipbuilding_config: ShipbuildingConfig | None = None
+    shipbuilding_manager: ShipbuildingManager | None = None
+    city_treasury_accounts: Mapping[str, AccountId] = field(default_factory=dict)
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1344,6 +1431,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("min_external_producer_ports", 1),
             field_name="city_expansion.min_external_producer_ports",
         ),
+        separate_city_treasury_enabled=parse_strict_bool(
+            raw_ce.get("separate_city_treasury_enabled", False),
+            field_name="city_expansion.separate_city_treasury_enabled",
+        ),
     )
 
     return EconomyRulesData(
@@ -1601,6 +1692,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
         hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
         harbor_lighterage=_parse_harbor_lighterage_rules(raw.get("harbor_lighterage")),
+        shipbuilding=_parse_shipbuilding_rules(raw.get("shipbuilding")),
     )
 
 
@@ -1805,6 +1897,10 @@ def _parse_trader_advisor_rules(raw_ta: Any) -> TraderAdvisorRulesData | None:
             raw_ta.get("algebraic_dest_depth_days"),
             field_name="trader_advisor.algebraic_dest_depth_days",
         ),
+        prefer_shallow_draft_for_feeder=parse_strict_bool(
+            raw_ta.get("prefer_shallow_draft_for_feeder", False),
+            field_name="trader_advisor.prefer_shallow_draft_for_feeder",
+        ),
     )
 
 
@@ -1971,6 +2067,105 @@ def _parse_hull_wear_repair_rules(
             raw_hw.get("allow_manual_negative_repair_overdraft"),
             field_name=f"{ctx}.allow_manual_negative_repair_overdraft",
         ),
+    )
+
+
+def _parse_shipbuilding_rules(raw_sb: Any) -> ShipbuildingRulesData | None:
+    if raw_sb is None:
+        return None
+    if not isinstance(raw_sb, Mapping):
+        raise ValueError("shipbuilding 須為 JSON 物件")
+    ctx = "shipbuilding"
+    raw_tiers = _require_mapping(raw_sb, "shipyard_tiers", context=ctx)
+    tiers: dict[ShipyardTier, ShipyardTierRulesData] = {}
+    for tier in ShipyardTier:
+        t_raw = raw_tiers.get(tier.value)
+        if not isinstance(t_raw, Mapping):
+            raise ValueError(f"{ctx}.shipyard_tiers.{tier.value} 須為 JSON 物件")
+        tiers[tier] = ShipyardTierRulesData(
+            max_active_orders=parse_strict_int(
+                t_raw.get("max_active_orders"),
+                field_name=f"{ctx}.shipyard_tiers.{tier.value}.max_active_orders",
+            ),
+            slipways=parse_strict_int(
+                t_raw.get("slipways"),
+                field_name=f"{ctx}.shipyard_tiers.{tier.value}.slipways",
+            ),
+        )
+    raw_shallow_tier = _require_str(
+        raw_sb, "default_shallow_shipyard_tier", context=ctx
+    )
+    raw_deep_tier = _require_str(
+        raw_sb, "default_deep_shipyard_tier", context=ctx
+    )
+    try:
+        shallow_tier = ShipyardTier(raw_shallow_tier)
+    except ValueError as exc:
+        raise ValueError(
+            f"{ctx}.default_shallow_shipyard_tier: 未知船廠等級 {raw_shallow_tier!r}"
+        ) from exc
+    try:
+        deep_tier = ShipyardTier(raw_deep_tier)
+    except ValueError as exc:
+        raise ValueError(
+            f"{ctx}.default_deep_shipyard_tier: 未知船廠等級 {raw_deep_tier!r}"
+        ) from exc
+
+    return ShipbuildingRulesData(
+        enabled=parse_strict_bool(
+            raw_sb.get("enabled"), field_name=f"{ctx}.enabled"
+        ),
+        enforce_warship_origin_region=parse_strict_bool(
+            raw_sb.get("enforce_warship_origin_region"),
+            field_name=f"{ctx}.enforce_warship_origin_region",
+        ),
+        enforce_trade_ship_origin_region=parse_strict_bool(
+            raw_sb.get("enforce_trade_ship_origin_region"),
+            field_name=f"{ctx}.enforce_trade_ship_origin_region",
+        ),
+        unactivated_material_cost_multiplier=parse_exact_fraction(
+            raw_sb.get("unactivated_material_cost_multiplier"),
+            field_name=f"{ctx}.unactivated_material_cost_multiplier",
+        ),
+        city_safety_reserve_days=parse_exact_fraction(
+            raw_sb.get("city_safety_reserve_days"),
+            field_name=f"{ctx}.city_safety_reserve_days",
+        ),
+        buy_order_price_multiplier=parse_exact_fraction(
+            raw_sb.get("buy_order_price_multiplier"),
+            field_name=f"{ctx}.buy_order_price_multiplier",
+        ),
+        buy_order_market_premium_multiplier=parse_exact_fraction(
+            raw_sb.get("buy_order_market_premium_multiplier"),
+            field_name=f"{ctx}.buy_order_market_premium_multiplier",
+        ),
+        buy_order_priority_rank=parse_strict_int(
+            raw_sb.get("buy_order_priority_rank"),
+            field_name=f"{ctx}.buy_order_priority_rank",
+        ),
+        max_concurrent_orders_per_trader=parse_strict_int(
+            raw_sb.get("max_concurrent_orders_per_trader"),
+            field_name=f"{ctx}.max_concurrent_orders_per_trader",
+        ),
+        max_concurrent_orders_per_fleet=parse_strict_int(
+            raw_sb.get("max_concurrent_orders_per_fleet"),
+            field_name=f"{ctx}.max_concurrent_orders_per_fleet",
+        ),
+        order_seek_redirect_days=parse_strict_int(
+            raw_sb.get("order_seek_redirect_days"),
+            field_name=f"{ctx}.order_seek_redirect_days",
+        ),
+        pickup_overdue_redirect_days=parse_strict_int(
+            raw_sb.get("pickup_overdue_redirect_days"),
+            field_name=f"{ctx}.pickup_overdue_redirect_days",
+        ),
+        long_gather_warning_days=parse_strict_int(
+            raw_sb.get("long_gather_warning_days"),
+            field_name=f"{ctx}.long_gather_warning_days",
+        ),
+        default_shallow_shipyard_tier=shallow_tier,
+        default_deep_shipyard_tier=deep_tier,
+        shipyard_tiers=tiers,
     )
 
 
@@ -2306,6 +2501,10 @@ def _parse_ship_types(raw: dict[str, Any]) -> tuple[ShipTypeData, ...]:
                     field_name=f"{ctx}.repair_cost_multiplier",
                 ),
                 reference_price=ref_px,
+                build_days=parse_strict_int(
+                    entry.get("build_days", 0),
+                    field_name=f"{ctx}.build_days",
+                ),
             )
         )
     return tuple(ship_types)
@@ -2595,6 +2794,37 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 ),
             )
 
+        raw_gov_acct = entry.get("governor_account")
+        if raw_gov_acct is not None and not isinstance(raw_gov_acct, str):
+            raise ValueError(f"{ctx}.governor_account: 須為字串或 null")
+        gov_acct_val = raw_gov_acct.strip() if isinstance(raw_gov_acct, str) else None
+
+        raw_sy_tier = entry.get("shipyard_tier")
+        sy_tier: ShipyardTier | None = None
+        if raw_sy_tier is not None:
+            if not isinstance(raw_sy_tier, str):
+                raise ValueError(f"{ctx}.shipyard_tier: 須為字串")
+            try:
+                sy_tier = ShipyardTier(raw_sy_tier)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{ctx}.shipyard_tier: 未知造船廠等級 {raw_sy_tier!r}"
+                ) from exc
+
+        raw_sy_regions = entry.get("shipyard_regions")
+        sy_regions: tuple[str, ...] = ()
+        if raw_sy_regions is not None:
+            if not isinstance(raw_sy_regions, list):
+                raise ValueError(f"{ctx}.shipyard_regions: 須為字串陣列")
+            parsed_regs: list[str] = []
+            for r_idx, r_val in enumerate(raw_sy_regions):
+                if not isinstance(r_val, str) or not r_val.strip():
+                    raise ValueError(
+                        f"{ctx}.shipyard_regions[{r_idx}]: 須為非空字串"
+                    )
+                parsed_regs.append(r_val)
+            sy_regions = tuple(parsed_regs)
+
         cities.append(
             CityData(
                 city_id=_require_str(entry, "city_id", context=ctx),
@@ -2614,6 +2844,9 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 shipyard=shipyard_data,
                 harbor_depth=harbor_depth,
                 lighterage=lighterage_data,
+                governor_account=gov_acct_val,
+                shipyard_tier=sy_tier,
+                shipyard_regions=sy_regions,
             )
         )
 
@@ -3685,7 +3918,13 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
 
         if st.ship_role is ShipRole.PIRATE_EXCLUSIVE and st.buildable:
             add(f"ship {st.ship_type_id!r}: 海盜專屬船型須設 buildable=false")
+        if st.build_days < 0:
+            add(f"ship {st.ship_type_id!r}: build_days 須 >= 0")
+        if not st.buildable and st.build_days != 0:
+            add(f"不可建造船型 {st.ship_type_id!r} 之 build_days 須為 0")
         if st.buildable:
+            if bundle.rules.shipbuilding is not None and st.build_days < 1:
+                add(f"可建造船型 {st.ship_type_id!r} 不可缺少或低於 1 天 build_days")
             if not st.build_materials:
                 add(f"可建造船型 {st.ship_type_id!r} 不可缺少 build_materials")
             if st.cannons > 0:
@@ -4017,6 +4256,81 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                             f"不可配置 {sh.ship_type_id!r} (role={sh_spec.ship_role.value}, buildable={sh_spec.buildable})"
                         )
 
+    # 9. L4C 動態造船、造船廠三級錨點與戰船產地覆蓋檢驗
+    sb_rules = bundle.rules.shipbuilding
+    if sb_rules is not None:
+        if set(sb_rules.shipyard_tiers.keys()) != set(ShipyardTier):
+            add("shipbuilding.shipyard_tiers 須完整覆蓋 small / medium / large 三級")
+        else:
+            for sy_tier_key, t_spec in sb_rules.shipyard_tiers.items():
+                if t_spec.slipways < 1:
+                    add(
+                        f"shipbuilding.shipyard_tiers.{sy_tier_key.value}.slipways 須 >= 1"
+                    )
+                if t_spec.max_active_orders < t_spec.slipways:
+                    add(
+                        f"shipbuilding.shipyard_tiers.{sy_tier_key.value}.max_active_orders "
+                        f"({t_spec.max_active_orders}) 不可小於 slipways ({t_spec.slipways})"
+                    )
+        if sb_rules.unactivated_material_cost_multiplier < 0:
+            add("shipbuilding.unactivated_material_cost_multiplier 須 >= 0")
+        if sb_rules.city_safety_reserve_days < 0:
+            add("shipbuilding.city_safety_reserve_days 須 >= 0")
+        if sb_rules.buy_order_price_multiplier <= 0:
+            add("shipbuilding.buy_order_price_multiplier 須 > 0")
+        if sb_rules.buy_order_market_premium_multiplier < 1:
+            add("shipbuilding.buy_order_market_premium_multiplier 須 >= 1")
+        if sb_rules.buy_order_priority_rank < 0:
+            add("shipbuilding.buy_order_priority_rank 須 >= 0")
+        if sb_rules.max_concurrent_orders_per_trader < 1:
+            add("shipbuilding.max_concurrent_orders_per_trader 須 >= 1")
+        if sb_rules.max_concurrent_orders_per_fleet < 1:
+            add("shipbuilding.max_concurrent_orders_per_fleet 須 >= 1")
+        if sb_rules.order_seek_redirect_days < 1:
+            add("shipbuilding.order_seek_redirect_days 須 >= 1")
+        if sb_rules.pickup_overdue_redirect_days < 1:
+            add("shipbuilding.pickup_overdue_redirect_days 須 >= 1")
+        if sb_rules.long_gather_warning_days < 1:
+            add("shipbuilding.long_gather_warning_days 須 >= 1")
+
+        for city in wm.cities:
+            if city.shipyard_tier is None:
+                add(
+                    f"city {city.city_id!r}: 缺少 shipyard_tier（須為 small / medium / large）"
+                )
+            if not city.shipyard_regions or any(
+                not isinstance(reg, str) or not reg.strip()
+                for reg in city.shipyard_regions
+            ):
+                add(
+                    f"city {city.city_id!r}: shipyard_regions 不可為空且不可含空白字串"
+                )
+            if city.governor_account is not None and not city.governor_account.strip():
+                add(f"city {city.city_id!r}: governor_account 不可為空白字串")
+
+        for st in bundle.ship_types:
+            if not st.buildable:
+                continue
+            if st.ship_role in AI_MERCHANT_SHIP_ROLES:
+                continue
+            if sb_rules.enforce_warship_origin_region:
+                if not st.origin_region:
+                    add(f"可建戰船 {st.ship_type_id!r}: 不可缺少 origin_region")
+                    continue
+                supported = any(
+                    (
+                        st.draft_class is DraftClass.SHALLOW
+                        or city.harbor_depth is HarborDepth.DEEP
+                    )
+                    and st.origin_region in city.shipyard_regions
+                    for city in wm.cities
+                )
+                if not supported:
+                    add(
+                        f"可建戰船 {st.ship_type_id!r} (draft={st.draft_class.value}, "
+                        f"region={st.origin_region!r}) 在全海圖無合資格可造港口"
+                    )
+
     return tuple(issues)
 
 
@@ -4037,6 +4351,9 @@ def build_world_from_data(
     broker_intel_enabled_override: bool | None = None,
     hull_wear_repair_enabled_override: bool | None = None,
     harbor_lighterage_enabled_override: bool | None = None,
+    shipbuilding_enabled_override: bool | None = None,
+    prefer_shallow_draft_override: bool | None = None,
+    separate_city_treasury_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -4067,6 +4384,18 @@ def build_world_from_data(
         )
         if rules.harbor_lighterage is not None
         else None
+    )
+    sb_cfg: ShipbuildingConfig | None = (
+        rules.shipbuilding.to_shipbuilding_config(
+            enabled_override=shipbuilding_enabled_override,
+        )
+        if rules.shipbuilding is not None
+        else None
+    )
+    separate_treasury: bool = (
+        rules.city_expansion.separate_city_treasury_enabled
+        if separate_city_treasury_override is None
+        else separate_city_treasury_override
     )
     construction_rules = rules.city_expansion.to_construction_rules_config()
     inner_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.INNER_CORE.value]
@@ -4171,7 +4500,7 @@ def build_world_from_data(
         gov_accounts[gov.gov_id] = g_acct
 
     dockyard_accounts: dict[str, AccountId] = {}
-    if hull_cfg is not None:
+    if hull_cfg is not None or sb_cfg is not None:
         default_dy = AccountId(AccountType.DOCKYARD, DEFAULT_DOCKYARD_ENTITY_ID)
         ledger.register_account(default_dy, Money.zero(rules.money_scale))
         dockyard_accounts[DEFAULT_DOCKYARD_ENTITY_ID] = default_dy
@@ -4247,6 +4576,7 @@ def build_world_from_data(
     city_sims: dict[str, SingleCitySimulation] = {}
     city_configs: dict[str, CitySimulationConfig] = {}
     city_accounts: dict[str, AccountId] = {}
+    city_treasury_accounts: dict[str, AccountId] = {}
     for city in bundle.world_map.cities:
         c_acct = AccountId(AccountType.CITY, city.city_id)
         city_init_cash = (
@@ -4263,6 +4593,22 @@ def build_world_from_data(
             ),
         )
         city_accounts[city.city_id] = c_acct
+        if separate_treasury:
+            ct_acct = AccountId(AccountType.CITY_TREASURY, city.city_id)
+            ledger.register_account(ct_acct, Money.zero(rules.money_scale))
+            city_treasury_accounts[city.city_id] = ct_acct
+            muni_acct = ct_acct
+        else:
+            muni_acct = c_acct
+
+        city_gov_acct: AccountId | None = None
+        if city.governor_account is not None:
+            raw_ga = city.governor_account.strip()
+            if ":" in raw_ga:
+                ga_type, ga_eid = raw_ga.split(":", 1)
+                city_gov_acct = AccountId(AccountType(ga_type), ga_eid)
+            else:
+                city_gov_acct = AccountId(AccountType.PLAYER, raw_ga)
 
         wh_reg = WarehouseRegistry(
             qty_scale=rules.qty_scale, money_scale=rules.money_scale
@@ -4415,6 +4761,8 @@ def build_world_from_data(
             city_warehouse=c_wh,
             housing_zone_quota=zone_quota,
             construction_rules=construction_rules,
+            governor_account=city_gov_acct,
+            municipal_treasury_account=muni_acct,
         )
 
     # 6. 建立船型、散商帳戶、船隊與 AI 控制器
@@ -4548,6 +4896,7 @@ def build_world_from_data(
             default_good_cargo_space=rules.default_good_cargo_space,
             per_good_cargo_spaces=per_good_cargo_spaces,
             staple_good_ids=poor_necessities,
+            prefer_shallow_draft_override=prefer_shallow_draft_override,
         )
         if rules.trader_advisor is not None
         else None
@@ -4652,7 +5001,7 @@ def build_world_from_data(
             shipyards_by_port[city.city_id] = PortShipyard(
                 port_id=city.city_id,
                 owner_account=owner_acct,
-                city_account=city_accounts[city.city_id],
+                city_account=city_sims[city.city_id].municipal_treasury_account,
                 gov_account=gov_accounts[city.gov_id],
                 price_multiplier=price_mult,
                 speed_multiplier=speed_mult,
@@ -4727,7 +5076,7 @@ def build_world_from_data(
                 port_id=city.city_id,
                 harbor_depth=city.harbor_depth,
                 owner_account=lt_owner_acct,
-                city_account=city_accounts[city.city_id],
+                city_account=city_sims[city.city_id].municipal_treasury_account,
                 gov_account=gov_accounts[city.gov_id],
                 lighterage_share=lt_share,
                 city_share=lt_c_share,
@@ -4738,6 +5087,145 @@ def build_world_from_data(
             config=lighterage_cfg,
             ports=ports_by_id,
             money_scale=rules.money_scale,
+        )
+
+    shipbuilding_mgr: ShipbuildingManager | None = None
+    if sb_cfg is not None:
+        node_regions = {n.node_id: n.region for n in bundle.world_map.nodes}
+        all_good_base_prices = {g.good_id: g.base_price for g in bundle.goods}
+        build_materials_by_ship_type = {
+            st.ship_type_id: st.build_materials for st in bundle.ship_types
+        }
+        sb_facilities: dict[str, PortShipyardFacility] = {}
+        def_price_mult = (
+            hull_cfg.default_dockyard_price_multiplier
+            if hull_cfg is not None
+            else Fraction(1, 1)
+        )
+        def_speed_mult = (
+            hull_cfg.default_dockyard_speed_multiplier
+            if hull_cfg is not None
+            else Fraction(1, 1)
+        )
+        def_c_share = (
+            hull_cfg.default_city_revenue_share
+            if hull_cfg is not None
+            else Fraction(0)
+        )
+        def_g_share = (
+            hull_cfg.default_gov_revenue_share
+            if hull_cfg is not None
+            else Fraction(0)
+        )
+        def_m_share = (
+            hull_cfg.default_mars_revenue_share
+            if hull_cfg is not None
+            else Fraction(0)
+        )
+        def_d_share = (
+            hull_cfg.default_dockyard_revenue_share
+            if hull_cfg is not None
+            else Fraction(1, 1)
+        )
+        for city in bundle.world_map.cities:
+            sy_ov = city.shipyard
+            if sy_ov is None:
+                sb_owner_acct = dockyard_accounts[DEFAULT_DOCKYARD_ENTITY_ID]
+                sb_price_mult = def_price_mult
+                sb_speed_mult = def_speed_mult
+                sb_c_share = def_c_share
+                sb_g_share = def_g_share
+                sb_m_share = def_m_share
+                sb_d_share = def_d_share
+            else:
+                if sy_ov.owner_account_type is AccountType.DOCKYARD:
+                    sb_owner_acct = dockyard_accounts[sy_ov.owner_entity_id]
+                elif sy_ov.owner_account_type is AccountType.CITY:
+                    sb_owner_acct = city_accounts.get(
+                        sy_ov.owner_entity_id,
+                        AccountId(AccountType.CITY, sy_ov.owner_entity_id),
+                    )
+                elif sy_ov.owner_account_type is AccountType.GOV:
+                    sb_owner_acct = gov_accounts.get(
+                        sy_ov.owner_entity_id,
+                        AccountId(AccountType.GOV, sy_ov.owner_entity_id),
+                    )
+                elif sy_ov.owner_account_type is AccountType.MARS_POOL:
+                    sb_owner_acct = MARS_POOL_ACCOUNT
+                else:
+                    sb_owner_acct = AccountId(
+                        sy_ov.owner_account_type, sy_ov.owner_entity_id
+                    )
+                    if sb_owner_acct not in ledger.list_accounts():
+                        ledger.register_account(
+                            sb_owner_acct, Money.zero(rules.money_scale)
+                        )
+                sb_price_mult = (
+                    def_price_mult
+                    if sy_ov.price_multiplier is None
+                    else sy_ov.price_multiplier
+                )
+                sb_speed_mult = (
+                    def_speed_mult
+                    if sy_ov.speed_multiplier is None
+                    else sy_ov.speed_multiplier
+                )
+                sb_c_share = (
+                    def_c_share
+                    if sy_ov.city_revenue_share is None
+                    else sy_ov.city_revenue_share
+                )
+                sb_g_share = (
+                    def_g_share
+                    if sy_ov.gov_revenue_share is None
+                    else sy_ov.gov_revenue_share
+                )
+                sb_m_share = (
+                    def_m_share
+                    if sy_ov.mars_revenue_share is None
+                    else sy_ov.mars_revenue_share
+                )
+                sb_d_share = (
+                    def_d_share
+                    if sy_ov.dockyard_revenue_share is None
+                    else sy_ov.dockyard_revenue_share
+                )
+            resolved_tier = city.shipyard_tier or (
+                sb_cfg.default_deep_shipyard_tier
+                if city.harbor_depth is HarborDepth.DEEP
+                else sb_cfg.default_shallow_shipyard_tier
+            )
+            resolved_regions = (
+                frozenset(city.shipyard_regions)
+                if city.shipyard_regions
+                else frozenset({node_regions[city.city_id]})
+            )
+            sb_facilities[city.city_id] = PortShipyardFacility(
+                port_id=city.city_id,
+                tier=resolved_tier,
+                shipyard_regions=resolved_regions,
+                owner_account=sb_owner_acct,
+                city_treasury_account=city_sims[city.city_id].municipal_treasury_account,
+                gov_account=gov_accounts[city.gov_id],
+                price_multiplier=sb_price_mult,
+                speed_multiplier=sb_speed_mult,
+                city_share=sb_c_share,
+                gov_share=sb_g_share,
+                mars_share=sb_m_share,
+                dockyard_share=sb_d_share,
+            )
+        shipbuilding_mgr = ShipbuildingManager(
+            config=sb_cfg,
+            facilities=sb_facilities,
+            ship_types=ship_type_specs,
+            build_materials_by_ship_type=build_materials_by_ship_type,
+            active_goods=active_good_id_set,
+            base_prices=all_good_base_prices,
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+            hull_scale=(
+                hull_cfg.hull_scale if hull_cfg is not None else DEFAULT_HULL_SCALE
+            ),
         )
 
     accounting_engine = AccountingEngine(
@@ -4756,6 +5244,7 @@ def build_world_from_data(
         intel_sync_hook=broker_intel_net,
         hull_repair_manager=hull_repair_mgr,
         harbor_lighterage_manager=harbor_lighterage_mgr,
+        shipbuilding_manager=shipbuilding_mgr,
         accounting_engine=accounting_engine,
     )
     if broker_intel_net is not None:
@@ -4788,4 +5277,7 @@ def build_world_from_data(
         harbor_lighterage_config=lighterage_cfg,
         harbor_lighterage_manager=harbor_lighterage_mgr,
         accounting_engine=accounting_engine,
+        shipbuilding_config=sb_cfg,
+        shipbuilding_manager=shipbuilding_mgr,
+        city_treasury_accounts=city_treasury_accounts,
     )

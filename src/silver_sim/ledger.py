@@ -15,9 +15,10 @@ from silver_sim.fixed_point import Money
 
 
 class AccountType(str, Enum):
-    """帳戶類型（對應 economy_v13.md §4.1）。"""
+    """帳戶類型（對應 economy_v14.md §4.1）。"""
 
     CITY = "city"
+    CITY_TREASURY = "city_treasury"
     GOV = "gov"
     PLAYER = "player"
     TRADER = "trader"
@@ -42,25 +43,25 @@ MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
 
 
 class MoneyFlowCategory(str, Enum):
-    """economy_v13.md §4.2 定義的金錢流分類。"""
+    """economy_v14.md §4.2 定義的金錢流分類。"""
 
     RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
     WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
     RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
-    MARKET_TRADE = "market_trade"  # 市場買賣（含泛用臨時收購單）：買方錢包 -> 賣方錢包
-    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府／城市錢包（預設 100% 歸 GOV，結構支援城政拆帳）
+    MARKET_TRADE = "market_trade"  # 市場買賣（含泛用臨時收購單與船塢直購建材）：買方錢包 -> 賣方錢包
+    TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府／城市／市政金庫錢包
     CREW_WAGE = "crew_wage"  # 船員日薪：船隊業主錢包（玩家／散商） -> 火星池
-    CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／玩家） -> 火星池
-    SHIP_PURCHASE = "ship_purchase"  # 購船／船隊擴編費：船隊業主錢包（玩家／散商） -> 火星池
-    SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（L4B 預設 100% 歸 DOCKYARD）
-    HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（L4B.2 預設 100% 歸 LIGHTERAGE）
+    CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／市政／玩家） -> 火星池
+    SHIP_PURCHASE = "ship_purchase"  # 購船／船塢動態造船訂金、未啟用軍械外包費與開工前退款
+    SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（預設 100% 歸 DOCKYARD）
+    HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（預設 100% 歸 LIGHTERAGE）
 
 
 class ExpenseNature(str, Enum):
     """支出性質（對應 economy_v9.md §4.1）。"""
 
-    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅、城市主動擴建〔未開閘門〕）：允許變負
-    ACTIVE = "active"  # 主動支出（如向市場買貨、買入稅與玩家主動建築現金費）：受主動餘額規則約束
+    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅、船塢購料／退款／外包、城市主動擴建〔未開閘門〕）：允許變負
+    ACTIVE = "active"  # 主動支出（如向市場買貨、買入稅、玩家／散商造船訂金與玩家主動建築現金費）：受主動餘額規則約束
 
 
 class InvalidMoneyFlowError(ValueError):
@@ -129,24 +130,41 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.CITY, AccountType.PLAYER}),
     ),
     MoneyFlowCategory.MARKET_TRADE: (
-        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {
+                AccountType.CITY,
+                AccountType.CITY_TREASURY,
+                AccountType.PLAYER,
+                AccountType.TRADER,
+                AccountType.DOCKYARD,
+            }
+        ),
         frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
     ),
     MoneyFlowCategory.TRADE_TAX: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
-        frozenset({AccountType.GOV, AccountType.CITY}),
+        frozenset({AccountType.GOV, AccountType.CITY, AccountType.CITY_TREASURY}),
     ),
     MoneyFlowCategory.CREW_WAGE: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
         frozenset({AccountType.MARS_POOL}),
     ),
     MoneyFlowCategory.CONSTRUCTION_COST: (
-        frozenset({AccountType.CITY, AccountType.PLAYER}),
+        frozenset({AccountType.CITY, AccountType.CITY_TREASURY, AccountType.PLAYER}),
         frozenset({AccountType.MARS_POOL}),
     ),
     MoneyFlowCategory.SHIP_PURCHASE: (
-        frozenset({AccountType.PLAYER, AccountType.TRADER}),
-        frozenset({AccountType.MARS_POOL}),
+        frozenset({AccountType.PLAYER, AccountType.TRADER, AccountType.DOCKYARD}),
+        frozenset(
+            {
+                AccountType.MARS_POOL,
+                AccountType.DOCKYARD,
+                AccountType.CITY,
+                AccountType.CITY_TREASURY,
+                AccountType.GOV,
+                AccountType.PLAYER,
+            }
+        ),
     ),
     MoneyFlowCategory.SHIP_REPAIR: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
@@ -154,6 +172,7 @@ _ALLOWED_FLOWS: dict[
             {
                 AccountType.DOCKYARD,
                 AccountType.CITY,
+                AccountType.CITY_TREASURY,
                 AccountType.GOV,
                 AccountType.PLAYER,
                 AccountType.MARS_POOL,
@@ -166,6 +185,7 @@ _ALLOWED_FLOWS: dict[
             {
                 AccountType.LIGHTERAGE,
                 AccountType.CITY,
+                AccountType.CITY_TREASURY,
                 AccountType.GOV,
                 AccountType.MARS_POOL,
             }
@@ -196,6 +216,32 @@ def _validate_flow_rule(spec: TransferSpec) -> None:
     if spec.to_account.account_type not in allowed_to:
         raise InvalidMoneyFlowError(
             f"Category {spec.category.value} does not allow receiver type "
+            f"{spec.to_account.account_type.value}"
+        )
+    if (
+        spec.category is MoneyFlowCategory.SHIP_PURCHASE
+        and spec.from_account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+        and spec.to_account.account_type
+        not in (AccountType.MARS_POOL, AccountType.DOCKYARD)
+    ):
+        raise InvalidMoneyFlowError(
+            f"SHIP_PURCHASE from {spec.from_account.account_type.value} only allows "
+            f"MARS_POOL or DOCKYARD receiver, got {spec.to_account.account_type.value}"
+        )
+    if (
+        spec.category is MoneyFlowCategory.SHIP_PURCHASE
+        and spec.from_account.account_type is AccountType.DOCKYARD
+        and spec.to_account.account_type
+        not in (
+            AccountType.MARS_POOL,
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.GOV,
+            AccountType.PLAYER,
+        )
+    ):
+        raise InvalidMoneyFlowError(
+            f"SHIP_PURCHASE from dockyard does not allow receiver type "
             f"{spec.to_account.account_type.value}"
         )
 

@@ -171,7 +171,8 @@
     "burn_memory_horizon_days": 14,
     "burn_realization_threshold": "0.30",
     "burn_initial_discount_ratio": "0.65",
-    "algebraic_dest_depth_days": "4"
+    "algebraic_dest_depth_days": "4",
+    "prefer_shallow_draft_for_feeder": true
   },
   "workshop_standards": {
     "max_workers_by_tier": {
@@ -266,7 +267,8 @@
     "reopen_min_input_buffer_days": "2",
     "reopen_local_max_stock_days": "15",
     "reopen_export_max_stock_days": "22",
-    "ping_pong_window_days": 60
+    "ping_pong_window_days": 60,
+    "separate_city_treasury_enabled": false
   },
   "hull_wear_repair": {
     "enabled": true,
@@ -300,6 +302,37 @@
     "default_city_revenue_share": "0",
     "default_gov_revenue_share": "0",
     "default_mars_revenue_share": "0"
+  },
+  "shipbuilding": {
+    "enabled": true,
+    "enforce_warship_origin_region": true,
+    "enforce_trade_ship_origin_region": false,
+    "unactivated_material_cost_multiplier": "1.0",
+    "city_safety_reserve_days": "5",
+    "buy_order_price_multiplier": "1.15",
+    "buy_order_market_premium_multiplier": "1.05",
+    "buy_order_priority_rank": 2,
+    "max_concurrent_orders_per_trader": 1,
+    "max_concurrent_orders_per_fleet": 1,
+    "order_seek_redirect_days": 30,
+    "pickup_overdue_redirect_days": 14,
+    "long_gather_warning_days": 90,
+    "default_shallow_shipyard_tier": "small",
+    "default_deep_shipyard_tier": "medium",
+    "shipyard_tiers": {
+      "small": {
+        "max_active_orders": 2,
+        "slipways": 1
+      },
+      "medium": {
+        "max_active_orders": 3,
+        "slipways": 2
+      },
+      "large": {
+        "max_active_orders": 5,
+        "slipways": 3
+      }
+    }
   },
   "parameter_metadata": {
     "shipping.default_good_cargo_space": {
@@ -1435,6 +1468,114 @@
       "unit": "比例（[0, 1]，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v13.md §4.1, §7.6"
+    },
+    "trader_advisor.prefer_shallow_draft_for_feeder": {
+      "purpose": "L2 商會顧問是否依船隊吃水與航速屬性三段優先派班（輕快淺水優先任機動、淺水大肚優先跑民生淺港支線、深吃水優先跑主幹與深港線；嚴禁寫死船型 ID）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.3, §11.J"
+    },
+    "city_expansion.separate_city_treasury_enabled": {
+      "purpose": "是否將城市市政公庫（稅收／升級／基建分帳）自民間商業城市錢包 CITY 獨立為 AccountType.CITY_TREASURY（L4C 預設 false 維持單一變因，預留三帳分離接口）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §4.1, §4.2, §7.8, §11.J"
+    },
+    "shipbuilding.enabled": {
+      "purpose": "是否啟用 L4C 船塢吃實體建材動態造船系統（關閉時對齊 L4B.2 純現金瞬間購船與零回歸基準）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "shipbuilding.enforce_warship_origin_region": {
+      "purpose": "造船廠接單時是否依港口 shipyard_regions 與船型 origin_region 限制非商船角色（warship）建造產地",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "shipbuilding.enforce_trade_ship_origin_region": {
+      "purpose": "造船廠接單時是否連同商船角色（trade / armed_trade）亦受 shipyard_regions 產地限制（L4C 預設 false 僅限水深與船塢等級）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "shipbuilding.unactivated_material_cost_multiplier": {
+      "purpose": "尚未於模擬中啟用之建材（active_in_simulation == false 之火炮/火器）於造船單正式進入 BUILDING 上船台瞬間，由 DOCKYARD 按數量 × 基準價 × 此倍率轉付 MARS_POOL 之外包代工成本倍率",
+      "unit": "無因次倍率（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §4.2, §7.8, §11.J"
+    },
+    "shipbuilding.city_safety_reserve_days": {
+      "purpose": "造船廠向本城倉庫直購實體建材時，強制保留不搶的城市安全底倉消耗天數（且禮讓城市在建工地）",
+      "unit": "消耗天數（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "shipbuilding.buy_order_price_multiplier": {
+      "purpose": "造船廠掛出 PortBuyOrder(SHIPBUILDING) 之保底收購價佔貨物 base_price 倍率",
+      "unit": "無因次倍率（> 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_market_premium_multiplier": {
+      "purpose": "造船廠掛出 PortBuyOrder(SHIPBUILDING) 隨行動態市價之溢價倍率上限係數（受天花板價封頂）",
+      "unit": "無因次倍率（>= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_priority_rank": {
+      "purpose": "造船廠 PortBuyOrder 之靜態優先順位等級（0=住宅 > 1=工坊 > 2=造船，確保民生與城建優先）",
+      "unit": "優先序整數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1"
+    },
+    "shipbuilding.max_concurrent_orders_per_trader": {
+      "purpose": "單一散商商會同時允許未結案領取（PENDING 至 READY_FOR_PICKUP）之造船訂單數上限",
+      "unit": "訂單數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8"
+    },
+    "shipbuilding.max_concurrent_orders_per_fleet": {
+      "purpose": "單一支散商船隊同時允許未結案領取（含待領船）之造船訂單數上限（並併計 8 艘船隊上限）",
+      "unit": "訂單數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8"
+    },
+    "shipbuilding.order_seek_redirect_days": {
+      "purpose": "散商船隊通過擴編檢視卻逾此天數仍未自然靠泊合資格有空位造船港時，允許於空艙停港時主動導航前往最近合資格港下單之門檻天數",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8"
+    },
+    "shipbuilding.pickup_overdue_redirect_days": {
+      "purpose": "造船單進入 READY_FOR_PICKUP 逾此天數仍未被母隊順路領走時，無論母隊屬班輪或機動船皆於停港無臨期貨時強制導航領船以防孤兒鎖死之門檻天數",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "shipbuilding.long_gather_warning_days": {
+      "purpose": "造船報表第八組 A 統計長期等料未齊卡單警告天數門檻（不自動退單，僅供稽核觀測）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §10"
+    },
+    "shipbuilding.default_shallow_shipyard_tier": {
+      "purpose": "當 world_map.json 未顯式填寫 shipyard_tier 時，淺水港預設配賦之造船廠等級",
+      "unit": "船廠等級識別字（small / medium / large）",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8"
+    },
+    "shipbuilding.default_deep_shipyard_tier": {
+      "purpose": "當 world_map.json 未顯式填寫 shipyard_tier 時，深水港預設配賦之造船廠等級",
+      "unit": "船廠等級識別字（small / medium / large）",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8"
+    },
+    "shipbuilding.shipyard_tiers": {
+      "purpose": "三級造船廠錨點（small / medium / large）各自對應的同時活躍訂單上限 max_active_orders（含待開工）與施工船台數 slipways（僅計 BUILDING）",
+      "unit": "等級對照表（整數槽位與船台數）",
+      "status": "規格已定",
+      "source": "docs/design/economy_v14.md §7.8, §11.J"
     }
   }
 }

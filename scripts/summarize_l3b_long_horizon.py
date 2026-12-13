@@ -58,6 +58,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "day_world_crew_wages": "每日結算：全圖船員日薪過帳",
     "day_world_fleet_expansion": "每日結算：散商動態擴編定期檢視",
     "day_trader_advisor_plan": "每日結算：L2 商會戰略顧問交錯週檢",
+    "day_shipbuilding_progression": "每日結算：L4C 船塢造船補料／施工推進與交船",
     "day_world_conservation": "每日結算：全圖金錢＋全球貨物守恆檢查",
     "harness_setup": "體檢腳本：讀檔與世界初始化",
     "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
@@ -182,6 +183,24 @@ def summarize_long_horizon_reports(
                 criterion_1_red_lines = False
                 anomaly_flags.append(
                     f"[AI誤購非商船] Seed {seed} 第 {day_val} 天檢出 {non_trade_buy} 次非商船購買"
+                )
+            sb_goods_diff = int(rl.get("shipbuilding_goods_conservation_max_diff_raw", 0))
+            if sb_goods_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[造船貨物守恆異常] Seed {seed} 第 {day_val} 天造船消耗貨物守恆誤差 {sb_goods_diff} raw"
+                )
+            sb_cash_diff = int(rl.get("shipbuilding_cash_reconcile_diff_raw", 0))
+            if sb_cash_diff != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[造船對帳異常] Seed {seed} 第 {day_val} 天造船雙向船塢／退單對帳誤差 {sb_cash_diff} raw"
+                )
+            sb_illegal = int(rl.get("illegal_shipbuilding_violation_count", 0))
+            if sb_illegal != 0:
+                criterion_1_red_lines = False
+                anomaly_flags.append(
+                    f"[違規造船／交船] Seed {seed} 第 {day_val} 天發生 {sb_illegal} 次違規跨港交船或淺港造深船"
                 )
 
     final_day = common_days[-1]
