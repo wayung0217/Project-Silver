@@ -1384,6 +1384,14 @@ def test_l4c_shipbuilding_rules_tiers_build_days_and_validation() -> None:
     meta = rules_json["parameter_metadata"]
     assert "shipbuilding.shipyard_tiers" in meta or "shipbuilding" in meta
     assert "shipbuilding.pickup_overdue_redirect_days" in meta
+    assert "shipbuilding.buy_order_escalation_grace_days" in meta
+    assert "shipbuilding.buy_order_escalation_step_days" in meta
+    assert "shipbuilding.buy_order_escalation_step_increment" in meta
+    assert "shipbuilding.buy_order_max_price_multiplier" in meta
+    assert sb.buy_order_escalation_grace_days >= 0
+    assert sb.buy_order_escalation_step_days >= 1
+    assert sb.buy_order_escalation_step_increment >= 0
+    assert sb.buy_order_max_price_multiplier >= sb.buy_order_price_multiplier
 
     # 非法 build_days 檢核（可建造船 build_days <= 0 / 不可建造船 build_days != 0）
     buildable_idx = next(i for i, st in enumerate(bundle.ship_types) if st.buildable)
@@ -1422,7 +1430,7 @@ def test_l4c_shipbuilding_rules_tiers_build_days_and_validation() -> None:
     )
     assert any("總和為 1" in e for e in errs_bad_share)
 
-    # 非法 slipways / max_active_orders 結構檢查
+    # 非法 slipways / max_active_orders 與急單階梯追價參數結構檢查
     from silver_sim.shipbuilding import ShipyardTierSpec
 
     bad_sb = dataclasses.replace(
@@ -1438,4 +1446,21 @@ def test_l4c_shipbuilding_rules_tiers_build_days_and_validation() -> None:
     assert any("max_active_orders" in e for e in errs_bad_tier)
     with pytest.raises(ValueError):
         ShipyardTierSpec(tier=ShipyardTier.SMALL, max_active_orders=1, slipways=2)
+
+    bad_sb_esc = dataclasses.replace(
+        sb,
+        buy_order_escalation_grace_days=-1,
+        buy_order_escalation_step_days=0,
+        buy_order_escalation_step_increment=Fraction(-1, 10),
+        buy_order_max_price_multiplier=sb.buy_order_price_multiplier - Fraction(1, 10),
+    )
+    errs_bad_esc = validate_world_data(
+        dataclasses.replace(
+            bundle, rules=dataclasses.replace(bundle.rules, shipbuilding=bad_sb_esc)
+        )
+    )
+    assert any("buy_order_escalation_grace_days" in e for e in errs_bad_esc)
+    assert any("buy_order_escalation_step_days" in e for e in errs_bad_esc)
+    assert any("buy_order_escalation_step_increment" in e for e in errs_bad_esc)
+    assert any("buy_order_max_price_multiplier" in e for e in errs_bad_esc)
 

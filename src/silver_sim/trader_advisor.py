@@ -1274,7 +1274,16 @@ def assign_guild_mandates(
                         liners,
                         key=lambda f: (
                             1 if f.has_deep_draft_ship else 0,
-                            -f.cargo_capacity,
+                            (
+                                f.deep_draft_cargo_capacity
+                                if f.has_deep_draft_ship
+                                else Fraction(0)
+                            ),
+                            (
+                                f.cargo_capacity
+                                if f.has_deep_draft_ship
+                                else -f.cargo_capacity
+                            ),
                             -f.speed_cells_per_tick,
                             f.fleet_id,
                         ),
@@ -1317,8 +1326,31 @@ def assign_guild_mandates(
             liner_fleets.sort(
                 key=lambda f: (
                     0 if roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP else 1,
-                    1 if f.has_deep_draft_ship else 0,
-                    -f.cargo_capacity,
+                    (
+                        (1 if f.has_deep_draft_ship else 0)
+                        if roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP
+                        else (0 if f.has_deep_draft_ship else 1)
+                    ),
+                    (
+                        f.deep_draft_cargo_capacity
+                        if (
+                            roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP
+                            and f.has_deep_draft_ship
+                        )
+                        else (
+                            -f.deep_draft_cargo_capacity
+                            if roles_by_fleet[f.fleet_id] is not MandateRole.STAPLE_FEEDER_LOOP
+                            else Fraction(0)
+                        )
+                    ),
+                    (
+                        f.cargo_capacity
+                        if (
+                            roles_by_fleet[f.fleet_id] is MandateRole.STAPLE_FEEDER_LOOP
+                            and f.has_deep_draft_ship
+                        )
+                        else -f.cargo_capacity
+                    ),
                     f.fleet_id,
                 )
             )
@@ -1327,6 +1359,7 @@ def assign_guild_mandates(
                 key=lambda f: (
                     0 if roles_by_fleet[f.fleet_id] is MandateRole.TRUNK_TRADE_LOOP else 1,
                     0 if f.has_deep_draft_ship else 1,
+                    -f.deep_draft_cargo_capacity,
                     -f.cargo_capacity,
                     f.fleet_id,
                 )
@@ -1619,5 +1652,183 @@ def assign_guild_mandates(
             reason_tag=chosen_reason,
             home_rescue_goods=chosen_home_rescue_goods,
         )
+
+    # 在 prefer_shallow_draft_for_feeder 開啟時，執行確定性成對班輪環線交換檢查：
+    # 確保深吃水倉容較大之主力班輪優先獲得淺水港數較少之環線，最小化 deep_cap × shallow_port_count 駁船曝險，
+    # 同時嚴格保留既有母港穩糧自救（home_rescue_goods）、錨點約束與雙邊正期望評分。
+    if config.prefer_shallow_draft_for_feeder and shallow_port_ids:
+        fleet_by_id = {fl.fleet_id: fl for fl in liner_fleets}
+        assigned_liner_ids = sorted(
+            fid
+            for fid, m in result.items()
+            if m.role is not MandateRole.OPPORTUNIST_ROAMER and m.loop_ports
+        )
+        if len(assigned_liner_ids) >= 2:
+            max_swap_iters = len(assigned_liner_ids) * (len(assigned_liner_ids) - 1)
+            for _ in range(max_swap_iters):
+                swapped = False
+                for idx_a in range(len(assigned_liner_ids)):
+                    fid_a = assigned_liner_ids[idx_a]
+                    m_a = result[fid_a]
+                    if m_a.home_rescue_goods:
+                        continue
+                    fl_a = fleet_by_id[fid_a]
+                    d_a = (
+                        fl_a.deep_draft_cargo_capacity
+                        if fl_a.has_deep_draft_ship
+                        else Fraction(0)
+                    )
+                    s_a = sum(1 for p in m_a.loop_ports if p in shallow_port_ids)
+                    is_hb_a = fl_a.bound_to_home_port and home_port_id is not None
+                    anchor_a = (
+                        home_port_id
+                        if is_hb_a and home_port_id is not None
+                        else fl_a.current_or_dest_port_id
+                    )
+
+                    for idx_b in range(idx_a + 1, len(assigned_liner_ids)):
+                        fid_b = assigned_liner_ids[idx_b]
+                        m_b = result[fid_b]
+                        if m_b.home_rescue_goods:
+                            continue
+                        fl_b = fleet_by_id[fid_b]
+                        d_b = (
+                            fl_b.deep_draft_cargo_capacity
+                            if fl_b.has_deep_draft_ship
+                            else Fraction(0)
+                        )
+                        s_b = sum(1 for p in m_b.loop_ports if p in shallow_port_ids)
+                        if (d_a - d_b) * (s_a - s_b) <= 0:
+                            continue
+
+                        is_hb_b = fl_b.bound_to_home_port and home_port_id is not None
+                        anchor_b = (
+                            home_port_id
+                            if is_hb_b and home_port_id is not None
+                            else fl_b.current_or_dest_port_id
+                        )
+                        if (
+                            anchor_a not in m_b.loop_ports
+                            or anchor_b not in m_a.loop_ports
+                        ):
+                            continue
+
+                        sc_ab, goods_ab, is_feeder_ab, reason_ab = score_candidate_loop(
+                            loop_ports=m_b.loop_ports,
+                            fleet=fl_a,
+                            archetype=archetype,
+                            known_intels=known_intels,
+                            profiles=profiles,
+                            distance_cells_by_pair=distance_cells_by_pair,
+                            current_tick=current_tick,
+                            config=config,
+                            trade_memory=trade_memory,
+                            shallow_port_ids=shallow_port_ids,
+                            lighterage_extra_stay_ticks=lighterage_extra_stay_ticks,
+                            lighterage_fee_per_deep_cap=lighterage_fee_per_deep_cap,
+                            _leg_cache=leg_cache,
+                            _leg_candidates_cache=leg_candidates_cache,
+                            _band_bounds_cache=band_bounds_cache,
+                            _local_prod_goods_by_city=local_prod_goods_by_city,
+                            _per_good_spaces_f=per_good_spaces_f,
+                            _voyage_ticks_cache=voyage_ticks_cache,
+                        )
+                        if sc_ab <= 0:
+                            continue
+                        sc_ba, goods_ba, is_feeder_ba, reason_ba = score_candidate_loop(
+                            loop_ports=m_a.loop_ports,
+                            fleet=fl_b,
+                            archetype=archetype,
+                            known_intels=known_intels,
+                            profiles=profiles,
+                            distance_cells_by_pair=distance_cells_by_pair,
+                            current_tick=current_tick,
+                            config=config,
+                            trade_memory=trade_memory,
+                            shallow_port_ids=shallow_port_ids,
+                            lighterage_extra_stay_ticks=lighterage_extra_stay_ticks,
+                            lighterage_fee_per_deep_cap=lighterage_fee_per_deep_cap,
+                            _leg_cache=leg_cache,
+                            _leg_candidates_cache=leg_candidates_cache,
+                            _band_bounds_cache=band_bounds_cache,
+                            _local_prod_goods_by_city=local_prod_goods_by_city,
+                            _per_good_spaces_f=per_good_spaces_f,
+                            _voyage_ticks_cache=voyage_ticks_cache,
+                        )
+                        if sc_ba <= 0:
+                            continue
+
+                        _, eff_sc_ab, eff_reason_ab, rescue_ab = (
+                            _evaluate_feeder_loop_priority(
+                                role=m_a.role,
+                                archetype=archetype,
+                                is_home_bound=is_hb_a,
+                                anchor=anchor_a,
+                                loop_ports=m_b.loop_ports,
+                                base_score=sc_ab,
+                                is_external_feeder=is_feeder_ab,
+                                base_reason=reason_ab,
+                                deficient_home_staples={},
+                                most_urgent_home_staple=None,
+                                known_intels=known_intels,
+                                profiles=profiles,
+                                packed_return_goods=frozenset(),
+                                config=config,
+                                band_bounds_cache=band_bounds_cache,
+                            )
+                        )
+                        _, eff_sc_ba, eff_reason_ba, rescue_ba = (
+                            _evaluate_feeder_loop_priority(
+                                role=m_b.role,
+                                archetype=archetype,
+                                is_home_bound=is_hb_b,
+                                anchor=anchor_b,
+                                loop_ports=m_a.loop_ports,
+                                base_score=sc_ba,
+                                is_external_feeder=is_feeder_ba,
+                                base_reason=reason_ba,
+                                deficient_home_staples={},
+                                most_urgent_home_staple=None,
+                                known_intels=known_intels,
+                                profiles=profiles,
+                                packed_return_goods=frozenset(),
+                                config=config,
+                                band_bounds_cache=band_bounds_cache,
+                            )
+                        )
+                        if (
+                            eff_sc_ab <= 0
+                            or eff_sc_ba <= 0
+                            or rescue_ab
+                            or rescue_ba
+                        ):
+                            continue
+
+                        result[fid_a] = FleetMandate(
+                            fleet_id=fid_a,
+                            role=m_a.role,
+                            loop_ports=m_b.loop_ports,
+                            focus_goods=goods_ab,
+                            issued_tick=current_tick,
+                            expected_daily_score=eff_sc_ab,
+                            reason_tag=eff_reason_ab,
+                            home_rescue_goods=m_a.home_rescue_goods,
+                        )
+                        result[fid_b] = FleetMandate(
+                            fleet_id=fid_b,
+                            role=m_b.role,
+                            loop_ports=m_a.loop_ports,
+                            focus_goods=goods_ba,
+                            issued_tick=current_tick,
+                            expected_daily_score=eff_sc_ba,
+                            reason_tag=eff_reason_ba,
+                            home_rescue_goods=m_b.home_rescue_goods,
+                        )
+                        swapped = True
+                        break
+                    if swapped:
+                        break
+                if not swapped:
+                    break
 
     return result

@@ -643,6 +643,10 @@ class ShipbuildingRulesData:
     city_safety_reserve_days: Fraction
     buy_order_price_multiplier: Fraction
     buy_order_market_premium_multiplier: Fraction
+    buy_order_escalation_grace_days: int
+    buy_order_escalation_step_days: int
+    buy_order_escalation_step_increment: Fraction
+    buy_order_max_price_multiplier: Fraction
     buy_order_priority_rank: int
     max_concurrent_orders_per_trader: int
     max_concurrent_orders_per_fleet: int
@@ -668,6 +672,12 @@ class ShipbuildingRulesData:
             buy_order_market_premium_multiplier=(
                 self.buy_order_market_premium_multiplier
             ),
+            buy_order_escalation_grace_days=self.buy_order_escalation_grace_days,
+            buy_order_escalation_step_days=self.buy_order_escalation_step_days,
+            buy_order_escalation_step_increment=(
+                self.buy_order_escalation_step_increment
+            ),
+            buy_order_max_price_multiplier=self.buy_order_max_price_multiplier,
             buy_order_priority_rank=self.buy_order_priority_rank,
             max_concurrent_orders_per_trader=self.max_concurrent_orders_per_trader,
             max_concurrent_orders_per_fleet=self.max_concurrent_orders_per_fleet,
@@ -2138,6 +2148,22 @@ def _parse_shipbuilding_rules(raw_sb: Any) -> ShipbuildingRulesData | None:
         buy_order_market_premium_multiplier=parse_exact_fraction(
             raw_sb.get("buy_order_market_premium_multiplier"),
             field_name=f"{ctx}.buy_order_market_premium_multiplier",
+        ),
+        buy_order_escalation_grace_days=parse_strict_int(
+            raw_sb.get("buy_order_escalation_grace_days"),
+            field_name=f"{ctx}.buy_order_escalation_grace_days",
+        ),
+        buy_order_escalation_step_days=parse_strict_int(
+            raw_sb.get("buy_order_escalation_step_days"),
+            field_name=f"{ctx}.buy_order_escalation_step_days",
+        ),
+        buy_order_escalation_step_increment=parse_exact_fraction(
+            raw_sb.get("buy_order_escalation_step_increment"),
+            field_name=f"{ctx}.buy_order_escalation_step_increment",
+        ),
+        buy_order_max_price_multiplier=parse_exact_fraction(
+            raw_sb.get("buy_order_max_price_multiplier"),
+            field_name=f"{ctx}.buy_order_max_price_multiplier",
         ),
         buy_order_priority_rank=parse_strict_int(
             raw_sb.get("buy_order_priority_rank"),
@@ -4280,6 +4306,16 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             add("shipbuilding.buy_order_price_multiplier 須 > 0")
         if sb_rules.buy_order_market_premium_multiplier < 1:
             add("shipbuilding.buy_order_market_premium_multiplier 須 >= 1")
+        if sb_rules.buy_order_escalation_grace_days < 0:
+            add("shipbuilding.buy_order_escalation_grace_days 須 >= 0")
+        if sb_rules.buy_order_escalation_step_days < 1:
+            add("shipbuilding.buy_order_escalation_step_days 須 >= 1")
+        if sb_rules.buy_order_escalation_step_increment < 0:
+            add("shipbuilding.buy_order_escalation_step_increment 須 >= 0")
+        if sb_rules.buy_order_max_price_multiplier < sb_rules.buy_order_price_multiplier:
+            add(
+                "shipbuilding.buy_order_max_price_multiplier 須 >= buy_order_price_multiplier"
+            )
         if sb_rules.buy_order_priority_rank < 0:
             add("shipbuilding.buy_order_priority_rank 須 >= 0")
         if sb_rules.max_concurrent_orders_per_trader < 1:

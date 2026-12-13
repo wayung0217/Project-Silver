@@ -21,6 +21,7 @@ import pytest
 
 from scripts.acceptance_scorecard import extract_scorecard, format_scorecard_markdown
 from scripts.run_l3a_baseline import run_l3a_baseline
+from silver_sim.buy_orders import BuyOrderPurpose, effective_buy_order_unit_price
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     Fleet,
@@ -28,6 +29,7 @@ from silver_sim.fleet import (
     Ship,
     ShipRole,
     ShipTypeSpec,
+    fleet_sell_to_market,
 )
 from silver_sim.harbor_lighterage import HarborDepth
 from silver_sim.ledger import (
@@ -38,6 +40,7 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
+from silver_sim.pricing import FiveBandPriceModel
 from silver_sim.shipbuilding import (
     ShipbuildingManager,
     ShipbuildingOrder,
@@ -50,6 +53,8 @@ from silver_sim.trader_advisor import (
     MandateRole,
     MerchantArchetype,
     assign_guild_mandates,
+    extract_port_supply_demand_profiles,
+    score_candidate_loop,
 )
 from silver_sim.trader_ai import CityMarketIntel, capture_live_city_intel
 from silver_sim.world import MultiCityWorld
@@ -84,9 +89,15 @@ SMOKE_DAYS_THREE = 3
 SYNTHETIC_SPEED_FAST = Fraction(2, 1)
 SYNTHETIC_SPEED_MED = Fraction(1, 1)
 SYNTHETIC_SPEED_SLOW = Fraction(4, 5)
+SYNTHETIC_CAP_ROAMER = Fraction(100, 1)
 SYNTHETIC_CAP_SMALL = Fraction(120, 1)
 SYNTHETIC_CAP_MED = Fraction(200, 1)
 SYNTHETIC_CAP_LARGE = Fraction(240, 1)
+SYNTHETIC_CAP_TRUNK_MED = Fraction(300, 1)
+SYNTHETIC_CAP_TRUNK_LARGE = Fraction(500, 1)
+MIN_ESCALATION_STEP_WEEKS_BUFFER = 2
+SYNTHETIC_DIST_NEAR = Fraction(5, 1)
+SYNTHETIC_DETOUR_FACTOR = Fraction(4, 1)
 
 
 def _load_real_bundle() -> WorldDataBundle:
@@ -1644,3 +1655,431 @@ def test_l4c_9_scorecard_group8_and_legacy_na_compatibility() -> None:
     legacy_md = format_scorecard_markdown(legacy_sc)
     assert "N/A" in legacy_md
     assert "第八組 A" not in legacy_md
+
+    pre_esc_dict = copy.deepcopy(rep_dict)
+    for sub_key in ("diagnostic_subrun", "funded_subrun"):
+        sb_sub = pre_esc_dict[sub_key].get("shipbuilding_telemetry")
+        if isinstance(sb_sub, dict) and isinstance(sb_sub.get("summary"), dict):
+            sb_sub["summary"].pop("escalated_orders_count", None)
+            sb_sub["summary"].pop("max_escalation_multiplier_reached", None)
+    pre_esc_sc = extract_scorecard(baseline_json=pre_esc_dict)
+    pre_esc_md = format_scorecard_markdown(pre_esc_sc)
+    assert "最高 `N/A`" in pre_esc_md
+
+
+def test_l4c_10_buy_order_waiting_escalation_and_anti_arbitrage_clamp() -> None:
+    """驗證 10：零參考分母港造船急單按籌料天數階梯追價至 2.00x、保留防同城套利夾制、不觸及城建單且維持船塢正毛利。"""
+    bundle = _load_real_bundle()
+    built = build_world_from_data(bundle, seed_override=TEST_SEED)
+    world = built.world
+    world.set_trader_ai_handler(None)
+    sbm = world.shipbuilding_manager
+    ae = built.accounting_engine
+    assert sbm is not None and ae is not None
+
+    cfg = sbm.config
+    q_scale = world.config.qty_scale
+    m_scale = world.config.money_scale
+    recipes_by_id = {r.recipe_id: r for r in bundle.recipes}
+    produced_by_port = {
+        c.city_id: {recipes_by_id[ws.recipe_id].output_good_id for ws in c.workshops}
+        for c in bundle.world_map.cities
+    }
+
+    # 全船型在滿額觸頂倍率下仍維持 P - (實體原料上限 + 未啟用軍械) > 0 船塢毛利空間
+    for st_data in sorted(bundle.ship_types, key=lambda s: s.ship_type_id):
+        if not st_data.buildable:
+            continue
+        worst_mat_frac = Fraction(0, 1)
+        ordnance_frac = Fraction(0, 1)
+        for gid, qty_val in st_data.build_materials.items():
+            qty_frac = Fraction(qty_val)
+            base_px = next(g.base_price for g in bundle.goods if g.good_id == gid)
+            if any(g.good_id == gid and g.active_in_simulation for g in bundle.goods):
+                worst_mat_frac += qty_frac * base_px * cfg.buy_order_max_price_multiplier
+            else:
+                ordnance_frac += qty_frac * base_px * cfg.unactivated_material_cost_multiplier
+        min_prepaid = min(
+            world.quote_shipbuilding_order(pid, st_data.ship_type_id).prepaid_price
+            for pid in sorted(world.list_city_ids())
+            if world.quote_shipbuilding_order(pid, st_data.ship_type_id).eligible
+        )
+        assert min_prepaid.to_fraction() > worst_mat_frac + ordnance_frac
+
+    # 動態尋找「本港零消耗且無本地產出」之造船實體建材與合資格港口
+    chosen: tuple[str, ShipTypeSpec, str] | None = None
+    for pid in sorted(world.list_city_ids()):
+        city_obj = world.get_city(pid)
+        for sp in sorted(built.ship_types.values(), key=lambda s: s.ship_type_id):
+            if not (sp.buildable and sp.is_ai_trade_ship):
+                continue
+            q_check = world.quote_shipbuilding_order(pid, sp.ship_type_id)
+            if not q_check.eligible or not q_check.physical_materials:
+                continue
+            for gid, _ in q_check.physical_materials:
+                if (
+                    city_obj.market.daily_consumption.consumption_of(gid) == 0
+                    and gid not in produced_by_port[pid]
+                ):
+                    chosen = (pid, sp, gid)
+                    break
+            if chosen is not None:
+                break
+        if chosen is not None:
+            break
+    assert chosen is not None
+    port_id, ship_spec, target_gid = chosen
+    city = world.get_city(port_id)
+    fac = sbm.facility_of(port_id)
+
+    player = AccountId(AccountType.PLAYER, "esc_buyer")
+    ext_owner = AccountId(AccountType.PLAYER, "esc_supplier")
+    whole_cash = Money.from_whole(PLAYER_CASH_WHOLE, m_scale)
+    world.ledger.register_account(player, whole_cash)
+    world.ledger.register_account(ext_owner, whole_cash)
+
+    giant_cargo = max(built.ship_types.values(), key=lambda s: s.cargo_capacity)
+    drain_fl = world.fleet_registry.create_fleet(
+        "esc_drain_fl",
+        owner_account=player,
+        port_id=port_id,
+        ships=tuple(Ship(f"esc_d_{i}", giant_cargo) for i in range(6)),
+        sea_chart=world.sea_chart,
+        arrived_tick=0,
+    )
+    ext_fl = world.fleet_registry.create_fleet(
+        "esc_ext_fl",
+        owner_account=ext_owner,
+        port_id=port_id,
+        ships=tuple(Ship(f"esc_e_{i}", giant_cargo) for i in range(6)),
+        sea_chart=world.sea_chart,
+        arrived_tick=0,
+    )
+    ae.capture_initial_baselines(world)
+
+    quote = world.quote_shipbuilding_order(port_id, ship_spec.ship_type_id)
+    _prestock_fleet_for_ship_orders(
+        world,
+        fleet=ext_fl,
+        return_port_id=port_id,
+        requirements=_sum_physical_materials(
+            bundle,
+            ship_type_id=ship_spec.ship_type_id,
+            count=2,
+            qty_scale=q_scale,
+            extra={target_gid: Quantity.from_whole(1, q_scale)},
+        ),
+    )
+    for gid, _ in quote.physical_materials:
+        _drain_city_good_surplus_to_player(
+            world,
+            port_id=port_id,
+            good_id=gid,
+            fleet_id=drain_fl.fleet_id,
+            leave_above_safety_whole=0,
+        )
+    assert city.city_warehouse.quantity_of(target_gid).raw == 0
+
+    base_px = next(g.base_price for g in bundle.goods if g.good_id == target_gid)
+    initial_max_px = base_px * cfg.buy_order_price_multiplier
+    const_bo = city.buy_order_book.create_order(
+        owner_account=city.municipal_treasury_account,
+        purpose=BuyOrderPurpose.CONSTRUCTION,
+        target_id="l4c_test_const_guard",
+        good_id=target_gid,
+        quantity=Quantity.from_whole(1, q_scale),
+        max_unit_price=initial_max_px,
+        priority_rank=0,
+        created_day=world.current_day,
+        destination_warehouse_id=None,
+        market_premium_multiplier=cfg.buy_order_market_premium_multiplier,
+    )
+
+    ord_esc = world.player_order_ship(
+        player_account=player,
+        port_id=port_id,
+        ship_type_id=ship_spec.ship_type_id,
+    )
+    _advance_days(world, 1)
+    assert _order_status(sbm, ord_esc.order_id) is ShipbuildingStatus.GATHERING_MATERIALS
+    bo_id = ord_esc.buy_order_ids_by_good[target_gid]
+
+    # 1) 寬限期內（gather_days == 0..grace_days）不調價
+    if cfg.buy_order_escalation_grace_days > 0:
+        _advance_days(world, cfg.buy_order_escalation_grace_days)
+    assert city.buy_order_book.get_order(bo_id).max_unit_price == initial_max_px
+    assert sbm.telemetry.escalated_orders_count == 0
+    assert sbm.telemetry.max_escalation_multiplier_reached is None
+    assert city.buy_order_book.get_order(const_bo.order_id).max_unit_price == initial_max_px
+
+    # 2) 逾寬限期第 1 天（gather_days == grace_days + 1）升至第 1 階，城建急單完全不動
+    _advance_days(world, 1)
+    step1_mult = min(
+        cfg.buy_order_max_price_multiplier,
+        cfg.buy_order_price_multiplier + cfg.buy_order_escalation_step_increment,
+    )
+    expected_px_1 = Money.from_fraction(
+        base_px * step1_mult, m_scale, rounding=MoneyRounding.CITY_RECEIVES
+    ).to_fraction()
+    if isinstance(city.market.price_model, FiveBandPriceModel):
+        expected_px_1 = min(
+            expected_px_1, city.market.price_model.profile_of(target_gid).price_ceiling
+        )
+    bo_step1 = city.buy_order_book.get_order(bo_id)
+    assert bo_step1.max_unit_price == expected_px_1
+    assert sbm.telemetry.escalated_orders_count == 1
+    assert sbm.telemetry.max_escalation_multiplier_reached == step1_mult
+    assert city.buy_order_book.get_order(const_bo.order_id).max_unit_price == initial_max_px
+
+    # 3) 即使已追價，仍 100% 保留防同城套利硬護欄（stock > 0 與當日最低買價夾制）
+    one_unit = Quantity.from_whole(1, q_scale)
+    fleet_sell_to_market(
+        fleet=ext_fl,
+        market=city.market,
+        round_index=world.current_day,
+        good_id=target_gid,
+        quantity=one_unit,
+    )
+    assert city.market.max_buyable_quantity(target_gid).raw > 0
+    spot_px = city.market.current_price(target_gid)
+    assert spot_px < bo_step1.max_unit_price
+    assert effective_buy_order_unit_price(bo_step1, city.market) == spot_px
+    assert (
+        city.buy_order_book.quote_delivery(bo_id, one_unit, city.market).effective_unit_price
+        == spot_px
+    )
+    # 當日買清庫存後仍受 min_buy_price_today 夾制；跨日重開盤後即恢復完整階梯追價
+    world.player_buy_for_fleet(fleet_id=drain_fl.fleet_id, good_id=target_gid, quantity=one_unit)
+    assert city.market.max_buyable_quantity(target_gid).raw == 0
+    assert effective_buy_order_unit_price(bo_step1, city.market) <= spot_px
+    _advance_days(world, 1)
+    bo_next_day = city.buy_order_book.get_order(bo_id)
+    assert effective_buy_order_unit_price(bo_next_day, city.market) == bo_next_day.max_unit_price
+
+    # 4) 續等至觸頂封盤，驗證不超過 buy_order_max_price_multiplier (2.00x) 與貨物天花板價
+    total_extra_days = (
+        cfg.buy_order_escalation_step_days
+        * (
+            int(
+                (cfg.buy_order_max_price_multiplier - cfg.buy_order_price_multiplier)
+                / cfg.buy_order_escalation_step_increment
+            )
+            + MIN_ESCALATION_STEP_WEEKS_BUFFER
+        )
+    )
+    _advance_days(world, total_extra_days)
+    capped_px = Money.from_fraction(
+        base_px * cfg.buy_order_max_price_multiplier,
+        m_scale,
+        rounding=MoneyRounding.CITY_RECEIVES,
+    ).to_fraction()
+    if isinstance(city.market.price_model, FiveBandPriceModel):
+        capped_px = min(
+            capped_px, city.market.price_model.profile_of(target_gid).price_ceiling
+        )
+    bo_capped = city.buy_order_book.get_order(bo_id)
+    assert bo_capped.max_unit_price == capped_px
+    assert sbm.telemetry.escalated_orders_count == 1
+    assert sbm.telemetry.max_escalation_multiplier_reached == cfg.buy_order_max_price_multiplier
+    assert city.buy_order_book.get_order(const_bo.order_id).max_unit_price == initial_max_px
+
+    # 5) 撤去測試用城建單後交付全部急單料並完工，確認雙重 0 誤差與船塢維持正毛利
+    city.buy_order_book.cancel_order(const_bo.order_id)
+    _deliver_all_order_buy_orders(world, city=city, fleet=ext_fl, order=ord_esc)
+    _advance_days(world, ord_esc.total_build_days + 1)
+    assert _order_status(sbm, ord_esc.order_id) is ShipbuildingStatus.READY_FOR_PICKUP
+    assert (
+        ord_esc.prepaid_price_raw
+        > ord_esc.spent_material_cost_raw + ord_esc.ordnance_outsourcing_cost_raw
+    )
+    assert world.ledger.verify_conservation().imbalance.raw == 0
+    assert ae.verify_cash_reconciliation(world).max_abs_diff_raw == 0
+    assert fac.owner_account.account_type is AccountType.DOCKYARD
+
+
+def test_l4c_11_dual_deep_ship_dispatch_and_loop_pairing() -> None:
+    """驗證 11：雙深船＋1 淺快船商號（500+300+100 與 300+200+100）嚴守純屬性三段派班與最少淺港環線交換。"""
+    bundle = _load_real_bundle()
+    built = build_world_from_data(bundle, seed_override=TEST_SEED)
+    world = built.world
+    base_cfg = built.trader_advisor_config
+    assert base_cfg is not None
+
+    deep_ids = sorted(
+        c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.DEEP
+    )
+    shallow_ids = sorted(
+        c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.SHALLOW
+    )
+    sym_s1 = shallow_ids[0]
+
+    lt_rules = bundle.rules.harbor_lighterage
+    lt_stay = lt_rules.extra_stay_ticks if (lt_rules is not None and lt_rules.enabled) else 0
+    lt_fee = (
+        lt_rules.fee_per_deep_cargo_capacity
+        if (lt_rules is not None and lt_rules.enabled)
+        else Fraction(0, 1)
+    )
+    cfg_on = dataclasses.replace(
+        base_cfg,
+        liner_fleet_ratio=Fraction(2, 3),
+        prefer_shallow_draft_for_feeder=True,
+    )
+
+    all_deep_intels: dict[str, CityMarketIntel] = {
+        pid: capture_live_city_intel(world, pid, current_tick=world.current_tick)
+        for pid in deep_ids
+    }
+    all_deep_dists: dict[tuple[str, str], Fraction] = {
+        (a, b): world.sea_chart.shortest_route(a, b).total_distance_cells
+        for a in deep_ids
+        for b in deep_ids
+        if a != b
+    }
+    all_deep_profiles = extract_port_supply_demand_profiles(
+        all_deep_intels, config=cfg_on
+    )
+    best_pair: tuple[int, str, str] | None = None
+    for a in deep_ids:
+        probe_large = FleetProfile(
+            fleet_id="probe_large",
+            home_port_id=a,
+            bound_to_home_port=True,
+            current_or_dest_port_id=a,
+            cargo_capacity=SYNTHETIC_CAP_TRUNK_LARGE,
+            speed_cells_per_tick=SYNTHETIC_SPEED_SLOW,
+            has_deep_draft_ship=True,
+            deep_draft_cargo_capacity=SYNTHETIC_CAP_TRUNK_LARGE,
+        )
+        for b in deep_ids:
+            if a == b:
+                continue
+            sc_probe, *_ = score_candidate_loop(
+                loop_ports=(a, b),
+                fleet=probe_large,
+                archetype=MerchantArchetype.TRUNK_MERCHANT,
+                known_intels=all_deep_intels,
+                profiles=all_deep_profiles,
+                distance_cells_by_pair=all_deep_dists,
+                current_tick=1,
+                config=cfg_on,
+                shallow_port_ids=frozenset({b}),
+                lighterage_extra_stay_ticks=lt_stay,
+                lighterage_fee_per_deep_cap=lt_fee,
+            )
+            if sc_probe > 0 and (best_pair is None or sc_probe > best_pair[0]):
+                best_pair = (sc_probe, a, b)
+    assert best_pair is not None
+    _, sym_d0, sym_d1 = best_pair
+    sym_ports = (sym_d0, sym_d1, sym_s1)
+
+    # 僅提高 sym_d0 貧民必需品庫存避免觸發母港糧荒自救，保留其餘特產貿易價差完整不失真
+    d0_intel = all_deep_intels[sym_d0]
+    rich_d0_stocks = dict(d0_intel.stocks_by_good)
+    for gid in base_cfg.staple_good_ids:
+        cur_q = rich_d0_stocks.get(gid, Quantity.zero(world.config.qty_scale))
+        cons_rate = d0_intel.daily_consumption.consumption_of(gid)
+        if d0_intel.true_daily_consumption is not None:
+            cons_rate = max(
+                cons_rate, d0_intel.true_daily_consumption.consumption_of(gid)
+            )
+        min_rich = Quantity.from_fraction_ceil(
+            cons_rate * (base_cfg.home_staple_recovery_stock_days + Fraction(1, 1)),
+            world.config.qty_scale,
+        )
+        if cur_q < min_rich:
+            rich_d0_stocks[gid] = min_rich
+    sym_intels: dict[str, CityMarketIntel] = {
+        sym_d0: dataclasses.replace(d0_intel, stocks_by_good=rich_d0_stocks),
+        sym_d1: all_deep_intels[sym_d1],
+        sym_s1: dataclasses.replace(all_deep_intels[sym_d1], city_id=sym_s1),
+    }
+    base_dist = all_deep_dists[(sym_d0, sym_d1)]
+    # 令 (sym_d0, sym_d1) 航距略短於 (sym_d0, sym_s1)，確保 REGIONAL_STAPLE 先挑時搶得 (sym_d0, sym_d1) 並驗證成對交換
+    sym_dists: dict[tuple[str, str], Fraction] = {}
+    for a in sym_ports:
+        for b in sym_ports:
+            if a == b:
+                continue
+            if {a, b} == {sym_d0, sym_d1}:
+                sym_dists[(a, b)] = base_dist
+            elif {a, b} == {sym_d0, sym_s1}:
+                sym_dists[(a, b)] = base_dist + SYNTHETIC_DIST_NEAR
+            else:
+                sym_dists[(a, b)] = base_dist * SYNTHETIC_DETOUR_FACTOR
+
+    shallow_set = frozenset({sym_s1})
+
+    def _run_case(
+        *,
+        large_cap: Fraction,
+        med_cap: Fraction,
+        arch: MerchantArchetype,
+    ) -> None:
+        fl_roamer = FleetProfile(
+            fleet_id="fl_shallow_fast",
+            home_port_id=sym_d0,
+            bound_to_home_port=True,
+            current_or_dest_port_id=sym_d0,
+            cargo_capacity=SYNTHETIC_CAP_ROAMER,
+            speed_cells_per_tick=SYNTHETIC_SPEED_FAST,
+            has_deep_draft_ship=False,
+            deep_draft_cargo_capacity=Fraction(0, 1),
+        )
+        fl_smaller_deep = FleetProfile(
+            fleet_id="fl_deep_smaller",
+            home_port_id=sym_d0,
+            bound_to_home_port=True,
+            current_or_dest_port_id=sym_d0,
+            cargo_capacity=med_cap,
+            speed_cells_per_tick=SYNTHETIC_SPEED_MED,
+            has_deep_draft_ship=True,
+            deep_draft_cargo_capacity=med_cap,
+        )
+        fl_larger_deep = FleetProfile(
+            fleet_id="fl_deep_larger",
+            home_port_id=sym_d0,
+            bound_to_home_port=True,
+            current_or_dest_port_id=sym_d0,
+            cargo_capacity=large_cap,
+            speed_cells_per_tick=SYNTHETIC_SPEED_SLOW,
+            has_deep_draft_ship=True,
+            deep_draft_cargo_capacity=large_cap,
+        )
+        mandates = assign_guild_mandates(
+            owner_key=f"dual_deep_{arch.value}_{int(large_cap)}_{int(med_cap)}",
+            archetype=arch,
+            home_port_id=sym_d0,
+            fleets=(fl_roamer, fl_smaller_deep, fl_larger_deep),
+            known_intels=sym_intels,
+            distance_cells_by_pair=sym_dists,
+            current_tick=1,
+            config=cfg_on,
+            shallow_port_ids=shallow_set,
+            lighterage_extra_stay_ticks=lt_stay,
+            lighterage_fee_per_deep_cap=lt_fee,
+        )
+        assert mandates["fl_shallow_fast"].role is MandateRole.OPPORTUNIST_ROAMER
+        assert mandates["fl_deep_smaller"].role is MandateRole.STAPLE_FEEDER_LOOP
+        assert mandates["fl_deep_larger"].role is MandateRole.TRUNK_TRADE_LOOP
+        shallow_cnt_large = sum(
+            1 for p in mandates["fl_deep_larger"].loop_ports if p in shallow_set
+        )
+        shallow_cnt_small = sum(
+            1 for p in mandates["fl_deep_smaller"].loop_ports if p in shallow_set
+        )
+        assert shallow_cnt_large == 0
+        assert shallow_cnt_small >= 1
+        assert shallow_cnt_large < shallow_cnt_small
+
+    for arch in (MerchantArchetype.TRUNK_MERCHANT, MerchantArchetype.REGIONAL_STAPLE):
+        _run_case(
+            large_cap=SYNTHETIC_CAP_TRUNK_LARGE,
+            med_cap=SYNTHETIC_CAP_TRUNK_MED,
+            arch=arch,
+        )
+        _run_case(
+            large_cap=SYNTHETIC_CAP_TRUNK_MED,
+            med_cap=SYNTHETIC_CAP_MED,
+            arch=arch,
+        )

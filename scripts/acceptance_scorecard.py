@@ -2849,6 +2849,10 @@ def format_scorecard_markdown(
         sb = scorecard.shipbuilding_telemetry
         sb_sum = _as_dict(sb.get("summary")) or {}
         sb_waits = _as_dict(sb.get("wait_stages")) or {}
+        max_esc_mult = _get_num(sb_sum, "max_escalation_multiplier_reached")
+        max_esc_label = (
+            f"{_fmt_num(max_esc_mult, 2)}x" if max_esc_mult is not None else "N/A"
+        )
         lines.extend(
             [
                 "---",
@@ -2866,6 +2870,7 @@ def format_scorecard_markdown(
                     f"船台稼動率 `{_fmt_num(_get_num(sb_sum, 'slipway_utilization_pct'), 1)}%`、"
                     f"逾 14 天導航領船 `{_fmt_num(_get_num(sb_sum, 'overdue_pickup_redirects'), 0)}` 次、"
                     f"尋港導航下單 `{_fmt_num(_get_num(sb_sum, 'seek_order_redirects'), 0)}` 次、"
+                    f"急單階梯追價觸發 `{_fmt_num(_get_num(sb_sum, 'escalated_orders_count'), 0)}` 單（最高 `{max_esc_label}`）、"
                     f"逾 `{_fmt_num(_get_num(sb_sum, 'long_gather_warning_days'), 0)}` 天未齊料卡單 `{_fmt_num(_get_num(sb_sum, 'stalled_over_90d_count'), 0)}` 單"
                 ),
                 "",

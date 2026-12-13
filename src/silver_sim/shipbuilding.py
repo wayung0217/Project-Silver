@@ -40,6 +40,7 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
+from silver_sim.pricing import FiveBandPriceModel
 
 if TYPE_CHECKING:
     from silver_sim.simulation import PreStep9CitySnapshot, SingleCitySimulation
@@ -163,6 +164,10 @@ class ShipbuildingConfig:
     city_safety_reserve_days: Fraction
     buy_order_price_multiplier: Fraction
     buy_order_market_premium_multiplier: Fraction
+    buy_order_escalation_grace_days: int
+    buy_order_escalation_step_days: int
+    buy_order_escalation_step_increment: Fraction
+    buy_order_max_price_multiplier: Fraction
     buy_order_priority_rank: int
     max_concurrent_orders_per_trader: int
     max_concurrent_orders_per_fleet: int
@@ -196,6 +201,14 @@ class ShipbuildingConfig:
                 "buy_order_market_premium_multiplier",
                 self.buy_order_market_premium_multiplier,
             ),
+            (
+                "buy_order_escalation_step_increment",
+                self.buy_order_escalation_step_increment,
+            ),
+            (
+                "buy_order_max_price_multiplier",
+                self.buy_order_max_price_multiplier,
+            ),
         ):
             _require_fraction(fval, fname)
 
@@ -207,12 +220,24 @@ class ShipbuildingConfig:
             raise ValueError("buy_order_price_multiplier must be > 0")
         if self.buy_order_market_premium_multiplier < 1:
             raise ValueError("buy_order_market_premium_multiplier must be >= 1")
+        if self.buy_order_escalation_step_increment < 0:
+            raise ValueError("buy_order_escalation_step_increment must be >= 0")
+        if self.buy_order_max_price_multiplier < self.buy_order_price_multiplier:
+            raise ValueError(
+                "buy_order_max_price_multiplier must be >= buy_order_price_multiplier"
+            )
 
         _require_non_bool_int(self.buy_order_priority_rank, "buy_order_priority_rank")
         if self.buy_order_priority_rank < 0:
             raise ValueError("buy_order_priority_rank must be >= 0")
+        _require_non_bool_int(
+            self.buy_order_escalation_grace_days, "buy_order_escalation_grace_days"
+        )
+        if self.buy_order_escalation_grace_days < 0:
+            raise ValueError("buy_order_escalation_grace_days must be >= 0")
 
         for iname, ival in (
+            ("buy_order_escalation_step_days", self.buy_order_escalation_step_days),
             ("max_concurrent_orders_per_trader", self.max_concurrent_orders_per_trader),
             ("max_concurrent_orders_per_fleet", self.max_concurrent_orders_per_fleet),
             ("order_seek_redirect_days", self.order_seek_redirect_days),
@@ -432,6 +457,7 @@ class ShipbuildingOrder:
     last_arrival_good_id: str | None = None
     unactivated_materials: tuple[tuple[str, Fraction], ...] = ()
     buy_order_ids_by_good: dict[str, str] = field(default_factory=dict)
+    has_escalated_buy_order: bool = False
     ready_for_slipway_seq: int | None = None
     claimed_ship_id: str | None = None
     claimed_fleet_id: str | None = None
@@ -495,6 +521,8 @@ class ShipbuildingTelemetry:
     overdue_pickup_redirects: int = 0
     seek_order_redirects: int = 0
     illegal_shipbuilding_violation_count: int = 0
+    escalated_orders_count: int = 0
+    max_escalation_multiplier_reached: Fraction | None = None
 
     total_prepaid_raw: int = 0
     total_refunded_raw: int = 0
@@ -1485,9 +1513,93 @@ class ShipbuildingManager:
                         post_missing_buy_orders=False,
                     ):
                         self._complete_material_gathering(order, current_day=day_index)
+                    else:
+                        self._escalate_gathering_buy_orders(
+                            order, city, day_index=day_index
+                        )
 
             # (c) 最後將已齊料等待中之訂單遞補進空餘船台（當日不倒數工期，自明日起算第 1 天）
             self._promote_waiting_slipways(port_id, world, current_day=day_index)
+
+    def _compute_buy_order_escalation_multiplier(
+        self, *, gather_days: int
+    ) -> Fraction:
+        """依造船單已啟動籌料天數計算當日急單目標基準價倍率（含寬限期、步進階梯與封頂上限）。"""
+        cfg = self._config
+        if gather_days <= cfg.buy_order_escalation_grace_days:
+            return cfg.buy_order_price_multiplier
+        steps = (
+            1
+            + (gather_days - cfg.buy_order_escalation_grace_days - 1)
+            // cfg.buy_order_escalation_step_days
+        )
+        target = (
+            cfg.buy_order_price_multiplier
+            + Fraction(steps, 1) * cfg.buy_order_escalation_step_increment
+        )
+        if target > cfg.buy_order_max_price_multiplier:
+            return cfg.buy_order_max_price_multiplier
+        return target
+
+    def _escalate_gathering_buy_orders(
+        self,
+        order: ShipbuildingOrder,
+        city: SingleCitySimulation,
+        *,
+        day_index: int,
+    ) -> None:
+        """於日終步驟 9.5 更新逾寬限期仍未齊料之 SHIPBUILDING 急單上限，並受貨物天花板價夾制。"""
+        if order.status is not ShipbuildingStatus.GATHERING_MATERIALS:
+            return
+        if not order.buy_order_ids_by_good:
+            return
+
+        start_day = (
+            order.activated_day
+            if order.activated_day is not None
+            else order.created_day
+        )
+        gather_days = max(0, day_index - start_day)
+        mult = self._compute_buy_order_escalation_multiplier(gather_days=gather_days)
+        if mult <= self._config.buy_order_price_multiplier:
+            return
+
+        ceil_model = (
+            city.market.price_model
+            if isinstance(city.market.price_model, FiveBandPriceModel)
+            else None
+        )
+        triggered_now = False
+        for gid in sorted(order.buy_order_ids_by_good.keys()):
+            bo_id = order.buy_order_ids_by_good[gid]
+            if not city.buy_order_book.has_order(bo_id):
+                continue
+            bo = city.buy_order_book.get_order(bo_id)
+            if bo.purpose is not BuyOrderPurpose.SHIPBUILDING:
+                continue
+            target_px = Money.from_fraction(
+                self._base_prices[gid] * mult,
+                self._money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).to_fraction()
+            if ceil_model is not None:
+                good_ceiling = ceil_model.profile_of(gid).price_ceiling
+                if target_px > good_ceiling:
+                    target_px = good_ceiling
+            if target_px > bo.max_unit_price:
+                city.buy_order_book.update_order_max_unit_price(bo_id, target_px)
+                triggered_now = True
+
+        if triggered_now:
+            tel = self._telemetry
+            if not order.has_escalated_buy_order:
+                order.has_escalated_buy_order = True
+                tel.escalated_orders_count += 1
+            if (
+                tel.max_escalation_multiplier_reached is None
+                or mult > tel.max_escalation_multiplier_reached
+            ):
+                tel.max_escalation_multiplier_reached = mult
 
     def cancel_player_order(
         self,

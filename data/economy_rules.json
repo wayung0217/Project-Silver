@@ -311,6 +311,10 @@
     "city_safety_reserve_days": "5",
     "buy_order_price_multiplier": "1.15",
     "buy_order_market_premium_multiplier": "1.05",
+    "buy_order_escalation_grace_days": 14,
+    "buy_order_escalation_step_days": 7,
+    "buy_order_escalation_step_increment": "0.15",
+    "buy_order_max_price_multiplier": "2.00",
     "buy_order_priority_rank": 2,
     "max_concurrent_orders_per_trader": 1,
     "max_concurrent_orders_per_fleet": 1,
@@ -1520,6 +1524,30 @@
     "shipbuilding.buy_order_market_premium_multiplier": {
       "purpose": "造船廠掛出 PortBuyOrder(SHIPBUILDING) 隨行動態市價之溢價倍率上限係數（受天花板價封頂）",
       "unit": "無因次倍率（>= 1，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_escalation_grace_days": {
+      "purpose": "造船單啟動籌料後維持基礎溢價（buy_order_price_multiplier）之免加價緩衝天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_escalation_step_days": {
+      "purpose": "超過造船等料寬限期後，每累積滿此天數調升一階急單收購倍率",
+      "unit": "遊戲日數（>= 1）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_escalation_step_increment": {
+      "purpose": "造船急單等料逾時每階調升之基準價倍率增量（相對於貨物 base_price）",
+      "unit": "無因次倍率增量（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+    },
+    "shipbuilding.buy_order_max_price_multiplier": {
+      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（再受貨物天花板價與防同城套利夾制）",
+      "unit": "無因次倍率（>= buy_order_price_multiplier，十進位字串）",
       "status": "待定",
       "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
     },

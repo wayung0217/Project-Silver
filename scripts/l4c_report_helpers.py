@@ -512,6 +512,14 @@ def build_l4c_report_payload(
             tel.overdue_pickup_redirects if tel is not None else 0
         ),
         "seek_order_redirects": tel.seek_order_redirects if tel is not None else 0,
+        "escalated_orders_count": (
+            tel.escalated_orders_count if tel is not None else 0
+        ),
+        "max_escalation_multiplier_reached": (
+            round(float(tel.max_escalation_multiplier_reached), MONEY_ROUND_DIGITS)
+            if (tel is not None and tel.max_escalation_multiplier_reached is not None)
+            else None
+        ),
         "slipway_occupied_days": tot_occ_days,
         "slipway_capacity_days": tot_cap_days,
         "slipway_utilization_pct": (

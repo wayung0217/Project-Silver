@@ -129,6 +129,14 @@ class PortBuyOrder:
         """回傳更新剩餘收購量之複本（new_qty 須 > 0）。"""
         return replace(self, remaining_qty=new_qty)
 
+    def with_max_unit_price(self, new_max_unit_price: Fraction) -> PortBuyOrder:
+        """回傳更新限價之複本（new_max_unit_price 須為正 Fraction）。"""
+        if not isinstance(new_max_unit_price, Fraction):
+            raise TypeError(
+                f"new_max_unit_price must be Fraction, got {type(new_max_unit_price).__name__}"
+            )
+        return replace(self, max_unit_price=new_max_unit_price)
+
 
 @dataclass(frozen=True)
 class BuyOrderQuote:
@@ -383,6 +391,15 @@ class PortBuyOrderBook:
     def cancel_order(self, order_id: str) -> PortBuyOrder | None:
         """強制撤銷尚未收滿之收購單（供玩家退單撤回造船急單）；不存在時回傳 None。"""
         return self._orders.pop(order_id, None)
+
+    def update_order_max_unit_price(
+        self, order_id: str, new_max_unit_price: Fraction
+    ) -> PortBuyOrder:
+        """更新指定收購單之最高收購單價，保留原優先序、剩餘量與單號不變。"""
+        order = self.get_order(order_id)
+        updated = order.with_max_unit_price(new_max_unit_price)
+        self._orders[order_id] = updated
+        return updated
 
     def quote_delivery(
         self, order_id: str, quantity: Quantity, market: CityMarket
