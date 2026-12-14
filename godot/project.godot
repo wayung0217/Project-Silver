@@ -1,0 +1,17 @@
+; Engine configuration file.
+; 《白銀世紀》Godot 專案設定（鎖定 Godot 4.8-stable Standard，非 .NET）。
+; 基準視窗依 docs/design/Project-Silver-Image-v1.md §1.1【已定】。
+
+config_version=5
+
+[application]
+
+config/name="白銀世紀 Project-Silver"
+config/features=PackedStringArray("4.8")
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"

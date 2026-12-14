@@ -528,3 +528,13 @@
 ### 五、未完成與下階段交接（Godot / GDScript 同倉庫移植專項）
 - 本倉庫 Python 參考模擬核心（`src/silver_sim/` ＋ `data/*.json`）於 **`l4d-accepted`** 正式凍結定版，作為跨語言黃金對照基準（Golden Oracle）。
 - 後續將基於 `l4d-accepted` 採**同倉庫 Monorepo 架構**新增 `godot/` 子資料夾、對齊共用根目錄 `data/*.json`，依 `docs/REPO_MAP.md` Section C 分層順序（Layer 0～8）以 64-bit 有號整數（嚴禁 `float`）移植為 GDScript 並逐層對照 Python Golden JSON；未納入 L4D 之新玩法（市長選舉、手動城建 UI、港口疏浚／船廠升級決策 UI、市政金庫盈餘上貢、海戰／火器）亦留待 Godot 階段按路線圖實作。
+
+---
+
+## 2026-12 Godot 移植專項 M0（`G0-Godot-Foundation`）
+
+- **範圍**：自 `l4d-accepted`（`73c24cb`）切出分支，僅新增 `godot/`、`scripts/gen_godot_golden.py`、`.github/workflows/godot-ci.yml`、`.gitattributes` 與 `.gitignore` 條目；未動 `src/`、`tests/`、`data/`、`docs/design/` 與 `ci-and-stress.yml`。
+- **決策**：鎖定 Godot `4.8-stable`；禁用 Git symlink（Windows 風險），改由 `repo_paths.gd` 路徑解析；自寫 `strict_json.gd`（int64、禁裸浮點）與 `golden_runner.gd`，不用 GUT。
+- **本地驗證**：VM 下載 4.8-stable 成功，`--headless --version` 為 `4.8.stable.official.6b1d9928d`；黃金檔 `--check` 通過；`golden_runner.gd` 共 70 項檢查全過。
+- **未驗證**：雲端 `godot-ci.yml` 尚待使用者查看；Windows 桌機尚未實測；為固定 SHA-256，新增 `.gitattributes` 強制 `data/*.json` 為 LF（對 Python 無影響，推論）。
+- **下一步**：M1 Layer 0（`fixed_point`、`sea_chart`）。

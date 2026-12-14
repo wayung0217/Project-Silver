@@ -1,0 +1,141 @@
+extends SceneTree
+## M0 Headless 黃金比對器。
+## 執行：godot --headless --path godot --script res://tests/golden_runner.gd
+## 任一失敗以非零 exit code 結束，並印出完整欄位路徑。
+
+const StrictJson = preload("res://core/io/strict_json.gd")
+const RepoPaths = preload("res://core/io/repo_paths.gd")
+
+const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
+const EXPECTED_DATA_FILE_COUNT: int = 6
+const TWO_POW_53_PLUS_1: int = 9007199254740993
+const INT64_MAX_VALUE: int = 9223372036854775807
+const INT64_MIN_VALUE: int = -9223372036854775807 - 1
+const EXIT_FAIL: int = 1
+
+var _failures: Array[String] = []
+var _checks: int = 0
+
+
+func _init() -> void:
+	_test_strict_json()
+	_test_smoke_golden()
+	if _failures.is_empty():
+		print("[PASS] 全部 %d 項檢查通過" % _checks)
+		quit(0)
+	else:
+		for f in _failures:
+			printerr("[FAIL] " + f)
+		printerr("共 %d 項失敗（檢查 %d 項）" % [_failures.size(), _checks])
+		quit(EXIT_FAIL)
+
+
+func _fail(msg: String) -> void:
+	_failures.append(msg)
+
+
+func _expect(cond: bool, msg: String) -> void:
+	_checks += 1
+	if not cond:
+		_fail(msg)
+
+
+# 遞迴比對；型別不一致、混入 float、鍵集合不一致皆報出完整路徑。
+func compare(expected: Variant, actual: Variant, path: String) -> void:
+	_checks += 1
+	if typeof(expected) == TYPE_FLOAT or typeof(actual) == TYPE_FLOAT:
+		_fail("%s：出現 float（禁止）" % path)
+		return
+	if typeof(expected) != typeof(actual):
+		_fail("%s：型別不一致 expected=%s actual=%s" % [path, type_string(typeof(expected)), type_string(typeof(actual))])
+		return
+	if expected is Dictionary:
+		for k in expected:
+			if not actual.has(k):
+				_fail("%s.%s：實際結果缺少此鍵" % [path, k])
+			else:
+				compare(expected[k], actual[k], "%s.%s" % [path, k])
+		for k in actual:
+			if not expected.has(k):
+				_fail("%s.%s：黃金檔未列此鍵" % [path, k])
+	elif expected is Array:
+		if expected.size() != actual.size():
+			_fail("%s：陣列長度不一致 expected=%d actual=%d" % [path, expected.size(), actual.size()])
+			return
+		for i in range(expected.size()):
+			compare(expected[i], actual[i], "%s[%d]" % [path, i])
+	elif expected != actual:
+		_fail("%s：值不一致 expected=%s actual=%s" % [path, str(expected), str(actual)])
+
+
+func _parse_ok(text: String) -> Variant:
+	var r: Dictionary = StrictJson.parse(text)
+	_expect(r["ok"], "應解析成功：%s（%s）" % [text, r["error"]])
+	return r["value"]
+
+
+func _expect_reject(text: String, label: String) -> void:
+	var r: Dictionary = StrictJson.parse(text)
+	_expect(not r["ok"], "應拒絕：%s" % label)
+	if not r["ok"]:
+		_expect(str(r["error"]) != "", "拒絕時須附位置訊息：%s" % label)
+
+
+func _test_strict_json() -> void:
+	var v: Variant = _parse_ok("{\"a\": 1, \"b\": [0, -1], \"c\": \"0.25\", \"d\": true, \"e\": null}")
+	compare({"a": 1, "b": [0, -1], "c": "0.25", "d": true, "e": null}, v, "strict_json.basic")
+	var big: Variant = _parse_ok("[9007199254740993, 9223372036854775807, -9223372036854775808, -9007199254740993]")
+	compare([TWO_POW_53_PLUS_1, INT64_MAX_VALUE, INT64_MIN_VALUE, -TWO_POW_53_PLUS_1], big, "strict_json.big")
+	compare("é\u4e2d😀\n", _parse_ok("\"\\u00e9\\u4e2d\\ud83d\\ude00\\n\""), "strict_json.unicode")
+	_expect_reject("{\"bad\": 1.5}", "裸小數 1.5")
+	_expect_reject("{\"bad\": 1e5}", "科學記號 1e5")
+	_expect_reject("[-0.0]", "負小數")
+	_expect_reject("[9223372036854775808]", "超過 int64 max")
+	_expect_reject("[-9223372036854775809]", "低於 int64 min")
+	_expect_reject("[01]", "前導 0")
+	_expect_reject("{\"a\": 1, \"a\": 2}", "重複鍵")
+	_expect_reject("[1,]", "尾逗號")
+	var rf: Dictionary = StrictJson.parse("{\"bad\": 1.5}")
+	_expect(String(rf["error"]).contains("1.5") and String(rf["error"]).contains("第 1 行"), "浮點錯誤須指出內容與位置")
+	var allowed: Dictionary = StrictJson.parse("[1.25]", true)
+	_expect(allowed["ok"], "allow_json_float=true 時可通過")
+
+
+func _read_json(path: String) -> Dictionary:
+	if path == "":
+		return {"ok": false, "value": null, "error": "找不到檔案"}
+	return StrictJson.parse(FileAccess.get_file_as_string(path))
+
+
+func _test_smoke_golden() -> void:
+	var gpath: String = RepoPaths.golden_path(SMOKE_GOLDEN_NAME)
+	_expect(gpath != "", "找不到黃金檔 %s" % SMOKE_GOLDEN_NAME)
+	var gr: Dictionary = _read_json(gpath)
+	_expect(gr["ok"], "黃金檔解析失敗：%s" % gr["error"])
+	if not gr["ok"]:
+		return
+	var golden: Dictionary = gr["value"]
+	# 64-bit 邊界：黃金檔值與 GDScript 常數逐一相等。
+	var expected_bounds: Dictionary = {
+		"zero": 0,
+		"minus_one": -1,
+		"two_pow_53_plus_1": TWO_POW_53_PLUS_1,
+		"minus_two_pow_53_minus_1": -TWO_POW_53_PLUS_1,
+		"int64_max": INT64_MAX_VALUE,
+		"int64_min": INT64_MIN_VALUE,
+	}
+	compare(expected_bounds, golden["int_boundaries"], "m0_smoke.int_boundaries")
+	# 資料檔：實際計算 SHA-256 與頂層鍵數。
+	var names: PackedStringArray = RepoPaths.list_data_json()
+	_expect(names.size() == EXPECTED_DATA_FILE_COUNT, "data/*.json 應有 %d 檔，實際 %d" % [EXPECTED_DATA_FILE_COUNT, names.size()])
+	var actual_files: Dictionary = {}
+	for n in names:
+		var p: String = RepoPaths.data_path(n)
+		var r: Dictionary = _read_json(p)
+		_expect(r["ok"], "data/%s 解析失敗（含裸浮點）：%s" % [n, r["error"]])
+		if r["ok"]:
+			actual_files[n] = {
+				"sha256": FileAccess.get_sha256(p),
+				"top_level_key_count": (r["value"] as Dictionary).size(),
+			}
+	compare(golden["data_files"], actual_files, "m0_smoke.data_files")

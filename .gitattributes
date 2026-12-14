@@ -1,0 +1,5 @@
+# 固定換行為 LF，確保 Windows 與 CI 的 SHA-256 雜湊一致。
+data/*.json text eol=lf
+godot/tests/golden/*.json text eol=lf
+*.gd text eol=lf
+*.gdshader text eol=lf

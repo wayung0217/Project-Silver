@@ -1,0 +1,39 @@
+{
+  "data_files": {
+    "consumption.json": {
+      "sha256": "ab48f6dd5baad7e84fcccdef9058b8d90b4f7fb73404898990a1a7b4452f06a2",
+      "top_level_key_count": 6
+    },
+    "economy_rules.json": {
+      "sha256": "3fc76c32f4a17893183c1f6da66aa9028ecb629078f429adaae979167ad213a4",
+      "top_level_key_count": 21
+    },
+    "goods.json": {
+      "sha256": "860f44878d07c3021cc0ffe5702e72b38ab29001511dd0dfc9b193c2ff3aae0b",
+      "top_level_key_count": 3
+    },
+    "recipes.json": {
+      "sha256": "64c07022fc8083b12813590c29cd7a04635eb107d1027e80eafe16b0339e3da3",
+      "top_level_key_count": 3
+    },
+    "ships.json": {
+      "sha256": "4ed9f58c358f0d66c2916924c5fe4b75f3aef2c750664d64a17611d576a83945",
+      "top_level_key_count": 3
+    },
+    "world_map.json": {
+      "sha256": "7df3fe3f231886af082d60515fe64afb26eb45e7b62f545879ead23ebc4148d7",
+      "top_level_key_count": 8
+    }
+  },
+  "int_boundaries": {
+    "int64_max": 9223372036854775807,
+    "int64_min": -9223372036854775808,
+    "minus_one": -1,
+    "minus_two_pow_53_minus_1": -9007199254740993,
+    "two_pow_53_plus_1": 9007199254740993,
+    "zero": 0
+  },
+  "schema_version": 1,
+  "source_commit": "73c24cbd5e54b37dde58e4203c42c74377ce5299",
+  "source_tag": "l4d-accepted"
+}

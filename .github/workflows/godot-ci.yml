@@ -1,0 +1,42 @@
+name: Godot CI
+
+on:
+  push:
+    branches:
+      - "G*"
+  workflow_dispatch:
+
+env:
+  # 鎖定 Godot 版本（Standard 非 .NET）；Windows 桌機須安裝完全相同版本。
+  GODOT_VERSION: "4.8-stable"
+  GODOT_ZIP: "Godot_v4.8-stable_linux.x86_64.zip"
+  GODOT_BIN: "Godot_v4.8-stable_linux.x86_64"
+
+jobs:
+  godot-golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 驗證 Python 黃金檔未被手改
+        run: python3 scripts/gen_godot_golden.py --check
+      - name: 快取 Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: 下載 Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl --connect-timeout 20 --retry 3 -sL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP}"
+          unzip -oq /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/${GODOT_BIN}
+      - name: 確認版本
+        run: ~/godot-bin/${GODOT_BIN} --headless --version
+      - name: Godot Headless 黃金比對
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --script res://tests/golden_runner.gd
