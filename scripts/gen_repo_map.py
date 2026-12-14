@@ -20,7 +20,7 @@ MAX_SYMBOLS_PER_ROW = 4  # 單列最多呈現的核心符號數，維持地圖�
 # 資料檔白話職責對照表
 DATA_ROLES: dict[str, str] = {
     "consumption.json": "居民四階層每人每日消耗與缺貨扣減／滿足獎勵設定",
-    "economy_rules.json": "全域機制規則、D1 城建門檻、牙行、船損、駁船與造船總開關參數",
+    "economy_rules.json": "全域機制規則、D1 城建門檻、四帳分離與方案 A 地租、牙行、船損、駁船與造船總開關參數",
     "goods.json": "全海圖商品基準價、供需彈性、重量／體積、啟用旗標（含軍械保留）",
     "recipes.json": "工坊生產配方（原料清單、每日滿編產量、就業階層）與建築建材需求",
     "ships.json": "8 種史實船型屬性（倉容、航速、水手、吃水深淺、造船工期／料單／價格）",
@@ -31,8 +31,13 @@ DATA_ROLES: dict[str, str] = {
 MODULE_METADATA: dict[str, tuple[str, tuple[str, ...]]] = {
     "__init__.py": ("套件公開匯出入口", ()),
     "accounting.py": (
-        "獨立會計損益模組（O(1) 歸集、群組直通、全帳 0 誤差對帳）",
-        ("AccountingEngine", "PnLBucket", "WorkshopGroupPnLBucket"),
+        "獨立會計損益模組（O(1) 歸集、城主雙分部與全帳 0 誤差對帳）",
+        (
+            "AccountingEngine",
+            "PnLBucket",
+            "WorkshopGroupPnLBucket",
+            "AccountingEngine.verify_city_lord_division_reconciliation",
+        ),
     ),
     "auto_route.py": (
         "玩家自動循環航線價格曲線限價可買賣量求解",
@@ -71,7 +76,7 @@ MODULE_METADATA: dict[str, tuple[str, tuple[str, ...]]] = {
         ("HullRepairManager", "HullRepairConfig"),
     ),
     "ledger.py": (
-        "五大錢包分類帳、火星池、全域序號滾動封存（方案 A2）與金錢守恆",
+        "八大錢包分類帳（含 CITY_LORD、CITY_TREASURY、DOCKYARD、LIGHTERAGE）、火星池、方案 A2 滾動封存與金錢守恆",
         ("AccountType", "Ledger", "MoneyFlowCategory"),
     ),
     "market.py": (
@@ -103,7 +108,7 @@ MODULE_METADATA: dict[str, tuple[str, tuple[str, ...]]] = {
         ("ShipbuildingManager", "ShipyardTier"),
     ),
     "simulation.py": (
-        "單城完整每日迴圈整合器（含三帳預留屬性與 Step 8→10 異動標記）",
+        "單城完整每日迴圈整合器（含四帳分離屬性與 Step 8→10 異動標記）",
         ("SingleCitySimulation", "WorkshopState"),
     ),
     "trader_advisor.py": (
@@ -131,7 +136,7 @@ MODULE_METADATA: dict[str, tuple[str, tuple[str, ...]]] = {
 # 腳本用途說明
 SCRIPT_ROLES: dict[str, str] = {
     "__init__.py": "腳本套件標記",
-    "acceptance_scorecard.py": "360 日／多年期體檢 JSON 19 項紅線與分群計分板萃取",
+    "acceptance_scorecard.py": "360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取",
     "gen_repo_map.py": "Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md）",
     "l4b2_report_helpers.py": "駁船、船型生態與獨立會計報表共用萃取器",
     "l4c_report_helpers.py": "造船五段等待、建材全鏈路與桐油歸因萃取器",
@@ -153,6 +158,7 @@ TEST_ROLES: dict[str, str] = {
     "test_construction.py": "兩階段工地施工籌料、完工落成與活躍工地索引",
     "test_fixed_point.py": "定點小數 Money/Quantity 精度與捨入規則",
     "test_fleet.py": "船型、船隊屬性快取與港口裝卸守恆",
+    "test_four_account_treasury.py": "L4D 四帳分離、方案 A 定額地租、100% 貿易稅、G1/G2 護欄與城主雙分部 0 誤差對帳",
     "test_hull_repair.py": "L4B 船體自然損耗、黃紅燈與進塢修船",
     "test_l2_scenarios.py": "L2 多城市四大標準運輸情境驗證",
     "test_l3a_baseline.py": "L3A 360 天體檢腳本短天數煙霧驗證",
@@ -341,6 +347,7 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     sim_info = src_infos.get("simulation.py")
     ledger_info = src_infos.get("ledger.py")
     mkt_info = src_infos.get("market.py")
+    stl_info = src_infos.get("settlement.py")
     ce_info = src_infos.get("city_expansion.py")
     acct_info = src_infos.get("accounting.py")
     sb_info = src_infos.get("shipbuilding.py")
@@ -355,12 +362,12 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
 
     out.extend([
         "",
-        "#### 三帳／市政金庫快查座標（下階段專項起點）",
-        f"- **錢包與帳戶型別**：{_sym_ref(ledger_info, 'AccountType')}（已預留 `CITY`、`CITY_TREASURY`、`PLAYER`、`TRADER`、`MARS` 與滾動分段重播）。",
-        f"- **單城公庫與市長私庫屬性**：公庫 {_sym_ref(sim_info, 'SingleCitySimulation.municipal_treasury_account')} ／ 市長 {_sym_ref(sim_info, 'SingleCitySimulation.governor_account')}（供拆清民間商業池與公私分帳）。",
-        f"- **稅收與分潤入口**：市場貿易稅 {_sym_ref(mkt_info, 'CityMarket')}；駁船費市庫分成 {_sym_ref(hl_info, 'compute_lighterage_fee')}；造船廠與升級費用 {_sym_ref(sb_info, 'ShipbuildingManager')}。",
-        f"- **市政開支與世界旗標**：D1 擴建財政 {_sym_ref(ce_info, 'CityExpansionEngine')}；資料旗標 `separate_city_treasury_enabled` 與世界組裝 {_sym_ref(wd_info, 'build_world_from_data')}。",
-        f"- **零誤差會計對帳**：{_sym_ref(acct_info, 'AccountingEngine')}（獨立損益歸集與現金調節 `0 raw` 稽核）。",
+        "#### 四帳分離與市政金庫快查座標（L4D 已定案）",
+        f"- **錢包與帳戶型別**：{_sym_ref(ledger_info, 'AccountType')}（八大錢包 `CITY`、`CITY_LORD`、`CITY_TREASURY`、`GOV`、`PLAYER`、`TRADER`、`DOCKYARD`、`LIGHTERAGE` ＋ `MARS_POOL`、11 類金錢流含 `LAND_RENT` 與滾動分段重播）。",
+        f"- **單城四帳屬性**：城主 {_sym_ref(sim_info, 'SingleCitySimulation.city_lord_account')} ／ 城市金庫 {_sym_ref(sim_info, 'SingleCitySimulation.municipal_treasury_account')} ／ 市長私庫 {_sym_ref(sim_info, 'SingleCitySimulation.governor_account')}（僅限 `PLAYER`／`TRADER`，嚴格公私分離）。",
+        f"- **稅租與市場結算入口**：市場貿易稅 {_sym_ref(mkt_info, 'CityMarket')}（四帳設 `1.00` 全進公庫、`GOV` 零元略過）；方案 A 地租與工坊鎖價日結 {_sym_ref(stl_info, 'run_daily_settlement')}；駁船 {_sym_ref(hl_info, 'compute_lighterage_fee')} 與造船 {_sym_ref(sb_info, 'ShipbuildingManager')}。",
+        f"- **城建財政與世界旗標**：D1 擴建 {_sym_ref(ce_info, 'CityExpansionEngine')}（護欄 `G1 + G2`）；旗標 `separate_city_treasury_enabled` 與世界組裝 {_sym_ref(wd_info, 'build_world_from_data')}。",
+        f"- **零誤差會計對帳**：{_sym_ref(acct_info, 'AccountingEngine')} 與 {_sym_ref(acct_info, 'AccountingEngine.verify_city_lord_division_reconciliation')}（現金調節與城主雙分部對總帳皆 `0 raw`）。",
         "",
         "### A3. 驗證、壓測與工具腳本（`scripts/`）",
         "| 腳本 | 行數 | 用途說明 |",
@@ -390,10 +397,10 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     out.extend([
         "",
         "### A5. 核心規格與驗收檔案索引（`docs/`・`config/`）",
-        "- **現行唯一經濟規格**：`docs/design/economy_v14.md`（含 §2 錢包三帳接口、§4 市場稅收、§7.5–7.6 擴建／造船財政、§11 驗收紅線）。",
-        "- **視覺與歷史規格**：`docs/design/Project-Silver-Image-v1.md`（UI 與美術規格）；`docs/design/economy_v6.md` ～ `economy_v13.md`（歷史封存原檔）。",
+        "- **現行唯一經濟規格**：`docs/design/economy_v15.md`（含 §2 四帳業主、§4 八大錢包／方案 A 地租／`100%` 貿易稅、§7.7 城主雙分部會計、§8 D1 擴建與 `G1+G2`、§11.K 驗收紅線）。",
+        "- **視覺與歷史規格**：`docs/design/Project-Silver-Image-v1.md`（UI 與美術規格）；`docs/design/economy_v6.md` ～ `economy_v14.md`（歷史封存原檔）。",
         "- **凍結參數設定層**：`config/economy_params.py`（L1/L2 舊單元／Golden 測試共用；L3 起所有世界數值一律由 `data/*.json` 載入）。",
-        "- **關鍵驗收報告**：`docs/reports/l4c_v14_verification.md`（L4C 基線）、`docs/reports/perf_memory_opt_verification.md`（本減負專項 360d/5y/12y 驗證）。",
+        "- **關鍵驗收報告**：`docs/reports/l4d_v15_verification.md`（L4D 四帳分離與 Python 終版 `l4d-accepted` 360d/5y/12y 驗證）、`docs/reports/perf_memory_opt_verification.md`（減負專項驗證）、`docs/reports/l4c_v14_verification.md`（L4C 基線）。",
         "- **開發交接日誌**：`DEV_LOG.md`（開工僅讀頂端「給 AI 的使用與續寫規範」與最末尾最新驗收條目，省 Token 免掃全文）。",
         "",
         "## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲",
@@ -424,11 +431,11 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     layer_notes: dict[int, str] = {
         0: "零依賴數值與海圖基石；GDScript 直接採用 64-bit 整數替代 Fraction",
         1: "錢包分類帳與分段封存、五段純有理數定價曲線、倉庫雙帳面均價",
-        2: "獨立會計、淺港駁船、船體損耗維修、市場搓合、工坊批次日結、顧問循環生成",
+        2: "淺港駁船、船體損耗維修、市場搓合、工坊批次日結、顧問循環生成",
         3: "船隊屬性快取、純整數 5 步人口流動與平手規則",
         4: "自動循環航線限價求解、版本化收購急單簿",
         5: "活躍工地管理、L4C 動態造船、跨城散商 AI 主決策",
-        6: "牙行延遲情報、高級商人情報過濾、單城每日模擬器",
+        6: "獨立會計、牙行延遲情報、高級商人情報過濾、單城每日模擬器",
         7: "D1 城市動態擴建、24 tick 世界總時鐘",
         8: "跨引擎 JSON 資料載入與世界組裝器（最末接線）",
     }

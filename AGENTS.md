@@ -4,10 +4,10 @@
 
 ## 一、規格遵循
 
-1. **唯一規格來源**：`docs/design/economy_v14.md` 是經濟、居民、多城船運、城市動態擴建、F2 牙行延遲情報系統、散商 AI 模組化重構、L4B 船體自然損耗／船塢維修、L4B.2 史實船型／吃水淺港駁船／獨立會計損益模組與 L4C 船塢吃實體建材動態造船系統的唯一規格（保留 `docs/design/economy_v6.md`、`docs/design/economy_v7.md`、`docs/design/economy_v8.md`、`docs/design/economy_v9.md`、`docs/design/economy_v10.md`、`docs/design/economy_v11.md`、`docs/design/economy_v12.md` 與 `docs/design/economy_v13.md` 原檔不覆蓋）。規格中標記【已定】的內容不得更改。另 `docs/design/Project-Silver-Image-v1.md` 為專案視覺與介面美術規格檔，與上述經濟／模擬唯一規格分開管理。
+1. **唯一規格來源**：`docs/design/economy_v15.md` 是經濟、居民、多城船運、城市動態擴建、F2 牙行延遲情報系統、散商 AI 模組化重構、L4B 船體自然損耗／船塢維修、L4B.2 史實船型／吃水淺港駁船／獨立會計損益模組、L4C 船塢吃實體建材動態造船系統與 L4D 市政金庫四帳分離／方案 A 定額地租／P2-A/R1 地產校準／`100%` 貿易稅進公庫／城主雙分部會計系統的唯一規格（保留 `docs/design/economy_v6.md`、`docs/design/economy_v7.md`、`docs/design/economy_v8.md`、`docs/design/economy_v9.md`、`docs/design/economy_v10.md`、`docs/design/economy_v11.md`、`docs/design/economy_v12.md`、`docs/design/economy_v13.md` 與 `docs/design/economy_v14.md` 原檔不覆蓋）。規格中標記【已定】的內容不得更改。另 `docs/design/Project-Silver-Image-v1.md` 為專案視覺與介面美術規格檔，與上述經濟／模擬唯一規格分開管理。
 2. **嚴禁自行假設**：凡規格未寫明、有歧義或互相矛盾之處，必須先向使用者提問，不得自行假設或替使用者決定。
 3. **提問必附建議**：每次向使用者提問時，必須同時附上你的建議及理由。
-4. **範圍外機制須停下確認**：玩家手動城建介面、擴建城牆、城市主動疏浚航道或升級造船廠決策介面、海上中途改道、海盜／海戰與火器火炮內部機制、修船實體耗材開啟、長期破產後果（D2）與玩家倉庫容量上限（D3）不在本階段（L4C）規格範圍內；開發做到相關部分時，必須停下來詢問使用者。
+4. **範圍外機制須停下確認**：市長選舉流程、市政金庫依盈餘上貢政權（`CITY_TREASURY -> GOV`）、玩家手動城建介面、擴建城牆、城市主動疏浚航道或升級造船廠決策介面、海上中途改道、海盜／海戰與火器火炮內部機制、修船實體耗材開啟、長期破產後果（D2）與玩家倉庫容量上限（D3）不在本階段（L4D / Python 核心終版）規格範圍內；開發做到相關部分時，必須停下來詢問使用者（並於 Godot 移植階段依核定路線圖分期推進）。
 
 ## 二、禁止 Magic Number
 
@@ -19,8 +19,8 @@
 
 ## 三、實作規範
 
-10. **Headless 優先與分支定位**：於 `L1-Testing`（單城核心，已凍結）、`L2-MultiCity-Shipping`（多城與船運擴充，已凍結）、`L3-WorldData-Balance`（資料檔與靜態校準，已封存）、`L3B-City-Expansion`（D1 動態擴建與封存重啟，已驗收封存）、`L4A-Broker-Intel`（F2 牙行延遲情報完整版基線，已封存於 `l4a-intel-baseline`）、`L4A-Trader-Refactor`（散商 AI 模組化重構、防扎堆與邊陲港穩糧，已驗收封存於 `l4a-accepted`）、`L4B-Hull-Wear-Repair`（船體自然損耗與進港船塢維修，已驗收封存於 `l4b-accepted`）、`L4B2-Ships-Lighterage-Accounting`（8 種史實特色船型、吃水與淺港駁船系統、獨立會計損益模組與經濟重測，已驗收封存於 `l4b2-accepted`）、`L4C-Dynamic-Shipbuilding`（船塢吃實體建材動態造船、軍械過渡規則、三級船廠錨點、市政金庫預留與吃水三段派班，已驗收封存於 `l4c-accepted`）及 `Perf-Memory-Optimization`（效能與記憶體模組化減負專項、帳本分段滾動封存、工坊批次扣帳與倉庫地圖建置，已驗收封存於 `perf-opt-accepted`）實作不帶畫面的 Python 參考模擬核心（僅供規則驗證與測試，最終遊戲將另以 GDScript 開發），結算順序嚴格按照 `docs/design/economy_v14.md`。
-11. **完整測試覆蓋**：每個系統都要有測試，並必須覆蓋 `docs/design/economy_v14.md` 第 11 節的全部核對項。
+10. **Headless 優先與分支定位**：於 `L1-Testing`（單城核心，已凍結）、`L2-MultiCity-Shipping`（多城與船運擴充，已凍結）、`L3-WorldData-Balance`（資料檔與靜態校準，已封存）、`L3B-City-Expansion`（D1 動態擴建與封存重啟，已驗收封存）、`L4A-Broker-Intel`（F2 牙行延遲情報完整版基線，已封存於 `l4a-intel-baseline`）、`L4A-Trader-Refactor`（散商 AI 模組化重構、防扎堆與邊陲港穩糧，已驗收封存於 `l4a-accepted`）、`L4B-Hull-Wear-Repair`（船體自然損耗與進港船塢維修，已驗收封存於 `l4b-accepted`）、`L4B2-Ships-Lighterage-Accounting`（8 種史實特色船型、吃水與淺港駁船系統、獨立會計損益模組與經濟重測，已驗收封存於 `l4b2-accepted`）、`L4C-Dynamic-Shipbuilding`（船塢吃實體建材動態造船、軍械過渡規則、三級船廠錨點、市政金庫預留與吃水三段派班，已驗收封存於 `l4c-accepted`）、`L4C-Perf-Memory-Optimization`（效能與記憶體模組化減負專項、帳本分段滾動封存、工坊批次扣帳與倉庫地圖建置，已驗收封存於 `perf-opt-accepted`）及 `L4D-Municipal-Treasury-Split`（市政金庫四帳分離、方案 A 定額地租、P2-A/R1 地產校準、`100%` 貿易稅進公庫與城主雙分部會計，已驗收封存於 `l4d-accepted`）實作不帶畫面的 Python 參考模擬核心（Python 參考模擬核心已於 `l4d-accepted` 完成最終定版並凍結為跨語言黃金對照基準，後續將於同倉庫 `godot/` 子資料夾正式以 GDScript 開發），結算順序嚴格按照 `docs/design/economy_v15.md`。
+11. **完整測試覆蓋**：每個系統都要有測試，並必須覆蓋 `docs/design/economy_v15.md` 第 11 節的全部核對項。
 12. **每輪自動檢查金錢與貨物守恆**：每一輪模擬都必須自動檢查並驗證：`所有錢包淨變動 + 火星池淨變動 = 0`（並同步檢查全海圖倉庫、在港／在途船艙與建築施工消耗之全世界貨物守恆）。
 13. **分階段驗收**：每次只做一個階段；完成並經使用者驗收後，才能進入下一階段。
 14. **長天數模擬優先使用 GitHub Actions**：凡屬長天數模擬、多組壓測或完整 360 天／多年期體檢驗證，盡可能交由 GitHub Actions（`.github/workflows/ci-and-stress.yml`）於雲端執行並讀取產出報告／Artifacts，避免在 Antigravity 本地環境長時間跑模擬，以節省 Antigravity 的使用額度與運算流量；本地僅保留快速單元測試、靜態型別檢查與必要的小規模短天數排查。
