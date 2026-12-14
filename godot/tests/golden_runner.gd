@@ -5,6 +5,7 @@ extends SceneTree
 
 const StrictJson = preload("res://core/io/strict_json.gd")
 const RepoPaths = preload("res://core/io/repo_paths.gd")
+const M1Suites = preload("res://tests/m1_suites.gd")
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -20,6 +21,7 @@ var _checks: int = 0
 func _init() -> void:
 	_test_strict_json()
 	_test_smoke_golden()
+	_test_m1()
 	if _failures.is_empty():
 		print("[PASS] 全部 %d 項檢查通過" % _checks)
 		quit(0)
@@ -139,3 +141,41 @@ func _test_smoke_golden() -> void:
 				"top_level_key_count": (r["value"] as Dictionary).size(),
 			}
 	compare(golden["data_files"], actual_files, "m0_smoke.data_files")
+
+
+# ---------------------------------------------------------------- M1
+
+func _load_golden(file_name: String) -> Variant:
+	var gpath: String = RepoPaths.golden_path(file_name)
+	_expect(gpath != "", "找不到黃金檔 %s" % file_name)
+	var r: Dictionary = _read_json(gpath)
+	_expect(r["ok"], "%s 解析失敗：%s" % [file_name, r["error"]])
+	if not r["ok"]:
+		return null
+	return r["value"]
+
+
+func _run_suite(file_name: String, suite: Callable) -> void:
+	var g: Variant = _load_golden(file_name)
+	if g == null:
+		return
+	var extra: Array = []
+	var actual: Variant = suite.call(g, extra)
+	for e in extra:
+		_fail("%s：%s" % [file_name, e])
+	compare(g, actual, file_name.trim_suffix(".json"))
+	print("[M1] %s 比對完成" % file_name)
+
+
+func _test_m1() -> void:
+	_run_suite("m1_mul_div.json", M1Suites.run_mul_div)
+	_run_suite("m1_rounding_matrix.json", M1Suites.run_rounding)
+	_run_suite("m1_intfrac.json", M1Suites.run_intfrac)
+	_run_suite("m1_sea_routes.json", M1Suites.run_sea_routes)
+	_run_suite("m1_tie_break.json", M1Suites.run_tie_break)
+	_run_suite("m1_voyage_ticks.json", M1Suites.run_voyage)
+	var extra: Array = []
+	M1Suites.run_phase1_fixed_point(extra)
+	for e in extra:
+		_fail(e)
+	_checks += 1

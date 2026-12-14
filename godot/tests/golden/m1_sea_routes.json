@@ -1,0 +1,9299 @@
+{
+  "real_chart": {
+    "ports": [
+      "anping",
+      "ayutthaya",
+      "batavia",
+      "brunei",
+      "busan",
+      "fuzhou",
+      "guangzhou",
+      "hoian",
+      "hongkong",
+      "manila",
+      "melaka",
+      "nagasaki",
+      "naha",
+      "ningbo",
+      "sakai",
+      "yuegang"
+    ],
+    "queries": [
+      [
+        "anping",
+        "ayutthaya",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            106,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "batavia",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            102,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "brunei",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "busan",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            66,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "fuzhou",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            22,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "guangzhou",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "hoian",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            62,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "hongkong",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            34,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "manila",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "melaka",
+        {
+          "node_path": [
+            "anping",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              16,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "nagasaki",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "naha",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "ningbo",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "sakai",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "anping",
+        "yuegang",
+        {
+          "node_path": [
+            "anping",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            22,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "anping",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            106,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "batavia",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "brunei",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "brunei"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            58,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "busan",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            166,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "fuzhou",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "guangzhou",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ]
+          ],
+          "total": [
+            100,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "hoian",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "hoian"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            60,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "hongkong",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            96,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "manila",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "manila"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "melaka",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            48,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "nagasaki",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "naha",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            136,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "ningbo",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            156,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "sakai",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            184,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ayutthaya",
+        "yuegang",
+        {
+          "node_path": [
+            "ayutthaya",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "anping",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            102,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "ayutthaya",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "brunei",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "brunei"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "busan",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            162,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "fuzhou",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            118,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "guangzhou",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ]
+          ],
+          "total": [
+            96,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "hoian",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "hoian"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "hongkong",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "manila",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "manila"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "melaka",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "nagasaki",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            148,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "naha",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            132,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "ningbo",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "sakai",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            180,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "batavia",
+        "yuegang",
+        {
+          "node_path": [
+            "batavia",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            118,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "anping",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "ayutthaya",
+        {
+          "node_path": [
+            "brunei",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            58,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "batavia",
+        {
+          "node_path": [
+            "brunei",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "busan",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            134,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "fuzhou",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            90,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "guangzhou",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              36,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "hoian",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "hongkong",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            64,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "manila",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "manila"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            60,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "melaka",
+        {
+          "node_path": [
+            "brunei",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "nagasaki",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            120,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "naha",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            104,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "ningbo",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            124,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "sakai",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "brunei",
+        "yuegang",
+        {
+          "node_path": [
+            "brunei",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            90,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "anping",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            66,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "ayutthaya",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            166,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "batavia",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            162,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "brunei",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            134,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "fuzhou",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "guangzhou",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "hoian",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "hongkong",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            80,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "manila",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "melaka",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            158,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "nagasaki",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              14,
+              1
+            ]
+          ],
+          "total": [
+            26,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "naha",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "naha"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "ningbo",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "sakai",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            42,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "busan",
+        "yuegang",
+        {
+          "node_path": [
+            "busan",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "anping",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            22,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "ayutthaya",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "batavia",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            118,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "brunei",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            90,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "busan",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "guangzhou",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "hoian",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            78,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "hongkong",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "manila",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "melaka",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            114,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "nagasaki",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            42,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "naha",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "ningbo",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            46,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "sakai",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "fuzhou",
+        "yuegang",
+        {
+          "node_path": [
+            "fuzhou",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            24,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "anping",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "ayutthaya",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            100,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "batavia",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            96,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "brunei",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              36,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "busan",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "fuzhou",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "hoian",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "hongkong",
+        {
+          "node_path": [
+            "guangzhou",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            12,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "manila",
+        {
+          "node_path": [
+            "guangzhou",
+            "hongkong",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              28,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            62,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "melaka",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "nagasaki",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            70,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "naha",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "ningbo",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "sakai",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            102,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "guangzhou",
+        "yuegang",
+        {
+          "node_path": [
+            "guangzhou",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "anping",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            62,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "ayutthaya",
+        {
+          "node_path": [
+            "hoian",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            60,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "batavia",
+        {
+          "node_path": [
+            "hoian",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "brunei",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "busan",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "fuzhou",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            78,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "guangzhou",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "hongkong",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "manila",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "manila"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            48,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "melaka",
+        {
+          "node_path": [
+            "hoian",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "nagasaki",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            108,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "naha",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "ningbo",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            112,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "sakai",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            140,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hoian",
+        "yuegang",
+        {
+          "node_path": [
+            "hoian",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            78,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "anping",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            34,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "ayutthaya",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            96,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "batavia",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "brunei",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            64,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "busan",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            80,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "fuzhou",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "guangzhou",
+        {
+          "node_path": [
+            "hongkong",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            12,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "hoian",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "manila",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "melaka",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              32,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "nagasaki",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            66,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "naha",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "ningbo",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            70,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "sakai",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "hongkong",
+        "yuegang",
+        {
+          "node_path": [
+            "hongkong",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "anping",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "ayutthaya",
+        {
+          "node_path": [
+            "manila",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "batavia",
+        {
+          "node_path": [
+            "manila",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "brunei",
+        {
+          "node_path": [
+            "manila",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            60,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "busan",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "fuzhou",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "guangzhou",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "hongkong",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              28,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            62,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "hoian",
+        {
+          "node_path": [
+            "manila",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            48,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "hongkong",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "melaka",
+        {
+          "node_path": [
+            "manila",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              28,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "nagasaki",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "naha",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "ningbo",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "sakai",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            116,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "manila",
+        "yuegang",
+        {
+          "node_path": [
+            "manila",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "anping",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              16,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "ayutthaya",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            48,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "batavia",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "brunei",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "brunei"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "busan",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            158,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "fuzhou",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            114,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "guangzhou",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              36,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "hoian",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "hoian"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "hongkong",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "manila",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "manila"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "nagasaki",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            144,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "naha",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            128,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "ningbo",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            148,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "sakai",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            176,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "melaka",
+        "yuegang",
+        {
+          "node_path": [
+            "melaka",
+            "wp_malacca_java",
+            "wp_south_china_sea",
+            "wp_luzon_strait",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              20,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            114,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "anping",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            52,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "ayutthaya",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "batavia",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            148,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "brunei",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            120,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "busan",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              14,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            26,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "fuzhou",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            42,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "guangzhou",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            70,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "hoian",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            108,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "hongkong",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            66,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "manila",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "melaka",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            144,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "naha",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "naha"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "ningbo",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "sakai",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              14,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "nagasaki",
+        "yuegang",
+        {
+          "node_path": [
+            "nagasaki",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              18,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "anping",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "ayutthaya",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            136,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "batavia",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            132,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "brunei",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            104,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "busan",
+        {
+          "node_path": [
+            "naha",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "fuzhou",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "guangzhou",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "hoian",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            92,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "hongkong",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            50,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "manila",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "melaka",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            128,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "nagasaki",
+        {
+          "node_path": [
+            "naha",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "ningbo",
+        {
+          "node_path": [
+            "naha",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "sakai",
+        {
+          "node_path": [
+            "naha",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            72,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "naha",
+        "yuegang",
+        {
+          "node_path": [
+            "naha",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              26,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "anping",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            56,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "ayutthaya",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            156,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "batavia",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "brunei",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            124,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "busan",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "fuzhou",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            46,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "guangzhou",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "hoian",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            112,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "hongkong",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            70,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "manila",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            88,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "melaka",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            148,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "nagasaki",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "naha",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "naha"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "sakai",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            72,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "ningbo",
+        "yuegang",
+        {
+          "node_path": [
+            "ningbo",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              22,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            58,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "anping",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            84,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "ayutthaya",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            184,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "batavia",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            180,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "brunei",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            152,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "busan",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            42,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "fuzhou",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            74,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "guangzhou",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            102,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "hoian",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            140,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "hongkong",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            98,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "manila",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            116,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "melaka",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            176,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "nagasaki",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              14,
+              1
+            ]
+          ],
+          "total": [
+            44,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "naha",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "naha"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            72,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "ningbo",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            72,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "sakai",
+        "yuegang",
+        {
+          "node_path": [
+            "sakai",
+            "wp_tsushima_strait",
+            "wp_east_china_sea",
+            "wp_taiwan_strait",
+            "yuegang"
+          ],
+          "segments": [
+            [
+              30,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            86,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "anping",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "anping"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            22,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "ayutthaya",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "ayutthaya"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            122,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "batavia",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "batavia"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            118,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "brunei",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "brunei"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              32,
+              1
+            ]
+          ],
+          "total": [
+            90,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "busan",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "busan"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            68,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "fuzhou",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "fuzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "total": [
+            24,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "guangzhou",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "guangzhou"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              28,
+              1
+            ]
+          ],
+          "total": [
+            40,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "hoian",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "hoian"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            78,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "hongkong",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "hongkong"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ],
+          "total": [
+            36,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "manila",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "manila"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "melaka",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_luzon_strait",
+            "wp_south_china_sea",
+            "wp_malacca_java",
+            "melaka"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              26,
+              1
+            ],
+            [
+              36,
+              1
+            ],
+            [
+              20,
+              1
+            ]
+          ],
+          "total": [
+            114,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "nagasaki",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "nagasaki"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              18,
+              1
+            ]
+          ],
+          "total": [
+            54,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "naha",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "naha"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              26,
+              1
+            ]
+          ],
+          "total": [
+            38,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "ningbo",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "ningbo"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              22,
+              1
+            ]
+          ],
+          "total": [
+            58,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "yuegang",
+        "sakai",
+        {
+          "node_path": [
+            "yuegang",
+            "wp_taiwan_strait",
+            "wp_east_china_sea",
+            "wp_tsushima_strait",
+            "sakai"
+          ],
+          "segments": [
+            [
+              12,
+              1
+            ],
+            [
+              24,
+              1
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              30,
+              1
+            ]
+          ],
+          "total": [
+            86,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ]
+    ],
+    "waypoints": [
+      "wp_east_china_sea",
+      "wp_luzon_strait",
+      "wp_malacca_java",
+      "wp_south_china_sea",
+      "wp_taiwan_strait",
+      "wp_tsushima_strait"
+    ]
+  },
+  "schema_version": 1,
+  "source_tag": "l4d-accepted",
+  "wear_chart": {
+    "chart_error": null,
+    "lanes": [
+      [
+        "A",
+        "W1",
+        "10",
+        true,
+        "1.5"
+      ],
+      [
+        "W1",
+        "B",
+        "7.5",
+        true,
+        "0.5"
+      ],
+      [
+        "B",
+        "C",
+        "2.25",
+        true,
+        "2"
+      ],
+      [
+        "A",
+        "C",
+        "20",
+        false,
+        "1.25"
+      ],
+      [
+        "C",
+        "A",
+        "20",
+        false,
+        "0.75"
+      ],
+      [
+        "C",
+        "D",
+        "4",
+        true,
+        null
+      ]
+    ],
+    "name": "wear_mult_chart",
+    "nodes": [
+      [
+        "A",
+        "port"
+      ],
+      [
+        "B",
+        "port"
+      ],
+      [
+        "C",
+        "port"
+      ],
+      [
+        "D",
+        "port"
+      ],
+      [
+        "W1",
+        "waypoint"
+      ]
+    ],
+    "queries": [
+      [
+        "A",
+        "A",
+        "ValueError"
+      ],
+      [
+        "A",
+        "B",
+        {
+          "node_path": [
+            "A",
+            "W1",
+            "B"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              15,
+              2
+            ]
+          ],
+          "total": [
+            35,
+            2
+          ],
+          "wear": [
+            15,
+            14
+          ]
+        }
+      ],
+      [
+        "A",
+        "C",
+        {
+          "node_path": [
+            "A",
+            "W1",
+            "B",
+            "C"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              15,
+              2
+            ],
+            [
+              9,
+              4
+            ]
+          ],
+          "total": [
+            79,
+            4
+          ],
+          "wear": [
+            93,
+            79
+          ]
+        }
+      ],
+      [
+        "A",
+        "D",
+        {
+          "node_path": [
+            "A",
+            "W1",
+            "B",
+            "C",
+            "D"
+          ],
+          "segments": [
+            [
+              10,
+              1
+            ],
+            [
+              15,
+              2
+            ],
+            [
+              9,
+              4
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "total": [
+            95,
+            4
+          ],
+          "wear": [
+            109,
+            95
+          ]
+        }
+      ],
+      [
+        "A",
+        "W1",
+        "ValueError"
+      ],
+      [
+        "B",
+        "A",
+        {
+          "node_path": [
+            "B",
+            "W1",
+            "A"
+          ],
+          "segments": [
+            [
+              15,
+              2
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            35,
+            2
+          ],
+          "wear": [
+            15,
+            14
+          ]
+        }
+      ],
+      [
+        "B",
+        "B",
+        "ValueError"
+      ],
+      [
+        "B",
+        "C",
+        {
+          "node_path": [
+            "B",
+            "C"
+          ],
+          "segments": [
+            [
+              9,
+              4
+            ]
+          ],
+          "total": [
+            9,
+            4
+          ],
+          "wear": [
+            2,
+            1
+          ]
+        }
+      ],
+      [
+        "B",
+        "D",
+        {
+          "node_path": [
+            "B",
+            "C",
+            "D"
+          ],
+          "segments": [
+            [
+              9,
+              4
+            ],
+            [
+              4,
+              1
+            ]
+          ],
+          "total": [
+            25,
+            4
+          ],
+          "wear": [
+            34,
+            25
+          ]
+        }
+      ],
+      [
+        "B",
+        "W1",
+        "ValueError"
+      ],
+      [
+        "C",
+        "A",
+        {
+          "node_path": [
+            "C",
+            "B",
+            "W1",
+            "A"
+          ],
+          "segments": [
+            [
+              9,
+              4
+            ],
+            [
+              15,
+              2
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            79,
+            4
+          ],
+          "wear": [
+            93,
+            79
+          ]
+        }
+      ],
+      [
+        "C",
+        "B",
+        {
+          "node_path": [
+            "C",
+            "B"
+          ],
+          "segments": [
+            [
+              9,
+              4
+            ]
+          ],
+          "total": [
+            9,
+            4
+          ],
+          "wear": [
+            2,
+            1
+          ]
+        }
+      ],
+      [
+        "C",
+        "C",
+        "ValueError"
+      ],
+      [
+        "C",
+        "D",
+        {
+          "node_path": [
+            "C",
+            "D"
+          ],
+          "segments": [
+            [
+              4,
+              1
+            ]
+          ],
+          "total": [
+            4,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "C",
+        "W1",
+        "ValueError"
+      ],
+      [
+        "D",
+        "A",
+        {
+          "node_path": [
+            "D",
+            "C",
+            "B",
+            "W1",
+            "A"
+          ],
+          "segments": [
+            [
+              4,
+              1
+            ],
+            [
+              9,
+              4
+            ],
+            [
+              15,
+              2
+            ],
+            [
+              10,
+              1
+            ]
+          ],
+          "total": [
+            95,
+            4
+          ],
+          "wear": [
+            109,
+            95
+          ]
+        }
+      ],
+      [
+        "D",
+        "B",
+        {
+          "node_path": [
+            "D",
+            "C",
+            "B"
+          ],
+          "segments": [
+            [
+              4,
+              1
+            ],
+            [
+              9,
+              4
+            ]
+          ],
+          "total": [
+            25,
+            4
+          ],
+          "wear": [
+            34,
+            25
+          ]
+        }
+      ],
+      [
+        "D",
+        "C",
+        {
+          "node_path": [
+            "D",
+            "C"
+          ],
+          "segments": [
+            [
+              4,
+              1
+            ]
+          ],
+          "total": [
+            4,
+            1
+          ],
+          "wear": [
+            1,
+            1
+          ]
+        }
+      ],
+      [
+        "D",
+        "D",
+        "ValueError"
+      ],
+      [
+        "D",
+        "W1",
+        "ValueError"
+      ],
+      [
+        "Z",
+        "A",
+        "KeyError"
+      ],
+      [
+        "Z",
+        "B",
+        "KeyError"
+      ],
+      [
+        "Z",
+        "C",
+        "KeyError"
+      ],
+      [
+        "Z",
+        "D",
+        "KeyError"
+      ],
+      [
+        "Z",
+        "W1",
+        "KeyError"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,933 @@
+{
+  "cases": [
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "b_way",
+          "t",
+          "5",
+          true,
+          null
+        ],
+        [
+          "s",
+          "b_way",
+          "5",
+          true,
+          null
+        ],
+        [
+          "a_way",
+          "t",
+          "5",
+          true,
+          null
+        ],
+        [
+          "s",
+          "a_way",
+          "5",
+          true,
+          null
+        ]
+      ],
+      "name": "diamond_reverse_insertion",
+      "nodes": [
+        [
+          "s",
+          "port"
+        ],
+        [
+          "t",
+          "port"
+        ],
+        [
+          "a_way",
+          "waypoint"
+        ],
+        [
+          "b_way",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "s",
+          "t",
+          {
+            "node_path": [
+              "s",
+              "a_way",
+              "t"
+            ],
+            "segments": [
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "t",
+          "s",
+          {
+            "node_path": [
+              "t",
+              "a_way",
+              "s"
+            ],
+            "segments": [
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "s",
+          "t",
+          "10",
+          true,
+          null
+        ],
+        [
+          "s",
+          "m",
+          "5",
+          true,
+          null
+        ],
+        [
+          "m",
+          "t",
+          "5",
+          true,
+          null
+        ]
+      ],
+      "name": "direct_vs_two_hops_tie",
+      "nodes": [
+        [
+          "s",
+          "port"
+        ],
+        [
+          "t",
+          "port"
+        ],
+        [
+          "m",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "s",
+          "t",
+          {
+            "node_path": [
+              "s",
+              "m",
+              "t"
+            ],
+            "segments": [
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "t",
+          "s",
+          {
+            "node_path": [
+              "t",
+              "m",
+              "s"
+            ],
+            "segments": [
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "s",
+          "t",
+          "10",
+          true,
+          null
+        ],
+        [
+          "s",
+          "x",
+          "5",
+          true,
+          null
+        ],
+        [
+          "x",
+          "t",
+          "5",
+          true,
+          null
+        ]
+      ],
+      "name": "direct_vs_two_hops_tie_late_mid",
+      "nodes": [
+        [
+          "s",
+          "port"
+        ],
+        [
+          "t",
+          "port"
+        ],
+        [
+          "x",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "s",
+          "t",
+          {
+            "node_path": [
+              "s",
+              "t"
+            ],
+            "segments": [
+              [
+                10,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "t",
+          "s",
+          {
+            "node_path": [
+              "t",
+              "s"
+            ],
+            "segments": [
+              [
+                10,
+                1
+              ]
+            ],
+            "total": [
+              10,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "s",
+          "a1",
+          "3",
+          true,
+          null
+        ],
+        [
+          "a1",
+          "t",
+          "3",
+          true,
+          null
+        ],
+        [
+          "s",
+          "Z1",
+          "3",
+          true,
+          null
+        ],
+        [
+          "Z1",
+          "t",
+          "3",
+          true,
+          null
+        ],
+        [
+          "s",
+          "p10",
+          "9",
+          true,
+          null
+        ],
+        [
+          "p10",
+          "t",
+          "9",
+          true,
+          null
+        ],
+        [
+          "s",
+          "p2",
+          "9",
+          true,
+          null
+        ],
+        [
+          "p2",
+          "t",
+          "9",
+          true,
+          null
+        ]
+      ],
+      "name": "case_digit_ordering",
+      "nodes": [
+        [
+          "s",
+          "port"
+        ],
+        [
+          "t",
+          "port"
+        ],
+        [
+          "Z1",
+          "waypoint"
+        ],
+        [
+          "a1",
+          "waypoint"
+        ],
+        [
+          "p10",
+          "waypoint"
+        ],
+        [
+          "p2",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "s",
+          "t",
+          {
+            "node_path": [
+              "s",
+              "Z1",
+              "t"
+            ],
+            "segments": [
+              [
+                3,
+                1
+              ],
+              [
+                3,
+                1
+              ]
+            ],
+            "total": [
+              6,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "t",
+          "s",
+          {
+            "node_path": [
+              "t",
+              "Z1",
+              "s"
+            ],
+            "segments": [
+              [
+                3,
+                1
+              ],
+              [
+                3,
+                1
+              ]
+            ],
+            "total": [
+              6,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "s",
+          "t",
+          "0.3",
+          true,
+          null
+        ],
+        [
+          "s",
+          "m",
+          "0.1",
+          true,
+          null
+        ],
+        [
+          "m",
+          "t",
+          "0.2",
+          true,
+          null
+        ]
+      ],
+      "name": "fraction_sum_tie",
+      "nodes": [
+        [
+          "s",
+          "port"
+        ],
+        [
+          "t",
+          "port"
+        ],
+        [
+          "m",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "s",
+          "t",
+          {
+            "node_path": [
+              "s",
+              "m",
+              "t"
+            ],
+            "segments": [
+              [
+                1,
+                10
+              ],
+              [
+                1,
+                5
+              ]
+            ],
+            "total": [
+              3,
+              10
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "t",
+          "s",
+          {
+            "node_path": [
+              "t",
+              "m",
+              "s"
+            ],
+            "segments": [
+              [
+                1,
+                5
+              ],
+              [
+                1,
+                10
+              ]
+            ],
+            "total": [
+              3,
+              10
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "p",
+          "q",
+          "4",
+          false,
+          null
+        ],
+        [
+          "q",
+          "r",
+          "4",
+          false,
+          null
+        ],
+        [
+          "r",
+          "wp",
+          "1",
+          true,
+          null
+        ]
+      ],
+      "name": "one_way_and_island",
+      "nodes": [
+        [
+          "p",
+          "port"
+        ],
+        [
+          "q",
+          "port"
+        ],
+        [
+          "r",
+          "port"
+        ],
+        [
+          "isle",
+          "port"
+        ],
+        [
+          "wp",
+          "waypoint"
+        ]
+      ],
+      "queries": [
+        [
+          "p",
+          "r",
+          {
+            "node_path": [
+              "p",
+              "q",
+              "r"
+            ],
+            "segments": [
+              [
+                4,
+                1
+              ],
+              [
+                4,
+                1
+              ]
+            ],
+            "total": [
+              8,
+              1
+            ],
+            "wear": [
+              1,
+              1
+            ]
+          }
+        ],
+        [
+          "r",
+          "p",
+          "RouteNotFoundError"
+        ],
+        [
+          "p",
+          "isle",
+          "RouteNotFoundError"
+        ],
+        [
+          "isle",
+          "p",
+          "RouteNotFoundError"
+        ],
+        [
+          "p",
+          "p",
+          "ValueError"
+        ],
+        [
+          "p",
+          "wp",
+          "ValueError"
+        ],
+        [
+          "zz",
+          "p",
+          "KeyError"
+        ],
+        [
+          "p",
+          "zz",
+          "KeyError"
+        ]
+      ]
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "b",
+          "1",
+          true,
+          null
+        ]
+      ],
+      "name": "err_dup_node",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ],
+        [
+          "a",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "KeyError",
+      "lanes": [
+        [
+          "x",
+          "b",
+          "1",
+          true,
+          null
+        ]
+      ],
+      "name": "err_unknown_from",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "KeyError",
+      "lanes": [
+        [
+          "a",
+          "x",
+          "1",
+          false,
+          null
+        ]
+      ],
+      "name": "err_unknown_to",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "b",
+          "1",
+          false,
+          null
+        ],
+        [
+          "a",
+          "b",
+          "2",
+          false,
+          null
+        ]
+      ],
+      "name": "err_dup_edge",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "b",
+          "1",
+          true,
+          null
+        ],
+        [
+          "b",
+          "a",
+          "2",
+          false,
+          null
+        ]
+      ],
+      "name": "err_dup_edge_bidir",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "a",
+          "1",
+          true,
+          null
+        ]
+      ],
+      "name": "err_self_loop",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "b",
+          "0",
+          true,
+          null
+        ]
+      ],
+      "name": "err_zero_distance",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": "ValueError",
+      "lanes": [
+        [
+          "a",
+          "b",
+          "1",
+          true,
+          "-0.5"
+        ]
+      ],
+      "name": "err_negative_wear",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": []
+    },
+    {
+      "chart_error": null,
+      "lanes": [
+        [
+          "a",
+          "b",
+          "3",
+          true,
+          "0"
+        ]
+      ],
+      "name": "ok_zero_wear",
+      "nodes": [
+        [
+          "a",
+          "port"
+        ],
+        [
+          "b",
+          "port"
+        ]
+      ],
+      "queries": [
+        [
+          "a",
+          "b",
+          {
+            "node_path": [
+              "a",
+              "b"
+            ],
+            "segments": [
+              [
+                3,
+                1
+              ]
+            ],
+            "total": [
+              3,
+              1
+            ],
+            "wear": [
+              0,
+              1
+            ]
+          }
+        ]
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "source_tag": "l4d-accepted"
+}

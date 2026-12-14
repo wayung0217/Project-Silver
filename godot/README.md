@@ -26,9 +26,17 @@ godot/
 
 ## 本機執行
 ```
+GODOT="$(scripts/ensure_godot.sh)"   # 自動下載並快取鎖定版 Godot 於 ~/.cache（或 /tmp），輸出執行檔路徑；不進 Git
 python3 scripts/gen_godot_golden.py --check
-godot --headless --path godot --script res://tests/golden_runner.gd
+"$GODOT" --headless --path godot --script res://tests/golden_runner.gd
 ```
+
+## M1 數值核心（`core/num/`、`core/world/`）
+- `int128_math.gd`：128-bit 安全 `mul_div_floor/ceil`、`div_floor/ceil`（與 Python `//` 捨入一致）；溢位／除以 0 設定 `last_error`，不悄悄繞回。不支援除數為 int64 最小值。
+- `int_frac.gd`：`IntFrac` = `PackedInt64Array [分子, 分母]`（禁用 `Vector2i`，它只有 32-bit）。
+- `fixed_point.gd`：純 int raw ＋ 靜態函式；`MoneyRounding`、`precision` 載入校驗、十進位字串嚴格解析。
+- `sea_chart.gd`：確定性最短航路、`compute_voyage_ticks`、逐 tick 航程推進。
+- 黃金檔由 `scripts/gen_godot_golden.py`（`scripts/godot_golden_m1.py`）以 Python 核心為 Oracle 產生。
 
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）

@@ -538,3 +538,17 @@
 - **本地驗證**：VM 下載 4.8-stable 成功，`--headless --version` 為 `4.8.stable.official.6b1d9928d`；黃金檔 `--check` 通過；`golden_runner.gd` 共 70 項檢查全過。
 - **未驗證**：雲端 `godot-ci.yml` 尚待使用者查看；Windows 桌機尚未實測；為固定 SHA-256，新增 `.gitattributes` 強制 `data/*.json` 為 LF（對 Python 無影響，推論）。
 - **下一步**：M1 Layer 0（`fixed_point`、`sea_chart`）。
+
+---
+
+## 2026-12 Godot 移植專項 M1（`G1-Layer0-Foundation`）
+
+- **範圍**：打 `g0-accepted` 標籤後切出分支；新增 `godot/core/num/`（`int128_math`、`int_frac`、`fixed_point`）、`godot/core/world/sea_chart.gd`、`godot/tests/m1_suites.gd`、6 份 M1 黃金檔、`scripts/godot_golden_m1.py`、`scripts/audit_fraction_bounds.py`、`scripts/ensure_godot.sh`；未動 `src/`、`tests/`、`data/`、`docs/design/`、`ci-and-stress.yml`。
+- **已執行並通過（本地）**：`golden_runner.gd` 38,589 項檢查全過（含重用 `tests/golden/phase1_fixed_point.json`、真實 `world_map.json` 16×15=240 航路、航行 tick 表與逐 tick 軌跡）；對 6 份 M1 黃金檔各做一次故意偏差，比對器皆以 exit 1 攔截，已還原；`gen_godot_golden.py --check` 通過；新增 Python 腳本 `mypy --strict` 通過。
+- **踩坑**：①首版 `IntFrac.div` 在除數為 int64 最小值時直接報溢位，被黃金檔揭穿（Python 結果可落回 int64），改為先交叉約分再合併正負號；②`IntFrac.make` 原先先取負號，使 `Fraction(1, MIN)` 等邊界判斷不一致，改為先約分再正規化符號；③GDScript 字串 `"\u0000"` 會被當成 NUL 字元，改用 `->` 當鍵分隔。
+- **溢位審計結論（10 天 Seed 42 實測＋代數推導）**：
+  - 實測 10 天建立約 68.8 萬個 `Fraction`；**超過 62 位元者全部出自 `trader_ai._waterfill_space_trajectory`（最大約 252 位元）與 `handle_docked_trader_fleet`（3 次、71 位元）**；其他模組（pricing、ledger、market、settlement、accounting、warehouse 等）10 天內皆未超過 62 位元。
+  - 12 年金額 raw 約 `1.32×10^11`（約 37 位元），兩個金額 raw 相乘約 74 位元，落在 128-bit 中間值內；三者連乘約 111 位元，仍可行。結論：**M2～M4A 以 int64＋128-bit 中間值為充裕；唯獨 M4B（`trader_ai` 水位填充）必須先重新設計**（改以整數分段／先約分／必要時有限 BigInt），不可直接照搬 `Fraction`。
+  - 靜態掃描列出 14 個可變狀態類別含 `Fraction` 欄位（以快取、遙測與設定為主，另有 `Fleet`、`SingleCitySimulation._satisfactions`、`TrampTraderAI`），M2 之後各模組開工前須逐一確認是否需量化。
+- **未驗證／限制**：審計僅 10 天，長期（360 天／12 年）Fraction 大小只靠代數推導，未實測；審計腳本 10 天含攔截負擔約 7.5 秒，超過原定 5 秒目標（`--days 3` 約 4.6 秒內完成）；`mul_div` 慢路徑為逐位元除法，效能未壓測（M5 長跑前須評估）；雲端 Godot CI 待使用者確認；不支援除數為 int64 最小值（明確報錯）。
+- **下一步**：M2（`ledger`、`pricing`、`warehouse`）。

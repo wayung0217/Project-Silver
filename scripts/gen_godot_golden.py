@@ -1,6 +1,7 @@
 """產生 Godot 移植專項 M0 煙霧黃金檔（godot/tests/golden/m0_smoke.json）。
 
 內容：根目錄 data/*.json 的 SHA-256 與頂層鍵數、64-bit 整數邊界值與來源標記。
+M1 起另含 scripts/godot_golden_m1.py 產生的 6 份黃金檔（以 Python 核心為 Oracle）。
 用法：
     python3 scripts/gen_godot_golden.py          # 重新寫出黃金檔
     python3 scripts/gen_godot_golden.py --check  # 僅驗證倉庫內黃金檔未被手改（供 CI 使用）
@@ -15,8 +16,11 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "src"))
 DATA_DIR = REPO_ROOT / "data"
-GOLDEN_PATH = REPO_ROOT / "godot" / "tests" / "golden" / "m0_smoke.json"
+GOLDEN_DIR = REPO_ROOT / "godot" / "tests" / "golden"
+GOLDEN_PATH = GOLDEN_DIR / "m0_smoke.json"
 
 # 來源封存標籤與提交（規格已定：Python 核心凍結於 l4d-accepted）。
 SOURCE_TAG = "l4d-accepted"
@@ -59,23 +63,38 @@ def render(golden: dict[str, object]) -> str:
     return json.dumps(golden, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def all_goldens() -> dict[str, str]:
+    from scripts.godot_golden_m1 import build_all
+
+    out: dict[str, str] = {GOLDEN_PATH.name: render(build_golden())}
+    for name, golden in build_all().items():
+        out[name] = render(golden)
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="只檢查不寫檔")
     args = parser.parse_args()
-    text = render(build_golden())
+    goldens = all_goldens()
     if args.check:
-        if not GOLDEN_PATH.exists():
-            print(f"黃金檔不存在：{GOLDEN_PATH}", file=sys.stderr)
+        bad = 0
+        for name, text in goldens.items():
+            path = GOLDEN_DIR / name
+            if not path.exists():
+                print(f"黃金檔不存在：{path}", file=sys.stderr)
+                bad += 1
+            elif path.read_bytes().decode("utf-8") != text:
+                print(f"黃金檔與重新產生結果不一致：{name}", file=sys.stderr)
+                bad += 1
+        if bad:
             return 1
-        if GOLDEN_PATH.read_bytes().decode("utf-8") != text:
-            print("黃金檔與重新產生結果不一致（可能被手改或 data/ 已變動）", file=sys.stderr)
-            return 1
-        print("黃金檔檢查通過")
+        print(f"黃金檔檢查通過（{len(goldens)} 份）")
         return 0
-    GOLDEN_PATH.parent.mkdir(parents=True, exist_ok=True)
-    GOLDEN_PATH.write_bytes(text.encode("utf-8"))
-    print(f"已寫出 {GOLDEN_PATH}")
+    GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+    for name, text in goldens.items():
+        (GOLDEN_DIR / name).write_bytes(text.encode("utf-8"))
+        print(f"已寫出 {name}（{len(text)} 位元組）")
     return 0
 
 
