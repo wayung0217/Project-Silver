@@ -295,6 +295,22 @@ func _big_curve_of(good_id: String, is_specialty: bool) -> Dictionary:
 	return bc
 
 
+## 夾制後折點序列（BigFrac 版，復用快取）：Array of [x(BigFrac), y(BigFrac)]；失敗回傳空陣列。
+func clamped_days_knots_big(good_id: String, is_specialty: bool) -> Array:
+	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
+	if bc.is_empty():
+		return []
+	return bc["knots"]
+
+
+## 回傳商品天花板價（BigFrac）；查無貨種設 KeyError 並回傳空陣列。
+func price_ceiling_big(good_id: String) -> Array:
+	if not _profiles.has(good_id):
+		Int128Math._fail(ERR_KEY)
+		return []
+	return BigFrac.from_int_frac(_profiles[good_id][P_CEILING])
+
+
 ## 回傳預計算價位燈號邊界與地板價：[d1, d2_low, d2_high, d3, floor]（皆為 IntFrac）。
 func band_bounds(good_id: String, is_specialty: bool) -> Array:
 	var curve: Dictionary = _curve_of(good_id, is_specialty)
