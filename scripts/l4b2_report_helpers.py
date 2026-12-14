@@ -272,6 +272,18 @@ def build_l4b2_report_payload(
             ship_type_names=ship_type_names,
             fleet_mandate_roles=fleet_mandate_roles,
         )
+        cl_by_city = accounting_summary.get("city_lord_by_city")
+        if isinstance(cl_by_city, dict):
+            d1_tel = built.city_expansion_engine.telemetry_snapshot()
+            for cid, c_row in cl_by_city.items():
+                if isinstance(c_row, dict):
+                    d1_c = d1_tel.by_city.get(cid)
+                    c_row["housing_wallet_gate_skips"] = (
+                        d1_c.housing_wallet_gate_skips if d1_c is not None else 0
+                    )
+                    c_row["workshop_wallet_gate_skips"] = (
+                        d1_c.workshop_wallet_gate_skips if d1_c is not None else 0
+                    )
         mem_bytes = estimate_accounting_engine_memory_bytes(ae)
         accounting_summary["accounting_engine_memory_bytes"] = mem_bytes
         accounting_summary["accounting_engine_memory_mb"] = round(

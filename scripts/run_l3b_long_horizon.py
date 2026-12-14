@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from silver_sim import (
+    AccountId,
     AccountType,
     BuiltWorld,
     ConstructionKind,
@@ -384,7 +385,13 @@ def run_long_horizon_seed(
 
     # 增量帳本掃描游標與累計容器
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
-    city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
+    city_acct_to_id: dict[AccountId, str] = {
+        acct: cid for cid, acct in built.city_accounts.items()
+    }
+    for cid, acct in built.city_lord_accounts.items():
+        city_acct_to_id[acct] = cid
+    for cid, acct in built.city_treasury_accounts.items():
+        city_acct_to_id[acct] = cid
     last_ledger_seq = 0
     buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
@@ -2043,6 +2050,12 @@ def run_long_horizon_seed(
             and l4c_goods_diff == 0
             and shipbuilding_cash_reconcile_diff_raw == 0
             and l4c_illegal_cnt == 0
+            and int(
+                l4b2_payload["accounting_summary"].get(
+                    "city_lord_division_reconcile_max_diff_raw", 0
+                )
+            )
+            == 0
         )
 
         phase_timings["harness_milestone_snapshot"] = (

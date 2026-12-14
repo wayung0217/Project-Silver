@@ -125,6 +125,7 @@ class AcceptanceScorecard:
     ship_type_ecology_rows: tuple[dict[str, Any], ...] = ()
     accounting_summary: dict[str, Any] | None = None
     shipbuilding_telemetry: dict[str, Any] | None = None
+    city_name_by_id: dict[str, str] | None = None
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -690,6 +691,27 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
             0,
             lambda b, d: _shipbuilding_top_num(
                 b, d, "illegal_shipbuilding_violation_count"
+            ),
+        ),
+        MetricSpec(
+            "city_lord_division_reconcile_max_diff_raw",
+            "conservation",
+            "城主雙分部對總帳誤差",
+            "raw",
+            0,
+            lambda b, d: _first_non_none(
+                _get_num(
+                    _funded_subrun(b), "city_lord_division_reconcile_max_diff_raw"
+                ),
+                _get_num(
+                    _accounting_sum(b, None),
+                    "city_lord_division_reconcile_max_diff_raw",
+                ),
+                _get_num(d, "city_lord_division_reconcile_max_diff_raw"),
+                _get_num(
+                    _accounting_sum(None, d),
+                    "city_lord_division_reconcile_max_diff_raw",
+                ),
             ),
         ),
         # 2. 人口與民生穩糧
@@ -1547,6 +1569,9 @@ def _synthesize_baseline_from_lh(
         ),
         "accounting_cash_reconcile_max_diff_raw": rl.get(
             "accounting_cash_reconcile_max_diff_raw"
+        ),
+        "city_lord_division_reconcile_max_diff_raw": rl.get(
+            "city_lord_division_reconcile_max_diff_raw"
         ),
         "fleet_to_trader_pnl_max_diff_raw": rl.get(
             "fleet_to_trader_pnl_max_diff_raw"
@@ -2419,6 +2444,19 @@ def extract_scorecard(
         long_horizon_json=long_horizon_json,
     )
 
+    city_name_map: dict[str, str] = {}
+    eff_funded = _funded_subrun(eff_base)
+    for c_rep in _as_list((eff_funded or {}).get("city_reports")):
+        cid_val = c_rep.get("city_id")
+        cname_val = c_rep.get("name_zh_tw")
+        if (
+            isinstance(cid_val, str)
+            and cid_val
+            and isinstance(cname_val, str)
+            and cname_val
+        ):
+            city_name_map[cid_val] = cname_val
+
     return AcceptanceScorecard(
         schema_version="l4c_acceptance_scorecard_v4",
         groups=groups,
@@ -2439,6 +2477,7 @@ def extract_scorecard(
         ship_type_ecology_rows=_ship_ecology_rows(eff_base, diag_json),
         accounting_summary=_accounting_sum(eff_base, diag_json),
         shipbuilding_telemetry=_shipbuilding_tel(eff_base, diag_json),
+        city_name_by_id=city_name_map or None,
     )
 
 
@@ -2586,6 +2625,18 @@ def format_scorecard_markdown(
         dock_tot = _as_dict(acc.get("dockyard_total")) or {}
         light_tot = _as_dict(acc.get("lighterage_total")) or {}
 
+        div_diff = acc.get("city_lord_division_reconcile_max_diff_raw")
+        div_part = (
+            f"、城主雙分部對總帳最大誤差 `{div_diff}` raw"
+            if div_diff is not None
+            else ""
+        )
+        cl_tot = _as_dict(acc.get("city_lords_total"))
+        ct_tot = _as_dict(acc.get("city_treasury_total"))
+        cl_ws_div = _as_dict(acc.get("city_lord_workshop_division_total"))
+        cl_h_div = _as_dict(acc.get("city_lord_housing_division_total"))
+        has_four_acct_tbl = cl_tot is not None or ct_tot is not None
+
         lines.extend(
             [
                 "---",
@@ -2594,7 +2645,7 @@ def format_scorecard_markdown(
                 "",
                 (
                     f"- **對帳與記憶體驗證**：全圖現金調節最大誤差 `{acc.get('accounting_cash_reconcile_max_diff_raw', 'N/A')}` raw、"
-                    f"船隊利潤中心對總帳最大誤差 `{acc.get('fleet_to_trader_pnl_max_diff_raw', 'N/A')}` raw、"
+                    f"船隊利潤中心對總帳最大誤差 `{acc.get('fleet_to_trader_pnl_max_diff_raw', 'N/A')}` raw{div_part}、"
                     f"會計引擎實測佔用記憶體 `{_fmt_num(acc.get('accounting_engine_memory_mb'), 4)}` MB"
                 ),
                 "",
@@ -2624,9 +2675,29 @@ def format_scorecard_markdown(
             if ab is not None:
                 _append_pnl_row(arch_label_map.get(ak, ak), ab)
         _append_pnl_row("**22 商合計 (traders_total)**", tr_tot)
-        _append_pnl_row(
-            f"16 城城市公庫 ({cities_tot.get('city_count', 16)}城合計)", cities_tot
-        )
+        if has_four_acct_tbl:
+            _append_pnl_row(
+                f"16 城市場結算池 ({cities_tot.get('city_count', 16)}城合計)",
+                cities_tot,
+            )
+            if cl_tot is not None:
+                _append_pnl_row(
+                    f"16 城獨立城主合計 ({cl_tot.get('city_lord_count', 16)}城)",
+                    cl_tot,
+                )
+            if cl_ws_div is not None:
+                _append_pnl_row("└─ 城主：工坊實業分部", cl_ws_div)
+            if cl_h_div is not None:
+                _append_pnl_row("└─ 城主：住宅收租分部", cl_h_div)
+            if ct_tot is not None:
+                _append_pnl_row(
+                    f"16 城城市金庫合計 ({ct_tot.get('city_treasury_count', 16)}城)",
+                    ct_tot,
+                )
+        else:
+            _append_pnl_row(
+                f"16 城城市公庫 ({cities_tot.get('city_count', 16)}城合計)", cities_tot
+            )
         _append_pnl_row("各政權稅收專戶合計", gov_tot)
         _append_pnl_row("獨立船塢業主專戶合計", dock_tot)
         _append_pnl_row("獨立駁船業主專戶合計", light_tot)
@@ -2844,6 +2915,206 @@ def format_scorecard_markdown(
                         f"{_fmt_num(rr_ws.get('net_margin_pct'), 1)}% |"
                     )
                 lines.append("")
+
+        tb = _as_dict(acc.get("three_track_benchmarks"))
+        if tb is not None:
+            std_ws_caps = _as_dict(tb.get("workshop_standard_capex_by_tier")) or {}
+            sh = _as_dict(tb.get("shipping")) or {}
+            ws_map = _as_dict(tb.get("workshops")) or {}
+            h_map = _as_dict(tb.get("housing")) or {}
+            ws_tot_row = _as_dict(ws_map.get("total")) or {}
+            h_tot_row = _as_dict(h_map.get("total")) or {}
+
+            def _fmt_pct_cell(val: float | int | None) -> str:
+                return f"{_fmt_num(val, 2)}%" if val is not None else "N/A"
+
+            def _fmt_yr_cell(val: float | int | None) -> str:
+                return f"{_fmt_num(val, 2)}年" if val is not None else "N/A"
+
+            lines.extend(
+                [
+                    "### 4. 三大賽道報酬率橫向對標表（開船貿易 vs 開工坊 vs 蓋房收租）",
+                    "",
+                    (
+                        f"- **年化與建造成本基準**：全年 `{_fmt_num(tb.get('days_per_year'), 0)}` 天；"
+                        f"標準住宅（`{_fmt_num(tb.get('housing_standard_beds'), 0)}` 床）建造成本 `{_fmt_num(tb.get('housing_standard_capex'), 1)}` 元；"
+                        f"工坊單座標準建造成本 `T1={_fmt_num(std_ws_caps.get('T1'), 1)}` ／ `T2={_fmt_num(std_ws_caps.get('T2'), 1)}` ／ `T3={_fmt_num(std_ws_caps.get('T3'), 1)}` 元；"
+                        f"期間實支建廠 CapEx `{_fmt_num(ws_tot_row.get('actual_capex_spent'), 1)}` 元、實支蓋房 CapEx `{_fmt_num(h_tot_row.get('actual_capex_spent'), 1)}` 元"
+                    ),
+                    "",
+                    "| 賽道 / 分級 | 總營收(元) | 不含稅 COGS(元) | 毛利(元) | 毛利率% | 費用構成(元) | 營業純利(元) | 營業純利率% | 參考資本／單價(元) | 年化建造成本回報率(ROI%) | 靜態回本年數 |",
+                    "|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|",
+                ]
+            )
+            sh_opex_desc = (
+                f"稅 {_fmt_num(sh.get('trade_tax'), 0)} / 薪 {_fmt_num(sh.get('crew_wages'), 0)} / "
+                f"修 {_fmt_num(sh.get('ship_repair'), 0)} / 駁 {_fmt_num(sh.get('lighterage_fee'), 0)}"
+            )
+            lines.append(
+                f"| **開船貿易（22 商合計）** | {_fmt_num(sh.get('total_revenue'), 1)} | "
+                f"{_fmt_num(sh.get('cogs'), 1)} | {_fmt_num(sh.get('gross_profit'), 1)} | "
+                f"{_fmt_pct_cell(sh.get('gross_margin_pct'))} | {sh_opex_desc} | "
+                f"{_fmt_num(sh.get('operating_net_profit'), 1)} | "
+                f"{_fmt_pct_cell(sh.get('operating_net_margin_pct'))} | "
+                f"{_fmt_num(sh.get('avg_capital_deployed'), 1)} | "
+                f"{_fmt_pct_cell(sh.get('annualized_capex_roi_pct'))} | "
+                f"{_fmt_yr_cell(sh.get('static_payback_years'))} |"
+            )
+            for tier_key, tier_label in (
+                ("T1", "開工坊 — T1 基礎"),
+                ("T2", "開工坊 — T2 加工"),
+                ("T3", "開工坊 — T3 高階"),
+                ("total", "**開工坊合計（T1–T3）**"),
+            ):
+                w_row = _as_dict(ws_map.get(tier_key))
+                if w_row is None:
+                    continue
+                w_cap = _first_non_none(
+                    _get_num(w_row, "avg_capital_deployed"),
+                    _get_num(w_row, "std_capex_per_unit"),
+                )
+                w_opex_desc = (
+                    f"工資 {_fmt_num(w_row.get('wages'), 0)} / 地租 {_fmt_num(w_row.get('land_rent'), 0)}"
+                )
+                lines.append(
+                    f"| {tier_label} | {_fmt_num(w_row.get('total_revenue'), 1)} | "
+                    f"{_fmt_num(w_row.get('cogs'), 1)} | {_fmt_num(w_row.get('gross_profit'), 1)} | "
+                    f"{_fmt_pct_cell(w_row.get('gross_margin_pct'))} | {w_opex_desc} | "
+                    f"{_fmt_num(w_row.get('operating_net_profit'), 1)} | "
+                    f"{_fmt_pct_cell(w_row.get('operating_net_margin_pct'))} | "
+                    f"{_fmt_num(w_cap, 1)} | "
+                    f"{_fmt_pct_cell(w_row.get('annualized_capex_roi_pct'))} | "
+                    f"{_fmt_yr_cell(w_row.get('static_payback_years'))} |"
+                )
+            for zone_key, zone_label in (
+                ("inner_core", "蓋房收租 — 內城 (`inner_core`)"),
+                ("city_outer", "蓋房收租 — 外城 (`city_outer`)"),
+                ("suburb", "蓋房收租 — 郊區 (`suburb`)"),
+                ("total", "**蓋房收租合計（三圈）**"),
+            ):
+                h_row = _as_dict(h_map.get(zone_key))
+                if h_row is None:
+                    continue
+                h_cap = _first_non_none(
+                    _get_num(h_row, "avg_capital_deployed"),
+                    _get_num(h_row, "std_capex_per_unit"),
+                )
+                h_opex_desc = f"地租 {_fmt_num(h_row.get('land_rent'), 1)}"
+                lines.append(
+                    f"| {zone_label} | {_fmt_num(h_row.get('rent_income'), 1)} | "
+                    f"— | — | — | {h_opex_desc} | "
+                    f"{_fmt_num(h_row.get('net_rent_profit'), 1)} | "
+                    f"{_fmt_pct_cell(h_row.get('net_rent_margin_pct'))} | "
+                    f"{_fmt_num(h_cap, 1)} | "
+                    f"{_fmt_pct_cell(h_row.get('annualized_capex_roi_pct'))} | "
+                    f"{_fmt_yr_cell(h_row.get('static_payback_years'))} |"
+                )
+            lines.append("")
+
+        cl_by_city = _as_dict(acc.get("city_lord_by_city"))
+        ct_by_city = _as_dict(acc.get("city_treasury_by_city")) or {}
+        if cl_by_city:
+            lines.extend(
+                [
+                    "### 5. 16 城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表",
+                    "",
+                    "| 城市 | 城主期末現金(元) | 歷史最低谷(元) | 觸及2萬擋建(住/工) | 工坊純利(元) | 工坊純利率% | 住宅淨租(元) | 收租年化ROI% | 蓋房／建廠 CapEx(元) | 金庫地租(元) | 金庫貿易稅(元) | 金庫期末公帑(元) |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            city_names = scorecard.city_name_by_id or {}
+            sum_cl_cash = 0.0
+            min_cl_trough: float | None = None
+            sum_h_skips = 0
+            sum_w_skips = 0
+            has_all_skips = True
+            sum_ws_net = 0.0
+            sum_h_net = 0.0
+            sum_cap_h = 0.0
+            sum_cap_ws = 0.0
+            sum_ct_lr = 0.0
+            sum_ct_tax = 0.0
+            sum_ct_cash = 0.0
+            for cid in sorted(cl_by_city.keys()):
+                cl_row = _as_dict(cl_by_city.get(cid)) or {}
+                ct_row = _as_dict(ct_by_city.get(cid)) or {}
+                ws_div = _as_dict(cl_row.get("workshop_div")) or {}
+                h_div = _as_dict(cl_row.get("housing_div")) or {}
+                c_label = f"{city_names[cid]} (`{cid}`)" if cid in city_names else f"`{cid}`"
+                cl_cash = _get_num(cl_row, "cash_end_whole")
+                cl_min = _get_num(cl_row, "min_cash_whole")
+                h_skip = _get_num(cl_row, "housing_wallet_gate_skips")
+                w_skip = _get_num(cl_row, "workshop_wallet_gate_skips")
+                ws_net = _get_num(ws_div, "operating_net_profit")
+                ws_nm = _get_num(cl_row, "workshop_net_margin_pct")
+                h_net = _get_num(h_div, "operating_net_profit")
+                h_roi = _get_num(cl_row, "housing_annualized_roi_pct")
+                cap_h = _get_num(h_div, "capex_housing")
+                cap_ws = _get_num(ws_div, "capex_workshop")
+                ct_lr = _get_num(ct_row, "land_rent_income_whole")
+                ct_tax = _get_num(ct_row, "trade_tax_income_whole")
+                ct_cash = _get_num(ct_row, "cash_end_whole")
+
+                if cl_cash is not None:
+                    sum_cl_cash += float(cl_cash)
+                if cl_min is not None:
+                    min_cl_trough = (
+                        float(cl_min)
+                        if min_cl_trough is None
+                        else min(min_cl_trough, float(cl_min))
+                    )
+                if h_skip is not None and w_skip is not None:
+                    sum_h_skips += int(h_skip)
+                    sum_w_skips += int(w_skip)
+                else:
+                    has_all_skips = False
+                if ws_net is not None:
+                    sum_ws_net += float(ws_net)
+                if h_net is not None:
+                    sum_h_net += float(h_net)
+                if cap_h is not None:
+                    sum_cap_h += float(cap_h)
+                if cap_ws is not None:
+                    sum_cap_ws += float(cap_ws)
+                if ct_lr is not None:
+                    sum_ct_lr += float(ct_lr)
+                if ct_tax is not None:
+                    sum_ct_tax += float(ct_tax)
+                if ct_cash is not None:
+                    sum_ct_cash += float(ct_cash)
+
+                skip_cell = (
+                    f"{int(h_skip)} / {int(w_skip)}"
+                    if h_skip is not None and w_skip is not None
+                    else "N/A"
+                )
+                lines.append(
+                    f"| {c_label} | {_fmt_num(cl_cash, 1)} | {_fmt_num(cl_min, 1)} | "
+                    f"{skip_cell} | {_fmt_num(ws_net, 1)} | "
+                    f"{f'{_fmt_num(ws_nm, 1)}%' if ws_nm is not None else 'N/A'} | "
+                    f"{_fmt_num(h_net, 1)} | "
+                    f"{f'{_fmt_num(h_roi, 1)}%' if h_roi is not None else 'N/A'} | "
+                    f"{_fmt_num(cap_h, 0)} / {_fmt_num(cap_ws, 0)} | "
+                    f"{_fmt_num(ct_lr, 1)} | {_fmt_num(ct_tax, 1)} | {_fmt_num(ct_cash, 1)} |"
+                )
+
+            tb_ref = _as_dict(acc.get("three_track_benchmarks")) or {}
+            tb_ws_tot = _as_dict((_as_dict(tb_ref.get("workshops")) or {}).get("total")) or {}
+            tb_h_tot = _as_dict((_as_dict(tb_ref.get("housing")) or {}).get("total")) or {}
+            tot_ws_nm = _get_num(tb_ws_tot, "operating_net_margin_pct")
+            tot_h_roi = _get_num(tb_h_tot, "annualized_capex_roi_pct")
+            lines.append(
+                f"| **{len(cl_by_city)} 城合計** | **{_fmt_num(sum_cl_cash, 1)}** | "
+                f"**最低 {_fmt_num(min_cl_trough, 1)}** | "
+                f"**{f'{sum_h_skips} / {sum_w_skips}' if has_all_skips else 'N/A'}** | "
+                f"**{_fmt_num(sum_ws_net, 1)}** | "
+                f"**{f'{_fmt_num(tot_ws_nm, 1)}%' if tot_ws_nm is not None else 'N/A'}** | "
+                f"**{_fmt_num(sum_h_net, 1)}** | "
+                f"**{f'{_fmt_num(tot_h_roi, 1)}%' if tot_h_roi is not None else 'N/A'}** | "
+                f"**{_fmt_num(sum_cap_h, 0)} / {_fmt_num(sum_cap_ws, 0)}** | "
+                f"**{_fmt_num(sum_ct_lr, 1)}** | **{_fmt_num(sum_ct_tax, 1)}** | **{_fmt_num(sum_ct_cash, 1)}** |"
+            )
+            lines.append("")
 
     if scorecard.shipbuilding_telemetry:
         sb = scorecard.shipbuilding_telemetry

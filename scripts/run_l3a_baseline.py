@@ -36,7 +36,7 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fleet import FleetStatus
-from silver_sim.ledger import AccountType
+from silver_sim.ledger import AccountId, AccountType
 from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
@@ -518,7 +518,13 @@ def _run_subrun(
     locked_day_demand: dict[str, dict[str, Fraction]] = {}
 
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
-    city_acct_to_id = {acct: cid for cid, acct in built.city_accounts.items()}
+    city_acct_to_id: dict[AccountId, str] = {
+        acct: cid for cid, acct in built.city_accounts.items()
+    }
+    for cid, acct in built.city_lord_accounts.items():
+        city_acct_to_id[acct] = cid
+    for cid, acct in built.city_treasury_accounts.items():
+        city_acct_to_id[acct] = cid
     last_ledger_seq = 0
     buy_spend_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     sell_rev_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
@@ -1130,7 +1136,12 @@ def _run_subrun(
                 consumer_shortage_days=consumer_short_days[cid],
                 consumer_band4_days=consumer_band4_days[cid],
                 final_city_wallet_whole=round(
-                    ledger.balance_of(built.city_accounts[cid]).raw / m_scale,
+                    ledger.balance_of(
+                        built.city_treasury_accounts[cid]
+                        if cid in built.city_treasury_accounts
+                        else built.city_accounts[cid]
+                    ).raw
+                    / m_scale,
                     MONEY_ROUND_DIGITS,
                 ),
                 city_tax_revenue_whole=round(
@@ -1785,6 +1796,17 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                     f"- **16 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
                     f"（非負城市 `{sum(1 for c in sub.city_reports if c.final_city_wallet_whole >= 0)}/{len(sub.city_reports)}` 座），"
                     f"城市實得貿易稅合計 `{sum(c.city_tax_revenue_whole for c in sub.city_reports):,.1f}` 元"
+                ),
+                *(
+                    [
+                        (
+                            f"- **四帳分離（CITY_LORD / CITY_TREASURY）摘要**：城主雙分部對帳 `{sub.accounting_summary.get('city_lord_division_reconcile_max_diff_raw', 0)}` raw、"
+                            f"城主實業＋收租合計純利 `{float((sub.accounting_summary.get('city_lords_total') or {}).get('operating_net_profit', 0.0)):+,.1f}` 元、"
+                            f"城市金庫地租收入 `{float((sub.accounting_summary.get('city_treasury_total') or {}).get('land_rent_income', 0.0)):,.1f}` 元"
+                        )
+                    ]
+                    if sub.accounting_summary.get("city_lords_total") is not None
+                    else []
                 ),
                 "",
                 "### 16 城期初期末人口與床位總覽表",

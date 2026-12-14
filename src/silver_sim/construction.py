@@ -34,6 +34,15 @@ from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
 if TYPE_CHECKING:
     from silver_sim.accounting import AccountingEngine
+    from silver_sim.market import CityMarket
+
+
+def _is_city_side_account(account: AccountId) -> bool:
+    return account.account_type in (
+        AccountType.CITY,
+        AccountType.CITY_LORD,
+        AccountType.CITY_TREASURY,
+    )
 
 
 class HousingZoneRing(str, Enum):
@@ -261,6 +270,7 @@ class WorkshopProjectSpec:
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
     recipe_id: str | None = None
+    tier: int = 1
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
@@ -277,6 +287,8 @@ class WorkshopProjectSpec:
             raise ValueError("output_good_id must be non-empty")
         if self.full_output_qty.raw <= 0:
             raise ValueError("full_output_qty must be > 0")
+        if isinstance(self.tier, bool) or not isinstance(self.tier, int) or self.tier < 1:
+            raise ValueError(f"tier must be >= 1 int, got {self.tier!r}")
         if self.recipe_id is None:
             object.__setattr__(self, "recipe_id", self.output_good_id)
 
@@ -447,7 +459,7 @@ class ConstructionManager:
     ) -> Quantity:
         reserve_days = (
             self._rules.city_safety_reserve_days
-            if owner_account.account_type is AccountType.CITY
+            if _is_city_side_account(owner_account)
             else self._rules.player_safety_reserve_days
         )
         if reserve_days == 0:
@@ -460,9 +472,9 @@ class ConstructionManager:
     def _validate_owner_and_warehouse(
         self, owner_account: AccountId, owner_warehouse: Warehouse, ledger: Ledger
     ) -> None:
-        if owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
+        if not (_is_city_side_account(owner_account) or owner_account.account_type is AccountType.PLAYER):
             raise ValueError(
-                "Construction owner must be CITY or PLAYER, "
+                "Construction owner must be CITY, CITY_LORD, CITY_TREASURY, or PLAYER, "
                 f"got {owner_account.account_type.value}"
             )
         wid = owner_warehouse.warehouse_id
@@ -470,10 +482,10 @@ class ConstructionManager:
             raise ValueError(
                 f"Warehouse city {wid.city_id!r} != construction manager city {self._city_id!r}"
             )
-        if owner_account.account_type is AccountType.CITY:
+        if _is_city_side_account(owner_account):
             if wid.owner_type is not WarehouseOwnerType.CITY:
                 raise ValueError(
-                    f"CITY construction requires CITY warehouse, got {wid.owner_type.value}"
+                    f"City-side construction requires CITY warehouse, got {wid.owner_type.value}"
                 )
         else:
             if wid.owner_type is not WarehouseOwnerType.PLAYER:
@@ -570,11 +582,12 @@ class ConstructionManager:
         owner_account: AccountId,
         cash_cost: Money,
         project_id: str,
+        is_housing_construction: bool = False,
     ) -> None:
         # 注意：Ledger 預設僅檢核 PLAYER / TRADER 的 ACTIVE 餘額；
-        # 若城市錢包擴建閘門啟用，須在此明確檢查城市餘額是否足夠支付「建築現金費＋安全預備金」。
+        # 若城市／城主錢包擴建閘門啟用，須在此明確檢查餘額是否足夠支付「建築現金費＋安全預備金」。
         if (
-            owner_account.account_type is AccountType.CITY
+            owner_account.account_type in (AccountType.CITY, AccountType.CITY_LORD)
             and self._rules.city_wallet_gate_enabled
         ):
             available = ledger.balance_of(owner_account)
@@ -613,6 +626,7 @@ class ConstructionManager:
             self._accounting_engine.record_construction_cash(
                 owner_account=owner_account,
                 cash_cost_raw=cash_cost.raw,
+                is_housing_construction=is_housing_construction,
             )
 
     def _initial_pull_and_post_orders(
@@ -627,6 +641,8 @@ class ConstructionManager:
         req_items: tuple[tuple[str, Quantity], ...],
         base_prices: Mapping[str, Fraction],
         priority_rank: int,
+        kind: ConstructionKind,
+        city_market: CityMarket | None = None,
     ) -> tuple[
         dict[str, Quantity],
         tuple[tuple[str, Quantity], ...],
@@ -637,6 +653,11 @@ class ConstructionManager:
         delivered_pairs: list[tuple[str, Quantity]] = []
         order_pairs: list[tuple[str, str]] = []
         zero = Quantity.zero(self._qty_scale)
+        is_housing = kind is ConstructionKind.HOUSING
+        needs_direct_market_buy = owner_account.account_type in (
+            AccountType.CITY_LORD,
+            AccountType.CITY_TREASURY,
+        )
 
         for gid, req_qty in req_items:
             reserve = self._safety_reserve_for(owner_account, gid, daily_consumption)
@@ -644,14 +665,30 @@ class ConstructionManager:
             surplus = avail - reserve if avail > reserve else zero
             pull_qty = req_qty if surplus >= req_qty else surplus
             if pull_qty.raw > 0:
-                _, pulled_acct_raw = owner_warehouse.withdraw_with_accounting(
-                    gid, pull_qty
-                )
-                if self._accounting_engine is not None and pulled_acct_raw > 0:
-                    self._accounting_engine.record_construction_material_pull(
-                        owner_account=owner_account,
-                        material_cost_raw=pulled_acct_raw,
+                if needs_direct_market_buy:
+                    if city_market is None:
+                        raise ValueError(
+                            f"city_market is required for {owner_account.account_type.value} "
+                            "construction material purchase"
+                        )
+                    city_market.execute_construction_direct_buy(
+                        round_index=round_index,
+                        buyer_account=owner_account,
+                        good_id=gid,
+                        quantity=pull_qty,
+                        is_housing_construction=is_housing,
+                        memo=f"construction_direct:{project_id}:{gid}",
                     )
+                else:
+                    _, pulled_acct_raw = owner_warehouse.withdraw_with_accounting(
+                        gid, pull_qty
+                    )
+                    if self._accounting_engine is not None and pulled_acct_raw > 0:
+                        self._accounting_engine.record_construction_material_pull(
+                            owner_account=owner_account,
+                            material_cost_raw=pulled_acct_raw,
+                            is_housing_construction=is_housing,
+                        )
                 pulled[gid] = pull_qty
             delivered_pairs.append((gid, pull_qty))
 
@@ -661,7 +698,7 @@ class ConstructionManager:
                 dyn_mult = (
                     self._rules.buy_order_market_premium_multiplier
                     if (
-                        owner_account.account_type is AccountType.CITY
+                        _is_city_side_account(owner_account)
                         and self._rules.buy_order_market_premium_multiplier > 0
                     )
                     else None
@@ -677,6 +714,7 @@ class ConstructionManager:
                     created_day=round_index,
                     destination_warehouse_id=None,
                     market_premium_multiplier=dyn_mult,
+                    construction_kind=kind.value,
                 )
                 order_pairs.append((gid, order.order_id))
 
@@ -703,8 +741,9 @@ class ConstructionManager:
         cash_cost: Money,
         project_id: str | None = None,
         building_id: str | None = None,
+        city_market: CityMarket | None = None,
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
-        """立項一筆住宅建案：先扣現金費 → 分配三圈地段 → 自倉領料 → 差額發 PortBuyOrder。"""
+        """立項一筆住宅建案：先扣現金費 → 分配三圈地段 → 自倉領料／向市場買餘料 → 差額發 PortBuyOrder。"""
         if self._housing_zone_quota is None:
             raise ValueError(
                 f"City {self._city_id!r} has no HousingZoneQuota configured for housing construction"
@@ -741,9 +780,10 @@ class ConstructionManager:
             owner_account=owner_account,
             cash_cost=cash_cost,
             project_id=resolved_pid,
+            is_housing_construction=True,
         )
 
-        # 正式扣減地段配額、自倉領料並就缺口掛出 PortBuyOrder
+        # 正式扣減地段配額、自倉領料／直購並就缺口掛出 PortBuyOrder
         ring, loc_score = self._housing_zone_quota.allocate_for_beds(beds)
         pulled, delivered_pairs, order_pairs, status = self._initial_pull_and_post_orders(
             project_id=resolved_pid,
@@ -755,6 +795,8 @@ class ConstructionManager:
             req_items=req_items,
             base_prices=base_prices,
             priority_rank=self._rules.housing_buy_order_priority_rank,
+            kind=ConstructionKind.HOUSING,
+            city_market=city_market,
         )
 
         project = ConstructionProject(
@@ -809,8 +851,10 @@ class ConstructionManager:
         project_id: str | None = None,
         workshop_id: str | None = None,
         recipe_id: str | None = None,
+        tier: int = 1,
+        city_market: CityMarket | None = None,
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
-        """立項一筆工坊建案（位於郊區，不佔城內住宅三圈額度）：扣費 → 自倉領料 → 差額發單。"""
+        """立項一筆工坊建案（位於郊區，不佔城內住宅三圈額度）：扣費 → 自倉領料／向市場買餘料 → 差額發單。"""
         self._validate_owner_and_warehouse(owner_account, owner_warehouse, ledger)
         if buy_order_book.city_id != self._city_id or buy_order_book.qty_scale != self._qty_scale:
             raise ValueError("buy_order_book city_id or qty_scale mismatch")
@@ -844,6 +888,7 @@ class ConstructionManager:
             full_output_qty=full_output_qty,
             full_input_demands=tuple(sorted(full_input_demands, key=lambda x: x[0])),
             recipe_id=output_good_id if recipe_id is None else recipe_id,
+            tier=tier,
         )
         if resolved_wid in self._used_workshop_ids:
             raise ValueError(f"Duplicate workshop_id in projects: {resolved_wid!r}")
@@ -855,6 +900,7 @@ class ConstructionManager:
             owner_account=owner_account,
             cash_cost=cash_cost,
             project_id=resolved_pid,
+            is_housing_construction=False,
         )
 
         # 工坊位於郊區，完全不觸碰 _housing_zone_quota
@@ -868,6 +914,8 @@ class ConstructionManager:
             req_items=req_items,
             base_prices=base_prices,
             priority_rank=self._rules.workshop_buy_order_priority_rank,
+            kind=ConstructionKind.WORKSHOP,
+            city_market=city_market,
         )
 
         project = ConstructionProject(
@@ -902,6 +950,10 @@ class ConstructionManager:
         warehouses: Mapping[WarehouseId, Warehouse],
         daily_consumption: DailyConsumptionSnapshot,
         buy_order_book: PortBuyOrderBook,
+        round_index: int | None = None,
+        ledger: Ledger | None = None,
+        city_account: AccountId | None = None,
+        locked_market_prices: Mapping[str, Fraction] | None = None,
     ) -> dict[WarehouseId, dict[str, Quantity]]:
         """每日結算步驟 4：既有未料齊工地自業主倉庫領取超過安全底倉的多餘現貨並縮減收購單。"""
         pulled_by_wh: dict[WarehouseId, dict[str, Quantity]] = {}
@@ -916,6 +968,12 @@ class ConstructionManager:
             wh = warehouses[project.owner_warehouse_id]
             delivered_map = dict(project.delivered_materials)
             changed = False
+            is_housing = project.kind is ConstructionKind.HOUSING
+            is_cross_account_city_wh = (
+                project.owner_account.account_type
+                in (AccountType.CITY_LORD, AccountType.CITY_TREASURY)
+                and wh.warehouse_id.owner_type is WarehouseOwnerType.CITY
+            )
 
             for gid, req_qty in project.required_materials:
                 cur_deliv = delivered_map.get(gid, zero)
@@ -933,11 +991,50 @@ class ConstructionManager:
                     continue
 
                 _, pulled_acct_raw = wh.withdraw_with_accounting(gid, pull_qty)
-                if self._accounting_engine is not None and pulled_acct_raw > 0:
-                    self._accounting_engine.record_construction_material_pull(
-                        owner_account=project.owner_account,
-                        material_cost_raw=pulled_acct_raw,
+                if is_cross_account_city_wh:
+                    if (
+                        ledger is None
+                        or city_account is None
+                        or locked_market_prices is None
+                        or round_index is None
+                    ):
+                        raise ValueError(
+                            "ledger, city_account, locked_market_prices, and round_index "
+                            "are required for CITY_LORD/CITY_TREASURY Step 4 material purchase"
+                        )
+                    px = locked_market_prices[gid]
+                    trade_money = Money.from_fraction(
+                        pull_qty.to_fraction() * px,
+                        self._money_scale,
+                        rounding=MoneyRounding.CITY_RECEIVES,
                     )
+                    if trade_money.raw > 0:
+                        ledger.transfer(
+                            round_index,
+                            TransferSpec(
+                                category=MoneyFlowCategory.MARKET_TRADE,
+                                from_account=project.owner_account,
+                                to_account=city_account,
+                                amount=trade_money,
+                                nature=ExpenseNature.PASSIVE,
+                                memo=f"construction_step4:{project.project_id}:{gid}",
+                            ),
+                        )
+                    if self._accounting_engine is not None:
+                        self._accounting_engine.record_construction_direct_material_buy(
+                            city_account=city_account,
+                            buyer_account=project.owner_account,
+                            trade_amount_raw=trade_money.raw,
+                            city_cogs_raw=pulled_acct_raw,
+                            is_housing_construction=is_housing,
+                        )
+                else:
+                    if self._accounting_engine is not None and pulled_acct_raw > 0:
+                        self._accounting_engine.record_construction_material_pull(
+                            owner_account=project.owner_account,
+                            material_cost_raw=pulled_acct_raw,
+                            is_housing_construction=is_housing,
+                        )
                 delivered_map[gid] = cur_deliv + pull_qty
                 changed = True
 
@@ -1035,7 +1132,7 @@ class ConstructionManager:
         if project.status is ConstructionStatus.BUILDING:
             return True
         if project.status is ConstructionStatus.GATHERING_MATERIALS:
-            return project.owner_account.account_type is AccountType.CITY
+            return _is_city_side_account(project.owner_account)
         return False
 
     def counted_in_progress_projects(self) -> tuple[ConstructionProject, ...]:
@@ -1064,7 +1161,7 @@ class ConstructionManager:
         """檢查該城是否已有城市住宅工地尚卡在籌料中（防建材斷供時堆疊空殼工地）。"""
         for p in self.active_projects():
             if (
-                p.owner_account.account_type is AccountType.CITY
+                _is_city_side_account(p.owner_account)
                 and p.kind is ConstructionKind.HOUSING
                 and p.status is ConstructionStatus.GATHERING_MATERIALS
             ):
@@ -1075,7 +1172,7 @@ class ConstructionManager:
         """檢查該城是否已有同貨城市在建工坊（籌料或施工中，依 §8.5.1）。"""
         for p in self.active_projects():
             if (
-                p.owner_account.account_type is AccountType.CITY
+                _is_city_side_account(p.owner_account)
                 and p.kind is ConstructionKind.WORKSHOP
                 and p.workshop_spec is not None
                 and p.workshop_spec.output_good_id == good_id
@@ -1098,7 +1195,7 @@ class ConstructionManager:
         """檢查是否有競爭對手（非城市）已料齊進入 BUILDING 施工中的同貨工坊（徹底無視缺料空殼）。"""
         for p in self.active_projects():
             if (
-                p.owner_account.account_type is not AccountType.CITY
+                not _is_city_side_account(p.owner_account)
                 and p.kind is ConstructionKind.WORKSHOP
                 and p.status is ConstructionStatus.BUILDING
                 and p.workshop_spec is not None

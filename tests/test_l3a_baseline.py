@@ -37,11 +37,12 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sub.total_crew_delta == 0
         assert sub.crew_mismatch_count == 0
         assert sub.zombie_fleet_count == 0
-        assert sub.gov_tax_revenues_whole["gov_hongkong"] >= 0.0
-        assert sum(sub.gov_tax_revenues_whole.values()) > 0.0
+        assert sub.gov_tax_revenues_whole["gov_hongkong"] == 0.0
+        assert all(v == 0.0 for v in sub.gov_tax_revenues_whole.values())
         assert len(sub.city_reports) == 16
+        assert sum(cr.city_tax_revenue_whole for cr in sub.city_reports) > 0.0
         for cr in sub.city_reports:
-            assert cr.city_tax_revenue_whole == 0.0
+            assert cr.city_tax_revenue_whole >= 0.0
             assert isinstance(cr.final_city_wallet_whole, float)
         assert len(sub.good_summaries) == 18
         assert len(sub.trader_records) == 22

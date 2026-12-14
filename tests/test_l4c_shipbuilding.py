@@ -950,7 +950,7 @@ def test_l4c_4_direct_buy_5band_construction_priority_and_passive_dockyard() -> 
         leave_above_safety_whole=3,
     )
     city.start_housing_construction(
-        owner_account=city.city_account,
+        owner_account=city.city_lord_account,
         owner_warehouse=city.city_warehouse,
         beds=40,
         required_materials={mat_gid: Quantity.from_whole(MIN_CONSTRUCTION_SHORTFALL_WHOLE, q_scale)},
@@ -1305,9 +1305,11 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
 
 
 def test_l4c_6_municipal_treasury_and_governor_account_reservation() -> None:
-    """驗證 6：市政金庫 separate_city_treasury_enabled 與 governor_account 預留接口。"""
+    """驗證 6：市政金庫 separate_city_treasury_enabled、四帳公私分離與 governor_account 嚴格驗證。"""
     bundle = _load_real_bundle()
-    built_default = build_world_from_data(bundle, seed_override=TEST_SEED)
+    built_legacy = build_world_from_data(
+        bundle, separate_city_treasury_override=False, seed_override=TEST_SEED
+    )
     built_sep = build_world_from_data(
         bundle, separate_city_treasury_override=True, seed_override=TEST_SEED
     )
@@ -1315,15 +1317,21 @@ def test_l4c_6_municipal_treasury_and_governor_account_reservation() -> None:
     sep_accts = set(built_sep.ledger.list_accounts())
     for c in bundle.world_map.cities:
         cid = c.city_id
-        sim_def = built_default.world.get_city(cid)
+        sim_def = built_legacy.world.get_city(cid)
         assert sim_def.municipal_treasury_account == AccountId(AccountType.CITY, cid)
-        assert cid not in built_default.city_treasury_accounts
+        assert sim_def.city_lord_account == AccountId(AccountType.CITY, cid)
+        assert cid not in built_legacy.city_treasury_accounts
+        assert cid not in built_legacy.city_lord_accounts
 
         sim_sep = built_sep.world.get_city(cid)
         expected_tr_acct = AccountId(AccountType.CITY_TREASURY, cid)
+        expected_lord_acct = AccountId(AccountType.CITY_LORD, cid)
         assert sim_sep.municipal_treasury_account == expected_tr_acct
+        assert sim_sep.city_lord_account == expected_lord_acct
         assert built_sep.city_treasury_accounts[cid] == expected_tr_acct
+        assert built_sep.city_lord_accounts[cid] == expected_lord_acct
         assert expected_tr_acct in sep_accts
+        assert expected_lord_acct in sep_accts
         assert sim_sep.governor_account is None or isinstance(sim_sep.governor_account, AccountId)
 
     mod_cities = list(bundle.world_map.cities)
@@ -1331,6 +1339,16 @@ def test_l4c_6_municipal_treasury_and_governor_account_reservation() -> None:
         (i for i, c in enumerate(mod_cities) if c.harbor_depth is HarborDepth.DEEP), 0
     )
     tc = mod_cities[target_idx]
+
+    bad_gov_cities = list(mod_cities)
+    bad_gov_cities[target_idx] = dataclasses.replace(tc, governor_account=f"city:{tc.city_id}")
+    bad_gov_bundle = dataclasses.replace(
+        bundle,
+        world_map=dataclasses.replace(bundle.world_map, cities=tuple(bad_gov_cities)),
+    )
+    assert any(
+        "僅限 PLAYER 或 TRADER" in msg for msg in validate_world_data(bad_gov_bundle)
+    )
 
     mod_cities[target_idx] = dataclasses.replace(
         tc,
@@ -1354,6 +1372,10 @@ def test_l4c_6_municipal_treasury_and_governor_account_reservation() -> None:
     sim_tc = w_mod.get_city(tc.city_id)
     assert sim_tc.governor_account == AccountId(AccountType.PLAYER, "mayor_private")
     assert sim_tc.municipal_treasury_account == AccountId(AccountType.CITY_TREASURY, tc.city_id)
+    w_mod.ledger.register_account(
+        sim_tc.governor_account,
+        Money.from_whole(0, w_mod.config.money_scale),
+    )
     w_mod.ledger.register_account(
         AccountId(AccountType.PLAYER, "buyer_tr"),
         Money.from_whole(PLAYER_CASH_WHOLE, w_mod.config.money_scale),
@@ -1391,17 +1413,17 @@ def test_l4c_6_municipal_treasury_and_governor_account_reservation() -> None:
     )
     _advance_days(w_mod, 1)
     _deliver_all_order_buy_orders(world=w_mod, city=sim_tc, fleet=ext_fl, order=ord_tr)
-    city_bal_before_finish = w_mod.ledger.balance_of(built_mod.city_accounts[tc.city_id]).raw
     tr_bal_before_finish = w_mod.ledger.balance_of(sim_tc.municipal_treasury_account).raw
     _advance_days(w_mod, ord_tr.total_build_days)
     assert _order_status(sbm_mod, ord_tr.order_id) is ShipbuildingStatus.READY_FOR_PICKUP
     assert w_mod.ledger.balance_of(sim_tc.municipal_treasury_account).raw > tr_bal_before_finish
-    assert (
-        w_mod.ledger.balance_of(built_mod.city_accounts[tc.city_id]).raw
-        >= city_bal_before_finish
-    )
+    assert w_mod.ledger.balance_of(sim_tc.governor_account).raw == 0
     assert w_mod.ledger.verify_conservation().imbalance.raw == 0
     assert built_mod.accounting_engine.verify_cash_reconciliation(w_mod).max_abs_diff_raw == 0
+    assert (
+        built_mod.accounting_engine.verify_city_lord_division_reconciliation(w_mod).max_abs_diff_raw
+        == 0
+    )
 
 
 def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:

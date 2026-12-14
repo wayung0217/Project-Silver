@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+from typing import Any
 
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import (
@@ -128,12 +129,17 @@ class WorkshopSettlementSpec:
     full_output_qty: Quantity
     full_input_demands: tuple[tuple[str, Quantity], ...] = ()
     recipe_id: str | None = None
+    tier: int = 1
 
     def __post_init__(self) -> None:
         if not self.workshop_id:
             raise ValueError("workshop_id must be non-empty")
-        if self.owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
-            raise ValueError("Workshop owner must be CITY or PLAYER")
+        if self.owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+            AccountType.PLAYER,
+        ):
+            raise ValueError("Workshop owner must be CITY, CITY_LORD, or PLAYER")
         if self.worker_class not in EMPLOYABLE_CLASSES:
             raise ValueError(
                 f"Worker class {self.worker_class.value} is not employable (RICH do not work)"
@@ -146,6 +152,8 @@ class WorkshopSettlementSpec:
             )
         if self.full_output_qty.raw <= 0:
             raise ValueError("full_output_qty must be > 0")
+        if isinstance(self.tier, bool) or not isinstance(self.tier, int) or self.tier < 1:
+            raise ValueError(f"tier must be >= 1 int, got {self.tier!r}")
         if self.recipe_id is None:
             object.__setattr__(self, "recipe_id", self.output_good_id)
 
@@ -156,13 +164,42 @@ class HousingOccupancySpec:
 
     owner_account: AccountId
     residents_by_class: tuple[tuple[ResidentClass, int], ...]
+    zone_residents_by_class: tuple[
+        tuple[str, tuple[tuple[ResidentClass, int], ...], int, int], ...
+    ] = ()
 
     def __post_init__(self) -> None:
-        if self.owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
-            raise ValueError("Housing owner must be CITY or PLAYER")
+        if self.owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+            AccountType.PLAYER,
+        ):
+            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
         for cls, count in self.residents_by_class:
             if count < 0:
                 raise ValueError(f"Resident count for {cls.value} cannot be negative")
+
+
+@dataclass(frozen=True, slots=True)
+class DailyLandRentChargeSpec:
+    """方案 A 每日定額地租扣繳規格（空屋與封存停工照繳）。"""
+
+    owner_account: AccountId
+    recipient_account: AccountId
+    housing_charges_by_zone: tuple[tuple[str, Money, int, int], ...] = ()
+    workshop_charges_by_tier: tuple[tuple[int, Money, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LandRentSettlementRecord:
+    """每日方案 A 定額地租結算紀錄（供會計與三賽道 ROI 歸集）。"""
+
+    owner_account: AccountId
+    recipient_account: AccountId
+    housing_land_rent_raw: int
+    workshop_land_rent_raw: int
+    housing_land_rent_by_zone_raw: tuple[tuple[str, int, int, int], ...]
+    workshop_land_rent_by_tier_raw: tuple[tuple[int, int, int], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +230,12 @@ class WorkshopProductionRecord:
     owner_account: AccountId | None = None
     max_workers: int = 0
     is_mothballed: bool = False
+    tier: int = 1
+    market_settled: bool = False
+    market_output_revenue_raw: int = 0
+    market_input_cost_raw: int = 0
+    city_warehouse_input_cogs_raw: int = 0
+    workshop_land_rent_raw: int = 0
 
     def __post_init__(self) -> None:
         if not self.recipe_id:
@@ -228,6 +271,12 @@ class WorkshopGroupSettlementSummary:
     locked_worker_days: int
     max_worker_days: int
     inputs_consumed_raw: tuple[tuple[str, int], ...]
+    tier: int = 1
+    market_settled: bool = False
+    market_output_revenue_raw: int = 0
+    market_input_cost_raw: int = 0
+    city_warehouse_input_cogs_raw: int = 0
+    workshop_land_rent_raw: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +292,8 @@ class SettlementReport:
     total_resident_payment_raw: int = 0
     total_resident_accounting_cogs_raw: int = 0
     workshop_group_summaries: tuple[WorkshopGroupSettlementSummary, ...] = ()
+    land_rent_records: tuple[LandRentSettlementRecord, ...] = ()
+    housing_rent_by_owner_zone_raw: tuple[tuple[AccountId, str, int, int, int], ...] = ()
 
 
 def run_daily_settlement(
@@ -267,6 +318,7 @@ def run_daily_settlement(
         | None
     ) = None,
     precomputed_class_demands: dict[ResidentClass, dict[str, Quantity]] | None = None,
+    land_rent_charges: tuple[DailyLandRentChargeSpec, ...] = (),
 ) -> SettlementReport:
     """執行嚴格依照 economy_v9.md §3.2 與 §4 順序的單輪每日結算，並自動驗算金錢與貨物雙重守恆。
 
@@ -275,9 +327,9 @@ def run_daily_settlement(
     1. 居民用貨（富 → 精 → 中 → 貧）與居民付款（火星池 → 城市，向上捨入）
     2. 工坊分料與生產（城市工坊用剩餘城市庫存，玩家工坊用玩家庫存；
        短缺按比例向下取整分料；先算瓶頸 → 產量向下取整 → 按取整產量扣料；新產出暫存不入庫）
-    3. 既有在建工地當日自倉補料（僅領取超過安全底倉之剩餘現貨；新產出尚未入庫故不可用）
-    4. 工資（按鎖定在職名單，缺料停產照付）與租金（按鎖定入住人數）
-    5. 結算末入庫（新產出以原料成本＋全額工資入業主倉庫；停產產出為 0 則工資作沉沒費用）
+    3. 既有在建工地當日自倉補料（僅領取超過安全底倉之多餘現貨；新產出尚未入庫故不可用）
+    4. 工資（按鎖定在職名單，缺料停產照付）、租金（按鎖定入住人數）與方案 A 定額地租（空屋／停工照繳）
+    5. 結算末入庫（傳統模式以原料成本＋全額工資入業主倉庫；四帳市場結算工坊按鎖定市價真金買料賣成品並以市價買入寫入城市倉庫成本）
     6. 自動驗算金錢守恆與全倉庫全貨物之貨物守恆（含施工領料 construction_used）
     """
     if city_account.account_type is not AccountType.CITY:
@@ -682,6 +734,7 @@ def run_daily_settlement(
             )
 
     rent_payments: list[tuple[AccountId, Money]] = []
+    housing_rent_by_owner_zone: list[tuple[AccountId, str, int, int, int]] = []
     for occ in sorted(housing_occupancies, key=lambda h: h.owner_account):
         total_rent_frac = zero_frac
         for cls, count in occ.residents_by_class:
@@ -707,21 +760,150 @@ def run_daily_settlement(
             )
         rent_payments.append((occ.owner_account, rent_money))
 
-    # === 5. 結算末新產出合併入庫 ＋ 同步彙總工坊群組小計 ===
+        if occ.zone_residents_by_class:
+            zone_alloc: list[tuple[str, int, int, int, Fraction]] = []
+            floor_sum_raw = 0
+            for z_ring, z_res, bldg_cnt, bldg_beds in occ.zone_residents_by_class:
+                z_frac = zero_frac
+                for cls, count in z_res:
+                    if count > 0:
+                        z_frac += Fraction(count, 1) * rents_by_class[cls]
+                scaled = z_frac * money_scale
+                z_floor = scaled.numerator // scaled.denominator
+                z_rem = scaled - z_floor
+                zone_alloc.append((z_ring, z_floor, bldg_cnt, bldg_beds, z_rem))
+                floor_sum_raw += z_floor
+            extra_raw = rent_money.raw - floor_sum_raw
+            if extra_raw > 0 and zone_alloc:
+                order = sorted(
+                    range(len(zone_alloc)),
+                    key=lambda idx: (-zone_alloc[idx][4], idx),
+                )
+                q_extra, r_extra = divmod(extra_raw, len(zone_alloc))
+                for pos, idx in enumerate(order):
+                    inc = q_extra + (1 if pos < r_extra else 0)
+                    if inc > 0:
+                        zr, zw, bc, bb, zrem = zone_alloc[idx]
+                        zone_alloc[idx] = (zr, zw + inc, bc, bb, zrem)
+            elif extra_raw < 0:
+                deficit = -extra_raw
+                for idx in sorted(
+                    range(len(zone_alloc)),
+                    key=lambda i: (zone_alloc[i][4], i),
+                ):
+                    if deficit <= 0:
+                        break
+                    zr, zw, bc, bb, zrem = zone_alloc[idx]
+                    deduct = deficit if zw >= deficit else zw
+                    if deduct > 0:
+                        zone_alloc[idx] = (zr, zw - deduct, bc, bb, zrem)
+                        deficit -= deduct
+            for z_ring, z_raw, bldg_cnt, bldg_beds, _ in zone_alloc:
+                housing_rent_by_owner_zone.append(
+                    (occ.owner_account, z_ring, z_raw, bldg_cnt, bldg_beds)
+                )
+
+    # 方案 A 每日定額地租（LAND_RENT，空屋與封存停工照繳）
+    land_rent_records: list[LandRentSettlementRecord] = []
+    ws_unit_land_rent_by_owner_tier: dict[tuple[AccountId, int], int] = {}
+    if land_rent_charges:
+        for lr_spec in sorted(
+            land_rent_charges,
+            key=lambda s: (s.owner_account, s.recipient_account),
+        ):
+            if lr_spec.owner_account == lr_spec.recipient_account:
+                continue
+            h_by_zone_raw: list[tuple[str, int, int, int]] = []
+            h_tot_raw = 0
+            for z_ring, total_charge_m, b_cnt, b_beds in lr_spec.housing_charges_by_zone:
+                if b_cnt < 0:
+                    raise ValueError(f"building count cannot be negative: {b_cnt}")
+                if b_beds < 0:
+                    raise ValueError(f"building beds cannot be negative: {b_beds}")
+                if total_charge_m.raw < 0:
+                    raise ValueError(
+                        f"housing land rent cannot be negative: {total_charge_m.raw}"
+                    )
+                amt_r = total_charge_m.raw
+                h_tot_raw += amt_r
+                h_by_zone_raw.append((z_ring, amt_r, b_cnt, b_beds))
+
+            w_by_tier_raw: list[tuple[int, int, int]] = []
+            w_tot_raw = 0
+            for t_lvl, unit_m, w_cnt in lr_spec.workshop_charges_by_tier:
+                if w_cnt < 0:
+                    raise ValueError(f"workshop count cannot be negative: {w_cnt}")
+                if unit_m.raw > 0:
+                    ws_unit_land_rent_by_owner_tier[(lr_spec.owner_account, t_lvl)] = (
+                        unit_m.raw
+                    )
+                amt_r = unit_m.raw * w_cnt
+                w_tot_raw += amt_r
+                w_by_tier_raw.append((t_lvl, amt_r, w_cnt))
+
+            if h_tot_raw > 0:
+                ledger.transfer(
+                    round_index,
+                    TransferSpec(
+                        category=MoneyFlowCategory.LAND_RENT,
+                        from_account=lr_spec.owner_account,
+                        to_account=lr_spec.recipient_account,
+                        amount=Money._from_trusted_raw(h_tot_raw, money_scale),  # noqa: SLF001
+                        nature=ExpenseNature.PASSIVE,
+                        memo=f"land_rent:housing:{lr_spec.owner_account.entity_id}",
+                    ),
+                )
+            if w_tot_raw > 0:
+                ledger.transfer(
+                    round_index,
+                    TransferSpec(
+                        category=MoneyFlowCategory.LAND_RENT,
+                        from_account=lr_spec.owner_account,
+                        to_account=lr_spec.recipient_account,
+                        amount=Money._from_trusted_raw(w_tot_raw, money_scale),  # noqa: SLF001
+                        nature=ExpenseNature.PASSIVE,
+                        memo=f"land_rent:workshop:{lr_spec.owner_account.entity_id}",
+                    ),
+                )
+            land_rent_records.append(
+                LandRentSettlementRecord(
+                    owner_account=lr_spec.owner_account,
+                    recipient_account=lr_spec.recipient_account,
+                    housing_land_rent_raw=h_tot_raw,
+                    workshop_land_rent_raw=w_tot_raw,
+                    housing_land_rent_by_zone_raw=tuple(h_by_zone_raw),
+                    workshop_land_rent_by_tier_raw=tuple(w_by_tier_raw),
+                )
+            )
+
+    # === 5. 結算末新產出合併入庫 ＋ 四帳市場結算現金買賣 ＋ 同步彙總工坊群組小計 ===
     workshop_records: list[WorkshopProductionRecord] = []
-    # (wid, output_good_id) -> [total_out_raw, total_trad_cost_raw, total_acct_mat_raw]
+    # (wid, output_good_id) -> [total_out_raw, total_trad_cost_raw, total_acct_cost_raw]
     batched_deposits: dict[tuple[WarehouseId, str], list[int]] = {}
-    # (owner_account, recipe_id, output_good_id) -> [ws_days, prod_days, out_raw, mat_raw, wage_raw, locked_days, max_days, inputs_raw_dict]
+    # (owner_account, recipe_id, output_good_id) -> [
+    #   ws_days, prod_days, out_raw, mat_raw, wage_raw, locked_days, max_days,
+    #   inputs_raw_dict, tier, market_settled, mkt_out_rev_raw, mkt_in_cost_raw,
+    #   city_wh_in_cogs_raw, ws_land_rent_raw
+    # ]
     group_accum: dict[
         tuple[AccountId, str, str],
-        tuple[int, int, int, int, int, int, int, dict[str, int]],
+        list[Any],
     ] = {}
+    mkt_out_price_cache: dict[tuple[str, int], int] = {}
+    mkt_in_price_cache: dict[tuple[str, int], int] = {}
 
     for ws in sorted_workshops:
         wages_paid = wages_paid_by_ws[ws.workshop_id]
         w_paid_raw = wages_paid.raw
         resolved_recipe_id = ws.recipe_id or ws.output_good_id
+        is_market_settled = (
+            ws.owner_account != city_account and ws.warehouse_id == city_wid
+        )
+        ws_lr_raw = ws_unit_land_rent_by_owner_tier.get((ws.owner_account, ws.tier), 0)
         buf_entry = production_buffer.get(ws.workshop_id)
+        ws_mkt_out_raw = 0
+        ws_mkt_in_raw = 0
+        ws_city_wh_in_cogs_raw = 0
         if buf_entry is not None:
             (
                 _,
@@ -733,16 +915,58 @@ def run_daily_settlement(
             act_raw = actual_output.raw
             m_cost_raw = mat_cost.raw
             locked_w = 0 if ws.is_mothballed else ws.locked_workers
+
+            if is_market_settled:
+                ws_city_wh_in_cogs_raw = acct_mat_cost_raw
+                if consumed_tuple:
+                    for inp_gid, inp_qty in consumed_tuple:
+                        iq_raw = inp_qty.raw
+                        if iq_raw <= 0:
+                            continue
+                        ck = (inp_gid, iq_raw)
+                        cached_in = mkt_in_price_cache.get(ck)
+                        if cached_in is None:
+                            px_in = locked_market_prices.get(inp_gid)
+                            if px_in is None:
+                                raise KeyError(
+                                    f"Missing locked market price for input {inp_gid!r}"
+                                )
+                            den_in = px_in.denominator * qty_scale
+                            cached_in = (
+                                iq_raw * px_in.numerator * money_scale + den_in - 1
+                            ) // den_in
+                            mkt_in_price_cache[ck] = cached_in
+                        ws_mkt_in_raw += cached_in
+                if act_raw > 0:
+                    ok = (ws.output_good_id, act_raw)
+                    cached_out = mkt_out_price_cache.get(ok)
+                    if cached_out is None:
+                        px_out = locked_market_prices.get(ws.output_good_id)
+                        if px_out is None:
+                            raise KeyError(
+                                f"Missing locked market price for output {ws.output_good_id!r}"
+                            )
+                        cached_out = (
+                            act_raw * px_out.numerator * money_scale
+                        ) // (px_out.denominator * qty_scale)
+                        mkt_out_price_cache[ok] = cached_out
+                    ws_mkt_out_raw = cached_out
+
             if act_raw > 0:
                 dep_key = (ws.warehouse_id, ws.output_good_id)
                 dep_acc = batched_deposits.get(dep_key)
-                trad_raw = m_cost_raw + w_paid_raw
+                if is_market_settled:
+                    trad_raw = ws_mkt_out_raw
+                    acct_dep_raw = ws_mkt_out_raw
+                else:
+                    trad_raw = m_cost_raw + w_paid_raw
+                    acct_dep_raw = acct_mat_cost_raw
                 if dep_acc is None:
-                    batched_deposits[dep_key] = [act_raw, trad_raw, acct_mat_cost_raw]
+                    batched_deposits[dep_key] = [act_raw, trad_raw, acct_dep_raw]
                 else:
                     dep_acc[0] += act_raw
                     dep_acc[1] += trad_raw
-                    dep_acc[2] += acct_mat_cost_raw
+                    dep_acc[2] += acct_dep_raw
                 out_map = new_outputs_raw[ws.warehouse_id]
                 out_map[ws.output_good_id] = out_map.get(ws.output_good_id, 0) + act_raw
         else:
@@ -753,55 +977,78 @@ def run_daily_settlement(
             m_cost_raw = 0
             locked_w = 0 if ws.is_mothballed else ws.locked_workers
 
+        rec_mat_cost = (
+            (
+                zero_money
+                if ws_mkt_in_raw == 0
+                else Money._from_trusted_raw(ws_mkt_in_raw, money_scale)  # noqa: SLF001
+            )
+            if is_market_settled
+            else mat_cost
+        )
         workshop_records.append(
             WorkshopProductionRecord(
                 workshop_id=ws.workshop_id,
                 output_good_id=ws.output_good_id,
                 output_quantity=actual_output,
                 inputs_consumed=consumed_tuple,
-                material_cost=mat_cost,
+                material_cost=rec_mat_cost,
                 wages_paid=wages_paid,
                 locked_workers=locked_w,
                 recipe_id=resolved_recipe_id,
                 owner_account=ws.owner_account,
                 max_workers=ws.max_workers,
                 is_mothballed=ws.is_mothballed,
+                tier=ws.tier,
+                market_settled=is_market_settled,
+                market_output_revenue_raw=ws_mkt_out_raw,
+                market_input_cost_raw=ws_mkt_in_raw,
+                city_warehouse_input_cogs_raw=ws_city_wh_in_cogs_raw,
+                workshop_land_rent_raw=ws_lr_raw,
             )
         )
 
         g_key = (ws.owner_account, resolved_recipe_id, ws.output_good_id)
         prev_grp = group_accum.get(g_key)
         prod_inc = 1 if act_raw > 0 else 0
+        eff_mat_r = ws_mkt_in_raw if is_market_settled else m_cost_raw
         if prev_grp is None:
             inp_raw_map: dict[str, int] = {}
             for inp_gid, inp_qty in consumed_tuple:
                 if inp_qty.raw > 0:
                     inp_raw_map[inp_gid] = inp_raw_map.get(inp_gid, 0) + inp_qty.raw
-            group_accum[g_key] = (
+            group_accum[g_key] = [
                 1,
                 prod_inc,
                 act_raw,
-                m_cost_raw,
+                eff_mat_r,
                 w_paid_raw,
                 locked_w,
                 ws.max_workers,
                 inp_raw_map,
-            )
+                ws.tier,
+                is_market_settled,
+                ws_mkt_out_raw,
+                ws_mkt_in_raw,
+                ws_city_wh_in_cogs_raw,
+                ws_lr_raw,
+            ]
         else:
-            ws_d, p_d, o_r, mc_r, wp_r, lw_d, mw_d, inp_raw_map = prev_grp
+            prev_grp[0] += 1
+            prev_grp[1] += prod_inc
+            prev_grp[2] += act_raw
+            prev_grp[3] += eff_mat_r
+            prev_grp[4] += w_paid_raw
+            prev_grp[5] += locked_w
+            prev_grp[6] += ws.max_workers
+            inp_raw_map = prev_grp[7]
             for inp_gid, inp_qty in consumed_tuple:
                 if inp_qty.raw > 0:
                     inp_raw_map[inp_gid] = inp_raw_map.get(inp_gid, 0) + inp_qty.raw
-            group_accum[g_key] = (
-                ws_d + 1,
-                p_d + prod_inc,
-                o_r + act_raw,
-                mc_r + m_cost_raw,
-                wp_r + w_paid_raw,
-                lw_d + locked_w,
-                mw_d + ws.max_workers,
-                inp_raw_map,
-            )
+            prev_grp[10] += ws_mkt_out_raw
+            prev_grp[11] += ws_mkt_in_raw
+            prev_grp[12] += ws_city_wh_in_cogs_raw
+            prev_grp[13] += ws_lr_raw
 
     for (wid, out_gid), (tot_out_raw, tot_trad_raw, tot_acct_raw) in sorted(
         batched_deposits.items(), key=lambda kv: kv[0]
@@ -813,24 +1060,72 @@ def run_daily_settlement(
             accounting_cost_raw=tot_acct_raw,
         )
 
-    group_summaries = tuple(
-        WorkshopGroupSettlementSummary(
-            owner_account=g_key[0],
-            recipe_id=g_key[1],
-            output_good_id=g_key[2],
-            workshop_days=ws_d,
-            producing_days=p_d,
-            output_qty_raw=o_r,
-            material_cost_raw=mc_r,
-            wages_paid_raw=wp_r,
-            locked_worker_days=lw_d,
-            max_worker_days=mw_d,
-            inputs_consumed_raw=tuple(sorted(inp_map.items())),
+    group_summaries_list: list[WorkshopGroupSettlementSummary] = []
+    for g_key, g_vals in sorted(group_accum.items(), key=lambda kv: kv[0]):
+        owner_acct, r_id, out_gid = g_key
+        (
+            ws_d,
+            p_d,
+            o_r,
+            mc_r,
+            wp_r,
+            lw_d,
+            mw_d,
+            inp_map,
+            g_tier,
+            g_mkt_settled,
+            g_mkt_out_r,
+            g_mkt_in_r,
+            g_city_cogs_r,
+            g_ws_lr_r,
+        ) = g_vals
+        if g_mkt_settled:
+            if g_mkt_in_r > 0:
+                ledger.transfer(
+                    round_index,
+                    TransferSpec(
+                        category=MoneyFlowCategory.MARKET_TRADE,
+                        from_account=owner_acct,
+                        to_account=city_account,
+                        amount=Money._from_trusted_raw(g_mkt_in_r, money_scale),  # noqa: SLF001
+                        nature=ExpenseNature.PASSIVE,
+                        memo=f"ws_market_in:{r_id}",
+                    ),
+                )
+            if g_mkt_out_r > 0:
+                ledger.transfer(
+                    round_index,
+                    TransferSpec(
+                        category=MoneyFlowCategory.MARKET_TRADE,
+                        from_account=city_account,
+                        to_account=owner_acct,
+                        amount=Money._from_trusted_raw(g_mkt_out_r, money_scale),  # noqa: SLF001
+                        nature=ExpenseNature.PASSIVE,
+                        memo=f"ws_market_out:{r_id}",
+                    ),
+                )
+        group_summaries_list.append(
+            WorkshopGroupSettlementSummary(
+                owner_account=owner_acct,
+                recipe_id=r_id,
+                output_good_id=out_gid,
+                workshop_days=ws_d,
+                producing_days=p_d,
+                output_qty_raw=o_r,
+                material_cost_raw=mc_r,
+                wages_paid_raw=wp_r,
+                locked_worker_days=lw_d,
+                max_worker_days=mw_d,
+                inputs_consumed_raw=tuple(sorted(inp_map.items())),
+                tier=g_tier,
+                market_settled=g_mkt_settled,
+                market_output_revenue_raw=g_mkt_out_r,
+                market_input_cost_raw=g_mkt_in_r,
+                city_warehouse_input_cogs_raw=g_city_cogs_r,
+                workshop_land_rent_raw=g_ws_lr_r,
+            )
         )
-        for g_key, (ws_d, p_d, o_r, mc_r, wp_r, lw_d, mw_d, inp_map) in sorted(
-            group_accum.items(), key=lambda kv: kv[0]
-        )
-    )
+    group_summaries = tuple(group_summaries_list)
 
     # === 6. 雙重守恆自動驗算（金錢守恆 + 全倉庫貨物守恆） ===
     money_report = ledger.verify_conservation(round_index=round_index)
@@ -892,4 +1187,6 @@ def run_daily_settlement(
         total_resident_payment_raw=total_resident_payment_raw,
         total_resident_accounting_cogs_raw=total_resident_accounting_cogs_raw,
         workshop_group_summaries=group_summaries,
+        land_rent_records=tuple(land_rent_records),
+        housing_rent_by_owner_zone_raw=tuple(housing_rent_by_owner_zone),
     )

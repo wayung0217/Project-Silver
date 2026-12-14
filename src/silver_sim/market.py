@@ -688,3 +688,111 @@ class CityMarket:
             quote=quote,
             city_accounting_cogs_raw=city_acct_cogs_raw,
         )
+
+    def execute_construction_direct_buy(
+        self,
+        *,
+        round_index: int,
+        buyer_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        is_housing_construction: bool,
+        memo: str = "",
+    ) -> TradeReceipt:
+        """城主／市政依五段價格曲線梯形積分向本城倉庫直購安全底倉以上之城建建材（免貿易稅、PASSIVE 扣款）。"""
+        if buyer_account.account_type not in (
+            AccountType.CITY_LORD,
+            AccountType.CITY_TREASURY,
+            AccountType.CITY,
+            AccountType.PLAYER,
+        ):
+            raise ValueError(
+                f"Construction direct buyer must be CITY_LORD, CITY_TREASURY, CITY, or PLAYER, "
+                f"got {buyer_account.account_type.value}"
+            )
+        self._validate_quantity(quantity)
+        stock_before = self._city_warehouse.quantity_of(good_id)
+        if quantity > stock_before:
+            raise InsufficientStockError(
+                f"City {self._city_id!r} has insufficient stock of {good_id!r}: "
+                f"available_raw={stock_before.raw}, requested_raw={quantity.raw}"
+            )
+        stock_after = stock_before - quantity
+        ref_rate = self._pricing_reference_rate.consumption_of(good_id)
+        specialty = self.is_specialty(good_id)
+
+        price_before = self._price_model.price_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        price_after = self._price_model.price_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        band_before = self._price_model.band_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        band_after = self._price_model.band_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        raw_area = self._price_model.trade_value(
+            good_id, stock_before, stock_after, ref_rate, is_specialty=specialty
+        )
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        zero_money = Money.zero(self._ledger.money_scale)
+        quote = TradeQuote(
+            side=TradeSide.BUY_FROM_CITY,
+            good_id=good_id,
+            quantity=quantity,
+            raw_integral_value=raw_area,
+            trade_amount=trade_amount,
+            tax_amount=zero_money,
+            counterparty_net_cash_delta=-trade_amount,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            price_before=price_before,
+            price_after=price_after,
+            band_before=band_before,
+            band_after=band_after,
+            city_tax_amount=zero_money,
+            gov_tax_amount=zero_money,
+        )
+
+        nature = (
+            ExpenseNature.ACTIVE
+            if buyer_account.account_type is AccountType.PLAYER
+            else ExpenseNature.PASSIVE
+        )
+        if trade_amount.raw > 0 and buyer_account != self._city_account:
+            self._ledger.transfer(
+                round_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=buyer_account,
+                    to_account=self._city_account,
+                    amount=trade_amount,
+                    nature=nature,
+                    memo=memo or f"construction_direct_buy:{good_id}",
+                ),
+            )
+
+        _, city_acct_cogs_raw = self._city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
+        self._ledger.assert_conservation()
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_construction_direct_material_buy(
+                city_account=self._city_account,
+                buyer_account=buyer_account,
+                trade_amount_raw=trade_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+                is_housing_construction=is_housing_construction,
+            )
+        return TradeReceipt(
+            round_index=round_index,
+            counterparty=buyer_account,
+            quote=quote,
+            city_accounting_cogs_raw=city_acct_cogs_raw,
+        )

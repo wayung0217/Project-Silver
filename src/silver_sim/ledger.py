@@ -16,9 +16,10 @@ from silver_sim.fixed_point import Money
 
 
 class AccountType(str, Enum):
-    """帳戶類型（對應 economy_v14.md §4.1）。"""
+    """帳戶類型（對應 economy_v14.md §4.1 暨四帳分離專項）。"""
 
     CITY = "city"
+    CITY_LORD = "city_lord"
     CITY_TREASURY = "city_treasury"
     GOV = "gov"
     PLAYER = "player"
@@ -44,15 +45,16 @@ MARS_POOL_ACCOUNT = AccountId(AccountType.MARS_POOL, "MARS_POOL")
 
 
 class MoneyFlowCategory(str, Enum):
-    """economy_v14.md §4.2 定義的金錢流分類。"""
+    """economy_v14.md §4.2 暨四帳分離專項定義的金錢流分類。"""
 
     RESIDENT_PAYMENT = "resident_payment"  # 居民消費付款：火星池 -> 城市錢包
-    WAGE = "wage"  # 工資：工坊業主錢包（城市／玩家／散商） -> 火星池
-    RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／玩家）
-    MARKET_TRADE = "market_trade"  # 市場買賣（含泛用臨時收購單與船塢直購建材）：買方錢包 -> 賣方錢包
+    WAGE = "wage"  # 工資：工坊業主錢包（城市／城主／玩家／散商） -> 火星池
+    RENT = "rent"  # 租金：火星池 -> 住宅業主錢包（城市／城主／玩家）
+    LAND_RENT = "land_rent"  # 方案 A 每日定額地租：業主錢包（城主／玩家／散商） -> 城市金庫／城市
+    MARKET_TRADE = "market_trade"  # 市場買賣（含泛用臨時收購單、船塢／城建直購與四帳工坊市場結算）：買方錢包 -> 賣方錢包
     TRADE_TAX = "trade_tax"  # 貿易稅：交易對手錢包（玩家／散商） -> 政府／城市／市政金庫錢包
     CREW_WAGE = "crew_wage"  # 船員日薪：船隊業主錢包（玩家／散商） -> 火星池
-    CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／市政／玩家） -> 火星池
+    CONSTRUCTION_COST = "construction_cost"  # 建築現金費：建築業主錢包（城市／城主／市政／玩家） -> 火星池
     SHIP_PURCHASE = "ship_purchase"  # 購船／船塢動態造船訂金、未啟用軍械外包費與開工前退款
     SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（預設 100% 歸 DOCKYARD）
     HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（預設 100% 歸 LIGHTERAGE）
@@ -61,7 +63,7 @@ class MoneyFlowCategory(str, Enum):
 class ExpenseNature(str, Enum):
     """支出性質（對應 economy_v9.md §4.1）。"""
 
-    PASSIVE = "passive"  # 被動支出（如工資、船員日薪、賣出時扣稅、船塢購料／退款／外包、城市主動擴建〔未開閘門〕）：允許變負
+    PASSIVE = "passive"  # 被動支出（如工資、地租、船員日薪、賣出時扣稅、船塢購料／退款／外包、城主／城市營運支出）：允許變負
     ACTIVE = "active"  # 主動支出（如向市場買貨、買入稅、玩家／散商造船訂金與玩家主動建築現金費）：受主動餘額規則約束
 
 
@@ -137,24 +139,40 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.CITY}),
     ),
     MoneyFlowCategory.WAGE: (
-        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {AccountType.CITY, AccountType.CITY_LORD, AccountType.PLAYER, AccountType.TRADER}
+        ),
         frozenset({AccountType.MARS_POOL}),
     ),
     MoneyFlowCategory.RENT: (
         frozenset({AccountType.MARS_POOL}),
-        frozenset({AccountType.CITY, AccountType.PLAYER}),
+        frozenset(
+            {
+                AccountType.CITY,
+                AccountType.CITY_LORD,
+                AccountType.CITY_TREASURY,
+                AccountType.PLAYER,
+            }
+        ),
+    ),
+    MoneyFlowCategory.LAND_RENT: (
+        frozenset({AccountType.CITY_LORD, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.CITY_TREASURY, AccountType.CITY}),
     ),
     MoneyFlowCategory.MARKET_TRADE: (
         frozenset(
             {
                 AccountType.CITY,
+                AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
                 AccountType.PLAYER,
                 AccountType.TRADER,
                 AccountType.DOCKYARD,
             }
         ),
-        frozenset({AccountType.CITY, AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {AccountType.CITY, AccountType.CITY_LORD, AccountType.PLAYER, AccountType.TRADER}
+        ),
     ),
     MoneyFlowCategory.TRADE_TAX: (
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
@@ -165,7 +183,14 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.MARS_POOL}),
     ),
     MoneyFlowCategory.CONSTRUCTION_COST: (
-        frozenset({AccountType.CITY, AccountType.CITY_TREASURY, AccountType.PLAYER}),
+        frozenset(
+            {
+                AccountType.CITY,
+                AccountType.CITY_LORD,
+                AccountType.CITY_TREASURY,
+                AccountType.PLAYER,
+            }
+        ),
         frozenset({AccountType.MARS_POOL}),
     ),
     MoneyFlowCategory.SHIP_PURCHASE: (

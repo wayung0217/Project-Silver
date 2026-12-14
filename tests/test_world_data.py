@@ -417,13 +417,46 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
         round_index=1, buyer_account=test_buyer, good_id="salt", quantity=qty
     )
     assert hk_receipt.quote.tax_amount.raw > 0
-    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]) == hk_receipt.quote.tax_amount
+    assert (
+        ledger.balance_of(built.city_treasury_accounts["hongkong"])
+        == hk_receipt.quote.tax_amount
+    )
+    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]).raw == 0
 
     gz_receipt = gz_sim.market.buy_from_city(
         round_index=1, buyer_account=test_buyer, good_id="silk", quantity=qty
     )
     assert gz_receipt.quote.tax_amount.raw > 0
-    assert ledger.balance_of(built.gov_accounts["gov_ming"]) == gz_receipt.quote.tax_amount
+    assert (
+        ledger.balance_of(built.city_treasury_accounts["guangzhou"])
+        == gz_receipt.quote.tax_amount
+    )
+    assert ledger.balance_of(built.gov_accounts["gov_ming"]).raw == 0
+
+    # 另當 city_trade_tax_share=0 時，香港與廣州須各自獨立入帳不同政權國庫（gov_hongkong vs gov_ming）
+    gov_tax_bundle = dataclasses.replace(
+        bundle,
+        rules=dataclasses.replace(bundle.rules, city_trade_tax_share=Fraction(0, 1)),
+    )
+    gov_tax_built = build_world_from_data(gov_tax_bundle)
+    gov_buyer = AccountId(AccountType.PLAYER, "gov_tax_probe")
+    gov_tax_built.ledger.register_account(
+        gov_buyer, Money.from_whole(10000, gov_tax_bundle.rules.money_scale)
+    )
+    hk_gov_r = gov_tax_built.world.get_city("hongkong").market.buy_from_city(
+        round_index=1, buyer_account=gov_buyer, good_id="salt", quantity=qty
+    )
+    gz_gov_r = gov_tax_built.world.get_city("guangzhou").market.buy_from_city(
+        round_index=1, buyer_account=gov_buyer, good_id="silk", quantity=qty
+    )
+    assert (
+        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["gov_hongkong"])
+        == hk_gov_r.quote.tax_amount
+    )
+    assert (
+        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["gov_ming"])
+        == gz_gov_r.quote.tax_amount
+    )
 
     # 另驗證引擎完整保留 F4 香港 0% 免稅自由港能力
     tax_free_cities = tuple(
@@ -547,7 +580,7 @@ def test_l3a4_reposition_rules_loaded_and_validated() -> None:
 def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     bundle = _load_bundle()
     rules = bundle.rules
-    assert rules.city_trade_tax_share == Fraction(0, 1)
+    assert rules.city_trade_tax_share == Fraction(1, 1)
     assert rules.local_production_reference_weight == Fraction(1, 2)
     assert rules.min_processing_base_margin_ratio == Fraction(2, 10)
 
@@ -700,6 +733,21 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     bundle = _load_bundle()
     ce = bundle.rules.city_expansion
     assert ce.enabled is True
+    assert ce.separate_city_treasury_enabled is True
+    assert ce.housing_construction_cash_cost_ratio_of_materials == Fraction(14, 1)
+    assert bundle.rules.land_rent is not None
+    assert bundle.rules.land_rent.enabled is True
+    assert bundle.rules.land_rent.housing_daily_by_zone == {
+        "inner_core": Fraction(7, 2),
+        "city_outer": Fraction(3, 2),
+        "suburb": Fraction(1, 1),
+    }
+    assert bundle.rules.rents_by_class == {
+        ResidentClass.POOR: Fraction(1, 10),
+        ResidentClass.MIDDLE: Fraction(2, 10),
+        ResidentClass.ELITE: Fraction(4, 10),
+        ResidentClass.RICH: Fraction(8, 10),
+    }
     assert ce.decision_interval_days == 7
     assert ce.city_wallet_gate_enabled is True
     assert ce.initial_city_cash == Fraction(50000, 1)
@@ -732,14 +780,27 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert bundle.rules.active_city_workshop_min_reference_ratio == Fraction(50, 100)
     assert bundle.rules.mothballed_poor_floor_weight == Fraction(25, 100)
 
-    # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天，且開局各城錢包皆為 50,000 元
+    # 檢驗 BuiltWorld 共用種子錯開且 16 城均勻分配至一週各天：
+    # 預設四帳開啟時 CITY=0、CITY_TREASURY=0、CITY_LORD=50,000 元；關閉旗標時維持 CITY=50,000 元
     built_default = build_world_from_data(bundle)
     assert built_default.city_expansion_config.enabled is True
     assert built_default.city_expansion_config.city_wallet_safety_reserve == Fraction(20000, 1)
+    assert len(built_default.city_lord_accounts) == len(built_default.city_accounts)
+    assert len(built_default.city_treasury_accounts) == len(built_default.city_accounts)
+    zero_money = Money.from_whole(0, bundle.rules.money_scale)
+    fifty_k = Money.from_whole(50000, bundle.rules.money_scale)
     for c_acct in built_default.city_accounts.values():
-        assert built_default.ledger.balance_of(c_acct) == Money.from_whole(
-            50000, bundle.rules.money_scale
-        )
+        assert built_default.ledger.balance_of(c_acct) == zero_money
+    for ct_acct in built_default.city_treasury_accounts.values():
+        assert built_default.ledger.balance_of(ct_acct) == zero_money
+    for cl_acct in built_default.city_lord_accounts.values():
+        assert built_default.ledger.balance_of(cl_acct) == fifty_k
+
+    built_legacy = build_world_from_data(bundle, separate_city_treasury_override=False)
+    assert built_legacy.city_lord_accounts == {}
+    assert built_legacy.city_treasury_accounts == {}
+    for c_acct in built_legacy.city_accounts.values():
+        assert built_legacy.ledger.balance_of(c_acct) == fifty_k
     assert (
         built_default.city_expansion_engine.stagger_seed
         == built_default.trader_ai_config.initial_stagger_seed

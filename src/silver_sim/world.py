@@ -1239,6 +1239,7 @@ class MultiCityWorld:
 
         if self._accounting_engine is not None:
             self._accounting_engine.record_crew_wages(tuple(crew_payments))
+            self._accounting_engine.record_daily_fleet_capital(self)
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._trader_ai_handler is not None:

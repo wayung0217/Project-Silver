@@ -17,7 +17,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from silver_sim.accounting import AccountingEngine
+from silver_sim.accounting import DEFAULT_DAYS_PER_YEAR, AccountingEngine
 from silver_sim.broker_intel import BrokerIntelConfig, BrokerIntelNetwork
 from silver_sim.city_expansion import (
     CityExpansionConfig,
@@ -287,9 +287,14 @@ class CityExpansionRulesData:
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
     separate_city_treasury_enabled: bool = False
+    housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
 
     def to_city_expansion_config(
-        self, *, enabled_override: bool | None = None
+        self,
+        *,
+        enabled_override: bool | None = None,
+        land_rent_enabled: bool = False,
+        workshop_land_rent_by_tier: Mapping[int, Fraction] | None = None,
     ) -> CityExpansionConfig:
         return CityExpansionConfig(
             enabled=self.enabled if enabled_override is None else enabled_override,
@@ -355,6 +360,15 @@ class CityExpansionRulesData:
             ping_pong_window_days=self.ping_pong_window_days,
             min_external_consumer_ports=self.min_external_consumer_ports,
             min_external_producer_ports=self.min_external_producer_ports,
+            housing_construction_cash_cost_ratio_of_materials=(
+                self.housing_construction_cash_cost_ratio_of_materials
+            ),
+            land_rent_enabled=land_rent_enabled,
+            workshop_land_rent_by_tier=(
+                dict(workshop_land_rent_by_tier)
+                if workshop_land_rent_by_tier is not None
+                else {}
+            ),
         )
 
     def to_construction_rules_config(self) -> ConstructionRulesConfig:
@@ -784,6 +798,16 @@ class EconomyRulesData:
     hull_wear_repair: HullWearRepairRulesData | None = None
     harbor_lighterage: HarborLighterageRulesData | None = None
     shipbuilding: ShipbuildingRulesData | None = None
+    land_rent: LandRentRulesData | None = None
+
+
+@dataclass(frozen=True)
+class LandRentRulesData:
+    """方案 A 每日定額地租參數（從 economy_rules.json 載入）。"""
+
+    enabled: bool
+    housing_daily_by_zone: Mapping[str, Fraction]
+    workshop_daily_by_tier: Mapping[int, Fraction]
 
 
 @dataclass(frozen=True)
@@ -1109,6 +1133,7 @@ class BuiltWorld:
     shipbuilding_config: ShipbuildingConfig | None = None
     shipbuilding_manager: ShipbuildingManager | None = None
     city_treasury_accounts: Mapping[str, AccountId] = field(default_factory=dict)
+    city_lord_accounts: Mapping[str, AccountId] = field(default_factory=dict)
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1445,6 +1470,15 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("separate_city_treasury_enabled", False),
             field_name="city_expansion.separate_city_treasury_enabled",
         ),
+        housing_construction_cash_cost_ratio_of_materials=(
+            parse_exact_fraction(
+                raw_ce["housing_construction_cash_cost_ratio_of_materials"],
+                field_name="city_expansion.housing_construction_cash_cost_ratio_of_materials",
+            )
+            if raw_ce.get("housing_construction_cash_cost_ratio_of_materials")
+            is not None
+            else None
+        ),
     )
 
     return EconomyRulesData(
@@ -1703,6 +1737,45 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
         harbor_lighterage=_parse_harbor_lighterage_rules(raw.get("harbor_lighterage")),
         shipbuilding=_parse_shipbuilding_rules(raw.get("shipbuilding")),
+        land_rent=_parse_land_rent_rules(raw.get("land_rent")),
+    )
+
+
+def _parse_land_rent_rules(raw_lr: Any) -> LandRentRulesData | None:
+    if raw_lr is None:
+        return None
+    if not isinstance(raw_lr, Mapping):
+        raise ValueError("land_rent 須為 JSON 物件")
+    enabled = parse_strict_bool(
+        raw_lr.get("enabled", False),
+        field_name="land_rent.enabled",
+    )
+    raw_h = _require_mapping(raw_lr, "housing_daily_by_zone", context="land_rent")
+    housing_daily: dict[str, Fraction] = {}
+    for z_key, val in raw_h.items():
+        if not isinstance(z_key, str) or not z_key.strip():
+            raise ValueError("land_rent.housing_daily_by_zone key 須為非空字串")
+        housing_daily[z_key] = parse_exact_fraction(
+            val, field_name=f"land_rent.housing_daily_by_zone.{z_key}"
+        )
+    raw_w = _require_mapping(raw_lr, "workshop_daily_by_tier", context="land_rent")
+    workshop_daily: dict[int, Fraction] = {}
+    for t_str, val in raw_w.items():
+        if not isinstance(t_str, str) or not t_str.strip():
+            raise ValueError("land_rent.workshop_daily_by_tier key 須為層級字串")
+        try:
+            t_num = int(t_str)
+        except ValueError as exc:
+            raise ValueError(
+                f"land_rent.workshop_daily_by_tier 未知層級 {t_str!r}"
+            ) from exc
+        workshop_daily[t_num] = parse_exact_fraction(
+            val, field_name=f"land_rent.workshop_daily_by_tier.{t_str}"
+        )
+    return LandRentRulesData(
+        enabled=enabled,
+        housing_daily_by_zone=housing_daily,
+        workshop_daily_by_tier=workshop_daily,
     )
 
 
@@ -3409,6 +3482,31 @@ def _validate_rules(
         add_issue(
             "rules.city_expansion.construction_cash_cost_ratio_of_materials 須 >= 0"
         )
+    if (
+        ce.housing_construction_cash_cost_ratio_of_materials is not None
+        and ce.housing_construction_cash_cost_ratio_of_materials < 0
+    ):
+        add_issue(
+            "rules.city_expansion.housing_construction_cash_cost_ratio_of_materials 須 >= 0"
+        )
+    if rules.land_rent is not None:
+        lr = rules.land_rent
+        for req_z in (
+            HousingZoneRing.INNER_CORE.value,
+            HousingZoneRing.CITY_OUTER.value,
+            HousingZoneRing.SUBURB.value,
+        ):
+            z_val = lr.housing_daily_by_zone.get(req_z)
+            if z_val is None or z_val < 0:
+                add_issue(
+                    f"rules.land_rent.housing_daily_by_zone[{req_z!r}] 缺少或小於 0"
+                )
+        for t_lvl in VALID_TIERS:
+            t_val = lr.workshop_daily_by_tier.get(t_lvl)
+            if t_val is None or t_val < 0:
+                add_issue(
+                    f"rules.land_rent.workshop_daily_by_tier[{t_lvl}] 缺少或小於 0"
+                )
     if not ce.housing_build_materials:
         add_issue("rules.city_expansion.housing_build_materials 不可為空")
     else:
@@ -4038,6 +4136,25 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
             add(f"city {city.city_id!r}: city_trade_tax_share 須介於 [0, 1]")
         if city.initial_cash is not None and city.initial_cash < 0:
             add(f"city {city.city_id!r}: initial_cash 不可為負")
+        if city.governor_account is not None:
+            raw_ga = city.governor_account.strip()
+            if not raw_ga:
+                add(f"city {city.city_id!r}: governor_account 不可為空白字串")
+            elif ":" in raw_ga:
+                ga_type_str, ga_eid = raw_ga.split(":", 1)
+                try:
+                    ga_at = AccountType(ga_type_str)
+                except ValueError:
+                    add(
+                        f"city {city.city_id!r}: governor_account 未知帳戶類型 {ga_type_str!r}"
+                    )
+                else:
+                    if ga_at not in (AccountType.PLAYER, AccountType.TRADER):
+                        add(
+                            f"city {city.city_id!r}: governor_account 僅限 PLAYER 或 TRADER，不可為 {ga_at.value}"
+                        )
+                    if not ga_eid:
+                        add(f"city {city.city_id!r}: governor_account entity_id 不可為空")
         if city.shipyard is not None:
             sy = city.shipyard
             if sy.owner_account_type not in (
@@ -4403,8 +4520,22 @@ def build_world_from_data(
     effective_seed = (
         rules.trader_initial_stagger_seed if seed_override is None else seed_override
     )
+    separate_treasury: bool = (
+        rules.city_expansion.separate_city_treasury_enabled
+        if separate_city_treasury_override is None
+        else separate_city_treasury_override
+    )
+    eff_land_rent_enabled = bool(
+        separate_treasury and rules.land_rent is not None and rules.land_rent.enabled
+    )
     ce_cfg = rules.city_expansion.to_city_expansion_config(
-        enabled_override=city_expansion_enabled_override
+        enabled_override=city_expansion_enabled_override,
+        land_rent_enabled=eff_land_rent_enabled,
+        workshop_land_rent_by_tier=(
+            rules.land_rent.workshop_daily_by_tier
+            if rules.land_rent is not None
+            else {}
+        ),
     )
     hull_cfg: HullRepairConfig | None = (
         rules.hull_wear_repair.to_hull_repair_config(
@@ -4427,11 +4558,6 @@ def build_world_from_data(
         )
         if rules.shipbuilding is not None
         else None
-    )
-    separate_treasury: bool = (
-        rules.city_expansion.separate_city_treasury_enabled
-        if separate_city_treasury_override is None
-        else separate_city_treasury_override
     )
     construction_rules = rules.city_expansion.to_construction_rules_config()
     inner_zone_score = ce_cfg.housing_zone_scores[HousingZoneRing.INNER_CORE.value]
@@ -4612,6 +4738,7 @@ def build_world_from_data(
     city_sims: dict[str, SingleCitySimulation] = {}
     city_configs: dict[str, CitySimulationConfig] = {}
     city_accounts: dict[str, AccountId] = {}
+    city_lord_accounts: dict[str, AccountId] = {}
     city_treasury_accounts: dict[str, AccountId] = {}
     for city in bundle.world_map.cities:
         c_acct = AccountId(AccountType.CITY, city.city_id)
@@ -4620,21 +4747,25 @@ def build_world_from_data(
             if city.initial_cash is None
             else city.initial_cash
         )
-        ledger.register_account(
-            c_acct,
-            Money.from_fraction(
-                city_init_cash,
-                rules.money_scale,
-                rounding=MoneyRounding.CITY_PAYS,
-            ),
+        init_city_money = Money.from_fraction(
+            city_init_cash,
+            rules.money_scale,
+            rounding=MoneyRounding.CITY_PAYS,
         )
         city_accounts[city.city_id] = c_acct
         if separate_treasury:
+            ledger.register_account(c_acct, Money.zero(rules.money_scale))
+            cl_acct = AccountId(AccountType.CITY_LORD, city.city_id)
+            ledger.register_account(cl_acct, init_city_money)
+            city_lord_accounts[city.city_id] = cl_acct
+            lord_acct = cl_acct
             ct_acct = AccountId(AccountType.CITY_TREASURY, city.city_id)
             ledger.register_account(ct_acct, Money.zero(rules.money_scale))
             city_treasury_accounts[city.city_id] = ct_acct
             muni_acct = ct_acct
         else:
+            ledger.register_account(c_acct, init_city_money)
+            lord_acct = c_acct
             muni_acct = c_acct
 
         city_gov_acct: AccountId | None = None
@@ -4681,6 +4812,23 @@ def build_world_from_data(
             active_city_workshop_min_reference_ratio=(
                 rules.active_city_workshop_min_reference_ratio
             ),
+            land_rent_enabled=eff_land_rent_enabled,
+            housing_land_rent_by_zone=(
+                dict(rules.land_rent.housing_daily_by_zone)
+                if eff_land_rent_enabled and rules.land_rent is not None
+                else {}
+            ),
+            workshop_land_rent_by_tier=(
+                dict(rules.land_rent.workshop_daily_by_tier)
+                if eff_land_rent_enabled and rules.land_rent is not None
+                else {}
+            ),
+            housing_zone_scores=(
+                dict(ce_cfg.housing_zone_scores) if separate_treasury else {}
+            ),
+            housing_standard_beds=(
+                ce_cfg.housing_standard_beds if separate_treasury else None
+            ),
             per_capita_consumption=per_capita_dict,
             necessity_shortage_penalties=penalties_dict,
             consumer_good_bonuses=bonuses_dict,
@@ -4694,9 +4842,22 @@ def build_world_from_data(
         housing_specs = tuple(
             HousingBuildingSpec(
                 building_id=hb.building_id,
-                owner_account=c_acct,
+                owner_account=lord_acct,
                 beds=hb.beds,
                 location_score=hb.location_score,
+                zone_ring=(
+                    (
+                        HousingZoneRing.INNER_CORE.value
+                        if hb.location_score >= inner_zone_score
+                        else (
+                            HousingZoneRing.CITY_OUTER.value
+                            if hb.location_score >= outer_zone_score
+                            else HousingZoneRing.SUBURB.value
+                        )
+                    )
+                    if separate_treasury
+                    else None
+                ),
             )
             for hb in city.housing_buildings
         )
@@ -4723,7 +4884,7 @@ def build_world_from_data(
             workshops.append(
                 WorkshopState(
                     workshop_id=ws.workshop_id,
-                    owner_account=c_acct,
+                    owner_account=lord_acct,
                     warehouse_id=c_wid,
                     worker_class=recipe.worker_class,
                     active_workers=ws.active_workers,
@@ -4733,6 +4894,7 @@ def build_world_from_data(
                     full_output_qty=full_out,
                     full_input_demands=full_inputs,
                     recipe_id=recipe.recipe_id,
+                    tier=goods_map[recipe.output_good_id].tier,
                 )
             )
 
@@ -4799,6 +4961,7 @@ def build_world_from_data(
             construction_rules=construction_rules,
             governor_account=city_gov_acct,
             municipal_treasury_account=muni_acct,
+            city_lord_account=lord_acct,
         )
 
     # 6. 建立船型、散商帳戶、船隊與 AI 控制器
@@ -5264,9 +5427,54 @@ def build_world_from_data(
             ),
         )
 
+    std_mat_base_prices = {g.good_id: g.base_price for g in bundle.goods}
+    h_cash_ratio = (
+        ce_cfg.housing_construction_cash_cost_ratio_of_materials
+        if ce_cfg.housing_construction_cash_cost_ratio_of_materials is not None
+        else ce_cfg.construction_cash_cost_ratio_of_materials
+    )
+    h_mat_base = Fraction(0)
+    for gid, qty_f in ce_cfg.housing_build_materials.items():
+        h_mat_base += (
+            Quantity.from_fraction_ceil(qty_f, rules.qty_scale).to_fraction()
+            * std_mat_base_prices[gid]
+        )
+    housing_std_capex_raw = (
+        Money.from_fraction(
+            h_mat_base, rules.money_scale, rounding=MoneyRounding.CITY_RECEIVES
+        ).raw
+        + Money.from_fraction(
+            h_mat_base * h_cash_ratio,
+            rules.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        ).raw
+    )
+    workshop_std_capex_by_tier_raw: dict[int, int] = {}
+    for t_lvl, mats_map in ce_cfg.workshop_build_materials_by_tier.items():
+        w_mat_base = Fraction(0)
+        for gid, qty_f in mats_map.items():
+            w_mat_base += (
+                Quantity.from_fraction_ceil(qty_f, rules.qty_scale).to_fraction()
+                * std_mat_base_prices[gid]
+            )
+        workshop_std_capex_by_tier_raw[t_lvl] = (
+            Money.from_fraction(
+                w_mat_base, rules.money_scale, rounding=MoneyRounding.CITY_RECEIVES
+            ).raw
+            + Money.from_fraction(
+                w_mat_base * ce_cfg.construction_cash_cost_ratio_of_materials,
+                rules.money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+        )
+
     accounting_engine = AccountingEngine(
         money_scale=rules.money_scale,
         qty_scale=rules.qty_scale,
+        housing_standard_capex_raw=housing_std_capex_raw,
+        housing_standard_beds=ce_cfg.housing_standard_beds,
+        workshop_standard_capex_by_tier_raw=workshop_std_capex_by_tier_raw,
+        days_per_year=DEFAULT_DAYS_PER_YEAR,
     )
 
     world = MultiCityWorld(
@@ -5316,4 +5524,5 @@ def build_world_from_data(
         shipbuilding_config=sb_cfg,
         shipbuilding_manager=shipbuilding_mgr,
         city_treasury_accounts=city_treasury_accounts,
+        city_lord_accounts=city_lord_accounts,
     )

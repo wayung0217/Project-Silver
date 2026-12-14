@@ -116,6 +116,9 @@ class CityExpansionConfig:
     city_wallet_safety_reserve: Fraction = Fraction(0)
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
+    housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
+    land_rent_enabled: bool = False
+    workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -175,6 +178,18 @@ class CityExpansionConfig:
             raise ValueError("build_days must be >= 1")
         if self.construction_cash_cost_ratio_of_materials < 0:
             raise ValueError("construction_cash_cost_ratio_of_materials must be >= 0")
+        if (
+            self.housing_construction_cash_cost_ratio_of_materials is not None
+            and self.housing_construction_cash_cost_ratio_of_materials < 0
+        ):
+            raise ValueError(
+                "housing_construction_cash_cost_ratio_of_materials must be >= 0"
+            )
+        for t_lvl, lr_val in self.workshop_land_rent_by_tier.items():
+            if t_lvl < 1 or lr_val < 0:
+                raise ValueError(
+                    f"Invalid workshop_land_rent_by_tier entry: {t_lvl!r}={lr_val}"
+                )
         if not self.housing_build_materials:
             raise ValueError("housing_build_materials must be non-empty")
         for gid, amt in self.housing_build_materials.items():
@@ -337,6 +352,8 @@ class CityD1Summary:
     ping_pong_events: int
     construction_cash_cost_raw: int
     workshop_stopped_zero_total: int = 0
+    housing_wallet_gate_skips: int = 0
+    workshop_wallet_gate_skips: int = 0
 
 
 @dataclass(frozen=True)
@@ -416,6 +433,8 @@ class _MutableCityD1Stats:
     workshop_reopened_by_good: dict[str, int] = field(default_factory=dict)
     ping_pong_events: int = 0
     construction_cash_cost_raw: int = 0
+    housing_wallet_gate_skips: int = 0
+    workshop_wallet_gate_skips: int = 0
 
     def to_frozen(self) -> CityD1Summary:
         return CityD1Summary(
@@ -441,6 +460,8 @@ class _MutableCityD1Stats:
             ),
             ping_pong_events=self.ping_pong_events,
             construction_cash_cost_raw=self.construction_cash_cost_raw,
+            housing_wallet_gate_skips=self.housing_wallet_gate_skips,
+            workshop_wallet_gate_skips=self.workshop_wallet_gate_skips,
         )
 
 
@@ -698,7 +719,10 @@ class CityExpansionEngine:
                     stats.workshop_completed_by_tier[tier] = (
                         stats.workshop_completed_by_tier.get(tier, 0) + 1
                     )
-                    if proj.owner_account.account_type is AccountType.CITY:
+                    if proj.owner_account.account_type in (
+                        AccountType.CITY,
+                        AccountType.CITY_LORD,
+                    ):
                         cd_map = self._last_ws_full_or_start_by_city_good.setdefault(
                             cid, {}
                         )
@@ -728,8 +752,13 @@ class CityExpansionEngine:
             for ws in city.workshops:
                 if ws.is_city_owned:
                     city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
+            mkt_rev_raw_by_good: dict[str, int] = {}
+            is_mkt_settled_by_good: dict[str, bool] = {}
             for gs in group_summaries:
-                if gs.owner_account.account_type is not AccountType.CITY:
+                if gs.owner_account.account_type not in (
+                    AccountType.CITY,
+                    AccountType.CITY_LORD,
+                ):
                     continue
                 gid = gs.output_good_id
                 workers_by_good[gid] = (
@@ -744,7 +773,14 @@ class CityExpansionEngine:
                 wages_raw_by_good[gid] = (
                     wages_raw_by_good.get(gid, 0) + gs.wages_paid_raw
                 )
+                if gs.market_settled:
+                    is_mkt_settled_by_good[gid] = True
+                    mkt_rev_raw_by_good[gid] = (
+                        mkt_rev_raw_by_good.get(gid, 0) + gs.market_output_revenue_raw
+                    )
         else:
+            mkt_rev_raw_by_good = {}
+            is_mkt_settled_by_good = {}
             ws_by_id: dict[str, WorkshopState] = {}
             for ws in city.workshops:
                 ws_by_id[ws.workshop_id] = ws
@@ -786,7 +822,23 @@ class CityExpansionEngine:
             mat_cost = Fraction(mat_raw, money_scale)
             wages_frac = Fraction(wages_raw, money_scale)
             total_cost = mat_cost + wages_frac
-            actual_profit = out_frac * locked_px - total_cost
+            if is_mkt_settled_by_good.get(gid, False):
+                revenue_frac = Fraction(mkt_rev_raw_by_good.get(gid, 0), money_scale)
+            else:
+                revenue_frac = out_frac * locked_px
+            active_land_rent_frac = (
+                sum(
+                    (
+                        self._config.workshop_land_rent_by_tier.get(w.tier, Fraction(0))
+                        for w in group_ws
+                        if not w.is_mothballed
+                    ),
+                    Fraction(0),
+                )
+                if self._config.land_rent_enabled
+                else Fraction(0)
+            )
+            actual_profit = revenue_frac - (total_cost + active_land_rent_frac)
 
             days_since_up = day_index - self._group_last_up_day(cid, gid, group_ws)
             is_mild_loss = (
@@ -879,6 +931,7 @@ class CityExpansionEngine:
         full_output_qty: Quantity,
         full_input_demands: tuple[tuple[str, Quantity], ...],
         expected_sell_price: Fraction,
+        tier: int = 1,
     ) -> bool:
         """依保守原料口徑 max(本城當前市價, 基準價) 計算預估毛利率是否達安全門檻（§8.5, §8.7）。"""
         input_cost = Fraction(0)
@@ -888,7 +941,12 @@ class CityExpansionEngine:
             conservative_px = local_px if local_px >= base_px else base_px
             input_cost += inp_qty.to_fraction() * conservative_px
         wages = Fraction(max_workers, 1) * city.config.wages_by_class[worker_class]
-        total_cost = input_cost + wages
+        land_rent = (
+            self._config.workshop_land_rent_by_tier.get(tier, Fraction(0))
+            if self._config.land_rent_enabled
+            else Fraction(0)
+        )
+        total_cost = input_cost + wages + land_rent
         if total_cost <= 0:
             return False
         revenue = full_output_qty.to_fraction() * expected_sell_price
@@ -996,7 +1054,7 @@ class CityExpansionEngine:
                 continue
 
             city.set_owner_good_capacity_ratio(
-                owner_account=city.city_account,
+                owner_account=city.city_lord_account,
                 good_id=gid,
                 capacity_ratio=new_ratio,
                 day=day_index,
@@ -1121,6 +1179,7 @@ class CityExpansionEngine:
                 full_output_qty=rep_ws.full_output_qty,
                 full_input_demands=rep_ws.full_input_demands,
                 expected_sell_price=real_price,
+                tier=rep_ws.tier,
             ):
                 continue
 
@@ -1136,7 +1195,7 @@ class CityExpansionEngine:
                 continue
 
             city.set_owner_good_capacity_ratio(
-                owner_account=city.city_account,
+                owner_account=city.city_lord_account,
                 good_id=gid,
                 capacity_ratio=next_ratio,
                 day=day_index,
@@ -1221,7 +1280,12 @@ class CityExpansionEngine:
         cash_cost = _compute_cash_cost_money(
             required_materials=self._config.housing_build_materials,
             base_prices=self._base_prices,
-            ratio=self._config.construction_cash_cost_ratio_of_materials,
+            ratio=(
+                self._config.housing_construction_cash_cost_ratio_of_materials
+                if self._config.housing_construction_cash_cost_ratio_of_materials
+                is not None
+                else self._config.construction_cash_cost_ratio_of_materials
+            ),
             money_scale=money_scale,
         )
 
@@ -1247,10 +1311,13 @@ class CityExpansionEngine:
                     cash_cost.scale,
                     rounding=MoneyRounding.CITY_RECEIVES,
                 )
-                if city.ledger.balance_of(city.city_account) < (cash_cost + reserve_money):
+                if city.ledger.balance_of(city.city_lord_account) < (
+                    cash_cost + reserve_money
+                ):
+                    stats.housing_wallet_gate_skips += 1
                     break
             proj = city.start_housing_construction(
-                owner_account=city.city_account,
+                owner_account=city.city_lord_account,
                 owner_warehouse=city.city_warehouse,
                 beds=self._config.housing_standard_beds,
                 required_materials=req_mats,
@@ -1524,6 +1591,7 @@ class CityExpansionEngine:
                 full_output_qty=bp.full_output_qty,
                 full_input_demands=bp.full_input_demands,
                 expected_sell_price=expected_sell_px,
+                tier=bp.tier,
             ):
                 self._record_ws_skip(cid, gid, "margin_too_low")
                 continue
@@ -1607,12 +1675,15 @@ class CityExpansionEngine:
                     cash_cost.scale,
                     rounding=MoneyRounding.CITY_RECEIVES,
                 )
-                if city.ledger.balance_of(city.city_account) < (cash_cost + reserve_money):
+                if city.ledger.balance_of(city.city_lord_account) < (
+                    cash_cost + reserve_money
+                ):
+                    stats.workshop_wallet_gate_skips += 1
                     self._record_ws_skip(cid, gid, "city_wallet_gate")
                     continue
 
             proj = city.start_workshop_construction(
-                owner_account=city.city_account,
+                owner_account=city.city_lord_account,
                 owner_warehouse=city.city_warehouse,
                 worker_class=bp.worker_class,
                 max_workers=bp.max_workers,
@@ -1625,6 +1696,7 @@ class CityExpansionEngine:
                 cash_cost=cash_cost,
                 round_index=day_index,
                 recipe_id=bp.recipe_id,
+                tier=bp.tier,
             )
             self._record_ws_skip(cid, gid, "approved")
             committed_vac_by_class[cls] += bp.max_workers

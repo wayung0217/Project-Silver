@@ -13,7 +13,7 @@
   },
   "tax": {
     "default_trade_tax_rate": "0.02",
-    "city_trade_tax_share": "0"
+    "city_trade_tax_share": "1.00"
   },
   "pricing": {
     "band0_width_days": "3",
@@ -38,10 +38,10 @@
       "elite": "4"
     },
     "rents_by_class": {
-      "poor": "0.5",
-      "middle": "1",
-      "elite": "2",
-      "rich": "4"
+      "poor": "0.10",
+      "middle": "0.20",
+      "elite": "0.40",
+      "rich": "0.80"
     }
   },
   "satisfaction": {
@@ -214,6 +214,7 @@
     "housing_build_days": 10,
     "workshop_build_days": 14,
     "construction_cash_cost_ratio_of_materials": "2.0",
+    "housing_construction_cash_cost_ratio_of_materials": "14.0",
     "housing_build_materials": {
       "timber": "8",
       "bricks": "6"
@@ -268,7 +269,20 @@
     "reopen_local_max_stock_days": "15",
     "reopen_export_max_stock_days": "22",
     "ping_pong_window_days": 60,
-    "separate_city_treasury_enabled": false
+    "separate_city_treasury_enabled": true
+  },
+  "land_rent": {
+    "enabled": true,
+    "housing_daily_by_zone": {
+      "inner_core": "3.5",
+      "city_outer": "1.5",
+      "suburb": "1"
+    },
+    "workshop_daily_by_tier": {
+      "1": "8",
+      "2": "12",
+      "3": "16"
+    }
   },
   "hull_wear_repair": {
     "enabled": true,
@@ -388,10 +402,10 @@
       "source": "docs/design/economy_v8.md §2, §4.3, F4"
     },
     "tax.city_trade_tax_share": {
-      "purpose": "貿易稅撥歸所在城市錢包之拆帳比例（0 代表 100% 歸政權 GOV；保留未來港口抽成介面）",
+      "purpose": "貿易稅撥歸所在城市市政金庫（或未啟用分離時歸城市錢包）之拆帳比例；四帳分離預設 1.00（100% 歸 CITY_TREASURY），保留 GOV 帳戶供後續政權上貢擴充",
       "unit": "比率（無因次，[0, 1]）",
       "status": "待定",
-      "source": "L3A-5 基礎結構補強（1-C 預設 0，維持政權全拿）"
+      "source": "docs/design/economy_v14.md §4.3（L4D 四帳分離調為 1.00）"
     },
     "pricing.band0_width_days": {
       "purpose": "0 級（嚴重缺貨）區間可支撐天數寬度",
@@ -484,10 +498,10 @@
       "source": "docs/design/economy_v8.md §2, §4.2"
     },
     "labor_and_housing.rents_by_class": {
-      "purpose": "各階層每人每日住宅租金",
+      "purpose": "各階層每人每日住宅租金（P2-A 調為 0.10 / 0.20 / 0.40 / 0.80，配合住宅現金造價與方案 A 定額地租壓平蓋房收租投報率至 3~5 年回本）",
       "unit": "貨幣主單位 / 人 / 天",
       "status": "待定",
-      "source": "docs/design/economy_v8.md §4.2"
+      "source": "docs/design/economy_v14.md §4.2（L4D P2-A 校準）"
     },
     "satisfaction": {
       "purpose": "各階層共用滿意度上下限、門檻、步長與方案 a 最低扣減底速比",
@@ -760,10 +774,16 @@
       "source": "docs/design/economy_v9.md §8.2"
     },
     "city_expansion.construction_cash_cost_ratio_of_materials": {
-      "purpose": "每項建築立項時一次性繳付火星池之 CONSTRUCTION_COST 現金造價（＝ 所需建材依基準價計算總價值 × 本倍率）",
+      "purpose": "一般工坊建築（及未單獨覆寫之建案）立項時一次性繳付火星池之 CONSTRUCTION_COST 現金造價倍率（＝ 所需建材依基準價計算總價值 × 本倍率）",
       "unit": "倍率（>= 0）",
       "status": "待定",
-      "source": "docs/design/economy_v9.md §4.2, §8.2"
+      "source": "docs/design/economy_v14.md §4.2, §8.2"
+    },
+    "city_expansion.housing_construction_cash_cost_ratio_of_materials": {
+      "purpose": "標準住宅立項時繳付火星池之 CONSTRUCTION_COST 現金造價倍率（P2-A 設為 14.0，使 8 木＋6 磚基準料 164 元搭配現金 2,296 元構成總造價 2,460 元）",
+      "unit": "倍率（>= 0，十進位字串）",
+      "status": "待定",
+      "source": "docs/design/economy_v14.md §8.2（L4D P2-A 住宅獨立造價校準）"
     },
     "city_expansion.housing_build_materials": {
       "purpose": "每棟標準住宅所需消耗建材清單（木材＋磚瓦）",
@@ -1480,10 +1500,28 @@
       "source": "docs/design/economy_v14.md §7.3, §11.J"
     },
     "city_expansion.separate_city_treasury_enabled": {
-      "purpose": "是否將城市市政公庫（稅收／升級／基建分帳）自民間商業城市錢包 CITY 獨立為 AccountType.CITY_TREASURY（L4C 預設 false 維持單一變因，預留三帳分離接口）",
+      "purpose": "是否啟用四帳分離架構（民間商業市場池 CITY / 獨立城主 CITY_LORD / 獨立城市金庫 CITY_TREASURY / 市長私庫 governor_account；關閉時退回舊制 1:1 零回歸，開啟時城市公庫收貿易稅與方案 A 地租，城主自負城建與實業盈虧）",
       "unit": "布林開關",
       "status": "規格已定",
-      "source": "docs/design/economy_v14.md §4.1, §4.2, §7.8, §11.J"
+      "source": "docs/design/economy_v14.md §4.1, §4.2, §7.8, §11.J（L4D 四帳分離啟用）"
+    },
+    "land_rent.enabled": {
+      "purpose": "是否啟用方案 A 每日定額地租（LAND_RENT，四帳模式下由城主等業主每日向所在城市金庫 CITY_TREASURY 繳納，空屋與封存停工照繳）",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "L4D 四帳分離專項（方案 A 定額地租）"
+    },
+    "land_rent.housing_daily_by_zone": {
+      "purpose": "住宅三圈每棟每日應繳定額地租（inner_core / city_outer / suburb，空屋照繳）",
+      "unit": "貨幣主單位 / 棟 / 天（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "L4D 四帳分離專項（P2-A ＋ R1 校準：3.5 / 1.5 / 1）"
+    },
+    "land_rent.workshop_daily_by_tier": {
+      "purpose": "各級工坊每座每日應繳定額地租（1 / 2 / 3 級，封存停工照繳，並納入 D1 擴建與重啟毛利檢核）",
+      "unit": "貨幣主單位 / 座 / 天（十進位字串，>= 0）",
+      "status": "待定",
+      "source": "L4D 四帳分離專項（P2-A 校準：8 / 12 / 16）"
     },
     "shipbuilding.enabled": {
       "purpose": "是否啟用 L4C 船塢吃實體建材動態造船系統（關閉時對齊 L4B.2 純現金瞬間購船與零回歸基準）",

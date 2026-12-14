@@ -58,6 +58,7 @@ class PortBuyOrder:
     created_day: int
     destination_warehouse_id: WarehouseId | None = None
     market_premium_multiplier: Fraction | None = None
+    construction_kind: str | None = None
 
     def __post_init__(self) -> None:
         if not self.order_id:
@@ -66,13 +67,22 @@ class PortBuyOrder:
             raise ValueError("PortBuyOrder.city_id must be non-empty")
         if self.owner_account.account_type not in (
             AccountType.CITY,
+            AccountType.CITY_LORD,
             AccountType.CITY_TREASURY,
             AccountType.PLAYER,
             AccountType.DOCKYARD,
         ):
             raise ValueError(
-                "PortBuyOrder.owner_account must be CITY, CITY_TREASURY, PLAYER, or DOCKYARD, "
+                "PortBuyOrder.owner_account must be CITY, CITY_LORD, CITY_TREASURY, PLAYER, or DOCKYARD, "
                 f"got {self.owner_account.account_type.value}"
+            )
+        if self.construction_kind is not None and self.construction_kind not in (
+            "housing",
+            "workshop",
+        ):
+            raise ValueError(
+                f"PortBuyOrder.construction_kind must be 'housing', 'workshop', or None, "
+                f"got {self.construction_kind!r}"
             )
         if not isinstance(self.purpose, BuyOrderPurpose):
             raise TypeError(f"Expected BuyOrderPurpose, got {self.purpose!r}")
@@ -278,6 +288,7 @@ class PortBuyOrderBook:
         destination_warehouse_id: WarehouseId | None = None,
         order_id: str | None = None,
         market_premium_multiplier: Fraction | None = None,
+        construction_kind: str | None = None,
     ) -> PortBuyOrder:
         """建立並掛入一張新港口臨時收購單。"""
         if order_id is None:
@@ -302,6 +313,7 @@ class PortBuyOrderBook:
             created_day=created_day,
             destination_warehouse_id=destination_warehouse_id,
             market_premium_multiplier=market_premium_multiplier,
+            construction_kind=construction_kind,
         )
         added = self.add_order(order)
         if order_id is None:
@@ -650,6 +662,7 @@ class PortBuyOrderBook:
                 city_tax_raw=quote.city_tax_amount.raw,
                 gov_tax_raw=quote.gov_tax_amount.raw,
                 seller_cogs_raw=seller_ex_tax_cogs_raw,
+                construction_kind=order.construction_kind,
             )
         return BuyOrderDeliveryReceipt(
             round_index=round_index,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -22,8 +22,9 @@ from silver_sim.construction import (
     ConstructionRulesConfig,
     ConstructionStatus,
     HousingZoneQuota,
+    HousingZoneRing,
 )
-from silver_sim.fixed_point import Money, Quantity
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
@@ -50,6 +51,7 @@ from silver_sim.pricing import (
 )
 from silver_sim.settlement import (
     RESIDENT_SUPPLY_PRIORITY,
+    DailyLandRentChargeSpec,
     HousingOccupancySpec,
     ResidentClass,
     SettlementReport,
@@ -86,6 +88,7 @@ class WorkshopState:
     capacity_ratio: Fraction | None = None
     last_throttled_day: int | None = None
     recipe_id: str | None = None
+    tier: int = 1
 
     def __post_init__(self) -> None:
         if self.recipe_id is None:
@@ -111,7 +114,10 @@ class WorkshopState:
 
     @property
     def is_city_owned(self) -> bool:
-        return self.owner_account.account_type is AccountType.CITY
+        return self.owner_account.account_type in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+        )
 
     @property
     def effective_capacity_ratio(self) -> Fraction:
@@ -164,6 +170,7 @@ class WorkshopState:
             full_output_qty=self.full_output_qty,
             full_input_demands=self.full_input_demands,
             recipe_id=self.recipe_id,
+            tier=self.tier,
         )
 
     def to_labor_state(self) -> WorkshopLaborState:
@@ -256,6 +263,11 @@ class CitySimulationConfig:
     inactive_city_workshop_production_weight: Fraction = Fraction(0)
     active_city_workshop_min_reference_ratio: Fraction = Fraction(0)
     city_trade_tax_share: Fraction = Fraction(0)
+    land_rent_enabled: bool = False
+    housing_land_rent_by_zone: Mapping[str, Fraction] = field(default_factory=dict)
+    workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
+    housing_zone_scores: Mapping[str, int] = field(default_factory=dict)
+    housing_standard_beds: int | None = None
 
     def __post_init__(self) -> None:
         if self.local_production_reference_weight < 0:
@@ -291,12 +303,17 @@ class HousingBuildingSpec:
     owner_account: AccountId
     beds: int
     location_score: int
+    zone_ring: str | None = None
 
     def __post_init__(self) -> None:
         if not self.building_id:
             raise ValueError("building_id must be non-empty")
-        if self.owner_account.account_type not in (AccountType.CITY, AccountType.PLAYER):
-            raise ValueError("Housing owner must be CITY or PLAYER")
+        if self.owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+            AccountType.PLAYER,
+        ):
+            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
         if self.beds < 0:
             raise ValueError(f"beds must be >= 0, got {self.beds}")
 
@@ -407,6 +424,116 @@ def _build_housing_occupancies(
     )
 
 
+def _resolve_housing_zone_ring(
+    building: HousingBuildingSpec,
+    zone_scores: Mapping[str, int],
+) -> str:
+    if building.zone_ring is not None:
+        return building.zone_ring
+    for z_name, z_sc in sorted(zone_scores.items(), key=lambda kv: (-kv[1], kv[0])):
+        if building.location_score == z_sc:
+            return z_name
+    best_name: str | None = None
+    best_dist: int | None = None
+    for z_name, z_sc in sorted(zone_scores.items(), key=lambda kv: (-kv[1], kv[0])):
+        dist = abs(building.location_score - z_sc)
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best_name = z_name
+    return best_name or HousingZoneRing.SUBURB.value
+
+
+def _build_housing_occupancies_with_zones(
+    *,
+    populations: dict[ResidentClass, int],
+    housing_buildings: tuple[HousingBuildingSpec, ...],
+    zone_scores: Mapping[str, int],
+    buildings_presorted: bool = False,
+) -> tuple[HousingOccupancySpec, ...]:
+    """依地段優先住滿制分配各階人口並同步保留每棟所屬三圈（inner_core/city_outer/suburb）分攤統計。"""
+    if not housing_buildings:
+        return ()
+
+    ordered_buildings = (
+        housing_buildings
+        if buildings_presorted
+        else tuple(
+            sorted(
+                housing_buildings,
+                key=lambda b: (-b.location_score, b.building_id),
+            )
+        )
+    )
+    owner_class_counts: dict[AccountId, dict[ResidentClass, int]] = {}
+    zone_counts: dict[AccountId, dict[str, dict[ResidentClass, int]]] = {}
+    zone_building_counts: dict[AccountId, dict[str, int]] = {}
+    zone_beds_counts: dict[AccountId, dict[str, int]] = {}
+    for b in ordered_buildings:
+        zr = _resolve_housing_zone_ring(b, zone_scores)
+        z_bc = zone_building_counts.setdefault(b.owner_account, {})
+        z_bc[zr] = z_bc.get(zr, 0) + 1
+        z_bed = zone_beds_counts.setdefault(b.owner_account, {})
+        z_bed[zr] = z_bed.get(zr, 0) + b.beds
+        zone_counts.setdefault(b.owner_account, {}).setdefault(zr, {})
+
+    n_buildings = len(ordered_buildings)
+    b_idx = 0
+    cur_b = ordered_buildings[0]
+    avail = cur_b.beds
+    cur_acct = cur_b.owner_account
+    cur_zone = _resolve_housing_zone_ring(cur_b, zone_scores)
+    cur_owner_map = owner_class_counts.setdefault(cur_acct, {})
+    cur_zone_map = zone_counts[cur_acct][cur_zone]
+
+    for cls in RESIDENT_SUPPLY_PRIORITY:
+        if b_idx >= n_buildings:
+            break
+        remaining = populations.get(cls, 0)
+        while remaining > 0:
+            while avail == 0:
+                b_idx += 1
+                if b_idx >= n_buildings:
+                    break
+                cur_b = ordered_buildings[b_idx]
+                avail = cur_b.beds
+                cur_acct = cur_b.owner_account
+                cur_zone = _resolve_housing_zone_ring(cur_b, zone_scores)
+                cur_owner_map = owner_class_counts.setdefault(cur_acct, {})
+                cur_zone_map = zone_counts[cur_acct][cur_zone]
+            if b_idx >= n_buildings:
+                break
+            seated = remaining if remaining < avail else avail
+            cur_owner_map[cls] = cur_owner_map.get(cls, 0) + seated
+            cur_zone_map[cls] = cur_zone_map.get(cls, 0) + seated
+            remaining -= seated
+            avail -= seated
+
+    return tuple(
+        HousingOccupancySpec(
+            owner_account=acct,
+            residents_by_class=tuple(
+                (cls, owner_class_counts.get(acct, {}).get(cls, 0))
+                for cls in RESIDENT_SUPPLY_PRIORITY
+                if owner_class_counts.get(acct, {}).get(cls, 0) > 0
+            ),
+            zone_residents_by_class=tuple(
+                (
+                    zr,
+                    tuple(
+                        (cls, zone_counts[acct][zr].get(cls, 0))
+                        for cls in RESIDENT_SUPPLY_PRIORITY
+                        if zone_counts[acct][zr].get(cls, 0) > 0
+                    ),
+                    zone_building_counts[acct][zr],
+                    zone_beds_counts[acct][zr],
+                )
+                for zr in sorted(zone_building_counts[acct].keys())
+            ),
+        )
+        for acct in sorted(zone_building_counts.keys())
+    )
+
+
 class SingleCitySimulation:
     """單一城市完整日迴圈控制器（交易期 → 結算期 → 滿意度／人口 → 完工落成 → 重算價格）。"""
 
@@ -431,6 +558,7 @@ class SingleCitySimulation:
         construction_rules: ConstructionRulesConfig | None = None,
         governor_account: AccountId | None = None,
         municipal_treasury_account: AccountId | None = None,
+        city_lord_account: AccountId | None = None,
     ) -> None:
         self._city_id = city_id
         self._config = config
@@ -451,8 +579,24 @@ class SingleCitySimulation:
             raise ValueError(
                 f"municipal_treasury_account must be CITY or CITY_TREASURY, got {resolved_treasury}"
             )
+        if governor_account is not None and governor_account.account_type not in (
+            AccountType.PLAYER,
+            AccountType.TRADER,
+        ):
+            raise ValueError(
+                f"governor_account must be PLAYER or TRADER, got {governor_account}"
+            )
+        resolved_lord = city_account if city_lord_account is None else city_lord_account
+        if resolved_lord.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+        ):
+            raise ValueError(
+                f"city_lord_account must be CITY or CITY_LORD, got {resolved_lord}"
+            )
         self._governor_account = governor_account
         self._municipal_treasury_account = resolved_treasury
+        self._city_lord_account = resolved_lord
         self._gov_account = gov_account
         self._city_warehouse = city_warehouse
         self._housing_buildings = tuple(
@@ -554,6 +698,10 @@ class SingleCitySimulation:
     @property
     def city_account(self) -> AccountId:
         return self._city_account
+
+    @property
+    def city_lord_account(self) -> AccountId:
+        return self._city_lord_account
 
     @property
     def governor_account(self) -> AccountId | None:
@@ -711,6 +859,7 @@ class SingleCitySimulation:
         for proj in self._construction_manager.list_projects():
             if proj.owner_account.account_type not in (
                 AccountType.CITY,
+                AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
             ):
                 continue
@@ -762,6 +911,7 @@ class SingleCitySimulation:
             cash_cost=cash_cost,
             project_id=project_id,
             building_id=building_id,
+            city_market=self._market,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -788,6 +938,7 @@ class SingleCitySimulation:
         project_id: str | None = None,
         workshop_id: str | None = None,
         recipe_id: str | None = None,
+        tier: int = 1,
     ) -> ConstructionProject:
         """立項城市或玩家郊區工坊工程（不佔住宅圈層；嚴禁更動 daily_consumption）。"""
         if self._construction_manager is None:
@@ -821,6 +972,8 @@ class SingleCitySimulation:
             project_id=project_id,
             workshop_id=workshop_id,
             recipe_id=recipe_id,
+            tier=tier,
+            city_market=self._market,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -1106,11 +1259,19 @@ class SingleCitySimulation:
         }
 
         # 2. 每日貨物結算、工坊生產、步驟 4 工地自倉補料、工資租金與雙重守恆（金錢＋貨物）
-        housing_occ = _build_housing_occupancies(
-            populations=self._populations,
-            housing_buildings=self._housing_buildings,
-            buildings_presorted=True,
-        )
+        if self._config.land_rent_enabled or self._config.housing_zone_scores:
+            housing_occ = _build_housing_occupancies_with_zones(
+                populations=self._populations,
+                housing_buildings=self._housing_buildings,
+                zone_scores=self._config.housing_zone_scores,
+                buildings_presorted=True,
+            )
+        else:
+            housing_occ = _build_housing_occupancies(
+                populations=self._populations,
+                housing_buildings=self._housing_buildings,
+                buildings_presorted=True,
+            )
         if timings is not None:
             now_t = time.perf_counter()
             timings["day_city_lock_and_housing"] = timings.get(
@@ -1135,9 +1296,76 @@ class SingleCitySimulation:
                     warehouses=whs,
                     daily_consumption=self._market.daily_consumption,
                     buy_order_book=self._buy_order_book,
+                    round_index=round_idx,
+                    ledger=self._ledger,
+                    city_account=self._city_account,
+                    locked_market_prices=locked_prices,
                 )
 
             pull_cb = _step4_pull
+
+        land_rent_charges: tuple[DailyLandRentChargeSpec, ...] = ()
+        if self._config.land_rent_enabled:
+            h_counts_by_owner: dict[AccountId, dict[str, tuple[int, int]]] = {}
+            for b in self._housing_buildings:
+                if b.owner_account == self._municipal_treasury_account:
+                    continue
+                zr = _resolve_housing_zone_ring(b, self._config.housing_zone_scores)
+                om = h_counts_by_owner.setdefault(b.owner_account, {})
+                prev_cnt, prev_beds = om.get(zr, (0, 0))
+                om[zr] = (prev_cnt + 1, prev_beds + b.beds)
+            w_counts_by_owner: dict[AccountId, dict[int, int]] = {}
+            for ws in self._workshops:
+                if ws.owner_account == self._municipal_treasury_account:
+                    continue
+                wm = w_counts_by_owner.setdefault(ws.owner_account, {})
+                wm[ws.tier] = wm.get(ws.tier, 0) + 1
+            lr_specs: list[DailyLandRentChargeSpec] = []
+            m_scale = self._config.money_scale
+            std_beds = self._config.housing_standard_beds
+            for lr_owner in sorted(
+                set(h_counts_by_owner.keys()) | set(w_counts_by_owner.keys())
+            ):
+                h_map = h_counts_by_owner.get(lr_owner, {})
+                w_map = w_counts_by_owner.get(lr_owner, {})
+                h_charge_list: list[tuple[str, Money, int, int]] = []
+                for zr, (b_cnt, b_beds) in sorted(h_map.items()):
+                    equiv_units = (
+                        Fraction(b_beds, std_beds)
+                        if std_beds is not None and std_beds > 0
+                        else Fraction(b_cnt, 1)
+                    )
+                    unit_rent = self._config.housing_land_rent_by_zone.get(
+                        zr, Fraction(0)
+                    )
+                    zone_charge = Money.from_fraction(
+                        equiv_units * unit_rent,
+                        m_scale,
+                        rounding=MoneyRounding.CITY_RECEIVES,
+                    )
+                    h_charge_list.append((zr, zone_charge, b_cnt, b_beds))
+                lr_specs.append(
+                    DailyLandRentChargeSpec(
+                        owner_account=lr_owner,
+                        recipient_account=self._municipal_treasury_account,
+                        housing_charges_by_zone=tuple(h_charge_list),
+                        workshop_charges_by_tier=tuple(
+                            (
+                                t_lvl,
+                                Money.from_fraction(
+                                    self._config.workshop_land_rent_by_tier.get(
+                                        t_lvl, Fraction(0)
+                                    ),
+                                    m_scale,
+                                    rounding=MoneyRounding.CITY_RECEIVES,
+                                ),
+                                cnt,
+                            )
+                            for t_lvl, cnt in sorted(w_map.items())
+                        ),
+                    )
+                )
+            land_rent_charges = tuple(lr_specs)
 
         acct_before_settle = (
             timings.get("accounting_pnl_aggregation", 0.0)
@@ -1160,6 +1388,7 @@ class SingleCitySimulation:
             rents_by_class=self._config.rents_by_class,
             construction_pull_callback=pull_cb,
             precomputed_class_demands=step2_class_demands,
+            land_rent_charges=land_rent_charges,
         )
         if timings is not None:
             now_t = time.perf_counter()
@@ -1238,6 +1467,7 @@ class SingleCitySimulation:
                                 owner_account=proj.owner_account,
                                 beds=h_spec.beds,
                                 location_score=h_spec.location_score,
+                                zone_ring=h_spec.zone_ring.value,
                             )
                         )
                     elif (
@@ -1265,6 +1495,7 @@ class SingleCitySimulation:
                                 completed_day=round_idx,
                                 capacity_ratio=owner_ratio,
                                 recipe_id=w_spec.recipe_id,
+                                tier=w_spec.tier,
                             )
                         )
                 if houses is not None:
