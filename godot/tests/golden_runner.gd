@@ -8,10 +8,13 @@ const RepoPaths = preload("res://core/io/repo_paths.gd")
 const M1Suites = preload("res://tests/m1_suites.gd")
 const M2Suites = preload("res://tests/m2_suites.gd")
 const M3ASuites = preload("res://tests/m3a_suites.gd")
+const M3BSuites = preload("res://tests/m3b_suites.gd")
 
 ## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
-## 只跑指定 M3A 套件（market／settlement／lighterage／hull_repair）；未指定則全跑。
+## 只跑指定 M3A／M3B 套件（market／settlement／lighterage／hull_repair／fleet／population）；未指定則全跑。
 const ONLY_ARG_PREFIX: String = "--only="
+const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
+const M3B_FILTERS: PackedStringArray = ["fleet", "population"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -26,14 +29,19 @@ var _checks: int = 0
 
 func _init() -> void:
 	var only: String = _only_filter()
-	if only != "":
-		_test_m3a(only)
-	else:
+	if only == "":
 		_test_strict_json()
 		_test_smoke_golden()
 		_test_m1()
 		_test_m2()
 		_test_m3a("")
+		_test_m3b("")
+	elif M3A_FILTERS.find(only) >= 0:
+		_test_m3a(only)
+	elif M3B_FILTERS.find(only) >= 0:
+		_test_m3b(only)
+	else:
+		_fail("未知 --only 參數：%s" % only)
 	if _failures.is_empty():
 		print("[PASS] 全部 %d 項檢查通過" % _checks)
 		quit(0)
@@ -220,3 +228,14 @@ func _test_m3a(only: String) -> void:
 		_run_suite("m3a_lighterage.json", M3ASuites.run_lighterage)
 	if only == "" or only == "hull_repair":
 		_run_suite("m3a_hull_repair.json", M3ASuites.run_hull_repair)
+
+
+func _test_m3b(only: String) -> void:
+	if only == "" or only == "fleet":
+		_run_suite("m3b_fleet.json", M3BSuites.run_fleet)
+	if only == "" or only == "population":
+		_run_suite("m3b_population.json", M3BSuites.run_population)
+		var extra: Array = []
+		_checks += M3BSuites.run_big_frac_checks(extra)
+		for e in extra:
+			_fail(e)

@@ -136,6 +136,10 @@ func list_waypoint_ids() -> Array:
 	return _waypoint_ids
 
 
+func is_port(node_id: String) -> bool:
+	return _nodes.get(node_id, "") == NODE_PORT
+
+
 func neighbors(node_id: String) -> Array:
 	return _adj[node_id]
 
