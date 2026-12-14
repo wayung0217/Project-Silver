@@ -577,3 +577,18 @@
 - **已知差異與未驗證／限制**：駁船與修船僅回傳更新字典而不直接寫入 `fleet` 實體（留待 M3B 接線消化）；會計採無狀態回傳 `accounting_events` 而非寫入未來 `accounting.gd` 佇列；已涵蓋 `data/ships.json` 全 8 種船型而不硬編碼 `ship_type_id`；雲端 CI（`godot-ci.yml`）結果與 Windows 桌機尚未實測。
 - **下一步**：M3B（`fleet`、`population`、`trader_advisor`）。
 
+## 2026-12 Godot 移植專項 M3B（`G3B-Layer2-3-FleetPopAdvisor`）
+- **範圍**：分兩批次完成 Layer 2–3 核心移轉——批次一（`e2ac307`）交付 `BigFrac`、`cargo_hold.gd`、`fleet.gd`、`population.gd`；批次二擴充 `big_int.gd`（`nth_root_floor` 等）、`big_frac.gd`（整數快速路徑與銀行家捨入）、`pricing.gd`（精確分數折點查詢），並交付 `trader_advisor.gd`、雙層黃金測試與文件／索引同步（`godot/README.md`、`docs/REPO_MAP.md`）。
+- **設計決定**：
+  - `cargo_hold.gd` 與 `fleet.gd` 採雙帳戶鍵（`owner_account_idx` + `owner_account_ref`）無損對接 M3A `market.gd`、`harbor_lighterage.gd`、`hull_repair_manager.gd`，並維持無狀態會計事件回傳。
+  - `population.gd` 滿意度與小數餘數滾存桶改用約分 `BigFrac`，避免連續天數演進造成 64 位元分數溢位。
+  - `trader_advisor.gd` 採純整數精確分數＋`BigInt.nth_root_floor`（`POWER_ROOT_SCALE = 10^18`）＋`(total_ticks, p, q)` 快取，支援任意有理數距離指數，並定義 `PortIntelSnapshot` 解耦未移植模組。
+- **踩坑與效能優化**：為消除大量 `BigInt`/`BigFrac` 短暫分片與大數輾轉相除開銷，於 `big_int.gd`／`big_frac.gd` 加入 `<=2`/`<=3`-limb 與單 limb 原生 `int64` 快速路徑及商會純數學 `_POW_DENOM_CACHE`，將本地全回歸中 `population` 壓測壓低至 `266.712 ms`、`trader_advisor` 壓測壓低至 `9703.823 ms`（總回歸維持約 10 秒等級），數值仍保完全精確。
+- **已執行並通過（本地）**：
+  - `scripts/gen_godot_golden.py --check`：17 份黃金檔全數通過（含 `m3b_fleet.json`、`m3b_population.json`、`m3b_trader_advisor.json`）。
+  - Layer-2 雙層交叉檢核（`scripts/godot_golden_m3b_trader_advisor.py --cross-check`）：對照冷凍版 Python 浮點版 `silver_sim.trader_advisor`，實戰檔案／環線 `profiles=39/39`、`loops=35/35`、`score_loop_exact=8/8`；146 筆派令 `role=146/146`、`loop_ports=146/146`、`focus_goods=146/146`、`home_rescue=146/146`、`reason=146/146`、`score_exact=146/146`（0 筆 `±1` 誤差）。
+  - Godot 4.8-stable 無頭全回歸（`godot/tests/golden_runner.gd`）：M0–M3A 與 M3B 合計 `302,924` 項檢查全部通過（`exit 0`）。
+  - Negative Test：`m3b_fleet.json`、`m3b_population.json`（批次一）與 `m3b_trader_advisor.json`（批次二，`real_world_cases[0].expected.fleet_anping_1.expected_daily_score` 改錯後以 exit 1 印出欄位路徑攔截，11,283 項中攔下 1 項）均已驗證還原後重跑 `--check` 通過。
+  - `mypy --strict`（5 支 `scripts/gen_godot_golden.py` 與 `godot_golden_m3b*.py`）、GDScript 4.8 護欄（核心零 `float`／零孤立字串）、凍結目錄 `git diff g3a-accepted`（零改動）與 `scripts/gen_repo_map.py` 同步全數通過。
+- **未驗證／限制**：雲端 Godot CI（推送後觸發，僅查詢 Run ID 不待機）與 Windows 桌機尚未實測。
+- **下一步**：確認雲端 Godot CI 綠燈驗收 M3B 後，推進 M4（`broker_intel`、`trader_ai`、`shipyard` 等後續層）。

@@ -58,7 +58,32 @@ static func from_int_frac(f: PackedInt64Array) -> Array:
 	return make_ints(f[NUM], f[DEN])
 
 
+static func _gcd_i64(a: int, b: int) -> int:
+	var x: int = a if a >= 0 else -a
+	var y: int = b if b >= 0 else -b
+	while y != 0:
+		var t: int = x % y
+		x = y
+		y = t
+	return x
+
+
 static func make_ints(n: int, d: int) -> Array:
+	if d == 0:
+		Int128Math._fail(Int128Math.ERR_ZERO_DIV)
+		return _empty()
+	if n == 0:
+		return zero()
+	if n == d:
+		return one()
+	if n != Int128Math.INT64_MIN and d != Int128Math.INT64_MIN:
+		var nn: int = n
+		var dd: int = d
+		if dd < 0:
+			nn = -nn
+			dd = -dd
+		var g: int = _gcd_i64(nn, dd)
+		return [BigInt.from_int(nn / g), BigInt.from_int(dd / g)]
 	return make(BigInt.from_int(n), BigInt.from_int(d))
 
 
@@ -154,35 +179,51 @@ static func neg(f: Array) -> Array:
 
 
 static func add(a: Array, b: Array) -> Array:
-	if BigInt.is_zero(a[NUM]):
+	var an_p: PackedInt64Array = a[NUM]
+	if an_p[0] == 0:
 		return b
-	if BigInt.is_zero(b[NUM]):
+	var bn_p: PackedInt64Array = b[NUM]
+	if bn_p[0] == 0:
 		return a
-	var ad: PackedInt64Array = a[DEN]
-	var bd: PackedInt64Array = b[DEN]
+	var ad_p: PackedInt64Array = a[DEN]
+	var bd_p: PackedInt64Array = b[DEN]
+	if an_p.size() <= 2 and ad_p.size() <= 2 and bn_p.size() <= 2 and bd_p.size() <= 2:
+		var an: int = an_p[1] * an_p[0]
+		var ad: int = ad_p[1]
+		var bn: int = bn_p[1] * bn_p[0]
+		var bd: int = bd_p[1]
+		var gf: int = _gcd_i64(ad, bd)
+		var ap: int = ad / gf
+		var bp: int = bd / gf
+		var num_i: int = an * bp + bn * ap
+		if num_i == 0:
+			return zero()
+		var den_i: int = ad * bp
+		var g2_i: int = _gcd_i64(num_i, gf)
+		return [BigInt.from_int(num_i / g2_i), BigInt.from_int(den_i / g2_i)]
 	var one_b: PackedInt64Array = _one_big()
-	if BigInt.eq(ad, bd):
-		var sum_n: PackedInt64Array = BigInt.add(a[NUM], b[NUM])
+	if BigInt.eq(ad_p, bd_p):
+		var sum_n: PackedInt64Array = BigInt.add(an_p, bn_p)
 		if BigInt.is_zero(sum_n):
 			return zero()
-		if BigInt.eq(ad, one_b):
+		if BigInt.eq(ad_p, one_b):
 			return [sum_n, one_b]
-		var g_same: PackedInt64Array = BigInt.gcd(BigInt.divmod_floor(sum_n, ad)[1], ad)
+		var g_same: PackedInt64Array = BigInt.gcd(BigInt.divmod_floor(sum_n, ad_p)[1], ad_p)
 		if BigInt.eq(g_same, one_b):
-			return [sum_n, ad]
-		return [BigInt.floor_div(sum_n, g_same), BigInt.floor_div(ad, g_same)]
-	var g: PackedInt64Array = BigInt.gcd(ad, bd)
+			return [sum_n, ad_p]
+		return [BigInt.floor_div(sum_n, g_same), BigInt.floor_div(ad_p, g_same)]
+	var g: PackedInt64Array = BigInt.gcd(ad_p, bd_p)
 	if BigInt.eq(g, one_b):
-		var n_raw: PackedInt64Array = BigInt.add(BigInt.mul(a[NUM], bd), BigInt.mul(b[NUM], ad))
+		var n_raw: PackedInt64Array = BigInt.add(BigInt.mul(an_p, bd_p), BigInt.mul(bn_p, ad_p))
 		if BigInt.is_zero(n_raw):
 			return zero()
-		return [n_raw, BigInt.mul(ad, bd)]
-	var ap: PackedInt64Array = BigInt.floor_div(ad, g)
-	var bp: PackedInt64Array = BigInt.floor_div(bd, g)
-	var num: PackedInt64Array = BigInt.add(BigInt.mul(a[NUM], bp), BigInt.mul(b[NUM], ap))
+		return [n_raw, BigInt.mul(ad_p, bd_p)]
+	var ap_b: PackedInt64Array = BigInt.floor_div(ad_p, g)
+	var bp_b: PackedInt64Array = BigInt.floor_div(bd_p, g)
+	var num: PackedInt64Array = BigInt.add(BigInt.mul(an_p, bp_b), BigInt.mul(bn_p, ap_b))
 	if BigInt.is_zero(num):
 		return zero()
-	var den: PackedInt64Array = BigInt.mul(ad, bp)
+	var den: PackedInt64Array = BigInt.mul(ad_p, bp_b)
 	var g2: PackedInt64Array = BigInt.gcd(BigInt.divmod_floor(num, g)[1], g)
 	if BigInt.eq(g2, one_b):
 		return [num, den]
@@ -194,33 +235,65 @@ static func sub(a: Array, b: Array) -> Array:
 
 
 static func mul(a: Array, b: Array) -> Array:
-	if BigInt.is_zero(a[NUM]) or BigInt.is_zero(b[NUM]):
+	var an_p: PackedInt64Array = a[NUM]
+	var bn_p: PackedInt64Array = b[NUM]
+	if an_p[0] == 0 or bn_p[0] == 0:
 		return zero()
+	var ad_p: PackedInt64Array = a[DEN]
+	var bd_p: PackedInt64Array = b[DEN]
+	if an_p.size() <= 2 and ad_p.size() <= 2 and bn_p.size() <= 2 and bd_p.size() <= 2:
+		var an: int = an_p[1] * an_p[0]
+		var ad: int = ad_p[1]
+		var bn: int = bn_p[1] * bn_p[0]
+		var bd: int = bd_p[1]
+		var g1_i: int = _gcd_i64(an, bd)
+		var g2_i: int = _gcd_i64(bn, ad)
+		return [
+			BigInt.from_int((an / g1_i) * (bn / g2_i)),
+			BigInt.from_int((ad / g2_i) * (bd / g1_i)),
+		]
 	var one_b: PackedInt64Array = _one_big()
-	var g1: PackedInt64Array = BigInt.gcd(a[NUM], b[DEN])
-	var g2: PackedInt64Array = BigInt.gcd(b[NUM], a[DEN])
-	var an: PackedInt64Array = a[NUM] if BigInt.eq(g1, one_b) else BigInt.floor_div(a[NUM], g1)
-	var bd: PackedInt64Array = b[DEN] if BigInt.eq(g1, one_b) else BigInt.floor_div(b[DEN], g1)
-	var bn: PackedInt64Array = b[NUM] if BigInt.eq(g2, one_b) else BigInt.floor_div(b[NUM], g2)
-	var ad: PackedInt64Array = a[DEN] if BigInt.eq(g2, one_b) else BigInt.floor_div(a[DEN], g2)
-	return [BigInt.mul(an, bn), BigInt.mul(ad, bd)]
+	var g1: PackedInt64Array = BigInt.gcd(an_p, bd_p)
+	var g2: PackedInt64Array = BigInt.gcd(bn_p, ad_p)
+	var an_b: PackedInt64Array = an_p if BigInt.eq(g1, one_b) else BigInt.floor_div(an_p, g1)
+	var bd_b: PackedInt64Array = bd_p if BigInt.eq(g1, one_b) else BigInt.floor_div(bd_p, g1)
+	var bn_b: PackedInt64Array = bn_p if BigInt.eq(g2, one_b) else BigInt.floor_div(bn_p, g2)
+	var ad_b: PackedInt64Array = ad_p if BigInt.eq(g2, one_b) else BigInt.floor_div(ad_p, g2)
+	return [BigInt.mul(an_b, bn_b), BigInt.mul(ad_b, bd_b)]
 
 
 static func div(a: Array, b: Array) -> Array:
-	if BigInt.is_zero(b[NUM]):
+	var bn_p: PackedInt64Array = b[NUM]
+	if bn_p[0] == 0:
 		Int128Math._fail(Int128Math.ERR_ZERO_DIV)
 		return _empty()
-	if BigInt.is_zero(a[NUM]):
+	var an_p: PackedInt64Array = a[NUM]
+	if an_p[0] == 0:
 		return zero()
+	var ad_p: PackedInt64Array = a[DEN]
+	var bd_p: PackedInt64Array = b[DEN]
+	if an_p.size() <= 2 and ad_p.size() <= 2 and bn_p.size() <= 2 and bd_p.size() <= 2:
+		var an: int = an_p[1] * an_p[0]
+		var ad: int = ad_p[1]
+		var bn: int = bn_p[1] * bn_p[0]
+		var bd: int = bd_p[1]
+		var g1_i: int = _gcd_i64(an, bn)
+		var g2_i: int = _gcd_i64(ad, bd)
+		var num_i: int = (an / g1_i) * (bd / g2_i)
+		var den_i: int = (ad / g2_i) * (bn / g1_i)
+		if den_i < 0:
+			num_i = -num_i
+			den_i = -den_i
+		return [BigInt.from_int(num_i), BigInt.from_int(den_i)]
 	var one_b: PackedInt64Array = _one_big()
-	var g1: PackedInt64Array = BigInt.gcd(a[NUM], b[NUM])
-	var g2: PackedInt64Array = BigInt.gcd(a[DEN], b[DEN])
-	var an: PackedInt64Array = a[NUM] if BigInt.eq(g1, one_b) else BigInt.floor_div(a[NUM], g1)
-	var bn: PackedInt64Array = b[NUM] if BigInt.eq(g1, one_b) else BigInt.floor_div(b[NUM], g1)
-	var ad: PackedInt64Array = a[DEN] if BigInt.eq(g2, one_b) else BigInt.floor_div(a[DEN], g2)
-	var bd: PackedInt64Array = b[DEN] if BigInt.eq(g2, one_b) else BigInt.floor_div(b[DEN], g2)
-	var num: PackedInt64Array = BigInt.mul(an, bd)
-	var den: PackedInt64Array = BigInt.mul(ad, bn)
+	var g1: PackedInt64Array = BigInt.gcd(an_p, bn_p)
+	var g2: PackedInt64Array = BigInt.gcd(ad_p, bd_p)
+	var an_b: PackedInt64Array = an_p if BigInt.eq(g1, one_b) else BigInt.floor_div(an_p, g1)
+	var bn_b: PackedInt64Array = bn_p if BigInt.eq(g1, one_b) else BigInt.floor_div(bn_p, g1)
+	var ad_b: PackedInt64Array = ad_p if BigInt.eq(g2, one_b) else BigInt.floor_div(ad_p, g2)
+	var bd_b: PackedInt64Array = bd_p if BigInt.eq(g2, one_b) else BigInt.floor_div(bd_p, g2)
+	var num: PackedInt64Array = BigInt.mul(an_b, bd_b)
+	var den: PackedInt64Array = BigInt.mul(ad_b, bn_b)
 	if BigInt.sign_of(den) < 0:
 		num = BigInt.neg(num)
 		den = BigInt.neg(den)
@@ -228,15 +301,30 @@ static func div(a: Array, b: Array) -> Array:
 
 
 static func cmp(a: Array, b: Array) -> int:
-	var sa: int = BigInt.sign_of(a[NUM])
-	var sb: int = BigInt.sign_of(b[NUM])
+	var an_p: PackedInt64Array = a[NUM]
+	var bn_p: PackedInt64Array = b[NUM]
+	var sa: int = an_p[0]
+	var sb: int = bn_p[0]
 	if sa != sb:
 		return 1 if sa > sb else -1
 	if sa == 0:
 		return 0
-	if BigInt.eq(a[DEN], b[DEN]):
-		return BigInt.cmp(a[NUM], b[NUM])
-	return BigInt.cmp(BigInt.mul(a[NUM], b[DEN]), BigInt.mul(b[NUM], a[DEN]))
+	var ad_p: PackedInt64Array = a[DEN]
+	var bd_p: PackedInt64Array = b[DEN]
+	if an_p.size() <= 2 and bd_p.size() <= 2 and bn_p.size() <= 2 and ad_p.size() <= 2:
+		var lhs: int = (an_p[1] * sa) * bd_p[1]
+		var rhs: int = (bn_p[1] * sb) * ad_p[1]
+		if lhs == rhs:
+			return 0
+		return 1 if lhs > rhs else -1
+	if an_p.size() <= 3 and bd_p.size() <= 3 and bn_p.size() <= 3 and ad_p.size() <= 3:
+		return Int128Math.signed_cmp(
+			Int128Math.mul_i64(BigInt._small_to_int(an_p), BigInt._small_to_int(bd_p)),
+			Int128Math.mul_i64(BigInt._small_to_int(bn_p), BigInt._small_to_int(ad_p))
+		)
+	if BigInt.eq(ad_p, bd_p):
+		return BigInt.cmp(an_p, bn_p)
+	return BigInt.cmp(BigInt.mul(an_p, bd_p), BigInt.mul(bn_p, ad_p))
 
 
 static func eq(a: Array, b: Array) -> bool:
@@ -271,3 +359,29 @@ static func divmod_big(f: Array) -> Array:
 	if BigInt.is_zero(rem_n):
 		return [whole, zero()]
 	return [whole, [rem_n, f[DEN]]]
+
+
+## 銀行家四捨五入（半數靠偶數，與 Python round(Fraction) 完全一致），回傳 BigInt。
+static func round_half_to_even_big(f: Array) -> PackedInt64Array:
+	var dm: Array = BigInt.divmod_floor(f[NUM], f[DEN])
+	var q: PackedInt64Array = dm[0]
+	var r: PackedInt64Array = dm[1]
+	var two_r: PackedInt64Array = BigInt.add(r, r)
+	var c: int = BigInt.cmp(two_r, f[DEN])
+	if c < 0:
+		return q
+	if c > 0:
+		return BigInt.add(q, _one_big())
+	return q if BigInt.is_even(q) else BigInt.add(q, _one_big())
+
+
+## 銀行家四捨五入並轉回 int64。
+static func round_half_to_even_int(f: Array) -> int:
+	return BigInt.to_int(round_half_to_even_big(f))
+
+
+## 半數向上取整（與 Python (n * 2 + d) // (2 * d) 一致）。
+static func round_half_up_int(f: Array) -> int:
+	var two_n: PackedInt64Array = BigInt.add(f[NUM], f[NUM])
+	var two_d: PackedInt64Array = BigInt.add(f[DEN], f[DEN])
+	return BigInt.to_int(BigInt.floor_div(BigInt.add(two_n, f[DEN]), two_d))

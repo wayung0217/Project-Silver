@@ -11,10 +11,10 @@ const M3ASuites = preload("res://tests/m3a_suites.gd")
 const M3BSuites = preload("res://tests/m3b_suites.gd")
 
 ## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
-## 只跑指定 M3A／M3B 套件（market／settlement／lighterage／hull_repair／fleet／population）；未指定則全跑。
+## 只跑指定 M3A／M3B 套件（market／settlement／lighterage／hull_repair／fleet／population／trader_advisor）；未指定則全跑。
 const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
-const M3B_FILTERS: PackedStringArray = ["fleet", "population"]
+const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -238,4 +238,10 @@ func _test_m3b(only: String) -> void:
 		var extra: Array = []
 		_checks += M3BSuites.run_big_frac_checks(extra)
 		for e in extra:
+			_fail(e)
+	if only == "" or only == "trader_advisor":
+		_run_suite("m3b_trader_advisor.json", M3BSuites.run_trader_advisor)
+		var extra_ta: Array = []
+		_checks += M3BSuites.run_bigint_root_and_round_checks(extra_ta)
+		for e in extra_ta:
 			_fail(e)

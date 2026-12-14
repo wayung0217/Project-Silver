@@ -53,6 +53,15 @@ python3 scripts/gen_godot_golden.py --check
 - 統一會計事件合約：`accounting_events` 為無狀態陣列（`kind` 包含 `record_market_buy`、`record_market_sell`、`record_shipyard_direct_material_buy`、`record_construction_direct_material_buy`、`record_harbor_lighterage`、`record_ship_repair`，`revenue_transfers` 採扁平 3 元組 `[type_str, entity_id, raw]`）。
 - 黃金檔 `m3a_market.json`、`m3a_settlement.json`、`m3a_lighterage.json`、`m3a_hull_repair.json` 由 `scripts/godot_golden_m3a*.py` 產生，比對器為 `tests/m3a_suites.gd`（`m3a_*_suite.gd`）。
 
+## M3B 船隊、人口與商會顧問 Layer 2–3（`core/num/`、`core/economy/`、`core/shipping/`）
+
+- `godot/core/num/big_frac.gd`、`big_int.gd`：以純整數擴充約分有理數 `BigFrac`（含 64 位元快速路徑與銀行家／半進位捨入）及純整數開 `q` 次方根 `BigInt.nth_root_floor`，供人口與商會顧問共用。
+- `godot/core/economy/pricing.gd`：擴充精確分數折點查詢（`band_bounds`、`band_at_days_big`、`eval_price_and_band_at_days_big`、`floor_price_big`）。
+- `godot/core/shipping/cargo_hold.gd`、`godot/core/shipping/fleet.gd`：`CargoHold` 雙成本桶（業務含稅總成本與平行會計不含稅桶）與貨齡追蹤；`Fleet` / `FleetRegistry` 採雙帳戶鍵對接 M3A 駁船／修船更新，並實作屬性快取失效、`split_fleet` / `merge_fleets` 冷卻繼承防拆併與無狀態 `retire_fleets_for_reorg` 事件、以及 `add_ship_to_fleet` 原地加船不歸零損益。
+- `godot/core/economy/population.gd`：階層共用滿意度與餘數滾存桶全面使用約分 `BigFrac`，對齊 `allocate_largest_remainder` 平手依建築 ID 字典序、5 步同日人口流動、三類滾存桶歸零條件與 P1 單調貧民保底。
+- `godot/core/shipping/trader_advisor.gd`：100% 零 `float` 的 L2 無狀態商會戰略顧問，透過 `BigInt.nth_root_floor`（`POWER_ROOT_SCALE = 10^18`）精確計算任意有理數距離指數 $\alpha = p/q$ 並快取、採 `PortIntelSnapshot` 解耦情報介面、零寫死 `ship_type_id` 或貨名，完整移植 8 項開關、14 天踩坑記憶、5／10 天母港自救遲滯、1.20x 換線慣性、三段吃水派班與成對交換。
+- 黃金檔 `m3b_fleet.json`、`m3b_population.json`、`m3b_trader_advisor.json` 由 `scripts/godot_golden_m3b.py`（彙整 `godot_golden_m3b_*.py`）產生，比對器為 `tests/m3b_suites.gd`（`m3b_*_suite.gd`）。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

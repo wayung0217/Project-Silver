@@ -15,6 +15,7 @@ extends RefCounted
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
 const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 
 const ERR_VALUE: String = "ValueError"
@@ -63,6 +64,7 @@ const DEN: int = 1
 var qty_scale: int = 0
 var _profiles: Dictionary = {}
 var _curve_cache: Dictionary = {}
+var _big_curve_cache: Dictionary = {}
 
 
 func _init(p_profiles: Dictionary, p_qty_scale: int) -> void:
@@ -265,6 +267,106 @@ func clamped_days_knots(good_id: String, is_specialty: bool) -> Array:
 	if curve.is_empty():
 		return []
 	return curve["knots"]
+
+
+func _big_curve_of(good_id: String, is_specialty: bool) -> Dictionary:
+	if not _profiles.has(good_id):
+		Int128Math._fail(ERR_KEY)
+		return {}
+	var key: String = "%s|%d" % [good_id, 1 if is_specialty else 0]
+	if _big_curve_cache.has(key):
+		return _big_curve_cache[key]
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return {}
+	var big_bounds: Array = []
+	for bd in curve["bounds"]:
+		big_bounds.append(BigFrac.from_int_frac(bd))
+	var big_knots: Array = []
+	for pt in curve["knots"]:
+		big_knots.append([BigFrac.from_int_frac(pt[0]), BigFrac.from_int_frac(pt[1])])
+	var big_floor: Array = BigFrac.from_int_frac(curve["floor"])
+	var bc: Dictionary = {
+		"bounds": big_bounds,
+		"knots": big_knots,
+		"floor": big_floor,
+	}
+	_big_curve_cache[key] = bc
+	return bc
+
+
+## 回傳預計算價位燈號邊界與地板價：[d1, d2_low, d2_high, d3, floor]（皆為 IntFrac）。
+func band_bounds(good_id: String, is_specialty: bool) -> Array:
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return []
+	var b: Array = curve["bounds"]
+	return [b[0], b[1], b[2], b[3], curve["floor"]]
+
+
+## 依 BigFrac 庫存天數回傳價位燈號（0–4）；失敗回傳 -1。
+func band_at_days_big(good_id: String, days_bf: Array, is_specialty: bool) -> int:
+	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
+	if bc.is_empty():
+		return -1
+	var b: Array = bc["bounds"]
+	if BigFrac.cmp(days_bf, b[0]) < 0:
+		return BAND_0_CRITICAL
+	if BigFrac.cmp(days_bf, b[1]) < 0:
+		return BAND_1_SHORTAGE
+	if BigFrac.cmp(days_bf, b[2]) <= 0:
+		return BAND_2_EQUILIBRIUM
+	if BigFrac.cmp(days_bf, b[3]) <= 0:
+		return BAND_3_SURPLUS
+	return BAND_4_GLUT
+
+
+## 依 BigFrac 庫存天數精確查五段折線單價與燈號：回傳 [px_bigfrac, band_int]；失敗回傳空陣列。
+func eval_price_and_band_at_days_big(good_id: String, days_bf: Array, is_specialty: bool) -> Array:
+	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
+	if bc.is_empty():
+		return []
+	var big_knots: Array = bc["knots"]
+	var last_idx: int = big_knots.size() - 1
+	var px_bf: Array = big_knots[last_idx][1]
+	if BigFrac.cmp(days_bf, big_knots[0][0]) <= 0:
+		px_bf = big_knots[0][1]
+	elif BigFrac.cmp(days_bf, big_knots[last_idx][0]) >= 0:
+		px_bf = big_knots[last_idx][1]
+	else:
+		for idx in range(last_idx):
+			var x0: Array = big_knots[idx][0]
+			var y0: Array = big_knots[idx][1]
+			var x1: Array = big_knots[idx + 1][0]
+			var y1: Array = big_knots[idx + 1][1]
+			if BigFrac.cmp(days_bf, x1) <= 0:
+				if BigFrac.cmp(x1, x0) <= 0:
+					px_bf = y0
+				else:
+					var t: Array = BigFrac.div(BigFrac.sub(days_bf, x0), BigFrac.sub(x1, x0))
+					px_bf = BigFrac.add(y0, BigFrac.mul(BigFrac.sub(y1, y0), t))
+				break
+	var b: Array = bc["bounds"]
+	var band: int
+	if BigFrac.cmp(days_bf, b[0]) < 0:
+		band = BAND_0_CRITICAL
+	elif BigFrac.cmp(days_bf, b[1]) < 0:
+		band = BAND_1_SHORTAGE
+	elif BigFrac.cmp(days_bf, b[2]) <= 0:
+		band = BAND_2_EQUILIBRIUM
+	elif BigFrac.cmp(days_bf, b[3]) <= 0:
+		band = BAND_3_SURPLUS
+	else:
+		band = BAND_4_GLUT
+	return [px_bf, band]
+
+
+## 回傳 BigFrac 地板價；失敗回傳空陣列。
+func floor_price_big(good_id: String, is_specialty: bool) -> Array:
+	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
+	if bc.is_empty():
+		return []
+	return bc["floor"]
 
 
 # ---------------------------------------------------------------- BigFrac 工具

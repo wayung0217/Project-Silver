@@ -53,17 +53,30 @@ static func _mag(x: PackedInt64Array) -> PackedInt64Array:
 	return x.slice(FIRST_LIMB_INDEX)
 
 
+static func _small_to_int(x: PackedInt64Array) -> int:
+	var s: int = x[SIGN_INDEX]
+	if s == 0:
+		return 0
+	var mag: int = x[FIRST_LIMB_INDEX]
+	if x.size() == 3:
+		mag |= (x[2] << LIMB_BITS)
+	return mag if s > 0 else -mag
+
+
 static func from_int(v: int) -> PackedInt64Array:
 	if v == 0:
 		return zero()
 	if v == Int128Math.INT64_MIN:
 		return PackedInt64Array([-1, 0, 0, INT64_MIN_TOP_LIMB])
+	var s: int = 1 if v > 0 else -1
 	var a: int = absi(v)
-	var mag: PackedInt64Array = PackedInt64Array()
-	while a > 0:
-		mag.append(a & LIMB_MASK)
-		a >>= LIMB_BITS
-	return _make(1 if v > 0 else -1, mag)
+	if a < LIMB_BASE:
+		return PackedInt64Array([s, a])
+	var l0: int = a & LIMB_MASK
+	var rest: int = a >> LIMB_BITS
+	if rest < LIMB_BASE:
+		return PackedInt64Array([s, l0, rest])
+	return PackedInt64Array([s, l0, rest & LIMB_MASK, rest >> LIMB_BITS])
 
 
 static func sign_of(x: PackedInt64Array) -> int:
@@ -228,6 +241,18 @@ static func _mag_divmod(a: PackedInt64Array, b: PackedInt64Array) -> Array:
 		var av: int = _mag_to_native(at)
 		var bv: int = _mag_to_native(bt)
 		return [_mag_of_native(av / bv), _mag_of_native(av % bv)]
+	if bt.size() == 1:
+		var bv_sl: int = bt[0]
+		var q_sl: PackedInt64Array = PackedInt64Array()
+		q_sl.resize(at.size())
+		var rem_sl: int = 0
+		var j: int = at.size() - 1
+		while j >= 0:
+			var cur: int = (rem_sl << LIMB_BITS) | at[j]
+			q_sl[j] = cur / bv_sl
+			rem_sl = cur % bv_sl
+			j -= 1
+		return [_mag_trim(q_sl), PackedInt64Array([rem_sl]) if rem_sl > 0 else PackedInt64Array()]
 	var shift: int = _mag_bitlen(at) - _mag_bitlen(bt)
 	var d: PackedInt64Array = _mag_shl(bt, shift)
 	var q: PackedInt64Array = PackedInt64Array()
@@ -260,6 +285,8 @@ static func add(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 		return y
 	if y[SIGN_INDEX] == 0:
 		return x
+	if x.size() <= 3 and y.size() <= 3:
+		return from_int(_small_to_int(x) + _small_to_int(y))
 	var mx: PackedInt64Array = _mag(x)
 	var my: PackedInt64Array = _mag(y)
 	if x[SIGN_INDEX] == y[SIGN_INDEX]:
@@ -279,6 +306,12 @@ static func sub(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 static func mul(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 	if x[SIGN_INDEX] == 0 or y[SIGN_INDEX] == 0:
 		return zero()
+	if x.size() == 2 and y.size() == 2:
+		var s: int = x[SIGN_INDEX] * y[SIGN_INDEX]
+		var p: int = x[FIRST_LIMB_INDEX] * y[FIRST_LIMB_INDEX]
+		if p < LIMB_BASE:
+			return PackedInt64Array([s, p])
+		return PackedInt64Array([s, p & LIMB_MASK, p >> LIMB_BITS])
 	return _make(x[SIGN_INDEX] * y[SIGN_INDEX], _mag_mul(_mag(x), _mag(y)))
 
 
@@ -291,12 +324,20 @@ static func mul_ints(values: Array) -> PackedInt64Array:
 
 
 static func cmp(x: PackedInt64Array, y: PackedInt64Array) -> int:
-	if x[SIGN_INDEX] != y[SIGN_INDEX]:
-		return 1 if x[SIGN_INDEX] > y[SIGN_INDEX] else -1
-	if x[SIGN_INDEX] == 0:
+	var sx: int = x[SIGN_INDEX]
+	var sy: int = y[SIGN_INDEX]
+	if sx != sy:
+		return 1 if sx > sy else -1
+	if sx == 0:
 		return 0
-	var c: int = _mag_cmp(_mag(x), _mag(y))
-	return c * x[SIGN_INDEX]
+	if x.size() != y.size():
+		return sx if x.size() > y.size() else -sx
+	var i: int = x.size() - 1
+	while i >= FIRST_LIMB_INDEX:
+		if x[i] != y[i]:
+			return sx if x[i] > y[i] else -sx
+		i -= 1
+	return 0
 
 
 static func eq(x: PackedInt64Array, y: PackedInt64Array) -> bool:
@@ -310,6 +351,15 @@ static func divmod_floor(x: PackedInt64Array, y: PackedInt64Array) -> Array:
 		return [zero(), zero()]
 	if x[SIGN_INDEX] == 0:
 		return [zero(), zero()]
+	if x.size() <= 3 and y.size() <= 3:
+		var xv: int = _small_to_int(x)
+		var yv: int = _small_to_int(y)
+		var q_s: int = xv / yv
+		var r_s: int = xv % yv
+		if r_s != 0 and ((r_s < 0) != (yv < 0)):
+			q_s -= 1
+			r_s += yv
+		return [from_int(q_s), from_int(r_s)]
 	var res: Array = _mag_divmod(_mag(x), _mag(y))
 	var qm: PackedInt64Array = res[0]
 	var rm: PackedInt64Array = res[1]
@@ -333,6 +383,14 @@ static func ceil_div(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Arr
 
 ## 最大公因數（恆非負）。
 static func gcd(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
+	if x.size() <= 3 and y.size() <= 3:
+		var a_i: int = absi(_small_to_int(x))
+		var b_i: int = absi(_small_to_int(y))
+		while b_i != 0:
+			var t: int = a_i % b_i
+			a_i = b_i
+			b_i = t
+		return from_int(a_i)
 	var a: PackedInt64Array = abs_of(x)
 	var b: PackedInt64Array = abs_of(y)
 	while not is_zero(b):
@@ -340,6 +398,70 @@ static func gcd(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 		a = b
 		b = r
 	return a
+
+
+## 是否為偶數（0 視為偶數）。
+static func is_even(x: PackedInt64Array) -> bool:
+	if x[SIGN_INDEX] == 0:
+		return true
+	return (x[FIRST_LIMB_INDEX] & 1) == 0
+
+
+## 回傳 2^bits（bits >= 0）。
+static func shl_one(bits: int) -> PackedInt64Array:
+	if bits < 0:
+		Int128Math._fail("ValueError")
+		return zero()
+	if bits == 0:
+		return from_int(1)
+	return _make(1, _mag_shl(PackedInt64Array([1]), bits))
+
+
+## 非負整數次方 base^exp（exp >= 0）。
+static func pow_int(base: PackedInt64Array, exp: int) -> PackedInt64Array:
+	if exp < 0:
+		Int128Math._fail("ValueError")
+		return zero()
+	if exp == 0:
+		return from_int(1)
+	if exp == 1:
+		return base
+	if is_zero(base):
+		return zero()
+	var result: PackedInt64Array = from_int(1)
+	var cur: PackedInt64Array = base
+	var e: int = exp
+	while e > 0:
+		if (e & 1) != 0:
+			result = mul(result, cur)
+		e >>= 1
+		if e > 0:
+			cur = mul(cur, cur)
+	return result
+
+
+## 純整數牛頓法向下取整開 q 次方根：回傳最大整數 r 使 r^q <= n（要求 n >= 0、q >= 1）。
+static func nth_root_floor(n: PackedInt64Array, q: int) -> PackedInt64Array:
+	if sign_of(n) < 0 or q < 1:
+		Int128Math._fail("ValueError")
+		return zero()
+	if is_zero(n) or q == 1:
+		return n
+	var one_b: PackedInt64Array = from_int(1)
+	if eq(n, one_b):
+		return n
+	var bits: int = bit_length(n)
+	var x: PackedInt64Array = shl_one((bits + q - 1) / q)
+	var q_big: PackedInt64Array = from_int(q)
+	var qm1: int = q - 1
+	var qm1_big: PackedInt64Array = from_int(qm1)
+	while true:
+		var xp: PackedInt64Array = pow_int(x, qm1)
+		var x_next: PackedInt64Array = floor_div(add(mul(qm1_big, x), floor_div(n, xp)), q_big)
+		if cmp(x_next, x) >= 0:
+			return x
+		x = x_next
+	return x
 
 
 ## 轉回 int64；超出範圍設定 OverflowError 並回傳 0。
