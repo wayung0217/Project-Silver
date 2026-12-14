@@ -45,6 +45,14 @@ python3 scripts/gen_godot_golden.py --check
 - `big_int.gd`：任意精度有號整數（因 `trade_value` 實測約 106 位元，超過 128-bit 中間值）。
 - 黃金檔 `m2_ledger.json`、`m2_pricing.json`、`m2_warehouse.json` 由 `scripts/godot_golden_m2.py` 產生（緊湊格式），比對器為 `tests/m2_suites.gd`。
 
+## M3A 經濟與船運 Layer 2（`core/economy/`、`core/shipping/`）
+- `market.gd`（`CityMarket`）：雙價市場拉桿價格曲線積分、`city_trade_tax_share` 城政拆帳與 `0 raw` 零元轉帳略過、雙成本桶寫入、造船與施工免稅直購，以及無狀態 `accounting_events` 輸出。
+- `settlement.gd`（`Settlement`）：Steps 0–6 單城每日結算、四帳模式下 `CITY_LORD` 按鎖定市價現金買料／賣成品、方案 A 定額地租 `LAND_RENT`（空屋／封存照繳、PASSIVE 護欄）、同配方工坊依 `workshop_id` 順序逐座整數扣帳、雙重守恆檢查與 `SettlementReport`。
+- `harbor_lighterage.gd`（`HarborLighterage`）：港口水深分級、深吃水船靠淺港駁船費（PASSIVE 進 `LIGHTERAGE`、免稅）與 `+8` 小時延遲；採標準化船隊字典與 `fleet_timing_update` 回傳合約，不修改傳入船隊字典且不依賴 `fleet.gd`。
+- `hull_repair.gd`（`HullRepair`）與 `hull_repair_manager.gd`（`HullRepairManager`）：靠港自然損耗（保底 10%）、三段健康降速與紅燈禁航、連續三段積分防拆單工期、修船費計算與 `DOCKYARD` 分流、常規周轉金保護與紅線 40% 保底急救；`create(4 args)` 不保留內部事件佇列，有修船時直接於結果字典回傳 `accounting_events` 與 `fleet_update`。
+- 統一會計事件合約：`accounting_events` 為無狀態陣列（`kind` 包含 `record_market_buy`、`record_market_sell`、`record_shipyard_direct_material_buy`、`record_construction_direct_material_buy`、`record_harbor_lighterage`、`record_ship_repair`，`revenue_transfers` 採扁平 3 元組 `[type_str, entity_id, raw]`）。
+- 黃金檔 `m3a_market.json`、`m3a_settlement.json`、`m3a_lighterage.json`、`m3a_hull_repair.json` 由 `scripts/godot_golden_m3a*.py` 產生，比對器為 `tests/m3a_suites.gd`（`m3a_*_suite.gd`）。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

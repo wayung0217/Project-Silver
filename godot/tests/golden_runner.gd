@@ -7,6 +7,11 @@ const StrictJson = preload("res://core/io/strict_json.gd")
 const RepoPaths = preload("res://core/io/repo_paths.gd")
 const M1Suites = preload("res://tests/m1_suites.gd")
 const M2Suites = preload("res://tests/m2_suites.gd")
+const M3ASuites = preload("res://tests/m3a_suites.gd")
+
+## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
+## 只跑指定 M3A 套件（market／settlement／lighterage／hull_repair）；未指定則全跑。
+const ONLY_ARG_PREFIX: String = "--only="
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -20,10 +25,15 @@ var _checks: int = 0
 
 
 func _init() -> void:
-	_test_strict_json()
-	_test_smoke_golden()
-	_test_m1()
-	_test_m2()
+	var only: String = _only_filter()
+	if only != "":
+		_test_m3a(only)
+	else:
+		_test_strict_json()
+		_test_smoke_golden()
+		_test_m1()
+		_test_m2()
+		_test_m3a("")
 	if _failures.is_empty():
 		print("[PASS] 全部 %d 項檢查通過" % _checks)
 		quit(0)
@@ -166,7 +176,7 @@ func _run_suite(file_name: String, suite: Callable) -> void:
 	for e in extra:
 		_fail("%s：%s" % [file_name, e])
 	compare(g, actual, file_name.trim_suffix(".json"))
-	print("[%s] %s 比對完成" % [file_name.substr(0, 2).to_upper(), file_name])
+	print("[%s] %s 比對完成" % [file_name.get_slice("_", 0).to_upper(), file_name])
 
 
 func _test_m1() -> void:
@@ -192,3 +202,21 @@ func _test_m2() -> void:
 	_checks += M2Suites.run_tamper_checks(extra)
 	for e in extra:
 		_fail(e)
+
+
+func _only_filter() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(ONLY_ARG_PREFIX):
+			return a.trim_prefix(ONLY_ARG_PREFIX)
+	return ""
+
+
+func _test_m3a(only: String) -> void:
+	if only == "" or only == "market":
+		_run_suite("m3a_market.json", M3ASuites.run_market)
+	if only == "" or only == "settlement":
+		_run_suite("m3a_settlement.json", M3ASuites.run_settlement)
+	if only == "" or only == "lighterage":
+		_run_suite("m3a_lighterage.json", M3ASuites.run_lighterage)
+	if only == "" or only == "hull_repair":
+		_run_suite("m3a_hull_repair.json", M3ASuites.run_hull_repair)

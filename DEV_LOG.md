@@ -565,3 +565,15 @@
 - **已執行並通過（本地）**：`golden_runner.gd` 全部 167,463 項檢查通過（M0／M1 不退化；含 ledger／pricing／warehouse 黃金比對、梯形積分精確可加性、BigInt 恆等式與文字往返、竄改餘額／封存重播偵測）；刻意改壞三份 M2 黃金檔各一格，執行器正確以 exit 1 並印出欄位路徑，之後已還原；`mypy --strict` 三支腳本通過；`gen_godot_golden.py --check` 通過。
 - **未驗證／限制**：未重用 `tests/golden/phase1_ledger.json`／`phase2_pricing.json`／`phase1_warehouse.json`（本階段自產黃金檔已涵蓋同類情境，推論）；BigInt 積分的長期效能（M5/M6 多城多天數）尚未量測，列為 M3 之後的優化事項；雲端 CI 結果待查。
 - **下一步**：M3A（`market`、`settlement`、`harbor_lighterage`、`hull_repair`）。
+
+---
+
+## 2026-12 Godot 移植專項 M3A（`G3A-Layer2-Core`）
+
+- **範圍**：於 `587cdc9` 打 `g2-accepted` 標籤推送後切出分支；新增 `godot/core/economy/`（`market.gd`、`settlement.gd`）、`godot/core/shipping/`（`harbor_lighterage.gd`、`hull_repair.gd`、`hull_repair_manager.gd`）、`godot/tests/`（`m3a_suites.gd` 與四支分項測試）、4 份 M3A 黃金檔與 `scripts/godot_golden_m3a*.py`；同步更新 `golden_runner.gd`、`gen_godot_golden.py`、`godot/README.md` 與 `docs/REPO_MAP.md`；未動任何凍結目錄。
+- **設計決定**：①`harbor_lighterage.gd`、`hull_repair.gd` 與 `hull_repair_manager.gd` 以標準化船隊／船隻字典（回傳 `fleet_timing_update`／`fleet_update`）運作，不直接修改傳入船隊字典且不依賴 `fleet.gd`，消除循環 `preload`；②交易、駁船與修船均採無狀態回傳 `accounting_events` 陣列（不囤內部佇列，`HullRepairManager.create` 固定 4 參數，`revenue_transfers` 採 `[type_str, entity_id, raw]`），結算由 `SettlementReport` 直接提供會計來源；③Python 例外經 `Int128Math.last_error` 或結果錯誤欄位與類別名稱 1:1 對齊；④`settlement.gd` 以字串分隔符正規化複合鍵。
+- **踩坑**：①`settlement.gd` 原有 7 處以 `Array` 作 `Dictionary` 鍵（`wage_cache`、`unit_land_rent`、`mkt_in_cache`、`mkt_out_cache`、`batched_deposits`、`group_accum` 與 `_produce_in_warehouse` 簽名鍵），因 Godot 4 對 `Array` 鍵採物件識別比對而非內容相等而靜默失配，於計畫審查階段由程式檢查抓出，全面改為分隔字串鍵；②`godot_golden_m3a_hull_repair.py` 的 `frac_in` 原本僅辨識 `list` 未含 `tuple`，造成 `target=(2, 5)` 案例在 Python 觸發 `TypeError` 而 GDScript 正常執行，由跨語言黃金比對器抓出（`scenarios[3]` 238 筆連鎖差異），已改為接受 `(list, tuple)`。
+- **已執行並通過（本地）**：`gen_godot_golden.py --check` 通過（14 份黃金檔）；`golden_runner.gd` 全部 `285,167` 項檢查通過（約 `8.4 秒`，含 M0/M1/M2 不退化與 4 份 M3A 含 `accounting_events` 逐欄比對）；對 4 份 M3A 黃金檔（含 `events`/`accounting_events` 與 `SettlementReport` 欄位）各故意改錯 1 格後，比對器以 exit code `1` 正確攔截並印出完整 4 條失敗路徑，還原後重跑 `--check` 與 `golden_runner.gd` 全數通過；8 支 Python 腳本通過 `mypy --strict`；已重跑 `gen_repo_map.py`。
+- **已知差異與未驗證／限制**：駁船與修船僅回傳更新字典而不直接寫入 `fleet` 實體（留待 M3B 接線消化）；會計採無狀態回傳 `accounting_events` 而非寫入未來 `accounting.gd` 佇列；已涵蓋 `data/ships.json` 全 8 種船型而不硬編碼 `ship_type_id`；雲端 CI（`godot-ci.yml`）結果與 Windows 桌機尚未實測。
+- **下一步**：M3B（`fleet`、`population`、`trader_advisor`）。
+

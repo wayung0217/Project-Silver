@@ -2,7 +2,8 @@
 
 內容：根目錄 data/*.json 的 SHA-256 與頂層鍵數、64-bit 整數邊界值與來源標記。
 M1 起另含 scripts/godot_golden_m1.py 產生的 6 份黃金檔（以 Python 核心為 Oracle）；
-M2 起另含 scripts/godot_golden_m2.py 產生的 3 份黃金檔（ledger／pricing／warehouse，採緊湊輸出以縮小體積）。
+M2 起另含 scripts/godot_golden_m2.py 產生的 3 份黃金檔（ledger／pricing／warehouse，採緊湊輸出以縮小體積）；
+M3A 起另含 scripts/godot_golden_m3a.py 產生的 4 份黃金檔（market／settlement／lighterage／hull_repair，採緊湊輸出）。
 用法：
     python3 scripts/gen_godot_golden.py          # 重新寫出黃金檔
     python3 scripts/gen_godot_golden.py --check  # 僅驗證倉庫內黃金檔未被手改（供 CI 使用）
@@ -70,13 +71,15 @@ def render_compact(golden: dict[str, object]) -> str:
 
 def all_goldens() -> dict[str, str]:
     from scripts.godot_golden_m1 import build_all
+    from scripts.godot_golden_m2 import build_all as build_all_m2
+    from scripts.godot_golden_m3a import build_all as build_all_m3a
 
     out: dict[str, str] = {GOLDEN_PATH.name: render(build_golden())}
     for name, golden in build_all().items():
         out[name] = render(golden)
-    from scripts.godot_golden_m2 import build_all as build_all_m2
-
     for name, golden in build_all_m2().items():
+        out[name] = render_compact(golden)
+    for name, golden in build_all_m3a().items():
         out[name] = render_compact(golden)
     return out
 
