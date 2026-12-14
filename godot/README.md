@@ -38,6 +38,13 @@ python3 scripts/gen_godot_golden.py --check
 - `sea_chart.gd`：確定性最短航路、`compute_voyage_ticks`、逐 tick 航程推進。
 - 黃金檔由 `scripts/gen_godot_golden.py`（`scripts/godot_golden_m1.py`）以 Python 核心為 Oracle 產生。
 
+## M2 經濟 Layer 1（`core/economy/`、`core/num/big_int.gd`）
+- `ledger.gd`：9 種帳戶、11 類金錢流向白名單、ACTIVE／PASSIVE 餘額檢核、`transfer_atomic` 全有或全無、方案 A2 滾動封存（整段 `slice()`＋O(1) 游標）、守恆檢核。帳戶以「索引」存取（平行 `PackedInt64Array`，零物件分錄）。
+- `pricing.gd`：五段燈號價格曲線、點價與梯形積分（以 `big_int.gd` 精確任意精度整數計算，不經浮點）、每日消耗量與價格參考規模。
+- `warehouse.gd`／`warehouse_registry.gd`：倉庫槽位 `[庫存, 業務總成本, 會計帳面成本]`、出庫向下取整、批次槽位讀寫。
+- `big_int.gd`：任意精度有號整數（因 `trade_value` 實測約 106 位元，超過 128-bit 中間值）。
+- 黃金檔 `m2_ledger.json`、`m2_pricing.json`、`m2_warehouse.json` 由 `scripts/godot_golden_m2.py` 產生（緊湊格式），比對器為 `tests/m2_suites.gd`。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

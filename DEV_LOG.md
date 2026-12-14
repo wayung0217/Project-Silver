@@ -552,3 +552,16 @@
   - 靜態掃描列出 14 個可變狀態類別含 `Fraction` 欄位（以快取、遙測與設定為主，另有 `Fleet`、`SingleCitySimulation._satisfactions`、`TrampTraderAI`），M2 之後各模組開工前須逐一確認是否需量化。
 - **未驗證／限制**：審計僅 10 天，長期（360 天／12 年）Fraction 大小只靠代數推導，未實測；審計腳本 10 天含攔截負擔約 7.5 秒，超過原定 5 秒目標（`--days 3` 約 4.6 秒內完成）；`mul_div` 慢路徑為逐位元除法，效能未壓測（M5 長跑前須評估）；雲端 Godot CI 待使用者確認；不支援除數為 int64 最小值（明確報錯）。
 - **下一步**：M2（`ledger`、`pricing`、`warehouse`）。
+
+---
+
+## 2026-12 Godot 移植專項 M2（`G2-Layer1-Core`）
+
+- **範圍**：打 `g1-accepted` 標籤（`9bed3eb`）後切出分支；新增 `godot/core/economy/`（`ledger`、`pricing`、`warehouse`、`warehouse_registry`）、`godot/core/num/big_int.gd`、`godot/tests/m2_suites.gd`、3 份 M2 黃金檔與 `scripts/godot_golden_m2.py`；未動任何凍結目錄。
+- **位寬實測（先於設計；12,800 筆隨機成交、20 貨物、8 種消耗量、含奇數分母 13/37）**：折點／斜率／價格分量 ≤ 15 位元；單價（約分後）≤ 57 位元；`trade_value`（約分後）≤ 106 位元，其中 4,241 筆超過 62 位元；未約分的累加值更大。結論：`IntFrac`（int64 分數）不夠用，改以自寫 `BigInt` 做插值與積分累加，比較則用精確 128-bit 乘積。量測腳本 0.5 秒內跑完。
+- **設計決定**：①分類帳以帳戶索引＋平行 `PackedInt64Array`，無單筆分錄物件；封存用整段 `slice()`，並於封存前重播驗證區段誤差為 0。②`pricing` 要求 `庫存×消耗分母` 與 `規模×消耗分子` 皆落在 int64，否則乾淨回報 `OverflowError`（本黃金檔含 10^10 raw 庫存與 13/37 類消耗量皆未觸發）。③以 `-1` 表示 Python 的 `None`（`NO_VALUE`、`ACCT_COST_SAME_AS_TOTAL`）。
+- **已知差異**：未註冊帳戶為索引找不到（`KeyError`，先於流向檢核）；金額為 raw 整數，故無「幣別精度不符」錯誤。
+- **踩坑**：①黃金檔產生器一度把 `-1` 直接傳給 Python（應為 `None`），被 GDScript 比對揭穿，已修正；②取樣迴圈在消耗量為 0 時無窮迴圈，已加嘗試上限。
+- **已執行並通過（本地）**：`golden_runner.gd` 全部 167,463 項檢查通過（M0／M1 不退化；含 ledger／pricing／warehouse 黃金比對、梯形積分精確可加性、BigInt 恆等式與文字往返、竄改餘額／封存重播偵測）；刻意改壞三份 M2 黃金檔各一格，執行器正確以 exit 1 並印出欄位路徑，之後已還原；`mypy --strict` 三支腳本通過；`gen_godot_golden.py --check` 通過。
+- **未驗證／限制**：未重用 `tests/golden/phase1_ledger.json`／`phase2_pricing.json`／`phase1_warehouse.json`（本階段自產黃金檔已涵蓋同類情境，推論）；BigInt 積分的長期效能（M5/M6 多城多天數）尚未量測，列為 M3 之後的優化事項；雲端 CI 結果待查。
+- **下一步**：M3A（`market`、`settlement`、`harbor_lighterage`、`hull_repair`）。

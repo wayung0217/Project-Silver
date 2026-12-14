@@ -6,6 +6,7 @@ extends SceneTree
 const StrictJson = preload("res://core/io/strict_json.gd")
 const RepoPaths = preload("res://core/io/repo_paths.gd")
 const M1Suites = preload("res://tests/m1_suites.gd")
+const M2Suites = preload("res://tests/m2_suites.gd")
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -22,6 +23,7 @@ func _init() -> void:
 	_test_strict_json()
 	_test_smoke_golden()
 	_test_m1()
+	_test_m2()
 	if _failures.is_empty():
 		print("[PASS] 全部 %d 項檢查通過" % _checks)
 		quit(0)
@@ -164,7 +166,7 @@ func _run_suite(file_name: String, suite: Callable) -> void:
 	for e in extra:
 		_fail("%s：%s" % [file_name, e])
 	compare(g, actual, file_name.trim_suffix(".json"))
-	print("[M1] %s 比對完成" % file_name)
+	print("[%s] %s 比對完成" % [file_name.substr(0, 2).to_upper(), file_name])
 
 
 func _test_m1() -> void:
@@ -179,3 +181,14 @@ func _test_m1() -> void:
 	for e in extra:
 		_fail(e)
 	_checks += 1
+
+
+func _test_m2() -> void:
+	_run_suite("m2_ledger.json", M2Suites.run_ledger)
+	_run_suite("m2_pricing.json", M2Suites.run_pricing)
+	_run_suite("m2_warehouse.json", M2Suites.run_warehouse)
+	var extra: Array = []
+	_checks += M2Suites.run_bigint_checks(extra)
+	_checks += M2Suites.run_tamper_checks(extra)
+	for e in extra:
+		_fail(e)

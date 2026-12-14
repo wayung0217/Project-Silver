@@ -1,0 +1,671 @@
+extends RefCounted
+## 定價模組：城市每日消耗量、價格分母參考規模、五段折線價格模型（點價、燈號、梯形積分）。
+## 與 Python src/silver_sim/pricing.py 一一對應（規格 economy_v15.md §5）。零浮點。
+##
+## 數值策略：
+##   - 折點、斜率、單段面積等小型常數以 IntFrac（int64 有理數，128-bit 中間值）精確保存。
+##   - 點價與梯形積分的中間分子／分母可能超過 128 位元（實測最大約數百位元），
+##     因此以 BigInt 精確累加，最後才換算成 raw 整數（floor / ceil）。不在半路硬轉回 int64。
+##   - 庫存、消耗量換算後的 n = 庫存 raw × 消耗量分母、den = 數量縮放 × 消耗量分子 必須落在 int64 內，
+##     否則明確回報 OverflowError（絕不悄悄繞回）。
+## 錯誤處理：失敗時以 Int128Math 設 last_error（ValueError / KeyError / OverflowError），
+##   回傳值為 -1 / 空陣列 / 空字典；呼叫端以 Int128Math.take_error() 檢查。
+## 「BigFrac」= Array [分子 BigInt, 分母 BigInt]（未約分；分母恆正）。
+
+const Int128Math = preload("res://core/num/int128_math.gd")
+const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const FixedPoint = preload("res://core/num/fixed_point.gd")
+
+const ERR_VALUE: String = "ValueError"
+const ERR_KEY: String = "KeyError"
+
+## 0–4 價格燈號。
+const BAND_0_CRITICAL: int = 0
+const BAND_1_SHORTAGE: int = 1
+const BAND_2_EQUILIBRIUM: int = 2
+const BAND_3_SURPLUS: int = 3
+const BAND_4_GLUT: int = 4
+
+## 梯形面積 = (上底 + 下底) ÷ 2 × 高，其中 2 為幾何常數（非遊戲數值）。
+const TRAPEZOID_DIVISOR: int = 2
+
+## 價格曲線參數欄位名（值皆為 IntFrac）。
+const P_BASE_PRICE: String = "base_price"
+const P_FLOOR: String = "price_floor"
+const P_CEILING: String = "price_ceiling"
+const P_ELASTICITY: String = "elasticity"
+const P_BAND0_WIDTH: String = "band0_width_days"
+const P_BAND1_WIDTH: String = "band1_width_days"
+const P_BAND2_BASE_WIDTH: String = "band2_base_width_days"
+const P_SPECIALTY_MULT: String = "specialty_band2_multiplier"
+const P_BAND2_HALF_SWING: String = "band2_half_swing_ratio"
+const P_BAND1_SWING: String = "band1_swing_ratio"
+
+## 折線段欄位索引（PackedInt64Array，共 12 個整數）。
+const S_XA_N: int = 0
+const S_XA_D: int = 1
+const S_XB_N: int = 2
+const S_XB_D: int = 3
+const S_YA_N: int = 4
+const S_YA_D: int = 5
+const S_YB_N: int = 6
+const S_YB_D: int = 7
+const S_SL_N: int = 8
+const S_SL_D: int = 9
+const S_FA_N: int = 10
+const S_FA_D: int = 11
+const SEG_FIELD_COUNT: int = 12
+
+const NUM: int = 0
+const DEN: int = 1
+
+var qty_scale: int = 0
+var _profiles: Dictionary = {}
+var _curve_cache: Dictionary = {}
+
+
+func _init(p_profiles: Dictionary, p_qty_scale: int) -> void:
+	if p_qty_scale < 1:
+		Int128Math._fail(ERR_VALUE)
+		return
+	qty_scale = p_qty_scale
+	_profiles = p_profiles.duplicate()
+
+
+# ---------------------------------------------------------------- 價格曲線參數
+
+## 驗證並建立價格曲線參數字典（對應 GoodPriceProfile.__post_init__）；不合法回傳空字典並設 ValueError。
+static func make_profile(fields: Dictionary) -> Dictionary:
+	var base: PackedInt64Array = fields[P_BASE_PRICE]
+	var floor_p: PackedInt64Array = fields[P_FLOOR]
+	var ceil_p: PackedInt64Array = fields[P_CEILING]
+	var zero: PackedInt64Array = IntFrac.zero()
+	var one: PackedInt64Array = IntFrac.one()
+	var ok: bool = IntFrac.cmp(base, zero) > 0
+	ok = ok and IntFrac.cmp(floor_p, zero) >= 0 and IntFrac.cmp(floor_p, base) < 0
+	ok = ok and IntFrac.cmp(ceil_p, base) > 0
+	ok = ok and IntFrac.cmp(fields[P_ELASTICITY], zero) > 0
+	ok = ok and IntFrac.cmp(fields[P_BAND0_WIDTH], zero) > 0
+	ok = ok and IntFrac.cmp(fields[P_BAND1_WIDTH], zero) > 0
+	ok = ok and IntFrac.cmp(fields[P_BAND2_BASE_WIDTH], zero) > 0
+	ok = ok and IntFrac.cmp(fields[P_SPECIALTY_MULT], one) >= 0
+	ok = ok and IntFrac.cmp(fields[P_BAND2_HALF_SWING], zero) >= 0
+	ok = ok and IntFrac.cmp(fields[P_BAND1_SWING], zero) > 0
+	if not ok:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	return fields.duplicate()
+
+
+## 依基準價與預設比率建立參數（對應 GoodPriceProfile.from_base_ratios）。
+## floor_override / ceiling_override 傳空陣列代表未覆寫。
+static func profile_from_base_ratios(base_price: PackedInt64Array, floor_ratio: PackedInt64Array, ceiling_ratio: PackedInt64Array, elasticity: PackedInt64Array, band0_width: PackedInt64Array, band1_width: PackedInt64Array, band2_base_width: PackedInt64Array, specialty_mult: PackedInt64Array, band2_half_swing: PackedInt64Array, band1_swing: PackedInt64Array, floor_override: PackedInt64Array = PackedInt64Array(), ceiling_override: PackedInt64Array = PackedInt64Array()) -> Dictionary:
+	var floor_p: PackedInt64Array = floor_override if IntFrac.is_valid(floor_override) else IntFrac.mul(base_price, floor_ratio)
+	var ceil_p: PackedInt64Array = ceiling_override if IntFrac.is_valid(ceiling_override) else IntFrac.mul(base_price, ceiling_ratio)
+	if Int128Math.last_error != "":
+		return {}
+	return make_profile({
+		P_BASE_PRICE: base_price,
+		P_FLOOR: floor_p,
+		P_CEILING: ceil_p,
+		P_ELASTICITY: elasticity,
+		P_BAND0_WIDTH: band0_width,
+		P_BAND1_WIDTH: band1_width,
+		P_BAND2_BASE_WIDTH: band2_base_width,
+		P_SPECIALTY_MULT: specialty_mult,
+		P_BAND2_HALF_SWING: band2_half_swing,
+		P_BAND1_SWING: band1_swing,
+	})
+
+
+# ---------------------------------------------------------------- 折線與快取
+
+static func _clamp(v: PackedInt64Array, low: PackedInt64Array, high: PackedInt64Array) -> PackedInt64Array:
+	if IntFrac.cmp(v, low) < 0:
+		return low
+	if IntFrac.cmp(v, high) > 0:
+		return high
+	return v
+
+
+## 建構夾制後的精確折點序列：Array of [x(IntFrac), y(IntFrac)]。失敗回傳空陣列。
+static func build_clamped_knots(p: Dictionary, is_specialty: bool) -> Array:
+	var base: PackedInt64Array = p[P_BASE_PRICE]
+	var floor_p: PackedInt64Array = p[P_FLOOR]
+	var ceil_p: PackedInt64Array = p[P_CEILING]
+	var d0: PackedInt64Array = IntFrac.zero()
+	var d1: PackedInt64Array = p[P_BAND0_WIDTH]
+	var d2_low: PackedInt64Array = IntFrac.add(d1, p[P_BAND1_WIDTH])
+	var band2_w: PackedInt64Array = p[P_BAND2_BASE_WIDTH]
+	if is_specialty:
+		band2_w = IntFrac.mul(band2_w, p[P_SPECIALTY_MULT])
+	var d2_high: PackedInt64Array = IntFrac.add(d2_low, band2_w)
+	var d3: PackedInt64Array = IntFrac.add(d2_high, p[P_BAND1_WIDTH])
+	var base_elastic: PackedInt64Array = IntFrac.mul(base, p[P_ELASTICITY])
+	var delta2: PackedInt64Array = IntFrac.mul(base_elastic, p[P_BAND2_HALF_SWING])
+	var delta1: PackedInt64Array = IntFrac.mul(base_elastic, p[P_BAND1_SWING])
+	var u2_low: PackedInt64Array = IntFrac.add(base, delta2)
+	var u2_high: PackedInt64Array = IntFrac.sub(base, delta2)
+	var u1: PackedInt64Array = IntFrac.add(u2_low, delta1)
+	var u3: PackedInt64Array = IntFrac.sub(u2_high, delta1)
+	if Int128Math.last_error != "":
+		return []
+	var u1c: PackedInt64Array = _clamp(u1, floor_p, ceil_p)
+	var u3c: PackedInt64Array = _clamp(u3, floor_p, ceil_p)
+	var u0: PackedInt64Array = ceil_p
+	var steep: PackedInt64Array = IntFrac.zero()
+	if IntFrac.cmp(u1c, ceil_p) < 0:
+		steep = IntFrac.div(IntFrac.sub(ceil_p, u1c), d1)
+	elif IntFrac.cmp(u3c, floor_p) > 0:
+		steep = IntFrac.div(IntFrac.sub(u3c, floor_p), d1)
+	var d_floor: PackedInt64Array = IntFrac.add(d3, d1)
+	if IntFrac.cmp(u3c, floor_p) > 0 and IntFrac.sign(steep) > 0:
+		d_floor = IntFrac.add(d3, IntFrac.div(IntFrac.sub(u3c, floor_p), steep))
+	if Int128Math.last_error != "":
+		return []
+	var raw_knots: Array = [[d0, u0], [d1, u1], [d2_low, u2_low], [d2_high, u2_high], [d3, u3], [d_floor, floor_p]]
+	var clamped: Array = []
+	for idx in range(raw_knots.size() - 1):
+		var xa: PackedInt64Array = raw_knots[idx][0]
+		var ya: PackedInt64Array = raw_knots[idx][1]
+		var xb: PackedInt64Array = raw_knots[idx + 1][0]
+		var yb: PackedInt64Array = raw_knots[idx + 1][1]
+		clamped.append([xa, _clamp(ya, floor_p, ceil_p)])
+		if not IntFrac.eq(ya, yb):
+			var span: PackedInt64Array = IntFrac.sub(xb, xa)
+			var drop: PackedInt64Array = IntFrac.sub(ya, yb)
+			if IntFrac.cmp(ya, ceil_p) > 0 and IntFrac.cmp(ceil_p, yb) > 0:
+				var x_ceil: PackedInt64Array = IntFrac.add(xa, IntFrac.div(IntFrac.mul(span, IntFrac.sub(ya, ceil_p)), drop))
+				clamped.append([x_ceil, ceil_p])
+			if IntFrac.cmp(ya, floor_p) > 0 and IntFrac.cmp(floor_p, yb) > 0:
+				var x_floor: PackedInt64Array = IntFrac.add(xa, IntFrac.div(IntFrac.mul(span, IntFrac.sub(ya, floor_p)), drop))
+				clamped.append([x_floor, floor_p])
+		if Int128Math.last_error != "":
+			return []
+	var last_x: PackedInt64Array = raw_knots[raw_knots.size() - 1][0]
+	var last_y: PackedInt64Array = raw_knots[raw_knots.size() - 1][1]
+	clamped.append([last_x, _clamp(last_y, floor_p, ceil_p)])
+	var deduped: Array = []
+	for pt in clamped:
+		if deduped.is_empty() or IntFrac.cmp(pt[0], deduped[deduped.size() - 1][0]) > 0:
+			deduped.append(pt)
+	return deduped
+
+
+# 以折點建立預展開整數曲線資料。
+static func _build_curve(p: Dictionary, is_specialty: bool) -> Dictionary:
+	var knots: Array = build_clamped_knots(p, is_specialty)
+	if knots.is_empty():
+		return {}
+	var segs: Array = []
+	var trapezoid_div: PackedInt64Array = IntFrac.from_int(TRAPEZOID_DIVISOR)
+	for idx in range(knots.size() - 1):
+		var xa: PackedInt64Array = knots[idx][0]
+		var ya: PackedInt64Array = knots[idx][1]
+		var xb: PackedInt64Array = knots[idx + 1][0]
+		var yb: PackedInt64Array = knots[idx + 1][1]
+		var width: PackedInt64Array = IntFrac.sub(xb, xa)
+		var slope: PackedInt64Array = IntFrac.div(IntFrac.sub(yb, ya), width)
+		var area: PackedInt64Array = IntFrac.div(IntFrac.mul(IntFrac.add(ya, yb), width), trapezoid_div)
+		if Int128Math.last_error != "":
+			return {}
+		var seg: PackedInt64Array = PackedInt64Array()
+		seg.resize(SEG_FIELD_COUNT)
+		seg[S_XA_N] = xa[NUM]
+		seg[S_XA_D] = xa[DEN]
+		seg[S_XB_N] = xb[NUM]
+		seg[S_XB_D] = xb[DEN]
+		seg[S_YA_N] = ya[NUM]
+		seg[S_YA_D] = ya[DEN]
+		seg[S_YB_N] = yb[NUM]
+		seg[S_YB_D] = yb[DEN]
+		seg[S_SL_N] = slope[NUM]
+		seg[S_SL_D] = slope[DEN]
+		seg[S_FA_N] = area[NUM]
+		seg[S_FA_D] = area[DEN]
+		segs.append(seg)
+	var d1: PackedInt64Array = p[P_BAND0_WIDTH]
+	var d2_low: PackedInt64Array = IntFrac.add(d1, p[P_BAND1_WIDTH])
+	var band2_w: PackedInt64Array = p[P_BAND2_BASE_WIDTH]
+	if is_specialty:
+		band2_w = IntFrac.mul(band2_w, p[P_SPECIALTY_MULT])
+	var d2_high: PackedInt64Array = IntFrac.add(d2_low, band2_w)
+	var d3: PackedInt64Array = IntFrac.add(d2_high, p[P_BAND1_WIDTH])
+	if Int128Math.last_error != "":
+		return {}
+	return {
+		"knots": knots,
+		"segs": segs,
+		"first_x": knots[0][0],
+		"first_y": knots[0][1],
+		"last_x": knots[knots.size() - 1][0],
+		"floor": p[P_FLOOR],
+		"bounds": [d1, d2_low, d2_high, d3],
+	}
+
+
+func _curve_of(good_id: String, is_specialty: bool) -> Dictionary:
+	if not _profiles.has(good_id):
+		Int128Math._fail(ERR_KEY)
+		return {}
+	var key: String = "%s|%d" % [good_id, 1 if is_specialty else 0]
+	if _curve_cache.has(key):
+		return _curve_cache[key]
+	var curve: Dictionary = _build_curve(_profiles[good_id], is_specialty)
+	if curve.is_empty():
+		return {}
+	_curve_cache[key] = curve
+	return curve
+
+
+## 夾制後折點序列（供驗證）：Array of [x(IntFrac), y(IntFrac)]。
+func clamped_days_knots(good_id: String, is_specialty: bool) -> Array:
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return []
+	return curve["knots"]
+
+
+# ---------------------------------------------------------------- BigFrac 工具
+
+static func big_frac_of(f: PackedInt64Array) -> Array:
+	return [BigInt.from_int(f[NUM]), BigInt.from_int(f[DEN])]
+
+
+## 約分並轉回 IntFrac；超出 int64 設 OverflowError 並回傳空陣列。
+static func big_frac_to_intfrac(bf: Array) -> PackedInt64Array:
+	var g: PackedInt64Array = BigInt.gcd(bf[NUM], bf[DEN])
+	if BigInt.is_zero(g):
+		return IntFrac.zero()
+	var n: int = BigInt.to_int(BigInt.floor_div(bf[NUM], g))
+	var d: int = BigInt.to_int(BigInt.floor_div(bf[DEN], g))
+	if Int128Math.last_error != "":
+		return PackedInt64Array()
+	return IntFrac.make(n, d)
+
+
+## 數值 × money_scale 後換算成 Money raw（CITY_RECEIVES 向上、CITY_PAYS 向下）。
+static func big_frac_to_money_raw(bf: Array, money_scale: int, rounding: int) -> int:
+	var scaled: PackedInt64Array = BigInt.mul(bf[NUM], BigInt.from_int(money_scale))
+	var q: PackedInt64Array
+	if rounding == FixedPoint.MoneyRounding.CITY_RECEIVES:
+		q = BigInt.ceil_div(scaled, bf[DEN])
+	else:
+		q = BigInt.floor_div(scaled, bf[DEN])
+	return BigInt.to_int(q)
+
+
+## 兩個 BigFrac 是否相等（交叉相乘）。
+static func big_frac_equals(a: Array, b: Array) -> bool:
+	return BigInt.eq(BigInt.mul(a[NUM], b[DEN]), BigInt.mul(b[NUM], a[DEN]))
+
+
+# 128-bit 精確比較 a×b 與 c×d：回傳 -1 / 0 / 1。
+static func _cmp_prod(a: int, b: int, c: int, d: int) -> int:
+	return Int128Math.signed_cmp(Int128Math.mul_i64(a, b), Int128Math.mul_i64(c, d))
+
+
+# 以溢位檢查的乘法：回傳 a×b；超出 int64 設 OverflowError。
+static func _checked_mul(a: int, b: int) -> int:
+	return Int128Math.mul_div_floor(a, b, 1)
+
+
+# ---------------------------------------------------------------- 燈號
+
+## 0–4 燈號；失敗回傳 -1。daily_consumption 為 IntFrac。
+func band_at(good_id: String, stock_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool) -> int:
+	if stock_raw < 0 or daily_consumption[NUM] < 0:
+		Int128Math._fail(ERR_VALUE)
+		return -1
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return -1
+	var cn: int = daily_consumption[NUM]
+	if cn == 0:
+		return BAND_4_GLUT
+	var n: int = _checked_mul(stock_raw, daily_consumption[DEN])
+	var den: int = _checked_mul(qty_scale, cn)
+	if Int128Math.last_error != "":
+		return -1
+	var b: Array = curve["bounds"]
+	if _cmp_prod(n, b[0][DEN], b[0][NUM], den) < 0:
+		return BAND_0_CRITICAL
+	if _cmp_prod(n, b[1][DEN], b[1][NUM], den) < 0:
+		return BAND_1_SHORTAGE
+	if _cmp_prod(n, b[2][DEN], b[2][NUM], den) <= 0:
+		return BAND_2_EQUILIBRIUM
+	if _cmp_prod(n, b[3][DEN], b[3][NUM], den) <= 0:
+		return BAND_3_SURPLUS
+	return BAND_4_GLUT
+
+
+# ---------------------------------------------------------------- 點價
+
+# n / den = 庫存可支撐天數（n、den 皆 int64、den > 0）。回傳 BigFrac；失敗回傳空陣列。
+static func _price_core(curve: Dictionary, n: int, den: int) -> Array:
+	var first_x: PackedInt64Array = curve["first_x"]
+	var last_x: PackedInt64Array = curve["last_x"]
+	if _cmp_prod(n, first_x[DEN], first_x[NUM], den) <= 0:
+		return big_frac_of(curve["first_y"])
+	if _cmp_prod(n, last_x[DEN], last_x[NUM], den) > 0:
+		return big_frac_of(curve["floor"])
+	for seg in curve["segs"]:
+		var in_low: bool = _cmp_prod(seg[S_XA_N], den, n, seg[S_XA_D]) <= 0
+		var in_high: bool = _cmp_prod(n, seg[S_XB_D], seg[S_XB_N], den) <= 0
+		if in_low and in_high:
+			var ya: Array = [BigInt.from_int(seg[S_YA_N]), BigInt.from_int(seg[S_YA_D])]
+			if seg[S_SL_N] == 0 or _cmp_prod(n, seg[S_XA_D], seg[S_XA_N], den) == 0:
+				return ya
+			if _cmp_prod(n, seg[S_XB_D], seg[S_XB_N], den) == 0:
+				return [BigInt.from_int(seg[S_YB_N]), BigInt.from_int(seg[S_YB_D])]
+			var dx_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([n, seg[S_XA_D]]), BigInt.mul_ints([seg[S_XA_N], den]))
+			var dx_d: PackedInt64Array = BigInt.mul_ints([den, seg[S_XA_D]])
+			var num: PackedInt64Array = BigInt.add(
+				BigInt.mul(BigInt.mul_ints([seg[S_YA_N], seg[S_SL_D]]), dx_d),
+				BigInt.mul(BigInt.mul_ints([seg[S_SL_N], seg[S_YA_D]]), dx_n))
+			var denom: PackedInt64Array = BigInt.mul(BigInt.mul_ints([seg[S_YA_D], seg[S_SL_D]]), dx_d)
+			return [num, denom]
+	return big_frac_of(curve["floor"])
+
+
+## 依庫存 raw 查邊際單價（精確 BigFrac，貨幣主單位／貨物主單位）。
+func price_at_big(good_id: String, stock_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool) -> Array:
+	if stock_raw < 0 or daily_consumption[NUM] < 0:
+		Int128Math._fail(ERR_VALUE)
+		return []
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return []
+	if daily_consumption[NUM] == 0:
+		return big_frac_of(curve["floor"])
+	var n: int = _checked_mul(stock_raw, daily_consumption[DEN])
+	var den: int = _checked_mul(qty_scale, daily_consumption[NUM])
+	if Int128Math.last_error != "":
+		return []
+	return _price_core(curve, n, den)
+
+
+## 同 price_at_big，但約分後以 IntFrac 回傳（超出 int64 設 OverflowError）。
+func price_at(good_id: String, stock_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool) -> PackedInt64Array:
+	var bf: Array = price_at_big(good_id, stock_raw, daily_consumption, is_specialty)
+	if bf.is_empty():
+		return PackedInt64Array()
+	return big_frac_to_intfrac(bf)
+
+
+## 單價換算成 Money raw（每貨物主單位的貨幣最小單位數），依 rounding 向上／向下取整。
+func price_money_raw(good_id: String, stock_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool, money_scale: int, rounding: int) -> int:
+	var bf: Array = price_at_big(good_id, stock_raw, daily_consumption, is_specialty)
+	if bf.is_empty():
+		return -1
+	return big_frac_to_money_raw(bf, money_scale, rounding)
+
+
+## 依精確有理數庫存量（IntFrac，貨物主單位）查連續折線邊際單價。
+func eval_continuous_price_at_stock(good_id: String, stock_qty: PackedInt64Array, daily_consumption: PackedInt64Array, is_specialty: bool) -> Array:
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return []
+	var cn: int = daily_consumption[NUM]
+	if cn <= 0:
+		return big_frac_of(curve["floor"])
+	var n: int = _checked_mul(stock_qty[NUM], daily_consumption[DEN])
+	var den: int = _checked_mul(stock_qty[DEN], cn)
+	if Int128Math.last_error != "":
+		return []
+	return _price_core(curve, n, den)
+
+
+# ---------------------------------------------------------------- 梯形積分
+
+## 庫存由 stock_before_raw 變為 stock_after_raw 之價格曲線下精確無號面積（BigFrac，貨幣主單位）。
+func trade_value_big(good_id: String, stock_before_raw: int, stock_after_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool) -> Array:
+	if stock_before_raw < 0 or stock_after_raw < 0 or daily_consumption[NUM] < 0:
+		Int128Math._fail(ERR_VALUE)
+		return []
+	var curve: Dictionary = _curve_of(good_id, is_specialty)
+	if curve.is_empty():
+		return []
+	var zero_value: Array = [BigInt.zero(), BigInt.from_int(1)]
+	if stock_before_raw == stock_after_raw:
+		return zero_value
+	var q_low: int = mini(stock_before_raw, stock_after_raw)
+	var q_high: int = maxi(stock_before_raw, stock_after_raw)
+	var floor_p: PackedInt64Array = curve["floor"]
+	var cn: int = daily_consumption[NUM]
+	if cn == 0:
+		return [BigInt.mul_ints([floor_p[NUM], q_high - q_low]), BigInt.mul_ints([floor_p[DEN], qty_scale])]
+	var cd: int = daily_consumption[DEN]
+	var nl: int = _checked_mul(q_low, cd)
+	var nh: int = _checked_mul(q_high, cd)
+	var den: int = _checked_mul(qty_scale, cn)
+	if Int128Math.last_error != "":
+		return []
+	var acc_n: PackedInt64Array = BigInt.zero()
+	var acc_d: PackedInt64Array = BigInt.from_int(1)
+	for seg in curve["segs"]:
+		# 線段完全在區間下方（含端點）→ 略過；完全在區間上方 → 結束。
+		if _cmp_prod(seg[S_XB_N], den, nl, seg[S_XB_D]) <= 0:
+			continue
+		if _cmp_prod(seg[S_XA_N], den, nh, seg[S_XA_D]) >= 0:
+			break
+		var seg_n: PackedInt64Array
+		var seg_d: PackedInt64Array
+		var fully_inside: bool = _cmp_prod(nl, seg[S_XA_D], seg[S_XA_N], den) <= 0 and _cmp_prod(seg[S_XB_N], den, nh, seg[S_XB_D]) <= 0
+		if fully_inside:
+			seg_n = BigInt.from_int(seg[S_FA_N])
+			seg_d = BigInt.from_int(seg[S_FA_D])
+		else:
+			var l_n: int = nl
+			var l_d: int = den
+			if _cmp_prod(seg[S_XA_N], den, nl, seg[S_XA_D]) >= 0:
+				l_n = seg[S_XA_N]
+				l_d = seg[S_XA_D]
+			var r_n: int = nh
+			var r_d: int = den
+			if _cmp_prod(seg[S_XB_N], den, nh, seg[S_XB_D]) <= 0:
+				r_n = seg[S_XB_N]
+				r_d = seg[S_XB_D]
+			var width_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([r_n, l_d]), BigInt.mul_ints([l_n, r_d]))
+			if BigInt.sign_of(width_n) <= 0:
+				continue
+			var width_d: PackedInt64Array = BigInt.mul_ints([r_d, l_d])
+			if seg[S_SL_N] == 0:
+				seg_n = BigInt.mul(BigInt.from_int(seg[S_YA_N]), width_n)
+				seg_d = BigInt.mul(BigInt.from_int(seg[S_YA_D]), width_d)
+			else:
+				var sum_lr_n: PackedInt64Array = BigInt.add(BigInt.mul_ints([l_n, r_d]), BigInt.mul_ints([r_n, l_d]))
+				var diff_n: PackedInt64Array = BigInt.sub(
+					BigInt.mul(sum_lr_n, BigInt.from_int(seg[S_XA_D])),
+					BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_XA_N]]), width_d))
+				var base_term: PackedInt64Array = BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_YA_N], seg[S_SL_D]]), BigInt.mul(width_d, BigInt.from_int(seg[S_XA_D])))
+				var mid_p_n: PackedInt64Array = BigInt.add(base_term, BigInt.mul(BigInt.mul_ints([seg[S_YA_D], seg[S_SL_N]]), diff_n))
+				var mid_p_d: PackedInt64Array = BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_YA_D], seg[S_SL_D]]), BigInt.mul(width_d, BigInt.from_int(seg[S_XA_D])))
+				seg_n = BigInt.mul(width_n, mid_p_n)
+				seg_d = BigInt.mul(width_d, mid_p_d)
+		if not BigInt.is_zero(seg_n):
+			if BigInt.is_zero(acc_n):
+				acc_n = seg_n
+				acc_d = seg_d
+			else:
+				acc_n = BigInt.add(BigInt.mul(acc_n, seg_d), BigInt.mul(seg_n, acc_d))
+				acc_d = BigInt.mul(acc_d, seg_d)
+	# 最後折點之後以地板價持平。
+	var last_x: PackedInt64Array = curve["last_x"]
+	if _cmp_prod(nh, last_x[DEN], last_x[NUM], den) > 0:
+		var tl_n: int = last_x[NUM]
+		var tl_d: int = last_x[DEN]
+		if _cmp_prod(nl, last_x[DEN], last_x[NUM], den) >= 0:
+			tl_n = nl
+			tl_d = den
+		var tail_w_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([nh, tl_d]), BigInt.mul_ints([tl_n, den]))
+		if BigInt.sign_of(tail_w_n) > 0:
+			var tail_n: PackedInt64Array = BigInt.mul(BigInt.from_int(floor_p[NUM]), tail_w_n)
+			var tail_d: PackedInt64Array = BigInt.mul_ints([floor_p[DEN], den, tl_d])
+			if BigInt.is_zero(acc_n):
+				acc_n = tail_n
+				acc_d = tail_d
+			else:
+				acc_n = BigInt.add(BigInt.mul(acc_n, tail_d), BigInt.mul(tail_n, acc_d))
+				acc_d = BigInt.mul(acc_d, tail_d)
+	if BigInt.is_zero(acc_n):
+		return zero_value
+	return [BigInt.mul(acc_n, BigInt.from_int(cn)), BigInt.mul(acc_d, BigInt.from_int(cd))]
+
+
+## 同 trade_value_big，但直接換算成 Money raw（依 rounding 向上／向下取整）；失敗回傳 -1。
+func trade_value_money_raw(good_id: String, stock_before_raw: int, stock_after_raw: int, daily_consumption: PackedInt64Array, is_specialty: bool, money_scale: int, rounding: int) -> int:
+	var bf: Array = trade_value_big(good_id, stock_before_raw, stock_after_raw, daily_consumption, is_specialty)
+	if bf.is_empty():
+		return -1
+	return big_frac_to_money_raw(bf, money_scale, rounding)
+
+
+# ---------------------------------------------------------------- 工坊輸入結構（供 Layer 6 接線）
+
+## 工坊需求規格。full_input_demands: Array of [good_id, qty_raw]。不合法回傳空字典並設 ValueError。
+static func make_demand_spec(workshop_id: String, is_city_owned: bool, is_mothballed: bool, active_workers: int, max_workers: int, full_input_demands: Array) -> Dictionary:
+	if workshop_id.is_empty() or max_workers < 1 or active_workers < 0 or active_workers > max_workers:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	return {
+		"workshop_id": workshop_id,
+		"is_city_owned": is_city_owned,
+		"is_mothballed": is_mothballed,
+		"active_workers": active_workers,
+		"max_workers": max_workers,
+		"full_input_demands": full_input_demands,
+	}
+
+
+## 工坊產能規格。full_output_qty_raw ≥ 0。
+static func make_capacity_spec(workshop_id: String, is_city_owned: bool, is_mothballed: bool, active_workers: int, max_workers: int, output_good_id: String, full_output_qty_raw: int) -> Dictionary:
+	if workshop_id.is_empty() or output_good_id.is_empty() or max_workers < 1 or active_workers < 0 or active_workers > max_workers or full_output_qty_raw < 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	return {
+		"workshop_id": workshop_id,
+		"is_city_owned": is_city_owned,
+		"is_mothballed": is_mothballed,
+		"active_workers": active_workers,
+		"max_workers": max_workers,
+		"output_good_id": output_good_id,
+		"full_output_qty_raw": full_output_qty_raw,
+	}
+
+
+# 累加有理數到字典（good → IntFrac）。
+static func _accumulate(totals: Dictionary, good_id: String, amount: PackedInt64Array) -> void:
+	if Int128Math.last_error != "":
+		return
+	var cur: PackedInt64Array = totals.get(good_id, IntFrac.zero())
+	var s: PackedInt64Array = IntFrac.add(cur, amount)
+	if Int128Math.last_error == "":
+		totals[good_id] = s
+
+
+## 城市每日消耗量（§5.2 方案 A）：居民足額需求＋有員工城市工坊足額需求（按在職比例）
+## ＋封存／無員工城市工坊滿編需求 × inactive_weight；玩家工坊一律排除。
+## resident_demands: good_id → qty_raw。回傳 good_id → IntFrac；失敗回傳空字典（且 last_error 非空）。
+static func compute_city_daily_consumption(resident_demands: Dictionary, workshops: Array, inactive_weight: PackedInt64Array, qty_scale_value: int) -> Dictionary:
+	if IntFrac.sign(inactive_weight) < 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	var totals: Dictionary = {}
+	var goods: Array = resident_demands.keys()
+	goods.sort()
+	for good_id in goods:
+		var qty: int = resident_demands[good_id]
+		if qty < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		_accumulate(totals, good_id, IntFrac.make(qty, qty_scale_value))
+	var inactive_nonzero: bool = IntFrac.sign(inactive_weight) > 0
+	for ws in workshops:
+		if not ws["is_city_owned"]:
+			continue
+		var weight: PackedInt64Array
+		if ws["is_mothballed"] or ws["active_workers"] == 0:
+			if not inactive_nonzero:
+				continue
+			weight = inactive_weight
+		else:
+			weight = IntFrac.make(ws["active_workers"], ws["max_workers"])
+		for entry in ws["full_input_demands"]:
+			if entry[1] < 0:
+				Int128Math._fail(ERR_VALUE)
+				return {}
+			_accumulate(totals, entry[0], IntFrac.mul(IntFrac.make(entry[1], qty_scale_value), weight))
+	if Int128Math.last_error != "":
+		return {}
+	var out: Dictionary = {}
+	var keys: Array = totals.keys()
+	keys.sort()
+	for k in keys:
+		out[k] = totals[k]
+	return out
+
+
+## 價格曲線分母參考規模（對稱納入封存／爬坡產能參考與轉口港額外參考）。
+## 參考規模_g = max(本地消耗_g, 本地城市工坊加權日產能_g × local_weight, 額外參考_g)。
+static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, workshops: Array, local_weight: PackedInt64Array, extra_reference_rates: Dictionary, inactive_production_weight: PackedInt64Array, min_reference_ratio: PackedInt64Array, qty_scale_value: int) -> Dictionary:
+	var one: PackedInt64Array = IntFrac.one()
+	if IntFrac.sign(local_weight) < 0 or IntFrac.sign(inactive_production_weight) < 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	if IntFrac.sign(min_reference_ratio) < 0 or IntFrac.cmp(min_reference_ratio, one) > 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	for gid in extra_reference_rates:
+		if String(gid).is_empty() or IntFrac.sign(extra_reference_rates[gid]) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+	var inactive_nonzero: bool = IntFrac.sign(inactive_production_weight) > 0
+	var min_ref_nonzero: bool = min_reference_ratio[NUM] > 0
+	var local_prod: Dictionary = {}
+	for ws in workshops:
+		if not ws["is_city_owned"]:
+			continue
+		var out_qty: int = ws["full_output_qty_raw"]
+		if out_qty <= 0:
+			continue
+		var weight: PackedInt64Array
+		if ws["is_mothballed"] or ws["active_workers"] == 0:
+			if not inactive_nonzero:
+				continue
+			weight = inactive_production_weight
+		elif min_ref_nonzero and _cmp_prod(ws["active_workers"], min_reference_ratio[DEN], min_reference_ratio[NUM], ws["max_workers"]) < 0:
+			weight = min_reference_ratio
+		else:
+			weight = IntFrac.make(ws["active_workers"], ws["max_workers"])
+		var prod: PackedInt64Array = IntFrac.mul(IntFrac.make(out_qty, qty_scale_value), weight)
+		if Int128Math.last_error != "":
+			return {}
+		if IntFrac.sign(prod) > 0:
+			_accumulate(local_prod, ws["output_good_id"], prod)
+	if Int128Math.last_error != "":
+		return {}
+	var all_goods: Dictionary = {}
+	for g in daily_consumption:
+		all_goods[g] = true
+	for g in local_prod:
+		all_goods[g] = true
+	for g in extra_reference_rates:
+		all_goods[g] = true
+	var keys: Array = all_goods.keys()
+	keys.sort()
+	var refs: Dictionary = {}
+	for gid in keys:
+		var cons_val: PackedInt64Array = daily_consumption.get(gid, IntFrac.zero())
+		var prod_ref: PackedInt64Array = IntFrac.mul(local_prod.get(gid, IntFrac.zero()), local_weight)
+		var extra_val: PackedInt64Array = extra_reference_rates.get(gid, IntFrac.zero())
+		if Int128Math.last_error != "":
+			return {}
+		var best: PackedInt64Array = cons_val
+		if IntFrac.cmp(prod_ref, best) > 0:
+			best = prod_ref
+		if IntFrac.cmp(extra_val, best) > 0:
+			best = extra_val
+		refs[gid] = best
+	return refs
