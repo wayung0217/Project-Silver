@@ -613,3 +613,23 @@
 - **未驗證／限制**：雲端 Godot CI（推送後觸發，僅查詢 Run ID 不待機）與 Windows 桌機尚未實測。
 - **下一步**：確認雲端 Godot CI 綠燈驗收 M4A 後，推進 M4B／M4C 後續層（牙行延遲情報、散商 AI、會計引擎與模擬主迴圈）。
 
+
+---
+
+## 2026-12 Godot 移植專項 M4B（`G4B-Layer5b-TraderAI`）
+
+- **範圍**：於 `a5ce0b7` 打上 `g4a-accepted` 標籤推送後切出分支，分三批次完成 Layer 5b 跨城散商 AI 主決策模組與文件／索引同步（`godot/README.md`、`docs/REPO_MAP.md`），凍結區零改動：
+  - 批次一（`34592d9`）：交付 `trader_intel.gd`、`trader_route_planner.gd`（市場情報擷取、五段＋急單合併、252 位元水位填充、純 `int64` 快篩與純 64-bit 確定性雜湊）及 `m4b_trader_planner.json`。
+  - 批次二（`7f06961`）：交付 `trader_ai.gd` 前半（母港／自由散商情報隔離、`BigFrac` 14 天踩坑私帳記憶、L1 班輪 `O(1)` 派發與連虧熔斷、帳本游標增量掃描、4 道造船擴編護欄、L4C 尋港／領船／14 天逾期導航、統銷卸貨）及 `m4b_trader_liner_expansion.json`。
+  - 批次三：交付 `trader_ai.gd` 後半（開局出航錯開、機動船兩段漏斗與高齡剩貨 ETA 擋單、穩糧三工具獨立開關、母港跳數與強制兩跳返航、7A 漸進讓價／斬倉與紅線危船就地清倉、7B 兩段空船調度＋順路載貨＋本地比價、停港總入口 `handle_docked_trader_fleet`）及 `m4b_trader_dispatch.json`。
+- **設計決定與效能護欄**：
+  - 採三檔單向拆分解耦（`trader_intel.gd` → `trader_route_planner.gd` → `trader_ai.gd`），維持全核心 28 支腳本零循環 `preload`、100% 零 `float`，並以無狀態 `accounting_events` 與 `shipbuilding_consumed_delta` 透過 `world_ctx` 回呼對接未移植上層。
+  - 保留兩段漏斗架構：先以純 `int64`／`Int128Math` 定點快篩（`fast_screen_route_int`）縮減 7B／機動船大量候選，再對前列候選執行精確 252 位元 `BigFrac` 水位填充；`FleetBurnRecord` 累加採用 `BigFrac` 覆蓋 71 位元實測精度，並預留排程與抽籤注入介面供跨語言比對。
+- **已執行並通過（本地）**：
+  - `scripts/gen_godot_golden.py --check`：全部 24 份黃金檔（含 M4B 3 份）檢查通過。
+  - Layer-2 雙層交叉檢核（對照冷凍版 Python `silver_sim.trader_ai`）：批次一純 `int64` 初篩於 16 城實盤達 Top-1 `16/16`、Top-3 `48/48`（`100%`）吻合；批次二 `43/43`（`100%`）吻合；批次三 `scripts/godot_golden_m4b_dispatch.py --cross-check` 達 `33/33`（`100.00%`）且實盤 16 城 `eval=16/16` 全數吻合。
+  - Godot `4.8-stable` 無頭單項與全回歸（`godot/tests/golden_runner.gd`）：批次二 `trader_liner_expansion` 通過 `2,839` 項（`0.41 秒`）；批次三 `--only=trader_dispatch` 通過 `12,698` 項（`2833.579 ms`）；M0–M4B 全回歸共 `332,966` 項檢查全數通過（總耗時 `28.63 秒`，零錯誤、零警告、零 ObjectDB 洩漏；其中全回歸內 `trader_planner` `3611.847 ms`、`trader_liner_expansion` `570.301 ms`、`trader_dispatch` `2883.930 ms`）。
+  - Negative Tamper Test：`m4b_trader_dispatch.json` 篡改 `reposition_7b_piggyback_and_compare.classic_fleet.arrived_tick`（`0 -> 1`）後以 `exit 1` 印出 `[FAIL]` 精確攔截，還原後 SHA-256 吻合且重跑 `--check` 通過（批次一／二亦已各自完成對應黃金檔負面測試）。
+  - `mypy --strict`（5 支：`gen_godot_golden.py`、`godot_golden_m4b.py`、`godot_golden_m4b_*.py`）、GDScript 4.8 靜態與無循環 `preload` 稽核（核心 28 檔＋測試套件零違規、零循環）、凍結區 `git diff g4a-accepted` 與核心非 `trader_ai.gd` `git diff 34592d9`（零改動）全數通過。
+- **未驗證／限制**：雲端 Godot CI（推送後觸發，僅單次查詢 Run ID 不待機）與 Windows 桌機尚未實測；尚未對接 Layer 6（`broker_intel`、`accounting`、`simulation`）與 Layer 7–8（`world`）實體。
+- **下一步**：確認雲端 Godot CI 綠燈驗收 M4B 後，推進 **M4C**（`accounting`、`broker_intel`、`merchant_advisor`、`simulation` 單城 60 天 Golden）。

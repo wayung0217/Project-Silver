@@ -1,11 +1,13 @@
 extends RefCounted
-## M4B 跨城散商 AI 主決策骨幹模組（Layer 5b，100% 零 float、純 int64 + BigInt/BigFrac）。
-## 對應 src/silver_sim/trader_ai.py L3586–L5773 / L6251–L6380 / L7578–L8267（批次二前半骨幹）：
+## M4B 跨城散商 AI 主決策模組（Layer 5b，100% 零 float、純 int64 + BigInt/BigFrac）。
+## 對應 src/silver_sim/trader_ai.py L3586–L8416（完整 TrampTraderAI）：
 ##   - L2 商會戰略顧問交錯週檢與不全知情報邊界（Zero-Leakage）
 ##   - 14 天自家踩坑私帳記憶（71 位元 BigFrac 實績防溢位）
 ##   - L1 班輪 O(1) 執行器、合法空跑補貨、3 港跳站與連虧熔斷緊急重簽
 ##   - 帳本游標 O(1) 增量掃描、4 道動態擴編護欄、L4C 造船尋港／領船與舊制買船
-##   - 港口統銷卸貨（急單優先＋普通市場）與 L4B 停塢維修整合
+##   - 穩糧三工具（情報新鮮度折減、Top-K BigFrac 分流抽籤、母港必需品預防補貨）
+##   - 機動船兩段純 int64 漏斗、高齡剩貨 ETA 守門、母港雙程／強制兩跳返家、7A 斬倉（含紅線就地清倉）、7B 兩段空船調度
+##   - 港口統銷卸貨（急單優先＋普通市場）、L4B 停塢維修整合與完整停港總入口 handle_docked_trader_fleet
 ##
 ## 依賴方向（嚴格 DAG，無循環 preload）：
 ##   trader_ai.gd -> num/*, economy/*, world/sea_chart.gd, shipping/{cargo_hold, fleet,
@@ -63,6 +65,14 @@ const DISPATCH_STOP_LOSS_RELOCATION: String = "stop_loss_relocation"
 
 const KEY_SEP: String = ":"
 const ACCOUNT_ENTITY_SEP: String = ":"
+## 機動船與 7B 空船精確短名單數（用途：兩段漏斗上限；來源：trader_ai.py L67 EXACT_SHORTLIST_SIZE 規格已定）。
+const EXACT_SHORTLIST_SIZE: int = 2
+## 母港雙程／強制兩跳精確短名單數（用途：雙程評估候選上限；來源：trader_ai.py L69 ROUND_TRIP_SHORTLIST_SIZE 規格已定）。
+const ROUND_TRIP_SHORTLIST_SIZE: int = 3
+## 工具 2 分流雜湊鹽與鍵分隔符號（用途：確定性分散選線鍵建構；來源：trader_ai.py L5588, L6000, L6886 規格已定）。
+const DISPERSION_SALT_OUTBOUND: String = "outbound"
+const DISPERSION_SALT_HOME_RT: String = "home_rt"
+const DISPERSION_KEY_SEP: String = "|"
 
 
 # ---------------------------------------------------------------- 實例狀態（對齊 TrampTraderAI.__init__）
@@ -98,6 +108,7 @@ var _mandates: Dictionary = {}
 var _advisor_owner_phase: Dictionary = {}
 var _advisor_phases_initialized: bool = false
 var _advisor_phases_injected: bool = false
+var _injected_dispersion_picks: Dictionary = {}
 var _sea_distance_cache_cities: PackedStringArray = PackedStringArray()
 var _sea_distance_cache: Dictionary = {}
 var _per_good_spaces_micro_cache: Dictionary = {}
@@ -172,6 +183,41 @@ func set_initial_start_ticks(ticks: Dictionary) -> void:
 	for k in ticks:
 		_initial_start_tick[String(k)] = int(ticks[k])
 	_initial_stagger_initialized = true
+
+
+func set_dispersion_picks(picks: Dictionary) -> void:
+	_injected_dispersion_picks.clear()
+	for k in picks:
+		_injected_dispersion_picks[String(k)] = int(picks[k])
+
+
+func initial_start_ticks_snapshot() -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = _initial_start_tick.keys()
+	keys.sort()
+	for k in keys:
+		out[String(k)] = int(_initial_start_tick[k])
+	return out
+
+
+func planned_returns_snapshot() -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = _planned_returns.keys()
+	keys.sort()
+	for k in keys:
+		var row: Array = _planned_returns[k]
+		out[String(k)] = [String(row[0]), String(row[1]), (row[2] as Dictionary).duplicate()]
+	return out
+
+
+func planned_reposition_buys_snapshot() -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = _planned_reposition_buys.keys()
+	keys.sort()
+	for k in keys:
+		var row: Array = _planned_reposition_buys[k]
+		out[String(k)] = [String(row[0]), String(row[1]), (row[2] as Dictionary).duplicate()]
+	return out
 
 
 func config() -> Dictionary:
@@ -2453,29 +2499,1667 @@ func _ensure_initial_stagger_schedule(world_ctx: Dictionary, current_tick: int) 
 			_initial_start_tick[fl.fleet_id] = current_tick + int(p_copy[idx % max_ticks])
 
 
-# ---------------------------------------------------------------- 批次三預留接線點（7A 停損調度 與 7B 機動船全圖決策）
+# ---------------------------------------------------------------- 批次三：穩糧三工具、機動船尋路、母港雙程、7A 斬倉與 7B 空船調度（L5472-L7577 / L8268-L8415）
+
+func _freshness_confidence_multiplier(
+		dest_intel: TraderIntel.CityMarketIntel,
+		current_tick: int,
+		ticks_per_day: int) -> Array:
+	if not bool(_config["enable_freshness_risk_discount"]):
+		return BigFrac.one()
+	if dest_intel.is_unknown_fallback:
+		return _config["freshness_min_confidence_ratio"]
+	var age_ticks: int = maxi(0, current_tick - dest_intel.observed_tick)
+	if age_ticks <= 0:
+		return BigFrac.one()
+	var horizon_ticks: int = int(_config["freshness_discount_horizon_days"]) * maxi(1, ticks_per_day)
+	if age_ticks >= horizon_ticks:
+		return _config["freshness_min_confidence_ratio"]
+	var one_bf: Array = BigFrac.one()
+	var min_conf: Array = _config["freshness_min_confidence_ratio"]
+	return BigFrac.sub(
+		one_bf,
+		BigFrac.mul(BigFrac.sub(one_bf, min_conf), BigFrac.make_ints(age_ticks, horizon_ticks)))
+
+
+func _select_dispersed_candidate_index(
+		fleet_id: String,
+		port_id: String,
+		current_tick: int,
+		salt: String,
+		scores: Array) -> Dictionary:
+	if (
+		not bool(_config["enable_top_k_route_dispersion"])
+		or int(_config["dispersion_top_k"]) <= 1
+		or scores.size() <= 1
+	):
+		return {"chosen_idx": 0, "was_dispersed": false}
+	var best_score: Array = scores[0]
+	if BigFrac.sign_of(best_score) <= 0:
+		return {"chosen_idx": 0, "was_dispersed": false}
+	var min_score: Array = BigFrac.mul(best_score, _config["dispersion_score_min_ratio"])
+	var top_k: int = mini(scores.size(), int(_config["dispersion_top_k"]))
+	var eligible: Array = []
+	for idx in range(top_k):
+		if BigFrac.cmp(scores[idx], min_score) >= 0:
+			eligible.append(idx)
+	if eligible.size() <= 1:
+		return {"chosen_idx": 0, "was_dispersed": false}
+
+	var pick_key: String = "%s%s%s%s%s%s%d" % [
+		salt, DISPERSION_KEY_SEP, fleet_id, DISPERSION_KEY_SEP, port_id, DISPERSION_KEY_SEP, current_tick
+	]
+	if _injected_dispersion_picks.has(pick_key):
+		var inj_idx: int = int(_injected_dispersion_picks[pick_key])
+		if inj_idx >= 0 and inj_idx < scores.size() and eligible.has(inj_idx):
+			return {"chosen_idx": inj_idx, "was_dispersed": inj_idx != 0}
+
+	var seed_text: String = "%d%s%s" % [int(_config["initial_stagger_seed"]), DISPERSION_KEY_SEP, pick_key]
+	var seed_int: int = TraderIntel.hash_seed_u62(seed_text)
+	var rng: Dictionary = TraderIntel.make_rng(seed_int)
+	var chosen: int = TraderIntel.pick_weighted_index_bigfrac(rng, scores, eligible)
+	if chosen < 0:
+		return {"chosen_idx": 0, "was_dispersed": false}
+	return {"chosen_idx": chosen, "was_dispersed": chosen != 0}
+
+
+static func _union_dict_keys(a: Dictionary, b: Dictionary) -> Array:
+	var seen: Dictionary = {}
+	for k in a:
+		seen[String(k)] = true
+	for k in b:
+		seen[String(k)] = true
+	var out: Array = seen.keys()
+	out.sort()
+	return out
+
+
+static func _union_pair_keys(pairs_a: Array, pairs_b: Array) -> Array:
+	var seen: Dictionary = {}
+	for p in pairs_a:
+		seen[String(p[0])] = true
+	for p in pairs_b:
+		seen[String(p[0])] = true
+	var out: Array = seen.keys()
+	out.sort()
+	return out
+
+
+static func _pairs_first_keys(pairs: Array) -> Array:
+	var out: Array = []
+	for p in pairs:
+		out.append(String(p[0]))
+	return out
+
+
+static func _pairs_to_dict(pairs: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for p in pairs:
+		out[String(p[0])] = int(p[1])
+	return out
+
+
+static func _leftover_unsold_space_bf(
+		leftovers: Dictionary,
+		sold_left_pairs: Array,
+		qty_scale: int,
+		per_good_sp: Variant,
+		def_good_sp: Variant) -> Array:
+	if leftovers.is_empty():
+		return BigFrac.zero()
+	var sold_map: Dictionary = _pairs_to_dict(sold_left_pairs)
+	var unsold: Array = BigFrac.zero()
+	for gid_v in leftovers:
+		var gid: String = String(gid_v)
+		var q_l_raw: int = int((leftovers[gid_v] as Dictionary)["qty_raw"])
+		var sold_raw: int = int(sold_map.get(gid, 0))
+		var rem_raw: int = maxi(0, q_l_raw - sold_raw)
+		if rem_raw > 0:
+			var u_sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_sp, def_good_sp)
+			var u_sp_bf: Array = BigFrac.from_int_frac(u_sp)
+			var term: Array = BigFrac.mul(BigFrac.make_ints(rem_raw, qty_scale), u_sp_bf)
+			unsold = BigFrac.add(unsold, term)
+	return unsold
+
+
+static func _screen_outbound_less(a: Array, b: Array) -> bool:
+	var c: int = BigFrac.cmp(a[0], b[0])
+	if c != 0:
+		return c > 0
+	if int(a[1]) != int(b[1]):
+		return int(a[1]) < int(b[1])
+	return String(a[2]) < String(b[2])
+
+
+static func _exact_outbound_less(a: Array, b: Array) -> bool:
+	var c0: int = BigFrac.cmp(a[0], b[0])
+	if c0 != 0:
+		return c0 > 0
+	var c1: int = BigFrac.cmp(a[1], b[1])
+	if c1 != 0:
+		return c1 > 0
+	if int(a[2]) != int(b[2]):
+		return int(a[2]) > int(b[2])
+	if int(a[3]) != int(b[3]):
+		return int(a[3]) < int(b[3])
+	return int(a[4]) < int(b[4])
+
+
+static func _screen_repo_less(a: Array, b: Array) -> bool:
+	var c: int = BigFrac.cmp(a[0], b[0])
+	if c != 0:
+		return c > 0
+	if int(a[1]) != int(b[1]):
+		return int(a[1]) < int(b[1])
+	if String(a[2]) != String(b[2]):
+		return String(a[2]) < String(b[2])
+	if int(a[3]) != int(b[3]):
+		return int(a[3]) < int(b[3])
+	if String(a[4]) != String(b[4]):
+		return String(a[4]) < String(b[4])
+	return int(a[5]) < int(b[5])
+
+
+static func _cand_key4_gt(a: Array, b: Array) -> bool:
+	var c0: int = BigFrac.cmp(a[0], b[0])
+	if c0 != 0:
+		return c0 > 0
+	var c1: int = BigFrac.cmp(a[1], b[1])
+	if c1 != 0:
+		return c1 > 0
+	if int(a[2]) != int(b[2]):
+		return int(a[2]) > int(b[2])
+	return int(a[3]) > int(b[3])
+
+
+static func _screen_round_trip_less(a: Array, b: Array) -> bool:
+	var c: int = BigFrac.cmp(a[0], b[0])
+	if c != 0:
+		return c > 0
+	if int(a[1]) != int(b[1]):
+		return int(a[1]) < int(b[1])
+	return String(a[2]) < String(b[2])
+
+
+static func _exact_home_rt_less(a: Array, b: Array) -> bool:
+	var c0: int = BigFrac.cmp(a[0], b[0])
+	if c0 != 0:
+		return c0 > 0
+	if int(a[1]) != int(b[1]):
+		return int(a[1]) > int(b[1])
+	if int(a[2]) != int(b[2]):
+		return int(a[2]) > int(b[2])
+	return int(a[3]) < int(b[3])
+
+
+static func _cand_key3_gt(a: Array, b: Array) -> bool:
+	var c0: int = BigFrac.cmp(a[0], b[0])
+	if c0 != 0:
+		return c0 > 0
+	if int(a[1]) != int(b[1]):
+		return int(a[1]) > int(b[1])
+	return int(a[2]) > int(b[2])
+
+
+static func _stop_loss_key_gt(a: Array, b: Array) -> bool:
+	if int(a[0]) != int(b[0]):
+		return int(a[0]) > int(b[0])
+	return int(a[1]) > int(b[1])
+
+
+func _find_best_outbound_plan_with_rank(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		origin_intel_map: Dictionary,
+		dest_intel_map: Dictionary,
+		apply_home_priority: bool) -> Variant:
+	if not origin_intel_map.has(port_id):
+		return null
+	var origin_intel: TraderIntel.CityMarketIntel = origin_intel_map[port_id]
+	var wcfg: Dictionary = world_ctx["config"]
+	var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+	var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+	var rem_space_bf: Array = fleet.remaining_cargo_space_big(per_good_sp, def_good_sp)
+	var leftovers: Dictionary = _leftover_snapshot(fleet)
+	var max_leftover_age: int = _max_leftover_age_ticks(leftovers, current_tick)
+	var ledger: Ledger = world_ctx["ledger"]
+	var unlimited_cash: bool = ledger.trader_allow_negative_buy
+	var available_cash_raw: int = ledger.balance_of(fleet.owner_account_idx)
+	var stay: int = _score_stay_ticks(world_ctx)
+	var tpd: int = int(wcfg["ticks_per_day"])
+	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var money_scale: int = int(wcfg["money_scale"])
+	var proj_ratio: Array = _config["voyage_consumption_projection_ratio"]
+	var has_proj: bool = BigFrac.sign_of(proj_ratio) > 0
+	var home_id: Variant = fleet.home_port_id
+	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+
+	var reachable: Array = []
+	for dest_id in _list_city_ids(world_ctx):
+		if dest_id == port_id or not dest_intel_map.has(dest_id):
+			continue
+		Int128Math.clear_error()
+		var sr_res: Dictionary = sea_chart.shortest_route(port_id, dest_id)
+		Int128Math.clear_error()
+		if not sr_res.get("ok", false):
+			continue
+		var vt_res: Dictionary = SeaChart.compute_voyage_ticks(sr_res["route"]["total"], eff_speed, min_vt)
+		if not vt_res.get("ok", false):
+			continue
+		var t_ticks: int = int(vt_res["value"])
+		if _leftover_would_expire_en_route(max_leftover_age, t_ticks):
+			continue
+		reachable.append([dest_id, t_ticks])
+
+	if reachable.is_empty():
+		return null
+
+	var shortlist_size: int = (
+		int((_advisor_config as Dictionary)["roamer_exact_shortlist_size"])
+		if _advisor_enabled()
+		else EXACT_SHORTLIST_SIZE
+	)
+	var has_burn: bool = _has_burn_memory_for_owner(fleet.owner_account_ref)
+	var shortlisted: Array = []
+	var count_qr_in_exact: bool = false
+
+	if reachable.size() <= shortlist_size:
+		shortlisted = reachable
+		count_qr_in_exact = true
+	else:
+		var per_good_micro: Dictionary = _get_per_good_spaces_micro(wcfg)
+		var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
+		var rem_space_micro: int = BigFrac.floor_int(
+			BigFrac.mul(rem_space_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+		var screen_leftovers: Variant = _to_screen_leftovers(leftovers)
+		var scored: Array = []
+		for item in reachable:
+			var dest_id: String = String(item[0])
+			var t_ticks: int = int(item[1])
+			var d_intel: TraderIntel.CityMarketIntel = dest_intel_map[dest_id]
+			var lt_pair: Array = _lighterage_penalty_for(world_ctx, fleet, dest_id)
+			var lt_ext: int = int(lt_pair[0])
+			var lt_fee_raw: int = int(lt_pair[1])
+			var v_days_s: int = 0
+			if has_proj:
+				v_days_s = BigFrac.floor_int(BigFrac.mul(
+					BigFrac.make_ints(t_ticks * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+			var scr: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+				"origin_intel": origin_intel,
+				"dest_intel": d_intel,
+				"remaining_space_micro": rem_space_micro,
+				"available_cash_raw": available_cash_raw,
+				"unlimited_cash": unlimited_cash,
+				"per_good_spaces_micro": per_good_micro,
+				"default_space_micro": def_sp_micro,
+				"leftover_goods": screen_leftovers,
+				"config": _config,
+				"voyage_days_scaled": v_days_s,
+			})
+			_quick_reject_skips += int(scr["quick_rejects"])
+			var est_eff_raw: int = int(scr["est_net_profit_raw"]) - lt_fee_raw
+			if est_eff_raw > 0:
+				var denom: int = t_ticks + stay + lt_ext
+				var conf_bf: Array = _freshness_confidence_multiplier(d_intel, current_tick, tpd)
+				var rank_bf: Array = BigFrac.div(
+					BigFrac.mul(BigFrac.make_ints(est_eff_raw, money_scale), conf_bf),
+					BigFrac.from_int(denom))
+				var delivered_scr: Array = []
+				if has_burn or (apply_home_priority and home_id != null and dest_id == String(home_id)):
+					delivered_scr = _union_dict_keys(scr["est_buy_qty_raw"], scr["est_leftover_sold_raw"])
+				if has_burn:
+					rank_bf = BigFrac.mul(rank_bf, _route_burn_multiplier(fleet, dest_id, delivered_scr, current_tick))
+				if apply_home_priority and home_id != null and dest_id == String(home_id):
+					var v_days: Array = BigFrac.mul(BigFrac.make_ints(t_ticks, tpd), proj_ratio) if has_proj else BigFrac.zero()
+					var prio_s: Dictionary = _home_port_priority_multiplier(
+						d_intel, delivered_scr, v_days, BigFrac.make_ints(t_ticks, tpd))
+					rank_bf = BigFrac.mul(rank_bf, prio_s["multiplier"])
+				scored.append([rank_bf, t_ticks, dest_id])
+		if scored.is_empty():
+			return null
+		scored.sort_custom(_screen_outbound_less)
+		var take_cnt: int = mini(shortlist_size, scored.size())
+		for sidx in range(take_cnt):
+			shortlisted.append([String(scored[sidx][2]), int(scored[sidx][1])])
+		count_qr_in_exact = false
+
+	var exact_cands: Array = []
+	var orig_idx: int = 0
+	for item in shortlisted:
+		var dest_id: String = String(item[0])
+		var t_ticks: int = int(item[1])
+		var d_intel: TraderIntel.CityMarketIntel = dest_intel_map[dest_id]
+		var lt_pair: Array = _lighterage_penalty_for(world_ctx, fleet, dest_id)
+		var lt_ext: int = int(lt_pair[0])
+		var lt_fee_raw: int = int(lt_pair[1])
+		var pr_res: Dictionary = TraderRoutePlanner.plan_trade_route({
+			"origin_intel": origin_intel,
+			"dest_intel": d_intel,
+			"travel_ticks": t_ticks,
+			"remaining_cargo_space": rem_space_bf,
+			"available_cash_raw": available_cash_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces": per_good_sp,
+			"default_good_cargo_space": def_good_sp,
+			"leftover_goods": null if leftovers.is_empty() else leftovers,
+			"config": _config,
+			"port_min_stay_ticks": stay,
+			"ticks_per_day": tpd,
+			"dest_lighterage_extra_ticks": lt_ext,
+			"dest_lighterage_fee_raw": lt_fee_raw,
+		})
+		if not pr_res.get("ok", false):
+			continue
+		var plan: Dictionary = pr_res["plan"]
+		if count_qr_in_exact:
+			_quick_reject_skips += int(plan["quick_rejects"])
+		if not bool(plan["qualifies"]):
+			continue
+		var conf_exact: Array = _freshness_confidence_multiplier(d_intel, current_tick, tpd)
+		var rank_score: Array = BigFrac.mul(plan["score_per_tick"], conf_exact)
+		var delivered_ex: Array = []
+		if has_burn or (apply_home_priority and home_id != null and dest_id == String(home_id)):
+			delivered_ex = _union_pair_keys(plan["buy_quantities"], plan["dest_leftover_sold"])
+		if has_burn:
+			rank_score = BigFrac.mul(rank_score, _route_burn_multiplier(fleet, dest_id, delivered_ex, current_tick))
+		var is_prev_restock: bool = false
+		if apply_home_priority and home_id != null and dest_id == String(home_id):
+			var v_days_ex: Array = BigFrac.mul(BigFrac.make_ints(t_ticks, tpd), proj_ratio) if has_proj else BigFrac.zero()
+			var prio_ex: Dictionary = _home_port_priority_multiplier(
+				d_intel, delivered_ex, v_days_ex, BigFrac.make_ints(t_ticks, tpd))
+			rank_score = BigFrac.mul(rank_score, prio_ex["multiplier"])
+			is_prev_restock = bool(prio_ex["was_preventive"])
+		var eff_net_raw: int = int(plan["expected_net_profit_raw"]) - lt_fee_raw
+		exact_cands.append([rank_score, plan["score_per_tick"], eff_net_raw, int(plan["travel_ticks"]), orig_idx, plan, is_prev_restock])
+		orig_idx += 1
+
+	if exact_cands.is_empty():
+		return null
+	exact_cands.sort_custom(_exact_outbound_less)
+	var scores: Array = []
+	for ec in exact_cands:
+		scores.append(ec[0])
+	var disp_res: Dictionary = _select_dispersed_candidate_index(
+		fleet.fleet_id, port_id, current_tick, DISPERSION_SALT_OUTBOUND, scores)
+	var chosen_idx: int = int(disp_res["chosen_idx"])
+	var was_dispersed: bool = bool(disp_res["was_dispersed"])
+	var chosen_row: Array = exact_cands[chosen_idx]
+	return {
+		"plan": chosen_row[5],
+		"rank_score": chosen_row[0],
+		"was_dispersed": was_dispersed,
+		"was_preventive": bool(chosen_row[6]),
+	}
+
+
+func _find_best_outbound_plan(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		all_intel: Dictionary) -> Variant:
+	var found: Variant = _find_best_outbound_plan_with_rank(
+		world_ctx, fleet, port_id, current_tick, all_intel, all_intel, false)
+	if found == null:
+		return null
+	return (found as Dictionary)["plan"]
+
+
+func _find_best_reposition_candidate(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		buy_intel_map: Dictionary,
+		sell_intel_map: Dictionary,
+		fixed_final_dest_id: Variant = null,
+		apply_home_priority: bool = false) -> Variant:
+	var wcfg: Dictionary = world_ctx["config"]
+	var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+	var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+	var cap_bf: Array = BigFrac.from_int_frac(fleet.total_cargo_capacity)
+	var ledger: Ledger = world_ctx["ledger"]
+	var unlimited_cash: bool = ledger.trader_allow_negative_buy
+	var available_cash_raw: int = ledger.balance_of(fleet.owner_account_idx)
+	var city_ids: PackedStringArray = _list_city_ids(world_ctx)
+	var stay: int = _score_stay_ticks(world_ctx)
+	var tpd: int = int(wcfg["ticks_per_day"])
+	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var money_scale: int = int(wcfg["money_scale"])
+	var proj_ratio: Array = _config["voyage_consumption_projection_ratio"]
+	var has_proj: bool = BigFrac.sign_of(proj_ratio) > 0
+	var home_id: Variant = fleet.home_port_id
+	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+
+	var repo_pairs: Array = []
+	for x_id in city_ids:
+		if x_id == port_id or not buy_intel_map.has(x_id):
+			continue
+		Int128Math.clear_error()
+		var r_hx_res: Dictionary = sea_chart.shortest_route(port_id, x_id)
+		Int128Math.clear_error()
+		if not r_hx_res.get("ok", false):
+			continue
+		var vt_hx: Dictionary = SeaChart.compute_voyage_ticks(r_hx_res["route"]["total"], eff_speed, min_vt)
+		if not vt_hx.get("ok", false):
+			continue
+		var t_hx: int = int(vt_hx["value"])
+		var y_list: Array = [String(fixed_final_dest_id)] if fixed_final_dest_id != null else Array(city_ids)
+		for y_v in y_list:
+			var y_id: String = String(y_v)
+			if y_id == x_id or not sell_intel_map.has(y_id):
+				continue
+			Int128Math.clear_error()
+			var r_xy_res: Dictionary = sea_chart.shortest_route(x_id, y_id)
+			Int128Math.clear_error()
+			if not r_xy_res.get("ok", false):
+				continue
+			var vt_xy: Dictionary = SeaChart.compute_voyage_ticks(r_xy_res["route"]["total"], eff_speed, min_vt)
+			if not vt_xy.get("ok", false):
+				continue
+			repo_pairs.append([x_id, t_hx, y_id, int(vt_xy["value"])])
+
+	if repo_pairs.is_empty():
+		return null
+
+	var has_burn: bool = _has_burn_memory_for_owner(fleet.owner_account_ref)
+	var shortlisted_repo: Array = []
+	var count_qr_in_exact: bool = false
+
+	if repo_pairs.size() <= EXACT_SHORTLIST_SIZE:
+		shortlisted_repo = repo_pairs
+		count_qr_in_exact = true
+	else:
+		var per_good_micro: Dictionary = _get_per_good_spaces_micro(wcfg)
+		var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
+		var cap_space_micro: int = BigFrac.floor_int(
+			BigFrac.mul(cap_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+		var scored_repo: Array = []
+		for pair in repo_pairs:
+			var x_id: String = String(pair[0])
+			var t_hx: int = int(pair[1])
+			var y_id: String = String(pair[2])
+			var t_xy: int = int(pair[3])
+			var lt_hx: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+			var lt_ext_hx: int = int(lt_hx[0])
+			var lt_fee_hx_raw: int = int(lt_hx[1])
+			var lt_xy: Array = _lighterage_penalty_for(world_ctx, fleet, y_id)
+			var lt_ext_xy: int = int(lt_xy[0])
+			var lt_fee_xy_raw: int = int(lt_xy[1])
+			var v_xy_s: int = 0
+			if has_proj:
+				v_xy_s = BigFrac.floor_int(BigFrac.mul(
+					BigFrac.make_ints(t_xy * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+			var cash_after_hx: int = maxi(0, available_cash_raw - lt_fee_hx_raw)
+			var scr: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+				"origin_intel": buy_intel_map[x_id],
+				"dest_intel": sell_intel_map[y_id],
+				"remaining_space_micro": cap_space_micro,
+				"available_cash_raw": cash_after_hx,
+				"unlimited_cash": unlimited_cash,
+				"per_good_spaces_micro": per_good_micro,
+				"default_space_micro": def_sp_micro,
+				"leftover_goods": null,
+				"config": _config,
+				"voyage_days_scaled": v_xy_s,
+			})
+			_quick_reject_skips += int(scr["quick_rejects"])
+			var est_eff_raw: int = int(scr["est_net_profit_raw"]) - lt_fee_hx_raw - lt_fee_xy_raw
+			if est_eff_raw > 0:
+				var tot_t: int = t_hx + stay + lt_ext_hx + t_xy + stay + lt_ext_xy
+				var cx: Array = _freshness_confidence_multiplier(buy_intel_map[x_id], current_tick, tpd)
+				var cy: Array = _freshness_confidence_multiplier(sell_intel_map[y_id], current_tick, tpd)
+				var conf_repo: Array = cx if BigFrac.cmp(cx, cy) <= 0 else cy
+				var rank_bf: Array = BigFrac.div(
+					BigFrac.mul(BigFrac.make_ints(est_eff_raw, money_scale), conf_repo),
+					BigFrac.from_int(tot_t))
+				var buy_gids: Array = []
+				if has_burn or (apply_home_priority and home_id != null and y_id == String(home_id)):
+					buy_gids = (scr["est_buy_qty_raw"] as Dictionary).keys()
+					buy_gids.sort()
+				if has_burn:
+					rank_bf = BigFrac.mul(rank_bf, _route_burn_multiplier(fleet, y_id, buy_gids, current_tick))
+				if apply_home_priority and home_id != null and y_id == String(home_id):
+					var v_xy_days: Array = BigFrac.mul(BigFrac.make_ints(t_xy, tpd), proj_ratio) if has_proj else BigFrac.zero()
+					var prio_s: Dictionary = _home_port_priority_multiplier(
+						sell_intel_map[y_id],
+						buy_gids,
+						v_xy_days,
+						BigFrac.make_ints(t_hx + stay + lt_ext_hx + t_xy, tpd))
+					rank_bf = BigFrac.mul(rank_bf, prio_s["multiplier"])
+				scored_repo.append([rank_bf, tot_t, x_id, t_hx, y_id, t_xy])
+		if scored_repo.is_empty():
+			return null
+		scored_repo.sort_custom(_screen_repo_less)
+		var take_cnt: int = mini(EXACT_SHORTLIST_SIZE, scored_repo.size())
+		for sidx in range(take_cnt):
+			var row: Array = scored_repo[sidx]
+			shortlisted_repo.append([String(row[2]), int(row[3]), String(row[4]), int(row[5])])
+		count_qr_in_exact = false
+
+	var best_x: String = ""
+	var best_y: String = ""
+	var best_plan_xy: Dictionary = {}
+	var best_rank_score: Array = BigFrac.zero()
+	var best_prev_restock: bool = false
+	var best_key: Variant = null
+
+	for pair in shortlisted_repo:
+		var x_id: String = String(pair[0])
+		var t_hx: int = int(pair[1])
+		var y_id: String = String(pair[2])
+		var t_xy: int = int(pair[3])
+		var lt_hx: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+		var lt_ext_hx: int = int(lt_hx[0])
+		var lt_fee_hx_raw: int = int(lt_hx[1])
+		var lt_xy: Array = _lighterage_penalty_for(world_ctx, fleet, y_id)
+		var lt_ext_xy: int = int(lt_xy[0])
+		var lt_fee_xy_raw: int = int(lt_xy[1])
+		var avail_cash_x_raw: int = maxi(0, available_cash_raw - lt_fee_hx_raw)
+		var pr_xy: Dictionary = TraderRoutePlanner.plan_trade_route({
+			"origin_intel": buy_intel_map[x_id],
+			"dest_intel": sell_intel_map[y_id],
+			"travel_ticks": t_xy,
+			"remaining_cargo_space": cap_bf,
+			"available_cash_raw": avail_cash_x_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces": per_good_sp,
+			"default_good_cargo_space": def_good_sp,
+			"leftover_goods": null,
+			"config": _config,
+			"port_min_stay_ticks": stay,
+			"ticks_per_day": tpd,
+			"dest_lighterage_extra_ticks": lt_ext_xy,
+			"dest_lighterage_fee_raw": lt_fee_xy_raw,
+		})
+		if not pr_xy.get("ok", false):
+			continue
+		var plan_xy: Dictionary = pr_xy["plan"]
+		if count_qr_in_exact:
+			_quick_reject_skips += int(plan_xy["quick_rejects"])
+		if not bool(plan_xy["qualifies"]):
+			continue
+		var eff_repo_net_raw: int = int(plan_xy["expected_net_profit_raw"]) - lt_fee_xy_raw - lt_fee_hx_raw
+		if eff_repo_net_raw <= 0:
+			continue
+		var total_ticks: int = t_hx + stay + lt_ext_hx + t_xy + stay + lt_ext_xy
+		var raw_repo_score: Array = BigFrac.div(
+			BigFrac.make_ints(eff_repo_net_raw, money_scale),
+			BigFrac.from_int(total_ticks))
+		var cx_ex: Array = _freshness_confidence_multiplier(buy_intel_map[x_id], current_tick, tpd)
+		var cy_ex: Array = _freshness_confidence_multiplier(sell_intel_map[y_id], current_tick, tpd)
+		var conf_repo_ex: Array = cx_ex if BigFrac.cmp(cx_ex, cy_ex) <= 0 else cy_ex
+		var rank_score: Array = BigFrac.mul(raw_repo_score, conf_repo_ex)
+		var xy_gids: Array = []
+		if has_burn or (apply_home_priority and home_id != null and y_id == String(home_id)):
+			xy_gids = _pairs_first_keys(plan_xy["buy_quantities"])
+		if has_burn:
+			rank_score = BigFrac.mul(rank_score, _route_burn_multiplier(fleet, y_id, xy_gids, current_tick))
+		var is_prev_restock: bool = false
+		if apply_home_priority and home_id != null and y_id == String(home_id):
+			var v_xy_days_ex: Array = BigFrac.mul(BigFrac.make_ints(t_xy, tpd), proj_ratio) if has_proj else BigFrac.zero()
+			var prio_ex: Dictionary = _home_port_priority_multiplier(
+				sell_intel_map[y_id],
+				xy_gids,
+				v_xy_days_ex,
+				BigFrac.make_ints(t_hx + stay + lt_ext_hx + t_xy, tpd))
+			rank_score = BigFrac.mul(rank_score, prio_ex["multiplier"])
+			is_prev_restock = bool(prio_ex["was_preventive"])
+		var cand_key: Array = [rank_score, raw_repo_score, eff_repo_net_raw, -total_ticks]
+		if best_key == null or _cand_key4_gt(cand_key, best_key as Array):
+			best_x = x_id
+			best_y = y_id
+			best_plan_xy = plan_xy
+			best_rank_score = rank_score
+			best_prev_restock = is_prev_restock
+			best_key = cand_key
+
+	if best_x.is_empty() or best_y.is_empty():
+		return null
+	return {
+		"x_id": best_x,
+		"y_id": best_y,
+		"plan": best_plan_xy,
+		"rank_score": best_rank_score,
+		"was_preventive": best_prev_restock,
+	}
+
+
+func _execute_reposition_plan(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		raw_intel: Dictionary,
+		sell_intel: Dictionary,
+		repo_res: Dictionary,
+		all_events: Array) -> bool:
+	var fid: String = fleet.fleet_id
+	var home_id: Variant = fleet.home_port_id
+	var x_id: String = String(repo_res["x_id"])
+	var y_id: String = String(repo_res["y_id"])
+	var plan_xy: Dictionary = repo_res["plan"]
+	var repo_prev_restock: bool = bool(repo_res["was_preventive"])
+	var xy_buys: Array = plan_xy["buy_quantities"]
+	if not xy_buys.is_empty():
+		if home_id != null and y_id == String(home_id):
+			_planned_returns[fid] = [String(home_id), x_id, _pairs_to_dict(xy_buys)]
+		elif BigFrac.sign_of(_config["reposition_origin_reservation_ratio"]) > 0:
+			_planned_reposition_buys[fid] = [y_id, x_id, _pairs_to_dict(xy_buys)]
+
+	if bool(_config["allow_reposition_piggyback_cargo"]) and raw_intel.has(port_id) and sell_intel.has(x_id):
+		var sea_chart: SeaChart = world_ctx["sea_chart"]
+		Int128Math.clear_error()
+		var r_ax_res: Dictionary = sea_chart.shortest_route(port_id, x_id)
+		Int128Math.clear_error()
+		if r_ax_res.get("ok", false):
+			var wcfg: Dictionary = world_ctx["config"]
+			var vt_ax: Dictionary = SeaChart.compute_voyage_ticks(
+				r_ax_res["route"]["total"], _fleet_effective_speed(world_ctx, fleet), int(wcfg["min_voyage_ticks"]))
+			if vt_ax.get("ok", false):
+				var t_ax: int = int(vt_ax["value"])
+				var lt_ax: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+				var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+				var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+				var ledger: Ledger = world_ctx["ledger"]
+				var pb_res: Dictionary = TraderRoutePlanner.plan_trade_route({
+					"origin_intel": raw_intel[port_id],
+					"dest_intel": sell_intel[x_id],
+					"travel_ticks": t_ax,
+					"remaining_cargo_space": fleet.remaining_cargo_space_big(per_good_sp, def_good_sp),
+					"available_cash_raw": ledger.balance_of(fleet.owner_account_idx),
+					"unlimited_cash": ledger.trader_allow_negative_buy,
+					"per_good_spaces": per_good_sp,
+					"default_good_cargo_space": def_good_sp,
+					"leftover_goods": null,
+					"config": _config,
+					"port_min_stay_ticks": _score_stay_ticks(world_ctx),
+					"ticks_per_day": int(wcfg["ticks_per_day"]),
+					"dest_lighterage_extra_ticks": int(lt_ax[0]),
+					"dest_lighterage_fee_raw": int(lt_ax[1]),
+				})
+				if pb_res.get("ok", false):
+					var pb_plan: Dictionary = pb_res["plan"]
+					if bool(pb_plan["qualifies"]) and _execute_outbound_plan(
+						world_ctx, fleet, port_id, current_tick, pb_plan, all_events, true):
+						return true
+
+	_depart_fleet_tracked(
+		world_ctx, fleet, x_id, current_tick, DISPATCH_REPOSITION, false, 0, false, repo_prev_restock)
+	return true
+
+
+func _try_dispatch_home_port(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		home_id: String,
+		current_tick: int,
+		raw_intel: Dictionary,
+		sell_intel: Dictionary,
+		future_buy_intel: Dictionary,
+		all_events: Array) -> bool:
+	var fid: String = fleet.fleet_id
+	if not raw_intel.has(home_id) or not sell_intel.has(home_id):
+		return false
+	var wcfg: Dictionary = world_ctx["config"]
+	var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+	var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+	var leftovers: Dictionary = _leftover_snapshot(fleet)
+	var max_leftover_age: int = _max_leftover_age_ticks(leftovers, current_tick)
+	var is_hold_empty: bool = leftovers.is_empty()
+	var rem_space_bf: Array = fleet.remaining_cargo_space_big(per_good_sp, def_good_sp)
+	var cap_bf: Array = BigFrac.from_int_frac(fleet.total_cargo_capacity)
+	var ledger: Ledger = world_ctx["ledger"]
+	var unlimited_cash: bool = ledger.trader_allow_negative_buy
+	var available_cash_raw: int = ledger.balance_of(fleet.owner_account_idx)
+	var stay: int = _score_stay_ticks(world_ctx)
+	var tpd: int = int(wcfg["ticks_per_day"])
+	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var proj_ratio: Array = _config["voyage_consumption_projection_ratio"]
+	var has_proj: bool = BigFrac.sign_of(proj_ratio) > 0
+	var qty_scale: int = int(wcfg["qty_scale"])
+	var money_scale: int = int(wcfg["money_scale"])
+
+	var per_good_micro: Dictionary = _get_per_good_spaces_micro(wcfg)
+	var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
+	var rem_space_micro: int = BigFrac.floor_int(
+		BigFrac.mul(rem_space_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+	var cap_space_micro: int = BigFrac.floor_int(
+		BigFrac.mul(cap_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+	var screen_leftovers: Variant = _to_screen_leftovers(leftovers)
+
+	var has_burn: bool = _has_burn_memory_for_owner(fleet.owner_account_ref)
+	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+
+	var scored_b: Array = []
+	for dest_id in _list_city_ids(world_ctx):
+		if dest_id == home_id or not sell_intel.has(dest_id) or not future_buy_intel.has(dest_id):
+			continue
+		Int128Math.clear_error()
+		var r_hb_res: Dictionary = sea_chart.shortest_route(home_id, dest_id)
+		Int128Math.clear_error()
+		if not r_hb_res.get("ok", false):
+			continue
+		var vt_hb: Dictionary = SeaChart.compute_voyage_ticks(r_hb_res["route"]["total"], eff_speed, min_vt)
+		if not vt_hb.get("ok", false):
+			continue
+		var t_hb: int = int(vt_hb["value"])
+		if _leftover_would_expire_en_route(max_leftover_age, t_hb):
+			continue
+
+		var t_bh: int = NO_TICK
+		Int128Math.clear_error()
+		var r_bh_res: Dictionary = sea_chart.shortest_route(dest_id, home_id)
+		Int128Math.clear_error()
+		if r_bh_res.get("ok", false):
+			var vt_bh: Dictionary = SeaChart.compute_voyage_ticks(r_bh_res["route"]["total"], eff_speed, min_vt)
+			if vt_bh.get("ok", false):
+				t_bh = int(vt_bh["value"])
+
+		var lt_hb: Array = _lighterage_penalty_for(world_ctx, fleet, dest_id)
+		var lt_ext_hb: int = int(lt_hb[0])
+		var lt_fee_hb_raw: int = int(lt_hb[1])
+		var lt_ext_bh: int = 0
+		var lt_fee_bh_raw: int = 0
+		if t_bh > 0:
+			var lt_bh: Array = _lighterage_penalty_for(world_ctx, fleet, home_id)
+			lt_ext_bh = int(lt_bh[0])
+			lt_fee_bh_raw = int(lt_bh[1])
+
+		var v_hb_s: int = 0
+		if has_proj:
+			v_hb_s = BigFrac.floor_int(BigFrac.mul(
+				BigFrac.make_ints(t_hb * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+		var scr_out: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+			"origin_intel": raw_intel[home_id],
+			"dest_intel": sell_intel[dest_id],
+			"remaining_space_micro": rem_space_micro,
+			"available_cash_raw": available_cash_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces_micro": per_good_micro,
+			"default_space_micro": def_sp_micro,
+			"leftover_goods": screen_leftovers,
+			"config": _config,
+			"voyage_days_scaled": v_hb_s,
+		})
+		_quick_reject_skips += int(scr_out["quick_rejects"])
+		var est_out_eff_raw: int = int(scr_out["est_net_profit_raw"]) - lt_fee_hb_raw
+		var out_ok: bool = est_out_eff_raw > 0
+
+		var est_ret_leg_eff_raw: int = 0
+		var ret_proj_t: int = 0
+		var scr_ret_buys: Dictionary = {}
+		if t_bh > 0:
+			ret_proj_t = t_hb + stay + lt_ext_hb + t_bh
+			var v_ret_s: int = 0
+			if has_proj:
+				v_ret_s = BigFrac.floor_int(BigFrac.mul(
+					BigFrac.make_ints(ret_proj_t * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+			var cash_at_dest_s: int = maxi(0, available_cash_raw + (est_out_eff_raw if out_ok else -lt_fee_hb_raw))
+			var scr_ret: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+				"origin_intel": future_buy_intel[dest_id],
+				"dest_intel": sell_intel[home_id],
+				"remaining_space_micro": cap_space_micro,
+				"available_cash_raw": cash_at_dest_s,
+				"unlimited_cash": unlimited_cash,
+				"per_good_spaces_micro": per_good_micro,
+				"default_space_micro": def_sp_micro,
+				"leftover_goods": null,
+				"config": _config,
+				"voyage_days_scaled": v_ret_s,
+			})
+			_quick_reject_skips += int(scr_ret["quick_rejects"])
+			est_ret_leg_eff_raw = int(scr_ret["est_net_profit_raw"]) - lt_fee_bh_raw
+			scr_ret_buys = scr_ret["est_buy_qty_raw"]
+
+		var ret_ok: bool = (
+			t_bh > 0
+			and est_ret_leg_eff_raw > 0
+			and (out_ok or (is_hold_empty and (est_ret_leg_eff_raw - lt_fee_hb_raw) > 0))
+		)
+
+		var conf_b: Array = _freshness_confidence_multiplier(sell_intel[dest_id], current_tick, tpd)
+		var conf_ret_b: Array = _freshness_confidence_multiplier(future_buy_intel[dest_id], current_tick, tpd)
+		var burn_out: Array = BigFrac.one()
+		if has_burn and out_ok:
+			var out_scr_goods: Array = _union_dict_keys(scr_out["est_buy_qty_raw"], scr_out["est_leftover_sold_raw"])
+			burn_out = _route_burn_multiplier(fleet, dest_id, out_scr_goods, current_tick)
+		var ret_scr_goods: Array = []
+		if ret_ok:
+			ret_scr_goods = scr_ret_buys.keys()
+			ret_scr_goods.sort()
+		var burn_ret: Array = _route_burn_multiplier(fleet, home_id, ret_scr_goods, current_tick) if (has_burn and ret_ok) else BigFrac.one()
+
+		if ret_ok and t_bh > 0:
+			var ret_v_days: Array = BigFrac.mul(BigFrac.make_ints(ret_proj_t, tpd), proj_ratio) if has_proj else BigFrac.zero()
+			var prio_s: Dictionary = _home_port_priority_multiplier(
+				sell_intel[home_id], ret_scr_goods, ret_v_days, BigFrac.make_ints(ret_proj_t, tpd))
+			var ret_mult: Array = prio_s["multiplier"]
+			var denom: int = t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh
+			var ret_term: Array = BigFrac.mul(
+				BigFrac.mul(BigFrac.mul(BigFrac.make_ints(est_ret_leg_eff_raw, money_scale), conf_ret_b), ret_mult),
+				burn_ret)
+			var num_bf: Array
+			if out_ok:
+				var out_term: Array = BigFrac.mul(
+					BigFrac.mul(BigFrac.make_ints(est_out_eff_raw, money_scale), conf_b), burn_out)
+				num_bf = BigFrac.add(out_term, ret_term)
+			else:
+				num_bf = BigFrac.sub(ret_term, BigFrac.make_ints(lt_fee_hb_raw, money_scale))
+			var rank_bf: Array = BigFrac.div(num_bf, BigFrac.from_int(denom))
+			if BigFrac.sign_of(rank_bf) > 0:
+				scored_b.append([rank_bf, t_hb, dest_id, t_hb, t_bh])
+		elif out_ok:
+			var rank_bf2: Array = BigFrac.div(
+				BigFrac.mul(BigFrac.mul(BigFrac.make_ints(est_out_eff_raw, money_scale), conf_b), burn_out),
+				BigFrac.from_int(t_hb + stay + lt_ext_hb))
+			scored_b.append([rank_bf2, t_hb, dest_id, t_hb, t_bh])
+
+	if scored_b.is_empty():
+		return false
+
+	scored_b.sort_custom(_screen_round_trip_less)
+	var take_b: int = mini(ROUND_TRIP_SHORTLIST_SIZE, scored_b.size())
+
+	var candidates: Array = []
+	var orig_idx: int = 0
+	for sidx in range(take_b):
+		var srow: Array = scored_b[sidx]
+		var dest_id: String = String(srow[2])
+		var t_hb: int = int(srow[3])
+		var t_bh: int = int(srow[4])
+		var lt_hb: Array = _lighterage_penalty_for(world_ctx, fleet, dest_id)
+		var lt_ext_hb: int = int(lt_hb[0])
+		var lt_fee_hb_raw: int = int(lt_hb[1])
+		var lt_ext_bh: int = 0
+		var lt_fee_bh_raw: int = 0
+		if t_bh > 0:
+			var lt_bh: Array = _lighterage_penalty_for(world_ctx, fleet, home_id)
+			lt_ext_bh = int(lt_bh[0])
+			lt_fee_bh_raw = int(lt_bh[1])
+
+		var out_res: Dictionary = TraderRoutePlanner.plan_trade_route({
+			"origin_intel": raw_intel[home_id],
+			"dest_intel": sell_intel[dest_id],
+			"travel_ticks": t_hb,
+			"remaining_cargo_space": rem_space_bf,
+			"available_cash_raw": available_cash_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces": per_good_sp,
+			"default_good_cargo_space": def_good_sp,
+			"leftover_goods": null if leftovers.is_empty() else leftovers,
+			"config": _config,
+			"port_min_stay_ticks": stay,
+			"ticks_per_day": tpd,
+			"dest_lighterage_extra_ticks": lt_ext_hb,
+			"dest_lighterage_fee_raw": lt_fee_hb_raw,
+		})
+		if not out_res.get("ok", false):
+			continue
+		var out_plan: Dictionary = out_res["plan"]
+		var out_qual: bool = bool(out_plan["qualifies"])
+
+		var ret_plan: Variant = null
+		var sell_h_after: TraderIntel.CityMarketIntel = sell_intel[home_id]
+		var ret_proj_t_exact: int = 0
+		if t_bh > 0 and (out_qual or is_hold_empty):
+			ret_proj_t_exact = t_hb + stay + lt_ext_hb + t_bh
+			var b_after: TraderIntel.CityMarketIntel
+			var cash_at_b_raw: int
+			var ret_rem_space: Array
+			if out_qual:
+				var h_deltas: Dictionary = {}
+				for pair in (out_plan["buy_quantities"] as Array):
+					h_deltas[String(pair[0])] = -int(pair[1])
+				sell_h_after = TraderRoutePlanner.clone_intel_with_stock_deltas(sell_intel[home_id], h_deltas)
+				var b_deltas: Dictionary = {}
+				for pair in (out_plan["buy_quantities"] as Array):
+					var gid_b: String = String(pair[0])
+					b_deltas[gid_b] = int(b_deltas.get(gid_b, 0)) + int(pair[1])
+				for pair in (out_plan["dest_leftover_sold"] as Array):
+					var gid_l: String = String(pair[0])
+					b_deltas[gid_l] = int(b_deltas.get(gid_l, 0)) + int(pair[1])
+				b_after = TraderRoutePlanner.clone_intel_with_stock_deltas(future_buy_intel[dest_id], b_deltas)
+				cash_at_b_raw = maxi(
+					0,
+					available_cash_raw
+					+ int(out_plan["expected_new_profit_raw"])
+					+ int(out_plan["expected_leftover_sell_net_raw"])
+					- lt_fee_hb_raw)
+				var unsold_sp: Array = _leftover_unsold_space_bf(
+					leftovers, out_plan["dest_leftover_sold"], qty_scale, per_good_sp, def_good_sp)
+				ret_rem_space = BigFrac.max_val(BigFrac.zero(), BigFrac.sub(cap_bf, unsold_sp))
+			else:
+				b_after = future_buy_intel[dest_id]
+				cash_at_b_raw = maxi(0, available_cash_raw - lt_fee_hb_raw)
+				ret_rem_space = cap_bf
+
+			var ret_res: Dictionary = TraderRoutePlanner.plan_trade_route({
+				"origin_intel": b_after,
+				"dest_intel": sell_h_after,
+				"travel_ticks": t_bh,
+				"remaining_cargo_space": ret_rem_space,
+				"available_cash_raw": cash_at_b_raw,
+				"unlimited_cash": unlimited_cash,
+				"per_good_spaces": per_good_sp,
+				"default_good_cargo_space": def_good_sp,
+				"leftover_goods": null,
+				"config": _config,
+				"port_min_stay_ticks": stay,
+				"ticks_per_day": tpd,
+				"projection_ticks": ret_proj_t_exact,
+				"dest_lighterage_extra_ticks": lt_ext_bh,
+				"dest_lighterage_fee_raw": lt_fee_bh_raw,
+			})
+			if ret_res.get("ok", false):
+				ret_plan = ret_res["plan"]
+
+		var conf_b_ex: Array = _freshness_confidence_multiplier(sell_intel[dest_id], current_tick, tpd)
+		var conf_ret_b_ex: Array = _freshness_confidence_multiplier(future_buy_intel[dest_id], current_tick, tpd)
+		var burn_out_ex: Array = BigFrac.one()
+		if has_burn and out_qual:
+			burn_out_ex = _route_burn_multiplier(
+				fleet,
+				dest_id,
+				_union_pair_keys(out_plan["buy_quantities"], out_plan["dest_leftover_sold"]),
+				current_tick)
+		var ret_qual: bool = ret_plan != null and bool((ret_plan as Dictionary)["qualifies"])
+		var burn_ret_ex: Array = BigFrac.one()
+		if has_burn and ret_qual:
+			burn_ret_ex = _route_burn_multiplier(
+				fleet, home_id, _pairs_first_keys((ret_plan as Dictionary)["buy_quantities"]), current_tick)
+
+		var rank_score: Array
+		var total_net_raw: int
+		var rt_ticks: int
+		var is_empty_fetch: bool = false
+		var is_prev_restock: bool = false
+
+		if out_qual and ret_qual and t_bh > 0:
+			var rplan_d: Dictionary = ret_plan
+			var ret_goods: Array = _pairs_first_keys(rplan_d["buy_quantities"])
+			var ret_v_days_ex: Array = BigFrac.mul(BigFrac.make_ints(ret_proj_t_exact, tpd), proj_ratio) if has_proj else BigFrac.zero()
+			var prio_ex: Dictionary = _home_port_priority_multiplier(
+				sell_h_after, ret_goods, ret_v_days_ex, BigFrac.make_ints(ret_proj_t_exact, tpd))
+			var mult_ex: Array = prio_ex["multiplier"]
+			is_prev_restock = bool(prio_ex["was_preventive"])
+			var out_eff_raw: int = int(out_plan["expected_net_profit_raw"]) - lt_fee_hb_raw
+			var ret_eff_raw: int = int(rplan_d["expected_net_profit_raw"]) - lt_fee_bh_raw
+			rt_ticks = t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh
+			var num_ex: Array = BigFrac.add(
+				BigFrac.mul(BigFrac.mul(BigFrac.make_ints(out_eff_raw, money_scale), conf_b_ex), burn_out_ex),
+				BigFrac.mul(BigFrac.mul(BigFrac.mul(BigFrac.make_ints(ret_eff_raw, money_scale), conf_ret_b_ex), mult_ex), burn_ret_ex))
+			rank_score = BigFrac.div(num_ex, BigFrac.from_int(rt_ticks))
+			total_net_raw = out_eff_raw + ret_eff_raw
+		elif out_qual:
+			rank_score = BigFrac.mul(BigFrac.mul(out_plan["score_per_tick"], conf_b_ex), burn_out_ex)
+			total_net_raw = int(out_plan["expected_net_profit_raw"]) - lt_fee_hb_raw
+			rt_ticks = t_hb + stay + lt_ext_hb
+			ret_plan = null
+		elif not out_qual and is_hold_empty and ret_qual and t_bh > 0:
+			var rplan_e: Dictionary = ret_plan
+			var ret_eff_raw_e: int = int(rplan_e["expected_net_profit_raw"]) - lt_fee_bh_raw
+			total_net_raw = ret_eff_raw_e - lt_fee_hb_raw
+			if total_net_raw <= 0:
+				continue
+			var ret_goods_e: Array = _pairs_first_keys(rplan_e["buy_quantities"])
+			var ret_v_days_e: Array = BigFrac.mul(BigFrac.make_ints(ret_proj_t_exact, tpd), proj_ratio) if has_proj else BigFrac.zero()
+			var prio_e: Dictionary = _home_port_priority_multiplier(
+				sell_h_after, ret_goods_e, ret_v_days_e, BigFrac.make_ints(ret_proj_t_exact, tpd))
+			var mult_e: Array = prio_e["multiplier"]
+			is_prev_restock = bool(prio_e["was_preventive"])
+			rt_ticks = t_hb + stay + lt_ext_hb + t_bh + stay + lt_ext_bh
+			var num_e: Array = BigFrac.sub(
+				BigFrac.mul(BigFrac.mul(BigFrac.mul(BigFrac.make_ints(ret_eff_raw_e, money_scale), conf_ret_b_ex), mult_e), burn_ret_ex),
+				BigFrac.make_ints(lt_fee_hb_raw, money_scale))
+			rank_score = BigFrac.div(num_e, BigFrac.from_int(rt_ticks))
+			if BigFrac.sign_of(rank_score) <= 0:
+				continue
+			is_empty_fetch = true
+		else:
+			continue
+
+		candidates.append([rank_score, total_net_raw, -rt_ticks, orig_idx, dest_id, out_plan, ret_plan, is_empty_fetch, is_prev_restock])
+		orig_idx += 1
+
+	if candidates.is_empty():
+		return false
+
+	candidates.sort_custom(_exact_home_rt_less)
+	var cand_scores: Array = []
+	for cand in candidates:
+		cand_scores.append(cand[0])
+	var disp_rt: Dictionary = _select_dispersed_candidate_index(
+		fid, home_id, current_tick, DISPERSION_SALT_HOME_RT, cand_scores)
+	var c_idx: int = int(disp_rt["chosen_idx"])
+	var was_disp: bool = bool(disp_rt["was_dispersed"])
+	var chosen: Array = candidates[c_idx]
+	var chosen_dest: String = String(chosen[4])
+	var chosen_out: Dictionary = chosen[5]
+	var chosen_ret: Variant = chosen[6]
+	var chosen_empty_fetch: bool = bool(chosen[7])
+	var chosen_prev_restock: bool = bool(chosen[8])
+
+	if chosen_ret != null and not ((chosen_ret as Dictionary)["buy_quantities"] as Array).is_empty():
+		_planned_returns[fid] = [home_id, chosen_dest, _pairs_to_dict((chosen_ret as Dictionary)["buy_quantities"])]
+	if chosen_empty_fetch:
+		_depart_fleet_tracked(
+			world_ctx, fleet, chosen_dest, current_tick, DISPATCH_REPOSITION, false, 0, was_disp, chosen_prev_restock)
+		return true
+
+	var dispatched: bool = _execute_outbound_plan(
+		world_ctx, fleet, home_id, current_tick, chosen_out, all_events, false, was_disp, chosen_prev_restock)
+	if not dispatched:
+		_planned_returns.erase(fid)
+	return dispatched
+
+
+func _try_dispatch_forced_2hop_return(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		home_id: String,
+		current_tick: int,
+		raw_intel: Dictionary,
+		sell_intel: Dictionary,
+		future_buy_intel: Dictionary,
+		all_events: Array) -> bool:
+	var fid: String = fleet.fleet_id
+	if not raw_intel.has(port_id) or not sell_intel.has(home_id):
+		return false
+	var wcfg: Dictionary = world_ctx["config"]
+	var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+	var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+	var leftovers: Dictionary = _leftover_snapshot(fleet)
+	var max_leftover_age: int = _max_leftover_age_ticks(leftovers, current_tick)
+	var is_hold_empty: bool = leftovers.is_empty()
+	var rem_space_bf: Array = fleet.remaining_cargo_space_big(per_good_sp, def_good_sp)
+	var cap_bf: Array = BigFrac.from_int_frac(fleet.total_cargo_capacity)
+	var ledger: Ledger = world_ctx["ledger"]
+	var unlimited_cash: bool = ledger.trader_allow_negative_buy
+	var available_cash_raw: int = ledger.balance_of(fleet.owner_account_idx)
+	var stay: int = _score_stay_ticks(world_ctx)
+	var tpd: int = int(wcfg["ticks_per_day"])
+	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var proj_ratio: Array = _config["voyage_consumption_projection_ratio"]
+	var has_proj: bool = BigFrac.sign_of(proj_ratio) > 0
+	var qty_scale: int = int(wcfg["qty_scale"])
+	var money_scale: int = int(wcfg["money_scale"])
+
+	var per_good_micro: Dictionary = _get_per_good_spaces_micro(wcfg)
+	var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
+	var rem_space_micro: int = BigFrac.floor_int(
+		BigFrac.mul(rem_space_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+	var cap_space_micro: int = BigFrac.floor_int(
+		BigFrac.mul(cap_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+	var screen_leftovers: Variant = _to_screen_leftovers(leftovers)
+
+	var conf_h: Array = _freshness_confidence_multiplier(sell_intel[home_id], current_tick, tpd)
+	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+
+	var scored_x: Array = []
+	for x_id in _list_city_ids(world_ctx):
+		if x_id == port_id or x_id == home_id or not sell_intel.has(x_id) or not future_buy_intel.has(x_id):
+			continue
+		Int128Math.clear_error()
+		var r_ax_res: Dictionary = sea_chart.shortest_route(port_id, x_id)
+		var r_xh_res: Dictionary = sea_chart.shortest_route(x_id, home_id)
+		Int128Math.clear_error()
+		if not r_ax_res.get("ok", false) or not r_xh_res.get("ok", false):
+			continue
+		var vt_ax: Dictionary = SeaChart.compute_voyage_ticks(r_ax_res["route"]["total"], eff_speed, min_vt)
+		var vt_xh: Dictionary = SeaChart.compute_voyage_ticks(r_xh_res["route"]["total"], eff_speed, min_vt)
+		if not vt_ax.get("ok", false) or not vt_xh.get("ok", false):
+			continue
+		var t_ax: int = int(vt_ax["value"])
+		if _leftover_would_expire_en_route(max_leftover_age, t_ax):
+			continue
+		var t_xh: int = int(vt_xh["value"])
+		var lt_ax: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+		var lt_ext_ax: int = int(lt_ax[0])
+		var lt_fee_ax_raw: int = int(lt_ax[1])
+		var lt_xh: Array = _lighterage_penalty_for(world_ctx, fleet, home_id)
+		var lt_ext_xh: int = int(lt_xh[0])
+		var lt_fee_xh_raw: int = int(lt_xh[1])
+
+		var v_ax_s: int = 0
+		if has_proj:
+			v_ax_s = BigFrac.floor_int(BigFrac.mul(
+				BigFrac.make_ints(t_ax * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+		var scr_ax: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+			"origin_intel": raw_intel[port_id],
+			"dest_intel": sell_intel[x_id],
+			"remaining_space_micro": rem_space_micro,
+			"available_cash_raw": available_cash_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces_micro": per_good_micro,
+			"default_space_micro": def_sp_micro,
+			"leftover_goods": screen_leftovers,
+			"config": _config,
+			"voyage_days_scaled": v_ax_s,
+		})
+		_quick_reject_skips += int(scr_ax["quick_rejects"])
+		var est_ax_eff_raw: int = int(scr_ax["est_net_profit_raw"]) - lt_fee_ax_raw
+		var ax_ok: bool = est_ax_eff_raw > 0
+		if not ax_ok and not is_hold_empty:
+			continue
+
+		var proj_t_xh: int = t_ax + stay + lt_ext_ax + t_xh
+		var v_xh_s: int = 0
+		if has_proj:
+			v_xh_s = BigFrac.floor_int(BigFrac.mul(
+				BigFrac.make_ints(proj_t_xh * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+		var cash_at_x_s: int = maxi(0, available_cash_raw + (est_ax_eff_raw if ax_ok else -lt_fee_ax_raw))
+		var scr_xh: Dictionary = TraderRoutePlanner.fast_screen_route_int({
+			"origin_intel": future_buy_intel[x_id],
+			"dest_intel": sell_intel[home_id],
+			"remaining_space_micro": cap_space_micro,
+			"available_cash_raw": cash_at_x_s,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces_micro": per_good_micro,
+			"default_space_micro": def_sp_micro,
+			"leftover_goods": null,
+			"config": _config,
+			"voyage_days_scaled": v_xh_s,
+		})
+		_quick_reject_skips += int(scr_xh["quick_rejects"])
+		var est_xh_eff_raw: int = int(scr_xh["est_net_profit_raw"]) - lt_fee_xh_raw
+		if est_xh_eff_raw > 0:
+			var tot_t: int = t_ax + stay + lt_ext_ax + t_xh + stay + lt_ext_xh
+			var conf_ax: Array = _freshness_confidence_multiplier(sell_intel[x_id], current_tick, tpd)
+			var conf_fx: Array = _freshness_confidence_multiplier(future_buy_intel[x_id], current_tick, tpd)
+			var conf_xh: Array = conf_h if BigFrac.cmp(conf_h, conf_fx) <= 0 else conf_fx
+			var ax_part: Array = (
+				BigFrac.mul(BigFrac.make_ints(est_ax_eff_raw, money_scale), conf_ax)
+				if ax_ok
+				else BigFrac.make_ints(-lt_fee_ax_raw, money_scale)
+			)
+			var xh_part: Array = BigFrac.mul(BigFrac.make_ints(est_xh_eff_raw, money_scale), conf_xh)
+			var net_bf: Array = BigFrac.add(ax_part, xh_part)
+			if BigFrac.sign_of(net_bf) > 0:
+				scored_x.append([BigFrac.div(net_bf, BigFrac.from_int(tot_t)), tot_t, x_id, t_ax, t_xh])
+
+	if scored_x.is_empty():
+		return false
+
+	scored_x.sort_custom(_screen_round_trip_less)
+	var take_x: int = mini(ROUND_TRIP_SHORTLIST_SIZE, scored_x.size())
+
+	var best_key: Variant = null
+	var chosen_x: String = ""
+	var chosen_ax: Variant = null
+	var chosen_xh: Dictionary = {}
+
+	for sidx in range(take_x):
+		var srow: Array = scored_x[sidx]
+		var x_id: String = String(srow[2])
+		var t_ax: int = int(srow[3])
+		var t_xh: int = int(srow[4])
+		var lt_ax: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+		var lt_ext_ax: int = int(lt_ax[0])
+		var lt_fee_ax_raw: int = int(lt_ax[1])
+		var lt_xh: Array = _lighterage_penalty_for(world_ctx, fleet, home_id)
+		var lt_ext_xh: int = int(lt_xh[0])
+		var lt_fee_xh_raw: int = int(lt_xh[1])
+
+		var pr_ax: Dictionary = TraderRoutePlanner.plan_trade_route({
+			"origin_intel": raw_intel[port_id],
+			"dest_intel": sell_intel[x_id],
+			"travel_ticks": t_ax,
+			"remaining_cargo_space": rem_space_bf,
+			"available_cash_raw": available_cash_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces": per_good_sp,
+			"default_good_cargo_space": def_good_sp,
+			"leftover_goods": null if leftovers.is_empty() else leftovers,
+			"config": _config,
+			"port_min_stay_ticks": stay,
+			"ticks_per_day": tpd,
+			"dest_lighterage_extra_ticks": lt_ext_ax,
+			"dest_lighterage_fee_raw": lt_fee_ax_raw,
+		})
+		if not pr_ax.get("ok", false):
+			continue
+		var plan_ax: Dictionary = pr_ax["plan"]
+		var ax_qual: bool = bool(plan_ax["qualifies"])
+		if not ax_qual and not is_hold_empty:
+			continue
+
+		var x_after: TraderIntel.CityMarketIntel
+		var cash_at_x_raw: int
+		var xh_space: Array
+		if ax_qual:
+			var x_deltas: Dictionary = {}
+			for pair in (plan_ax["buy_quantities"] as Array):
+				var gid_x: String = String(pair[0])
+				x_deltas[gid_x] = int(x_deltas.get(gid_x, 0)) + int(pair[1])
+			for pair in (plan_ax["dest_leftover_sold"] as Array):
+				var gid_xl: String = String(pair[0])
+				x_deltas[gid_xl] = int(x_deltas.get(gid_xl, 0)) + int(pair[1])
+			x_after = TraderRoutePlanner.clone_intel_with_stock_deltas(future_buy_intel[x_id], x_deltas)
+			cash_at_x_raw = maxi(
+				0,
+				available_cash_raw
+				+ int(plan_ax["expected_new_profit_raw"])
+				+ int(plan_ax["expected_leftover_sell_net_raw"])
+				- lt_fee_ax_raw)
+			var unsold_sp: Array = _leftover_unsold_space_bf(
+				leftovers, plan_ax["dest_leftover_sold"], qty_scale, per_good_sp, def_good_sp)
+			xh_space = BigFrac.max_val(BigFrac.zero(), BigFrac.sub(cap_bf, unsold_sp))
+		else:
+			x_after = future_buy_intel[x_id]
+			cash_at_x_raw = maxi(0, available_cash_raw - lt_fee_ax_raw)
+			xh_space = cap_bf
+
+		var pr_xh: Dictionary = TraderRoutePlanner.plan_trade_route({
+			"origin_intel": x_after,
+			"dest_intel": sell_intel[home_id],
+			"travel_ticks": t_xh,
+			"remaining_cargo_space": xh_space,
+			"available_cash_raw": cash_at_x_raw,
+			"unlimited_cash": unlimited_cash,
+			"per_good_spaces": per_good_sp,
+			"default_good_cargo_space": def_good_sp,
+			"leftover_goods": null,
+			"config": _config,
+			"port_min_stay_ticks": stay,
+			"ticks_per_day": tpd,
+			"projection_ticks": t_ax + stay + lt_ext_ax + t_xh,
+			"dest_lighterage_extra_ticks": lt_ext_xh,
+			"dest_lighterage_fee_raw": lt_fee_xh_raw,
+		})
+		if not pr_xh.get("ok", false):
+			continue
+		var plan_xh: Dictionary = pr_xh["plan"]
+		if not bool(plan_xh["qualifies"]):
+			continue
+
+		var tot_ticks: int = t_ax + stay + lt_ext_ax + t_xh + stay + lt_ext_xh
+		var conf_ax_ex: Array = _freshness_confidence_multiplier(sell_intel[x_id], current_tick, tpd)
+		var conf_fx_ex: Array = _freshness_confidence_multiplier(future_buy_intel[x_id], current_tick, tpd)
+		var conf_xh_ex: Array = conf_h if BigFrac.cmp(conf_h, conf_fx_ex) <= 0 else conf_fx_ex
+		var ax_eff_raw: int = (int(plan_ax["expected_net_profit_raw"]) - lt_fee_ax_raw) if ax_qual else -lt_fee_ax_raw
+		var xh_eff_raw: int = int(plan_xh["expected_net_profit_raw"]) - lt_fee_xh_raw
+		var net_raw: int = ax_eff_raw + xh_eff_raw
+		if net_raw <= 0:
+			continue
+		var net_frac: Array = BigFrac.add(
+			BigFrac.mul(BigFrac.make_ints(ax_eff_raw, money_scale), conf_ax_ex if ax_qual else BigFrac.one()),
+			BigFrac.mul(BigFrac.make_ints(xh_eff_raw, money_scale), conf_xh_ex))
+		if BigFrac.sign_of(net_frac) <= 0:
+			continue
+		var cand_key: Array = [BigFrac.div(net_frac, BigFrac.from_int(tot_ticks)), net_raw, -tot_ticks]
+		if best_key == null or _cand_key3_gt(cand_key, best_key as Array):
+			best_key = cand_key
+			chosen_x = x_id
+			chosen_ax = plan_ax if ax_qual else null
+			chosen_xh = plan_xh
+
+	if best_key == null:
+		return false
+
+	if not (chosen_xh["buy_quantities"] as Array).is_empty():
+		_planned_returns[fid] = [home_id, chosen_x, _pairs_to_dict(chosen_xh["buy_quantities"])]
+	if chosen_ax != null:
+		var dispatched: bool = _execute_outbound_plan(
+			world_ctx, fleet, port_id, current_tick, chosen_ax as Dictionary, all_events)
+		if not dispatched:
+			_planned_returns.erase(fid)
+		return dispatched
+
+	_depart_fleet_tracked(world_ctx, fleet, chosen_x, current_tick, DISPATCH_REPOSITION)
+	return true
+
+
+func _try_dispatch_upgraded(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		raw_intel: Dictionary,
+		allow_reposition: bool,
+		all_events: Array) -> bool:
+	var fid: String = fleet.fleet_id
+	_planned_returns.erase(fid)
+	_planned_reposition_buys.erase(fid)
+	var reg: Fleet.FleetRegistry = world_ctx["fleet_registry"]
+	var proj_res: Dictionary = TraderRoutePlanner.build_projected_intel_maps(
+		reg.list_fleets(),
+		raw_intel,
+		fid,
+		_config,
+		_planned_returns,
+		_planned_reposition_buys,
+		fleet.owner_account_ref)
+	var sell_intel: Dictionary = proj_res["sell_intel"]
+	var future_buy_intel: Dictionary = proj_res["future_buy_intel"]
+
+	var home_id_v: Variant = fleet.home_port_id
+	var is_hold_empty: bool = not fleet.cargo_hold.has_active_cargo()
+
+	# 1. 母港歸屬商隊停在母港：先往返綜合評估，否則空船 7B 調度
+	if home_id_v != null and port_id == String(home_id_v):
+		var home_id: String = String(home_id_v)
+		if _try_dispatch_home_port(
+			world_ctx, fleet, home_id, current_tick, raw_intel, sell_intel, future_buy_intel, all_events):
+			return true
+		if allow_reposition and is_hold_empty:
+			var repo_h: Variant = _find_best_reposition_candidate(
+				world_ctx, fleet, port_id, current_tick, future_buy_intel, sell_intel, null, true)
+			if repo_h != null:
+				return _execute_reposition_plan(
+					world_ctx, fleet, port_id, current_tick, raw_intel, sell_intel, repo_h as Dictionary, all_events)
+		return false
+
+	# 2. 母港歸屬商隊停在外港且達最大離家站數：優先直接返家或兩段賺錢返家
+	var wcfg: Dictionary = world_ctx["config"]
+	if home_id_v != null and port_id != String(home_id_v):
+		var home_id2: String = String(home_id_v)
+		var away_hops: int = int(_away_hops.get(fid, 0))
+		var max_away: int = int(_config["home_port_max_away_hops"])
+		if max_away > 0 and away_hops >= max_away:
+			var stay: int = _score_stay_ticks(world_ctx)
+			var tpd: int = int(wcfg["ticks_per_day"])
+			var min_vt: int = int(wcfg["min_voyage_ticks"])
+			var sea_chart: SeaChart = world_ctx["sea_chart"]
+			Int128Math.clear_error()
+			var r_home_res: Dictionary = sea_chart.shortest_route(port_id, home_id2)
+			Int128Math.clear_error()
+			if r_home_res.get("ok", false) and raw_intel.has(port_id) and sell_intel.has(home_id2):
+				var vt_ah: Dictionary = SeaChart.compute_voyage_ticks(
+					r_home_res["route"]["total"], _fleet_effective_speed(world_ctx, fleet), min_vt)
+				if vt_ah.get("ok", false):
+					var t_ah: int = int(vt_ah["value"])
+					var home_leftovers: Dictionary = _leftover_snapshot(fleet)
+					var home_max_age: int = _max_leftover_age_ticks(home_leftovers, current_tick)
+					if not _leftover_would_expire_en_route(home_max_age, t_ah):
+						var lt_ah: Array = _lighterage_penalty_for(world_ctx, fleet, home_id2)
+						var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
+						var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+						var ledger: Ledger = world_ctx["ledger"]
+						var h_res: Dictionary = TraderRoutePlanner.plan_trade_route({
+							"origin_intel": raw_intel[port_id],
+							"dest_intel": sell_intel[home_id2],
+							"travel_ticks": t_ah,
+							"remaining_cargo_space": fleet.remaining_cargo_space_big(per_good_sp, def_good_sp),
+							"available_cash_raw": ledger.balance_of(fleet.owner_account_idx),
+							"unlimited_cash": ledger.trader_allow_negative_buy,
+							"per_good_spaces": per_good_sp,
+							"default_good_cargo_space": def_good_sp,
+							"leftover_goods": null if home_leftovers.is_empty() else home_leftovers,
+							"config": _config,
+							"port_min_stay_ticks": stay,
+							"ticks_per_day": tpd,
+							"dest_lighterage_extra_ticks": int(lt_ah[0]),
+							"dest_lighterage_fee_raw": int(lt_ah[1]),
+						})
+						if h_res.get("ok", false):
+							var home_plan: Dictionary = h_res["plan"]
+							if bool(home_plan["qualifies"]):
+								var home_goods: Array = _union_pair_keys(
+									home_plan["buy_quantities"], home_plan["dest_leftover_sold"])
+								var proj_r: Array = _config["voyage_consumption_projection_ratio"]
+								var u_days: Array = BigFrac.mul(BigFrac.make_ints(t_ah, tpd), proj_r) if BigFrac.sign_of(proj_r) > 0 else BigFrac.zero()
+								var prio_f: Dictionary = _home_port_priority_multiplier(
+									sell_intel[home_id2], home_goods, u_days, BigFrac.make_ints(t_ah, tpd))
+								if _execute_outbound_plan(
+									world_ctx, fleet, port_id, current_tick, home_plan, all_events, false, false, bool(prio_f["was_preventive"])):
+									return true
+			if _try_dispatch_forced_2hop_return(
+				world_ctx, fleet, port_id, home_id2, current_tick, raw_intel, sell_intel, future_buy_intel, all_events):
+				return true
+
+	# 3. 外港或自由海商一般比較（含空船安全倍率比價＋順路帶貨＋產地避撞）
+	var local_res: Variant = _find_best_outbound_plan_with_rank(
+		world_ctx, fleet, port_id, current_tick, raw_intel, sell_intel, home_id_v != null)
+	var has_local: bool = local_res != null
+	var best_local_rank: Array = (local_res as Dictionary)["rank_score"] if has_local else BigFrac.zero()
+
+	var should_check_repo: bool = (
+		allow_reposition
+		and is_hold_empty
+		and (bool(_config["compare_empty_reposition_against_local"]) or not has_local)
+	)
+	var repo_res: Variant = null
+	if should_check_repo:
+		repo_res = _find_best_reposition_candidate(
+			world_ctx, fleet, port_id, current_tick, future_buy_intel, sell_intel, null, home_id_v != null)
+
+	var min_ratio: Array = _config["empty_reposition_vs_local_min_ratio"] if has_local else BigFrac.one()
+	if repo_res != null and (not has_local or BigFrac.cmp((repo_res as Dictionary)["rank_score"], BigFrac.mul(best_local_rank, min_ratio)) > 0):
+		return _execute_reposition_plan(
+			world_ctx, fleet, port_id, current_tick, raw_intel, sell_intel, repo_res as Dictionary, all_events)
+
+	if has_local:
+		var lr: Dictionary = local_res
+		if _execute_outbound_plan(
+			world_ctx, fleet, port_id, current_tick, lr["plan"], all_events, false, bool(lr["was_dispersed"]), bool(lr["was_preventive"])):
+			return true
+
+	return false
+
 
 func _execute_stop_loss(
-		_world_ctx: Dictionary,
-		_fleet: Fleet.FleetInstance,
-		_port_id: String,
-		_current_tick: int,
-		_target_goods: PackedStringArray,
-		_all_intel: Dictionary,
-		_all_events: Array,
-		_sb_delta: Dictionary) -> bool:
-	return false
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		target_goods: PackedStringArray,
+		all_intel: Dictionary,
+		all_events: Array,
+		sb_delta: Dictionary) -> bool:
+	var local_intel: TraderIntel.CityMarketIntel = all_intel[port_id]
+	var stats: Dictionary = _get_fleet_stats(fleet)
+	var force_local_only: bool = _fleet_requires_mandatory_repair(world_ctx, fleet)
+
+	var liquidate_locally: Array = []
+	var off_port_local_nets: Dictionary = {}
+	var city_ids: PackedStringArray = _list_city_ids(world_ctx)
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+
+	for gid in target_goods:
+		var qty_raw: int = fleet.cargo_hold.quantity_of(gid)
+		if qty_raw <= 0:
+			continue
+		if force_local_only or BigFrac.sign_of(local_intel.consumption_of(gid)) > 0 or not local_intel.buy_orders_of(gid).is_empty():
+			liquidate_locally.append(gid)
+			continue
+
+		var local_net_res: Dictionary = local_intel.quote_sell_net(gid, qty_raw)
+		var local_net_raw: int = int(local_net_res["net_proceeds_raw"])
+		var found_better: bool = false
+		for dest_id in city_ids:
+			if dest_id == port_id or not all_intel.has(dest_id):
+				continue
+			var dest_intel: TraderIntel.CityMarketIntel = all_intel[dest_id]
+			if BigFrac.sign_of(dest_intel.consumption_of(gid)) <= 0 and dest_intel.buy_orders_of(gid).is_empty():
+				continue
+			Int128Math.clear_error()
+			var r_sl: Dictionary = sea_chart.shortest_route(port_id, dest_id)
+			Int128Math.clear_error()
+			if not r_sl.get("ok", false):
+				continue
+			var d_net_res: Dictionary = dest_intel.quote_sell_net(gid, qty_raw)
+			if int(d_net_res["net_proceeds_raw"]) > local_net_raw:
+				found_better = true
+				break
+
+		if found_better:
+			off_port_local_nets[gid] = local_net_raw
+		else:
+			liquidate_locally.append(gid)
+
+	for gid_v in liquidate_locally:
+		var gid: String = String(gid_v)
+		var rem_qty: int = fleet.cargo_hold.quantity_of(gid)
+		if rem_qty > 0:
+			var s_res: Dictionary = _sell_fleet_cargo_at_port(
+				world_ctx, fleet, port_id, gid, rem_qty, BigFrac.zero(), BigFrac.zero())
+			all_events.append_array(s_res["accounting_events"])
+			_merge_consumed_delta(sb_delta, s_res["shipbuilding_consumed_delta"])
+			var sold_qty: int = int(s_res["sold_qty_raw"])
+			if sold_qty > 0:
+				_record_stop_loss_local_liquidation(fleet, stats, sold_qty)
+
+	if off_port_local_nets.is_empty():
+		return false
+
+	var wcfg: Dictionary = world_ctx["config"]
+	if current_tick < fleet.earliest_departure_tick(int(wcfg["port_min_stay_ticks"])):
+		return true
+
+	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
+	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var off_keys: Array = off_port_local_nets.keys()
+	off_keys.sort()
+
+	var best_dest: String = ""
+	var best_key: Variant = null
+	for dest_id in city_ids:
+		if dest_id == port_id or not all_intel.has(dest_id):
+			continue
+		var dest_intel: TraderIntel.CityMarketIntel = all_intel[dest_id]
+		Int128Math.clear_error()
+		var r_reloc: Dictionary = sea_chart.shortest_route(port_id, dest_id)
+		Int128Math.clear_error()
+		if not r_reloc.get("ok", false):
+			continue
+		var vt_reloc: Dictionary = SeaChart.compute_voyage_ticks(r_reloc["route"]["total"], eff_speed, min_vt)
+		if not vt_reloc.get("ok", false):
+			continue
+		var t_reloc: int = int(vt_reloc["value"])
+		var has_better_good: bool = false
+		var total_gain_raw: int = 0
+		for gid_v in off_keys:
+			var gid: String = String(gid_v)
+			var local_net_raw: int = int(off_port_local_nets[gid])
+			var q_raw: int = fleet.cargo_hold.quantity_of(gid)
+			var d_net_raw: int = int(dest_intel.quote_sell_net(gid, q_raw)["net_proceeds_raw"])
+			total_gain_raw += d_net_raw - local_net_raw
+			if (
+				(BigFrac.sign_of(dest_intel.consumption_of(gid)) > 0 or not dest_intel.buy_orders_of(gid).is_empty())
+				and d_net_raw > local_net_raw
+			):
+				has_better_good = true
+		if not has_better_good or total_gain_raw <= 0:
+			continue
+		var cand_key: Array = [total_gain_raw, -t_reloc]
+		if best_dest.is_empty() or best_key == null or _stop_loss_key_gt(cand_key, best_key as Array):
+			best_dest = dest_id
+			best_key = cand_key
+
+	if best_dest.is_empty():
+		for gid_v in off_keys:
+			var gid: String = String(gid_v)
+			var rem_qty2: int = fleet.cargo_hold.quantity_of(gid)
+			if rem_qty2 > 0:
+				var s_res2: Dictionary = _sell_fleet_cargo_at_port(
+					world_ctx, fleet, port_id, gid, rem_qty2, BigFrac.zero(), BigFrac.zero())
+				all_events.append_array(s_res2["accounting_events"])
+				_merge_consumed_delta(sb_delta, s_res2["shipbuilding_consumed_delta"])
+				var sold_qty2: int = int(s_res2["sold_qty_raw"])
+				if sold_qty2 > 0:
+					_record_stop_loss_local_liquidation(fleet, stats, sold_qty2)
+		return false
+
+	var reloc_qty_raw: int = 0
+	var forced_set: Dictionary = {}
+	for gid_v in off_keys:
+		var gid: String = String(gid_v)
+		reloc_qty_raw += fleet.cargo_hold.quantity_of(gid)
+		forced_set[gid] = true
+	_stop_loss_relocation_qty_raw += reloc_qty_raw
+	stats["stop_loss_relocation_qty_raw"] = int(stats["stop_loss_relocation_qty_raw"]) + reloc_qty_raw
+
+	var fid: String = fleet.fleet_id
+	_planned_returns.erase(fid)
+	_planned_reposition_buys.erase(fid)
+	_forced_liquidation_goods[fid] = forced_set
+	_depart_fleet_tracked(
+		world_ctx, fleet, best_dest, current_tick, DISPATCH_STOP_LOSS_RELOCATION)
+	return true
 
 
 func _dispatch_roamer_or_classic(
 		world_ctx: Dictionary,
 		fleet: Fleet.FleetInstance,
-		_port_id: String,
+		port_id: String,
 		current_tick: int,
-		_all_intel: Dictionary,
-		_all_events: Array) -> Dictionary:
-	_idle_next_check_tick[fleet.fleet_id] = current_tick + int(_config["idle_recheck_ticks"])
-	return {"action": "roamer_pending_batch3", "world_ticks": world_ctx.get("current_tick", current_tick)}
+		all_intel: Dictionary,
+		all_events: Array,
+		sb_delta: Dictionary) -> Dictionary:
+	var adv_en: bool = _advisor_enabled()
+	var stats: Dictionary = _get_fleet_stats(fleet)
+	var roamer_base: int = int(stats["trade_dispatches"]) if adv_en else -1
+	var action: String = _dispatch_roamer_or_classic_inner(
+		world_ctx, fleet, port_id, current_tick, all_intel, all_events, sb_delta)
+	if adv_en and roamer_base >= 0:
+		var roamer_delta: int = int(stats["trade_dispatches"]) - roamer_base
+		if roamer_delta > 0:
+			_roamer_trade_dispatches += roamer_delta
+			stats["roamer_trade_dispatches"] = int(stats["roamer_trade_dispatches"]) + roamer_delta
+	return {"action": action}
+
+
+func _dispatch_roamer_or_classic_inner(
+		world_ctx: Dictionary,
+		fleet: Fleet.FleetInstance,
+		port_id: String,
+		current_tick: int,
+		all_intel: Dictionary,
+		all_events: Array,
+		sb_delta: Dictionary) -> String:
+	var fid: String = fleet.fleet_id
+	var upgraded: bool = _is_upgraded_mode(fleet)
+
+	if upgraded:
+		if _try_dispatch_upgraded(world_ctx, fleet, port_id, current_tick, all_intel, true, all_events):
+			return "upgraded_dispatched"
+	else:
+		var out_res: Variant = _find_best_outbound_plan_with_rank(
+			world_ctx, fleet, port_id, current_tick, all_intel, all_intel, false)
+		if out_res != null:
+			var or_d: Dictionary = out_res
+			if _execute_outbound_plan(
+				world_ctx, fleet, port_id, current_tick, or_d["plan"], all_events, false, bool(or_d["was_dispersed"]), bool(or_d["was_preventive"])):
+				return "classic_dispatched"
+
+	# === Step 5：7A 強制斬倉條件（2）剩貨佔艙導致找不到任何可行航線（防僵屍船卡死） ===
+	var remaining_goods: PackedStringArray = fleet.cargo_hold.list_active_goods()
+	if not remaining_goods.is_empty():
+		if _execute_stop_loss(world_ctx, fleet, port_id, current_tick, remaining_goods, all_intel, all_events, sb_delta):
+			return "stop_loss_relocated_or_wait"
+		all_intel[port_id] = _fetch_city_intel(world_ctx, port_id, fleet, port_id, current_tick)
+		if upgraded:
+			if _try_dispatch_upgraded(world_ctx, fleet, port_id, current_tick, all_intel, true, all_events):
+				return "upgraded_dispatched_after_sl"
+		else:
+			var after_res: Variant = _find_best_outbound_plan_with_rank(
+				world_ctx, fleet, port_id, current_tick, all_intel, all_intel, false)
+			if after_res != null:
+				var ar_d: Dictionary = after_res
+				if _execute_outbound_plan(
+					world_ctx, fleet, port_id, current_tick, ar_d["plan"], all_events, false, bool(ar_d["was_dispersed"]), bool(ar_d["was_preventive"])):
+					return "classic_dispatched_after_sl"
+
+	# === Step 6：7B 空船調度 (H -> X -> Y) 或進入待機冷卻 ===
+	if not fleet.cargo_hold.has_active_cargo() and not upgraded:
+		var repo_res: Variant = _find_best_reposition_candidate(
+			world_ctx, fleet, port_id, current_tick, all_intel, all_intel, null, false)
+		if repo_res != null:
+			var rr_d: Dictionary = repo_res
+			_depart_fleet_tracked(
+				world_ctx, fleet, String(rr_d["x_id"]), current_tick, DISPATCH_REPOSITION, false, 0, false, bool(rr_d["was_preventive"]))
+			return "classic_reposition"
+
+	_idle_next_check_tick[fid] = current_tick + int(_config["idle_recheck_ticks"])
+	return "idle_wait"
 
 
 # ---------------------------------------------------------------- 停港散商船隊主控（handle_docked_trader_fleet L7578-L8267）
@@ -2912,10 +4596,10 @@ func handle_docked_trader_fleet(
 		(all_intel as Dictionary)[port_id] = _fetch_city_intel(world_ctx, port_id, fleet, port_id, current_tick)
 
 	var roamer_res: Dictionary = _dispatch_roamer_or_classic(
-		world_ctx, fleet, port_id, current_tick, all_intel as Dictionary, all_events)
+		world_ctx, fleet, port_id, current_tick, all_intel as Dictionary, all_events, sb_delta)
 	return {
 		"ok": true,
-		"action": String(roamer_res.get("action", "roamer_pending_batch3")),
+		"action": String(roamer_res.get("action", "idle_wait")),
 		"accounting_events": all_events,
 		"shipbuilding_consumed_delta": sb_delta,
 	}

@@ -70,6 +70,13 @@ python3 scripts/gen_godot_golden.py --check
 - `godot/core/shipping/shipbuilding.gd`（三級船廠錨點、淺港／地域雙開關、`PENDING` 同 tick 手滑無損退單、`active_in_simulation` 動態分流軍械外包至 `MARS_POOL`、步驟 9.5 三重禮讓城建／新產出／底倉、14 天寬限每 7 天 `+0.15` 至 `2.00` 階梯追價先轉貨幣進位再夾制天花板、完工淨利分帳、`READY_FOR_PICKUP` 釋放槽位領船補齊 `min_crew` 與未開工分段退單沖帳）。
 - 黃金檔 `m4a_buy_orders.json`、`m4a_auto_route.json`、`m4a_construction.json`、`m4a_shipbuilding.json` 由 `scripts/godot_golden_m4a.py`（彙整 `godot_golden_m4a_*.py`）產生，比對器為 `tests/m4a_suites.gd`（`m4a_*_suite.gd`）。
 
+## M4B 跨城散商 AI 主決策 Layer 5b（`core/shipping/`）
+
+- `godot/core/shipping/trader_intel.gd`（`TraderIntel`：`TraderAIConfig`、`FleetExpansionConfig`、`TraderAITelemetry`／`FleetTelemetry`、`CityMarketIntel` 五段市場＋急單合併／扣減自售快照、現地情報擷取與對接 M3B 商會顧問之 `to_advisor_port_snapshot`）。
+- `godot/core/shipping/trader_route_planner.gd`（`TraderRoutePlanner`：雙端積分與 252 位元級 `BigFrac` 多貨混裝水位填充 `_waterfill_space_trajectory`、倉容／資金雙約束 `plan_trade_route`、純 `int64` 定點初篩 `fast_screen_route_int`、淺港駁船時間／費用感知、在途淨耗與同業主預留投射，以及純 64-bit 確定性雜湊／`BigFrac` 權重抽籤）。
+- `godot/core/shipping/trader_ai.gd`（`TrampTraderAI`：100% 零 `float` 之跨城散商停港總決策 `handle_docked_trader_fleet`，涵蓋母港／自由散商情報隔離、`BigFrac` 14 天踩坑私帳記憶、L1 班輪 `O(1)` 派發與連虧熔斷、帳本游標增量掃描、4 道造船擴編護欄與 L4C 尋港／同港領船／14 天逾期導航、穩糧三工具獨立開關、母港跳數限制與強制兩跳返航、7A 漸進讓價／強制斬倉與紅線危船就地清倉、7B 兩段空船調度與順路載貨，並回傳無狀態 `accounting_events` 與 `shipbuilding_consumed_delta`）。
+- 黃金檔 `m4b_trader_planner.json`、`m4b_trader_liner_expansion.json`、`m4b_trader_dispatch.json` 由 `scripts/godot_golden_m4b.py`（彙整 `godot_golden_m4b_*.py`）產生，比對器為 `tests/m4b_suites.gd`（`m4b_trader_*_suite.gd`）。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

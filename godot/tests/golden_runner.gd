@@ -18,7 +18,7 @@ const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
-const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion"]
+const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion", "trader_dispatch"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -273,3 +273,5 @@ func _test_m4b(only: String) -> void:
 		_run_suite("m4b_trader_planner.json", M4BSuites.run_trader_planner)
 	if only == "" or only == "trader_liner_expansion":
 		_run_suite("m4b_trader_liner_expansion.json", M4BSuites.run_trader_liner_expansion)
+	if only == "" or only == "trader_dispatch":
+		_run_suite("m4b_trader_dispatch.json", M4BSuites.run_trader_dispatch)
