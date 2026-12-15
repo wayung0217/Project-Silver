@@ -11,14 +11,16 @@ const M3ASuites = preload("res://tests/m3a_suites.gd")
 const M3BSuites = preload("res://tests/m3b_suites.gd")
 const M4ASuites = preload("res://tests/m4a_suites.gd")
 const M4BSuites = preload("res://tests/m4b_suites.gd")
+const M4CSuites = preload("res://tests/m4c_suites.gd")
 
 ## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
-## 只跑指定 M3A／M3B／M4A／M4B 套件；未指定則全跑。
+## 只跑指定 M3A／M3B／M4A／M4B／M4C 套件；未指定則全跑。
 const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
 const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion", "trader_dispatch"]
+const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_advisor"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -42,6 +44,7 @@ func _init() -> void:
 		_test_m3b("")
 		_test_m4a("")
 		_test_m4b("")
+		_test_m4c("")
 	elif M3A_FILTERS.find(only) >= 0:
 		_test_m3a(only)
 	elif M3B_FILTERS.find(only) >= 0:
@@ -50,6 +53,8 @@ func _init() -> void:
 		_test_m4a(only)
 	elif M4B_FILTERS.find(only) >= 0:
 		_test_m4b(only)
+	elif M4C_FILTERS.find(only) >= 0:
+		_test_m4c(only)
 	else:
 		_fail("未知 --only 參數：%s" % only)
 	if _failures.is_empty():
@@ -275,3 +280,12 @@ func _test_m4b(only: String) -> void:
 		_run_suite("m4b_trader_liner_expansion.json", M4BSuites.run_trader_liner_expansion)
 	if only == "" or only == "trader_dispatch":
 		_run_suite("m4b_trader_dispatch.json", M4BSuites.run_trader_dispatch)
+
+
+func _test_m4c(only: String) -> void:
+	if only == "" or only == "accounting":
+		_run_suite("m4c_accounting.json", M4CSuites.run_accounting)
+	if only == "" or only == "broker_intel":
+		_run_suite("m4c_broker_intel.json", M4CSuites.run_broker_intel)
+	if only == "" or only == "merchant_advisor":
+		_run_suite("m4c_merchant_advisor.json", M4CSuites.run_merchant_advisor)
