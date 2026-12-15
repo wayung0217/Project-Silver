@@ -76,6 +76,7 @@ def all_goldens() -> dict[str, str]:
     from scripts.godot_golden_m3a import build_all as build_all_m3a
     from scripts.godot_golden_m3b import build_all as build_all_m3b
     from scripts.godot_golden_m4a import build_all as build_all_m4a
+    from scripts.godot_golden_m4b import build_all as build_all_m4b
 
     out: dict[str, str] = {GOLDEN_PATH.name: render(build_golden())}
     for name, golden in build_all().items():
@@ -87,6 +88,8 @@ def all_goldens() -> dict[str, str]:
     for name, golden in build_all_m3b().items():
         out[name] = render_compact(golden)
     for name, golden in build_all_m4a().items():
+        out[name] = render_compact(golden)
+    for name, golden in build_all_m4b().items():
         out[name] = render_compact(golden)
     return out
 

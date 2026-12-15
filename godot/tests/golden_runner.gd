@@ -10,13 +10,15 @@ const M2Suites = preload("res://tests/m2_suites.gd")
 const M3ASuites = preload("res://tests/m3a_suites.gd")
 const M3BSuites = preload("res://tests/m3b_suites.gd")
 const M4ASuites = preload("res://tests/m4a_suites.gd")
+const M4BSuites = preload("res://tests/m4b_suites.gd")
 
 ## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
-## 只跑指定 M3A／M3B／M4A 套件；未指定則全跑。
+## 只跑指定 M3A／M3B／M4A／M4B 套件；未指定則全跑。
 const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
+const M4B_FILTERS: PackedStringArray = ["trader_planner"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -39,12 +41,15 @@ func _init() -> void:
 		_test_m3a("")
 		_test_m3b("")
 		_test_m4a("")
+		_test_m4b("")
 	elif M3A_FILTERS.find(only) >= 0:
 		_test_m3a(only)
 	elif M3B_FILTERS.find(only) >= 0:
 		_test_m3b(only)
 	elif M4A_FILTERS.find(only) >= 0:
 		_test_m4a(only)
+	elif M4B_FILTERS.find(only) >= 0:
+		_test_m4b(only)
 	else:
 		_fail("未知 --only 參數：%s" % only)
 	if _failures.is_empty():
@@ -261,3 +266,8 @@ func _test_m4a(only: String) -> void:
 		_run_suite("m4a_construction.json", M4ASuites.run_construction)
 	if only == "" or only == "shipbuilding":
 		_run_suite("m4a_shipbuilding.json", M4ASuites.run_shipbuilding)
+
+
+func _test_m4b(only: String) -> void:
+	if only == "" or only == "trader_planner":
+		_run_suite("m4b_trader_planner.json", M4BSuites.run_trader_planner)
