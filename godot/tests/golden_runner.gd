@@ -16,7 +16,7 @@ const M4ASuites = preload("res://tests/m4a_suites.gd")
 const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
-const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route"]
+const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -257,3 +257,7 @@ func _test_m4a(only: String) -> void:
 		_run_suite("m4a_buy_orders.json", M4ASuites.run_buy_orders)
 	if only == "" or only == "auto_route":
 		_run_suite("m4a_auto_route.json", M4ASuites.run_auto_route)
+	if only == "" or only == "construction":
+		_run_suite("m4a_construction.json", M4ASuites.run_construction)
+	if only == "" or only == "shipbuilding":
+		_run_suite("m4a_shipbuilding.json", M4ASuites.run_shipbuilding)

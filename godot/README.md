@@ -62,6 +62,14 @@ python3 scripts/gen_godot_golden.py --check
 - `godot/core/shipping/trader_advisor.gd`：100% 零 `float` 的 L2 無狀態商會戰略顧問，透過 `BigInt.nth_root_floor`（`POWER_ROOT_SCALE = 10^18`）精確計算任意有理數距離指數 $\alpha = p/q$ 並快取、採 `PortIntelSnapshot` 解耦情報介面、零寫死 `ship_type_id` 或貨名，完整移植 8 項開關、14 天踩坑記憶、5／10 天母港自救遲滯、1.20x 換線慣性、三段吃水派班與成對交換。
 - 黃金檔 `m3b_fleet.json`、`m3b_population.json`、`m3b_trader_advisor.json` 由 `scripts/godot_golden_m3b.py`（彙整 `godot_golden_m3b_*.py`）產生，比對器為 `tests/m3b_suites.gd`（`m3b_*_suite.gd`）。
 
+## M4A 急單、自動航線、城建與動態造船 Layer 4–5a（`core/economy/`、`core/shipping/`）
+
+- `godot/core/economy/pricing.gd`（小幅增補 `clamped_days_knots_big` 供限價精確解析反解）、`godot/core/economy/buy_orders.gd`（`PortBuyOrderBook` 港口臨時收購急單簿、動態溢價與天花板夾制、0% 稅防同城套利硬護欄、住宅 `0`＞工坊 `1`＞造船 `2` 集中填滿優先序、`inspect_market_sell_display` 雙價快照與大數餘額截斷）。
+- `godot/core/shipping/auto_route.gd`（玩家自動循環航線、五段折線 `BigFrac` 精確解析反解＋防溢位整數二分、統一賣貨可選回呼與 L4B 自動進塢修船對接）。
+- `godot/core/economy/construction.gd`（住宅三圈土地配額 `100/60/40`、兩階段工地施工、安全底倉、四帳開／關雙態直購與步驟 4 當日鎖價免稅補料，回傳 `pulled_by_wh`＋無狀態 `accounting_events` 與 `construction_consumed`）。
+- `godot/core/shipping/shipbuilding.gd`（三級船廠錨點、淺港／地域雙開關、`PENDING` 同 tick 手滑無損退單、`active_in_simulation` 動態分流軍械外包至 `MARS_POOL`、步驟 9.5 三重禮讓城建／新產出／底倉、14 天寬限每 7 天 `+0.15` 至 `2.00` 階梯追價先轉貨幣進位再夾制天花板、完工淨利分帳、`READY_FOR_PICKUP` 釋放槽位領船補齊 `min_crew` 與未開工分段退單沖帳）。
+- 黃金檔 `m4a_buy_orders.json`、`m4a_auto_route.json`、`m4a_construction.json`、`m4a_shipbuilding.json` 由 `scripts/godot_golden_m4a.py`（彙整 `godot_golden_m4a_*.py`）產生，比對器為 `tests/m4a_suites.gd`（`m4a_*_suite.gd`）。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

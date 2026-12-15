@@ -592,3 +592,24 @@
   - `mypy --strict`（5 支 `scripts/gen_godot_golden.py` 與 `godot_golden_m3b*.py`）、GDScript 4.8 護欄（核心零 `float`／零孤立字串）、凍結目錄 `git diff g3a-accepted`（零改動）與 `scripts/gen_repo_map.py` 同步全數通過。
 - **未驗證／限制**：雲端 Godot CI（推送後觸發，僅查詢 Run ID 不待機）與 Windows 桌機尚未實測。
 - **下一步**：確認雲端 Godot CI 綠燈驗收 M3B 後，推進 M4（`broker_intel`、`trader_ai`、`shipyard` 等後續層）。
+
+---
+
+## 2026-12 Godot 移植專項 M4A（`G4A-Layer4-5a-OrdersBuildShip`）
+
+- **範圍**：於 `2a0941d` 打上 `g3b-accepted` 標籤推送後切出分支，分兩批次完成 Layer 4–5a——批次一（`9105766`）交付 `pricing.gd`（增補 `clamped_days_knots_big`）、`buy_orders.gd`、`auto_route.gd` 及對應黃金套件；批次二交付 `construction.gd`、`shipbuilding.gd`、四份 M4A 黃金測試、文件與倉庫地圖同步（`godot/README.md`、`docs/REPO_MAP.md`）。未動任何凍結目錄及已驗收之 `market.gd`／`settlement.gd` 契約。
+- **設計決定**：
+  - `buy_orders.gd` 玩家餘額反推上限與動態溢價全採 `BigInt`／`BigFrac` 防三項連乘溢位；`auto_route.gd` 五段價格曲線限價買賣量採 `BigFrac` 精確解析反解並保留整數二分備援與可選 `sell_unified` 回呼。
+  - `construction.gd` 與 `shipbuilding.gd` 以輕量情境字典與回呼介面解耦尚未移植之上層 `world`／`simulation`，維持全核心 25 支腳本零循環 `preload` 與無狀態 `accounting_events` 回傳；軍械嚴禁寫死 `weapons`/`cannons`，一律依 `good.active_in_simulation` 動態分流至 `MARS_POOL` 或實體建材。
+  - `shipbuilding.gd` 急單階梯追價嚴格「先將 `base_price × mult` 依 `CITY_RECEIVES` 向上進位為最小貨幣整數後，再與 `price_ceiling` 取較小值」，確保不因進位次序差 1 raw；城建步驟 4 回傳 `pulled_by_wh` 對接既有 `settlement.gd` 回呼。
+- **踩坑與修正**：
+  - Python 黃金產生器 `scripts/godot_golden_m4a_shipbuilding.py` 中 `_MockCity` 原本對直購事件補上 `round = self.current_round_for_events`，但 Case B 切換至第 2 天激活前漏呼 `world.set_round_tick(2, 30)`，造成 `ev_b_act[1].round` 在黃金檔為 `1`（GDScript 與 Python `execute_shipyard_direct_buy` 實際傳入 `round_index = 2`）；且 `m4a_shipbuilding_suite.gd` 原漏合併 `place_order` 預付事件進 `ev_a_act`/`ev_b_act`，兩者比對暴露後皆已補齊。
+  - `m4a_shipbuilding_suite.gd` 測試輔助閉包原誤捕獲外層 `cities` 字典形成循環參考，造成離開時出現 `26 ObjectDB instances` 洩漏警告；改為在閉包外先綁定區域 `gathering_goods` 字典後已完全消除警告。
+- **已執行並通過（本地）**：
+  - `scripts/gen_godot_golden.py --check`：全數 21 份黃金檔檢查通過（含 4 份 M4A：`m4a_buy_orders.json`、`m4a_auto_route.json`、`m4a_construction.json`、`m4a_shipbuilding.json`）。
+  - Godot `4.8-stable` 無頭單項與全回歸（`godot/tests/golden_runner.gd`）：`--only=construction`（`881` 項通過）、`--only=shipbuilding`（`1,930` 項通過）、M0–M4A 全回歸（`308,008` 項檢查全數通過，耗時 `20.60 秒`，零 ObjectDB 洩漏）。
+  - Negative Tamper Test：`m4a_construction.json`（改錯 `four_account_split_mode.balances_after.city_lord`）與 `m4a_shipbuilding.json`（改錯 `mid_gathering_partial_cancel_and_conservation.dockyard_actual_net_raw`）各以 `exit 1` 精確印出 `[FAIL]` 路徑攔截，還原後 SHA-256 吻合且重跑 `--check` 通過（批次一亦已驗證 `m4a_buy_orders.json` 與 `m4a_auto_route.json` 負面測試）。
+  - `mypy --strict`（6 支 Python 腳本：`gen_godot_golden.py` 與 `godot_golden_m4a*.py`）、GDScript 4.8 護欄（5 支核心零 `float`／零孤立字串／無自繼承 inner class）、全核心 25 檔零循環 `preload`、凍結區 `git diff g3b-accepted`（零改動）與 `scripts/gen_repo_map.py` 同步全數通過。
+- **未驗證／限制**：雲端 Godot CI（推送後觸發，僅查詢 Run ID 不待機）與 Windows 桌機尚未實測。
+- **下一步**：確認雲端 Godot CI 綠燈驗收 M4A 後，推進 M4B／M4C 後續層（牙行延遲情報、散商 AI、會計引擎與模擬主迴圈）。
+
