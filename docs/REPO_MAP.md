@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 33 檔 (39,192 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 38 檔 (43,678 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -56,7 +56,7 @@
 | `__init__.py` | 1 | 腳本套件標記 |
 | `acceptance_scorecard.py` | 3499 | 360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取 |
 | `audit_fraction_bounds.py` | 168 | 輔助腳本 |
-| `gen_godot_golden.py` | 124 | 輔助腳本 |
+| `gen_godot_golden.py` | 127 | 輔助腳本 |
 | `gen_repo_map.py` | 477 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
 | `godot_golden_m1.py` | 525 | 輔助腳本 |
 | `godot_golden_m2.py` | 1128 | 輔助腳本 |
@@ -78,6 +78,11 @@
 | `godot_golden_m4b_dispatch.py` | 2908 | 輔助腳本 |
 | `godot_golden_m4b_liner_expansion.py` | 2198 | 輔助腳本 |
 | `godot_golden_m4b_planner.py` | 2315 | 輔助腳本 |
+| `godot_golden_m4c.py` | 19 | 輔助腳本 |
+| `godot_golden_m4c_accounting.py` | 1692 | 輔助腳本 |
+| `godot_golden_m4c_broker_intel.py` | 952 | 輔助腳本 |
+| `godot_golden_m4c_merchant_advisor.py` | 478 | 輔助腳本 |
+| `godot_golden_m4c_simulation.py` | 1342 | 輔助腳本 |
 | `l4b2_report_helpers.py` | 317 | 駁船、船型生態與獨立會計報表共用萃取器 |
 | `l4c_report_helpers.py` | 802 | 造船五段等待、建材全鏈路與桐油歸因萃取器 |
 | `run_1yr_sim.py` | 332 | L1 早期單城 360 天示範跑批腳本 |

@@ -633,3 +633,23 @@
   - `mypy --strict`（5 支：`gen_godot_golden.py`、`godot_golden_m4b.py`、`godot_golden_m4b_*.py`）、GDScript 4.8 靜態與無循環 `preload` 稽核（核心 28 檔＋測試套件零違規、零循環）、凍結區 `git diff g4a-accepted` 與核心非 `trader_ai.gd` `git diff 34592d9`（零改動）全數通過。
 - **未驗證／限制**：雲端 Godot CI（推送後觸發，僅單次查詢 Run ID 不待機）與 Windows 桌機尚未實測；尚未對接 Layer 6（`broker_intel`、`accounting`、`simulation`）與 Layer 7–8（`world`）實體。
 - **下一步**：確認雲端 Godot CI 綠燈驗收 M4B 後，推進 **M4C**（`accounting`、`broker_intel`、`merchant_advisor`、`simulation` 單城 60 天 Golden）。
+
+
+---
+
+## 2026-12 Godot 移植專項 M4C（`G4C-Layer6-AccountingIntelSim`）
+
+- **範圍**：於 `8fce019` 打上 `g4b-accepted` 標籤推送後切出分支，分兩批次完成 Layer 6 獨立會計引擎、F2 牙行延遲情報網、B-1 大商賈跨港交叉情報顧問與單城每日閉環模擬器，並完成 `godot/README.md` 與 `docs/REPO_MAP.md` 同步（凍結區零改動，既有 28 支 M0–M4B 核心檔零改動）：
+  - **批次一（`89a862e`）**：交付 `accounting.gd`、`broker_intel.gd`、`merchant_advisor.gd`，以及黃金檔與測試套件 `m4c_accounting.json`（`4,548` 項對帳，`45.7 ms`）、`m4c_broker_intel.json`、`m4c_merchant_advisor.json`（累計 `341,563` 項全回歸 0 誤差）。
+  - **批次二**：交付 `simulation.gd`（2,205 行）、`scripts/godot_golden_m4c_simulation.py`、`m4c_simulation.json`（真實 `data/*.json` `fuzhou` 60 天四帳閉環＋10 天舊制對照＋四帳帳戶型別白名單防呆）與 `m4c_simulation_suite.gd`（`--only=simulation` 輸出純整數格式化之五段「Python vs Godot 單城 60 天並排財務與人口對帳表」）。
+- **設計與數值護欄**：
+  - 統一 `consume_events` 事件分派器零改動既有 M3A–M4B 核心；工坊群組內部轉移價、均值回歸四項連乘、跨港均價、Step 1–10 模擬計算與純整數金額／百分比排版（`PureFormat`）全面採 `BigInt`／`BigFrac`，全核心 32 支檔案維持 100% 零 `float`（僅既有 `strict_json.gd:252` 可選參數保留）且零循環 `preload`。
+  - `SingleCitySimulation` 完整對接 `CITY`／`CITY_LORD`／`CITY_TREASURY`／`governor_account`（嚴格限 `PLAYER`／`TRADER`／`null`），並保留 Step 8→10 異動標記護欄（Day 30 無異動 `recomputed=false`、Day 35 復工重開 `recomputed=true`）。
+- **已執行並通過（本地）**：
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`：全部 28 份黃金檔檢查通過；`mypy --strict`（6 支：`gen_godot_golden.py`、`godot_golden_m4c*.py`）無錯誤通過。
+  - Godot `4.8-stable` 無頭單項驗證（`--only=simulation`）：`6,967` 項檢查全數通過（耗時 `1399.935 ms`，零錯誤／零警告／零 ObjectDB 洩漏）；`fuzhou` 60 天四帳閉環達成人口（貧 `205`／中 `90`／精 `0`／富 `6`／總床 `370`）、錢包餘額、`CITY_LORD` 雙分部（工坊 NOI `+4,321.45` 元＋住宅 NOI `+790.20` 元＝合併 `+5,111.65` 元）、`CITY_TREASURY`（地租 `5,932.30`＋貿易稅 `697.33`＝`6,629.63` 元）及四大硬紅線（現金調節、第 20 條城主雙分部、金錢守恆、60 天累計貨物守恆）**全數 `0 raw` 誤差**。
+  - Godot `4.8-stable` 全回歸測試（全部 28 套件）：`348,530` 項檢查全數通過（總耗時 `32,267 ms`，其中 `accounting` `46.459 ms`、`broker_intel` `69.268 ms`、`merchant_advisor` `21.575 ms`、`simulation` `1386.626 ms`，零錯誤、零警告、零 ObjectDB 洩漏）。
+  - Negative Tamper Test：篡改 `m4c_simulation.json` 之 `four_account_60d.final_day_summary.expected_cash_max_diff_raw`（`0 -> 1`）後以 `exit 1` 印出 `[FAIL]` 精確攔截，還原後 SHA-256（`4f3d880f2013e82c47b75a36a1a2ea1456837af3af811dcf83f09f6f6d77c9b1`）完全吻合並重跑 `--check` 通過（批次一亦已完成 `m4c_accounting.json`、`m4c_broker_intel.json`、`m4c_merchant_advisor.json` 負面測試）。
+  - 凍結區 `git diff g4b-accepted -- src/ tests/ data/ docs/design/ .github/workflows/ci-and-stress.yml` 為空（`0` 位元組），GDScript 4.8 與無循環 `preload` 靜態稽核（32 支核心＋5 支 M4C 測試）全數通過。
+- **未驗證／限制**：雲端 Godot CI（推送後觸發，僅單次查詢 Run ID 不待機）與 Windows 桌機尚未實測；尚未移植 Layer 7–8（`city_expansion`、`world`、`world_data`）全 16 城世界對帳。
+- **下一步**：確認雲端 Godot CI 綠燈驗收 M4C 後，推進 **M5**（`city_expansion`、`world`、`world_data` 16 城世界對帳）。

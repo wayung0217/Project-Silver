@@ -77,6 +77,14 @@ python3 scripts/gen_godot_golden.py --check
 - `godot/core/shipping/trader_ai.gd`（`TrampTraderAI`：100% 零 `float` 之跨城散商停港總決策 `handle_docked_trader_fleet`，涵蓋母港／自由散商情報隔離、`BigFrac` 14 天踩坑私帳記憶、L1 班輪 `O(1)` 派發與連虧熔斷、帳本游標增量掃描、4 道造船擴編護欄與 L4C 尋港／同港領船／14 天逾期導航、穩糧三工具獨立開關、母港跳數限制與強制兩跳返航、7A 漸進讓價／強制斬倉與紅線危船就地清倉、7B 兩段空船調度與順路載貨，並回傳無狀態 `accounting_events` 與 `shipbuilding_consumed_delta`）。
 - 黃金檔 `m4b_trader_planner.json`、`m4b_trader_liner_expansion.json`、`m4b_trader_dispatch.json` 由 `scripts/godot_golden_m4b.py`（彙整 `godot_golden_m4b_*.py`）產生，比對器為 `tests/m4b_suites.gd`（`m4b_trader_*_suite.gd`）。
 
+## M4C 會計、延遲情報與單城每日模擬閉環 Layer 6（`core/economy/`、`core/shipping/`）
+
+- `godot/core/economy/accounting.gd`（`Accounting`：`PnLBucket` 與 `WorkshopGroupPnLBucket` `O(1)` 整數桶、統一無狀態事件分派器 `consume_events` 涵蓋全部 16+2 種入帳事件與 `SettlementReport`、工坊內部轉移價與比例計算全面採 `BigInt`／`BigFrac`、純整數金額／百分比文字格式化 `PureFormat`、外部現金總帳調節／船隊拆併歸檔／第 20 條硬紅線 `CITY_LORD` 工坊實業與住宅收租雙分部零誤差對帳驗算）。
+- `godot/core/shipping/broker_intel.gd`（`BrokerIntel`：`PortBrokerLedger` ＋ `OwnerIntelBook` 雙層牙行延遲情報網、靠港／出航雙向同步與跨商零洩漏／禁 0-tick 跨海接力、30 天連續均值回歸採 `BigInt` 精確計算、未知港保底、全球急單即時曝光、可獨立開關之本港出港粉筆註記與完整對接 M4B `intel_provider` 協定）。
+- `godot/core/economy/merchant_advisor.gd`（`MerchantAdvisor`：B-1 大商賈跨港交叉情報顧問、嚴格過濾本港牙行 30 天內未回歸原始快照、小樣本防呆 `3` 銷地／`2` 產地門檻、`BigFrac` 跨港加權均價與五象限擴編優先分排序）。
+- `godot/core/economy/simulation.gd`（`SingleCitySimulation`：1:1 移植單城每日閉環模擬器與 `WorkshopState`／`HousingBuildingSpec`，完整實作四帳分離型別白名單護欄、地段優先住滿制、Steps 1–8 串接步驟 4 工地補料回呼／方案 A 定額地租／`population.gd`／步驟 8 完工落成、Step 8→10 異動標記護欄 `finalize_day_step_10`，以及 `to_accounting_ctx` 單城雙重守恆與第 20 條硬紅線驗算）。
+- 黃金檔 `m4c_accounting.json`、`m4c_broker_intel.json`、`m4c_merchant_advisor.json`、`m4c_simulation.json`（含 `fuzhou` 真實資料 60 天四帳閉環、10 天舊制對照與非法帳戶拒斥防呆）由 `scripts/godot_golden_m4c.py`（彙整 `godot_golden_m4c_*.py`）產生，比對器為 `tests/m4c_suites.gd`（`m4c_*_suite.gd`）；執行 `--only=simulation` 時另印出 Python vs Godot 五大項目並排財務與人口對帳表。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）

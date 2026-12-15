@@ -20,7 +20,7 @@ const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "h
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
 const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion", "trader_dispatch"]
-const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_advisor"]
+const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_advisor", "simulation"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -289,3 +289,5 @@ func _test_m4c(only: String) -> void:
 		_run_suite("m4c_broker_intel.json", M4CSuites.run_broker_intel)
 	if only == "" or only == "merchant_advisor":
 		_run_suite("m4c_merchant_advisor.json", M4CSuites.run_merchant_advisor)
+	if only == "" or only == "simulation":
+		_run_suite("m4c_simulation.json", M4CSuites.run_simulation)
