@@ -673,3 +673,6 @@
   - GDScript 4.8 靜態與無循環 `preload` 稽核（全部 37 支 `godot/core/**/*.gd`＋5 支 M5 測試零違規、零循環，僅保留既有 `strict_json.gd:252` 原例外）與凍結區 `git diff g4c-accepted -- src/silver_sim tests data docs/design .github/workflows/ci-and-stress.yml` 為空（`0` 位元組）通過。
 - **未完成／待驗證**：雲端 GitHub Actions `godot-golden` 與 `godot-scorecard-360d`（360 天 Seed 42 年報）將於本次推送後執行驗證（依規範不在本地執行 30d／360d 長跑）；Windows 桌機實機尚未測試。
 - **下一步**：確認雲端 CI 31 份黃金全回歸與 360 天 16 城 Scorecard 年報全數綠燈驗收並打 `g5-accepted` 標籤後，正式展開 **M6**（海圖航行＋雙價市場買賣＋急單提示＋結構化財務報表 MVP）。
+- **已執行並通過（雲端 CI Run `49736664869` 正式驗收，提交 `979358e`）**：`godot-golden` 通過 31 份黃金檔 / `378,201` 項檢查 `0` 誤差；`godot-scorecard-360d`（`360d Seed 42`）總耗時 `407.9s`（`407,923 ms` / `47.213 ms/tick`）、17 項適用硬紅線全 `0`，全圖人口 `12,272`、商船 `85`（`+19`）、城主最低谷 `48,204.2` 元、金庫合計 `1,541,077.2` 元。
+- **正式封存與 M6 備忘（`g5-accepted`）**：峰值靜態記憶體 `587 MB`（實測 `587.19 MB`，離場零 ObjectDB 洩漏；隨天數微幅線性成長，備忘留待 M6 順手修剪歷史明細）；M5 Headless 核心正式打上 `g5-accepted` 標籤封存（Windows 桌機未測），待美術版面規格定案後進入 M6。
+
