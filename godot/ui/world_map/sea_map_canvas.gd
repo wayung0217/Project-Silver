@@ -33,6 +33,9 @@ var _all_node_ids: PackedStringArray = PackedStringArray()
 var _selected_node_id: String = ""
 var _calibration_mode: bool = false
 var _fleet_groups: Dictionary = {}
+var _highlighted_route: PackedStringArray = PackedStringArray()
+var _highlighted_is_active: bool = false
+var _badge_hit_rects: Array = []
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_session: GameSession) -> void:
@@ -90,6 +93,36 @@ func selected_node_id() -> String:
 	return _selected_node_id
 
 
+func set_highlighted_route(node_path: Array, is_active: bool = false) -> void:
+	var arr: Array = []
+	for np_v in node_path:
+		arr.append(String(np_v))
+	_highlighted_route = PackedStringArray(arr)
+	_highlighted_is_active = is_active
+	queue_redraw()
+
+
+func clear_highlighted_route() -> void:
+	if _highlighted_route.is_empty():
+		return
+	_highlighted_route = PackedStringArray()
+	_highlighted_is_active = false
+	queue_redraw()
+
+
+func highlighted_route() -> PackedStringArray:
+	return _highlighted_route
+
+
+func find_badge_at_pos(world_pos: Vector2) -> Dictionary:
+	for rec_v in _badge_hit_rects:
+		var rec: Dictionary = rec_v
+		var r: Rect2 = rec["rect"] as Rect2
+		if r.has_point(world_pos):
+			return rec
+	return {}
+
+
 func set_calibration_mode(enabled: bool) -> void:
 	_calibration_mode = enabled
 	queue_redraw()
@@ -136,6 +169,7 @@ func find_node_at_pos(world_pos: Vector2) -> String:
 func _draw() -> void:
 	if _assets == null or _session == null or not _session.is_ready():
 		return
+	_badge_hit_rects.clear()
 	var lay: Dictionary = _session.layout()
 	var map_w: float = float(int(lay.get("map_width", 3200)))
 	var map_h: float = float(int(lay.get("map_height", 2400)))
@@ -157,6 +191,18 @@ func _draw() -> void:
 		var col: Color = lane_hi if is_sel_edge else Color(lane_col.r, lane_col.g, lane_col.b, 0.72)
 		var width_px: float = 4.0 if is_sel_edge else 2.5
 		draw_dashed_line(pu, pv, col, width_px, 14.0, true)
+
+	# 2b. 高亮選定或啟航中航線
+	if _highlighted_route.size() >= 2:
+		var hl_col: Color = _assets.color_of("route_active") if _highlighted_is_active else _assets.color_of("route_preview")
+		var glow_col := Color(hl_col.r, hl_col.g, hl_col.b, 0.28)
+		for idx in range(_highlighted_route.size() - 1):
+			var ru: String = String(_highlighted_route[idx])
+			var rv: String = String(_highlighted_route[idx + 1])
+			var rpu: Vector2 = _node_positions.get(ru, Vector2.ZERO)
+			var rpv: Vector2 = _node_positions.get(rv, Vector2.ZERO)
+			draw_line(rpu, rpv, glow_col, 12.0, true)
+			draw_line(rpu, rpv, hl_col, 5.5, true)
 
 	# 3. 逐節點繪製地標、環圈、船隊旗艦與堆疊籌碼
 	var player_scale: float = float(int(lay.get("player_flagship_scale_percent", 115))) / 100.0
@@ -235,11 +281,11 @@ func _draw() -> void:
 		# (e) 船隊堆疊籌碼 [我方 ×N] / [商 ×N] / [敵 ×N]
 		var badges: Array = []
 		if not p_fleets.is_empty():
-			badges.append({"tex": "UI_Badge_Fleet_Player", "text": "我方 ×%d" % p_fleets.size(), "fg": ink_c})
+			badges.append({"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方 ×%d" % p_fleets.size(), "fg": ink_c})
 		if not m_fleets.is_empty():
-			badges.append({"tex": "UI_Badge_Fleet_Merchant", "text": "商 ×%d" % m_fleets.size(), "fg": paper_c})
+			badges.append({"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商 ×%d" % m_fleets.size(), "fg": paper_c})
 		if not h_fleets.is_empty():
-			badges.append({"tex": "UI_Badge_Fleet_Hostile", "text": "敵 ×%d" % h_fleets.size(), "fg": paper_c})
+			badges.append({"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "敵 ×%d" % h_fleets.size(), "fg": paper_c})
 		if not badges.is_empty():
 			var badge_y: float = pill_pos.y + pill_sz.y + 4.0
 			var total_bw: float = 0.0
@@ -266,6 +312,7 @@ func _draw() -> void:
 					BADGE_FONT_SIZE,
 					bd["fg"] as Color
 				)
+				_badge_hit_rects.append({"node_id": nid, "kind": String(bd["kind"]), "rect": b_rect})
 				cur_bx += bw + 4.0
 
 		# (f) F12 座標校準框線

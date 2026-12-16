@@ -197,11 +197,11 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	map_screen.call("refresh_ui")
 	_assert_true("第2日" in (ctrls["date_label"] as Label).text, "推進 24 ticks 後頂欄應進入第2日")
 
-	# 節點選取與預覽卡
+	# 節點選取與右側焦點抽屜
 	map_screen.call("select_node", "hongkong")
-	var preview: PanelContainer = map_screen.call("get_preview_card")
-	_assert_true(preview.visible, "選取香港後預覽浮卡應顯示")
-	_assert_true("香港" in (preview.find_child("PreviewTitleLabel", true, false) as Label).text, "預覽卡標題應含香港")
+	var drawer: Control = map_screen.call("get_focus_drawer")
+	_assert_true(drawer != null and drawer.visible, "選取香港後右側焦點抽屜應顯示")
+	_assert_true("香港" in String(drawer.call("header_title_text")), "焦點抽屜標題應含香港")
 
 	# F12 座標校準模式與拖曳重置（不覆寫磁碟設定）
 	_assert_true(not bool(map_screen.call("is_calibration_bar_visible")), "預設應隱藏 F12 校準條")

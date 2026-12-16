@@ -3,7 +3,7 @@ extends Control
 ## 1. 頂部全寬狀態列（嘉靖紀年節氣、庫銀、在航／總船隊、帳房鈕、暫停/1x/2x/3x、系統選單）；
 ## 2. Camera2D 拖曳／WASD／滾輪縮放，開局自動對焦玩家母港（香港）；
 ## 3. F12 開發者海圖座標校準模式（拖曳 22 節點並一鍵寫回 sea_map_layout.json）；
-## 4. 右側預留批次二焦點抽屜掛載位置（批次一先顯示輕量節點／港口摘要浮卡）。
+## 4. 掛載右側 510 px 按需焦點抽屜（市場買賣、倉船出航、船塢修造與節點船隊總覽）。
 
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -11,14 +11,13 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
-const Fleet = preload("res://core/shipping/fleet.gd")
+const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
 const MSEC_PER_SEC: float = 1000.0
 const TOAST_DURATION_SEC: float = 2.8
-const PREVIEW_CARD_WIDTH: float = 430.0
 const CALIBRATION_BAR_Y: float = 64.0
 
 var _assets: AssetProvider = null
@@ -30,9 +29,7 @@ var _camera: Camera2D = null
 var _hud_layer: CanvasLayer = null
 var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
-var _preview_card: PanelContainer = null
-var _preview_title: Label = null
-var _preview_body: Label = null
+var _focus_drawer: PortFocusDrawer = null
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
 var _toast_timer: float = 0.0
@@ -121,7 +118,15 @@ func _build_scene_nodes() -> void:
 	_top_bar.quit_game_requested.connect(_on_quit_game)
 
 	_build_calibration_bar(hud_root)
-	_build_preview_card(hud_root)
+
+	_focus_drawer = PortFocusDrawer.new()
+	_focus_drawer.name = "PortFocusDrawer"
+	hud_root.add_child(_focus_drawer)
+	_focus_drawer.setup(_session, _assets, _tb)
+	_focus_drawer.drawer_closed.connect(_on_drawer_closed)
+	_focus_drawer.world_state_mutated.connect(_on_drawer_world_mutated)
+	_focus_drawer.route_highlight_requested.connect(_on_drawer_route_highlight)
+
 	_build_toast_banner(hud_root)
 
 
@@ -167,58 +172,6 @@ func _build_calibration_bar(hud_root: Control) -> void:
 	_tb.style_secondary_button(btn_close)
 	btn_close.pressed.connect(toggle_calibration_mode)
 	hb.add_child(btn_close)
-
-
-func _build_preview_card(hud_root: Control) -> void:
-	_preview_card = PanelContainer.new()
-	_preview_card.name = "NodePreviewCard"
-	_preview_card.visible = false
-	_preview_card.anchor_left = 1.0
-	_preview_card.anchor_right = 1.0
-	_preview_card.anchor_top = 0.0
-	_preview_card.anchor_bottom = 0.0
-	_preview_card.offset_left = -(PREVIEW_CARD_WIDTH + 18.0)
-	_preview_card.offset_right = -18.0
-	_preview_card.offset_top = 74.0
-	_preview_card.offset_bottom = 390.0
-	_preview_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(_preview_card)
-	hud_root.add_child(_preview_card)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	_preview_card.add_child(vb)
-
-	var header := HBoxContainer.new()
-	vb.add_child(header)
-
-	_preview_title = Label.new()
-	_preview_title.name = "PreviewTitleLabel"
-	_preview_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview_title.add_theme_font_override("font", _tb.bold_font())
-	_preview_title.add_theme_font_size_override("font_size", 24)
-	_preview_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	header.add_child(_preview_title)
-
-	var btn_x := Button.new()
-	btn_x.text = "✕"
-	btn_x.custom_minimum_size = Vector2(36.0, 34.0)
-	_tb.style_secondary_button(btn_x)
-	btn_x.pressed.connect(func() -> void: select_node(""))
-	header.add_child(btn_x)
-
-	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 2.0)
-	div.color = _assets.color_of("bronze_gold")
-	vb.add_child(div)
-
-	_preview_body = Label.new()
-	_preview_body.name = "PreviewBodyLabel"
-	_preview_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tb.apply_numeric_font(_preview_body)
-	_preview_body.add_theme_font_size_override("font_size", 16)
-	_preview_body.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	vb.add_child(_preview_body)
 
 
 func _build_toast_banner(hud_root: Control) -> void:
@@ -286,9 +239,8 @@ func refresh_ui() -> void:
 		_top_bar.refresh(_session)
 	if _map_canvas != null:
 		_map_canvas.refresh_fleets()
-	var sel: String = _map_canvas.selected_node_id() if _map_canvas != null else ""
-	if not sel.is_empty():
-		_refresh_preview_card(sel)
+	if _focus_drawer != null and _focus_drawer.visible:
+		_focus_drawer.refresh()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -339,8 +291,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				if _pointer_down and mb.button_index == _pointer_button:
 					if _dragging_node_id.is_empty() and not _pointer_dragged and mb.button_index == MOUSE_BUTTON_LEFT:
-						var hit: String = _map_canvas.find_node_at_pos(_map_canvas.get_local_mouse_position())
-						select_node(hit)
+						var wp_up: Vector2 = _map_canvas.get_local_mouse_position()
+						var badge_hit: Dictionary = _map_canvas.find_badge_at_pos(wp_up)
+						if not badge_hit.is_empty():
+							select_node(String(badge_hit["node_id"]), PortFocusDrawer.TAB_FLEETS)
+						else:
+							var hit: String = _map_canvas.find_node_at_pos(wp_up)
+							select_node(hit)
 					_pointer_down = false
 					_dragging_node_id = ""
 
@@ -384,62 +341,37 @@ func _focus_camera_on_node(node_id: String) -> void:
 	_set_camera_position(p)
 
 
-func select_node(node_id: String) -> void:
+func select_node(node_id: String, initial_tab: int = -1) -> void:
 	if _map_canvas != null:
 		_map_canvas.set_selected_node(node_id)
 	if node_id.is_empty():
-		if _preview_card != null:
-			_preview_card.visible = false
+		if _map_canvas != null:
+			_map_canvas.clear_highlighted_route()
+		if _focus_drawer != null:
+			_focus_drawer.close_drawer()
 		return
-	_refresh_preview_card(node_id)
-	if _preview_card != null:
-		_preview_card.visible = true
+	if _focus_drawer != null:
+		_focus_drawer.open_for_node(node_id, initial_tab)
 
 
-func _refresh_preview_card(node_id: String) -> void:
-	if _session == null or _preview_title == null or _preview_body == null:
-		return
-	var groups: Dictionary = _session.fleets_by_discrete_node()
-	var grp: Dictionary = groups.get(node_id, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
-	var p_cnt: int = (grp["player_fleets"] as Array).size()
-	var m_cnt: int = (grp["merchant_fleets"] as Array).size()
+func _on_drawer_closed() -> void:
+	if _map_canvas != null:
+		_map_canvas.set_selected_node("")
+		_map_canvas.clear_highlighted_route()
 
-	if _session.is_port_node(node_id):
-		var ps: Dictionary = _session.get_port_summary(node_id)
-		var depth_zh: String = "深水港" if String(ps.get("harbor_depth", "")) == "deep" else "淺水港"
-		var sy_map: Dictionary = {"small": "小型船廠", "medium": "中型船廠", "large": "大型船廠"}
-		var sy_zh: String = String(sy_map.get(String(ps.get("shipyard_tier", "small")), "小型船廠"))
-		_preview_title.text = "%s（Lv%d %s）" % [
-			String(ps.get("name_zh", node_id)),
-			int(ps.get("tier", 1)),
-			String(ps.get("tier_label", "商港")),
-		]
-		var p_names: PackedStringArray = PackedStringArray()
-		for fl_v in grp["player_fleets"]:
-			var fl: Fleet.FleetInstance = fl_v
-			p_names.append(_session.ship_name_zh(String(fl.ships[0]["ship_type_id"])))
-		var p_line: String = "（%s）" % "、".join(p_names) if not p_names.is_empty() else ""
-		_preview_body.text = (
-			"港口水文：%s ｜ 船塢：%s\n"
-			+ "城內人口：%d 人（總床位 %d）\n"
-			+ "落成建築：住宅 %d 棟 ＋ 工坊 %d 座\n"
-			+ "當前急單數：%d 筆\n"
-			+ "停泊／周邊船隊：我方 %d 支%s ｜ AI 商號 %d 支\n\n"
-			+ "【M6 批次二即將開放】右側雙價市場買賣、急單溢價統銷與一鍵派船出航抽屜。"
-		) % [
-			depth_zh, sy_zh,
-			int(ps.get("population", 0)), int(ps.get("beds", 0)),
-			int(ps.get("housing_count", 0)), int(ps.get("workshop_count", 0)),
-			int(ps.get("buy_order_count", 0)),
-			p_cnt, p_line, m_cnt,
-		]
-	else:
-		_preview_title.text = "%s（海上航道節點）" % _session.node_name_zh(node_id)
-		_preview_body.text = (
-			"節點型別：離散海上航道要衝\n"
-			+ "鄰近在途船隊：我方 %d 支 ｜ AI 商號 %d 支\n\n"
-			+ "點選【我方 ×N】或港口地標可於批次二展開船隊調度清單。"
-		) % [p_cnt, m_cnt]
+
+func _on_drawer_world_mutated(status_msg: String) -> void:
+	refresh_ui()
+	if not status_msg.is_empty():
+		show_toast(status_msg)
+
+
+func _on_drawer_route_highlight(node_path: Array, is_active: bool) -> void:
+	if _map_canvas != null:
+		if node_path.is_empty():
+			_map_canvas.clear_highlighted_route()
+		else:
+			_map_canvas.set_highlighted_route(node_path, is_active)
 
 
 func toggle_calibration_mode() -> void:
@@ -505,8 +437,8 @@ func get_map_canvas() -> SeaMapCanvas:
 	return _map_canvas
 
 
-func get_preview_card() -> PanelContainer:
-	return _preview_card
+func get_focus_drawer() -> PortFocusDrawer:
+	return _focus_drawer
 
 
 func is_calibration_bar_visible() -> bool:

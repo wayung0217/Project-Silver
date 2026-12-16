@@ -6,11 +6,22 @@ extends RefCounted
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
+const FixedPoint = preload("res://core/num/fixed_point.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const Accounting = preload("res://core/economy/accounting.gd")
+const Pricing = preload("res://core/economy/pricing.gd")
+const Market = preload("res://core/economy/market.gd")
+const BuyOrders = preload("res://core/economy/buy_orders.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
+const CargoHold = preload("res://core/shipping/cargo_hold.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
+const AutoRoute = preload("res://core/shipping/auto_route.gd")
+const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
+const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
 const World = preload("res://core/world/world.gd")
@@ -86,9 +97,12 @@ var _zone_scores: Dictionary = {}
 var _node_meta_by_id: Dictionary = {}
 var _goods_meta_by_id: Dictionary = {}
 var _ships_meta_by_id: Dictionary = {}
+var _active_goods_list: Array = []
+var _trader_archetypes_by_id: Dictionary = {}
 
 var _player_id: String = "player_1"
 var _player_account_idx: int = -1
+var _player_account_ref: Array = []
 var _player_home_port_id: String = "hongkong"
 var _player_initial_fleet_id: String = "player_fleet_1"
 var _port_tier_ratchet: Dictionary = {}
@@ -220,6 +234,12 @@ func start_new_game(seed_override: int = -1) -> Dictionary:
 	_zone_scores = ((_built.get("city_expansion_config", {}) as Dictionary).get("housing_zone_scores", {}) as Dictionary)
 	_player_initial_fleet_id = String(_built.get("player_initial_fleet_id", _defaults.get("initial_fleet_id", "player_fleet_1")))
 	_player_account_idx = _ledger.find_account(Ledger.AccountType.PLAYER, _player_id)
+	var pa_raw: Variant = _built.get("player_account", null)
+	if pa_raw is Array:
+		_player_account_ref = (pa_raw as Array).duplicate()
+	else:
+		_player_account_ref = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	_trader_archetypes_by_id = (_built.get("trader_archetypes", {}) as Dictionary).duplicate()
 	_index_metadata()
 	_port_tier_ratchet.clear()
 	_refresh_port_tiers()
@@ -232,6 +252,7 @@ func _index_metadata() -> void:
 	_node_meta_by_id.clear()
 	_goods_meta_by_id.clear()
 	_ships_meta_by_id.clear()
+	_active_goods_list.clear()
 	var wm: Dictionary = _bundle.get("world_map", {})
 	for n_v in wm.get("nodes", []):
 		var n: Dictionary = n_v
@@ -239,6 +260,8 @@ func _index_metadata() -> void:
 	for g_v in _bundle.get("goods", []):
 		var g: Dictionary = g_v
 		_goods_meta_by_id[String(g["good_id"])] = g
+		if bool(g.get("active_in_simulation", false)):
+			_active_goods_list.append(g)
 	for s_v in _bundle.get("ship_types", []):
 		var s: Dictionary = s_v
 		_ships_meta_by_id[String(s["ship_type_id"])] = s
@@ -373,7 +396,8 @@ func _compute_port_tier(city_id: String) -> int:
 			suburb_h += 1
 
 	var sy_info: Dictionary = _world.inspect_shipyard(city_id)
-	var sy_tier: String = String(sy_info.get("tier", "small")) if bool(sy_info.get("ok", false)) else "small"
+	var sy_snap: Dictionary = sy_info.get("snapshot", {}) if bool(sy_info.get("ok", false)) else {}
+	var sy_tier: String = String(sy_snap.get("tier", "small"))
 	var lv3_sys: Array = _tier_rules.get("lv3_qualifying_shipyard_tiers", ["medium", "large"])
 	var lv5_sys: Array = _tier_rules.get("lv5_qualifying_shipyard_tiers", ["large"])
 
@@ -411,6 +435,7 @@ func get_port_summary(city_id: String) -> Dictionary:
 	if sim == null:
 		return {}
 	var sy_info: Dictionary = _world.inspect_shipyard(city_id)
+	var sy_snap: Dictionary = sy_info.get("snapshot", {}) if bool(sy_info.get("ok", false)) else {}
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
@@ -421,7 +446,9 @@ func get_port_summary(city_id: String) -> Dictionary:
 		"housing_count": sim.housing_buildings().size(),
 		"workshop_count": sim.workshops().size(),
 		"harbor_depth": String(_world.world_ctx().get("harbor_depths", {}).get(city_id, "shallow")),
-		"shipyard_tier": String(sy_info.get("tier", "small")) if bool(sy_info.get("ok", false)) else "small",
+		"shipyard_tier": String(sy_snap.get("tier", "small")),
+		"shipyard_snap": sy_snap,
+		"trade_tax_rate": sim.market().trade_tax_rate,
 		"buy_order_count": sim.buy_order_book().list_active_orders().size(),
 	}
 
@@ -553,3 +580,518 @@ func _resolve_discrete_node_for_fleet(fl: Fleet.FleetInstance) -> String:
 	if IntFrac.cmp(doubled_rem, seg_dist) > 0:
 		return String(seg["from"])
 	return String(seg["to"])
+
+
+func player_account_ref() -> Array:
+	if _player_account_ref.is_empty():
+		return [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	return _player_account_ref.duplicate()
+
+
+func trader_archetype_label(trader_id: String) -> String:
+	var arch: String = String(_trader_archetypes_by_id.get(trader_id, ""))
+	match arch:
+		TraderAdvisor.ARCHETYPE_REGIONAL_STAPLE:
+			return "近洋糧商"
+		TraderAdvisor.ARCHETYPE_TRUNK_MERCHANT:
+			return "幹線大賈"
+		TraderAdvisor.ARCHETYPE_VENTURE_ARBITRAGEUR:
+			return "遠洋套利"
+		_:
+			return "商號"
+
+
+func trader_display_name(trader_id: String) -> String:
+	return "%s（%s）" % [trader_id, trader_archetype_label(trader_id)]
+
+
+func active_goods_list() -> Array:
+	return _active_goods_list
+
+
+func money_scale() -> int:
+	if _world == null:
+		return 10000
+	return int(_world.config().get("money_scale", 10000))
+
+
+func qty_scale() -> int:
+	if _world == null:
+		return 100
+	return int(_world.config().get("qty_scale", 100))
+
+
+func ticks_per_day() -> int:
+	if _world == null:
+		return int(_defaults.get("ticks_per_day", 24))
+	return int(_world.config().get("ticks_per_day", 24))
+
+
+func port_min_stay_ticks() -> int:
+	if _world == null:
+		return 4
+	return int(_world.config().get("port_min_stay_ticks", 4))
+
+
+static func _insert_commas(base: String) -> String:
+	var neg: bool = base.begins_with("-")
+	var body: String = base.substr(1) if neg else base
+	var dot: int = body.find(".")
+	var whole: String = body.substr(0, dot) if dot >= 0 else body
+	var frac: String = body.substr(dot) if dot >= 0 else ""
+	var out_whole: String = ""
+	var n: int = whole.length()
+	for i in range(n):
+		if i > 0 and (n - i) % MONEY_COMMA_GROUP == 0:
+			out_whole += ","
+		out_whole += whole[i]
+	return ("-" if neg else "") + out_whole + frac
+
+
+func format_money_raw(raw_val: int, decimals: int = DISPLAY_DECIMALS) -> String:
+	return _insert_commas(Accounting.PureFormat.format_money_raw(raw_val, money_scale(), decimals))
+
+
+func format_signed_money_raw(raw_val: int, decimals: int = DISPLAY_DECIMALS) -> String:
+	var formatted: String = format_money_raw(raw_val, decimals)
+	if raw_val > 0:
+		return "+" + formatted
+	return formatted
+
+
+func format_qty_raw(qty_raw_val: int, decimals: int = -1) -> String:
+	var qs: int = qty_scale()
+	var dec: int = decimals
+	if dec < 0:
+		dec = 0 if (qty_raw_val % qs) == 0 else Accounting.DEFAULT_FORMAT_DECIMALS
+	var bf: Array = BigFrac.make_ints(qty_raw_val, qs)
+	return _insert_commas(Accounting.PureFormat.format_big_frac_decimal(bf, dec))
+
+
+func format_frac_decimal(frac_v: Variant, decimals: int = DISPLAY_DECIMALS) -> String:
+	var txt: String = Accounting.PureFormat.format_big_frac_decimal(frac_v, decimals)
+	if txt == "-":
+		return txt
+	return _insert_commas(txt)
+
+
+func format_frac_pct(frac_v: Variant, decimals: int = DISPLAY_DECIMALS) -> String:
+	return Accounting.PureFormat.format_big_frac_pct(frac_v, decimals)
+
+
+func format_ticks_duration(ticks: int) -> String:
+	if ticks <= 0:
+		return "即時"
+	var tpd: int = maxi(1, ticks_per_day())
+	var days: int = ticks / tpd
+	var rem_t: int = ticks % tpd
+	var shichen: int = rem_t / TICKS_PER_SHICHEN
+	var odd_t: int = rem_t % TICKS_PER_SHICHEN
+	var parts: PackedStringArray = []
+	if days > 0:
+		parts.append("%d日" % days)
+	if shichen > 0:
+		parts.append("%d時辰" % shichen)
+	if odd_t > 0 or parts.is_empty():
+		parts.append("%d刻" % odd_t)
+	return "".join(parts)
+
+
+func all_city_ids_sorted() -> Array:
+	if _world == null:
+		return []
+	var out: Array = []
+	for cid_s in _world.list_city_ids():
+		out.append(String(cid_s))
+	out.sort()
+	return out
+
+
+func all_player_fleets() -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	var player_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == player_t:
+			out.append(fl)
+	return out
+
+
+func docked_player_fleets_at(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	var player_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	for fl_v in _world.fleet_registry().docked_fleets_at_port(city_id):
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == player_t:
+			out.append(fl)
+	return out
+
+
+func good_cargo_space(good_id: String) -> PackedInt64Array:
+	if _world == null:
+		return IntFrac.one()
+	var cfg: Dictionary = _world.config()
+	var sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(
+		good_id, cfg.get("per_good_cargo_spaces", null), cfg.get("default_good_cargo_space", [1, 1])
+	)
+	if sp.is_empty():
+		Int128Math.clear_error()
+		return IntFrac.one()
+	return sp
+
+
+func fleet_remaining_cargo_space_big(fl: Fleet.FleetInstance) -> Array:
+	if _world == null or fl == null:
+		return BigFrac.zero()
+	var cfg: Dictionary = _world.config()
+	var rem: Array = fl.remaining_cargo_space_big(
+		cfg.get("per_good_cargo_spaces", null), cfg.get("default_good_cargo_space", [1, 1])
+	)
+	if rem.is_empty():
+		Int128Math.clear_error()
+		return BigFrac.zero()
+	return rem
+
+
+func fleet_used_cargo_space_big(fl: Fleet.FleetInstance) -> Array:
+	if _world == null or fl == null:
+		return BigFrac.zero()
+	var cfg: Dictionary = _world.config()
+	var used: Array = fl.cargo_hold.used_cargo_space_big(
+		cfg.get("per_good_cargo_spaces", null), cfg.get("default_good_cargo_space", [1, 1])
+	)
+	if used.is_empty():
+		Int128Math.clear_error()
+		return BigFrac.zero()
+	return used
+
+
+func max_fleet_buy_units_by_space(fl: Fleet.FleetInstance, good_id: String) -> int:
+	if fl == null:
+		return 0
+	var rem_bf: Array = fleet_remaining_cargo_space_big(fl)
+	if BigFrac.sign_of(rem_bf) <= 0:
+		return 0
+	var unit_sp: PackedInt64Array = good_cargo_space(good_id)
+	if IntFrac.sign(unit_sp) <= 0:
+		return 0
+	var units_bf: Array = BigFrac.div(rem_bf, BigFrac.from_int_frac(unit_sp))
+	var q_bi: PackedInt64Array = BigInt.floor_div(units_bf[0], units_bf[1])
+	if BigInt.sign_of(q_bi) <= 0:
+		return 0
+	return maxi(0, BigInt.to_int(q_bi))
+
+
+func max_fleet_units_for_transfer(fl: Fleet.FleetInstance, good_id: String, wh_qty_raw: int) -> int:
+	var qs: int = qty_scale()
+	var by_wh: int = maxi(0, wh_qty_raw) / qs
+	var by_space: int = max_fleet_buy_units_by_space(fl, good_id)
+	return mini(by_wh, by_space)
+
+
+func player_warehouse_goods(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	if wh == null:
+		return out
+	for gid_s in wh.list_goods():
+		var gid: String = String(gid_s)
+		var q_raw: int = wh.quantity_of(gid)
+		if q_raw <= 0:
+			continue
+		out.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+			"qty_raw": q_raw,
+			"total_cost_raw": wh.total_cost_of(gid),
+			"avg_cost_if": wh.avg_unit_cost_of(gid),
+		})
+	return out
+
+
+func get_port_trade_rows(city_id: String, fleet_or_null: Variant = null) -> Array:
+	var rows: Array = []
+	if _world == null:
+		return rows
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return rows
+	var mkt: Market = sim.market()
+	var pa_ref: Array = player_account_ref()
+	var fl: Fleet.FleetInstance = fleet_or_null as Fleet.FleetInstance if fleet_or_null is Fleet.FleetInstance else null
+	Int128Math.clear_error()
+	for g_v in _active_goods_list:
+		var g: Dictionary = g_v
+		var gid: String = String(g["good_id"])
+		var stock_raw: int = mkt.max_buyable_quantity(gid)
+		var band: int = mkt.current_band(gid)
+		var normal_if: PackedInt64Array = mkt.current_price(gid)
+		var disp_res: Dictionary = _world.get_port_market_sell_display(city_id, gid, pa_ref)
+		var urgent_qty_raw: int = 0
+		var urgent_px: Variant = null
+		if bool(disp_res.get("ok", false)):
+			var snap: Dictionary = disp_res["snapshot"]
+			urgent_qty_raw = int(snap.get("urgent_remaining_qty_raw", 0))
+			urgent_px = snap.get("urgent_top_unit_price", null)
+		var held_raw: int = 0
+		var held_cost_raw: int = 0
+		var avg_cost_if: PackedInt64Array = IntFrac.zero()
+		if fl != null:
+			held_raw = fl.cargo_hold.quantity_of(gid)
+			held_cost_raw = fl.cargo_hold.total_cost_of(gid)
+			avg_cost_if = fl.cargo_hold.avg_unit_cost_of(gid)
+		rows.append({
+			"good_id": gid,
+			"name_zh": String(g.get("name_zh_tw", gid)),
+			"tier": int(g.get("tier", 1)),
+			"cargo_space": good_cargo_space(gid),
+			"is_specialty": mkt.is_specialty(gid),
+			"stock_raw": stock_raw,
+			"band": band,
+			"normal_price_if": normal_if,
+			"urgent_qty_raw": urgent_qty_raw,
+			"urgent_top_price": urgent_px,
+			"held_qty_raw": held_raw,
+			"held_cost_raw": held_cost_raw,
+			"held_avg_cost_if": avg_cost_if,
+		})
+	Int128Math.clear_error()
+	return rows
+
+
+func compute_max_buy_units(fl: Fleet.FleetInstance, city_id: String, good_id: String) -> int:
+	if _world == null or fl == null:
+		return 0
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return 0
+	var qs: int = qty_scale()
+	var mkt: Market = sim.market()
+	var stock_units: int = maxi(0, mkt.max_buyable_quantity(good_id)) / qs
+	var space_units: int = max_fleet_buy_units_by_space(fl, good_id)
+	var hi: int = mini(stock_units, space_units)
+	if hi <= 0:
+		return 0
+	var silver_raw: int = maxi(0, player_silver_raw())
+	if silver_raw <= 0:
+		return 0
+	Int128Math.clear_error()
+	var lo: int = 0
+	while lo < hi:
+		var mid: int = lo + ((hi - lo + 1) >> 1)
+		var q: Dictionary = mkt.quote_buy(good_id, mid * qs)
+		if q.is_empty():
+			Int128Math.clear_error()
+			hi = mid - 1
+			continue
+		var total_pay_raw: int = -int(q["net_cash_delta_raw"])
+		if total_pay_raw <= silver_raw:
+			lo = mid
+		else:
+			hi = mid - 1
+	Int128Math.clear_error()
+	return maxi(0, lo)
+
+
+func preview_buy(city_id: String, good_id: String, units: int) -> Dictionary:
+	if _world == null or units <= 0:
+		return {"ok": false, "error": "買入數量須大於 0"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	Int128Math.clear_error()
+	var qty_raw_v: int = units * qty_scale()
+	var q: Dictionary = sim.market().quote_buy(good_id, qty_raw_v)
+	if q.is_empty():
+		var err_s: String = Int128Math.take_error()
+		return {"ok": false, "error": "庫存不足或報價無效（%s）" % err_s}
+	Int128Math.clear_error()
+	return {
+		"ok": true,
+		"qty_raw": qty_raw_v,
+		"trade_amount_raw": int(q["trade_amount_raw"]),
+		"tax_amount_raw": int(q["tax_amount_raw"]),
+		"total_cost_raw": -int(q["net_cash_delta_raw"]),
+	}
+
+
+func preview_unified_sell(city_id: String, fl: Fleet.FleetInstance, good_id: String, qty_raw_val: int) -> Dictionary:
+	if _world == null or fl == null or qty_raw_val <= 0:
+		return {"ok": false, "error": "賣出數量須大於 0"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	var held_raw: int = fl.cargo_hold.quantity_of(good_id)
+	var sell_qty_raw: int = mini(qty_raw_val, held_raw)
+	if sell_qty_raw <= 0:
+		return {"ok": false, "error": "船艙未持有該貨物"}
+	Int128Math.clear_error()
+	var mkt: Market = sim.market()
+	var bo_book: BuyOrders = sim.buy_order_book()
+	var m_scale: int = money_scale()
+	var rem_raw: int = sell_qty_raw
+	var urgent_qty_raw: int = 0
+	var market_qty_raw: int = 0
+	var total_gross_raw: int = 0
+	var total_tax_raw: int = 0
+	var total_net_raw: int = 0
+
+	var stock_before: int = mkt.max_buyable_quantity(good_id)
+	var cur_stock: int = stock_before
+	var ref_rate: PackedInt64Array = mkt.pricing_reference_rate.get(good_id, IntFrac.zero())
+	var is_spec: bool = mkt.is_specialty(good_id)
+	var orders: Array = bo_book.active_orders_for_good(good_id, mkt, fl.owner_account_ref) if not bo_book.is_empty() else []
+	var order_idx: int = 0
+
+	while rem_raw > 0:
+		var top_ord: Variant = null
+		var top_px: Array = BigFrac.from_int(-1)
+		if order_idx < orders.size():
+			top_ord = orders[order_idx]
+			top_px = BuyOrders.effective_buy_order_unit_price(top_ord as Dictionary, mkt)
+			if top_px.is_empty():
+				Int128Math.clear_error()
+				return {"ok": false, "error": "急單試算失敗"}
+		var cur_mkt_px: Array = mkt.price_model.price_at_big(good_id, cur_stock, ref_rate, is_spec)
+		if cur_mkt_px.is_empty():
+			Int128Math.clear_error()
+			return {"ok": false, "error": "市價試算失敗"}
+		if top_ord == null or BigFrac.cmp(cur_mkt_px, top_px) > 0:
+			var mkt_chunk: int = rem_raw
+			if top_ord != null:
+				if cur_stock == stock_before:
+					mkt_chunk = AutoRoute.max_sell_qty_within_price_limit(mkt, good_id, top_px, rem_raw)
+				else:
+					var lo: int = 0
+					var hi: int = rem_raw
+					while lo < hi:
+						var mid: int = lo + ((hi - lo + 1) >> 1)
+						var p_mid: Array = mkt.price_model.price_at_big(good_id, cur_stock + mid - 1, ref_rate, is_spec)
+						if not p_mid.is_empty() and BigFrac.cmp(p_mid, top_px) >= 0:
+							lo = mid
+						else:
+							hi = mid - 1
+					mkt_chunk = lo
+				if mkt_chunk < 0:
+					mkt_chunk = 0
+			if mkt_chunk > 0:
+				var area: Array = mkt.price_model.trade_value_big(good_id, cur_stock, cur_stock + mkt_chunk, ref_rate, is_spec)
+				if area.is_empty():
+					Int128Math.clear_error()
+					return {"ok": false, "error": "市場試算失敗"}
+				var trade_raw: int = Pricing.big_frac_to_money_raw(area, m_scale, FixedPoint.MoneyRounding.CITY_PAYS)
+				var tax_parts: Array = mkt.compute_trade_tax(trade_raw)
+				if tax_parts.is_empty():
+					Int128Math.clear_error()
+					return {"ok": false, "error": "稅率試算失敗"}
+				var tax_raw: int = int(tax_parts[0])
+				market_qty_raw += mkt_chunk
+				total_gross_raw += trade_raw
+				total_tax_raw += tax_raw
+				total_net_raw += trade_raw - tax_raw
+				cur_stock += mkt_chunk
+				rem_raw -= mkt_chunk
+				continue
+			if top_ord == null:
+				break
+		if top_ord == null:
+			break
+		var ord_d: Dictionary = top_ord as Dictionary
+		var take_raw: int = mini(rem_raw, int(ord_d["remaining_qty_raw"]))
+		if take_raw > 0:
+			var dq: Dictionary = bo_book.quote_delivery(String(ord_d["order_id"]), take_raw, mkt)
+			if dq.is_empty():
+				Int128Math.clear_error()
+				return {"ok": false, "error": "急單試算失敗"}
+			urgent_qty_raw += take_raw
+			total_gross_raw += int(dq["gross_amount_raw"])
+			total_tax_raw += int(dq["tax_amount_raw"])
+			total_net_raw += int(dq["seller_net_cash_delta_raw"])
+			rem_raw -= take_raw
+		order_idx += 1
+
+	Int128Math.clear_error()
+	var held_cost_raw: int = fl.cargo_hold.total_cost_of(good_id)
+	var cogs_est_raw: int = held_cost_raw if sell_qty_raw == held_raw else Int128Math.mul_div_floor(held_cost_raw, sell_qty_raw, held_raw)
+	return {
+		"ok": true,
+		"qty_raw": sell_qty_raw,
+		"urgent_qty_raw": urgent_qty_raw,
+		"market_qty_raw": market_qty_raw,
+		"gross_amount_raw": total_gross_raw,
+		"tax_amount_raw": total_tax_raw,
+		"net_cash_raw": total_net_raw,
+		"cogs_est_raw": cogs_est_raw,
+		"est_profit_raw": total_net_raw - cogs_est_raw,
+	}
+
+
+func preview_dispatch(fl: Fleet.FleetInstance, dest_port_id: String) -> Dictionary:
+	if _world == null or fl == null:
+		return {"ok": false, "error": "無效船隊"}
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return {"ok": false, "error": "船隊非停泊狀態"}
+	var origin: String = String(fl.current_port_id)
+	if origin == dest_port_id:
+		return {"ok": false, "error": "起點與目的港相同"}
+	Int128Math.clear_error()
+	var r_res: Dictionary = _world.sea_chart().shortest_route(origin, dest_port_id)
+	if not bool(r_res.get("ok", false)):
+		return {"ok": false, "error": "無法規劃航線"}
+	var route: Dictionary = r_res["route"]
+	var eff_speed: PackedInt64Array = _world.fleet_effective_speed(fl)
+	var min_voy_t: int = int(_world.config().get("min_voyage_ticks", 1))
+	var vt_res: Dictionary = SeaChart.compute_voyage_ticks(route["total"], eff_speed, min_voy_t)
+	if not bool(vt_res.get("ok", false)):
+		return {"ok": false, "error": "航時試算失敗"}
+	var voyage_ticks: int = int(vt_res["value"])
+	var now_tick: int = _world.current_tick()
+	var is_repairing: bool = fl.is_repairing(now_tick)
+	var repair_rem_ticks: int = maxi(0, fl.repair_complete_tick - now_tick) if is_repairing else 0
+	var requires_repair: bool = _world.fleet_requires_mandatory_repair(fl)
+	var earliest_dep: int = fl.earliest_departure_tick(port_min_stay_ticks())
+	var wait_ticks: int = maxi(0, earliest_dep - now_tick)
+
+	var light_extra_ticks: int = 0
+	var light_fee_raw: int = 0
+	var hlm: HarborLighterage = _world.harbor_lighterage_manager()
+	if hlm != null:
+		var pen: Dictionary = hlm.estimate_arrival_penalty(
+			fl.has_deep_draft_ship, fl.deep_draft_cargo_capacity, dest_port_id
+		)
+		light_extra_ticks = int(pen.get("extra_ticks", 0))
+		light_fee_raw = int(pen.get("fee_raw", 0))
+
+	var block_reason: String = ""
+	if is_repairing:
+		block_reason = "正在船塢維修，尚餘 %s" % format_ticks_duration(repair_rem_ticks)
+	elif requires_repair:
+		block_reason = "船體耐久低於 20% 紅線，須先修船才可出航"
+	elif wait_ticks > 0:
+		block_reason = "未滿最短停泊時間，尚餘 %s" % format_ticks_duration(wait_ticks)
+
+	Int128Math.clear_error()
+	return {
+		"ok": true,
+		"origin": origin,
+		"destination": dest_port_id,
+		"route": route,
+		"node_path": route["node_path"],
+		"total_distance_if": route["total"],
+		"voyage_ticks": voyage_ticks,
+		"wait_ticks": wait_ticks,
+		"is_repairing": is_repairing,
+		"repair_rem_ticks": repair_rem_ticks,
+		"requires_mandatory_repair": requires_repair,
+		"lighterage_extra_ticks": light_extra_ticks,
+		"lighterage_fee_raw": light_fee_raw,
+		"can_depart_now": block_reason.is_empty(),
+		"block_reason": block_reason,
+	}
+

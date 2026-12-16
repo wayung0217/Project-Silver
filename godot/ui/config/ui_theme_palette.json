@@ -17,8 +17,22 @@
     "lane_line": "#7A6A56",
     "lane_highlight": "#A63D33",
     "disabled_bg": "#4A433E",
-    "disabled_fg": "#8E8479"
+    "disabled_fg": "#8E8479",
+    "profit_green": "#3E6B52",
+    "loss_red": "#A63D33",
+    "good_slot_bg": "#EAE2D3",
+    "good_slot_border": "#CBBFA9",
+    "tab_active_bronze": "#7E6134",
+    "drawer_shadow": "#0000004D",
+    "band_0": "#A63D33",
+    "band_1": "#B86E2E",
+    "band_2": "#9C7A44",
+    "band_3": "#587B5A",
+    "band_4": "#3E6B52",
+    "route_active": "#A63D33",
+    "route_preview": "#9C7A44"
   },
+  "drawer_width": 510,
   "font_cache_paths": [
     "res://assets/fonts/NotoSerifCJKtc-Regular.otf",
     "res://assets/fonts/NotoSerifTC-Regular.otf"
