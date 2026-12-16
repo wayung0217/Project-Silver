@@ -1,0 +1,1699 @@
+extends RefCounted
+## Layer 8 多城市世界總時鐘與 M6 玩家操作介面。
+## 對應 src/silver_sim/world.py（WorldSimulationConfig ＋ MultiCityWorld）：
+##   - 24 tick 世界主循環（Step 0 待激活造船單 → Step 1 航行靠港／牙行郵袋／船損／駁船
+##     → Step 2 停港玩家自動航線與散商 AI 確定性排程 → Step 3 末 tick 全圖 Steps 1–11 同步日結）
+##   - 可重用 world_ctx 快取橋接（原地同步各城摘要與倉庫清單，避免每 tick 大量配置字典）
+##   - 完整 M6 玩家手動／自動航線／統銷急單／修船／拆併船隊／造船廠下單退單領船介面
+##   - 全圖金錢守恆 ＋ 全世界（倉庫＋船艙＋施工＋造船消耗）貨物雙重守恆 ＋ 獨立會計事件消費
+
+const Int128Math = preload("res://core/num/int128_math.gd")
+const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
+const FixedPoint = preload("res://core/num/fixed_point.gd")
+
+const Ledger = preload("res://core/economy/ledger.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
+const WarehouseRegistry = preload("res://core/economy/warehouse_registry.gd")
+const Pricing = preload("res://core/economy/pricing.gd")
+const Market = preload("res://core/economy/market.gd")
+const BuyOrders = preload("res://core/economy/buy_orders.gd")
+const Settlement = preload("res://core/economy/settlement.gd")
+const SingleCitySimulation = preload("res://core/economy/simulation.gd")
+const Accounting = preload("res://core/economy/accounting.gd")
+
+const SeaChart = preload("res://core/world/sea_chart.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
+const AutoRoute = preload("res://core/shipping/auto_route.gd")
+const HullRepair = preload("res://core/shipping/hull_repair.gd")
+const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
+const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
+const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
+
+const ERR_VALUE: String = "ValueError"
+const ERR_TYPE: String = "TypeError"
+const ERR_KEY: String = "KeyError"
+const ERR_RUNTIME: String = "RuntimeError"
+const ERR_OWNERSHIP: String = "FleetOwnershipError"
+const ERR_PERMISSION: String = "PermissionError"
+const ERR_NOT_DOCKED: String = "FleetNotDockedError"
+const ERR_INSUFFICIENT_FUNDS: String = "InsufficientFundsError"
+const ERR_CONSERVATION: String = "ConservationError"
+
+## 每日預設 tick 數、最低停港與航行時間（規格已定）。
+const DEFAULT_TICKS_PER_DAY: int = 24
+const DEFAULT_PORT_MIN_STAY_TICKS: int = 1
+const DEFAULT_MIN_VOYAGE_TICKS: int = 1
+const DEFAULT_GOOD_CARGO_SPACE_NUM: int = 1
+const DEFAULT_GOOD_CARGO_SPACE_DEN: int = 1
+
+const MIN_SCALE_VALUE: int = 1
+const MIN_TICKS_PER_DAY: int = 1
+const MIN_PORT_STAY_TICKS: int = 0
+const MIN_VOYAGE_TICKS: int = 1
+const FIRST_DAY_INDEX: int = 1
+const TICK_IN_DAY_OFFSET: int = 1
+const NO_TICK: int = -1
+const MIN_QTY_RAW: int = 0
+
+const ACCT_TYPE_POS: int = 0
+const ACCT_ENTITY_POS: int = 1
+const ACCT_PAIR_SIZE: int = 2
+const FRAC_NUM_POS: int = 0
+const FRAC_DEN_POS: int = 1
+const FRAC_PAIR_SIZE: int = 2
+const MEMO_CREW_WAGE_PREFIX: String = "crew_wage:"
+
+
+# ---------------------------------------------------------------- 共用檢查與轉換輔助
+
+static func _fail_res(err: String) -> Dictionary:
+	return {"ok": false, "error": err if not err.is_empty() else ERR_VALUE}
+
+
+static func _fail_from_state() -> Dictionary:
+	var e: String = Int128Math.take_error()
+	return _fail_res(e if not e.is_empty() else ERR_VALUE)
+
+
+static func _to_int_frac(v: Variant) -> PackedInt64Array:
+	if v is PackedInt64Array:
+		var p: PackedInt64Array = v
+		if IntFrac.is_valid(p):
+			return p
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	if v is Array:
+		var a: Array = v
+		if a.size() == FRAC_PAIR_SIZE and typeof(a[FRAC_NUM_POS]) == TYPE_INT and typeof(a[FRAC_DEN_POS]) == TYPE_INT:
+			return IntFrac.make(int(a[FRAC_NUM_POS]), int(a[FRAC_DEN_POS]))
+		Int128Math._fail(ERR_TYPE)
+		return PackedInt64Array()
+	if typeof(v) == TYPE_INT:
+		return IntFrac.from_int(int(v))
+	if typeof(v) == TYPE_STRING:
+		return FixedPoint.parse_decimal(String(v))
+	Int128Math._fail(ERR_TYPE)
+	return PackedInt64Array()
+
+
+static func _to_big_frac(v: Variant) -> Array:
+	if v is Array:
+		var a: Array = v
+		if BigFrac.is_valid(a):
+			return a
+		if a.size() == FRAC_PAIR_SIZE and typeof(a[FRAC_NUM_POS]) == TYPE_INT and typeof(a[FRAC_DEN_POS]) == TYPE_INT:
+			var n: int = int(a[FRAC_NUM_POS])
+			var d: int = int(a[FRAC_DEN_POS])
+			if d <= 0:
+				Int128Math._fail(ERR_VALUE)
+				return []
+			return BigFrac.make_ints(n, d)
+	if v is PackedInt64Array:
+		var p: PackedInt64Array = v
+		if IntFrac.is_valid(p):
+			return BigFrac.from_int_frac(p)
+	if typeof(v) == TYPE_INT:
+		return BigFrac.from_int(int(v))
+	if typeof(v) == TYPE_STRING:
+		var pf: PackedInt64Array = FixedPoint.parse_decimal(String(v))
+		if pf.is_empty():
+			return []
+		return BigFrac.from_int_frac(pf)
+	Int128Math._fail(ERR_TYPE)
+	return []
+
+
+static func _normalize_acct_ref(raw_acct: Variant) -> Array:
+	if not (raw_acct is Array):
+		return []
+	var arr: Array = raw_acct
+	if arr.size() != ACCT_PAIR_SIZE:
+		return []
+	if typeof(arr[ACCT_TYPE_POS]) != TYPE_STRING or typeof(arr[ACCT_ENTITY_POS]) != TYPE_STRING:
+		return []
+	return [String(arr[ACCT_TYPE_POS]), String(arr[ACCT_ENTITY_POS])]
+
+
+static func _merge_raw_map(dst: Dictionary, src: Dictionary) -> void:
+	for k_v in src:
+		var val: int = int(src[k_v])
+		if val > 0:
+			var ks: String = String(k_v)
+			dst[ks] = int(dst.get(ks, 0)) + val
+
+
+# ---------------------------------------------------------------- WorldSimulationConfig
+
+static func make_config(raw: Dictionary) -> Dictionary:
+	Int128Math.clear_error()
+	for req in ["money_scale", "qty_scale"]:
+		if not raw.has(req):
+			return _fail_res(ERR_KEY)
+	if typeof(raw["money_scale"]) != TYPE_INT or typeof(raw["qty_scale"]) != TYPE_INT:
+		return _fail_res(ERR_TYPE)
+	var money_scale: int = int(raw["money_scale"])
+	var qty_scale: int = int(raw["qty_scale"])
+	if money_scale < MIN_SCALE_VALUE or qty_scale < MIN_SCALE_VALUE:
+		return _fail_res(ERR_VALUE)
+
+	var tpd_v: Variant = raw.get("ticks_per_day", DEFAULT_TICKS_PER_DAY)
+	var stay_v: Variant = raw.get("port_min_stay_ticks", DEFAULT_PORT_MIN_STAY_TICKS)
+	var voy_v: Variant = raw.get("min_voyage_ticks", DEFAULT_MIN_VOYAGE_TICKS)
+	if typeof(tpd_v) != TYPE_INT or typeof(stay_v) != TYPE_INT or typeof(voy_v) != TYPE_INT:
+		return _fail_res(ERR_TYPE)
+	var ticks_per_day: int = int(tpd_v)
+	var port_min_stay_ticks: int = int(stay_v)
+	var min_voyage_ticks: int = int(voy_v)
+	if ticks_per_day < MIN_TICKS_PER_DAY or port_min_stay_ticks < MIN_PORT_STAY_TICKS or min_voyage_ticks < MIN_VOYAGE_TICKS:
+		return _fail_res(ERR_VALUE)
+
+	var def_space_v: Variant = raw.get("default_good_cargo_space", [DEFAULT_GOOD_CARGO_SPACE_NUM, DEFAULT_GOOD_CARGO_SPACE_DEN])
+	var def_space: PackedInt64Array = _to_int_frac(def_space_v)
+	if def_space.is_empty():
+		return _fail_from_state()
+	if IntFrac.sign(def_space) <= 0:
+		return _fail_res(ERR_VALUE)
+
+	var spaces_out: Dictionary = {}
+	if raw.has("per_good_cargo_spaces") and raw["per_good_cargo_spaces"] != null:
+		if not (raw["per_good_cargo_spaces"] is Dictionary):
+			return _fail_res(ERR_TYPE)
+		var raw_sp: Dictionary = raw["per_good_cargo_spaces"]
+		for gid_v in raw_sp:
+			var gid: String = String(gid_v)
+			if gid.is_empty():
+				return _fail_res(ERR_VALUE)
+			var sp: PackedInt64Array = _to_int_frac(raw_sp[gid_v])
+			if sp.is_empty():
+				return _fail_from_state()
+			if IntFrac.sign(sp) <= 0:
+				return _fail_res(ERR_VALUE)
+			spaces_out[gid] = sp
+
+	return {
+		"ok": true,
+		"config": {
+			"money_scale": money_scale,
+			"qty_scale": qty_scale,
+			"ticks_per_day": ticks_per_day,
+			"port_min_stay_ticks": port_min_stay_ticks,
+			"min_voyage_ticks": min_voyage_ticks,
+			"default_good_cargo_space": def_space,
+			"per_good_cargo_spaces": spaces_out,
+		},
+	}
+
+
+# ---------------------------------------------------------------- MultiCityWorld 狀態與建立
+
+var is_valid: bool = true
+var _config: Dictionary = {}
+var _sea_chart: SeaChart = null
+var _ledger: Ledger = null
+var _cities: Dictionary = {}
+var _city_ids: PackedStringArray = PackedStringArray()
+var _fleet_registry: Fleet.FleetRegistry = null
+
+var _trader_ai_handler: Variant = null
+var _city_expansion_handler: Variant = null
+var _intel_sync_hook: Variant = null
+var _hull_repair_manager: HullRepairManager = null
+var _harbor_lighterage_manager: HarborLighterage = null
+var _accounting_engine: Accounting = null
+var _shipbuilding_manager: Shipbuilding = null
+
+var _auto_routes: Dictionary = {}
+var _current_tick: int = 0
+var _current_day: int = 0
+var _day_start_goods: Dictionary = {}
+var _phase_timings_usec: Variant = null
+
+# 可重用 world_ctx 快取結構
+var _world_ctx: Dictionary = {}
+var _city_summaries: Dictionary = {}
+var _warehouses_by_key: Dictionary = {}
+var _harbor_depths: Dictionary = {}
+var _city_accounts_map: Dictionary = {}
+
+
+static func create(params: Dictionary) -> Dictionary:
+	Int128Math.clear_error()
+	for req in ["config", "sea_chart", "ledger", "cities", "fleet_registry"]:
+		if not params.has(req):
+			return _fail_res(ERR_KEY)
+
+	var cfg_v: Variant = params["config"]
+	var cfg: Dictionary
+	if cfg_v is Dictionary and (cfg_v as Dictionary).has("money_scale") and (cfg_v as Dictionary).has("default_good_cargo_space") and (cfg_v as Dictionary)["default_good_cargo_space"] is PackedInt64Array:
+		cfg = (cfg_v as Dictionary).duplicate(true)
+	else:
+		var cfg_res: Dictionary = make_config(cfg_v as Dictionary)
+		if not cfg_res.get("ok", false):
+			return cfg_res
+		cfg = cfg_res["config"]
+
+	if not (params["sea_chart"] is SeaChart) or not (params["ledger"] is Ledger) or not (params["fleet_registry"] is Fleet.FleetRegistry):
+		return _fail_res(ERR_TYPE)
+	var chart: SeaChart = params["sea_chart"]
+	var led: Ledger = params["ledger"]
+	var fleet_reg: Fleet.FleetRegistry = params["fleet_registry"]
+
+	var money_scale: int = int(cfg["money_scale"])
+	var qty_scale: int = int(cfg["qty_scale"])
+	if led.money_scale != money_scale:
+		return _fail_res(ERR_VALUE)
+	if fleet_reg.qty_scale != qty_scale or fleet_reg.money_scale != money_scale:
+		return _fail_res(ERR_VALUE)
+
+	if not (params["cities"] is Dictionary):
+		return _fail_res(ERR_TYPE)
+	var raw_cities: Dictionary = params["cities"]
+	if raw_cities.is_empty():
+		return _fail_res(ERR_VALUE)
+
+	var sorted_cids: Array = raw_cities.keys()
+	sorted_cids.sort()
+	var city_map: Dictionary = {}
+	for cid_v in sorted_cids:
+		var cid: String = String(cid_v)
+		var sim_v: Variant = raw_cities[cid_v]
+		if not (sim_v is SingleCitySimulation):
+			return _fail_res(ERR_TYPE)
+		var sim: SingleCitySimulation = sim_v
+		if sim.city_id() != cid:
+			return _fail_res(ERR_VALUE)
+		if not chart.is_port(cid):
+			return _fail_res(ERR_VALUE)
+		if sim.ledger() != led:
+			return _fail_res(ERR_VALUE)
+		if sim.city_warehouse().qty_scale != qty_scale or sim.city_warehouse().money_scale != money_scale:
+			return _fail_res(ERR_VALUE)
+		city_map[cid] = sim
+
+	var world = new()
+	world._config = cfg
+	world._sea_chart = chart
+	world._ledger = led
+	world._cities = city_map
+	world._city_ids = PackedStringArray(sorted_cids)
+	world._fleet_registry = fleet_reg
+	world._trader_ai_handler = params.get("trader_ai_handler", null)
+	world._city_expansion_handler = params.get("city_expansion_handler", null)
+	world._intel_sync_hook = params.get("intel_sync_hook", null)
+
+	var hrm_v: Variant = params.get("hull_repair_manager", null)
+	if hrm_v != null:
+		if not (hrm_v is HullRepairManager):
+			return _fail_res(ERR_TYPE)
+		world._hull_repair_manager = hrm_v
+
+	var hlm_v: Variant = params.get("harbor_lighterage_manager", null)
+	if hlm_v != null:
+		if not (hlm_v is HarborLighterage):
+			return _fail_res(ERR_TYPE)
+		world._harbor_lighterage_manager = hlm_v
+
+	var sbm_v: Variant = params.get("shipbuilding_manager", null)
+	if sbm_v != null:
+		if not (sbm_v is Shipbuilding):
+			return _fail_res(ERR_TYPE)
+		world._shipbuilding_manager = sbm_v
+
+	var acc_v: Variant = params.get("accounting_engine", null)
+	if acc_v != null:
+		if not (acc_v is Accounting):
+			return _fail_res(ERR_TYPE)
+		world._accounting_engine = acc_v
+
+	world._init_reusable_world_ctx()
+	if world._shipbuilding_manager != null:
+		var sb_cb: Callable = Callable(world, "_on_shipbuilding_buy_order_delivery")
+		for cid_s in world._city_ids:
+			(world._cities[cid_s] as SingleCitySimulation).set_shipbuilding_delivery_callback(sb_cb)
+
+	world._day_start_goods = world.snapshot_all_goods()
+	if world._accounting_engine != null:
+		world.set_accounting_engine(world._accounting_engine)
+	else:
+		for cid_s in world._city_ids:
+			(world._cities[cid_s] as SingleCitySimulation).set_accounting_engine(null, false)
+
+	return {"ok": true, "world": world}
+
+
+func _init_reusable_world_ctx() -> void:
+	_city_summaries.clear()
+	_warehouses_by_key.clear()
+	_harbor_depths.clear()
+	_city_accounts_map.clear()
+
+	for cid_s in _city_ids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var acct: Array = sim.city_account()
+		_city_accounts_map[cid_s] = [String(acct[ACCT_TYPE_POS]), String(acct[ACCT_ENTITY_POS])]
+		_city_summaries[cid_s] = {
+			"market": sim.market(),
+			"city_warehouse": sim.city_warehouse(),
+			"buy_order_book": sim.buy_order_book(),
+			"construction_manager": sim.construction_manager(),
+			"construction": sim.construction_manager(),
+			"tracked_goods": sim.tracked_goods(),
+			"has_gathering_city_construction_for_good": Callable(sim, "has_gathering_city_construction_for_good"),
+			"total_population": sim.total_population(),
+			"active_daily_production_by_good": sim.active_daily_production_by_good(),
+			"active_workshop_counts_by_good": sim.active_workshop_counts_by_good(),
+		}
+		if _harbor_lighterage_manager != null:
+			_harbor_depths[cid_s] = _harbor_lighterage_manager.harbor_depth_of(cid_s)
+		else:
+			_harbor_depths[cid_s] = HarborLighterage.DEPTH_DEEP
+
+	_sync_warehouses_cache()
+
+	var hull_scale: int = HullRepair.DEFAULT_HULL_SCALE
+	if _hull_repair_manager != null:
+		hull_scale = int(_hull_repair_manager.config["hull_scale"])
+
+	_world_ctx = {
+		"config": _config,
+		"sea_chart": _sea_chart,
+		"ledger": _ledger,
+		"fleet_registry": _fleet_registry,
+		"hull_repair_manager": _hull_repair_manager,
+		"harbor_lighterage_manager": _harbor_lighterage_manager,
+		"shipbuilding_manager": _shipbuilding_manager,
+		"harbor_depths": _harbor_depths,
+		"cities": _city_summaries,
+		"city_sims": _cities,
+		"city_accounts": _city_accounts_map,
+		"warehouses": _warehouses_by_key,
+		"current_tick": _current_tick,
+		"active_round_index": active_round_index(),
+		"ticks_per_day": int(_config["ticks_per_day"]),
+		"hull_scale": hull_scale,
+		"depart_fleet_with_hooks": Callable(self, "_hook_depart_fleet"),
+		"deliver_fleet_to_port_buy_order": Callable(self, "_hook_deliver_fleet_to_buy_order"),
+	}
+
+
+func _sync_city_summary(cid: String) -> void:
+	if not _cities.has(cid) or not _city_summaries.has(cid):
+		return
+	var sim: SingleCitySimulation = _cities[cid]
+	var cs: Dictionary = _city_summaries[cid]
+	cs["construction_manager"] = sim.construction_manager()
+	cs["construction"] = sim.construction_manager()
+	cs["total_population"] = sim.total_population()
+	cs["active_daily_production_by_good"] = sim.active_daily_production_by_good()
+	cs["active_workshop_counts_by_good"] = sim.active_workshop_counts_by_good()
+
+
+func _sync_warehouses_cache() -> void:
+	_warehouses_by_key.clear()
+	for cid_s in _city_ids:
+		var reg: WarehouseRegistry = (_cities[cid_s] as SingleCitySimulation).warehouse_registry()
+		for wh_v in reg.list_warehouses():
+			var wh: Warehouse = wh_v
+			_warehouses_by_key[WarehouseRegistry.key_of(wh.owner_type, wh.city_id, wh.owner_id)] = wh
+
+
+func _sync_world_ctx_clock() -> void:
+	_world_ctx["current_tick"] = _current_tick
+	_world_ctx["active_round_index"] = active_round_index()
+
+
+# ---------------------------------------------------------------- 剖析與屬性存取器
+
+func enable_phase_profiling() -> Dictionary:
+	var timings: Dictionary = {}
+	_phase_timings_usec = timings
+	for cid_s in _city_ids:
+		(_cities[cid_s] as SingleCitySimulation).set_phase_timings_usec(timings)
+	if _trader_ai_handler != null and (_trader_ai_handler as Object).has_method("set_phase_timings_usec"):
+		(_trader_ai_handler as Object).call("set_phase_timings_usec", timings)
+	if _intel_sync_hook != null and (_intel_sync_hook as Object).has_method("set_phase_timings_usec"):
+		(_intel_sync_hook as Object).call("set_phase_timings_usec", timings)
+	if _accounting_engine != null and (_accounting_engine as Object).has_method("set_phase_timings_usec"):
+		(_accounting_engine as Object).call("set_phase_timings_usec", timings)
+	return timings
+
+
+func phase_timings_snapshot_usec() -> Dictionary:
+	if _phase_timings_usec == null:
+		return {}
+	return (_phase_timings_usec as Dictionary).duplicate()
+
+
+func config() -> Dictionary:
+	return _config
+
+
+func sea_chart() -> SeaChart:
+	return _sea_chart
+
+
+func ledger() -> Ledger:
+	return _ledger
+
+
+func fleet_registry() -> Fleet.FleetRegistry:
+	return _fleet_registry
+
+
+func hull_repair_manager() -> HullRepairManager:
+	return _hull_repair_manager
+
+
+func harbor_lighterage_manager() -> HarborLighterage:
+	return _harbor_lighterage_manager
+
+
+func accounting_engine() -> Accounting:
+	return _accounting_engine
+
+
+func shipbuilding_manager() -> Shipbuilding:
+	return _shipbuilding_manager
+
+
+func world_ctx() -> Dictionary:
+	_sync_world_ctx_clock()
+	return _world_ctx
+
+
+func current_tick() -> int:
+	return _current_tick
+
+
+func current_day() -> int:
+	return _current_day
+
+
+func active_round_index() -> int:
+	return _current_day + FIRST_DAY_INDEX
+
+
+func intel_sync_hook() -> Variant:
+	return _intel_sync_hook
+
+
+func trader_ai_handler() -> Variant:
+	return _trader_ai_handler
+
+
+func city_expansion_handler() -> Variant:
+	return _city_expansion_handler
+
+
+func set_trader_ai_handler(handler: Variant) -> void:
+	_trader_ai_handler = handler
+	if _phase_timings_usec != null and handler != null and (handler as Object).has_method("set_phase_timings_usec"):
+		(handler as Object).call("set_phase_timings_usec", _phase_timings_usec)
+
+
+func set_city_expansion_handler(handler: Variant) -> void:
+	_city_expansion_handler = handler
+
+
+func set_intel_sync_hook(hook: Variant) -> void:
+	_intel_sync_hook = hook
+	if _phase_timings_usec != null and hook != null and (hook as Object).has_method("set_phase_timings_usec"):
+		(hook as Object).call("set_phase_timings_usec", _phase_timings_usec)
+
+
+func set_accounting_engine(engine: Variant) -> void:
+	if engine != null and not (engine is Accounting):
+		Int128Math._fail(ERR_TYPE)
+		return
+	_accounting_engine = engine
+	for cid_s in _city_ids:
+		(_cities[cid_s] as SingleCitySimulation).set_accounting_engine(_accounting_engine, false)
+	if _accounting_engine != null:
+		if _phase_timings_usec != null and (_accounting_engine as Object).has_method("set_phase_timings_usec"):
+			(_accounting_engine as Object).call("set_phase_timings_usec", _phase_timings_usec)
+		_accounting_engine.capture_initial_baselines(to_accounting_ctx())
+
+
+func to_accounting_ctx() -> Dictionary:
+	return {
+		"ledger": _ledger,
+		"warehouses": all_warehouses(),
+		"fleets": _fleet_registry.list_fleets(),
+		"fleet_registry": _fleet_registry,
+		"city_accounts": _city_accounts_map,
+	}
+
+
+func get_city(city_id: String) -> SingleCitySimulation:
+	if not _cities.has(city_id):
+		Int128Math._fail(ERR_KEY)
+		return null
+	return _cities[city_id]
+
+
+func list_city_ids() -> PackedStringArray:
+	return _city_ids
+
+
+func get_player_warehouse(city_id: String, player_id: String) -> Warehouse:
+	if not _cities.has(city_id):
+		Int128Math._fail(ERR_KEY)
+		return null
+	var reg: WarehouseRegistry = (_cities[city_id] as SingleCitySimulation).warehouse_registry()
+	var target_key: String = WarehouseRegistry.key_of(Warehouse.OwnerType.PLAYER, city_id, player_id)
+	if _warehouses_by_key.has(target_key):
+		return _warehouses_by_key[target_key]
+	for wh_v in reg.list_warehouses():
+		var wh: Warehouse = wh_v
+		if wh.owner_type == Warehouse.OwnerType.PLAYER and wh.owner_id == player_id:
+			_warehouses_by_key[target_key] = wh
+			return wh
+	return null
+
+
+func create_player_warehouse(city_id: String, player_id: String) -> Warehouse:
+	if not _cities.has(city_id):
+		Int128Math._fail(ERR_KEY)
+		return null
+	var reg: WarehouseRegistry = (_cities[city_id] as SingleCitySimulation).warehouse_registry()
+	var wh: Warehouse = reg.create_warehouse(Warehouse.OwnerType.PLAYER, city_id, player_id)
+	if wh != null:
+		_warehouses_by_key[WarehouseRegistry.key_of(Warehouse.OwnerType.PLAYER, city_id, player_id)] = wh
+	return wh
+
+
+func all_warehouses() -> Array:
+	var out: Array = []
+	for cid_s in _city_ids:
+		var reg: WarehouseRegistry = (_cities[cid_s] as SingleCitySimulation).warehouse_registry()
+		for wh_v in reg.list_warehouses():
+			out.append(wh_v)
+	return out
+
+
+func snapshot_all_goods() -> Dictionary:
+	var res: Dictionary = Fleet.snapshot_global_goods(
+		all_warehouses(), _fleet_registry.list_fleets(), int(_config["qty_scale"])
+	)
+	if not res.get("ok", false):
+		return {}
+	return res["totals"]
+
+
+# ---------------------------------------------------------------- 內部記帳與 Callback 橋接
+
+func _consume_accounting_events(events: Array) -> Dictionary:
+	if _accounting_engine == null or events.is_empty():
+		return {"ok": true}
+	return _accounting_engine.consume_events(events)
+
+
+func _record_shipbuilding_consumed_by_port(by_port: Dictionary) -> void:
+	for pid_v in by_port:
+		var pid: String = String(pid_v)
+		if not _cities.has(pid):
+			continue
+		var sim: SingleCitySimulation = _cities[pid]
+		var gmap: Dictionary = by_port[pid_v]
+		for gid_v in gmap:
+			var q_raw: int = int(gmap[gid_v])
+			if q_raw > 0:
+				sim.record_shipbuilding_consumed(String(gid_v), q_raw)
+
+
+func _on_shipbuilding_buy_order_delivery(order_id: String, good_id: String, qty_raw: int, gross_amount_raw: int) -> Dictionary:
+	if _shipbuilding_manager == null:
+		return {}
+	_sync_world_ctx_clock()
+	return _shipbuilding_manager.receive_buy_order_delivery(
+		order_id, good_id, qty_raw, gross_amount_raw, _world_ctx, active_round_index()
+	)
+
+
+func _hook_depart_fleet(fleet_id: String, destination_port_id: String, tick_override: Variant = null) -> Dictionary:
+	return depart_fleet_with_hooks(fleet_id, destination_port_id, tick_override)
+
+
+func _hook_deliver_fleet_to_buy_order(fleet_id: String, order_id: String, qty_raw: int) -> Dictionary:
+	var res: Dictionary = deliver_fleet_to_port_buy_order(fleet_id, order_id, qty_raw)
+	if not res.get("ok", false):
+		return res
+	# city.deliver_fleet_to_buy_order 已在內部消費會計事件並累計 _pending_shipbuilding_consumed_raw，
+	# 因此此處固定回傳空事件與空消耗增量，杜絕由 trader_ai 再次重複記入。
+	return {
+		"ok": true,
+		"receipt": res,
+		"accounting_events": [],
+		"shipbuilding_consumed_delta": {},
+	}
+
+
+# ---------------------------------------------------------------- 港埠／船廠升級與造船玩家 API
+
+func upgrade_harbor_to_deep(port_id: String) -> Dictionary:
+	if _harbor_lighterage_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var upgraded: Variant = _harbor_lighterage_manager.upgrade_harbor_to_deep(port_id)
+	if upgraded == null:
+		return _fail_from_state()
+	if bool(upgraded):
+		_harbor_depths[port_id] = HarborLighterage.DEPTH_DEEP
+	return {"ok": true, "upgraded": bool(upgraded)}
+
+
+func upgrade_shipyard_tier(city_id: String, new_tier: String) -> Dictionary:
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var tier_out: String = _shipbuilding_manager.upgrade_tier(city_id, new_tier)
+	if tier_out.is_empty():
+		return _fail_from_state()
+	return {"ok": true, "tier": tier_out}
+
+
+func inspect_shipyard(city_id: String) -> Dictionary:
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var depth: String = _harbor_lighterage_manager.harbor_depth_of(city_id) if _harbor_lighterage_manager != null else HarborLighterage.DEPTH_DEEP
+	var snap: Dictionary = _shipbuilding_manager.inspect_shipyard(city_id, depth)
+	if snap.is_empty():
+		return _fail_from_state()
+	return {"ok": true, "snapshot": snap}
+
+
+func quote_shipbuilding_order(city_id: String, ship_type_id: String) -> Dictionary:
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var depth: String = _harbor_lighterage_manager.harbor_depth_of(city_id) if _harbor_lighterage_manager != null else HarborLighterage.DEPTH_DEEP
+	var quote: Dictionary = _shipbuilding_manager.quote_order(city_id, ship_type_id, depth)
+	if quote.is_empty():
+		return _fail_from_state()
+	return {"ok": true, "quote": quote}
+
+
+func player_order_ship(
+		player_account: Variant,
+		port_id: String,
+		ship_type_id: String,
+		target_fleet_id: Variant = null) -> Dictionary:
+	var acct: Array = _normalize_acct_ref(player_account)
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if acct.is_empty() or String(acct[ACCT_TYPE_POS]) != player_type:
+		return _fail_res(ERR_PERMISSION)
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _shipbuilding_manager.place_order(
+		_world_ctx, port_id, acct, ship_type_id, target_fleet_id, null, false, null
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_cancel_shipbuilding_order(player_account: Variant, order_id: String) -> Dictionary:
+	var acct: Array = _normalize_acct_ref(player_account)
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if acct.is_empty() or String(acct[ACCT_TYPE_POS]) != player_type:
+		return _fail_res(ERR_PERMISSION)
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _shipbuilding_manager.cancel_player_order(
+		_world_ctx, order_id, acct, active_round_index()
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_claim_shipbuilding_order(
+		player_account: Variant,
+		order_id: String,
+		target_fleet_id: Variant = null,
+		new_fleet_id: Variant = null) -> Dictionary:
+	var acct: Array = _normalize_acct_ref(player_account)
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if acct.is_empty() or String(acct[ACCT_TYPE_POS]) != player_type:
+		return _fail_res(ERR_PERMISSION)
+	if _shipbuilding_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _shipbuilding_manager.claim_order(
+		_world_ctx, order_id, acct, active_round_index(), _current_tick, target_fleet_id, new_fleet_id
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func list_shipbuilding_orders(
+		port_id: Variant = null,
+		buyer_account: Variant = null,
+		status: Variant = null) -> Array:
+	if _shipbuilding_manager == null:
+		return []
+	return _shipbuilding_manager.list_orders(port_id, buyer_account, null, status)
+
+
+# ---------------------------------------------------------------- 玩家自動航線管理
+
+func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController) -> Dictionary:
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	if auto_route == null:
+		return _fail_res(ERR_TYPE)
+	_auto_routes[fleet_id] = auto_route
+	return {"ok": true}
+
+
+func get_player_auto_route(fleet_id: String) -> Variant:
+	return _auto_routes.get(fleet_id, null)
+
+
+func pause_player_auto_route(fleet_id: String) -> Dictionary:
+	if not _auto_routes.has(fleet_id):
+		return _fail_res(ERR_KEY)
+	(_auto_routes[fleet_id] as AutoRoute.RouteController).pause()
+	return {"ok": true}
+
+
+func resume_player_auto_route(fleet_id: String) -> Dictionary:
+	if not _auto_routes.has(fleet_id):
+		return _fail_res(ERR_KEY)
+	(_auto_routes[fleet_id] as AutoRoute.RouteController).resume()
+	return {"ok": true}
+
+
+func clear_player_auto_route(fleet_id: String) -> void:
+	_auto_routes.erase(fleet_id)
+
+
+# ---------------------------------------------------------------- 玩家停港手動買賣、倉船互搬與統一市場賣貨
+
+func player_buy_for_fleet(fleet_id: String, good_id: String, quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.current_port_id == null:
+		return _fail_res(ERR_VALUE)
+	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
+	if city == null:
+		return _fail_from_state()
+	var rcpt: Dictionary = Fleet.fleet_buy_from_market(
+		fl, city.market(), active_round_index(), _current_tick,
+		good_id, quantity_raw, _config["per_good_cargo_spaces"], _config["default_good_cargo_space"]
+	)
+	if rcpt.is_empty():
+		return _fail_from_state()
+	var acc_r: Dictionary = _consume_accounting_events(rcpt.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return {"ok": true, "receipt": rcpt}
+
+
+func player_sell_from_fleet(fleet_id: String, good_id: String, quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.current_port_id == null:
+		return _fail_res(ERR_VALUE)
+	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
+	if city == null:
+		return _fail_from_state()
+	var rcpt: Dictionary = Fleet.fleet_sell_to_market(
+		fl, city.market(), active_round_index(), good_id, quantity_raw
+	)
+	if rcpt.is_empty():
+		return _fail_from_state()
+	var acc_r: Dictionary = _consume_accounting_events(rcpt.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return {"ok": true, "receipt": rcpt}
+
+
+func player_load_from_warehouse(fleet_id: String, good_id: String, quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.current_port_id == null:
+		return _fail_res(ERR_VALUE)
+	var wh: Warehouse = get_player_warehouse(String(fl.current_port_id), String(fl.owner_account_ref[ACCT_ENTITY_POS]))
+	if wh == null:
+		return _fail_res(ERR_KEY)
+	var cost_raw: int = Fleet.transfer_warehouse_to_fleet(
+		fl, wh, _current_tick, good_id, quantity_raw,
+		_config["per_good_cargo_spaces"], _config["default_good_cargo_space"]
+	)
+	if cost_raw < 0:
+		return _fail_from_state()
+	return {"ok": true, "cost_raw": cost_raw}
+
+
+func player_unload_to_warehouse(fleet_id: String, good_id: String, quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.current_port_id == null:
+		return _fail_res(ERR_VALUE)
+	var wh: Warehouse = get_player_warehouse(String(fl.current_port_id), String(fl.owner_account_ref[ACCT_ENTITY_POS]))
+	if wh == null:
+		return _fail_res(ERR_KEY)
+	var cost_raw: int = Fleet.transfer_fleet_to_warehouse(fl, wh, good_id, quantity_raw)
+	if cost_raw < 0:
+		return _fail_from_state()
+	return {"ok": true, "cost_raw": cost_raw}
+
+
+func deliver_fleet_to_port_buy_orders(fleet_id: String, good_id: String, max_quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
+	if city == null:
+		return _fail_from_state()
+	return city.deliver_fleet_to_buy_orders(fl, good_id, max_quantity_raw, active_round_index())
+
+
+func deliver_fleet_to_port_buy_order(fleet_id: String, order_id: String, quantity_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
+	if city == null:
+		return _fail_from_state()
+	return city.deliver_fleet_to_buy_order(fl, order_id, quantity_raw, active_round_index())
+
+
+func get_port_market_sell_display(city_id: String, good_id: String, exclude_owner: Variant = null) -> Dictionary:
+	Int128Math.clear_error()
+	var city: SingleCitySimulation = get_city(city_id)
+	if city == null:
+		return _fail_from_state()
+	var snap: Dictionary = city.buy_order_book().inspect_market_sell_display(good_id, city.market(), exclude_owner)
+	if snap.is_empty():
+		return _fail_from_state()
+	return {"ok": true, "snapshot": snap}
+
+
+static func _max_player_order_affordable_qty(
+		book: BuyOrders,
+		order_id: String,
+		local_market: Market,
+		avail_money_raw: int,
+		deliver_qty_raw: int,
+		qty_scale: int,
+		money_scale: int,
+		eff_px_bf: Array) -> int:
+	if avail_money_raw <= 0 or BigFrac.sign_of(eff_px_bf) <= 0:
+		return 0
+	var num_bi: PackedInt64Array = BigInt.sub(
+		BigInt.mul(BigInt.mul(BigInt.from_int(avail_money_raw + 1), BigInt.from_int(qty_scale)), eff_px_bf[FRAC_DEN_POS]),
+		BigInt.from_int(1)
+	)
+	var den_bi: PackedInt64Array = BigInt.mul(eff_px_bf[FRAC_NUM_POS], BigInt.from_int(money_scale))
+	var q_bi: PackedInt64Array = BigInt.floor_div(num_bi, den_bi)
+	if BigInt.sign_of(q_bi) <= 0:
+		return 0
+	var max_aff_raw: int = deliver_qty_raw
+	if BigInt.cmp(q_bi, BigInt.from_int(deliver_qty_raw)) < 0:
+		max_aff_raw = BigInt.to_int(q_bi)
+	while max_aff_raw > 0:
+		var cand_raw: int = mini(deliver_qty_raw, max_aff_raw)
+		var q_quote: Dictionary = book.quote_delivery(order_id, cand_raw, local_market)
+		if q_quote.is_empty():
+			return 0
+		if int(q_quote["gross_amount_raw"]) <= avail_money_raw:
+			return cand_raw
+		max_aff_raw = cand_raw - 1
+	return 0
+
+
+func sell_fleet_cargo_at_port(
+		fleet_id: String,
+		good_id: String,
+		quantity_raw: int,
+		min_marginal_price: Variant = null) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var port_id: String = String(fl.current_port_id)
+	var city: SingleCitySimulation = get_city(port_id)
+	if city == null:
+		return _fail_from_state()
+	if quantity_raw < MIN_QTY_RAW:
+		return _fail_res(ERR_VALUE)
+
+	var market: Market = city.market()
+	var bo_book: BuyOrders = city.buy_order_book()
+	var qty_scale: int = int(_config["qty_scale"])
+	var money_scale: int = int(_config["money_scale"])
+	var held_raw: int = fl.cargo_hold.quantity_of(good_id)
+	var remaining_raw: int = mini(quantity_raw, held_raw)
+
+	var min_px_bf: Array = BigFrac.zero()
+	if min_marginal_price != null:
+		min_px_bf = _to_big_frac(min_marginal_price)
+		if min_px_bf.is_empty():
+			return _fail_from_state()
+
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var bo_receipts: Array = []
+	var mkt_receipts: Array = []
+	var total_sold_raw: int = 0
+	var total_net_raw: int = 0
+	var skipped_order_ids: Dictionary = {}
+
+	while remaining_raw > 0:
+		var top_order: Variant = null
+		var top_order_px: Array = BigFrac.from_int(-1)
+		if not bo_book.is_empty():
+			for cand_v in bo_book.active_orders_for_good(good_id, market, fl.owner_account_ref):
+				var cand: Dictionary = cand_v
+				var coid: String = String(cand["order_id"])
+				if skipped_order_ids.has(coid):
+					continue
+				var eff_px: Array = BuyOrders.effective_buy_order_unit_price(cand, market)
+				if eff_px.is_empty():
+					return _fail_from_state()
+				if BigFrac.cmp(eff_px, min_px_bf) < 0:
+					continue
+				top_order = cand
+				top_order_px = eff_px
+				break
+
+		var cur_mkt_px: Array = BigFrac.from_int_frac(market.current_price(good_id))
+		var use_market: bool = (top_order == null or BigFrac.cmp(cur_mkt_px, top_order_px) > 0) and BigFrac.cmp(cur_mkt_px, min_px_bf) >= 0
+		if use_market:
+			var mkt_chunk_raw: int = remaining_raw
+			if top_order != null or min_marginal_price != null:
+				var mkt_limit_bf: Array = min_px_bf if top_order == null else BigFrac.max_val(min_px_bf, top_order_px)
+				mkt_chunk_raw = AutoRoute.max_sell_qty_within_price_limit(market, good_id, mkt_limit_bf, remaining_raw)
+				if mkt_chunk_raw < 0:
+					return _fail_from_state()
+			if mkt_chunk_raw > 0:
+				var rcpt_s: Dictionary = Fleet.fleet_sell_to_market(
+					fl, market, active_round_index(), good_id, mkt_chunk_raw
+				)
+				if rcpt_s.is_empty():
+					return _fail_from_state()
+				var acc_r: Dictionary = _consume_accounting_events(rcpt_s.get("accounting_events", []))
+				if not acc_r.get("ok", false):
+					return acc_r
+				mkt_receipts.append(rcpt_s)
+				total_sold_raw += mkt_chunk_raw
+				total_net_raw += int((rcpt_s["quote"] as Dictionary)["net_cash_delta_raw"])
+				remaining_raw -= mkt_chunk_raw
+				continue
+			if top_order == null:
+				break
+
+		if top_order == null:
+			break
+
+		var ord_dict: Dictionary = top_order
+		var ord_id: String = String(ord_dict["order_id"])
+		var ord_owner: Array = ord_dict["owner_account"]
+		var deliver_qty_raw: int = mini(remaining_raw, int(ord_dict["remaining_qty_raw"]))
+		if String(ord_owner[ACCT_TYPE_POS]) == player_type:
+			var p_idx: int = _ledger.find_account(Ledger.AccountType.PLAYER, String(ord_owner[ACCT_ENTITY_POS]))
+			var avail_money_raw: int = maxi(0, _ledger.balance_of(p_idx)) if p_idx >= 0 else 0
+			var capped_raw: int = _max_player_order_affordable_qty(
+				bo_book, ord_id, market, avail_money_raw, deliver_qty_raw, qty_scale, money_scale, top_order_px
+			)
+			if capped_raw <= 0:
+				skipped_order_ids[ord_id] = true
+				continue
+			deliver_qty_raw = capped_raw
+
+		if deliver_qty_raw <= 0:
+			skipped_order_ids[ord_id] = true
+			continue
+
+		var bo_res: Dictionary = city.deliver_fleet_to_buy_order(fl, ord_id, deliver_qty_raw, active_round_index())
+		if not bo_res.get("ok", false):
+			if String(bo_res.get("error", "")) == ERR_INSUFFICIENT_FUNDS:
+				skipped_order_ids[ord_id] = true
+				continue
+			return bo_res
+		bo_receipts.append(bo_res)
+		var q_info: Dictionary = bo_res["quote"]
+		var deliv_raw: int = int(q_info["qty_raw"])
+		total_sold_raw += deliv_raw
+		total_net_raw += int(q_info["seller_net_cash_delta_raw"])
+		remaining_raw -= deliv_raw
+
+	return {
+		"ok": true,
+		"city_id": port_id,
+		"fleet_id": fleet_id,
+		"good_id": good_id,
+		"buy_order_receipts": bo_receipts,
+		"market_receipts": mkt_receipts,
+		"total_sold_qty_raw": total_sold_raw,
+		"total_net_cash_delta_raw": total_net_raw,
+	}
+
+
+# ---------------------------------------------------------------- 起航、修船與船隊拆併 API
+
+func depart_fleet_with_hooks(fleet_id: String, destination_port_id: String, tick_override: Variant = null) -> Dictionary:
+	Int128Math.clear_error()
+	var tick: int = _current_tick if tick_override == null else int(tick_override)
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var origin_port_id: Variant = fl.current_port_id
+	var hull_cfg: Variant = _hull_repair_manager.config if _hull_repair_manager != null else null
+	var dep_res: Dictionary = _fleet_registry.depart_fleet(
+		fleet_id, destination_port_id, _sea_chart, tick,
+		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg
+	)
+	if not dep_res.get("ok", false):
+		return dep_res
+	if _hull_repair_manager != null:
+		_hull_repair_manager.record_departure(fl.to_repair_dict(), tick)
+	if _intel_sync_hook != null and origin_port_id != null and _cities.has(String(origin_port_id)):
+		_sync_world_ctx_clock()
+		var dep_hook_res: Variant = (_intel_sync_hook as Object).call(
+			"on_fleet_departure", _world_ctx, fl, String(origin_port_id), tick
+		)
+		if dep_hook_res is Dictionary and not bool((dep_hook_res as Dictionary).get("ok", true)):
+			return dep_hook_res as Dictionary
+	return dep_res
+
+
+func fleet_effective_speed(fleet: Fleet.FleetInstance) -> PackedInt64Array:
+	if _hull_repair_manager == null:
+		return fleet.speed_cells_per_tick
+	return _hull_repair_manager.fleet_effective_speed(fleet.to_repair_dict())
+
+
+func fleet_requires_mandatory_repair(fleet: Fleet.FleetInstance) -> bool:
+	if _hull_repair_manager == null:
+		return false
+	return _hull_repair_manager.fleet_requires_mandatory_repair(fleet.to_repair_dict())
+
+
+func quote_fleet_repair(fleet_id: String, target_ratio: Variant = null) -> Dictionary:
+	if _hull_repair_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	return _hull_repair_manager.quote_fleet_repair(fl.to_repair_dict(), String(fl.current_port_id), target_ratio)
+
+
+func player_repair_fleet(fleet_id: String, target_ratio: Variant = null) -> Dictionary:
+	if _hull_repair_manager == null or not _hull_repair_manager.enabled():
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var hull_cfg: Dictionary = _hull_repair_manager.config
+	var resolved_target: Variant = hull_cfg["routine_repair_target_ratio"] if target_ratio == null else target_ratio
+	var nature: int = Ledger.ExpenseNature.PASSIVE if bool(hull_cfg["allow_manual_negative_repair_overdraft"]) else Ledger.ExpenseNature.ACTIVE
+	var res: Dictionary = _hull_repair_manager.execute_repair(
+		fl.to_repair_dict(), String(fl.current_port_id), _ledger,
+		active_round_index(), _current_tick, int(_config["port_min_stay_ticks"]),
+		resolved_target, HullRepair.TRIGGER_MANUAL, nature
+	)
+	if not res.get("ok", false):
+		return res
+	if res.get("fleet_update", null) != null:
+		if not fl.apply_repair_update(res["fleet_update"]):
+			return _fail_from_state()
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_emergency_repair_fleet(fleet_id: String) -> Dictionary:
+	if _hull_repair_manager == null or not _hull_repair_manager.enabled():
+		return _fail_res(ERR_RUNTIME)
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var hull_cfg: Dictionary = _hull_repair_manager.config
+	if IntFrac.cmp(fl.min_hull_ratio, hull_cfg["red_zone_mandatory_ratio"]) > 0:
+		return _fail_res(ERR_VALUE)
+	var q_res: Dictionary = _hull_repair_manager.quote_fleet_repair(
+		fl.to_repair_dict(), String(fl.current_port_id), hull_cfg["emergency_repair_target_ratio"]
+	)
+	if not q_res.get("ok", false):
+		return q_res
+	var bal_raw: int = _ledger.balance_of(fl.owner_account_idx)
+	if bal_raw >= int((q_res["quote"] as Dictionary)["total_cost"]):
+		return _fail_res(ERR_VALUE)
+	var res: Dictionary = _hull_repair_manager.execute_repair(
+		fl.to_repair_dict(), String(fl.current_port_id), _ledger,
+		active_round_index(), _current_tick, int(_config["port_min_stay_ticks"]),
+		hull_cfg["emergency_repair_target_ratio"], HullRepair.TRIGGER_MANUAL_EMERGENCY, Ledger.ExpenseNature.PASSIVE
+	)
+	if not res.get("ok", false):
+		return res
+	if res.get("fleet_update", null) != null:
+		if not fl.apply_repair_update(res["fleet_update"]):
+			return _fail_from_state()
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_depart_fleet(fleet_id: String, destination_port_id: String) -> Dictionary:
+	return depart_fleet_with_hooks(fleet_id, destination_port_id, _current_tick)
+
+
+func player_merge_fleets(target_fleet_id: String, source_fleet_id: String) -> Dictionary:
+	var res: Dictionary = _fleet_registry.merge_fleets(
+		target_fleet_id, source_fleet_id, _current_tick, int(_config["port_min_stay_ticks"])
+	)
+	if not res.get("ok", false):
+		return res
+	_auto_routes.erase(source_fleet_id)
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_split_fleet(
+		source_fleet_id: String,
+		new_fleet_id: String,
+		moved_ship_ids: Array,
+		cargo_transfers: Dictionary = {}) -> Dictionary:
+	var res: Dictionary = _fleet_registry.split_fleet(
+		source_fleet_id, new_fleet_id, moved_ship_ids, cargo_transfers,
+		_config["per_good_cargo_spaces"], _config["default_good_cargo_space"], _current_tick
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func player_start_housing_construction(city_id: String, params: Dictionary) -> Dictionary:
+	var city: SingleCitySimulation = get_city(city_id)
+	if city == null:
+		return _fail_from_state()
+	var res: Dictionary = city.start_housing_construction(params)
+	if res.get("ok", false):
+		_sync_city_summary(city_id)
+	return res
+
+
+func player_start_workshop_construction(city_id: String, params: Dictionary) -> Dictionary:
+	var city: SingleCitySimulation = get_city(city_id)
+	if city == null:
+		return _fail_from_state()
+	var res: Dictionary = city.start_workshop_construction(params)
+	if res.get("ok", false):
+		_sync_city_summary(city_id)
+	return res
+
+
+# ---------------------------------------------------------------- 24-tick 主推進與全圖同步日結算（Steps 0–3 / Steps 1–11）
+
+func _auto_sell_unified(target_fleet: Variant, good_id: String, qty_raw: int, price_limit: Variant) -> Dictionary:
+	var fl: Fleet.FleetInstance = target_fleet
+	var rep: Dictionary = sell_fleet_cargo_at_port(fl.fleet_id, good_id, qty_raw, price_limit)
+	if not rep.get("ok", false):
+		return rep
+	# sell_fleet_cargo_at_port 已完整消費普通市場與急單交貨之會計事件，此處固定回傳 [] 避免 auto_route 重複消費。
+	return {
+		"ok": true,
+		"executed_qty_raw": int(rep["total_sold_qty_raw"]),
+		"net_cash_delta_raw": int(rep["total_net_cash_delta_raw"]),
+		"accounting_events": [],
+	}
+
+
+func _add_phase_usec(key: String, delta_usec: int) -> void:
+	if _phase_timings_usec == null or delta_usec <= 0:
+		return
+	var map: Dictionary = _phase_timings_usec
+	map[key] = int(map.get(key, 0)) + delta_usec
+
+
+func _acct_usec_now() -> int:
+	if _phase_timings_usec == null:
+		return 0
+	return int((_phase_timings_usec as Dictionary).get("accounting_pnl_aggregation", 0))
+
+
+func _run_world_daily_settlement(day_index: int) -> Dictionary:
+	_sync_world_ctx_clock()
+	var track_time: bool = _phase_timings_usec != null
+	var produced_raw: Dictionary = {}
+	var resident_raw: Dictionary = {}
+	var workshop_raw: Dictionary = {}
+	var construction_raw: Dictionary = {}
+	var shipbuilding_raw: Dictionary = {}
+
+	# Steps 1–8：全城經濟／生產／消耗／市場日結
+	var pre_by_city: Dictionary = {}
+	for cid_s in _city_ids:
+		var pre_res: Dictionary = (_cities[cid_s] as SingleCitySimulation).advance_day_steps_1_to_8()
+		if not pre_res.get("ok", false):
+			return pre_res
+		pre_by_city[cid_s] = pre_res
+		_sync_city_summary(cid_s)
+
+	# Step 9：D1 城市動態擴建／封存／重啟
+	if _city_expansion_handler != null:
+		var t_d1: int = Time.get_ticks_usec() if track_time else 0
+		var acct_before_d1: int = _acct_usec_now() if track_time else 0
+		var ce_res: Variant = (_city_expansion_handler as Object).call(
+			"on_daily_settlement_step9", _world_ctx, day_index, pre_by_city
+		)
+		if ce_res is Dictionary and not bool((ce_res as Dictionary).get("ok", true)):
+			return ce_res as Dictionary
+		for cid_s in _city_ids:
+			_sync_city_summary(cid_s)
+		if track_time:
+			var acct_d1: int = maxi(0, _acct_usec_now() - acct_before_d1)
+			_add_phase_usec("day_d1_city_expansion", maxi(0, (Time.get_ticks_usec() - t_d1) - acct_d1))
+
+	# Step 9.5：L4C 造船廠工期推進與餘貨直購（嚴格排除 Step 6 當日新產與禮讓城建）
+	if _shipbuilding_manager != null and _shipbuilding_manager.enabled():
+		var t_sb: int = Time.get_ticks_usec() if track_time else 0
+		var acct_before_sb: int = _acct_usec_now() if track_time else 0
+		var today_new_out_by_port: Dictionary = {}
+		for cid_s in _city_ids:
+			var sim: SingleCitySimulation = _cities[cid_s]
+			var pre_s: Dictionary = pre_by_city[cid_s]
+			today_new_out_by_port[cid_s] = Shipbuilding.extract_today_new_output_from_settlement(
+				pre_s["settlement"], sim.city_warehouse().owner_id, cid_s
+			)
+		var sb_res: Dictionary = _shipbuilding_manager.run_daily_settlement_step(
+			_world_ctx, day_index, today_new_out_by_port
+		)
+		if not sb_res.get("ok", false):
+			return sb_res
+		var acc_sb: Dictionary = _consume_accounting_events(sb_res.get("accounting_events", []))
+		if not acc_sb.get("ok", false):
+			return acc_sb
+		_record_shipbuilding_consumed_by_port(sb_res.get("shipbuilding_consumed_by_port", {}))
+		if track_time:
+			var acct_sb: int = maxi(0, _acct_usec_now() - acct_before_sb)
+			_add_phase_usec("day_shipbuilding_progression", maxi(0, (Time.get_ticks_usec() - t_sb) - acct_sb))
+
+	# Step 10：開盤定價重算、全城單城守恆與會計日結群組損益直通
+	var city_reports: Array = []
+	for cid_s in _city_ids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var rep: Dictionary = sim.finalize_day_step_10(pre_by_city[cid_s])
+		if not rep.get("ok", false):
+			return rep
+		_sync_city_summary(cid_s)
+		city_reports.append({"city_id": cid_s, "report": rep})
+		if _accounting_engine != null:
+			_accounting_engine.record_city_daily_settlement(
+				cid_s, sim.city_account(), rep["settlement"], rep["locked_prices"]
+			)
+		var inv_list: Array = (rep["settlement"] as Dictionary).get("inventory_conservation", [])
+		for rec_v in inv_list:
+			var rec: Dictionary = rec_v
+			var gid: String = String(rec["good_id"])
+			var new_out_raw: int = int(rec.get("new_output_raw", rec.get("new_output", 0)))
+			var res_used_raw: int = int(rec.get("resident_used_raw", rec.get("resident_used", 0)))
+			var ws_in_raw: int = int(rec.get("workshop_inputs_raw", rec.get("workshop_inputs", 0)))
+			var con_used_raw: int = int(rec.get("construction_used_raw", rec.get("construction_used", 0)))
+			if new_out_raw > 0:
+				produced_raw[gid] = int(produced_raw.get(gid, 0)) + new_out_raw
+			if res_used_raw > 0:
+				resident_raw[gid] = int(resident_raw.get(gid, 0)) + res_used_raw
+			if ws_in_raw > 0:
+				workshop_raw[gid] = int(workshop_raw.get(gid, 0)) + ws_in_raw
+			if con_used_raw > 0:
+				construction_raw[gid] = int(construction_raw.get(gid, 0)) + con_used_raw
+		_merge_raw_map(construction_raw, sim.consume_pending_construction_consumed())
+		_merge_raw_map(shipbuilding_raw, sim.consume_pending_shipbuilding_consumed())
+
+	# Step 11a：船員日薪結算（全部停港／在途船隊 → MARS_POOL，被動支出）
+	var t_crew: int = Time.get_ticks_usec() if track_time else 0
+	var money_scale: int = int(_config["money_scale"])
+	var crew_payments: Array = []
+	for fl_v in _fleet_registry.list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		var cw: PackedInt64Array = fl.crew_wage_per_day
+		var wage_raw: int = FixedPoint.money_from_fraction(
+			cw[FRAC_NUM_POS], cw[FRAC_DEN_POS], money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES
+		)
+		if Int128Math.last_error != "":
+			return _fail_from_state()
+		if wage_raw > 0:
+			var tid: int = _ledger.transfer(
+				day_index,
+				Ledger.make_spec(
+					Ledger.MoneyFlowCategory.CREW_WAGE,
+					fl.owner_account_idx,
+					Ledger.MARS_POOL_INDEX,
+					wage_raw,
+					Ledger.ExpenseNature.PASSIVE,
+					MEMO_CREW_WAGE_PREFIX + fl.fleet_id
+				)
+			)
+			if tid < 0:
+				return _fail_from_state()
+		crew_payments.append({
+			"fleet_id": fl.fleet_id,
+			"owner_account": [fl.owner_account_ref[ACCT_TYPE_POS], fl.owner_account_ref[ACCT_ENTITY_POS]],
+			"amount_raw": wage_raw,
+		})
+	if track_time:
+		_add_phase_usec("day_world_crew_wages", Time.get_ticks_usec() - t_crew)
+
+	if _accounting_engine != null:
+		_accounting_engine.record_crew_wages(crew_payments)
+		_accounting_engine.record_daily_fleet_capital(to_accounting_ctx())
+
+	# Step 11b：散商動態擴編週期巡檢 ＋ L2 商會顧問日終週檢
+	if _trader_ai_handler != null:
+		var ai_obj: Object = _trader_ai_handler as Object
+		if ai_obj.has_method("review_fleet_expansions"):
+			var t_fe: int = Time.get_ticks_usec() if track_time else 0
+			var acct_before_fe: int = _acct_usec_now() if track_time else 0
+			var fe_res: Variant = ai_obj.call("review_fleet_expansions", _world_ctx, day_index)
+			if fe_res is Dictionary:
+				var fed: Dictionary = fe_res
+				if not bool(fed.get("ok", true)):
+					return fed
+				var acc_fe: Dictionary = _consume_accounting_events(fed.get("accounting_events", []))
+				if not acc_fe.get("ok", false):
+					return acc_fe
+			if track_time:
+				var acct_fe: int = maxi(0, _acct_usec_now() - acct_before_fe)
+				_add_phase_usec("day_world_fleet_expansion", maxi(0, (Time.get_ticks_usec() - t_fe) - acct_fe))
+
+		if ai_obj.has_method("review_trader_advisor_mandates"):
+			var t_adv: int = Time.get_ticks_usec() if track_time else 0
+			ai_obj.call("review_trader_advisor_mandates", _world_ctx, day_index)
+			if track_time:
+				_add_phase_usec("day_trader_advisor_plan", Time.get_ticks_usec() - t_adv)
+
+	# Step 11c：全圖金錢與全世界貨物雙重守恆強制核對
+	var t_cons: int = Time.get_ticks_usec() if track_time else 0
+	if not _ledger.assert_conservation(day_index):
+		return _fail_from_state()
+	var money_conservation: Dictionary = _ledger.verify_conservation()
+	if money_conservation.is_empty():
+		return _fail_from_state()
+
+	var qty_scale: int = int(_config["qty_scale"])
+	var day_end_goods: Dictionary = snapshot_all_goods()
+	var goods_conservation: Dictionary = Fleet.verify_global_goods_conservation(
+		_day_start_goods, day_end_goods, qty_scale,
+		produced_raw, resident_raw, workshop_raw, construction_raw, shipbuilding_raw
+	)
+	if not goods_conservation.get("ok", false):
+		return goods_conservation
+
+	_day_start_goods = day_end_goods
+	_current_day += 1
+	_sync_world_ctx_clock()
+	if track_time:
+		_add_phase_usec("day_world_conservation", Time.get_ticks_usec() - t_cons)
+
+	return {
+		"ok": true,
+		"day_index": day_index,
+		"city_reports": city_reports,
+		"crew_wage_payments": crew_payments,
+		"money_conservation": money_conservation,
+		"global_goods_conservation": goods_conservation,
+	}
+
+
+func advance_tick() -> Dictionary:
+	Int128Math.clear_error()
+	var track_time: bool = _phase_timings_usec != null
+	_current_tick += 1
+	var tick_idx: int = _current_tick
+	var day_index: int = _current_day + FIRST_DAY_INDEX
+	var ticks_per_day: int = int(_config["ticks_per_day"])
+	var tick_in_day: int = ((tick_idx - TICK_IN_DAY_OFFSET) % ticks_per_day) + TICK_IN_DAY_OFFSET
+	_sync_world_ctx_clock()
+
+	# Step 0：啟動於上一時刻下單的 PENDING 造船單（保護同 tick 暫停手滑無損退單窗口）
+	if _shipbuilding_manager != null and _shipbuilding_manager.enabled() and _shipbuilding_manager.has_pending_orders():
+		var t_sb_act: int = Time.get_ticks_usec() if track_time else 0
+		var acct_before_act: int = _acct_usec_now() if track_time else 0
+		var act_res: Dictionary = _shipbuilding_manager.activate_pending_orders(_world_ctx, day_index, tick_idx)
+		if not act_res.get("ok", false):
+			return act_res
+		var acc_act: Dictionary = _consume_accounting_events(act_res.get("accounting_events", []))
+		if not acc_act.get("ok", false):
+			return acc_act
+		_record_shipbuilding_consumed_by_port(act_res.get("shipbuilding_consumed_by_port", {}))
+		if track_time:
+			var acct_act: int = maxi(0, _acct_usec_now() - acct_before_act)
+			_add_phase_usec("day_shipbuilding_progression", maxi(0, (Time.get_ticks_usec() - t_sb_act) - acct_act))
+
+	# Step 1：海上航行推進、抵港牙行郵袋同步、L4B 航行耗損、L4B.2 淺港駁船
+	var t_voyage: int = Time.get_ticks_usec() if track_time else 0
+	var arrived_ids: Array = []
+	var arrived_voyages: Array = []
+	var min_voyage_ticks: int = int(_config["min_voyage_ticks"])
+	for fl_v in _fleet_registry.list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.status != Fleet.STATUS_SAILING:
+			continue
+		var completed_voyage: Variant = fl.voyage
+		var arrived: bool = fl.advance_voyage_tick(tick_idx, min_voyage_ticks)
+		if arrived:
+			fl.cargo_hold.increment_all_hops()
+			arrived_ids.append(fl.fleet_id)
+			if completed_voyage != null:
+				arrived_voyages.append([fl, completed_voyage])
+			if _intel_sync_hook != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
+				var arr_hook_res: Variant = (_intel_sync_hook as Object).call(
+					"on_fleet_arrival", _world_ctx, fl, String(fl.current_port_id), tick_idx
+				)
+				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
+					return arr_hook_res as Dictionary
+	if track_time:
+		_add_phase_usec("tick_voyage", Time.get_ticks_usec() - t_voyage)
+
+	if not arrived_voyages.is_empty() and _hull_repair_manager != null and _hull_repair_manager.enabled():
+		var t_hull: int = Time.get_ticks_usec() if track_time else 0
+		for pair_v in arrived_voyages:
+			var pair: Array = pair_v
+			var arrived_fl: Fleet.FleetInstance = pair[0]
+			var comp_voyage: Dictionary = pair[1]
+			var wear_res: Dictionary = _hull_repair_manager.apply_arrival_wear(
+				arrived_fl.to_repair_dict(), comp_voyage, tick_idx
+			)
+			if not wear_res.get("ok", false):
+				return wear_res
+			if wear_res.get("fleet_update", null) != null:
+				if not arrived_fl.apply_repair_update(wear_res["fleet_update"]):
+					return _fail_from_state()
+			var acc_wear: Dictionary = _consume_accounting_events(wear_res.get("accounting_events", []))
+			if not acc_wear.get("ok", false):
+				return acc_wear
+		if track_time:
+			_add_phase_usec("tick_hull_wear_and_repair", Time.get_ticks_usec() - t_hull)
+
+	var port_min_stay_ticks: int = int(_config["port_min_stay_ticks"])
+	if not arrived_voyages.is_empty() and _harbor_lighterage_manager != null and _harbor_lighterage_manager.is_enabled():
+		var t_lt: int = Time.get_ticks_usec() if track_time else 0
+		var acct_before_lt: int = _acct_usec_now() if track_time else 0
+		for pair_v2 in arrived_voyages:
+			var pair2: Array = pair_v2
+			var arrived_fl2: Fleet.FleetInstance = pair2[0]
+			if arrived_fl2.current_port_id != null and _cities.has(String(arrived_fl2.current_port_id)):
+				var port_id: String = String(arrived_fl2.current_port_id)
+				var lt_res: Dictionary = _harbor_lighterage_manager.apply_arrival_lighterage(
+					arrived_fl2.to_lighterage_dict(), port_id, _ledger, day_index, tick_idx, port_min_stay_ticks
+				)
+				if lt_res.has("error"):
+					return {"ok": false, "error": String(lt_res["error"])}
+				if bool(lt_res.get("applied", false)):
+					arrived_fl2.apply_lighterage_timing_update(lt_res.get("fleet_timing_update", null))
+					var acc_lt: Dictionary = _consume_accounting_events(lt_res.get("accounting_events", []))
+					if not acc_lt.get("ok", false):
+						return acc_lt
+		if track_time:
+			var acct_lt: int = maxi(0, _acct_usec_now() - acct_before_lt)
+			_add_phase_usec("tick_harbor_lighterage", maxi(0, (Time.get_ticks_usec() - t_lt) - acct_lt))
+
+	# Step 2：停港玩家自動循環航線與散商 AI（按進港順序與 fleet_id 確定性執行）
+	var t_port_start: int = Time.get_ticks_usec() if track_time else 0
+	var acct_before_port: int = _acct_usec_now() if track_time else 0
+	var auto_records: Array = []
+	var departed_ids: Array = []
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var sell_unified_cb: Callable = Callable(self, "_auto_sell_unified")
+	var player_elapsed: int = 0
+	var hull_player_elapsed: int = 0
+	var trader_elapsed: int = 0
+
+	for port_id_v in _sea_chart.list_port_ids():
+		var port_id: String = String(port_id_v)
+		if not _cities.has(port_id):
+			continue
+		var city_sim: SingleCitySimulation = _cities[port_id]
+		var docked: Array = _fleet_registry.docked_fleets_at_port(port_id)
+		for fl_v in docked:
+			var fl: Fleet.FleetInstance = fl_v
+			var owner_type_str: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
+			if owner_type_str == player_type:
+				var route_v: Variant = _auto_routes.get(fl.fleet_id, null)
+				if route_v != null and (route_v as AutoRoute.RouteController).enabled():
+					var t_pl: int = Time.get_ticks_usec() if track_time else 0
+					var acct_before_pl: int = _acct_usec_now() if track_time else 0
+					var player_wh: Warehouse = get_player_warehouse(port_id, String(fl.owner_account_ref[ACCT_ENTITY_POS]))
+					var auto_res: Dictionary = AutoRoute.execute_player_auto_route_at_port(
+						fl,
+						route_v as AutoRoute.RouteController,
+						city_sim.market(),
+						player_wh,
+						_ledger,
+						day_index,
+						tick_idx,
+						port_min_stay_ticks,
+						_config["per_good_cargo_spaces"],
+						_config["default_good_cargo_space"],
+						sell_unified_cb,
+						_hull_repair_manager
+					)
+					if not auto_res.get("ok", false):
+						return auto_res
+					var acc_auto: Dictionary = _consume_accounting_events(auto_res.get("accounting_events", []))
+					if not acc_auto.get("ok", false):
+						return acc_auto
+					var recs: Array = auto_res.get("records", [])
+					if not recs.is_empty():
+						auto_records.append({"fleet_id": fl.fleet_id, "records": recs})
+					var next_port: Variant = auto_res.get("next_port_id", null)
+					if next_port != null:
+						var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, String(next_port), tick_idx)
+						if not dep_r.get("ok", false):
+							return dep_r
+						departed_ids.append(fl.fleet_id)
+					if track_time:
+						var acct_pl: int = maxi(0, _acct_usec_now() - acct_before_pl)
+						player_elapsed += maxi(0, (Time.get_ticks_usec() - t_pl) - acct_pl)
+			elif owner_type_str == trader_type and _trader_ai_handler != null:
+				var t_tr: int = Time.get_ticks_usec() if track_time else 0
+				var tr_res: Variant = (_trader_ai_handler as Object).call(
+					"handle_docked_trader_fleet", _world_ctx, fl, port_id, tick_idx
+				)
+				if tr_res is Dictionary:
+					var trd: Dictionary = tr_res
+					if not bool(trd.get("ok", true)):
+						return trd
+					var acc_tr: Dictionary = _consume_accounting_events(trd.get("accounting_events", []))
+					if not acc_tr.get("ok", false):
+						return acc_tr
+					var sb_delta: Variant = trd.get("shipbuilding_consumed_delta", null)
+					if sb_delta is Dictionary and not (sb_delta as Dictionary).is_empty():
+						for gid_v in (sb_delta as Dictionary):
+							var q_sb: int = int((sb_delta as Dictionary)[gid_v])
+							if q_sb > 0:
+								city_sim.record_shipbuilding_consumed(String(gid_v), q_sb)
+				if fl.voyage != null:
+					departed_ids.append(fl.fleet_id)
+				if track_time:
+					trader_elapsed += Time.get_ticks_usec() - t_tr
+
+	if track_time:
+		var port_total: int = Time.get_ticks_usec() - t_port_start
+		var port_acct: int = maxi(0, _acct_usec_now() - acct_before_port)
+		if player_elapsed > 0:
+			_add_phase_usec("tick_port_player_auto", player_elapsed)
+		if trader_elapsed > 0:
+			_add_phase_usec("tick_port_trader_ai", trader_elapsed)
+		_add_phase_usec(
+			"tick_port_scan_overhead",
+			maxi(0, port_total - player_elapsed - hull_player_elapsed - trader_elapsed - port_acct)
+		)
+
+	# Step 3：當日最後一個 tick 觸發全城同步日結算
+	var daily_settlement: Variant = null
+	if tick_in_day == ticks_per_day:
+		var day_res: Dictionary = _run_world_daily_settlement(day_index)
+		if not day_res.get("ok", false):
+			return day_res
+		daily_settlement = day_res
+
+	return {
+		"ok": true,
+		"tick_index": tick_idx,
+		"day_index": day_index,
+		"tick_in_day": tick_in_day,
+		"arrived_fleet_ids": PackedStringArray(arrived_ids),
+		"auto_route_records": auto_records,
+		"departed_fleet_ids": PackedStringArray(departed_ids),
+		"daily_settlement": daily_settlement,
+	}
+
+
+func advance_day() -> Dictionary:
+	var tick_reports: Array = []
+	var settlement: Variant = null
+	while settlement == null:
+		var tick_rep: Dictionary = advance_tick()
+		if not tick_rep.get("ok", false):
+			return tick_rep
+		tick_reports.append(tick_rep)
+		settlement = tick_rep.get("daily_settlement", null)
+	var st_dict: Dictionary = settlement
+	return {
+		"ok": true,
+		"day_index": int(st_dict["day_index"]),
+		"tick_reports": tick_reports,
+		"settlement": st_dict,
+	}

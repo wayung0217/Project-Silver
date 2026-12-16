@@ -22,7 +22,7 @@ const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
 const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion", "trader_dispatch"]
 const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_advisor", "simulation"]
-const M5_FILTERS: PackedStringArray = ["city_expansion", "world_data"]
+const M5_FILTERS: PackedStringArray = ["city_expansion", "world_data", "world"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -303,3 +303,5 @@ func _test_m5(only: String) -> void:
 		_run_suite("m5_city_expansion.json", M5Suites.run_city_expansion)
 	if only == "" or only == "world_data":
 		_run_suite("m5_world_data.json", M5Suites.run_world_data)
+	if only == "" or only == "world":
+		_run_suite("m5_world_16city.json", M5Suites.run_world)
