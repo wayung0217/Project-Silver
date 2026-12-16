@@ -24,13 +24,14 @@ var _assets: AssetProvider = null
 var _body_font: Font = null
 var _bold_font: Font = null
 var _numeric_font: FontVariation = null
+var _bold_numeric_font: FontVariation = null
 var _theme: Theme = null
 var _font_source: String = "system_fallback"
 
 
-func _init(p_assets: AssetProvider) -> void:
+func _init(p_assets: AssetProvider, p_force_system_fallback: bool = false) -> void:
 	_assets = p_assets
-	_init_fonts()
+	_init_fonts(p_force_system_fallback)
 	_build_theme()
 
 
@@ -50,6 +51,10 @@ func numeric_font() -> FontVariation:
 	return _numeric_font
 
 
+func bold_numeric_font() -> FontVariation:
+	return _bold_numeric_font
+
+
 func theme() -> Theme:
 	return _theme
 
@@ -57,6 +62,13 @@ func theme() -> Theme:
 func apply_numeric_font(ctrl: Control) -> void:
 	if _numeric_font != null:
 		ctrl.add_theme_font_override("font", _numeric_font)
+
+
+func apply_bold_numeric_font(ctrl: Control) -> void:
+	if _bold_numeric_font != null:
+		ctrl.add_theme_font_override("font", _bold_numeric_font)
+	elif _bold_font != null:
+		ctrl.add_theme_font_override("font", _bold_font)
 
 
 func style_primary_button(btn: Button) -> void:
@@ -85,13 +97,13 @@ func style_parchment_panel(panel: PanelContainer) -> void:
 	panel.add_theme_stylebox_override("panel", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 32, 32, 24, 20))
 
 
-func _init_fonts() -> void:
+func _init_fonts(force_system_fallback: bool = false) -> void:
 	var cfg: Dictionary = _assets.manifest_config()
 	var reg_paths: Array = cfg.get("font_cache_paths", [])
 	var bold_paths: Array = cfg.get("font_bold_cache_paths", [])
 
-	var reg_file: Font = _try_load_font_file(reg_paths)
-	var bold_file: Font = _try_load_font_file(bold_paths)
+	var reg_file: Font = null if force_system_fallback else _try_load_font_file(reg_paths)
+	var bold_file: Font = null if force_system_fallback else _try_load_font_file(bold_paths)
 
 	var sys_reg := SystemFont.new()
 	sys_reg.font_names = SYSTEM_MING_FALLBACKS
@@ -113,6 +125,10 @@ func _init_fonts() -> void:
 	_numeric_font = FontVariation.new()
 	_numeric_font.base_font = _body_font
 	_numeric_font.opentype_features = {"tnum": 1}
+
+	_bold_numeric_font = FontVariation.new()
+	_bold_numeric_font.base_font = _bold_font
+	_bold_numeric_font.opentype_features = {"tnum": 1}
 
 
 func _try_load_font_file(paths: Array) -> Font:

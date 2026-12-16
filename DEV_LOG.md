@@ -676,3 +676,28 @@
 - **已執行並通過（雲端 CI Run `49736664869` 正式驗收，提交 `979358e`）**：`godot-golden` 通過 31 份黃金檔 / `378,201` 項檢查 `0` 誤差；`godot-scorecard-360d`（`360d Seed 42`）總耗時 `407.9s`（`407,923 ms` / `47.213 ms/tick`）、17 項適用硬紅線全 `0`，全圖人口 `12,272`、商船 `85`（`+19`）、城主最低谷 `48,204.2` 元、金庫合計 `1,541,077.2` 元。
 - **正式封存與 M6 備忘（`g5-accepted`）**：峰值靜態記憶體 `587 MB`（實測 `587.19 MB`，離場零 ObjectDB 洩漏；隨天數微幅線性成長，備忘留待 M6 順手修剪歷史明細）；M5 Headless 核心正式打上 `g5-accepted` 標籤封存（Windows 桌機未測），待美術版面規格定案後進入 M6。
 
+
+---
+
+## 2026-12 Godot 移植專項 M6（`G6-SeaMap-Trade-Accounting-UI`）
+
+- **範圍**：自 `g5-accepted`（`3e47dc2`）切出 `G6-SeaMap-Trade-Accounting-UI` 分支，分三批次完成主選單、世界大海圖、右側 510 px 雙價焦點抽屜、帳房三大會計報表視窗，以及無損記憶體修剪與 UI CI 自動化（凍結區零改動，不把 `.png`／`.ttf`／`.otf` 二進位檔放入 Git）：
+  - **批次一（`77a4947`）**：
+    - 無損記憶體修剪與香港開局：`broker_intel.gd`（`prune_stale_caches()`）、`pricing.gd`、`city_expansion.gd`（歷史事件上限）修剪，以及 `world_builder.gd` 可選 `overrides["player_start"]` 注入香港母港、起始庫銀 `50,000` 兩、初始福船 `player_fleet_1` 與香港玩家倉庫（從 Tick 0 起零誤差守恆）。
+    - 設定與 44 項同名熱插拔引擎：`godot/ui/config/` 4 份純整數／十進位字串 JSON、`scripts/ensure_fonts.sh`（可選快取思源宋體含系統明體回退）、`asset_provider.gd`（44 項 PNG 熱插拔、絲綢主檔 `Icon_Good_SilkFabric.png`＋`Icon_Good_Silk.png` 別名、缺圖執行期動態繪製「淡底重器」立體貼圖與透明羅盤）、`theme_builder.gd`、`game_session.gd` 與 `ui_registry.gd`。
+    - 主選單與世界大海圖：`main_menu`（`3200×2400` 巡航底板＋6 顆立體按鈕設為主場景）與 `world_map_screen`（頂欄全寬狀態列＋無底欄 `Camera2D` 漫遊對焦香港＋22 離散節點 Lv1–Lv5 只升不降地標＋`F12` 座標拖曳校準）。
+  - **批次二（`1f0b10c`）**：
+    - 右側 510 px「淡底重器」焦點抽屜（`port_focus_drawer.gd`）四大分頁：`drawer_market_tab.gd`（嚴格過濾 18 項啟用交易貨物、普通市場買入與港口急單＋市場一鍵統銷卸貨，100% 走核心純整數 `_raw` API）、`drawer_fleet_dispatch_tab.gd`（商棧倉庫裝卸、船隊分拆／合併與派船出航預覽＋海圖高亮航線）、`drawer_shipyard_tab.gd`（進塢修船＋L4C 造船下單／退單／領船）與 `drawer_node_fleets_tab.gd`（節點多船隊總覽）。
+  - **批次三（本次收官）**：
+    - 帳房財務損益視窗：`accounting_modal.gd`（`1480×860` 置中「淡底重器」帳冊：頂部現金調節／船隊對帳／城主雙分部即時紅線徽章；三大分頁包含【本號總帳與船隊損益（含退役歸檔與非船隊）】、【十六港四帳與雙分部明細（城市／純利／公庫三種排序）】、【天下商道與三大賽道對標（9 列賽道與 22 商排行）】，全數走 `accounting.gd` 與 `BigFrac` 純整數格式化、粗體與常規數字皆啟用 `tnum` 等寬右對齊）及 `world_map_screen.gd` 頂欄按鈕／`F`／`Esc`／換日與同日異動即時更新接線。
+    - 全流程測試與 CI：`godot/tests/m6_ui_smoke_runner.gd` 串聯雙軌字型（`cached_noto_serif` ＋強制 `system_fallback`）與全套操作閉環（特別補齊造船 `niaochuan` 完工領船 `execute_claim_order` → 分拆出 2 支我方船隊 → 停泊 1 日產生活動 → 合併歸檔退役桶 → 開啟帳房 3 頁驗證）；於 `.github/workflows/godot-ci.yml` 新增輕量平行工作 `godot-ui-smoke` 並改以最近 `g*-accepted` 標籤偵測變更，使純 UI 修改自動略過 360 天長跑（因批次一曾調整核心快取修剪，本次推送將順帶觸發一次 `godot-scorecard-360d` 實測 360 天記憶體改善）。
+    - 文件更新：補齊 `godot/README.md` M6 架構與「Windows 本機開視窗試玩、44 張 PNG 熱插拔與 `F12` 座標校準指南」，重跑 `scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`。
+- **已執行並通過（本地，Godot `4.8-stable`）**：
+  - `m6_ui_smoke_runner.gd` 全流程無頭煙霧測試通過：`day=14`、`font=cached_noto_serif`（並驗證強制 `system_fallback` 通過）、`fleets=1 ships=2`、`silver_raw=4583029`、`mem_mib=61->188`、終局五大紅線誤差全 `0`、`Int128Math.last_error == ""`、零 `SCRIPT ERROR`、離場零 ObjectDB 洩漏。
+  - `m6_batch1_smoke.gd`（5 天香港閉環＋44 資產驗證，記憶體 `59->74 MiB`）與 `m6_batch2_drawer_smoke.gd`（`traded=rice` 抽屜貿易／急單統銷／同刻退單，五大紅線全 `0`）皆通過。
+  - `golden_runner.gd` 全 31 套回歸通過：**`378,201` 項檢查 `0` 誤差**（其中 `m5_world` 16 城 14 天 `48,937 ms` / `3,495.56 ms/day` / `145.648 ms/tick`），以及 `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check` 通過（31 份）。
+  - 靜態與邊界稽核通過：`git diff g5-accepted -- src/silver_sim tests data docs/design .github/workflows/ci-and-stress.yml` 為空、`git diff 77a4947 -- godot/core/` 為空（批次二／三零觸碰核心）、零追蹤 `.png`/`.ttf`/`.otf`、`.github/workflows/godot-ci.yml` YAML 解析通過、核心 `37` 支（零 `float`、零循環 `preload`）與 UI＋M6 測試 `17` 支及 `4` 份 `godot/ui/config/*.json` 皆無孤立字串／三引號／自繼承／JSON 浮點。
+- **未完成／待驗證**：尚未打 `g6-accepted` 標籤；雲端 GitHub Actions（`godot-golden`、`godot-ui-smoke` 與本次觸發之 `godot-scorecard-360d` 360 天記憶體複測）於本次推送後執行，Windows 實機視窗開圖／手操／44 張真 PNG 替換尚待製作人本機試玩驗收。
+- **下一步**：確認雲端 CI 全綠燈並由製作人於 Windows 本機開視窗試玩驗收後，再決定是否封存 `g6-accepted` 標籤並依路線圖評估下一階段。
+
+

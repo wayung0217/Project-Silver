@@ -97,6 +97,35 @@ python3 scripts/gen_godot_golden.py --check
   godot --headless --path godot --script res://tests/m5_scorecard_runner.gd -- --days=3 --seed=42 --out-md=/tmp/scorecard_3d.md --out-json=/tmp/scorecard_3d.json
   ```
 
+## M6 主選單、世界大海圖、雙價焦點抽屜與帳房財報（`ui/`）
+
+- **介面與服務分層**：
+  - `godot/ui/services/`：`asset_provider.gd`（44 項「同名熱插拔」載入與宣紙／烏木青銅立體過渡貼圖合成）、`theme_builder.gd`（思源宋體繁中與 `tnum` 等寬數字主題＋系統字型回退）、`game_session.gd`（不卡幀調度器、嘉靖節氣推算、Lv1–Lv5 港口棘輪、純整數貿易試算與帳房三頁彙總）、`ui_registry.gd`（場景切換共享服務，無靜態循環）。
+  - `godot/ui/config/*.json`：集中管理開局預設（母港 `hongkong`、起始庫銀 `50,000` 兩、初始福船）、Lv1–Lv5 港口升階規則、22 節點像素座標 `sea_map_layout.json` 與 44 項標準檔名色票 `ui_theme_palette.json`（絲綢主檔名為 `Icon_Good_SilkFabric.png`，相容 `Icon_Good_Silk.png` 別名回退）。
+  - `godot/ui/main_menu/`：緩慢巡航東亞古海圖與 6 顆立體按鈕主選單（專案啟動主場景）。
+  - `godot/ui/world_map/`：`world_map_screen.gd`（頂欄全寬狀態列＋無底欄 `Camera2D` 漫遊＋`F12` 校準模式）、`sea_map_canvas.gd`（22 離散節點、旗艦 115%＋`[我方 ×N]`／`[商 ×N]` 籌碼與航線高亮）、`port_focus_drawer.gd` ＋ 4 頁籤（`drawer_market_tab.gd` 18 項啟用貨物雙價買賣與急單統銷、`drawer_fleet_dispatch_tab.gd` 倉船裝卸／拆併／派船出航、`drawer_shipyard_tab.gd` 進塢修船與造船下單退單領船、`drawer_node_fleets_tab.gd` 節點船隊總覽），以及 `accounting_modal.gd`（1480×860「淡底重器」帳房三頁＋三大紅線即時徽章）。
+- **無頭 UI 整合煙霧測試**：
+  ```bash
+  bash scripts/ensure_fonts.sh   # 選擇性快取開源思源宋體（失敗時自動優雅回退系統明體）
+  GODOT="$(bash scripts/ensure_godot.sh)"
+  "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
+  ```
+
+### Windows 本機開視窗試玩、44 張 PNG 熱插拔與 `F12` 座標校準指南
+
+1. **安裝鎖定版本 Godot（務必為 Standard 非 .NET）**：
+   - 前往 `https://github.com/godotengine/godot-builds/releases/tag/4.8-stable` 下載並解壓縮 **`Godot_v4.8-stable_win64.exe.zip`**（勿把執行檔放入 Git）。
+2. **取得繁中字型（選擇性）**：
+   - 於 Git Bash／WSL 執行 `bash scripts/ensure_fonts.sh` 會自動把思源宋體 Regular／Bold 放入 `godot/assets/fonts/`（已 `.gitignore` 不進版控）；即使省略此步，遊戲也會自動回退 Windows 系統內建明體（`PMingLiU`／`MingLiU`／`Microsoft JhengHei`）正常開窗。
+3. **開啟視窗試玩**：
+   - 啟動 `Godot_v4.8-stable_win64.exe` → **Import** 匯入本倉庫的 `godot/project.godot` → 按 **`F5`** 直接從《白銀世紀》主選單進入遊戲（點擊「開始新遊戲」即開局香港 `50,000` 兩＋福船）。
+   - **快捷操作**：滑鼠拖曳／WASD 平移海圖、滾輪縮放、`Space` 暫停或回復、`1`/`2`/`3` 切換流速、頂欄 `帳房` 或 `F` 鍵開關帳房損益冊、`Esc` 依序關閉帳房或右側焦點抽屜。
+4. **44 張去背 PNG 同名熱插拔（免改程式碼）**：
+   - 把去背好的同名 `.png` 直接放進 **`godot/assets/art/`**（平放於根目錄或按類型放入對應子目錄皆可；例如貨物圖放 `godot/assets/art/Icon_Good_*.png` 或 `godot/assets/art/goods/Icon_Good_*.png`，絲綢檔名為 `Icon_Good_SilkFabric.png`）。
+   - 下次按 `F5` 重新啟動時，`AssetProvider` 會優先偵測並載入真實 `.png`（尚未放置的項目維持自動合成的立體斜角過渡貼圖）。
+5. **`F12` 海圖座標即時拖曳校準**：
+   - 進入大海圖並放入真實底圖 `Sea_Map_EastAsia_Base.png` 後，按下 **`F12`** 開啟上方校準工具列 → 直接用滑鼠左鍵拖曳 16 座港口與 6 個海上航點對位 → 點擊工具列「**儲存座標 JSON**」即可寫回 `godot/ui/config/sea_map_layout.json`（點擊「重置預設」則還原為目前磁碟設定）。
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）
@@ -107,5 +136,5 @@ python3 scripts/gen_godot_golden.py --check
 - `M4B` Layer 5b：`trader_ai`（獨立驗收）
 - `M4C` Layer 6：`accounting`（含城主雙分部第 20 紅線）、`broker_intel`、`merchant_advisor`、`simulation`（單城 60 天 Golden）
 - `M5` Layer 7–8：`city_expansion`、`world_data_loader`、`world_data_validator`、`world_builder`、`world`（16 城 `0 raw` 對帳＋無損 2x 提速＋Scorecard 360 天雲端自動化）
-- `M6` 海圖航行＋雙價市場買賣＋急單提示＋結構化財務報表 MVP
+- `M6` 主選單＋世界大海圖＋雙價市場焦點抽屜＋帳房三頁財報（批次一～三已完成實作，待雲端 CI 與 Windows 實機驗收封存）
 - `M7` 新玩法分批：疏浚／船廠升級 → 手動城建／擴城 → 金庫上貢／市長選舉（每項開工前先確認規格）

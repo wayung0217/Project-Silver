@@ -12,6 +12,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
+const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
@@ -30,9 +31,11 @@ var _hud_layer: CanvasLayer = null
 var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
 var _focus_drawer: PortFocusDrawer = null
+var _accounting_modal: AccountingModal = null
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
 var _toast_timer: float = 0.0
+var _last_accounting_refresh_day: int = -1
 
 var _map_w: float = 3200.0
 var _map_h: float = 2400.0
@@ -127,6 +130,12 @@ func _build_scene_nodes() -> void:
 	_focus_drawer.world_state_mutated.connect(_on_drawer_world_mutated)
 	_focus_drawer.route_highlight_requested.connect(_on_drawer_route_highlight)
 
+	_accounting_modal = AccountingModal.new()
+	_accounting_modal.name = "AccountingModal"
+	hud_root.add_child(_accounting_modal)
+	_accounting_modal.setup(_session, _assets, _tb)
+	_accounting_modal.modal_closed.connect(_on_accounting_modal_closed)
+
 	_build_toast_banner(hud_root)
 
 
@@ -212,19 +221,21 @@ func _process(delta: float) -> void:
 		if _toast_timer <= 0.0 and _toast_panel != null:
 			_toast_panel.visible = false
 
-	# WASD / 方向鍵鏡頭平移
-	var pan_dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		pan_dir.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		pan_dir.x += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		pan_dir.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		pan_dir.y += 1.0
-	if pan_dir != Vector2.ZERO and _camera != null:
-		var step: Vector2 = pan_dir.normalized() * (_pan_speed / _camera.zoom.x) * delta
-		_set_camera_position(_camera.position + step)
+	# WASD / 方向鍵鏡頭平移（帳房視窗開啟時停用）
+	var modal_open: bool = _accounting_modal != null and _accounting_modal.visible
+	if not modal_open:
+		var pan_dir := Vector2.ZERO
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			pan_dir.x -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			pan_dir.x += 1.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			pan_dir.y -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			pan_dir.y += 1.0
+		if pan_dir != Vector2.ZERO and _camera != null:
+			var step: Vector2 = pan_dir.normalized() * (_pan_speed / _camera.zoom.x) * delta
+			_set_camera_position(_camera.position + step)
 
 	# 推進模擬時鐘（每幀最多 1 tick）
 	if _session != null and _session.is_ready():
@@ -234,6 +245,12 @@ func _process(delta: float) -> void:
 			refresh_ui()
 
 
+func _current_world_day() -> int:
+	if _session != null and _session.world() != null:
+		return int(_session.world().current_day())
+	return -1
+
+
 func refresh_ui() -> void:
 	if _top_bar != null:
 		_top_bar.refresh(_session)
@@ -241,14 +258,34 @@ func refresh_ui() -> void:
 		_map_canvas.refresh_fleets()
 	if _focus_drawer != null and _focus_drawer.visible:
 		_focus_drawer.refresh()
+	if _accounting_modal != null and _accounting_modal.visible:
+		var cur_day: int = _current_world_day()
+		if cur_day != _last_accounting_refresh_day:
+			_last_accounting_refresh_day = cur_day
+			_accounting_modal.refresh()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var modal_open: bool = _accounting_modal != null and _accounting_modal.visible
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var ke: InputEventKey = event as InputEventKey
-		if ke.keycode == KEY_F12:
-			toggle_calibration_mode()
+		if ke.keycode == KEY_F:
+			toggle_accounting_modal()
 			get_viewport().set_input_as_handled()
+			return
+		elif ke.keycode == KEY_ESCAPE:
+			if modal_open:
+				close_accounting_modal()
+				get_viewport().set_input_as_handled()
+				return
+			elif _focus_drawer != null and _focus_drawer.visible:
+				select_node("")
+				get_viewport().set_input_as_handled()
+				return
+		elif ke.keycode == KEY_F12:
+			if not modal_open:
+				toggle_calibration_mode()
+				get_viewport().set_input_as_handled()
 			return
 		elif ke.keycode == KEY_SPACE:
 			if _session != null:
@@ -268,6 +305,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_speed_selected(3)
 			get_viewport().set_input_as_handled()
 			return
+
+	if modal_open:
+		return
 
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
@@ -362,6 +402,9 @@ func _on_drawer_closed() -> void:
 
 func _on_drawer_world_mutated(status_msg: String) -> void:
 	refresh_ui()
+	if _accounting_modal != null and _accounting_modal.visible:
+		_last_accounting_refresh_day = _current_world_day()
+		_accounting_modal.refresh()
 	if not status_msg.is_empty():
 		show_toast(status_msg)
 
@@ -408,7 +451,32 @@ func _on_speed_selected(speed_level: int) -> void:
 
 
 func _on_accounting_requested() -> void:
-	show_toast("帳房財務損益報表視窗將於 M6 批次三接通")
+	toggle_accounting_modal()
+
+
+func open_accounting_modal(tab_idx: int = -1) -> void:
+	if _accounting_modal == null:
+		return
+	_last_accounting_refresh_day = _current_world_day()
+	_accounting_modal.open_modal(tab_idx)
+
+
+func close_accounting_modal() -> void:
+	if _accounting_modal != null:
+		_accounting_modal.close_modal()
+
+
+func toggle_accounting_modal() -> void:
+	if _accounting_modal == null:
+		return
+	if _accounting_modal.visible:
+		close_accounting_modal()
+	else:
+		open_accounting_modal()
+
+
+func _on_accounting_modal_closed() -> void:
+	pass
 
 
 func _on_return_to_menu() -> void:
@@ -439,6 +507,10 @@ func get_map_canvas() -> SeaMapCanvas:
 
 func get_focus_drawer() -> PortFocusDrawer:
 	return _focus_drawer
+
+
+func get_accounting_modal() -> AccountingModal:
+	return _accounting_modal
 
 
 func is_calibration_bar_visible() -> bool:

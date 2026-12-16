@@ -55,14 +55,20 @@ jobs:
               CHANGED="$(git diff --name-only "${BEFORE}...${{ github.sha }}")"
             else
               BASE=""
-              for ref in origin/main origin/master g4c-accepted; do
-                if git rev-parse --verify "${ref}" >/dev/null 2>&1; then
-                  BASE="$(git merge-base HEAD "${ref}" || true)"
-                  if [ -n "${BASE}" ]; then
-                    break
+              NEAREST_TAG="$(git describe --tags --abbrev=0 --match 'g*-accepted' HEAD~1 2>/dev/null || true)"
+              if [ -n "${NEAREST_TAG}" ] && git rev-parse --verify "${NEAREST_TAG}" >/dev/null 2>&1; then
+                BASE="$(git merge-base HEAD "${NEAREST_TAG}" || true)"
+              fi
+              if [ -z "${BASE}" ]; then
+                for ref in origin/main origin/master g5-accepted g4c-accepted; do
+                  if git rev-parse --verify "${ref}" >/dev/null 2>&1; then
+                    BASE="$(git merge-base HEAD "${ref}" || true)"
+                    if [ -n "${BASE}" ]; then
+                      break
+                    fi
                   fi
-                fi
-              done
+                done
+              fi
               if [ -n "${BASE}" ]; then
                 CHANGED="$(git diff --name-only "${BASE}...${{ github.sha }}")"
               else
@@ -107,6 +113,62 @@ jobs:
         run: ~/godot-bin/${GODOT_BIN} --headless --version
       - name: Godot Headless 黃金比對
         run: ~/godot-bin/${GODOT_BIN} --headless --path godot --script res://tests/golden_runner.gd
+
+  godot-ui-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 快取 Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: 下載 Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl --connect-timeout 20 --retry 3 -sL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP}"
+          unzip -oq /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/${GODOT_BIN}
+      - name: 確認版本
+        run: ~/godot-bin/${GODOT_BIN} --headless --version
+      - name: 快取開源繁中字型
+        id: cache-fonts
+        uses: actions/cache@v4
+        with:
+          path: godot/assets/fonts
+          key: fonts-noto-serif-tc-v1
+      - name: 備妥字型快取（含自動回退容錯）
+        run: bash scripts/ensure_fonts.sh
+      - name: 靜態檢查 godot/ui 與設定 JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+
+          ui_dir = pathlib.Path("godot/ui")
+          gd_files = sorted(ui_dir.rglob("*.gd")) + sorted(pathlib.Path("godot/tests").glob("m6_*.gd"))
+          for gd in gd_files:
+              txt = gd.read_text(encoding="utf-8")
+              if '"""' in txt or "'''" in txt:
+                  raise SystemExit(f"Disallowed triple quotes in {gd}")
+              classes = re.findall(r'^class\s+([A-Za-z_][A-Za-z0-9_]*)\b', txt, flags=re.M)
+              for cname in classes:
+                  if re.search(rf'^extends\s+{re.escape(cname)}\b', txt, flags=re.M):
+                      raise SystemExit(f"Self-inheriting inner class {cname} in {gd}")
+          for jf in sorted((ui_dir / "config").glob("*.json")):
+              json.loads(jf.read_text(encoding="utf-8"))
+          print("godot/ui GDScript & JSON static check OK")
+          PY
+      - name: M6 全流程無頭 UI 煙霧測試
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
 
   godot-scorecard-360d:
     runs-on: ubuntu-latest

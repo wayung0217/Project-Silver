@@ -620,15 +620,25 @@ func execute_cancel_order(order_id: String) -> Dictionary:
 	return res
 
 
-func execute_claim_order(order_id: String) -> Dictionary:
+func execute_claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionary:
 	if _session == null or order_id.is_empty():
 		return {"ok": false, "error": "無效訂單編號"}
-	var res: Dictionary = _session.world().player_claim_shipbuilding_order(_session.player_account_ref(), order_id, null, null)
+	var resolved_target: Variant = target_fleet_id
+	if resolved_target == null:
+		if _fleet != null and _fleet.status == Fleet.STATUS_DOCKED and String(_fleet.current_port_id) == _city_id:
+			if not _fleet.is_repairing(_session.world().current_tick()):
+				resolved_target = _fleet.fleet_id
+	elif resolved_target is String and (resolved_target as String).is_empty():
+		resolved_target = null
+	var res: Dictionary = _session.world().player_claim_shipbuilding_order(
+		_session.player_account_ref(), order_id, resolved_target, null
+	)
 	if not bool(res.get("ok", false)):
 		_set_status("領船失敗：%s" % String(res.get("error", "")), false)
 		return res
 	var rcpt: Dictionary = res.get("receipt", {})
-	var msg: String = "已領取新船成隊：%s（%s）" % [
+	var joined: bool = not bool(rcpt.get("created_new_fleet", true))
+	var msg: String = ("已領取新船併入船隊：%s（%s）" if joined else "已領取新船成隊：%s（%s）") % [
 		String(rcpt.get("fleet_id", "")), _session.ship_name_zh(String(rcpt.get("ship_type_id", "")))
 	]
 	_set_status(msg, true)

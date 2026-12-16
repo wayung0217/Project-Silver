@@ -1095,3 +1095,390 @@ func preview_dispatch(fl: Fleet.FleetInstance, dest_port_id: String) -> Dictiona
 		"block_reason": block_reason,
 	}
 
+
+func step_day() -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "世界尚未初始化"}
+	var res: Dictionary = _world.advance_day()
+	if not bool(res.get("ok", false)):
+		_last_error = String(res.get("error", "推進失敗"))
+		return res
+	_on_day_finished(int(_world.current_day()))
+	return res
+
+
+func format_pair_value(pair_v: Variant, decimals: int = DISPLAY_DECIMALS, suffix: String = "") -> String:
+	if pair_v == null:
+		return "-"
+	if pair_v is Array and (pair_v as Array).is_empty():
+		return "-"
+	var txt: String = format_frac_decimal(pair_v, decimals)
+	if txt == "-":
+		return txt
+	return txt + suffix
+
+
+func _compose_fleet_ships_short(fl: Fleet.FleetInstance) -> String:
+	var counts: Dictionary = {}
+	var order: Array = []
+	for sh_v in fl.ships:
+		var stid: String = String((sh_v as Dictionary)["ship_type_id"])
+		if not counts.has(stid):
+			order.append(stid)
+		counts[stid] = int(counts.get(stid, 0)) + 1
+	var parts: PackedStringArray = []
+	for stid_v in order:
+		var stid: String = String(stid_v)
+		parts.append("%s×%d" % [ship_name_zh(stid), int(counts[stid])])
+	return "、".join(parts)
+
+
+func build_accounting_report_data() -> Dictionary:
+	if _world == null or _ledger == null:
+		return {}
+	var acct_eng: Accounting = _world.accounting_engine()
+	if acct_eng == null:
+		return {}
+
+	var ctx: Dictionary = _world.to_accounting_ctx()
+	var m_scale: int = money_scale()
+	var cash_recon: Dictionary = acct_eng.verify_cash_reconciliation(ctx)
+	var fleet_recon: Dictionary = acct_eng.verify_fleet_to_owner_reconciliation(ctx)
+	var lord_recon: Dictionary = acct_eng.verify_city_lord_division_reconciliation(ctx)
+
+	var ship_type_names: Dictionary = {}
+	for st_id_v in _ships_meta_by_id:
+		var st_id: String = String(st_id_v)
+		ship_type_names[st_id] = String((_ships_meta_by_id[st_id] as Dictionary).get("name_zh_tw", st_id))
+
+	var fleet_mandate_roles: Dictionary = {}
+	var tai: Variant = _built.get("trader_ai", null)
+	if tai != null and (tai as Object).has_method("mandates_snapshot"):
+		var m_snap: Dictionary = (tai as Object).call("mandates_snapshot")
+		for fid_v in m_snap:
+			var md: Variant = m_snap[fid_v]
+			if md is Dictionary:
+				fleet_mandate_roles[String(fid_v)] = String((md as Dictionary).get("role", "unassigned"))
+
+	var summary: Dictionary = acct_eng.export_exact_summary(ctx, {
+		"trader_archetypes": _trader_archetypes_by_id,
+		"ship_type_names": ship_type_names,
+		"fleet_mandate_roles": fleet_mandate_roles,
+	})
+
+	var pa_ref: Array = player_account_ref()
+	var player_key: String = "%s:%s" % [String(pa_ref[0]), String(pa_ref[1])]
+	var opening_cash_raw: int = _ledger.initial_balance_of(_player_account_idx) if _player_account_idx >= 0 else 0
+	var ending_cash_raw: int = _ledger.balance_of(_player_account_idx) if _player_account_idx >= 0 else 0
+
+	var cargo_inv_raw: int = 0
+	var player_fleets: Array = all_player_fleets()
+	for fl_v in player_fleets:
+		var fl: Fleet.FleetInstance = fl_v
+		cargo_inv_raw += fl.cargo_hold.total_ex_tax_inventory_value_raw()
+
+	var wh_inv_raw: int = 0
+	var city_ids: Array = all_city_ids_sorted()
+	for cid_v in city_ids:
+		var wh: Warehouse = _world.get_player_warehouse(String(cid_v), _player_id)
+		if wh != null:
+			wh_inv_raw += wh.total_accounting_inventory_value_raw()
+
+	var p_cash_diff_raw: int = 0
+	for cr_v in cash_recon.get("records", []):
+		var cr: Dictionary = cr_v
+		if String(cr.get("account_key", "")) == player_key:
+			p_cash_diff_raw = int(cr.get("diff_raw", 0))
+			break
+
+	var p_fleet_diff_raw: int = 0
+	for fr_v in fleet_recon.get("records", []):
+		var fr: Dictionary = fr_v
+		if String(fr.get("owner_key", "")) == player_key:
+			p_fleet_diff_raw = int(fr.get("max_abs_diff_raw", 0))
+			break
+
+	var owner_bucket_obj: Accounting.PnLBucket = acct_eng.account_bucket_of(pa_ref)
+	var owner_bucket_d: Dictionary = owner_bucket_obj.to_exact_dict(m_scale, true)
+	var sum_bucket_obj: Accounting.PnLBucket = Accounting.PnLBucket.new()
+	var player_rows: Array = []
+
+	for fl_v in player_fleets:
+		var fl: Fleet.FleetInstance = fl_v
+		var fb: Accounting.PnLBucket = acct_eng.fleet_bucket_of(fl.fleet_id)
+		sum_bucket_obj.add_from(fb)
+		var st_zh: String = "在途航行"
+		if fl.status == Fleet.STATUS_DOCKED:
+			var p_str: String = node_name_zh(String(fl.current_port_id))
+			st_zh = "停泊 %s（修船中）" % p_str if fl.is_repairing(_world.current_tick()) else "停泊 %s" % p_str
+		player_rows.append({
+			"row_kind": "active_fleet",
+			"label": fl.fleet_id,
+			"sublabel": "%s（%s）" % [_compose_fleet_ships_short(fl), st_zh],
+			"has_activity": fb.has_any_activity(),
+			"bucket": fb.to_exact_dict(m_scale, true),
+		})
+
+	var retired_b: Accounting.PnLBucket = acct_eng.retired_fleet_bucket_of(pa_ref)
+	sum_bucket_obj.add_from(retired_b)
+	player_rows.append({
+		"row_kind": "retired_fleets",
+		"label": "退役歸檔船隊合計",
+		"sublabel": "已重組歸檔" if retired_b.has_any_activity() else "尚無重組歸檔",
+		"has_activity": retired_b.has_any_activity(),
+		"bucket": retired_b.to_exact_dict(m_scale, true),
+	})
+
+	var nf_b: Accounting.PnLBucket = acct_eng.owner_non_fleet_bucket_of(pa_ref)
+	sum_bucket_obj.add_from(nf_b)
+	player_rows.append({
+		"row_kind": "non_fleet",
+		"label": "商棧／造船／非船隊",
+		"sublabel": "未歸屬單船隊之商務損益",
+		"has_activity": nf_b.has_any_activity(),
+		"bucket": nf_b.to_exact_dict(m_scale, true),
+	})
+
+	var total_vs_owner_diff_raw: int = maxi(
+		maxi(
+			absi(owner_bucket_obj.total_revenue_raw() - sum_bucket_obj.total_revenue_raw()),
+			absi(owner_bucket_obj.cogs_raw - sum_bucket_obj.cogs_raw)
+		),
+		maxi(
+			maxi(
+				absi(owner_bucket_obj.total_opex_raw() - sum_bucket_obj.total_opex_raw()),
+				absi(owner_bucket_obj.operating_net_profit_raw() - sum_bucket_obj.operating_net_profit_raw())
+			),
+			maxi(
+				absi(owner_bucket_obj.total_capex_raw() - sum_bucket_obj.total_capex_raw()),
+				absi(owner_bucket_obj.non_operating_expense_raw - sum_bucket_obj.non_operating_expense_raw)
+			)
+		)
+	)
+
+	var cl_by_city: Dictionary = summary.get("city_lord_by_city", {})
+	var ct_by_city: Dictionary = summary.get("city_treasury_by_city", {})
+	var cities_rows: Array = []
+	var tot_cl_cash_raw: int = 0
+	var tot_cl_min_raw: int = 0
+	var has_cl_min: bool = false
+	var tot_ws_rev: int = 0
+	var tot_ws_cogs: int = 0
+	var tot_ws_wages: int = 0
+	var tot_ws_lr: int = 0
+	var tot_ws_net: int = 0
+	var tot_ws_capex: int = 0
+	var tot_h_rent: int = 0
+	var tot_h_lr: int = 0
+	var tot_h_net: int = 0
+	var tot_h_capex: int = 0
+	var tot_cl_net: int = 0
+	var tot_ct_lr: int = 0
+	var tot_ct_tax: int = 0
+	var tot_ct_cash: int = 0
+
+	for cid_v in city_ids:
+		var cid: String = String(cid_v)
+		var ps: Dictionary = get_port_summary(cid)
+		var clr: Dictionary = cl_by_city.get(cid, {})
+		var ctr: Dictionary = ct_by_city.get(cid, {})
+		var ws_div: Dictionary = clr.get("workshop_div", {})
+		var h_div: Dictionary = clr.get("housing_div", {})
+		var cl_cash: int = int(clr.get("cash_end_raw", 0))
+		var cl_min: int = int(clr.get("min_cash_raw", 0))
+		if not has_cl_min or cl_min < tot_cl_min_raw:
+			tot_cl_min_raw = cl_min
+			has_cl_min = true
+
+		var ws_rev: int = int(ws_div.get("total_revenue_raw", 0))
+		var ws_cogs: int = int(ws_div.get("cogs_raw", 0))
+		var ws_wages: int = int(ws_div.get("workshop_wages_raw", 0))
+		var ws_lr: int = int(ws_div.get("land_rent_raw", 0))
+		var ws_net: int = int(ws_div.get("operating_net_profit_raw", 0))
+		var ws_capex: int = int(ws_div.get("capex_workshop_raw", ws_div.get("total_capex_raw", 0)))
+
+		var h_rent: int = int(h_div.get("rent_income_raw", 0))
+		var h_lr: int = int(h_div.get("land_rent_raw", 0))
+		var h_net: int = int(h_div.get("operating_net_profit_raw", 0))
+		var h_capex: int = int(h_div.get("capex_housing_raw", h_div.get("total_capex_raw", 0)))
+
+		var cl_combined: int = ws_net + h_net
+		var ct_lr: int = int(ctr.get("land_rent_income_raw", 0))
+		var ct_tax: int = int(ctr.get("trade_tax_income_raw", 0))
+		var ct_cash: int = int(ctr.get("cash_end_raw", 0))
+
+		tot_cl_cash_raw += cl_cash
+		tot_ws_rev += ws_rev
+		tot_ws_cogs += ws_cogs
+		tot_ws_wages += ws_wages
+		tot_ws_lr += ws_lr
+		tot_ws_net += ws_net
+		tot_ws_capex += ws_capex
+		tot_h_rent += h_rent
+		tot_h_lr += h_lr
+		tot_h_net += h_net
+		tot_h_capex += h_capex
+		tot_cl_net += cl_combined
+		tot_ct_lr += ct_lr
+		tot_ct_tax += ct_tax
+		tot_ct_cash += ct_cash
+
+		cities_rows.append({
+			"city_id": cid,
+			"name_zh": String(ps.get("name_zh", cid)),
+			"tier": int(ps.get("tier", 1)),
+			"tier_label": String(ps.get("tier_label", "商港")),
+			"total_buildings": int(ps.get("housing_count", 0)) + int(ps.get("workshop_count", 0)),
+			"population": int(ps.get("population", 0)),
+			"cl_cash_end_raw": cl_cash,
+			"cl_min_cash_raw": cl_min,
+			"ws_rev_raw": ws_rev,
+			"ws_cogs_raw": ws_cogs,
+			"ws_wages_raw": ws_wages,
+			"ws_lr_raw": ws_lr,
+			"ws_net_raw": ws_net,
+			"ws_capex_raw": ws_capex,
+			"h_rent_raw": h_rent,
+			"h_lr_raw": h_lr,
+			"h_net_raw": h_net,
+			"h_capex_raw": h_capex,
+			"cl_combined_net_raw": cl_combined,
+			"ct_land_rent_raw": ct_lr,
+			"ct_trade_tax_raw": ct_tax,
+			"ct_cash_end_raw": ct_cash,
+		})
+
+	var cities_totals: Dictionary = {
+		"city_count": cities_rows.size(),
+		"cl_cash_end_raw": tot_cl_cash_raw,
+		"cl_min_cash_raw": tot_cl_min_raw,
+		"ws_rev_raw": tot_ws_rev,
+		"ws_cogs_raw": tot_ws_cogs,
+		"ws_wages_raw": tot_ws_wages,
+		"ws_lr_raw": tot_ws_lr,
+		"ws_net_raw": tot_ws_net,
+		"ws_capex_raw": tot_ws_capex,
+		"h_rent_raw": tot_h_rent,
+		"h_lr_raw": tot_h_lr,
+		"h_net_raw": tot_h_net,
+		"h_capex_raw": tot_h_capex,
+		"cl_combined_net_raw": tot_cl_net,
+		"ct_land_rent_raw": tot_ct_lr,
+		"ct_trade_tax_raw": tot_ct_tax,
+		"ct_cash_end_raw": tot_ct_cash,
+	}
+
+	var fleet_cnt_by_trader: Dictionary = {}
+	var ship_cnt_by_trader: Dictionary = {}
+	var fleet_cnt_by_arch: Dictionary = {}
+	var ship_cnt_by_arch: Dictionary = {}
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) != trader_type:
+			continue
+		var tid: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+		fleet_cnt_by_trader[tid] = int(fleet_cnt_by_trader.get(tid, 0)) + 1
+		ship_cnt_by_trader[tid] = int(ship_cnt_by_trader.get(tid, 0)) + fl.ships.size()
+		var ak: String = String(_trader_archetypes_by_id.get(tid, "trunk_merchant"))
+		fleet_cnt_by_arch[ak] = int(fleet_cnt_by_arch.get(ak, 0)) + 1
+		ship_cnt_by_arch[ak] = int(ship_cnt_by_arch.get(ak, 0)) + fl.ships.size()
+
+	var trader_cnt_by_arch: Dictionary = {}
+	var trader_rankings: Array = []
+	for idx_v in _ledger.sorted_indices():
+		var idx: int = int(idx_v)
+		if _ledger.account_type_of(idx) != Ledger.AccountType.TRADER:
+			continue
+		var tid: String = _ledger.account_entity_of(idx)
+		var ak: String = String(_trader_archetypes_by_id.get(tid, "trunk_merchant"))
+		trader_cnt_by_arch[ak] = int(trader_cnt_by_arch.get(ak, 0)) + 1
+		var tb_d: Dictionary = acct_eng.account_bucket_of([trader_type, tid]).to_exact_dict(m_scale)
+		trader_rankings.append({
+			"trader_id": tid,
+			"archetype": ak,
+			"archetype_label": trader_archetype_label(tid),
+			"cash_end_raw": _ledger.balance_of(idx),
+			"fleet_count": int(fleet_cnt_by_trader.get(tid, 0)),
+			"ship_count": int(ship_cnt_by_trader.get(tid, 0)),
+			"bucket": tb_d,
+		})
+
+	trader_rankings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var na: int = int((a["bucket"] as Dictionary).get("operating_net_profit_raw", 0))
+		var nb: int = int((b["bucket"] as Dictionary).get("operating_net_profit_raw", 0))
+		if na != nb:
+			return na > nb
+		var ca: int = int(a["cash_end_raw"])
+		var cb: int = int(b["cash_end_raw"])
+		if ca != cb:
+			return ca > cb
+		return String(a["trader_id"]) < String(b["trader_id"]))
+
+	var traders_by_arch: Dictionary = summary.get("traders_by_archetype", {})
+	var archetype_rows: Array = []
+	for ak_v in TraderAdvisor.ALL_ARCHETYPES:
+		var ak_s: String = String(ak_v)
+		if not traders_by_arch.has(ak_s) and int(trader_cnt_by_arch.get(ak_s, 0)) == 0:
+			continue
+		var lbl_s: String = "幹線大賈"
+		if ak_s == TraderAdvisor.ARCHETYPE_REGIONAL_STAPLE:
+			lbl_s = "近洋糧商"
+		elif ak_s == TraderAdvisor.ARCHETYPE_VENTURE_ARBITRAGEUR:
+			lbl_s = "遠洋套利"
+		archetype_rows.append({
+			"archetype": ak_s,
+			"label": lbl_s,
+			"trader_count": int(trader_cnt_by_arch.get(ak_s, 0)),
+			"fleet_count": int(fleet_cnt_by_arch.get(ak_s, 0)),
+			"ship_count": int(ship_cnt_by_arch.get(ak_s, 0)),
+			"bucket": traders_by_arch.get(ak_s, Accounting.PnLBucket.new().to_exact_dict(m_scale)),
+		})
+
+	var player_net_raw: int = owner_bucket_obj.operating_net_profit_raw()
+	var p_rank: int = 1
+	for tr_v in trader_rankings:
+		var tr_d: Dictionary = tr_v
+		var t_net: int = int((tr_d["bucket"] as Dictionary).get("operating_net_profit_raw", 0))
+		if t_net > player_net_raw:
+			p_rank += 1
+
+	return {
+		"redlines": {
+			"cash_max_diff_raw": int(cash_recon.get("max_abs_diff_raw", 0)),
+			"fleet_max_diff_raw": int(fleet_recon.get("max_abs_diff_raw", 0)),
+			"lord_div_max_diff_raw": int(lord_recon.get("max_abs_diff_raw", 0)),
+		},
+		"player_ledger": {
+			"opening_cash_raw": opening_cash_raw,
+			"ending_cash_raw": ending_cash_raw,
+			"cargo_inventory_raw": cargo_inv_raw,
+			"warehouse_inventory_raw": wh_inv_raw,
+			"total_inventory_raw": cargo_inv_raw + wh_inv_raw,
+			"owner_bucket": owner_bucket_d,
+			"cash_recon_diff_raw": p_cash_diff_raw,
+			"fleet_recon_diff_raw": p_fleet_diff_raw,
+			"rows": player_rows,
+			"total_row_bucket": sum_bucket_obj.to_exact_dict(m_scale, true),
+			"total_vs_owner_diff_raw": total_vs_owner_diff_raw,
+		},
+		"cities_rows": cities_rows,
+		"cities_totals": cities_totals,
+		"macro_benchmarks": {
+			"three_track": summary.get("three_track_benchmarks", {}),
+			"archetype_rows": archetype_rows,
+			"traders_total": summary.get("traders_total", {}),
+			"total_traders": trader_rankings.size(),
+			"total_trader_fleets": int(fleet_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_REGIONAL_STAPLE, 0)) + int(fleet_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_TRUNK_MERCHANT, 0)) + int(fleet_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_VENTURE_ARBITRAGEUR, 0)),
+			"total_trader_ships": int(ship_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_REGIONAL_STAPLE, 0)) + int(ship_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_TRUNK_MERCHANT, 0)) + int(ship_cnt_by_arch.get(TraderAdvisor.ARCHETYPE_VENTURE_ARBITRAGEUR, 0)),
+			"trader_rankings": trader_rankings,
+			"player_rank_info": {
+				"rank": p_rank,
+				"out_of": trader_rankings.size() + 1,
+				"ending_cash_raw": ending_cash_raw,
+				"operating_net_profit_raw": player_net_raw,
+			},
+		},
+	}
+
+
