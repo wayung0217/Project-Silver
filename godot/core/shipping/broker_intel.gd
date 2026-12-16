@@ -27,6 +27,8 @@ const DEFAULT_CHALKBOARD_WEIGHT_NUM: int = 3
 const DEFAULT_CHALKBOARD_WEIGHT_DEN: int = 4
 const DEFAULT_CHALKBOARD_HORIZON_DAYS: int = 7
 const MIN_HORIZON_DAYS: int = 1
+## 觸發失效快照衍生快取修剪門檻（用途：控制 _prep_cache/_sat_cache 條目上限；單位：條；來源：效能優化規格已定）。
+const CACHE_PRUNE_THRESHOLD: int = 512
 
 const OWNER_SEP: String = ":"
 const TRADER_OWNER_PREFIX: String = "trader:"
@@ -497,13 +499,64 @@ func _live_buy_orders_for_city(world_ctx: Dictionary, city_id: String) -> Array:
 	return [buy_orders, fp_str]
 
 
+func _advance_cache_tick(current_tick: int) -> void:
+	if _reverted_cache_tick != current_tick:
+		_reverted_cache.clear()
+		_reverted_cache_tick = current_tick
+		if _prep_cache.size() > CACHE_PRUNE_THRESHOLD or _sat_cache.size() > CACHE_PRUNE_THRESHOLD:
+			prune_stale_caches()
+
+
+## 清除已不在現役港簿、商號簿與郵袋中的過期快照衍生快取（100% 數學無損）。
+func prune_stale_caches() -> Dictionary:
+	var live_ids: Dictionary = {}
+	for port_book_v in _port_ledgers.values():
+		for snap_v in (port_book_v as Dictionary).values():
+			if snap_v is Object:
+				live_ids[(snap_v as Object).get_instance_id()] = true
+	for owner_book_v in _owner_ledgers.values():
+		for snap_v in (owner_book_v as Dictionary).values():
+			if snap_v is Object:
+				live_ids[(snap_v as Object).get_instance_id()] = true
+	for mail_dict_v in _carried_mailbags.values():
+		for snap_v in (mail_dict_v as Dictionary).values():
+			if snap_v is Object:
+				live_ids[(snap_v as Object).get_instance_id()] = true
+
+	var prep_removed: int = 0
+	var dead_prep_keys: Array = []
+	for k in _prep_cache:
+		if not live_ids.has(int(k)):
+			dead_prep_keys.append(k)
+	for dk in dead_prep_keys:
+		_prep_cache.erase(dk)
+		prep_removed += 1
+
+	var sat_removed: int = 0
+	var dead_sat_keys: Array = []
+	for sk in _sat_cache:
+		var pair: Array = _sat_cache[sk]
+		var raw_snap: Variant = pair[0]
+		if not (raw_snap is Object) or not live_ids.has((raw_snap as Object).get_instance_id()):
+			dead_sat_keys.append(sk)
+	for dsk in dead_sat_keys:
+		_sat_cache.erase(dsk)
+		sat_removed += 1
+
+	return {
+		"live_snapshot_count": live_ids.size(),
+		"prep_removed": prep_removed,
+		"sat_removed": sat_removed,
+		"prep_remaining": _prep_cache.size(),
+		"sat_remaining": _sat_cache.size(),
+	}
+
+
 func _build_unknown_port_fallback(
 		world_ctx: Dictionary,
 		city_id: String,
 		current_tick: int) -> TraderIntel.CityMarketIntel:
-	if _reverted_cache_tick != current_tick:
-		_reverted_cache.clear()
-		_reverted_cache_tick = current_tick
+	_advance_cache_tick(current_tick)
 
 	var live_orders: Dictionary = {}
 	var orders_fp: String = ""
@@ -583,9 +636,7 @@ func _revert_snapshot_for_trader(
 		world_ctx: Dictionary,
 		raw_snap: TraderIntel.CityMarketIntel,
 		current_tick: int) -> TraderIntel.CityMarketIntel:
-	if _reverted_cache_tick != current_tick:
-		_reverted_cache.clear()
-		_reverted_cache_tick = current_tick
+	_advance_cache_tick(current_tick)
 
 	var global_orders: bool = bool(_config["global_broadcast_buy_orders"])
 	var orders: Dictionary = raw_snap.buy_orders_by_good

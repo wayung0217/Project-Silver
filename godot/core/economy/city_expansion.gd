@@ -552,7 +552,20 @@ var _last_ws_full_or_start_by_city_good: Dictionary = {}
 var _stats_by_city: Dictionary = {}
 var _workshop_expansion_skip_reasons: Dictionary = {}
 var _events: Array = []
+var _max_recorded_events: int = 0
 var _d1_elapsed_usec_total: int = 0
+
+
+func set_max_recorded_events(limit: int) -> void:
+	_max_recorded_events = maxi(0, limit)
+	if _max_recorded_events > 0 and _events.size() > _max_recorded_events:
+		_events = _events.slice(_events.size() - _max_recorded_events)
+
+
+func _append_event(ev: Dictionary) -> void:
+	_events.append(ev)
+	if _max_recorded_events > 0 and _events.size() > _max_recorded_events:
+		_events = _events.slice(_events.size() - _max_recorded_events)
 
 
 static func _new_city_stats(cid: String, phase_day: int) -> Dictionary:
@@ -917,7 +930,7 @@ func _record_daily_city_observations(
 				stats["housing_completed_total"] = int(stats["housing_completed_total"]) + 1
 				var h_comp_ring: Dictionary = stats["housing_completed_by_ring"]
 				h_comp_ring[ring_val] = int(h_comp_ring.get(ring_val, 0)) + 1
-				_events.append({
+				_append_event({
 					"day_index": day_index,
 					"city_id": cid,
 					"kind": KIND_HOUSING_COMPLETED,
@@ -943,7 +956,7 @@ func _record_daily_city_observations(
 					var cd_map: Dictionary = _last_ws_full_or_start_by_city_good[cid]
 					if not cd_map.has(out_gid) or day_index > int(cd_map[out_gid]):
 						cd_map[out_gid] = day_index
-				_events.append({
+				_append_event({
 					"day_index": day_index,
 					"city_id": cid,
 					"kind": KIND_WORKSHOP_COMPLETED,
@@ -1320,7 +1333,7 @@ func _run_step9_1_capacity_step_down(
 			stats["workshop_stopped_zero_total"] = int(stats["workshop_stopped_zero_total"]) + 1
 		if was_stepped_up_recently:
 			stats["ping_pong_events"] = int(stats["ping_pong_events"]) + 1
-		_events.append({
+		_append_event({
 			"day_index": day_index,
 			"city_id": cid,
 			"kind": KIND_WORKSHOP_MOTHBALLED,
@@ -1466,7 +1479,7 @@ func _run_step9_2_capacity_step_up(
 		stats["workshop_reopened_total"] = int(stats["workshop_reopened_total"]) + 1
 		var re_by_good: Dictionary = stats["workshop_reopened_by_good"]
 		re_by_good[gid] = int(re_by_good.get(gid, 0)) + 1
-		_events.append({
+		_append_event({
 			"day_index": day_index,
 			"city_id": cid,
 			"kind": KIND_WORKSHOP_REOPENED,
@@ -1581,7 +1594,7 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 		var h_start_ring: Dictionary = stats["housing_started_by_ring"]
 		h_start_ring[ring_val] = int(h_start_ring.get(ring_val, 0)) + 1
 		stats["construction_cash_cost_raw"] = int(stats["construction_cash_cost_raw"]) + cash_cost_raw
-		_events.append({
+		_append_event({
 			"day_index": day_index,
 			"city_id": cid,
 			"kind": KIND_HOUSING_STARTED,
@@ -1938,7 +1951,7 @@ func _run_step9_4_workshop_expansion(
 		var w_start_good: Dictionary = stats["workshop_started_by_good"]
 		w_start_good[gid] = int(w_start_good.get(gid, 0)) + 1
 		stats["construction_cash_cost_raw"] = int(stats["construction_cash_cost_raw"]) + cash_cost_raw
-		_events.append({
+		_append_event({
 			"day_index": day_index,
 			"city_id": cid,
 			"kind": KIND_WORKSHOP_STARTED,

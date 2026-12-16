@@ -1,0 +1,155 @@
+extends RefCounted
+## M6 視覺主題建構器：載入快取思源宋體（或系統繁中明體回退），
+## 並組裝「淡底重器」立體斜角 StyleBox 與等寬數字（tnum）字體主題。
+
+const AssetProvider = preload("res://ui/services/asset_provider.gd")
+
+const SYSTEM_MING_FALLBACKS: PackedStringArray = [
+	"Noto Serif CJK TC",
+	"Source Han Serif TC",
+	"PMingLiU",
+	"MingLiU",
+	"Noto Sans CJK TC",
+	"WenQuanYi Zen Hei",
+	"Microsoft JhengHei",
+	"Sans-Serif",
+]
+
+const FONT_SIZE_BASE: int = 18
+const FONT_SIZE_TITLE: int = 44
+const FONT_SIZE_SUBTITLE: int = 20
+const FONT_SIZE_HUD: int = 18
+
+var _assets: AssetProvider = null
+var _body_font: Font = null
+var _bold_font: Font = null
+var _numeric_font: FontVariation = null
+var _theme: Theme = null
+var _font_source: String = "system_fallback"
+
+
+func _init(p_assets: AssetProvider) -> void:
+	_assets = p_assets
+	_init_fonts()
+	_build_theme()
+
+
+func font_source() -> String:
+	return _font_source
+
+
+func body_font() -> Font:
+	return _body_font
+
+
+func bold_font() -> Font:
+	return _bold_font
+
+
+func numeric_font() -> FontVariation:
+	return _numeric_font
+
+
+func theme() -> Theme:
+	return _theme
+
+
+func apply_numeric_font(ctrl: Control) -> void:
+	if _numeric_font != null:
+		ctrl.add_theme_font_override("font", _numeric_font)
+
+
+func style_primary_button(btn: Button) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12))
+	btn.add_theme_stylebox_override("hover", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12, Color(1.10, 1.07, 1.02, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12, Color(0.86, 0.84, 0.80, 1.0)))
+	btn.add_theme_stylebox_override("disabled", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.68, 0.65, 0.62, 0.85)))
+	btn.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+	btn.add_theme_color_override("font_pressed_color", Color(0.90, 0.86, 0.78))
+	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+
+
+func style_secondary_button(btn: Button) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12))
+	btn.add_theme_stylebox_override("hover", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(1.12, 1.08, 1.04, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.82, 0.80, 0.78, 1.0)))
+	btn.add_theme_stylebox_override("disabled", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.62, 0.60, 0.58, 0.72)))
+	btn.add_theme_color_override("font_color", Color(0.95, 0.91, 0.83))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
+	btn.add_theme_color_override("font_pressed_color", Color(0.85, 0.81, 0.74))
+	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+
+
+func style_parchment_panel(panel: PanelContainer) -> void:
+	panel.add_theme_stylebox_override("panel", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 32, 32, 24, 20))
+
+
+func _init_fonts() -> void:
+	var cfg: Dictionary = _assets.manifest_config()
+	var reg_paths: Array = cfg.get("font_cache_paths", [])
+	var bold_paths: Array = cfg.get("font_bold_cache_paths", [])
+
+	var reg_file: Font = _try_load_font_file(reg_paths)
+	var bold_file: Font = _try_load_font_file(bold_paths)
+
+	var sys_reg := SystemFont.new()
+	sys_reg.font_names = SYSTEM_MING_FALLBACKS
+	sys_reg.font_weight = 400
+
+	var sys_bold := SystemFont.new()
+	sys_bold.font_names = SYSTEM_MING_FALLBACKS
+	sys_bold.font_weight = 700
+
+	if reg_file != null:
+		_body_font = reg_file
+		_bold_font = bold_file if bold_file != null else reg_file
+		_font_source = "cached_noto_serif"
+	else:
+		_body_font = sys_reg
+		_bold_font = sys_bold
+		_font_source = "system_fallback"
+
+	_numeric_font = FontVariation.new()
+	_numeric_font.base_font = _body_font
+	_numeric_font.opentype_features = {"tnum": 1}
+
+
+func _try_load_font_file(paths: Array) -> Font:
+	for pv in paths:
+		var rp: String = String(pv)
+		if ResourceLoader.exists(rp):
+			var loaded: Resource = ResourceLoader.load(rp)
+			if loaded is Font:
+				return loaded as Font
+		var abs_path: String = ProjectSettings.globalize_path(rp)
+		if FileAccess.file_exists(abs_path):
+			var ff := FontFile.new()
+			var err: int = ff.load_dynamic_font(abs_path)
+			if err == OK:
+				return ff
+	return null
+
+
+func _build_theme() -> void:
+	var th := Theme.new()
+	th.default_font = _body_font
+	th.default_font_size = FONT_SIZE_BASE
+
+	var ink: Color = _assets.color_of("charcoal_ink")
+	var sub_ink: Color = _assets.color_of("secondary_ink")
+	th.set_color("font_color", "Label", ink)
+	th.set_color("font_shadow_color", "Label", Color(1.0, 0.98, 0.94, 0.45))
+	th.set_font("font", "Label", _body_font)
+	th.set_font_size("font_size", "Label", FONT_SIZE_BASE)
+
+	th.set_stylebox("panel", "PanelContainer", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 32, 32, 20, 16))
+	th.set_stylebox("normal", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8))
+	th.set_stylebox("hover", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(1.12, 1.08, 1.04)))
+	th.set_stylebox("pressed", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(0.84, 0.80, 0.78)))
+	th.set_stylebox("disabled", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(0.62, 0.60, 0.58, 0.72)))
+	th.set_color("font_color", "Button", Color(0.96, 0.92, 0.84))
+	th.set_color("font_disabled_color", "Button", _assets.color_of("disabled_fg"))
+	th.set_color("font_color", "RichTextLabel", sub_ink)
+
+	_theme = th

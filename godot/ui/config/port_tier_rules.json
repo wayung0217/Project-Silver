@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "ratchet_up_only": true,
+  "lv2_min_total_buildings": 16,
+  "lv3_min_total_buildings": 35,
+  "lv3_min_t2_t3_workshops": 1,
+  "lv3_qualifying_shipyard_tiers": [
+    "medium",
+    "large"
+  ],
+  "lv4_min_total_buildings": 65,
+  "lv4_min_outer_ring_housing": 1,
+  "lv5_min_total_buildings": 100,
+  "lv5_min_outer_ring_housing": 30,
+  "lv5_min_suburb_housing": 1,
+  "lv5_qualifying_shipyard_tiers": [
+    "large"
+  ],
+  "outer_ring_id": "city_outer",
+  "suburb_ring_id": "suburb",
+  "tier_labels": {
+    "1": "漁村",
+    "2": "市鎮",
+    "3": "商港",
+    "4": "名城",
+    "5": "巨埠"
+  }
+}

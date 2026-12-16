@@ -30,6 +30,8 @@ const BAND_4_GLUT: int = 4
 
 ## 梯形面積 = (上底 + 下底) ÷ 2 × 高，其中 2 為幾何常數（非遊戲數值）。
 const TRAPEZOID_DIVISOR: int = 2
+## 曲線與整數折點快取筆數上限（用途：防長年模擬日耗變化導致快取無界成長；單位：條；來源：效能優化規格已定）。
+const MAX_CACHE_ENTRIES: int = 4096
 
 ## 價格曲線參數欄位名（值皆為 IntFrac）。
 const P_BASE_PRICE: String = "base_price"
@@ -258,6 +260,8 @@ func _curve_of(good_id: String, is_specialty: bool) -> Dictionary:
 	var curve: Dictionary = _build_curve(_profiles[good_id], is_specialty)
 	if curve.is_empty():
 		return {}
+	if _curve_cache.size() >= MAX_CACHE_ENTRIES:
+		_curve_cache.clear()
 	_curve_cache[key] = curve
 	return curve
 
@@ -304,6 +308,8 @@ func _big_curve_of(good_id: String, is_specialty: bool) -> Dictionary:
 		"slopes": big_slopes,
 		"floor": big_floor,
 	}
+	if _big_curve_cache.size() >= MAX_CACHE_ENTRIES:
+		_big_curve_cache.clear()
 	_big_curve_cache[key] = bc
 	return bc
 
@@ -331,6 +337,8 @@ func clamped_days_knots_int(good_id: String, is_specialty: bool, days_scale: int
 		var ds: int = Int128Math.mul_div_floor(x_if[NUM], days_scale, x_if[DEN])
 		var ps: int = Int128Math.mul_div_floor(y_if[NUM], px_scale, y_if[DEN])
 		out.append([ds, ps])
+	if _knots_int_cache.size() >= MAX_CACHE_ENTRIES:
+		_knots_int_cache.clear()
 	_knots_int_cache[cache_key] = out
 	return out
 

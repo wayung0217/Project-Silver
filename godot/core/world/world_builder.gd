@@ -744,6 +744,61 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			if not cf_res.get("ok", false):
 				return cf_res
 
+	var player_id_out: Variant = null
+	var player_acct_out: Variant = null
+	var player_home_port_out: Variant = null
+	var player_fleet_id_out: Variant = null
+	var ps_v: Variant = overrides.get("player_start", null)
+	if ps_v != null:
+		if not (ps_v is Dictionary):
+			return _fail_res(ERR_TYPE)
+		var ps: Dictionary = ps_v
+		for req_ps in ["player_id", "home_port_id", "starting_cash", "fleet_id", "ship_id", "ship_type_id"]:
+			if not ps.has(req_ps):
+				return _fail_res(ERR_KEY)
+		var p_id: String = String(ps["player_id"]).strip_edges()
+		var p_home: String = String(ps["home_port_id"]).strip_edges()
+		var p_fid: String = String(ps["fleet_id"]).strip_edges()
+		var p_sid: String = String(ps["ship_id"]).strip_edges()
+		var p_stype: String = String(ps["ship_type_id"]).strip_edges()
+		if p_id.is_empty() or p_home.is_empty() or p_fid.is_empty() or p_sid.is_empty() or p_stype.is_empty():
+			return _fail_res(ERR_VALUE)
+		if not city_sims.has(p_home) or not ship_type_specs.has(p_stype):
+			return _fail_res(ERR_KEY)
+		var p_cash_bf: Array = _to_big_frac(ps["starting_cash"])
+		if p_cash_bf.is_empty():
+			return _fail_from_state()
+		var p_cash_raw: int = Pricing.big_frac_to_money_raw(
+			p_cash_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
+		)
+		if p_cash_raw < 0:
+			return _fail_res(ERR_VALUE)
+		var p_acct_idx: int = ledger.register_account(Ledger.AccountType.PLAYER, p_id, p_cash_raw)
+		if p_acct_idx < 0:
+			return _fail_from_state()
+		var p_acct: Array = _acct_ref(Ledger.AccountType.PLAYER, p_id)
+		var p_ship_res: Dictionary = Fleet.make_ship(
+			p_sid, ship_type_specs[p_stype], null, ship_hull_scale
+		)
+		if not p_ship_res.get("ok", false):
+			return p_ship_res
+		var p_cf_res: Dictionary = fleet_registry.create_fleet(
+			p_fid, p_acct_idx, p_acct, p_home, [p_ship_res["ship"]], sea_chart, DEFAULT_DAY_ZERO_TICK, p_home
+		)
+		if not p_cf_res.get("ok", false):
+			return p_cf_res
+		if bool(ps.get("create_home_warehouse", true)):
+			var p_home_sim: SingleCitySimulation = city_sims[p_home]
+			var p_wh: Warehouse = p_home_sim.warehouse_registry().create_warehouse(
+				Warehouse.OwnerType.PLAYER, p_home, p_id
+			)
+			if p_wh == null:
+				return _fail_from_state()
+		player_id_out = p_id
+		player_acct_out = p_acct
+		player_home_port_out = p_home
+		player_fleet_id_out = p_fid
+
 	# 7. 建立散商 AI、牙行情報網路與 D1 城市動態擴建引擎
 	var poor_nec_map: Dictionary = (consumption["necessity_shortage_penalties"] as Dictionary).get(Settlement.ResidentClass.POOR, {})
 	var poor_necessities: Array = poor_nec_map.keys()
@@ -836,6 +891,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var sorted_city_ids: Array = city_sims.keys()
 	sorted_city_ids.sort()
 	city_expansion_engine.initialize_phases(sorted_city_ids)
+	var ce_max_ev: Variant = overrides.get("city_expansion_max_events", null)
+	if ce_max_ev != null and int(ce_max_ev) > 0:
+		city_expansion_engine.set_max_recorded_events(int(ce_max_ev))
 
 	var world_cfg_res: Dictionary = World.make_config({
 		"money_scale": money_scale,
@@ -1153,5 +1211,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"shipbuilding_manager": shipbuilding_mgr,
 			"city_treasury_accounts": city_treasury_accounts,
 			"city_lord_accounts": city_lord_accounts,
+			"player_id": player_id_out,
+			"player_account": player_acct_out,
+			"player_home_port_id": player_home_port_out,
+			"player_initial_fleet_id": player_fleet_id_out,
 		},
 	}

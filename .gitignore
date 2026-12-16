@@ -9,3 +9,7 @@ build/
 # Godot 4（匯出打包腳本才會暫時複製 data/，倉庫只保留根目錄唯一一份）
 godot/.godot/
 godot/data/
+godot/assets/fonts/*.otf
+godot/assets/fonts/*.ttf
+godot/assets/fonts/*.ttc
+

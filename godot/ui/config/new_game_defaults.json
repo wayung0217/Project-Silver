@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "player_id": "player_1",
+  "player_display_name": "大明海商",
+  "home_port_id": "hongkong",
+  "starting_silver": "50000",
+  "initial_fleet_id": "player_fleet_1",
+  "initial_ship_id": "player_ship_1",
+  "initial_ship_type_id": "fuchuan",
+  "default_seed": 42,
+  "start_era_name": "嘉靖",
+  "start_era_year": 1,
+  "ticks_per_day": 24,
+  "days_per_year": 360,
+  "days_per_month": 30,
+  "months_per_year": 12,
+  "solar_terms_per_year": 24,
+  "days_per_solar_term": 15,
+  "ledger_retain_days": 30,
+  "city_expansion_max_events": 500,
+  "speed_step_intervals_ms": {
+    "0": 0,
+    "1": 600,
+    "2": 250,
+    "3": 90
+  }
+}

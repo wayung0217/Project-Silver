@@ -1,0 +1,820 @@
+extends RefCounted
+## M6 44 項標準美術資產「同名熱插拔」載入與過渡佔位合成器。
+## 優先載入玩家放置的真 PNG（支援 res://assets/art/<subdir>/ 與 res://assets/art/ 兩層路徑與別名）；
+## 缺圖時於執行期動態繪製符合「淡底重器」色票、左上 45 度立體斜角高光與清晰識別剪影的 ImageTexture。
+
+const StrictJson = preload("res://core/io/strict_json.gd")
+
+const PALETTE_PATH: String = "res://ui/config/ui_theme_palette.json"
+const ART_ROOT_DIR: String = "res://assets/art/"
+
+const DEFAULT_SLICE_MARGIN: int = 16
+const PROCEDURAL_GEN_SCALE_THRESHOLD: int = 128
+const BUTTON_SLICE_TOP: int = 12
+const BUTTON_SLICE_SIDE: int = 20
+
+var _config: Dictionary = {}
+var _palette: Dictionary = {}
+var _entries_by_key: Dictionary = {}
+var _key_by_good: Dictionary = {}
+var _key_by_ship: Dictionary = {}
+var _key_by_port_tier: Dictionary = {}
+var _ordered_keys: PackedStringArray = PackedStringArray()
+
+var _textures: Dictionary = {}
+var _sources: Dictionary = {}
+
+
+func _init(palette_path: String = PALETTE_PATH) -> void:
+	_load_manifest(palette_path)
+
+
+func _parse_json_file(path: String) -> Dictionary:
+	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {"ok": false, "error": "無法開啟 %s" % path}
+	var txt: String = f.get_as_text()
+	f.close()
+	return StrictJson.parse(txt, false)
+
+
+func _load_manifest(palette_path: String) -> void:
+	var parsed: Dictionary = _parse_json_file(palette_path)
+	if not bool(parsed.get("ok", false)):
+		push_error("無法載入 UI 色票設定：%s (%s)" % [palette_path, str(parsed.get("error", ""))])
+		return
+	_config = parsed["value"]
+	var pal: Dictionary = _config.get("palette", {})
+	for k in pal:
+		_palette[String(k)] = Color(String(pal[k]))
+	var keys_arr: Array = []
+	for item_v in _config.get("assets", []):
+		var item: Dictionary = item_v
+		var key: String = String(item["key"])
+		_entries_by_key[key] = item
+		keys_arr.append(key)
+		if item.has("good_id"):
+			_key_by_good[String(item["good_id"])] = key
+		if item.has("ship_type_id"):
+			_key_by_ship[String(item["ship_type_id"])] = key
+		if item.has("tier") and String(item.get("category", "")) == "port":
+			_key_by_port_tier[int(item["tier"])] = key
+	_ordered_keys = PackedStringArray(keys_arr)
+
+
+func manifest_config() -> Dictionary:
+	return _config
+
+
+func color_of(name: String, fallback: Color = Color(0.17, 0.15, 0.14)) -> Color:
+	return _palette.get(name, fallback)
+
+
+func asset_count() -> int:
+	return _ordered_keys.size()
+
+
+func ordered_asset_keys() -> PackedStringArray:
+	return _ordered_keys
+
+
+func asset_entry(key: String) -> Dictionary:
+	return _entries_by_key.get(key, {})
+
+
+func resolve_source(key: String) -> String:
+	if not _textures.has(key):
+		get_texture(key)
+	return String(_sources.get(key, "unknown"))
+
+
+func get_texture(key: String) -> Texture2D:
+	if _textures.has(key):
+		return _textures[key] as Texture2D
+	if not _entries_by_key.has(key):
+		push_warning("未知美術資產鍵：%s" % key)
+		var miss_tex: Texture2D = _make_fallback_chip(64, 64, "?")
+		_textures[key] = miss_tex
+		_sources[key] = "missing"
+		return miss_tex
+
+	var entry: Dictionary = _entries_by_key[key]
+	var loaded: Array = _try_load_real_png(entry)
+	if loaded[0] != null:
+		_textures[key] = loaded[0]
+		_sources[key] = "png:" + String(loaded[1])
+		return loaded[0] as Texture2D
+
+	var proc_tex: Texture2D = _build_procedural_texture(entry)
+	_textures[key] = proc_tex
+	_sources[key] = "procedural"
+	return proc_tex
+
+
+func get_good_texture(good_id: String) -> Texture2D:
+	var key: String = String(_key_by_good.get(good_id, ""))
+	if key.is_empty():
+		return _make_fallback_chip(128, 128, good_id.substr(0, 2))
+	return get_texture(key)
+
+
+func get_ship_texture(ship_type_id: String) -> Texture2D:
+	var key: String = String(_key_by_ship.get(ship_type_id, "Ship_Fuchuan_Map"))
+	return get_texture(key)
+
+
+func get_port_texture(tier: int) -> Texture2D:
+	var clamped: int = clampi(tier, 1, 5)
+	var key: String = String(_key_by_port_tier.get(clamped, "Port_Marker_Lv1_Village"))
+	return get_texture(key)
+
+
+func build_patch_stylebox(
+		key: String,
+		margin_h: int = -1,
+		margin_v: int = -1,
+		content_h: int = 16,
+		content_v: int = 10,
+		modulate_tint: Color = Color(1, 1, 1, 1)) -> StyleBoxTexture:
+	var tex: Texture2D = get_texture(key)
+	var entry: Dictionary = asset_entry(key)
+	var slice_m: int = int(entry.get("slice_margin", DEFAULT_SLICE_MARGIN))
+	var mh: int = slice_m if margin_h < 0 else margin_h
+	var mv: int = slice_m if margin_v < 0 else margin_v
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = float(mh)
+	sb.texture_margin_right = float(mh)
+	sb.texture_margin_top = float(mv)
+	sb.texture_margin_bottom = float(mv)
+	sb.content_margin_left = float(content_h)
+	sb.content_margin_right = float(content_h)
+	sb.content_margin_top = float(content_v)
+	sb.content_margin_bottom = float(content_v)
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.modulate_color = modulate_tint
+	return sb
+
+
+func preload_all_44_assets() -> Dictionary:
+	var png_count: int = 0
+	var proc_count: int = 0
+	for k in _ordered_keys:
+		var ks: String = String(k)
+		get_texture(ks)
+		if String(_sources.get(ks, "")).begins_with("png:"):
+			png_count += 1
+		else:
+			proc_count += 1
+	return {
+		"total": _ordered_keys.size(),
+		"png_count": png_count,
+		"procedural_count": proc_count,
+	}
+
+
+func _try_load_real_png(entry: Dictionary) -> Array:
+	var names: Array = [String(entry["filename"])]
+	for al in entry.get("aliases", []):
+		names.append(String(al))
+	var subdir: String = String(entry.get("subdir", ""))
+	var candidates: Array = []
+	for n in names:
+		var ns: String = String(n)
+		if not subdir.is_empty():
+			candidates.append(ART_ROOT_DIR + subdir + "/" + ns)
+		candidates.append(ART_ROOT_DIR + ns)
+		candidates.append("res://assets/" + ns)
+
+	for cand_v in candidates:
+		var res_path: String = String(cand_v)
+		if ResourceLoader.exists(res_path):
+			var loaded_res: Resource = ResourceLoader.load(res_path)
+			if loaded_res is Texture2D:
+				return [loaded_res, res_path]
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.new()
+			var err: int = img.load(abs_path)
+			if err == OK and not img.is_empty():
+				return [ImageTexture.create_from_image(img), res_path]
+	return [null, ""]
+
+
+func _build_procedural_texture(entry: Dictionary) -> Texture2D:
+	var key: String = String(entry["key"])
+	var cat: String = String(entry.get("category", ""))
+	var w: int = int(entry.get("width", 128))
+	var h: int = int(entry.get("height", 128))
+	var gw: int = int(entry.get("gen_width", mini(w, PROCEDURAL_GEN_SCALE_THRESHOLD)))
+	var gh: int = int(entry.get("gen_height", mini(h, PROCEDURAL_GEN_SCALE_THRESHOLD)))
+
+	var img: Image
+	match key:
+		"Sea_Map_EastAsia_Base":
+			img = _gen_sea_map_base(gw, gh)
+			return ImageTexture.create_from_image(img)
+		"UI_Panel_Drawer_Main":
+			img = _gen_panel_drawer(w, h)
+		"UI_Btn_Primary_Bronze_Normal":
+			img = _gen_bevel_button(w, h, color_of("bronze_gold"), color_of("bronze_bright"), color_of("bronze_dark"), Color(0.95, 0.90, 0.78))
+		"UI_Btn_Secondary_Wood_Normal":
+			img = _gen_bevel_button(w, h, color_of("ebony_wood"), Color(0.45, 0.37, 0.31), color_of("ebony_dark"), color_of("bronze_gold"))
+		"UI_HUD_TopBar_Base":
+			img = _gen_hud_topbar(w, h)
+		"Icon_HUD_Currency_Silver":
+			img = _gen_silver_sycee(128, 128)
+		"Map_Node_Waypoint_Normal":
+			img = _gen_waypoint(128, 128, false)
+		"Map_Node_Waypoint_Active":
+			img = _gen_waypoint(128, 128, true)
+		"UI_Badge_Fleet_Player":
+			img = _gen_badge_plaque(w, h, Color(0.93, 0.88, 0.76), Color(0.76, 0.62, 0.37), color_of("bronze_gold"))
+		"UI_Badge_Fleet_Merchant":
+			img = _gen_badge_plaque(w, h, Color(0.24, 0.21, 0.19), Color(0.42, 0.37, 0.33), Color(0.14, 0.12, 0.11))
+		"UI_Badge_Fleet_Hostile":
+			img = _gen_badge_plaque(w, h, Color(0.62, 0.22, 0.18), Color(0.76, 0.34, 0.28), Color(0.38, 0.12, 0.10))
+		_:
+			if cat == "ship":
+				img = _gen_ship_emblem(gw, gh, String(entry.get("ship_type_id", "")))
+			elif cat == "port":
+				img = _gen_port_landmark(gw, gh, int(entry.get("tier", 1)))
+			elif cat == "good":
+				img = _gen_good_icon(128, 128, String(entry.get("good_id", "")), int(entry.get("tier", 1)))
+			else:
+				img = _gen_badge_plaque(gw, gh, color_of("parchment_card"), color_of("bronze_gold"), color_of("charcoal_ink"))
+
+	if img.get_width() != w or img.get_height() != h:
+		img.resize(w, h, Image.INTERPOLATE_BILINEAR)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_fallback_chip(w: int, h: int, _tag: String) -> Texture2D:
+	var img := _gen_badge_plaque(w, h, color_of("parchment_card"), color_of("bronze_gold"), color_of("charcoal_ink"))
+	return ImageTexture.create_from_image(img)
+
+
+func _gen_sea_map_base(w: int, h: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var base_sea: Color = color_of("sea_parchment_base")
+	var deep_sea: Color = color_of("sea_parchment_deep")
+	img.fill(base_sea)
+
+	# 淡墨緯線與航海羅盤斜線
+	var grid_col := Color(0.58, 0.52, 0.43, 0.25)
+	var rhumb_col := Color(0.55, 0.48, 0.38, 0.18)
+	var step_x: int = maxi(40, w / 16)
+	var step_y: int = maxi(40, h / 12)
+	for gx in range(step_x, w, step_x):
+		img.fill_rect(Rect2i(gx, 0, 1, h), grid_col)
+	for gy in range(step_y, h, step_y):
+		img.fill_rect(Rect2i(0, gy, w, 1), grid_col)
+
+	# 幾條東南海域斜向羅盤線
+	_draw_line_px(img, w / 2, h / 2, 0, 0, rhumb_col)
+	_draw_line_px(img, w / 2, h / 2, w - 1, 0, rhumb_col)
+	_draw_line_px(img, w / 2, h / 2, 0, h - 1, rhumb_col)
+	_draw_line_px(img, w / 2, h / 2, w - 1, h - 1, rhumb_col)
+
+	# 繪製東亞與南洋抽象水墨陸塊輪廓（對齊 sea_map_layout.json 3200x2400 等比縮小到 w*h）
+	var land_fill: Color = color_of("land_ink_tint")
+	var land_edge: Color = Color(0.46, 0.40, 0.33, 0.85)
+	var sx: float = float(w) / 3200.0
+	var sy: float = float(h) / 2400.0
+
+	var landmasses: Array = [
+		# 中華本土與中南半島大陸塊（依 3200x2400 港口西側／北側配置）
+		PackedVector2Array([
+			Vector2(0, 0), Vector2(2150, 0), Vector2(2180, 360), Vector2(1980, 520),
+			Vector2(2040, 720), Vector2(1960, 940), Vector2(1830, 1100),
+			Vector2(1700, 1265), Vector2(1540, 1210), Vector2(1380, 1340),
+			Vector2(1335, 1580), Vector2(1260, 1790), Vector2(990, 1660),
+			Vector2(860, 1880), Vector2(915, 2060), Vector2(760, 2120),
+			Vector2(560, 1760), Vector2(0, 1680)
+		]),
+		# 朝鮮半島
+		PackedVector2Array([
+			Vector2(2180, 0), Vector2(2460, 0), Vector2(2410, 280),
+			Vector2(2320, 365), Vector2(2230, 320), Vector2(2200, 180)
+		]),
+		# 日本列島（九州－本州）
+		PackedVector2Array([
+			Vector2(2560, 480), Vector2(2680, 390), Vector2(2960, 310),
+			Vector2(3050, 410), Vector2(2870, 500), Vector2(2610, 595), Vector2(2545, 540)
+		]),
+		# 台灣
+		PackedVector2Array([
+			Vector2(2175, 1020), Vector2(2245, 1045), Vector2(2225, 1175),
+			Vector2(2165, 1165), Vector2(2150, 1090)
+		]),
+		# 呂宋／菲律賓群島
+		PackedVector2Array([
+			Vector2(2150, 1460), Vector2(2250, 1490), Vector2(2280, 1680),
+			Vector2(2170, 1730), Vector2(2135, 1590)
+		]),
+		# 婆羅洲
+		PackedVector2Array([
+			Vector2(1780, 1860), Vector2(1980, 1890), Vector2(2040, 2090),
+			Vector2(1820, 2140), Vector2(1720, 2010)
+		]),
+		# 蘇門答臘與爪哇
+		PackedVector2Array([
+			Vector2(690, 1980), Vector2(940, 2140), Vector2(1180, 2240),
+			Vector2(1490, 2245), Vector2(1510, 2325), Vector2(1140, 2335),
+			Vector2(860, 2220), Vector2(650, 2050)
+		]),
+	]
+	for poly_v in landmasses:
+		var poly: PackedVector2Array = poly_v
+		var scaled := PackedVector2Array()
+		for pt in poly:
+			scaled.append(Vector2(pt.x * sx, pt.y * sy))
+		_fill_polygon_px(img, scaled, land_fill, land_edge)
+
+	# 四邊淡墨海圖框與羅盤花紋
+	_draw_circle_ring(img, int(350.0 * sx), int(2180.0 * sy), 24, 2, deep_sea.darkened(0.25))
+	_draw_circle_ring(img, int(2860.0 * sx), int(2140.0 * sy), 34, 2, Color(0.52, 0.43, 0.31, 0.45))
+	img.fill_rect(Rect2i(0, 0, w, 4), land_edge)
+	img.fill_rect(Rect2i(0, h - 4, w, 4), land_edge)
+	img.fill_rect(Rect2i(0, 0, 4, h), land_edge)
+	img.fill_rect(Rect2i(w - 4, 0, 4, h), land_edge)
+	return img
+
+
+func _gen_panel_drawer(w: int, h: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var paper: Color = color_of("parchment_bg")
+	var inner_paper: Color = color_of("parchment_card")
+	var wood: Color = color_of("ebony_wood")
+	var dark: Color = color_of("ebony_dark")
+	var gold: Color = color_of("bronze_gold")
+	var bright: Color = color_of("bronze_bright")
+	img.fill(wood)
+	# 左上 45° 高光斜角、右下深褐陰影
+	img.fill_rect(Rect2i(0, 0, w, 4), bright)
+	img.fill_rect(Rect2i(0, 0, 4, h), bright)
+	img.fill_rect(Rect2i(0, h - 4, w, 4), dark)
+	img.fill_rect(Rect2i(w - 4, 0, 4, h), dark)
+	# 青銅內嵌框
+	img.fill_rect(Rect2i(8, 8, w - 16, h - 16), gold)
+	img.fill_rect(Rect2i(11, 11, w - 22, h - 22), dark)
+	img.fill_rect(Rect2i(13, 13, w - 26, h - 26), paper)
+	img.fill_rect(Rect2i(18, 18, w - 36, h - 36), inner_paper)
+	return img
+
+
+func _gen_bevel_button(w: int, h: int, body: Color, hi: Color, sh: Color, rim: Color) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(body)
+	# 頂底漸層感（純矩形分層）
+	img.fill_rect(Rect2i(0, 0, w, h / 3), body.lightened(0.06))
+	img.fill_rect(Rect2i(0, h * 2 / 3, w, h - h * 2 / 3), body.darkened(0.08))
+	# 左上 45° 高光與右下暗影
+	img.fill_rect(Rect2i(0, 0, w, 3), hi)
+	img.fill_rect(Rect2i(0, 0, 3, h), hi)
+	img.fill_rect(Rect2i(0, h - 4, w, 4), sh)
+	img.fill_rect(Rect2i(w - 4, 0, 4, h), sh)
+	# 內框細線＋四角銅釘
+	img.fill_rect(Rect2i(6, 6, w - 12, 1), rim)
+	img.fill_rect(Rect2i(6, h - 7, w - 12, 1), rim)
+	img.fill_rect(Rect2i(6, 6, 1, h - 12), rim)
+	img.fill_rect(Rect2i(w - 7, 6, 1, h - 12), rim)
+	for px in [11, w - 15]:
+		for py in [11, h - 15]:
+			img.fill_rect(Rect2i(px, py, 4, 4), hi)
+	return img
+
+
+func _gen_hud_topbar(w: int, h: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var wood: Color = color_of("ebony_wood")
+	var dark: Color = color_of("ebony_dark")
+	var gold: Color = color_of("bronze_gold")
+	var bright: Color = color_of("bronze_bright")
+	img.fill(wood)
+	img.fill_rect(Rect2i(0, 0, w, 2), bright)
+	img.fill_rect(Rect2i(0, 2, w, 6), wood.lightened(0.05))
+	img.fill_rect(Rect2i(0, h - 6, w, 3), gold)
+	img.fill_rect(Rect2i(0, h - 3, w, 3), dark)
+	return img
+
+
+func _gen_badge_plaque(w: int, h: int, fill_c: Color, hi_c: Color, rim_c: Color) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	img.fill_rect(Rect2i(2, 2, w - 4, h - 4), fill_c)
+	img.fill_rect(Rect2i(2, 2, w - 4, 4), hi_c)
+	img.fill_rect(Rect2i(2, 2, 4, h - 4), hi_c)
+	img.fill_rect(Rect2i(2, h - 6, w - 4, 4), rim_c)
+	img.fill_rect(Rect2i(w - 6, 2, 4, h - 4), rim_c)
+	img.fill_rect(Rect2i(7, 7, w - 14, 2), rim_c)
+	img.fill_rect(Rect2i(7, h - 9, w - 14, 2), rim_c)
+	return img
+
+
+func _gen_silver_sycee(w: int, h: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var cx: int = w / 2
+	var cy: int = h / 2
+	var ink: Color = color_of("charcoal_ink")
+	var silver_body := Color(0.84, 0.87, 0.90)
+	var silver_hi := Color(0.96, 0.98, 1.0)
+	var silver_sh := Color(0.55, 0.60, 0.65)
+	_draw_filled_ellipse(img, cx, cy + 8, 44, 24, ink)
+	_draw_filled_ellipse(img, cx, cy + 8, 40, 20, silver_sh)
+	_draw_filled_ellipse(img, cx, cy + 2, 36, 16, silver_body)
+	_draw_filled_ellipse(img, cx, cy - 6, 20, 12, ink)
+	_draw_filled_ellipse(img, cx, cy - 6, 17, 9, silver_hi)
+	return img
+
+
+func _gen_waypoint(w: int, h: int, is_active: bool) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var cx: int = w / 2
+	var cy: int = h / 2
+	if is_active:
+		var gold: Color = color_of("bronze_gold")
+		var bright: Color = color_of("bronze_bright")
+		var ink: Color = color_of("charcoal_ink")
+		# 外環＋內環雙圈羅盤，中央完全透明挖空 (alpha=0)
+		_draw_circle_ring(img, cx, cy, 56, 6, ink)
+		_draw_circle_ring(img, cx, cy, 54, 4, bright)
+		_draw_circle_ring(img, cx, cy, 44, 3, gold)
+		# 八方羅盤指針
+		img.fill_rect(Rect2i(cx - 4, 2, 8, 16), bright)
+		img.fill_rect(Rect2i(cx - 4, h - 18, 8, 16), gold)
+		img.fill_rect(Rect2i(2, cy - 4, 16, 8), bright)
+		img.fill_rect(Rect2i(w - 18, cy - 4, 16, 8), gold)
+	else:
+		var slate := Color(0.45, 0.40, 0.35, 0.90)
+		var ring := Color(0.86, 0.80, 0.69, 0.85)
+		_draw_filled_circle(img, cx, cy, 24, slate)
+		_draw_filled_circle(img, cx, cy, 18, ring)
+		_draw_filled_circle(img, cx, cy, 9, Color(0, 0, 0, 0))
+	return img
+
+
+func _gen_port_landmark(w: int, h: int, tier: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var ink: Color = color_of("charcoal_ink")
+	var wood: Color = color_of("ebony_wood")
+	var roof_c: Color = Color(0.32, 0.36, 0.40) if tier < 3 else (Color(0.55, 0.28, 0.24) if tier == 3 else color_of("bronze_gold"))
+	var wall_c: Color = color_of("parchment_card")
+	var sea_stone := Color(0.62, 0.56, 0.48)
+	var red_flag: Color = color_of("vermilion_red")
+	var cx: int = w / 2
+
+	# 底座石碼頭
+	var pier_w: int = 44 + tier * 12
+	img.fill_rect(Rect2i(cx - pier_w / 2, h - 28, pier_w, 12), ink)
+	img.fill_rect(Rect2i(cx - pier_w / 2 + 2, h - 26, pier_w - 4, 8), sea_stone)
+
+	# 依 Lv1–Lv5 逐層堆疊屋舍、閣樓、城門與旌旗
+	var stories: int = clampi(tier, 1, 5)
+	for lv in range(stories):
+		var bw: int = 72 - lv * 10
+		var bh: int = 14
+		var bx: int = cx - bw / 2
+		var by: int = h - 40 - lv * 15
+		img.fill_rect(Rect2i(bx, by, bw, bh), ink)
+		img.fill_rect(Rect2i(bx + 2, by + 2, bw - 4, bh - 4), wall_c if lv % 2 == 0 else color_of("parchment_bg"))
+		# 飛簷瓦頂
+		var rw: int = bw + 12
+		var rx: int = cx - rw / 2
+		img.fill_rect(Rect2i(rx, by - 5, rw, 6), ink)
+		img.fill_rect(Rect2i(rx + 2, by - 4, rw - 4, 4), roof_c)
+
+	# Lv3+ 側邊塔樓或碼頭貨棧；Lv4+ 外城垣；Lv5 朱雀頂與旌旗
+	if tier >= 3:
+		img.fill_rect(Rect2i(cx - 48, h - 52, 16, 24), ink)
+		img.fill_rect(Rect2i(cx - 46, h - 50, 12, 20), wood)
+	if tier >= 4:
+		img.fill_rect(Rect2i(cx + 32, h - 56, 18, 28), ink)
+		img.fill_rect(Rect2i(cx + 34, h - 54, 14, 24), wood)
+	if tier >= 5:
+		img.fill_rect(Rect2i(cx - 2, h - 42 - stories * 15, 4, 16), ink)
+		img.fill_rect(Rect2i(cx + 2, h - 42 - stories * 15, 16, 9), red_flag)
+	return img
+
+
+func _gen_ship_emblem(w: int, h: int, ship_type_id: String) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var ink: Color = color_of("charcoal_ink")
+	var hull_c: Color = color_of("ebony_wood")
+	var sail_c: Color = Color(0.87, 0.80, 0.66)
+	var trim_c: Color = color_of("bronze_gold")
+	var cx: int = w / 2
+	var hull_y: int = h - 38
+
+	var masts: int = 2
+	var hull_w: int = 76
+	match ship_type_id:
+		"niaochuan":
+			masts = 2
+			hull_w = 72
+			sail_c = Color(0.84, 0.72, 0.52)
+		"shachuan":
+			masts = 3
+			hull_w = 82
+			sail_c = Color(0.80, 0.75, 0.62)
+		"fuchuan":
+			masts = 3
+			hull_w = 88
+			sail_c = Color(0.68, 0.25, 0.20)
+			trim_c = color_of("bronze_bright")
+		"guangchuan":
+			masts = 3
+			hull_w = 80
+			hull_c = Color(0.22, 0.19, 0.18)
+			sail_c = Color(0.34, 0.42, 0.48)
+		"galleon":
+			masts = 3
+			hull_w = 94
+			sail_c = Color(0.93, 0.90, 0.83)
+			trim_c = color_of("vermilion_red")
+		"sekibune":
+			masts = 1
+			hull_w = 68
+			sail_c = Color(0.88, 0.85, 0.78)
+		"geobukseon":
+			masts = 2
+			hull_w = 78
+			hull_c = Color(0.28, 0.31, 0.30)
+			sail_c = Color(0.46, 0.48, 0.44)
+		"lancaran":
+			masts = 2
+			hull_w = 84
+			sail_c = Color(0.76, 0.60, 0.36)
+
+	# 船體梯形／船首翹角
+	for row in range(18):
+		var shrink: int = row / 2
+		var rw: int = hull_w - shrink * 2
+		var rx: int = cx - rw / 2
+		img.fill_rect(Rect2i(rx, hull_y + row, rw, 1), ink)
+		if row > 1 and row < 16:
+			img.fill_rect(Rect2i(rx + 2, hull_y + row, rw - 4, 1), hull_c)
+	img.fill_rect(Rect2i(cx - hull_w / 2 + 2, hull_y + 3, hull_w - 4, 3), trim_c)
+	# 船尾樓／船首尖
+	img.fill_rect(Rect2i(cx - hull_w / 2 - 4, hull_y - 8, 14, 10), ink)
+	img.fill_rect(Rect2i(cx - hull_w / 2 - 2, hull_y - 6, 10, 6), hull_c)
+	if ship_type_id == "geobukseon":
+		_draw_filled_ellipse(img, cx, hull_y - 4, hull_w / 2 - 6, 12, ink)
+		_draw_filled_ellipse(img, cx, hull_y - 4, hull_w / 2 - 9, 9, trim_c)
+
+	# 桅與帆
+	var spacing: int = 24
+	var start_x: int = cx - (masts - 1) * spacing / 2
+	for m_i in range(masts):
+		var mx: int = start_x + m_i * spacing
+		var mast_h: int = 56 if m_i == masts / 2 else 44
+		img.fill_rect(Rect2i(mx - 2, hull_y - mast_h, 4, mast_h), ink)
+		var sw: int = 22 if masts <= 2 else 18
+		var sh: int = mast_h - 14
+		var sx0: int = mx - sw / 2
+		var sy0: int = hull_y - mast_h + 6
+		img.fill_rect(Rect2i(sx0, sy0, sw, sh), ink)
+		img.fill_rect(Rect2i(sx0 + 2, sy0 + 2, sw - 4, sh - 4), sail_c)
+		# 竹骨帆橫筋
+		for rib in range(1, 4):
+			var ry: int = sy0 + (sh * rib) / 4
+			img.fill_rect(Rect2i(sx0 + 1, ry, sw - 2, 1), ink)
+		if ship_type_id == "galleon" and m_i == 1:
+			img.fill_rect(Rect2i(mx - 1, sy0 + 4, 2, sh - 8), trim_c)
+			img.fill_rect(Rect2i(sx0 + 4, sy0 + sh / 2 - 1, sw - 8, 2), trim_c)
+
+	# 旗幟
+	img.fill_rect(Rect2i(cx + 2, hull_y - 64, 14, 7), color_of("vermilion_red"))
+	return img
+
+
+func _gen_good_icon(w: int, h: int, good_id: String, tier: int) -> Image:
+	var bg: Color = color_of("parchment_card")
+	var frame_hi: Color = color_of("bronze_bright") if tier >= 3 else (color_of("bronze_gold") if tier == 2 else Color(0.55, 0.48, 0.40))
+	var frame_sh: Color = color_of("vermilion_red") if tier >= 3 else color_of("charcoal_ink")
+	var img := _gen_badge_plaque(w, h, bg, frame_hi, frame_sh)
+	var ink: Color = color_of("charcoal_ink")
+	var cx: int = w / 2
+	var cy: int = h / 2
+
+	match good_id:
+		"rice":
+			_draw_filled_ellipse(img, cx, cy + 12, 28, 14, ink)
+			_draw_filled_ellipse(img, cx, cy + 10, 24, 10, Color(0.45, 0.56, 0.62))
+			_draw_filled_ellipse(img, cx, cy, 20, 12, Color(0.98, 0.96, 0.90))
+		"salt":
+			_draw_triangle_px(img, Vector2(cx, cy - 22), Vector2(cx - 28, cy + 20), Vector2(cx + 28, cy + 20), ink)
+			_draw_triangle_px(img, Vector2(cx, cy - 17), Vector2(cx - 22, cy + 17), Vector2(cx + 22, cy + 17), Color(0.95, 0.97, 0.99))
+		"tea":
+			_draw_filled_circle(img, cx, cy + 4, 24, ink)
+			_draw_filled_circle(img, cx, cy + 4, 20, Color(0.32, 0.50, 0.34))
+			_draw_filled_ellipse(img, cx, cy - 16, 8, 14, Color(0.42, 0.65, 0.38))
+		"sugar":
+			for ox in [-14, 2, 16]:
+				img.fill_rect(Rect2i(cx + ox - 8, cy - 14, 16, 28), ink)
+				img.fill_rect(Rect2i(cx + ox - 6, cy - 12, 12, 24), Color(0.94, 0.87, 0.72))
+		"timber":
+			for oy in [-12, 8]:
+				for ox in [-16, 4]:
+					_draw_filled_circle(img, cx + ox, cy + oy, 11, ink)
+					_draw_filled_circle(img, cx + ox, cy + oy, 8, Color(0.68, 0.48, 0.30))
+		"bricks":
+			for row in range(3):
+				var shift: int = 10 if row % 2 == 1 else 0
+				for col in range(-1, 2):
+					var bx: int = cx + col * 20 - 8 + shift / 2
+					var by: int = cy - 18 + row * 14
+					img.fill_rect(Rect2i(bx, by, 18, 12), ink)
+					img.fill_rect(Rect2i(bx + 2, by + 2, 14, 8), Color(0.68, 0.34, 0.26))
+		"ore":
+			_draw_triangle_px(img, Vector2(cx - 6, cy - 22), Vector2(cx - 28, cy + 14), Vector2(cx + 20, cy + 18), ink)
+			_draw_triangle_px(img, Vector2(cx + 8, cy - 14), Vector2(cx - 14, cy + 18), Vector2(cx + 28, cy + 12), Color(0.42, 0.45, 0.50))
+			img.fill_rect(Rect2i(cx - 4, cy - 4, 10, 6), Color(0.84, 0.70, 0.38))
+		"hemp":
+			for i in range(-2, 3):
+				img.fill_rect(Rect2i(cx + i * 8 - 3, cy - 22, 6, 44), Color(0.66, 0.58, 0.38))
+			img.fill_rect(Rect2i(cx - 20, cy - 3, 40, 6), ink)
+		"raw_silk":
+			_draw_filled_ellipse(img, cx, cy, 26, 18, ink)
+			_draw_filled_ellipse(img, cx, cy, 22, 14, Color(0.95, 0.93, 0.85))
+			_draw_filled_ellipse(img, cx, cy, 9, 6, Color(0.82, 0.78, 0.68))
+		"spices":
+			_draw_filled_circle(img, cx, cy + 4, 22, ink)
+			_draw_filled_circle(img, cx, cy + 4, 18, Color(0.64, 0.30, 0.18))
+			img.fill_rect(Rect2i(cx - 10, cy - 24, 20, 10), color_of("bronze_gold"))
+		"meat":
+			_draw_filled_ellipse(img, cx - 4, cy, 24, 16, ink)
+			_draw_filled_ellipse(img, cx - 4, cy, 20, 12, Color(0.72, 0.28, 0.24))
+			img.fill_rect(Rect2i(cx + 14, cy - 4, 14, 8), Color(0.95, 0.92, 0.86))
+		"liquor":
+			_draw_filled_circle(img, cx, cy + 8, 22, ink)
+			_draw_filled_circle(img, cx, cy + 8, 18, Color(0.32, 0.24, 0.20))
+			img.fill_rect(Rect2i(cx - 8, cy - 24, 16, 16), ink)
+			img.fill_rect(Rect2i(cx - 10, cy - 26, 20, 6), color_of("vermilion_red"))
+		"tools":
+			img.fill_rect(Rect2i(cx - 4, cy - 20, 8, 44), Color(0.45, 0.32, 0.22))
+			img.fill_rect(Rect2i(cx - 22, cy - 22, 44, 14), ink)
+			img.fill_rect(Rect2i(cx - 19, cy - 19, 38, 8), Color(0.64, 0.68, 0.74))
+		"cloth":
+			img.fill_rect(Rect2i(cx - 24, cy - 18, 48, 36), ink)
+			img.fill_rect(Rect2i(cx - 21, cy - 15, 42, 30), Color(0.32, 0.45, 0.56))
+			img.fill_rect(Rect2i(cx - 21, cy - 2, 42, 4), color_of("parchment_card"))
+		"tung_oil":
+			_draw_filled_circle(img, cx, cy + 10, 20, ink)
+			_draw_filled_circle(img, cx, cy + 10, 16, Color(0.76, 0.56, 0.22))
+			_draw_filled_circle(img, cx, cy - 14, 11, ink)
+			_draw_filled_circle(img, cx, cy - 14, 8, Color(0.84, 0.64, 0.26))
+		"weapons":
+			_draw_line_px(img, cx - 22, cy + 22, cx + 22, cy - 22, ink)
+			_draw_line_px(img, cx + 22, cy + 22, cx - 22, cy - 22, ink)
+			_draw_filled_circle(img, cx + 18, cy - 18, 6, Color(0.68, 0.72, 0.76))
+			_draw_filled_circle(img, cx - 18, cy - 18, 6, Color(0.68, 0.72, 0.76))
+		"porcelain":
+			_draw_filled_ellipse(img, cx, cy + 6, 18, 22, ink)
+			_draw_filled_ellipse(img, cx, cy + 6, 15, 19, Color(0.96, 0.97, 0.99))
+			img.fill_rect(Rect2i(cx - 9, cy - 24, 18, 12), Color(0.24, 0.40, 0.68))
+			img.fill_rect(Rect2i(cx - 12, cy + 2, 24, 6), Color(0.24, 0.40, 0.68))
+		"silk":
+			# Icon_Good_SilkFabric.png — 華美捲綢＋金邊
+			img.fill_rect(Rect2i(cx - 26, cy - 18, 52, 36), ink)
+			img.fill_rect(Rect2i(cx - 23, cy - 15, 46, 30), Color(0.66, 0.24, 0.26))
+			img.fill_rect(Rect2i(cx - 23, cy - 4, 46, 8), color_of("bronze_bright"))
+			_draw_filled_circle(img, cx - 20, cy, 8, color_of("parchment_bg"))
+		"lacquerware":
+			_draw_filled_ellipse(img, cx, cy + 4, 24, 18, ink)
+			_draw_filled_ellipse(img, cx, cy + 4, 20, 14, Color(0.58, 0.14, 0.12))
+			_draw_filled_ellipse(img, cx, cy - 2, 12, 6, color_of("bronze_bright"))
+		"cannons":
+			img.fill_rect(Rect2i(cx - 26, cy - 10, 48, 20), ink)
+			img.fill_rect(Rect2i(cx - 23, cy - 7, 42, 14), Color(0.32, 0.34, 0.36))
+			_draw_filled_circle(img, cx - 8, cy + 14, 10, color_of("ebony_wood"))
+		_:
+			_draw_filled_circle(img, cx, cy, 18, frame_hi)
+
+	# 右上角階層品級印點（T1:1點, T2:2點, T3:3點）
+	for dot_i in range(clampi(tier, 1, 3)):
+		img.fill_rect(Rect2i(w - 18 - dot_i * 10, 12, 7, 7), frame_sh)
+	return img
+
+
+func _draw_filled_circle(img: Image, cx: int, cy: int, r: int, col: Color) -> void:
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var r2: int = r * r
+	for dy in range(-r, r + 1):
+		var py: int = cy + dy
+		if py < 0 or py >= ih:
+			continue
+		var dx_max: int = int(sqrt(float(maxi(0, r2 - dy * dy))))
+		var x0: int = maxi(0, cx - dx_max)
+		var x1: int = mini(iw - 1, cx + dx_max)
+		if x1 >= x0:
+			img.fill_rect(Rect2i(x0, py, x1 - x0 + 1, 1), col)
+
+
+func _draw_circle_ring(img: Image, cx: int, cy: int, r_outer: int, thickness: int, col: Color) -> void:
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var r_in: int = maxi(0, r_outer - thickness)
+	var ro2: int = r_outer * r_outer
+	var ri2: int = r_in * r_in
+	for dy in range(-r_outer, r_outer + 1):
+		var py: int = cy + dy
+		if py < 0 or py >= ih:
+			continue
+		for dx in range(-r_outer, r_outer + 1):
+			var px: int = cx + dx
+			if px < 0 or px >= iw:
+				continue
+			var d2: int = dx * dx + dy * dy
+			if d2 <= ro2 and d2 >= ri2:
+				img.set_pixel(px, py, col)
+
+
+func _draw_filled_ellipse(img: Image, cx: int, cy: int, rx: int, ry: int, col: Color) -> void:
+	if rx <= 0 or ry <= 0:
+		return
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var rx2: int = rx * rx
+	var ry2: int = ry * ry
+	var lim: int = rx2 * ry2
+	for dy in range(-ry, ry + 1):
+		var py: int = cy + dy
+		if py < 0 or py >= ih:
+			continue
+		for dx in range(-rx, rx + 1):
+			var px: int = cx + dx
+			if px >= 0 and px < iw and (dx * dx * ry2 + dy * dy * rx2) <= lim:
+				img.set_pixel(px, py, col)
+
+
+func _draw_triangle_px(img: Image, a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
+	var tri := PackedVector2Array([a, b, c])
+	var min_x: int = maxi(0, int(floor(minf(a.x, minf(b.x, c.x)))))
+	var max_x: int = mini(img.get_width() - 1, int(ceil(maxf(a.x, maxf(b.x, c.x)))))
+	var min_y: int = maxi(0, int(floor(minf(a.y, minf(b.y, c.y)))))
+	var max_y: int = mini(img.get_height() - 1, int(ceil(maxf(a.y, maxf(b.y, c.y)))))
+	for py in range(min_y, max_y + 1):
+		for px in range(min_x, max_x + 1):
+			var p := Vector2(float(px) + 0.5, float(py) + 0.5)
+			if Geometry2D.is_point_in_polygon(p, tri):
+				img.set_pixel(px, py, col)
+
+
+func _fill_polygon_px(img: Image, poly: PackedVector2Array, fill_c: Color, edge_c: Color) -> void:
+	if poly.size() < 3:
+		return
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var min_x: float = poly[0].x
+	var max_x: float = poly[0].x
+	var min_y: float = poly[0].y
+	var max_y: float = poly[0].y
+	for pt in poly:
+		min_x = minf(min_x, pt.x)
+		max_x = maxf(max_x, pt.x)
+		min_y = minf(min_y, pt.y)
+		max_y = maxf(max_y, pt.y)
+	var x0: int = maxi(0, int(floor(min_x)))
+	var x1: int = mini(iw - 1, int(ceil(max_x)))
+	var y0: int = maxi(0, int(floor(min_y)))
+	var y1: int = mini(ih - 1, int(ceil(max_y)))
+	for py in range(y0, y1 + 1):
+		for px in range(x0, x1 + 1):
+			var p := Vector2(float(px) + 0.5, float(py) + 0.5)
+			if Geometry2D.is_point_in_polygon(p, poly):
+				img.set_pixel(px, py, fill_c)
+	for idx in range(poly.size()):
+		var p_a: Vector2 = poly[idx]
+		var p_b: Vector2 = poly[(idx + 1) % poly.size()]
+		_draw_line_px(img, int(round(p_a.x)), int(round(p_a.y)), int(round(p_b.x)), int(round(p_b.y)), edge_c)
+
+
+func _draw_line_px(img: Image, x0: int, y0: int, x1: int, y1: int, col: Color) -> void:
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var dx: int = absi(x1 - x0)
+	var dy: int = -absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx + dy
+	var cx: int = x0
+	var cy: int = y0
+	while true:
+		if cx >= 0 and cx < iw and cy >= 0 and cy < ih:
+			img.set_pixel(cx, cy, col)
+		if cx == x1 and cy == y1:
+			break
+		var e2: int = err * 2
+		if e2 >= dy:
+			err += dy
+			cx += sx
+		if e2 <= dx:
+			err += dx
+			cy += sy

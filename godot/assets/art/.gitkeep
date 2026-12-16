@@ -1,0 +1,11 @@
+# 44 項標準美術 PNG 熱插拔放置說明：
+# 請將去背或整理完成的 PNG 放入以下對應子目錄（或直接置於 godot/assets/art/ 根目錄，AssetProvider 皆可自動偵測）：
+# - map/   : Sea_Map_EastAsia_Base.png, Map_Node_Waypoint_Normal.png, Map_Node_Waypoint_Active.png
+# - ui/    : UI_Panel_Drawer_Main.png, UI_Btn_Primary_Bronze_Normal.png, UI_Btn_Secondary_Wood_Normal.png,
+#            UI_HUD_TopBar_Base.png, Icon_HUD_Currency_Silver.png, UI_Badge_Fleet_Player.png,
+#            UI_Badge_Fleet_Merchant.png, UI_Badge_Fleet_Hostile.png
+# - ports/ : Port_Marker_Lv1_Village.png ~ Port_Marker_Lv5_Metropolis.png
+# - ships/ : Ship_Niaochuan_Map.png, Ship_Shachuan_Map.png, Ship_Fuchuan_Map.png, Ship_Guangchuan_Map.png,
+#            Ship_Galleon_Map.png, Ship_Sekibune_Map.png, Ship_Geobukseon_Map.png, Ship_Lancaran_Map.png
+# - goods/ : Icon_Good_*.png（共 20 項；其中絲綢主檔名為 Icon_Good_SilkFabric.png，亦相容 Icon_Good_Silk.png）
+# 未放置前由 AssetProvider 於執行期動態生成淡底重器過渡貼圖，嚴禁提交粗糙假 PNG 進 Git。
