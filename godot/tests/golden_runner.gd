@@ -12,15 +12,17 @@ const M3BSuites = preload("res://tests/m3b_suites.gd")
 const M4ASuites = preload("res://tests/m4a_suites.gd")
 const M4BSuites = preload("res://tests/m4b_suites.gd")
 const M4CSuites = preload("res://tests/m4c_suites.gd")
+const M5Suites = preload("res://tests/m5_suites.gd")
 
 ## 開發用篩選參數：godot ... --script res://tests/golden_runner.gd -- --only=market
-## 只跑指定 M3A／M3B／M4A／M4B／M4C 套件；未指定則全跑。
+## 只跑指定 M3A／M3B／M4A／M4B／M4C／M5 套件；未指定則全跑。
 const ONLY_ARG_PREFIX: String = "--only="
 const M3A_FILTERS: PackedStringArray = ["market", "settlement", "lighterage", "hull_repair"]
 const M3B_FILTERS: PackedStringArray = ["fleet", "population", "trader_advisor"]
 const M4A_FILTERS: PackedStringArray = ["buy_orders", "auto_route", "construction", "shipbuilding"]
 const M4B_FILTERS: PackedStringArray = ["trader_planner", "trader_liner_expansion", "trader_dispatch"]
 const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_advisor", "simulation"]
+const M5_FILTERS: PackedStringArray = ["city_expansion", "world_data"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
 const EXPECTED_DATA_FILE_COUNT: int = 6
@@ -45,6 +47,7 @@ func _init() -> void:
 		_test_m4a("")
 		_test_m4b("")
 		_test_m4c("")
+		_test_m5("")
 	elif M3A_FILTERS.find(only) >= 0:
 		_test_m3a(only)
 	elif M3B_FILTERS.find(only) >= 0:
@@ -55,6 +58,8 @@ func _init() -> void:
 		_test_m4b(only)
 	elif M4C_FILTERS.find(only) >= 0:
 		_test_m4c(only)
+	elif M5_FILTERS.find(only) >= 0:
+		_test_m5(only)
 	else:
 		_fail("未知 --only 參數：%s" % only)
 	if _failures.is_empty():
@@ -291,3 +296,10 @@ func _test_m4c(only: String) -> void:
 		_run_suite("m4c_merchant_advisor.json", M4CSuites.run_merchant_advisor)
 	if only == "" or only == "simulation":
 		_run_suite("m4c_simulation.json", M4CSuites.run_simulation)
+
+
+func _test_m5(only: String) -> void:
+	if only == "" or only == "city_expansion":
+		_run_suite("m5_city_expansion.json", M5Suites.run_city_expansion)
+	if only == "" or only == "world_data":
+		_run_suite("m5_world_data.json", M5Suites.run_world_data)
