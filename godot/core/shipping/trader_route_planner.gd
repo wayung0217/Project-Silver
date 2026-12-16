@@ -1035,7 +1035,7 @@ static func clone_intel_with_stock_deltas(
 	if not changed:
 		return intel
 	return TraderIntel.CityMarketIntel.from_derived(
-		intel, new_stocks, intel.buy_orders_by_good, intel.is_unknown_fallback, same_keys)
+		intel, new_stocks, intel.buy_orders_by_good, intel.is_unknown_fallback, same_keys, true)
 
 
 static func project_dest_intel_for_voyage(
@@ -1576,7 +1576,7 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				p_b = dest_intel.spot_price_scaled(gid)
 			var rem_ord: Array = dest_rem_orders_s[gid] if dest_rem_orders_s.has(gid) else dest_intel.buy_orders_scaled_of(gid)
 			var p_b_top: int = maxi(p_b, int(rem_ord[0][1])) if not rem_ord.is_empty() else p_b
-			if k_b <= 0 or Int128Math.signed_cmp(Int128Math.mul_i64(p_b_top, k_b), Int128Math.mul_i64(p_a, k_a)) <= 0:
+			if k_b <= 0 or Int128Math.cmp_mul_i64(p_b_top, k_b, p_a, k_a) <= 0:
 				quick_rejects += 1
 				continue
 

@@ -85,6 +85,18 @@ python3 scripts/gen_godot_golden.py --check
 - `godot/core/economy/simulation.gd`（`SingleCitySimulation`：1:1 移植單城每日閉環模擬器與 `WorkshopState`／`HousingBuildingSpec`，完整實作四帳分離型別白名單護欄、地段優先住滿制、Steps 1–8 串接步驟 4 工地補料回呼／方案 A 定額地租／`population.gd`／步驟 8 完工落成、Step 8→10 異動標記護欄 `finalize_day_step_10`，以及 `to_accounting_ctx` 單城雙重守恆與第 20 條硬紅線驗算）。
 - 黃金檔 `m4c_accounting.json`、`m4c_broker_intel.json`、`m4c_merchant_advisor.json`、`m4c_simulation.json`（含 `fuzhou` 真實資料 60 天四帳閉環、10 天舊制對照與非法帳戶拒斥防呆）由 `scripts/godot_golden_m4c.py`（彙整 `godot_golden_m4c_*.py`）產生，比對器為 `tests/m4c_suites.gd`（`m4c_*_suite.gd`）；執行 `--only=simulation` 時另印出 Python vs Godot 五大項目並排財務與人口對帳表。
 
+## M5 城市動態擴建、資料防呆與 16 城世界閉環 Layer 7–8（`core/economy/`、`core/world/`）
+
+- `godot/core/economy/city_expansion.gd`（`CityExpansion`：D1 確定性 7 天錯開週檢、封存／重啟評估、住宅五道關卡與三圈選址、B-1 大商賈顧問工坊擴建、`20%` 階梯雙軌調產、城主 `20,000` 安全線閘門與 L4D `G1 + G2` 扣地租保底毛利計算）。
+- `godot/core/world/world_data_loader.gd`（根目錄 6 份 `data/*.json` 零浮點載入與 `BigFrac`／`IntFrac`／`int64` 資料包組裝）與 `godot/core/world/world_data_validator.gd`（DAG 配方無循環、開局不雞生蛋、B2 防刷錢、加工毛利、小船貧民材料、可建船 `build_days >= 1`、海圖強連通、商隊與船隊等全部靜態紅線檢核）。
+- `godot/core/world/world_builder.gd`（16 城真實資料總組裝廠）與 `godot/core/world/world.gd`（`MultiCityWorld` 24-tick 全圖總時鐘與 M6 玩家操作介面、`world_ctx` 快取、全圖金錢與全球貨物雙重守恆及三大會計對帳）。
+- 黃金檔 `m5_city_expansion.json`、`m5_world_data.json`、`m5_world_16city.json`（共 31 份黃金檔、378,201 項檢查 `0 raw` 通過）由 `scripts/godot_golden_m5.py`（彙整 `godot_golden_m5_*.py`）產生，比對器為 `tests/m5_suites.gd`（`m5_*_suite.gd`）。經批次三無損純整數／快取優化後，真實 16 城 14 天（336 ticks）由初版 `100,001 ms`（`7,142.98 ms/day`、`297.624 ms/tick`）降至 `49,928 ms`（`3,566.30 ms/day`、`148.595 ms/tick`，約 2 倍提速）。
+- **16 城全圖 Scorecard 總體檢報表器**：`godot/tests/m5_scorecard_runner.gd`（100% 零 `float`、純整數與 `BigFrac` 輸出 6 大對帳表＋JSON，驗證 17 項適用硬紅線全 `0`）：
+  ```bash
+  # 本地開發請僅跑 3 天煙霧驗證；完整 360 天年報統一於 GitHub Actions (godot-scorecard-360d) 執行
+  godot --headless --path godot --script res://tests/m5_scorecard_runner.gd -- --days=3 --seed=42 --out-md=/tmp/scorecard_3d.md --out-json=/tmp/scorecard_3d.json
+  ```
+
 ## 路線圖
 - `M0` 地基（分支、CI、嚴格 JSON、黃金比對器）
 - `M1` Layer 0：`fixed_point`、`sea_chart`（含 128-bit 中間值安全 `mul_div` 與精確有理數輔助）
@@ -94,6 +106,6 @@ python3 scripts/gen_godot_golden.py --check
 - `M4A` Layer 4–5a：`buy_orders`、`auto_route`、`construction`、`shipbuilding`
 - `M4B` Layer 5b：`trader_ai`（獨立驗收）
 - `M4C` Layer 6：`accounting`（含城主雙分部第 20 紅線）、`broker_intel`、`merchant_advisor`、`simulation`（單城 60 天 Golden）
-- `M5` Layer 7–8：`city_expansion`、`world`、`world_data`（16 城對帳）
+- `M5` Layer 7–8：`city_expansion`、`world_data_loader`、`world_data_validator`、`world_builder`、`world`（16 城 `0 raw` 對帳＋無損 2x 提速＋Scorecard 360 天雲端自動化）
 - `M6` 海圖航行＋雙價市場買賣＋急單提示＋結構化財務報表 MVP
 - `M7` 新玩法分批：疏浚／船廠升級 → 手動城建／擴城 → 金庫上貢／市長選舉（每項開工前先確認規格）

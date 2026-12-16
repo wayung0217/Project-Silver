@@ -9,6 +9,8 @@ const Int128Math = preload("res://core/num/int128_math.gd")
 
 const ERR_ZERO_DIV: String = "ZeroDivisionError"
 const ERR_OVERFLOW: String = "OverflowError"
+## 加減法安全因子上限 (2^30 - 1)：任兩項相乘 < 2^60，相加 < 2^61 < INT64_MAX。
+const SMALL_ADD_LIMIT: int = 1073741823
 
 
 static func _empty() -> PackedInt64Array:
@@ -62,14 +64,40 @@ static func _from_big(num: Array, den_mag: PackedInt64Array) -> PackedInt64Array
 	return PackedInt64Array([n, d])
 
 
+static func _fits_i64_prod(x: int, y: int) -> bool:
+	if x == 0 or y == 0:
+		return true
+	if x == Int128Math.INT64_MIN or y == Int128Math.INT64_MIN:
+		return false
+	var ax: int = absi(x)
+	var ay: int = absi(y)
+	if ax <= Int128Math.SMALL_FACTOR_LIMIT and ay <= Int128Math.SMALL_FACTOR_LIMIT:
+		return true
+	return ax <= Int128Math.INT64_MAX / ay
+
+
 static func _add_impl(x: PackedInt64Array, y: PackedInt64Array, negate_y: bool) -> PackedInt64Array:
 	var a: int = x[0]
 	var b: int = x[1]
 	var c: int = y[0]
 	var d: int = y[1]
+	if b == d and a != Int128Math.INT64_MIN and c != Int128Math.INT64_MIN and absi(a) <= SMALL_ADD_LIMIT and absi(c) <= SMALL_ADD_LIMIT:
+		var sn_same: int = (a - c) if negate_y else (a + c)
+		if sn_same == 0:
+			return zero()
+		return make(sn_same, b)
 	var g: int = Int128Math.gcd(b, d)
 	var bp: int = b / g
 	var dp: int = d / g
+	if a != Int128Math.INT64_MIN and c != Int128Math.INT64_MIN and absi(a) <= SMALL_ADD_LIMIT and absi(c) <= SMALL_ADD_LIMIT and dp <= SMALL_ADD_LIMIT and bp <= SMALL_ADD_LIMIT and b <= SMALL_ADD_LIMIT:
+		var sn_fast: int = (a * dp - c * bp) if negate_y else (a * dp + c * bp)
+		if sn_fast == 0:
+			return zero()
+		var lcm_i: int = b * dp
+		if g == 1:
+			return PackedInt64Array([sn_fast, lcm_i])
+		var g2_i: int = Int128Math.gcd(g, sn_fast % g)
+		return PackedInt64Array([sn_fast / g2_i, lcm_i / g2_i])
 	var t1: Array = Int128Math.mul_i64(a, dp)
 	var t2: Array = Int128Math.mul_i64(c, bp)
 	if negate_y:
@@ -98,8 +126,14 @@ static func mul(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 		return zero()
 	var g1: int = Int128Math.gcd(x[0], y[1])
 	var g2: int = Int128Math.gcd(y[0], x[1])
-	var num: Array = Int128Math.mul_i64(x[0] / g1, y[0] / g2)
-	var den: Array = Int128Math.mul_i64(x[1] / g2, y[1] / g1)
+	var xn: int = x[0] / g1
+	var yd: int = y[1] / g1
+	var yn: int = y[0] / g2
+	var xd: int = x[1] / g2
+	if _fits_i64_prod(xn, yn) and _fits_i64_prod(xd, yd):
+		return PackedInt64Array([xn * yn, xd * yd])
+	var num: Array = Int128Math.mul_i64(xn, yn)
+	var den: Array = Int128Math.mul_i64(xd, yd)
 	return _from_big(num, den[1])
 
 
@@ -114,8 +148,19 @@ static func div(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 	# x/y = (x0*y1)/(x1*y0)，先交叉約分；分母可能帶負號（y0 < 0）或為 2^63（y0 為 int64 最小值）。
 	var g1: int = Int128Math.gcd(x[0], y[0])
 	var g2: int = Int128Math.gcd(x[1], y[1])
-	var num: Array = Int128Math.mul_i64(x[0] / g1, y[1] / g2)
-	var den: Array = Int128Math.mul_i64(x[1] / g2, y[0] / g1)
+	var xn: int = x[0] / g1
+	var yn: int = y[0] / g1
+	var xd: int = x[1] / g2
+	var yd: int = y[1] / g2
+	if _fits_i64_prod(xn, yd) and _fits_i64_prod(xd, yn):
+		var nr: int = xn * yd
+		var dr: int = xd * yn
+		if dr < 0:
+			nr = -nr
+			dr = -dr
+		return PackedInt64Array([nr, dr])
+	var num: Array = Int128Math.mul_i64(xn, yd)
+	var den: Array = Int128Math.mul_i64(xd, yn)
 	var negative: bool = num[0] != den[0]
 	return _from_big([negative, num[1]], den[1])
 
@@ -129,9 +174,7 @@ static func neg(x: PackedInt64Array) -> PackedInt64Array:
 
 ## 回傳 -1 / 0 / 1。
 static func cmp(x: PackedInt64Array, y: PackedInt64Array) -> int:
-	var l: Array = Int128Math.mul_i64(x[0], y[1])
-	var r: Array = Int128Math.mul_i64(y[0], x[1])
-	return Int128Math.signed_cmp(l, r)
+	return Int128Math.cmp_mul_i64(x[0], y[1], y[0], x[1])
 
 
 static func eq(x: PackedInt64Array, y: PackedInt64Array) -> bool:

@@ -18,6 +18,8 @@ const LIMB_COUNT: int = 6
 const SMALL_FACTOR_LIMIT: int = 2147483647
 ## int64 最小值的絕對值 2^63 落在第 3 個 limb（索引 2）的值：2^63 = 8 << 60。
 const MIN_MAG_TOP_LIMB: int = 8
+## 快速 limb 除法上限（2^32 - 1）：保證 (r << 30) + num[i] < 2^62 < INT64_MAX，不溢位。
+const DIVMOD_FAST_DIVISOR_MAX: int = 4294967295
 
 const ERR_ZERO_DIV: String = "ZeroDivisionError"
 const ERR_OVERFLOW: String = "OverflowError"
@@ -157,10 +159,16 @@ static func _mag_top_bit(m: PackedInt64Array) -> int:
 	return -1
 
 
-# 無號大小 ÷ int64 正除數（1..INT64_MAX）；回傳 [商 limbs, 餘數 int]。逐位元移位相減，精確且易驗證。
+# 無號大小 ÷ int64 正除數（1..INT64_MAX）；回傳 [商 limbs, 餘數 int]。
 static func _mag_divmod(num: PackedInt64Array, d: int) -> Array:
 	var q: PackedInt64Array = _new_mag()
 	var r: int = 0
+	if d <= DIVMOD_FAST_DIVISOR_MAX:
+		for i in range(LIMB_COUNT - 1, -1, -1):
+			var cur: int = (r << LIMB_BITS) + num[i]
+			q[i] = cur / d
+			r = cur % d
+		return [q, r]
 	var top: int = _mag_top_bit(num)
 	for bit in range(top, -1, -1):
 		var limb: int = bit / LIMB_BITS
@@ -192,6 +200,29 @@ static func mul_i64(a: int, b: int) -> Array:
 	if a == 0 or b == 0:
 		return [false, _new_mag()]
 	return [(a < 0) != (b < 0), _mag_mul(_mag_of(a), _mag_of(b))]
+
+
+static func _fits_i64_prod(x: int, y: int) -> bool:
+	if x == 0 or y == 0:
+		return true
+	if x == INT64_MIN or y == INT64_MIN:
+		return false
+	var ax: int = absi(x)
+	var ay: int = absi(y)
+	if ax <= SMALL_FACTOR_LIMIT and ay <= SMALL_FACTOR_LIMIT:
+		return true
+	return ax <= INT64_MAX / ay
+
+
+## 128-bit 精確比較 a*b 與 c*d：回傳 -1 / 0 / 1；若兩乘積皆落入 int64 則零配置直比。
+static func cmp_mul_i64(a: int, b: int, c: int, d: int) -> int:
+	if _fits_i64_prod(a, b) and _fits_i64_prod(c, d):
+		var lhs: int = a * b
+		var rhs: int = c * d
+		if lhs == rhs:
+			return 0
+		return -1 if lhs < rhs else 1
+	return signed_cmp(mul_i64(a, b), mul_i64(c, d))
 
 
 static func signed_add(x: Array, y: Array) -> Array:
@@ -247,9 +278,17 @@ static func mul_div(a: int, b: int, c: int, ceil_mode: bool) -> int:
 		return _fail(ERR_UNSUPPORTED_DIVISOR)
 	if a == 0 or b == 0:
 		return 0
-	if a >= -SMALL_FACTOR_LIMIT and a <= SMALL_FACTOR_LIMIT and b >= -SMALL_FACTOR_LIMIT and b <= SMALL_FACTOR_LIMIT:
-		var p: int = a * b
-		return div_ceil(p, c) if ceil_mode else div_floor(p, c)
+	if a != INT64_MIN and b != INT64_MIN:
+		var aa: int = absi(a)
+		var bb: int = absi(b)
+		if (aa <= SMALL_FACTOR_LIMIT and bb <= SMALL_FACTOR_LIMIT) or aa <= INT64_MAX / bb:
+			var p: int = a * b
+			if p >= 0 and c > 0:
+				var q_fast: int = p / c
+				if ceil_mode and p % c != 0:
+					q_fast += 1
+				return q_fast
+			return div_ceil(p, c) if ceil_mode else div_floor(p, c)
 	var negative: bool = ((a < 0) != (b < 0)) != (c < 0)
 	var prod: PackedInt64Array = _mag_mul(_mag_of(a), _mag_of(b))
 	var res: Array = _mag_divmod(prod, absi(c))

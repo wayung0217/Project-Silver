@@ -65,6 +65,7 @@ var qty_scale: int = 0
 var _profiles: Dictionary = {}
 var _curve_cache: Dictionary = {}
 var _big_curve_cache: Dictionary = {}
+var _knots_int_cache: Dictionary = {}
 
 
 func _init(p_profiles: Dictionary, p_qty_scale: int) -> void:
@@ -285,10 +286,22 @@ func _big_curve_of(good_id: String, is_specialty: bool) -> Dictionary:
 	var big_knots: Array = []
 	for pt in curve["knots"]:
 		big_knots.append([BigFrac.from_int_frac(pt[0]), BigFrac.from_int_frac(pt[1])])
+	var big_slopes: Array = []
+	var n_knots: int = big_knots.size()
+	for idx in range(n_knots - 1):
+		var x0: Array = big_knots[idx][0]
+		var y0: Array = big_knots[idx][1]
+		var x1: Array = big_knots[idx + 1][0]
+		var y1: Array = big_knots[idx + 1][1]
+		if BigFrac.cmp(x1, x0) > 0:
+			big_slopes.append(BigFrac.div(BigFrac.sub(y1, y0), BigFrac.sub(x1, x0)))
+		else:
+			big_slopes.append(BigFrac.zero())
 	var big_floor: Array = BigFrac.from_int_frac(curve["floor"])
 	var bc: Dictionary = {
 		"bounds": big_bounds,
 		"knots": big_knots,
+		"slopes": big_slopes,
 		"floor": big_floor,
 	}
 	_big_curve_cache[key] = bc
@@ -301,6 +314,25 @@ func clamped_days_knots_big(good_id: String, is_specialty: bool) -> Array:
 	if bc.is_empty():
 		return []
 	return bc["knots"]
+
+
+## 預先縮放並快取整數折點序列（供 CityMarketIntel.knots_int_of 共用）：Array of [ds, ps]。
+func clamped_days_knots_int(good_id: String, is_specialty: bool, days_scale: int, px_scale: int) -> Array:
+	var cache_key: String = "%s|%d|%d|%d" % [good_id, 1 if is_specialty else 0, days_scale, px_scale]
+	if _knots_int_cache.has(cache_key):
+		return _knots_int_cache[cache_key]
+	var raw_knots: Array = clamped_days_knots(good_id, is_specialty)
+	if raw_knots.is_empty():
+		return []
+	var out: Array = []
+	for pt in raw_knots:
+		var x_if: PackedInt64Array = pt[0]
+		var y_if: PackedInt64Array = pt[1]
+		var ds: int = Int128Math.mul_div_floor(x_if[NUM], days_scale, x_if[DEN])
+		var ps: int = Int128Math.mul_div_floor(y_if[NUM], px_scale, y_if[DEN])
+		out.append([ds, ps])
+	_knots_int_cache[cache_key] = out
+	return out
 
 
 ## 回傳商品天花板價（BigFrac）；查無貨種設 KeyError 並回傳空陣列。
@@ -343,6 +375,7 @@ func eval_price_and_band_at_days_big(good_id: String, days_bf: Array, is_special
 	if bc.is_empty():
 		return []
 	var big_knots: Array = bc["knots"]
+	var big_slopes: Array = bc["slopes"]
 	var last_idx: int = big_knots.size() - 1
 	var px_bf: Array = big_knots[last_idx][1]
 	if BigFrac.cmp(days_bf, big_knots[0][0]) <= 0:
@@ -354,13 +387,11 @@ func eval_price_and_band_at_days_big(good_id: String, days_bf: Array, is_special
 			var x0: Array = big_knots[idx][0]
 			var y0: Array = big_knots[idx][1]
 			var x1: Array = big_knots[idx + 1][0]
-			var y1: Array = big_knots[idx + 1][1]
 			if BigFrac.cmp(days_bf, x1) <= 0:
 				if BigFrac.cmp(x1, x0) <= 0:
 					px_bf = y0
 				else:
-					var t: Array = BigFrac.div(BigFrac.sub(days_bf, x0), BigFrac.sub(x1, x0))
-					px_bf = BigFrac.add(y0, BigFrac.mul(BigFrac.sub(y1, y0), t))
+					px_bf = BigFrac.add(y0, BigFrac.mul(big_slopes[idx], BigFrac.sub(days_bf, x0)))
 				break
 	var b: Array = bc["bounds"]
 	var band: int
@@ -421,11 +452,18 @@ static func big_frac_equals(a: Array, b: Array) -> bool:
 
 # 128-bit 精確比較 a×b 與 c×d：回傳 -1 / 0 / 1。
 static func _cmp_prod(a: int, b: int, c: int, d: int) -> int:
-	return Int128Math.signed_cmp(Int128Math.mul_i64(a, b), Int128Math.mul_i64(c, d))
+	return Int128Math.cmp_mul_i64(a, b, c, d)
 
 
 # 以溢位檢查的乘法：回傳 a×b；超出 int64 設 OverflowError。
 static func _checked_mul(a: int, b: int) -> int:
+	if a == 0 or b == 0:
+		return 0
+	if a != Int128Math.INT64_MIN and b != Int128Math.INT64_MIN:
+		var aa: int = absi(a)
+		var bb: int = absi(b)
+		if (aa <= Int128Math.SMALL_FACTOR_LIMIT and bb <= Int128Math.SMALL_FACTOR_LIMIT) or aa <= Int128Math.INT64_MAX / bb:
+			return a * b
 	return Int128Math.mul_div_floor(a, b, 1)
 
 

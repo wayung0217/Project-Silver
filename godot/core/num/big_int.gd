@@ -27,6 +27,13 @@ const INT64_TOP_LIMB_INDEX: int = 2
 const INT64_TOP_LIMB_MAX: int = 7
 const INT64_MIN_TOP_LIMB: int = 8
 const INT64_LIMB_COUNT: int = 3
+const SMALL_BIGINT_MAX_LEN: int = 3
+const NATIVE_MAG_MAX_LIMBS: int = 2
+const SAFE_MUL_I31_MAX: int = 2147483647
+const SINGLE_LIMB_SIZE: int = 1
+const MIN_KNUTH_DIV_LIMBS: int = 2
+const LEHMER_MIN_LIMBS: int = 3
+const ADD_ONE_VAL: int = 1
 
 
 # ---------------------------------------------------------------- 建構與基本查詢
@@ -231,7 +238,86 @@ static func _mag_to_native(a: PackedInt64Array) -> int:
 	return v
 
 
-## 無號除法，回傳 [商 limbs, 餘數 limbs]；b 必須非零。
+static func _top_bitlen_i64(v: int) -> int:
+	var b: int = 0
+	var cur: int = v
+	while cur > 0:
+		b += 1
+		cur >>= 1
+	return b
+
+
+static func _mag_shl_bits_fixed(a: PackedInt64Array, bits: int, out_len: int) -> PackedInt64Array:
+	var r: PackedInt64Array = PackedInt64Array()
+	r.resize(out_len)
+	if bits == 0:
+		for i in range(a.size()):
+			r[i] = a[i]
+		return r
+	var carry: int = 0
+	var inv: int = LIMB_BITS - bits
+	for i in range(a.size()):
+		var cur: int = a[i]
+		r[i] = ((cur << bits) | carry) & LIMB_MASK
+		carry = cur >> inv
+	if a.size() < out_len:
+		r[a.size()] = carry
+	return r
+
+
+static func _mag_shr_bits_exact(a: PackedInt64Array, n: int, bits: int) -> PackedInt64Array:
+	if bits == 0:
+		return a.slice(0, n)
+	var r: PackedInt64Array = PackedInt64Array()
+	r.resize(n)
+	var inv: int = LIMB_BITS - bits
+	for i in range(n):
+		var hi: int = ((a[i + 1] << inv) & LIMB_MASK) if i + 1 < n else 0
+		r[i] = (a[i] >> bits) | hi
+	return r
+
+
+static func _mag_shr_top_i64(a: PackedInt64Array, shift_bits: int) -> int:
+	if shift_bits <= 0:
+		return _mag_to_native(a)
+	var limb_s: int = shift_bits / LIMB_BITS
+	var bit_s: int = shift_bits % LIMB_BITS
+	if limb_s >= a.size():
+		return 0
+	var out: int = 0
+	var i: int = a.size() - 1
+	while i >= limb_s:
+		out = (out << LIMB_BITS) | a[i]
+		i -= 1
+	if bit_s > 0:
+		out >>= bit_s
+	return out
+
+
+## 計算 cx * x - cy * y（要求 cx, cy in [0, LIMB_BASE) 且 cx * x >= cy * y）。
+static func _mag_lincomb_sub(x: PackedInt64Array, cx: int, y: PackedInt64Array, cy: int) -> PackedInt64Array:
+	var n: int = maxi(x.size(), y.size())
+	var r: PackedInt64Array = PackedInt64Array()
+	r.resize(n)
+	var carry: int = 0
+	for i in range(n):
+		var xi: int = x[i] if i < x.size() else 0
+		var yi: int = y[i] if i < y.size() else 0
+		var cur: int = cx * xi - cy * yi + carry
+		var lo: int = cur % LIMB_BASE
+		var c_next: int = cur / LIMB_BASE
+		if lo < 0:
+			lo += LIMB_BASE
+			c_next -= 1
+		r[i] = lo
+		carry = c_next
+	while carry > 0:
+		r.append(carry & LIMB_MASK)
+		carry >>= LIMB_BITS
+	return _mag_trim(r)
+
+
+## 無號除法（Knuth Algorithm D，基數 2^30），回傳 [商 limbs, 餘數 limbs]；b 必須非零。
 static func _mag_divmod(a: PackedInt64Array, b: PackedInt64Array) -> Array:
 	var at: PackedInt64Array = _mag_trim(a)
 	var bt: PackedInt64Array = _mag_trim(b)
@@ -241,7 +327,8 @@ static func _mag_divmod(a: PackedInt64Array, b: PackedInt64Array) -> Array:
 		var av: int = _mag_to_native(at)
 		var bv: int = _mag_to_native(bt)
 		return [_mag_of_native(av / bv), _mag_of_native(av % bv)]
-	if bt.size() == 1:
+	var n: int = bt.size()
+	if n == SINGLE_LIMB_SIZE:
 		var bv_sl: int = bt[0]
 		var q_sl: PackedInt64Array = PackedInt64Array()
 		q_sl.resize(at.size())
@@ -253,20 +340,50 @@ static func _mag_divmod(a: PackedInt64Array, b: PackedInt64Array) -> Array:
 			rem_sl = cur % bv_sl
 			j -= 1
 		return [_mag_trim(q_sl), PackedInt64Array([rem_sl]) if rem_sl > 0 else PackedInt64Array()]
-	var shift: int = _mag_bitlen(at) - _mag_bitlen(bt)
-	var d: PackedInt64Array = _mag_shl(bt, shift)
+	var m: int = at.size() - n
+	var s: int = LIMB_BITS - _top_bitlen_i64(bt[n - 1])
+	var v: PackedInt64Array = _mag_shl_bits_fixed(bt, s, n)
+	var u: PackedInt64Array = _mag_shl_bits_fixed(at, s, m + n + 1)
 	var q: PackedInt64Array = PackedInt64Array()
-	q.resize(shift / LIMB_BITS + 1)
-	var rem: PackedInt64Array = at
-	var i: int = shift
-	while i >= 0:
-		if _mag_cmp(_mag_trim(rem), _mag_trim(d)) >= 0:
-			rem = _mag_trim(_mag_sub(rem, d))
-			q[i / LIMB_BITS] = q[i / LIMB_BITS] | (1 << (i % LIMB_BITS))
-		if i > 0:
-			d = _mag_shr1(d)
-		i -= 1
-	return [_mag_trim(q), _mag_trim(rem)]
+	q.resize(m + 1)
+	var v1: int = v[n - 1]
+	var v2: int = v[n - 2]
+	var max_digit: int = LIMB_MASK
+	var j_idx: int = m
+	while j_idx >= 0:
+		var u_top: int = (u[j_idx + n] << LIMB_BITS) | u[j_idx + n - 1]
+		var q_hat: int = u_top / v1
+		var r_hat: int = u_top % v1
+		var u_j_n2: int = u[j_idx + n - 2]
+		if q_hat >= LIMB_BASE:
+			var over_q: int = q_hat - max_digit
+			q_hat = max_digit
+			r_hat += over_q * v1
+		while r_hat < LIMB_BASE and q_hat * v2 > ((r_hat << LIMB_BITS) | u_j_n2):
+			q_hat -= 1
+			r_hat += v1
+		var borrow: int = 0
+		for k in range(n):
+			var prod: int = q_hat * v[k] + borrow
+			var sub_lo: int = prod & LIMB_MASK
+			borrow = prod >> LIMB_BITS
+			var diff: int = u[j_idx + k] - sub_lo
+			if diff < 0:
+				diff += LIMB_BASE
+				borrow += 1
+			u[j_idx + k] = diff
+		u[j_idx + n] -= borrow
+		if u[j_idx + n] < 0:
+			q_hat -= 1
+			var carry_add: int = 0
+			for k in range(n):
+				var sum_k: int = u[j_idx + k] + v[k] + carry_add
+				u[j_idx + k] = sum_k & LIMB_MASK
+				carry_add = sum_k >> LIMB_BITS
+			u[j_idx + n] += carry_add
+		q[j_idx] = q_hat
+		j_idx -= 1
+	return [_mag_trim(q), _mag_trim(_mag_shr_bits_exact(u, n, s))]
 
 
 static func _mag_of_native(v: int) -> PackedInt64Array:
@@ -303,24 +420,72 @@ static func sub(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 	return add(x, neg(y))
 
 
+## 精確計算兩個 int64 的乘積（免配中間陣列）。
+static func mul_i64(a: int, b: int) -> PackedInt64Array:
+	if a == 0 or b == 0:
+		return zero()
+	if absi(a) <= SAFE_MUL_I31_MAX and absi(b) <= SAFE_MUL_I31_MAX:
+		return from_int(a * b)
+	if a == Int128Math.INT64_MIN or b == Int128Math.INT64_MIN:
+		return mul(from_int(a), from_int(b))
+	var s: int = 1 if (a > 0) == (b > 0) else -1
+	var ua: int = absi(a)
+	var ub: int = absi(b)
+	var ua1_all: int = ua >> LIMB_BITS
+	var ub1_all: int = ub >> LIMB_BITS
+	if ua1_all < LIMB_BASE and ub1_all < LIMB_BASE:
+		var ua0: int = ua & LIMB_MASK
+		var ub0: int = ub & LIMB_MASK
+		var p0: int = ua0 * ub0
+		var l0: int = p0 & LIMB_MASK
+		var p1: int = ua0 * ub1_all + ua1_all * ub0 + (p0 >> LIMB_BITS)
+		var l1: int = p1 & LIMB_MASK
+		var p2: int = ua1_all * ub1_all + (p1 >> LIMB_BITS)
+		var l2: int = p2 & LIMB_MASK
+		var l3: int = p2 >> LIMB_BITS
+		if l3 > 0:
+			return PackedInt64Array([s, l0, l1, l2, l3])
+		if l2 > 0:
+			return PackedInt64Array([s, l0, l1, l2])
+		if l1 > 0:
+			return PackedInt64Array([s, l0, l1])
+		return PackedInt64Array([s, l0])
+	return _make(s, _mag_mul(_mag_of_native(ua), _mag_of_native(ub)))
+
+
 static func mul(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
-	if x[SIGN_INDEX] == 0 or y[SIGN_INDEX] == 0:
+	var sx: int = x[SIGN_INDEX]
+	var sy: int = y[SIGN_INDEX]
+	if sx == 0 or sy == 0:
 		return zero()
 	if x.size() == 2 and y.size() == 2:
-		var s: int = x[SIGN_INDEX] * y[SIGN_INDEX]
+		var s: int = sx * sy
 		var p: int = x[FIRST_LIMB_INDEX] * y[FIRST_LIMB_INDEX]
 		if p < LIMB_BASE:
 			return PackedInt64Array([s, p])
 		return PackedInt64Array([s, p & LIMB_MASK, p >> LIMB_BITS])
-	return _make(x[SIGN_INDEX] * y[SIGN_INDEX], _mag_mul(_mag(x), _mag(y)))
+	if x.size() <= SMALL_BIGINT_MAX_LEN and y.size() <= SMALL_BIGINT_MAX_LEN:
+		return mul_i64(_small_to_int(x), _small_to_int(y))
+	return _make(sx * sy, _mag_mul(_mag(x), _mag(y)))
 
 
 ## 連乘多個 int64（以 Array 傳入）。
 static func mul_ints(values: Array) -> PackedInt64Array:
-	var acc: PackedInt64Array = from_int(1)
+	var acc_i: int = ADD_ONE_VAL
+	var acc_big: PackedInt64Array = PackedInt64Array()
+	var using_big: bool = false
 	for v in values:
-		acc = mul(acc, from_int(v))
-	return acc
+		var iv: int = int(v)
+		if iv == 0:
+			return zero()
+		if not using_big:
+			if iv >= -SAFE_MUL_I31_MAX and iv <= SAFE_MUL_I31_MAX and acc_i >= -SAFE_MUL_I31_MAX and acc_i <= SAFE_MUL_I31_MAX:
+				acc_i *= iv
+				continue
+			acc_big = from_int(acc_i)
+			using_big = true
+		acc_big = mul(acc_big, from_int(iv))
+	return acc_big if using_big else from_int(acc_i)
 
 
 static func cmp(x: PackedInt64Array, y: PackedInt64Array) -> int:
@@ -351,7 +516,7 @@ static func divmod_floor(x: PackedInt64Array, y: PackedInt64Array) -> Array:
 		return [zero(), zero()]
 	if x[SIGN_INDEX] == 0:
 		return [zero(), zero()]
-	if x.size() <= 3 and y.size() <= 3:
+	if x.size() <= SMALL_BIGINT_MAX_LEN and y.size() <= SMALL_BIGINT_MAX_LEN:
 		var xv: int = _small_to_int(x)
 		var yv: int = _small_to_int(y)
 		var q_s: int = xv / yv
@@ -381,23 +546,90 @@ static func ceil_div(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Arr
 	return neg(divmod_floor(neg(x), y)[0])
 
 
-## 最大公因數（恆非負）。
+static func _gcd_native_i64(a_i: int, b_i: int) -> int:
+	var x: int = a_i
+	var y: int = b_i
+	while y != 0:
+		var t: int = x % y
+		x = y
+		y = t
+	return x
+
+
+## 最大公因數（Lehmer-Euclid 混合法，恆非負）。
 static func gcd(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
-	if x.size() <= 3 and y.size() <= 3:
-		var a_i: int = absi(_small_to_int(x))
-		var b_i: int = absi(_small_to_int(y))
-		while b_i != 0:
-			var t: int = a_i % b_i
-			a_i = b_i
-			b_i = t
-		return from_int(a_i)
-	var a: PackedInt64Array = abs_of(x)
-	var b: PackedInt64Array = abs_of(y)
-	while not is_zero(b):
-		var r: PackedInt64Array = divmod_floor(a, b)[1]
+	if x.size() <= SMALL_BIGINT_MAX_LEN and y.size() <= SMALL_BIGINT_MAX_LEN:
+		return from_int(_gcd_native_i64(absi(_small_to_int(x)), absi(_small_to_int(y))))
+	var a: PackedInt64Array = _mag_trim(_mag(x))
+	var b: PackedInt64Array = _mag_trim(_mag(y))
+	if _mag_cmp(a, b) < 0:
+		var sw: PackedInt64Array = a
 		a = b
-		b = r
-	return a
+		b = sw
+	while b.size() >= LEHMER_MIN_LIMBS:
+		var shift: int = _mag_bitlen(a) - LIMB_BITS
+		var ah: int = _mag_shr_top_i64(a, shift)
+		var bh: int = _mag_shr_top_i64(b, shift)
+		var u0: int = 1
+		var u1: int = 0
+		var v0: int = 0
+		var v1: int = 1
+		var even: bool = true
+		while true:
+			var q_min: int
+			var q_max: int
+			if even:
+				if bh <= v0 or ah < u1:
+					break
+				q_min = (ah - u1) / (bh + v1)
+				q_max = (ah + u0) / (bh - v0)
+			else:
+				if bh <= v1 or ah < u0:
+					break
+				q_min = (ah - u0) / (bh + v0)
+				q_max = (ah + u1) / (bh - v1)
+			if q_min != q_max or q_min <= 0:
+				break
+			var nv0: int = u0 + q_min * v0
+			var nv1: int = u1 + q_min * v1
+			if nv0 >= LIMB_BASE or nv1 >= LIMB_BASE:
+				break
+			var next_bh: int = ah - q_min * bh
+			ah = bh
+			bh = next_bh
+			u0 = v0
+			u1 = v1
+			v0 = nv0
+			v1 = nv1
+			even = not even
+		if v0 == 0:
+			var rem: PackedInt64Array = _mag_divmod(a, b)[1]
+			a = b
+			b = rem
+		else:
+			var na: PackedInt64Array
+			var nb: PackedInt64Array
+			if even:
+				na = _mag_lincomb_sub(a, u0, b, u1)
+				nb = _mag_lincomb_sub(b, v1, a, v0)
+			else:
+				na = _mag_lincomb_sub(b, u1, a, u0)
+				nb = _mag_lincomb_sub(a, v0, b, v1)
+			a = na
+			b = nb
+		if _mag_cmp(a, b) < 0:
+			var sw2: PackedInt64Array = a
+			a = b
+			b = sw2
+	if b.is_empty():
+		return _make(1, a)
+	if a.size() > NATIVE_MAG_MAX_LIMBS:
+		var rem_fin: PackedInt64Array = _mag_divmod(a, b)[1]
+		a = b
+		b = rem_fin
+	if b.is_empty():
+		return _make(1, a)
+	return from_int(_gcd_native_i64(_mag_to_native(a), _mag_to_native(b)))
 
 
 ## 是否為偶數（0 視為偶數）。

@@ -844,6 +844,32 @@ class _Core:
 				area_days = BigFrac.add(area_days, BigFrac.mul(floor_p, tail_w))
 		return BigFrac.mul(area_days, daily_bf)
 
+	static func trade_value_money_raw_safe(
+			price_model: Object,
+			good_id: String,
+			stock_before_raw: int,
+			stock_after_raw: int,
+			daily_bf: Array,
+			daily_if: PackedInt64Array,
+			qty_scale: int,
+			is_specialty: bool,
+			money_scale: int,
+			rounding: int) -> int:
+		if stock_before_raw == stock_after_raw:
+			return 0
+		if not daily_if.is_empty() and price_model.has_method("trade_value_money_raw"):
+			Int128Math.clear_error()
+			var tv_m: int = int(price_model.call(
+				"trade_value_money_raw", good_id, stock_before_raw, stock_after_raw, daily_if, is_specialty, money_scale, rounding))
+			if Int128Math.last_error == "" and tv_m >= 0:
+				return tv_m
+			Int128Math.clear_error()
+		var raw_area: Array = trade_value_big_safe(
+			price_model, good_id, stock_before_raw, stock_after_raw, daily_bf, daily_if, qty_scale, is_specialty)
+		if raw_area.is_empty():
+			return -1
+		return Pricing.big_frac_to_money_raw(raw_area, money_scale, rounding)
+
 	static func eval_int_knots(knots_s: Array, daily_sub: int, stock_raw: int) -> int:
 		if knots_s.is_empty():
 			return 0
@@ -1029,6 +1055,8 @@ class CityMarketIntel:
 
 	var _k_buy_scaled: int = -1
 	var _k_sell_scaled: int = -1
+	var _tax_num_i: int = -1
+	var _tax_den_i: int = 0
 	var _knots_int_cache: Dictionary = {}
 	var _daily_sub_cache: Dictionary = {}
 	var _drawdown_sub_cache: Dictionary = {}
@@ -1040,7 +1068,8 @@ class CityMarketIntel:
 			new_stocks: Dictionary,
 			new_orders: Dictionary,
 			p_is_unknown_fallback: bool,
-			stocks_same_keys: bool = true) -> CityMarketIntel:
+			stocks_same_keys: bool = true,
+			orders_same_ref: bool = false) -> CityMarketIntel:
 		var inst: CityMarketIntel = CityMarketIntel.new()
 		inst.city_id = base.city_id
 		inst.qty_scale = base.qty_scale
@@ -1063,9 +1092,24 @@ class CityMarketIntel:
 		inst.is_five_band = base.is_five_band
 		inst._k_buy_scaled = base._k_buy_scaled
 		inst._k_sell_scaled = base._k_sell_scaled
+		inst._tax_num_i = base._tax_num_i
+		inst._tax_den_i = base._tax_den_i
+		inst._knots_int_cache = base._knots_int_cache
+		inst._daily_sub_cache = base._daily_sub_cache
+		inst._drawdown_sub_cache = base._drawdown_sub_cache
+		if orders_same_ref:
+			inst._buy_orders_int_cache = base._buy_orders_int_cache
+		if not base._spot_price_cache.is_empty():
+			for sk in base._spot_price_cache:
+				if int(new_stocks.get(sk, 0)) == int(base.stocks_by_good.get(sk, 0)):
+					inst._spot_price_cache[sk] = base._spot_price_cache[sk]
+		if not base._spot_int_cache.is_empty():
+			for sk_i in base._spot_int_cache:
+				if int(new_stocks.get(sk_i, 0)) == int(base.stocks_by_good.get(sk_i, 0)):
+					inst._spot_int_cache[sk_i] = base._spot_int_cache[sk_i]
 
-		var same_orders: bool = new_orders.size() == base.buy_orders_by_good.size()
-		if same_orders:
+		var same_orders: bool = orders_same_ref or (new_orders.size() == base.buy_orders_by_good.size())
+		if not orders_same_ref and same_orders:
 			for ok in new_orders:
 				if not base.buy_orders_by_good.has(ok):
 					same_orders = false
@@ -1246,7 +1290,7 @@ class CityMarketIntel:
 		if qty_raw > stock_before:
 			return _Core.err(ERR_INSUFFICIENT_STOCK)
 		var stock_after: int = stock_before - qty_raw
-		var raw_area: Array = _Core.trade_value_big_safe(
+		var trade_amt: int = _Core.trade_value_money_raw_safe(
 			price_model,
 			good_id,
 			stock_before,
@@ -1254,12 +1298,16 @@ class CityMarketIntel:
 			consumption_of(good_id),
 			consumption_if_of(good_id),
 			qty_scale,
-			is_specialty(good_id))
-		if raw_area.is_empty():
+			is_specialty(good_id),
+			money_scale,
+			FixedPoint.MoneyRounding.CITY_RECEIVES)
+		if trade_amt < 0:
 			return _Core.err(Int128Math.take_error())
-		var trade_amt: int = Pricing.big_frac_to_money_raw(
-			raw_area, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
-		var tax_amt: int = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int(trade_amt), trade_tax_rate))
+		var tax_amt: int
+		if _tax_den_i > 0:
+			tax_amt = Int128Math.mul_div_ceil(trade_amt, _tax_num_i, _tax_den_i)
+		else:
+			tax_amt = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int(trade_amt), trade_tax_rate))
 		return {
 			"ok": true,
 			"trade_amount_raw": trade_amt,
@@ -1277,53 +1325,63 @@ class CityMarketIntel:
 		var daily_bf: Array = consumption_of(good_id)
 		var daily_if: PackedInt64Array = consumption_if_of(good_id)
 		var spec: bool = is_specialty(good_id)
-		var raw_area: Array = BigFrac.zero()
+		var trade_amt: int = -1
 
 		if orders.is_empty():
-			raw_area = _Core.trade_value_big_safe(
-				price_model, good_id, base_stock, base_stock + qty_raw, daily_bf, daily_if, qty_scale, spec)
-		elif is_five_band:
-			var merge_res: Dictionary = _Core.merge_buy_orders_with_market_big(
-				price_model,
-				good_id,
-				BigFrac.make_ints(base_stock, qty_scale),
-				daily_bf,
-				spec,
-				orders,
-				BigFrac.make_ints(qty_raw, qty_scale),
-				qty_scale)
-			var half_bf: Array = BigFrac.make_ints(HALF_NUM, HALF_DEN)
-			for seg in merge_res["segments"]:
-				var q0: Array = seg[0]
-				var q1: Array = seg[1]
-				var p0: Array = seg[2]
-				var p1: Array = seg[3]
-				var seg_area: Array = BigFrac.mul(
-					BigFrac.mul(BigFrac.add(p0, p1), half_bf),
-					BigFrac.sub(q1, q0))
-				raw_area = BigFrac.add(raw_area, seg_area)
+			trade_amt = _Core.trade_value_money_raw_safe(
+				price_model, good_id, base_stock, base_stock + qty_raw, daily_bf, daily_if, qty_scale, spec,
+				money_scale, FixedPoint.MoneyRounding.CITY_PAYS)
+			if trade_amt < 0:
+				return _Core.err(Int128Math.take_error())
 		else:
-			var rem_raw: int = qty_raw
-			var cur_mkt_raw: int = base_stock
-			for ord_entry in orders:
-				if rem_raw <= 0:
-					break
-				var cur_px: Array = _eval_price_raw(good_id, cur_mkt_raw)
-				if BigFrac.cmp(ord_entry["effective_unit_price"], cur_px) >= 0:
-					var take_raw: int = mini(rem_raw, int(ord_entry["remaining_qty_raw"]))
-					raw_area = BigFrac.add(raw_area, BigFrac.mul(
-						BigFrac.make_ints(take_raw, qty_scale), ord_entry["effective_unit_price"]))
-					rem_raw -= take_raw
-			if rem_raw > 0:
-				var tail_area: Array = _Core.trade_value_big_safe(
-					price_model, good_id, cur_mkt_raw, cur_mkt_raw + rem_raw, daily_bf, daily_if, qty_scale, spec)
-				raw_area = BigFrac.add(raw_area, tail_area)
+			var raw_area: Array = BigFrac.zero()
+			if is_five_band:
+				var merge_res: Dictionary = _Core.merge_buy_orders_with_market_big(
+					price_model,
+					good_id,
+					BigFrac.make_ints(base_stock, qty_scale),
+					daily_bf,
+					spec,
+					orders,
+					BigFrac.make_ints(qty_raw, qty_scale),
+					qty_scale)
+				var half_bf: Array = BigFrac.make_ints(HALF_NUM, HALF_DEN)
+				for seg in merge_res["segments"]:
+					var q0: Array = seg[0]
+					var q1: Array = seg[1]
+					var p0: Array = seg[2]
+					var p1: Array = seg[3]
+					var seg_area: Array = BigFrac.mul(
+						BigFrac.mul(BigFrac.add(p0, p1), half_bf),
+						BigFrac.sub(q1, q0))
+					raw_area = BigFrac.add(raw_area, seg_area)
+			else:
+				var rem_raw: int = qty_raw
+				var cur_mkt_raw: int = base_stock
+				for ord_entry in orders:
+					if rem_raw <= 0:
+						break
+					var cur_px: Array = _eval_price_raw(good_id, cur_mkt_raw)
+					if BigFrac.cmp(ord_entry["effective_unit_price"], cur_px) >= 0:
+						var take_raw: int = mini(rem_raw, int(ord_entry["remaining_qty_raw"]))
+						raw_area = BigFrac.add(raw_area, BigFrac.mul(
+							BigFrac.make_ints(take_raw, qty_scale), ord_entry["effective_unit_price"]))
+						rem_raw -= take_raw
+				if rem_raw > 0:
+					var tail_area: Array = _Core.trade_value_big_safe(
+						price_model, good_id, cur_mkt_raw, cur_mkt_raw + rem_raw, daily_bf, daily_if, qty_scale, spec)
+					raw_area = BigFrac.add(raw_area, tail_area)
 
-		if raw_area.is_empty():
-			return _Core.err(Int128Math.take_error())
-		var trade_amt: int = Pricing.big_frac_to_money_raw(
-			raw_area, money_scale, FixedPoint.MoneyRounding.CITY_PAYS)
-		var tax_amt: int = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int(trade_amt), trade_tax_rate))
+			if raw_area.is_empty():
+				return _Core.err(Int128Math.take_error())
+			trade_amt = Pricing.big_frac_to_money_raw(
+				raw_area, money_scale, FixedPoint.MoneyRounding.CITY_PAYS)
+
+		var tax_amt: int
+		if _tax_den_i > 0:
+			tax_amt = Int128Math.mul_div_ceil(trade_amt, _tax_num_i, _tax_den_i)
+		else:
+			tax_amt = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int(trade_amt), trade_tax_rate))
 		return {
 			"ok": true,
 			"trade_amount_raw": trade_amt,
@@ -1375,6 +1433,11 @@ class CityMarketIntel:
 			return _knots_int_cache[good_id]
 		if not is_five_band:
 			return []
+		if price_model.has_method("clamped_days_knots_int"):
+			var cached_i: Array = price_model.call(
+				"clamped_days_knots_int", good_id, is_specialty(good_id), SCREEN_DAYS_SCALE, SCREEN_PRICE_SCALE)
+			_knots_int_cache[good_id] = cached_i
+			return cached_i
 		var raw_knots: Array = price_model.call("clamped_days_knots_big", good_id, is_specialty(good_id))
 		var days_scale_bf: Array = BigFrac.from_int(SCREEN_DAYS_SCALE)
 		var px_scale_bf: Array = BigFrac.from_int(SCREEN_PRICE_SCALE)
@@ -1603,6 +1666,10 @@ static func make_city_market_intel(fields: Dictionary) -> Dictionary:
 	inst.qty_scale = qs
 	inst.money_scale = ms
 	inst.trade_tax_rate = tax_bf
+	var tax_if: PackedInt64Array = _Core.big_frac_to_intfrac_or_empty(tax_bf)
+	if not tax_if.is_empty():
+		inst._tax_num_i = tax_if[0]
+		inst._tax_den_i = tax_if[1]
 	inst.price_model = pm as Object
 	inst.daily_consumption = dc
 	inst.daily_consumption_if = dc_if

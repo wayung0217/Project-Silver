@@ -1018,8 +1018,16 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 
 	var cap_bf: Array = fleet["cargo_capacity"]
 	var spd_bf: Array = fleet["speed_cells_per_tick"]
-	var spd_tag: String = "%s/%s" % [BigInt.to_text(spd_bf[0]), BigInt.to_text(spd_bf[1])]
-	var cap_tag: String = "%s/%s" % [BigInt.to_text(cap_bf[0]), BigInt.to_text(cap_bf[1])]
+	var spd_tag: String = (
+		"%d/%d" % [BigInt._small_to_int(spd_bf[0]), BigInt._small_to_int(spd_bf[1])]
+		if (spd_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (spd_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
+		else "%s/%s" % [BigInt.to_text(spd_bf[0]), BigInt.to_text(spd_bf[1])]
+	)
+	var cap_tag: String = (
+		"%d/%d" % [BigInt._small_to_int(cap_bf[0]), BigInt._small_to_int(cap_bf[1])]
+		if (cap_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (cap_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
+		else "%s/%s" % [BigInt.to_text(cap_bf[0]), BigInt.to_text(cap_bf[1])]
+	)
 
 	var has_deep: bool = bool(fleet["has_deep_draft_ship"])
 	var deep_lighterage_fee: Array = BigFrac.zero()
@@ -1100,8 +1108,12 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 	if BigFrac.sign_of(denom_bf) <= 0:
 		return {"score": 0, "focus_goods": [], "is_feeder": false, "reason": REASON_INVALID_DENOM}
 
-	var scaled_bf: Array = BigFrac.mul(BigFrac.div(total_potential, denom_bf), BigFrac.from_int(int(config["score_scale"])))
-	var score_int: int = maxi(MIN_POSITIVE_SCORE, BigFrac.round_half_to_even_int(scaled_bf))
+	var score_num: PackedInt64Array = BigInt.mul(
+		BigInt.mul(total_potential[0], denom_bf[1]),
+		BigInt.from_int(int(config["score_scale"]))
+	)
+	var score_den: PackedInt64Array = BigInt.mul(total_potential[1], denom_bf[0])
+	var score_int: int = maxi(MIN_POSITIVE_SCORE, BigFrac.round_half_to_even_ratio_int(score_num, score_den))
 
 	var reason: String
 	if any_feeder and not feeder_targets.is_empty():

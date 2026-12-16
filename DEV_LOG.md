@@ -653,3 +653,23 @@
   - 凍結區 `git diff g4b-accepted -- src/ tests/ data/ docs/design/ .github/workflows/ci-and-stress.yml` 為空（`0` 位元組），GDScript 4.8 與無循環 `preload` 靜態稽核（32 支核心＋5 支 M4C 測試）全數通過。
 - **未驗證／限制**：雲端 Godot CI（推送後觸發，僅單次查詢 Run ID 不待機）與 Windows 桌機尚未實測；尚未移植 Layer 7–8（`city_expansion`、`world`、`world_data`）全 16 城世界對帳。
 - **下一步**：確認雲端 Godot CI 綠燈驗收 M4C 後，推進 **M5**（`city_expansion`、`world`、`world_data` 16 城世界對帳）。
+
+
+---
+
+## 2026-12 Godot 移植專項 M5（`G5-Layer7-8-WorldClosure`）
+
+- **範圍**：自 `g4c-accepted`（`74407e1`）切出 `G5-Layer7-8-WorldClosure` 分支，分三批次完成 Layer 7–8 全世界閉環、真實 16 城跨語言 `0 raw` 對帳、熱點無損加速、16 城 Scorecard 總體檢報表器與雲端 360 天 CI 自動化（凍結區零改動）：
+  - **批次一（`7a215ad`）**：交付 `city_expansion.gd`（D1 週檢、封存重啟、三圈住宅五關卡、B-1 大商賈顧問擴建、雙軌調產、`20,000` 安全線與 L4D `G1+G2` 扣地租保底毛利）、`world_data_loader.gd`、`world_data_validator.gd`，以及黃金檔與套件 `m5_city_expansion.json`、`m5_world_data.json`（含真實 6 份 `data/*.json` 全欄位對齊與 13 組刻意違規負向防呆攔截）。
+  - **批次二（`1795ba7`）**：交付 `world.gd`（`MultiCityWorld` 24-tick 總時鐘、全圖雙重守恆、三大會計對帳、`world_ctx` 快取與 M6 玩家操作 API）與 `world_builder.gd`（真實 16 城總組裝），並以確定性排程＋固定 Top-K 通過真實 16 城 14 天（336 ticks）及玩家操作閉環之 `0 raw` 跨語言精確對帳（累計 `378,201` 項檢查全數 `0` 誤差；優化前 14 天耗時 `100,001 ms`、`7,142.98 ms/day`、`297.624 ms/tick`）。
+  - **批次三（本次收官）**：
+    - **熱點無損減負**：針對 `big_int.gd`（Knuth D 除餘與 Lehmer GCD）、`int128_math.gd`、`int_frac.gd`、`big_frac.gd`（`int64` 快速路徑與零配置比對）、`pricing.gd`（分段斜率／整數節點快取）、`trader_advisor.gd`、`trader_intel.gd`（純整數稅率與 `orders_same_ref` 共享快取）與 `trader_route_planner.gd` 實施零 `float` 無損優化；
+    - **Scorecard 報表器**：新增 `godot/tests/m5_scorecard_runner.gd`（100% 零 `float` 純整數與 `BigFrac` 排版 6 大對帳表＋零浮點 JSON，驗證 17 項適用硬紅線全 `0`、第 8–10 項標 `N/A`）；
+    - **雲端 360 天自動化**：升級 `.github/workflows/godot-ci.yml`，保留 `godot-golden` 並新增 `detect-core-changes` 路徑過濾（避免 M6 純 UI 修改重跑 360 天）與 `godot-scorecard-360d`（`timeout-minutes: 60`、支援 `workflow_dispatch` `days`/`seed`、輸出寫入 `$GITHUB_STEP_SUMMARY` 與 Artifacts）；同步 `godot/README.md` 與 `docs/REPO_MAP.md`。
+- **已執行並通過（本地）**：
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（全部 31 份黃金檔通過）與 `mypy --strict`（5 支 M5 腳本無錯誤通過）。
+  - Godot `4.8-stable` 全回歸測試（全部 31 套件）：**`378,201` 項檢查全數通過**（`0` 失敗、零 `ObjectDB instances leaked`）；優化後 `m5_world` 16 城 14 天實盤降至 **`49,928 ms`（`3,566.30 ms/day`、`148.595 ms/tick`，較初版提速約 `2.00x`）**。
+  - `m5_scorecard_runner.gd -- --days=3 --seed=42` 3 天本地煙霧測試通過：`17 / 17` 項適用硬紅線全 `0`、總耗時 `11,487 ms`（`3,829.19 ms/day`、`159.549 ms/tick`）、峰值記憶體 `166.06 MB`、JSON 零浮點檢查通過、進程離場無 ObjectDB 洩漏（`_init()` 內讀得 `Performance.OBJECT_ORPHAN_NODE_COUNT = 1`）。
+  - GDScript 4.8 靜態與無循環 `preload` 稽核（全部 37 支 `godot/core/**/*.gd`＋5 支 M5 測試零違規、零循環，僅保留既有 `strict_json.gd:252` 原例外）與凍結區 `git diff g4c-accepted -- src/silver_sim tests data docs/design .github/workflows/ci-and-stress.yml` 為空（`0` 位元組）通過。
+- **未完成／待驗證**：雲端 GitHub Actions `godot-golden` 與 `godot-scorecard-360d`（360 天 Seed 42 年報）將於本次推送後執行驗證（依規範不在本地執行 30d／360d 長跑）；Windows 桌機實機尚未測試。
+- **下一步**：確認雲端 CI 31 份黃金全回歸與 360 天 16 城 Scorecard 年報全數綠燈驗收並打 `g5-accepted` 標籤後，正式展開 **M6**（海圖航行＋雙價市場買賣＋急單提示＋結構化財務報表 MVP）。
