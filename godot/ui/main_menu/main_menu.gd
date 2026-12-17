@@ -91,10 +91,10 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	center.add_child(card)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 26)
-	margin.add_theme_constant_override("margin_bottom", 22)
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 4)
 	card.add_child(margin)
 
 	var vbox := VBoxContainer.new()
@@ -154,9 +154,9 @@ func _build_ui(pre_stats: Dictionary) -> void:
 		btn.add_theme_font_override("font", _tb.bold_font())
 		btn.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 		if bool(spec["primary"]):
-			_tb.style_primary_button(btn)
+			_tb.style_primary_button(btn, null, "full")
 		else:
-			_tb.style_secondary_button(btn)
+			_tb.style_secondary_button(btn, null, "full")
 		btn_box.add_child(btn)
 		_buttons[bid] = btn
 

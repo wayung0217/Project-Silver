@@ -289,17 +289,13 @@ func _build_ui() -> void:
 	banner.offset_left = 20.0
 	banner.offset_top = 16.0
 	banner.offset_right = 470.0
-	banner.offset_bottom = 94.0
-	_tb.style_parchment_panel(banner, [12, 12, 8, 8])
+	banner.offset_bottom = 90.0
+	_tb.style_framed_parchment_box(banner, 12, 8)
 	add_child(banner)
-
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 6))
-	banner.add_child(inner)
 
 	var bhb := HBoxContainer.new()
 	bhb.add_theme_constant_override("separation", 10)
-	inner.add_child(bhb)
+	banner.add_child(bhb)
 
 	_banner_icon = TextureRect.new()
 	_banner_icon.custom_minimum_size = Vector2(40.0, 40.0)
@@ -354,11 +350,11 @@ func _build_ui() -> void:
 		btn.offset_right = pt.x + PLAQUE_BASE_W * 0.5
 		btn.offset_bottom = pt.y + PLAQUE_BASE_H * 0.5
 		if String(sp["route_modal"]) == "market_trade":
-			_tb.style_primary_button(btn, [10, 6])
+			_tb.style_primary_button(btn, [10, 6], "full")
 		elif bool(sp["is_player"]):
-			_tb.style_primary_button(btn, [10, 6])
+			_tb.style_primary_button(btn, [10, 6], "full")
 		else:
-			_tb.style_secondary_button(btn, [10, 6])
+			_tb.style_secondary_button(btn, [10, 6], "full")
 		btn.pressed.connect(func() -> void: activate_building(bid))
 		_building_layer.add_child(btn)
 
@@ -422,16 +418,12 @@ func _build_ui() -> void:
 	quay_panel.offset_right = 760.0
 	quay_panel.offset_top = -126.0
 	quay_panel.offset_bottom = -16.0
-	_tb.style_parchment_panel(quay_panel, [12, 12, 8, 8])
+	_tb.style_framed_parchment_box(quay_panel, 12, 8)
 	add_child(quay_panel)
-
-	var q_inner := PanelContainer.new()
-	q_inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 6))
-	quay_panel.add_child(q_inner)
 
 	var q_vb := VBoxContainer.new()
 	q_vb.add_theme_constant_override("separation", 4)
-	q_inner.add_child(q_vb)
+	quay_panel.add_child(q_vb)
 
 	var q_hdr := Label.new()
 	q_hdr.text = "⚓ 駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）"

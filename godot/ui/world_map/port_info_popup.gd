@@ -14,6 +14,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const OUTER_BORDER_W: int = 2
 const OUTER_CORNER_R: int = 4
 const OUTER_PAD: int = 4
+const ENTER_BTN_HEIGHT: float = 38.0
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -43,8 +44,8 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 
 func _make_outer_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("ebony_wood")
-	sb.border_color = _assets.color_of("bronze_gold")
+	sb.bg_color = _assets.color_of("ebony_dark")
+	sb.border_color = _assets.color_of("toast_border")
 	sb.border_width_left = OUTER_BORDER_W
 	sb.border_width_top = OUTER_BORDER_W
 	sb.border_width_right = OUTER_BORDER_W
@@ -53,10 +54,31 @@ func _make_outer_style() -> StyleBoxFlat:
 	sb.corner_radius_top_right = OUTER_CORNER_R
 	sb.corner_radius_bottom_left = OUTER_CORNER_R
 	sb.corner_radius_bottom_right = OUTER_CORNER_R
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	sb.shadow_size = 6
 	sb.content_margin_left = float(OUTER_PAD)
 	sb.content_margin_right = float(OUTER_PAD)
 	sb.content_margin_top = float(OUTER_PAD)
 	sb.content_margin_bottom = float(OUTER_PAD)
+	return sb
+
+
+func _make_solid_parchment_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("parchment_card")
+	sb.border_color = _assets.color_of("bronze_dark")
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 2
+	sb.corner_radius_top_right = 2
+	sb.corner_radius_bottom_left = 2
+	sb.corner_radius_bottom_right = 2
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
 	return sb
 
 
@@ -79,15 +101,15 @@ func _build_ui() -> void:
 
 	var inner := PanelContainer.new()
 	inner.name = "PortPopupInnerParchment"
-	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8))
+	inner.add_theme_stylebox_override("panel", _make_solid_parchment_style())
 	add_child(inner)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "PortPopupRootVBox"
-	root_vb.add_theme_constant_override("separation", 6)
+	root_vb.add_theme_constant_override("separation", 7)
 	inner.add_child(root_vb)
 
-	# 1. 標題列（⚓ 港名 ＋ 深淺水 ＋ 🏯 進城 ＋ ✕）
+	# 1. 標題列（⚓ 港名 ＋ 深淺港標籤 ＋ ✕）
 	var hdr := HBoxContainer.new()
 	hdr.name = "HeaderRow"
 	hdr.add_theme_constant_override("separation", 6)
@@ -98,32 +120,24 @@ func _build_ui() -> void:
 	_title_lbl.text = "⚓ 港口"
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 17)
+	_title_lbl.add_theme_font_size_override("font_size", 18)
 	_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	hdr.add_child(_title_lbl)
 
 	_depth_tag_lbl = Label.new()
 	_depth_tag_lbl.name = "DepthTagLabel"
 	_depth_tag_lbl.text = "深水港"
-	_depth_tag_lbl.add_theme_font_size_override("font_size", 12)
+	_depth_tag_lbl.add_theme_font_override("font", _tb.bold_font())
+	_depth_tag_lbl.add_theme_font_size_override("font_size", 13)
 	_depth_tag_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	hdr.add_child(_depth_tag_lbl)
-
-	_btn_enter_city = Button.new()
-	_btn_enter_city.name = "BtnEnterCity"
-	_btn_enter_city.text = "🏯 進城"
-	_btn_enter_city.custom_minimum_size = Vector2(72.0, 28.0)
-	_btn_enter_city.add_theme_font_size_override("font_size", 13)
-	_tb.style_primary_button(_btn_enter_city, [8, 2])
-	_btn_enter_city.pressed.connect(_on_enter_city_pressed)
-	hdr.add_child(_btn_enter_city)
 
 	_btn_close = Button.new()
 	_btn_close.name = "BtnClosePopup"
 	_btn_close.text = "✕"
 	_btn_close.custom_minimum_size = Vector2(28.0, 28.0)
 	_btn_close.add_theme_font_size_override("font_size", 13)
-	_tb.style_secondary_button(_btn_close, [6, 2])
+	_tb.style_compact_secondary_button(_btn_close, [6, 2])
 	_btn_close.pressed.connect(close_popup)
 	hdr.add_child(_btn_close)
 
@@ -131,13 +145,13 @@ func _build_ui() -> void:
 	_gov_lbl = Label.new()
 	_gov_lbl.name = "GovLabel"
 	_gov_lbl.text = "管轄：—"
-	_gov_lbl.add_theme_font_size_override("font_size", 12)
+	_gov_lbl.add_theme_font_size_override("font_size", 13)
 	_gov_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	root_vb.add_child(_gov_lbl)
 
 	var sep := ColorRect.new()
 	sep.custom_minimum_size = Vector2(0.0, 1.0)
-	sep.color = _assets.color_of("bronze_gold")
+	sep.color = _assets.color_of("parchment_divider")
 	root_vb.add_child(sep)
 
 	# 3. 四格摘要卡（深淺／稅率／人口／急單）
@@ -163,7 +177,7 @@ func _build_ui() -> void:
 	var u_hdr := Label.new()
 	u_hdr.text = "當前急單需求"
 	u_hdr.add_theme_font_override("font", _tb.bold_font())
-	u_hdr.add_theme_font_size_override("font_size", 12)
+	u_hdr.add_theme_font_size_override("font_size", 13)
 	u_hdr.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
 	_urgent_section.add_child(u_hdr)
 
@@ -176,7 +190,7 @@ func _build_ui() -> void:
 	var f_hdr := Label.new()
 	f_hdr.text = "駐港船隊"
 	f_hdr.add_theme_font_override("font", _tb.bold_font())
-	f_hdr.add_theme_font_size_override("font_size", 12)
+	f_hdr.add_theme_font_size_override("font_size", 13)
 	f_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	root_vb.add_child(f_hdr)
 
@@ -185,11 +199,28 @@ func _build_ui() -> void:
 	_fleets_box.add_theme_constant_override("separation", 4)
 	root_vb.add_child(_fleets_box)
 
+	# 6. 底部全寬「進入城內」主按鈕
+	var bot_sep := ColorRect.new()
+	bot_sep.custom_minimum_size = Vector2(0.0, 1.0)
+	bot_sep.color = _assets.color_of("parchment_divider")
+	root_vb.add_child(bot_sep)
+
+	_btn_enter_city = Button.new()
+	_btn_enter_city.name = "BtnEnterCity"
+	_btn_enter_city.text = "🏯 進入城內"
+	_btn_enter_city.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_enter_city.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
+	_btn_enter_city.add_theme_font_override("font", _tb.bold_font())
+	_btn_enter_city.add_theme_font_size_override("font_size", 15)
+	_tb.style_primary_button(_btn_enter_city, [12, 4], "regular")
+	_btn_enter_city.pressed.connect(_on_enter_city_pressed)
+	root_vb.add_child(_btn_enter_city)
+
 
 func _make_stat_cell(grid: GridContainer, idx: int, title_txt: String) -> Label:
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cell.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx, false, 6, 4))
+	cell.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(7, 5, false))
 	grid.add_child(cell)
 
 	var vb := VBoxContainer.new()
@@ -198,13 +229,13 @@ func _make_stat_cell(grid: GridContainer, idx: int, title_txt: String) -> Label:
 
 	var kl := Label.new()
 	kl.text = title_txt
-	kl.add_theme_font_size_override("font_size", 11)
+	kl.add_theme_font_size_override("font_size", 13)
 	kl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	vb.add_child(kl)
 
 	var vl := Label.new()
 	vl.text = "-"
-	vl.add_theme_font_size_override("font_size", 13)
+	vl.add_theme_font_size_override("font_size", 15)
 	vl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	_tb.apply_bold_numeric_font(vl)
 	vb.add_child(vl)
@@ -246,7 +277,9 @@ func refresh() -> void:
 	if data.is_empty():
 		return
 
-	_title_lbl.text = "⚓ %s" % String(data.get("name_zh", _port_id))
+	var city_zh: String = String(data.get("name_zh", _port_id))
+	_title_lbl.text = "⚓ %s" % city_zh
+	_btn_enter_city.text = "🏯 進入【%s】城內" % city_zh
 	var d_lbl: String = String(data.get("depth_label", "淺水港"))
 	_depth_tag_lbl.text = d_lbl
 	_gov_lbl.text = "管轄：%s" % String(data.get("gov_name_zh", "自由港"))
@@ -276,14 +309,14 @@ func refresh() -> void:
 
 			var row_lbl := Label.new()
 			row_lbl.text = String(u.get("display_text", ""))
-			row_lbl.add_theme_font_size_override("font_size", 12)
+			row_lbl.add_theme_font_size_override("font_size", 13)
 			row_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			_tb.apply_numeric_font(row_lbl)
 			row_p.add_child(row_lbl)
 		if urgents.size() > show_cnt:
 			var more_lbl := Label.new()
 			more_lbl.text = "… 另有 %d 項急單" % (urgents.size() - show_cnt)
-			more_lbl.add_theme_font_size_override("font_size", 11)
+			more_lbl.add_theme_font_size_override("font_size", 12)
 			more_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 			_urgent_rows_box.add_child(more_lbl)
 
@@ -292,7 +325,7 @@ func refresh() -> void:
 	if p_fleets.is_empty():
 		var none_lbl := Label.new()
 		none_lbl.text = "目前無我方船隊停泊"
-		none_lbl.add_theme_font_size_override("font_size", 12)
+		none_lbl.add_theme_font_size_override("font_size", 13)
 		none_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_fleets_box.add_child(none_lbl)
 	else:
@@ -304,8 +337,8 @@ func refresh() -> void:
 			f_btn.text = "⛵ %s" % String(pf.get("display_name", fid))
 			f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			f_btn.custom_minimum_size = Vector2(0.0, 28.0)
-			f_btn.add_theme_font_size_override("font_size", 12)
-			_tb.style_secondary_button(f_btn, [8, 2])
+			f_btn.add_theme_font_size_override("font_size", 13)
+			_tb.style_compact_secondary_button(f_btn, [8, 2])
 			f_btn.pressed.connect(func() -> void: fleet_selected_requested.emit(fid))
 			_fleets_box.add_child(f_btn)
 
@@ -313,7 +346,7 @@ func refresh() -> void:
 	var m_lbl := Label.new()
 	m_lbl.name = "MerchantFleetSummary"
 	m_lbl.text = "商船隊 ×%d" % m_cnt
-	m_lbl.add_theme_font_size_override("font_size", 12)
+	m_lbl.add_theme_font_size_override("font_size", 13)
 	m_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(m_lbl)
 	_fleets_box.add_child(m_lbl)

@@ -404,9 +404,9 @@ func _draw() -> void:
 		var label_str: String = _session.node_name_zh(nid)
 		var font: Font = _tb.bold_font() if is_port else _tb.body_font()
 		var txt_sz: Vector2 = font.get_string_size(label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
-		var pill_sz := Vector2(txt_sz.x + 16.0, 24.0)
-		var pill_pos := pos + Vector2(-pill_sz.x * 0.5, 40.0)
-		draw_rect(Rect2(pill_pos, pill_sz), Color(paper_c.r, paper_c.g, paper_c.b, 0.94), true)
+		var pill_sz := Vector2(roundf(txt_sz.x + 16.0), 24.0)
+		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), roundf(pos.y + 40.0))
+		draw_rect(Rect2(pill_pos, pill_sz), Color(paper_c.r, paper_c.g, paper_c.b, 0.96), true)
 		draw_rect(Rect2(pill_pos, pill_sz), gold_c if (is_selected or is_hovered) else ink_c, false, 1.5)
 		draw_string(font, pill_pos + Vector2(8.0, 18.0), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, ink_c)
 
@@ -414,29 +414,33 @@ func _draw() -> void:
 			var htags: Dictionary = get_port_hover_tags(nid)
 			var d_txt: String = String(htags.get("depth_text", ""))
 			var t_txt: String = String(htags.get("tax_text", ""))
-			var tag_bg := Color(ebony_c.r, ebony_c.g, ebony_c.b, 0.94)
+			var tag_bg := Color(ebony_c.r, ebony_c.g, ebony_c.b, 0.96)
+			var ivory_c: Color = _assets.color_of("hud_text_ivory")
+			var gold_hi_c: Color = _assets.color_of("hud_silver_gold")
 			var d_sz: Vector2 = _tb.bold_font().get_string_size(d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13)
-			var d_rect := Rect2(Vector2(pill_pos.x - (d_sz.x + 12.0) - 4.0, pill_pos.y + 1.0), Vector2(d_sz.x + 12.0, 22.0))
+			var d_w: float = roundf(d_sz.x + 12.0)
+			var d_rect := Rect2(Vector2(pill_pos.x - d_w - 4.0, pill_pos.y + 1.0), Vector2(d_w, 22.0))
 			draw_rect(d_rect, tag_bg, true)
 			draw_rect(d_rect, gold_c, false, 1.2)
-			draw_string(_tb.bold_font(), d_rect.position + Vector2(6.0, 15.0), d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, paper_c)
+			draw_string(_tb.bold_font(), d_rect.position + Vector2(6.0, 16.0), d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, ivory_c)
 
 			var t_sz: Vector2 = _tb.numeric_font().get_string_size(t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13)
-			var t_rect := Rect2(Vector2(pill_pos.x + pill_sz.x + 4.0, pill_pos.y + 1.0), Vector2(t_sz.x + 12.0, 22.0))
+			var t_w: float = roundf(t_sz.x + 12.0)
+			var t_rect := Rect2(Vector2(pill_pos.x + pill_sz.x + 4.0, pill_pos.y + 1.0), Vector2(t_w, 22.0))
 			draw_rect(t_rect, tag_bg, true)
 			draw_rect(t_rect, gold_c, false, 1.2)
-			draw_string(_tb.numeric_font(), t_rect.position + Vector2(6.0, 15.0), t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, gold_bright_c)
+			draw_string(_tb.numeric_font(), t_rect.position + Vector2(6.0, 16.0), t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, gold_hi_c)
 
 		# (e) 船隊堆疊籌碼 [我方 ×N] / [商 ×N] / [敵 ×N]（真水平 3-Slice）
 		var badges: Array = []
 		if not p_fleets.is_empty():
 			badges.append({"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方 ×%d" % p_fleets.size(), "fg": ink_c})
 		if not m_fleets.is_empty():
-			badges.append({"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商 ×%d" % m_fleets.size(), "fg": paper_c})
+			badges.append({"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商 ×%d" % m_fleets.size(), "fg": _assets.color_of("hud_text_ivory")})
 		if not h_fleets.is_empty():
-			badges.append({"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "敵 ×%d" % h_fleets.size(), "fg": paper_c})
+			badges.append({"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "敵 ×%d" % h_fleets.size(), "fg": _assets.color_of("hud_text_ivory")})
 		if not badges.is_empty():
-			var badge_y: float = pill_pos.y + pill_sz.y + 4.0
+			var badge_y: float = roundf(pill_pos.y + pill_sz.y + 4.0)
 			var total_bw: float = 0.0
 			var b_meta_list: Array = []
 			for b_v in badges:
@@ -450,11 +454,11 @@ func _draw() -> void:
 				var s: float = BADGE_H_PX / float(maxi(1, tex.get_height()))
 				var bt: String = String(bd["text"])
 				var b_tw: float = _tb.numeric_font().get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BADGE_FONT_SIZE).x
-				var bw: float = maxf(60.0, b_tw + (float(ml) + float(mr)) * s + 10.0)
-				b_meta_list.append({"bd": bd, "tex": tex, "ml": ml, "mr": mr, "pad_l": float(ml) * s + 3.0, "bw": bw})
+				var bw: float = roundf(maxf(60.0, b_tw + (float(ml) + float(mr)) * s + 10.0))
+				b_meta_list.append({"bd": bd, "tex": tex, "ml": ml, "mr": mr, "pad_l": roundf(float(ml) * s + 3.0), "bw": bw})
 				total_bw += bw + 4.0
 			total_bw -= 4.0
-			var cur_bx: float = pos.x - total_bw * 0.5
+			var cur_bx: float = roundf(pos.x - total_bw * 0.5)
 			for bm_v in b_meta_list:
 				var bm: Dictionary = bm_v
 				var bd: Dictionary = bm["bd"]

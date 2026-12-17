@@ -107,17 +107,15 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_themes.style_parchment_panel(_frame_panel, [18, 18, 14, 14])
+	_themes.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
 
-	var page_panel := PanelContainer.new()
-	page_panel.add_theme_stylebox_override("panel", _make_parchment_style())
-	_frame_panel.add_child(page_panel)
-
 	var root_vbox := VBoxContainer.new()
+	root_vbox.name = "AccountingRootVBox"
 	root_vbox.add_theme_constant_override("separation", 10)
-	page_panel.add_child(root_vbox)
+	_frame_panel.add_child(root_vbox)
 
 	# 標題列與三大硬紅線對帳狀態徽章
 	var hdr := HBoxContainer.new()
@@ -152,7 +150,7 @@ func _build_ui() -> void:
 	btn_refresh.name = "BtnRefreshModal"
 	btn_refresh.text = "刷新"
 	btn_refresh.custom_minimum_size = Vector2(72, 36)
-	_themes.style_secondary_button(btn_refresh)
+	_themes.style_secondary_button(btn_refresh, [10, 4], "regular")
 	btn_refresh.pressed.connect(refresh)
 	hdr.add_child(btn_refresh)
 
@@ -160,7 +158,7 @@ func _build_ui() -> void:
 	btn_close.name = "BtnCloseModal"
 	btn_close.text = "關閉 (Esc)"
 	btn_close.custom_minimum_size = Vector2(108, 36)
-	_themes.style_secondary_button(btn_close)
+	_themes.style_secondary_button(btn_close, [10, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
 
@@ -228,23 +226,7 @@ func _make_parchment_style() -> StyleBoxFlat:
 
 
 func _make_soft_card_style(highlight: bool = false) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.94, 0.90, 0.83, 1) if highlight else _assets.color_of("good_slot_bg")
-	sb.border_color = _assets.color_of("bronze_gold") if highlight else _assets.color_of("good_slot_border")
-	var bw: int = 2 if highlight else 1
-	sb.border_width_left = bw
-	sb.border_width_top = bw
-	sb.border_width_right = bw
-	sb.border_width_bottom = bw
-	sb.corner_radius_top_left = 3
-	sb.corner_radius_top_right = 3
-	sb.corner_radius_bottom_left = 3
-	sb.corner_radius_bottom_right = 3
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
-	return sb
+	return _themes.make_parchment_inner_style(8, 6, highlight)
 
 
 func _make_row_bg_style(kind: String) -> StyleBoxFlat:
@@ -254,14 +236,17 @@ func _make_row_bg_style(kind: String) -> StyleBoxFlat:
 		sb.border_color = _assets.color_of("bronze_gold")
 		sb.border_width_bottom = 2
 	elif kind == "total":
-		sb.bg_color = _assets.color_of("net_profit_highlight")
+		sb.bg_color = _assets.color_of("parchment_highlight_wash")
 		sb.border_color = _assets.color_of("bronze_gold")
 		sb.border_width_top = 2
 		sb.border_width_bottom = 2
 	elif kind == "alt":
-		sb.bg_color = _assets.color_of("parchment_zebra")
+		sb.bg_color = _assets.color_of("parchment_wash_tint")
 	else:
-		sb.bg_color = _assets.color_of("parchment_card")
+		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		var div_c: Color = _assets.color_of("parchment_divider")
+		sb.border_color = Color(div_c.r, div_c.g, div_c.b, 0.30)
+		sb.border_width_bottom = 1
 	sb.content_margin_left = 6
 	sb.content_margin_right = 6
 	sb.content_margin_top = 5
@@ -270,7 +255,7 @@ func _make_row_bg_style(kind: String) -> StyleBoxFlat:
 
 
 func _style_active_tab(btn: Button) -> void:
-	_themes.style_active_subtab(btn, [14, 6])
+	_themes.style_active_subtab(btn, [14, 6], "regular")
 
 
 func _clear_children(container: Node) -> void:
@@ -574,7 +559,7 @@ func _make_cell(text_val: String, width_px: int, right_align: bool, col_override
 	if col_override is Color:
 		lbl.add_theme_color_override("font_color", col_override as Color)
 	elif is_header:
-		lbl.add_theme_color_override("font_color", Color(0.97, 0.94, 0.86))
+		lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
 	else:
 		lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	return lbl
@@ -648,13 +633,13 @@ func _render_player_page() -> void:
 	var tot_diff_raw: int = int(pl.get("total_vs_owner_diff_raw", 0))
 	var ink: Color = _assets.color_of("charcoal_ink")
 
-	_add_kpi_card("期初本金", "%s 兩" % _session.format_money_raw(open_raw, MONEY_DECIMALS), "初始注資", ink)
-	_add_kpi_card("期末庫銀", "%s 兩" % _session.format_money_raw(end_raw, MONEY_DECIMALS), "較期初 %s" % _session.format_signed_money_raw(end_raw - open_raw, MONEY_DECIMALS), ink)
-	_add_kpi_card("在船＋在倉存貨估值", "%s 兩" % _session.format_money_raw(inv_tot_raw, MONEY_DECIMALS), "船艙 %s / 倉庫 %s" % [_session.format_money_raw(cargo_inv_raw, 0), _session.format_money_raw(wh_inv_raw, 0)], ink)
-	_add_kpi_card("累計資本支出 (CapEx)", "%s 兩" % _session.format_money_raw(capex_raw, MONEY_DECIMALS), "造船／買船／建設", ink)
-	_add_kpi_card("累計營業純利", "%s 兩" % _session.format_signed_money_raw(op_net_raw, MONEY_DECIMALS), "毛利 %s 兩" % _session.format_signed_money_raw(int(owner_b.get("gross_profit_raw", 0)), 0), _profit_color(op_net_raw))
-	_add_kpi_card("業外淨收支", "%s 兩" % _session.format_signed_money_raw(non_op_raw, MONEY_DECIMALS), "退單折損／補貼等", _profit_color(non_op_raw))
-	_add_kpi_card("總資產估值（銀＋貨）", "%s 兩" % _session.format_money_raw(end_raw + inv_tot_raw, MONEY_DECIMALS), "含未稅庫存帳面價值", ink)
+	_add_kpi_card("期初本金", "%s 兩" % _session.format_money_raw(open_raw, 2), "初始注資", ink)
+	_add_kpi_card("期末庫銀", "%s 兩" % _session.format_money_raw(end_raw, 2), "較期初 %s" % _session.format_signed_money_raw(end_raw - open_raw, 2), ink)
+	_add_kpi_card("在船＋在倉存貨估值", "%s 兩" % _session.format_money_raw(inv_tot_raw, 2), "船艙 %s / 倉庫 %s" % [_session.format_money_raw(cargo_inv_raw, 2), _session.format_money_raw(wh_inv_raw, 2)], ink)
+	_add_kpi_card("累計資本支出 (CapEx)", "%s 兩" % _session.format_money_raw(capex_raw, 2), "造船／買船／建設", ink)
+	_add_kpi_card("累計營業純利", "%s 兩" % _session.format_signed_money_raw(op_net_raw, 2), "毛利 %s 兩" % _session.format_signed_money_raw(int(owner_b.get("gross_profit_raw", 0)), 2), _profit_color(op_net_raw))
+	_add_kpi_card("業外淨收支", "%s 兩" % _session.format_signed_money_raw(non_op_raw, 2), "退單折損／補貼等", _profit_color(non_op_raw))
+	_add_kpi_card("總資產估值（銀＋貨）", "%s 兩" % _session.format_money_raw(end_raw + inv_tot_raw, 2), "含未稅庫存帳面價值", ink)
 	_add_kpi_card(
 		"會計現金調節差額",
 		"%s 兩" % _session.format_money_raw(cash_diff_raw, 2),
@@ -668,7 +653,7 @@ func _render_player_page() -> void:
 		_assets.color_of("profit_green") if tot_diff_raw == 0 else _assets.color_of("loss_red")
 	)
 
-	var col_w: Array[int] = [148, 224, 98, 98, 98, 72, 86, 86, 86, 86, 102, 98]
+	var col_w: Array[int] = [146, 320, 94, 94, 94, 68, 80, 80, 80, 80, 102, 94]
 	_add_table_row(_player_rows_box, [
 		_make_cell("核算項目", col_w[0], false, null, true, true),
 		_make_cell("編組／狀態備註", col_w[1], false, null, true, true),
@@ -694,16 +679,16 @@ func _render_player_page() -> void:
 		_add_table_row(_player_rows_box, [
 			_make_cell(String(r.get("label", "")), col_w[0], false),
 			_make_cell(String(r.get("sublabel", "")), col_w[1], false, _assets.color_of("secondary_ink")),
-			_make_cell(_session.format_money_raw(int(b.get("total_revenue_raw", 0)), MONEY_DECIMALS), col_w[2], true),
-			_make_cell(_session.format_money_raw(int(b.get("cogs_raw", 0)), MONEY_DECIMALS), col_w[3], true),
-			_make_cell(_session.format_signed_money_raw(gp, MONEY_DECIMALS), col_w[4], true, _profit_color(gp)),
+			_make_cell(_session.format_money_raw(int(b.get("total_revenue_raw", 0)), 2), col_w[2], true),
+			_make_cell(_session.format_money_raw(int(b.get("cogs_raw", 0)), 2), col_w[3], true),
+			_make_cell(_session.format_signed_money_raw(gp, 2), col_w[4], true, _profit_color(gp)),
 			_make_cell(_session.format_pair_value(b.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), col_w[5], true),
-			_make_cell(_session.format_money_raw(int(b.get("trade_tax_raw", 0)), MONEY_DECIMALS), col_w[6], true),
-			_make_cell(_session.format_money_raw(int(b.get("crew_wages_raw", 0)), MONEY_DECIMALS), col_w[7], true),
-			_make_cell(_session.format_money_raw(int(b.get("ship_repair_raw", 0)), MONEY_DECIMALS), col_w[8], true),
-			_make_cell(_session.format_money_raw(int(b.get("lighterage_fee_raw", 0)), MONEY_DECIMALS), col_w[9], true),
-			_make_cell(_session.format_signed_money_raw(np, MONEY_DECIMALS), col_w[10], true, _profit_color(np), true),
-			_make_cell(_session.format_money_raw(int(b.get("total_capex_raw", 0)), MONEY_DECIMALS), col_w[11], true),
+			_make_cell(_session.format_money_raw(int(b.get("trade_tax_raw", 0)), 2), col_w[6], true),
+			_make_cell(_session.format_money_raw(int(b.get("crew_wages_raw", 0)), 2), col_w[7], true),
+			_make_cell(_session.format_money_raw(int(b.get("ship_repair_raw", 0)), 2), col_w[8], true),
+			_make_cell(_session.format_money_raw(int(b.get("lighterage_fee_raw", 0)), 2), col_w[9], true),
+			_make_cell(_session.format_signed_money_raw(np, 2), col_w[10], true, _profit_color(np), true),
+			_make_cell(_session.format_money_raw(int(b.get("total_capex_raw", 0)), 2), col_w[11], true),
 		], kind_s)
 
 	var tb: Dictionary = pl.get("total_row_bucket", {})
@@ -712,16 +697,16 @@ func _render_player_page() -> void:
 	_add_table_row(_player_rows_box, [
 		_make_cell("本號明細合計", col_w[0], false, null, true),
 		_make_cell("與總帳差額：%s" % _session.format_money_raw(tot_diff_raw, 2), col_w[1], false, _assets.color_of("profit_green") if tot_diff_raw == 0 else _assets.color_of("loss_red"), true),
-		_make_cell(_session.format_money_raw(int(tb.get("total_revenue_raw", 0)), MONEY_DECIMALS), col_w[2], true, null, true),
-		_make_cell(_session.format_money_raw(int(tb.get("cogs_raw", 0)), MONEY_DECIMALS), col_w[3], true, null, true),
-		_make_cell(_session.format_signed_money_raw(t_gp, MONEY_DECIMALS), col_w[4], true, _profit_color(t_gp), true),
+		_make_cell(_session.format_money_raw(int(tb.get("total_revenue_raw", 0)), 2), col_w[2], true, null, true),
+		_make_cell(_session.format_money_raw(int(tb.get("cogs_raw", 0)), 2), col_w[3], true, null, true),
+		_make_cell(_session.format_signed_money_raw(t_gp, 2), col_w[4], true, _profit_color(t_gp), true),
 		_make_cell(_session.format_pair_value(tb.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), col_w[5], true, null, true),
-		_make_cell(_session.format_money_raw(int(tb.get("trade_tax_raw", 0)), MONEY_DECIMALS), col_w[6], true, null, true),
-		_make_cell(_session.format_money_raw(int(tb.get("crew_wages_raw", 0)), MONEY_DECIMALS), col_w[7], true, null, true),
-		_make_cell(_session.format_money_raw(int(tb.get("ship_repair_raw", 0)), MONEY_DECIMALS), col_w[8], true, null, true),
-		_make_cell(_session.format_money_raw(int(tb.get("lighterage_fee_raw", 0)), MONEY_DECIMALS), col_w[9], true, null, true),
-		_make_cell(_session.format_signed_money_raw(t_np, MONEY_DECIMALS), col_w[10], true, _profit_color(t_np), true),
-		_make_cell(_session.format_money_raw(int(tb.get("total_capex_raw", 0)), MONEY_DECIMALS), col_w[11], true, null, true),
+		_make_cell(_session.format_money_raw(int(tb.get("trade_tax_raw", 0)), 2), col_w[6], true, null, true),
+		_make_cell(_session.format_money_raw(int(tb.get("crew_wages_raw", 0)), 2), col_w[7], true, null, true),
+		_make_cell(_session.format_money_raw(int(tb.get("ship_repair_raw", 0)), 2), col_w[8], true, null, true),
+		_make_cell(_session.format_money_raw(int(tb.get("lighterage_fee_raw", 0)), 2), col_w[9], true, null, true),
+		_make_cell(_session.format_signed_money_raw(t_np, 2), col_w[10], true, _profit_color(t_np), true),
+		_make_cell(_session.format_money_raw(int(tb.get("total_capex_raw", 0)), 2), col_w[11], true, null, true),
 	], "total")
 
 	_rendered_counts["player_rows"] = rows.size()
@@ -737,16 +722,16 @@ func _sync_city_sort_buttons() -> void:
 		var pair: Array = pair_v
 		var b: Button = pair[0]
 		if String(pair[1]) == _city_sort_key:
-			_style_active_tab(b)
+			_themes.style_compact_active_subtab(b, [10, 2])
 		else:
-			_themes.style_inactive_subtab(b, [14, 6])
+			_themes.style_compact_inactive_subtab(b, [10, 2])
 
 
 func _render_cities_page() -> void:
 	_sync_city_sort_buttons()
 	_clear_children(_cities_rows_box)
 
-	var col_w: Array[int] = [134, 98, 98, 92, 92, 86, 86, 94, 94, 88, 86, 88, 94, 100, 88, 88, 102]
+	var col_w: Array[int] = [114, 78, 78, 72, 72, 68, 68, 74, 74, 70, 68, 68, 74, 84, 68, 74, 76]
 	_add_table_row(_cities_rows_box, [
 		_make_cell("港口 (Lv/棟數)", col_w[0], false, null, true, true),
 		_make_cell("城主期末現金", col_w[1], true, null, true, true),

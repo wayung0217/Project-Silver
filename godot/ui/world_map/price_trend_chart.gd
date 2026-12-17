@@ -14,7 +14,7 @@ const PAD_RIGHT: float = 12.0
 const PAD_TOP: float = 12.0
 const PAD_BOTTOM: float = 24.0
 const GRID_STEPS: int = 3
-const AXIS_FONT_SIZE: int = 11
+const AXIS_FONT_SIZE: int = 12
 
 var _points: Array = []
 var _money_scale: int = 100
@@ -54,8 +54,8 @@ func _draw() -> void:
 	if _assets == null or _tb == null or size.x < 80.0 or size.y < 60.0:
 		return
 
-	var bg_c: Color = _assets.color_of("parchment_card")
-	var border_c: Color = _assets.color_of("good_slot_border")
+	var bg_c: Color = _assets.color_of("parchment_card_wash")
+	var border_c: Color = _assets.color_of("parchment_divider")
 	var grid_c: Color = _assets.color_of("chart_grid_line")
 	var ink_sub: Color = _assets.color_of("secondary_ink")
 	var mkt_c: Color = _assets.color_of("chart_market_red")

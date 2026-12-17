@@ -27,8 +27,8 @@ const MGMT_SHIPS: int = 1
 const FIN_TOTAL: int = 0
 const FIN_AUTO: int = 1
 
-const SIDEBAR_PAD_H: int = 24
-const SIDEBAR_PAD_V: int = 20
+const SIDEBAR_PAD_H: int = 28
+const SIDEBAR_PAD_V: int = 28
 const SHIP_ICON_SIZE: int = 26
 const GOOD_ICON_SIZE: int = 20
 const HULL_BAR_HEIGHT: float = 5.0
@@ -104,8 +104,9 @@ func _build_ui() -> void:
 	offset_top = top_y
 	offset_bottom = 0.0
 	custom_minimum_size = Vector2(sidebar_w, 0.0)
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(self, [SIDEBAR_PAD_H, SIDEBAR_PAD_H, SIDEBAR_PAD_V, SIDEBAR_PAD_V])
+	_tb.style_parchment_panel(self)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "SidebarRootVBox"
@@ -167,8 +168,8 @@ func _build_list_page(parent: Control) -> void:
 	_btn_filter_all.name = "BtnFilterAll"
 	_btn_filter_all.text = "全部 (0)"
 	_btn_filter_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_all.custom_minimum_size = Vector2(0.0, 30.0)
-	_btn_filter_all.add_theme_font_size_override("font_size", 13)
+	_btn_filter_all.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_all.add_theme_font_size_override("font_size", 12)
 	_btn_filter_all.pressed.connect(func() -> void: set_list_filter(FILTER_ALL))
 	filter_hb.add_child(_btn_filter_all)
 
@@ -176,8 +177,8 @@ func _build_list_page(parent: Control) -> void:
 	_btn_filter_sailing.name = "BtnFilterSailing"
 	_btn_filter_sailing.text = "在航"
 	_btn_filter_sailing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_sailing.custom_minimum_size = Vector2(0.0, 30.0)
-	_btn_filter_sailing.add_theme_font_size_override("font_size", 13)
+	_btn_filter_sailing.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_sailing.add_theme_font_size_override("font_size", 12)
 	_btn_filter_sailing.pressed.connect(func() -> void: set_list_filter(FILTER_SAILING))
 	filter_hb.add_child(_btn_filter_sailing)
 
@@ -185,8 +186,8 @@ func _build_list_page(parent: Control) -> void:
 	_btn_filter_docked.name = "BtnFilterDocked"
 	_btn_filter_docked.text = "停泊"
 	_btn_filter_docked.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_docked.custom_minimum_size = Vector2(0.0, 30.0)
-	_btn_filter_docked.add_theme_font_size_override("font_size", 13)
+	_btn_filter_docked.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_docked.add_theme_font_size_override("font_size", 12)
 	_btn_filter_docked.pressed.connect(func() -> void: set_list_filter(FILTER_DOCKED))
 	filter_hb.add_child(_btn_filter_docked)
 
@@ -241,9 +242,9 @@ func _build_status_page(parent: Control) -> void:
 	_btn_back_to_list = Button.new()
 	_btn_back_to_list.name = "BtnBackToList"
 	_btn_back_to_list.text = "← 列表"
-	_btn_back_to_list.custom_minimum_size = Vector2(68.0, 28.0)
+	_btn_back_to_list.custom_minimum_size = Vector2(64.0, 28.0)
 	_btn_back_to_list.add_theme_font_size_override("font_size", 12)
-	_tb.style_secondary_button(_btn_back_to_list, [8, 2])
+	_tb.style_compact_secondary_button(_btn_back_to_list, [6, 2])
 	_btn_back_to_list.pressed.connect(func() -> void: set_active_tab(TAB_LIST))
 	hdr_top.add_child(_btn_back_to_list)
 
@@ -264,7 +265,7 @@ func _build_status_page(parent: Control) -> void:
 	var sessions_vb := VBoxContainer.new()
 	sessions_vb.name = "SessionsVBox"
 	sessions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sessions_vb.add_theme_constant_override("separation", 10)
+	sessions_vb.add_theme_constant_override("separation", 8)
 	scroll.add_child(sessions_vb)
 
 	_build_session_1_mgmt(sessions_vb)
@@ -273,10 +274,28 @@ func _build_status_page(parent: Control) -> void:
 	_build_session_4_finance(sessions_vb)
 
 
+func _make_session_title_strip(title_txt: String) -> PanelContainer:
+	var strip := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("parchment_wash_tint")
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	strip.add_theme_stylebox_override("panel", sb)
+	var title_lbl := Label.new()
+	title_lbl.text = title_txt
+	title_lbl.add_theme_font_override("font", _tb.bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	strip.add_child(title_lbl)
+	return strip
+
+
 func _make_session_box(parent: Node, title_txt: String) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 8, false))
+	panel.add_theme_stylebox_override("panel", _tb.make_ledger_section_style(2, 6))
 	parent.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -284,12 +303,7 @@ func _make_session_box(parent: Node, title_txt: String) -> VBoxContainer:
 	vb.add_theme_constant_override("separation", 6)
 	panel.add_child(vb)
 
-	var title_lbl := Label.new()
-	title_lbl.text = title_txt
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 14)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	vb.add_child(title_lbl)
+	vb.add_child(_make_session_title_strip(title_txt))
 	return vb
 
 
@@ -332,7 +346,7 @@ func _build_session_1_mgmt(parent: Node) -> void:
 func _build_session_2_auto(parent: Node) -> void:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 8, false))
+	panel.add_theme_stylebox_override("panel", _tb.make_ledger_section_style(2, 6))
 	parent.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -343,20 +357,16 @@ func _build_session_2_auto(parent: Node) -> void:
 	top_hb.add_theme_constant_override("separation", 6)
 	vb.add_child(top_hb)
 
-	var title_lbl := Label.new()
-	title_lbl.text = "② 自動貿易"
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 14)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_hb.add_child(title_lbl)
+	var title_strip: PanelContainer = _make_session_title_strip("② 自動貿易")
+	title_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_hb.add_child(title_strip)
 
 	_btn_config_autoroute = Button.new()
 	_btn_config_autoroute.name = "BtnConfigAutoRoute"
 	_btn_config_autoroute.text = "⚙ 設定路線"
-	_btn_config_autoroute.custom_minimum_size = Vector2(96.0, 28.0)
+	_btn_config_autoroute.custom_minimum_size = Vector2(92.0, 28.0)
 	_btn_config_autoroute.add_theme_font_size_override("font_size", 12)
-	_tb.style_secondary_button(_btn_config_autoroute, [8, 2])
+	_tb.style_compact_secondary_button(_btn_config_autoroute, [6, 2])
 	_btn_config_autoroute.pressed.connect(func() -> void: open_modal_requested.emit("dispatch_autoroute"))
 	top_hb.add_child(_btn_config_autoroute)
 
@@ -574,9 +584,9 @@ func _render_list_page(fleets: Array) -> void:
 		var b: Button = (pair_v as Array)[0]
 		var fk: String = String((pair_v as Array)[1])
 		if _list_filter == fk:
-			_tb.style_active_subtab(b, [6, 2])
+			_tb.style_compact_active_subtab(b, [6, 2])
 		else:
-			_tb.style_inactive_subtab(b, [6, 2])
+			_tb.style_compact_inactive_subtab(b, [6, 2])
 
 	_clear_children(_list_cards_box)
 	for fl_v in fleets:
@@ -617,9 +627,9 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	btn_pick.add_theme_font_override("font", _tb.bold_font())
 	btn_pick.add_theme_font_size_override("font_size", 14)
 	if is_sel:
-		_tb.style_active_subtab(btn_pick, [8, 2])
+		_tb.style_compact_active_subtab(btn_pick, [8, 2])
 	else:
-		_tb.style_secondary_button(btn_pick, [8, 2])
+		_tb.style_compact_secondary_button(btn_pick, [8, 2])
 	btn_pick.pressed.connect(func() -> void: call_deferred("select_fleet", fid, true))
 	row1.add_child(btn_pick)
 
@@ -743,11 +753,11 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	var ships_arr: Array = detail["ship_rows"]
 	_btn_mgmt_ships.text = "艦船 (%d)" % ships_arr.size()
 	if _mgmt_subtab == MGMT_INFO:
-		_tb.style_active_subtab(_btn_mgmt_info, [6, 2])
-		_tb.style_inactive_subtab(_btn_mgmt_ships, [6, 2])
+		_tb.style_compact_active_subtab(_btn_mgmt_info, [6, 2])
+		_tb.style_compact_inactive_subtab(_btn_mgmt_ships, [6, 2])
 	else:
-		_tb.style_inactive_subtab(_btn_mgmt_info, [6, 2])
-		_tb.style_active_subtab(_btn_mgmt_ships, [6, 2])
+		_tb.style_compact_inactive_subtab(_btn_mgmt_info, [6, 2])
+		_tb.style_compact_active_subtab(_btn_mgmt_ships, [6, 2])
 	_mgmt_info_box.visible = (_mgmt_subtab == MGMT_INFO)
 	_mgmt_ships_box.visible = (_mgmt_subtab == MGMT_SHIPS)
 
@@ -789,15 +799,15 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 		_btn_repair_inline.name = "BtnInlineRepair"
 		_btn_repair_inline.text = String(r_spec.get("label", "🔧 修船"))
 		_btn_repair_inline.disabled = not bool(r_spec.get("enabled", false))
-		_btn_repair_inline.custom_minimum_size = Vector2(96.0, 26.0)
+		_btn_repair_inline.custom_minimum_size = Vector2(92.0, 26.0)
 		_btn_repair_inline.add_theme_font_size_override("font_size", 11)
 		_tb.apply_numeric_font(_btn_repair_inline)
 		if bool(r_spec.get("is_danger", false)):
-			_tb.style_danger_button(_btn_repair_inline, [6, 2])
+			_tb.style_compact_danger_button(_btn_repair_inline, [6, 2])
 		elif _btn_repair_inline.disabled:
-			_tb.style_secondary_button(_btn_repair_inline, [6, 2])
+			_tb.style_compact_secondary_button(_btn_repair_inline, [6, 2])
 		else:
-			_tb.style_primary_button(_btn_repair_inline, [6, 2])
+			_tb.style_compact_primary_button(_btn_repair_inline, [6, 2])
 		_btn_repair_inline.pressed.connect(func() -> void: call_deferred("execute_repair_action"))
 		hull_hb.add_child(_btn_repair_inline)
 
@@ -934,11 +944,11 @@ func _render_session_3_cargo(detail: Dictionary, card_d: Dictionary) -> void:
 
 func _render_session_4_finance(detail: Dictionary) -> void:
 	if _fin_subtab == FIN_TOTAL:
-		_tb.style_active_subtab(_btn_fin_total, [6, 2])
-		_tb.style_inactive_subtab(_btn_fin_auto, [6, 2])
+		_tb.style_compact_active_subtab(_btn_fin_total, [6, 2])
+		_tb.style_compact_inactive_subtab(_btn_fin_auto, [6, 2])
 	else:
-		_tb.style_inactive_subtab(_btn_fin_total, [6, 2])
-		_tb.style_active_subtab(_btn_fin_auto, [6, 2])
+		_tb.style_compact_inactive_subtab(_btn_fin_total, [6, 2])
+		_tb.style_compact_active_subtab(_btn_fin_auto, [6, 2])
 	_fin_rows_box.visible = (_fin_subtab == FIN_TOTAL)
 	_fin_auto_box.visible = (_fin_subtab == FIN_AUTO)
 

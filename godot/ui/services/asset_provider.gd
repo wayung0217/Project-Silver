@@ -22,6 +22,7 @@ var _key_by_port_tier: Dictionary = {}
 var _ordered_keys: PackedStringArray = PackedStringArray()
 
 var _textures: Dictionary = {}
+var _scaled_ui_textures: Dictionary = {}
 var _sources: Dictionary = {}
 
 
@@ -71,7 +72,7 @@ func color_of(name: String, fallback: Color = Color(0.17, 0.15, 0.14)) -> Color:
 
 
 func hud_topbar_height() -> int:
-	return int(_config.get("hud_topbar_height", 56))
+	return int(_config.get("hud_topbar_height", 64))
 
 
 func fleet_sidebar_width() -> int:
@@ -87,7 +88,7 @@ func port_popup_x() -> int:
 
 
 func port_popup_y() -> int:
-	return int(_config.get("port_popup_y", 76))
+	return int(_config.get("port_popup_y", 80))
 
 
 func port_popup_width() -> int:
@@ -243,10 +244,21 @@ func get_port_texture(tier: int) -> Texture2D:
 func build_configured_stylebox(
 		key: String,
 		custom_content: Variant = null,
-		modulate_tint: Color = Color(1, 1, 1, 1)) -> StyleBoxTexture:
-	var tex: Texture2D = get_texture(key)
+		modulate_tint: Color = Color(1, 1, 1, 1),
+		variant: String = "") -> StyleBoxTexture:
 	var entry: Dictionary = asset_entry(key)
-	var sm_v: Variant = entry.get("slice_margins", null)
+	var cfg_src: Dictionary = entry
+	var tex: Texture2D = null
+	var variants_dict: Variant = entry.get("variants", null)
+	if not variant.is_empty() and variants_dict is Dictionary and (variants_dict as Dictionary).has(variant):
+		cfg_src = (variants_dict as Dictionary)[variant] as Dictionary
+		tex = get_prescaled_ui_texture(key, int(cfg_src.get("w", entry.get("width", 128))), int(cfg_src.get("h", entry.get("height", 64))))
+	elif entry.has("prescale_width") and entry.has("prescale_height"):
+		tex = get_prescaled_ui_texture(key, int(entry["prescale_width"]), int(entry["prescale_height"]))
+	else:
+		tex = get_texture(key)
+
+	var sm_v: Variant = cfg_src.get("slice_margins", entry.get("slice_margins", null))
 	var ml: int = DEFAULT_SLICE_MARGIN
 	var mr: int = DEFAULT_SLICE_MARGIN
 	var mt: int = DEFAULT_SLICE_MARGIN
@@ -268,6 +280,13 @@ func build_configured_stylebox(
 	var cr: int = 12
 	var ct: int = 6
 	var cb: int = 6
+	var cm_v: Variant = cfg_src.get("content_margins", entry.get("content_margins", null))
+	if cm_v is Array and (cm_v as Array).size() >= 4:
+		var cm: Array = cm_v
+		cl = int(cm[0])
+		cr = int(cm[1])
+		ct = int(cm[2])
+		cb = int(cm[3])
 	if custom_content is Array:
 		var cc: Array = custom_content
 		if cc.size() == 2:
@@ -280,14 +299,12 @@ func build_configured_stylebox(
 			cr = int(cc[1])
 			ct = int(cc[2])
 			cb = int(cc[3])
-	else:
-		var cm_v: Variant = entry.get("content_margins", null)
-		if cm_v is Array and (cm_v as Array).size() >= 4:
-			var cm: Array = cm_v
-			cl = int(cm[0])
-			cr = int(cm[1])
-			ct = int(cm[2])
-			cb = int(cm[3])
+
+	if key == "UI_Panel_Drawer_Main":
+		cl = maxi(cl, 26)
+		cr = maxi(cr, 26)
+		ct = maxi(ct, 26)
+		cb = maxi(cb, 26)
 
 	var sb := StyleBoxTexture.new()
 	sb.texture = tex
@@ -366,6 +383,8 @@ func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Te
 	if raw_img == null or raw_img.is_empty():
 		return src_tex
 	var img: Image = raw_img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
 	var bg := Color(hex_s)
@@ -383,6 +402,55 @@ func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Te
 				)
 				img.set_pixel(x, y, blended)
 	return ImageTexture.create_from_image(img)
+
+
+func _finalize_loaded_texture(src_tex: Texture2D, entry: Dictionary) -> Texture2D:
+	var tex: Texture2D = _apply_opaque_interior_backing(src_tex, entry)
+	var key: String = String(entry.get("key", ""))
+	var cat: String = String(entry.get("category", ""))
+	var wants_mipmap: bool = (key == "Sea_Map_EastAsia_Base" or key == "Icon_HUD_Currency_Silver" or cat in ["ship", "port", "waypoint", "good"])
+	if not wants_mipmap:
+		return tex
+	var raw_img: Image = tex.get_image()
+	if raw_img == null or raw_img.is_empty():
+		return tex
+	var img: Image = raw_img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Texture2D:
+	var w: int = maxi(1, target_w)
+	var h: int = maxi(1, target_h)
+	var cache_key: String = "%s_%dx%d" % [key, w, h]
+	if _scaled_ui_textures.has(cache_key):
+		return _scaled_ui_textures[cache_key] as Texture2D
+	var base_tex: Texture2D = get_texture(key)
+	if base_tex == null:
+		return null
+	if base_tex.get_width() == w and base_tex.get_height() == h:
+		_scaled_ui_textures[cache_key] = base_tex
+		return base_tex
+	var raw_img: Image = base_tex.get_image()
+	if raw_img == null or raw_img.is_empty():
+		return base_tex
+	var img: Image = raw_img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	img.resize(w, h, Image.INTERPOLATE_LANCZOS)
+	var scaled_tex: Texture2D = ImageTexture.create_from_image(img)
+	_scaled_ui_textures[cache_key] = scaled_tex
+	return scaled_tex
+
+
+func get_scaled_icon_texture(key: String, target_px: int) -> Texture2D:
+	return get_prescaled_ui_texture(key, target_px, target_px)
 
 
 func _try_load_real_png(entry: Dictionary) -> Array:
@@ -415,14 +483,14 @@ func _try_load_real_png(entry: Dictionary) -> Array:
 		if ResourceLoader.exists(res_path):
 			var loaded_res: Resource = ResourceLoader.load(res_path)
 			if loaded_res is Texture2D:
-				return [_apply_opaque_interior_backing(loaded_res as Texture2D, entry), res_path]
+				return [_finalize_loaded_texture(loaded_res as Texture2D, entry), res_path]
 		var abs_path: String = ProjectSettings.globalize_path(res_path)
 		if FileAccess.file_exists(abs_path):
 			var img := Image.new()
 			var err: int = img.load(abs_path)
 			if err == OK and not img.is_empty():
 				var tex: Texture2D = ImageTexture.create_from_image(img)
-				return [_apply_opaque_interior_backing(tex, entry), res_path]
+				return [_finalize_loaded_texture(tex, entry), res_path]
 	return [null, ""]
 
 

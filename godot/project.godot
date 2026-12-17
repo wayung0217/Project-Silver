@@ -14,5 +14,19 @@ config/features=PackedStringArray("4.8")
 
 window/size/viewport_width=1920
 window/size/viewport_height=1080
+window/size/mode=2
+window/dpi/allow_hidpi=true
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[gui]
+
+common/snap_controls_to_pixels=true
+theme/default_font_antialiasing=1
+theme/default_font_hinting=1
+theme/default_font_subpixel_positioning=1
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=2
+2d/snap/snap_2d_transforms_to_pixel=true

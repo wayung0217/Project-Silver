@@ -719,3 +719,22 @@
   - 靜態與邊界稽核全通過：`git diff 7bec148` 對凍結區與 `godot/core/` 差異 `0` 行、舊抽屜引用 `0` 筆、`4` 份 UI 設定 JSON 零浮點、`22` 支 UI／M6 測試腳本符合 GDScript `4.8` 語法規範。
 - **未完成／待驗證**：尚未打 `g6-accepted` 標籤；本次推送後之雲端 GitHub Actions CI 與製作人於 Windows 本機開視窗實機試玩驗收尚待完成。
 - **下一步**：確認雲端 CI 綠燈並經製作人 Windows 實機試玩驗收後，再決定是否建立與推送 `g6-accepted` 標籤。
+
+
+
+## 2026-12-17｜M6 實機視覺缺陷整修與 Gate 1／Gate 2（Xvfb 真渲染截圖）驗收閘門
+
+- **發現緣由與踩坑紀實**：雲端 CI（`7bec148`）雖已全綠燈，但因先前僅執行 `--headless` 測試、從未實際啟動圖形管線檢查像素結果，經**製作人於 Windows 本機 `2560×1440`（100% 縮放）開視窗實機驗收**，立即揪出 5 項嚴重視覺缺陷：① 非整數倍率縮放模糊與頂欄庫銀數字陰影重影；② HUD-1 頂欄（`56 px`）與按鈕上下撞破銅線框；③ 左上角「港口資訊浮窗」淡灰字低對比且「進城」鈕擠在標題列不明顯；④ 中間 Toast 誤套大彈窗 9-Slice（邊距 `121 px`）導致框體斷裂；⑤ 九宮格底板實色錯對（錯配 `#F7F2E7` 而非原圖 `#FCF6E2`）且內部卡片產生白貼紙色差、銅角在未預縮時偶見壓線與 `CityInteriorView` 等角按鈕未搭 `64 px` 全高母圖。
+- **系統性修復內容（嚴守零修改凍結區與 `godot/core/**` 37 支核心腳本）**：
+  1. **清晰度與零重影**：`project.godot` 啟用 `mode=2` 最大化、`allow_hidpi=true`、次像素對齊／輕微字型微調與 Mipmap 紋理濾波；`theme_builder.gd` 全面歸零 `Label` 模糊陰影；`asset_provider.gd` 為海圖／船隻／港口／貨品紋理啟用 Mipmaps，並以 Lanczos 將 `UI_Panel_Drawer_Main.png` 預縮至 `150×148`（`22 px` 銅角切片＋實心 `#FCF6E2`＋統一 `>= 28 px` 內距）。
+  2. **HUD-1／浮窗／Toast 與全彈窗統一規範**：`ui_theme_palette.json` 與 `top_hud_bar.gd` 調整頂欄至原圖 1:1 `64 px`、按鈕緊縮 `<= 30 px` 懸浮於中段烏木槽內；`port_info_popup.gd`（`y=80`）全面改用濃炭墨 `#231D19`／胡桃褐 `#4A3B2F`／深朱紅 `#9E2A22`，並將全寬 `38 px` 青銅金「`🏯 進入【港名】城內`」移至底部；`ToastBanner` 與 `F12` 橫幅改採烏木金邊扁平木牌 `style_ebony_plaque_banner`（危船木牌與城內標題／停泊區亦對齊 `#FCF6E2` / 木牌）；`FleetSidebar` 與 6 大彈窗拆除冗餘內層 `PanelContainer` 改為半透明帳簿襯底與細分線。
+  3. **Gate 2 真畫面（Xvfb OpenGL3）逐張讀圖抓出的額外缺陷修正**：
+     - 實拍 `03_market_trade_modal.png` 與 `04_accounting_modal.png` 揭露跨狀態切換或側欄修船觸發之 `ToastBanner` 會覆蓋大彈窗上框與標題，遂於 `open_exclusive_modal()` 主動清除舊 Toast，且在 `market_trade`／`accounting` 開啟時將即時 Toast 改停泊於頂欄中段空白烏木槽（`x=790..1230, y=14..48`），避開左側聲望標籤與右側按鈕、實測零重疊；
+     - `04_accounting_modal.png` 與 `04b_accounting_cities.png` 實拍揭露「編組／狀態備註」欄寬不足截斷「`福船...（停泊 香港）`」（`224 -> 320 px`）、KPI 總卡小數點與頂欄不齊（統一 `2` 位小數）及十六港 17 欄超寬出現水平捲軸（微調 `col_w` 後 17 欄全數同屏展開）；
+     - 順手加寬市場 `× 關閉 (Esc)` 按鈕（`110 -> 128 px`）、城內 `78 px` 立牌套用 `full` 按鈕變體，並將 `m6_ui_smoke_runner.gd` T3 瓷器工坊測試耗料由佔位 `"clay"` 改為真實配方物資 `tools`＋`timber`。
+- **已執行並通過的驗證**：
+  - **雙重視覺 QA 閘門**：
+    - **Gate 1（程式化幾何回歸）**：更新 `m6_batch1_smoke.gd`（`64 px`）、`m6_batch2_seamap_smoke.gd`（`y=80`）與 `m6_ui_smoke_runner.gd`（分幀實測 `Label` 零陰影、海圖／城內雙模式頂欄按鈕 `y∈[10,54]` 且 `h<=30`、`PortInfoPopup` 底部進城長鈕、`ToastBanner` 木牌高度 `>=44`、右欄雙頁及 6 大 9-Slice 彈窗四邊安全距 `>=24 px`），全部無頭測試 exit `0`、日誌零錯誤／零洩漏。
+    - **Gate 2（Xvfb OpenGL3 真實渲染截圖）**：於 `/tmp/m6_visual_qa/`（未入庫）實拍 `2560×1440`（海圖總覽＋市場）與 `1920×1080`（主選單、海圖＋浮窗＋Toast、艦隊列表＋危船紅線、市場＋TopBar Toast、帳房本號與十六港、城內潔淨景與 `⑩/⑧/⑨/②` 全部彈窗共 13 張），以讀圖工具逐張目視覆核全數清晰無壓線、無重影、無底端裁切。
+  - **全回歸與靜態稽核**：`m6_ui_smoke_runner.gd`、`m6_batch1_smoke.gd`、`m6_batch2_seamap_smoke.gd`、`m6_batch3_market_smoke.gd` 皆通過；`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份）與 `golden_runner.gd` 全 `378,201` 項檢查 0 誤差通過；`git diff 7bec148` 對凍結區、`godot/core/**` 與 CI 工作流差異 `0` 行，`4` 份 UI JSON 零浮點，`22` 支 UI／測試腳本符合 GDScript `4.8` 規範，工作區零殘留截圖或暫存檔。
+- **未完成／待驗證**：尚未建立或推送 `g6-accepted` 標籤；仍待本次推送之雲端 CI 結果確認，以及製作人於 Windows `2560×1440` 實機開視窗最終試玩拍板。

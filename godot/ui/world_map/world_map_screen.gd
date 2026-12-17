@@ -299,8 +299,19 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	frame.add_theme_stylebox_override("panel", plaque_sb)
 	center.add_child(frame)
 
+	var inner_sb := StyleBoxFlat.new()
+	inner_sb.bg_color = _assets.color_of("parchment_card")
+	inner_sb.corner_radius_top_left = 2
+	inner_sb.corner_radius_top_right = 2
+	inner_sb.corner_radius_bottom_left = 2
+	inner_sb.corner_radius_bottom_right = 2
+	inner_sb.content_margin_left = 20.0
+	inner_sb.content_margin_right = 20.0
+	inner_sb.content_margin_top = 16.0
+	inner_sb.content_margin_bottom = 16.0
+
 	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(20, 16))
+	inner.add_theme_stylebox_override("panel", inner_sb)
 	frame.add_child(inner)
 
 	var vb := VBoxContainer.new()
@@ -314,7 +325,7 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	var seal_panel := PanelContainer.new()
 	var seal_sb := StyleBoxFlat.new()
 	seal_sb.bg_color = _assets.color_of("vermilion_red")
-	seal_sb.border_color = Color("D4B06A")
+	seal_sb.border_color = _assets.color_of("toast_border")
 	seal_sb.border_width_left = 1
 	seal_sb.border_width_top = 1
 	seal_sb.border_width_right = 1
@@ -330,7 +341,7 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	seal_lbl.text = "【危船禁航】"
 	seal_lbl.add_theme_font_override("font", _tb.bold_font())
 	seal_lbl.add_theme_font_size_override("font_size", 14)
-	seal_lbl.add_theme_color_override("font_color", _assets.color_of("parchment_card"))
+	seal_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
 	seal_panel.add_child(seal_lbl)
 
 	var title_lbl := Label.new()
@@ -344,8 +355,8 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseDangerPlaque"
 	btn_x.text = "✕"
-	btn_x.custom_minimum_size = Vector2(34.0, 30.0)
-	_tb.style_secondary_button(btn_x)
+	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
+	_tb.style_compact_secondary_button(btn_x, [6, 2])
 	btn_x.pressed.connect(close_active_modal)
 	hdr.add_child(btn_x)
 
@@ -369,7 +380,7 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	btn_ack.text = "知悉"
 	btn_ack.custom_minimum_size = Vector2(140.0, 38.0)
 	btn_ack.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_tb.style_primary_button(btn_ack)
+	_tb.style_primary_button(btn_ack, [14, 4], "regular")
 	btn_ack.pressed.connect(close_active_modal)
 	vb.add_child(btn_ack)
 
@@ -384,42 +395,49 @@ func _build_calibration_bar(hud_root: Control, top_h: float, sb_w: float) -> voi
 	_cal_bar.anchor_top = 0.0
 	_cal_bar.anchor_bottom = 0.0
 	_cal_bar.offset_left = 12.0
-	_cal_bar.offset_right = -sb_w
-	_cal_bar.offset_top = top_h + 4.0
-	_cal_bar.offset_bottom = top_h + 56.0
+	_cal_bar.offset_right = -sb_w - 12.0
+	_cal_bar.offset_top = top_h + 6.0
+	_cal_bar.offset_bottom = top_h + 52.0
 	_cal_bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(_cal_bar)
+	_tb.style_ebony_plaque_banner(_cal_bar, 16, 8)
 	hud_root.add_child(_cal_bar)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
+	hb.add_theme_constant_override("separation", 10)
 	_cal_bar.add_child(hb)
 
 	var info := Label.new()
 	info.text = "【F12 海圖座標校準】左鍵拖曳任一港口或航點對位（即時重繪航道）："
-	info.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+	info.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
 	info.add_theme_font_override("font", _tb.bold_font())
+	info.add_theme_font_size_override("font_size", 14)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(info)
 
 	var btn_save := Button.new()
 	btn_save.name = "BtnSaveLayout"
 	btn_save.text = "儲存座標至 JSON"
-	_tb.style_primary_button(btn_save)
+	btn_save.custom_minimum_size = Vector2(0.0, 28.0)
+	btn_save.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_primary_button(btn_save, [10, 2])
 	btn_save.pressed.connect(_on_save_calibration_pressed)
 	hb.add_child(btn_save)
 
 	var btn_reset := Button.new()
 	btn_reset.name = "BtnResetLayout"
 	btn_reset.text = "重置預設"
-	_tb.style_secondary_button(btn_reset)
+	btn_reset.custom_minimum_size = Vector2(0.0, 28.0)
+	btn_reset.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(btn_reset, [10, 2])
 	btn_reset.pressed.connect(_on_reset_calibration_pressed)
 	hb.add_child(btn_reset)
 
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseCal"
 	btn_close.text = "結束校準 (F12)"
-	_tb.style_secondary_button(btn_close)
+	btn_close.custom_minimum_size = Vector2(0.0, 28.0)
+	btn_close.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(btn_close, [10, 2])
 	btn_close.pressed.connect(toggle_calibration_mode)
 	hb.add_child(btn_close)
 
@@ -432,27 +450,85 @@ func _build_toast_banner(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_toast_panel.anchor_right = 0.5
 	_toast_panel.anchor_top = 0.0
 	_toast_panel.anchor_bottom = 0.0
-	_toast_panel.offset_left = -260.0 - sb_w * 0.5
-	_toast_panel.offset_right = 260.0 - sb_w * 0.5
+	_toast_panel.offset_left = -280.0 - sb_w * 0.5
+	_toast_panel.offset_right = 280.0 - sb_w * 0.5
 	_toast_panel.offset_top = top_h + 14.0
-	_toast_panel.offset_bottom = top_h + 62.0
+	_toast_panel.offset_bottom = top_h + 14.0
+	_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tb.style_parchment_panel(_toast_panel)
+	_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
 	hud_root.add_child(_toast_panel)
 
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 10)
+	_toast_panel.add_child(hb)
+
+	var seal := PanelContainer.new()
+	var seal_sb := StyleBoxFlat.new()
+	seal_sb.bg_color = _assets.color_of("vermilion_red")
+	seal_sb.border_color = _assets.color_of("toast_border")
+	seal_sb.border_width_left = 1
+	seal_sb.border_width_top = 1
+	seal_sb.border_width_right = 1
+	seal_sb.border_width_bottom = 1
+	seal_sb.corner_radius_top_left = 2
+	seal_sb.corner_radius_top_right = 2
+	seal_sb.corner_radius_bottom_left = 2
+	seal_sb.corner_radius_bottom_right = 2
+	seal_sb.content_margin_left = 7.0
+	seal_sb.content_margin_right = 7.0
+	seal_sb.content_margin_top = 2.0
+	seal_sb.content_margin_bottom = 2.0
+	seal.add_theme_stylebox_override("panel", seal_sb)
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(seal)
+
+	var seal_lbl := Label.new()
+	seal_lbl.text = "【提示】"
+	seal_lbl.add_theme_font_override("font", _tb.bold_font())
+	seal_lbl.add_theme_font_size_override("font_size", 12)
+	seal_lbl.add_theme_color_override("font_color", _assets.color_of("toast_text"))
+	seal.add_child(seal_lbl)
+
 	_toast_lbl = Label.new()
+	_toast_lbl.name = "ToastLabel"
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_toast_lbl.add_theme_font_override("font", _tb.bold_font())
-	_toast_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
-	_toast_panel.add_child(_toast_lbl)
+	_toast_lbl.add_theme_font_size_override("font_size", 15)
+	_toast_lbl.add_theme_color_override("font_color", _assets.color_of("toast_text"))
+	hb.add_child(_toast_lbl)
+
+
+func _hide_toast() -> void:
+	_toast_timer = 0.0
+	if _toast_panel != null:
+		_toast_panel.visible = false
 
 
 func show_toast(msg: String) -> void:
 	_last_toast_message = msg
 	if _toast_lbl == null or _toast_panel == null:
 		return
+	var top_h: float = float(_assets.hud_topbar_height())
+	var sb_w: float = float(_assets.fleet_sidebar_width())
+	var tall_modal: bool = (_active_modal_id == MODAL_MARKET_TRADE or _active_modal_id == MODAL_ACCOUNTING)
+	if tall_modal:
+		_tb.style_ebony_plaque_banner(_toast_panel, 16, 4)
+		_toast_panel.offset_left = -170.0
+		_toast_panel.offset_right = 270.0
+		_toast_panel.offset_top = 14.0
+		_toast_panel.offset_bottom = 48.0
+		_toast_panel.custom_minimum_size = Vector2(320.0, 32.0)
+	else:
+		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
+		_toast_panel.offset_left = -280.0 - sb_w * 0.5
+		_toast_panel.offset_right = 280.0 - sb_w * 0.5
+		_toast_panel.offset_top = top_h + 14.0
+		_toast_panel.offset_bottom = top_h + 14.0
+		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
 	_toast_lbl.text = msg
 	_toast_panel.visible = true
 	_toast_timer = TOAST_DURATION_SEC
@@ -846,6 +922,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		close_active_modal()
 		return
 	close_active_modal()
+	_hide_toast()
 	if modal_id == MODAL_ACCOUNTING:
 		if _accounting_modal == null:
 			return
@@ -1225,6 +1302,10 @@ func get_player_housing_modal() -> PlayerHousingModal:
 
 func get_player_workshop_modal() -> PlayerWorkshopModal:
 	return _player_workshop_modal
+
+
+func get_toast_panel() -> PanelContainer:
+	return _toast_panel
 
 
 func is_calibration_bar_visible() -> bool:

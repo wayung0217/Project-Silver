@@ -109,17 +109,15 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(_frame_panel, [18, 18, 14, 14])
+	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
 
-	var page := PanelContainer.new()
-	page.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(16, 12))
-	_frame_panel.add_child(page)
-
 	var root_vb := VBoxContainer.new()
+	root_vb.name = "PlayerWorkshopRootVBox"
 	root_vb.add_theme_constant_override("separation", 10)
-	page.add_child(root_vb)
+	_frame_panel.add_child(root_vb)
 
 	# 頂部橫匾
 	var hdr := HBoxContainer.new()

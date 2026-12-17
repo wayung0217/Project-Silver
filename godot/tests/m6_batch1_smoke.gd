@@ -170,7 +170,7 @@ func _node_tree_contains_text(node: Node, needle: String) -> bool:
 func _test_assets_44_and_theme() -> void:
 	var ap: AssetProvider = UiRegistry.get_assets()
 	_assert_eq_int(ap.asset_count(), 44, "標準資產表應正好為 44 項")
-	_assert_eq_int(ap.hud_topbar_height(), 56, "HUD-1 頂欄高度設定應為 56")
+	_assert_eq_int(ap.hud_topbar_height(), 64, "HUD-1 頂欄高度設定應為 64")
 	_assert_eq_int(ap.fleet_sidebar_width(), 360, "HUD-2 右側船隊專欄寬度設定應為 360")
 	_assert_eq_int(ap.safe_right_edge_x(), 1560, "右側安全線設定應為 1560")
 	_assert_eq_str(ap.default_reputation_label(), "頗具名望 (Lv.3)", "預設聲望文案應符合規格")
@@ -259,7 +259,7 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	_assert_true(session.node_pixel_pos("wp_malacca_java").distance_to(Vector2(892.0, 1878.0)) < 0.5, "麻六甲航點座標應為 (892, 1878)")
 
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
-	_assert_true(absf(top_bar.offset_bottom - 56.0) < 0.5, "HUD-1 頂欄高度應為 56 px")
+	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true("50,000.00" in (ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
 	_assert_true("頗具名望 (Lv.3)" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示聲望預留文字")
 	_assert_true("嘉靖元年" in (ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
@@ -282,7 +282,7 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	# HUD-2 右側常駐船隊專欄檢查
 	_assert_true(sidebar != null, "應掛載 HUD-2 FleetSidebar")
 	_assert_true(absf(sidebar.offset_left - (-360.0)) < 0.5, "HUD-2 offset_left 應為 -360.0")
-	_assert_true(absf(sidebar.offset_top - 56.0) < 0.5, "HUD-2 offset_top 應為 56.0")
+	_assert_true(absf(sidebar.offset_top - 64.0) < 0.5, "HUD-2 offset_top 應為 64.0")
 	_assert_eq_int(int(sidebar.call("active_tab")), FleetSidebar.TAB_LIST, "預設應開啟船隊列表分頁")
 	var sb_ctrls: Dictionary = sidebar.call("get_controls")
 	var list_cards_box: Control = sb_ctrls["list_cards_box"] as Control
@@ -313,7 +313,7 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	_assert_true(modal_stage != null, "應掛載 LeftCenterModalStage")
 	if modal_stage != null:
 		_assert_true(absf(modal_stage.offset_right - (-360.0)) < 0.5, "LeftCenterModalStage 不得越過 x=1560 安全線")
-		_assert_true(absf(modal_stage.offset_top - 56.0) < 0.5, "LeftCenterModalStage 應自 y=56 開始")
+		_assert_true(absf(modal_stage.offset_top - 64.0) < 0.5, "LeftCenterModalStage 應自 y=64 開始")
 	map_screen.call("open_exclusive_modal", "accounting")
 	_assert_true(acct_modal.visible and not ph_modal.visible, "開啟帳房時預留彈窗應關閉")
 	map_screen.call("open_exclusive_modal", "dispatch_autoroute")

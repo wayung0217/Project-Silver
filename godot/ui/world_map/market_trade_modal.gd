@@ -22,7 +22,7 @@ const FILTER_URGENT: String = "urgent"
 const FILTER_STOCKED: String = "stocked"
 
 const BATCH_OPTIONS: Array = [1, 10, 50, 100, 0]
-const ACTION_BTN_HEIGHT: float = 39.0
+const ACTION_BTN_HEIGHT: float = 40.0
 const GOOD_ICON_SIZE: int = 34
 const INTEL_ICON_SIZE: int = 40
 const LAMP_COUNT: int = 4
@@ -121,18 +121,15 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = ly
 	_frame_panel.offset_right = lx + lw
 	_frame_panel.offset_bottom = ly + lh
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(_frame_panel, [18, 18, 14, 14])
+	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
 
-	var page := PanelContainer.new()
-	page.name = "MarketInnerParchment"
-	page.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(14, 10))
-	_frame_panel.add_child(page)
-
 	var root_vb := VBoxContainer.new()
+	root_vb.name = "MarketRootVBox"
 	root_vb.add_theme_constant_override("separation", 8)
-	page.add_child(root_vb)
+	_frame_panel.add_child(root_vb)
 
 	# 標題列
 	var hdr := HBoxContainer.new()
@@ -163,8 +160,8 @@ func _build_ui() -> void:
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseMarketModal"
 	btn_close.text = "✕ 關閉 (Esc)"
-	btn_close.custom_minimum_size = Vector2(110.0, 34.0)
-	_tb.style_secondary_button(btn_close)
+	btn_close.custom_minimum_size = Vector2(128.0, 34.0)
+	_tb.style_secondary_button(btn_close, [10, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
 
@@ -590,6 +587,10 @@ func _make_dual_action_btn(node_name: String) -> Button:
 	var vb := VBoxContainer.new()
 	vb.name = "DualBox"
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vb.offset_left = 4.0
+	vb.offset_right = -4.0
+	vb.offset_top = 3.0
+	vb.offset_bottom = -3.0
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_theme_constant_override("separation", 0)
@@ -601,7 +602,7 @@ func _make_dual_action_btn(node_name: String) -> Button:
 	top_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_lbl.add_theme_font_override("font", _tb.bold_font())
 	top_lbl.add_theme_font_size_override("font_size", 12)
-	top_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
+	top_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
 	_tb.apply_bold_numeric_font(top_lbl)
 	vb.add_child(top_lbl)
 
@@ -610,7 +611,7 @@ func _make_dual_action_btn(node_name: String) -> Button:
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_lbl.add_theme_font_size_override("font_size", 10)
-	sub_lbl.add_theme_color_override("font_color", Color(0.90, 0.85, 0.76))
+	sub_lbl.add_theme_color_override("font_color", Color(0.95, 0.90, 0.80))
 	_tb.apply_numeric_font(sub_lbl)
 	vb.add_child(sub_lbl)
 	return btn
@@ -945,16 +946,16 @@ func refresh() -> void:
 	for f_k in _filter_buttons:
 		var fb: Button = _filter_buttons[f_k] as Button
 		if String(f_k) == _filter_key:
-			_tb.style_active_subtab(fb, [8, 2])
+			_tb.style_compact_active_subtab(fb, [8, 2])
 		else:
-			_tb.style_inactive_subtab(fb, [8, 2])
+			_tb.style_compact_inactive_subtab(fb, [8, 2])
 
 	for b_k in _batch_buttons:
 		var bb: Button = _batch_buttons[b_k] as Button
 		if int(b_k) == _batch_size:
-			_tb.style_active_subtab(bb, [8, 2])
+			_tb.style_compact_active_subtab(bb, [8, 2])
 		else:
-			_tb.style_inactive_subtab(bb, [8, 2])
+			_tb.style_compact_inactive_subtab(bb, [8, 2])
 
 	_refresh_capacity_bars(fl)
 
@@ -997,8 +998,8 @@ func refresh() -> void:
 		var br: Button = w["btn_right"] as Button
 		bl.disabled = not bool(q["left_enabled"])
 		br.disabled = not bool(q["right_enabled"])
-		_tb.style_primary_button(bl, [8, 2])
-		_tb.style_secondary_button(br, [8, 2])
+		_tb.style_primary_button(bl, [8, 3], "regular")
+		_tb.style_secondary_button(br, [8, 3], "regular")
 		(w["left_top_lbl"] as Label).text = String(q["left_top_text"])
 		(w["left_sub_lbl"] as Label).text = String(q["left_sub_text"])
 		(w["right_top_lbl"] as Label).text = String(q["right_top_text"])
@@ -1014,11 +1015,11 @@ func refresh() -> void:
 
 func _style_channel_btn(btn: Button, is_selected: bool) -> void:
 	if btn.disabled:
-		_tb.style_secondary_button(btn, [10, 4])
+		_tb.style_secondary_button(btn, [10, 4], "regular")
 	elif is_selected:
-		_tb.style_active_subtab(btn, [10, 4])
+		_tb.style_active_subtab(btn, [10, 4], "regular")
 	else:
-		_tb.style_inactive_subtab(btn, [10, 4])
+		_tb.style_inactive_subtab(btn, [10, 4], "regular")
 
 
 func _refresh_capacity_bars(fl: Fleet.FleetInstance) -> void:

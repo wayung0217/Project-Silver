@@ -14,14 +14,14 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 
-const HUD_FONT_SIZE: int = 17
-const BTN_FONT_SIZE: int = 15
-const BTN_HEIGHT: float = 38.0
-const SILVER_ICON_SIZE: float = 28.0
-const SPEED_BTN_MIN_W: float = 68.0
-const ACCT_BTN_MIN_W: float = 124.0
-const EXIT_SEA_BTN_MIN_W: float = 118.0
-const SYS_BTN_MIN_W: float = 68.0
+const HUD_FONT_SIZE: int = 16
+const BTN_FONT_SIZE: int = 13
+const BTN_HEIGHT: float = 28.0
+const SILVER_ICON_SIZE: float = 24.0
+const SPEED_BTN_MIN_W: float = 64.0
+const ACCT_BTN_MIN_W: float = 116.0
+const EXIT_SEA_BTN_MIN_W: float = 110.0
+const SYS_BTN_MIN_W: float = 66.0
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -54,23 +54,28 @@ func _build_ui() -> void:
 
 	var hbox := HBoxContainer.new()
 	hbox.name = "TopHudHBox"
+	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hbox.add_theme_constant_override("separation", 12)
 	add_child(hbox)
+
+	var ivory_c: Color = _assets.color_of("hud_text_ivory")
+	var gold_c: Color = _assets.color_of("hud_silver_gold")
 
 	_date_lbl = Label.new()
 	_date_lbl.name = "DateLabel"
 	_date_lbl.text = "嘉靖元年 正月初一（立春）· 第1日 00:00"
 	_date_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_date_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.apply_numeric_font(_date_lbl)
 	_date_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
-	_date_lbl.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
+	_date_lbl.add_theme_color_override("font_color", ivory_c)
 	hbox.add_child(_date_lbl)
 
 	hbox.add_child(_make_divider())
 
 	_silver_icon = TextureRect.new()
 	_silver_icon.name = "SilverIcon"
-	_silver_icon.texture = _assets.get_texture("Icon_HUD_Currency_Silver")
+	_silver_icon.texture = _assets.get_scaled_icon_texture("Icon_HUD_Currency_Silver", int(SILVER_ICON_SIZE))
 	_silver_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_silver_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_silver_icon.custom_minimum_size = Vector2(SILVER_ICON_SIZE, SILVER_ICON_SIZE)
@@ -81,10 +86,11 @@ func _build_ui() -> void:
 	_silver_lbl.name = "SilverLabel"
 	_silver_lbl.text = "庫銀：50,000.00 兩"
 	_silver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_silver_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_silver_lbl.custom_minimum_size = Vector2(180.0, 0.0)
 	_tb.apply_bold_numeric_font(_silver_lbl)
 	_silver_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
-	_silver_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_bright"))
+	_silver_lbl.add_theme_color_override("font_color", gold_c)
 	hbox.add_child(_silver_lbl)
 
 	hbox.add_child(_make_divider())
@@ -93,8 +99,9 @@ func _build_ui() -> void:
 	_rep_lbl.name = "ReputationLabel"
 	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
 	_rep_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rep_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_rep_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
-	_rep_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.80))
+	_rep_lbl.add_theme_color_override("font_color", ivory_c)
 	hbox.add_child(_rep_lbl)
 
 	var spacer := Control.new()
@@ -108,7 +115,7 @@ func _build_ui() -> void:
 	_btn_accounting.custom_minimum_size = Vector2(ACCT_BTN_MIN_W, BTN_HEIGHT)
 	_btn_accounting.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_accounting.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_primary_button(_btn_accounting, [12, 4])
+	_tb.style_compact_primary_button(_btn_accounting, [10, 2])
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
 
@@ -119,7 +126,7 @@ func _build_ui() -> void:
 	_btn_exit_to_seamap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_exit_to_seamap.visible = false
 	_btn_exit_to_seamap.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_primary_button(_btn_exit_to_seamap, [12, 4])
+	_tb.style_compact_primary_button(_btn_exit_to_seamap, [10, 2])
 	_btn_exit_to_seamap.pressed.connect(func() -> void: exit_to_seamap_requested.emit())
 	hbox.add_child(_btn_exit_to_seamap)
 
@@ -153,7 +160,7 @@ func _build_ui() -> void:
 	_btn_system.custom_minimum_size = Vector2(SYS_BTN_MIN_W, BTN_HEIGHT)
 	_btn_system.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_system.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_secondary_button(_btn_system, [10, 4])
+	_tb.style_compact_secondary_button(_btn_system, [8, 2])
 	var popup: PopupMenu = _btn_system.get_popup()
 	popup.add_item("返回主選單", 1)
 	popup.add_separator()
@@ -166,7 +173,7 @@ func _build_ui() -> void:
 
 func _make_divider() -> ColorRect:
 	var d := ColorRect.new()
-	d.custom_minimum_size = Vector2(2.0, 24.0)
+	d.custom_minimum_size = Vector2(2.0, 22.0)
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d.color = _assets.color_of("bronze_gold")
 	return d
@@ -203,9 +210,9 @@ func _refresh_speed_highlight(active_speed: int) -> void:
 		var lvl: int = int(lvl_v)
 		var btn: Button = _speed_buttons[lvl_v] as Button
 		if lvl == active_speed:
-			_tb.style_primary_button(btn, [10, 4])
+			_tb.style_compact_primary_button(btn, [8, 2])
 		else:
-			_tb.style_secondary_button(btn, [10, 4])
+			_tb.style_compact_secondary_button(btn, [8, 2])
 
 
 func get_controls() -> Dictionary:

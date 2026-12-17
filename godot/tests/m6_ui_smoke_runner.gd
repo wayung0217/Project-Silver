@@ -1,13 +1,14 @@
 extends SceneTree
 ## M6 v7.2 雙畫面架構與 44 真圖全流程無頭 UI 煙霧測試（GitHub Actions `godot-ui-smoke` 唯一入口）：
 ## 1. 44/44 真 PNG 載入（procedural_count == 0，Icon_Good_SilkFabric.png＋別名＋透明羅盤）＋雙軌字型（cached_noto_serif＋system_fallback）；
-## 2. MainMenu（6 按鈕與開新局）➔ HUD-1（1920×56、出海圖於海圖隱藏）＋ HUD-2 FleetSidebar（x=1560、水手日薪置於淨利下）；
+## 2. MainMenu（6 按鈕與開新局）➔ HUD-1（1920×64、出海圖於海圖隱藏）＋ HUD-2 FleetSidebar（x=1560、水手日薪置於淨利下）；
 ## 3. 香港同港造船急單雙通道實測：market_wh 急單提示＋2A 直貿寫入 non_fleet、market_ship 急單優先高價撮合並扣減急單餘量；
 ## 4. 倉船裝卸 ➔ 完工領船＋分拆 2 隊＋開窗即時切換船隊＋30 天價格走勢圖與牙行／私簿雙來源；
 ## 5. 危船 <=20% 紅燈禁航木牌 ➔ 右欄常規修船自動關牌 ➔ 出航廣州 ➔ 無商棧港廣州強制置灰不可用通道；
 ## 6. 進城 CityInteriorView（2:1 等角九座建築分流＋碼頭停泊旗艦聯動）：⑩ 城市信息（4 階層＋6 類建築）、⑧ 住宅（0 棟空置＋有物業 4 階 NOI）、
 ##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、5 個「功能未開放」印匾與城內共用市集；
-## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏。
+## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏；
+## 8. Gate 1 版面防壓線檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、六大 9-Slice 彈窗與右欄四邊安全距 >=24px、Toast 與 PortInfoPopup 幾何。
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
@@ -94,6 +95,51 @@ func _assert_modal_rect_inside_safe_edge(frame: PanelContainer, label: String, e
 	_assert_true(r.position.x + r.size.x < float(SAFE_RIGHT_EDGE_X), "%s 右緣必須嚴格小於 1560" % label)
 
 
+func _assert_zero_label_shadow() -> void:
+	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
+	var th: Theme = tb.theme()
+	_assert_true(th != null, "Gate1: Theme 應已建立")
+	if th == null:
+		return
+	var sc: Color = th.get_color("font_shadow_color", "Label")
+	_assert_true(sc.a < 0.01, "Gate1: Label 不得有殘留模糊陰影 (alpha=%.3f)" % sc.a)
+	_assert_eq_int(th.get_constant("shadow_offset_x", "Label"), 0, "Gate1: Label shadow_offset_x 必須為 0")
+	_assert_eq_int(th.get_constant("shadow_offset_y", "Label"), 0, "Gate1: Label shadow_offset_y 必須為 0")
+
+
+func _assert_topbar_buttons_in_channel(top_bar: Control, mode_tag: String) -> void:
+	_assert_true(top_bar != null, "Gate1: top_bar 不可為空")
+	if top_bar == null:
+		return
+	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "Gate1(%s): HUD-1 頂欄高度應為 64 px" % mode_tag)
+	var stack: Array = [top_bar]
+	var checked: int = 0
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		for ch in cur.get_children():
+			stack.append(ch)
+			if ch is Button and (ch as Control).visible:
+				var b: Button = ch as Button
+				var r: Rect2 = b.get_global_rect()
+				checked += 1
+				_assert_true(r.position.y >= 10.0, "Gate1(%s): 頂欄按鈕 %s 上緣不得壓框 (y=%.1f)" % [mode_tag, b.name, r.position.y])
+				_assert_true(r.end.y <= 54.0, "Gate1(%s): 頂欄按鈕 %s 下緣不得壓框 (end_y=%.1f)" % [mode_tag, b.name, r.end.y])
+				_assert_true(r.size.y <= 30.0, "Gate1(%s): 頂欄按鈕 %s 高度應 <= 30 px (h=%.1f)" % [mode_tag, b.name, r.size.y])
+	_assert_true(checked >= 6, "Gate1(%s): 頂欄可見按鈕數應 >= 6 (actual=%d)" % [mode_tag, checked])
+
+
+func _assert_inset_ge_24(frame: Control, child: Control, label: String) -> void:
+	_assert_true(frame != null and child != null, "Gate1(%s): 缺少外框或根容器" % label)
+	if frame == null or child == null:
+		return
+	var fr: Rect2 = frame.get_global_rect()
+	var cr: Rect2 = child.get_global_rect()
+	_assert_true(cr.position.x - fr.position.x >= 24.0, "Gate1(%s): 左安全邊距應 >= 24 px (actual=%.1f)" % [label, cr.position.x - fr.position.x])
+	_assert_true(cr.position.y - fr.position.y >= 24.0, "Gate1(%s): 上安全邊距應 >= 24 px (actual=%.1f)" % [label, cr.position.y - fr.position.y])
+	_assert_true(fr.end.x - cr.end.x >= 24.0, "Gate1(%s): 右安全邊距應 >= 24 px (actual=%.1f)" % [label, fr.end.x - cr.end.x])
+	_assert_true(fr.end.y - cr.end.y >= 24.0, "Gate1(%s): 下安全邊距應 >= 24 px (actual=%.1f)" % [label, fr.end.y - cr.end.y])
+
+
 func _assert_five_redlines(world: World, label_prefix: String, day_res: Dictionary = {}) -> void:
 	if not day_res.is_empty():
 		var st: Dictionary = day_res.get("settlement", {})
@@ -127,20 +173,62 @@ func _process(_delta: float) -> bool:
 		_phase = 1
 		return false
 	if _phase == 1:
-		_phase_b_seamap_market_fleet_and_city_interior()
-		if not _phase1_finished:
-			_failures.append("Phase 1（海圖／急單／航行／城內建築分流）未執行至終點")
+		_phase_gate1_seamap_initial()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 2
 		return false
-	_phase = 3
+	if _phase == 2:
+		_phase_b1_popup_toast_and_market()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 3
+		return false
+	if _phase == 3:
+		_phase_b2_city_info()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 4
+		return false
+	if _phase == 4:
+		_phase_b3_housing()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 5
+		return false
+	if _phase == 5:
+		_phase_b4_workshop()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 6
+		return false
+	if _phase == 6:
+		_phase_b5_placeholders()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 7
+		return false
+	if _phase == 7:
+		_phase_b6_city_market_and_open_accounting()
+		if not _phase1_finished:
+			_failures.append("Phase 1（海圖／急單／航行／城內建築分流）未執行至終點")
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 8
+		return false
+	_phase = 9
 	_phase_c_accounting_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
 	if _run_all_finished and _failures.is_empty():
-		print("[PASS] M6 v7.2 全流程（海圖左右鍵＋雙價市場急單＋等角城內四大彈窗＋帳房＋五大紅線）無頭煙霧測試通過")
+		print("[PASS] M6 v7.2 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
 		quit(0)
 	else:
 		if not _run_all_finished:
@@ -236,27 +324,51 @@ func _setup_world_map_screen() -> void:
 	session.set_sim_speed(0)
 
 
-func _phase_b_seamap_market_fleet_and_city_interior() -> void:
+func _phase_gate1_seamap_initial() -> void:
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
+	_assert_zero_label_shadow()
+	_assert_topbar_buttons_in_channel(top_bar, "seamap")
+	_assert_inset_ge_24(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-List")
+	_map_screen.call("handle_map_left_click", "hongkong", false)
+	_map_screen.call("handle_map_right_click", "wp_taiwan_strait")
+
+
+func _phase_b1_popup_toast_and_market() -> void:
 	var session: GameSession = _map_screen.call("get_session")
 	var world: World = session.world()
 	var qs: int = session.qty_scale()
 	var m_scale: int = session.money_scale()
 	var cam: Camera2D = _map_screen.call("get_camera")
-	var top_bar: Node = _map_screen.call("get_top_bar")
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
 	var canvas: Node2D = _map_screen.call("get_map_canvas")
 	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
 	var mkt_modal: MarketTradeModal = _map_screen.call("get_market_modal")
-	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
-	var ci_modal: CityInfoModal = _map_screen.call("get_city_info_modal")
-	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
-	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
-	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 	var top_ctrls: Dictionary = top_bar.call("get_controls")
+
+	var popup: PanelContainer = _map_screen.call("get_port_info_popup")
+	_assert_true(popup != null and popup.visible, "Gate1: PortInfoPopup 應可見")
+	if popup != null:
+		_assert_true(absf(popup.offset_top - 80.0) < 0.5, "Gate1: PortInfoPopup offset_top 應為 80 px")
+		var p_ctrls: Dictionary = popup.call("get_controls")
+		var f_box: Control = p_ctrls["fleets_box"] as Control
+		var btn_enter: Button = p_ctrls["btn_enter_city"] as Button
+		_assert_true(btn_enter.get_global_rect().position.y >= f_box.get_global_rect().end.y - 1.0, "Gate1: 進城鈕應位於駐港船隊列表下方")
+		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 260.0, "Gate1: 進城鈕應為全寬長鈕")
+		_assert_true("進入【" in btn_enter.text, "Gate1: 進城鈕文字應包含 進入【")
+		(p_ctrls["btn_close"] as Button).pressed.emit()
+
+	var toast_p: PanelContainer = _map_screen.call("get_toast_panel")
+	_assert_true(toast_p != null and toast_p.visible, "Gate1: ToastBanner 觸發後應可見")
+	if toast_p != null:
+		_assert_true(toast_p.get_theme_stylebox("panel") is StyleBoxFlat, "Gate1: ToastBanner 應採用 StyleBoxFlat 烏木牌")
+		var tr: Rect2 = toast_p.get_global_rect()
+		_assert_true(tr.size.y >= 44.0 and tr.position.y >= 74.0, "Gate1: ToastBanner 高度應 >= 44 且不壓頂欄 (y=%.1f, h=%.1f)" % [tr.position.y, tr.size.y])
 
 	# 1. HUD-1 與 HUD-2 驗證
 	_assert_eq_str(session.player_home_port_id(), "hongkong", "玩家開局母港應為 hongkong")
 	_assert_eq_int(session.player_silver_raw(), 50000 * m_scale, "起始庫銀應為 50,000 兩")
-	_assert_true(absf((top_bar as Control).offset_bottom - 56.0) < 0.5, "HUD-1 頂欄高度應為 56 px")
+	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true(not (top_ctrls["btn_exit_to_seamap"] as Button).visible, "大海圖模式頂欄應隱藏出海圖按鈕")
 	_assert_true("50,000.00" in (top_ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
 	_assert_true("嘉靖元年" in (top_ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
@@ -447,6 +559,18 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
 	_assert_eq_str(String(snap.get("broker_source_tag", "")), "port_ledger_snapshot", "牙行情報應標記 port_ledger_snapshot")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "私簿情報應標記 owner_ledger_snapshot")
+
+
+func _phase_b2_city_info() -> void:
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
+	var mkt_modal: MarketTradeModal = _map_screen.call("get_market_modal")
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
+	var top_ctrls: Dictionary = top_bar.call("get_controls")
+	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
+	var ci_modal: CityInfoModal = _map_screen.call("get_city_info_modal")
+
+	_assert_inset_ge_24(mkt_modal.get_controls()["frame_panel"] as Control, mkt_modal.find_child("MarketRootVBox", true, false) as Control, "MarketTradeModal")
+	_assert_inset_ge_24(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-Status")
 	_map_screen.call("close_active_modal")
 
 	# 4. 雙擊廣州進城：驗證 2:1 等角城內景、碼頭旗艦、三大明代畫牌（含 0 棟與有物業雙態）、5 未開放印匾與共用市集
@@ -471,6 +595,19 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 	_assert_true(int(bc.get("housing", 0)) > 0 and int(bc.get("workshop", 0)) > 0, "全城建築分佈應含真實民居與工坊數")
 	city_view.activate_building("bldg_city_workshop")
 	_assert_eq_str(String(_map_screen.call("active_modal_id")), "city_info", "點擊城主工坊應同樣導向 city_info")
+
+
+func _phase_b3_housing() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var m_scale: int = session.money_scale()
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
+	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
+	var ci_modal: CityInfoModal = _map_screen.call("get_city_info_modal")
+	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
+
+	_assert_topbar_buttons_in_channel(top_bar, "city")
+	_assert_inset_ge_24(ci_modal.get_frame_panel(), ci_modal.find_child("CityInfoRootVBox", true, false) as Control, "CityInfoModal")
 
 	# 4b. 本號民居 ➔ ⑧ 玩家住宅物業（0 棟空置＋有物業 4 階租金與方案 A 地租）
 	city_view.activate_building("bldg_player_housing")
@@ -499,6 +636,17 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), 5 * m_scale, "內城(3.5)+外城(1.5) 方案 A 地租應為 5.0 兩")
 	_assert_eq_int(int(ph_d.get("total_net_noi_raw", -999999)), int(ph_d["total_gross_rent_raw"]) - int(ph_d["total_land_rent_raw"]), "住宅 NOI 應等於毛租金減地租")
 	ph_modal.select_building(1)
+
+func _phase_b4_workshop() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var qs: int = session.qty_scale()
+	var m_scale: int = session.money_scale()
+	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
+	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
+	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
+
+	_assert_inset_ge_24(ph_modal.get_frame_panel(), ph_modal.find_child("PlayerHousingRootVBox", true, false) as Control, "PlayerHousingModal")
 
 	# 4c. 本號工坊 ➔ ⑨ 玩家工坊實業（0 間空置＋T1 滿編 / T2 缺工鎖價耗料 / T3 封存停工防除零）
 	city_view.activate_building("bldg_player_workshop")
@@ -541,7 +689,7 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 		"is_mothballed": true,
 		"output_good_id": "porcelain",
 		"full_output_qty_raw": 4 * qs,
-		"full_input_demands": [["clay", 6 * qs]],
+		"full_input_demands": [["tools", 4 * qs], ["timber", 8 * qs]],
 		"tier": 3,
 	}, world.ledger())
 	_assert_true(bool(ws1_r.get("ok", false)) and bool(ws2_r.get("ok", false)) and bool(ws3_r.get("ok", false)), "測試工坊規格建構應成功")
@@ -557,7 +705,16 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 		_assert_eq_int(int((ws_rows[2] as Dictionary)["land_rent_raw"]), 16 * m_scale, "T3 封存停工仍須照繳 16.0 兩方案 A 地租")
 		_assert_eq_str(String((ws_rows[2] as Dictionary)["unit_cost_text"]), "停產無產出", "0 產出時單件成本必須防除零顯示停產無產出")
 
-	# 4d. 全部 5 個未開放功能印匾 ➔ 城內大市集共用 MarketTradeModal
+
+func _phase_b5_placeholders() -> void:
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
+	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
+	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
+	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
+
+	_assert_inset_ge_24(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
+
+	# 4d. 全部 5 個未開放功能印匾 ➔ 留待下一幀檢核四邊安全邊距
 	for bid_s in ["bldg_shipyard", "bldg_yamen", "bldg_warehouse", "bldg_broker"]:
 		city_view.activate_building(String(bid_s))
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(bid_s))
@@ -566,11 +723,21 @@ func _phase_b_seamap_market_fleet_and_city_interior() -> void:
 	_assert_eq_str(unopen_modal.current_modal_id(), "dispatch_autoroute", "右欄自動航線入口應開啟功能未開放印匾")
 	_assert_true(unopen_modal.visible, "dispatch_autoroute 印匾應可見")
 
+
+func _phase_b6_city_market_and_open_accounting() -> void:
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
+	var top_ctrls: Dictionary = top_bar.call("get_controls")
+	var mkt_modal: MarketTradeModal = _map_screen.call("get_market_modal")
+	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
+	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
+
+	_assert_inset_ge_24(unopen_modal.get_frame_panel(), unopen_modal.find_child("PlaceholderRootVBox", true, false) as Control, "PlaceholderModal")
+
 	city_view.activate_building("bldg_market")
 	_assert_true(not unopen_modal.visible and mkt_modal.visible, "點擊城內港口大市集應互斥開啟共用 MarketTradeModal")
 	_map_screen.call("close_active_modal")
 
-	# 返回大海圖並開啟 ④ AccountingModal，留待 Phase 2 驗證幾何與三大財報
+	# 返回大海圖並開啟 ④ AccountingModal，留待下一幀驗證幾何與三大財報
 	_map_screen.call("return_to_seamap")
 	_assert_eq_str(String(_map_screen.call("view_mode")), "seamap", "點擊出海圖應返回海圖模式")
 	_assert_true(not (top_ctrls["btn_exit_to_seamap"] as Button).visible, "返回海圖後應隱藏出海圖按鈕")
@@ -588,6 +755,7 @@ func _phase_c_accounting_and_cleanup() -> void:
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
+	_assert_inset_ge_24(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
 	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
 	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 300.0, 168.0, 940.0, 704.0)
 	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 280.0, 160.0, 980.0, 720.0)

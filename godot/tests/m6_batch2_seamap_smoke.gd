@@ -144,7 +144,7 @@ func _run_all() -> void:
 	_assert_eq_str(String(lc_hk.get("action", "")), "open_port_popup", "左鍵單擊港口應打開港口資訊浮窗")
 	_assert_true(popup != null and popup.visible, "PortInfoPopup 應為可見")
 	_assert_true(absf(popup.offset_left - 18.0) < 0.5, "PortInfoPopup x 應為 18")
-	_assert_true(absf(popup.offset_top - 76.0) < 0.5, "PortInfoPopup y 應為 76")
+	_assert_true(absf(popup.offset_top - 80.0) < 0.5, "PortInfoPopup y 應為 80")
 	_assert_true(absf(popup.custom_minimum_size.x - 316.0) < 0.5, "PortInfoPopup 寬應為 316")
 
 	var p_ctrls: Dictionary = popup.call("get_controls")
