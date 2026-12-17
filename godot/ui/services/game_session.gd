@@ -95,6 +95,8 @@ var _ledger: Ledger = null
 var _bundle: Dictionary = {}
 var _zone_scores: Dictionary = {}
 var _node_meta_by_id: Dictionary = {}
+var _gov_name_by_id: Dictionary = {}
+var _city_gov_id: Dictionary = {}
 var _goods_meta_by_id: Dictionary = {}
 var _ships_meta_by_id: Dictionary = {}
 var _active_goods_list: Array = []
@@ -254,7 +256,15 @@ func _index_metadata() -> void:
 	_goods_meta_by_id.clear()
 	_ships_meta_by_id.clear()
 	_active_goods_list.clear()
+	_gov_name_by_id.clear()
+	_city_gov_id.clear()
 	var wm: Dictionary = _bundle.get("world_map", {})
+	for gov_v in wm.get("governments", []):
+		var gov: Dictionary = gov_v
+		_gov_name_by_id[String(gov.get("gov_id", ""))] = String(gov.get("name_zh_tw", ""))
+	for c_v in wm.get("cities", []):
+		var c: Dictionary = c_v
+		_city_gov_id[String(c.get("city_id", ""))] = String(c.get("gov_id", ""))
 	for n_v in wm.get("nodes", []):
 		var n: Dictionary = n_v
 		_node_meta_by_id[String(n["node_id"])] = n
@@ -1869,6 +1879,173 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		"auto_active_days": auto_active_days,
 		"finance_bucket": f_dict,
 	}
+
+
+func city_government_name_zh(city_id: String) -> String:
+	var gid: String = String(_city_gov_id.get(city_id, ""))
+	if gid.is_empty():
+		return "自由港"
+	return String(_gov_name_by_id.get(gid, "自由港"))
+
+
+func format_int_comma(val: int) -> String:
+	var prefix: String = "-" if val < 0 else ""
+	return prefix + _insert_commas(str(absi(val)))
+
+
+func format_tax_rate_pct(rate_if: PackedInt64Array) -> String:
+	var bf: Array = BigFrac.mul(BigFrac.from_int_frac(rate_if), BigFrac.from_int(100))
+	if bf.is_empty():
+		return "0%"
+	if BigInt.eq(bf[BigFrac.DEN], BigInt.from_int(1)):
+		return "%s%%" % BigInt.to_text(bf[BigFrac.NUM])
+	var dec_str: String = Accounting.PureFormat.format_big_frac_decimal(bf, 2)
+	if dec_str.contains("."):
+		while dec_str.ends_with("0"):
+			dec_str = dec_str.left(dec_str.length() - 1)
+		if dec_str.ends_with("."):
+			dec_str = dec_str.left(dec_str.length() - 1)
+	return "%s%%" % dec_str
+
+
+func city_trade_tax_text(city_id: String) -> String:
+	if _world == null:
+		return "0%"
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return "0%"
+	return format_tax_rate_pct(sim.market().trade_tax_rate)
+
+
+func city_harbor_depth(city_id: String) -> String:
+	if _world == null:
+		return "shallow"
+	return String(_world.world_ctx().get("harbor_depths", {}).get(city_id, "shallow"))
+
+
+func port_has_active_buy_orders(city_id: String) -> bool:
+	if _world == null:
+		return false
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return false
+	var bo_book: BuyOrders = sim.buy_order_book()
+	if bo_book == null or bo_book.is_empty():
+		return false
+	for o_v in bo_book.list_active_orders():
+		var o: Dictionary = o_v
+		if int(o.get("remaining_qty_raw", 0)) > 0:
+			return true
+	return false
+
+
+func port_active_buy_orders_summary(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return out
+	var bo_book: BuyOrders = sim.buy_order_book()
+	if bo_book == null or bo_book.is_empty():
+		return out
+	var mkt: Market = sim.market()
+	var agg_by_good: Dictionary = {}
+	var ordered_gids: Array = []
+	Int128Math.clear_error()
+	for o_v in bo_book.list_active_orders():
+		var o: Dictionary = o_v
+		var rem_raw: int = int(o.get("remaining_qty_raw", 0))
+		if rem_raw <= 0:
+			continue
+		var gid: String = String(o.get("good_id", ""))
+		var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(o, mkt)
+		if eff_bf.is_empty():
+			eff_bf = BigFrac.from_int_frac(mkt.current_price(gid))
+		if not agg_by_good.has(gid):
+			agg_by_good[gid] = {
+				"good_id": gid,
+				"remaining_qty_raw": rem_raw,
+				"unit_price_bf": eff_bf,
+			}
+			ordered_gids.append(gid)
+		else:
+			var rec: Dictionary = agg_by_good[gid]
+			rec["remaining_qty_raw"] = int(rec["remaining_qty_raw"]) + rem_raw
+			if BigFrac.cmp(eff_bf, rec["unit_price_bf"] as Array) > 0:
+				rec["unit_price_bf"] = eff_bf
+	Int128Math.clear_error()
+	for gid_v in ordered_gids:
+		var gid: String = String(gid_v)
+		var rec: Dictionary = agg_by_good[gid]
+		var nm_zh: String = good_name_zh(gid)
+		var q_txt: String = format_qty_raw(int(rec["remaining_qty_raw"]), 0)
+		var px_bf: Array = rec["unit_price_bf"]
+		var px_txt: String = format_frac_decimal(px_bf, HUD_SILVER_DECIMALS)
+		out.append({
+			"good_id": gid,
+			"name_zh": nm_zh,
+			"remaining_qty_raw": int(rec["remaining_qty_raw"]),
+			"qty_text": q_txt,
+			"unit_price_bf": px_bf,
+			"unit_price_text": px_txt,
+			"display_text": "%s×%s (%s 兩)" % [nm_zh, q_txt, px_txt],
+		})
+	return out
+
+
+func build_port_info_popup_data(city_id: String) -> Dictionary:
+	if _world == null:
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var depth: String = city_harbor_depth(city_id)
+	var is_deep: bool = (depth == "deep")
+	var pop: int = sim.total_population()
+	var urgent: Array = port_active_buy_orders_summary(city_id)
+	var grp: Dictionary = fleets_by_discrete_node().get(city_id, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
+	var p_fleets: Array = []
+	for fl_v in grp.get("player_fleets", []):
+		var fl: Fleet.FleetInstance = fl_v
+		if fl != null and fl.status == Fleet.STATUS_DOCKED and String(fl.current_port_id) == city_id:
+			p_fleets.append({
+				"fleet_id": fl.fleet_id,
+				"display_name": fleet_display_name(fl),
+			})
+	var m_cnt: int = 0
+	for mfl_v in grp.get("merchant_fleets", []):
+		var mfl: Fleet.FleetInstance = mfl_v
+		if mfl != null and mfl.status == Fleet.STATUS_DOCKED and String(mfl.current_port_id) == city_id:
+			m_cnt += 1
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"gov_name_zh": city_government_name_zh(city_id),
+		"harbor_depth": depth,
+		"depth_label": "深水港" if is_deep else "淺水港",
+		"depth_short": "港：深" if is_deep else "港：淺",
+		"tax_text": city_trade_tax_text(city_id),
+		"population": pop,
+		"population_text": "%s 人" % format_int_comma(pop),
+		"urgent_orders": urgent,
+		"has_urgent": not urgent.is_empty(),
+		"docked_player_fleets": p_fleets,
+		"docked_merchant_count": m_cnt,
+		"has_player_warehouse": _world.get_player_warehouse(city_id, _player_id) != null,
+	}
+
+
+func fleet_active_route_node_path(fl: Fleet.FleetInstance) -> Array:
+	if fl == null or fl.status != Fleet.STATUS_SAILING or not (fl.voyage is Dictionary):
+		return []
+	var voy: Dictionary = fl.voyage as Dictionary
+	var route: Dictionary = voy.get("route", {})
+	var np_v: Variant = route.get("node_path", [])
+	if np_v is Array:
+		return (np_v as Array).duplicate()
+	return []
+
 
 
 

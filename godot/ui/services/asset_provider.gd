@@ -82,6 +82,22 @@ func safe_right_edge_x() -> int:
 	return int(_config.get("safe_right_edge_x", 1560))
 
 
+func port_popup_x() -> int:
+	return int(_config.get("port_popup_x", 18))
+
+
+func port_popup_y() -> int:
+	return int(_config.get("port_popup_y", 76))
+
+
+func port_popup_width() -> int:
+	return int(_config.get("port_popup_width", 316))
+
+
+func port_popup_max_urgent_rows() -> int:
+	return int(_config.get("port_popup_max_urgent_rows", 6))
+
+
 func default_reputation_label() -> String:
 	return String(_config.get("default_reputation_label", "頗具名望 (Lv.3)"))
 

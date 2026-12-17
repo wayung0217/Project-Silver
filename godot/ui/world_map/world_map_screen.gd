@@ -5,12 +5,15 @@ extends Control
 ## 3. F12 開發者海圖座標校準模式（拖曳 22 節點並一鍵寫回 sea_map_layout.json）；
 ## 4. 掛載右側 510 px 按需焦點抽屜（市場買賣、倉船出航、船塢修造與節點船隊總覽）。
 
+const World = preload("res://core/world/world.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
+const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
 const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
@@ -19,6 +22,8 @@ const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const VIEW_SEAMAP: String = "seamap"
 const VIEW_CITY: String = "city"
 const MODAL_ACCOUNTING: String = "accounting"
+const MODAL_MARKET_TRADE: String = "market_trade"
+const MODAL_DANGER_WARNING: String = "danger_warning"
 const MODAL_DISPATCH_AUTOROUTE: String = "dispatch_autoroute"
 const PLACEHOLDER_MODAL_TITLES: Dictionary = {
 	"shipyard_fleet": "船塢艦船管理",
@@ -44,20 +49,26 @@ var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
 var _city_view_slot: Control = null
 var _city_placeholder_lbl: Label = null
+var _port_info_popup: PortInfoPopup = null
 var _modal_stage: Control = null
 var _fleet_sidebar: FleetSidebar = null
 var _focus_drawer: PortFocusDrawer = null
 var _accounting_modal: AccountingModal = null
 var _placeholder_modal: Control = null
 var _placeholder_title_lbl: Label = null
+var _placeholder_body_lbl: Label = null
+var _danger_plaque: Control = null
+var _danger_body_lbl: Label = null
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
 var _toast_timer: float = 0.0
+var _last_toast_message: String = ""
 var _last_accounting_refresh_day: int = -1
 
 var _view_mode: String = VIEW_SEAMAP
 var _current_city_id: String = ""
 var _active_modal_id: String = ""
+var _market_context: Dictionary = {}
 
 var _map_w: float = 3200.0
 var _map_h: float = 2400.0
@@ -163,6 +174,14 @@ func _build_scene_nodes() -> void:
 	_focus_drawer.world_state_mutated.connect(_on_drawer_world_mutated)
 	_focus_drawer.route_highlight_requested.connect(_on_drawer_route_highlight)
 
+	_port_info_popup = PortInfoPopup.new()
+	_port_info_popup.name = "PortInfoPopup"
+	hud_root.add_child(_port_info_popup)
+	_port_info_popup.setup(_session, _assets, _tb)
+	_port_info_popup.enter_city_requested.connect(enter_city_view)
+	_port_info_popup.fleet_selected_requested.connect(_on_popup_fleet_selected)
+	_port_info_popup.popup_closed.connect(_on_port_info_popup_closed)
+
 	_modal_stage = Control.new()
 	_modal_stage.name = "LeftCenterModalStage"
 	_modal_stage.anchor_left = 0.0
@@ -183,6 +202,7 @@ func _build_scene_nodes() -> void:
 	_accounting_modal.modal_closed.connect(_on_accounting_modal_closed)
 
 	_build_placeholder_modal(_modal_stage)
+	_build_danger_warning_plaque(_modal_stage)
 
 	_fleet_sidebar = FleetSidebar.new()
 	_fleet_sidebar.name = "FleetSidebar"
@@ -319,16 +339,131 @@ func _build_placeholder_modal(stage: Control) -> void:
 	sep.color = _assets.color_of("bronze_gold")
 	vb.add_child(sep)
 
-	var body_lbl := Label.new()
-	body_lbl.name = "PlaceholderModalBody"
-	body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
-	body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_lbl.add_theme_font_size_override("font_size", 15)
-	body_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	vb.add_child(body_lbl)
+	_placeholder_body_lbl = Label.new()
+	_placeholder_body_lbl.name = "PlaceholderModalBody"
+	_placeholder_body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
+	_placeholder_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_placeholder_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_placeholder_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_placeholder_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_placeholder_body_lbl.add_theme_font_size_override("font_size", 15)
+	_placeholder_body_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	vb.add_child(_placeholder_body_lbl)
+
+
+func _build_danger_warning_plaque(stage: Control) -> void:
+	_danger_plaque = Control.new()
+	_danger_plaque.name = "DangerWarningPlaque"
+	_danger_plaque.visible = false
+	_danger_plaque.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_danger_plaque.mouse_filter = Control.MOUSE_FILTER_STOP
+	stage.add_child(_danger_plaque)
+
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.08, 0.07, 0.06, 0.62)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_danger_plaque.add_child(backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_danger_plaque.add_child(center)
+
+	var plaque_sb := StyleBoxFlat.new()
+	plaque_sb.bg_color = _assets.color_of("ebony_wood")
+	plaque_sb.border_color = _assets.color_of("vermilion_red")
+	plaque_sb.border_width_left = 3
+	plaque_sb.border_width_top = 3
+	plaque_sb.border_width_right = 3
+	plaque_sb.border_width_bottom = 3
+	plaque_sb.corner_radius_top_left = 5
+	plaque_sb.corner_radius_top_right = 5
+	plaque_sb.corner_radius_bottom_left = 5
+	plaque_sb.corner_radius_bottom_right = 5
+	plaque_sb.content_margin_left = 6.0
+	plaque_sb.content_margin_right = 6.0
+	plaque_sb.content_margin_top = 6.0
+	plaque_sb.content_margin_bottom = 6.0
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(520.0, 280.0)
+	frame.add_theme_stylebox_override("panel", plaque_sb)
+	center.add_child(frame)
+
+	var inner := PanelContainer.new()
+	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(20, 16))
+	frame.add_child(inner)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	inner.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
+	vb.add_child(hdr)
+
+	var seal_panel := PanelContainer.new()
+	var seal_sb := StyleBoxFlat.new()
+	seal_sb.bg_color = _assets.color_of("vermilion_red")
+	seal_sb.border_color = Color("D4B06A")
+	seal_sb.border_width_left = 1
+	seal_sb.border_width_top = 1
+	seal_sb.border_width_right = 1
+	seal_sb.border_width_bottom = 1
+	seal_sb.content_margin_left = 8.0
+	seal_sb.content_margin_right = 8.0
+	seal_sb.content_margin_top = 3.0
+	seal_sb.content_margin_bottom = 3.0
+	seal_panel.add_theme_stylebox_override("panel", seal_sb)
+	hdr.add_child(seal_panel)
+
+	var seal_lbl := Label.new()
+	seal_lbl.text = "【危船禁航】"
+	seal_lbl.add_theme_font_override("font", _tb.bold_font())
+	seal_lbl.add_theme_font_size_override("font_size", 14)
+	seal_lbl.add_theme_color_override("font_color", _assets.color_of("parchment_card"))
+	seal_panel.add_child(seal_lbl)
+
+	var title_lbl := Label.new()
+	title_lbl.text = "船體耐久已達紅線（≤ 20%）"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.add_theme_font_override("font", _tb.bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 19)
+	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	hdr.add_child(title_lbl)
+
+	var btn_x := Button.new()
+	btn_x.name = "BtnCloseDangerPlaque"
+	btn_x.text = "✕"
+	btn_x.custom_minimum_size = Vector2(34.0, 30.0)
+	_tb.style_secondary_button(btn_x)
+	btn_x.pressed.connect(close_active_modal)
+	hdr.add_child(btn_x)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(0.0, 2.0)
+	sep.color = _assets.color_of("vermilion_red")
+	vb.add_child(sep)
+
+	_danger_body_lbl = Label.new()
+	_danger_body_lbl.name = "DangerBodyLabel"
+	_danger_body_lbl.text = "船體耐久已達紅線，禁止出海遠航。"
+	_danger_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_danger_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_danger_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_danger_body_lbl.add_theme_font_size_override("font_size", 15)
+	_danger_body_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	vb.add_child(_danger_body_lbl)
+
+	var btn_ack := Button.new()
+	btn_ack.name = "BtnAckDangerWarning"
+	btn_ack.text = "知悉"
+	btn_ack.custom_minimum_size = Vector2(140.0, 38.0)
+	btn_ack.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_tb.style_primary_button(btn_ack)
+	btn_ack.pressed.connect(close_active_modal)
+	vb.add_child(btn_ack)
+
 
 
 func _build_calibration_bar(hud_root: Control, top_h: float, sb_w: float) -> void:
@@ -399,12 +534,14 @@ func _build_toast_banner(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_toast_lbl = Label.new()
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast_lbl.add_theme_font_override("font", _tb.bold_font())
 	_toast_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
 	_toast_panel.add_child(_toast_lbl)
 
 
 func show_toast(msg: String) -> void:
+	_last_toast_message = msg
 	if _toast_lbl == null or _toast_panel == null:
 		return
 	_toast_lbl.text = msg
@@ -417,6 +554,9 @@ func _process(delta: float) -> void:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _toast_panel != null:
 			_toast_panel.visible = false
+
+	if _map_canvas != null:
+		_map_canvas.tick_transient_highlights(delta)
 
 	# WASD / 方向鍵鏡頭平移（彈窗開啟或城內景時停用）
 	var modal_open: bool = not _active_modal_id.is_empty()
@@ -455,6 +595,8 @@ func refresh_ui() -> void:
 		_fleet_sidebar.refresh()
 	if _map_canvas != null:
 		_map_canvas.refresh_fleets()
+	if _port_info_popup != null and _port_info_popup.visible:
+		_port_info_popup.refresh()
 	if _focus_drawer != null and _focus_drawer.visible:
 		_focus_drawer.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
@@ -475,6 +617,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif ke.keycode == KEY_ESCAPE:
 			if modal_open:
 				close_active_modal()
+				get_viewport().set_input_as_handled()
+				return
+			elif _port_info_popup != null and _port_info_popup.visible:
+				close_port_info_popup()
 				get_viewport().set_input_as_handled()
 				return
 			elif _focus_drawer != null and _focus_drawer.visible:
@@ -520,6 +666,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			_apply_zoom(_camera.zoom.x / ZOOM_STEP_FACTOR)
 			return
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and mb.double_click and not _calibration_mode and _map_canvas != null:
+			var wp_dbl: Vector2 = _map_canvas.get_local_mouse_position()
+			var dbl_hit: String = _map_canvas.find_node_at_pos(wp_dbl)
+			if not dbl_hit.is_empty() and _session != null and _session.is_port_node(dbl_hit):
+				_pointer_down = false
+				_pointer_dragged = false
+				_dragging_node_id = ""
+				handle_map_left_click(dbl_hit, true)
+				get_viewport().set_input_as_handled()
+				return
 		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
 			if mb.pressed:
 				_pointer_down = true
@@ -533,27 +689,48 @@ func _unhandled_input(event: InputEvent) -> void:
 					_dragging_node_id = _map_canvas.find_node_at_pos(wp)
 			else:
 				if _pointer_down and mb.button_index == _pointer_button:
-					if _dragging_node_id.is_empty() and not _pointer_dragged and mb.button_index == MOUSE_BUTTON_LEFT:
+					if _dragging_node_id.is_empty() and not _pointer_dragged and _map_canvas != null:
 						var wp_up: Vector2 = _map_canvas.get_local_mouse_position()
-						var badge_hit: Dictionary = _map_canvas.find_badge_at_pos(wp_up)
-						if not badge_hit.is_empty():
-							select_node(String(badge_hit["node_id"]), PortFocusDrawer.TAB_FLEETS)
-						else:
-							var hit: String = _map_canvas.find_node_at_pos(wp_up)
-							select_node(hit)
+						if mb.button_index == MOUSE_BUTTON_LEFT:
+							var badge_hit: Dictionary = _map_canvas.find_badge_at_pos(wp_up)
+							if not badge_hit.is_empty():
+								handle_map_left_click(String(badge_hit["node_id"]), false, badge_hit)
+							else:
+								var ship_hit: Dictionary = _map_canvas.find_player_ship_at_pos(wp_up)
+								if not ship_hit.is_empty():
+									handle_map_left_click(
+										String(ship_hit["node_id"]),
+										false,
+										{"node_id": ship_hit["node_id"], "kind": "player", "fleet_id": ship_hit["fleet_id"]}
+									)
+								else:
+									var hit: String = _map_canvas.find_node_at_pos(wp_up)
+									handle_map_left_click(hit, false)
+						elif mb.button_index == MOUSE_BUTTON_RIGHT:
+							var r_hit: String = _map_canvas.find_node_at_pos(wp_up)
+							if r_hit.is_empty():
+								var r_badge: Dictionary = _map_canvas.find_badge_at_pos(wp_up)
+								if not r_badge.is_empty():
+									r_hit = String(r_badge.get("node_id", ""))
+							if not r_hit.is_empty():
+								handle_map_right_click(r_hit)
 					_pointer_down = false
 					_dragging_node_id = ""
 
-	elif event is InputEventMouseMotion and _pointer_down:
+	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
-		if mm.position.distance_to(_pointer_down_screen) > DRAG_CLICK_THRESHOLD_PX:
-			_pointer_dragged = true
-		if not _dragging_node_id.is_empty() and _calibration_mode:
-			_map_canvas.set_node_position(_dragging_node_id, _map_canvas.get_local_mouse_position())
-		elif _pointer_dragged and _camera != null:
-			var screen_delta: Vector2 = mm.position - _pointer_last_screen
-			_set_camera_position(_camera.position - screen_delta / _camera.zoom.x)
-		_pointer_last_screen = mm.position
+		if not _calibration_mode and _map_canvas != null:
+			var hover_id: String = _map_canvas.find_node_at_pos(_map_canvas.get_local_mouse_position())
+			_map_canvas.set_hovered_node(hover_id)
+		if _pointer_down:
+			if mm.position.distance_to(_pointer_down_screen) > DRAG_CLICK_THRESHOLD_PX:
+				_pointer_dragged = true
+			if not _dragging_node_id.is_empty() and _calibration_mode:
+				_map_canvas.set_node_position(_dragging_node_id, _map_canvas.get_local_mouse_position())
+			elif _pointer_dragged and _camera != null:
+				var screen_delta: Vector2 = mm.position - _pointer_last_screen
+				_set_camera_position(_camera.position - screen_delta / _camera.zoom.x)
+			_pointer_last_screen = mm.position
 
 
 func _apply_zoom(target_zoom: float) -> void:
@@ -605,6 +782,11 @@ func _on_drawer_closed() -> void:
 
 func _on_drawer_world_mutated(status_msg: String) -> void:
 	refresh_ui()
+	if _active_modal_id == MODAL_DANGER_WARNING and _session != null and _session.is_ready() and _fleet_sidebar != null:
+		var sel_fid: String = _fleet_sidebar.selected_fleet_id()
+		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
+		if fl == null or not _session.world().fleet_requires_mandatory_repair(fl):
+			close_active_modal()
 	if _accounting_modal != null and _accounting_modal.visible:
 		_last_accounting_refresh_day = _current_world_day()
 		_accounting_modal.refresh()
@@ -664,6 +846,10 @@ func enter_city_view(city_id: String) -> void:
 		toggle_calibration_mode()
 	if _focus_drawer != null and _focus_drawer.visible:
 		select_node("")
+	close_port_info_popup()
+	close_active_modal()
+	if _map_canvas != null:
+		_map_canvas.set_hovered_node("")
 	_view_mode = VIEW_CITY
 	_current_city_id = city_id
 	if _map_canvas != null:
@@ -702,6 +888,45 @@ func active_modal_id() -> String:
 	return _active_modal_id
 
 
+func market_context() -> Dictionary:
+	return _market_context.duplicate(true)
+
+
+func last_toast_message() -> String:
+	return _last_toast_message
+
+
+func open_port_info_popup(port_id: String) -> void:
+	if _port_info_popup == null or port_id.is_empty():
+		return
+	if _view_mode != VIEW_SEAMAP:
+		return
+	_port_info_popup.open_for_port(port_id)
+
+
+func close_port_info_popup() -> void:
+	if _port_info_popup != null and _port_info_popup.visible:
+		_port_info_popup.close_popup()
+
+
+func _on_port_info_popup_closed() -> void:
+	if _map_canvas != null and _focus_drawer != null and not _focus_drawer.visible:
+		_map_canvas.set_selected_node("")
+
+
+func _on_popup_fleet_selected(fleet_id: String) -> void:
+	if _fleet_sidebar != null and not fleet_id.is_empty():
+		_fleet_sidebar.select_fleet(fleet_id, true)
+
+
+func open_market_trade_modal(port_id: String, fleet_id: String, channel: String) -> void:
+	open_exclusive_modal(MODAL_MARKET_TRADE, {
+		"port_id": port_id,
+		"fleet_id": fleet_id,
+		"channel": channel,
+	})
+
+
 func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
@@ -714,11 +939,42 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_last_accounting_refresh_day = _current_world_day()
 		_accounting_modal.open_modal(int(opts.get("tab_idx", -1)))
 		return
+	if modal_id == MODAL_DANGER_WARNING:
+		if _danger_plaque == null:
+			return
+		_active_modal_id = MODAL_DANGER_WARNING
+		if _danger_body_lbl != null:
+			var msg_txt: String = String(opts.get("message", "船體耐久已達 ≤ 20% 紅線，禁止出海遠航，請先於右側船隊管理欄修船。"))
+			_danger_body_lbl.text = msg_txt
+		_danger_plaque.visible = true
+		return
+	if modal_id == MODAL_MARKET_TRADE:
+		if _placeholder_modal == null:
+			return
+		var pid: String = String(opts.get("port_id", ""))
+		var fid: String = String(opts.get("fleet_id", ""))
+		var ch: String = String(opts.get("channel", "market_ship"))
+		_market_context = {
+			"port_id": pid,
+			"fleet_id": fid,
+			"channel": ch,
+		}
+		_active_modal_id = MODAL_MARKET_TRADE
+		var p_zh: String = _session.node_name_zh(pid) if _session != null and not pid.is_empty() else pid
+		var ch_zh: String = "市集 ⇄ 船艙（免中轉）" if ch == "market_ship" else "市集 ⇄ 本號商棧"
+		if _placeholder_title_lbl != null:
+			_placeholder_title_lbl.text = "%s — 港口雙價市場" % p_zh
+		if _placeholder_body_lbl != null:
+			_placeholder_body_lbl.text = "已鎖定通道：%s\n目標船隊：%s\n完整雙價買賣、倉船裝卸與 30 天牙行走勢圖將於下一批次（Batch 3）掛載。" % [ch_zh, fid if not fid.is_empty() else "—"]
+		_placeholder_modal.visible = true
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
 	if _placeholder_title_lbl != null:
 		_placeholder_title_lbl.text = String(PLACEHOLDER_MODAL_TITLES.get(modal_id, "功能視窗"))
+	if _placeholder_body_lbl != null:
+		_placeholder_body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
 	_placeholder_modal.visible = true
 
 
@@ -728,6 +984,8 @@ func close_active_modal() -> void:
 		_accounting_modal.close_modal()
 	if _placeholder_modal != null:
 		_placeholder_modal.visible = false
+	if _danger_plaque != null:
+		_danger_plaque.visible = false
 
 
 func open_accounting_modal(tab_idx: int = -1) -> void:
@@ -751,7 +1009,15 @@ func _on_accounting_modal_closed() -> void:
 		_active_modal_id = ""
 
 
-func _on_fleet_sidebar_selected(_fleet_id: String) -> void:
+func _on_fleet_sidebar_selected(fleet_id: String) -> void:
+	if _active_modal_id == MODAL_MARKET_TRADE:
+		_market_context["fleet_id"] = fleet_id
+	if _session != null and _session.is_ready() and _map_canvas != null and _view_mode == VIEW_SEAMAP:
+		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(fleet_id)
+		if fl != null and fl.status == Fleet.STATUS_SAILING:
+			var np: Array = _session.fleet_active_route_node_path(fl)
+			if not np.is_empty():
+				_map_canvas.set_highlighted_route(np, true)
 	if _focus_drawer != null and _focus_drawer.visible:
 		_focus_drawer.refresh()
 
@@ -763,6 +1029,174 @@ func _on_sidebar_modal_requested(modal_id: String) -> void:
 func _on_sidebar_good_focused(good_id: String) -> void:
 	if _session != null and not good_id.is_empty():
 		show_toast("已聚焦貨物：%s" % _session.good_name_zh(good_id))
+
+
+func handle_map_left_click(node_id: String, is_double_click: bool = false, badge_hit: Dictionary = {}) -> Dictionary:
+	if _session == null or not _session.is_ready():
+		return {"ok": false, "action": "not_ready"}
+
+	var is_player_hit: bool = not badge_hit.is_empty() and (String(badge_hit.get("kind", "")) == "player" or badge_hit.has("fleet_id"))
+	if is_player_hit:
+		var hit_nid: String = String(badge_hit.get("node_id", node_id))
+		var target_fid: String = String(badge_hit.get("fleet_id", ""))
+		if target_fid.is_empty() and not hit_nid.is_empty():
+			var grp_p: Array = _session.fleets_by_discrete_node().get(hit_nid, {}).get("player_fleets", [])
+			if not grp_p.is_empty():
+				target_fid = String((grp_p[0] as Fleet.FleetInstance).fleet_id)
+		if not target_fid.is_empty() and _fleet_sidebar != null:
+			_fleet_sidebar.select_fleet(target_fid, true)
+			var sel_fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(target_fid)
+			if _map_canvas != null:
+				if sel_fl != null and sel_fl.status == Fleet.STATUS_SAILING:
+					_map_canvas.set_highlighted_route(_session.fleet_active_route_node_path(sel_fl), true)
+				else:
+					_map_canvas.clear_highlighted_route()
+		if _session.is_port_node(hit_nid):
+			if is_double_click:
+				enter_city_view(hit_nid)
+				return {"ok": true, "action": "enter_city", "city_id": hit_nid}
+			if _map_canvas != null:
+				_map_canvas.set_selected_node(hit_nid)
+			open_port_info_popup(hit_nid)
+		else:
+			if _map_canvas != null:
+				_map_canvas.set_selected_node(hit_nid)
+			close_port_info_popup()
+		return {"ok": true, "action": "select_player_fleet", "fleet_id": target_fid, "node_id": hit_nid}
+
+	if node_id.is_empty():
+		close_port_info_popup()
+		if _map_canvas != null:
+			_map_canvas.set_selected_node("")
+			_map_canvas.clear_highlighted_route()
+		return {"ok": true, "action": "clear"}
+
+	if _session.is_port_node(node_id):
+		if is_double_click:
+			enter_city_view(node_id)
+			return {"ok": true, "action": "enter_city", "city_id": node_id}
+		if _map_canvas != null:
+			_map_canvas.set_selected_node(node_id)
+		open_port_info_popup(node_id)
+		return {"ok": true, "action": "open_port_popup", "port_id": node_id}
+
+	# 海上航點節點：若該點有我方在航船隊，直接選中該隊並高亮航線
+	close_port_info_popup()
+	var wp_grp: Array = _session.fleets_by_discrete_node().get(node_id, {}).get("player_fleets", [])
+	if not wp_grp.is_empty():
+		var wp_fl: Fleet.FleetInstance = wp_grp[0]
+		if _fleet_sidebar != null:
+			_fleet_sidebar.select_fleet(wp_fl.fleet_id, true)
+		if _map_canvas != null:
+			_map_canvas.set_selected_node(node_id)
+			_map_canvas.set_highlighted_route(_session.fleet_active_route_node_path(wp_fl), true)
+		return {"ok": true, "action": "select_player_fleet", "fleet_id": wp_fl.fleet_id, "node_id": node_id}
+
+	if _map_canvas != null:
+		_map_canvas.set_selected_node(node_id)
+		_map_canvas.clear_highlighted_route()
+	return {"ok": true, "action": "select_waypoint", "node_id": node_id}
+
+
+func handle_map_right_click(node_id: String) -> Dictionary:
+	if node_id.is_empty() or _session == null or not _session.is_ready():
+		return {"ok": false, "action": "noop"}
+
+	# 規則 3：右鍵點擊海上要衝 / 航點
+	if not _session.is_port_node(node_id):
+		var wp_msg: String = "海上要衝不可停泊，請右鍵點擊目標港口"
+		show_toast(wp_msg)
+		if _map_canvas != null:
+			_map_canvas.set_transient_highlight_node(node_id)
+		return {"ok": false, "action": "waypoint_blocked", "node_id": node_id, "message": wp_msg}
+
+	var world: World = _session.world()
+	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
+	var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
+	if fl == null:
+		var all_pf: Array = _session.all_player_fleets()
+		if not all_pf.is_empty():
+			fl = all_pf[0] as Fleet.FleetInstance
+			sel_fid = fl.fleet_id
+
+	# 規則 4：選中船隊正在海上航行（有商棧開市，無商棧提示）
+	if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		var has_wh: bool = world.get_player_warehouse(node_id, _session.player_id()) != null
+		if has_wh:
+			open_market_trade_modal(node_id, sel_fid, "market_wh")
+			return {
+				"ok": true,
+				"action": "open_market",
+				"channel": "market_wh",
+				"port_id": node_id,
+				"fleet_id": sel_fid,
+			}
+		var sail_msg: String = "當前選中船隊正在海上航行，且該港無本號商棧；請先於右欄選中停泊船隊"
+		show_toast(sail_msg)
+		return {"ok": false, "action": "sailing_no_warehouse", "port_id": node_id, "message": sail_msg}
+
+	var cur_port: String = String(fl.current_port_id)
+	# 規則 1：右鍵點擊選中停泊船隊所在港口 -> 開啟市場雙價交易（船艙通道）
+	if cur_port == node_id:
+		open_market_trade_modal(node_id, fl.fleet_id, "market_ship")
+		return {
+			"ok": true,
+			"action": "open_market",
+			"channel": "market_ship",
+			"port_id": node_id,
+			"fleet_id": fl.fleet_id,
+		}
+
+	# 規則 2：右鍵點擊外港城市 -> A. 紅燈危船禁航 -> B. 修船/停泊冷卻 -> C. 即刻啟航
+	if world.fleet_requires_mandatory_repair(fl):
+		var warn_msg: String = "船隊「%s」目前最低船體耐久已達 ≤ 20%% 紅線，依海事法規嚴禁出海遠航。\n\n請於右側「船隊狀態 → 船隊管理」欄點擊「🔧 修船」（現金不足時提供「🔧 緊急賒帳修至40%%」），修離紅線後即可立即右鍵啟航。" % _session.fleet_display_name(fl)
+		open_exclusive_modal(MODAL_DANGER_WARNING, {"message": warn_msg, "fleet_id": fl.fleet_id})
+		return {"ok": false, "action": "blocked_red_hull", "port_id": node_id, "fleet_id": fl.fleet_id, "message": warn_msg}
+
+	var cur_tick: int = world.current_tick()
+	if fl.is_repairing(cur_tick):
+		var rem_rep: int = maxi(1, fl.repair_complete_tick - cur_tick)
+		var rep_msg: String = "%s 正在船塢維修中，剩餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
+		show_toast(rep_msg)
+		return {"ok": false, "action": "blocked_cooldown", "reason": "repairing", "remaining_hours": rem_rep, "message": rep_msg}
+
+	var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
+	if cur_tick < earliest:
+		var rem_stay: int = maxi(1, earliest - cur_tick)
+		var stay_msg: String = "%s 停泊整備未滿，剩餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_stay]
+		show_toast(stay_msg)
+		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}
+
+	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
+	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, node_id)
+	if not bool(dep_res.get("ok", false)):
+		var err_s: String = String(dep_res.get("error", "出航失敗"))
+		show_toast(err_s)
+		return {"ok": false, "action": "depart_failed", "message": err_s}
+
+	var route_np: Array = _session.fleet_active_route_node_path(fl)
+	if _map_canvas != null and not route_np.is_empty():
+		_map_canvas.set_highlighted_route(route_np, true)
+	refresh_ui()
+	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
+	var dep_msg: String = "⛵ %s 已拔錨直航 %s（預計航程 %s）" % [
+		_session.fleet_display_name(fl),
+		_session.node_name_zh(node_id),
+		_session.format_ticks_duration(voy_ticks),
+	]
+	if int(pv.get("lighterage_extra_ticks", 0)) > 0:
+		dep_msg += "｜含淺港駁船轉運 +%dh" % int(pv.get("lighterage_extra_ticks", 0))
+	show_toast(dep_msg)
+	return {
+		"ok": true,
+		"action": "departed",
+		"fleet_id": fl.fleet_id,
+		"origin": cur_port,
+		"destination": node_id,
+		"node_path": route_np,
+		"voyage_ticks": voy_ticks,
+		"message": dep_msg,
+	}
 
 
 func _on_return_to_menu() -> void:
@@ -791,6 +1225,10 @@ func get_map_canvas() -> SeaMapCanvas:
 	return _map_canvas
 
 
+func get_port_info_popup() -> PortInfoPopup:
+	return _port_info_popup
+
+
 func get_fleet_sidebar() -> FleetSidebar:
 	return _fleet_sidebar
 
@@ -801,6 +1239,10 @@ func get_modal_stage() -> Control:
 
 func get_placeholder_modal() -> Control:
 	return _placeholder_modal
+
+
+func get_danger_warning_plaque() -> Control:
+	return _danger_plaque
 
 
 func get_city_view_slot() -> Control:
@@ -817,4 +1259,5 @@ func get_accounting_modal() -> AccountingModal:
 
 func is_calibration_bar_visible() -> bool:
 	return _cal_bar != null and _cal_bar.visible
+
 
