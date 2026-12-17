@@ -41,7 +41,7 @@ const BUILDING_SPECS: Array = [
 		"title": "市舶司／衙門",
 		"size_tag": "3×3",
 		"owner_tag": "市政公署",
-		"sub": "⑤ 公庫稅租總覽",
+		"sub": "公庫稅租總覽",
 		"route_modal": "city_yamen_treasury",
 		"gx": 0.4,
 		"gy": -0.2,
@@ -55,7 +55,7 @@ const BUILDING_SPECS: Array = [
 		"title": "牙行與商會館",
 		"size_tag": "2×3",
 		"owner_tag": "行會公所",
-		"sub": "⑦ 牙行商會總廳",
+		"sub": "牙行商會總廳",
 		"route_modal": "city_broker_guild",
 		"gx": 2.9,
 		"gy": 1.3,
@@ -69,7 +69,7 @@ const BUILDING_SPECS: Array = [
 		"title": "官營／民間造船塢",
 		"size_tag": "2×3",
 		"owner_tag": "港務船塢",
-		"sub": "② 船塢造船編組",
+		"sub": "船塢造船編組",
 		"route_modal": "shipyard_fleet",
 		"gx": -3.8,
 		"gy": 3.5,
@@ -83,7 +83,7 @@ const BUILDING_SPECS: Array = [
 		"title": "城內民居院落",
 		"size_tag": "2×2",
 		"owner_tag": "非玩家物業",
-		"sub": "⑩ 城市人口與建築總覽",
+		"sub": "城市人口與建築總覽",
 		"route_modal": "city_info",
 		"gx": -2.6,
 		"gy": -0.8,
@@ -97,7 +97,7 @@ const BUILDING_SPECS: Array = [
 		"title": "城主／他方工坊",
 		"size_tag": "2×2",
 		"owner_tag": "非玩家實業",
-		"sub": "⑩ 城市特產與產能總覽",
+		"sub": "城市特產與產能總覽",
 		"route_modal": "city_info",
 		"gx": 2.8,
 		"gy": -1.3,
@@ -111,7 +111,7 @@ const BUILDING_SPECS: Array = [
 		"title": "本號商棧貨倉",
 		"size_tag": "2×2",
 		"owner_tag": "本號棧房",
-		"sub": "⑥ 商棧貨倉盤點",
+		"sub": "商棧貨倉盤點",
 		"route_modal": "city_warehouse",
 		"gx": 0.6,
 		"gy": 3.3,
@@ -125,7 +125,7 @@ const BUILDING_SPECS: Array = [
 		"title": "本號民居院落",
 		"size_tag": "2×2",
 		"owner_tag": "我方物業",
-		"sub": "⑧ 自有住宅與租金",
+		"sub": "自有住宅與租金",
 		"route_modal": "city_housing",
 		"gx": 3.1,
 		"gy": 3.6,
@@ -139,7 +139,7 @@ const BUILDING_SPECS: Array = [
 		"title": "本號織造工坊",
 		"size_tag": "2×2",
 		"owner_tag": "我方實業",
-		"sub": "⑨ 自有工坊與成本",
+		"sub": "自有工坊與成本",
 		"route_modal": "city_workshop",
 		"gx": 5.0,
 		"gy": 1.1,
@@ -279,7 +279,7 @@ func _build_ui() -> void:
 	add_child(_canvas)
 	_canvas.setup_canvas(_assets, opt_tex)
 
-	# 左上角城池等角總覽橫匾
+	# 左上角深烏木金邊城池等角總覽橫匾
 	var banner := PanelContainer.new()
 	banner.name = "CityInteriorBanner"
 	banner.anchor_left = 0.0
@@ -289,19 +289,24 @@ func _build_ui() -> void:
 	banner.offset_left = 20.0
 	banner.offset_top = 16.0
 	banner.offset_right = 470.0
-	banner.offset_bottom = 90.0
-	_tb.style_framed_parchment_box(banner, 12, 8)
+	banner.offset_bottom = 92.0
+	_tb.style_ebony_plaque_banner(banner, 14, 10)
 	add_child(banner)
+	_tb.attach_drop_shadow(banner, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.50), 5)
 
 	var bhb := HBoxContainer.new()
 	bhb.add_theme_constant_override("separation", 10)
 	banner.add_child(bhb)
 
+	var icon_badge := PanelContainer.new()
+	icon_badge.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(4, 4))
+	bhb.add_child(icon_badge)
+
 	_banner_icon = TextureRect.new()
 	_banner_icon.custom_minimum_size = Vector2(40.0, 40.0)
 	_banner_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_banner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	bhb.add_child(_banner_icon)
+	icon_badge.add_child(_banner_icon)
 
 	var bvb := VBoxContainer.new()
 	bvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -310,17 +315,17 @@ func _build_ui() -> void:
 
 	_banner_title = Label.new()
 	_banner_title.name = "CityBannerTitle"
-	_banner_title.text = "🏯 城內等角營建總覽"
+	_banner_title.text = "城內等角營建總覽"
 	_banner_title.add_theme_font_override("font", _tb.bold_font())
 	_banner_title.add_theme_font_size_override("font_size", 18)
-	_banner_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_banner_title.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	bvb.add_child(_banner_title)
 
 	_banner_sub = Label.new()
 	_banner_sub.name = "CityBannerSub"
 	_banner_sub.text = "點擊城內各座建築開啟對應經營或城情畫牌"
 	_banner_sub.add_theme_font_size_override("font_size", 12)
-	_banner_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_banner_sub.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	_tb.apply_numeric_font(_banner_sub)
 	bvb.add_child(_banner_sub)
 
@@ -420,17 +425,14 @@ func _build_ui() -> void:
 	quay_panel.offset_bottom = -16.0
 	_tb.style_framed_parchment_box(quay_panel, 12, 8)
 	add_child(quay_panel)
+	_tb.attach_parchment_surface(quay_panel, 2.0)
+	_tb.attach_drop_shadow(quay_panel, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.45), 5)
 
 	var q_vb := VBoxContainer.new()
-	q_vb.add_theme_constant_override("separation", 4)
+	q_vb.add_theme_constant_override("separation", 5)
 	quay_panel.add_child(q_vb)
 
-	var q_hdr := Label.new()
-	q_hdr.text = "⚓ 駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）"
-	q_hdr.add_theme_font_override("font", _tb.bold_font())
-	q_hdr.add_theme_font_size_override("font_size", 13)
-	q_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	q_vb.add_child(q_hdr)
+	_tb.create_ledger_section_header(q_vb, "駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）", "bronze_gold", "泊")
 
 	var q_scroll := ScrollContainer.new()
 	q_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -461,7 +463,7 @@ func refresh() -> void:
 	var bc: Dictionary = ci.get("building_counts", {})
 
 	_banner_icon.texture = _assets.get_port_texture(int(ci.get("port_tier", 1)))
-	_banner_title.text = "🏯 【%s】城內等角營建總覽" % String(ci.get("name_zh", _city_id))
+	_banner_title.text = "【%s】城內等角營建總覽" % String(ci.get("name_zh", _city_id))
 	_banner_sub.text = "%s · 人口 %s · 港稅 %s" % [
 		String(ci.get("depth_label_zh", "")),
 		String(ci.get("total_population_text", "0 人")),
@@ -469,13 +471,13 @@ func refresh() -> void:
 	]
 
 	if _building_sub_labels.has("bldg_city_housing"):
-		(_building_sub_labels["bldg_city_housing"] as Label).text = "城內 %d 棟 ➔ ⑩ 城情總覽" % int(bc.get("housing", 0))
+		(_building_sub_labels["bldg_city_housing"] as Label).text = "城內 %d 棟 → 城情總覽" % int(bc.get("housing", 0))
 	if _building_sub_labels.has("bldg_city_workshop"):
-		(_building_sub_labels["bldg_city_workshop"] as Label).text = "全城 %d 間 ➔ ⑩ 城情總覽" % int(bc.get("workshop", 0))
+		(_building_sub_labels["bldg_city_workshop"] as Label).text = "全城 %d 間 → 城情總覽" % int(bc.get("workshop", 0))
 	if _building_sub_labels.has("bldg_player_housing"):
-		(_building_sub_labels["bldg_player_housing"] as Label).text = "本號 %d 棟 ➔ ⑧ 自有住宅" % int(ph.get("owned_count", 0))
+		(_building_sub_labels["bldg_player_housing"] as Label).text = "本號 %d 棟 → 自有住宅" % int(ph.get("owned_count", 0))
 	if _building_sub_labels.has("bldg_player_workshop"):
-		(_building_sub_labels["bldg_player_workshop"] as Label).text = "本號 %d 間 ➔ ⑨ 自有工坊" % int(pw.get("owned_count", 0))
+		(_building_sub_labels["bldg_player_workshop"] as Label).text = "本號 %d 間 → 自有工坊" % int(pw.get("owned_count", 0))
 	if _building_sub_labels.has("bldg_shipyard"):
 		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s（未開放）" % String(bc.get("shipyard_tier_zh", "造船塢"))
 	if _building_sub_labels.has("bldg_warehouse"):
@@ -509,7 +511,7 @@ func _refresh_quay_fleets() -> void:
 		var btn := Button.new()
 		btn.name = "BtnQuayFleet_%s" % fid
 		btn.text = ""
-		btn.custom_minimum_size = Vector2(210.0, 48.0)
+		btn.custom_minimum_size = Vector2(210.0, 46.0)
 		_tb.style_secondary_button(btn, [8, 4])
 		btn.pressed.connect(func() -> void: docked_fleet_clicked.emit(fid))
 		_quay_fleets_box.add_child(btn)
@@ -523,14 +525,14 @@ func _refresh_quay_fleets() -> void:
 
 		var s_ico := TextureRect.new()
 		s_ico.texture = _assets.get_ship_texture(lead_type)
-		s_ico.custom_minimum_size = Vector2(32.0, 32.0)
+		s_ico.custom_minimum_size = Vector2(30.0, 30.0)
 		s_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		s_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		s_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(s_ico)
 
 		var n_lbl := Label.new()
-		n_lbl.text = "⛵ %s (%d艘)" % [_session.fleet_display_name(fl), fl.ships.size()]
+		n_lbl.text = "%s (%d艘)" % [_session.fleet_display_name(fl), fl.ships.size()]
 		n_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		n_lbl.add_theme_font_size_override("font_size", 12)
 		n_lbl.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))

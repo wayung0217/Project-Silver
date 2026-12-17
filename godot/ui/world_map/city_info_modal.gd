@@ -71,23 +71,24 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
+	_tb.attach_parchment_surface(_frame_panel, 5.0)
+	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.60), 6)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "CityInfoRootVBox"
 	root_vb.add_theme_constant_override("separation", 10)
 	_frame_panel.add_child(root_vb)
 
-	# 頂部城池印匾
-	var hdr := HBoxContainer.new()
+	# 頂部烏木金邊城池印匾
+	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(root_vb, 14, 10)
 	hdr.add_theme_constant_override("separation", 12)
-	root_vb.add_child(hdr)
 
 	var ico_slot := PanelContainer.new()
-	_tb.style_good_icon_slot(ico_slot, 4)
+	ico_slot.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(4, 4))
 	hdr.add_child(ico_slot)
 
 	_port_icon = TextureRect.new()
-	_port_icon.custom_minimum_size = Vector2(54.0, 54.0)
+	_port_icon.custom_minimum_size = Vector2(50.0, 50.0)
 	_port_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_port_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ico_slot.add_child(_port_icon)
@@ -97,23 +98,31 @@ func _build_ui() -> void:
 	title_vb.add_theme_constant_override("separation", 2)
 	hdr.add_child(title_vb)
 
+	var t_row := HBoxContainer.new()
+	t_row.add_theme_constant_override("separation", 6)
+	title_vb.add_child(t_row)
+
+	var city_seal := _tb.make_seal_stamp("城", "bronze", 22)
+	city_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t_row.add_child(city_seal)
+
 	_title_lbl = Label.new()
 	_title_lbl.name = "CityInfoTitle"
-	_title_lbl.text = "🏯 城市信息"
+	_title_lbl.text = "城市信息"
 	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 22)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	title_vb.add_child(_title_lbl)
+	_title_lbl.add_theme_font_size_override("font_size", 21)
+	_title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
+	t_row.add_child(_title_lbl)
 
 	_gov_lbl = Label.new()
 	_gov_lbl.name = "CityInfoGovLabel"
 	_gov_lbl.text = "管轄政權：—"
 	_gov_lbl.add_theme_font_size_override("font_size", 13)
-	_gov_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_gov_lbl.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	title_vb.add_child(_gov_lbl)
 
 	var badge_pop := PanelContainer.new()
-	badge_pop.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 6, true))
+	badge_pop.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(12, 6))
 	hdr.add_child(badge_pop)
 	var bpop_vb := VBoxContainer.new()
 	bpop_vb.add_theme_constant_override("separation", 1)
@@ -122,19 +131,19 @@ func _build_ui() -> void:
 	bpop_cap.text = "城池總人口"
 	bpop_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bpop_cap.add_theme_font_size_override("font_size", 11)
-	bpop_cap.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	bpop_cap.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	bpop_vb.add_child(bpop_cap)
 	_pop_badge_lbl = Label.new()
 	_pop_badge_lbl.name = "CityTotalPopBadge"
 	_pop_badge_lbl.text = "0 人"
 	_pop_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pop_badge_lbl.add_theme_font_size_override("font_size", 16)
-	_pop_badge_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_pop_badge_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	_tb.apply_bold_numeric_font(_pop_badge_lbl)
 	bpop_vb.add_child(_pop_badge_lbl)
 
 	var badge_port := PanelContainer.new()
-	badge_port.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 6, false))
+	badge_port.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(12, 6))
 	hdr.add_child(badge_port)
 	var bport_vb := VBoxContainer.new()
 	bport_vb.add_theme_constant_override("separation", 1)
@@ -143,31 +152,27 @@ func _build_ui() -> void:
 	bport_cap.text = "港深與貿易稅"
 	bport_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bport_cap.add_theme_font_size_override("font_size", 11)
-	bport_cap.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	bport_cap.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	bport_vb.add_child(bport_cap)
 	_depth_tax_lbl = Label.new()
 	_depth_tax_lbl.name = "CityDepthTaxBadge"
 	_depth_tax_lbl.text = "—"
 	_depth_tax_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_depth_tax_lbl.add_theme_font_size_override("font_size", 14)
-	_depth_tax_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_depth_tax_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	_tb.apply_bold_numeric_font(_depth_tax_lbl)
 	bport_vb.add_child(_depth_tax_lbl)
 
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseCityInfo"
 	btn_close.text = "✕"
-	btn_close.custom_minimum_size = Vector2(38.0, 38.0)
+	btn_close.custom_minimum_size = Vector2(36.0, 34.0)
+	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.style_secondary_button(btn_close, [8, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
 
-	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 2.0)
-	div.color = _assets.color_of("bronze_gold")
-	root_vb.add_child(div)
-
-	# 中段雙聯面板
+	# 中段雙聯帳冊欄（拆掉 1px 封閉內框，改以純縱向分隔欄線分界）
 	var mid_split := HBoxContainer.new()
 	mid_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid_split.add_theme_constant_override("separation", 12)
@@ -177,19 +182,14 @@ func _build_ui() -> void:
 	var left_card := PanelContainer.new()
 	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 10))
+	left_card.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(6, 4, false))
 	mid_split.add_child(left_card)
 
 	var lvb := VBoxContainer.new()
 	lvb.add_theme_constant_override("separation", 10)
 	left_card.add_child(lvb)
 
-	var lhdr := Label.new()
-	lhdr.text = "👥 城內人口結構（四階層分佈）"
-	lhdr.add_theme_font_override("font", _tb.bold_font())
-	lhdr.add_theme_font_size_override("font_size", 15)
-	lhdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	lvb.add_child(lhdr)
+	_tb.create_ledger_section_header(lvb, "城內人口結構（四階層分佈）", "vermilion_red", "民")
 
 	_pop_bar_box = HBoxContainer.new()
 	_pop_bar_box.name = "PopulationRatioBar"
@@ -201,7 +201,7 @@ func _build_ui() -> void:
 	_pop_cards_grid.name = "PopulationClassCards"
 	_pop_cards_grid.columns = 2
 	_pop_cards_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_pop_cards_grid.add_theme_constant_override("h_separation", 8)
+	_pop_cards_grid.add_theme_constant_override("h_separation", 10)
 	_pop_cards_grid.add_theme_constant_override("v_separation", 8)
 	lvb.add_child(_pop_cards_grid)
 
@@ -209,19 +209,14 @@ func _build_ui() -> void:
 	var right_card := PanelContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 10))
+	right_card.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(14, 4, true))
 	mid_split.add_child(right_card)
 
 	var rvb := VBoxContainer.new()
 	rvb.add_theme_constant_override("separation", 8)
 	right_card.add_child(rvb)
 
-	var rhdr := Label.new()
-	rhdr.text = "★ 本城特產與邊際市價"
-	rhdr.add_theme_font_override("font", _tb.bold_font())
-	rhdr.add_theme_font_size_override("font_size", 15)
-	rhdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	rvb.add_child(rhdr)
+	_tb.create_ledger_section_header(rvb, "本城特產與邊際市價", "bronze_gold", "產")
 
 	var r_scroll := ScrollContainer.new()
 	r_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -231,16 +226,11 @@ func _build_ui() -> void:
 	_specialty_box = VBoxContainer.new()
 	_specialty_box.name = "CitySpecialtiesBox"
 	_specialty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_specialty_box.add_theme_constant_override("separation", 6)
+	_specialty_box.add_theme_constant_override("separation", 4)
 	r_scroll.add_child(_specialty_box)
 
-	# 底部：全城建築分佈 6 張明代木牌圖塊
-	var bot_hdr := Label.new()
-	bot_hdr.text = "🏯 全城建築分佈"
-	bot_hdr.add_theme_font_override("font", _tb.bold_font())
-	bot_hdr.add_theme_font_size_override("font_size", 15)
-	bot_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	root_vb.add_child(bot_hdr)
+	# 底部：全城建築分佈 6 格帳冊統計
+	_tb.create_ledger_section_header(root_vb, "全城建築分佈", "bronze_gold", "建")
 
 	_bldg_tiles_box = HBoxContainer.new()
 	_bldg_tiles_box.name = "CityBuildingTiles"
@@ -271,7 +261,7 @@ func refresh() -> void:
 
 	var tier: int = int(d.get("port_tier", 1))
 	_port_icon.texture = _assets.get_port_texture(tier)
-	_title_lbl.text = "🏯 %s（Lv.%d 港口總覽）" % [String(d.get("name_zh", _city_id)), tier]
+	_title_lbl.text = "%s（Lv.%d 港口總覽）" % [String(d.get("name_zh", _city_id)), tier]
 	_gov_lbl.text = "管轄政權：%s" % String(d.get("gov_name_zh", "自由港"))
 	_pop_badge_lbl.text = String(d.get("total_population_text", "0 人"))
 	_depth_tax_lbl.text = "%s · 稅率 %s" % [String(d.get("depth_label_zh", "")), String(d.get("tax_text", "2%"))]
@@ -290,7 +280,7 @@ func refresh() -> void:
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(0, false, 10, 8))
+		card.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, false, 10, 8))
 		_pop_cards_grid.add_child(card)
 
 		var cvb := VBoxContainer.new()
@@ -302,7 +292,7 @@ func refresh() -> void:
 		cvb.add_child(chb)
 
 		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(10.0, 14.0)
+		sw.custom_minimum_size = Vector2(8.0, 14.0)
 		sw.color = c_col
 		chb.add_child(sw)
 
@@ -341,7 +331,7 @@ func refresh() -> void:
 		for s_i in range(specs.size()):
 			var sp: Dictionary = specs[s_i]
 			var sp_row := PanelContainer.new()
-			sp_row.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(s_i, false, 8, 5))
+			sp_row.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(s_i, false, 8, 5))
 			_specialty_box.add_child(sp_row)
 
 			var shb := HBoxContainer.new()
@@ -392,11 +382,11 @@ func refresh() -> void:
 		["港口市集", "%d 處" % int(bc.get("market", 1)), "五段曲線交易"],
 		["牙行商會", "%d 館" % int(bc.get("broker_guild", 1)), "延遲郵袋情報"],
 	]
-	for t_v in tile_specs:
-		var t: Array = t_v
+	for t_i in range(tile_specs.size()):
+		var t: Array = tile_specs[t_i]
 		var tile := PanelContainer.new()
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 8, false))
+		tile.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(8, 6, t_i > 0))
 		_bldg_tiles_box.add_child(tile)
 
 		var tvb := VBoxContainer.new()

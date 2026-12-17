@@ -9,18 +9,26 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
 const UNOPENED_TITLES: Dictionary = {
-	"shipyard_fleet": "② 船塢修造與船隊編組",
-	"dispatch_autoroute": "③ 派船出航與自動航線",
-	"city_yamen_treasury": "⑤ 市舶司與市政公庫",
-	"city_warehouse": "⑥ 本號商棧貨倉",
-	"city_broker_guild": "⑦ 牙行與商會情報",
+	"shipyard_fleet": "船塢修造與船隊編組",
+	"dispatch_autoroute": "派船出航與自動航線",
+	"city_yamen_treasury": "市舶司與市政公庫",
+	"city_warehouse": "本號商棧貨倉",
+	"city_broker_guild": "牙行與商會情報",
+}
+
+const UNOPENED_SEALS: Dictionary = {
+	"shipyard_fleet": "塢",
+	"dispatch_autoroute": "航",
+	"city_yamen_treasury": "司",
+	"city_warehouse": "棧",
+	"city_broker_guild": "牙",
 }
 
 const UNOPENED_DESCRIPTIONS: Dictionary = {
 	"shipyard_fleet": "造船下單、領船入隊與同港船隊編組整合介面將於後續階段開放。",
 	"dispatch_autoroute": "全自動定期商業航線與多港循迴派單設定將於後續階段開放（手動出航請直接於大海圖右鍵點擊目的港）。",
 	"city_yamen_treasury": "市舶司政令、市政公庫四帳稽查與上貢事務介面將於後續階段開放。",
-	"city_warehouse": "本號各港商棧營建擴倉與盤點明細視窗將於後續階段開放（買賣調撥請開啟 ① 港口市場選擇商棧通道）。",
+	"city_warehouse": "本號各港商棧營建擴倉與盤點明細視窗將於後續階段開放（買賣調撥請開啟港口市場選擇商棧通道）。",
 	"city_broker_guild": "全圖牙行會館遠期情報閱覽與商賈顧問介面將於後續階段開放。",
 }
 
@@ -29,6 +37,7 @@ var _tb: ThemeBuilder = null
 var _modal_id: String = ""
 
 var _frame_panel: PanelContainer = null
+var _hdr_seal_holder: HBoxContainer = null
 var _title_lbl: Label = null
 var _seal_lbl: Label = null
 var _body_lbl: Label = null
@@ -72,37 +81,39 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
+	_tb.attach_parchment_surface(_frame_panel, 5.0)
+	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.60), 6)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "PlaceholderRootVBox"
 	root_vb.add_theme_constant_override("separation", 12)
 	_frame_panel.add_child(root_vb)
 
-	var hdr := HBoxContainer.new()
+	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(root_vb, 14, 10)
 	hdr.add_theme_constant_override("separation", 10)
-	root_vb.add_child(hdr)
+
+	_hdr_seal_holder = HBoxContainer.new()
+	_hdr_seal_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hdr_seal_holder.add_child(_tb.make_seal_stamp("令", "bronze", 22))
+	hdr.add_child(_hdr_seal_holder)
 
 	_title_lbl = Label.new()
 	_title_lbl.name = "PlaceholderModalTitle"
 	_title_lbl.text = "功能視窗"
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 21)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_title_lbl.add_theme_font_size_override("font_size", 20)
+	_title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	hdr.add_child(_title_lbl)
 
 	var btn_close := Button.new()
 	btn_close.name = "BtnClosePlaceholderModal"
 	btn_close.text = "✕"
-	btn_close.custom_minimum_size = Vector2(38.0, 36.0)
+	btn_close.custom_minimum_size = Vector2(36.0, 34.0)
+	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.style_secondary_button(btn_close, [8, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
-
-	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 2.0)
-	div.color = _assets.color_of("bronze_gold")
-	root_vb.add_child(div)
 
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -155,6 +166,10 @@ func _build_ui() -> void:
 
 func open_modal(modal_id: String, subtitle: String = "") -> void:
 	_modal_id = modal_id
+	for ch in _hdr_seal_holder.get_children():
+		_hdr_seal_holder.remove_child(ch)
+		ch.queue_free()
+	_hdr_seal_holder.add_child(_tb.make_seal_stamp(String(UNOPENED_SEALS.get(modal_id, "令")), "bronze", 22))
 	_title_lbl.text = String(UNOPENED_TITLES.get(modal_id, "功能視窗"))
 	var base_desc: String = String(UNOPENED_DESCRIPTIONS.get(modal_id, "此功能模組將於後續批次開放。"))
 	_body_lbl.text = base_desc if subtitle.is_empty() else ("%s\n（%s）" % [base_desc, subtitle])

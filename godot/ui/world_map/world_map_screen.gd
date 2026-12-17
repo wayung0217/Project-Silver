@@ -149,16 +149,6 @@ func _build_scene_nodes() -> void:
 	hud_root.theme = _tb.theme()
 	_hud_layer.add_child(hud_root)
 
-	_top_bar = TopHudBar.new()
-	_top_bar.name = "TopHudBar"
-	hud_root.add_child(_top_bar)
-	_top_bar.setup(_assets, _tb)
-	_top_bar.speed_selected.connect(_on_speed_selected)
-	_top_bar.accounting_requested.connect(_on_accounting_requested)
-	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
-	_top_bar.return_to_menu_requested.connect(_on_return_to_menu)
-	_top_bar.quit_game_requested.connect(_on_quit_game)
-
 	var top_h: float = float(_assets.hud_topbar_height())
 	var sb_w: float = float(_assets.fleet_sidebar_width())
 
@@ -233,6 +223,18 @@ func _build_scene_nodes() -> void:
 	_fleet_sidebar.open_modal_requested.connect(_on_sidebar_modal_requested)
 	_fleet_sidebar.good_focused.connect(_on_sidebar_good_focused)
 	_fleet_sidebar.world_state_mutated.connect(_on_drawer_world_mutated)
+	_tb.attach_drop_shadow(_fleet_sidebar, Vector2(-6.0, 0.0), 14, Color(0.071, 0.055, 0.043, 0.48), 2)
+
+	_top_bar = TopHudBar.new()
+	_top_bar.name = "TopHudBar"
+	hud_root.add_child(_top_bar)
+	_top_bar.setup(_assets, _tb)
+	_top_bar.speed_selected.connect(_on_speed_selected)
+	_top_bar.accounting_requested.connect(_on_accounting_requested)
+	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
+	_top_bar.return_to_menu_requested.connect(_on_return_to_menu)
+	_top_bar.quit_game_requested.connect(_on_quit_game)
+	_tb.attach_drop_shadow(_top_bar, Vector2(0.0, 5.0), 12, Color(0.071, 0.055, 0.043, 0.52), 0)
 
 	_build_toast_banner(hud_root, top_h, sb_w)
 
@@ -289,13 +291,16 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	plaque_sb.corner_radius_top_right = 5
 	plaque_sb.corner_radius_bottom_left = 5
 	plaque_sb.corner_radius_bottom_right = 5
-	plaque_sb.content_margin_left = 6.0
-	plaque_sb.content_margin_right = 6.0
-	plaque_sb.content_margin_top = 6.0
-	plaque_sb.content_margin_bottom = 6.0
+	plaque_sb.shadow_color = Color(0.071, 0.055, 0.043, 0.54)
+	plaque_sb.shadow_size = 16
+	plaque_sb.shadow_offset = Vector2(6.0, 8.0)
+	plaque_sb.content_margin_left = 5.0
+	plaque_sb.content_margin_right = 5.0
+	plaque_sb.content_margin_top = 5.0
+	plaque_sb.content_margin_bottom = 5.0
 
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(520.0, 280.0)
+	frame.custom_minimum_size = Vector2(540.0, 290.0)
 	frame.add_theme_stylebox_override("panel", plaque_sb)
 	center.add_child(frame)
 
@@ -305,65 +310,51 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	inner_sb.corner_radius_top_right = 2
 	inner_sb.corner_radius_bottom_left = 2
 	inner_sb.corner_radius_bottom_right = 2
-	inner_sb.content_margin_left = 20.0
-	inner_sb.content_margin_right = 20.0
-	inner_sb.content_margin_top = 16.0
-	inner_sb.content_margin_bottom = 16.0
+	inner_sb.content_margin_left = 0.0
+	inner_sb.content_margin_right = 0.0
+	inner_sb.content_margin_top = 0.0
+	inner_sb.content_margin_bottom = 0.0
 
 	var inner := PanelContainer.new()
+	inner.clip_contents = true
 	inner.add_theme_stylebox_override("panel", inner_sb)
 	frame.add_child(inner)
+	_tb.attach_parchment_surface(inner, 0.0)
 
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	inner.add_child(vb)
+	var shell_vb := VBoxContainer.new()
+	shell_vb.add_theme_constant_override("separation", 0)
+	inner.add_child(shell_vb)
 
-	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 10)
-	vb.add_child(hdr)
-
-	var seal_panel := PanelContainer.new()
-	var seal_sb := StyleBoxFlat.new()
-	seal_sb.bg_color = _assets.color_of("vermilion_red")
-	seal_sb.border_color = _assets.color_of("toast_border")
-	seal_sb.border_width_left = 1
-	seal_sb.border_width_top = 1
-	seal_sb.border_width_right = 1
-	seal_sb.border_width_bottom = 1
-	seal_sb.content_margin_left = 8.0
-	seal_sb.content_margin_right = 8.0
-	seal_sb.content_margin_top = 3.0
-	seal_sb.content_margin_bottom = 3.0
-	seal_panel.add_theme_stylebox_override("panel", seal_sb)
-	hdr.add_child(seal_panel)
-
-	var seal_lbl := Label.new()
-	seal_lbl.text = "【危船禁航】"
-	seal_lbl.add_theme_font_override("font", _tb.bold_font())
-	seal_lbl.add_theme_font_size_override("font_size", 14)
-	seal_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
-	seal_panel.add_child(seal_lbl)
+	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(shell_vb, 14, 9)
+	hdr.add_child(_tb.make_seal_stamp("禁", "vermilion", 24))
 
 	var title_lbl := Label.new()
-	title_lbl.text = "船體耐久已達紅線（≤ 20%）"
+	title_lbl.text = "危船禁航 · 船體耐久已達紅線（≤ 20%）"
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 19)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	title_lbl.add_theme_font_size_override("font_size", 18)
+	title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
 	hdr.add_child(title_lbl)
 
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseDangerPlaque"
 	btn_x.text = "✕"
-	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
+	btn_x.custom_minimum_size = Vector2(30.0, 28.0)
 	_tb.style_compact_secondary_button(btn_x, [6, 2])
 	btn_x.pressed.connect(close_active_modal)
 	hdr.add_child(btn_x)
 
-	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 2.0)
-	sep.color = _assets.color_of("vermilion_red")
-	vb.add_child(sep)
+	var body_pad := MarginContainer.new()
+	body_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_pad.add_theme_constant_override("margin_left", 22)
+	body_pad.add_theme_constant_override("margin_right", 22)
+	body_pad.add_theme_constant_override("margin_top", 16)
+	body_pad.add_theme_constant_override("margin_bottom", 18)
+	shell_vb.add_child(body_pad)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	body_pad.add_child(vb)
 
 	_danger_body_lbl = Label.new()
 	_danger_body_lbl.name = "DangerBodyLabel"
@@ -1180,7 +1171,7 @@ func handle_map_right_click(node_id: String) -> Dictionary:
 
 	# 規則 2：右鍵點擊外港城市 -> A. 紅燈危船禁航 -> B. 修船/停泊冷卻 -> C. 即刻啟航
 	if world.fleet_requires_mandatory_repair(fl):
-		var warn_msg: String = "船隊「%s」目前最低船體耐久已達 ≤ 20%% 紅線，依海事法規嚴禁出海遠航。\n\n請於右側「船隊狀態 → 船隊管理」欄點擊「🔧 修船」（現金不足時提供「🔧 緊急賒帳修至40%%」），修離紅線後即可立即右鍵啟航。" % _session.fleet_display_name(fl)
+		var warn_msg: String = "船隊「%s」目前最低船體耐久已達 ≤ 20%% 紅線，依海事法規嚴禁出海遠航。\n\n請於右側「船隊狀態 → 一 · 船隊編制」欄點擊「修滿」（現金不足時提供「緊急賒帳修至40%%」），修離紅線後即可立即右鍵啟航。" % _session.fleet_display_name(fl)
 		open_exclusive_modal(MODAL_DANGER_WARNING, {"message": warn_msg, "fleet_id": fl.fleet_id})
 		return {"ok": false, "action": "blocked_red_hull", "port_id": node_id, "fleet_id": fl.fleet_id, "message": warn_msg}
 
@@ -1210,7 +1201,7 @@ func handle_map_right_click(node_id: String) -> Dictionary:
 		_map_canvas.set_highlighted_route(route_np, true)
 	refresh_ui()
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
-	var dep_msg: String = "⛵ %s 已拔錨直航 %s（預計航程 %s）" % [
+	var dep_msg: String = "%s 已拔錨直航 %s（預計航程 %s）" % [
 		_session.fleet_display_name(fl),
 		_session.node_name_zh(node_id),
 		_session.format_ticks_duration(voy_ticks),

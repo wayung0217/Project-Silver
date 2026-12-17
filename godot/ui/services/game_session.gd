@@ -1593,16 +1593,16 @@ func fleet_hull_zone(hull_bf: Array) -> String:
 
 func fleet_status_badge(fl: Fleet.FleetInstance) -> Dictionary:
 	if fl == null:
-		return {"kind": "docked", "label": "⚓ 停泊", "color_key": "bronze_gold"}
+		return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "bronze_gold"}
 	# 嚴格優先序：1. 海戰（預留）> 2. 自動航線 > 3. 航行 / 停泊
 	var in_combat: bool = false
 	if in_combat:
-		return {"kind": "combat", "label": "⚔️ 海戰", "color_key": "vermilion_red"}
+		return {"kind": "combat", "seal": "戰", "label": "海戰", "color_key": "vermilion_red"}
 	if _world != null and _world.get_player_auto_route(fl.fleet_id) != null:
-		return {"kind": "auto", "label": "🔄 自動", "color_key": "profit_green"}
+		return {"kind": "auto", "seal": "自", "label": "自動", "color_key": "profit_green"}
 	if fl.status == Fleet.STATUS_SAILING:
-		return {"kind": "sailing", "label": "⛵ 航行", "color_key": "bronze_gold"}
-	return {"kind": "docked", "label": "⚓ 停泊", "color_key": "secondary_ink"}
+		return {"kind": "sailing", "seal": "航", "label": "航行", "color_key": "bronze_gold"}
+	return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "secondary_ink"}
 
 
 func fleet_remaining_voyage_ticks(fl: Fleet.FleetInstance) -> int:
@@ -1689,7 +1689,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 			"visible": true,
 			"enabled": true,
 			"is_danger": false,
-			"label": "🔧 修滿 (-%s 兩)" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
+			"label": "修滿 (-%s 兩)" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
 			"cost_raw": full_cost_raw,
 			"remaining_ticks": int(q_full.get("fleet_repair_ticks", 0)),
 			"target_ratio": null,
@@ -1706,7 +1706,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 					"visible": true,
 					"enabled": true,
 					"is_danger": false,
-					"label": "🔧 修至40%% (-%s 兩)" % format_money_raw(em_cost_raw, HUD_SILVER_DECIMALS),
+					"label": "修至40%% (-%s 兩)" % format_money_raw(em_cost_raw, HUD_SILVER_DECIMALS),
 					"cost_raw": em_cost_raw,
 					"remaining_ticks": int((em_q["quote"] as Dictionary).get("fleet_repair_ticks", 0)),
 					"target_ratio": em_ratio,
@@ -1716,7 +1716,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 				"visible": true,
 				"enabled": true,
 				"is_danger": true,
-				"label": "🔧 緊急賒帳修至40%",
+				"label": "緊急賒帳修至40%",
 				"cost_raw": em_cost_raw,
 				"remaining_ticks": int((em_q["quote"] as Dictionary).get("fleet_repair_ticks", 0)),
 				"target_ratio": em_ratio,
@@ -1884,7 +1884,7 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		"total_cannons": int(crew_sum["total_cannons"]),
 		"speed_text": format_frac_decimal(BigFrac.from_int_frac(eff_spd), 2) + " 格/刻",
 		"deterrence_text": format_frac_decimal(crew_sum["total_deterrence_bf"], 1),
-		"captain_text": "待指派",
+		"captain_text": "尚未指派",
 		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩/日",
 		"ship_rows": ship_rows,
 		"cargo_rows": cargo_rows,
@@ -2332,20 +2332,20 @@ func compute_effective_channel_quotes(
 			left_max = max_fleet_units_for_transfer(fl, good_id, wh.quantity_of(good_id))
 			left_eff = left_max if batch_size <= 0 else mini(batch_size, left_max)
 		if left_eff > 0:
-			left_top = "裝載上船 ▶"
+			left_top = "裝載上船 →"
 			left_sub = "%d 件（免稅）" % left_eff
 		else:
-			left_top = "裝載上船 ▶"
+			left_top = "裝載上船 →"
 			left_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "無庫存 / 滿艙"
 
 		if fl_ok and wh != null:
 			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
 			right_eff = right_max if batch_size <= 0 else mini(batch_size, right_max)
 		if right_eff > 0:
-			right_top = "◀ 卸入商棧"
+			right_top = "← 卸入商棧"
 			right_sub = "%d 件（免稅）" % right_eff
 		else:
-			right_top = "◀ 卸入商棧"
+			right_top = "← 卸入商棧"
 			right_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "船艙無貨"
 
 	return {

@@ -1,7 +1,7 @@
 extends PanelContainer
-## M6 v7.2 HUD-1 頂部全寬狀態列（x=0, y=0, w=1920, h=56）：
+## M6 v7.2 HUD-1 頂部全寬狀態列（x=0, y=0, w=1920, h=64）：
 ## 左側：嘉靖紀年節氣＋第N日 HH:00（tnum）、玩家庫銀（兩位小數＋銀錠圖示）、商號聲望預留顯示；
-## 右側：帳房 (F)、僅城內景顯示之「🌊 出海圖」、流速控制（暫停 / 1x / 2x / 3x）與系統選單。
+## 右側：帳房 (F)、僅城內景顯示之「出海圖」、深木凹槽流速控制（暫停 / 1x / 2x / 3x）與系統選單。
 ## 移除舊版季風摘要、在航船隊數摘要、焦點港口文字與海圖頂欄進城按鈕。
 
 signal speed_selected(speed_level: int)
@@ -17,11 +17,12 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const HUD_FONT_SIZE: int = 16
 const BTN_FONT_SIZE: int = 13
 const BTN_HEIGHT: float = 28.0
+const SPEED_BTN_HEIGHT: float = 24.0
 const SILVER_ICON_SIZE: float = 24.0
-const SPEED_BTN_MIN_W: float = 64.0
-const ACCT_BTN_MIN_W: float = 116.0
-const EXIT_SEA_BTN_MIN_W: float = 110.0
-const SYS_BTN_MIN_W: float = 66.0
+const SPEED_BTN_MIN_W: float = 54.0
+const ACCT_BTN_MIN_W: float = 98.0
+const EXIT_SEA_BTN_MIN_W: float = 86.0
+const SYS_BTN_MIN_W: float = 64.0
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -111,32 +112,36 @@ func _build_ui() -> void:
 
 	_btn_accounting = Button.new()
 	_btn_accounting.name = "BtnAccounting"
-	_btn_accounting.text = "📒 帳房 (F)"
+	_btn_accounting.text = "帳房 (F)"
 	_btn_accounting.custom_minimum_size = Vector2(ACCT_BTN_MIN_W, BTN_HEIGHT)
 	_btn_accounting.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_accounting.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_primary_button(_btn_accounting, [10, 2])
+	_tb.style_compact_primary_button(_btn_accounting, [12, 2])
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
 
 	_btn_exit_to_seamap = Button.new()
 	_btn_exit_to_seamap.name = "BtnExitToSeaMap"
-	_btn_exit_to_seamap.text = "🌊 出海圖"
+	_btn_exit_to_seamap.text = "出海圖"
 	_btn_exit_to_seamap.custom_minimum_size = Vector2(EXIT_SEA_BTN_MIN_W, BTN_HEIGHT)
 	_btn_exit_to_seamap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_exit_to_seamap.visible = false
 	_btn_exit_to_seamap.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_primary_button(_btn_exit_to_seamap, [10, 2])
+	_tb.style_compact_primary_button(_btn_exit_to_seamap, [12, 2])
 	_btn_exit_to_seamap.pressed.connect(func() -> void: exit_to_seamap_requested.emit())
 	hbox.add_child(_btn_exit_to_seamap)
 
 	hbox.add_child(_make_divider())
 
+	var speed_well_hb: HBoxContainer = _tb.create_tab_well(hbox, 3, 2, 3)
+	var speed_well: Control = speed_well_hb.get_parent() as Control
+	speed_well.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
 	var speed_specs: Array = [
-		{"level": 0, "label": "⏸ 暫停"},
-		{"level": 1, "label": "▶ 1x"},
-		{"level": 2, "label": "▶▶ 2x"},
-		{"level": 3, "label": "▶▶▶ 3x"},
+		{"level": 0, "label": "暫停"},
+		{"level": 1, "label": "1x"},
+		{"level": 2, "label": "2x"},
+		{"level": 3, "label": "3x"},
 	]
 	for sp_v in speed_specs:
 		var sp: Dictionary = sp_v
@@ -144,23 +149,23 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.name = "BtnSpeed_%d" % lvl
 		btn.text = String(sp["label"])
-		btn.custom_minimum_size = Vector2(SPEED_BTN_MIN_W, BTN_HEIGHT)
+		btn.custom_minimum_size = Vector2(SPEED_BTN_MIN_W, SPEED_BTN_HEIGHT)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_tb.apply_numeric_font(btn)
 		btn.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 		btn.pressed.connect(func() -> void: speed_selected.emit(lvl))
-		hbox.add_child(btn)
+		speed_well_hb.add_child(btn)
 		_speed_buttons[lvl] = btn
 
 	hbox.add_child(_make_divider())
 
 	_btn_system = MenuButton.new()
 	_btn_system.name = "BtnSystem"
-	_btn_system.text = "⚙ 系統"
+	_btn_system.text = "系統"
 	_btn_system.custom_minimum_size = Vector2(SYS_BTN_MIN_W, BTN_HEIGHT)
 	_btn_system.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_system.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_secondary_button(_btn_system, [8, 2])
+	_tb.style_compact_secondary_button(_btn_system, [10, 2])
 	var popup: PopupMenu = _btn_system.get_popup()
 	popup.add_item("返回主選單", 1)
 	popup.add_separator()
@@ -210,9 +215,9 @@ func _refresh_speed_highlight(active_speed: int) -> void:
 		var lvl: int = int(lvl_v)
 		var btn: Button = _speed_buttons[lvl_v] as Button
 		if lvl == active_speed:
-			_tb.style_compact_primary_button(btn, [8, 2])
+			_tb.style_compact_active_subtab(btn, [8, 2])
 		else:
-			_tb.style_compact_secondary_button(btn, [8, 2])
+			_tb.style_compact_inactive_subtab(btn, [8, 2])
 
 
 func get_controls() -> Dictionary:

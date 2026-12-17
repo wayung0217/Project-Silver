@@ -55,20 +55,21 @@ func _draw() -> void:
 		return
 
 	var bg_c: Color = _assets.color_of("parchment_card_wash")
-	var border_c: Color = _assets.color_of("parchment_divider")
-	var grid_c: Color = _assets.color_of("chart_grid_line")
+	var axis_c: Color = _assets.color_of("ledger_rule")
+	var grid_c: Color = Color(axis_c.r, axis_c.g, axis_c.b, 0.34)
 	var ink_sub: Color = _assets.color_of("secondary_ink")
 	var mkt_c: Color = _assets.color_of("chart_market_red")
 	var own_c: Color = _assets.color_of("chart_owner_blue")
 	var ref_c: Color = _assets.color_of("bronze_gold")
 
-	draw_rect(Rect2(Vector2.ZERO, size), bg_c, true)
-	draw_rect(Rect2(Vector2.ZERO, size), border_c, false, 1.0)
+	# 宣紙淡墨烏絲欄底圖（去除封閉 1px 網頁框線，僅保留底欄與軸線）
+	draw_rect(Rect2(Vector2.ZERO, size), Color(bg_c.r, bg_c.g, bg_c.b, 0.55), true)
+	draw_line(Vector2(0.0, size.y - 1.0), Vector2(size.x, size.y - 1.0), Color(axis_c.r, axis_c.g, axis_c.b, 0.55), 1.0)
 
 	var pw: float = maxf(24.0, size.x - PAD_LEFT - PAD_RIGHT)
 	var ph: float = maxf(24.0, size.y - PAD_TOP - PAD_BOTTOM)
 	var plot_rect := Rect2(Vector2(PAD_LEFT, PAD_TOP), Vector2(pw, ph))
-	draw_rect(plot_rect, Color(bg_c.r, bg_c.g, bg_c.b, 0.7), true)
+	draw_rect(plot_rect, Color(0.97, 0.945, 0.895, 0.65), true)
 
 	if _points.is_empty():
 		draw_string(
@@ -137,8 +138,8 @@ func _draw() -> void:
 			ink_sub
 		)
 
-	draw_line(Vector2(PAD_LEFT, PAD_TOP + ph), Vector2(PAD_LEFT + pw, PAD_TOP + ph), border_c, 1.2)
-	draw_line(Vector2(PAD_LEFT, PAD_TOP), Vector2(PAD_LEFT, PAD_TOP + ph), border_c, 1.2)
+	draw_line(Vector2(PAD_LEFT, PAD_TOP + ph), Vector2(PAD_LEFT + pw, PAD_TOP + ph), axis_c, 1.2)
+	draw_line(Vector2(PAD_LEFT, PAD_TOP), Vector2(PAD_LEFT, PAD_TOP + ph), axis_c, 1.2)
 
 	if _ref_avg_raw >= 0:
 		var ry: float = PAD_TOP + ph * (1.0 - float(_ref_avg_raw - y_lo_raw) / float(span_raw))

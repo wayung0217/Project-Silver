@@ -78,6 +78,21 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wash)
 
+	var menu_shadow := Panel.new()
+	menu_shadow.name = "MenuCardDropShadow"
+	menu_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ms_sb := StyleBoxFlat.new()
+	ms_sb.bg_color = Color(0.08, 0.06, 0.05, 0.90)
+	ms_sb.corner_radius_top_left = 6
+	ms_sb.corner_radius_top_right = 6
+	ms_sb.corner_radius_bottom_left = 6
+	ms_sb.corner_radius_bottom_right = 6
+	ms_sb.shadow_color = Color(0.071, 0.055, 0.043, 0.55)
+	ms_sb.shadow_size = 18
+	ms_sb.shadow_offset = Vector2(6.0, 8.0)
+	menu_shadow.add_theme_stylebox_override("panel", ms_sb)
+	add_child(menu_shadow)
+
 	# 2. 置中立體做舊烏木青銅卡片
 	var center := CenterContainer.new()
 	center.name = "CenterContainer"
@@ -88,13 +103,19 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	card.name = "MenuCard"
 	card.custom_minimum_size = Vector2(MENU_CARD_MIN_WIDTH, 0.0)
 	_tb.style_parchment_panel(card)
+	_tb.attach_parchment_surface(card, 5.0)
 	center.add_child(card)
 
+	card.item_rect_changed.connect(func() -> void:
+		if is_instance_valid(menu_shadow) and is_instance_valid(card) and card.size.x > 4.0:
+			menu_shadow.global_position = card.global_position + Vector2(1.0, 1.0)
+			menu_shadow.size = Vector2(maxf(2.0, card.size.x - 2.0), maxf(2.0, card.size.y - 2.0)))
+
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 6)
-	margin.add_theme_constant_override("margin_bottom", 4)
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_right", 6)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_bottom", 2)
 	card.add_child(margin)
 
 	var vbox := VBoxContainer.new()

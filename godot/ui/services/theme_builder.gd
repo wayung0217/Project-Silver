@@ -71,10 +71,20 @@ func apply_bold_numeric_font(ctrl: Control) -> void:
 		ctrl.add_theme_font_override("font", _bold_font)
 
 
+func _apply_pressed_sink(sb: StyleBoxTexture) -> StyleBoxTexture:
+	var copy_sb := sb.duplicate() as StyleBoxTexture
+	copy_sb.content_margin_top = sb.content_margin_top + 1.0
+	copy_sb.content_margin_bottom = maxf(1.0, sb.content_margin_bottom - 1.0)
+	return copy_sb
+
+
 func style_primary_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.0, 1.0, 1.0, 1.0), variant))
-	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.09, 1.06, 1.01, 1.0), variant))
-	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.86, 0.84, 0.80, 1.0), variant))
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.0, 1.0, 1.0, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.13, 1.09, 1.03, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.84, 0.81, 0.77, 1.0), variant)
+	btn.add_theme_stylebox_override("normal", norm_sb)
+	btn.add_theme_stylebox_override("hover", hov_sb)
+	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
 	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.68, 0.65, 0.62, 0.85), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
@@ -89,9 +99,12 @@ func style_compact_primary_button(btn: Button, content_override: Variant = null)
 
 
 func style_secondary_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.0, 1.0, 1.0, 1.0), variant))
-	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.12, 1.08, 1.04, 1.0), variant))
-	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.82, 0.80, 0.78, 1.0), variant))
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.0, 1.0, 1.0, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.14, 1.10, 1.05, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.80, 0.78, 0.75, 1.0), variant)
+	btn.add_theme_stylebox_override("normal", norm_sb)
+	btn.add_theme_stylebox_override("hover", hov_sb)
+	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
 	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
@@ -106,9 +119,12 @@ func style_compact_secondary_button(btn: Button, content_override: Variant = nul
 
 
 func style_danger_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.22, 0.54, 0.46, 1.0), variant))
-	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.30, 0.62, 0.52, 1.0), variant))
-	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.95, 0.42, 0.36, 1.0), variant))
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.22, 0.54, 0.46, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.30, 0.62, 0.52, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.95, 0.42, 0.36, 1.0), variant)
+	btn.add_theme_stylebox_override("normal", norm_sb)
+	btn.add_theme_stylebox_override("hover", hov_sb)
+	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
 	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
@@ -122,12 +138,64 @@ func style_compact_danger_button(btn: Button, content_override: Variant = null) 
 	style_danger_button(btn, content_override, "compact")
 
 
+func _resolve_pad_pair(content_override: Variant, def_h: int, def_v: int) -> Vector2i:
+	if content_override is Array:
+		var arr: Array = content_override
+		if arr.size() >= 2:
+			return Vector2i(int(arr[0]), int(arr[1]))
+	return Vector2i(def_h, def_v)
+
+
+func _make_brass_tab_box(pad_h: int, pad_v: int, tint: Color, pressed_sink: bool = false) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_raised_brass_tab_texture()
+	sb.draw_center = true
+	sb.texture_margin_left = 4.0
+	sb.texture_margin_right = 4.0
+	sb.texture_margin_top = 4.0
+	sb.texture_margin_bottom = 4.0
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v + (1 if pressed_sink else 0))
+	sb.content_margin_bottom = float(maxi(1, pad_v - (1 if pressed_sink else 0)))
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.modulate_color = tint
+	return sb
+
+
+func _make_recessed_tab_box(bg_c: Color, border_c: Color, pad_h: int, pad_v: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_c
+	sb.border_color = border_c
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 2
+	sb.corner_radius_top_right = 2
+	sb.corner_radius_bottom_left = 2
+	sb.corner_radius_bottom_right = 2
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
 func style_active_subtab(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.86, 0.84, 0.80, 1.0), variant))
-	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.92, 0.90, 0.86, 1.0), variant))
-	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.80, 0.78, 0.74, 1.0), variant))
-	btn.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.99, 0.94))
+	var def_h: int = 8 if variant == "compact" else 12
+	var def_v: int = 2 if variant == "compact" else 5
+	var pad: Vector2i = _resolve_pad_pair(content_override, def_h, def_v)
+	btn.add_theme_stylebox_override("normal", _make_brass_tab_box(pad.x, pad.y, Color(1.0, 1.0, 1.0, 1.0), false))
+	btn.add_theme_stylebox_override("hover", _make_brass_tab_box(pad.x, pad.y, Color(1.07, 1.05, 1.01, 1.0), false))
+	btn.add_theme_stylebox_override("pressed", _make_brass_tab_box(pad.x, pad.y, Color(0.92, 0.90, 0.86, 1.0), true))
+	btn.add_theme_stylebox_override("disabled", _make_recessed_tab_box(_assets.color_of("disabled_bg"), _assets.color_of("ebony_dark"), pad.x, pad.y))
+	var act_ink: Color = _assets.color_of("tab_active_ink")
+	btn.add_theme_color_override("font_color", act_ink)
+	btn.add_theme_color_override("font_hover_color", act_ink)
+	btn.add_theme_color_override("font_pressed_color", act_ink)
+	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
 	btn.add_theme_constant_override("outline_size", 0)
 
 
@@ -136,11 +204,26 @@ func style_compact_active_subtab(btn: Button, content_override: Variant = null) 
 
 
 func style_inactive_subtab(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	style_secondary_button(btn, content_override, variant)
+	var def_h: int = 8 if variant == "compact" else 12
+	var def_v: int = 2 if variant == "compact" else 5
+	var pad: Vector2i = _resolve_pad_pair(content_override, def_h, def_v)
+	var bg_in: Color = _assets.color_of("tab_inactive_bg")
+	var bg_hov: Color = _assets.color_of("tab_inactive_hover")
+	var bg_prs: Color = _assets.color_of("ebony_header_bg")
+	var bd_in: Color = Color(0.29, 0.23, 0.19, 1.0)
+	btn.add_theme_stylebox_override("normal", _make_recessed_tab_box(bg_in, bd_in, pad.x, pad.y))
+	btn.add_theme_stylebox_override("hover", _make_recessed_tab_box(bg_hov, _assets.color_of("tab_well_lip"), pad.x, pad.y))
+	btn.add_theme_stylebox_override("pressed", _make_recessed_tab_box(bg_prs, _assets.color_of("tab_well_shadow"), pad.x, pad.y))
+	btn.add_theme_stylebox_override("disabled", _make_recessed_tab_box(Color(0.18, 0.15, 0.13, 0.80), _assets.color_of("tab_well_shadow"), pad.x, pad.y))
+	btn.add_theme_color_override("font_color", _assets.color_of("tab_inactive_fg"))
+	btn.add_theme_color_override("font_hover_color", _assets.color_of("hud_text_ivory"))
+	btn.add_theme_color_override("font_pressed_color", _assets.color_of("ebony_header_text"))
+	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+	btn.add_theme_constant_override("outline_size", 0)
 
 
 func style_compact_inactive_subtab(btn: Button, content_override: Variant = null) -> void:
-	style_secondary_button(btn, content_override, "compact")
+	style_inactive_subtab(btn, content_override, "compact")
 
 
 func style_parchment_panel(panel: PanelContainer, content_override: Variant = null) -> void:
@@ -153,7 +236,7 @@ func style_topbar_panel(panel: PanelContainer, content_override: Variant = null)
 
 func style_ebony_plaque_banner(panel: PanelContainer, pad_h: int = 22, pad_v: int = 10) -> void:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("toast_bg")
+	sb.bg_color = _assets.color_of("ebony_header_bg")
 	sb.border_color = _assets.color_of("toast_border")
 	sb.border_width_left = 2
 	sb.border_width_top = 2
@@ -163,8 +246,9 @@ func style_ebony_plaque_banner(panel: PanelContainer, pad_h: int = 22, pad_v: in
 	sb.corner_radius_top_right = 4
 	sb.corner_radius_bottom_left = 4
 	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
-	sb.shadow_size = 6
+	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.52)
+	sb.shadow_size = 14
+	sb.shadow_offset = Vector2(6.0, 8.0)
 	sb.content_margin_left = float(pad_h)
 	sb.content_margin_right = float(pad_h)
 	sb.content_margin_top = float(pad_v)
@@ -184,8 +268,9 @@ func style_framed_parchment_box(panel: PanelContainer, pad_h: int = 12, pad_v: i
 	sb.corner_radius_top_right = 4
 	sb.corner_radius_bottom_left = 4
 	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.28)
-	sb.shadow_size = 4
+	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.45)
+	sb.shadow_size = 12
+	sb.shadow_offset = Vector2(5.0, 7.0)
 	sb.content_margin_left = float(pad_h)
 	sb.content_margin_right = float(pad_h)
 	sb.content_margin_top = float(pad_v)
@@ -193,10 +278,251 @@ func style_framed_parchment_box(panel: PanelContainer, pad_h: int = 12, pad_v: i
 	panel.add_theme_stylebox_override("panel", sb)
 
 
-func make_parchment_inner_style(pad_h: int = 10, pad_v: int = 8, highlight: bool = false) -> StyleBoxFlat:
+func attach_parchment_surface(panel: PanelContainer, bleed_px: float = 5.0) -> void:
+	if panel == null or _assets == null:
+		return
+	var existing: Node = panel.find_child("ParchmentSurfaceOverlay", false, false)
+	if existing != null:
+		return
+	var overlay := ParchmentSurfaceOverlay.new()
+	overlay.name = "ParchmentSurfaceOverlay"
+	overlay.configure(_assets.get_parchment_fiber_texture(), bleed_px)
+	panel.add_child(overlay)
+	panel.move_child(overlay, 0)
+
+
+func attach_drop_shadow(
+		target: Control,
+		shadow_offset: Vector2 = Vector2(6.0, 8.0),
+		shadow_size: int = 16,
+		shadow_color: Color = Color(0.071, 0.055, 0.043, 0.50),
+		corner_r: int = 6) -> Panel:
+	if target == null or target.get_parent() == null:
+		return null
+	var parent: Node = target.get_parent()
+	var sh := Panel.new()
+	sh.name = "%sDropShadow" % target.name
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sh.anchor_left = target.anchor_left
+	sh.anchor_top = target.anchor_top
+	sh.anchor_right = target.anchor_right
+	sh.anchor_bottom = target.anchor_bottom
+	sh.offset_left = target.offset_left + 1.0
+	sh.offset_top = target.offset_top + 1.0
+	sh.offset_right = target.offset_right - 1.0
+	sh.offset_bottom = target.offset_bottom - 1.0
+	sh.visible = target.visible
+
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_highlight_wash") if highlight else _assets.color_of("parchment_card_wash")
-	sb.border_color = _assets.color_of("bronze_gold") if highlight else _assets.color_of("parchment_divider")
+	sb.bg_color = Color(0.08, 0.06, 0.05, 0.90)
+	sb.corner_radius_top_left = corner_r
+	sb.corner_radius_top_right = corner_r
+	sb.corner_radius_bottom_left = corner_r
+	sb.corner_radius_bottom_right = corner_r
+	sb.shadow_color = shadow_color
+	sb.shadow_size = shadow_size
+	sb.shadow_offset = shadow_offset
+	sh.add_theme_stylebox_override("panel", sb)
+
+	parent.add_child(sh)
+	parent.move_child(sh, target.get_index())
+
+	target.visibility_changed.connect(func() -> void:
+		if is_instance_valid(sh) and is_instance_valid(target):
+			sh.visible = target.visible)
+	target.item_rect_changed.connect(func() -> void:
+		if is_instance_valid(sh) and is_instance_valid(target):
+			if target.size.x > 4.0 and target.size.y > 4.0:
+				sh.position = target.position + Vector2(1.0, 1.0)
+				sh.size = Vector2(maxf(2.0, target.size.x - 2.0), maxf(2.0, target.size.y - 2.0)))
+	return sh
+
+
+func create_tab_well(parent: Node, pad_h: int = 4, pad_v: int = 3, sep: int = 4) -> HBoxContainer:
+	var well := RecessedTabWell.new()
+	well.name = "RecessedTabWell"
+	well.configure(_assets, pad_h, pad_v)
+	parent.add_child(well)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", sep)
+	well.add_child(hb)
+	return hb
+
+
+func create_ebony_header_plaque(parent: Node, pad_h: int = 14, pad_v: int = 8) -> HBoxContainer:
+	var plaque := PanelContainer.new()
+	plaque.name = "EbonyHeaderPlaque"
+	plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("ebony_header_bg")
+	sb.border_color = Color(0.09, 0.07, 0.06, 1.0)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.content_margin_left = 0.0
+	sb.content_margin_right = 0.0
+	sb.content_margin_top = 0.0
+	sb.content_margin_bottom = 0.0
+	plaque.add_theme_stylebox_override("panel", sb)
+	parent.add_child(plaque)
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 0)
+	plaque.add_child(outer_vb)
+
+	var top_hi := ColorRect.new()
+	top_hi.custom_minimum_size = Vector2(0.0, 1.0)
+	top_hi.color = _assets.color_of("ebony_header_top_hi")
+	outer_vb.add_child(top_hi)
+
+	var pad_box := MarginContainer.new()
+	pad_box.add_theme_constant_override("margin_left", pad_h)
+	pad_box.add_theme_constant_override("margin_right", pad_h)
+	pad_box.add_theme_constant_override("margin_top", pad_v)
+	pad_box.add_theme_constant_override("margin_bottom", pad_v)
+	outer_vb.add_child(pad_box)
+
+	var inner_hb := HBoxContainer.new()
+	inner_hb.name = "HeaderPlaqueRow"
+	inner_hb.add_theme_constant_override("separation", 10)
+	pad_box.add_child(inner_hb)
+
+	var bot_trim := ColorRect.new()
+	bot_trim.custom_minimum_size = Vector2(0.0, 2.0)
+	bot_trim.color = _assets.color_of("ebony_header_bot_bronze")
+	outer_vb.add_child(bot_trim)
+	return inner_hb
+
+
+func make_seal_stamp(glyph: String, tone: String = "vermilion", size_px: int = 20) -> PanelContainer:
+	var bg_key: String = "seal_vermilion_bg"
+	var bd_key: String = "seal_vermilion_border"
+	var fg_key: String = "seal_vermilion_fg"
+	if tone == "bronze":
+		bg_key = "seal_bronze_bg"
+		bd_key = "seal_bronze_border"
+		fg_key = "seal_bronze_fg"
+	elif tone == "jade":
+		bg_key = "seal_jade_bg"
+		bd_key = "seal_jade_border"
+		fg_key = "seal_vermilion_fg"
+	elif tone == "ebony":
+		bg_key = "seal_ebony_bg"
+		bd_key = "seal_bronze_border"
+		fg_key = "ebony_header_text"
+
+	var seal := PanelContainer.new()
+	seal.custom_minimum_size = Vector2(float(size_px), float(size_px))
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of(bg_key)
+	sb.border_color = _assets.color_of(bd_key)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 2
+	sb.corner_radius_top_right = 2
+	sb.corner_radius_bottom_left = 2
+	sb.corner_radius_bottom_right = 2
+	sb.content_margin_left = 1.0
+	sb.content_margin_right = 1.0
+	sb.content_margin_top = 0.0
+	sb.content_margin_bottom = 1.0
+	seal.add_theme_stylebox_override("panel", sb)
+
+	var lbl := Label.new()
+	lbl.text = glyph
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_override("font", _bold_font)
+	lbl.add_theme_font_size_override("font_size", clampi(size_px - 7, 10, 14))
+	lbl.add_theme_color_override("font_color", _assets.color_of(fg_key))
+	seal.add_child(lbl)
+	return seal
+
+
+func create_ledger_section_header(
+		parent: Node,
+		title_txt: String,
+		accent_color_key: String = "vermilion_red",
+		seal_glyph: String = "",
+		trailing_ctrl: Control = null) -> VBoxContainer:
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 3)
+	parent.add_child(wrap)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	wrap.add_child(hb)
+
+	var bar := ColorRect.new()
+	bar.custom_minimum_size = Vector2(3.0, 16.0)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.color = _assets.color_of(accent_color_key)
+	hb.add_child(bar)
+
+	if not seal_glyph.is_empty():
+		var seal_tone: String = "vermilion" if accent_color_key == "vermilion_red" else "bronze"
+		hb.add_child(make_seal_stamp(seal_glyph, seal_tone, 18))
+
+	var lbl := Label.new()
+	lbl.text = title_txt
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_override("font", _bold_font)
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", _assets.color_of("ledger_section_ink"))
+	hb.add_child(lbl)
+
+	if trailing_ctrl != null:
+		hb.add_child(trailing_ctrl)
+
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0.0, 1.0)
+	rule.color = _assets.color_of("ledger_rule")
+	wrap.add_child(rule)
+	return wrap
+
+
+func make_ledger_row_style(row_idx: int, highlight: bool = false, pad_h: int = 6, pad_v: int = 4) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if highlight:
+		sb.bg_color = _assets.color_of("parchment_highlight_wash")
+		sb.border_color = _assets.color_of("bronze_gold")
+		sb.border_width_top = 1
+		sb.border_width_bottom = 1
+	elif (row_idx % 2) == 1:
+		sb.bg_color = _assets.color_of("parchment_wash_tint")
+		sb.border_color = _assets.color_of("ledger_hairline")
+		sb.border_width_bottom = 1
+	else:
+		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		sb.border_color = _assets.color_of("ledger_hairline")
+		sb.border_width_bottom = 1
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func make_ledger_column_style(pad_h: int = 8, pad_v: int = 4, with_left_rule: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	if with_left_rule:
+		var r_c: Color = _assets.color_of("ledger_rule")
+		sb.border_color = Color(r_c.r, r_c.g, r_c.b, 0.48)
+		sb.border_width_left = 1
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func make_dark_header_badge_style(pad_h: int = 10, pad_v: int = 5) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.20, 0.157, 0.125, 1.0)
+	sb.border_color = _assets.color_of("ebony_header_bot_bronze")
 	sb.border_width_left = 1
 	sb.border_width_top = 1
 	sb.border_width_right = 1
@@ -212,10 +538,25 @@ func make_parchment_inner_style(pad_h: int = 10, pad_v: int = 8, highlight: bool
 	return sb
 
 
+func make_parchment_inner_style(pad_h: int = 10, pad_v: int = 8, highlight: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("parchment_highlight_wash") if highlight else Color(0.0, 0.0, 0.0, 0.0)
+	sb.border_color = _assets.color_of("bronze_gold") if highlight else _assets.color_of("ledger_rule")
+	sb.border_width_left = 3 if highlight else 0
+	sb.border_width_top = 1
+	sb.border_width_right = 0
+	sb.border_width_bottom = 1
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
 func make_ledger_section_style(pad_h: int = 2, pad_v: int = 6) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	sb.border_color = _assets.color_of("parchment_divider")
+	sb.border_color = _assets.color_of("ledger_rule")
 	sb.border_width_left = 0
 	sb.border_width_right = 0
 	sb.border_width_top = 1
@@ -236,10 +577,11 @@ func make_zebra_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8,
 		sb.border_width_bottom = 1
 	elif (row_idx % 2) == 1:
 		sb.bg_color = _assets.color_of("parchment_wash_tint")
+		sb.border_color = _assets.color_of("ledger_hairline")
+		sb.border_width_bottom = 1
 	else:
 		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		var div_c: Color = _assets.color_of("parchment_divider")
-		sb.border_color = Color(div_c.r, div_c.g, div_c.b, 0.30)
+		sb.border_color = _assets.color_of("ledger_hairline")
 		sb.border_width_bottom = 1
 	sb.content_margin_left = float(pad_h)
 	sb.content_margin_right = float(pad_h)
@@ -356,8 +698,8 @@ func _build_theme() -> void:
 
 	th.set_stylebox("panel", "PanelContainer", _assets.build_configured_stylebox("UI_Panel_Drawer_Main"))
 	th.set_stylebox("normal", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.0, 1.0, 1.0, 1.0), "regular"))
-	th.set_stylebox("hover", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.12, 1.08, 1.04, 1.0), "regular"))
-	th.set_stylebox("pressed", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.84, 0.80, 0.78, 1.0), "regular"))
+	th.set_stylebox("hover", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.14, 1.10, 1.05, 1.0), "regular"))
+	th.set_stylebox("pressed", "Button", _apply_pressed_sink(_assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.80, 0.78, 0.75, 1.0), "regular")))
 	th.set_stylebox("disabled", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.62, 0.60, 0.58, 0.72), "regular"))
 	th.set_color("font_color", "Button", _assets.color_of("hud_text_ivory"))
 	th.set_color("font_disabled_color", "Button", _assets.color_of("disabled_fg"))
@@ -365,4 +707,68 @@ func _build_theme() -> void:
 	th.set_color("font_color", "RichTextLabel", sub_ink)
 
 	_theme = th
+
+
+class ParchmentSurfaceOverlay extends Control:
+	var _fiber_tex: Texture2D = null
+	var _bleed: float = 5.0
+
+	func configure(p_tex: Texture2D, p_bleed: float) -> void:
+		_fiber_tex = p_tex
+		_bleed = p_bleed
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	func _draw() -> void:
+		if _fiber_tex == null or size.x <= 2.0 or size.y <= 2.0:
+			return
+		var r := Rect2(Vector2(-_bleed, -_bleed), Vector2(size.x + _bleed * 2.0, size.y + _bleed * 2.0))
+		draw_texture_rect(_fiber_tex, r, true)
+		var v_steps: Array = [
+			[3.0, 0.13],
+			[6.0, 0.08],
+			[10.0, 0.04],
+			[14.0, 0.02],
+		]
+		var inset_prev: float = 0.0
+		for st_v in v_steps:
+			var d: float = float((st_v as Array)[0])
+			var a: float = float((st_v as Array)[1])
+			var strip_w: float = d - inset_prev
+			var c := Color(0.42, 0.31, 0.18, a)
+			draw_rect(Rect2(r.position.x + inset_prev, r.position.y + inset_prev, r.size.x - inset_prev * 2.0, strip_w), c, true)
+			draw_rect(Rect2(r.position.x + inset_prev, r.end.y - d, r.size.x - inset_prev * 2.0, strip_w), c, true)
+			draw_rect(Rect2(r.position.x + inset_prev, r.position.y + d, strip_w, maxf(0.0, r.size.y - d * 2.0)), c, true)
+			draw_rect(Rect2(r.end.x - d, r.position.y + d, strip_w, maxf(0.0, r.size.y - d * 2.0)), c, true)
+			inset_prev = d
+
+
+class RecessedTabWell extends PanelContainer:
+	var _shadow_c := Color(0.071, 0.055, 0.043, 1.0)
+	var _lip_c := Color(0.490, 0.388, 0.251, 1.0)
+
+	func configure(p_assets: AssetProvider, pad_h: int, pad_v: int) -> void:
+		_shadow_c = p_assets.color_of("tab_well_shadow")
+		_lip_c = p_assets.color_of("tab_well_lip")
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = p_assets.color_of("tab_well_bg")
+		sb.corner_radius_top_left = 3
+		sb.corner_radius_top_right = 3
+		sb.corner_radius_bottom_left = 3
+		sb.corner_radius_bottom_right = 3
+		sb.content_margin_left = float(pad_h)
+		sb.content_margin_right = float(pad_h)
+		sb.content_margin_top = float(pad_v)
+		sb.content_margin_bottom = float(pad_v)
+		add_theme_stylebox_override("panel", sb)
+
+	func _draw() -> void:
+		if size.x <= 4.0 or size.y <= 4.0:
+			return
+		draw_rect(Rect2(0.0, 0.0, size.x, 2.0), _shadow_c, true)
+		draw_rect(Rect2(0.0, 2.0, 2.0, size.y - 2.0), _shadow_c, true)
+		draw_rect(Rect2(1.0, size.y - 1.0, size.x - 1.0, 1.0), _lip_c, true)
+		draw_rect(Rect2(size.x - 1.0, 1.0, 1.0, size.y - 1.0), _lip_c, true)
 

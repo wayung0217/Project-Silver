@@ -24,6 +24,8 @@ var _ordered_keys: PackedStringArray = PackedStringArray()
 var _textures: Dictionary = {}
 var _scaled_ui_textures: Dictionary = {}
 var _sources: Dictionary = {}
+var _parchment_fiber_tex: Texture2D = null
+var _raised_brass_tab_tex: Texture2D = null
 
 
 func _init(palette_path: String = PALETTE_PATH) -> void:
@@ -301,10 +303,10 @@ func build_configured_stylebox(
 			cb = int(cc[3])
 
 	if key == "UI_Panel_Drawer_Main":
-		cl = maxi(cl, 26)
-		cr = maxi(cr, 26)
-		ct = maxi(ct, 26)
-		cb = maxi(cb, 26)
+		cl = maxi(cl, 35)
+		cr = maxi(cr, 35)
+		ct = maxi(ct, 35)
+		cb = maxi(cb, 35)
 
 	var sb := StyleBoxTexture.new()
 	sb.texture = tex
@@ -451,6 +453,91 @@ func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Text
 
 func get_scaled_icon_texture(key: String, target_px: int) -> Texture2D:
 	return get_prescaled_ui_texture(key, target_px, target_px)
+
+
+func get_parchment_fiber_texture() -> Texture2D:
+	if _parchment_fiber_tex != null:
+		return _parchment_fiber_tex
+	const TILE_SZ: int = 128
+	var img := Image.create(TILE_SZ, TILE_SZ, false, Image.FORMAT_RGBA8)
+	var base_r: int = 251
+	var base_g: int = 244
+	var base_b: int = 224
+	for y in range(TILE_SZ):
+		var laid_rib: int = 0
+		if (y % 8) == 0:
+			laid_rib = -3
+		elif (y % 8) == 4:
+			laid_rib = 1
+		for x in range(TILE_SZ):
+			var h1: int = ((x * 73856093) ^ (y * 19349663)) & 255
+			var h2: int = ((x * 83492791) + (y * 2971215073)) & 255
+			var delta: int = laid_rib
+			if (h1 % 11) == 0:
+				delta -= 4
+			elif (h1 % 13) == 0:
+				delta -= 2
+			elif (h1 % 17) == 0:
+				delta += 2
+			if (h2 % 47) == 0:
+				delta -= 5
+			var r_v: int = clampi(base_r + delta, 236, 254)
+			var g_v: int = clampi(base_g + delta - 1, 224, 249)
+			var b_v: int = clampi(base_b + delta - 2, 200, 230)
+			img.set_pixel(x, y, Color8(r_v, g_v, b_v, 255))
+
+	# Add subtle wrapped silk-straw paper fibers (seamless modulo 128)
+	for f_idx in range(36):
+		var fx0: int = (f_idx * 37 + 19) % TILE_SZ
+		var fy0: int = (f_idx * 53 + 7) % TILE_SZ
+		var flen: int = 6 + (f_idx % 7)
+		var horiz: bool = (f_idx % 3) != 0
+		var tint_d: int = -7 if (f_idx % 2) == 0 else -5
+		for step in range(flen):
+			var px: int = (fx0 + (step if horiz else (step / 2))) % TILE_SZ
+			var py: int = (fy0 + (0 if horiz else step)) % TILE_SZ
+			var c: Color = img.get_pixel(px, py)
+			var nr: int = clampi(int(roundf(c.r * 255.0)) + tint_d, 232, 254)
+			var ng: int = clampi(int(roundf(c.g * 255.0)) + tint_d - 1, 218, 249)
+			var nb: int = clampi(int(roundf(c.b * 255.0)) + tint_d - 2, 194, 230)
+			img.set_pixel(px, py, Color8(nr, ng, nb, 255))
+
+	_parchment_fiber_tex = ImageTexture.create_from_image(img)
+	return _parchment_fiber_tex
+
+
+func get_raised_brass_tab_texture() -> Texture2D:
+	if _raised_brass_tab_tex != null:
+		return _raised_brass_tab_tex
+	const TW: int = 96
+	const TH: int = 34
+	var img := Image.create(TW, TH, false, Image.FORMAT_RGBA8)
+	var hi_c := Color(0.918, 0.816, 0.620, 1.0)
+	var hi_soft := Color(0.875, 0.757, 0.525, 1.0)
+	var dark_edge := Color(0.310, 0.231, 0.114, 1.0)
+	var mid_edge := Color(0.451, 0.341, 0.176, 1.0)
+	for y in range(TH):
+		var ty: float = float(y) / float(TH - 1)
+		for x in range(TW):
+			if y == 0 or x == 0:
+				img.set_pixel(x, y, hi_c)
+				continue
+			if y == 1 or x == 1:
+				img.set_pixel(x, y, hi_soft)
+				continue
+			if y == TH - 1 or x == TW - 1:
+				img.set_pixel(x, y, dark_edge)
+				continue
+			if y == TH - 2 or x == TW - 2:
+				img.set_pixel(x, y, mid_edge)
+				continue
+			var grain: float = float(((x * 13 + y * 29) % 7) - 3) * 0.004
+			var r_v: float = clampf(0.847 - ty * 0.155 + grain, 0.0, 1.0)
+			var g_v: float = clampf(0.729 - ty * 0.180 + grain, 0.0, 1.0)
+			var b_v: float = clampf(0.486 - ty * 0.190 + grain, 0.0, 1.0)
+			img.set_pixel(x, y, Color(r_v, g_v, b_v, 1.0))
+	_raised_brass_tab_tex = ImageTexture.create_from_image(img)
+	return _raised_brass_tab_tex
 
 
 func _try_load_real_png(entry: Dictionary) -> Array:

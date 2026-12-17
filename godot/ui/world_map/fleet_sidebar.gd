@@ -58,6 +58,7 @@ var _list_cards_box: VBoxContainer = null
 
 var _page_status: VBoxContainer = null
 var _status_header_name: Label = null
+var _status_seal_holder: HBoxContainer = null
 var _status_header_badge: Label = null
 var _status_header_loc: Label = null
 var _btn_back_to_list: Button = null
@@ -107,40 +108,39 @@ func _build_ui() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(self)
+	_tb.attach_parchment_surface(self, 5.0)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "SidebarRootVBox"
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 8)
+	root_vb.add_theme_constant_override("separation", 7)
 	add_child(root_vb)
 
-	var top_tabs := HBoxContainer.new()
+	var top_tabs: HBoxContainer = _tb.create_tab_well(root_vb, 4, 3, 4)
 	top_tabs.name = "SidebarMainTabs"
-	top_tabs.add_theme_constant_override("separation", 6)
-	root_vb.add_child(top_tabs)
 
 	_btn_tab_list = Button.new()
 	_btn_tab_list.name = "BtnTabFleetList"
-	_btn_tab_list.text = "⚓ 船隊列表 (0)"
+	_btn_tab_list.text = "船隊列表 (0)"
 	_btn_tab_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_tab_list.custom_minimum_size = Vector2(0.0, 36.0)
-	_btn_tab_list.add_theme_font_size_override("font_size", 14)
+	_btn_tab_list.custom_minimum_size = Vector2(0.0, 30.0)
+	_btn_tab_list.add_theme_font_size_override("font_size", 13)
 	_btn_tab_list.pressed.connect(func() -> void: set_active_tab(TAB_LIST))
 	top_tabs.add_child(_btn_tab_list)
 
 	_btn_tab_status = Button.new()
 	_btn_tab_status.name = "BtnTabFleetStatus"
-	_btn_tab_status.text = "📋 船隊狀態"
+	_btn_tab_status.text = "船隊狀態"
 	_btn_tab_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_tab_status.custom_minimum_size = Vector2(0.0, 36.0)
-	_btn_tab_status.add_theme_font_size_override("font_size", 14)
+	_btn_tab_status.custom_minimum_size = Vector2(0.0, 30.0)
+	_btn_tab_status.add_theme_font_size_override("font_size", 13)
 	_btn_tab_status.pressed.connect(func() -> void: set_active_tab(TAB_STATUS))
 	top_tabs.add_child(_btn_tab_status)
 
 	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 2.0)
-	sep.color = _assets.color_of("bronze_gold")
+	sep.custom_minimum_size = Vector2(0.0, 1.0)
+	sep.color = _assets.color_of("ledger_rule")
 	root_vb.add_child(sep)
 
 	var body_stack := Control.new()
@@ -156,19 +156,17 @@ func _build_list_page(parent: Control) -> void:
 	_page_list = VBoxContainer.new()
 	_page_list.name = "PageFleetList"
 	_page_list.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_list.add_theme_constant_override("separation", 8)
+	_page_list.add_theme_constant_override("separation", 7)
 	parent.add_child(_page_list)
 
-	var filter_hb := HBoxContainer.new()
+	var filter_hb: HBoxContainer = _tb.create_tab_well(_page_list, 3, 2, 4)
 	filter_hb.name = "ListFilterBar"
-	filter_hb.add_theme_constant_override("separation", 4)
-	_page_list.add_child(filter_hb)
 
 	_btn_filter_all = Button.new()
 	_btn_filter_all.name = "BtnFilterAll"
 	_btn_filter_all.text = "全部 (0)"
 	_btn_filter_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_all.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_all.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_filter_all.add_theme_font_size_override("font_size", 12)
 	_btn_filter_all.pressed.connect(func() -> void: set_list_filter(FILTER_ALL))
 	filter_hb.add_child(_btn_filter_all)
@@ -177,7 +175,7 @@ func _build_list_page(parent: Control) -> void:
 	_btn_filter_sailing.name = "BtnFilterSailing"
 	_btn_filter_sailing.text = "在航"
 	_btn_filter_sailing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_sailing.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_sailing.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_filter_sailing.add_theme_font_size_override("font_size", 12)
 	_btn_filter_sailing.pressed.connect(func() -> void: set_list_filter(FILTER_SAILING))
 	filter_hb.add_child(_btn_filter_sailing)
@@ -186,7 +184,7 @@ func _build_list_page(parent: Control) -> void:
 	_btn_filter_docked.name = "BtnFilterDocked"
 	_btn_filter_docked.text = "停泊"
 	_btn_filter_docked.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_filter_docked.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_filter_docked.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_filter_docked.add_theme_font_size_override("font_size", 12)
 	_btn_filter_docked.pressed.connect(func() -> void: set_list_filter(FILTER_DOCKED))
 	filter_hb.add_child(_btn_filter_docked)
@@ -201,7 +199,7 @@ func _build_list_page(parent: Control) -> void:
 	_list_cards_box = VBoxContainer.new()
 	_list_cards_box.name = "FleetCardsVBox"
 	_list_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_cards_box.add_theme_constant_override("separation", 8)
+	_list_cards_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list_cards_box)
 
 
@@ -213,47 +211,55 @@ func _build_status_page(parent: Control) -> void:
 	_page_status.visible = false
 	parent.add_child(_page_status)
 
-	var hdr_card := PanelContainer.new()
-	hdr_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 6, true))
-	_page_status.add_child(hdr_card)
+	# 深烏木金邊壓頂船隊名牌橫匾
+	var hdr_row: HBoxContainer = _tb.create_ebony_header_plaque(_page_status, 10, 8)
+	hdr_row.add_theme_constant_override("separation", 6)
 
-	var hdr_vb := VBoxContainer.new()
-	hdr_vb.add_theme_constant_override("separation", 4)
-	hdr_card.add_child(hdr_vb)
+	var hdr_left_vb := VBoxContainer.new()
+	hdr_left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_left_vb.add_theme_constant_override("separation", 2)
+	hdr_row.add_child(hdr_left_vb)
 
 	var hdr_top := HBoxContainer.new()
-	hdr_top.add_theme_constant_override("separation", 6)
-	hdr_vb.add_child(hdr_top)
+	hdr_top.add_theme_constant_override("separation", 5)
+	hdr_left_vb.add_child(hdr_top)
 
 	_status_header_name = Label.new()
 	_status_header_name.text = "第一船隊"
+	_status_header_name.clip_text = true
 	_status_header_name.add_theme_font_override("font", _tb.bold_font())
-	_status_header_name.add_theme_font_size_override("font_size", 16)
-	_status_header_name.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_status_header_name.add_theme_font_size_override("font_size", 15)
+	_status_header_name.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	_status_header_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_top.add_child(_status_header_name)
 
+	_status_seal_holder = HBoxContainer.new()
+	_status_seal_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr_top.add_child(_status_seal_holder)
+
 	_status_header_badge = Label.new()
-	_status_header_badge.text = "⚓ 停泊"
+	_status_header_badge.text = "停泊"
 	_status_header_badge.add_theme_font_override("font", _tb.bold_font())
-	_status_header_badge.add_theme_font_size_override("font_size", 13)
+	_status_header_badge.add_theme_font_size_override("font_size", 12)
+	_status_header_badge.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	hdr_top.add_child(_status_header_badge)
+
+	_status_header_loc = Label.new()
+	_status_header_loc.text = "香港"
+	_status_header_loc.add_theme_font_size_override("font_size", 12)
+	_status_header_loc.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
+	_tb.apply_numeric_font(_status_header_loc)
+	hdr_left_vb.add_child(_status_header_loc)
 
 	_btn_back_to_list = Button.new()
 	_btn_back_to_list.name = "BtnBackToList"
 	_btn_back_to_list.text = "← 列表"
-	_btn_back_to_list.custom_minimum_size = Vector2(64.0, 28.0)
+	_btn_back_to_list.custom_minimum_size = Vector2(58.0, 26.0)
+	_btn_back_to_list.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_back_to_list.add_theme_font_size_override("font_size", 12)
 	_tb.style_compact_secondary_button(_btn_back_to_list, [6, 2])
 	_btn_back_to_list.pressed.connect(func() -> void: set_active_tab(TAB_LIST))
-	hdr_top.add_child(_btn_back_to_list)
-
-	_status_header_loc = Label.new()
-	_status_header_loc.text = "香港"
-	_status_header_loc.add_theme_font_size_override("font_size", 13)
-	_status_header_loc.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	_tb.apply_numeric_font(_status_header_loc)
-	hdr_vb.add_child(_status_header_loc)
+	hdr_row.add_child(_btn_back_to_list)
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "StatusSessionsScroll"
@@ -265,7 +271,7 @@ func _build_status_page(parent: Control) -> void:
 	var sessions_vb := VBoxContainer.new()
 	sessions_vb.name = "SessionsVBox"
 	sessions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sessions_vb.add_theme_constant_override("separation", 8)
+	sessions_vb.add_theme_constant_override("separation", 10)
 	scroll.add_child(sessions_vb)
 
 	_build_session_1_mgmt(sessions_vb)
@@ -274,50 +280,24 @@ func _build_status_page(parent: Control) -> void:
 	_build_session_4_finance(sessions_vb)
 
 
-func _make_session_title_strip(title_txt: String) -> PanelContainer:
-	var strip := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_wash_tint")
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 6.0
-	sb.content_margin_top = 3.0
-	sb.content_margin_bottom = 3.0
-	strip.add_theme_stylebox_override("panel", sb)
-	var title_lbl := Label.new()
-	title_lbl.text = title_txt
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 14)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	strip.add_child(title_lbl)
-	return strip
-
-
-func _make_session_box(parent: Node, title_txt: String) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _tb.make_ledger_section_style(2, 6))
-	parent.add_child(panel)
-
+func _make_session_box(parent: Node, title_txt: String, accent_key: String = "vermilion_red", seal_glyph: String = "", trailing_ctrl: Control = null) -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6)
-	panel.add_child(vb)
-
-	vb.add_child(_make_session_title_strip(title_txt))
+	vb.add_theme_constant_override("separation", 5)
+	parent.add_child(vb)
+	_tb.create_ledger_section_header(vb, title_txt, accent_key, seal_glyph, trailing_ctrl)
 	return vb
 
 
 func _build_session_1_mgmt(parent: Node) -> void:
-	var vb: VBoxContainer = _make_session_box(parent, "① 船隊管理")
-	var sub_bar := HBoxContainer.new()
-	sub_bar.add_theme_constant_override("separation", 4)
-	vb.add_child(sub_bar)
+	var vb: VBoxContainer = _make_session_box(parent, "一 · 船隊編制", "vermilion_red", "編")
+	var sub_bar: HBoxContainer = _tb.create_tab_well(vb, 3, 2, 4)
 
 	_btn_mgmt_info = Button.new()
 	_btn_mgmt_info.name = "BtnMgmtInfo"
 	_btn_mgmt_info.text = "船隊信息"
 	_btn_mgmt_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mgmt_info.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_mgmt_info.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_mgmt_info.add_theme_font_size_override("font_size", 12)
 	_btn_mgmt_info.pressed.connect(func() -> void: set_mgmt_subtab(MGMT_INFO))
 	sub_bar.add_child(_btn_mgmt_info)
@@ -326,49 +306,34 @@ func _build_session_1_mgmt(parent: Node) -> void:
 	_btn_mgmt_ships.name = "BtnMgmtShips"
 	_btn_mgmt_ships.text = "艦船 (0)"
 	_btn_mgmt_ships.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mgmt_ships.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_mgmt_ships.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_mgmt_ships.add_theme_font_size_override("font_size", 12)
 	_btn_mgmt_ships.pressed.connect(func() -> void: set_mgmt_subtab(MGMT_SHIPS))
 	sub_bar.add_child(_btn_mgmt_ships)
 
 	_mgmt_info_box = VBoxContainer.new()
 	_mgmt_info_box.name = "MgmtInfoBox"
-	_mgmt_info_box.add_theme_constant_override("separation", 3)
+	_mgmt_info_box.add_theme_constant_override("separation", 2)
 	vb.add_child(_mgmt_info_box)
 
 	_mgmt_ships_box = VBoxContainer.new()
 	_mgmt_ships_box.name = "MgmtShipsBox"
-	_mgmt_ships_box.add_theme_constant_override("separation", 4)
+	_mgmt_ships_box.add_theme_constant_override("separation", 3)
 	_mgmt_ships_box.visible = false
 	vb.add_child(_mgmt_ships_box)
 
 
 func _build_session_2_auto(parent: Node) -> void:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _tb.make_ledger_section_style(2, 6))
-	parent.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 5)
-	panel.add_child(vb)
-
-	var top_hb := HBoxContainer.new()
-	top_hb.add_theme_constant_override("separation", 6)
-	vb.add_child(top_hb)
-
-	var title_strip: PanelContainer = _make_session_title_strip("② 自動貿易")
-	title_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_hb.add_child(title_strip)
-
 	_btn_config_autoroute = Button.new()
 	_btn_config_autoroute.name = "BtnConfigAutoRoute"
-	_btn_config_autoroute.text = "⚙ 設定路線"
-	_btn_config_autoroute.custom_minimum_size = Vector2(92.0, 28.0)
+	_btn_config_autoroute.text = "設定路線"
+	_btn_config_autoroute.custom_minimum_size = Vector2(76.0, 24.0)
+	_btn_config_autoroute.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_config_autoroute.add_theme_font_size_override("font_size", 12)
 	_tb.style_compact_secondary_button(_btn_config_autoroute, [6, 2])
 	_btn_config_autoroute.pressed.connect(func() -> void: open_modal_requested.emit("dispatch_autoroute"))
-	top_hb.add_child(_btn_config_autoroute)
+
+	var vb: VBoxContainer = _make_session_box(parent, "二 · 自動貿易", "bronze_gold", "自", _btn_config_autoroute)
 
 	_auto_route_lbl = Label.new()
 	_auto_route_lbl.text = "貿易路線：尚未設定自動路線"
@@ -385,7 +350,7 @@ func _build_session_2_auto(parent: Node) -> void:
 
 
 func _build_session_3_cargo(parent: Node) -> void:
-	var vb: VBoxContainer = _make_session_box(parent, "③ 貨倉貨物")
+	var vb: VBoxContainer = _make_session_box(parent, "三 · 船艙現貨", "bronze_gold", "貨")
 
 	_cargo_summary_lbl = Label.new()
 	_cargo_summary_lbl.text = "0.0 / 300 格 (0%)"
@@ -411,21 +376,19 @@ func _build_session_3_cargo(parent: Node) -> void:
 
 	_cargo_rows_box = VBoxContainer.new()
 	_cargo_rows_box.name = "CargoRowsVBox"
-	_cargo_rows_box.add_theme_constant_override("separation", 3)
+	_cargo_rows_box.add_theme_constant_override("separation", 2)
 	vb.add_child(_cargo_rows_box)
 
 
 func _build_session_4_finance(parent: Node) -> void:
-	var vb: VBoxContainer = _make_session_box(parent, "④ 船隊財務信息")
-	var sub_bar := HBoxContainer.new()
-	sub_bar.add_theme_constant_override("separation", 4)
-	vb.add_child(sub_bar)
+	var vb: VBoxContainer = _make_session_box(parent, "四 · 船隊損益", "vermilion_red", "帳")
+	var sub_bar: HBoxContainer = _tb.create_tab_well(vb, 3, 2, 4)
 
 	_btn_fin_total = Button.new()
 	_btn_fin_total.name = "BtnFinTotal"
 	_btn_fin_total.text = "總財務"
 	_btn_fin_total.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_fin_total.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_fin_total.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_fin_total.add_theme_font_size_override("font_size", 12)
 	_btn_fin_total.pressed.connect(func() -> void: set_finance_subtab(FIN_TOTAL))
 	sub_bar.add_child(_btn_fin_total)
@@ -434,14 +397,14 @@ func _build_session_4_finance(parent: Node) -> void:
 	_btn_fin_auto.name = "BtnFinAuto"
 	_btn_fin_auto.text = "自動貿易"
 	_btn_fin_auto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_fin_auto.custom_minimum_size = Vector2(0.0, 28.0)
+	_btn_fin_auto.custom_minimum_size = Vector2(0.0, 26.0)
 	_btn_fin_auto.add_theme_font_size_override("font_size", 12)
 	_btn_fin_auto.pressed.connect(func() -> void: set_finance_subtab(FIN_AUTO))
 	sub_bar.add_child(_btn_fin_auto)
 
 	_fin_rows_box = VBoxContainer.new()
 	_fin_rows_box.name = "FinanceTotalBox"
-	_fin_rows_box.add_theme_constant_override("separation", 3)
+	_fin_rows_box.add_theme_constant_override("separation", 2)
 	vb.add_child(_fin_rows_box)
 
 	_fin_auto_box = VBoxContainer.new()
@@ -527,7 +490,7 @@ func refresh() -> void:
 		return
 	_ensure_valid_selected_fleet()
 	var fleets: Array = _session.all_player_fleets()
-	_btn_tab_list.text = "⚓ 船隊列表 (%d)" % fleets.size()
+	_btn_tab_list.text = "船隊列表 (%d)" % fleets.size()
 	_sync_main_tabs()
 	if _active_tab == TAB_LIST:
 		_render_list_page(fleets)
@@ -599,16 +562,37 @@ func _render_list_page(fleets: Array) -> void:
 		_add_fleet_card(card_d)
 
 
+func _seal_tone_for_key(seal_glyph: String) -> String:
+	if seal_glyph == "航":
+		return "bronze"
+	if seal_glyph == "戰":
+		return "vermilion"
+	if seal_glyph == "自":
+		return "jade"
+	return "ebony"
+
+
+func _badge_color_on_ebony(seal_glyph: String) -> Color:
+	if seal_glyph == "航":
+		return Color(0.965, 0.890, 0.729)
+	if seal_glyph == "戰":
+		return Color(0.980, 0.580, 0.520)
+	if seal_glyph == "自":
+		return Color(0.620, 0.890, 0.680)
+	return Color(0.851, 0.780, 0.659)
+
+
 func _add_fleet_card(card_d: Dictionary) -> void:
 	var fid: String = String(card_d["fleet_id"])
 	var is_sel: bool = (fid == _selected_fleet_id)
 	var badge: Dictionary = card_d["badge"]
+	var seal_s: String = String(badge.get("seal", "泊"))
 	var zone: String = String(card_d["hull_zone"])
 
 	var card := PanelContainer.new()
 	card.name = "FleetCard_" + fid
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 7, is_sel))
+	card.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, is_sel, 8, 7))
 	_list_cards_box.add_child(card)
 
 	var vb := VBoxContainer.new()
@@ -616,7 +600,7 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	card.add_child(vb)
 
 	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 6)
+	row1.add_theme_constant_override("separation", 5)
 	vb.add_child(row1)
 
 	var btn_pick := Button.new()
@@ -633,10 +617,14 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	btn_pick.pressed.connect(func() -> void: call_deferred("select_fleet", fid, true))
 	row1.add_child(btn_pick)
 
+	var badge_seal := _tb.make_seal_stamp(seal_s, _seal_tone_for_key(seal_s), 18)
+	badge_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row1.add_child(badge_seal)
+
 	var badge_lbl := Label.new()
 	badge_lbl.text = String(badge["label"])
 	badge_lbl.add_theme_font_override("font", _tb.bold_font())
-	badge_lbl.add_theme_font_size_override("font_size", 13)
+	badge_lbl.add_theme_font_size_override("font_size", 12)
 	badge_lbl.add_theme_color_override("font_color", _assets.color_of(String(badge["color_key"])))
 	row1.add_child(badge_lbl)
 
@@ -700,10 +688,13 @@ func _render_status_page() -> void:
 		return
 	var card_d: Dictionary = detail["card"]
 	var badge: Dictionary = card_d["badge"]
+	var seal_s: String = String(badge.get("seal", "泊"))
 
 	_status_header_name.text = String(card_d["display_name"])
+	_clear_children(_status_seal_holder)
+	_status_seal_holder.add_child(_tb.make_seal_stamp(seal_s, _seal_tone_for_key(seal_s), 18))
 	_status_header_badge.text = String(badge["label"])
-	_status_header_badge.add_theme_color_override("font_color", _assets.color_of(String(badge["color_key"])))
+	_status_header_badge.add_theme_color_override("font_color", _badge_color_on_ebony(seal_s))
 	_status_header_loc.text = String(card_d["location_text"])
 
 	_render_session_1_mgmt(detail)
@@ -717,7 +708,7 @@ func _make_kv_row(parent: Node, row_idx: int, k_txt: String, v_txt: String, row_
 	if not row_name.is_empty():
 		panel.name = row_name
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(row_idx, highlight, 6, 4))
+	panel.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(row_idx, highlight, 6, 4))
 	parent.add_child(panel)
 
 	var hb := HBoxContainer.new()
@@ -773,7 +764,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	var hull_panel := PanelContainer.new()
 	hull_panel.name = "RowOverallHull"
 	hull_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hull_panel.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(0, false, 6, 4))
+	hull_panel.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, false, 6, 4))
 	_mgmt_info_box.add_child(hull_panel)
 
 	var hull_hb := HBoxContainer.new()
@@ -797,7 +788,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	if bool(r_spec.get("visible", false)):
 		_btn_repair_inline = Button.new()
 		_btn_repair_inline.name = "BtnInlineRepair"
-		_btn_repair_inline.text = String(r_spec.get("label", "🔧 修船"))
+		_btn_repair_inline.text = String(r_spec.get("label", "修滿"))
 		_btn_repair_inline.disabled = not bool(r_spec.get("enabled", false))
 		_btn_repair_inline.custom_minimum_size = Vector2(92.0, 26.0)
 		_btn_repair_inline.add_theme_font_size_override("font_size", 11)
@@ -819,14 +810,14 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	_make_kv_row(_mgmt_info_box, 2, "水手編制", crew_str)
 	_make_kv_row(_mgmt_info_box, 3, "平均 / 總火炮", cannon_str)
 	_make_kv_row(_mgmt_info_box, 4, "船隊速度", String(detail["speed_text"]))
-	_make_kv_row(_mgmt_info_box, 5, "船隊震懾值 [接口]", String(detail["deterrence_text"]))
-	_make_kv_row(_mgmt_info_box, 6, "船長信息 [接口]", String(detail["captain_text"]), "", false, _assets.color_of("secondary_ink"))
+	_make_kv_row(_mgmt_info_box, 5, "船隊震懾", String(detail["deterrence_text"]))
+	_make_kv_row(_mgmt_info_box, 6, "統領船長", String(detail["captain_text"]), "", false, _assets.color_of("secondary_ink"))
 
 	for idx in range(ships_arr.size()):
 		var sr: Dictionary = ships_arr[idx]
 		var sp := PanelContainer.new()
 		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sp.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx, false, 6, 4))
+		sp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(idx, false, 6, 4))
 		_mgmt_ships_box.add_child(sp)
 
 		var shb := HBoxContainer.new()
@@ -896,7 +887,7 @@ func _render_session_3_cargo(detail: Dictionary, card_d: Dictionary) -> void:
 		var gid: String = String(cr["good_id"])
 		var p := PanelContainer.new()
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		p.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx, false, 4, 3))
+		p.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(idx, false, 4, 3))
 		_cargo_rows_box.add_child(p)
 
 		var hb := HBoxContainer.new()

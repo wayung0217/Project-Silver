@@ -111,16 +111,21 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_themes.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
+	_themes.attach_parchment_surface(_frame_panel, 5.0)
+	_themes.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.name = "AccountingRootVBox"
 	root_vbox.add_theme_constant_override("separation", 10)
 	_frame_panel.add_child(root_vbox)
 
-	# 標題列與三大硬紅線對帳狀態徽章
-	var hdr := HBoxContainer.new()
+	# 頂部烏木金邊壓頂橫匾與三大硬紅線對帳狀態徽章
+	var hdr: HBoxContainer = _themes.create_ebony_header_plaque(root_vbox, 14, 10)
 	hdr.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(hdr)
+
+	var acct_seal := _themes.make_seal_stamp("帳", "bronze", 24)
+	acct_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr.add_child(acct_seal)
 
 	var title_col := VBoxContainer.new()
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -131,14 +136,14 @@ func _build_ui() -> void:
 	title_lbl.name = "ModalTitleLabel"
 	title_lbl.text = "《白銀世紀》帳房財務總冊"
 	title_lbl.add_theme_font_override("font", _themes.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 24)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	title_lbl.add_theme_font_size_override("font_size", 22)
+	title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	title_col.add_child(title_lbl)
 
 	_date_label = Label.new()
 	_date_label.name = "ModalDateLabel"
 	_date_label.add_theme_font_size_override("font_size", 13)
-	_date_label.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_date_label.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	_themes.apply_numeric_font(_date_label)
 	title_col.add_child(_date_label)
 
@@ -149,7 +154,8 @@ func _build_ui() -> void:
 	var btn_refresh := Button.new()
 	btn_refresh.name = "BtnRefreshModal"
 	btn_refresh.text = "刷新"
-	btn_refresh.custom_minimum_size = Vector2(72, 36)
+	btn_refresh.custom_minimum_size = Vector2(68, 32)
+	btn_refresh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_themes.style_secondary_button(btn_refresh, [10, 4], "regular")
 	btn_refresh.pressed.connect(refresh)
 	hdr.add_child(btn_refresh)
@@ -157,15 +163,15 @@ func _build_ui() -> void:
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseModal"
 	btn_close.text = "關閉 (Esc)"
-	btn_close.custom_minimum_size = Vector2(108, 36)
+	btn_close.custom_minimum_size = Vector2(104, 32)
+	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_themes.style_secondary_button(btn_close, [10, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
 
-	# 3 大分頁切換列
-	var tab_bar := HBoxContainer.new()
-	tab_bar.add_theme_constant_override("separation", 8)
-	root_vbox.add_child(tab_bar)
+	# 3 大分頁沉入式暗木凹槽切換列
+	var tab_bar: HBoxContainer = _themes.create_tab_well(root_vbox, 6, 4, 6)
+	tab_bar.name = "AccountingMainTabBar"
 
 	_tab_buttons.clear()
 	for idx in range(TAB_LABELS.size()):
@@ -173,15 +179,15 @@ func _build_ui() -> void:
 		tb.name = "BtnAccountingTab_%d" % idx
 		tb.text = TAB_LABELS[idx]
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 38)
-		tb.add_theme_font_size_override("font_size", 15)
+		tb.custom_minimum_size = Vector2(0, 32)
+		tb.add_theme_font_size_override("font_size", 14)
 		tb.pressed.connect(_on_tab_pressed.bind(idx))
 		tab_bar.add_child(tb)
 		_tab_buttons.append(tb)
 
 	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0, 2)
-	div.color = _assets.color_of("bronze_gold")
+	div.custom_minimum_size = Vector2(0, 1)
+	div.color = _assets.color_of("ledger_rule")
 	root_vbox.add_child(div)
 
 	var body_stack := Control.new()
@@ -195,12 +201,13 @@ func _build_ui() -> void:
 
 func _make_redline_badge(parent: Node, init_text: String) -> Label:
 	var pill := PanelContainer.new()
-	pill.add_theme_stylebox_override("panel", _make_soft_card_style())
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", _themes.make_dark_header_badge_style(10, 5))
 	parent.add_child(pill)
 	var lbl := Label.new()
 	lbl.text = init_text
 	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+	lbl.add_theme_color_override("font_color", Color(0.58, 0.88, 0.65))
 	_themes.apply_numeric_font(lbl)
 	pill.add_child(lbl)
 	return lbl
@@ -269,46 +276,22 @@ func _build_page_player(parent: Control) -> void:
 	_page_player = VBoxContainer.new()
 	_page_player.name = "PagePlayerLedger"
 	_page_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_player.add_theme_constant_override("separation", 10)
+	_page_player.add_theme_constant_override("separation", 8)
 	parent.add_child(_page_player)
 
-	var kpi_panel := PanelContainer.new()
-	kpi_panel.add_theme_stylebox_override("panel", _make_soft_card_style(true))
-	_page_player.add_child(kpi_panel)
-
-	var kpi_wrap := VBoxContainer.new()
-	kpi_wrap.add_theme_constant_override("separation", 6)
-	kpi_panel.add_child(kpi_wrap)
-
-	var kpi_title := Label.new()
-	kpi_title.text = "資產負債與現金調節總卡（大明海商總號）"
-	kpi_title.add_theme_font_override("font", _themes.bold_font())
-	kpi_title.add_theme_font_size_override("font_size", 16)
-	kpi_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	kpi_wrap.add_child(kpi_title)
+	_themes.create_ledger_section_header(_page_player, "一 · 資產負債與現金調節總卡（大明海商總號）", "vermilion_red", "總")
 
 	_player_kpi_grid = GridContainer.new()
 	_player_kpi_grid.columns = 4
-	_player_kpi_grid.add_theme_constant_override("h_separation", 10)
-	_player_kpi_grid.add_theme_constant_override("v_separation", 6)
-	kpi_wrap.add_child(_player_kpi_grid)
-
-	var tbl_hdr_row := HBoxContainer.new()
-	tbl_hdr_row.add_theme_constant_override("separation", 8)
-	_page_player.add_child(tbl_hdr_row)
-
-	var tbl_title := Label.new()
-	tbl_title.text = "旗下船隊與非船隊損益明細表"
-	tbl_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tbl_title.add_theme_font_override("font", _themes.bold_font())
-	tbl_title.add_theme_font_size_override("font_size", 16)
-	tbl_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	tbl_hdr_row.add_child(tbl_title)
+	_player_kpi_grid.add_theme_constant_override("h_separation", 12)
+	_player_kpi_grid.add_theme_constant_override("v_separation", 4)
+	_page_player.add_child(_player_kpi_grid)
 
 	_player_reconcile_lbl = Label.new()
-	_player_reconcile_lbl.add_theme_font_size_override("font_size", 14)
+	_player_reconcile_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_player_reconcile_lbl.add_theme_font_size_override("font_size", 13)
 	_themes.apply_numeric_font(_player_reconcile_lbl)
-	tbl_hdr_row.add_child(_player_reconcile_lbl)
+	_themes.create_ledger_section_header(_page_player, "二 · 旗下船隊與非船隊損益明細表", "bronze_gold", "明", _player_reconcile_lbl)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -335,32 +318,39 @@ func _build_page_cities(parent: Control) -> void:
 
 	var sort_lbl := Label.new()
 	sort_lbl.text = "十六港明細排序："
+	sort_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sort_lbl.add_theme_font_override("font", _themes.bold_font())
-	sort_lbl.add_theme_font_size_override("font_size", 15)
+	sort_lbl.add_theme_font_size_override("font_size", 14)
 	sort_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	sort_bar.add_child(sort_lbl)
 
+	var sort_well: HBoxContainer = _themes.create_tab_well(sort_bar, 4, 2, 4)
+
 	_sort_city_btn = Button.new()
 	_sort_city_btn.text = "依港口編號"
-	_sort_city_btn.custom_minimum_size = Vector2(110, 30)
+	_sort_city_btn.custom_minimum_size = Vector2(104, 26)
+	_sort_city_btn.add_theme_font_size_override("font_size", 12)
 	_sort_city_btn.pressed.connect(set_city_sort.bind(SORT_CITY))
-	sort_bar.add_child(_sort_city_btn)
+	sort_well.add_child(_sort_city_btn)
 
 	_sort_profit_btn = Button.new()
 	_sort_profit_btn.text = "依城主純利"
-	_sort_profit_btn.custom_minimum_size = Vector2(110, 30)
+	_sort_profit_btn.custom_minimum_size = Vector2(104, 26)
+	_sort_profit_btn.add_theme_font_size_override("font_size", 12)
 	_sort_profit_btn.pressed.connect(set_city_sort.bind(SORT_PROFIT))
-	sort_bar.add_child(_sort_profit_btn)
+	sort_well.add_child(_sort_profit_btn)
 
 	_sort_treasury_btn = Button.new()
 	_sort_treasury_btn.text = "依公庫公帑"
-	_sort_treasury_btn.custom_minimum_size = Vector2(110, 30)
+	_sort_treasury_btn.custom_minimum_size = Vector2(104, 26)
+	_sort_treasury_btn.add_theme_font_size_override("font_size", 12)
 	_sort_treasury_btn.pressed.connect(set_city_sort.bind(SORT_TREASURY))
-	sort_bar.add_child(_sort_treasury_btn)
+	sort_well.add_child(_sort_treasury_btn)
 
 	var note_lbl := Label.new()
 	note_lbl.text = "（含獨立城主工坊實業／住宅收租雙分部、最低谷現金與市政公庫地租＋貿易稅）"
 	note_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	note_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	note_lbl.add_theme_font_size_override("font_size", 13)
 	note_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
@@ -393,22 +383,17 @@ func _build_page_macro(parent: Control) -> void:
 
 	var wrap := VBoxContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrap.add_theme_constant_override("separation", 12)
+	wrap.add_theme_constant_override("separation", 10)
 	scroll.add_child(wrap)
 
-	var t1_hdr := Label.new()
-	t1_hdr.text = "一、三大賽道報酬率橫向對標（開船貿易 vs 開工坊 T1-T3 vs 蓋房收租三圈）"
-	t1_hdr.add_theme_font_override("font", _themes.bold_font())
-	t1_hdr.add_theme_font_size_override("font_size", 16)
-	t1_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	wrap.add_child(t1_hdr)
+	_themes.create_ledger_section_header(wrap, "一 · 三大賽道報酬率橫向對標（開船貿易 vs 開工坊 T1-T3 vs 蓋房收租三圈）", "vermilion_red", "道")
 
 	_macro_tracks_box = VBoxContainer.new()
 	_macro_tracks_box.add_theme_constant_override("separation", 2)
 	wrap.add_child(_macro_tracks_box)
 
 	var rank_banner_card := PanelContainer.new()
-	rank_banner_card.add_theme_stylebox_override("panel", _make_soft_card_style(true))
+	rank_banner_card.add_theme_stylebox_override("panel", _themes.make_ledger_row_style(0, true, 12, 8))
 	wrap.add_child(rank_banner_card)
 
 	_player_rank_banner = Label.new()
@@ -417,23 +402,13 @@ func _build_page_macro(parent: Control) -> void:
 	_player_rank_banner.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	rank_banner_card.add_child(_player_rank_banner)
 
-	var t2_hdr := Label.new()
-	t2_hdr.text = "二、三大商幫流派彙總（全海圖 22 商）"
-	t2_hdr.add_theme_font_override("font", _themes.bold_font())
-	t2_hdr.add_theme_font_size_override("font_size", 16)
-	t2_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	wrap.add_child(t2_hdr)
+	_themes.create_ledger_section_header(wrap, "二 · 三大商幫流派彙總（全海圖 22 商）", "bronze_gold", "幫")
 
 	_archetype_rows_box = VBoxContainer.new()
 	_archetype_rows_box.add_theme_constant_override("separation", 2)
 	wrap.add_child(_archetype_rows_box)
 
-	var t3_hdr := Label.new()
-	t3_hdr.text = "三、天下二十二商號損益與期末現金排行"
-	t3_hdr.add_theme_font_override("font", _themes.bold_font())
-	t3_hdr.add_theme_font_size_override("font_size", 16)
-	t3_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	wrap.add_child(t3_hdr)
+	_themes.create_ledger_section_header(wrap, "三 · 天下二十二商號損益與期末現金排行", "vermilion_red", "榜")
 
 	_trader_rank_rows_box = VBoxContainer.new()
 	_trader_rank_rows_box.add_theme_constant_override("separation", 2)
@@ -514,7 +489,7 @@ func _set_badge(lbl: Label, prefix: String, diff_raw: int) -> void:
 	lbl.text = "%s：%s" % [prefix, _session.format_money_raw(diff_raw, 0) if diff_raw != 0 else "0（無誤）"]
 	lbl.add_theme_color_override(
 		"font_color",
-		_assets.color_of("profit_green") if diff_raw == 0 else _assets.color_of("loss_red")
+		Color(0.58, 0.88, 0.65) if diff_raw == 0 else Color(0.98, 0.56, 0.50)
 	)
 
 
@@ -559,7 +534,7 @@ func _make_cell(text_val: String, width_px: int, right_align: bool, col_override
 	if col_override is Color:
 		lbl.add_theme_color_override("font_color", col_override as Color)
 	elif is_header:
-		lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+		lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	else:
 		lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	return lbl
@@ -587,7 +562,7 @@ func _profit_color(raw_val: int) -> Color:
 func _add_kpi_card(title_txt: String, val_txt: String, sub_txt: String, val_color: Color) -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _make_soft_card_style())
+	card.add_theme_stylebox_override("panel", _themes.make_ledger_row_style(0, false, 10, 6))
 	_player_kpi_grid.add_child(card)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
@@ -595,8 +570,8 @@ func _add_kpi_card(title_txt: String, val_txt: String, sub_txt: String, val_colo
 
 	var t_lbl := Label.new()
 	t_lbl.text = title_txt
-	t_lbl.add_theme_font_size_override("font_size", 12)
-	t_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
 	vb.add_child(t_lbl)
 
 	var v_lbl := Label.new()
@@ -609,7 +584,7 @@ func _add_kpi_card(title_txt: String, val_txt: String, sub_txt: String, val_colo
 	if not sub_txt.is_empty():
 		var s_lbl := Label.new()
 		s_lbl.text = sub_txt
-		s_lbl.add_theme_font_size_override("font_size", 11)
+		s_lbl.add_theme_font_size_override("font_size", 12)
 		s_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_themes.apply_numeric_font(s_lbl)
 		vb.add_child(s_lbl)
@@ -653,7 +628,7 @@ func _render_player_page() -> void:
 		_assets.color_of("profit_green") if tot_diff_raw == 0 else _assets.color_of("loss_red")
 	)
 
-	var col_w: Array[int] = [146, 320, 94, 94, 94, 68, 80, 80, 80, 80, 102, 94]
+	var col_w: Array[int] = [146, 296, 94, 94, 94, 68, 80, 80, 80, 80, 102, 94]
 	_add_table_row(_player_rows_box, [
 		_make_cell("核算項目", col_w[0], false, null, true, true),
 		_make_cell("編組／狀態備註", col_w[1], false, null, true, true),

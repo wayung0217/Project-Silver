@@ -738,3 +738,19 @@
     - **Gate 2（Xvfb OpenGL3 真實渲染截圖）**：於 `/tmp/m6_visual_qa/`（未入庫）實拍 `2560×1440`（海圖總覽＋市場）與 `1920×1080`（主選單、海圖＋浮窗＋Toast、艦隊列表＋危船紅線、市場＋TopBar Toast、帳房本號與十六港、城內潔淨景與 `⑩/⑧/⑨/②` 全部彈窗共 13 張），以讀圖工具逐張目視覆核全數清晰無壓線、無重影、無底端裁切。
   - **全回歸與靜態稽核**：`m6_ui_smoke_runner.gd`、`m6_batch1_smoke.gd`、`m6_batch2_seamap_smoke.gd`、`m6_batch3_market_smoke.gd` 皆通過；`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份）與 `golden_runner.gd` 全 `378,201` 項檢查 0 誤差通過；`git diff 7bec148` 對凍結區、`godot/core/**` 與 CI 工作流差異 `0` 行，`4` 份 UI JSON 零浮點，`22` 支 UI／測試腳本符合 GDScript `4.8` 規範，工作區零殘留截圖或暫存檔。
 - **未完成／待驗證**：尚未建立或推送 `g6-accepted` 標籤；仍待本次推送之雲端 CI 結果確認，以及製作人於 Windows `2560×1440` 實機開視窗最終試玩拍板。
+
+
+## 2026-12-17｜M6 UI「去 AI 塑膠感・明代器物與古籍帳冊工藝」全面重塑（路線 A）
+
+- **發現緣由與踩坑紀實**：
+  - 前一輪防壓線與清晰度整修（雲端 Run `50089175218`）通過後，**製作人於 Windows `2560×1440` 實機開視窗檢視**指出畫面仍呈強烈「AI 現代網頁後台／SaaS 塑膠貼紙感」：包含彩色系統 Emoji 與 `[接口]` 工程字樣外露、22 px 外框銅角偏纖細且宣紙內堆疊過多封閉 `1px` 方框、浮窗／彈窗缺乏深烏木壓頂橫匾、頁籤呈現扁平雙層長條、宣紙純色過於單調無層次陰影，以及大海圖港牌／急單／航線缺少古籍卷軸與朱印質感。
+  - **本輪自查踩坑（Xvfb 第一輪讀圖攔截）**：導入 `ThemeBuilder.attach_drop_shadow()` 時，該函式內部已將陰影 `Panel` 插在目標節點正後方，但 6 個大彈窗（`accounting_modal.gd`、`market_trade_modal.gd`、`city_info_modal.gd`、`player_housing_modal.gd`、`player_workshop_modal.gd`、`placeholder_modal.gd`）與 `city_interior_view.gd` 的 2 個浮動面板在呼叫後又誤多寫了一行 `move_child(shadow_p, target.get_index())`，反而把深色半透明陰影面板推到畫面正上方遮黑整張彈窗；在 Xvfb OpenGL3 第一輪實拍 `03`/`04`/`05` 截圖讀圖時立刻發現並全數拔除該 8 處多餘 `move_child`，重拍確認恢復明亮宣紙與正確背投陰影。
+- **系統性工藝改造內容（嚴守零修改凍結區與 `godot/core/**` 37 支核心腳本）**：
+  1. **清零彩色 Emoji 與工程字樣**：全面移除 `godot/ui/**` 內所有系統彩色 Emoji、`▶`/`◀` 與 `[接口]`/`TODO`/`Debug`（如改為「船隊震懾」「統領船長：尚未指派」），改以真圖縮圖（銀錠／船艦／港口）＋明代單字小方印徽章與純文字流速鈕（`暫停 / 1x / 2x / 3x / 系統`）。
+  2. **加厚器物邊框、深烏木壓頂橫匾與古籍烏絲欄排版**：升級外框木質＋青銅回字角份量與安全內距（通過 `>= 34 px` 內距閘門）；`PortInfoPopup`、`FleetSidebar` 旗艦名牌卡及全部主彈窗頂部統一導入深烏木金邊壓頂橫匾；拆除宣紙內頁封閉 `1px` 盒中盒，改以朱紅／青銅豎籤小印＋橫向烏絲淡欄線分隔。
+  3. **凹槽嵌金屬頁籤、宣紙纖維與空間投影層次**：`asset_provider.gd` 與 `theme_builder.gd` 新增橫向竹簾宣紙纖維疊層、仿古鍛金金屬頁籤貼圖與深烏木內凹頁籤槽，以及正確背投陰影層；`sea_map_canvas.gd` 升級古風港牌（烏木／宣紙牌匾、朱紅 `急單` 方印、懸停雙側標籤）。
+- **已執行並通過的驗證（本地，Godot `4.8-stable`）**：
+  - **Xvfb OpenGL3 真實渲染逐張讀圖驗收**：於 `/tmp/m6_visual_qa_v2/`（未入庫）實拍並以讀圖工具逐張目視核對全部 **15 張 PNG**（`2560×1440` 共 4 張＋`1920×1080` 共 11 張：主選單、大海圖與浮窗、艦隊列表與危船紅線木牌、市場雙價與 30 天走勢圖、帳房本號與十六港明細、城內潔淨景與 `⑩/⑧/⑨/②` 全彈窗），確認零陰影遮蓋、零壓線、零 Emoji 殘留、字體清晰無重影。
+  - **4 套 M6 無頭 UI 測試全通過**：`m6_batch1_smoke.gd`（`png_count=44, procedural_count=0`, `font_source=cached_noto_serif`, `hongkong_5d: start=61 MiB end=76 MiB after_prune=75 MiB`）、`m6_batch2_seamap_smoke.gd`（`urgent_port=naha silver_raw=4713900`）、`m6_batch3_market_smoke.gd`（`day=11 silver_raw=4588951 redlines=0`）與 `m6_ui_smoke_runner.gd`（`day=25 fleets=2 silver_raw=4262859 mem_mib=62->275 redlines=0`）皆 exit `0`、零錯誤、零洩漏。
+  - **全回歸與靜態稽核全通過**：`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份通過）、`golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world` 16 城 14 天 `51,810 ms` / `3,700.78 ms/day` / `154.199 ms/tick`）、`git diff --stat 7bec148 -- src/ tests/ data/ docs/design/ .github/ godot/core/` 差異 `0` 行、UI 設定 JSON 零浮點、靜態潔淨稽核 `0` 違規，且無新增／刪除檔案（`docs/REPO_MAP.md` 維持同步）。
+- **未完成／待驗證**：尚未建立或推送 `g6-accepted` 標籤；仍待本次單次推送之雲端 GitHub Actions CI 結果，以及製作人於 Windows `2560×1440` 實機開視窗驗收拍板。

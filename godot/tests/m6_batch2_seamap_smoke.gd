@@ -1,7 +1,7 @@
 extends SceneTree
 ## M6 批次二無頭海圖 v7.2 互動與大航海家左右鍵閉環煙霧測試：
 ## 1. 驗證 16 港＋6 要衝、常態港牌無 Lv、Hover 展開深淺/稅率、急單朱紅印記；
-## 2. 驗證左鍵單擊港口展開左上角 PortInfoPopup、點擊駐港船隊聯動右欄、雙擊/🏯進城切至城內；
+## 2. 驗證左鍵單擊港口展開左上角 PortInfoPopup、點擊駐港船隊聯動右欄、雙擊/進城切至城內；
 ## 3. 驗證右鍵要衝攔截、右鍵停泊港開市場(market_ship)、右鍵危船<=20%木牌攔截、
 ##    修船冷卻與停泊冷卻攔截、右鍵外港即刻啟航、在航右鍵有/無商棧分流、與急單明細顯示；
 ## 4. 驗證五大守恆與會計對帳紅線全程為 0 raw、零 SCRIPT ERROR、零物件洩漏。
@@ -163,7 +163,7 @@ func _run_all() -> void:
 		_assert_eq_int(int(sidebar.call("active_tab")), FleetSidebar.TAB_STATUS, "點選駐港船隊標籤後右欄應切至船隊狀態")
 		_assert_eq_str(String(sidebar.call("selected_fleet_id")), "player_fleet_1", "右欄應選中 player_fleet_1")
 
-	# 3. 雙擊港口／🏯進城 切換至 city 模式並顯示頂欄出海圖按鈕
+	# 3. 雙擊港口／進城按鈕 切換至 city 模式並顯示頂欄出海圖按鈕
 	var dbl_hk: Dictionary = map_screen.call("handle_map_left_click", "hongkong", true)
 	_assert_eq_str(String(dbl_hk.get("action", "")), "enter_city", "左鍵雙擊港口應觸發進城")
 	_assert_eq_str(String(map_screen.call("view_mode")), "city", "雙擊後應進入 city 模式")
@@ -176,7 +176,7 @@ func _run_all() -> void:
 	map_screen.call("handle_map_left_click", "hongkong", false)
 	var btn_enter: Button = p_ctrls["btn_enter_city"] as Button
 	btn_enter.pressed.emit()
-	_assert_eq_str(String(map_screen.call("view_mode")), "city", "點擊浮窗 🏯 進城 應進入 city 模式")
+	_assert_eq_str(String(map_screen.call("view_mode")), "city", "點擊浮窗進城鈕應進入 city 模式")
 	map_screen.call("return_to_seamap")
 
 	# 4. 右鍵點擊海上要衝攔截
@@ -235,7 +235,8 @@ func _run_all() -> void:
 	_assert_eq_str(pf.status, Fleet.STATUS_SAILING, "啟航後船隊狀態應轉為 sailing")
 	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "啟航後大海圖應高亮航線")
 	var badge_s: Dictionary = session.fleet_status_badge(pf)
-	_assert_eq_str(String(badge_s.get("label", "")), "⛵ 航行", "右欄徽章應轉為 ⛵ 航行")
+	_assert_eq_str(String(badge_s.get("label", "")), "航行", "右欄徽章應轉為 航行")
+	_assert_eq_str(String(badge_s.get("seal", "")), "航", "右欄徽章印信應為 航")
 
 	# 7. 在航期間：左鍵點擊在航節點切選船隊；右鍵有商棧(hongkong)開 market_wh；右鍵無商棧(ningbo)提示
 	var sailing_node: String = ""
@@ -298,7 +299,7 @@ func _run_all() -> void:
 		_assert_true(bool(canvas.call("has_urgent_badge", urgent_pid)), "活躍急單港 %s 海圖必須亮起急單印記" % urgent_pid)
 		map_screen.call("handle_map_left_click", urgent_pid, false)
 		_assert_true(popup.visible, "開啟急單港浮窗應成功")
-		_assert_true("🔥 有急單" in (p_ctrls["urgent_status_label"] as Label).text, "浮窗狀態應顯示 🔥 有急單")
+		_assert_true("有急單" in (p_ctrls["urgent_status_label"] as Label).text, "浮窗狀態應顯示 有急單")
 		var urg_box: Control = p_ctrls["urgent_rows_box"] as Control
 		_assert_true(urg_box.get_child_count() >= 1, "急單港浮窗應渲染急單明細列")
 		_assert_true(_node_tree_contains_text(urg_box, "兩"), "急單明細應含純整數格式化單價（兩）")

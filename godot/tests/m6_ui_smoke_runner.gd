@@ -8,7 +8,7 @@ extends SceneTree
 ## 6. 進城 CityInteriorView（2:1 等角九座建築分流＋碼頭停泊旗艦聯動）：⑩ 城市信息（4 階層＋6 類建築）、⑧ 住宅（0 棟空置＋有物業 4 階 NOI）、
 ##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、5 個「功能未開放」印匾與城內共用市集；
 ## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏；
-## 8. Gate 1 版面防壓線檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、六大 9-Slice 彈窗與右欄四邊安全距 >=24px、Toast 與 PortInfoPopup 幾何。
+## 8. Gate 1 版面防壓線與去塑膠檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、六大 9-Slice 彈窗與右欄四邊安全距 >=34px、零 Emoji／[接口]、Toast 與 PortInfoPopup 幾何。
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
@@ -128,16 +128,47 @@ func _assert_topbar_buttons_in_channel(top_bar: Control, mode_tag: String) -> vo
 	_assert_true(checked >= 6, "Gate1(%s): 頂欄可見按鈕數應 >= 6 (actual=%d)" % [mode_tag, checked])
 
 
-func _assert_inset_ge_24(frame: Control, child: Control, label: String) -> void:
+func _assert_inset_ge_34(frame: Control, child: Control, label: String) -> void:
 	_assert_true(frame != null and child != null, "Gate1(%s): 缺少外框或根容器" % label)
 	if frame == null or child == null:
 		return
 	var fr: Rect2 = frame.get_global_rect()
 	var cr: Rect2 = child.get_global_rect()
-	_assert_true(cr.position.x - fr.position.x >= 24.0, "Gate1(%s): 左安全邊距應 >= 24 px (actual=%.1f)" % [label, cr.position.x - fr.position.x])
-	_assert_true(cr.position.y - fr.position.y >= 24.0, "Gate1(%s): 上安全邊距應 >= 24 px (actual=%.1f)" % [label, cr.position.y - fr.position.y])
-	_assert_true(fr.end.x - cr.end.x >= 24.0, "Gate1(%s): 右安全邊距應 >= 24 px (actual=%.1f)" % [label, fr.end.x - cr.end.x])
-	_assert_true(fr.end.y - cr.end.y >= 24.0, "Gate1(%s): 下安全邊距應 >= 24 px (actual=%.1f)" % [label, fr.end.y - cr.end.y])
+	_assert_true(cr.position.x - fr.position.x >= 34.0, "Gate1(%s): 左安全邊距應 >= 34 px (actual=%.1f)" % [label, cr.position.x - fr.position.x])
+	_assert_true(cr.position.y - fr.position.y >= 34.0, "Gate1(%s): 上安全邊距應 >= 34 px (actual=%.1f)" % [label, cr.position.y - fr.position.y])
+	_assert_true(fr.end.x - cr.end.x >= 34.0, "Gate1(%s): 右安全邊距應 >= 34 px (actual=%.1f)" % [label, fr.end.x - cr.end.x])
+	_assert_true(fr.end.y - cr.end.y >= 34.0, "Gate1(%s): 下安全邊距應 >= 34 px (actual=%.1f)" % [label, fr.end.y - cr.end.y])
+
+
+func _contains_banned_emoji_or_tag(s: String) -> String:
+	if "[接口]" in s:
+		return "[接口]"
+	for i in range(s.length()):
+		var cp: int = s.unicode_at(i)
+		if cp == 0x2605 or cp == 0x2715:
+			continue
+		if (cp >= 0x1F300 and cp <= 0x1FAFF) or (cp >= 0x2300 and cp <= 0x23FF) or (cp >= 0x2460 and cp <= 0x24FF) or (cp >= 0x2600 and cp <= 0x27BF) or cp == 0x25B6 or cp == 0x25C0:
+			return s.substr(i, 1)
+	return ""
+
+
+func _assert_no_emojis_or_dev_tags(root_node: Node, label: String) -> void:
+	if root_node == null:
+		return
+	var stack: Array = [root_node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		var txt: String = ""
+		if cur is Label:
+			txt = (cur as Label).text
+		elif cur is Button:
+			txt = (cur as Button).text
+		if not txt.is_empty():
+			var hit: String = _contains_banned_emoji_or_tag(txt)
+			if not hit.is_empty():
+				_failures.append("Gate1(%s): 節點 %s 含禁用符號或開發字串 '%s'（text=%s）" % [label, cur.name, hit, txt])
+		for ch in cur.get_children():
+			stack.append(ch)
 
 
 func _assert_five_redlines(world: World, label_prefix: String, day_res: Dictionary = {}) -> void:
@@ -280,6 +311,11 @@ func _phase_a_assets_fonts_and_menu() -> String:
 		var center_c: Color = ring_img.get_pixel(ring_img.get_width() / 2, ring_img.get_height() / 2)
 		_assert_true(center_c.a == 0.0, "Map_Node_Waypoint_Active 中央必須完全透明挖空 (alpha == 0)")
 
+	var fiber_tex: Texture2D = ap.get_parchment_fiber_texture()
+	_assert_true(fiber_tex != null and fiber_tex.get_width() == 128 and fiber_tex.get_height() == 128, "宣紙纖維無縫紋理應為 128×128")
+	var brass_tab_tex: Texture2D = ap.get_raised_brass_tab_texture()
+	_assert_true(brass_tab_tex != null and brass_tab_tex.get_width() == 96 and brass_tab_tex.get_height() == 34, "隆起青銅金屬頁籤紋理應為 96×34")
+
 	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
 	_assert_true(tb.theme() != null and tb.numeric_font() != null, "ThemeBuilder 與等寬數字字型應就緒")
 	var font_src: String = tb.font_source()
@@ -329,7 +365,8 @@ func _phase_gate1_seamap_initial() -> void:
 	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
 	_assert_zero_label_shadow()
 	_assert_topbar_buttons_in_channel(top_bar, "seamap")
-	_assert_inset_ge_24(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-List")
+	_assert_inset_ge_34(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-List")
+	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-Initial")
 	_map_screen.call("handle_map_left_click", "hongkong", false)
 	_map_screen.call("handle_map_right_click", "wp_taiwan_strait")
 
@@ -569,8 +606,8 @@ func _phase_b2_city_info() -> void:
 	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
 	var ci_modal: CityInfoModal = _map_screen.call("get_city_info_modal")
 
-	_assert_inset_ge_24(mkt_modal.get_controls()["frame_panel"] as Control, mkt_modal.find_child("MarketRootVBox", true, false) as Control, "MarketTradeModal")
-	_assert_inset_ge_24(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-Status")
+	_assert_inset_ge_34(mkt_modal.get_controls()["frame_panel"] as Control, mkt_modal.find_child("MarketRootVBox", true, false) as Control, "MarketTradeModal")
+	_assert_inset_ge_34(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-Status")
 	_map_screen.call("close_active_modal")
 
 	# 4. 雙擊廣州進城：驗證 2:1 等角城內景、碼頭旗艦、三大明代畫牌（含 0 棟與有物業雙態）、5 未開放印匾與共用市集
@@ -607,7 +644,7 @@ func _phase_b3_housing() -> void:
 	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
 
 	_assert_topbar_buttons_in_channel(top_bar, "city")
-	_assert_inset_ge_24(ci_modal.get_frame_panel(), ci_modal.find_child("CityInfoRootVBox", true, false) as Control, "CityInfoModal")
+	_assert_inset_ge_34(ci_modal.get_frame_panel(), ci_modal.find_child("CityInfoRootVBox", true, false) as Control, "CityInfoModal")
 
 	# 4b. 本號民居 ➔ ⑧ 玩家住宅物業（0 棟空置＋有物業 4 階租金與方案 A 地租）
 	city_view.activate_building("bldg_player_housing")
@@ -646,7 +683,7 @@ func _phase_b4_workshop() -> void:
 	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
 
-	_assert_inset_ge_24(ph_modal.get_frame_panel(), ph_modal.find_child("PlayerHousingRootVBox", true, false) as Control, "PlayerHousingModal")
+	_assert_inset_ge_34(ph_modal.get_frame_panel(), ph_modal.find_child("PlayerHousingRootVBox", true, false) as Control, "PlayerHousingModal")
 
 	# 4c. 本號工坊 ➔ ⑨ 玩家工坊實業（0 間空置＋T1 滿編 / T2 缺工鎖價耗料 / T3 封存停工防除零）
 	city_view.activate_building("bldg_player_workshop")
@@ -712,7 +749,7 @@ func _phase_b5_placeholders() -> void:
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
-	_assert_inset_ge_24(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
+	_assert_inset_ge_34(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
 
 	# 4d. 全部 5 個未開放功能印匾 ➔ 留待下一幀檢核四邊安全邊距
 	for bid_s in ["bldg_shipyard", "bldg_yamen", "bldg_warehouse", "bldg_broker"]:
@@ -731,7 +768,7 @@ func _phase_b6_city_market_and_open_accounting() -> void:
 	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
-	_assert_inset_ge_24(unopen_modal.get_frame_panel(), unopen_modal.find_child("PlaceholderRootVBox", true, false) as Control, "PlaceholderModal")
+	_assert_inset_ge_34(unopen_modal.get_frame_panel(), unopen_modal.find_child("PlaceholderRootVBox", true, false) as Control, "PlaceholderModal")
 
 	city_view.activate_building("bldg_market")
 	_assert_true(not unopen_modal.visible and mkt_modal.visible, "點擊城內港口大市集應互斥開啟共用 MarketTradeModal")
@@ -755,7 +792,7 @@ func _phase_c_accounting_and_cleanup() -> void:
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
-	_assert_inset_ge_24(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
+	_assert_inset_ge_34(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
 	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
 	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 300.0, 168.0, 940.0, 704.0)
 	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 280.0, 160.0, 980.0, 720.0)
@@ -779,6 +816,7 @@ func _phase_c_accounting_and_cleanup() -> void:
 	acct_modal.set_active_tab(AccountingModal.TAB_MACRO)
 	_assert_eq_int(int(acct_modal.rendered_row_counts().get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "三大賽道對標應呈現 9 列")
 	_assert_eq_int(int(acct_modal.rendered_row_counts().get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "天下二十二商排行應呈現 22 列")
+	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-AllModalsPopulated")
 	_map_screen.call("close_active_modal")
 
 	var final_day: Dictionary = session.step_day()

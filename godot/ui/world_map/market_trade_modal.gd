@@ -125,16 +125,21 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
+	_tb.attach_parchment_surface(_frame_panel, 5.0)
+	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "MarketRootVBox"
 	root_vb.add_theme_constant_override("separation", 8)
 	_frame_panel.add_child(root_vb)
 
-	# 標題列
-	var hdr := HBoxContainer.new()
+	# 頂部烏木金邊壓頂橫匾
+	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(root_vb, 14, 9)
 	hdr.add_theme_constant_override("separation", 10)
-	root_vb.add_child(hdr)
+
+	var mkt_seal := _tb.make_seal_stamp("市", "vermilion", 24)
+	mkt_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr.add_child(mkt_seal)
 
 	var title_vb := VBoxContainer.new()
 	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -143,31 +148,32 @@ func _build_ui() -> void:
 
 	_title_lbl = Label.new()
 	_title_lbl.name = "MarketModalTitle"
-	_title_lbl.text = "🏛 港口雙價市場"
+	_title_lbl.text = "港口雙價市場"
 	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 22)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_title_lbl.add_theme_font_size_override("font_size", 21)
+	_title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
 	title_vb.add_child(_title_lbl)
 
 	_subtitle_lbl = Label.new()
 	_subtitle_lbl.name = "MarketModalSubtitle"
 	_subtitle_lbl.text = "港口水深與稅率"
 	_subtitle_lbl.add_theme_font_size_override("font_size", 13)
-	_subtitle_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_subtitle_lbl.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	_tb.apply_numeric_font(_subtitle_lbl)
 	title_vb.add_child(_subtitle_lbl)
 
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseMarketModal"
-	btn_close.text = "✕ 關閉 (Esc)"
-	btn_close.custom_minimum_size = Vector2(128.0, 34.0)
+	btn_close.text = "關閉 (Esc)"
+	btn_close.custom_minimum_size = Vector2(108.0, 32.0)
+	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.style_secondary_button(btn_close, [10, 4], "regular")
 	btn_close.pressed.connect(close_modal)
 	hdr.add_child(btn_close)
 
 	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 2.0)
-	div.color = _assets.color_of("bronze_gold")
+	div.custom_minimum_size = Vector2(0.0, 1.0)
+	div.color = _assets.color_of("ledger_rule")
 	root_vb.add_child(div)
 
 	# 雙欄主體：左 2/3 交易操作台 ＋ 右 1/3 貨品情報面板
@@ -191,36 +197,34 @@ func _build_left_counter_pane(parent: Control) -> void:
 	left_vb.add_theme_constant_override("separation", 6)
 	parent.add_child(left_vb)
 
-	# 1. 頂部三通道切換列（置中）
+	# 1. 頂部三通道沉入式暗木凹槽切換列（置中）
 	var ch_center := CenterContainer.new()
 	left_vb.add_child(ch_center)
 
-	var ch_hb := HBoxContainer.new()
+	var ch_hb: HBoxContainer = _tb.create_tab_well(ch_center, 5, 3, 6)
 	ch_hb.name = "ChannelSwitchBar"
-	ch_hb.add_theme_constant_override("separation", 8)
-	ch_center.add_child(ch_hb)
 
 	_btn_ch_mkt_ship = Button.new()
 	_btn_ch_mkt_ship.name = "BtnChannelMarketShip"
-	_btn_ch_mkt_ship.text = "🏛 市場 ⇄ ⛵ 船艙"
-	_btn_ch_mkt_ship.custom_minimum_size = Vector2(180.0, 34.0)
-	_btn_ch_mkt_ship.add_theme_font_size_override("font_size", 14)
+	_btn_ch_mkt_ship.text = "市場 ⇄ 船艙"
+	_btn_ch_mkt_ship.custom_minimum_size = Vector2(168.0, 30.0)
+	_btn_ch_mkt_ship.add_theme_font_size_override("font_size", 13)
 	_btn_ch_mkt_ship.pressed.connect(func() -> void: set_channel(GameSession.CHANNEL_MARKET_SHIP))
 	ch_hb.add_child(_btn_ch_mkt_ship)
 
 	_btn_ch_mkt_wh = Button.new()
 	_btn_ch_mkt_wh.name = "BtnChannelMarketWh"
-	_btn_ch_mkt_wh.text = "🏛 市場 ⇄ 🏠 商棧"
-	_btn_ch_mkt_wh.custom_minimum_size = Vector2(180.0, 34.0)
-	_btn_ch_mkt_wh.add_theme_font_size_override("font_size", 14)
+	_btn_ch_mkt_wh.text = "市場 ⇄ 商棧"
+	_btn_ch_mkt_wh.custom_minimum_size = Vector2(168.0, 30.0)
+	_btn_ch_mkt_wh.add_theme_font_size_override("font_size", 13)
 	_btn_ch_mkt_wh.pressed.connect(func() -> void: set_channel(GameSession.CHANNEL_MARKET_WH))
 	ch_hb.add_child(_btn_ch_mkt_wh)
 
 	_btn_ch_wh_ship = Button.new()
 	_btn_ch_wh_ship.name = "BtnChannelWhShip"
-	_btn_ch_wh_ship.text = "🏠 商棧 ⇄ ⛵ 船艙"
-	_btn_ch_wh_ship.custom_minimum_size = Vector2(180.0, 34.0)
-	_btn_ch_wh_ship.add_theme_font_size_override("font_size", 14)
+	_btn_ch_wh_ship.text = "商棧 ⇄ 船艙"
+	_btn_ch_wh_ship.custom_minimum_size = Vector2(168.0, 30.0)
+	_btn_ch_wh_ship.add_theme_font_size_override("font_size", 13)
 	_btn_ch_wh_ship.pressed.connect(func() -> void: set_channel(GameSession.CHANNEL_WH_SHIP))
 	ch_hb.add_child(_btn_ch_wh_ship)
 
@@ -233,7 +237,7 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_no_wh_hint_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	left_vb.add_child(_no_wh_hint_lbl)
 
-	# 2. 對象顯示 ＋ 4 篩選鈕
+	# 2. 對象顯示 ＋ 4 篩選凹槽鈕
 	var ctrl_row := HBoxContainer.new()
 	ctrl_row.add_theme_constant_override("separation", 8)
 	left_vb.add_child(ctrl_row)
@@ -242,15 +246,17 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_target_lbl.name = "ChannelTargetLabel"
 	_target_lbl.text = "當前對象：—"
 	_target_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_target_lbl.add_theme_font_override("font", _tb.bold_font())
 	_target_lbl.add_theme_font_size_override("font_size", 14)
 	_target_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	ctrl_row.add_child(_target_lbl)
 
+	var flt_well: HBoxContainer = _tb.create_tab_well(ctrl_row, 4, 2, 4)
 	var flt_specs: Array = [
 		[FILTER_ALL, "全部 18 貨", "BtnFilterAll"],
 		[FILTER_SPECIALTY, "特產", "BtnFilterSpecialty"],
-		[FILTER_URGENT, "🔥 急單", "BtnFilterUrgent"],
+		[FILTER_URGENT, "急單", "BtnFilterUrgent"],
 		[FILTER_STOCKED, "現有貨", "BtnFilterStocked"],
 	]
 	for fs_v in flt_specs:
@@ -259,33 +265,35 @@ func _build_left_counter_pane(parent: Control) -> void:
 		var fb := Button.new()
 		fb.name = String(fs[2])
 		fb.text = String(fs[1])
-		fb.custom_minimum_size = Vector2(76.0, 28.0)
+		fb.custom_minimum_size = Vector2(72.0, 26.0)
 		fb.add_theme_font_size_override("font_size", 12)
 		fb.pressed.connect(func() -> void: set_filter(f_key))
-		ctrl_row.add_child(fb)
+		flt_well.add_child(fb)
 		_filter_buttons[f_key] = fb
 
-	# 3. 單次量控制條 ＋ 2A 商棧急單提示
+	# 3. 單次量凹槽控制條 ＋ 2A 商棧急單提示
 	var batch_row := HBoxContainer.new()
 	batch_row.add_theme_constant_override("separation", 6)
 	left_vb.add_child(batch_row)
 
 	var b_prefix := Label.new()
 	b_prefix.text = "單次量："
+	b_prefix.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b_prefix.add_theme_font_size_override("font_size", 13)
 	b_prefix.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	batch_row.add_child(b_prefix)
 
+	var batch_well: HBoxContainer = _tb.create_tab_well(batch_row, 4, 2, 4)
 	for b_v in BATCH_OPTIONS:
 		var bsz: int = int(b_v)
 		var bb := Button.new()
 		bb.name = "BtnBatch_%d" % bsz
 		bb.text = "Max 全部" if bsz == 0 else "%d 件" % bsz
-		bb.custom_minimum_size = Vector2(76.0 if bsz == 0 else 64.0, 28.0)
+		bb.custom_minimum_size = Vector2(74.0 if bsz == 0 else 62.0, 26.0)
 		bb.add_theme_font_size_override("font_size", 12)
 		_tb.apply_numeric_font(bb)
 		bb.pressed.connect(func() -> void: set_batch_size(bsz))
-		batch_row.add_child(bb)
+		batch_well.add_child(bb)
 		_batch_buttons[bsz] = bb
 
 	_urgent_wh_hint_lbl = Label.new()
@@ -421,7 +429,7 @@ func _build_static_good_rows() -> void:
 		var row_p := PanelContainer.new()
 		row_p.name = "MarketRow_%s" % gid
 		row_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_p.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx, false, 8, 5))
+		row_p.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(idx, false, 8, 5))
 		row_p.gui_input.connect(_on_row_gui_input.bind(gid))
 		_rows_vbox.add_child(row_p)
 
@@ -429,7 +437,7 @@ func _build_static_good_rows() -> void:
 		hb.add_theme_constant_override("separation", 8)
 		row_p.add_child(hb)
 
-		# Col 1: 34x34 圖示 + 貨名/特產/急單 + 4 格供需圓燈
+		# Col 1: 34x34 圖示 + 貨名/特產/急單印 + 4 格供需圓燈
 		var col1 := HBoxContainer.new()
 		col1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		col1.size_flags_stretch_ratio = 1.65
@@ -472,11 +480,9 @@ func _build_static_good_rows() -> void:
 		star_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_gold"))
 		name_hb.add_child(star_lbl)
 
-		var urg_tag := Label.new()
-		urg_tag.text = "🔥急單"
+		var urg_tag := _tb.make_seal_stamp("急", "vermilion", 18)
 		urg_tag.visible = false
-		urg_tag.add_theme_font_size_override("font_size", 11)
-		urg_tag.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+		urg_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		name_hb.add_child(urg_tag)
 
 		var lamp_hb := HBoxContainer.new()
@@ -618,22 +624,28 @@ func _make_dual_action_btn(node_name: String) -> Button:
 
 
 func _build_right_intel_pane(parent: Control) -> void:
+	var col_wrap := PanelContainer.new()
+	col_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col_wrap.size_flags_stretch_ratio = 1.0
+	col_wrap.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(12, 2, true))
+	parent.add_child(col_wrap)
+
 	var scroll := ScrollContainer.new()
 	scroll.name = "RightIntelScroll"
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_stretch_ratio = 1.0
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(scroll)
+	col_wrap.add_child(scroll)
 
 	var vb := VBoxContainer.new()
 	vb.name = "RightIntelPane"
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 10)
 	scroll.add_child(vb)
 
-	# 卡片 1：選中貨品標題卡
-	var c1 := _make_intel_card(vb, "IntelCard1Header", true)
+	# 區域 1：選中貨品標題卡（淡墨高亮橫條）
+	var c1 := _make_intel_highlight(vb, "IntelCard1Header")
 	var h1 := HBoxContainer.new()
 	h1.add_theme_constant_override("separation", 8)
 	c1.add_child(h1)
@@ -697,14 +709,8 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_tb.apply_bold_numeric_font(_intel_spot_lbl)
 	px_hb.add_child(_intel_spot_lbl)
 
-	# 卡片 2：30 天雙線價格走勢圖
-	var c2 := _make_intel_card(vb, "IntelCard2Chart", false)
-	var c2_hdr := Label.new()
-	c2_hdr.text = "📈 30 天價格走勢圖"
-	c2_hdr.add_theme_font_override("font", _tb.bold_font())
-	c2_hdr.add_theme_font_size_override("font_size", 14)
-	c2_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	c2.add_child(c2_hdr)
+	# 區域 2：30 天雙線價格走勢圖
+	var c2 := _make_intel_section(vb, "IntelCard2Chart", "30 天價格走勢圖", "vermilion_red", "勢")
 
 	var leg := Label.new()
 	leg.text = "紅實線：本港市場價 ｜ 藍虛線：玩家帳簿價 ｜ 金線：持倉均價"
@@ -723,14 +729,8 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_tb.apply_numeric_font(_chart_summary_lbl)
 	c2.add_child(_chart_summary_lbl)
 
-	# 卡片 3：全圖供需分析 — 本港牙行情報
-	var c3 := _make_intel_card(vb, "IntelCard3Broker", false)
-	var c3_hdr := Label.new()
-	c3_hdr.text = "📜 全圖供需分析 — 本港牙行情報"
-	c3_hdr.add_theme_font_override("font", _tb.bold_font())
-	c3_hdr.add_theme_font_size_override("font_size", 14)
-	c3_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	c3.add_child(c3_hdr)
+	# 區域 3：全圖供需分析 — 本港牙行情報
+	var c3 := _make_intel_section(vb, "IntelCard3Broker", "全圖供需分析 — 本港牙行情報", "bronze_gold", "牙")
 
 	var sell_lbl := Label.new()
 	sell_lbl.text = "最高價緊缺港（建議出貨）："
@@ -754,14 +754,8 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_broker_buy_box.add_theme_constant_override("separation", 2)
 	c3.add_child(_broker_buy_box)
 
-	# 卡片 4：全圖供需分析 — 玩家帳簿
-	var c4 := _make_intel_card(vb, "IntelCard4Owner", false)
-	var c4_hdr := Label.new()
-	c4_hdr.text = "🧭 全圖供需分析 — 玩家帳簿"
-	c4_hdr.add_theme_font_override("font", _tb.bold_font())
-	c4_hdr.add_theme_font_size_override("font_size", 14)
-	c4_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	c4.add_child(c4_hdr)
+	# 區域 4：全圖供需分析 — 玩家帳簿
+	var c4 := _make_intel_section(vb, "IntelCard4Owner", "全圖供需分析 — 玩家帳簿", "vermilion_red", "簿")
 
 	_owner_summary_box = VBoxContainer.new()
 	_owner_summary_box.name = "OwnerLedgerSummaryBox"
@@ -776,17 +770,26 @@ func _build_right_intel_pane(parent: Control) -> void:
 	c4.add_child(_owner_advice_lbl)
 
 
-func _make_intel_card(parent: Node, card_name: String, highlight: bool) -> VBoxContainer:
+func _make_intel_highlight(parent: Node, card_name: String) -> VBoxContainer:
 	var p := PanelContainer.new()
 	p.name = card_name
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, highlight))
+	p.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, true, 8, 6))
 	parent.add_child(p)
-
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 4)
 	p.add_child(vb)
+	return vb
+
+
+func _make_intel_section(parent: Node, sec_name: String, title_txt: String, accent_key: String, seal_glyph: String) -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.name = sec_name
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 4)
+	parent.add_child(vb)
+	_tb.create_ledger_section_header(vb, title_txt, accent_key, seal_glyph)
 	return vb
 
 
@@ -912,7 +915,7 @@ func refresh() -> void:
 	var psum: Dictionary = _session.get_port_summary(_port_id)
 	var depth_zh: String = "深水港" if String(psum.get("harbor_depth", "shallow")) == "deep" else "淺水港"
 	var tax_txt: String = _session.city_trade_tax_text(_port_id)
-	_title_lbl.text = "🏛 %s — 港口雙價市場" % String(psum.get("name_zh", _port_id))
+	_title_lbl.text = "%s — 港口雙價市場" % String(psum.get("name_zh", _port_id))
 	_subtitle_lbl.text = "%s · 貿易稅率 %s · 庫銀 %s" % [depth_zh, tax_txt, _session.format_player_silver_2dp()]
 
 	_btn_ch_mkt_ship.disabled = not has_fl
@@ -925,22 +928,22 @@ func refresh() -> void:
 	_style_channel_btn(_btn_ch_wh_ship, _channel == GameSession.CHANNEL_WH_SHIP)
 
 	if _channel == GameSession.CHANNEL_MARKET_SHIP:
-		_target_lbl.text = "當前對象：⛵ %s" % (_session.fleet_display_name(fl) if fl != null else "本港無停泊船隊（僅供看盤）")
+		_target_lbl.text = "當前對象：%s" % (_session.fleet_display_name(fl) if fl != null else "本港無停泊船隊（僅供看盤）")
 		_hdr_left_col_lbl.text = "市場現貨"
 		_hdr_act_buy_lbl.text = "買入上船（含稅）"
 		_hdr_act_sell_lbl.text = "賣出（含急單優先）"
 		_hdr_right_col_lbl.text = "船艙庫存"
 	elif _channel == GameSession.CHANNEL_MARKET_WH:
-		_target_lbl.text = "當前對象：🏠 %s本號商棧" % String(psum.get("name_zh", _port_id))
+		_target_lbl.text = "當前對象：%s本號商棧" % String(psum.get("name_zh", _port_id))
 		_hdr_left_col_lbl.text = "市場現貨"
 		_hdr_act_buy_lbl.text = "直購入棧（含稅）"
 		_hdr_act_sell_lbl.text = "商棧直售（純市價）"
 		_hdr_right_col_lbl.text = "商棧庫存"
 	else:
-		_target_lbl.text = "當前對象：🏠 本號商棧 ⇄ ⛵ %s" % (_session.fleet_display_name(fl) if fl != null else "—")
+		_target_lbl.text = "當前對象：本號商棧 ⇄ %s" % (_session.fleet_display_name(fl) if fl != null else "—")
 		_hdr_left_col_lbl.text = "商棧庫存"
-		_hdr_act_buy_lbl.text = "裝載上船 ▶"
-		_hdr_act_sell_lbl.text = "◀ 卸入商棧"
+		_hdr_act_buy_lbl.text = "裝載上船 →"
+		_hdr_act_sell_lbl.text = "← 卸入商棧"
 		_hdr_right_col_lbl.text = "船艙庫存"
 
 	for f_k in _filter_buttons:
@@ -982,7 +985,7 @@ func refresh() -> void:
 		if show_row:
 			visible_idx += 1
 		(w["star_lbl"] as Label).visible = bool(r["is_specialty"])
-		(w["urg_tag"] as Label).visible = has_urg
+		(w["urg_tag"] as Control).visible = has_urg
 		_update_lamps(w["lamps"] as Array, int(r["band"]))
 		(w["left_stk_lbl"] as Label).text = String(r["left_stock_text"])
 
@@ -1086,7 +1089,7 @@ func _refresh_row_highlights() -> void:
 		var w: Dictionary = _row_widgets[gid]
 		var rp: PanelContainer = w["panel"] as PanelContainer
 		var is_sel: bool = (gid == _selected_good_id)
-		rp.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(int(w["row_index"]), is_sel, 8, 5))
+		rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(int(w["row_index"]), is_sel, 8, 5))
 
 
 func _refresh_intel_panel() -> void:

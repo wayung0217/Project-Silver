@@ -287,9 +287,11 @@ func _draw() -> void:
 	var map_tex: Texture2D = _assets.get_texture("Sea_Map_EastAsia_Base")
 	draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
 
-	# 2. 海上航道連線
-	var lane_col: Color = _assets.color_of("lane_line")
-	var lane_hi: Color = _assets.color_of("lane_highlight")
+	# 2. 手繪古海圖針路線（赭墨水彩暈染 ＋ 炭墨細針路 ＋ 暗銅刻度點）
+	var lane_ink := Color(0.267, 0.204, 0.149, 0.48)
+	var lane_wash := Color(0.431, 0.329, 0.212, 0.18)
+	var lane_tick := Color(0.549, 0.420, 0.227, 0.55)
+	var sel_ink: Color = _assets.color_of("bronze_gold")
 	var trans_hi: Color = _assets.color_of("route_preview")
 	for edge_v in _lanes:
 		var edge: Array = edge_v
@@ -300,34 +302,57 @@ func _draw() -> void:
 		var is_trans_edge: bool = (_transient_node_id != "" and (u == _transient_node_id or v == _transient_node_id))
 		var is_sel_edge: bool = (_selected_node_id != "" and (u == _selected_node_id or v == _selected_node_id))
 		if is_trans_edge:
-			draw_line(pu, pv, trans_hi, 4.5, true)
+			draw_line(pu, pv, Color(trans_hi.r, trans_hi.g, trans_hi.b, 0.28), 6.0, true)
+			draw_line(pu, pv, trans_hi, 2.2, true)
+		elif is_sel_edge:
+			draw_line(pu, pv, Color(sel_ink.r, sel_ink.g, sel_ink.b, 0.24), 5.0, true)
+			draw_line(pu, pv, sel_ink, 2.0, true)
 		else:
-			var col: Color = lane_hi if is_sel_edge else Color(lane_col.r, lane_col.g, lane_col.b, 0.72)
-			var width_px: float = 4.0 if is_sel_edge else 2.5
-			draw_dashed_line(pu, pv, col, width_px, 14.0, true)
+			draw_line(pu, pv, lane_wash, 3.5, true)
+			draw_line(pu, pv, lane_ink, 1.5, true)
+		var dist_px: float = pu.distance_to(pv)
+		if dist_px >= 48.0:
+			var dir_v: Vector2 = (pv - pu) / dist_px
+			var step_px: float = 28.0
+			var cur_d: float = step_px
+			while cur_d <= dist_px - step_px:
+				draw_circle(pu + dir_v * cur_d, 1.5, lane_tick)
+				cur_d += step_px
 
-	# 2b. 高亮選定或啟航中航線
+	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線 ＋ 航點銅環）
 	if _highlighted_route.size() >= 2:
-		var hl_col: Color = _assets.color_of("route_active") if _highlighted_is_active else _assets.color_of("route_preview")
-		var glow_col := Color(hl_col.r, hl_col.g, hl_col.b, 0.28)
+		var hl_col: Color = _assets.color_of("cinnabar_route") if _highlighted_is_active else _assets.color_of("route_preview")
+		var glow_col := Color(hl_col.r, hl_col.g, hl_col.b, 0.25)
 		for idx in range(_highlighted_route.size() - 1):
 			var ru: String = String(_highlighted_route[idx])
 			var rv: String = String(_highlighted_route[idx + 1])
 			var rpu: Vector2 = _node_positions.get(ru, Vector2.ZERO)
 			var rpv: Vector2 = _node_positions.get(rv, Vector2.ZERO)
-			draw_line(rpu, rpv, glow_col, 12.0, true)
-			draw_line(rpu, rpv, hl_col, 5.5, true)
+			draw_line(rpu, rpv, glow_col, 5.5, true)
+			draw_line(rpu, rpv, hl_col, 2.4, true)
+		var ring_gold: Color = _assets.color_of("cartouche_sel_border")
+		for idx_n in range(_highlighted_route.size()):
+			var rn_pos: Vector2 = _node_positions.get(String(_highlighted_route[idx_n]), Vector2.ZERO)
+			draw_arc(rn_pos, 14.0, 0.0, TAU, 24, hl_col, 2.0, true)
+			draw_arc(rn_pos, 16.0, 0.0, TAU, 24, Color(ring_gold.r, ring_gold.g, ring_gold.b, 0.72), 1.0, true)
 
-	# 3. 逐節點繪製地標、環圈、船隊旗艦、懸停展開標籤與堆疊籌碼
+	# 3. 逐節點繪製地標、環圈、水彩接觸影、船隊旗艦、古籍籤條港名牌與堆疊籌碼
 	var player_scale: float = float(int(lay.get("player_flagship_scale_percent", 115))) / 100.0
 	var ai_scale: float = float(int(lay.get("ai_ship_scale_percent", 80))) / 100.0
 	var ink_c: Color = _assets.color_of("charcoal_ink")
-	var paper_c: Color = _assets.color_of("parchment_card")
+	var cart_bg: Color = _assets.color_of("cartouche_bg")
+	var cart_outer: Color = _assets.color_of("cartouche_outer")
+	var cart_inner: Color = _assets.color_of("cartouche_inner")
+	var cart_sel_bg: Color = _assets.color_of("cartouche_sel_bg")
+	var cart_sel_bd: Color = _assets.color_of("cartouche_sel_border")
+	var cart_sel_fg: Color = _assets.color_of("cartouche_sel_fg")
 	var gold_c: Color = _assets.color_of("bronze_gold")
-	var gold_bright_c: Color = _assets.color_of("bronze_bright")
-	var ebony_c: Color = _assets.color_of("ebony_wood")
-	var vermilion_c: Color = _assets.color_of("vermilion_red")
-	var seal_gold_c := Color("D4B06A")
+	var ebony_c: Color = _assets.color_of("ebony_header_bg")
+	var seal_bg_c: Color = _assets.color_of("seal_vermilion_bg")
+	var seal_bd_c: Color = _assets.color_of("seal_vermilion_border")
+	var seal_fg_c: Color = _assets.color_of("seal_vermilion_fg")
+	var contact_shadow_c := Color(0.149, 0.118, 0.094, 0.24)
+	var pill_shadow_c := Color(0.078, 0.059, 0.043, 0.35)
 
 	for nid_s in _all_node_ids:
 		var nid: String = String(nid_s)
@@ -352,18 +377,20 @@ func _draw() -> void:
 			var nsz := Vector2(WAYPOINT_BASE_PX, WAYPOINT_BASE_PX)
 			draw_texture_rect(norm_ring, Rect2(pos - nsz * 0.5, nsz), false)
 
-		# (b) 港口 Lv1–Lv5 地標與急單朱紅印記
+		# (b) 港口 Lv1–Lv5 地標、水彩接觸影與急單朱紅小印
 		if is_port:
 			var tier: int = _session.get_port_tier(nid)
 			var port_tex: Texture2D = _assets.get_port_texture(tier)
 			var psz := Vector2(PORT_MARKER_PX, PORT_MARKER_PX)
 			var port_offset := Vector2(-20.0, -18.0) if has_player else Vector2(0.0, -4.0)
 			var port_center: Vector2 = pos + port_offset
+			_draw_ellipse_shadow(port_center + Vector2(0.0, psz.y * 0.30), psz.x * 0.36, psz.y * 0.12, contact_shadow_c)
 			draw_texture_rect(port_tex, Rect2(port_center - psz * 0.5, psz), false)
 			if _urgent_port_ids.has(nid):
-				var seal_rect := Rect2(port_center + Vector2(12.0, -34.0), Vector2(34.0, 18.0))
-				draw_rect(seal_rect, vermilion_c, true)
-				draw_rect(seal_rect, seal_gold_c, false, 1.5)
+				var seal_rect := Rect2(Vector2(roundf(port_center.x + 12.0), roundf(port_center.y - 34.0)), Vector2(36.0, 18.0))
+				draw_rect(Rect2(seal_rect.position + Vector2(2.0, 2.0), seal_rect.size), pill_shadow_c, true)
+				draw_rect(seal_rect, seal_bg_c, true)
+				draw_rect(seal_rect, seal_bd_c, false, 1.2)
 				draw_string(
 					_tb.bold_font(),
 					seal_rect.position + Vector2(6.0, 13.0),
@@ -371,7 +398,7 @@ func _draw() -> void:
 					HORIZONTAL_ALIGNMENT_LEFT,
 					-1.0,
 					11,
-					paper_c
+					seal_fg_c
 				)
 
 		# (c) 船隊渲染（玩家優先佔領節點中央並放大 115%，AI 僅於無我方時以 80% 略降飽和呈現 1 艘）
@@ -389,6 +416,7 @@ func _draw() -> void:
 			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"])
 			var flag_tex: Texture2D = _assets.get_ship_texture(flag_stype)
 			var flag_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
+			_draw_ellipse_shadow(pos + Vector2(0.0, flag_sz.y * 0.30), flag_sz.x * 0.34, flag_sz.y * 0.11, contact_shadow_c)
 			var flag_rect := Rect2(pos - flag_sz * 0.5, flag_sz)
 			draw_texture_rect(flag_tex, flag_rect, false)
 			_player_ship_hit_rects.append({"node_id": nid, "fleet_id": flag_fl.fleet_id, "rect": flag_rect})
@@ -398,17 +426,24 @@ func _draw() -> void:
 			var ai_tex: Texture2D = _assets.get_ship_texture(ai_stype)
 			var ai_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
 			var ai_offset := Vector2(22.0, 8.0) if is_port else Vector2.ZERO
-			draw_texture_rect(ai_tex, Rect2(pos + ai_offset - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
+			var ai_center: Vector2 = pos + ai_offset
+			_draw_ellipse_shadow(ai_center + Vector2(0.0, ai_sz.y * 0.30), ai_sz.x * 0.32, ai_sz.y * 0.10, contact_shadow_c)
+			draw_texture_rect(ai_tex, Rect2(ai_center - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
 
-		# (d) 港名／航點銘牌（常態港牌不顯示 Lv，Hover 時左右展開 深淺 與 稅率）
+		# (d) 明代古籍籤條港名／航點銘牌（雙層邊框 ＋ 小投影，選中或懸停轉烏木金字牌）
 		var label_str: String = _session.node_name_zh(nid)
 		var font: Font = _tb.bold_font() if is_port else _tb.body_font()
 		var txt_sz: Vector2 = font.get_string_size(label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
-		var pill_sz := Vector2(roundf(txt_sz.x + 16.0), 24.0)
+		var pill_sz := Vector2(roundf(txt_sz.x + 18.0), 25.0)
 		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), roundf(pos.y + 40.0))
-		draw_rect(Rect2(pill_pos, pill_sz), Color(paper_c.r, paper_c.g, paper_c.b, 0.96), true)
-		draw_rect(Rect2(pill_pos, pill_sz), gold_c if (is_selected or is_hovered) else ink_c, false, 1.5)
-		draw_string(font, pill_pos + Vector2(8.0, 18.0), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, ink_c)
+		var pill_rect := Rect2(pill_pos, pill_sz)
+		var is_lit: bool = (is_selected or is_hovered)
+		draw_rect(Rect2(pill_pos + Vector2(2.0, 3.0), pill_sz), pill_shadow_c, true)
+		draw_rect(pill_rect, cart_sel_bg if is_lit else cart_bg, true)
+		draw_rect(pill_rect, cart_sel_bd if is_lit else cart_outer, false, 1.5)
+		var inner_rect := Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz - Vector2(4.0, 4.0))
+		draw_rect(inner_rect, Color(0.56, 0.43, 0.22, 0.85) if is_lit else cart_inner, false, 1.0)
+		draw_string(font, pill_pos + Vector2(9.0, 18.0), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, cart_sel_fg if is_lit else ink_c)
 
 		if is_port and is_hovered:
 			var htags: Dictionary = get_port_hover_tags(nid)
@@ -420,6 +455,7 @@ func _draw() -> void:
 			var d_sz: Vector2 = _tb.bold_font().get_string_size(d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13)
 			var d_w: float = roundf(d_sz.x + 12.0)
 			var d_rect := Rect2(Vector2(pill_pos.x - d_w - 4.0, pill_pos.y + 1.0), Vector2(d_w, 22.0))
+			draw_rect(Rect2(d_rect.position + Vector2(2.0, 2.0), d_rect.size), pill_shadow_c, true)
 			draw_rect(d_rect, tag_bg, true)
 			draw_rect(d_rect, gold_c, false, 1.2)
 			draw_string(_tb.bold_font(), d_rect.position + Vector2(6.0, 16.0), d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, ivory_c)
@@ -427,6 +463,7 @@ func _draw() -> void:
 			var t_sz: Vector2 = _tb.numeric_font().get_string_size(t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13)
 			var t_w: float = roundf(t_sz.x + 12.0)
 			var t_rect := Rect2(Vector2(pill_pos.x + pill_sz.x + 4.0, pill_pos.y + 1.0), Vector2(t_w, 22.0))
+			draw_rect(Rect2(t_rect.position + Vector2(2.0, 2.0), t_rect.size), pill_shadow_c, true)
 			draw_rect(t_rect, tag_bg, true)
 			draw_rect(t_rect, gold_c, false, 1.2)
 			draw_string(_tb.numeric_font(), t_rect.position + Vector2(6.0, 16.0), t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, gold_hi_c)
@@ -480,5 +517,15 @@ func _draw() -> void:
 		# (f) F12 座標校準框線
 		if _calibration_mode:
 			var cal_rect := Rect2(pos - Vector2(46.0, 46.0), Vector2(92.0, 92.0))
-			draw_rect(cal_rect, vermilion_c, false, 2.0)
+			draw_rect(cal_rect, seal_bg_c, false, 2.0)
+
+
+func _draw_ellipse_shadow(center: Vector2, rx: float, ry: float, col: Color) -> void:
+	const SEGMENTS: int = 18
+	var pts := PackedVector2Array()
+	pts.resize(SEGMENTS)
+	for i in range(SEGMENTS):
+		var ang: float = TAU * float(i) / float(SEGMENTS)
+		pts[i] = center + Vector2(cos(ang) * rx, sin(ang) * ry)
+	draw_colored_polygon(pts, col)
 
