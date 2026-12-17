@@ -701,3 +701,21 @@
 - **下一步**：確認雲端 CI 全綠燈並由製作人於 Windows 本機開視窗試玩驗收後，再決定是否封存 `g6-accepted` 標籤並依路線圖評估下一階段。
 
 
+
+## 2026-12 Godot 移植專項 M6 v7.2 UI 重構與 44 張真圖整合（批次一～四）
+
+- **範圍**：於 `G6-SeaMap-Trade-Accounting-UI` 分支接續真圖同步提交（`9ab4a84`），依 v7.2《大航海家》雙畫面架構與拍板方案 `1A + 2A + 3A + 4A`，分四批次完成全介面重構與 44 張真 PNG 掛載（全程零修改凍結區與 `godot/core/**` 37 支核心腳本）：
+  - **批次一（`a53b86d`）**：將 3 張雙副檔名 UI 原圖（`*.png.png`）正名為單一 `.png`、對齊 `Goods/Map/Ports/Ships/UI` 大寫子目錄與 9-Slice／3-Slice 像素邊距＋實心底色襯底、`asset_provider.gd` 實作 `44/44` 真圖載入（`procedural_count=0`）；重構 `HUD-1` `top_hud_bar.gd`（`56 px` 含僅城內顯示 `🌊 出海圖` 鈕）與 `HUD-2` `fleet_sidebar.gd`（`360 px` 右側常駐船隊專欄含列表／狀態／常規與緊急賒帳修船／直覺財務 4 子分頁），並於 `world_map_screen.gd` 建立 `x < 1560 px` 單一主彈窗互斥舞台（`LeftCenterModalStage`）。
+  - **批次二（`dba2668`）**：升級 `sea_map_canvas.gd` 16 港 Hover 深淺／貿易稅標籤、急單朱紅印記、旗艦 115%＋`[我方 ×N]`／`[商 ×N]` 3-Slice 籌碼；新建大海圖左上角 `port_info_popup.gd`（`316 px` 含政權、急單明細、`🏯 進城`）；實作右鍵停泊港直開市場、右鍵外港滿冷卻即刻啟航（未滿冷卻吐司倒數、耐久 `<= 20%` 彈出危船木牌並隨右欄修船離紅線自動關閉）與在航右鍵有商棧港口直開 `market_wh`。
+  - **批次三（`b74a3ef`）**：擴充 `game_session.gd` 18 項啟用貨三通道純整數報價、2A 商棧直貿入 `non_fleet` 會計桶與 30 天雙線價格歷史緩衝；新建 `market_trade_modal.gd`（`1496×964` 雙欄：左單欄四燈雙價買賣、無商棧／無船隊／停泊中置灰防呆，右 `PriceTrendChart` 30 天雙線走勢圖與 `port_ledger_snapshot`／`owner_ledger_snapshot` 雙情報卡片），並對齊 `accounting_modal.gd` 左中互斥舞台幾何。
+  - **批次四（本次收官）**：新建輕量 2:1 等角 `city_interior_view.gd`（支持選配 `City_Interior_Base.png`、碼頭停泊旗艦與 9 座建築依業主自然分流，移除舊抽屜 `port_focus_drawer.gd` / `drawer_*_tab.gd` / `m6_batch2_drawer_smoke.gd`）、城內三大明代畫牌彈窗（`⑩ city_info_modal.gd` 4 階層人口＋特產市價＋6 類全城建築、`⑧ player_housing_modal.gd` 0 棟三圈配額與有物業 4 階租金＋方案 A 地租及 `ScrollContainer` 固定 `704 px` 高度、`⑨ player_workshop_modal.gd` 0 間與 T1～T3 實業卡片＋防除零「停產無產出」）與統一「功能未開放」`placeholder_modal.gd`（`5` 未開放彈窗全覆蓋）；重整 `m6_ui_smoke_runner.gd`、`godot/README.md` 與 `docs/REPO_MAP.md`。
+- **踩坑與修正紀錄**：
+  - `m6_ui_smoke_runner.gd` 初次於香港同日測試 `market_ship` 急單撮合時，發現既誤讀了鍵名（`urgent_delivered_raw` 應為 `urgent_qty_raw`），且同日先於香港市場買入觸發了 `BuyOrders` 護欄二 `min_buy_price_today` 夾制（加上 `niaochuan` 於首日結即完成籌料）；改為於 Day 0 依 `quote_shipbuilding_order` 先買料上船、跨日至 Day 1 重置單日買價護欄後下單 `niaochuan` 並驗證 `preview_unified_sell` 與實際急單餘量扣減 1 件 `0 raw` 吻合。
+  - `PlayerHousingModal` 於餵入 2 棟測試住宅切換為有物業態後，因未包 `ScrollContainer` 與窄欄 `autowrap_mode` 計算造成外框撐高至 `1170.0 px`；於 `player_housing_modal.gd` 比照 `player_workshop_modal.gd` 加入 `HousingPopulatedScroll` 並改為雙行定寬 totals 後，穩定鎖定 `940×704`。
+- **已執行並通過（本地，Godot `4.8-stable`）**：
+  - `m6_ui_smoke_runner.gd`：`[M6-Unified] day=25 font=cached_noto_serif fleets=2 silver_raw=4262859 mem_mib=62->269 redlines=0`，終局五大紅線全 `0`、零錯誤、零 ObjectDB 洩漏。
+  - `m6_batch1_smoke.gd`（`png_count=44, procedural_count=0`、`hongkong_5d mem=60->75 MiB`）、`m6_batch2_seamap_smoke.gd`（`urgent_port=naha silver_raw=4713900`）與 `m6_batch3_market_smoke.gd`（`day=11 silver_raw=4588951 redlines=0`）皆通過且零洩漏。
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份通過）與 `golden_runner.gd`（**`378,201` 項檢查 `0` 誤差**，`m5_world` 16 城 14 天 `50,418 ms` / `3,601.34 ms/day` / `150.056 ms/tick`）。
+  - 靜態與邊界稽核全通過：`git diff 7bec148` 對凍結區與 `godot/core/` 差異 `0` 行、舊抽屜引用 `0` 筆、`4` 份 UI 設定 JSON 零浮點、`22` 支 UI／M6 測試腳本符合 GDScript `4.8` 語法規範。
+- **未完成／待驗證**：尚未打 `g6-accepted` 標籤；本次推送後之雲端 GitHub Actions CI 與製作人於 Windows 本機開視窗實機試玩驗收尚待完成。
+- **下一步**：確認雲端 CI 綠燈並經製作人 Windows 實機試玩驗收後，再決定是否建立與推送 `g6-accepted` 標籤。

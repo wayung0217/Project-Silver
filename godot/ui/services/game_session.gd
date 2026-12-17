@@ -16,6 +16,8 @@ const Pricing = preload("res://core/economy/pricing.gd")
 const Market = preload("res://core/economy/market.gd")
 const BuyOrders = preload("res://core/economy/buy_orders.gd")
 const Warehouse = preload("res://core/economy/warehouse.gd")
+const Settlement = preload("res://core/economy/settlement.gd")
+const Construction = preload("res://core/economy/construction.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const CargoHold = preload("res://core/shipping/cargo_hold.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -2707,6 +2709,490 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"spread_advice": spread_advice,
 		"owner_source_tag": "owner_ledger_snapshot",
 	}
+
+
+const BASIS_POINTS_DEN: int = 10000
+const DEFAULT_HOUSING_BEDS: int = 40
+const DEFAULT_WORKSHOP_WORKERS: int = 30
+const WORKER_CLASS_NAMES: Dictionary = {
+	Settlement.ResidentClass.POOR: "貧民",
+	Settlement.ResidentClass.MIDDLE: "中產",
+	Settlement.ResidentClass.ELITE: "精英",
+	Settlement.ResidentClass.RICH: "富人",
+}
+const RESIDENT_CLASS_DISPLAY_ORDER: Array[int] = [
+	Settlement.ResidentClass.POOR,
+	Settlement.ResidentClass.MIDDLE,
+	Settlement.ResidentClass.ELITE,
+	Settlement.ResidentClass.RICH,
+]
+const RESIDENT_CLASS_COLOR_KEYS: Dictionary = {
+	Settlement.ResidentClass.POOR: "class_poor",
+	Settlement.ResidentClass.MIDDLE: "class_middle",
+	Settlement.ResidentClass.ELITE: "class_elite",
+	Settlement.ResidentClass.RICH: "class_rich",
+}
+const ZONE_RING_LABELS: Dictionary = {
+	Construction.RING_INNER_CORE: "內城 (100)",
+	Construction.RING_CITY_OUTER: "外城 (60)",
+	Construction.RING_SUBURB: "郊區 (40)",
+}
+const SHIPYARD_TIER_LABELS: Dictionary = {
+	"small": "小型船廠",
+	"medium": "中型船廠",
+	"large": "大型船廠",
+}
+
+
+func _is_player_owner_acct(acct: Array) -> bool:
+	if acct.size() < 2:
+		return false
+	return String(acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(acct[1]) == _player_id
+
+
+func _city_active_specialties_snapshot(city_id: String, mkt: Market) -> Array:
+	var out: Array = []
+	for g_v in _active_goods_list:
+		var g: Dictionary = g_v
+		var gid: String = String(g["good_id"])
+		if not mkt.is_specialty(gid):
+			continue
+		var band: int = clampi(mkt.current_band(gid), 0, BAND_DISPLAY_LABELS.size() - 1)
+		var spot_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+		out.append({
+			"good_id": gid,
+			"name_zh": String(g.get("name_zh_tw", gid)),
+			"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
+			"band": band,
+			"band_label": BAND_DISPLAY_LABELS[band],
+			"city_id": city_id,
+		})
+	return out
+
+
+func build_city_info_data(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var mkt: Market = sim.market()
+	var pops: Dictionary = sim.populations()
+	var total_pop: int = sim.total_population()
+
+	var class_rows: Array = []
+	for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
+		var cnt: int = int(pops.get(cls_i, 0))
+		var pct_bf: Array = BigFrac.make_ints(cnt, total_pop) if total_pop > 0 else BigFrac.zero()
+		var ratio_bp: int = (cnt * BASIS_POINTS_DEN) / total_pop if total_pop > 0 else 0
+		class_rows.append({
+			"class_id": cls_i,
+			"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
+			"color_key": String(RESIDENT_CLASS_COLOR_KEYS.get(cls_i, "class_poor")),
+			"count": cnt,
+			"count_text": "%s 人" % format_int_comma(cnt),
+			"pct_bf": pct_bf,
+			"pct_text": format_frac_pct(pct_bf, 1),
+			"ratio_bp": ratio_bp,
+		})
+
+	var sy_insp: Dictionary = _world.inspect_shipyard(city_id)
+	var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
+	var sy_tier: String = String(sy_snap.get("tier", "small"))
+	var sy_tier_zh: String = String(SHIPYARD_TIER_LABELS.get(sy_tier, "小型船廠"))
+	var has_player_wh: bool = _world.get_player_warehouse(city_id, _player_id) != null
+	var wh_cnt: int = 1 + (1 if has_player_wh else 0)
+	var depth: String = city_harbor_depth(city_id)
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"port_tier": get_port_tier(city_id),
+		"gov_name_zh": city_government_name_zh(city_id),
+		"harbor_depth": depth,
+		"depth_label_zh": "深水良港" if depth == HarborLighterage.DEPTH_DEEP else "淺水泊港",
+		"tax_text": city_trade_tax_text(city_id),
+		"total_population": total_pop,
+		"total_population_text": "%s 人" % format_int_comma(total_pop),
+		"class_rows": class_rows,
+		"specialties": _city_active_specialties_snapshot(city_id, mkt),
+		"building_counts": {
+			"housing": sim.housing_buildings().size(),
+			"workshop": sim.workshops().size(),
+			"warehouse": wh_cnt,
+			"player_warehouse": 1 if has_player_wh else 0,
+			"shipyard": 1,
+			"shipyard_tier": sy_tier,
+			"shipyard_tier_zh": sy_tier_zh,
+			"market": 1,
+			"broker_guild": 1,
+		},
+	}
+
+
+func build_player_housing_data(city_id: String, buildings_override: Variant = null) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var cfg: Dictionary = sim.config()
+	var m_scale: int = money_scale()
+	var zone_scores: Dictionary = cfg.get("housing_zone_scores", _zone_scores)
+	var rents_by_class: Dictionary = cfg.get("rents_by_class", {})
+	var h_lr_map: Dictionary = cfg.get("housing_land_rent_by_zone", {})
+	var lr_enabled: bool = bool(cfg.get("land_rent_enabled", true))
+	var std_beds_v: Variant = cfg.get("housing_standard_beds", DEFAULT_HOUSING_BEDS)
+	var std_beds: int = int(std_beds_v) if std_beds_v != null else DEFAULT_HOUSING_BEDS
+	var pops: Dictionary = sim.populations()
+
+	var city_total_beds: int = sim.total_beds()
+	var city_total_pop: int = sim.total_population()
+	var city_occ: int = mini(city_total_pop, city_total_beds)
+	var city_occ_bf: Array = BigFrac.make_ints(city_occ, city_total_beds) if city_total_beds > 0 else BigFrac.zero()
+
+	var all_b: Array = []
+	for hb_v in sim.housing_buildings():
+		all_b.append(hb_v)
+	if buildings_override is Array:
+		for ov_v in (buildings_override as Array):
+			if ov_v is SingleCitySimulation.HousingBuildingSpec:
+				all_b.append(ov_v)
+	all_b.sort_custom(func(a: SingleCitySimulation.HousingBuildingSpec, b: SingleCitySimulation.HousingBuildingSpec) -> bool:
+		if a.location_score != b.location_score:
+			return a.location_score > b.location_score
+		return a.building_id < b.building_id)
+
+	var occ_by_bid: Dictionary = {}
+	for b_v in all_b:
+		var hb: SingleCitySimulation.HousingBuildingSpec = b_v
+		occ_by_bid[hb.building_id] = {}
+
+	if not all_b.is_empty():
+		var b_idx: int = 0
+		var cur_b: SingleCitySimulation.HousingBuildingSpec = all_b[0]
+		var avail: int = cur_b.beds
+		for cls_i in Settlement.RESIDENT_SUPPLY_PRIORITY:
+			if b_idx >= all_b.size():
+				break
+			var rem: int = int(pops.get(cls_i, 0))
+			while rem > 0:
+				while avail <= 0:
+					b_idx += 1
+					if b_idx >= all_b.size():
+						break
+					cur_b = all_b[b_idx]
+					avail = cur_b.beds
+				if b_idx >= all_b.size():
+					break
+				var seated: int = mini(rem, avail)
+				var b_map: Dictionary = occ_by_bid[cur_b.building_id]
+				b_map[cls_i] = int(b_map.get(cls_i, 0)) + seated
+				rem -= seated
+				avail -= seated
+
+	var owned_buildings: Array = []
+	var tot_beds: int = 0
+	var tot_occ: int = 0
+	var tot_gross_raw: int = 0
+	var tot_lr_raw: int = 0
+	var summary_cls_counts: Dictionary = {}
+
+	for hb_v2 in all_b:
+		var hb2: SingleCitySimulation.HousingBuildingSpec = hb_v2
+		if not _is_player_owner_acct(hb2.owner_account):
+			continue
+		var zr: String = SingleCitySimulation.resolve_housing_zone_ring(hb2, zone_scores)
+		var b_occ_map: Dictionary = occ_by_bid.get(hb2.building_id, {})
+		var b_occ_tot: int = 0
+		var b_rent_bf: Array = BigFrac.zero()
+		var cls_breakdown: Array = []
+		for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
+			var c_cnt: int = int(b_occ_map.get(cls_i, 0))
+			b_occ_tot += c_cnt
+			summary_cls_counts[cls_i] = int(summary_cls_counts.get(cls_i, 0)) + c_cnt
+			var r_bf: Array = rents_by_class.get(cls_i, BigFrac.zero())
+			var sub_bf: Array = BigFrac.mul(BigFrac.from_int(c_cnt), r_bf)
+			b_rent_bf = BigFrac.add(b_rent_bf, sub_bf)
+			cls_breakdown.append({
+				"class_id": cls_i,
+				"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
+				"color_key": String(RESIDENT_CLASS_COLOR_KEYS.get(cls_i, "class_poor")),
+				"rate_text": "%s 兩" % format_frac_decimal(r_bf, HUD_SILVER_DECIMALS),
+				"count": c_cnt,
+				"subtotal_text": "%s 兩" % format_frac_decimal(sub_bf, HUD_SILVER_DECIMALS),
+			})
+		var gross_raw: int = Pricing.big_frac_to_money_raw(b_rent_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if b_occ_tot > 0 else 0
+		var eq_units: Array = BigFrac.make_ints(hb2.beds, std_beds) if std_beds > 0 else BigFrac.from_int(1)
+		var unit_lr_bf: Array = h_lr_map.get(zr, BigFrac.zero())
+		var lr_raw: int = Pricing.big_frac_to_money_raw(BigFrac.mul(eq_units, unit_lr_bf), m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if lr_enabled else 0
+		var noi_raw: int = gross_raw - lr_raw
+		var occ_bf: Array = BigFrac.make_ints(b_occ_tot, hb2.beds) if hb2.beds > 0 else BigFrac.zero()
+		var occ_bp: int = (b_occ_tot * BASIS_POINTS_DEN) / hb2.beds if hb2.beds > 0 else 0
+
+		tot_beds += hb2.beds
+		tot_occ += b_occ_tot
+		tot_gross_raw += gross_raw
+		tot_lr_raw += lr_raw
+
+		owned_buildings.append({
+			"building_id": hb2.building_id,
+			"zone_ring": zr,
+			"zone_label_zh": String(ZONE_RING_LABELS.get(zr, zr)),
+			"location_score": hb2.location_score,
+			"beds": hb2.beds,
+			"occupied": b_occ_tot,
+			"occupancy_ratio_bp": occ_bp,
+			"occupancy_pct_text": format_frac_pct(occ_bf, 1),
+			"class_breakdown": cls_breakdown,
+			"gross_rent_raw": gross_raw,
+			"gross_rent_text": "%s 兩" % format_money_raw(gross_raw, HUD_SILVER_DECIMALS),
+			"land_rent_raw": lr_raw,
+			"land_rent_text": "-%s 兩" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"net_noi_raw": noi_raw,
+			"net_noi_text": "%s 兩" % format_signed_money_raw(noi_raw, HUD_SILVER_DECIMALS),
+		})
+
+	var summary_breakdown: Array = []
+	for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
+		var s_cnt: int = int(summary_cls_counts.get(cls_i, 0))
+		var r_bf2: Array = rents_by_class.get(cls_i, BigFrac.zero())
+		var s_sub_bf: Array = BigFrac.mul(BigFrac.from_int(s_cnt), r_bf2)
+		summary_breakdown.append({
+			"class_id": cls_i,
+			"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
+			"color_key": String(RESIDENT_CLASS_COLOR_KEYS.get(cls_i, "class_poor")),
+			"rate_text": "%s 兩" % format_frac_decimal(r_bf2, HUD_SILVER_DECIMALS),
+			"count": s_cnt,
+			"subtotal_text": "%s 兩" % format_frac_decimal(s_sub_bf, HUD_SILVER_DECIMALS),
+		})
+
+	var tot_occ_bf: Array = BigFrac.make_ints(tot_occ, tot_beds) if tot_beds > 0 else BigFrac.zero()
+	var tot_occ_bp: int = (tot_occ * BASIS_POINTS_DEN) / tot_beds if tot_beds > 0 else 0
+	var tot_noi_raw: int = tot_gross_raw - tot_lr_raw
+
+	var zone_quota_rows: Array = []
+	var quota_v: Variant = sim.housing_zone_quota()
+	for zr_key in [Construction.RING_INNER_CORE, Construction.RING_CITY_OUTER, Construction.RING_SUBURB]:
+		var lr_unit_bf: Array = h_lr_map.get(zr_key, BigFrac.zero())
+		var used_b: int = 0
+		var cap_b_v: Variant = null
+		var rem_b_v: Variant = null
+		if quota_v is Construction.HousingZoneQuota:
+			var q_obj: Construction.HousingZoneQuota = quota_v as Construction.HousingZoneQuota
+			used_b = q_obj.used_beds(zr_key)
+			if zr_key == Construction.RING_INNER_CORE:
+				cap_b_v = q_obj.inner_core_bed_capacity
+			elif zr_key == Construction.RING_CITY_OUTER:
+				cap_b_v = q_obj.city_outer_bed_capacity
+			rem_b_v = q_obj.remaining_beds(zr_key)
+		var rem_txt: String = "∞（不限）" if rem_b_v == null else ("%s 床" % format_int_comma(int(rem_b_v)))
+		var cap_txt: String = "不限" if cap_b_v == null else ("%s 床" % format_int_comma(int(cap_b_v)))
+		zone_quota_rows.append({
+			"zone_ring": zr_key,
+			"zone_label_zh": String(ZONE_RING_LABELS.get(zr_key, zr_key)),
+			"used_beds": used_b,
+			"used_text": "%s 床" % format_int_comma(used_b),
+			"capacity_text": cap_txt,
+			"remaining_beds_text": rem_txt,
+			"land_rent_text": "%s 兩/棟·日" % format_frac_decimal(lr_unit_bf, HUD_SILVER_DECIMALS),
+		})
+
+	var rent_schedule: Array = []
+	for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
+		rent_schedule.append({
+			"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
+			"color_key": String(RESIDENT_CLASS_COLOR_KEYS.get(cls_i, "class_poor")),
+			"rate_text": "%s 兩/人·日" % format_frac_decimal(rents_by_class.get(cls_i, BigFrac.zero()), HUD_SILVER_DECIMALS),
+		})
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"owned_count": owned_buildings.size(),
+		"total_beds": tot_beds,
+		"total_occupied": tot_occ,
+		"occupancy_ratio_bp": tot_occ_bp,
+		"occupancy_pct_text": format_frac_pct(tot_occ_bf, 1),
+		"total_gross_rent_raw": tot_gross_raw,
+		"total_gross_rent_text": "%s 兩" % format_money_raw(tot_gross_raw, HUD_SILVER_DECIMALS),
+		"total_land_rent_raw": tot_lr_raw,
+		"total_land_rent_text": "-%s 兩" % format_money_raw(tot_lr_raw, HUD_SILVER_DECIMALS),
+		"total_net_noi_raw": tot_noi_raw,
+		"total_net_noi_text": "%s 兩/日" % format_signed_money_raw(tot_noi_raw, HUD_SILVER_DECIMALS),
+		"buildings": owned_buildings,
+		"summary_by_class": summary_breakdown,
+		"zone_quota_rows": zone_quota_rows,
+		"rent_schedule": rent_schedule,
+		"city_total_buildings": sim.housing_buildings().size(),
+		"city_total_beds": city_total_beds,
+		"city_occupied_beds": city_occ,
+		"city_occupancy_pct_text": format_frac_pct(city_occ_bf, 1),
+	}
+
+
+func build_player_workshop_data(city_id: String, workshops_override: Variant = null) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var mkt: Market = sim.market()
+	var cfg: Dictionary = sim.config()
+	var m_scale: int = money_scale()
+	var q_scale: int = qty_scale()
+	var wages_by_class: Dictionary = cfg.get("wages_by_class", {})
+	var w_lr_map: Dictionary = cfg.get("workshop_land_rent_by_tier", {})
+	var lr_enabled: bool = bool(cfg.get("land_rent_enabled", true))
+
+	var src_ws: Array = []
+	if workshops_override is Array:
+		for ov_v in (workshops_override as Array):
+			if ov_v is SingleCitySimulation.WorkshopState:
+				var ws_ov: SingleCitySimulation.WorkshopState = ov_v
+				if _is_player_owner_acct(ws_ov.owner_account):
+					src_ws.append(ws_ov)
+	else:
+		for ws_v in sim.workshops():
+			var ws_c: SingleCitySimulation.WorkshopState = ws_v
+			if _is_player_owner_acct(ws_c.owner_account):
+				src_ws.append(ws_c)
+
+	var ws_rows: Array = []
+	var tot_active_w: int = 0
+	var tot_eff_max_w: int = 0
+	var tot_missing_w: int = 0
+	var tot_mat_raw: int = 0
+	var tot_wage_raw: int = 0
+	var tot_lr_raw: int = 0
+	var tot_cost_raw: int = 0
+	var tot_margin_raw: int = 0
+
+	for ws_v2 in src_ws:
+		var ws: SingleCitySimulation.WorkshopState = ws_v2
+		var eff_max: int = ws.effective_max_workers()
+		var missing: int = maxi(0, eff_max - ws.active_workers)
+		var is_stopped: bool = ws.is_mothballed or eff_max <= 0
+		var status_kind: String = "mothballed" if is_stopped else ("full" if missing == 0 else "shortage")
+		var status_text: String = "封存停工" if is_stopped else ("已聘滿" if missing == 0 else ("缺 %d 人" % missing))
+		var hire_bp: int = (ws.active_workers * BASIS_POINTS_DEN) / eff_max if eff_max > 0 else 0
+
+		var out_qty_bf: Array = BigFrac.zero()
+		if not is_stopped and ws.active_workers > 0:
+			out_qty_bf = BigFrac.mul(
+				BigFrac.make_ints(ws.full_output_qty_raw, q_scale),
+				BigFrac.make_ints(ws.active_workers, ws.max_workers)
+			)
+
+		var mat_cost_bf: Array = BigFrac.zero()
+		var in_parts: PackedStringArray = PackedStringArray()
+		for row_v in ws.full_input_demands:
+			var row: Array = row_v
+			var in_gid: String = String(row[0])
+			var full_in_raw: int = int(row[1])
+			var active_in_bf: Array = BigFrac.zero()
+			if not is_stopped and ws.active_workers > 0:
+				active_in_bf = BigFrac.mul(
+					BigFrac.make_ints(full_in_raw, q_scale),
+					BigFrac.make_ints(ws.active_workers, ws.max_workers)
+				)
+				var in_px_bf: Array = BigFrac.from_int_frac(mkt.current_price(in_gid))
+				mat_cost_bf = BigFrac.add(mat_cost_bf, BigFrac.mul(active_in_bf, in_px_bf))
+			else:
+				active_in_bf = BigFrac.make_ints(full_in_raw, q_scale)
+			in_parts.append("%s×%s" % [good_name_zh(in_gid), format_frac_decimal(active_in_bf, 1)])
+		var input_summary: String = "無（基礎採集）" if in_parts.is_empty() else ("、".join(in_parts))
+		var mat_cost_raw: int = Pricing.big_frac_to_money_raw(mat_cost_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not BigFrac.is_zero(mat_cost_bf) else 0
+
+		var w_rate_bf: Array = wages_by_class.get(ws.worker_class, BigFrac.zero())
+		var wage_bf: Array = BigFrac.mul(BigFrac.from_int(ws.active_workers), w_rate_bf) if (not is_stopped and ws.active_workers > 0) else BigFrac.zero()
+		var wage_raw: int = Pricing.big_frac_to_money_raw(wage_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not BigFrac.is_zero(wage_bf) else 0
+
+		var lr_bf: Array = w_lr_map.get(ws.tier, BigFrac.zero()) if lr_enabled else BigFrac.zero()
+		var lr_raw: int = Pricing.big_frac_to_money_raw(lr_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if lr_enabled else 0
+
+		var total_cost_bf: Array = BigFrac.add(BigFrac.add(mat_cost_bf, wage_bf), lr_bf)
+		var total_cost_raw: int = mat_cost_raw + wage_raw + lr_raw
+
+		var unit_cost_text: String = "停產無產出"
+		var out_qty_text: String = "0.0 件/日"
+		if not BigFrac.is_zero(out_qty_bf):
+			var uc_bf: Array = BigFrac.div(total_cost_bf, out_qty_bf)
+			unit_cost_text = "%s 兩/件" % format_frac_decimal(uc_bf, HUD_SILVER_DECIMALS)
+			out_qty_text = "+%s 件/日" % format_frac_decimal(out_qty_bf, 1)
+
+		var out_px_bf: Array = BigFrac.from_int_frac(mkt.current_price(ws.output_good_id))
+		var est_rev_bf: Array = BigFrac.mul(out_qty_bf, out_px_bf)
+		var est_rev_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(est_rev_bf, BigFrac.from_int(m_scale)))
+		var est_margin_raw: int = est_rev_raw - total_cost_raw
+
+		tot_active_w += ws.active_workers
+		tot_eff_max_w += eff_max
+		tot_missing_w += missing
+		tot_mat_raw += mat_cost_raw
+		tot_wage_raw += wage_raw
+		tot_lr_raw += lr_raw
+		tot_cost_raw += total_cost_raw
+		tot_margin_raw += est_margin_raw
+
+		ws_rows.append({
+			"workshop_id": ws.workshop_id,
+			"output_good_id": ws.output_good_id,
+			"output_good_name_zh": good_name_zh(ws.output_good_id),
+			"tier": ws.tier,
+			"tier_label": "T%d" % ws.tier,
+			"worker_class": ws.worker_class,
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "貧民")),
+			"active_workers": ws.active_workers,
+			"effective_max_workers": eff_max,
+			"missing_workers": missing,
+			"hire_ratio_bp": hire_bp,
+			"status_kind": status_kind,
+			"status_text": status_text,
+			"out_qty_text": out_qty_text,
+			"input_summary": input_summary,
+			"mat_cost_raw": mat_cost_raw,
+			"mat_cost_text": "%s 兩" % format_money_raw(mat_cost_raw, HUD_SILVER_DECIMALS),
+			"wage_raw": wage_raw,
+			"wage_text": "%s 兩" % format_money_raw(wage_raw, HUD_SILVER_DECIMALS),
+			"land_rent_raw": lr_raw,
+			"land_rent_text": "%s 兩" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"total_cost_raw": total_cost_raw,
+			"total_cost_text": "%s 兩" % format_money_raw(total_cost_raw, HUD_SILVER_DECIMALS),
+			"unit_cost_text": unit_cost_text,
+			"est_margin_raw": est_margin_raw,
+			"est_margin_text": "%s 兩" % format_signed_money_raw(est_margin_raw, HUD_SILVER_DECIMALS),
+		})
+
+	var tot_hire_bp: int = (tot_active_w * BASIS_POINTS_DEN) / tot_eff_max_w if tot_eff_max_w > 0 else 0
+	var tier_lr_refs: Array = []
+	for t_i in [1, 2, 3]:
+		var tlr_bf: Array = w_lr_map.get(t_i, BigFrac.zero())
+		tier_lr_refs.append({
+			"tier": t_i,
+			"tier_label": "T%d 工坊" % t_i,
+			"land_rent_text": "%s 兩/日" % format_frac_decimal(tlr_bf, HUD_SILVER_DECIMALS),
+		})
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"owned_count": ws_rows.size(),
+		"total_active_workers": tot_active_w,
+		"total_effective_max_workers": tot_eff_max_w,
+		"total_missing_workers": tot_missing_w,
+		"hire_ratio_bp": tot_hire_bp,
+		"hire_summary_text": "全數聘滿" if (ws_rows.size() > 0 and tot_missing_w == 0) else ("尚缺 %d 名匠人" % tot_missing_w),
+		"total_daily_cost_raw": tot_cost_raw,
+		"total_daily_cost_text": "%s 兩/日" % format_money_raw(tot_cost_raw, HUD_SILVER_DECIMALS),
+		"total_est_margin_raw": tot_margin_raw,
+		"total_est_margin_text": "%s 兩/日" % format_signed_money_raw(tot_margin_raw, HUD_SILVER_DECIMALS),
+		"workshops": ws_rows,
+		"specialties": _city_active_specialties_snapshot(city_id, mkt),
+		"tier_land_rents": tier_lr_refs,
+		"standard_max_workers": DEFAULT_WORKSHOP_WORKERS,
+	}
+
 
 
 

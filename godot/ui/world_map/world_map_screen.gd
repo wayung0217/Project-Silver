@@ -1,9 +1,9 @@
 extends Control
-## M6 世界大海圖主畫面（1920×1080 無底欄設計）：
-## 1. 頂部全寬狀態列（嘉靖紀年節氣、庫銀、在航／總船隊、帳房鈕、暫停/1x/2x/3x、系統選單）；
-## 2. Camera2D 拖曳／WASD／滾輪縮放，開局自動對焦玩家母港（香港）；
-## 3. F12 開發者海圖座標校準模式（拖曳 22 節點並一鍵寫回 sea_map_layout.json）；
-## 4. 掛載右側 510 px 按需焦點抽屜（市場買賣、倉船出航、船塢修造與節點船隊總覽）。
+## M6 世界大海圖與輕量等角城內景雙畫面主控（1920×1080 無底欄設計）：
+## 1. HUD-1 頂部全寬狀態列（嘉靖紀年節氣、庫銀、聲望、帳房(F)、城內出海圖、流速、系統）；
+## 2. HUD-2 右側常駐船隊專欄（x=1560, w=360，大海圖與城內景共用）＋ 左中互斥彈窗舞台；
+## 3. 世界大海圖（Camera2D 漫遊、F12 校準、港口浮窗與《大航海家》式左右鍵互動）；
+## 4. 輕量 2:1 等角城內景（9 座建築分流至市場／城情／住宅／工坊及 5 座未開放印匾）。
 
 const World = preload("res://core/world/world.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -15,9 +15,13 @@ const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
-const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
+const CityInteriorView = preload("res://ui/world_map/city_interior_view.gd")
 const MarketTradeModal = preload("res://ui/world_map/market_trade_modal.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
+const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
+const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
+const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
+const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const VIEW_SEAMAP: String = "seamap"
@@ -26,13 +30,9 @@ const MODAL_ACCOUNTING: String = "accounting"
 const MODAL_MARKET_TRADE: String = "market_trade"
 const MODAL_DANGER_WARNING: String = "danger_warning"
 const MODAL_DISPATCH_AUTOROUTE: String = "dispatch_autoroute"
-const PLACEHOLDER_MODAL_TITLES: Dictionary = {
-	"shipyard_fleet": "船塢艦船管理",
-	"dispatch_autoroute": "派船出航與自動航線",
-	"city_yamen_treasury": "市舶司／衙門",
-	"city_warehouse": "本號商棧貨倉",
-	"city_broker_guild": "牙行與商會館",
-}
+const MODAL_CITY_INFO: String = "city_info"
+const MODAL_CITY_HOUSING: String = "city_housing"
+const MODAL_CITY_WORKSHOP: String = "city_workshop"
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
@@ -49,16 +49,16 @@ var _hud_layer: CanvasLayer = null
 var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
 var _city_view_slot: Control = null
-var _city_placeholder_lbl: Label = null
+var _city_interior: CityInteriorView = null
 var _port_info_popup: PortInfoPopup = null
 var _modal_stage: Control = null
 var _fleet_sidebar: FleetSidebar = null
-var _focus_drawer: PortFocusDrawer = null
 var _market_modal: MarketTradeModal = null
 var _accounting_modal: AccountingModal = null
-var _placeholder_modal: Control = null
-var _placeholder_title_lbl: Label = null
-var _placeholder_body_lbl: Label = null
+var _city_info_modal: CityInfoModal = null
+var _player_housing_modal: PlayerHousingModal = null
+var _player_workshop_modal: PlayerWorkshopModal = null
+var _placeholder_modal: PlaceholderModal = null
 var _danger_plaque: Control = null
 var _danger_body_lbl: Label = null
 var _toast_panel: PanelContainer = null
@@ -165,17 +165,6 @@ func _build_scene_nodes() -> void:
 	_build_city_view_slot(hud_root, top_h, sb_w)
 	_build_calibration_bar(hud_root, top_h, sb_w)
 
-	_focus_drawer = PortFocusDrawer.new()
-	_focus_drawer.name = "PortFocusDrawer"
-	hud_root.add_child(_focus_drawer)
-	_focus_drawer.setup(_session, _assets, _tb)
-	_focus_drawer.offset_left -= sb_w
-	_focus_drawer.offset_right -= sb_w
-	_focus_drawer.offset_top = top_h
-	_focus_drawer.drawer_closed.connect(_on_drawer_closed)
-	_focus_drawer.world_state_mutated.connect(_on_drawer_world_mutated)
-	_focus_drawer.route_highlight_requested.connect(_on_drawer_route_highlight)
-
 	_port_info_popup = PortInfoPopup.new()
 	_port_info_popup.name = "PortInfoPopup"
 	hud_root.add_child(_port_info_popup)
@@ -210,7 +199,30 @@ func _build_scene_nodes() -> void:
 	_market_modal.modal_closed.connect(_on_market_modal_closed)
 	_market_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 
-	_build_placeholder_modal(_modal_stage)
+	_city_info_modal = CityInfoModal.new()
+	_city_info_modal.name = "CityInfoModal"
+	_modal_stage.add_child(_city_info_modal)
+	_city_info_modal.setup(_session, _assets, _tb)
+	_city_info_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_INFO))
+
+	_player_housing_modal = PlayerHousingModal.new()
+	_player_housing_modal.name = "PlayerHousingModal"
+	_modal_stage.add_child(_player_housing_modal)
+	_player_housing_modal.setup(_session, _assets, _tb)
+	_player_housing_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_HOUSING))
+
+	_player_workshop_modal = PlayerWorkshopModal.new()
+	_player_workshop_modal.name = "PlayerWorkshopModal"
+	_modal_stage.add_child(_player_workshop_modal)
+	_player_workshop_modal.setup(_session, _assets, _tb)
+	_player_workshop_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_WORKSHOP))
+
+	_placeholder_modal = PlaceholderModal.new()
+	_placeholder_modal.name = "PlaceholderModal"
+	_modal_stage.add_child(_placeholder_modal)
+	_placeholder_modal.setup(_assets, _tb)
+	_placeholder_modal.modal_closed.connect(_on_placeholder_modal_closed)
+
 	_build_danger_warning_plaque(_modal_stage)
 
 	_fleet_sidebar = FleetSidebar.new()
@@ -240,124 +252,12 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_view_slot.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud_root.add_child(_city_view_slot)
 
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.16, 0.14, 0.12, 1.0)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	_city_view_slot.add_child(bg)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_city_view_slot.add_child(center)
-
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(560.0, 260.0)
-	_tb.style_parchment_panel(frame)
-	center.add_child(frame)
-
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(22, 18))
-	frame.add_child(inner)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	inner.add_child(vb)
-
-	_city_placeholder_lbl = Label.new()
-	_city_placeholder_lbl.name = "CitySlotTitle"
-	_city_placeholder_lbl.text = "城市內景"
-	_city_placeholder_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_city_placeholder_lbl.add_theme_font_override("font", _tb.bold_font())
-	_city_placeholder_lbl.add_theme_font_size_override("font_size", 24)
-	_city_placeholder_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	vb.add_child(_city_placeholder_lbl)
-
-	var note_lbl := Label.new()
-	note_lbl.text = "城內景建築與商棧介面將於後續批次掛載，請由頂欄「出海圖」或下方按鈕返回大海圖。"
-	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	note_lbl.add_theme_font_size_override("font_size", 15)
-	note_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	vb.add_child(note_lbl)
-
-	var btn_back := Button.new()
-	btn_back.name = "BtnCitySlotExitToSeaMap"
-	btn_back.text = "🌊 出海圖"
-	btn_back.custom_minimum_size = Vector2(180.0, 42.0)
-	btn_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_tb.style_primary_button(btn_back)
-	btn_back.pressed.connect(return_to_seamap)
-	vb.add_child(btn_back)
-
-
-func _build_placeholder_modal(stage: Control) -> void:
-	_placeholder_modal = Control.new()
-	_placeholder_modal.name = "PlaceholderModal"
-	_placeholder_modal.visible = false
-	_placeholder_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_placeholder_modal.mouse_filter = Control.MOUSE_FILTER_STOP
-	stage.add_child(_placeholder_modal)
-
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.55)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	_placeholder_modal.add_child(backdrop)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_placeholder_modal.add_child(center)
-
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(520.0, 260.0)
-	_tb.style_parchment_panel(frame)
-	center.add_child(frame)
-
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(20, 16))
-	frame.add_child(inner)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	inner.add_child(vb)
-
-	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 8)
-	vb.add_child(hdr)
-
-	_placeholder_title_lbl = Label.new()
-	_placeholder_title_lbl.name = "PlaceholderModalTitle"
-	_placeholder_title_lbl.text = "功能視窗"
-	_placeholder_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_placeholder_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_placeholder_title_lbl.add_theme_font_size_override("font_size", 20)
-	_placeholder_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	hdr.add_child(_placeholder_title_lbl)
-
-	var btn_close := Button.new()
-	btn_close.name = "BtnClosePlaceholderModal"
-	btn_close.text = "✕"
-	btn_close.custom_minimum_size = Vector2(36.0, 32.0)
-	_tb.style_secondary_button(btn_close)
-	btn_close.pressed.connect(close_active_modal)
-	hdr.add_child(btn_close)
-
-	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 2.0)
-	sep.color = _assets.color_of("bronze_gold")
-	vb.add_child(sep)
-
-	_placeholder_body_lbl = Label.new()
-	_placeholder_body_lbl.name = "PlaceholderModalBody"
-	_placeholder_body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
-	_placeholder_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placeholder_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_placeholder_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_placeholder_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_placeholder_body_lbl.add_theme_font_size_override("font_size", 15)
-	_placeholder_body_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	vb.add_child(_placeholder_body_lbl)
+	_city_interior = CityInteriorView.new()
+	_city_interior.name = "CityInteriorView"
+	_city_view_slot.add_child(_city_interior)
+	_city_interior.setup(_session, _assets, _tb)
+	_city_interior.building_route_requested.connect(_on_city_building_route_requested)
+	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
 
 
 func _build_danger_warning_plaque(stage: Control) -> void:
@@ -606,10 +506,16 @@ func refresh_ui() -> void:
 		_map_canvas.refresh_fleets()
 	if _port_info_popup != null and _port_info_popup.visible:
 		_port_info_popup.refresh()
-	if _focus_drawer != null and _focus_drawer.visible:
-		_focus_drawer.refresh()
+	if _city_interior != null and _view_mode == VIEW_CITY:
+		_city_interior.refresh()
 	if _market_modal != null and _market_modal.visible:
 		_market_modal.refresh()
+	if _city_info_modal != null and _city_info_modal.visible:
+		_city_info_modal.refresh()
+	if _player_housing_modal != null and _player_housing_modal.visible:
+		_player_housing_modal.refresh()
+	if _player_workshop_modal != null and _player_workshop_modal.visible:
+		_player_workshop_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -632,10 +538,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			elif _port_info_popup != null and _port_info_popup.visible:
 				close_port_info_popup()
-				get_viewport().set_input_as_handled()
-				return
-			elif _focus_drawer != null and _focus_drawer.visible:
-				select_node("")
 				get_viewport().set_input_as_handled()
 				return
 			elif _view_mode == VIEW_CITY:
@@ -772,25 +674,6 @@ func _focus_camera_on_node(node_id: String) -> void:
 	_set_camera_position(p)
 
 
-func select_node(node_id: String, initial_tab: int = -1) -> void:
-	if _map_canvas != null:
-		_map_canvas.set_selected_node(node_id)
-	if node_id.is_empty():
-		if _map_canvas != null:
-			_map_canvas.clear_highlighted_route()
-		if _focus_drawer != null:
-			_focus_drawer.close_drawer()
-		return
-	if _focus_drawer != null:
-		_focus_drawer.open_for_node(node_id, initial_tab)
-
-
-func _on_drawer_closed() -> void:
-	if _map_canvas != null:
-		_map_canvas.set_selected_node("")
-		_map_canvas.clear_highlighted_route()
-
-
 func _on_drawer_world_mutated(status_msg: String) -> void:
 	refresh_ui()
 	if _active_modal_id == MODAL_DANGER_WARNING and _session != null and _session.is_ready() and _fleet_sidebar != null:
@@ -803,14 +686,6 @@ func _on_drawer_world_mutated(status_msg: String) -> void:
 		_accounting_modal.refresh()
 	if not status_msg.is_empty():
 		show_toast(status_msg)
-
-
-func _on_drawer_route_highlight(node_path: Array, is_active: bool) -> void:
-	if _map_canvas != null:
-		if node_path.is_empty():
-			_map_canvas.clear_highlighted_route()
-		else:
-			_map_canvas.set_highlighted_route(node_path, is_active)
 
 
 func toggle_calibration_mode() -> void:
@@ -855,8 +730,6 @@ func enter_city_view(city_id: String) -> void:
 		return
 	if _calibration_mode:
 		toggle_calibration_mode()
-	if _focus_drawer != null and _focus_drawer.visible:
-		select_node("")
 	close_port_info_popup()
 	close_active_modal()
 	if _map_canvas != null:
@@ -867,15 +740,15 @@ func enter_city_view(city_id: String) -> void:
 		_map_canvas.visible = false
 	if _city_view_slot != null:
 		_city_view_slot.visible = true
-	if _city_placeholder_lbl != null:
-		var cname: String = _session.node_name_zh(city_id) if _session != null else city_id
-		_city_placeholder_lbl.text = "%s（%s）" % [cname, city_id]
+	if _city_interior != null:
+		_city_interior.open_city(city_id)
 	if _top_bar != null:
 		_top_bar.set_view_mode(VIEW_CITY)
 		_top_bar.refresh(_session)
 
 
 func return_to_seamap() -> void:
+	close_active_modal()
 	_view_mode = VIEW_SEAMAP
 	_current_city_id = ""
 	if _city_view_slot != null:
@@ -921,13 +794,43 @@ func close_port_info_popup() -> void:
 
 
 func _on_port_info_popup_closed() -> void:
-	if _map_canvas != null and _focus_drawer != null and not _focus_drawer.visible:
+	if _map_canvas != null:
 		_map_canvas.set_selected_node("")
 
 
 func _on_popup_fleet_selected(fleet_id: String) -> void:
 	if _fleet_sidebar != null and not fleet_id.is_empty():
 		_fleet_sidebar.select_fleet(fleet_id, true)
+
+
+func _on_city_docked_fleet_clicked(fleet_id: String) -> void:
+	if _fleet_sidebar != null and not fleet_id.is_empty():
+		_fleet_sidebar.select_fleet(fleet_id, true)
+
+
+func _on_city_building_route_requested(modal_id: String, ctx: Dictionary) -> void:
+	var cid: String = String(ctx.get("city_id", _current_city_id))
+	if modal_id == MODAL_MARKET_TRADE:
+		var fid: String = ""
+		if _session != null and _session.is_ready():
+			var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
+			if not sel_fid.is_empty():
+				var sel_fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid)
+				if sel_fl != null and sel_fl.status == Fleet.STATUS_DOCKED and String(sel_fl.current_port_id) == cid:
+					fid = sel_fid
+			if fid.is_empty():
+				var docked: Array = _session.docked_player_fleets_at(cid)
+				if not docked.is_empty():
+					fid = String((docked[0] as Fleet.FleetInstance).fleet_id)
+					if _fleet_sidebar != null:
+						_fleet_sidebar.select_fleet(fid, true)
+		var ch: String = GameSession.CHANNEL_MARKET_SHIP if not fid.is_empty() else GameSession.CHANNEL_MARKET_WH
+		open_market_trade_modal(cid, fid, ch)
+		return
+	var pass_opts: Dictionary = ctx.duplicate()
+	if not cid.is_empty() and not pass_opts.has("city_id"):
+		pass_opts["city_id"] = cid
+	open_exclusive_modal(modal_id, pass_opts)
 
 
 func open_market_trade_modal(port_id: String, fleet_id: String, channel: String) -> void:
@@ -974,14 +877,31 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_market_modal.open_modal(pid, fid, ch)
 		_market_context["channel"] = _market_modal.current_channel()
 		return
+	if modal_id == MODAL_CITY_INFO:
+		if _city_info_modal == null:
+			return
+		var ci_pid: String = String(opts.get("city_id", _current_city_id))
+		_active_modal_id = MODAL_CITY_INFO
+		_city_info_modal.open_modal(ci_pid)
+		return
+	if modal_id == MODAL_CITY_HOUSING:
+		if _player_housing_modal == null:
+			return
+		var ph_pid: String = String(opts.get("city_id", _current_city_id))
+		_active_modal_id = MODAL_CITY_HOUSING
+		_player_housing_modal.open_modal(ph_pid, opts.get("buildings_override", null))
+		return
+	if modal_id == MODAL_CITY_WORKSHOP:
+		if _player_workshop_modal == null:
+			return
+		var pw_pid: String = String(opts.get("city_id", _current_city_id))
+		_active_modal_id = MODAL_CITY_WORKSHOP
+		_player_workshop_modal.open_modal(pw_pid, opts.get("workshops_override", null))
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
-	if _placeholder_title_lbl != null:
-		_placeholder_title_lbl.text = String(PLACEHOLDER_MODAL_TITLES.get(modal_id, "功能視窗"))
-	if _placeholder_body_lbl != null:
-		_placeholder_body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
-	_placeholder_modal.visible = true
+	_placeholder_modal.open_modal(modal_id, String(opts.get("subtitle", "")))
 
 
 func close_active_modal() -> void:
@@ -990,8 +910,14 @@ func close_active_modal() -> void:
 		_market_modal.close_modal()
 	if _accounting_modal != null and _accounting_modal.visible:
 		_accounting_modal.close_modal()
-	if _placeholder_modal != null:
-		_placeholder_modal.visible = false
+	if _city_info_modal != null and _city_info_modal.visible:
+		_city_info_modal.close_modal()
+	if _player_housing_modal != null and _player_housing_modal.visible:
+		_player_housing_modal.close_modal()
+	if _player_workshop_modal != null and _player_workshop_modal.visible:
+		_player_workshop_modal.close_modal()
+	if _placeholder_modal != null and _placeholder_modal.visible:
+		_placeholder_modal.close_modal()
 	if _danger_plaque != null:
 		_danger_plaque.visible = false
 
@@ -1022,6 +948,16 @@ func _on_market_modal_closed() -> void:
 		_active_modal_id = ""
 
 
+func _on_submodal_closed(modal_id: String) -> void:
+	if _active_modal_id == modal_id:
+		_active_modal_id = ""
+
+
+func _on_placeholder_modal_closed() -> void:
+	if _placeholder_modal != null and _active_modal_id == _placeholder_modal.current_modal_id():
+		_active_modal_id = ""
+
+
 func _on_fleet_sidebar_selected(fleet_id: String) -> void:
 	if _active_modal_id == MODAL_MARKET_TRADE:
 		_market_context["fleet_id"] = fleet_id
@@ -1034,8 +970,6 @@ func _on_fleet_sidebar_selected(fleet_id: String) -> void:
 			var np: Array = _session.fleet_active_route_node_path(fl)
 			if not np.is_empty():
 				_map_canvas.set_highlighted_route(np, true)
-	if _focus_drawer != null and _focus_drawer.visible:
-		_focus_drawer.refresh()
 
 
 func _on_sidebar_modal_requested(modal_id: String) -> void:
@@ -1269,8 +1203,8 @@ func get_city_view_slot() -> Control:
 	return _city_view_slot
 
 
-func get_focus_drawer() -> PortFocusDrawer:
-	return _focus_drawer
+func get_city_interior() -> CityInteriorView:
+	return _city_interior
 
 
 func get_market_modal() -> MarketTradeModal:
@@ -1279,6 +1213,18 @@ func get_market_modal() -> MarketTradeModal:
 
 func get_accounting_modal() -> AccountingModal:
 	return _accounting_modal
+
+
+func get_city_info_modal() -> CityInfoModal:
+	return _city_info_modal
+
+
+func get_player_housing_modal() -> PlayerHousingModal:
+	return _player_housing_modal
+
+
+func get_player_workshop_modal() -> PlayerWorkshopModal:
+	return _player_workshop_modal
 
 
 func is_calibration_bar_visible() -> bool:

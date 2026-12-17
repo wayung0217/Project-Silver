@@ -116,12 +116,69 @@ func accounting_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func city_info_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("city_info_modal_x", 300)),
+		"y": int(_config.get("city_info_modal_y", 168)),
+		"w": int(_config.get("city_info_modal_width", 940)),
+		"h": int(_config.get("city_info_modal_height", 704)),
+	}
+
+
+func player_housing_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("player_housing_modal_x", 300)),
+		"y": int(_config.get("player_housing_modal_y", 168)),
+		"w": int(_config.get("player_housing_modal_width", 940)),
+		"h": int(_config.get("player_housing_modal_height", 704)),
+	}
+
+
+func player_workshop_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("player_workshop_modal_x", 280)),
+		"y": int(_config.get("player_workshop_modal_y", 160)),
+		"w": int(_config.get("player_workshop_modal_width", 980)),
+		"h": int(_config.get("player_workshop_modal_height", 720)),
+	}
+
+
+func placeholder_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("placeholder_modal_x", 340)),
+		"y": int(_config.get("placeholder_modal_y", 220)),
+		"w": int(_config.get("placeholder_modal_width", 860)),
+		"h": int(_config.get("placeholder_modal_height", 560)),
+	}
+
+
 func price_history_max_days() -> int:
 	return int(_config.get("price_history_max_days", 30))
 
 
 func default_reputation_label() -> String:
 	return String(_config.get("default_reputation_label", "頗具名望 (Lv.3)"))
+
+
+func try_load_optional_art(filename: String) -> Texture2D:
+	if filename.is_empty():
+		return null
+	var candidates: PackedStringArray = PackedStringArray([
+		ART_ROOT_DIR + filename,
+		ART_ROOT_DIR + "Map/" + filename,
+		ART_ROOT_DIR + "map/" + filename,
+	])
+	for res_path in candidates:
+		if ResourceLoader.exists(res_path):
+			var res: Resource = ResourceLoader.load(res_path)
+			if res is Texture2D:
+				return res as Texture2D
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.new()
+			if img.load(abs_path) == OK and not img.is_empty():
+				return ImageTexture.create_from_image(img)
+	return null
 
 
 func asset_count() -> int:
