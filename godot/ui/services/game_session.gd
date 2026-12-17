@@ -22,6 +22,8 @@ const Fleet = preload("res://core/shipping/fleet.gd")
 const AutoRoute = preload("res://core/shipping/auto_route.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
+const TraderIntel = preload("res://core/shipping/trader_intel.gd")
+const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
 const World = preload("res://core/world/world.gd")
@@ -83,6 +85,10 @@ const MAX_SIM_SPEED: int = 3
 const MIN_PORT_TIER: int = 1
 const MAX_PORT_TIER: int = 5
 const WORKSHOP_T2_MIN: int = 2
+const CHANNEL_MARKET_SHIP: String = "market_ship"
+const CHANNEL_MARKET_WH: String = "market_wh"
+const CHANNEL_WH_SHIP: String = "wh_ship"
+const PRICE_HISTORY_MAX_DAYS: int = 30
 
 var _defaults: Dictionary = {}
 var _tier_rules: Dictionary = {}
@@ -108,6 +114,8 @@ var _player_account_ref: Array = []
 var _player_home_port_id: String = "hongkong"
 var _player_initial_fleet_id: String = "player_fleet_1"
 var _port_tier_ratchet: Dictionary = {}
+var _price_history_by_city: Dictionary = {}
+var _last_price_history_day: int = -1
 
 var _sim_speed: int = 1
 var _accum_ms: int = 0
@@ -246,6 +254,9 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_index_metadata()
 	_port_tier_ratchet.clear()
 	_refresh_port_tiers()
+	_price_history_by_city.clear()
+	_last_price_history_day = -1
+	record_daily_price_snapshot()
 	_sim_speed = 1
 	_accum_ms = 0
 	return {"ok": true}
@@ -362,6 +373,7 @@ func step_tick() -> Dictionary:
 
 func _on_day_finished(completed_day_index: int) -> void:
 	_refresh_port_tiers()
+	record_daily_price_snapshot()
 	var retain_days: int = int(_defaults.get("ledger_retain_days", 30))
 	if completed_day_index > retain_days and _ledger != null:
 		var prune_up_to: int = completed_day_index - retain_days
@@ -2045,6 +2057,657 @@ func fleet_active_route_node_path(fl: Fleet.FleetInstance) -> Array:
 	if np_v is Array:
 		return (np_v as Array).duplicate()
 	return []
+
+
+const BAND_DISPLAY_LABELS: PackedStringArray = [
+	"0 極缺", "1 偏緊", "2 均衡", "3 寬裕", "4 過剩",
+]
+
+
+func record_daily_price_snapshot() -> void:
+	if _world == null:
+		return
+	var cur_day: int = _world.current_day()
+	if cur_day == _last_price_history_day:
+		return
+	_last_price_history_day = cur_day
+	var max_days: int = PRICE_HISTORY_MAX_DAYS
+	var m_scale: int = money_scale()
+	var bi_v: Variant = _built.get("broker_intel", null)
+	var own_snap_map: Dictionary = {}
+	if bi_v != null and (bi_v is BrokerIntel):
+		own_snap_map = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
+
+	for cid_s in _world.list_city_ids():
+		var cid: String = String(cid_s)
+		var sim: SingleCitySimulation = _world.get_city(cid)
+		if sim == null:
+			continue
+		var mkt: Market = sim.market()
+		var own_intel: TraderIntel.CityMarketIntel = own_snap_map.get(cid, null) as TraderIntel.CityMarketIntel
+		if not _price_history_by_city.has(cid):
+			_price_history_by_city[cid] = {}
+		var city_hist: Dictionary = _price_history_by_city[cid]
+		for g_v in _active_goods_list:
+			var gid: String = String((g_v as Dictionary)["good_id"])
+			var mkt_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+			var mkt_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(mkt_bf, BigFrac.from_int(m_scale)))
+			var own_raw: int = -1
+			if own_intel != null:
+				var own_bf: Array = own_intel.current_price_big(gid)
+				if not own_bf.is_empty():
+					own_raw = BigFrac.round_half_to_even_int(BigFrac.mul(own_bf, BigFrac.from_int(m_scale)))
+			if not city_hist.has(gid):
+				city_hist[gid] = []
+			var pts: Array = city_hist[gid]
+			pts.append({
+				"day": cur_day,
+				"market_price_raw": mkt_raw,
+				"owner_price_raw": own_raw,
+			})
+			while pts.size() > max_days:
+				pts.remove_at(0)
+
+
+func get_price_history(city_id: String, good_id: String) -> Array:
+	if _world != null and _world.current_day() != _last_price_history_day:
+		record_daily_price_snapshot()
+	var city_hist: Dictionary = _price_history_by_city.get(city_id, {})
+	var pts: Array = city_hist.get(good_id, [])
+	return pts.duplicate(true)
+
+
+func good_base_price_bf(good_id: String) -> Array:
+	var g: Dictionary = _goods_meta_by_id.get(good_id, {})
+	if g.is_empty() or not g.has("base_price"):
+		return BigFrac.zero()
+	return BigFrac.from_variant(g["base_price"])
+
+
+func compute_max_warehouse_buy_units(city_id: String, good_id: String) -> int:
+	if _world == null:
+		return 0
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return 0
+	var qs: int = qty_scale()
+	var mkt: Market = sim.market()
+	var hi: int = maxi(0, mkt.max_buyable_quantity(good_id)) / qs
+	if hi <= 0:
+		return 0
+	var silver_raw: int = maxi(0, player_silver_raw())
+	if silver_raw <= 0:
+		return 0
+	Int128Math.clear_error()
+	var lo: int = 0
+	while lo < hi:
+		var mid: int = lo + ((hi - lo + 1) >> 1)
+		var q: Dictionary = mkt.quote_buy(good_id, mid * qs)
+		if q.is_empty():
+			Int128Math.clear_error()
+			hi = mid - 1
+			continue
+		var total_pay_raw: int = -int(q["net_cash_delta_raw"])
+		if total_pay_raw <= silver_raw:
+			lo = mid
+		else:
+			hi = mid - 1
+	Int128Math.clear_error()
+	return maxi(0, lo)
+
+
+func preview_warehouse_sell(city_id: String, good_id: String, units: int) -> Dictionary:
+	if _world == null or units <= 0:
+		return {"ok": false, "error": "賣出數量須大於 0"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	Int128Math.clear_error()
+	var qty_raw_v: int = units * qty_scale()
+	var q: Dictionary = sim.market().quote_sell(good_id, qty_raw_v)
+	if q.is_empty():
+		var err_s: String = Int128Math.take_error()
+		return {"ok": false, "error": "商棧賣出試算失敗（%s）" % err_s}
+	Int128Math.clear_error()
+	return {
+		"ok": true,
+		"qty_raw": qty_raw_v,
+		"trade_amount_raw": int(q["trade_amount_raw"]),
+		"tax_amount_raw": int(q["tax_amount_raw"]),
+		"net_cash_raw": int(q["net_cash_delta_raw"]),
+	}
+
+
+func execute_warehouse_buy(city_id: String, good_id: String, units: int) -> Dictionary:
+	if _world == null or units <= 0 or _player_account_idx < 0:
+		return {"ok": false, "error": "無效商棧買入參數"}
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	if wh == null:
+		return {"ok": false, "error": "本港尚未設立本號商棧"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	Int128Math.clear_error()
+	var rcpt: Dictionary = sim.market().buy_from_city(
+		_world.active_round_index(),
+		_player_account_idx,
+		good_id,
+		units * qty_scale(),
+		wh,
+		null
+	)
+	if rcpt.is_empty() or Int128Math.last_error != "":
+		var err_s: String = Int128Math.take_error()
+		return {"ok": false, "error": "商棧直購失敗（%s）" % err_s}
+	var acc_r: Dictionary = _world.accounting_engine().consume_events(rcpt.get("accounting_events", []))
+	if not bool(acc_r.get("ok", false)):
+		return acc_r
+	return {"ok": true, "receipt": rcpt}
+
+
+func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dictionary:
+	if _world == null or units <= 0 or _player_account_idx < 0:
+		return {"ok": false, "error": "無效商棧賣出參數"}
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	if wh == null:
+		return {"ok": false, "error": "本港尚未設立本號商棧"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	var qty_raw_v: int = units * qty_scale()
+	if wh.quantity_of(good_id) < qty_raw_v:
+		return {"ok": false, "error": "商棧存貨不足"}
+	Int128Math.clear_error()
+	var rcpt: Dictionary = sim.market().sell_to_city(
+		_world.active_round_index(),
+		_player_account_idx,
+		good_id,
+		qty_raw_v,
+		wh,
+		false
+	)
+	if rcpt.is_empty() or Int128Math.last_error != "":
+		var err_s: String = Int128Math.take_error()
+		return {"ok": false, "error": "商棧直售失敗（%s）" % err_s}
+	var acc_r: Dictionary = _world.accounting_engine().consume_events(rcpt.get("accounting_events", []))
+	if not bool(acc_r.get("ok", false)):
+		return acc_r
+	return {"ok": true, "receipt": rcpt}
+
+
+func compute_effective_channel_quotes(
+		city_id: String,
+		fleet_or_null: Variant,
+		channel: String,
+		good_id: String,
+		batch_size: int) -> Dictionary:
+	var qs: int = qty_scale()
+	var m_scale: int = money_scale()
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id) if _world != null else null
+	var fl: Fleet.FleetInstance = fleet_or_null as Fleet.FleetInstance if (fleet_or_null is Fleet.FleetInstance) else null
+	var fl_ok: bool = (fl != null and fl.status == Fleet.STATUS_DOCKED and String(fl.current_port_id) == city_id)
+
+	var left_max: int = 0
+	var left_eff: int = 0
+	var left_tot: int = 0
+	var left_top: String = "買入：無法購買"
+	var left_sub: String = "—"
+
+	var right_max: int = 0
+	var right_eff: int = 0
+	var right_tot: int = 0
+	var right_top: String = "賣出：無持貨"
+	var right_sub: String = "—"
+
+	if channel == CHANNEL_MARKET_SHIP:
+		if fl_ok:
+			left_max = compute_max_buy_units(fl, city_id, good_id)
+			left_eff = left_max if batch_size <= 0 else mini(batch_size, left_max)
+		if left_eff > 0:
+			var bpv: Dictionary = preview_buy(city_id, good_id, left_eff)
+			if bool(bpv.get("ok", false)):
+				left_tot = int(bpv["total_cost_raw"])
+				var bu_bf: Array = BigFrac.div(BigFrac.make_ints(left_tot, m_scale), BigFrac.from_int(left_eff))
+				left_top = "買入：%s 兩" % format_money_raw(left_tot, HUD_SILVER_DECIMALS)
+				left_sub = "折合 %s 兩 × %d" % [format_frac_decimal(bu_bf, HUD_SILVER_DECIMALS), left_eff]
+			else:
+				left_eff = 0
+		else:
+			left_top = "買入：無法購買"
+			left_sub = "無停泊船隊" if not fl_ok else "無餘銀 / 缺貨 / 滿艙"
+
+		if fl_ok:
+			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
+			right_eff = right_max if batch_size <= 0 else mini(batch_size, right_max)
+		if right_eff > 0:
+			var spv: Dictionary = preview_unified_sell(city_id, fl, good_id, right_eff * qs)
+			if bool(spv.get("ok", false)):
+				right_tot = int(spv.get("net_cash_raw", 0))
+				var su_bf: Array = BigFrac.div(BigFrac.make_ints(right_tot, m_scale), BigFrac.from_int(right_eff))
+				right_top = "賣出：%s 兩" % format_money_raw(right_tot, HUD_SILVER_DECIMALS)
+				right_sub = "折合 %s 兩 × %d" % [format_frac_decimal(su_bf, HUD_SILVER_DECIMALS), right_eff]
+			else:
+				right_eff = 0
+		else:
+			right_top = "賣出：無持貨"
+			right_sub = "無停泊船隊" if not fl_ok else "船艙無貨"
+
+	elif channel == CHANNEL_MARKET_WH:
+		if wh != null:
+			left_max = compute_max_warehouse_buy_units(city_id, good_id)
+			left_eff = left_max if batch_size <= 0 else mini(batch_size, left_max)
+		if left_eff > 0:
+			var wbpv: Dictionary = preview_buy(city_id, good_id, left_eff)
+			if bool(wbpv.get("ok", false)):
+				left_tot = int(wbpv["total_cost_raw"])
+				var wbu_bf: Array = BigFrac.div(BigFrac.make_ints(left_tot, m_scale), BigFrac.from_int(left_eff))
+				left_top = "買入：%s 兩" % format_money_raw(left_tot, HUD_SILVER_DECIMALS)
+				left_sub = "折合 %s 兩 × %d" % [format_frac_decimal(wbu_bf, HUD_SILVER_DECIMALS), left_eff]
+			else:
+				left_eff = 0
+		else:
+			left_top = "買入：無法購買"
+			left_sub = "本港未設商棧" if wh == null else "無餘銀 / 缺貨"
+
+		if wh != null:
+			right_max = maxi(0, wh.quantity_of(good_id)) / qs
+			right_eff = right_max if batch_size <= 0 else mini(batch_size, right_max)
+		if right_eff > 0:
+			var wspv: Dictionary = preview_warehouse_sell(city_id, good_id, right_eff)
+			if bool(wspv.get("ok", false)):
+				right_tot = int(wspv.get("net_cash_raw", 0))
+				var wsu_bf: Array = BigFrac.div(BigFrac.make_ints(right_tot, m_scale), BigFrac.from_int(right_eff))
+				right_top = "賣出：%s 兩" % format_money_raw(right_tot, HUD_SILVER_DECIMALS)
+				right_sub = "折合 %s 兩 × %d" % [format_frac_decimal(wsu_bf, HUD_SILVER_DECIMALS), right_eff]
+			else:
+				right_eff = 0
+		else:
+			right_top = "賣出：無庫存"
+			right_sub = "本港未設商棧" if wh == null else "商棧無存貨"
+
+	elif channel == CHANNEL_WH_SHIP:
+		if fl_ok and wh != null:
+			left_max = max_fleet_units_for_transfer(fl, good_id, wh.quantity_of(good_id))
+			left_eff = left_max if batch_size <= 0 else mini(batch_size, left_max)
+		if left_eff > 0:
+			left_top = "裝載上船 ▶"
+			left_sub = "%d 件（免稅）" % left_eff
+		else:
+			left_top = "裝載上船 ▶"
+			left_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "無庫存 / 滿艙"
+
+		if fl_ok and wh != null:
+			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
+			right_eff = right_max if batch_size <= 0 else mini(batch_size, right_max)
+		if right_eff > 0:
+			right_top = "◀ 卸入商棧"
+			right_sub = "%d 件（免稅）" % right_eff
+		else:
+			right_top = "◀ 卸入商棧"
+			right_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "船艙無貨"
+
+	return {
+		"left_max_units": left_max,
+		"left_eff_units": left_eff,
+		"left_total_raw": left_tot,
+		"left_top_text": left_top,
+		"left_sub_text": left_sub,
+		"left_enabled": left_eff > 0,
+		"right_max_units": right_max,
+		"right_eff_units": right_eff,
+		"right_total_raw": right_tot,
+		"right_top_text": right_top,
+		"right_sub_text": right_sub,
+		"right_enabled": right_eff > 0,
+	}
+
+
+func execute_market_channel_action(
+		city_id: String,
+		fleet_id: String,
+		channel: String,
+		good_id: String,
+		is_left_action: bool,
+		batch_size: int) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id) if not fleet_id.is_empty() else null
+	var q: Dictionary = compute_effective_channel_quotes(city_id, fl, channel, good_id, batch_size)
+	var eff_units: int = int(q["left_eff_units"]) if is_left_action else int(q["right_eff_units"])
+	if eff_units <= 0:
+		return {"ok": false, "error": "無可執行數量"}
+	var qs: int = qty_scale()
+	var cash_before: int = player_silver_raw()
+	var res: Dictionary = {"ok": false, "error": "未知通道"}
+	var g_zh: String = good_name_zh(good_id)
+
+	if channel == CHANNEL_MARKET_SHIP:
+		if is_left_action:
+			res = _world.player_buy_for_fleet(fleet_id, good_id, eff_units * qs)
+			if bool(res.get("ok", false)):
+				res["message"] = "已買入 %s ×%d 上船（實付 %s 兩）" % [g_zh, eff_units, format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)]
+		else:
+			res = _world.sell_fleet_cargo_at_port(fleet_id, good_id, eff_units * qs)
+			if bool(res.get("ok", false)):
+				res["message"] = "已售出船艙 %s ×%d（實收 %s 兩）" % [g_zh, eff_units, format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)]
+	elif channel == CHANNEL_MARKET_WH:
+		if is_left_action:
+			res = execute_warehouse_buy(city_id, good_id, eff_units)
+			if bool(res.get("ok", false)):
+				res["message"] = "已直購 %s ×%d 入商棧（實付 %s 兩）" % [g_zh, eff_units, format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)]
+		else:
+			res = execute_warehouse_sell(city_id, good_id, eff_units)
+			if bool(res.get("ok", false)):
+				res["message"] = "已自商棧直售 %s ×%d（實收 %s 兩）" % [g_zh, eff_units, format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)]
+	elif channel == CHANNEL_WH_SHIP:
+		if is_left_action:
+			res = _world.player_load_from_warehouse(fleet_id, good_id, eff_units * qs)
+			if bool(res.get("ok", false)):
+				res["message"] = "已自商棧裝載 %s ×%d 上船（免稅）" % [g_zh, eff_units]
+		else:
+			res = _world.player_unload_to_warehouse(fleet_id, good_id, eff_units * qs)
+			if bool(res.get("ok", false)):
+				res["message"] = "已卸載 %s ×%d 入商棧（免稅）" % [g_zh, eff_units]
+
+	if not bool(res.get("ok", false)):
+		return res
+	res["executed_units"] = eff_units
+	res["cash_delta_raw"] = player_silver_raw() - cash_before
+	return res
+
+
+func build_market_counter_rows(
+		city_id: String,
+		fleet_or_null: Variant,
+		channel: String,
+		batch_size: int) -> Array:
+	var rows: Array = []
+	if _world == null:
+		return rows
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return rows
+	var qs: int = qty_scale()
+	var mkt: Market = sim.market()
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var fl: Fleet.FleetInstance = fleet_or_null as Fleet.FleetInstance if (fleet_or_null is Fleet.FleetInstance) else null
+	var fl_ok: bool = (fl != null and fl.status == Fleet.STATUS_DOCKED and String(fl.current_port_id) == city_id)
+
+	var urgent_map: Dictionary = {}
+	for u_v in port_active_buy_orders_summary(city_id):
+		var u: Dictionary = u_v
+		urgent_map[String(u["good_id"])] = u
+
+	Int128Math.clear_error()
+	for g_v in _active_goods_list:
+		var g: Dictionary = g_v
+		var gid: String = String(g["good_id"])
+		var mkt_stock_raw: int = mkt.max_buyable_quantity(gid)
+		var band: int = mkt.current_band(gid)
+		var is_spec: bool = mkt.is_specialty(gid)
+		var u_rec: Dictionary = urgent_map.get(gid, {})
+		var has_urgent: bool = not u_rec.is_empty()
+		var urgent_badge_txt: String = ""
+		if has_urgent:
+			urgent_badge_txt = "急單 %s 兩 (剩%s)" % [String(u_rec["unit_price_text"]), String(u_rec["qty_text"])]
+
+		var wh_qty_raw: int = wh.quantity_of(gid) if wh != null else 0
+		var wh_avg_if: PackedInt64Array = wh.avg_unit_cost_of(gid) if (wh != null and wh_qty_raw > 0) else IntFrac.zero()
+		var fl_qty_raw: int = fl.cargo_hold.quantity_of(gid) if fl_ok else 0
+		var fl_avg_if: PackedInt64Array = fl.cargo_hold.avg_unit_cost_of(gid) if (fl_ok and fl_qty_raw > 0) else IntFrac.zero()
+
+		var left_raw: int = wh_qty_raw if channel == CHANNEL_WH_SHIP else mkt_stock_raw
+		var right_raw: int = wh_qty_raw if channel == CHANNEL_MARKET_WH else fl_qty_raw
+		var right_avg_if: PackedInt64Array = wh_avg_if if channel == CHANNEL_MARKET_WH else fl_avg_if
+
+		var left_units: int = maxi(0, left_raw) / qs
+		var right_units: int = maxi(0, right_raw) / qs
+		var q: Dictionary = compute_effective_channel_quotes(city_id, fl, channel, gid, batch_size)
+
+		var has_player_stock: bool = (wh_qty_raw > 0) or (fl_qty_raw > 0)
+		var r_avg_txt: String = "均價 —"
+		if right_raw > 0:
+			r_avg_txt = "均價 %s 兩" % format_frac_decimal(right_avg_if, HUD_SILVER_DECIMALS)
+
+		rows.append({
+			"good_id": gid,
+			"name_zh": String(g.get("name_zh_tw", gid)),
+			"is_specialty": is_spec,
+			"band": band,
+			"has_urgent": has_urgent,
+			"urgent_qty_raw": int(u_rec.get("remaining_qty_raw", 0)),
+			"urgent_badge_text": urgent_badge_txt,
+			"left_stock_units": left_units,
+			"left_stock_text": "%s 件" % format_int_comma(left_units),
+			"right_stock_units": right_units,
+			"right_stock_text": "%s 件" % format_int_comma(right_units),
+			"right_avg_cost_text": r_avg_txt,
+			"has_player_stock": has_player_stock,
+			"quotes": q,
+		})
+	Int128Math.clear_error()
+	return rows
+
+
+func _format_intel_age_text(age_days: int) -> String:
+	if age_days <= 0:
+		return "今日"
+	return "(%d天前)" % age_days
+
+
+func _player_global_good_holdings(good_id: String) -> Dictionary:
+	var tot_qty_raw: int = 0
+	var tot_cost_raw: int = 0
+	if _world != null:
+		for fl_v in all_player_fleets():
+			var fl: Fleet.FleetInstance = fl_v
+			var fq: int = fl.cargo_hold.quantity_of(good_id)
+			if fq > 0:
+				tot_qty_raw += fq
+				tot_cost_raw += fl.cargo_hold.total_cost_of(good_id)
+		for cid_s in _world.list_city_ids():
+			var wh: Warehouse = _world.get_player_warehouse(String(cid_s), _player_id)
+			if wh != null:
+				var wq: int = wh.quantity_of(good_id)
+				if wq > 0:
+					tot_qty_raw += wq
+					tot_cost_raw += wh.total_cost_of(good_id)
+	var m_scale: int = money_scale()
+	var qs: int = qty_scale()
+	var avg_bf: Array = BigFrac.zero()
+	var avg_raw: int = -1
+	var avg_txt: String = "—"
+	if tot_qty_raw > 0:
+		avg_bf = BigFrac.div(BigFrac.make_ints(tot_cost_raw, m_scale), BigFrac.make_ints(tot_qty_raw, qs))
+		avg_raw = BigFrac.round_half_to_even_int(BigFrac.mul(avg_bf, BigFrac.from_int(m_scale)))
+		avg_txt = "%s 兩" % format_frac_decimal(avg_bf, HUD_SILVER_DECIMALS)
+	return {
+		"total_held_raw": tot_qty_raw,
+		"total_held_units": tot_qty_raw / maxi(1, qs),
+		"total_held_text": "%s 件" % format_qty_raw(tot_qty_raw, 0),
+		"weighted_avg_bf": avg_bf,
+		"weighted_avg_raw": avg_raw,
+		"weighted_avg_text": avg_txt,
+	}
+
+
+func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
+	if _world == null or good_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(port_id)
+	if sim == null:
+		return {}
+	var mkt: Market = sim.market()
+	var m_scale: int = money_scale()
+	var cur_tick: int = _world.current_tick()
+	var tpd: int = maxi(1, ticks_per_day())
+	var is_spec: bool = mkt.is_specialty(good_id)
+	var band: int = clampi(mkt.current_band(good_id), 0, BAND_DISPLAY_LABELS.size() - 1)
+	var spot_if: PackedInt64Array = mkt.current_price(good_id)
+	var spot_bf: Array = BigFrac.from_int_frac(spot_if)
+	var base_bf: Array = good_base_price_bf(good_id)
+
+	var hist_pts: Array = get_price_history(port_id, good_id)
+	var min_raw: int = -1
+	var max_raw: int = -1
+	var latest_mkt_raw: int = -1
+	var latest_own_raw: int = -1
+	for pt_v in hist_pts:
+		var pt: Dictionary = pt_v
+		var mp: int = int(pt["market_price_raw"])
+		if mp >= 0:
+			if min_raw < 0 or mp < min_raw:
+				min_raw = mp
+			if max_raw < 0 or mp > max_raw:
+				max_raw = mp
+			latest_mkt_raw = mp
+		var op: int = int(pt["owner_price_raw"])
+		if op >= 0:
+			if min_raw < 0 or op < min_raw:
+				min_raw = op
+			if max_raw < 0 or op > max_raw:
+				max_raw = op
+			latest_own_raw = op
+
+	var holdings: Dictionary = _player_global_good_holdings(good_id)
+
+	# 卡片 3：嚴格只讀本港 PortBrokerLedger（加上本地即時快照與全球廣播急單）
+	var bi_v: Variant = _built.get("broker_intel", null)
+	var port_snaps: Dictionary = {}
+	var owner_snaps: Dictionary = {}
+	var global_broadcast_orders: bool = true
+	if bi_v != null and (bi_v is BrokerIntel):
+		var bi: BrokerIntel = bi_v as BrokerIntel
+		port_snaps = bi.port_ledger_snapshot(port_id)
+		owner_snaps = bi.owner_ledger_snapshot(_player_account_ref)
+		global_broadcast_orders = bool(bi.config().get("global_broadcast_buy_orders", true))
+	var local_cap: Dictionary = TraderIntel.capture_live_city_intel(_world.world_ctx(), port_id, cur_tick, true)
+	if bool(local_cap.get("ok", false)):
+		port_snaps[port_id] = local_cap["intel"]
+
+	var broker_rows: Array = []
+	for cid_v in port_snaps:
+		var cid: String = String(cid_v)
+		var snap: TraderIntel.CityMarketIntel = port_snaps[cid_v] as TraderIntel.CityMarketIntel
+		if snap == null:
+			continue
+		var px_bf: Array = snap.current_price_big(good_id)
+		if px_bf.is_empty():
+			continue
+		var age_days: int = maxi(0, cur_tick - snap.observed_tick) / tpd
+		var eff_sell_bf: Array = px_bf
+		var has_urg: bool = false
+		var urg_px_txt: String = ""
+		if global_broadcast_orders:
+			var c_sim: SingleCitySimulation = _world.get_city(cid)
+			if c_sim != null and not c_sim.buy_order_book().is_empty():
+				var u_ords: Array = c_sim.buy_order_book().active_orders_for_good(good_id, c_sim.market(), _player_account_ref)
+				if not u_ords.is_empty():
+					var u_bf: Array = BuyOrders.effective_buy_order_unit_price(u_ords[0] as Dictionary, c_sim.market())
+					if not u_bf.is_empty():
+						has_urg = true
+						urg_px_txt = "%s 兩" % format_frac_decimal(u_bf, HUD_SILVER_DECIMALS)
+						if BigFrac.cmp(u_bf, eff_sell_bf) > 0:
+							eff_sell_bf = u_bf
+		broker_rows.append({
+			"city_id": cid,
+			"name_zh": node_name_zh(cid),
+			"price_bf": px_bf,
+			"price_text": "%s 兩" % format_frac_decimal(px_bf, HUD_SILVER_DECIMALS),
+			"eff_sell_bf": eff_sell_bf,
+			"eff_sell_text": "%s 兩" % format_frac_decimal(eff_sell_bf, HUD_SILVER_DECIMALS),
+			"age_days": age_days,
+			"age_text": _format_intel_age_text(age_days),
+			"has_urgent": has_urg,
+			"urgent_price_text": urg_px_txt,
+		})
+
+	var sell_sorted: Array = broker_rows.duplicate()
+	sell_sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var c: int = BigFrac.cmp(a["eff_sell_bf"] as Array, b["eff_sell_bf"] as Array)
+		if c != 0:
+			return c > 0
+		return String(a["city_id"]) < String(b["city_id"]))
+	var buy_sorted: Array = broker_rows.duplicate()
+	buy_sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var c: int = BigFrac.cmp(a["price_bf"] as Array, b["price_bf"] as Array)
+		if c != 0:
+			return c < 0
+		return String(a["city_id"]) < String(b["city_id"]))
+	var broker_top_sell: Array = sell_sorted.slice(0, mini(2, sell_sorted.size()))
+	var broker_top_buy: Array = buy_sorted.slice(0, mini(2, buy_sorted.size()))
+
+	# 卡片 4：嚴格只讀玩家 OwnerIntelBook
+	var owner_rows: Array = []
+	for cid_v in owner_snaps:
+		var cid: String = String(cid_v)
+		var osnap: TraderIntel.CityMarketIntel = owner_snaps[cid_v] as TraderIntel.CityMarketIntel
+		if osnap == null:
+			continue
+		var opx_bf: Array = osnap.current_price_big(good_id)
+		if opx_bf.is_empty():
+			continue
+		var o_age_days: int = maxi(0, cur_tick - osnap.observed_tick) / tpd
+		owner_rows.append({
+			"city_id": cid,
+			"name_zh": node_name_zh(cid),
+			"price_bf": opx_bf,
+			"price_text": "%s 兩" % format_frac_decimal(opx_bf, HUD_SILVER_DECIMALS),
+			"age_days": o_age_days,
+			"age_text": _format_intel_age_text(o_age_days),
+		})
+	var owner_highest: Dictionary = {}
+	var owner_lowest: Dictionary = {}
+	for orow_v in owner_rows:
+		var orow: Dictionary = orow_v
+		if owner_highest.is_empty() or BigFrac.cmp(orow["price_bf"] as Array, owner_highest["price_bf"] as Array) > 0:
+			owner_highest = orow
+		if owner_lowest.is_empty() or BigFrac.cmp(orow["price_bf"] as Array, owner_lowest["price_bf"] as Array) < 0:
+			owner_lowest = orow
+
+	var spread_advice: String = "尚無足夠跨港紀錄，待船隊靠港更新帳簿。"
+	if int(holdings["total_held_raw"]) > 0 and not (holdings["weighted_avg_bf"] as Array).is_empty():
+		var wavg_bf: Array = holdings["weighted_avg_bf"]
+		if BigFrac.cmp(spot_bf, wavg_bf) > 0:
+			var margin_bf: Array = BigFrac.sub(spot_bf, wavg_bf)
+			spread_advice = "本港現價高於本號持倉均價 %s 兩，可考慮在本港出貨。" % format_frac_decimal(margin_bf, HUD_SILVER_DECIMALS)
+		else:
+			spread_advice = "本港現價低於持倉均價，建議運往高價缺貨港或待急單收購。"
+	elif not owner_highest.is_empty() and not owner_lowest.is_empty():
+		var diff_bf: Array = BigFrac.sub(owner_highest["price_bf"] as Array, owner_lowest["price_bf"] as Array)
+		if BigFrac.sign_of(diff_bf) > 0:
+			spread_advice = "帳簿最高／最低價差 %s 兩（%s → %s）。" % [
+				format_frac_decimal(diff_bf, HUD_SILVER_DECIMALS),
+				String(owner_lowest["name_zh"]),
+				String(owner_highest["name_zh"]),
+			]
+
+	return {
+		"port_id": port_id,
+		"good_id": good_id,
+		"name_zh": good_name_zh(good_id),
+		"is_specialty": is_spec,
+		"base_price_text": "%s 兩" % format_frac_decimal(base_bf, HUD_SILVER_DECIMALS),
+		"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
+		"band": band,
+		"band_label": BAND_DISPLAY_LABELS[band],
+		"history_points": hist_pts,
+		"money_scale": m_scale,
+		"min_price_text": "%s 兩" % format_money_raw(min_raw, HUD_SILVER_DECIMALS) if min_raw >= 0 else "—",
+		"max_price_text": "%s 兩" % format_money_raw(max_raw, HUD_SILVER_DECIMALS) if max_raw >= 0 else "—",
+		"latest_market_text": "%s 兩" % format_money_raw(latest_mkt_raw, HUD_SILVER_DECIMALS) if latest_mkt_raw >= 0 else "—",
+		"latest_owner_text": "%s 兩" % format_money_raw(latest_own_raw, HUD_SILVER_DECIMALS) if latest_own_raw >= 0 else "—",
+		"player_weighted_avg_raw": int(holdings["weighted_avg_raw"]),
+		"broker_top_sell": broker_top_sell,
+		"broker_top_buy": broker_top_buy,
+		"broker_source_tag": "port_ledger_snapshot",
+		"owner_highest": owner_highest,
+		"owner_lowest": owner_lowest,
+		"holdings": holdings,
+		"spread_advice": spread_advice,
+		"owner_source_tag": "owner_ledger_snapshot",
+	}
+
 
 
 

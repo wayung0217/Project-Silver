@@ -98,6 +98,28 @@ func port_popup_max_urgent_rows() -> int:
 	return int(_config.get("port_popup_max_urgent_rows", 6))
 
 
+func market_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("market_modal_x", 36)),
+		"y": int(_config.get("market_modal_y", 84)),
+		"w": int(_config.get("market_modal_width", 1496)),
+		"h": int(_config.get("market_modal_height", 964)),
+	}
+
+
+func accounting_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("accounting_modal_x", 40)),
+		"y": int(_config.get("accounting_modal_y", 80)),
+		"w": int(_config.get("accounting_modal_width", 1480)),
+		"h": int(_config.get("accounting_modal_height", 960)),
+	}
+
+
+func price_history_max_days() -> int:
+	return int(_config.get("price_history_max_days", 30))
+
+
 func default_reputation_label() -> String:
 	return String(_config.get("default_reputation_label", "頗具名望 (Lv.3)"))
 

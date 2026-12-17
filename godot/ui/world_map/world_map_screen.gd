@@ -16,6 +16,7 @@ const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
 const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
+const MarketTradeModal = preload("res://ui/world_map/market_trade_modal.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
@@ -53,6 +54,7 @@ var _port_info_popup: PortInfoPopup = null
 var _modal_stage: Control = null
 var _fleet_sidebar: FleetSidebar = null
 var _focus_drawer: PortFocusDrawer = null
+var _market_modal: MarketTradeModal = null
 var _accounting_modal: AccountingModal = null
 var _placeholder_modal: Control = null
 var _placeholder_title_lbl: Label = null
@@ -200,6 +202,13 @@ func _build_scene_nodes() -> void:
 	_modal_stage.add_child(_accounting_modal)
 	_accounting_modal.setup(_session, _assets, _tb)
 	_accounting_modal.modal_closed.connect(_on_accounting_modal_closed)
+
+	_market_modal = MarketTradeModal.new()
+	_market_modal.name = "MarketTradeModal"
+	_modal_stage.add_child(_market_modal)
+	_market_modal.setup(_session, _assets, _tb)
+	_market_modal.modal_closed.connect(_on_market_modal_closed)
+	_market_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 
 	_build_placeholder_modal(_modal_stage)
 	_build_danger_warning_plaque(_modal_stage)
@@ -599,6 +608,8 @@ func refresh_ui() -> void:
 		_port_info_popup.refresh()
 	if _focus_drawer != null and _focus_drawer.visible:
 		_focus_drawer.refresh()
+	if _market_modal != null and _market_modal.visible:
+		_market_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -949,24 +960,19 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_danger_plaque.visible = true
 		return
 	if modal_id == MODAL_MARKET_TRADE:
-		if _placeholder_modal == null:
+		if _market_modal == null:
 			return
 		var pid: String = String(opts.get("port_id", ""))
 		var fid: String = String(opts.get("fleet_id", ""))
-		var ch: String = String(opts.get("channel", "market_ship"))
+		var ch: String = String(opts.get("channel", GameSession.CHANNEL_MARKET_SHIP))
 		_market_context = {
 			"port_id": pid,
 			"fleet_id": fid,
 			"channel": ch,
 		}
 		_active_modal_id = MODAL_MARKET_TRADE
-		var p_zh: String = _session.node_name_zh(pid) if _session != null and not pid.is_empty() else pid
-		var ch_zh: String = "市集 ⇄ 船艙（免中轉）" if ch == "market_ship" else "市集 ⇄ 本號商棧"
-		if _placeholder_title_lbl != null:
-			_placeholder_title_lbl.text = "%s — 港口雙價市場" % p_zh
-		if _placeholder_body_lbl != null:
-			_placeholder_body_lbl.text = "已鎖定通道：%s\n目標船隊：%s\n完整雙價買賣、倉船裝卸與 30 天牙行走勢圖將於下一批次（Batch 3）掛載。" % [ch_zh, fid if not fid.is_empty() else "—"]
-		_placeholder_modal.visible = true
+		_market_modal.open_modal(pid, fid, ch)
+		_market_context["channel"] = _market_modal.current_channel()
 		return
 	if _placeholder_modal == null:
 		return
@@ -980,6 +986,8 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 
 func close_active_modal() -> void:
 	_active_modal_id = ""
+	if _market_modal != null and _market_modal.visible:
+		_market_modal.close_modal()
 	if _accounting_modal != null and _accounting_modal.visible:
 		_accounting_modal.close_modal()
 	if _placeholder_modal != null:
@@ -1009,9 +1017,17 @@ func _on_accounting_modal_closed() -> void:
 		_active_modal_id = ""
 
 
+func _on_market_modal_closed() -> void:
+	if _active_modal_id == MODAL_MARKET_TRADE:
+		_active_modal_id = ""
+
+
 func _on_fleet_sidebar_selected(fleet_id: String) -> void:
 	if _active_modal_id == MODAL_MARKET_TRADE:
 		_market_context["fleet_id"] = fleet_id
+		if _market_modal != null and _market_modal.visible:
+			_market_modal.switch_fleet(fleet_id)
+			_market_context["channel"] = _market_modal.current_channel()
 	if _session != null and _session.is_ready() and _map_canvas != null and _view_mode == VIEW_SEAMAP:
 		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(fleet_id)
 		if fl != null and fl.status == Fleet.STATUS_SAILING:
@@ -1027,7 +1043,11 @@ func _on_sidebar_modal_requested(modal_id: String) -> void:
 
 
 func _on_sidebar_good_focused(good_id: String) -> void:
-	if _session != null and not good_id.is_empty():
+	if good_id.is_empty():
+		return
+	if _active_modal_id == MODAL_MARKET_TRADE and _market_modal != null and _market_modal.visible:
+		_market_modal.select_good(good_id)
+	if _session != null:
 		show_toast("已聚焦貨物：%s" % _session.good_name_zh(good_id))
 
 
@@ -1251,6 +1271,10 @@ func get_city_view_slot() -> Control:
 
 func get_focus_drawer() -> PortFocusDrawer:
 	return _focus_drawer
+
+
+func get_market_modal() -> MarketTradeModal:
+	return _market_modal
 
 
 func get_accounting_modal() -> AccountingModal:

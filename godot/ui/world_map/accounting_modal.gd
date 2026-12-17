@@ -35,6 +35,7 @@ const YEAR_DECIMALS: int = 1
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _themes: ThemeBuilder = null
+var _frame_panel: PanelContainer = null
 
 var _active_tab: int = TAB_PLAYER
 var _city_sort_key: String = SORT_CITY
@@ -89,22 +90,30 @@ func _build_ui() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", MODAL_MARGIN_H)
-	margin.add_theme_constant_override("margin_right", MODAL_MARGIN_H)
-	margin.add_theme_constant_override("margin_top", MODAL_MARGIN_V)
-	margin.add_theme_constant_override("margin_bottom", MODAL_MARGIN_V)
-	add_child(margin)
+	var rcfg: Dictionary = _assets.accounting_modal_rect_cfg()
+	var top_h: int = _assets.hud_topbar_height()
+	var fx: float = float(int(rcfg.get("x", 40)))
+	var fy: float = float(maxi(4, int(rcfg.get("y", 80)) - top_h))
+	var fw: float = float(int(rcfg.get("w", 1480)))
+	var fh: float = float(int(rcfg.get("h", 960)))
 
-	var outer_frame := PanelContainer.new()
-	outer_frame.name = "ModalFramePanel"
-	_themes.style_parchment_panel(outer_frame)
-	margin.add_child(outer_frame)
+	_frame_panel = PanelContainer.new()
+	_frame_panel.name = "ModalFramePanel"
+	_frame_panel.anchor_left = 0.0
+	_frame_panel.anchor_top = 0.0
+	_frame_panel.anchor_right = 0.0
+	_frame_panel.anchor_bottom = 0.0
+	_frame_panel.offset_left = fx
+	_frame_panel.offset_top = fy
+	_frame_panel.offset_right = fx + fw
+	_frame_panel.offset_bottom = fy + fh
+	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_themes.style_parchment_panel(_frame_panel, [18, 18, 14, 14])
+	add_child(_frame_panel)
 
 	var page_panel := PanelContainer.new()
 	page_panel.add_theme_stylebox_override("panel", _make_parchment_style())
-	outer_frame.add_child(page_panel)
+	_frame_panel.add_child(page_panel)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", 10)
@@ -241,16 +250,16 @@ func _make_soft_card_style(highlight: bool = false) -> StyleBoxFlat:
 func _make_row_bg_style(kind: String) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	if kind == "header":
-		sb.bg_color = Color(0.24, 0.20, 0.17, 1)
+		sb.bg_color = _assets.color_of("ebony_wood")
 		sb.border_color = _assets.color_of("bronze_gold")
 		sb.border_width_bottom = 2
 	elif kind == "total":
-		sb.bg_color = Color(0.91, 0.86, 0.77, 1)
+		sb.bg_color = _assets.color_of("net_profit_highlight")
 		sb.border_color = _assets.color_of("bronze_gold")
 		sb.border_width_top = 2
 		sb.border_width_bottom = 2
 	elif kind == "alt":
-		sb.bg_color = Color(0.95, 0.92, 0.86, 1)
+		sb.bg_color = _assets.color_of("parchment_zebra")
 	else:
 		sb.bg_color = _assets.color_of("parchment_card")
 	sb.content_margin_left = 6
@@ -261,11 +270,7 @@ func _make_row_bg_style(kind: String) -> StyleBoxFlat:
 
 
 func _style_active_tab(btn: Button) -> void:
-	var tint := Color(0.84, 0.80, 0.74, 1)
-	btn.add_theme_stylebox_override("normal", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 18, 10, 14, 8, tint))
-	btn.add_theme_stylebox_override("hover", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 18, 10, 14, 8, Color(0.90, 0.86, 0.80, 1)))
-	btn.add_theme_stylebox_override("pressed", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 18, 10, 14, 8, Color(0.78, 0.74, 0.68, 1)))
-	btn.add_theme_color_override("font_color", Color(0.98, 0.94, 0.86))
+	_themes.style_active_subtab(btn, [14, 6])
 
 
 func _clear_children(container: Node) -> void:
@@ -534,7 +539,7 @@ func _sync_tab_visibility() -> void:
 		if idx == _active_tab:
 			_style_active_tab(tb)
 		else:
-			_themes.style_secondary_button(tb)
+			_themes.style_inactive_subtab(tb, [14, 6])
 	_page_player.visible = (_active_tab == TAB_PLAYER)
 	_page_cities.visible = (_active_tab == TAB_CITIES)
 	_page_macro.visible = (_active_tab == TAB_MACRO)
@@ -734,7 +739,7 @@ func _sync_city_sort_buttons() -> void:
 		if String(pair[1]) == _city_sort_key:
 			_style_active_tab(b)
 		else:
-			_themes.style_secondary_button(b)
+			_themes.style_inactive_subtab(b, [14, 6])
 
 
 func _render_cities_page() -> void:
@@ -1012,3 +1017,7 @@ func _render_macro_page() -> void:
 
 func _on_tab_pressed(tab_idx: int) -> void:
 	set_active_tab(tab_idx)
+
+
+func get_frame_panel() -> PanelContainer:
+	return _frame_panel
