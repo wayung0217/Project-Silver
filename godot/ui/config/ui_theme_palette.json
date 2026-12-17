@@ -1,8 +1,10 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "palette": {
     "parchment_bg": "#F2ECE0",
     "parchment_card": "#F7F2E7",
+    "parchment_zebra": "#EFE8D8",
+    "net_profit_highlight": "#EFE6D2",
     "charcoal_ink": "#2B2623",
     "secondary_ink": "#5E554E",
     "ebony_wood": "#3A312B",
@@ -20,9 +22,15 @@
     "disabled_fg": "#8E8479",
     "profit_green": "#3E6B52",
     "loss_red": "#A63D33",
+    "hull_green": "#3E6B52",
+    "hull_amber": "#B87A28",
+    "hull_red": "#A63D33",
     "good_slot_bg": "#EAE2D3",
-    "good_slot_border": "#CBBFA9",
+    "good_slot_border": "#C8BCA8",
     "tab_active_bronze": "#7E6134",
+    "btn_bronze_backing": "#9A7B45",
+    "btn_wood_backing": "#3C2F27",
+    "topbar_backing": "#261F1E",
     "drawer_shadow": "#0000004D",
     "band_0": "#A63D33",
     "band_1": "#B86E2E",
@@ -33,6 +41,10 @@
     "route_preview": "#9C7A44"
   },
   "drawer_width": 510,
+  "hud_topbar_height": 56,
+  "fleet_sidebar_width": 360,
+  "safe_right_edge_x": 1560,
+  "default_reputation_label": "頗具名望 (Lv.3)",
   "font_cache_paths": [
     "res://assets/fonts/NotoSerifCJKtc-Regular.otf",
     "res://assets/fonts/NotoSerifTC-Regular.otf"
@@ -45,7 +57,7 @@
     {
       "key": "Sea_Map_EastAsia_Base",
       "category": "core",
-      "subdir": "map",
+      "subdir": "Map",
       "filename": "Sea_Map_EastAsia_Base.png",
       "aliases": [],
       "width": 3200,
@@ -57,51 +69,69 @@
     {
       "key": "UI_Panel_Drawer_Main",
       "category": "core",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Panel_Drawer_Main.png",
-      "aliases": [],
-      "width": 256,
-      "height": 256,
-      "slice_margin": 32,
+      "aliases": [
+        "UI_Panel_Drawer_Main.png.png"
+      ],
+      "width": 492,
+      "height": 485,
+      "slice_margin": 60,
+      "slice_margins": [68, 66, 60, 61],
+      "content_margins": [24, 24, 22, 20],
+      "opaque_backing_color": "#F7F2E7",
       "label": "宣紙卷軸底框"
     },
     {
       "key": "UI_Btn_Primary_Bronze_Normal",
       "category": "core",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Btn_Primary_Bronze_Normal.png",
-      "aliases": [],
-      "width": 256,
+      "aliases": [
+        "UI_Btn_Primary_Bronze_Normal.png.png"
+      ],
+      "width": 156,
       "height": 64,
-      "slice_margin": 16,
+      "slice_margin": 12,
+      "slice_margins": [48, 12, 12, 13],
+      "content_margins": [12, 12, 5, 5],
+      "opaque_backing_color": "#9A7B45",
       "label": "青銅金按鈕"
     },
     {
       "key": "UI_Btn_Secondary_Wood_Normal",
       "category": "core",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Btn_Secondary_Wood_Normal.png",
-      "aliases": [],
-      "width": 256,
+      "aliases": [
+        "UI_Btn_Secondary_Wood_Normal.png.png"
+      ],
+      "width": 167,
       "height": 64,
-      "slice_margin": 16,
+      "slice_margin": 12,
+      "slice_margins": [38, 12, 13, 10],
+      "content_margins": [12, 12, 5, 5],
+      "opaque_backing_color": "#3C2F27",
       "label": "烏木按鈕"
     },
     {
       "key": "UI_HUD_TopBar_Base",
       "category": "core",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_HUD_TopBar_Base.png",
       "aliases": [],
-      "width": 512,
+      "width": 184,
       "height": 64,
-      "slice_margin": 16,
+      "slice_margin": 14,
+      "slice_margins": [41, 18, 13, 14],
+      "content_margins": [16, 16, 6, 6],
+      "opaque_backing_color": "#261F1E",
       "label": "頂欄木框"
     },
     {
       "key": "Icon_HUD_Currency_Silver",
       "category": "core",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "Icon_HUD_Currency_Silver.png",
       "aliases": [],
       "width": 128,
@@ -111,7 +141,7 @@
     {
       "key": "Ship_Niaochuan_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Niaochuan_Map.png",
       "aliases": [],
       "ship_type_id": "niaochuan",
@@ -122,7 +152,7 @@
     {
       "key": "Ship_Shachuan_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Shachuan_Map.png",
       "aliases": [],
       "ship_type_id": "shachuan",
@@ -133,7 +163,7 @@
     {
       "key": "Ship_Fuchuan_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Fuchuan_Map.png",
       "aliases": [],
       "ship_type_id": "fuchuan",
@@ -144,7 +174,7 @@
     {
       "key": "Ship_Guangchuan_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Guangchuan_Map.png",
       "aliases": [],
       "ship_type_id": "guangchuan",
@@ -155,7 +185,7 @@
     {
       "key": "Ship_Galleon_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Galleon_Map.png",
       "aliases": [],
       "ship_type_id": "galleon",
@@ -166,7 +196,7 @@
     {
       "key": "Ship_Sekibune_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Sekibune_Map.png",
       "aliases": [],
       "ship_type_id": "sekibune",
@@ -177,7 +207,7 @@
     {
       "key": "Ship_Geobukseon_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Geobukseon_Map.png",
       "aliases": [],
       "ship_type_id": "geobukseon",
@@ -188,7 +218,7 @@
     {
       "key": "Ship_Lancaran_Map",
       "category": "ship",
-      "subdir": "ships",
+      "subdir": "Ships",
       "filename": "Ship_Lancaran_Map.png",
       "aliases": [],
       "ship_type_id": "lancaran",
@@ -199,7 +229,7 @@
     {
       "key": "Port_Marker_Lv1_Village",
       "category": "port",
-      "subdir": "ports",
+      "subdir": "Ports",
       "filename": "Port_Marker_Lv1_Village.png",
       "aliases": [],
       "tier": 1,
@@ -210,7 +240,7 @@
     {
       "key": "Port_Marker_Lv2_Town",
       "category": "port",
-      "subdir": "ports",
+      "subdir": "Ports",
       "filename": "Port_Marker_Lv2_Town.png",
       "aliases": [],
       "tier": 2,
@@ -221,7 +251,7 @@
     {
       "key": "Port_Marker_Lv3_Port",
       "category": "port",
-      "subdir": "ports",
+      "subdir": "Ports",
       "filename": "Port_Marker_Lv3_Port.png",
       "aliases": [],
       "tier": 3,
@@ -232,7 +262,7 @@
     {
       "key": "Port_Marker_Lv4_City",
       "category": "port",
-      "subdir": "ports",
+      "subdir": "Ports",
       "filename": "Port_Marker_Lv4_City.png",
       "aliases": [],
       "tier": 4,
@@ -243,7 +273,7 @@
     {
       "key": "Port_Marker_Lv5_Metropolis",
       "category": "port",
-      "subdir": "ports",
+      "subdir": "Ports",
       "filename": "Port_Marker_Lv5_Metropolis.png",
       "aliases": [],
       "tier": 5,
@@ -254,7 +284,7 @@
     {
       "key": "Map_Node_Waypoint_Normal",
       "category": "waypoint",
-      "subdir": "map",
+      "subdir": "Map",
       "filename": "Map_Node_Waypoint_Normal.png",
       "aliases": [],
       "width": 128,
@@ -264,7 +294,7 @@
     {
       "key": "Map_Node_Waypoint_Active",
       "category": "waypoint",
-      "subdir": "map",
+      "subdir": "Map",
       "filename": "Map_Node_Waypoint_Active.png",
       "aliases": [],
       "width": 128,
@@ -274,40 +304,46 @@
     {
       "key": "UI_Badge_Fleet_Player",
       "category": "badge",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Badge_Fleet_Player.png",
       "aliases": [],
-      "width": 192,
+      "width": 188,
       "height": 64,
       "slice_margin": 16,
+      "slice_margins": [50, 25, 0, 0],
+      "content_margins": [10, 10, 2, 2],
       "label": "我方"
     },
     {
       "key": "UI_Badge_Fleet_Merchant",
       "category": "badge",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Badge_Fleet_Merchant.png",
       "aliases": [],
-      "width": 192,
+      "width": 173,
       "height": 64,
       "slice_margin": 16,
+      "slice_margins": [20, 12, 0, 0],
+      "content_margins": [10, 10, 2, 2],
       "label": "商"
     },
     {
       "key": "UI_Badge_Fleet_Hostile",
       "category": "badge",
-      "subdir": "ui",
+      "subdir": "UI",
       "filename": "UI_Badge_Fleet_Hostile.png",
       "aliases": [],
       "width": 192,
       "height": 64,
       "slice_margin": 16,
+      "slice_margins": [44, 16, 0, 0],
+      "content_margins": [10, 10, 2, 2],
       "label": "敵"
     },
     {
       "key": "Icon_Good_Rice",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Rice.png",
       "aliases": [],
       "good_id": "rice",
@@ -319,7 +355,7 @@
     {
       "key": "Icon_Good_Salt",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Salt.png",
       "aliases": [],
       "good_id": "salt",
@@ -331,7 +367,7 @@
     {
       "key": "Icon_Good_Tea",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Tea.png",
       "aliases": [],
       "good_id": "tea",
@@ -343,7 +379,7 @@
     {
       "key": "Icon_Good_Sugar",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Sugar.png",
       "aliases": [],
       "good_id": "sugar",
@@ -355,7 +391,7 @@
     {
       "key": "Icon_Good_Timber",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Timber.png",
       "aliases": [],
       "good_id": "timber",
@@ -367,7 +403,7 @@
     {
       "key": "Icon_Good_Bricks",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Bricks.png",
       "aliases": [],
       "good_id": "bricks",
@@ -379,7 +415,7 @@
     {
       "key": "Icon_Good_Ore",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Ore.png",
       "aliases": [],
       "good_id": "ore",
@@ -391,7 +427,7 @@
     {
       "key": "Icon_Good_Hemp",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Hemp.png",
       "aliases": [],
       "good_id": "hemp",
@@ -403,7 +439,7 @@
     {
       "key": "Icon_Good_RawSilk",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_RawSilk.png",
       "aliases": [],
       "good_id": "raw_silk",
@@ -415,7 +451,7 @@
     {
       "key": "Icon_Good_Spices",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Spices.png",
       "aliases": [],
       "good_id": "spices",
@@ -427,7 +463,7 @@
     {
       "key": "Icon_Good_Meat",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Meat.png",
       "aliases": [],
       "good_id": "meat",
@@ -439,7 +475,7 @@
     {
       "key": "Icon_Good_Liquor",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Liquor.png",
       "aliases": [],
       "good_id": "liquor",
@@ -451,7 +487,7 @@
     {
       "key": "Icon_Good_Tools",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Tools.png",
       "aliases": [],
       "good_id": "tools",
@@ -463,7 +499,7 @@
     {
       "key": "Icon_Good_Cloth",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Cloth.png",
       "aliases": [],
       "good_id": "cloth",
@@ -475,7 +511,7 @@
     {
       "key": "Icon_Good_TungOil",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_TungOil.png",
       "aliases": [],
       "good_id": "tung_oil",
@@ -487,7 +523,7 @@
     {
       "key": "Icon_Good_Weapons",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Weapons.png",
       "aliases": [],
       "good_id": "weapons",
@@ -499,7 +535,7 @@
     {
       "key": "Icon_Good_Porcelain",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Porcelain.png",
       "aliases": [],
       "good_id": "porcelain",
@@ -511,7 +547,7 @@
     {
       "key": "Icon_Good_SilkFabric",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_SilkFabric.png",
       "aliases": [
         "Icon_Good_Silk.png"
@@ -525,7 +561,7 @@
     {
       "key": "Icon_Good_Lacquerware",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Lacquerware.png",
       "aliases": [],
       "good_id": "lacquerware",
@@ -537,7 +573,7 @@
     {
       "key": "Icon_Good_Cannons",
       "category": "good",
-      "subdir": "goods",
+      "subdir": "Goods",
       "filename": "Icon_Good_Cannons.png",
       "aliases": [],
       "good_id": "cannons",

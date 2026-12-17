@@ -11,15 +11,27 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
+const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
 const PortFocusDrawer = preload("res://ui/world_map/port_focus_drawer.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
+const VIEW_SEAMAP: String = "seamap"
+const VIEW_CITY: String = "city"
+const MODAL_ACCOUNTING: String = "accounting"
+const MODAL_DISPATCH_AUTOROUTE: String = "dispatch_autoroute"
+const PLACEHOLDER_MODAL_TITLES: Dictionary = {
+	"shipyard_fleet": "船塢艦船管理",
+	"dispatch_autoroute": "派船出航與自動航線",
+	"city_yamen_treasury": "市舶司／衙門",
+	"city_warehouse": "本號商棧貨倉",
+	"city_broker_guild": "牙行與商會館",
+}
+
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
 const MSEC_PER_SEC: float = 1000.0
 const TOAST_DURATION_SEC: float = 2.8
-const CALIBRATION_BAR_Y: float = 64.0
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -30,12 +42,22 @@ var _camera: Camera2D = null
 var _hud_layer: CanvasLayer = null
 var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
+var _city_view_slot: Control = null
+var _city_placeholder_lbl: Label = null
+var _modal_stage: Control = null
+var _fleet_sidebar: FleetSidebar = null
 var _focus_drawer: PortFocusDrawer = null
 var _accounting_modal: AccountingModal = null
+var _placeholder_modal: Control = null
+var _placeholder_title_lbl: Label = null
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
 var _toast_timer: float = 0.0
 var _last_accounting_refresh_day: int = -1
+
+var _view_mode: String = VIEW_SEAMAP
+var _current_city_id: String = ""
+var _active_modal_id: String = ""
 
 var _map_w: float = 3200.0
 var _map_h: float = 2400.0
@@ -78,7 +100,10 @@ func _ready() -> void:
 
 	_build_scene_nodes()
 	_focus_camera_on_node(_session.player_home_port_id())
+	_top_bar.set_view_mode(_view_mode)
 	_top_bar.refresh(_session)
+	if _fleet_sidebar != null:
+		_fleet_sidebar.refresh()
 
 
 func _build_scene_nodes() -> void:
@@ -117,35 +142,207 @@ func _build_scene_nodes() -> void:
 	_top_bar.setup(_assets, _tb)
 	_top_bar.speed_selected.connect(_on_speed_selected)
 	_top_bar.accounting_requested.connect(_on_accounting_requested)
+	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
 	_top_bar.return_to_menu_requested.connect(_on_return_to_menu)
 	_top_bar.quit_game_requested.connect(_on_quit_game)
 
-	_build_calibration_bar(hud_root)
+	var top_h: float = float(_assets.hud_topbar_height())
+	var sb_w: float = float(_assets.fleet_sidebar_width())
+
+	_build_city_view_slot(hud_root, top_h, sb_w)
+	_build_calibration_bar(hud_root, top_h, sb_w)
 
 	_focus_drawer = PortFocusDrawer.new()
 	_focus_drawer.name = "PortFocusDrawer"
 	hud_root.add_child(_focus_drawer)
 	_focus_drawer.setup(_session, _assets, _tb)
+	_focus_drawer.offset_left -= sb_w
+	_focus_drawer.offset_right -= sb_w
+	_focus_drawer.offset_top = top_h
 	_focus_drawer.drawer_closed.connect(_on_drawer_closed)
 	_focus_drawer.world_state_mutated.connect(_on_drawer_world_mutated)
 	_focus_drawer.route_highlight_requested.connect(_on_drawer_route_highlight)
 
+	_modal_stage = Control.new()
+	_modal_stage.name = "LeftCenterModalStage"
+	_modal_stage.anchor_left = 0.0
+	_modal_stage.anchor_right = 1.0
+	_modal_stage.anchor_top = 0.0
+	_modal_stage.anchor_bottom = 1.0
+	_modal_stage.offset_left = 0.0
+	_modal_stage.offset_right = -sb_w
+	_modal_stage.offset_top = top_h
+	_modal_stage.offset_bottom = 0.0
+	_modal_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(_modal_stage)
+
 	_accounting_modal = AccountingModal.new()
 	_accounting_modal.name = "AccountingModal"
-	hud_root.add_child(_accounting_modal)
+	_modal_stage.add_child(_accounting_modal)
 	_accounting_modal.setup(_session, _assets, _tb)
 	_accounting_modal.modal_closed.connect(_on_accounting_modal_closed)
 
-	_build_toast_banner(hud_root)
+	_build_placeholder_modal(_modal_stage)
+
+	_fleet_sidebar = FleetSidebar.new()
+	_fleet_sidebar.name = "FleetSidebar"
+	hud_root.add_child(_fleet_sidebar)
+	_fleet_sidebar.setup(_session, _assets, _tb)
+	_fleet_sidebar.selected_fleet_changed.connect(_on_fleet_sidebar_selected)
+	_fleet_sidebar.open_modal_requested.connect(_on_sidebar_modal_requested)
+	_fleet_sidebar.good_focused.connect(_on_sidebar_good_focused)
+	_fleet_sidebar.world_state_mutated.connect(_on_drawer_world_mutated)
+
+	_build_toast_banner(hud_root, top_h, sb_w)
 
 
-func _build_calibration_bar(hud_root: Control) -> void:
+func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void:
+	_city_view_slot = Control.new()
+	_city_view_slot.name = "CityViewSlot"
+	_city_view_slot.visible = false
+	_city_view_slot.anchor_left = 0.0
+	_city_view_slot.anchor_right = 1.0
+	_city_view_slot.anchor_top = 0.0
+	_city_view_slot.anchor_bottom = 1.0
+	_city_view_slot.offset_left = 0.0
+	_city_view_slot.offset_right = -sb_w
+	_city_view_slot.offset_top = top_h
+	_city_view_slot.offset_bottom = 0.0
+	_city_view_slot.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud_root.add_child(_city_view_slot)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.16, 0.14, 0.12, 1.0)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_city_view_slot.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_city_view_slot.add_child(center)
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(560.0, 260.0)
+	_tb.style_parchment_panel(frame)
+	center.add_child(frame)
+
+	var inner := PanelContainer.new()
+	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(22, 18))
+	frame.add_child(inner)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	inner.add_child(vb)
+
+	_city_placeholder_lbl = Label.new()
+	_city_placeholder_lbl.name = "CitySlotTitle"
+	_city_placeholder_lbl.text = "城市內景"
+	_city_placeholder_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_city_placeholder_lbl.add_theme_font_override("font", _tb.bold_font())
+	_city_placeholder_lbl.add_theme_font_size_override("font_size", 24)
+	_city_placeholder_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	vb.add_child(_city_placeholder_lbl)
+
+	var note_lbl := Label.new()
+	note_lbl.text = "城內景建築與商棧介面將於後續批次掛載，請由頂欄「出海圖」或下方按鈕返回大海圖。"
+	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	note_lbl.add_theme_font_size_override("font_size", 15)
+	note_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	vb.add_child(note_lbl)
+
+	var btn_back := Button.new()
+	btn_back.name = "BtnCitySlotExitToSeaMap"
+	btn_back.text = "🌊 出海圖"
+	btn_back.custom_minimum_size = Vector2(180.0, 42.0)
+	btn_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_tb.style_primary_button(btn_back)
+	btn_back.pressed.connect(return_to_seamap)
+	vb.add_child(btn_back)
+
+
+func _build_placeholder_modal(stage: Control) -> void:
+	_placeholder_modal = Control.new()
+	_placeholder_modal.name = "PlaceholderModal"
+	_placeholder_modal.visible = false
+	_placeholder_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_placeholder_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	stage.add_child(_placeholder_modal)
+
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.08, 0.07, 0.06, 0.55)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_placeholder_modal.add_child(backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_placeholder_modal.add_child(center)
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(520.0, 260.0)
+	_tb.style_parchment_panel(frame)
+	center.add_child(frame)
+
+	var inner := PanelContainer.new()
+	inner.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(20, 16))
+	frame.add_child(inner)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	inner.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr)
+
+	_placeholder_title_lbl = Label.new()
+	_placeholder_title_lbl.name = "PlaceholderModalTitle"
+	_placeholder_title_lbl.text = "功能視窗"
+	_placeholder_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_placeholder_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_placeholder_title_lbl.add_theme_font_size_override("font_size", 20)
+	_placeholder_title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	hdr.add_child(_placeholder_title_lbl)
+
+	var btn_close := Button.new()
+	btn_close.name = "BtnClosePlaceholderModal"
+	btn_close.text = "✕"
+	btn_close.custom_minimum_size = Vector2(36.0, 32.0)
+	_tb.style_secondary_button(btn_close)
+	btn_close.pressed.connect(close_active_modal)
+	hdr.add_child(btn_close)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(0.0, 2.0)
+	sep.color = _assets.color_of("bronze_gold")
+	vb.add_child(sep)
+
+	var body_lbl := Label.new()
+	body_lbl.name = "PlaceholderModalBody"
+	body_lbl.text = "此功能模組將於後續批次開放，目前為左中區互斥預留視窗。"
+	body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_lbl.add_theme_font_size_override("font_size", 15)
+	body_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	vb.add_child(body_lbl)
+
+
+func _build_calibration_bar(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_cal_bar = PanelContainer.new()
 	_cal_bar.name = "F12CalibrationBar"
 	_cal_bar.visible = false
-	_cal_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_cal_bar.offset_top = CALIBRATION_BAR_Y
-	_cal_bar.offset_bottom = CALIBRATION_BAR_Y + 52.0
+	_cal_bar.anchor_left = 0.0
+	_cal_bar.anchor_right = 1.0
+	_cal_bar.anchor_top = 0.0
+	_cal_bar.anchor_bottom = 0.0
+	_cal_bar.offset_left = 12.0
+	_cal_bar.offset_right = -sb_w
+	_cal_bar.offset_top = top_h + 4.0
+	_cal_bar.offset_bottom = top_h + 56.0
 	_cal_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_cal_bar)
 	hud_root.add_child(_cal_bar)
@@ -183,7 +380,7 @@ func _build_calibration_bar(hud_root: Control) -> void:
 	hb.add_child(btn_close)
 
 
-func _build_toast_banner(hud_root: Control) -> void:
+func _build_toast_banner(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_toast_panel = PanelContainer.new()
 	_toast_panel.name = "ToastBanner"
 	_toast_panel.visible = false
@@ -191,10 +388,10 @@ func _build_toast_banner(hud_root: Control) -> void:
 	_toast_panel.anchor_right = 0.5
 	_toast_panel.anchor_top = 0.0
 	_toast_panel.anchor_bottom = 0.0
-	_toast_panel.offset_left = -260.0
-	_toast_panel.offset_right = 260.0
-	_toast_panel.offset_top = 74.0
-	_toast_panel.offset_bottom = 122.0
+	_toast_panel.offset_left = -260.0 - sb_w * 0.5
+	_toast_panel.offset_right = 260.0 - sb_w * 0.5
+	_toast_panel.offset_top = top_h + 14.0
+	_toast_panel.offset_bottom = top_h + 62.0
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tb.style_parchment_panel(_toast_panel)
 	hud_root.add_child(_toast_panel)
@@ -221,9 +418,9 @@ func _process(delta: float) -> void:
 		if _toast_timer <= 0.0 and _toast_panel != null:
 			_toast_panel.visible = false
 
-	# WASD / 方向鍵鏡頭平移（帳房視窗開啟時停用）
-	var modal_open: bool = _accounting_modal != null and _accounting_modal.visible
-	if not modal_open:
+	# WASD / 方向鍵鏡頭平移（彈窗開啟或城內景時停用）
+	var modal_open: bool = not _active_modal_id.is_empty()
+	if not modal_open and _view_mode == VIEW_SEAMAP:
 		var pan_dir := Vector2.ZERO
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			pan_dir.x -= 1.0
@@ -254,6 +451,8 @@ func _current_world_day() -> int:
 func refresh_ui() -> void:
 	if _top_bar != null:
 		_top_bar.refresh(_session)
+	if _fleet_sidebar != null:
+		_fleet_sidebar.refresh()
 	if _map_canvas != null:
 		_map_canvas.refresh_fleets()
 	if _focus_drawer != null and _focus_drawer.visible:
@@ -266,7 +465,7 @@ func refresh_ui() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	var modal_open: bool = _accounting_modal != null and _accounting_modal.visible
+	var modal_open: bool = not _active_modal_id.is_empty()
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var ke: InputEventKey = event as InputEventKey
 		if ke.keycode == KEY_F:
@@ -275,15 +474,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		elif ke.keycode == KEY_ESCAPE:
 			if modal_open:
-				close_accounting_modal()
+				close_active_modal()
 				get_viewport().set_input_as_handled()
 				return
 			elif _focus_drawer != null and _focus_drawer.visible:
 				select_node("")
 				get_viewport().set_input_as_handled()
 				return
+			elif _view_mode == VIEW_CITY:
+				return_to_seamap()
+				get_viewport().set_input_as_handled()
+				return
 		elif ke.keycode == KEY_F12:
-			if not modal_open:
+			if not modal_open and _view_mode == VIEW_SEAMAP:
 				toggle_calibration_mode()
 				get_viewport().set_input_as_handled()
 			return
@@ -306,7 +509,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if modal_open:
+	if modal_open or _view_mode != VIEW_SEAMAP:
 		return
 
 	if event is InputEventMouseButton:
@@ -454,29 +657,112 @@ func _on_accounting_requested() -> void:
 	toggle_accounting_modal()
 
 
-func open_accounting_modal(tab_idx: int = -1) -> void:
-	if _accounting_modal == null:
+func enter_city_view(city_id: String) -> void:
+	if city_id.is_empty():
 		return
-	_last_accounting_refresh_day = _current_world_day()
-	_accounting_modal.open_modal(tab_idx)
+	if _calibration_mode:
+		toggle_calibration_mode()
+	if _focus_drawer != null and _focus_drawer.visible:
+		select_node("")
+	_view_mode = VIEW_CITY
+	_current_city_id = city_id
+	if _map_canvas != null:
+		_map_canvas.visible = false
+	if _city_view_slot != null:
+		_city_view_slot.visible = true
+	if _city_placeholder_lbl != null:
+		var cname: String = _session.node_name_zh(city_id) if _session != null else city_id
+		_city_placeholder_lbl.text = "%s（%s）" % [cname, city_id]
+	if _top_bar != null:
+		_top_bar.set_view_mode(VIEW_CITY)
+		_top_bar.refresh(_session)
+
+
+func return_to_seamap() -> void:
+	_view_mode = VIEW_SEAMAP
+	_current_city_id = ""
+	if _city_view_slot != null:
+		_city_view_slot.visible = false
+	if _map_canvas != null:
+		_map_canvas.visible = true
+	if _top_bar != null:
+		_top_bar.set_view_mode(VIEW_SEAMAP)
+		_top_bar.refresh(_session)
+
+
+func view_mode() -> String:
+	return _view_mode
+
+
+func current_city_id() -> String:
+	return _current_city_id
+
+
+func active_modal_id() -> String:
+	return _active_modal_id
+
+
+func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
+	if modal_id.is_empty():
+		close_active_modal()
+		return
+	close_active_modal()
+	if modal_id == MODAL_ACCOUNTING:
+		if _accounting_modal == null:
+			return
+		_active_modal_id = MODAL_ACCOUNTING
+		_last_accounting_refresh_day = _current_world_day()
+		_accounting_modal.open_modal(int(opts.get("tab_idx", -1)))
+		return
+	if _placeholder_modal == null:
+		return
+	_active_modal_id = modal_id
+	if _placeholder_title_lbl != null:
+		_placeholder_title_lbl.text = String(PLACEHOLDER_MODAL_TITLES.get(modal_id, "功能視窗"))
+	_placeholder_modal.visible = true
+
+
+func close_active_modal() -> void:
+	_active_modal_id = ""
+	if _accounting_modal != null and _accounting_modal.visible:
+		_accounting_modal.close_modal()
+	if _placeholder_modal != null:
+		_placeholder_modal.visible = false
+
+
+func open_accounting_modal(tab_idx: int = -1) -> void:
+	open_exclusive_modal(MODAL_ACCOUNTING, {"tab_idx": tab_idx})
 
 
 func close_accounting_modal() -> void:
-	if _accounting_modal != null:
-		_accounting_modal.close_modal()
+	if _active_modal_id == MODAL_ACCOUNTING or (_accounting_modal != null and _accounting_modal.visible):
+		close_active_modal()
 
 
 func toggle_accounting_modal() -> void:
-	if _accounting_modal == null:
-		return
-	if _accounting_modal.visible:
-		close_accounting_modal()
+	if _active_modal_id == MODAL_ACCOUNTING and _accounting_modal != null and _accounting_modal.visible:
+		close_active_modal()
 	else:
 		open_accounting_modal()
 
 
 func _on_accounting_modal_closed() -> void:
-	pass
+	if _active_modal_id == MODAL_ACCOUNTING:
+		_active_modal_id = ""
+
+
+func _on_fleet_sidebar_selected(_fleet_id: String) -> void:
+	if _focus_drawer != null and _focus_drawer.visible:
+		_focus_drawer.refresh()
+
+
+func _on_sidebar_modal_requested(modal_id: String) -> void:
+	open_exclusive_modal(modal_id)
+
+
+func _on_sidebar_good_focused(good_id: String) -> void:
+	if _session != null and not good_id.is_empty():
+		show_toast("已聚焦貨物：%s" % _session.good_name_zh(good_id))
 
 
 func _on_return_to_menu() -> void:
@@ -505,6 +791,22 @@ func get_map_canvas() -> SeaMapCanvas:
 	return _map_canvas
 
 
+func get_fleet_sidebar() -> FleetSidebar:
+	return _fleet_sidebar
+
+
+func get_modal_stage() -> Control:
+	return _modal_stage
+
+
+func get_placeholder_modal() -> Control:
+	return _placeholder_modal
+
+
+func get_city_view_slot() -> Control:
+	return _city_view_slot
+
+
 func get_focus_drawer() -> PortFocusDrawer:
 	return _focus_drawer
 
@@ -515,3 +817,4 @@ func get_accounting_modal() -> AccountingModal:
 
 func is_calibration_bar_visible() -> bool:
 	return _cal_bar != null and _cal_bar.visible
+

@@ -71,30 +71,112 @@ func apply_bold_numeric_font(ctrl: Control) -> void:
 		ctrl.add_theme_font_override("font", _bold_font)
 
 
-func style_primary_button(btn: Button) -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12))
-	btn.add_theme_stylebox_override("hover", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12, Color(1.10, 1.07, 1.02, 1.0)))
-	btn.add_theme_stylebox_override("pressed", _assets.build_patch_stylebox("UI_Btn_Primary_Bronze_Normal", 20, 12, 20, 12, Color(0.86, 0.84, 0.80, 1.0)))
-	btn.add_theme_stylebox_override("disabled", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.68, 0.65, 0.62, 0.85)))
+func style_primary_button(btn: Button, content_override: Variant = null) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override))
+	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.09, 1.06, 1.01, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.86, 0.84, 0.80, 1.0)))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.68, 0.65, 0.62, 0.85)))
 	btn.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
 	btn.add_theme_color_override("font_pressed_color", Color(0.90, 0.86, 0.78))
 	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
 
 
-func style_secondary_button(btn: Button) -> void:
-	btn.add_theme_stylebox_override("normal", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12))
-	btn.add_theme_stylebox_override("hover", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(1.12, 1.08, 1.04, 1.0)))
-	btn.add_theme_stylebox_override("pressed", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.82, 0.80, 0.78, 1.0)))
-	btn.add_theme_stylebox_override("disabled", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 20, 12, Color(0.62, 0.60, 0.58, 0.72)))
+func style_secondary_button(btn: Button, content_override: Variant = null) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override))
+	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.12, 1.08, 1.04, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.82, 0.80, 0.78, 1.0)))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72)))
 	btn.add_theme_color_override("font_color", Color(0.95, 0.91, 0.83))
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
 	btn.add_theme_color_override("font_pressed_color", Color(0.85, 0.81, 0.74))
 	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
 
 
-func style_parchment_panel(panel: PanelContainer) -> void:
-	panel.add_theme_stylebox_override("panel", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 32, 32, 24, 20))
+func style_danger_button(btn: Button, content_override: Variant = null) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.22, 0.54, 0.46, 1.0)))
+	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.30, 0.62, 0.52, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.95, 0.42, 0.36, 1.0)))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72)))
+	btn.add_theme_color_override("font_color", Color(0.99, 0.95, 0.90))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.95))
+	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.86, 0.82))
+	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+
+
+func style_active_subtab(btn: Button, content_override: Variant = null) -> void:
+	btn.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.86, 0.84, 0.80, 1.0)))
+	btn.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.92, 0.90, 0.86, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.80, 0.78, 0.74, 1.0)))
+	btn.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88))
+
+
+func style_inactive_subtab(btn: Button, content_override: Variant = null) -> void:
+	style_secondary_button(btn, content_override)
+
+
+func style_parchment_panel(panel: PanelContainer, content_override: Variant = null) -> void:
+	panel.add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_Panel_Drawer_Main", content_override))
+
+
+func style_topbar_panel(panel: PanelContainer, content_override: Variant = null) -> void:
+	panel.add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_HUD_TopBar_Base", content_override))
+
+
+func make_parchment_inner_style(pad_h: int = 10, pad_v: int = 8, highlight: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("net_profit_highlight") if highlight else _assets.color_of("parchment_card")
+	sb.border_color = _assets.color_of("bronze_gold") if highlight else _assets.color_of("good_slot_border")
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 3
+	sb.corner_radius_top_right = 3
+	sb.corner_radius_bottom_left = 3
+	sb.corner_radius_bottom_right = 3
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func make_zebra_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8, pad_v: int = 5) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if highlight:
+		sb.bg_color = _assets.color_of("net_profit_highlight")
+		sb.border_color = _assets.color_of("bronze_gold")
+		sb.border_width_top = 1
+		sb.border_width_bottom = 1
+	elif (row_idx % 2) == 1:
+		sb.bg_color = _assets.color_of("parchment_zebra")
+	else:
+		sb.bg_color = _assets.color_of("parchment_card")
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func style_good_icon_slot(panel: PanelContainer, pad: int = 3) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("good_slot_bg")
+	sb.border_color = _assets.color_of("good_slot_border")
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 2
+	sb.corner_radius_top_right = 2
+	sb.corner_radius_bottom_left = 2
+	sb.corner_radius_bottom_right = 2
+	sb.content_margin_left = float(pad)
+	sb.content_margin_right = float(pad)
+	sb.content_margin_top = float(pad)
+	sb.content_margin_bottom = float(pad)
+	panel.add_theme_stylebox_override("panel", sb)
 
 
 func _init_fonts(force_system_fallback: bool = false) -> void:
@@ -159,11 +241,11 @@ func _build_theme() -> void:
 	th.set_font("font", "Label", _body_font)
 	th.set_font_size("font_size", "Label", FONT_SIZE_BASE)
 
-	th.set_stylebox("panel", "PanelContainer", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 32, 32, 20, 16))
-	th.set_stylebox("normal", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8))
-	th.set_stylebox("hover", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(1.12, 1.08, 1.04)))
-	th.set_stylebox("pressed", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(0.84, 0.80, 0.78)))
-	th.set_stylebox("disabled", "Button", _assets.build_patch_stylebox("UI_Btn_Secondary_Wood_Normal", 20, 12, 16, 8, Color(0.62, 0.60, 0.58, 0.72)))
+	th.set_stylebox("panel", "PanelContainer", _assets.build_configured_stylebox("UI_Panel_Drawer_Main", [20, 16]))
+	th.set_stylebox("normal", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [14, 6]))
+	th.set_stylebox("hover", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [14, 6], Color(1.12, 1.08, 1.04)))
+	th.set_stylebox("pressed", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [14, 6], Color(0.84, 0.80, 0.78)))
+	th.set_stylebox("disabled", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [14, 6], Color(0.62, 0.60, 0.58, 0.72)))
 	th.set_color("font_color", "Button", Color(0.96, 0.92, 0.84))
 	th.set_color("font_disabled_color", "Button", _assets.color_of("disabled_fg"))
 	th.set_color("font_color", "RichTextLabel", sub_ink)

@@ -1,10 +1,12 @@
 extends PanelContainer
-## M6 頂部全寬狀態列（無底欄設計）：
-## 顯示大明嘉靖紀年／節氣、玩家庫銀（配白銀圖示與等寬數字）、在航／總船隊數、
-## 「帳房」按鈕、時間流速切換（暫停 / 1x / 2x / 3x）與「系統」選單。
+## M6 v7.2 HUD-1 頂部全寬狀態列（x=0, y=0, w=1920, h=56）：
+## 左側：嘉靖紀年節氣＋第N日 HH:00（tnum）、玩家庫銀（兩位小數＋銀錠圖示）、商號聲望預留顯示；
+## 右側：帳房 (F)、僅城內景顯示之「🌊 出海圖」、流速控制（暫停 / 1x / 2x / 3x）與系統選單。
+## 移除舊版季風摘要、在航船隊數摘要、焦點港口文字與海圖頂欄進城按鈕。
 
 signal speed_selected(speed_level: int)
 signal accounting_requested()
+signal exit_to_seamap_requested()
 signal return_to_menu_requested()
 signal quit_game_requested()
 
@@ -12,19 +14,25 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 
-const TOPBAR_HEIGHT: float = 60.0
-const HUD_FONT_SIZE: int = 18
-const SILVER_ICON_SIZE: float = 30.0
-const SPEED_BTN_MIN_W: float = 54.0
+const HUD_FONT_SIZE: int = 17
+const BTN_FONT_SIZE: int = 15
+const BTN_HEIGHT: float = 38.0
+const SILVER_ICON_SIZE: float = 28.0
+const SPEED_BTN_MIN_W: float = 68.0
+const ACCT_BTN_MIN_W: float = 124.0
+const EXIT_SEA_BTN_MIN_W: float = 118.0
+const SYS_BTN_MIN_W: float = 68.0
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
+var _view_mode: String = "seamap"
 
 var _date_lbl: Label = null
 var _silver_icon: TextureRect = null
 var _silver_lbl: Label = null
-var _fleets_lbl: Label = null
+var _rep_lbl: Label = null
 var _btn_accounting: Button = null
+var _btn_exit_to_seamap: Button = null
 var _speed_buttons: Dictionary = {}
 var _btn_system: MenuButton = null
 
@@ -36,20 +44,22 @@ func setup(p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
 
 
 func _build_ui() -> void:
+	var bar_h: float = float(_assets.hud_topbar_height())
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	custom_minimum_size = Vector2(0.0, TOPBAR_HEIGHT)
-	offset_bottom = TOPBAR_HEIGHT
+	custom_minimum_size = Vector2(0.0, bar_h)
+	offset_top = 0.0
+	offset_bottom = bar_h
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", _assets.build_patch_stylebox("UI_HUD_TopBar_Base", 16, 12, 18, 8))
+	_tb.style_topbar_panel(self)
 
 	var hbox := HBoxContainer.new()
 	hbox.name = "TopHudHBox"
-	hbox.add_theme_constant_override("separation", 14)
+	hbox.add_theme_constant_override("separation", 12)
 	add_child(hbox)
 
 	_date_lbl = Label.new()
 	_date_lbl.name = "DateLabel"
-	_date_lbl.text = "嘉靖元年 正月初一（立春）子時 · 第1日"
+	_date_lbl.text = "嘉靖元年 正月初一（立春）· 第1日 00:00"
 	_date_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tb.apply_numeric_font(_date_lbl)
 	_date_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
@@ -64,28 +74,28 @@ func _build_ui() -> void:
 	_silver_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_silver_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_silver_icon.custom_minimum_size = Vector2(SILVER_ICON_SIZE, SILVER_ICON_SIZE)
+	_silver_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.add_child(_silver_icon)
 
 	_silver_lbl = Label.new()
 	_silver_lbl.name = "SilverLabel"
-	_silver_lbl.text = "50,000.0 兩"
+	_silver_lbl.text = "庫銀：50,000.00 兩"
 	_silver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_silver_lbl.custom_minimum_size = Vector2(140.0, 0.0)
-	_tb.apply_numeric_font(_silver_lbl)
+	_silver_lbl.custom_minimum_size = Vector2(180.0, 0.0)
+	_tb.apply_bold_numeric_font(_silver_lbl)
 	_silver_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
 	_silver_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_bright"))
 	hbox.add_child(_silver_lbl)
 
 	hbox.add_child(_make_divider())
 
-	_fleets_lbl = Label.new()
-	_fleets_lbl.name = "FleetsLabel"
-	_fleets_lbl.text = "我方船隊：在航 0 / 共 1"
-	_fleets_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_tb.apply_numeric_font(_fleets_lbl)
-	_fleets_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
-	_fleets_lbl.add_theme_color_override("font_color", Color(0.93, 0.89, 0.81))
-	hbox.add_child(_fleets_lbl)
+	_rep_lbl = Label.new()
+	_rep_lbl.name = "ReputationLabel"
+	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
+	_rep_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rep_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
+	_rep_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.80))
+	hbox.add_child(_rep_lbl)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -94,19 +104,32 @@ func _build_ui() -> void:
 
 	_btn_accounting = Button.new()
 	_btn_accounting.name = "BtnAccounting"
-	_btn_accounting.text = "帳房"
-	_btn_accounting.custom_minimum_size = Vector2(96.0, 42.0)
-	_tb.style_primary_button(_btn_accounting)
+	_btn_accounting.text = "📒 帳房 (F)"
+	_btn_accounting.custom_minimum_size = Vector2(ACCT_BTN_MIN_W, BTN_HEIGHT)
+	_btn_accounting.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_accounting.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+	_tb.style_primary_button(_btn_accounting, [12, 4])
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
+
+	_btn_exit_to_seamap = Button.new()
+	_btn_exit_to_seamap.name = "BtnExitToSeaMap"
+	_btn_exit_to_seamap.text = "🌊 出海圖"
+	_btn_exit_to_seamap.custom_minimum_size = Vector2(EXIT_SEA_BTN_MIN_W, BTN_HEIGHT)
+	_btn_exit_to_seamap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_exit_to_seamap.visible = false
+	_btn_exit_to_seamap.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+	_tb.style_primary_button(_btn_exit_to_seamap, [12, 4])
+	_btn_exit_to_seamap.pressed.connect(func() -> void: exit_to_seamap_requested.emit())
+	hbox.add_child(_btn_exit_to_seamap)
 
 	hbox.add_child(_make_divider())
 
 	var speed_specs: Array = [
-		{"level": 0, "label": "暫停"},
-		{"level": 1, "label": "1x"},
-		{"level": 2, "label": "2x"},
-		{"level": 3, "label": "3x"},
+		{"level": 0, "label": "⏸ 暫停"},
+		{"level": 1, "label": "▶ 1x"},
+		{"level": 2, "label": "▶▶ 2x"},
+		{"level": 3, "label": "▶▶▶ 3x"},
 	]
 	for sp_v in speed_specs:
 		var sp: Dictionary = sp_v
@@ -114,8 +137,10 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.name = "BtnSpeed_%d" % lvl
 		btn.text = String(sp["label"])
-		btn.custom_minimum_size = Vector2(SPEED_BTN_MIN_W, 40.0)
+		btn.custom_minimum_size = Vector2(SPEED_BTN_MIN_W, BTN_HEIGHT)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_tb.apply_numeric_font(btn)
+		btn.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 		btn.pressed.connect(func() -> void: speed_selected.emit(lvl))
 		hbox.add_child(btn)
 		_speed_buttons[lvl] = btn
@@ -124,9 +149,11 @@ func _build_ui() -> void:
 
 	_btn_system = MenuButton.new()
 	_btn_system.name = "BtnSystem"
-	_btn_system.text = "系統"
-	_btn_system.custom_minimum_size = Vector2(92.0, 42.0)
-	_tb.style_secondary_button(_btn_system)
+	_btn_system.text = "⚙ 系統"
+	_btn_system.custom_minimum_size = Vector2(SYS_BTN_MIN_W, BTN_HEIGHT)
+	_btn_system.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_system.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+	_tb.style_secondary_button(_btn_system, [10, 4])
 	var popup: PopupMenu = _btn_system.get_popup()
 	popup.add_item("返回主選單", 1)
 	popup.add_separator()
@@ -139,7 +166,7 @@ func _build_ui() -> void:
 
 func _make_divider() -> ColorRect:
 	var d := ColorRect.new()
-	d.custom_minimum_size = Vector2(2.0, 28.0)
+	d.custom_minimum_size = Vector2(2.0, 24.0)
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d.color = _assets.color_of("bronze_gold")
 	return d
@@ -152,13 +179,22 @@ func _on_system_menu_id(item_id: int) -> void:
 		quit_game_requested.emit()
 
 
+func set_view_mode(mode: String) -> void:
+	_view_mode = mode
+	if _btn_exit_to_seamap != null:
+		_btn_exit_to_seamap.visible = (mode == "city")
+
+
+func view_mode() -> String:
+	return _view_mode
+
+
 func refresh(session: GameSession) -> void:
 	if session == null or not session.is_ready():
 		return
-	_date_lbl.text = session.format_jiajing_datetime()
-	_silver_lbl.text = session.format_player_silver()
-	var fc: Dictionary = session.player_fleet_counts()
-	_fleets_lbl.text = "我方船隊：在航 %d / 共 %d" % [int(fc["sailing"]), int(fc["total"])]
+	_date_lbl.text = session.format_hud_datetime()
+	_silver_lbl.text = "庫銀：%s" % session.format_player_silver_2dp()
+	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
 	_refresh_speed_highlight(session.sim_speed())
 
 
@@ -167,17 +203,18 @@ func _refresh_speed_highlight(active_speed: int) -> void:
 		var lvl: int = int(lvl_v)
 		var btn: Button = _speed_buttons[lvl_v] as Button
 		if lvl == active_speed:
-			_tb.style_primary_button(btn)
+			_tb.style_primary_button(btn, [10, 4])
 		else:
-			_tb.style_secondary_button(btn)
+			_tb.style_secondary_button(btn, [10, 4])
 
 
 func get_controls() -> Dictionary:
 	return {
 		"date_label": _date_lbl,
 		"silver_label": _silver_lbl,
-		"fleets_label": _fleets_lbl,
+		"reputation_label": _rep_lbl,
 		"btn_accounting": _btn_accounting,
+		"btn_exit_to_seamap": _btn_exit_to_seamap,
 		"speed_buttons": _speed_buttons,
 		"btn_system": _btn_system,
 	}

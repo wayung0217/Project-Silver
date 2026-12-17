@@ -70,6 +70,22 @@ func color_of(name: String, fallback: Color = Color(0.17, 0.15, 0.14)) -> Color:
 	return _palette.get(name, fallback)
 
 
+func hud_topbar_height() -> int:
+	return int(_config.get("hud_topbar_height", 56))
+
+
+func fleet_sidebar_width() -> int:
+	return int(_config.get("fleet_sidebar_width", 360))
+
+
+func safe_right_edge_x() -> int:
+	return int(_config.get("safe_right_edge_x", 1560))
+
+
+func default_reputation_label() -> String:
+	return String(_config.get("default_reputation_label", "頗具名望 (Lv.3)"))
+
+
 func asset_count() -> int:
 	return _ordered_keys.size()
 
@@ -129,28 +145,101 @@ func get_port_texture(tier: int) -> Texture2D:
 	return get_texture(key)
 
 
+func build_configured_stylebox(
+		key: String,
+		custom_content: Variant = null,
+		modulate_tint: Color = Color(1, 1, 1, 1)) -> StyleBoxTexture:
+	var tex: Texture2D = get_texture(key)
+	var entry: Dictionary = asset_entry(key)
+	var sm_v: Variant = entry.get("slice_margins", null)
+	var ml: int = DEFAULT_SLICE_MARGIN
+	var mr: int = DEFAULT_SLICE_MARGIN
+	var mt: int = DEFAULT_SLICE_MARGIN
+	var mb: int = DEFAULT_SLICE_MARGIN
+	if sm_v is Array and (sm_v as Array).size() >= 4:
+		var sm: Array = sm_v
+		ml = int(sm[0])
+		mr = int(sm[1])
+		mt = int(sm[2])
+		mb = int(sm[3])
+	else:
+		var slice_m: int = int(entry.get("slice_margin", DEFAULT_SLICE_MARGIN))
+		ml = slice_m
+		mr = slice_m
+		mt = slice_m
+		mb = slice_m
+
+	var cl: int = 12
+	var cr: int = 12
+	var ct: int = 6
+	var cb: int = 6
+	if custom_content is Array:
+		var cc: Array = custom_content
+		if cc.size() == 2:
+			cl = int(cc[0])
+			cr = int(cc[0])
+			ct = int(cc[1])
+			cb = int(cc[1])
+		elif cc.size() >= 4:
+			cl = int(cc[0])
+			cr = int(cc[1])
+			ct = int(cc[2])
+			cb = int(cc[3])
+	else:
+		var cm_v: Variant = entry.get("content_margins", null)
+		if cm_v is Array and (cm_v as Array).size() >= 4:
+			var cm: Array = cm_v
+			cl = int(cm[0])
+			cr = int(cm[1])
+			ct = int(cm[2])
+			cb = int(cm[3])
+
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.draw_center = true
+	sb.texture_margin_left = float(ml)
+	sb.texture_margin_right = float(mr)
+	sb.texture_margin_top = float(mt)
+	sb.texture_margin_bottom = float(mb)
+	sb.content_margin_left = float(cl)
+	sb.content_margin_right = float(cr)
+	sb.content_margin_top = float(ct)
+	sb.content_margin_bottom = float(cb)
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.modulate_color = modulate_tint
+	return sb
+
+
 func build_patch_stylebox(
 		key: String,
 		margin_h: int = -1,
 		margin_v: int = -1,
-		content_h: int = 16,
-		content_v: int = 10,
+		content_h: int = -1,
+		content_v: int = -1,
 		modulate_tint: Color = Color(1, 1, 1, 1)) -> StyleBoxTexture:
+	if margin_h < 0 and margin_v < 0:
+		var custom_c: Variant = null if (content_h < 0 or content_v < 0) else [content_h, content_v]
+		return build_configured_stylebox(key, custom_c, modulate_tint)
+
 	var tex: Texture2D = get_texture(key)
 	var entry: Dictionary = asset_entry(key)
 	var slice_m: int = int(entry.get("slice_margin", DEFAULT_SLICE_MARGIN))
 	var mh: int = slice_m if margin_h < 0 else margin_h
 	var mv: int = slice_m if margin_v < 0 else margin_v
+	var ch: int = 16 if content_h < 0 else content_h
+	var cv: int = 10 if content_v < 0 else content_v
 	var sb := StyleBoxTexture.new()
 	sb.texture = tex
+	sb.draw_center = true
 	sb.texture_margin_left = float(mh)
 	sb.texture_margin_right = float(mh)
 	sb.texture_margin_top = float(mv)
 	sb.texture_margin_bottom = float(mv)
-	sb.content_margin_left = float(content_h)
-	sb.content_margin_right = float(content_h)
-	sb.content_margin_top = float(content_v)
-	sb.content_margin_bottom = float(content_v)
+	sb.content_margin_left = float(ch)
+	sb.content_margin_right = float(ch)
+	sb.content_margin_top = float(cv)
+	sb.content_margin_bottom = float(cv)
 	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 	sb.modulate_color = modulate_tint
@@ -174,16 +263,55 @@ func preload_all_44_assets() -> Dictionary:
 	}
 
 
+func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Texture2D:
+	var hex_s: String = String(entry.get("opaque_backing_color", ""))
+	if hex_s.is_empty():
+		return src_tex
+	var raw_img: Image = src_tex.get_image()
+	if raw_img == null or raw_img.is_empty():
+		return src_tex
+	var img: Image = raw_img.duplicate() as Image
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var bg := Color(hex_s)
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	for y in range(2, h - 2):
+		for x in range(2, w - 2):
+			var c: Color = img.get_pixel(x, y)
+			if c.a >= 0.5 and c.a < 0.999:
+				var blended := Color(
+					bg.r * (1.0 - c.a) + c.r * c.a,
+					bg.g * (1.0 - c.a) + c.g * c.a,
+					bg.b * (1.0 - c.a) + c.b * c.a,
+					1.0
+				)
+				img.set_pixel(x, y, blended)
+	return ImageTexture.create_from_image(img)
+
+
 func _try_load_real_png(entry: Dictionary) -> Array:
 	var names: Array = [String(entry["filename"])]
 	for al in entry.get("aliases", []):
-		names.append(String(al))
+		var als: String = String(al)
+		if not names.has(als):
+			names.append(als)
+	var fn0: String = String(entry["filename"])
+	if not fn0.ends_with(".png.png") and not names.has(fn0 + ".png"):
+		names.append(fn0 + ".png")
+
 	var subdir: String = String(entry.get("subdir", ""))
+	var subdirs: Array = []
+	if not subdir.is_empty():
+		for sd in [subdir, subdir.to_lower(), subdir.capitalize()]:
+			if not subdirs.has(sd):
+				subdirs.append(sd)
+
 	var candidates: Array = []
 	for n in names:
 		var ns: String = String(n)
-		if not subdir.is_empty():
-			candidates.append(ART_ROOT_DIR + subdir + "/" + ns)
+		for sd in subdirs:
+			candidates.append(ART_ROOT_DIR + String(sd) + "/" + ns)
 		candidates.append(ART_ROOT_DIR + ns)
 		candidates.append("res://assets/" + ns)
 
@@ -192,13 +320,14 @@ func _try_load_real_png(entry: Dictionary) -> Array:
 		if ResourceLoader.exists(res_path):
 			var loaded_res: Resource = ResourceLoader.load(res_path)
 			if loaded_res is Texture2D:
-				return [loaded_res, res_path]
+				return [_apply_opaque_interior_backing(loaded_res as Texture2D, entry), res_path]
 		var abs_path: String = ProjectSettings.globalize_path(res_path)
 		if FileAccess.file_exists(abs_path):
 			var img := Image.new()
 			var err: int = img.load(abs_path)
 			if err == OK and not img.is_empty():
-				return [ImageTexture.create_from_image(img), res_path]
+				var tex: Texture2D = ImageTexture.create_from_image(img)
+				return [_apply_opaque_interior_backing(tex, entry), res_path]
 	return [null, ""]
 
 

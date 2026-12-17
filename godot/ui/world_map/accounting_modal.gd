@@ -21,8 +21,8 @@ const SORT_CITY: String = "city"
 const SORT_PROFIT: String = "profit"
 const SORT_TREASURY: String = "treasury"
 
-const MODAL_MARGIN_H: int = 220
-const MODAL_MARGIN_V: int = 110
+const MODAL_MARGIN_H: int = 40
+const MODAL_MARGIN_V: int = 24
 const TAB_LABELS: PackedStringArray = [
 	"本號總帳與船隊損益",
 	"十六港四帳與雙分部明細",
@@ -99,7 +99,7 @@ func _build_ui() -> void:
 
 	var outer_frame := PanelContainer.new()
 	outer_frame.name = "ModalFramePanel"
-	outer_frame.add_theme_stylebox_override("panel", _assets.build_patch_stylebox("UI_Panel_Drawer_Main", 26, 26, 14, 14))
+	_themes.style_parchment_panel(outer_frame)
 	margin.add_child(outer_frame)
 
 	var page_panel := PanelContainer.new()
