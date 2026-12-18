@@ -25,6 +25,17 @@
   "firm_name_max_chars": 16,
   "seed_min": 1,
   "seed_max": 2147483647,
+  "save_dir_default": "user://saves",
+  "autosave_slot_count": 3,
+  "manual_slot_count": 10,
+  "autosave_interval_days": 30,
+  "autosave_slot_prefix": "auto_",
+  "manual_slot_prefix": "slot_",
+  "autosave_index_filename": "autosave_index.json",
+  "save_file_suffix": ".sav.json",
+  "meta_file_suffix": ".meta.json",
+  "temp_file_suffix": ".tmp",
+  "save_label_max_chars": 28,
   "starting_presets": [
     {
       "id": "humble",

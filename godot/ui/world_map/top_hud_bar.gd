@@ -7,8 +7,7 @@ extends PanelContainer
 signal speed_selected(speed_level: int)
 signal accounting_requested()
 signal exit_to_seamap_requested()
-signal return_to_menu_requested()
-signal quit_game_requested()
+signal system_menu_requested()
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -35,7 +34,7 @@ var _rep_lbl: Label = null
 var _btn_accounting: Button = null
 var _btn_exit_to_seamap: Button = null
 var _speed_buttons: Dictionary = {}
-var _btn_system: MenuButton = null
+var _btn_system: Button = null
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -159,18 +158,14 @@ func _build_ui() -> void:
 
 	hbox.add_child(_make_divider())
 
-	_btn_system = MenuButton.new()
+	_btn_system = Button.new()
 	_btn_system.name = "BtnSystem"
 	_btn_system.text = "系統"
 	_btn_system.custom_minimum_size = Vector2(SYS_BTN_MIN_W, BTN_HEIGHT)
 	_btn_system.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_system.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 	_tb.style_compact_secondary_button(_btn_system, [10, 2])
-	var popup: PopupMenu = _btn_system.get_popup()
-	popup.add_item("返回主選單", 1)
-	popup.add_separator()
-	popup.add_item("離開遊戲", 2)
-	popup.id_pressed.connect(_on_system_menu_id)
+	_btn_system.pressed.connect(func() -> void: system_menu_requested.emit())
 	hbox.add_child(_btn_system)
 
 	_refresh_speed_highlight(1)
@@ -182,13 +177,6 @@ func _make_divider() -> ColorRect:
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d.color = _assets.color_of("bronze_gold")
 	return d
-
-
-func _on_system_menu_id(item_id: int) -> void:
-	if item_id == 1:
-		return_to_menu_requested.emit()
-	elif item_id == 2:
-		quit_game_requested.emit()
 
 
 func set_view_mode(mode: String) -> void:

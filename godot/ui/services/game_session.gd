@@ -62,6 +62,17 @@ const DEFAULT_DEFAULTS: Dictionary = {
 	"firm_name_max_chars": 16,
 	"seed_min": 1,
 	"seed_max": 2147483647,
+	"save_dir_default": "user://saves",
+	"autosave_slot_count": 3,
+	"manual_slot_count": 10,
+	"autosave_interval_days": 30,
+	"autosave_slot_prefix": "auto_",
+	"manual_slot_prefix": "slot_",
+	"autosave_index_filename": "autosave_index.json",
+	"save_file_suffix": ".sav.json",
+	"meta_file_suffix": ".meta.json",
+	"temp_file_suffix": ".tmp",
+	"save_label_max_chars": 28,
 	"speed_step_intervals_ms": {"0": 0, "1": 600, "2": 250, "3": 90},
 }
 
@@ -265,6 +276,165 @@ func get_allowed_starting_ship_types(ship_types_source: Variant = null) -> Array
 		if bool(st.get("buildable", false)) and allowed_roles.has(String(st.get("ship_role", ""))):
 			out.append(st)
 	return out
+
+
+func _format_trimmed_big_frac(bf: Array, max_decimals: int = 2) -> String:
+	var txt: String = Accounting.PureFormat.format_big_frac_decimal(bf, max_decimals)
+	if txt.contains("."):
+		while txt.ends_with("0"):
+			txt = txt.left(txt.length() - 1)
+		if txt.ends_with("."):
+			txt = txt.left(txt.length() - 1)
+	return txt
+
+
+func get_setup_catalog() -> Dictionary:
+	var cat_bundle: Dictionary = _bundle
+	if cat_bundle.is_empty() or not cat_bundle.has("world_map") or not cat_bundle.has("rules"):
+		var load_res: Dictionary = WorldDataLoader.load_world_data("")
+		if not bool(load_res.get("ok", false)):
+			return {"ok": false, "error": String(load_res.get("error", "載入開局資料失敗"))}
+		cat_bundle = load_res["bundle"] as Dictionary
+
+	var wm: Dictionary = cat_bundle["world_map"] as Dictionary
+	var rules: Dictionary = cat_bundle["rules"] as Dictionary
+	var gov_names: Dictionary = {}
+	for gv in (wm.get("governments", []) as Array):
+		var g: Dictionary = gv
+		gov_names[String(g["gov_id"])] = String(g["name_zh_tw"])
+
+	var all_goods_by_id: Dictionary = {}
+	var active_goods_by_id: Dictionary = {}
+	for g_v in (cat_bundle.get("goods", []) as Array):
+		var gd: Dictionary = g_v
+		var gid: String = String(gd["good_id"])
+		all_goods_by_id[gid] = gd
+		if bool(gd.get("active_in_simulation", false)):
+			active_goods_by_id[gid] = gd
+
+	var recipe_output_tier: Dictionary = {}
+	for r_v in (cat_bundle.get("recipes", []) as Array):
+		var rec: Dictionary = r_v
+		var ogid: String = String(rec["output_good_id"])
+		var g_tier: int = int((all_goods_by_id.get(ogid, {}) as Dictionary).get("tier", 1))
+		recipe_output_tier[String(rec["recipe_id"])] = g_tier
+
+	var ce_rules: Dictionary = rules.get("city_expansion", {}) as Dictionary
+	var zone_scores: Dictionary = ce_rules.get("housing_zone_scores", {}) as Dictionary
+	var outer_score: int = int(zone_scores.get("city_outer", 60))
+	var suburb_score: int = int(zone_scores.get("suburb", 40))
+	var lv3_sys: Array = _tier_rules.get("lv3_qualifying_shipyard_tiers", ["medium", "large"])
+	var lv5_sys: Array = _tier_rules.get("lv5_qualifying_shipyard_tiers", ["large"])
+	var lv5_bld: int = int(_tier_rules.get("lv5_min_total_buildings", 100))
+	var lv5_outer: int = int(_tier_rules.get("lv5_min_outer_ring_housing", 30))
+	var lv5_suburb: int = int(_tier_rules.get("lv5_min_suburb_housing", 1))
+	var lv4_bld: int = int(_tier_rules.get("lv4_min_total_buildings", 65))
+	var lv4_outer: int = int(_tier_rules.get("lv4_min_outer_ring_housing", 1))
+	var lv3_bld: int = int(_tier_rules.get("lv3_min_total_buildings", 35))
+	var lv3_ws: int = int(_tier_rules.get("lv3_min_t2_t3_workshops", 1))
+	var lv2_bld: int = int(_tier_rules.get("lv2_min_total_buildings", 16))
+	var tier_labels: Dictionary = _tier_rules.get("tier_labels", {}) as Dictionary
+
+	var ports_out: Array = []
+	for c_v in (wm.get("cities", []) as Array):
+		var c: Dictionary = c_v
+		var cid: String = String(c["city_id"])
+		var cname: String = String(c["name_zh_tw"])
+		var gov_id: String = String(c["gov_id"])
+		var hdepth: String = String(c.get("harbor_depth", "deep"))
+		var tax_bf: Array = c["trade_tax_rate"] as Array
+		var tax_pct_bf: Array = BigFrac.mul(tax_bf, BigFrac.from_int(100))
+		var tax_pct_text: String = "%s%%" % _format_trimmed_big_frac(tax_pct_bf, 2)
+
+		var init_pop: int = 0
+		var pops_d: Dictionary = c.get("initial_populations", {}) as Dictionary
+		for pk in pops_d:
+			init_pop += int(pops_d[pk])
+
+		var houses: Array = c.get("housing_buildings", []) as Array
+		var ws_list: Array = c.get("workshops", []) as Array
+		var outer_h: int = 0
+		var suburb_h: int = 0
+		for hb_v in houses:
+			var lscore: int = int((hb_v as Dictionary).get("location_score", 0))
+			if lscore == outer_score:
+				outer_h += 1
+			elif lscore == suburb_score:
+				suburb_h += 1
+		var t2_t3_ws: int = 0
+		for ws_v in ws_list:
+			var rid: String = String((ws_v as Dictionary).get("recipe_id", ""))
+			if int(recipe_output_tier.get(rid, 1)) >= WORKSHOP_T2_MIN:
+				t2_t3_ws += 1
+		var raw_syt: Variant = c.get("shipyard_tier", null)
+		var sy_tier: String = String(raw_syt) if raw_syt != null else "small"
+		var tot_bld: int = houses.size() + ws_list.size()
+		var p_tier: int = MIN_PORT_TIER
+		if tot_bld >= lv5_bld and (outer_h >= lv5_outer or suburb_h >= lv5_suburb or lv5_sys.has(sy_tier)):
+			p_tier = 5
+		elif tot_bld >= lv4_bld and outer_h >= lv4_outer:
+			p_tier = 4
+		elif tot_bld >= lv3_bld and (t2_t3_ws >= lv3_ws or lv3_sys.has(sy_tier)):
+			p_tier = 3
+		elif tot_bld >= lv2_bld:
+			p_tier = 2
+
+		var spec_list: Array = []
+		for sg_v in (c.get("specialty_goods", []) as Array):
+			var sg_id: String = String(sg_v)
+			if active_goods_by_id.has(sg_id):
+				spec_list.append({
+					"good_id": sg_id,
+					"name_zh": String((active_goods_by_id[sg_id] as Dictionary)["name_zh_tw"]),
+				})
+
+		ports_out.append({
+			"city_id": cid,
+			"name_zh": cname,
+			"gov_id": gov_id,
+			"gov_name_zh": String(gov_names.get(gov_id, gov_id)),
+			"harbor_depth": hdepth,
+			"harbor_depth_zh": "深水良港" if hdepth == "deep" else "淺水泊港",
+			"trade_tax_pct_text": tax_pct_text,
+			"specialty_goods": spec_list,
+			"initial_tier": p_tier,
+			"tier_label": String(tier_labels.get(str(p_tier), "商港")),
+			"initial_population": init_pop,
+			"shipyard_tier": sy_tier,
+		})
+
+	var tpd: int = maxi(1, int(rules.get("ticks_per_day", _defaults.get("ticks_per_day", 24))))
+	var ships_out: Array = []
+	for st_v in get_allowed_starting_ship_types(cat_bundle.get("ship_types", [])):
+		var st: Dictionary = st_v
+		var draft_c: String = String(st.get("draft_class", "deep"))
+		var spd_tick_bf: Array = st.get("speed_cells_per_tick", BigFrac.zero()) as Array
+		var spd_day_bf: Array = BigFrac.mul(spd_tick_bf, BigFrac.from_int(tpd))
+		var cap_bf: Array = st.get("cargo_capacity", BigFrac.zero()) as Array
+		ships_out.append({
+			"ship_type_id": String(st["ship_type_id"]),
+			"name_zh": String(st["name_zh_tw"]),
+			"cargo_capacity_text": _format_trimmed_big_frac(cap_bf, 0),
+			"speed_per_day_text": _format_trimmed_big_frac(spd_day_bf, 1),
+			"standard_crew": int(st.get("standard_crew", 0)),
+			"draft_class": draft_c,
+			"draft_zh": "深吃水" if draft_c == "deep" else "淺吃水",
+			"ship_role": String(st.get("ship_role", "")),
+		})
+
+	var hl_rules: Dictionary = rules.get("harbor_lighterage", {}) as Dictionary
+	var extra_ticks: int = int(hl_rules.get("extra_stay_ticks", 8))
+	var fee_bf: Array = hl_rules.get("fee_per_deep_cargo_capacity", BigFrac.zero()) as Array
+	var fee_text: String = _format_trimmed_big_frac(fee_bf, 2)
+
+	return {
+		"ok": true,
+		"ports": ports_out,
+		"ships": ships_out,
+		"lighterage_extra_ticks": extra_ticks,
+		"lighterage_fee_text": fee_text,
+		"defaults": _defaults.duplicate(true),
+	}
 
 
 func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary = {}) -> Dictionary:
@@ -474,9 +644,17 @@ func step_tick() -> Dictionary:
 	if not bool(res.get("ok", false)):
 		_last_error = String(res.get("error", "推進失敗"))
 		return {"ok": false, "advanced": false, "error": _last_error}
-	if res.get("daily_settlement", null) != null:
-		_on_day_finished(int(_world.current_day()))
-	return {"ok": true, "advanced": true, "tick_report": res}
+	var day_done: bool = res.get("daily_settlement", null) != null
+	var completed_day: int = int(_world.current_day())
+	if day_done:
+		_on_day_finished(completed_day)
+	return {
+		"ok": true,
+		"advanced": true,
+		"day_completed": day_done,
+		"completed_day_index": completed_day if day_done else -1,
+		"tick_report": res,
+	}
 
 
 func _on_day_finished(completed_day_index: int) -> void:
@@ -1651,6 +1829,24 @@ func format_hud_datetime() -> String:
 		day_zero + 1,
 		tick_in_day,
 	]
+
+
+func format_era_date_short() -> String:
+	if _world == null:
+		return "嘉靖元年正月初一"
+	var tick: int = _world.current_tick()
+	var tpd: int = maxi(1, int(_defaults.get("ticks_per_day", 24)))
+	var dpy: int = maxi(1, int(_defaults.get("days_per_year", 360)))
+	var dpm: int = maxi(1, int(_defaults.get("days_per_month", 30)))
+	var start_yr: int = int(_defaults.get("start_era_year", 1))
+	var era_name: String = String(_defaults.get("start_era_name", "嘉靖"))
+	var day_zero: int = maxi(0, tick) / tpd
+	var year_num: int = start_yr + day_zero / dpy
+	var day_of_year: int = day_zero % dpy
+	var month_idx: int = (day_of_year / dpm) % MONTH_NAMES.size()
+	var day_idx: int = (day_of_year % dpm) % DAY_NAMES.size()
+	var yr_str: String = "元" if year_num == 1 else str(year_num)
+	return "%s%s年%s%s" % [era_name, yr_str, MONTH_NAMES[month_idx], DAY_NAMES[day_idx]]
 
 
 func format_player_silver_2dp() -> String:

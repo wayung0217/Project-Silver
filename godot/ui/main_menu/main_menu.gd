@@ -1,12 +1,15 @@
 extends Control
-## M6 遊戲啟動主選單：
+## M6 / G6B 遊戲啟動主選單：
 ## 背景為緩慢平滑巡航的 3200×2400 東亞古海圖底板，前景為做舊烏木青銅標題框《白銀世紀》
-## 與垂直排列之 6 顆立體斜角按鈕（僅「開始新遊戲」與「離開遊戲」可按，其餘 4 顆置灰禁用）。
+## 與垂直排列之 6 顆立體斜角按鈕（啟用開始新遊戲開局設置、繼續最新存檔、載入遊戲與離開遊戲）。
 
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
+const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
+const NewGameSetupModal = preload("res://ui/main_menu/new_game_setup_modal.gd")
+const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 
 const WORLD_MAP_SCENE_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const CRUISE_SPEED_X_FALLBACK: float = 22.0
@@ -21,6 +24,7 @@ const FOOT_FONT_SIZE: int = 14
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
+var _save_mgr: SaveSlotManager = null
 
 var _bg_map: TextureRect = null
 var _cruise_time: float = 0.0
@@ -31,17 +35,23 @@ var _cruise_vy: float = CRUISE_SPEED_Y_FALLBACK
 
 var _buttons: Dictionary = {}
 var _status_label: Label = null
+var _continue_summary_lbl: Label = null
+var _setup_modal: NewGameSetupModal = null
+var _load_modal: SaveLoadModal = null
+var _latest_save_meta: Dictionary = {}
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_assets = UiRegistry.get_assets()
 	_tb = UiRegistry.get_theme_builder()
+	_save_mgr = UiRegistry.get_save_manager()
 	theme = _tb.theme()
 
 	var pre_stats: Dictionary = _assets.preload_all_44_assets()
 	_load_cruise_params()
 	_build_ui(pre_stats)
+	refresh_continue_state()
 
 
 func _load_cruise_params() -> void:
@@ -157,8 +167,8 @@ func _build_ui(pre_stats: Dictionary) -> void:
 
 	var specs: Array = [
 		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true},
-		{"id": "continue", "text": "繼續遊戲（待接存檔）", "enabled": false, "primary": false},
-		{"id": "load_game", "text": "載入遊戲（待接存檔）", "enabled": false, "primary": false},
+		{"id": "continue", "text": "繼續遊戲（尚無存檔）", "enabled": false, "primary": false},
+		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false},
 		{"id": "options", "text": "遊戲選項（暫未開放）", "enabled": false, "primary": false},
 		{"id": "mods", "text": "模組管理（暫未開放）", "enabled": false, "primary": false},
 		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false},
@@ -181,8 +191,19 @@ func _build_ui(pre_stats: Dictionary) -> void:
 		btn_box.add_child(btn)
 		_buttons[bid] = btn
 
-	(_buttons["new_game"] as Button).pressed.connect(_on_new_game_pressed)
+	(_buttons["new_game"] as Button).pressed.connect(open_setup_modal)
+	(_buttons["continue"] as Button).pressed.connect(_on_continue_pressed)
+	(_buttons["load_game"] as Button).pressed.connect(open_load_modal)
 	(_buttons["quit"] as Button).pressed.connect(_on_quit_pressed)
+
+	_continue_summary_lbl = Label.new()
+	_continue_summary_lbl.name = "ContinueSummaryLabel"
+	_continue_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_summary_lbl.visible = false
+	_continue_summary_lbl.add_theme_font_size_override("font_size", 13)
+	_continue_summary_lbl.add_theme_color_override("font_color", _assets.color_of("jade_profit"))
+	_tb.apply_numeric_font(_continue_summary_lbl)
+	vbox.add_child(_continue_summary_lbl)
 
 	_status_label = Label.new()
 	_status_label.name = "AssetStatusLabel"
@@ -198,6 +219,20 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	]
 	vbox.add_child(_status_label)
 
+	_setup_modal = NewGameSetupModal.new()
+	_setup_modal.name = "NewGameSetupModal"
+	add_child(_setup_modal)
+	_setup_modal.setup(_assets, _tb)
+	_setup_modal.launch_requested.connect(_on_setup_launch_requested)
+
+	_load_modal = SaveLoadModal.new()
+	_load_modal.name = "MainMenuLoadModal"
+	add_child(_load_modal)
+	_load_modal.setup(_assets, _tb, _save_mgr)
+	_load_modal.load_completed.connect(_on_modal_load_completed)
+	_load_modal.slots_changed.connect(refresh_continue_state)
+	_load_modal.modal_closed.connect(refresh_continue_state)
+
 
 func _process(delta: float) -> void:
 	if _bg_map == null:
@@ -211,13 +246,76 @@ func _process(delta: float) -> void:
 	_bg_map.position = Vector2(-span_x * phase_x, -span_y * phase_y)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		if (event as InputEventKey).keycode == KEY_ESCAPE:
+			if _load_modal != null and _load_modal.visible:
+				_load_modal.close_modal()
+				get_viewport().set_input_as_handled()
+				return
+			if _setup_modal != null and _setup_modal.visible:
+				_setup_modal.close_modal()
+				get_viewport().set_input_as_handled()
+				return
+
+
 func get_menu_buttons() -> Dictionary:
 	return _buttons
 
 
-func start_new_game_session(seed_override: int = -1) -> Dictionary:
+func get_setup_modal() -> NewGameSetupModal:
+	return _setup_modal
+
+
+func get_load_modal() -> SaveLoadModal:
+	return _load_modal
+
+
+func get_continue_summary_text() -> String:
+	return _continue_summary_lbl.text if (_continue_summary_lbl != null and _continue_summary_lbl.visible) else ""
+
+
+func refresh_continue_state() -> void:
+	_save_mgr = UiRegistry.get_save_manager()
+	_latest_save_meta = _save_mgr.get_latest_valid_save() if _save_mgr != null else {}
+	var btn_cont: Button = _buttons.get("continue", null) as Button
+	if _latest_save_meta.is_empty():
+		if btn_cont != null:
+			btn_cont.disabled = true
+			btn_cont.text = "繼續遊戲（尚無存檔）"
+		if _continue_summary_lbl != null:
+			_continue_summary_lbl.visible = false
+			_continue_summary_lbl.text = ""
+	else:
+		if btn_cont != null:
+			btn_cont.disabled = false
+			btn_cont.text = "繼續遊戲"
+		if _continue_summary_lbl != null:
+			var firm_s: String = String(_latest_save_meta.get("firm_name", "大明海商"))
+			var day_i: int = int(_latest_save_meta.get("day_index", 1))
+			var home_s: String = String(_latest_save_meta.get("home_port_name_zh", "香港"))
+			_continue_summary_lbl.text = "最近存檔：%s · 第%d日（%s）" % [firm_s, day_i, home_s]
+			_continue_summary_lbl.visible = true
+
+
+func open_setup_modal() -> void:
+	if _load_modal != null and _load_modal.visible:
+		_load_modal.close_modal()
+	if _setup_modal != null:
+		_setup_modal.open_modal(true)
+
+
+func open_load_modal() -> void:
+	_save_mgr = UiRegistry.get_save_manager()
+	if _setup_modal != null and _setup_modal.visible:
+		_setup_modal.close_modal()
+	if _load_modal != null:
+		_load_modal.open_modal(SaveLoadModal.MODE_LOAD, null, {}, false)
+
+
+func start_new_game_session(seed_override: int = -1, overrides: Dictionary = {}) -> Dictionary:
 	var session := GameSession.new()
-	var res: Dictionary = session.start_new_game(seed_override)
+	var res: Dictionary = session.start_new_game(seed_override, overrides)
 	if not bool(res.get("ok", false)):
 		if _status_label != null:
 			_status_label.text = "開局失敗：%s" % String(res.get("error", ""))
@@ -226,18 +324,54 @@ func start_new_game_session(seed_override: int = -1) -> Dictionary:
 	return {"ok": true, "session": session}
 
 
-func _on_new_game_pressed() -> void:
-	var btn_new: Button = _buttons.get("new_game", null)
-	if btn_new != null:
-		btn_new.disabled = true
+func launch_from_setup(seed_val: int, overrides: Dictionary = {}) -> Dictionary:
 	if _status_label != null:
-		_status_label.text = "正在點校十六城戶籍、海圖與香港母港倉廩……"
-	var res: Dictionary = start_new_game_session()
+		_status_label.text = "正在點校十六城戶籍、海圖與母港倉廩……"
+	var res: Dictionary = start_new_game_session(seed_val, overrides)
 	if not bool(res.get("ok", false)):
-		if btn_new != null:
-			btn_new.disabled = false
+		return res
+	if _setup_modal != null:
+		_setup_modal.visible = false
+	_switch_to_world_map()
+	return res
+
+
+func continue_latest_save() -> Dictionary:
+	refresh_continue_state()
+	if _latest_save_meta.is_empty() or _save_mgr == null:
+		return {"ok": false, "error": "尚無可繼續的合法存檔"}
+	var sid: String = String(_latest_save_meta.get("slot_id", ""))
+	var session := GameSession.new()
+	var res: Dictionary = _save_mgr.load_from_slot(session, sid)
+	if not bool(res.get("ok", false)):
+		if _status_label != null:
+			_status_label.text = "繼續遊戲失敗：%s" % String(res.get("error", ""))
+		return res
+	UiRegistry.set_session(session)
+	_switch_to_world_map()
+	return {"ok": true, "slot_id": sid, "session": session}
+
+
+func _on_setup_launch_requested(seed_val: int, overrides: Dictionary) -> void:
+	launch_from_setup(seed_val, overrides)
+
+
+func _on_continue_pressed() -> void:
+	continue_latest_save()
+
+
+func _on_modal_load_completed(_slot_id: String, res: Dictionary) -> void:
+	var loaded_sess: GameSession = res.get("session", null) as GameSession
+	if loaded_sess == null or not loaded_sess.is_ready():
 		return
-	if is_inside_tree() and get_tree() != null:
+	UiRegistry.set_session(loaded_sess)
+	if _load_modal != null:
+		_load_modal.visible = false
+	_switch_to_world_map()
+
+
+func _switch_to_world_map() -> void:
+	if is_inside_tree() and get_tree() != null and get_tree().current_scene != null:
 		get_tree().change_scene_to_file(WORLD_MAP_SCENE_PATH)
 
 

@@ -22,6 +22,9 @@ const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
 const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
+const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
+const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
+const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const VIEW_SEAMAP: String = "seamap"
@@ -59,6 +62,8 @@ var _city_info_modal: CityInfoModal = null
 var _player_housing_modal: PlayerHousingModal = null
 var _player_workshop_modal: PlayerWorkshopModal = null
 var _placeholder_modal: PlaceholderModal = null
+var _system_menu_modal: SystemMenuModal = null
+var _save_load_modal: SaveLoadModal = null
 var _danger_plaque: Control = null
 var _danger_body_lbl: Label = null
 var _toast_panel: PanelContainer = null
@@ -66,6 +71,8 @@ var _toast_lbl: Label = null
 var _toast_timer: float = 0.0
 var _last_toast_message: String = ""
 var _last_accounting_refresh_day: int = -1
+var _saved_speed_before_sys_menu: int = -1
+var _last_autosave_day: int = 0
 
 var _view_mode: String = VIEW_SEAMAP
 var _current_city_id: String = ""
@@ -112,7 +119,8 @@ func _ready() -> void:
 	_pan_speed = float(int(lay.get("camera_pan_speed_px", 950)))
 
 	_build_scene_nodes()
-	_focus_camera_on_node(_session.player_home_port_id())
+	_apply_loaded_view_state()
+	_last_autosave_day = maxi(0, _current_world_day())
 	_top_bar.set_view_mode(_view_mode)
 	_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
@@ -232,9 +240,26 @@ func _build_scene_nodes() -> void:
 	_top_bar.speed_selected.connect(_on_speed_selected)
 	_top_bar.accounting_requested.connect(_on_accounting_requested)
 	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
-	_top_bar.return_to_menu_requested.connect(_on_return_to_menu)
-	_top_bar.quit_game_requested.connect(_on_quit_game)
+	_top_bar.system_menu_requested.connect(open_system_menu)
 	_tb.attach_drop_shadow(_top_bar, Vector2(0.0, 5.0), 12, Color(0.071, 0.055, 0.043, 0.52), 0)
+
+	_system_menu_modal = SystemMenuModal.new()
+	_system_menu_modal.name = "SystemMenuModal"
+	hud_root.add_child(_system_menu_modal)
+	_system_menu_modal.setup(_assets, _tb)
+	_system_menu_modal.resume_requested.connect(func() -> void: close_system_menu(true))
+	_system_menu_modal.save_requested.connect(func() -> void: open_save_load_modal(SaveLoadModal.MODE_SAVE))
+	_system_menu_modal.load_requested.connect(func() -> void: open_save_load_modal(SaveLoadModal.MODE_LOAD))
+	_system_menu_modal.return_to_menu_confirmed.connect(_on_return_to_menu)
+	_system_menu_modal.quit_game_confirmed.connect(_on_quit_game)
+
+	_save_load_modal = SaveLoadModal.new()
+	_save_load_modal.name = "InGameSaveLoadModal"
+	hud_root.add_child(_save_load_modal)
+	_save_load_modal.setup(_assets, _tb, UiRegistry.get_save_manager())
+	_save_load_modal.modal_closed.connect(_on_save_load_modal_closed)
+	_save_load_modal.save_completed.connect(_on_in_game_save_completed)
+	_save_load_modal.load_completed.connect(_on_in_game_load_completed)
 
 	_build_toast_banner(hud_root, top_h, sb_w)
 
@@ -534,9 +559,10 @@ func _process(delta: float) -> void:
 	if _map_canvas != null:
 		_map_canvas.tick_transient_highlights(delta)
 
-	# WASD / 方向鍵鏡頭平移（彈窗開啟或城內景時停用）
+	# WASD / 方向鍵鏡頭平移（彈窗、系統選單開啟或城內景時停用）
 	var modal_open: bool = not _active_modal_id.is_empty()
-	if not modal_open and _view_mode == VIEW_SEAMAP:
+	var sys_overlay_open: bool = _is_system_overlay_open()
+	if not modal_open and not sys_overlay_open and _view_mode == VIEW_SEAMAP:
 		var pan_dir := Vector2.ZERO
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			pan_dir.x -= 1.0
@@ -554,8 +580,7 @@ func _process(delta: float) -> void:
 	if _session != null and _session.is_ready():
 		var delta_ms: int = int(round(delta * MSEC_PER_SEC))
 		var adv: Dictionary = _session.update_scheduler(delta_ms)
-		if bool(adv.get("advanced", false)):
-			refresh_ui()
+		_handle_tick_result(adv)
 
 
 func _current_world_day() -> int:
@@ -591,6 +616,17 @@ func refresh_ui() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var sys_overlay_open: bool = _is_system_overlay_open()
+	if sys_overlay_open:
+		if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+			if (event as InputEventKey).keycode == KEY_ESCAPE:
+				if _save_load_modal != null and _save_load_modal.visible:
+					_save_load_modal.close_modal()
+				elif _system_menu_modal != null and _system_menu_modal.visible:
+					close_system_menu(true)
+				get_viewport().set_input_as_handled()
+		return
+
 	var modal_open: bool = not _active_modal_id.is_empty()
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var ke: InputEventKey = event as InputEventKey
@@ -609,6 +645,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			elif _view_mode == VIEW_CITY:
 				return_to_seamap()
+				get_viewport().set_input_as_handled()
+				return
+			else:
+				open_system_menu()
 				get_viewport().set_input_as_handled()
 				return
 		elif ke.keycode == KEY_F12:
@@ -1221,8 +1261,167 @@ func handle_map_right_click(node_id: String) -> Dictionary:
 	}
 
 
+func _is_system_overlay_open() -> bool:
+	var sm_open: bool = _system_menu_modal != null and _system_menu_modal.visible
+	var sl_open: bool = _save_load_modal != null and _save_load_modal.visible
+	return sm_open or sl_open
+
+
+func capture_ui_view_state() -> Dictionary:
+	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
+	if sel_fid.is_empty() and _session != null:
+		sel_fid = _session.player_initial_fleet_id()
+	var foc_pid: String = ""
+	if _view_mode == VIEW_CITY and not _current_city_id.is_empty():
+		foc_pid = _current_city_id
+	elif _port_info_popup != null and _port_info_popup.visible:
+		foc_pid = _port_info_popup.current_port_id()
+	if foc_pid.is_empty() and _session != null:
+		foc_pid = _session.player_home_port_id()
+	var cam_d: Dictionary = {}
+	if _camera != null:
+		cam_d = {
+			"x": int(round(_camera.position.x)),
+			"y": int(round(_camera.position.y)),
+			"zoom_milli": int(round(_camera.zoom.x * 1000.0)),
+		}
+	return {
+		"selected_fleet_id": sel_fid,
+		"focused_port_id": foc_pid,
+		"camera": cam_d,
+	}
+
+
+func _apply_loaded_view_state() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var hints: Dictionary = _session.view_state_hints()
+	var cam_v: Variant = hints.get("camera", {})
+	var has_saved_cam: bool = cam_v is Dictionary and not (cam_v as Dictionary).is_empty()
+	if has_saved_cam:
+		var cam: Dictionary = cam_v as Dictionary
+		if cam.has("zoom_milli"):
+			_apply_zoom(float(int(cam["zoom_milli"])) / 1000.0)
+		if cam.has("x") and cam.has("y"):
+			_set_camera_position(Vector2(float(int(cam["x"])), float(int(cam["y"]))))
+		else:
+			_focus_camera_on_node(_session.player_home_port_id())
+	else:
+		_focus_camera_on_node(_session.player_home_port_id())
+
+	var world_ref: World = _session.world()
+	if world_ref != null and _fleet_sidebar != null:
+		var sel_fid: String = String(hints.get("selected_fleet_id", ""))
+		var target_fid: String = ""
+		if not sel_fid.is_empty() and world_ref.fleet_registry().get_fleet(sel_fid) != null:
+			target_fid = sel_fid
+		else:
+			var init_fid: String = _session.player_initial_fleet_id()
+			if not init_fid.is_empty() and world_ref.fleet_registry().get_fleet(init_fid) != null:
+				target_fid = init_fid
+		if not target_fid.is_empty() and (has_saved_cam or target_fid != _fleet_sidebar.selected_fleet_id()):
+			_fleet_sidebar.select_fleet(target_fid, has_saved_cam)
+
+
+func open_system_menu() -> void:
+	if _save_load_modal != null and _save_load_modal.visible:
+		_save_load_modal.visible = false
+	if _session != null and _saved_speed_before_sys_menu < 0:
+		_saved_speed_before_sys_menu = _session.sim_speed()
+		_session.set_sim_speed(0)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+	if _system_menu_modal != null:
+		_system_menu_modal.open_modal()
+
+
+func close_system_menu(restore_speed: bool = true) -> void:
+	if _system_menu_modal != null:
+		_system_menu_modal.close_modal()
+	if _save_load_modal != null:
+		_save_load_modal.visible = false
+	if restore_speed and _saved_speed_before_sys_menu >= 0 and _session != null:
+		_session.set_sim_speed(_saved_speed_before_sys_menu)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+	_saved_speed_before_sys_menu = -1
+
+
+func open_save_load_modal(mode: String) -> void:
+	if _session != null and _saved_speed_before_sys_menu < 0:
+		_saved_speed_before_sys_menu = _session.sim_speed()
+		_session.set_sim_speed(0)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+	if _system_menu_modal != null:
+		_system_menu_modal.visible = false
+	if _save_load_modal != null:
+		_save_load_modal.open_modal(mode, _session, capture_ui_view_state(), true)
+
+
+func _on_save_load_modal_closed() -> void:
+	if _system_menu_modal != null:
+		_system_menu_modal.open_modal()
+
+
+func _on_in_game_save_completed(slot_id: String, _res: Dictionary) -> void:
+	if _save_load_modal != null:
+		_save_load_modal.visible = false
+	close_system_menu(true)
+	show_toast("已儲存進度至 %s" % slot_id)
+
+
+func _on_in_game_load_completed(slot_id: String, _res: Dictionary) -> void:
+	if _save_load_modal != null:
+		_save_load_modal.visible = false
+	if _system_menu_modal != null:
+		_system_menu_modal.visible = false
+	_saved_speed_before_sys_menu = -1
+	close_active_modal()
+	close_port_info_popup()
+	if _view_mode != VIEW_SEAMAP:
+		return_to_seamap()
+	_last_autosave_day = maxi(0, _current_world_day())
+	_last_accounting_refresh_day = -1
+	refresh_ui()
+	_apply_loaded_view_state()
+	if _top_bar != null:
+		_top_bar.refresh(_session)
+	show_toast("已讀取存檔：%s" % slot_id)
+
+
+func _handle_tick_result(adv: Dictionary) -> void:
+	if bool(adv.get("advanced", false)):
+		refresh_ui()
+	if bool(adv.get("day_completed", false)):
+		var completed_day: int = int(adv.get("completed_day_index", -1))
+		var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+		var interval_d: int = maxi(1, save_mgr.autosave_interval_days()) if save_mgr != null else 30
+		if completed_day > 0 and (completed_day % interval_d) == 0 and completed_day != _last_autosave_day:
+			_last_autosave_day = completed_day
+			var auto_res: Dictionary = trigger_autosave_now()
+			if bool(auto_res.get("ok", false)):
+				show_toast("已自動保存月初帳冊進度")
+
+
+func trigger_autosave_now(saved_unix_sec: int = 0) -> Dictionary:
+	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	if save_mgr == null or _session == null or not _session.is_ready():
+		return {"ok": false, "error": "尚無可自動存檔的遊戲進度"}
+	return save_mgr.save_autosave(_session, capture_ui_view_state(), saved_unix_sec)
+
+
+func step_tick_with_hooks() -> Dictionary:
+	if _session == null or not _session.is_ready():
+		return {"ok": false, "advanced": false, "error": "遊戲尚未就緒"}
+	var adv: Dictionary = _session.step_tick()
+	_handle_tick_result(adv)
+	return adv
+
+
 func _on_return_to_menu() -> void:
-	if is_inside_tree() and get_tree() != null:
+	UiRegistry.set_session(null)
+	if is_inside_tree() and get_tree() != null and get_tree().current_scene != null:
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
 
 
@@ -1261,6 +1460,14 @@ func get_modal_stage() -> Control:
 
 func get_placeholder_modal() -> Control:
 	return _placeholder_modal
+
+
+func get_system_menu_modal() -> SystemMenuModal:
+	return _system_menu_modal
+
+
+func get_save_load_modal() -> SaveLoadModal:
+	return _save_load_modal
 
 
 func get_danger_warning_plaque() -> Control:

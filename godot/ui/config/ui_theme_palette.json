@@ -137,6 +137,12 @@
   "placeholder_modal_y": 220,
   "placeholder_modal_width": 860,
   "placeholder_modal_height": 560,
+  "new_game_setup_modal_width": 1240,
+  "new_game_setup_modal_height": 840,
+  "save_load_modal_width": 1160,
+  "save_load_modal_height": 820,
+  "system_menu_modal_width": 460,
+  "system_menu_modal_height": 500,
   "price_history_max_days": 30,
   "default_reputation_label": "頗具名望 (Lv.3)",
   "font_cache_paths": [

@@ -48,6 +48,7 @@ var _rendered_counts: Dictionary = {
 }
 
 var _date_label: Label = null
+var _title_label: Label = null
 var _badge_cash: Label = null
 var _badge_fleet: Label = null
 var _badge_lord: Label = null
@@ -132,13 +133,13 @@ func _build_ui() -> void:
 	title_col.add_theme_constant_override("separation", 2)
 	hdr.add_child(title_col)
 
-	var title_lbl := Label.new()
-	title_lbl.name = "ModalTitleLabel"
-	title_lbl.text = "《白銀世紀》帳房財務總冊"
-	title_lbl.add_theme_font_override("font", _themes.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 22)
-	title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
-	title_col.add_child(title_lbl)
+	_title_label = Label.new()
+	_title_label.name = "ModalTitleLabel"
+	_title_label.text = "《白銀世紀》帳房財務總冊"
+	_title_label.add_theme_font_override("font", _themes.bold_font())
+	_title_label.add_theme_font_size_override("font_size", 22)
+	_title_label.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
+	title_col.add_child(_title_label)
 
 	_date_label = Label.new()
 	_date_label.name = "ModalDateLabel"
@@ -468,6 +469,8 @@ func rendered_row_counts() -> Dictionary:
 func refresh() -> void:
 	if _session == null or not _session.is_ready():
 		return
+	if _title_label != null:
+		_title_label.text = "%s · 帳房財務總冊" % _session.player_display_name()
 	_date_label.text = _session.format_jiajing_datetime()
 	_last_report_data = _session.build_accounting_report_data()
 	_sync_redline_badges()

@@ -1,0 +1,891 @@
+extends Control
+## G6B Batch 2「開局籌備 · 商號立冊」彈窗（置中 1240×840 烏木金邊九宮格）：
+##   1. 本號商號名諱輸入（帶空白與長度防呆）；
+##   2. 十六港開局母港任選（即時顯示港口等級、政權、深淺水、貿易稅率與特產圖示）；
+##   3. 三檔起步規模預設（白手起家／穩健開局／殷實世家）＋ 本金步進微調 ＋ 嚴格三款純商船（鳥船／沙船／福船）；
+##      選中深吃水「福船」搭配淺水母港時即時顯示暗朱紅駁船延誤警示；
+##   4. 天下世局種子輸入與隨機重骰。
+
+signal launch_requested(seed_val: int, player_start_overrides: Dictionary)
+signal cancelled()
+
+const AssetProvider = preload("res://ui/services/asset_provider.gd")
+const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const GameSession = preload("res://ui/services/game_session.gd")
+
+const COL_LEFT_WIDTH: float = 430.0
+const PORT_LIST_HEIGHT: float = 290.0
+const SHIP_ICON_SIZE: float = 54.0
+const PORT_ICON_SIZE: float = 48.0
+const SPEC_ICON_SIZE: float = 24.0
+const FOOTER_BTN_W: float = 156.0
+const FOOTER_BTN_H: float = 40.0
+const STEP_BTN_W: float = 84.0
+const STEP_BTN_H: float = 34.0
+const DECIMAL_BASE_INT: int = 10
+
+var _assets: AssetProvider = null
+var _tb: ThemeBuilder = null
+var _catalog: Dictionary = {}
+var _defaults: Dictionary = {}
+
+var _ports: Array = []
+var _ports_by_id: Dictionary = {}
+var _ships: Array = []
+var _ships_by_id: Dictionary = {}
+var _presets: Array = []
+var _lighterage_extra_ticks: int = 8
+var _lighterage_fee_text: String = "0.25"
+
+var _selected_port_id: String = "hongkong"
+var _selected_ship_id: String = "fuchuan"
+var _active_preset_id: String = "steady"
+var _rng := RandomNumberGenerator.new()
+
+var _frame_panel: PanelContainer = null
+var _root_vbox: VBoxContainer = null
+var _firm_edit: LineEdit = null
+var _port_list_box: VBoxContainer = null
+var _port_buttons: Dictionary = {}
+var _port_preview_icon: TextureRect = null
+var _port_preview_title: Label = null
+var _port_preview_sub: Label = null
+var _port_preview_metrics: Label = null
+var _port_specs_flow: HBoxContainer = null
+var _preset_buttons: Dictionary = {}
+var _silver_edit: LineEdit = null
+var _silver_range_lbl: Label = null
+var _ship_cards_box: HBoxContainer = null
+var _ship_buttons: Dictionary = {}
+var _ship_card_panels: Dictionary = {}
+var _shallow_warning_panel: PanelContainer = null
+var _shallow_warning_lbl: Label = null
+var _seed_edit: LineEdit = null
+var _seed_range_lbl: Label = null
+var _error_lbl: Label = null
+
+
+func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_catalog: Dictionary = {}) -> void:
+	_assets = p_assets
+	_tb = p_tb
+	if p_catalog.is_empty():
+		var gs := GameSession.new()
+		_catalog = gs.get_setup_catalog()
+	else:
+		_catalog = p_catalog.duplicate(true)
+	_defaults = _catalog.get("defaults", GameSession.DEFAULT_DEFAULTS) as Dictionary
+	_ports = _catalog.get("ports", []) as Array
+	_ships = _catalog.get("ships", []) as Array
+	_presets = _defaults.get("starting_presets", []) as Array
+	_lighterage_extra_ticks = int(_catalog.get("lighterage_extra_ticks", 8))
+	_lighterage_fee_text = String(_catalog.get("lighterage_fee_text", "0.25"))
+	_ports_by_id.clear()
+	for pv in _ports:
+		var pd: Dictionary = pv as Dictionary
+		_ports_by_id[String(pd["city_id"])] = pd
+	_ships_by_id.clear()
+	for sv in _ships:
+		var sd: Dictionary = sv as Dictionary
+		_ships_by_id[String(sd["ship_type_id"])] = sd
+	_rng.randomize()
+	_build_ui()
+	_reset_to_defaults()
+
+
+func _build_ui() -> void:
+	visible = false
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var backdrop := ColorRect.new()
+	backdrop.name = "SetupBackdrop"
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.08, 0.07, 0.06, 0.68)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var sz: Vector2i = _assets.new_game_setup_modal_size()
+	_frame_panel = PanelContainer.new()
+	_frame_panel.name = "NewGameSetupFrame"
+	_frame_panel.custom_minimum_size = Vector2(float(sz.x), float(sz.y))
+	_frame_panel.clip_contents = true
+	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_frame_panel)
+	center.add_child(_frame_panel)
+	_tb.attach_parchment_surface(_frame_panel, 5.0)
+	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
+
+	_root_vbox = VBoxContainer.new()
+	_root_vbox.name = "SetupRootVBox"
+	_root_vbox.add_theme_constant_override("separation", 10)
+	_frame_panel.add_child(_root_vbox)
+
+	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(_root_vbox, 14, 10)
+	hdr.add_theme_constant_override("separation", 10)
+	hdr.add_child(_tb.make_seal_stamp("啟", "bronze", 24))
+
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 1)
+	hdr.add_child(title_col)
+
+	var title_lbl := Label.new()
+	title_lbl.name = "SetupTitleLabel"
+	title_lbl.text = "開局籌備 · 商號立冊"
+	title_lbl.add_theme_font_override("font", _tb.bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 21)
+	title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
+	title_col.add_child(title_lbl)
+
+	var sub_lbl := Label.new()
+	sub_lbl.text = "自訂商號、開局母港、起步本金與純商船座艦"
+	sub_lbl.add_theme_font_size_override("font_size", 12)
+	sub_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_sub"))
+	title_col.add_child(sub_lbl)
+
+	var btn_hdr_close := Button.new()
+	btn_hdr_close.name = "BtnSetupCloseTop"
+	btn_hdr_close.text = "返回 (Esc)"
+	btn_hdr_close.custom_minimum_size = Vector2(104.0, 32.0)
+	btn_hdr_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tb.style_secondary_button(btn_hdr_close, [10, 4], "regular")
+	btn_hdr_close.pressed.connect(_on_cancel_pressed)
+	hdr.add_child(btn_hdr_close)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 18)
+	_root_vbox.add_child(cols)
+
+	# 左欄：商號名諱 ＋ 十六港開局母港與預覽
+	var left_col := VBoxContainer.new()
+	left_col.custom_minimum_size = Vector2(COL_LEFT_WIDTH, 0.0)
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_theme_constant_override("separation", 10)
+	cols.add_child(left_col)
+
+	_tb.create_ledger_section_header(left_col, "一 · 本號商號名諱", "vermilion_red", "號")
+	var firm_row := HBoxContainer.new()
+	firm_row.add_theme_constant_override("separation", 8)
+	left_col.add_child(firm_row)
+
+	_firm_edit = LineEdit.new()
+	_firm_edit.name = "InputFirmName"
+	_firm_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_firm_edit.custom_minimum_size = Vector2(0.0, 36.0)
+	_firm_edit.max_length = int(_defaults.get("firm_name_max_chars", 16))
+	_firm_edit.placeholder_text = "請輸入商號名諱"
+	_style_line_edit(_firm_edit)
+	firm_row.add_child(_firm_edit)
+
+	var firm_hint := Label.new()
+	firm_hint.text = "限 %d 字" % _firm_edit.max_length
+	firm_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	firm_hint.add_theme_font_size_override("font_size", 12)
+	firm_hint.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_tb.apply_numeric_font(firm_hint)
+	firm_row.add_child(firm_hint)
+
+	_tb.create_ledger_section_header(left_col, "二 · 開局母港（十六港任選）", "bronze_gold", "港")
+	var port_scroll := ScrollContainer.new()
+	port_scroll.custom_minimum_size = Vector2(0.0, PORT_LIST_HEIGHT)
+	port_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	port_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_col.add_child(port_scroll)
+
+	_port_list_box = VBoxContainer.new()
+	_port_list_box.name = "PortSelectionList"
+	_port_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_port_list_box.add_theme_constant_override("separation", 4)
+	port_scroll.add_child(_port_list_box)
+
+	for pv in _ports:
+		var pd: Dictionary = pv as Dictionary
+		var cid: String = String(pd["city_id"])
+		var btn := Button.new()
+		btn.name = "BtnPort_%s" % cid
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0.0, 32.0)
+		var depth_tag: String = "深水" if String(pd["harbor_depth"]) == "deep" else "淺水"
+		btn.text = "%s · %s（%s｜稅%s）" % [
+			String(pd["name_zh"]),
+			String(pd["gov_name_zh"]),
+			depth_tag,
+			String(pd["trade_tax_pct_text"]),
+		]
+		btn.add_theme_font_size_override("font_size", 13)
+		_tb.apply_numeric_font(btn)
+		btn.pressed.connect(select_port.bind(cid))
+		_port_list_box.add_child(btn)
+		_port_buttons[cid] = btn
+
+	var preview_card := PanelContainer.new()
+	preview_card.name = "HomePortPreviewCard"
+	preview_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 10, true))
+	left_col.add_child(preview_card)
+
+	var pv_vb := VBoxContainer.new()
+	pv_vb.add_theme_constant_override("separation", 6)
+	preview_card.add_child(pv_vb)
+
+	var pv_top := HBoxContainer.new()
+	pv_top.add_theme_constant_override("separation", 10)
+	pv_vb.add_child(pv_top)
+
+	_port_preview_icon = TextureRect.new()
+	_port_preview_icon.custom_minimum_size = Vector2(PORT_ICON_SIZE, PORT_ICON_SIZE)
+	_port_preview_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_port_preview_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pv_top.add_child(_port_preview_icon)
+
+	var pv_hdr_col := VBoxContainer.new()
+	pv_hdr_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pv_hdr_col.add_theme_constant_override("separation", 2)
+	pv_top.add_child(pv_hdr_col)
+
+	_port_preview_title = Label.new()
+	_port_preview_title.add_theme_font_override("font", _tb.bold_font())
+	_port_preview_title.add_theme_font_size_override("font_size", 16)
+	_port_preview_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	pv_hdr_col.add_child(_port_preview_title)
+
+	_port_preview_sub = Label.new()
+	_port_preview_sub.add_theme_font_size_override("font_size", 13)
+	_port_preview_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_tb.apply_numeric_font(_port_preview_sub)
+	pv_hdr_col.add_child(_port_preview_sub)
+
+	_port_preview_metrics = Label.new()
+	_port_preview_metrics.add_theme_font_size_override("font_size", 13)
+	_port_preview_metrics.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_tb.apply_numeric_font(_port_preview_metrics)
+	pv_vb.add_child(_port_preview_metrics)
+
+	_port_specs_flow = HBoxContainer.new()
+	_port_specs_flow.add_theme_constant_override("separation", 8)
+	pv_vb.add_child(_port_specs_flow)
+
+	var wh_note := Label.new()
+	wh_note.text = "註：開局將於選定母港免費設立本號初始商棧"
+	wh_note.add_theme_font_size_override("font_size", 12)
+	wh_note.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+	pv_vb.add_child(wh_note)
+
+	# 右欄：起步預設、起始本金、純商船三選一、深船淺港警示、世局種子
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 12)
+	cols.add_child(right_col)
+
+	_tb.create_ledger_section_header(right_col, "三 · 起步規模與初始座艦（限純商船）", "vermilion_red", "船")
+
+	var preset_hb := HBoxContainer.new()
+	preset_hb.name = "StartingPresetsRow"
+	preset_hb.add_theme_constant_override("separation", 8)
+	right_col.add_child(preset_hb)
+
+	for pr_v in _presets:
+		var pr: Dictionary = pr_v as Dictionary
+		var pid: String = String(pr["id"])
+		var st_id: String = String(pr["ship_type_id"])
+		var s_short: String = String((_ships_by_id.get(st_id, {}) as Dictionary).get("name_zh", st_id)).split("（")[0]
+		var btn_p := Button.new()
+		btn_p.name = "BtnPreset_%s" % pid
+		btn_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_p.custom_minimum_size = Vector2(0.0, 42.0)
+		btn_p.text = "%s（%s兩＋%s）" % [
+			String(pr["name_zh"]),
+			GameSession._insert_commas(String(pr["starting_silver"])),
+			s_short,
+		]
+		btn_p.add_theme_font_size_override("font_size", 13)
+		_tb.apply_numeric_font(btn_p)
+		btn_p.pressed.connect(apply_preset.bind(pid))
+		preset_hb.add_child(btn_p)
+		_preset_buttons[pid] = btn_p
+
+	var silver_row := HBoxContainer.new()
+	silver_row.add_theme_constant_override("separation", 8)
+	right_col.add_child(silver_row)
+
+	var s_lbl := Label.new()
+	s_lbl.text = "起始庫銀（兩）："
+	s_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s_lbl.add_theme_font_override("font", _tb.bold_font())
+	s_lbl.add_theme_font_size_override("font_size", 14)
+	s_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	silver_row.add_child(s_lbl)
+
+	var step_str: String = String(_defaults.get("starting_silver_step", "5000"))
+	var btn_minus := Button.new()
+	btn_minus.name = "BtnSilverMinus"
+	btn_minus.text = "-%s" % GameSession._insert_commas(step_str)
+	btn_minus.custom_minimum_size = Vector2(STEP_BTN_W, STEP_BTN_H)
+	_tb.apply_numeric_font(btn_minus)
+	_tb.style_secondary_button(btn_minus, [8, 4], "regular")
+	btn_minus.pressed.connect(_adjust_starting_silver.bind(-1))
+	silver_row.add_child(btn_minus)
+
+	_silver_edit = LineEdit.new()
+	_silver_edit.name = "InputStartingSilver"
+	_silver_edit.custom_minimum_size = Vector2(140.0, 34.0)
+	_silver_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tb.apply_bold_numeric_font(_silver_edit)
+	_style_line_edit(_silver_edit)
+	_silver_edit.text_changed.connect(func(_t: String) -> void: _sync_preset_highlight_from_inputs())
+	silver_row.add_child(_silver_edit)
+
+	var btn_plus := Button.new()
+	btn_plus.name = "BtnSilverPlus"
+	btn_plus.text = "+%s" % GameSession._insert_commas(step_str)
+	btn_plus.custom_minimum_size = Vector2(STEP_BTN_W, STEP_BTN_H)
+	_tb.apply_numeric_font(btn_plus)
+	_tb.style_secondary_button(btn_plus, [8, 4], "regular")
+	btn_plus.pressed.connect(_adjust_starting_silver.bind(1))
+	silver_row.add_child(btn_plus)
+
+	_silver_range_lbl = Label.new()
+	_silver_range_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_silver_range_lbl.add_theme_font_size_override("font_size", 12)
+	_silver_range_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_silver_range_lbl.text = "範圍 %s ~ %s 兩" % [
+		GameSession._insert_commas(String(_defaults.get("starting_silver_min", "10000"))),
+		GameSession._insert_commas(String(_defaults.get("starting_silver_max", "200000"))),
+	]
+	_tb.apply_numeric_font(_silver_range_lbl)
+	silver_row.add_child(_silver_range_lbl)
+
+	var ship_hdr_lbl := Label.new()
+	ship_hdr_lbl.text = "初始座艦（僅限純商船，排除武裝商船與軍船）："
+	ship_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	ship_hdr_lbl.add_theme_font_size_override("font_size", 13)
+	ship_hdr_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	right_col.add_child(ship_hdr_lbl)
+
+	_ship_cards_box = HBoxContainer.new()
+	_ship_cards_box.name = "ShipCardsRow"
+	_ship_cards_box.add_theme_constant_override("separation", 10)
+	right_col.add_child(_ship_cards_box)
+
+	for sv in _ships:
+		var sd: Dictionary = sv as Dictionary
+		var st_id: String = String(sd["ship_type_id"])
+		var card := PanelContainer.new()
+		card.name = "ShipCard_%s" % st_id
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 10, false))
+		_ship_cards_box.add_child(card)
+		_ship_card_panels[st_id] = card
+
+		var cvb := VBoxContainer.new()
+		cvb.add_theme_constant_override("separation", 6)
+		card.add_child(cvb)
+
+		var top_hb := HBoxContainer.new()
+		top_hb.add_theme_constant_override("separation", 8)
+		cvb.add_child(top_hb)
+
+		var s_tex := TextureRect.new()
+		s_tex.texture = _assets.get_ship_texture(st_id)
+		s_tex.custom_minimum_size = Vector2(SHIP_ICON_SIZE, SHIP_ICON_SIZE)
+		s_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		s_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		top_hb.add_child(s_tex)
+
+		var name_col := VBoxContainer.new()
+		name_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_col.add_theme_constant_override("separation", 3)
+		top_hb.add_child(name_col)
+
+		var short_nm: String = String(sd["name_zh"]).split("（")[0]
+		var s_name_lbl := Label.new()
+		s_name_lbl.text = short_nm
+		s_name_lbl.add_theme_font_override("font", _tb.bold_font())
+		s_name_lbl.add_theme_font_size_override("font_size", 16)
+		s_name_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+		name_col.add_child(s_name_lbl)
+
+		var is_deep: bool = String(sd["draft_class"]) == "deep"
+		var tag_hb := HBoxContainer.new()
+		tag_hb.add_theme_constant_override("separation", 4)
+		name_col.add_child(tag_hb)
+		tag_hb.add_child(_tb.make_seal_stamp("深" if is_deep else "淺", "vermilion" if is_deep else "jade", 18))
+		var draft_lbl := Label.new()
+		draft_lbl.text = String(sd["draft_zh"])
+		draft_lbl.add_theme_font_size_override("font_size", 12)
+		draft_lbl.add_theme_color_override("font_color", _assets.color_of("loss_red") if is_deep else _assets.color_of("profit_green"))
+		tag_hb.add_child(draft_lbl)
+
+		var stats_lbl := Label.new()
+		stats_lbl.text = "艙容：%s 格\n日航程：%s 格/日\n水手：%d 人" % [
+			String(sd["cargo_capacity_text"]),
+			String(sd["speed_per_day_text"]),
+			int(sd["standard_crew"]),
+		]
+		stats_lbl.add_theme_font_size_override("font_size", 12)
+		stats_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+		_tb.apply_numeric_font(stats_lbl)
+		cvb.add_child(stats_lbl)
+
+		var pick_btn := Button.new()
+		pick_btn.name = "BtnShip_%s" % st_id
+		pick_btn.text = "選用%s" % short_nm
+		pick_btn.custom_minimum_size = Vector2(0.0, 32.0)
+		pick_btn.pressed.connect(select_ship.bind(st_id))
+		cvb.add_child(pick_btn)
+		_ship_buttons[st_id] = pick_btn
+
+	# 深船配淺港即時暗朱紅駁船警示牌
+	_shallow_warning_panel = PanelContainer.new()
+	_shallow_warning_panel.name = "ShallowPortWarningBanner"
+	_shallow_warning_panel.visible = false
+	var warn_sb := StyleBoxFlat.new()
+	warn_sb.bg_color = Color(0.95, 0.89, 0.86, 1.0)
+	warn_sb.border_color = _assets.color_of("vermilion_red")
+	warn_sb.border_width_left = 2
+	warn_sb.border_width_top = 1
+	warn_sb.border_width_right = 1
+	warn_sb.border_width_bottom = 1
+	warn_sb.corner_radius_top_left = 3
+	warn_sb.corner_radius_top_right = 3
+	warn_sb.corner_radius_bottom_left = 3
+	warn_sb.corner_radius_bottom_right = 3
+	warn_sb.content_margin_left = 10
+	warn_sb.content_margin_right = 10
+	warn_sb.content_margin_top = 8
+	warn_sb.content_margin_bottom = 8
+	_shallow_warning_panel.add_theme_stylebox_override("panel", warn_sb)
+	right_col.add_child(_shallow_warning_panel)
+
+	var warn_hb := HBoxContainer.new()
+	warn_hb.add_theme_constant_override("separation", 8)
+	_shallow_warning_panel.add_child(warn_hb)
+	warn_hb.add_child(_tb.make_seal_stamp("警", "vermilion", 20))
+
+	_shallow_warning_lbl = Label.new()
+	_shallow_warning_lbl.name = "ShallowWarningText"
+	_shallow_warning_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shallow_warning_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shallow_warning_lbl.add_theme_font_override("font", _tb.bold_font())
+	_shallow_warning_lbl.add_theme_font_size_override("font_size", 13)
+	_shallow_warning_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+	_tb.apply_numeric_font(_shallow_warning_lbl)
+	warn_hb.add_child(_shallow_warning_lbl)
+
+	_tb.create_ledger_section_header(right_col, "四 · 天下世局種子", "bronze_gold", "數")
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 8)
+	right_col.add_child(seed_row)
+
+	var seed_lbl := Label.new()
+	seed_lbl.text = "世局種子："
+	seed_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	seed_lbl.add_theme_font_override("font", _tb.bold_font())
+	seed_lbl.add_theme_font_size_override("font_size", 14)
+	seed_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	seed_row.add_child(seed_lbl)
+
+	_seed_edit = LineEdit.new()
+	_seed_edit.name = "InputWorldSeed"
+	_seed_edit.custom_minimum_size = Vector2(150.0, 34.0)
+	_seed_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tb.apply_bold_numeric_font(_seed_edit)
+	_style_line_edit(_seed_edit)
+	seed_row.add_child(_seed_edit)
+
+	var btn_roll := Button.new()
+	btn_roll.name = "BtnRollSeed"
+	btn_roll.text = "隨機重骰"
+	btn_roll.custom_minimum_size = Vector2(98.0, 34.0)
+	_tb.style_secondary_button(btn_roll, [10, 4], "regular")
+	btn_roll.pressed.connect(roll_random_seed)
+	seed_row.add_child(btn_roll)
+
+	_seed_range_lbl = Label.new()
+	_seed_range_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_seed_range_lbl.add_theme_font_size_override("font_size", 12)
+	_seed_range_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_seed_range_lbl.text = "正整數 %d ~ %d" % [int(_defaults.get("seed_min", 1)), int(_defaults.get("seed_max", 2147483647))]
+	_tb.apply_numeric_font(_seed_range_lbl)
+	seed_row.add_child(_seed_range_lbl)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_child(spacer)
+
+	_error_lbl = Label.new()
+	_error_lbl.name = "SetupErrorLabel"
+	_error_lbl.visible = false
+	_error_lbl.add_theme_font_override("font", _tb.bold_font())
+	_error_lbl.add_theme_font_size_override("font_size", 14)
+	_error_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+	_root_vbox.add_child(_error_lbl)
+
+	var rule_bot := ColorRect.new()
+	rule_bot.custom_minimum_size = Vector2(0.0, 1.0)
+	rule_bot.color = _assets.color_of("ledger_rule")
+	_root_vbox.add_child(rule_bot)
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	footer.add_theme_constant_override("separation", 12)
+	_root_vbox.add_child(footer)
+
+	var btn_cancel := Button.new()
+	btn_cancel.name = "BtnSetupCancel"
+	btn_cancel.text = "返回主選單"
+	btn_cancel.custom_minimum_size = Vector2(FOOTER_BTN_W, FOOTER_BTN_H)
+	_tb.style_secondary_button(btn_cancel, [14, 6], "regular")
+	btn_cancel.pressed.connect(_on_cancel_pressed)
+	footer.add_child(btn_cancel)
+
+	var btn_launch := Button.new()
+	btn_launch.name = "BtnSetupLaunch"
+	btn_launch.text = "啟航開局"
+	btn_launch.custom_minimum_size = Vector2(FOOTER_BTN_W, FOOTER_BTN_H)
+	_tb.style_primary_button(btn_launch, [14, 6], "regular")
+	btn_launch.pressed.connect(func() -> void: submit_launch())
+	footer.add_child(btn_launch)
+
+
+func _style_line_edit(le: LineEdit) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = _assets.color_of("parchment_card")
+	sb.border_color = _assets.color_of("bronze_gold")
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = 3
+	sb.corner_radius_top_right = 3
+	sb.corner_radius_bottom_left = 3
+	sb.corner_radius_bottom_right = 3
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	le.add_theme_stylebox_override("normal", sb)
+	le.add_theme_stylebox_override("focus", sb)
+	le.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	le.add_theme_color_override("caret_color", _assets.color_of("charcoal_ink"))
+	le.add_theme_font_size_override("font_size", 14)
+
+
+func _reset_to_defaults() -> void:
+	_clear_error()
+	_firm_edit.text = String(_defaults.get("player_display_name", "大明海商"))
+	_seed_edit.text = str(int(_defaults.get("default_seed", 42)))
+	var def_port: String = String(_defaults.get("home_port_id", "hongkong"))
+	if not _ports_by_id.has(def_port) and not _ports.is_empty():
+		def_port = String((_ports[0] as Dictionary)["city_id"])
+	_selected_port_id = def_port
+	apply_preset("steady")
+
+
+func open_modal(reset_defaults: bool = true) -> void:
+	if reset_defaults:
+		_reset_to_defaults()
+	visible = true
+
+
+func close_modal() -> void:
+	if not visible:
+		return
+	visible = false
+	cancelled.emit()
+
+
+func _on_cancel_pressed() -> void:
+	close_modal()
+
+
+func set_firm_name(name_s: String) -> void:
+	if _firm_edit != null:
+		_firm_edit.text = name_s
+
+
+func set_starting_silver(silver_str: String) -> void:
+	if _silver_edit != null:
+		_silver_edit.text = silver_str.strip_edges()
+	_sync_preset_highlight_from_inputs()
+
+
+func set_seed_value(seed_val: int) -> void:
+	if _seed_edit != null:
+		_seed_edit.text = str(seed_val)
+
+
+func roll_random_seed() -> int:
+	var min_s: int = int(_defaults.get("seed_min", 1))
+	var max_s: int = int(_defaults.get("seed_max", 2147483647))
+	var rolled: int = _rng.randi_range(min_s, mini(max_s, 9999999))
+	set_seed_value(rolled)
+	return rolled
+
+
+func _parse_int_strict(txt: String) -> Array:
+	var s: String = txt.strip_edges().replace(",", "")
+	if s.is_empty() or not s.is_valid_int():
+		return [false, 0]
+	return [true, int(s)]
+
+
+func _adjust_starting_silver(dir_sign: int) -> void:
+	var cur_r: Array = _parse_int_strict(_silver_edit.text)
+	var def_val: int = int(String(_defaults.get("starting_silver", "50000")))
+	var cur_v: int = int(cur_r[1]) if bool(cur_r[0]) else def_val
+	var step_v: int = maxi(1, int(String(_defaults.get("starting_silver_step", "5000"))))
+	var min_v: int = int(String(_defaults.get("starting_silver_min", "10000")))
+	var max_v: int = int(String(_defaults.get("starting_silver_max", "200000")))
+	var next_v: int = clampi(cur_v + dir_sign * step_v, min_v, max_v)
+	set_starting_silver(str(next_v))
+
+
+func apply_preset(preset_id: String) -> void:
+	_active_preset_id = preset_id
+	var chosen: Dictionary = {}
+	for pr_v in _presets:
+		var pr: Dictionary = pr_v as Dictionary
+		if String(pr["id"]) == preset_id:
+			chosen = pr
+			break
+	if chosen.is_empty() and not _presets.is_empty():
+		chosen = _presets[0] as Dictionary
+		_active_preset_id = String(chosen.get("id", ""))
+	if not chosen.is_empty():
+		if _silver_edit != null:
+			_silver_edit.text = String(chosen.get("starting_silver", "50000"))
+		var st_id: String = String(chosen.get("ship_type_id", "fuchuan"))
+		if _ships_by_id.has(st_id):
+			_selected_ship_id = st_id
+	_refresh_selections()
+
+
+func select_port(city_id: String) -> void:
+	if _ports_by_id.has(city_id):
+		_selected_port_id = city_id
+		_refresh_selections()
+
+
+func select_ship(ship_type_id: String) -> void:
+	if _ships_by_id.has(ship_type_id):
+		_selected_ship_id = ship_type_id
+		_sync_preset_highlight_from_inputs()
+		_refresh_selections()
+
+
+func _sync_preset_highlight_from_inputs() -> void:
+	_active_preset_id = ""
+	var cur_s: String = _silver_edit.text.strip_edges().replace(",", "") if _silver_edit != null else ""
+	for pr_v in _presets:
+		var pr: Dictionary = pr_v as Dictionary
+		if String(pr.get("starting_silver", "")) == cur_s and String(pr.get("ship_type_id", "")) == _selected_ship_id:
+			_active_preset_id = String(pr.get("id", ""))
+			break
+	for pid_v in _preset_buttons:
+		var pid: String = String(pid_v)
+		var b: Button = _preset_buttons[pid_v] as Button
+		if pid == _active_preset_id:
+			_tb.style_active_subtab(b, [8, 4], "regular")
+		else:
+			_tb.style_secondary_button(b, [8, 4], "regular")
+
+
+func _refresh_selections() -> void:
+	for cid_v in _port_buttons:
+		var cid: String = String(cid_v)
+		var b: Button = _port_buttons[cid_v] as Button
+		if cid == _selected_port_id:
+			_tb.style_active_subtab(b, [10, 4], "regular")
+		else:
+			_tb.style_secondary_button(b, [10, 4], "regular")
+
+	for pid_v in _preset_buttons:
+		var pid: String = String(pid_v)
+		var pb: Button = _preset_buttons[pid_v] as Button
+		if pid == _active_preset_id:
+			_tb.style_active_subtab(pb, [8, 4], "regular")
+		else:
+			_tb.style_secondary_button(pb, [8, 4], "regular")
+
+	for st_v in _ship_buttons:
+		var st_id: String = String(st_v)
+		var sb: Button = _ship_buttons[st_v] as Button
+		var card: PanelContainer = _ship_card_panels[st_v] as PanelContainer
+		var picked: bool = (st_id == _selected_ship_id)
+		card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 10, picked))
+		if picked:
+			_tb.style_primary_button(sb, [8, 4], "regular")
+			sb.text = "已選定"
+		else:
+			_tb.style_secondary_button(sb, [8, 4], "regular")
+			var short_nm: String = String((_ships_by_id.get(st_id, {}) as Dictionary).get("name_zh", st_id)).split("（")[0]
+			sb.text = "選用%s" % short_nm
+
+	_refresh_port_preview()
+	_refresh_shallow_warning()
+
+
+func _refresh_port_preview() -> void:
+	var pd: Dictionary = _ports_by_id.get(_selected_port_id, {}) as Dictionary
+	if pd.is_empty():
+		return
+	var tier: int = int(pd.get("initial_tier", 1))
+	_port_preview_icon.texture = _assets.get_port_texture(tier)
+	_port_preview_title.text = "%s（%s）" % [String(pd["name_zh"]), String(pd["tier_label"])]
+	_port_preview_sub.text = "政權：%s ｜ 水深：%s ｜ 港稅：%s" % [
+		String(pd["gov_name_zh"]),
+		String(pd["harbor_depth_zh"]),
+		String(pd["trade_tax_pct_text"]),
+	]
+	_port_preview_metrics.text = "開局總人口：%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))
+
+	for idx in range(_port_specs_flow.get_child_count() - 1, -1, -1):
+		var ch: Node = _port_specs_flow.get_child(idx)
+		_port_specs_flow.remove_child(ch)
+		ch.free()
+
+	var sp_title := Label.new()
+	sp_title.text = "特產："
+	sp_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sp_title.add_theme_font_size_override("font_size", 12)
+	sp_title.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_port_specs_flow.add_child(sp_title)
+
+	var specs: Array = pd.get("specialty_goods", []) as Array
+	if specs.is_empty():
+		var none_lbl := Label.new()
+		none_lbl.text = "無特定特產"
+		none_lbl.add_theme_font_size_override("font_size", 12)
+		none_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_port_specs_flow.add_child(none_lbl)
+	else:
+		for sg_v in specs:
+			var sg: Dictionary = sg_v as Dictionary
+			var chip := HBoxContainer.new()
+			chip.add_theme_constant_override("separation", 3)
+			_port_specs_flow.add_child(chip)
+			var slot := PanelContainer.new()
+			_tb.style_good_icon_slot(slot, 2)
+			var gtex := TextureRect.new()
+			gtex.texture = _assets.get_good_texture(String(sg["good_id"]))
+			gtex.custom_minimum_size = Vector2(SPEC_ICON_SIZE, SPEC_ICON_SIZE)
+			gtex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			gtex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			slot.add_child(gtex)
+			chip.add_child(slot)
+			var g_lbl := Label.new()
+			g_lbl.text = String(sg["name_zh"])
+			g_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			g_lbl.add_theme_font_size_override("font_size", 12)
+			g_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			chip.add_child(g_lbl)
+
+
+func _refresh_shallow_warning() -> void:
+	var pd: Dictionary = _ports_by_id.get(_selected_port_id, {}) as Dictionary
+	var sd: Dictionary = _ships_by_id.get(_selected_ship_id, {}) as Dictionary
+	var show_warn: bool = String(sd.get("draft_class", "")) == "deep" and String(pd.get("harbor_depth", "")) == "shallow"
+	_shallow_warning_panel.visible = show_warn
+	if show_warn:
+		var ship_short: String = String(sd.get("name_zh", _selected_ship_id)).split("（")[0]
+		_shallow_warning_lbl.text = "注意：%s屬深吃水大船，進出淺水母港每次須額外停泊 %d 小時並繳納淺港駁船費（%s 兩/艙格）" % [
+			ship_short,
+			_lighterage_extra_ticks,
+			_lighterage_fee_text,
+		]
+
+
+func _set_error(msg: String) -> void:
+	if _error_lbl != null:
+		_error_lbl.text = msg
+		_error_lbl.visible = not msg.is_empty()
+
+
+func _clear_error() -> void:
+	_set_error("")
+
+
+func get_ship_buttons() -> Dictionary:
+	return _ship_buttons
+
+
+func get_port_buttons() -> Dictionary:
+	return _port_buttons
+
+
+func is_shallow_warning_visible() -> bool:
+	return _shallow_warning_panel != null and _shallow_warning_panel.visible
+
+
+func shallow_warning_text() -> String:
+	return _shallow_warning_lbl.text if _shallow_warning_lbl != null else ""
+
+
+func get_frame_panel() -> PanelContainer:
+	return _frame_panel
+
+
+func get_root_vbox() -> VBoxContainer:
+	return _root_vbox
+
+
+func get_current_config() -> Dictionary:
+	var s_res: Array = _parse_int_strict(_silver_edit.text if _silver_edit != null else "")
+	var seed_res: Array = _parse_int_strict(_seed_edit.text if _seed_edit != null else "")
+	var firm: String = _firm_edit.text.strip_edges() if _firm_edit != null else ""
+	return {
+		"firm_name": firm,
+		"home_port_id": _selected_port_id,
+		"ship_type_id": _selected_ship_id,
+		"starting_cash": str(int(s_res[1])) if bool(s_res[0]) else (_silver_edit.text.strip_edges() if _silver_edit != null else ""),
+		"seed": int(seed_res[1]) if bool(seed_res[0]) else -1,
+	}
+
+
+func submit_launch() -> Dictionary:
+	_clear_error()
+	var firm: String = _firm_edit.text.strip_edges() if _firm_edit != null else ""
+	if firm.is_empty():
+		_set_error("商號名諱不可空白，請輸入貴號名稱。")
+		return {"ok": false, "error": _error_lbl.text}
+
+	var s_res: Array = _parse_int_strict(_silver_edit.text if _silver_edit != null else "")
+	if not bool(s_res[0]):
+		_set_error("起始庫銀須為有效正整數。")
+		return {"ok": false, "error": _error_lbl.text}
+	var silver_i: int = int(s_res[1])
+	var min_s: int = int(String(_defaults.get("starting_silver_min", "10000")))
+	var max_s: int = int(String(_defaults.get("starting_silver_max", "200000")))
+	if silver_i < min_s or silver_i > max_s:
+		_set_error("起始庫銀須介於 %s 與 %s 兩之間。" % [
+			GameSession._insert_commas(str(min_s)),
+			GameSession._insert_commas(str(max_s)),
+		])
+		return {"ok": false, "error": _error_lbl.text}
+
+	var seed_res: Array = _parse_int_strict(_seed_edit.text if _seed_edit != null else "")
+	if not bool(seed_res[0]):
+		_set_error("天下世局種子須為有效整數。")
+		return {"ok": false, "error": _error_lbl.text}
+	var seed_i: int = int(seed_res[1])
+	var min_seed: int = int(_defaults.get("seed_min", 1))
+	var max_seed: int = int(_defaults.get("seed_max", 2147483647))
+	if seed_i < min_seed or seed_i > max_seed:
+		_set_error("世局種子須介於 %d 與 %d 之間。" % [min_seed, max_seed])
+		return {"ok": false, "error": _error_lbl.text}
+
+	var overrides: Dictionary = {
+		"firm_name": firm,
+		"home_port_id": _selected_port_id,
+		"ship_type_id": _selected_ship_id,
+		"starting_cash": str(silver_i),
+		"enforce_setup_bounds": true,
+	}
+	launch_requested.emit(seed_i, overrides)
+	return {"ok": true, "seed": seed_i, "overrides": overrides}

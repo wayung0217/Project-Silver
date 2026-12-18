@@ -4,10 +4,13 @@ extends RefCounted
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 
 static var _assets: AssetProvider = null
 static var _theme_builder: ThemeBuilder = null
 static var _session: RefCounted = null
+static var _save_manager: SaveSlotManager = null
+static var _save_dir_override: String = ""
 
 
 static func get_assets() -> AssetProvider:
@@ -22,6 +25,17 @@ static func get_theme_builder() -> ThemeBuilder:
 	return _theme_builder
 
 
+static func get_save_manager() -> SaveSlotManager:
+	if _save_manager == null:
+		_save_manager = SaveSlotManager.new(_save_dir_override)
+	return _save_manager
+
+
+static func set_save_dir_override(dir_path: String) -> void:
+	_save_dir_override = dir_path.strip_edges()
+	_save_manager = null
+
+
 static func set_session(session: RefCounted) -> void:
 	_session = session
 
@@ -32,5 +46,7 @@ static func get_session() -> RefCounted:
 
 static func clear() -> void:
 	_session = null
+	_save_manager = null
+	_save_dir_override = ""
 	_theme_builder = null
 	_assets = null

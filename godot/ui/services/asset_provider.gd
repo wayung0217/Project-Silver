@@ -155,6 +155,27 @@ func placeholder_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func new_game_setup_modal_size() -> Vector2i:
+	return Vector2i(
+		int(_config.get("new_game_setup_modal_width", 1240)),
+		int(_config.get("new_game_setup_modal_height", 840))
+	)
+
+
+func save_load_modal_size() -> Vector2i:
+	return Vector2i(
+		int(_config.get("save_load_modal_width", 1160)),
+		int(_config.get("save_load_modal_height", 820))
+	)
+
+
+func system_menu_modal_size() -> Vector2i:
+	return Vector2i(
+		int(_config.get("system_menu_modal_width", 460)),
+		int(_config.get("system_menu_modal_height", 500))
+	)
+
+
 func price_history_max_days() -> int:
 	return int(_config.get("price_history_max_days", 30))
 

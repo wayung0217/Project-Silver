@@ -324,25 +324,30 @@ func _phase_a_assets_fonts_and_menu() -> String:
 		"font_source 應為合法來源（%s）" % font_src
 	)
 
+	UiRegistry.set_save_dir_override("user://saves_test_m6_empty")
+	UiRegistry.get_save_manager().clear_all_saves_for_test()
 	var menu_ps: PackedScene = ResourceLoader.load(MAIN_MENU_SCN_PATH) as PackedScene
 	_assert_true(menu_ps != null, "應成功載入 main_menu.tscn")
 	if menu_ps == null:
+		UiRegistry.set_save_dir_override("")
 		return font_src
 	var menu: Node = menu_ps.instantiate()
 	root.add_child(menu)
 
 	var btns: Dictionary = menu.call("get_menu_buttons")
 	_assert_eq_int(btns.size(), 6, "主選單應有 6 顆按鈕")
-	_assert_true(not (btns["new_game"] as Button).disabled, "開始新遊戲應可按")
-	_assert_true(not (btns["quit"] as Button).disabled, "離開遊戲應可按")
-	for d_id in ["continue", "load_game", "options", "mods"]:
-		_assert_true((btns[d_id] as Button).disabled, "%s 應呈置灰禁用態" % d_id)
+	for e_id in ["new_game", "load_game", "quit"]:
+		_assert_true(not (btns[e_id] as Button).disabled, "%s 應可按" % e_id)
+	for d_id in ["continue", "options", "mods"]:
+		_assert_true((btns[d_id] as Button).disabled, "%s 在無存檔時應呈置灰禁用態" % d_id)
 
 	var start_res: Dictionary = menu.call("start_new_game_session", SEED_ID)
 	_assert_true(bool(start_res.get("ok", false)), "主選單啟動新遊戲應成功")
 
 	root.remove_child(menu)
 	menu.free()
+	UiRegistry.get_save_manager().clear_all_saves_for_test()
+	UiRegistry.set_save_dir_override("")
 	return font_src
 
 
