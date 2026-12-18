@@ -28,6 +28,8 @@ const WorldDataValidator = preload("res://core/world/world_data_validator.gd")
 const World = preload("res://core/world/world.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
+const MunicipalRules = preload("res://core/world/municipal_rules.gd")
+const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
@@ -1250,6 +1252,24 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"land_rent_enabled": eff_land_rent_enabled,
 	}
 
+	var muni_cfg_v: Variant = overrides.get("municipal_rules", null)
+	var muni_cfg: Dictionary = {}
+	if muni_cfg_v == null:
+		var m_load: Dictionary = MunicipalRules.load_config()
+		if not bool(m_load.get("ok", false)):
+			return m_load
+		muni_cfg = m_load["config"]
+	else:
+		var m_parse: Dictionary = MunicipalRules.parse_config(muni_cfg_v)
+		if not bool(m_parse.get("ok", false)):
+			return m_parse
+		muni_cfg = m_parse["config"]
+	var muni_enabled: bool = bool(overrides.get("municipal_governance_enabled", overrides.has("player_start")))
+	var muni_res: Dictionary = MunicipalGovernance.create(muni_enabled, muni_cfg, money_scale)
+	if not bool(muni_res.get("ok", false)):
+		return muni_res
+	var municipal_gov: MunicipalGovernance = muni_res["manager"]
+
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
 		"config": world_cfg,
@@ -1264,6 +1284,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"harbor_lighterage_manager": harbor_lighterage_mgr,
 		"shipbuilding_manager": shipbuilding_mgr,
 		"port_project_manager": port_project_mgr,
+		"municipal_governance": municipal_gov,
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
@@ -1311,6 +1332,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"shipbuilding_manager": shipbuilding_mgr,
 			"port_projects_config": pp_cfg,
 			"port_project_manager": port_project_mgr,
+			"municipal_rules": muni_cfg,
+			"municipal_governance": municipal_gov,
 			"player_industry_rules": pir_cfg,
 			"player_build_catalog": player_build_catalog,
 			"city_treasury_accounts": city_treasury_accounts,

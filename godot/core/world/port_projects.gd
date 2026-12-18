@@ -674,7 +674,8 @@ func start_project(
 		world_ctx: Dictionary,
 		city_id: String,
 		project_type: String,
-		sponsor_account: Variant) -> Dictionary:
+		sponsor_account: Variant,
+		post_fee_reserve_floor_raw: int = 0) -> Dictionary:
 	Int128Math.clear_error()
 	var sponsor: Array = _copy_acct_ref(sponsor_account)
 	if sponsor.is_empty():
@@ -684,6 +685,8 @@ func start_project(
 	var sponsor_type: String = String(sponsor[ACCT_TYPE_POS])
 	if sponsor_type != player_type and sponsor_type != treasury_type:
 		return _fail_res(ERR_PERMISSION, "港務工程僅允許玩家本號或市政公庫出資立項")
+	if sponsor_type == treasury_type and String(sponsor[ACCT_ENTITY_POS]) != city_id:
+		return _fail_res(ERR_PERMISSION, "市政公庫僅能用於資助所屬本港之港務工程")
 
 	var ledger: Ledger = world_ctx["ledger"]
 	var sponsor_idx: int = _find_ledger_account(ledger, sponsor)
@@ -709,6 +712,8 @@ func start_project(
 	var bal_raw: int = ledger.balance_of(sponsor_idx)
 	if sponsor_type == player_type and bal_raw < fee_raw:
 		return _fail_res(ERR_INSUFFICIENT_FUNDS, "庫銀不足，無法繳納工程立項規費")
+	if sponsor_type == treasury_type and bal_raw < fee_raw + maxi(0, post_fee_reserve_floor_raw):
+		return _fail_res(ERR_INSUFFICIENT_FUNDS, "市政公庫保留底線後餘額不足，無法動支此項工程規費")
 
 	var cities: Dictionary = world_ctx["cities"]
 	var port_ctx: Dictionary = cities[city_id]
@@ -944,6 +949,9 @@ func supply_materials_from_fleet(
 	var cur_tick: int = int(world_ctx.get("current_tick", 0))
 	if fl.is_repairing(cur_tick):
 		return _fail_res(ERR_REPAIR_IN_PROGRESS, "進塢大修中之船隊不可進行貨物調撥投料")
+	var treasury_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+	if String((proj["sponsor_account"] as Array)[ACCT_TYPE_POS]) == treasury_type:
+		return _fail_res(ERR_PERMISSION, "公私分離規定：市政公庫出資之港務工程禁止以私人船艙或商棧免稅直投，請走本港市場急單公開交易供料")
 	if not _acct_eq(fl.owner_account_ref, proj["sponsor_account"]):
 		return _fail_res(ERR_PERMISSION, "船隊所屬商號與工程立項出資方不符")
 
@@ -1019,6 +1027,9 @@ func supply_materials_from_warehouse(
 	var proj: Dictionary = _projects[project_id]
 	if String(proj["status"]) != STATUS_GATHERING_MATERIALS:
 		return _fail_res(ERR_VALUE, "工程已完成籌料或非籌料階段")
+	var treasury_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+	if String((proj["sponsor_account"] as Array)[ACCT_TYPE_POS]) == treasury_type:
+		return _fail_res(ERR_PERMISSION, "公私分離規定：市政公庫出資之港務工程禁止以私人船艙或商棧免稅直投，請走本港市場急單公開交易供料")
 	if not _acct_eq(owner_ref, proj["sponsor_account"]):
 		return _fail_res(ERR_PERMISSION, "商棧所屬業主與工程立項出資方不符")
 	var rem_q: int = _remaining_raw_of(proj, good_id)
@@ -1171,6 +1182,7 @@ func run_daily_settlement_step(world_ctx: Dictionary, day_index: int) -> Diction
 					"city_id": city_id,
 					"project_type": pt,
 					"display_name_zh": String(proj["display_name_zh"]),
+					"sponsor_account": (proj["sponsor_account"] as Array).duplicate(),
 					"completed_day": day_index,
 				}
 				_completed_events.append(ev)
@@ -1179,6 +1191,7 @@ func run_daily_settlement_step(world_ctx: Dictionary, day_index: int) -> Diction
 	return {
 		"ok": true,
 		"completed_projects": completed_today,
+		"completed_today": completed_today,
 	}
 
 

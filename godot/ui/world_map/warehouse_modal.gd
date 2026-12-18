@@ -60,6 +60,8 @@ var _established_split: HBoxContainer = null
 var _local_summary_lbl: Label = null
 var _btn_filter_toggle: Button = null
 var _local_rows_vbox: VBoxContainer = null
+var _local_good_keys: Array = []
+var _local_good_rows: Dictionary = {}
 var _opt_docked_fleet: OptionButton = null
 var _fleet_info_lbl: Label = null
 var _sel_good_icon: TextureRect = null
@@ -75,6 +77,8 @@ var _page_overview: VBoxContainer = null
 var _overview_summary_lbl: Label = null
 var _overview_rows_vbox: VBoxContainer = null
 var _overview_inspect_buttons: Dictionary = {}
+var _overview_keys: Array = []
+var _overview_rows: Dictionary = {}
 var _status_lbl: Label = null
 
 
@@ -830,10 +834,10 @@ func _render_local_page() -> void:
 	]
 	_btn_filter_toggle.text = "顯示全部 18 貨" if _filter_relevant_only else "只看有貨/工坊"
 
-	_clear_children(_local_rows_vbox)
 	var rows: Array = d.get("good_rows", []) as Array
 	var selected_row: Dictionary = {}
-	var vis_idx: int = 0
+	var vis_rows: Array = []
+	var new_g_keys: Array = []
 	for r_v in rows:
 		var r: Dictionary = r_v
 		var gid: String = String(r["good_id"])
@@ -841,88 +845,138 @@ func _render_local_page() -> void:
 			selected_row = r
 		if _filter_relevant_only and not bool(r.get("is_relevant", false)):
 			continue
-		var is_sel: bool = (gid == _selected_good_id)
+		vis_rows.append(r)
+		new_g_keys.append(gid)
 
-		var rp := PanelContainer.new()
-		rp.name = "WhGoodRow_%s" % gid
-		rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(vis_idx, is_sel, 8, 5))
-		rp.gui_input.connect(_on_good_row_gui_input.bind(gid))
-		_local_rows_vbox.add_child(rp)
-		vis_idx += 1
+	if new_g_keys.is_empty():
+		if not _local_good_keys.is_empty() or _local_rows_vbox.get_child_count() == 0:
+			_clear_children(_local_rows_vbox)
+			_local_good_rows.clear()
+			_local_good_keys = []
+			var empty_l := Label.new()
+			empty_l.text = "本港商棧目前尚無存貨，亦無運轉中之自有工坊日流"
+			empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			empty_l.add_theme_font_size_override("font_size", 13)
+			empty_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			_local_rows_vbox.add_child(empty_l)
+	else:
+		if new_g_keys != _local_good_keys or _local_good_rows.is_empty():
+			_clear_children(_local_rows_vbox)
+			_local_good_rows.clear()
+			_local_good_keys = new_g_keys.duplicate()
+			for vi in range(vis_rows.size()):
+				var vr: Dictionary = vis_rows[vi]
+				var vgid: String = String(vr["good_id"])
+				var vis_sel: bool = (vgid == _selected_good_id)
 
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 8)
-		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rp.add_child(hb)
+				var rp := PanelContainer.new()
+				rp.name = "WhGoodRow_%s" % vgid
+				rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(vi, vis_sel, 8, 5))
+				rp.gui_input.connect(_on_good_row_gui_input.bind(vgid))
+				_local_rows_vbox.add_child(rp)
 
-		var col1 := HBoxContainer.new()
-		col1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col1.size_flags_stretch_ratio = 1.35
-		col1.add_theme_constant_override("separation", 6)
-		col1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hb.add_child(col1)
+				var hb := HBoxContainer.new()
+				hb.add_theme_constant_override("separation", 8)
+				hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				rp.add_child(hb)
 
-		var islot := PanelContainer.new()
-		_tb.style_good_icon_slot(islot, 2)
-		islot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col1.add_child(islot)
-		var ico := TextureRect.new()
-		ico.texture = _assets.get_good_texture(gid)
-		ico.custom_minimum_size = Vector2(GOOD_ICON_PX, GOOD_ICON_PX)
-		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		islot.add_child(ico)
+				var col1 := HBoxContainer.new()
+				col1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				col1.size_flags_stretch_ratio = 1.35
+				col1.add_theme_constant_override("separation", 6)
+				col1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				hb.add_child(col1)
 
-		var nm_l := Label.new()
-		nm_l.text = String(r["name_zh"])
-		nm_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		nm_l.add_theme_font_override("font", _tb.bold_font() if is_sel else _tb.body_font())
-		nm_l.add_theme_font_size_override("font_size", 14)
-		nm_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		col1.add_child(nm_l)
+				var islot := PanelContainer.new()
+				_tb.style_good_icon_slot(islot, 2)
+				islot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				col1.add_child(islot)
+				var ico := TextureRect.new()
+				ico.texture = _assets.get_good_texture(vgid)
+				ico.custom_minimum_size = Vector2(GOOD_ICON_PX, GOOD_ICON_PX)
+				ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				islot.add_child(ico)
 
-		_add_tbl_num_lbl(hb, String(r["qty_text"]), 0.80, "charcoal_ink" if bool(r["has_stock"]) else "secondary_ink", bool(r["has_stock"]))
-		_add_tbl_num_lbl(hb, String(r["avg_cost_text"]), 0.90, "secondary_ink", false)
-		_add_tbl_num_lbl(hb, String(r["book_value_text"]), 1.00, "charcoal_ink" if bool(r["has_stock"]) else "secondary_ink", false)
+				var nm_l := Label.new()
+				nm_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				nm_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				nm_l.add_theme_font_override("font", _tb.bold_font() if vis_sel else _tb.body_font())
+				nm_l.add_theme_font_size_override("font_size", 14)
+				nm_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				col1.add_child(nm_l)
 
-		var f_sign: int = int(r.get("ws_flow_sign", 0))
-		var f_col_k: String = "profit_green" if f_sign > 0 else ("bronze_dark" if f_sign < 0 else "secondary_ink")
-		_add_tbl_num_lbl(hb, String(r["ws_flow_text"]), 1.05, f_col_k, f_sign != 0)
+				var qty_l: Label = _make_tbl_num_lbl_ref(hb, 0.80)
+				var avg_l: Label = _make_tbl_num_lbl_ref(hb, 0.90)
+				var val_l: Label = _make_tbl_num_lbl_ref(hb, 1.00)
+				var flow_l: Label = _make_tbl_num_lbl_ref(hb, 1.05)
 
-	if vis_idx == 0:
-		var empty_l := Label.new()
-		empty_l.text = "本港商棧目前尚無存貨，亦無運轉中之自有工坊日流"
-		empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_l.add_theme_font_size_override("font_size", 13)
-		empty_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_local_rows_vbox.add_child(empty_l)
+				_local_good_rows[vgid] = {
+					"row_idx": vi,
+					"rp": rp,
+					"nm_l": nm_l,
+					"qty_l": qty_l,
+					"avg_l": avg_l,
+					"val_l": val_l,
+					"flow_l": flow_l,
+					"last_sel": vis_sel,
+				}
+
+		for vr2_v in vis_rows:
+			var vr2: Dictionary = vr2_v
+			var vgid2: String = String(vr2["good_id"])
+			var vis_sel2: bool = (vgid2 == _selected_good_id)
+			var gr: Dictionary = _local_good_rows[vgid2]
+			if bool(gr["last_sel"]) != vis_sel2:
+				gr["last_sel"] = vis_sel2
+				(gr["rp"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_ledger_row_style(int(gr["row_idx"]), vis_sel2, 8, 5))
+				(gr["nm_l"] as Label).add_theme_font_override("font", _tb.bold_font() if vis_sel2 else _tb.body_font())
+			(gr["nm_l"] as Label).text = String(vr2["name_zh"])
+			var has_stk: bool = bool(vr2["has_stock"])
+			var qty_l2: Label = gr["qty_l"]
+			qty_l2.text = String(vr2["qty_text"])
+			qty_l2.add_theme_color_override("font_color", _assets.color_of("charcoal_ink" if has_stk else "secondary_ink"))
+			if has_stk:
+				_tb.apply_bold_numeric_font(qty_l2)
+			else:
+				_tb.apply_numeric_font(qty_l2)
+			var avg_l2: Label = gr["avg_l"]
+			avg_l2.text = String(vr2["avg_cost_text"])
+			avg_l2.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			var val_l2: Label = gr["val_l"]
+			val_l2.text = String(vr2["book_value_text"])
+			val_l2.add_theme_color_override("font_color", _assets.color_of("charcoal_ink" if has_stk else "secondary_ink"))
+			var f_sign: int = int(vr2.get("ws_flow_sign", 0))
+			var f_col_k: String = "profit_green" if f_sign > 0 else ("bronze_dark" if f_sign < 0 else "secondary_ink")
+			var flow_l2: Label = gr["flow_l"]
+			flow_l2.text = String(vr2["ws_flow_text"])
+			flow_l2.add_theme_color_override("font_color", _assets.color_of(f_col_k))
+			if f_sign != 0:
+				_tb.apply_bold_numeric_font(flow_l2)
+			else:
+				_tb.apply_numeric_font(flow_l2)
 
 	# 右欄：船隊與選定貨品裝卸狀態
-	_opt_docked_fleet.clear()
 	var docked_fleets: Array = d.get("docked_fleets", []) as Array
 	var active_fl: Dictionary = {}
 	if docked_fleets.is_empty():
-		_opt_docked_fleet.add_item("（本港無停泊我方船隊）")
-		_opt_docked_fleet.disabled = true
+		ThemeBuilder.sync_option_button_items(_opt_docked_fleet, [], "", "（本港無停泊我方船隊）")
 		_fleet_info_lbl.text = "本港無停泊我方船隊，請先派遣船隊入港"
+		_fleet_info_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	else:
-		_opt_docked_fleet.disabled = false
-		var sel_idx: int = 0
-		for i in range(docked_fleets.size()):
-			var fl_d: Dictionary = docked_fleets[i]
+		var fl_entries: Array = []
+		for fl_v in docked_fleets:
+			var fl_d: Dictionary = fl_v
 			var fid: String = String(fl_d["fleet_id"])
-			_opt_docked_fleet.add_item(String(fl_d["display_name"]), i)
-			_opt_docked_fleet.set_item_metadata(i, fid)
+			fl_entries.append({"meta": fid, "label": String(fl_d["display_name"]), "disabled": false})
 			if fid == _selected_fleet_id:
-				sel_idx = i
 				active_fl = fl_d
 		if active_fl.is_empty():
 			active_fl = docked_fleets[0]
 			_selected_fleet_id = String(active_fl["fleet_id"])
-		_opt_docked_fleet.select(sel_idx)
+		ThemeBuilder.sync_option_button_items(_opt_docked_fleet, fl_entries, _selected_fleet_id, "（本港無停泊我方船隊）")
 
 		var fl_info_txt: String = "%s ｜ 艙容 %s / %s（剩 %s）" % [
 			String(active_fl["ships_short"]),
@@ -977,6 +1031,18 @@ func _render_local_page() -> void:
 			bu.disabled = (not can_fl) or (max_unload_u <= 0)
 
 
+func _make_tbl_num_lbl_ref(parent: Node, ratio: float) -> Label:
+	var lbl := Label.new()
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.size_flags_stretch_ratio = ratio
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_font_size_override("font_size", 13)
+	_tb.apply_numeric_font(lbl)
+	parent.add_child(lbl)
+	return lbl
+
+
 func _add_tbl_num_lbl(parent: Node, txt: String, ratio: float, col_key: String, is_bold: bool) -> void:
 	var lbl := Label.new()
 	lbl.text = txt
@@ -1007,65 +1073,119 @@ func _render_overview_page() -> void:
 		int(d.get("total_ports", 16)),
 		String(d.get("total_all_ports_value_text", "0.00 兩")),
 	]
-	_clear_children(_overview_rows_vbox)
-	_overview_inspect_buttons.clear()
 	var ports: Array = d.get("all_ports_overview", []) as Array
-	for i in range(ports.size()):
-		var p: Dictionary = ports[i]
-		var cid_p: String = String(p["city_id"])
-		var is_cur: bool = (cid_p == _city_id)
-		var rp := PanelContainer.new()
-		rp.name = "WhOverviewRow_%s" % cid_p
-		rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(i, is_cur, 10, 5))
-		_overview_rows_vbox.add_child(rp)
+	var new_p_keys: Array = []
+	for p_v in ports:
+		new_p_keys.append(String((p_v as Dictionary)["city_id"]))
 
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 10)
-		rp.add_child(hb)
+	if new_p_keys != _overview_keys or _overview_rows.is_empty():
+		_clear_children(_overview_rows_vbox)
+		_overview_inspect_buttons.clear()
+		_overview_rows.clear()
+		_overview_keys = new_p_keys.duplicate()
+		for i in range(ports.size()):
+			var p: Dictionary = ports[i]
+			var cid_p: String = String(p["city_id"])
+			var is_cur: bool = (cid_p == _city_id)
+			var has_wh: bool = bool(p["has_warehouse"])
+			var rp := PanelContainer.new()
+			rp.name = "WhOverviewRow_%s" % cid_p
+			rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(i, is_cur, 10, 5))
+			_overview_rows_vbox.add_child(rp)
 
-		var nm := Label.new()
-		nm.text = String(p["name_zh"])
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.size_flags_stretch_ratio = 1.00
-		nm.add_theme_font_override("font", _tb.bold_font() if is_cur else _tb.body_font())
-		nm.add_theme_font_size_override("font_size", 14)
-		nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		hb.add_child(nm)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 10)
+			rp.add_child(hb)
 
-		var st := Label.new()
-		st.text = String(p["status_text"])
-		st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		st.size_flags_stretch_ratio = 0.75
-		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		st.add_theme_font_size_override("font_size", 13)
-		st.add_theme_color_override(
-			"font_color",
-			_assets.color_of("profit_green") if bool(p["has_warehouse"]) else _assets.color_of("secondary_ink")
-		)
-		if bool(p["has_warehouse"]):
-			_tb.apply_bold_numeric_font(st)
-		hb.add_child(st)
+			var nm := Label.new()
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.size_flags_stretch_ratio = 1.00
+			nm.add_theme_font_override("font", _tb.bold_font() if is_cur else _tb.body_font())
+			nm.add_theme_font_size_override("font_size", 14)
+			nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			hb.add_child(nm)
 
-		_add_tbl_num_lbl(hb, String(p["total_stock_text"]), 0.90, "charcoal_ink" if bool(p["has_warehouse"]) else "secondary_ink", false)
-		_add_tbl_num_lbl(hb, String(p["total_value_text"]), 1.15, "charcoal_ink" if bool(p["has_warehouse"]) else "secondary_ink", bool(p["has_warehouse"]))
-		_add_tbl_num_lbl(hb, String(p["housing_text"]), 0.95, "charcoal_ink", false)
-		_add_tbl_num_lbl(hb, String(p["workshop_text"]), 0.95, "charcoal_ink", false)
+			var st := Label.new()
+			st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			st.size_flags_stretch_ratio = 0.75
+			st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			st.add_theme_font_size_override("font_size", 13)
+			hb.add_child(st)
 
-		var act_wrap := CenterContainer.new()
-		act_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		act_wrap.size_flags_stretch_ratio = 0.75
-		hb.add_child(act_wrap)
+			var stk_l: Label = _make_tbl_num_lbl_ref(hb, 0.90)
+			var val_l: Label = _make_tbl_num_lbl_ref(hb, 1.15)
+			var hs_l: Label = _make_tbl_num_lbl_ref(hb, 0.95)
+			hs_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			var ws_l: Label = _make_tbl_num_lbl_ref(hb, 0.95)
+			ws_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 
-		var btn := Button.new()
-		btn.name = "BtnInspectPort_%s" % cid_p
-		btn.text = "切換檢視"
-		btn.custom_minimum_size = Vector2(88.0, 26.0)
-		btn.add_theme_font_size_override("font_size", 12)
-		_tb.style_compact_primary_button(btn, [8, 2]) if not bool(p["has_warehouse"]) else _tb.style_compact_secondary_button(btn, [8, 2])
-		var cap_cid: String = cid_p
-		btn.pressed.connect(func() -> void: _switch_inspect_port(cap_cid))
-		act_wrap.add_child(btn)
-		_overview_inspect_buttons[cid_p] = btn
+			var act_wrap := CenterContainer.new()
+			act_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			act_wrap.size_flags_stretch_ratio = 0.75
+			hb.add_child(act_wrap)
+
+			var btn := Button.new()
+			btn.name = "BtnInspectPort_%s" % cid_p
+			btn.text = "切換檢視"
+			btn.custom_minimum_size = Vector2(88.0, 26.0)
+			btn.add_theme_font_size_override("font_size", 12)
+			_tb.style_compact_primary_button(btn, [8, 2]) if not has_wh else _tb.style_compact_secondary_button(btn, [8, 2])
+			var cap_cid: String = cid_p
+			btn.pressed.connect(func() -> void: _switch_inspect_port(cap_cid))
+			act_wrap.add_child(btn)
+			_overview_inspect_buttons[cid_p] = btn
+			_overview_rows[cid_p] = {
+				"row_idx": i,
+				"rp": rp,
+				"nm": nm,
+				"st": st,
+				"stk_l": stk_l,
+				"val_l": val_l,
+				"hs_l": hs_l,
+				"ws_l": ws_l,
+				"btn": btn,
+				"last_cur": is_cur,
+				"last_has_wh": has_wh,
+			}
+
+	for p_v2 in ports:
+		var p2: Dictionary = p_v2
+		var cid2: String = String(p2["city_id"])
+		var is_cur2: bool = (cid2 == _city_id)
+		var has_wh2: bool = bool(p2["has_warehouse"])
+		var row_d: Dictionary = _overview_rows[cid2]
+		if bool(row_d["last_cur"]) != is_cur2:
+			row_d["last_cur"] = is_cur2
+			(row_d["rp"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_ledger_row_style(int(row_d["row_idx"]), is_cur2, 10, 5))
+			(row_d["nm"] as Label).add_theme_font_override("font", _tb.bold_font() if is_cur2 else _tb.body_font())
+		if bool(row_d["last_has_wh"]) != has_wh2:
+			row_d["last_has_wh"] = has_wh2
+			var btn2: Button = row_d["btn"]
+			_tb.style_compact_primary_button(btn2, [8, 2]) if not has_wh2 else _tb.style_compact_secondary_button(btn2, [8, 2])
+
+		(row_d["nm"] as Label).text = String(p2["name_zh"])
+		var st2: Label = row_d["st"]
+		st2.text = String(p2["status_text"])
+		st2.add_theme_color_override("font_color", _assets.color_of("profit_green" if has_wh2 else "secondary_ink"))
+		if has_wh2:
+			_tb.apply_bold_numeric_font(st2)
+		else:
+			_tb.apply_numeric_font(st2)
+
+		var stk_l2: Label = row_d["stk_l"]
+		stk_l2.text = String(p2["total_stock_text"])
+		stk_l2.add_theme_color_override("font_color", _assets.color_of("charcoal_ink" if has_wh2 else "secondary_ink"))
+
+		var val_l2: Label = row_d["val_l"]
+		val_l2.text = String(p2["total_value_text"])
+		val_l2.add_theme_color_override("font_color", _assets.color_of("charcoal_ink" if has_wh2 else "secondary_ink"))
+		if has_wh2:
+			_tb.apply_bold_numeric_font(val_l2)
+		else:
+			_tb.apply_numeric_font(val_l2)
+
+		(row_d["hs_l"] as Label).text = String(p2["housing_text"])
+		(row_d["ws_l"] as Label).text = String(p2["workshop_text"])
 
 
 func _clear_children(container: Node) -> void:

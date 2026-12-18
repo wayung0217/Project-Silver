@@ -58,6 +58,8 @@ var _chk_auto_repair: CheckBox = null
 var _opt_repair_thr: OptionButton = null
 var _opt_repair_tgt: OptionButton = null
 var _logs_vbox: VBoxContainer = null
+var _log_empty_lbl: Label = null
+var _log_rows_pool: Array = []
 
 var _opt_tpl_port_a: OptionButton = null
 var _opt_tpl_port_b: OptionButton = null
@@ -554,8 +556,7 @@ func sync_selected_fleet(p_fleet_id: String) -> void:
 func refresh() -> void:
 	if not visible:
 		return
-	var reload_draft: bool = (not _dirty) and (not _is_text_input_focused())
-	_reload_from_session(reload_draft)
+	_reload_from_session(false)
 
 
 func _is_text_input_focused() -> bool:
@@ -596,19 +597,18 @@ func _reload_from_session(sync_draft: bool) -> void:
 
 
 func _render_fleet_selector(data: Dictionary) -> void:
-	_opt_fleet.clear()
 	var fleets: Array = data.get("fleet_list", []) as Array
-	var sel_idx: int = 0
-	for i in range(fleets.size()):
-		var fl_d: Dictionary = fleets[i] as Dictionary
+	var entries: Array = []
+	for fl_v in fleets:
+		var fl_d: Dictionary = fl_v as Dictionary
 		var fid: String = String(fl_d.get("fleet_id", ""))
 		var badge: Dictionary = fl_d.get("badge", {}) as Dictionary
-		_opt_fleet.add_item("%s（%s）" % [String(fl_d.get("display_name", fid)), String(badge.get("label", ""))])
-		_opt_fleet.set_item_metadata(i, fid)
-		if fid == _fleet_id:
-			sel_idx = i
-	if _opt_fleet.item_count > 0:
-		_opt_fleet.select(sel_idx)
+		entries.append({
+			"meta": fid,
+			"label": "%s（%s）" % [String(fl_d.get("display_name", fid)), String(badge.get("label", ""))],
+			"disabled": false,
+		})
+	ThemeBuilder.sync_option_button_items(_opt_fleet, entries, _fleet_id, "（無我方船隊）")
 
 
 func _render_left_live_status(data: Dictionary) -> void:
@@ -641,35 +641,49 @@ func _render_left_live_status(data: Dictionary) -> void:
 		_btn_toggle.disabled = _draft_stops.size() < AutoRoute.MIN_ROUTE_STOPS
 		_btn_clear.disabled = _draft_stops.is_empty()
 
-	for child in _logs_vbox.get_children():
-		_logs_vbox.remove_child(child)
-		child.free()
 	var logs: Array = data.get("recent_logs", []) as Array
+	if _log_empty_lbl == null:
+		_log_empty_lbl = Label.new()
+		_log_empty_lbl.text = "尚無自動航線執行日誌"
+		_log_empty_lbl.add_theme_font_size_override("font_size", 12)
+		_log_empty_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_logs_vbox.add_child(_log_empty_lbl)
+
 	if logs.is_empty():
-		var empty_lbl := Label.new()
-		empty_lbl.text = "尚無自動航線執行日誌"
-		empty_lbl.add_theme_font_size_override("font_size", 12)
-		empty_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_logs_vbox.add_child(empty_lbl)
+		_log_empty_lbl.visible = true
+		for pr_v in _log_rows_pool:
+			((pr_v as Dictionary)["panel"] as PanelContainer).visible = false
 	else:
-		for l_idx in range(logs.size()):
-			var entry: Dictionary = logs[l_idx] as Dictionary
+		_log_empty_lbl.visible = false
+		while _log_rows_pool.size() < logs.size():
+			var idx_new: int = _log_rows_pool.size()
 			var row_p := PanelContainer.new()
-			row_p.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(l_idx, false, 6, 4))
+			row_p.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx_new, false, 6, 4))
 			_logs_vbox.add_child(row_p)
 			var lbl := Label.new()
-			lbl.text = String(entry.get("summary_text", ""))
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lbl.add_theme_font_size_override("font_size", 12)
-			var delta_r: int = int(entry.get("cash_delta_raw", 0))
-			if delta_r > 0:
-				lbl.add_theme_color_override("font_color", _assets.color_of("profit_green"))
-			elif delta_r < 0:
-				lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
-			else:
-				lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			_tb.apply_numeric_font(lbl)
 			row_p.add_child(lbl)
+			_log_rows_pool.append({"panel": row_p, "lbl": lbl})
+
+		for li in range(_log_rows_pool.size()):
+			var slot: Dictionary = _log_rows_pool[li]
+			var rp: PanelContainer = slot["panel"]
+			if li >= logs.size():
+				rp.visible = false
+				continue
+			rp.visible = true
+			var entry: Dictionary = logs[li] as Dictionary
+			var lbl2: Label = slot["lbl"]
+			lbl2.text = String(entry.get("summary_text", ""))
+			var delta_r: int = int(entry.get("cash_delta_raw", 0))
+			if delta_r > 0:
+				lbl2.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+			elif delta_r < 0:
+				lbl2.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+			else:
+				lbl2.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 
 
 func _render_template_selectors(data: Dictionary) -> void:
@@ -686,51 +700,37 @@ func _render_template_selectors(data: Dictionary) -> void:
 	if not prev_b.is_empty() and prev_b != def_pa:
 		def_pb = prev_b
 
-	_opt_tpl_port_a.clear()
-	_opt_tpl_port_b.clear()
-	var sel_a: int = 0
-	var sel_b: int = 0
-	for i in range(ports.size()):
-		var po: Dictionary = ports[i] as Dictionary
+	var port_entries: Array = []
+	var has_def_b: bool = false
+	for po_v in ports:
+		var po: Dictionary = po_v as Dictionary
 		var pid: String = String(po["city_id"])
 		var label: String = "%s（%s）" % [String(po["name_zh"]), String(po["depth_short"])]
-		_opt_tpl_port_a.add_item(label)
-		_opt_tpl_port_a.set_item_metadata(i, pid)
-		_opt_tpl_port_b.add_item(label)
-		_opt_tpl_port_b.set_item_metadata(i, pid)
-		if pid == def_pa:
-			sel_a = i
+		port_entries.append({"meta": pid, "label": label, "disabled": false})
 		if pid == def_pb:
-			sel_b = i
-	if _opt_tpl_port_a.item_count > 0:
-		_opt_tpl_port_a.select(sel_a)
-	if _opt_tpl_port_b.item_count > 0:
-		if sel_b == sel_a and _opt_tpl_port_b.item_count > 1:
-			sel_b = (sel_a + 1) % _opt_tpl_port_b.item_count
-		_opt_tpl_port_b.select(sel_b)
+			has_def_b = true
+	if (not has_def_b or def_pb == def_pa) and port_entries.size() > 1:
+		for pe_v in port_entries:
+			var pm: String = String((pe_v as Dictionary)["meta"])
+			if pm != def_pa:
+				def_pb = pm
+				break
+
+	ThemeBuilder.sync_option_button_items(_opt_tpl_port_a, port_entries, def_pa, "")
+	ThemeBuilder.sync_option_button_items(_opt_tpl_port_b, port_entries, def_pb, "")
 
 	var goods: Array = data.get("good_options", []) as Array
-	_opt_tpl_good_ab.clear()
-	_opt_tpl_good_ba.clear()
-	_opt_tpl_good_ba.add_item("不帶回程貨")
-	_opt_tpl_good_ba.set_item_metadata(0, "")
-	var sel_gab: int = 0
-	var sel_gba: int = 0
-	for i in range(goods.size()):
-		var go: Dictionary = goods[i] as Dictionary
+	var good_ab_entries: Array = []
+	var good_ba_entries: Array = [{"meta": "", "label": "不帶回程貨", "disabled": false}]
+	for go_v in goods:
+		var go: Dictionary = go_v as Dictionary
 		var gid: String = String(go["good_id"])
 		var g_zh: String = String(go["name_zh"])
-		_opt_tpl_good_ab.add_item(g_zh)
-		_opt_tpl_good_ab.set_item_metadata(i, gid)
-		_opt_tpl_good_ba.add_item(g_zh)
-		_opt_tpl_good_ba.set_item_metadata(i + 1, gid)
-		if not prev_gab.is_empty() and gid == prev_gab:
-			sel_gab = i
-		if not prev_gba.is_empty() and gid == prev_gba:
-			sel_gba = i + 1
-	if _opt_tpl_good_ab.item_count > 0:
-		_opt_tpl_good_ab.select(sel_gab)
-	_opt_tpl_good_ba.select(sel_gba)
+		good_ab_entries.append({"meta": gid, "label": g_zh, "disabled": false})
+		good_ba_entries.append({"meta": gid, "label": g_zh, "disabled": false})
+
+	ThemeBuilder.sync_option_button_items(_opt_tpl_good_ab, good_ab_entries, prev_gab, "")
+	ThemeBuilder.sync_option_button_items(_opt_tpl_good_ba, good_ba_entries, prev_gba, "")
 
 
 func _render_repair_options(data: Dictionary) -> void:
@@ -738,22 +738,31 @@ func _render_repair_options(data: Dictionary) -> void:
 	var cur_thr: int = int(data.get("auto_repair_threshold_pct", _draft_thr_pct))
 	if not thr_opts.has(cur_thr):
 		thr_opts.append(cur_thr)
-		thr_opts.sort()
+	if not thr_opts.has(_draft_thr_pct):
+		thr_opts.append(_draft_thr_pct)
+	thr_opts.sort()
+
 	var tgt_opts: Array = _assets.auto_route_repair_target_options_pct()
 	var cur_tgt: int = int(data.get("auto_repair_target_pct", _draft_tgt_pct))
 	if not tgt_opts.has(cur_tgt):
 		tgt_opts.append(cur_tgt)
-		tgt_opts.sort()
-	_opt_repair_thr.clear()
-	for i in range(thr_opts.size()):
-		var p: int = int(thr_opts[i])
-		_opt_repair_thr.add_item("%d%%" % p)
-		_opt_repair_thr.set_item_metadata(i, p)
-	_opt_repair_tgt.clear()
-	for j in range(tgt_opts.size()):
-		var pt: int = int(tgt_opts[j])
-		_opt_repair_tgt.add_item("%d%%" % pt)
-		_opt_repair_tgt.set_item_metadata(j, pt)
+	if not tgt_opts.has(_draft_tgt_pct):
+		tgt_opts.append(_draft_tgt_pct)
+	tgt_opts.sort()
+
+	var thr_entries: Array = []
+	for p_v in thr_opts:
+		var p: int = int(p_v)
+		thr_entries.append({"meta": str(p), "label": "%d%%" % p, "disabled": false})
+	var tgt_entries: Array = []
+	for pt_v in tgt_opts:
+		var pt: int = int(pt_v)
+		tgt_entries.append({"meta": str(pt), "label": "%d%%" % pt, "disabled": false})
+
+	ThemeBuilder.sync_option_button_items(_opt_repair_thr, thr_entries, str(_draft_thr_pct), "")
+	ThemeBuilder.sync_option_button_items(_opt_repair_tgt, tgt_entries, str(_draft_tgt_pct), "")
+	_opt_repair_thr.disabled = not _draft_auto_repair_enabled
+	_opt_repair_tgt.disabled = not _draft_auto_repair_enabled
 
 
 func _sync_draft_left_controls() -> void:

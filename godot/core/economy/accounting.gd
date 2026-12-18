@@ -69,6 +69,8 @@ const EVENT_CONSTRUCTION_MATERIAL_PULL: String = "record_construction_material_p
 const EVENT_CONSTRUCTION_DIRECT_BUY: String = "record_construction_direct_material_buy"
 const EVENT_RETIRE_FLEETS_FOR_REORG: String = "retire_fleets_for_reorg"
 const EVENT_CREW_WAGES: String = "record_crew_wages"
+const EVENT_MUNICIPAL_DONATION: String = "record_municipal_donation"
+const EVENT_REGIME_TRIBUTE: String = "record_regime_tribute"
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -1066,6 +1068,9 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_CREW_WAGES:
 		record_crew_wages(ev["crew_payments"])
 		return {"ok": true}
+	if kind == EVENT_MUNICIPAL_DONATION or kind == EVENT_REGIME_TRIBUTE:
+		record_non_operating_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
 
@@ -1481,6 +1486,28 @@ func record_construction_direct_material_buy(
 		var nf: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf != null:
 			(nf as PnLBucket).capex_construction_materials_raw += trade_amount_raw
+
+
+func record_non_operating_transfer(
+		payer_account: Variant,
+		recipient_account: Variant,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var payer_p: Dictionary = _parse_acct_ref(payer_account)
+	if not payer_p.is_empty() and String(payer_p["type"]) != ACCT_MARS_POOL:
+		var pb: PnLBucket = _acct_bucket_parsed(payer_p)
+		pb.non_operating_expense_raw += amount_raw
+		var p_nf: Variant = _non_fleet_bucket_parsed(payer_p)
+		if p_nf != null:
+			(p_nf as PnLBucket).non_operating_expense_raw += amount_raw
+	var recip_p: Dictionary = _parse_acct_ref(recipient_account)
+	if not recip_p.is_empty() and String(recip_p["type"]) != ACCT_MARS_POOL:
+		var rb: PnLBucket = _acct_bucket_parsed(recip_p)
+		rb.non_operating_net_raw += amount_raw
+		var r_nf: Variant = _non_fleet_bucket_parsed(recip_p)
+		if r_nf != null:
+			(r_nf as PnLBucket).non_operating_net_raw += amount_raw
 
 
 func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:

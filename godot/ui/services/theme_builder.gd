@@ -709,6 +709,72 @@ func _build_theme() -> void:
 	_theme = th
 
 
+static func sync_option_button_items(
+		opt: OptionButton,
+		entries: Array,
+		selected_meta: String,
+		empty_text: String = "") -> int:
+	if opt == null:
+		return -1
+	var popup: PopupMenu = opt.get_popup()
+	if popup != null and popup.visible:
+		return opt.selected
+	if entries.is_empty():
+		var already_empty: bool = (opt.item_count == 1 and opt.disabled and opt.get_item_text(0) == empty_text)
+		if not already_empty:
+			opt.clear()
+			if not empty_text.is_empty():
+				opt.add_item(empty_text)
+				opt.set_item_metadata(0, "")
+		opt.disabled = true
+		return opt.selected
+
+	opt.disabled = false
+	var same_keys: bool = (opt.item_count == entries.size())
+	if same_keys:
+		for i in range(entries.size()):
+			var ed: Dictionary = entries[i] as Dictionary
+			var cur_mv: Variant = opt.get_item_metadata(i)
+			var cur_ms: String = "" if cur_mv == null else str(cur_mv)
+			var tgt_ms: String = str(ed.get("meta", ""))
+			if cur_ms != tgt_ms:
+				same_keys = false
+				break
+
+	var sel_idx: int = 0
+	var found_sel: bool = false
+	if same_keys:
+		for i in range(entries.size()):
+			var ed: Dictionary = entries[i] as Dictionary
+			var lbl: String = String(ed.get("label", ""))
+			var meta_s: String = str(ed.get("meta", ""))
+			var dis_v: bool = bool(ed.get("disabled", false))
+			if opt.get_item_text(i) != lbl:
+				opt.set_item_text(i, lbl)
+			if opt.is_item_disabled(i) != dis_v:
+				opt.set_item_disabled(i, dis_v)
+			if not found_sel and meta_s == selected_meta:
+				sel_idx = i
+				found_sel = true
+	else:
+		opt.clear()
+		for i in range(entries.size()):
+			var ed: Dictionary = entries[i] as Dictionary
+			var lbl: String = String(ed.get("label", ""))
+			var meta_s: String = String(ed.get("meta", ""))
+			var dis_v: bool = bool(ed.get("disabled", false))
+			opt.add_item(lbl, i)
+			opt.set_item_metadata(i, meta_s)
+			opt.set_item_disabled(i, dis_v)
+			if not found_sel and meta_s == selected_meta:
+				sel_idx = i
+				found_sel = true
+
+	if opt.item_count > 0 and opt.selected != sel_idx:
+		opt.select(sel_idx)
+	return sel_idx
+
+
 class ParchmentSurfaceOverlay extends Control:
 	var _fiber_tex: Texture2D = null
 	var _bleed: float = 5.0

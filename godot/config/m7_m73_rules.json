@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "donation_tiers_taels": [5000, 20000, 50000],
+  "contribution_weights": {
+    "per_donation_taels": 100,
+    "donation_points": 1,
+    "per_trade_tax_taels": 50,
+    "trade_tax_points": 1,
+    "per_land_rent_taels": 50,
+    "land_rent_points": 1,
+    "per_housing_building_points": 40,
+    "per_workshop_building_points": 60,
+    "mayor_project_completion_points": 500
+  },
+  "prestige": {
+    "per_contribution_point": 1,
+    "mayor_office_bonus_points": 200,
+    "ranks": [
+      {"level": 1, "min_points": 0, "title_zh": "初涉海貿"},
+      {"level": 2, "min_points": 200, "title_zh": "小有名氣"},
+      {"level": 3, "min_points": 600, "title_zh": "頗具名望"},
+      {"level": 4, "min_points": 1500, "title_zh": "商賈巨擘"},
+      {"level": 5, "min_points": 3500, "title_zh": "海商名門"},
+      {"level": 6, "min_points": 8000, "title_zh": "富甲天下"}
+    ]
+  },
+  "monthly_tribute": {
+    "interval_days": 30,
+    "treasury_reserve_floor_taels": 50000,
+    "surplus_tribute_pct": 10,
+    "max_recent_records": 30
+  },
+  "mayor_election": {
+    "min_city_contribution_points": 200,
+    "vacant_election_days": 7,
+    "challenge_election_days": 7,
+    "term_days": 360,
+    "max_recent_records": 20
+  },
+  "mayor_powers": {
+    "port_project_post_fee_reserve_floor_taels": 20000,
+    "allowed_trade_tax_rates_pct": [0, 1, 2, 3, 4, 5],
+    "tax_rate_cooldown_days": 30
+  }
+}

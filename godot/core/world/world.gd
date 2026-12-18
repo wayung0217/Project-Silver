@@ -33,6 +33,8 @@ const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 const Construction = preload("res://core/economy/construction.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
+const MunicipalRules = preload("res://core/world/municipal_rules.gd")
+const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -40,6 +42,7 @@ const ERR_KEY: String = "KeyError"
 const ERR_RUNTIME: String = "RuntimeError"
 const ERR_OWNERSHIP: String = "FleetOwnershipError"
 const ERR_PERMISSION: String = "PermissionError"
+const ERR_PREREQ: String = "PrerequisiteError"
 const ERR_NOT_DOCKED: String = "FleetNotDockedError"
 const ERR_INSUFFICIENT_FUNDS: String = "InsufficientFundsError"
 const ERR_CONSERVATION: String = "ConservationError"
@@ -234,6 +237,7 @@ var _harbor_lighterage_manager: HarborLighterage = null
 var _accounting_engine: Accounting = null
 var _shipbuilding_manager: Shipbuilding = null
 var _port_project_manager: PortProjects = null
+var _municipal_governance: MunicipalGovernance = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 
@@ -339,6 +343,18 @@ static func create(params: Dictionary) -> Dictionary:
 		if not (ppm_v is PortProjects):
 			return _fail_res(ERR_TYPE)
 		world._port_project_manager = ppm_v
+
+	var mg_v: Variant = params.get("municipal_governance", null)
+	if mg_v != null:
+		if not (mg_v is MunicipalGovernance):
+			return _fail_res(ERR_TYPE)
+		world._municipal_governance = mg_v
+	else:
+		var m_load: Dictionary = MunicipalRules.load_config()
+		if bool(m_load.get("ok", false)):
+			var m_cr: Dictionary = MunicipalGovernance.create(false, m_load["config"], money_scale)
+			if bool(m_cr.get("ok", false)):
+				world._municipal_governance = m_cr["manager"]
 
 	var acc_v: Variant = params.get("accounting_engine", null)
 	if acc_v != null:
@@ -924,6 +940,126 @@ func supply_port_project_from_warehouse(
 	if not acc_r.get("ok", false):
 		return acc_r
 	return res
+
+
+# ---------------------------------------------------------------- M7-3 市政公庫、上貢與市長施政
+
+func municipal_governance() -> MunicipalGovernance:
+	return _municipal_governance
+
+
+func municipal_rules() -> Dictionary:
+	return _municipal_governance.rules() if _municipal_governance != null else {}
+
+
+func player_donate_to_city_treasury(
+		player_account: Variant,
+		city_id: String,
+		amount_taels: int) -> Dictionary:
+	if _municipal_governance == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var acct: Array = pa["acct"] as Array
+	var has_wh: bool = get_player_warehouse(city_id, String(pa["entity_id"])) != null
+	var res: Dictionary = _municipal_governance.donate_to_city_treasury(
+		_ledger, _cities, city_id, acct, has_wh, amount_taels, active_round_index()
+	)
+	if not bool(res.get("ok", false)):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not bool(acc_r.get("ok", false)):
+		return acc_r
+	return res
+
+
+func player_register_mayor_candidacy(player_account: Variant, city_id: String) -> Dictionary:
+	if _municipal_governance == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var acct: Array = pa["acct"] as Array
+	var has_wh: bool = get_player_warehouse(city_id, String(pa["entity_id"])) != null
+	return _municipal_governance.register_mayor_candidacy(
+		_ledger, _cities, city_id, acct, has_wh, _current_day
+	)
+
+
+func mayor_start_port_project(
+		player_account: Variant,
+		city_id: String,
+		project_type: String) -> Dictionary:
+	if _municipal_governance == null or _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	if not _cities.has(city_id):
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	if not _municipal_governance.enabled():
+		return {"ok": false, "error": ERR_PERMISSION, "message": "市政治理模組尚未啟用"}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var cur_gov: Variant = sim.governor_account()
+	var acct: Array = pa["acct"] as Array
+	if cur_gov == null or String((cur_gov as Array)[ACCT_TYPE_POS]) != String(acct[ACCT_TYPE_POS]) \
+			or String((cur_gov as Array)[ACCT_ENTITY_POS]) != String(acct[ACCT_ENTITY_POS]):
+		return {"ok": false, "error": ERR_PERMISSION, "message": "唯有本港現任玩家市長方可代公庫發起港務工程"}
+	if not sim.separate_city_treasury_enabled():
+		return {"ok": false, "error": ERR_PREREQ, "message": "此港尚未啟用獨立市政公庫"}
+	var treas_acct: Array = sim.municipal_treasury_account()
+	var reserve_floor_raw: int = _municipal_governance.post_fee_reserve_floor_raw()
+	_sync_world_ctx_clock()
+	var res: Dictionary = _port_project_manager.start_project(
+		_world_ctx, city_id, project_type, treas_acct, reserve_floor_raw
+	)
+	if not bool(res.get("ok", false)):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not bool(acc_r.get("ok", false)):
+		return acc_r
+	return res
+
+
+func mayor_set_city_trade_tax_rate(
+		player_account: Variant,
+		city_id: String,
+		rate_pct: int) -> Dictionary:
+	if _municipal_governance == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	if not _cities.has(city_id):
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	var sim: SingleCitySimulation = _cities[city_id]
+	return _municipal_governance.validate_and_apply_tax_rate(
+		sim, pa["acct"] as Array, rate_pct, _current_day
+	)
+
+
+func inspect_city_municipal_governance(player_account: Variant, city_id: String) -> Dictionary:
+	if _municipal_governance == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var has_wh: bool = get_player_warehouse(city_id, String(pa["entity_id"])) != null
+	return _municipal_governance.inspect_city_governance(
+		_ledger, _cities, pa["acct"] as Array, has_wh, city_id, _current_day
+	)
+
+
+func inspect_player_prestige(player_account: Variant) -> Dictionary:
+	if _municipal_governance == null:
+		return _fail_res(ERR_RUNTIME)
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	return _municipal_governance.compute_player_prestige(
+		_ledger, pa["acct"] as Array, _cities
+	)
 
 
 # ---------------------------------------------------------------- 玩家自動航線管理
@@ -2365,6 +2501,14 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		var pp_res: Dictionary = _port_project_manager.run_daily_settlement_step(_world_ctx, day_index)
 		if not pp_res.get("ok", false):
 			return pp_res
+		if _municipal_governance != null and _municipal_governance.enabled():
+			for comp_v in (pp_res.get("completed_today", []) as Array):
+				var comp_d: Dictionary = comp_v
+				var p_cid: String = String(comp_d.get("city_id", ""))
+				if _cities.has(p_cid):
+					_municipal_governance.on_port_project_completed(
+						p_cid, comp_d, day_index, (_cities[p_cid] as SingleCitySimulation).governor_account()
+					)
 
 	# Step 10：開盤定價重算、全城單城守恆與會計日結群組損益直通
 	var city_reports: Array = []
@@ -2460,6 +2604,21 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 			if track_time:
 				_add_phase_usec("day_trader_advisor_plan", Time.get_ticks_usec() - t_adv)
 
+	var municipal_tributes: Array = []
+	var municipal_elections: Array = []
+	# Step 11b.5：M7-3 市政治理日結（月度公庫盈餘上貢政權 ＋ 市長競選揭曉／任期改選）
+	if _municipal_governance != null and _municipal_governance.enabled():
+		var mg_res: Dictionary = _municipal_governance.run_daily_settlement_step(
+			_ledger, _cities, _city_ids, day_index
+		)
+		if not bool(mg_res.get("ok", false)):
+			return mg_res
+		var acc_mg: Dictionary = _consume_accounting_events(mg_res.get("accounting_events", []))
+		if not bool(acc_mg.get("ok", false)):
+			return acc_mg
+		municipal_tributes = mg_res.get("tributes_today", []) as Array
+		municipal_elections = mg_res.get("elections_today", []) as Array
+
 	# Step 11c：全圖金錢與全世界貨物雙重守恆強制核對
 	var t_cons: int = Time.get_ticks_usec() if track_time else 0
 	if not _ledger.assert_conservation(day_index):
@@ -2488,6 +2647,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		"day_index": day_index,
 		"city_reports": city_reports,
 		"crew_wage_payments": crew_payments,
+		"municipal_tributes": municipal_tributes,
+		"municipal_elections": municipal_elections,
 		"money_conservation": money_conservation,
 		"global_goods_conservation": goods_conservation,
 	}
@@ -2770,6 +2931,7 @@ func export_save_state() -> Dictionary:
 		"harbor_lighterage": _harbor_lighterage_manager.export_save_state() if _harbor_lighterage_manager != null else null,
 		"shipbuilding": _shipbuilding_manager.export_save_state() if _shipbuilding_manager != null else null,
 		"port_projects": _port_project_manager.export_save_state() if _port_project_manager != null else null,
+		"municipal_governance": _municipal_governance.export_save_state() if _municipal_governance != null else null,
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
@@ -2820,6 +2982,10 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var pp_res: Dictionary = _port_project_manager.restore_save_state(st.get("port_projects", null))
 		if not bool(pp_res.get("ok", false)):
 			return pp_res
+	if _municipal_governance != null:
+		var mg_res: Dictionary = _municipal_governance.restore_save_state(st.get("municipal_governance", null))
+		if not bool(mg_res.get("ok", false)):
+			return mg_res
 	if _city_expansion_handler != null and st.get("city_expansion", null) != null:
 		var ce_res: Dictionary = (_city_expansion_handler as Object).call("restore_save_state", st["city_expansion"] as Dictionary)
 		if not bool(ce_res.get("ok", false)):

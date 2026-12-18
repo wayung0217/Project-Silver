@@ -1218,6 +1218,26 @@ func city_lord_account() -> Array:
 func governor_account() -> Variant:
 	return _copy_acct(_governor_account as Array) if _governor_account != null else null
 
+func set_governor_account(raw_gov_lord: Variant) -> Dictionary:
+	if raw_gov_lord == null:
+		_governor_account = null
+		return {"ok": true, "governor_account": null}
+	var ga: Array = _normalize_acct_ref(raw_gov_lord, _ledger)
+	if ga.is_empty() or GOVERNOR_ALLOWED_TYPES.find(String(ga[ACCT_TYPE_POS])) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "市長個人私庫僅限 player 或 trader 帳戶"}
+	if _find_acct_idx(_ledger, ga) < 0:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到市長帳戶"}
+	_governor_account = ga
+	return {"ok": true, "governor_account": _copy_acct(ga)}
+
+func set_trade_tax_rate(new_rate: PackedInt64Array) -> Dictionary:
+	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "貿易稅率必須為非負精確分數"}
+	_config["trade_tax_rate"] = new_rate.duplicate()
+	if _market != null:
+		_market.trade_tax_rate = new_rate.duplicate()
+	return {"ok": true, "trade_tax_rate": new_rate.duplicate()}
+
 func municipal_treasury_account() -> Array:
 	return _copy_acct(_municipal_treasury_account)
 
@@ -2471,6 +2491,7 @@ func export_save_state() -> Dictionary:
 		"buy_order_book": _buy_order_book.export_save_state(),
 		"construction_manager": _construction_manager.export_save_state() if _construction_manager != null else null,
 		"housing_zone_quota_fallback": _housing_zone_quota.export_save_state() if (_construction_manager == null and _housing_zone_quota != null) else null,
+		"governor_account": governor_account(),
 	}
 
 
@@ -2512,6 +2533,15 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	var m_res: Dictionary = _market.restore_save_state(st["market"] as Dictionary)
 	if not bool(m_res.get("ok", false)):
 		return m_res
+	_config["trade_tax_rate"] = _market.trade_tax_rate.duplicate()
+
+	if st.has("governor_account"):
+		var gov_res: Dictionary = set_governor_account(st["governor_account"])
+		if not bool(gov_res.get("ok", false)):
+			return gov_res
+	else:
+		_governor_account = null
+
 	var bo_res: Dictionary = _buy_order_book.restore_save_state(st["buy_order_book"] as Dictionary)
 	if not bool(bo_res.get("ok", false)):
 		return bo_res

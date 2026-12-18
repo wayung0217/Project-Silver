@@ -95,6 +95,16 @@ var _fleet_hint_lbl: Label = null
 var _sites_vbox: VBoxContainer = null
 var _supply_wh_buttons: Dictionary = {}
 var _supply_fleet_buttons: Dictionary = {}
+var _zone_quota_keys: Array = []
+var _zone_quota_cards: Dictionary = {}
+var _rent_sched_keys: Array = []
+var _rent_sched_labels: Dictionary = {}
+var _switcher_keys: Array = []
+var _switcher_buttons: Array = []
+var _last_switcher_sel: int = -1
+var _class_table_caches: Dictionary = {}
+var _site_keys: Array = []
+var _site_cards: Dictionary = {}
 var _status_lbl: Label = null
 
 
@@ -624,51 +634,64 @@ func refresh() -> void:
 func _render_quota_and_build_quote() -> void:
 	var d: Dictionary = _last_data
 	var ring_counts: Dictionary = d.get("ring_counts", {}) as Dictionary
-	_clear_children(_zone_quota_box)
 	var quota_rows: Array = d.get("zone_quota_rows", []) as Array
-	for zi in range(quota_rows.size()):
-		var zr: Dictionary = quota_rows[zi]
-		var zkey: String = String(zr.get("zone_ring", ""))
-		var zcard := PanelContainer.new()
-		zcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		zcard.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(10, 6, zi > 0))
-		_zone_quota_box.add_child(zcard)
+	var new_q_keys: Array = []
+	for zr_v in quota_rows:
+		new_q_keys.append(String((zr_v as Dictionary).get("zone_ring", "")))
 
-		var zvb := VBoxContainer.new()
-		zvb.add_theme_constant_override("separation", 3)
-		zcard.add_child(zvb)
+	if new_q_keys != _zone_quota_keys or _zone_quota_cards.is_empty():
+		_clear_children(_zone_quota_box)
+		_zone_quota_cards.clear()
+		_zone_quota_keys = new_q_keys.duplicate()
+		for zi in range(quota_rows.size()):
+			var zr: Dictionary = quota_rows[zi]
+			var zkey: String = String(zr.get("zone_ring", ""))
+			var zcard := PanelContainer.new()
+			zcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			zcard.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(10, 6, zi > 0))
+			_zone_quota_box.add_child(zcard)
 
-		var z_nm := Label.new()
-		z_nm.text = "%s（本號 %d 棟）" % [String(zr["zone_label_zh"]), int(ring_counts.get(zkey, 0))]
-		z_nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		z_nm.add_theme_font_override("font", _tb.bold_font())
-		z_nm.add_theme_font_size_override("font_size", 14)
-		z_nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		zvb.add_child(z_nm)
+			var zvb := VBoxContainer.new()
+			zvb.add_theme_constant_override("separation", 3)
+			zcard.add_child(zvb)
 
-		var z_rem := Label.new()
-		z_rem.text = "剩餘可建：%s" % String(zr["remaining_beds_text"])
-		z_rem.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		z_rem.add_theme_font_size_override("font_size", 13)
-		z_rem.add_theme_color_override("font_color", _assets.color_of("profit_green"))
-		_tb.apply_bold_numeric_font(z_rem)
-		zvb.add_child(z_rem)
+			var z_nm := Label.new()
+			z_nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			z_nm.add_theme_font_override("font", _tb.bold_font())
+			z_nm.add_theme_font_size_override("font_size", 14)
+			z_nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			zvb.add_child(z_nm)
 
-		var z_use := Label.new()
-		z_use.text = "已建 %s ／ 上限 %s" % [String(zr["used_text"]), String(zr["capacity_text"])]
-		z_use.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		z_use.add_theme_font_size_override("font_size", 12)
-		z_use.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_tb.apply_numeric_font(z_use)
-		zvb.add_child(z_use)
+			var z_rem := Label.new()
+			z_rem.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			z_rem.add_theme_font_size_override("font_size", 13)
+			z_rem.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+			_tb.apply_bold_numeric_font(z_rem)
+			zvb.add_child(z_rem)
 
-		var z_lr := Label.new()
-		z_lr.text = "地租 %s" % String(zr["land_rent_text"])
-		z_lr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		z_lr.add_theme_font_size_override("font_size", 12)
-		z_lr.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
-		_tb.apply_numeric_font(z_lr)
-		zvb.add_child(z_lr)
+			var z_use := Label.new()
+			z_use.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			z_use.add_theme_font_size_override("font_size", 12)
+			z_use.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			_tb.apply_numeric_font(z_use)
+			zvb.add_child(z_use)
+
+			var z_lr := Label.new()
+			z_lr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			z_lr.add_theme_font_size_override("font_size", 12)
+			z_lr.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
+			_tb.apply_numeric_font(z_lr)
+			zvb.add_child(z_lr)
+			_zone_quota_cards[zkey] = {"z_nm": z_nm, "z_rem": z_rem, "z_use": z_use, "z_lr": z_lr}
+
+	for zr_v2 in quota_rows:
+		var zr2: Dictionary = zr_v2
+		var zkey2: String = String(zr2.get("zone_ring", ""))
+		var zc: Dictionary = _zone_quota_cards[zkey2]
+		(zc["z_nm"] as Label).text = "%s（本號 %d 棟）" % [String(zr2["zone_label_zh"]), int(ring_counts.get(zkey2, 0))]
+		(zc["z_rem"] as Label).text = "剩餘可建：%s" % String(zr2["remaining_beds_text"])
+		(zc["z_use"] as Label).text = "已建 %s ／ 上限 %s" % [String(zr2["used_text"]), String(zr2["capacity_text"])]
+		(zc["z_lr"] as Label).text = "地租 %s" % String(zr2["land_rent_text"])
 
 	_city_ref_lbl.text = "全城佔床率：%s / %s 床（%s · 共 %d 棟）" % [
 		_session.format_int_comma(int(d.get("city_occupied_beds", 0))),
@@ -676,16 +699,29 @@ func _render_quota_and_build_quote() -> void:
 		String(d.get("city_occupancy_pct_text", "0.0%")),
 		int(d.get("city_total_buildings", 0)),
 	]
-	_clear_children(_rent_sched_box)
-	for rs_v in d.get("rent_schedule", []):
-		var rs: Dictionary = rs_v
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "%s：%s" % [String(rs["name_zh"]), String(rs["rate_text"])]
-		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", _assets.color_of(String(rs["color_key"])))
-		_tb.apply_numeric_font(lbl)
-		_rent_sched_box.add_child(lbl)
+	var r_sched: Array = d.get("rent_schedule", []) as Array
+	var new_r_keys: Array = []
+	for rs_v in r_sched:
+		new_r_keys.append(String((rs_v as Dictionary)["name_zh"]))
+	if new_r_keys != _rent_sched_keys or _rent_sched_labels.is_empty():
+		_clear_children(_rent_sched_box)
+		_rent_sched_labels.clear()
+		_rent_sched_keys = new_r_keys.duplicate()
+		for rs_v2 in r_sched:
+			var rs2: Dictionary = rs_v2
+			var r_nm: String = String(rs2["name_zh"])
+			var lbl := Label.new()
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.add_theme_font_size_override("font_size", 12)
+			_tb.apply_numeric_font(lbl)
+			_rent_sched_box.add_child(lbl)
+			_rent_sched_labels[r_nm] = lbl
+	for rs_v3 in r_sched:
+		var rs3: Dictionary = rs_v3
+		var r_nm2: String = String(rs3["name_zh"])
+		var r_lbl: Label = _rent_sched_labels[r_nm2]
+		r_lbl.text = "%s：%s" % [r_nm2, String(rs3["rate_text"])]
+		r_lbl.add_theme_color_override("font_color", _assets.color_of(String(rs3["color_key"])))
 
 	var bq: Dictionary = d.get("build_quote", {}) as Dictionary
 	if bq.is_empty():
@@ -712,26 +748,41 @@ func _render_populated_state() -> void:
 		return
 	_selected_idx = clampi(_selected_idx, 0, buildings.size() - 1)
 
-	_clear_children(_switcher_box)
-	for i in range(buildings.size()):
-		var b: Dictionary = buildings[i]
-		var sb_btn := Button.new()
-		sb_btn.name = "BtnHouseIdx_%d" % i
-		sb_btn.text = "%s｜%d/%d人 (%s)" % [
+	var new_b_keys: Array = []
+	for b_v in buildings:
+		new_b_keys.append(String((b_v as Dictionary).get("building_id", "")))
+
+	if new_b_keys != _switcher_keys or _switcher_buttons.size() != buildings.size():
+		_clear_children(_switcher_box)
+		_switcher_buttons.clear()
+		_switcher_keys = new_b_keys.duplicate()
+		_last_switcher_sel = -1
+		for i in range(buildings.size()):
+			var sb_btn := Button.new()
+			sb_btn.name = "BtnHouseIdx_%d" % i
+			sb_btn.custom_minimum_size = Vector2(200.0, 26.0)
+			_tb.apply_numeric_font(sb_btn)
+			var cap_i: int = i
+			sb_btn.pressed.connect(func() -> void: select_building(cap_i))
+			_switcher_box.add_child(sb_btn)
+			_switcher_buttons.append(sb_btn)
+
+	var sel_changed: bool = (_last_switcher_sel != _selected_idx)
+	_last_switcher_sel = _selected_idx
+	for i2 in range(buildings.size()):
+		var b: Dictionary = buildings[i2]
+		var sb_btn2: Button = _switcher_buttons[i2]
+		sb_btn2.text = "%s｜%d/%d人 (%s)" % [
 			String(b["zone_label_zh"]),
 			int(b["occupied"]),
 			int(b["beds"]),
 			String(b["net_noi_text"]),
 		]
-		sb_btn.custom_minimum_size = Vector2(200.0, 26.0)
-		if i == _selected_idx:
-			_tb.style_compact_active_subtab(sb_btn, [10, 2])
-		else:
-			_tb.style_compact_inactive_subtab(sb_btn, [10, 2])
-		_tb.apply_numeric_font(sb_btn)
-		var cap_i: int = i
-		sb_btn.pressed.connect(func() -> void: select_building(cap_i))
-		_switcher_box.add_child(sb_btn)
+		if sel_changed:
+			if i2 == _selected_idx:
+				_tb.style_compact_active_subtab(sb_btn2, [10, 2])
+			else:
+				_tb.style_compact_inactive_subtab(sb_btn2, [10, 2])
 
 	var sel_b: Dictionary = buildings[_selected_idx]
 	_single_title_lbl.text = "院落 %s｜%s（%d / %d 人 · %s）" % [
@@ -757,83 +808,95 @@ func _render_populated_state() -> void:
 
 
 func _render_class_table(box: VBoxContainer, rows: Array) -> void:
-	_clear_children(box)
-	for i in range(rows.size()):
-		var r: Dictionary = rows[i]
-		var rp := PanelContainer.new()
-		rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(i, false, 8, 4))
-		box.add_child(rp)
+	var cache: Dictionary = _class_table_caches.get(box, {}) as Dictionary
+	var cached_keys: Array = cache.get("keys", []) as Array
+	var cached_rows: Array = cache.get("rows", []) as Array
+	var new_keys: Array = []
+	for r_v in rows:
+		new_keys.append(String((r_v as Dictionary).get("name_zh", "")))
 
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 6)
-		rp.add_child(hb)
+	if new_keys != cached_keys or cached_rows.size() != rows.size():
+		_clear_children(box)
+		cached_rows = []
+		for i in range(rows.size()):
+			var r: Dictionary = rows[i]
+			var rp := PanelContainer.new()
+			rp.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(i, false, 8, 4))
+			box.add_child(rp)
 
-		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(7.0, 13.0)
-		sw.color = _assets.color_of(String(r["color_key"]))
-		hb.add_child(sw)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 6)
+			rp.add_child(hb)
 
-		var nm := Label.new()
-		nm.text = String(r["name_zh"])
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.add_theme_font_override("font", _tb.bold_font())
-		nm.add_theme_font_size_override("font_size", 13)
-		nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		hb.add_child(nm)
+			var sw := ColorRect.new()
+			sw.custom_minimum_size = Vector2(7.0, 13.0)
+			sw.color = _assets.color_of(String(r["color_key"]))
+			hb.add_child(sw)
 
-		var rate_l := Label.new()
-		rate_l.text = "%s/日" % String(r["rate_text"])
-		rate_l.custom_minimum_size = Vector2(74.0, 0.0)
-		rate_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		rate_l.add_theme_font_size_override("font_size", 12)
-		rate_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_tb.apply_numeric_font(rate_l)
-		hb.add_child(rate_l)
+			var nm := Label.new()
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.add_theme_font_override("font", _tb.bold_font())
+			nm.add_theme_font_size_override("font_size", 13)
+			nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			hb.add_child(nm)
 
-		var cnt_l := Label.new()
-		cnt_l.text = "%d 人" % int(r["count"])
-		cnt_l.custom_minimum_size = Vector2(54.0, 0.0)
-		cnt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		cnt_l.add_theme_font_size_override("font_size", 13)
-		cnt_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		_tb.apply_numeric_font(cnt_l)
-		hb.add_child(cnt_l)
+			var rate_l := Label.new()
+			rate_l.custom_minimum_size = Vector2(74.0, 0.0)
+			rate_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			rate_l.add_theme_font_size_override("font_size", 12)
+			rate_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			_tb.apply_numeric_font(rate_l)
+			hb.add_child(rate_l)
 
-		var sub_l := Label.new()
-		sub_l.text = String(r["subtotal_text"])
-		sub_l.custom_minimum_size = Vector2(78.0, 0.0)
-		sub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		sub_l.add_theme_font_size_override("font_size", 13)
-		sub_l.add_theme_color_override("font_color", _assets.color_of("profit_green"))
-		_tb.apply_bold_numeric_font(sub_l)
-		hb.add_child(sub_l)
+			var cnt_l := Label.new()
+			cnt_l.custom_minimum_size = Vector2(54.0, 0.0)
+			cnt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cnt_l.add_theme_font_size_override("font_size", 13)
+			cnt_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			_tb.apply_numeric_font(cnt_l)
+			hb.add_child(cnt_l)
+
+			var sub_l := Label.new()
+			sub_l.custom_minimum_size = Vector2(78.0, 0.0)
+			sub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			sub_l.add_theme_font_size_override("font_size", 13)
+			sub_l.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+			_tb.apply_bold_numeric_font(sub_l)
+			hb.add_child(sub_l)
+			cached_rows.append({"sw": sw, "nm": nm, "rate_l": rate_l, "cnt_l": cnt_l, "sub_l": sub_l})
+		_class_table_caches[box] = {"keys": new_keys.duplicate(), "rows": cached_rows}
+
+	for i2 in range(rows.size()):
+		var r2: Dictionary = rows[i2]
+		var cr: Dictionary = cached_rows[i2]
+		(cr["sw"] as ColorRect).color = _assets.color_of(String(r2["color_key"]))
+		(cr["nm"] as Label).text = String(r2["name_zh"])
+		(cr["rate_l"] as Label).text = "%s/日" % String(r2["rate_text"])
+		(cr["cnt_l"] as Label).text = "%d 人" % int(r2["count"])
+		(cr["sub_l"] as Label).text = String(r2["subtotal_text"])
 
 
 func _render_construction_sites() -> void:
 	var d: Dictionary = _last_data
 	var docked: Array = d.get("docked_fleets", []) as Array
-	_opt_supply_fleet.clear()
 	var active_fl: Dictionary = {}
 	if docked.is_empty():
-		_opt_supply_fleet.add_item("（本港無停泊船隊）")
-		_opt_supply_fleet.disabled = true
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "（本港無停泊船隊）")
 		_selected_fleet_id = ""
 		_fleet_hint_lbl.text = "無停泊船隊，暫僅可由商棧投料"
+		_fleet_hint_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	else:
-		_opt_supply_fleet.disabled = false
-		var sel_idx: int = 0
-		for i in range(docked.size()):
-			var fl_d: Dictionary = docked[i]
+		var fleet_entries: Array = []
+		for fl_v in docked:
+			var fl_d: Dictionary = fl_v
 			var fid: String = String(fl_d["fleet_id"])
-			_opt_supply_fleet.add_item(String(fl_d["display_name"]), i)
-			_opt_supply_fleet.set_item_metadata(i, fid)
+			fleet_entries.append({"meta": fid, "label": String(fl_d["display_name"]), "disabled": false})
 			if fid == _selected_fleet_id:
-				sel_idx = i
 				active_fl = fl_d
 		if active_fl.is_empty():
 			active_fl = docked[0]
 			_selected_fleet_id = String(active_fl["fleet_id"])
-		_opt_supply_fleet.select(sel_idx)
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "（本港無停泊船隊）")
 		if bool(active_fl.get("is_repairing", false)):
 			_fleet_hint_lbl.text = "%s 正在船塢維修中（剩 %d 小時），暫不可投料" % [
 				String(active_fl["display_name"]),
@@ -844,94 +907,100 @@ func _render_construction_sites() -> void:
 			_fleet_hint_lbl.text = "可免稅補料之選定船隊：%s" % String(active_fl["display_name"])
 			_fleet_hint_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 
-	_clear_children(_sites_vbox)
-	_supply_wh_buttons.clear()
-	_supply_fleet_buttons.clear()
-
 	var sites: Array = d.get("construction_sites", []) as Array
-	if sites.is_empty():
-		var none_l := Label.new()
-		none_l.text = "本港目前無進行中之住宅建案工地"
-		none_l.add_theme_font_size_override("font_size", 13)
-		none_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_sites_vbox.add_child(none_l)
+	var new_site_keys: Array = []
+	for s_v in sites:
+		var sd: Dictionary = s_v
+		new_site_keys.append("%s:%d" % [String(sd["project_id"]), (sd.get("materials", []) as Array).size()])
+
+	if new_site_keys.is_empty():
+		if not _site_keys.is_empty() or _sites_vbox.get_child_count() == 0:
+			_clear_children(_sites_vbox)
+			_supply_wh_buttons.clear()
+			_supply_fleet_buttons.clear()
+			_site_cards.clear()
+			_site_keys = []
+			var none_l := Label.new()
+			none_l.text = "本港目前無進行中之住宅建案工地"
+			none_l.add_theme_font_size_override("font_size", 13)
+			none_l.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			_sites_vbox.add_child(none_l)
 		return
 
-	for si in range(sites.size()):
-		var s: Dictionary = sites[si]
-		var sid: String = String(s["project_id"])
-		var is_gathering: bool = String(s["status"]) == "gathering_materials"
+	if new_site_keys != _site_keys or _site_cards.is_empty():
+		_clear_children(_sites_vbox)
+		_supply_wh_buttons.clear()
+		_supply_fleet_buttons.clear()
+		_site_cards.clear()
+		_site_keys = new_site_keys.duplicate()
+		for si in range(sites.size()):
+			var s: Dictionary = sites[si]
+			var sid: String = String(s["project_id"])
+			var is_gathering: bool = String(s["status"]) == "gathering_materials"
 
-		var card := PanelContainer.new()
-		card.name = "HousingSiteCard_%s" % sid
-		card.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(si, is_gathering, 10, 8))
-		_sites_vbox.add_child(card)
+			var card := PanelContainer.new()
+			card.name = "HousingSiteCard_%s" % sid
+			card.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(si, is_gathering, 10, 8))
+			_sites_vbox.add_child(card)
 
-		var cvb := VBoxContainer.new()
-		cvb.add_theme_constant_override("separation", 6)
-		card.add_child(cvb)
+			var cvb := VBoxContainer.new()
+			cvb.add_theme_constant_override("separation", 6)
+			card.add_child(cvb)
 
-		var top_hb := HBoxContainer.new()
-		top_hb.add_theme_constant_override("separation", 8)
-		cvb.add_child(top_hb)
+			var top_hb := HBoxContainer.new()
+			top_hb.add_theme_constant_override("separation", 8)
+			cvb.add_child(top_hb)
 
-		var ttl := Label.new()
-		ttl.text = "%s · %s" % [String(s["title_zh"]), String(s["subtitle_zh"])]
-		ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ttl.add_theme_font_override("font", _tb.bold_font())
-		ttl.add_theme_font_size_override("font_size", 14)
-		ttl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		top_hb.add_child(ttl)
+			var ttl := Label.new()
+			ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ttl.add_theme_font_override("font", _tb.bold_font())
+			ttl.add_theme_font_size_override("font_size", 14)
+			ttl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			top_hb.add_child(ttl)
 
-		var st_lbl := Label.new()
-		st_lbl.text = String(s["status_label"])
-		st_lbl.add_theme_font_override("font", _tb.bold_font())
-		st_lbl.add_theme_font_size_override("font_size", 13)
-		st_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red" if is_gathering else "profit_green"))
-		_tb.apply_bold_numeric_font(st_lbl)
-		top_hb.add_child(st_lbl)
+			var st_lbl := Label.new()
+			st_lbl.add_theme_font_override("font", _tb.bold_font())
+			st_lbl.add_theme_font_size_override("font_size", 13)
+			_tb.apply_bold_numeric_font(st_lbl)
+			top_hb.add_child(st_lbl)
 
-		for mr_v in (s.get("materials", []) as Array):
-			var mr: Dictionary = mr_v
-			var m_hb := HBoxContainer.new()
-			m_hb.add_theme_constant_override("separation", 8)
-			cvb.add_child(m_hb)
+			var mat_rows: Array = []
+			for _mr_v in (s.get("materials", []) as Array):
+				var m_hb := HBoxContainer.new()
+				m_hb.add_theme_constant_override("separation", 8)
+				cvb.add_child(m_hb)
 
-			var mn := Label.new()
-			mn.text = String(mr["name_zh"])
-			mn.custom_minimum_size = Vector2(56.0, 0.0)
-			mn.add_theme_font_size_override("font_size", 13)
-			mn.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			m_hb.add_child(mn)
+				var mn := Label.new()
+				mn.custom_minimum_size = Vector2(56.0, 0.0)
+				mn.add_theme_font_size_override("font_size", 13)
+				mn.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				m_hb.add_child(mn)
 
-			var mp := Label.new()
-			mp.text = String(mr["progress_text"])
-			mp.custom_minimum_size = Vector2(68.0, 0.0)
-			mp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			mp.add_theme_font_size_override("font_size", 13)
-			mp.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			_tb.apply_bold_numeric_font(mp)
-			m_hb.add_child(mp)
+				var mp := Label.new()
+				mp.custom_minimum_size = Vector2(68.0, 0.0)
+				mp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				mp.add_theme_font_size_override("font_size", 13)
+				mp.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				_tb.apply_bold_numeric_font(mp)
+				m_hb.add_child(mp)
 
-			var mwh := Label.new()
-			mwh.text = "棧存 %s" % String(mr["warehouse_stock_text"])
-			mwh.custom_minimum_size = Vector2(72.0, 0.0)
-			mwh.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			mwh.add_theme_font_size_override("font_size", 12)
-			mwh.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_tb.apply_numeric_font(mwh)
-			m_hb.add_child(mwh)
+				var mwh := Label.new()
+				mwh.custom_minimum_size = Vector2(72.0, 0.0)
+				mwh.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				mwh.add_theme_font_size_override("font_size", 12)
+				mwh.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+				_tb.apply_numeric_font(mwh)
+				m_hb.add_child(mwh)
 
-			var mbo := Label.new()
-			mbo.text = String(mr["buy_order_status_text"])
-			mbo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			mbo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			mbo.add_theme_font_size_override("font_size", 12)
-			mbo.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
-			_tb.apply_numeric_font(mbo)
-			m_hb.add_child(mbo)
+				var mbo := Label.new()
+				mbo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				mbo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				mbo.add_theme_font_size_override("font_size", 12)
+				mbo.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
+				_tb.apply_numeric_font(mbo)
+				m_hb.add_child(mbo)
+				mat_rows.append({"mn": mn, "mp": mp, "mwh": mwh, "mbo": mbo})
 
-		if is_gathering:
 			var act_hb := HBoxContainer.new()
 			act_hb.add_theme_constant_override("separation", 8)
 			cvb.add_child(act_hb)
@@ -941,25 +1010,67 @@ func _render_construction_sites() -> void:
 			b_wh.text = "商棧投料"
 			b_wh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b_wh.custom_minimum_size = Vector2(0.0, 30.0)
-			b_wh.disabled = not bool(s.get("can_supply_from_warehouse", false))
 			_tb.style_compact_primary_button(b_wh, [10, 3])
 			var cap_sid_w: String = sid
 			b_wh.pressed.connect(func() -> void: execute_supply_site(cap_sid_w, false))
 			act_hb.add_child(b_wh)
-			_supply_wh_buttons[sid] = b_wh
 
-			var fl_map: Dictionary = s.get("fleet_supply_map", {}) as Dictionary
 			var b_fl := Button.new()
 			b_fl.name = "BtnSupplyHousingFleet_%s" % sid
 			b_fl.text = "船艙投料"
 			b_fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b_fl.custom_minimum_size = Vector2(0.0, 30.0)
-			b_fl.disabled = _selected_fleet_id.is_empty() or not bool(fl_map.get(_selected_fleet_id, false))
 			_tb.style_compact_secondary_button(b_fl, [10, 3])
 			var cap_sid_f: String = sid
 			b_fl.pressed.connect(func() -> void: execute_supply_site(cap_sid_f, true))
 			act_hb.add_child(b_fl)
-			_supply_fleet_buttons[sid] = b_fl
+
+			_site_cards[sid] = {
+				"row_idx": si,
+				"card": card,
+				"ttl": ttl,
+				"st_lbl": st_lbl,
+				"mat_rows": mat_rows,
+				"act_hb": act_hb,
+				"b_wh": b_wh,
+				"b_fl": b_fl,
+				"last_gathering": is_gathering,
+			}
+
+	for s_v2 in sites:
+		var s2: Dictionary = s_v2
+		var sid2: String = String(s2["project_id"])
+		var is_gathering2: bool = String(s2["status"]) == "gathering_materials"
+		var sc: Dictionary = _site_cards[sid2]
+		if bool(sc["last_gathering"]) != is_gathering2:
+			(sc["card"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_ledger_row_style(int(sc["row_idx"]), is_gathering2, 10, 8))
+			sc["last_gathering"] = is_gathering2
+		(sc["ttl"] as Label).text = "%s · %s" % [String(s2["title_zh"]), String(s2["subtitle_zh"])]
+		var st_lbl2: Label = sc["st_lbl"]
+		st_lbl2.text = String(s2["status_label"])
+		st_lbl2.add_theme_color_override("font_color", _assets.color_of("vermilion_red" if is_gathering2 else "profit_green"))
+		var mats2: Array = s2.get("materials", []) as Array
+		var m_rows2: Array = sc["mat_rows"]
+		for mi in range(mini(mats2.size(), m_rows2.size())):
+			var mr2: Dictionary = mats2[mi]
+			var mrow: Dictionary = m_rows2[mi]
+			(mrow["mn"] as Label).text = String(mr2["name_zh"])
+			(mrow["mp"] as Label).text = String(mr2["progress_text"])
+			(mrow["mwh"] as Label).text = "棧存 %s" % String(mr2["warehouse_stock_text"])
+			(mrow["mbo"] as Label).text = String(mr2["buy_order_status_text"])
+		var act_hb2: HBoxContainer = sc["act_hb"]
+		act_hb2.visible = is_gathering2
+		var b_wh2: Button = sc["b_wh"]
+		var b_fl2: Button = sc["b_fl"]
+		if is_gathering2:
+			b_wh2.disabled = not bool(s2.get("can_supply_from_warehouse", false))
+			var fl_map2: Dictionary = s2.get("fleet_supply_map", {}) as Dictionary
+			b_fl2.disabled = _selected_fleet_id.is_empty() or not bool(fl_map2.get(_selected_fleet_id, false))
+			_supply_wh_buttons[sid2] = b_wh2
+			_supply_fleet_buttons[sid2] = b_fl2
+		else:
+			_supply_wh_buttons.erase(sid2)
+			_supply_fleet_buttons.erase(sid2)
 
 
 func _clear_children(node: Node) -> void:

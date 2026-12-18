@@ -51,6 +51,21 @@ const CATEGORY_VALUES: PackedStringArray = [
 	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage",
 ]
 
+## M7-3 Godot 擴充金流分類（索引 11+，保留 CATEGORY_VALUES 原 11 項不變以維持 M2 黃金零回歸）。
+const EXT_CATEGORY_MUNICIPAL_DONATION: int = 11
+const EXT_CATEGORY_REGIME_TRIBUTE: int = 12
+const EXT_CATEGORY_VALUES: PackedStringArray = [
+	"municipal_donation", "regime_tribute",
+]
+
+static func category_name(cat: int) -> String:
+	if cat >= 0 and cat < CATEGORY_VALUES.size():
+		return CATEGORY_VALUES[cat]
+	var ext_idx: int = cat - CATEGORY_VALUES.size()
+	if ext_idx >= 0 and ext_idx < EXT_CATEGORY_VALUES.size():
+		return EXT_CATEGORY_VALUES[ext_idx]
+	return ""
+
 enum ExpenseNature { PASSIVE, ACTIVE }
 
 const NATURE_VALUES: PackedStringArray = ["passive", "active"]
@@ -286,11 +301,9 @@ static func make_spec(category: int, from_idx: int, to_idx: int, amount_raw: int
 	return [category, from_idx, to_idx, amount_raw, nature, memo]
 
 
-# 回傳 "" 代表合法，否則回傳錯誤類別名。流向規則與 Python _validate_flow_rule 完全一致。
+# 回傳 "" 代表合法，否則回傳錯誤類別名。流向規則與 Python _validate_flow_rule 完全一致（另支援 M7-3 索引 11/12 擴充流向）。
 func _validate_spec(spec: Array) -> String:
 	var cat: int = spec[SPEC_CATEGORY]
-	if cat < 0 or cat >= CATEGORY_VALUES.size():
-		return ERR_INVALID_FLOW
 	var from_idx: int = spec[SPEC_FROM]
 	var to_idx: int = spec[SPEC_TO]
 	if not _valid_index(from_idx) or not _valid_index(to_idx):
@@ -301,6 +314,16 @@ func _validate_spec(spec: Array) -> String:
 		return ERR_INVALID_FLOW
 	var from_bit: int = 1 << _acct_type[from_idx]
 	var to_bit: int = 1 << _acct_type[to_idx]
+	if cat == EXT_CATEGORY_MUNICIPAL_DONATION:
+		if (from_bit & (_T_PLAYER | _T_TRADER)) == 0 or to_bit != _T_TREASURY:
+			return ERR_INVALID_FLOW
+		return ""
+	if cat == EXT_CATEGORY_REGIME_TRIBUTE:
+		if from_bit != _T_TREASURY or to_bit != _T_GOV:
+			return ERR_INVALID_FLOW
+		return ""
+	if cat < 0 or cat >= CATEGORY_VALUES.size():
+		return ERR_INVALID_FLOW
 	if (FLOW_FROM_MASK[cat] & from_bit) == 0:
 		return ERR_INVALID_FLOW
 	if (FLOW_TO_MASK[cat] & to_bit) == 0:

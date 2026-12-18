@@ -515,6 +515,7 @@ func export_save_state() -> Dictionary:
 		"daily_consumption": daily_consumption.duplicate(true),
 		"pricing_reference_rate": pricing_reference_rate.duplicate(true),
 		"min_buy_price_today": _min_buy_price_today.duplicate(true),
+		"trade_tax_rate": trade_tax_rate.duplicate(),
 	}
 
 
@@ -524,4 +525,9 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	daily_consumption = (st["daily_consumption"] as Dictionary).duplicate(true)
 	pricing_reference_rate = (st["pricing_reference_rate"] as Dictionary).duplicate(true)
 	_min_buy_price_today = (st["min_buy_price_today"] as Dictionary).duplicate(true)
+	if st.has("trade_tax_rate") and st["trade_tax_rate"] is PackedInt64Array:
+		var restored_tax: PackedInt64Array = (st["trade_tax_rate"] as PackedInt64Array).duplicate()
+		if not IntFrac.is_valid(restored_tax) or IntFrac.sign(restored_tax) < 0:
+			return {"ok": false, "error": "Market trade_tax_rate 無效"}
+		trade_tax_rate = restored_tax
 	return {"ok": true}
