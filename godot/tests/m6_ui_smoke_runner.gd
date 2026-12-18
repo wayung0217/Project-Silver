@@ -848,10 +848,9 @@ func _phase_b5_placeholders() -> void:
 	city_view.activate_building("bldg_yamen")
 	var ym_modal_b5: Control = _map_screen.call("get_yamen_modal") as Control
 	_assert_true(ym_modal_b5 != null and ym_modal_b5.visible and not unopen_modal.visible, "點擊 bldg_yamen 應開啟 YamenTreasuryModal 而非未開放印匾")
-	for bid_s in ["bldg_broker"]:
-		city_view.activate_building(String(bid_s))
-		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(bid_s))
-		_assert_true(_node_tree_contains_text(unopen_modal, "功能未開放"), "%s 印匾必須顯示功能未開放" % String(bid_s))
+	city_view.activate_building("bldg_broker")
+	var bg_modal_b5: Control = _map_screen.call("get_broker_guild_modal") as Control
+	_assert_true(bg_modal_b5 != null and bg_modal_b5.visible and not unopen_modal.visible, "點擊 bldg_broker 應開啟 BrokerGuildModal 而非未開放印匾")
 
 
 func _phase_b6_city_market_and_open_accounting() -> void:
@@ -1094,10 +1093,9 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal") as PlayerHousingModal
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal") as PlayerWorkshopModal
 
-	# 1. 全圖未開放印匾精確縮減至最後 1 個（牙行與商會情報）
+	# 1. 全圖未開放印匾正式歸零（0 個）
 	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
-	ph_keys.sort()
-	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild", "G7C-B2-CI: 未開放印匾應精確僅餘 1 個（牙行商會）")
+	_assert_eq_int(ph_keys.size(), 0, "G7C-B3-CI: 未開放印匾應已全面清零（0 個）")
 
 	# 2. 檢查 AutoRouteModal 經完整 1 幀排版後符合 (40,80,1480,960) 與四邊安全距 >= 34px
 	_assert_true(ar_modal != null and ar_modal.visible, "G7B-CI: AutoRouteModal 應可見")

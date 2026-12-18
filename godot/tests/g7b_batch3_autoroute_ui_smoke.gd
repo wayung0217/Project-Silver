@@ -215,8 +215,7 @@ func _run_all() -> void:
 	# 場景一：多入口開啟 AutoRouteModal ＋ Gate 1 ＋ 餘下 2 個未開放項目 ＋ 焦點保護
 	# ----------------------------------------------------------------
 	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
-	ph_keys.sort()
-	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild", "PlaceholderModal 應僅餘 1 個 M7-3 末期未開放項目")
+	_assert_eq_int(ph_keys.size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
 
 	sidebar.select_fleet(fid, true)
 	var sb_ctrls: Dictionary = sidebar.get_controls()

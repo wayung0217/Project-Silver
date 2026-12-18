@@ -200,6 +200,15 @@ func yamen_treasury_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func broker_guild_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("broker_guild_modal_x", 40)),
+		"y": int(_config.get("broker_guild_modal_y", 80)),
+		"w": int(_config.get("broker_guild_modal_width", 1480)),
+		"h": int(_config.get("broker_guild_modal_height", 960)),
+	}
+
+
 func placeholder_modal_rect_cfg() -> Dictionary:
 	return {
 		"x": int(_config.get("placeholder_modal_x", 340)),

@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal speed_selected(speed_level: int)
 signal accounting_requested()
+signal broker_guild_requested()
 signal exit_to_seamap_requested()
 signal system_menu_requested()
 
@@ -20,6 +21,7 @@ const SPEED_BTN_HEIGHT: float = 24.0
 const SILVER_ICON_SIZE: float = 24.0
 const SPEED_BTN_MIN_W: float = 54.0
 const ACCT_BTN_MIN_W: float = 98.0
+const BROKER_BTN_MIN_W: float = 68.0
 const EXIT_SEA_BTN_MIN_W: float = 86.0
 const SYS_BTN_MIN_W: float = 64.0
 
@@ -32,6 +34,7 @@ var _silver_icon: TextureRect = null
 var _silver_lbl: Label = null
 var _rep_lbl: Label = null
 var _btn_accounting: Button = null
+var _btn_broker_guild: Button = null
 var _btn_exit_to_seamap: Button = null
 var _speed_buttons: Dictionary = {}
 var _btn_system: Button = null
@@ -118,6 +121,16 @@ func _build_ui() -> void:
 	_tb.style_compact_primary_button(_btn_accounting, [12, 2])
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
+
+	_btn_broker_guild = Button.new()
+	_btn_broker_guild.name = "BtnBrokerGuild"
+	_btn_broker_guild.text = "牙行"
+	_btn_broker_guild.custom_minimum_size = Vector2(BROKER_BTN_MIN_W, BTN_HEIGHT)
+	_btn_broker_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_broker_guild.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+	_tb.style_compact_secondary_button(_btn_broker_guild, [10, 2])
+	_btn_broker_guild.pressed.connect(func() -> void: broker_guild_requested.emit())
+	hbox.add_child(_btn_broker_guild)
 
 	_btn_exit_to_seamap = Button.new()
 	_btn_exit_to_seamap.name = "BtnExitToSeaMap"
@@ -219,6 +232,7 @@ func get_controls() -> Dictionary:
 		"silver_label": _silver_lbl,
 		"reputation_label": _rep_lbl,
 		"btn_accounting": _btn_accounting,
+		"btn_broker_guild": _btn_broker_guild,
 		"btn_exit_to_seamap": _btn_exit_to_seamap,
 		"speed_buttons": _speed_buttons,
 		"btn_system": _btn_system,

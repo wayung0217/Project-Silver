@@ -8,6 +8,7 @@ extends Control
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(port_id: String)
+signal open_broker_guild_requested(good_id: String)
 
 const BigFrac = preload("res://core/num/big_frac.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -164,6 +165,15 @@ func _build_ui() -> void:
 	_subtitle_lbl.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	_tb.apply_numeric_font(_subtitle_lbl)
 	title_vb.add_child(_subtitle_lbl)
+
+	var btn_guild := Button.new()
+	btn_guild.name = "BtnOpenBrokerGuild"
+	btn_guild.text = "牙行商情"
+	btn_guild.custom_minimum_size = Vector2(96.0, 32.0)
+	btn_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tb.style_secondary_button(btn_guild, [10, 4], "regular")
+	btn_guild.pressed.connect(func() -> void: open_broker_guild_requested.emit(_selected_good_id))
+	hdr.add_child(btn_guild)
 
 	var btn_close := Button.new()
 	btn_close.name = "BtnCloseMarketModal"

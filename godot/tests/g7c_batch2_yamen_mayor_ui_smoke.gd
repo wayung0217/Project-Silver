@@ -306,8 +306,7 @@ func _run_all() -> void:
 	_assert_true("商號總聲望" in rep_lbl.tooltip_text and "累計" in rep_lbl.tooltip_text, "頂欄聲望應含詳細浮動提示")
 
 	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
-	ph_keys.sort()
-	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild", "PlaceholderModal 應精確僅餘 1 項 city_broker_guild")
+	_assert_eq_int(ph_keys.size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
 
 	# 入口 1：PortInfoPopup BtnOpenYamen
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)

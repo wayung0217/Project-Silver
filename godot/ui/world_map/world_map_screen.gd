@@ -25,6 +25,7 @@ const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
 const YamenTreasuryModal = preload("res://ui/world_map/yamen_treasury_modal.gd")
+const BrokerGuildModal = preload("res://ui/world_map/broker_guild_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
@@ -44,6 +45,7 @@ const MODAL_CITY_WORKSHOP: String = "city_workshop"
 const MODAL_CITY_WAREHOUSE: String = "city_warehouse"
 const MODAL_SHIPYARD: String = "shipyard_fleet"
 const MODAL_CITY_YAMEN: String = "city_yamen_treasury"
+const MODAL_CITY_GUILD: String = "city_broker_guild"
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
@@ -73,6 +75,7 @@ var _warehouse_modal: WarehouseModal = null
 var _shipyard_modal: ShipyardModal = null
 var _auto_route_modal: AutoRouteModal = null
 var _yamen_modal: YamenTreasuryModal = null
+var _broker_guild_modal: BrokerGuildModal = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
@@ -214,6 +217,7 @@ func _build_scene_nodes() -> void:
 	_market_modal.modal_closed.connect(_on_market_modal_closed)
 	_market_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_market_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+	_market_modal.open_broker_guild_requested.connect(_on_market_broker_guild_requested)
 
 	_city_info_modal = CityInfoModal.new()
 	_city_info_modal.name = "CityInfoModal"
@@ -272,6 +276,17 @@ func _build_scene_nodes() -> void:
 	_yamen_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
 	_yamen_modal.open_shipyard_projects_requested.connect(_on_yamen_shipyard_projects_requested)
 
+	_broker_guild_modal = BrokerGuildModal.new()
+	_broker_guild_modal.name = "BrokerGuildModal"
+	_modal_stage.add_child(_broker_guild_modal)
+	_broker_guild_modal.setup(_session, _assets, _tb)
+	_broker_guild_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_GUILD))
+	_broker_guild_modal.open_market_requested.connect(_on_guild_open_market_requested)
+	_broker_guild_modal.open_autoroute_requested.connect(_on_guild_open_autoroute_requested)
+	_broker_guild_modal.focus_port_requested.connect(_on_guild_focus_port_requested)
+	_broker_guild_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+	_broker_guild_modal.open_yamen_requested.connect(_on_guild_open_yamen_requested)
+
 	_placeholder_modal = PlaceholderModal.new()
 	_placeholder_modal.name = "PlaceholderModal"
 	_modal_stage.add_child(_placeholder_modal)
@@ -297,6 +312,7 @@ func _build_scene_nodes() -> void:
 	_top_bar.setup(_assets, _tb)
 	_top_bar.speed_selected.connect(_on_speed_selected)
 	_top_bar.accounting_requested.connect(_on_accounting_requested)
+	_top_bar.broker_guild_requested.connect(_on_top_bar_broker_guild_requested)
 	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
 	_top_bar.system_menu_requested.connect(open_system_menu)
 	_tb.attach_drop_shadow(_top_bar, Vector2(0.0, 5.0), 12, Color(0.071, 0.055, 0.043, 0.52), 0)
@@ -690,6 +706,8 @@ func refresh_ui() -> void:
 		_auto_route_modal.refresh()
 	if _yamen_modal != null and _yamen_modal.visible:
 		_yamen_modal.refresh()
+	if _broker_guild_modal != null and _broker_guild_modal.visible:
+		_broker_guild_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -1075,6 +1093,13 @@ func open_yamen_modal(port_id: String, tab_idx: int = -1) -> void:
 	})
 
 
+func open_broker_guild_modal(good_id: String = "", tab_idx: int = -1) -> void:
+	open_exclusive_modal(MODAL_CITY_GUILD, {
+		"good_id": good_id,
+		"tab_idx": tab_idx,
+	})
+
+
 func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
@@ -1182,6 +1207,12 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_CITY_YAMEN
 		_yamen_modal.open_modal(ym_pid, ym_tab)
 		return
+	if modal_id == MODAL_CITY_GUILD:
+		if _broker_guild_modal == null:
+			return
+		_active_modal_id = MODAL_CITY_GUILD
+		_broker_guild_modal.open_modal(opts)
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
@@ -1208,6 +1239,8 @@ func close_active_modal() -> void:
 		_auto_route_modal.close_modal()
 	if _yamen_modal != null and _yamen_modal.visible:
 		_yamen_modal.close_modal()
+	if _broker_guild_modal != null and _broker_guild_modal.visible:
+		_broker_guild_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
 		_placeholder_modal.close_modal()
 	if _danger_plaque != null:
@@ -1331,6 +1364,53 @@ func _on_yamen_shipyard_projects_requested(city_id: String) -> void:
 		return
 	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
 	open_shipyard_modal(city_id, fid, ShipyardModal.TAB_PROJECTS)
+
+
+func _on_top_bar_broker_guild_requested() -> void:
+	close_port_info_popup()
+	open_broker_guild_modal("")
+
+
+func _on_market_broker_guild_requested(good_id: String) -> void:
+	open_broker_guild_modal(good_id, BrokerGuildModal.TAB_ARBITRAGE)
+
+
+func _on_guild_open_market_requested(city_id: String, good_id: String) -> void:
+	if city_id.is_empty():
+		return
+	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
+	var ch: String = GameSession.CHANNEL_MARKET_SHIP if not fid.is_empty() else GameSession.CHANNEL_MARKET_WH
+	open_market_trade_modal(city_id, fid, ch)
+	if _market_modal != null and not good_id.is_empty():
+		_market_modal.select_good(good_id)
+
+
+func _on_guild_open_autoroute_requested(buy_city_id: String, sell_city_id: String, good_id: String) -> void:
+	var fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
+	if fid.is_empty() and _session != null:
+		var pf: Array = _session.all_player_fleets()
+		if not pf.is_empty():
+			fid = (pf[0] as Fleet.FleetInstance).fleet_id
+	open_auto_route_modal(fid)
+	if _auto_route_modal != null and not buy_city_id.is_empty() and not sell_city_id.is_empty():
+		_auto_route_modal.apply_shuttle_template(buy_city_id, sell_city_id, good_id, "")
+
+
+func _on_guild_focus_port_requested(city_id: String) -> void:
+	if city_id.is_empty():
+		return
+	close_active_modal()
+	if _view_mode != VIEW_SEAMAP:
+		return_to_seamap()
+	_focus_camera_on_node(city_id)
+	if _port_info_popup != null:
+		_port_info_popup.open_for_port(city_id)
+
+
+func _on_guild_open_yamen_requested(city_id: String) -> void:
+	if city_id.is_empty():
+		return
+	open_yamen_modal(city_id)
 
 
 func _on_shipyard_fleet_sync(fleet_id: String) -> void:
@@ -1823,6 +1903,10 @@ func get_auto_route_modal() -> AutoRouteModal:
 
 func get_yamen_modal() -> YamenTreasuryModal:
 	return _yamen_modal
+
+
+func get_broker_guild_modal() -> BrokerGuildModal:
+	return _broker_guild_modal
 
 
 func get_toast_panel() -> PanelContainer:

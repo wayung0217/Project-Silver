@@ -8,17 +8,11 @@ signal modal_closed()
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
-const UNOPENED_TITLES: Dictionary = {
-	"city_broker_guild": "牙行與商會情報",
-}
+const UNOPENED_TITLES: Dictionary = {}
 
-const UNOPENED_SEALS: Dictionary = {
-	"city_broker_guild": "牙",
-}
+const UNOPENED_SEALS: Dictionary = {}
 
-const UNOPENED_DESCRIPTIONS: Dictionary = {
-	"city_broker_guild": "全圖牙行會館遠期情報閱覽與商賈顧問介面將於後續階段開放。",
-}
+const UNOPENED_DESCRIPTIONS: Dictionary = {}
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null

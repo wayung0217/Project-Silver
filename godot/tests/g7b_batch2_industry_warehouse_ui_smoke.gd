@@ -309,10 +309,10 @@ func _run_all() -> void:
 	await process_frame
 	var ym_modal_b2: Control = screen.call("get_yamen_modal") as Control
 	_assert_true(ym_modal_b2 != null and ym_modal_b2.visible and not unopen_modal.visible, "點擊城內市舶司／衙門建築應開啟 YamenTreasuryModal 而非未開放印匾")
-	for rem_bid in ["bldg_broker"]:
-		city_view.activate_building(String(rem_bid))
-		await process_frame
-		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(rem_bid))
+	city_view.activate_building("bldg_broker")
+	await process_frame
+	var bg_modal_b2: Control = screen.call("get_broker_guild_modal") as Control
+	_assert_true(bg_modal_b2 != null and bg_modal_b2.visible and not unopen_modal.visible, "點擊城內牙行與商會館應開啟 BrokerGuildModal 而非未開放印匾")
 	sidebar.open_modal_requested.emit("dispatch_autoroute")
 	await process_frame
 	var ar_modal_b2: Control = screen.call("get_auto_route_modal") as Control

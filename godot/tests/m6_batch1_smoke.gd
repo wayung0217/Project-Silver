@@ -321,17 +321,18 @@ func _test_scenes_main_menu_and_world_map() -> void:
 		_assert_true(absf(modal_stage.offset_top - 64.0) < 0.5, "LeftCenterModalStage 應自 y=64 開始")
 	var ar_modal: Control = map_screen.call("get_auto_route_modal") as Control
 	var ym_modal: Control = map_screen.call("get_yamen_modal") as Control
-	_assert_true(ar_modal != null and ym_modal != null, "應掛載 AutoRouteModal 與 YamenTreasuryModal")
+	var bg_modal: Control = map_screen.call("get_broker_guild_modal") as Control
+	_assert_true(ar_modal != null and ym_modal != null and bg_modal != null, "應掛載 AutoRouteModal、YamenTreasuryModal 與 BrokerGuildModal")
 	map_screen.call("open_exclusive_modal", "accounting")
-	_assert_true(acct_modal.visible and not ph_modal.visible and not ar_modal.visible and not ym_modal.visible, "開啟帳房時其他彈窗應互斥關閉")
+	_assert_true(acct_modal.visible and not ph_modal.visible and not ar_modal.visible and not ym_modal.visible and not bg_modal.visible, "開啟帳房時其他彈窗應互斥關閉")
 	map_screen.call("open_exclusive_modal", "city_yamen_treasury", {"city_id": "hongkong"})
-	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and ym_modal.visible, "開啟市舶司公庫時應展示 YamenTreasuryModal 並關閉帳房")
+	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and ym_modal.visible and not bg_modal.visible, "開啟市舶司公庫時應展示 YamenTreasuryModal 並關閉帳房")
 	map_screen.call("open_exclusive_modal", "city_broker_guild")
-	_assert_true((not ym_modal.visible) and ph_modal.visible, "開啟牙行商會預留印匾時市舶司應互斥關閉")
+	_assert_true((not ym_modal.visible) and (not ph_modal.visible) and bg_modal.visible, "開啟牙行商會時應展示 BrokerGuildModal 且市舶司互斥關閉")
 	map_screen.call("open_exclusive_modal", "dispatch_autoroute")
-	_assert_true((not ph_modal.visible) and ar_modal.visible, "開啟自動航線彈窗時預留彈窗應互斥關閉")
+	_assert_true((not bg_modal.visible) and (not ph_modal.visible) and ar_modal.visible, "開啟自動航線彈窗時牙行彈窗應互斥關閉")
 	map_screen.call("close_active_modal")
-	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and (not ar_modal.visible) and (not ym_modal.visible), "close_active_modal 後彈窗皆應隱藏")
+	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and (not ar_modal.visible) and (not ym_modal.visible) and (not bg_modal.visible), "close_active_modal 後彈窗皆應隱藏")
 
 	# 推進 24 ticks（滿 1 天）驗證時鐘
 	for _t in range(TICKS_PER_DAY):
