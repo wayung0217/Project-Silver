@@ -823,3 +823,22 @@
   - 靜態稽核：`src/`、`tests/`、`data/`、`docs/design/`、`.github/` 與 `g6b-accepted` 差異 `0` 行；`39` 支核心 zero `float`、`5` 份 JSON zero `float`、`102` 支 `.gd` 零循環 `preload`／三引號／孤立字串／自繼承、`24` 支 UI 零禁用字詞／Emoji、零殘留測試存檔目錄。
 - **未完成／待驗證**：尚未建立或推送 `g7a-accepted` 標籤；仍待新推送觸發之雲端 GitHub Actions CI 結果確認，及製作人於 Windows 桌機實機按反引號 `` ` `` 實測過關後再封存。
 
+
+## 2026-12-18｜M7-2（G7B）：玩家手動城建（住宅／工坊調產）、本號商棧貨倉與自動循環航線（Batch 1～4 完成待雲端與實機驗收）
+
+- **開發分支與增量範圍**：自 `g7a-accepted`（`f37825a`）切出 `G7B-Industry-Warehouse-AutoRoute`，保留凍結區（`src/`、`tests/`、`data/`、`docs/design/`、`.github/`）與 `g7a-accepted` 差異為 `0` 行，僅於 Batch 2 在 `city_interior_view.gd` 解鎖 `bldg_warehouse`（`2` 行增減）。
+- **四批次實作摘要**：
+  - **Batch 1（`8ccdaea`）**：新增純整數規則檔 `godot/config/m7_m72_rules.json` 與純整數查詢規則 `godot/core/world/player_industry_rules.gd`，實作外港開立商棧（一次性規費 `5,000` 兩走 `CONSTRUCTION_COST -> MARS_POOL` 非船隊 CapEx，未設棧前禁止於該港進塢修船與手動城建）、玩家住宅與特產白名單工坊立項興建＋商棧／船艙雙源盤中免稅直投與急單原子扣減撤銷、同港同貨工坊六檔（`100%..0%`）即時調產與封存復工，以及 `AutoRoute` 近期日誌緩衝與 `WorldSave` 向後相容 `v1` 存檔。
+  - **Batch 2（`8f1e1cf`）**：解鎖雙分頁 `WarehouseModal`（`⑥` 本港調撥與 16 港分號總覽）與城內 `bldg_warehouse` 地標，全面升級 `PlayerHousingModal`（`⑧` 三圈配額與雙源投料）及 `PlayerWorkshopModal`（`⑨` 特產工坊興建、雙源投料與六檔調產封存），維持克制簡潔古籍帳冊排版。
+  - **Batch 3（`75443a7`）**：解鎖雙欄 `AutoRouteModal`（`③` 純字串精確限價解析、雙港往復範本、停靠港與指令增刪排序、自動進塢修船設定與實戰日誌），並完成 `FleetSidebar` 運行狀態／暫停按鈕與 `SeaMapCanvas` 自動航線藍色虛線環線即時雙向聯動。
+  - **Batch 4（本收官提交）**：於 `m6_ui_smoke_runner.gd` 尾段接入 M7-2（G7B）完整無頭整合與存讀檔 CI 煙霧檢查；透過 `xvfb-run` OpenGL3 真渲染於 `1920×1080` 與 `2560×1440` 雙解析度覆核 6 組畫面（`00` 海圖環線～`05` 自動航線），抓出並修正 `AutoRouteModal` 中 `CheckBox` 繼承深木按鈕底框導致暗字難辨（改覆寫 `StyleBoxEmpty`）及頂部「運行中」徽章在深烏木上明度偏暗（改為亮翠綠）兩項實測瑕疵後重拍複驗過關；同步更新 `godot/README.md` 與 `docs/REPO_MAP.md`。
+- **已執行並通過的驗證（本地，於最終程式碼凍結後執行）**：
+  - `xvfb-run` OpenGL3 雙解析度實景截圖（`1920×1080` 與 `2560×1440` 共 12 張 PNG，產出至 `/tmp/g7b_visual_qa/` 未入庫）：人工讀圖確認 6 組畫面零壓線、零裁切、核取方塊與狀態徽章字色清晰可辨。
+  - 全量 **12** 套無頭 Godot `4.8-stable` 測試全數通過（紀錄內 `SCRIPT ERROR`、`ERROR:` 與 `ObjectDB instances leaked` 皆為 `0`）：
+    - `g7b_batch1_core_parity.gd`、`g7a_batch1_port_projects_parity.gd`、`g6b_batch1_saveload_parity.gd` 皆 `0 raw` 通過；
+    - `golden_runner.gd`（31 套／`378,201` 項黃金檢查 `0` 誤差通過，`m5_world 16city_14d` 耗時 `49,477 ms` / `147.254 ms/tick`）；
+    - `m6_ui_smoke_runner.gd`（含 M6 + G6B + G7A + G7B 全流程：`day=25 font=cached_noto_serif fleets=2 silver_raw=103762859 mem_mib=69->306 redlines=0`）；
+    - `g7b_batch3_autoroute_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g6b_batch2_ui_saveload_smoke.gd`、`m6_batch1_smoke.gd`、`m6_batch2_seamap_smoke.gd`、`m6_batch3_market_smoke.gd` 全數通過。
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔一致通過）；
+  - 全倉靜態與殘留稽核：`src/`、`tests/`、`data/`、`docs/design/`、`.github/` 與 `g7a-accepted` 差異 `0` 行；`40` 支 `godot/core/` 零浮點、零循環 `preload`、零三引號；`6` 份設定 JSON 零浮點；`108` 支 `.gd` 零自繼承與孤立字串陳述；`26` 支 `godot/ui/` 零禁用字詞與彩色 Emoji；`~/.local/share/godot/app_userdata/` 下 `saves_test_*` 殘留為 `0`。
+- **未完成／待驗證**：尚未建立或推送 `g7b-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 桌機開視窗實機試玩驗收後再行下令封存。

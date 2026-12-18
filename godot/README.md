@@ -144,6 +144,25 @@ python3 scripts/gen_godot_golden.py --check
   "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
   ```
 
+### M7-2（G7B）手動城建、商棧貨倉與自動循環航線（當前分支 `G7B-Industry-Warehouse-AutoRoute`）
+
+- **純整數設定與核心規則（`godot/config/m7_m72_rules.json`、`godot/core/world/player_industry_rules.gd`）**：
+  - 外港開立商棧一次性規費 `5,000` 兩（金流 `PLAYER -> MARS_POOL` 走 `CONSTRUCTION_COST` 非船隊 CapEx，未設棧前禁止於該港進塢修船與手動城建，不設倉容上限）；
+  - 玩家住宅與特產白名單工坊支援在建期間由同港停泊船艙或本港商棧免稅直投建材，並原子同步扣減／撤銷對應建材急單；同港同貨玩家工坊群組提供 `100%..0%` 六檔即時調產與封存／復工（免冷卻期）；
+  - `auto_route.gd`、`fleet.gd` 與 `world_save.gd` 補齊航線近況成交日誌與 `v1`/`v2` 雙向相容存讀檔。
+- **升級與解鎖之雙畫面介面**：
+  - **⑧ 本號住宅物業（`player_housing_modal.gd`）** 與 **⑨ 本號工坊實業（`player_workshop_modal.gd`）**：整合三圈住宅配額、特產白名單建廠、商棧／船艙雙源直投與六檔調產封存；
+  - **⑥ 本號商棧貨倉（`warehouse_modal.gd`）**：正式解鎖雙分頁（本港棧房調撥＋16 港分號總覽與一鍵開棧）及城內 `bldg_warehouse`；
+  - **③ 自動循環航線設定（`auto_route_modal.gd`）**：正式解鎖雙欄介面（純字串精確限價解析、雙港往復範本、停靠港／指令編排、自動修船設定與實戰日誌），並與右側 `FleetSidebar` 狀態／暫停按鈕及大海圖 `SeaMapCanvas` 藍色虛線環線雙向聯動（全 UI 僅保留最後 `2` 個 M7-3 佔位印匾：`⑤ city_yamen_treasury`、`⑦ city_broker_guild`）。
+- **M7-2 專項與 CI 守護測試**：
+  ```bash
+  GODOT="$(bash scripts/ensure_godot.sh)"
+  "$GODOT" --headless --path godot --script res://tests/g7b_batch1_core_parity.gd
+  "$GODOT" --headless --path godot --script res://tests/g7b_batch2_industry_warehouse_ui_smoke.gd
+  "$GODOT" --headless --path godot --script res://tests/g7b_batch3_autoroute_ui_smoke.gd
+  "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
+  ```
+
 ### Windows 本機開視窗試玩、44 張 PNG 真圖載入與 `F12` 座標校準指南
 
 1. **安裝鎖定版本 Godot（務必為 Standard 非 .NET）**：
@@ -173,5 +192,5 @@ python3 scripts/gen_godot_golden.py --check
 - `M5` Layer 7–8：`city_expansion`、`world_data_loader`、`world_data_validator`、`world_builder`、`world`（16 城 `0 raw` 對帳＋無損 2x 提速＋Scorecard 360 天雲端自動化）
 - `M6` 主選單＋v7.2 雙畫面大海圖／等角城內景＋雙價市場與三大畫牌＋帳房三頁財報＋44 張真圖掛載與古籍器物工藝重塑（已封存於 `g6-accepted`）
 - `G6B` 開局設置頁（16 港任選＋三款純商船＋淺港警示）＋純整數無損存讀檔（`user://saves/` 3 格 30 日輪替自動＋10 格手動）＋遊戲內系統選單與雙重閘門驗收
-- `M7` 新玩法分批：`M7-1`（`G7A` 造船塢解鎖、港口航道疏浚與官辦船廠小→中→大升級，已完成實作）→ `M7-2`（手動城建／擴城與自動航線／商棧）→ `M7-3`（金庫上貢／市長選舉與牙行）
+- `M7` 新玩法分批：`M7-1`（`G7A` 造船塢解鎖、港口航道疏浚與官辦船廠小→中→大升級，已封存於 `g7a-accepted`）→ `M7-2`（`G7B` 手動城建／調產、商棧貨倉與自動循環航線，已完成實作待驗收）→ `M7-3`（金庫上貢／市長選舉與牙行）
 

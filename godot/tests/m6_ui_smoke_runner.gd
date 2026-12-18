@@ -6,8 +6,8 @@ extends SceneTree
 ## 4. 倉船裝卸 ➔ 完工領船＋分拆 2 隊＋開窗即時切換船隊＋30 天價格走勢圖與牙行／私簿雙來源；
 ## 5. 危船 <=20% 紅燈禁航木牌 ➔ 右欄常規修船自動關牌 ➔ 出航廣州 ➔ 無商棧港廣州強制置灰不可用通道；
 ## 6. 進城 CityInteriorView（2:1 等角九座建築分流＋碼頭停泊旗艦聯動）：⑩ 城市信息（4 階層＋6 類建築）、⑧ 住宅（0 棟空置＋有物業 4 階 NOI）、
-##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、4 個「功能未開放」印匾、造船塢三分頁與城內共用市集；
-## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ G7A 造船塢三入口＋三分頁 ➔ G6B 系統與存讀檔 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏；
+##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、餘下 2 個「功能未開放」印匾（市舶司／牙行）、造船塢三分頁與城內共用市集；
+## 7. 返回海圖 ➔ ④ AccountingModal ➔ G7A 造船塢與測試司注資 ➔ G7B 商棧雙分頁／特產白名單／自動航線雙欄與虛線預覽 ➔ G6B 系統與存讀檔 ➔ 終局五大紅線誤差全 0 raw；
 ## 8. Gate 1 版面防壓線與去塑膠檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、9-Slice 彈窗與右欄四邊安全距 >=34px、零 Emoji／[接口]、Toast 與 PortInfoPopup 幾何。
 
 const Int128Math = preload("res://core/num/int128_math.gd")
@@ -22,6 +22,7 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
+const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
 const MarketTradeModal = preload("res://ui/world_map/market_trade_modal.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
@@ -285,39 +286,53 @@ func _process(_delta: float) -> bool:
 		_phase = 10
 		return false
 	if _phase == 10:
-		_phase_e1_g7a_tab1_and_open_tab2()
+		_phase_e0b_g7b_warehouse_overview()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 11
 		return false
 	if _phase == 11:
-		_phase_e2_g7a_tab2_and_open_tab3()
+		_phase_e1_g7a_tab1_and_open_tab2()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 12
 		return false
 	if _phase == 12:
-		_phase_e3_g7a_tab3_and_open_g6b()
+		_phase_e2_g7a_tab2_and_open_tab3()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 13
 		return false
 	if _phase == 13:
-		_phase_d1_g6b_sysmenu_and_open_modals()
+		_phase_e3_g7a_tab3_and_open_g6b()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 14
 		return false
-	_phase = 15
+	if _phase == 14:
+		_phase_e4_g7b_interactions_and_open_g6b()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 15
+		return false
+	if _phase == 15:
+		_phase_d1_g6b_sysmenu_and_open_modals()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 16
+		return false
+	_phase = 17
 	_phase_d2_g6b_saveload_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
 	if _run_all_finished and _failures.is_empty():
-		print("[PASS] M6 v7.2 + G6B + G7A 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
+		print("[PASS] M6 v7.2 + G6B + G7A + G7B 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
 		quit(0)
 	else:
 		if not _run_all_finished:
@@ -958,11 +973,21 @@ func _phase_c_accounting_and_open_g7a() -> void:
 
 func _phase_e0_g7b_warehouse() -> void:
 	var wh_modal: WarehouseModal = _map_screen.call("get_warehouse_modal") as WarehouseModal
-	_assert_true(wh_modal != null and wh_modal.visible, "G7B-CI: WarehouseModal 應可見")
+	_assert_true(wh_modal != null and wh_modal.visible, "G7B-CI: WarehouseModal 分頁一應可見")
 	if wh_modal != null:
 		_assert_modal_rect_inside_safe_edge(wh_modal.get_frame_panel(), "WarehouseModal", 40.0, 80.0, 1480.0, 960.0)
-		_assert_inset_ge_34(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), "WarehouseModal")
-		_assert_no_emojis_or_dev_tags(wh_modal, "WarehouseModal")
+		_assert_inset_ge_34(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), "WarehouseModal_Local")
+		_assert_no_emojis_or_dev_tags(wh_modal, "WarehouseModal_Local")
+		wh_modal.set_active_tab(WarehouseModal.TAB_OVERVIEW)
+
+
+func _phase_e0b_g7b_warehouse_overview() -> void:
+	var wh_modal: WarehouseModal = _map_screen.call("get_warehouse_modal") as WarehouseModal
+	_assert_true(wh_modal != null and wh_modal.visible and wh_modal.active_tab() == WarehouseModal.TAB_OVERVIEW, "G7B-CI: WarehouseModal 分頁二（十六港總覽）應可見")
+	if wh_modal != null:
+		_assert_inset_ge_34(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), "WarehouseModal_Overview")
+		_assert_no_emojis_or_dev_tags(wh_modal, "WarehouseModal_Overview")
+		_assert_eq_int((wh_modal.last_data().get("all_ports_overview", []) as Array).size(), EXPECTED_CITIES_COUNT, "G7B-CI: 商棧十六港總覽應精確列出 16 城")
 	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_BUILD)
 
 
@@ -1054,6 +1079,74 @@ func _phase_e3_g7a_tab3_and_open_g6b() -> void:
 		dev_panel.close_panel()
 		_assert_true(not dev_panel.visible, "G7A-CI: 關閉後 DevConsolePanel 應隱藏")
 
+	_map_screen.call("open_auto_route_modal", _ci_g7a_docked_fid)
+
+
+func _phase_e4_g7b_interactions_and_open_g6b() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar") as FleetSidebar
+	var canvas: SeaMapCanvas = _map_screen.call("get_map_canvas") as SeaMapCanvas
+	var ar_modal: AutoRouteModal = _map_screen.call("get_auto_route_modal") as AutoRouteModal
+	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal") as PlayerHousingModal
+	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal") as PlayerWorkshopModal
+
+	# 1. 全圖未開放印匾精確縮減至最後 2 個（市舶司公庫、牙行商會）
+	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
+	ph_keys.sort()
+	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild,city_yamen_treasury", "G7B-CI: 未開放印匾應精確僅餘 2 個（市舶司／牙行）")
+
+	# 2. 檢查 AutoRouteModal 經完整 1 幀排版後符合 (40,80,1480,960) 與四邊安全距 >= 34px
+	_assert_true(ar_modal != null and ar_modal.visible, "G7B-CI: AutoRouteModal 應可見")
+	if ar_modal != null:
+		_assert_modal_rect_inside_safe_edge(ar_modal.get_frame_panel(), "AutoRouteModal", 40.0, 80.0, 1480.0, 960.0)
+		_assert_inset_ge_34(ar_modal.get_frame_panel(), ar_modal.get_root_vbox(), "AutoRouteModal")
+		_assert_no_emojis_or_dev_tags(ar_modal, "AutoRouteModal")
+
+	# 3. 福州外港開立商棧（-5,000 兩）＋ 住宅／特產工坊白名單核驗（排除 weapons / cannons）
+	var est_fz: Dictionary = session.execute_establish_player_warehouse("fuzhou")
+	_assert_true(bool(est_fz.get("ok", false)), "G7B-CI: 福州開立本號商棧應成功: %s" % String(est_fz.get("error", "")))
+	_assert_true(bool(session.build_warehouse_modal_data("fuzhou").get("has_warehouse", false)), "G7B-CI: 福州應已建立本號商棧")
+
+	var ws_fz_d: Dictionary = session.build_player_workshop_data("fuzhou")
+	var ws_opts: Array = ws_fz_d.get("buildable_workshops", []) as Array
+	_assert_true(not ws_opts.is_empty(), "G7B-CI: 福州應存在特產可建工坊選項")
+	for wo_v in ws_opts:
+		var ogid: String = String((wo_v as Dictionary).get("output_good_id", ""))
+		_assert_true(ogid != "weapons" and ogid != "cannons", "G7B-CI: 工坊白名單不可含未啟用軍械 %s" % ogid)
+
+	_map_screen.call("open_exclusive_modal", "city_housing", {"city_id": "fuzhou"})
+	_assert_true(ph_modal != null and ph_modal.visible, "G7B-CI: PlayerHousingModal 開啟應可見")
+	if ph_modal != null:
+		_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal_G7B", 40.0, 80.0, 1480.0, 960.0)
+		_assert_no_emojis_or_dev_tags(ph_modal, "PlayerHousingModal_G7B")
+
+	_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "fuzhou"})
+	_assert_true(pw_modal != null and pw_modal.visible, "G7B-CI: PlayerWorkshopModal 開啟應可見")
+	if pw_modal != null:
+		_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal_G7B", 40.0, 80.0, 1480.0, 960.0)
+		_assert_no_emojis_or_dev_tags(pw_modal, "PlayerWorkshopModal_G7B")
+
+	# 4. 自動航線雙港往復範本儲存啟用，驗證右欄內嵌鈕與 SeaMapCanvas 虛線預覽同步
+	_map_screen.call("open_auto_route_modal", _ci_g7a_docked_fid)
+	if ar_modal != null:
+		ar_modal.apply_shuttle_template("hongkong", "fuzhou", "salt", "timber")
+		var sv_ar: Dictionary = ar_modal.save_draft(true)
+		_assert_true(bool(sv_ar.get("ok", false)), "G7B-CI: 自動航線雙港範本儲存啟用應成功: %s" % String(sv_ar.get("error", "")))
+	_map_screen.call("refresh_ui")
+	if sidebar != null:
+		sidebar.select_fleet(_ci_g7a_docked_fid, true)
+		var btn_tog: Button = sidebar.get_controls().get("btn_toggle_autoroute") as Button
+		_assert_true(btn_tog != null and btn_tog.visible and btn_tog.text == "暫停", "G7B-CI: 右欄應顯示內嵌「暫停」按鈕")
+		_assert_true(_node_tree_contains_text(sidebar, "香港 → 福州"), "G7B-CI: 右欄第二段應顯示站序鍊")
+	if canvas != null:
+		_assert_eq_int(canvas.auto_route_loop_legs().size(), 2, "G7B-CI: SeaMapCanvas 應同步呈現 2 段循環虛線")
+
+	_map_screen.call("close_active_modal")
+	_assert_five_redlines(world, "G7B-CI 閉環後")
+	var g7b_integ: Dictionary = WorldSave.verify_world_integrity(world)
+	_assert_true(bool(g7b_integ.get("ok", false)), "G7B-CI: WorldSave 完整度檢核應全為 0 raw")
+
 	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
 	_map_screen.call("open_system_menu")
@@ -1116,6 +1209,8 @@ func _phase_d2_g6b_saveload_and_cleanup() -> void:
 		var ld_res: Dictionary = save_mgr.load_from_slot(reloaded, "slot_01")
 		_assert_true(bool(ld_res.get("ok", false)), "G6B-CI: 從 slot_01 載入新會話應成功: %s" % String(ld_res.get("error", "")))
 		if bool(ld_res.get("ok", false)):
+			_assert_true(bool(reloaded.build_warehouse_modal_data("fuzhou").get("has_warehouse", false)), "G7B-CI: 讀檔後福州商棧應保留")
+			_assert_true(bool(reloaded.build_fleet_auto_route_ui_data(_ci_g7a_docked_fid).get("has_route", false)), "G7B-CI: 讀檔後自動航線應保留")
 			for _tk in range(3):
 				var tk_res: Dictionary = reloaded.step_tick()
 				_assert_true(bool(tk_res.get("ok", false)), "G6B-CI: 載入會話續跑 tick 應成功")

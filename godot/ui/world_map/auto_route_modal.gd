@@ -212,6 +212,18 @@ func _style_line_edit(le: LineEdit) -> void:
 
 
 func _style_checkbox(chk: CheckBox) -> void:
+	var sb_empty := StyleBoxEmpty.new()
+	sb_empty.content_margin_left = 4
+	sb_empty.content_margin_right = 4
+	sb_empty.content_margin_top = 2
+	sb_empty.content_margin_bottom = 2
+	chk.add_theme_stylebox_override("normal", sb_empty)
+	chk.add_theme_stylebox_override("hover", sb_empty)
+	chk.add_theme_stylebox_override("pressed", sb_empty)
+	chk.add_theme_stylebox_override("hover_pressed", sb_empty)
+	chk.add_theme_stylebox_override("focus", sb_empty)
+	chk.add_theme_stylebox_override("disabled", sb_empty)
+	chk.add_theme_constant_override("h_separation", 6)
 	var ink: Color = _assets.color_of("charcoal_ink")
 	chk.add_theme_color_override("font_color", ink)
 	chk.add_theme_color_override("font_pressed_color", ink)
@@ -605,7 +617,7 @@ func _render_left_live_status(data: Dictionary) -> void:
 	var status_txt: String = String(data.get("status_text", "未設定"))
 	_status_badge_lbl.text = status_txt
 	if has_route and enabled:
-		_status_badge_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+		_status_badge_lbl.add_theme_color_override("font_color", Color(0.58, 0.88, 0.65))
 	elif has_route:
 		_status_badge_lbl.add_theme_color_override("font_color", _assets.color_of("hud_silver_gold"))
 	else:
