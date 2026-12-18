@@ -779,3 +779,29 @@
     - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world` 16 城 14 天 `49,031 ms` / `145.925 ms/tick`）。
   - **靜態與殘留物稽核**：`git diff --stat g6-accepted` 對凍結區與 `.github/**` 差異 `0` 行、`godot/core/**` 零浮點、全倉 97 支 `.gd` 零循環 `preload`、4 份 UI JSON 零浮點、零禁用 Emoji／開發字樣、零殘留測試存檔目錄。
 - **未完成／待驗證**：尚未建立或推送 `g6b-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 實機開視窗最終試玩拍板。
+
+## 2026-12-18｜M7-1（G7A）造船塢解鎖、港口航道疏浚與官辦船廠升級（Batch 1～3）
+
+- **決策拍板（`1A + 2A-2 + 3A(全 7 款可造船)`）**：
+  - 由 `g6b-accepted`（`a8925bc`）切出 `G7A-Shipyard-Dredge-Upgrade` 分支；維持凍結目錄（`src/silver_sim/**`、`tests/**`、`data/**`、`docs/design/**`、`.github/**`）與 `city_interior_view.gd` 程序化架構（僅解鎖 `bldg_shipyard`）零不當異動；
+  - 正式解鎖 `② shipyard_fleet`（`placeholder_modal.gd` 僅餘 4 個未開放印匾），左中互斥舞台（`1480×960`）動態列出全部 `7` 款 `buildable == true` 船型並呈現淺水／地域原產地限制；
+  - 港務大工程採「捐資規費（`CONSTRUCTION_COST -> MARS_POOL`）＋實體建材雙軌籌料（急單追價＋船艙／商棧免稅直投）＋固定施工倒數」制，所有參數集中於 `godot/config/m7_port_projects.json`（零浮點），`WorldSave` 全面向後相容讀取 G6B `v1` 存檔。
+- **實際實作成果（Batch 1～3）**：
+  - **Batch 1（`4db8893`｜核心與存檔底層）**：新增 `godot/config/m7_port_projects.json` 與 `godot/core/world/port_projects.gd`；於 `world.gd`／`world_builder.gd`／`accounting.gd`／`world_save.gd` 實作疏浚轉深、船廠小→中→大升階、同港直接單艦調撥（`player_transfer_ship_between_fleets`，含溢載攔截與雙軌成本自動平衡及最後一艦退役進 `retired_fleets`）、以及 `v1` 舊存檔無縫回退與 15 日 `0 raw` 盤中對照。
+  - **Batch 2（`74575b6`｜`② 造船塢三分頁彈窗`與三處入口）**：新增 `godot/ui/world_map/shipyard_modal.gd`（分頁一：7 款船型目錄、下單／退單／雙路徑領船；分頁二：單艦檢修、拆出新隊、同港單艦直接調撥與整併；分頁三：水深／船廠等級對照、立項確認、進度條與雙軌免稅直投）；於 `port_info_popup.gd`（`BtnOpenShipyard`）、`fleet_sidebar.gd`（停泊可見 `BtnSidebarShipyard`）、`city_interior_view.gd`（`bldg_shipyard`）與 `world_map_screen.gd` 串接三處捷徑與雙向選中同步；擴充 `game_session.gd` 純整數組裝介面並新增 `godot/tests/g7a_batch2_shipyard_ui_smoke.gd`。
+  - **Batch 3（本輪收官｜CI 守護、Xvfb 雙解析度審查與文件同步）**：將 G7A 三處入口、三分頁 Gate 1 幾何／符號檢核、7 船資格與下單全額退款納入 `godot/tests/m6_ui_smoke_runner.gd`（免改 `.github/` 即納入雲端 `godot-ui-smoke`）；完成 `1920×1080` 與 `2560×1440` OpenGL3 真渲染截圖目視檢查；更新 `godot/README.md` 與 `scripts/gen_repo_map.py` 並產出新版 `docs/REPO_MAP.md`（`294` 行，新增 `A6` Godot 移植層索引）。
+- **踩坑與修正紀實（誠實記錄）**：
+  1. **Batch 2 審查發現停泊狀態常數誤寫**：初版 `shipyard_modal.gd` 的 `sync_selected_fleet` 以整數 `fl.status == 0` 比對字串狀態；已補引入 `Fleet` 並改用 `Fleet.STATUS_DOCKED`。
+  2. **Batch 2 `g7a_batch2_shipyard_ui_smoke.gd` 測試腳本初跑修正**：測試腳本初寫時呼叫了不存在的 `get_building_subtitles()`、`total_quantity_big()`、`save_game_to_slot`／`load_game_from_slot` 且誤將 `hemp`/`rice`（佔艙 `< 1.0`）視為等比超載及預期中型船塢訂單上限為 `4`（實查 `data/economy_rules.json` 定案為 `3`）；已逐項對齊實際 API、`used_cargo_space_big() >= 115` 買滿溢載測試與 `block_reason` 欄位後全部轉綠通過。
+  3. **Batch 3 `/tmp/g7a_visual_qa/` 臨時截圖腳本微調（未觸動產品碼）**：初版誤呼叫 `get_window()` 且雙鳥船排單寧波單船台在軟體渲染下逾 240s；改用 `root.size`、寧波＋福州雙港並行造船加速拍攝 Tab 2，並改買磚瓦入商棧以同時展示雙軌免稅投料啟用狀態。
+- **已執行並通過的驗證（本地，Godot `4.8-stable`）**：
+  - **Gate 2 `xvfb-run` OpenGL3 雙解析度真渲染目視審查**：於 `/tmp/g7a_visual_qa/`（未入庫）實拍 `1920×1080` 與 `2560×1440` 共 **8 張 PNG**（海圖雙入口、造船分頁一、修船編組分頁二、港務疏浚擴建分頁三），經讀圖工具逐張目視核對均排版端正、思源宋體銳利無截字、無重疊與壓銅框、右緣 `< 1560 px` 未遮擋右側船隊欄。
+  - **8 套無頭 UI／跨天數對帳測試（全部 exit `0`，日誌檢查零 `SCRIPT ERROR`、零 `ERROR:`、零 `ObjectDB instances leaked`）**：
+    - `g7a_batch1_port_projects_parity.gd`（全 4 大組驗證與 15 日盤中存讀檔 `0 raw` 對照通過）；
+    - `g7a_batch2_shipyard_ui_smoke.gd`（全流程與存讀檔續跑 `0 raw` 通過）；
+    - `g6b_batch1_saveload_parity.gd`（盤中存檔 `2,265,245 bytes`，10 日對照通過）；
+    - `g6b_batch2_ui_saveload_smoke.gd`（三商船開局與存讀檔全通過）；
+    - `m6_batch1_smoke.gd`（`44/44` 真 PNG、`cached_noto_serif`）、`m6_batch2_seamap_smoke.gd`（`silver_raw=4713900`）、`m6_batch3_market_smoke.gd`（`day=11 silver_raw=4588951 redlines=0`）、`m6_ui_smoke_runner.gd`（含 M6+G6B+G7A CI 閉環，`day=25 fleets=2 silver_raw=4262859 mem_mib=66->288 redlines=0`）。
+  - **31 套核心黃金全回歸**：`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world 16city_14d` 耗時 `49,533 ms` / `147.420 ms/tick`）。
+  - **全倉靜態與殘留物稽核**：`git diff --stat g6b-accepted` 對凍結區與 `.github/**` 差異 `0` 行、`city_interior_view.gd` 僅改 `bldg_shipyard`、39 支 `godot/core/**` 零浮點、5 份設定 JSON 零浮點、101 支 `.gd` 零循環 `preload`／三引號／孤立字串／自繼承、23 支 UI 零禁用 Emoji 與開發字樣、`~/.local/share/godot/app_userdata/*/saves_test_*` 零殘留目錄。
+- **未完成／待驗證**：尚未建立或推送 `g7a-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 桌機開視窗實機試玩驗收後再行下令封存。

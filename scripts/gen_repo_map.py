@@ -280,12 +280,65 @@ def _describe_json_summary(path: Path) -> str:
     return type(raw).__name__
 
 
+GODOT_ROLES: dict[str, str] = {
+    "godot/config/m7_port_projects.json": "M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點）",
+    "godot/ui/config/new_game_defaults.json": "開局商號預設、三檔本金規模與自動存檔槽數參數",
+    "godot/ui/config/port_tier_rules.json": "Lv1～Lv5 港口地標升階建築棘輪規則",
+    "godot/ui/config/sea_map_layout.json": "3200×2400 大海圖 16 港＋6 航點座標與尺度設定",
+    "godot/ui/config/ui_theme_palette.json": "44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何",
+    "godot/core/world/port_projects.gd": "M7-1 港務大工程兩階段籌料施工與升階管理器",
+    "godot/core/world/world_save.gd": "純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗）",
+    "godot/ui/services/game_session.gd": "UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝",
+    "godot/ui/services/save_slot_manager.gd": "user://saves/ 自動與手動槽位管理與原子寫入服務",
+    "godot/ui/world_map/shipyard_modal.gd": "M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建）",
+    "godot/ui/world_map/placeholder_modal.gd": "餘下 4 個未開放功能印匾彈窗（不含已解鎖之造船塢）",
+    "godot/ui/world_map/world_map_screen.gd": "大海圖／城內景主控舞台與單一互斥彈窗調度器",
+    "godot/tests/golden_runner.gd": "31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者",
+    "godot/tests/m5_scorecard_runner.gd": "16 城 Scorecard 總體檢報表器（360 天雲端長跑與 17 紅線驗證）",
+    "godot/tests/m6_ui_smoke_runner.gd": "M6 + G6B + G7A 雲端 CI UI 煙霧總測試（godot-ui-smoke）",
+    "godot/tests/g6b_batch1_saveload_parity.gd": "G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試",
+    "godot/tests/g6b_batch2_ui_saveload_smoke.gd": "G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試",
+    "godot/tests/g7a_batch1_port_projects_parity.gd": "M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照",
+    "godot/tests/g7a_batch2_shipyard_ui_smoke.gd": "M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試",
+}
+
+
+def _collect_godot_entries(root: Path) -> list[tuple[str, int, str]]:
+    godot_dir = root / "godot"
+    if not godot_dir.is_dir():
+        return []
+    entries: list[tuple[str, int, str]] = []
+    targets: list[Path] = []
+    targets.extend(sorted((godot_dir / "config").glob("*.json")))
+    targets.extend(sorted((godot_dir / "ui" / "config").glob("*.json")))
+    for sub in ("core", "ui", "tests"):
+        sub_dir = godot_dir / sub
+        if sub_dir.is_dir():
+            targets.extend(sorted(sub_dir.rglob("*.gd")))
+    for p in targets:
+        rel = p.relative_to(root).as_posix()
+        lines = _count_lines(p.read_text(encoding="utf-8"))
+        if rel in GODOT_ROLES:
+            role = GODOT_ROLES[rel]
+        elif rel.startswith("godot/core/"):
+            role = "Godot Headless 純整數模擬核心模組"
+        elif rel.startswith("godot/ui/"):
+            role = "Godot 介面／服務模組"
+        elif rel.startswith("godot/tests/"):
+            role = "Godot 黃金比對或無頭 UI 煙霧測試"
+        else:
+            role = "Godot 設定檔"
+        entries.append((rel, lines, role))
+    return entries
+
+
 def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     """掃描倉庫並產生 docs/REPO_MAP.md 完整 Markdown 字串。"""
     data_files = sorted((root / "data").glob("*.json"))
     src_files = sorted((root / "src" / "silver_sim").glob("*.py"))
     script_files = sorted((root / "scripts").glob("*.py"))
     test_files = sorted((root / "tests").glob("test_*.py"))
+    godot_entries = _collect_godot_entries(root)
 
     src_infos: dict[str, ModuleAstInfo] = {
         p.name: _scan_python_module(p) for p in src_files
@@ -305,11 +358,12 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     total_script_lines = sum(_count_lines(p.read_text(encoding="utf-8")) for p in script_files)
     total_test_lines = sum(v[0] for v in test_stats.values())
     total_test_cases = sum(v[1] for v in test_stats.values())
+    total_godot_lines = sum(item[1] for item in godot_entries)
 
     out: list[str] = [
         "# 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）",
         "",
-        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
+        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試) ｜ `godot/` {len(godot_entries)} 檔 ({total_godot_lines:,} 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
         "",
         "## A. 模組、資料檔、腳本與測試一覽表",
         "",
@@ -402,6 +456,14 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
         "- **凍結參數設定層**：`config/economy_params.py`（L1/L2 舊單元／Golden 測試共用；L3 起所有世界數值一律由 `data/*.json` 載入）。",
         "- **關鍵驗收報告**：`docs/reports/l4d_v15_verification.md`（L4D 四帳分離與 Python 終版 `l4d-accepted` 360d/5y/12y 驗證）、`docs/reports/perf_memory_opt_verification.md`（減負專項驗證）、`docs/reports/l4c_v14_verification.md`（L4C 基線）。",
         "- **開發交接日誌**：`DEV_LOG.md`（開工僅讀頂端「給 AI 的使用與續寫規範」與最末尾最新驗收條目，省 Token 免掃全文）。",
+        "",
+        "### A6. Godot 4.8 / GDScript 移植層（`godot/`）",
+        "| 路徑 | 行數 | 白話職責 |",
+        "|---|---:|---|",
+    ])
+    for rel_g, lines_g, role_g in godot_entries:
+        out.append(f"| `{rel_g}` | {lines_g} | {role_g} |")
+    out.extend([
         "",
         "## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲",
         "",

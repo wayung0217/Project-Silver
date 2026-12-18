@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,894 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,956 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 106 檔 (85,163 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -57,7 +57,7 @@
 | `acceptance_scorecard.py` | 3499 | 360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取 |
 | `audit_fraction_bounds.py` | 168 | 輔助腳本 |
 | `gen_godot_golden.py` | 130 | 輔助腳本 |
-| `gen_repo_map.py` | 477 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
+| `gen_repo_map.py` | 539 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
 | `godot_golden_m1.py` | 525 | 輔助腳本 |
 | `godot_golden_m2.py` | 1128 | 輔助腳本 |
 | `godot_golden_m3a.py` | 19 | 輔助腳本 |
@@ -144,6 +144,116 @@
 - **凍結參數設定層**：`config/economy_params.py`（L1/L2 舊單元／Golden 測試共用；L3 起所有世界數值一律由 `data/*.json` 載入）。
 - **關鍵驗收報告**：`docs/reports/l4d_v15_verification.md`（L4D 四帳分離與 Python 終版 `l4d-accepted` 360d/5y/12y 驗證）、`docs/reports/perf_memory_opt_verification.md`（減負專項驗證）、`docs/reports/l4c_v14_verification.md`（L4C 基線）。
 - **開發交接日誌**：`DEV_LOG.md`（開工僅讀頂端「給 AI 的使用與續寫規範」與最末尾最新驗收條目，省 Token 免掃全文）。
+
+### A6. Godot 4.8 / GDScript 移植層（`godot/`）
+| 路徑 | 行數 | 白話職責 |
+|---|---:|---|
+| `godot/config/m7_port_projects.json` | 51 | M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點） |
+| `godot/ui/config/new_game_defaults.json` | 65 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
+| `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
+| `godot/ui/config/sea_map_layout.json` | 103 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
+| `godot/ui/config/ui_theme_palette.json` | 702 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
+| `godot/core/economy/accounting.gd` | 2917 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/buy_orders.gd` | 975 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/city_expansion.gd` | 2157 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/construction.gd` | 1415 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/ledger.gd` | 704 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/market.gd` | 527 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/merchant_advisor.gd` | 259 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/population.gd` | 696 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/pricing.gd` | 835 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/settlement.gd` | 1056 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/simulation.gd` | 2395 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/warehouse.gd` | 299 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/warehouse_registry.gd` | 101 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/io/repo_paths.gd` | 57 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/io/strict_json.gd` | 416 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/num/big_frac.gd` | 526 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/num/big_int.gd` | 761 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/num/fixed_point.gd` | 188 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/num/int128_math.gd` | 325 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/num/int_frac.gd` | 193 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/auto_route.gd` | 806 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/broker_intel.gd` | 1161 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/cargo_hold.gd` | 363 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/fleet.gd` | 1623 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/harbor_lighterage.gd` | 600 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/hull_repair.gd` | 636 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/hull_repair_manager.gd` | 541 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/shipbuilding.gd` | 1922 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/trader_advisor.gd` | 1728 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/trader_ai.gd` | 4739 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/trader_intel.gd` | 1985 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/trader_route_planner.gd` | 1928 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/port_projects.gd` | 1206 | M7-1 港務大工程兩階段籌料施工與升階管理器 |
+| `godot/core/world/sea_chart.gd` | 331 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world.gd` | 1939 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_builder.gd` | 1240 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_data_loader.gd` | 1696 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_data_validator.gd` | 1580 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_save.gd` | 462 | 純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗） |
+| `godot/ui/common/save_load_modal.gd` | 676 | Godot 介面／服務模組 |
+| `godot/ui/main_menu/main_menu.gd` | 380 | Godot 介面／服務模組 |
+| `godot/ui/main_menu/new_game_setup_modal.gd` | 891 | Godot 介面／服務模組 |
+| `godot/ui/services/asset_provider.gd` | 1229 | Godot 介面／服務模組 |
+| `godot/ui/services/game_session.gd` | 4621 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝 |
+| `godot/ui/services/save_slot_manager.gd` | 581 | user://saves/ 自動與手動槽位管理與原子寫入服務 |
+| `godot/ui/services/theme_builder.gd` | 774 | Godot 介面／服務模組 |
+| `godot/ui/services/ui_registry.gd` | 53 | Godot 介面／服務模組 |
+| `godot/ui/world_map/accounting_modal.gd` | 986 | Godot 介面／服務模組 |
+| `godot/ui/world_map/city_info_modal.gd` | 462 | Godot 介面／服務模組 |
+| `godot/ui/world_map/city_interior_view.gd` | 561 | Godot 介面／服務模組 |
+| `godot/ui/world_map/fleet_sidebar.gd` | 1035 | Godot 介面／服務模組 |
+| `godot/ui/world_map/market_trade_modal.gd` | 1242 | Godot 介面／服務模組 |
+| `godot/ui/world_map/placeholder_modal.gd` | 197 | 餘下 4 個未開放功能印匾彈窗（不含已解鎖之造船塢） |
+| `godot/ui/world_map/player_housing_modal.gd` | 621 | Godot 介面／服務模組 |
+| `godot/ui/world_map/player_workshop_modal.gd` | 528 | Godot 介面／服務模組 |
+| `godot/ui/world_map/port_info_popup.gd` | 395 | Godot 介面／服務模組 |
+| `godot/ui/world_map/price_trend_chart.gd` | 188 | Godot 介面／服務模組 |
+| `godot/ui/world_map/sea_map_canvas.gd` | 531 | Godot 介面／服務模組 |
+| `godot/ui/world_map/shipyard_modal.gd` | 1709 | M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建） |
+| `godot/ui/world_map/system_menu_modal.gd` | 258 | Godot 介面／服務模組 |
+| `godot/ui/world_map/top_hud_bar.gd` | 220 | Godot 介面／服務模組 |
+| `godot/ui/world_map/world_map_screen.gd` | 1594 | 大海圖／城內景主控舞台與單一互斥彈窗調度器 |
+| `godot/tests/g6b_batch1_saveload_parity.gd` | 384 | G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試 |
+| `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 413 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
+| `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |
+| `godot/tests/g7a_batch2_shipyard_ui_smoke.gd` | 646 | M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試 |
+| `godot/tests/golden_runner.gd` | 307 | 31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者 |
+| `godot/tests/m1_suites.gd` | 365 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m2_suites.gd` | 584 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3a_hull_repair_suite.gd` | 312 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3a_lighterage_suite.gd` | 135 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3a_market_suite.gd` | 324 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3a_settlement_suite.gd` | 325 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3a_suites.gd` | 23 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3b_fleet_suite.gd` | 729 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3b_population_suite.gd` | 268 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3b_suites.gd` | 158 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m3b_trader_advisor_suite.gd` | 308 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4a_auto_route_suite.gd` | 587 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4a_buy_orders_suite.gd` | 700 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4a_construction_suite.gd` | 630 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4a_shipbuilding_suite.gd` | 926 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4a_suites.gd` | 23 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4b_suites.gd` | 18 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4b_trader_dispatch_suite.gd` | 1652 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4b_trader_liner_expansion_suite.gd` | 1526 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4b_trader_planner_suite.gd` | 915 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4c_accounting_suite.gd` | 789 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4c_broker_intel_suite.gd` | 630 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4c_merchant_advisor_suite.gd` | 263 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4c_simulation_suite.gd` | 1117 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m4c_suites.gd` | 23 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m5_city_expansion_suite.gd` | 822 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m5_scorecard_runner.gd` | 1081 | 16 城 Scorecard 總體檢報表器（360 天雲端長跑與 17 紅線驗證） |
+| `godot/tests/m5_suites.gd` | 18 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m5_world_data_suite.gd` | 518 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m5_world_suite.gd` | 687 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m6_batch1_smoke.gd` | 401 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m6_batch2_seamap_smoke.gd` | 316 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m6_batch3_market_smoke.gd` | 459 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/m6_ui_smoke_runner.gd` | 1091 | M6 + G6B + G7A 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
 
 ## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲
 

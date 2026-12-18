@@ -106,7 +106,7 @@ python3 scripts/gen_godot_golden.py --check
   - `godot/ui/world_map/`（`1920 × 1080` 無底欄雙畫面互斥架構）：
     - 常駐骨幹：`top_hud_bar.gd`（`HUD-1` `64 px` 頂部全寬狀態列，含僅城內顯示之「出海圖」鈕與呼出系統選單之「系統」鈕）、`fleet_sidebar.gd`（`HUD-2` `360 px` 右側常駐船隊專欄，含船隊列表與狀態／修船／直覺財務 4 子分頁）、`world_map_screen.gd`（左中 `x < 1560 px` `LeftCenterModalStage` 單一主彈窗互斥舞台、危船紅燈 `<= 20%` 木牌警示與系統／存讀檔覆蓋層）；
     - 海圖與城內景：`sea_map_canvas.gd`（22 離散節點、Hover 港深／稅率標籤、急單朱紅印記、旗艦 115%＋`[我方 ×N]`／`[商 ×N]` 籌碼、航線高亮與左右鍵即刻互動）、`port_info_popup.gd`（大海圖左上角 `316 px` 港口資訊浮窗）、`city_interior_view.gd`（輕量 2:1 等角城內景、碼頭停泊旗艦與 9 座建築依歸屬自動分流）；
-    - 核心彈窗與未開放印匾：`market_trade_modal.gd`（① 18 項啟用貨物單欄四燈雙價買賣＋右 1/3 真實 30 天雙線走勢圖與牙行／私簿雙情報）、`accounting_modal.gd`（④ `1480×960` 帳房三頁＋三大硬紅線即時徽章）、`city_info_modal.gd`（⑩ 4 階層人口＋特產市價＋6 類全城建築）、`player_housing_modal.gd`（⑧ 0 棟空置三圈配額＋有物業 4 階租金與方案 A 地租）、`player_workshop_modal.gd`（⑨ 0 間空置＋T1～T3 實業卡片與防除零單件成本）、`placeholder_modal.gd`（統一承接 5 個「功能未開放」印匾：`shipyard_fleet`、`dispatch_autoroute`、`city_yamen_treasury`、`city_warehouse`、`city_broker_guild`）。
+    - 核心彈窗與未開放印匾：`market_trade_modal.gd`（① 18 項啟用貨物單欄四燈雙價買賣＋右 1/3 真實 30 天雙線走勢圖與牙行／私簿雙情報）、`accounting_modal.gd`（④ `1480×960` 帳房三頁＋三大硬紅線即時徽章）、`city_info_modal.gd`（⑩ 4 階層人口＋特產市價＋6 類全城建築）、`player_housing_modal.gd`（⑧ 0 棟空置三圈配額＋有物業 4 階租金與方案 A 地租）、`player_workshop_modal.gd`（⑨ 0 間空置＋T1～T3 實業卡片與防除零單件成本）、`placeholder_modal.gd`（統一承接餘下 4 個「功能未開放」印匾：`dispatch_autoroute`、`city_yamen_treasury`、`city_warehouse`、`city_broker_guild`；`shipyard_fleet` 已於 M7-1 解鎖）。
 
 ## G6B 開局設置頁與純整數無損存讀檔（`core/world/world_save.gd`、`ui/services/save_slot_manager.gd`、`ui/main_menu/`、`ui/common/`）
 
@@ -124,6 +124,22 @@ python3 scripts/gen_godot_golden.py --check
   "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
   "$GODOT" --headless --path godot --script res://tests/g6b_batch1_saveload_parity.gd
   "$GODOT" --headless --path godot --script res://tests/g6b_batch2_ui_saveload_smoke.gd
+  ```
+
+## M7-1（G7A）造船塢解鎖、港口航道疏浚與官辦船廠升級（`config/m7_port_projects.json`、`core/world/port_projects.gd`、`ui/world_map/shipyard_modal.gd`）
+
+- **集中設定與港務大工程核心**：
+  - `godot/config/m7_port_projects.json`（純整數與十進位字串，零浮點）：集中定義三項永久大工程規費、固定施工天數（疏浚 `80,000` 兩 / `30` 天、船廠小→中 `50,000` 兩 / `20` 天、船廠中→大 `120,000` 兩 / `40` 天）、所需建材及階梯追價參數。
+  - `godot/core/world/port_projects.gd` 與 `world.gd` / `world_save.gd`：實作兩階段籌料施工制（捐資規費 `CONSTRUCTION_COST -> MARS_POOL` 入會計 `non_fleet` 資本支出、本港急單雙軌籌料並支援停泊船艙／商棧免稅直投、工期屆滿呼叫 `upgrade_harbor_to_deep` 或 `upgrade_shipyard_tier` 永久升階）；同港單艦直接調撥 `player_transfer_ship_between_fleets`（溢載攔截與雙軌成本配平、最後一艦併隊退役進 `retired_fleets`）；`WorldSave` 全面向後相容讀取 G6B `v1` 存檔。
+- **② 造船塢三分頁彈窗與三處快捷入口（`godot/ui/world_map/shipyard_modal.gd`）**：
+  - 左中互斥舞台（`x=40, y=80, w=1480, h=960`）內建三大頁籤：**一、新船訂造與訂單**（動態列出全部 `7` 款可造船型含淺水港／長崎與堺／釜山限制原因、預付下單、動工前退單、獨立成隊或併隊領船）、**二、修船與船隊編組**（單艦耐久檢修、拆出獨立新隊、同港單艦直接調撥與溢出貨物平衡、兩隊整併）、**三、港務疏浚與船廠擴建**（水深／三級船廠對照、立項二次確認、雙軌進度條與船艙／商棧免稅直投）。
+  - 支援由 **大海圖港口資訊浮窗**（`BtnOpenShipyard`）、**右側停泊船隊專欄**（`BtnSidebarShipyard`，航行中自動隱藏）與 **城內景造船塢**（`bldg_shipyard`）三處直接開啟並雙向同步選中船隊。
+- **M7-1 專項與 CI 守護測試**：
+  ```bash
+  GODOT="$(bash scripts/ensure_godot.sh)"
+  "$GODOT" --headless --path godot --script res://tests/g7a_batch1_port_projects_parity.gd
+  "$GODOT" --headless --path godot --script res://tests/g7a_batch2_shipyard_ui_smoke.gd
+  "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
   ```
 
 ### Windows 本機開視窗試玩、44 張 PNG 真圖載入與 `F12` 座標校準指南
@@ -155,5 +171,5 @@ python3 scripts/gen_godot_golden.py --check
 - `M5` Layer 7–8：`city_expansion`、`world_data_loader`、`world_data_validator`、`world_builder`、`world`（16 城 `0 raw` 對帳＋無損 2x 提速＋Scorecard 360 天雲端自動化）
 - `M6` 主選單＋v7.2 雙畫面大海圖／等角城內景＋雙價市場與三大畫牌＋帳房三頁財報＋44 張真圖掛載與古籍器物工藝重塑（已封存於 `g6-accepted`）
 - `G6B` 開局設置頁（16 港任選＋三款純商船＋淺港警示）＋純整數無損存讀檔（`user://saves/` 3 格 30 日輪替自動＋10 格手動）＋遊戲內系統選單與雙重閘門驗收
-- `M7` 新玩法分批：疏浚／船廠升級 → 手動城建／擴城 → 金庫上貢／市長選舉（每項開工前先確認規格）
+- `M7` 新玩法分批：`M7-1`（`G7A` 造船塢解鎖、港口航道疏浚與官辦船廠小→中→大升級，已完成實作）→ `M7-2`（手動城建／擴城與自動航線／商棧）→ `M7-3`（金庫上貢／市長選舉與牙行）
 

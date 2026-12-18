@@ -6,27 +6,30 @@ extends SceneTree
 ## 4. 倉船裝卸 ➔ 完工領船＋分拆 2 隊＋開窗即時切換船隊＋30 天價格走勢圖與牙行／私簿雙來源；
 ## 5. 危船 <=20% 紅燈禁航木牌 ➔ 右欄常規修船自動關牌 ➔ 出航廣州 ➔ 無商棧港廣州強制置灰不可用通道；
 ## 6. 進城 CityInteriorView（2:1 等角九座建築分流＋碼頭停泊旗艦聯動）：⑩ 城市信息（4 階層＋6 類建築）、⑧ 住宅（0 棟空置＋有物業 4 階 NOI）、
-##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、5 個「功能未開放」印匾與城內共用市集；
-## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏；
-## 8. Gate 1 版面防壓線與去塑膠檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、六大 9-Slice 彈窗與右欄四邊安全距 >=34px、零 Emoji／[接口]、Toast 與 PortInfoPopup 幾何。
+##    ⑨ 工坊（0 間空置＋T1 滿編/T2 缺工鎖價耗料/T3 封存停工照繳地租與防除零）、4 個「功能未開放」印匾、造船塢三分頁與城內共用市集；
+## 7. 返回海圖 ➔ ④ AccountingModal（40,80,1480,960）三大財報分頁 ➔ G7A 造船塢三入口＋三分頁 ➔ G6B 系統與存讀檔 ➔ 終局五大紅線誤差全 0 raw、零 SCRIPT ERROR、零物件洩漏；
+## 8. Gate 1 版面防壓線與去塑膠檢核：Label 零殘留陰影、頂欄按鈕 y∈[10,54] 且 h<=30、9-Slice 彈窗與右欄四邊安全距 >=34px、零 Emoji／[接口]、Toast 與 PortInfoPopup 幾何。
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
 const World = preload("res://core/world/world.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
+const PortProjects = preload("res://core/world/port_projects.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
+const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
 const MarketTradeModal = preload("res://ui/world_map/market_trade_modal.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 const CityInteriorView = preload("res://ui/world_map/city_interior_view.gd")
 const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
 const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
+const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
@@ -61,6 +64,8 @@ var _mem_start: int = 0
 var _main_font_src: String = ""
 var _map_screen: Control = null
 var _temp_setup_modal: NewGameSetupModal = null
+var _ci_g7a_docked_fid: String = ""
+var _ci_g7a_docked_port: String = ""
 
 
 func _assert_true(cond: bool, msg: String) -> void:
@@ -263,25 +268,46 @@ func _process(_delta: float) -> bool:
 		_phase = 8
 		return false
 	if _phase == 8:
-		_phase_c_accounting_and_open_g6b()
+		_phase_c_accounting_and_open_g7a()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 9
 		return false
 	if _phase == 9:
-		_phase_d1_g6b_sysmenu_and_open_modals()
+		_phase_e1_g7a_tab1_and_open_tab2()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 10
 		return false
-	_phase = 11
+	if _phase == 10:
+		_phase_e2_g7a_tab2_and_open_tab3()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 11
+		return false
+	if _phase == 11:
+		_phase_e3_g7a_tab3_and_open_g6b()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 12
+		return false
+	if _phase == 12:
+		_phase_d1_g6b_sysmenu_and_open_modals()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 13
+		return false
+	_phase = 14
 	_phase_d2_g6b_saveload_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
 	if _run_all_finished and _failures.is_empty():
-		print("[PASS] M6 v7.2 + G6B 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
+		print("[PASS] M6 v7.2 + G6B + G7A 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
 		quit(0)
 	else:
 		if not _run_all_finished:
@@ -821,7 +847,7 @@ func _phase_b6_city_market_and_open_accounting() -> void:
 	_phase1_finished = true
 
 
-func _phase_c_accounting_and_open_g6b() -> void:
+func _phase_c_accounting_and_open_g7a() -> void:
 	var session: GameSession = _map_screen.call("get_session")
 	var world: World = session.world()
 	var acct_modal: AccountingModal = _map_screen.call("get_accounting_modal")
@@ -868,6 +894,110 @@ func _phase_c_accounting_and_open_g6b() -> void:
 		allowed_ids.append(String((st_v as Dictionary).get("ship_type_id", "")))
 	allowed_ids.sort()
 	_assert_eq_str(",".join(PackedStringArray(allowed_ids)), "fuchuan,niaochuan,shachuan", "開局可選純商船白名單應精確為三款")
+
+	# M7-1 (G7A-CI)：驗證 PortInfoPopup 與 FleetSidebar 兩處快捷入口（城內造船塢已於 _phase_b5 驗證）
+	_ci_g7a_docked_fid = ""
+	_ci_g7a_docked_port = ""
+	for fl_v in session.all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+			_ci_g7a_docked_fid = fl.fleet_id
+			_ci_g7a_docked_port = String(fl.current_port_id)
+			break
+	_assert_true(not _ci_g7a_docked_fid.is_empty(), "G7A-CI: 終局應至少有一支停泊中我方船隊")
+
+	var sy_modal: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
+	var popup: PortInfoPopup = _map_screen.call("get_port_info_popup") as PortInfoPopup
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar") as FleetSidebar
+	_assert_true(sy_modal != null, "G7A-CI: WorldMapScreen 應已掛載 ShipyardModal")
+
+	_map_screen.call("open_port_info_popup", "hongkong")
+	var pop_sy_btn: Button = popup.get_controls().get("btn_open_shipyard") as Button
+	_assert_true(pop_sy_btn != null and pop_sy_btn.visible, "G7A-CI: PortInfoPopup 應顯示 BtnOpenShipyard")
+	if pop_sy_btn != null:
+		pop_sy_btn.pressed.emit()
+		_assert_true(sy_modal != null and sy_modal.visible and not popup.visible, "G7A-CI: 點擊港口浮窗造船塢應互斥開啟 ShipyardModal")
+		_map_screen.call("close_active_modal")
+
+	if not _ci_g7a_docked_fid.is_empty():
+		sidebar.select_fleet(_ci_g7a_docked_fid, true)
+		var sb_sy_btn: Button = sidebar.get_controls().get("btn_open_shipyard") as Button
+		_assert_true(sb_sy_btn != null and sb_sy_btn.visible and not sb_sy_btn.disabled, "G7A-CI: 停泊中右側船隊欄應顯示 BtnSidebarShipyard")
+		if sb_sy_btn != null:
+			sb_sy_btn.pressed.emit()
+			_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: 點擊右側欄造船塢應開啟 ShipyardModal")
+			_map_screen.call("close_active_modal")
+
+	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_BUILD)
+
+
+func _phase_e1_g7a_tab1_and_open_tab2() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var sy_modal: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
+	_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: ShipyardModal 分頁一應可見")
+	_assert_modal_rect_inside_safe_edge(sy_modal.get_frame_panel(), "ShipyardModal", 40.0, 80.0, 1480.0, 960.0)
+	_assert_inset_ge_34(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), "ShipyardModal_Tab1")
+	_assert_no_emojis_or_dev_tags(sy_modal, "ShipyardModal_Tab1")
+
+	var ov: Dictionary = sy_modal.last_overview_data()
+	var cat: Array = ov.get("catalog_rows", []) as Array
+	_assert_eq_int(cat.size(), 7, "G7A-CI: 造船目錄應精確列出 7 款可造船型")
+	var found_lancaran: bool = false
+	var shallow_blocked_cnt: int = 0
+	for rv in cat:
+		var r: Dictionary = rv
+		var stid: String = String(r.get("ship_type_id", ""))
+		if stid == "lancaran":
+			found_lancaran = true
+		if stid in ["fuchuan", "guangchuan", "galleon"]:
+			if not bool(r.get("eligible", true)) and "淺水" in String(r.get("block_reason", "")):
+				shallow_blocked_cnt += 1
+	_assert_true(not found_lancaran, "G7A-CI: 不可造之 lancaran 不得列入目錄")
+	_assert_eq_int(shallow_blocked_cnt, 3, "G7A-CI: 淺水寧波應禁造三款深吃水大船並附中文原因")
+
+	var cash_before: int = session.player_silver_raw()
+	var ord_r: Dictionary = sy_modal.order_ship("niaochuan")
+	_assert_true(bool(ord_r.get("ok", false)), "G7A-CI: 寧波訂造鳥船應成功: %s" % String(ord_r.get("error", "")))
+	if bool(ord_r.get("ok", false)):
+		_assert_true(session.player_silver_raw() < cash_before, "G7A-CI: 下單後應扣除預付銀兩")
+		var can_r: Dictionary = sy_modal.cancel_order(String(ord_r.get("order_id", "")))
+		_assert_true(bool(can_r.get("ok", false)), "G7A-CI: PENDING 取消造船單應成功")
+		_assert_eq_int(session.player_silver_raw(), cash_before, "G7A-CI: PENDING 退單應全額返還庫銀")
+
+	_map_screen.call("open_shipyard_modal", _ci_g7a_docked_port, _ci_g7a_docked_fid, ShipyardModal.TAB_FLEET_OPS)
+
+
+func _phase_e2_g7a_tab2_and_open_tab3() -> void:
+	var sy_modal: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
+	_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: ShipyardModal 分頁二應可見")
+	_assert_inset_ge_34(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), "ShipyardModal_Tab2")
+	_assert_no_emojis_or_dev_tags(sy_modal, "ShipyardModal_Tab2")
+	var ops_d: Dictionary = sy_modal.last_ops_data()
+	_assert_true(not ops_d.is_empty() and not (ops_d.get("selected_fleet", {}) as Dictionary).is_empty(), "G7A-CI: 分頁二應正常載入停泊船隊編組明細")
+	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_PROJECTS)
+
+
+func _phase_e3_g7a_tab3_and_open_g6b() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var sy_modal: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
+	_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: ShipyardModal 分頁三應可見")
+	_assert_inset_ge_34(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), "ShipyardModal_Tab3")
+	_assert_no_emojis_or_dev_tags(sy_modal, "ShipyardModal_Tab3")
+	var pr_d: Dictionary = sy_modal.last_projects_data()
+	var pr_rows: Array = pr_d.get("projects", []) as Array
+	_assert_eq_int(pr_rows.size(), 3, "G7A-CI: 分頁三應呈現 3 項港務大工程")
+	var found_large_locked: bool = false
+	for pv in pr_rows:
+		var pd: Dictionary = pv
+		if String(pd.get("project_type", "")) == PortProjects.TYPE_SHIPYARD_TO_LARGE:
+			found_large_locked = (String(pd.get("status", "")) == PortProjects.STATUS_LOCKED_PREREQ)
+	_assert_true(found_large_locked, "G7A-CI: 寧波中→大船廠工程開局應呈前置鎖定")
+
+	_map_screen.call("close_active_modal")
+	_assert_five_redlines(world, "G7A-CI 造船塢檢核後")
+	var w_integ: Dictionary = WorldSave.verify_world_integrity(world)
+	_assert_true(bool(w_integ.get("ok", false)), "G7A-CI: WorldSave 完整度檢核應全為 0 raw")
 
 	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
