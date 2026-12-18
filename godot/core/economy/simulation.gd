@@ -1610,6 +1610,151 @@ func start_workshop_construction(p: Dictionary) -> Dictionary:
 	return res
 
 
+func supply_construction_project_from_warehouse(
+		project_id: String,
+		warehouse: Warehouse,
+		good_id: String,
+		qty_raw: Variant) -> Dictionary:
+	Int128Math.clear_error()
+	if _construction_manager == null:
+		return _fail_dict(ERR_RUNTIME)
+	if warehouse == null or warehouse.city_id != _city_id:
+		return _fail_dict(ERR_VALUE)
+	if typeof(qty_raw) != TYPE_INT:
+		return _fail_dict(ERR_TYPE)
+	var q_i: int = int(qty_raw)
+	if q_i <= 0:
+		return _fail_dict(ERR_VALUE)
+
+	var cm: Construction = _construction_manager as Construction
+	var proj: Dictionary = cm.get_project(project_id)
+	if proj.is_empty():
+		return _fail_from_state()
+	if String(proj["status"]) != Construction.STATUS_GATHERING_MATERIALS:
+		return _fail_dict(ERR_VALUE)
+	var p_owner: Array = proj["owner_account"] as Array
+	var p_otype: String = String(p_owner[ACCT_TYPE_POS])
+	if warehouse.owner_type == Warehouse.OwnerType.PLAYER:
+		if p_otype != ACCT_PLAYER_STR or String(p_owner[1]) != warehouse.owner_id:
+			return _fail_dict(ERR_VALUE)
+	elif CITY_SIDE_OWNER_TYPES.find(p_otype) < 0:
+		return _fail_dict(ERR_VALUE)
+
+	var shortfall: int = Construction.project_shortfall_of(proj, good_id)
+	if shortfall <= 0 or q_i > shortfall:
+		return _fail_dict(ERR_VALUE)
+	if warehouse.quantity_of(good_id) < q_i:
+		return _fail_dict(Warehouse.ERR_INSUFFICIENT_STOCK)
+
+	var apply_res: Dictionary = cm.apply_direct_material_supply(project_id, good_id, q_i, _buy_order_book)
+	if not apply_res.get("ok", false):
+		return apply_res
+	var w_res: Array = warehouse.withdraw_with_accounting(good_id, q_i)
+	if w_res.is_empty():
+		return _fail_from_state()
+	var total_cost_raw: int = int(w_res[0])
+	var acct_cost_raw: int = int(w_res[1])
+	record_pending_construction_consumed(good_id, q_i)
+
+	var evs: Array = []
+	if acct_cost_raw > 0:
+		evs.append({
+			"kind": Accounting.EVENT_CONSTRUCTION_MATERIAL_PULL,
+			"owner_account": _copy_acct(p_owner),
+			"material_cost_raw": acct_cost_raw,
+			"is_housing_construction": String(proj["kind"]) == Construction.KIND_HOUSING,
+		})
+	var acc_res: Dictionary = _consume_accounting_if_enabled(evs)
+	if not acc_res.get("ok", false):
+		return acc_res
+	return {
+		"ok": true,
+		"project": apply_res["project"],
+		"supplied_qty_raw": q_i,
+		"total_cost_raw": total_cost_raw,
+		"accounting_cost_raw": acct_cost_raw,
+		"reduced_buy_order_qty_raw": int(apply_res.get("reduced_buy_order_qty_raw", 0)),
+		"buy_order_id": String(apply_res.get("buy_order_id", "")),
+		"material_completed": bool(apply_res.get("material_completed", false)),
+		"accounting_events": evs,
+	}
+
+
+func supply_construction_project_from_fleet(
+		project_id: String,
+		fleet: Object,
+		good_id: String,
+		qty_raw: Variant,
+		current_tick: int = 0) -> Dictionary:
+	Int128Math.clear_error()
+	if _construction_manager == null:
+		return _fail_dict(ERR_RUNTIME)
+	if fleet == null:
+		return _fail_dict(ERR_VALUE)
+	if String(fleet.get("status")) != "docked" or fleet.get("current_port_id") == null:
+		return _fail_dict("FleetNotDockedError")
+	if String(fleet.get("current_port_id")) != _city_id:
+		return _fail_dict("FleetNotDockedAtPortError")
+	if bool(fleet.call("is_repairing", current_tick)):
+		return _fail_dict("FleetRepairInProgressError")
+	if typeof(qty_raw) != TYPE_INT:
+		return _fail_dict(ERR_TYPE)
+	var q_i: int = int(qty_raw)
+	if q_i <= 0:
+		return _fail_dict(ERR_VALUE)
+
+	var cm: Construction = _construction_manager as Construction
+	var proj: Dictionary = cm.get_project(project_id)
+	if proj.is_empty():
+		return _fail_from_state()
+	if String(proj["status"]) != Construction.STATUS_GATHERING_MATERIALS:
+		return _fail_dict(ERR_VALUE)
+	var f_owner: Array = _normalize_acct_ref(fleet.get("owner_account_ref"), _ledger)
+	var p_owner: Array = proj["owner_account"] as Array
+	if f_owner.is_empty() or _acct_key_str(f_owner) != _acct_key_str(p_owner):
+		return _fail_dict("FleetOwnershipError")
+
+	var shortfall: int = Construction.project_shortfall_of(proj, good_id)
+	if shortfall <= 0 or q_i > shortfall:
+		return _fail_dict(ERR_VALUE)
+	var ch: Object = fleet.get("cargo_hold") as Object
+	if ch == null or int(ch.call("quantity_of", good_id)) < q_i:
+		return _fail_dict(Warehouse.ERR_INSUFFICIENT_STOCK)
+
+	var apply_res: Dictionary = cm.apply_direct_material_supply(project_id, good_id, q_i, _buy_order_book)
+	if not apply_res.get("ok", false):
+		return apply_res
+	var w_res: Array = ch.call("withdraw_with_ex_tax", good_id, q_i) as Array
+	if w_res.is_empty():
+		return _fail_from_state()
+	var total_cost_raw: int = int(w_res[0])
+	var ex_tax_cost_raw: int = int(w_res[1])
+	record_pending_construction_consumed(good_id, q_i)
+
+	var evs: Array = []
+	if ex_tax_cost_raw > 0:
+		evs.append({
+			"kind": Accounting.EVENT_CONSTRUCTION_MATERIAL_PULL,
+			"owner_account": _copy_acct(p_owner),
+			"material_cost_raw": ex_tax_cost_raw,
+			"is_housing_construction": String(proj["kind"]) == Construction.KIND_HOUSING,
+		})
+	var acc_res: Dictionary = _consume_accounting_if_enabled(evs)
+	if not acc_res.get("ok", false):
+		return acc_res
+	return {
+		"ok": true,
+		"project": apply_res["project"],
+		"supplied_qty_raw": q_i,
+		"total_cost_raw": total_cost_raw,
+		"accounting_cost_raw": ex_tax_cost_raw,
+		"reduced_buy_order_qty_raw": int(apply_res.get("reduced_buy_order_qty_raw", 0)),
+		"buy_order_id": String(apply_res.get("buy_order_id", "")),
+		"material_completed": bool(apply_res.get("material_completed", false)),
+		"accounting_events": evs,
+	}
+
+
 static func _on_construction_delivery_static(project_id: String, good_id: String, qty_raw: int, bag: Dictionary) -> Dictionary:
 	var cm_v: Variant = bag.get("cm", null)
 	if cm_v != null and (cm_v as Construction).has_project(project_id):

@@ -30,7 +30,9 @@ const HullRepair = preload("res://core/shipping/hull_repair.gd")
 const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
+const Construction = preload("res://core/economy/construction.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
+const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -64,7 +66,14 @@ const ACCT_PAIR_SIZE: int = 2
 const FRAC_NUM_POS: int = 0
 const FRAC_DEN_POS: int = 1
 const FRAC_PAIR_SIZE: int = 2
+const PERCENT_MULTIPLIER_INT: int = 100
 const MEMO_CREW_WAGE_PREFIX: String = "crew_wage:"
+const MEMO_WAREHOUSE_ESTABLISH_PREFIX: String = "warehouse_establish:"
+const SUPPLY_SOURCE_WAREHOUSE: String = "warehouse"
+const SUPPLY_SOURCE_FLEET: String = "fleet"
+const AUTO_ROUTE_LOG_ACTION: String = "trade_or_transfer"
+const AUTO_ROUTE_LOG_REPAIR: String = "auto_repair"
+const AUTO_ROUTE_LOG_DEPART: String = "depart"
 
 
 # ---------------------------------------------------------------- 共用檢查與轉換輔助
@@ -225,6 +234,8 @@ var _harbor_lighterage_manager: HarborLighterage = null
 var _accounting_engine: Accounting = null
 var _shipbuilding_manager: Shipbuilding = null
 var _port_project_manager: PortProjects = null
+var _player_industry_rules: Dictionary = {}
+var _player_build_catalog: Dictionary = {}
 
 var _auto_routes: Dictionary = {}
 var _current_tick: int = 0
@@ -334,6 +345,21 @@ static func create(params: Dictionary) -> Dictionary:
 		if not (acc_v is Accounting):
 			return _fail_res(ERR_TYPE)
 		world._accounting_engine = acc_v
+
+	var pir_v: Variant = params.get("player_industry_rules", null)
+	if pir_v is Dictionary and not (pir_v as Dictionary).is_empty():
+		var pir_chk: Dictionary = PlayerIndustryRules.parse_config(pir_v)
+		if not bool(pir_chk.get("ok", false)):
+			return pir_chk
+		world._player_industry_rules = pir_chk["config"]
+	else:
+		var pir_load: Dictionary = PlayerIndustryRules.load_config()
+		if bool(pir_load.get("ok", false)):
+			world._player_industry_rules = pir_load["config"]
+
+	var pbc_v: Variant = params.get("player_build_catalog", null)
+	if pbc_v is Dictionary:
+		world._player_build_catalog = (pbc_v as Dictionary).duplicate(true)
 
 	world._init_reusable_world_ctx()
 	if world._shipbuilding_manager != null:
@@ -492,6 +518,34 @@ func accounting_engine() -> Accounting:
 
 func shipbuilding_manager() -> Shipbuilding:
 	return _shipbuilding_manager
+
+
+func player_industry_rules() -> Dictionary:
+	return _player_industry_rules
+
+
+func player_build_catalog() -> Dictionary:
+	return _player_build_catalog
+
+
+func _resolve_player_acct_and_idx(player_account: Variant) -> Dictionary:
+	var acct: Array = _normalize_acct_ref(player_account)
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if acct.size() != ACCT_PAIR_SIZE or String(acct[ACCT_TYPE_POS]) != player_type:
+		return {"ok": false, "error": ERR_PERMISSION, "message": "僅限玩家帳戶執行此操作"}
+	var entity_id: String = String(acct[ACCT_ENTITY_POS])
+	if entity_id.is_empty():
+		return {"ok": false, "error": ERR_VALUE, "message": "玩家帳戶識別碼不可為空"}
+	var p_idx: int = _ledger.find_account(Ledger.AccountType.PLAYER, entity_id)
+	if p_idx < 0:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到玩家資金帳戶"}
+	return {
+		"ok": true,
+		"acct": acct,
+		"entity_id": entity_id,
+		"ledger_idx": p_idx,
+		"balance_raw": _ledger.balance_of(p_idx),
+	}
 
 
 func world_ctx() -> Dictionary:
@@ -901,12 +955,140 @@ func pause_player_auto_route(fleet_id: String) -> Dictionary:
 func resume_player_auto_route(fleet_id: String) -> Dictionary:
 	if not _auto_routes.has(fleet_id):
 		return _fail_res(ERR_KEY)
-	(_auto_routes[fleet_id] as AutoRoute.RouteController).resume()
+	var ctrl: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+	ctrl.resume()
+	if ctrl.activated_day() == AutoRoute.UNSET_ACTIVATED_DAY:
+		ctrl.set_activated_day(active_round_index())
 	return {"ok": true}
 
 
 func clear_player_auto_route(fleet_id: String) -> void:
 	_auto_routes.erase(fleet_id)
+
+
+func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if String(fl.owner_account_ref[ACCT_TYPE_POS]) != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	if not spec.has("stops") or not (spec["stops"] is Array):
+		return _fail_res(ERR_VALUE)
+
+	var stops_norm: Array = []
+	for s_v in (spec["stops"] as Array):
+		if not (s_v is Dictionary):
+			return _fail_res(ERR_TYPE)
+		var s_d: Dictionary = s_v as Dictionary
+		var pid: String = String(s_d.get("port_id", ""))
+		var raw_acts: Variant = s_d.get("actions", [])
+		if not (raw_acts is Array):
+			return _fail_res(ERR_TYPE)
+		var acts_norm: Array = []
+		for a_v in (raw_acts as Array):
+			if not (a_v is Dictionary):
+				return _fail_res(ERR_TYPE)
+			var a_d: Dictionary = a_v as Dictionary
+			var act: Dictionary = AutoRoute.make_action(
+				String(a_d.get("action_type", "")),
+				String(a_d.get("good_id", "")),
+				a_d.get("quantity_raw", null),
+				a_d.get("price_limit", null)
+			)
+			if act.is_empty():
+				return _fail_from_state()
+			acts_norm.append(act)
+		var stop_dict: Dictionary = AutoRoute.make_stop(pid, acts_norm)
+		if stop_dict.is_empty():
+			return _fail_from_state()
+		stops_norm.append(stop_dict)
+
+	var ar_cfg: Dictionary = _player_industry_rules.get("auto_route", {})
+	var def_thr_pct: int = int(ar_cfg["default_repair_threshold_pct"])
+	var def_tgt_pct: int = int(ar_cfg["default_repair_target_pct"])
+	var max_logs: int = int(ar_cfg["max_recent_logs"])
+	var name_tpl: String = String(ar_cfg["default_name_template"])
+
+	var p_enabled: bool = bool(spec.get("enabled", true))
+	var start_idx: int = int(spec.get("start_stop_index", AutoRoute.FIRST_INDEX))
+	var auto_rep_en: bool = bool(spec.get("auto_repair_enabled", true))
+	var thr_v: Variant = [def_thr_pct, PERCENT_MULTIPLIER_INT]
+	if spec.has("auto_repair_threshold_ratio"):
+		thr_v = spec["auto_repair_threshold_ratio"]
+	elif spec.has("auto_repair_threshold_pct") and spec["auto_repair_threshold_pct"] != null:
+		thr_v = [int(spec["auto_repair_threshold_pct"]), PERCENT_MULTIPLIER_INT]
+	var tgt_v: Variant = [def_tgt_pct, PERCENT_MULTIPLIER_INT]
+	if spec.has("auto_repair_target_ratio"):
+		tgt_v = spec["auto_repair_target_ratio"]
+	elif spec.has("auto_repair_target_pct") and spec["auto_repair_target_pct"] != null:
+		tgt_v = [int(spec["auto_repair_target_pct"]), PERCENT_MULTIPLIER_INT]
+
+	var route_name: String = String(spec.get("route_name", "")).strip_edges()
+	if route_name.is_empty():
+		var route_seq: int = _auto_routes.size() if _auto_routes.has(fleet_id) else (_auto_routes.size() + 1)
+		route_name = name_tpl.replace("{index}", str(route_seq))
+	var act_day: int = AutoRoute.UNSET_ACTIVATED_DAY
+	if spec.has("activated_day") and spec["activated_day"] != null:
+		act_day = int(spec["activated_day"])
+	elif p_enabled:
+		act_day = active_round_index()
+
+	var ctrl_v: Variant = AutoRoute.create_route(
+		stops_norm,
+		_sea_chart,
+		start_idx,
+		p_enabled,
+		auto_rep_en,
+		thr_v,
+		tgt_v,
+		route_name,
+		act_day,
+		max_logs
+	)
+	if ctrl_v == null:
+		return _fail_from_state()
+	var set_res: Dictionary = set_player_auto_route(fleet_id, ctrl_v as AutoRoute.RouteController)
+	if not bool(set_res.get("ok", false)):
+		return set_res
+	return inspect_player_auto_route(fleet_id)
+
+
+func inspect_player_auto_route(fleet_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if String(fl.owner_account_ref[ACCT_TYPE_POS]) != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	if not _auto_routes.has(fleet_id):
+		return {
+			"ok": true,
+			"fleet_id": fleet_id,
+			"has_route": false,
+			"auto_route": null,
+		}
+	var ctrl: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+	return {
+		"ok": true,
+		"fleet_id": fleet_id,
+		"has_route": true,
+		"auto_route": {
+			"route_name": ctrl.route_name(),
+			"activated_day": ctrl.activated_day(),
+			"enabled": ctrl.enabled(),
+			"current_stop_index": ctrl.current_stop_index(),
+			"current_target_port_id": ctrl.current_target_port_id(),
+			"auto_repair_enabled": ctrl.auto_repair_enabled(),
+			"auto_repair_threshold_ratio": ctrl.auto_repair_threshold_ratio(),
+			"auto_repair_target_ratio": ctrl.auto_repair_target_ratio(),
+			"max_recent_logs": ctrl.max_recent_logs(),
+			"recent_logs": ctrl.recent_logs(),
+			"stops": ctrl.stops(),
+		},
+	}
 
 
 # ---------------------------------------------------------------- 玩家停港手動買賣、倉船互搬與統一市場賣貨
@@ -961,6 +1143,8 @@ func player_load_from_warehouse(fleet_id: String, good_id: String, quantity_raw:
 		return _fail_from_state()
 	if fl.current_port_id == null:
 		return _fail_res(ERR_VALUE)
+	if fl.is_repairing(_current_tick):
+		return _fail_res(Fleet.ERR_REPAIR_IN_PROGRESS)
 	var wh: Warehouse = get_player_warehouse(String(fl.current_port_id), String(fl.owner_account_ref[ACCT_ENTITY_POS]))
 	if wh == null:
 		return _fail_res(ERR_KEY)
@@ -980,6 +1164,8 @@ func player_unload_to_warehouse(fleet_id: String, good_id: String, quantity_raw:
 		return _fail_from_state()
 	if fl.current_port_id == null:
 		return _fail_res(ERR_VALUE)
+	if fl.is_repairing(_current_tick):
+		return _fail_res(Fleet.ERR_REPAIR_IN_PROGRESS)
 	var wh: Warehouse = get_player_warehouse(String(fl.current_port_id), String(fl.owner_account_ref[ACCT_ENTITY_POS]))
 	if wh == null:
 		return _fail_res(ERR_KEY)
@@ -987,6 +1173,149 @@ func player_unload_to_warehouse(fleet_id: String, good_id: String, quantity_raw:
 	if cost_raw < 0:
 		return _fail_from_state()
 	return {"ok": true, "cost_raw": cost_raw}
+
+
+func quote_establish_player_warehouse(player_account: Variant, city_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	if not _cities.has(city_id):
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	var entity_id: String = String(pa["entity_id"])
+	var existing: Warehouse = get_player_warehouse(city_id, entity_id)
+	var already_exists: bool = existing != null
+	var fee_raw: int = PlayerIndustryRules.fee_raw(_player_industry_rules, int(_config["money_scale"]))
+	var bal_raw: int = int(pa["balance_raw"])
+	var can_est: bool = (not already_exists) and (bal_raw >= fee_raw)
+	var reason: String = ""
+	if already_exists:
+		reason = "已在本港設有商棧"
+	elif bal_raw < fee_raw:
+		reason = "庫銀不足，無法開立商棧"
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"already_exists": already_exists,
+		"establish_fee_raw": fee_raw,
+		"player_balance_raw": bal_raw,
+		"can_establish": can_est,
+		"reason": reason,
+	}
+
+
+func player_establish_warehouse(player_account: Variant, city_id: String) -> Dictionary:
+	var q: Dictionary = quote_establish_player_warehouse(player_account, city_id)
+	if not bool(q.get("ok", false)):
+		return q
+	if bool(q.get("already_exists", false)):
+		return {"ok": false, "error": ERR_VALUE, "message": "已在本港設有商棧"}
+	if not bool(q.get("can_establish", false)):
+		return {"ok": false, "error": ERR_INSUFFICIENT_FUNDS, "message": String(q.get("reason", "無法開立商棧"))}
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	var entity_id: String = String(pa["entity_id"])
+	var p_idx: int = int(pa["ledger_idx"])
+	var acct: Array = pa["acct"] as Array
+	var fee_raw: int = int(q["establish_fee_raw"])
+	if fee_raw > 0:
+		var spec: Array = Ledger.make_spec(
+			Ledger.MoneyFlowCategory.CONSTRUCTION_COST,
+			p_idx,
+			Ledger.MARS_POOL_INDEX,
+			fee_raw,
+			Ledger.ExpenseNature.ACTIVE,
+			"%s%s:%s" % [MEMO_WAREHOUSE_ESTABLISH_PREFIX, city_id, entity_id]
+		)
+		if _ledger.transfer(active_round_index(), spec) < 0:
+			return _fail_from_state()
+		var acc_r: Dictionary = _consume_accounting_events([{
+			"kind": Accounting.EVENT_CONSTRUCTION_CASH,
+			"owner_account": acct,
+			"cash_cost_raw": fee_raw,
+			"is_housing_construction": false,
+		}])
+		if not bool(acc_r.get("ok", false)):
+			return acc_r
+	var wh: Warehouse = create_player_warehouse(city_id, entity_id)
+	if wh == null:
+		return _fail_from_state()
+	_sync_warehouses_cache()
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"warehouse": wh,
+		"establish_fee_raw": fee_raw,
+		"new_balance_raw": _ledger.balance_of(p_idx),
+	}
+
+
+func list_player_warehouses_summary(player_account: Variant) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var entity_id: String = String(pa["entity_id"])
+	var acct_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var fee_raw: int = PlayerIndustryRules.fee_raw(_player_industry_rules, int(_config["money_scale"]))
+	var ports_out: Array = []
+	var established_count: int = 0
+	var total_val_raw: int = 0
+	for cid_s in _city_ids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var wh: Warehouse = get_player_warehouse(cid_s, entity_id)
+		var has_wh: bool = wh != null
+		var stock_rows: Array = []
+		var port_val_raw: int = 0
+		if wh != null:
+			established_count += 1
+			port_val_raw = wh.total_accounting_inventory_value_raw()
+			total_val_raw += port_val_raw
+			for gid_s in wh.list_goods():
+				var slot: PackedInt64Array = wh.slot_of(gid_s)
+				if slot[Warehouse.SLOT_QTY] > 0:
+					stock_rows.append({
+						"good_id": gid_s,
+						"qty_raw": int(slot[Warehouse.SLOT_QTY]),
+						"total_cost_raw": int(slot[Warehouse.SLOT_COST]),
+						"accounting_cost_raw": int(slot[Warehouse.SLOT_ACCT]),
+					})
+		var h_count: int = 0
+		for hb_v in sim.housing_buildings():
+			var hb: SingleCitySimulation.HousingBuildingSpec = hb_v
+			if String(hb.owner_account[ACCT_TYPE_POS]) == acct_type and String(hb.owner_account[ACCT_ENTITY_POS]) == entity_id:
+				h_count += 1
+		var ws_count: int = 0
+		for ws_v in sim.workshops():
+			var ws: SingleCitySimulation.WorkshopState = ws_v
+			if String(ws.owner_account[ACCT_TYPE_POS]) == acct_type and String(ws.owner_account[ACCT_ENTITY_POS]) == entity_id:
+				ws_count += 1
+		var site_count: int = 0
+		var cm_v: Variant = sim.construction_manager()
+		if cm_v != null:
+			for p_v in (cm_v as Construction).list_projects():
+				var proj: Dictionary = p_v
+				var p_owner: Array = proj["owner_account"] as Array
+				if String(p_owner[ACCT_TYPE_POS]) == acct_type and String(p_owner[ACCT_ENTITY_POS]) == entity_id:
+					var st: String = String(proj["status"])
+					if st == Construction.STATUS_GATHERING_MATERIALS or st == Construction.STATUS_BUILDING:
+						site_count += 1
+		ports_out.append({
+			"city_id": cid_s,
+			"has_warehouse": has_wh,
+			"establish_fee_raw": fee_raw,
+			"stock_rows": stock_rows,
+			"total_accounting_value_raw": port_val_raw,
+			"player_housing_count": h_count,
+			"player_workshop_count": ws_count,
+			"active_construction_count": site_count,
+		})
+	return {
+		"ok": true,
+		"established_count": established_count,
+		"total_ports": _city_ids.size(),
+		"total_accounting_value_raw": total_val_raw,
+		"ports": ports_out,
+	}
 
 
 func deliver_fleet_to_port_buy_orders(fleet_id: String, good_id: String, max_quantity_raw: int) -> Dictionary:
@@ -1390,6 +1719,561 @@ func player_start_workshop_construction(city_id: String, params: Dictionary) -> 
 	return res
 
 
+func quote_player_housing_construction(player_account: Variant, city_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	if not _player_build_catalog.has("housing_standard_beds"):
+		return {"ok": false, "error": ERR_RUNTIME, "message": "缺少玩家營建目錄資料"}
+
+	var entity_id: String = String(pa["entity_id"])
+	var wh: Warehouse = get_player_warehouse(city_id, entity_id)
+	var has_wh: bool = wh != null
+	var mkt: Market = sim.market()
+	var beds: int = int(_player_build_catalog["housing_standard_beds"])
+	var build_days: int = int(_player_build_catalog["housing_build_days"])
+	var req_mats: Dictionary = (_player_build_catalog["housing_required_materials_raw"] as Dictionary).duplicate(true)
+	var cash_cost_raw: int = int(_player_build_catalog["housing_cash_cost_raw"])
+
+	var quota_v: Variant = sim.housing_zone_quota()
+	var zone_ring: String = ""
+	var location_score: int = 0
+	var land_rent_raw: int = 0
+	var has_quota: bool = quota_v != null
+	if has_quota:
+		var ring_res: Dictionary = (quota_v as Construction.HousingZoneQuota).next_ring_for_beds(beds)
+		if not bool(ring_res.get("ok", false)):
+			return ring_res
+		zone_ring = String(ring_res["ring"])
+		location_score = int(ring_res["score"])
+		land_rent_raw = int((_player_build_catalog.get("housing_land_rent_by_zone_raw", {}) as Dictionary).get(zone_ring, 0))
+
+	var mat_keys: Array = req_mats.keys()
+	mat_keys.sort()
+	var mat_rows: Array = []
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		mat_rows.append({
+			"good_id": gid,
+			"required_raw": int(req_mats[gid_v]),
+			"warehouse_stock_raw": wh.quantity_of(gid) if wh != null else 0,
+			"market_stock_raw": mkt.max_buyable_quantity(gid),
+		})
+
+	var bal_raw: int = int(pa["balance_raw"])
+	var can_build: bool = has_wh and has_quota and (bal_raw >= cash_cost_raw)
+	var reason: String = ""
+	if not has_wh:
+		reason = "須先在本港開立商棧，方可興建住宅"
+	elif not has_quota:
+		reason = "該港未設定住宅分區額度"
+	elif bal_raw < cash_cost_raw:
+		reason = "庫銀不足，無法支付營建規費"
+
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"has_warehouse": has_wh,
+		"beds": beds,
+		"build_days": build_days,
+		"zone_ring": zone_ring,
+		"location_score": location_score,
+		"daily_land_rent_raw": land_rent_raw,
+		"cash_cost_raw": cash_cost_raw,
+		"player_balance_raw": bal_raw,
+		"required_materials_raw": req_mats,
+		"material_rows": mat_rows,
+		"can_build": can_build,
+		"reason": reason,
+	}
+
+
+func player_build_housing(player_account: Variant, city_id: String) -> Dictionary:
+	var q: Dictionary = quote_player_housing_construction(player_account, city_id)
+	if not bool(q.get("ok", false)):
+		return q
+	if not bool(q.get("has_warehouse", false)):
+		return {"ok": false, "error": ERR_PERMISSION, "message": String(q.get("reason", "尚未在本港開立商棧"))}
+	if not bool(q.get("can_build", false)):
+		var err_code: String = ERR_INSUFFICIENT_FUNDS if int(q["player_balance_raw"]) < int(q["cash_cost_raw"]) else ERR_VALUE
+		return {"ok": false, "error": err_code, "message": String(q.get("reason", "無法立項住宅建案"))}
+
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	var wh: Warehouse = get_player_warehouse(city_id, String(pa["entity_id"]))
+	var res: Dictionary = player_start_housing_construction(city_id, {
+		"owner_account": pa["acct"],
+		"owner_warehouse": wh,
+		"beds": int(q["beds"]),
+		"required_materials": q["required_materials_raw"],
+		"base_prices": _player_build_catalog["base_prices"],
+		"total_build_days": int(q["build_days"]),
+		"cash_cost_raw": int(q["cash_cost_raw"]),
+		"round_index": active_round_index(),
+	})
+	if not bool(res.get("ok", false)):
+		return res
+	res["quote"] = q
+	return res
+
+
+func quote_player_workshop_construction(
+		player_account: Variant,
+		city_id: String,
+		output_good_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	if not _player_build_catalog.has("recipes_by_output"):
+		return {"ok": false, "error": ERR_RUNTIME, "message": "缺少玩家營建目錄資料"}
+
+	var recipes: Dictionary = _player_build_catalog["recipes_by_output"] as Dictionary
+	if not recipes.has(output_good_id):
+		return {"ok": false, "error": ERR_VALUE, "message": "該商品未啟用或不可興建工坊：%s" % output_good_id}
+	var specs: Dictionary = sim.specialty_goods()
+	if not specs.has(output_good_id):
+		return {"ok": false, "error": ERR_VALUE, "message": "僅限於特產港口興建對應工坊：%s" % output_good_id}
+
+	var bp: Dictionary = recipes[output_good_id] as Dictionary
+	var tier_i: int = int(bp["tier"])
+	var req_by_tier: Dictionary = _player_build_catalog["workshop_required_materials_by_tier_raw"] as Dictionary
+	var cash_by_tier: Dictionary = _player_build_catalog["workshop_cash_cost_by_tier_raw"] as Dictionary
+	var lr_by_tier: Dictionary = _player_build_catalog.get("workshop_land_rent_by_tier_raw", {}) as Dictionary
+	var req_mats: Dictionary = (req_by_tier.get(tier_i, {}) as Dictionary).duplicate(true)
+	var cash_cost_raw: int = int(cash_by_tier.get(tier_i, 0))
+	var build_days: int = int(_player_build_catalog["workshop_build_days"])
+	var land_rent_raw: int = int(lr_by_tier.get(tier_i, 0))
+
+	var entity_id: String = String(pa["entity_id"])
+	var wh: Warehouse = get_player_warehouse(city_id, entity_id)
+	var has_wh: bool = wh != null
+	var mkt: Market = sim.market()
+	var mat_keys: Array = req_mats.keys()
+	mat_keys.sort()
+	var mat_rows: Array = []
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		mat_rows.append({
+			"good_id": gid,
+			"required_raw": int(req_mats[gid_v]),
+			"warehouse_stock_raw": wh.quantity_of(gid) if wh != null else 0,
+			"market_stock_raw": mkt.max_buyable_quantity(gid),
+		})
+
+	var bal_raw: int = int(pa["balance_raw"])
+	var can_build: bool = has_wh and (bal_raw >= cash_cost_raw)
+	var reason: String = ""
+	if not has_wh:
+		reason = "須先在本港開立商棧，方可興建工坊"
+	elif bal_raw < cash_cost_raw:
+		reason = "庫銀不足，無法支付建廠規費"
+
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"output_good_id": output_good_id,
+		"recipe_id": String(bp["recipe_id"]),
+		"tier": tier_i,
+		"worker_class": int(bp["worker_class"]),
+		"max_workers": int(bp["max_workers"]),
+		"full_output_qty_raw": int(bp["full_output_qty_raw"]),
+		"full_input_demands": (bp["full_input_demands"] as Array).duplicate(true),
+		"has_warehouse": has_wh,
+		"build_days": build_days,
+		"daily_land_rent_raw": land_rent_raw,
+		"cash_cost_raw": cash_cost_raw,
+		"player_balance_raw": bal_raw,
+		"required_materials_raw": req_mats,
+		"material_rows": mat_rows,
+		"can_build": can_build,
+		"reason": reason,
+	}
+
+
+func list_player_buildable_workshops(player_account: Variant, city_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	var recipes: Dictionary = _player_build_catalog.get("recipes_by_output", {}) as Dictionary
+	var spec_keys: Array = sim.specialty_goods().keys()
+	spec_keys.sort()
+	var options: Array = []
+	for gid_v in spec_keys:
+		var gid: String = String(gid_v)
+		if not recipes.has(gid):
+			continue
+		var q: Dictionary = quote_player_workshop_construction(player_account, city_id, gid)
+		if bool(q.get("ok", false)):
+			options.append(q)
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"has_warehouse": get_player_warehouse(city_id, String(pa["entity_id"])) != null,
+		"options": options,
+	}
+
+
+func player_build_workshop(
+		player_account: Variant,
+		city_id: String,
+		output_good_id: String) -> Dictionary:
+	var q: Dictionary = quote_player_workshop_construction(player_account, city_id, output_good_id)
+	if not bool(q.get("ok", false)):
+		return q
+	if not bool(q.get("has_warehouse", false)):
+		return {"ok": false, "error": ERR_PERMISSION, "message": String(q.get("reason", "尚未在本港開立商棧"))}
+	if not bool(q.get("can_build", false)):
+		var err_code: String = ERR_INSUFFICIENT_FUNDS if int(q["player_balance_raw"]) < int(q["cash_cost_raw"]) else ERR_VALUE
+		return {"ok": false, "error": err_code, "message": String(q.get("reason", "無法立項工坊建案"))}
+
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	var wh: Warehouse = get_player_warehouse(city_id, String(pa["entity_id"]))
+	var res: Dictionary = player_start_workshop_construction(city_id, {
+		"owner_account": pa["acct"],
+		"owner_warehouse": wh,
+		"worker_class": int(q["worker_class"]),
+		"max_workers": int(q["max_workers"]),
+		"output_good_id": output_good_id,
+		"full_output_qty_raw": int(q["full_output_qty_raw"]),
+		"full_input_demands": q["full_input_demands"],
+		"required_materials": q["required_materials_raw"],
+		"base_prices": _player_build_catalog["base_prices"],
+		"total_build_days": int(q["build_days"]),
+		"cash_cost_raw": int(q["cash_cost_raw"]),
+		"round_index": active_round_index(),
+		"recipe_id": String(q["recipe_id"]),
+		"tier": int(q["tier"]),
+	})
+	if not bool(res.get("ok", false)):
+		return res
+	res["quote"] = q
+	return res
+
+
+func list_player_construction_sites(player_account: Variant, city_id: String = "") -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var entity_id: String = String(pa["entity_id"])
+	var acct_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var target_cids: Array = []
+	if city_id.is_empty():
+		for c_v in _city_ids:
+			target_cids.append(String(c_v))
+	else:
+		if not _cities.has(city_id):
+			return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+		target_cids.append(city_id)
+
+	var money_scale: int = int(_config["money_scale"])
+	var sites: Array = []
+	for cid_s in target_cids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var cm_v: Variant = sim.construction_manager()
+		if cm_v == null:
+			continue
+		var cm: Construction = cm_v as Construction
+		var bo_book: BuyOrders = sim.buy_order_book()
+		var mkt: Market = sim.market()
+		for p_v in cm.list_projects():
+			var proj: Dictionary = p_v
+			var p_owner: Array = proj["owner_account"] as Array
+			if String(p_owner[ACCT_TYPE_POS]) != acct_type or String(p_owner[ACCT_ENTITY_POS]) != entity_id:
+				continue
+			var st: String = String(proj["status"])
+			if st != Construction.STATUS_GATHERING_MATERIALS and st != Construction.STATUS_BUILDING:
+				continue
+			var mat_rows: Array = []
+			for rp in proj["required_materials"]:
+				var gid: String = String(rp[0])
+				var req_q: int = int(rp[1])
+				var deliv_q: int = Construction.project_delivered_of(proj, gid)
+				var short_q: int = maxi(0, req_q - deliv_q)
+				var oid_v: Variant = Construction.project_buy_order_id_for(proj, gid)
+				var bo_rem: int = 0
+				var bo_eff_px_raw: int = 0
+				if oid_v != null and bo_book.has_order(String(oid_v)):
+					var bo: Dictionary = bo_book.get_order(String(oid_v))
+					bo_rem = int(bo.get("remaining_qty_raw", 0))
+					var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(bo, mkt)
+					if not eff_bf.is_empty():
+						bo_eff_px_raw = Pricing.big_frac_to_money_raw(eff_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS)
+				mat_rows.append({
+					"good_id": gid,
+					"required_raw": req_q,
+					"delivered_raw": deliv_q,
+					"shortfall_raw": short_q,
+					"buy_order_id": oid_v,
+					"buy_order_remaining_raw": bo_rem,
+					"buy_order_effective_price_raw": bo_eff_px_raw,
+				})
+			sites.append({
+				"project_id": String(proj["project_id"]),
+				"city_id": cid_s,
+				"kind": String(proj["kind"]),
+				"status": st,
+				"total_build_days": int(proj["total_build_days"]),
+				"remaining_build_days": int(proj["remaining_build_days"]),
+				"cash_cost_raw": int(proj["cash_cost_raw"]),
+				"created_day": int(proj["created_day"]),
+				"housing_spec": proj.get("housing_spec", null),
+				"workshop_spec": proj.get("workshop_spec", null),
+				"materials": mat_rows,
+			})
+	return {"ok": true, "sites": sites}
+
+
+func player_supply_construction_site_material(
+		player_account: Variant,
+		city_id: String,
+		project_id: String,
+		source_kind: String,
+		source_id: String,
+		good_id: String,
+		max_qty_raw: int) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	if max_qty_raw <= 0:
+		return _fail_res(ERR_VALUE)
+	var cm_v: Variant = sim.construction_manager()
+	if cm_v == null:
+		return _fail_res(ERR_RUNTIME)
+	var cm: Construction = cm_v as Construction
+	var proj: Dictionary = cm.get_project(project_id)
+	if proj.is_empty():
+		return _fail_from_state()
+	var entity_id: String = String(pa["entity_id"])
+	var acct_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var p_owner: Array = proj["owner_account"] as Array
+	if String(p_owner[ACCT_TYPE_POS]) != acct_type or String(p_owner[ACCT_ENTITY_POS]) != entity_id:
+		return _fail_res(ERR_PERMISSION)
+	if String(proj["status"]) != Construction.STATUS_GATHERING_MATERIALS:
+		return _fail_res(ERR_VALUE)
+	var shortfall: int = Construction.project_shortfall_of(proj, good_id)
+	if shortfall <= 0:
+		return _fail_res(ERR_VALUE)
+
+	var res: Dictionary
+	if source_kind == SUPPLY_SOURCE_WAREHOUSE:
+		var wh: Warehouse = get_player_warehouse(city_id, entity_id)
+		if wh == null:
+			return _fail_res(ERR_KEY)
+		var avail_wh: int = wh.quantity_of(good_id)
+		if avail_wh <= 0:
+			return _fail_res(Warehouse.ERR_INSUFFICIENT_STOCK)
+		var eff_wh_q: int = mini(max_qty_raw, mini(shortfall, avail_wh))
+		res = sim.supply_construction_project_from_warehouse(project_id, wh, good_id, eff_wh_q)
+	elif source_kind == SUPPLY_SOURCE_FLEET:
+		var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(source_id)
+		if fl == null:
+			return _fail_from_state()
+		if String(fl.owner_account_ref[ACCT_TYPE_POS]) != acct_type or String(fl.owner_account_ref[ACCT_ENTITY_POS]) != entity_id:
+			return _fail_res(ERR_OWNERSHIP)
+		if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null or String(fl.current_port_id) != city_id:
+			return _fail_res(ERR_NOT_DOCKED)
+		if fl.is_repairing(_current_tick):
+			return _fail_res(Fleet.ERR_REPAIR_IN_PROGRESS)
+		var avail_fl: int = fl.cargo_hold.quantity_of(good_id)
+		if avail_fl <= 0:
+			return _fail_res(Warehouse.ERR_INSUFFICIENT_STOCK)
+		var eff_fl_q: int = mini(max_qty_raw, mini(shortfall, avail_fl))
+		res = sim.supply_construction_project_from_fleet(project_id, fl, good_id, eff_fl_q, _current_tick)
+	else:
+		return _fail_res(ERR_VALUE)
+
+	if bool(res.get("ok", false)):
+		_sync_city_summary(city_id)
+	return res
+
+
+func player_set_workshop_capacity(
+		player_account: Variant,
+		city_id: String,
+		output_good_id: String,
+		capacity_pct: Variant) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	if typeof(capacity_pct) != TYPE_INT:
+		return _fail_res(ERR_TYPE)
+	var pct_i: int = int(capacity_pct)
+	var allowed: Array = _player_industry_rules.get("player_workshop_capacity_tiers_pct", []) as Array
+	if allowed.find(pct_i) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "產能檔位不在允許六檔內：%d%%" % pct_i}
+	var ratio_bf: Array = BigFrac.make_ints(pct_i, PERCENT_MULTIPLIER_INT)
+	var res: Dictionary = sim.set_owner_good_capacity_ratio(pa["acct"], output_good_id, ratio_bf, active_round_index())
+	if not bool(res.get("ok", false)):
+		return res
+	_sync_city_summary(city_id)
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"output_good_id": output_good_id,
+		"capacity_pct": pct_i,
+		"workshops": res.get("workshops", []),
+	}
+
+
+func _find_city_workshop_for_owner(sim: SingleCitySimulation, workshop_id: String, entity_id: String) -> Dictionary:
+	var acct_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if ws.workshop_id == workshop_id:
+			var same_owner: bool = (
+				String(ws.owner_account[ACCT_TYPE_POS]) == acct_type
+				and String(ws.owner_account[ACCT_ENTITY_POS]) == entity_id
+			)
+			return {"found": true, "owned": same_owner, "workshop": ws}
+	return {"found": false, "owned": false, "workshop": null}
+
+
+func player_mothball_workshop(player_account: Variant, city_id: String, workshop_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	var chk: Dictionary = _find_city_workshop_for_owner(sim, workshop_id, String(pa["entity_id"]))
+	if not bool(chk["found"]):
+		return _fail_res(ERR_KEY)
+	if not bool(chk["owned"]):
+		return _fail_res(ERR_PERMISSION)
+	var res: Dictionary = sim.mothball_workshop(workshop_id, active_round_index())
+	if bool(res.get("ok", false)):
+		_sync_city_summary(city_id)
+	return res
+
+
+func player_reopen_workshop(player_account: Variant, city_id: String, workshop_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var sim: SingleCitySimulation = get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+	var chk: Dictionary = _find_city_workshop_for_owner(sim, workshop_id, String(pa["entity_id"]))
+	if not bool(chk["found"]):
+		return _fail_res(ERR_KEY)
+	if not bool(chk["owned"]):
+		return _fail_res(ERR_PERMISSION)
+	var res: Dictionary = sim.reopen_workshop(workshop_id, active_round_index())
+	if bool(res.get("ok", false)):
+		_sync_city_summary(city_id)
+	return res
+
+
+func inspect_player_workshop_groups(player_account: Variant, city_id: String = "") -> Dictionary:
+	Int128Math.clear_error()
+	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
+	if not bool(pa.get("ok", false)):
+		return pa
+	var entity_id: String = String(pa["entity_id"])
+	var acct_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var target_cids: Array = []
+	if city_id.is_empty():
+		for c_v in _city_ids:
+			target_cids.append(String(c_v))
+	else:
+		if not _cities.has(city_id):
+			return {"ok": false, "error": ERR_KEY, "message": "找不到港口：%s" % city_id}
+		target_cids.append(city_id)
+
+	var lr_by_tier: Dictionary = _player_build_catalog.get("workshop_land_rent_by_tier_raw", {}) as Dictionary
+	var groups: Array = []
+	for cid_s in target_cids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var wh: Warehouse = get_player_warehouse(cid_s, entity_id)
+		var by_good: Dictionary = {}
+		for ws_v in sim.workshops():
+			var ws: SingleCitySimulation.WorkshopState = ws_v
+			if String(ws.owner_account[ACCT_TYPE_POS]) != acct_type or String(ws.owner_account[ACCT_ENTITY_POS]) != entity_id:
+				continue
+			if not by_good.has(ws.output_good_id):
+				by_good[ws.output_good_id] = []
+			(by_good[ws.output_good_id] as Array).append(ws)
+		var g_keys: Array = by_good.keys()
+		g_keys.sort()
+		for gid_v in g_keys:
+			var gid: String = String(gid_v)
+			var list_ws: Array = by_good[gid] as Array
+			var rep_ws: SingleCitySimulation.WorkshopState = list_ws[0] as SingleCitySimulation.WorkshopState
+			var ratio_bf: Array = sim.owner_good_capacity_ratio(pa["acct"], gid)
+			var cap_pct: int = BigInt.to_int(
+				BigInt.floor_div(
+					BigInt.mul(ratio_bf[FRAC_NUM_POS], BigInt.from_int(PERCENT_MULTIPLIER_INT)),
+					ratio_bf[FRAC_DEN_POS]
+				)
+			)
+			var max_w_sum: int = 0
+			var act_w_sum: int = 0
+			var eff_w_sum: int = 0
+			var moth_count: int = 0
+			var daily_lr_sum: int = 0
+			var ws_rows: Array = []
+			for ws_v2 in list_ws:
+				var w2: SingleCitySimulation.WorkshopState = ws_v2 as SingleCitySimulation.WorkshopState
+				max_w_sum += w2.max_workers
+				act_w_sum += w2.active_workers
+				eff_w_sum += w2.effective_max_workers()
+				if w2.is_mothballed:
+					moth_count += 1
+				daily_lr_sum += int(lr_by_tier.get(w2.tier, 0))
+				ws_rows.append({
+					"workshop_id": w2.workshop_id,
+					"tier": w2.tier,
+					"worker_class": w2.worker_class,
+					"active_workers": w2.active_workers,
+					"max_workers": w2.max_workers,
+					"effective_max_workers": w2.effective_max_workers(),
+					"is_mothballed": w2.is_mothballed,
+				})
+			groups.append({
+				"city_id": cid_s,
+				"output_good_id": gid,
+				"recipe_id": rep_ws.recipe_id,
+				"tier": rep_ws.tier,
+				"worker_class": rep_ws.worker_class,
+				"workshop_count": list_ws.size(),
+				"mothballed_count": moth_count,
+				"capacity_pct": cap_pct,
+				"active_workers_sum": act_w_sum,
+				"effective_max_workers_sum": eff_w_sum,
+				"max_workers_sum": max_w_sum,
+				"daily_land_rent_raw": daily_lr_sum,
+				"warehouse_output_stock_raw": wh.quantity_of(gid) if wh != null else 0,
+				"workshops": ws_rows,
+			})
+	return {
+		"ok": true,
+		"groups": groups,
+		"land_rent_enabled": bool(_player_build_catalog.get("land_rent_enabled", false)),
+	}
+
+
 # ---------------------------------------------------------------- 24-tick 主推進與全圖同步日結算（Steps 0–3 / Steps 1–11）
 
 func _auto_sell_unified(target_fleet: Variant, good_id: String, qty_raw: int, price_limit: Variant) -> Dictionary:
@@ -1745,18 +2629,50 @@ func advance_tick() -> Dictionary:
 					)
 					if not auto_res.get("ok", false):
 						return auto_res
-					var acc_auto: Dictionary = _consume_accounting_events(auto_res.get("accounting_events", []))
+					var route_ctrl: AutoRoute.RouteController = route_v as AutoRoute.RouteController
+					var auto_events: Array = auto_res.get("accounting_events", [])
+					var acc_auto: Dictionary = _consume_accounting_events(auto_events)
 					if not acc_auto.get("ok", false):
 						return acc_auto
 					var recs: Array = auto_res.get("records", [])
 					if not recs.is_empty():
 						auto_records.append({"fleet_id": fl.fleet_id, "records": recs})
+						for rec_v in recs:
+							var rec: Dictionary = rec_v as Dictionary
+							if int(rec.get("qty_raw", 0)) > 0:
+								route_ctrl.append_log_entry({
+									"day_index": day_index,
+									"tick_index": tick_idx,
+									"event": AUTO_ROUTE_LOG_ACTION,
+									"port_id": String(rec["stop_port_id"]),
+									"action_type": String(rec["action_type"]),
+									"good_id": String(rec["good_id"]),
+									"qty_raw": int(rec["qty_raw"]),
+									"net_cash_delta_raw": int(rec["net_cash_delta_raw"]),
+								})
+					for ev_v in auto_events:
+						var ev: Dictionary = ev_v as Dictionary
+						if String(ev.get("kind", "")) == Accounting.EVENT_SHIP_REPAIR:
+							route_ctrl.append_log_entry({
+								"day_index": day_index,
+								"tick_index": tick_idx,
+								"event": AUTO_ROUTE_LOG_REPAIR,
+								"port_id": port_id,
+								"net_paid_raw": int(ev.get("net_paid_raw", 0)),
+							})
 					var next_port: Variant = auto_res.get("next_port_id", null)
 					if next_port != null:
 						var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, String(next_port), tick_idx)
 						if not dep_r.get("ok", false):
 							return dep_r
 						departed_ids.append(fl.fleet_id)
+						route_ctrl.append_log_entry({
+							"day_index": day_index,
+							"tick_index": tick_idx,
+							"event": AUTO_ROUTE_LOG_DEPART,
+							"from_port_id": port_id,
+							"to_port_id": String(next_port),
+						})
 					if track_time:
 						var acct_pl: int = maxi(0, _acct_usec_now() - acct_before_pl)
 						player_elapsed += maxi(0, (Time.get_ticks_usec() - t_pl) - acct_pl)

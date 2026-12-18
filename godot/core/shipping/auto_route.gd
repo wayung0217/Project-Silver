@@ -401,6 +401,10 @@ static func make_stop(port_id: String, actions: Array = []) -> Dictionary:
 	}
 
 
+const UNSET_ACTIVATED_DAY: int = -1
+const DEFAULT_MAX_RECENT_LOGS: int = 20
+
+
 ## 玩家自動循環航線控制器（對應 Python PlayerAutoRoute，不可繼承自身 inner class）。
 class RouteController extends RefCounted:
 	var is_valid: bool = true
@@ -413,6 +417,10 @@ class RouteController extends RefCounted:
 	var _last_executed_arrived_tick: int = NO_ARRIVED_TICK
 	var _last_sell_executed_arrived_tick: int = NO_ARRIVED_TICK
 	var _last_buy_executed_arrived_tick: int = NO_ARRIVED_TICK
+	var _route_name: String = ""
+	var _activated_day: int = UNSET_ACTIVATED_DAY
+	var _max_recent_logs: int = DEFAULT_MAX_RECENT_LOGS
+	var _recent_logs: Array = []
 
 	func stops() -> Array:
 		return _stops.duplicate()
@@ -444,6 +452,38 @@ class RouteController extends RefCounted:
 	func last_buy_executed_arrived_tick() -> int:
 		return _last_buy_executed_arrived_tick
 
+	func route_name() -> String:
+		return _route_name
+
+	func set_route_name(p_name: String) -> void:
+		_route_name = p_name.strip_edges()
+
+	func activated_day() -> int:
+		return _activated_day
+
+	func set_activated_day(day_idx: int) -> void:
+		_activated_day = day_idx
+
+	func max_recent_logs() -> int:
+		return _max_recent_logs
+
+	func set_max_recent_logs(cap: int) -> void:
+		_max_recent_logs = maxi(1, cap)
+		if _recent_logs.size() > _max_recent_logs:
+			_recent_logs = _recent_logs.slice(_recent_logs.size() - _max_recent_logs)
+
+	func recent_logs() -> Array:
+		return _recent_logs.duplicate(true)
+
+	func clear_recent_logs() -> void:
+		_recent_logs.clear()
+
+	func append_log_entry(entry: Dictionary) -> void:
+		_recent_logs.append(entry.duplicate(true))
+		var cap: int = maxi(1, _max_recent_logs)
+		if _recent_logs.size() > cap:
+			_recent_logs = _recent_logs.slice(_recent_logs.size() - cap)
+
 	func pause() -> void:
 		_enabled = false
 
@@ -474,6 +514,10 @@ class RouteController extends RefCounted:
 			"last_executed_arrived_tick": _last_executed_arrived_tick,
 			"last_sell_executed_arrived_tick": _last_sell_executed_arrived_tick,
 			"last_buy_executed_arrived_tick": _last_buy_executed_arrived_tick,
+			"route_name": _route_name,
+			"activated_day": _activated_day,
+			"max_recent_logs": _max_recent_logs,
+			"recent_logs": _recent_logs.duplicate(true),
 		}
 
 	static func restore_save_state(st: Dictionary) -> RouteController:
@@ -489,6 +533,14 @@ class RouteController extends RefCounted:
 		ctrl._last_executed_arrived_tick = int(st["last_executed_arrived_tick"])
 		ctrl._last_sell_executed_arrived_tick = int(st["last_sell_executed_arrived_tick"])
 		ctrl._last_buy_executed_arrived_tick = int(st["last_buy_executed_arrived_tick"])
+		ctrl._route_name = String(st.get("route_name", ""))
+		ctrl._activated_day = int(st.get("activated_day", UNSET_ACTIVATED_DAY))
+		ctrl._max_recent_logs = maxi(1, int(st.get("max_recent_logs", DEFAULT_MAX_RECENT_LOGS)))
+		var raw_logs: Variant = st.get("recent_logs", [])
+		if raw_logs is Array:
+			ctrl._recent_logs = (raw_logs as Array).duplicate(true)
+			if ctrl._recent_logs.size() > ctrl._max_recent_logs:
+				ctrl._recent_logs = ctrl._recent_logs.slice(ctrl._recent_logs.size() - ctrl._max_recent_logs)
 		return ctrl
 
 
@@ -500,7 +552,10 @@ static func create_route(
 		p_enabled: bool = true,
 		p_auto_repair_enabled: bool = true,
 		p_auto_repair_threshold_ratio: Variant = null,
-		p_auto_repair_target_ratio: Variant = null) -> Variant:
+		p_auto_repair_target_ratio: Variant = null,
+		p_route_name: String = "",
+		p_activated_day: int = UNSET_ACTIVATED_DAY,
+		p_max_recent_logs: int = DEFAULT_MAX_RECENT_LOGS) -> Variant:
 	Int128Math.clear_error()
 	if p_stops.size() < MIN_ROUTE_STOPS:
 		Int128Math._fail(ERR_VALUE)
@@ -554,6 +609,10 @@ static func create_route(
 	ctrl._auto_repair_enabled = p_auto_repair_enabled
 	ctrl._auto_repair_threshold_ratio = thresh_norm
 	ctrl._auto_repair_target_ratio = target_norm
+	ctrl._route_name = p_route_name.strip_edges()
+	ctrl._activated_day = p_activated_day
+	ctrl._max_recent_logs = maxi(1, p_max_recent_logs)
+	ctrl._recent_logs = []
 	return ctrl
 
 

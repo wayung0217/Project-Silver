@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "outport_warehouse_establish_fee_taels": 5000,
+  "player_workshop_capacity_tiers_pct": [100, 80, 60, 40, 20, 0],
+  "player_workshop_ignore_ai_cooldown": true,
+  "auto_route": {
+    "default_name_template": "自動航線 #{index}",
+    "default_repair_threshold_pct": 60,
+    "default_repair_target_pct": 100,
+    "max_recent_logs": 20
+  }
+}

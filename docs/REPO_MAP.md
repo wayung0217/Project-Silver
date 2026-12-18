@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,957 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 107 檔 (86,094 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,960 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 110 檔 (88,231 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -57,7 +57,7 @@
 | `acceptance_scorecard.py` | 3499 | 360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取 |
 | `audit_fraction_bounds.py` | 168 | 輔助腳本 |
 | `gen_godot_golden.py` | 130 | 輔助腳本 |
-| `gen_repo_map.py` | 540 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
+| `gen_repo_map.py` | 543 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
 | `godot_golden_m1.py` | 525 | 輔助腳本 |
 | `godot_golden_m2.py` | 1128 | 輔助腳本 |
 | `godot_golden_m3a.py` | 19 | 輔助腳本 |
@@ -148,6 +148,7 @@
 ### A6. Godot 4.8 / GDScript 移植層（`godot/`）
 | 路徑 | 行數 | 白話職責 |
 |---|---:|---|
+| `godot/config/m7_m72_rules.json` | 12 | M7-2 玩家商棧開辦費、六檔無冷卻調產與自動航線預設純整數設定檔 |
 | `godot/config/m7_port_projects.json` | 51 | M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點） |
 | `godot/ui/config/new_game_defaults.json` | 71 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
 | `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
@@ -156,14 +157,14 @@
 | `godot/core/economy/accounting.gd` | 2917 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/buy_orders.gd` | 975 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/city_expansion.gd` | 2157 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/economy/construction.gd` | 1415 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/construction.gd` | 1480 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/ledger.gd` | 735 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/market.gd` | 527 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/merchant_advisor.gd` | 259 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/population.gd` | 696 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/pricing.gd` | 835 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/settlement.gd` | 1056 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/economy/simulation.gd` | 2395 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/simulation.gd` | 2540 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/warehouse.gd` | 299 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/warehouse_registry.gd` | 101 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/io/repo_paths.gd` | 57 | Godot Headless 純整數模擬核心模組 |
@@ -173,7 +174,7 @@
 | `godot/core/num/fixed_point.gd` | 188 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/num/int128_math.gd` | 325 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/num/int_frac.gd` | 193 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/auto_route.gd` | 806 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/auto_route.gd` | 865 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/broker_intel.gd` | 1161 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/cargo_hold.gd` | 363 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/fleet.gd` | 1623 | Godot Headless 純整數模擬核心模組 |
@@ -185,10 +186,11 @@
 | `godot/core/shipping/trader_ai.gd` | 4739 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/trader_intel.gd` | 1985 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/trader_route_planner.gd` | 1928 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/player_industry_rules.gd` | 154 | M7-2 玩家商棧、工坊調產與自動航線純整數規則設定載入器 |
 | `godot/core/world/port_projects.gd` | 1206 | M7-1 港務大工程兩階段籌料施工與升階管理器 |
 | `godot/core/world/sea_chart.gd` | 331 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/world/world.gd` | 2002 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/world/world_builder.gd` | 1240 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world.gd` | 2918 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_builder.gd` | 1323 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_data_loader.gd` | 1696 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_data_validator.gd` | 1580 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_save.gd` | 462 | 純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗） |
@@ -220,6 +222,7 @@
 | `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 413 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
 | `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |
 | `godot/tests/g7a_batch2_shipyard_ui_smoke.gd` | 824 | M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試 |
+| `godot/tests/g7b_batch1_core_parity.gd` | 703 | M7-2 批次一：外港開棧、工地免稅直投原子撤單、六檔調產、自動航線日誌與 15 日 0 raw 對照 |
 | `godot/tests/golden_runner.gd` | 307 | 31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者 |
 | `godot/tests/m1_suites.gd` | 365 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m2_suites.gd` | 584 | Godot 黃金比對或無頭 UI 煙霧測試 |

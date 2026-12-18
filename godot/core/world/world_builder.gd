@@ -27,6 +27,7 @@ const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldDataValidator = preload("res://core/world/world_data_validator.gd")
 const World = preload("res://core/world/world.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
+const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
@@ -1171,6 +1172,84 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		return pp_res
 	var port_project_mgr: PortProjects = pp_res["manager"]
 
+	var pir_cfg: Variant = overrides.get("player_industry_rules", null)
+	if pir_cfg == null:
+		var pir_res: Dictionary = PlayerIndustryRules.load_config()
+		if not bool(pir_res.get("ok", false)):
+			return pir_res
+		pir_cfg = pir_res["config"]
+	else:
+		var pir_parse: Dictionary = PlayerIndustryRules.parse_config(pir_cfg)
+		if not bool(pir_parse.get("ok", false)):
+			return pir_parse
+		pir_cfg = pir_parse["config"]
+
+	var h_req_raw: Dictionary = {}
+	for gid_v in h_mats_map:
+		var gid_s: String = String(gid_v)
+		h_req_raw[gid_s] = _qty_ceil_raw(h_mats_map[gid_v], qty_scale)
+	var h_cash_cost_raw: int = CityExpansion.compute_cash_cost_raw(
+		h_mats_map, pp_base_prices, h_cash_ratio, money_scale
+	)
+	var h_lr_by_zone_raw: Dictionary = {}
+	for z_s in [HOUSING_RING_INNER, HOUSING_RING_OUTER, HOUSING_RING_SUBURB]:
+		if eff_land_rent_enabled and housing_lr_map.has(z_s):
+			var lr_bf: Array = _to_big_frac(housing_lr_map[z_s])
+			if lr_bf.is_empty():
+				return _fail_from_state()
+			h_lr_by_zone_raw[z_s] = Pricing.big_frac_to_money_raw(
+				lr_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
+			)
+		else:
+			h_lr_by_zone_raw[z_s] = 0
+
+	var ws_req_by_tier_raw: Dictionary = {}
+	var ws_cash_by_tier_raw: Dictionary = {}
+	var ws_lr_by_tier_raw: Dictionary = {}
+	for t_v in ws_mats_by_tier:
+		var t_lvl: int = int(t_v)
+		var t_mats_bf: Dictionary = ws_mats_by_tier[t_v]
+		var t_mats_raw: Dictionary = {}
+		for gid_v in t_mats_bf:
+			var gid_s2: String = String(gid_v)
+			t_mats_raw[gid_s2] = _qty_ceil_raw(t_mats_bf[gid_v], qty_scale)
+		ws_req_by_tier_raw[t_lvl] = t_mats_raw
+		ws_cash_by_tier_raw[t_lvl] = CityExpansion.compute_cash_cost_raw(
+			t_mats_bf, pp_base_prices, ws_cash_ratio, money_scale
+		)
+		var wlr_raw_v: Variant = null
+		if eff_land_rent_enabled:
+			if workshop_lr_map.has(t_lvl):
+				wlr_raw_v = workshop_lr_map[t_lvl]
+			elif workshop_lr_map.has(str(t_lvl)):
+				wlr_raw_v = workshop_lr_map[str(t_lvl)]
+		if wlr_raw_v != null:
+			var wlr_bf: Array = _to_big_frac(wlr_raw_v)
+			if wlr_bf.is_empty():
+				return _fail_from_state()
+			ws_lr_by_tier_raw[t_lvl] = Pricing.big_frac_to_money_raw(
+				wlr_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
+			)
+		else:
+			ws_lr_by_tier_raw[t_lvl] = 0
+
+	var player_build_catalog: Dictionary = {
+		"housing_standard_beds": int(ce_cfg["housing_standard_beds"]),
+		"housing_build_days": int(ce_cfg["housing_build_days"]),
+		"housing_required_materials_raw": h_req_raw,
+		"housing_cash_cost_raw": h_cash_cost_raw,
+		"housing_land_rent_by_zone_raw": h_lr_by_zone_raw,
+		"workshop_build_days": int(ce_cfg["workshop_build_days"]),
+		"workshop_required_materials_by_tier_raw": ws_req_by_tier_raw,
+		"workshop_cash_cost_by_tier_raw": ws_cash_by_tier_raw,
+		"workshop_land_rent_by_tier_raw": ws_lr_by_tier_raw,
+		"recipes_by_output": recipes_by_output.duplicate(true),
+		"base_prices": pp_base_prices,
+		"active_good_ids": active_good_ids_arr.duplicate(),
+		"good_tiers": good_tiers.duplicate(),
+		"land_rent_enabled": eff_land_rent_enabled,
+	}
+
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
 		"config": world_cfg,
@@ -1186,6 +1265,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"shipbuilding_manager": shipbuilding_mgr,
 		"port_project_manager": port_project_mgr,
 		"accounting_engine": accounting_engine,
+		"player_industry_rules": pir_cfg,
+		"player_build_catalog": player_build_catalog,
 	})
 	if not world_res.get("ok", false):
 		return world_res
@@ -1230,6 +1311,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"shipbuilding_manager": shipbuilding_mgr,
 			"port_projects_config": pp_cfg,
 			"port_project_manager": port_project_mgr,
+			"player_industry_rules": pir_cfg,
+			"player_build_catalog": player_build_catalog,
 			"city_treasury_accounts": city_treasury_accounts,
 			"city_lord_accounts": city_lord_accounts,
 			"player_id": player_id_out,

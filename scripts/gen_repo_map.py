@@ -282,10 +282,12 @@ def _describe_json_summary(path: Path) -> str:
 
 GODOT_ROLES: dict[str, str] = {
     "godot/config/m7_port_projects.json": "M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點）",
+    "godot/config/m7_m72_rules.json": "M7-2 玩家商棧開辦費、六檔無冷卻調產與自動航線預設純整數設定檔",
     "godot/ui/config/new_game_defaults.json": "開局商號預設、三檔本金規模與自動存檔槽數參數",
     "godot/ui/config/port_tier_rules.json": "Lv1～Lv5 港口地標升階建築棘輪規則",
     "godot/ui/config/sea_map_layout.json": "3200×2400 大海圖 16 港＋6 航點座標與尺度設定",
     "godot/ui/config/ui_theme_palette.json": "44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何",
+    "godot/core/world/player_industry_rules.gd": "M7-2 玩家商棧、工坊調產與自動航線純整數規則設定載入器",
     "godot/core/world/port_projects.gd": "M7-1 港務大工程兩階段籌料施工與升階管理器",
     "godot/core/world/world_save.gd": "純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗）",
     "godot/ui/services/game_session.gd": "UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝",
@@ -301,6 +303,7 @@ GODOT_ROLES: dict[str, str] = {
     "godot/tests/g6b_batch2_ui_saveload_smoke.gd": "G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試",
     "godot/tests/g7a_batch1_port_projects_parity.gd": "M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照",
     "godot/tests/g7a_batch2_shipyard_ui_smoke.gd": "M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試",
+    "godot/tests/g7b_batch1_core_parity.gd": "M7-2 批次一：外港開棧、工地免稅直投原子撤單、六檔調產、自動航線日誌與 15 日 0 raw 對照",
 }
 
 

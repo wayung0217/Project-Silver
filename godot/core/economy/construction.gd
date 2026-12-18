@@ -1265,6 +1265,71 @@ func receive_buy_order_delivery(project_id: String, good_id: String, qty_raw: Va
 	return {"ok": true, "project": updated}
 
 
+## 盤中直接投料至建案工地，並原子同步扣減／撤銷綁定於港口收購簿之對應急單餘量。
+func apply_direct_material_supply(
+		project_id: String,
+		good_id: String,
+		qty_raw: Variant,
+		buy_order_book: Variant = null) -> Dictionary:
+	Int128Math.clear_error()
+	var project: Dictionary = get_project(project_id)
+	if project.is_empty():
+		return _fail_state()
+	if project["status"] != STATUS_GATHERING_MATERIALS:
+		return _fail_dict(ERR_VALUE)
+	if typeof(qty_raw) != TYPE_INT:
+		return _fail_dict(ERR_TYPE)
+	var q_i: int = qty_raw
+	if q_i <= 0:
+		return _fail_dict(ERR_VALUE)
+	var shortfall: int = project_shortfall_of(project, good_id)
+	if q_i > shortfall:
+		return _fail_dict(ERR_VALUE)
+
+	var oid: Variant = project_buy_order_id_for(project, good_id)
+	var reduced_qty_raw: int = 0
+	var bo_id_str: String = ""
+	if oid != null and buy_order_book != null:
+		bo_id_str = String(oid)
+		var book: Variant = buy_order_book
+		if book.has_order(bo_id_str):
+			var cur_order: Dictionary = book.get_order(bo_id_str)
+			var bo_rem: int = int(cur_order.get("remaining_qty_raw", 0))
+			var red_q: int = mini(q_i, bo_rem)
+			if red_q > 0:
+				var red_res: Dictionary = book.reduce_order(bo_id_str, red_q)
+				if not red_res.get("ok", false):
+					return _fail_state()
+				reduced_qty_raw = red_q
+
+	var delivered_map: Dictionary = {}
+	for dp in project["delivered_materials"]:
+		delivered_map[dp[0]] = int(dp[1])
+	delivered_map[good_id] = int(delivered_map.get(good_id, 0)) + q_i
+	var new_delivered: Array = []
+	for rp in project["required_materials"]:
+		new_delivered.append([rp[0], int(delivered_map.get(rp[0], 0))])
+	var updated: Dictionary = project.duplicate(true)
+	updated["delivered_materials"] = new_delivered
+	var mat_completed: bool = project_is_material_complete(updated)
+	if mat_completed:
+		updated["status"] = STATUS_BUILDING
+		if buy_order_book != null:
+			var book2: Variant = buy_order_book
+			for pair in updated["buy_order_ids"]:
+				if pair[1] != null:
+					book2.cancel_order(String(pair[1]))
+	_projects[project_id] = updated
+	return {
+		"ok": true,
+		"project": updated,
+		"supplied_qty_raw": q_i,
+		"reduced_buy_order_qty_raw": reduced_qty_raw,
+		"buy_order_id": bo_id_str,
+		"material_completed": mat_completed,
+	}
+
+
 ## 每日結算步驟 8：僅對已料齊進入 BUILDING 之工地推進 1 天工期，歸零者當日落成。
 func advance_building_day(round_index: Variant) -> Dictionary:
 	Int128Math.clear_error()
