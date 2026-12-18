@@ -266,7 +266,7 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
 	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true("50,000.00" in (ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
-	_assert_true("頗具名望 (Lv.3)" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示聲望預留文字")
+	_assert_true("初涉海貿 (Lv.1)" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示即時商號聲望初涉海貿 (Lv.1)")
 	_assert_true("嘉靖元年" in (ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
 	var btn_exit_sea: Button = ctrls["btn_exit_to_seamap"] as Button
 	_assert_true(btn_exit_sea != null and not btn_exit_sea.visible, "海圖模式應隱藏出海圖按鈕")
@@ -320,15 +320,18 @@ func _test_scenes_main_menu_and_world_map() -> void:
 		_assert_true(absf(modal_stage.offset_right - (-360.0)) < 0.5, "LeftCenterModalStage 不得越過 x=1560 安全線")
 		_assert_true(absf(modal_stage.offset_top - 64.0) < 0.5, "LeftCenterModalStage 應自 y=64 開始")
 	var ar_modal: Control = map_screen.call("get_auto_route_modal") as Control
-	_assert_true(ar_modal != null, "應掛載 AutoRouteModal")
+	var ym_modal: Control = map_screen.call("get_yamen_modal") as Control
+	_assert_true(ar_modal != null and ym_modal != null, "應掛載 AutoRouteModal 與 YamenTreasuryModal")
 	map_screen.call("open_exclusive_modal", "accounting")
-	_assert_true(acct_modal.visible and not ph_modal.visible and not ar_modal.visible, "開啟帳房時預留與自動航線彈窗應關閉")
-	map_screen.call("open_exclusive_modal", "city_yamen_treasury")
-	_assert_true((not acct_modal.visible) and ph_modal.visible, "開啟市舶司預留彈窗時帳房應互斥關閉")
+	_assert_true(acct_modal.visible and not ph_modal.visible and not ar_modal.visible and not ym_modal.visible, "開啟帳房時其他彈窗應互斥關閉")
+	map_screen.call("open_exclusive_modal", "city_yamen_treasury", {"city_id": "hongkong"})
+	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and ym_modal.visible, "開啟市舶司公庫時應展示 YamenTreasuryModal 並關閉帳房")
+	map_screen.call("open_exclusive_modal", "city_broker_guild")
+	_assert_true((not ym_modal.visible) and ph_modal.visible, "開啟牙行商會預留印匾時市舶司應互斥關閉")
 	map_screen.call("open_exclusive_modal", "dispatch_autoroute")
 	_assert_true((not ph_modal.visible) and ar_modal.visible, "開啟自動航線彈窗時預留彈窗應互斥關閉")
 	map_screen.call("close_active_modal")
-	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and (not ar_modal.visible), "close_active_modal 後彈窗皆應隱藏")
+	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and (not ar_modal.visible) and (not ym_modal.visible), "close_active_modal 後彈窗皆應隱藏")
 
 	# 推進 24 ticks（滿 1 天）驗證時鐘
 	for _t in range(TICKS_PER_DAY):

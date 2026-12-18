@@ -24,6 +24,7 @@ const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
+const YamenTreasuryModal = preload("res://ui/world_map/yamen_treasury_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
@@ -42,6 +43,7 @@ const MODAL_CITY_HOUSING: String = "city_housing"
 const MODAL_CITY_WORKSHOP: String = "city_workshop"
 const MODAL_CITY_WAREHOUSE: String = "city_warehouse"
 const MODAL_SHIPYARD: String = "shipyard_fleet"
+const MODAL_CITY_YAMEN: String = "city_yamen_treasury"
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
@@ -70,6 +72,7 @@ var _player_workshop_modal: PlayerWorkshopModal = null
 var _warehouse_modal: WarehouseModal = null
 var _shipyard_modal: ShipyardModal = null
 var _auto_route_modal: AutoRouteModal = null
+var _yamen_modal: YamenTreasuryModal = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
@@ -181,6 +184,7 @@ func _build_scene_nodes() -> void:
 	_port_info_popup.enter_city_requested.connect(enter_city_view)
 	_port_info_popup.open_warehouse_requested.connect(_on_popup_warehouse_requested)
 	_port_info_popup.open_shipyard_requested.connect(_on_popup_shipyard_requested)
+	_port_info_popup.open_yamen_requested.connect(_on_popup_yamen_requested)
 	_port_info_popup.fleet_selected_requested.connect(_on_popup_fleet_selected)
 	_port_info_popup.popup_closed.connect(_on_port_info_popup_closed)
 
@@ -249,6 +253,7 @@ func _build_scene_nodes() -> void:
 	_shipyard_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_SHIPYARD))
 	_shipyard_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_shipyard_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
+	_shipyard_modal.open_yamen_requested.connect(_on_shipyard_yamen_requested)
 
 	_auto_route_modal = AutoRouteModal.new()
 	_auto_route_modal.name = "AutoRouteModal"
@@ -257,6 +262,15 @@ func _build_scene_nodes() -> void:
 	_auto_route_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_DISPATCH_AUTOROUTE))
 	_auto_route_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_auto_route_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
+
+	_yamen_modal = YamenTreasuryModal.new()
+	_yamen_modal.name = "YamenTreasuryModal"
+	_modal_stage.add_child(_yamen_modal)
+	_yamen_modal.setup(_session, _assets, _tb)
+	_yamen_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_YAMEN))
+	_yamen_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_yamen_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+	_yamen_modal.open_shipyard_projects_requested.connect(_on_yamen_shipyard_projects_requested)
 
 	_placeholder_modal = PlaceholderModal.new()
 	_placeholder_modal.name = "PlaceholderModal"
@@ -674,6 +688,8 @@ func refresh_ui() -> void:
 		_shipyard_modal.refresh()
 	if _auto_route_modal != null and _auto_route_modal.visible:
 		_auto_route_modal.refresh()
+	if _yamen_modal != null and _yamen_modal.visible:
+		_yamen_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -1052,6 +1068,13 @@ func open_auto_route_modal(fleet_id: String = "") -> void:
 	})
 
 
+func open_yamen_modal(port_id: String, tab_idx: int = -1) -> void:
+	open_exclusive_modal(MODAL_CITY_YAMEN, {
+		"port_id": port_id,
+		"tab_idx": tab_idx,
+	})
+
+
 func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
@@ -1149,6 +1172,16 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_DISPATCH_AUTOROUTE
 		_auto_route_modal.open_modal(ar_fid)
 		return
+	if modal_id == MODAL_CITY_YAMEN:
+		if _yamen_modal == null:
+			return
+		var ym_pid: String = String(opts.get("port_id", opts.get("city_id", _current_city_id)))
+		if ym_pid.is_empty() and _session != null:
+			ym_pid = _session.player_home_port_id()
+		var ym_tab: int = int(opts.get("tab_idx", -1))
+		_active_modal_id = MODAL_CITY_YAMEN
+		_yamen_modal.open_modal(ym_pid, ym_tab)
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
@@ -1173,6 +1206,8 @@ func close_active_modal() -> void:
 		_shipyard_modal.close_modal()
 	if _auto_route_modal != null and _auto_route_modal.visible:
 		_auto_route_modal.close_modal()
+	if _yamen_modal != null and _yamen_modal.visible:
+		_yamen_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
 		_placeholder_modal.close_modal()
 	if _danger_plaque != null:
@@ -1276,6 +1311,26 @@ func _on_sidebar_shipyard_requested(port_id: String, fleet_id: String) -> void:
 		return
 	close_port_info_popup()
 	open_shipyard_modal(port_id, fleet_id)
+
+
+func _on_popup_yamen_requested(port_id: String) -> void:
+	if port_id.is_empty():
+		return
+	close_port_info_popup()
+	open_yamen_modal(port_id)
+
+
+func _on_shipyard_yamen_requested(city_id: String) -> void:
+	if city_id.is_empty():
+		return
+	open_yamen_modal(city_id)
+
+
+func _on_yamen_shipyard_projects_requested(city_id: String) -> void:
+	if city_id.is_empty():
+		return
+	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
+	open_shipyard_modal(city_id, fid, ShipyardModal.TAB_PROJECTS)
 
 
 func _on_shipyard_fleet_sync(fleet_id: String) -> void:
@@ -1764,6 +1819,10 @@ func get_shipyard_modal() -> ShipyardModal:
 
 func get_auto_route_modal() -> AutoRouteModal:
 	return _auto_route_modal
+
+
+func get_yamen_modal() -> YamenTreasuryModal:
+	return _yamen_modal
 
 
 func get_toast_panel() -> PanelContainer:

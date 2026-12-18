@@ -194,7 +194,12 @@ func refresh(session: GameSession) -> void:
 		return
 	_date_lbl.text = session.format_hud_datetime()
 	_silver_lbl.text = "庫銀：%s" % session.format_player_silver_2dp()
-	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
+	var pr: Dictionary = session.get_player_prestige_ui_data()
+	var rep_txt: String = String(pr.get("display_label", _assets.default_reputation_label()))
+	if rep_txt.is_empty():
+		rep_txt = _assets.default_reputation_label()
+	_rep_lbl.text = "聲望：%s" % rep_txt
+	_rep_lbl.tooltip_text = String(pr.get("tooltip_text", ""))
 	_refresh_speed_highlight(session.sim_speed())
 
 

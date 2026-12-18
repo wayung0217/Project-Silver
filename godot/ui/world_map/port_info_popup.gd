@@ -6,6 +6,7 @@ extends PanelContainer
 signal enter_city_requested(port_id: String)
 signal open_warehouse_requested(port_id: String)
 signal open_shipyard_requested(port_id: String)
+signal open_yamen_requested(port_id: String)
 signal fleet_selected_requested(fleet_id: String)
 signal popup_closed()
 
@@ -28,6 +29,7 @@ var _title_lbl: Label = null
 var _depth_tag_lbl: Label = null
 var _btn_open_warehouse: Button = null
 var _btn_open_shipyard: Button = null
+var _btn_open_yamen: Button = null
 var _btn_enter_city: Button = null
 var _btn_close: Button = null
 var _gov_lbl: Label = null
@@ -232,6 +234,17 @@ func _build_ui() -> void:
 	_btn_open_shipyard.pressed.connect(_on_open_shipyard_pressed)
 	root_vb.add_child(_btn_open_shipyard)
 
+	_btn_open_yamen = Button.new()
+	_btn_open_yamen.name = "BtnOpenYamen"
+	_btn_open_yamen.text = "市舶司與公庫"
+	_btn_open_yamen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_open_yamen.custom_minimum_size = Vector2(0.0, SHIPYARD_BTN_HEIGHT)
+	_btn_open_yamen.add_theme_font_override("font", _tb.bold_font())
+	_btn_open_yamen.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_open_yamen, [10, 3], "regular")
+	_btn_open_yamen.pressed.connect(_on_open_yamen_pressed)
+	root_vb.add_child(_btn_open_yamen)
+
 	_btn_enter_city = Button.new()
 	_btn_enter_city.name = "BtnEnterCity"
 	_btn_enter_city.text = "進入城內"
@@ -310,6 +323,8 @@ func refresh() -> void:
 		_btn_open_warehouse.text = "本號商棧 · 已設棧" if bool(data.get("has_player_warehouse", false)) else "本號商棧 · 尚未設棧"
 	if _btn_open_shipyard != null:
 		_btn_open_shipyard.text = "造船塢 · %s" % String(data.get("shipyard_tier_zh", "小型船塢"))
+	if _btn_open_yamen != null:
+		_btn_open_yamen.text = "市舶司 · 本號市長" if bool(data.get("is_player_mayor", false)) else "市舶司與公庫"
 	_btn_enter_city.text = "進入【%s】城內" % city_zh
 	var d_lbl: String = String(data.get("depth_label", "淺水港"))
 	_depth_tag_lbl.text = d_lbl
@@ -398,6 +413,11 @@ func _on_open_shipyard_pressed() -> void:
 		open_shipyard_requested.emit(_port_id)
 
 
+func _on_open_yamen_pressed() -> void:
+	if not _port_id.is_empty():
+		open_yamen_requested.emit(_port_id)
+
+
 func get_controls() -> Dictionary:
 	return {
 		"title_label": _title_lbl,
@@ -411,6 +431,7 @@ func get_controls() -> Dictionary:
 		"fleets_box": _fleets_box,
 		"btn_open_warehouse": _btn_open_warehouse,
 		"btn_open_shipyard": _btn_open_shipyard,
+		"btn_open_yamen": _btn_open_yamen,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,
 	}

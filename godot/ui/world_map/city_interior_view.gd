@@ -48,7 +48,7 @@ const BUILDING_SPECS: Array = [
 		"w_tiles": 3,
 		"h_tiles": 3,
 		"is_player": false,
-		"is_unopened": true,
+		"is_unopened": false,
 	},
 	{
 		"id": "bldg_broker",

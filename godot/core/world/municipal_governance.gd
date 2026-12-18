@@ -773,6 +773,12 @@ func inspect_city_governance(
 		if String(lr.get("city_id", "")) == city_id:
 			city_t_logs.append(lr.duplicate(true))
 
+	var city_e_logs: Array = []
+	for er_v in _recent_election_logs:
+		var er: Dictionary = er_v
+		if String(er.get("city_id", "")) == city_id:
+			city_e_logs.append(er.duplicate(true))
+
 	return {
 		"ok": true,
 		"enabled": _enabled,
@@ -796,6 +802,7 @@ func inspect_city_governance(
 		"total_gov_tribute_raw": int(_total_tribute_by_gov_raw.get(String(gov_acct[ACCT_ENTITY_POS]), 0)),
 		"next_estimated_tribute_raw": next_est_trib_raw,
 		"recent_tribute_logs": city_t_logs,
+		"recent_election_logs": city_e_logs,
 		"rules": _rules.duplicate(true),
 	}
 

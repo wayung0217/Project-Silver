@@ -216,7 +216,7 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
 	ph_keys.sort()
-	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild,city_yamen_treasury", "PlaceholderModal 應僅餘 2 個 M7-3 未開放項目")
+	_assert_eq_str(",".join(PackedStringArray(ph_keys)), "city_broker_guild", "PlaceholderModal 應僅餘 1 個 M7-3 末期未開放項目")
 
 	sidebar.select_fleet(fid, true)
 	var sb_ctrls: Dictionary = sidebar.get_controls()

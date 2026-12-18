@@ -305,7 +305,11 @@ func _run_all() -> void:
 	city_view.activate_building("bldg_warehouse")
 	await process_frame
 	_assert_true(wh_modal.visible and not unopen_modal.visible, "點擊城內本號商棧建築應開啟 WarehouseModal 而非未開放印匾")
-	for rem_bid in ["bldg_yamen", "bldg_broker"]:
+	city_view.activate_building("bldg_yamen")
+	await process_frame
+	var ym_modal_b2: Control = screen.call("get_yamen_modal") as Control
+	_assert_true(ym_modal_b2 != null and ym_modal_b2.visible and not unopen_modal.visible, "點擊城內市舶司／衙門建築應開啟 YamenTreasuryModal 而非未開放印匾")
+	for rem_bid in ["bldg_broker"]:
 		city_view.activate_building(String(rem_bid))
 		await process_frame
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(rem_bid))

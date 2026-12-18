@@ -7,6 +7,7 @@ extends Control
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal fleet_selection_sync_requested(fleet_id: String)
+signal open_yamen_requested(city_id: String)
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
@@ -45,6 +46,7 @@ var _title_lbl: Label = null
 var _depth_badge_lbl: Label = null
 var _tier_badge_lbl: Label = null
 var _silver_badge_lbl: Label = null
+var _btn_open_yamen: Button = null
 var _btn_close: Button = null
 var _tab_buttons: Array = []
 
@@ -169,6 +171,18 @@ func _build_ui() -> void:
 	_depth_badge_lbl = _make_header_badge(hdr, "深水良港", Color(0.62, 0.89, 0.68))
 	_tier_badge_lbl = _make_header_badge(hdr, "小型船塢", _assets.color_of("ebony_header_text"))
 	_silver_badge_lbl = _make_header_badge(hdr, "庫銀 0.00 兩", _assets.color_of("hud_silver_gold"))
+
+	_btn_open_yamen = Button.new()
+	_btn_open_yamen.name = "BtnOpenYamen"
+	_btn_open_yamen.text = "市舶司公庫"
+	_btn_open_yamen.custom_minimum_size = Vector2(108.0, 32.0)
+	_btn_open_yamen.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tb.style_compact_secondary_button(_btn_open_yamen, [10, 4])
+	_btn_open_yamen.pressed.connect(func() -> void:
+		if not _city_id.is_empty():
+			open_yamen_requested.emit(_city_id)
+	)
+	hdr.add_child(_btn_open_yamen)
 
 	_btn_close = Button.new()
 	_btn_close.name = "BtnCloseShipyardModal"
@@ -623,6 +637,7 @@ func get_controls() -> Dictionary:
 		"depth_badge_label": _depth_badge_lbl,
 		"tier_badge_label": _tier_badge_lbl,
 		"silver_badge_label": _silver_badge_lbl,
+		"btn_open_yamen": _btn_open_yamen,
 		"btn_close": _btn_close,
 		"tab_buttons": _tab_buttons,
 		"catalog_buttons": _catalog_buttons,
@@ -1787,9 +1802,11 @@ func _render_page_projects() -> void:
 		var st_col2: Color = _assets.color_of("profit_green") if is_done2 else (_assets.color_of("bronze_dark") if st_s2 != PortProjects.STATUS_LOCKED_PREREQ else _assets.color_of("secondary_ink"))
 		st_pill2.add_theme_color_override("font_color", st_col2)
 		(pc["ben_lbl"] as Label).text = String(pr2.get("benefit_summary", ""))
-		(pc["fee_lbl"] as Label).text = "立項規費：%s ｜ 固定工期：%d 天" % [
+		var spon_lbl2: String = String(pr2.get("sponsor_label", ""))
+		(pc["fee_lbl"] as Label).text = "立項規費：%s ｜ 固定工期：%d 天%s" % [
 			String(pr2.get("cash_fee_text", "0.00 兩")),
 			int(pr2.get("build_days", 1)),
+			(" ｜ " + spon_lbl2) if not spon_lbl2.is_empty() else "",
 		]
 
 		var mats2: Array = pr2.get("materials", []) as Array
@@ -1848,6 +1865,7 @@ func _render_page_projects() -> void:
 			(pc["lk_lbl"] as Label).text = String(pr2.get("locked_reason", "尚未達成前置條件"))
 			_project_start_buttons[pt2] = pc["btn_lk"]
 		elif show_gather:
+			var is_tr_funded: bool = bool(pr2.get("is_treasury_funded", false))
 			var fl_opts: Array = pr2.get("fleet_supply_options", []) as Array
 			var opt_f2: OptionButton = pc["opt_f"]
 			var prev_fl_meta: String = _selected_opt_meta(opt_f2)
@@ -1858,9 +1876,11 @@ func _render_page_projects() -> void:
 			for fo_v in fl_opts:
 				var fo: Dictionary = fo_v
 				var fid_s: String = String(fo.get("fleet_id", ""))
-				var ok_sup: bool = bool(fo.get("can_supply", false))
+				var ok_sup: bool = (not is_tr_funded) and bool(fo.get("can_supply", false))
 				var item_txt: String = "%s (%s)" % [String(fo.get("display_name", fid_s)), String(fo.get("supplyable_text", "0 件"))]
-				if bool(fo.get("is_repairing", false)):
+				if is_tr_funded:
+					item_txt = "%s [公庫工程限公開採購]" % String(fo.get("display_name", fid_s))
+				elif bool(fo.get("is_repairing", false)):
 					item_txt = "%s [維修中]" % String(fo.get("display_name", fid_s))
 				fl_entries.append({"meta": fid_s, "label": item_txt, "disabled": not ok_sup})
 				if ok_sup:
@@ -1871,20 +1891,23 @@ func _render_page_projects() -> void:
 						prev_fl_usable = true
 			var pick_fl_meta: String = prev_fl_meta if prev_fl_usable else first_usable_fl
 			ThemeBuilder.sync_option_button_items(opt_f2, fl_entries, pick_fl_meta, "本港無停泊船隊")
+			if is_tr_funded:
+				opt_f2.disabled = true
 			_project_supply_fleet_opts[pt2] = opt_f2
 
 			var btn_sf2: Button = pc["btn_sf"]
-			btn_sf2.disabled = not has_usable_fl
-			var fl_flag: int = 1 if has_usable_fl else 0
+			var can_fl_sup: bool = (not is_tr_funded) and has_usable_fl
+			btn_sf2.disabled = not can_fl_sup
+			var fl_flag: int = 1 if can_fl_sup else 0
 			if int(st_d["last_has_fl"]) != fl_flag:
 				st_d["last_has_fl"] = fl_flag
-				if has_usable_fl:
+				if can_fl_sup:
 					_tb.style_primary_button(btn_sf2, [8, 3], "compact")
 				else:
 					_tb.style_secondary_button(btn_sf2, [8, 3], "compact")
 			_project_supply_fleet_buttons[pt2] = btn_sf2
 
-			var wh_ok2: bool = bool(pr2.get("warehouse_can_supply", false))
+			var wh_ok2: bool = (not is_tr_funded) and bool(pr2.get("warehouse_can_supply", false))
 			var btn_sw2: Button = pc["btn_sw"]
 			btn_sw2.disabled = not wh_ok2
 			var wh_flag: int = 1 if wh_ok2 else 0
@@ -1896,8 +1919,11 @@ func _render_page_projects() -> void:
 					_tb.style_secondary_button(btn_sw2, [8, 3], "compact")
 			_project_supply_wh_buttons[pt2] = btn_sw2
 			var wh_hint2: Label = pc["wh_hint"]
-			wh_hint2.visible = not wh_ok2
-			wh_hint2.text = String(pr2.get("warehouse_supply_disabled_reason", "商棧無法投料"))
+			wh_hint2.visible = is_tr_funded or not wh_ok2
+			wh_hint2.text = (
+				"公庫工程禁私人免稅直投，請走公開市場急單"
+				if is_tr_funded else String(pr2.get("warehouse_supply_disabled_reason", "商棧無法投料"))
+			)
 		elif show_build:
 			var rem_d: int = int(pr2.get("remaining_build_days", 0))
 			var tot_d: int = int(pr2.get("build_days", 1))

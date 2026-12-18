@@ -2385,10 +2385,18 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var sy_insp: Dictionary = _world.inspect_shipyard(city_id)
 	var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
 	var sy_tier: String = String(sy_snap.get("tier", "small"))
+	var gov_holder: Variant = sim.governor_account()
+	var is_p_mayor: bool = false
+	if gov_holder is Array:
+		var ga: Array = gov_holder as Array
+		if ga.size() >= 2 and String(ga[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(ga[1]) == _player_id:
+			is_p_mayor = true
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
 		"gov_name_zh": city_government_name_zh(city_id),
+		"governor_display_name": _municipal_account_display_name(gov_holder),
+		"is_player_mayor": is_p_mayor,
 		"harbor_depth": depth,
 		"depth_label": "深水港" if is_deep else "淺水港",
 		"depth_short": "港：深" if is_deep else "港：淺",
@@ -5370,8 +5378,21 @@ func build_port_projects_ui_data(city_id: String) -> Dictionary:
 				"warehouse_supplyable_raw": wh_sup,
 			})
 
+		var sponsor_acct: Array = (q.get("sponsor_account", []) as Array).duplicate()
+		var is_treasury_funded: bool = (
+			sponsor_acct.size() >= 2
+			and String(sponsor_acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+		)
+		var sponsor_label: String = ""
+		if is_treasury_funded:
+			sponsor_label = "市政公庫撥款"
+		elif sponsor_acct.size() >= 2 and String(sponsor_acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+			sponsor_label = "本號捐資"
+
 		var wh_dis_reason: String = ""
-		if player_wh == null:
+		if is_treasury_funded:
+			wh_dis_reason = "公庫工程禁私人免稅直投，請走公開市場急單"
+		elif player_wh == null:
 			wh_dis_reason = "本港未設本號商棧"
 		elif wh_total_sup_raw <= 0:
 			wh_dis_reason = "商棧暫無工地所缺建材"
@@ -5387,16 +5408,16 @@ func build_port_projects_ui_data(city_id: String) -> Dictionary:
 				var gid2: String = String(mr["good_id"])
 				var rem2: int = int(mr["remaining_raw"])
 				var fl_avail: int = fl.cargo_hold.quantity_of(gid2)
-				var sup2: int = mini(rem2, fl_avail) if (not is_rep) else 0
+				var sup2: int = mini(rem2, fl_avail) if (not is_rep and not is_treasury_funded) else 0
 				by_g[gid2] = sup2
 				tot_sup += sup2
 			fleet_opts.append({
 				"fleet_id": fl.fleet_id,
 				"display_name": fleet_display_name(fl),
 				"is_repairing": is_rep,
-				"can_supply": (not is_rep) and tot_sup > 0,
+				"can_supply": (not is_treasury_funded) and (not is_rep) and tot_sup > 0,
 				"total_supplyable_raw": tot_sup,
-				"supplyable_text": "%s 件可投" % format_qty_raw(tot_sup, 0),
+				"supplyable_text": "公庫工程限公開採購" if is_treasury_funded else ("%s 件可投" % format_qty_raw(tot_sup, 0)),
 				"supplyable_by_good_raw": by_g,
 			})
 
@@ -5410,6 +5431,9 @@ func build_port_projects_ui_data(city_id: String) -> Dictionary:
 			"status_label": String(PORT_PROJECT_STATUS_LABELS.get(st_s, st_s)),
 			"locked_reason": String(q.get("locked_reason", "")),
 			"benefit_summary": _project_benefit_summary(pt, specs_sum),
+			"sponsor_account": sponsor_acct,
+			"is_treasury_funded": is_treasury_funded,
+			"sponsor_label": sponsor_label,
 			"cash_fee_raw": fee_raw,
 			"cash_fee_text": "%s 兩" % format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
 			"can_afford_fee": cur_cash_raw >= fee_raw,
@@ -5422,9 +5446,9 @@ func build_port_projects_ui_data(city_id: String) -> Dictionary:
 			"total_received_raw": tot_rec,
 			"materials_progress_bp": (tot_rec * BASIS_POINTS_DEN) / tot_req if tot_req > 0 else BASIS_POINTS_DEN,
 			"warehouse_has_warehouse": player_wh != null,
-			"warehouse_total_supplyable_raw": wh_total_sup_raw,
-			"warehouse_supplyable_text": "%s 件可投" % format_qty_raw(wh_total_sup_raw, 0),
-			"warehouse_can_supply": player_wh != null and wh_total_sup_raw > 0 and st_s == PortProjects.STATUS_GATHERING_MATERIALS,
+			"warehouse_total_supplyable_raw": 0 if is_treasury_funded else wh_total_sup_raw,
+			"warehouse_supplyable_text": "公庫工程限公開採購" if is_treasury_funded else ("%s 件可投" % format_qty_raw(wh_total_sup_raw, 0)),
+			"warehouse_can_supply": (not is_treasury_funded) and player_wh != null and wh_total_sup_raw > 0 and st_s == PortProjects.STATUS_GATHERING_MATERIALS,
 			"warehouse_supply_disabled_reason": wh_dis_reason,
 			"fleet_supply_options": fleet_opts,
 		})
@@ -6306,6 +6330,495 @@ func fleet_auto_route_loop_paths(fleet_id: String) -> Dictionary:
 		"legs": legs,
 		"stop_port_ids": stop_pids,
 	}
+
+
+# ---------------------------------------------------------------- M7-3 市舶司、市政公庫、聲望與市長施政介面資料與執行
+
+func _municipal_account_display_name(acct_v: Variant) -> String:
+	if not (acct_v is Array):
+		return "懸缺"
+	var arr: Array = acct_v as Array
+	if arr.size() < 2:
+		return "懸缺"
+	var t_s: String = String(arr[0])
+	var e_s: String = String(arr[1])
+	if t_s == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		return "%s（本號）" % player_display_name()
+	if t_s == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+		return trader_display_name(e_s)
+	if t_s.is_empty() or e_s.is_empty():
+		return "懸缺"
+	return "%s:%s" % [t_s, e_s]
+
+
+func _read_ledger_account_balance_raw(acct_ref: Array) -> int:
+	if _world == null or acct_ref.size() < 2:
+		return 0
+	var led: Ledger = _world.ledger()
+	if led == null:
+		return 0
+	var t_int: int = Ledger.ACCOUNT_TYPE_VALUES.find(String(acct_ref[0]))
+	if t_int < 0:
+		return 0
+	var idx: int = led.find_account(t_int, String(acct_ref[1]))
+	if idx < 0:
+		return 0
+	return led.balance_of(idx)
+
+
+func format_day_date_zh(day_zero: int) -> String:
+	var dz: int = maxi(0, day_zero)
+	var dpy: int = maxi(1, int(_defaults.get("days_per_year", 360)))
+	var dpm: int = maxi(1, int(_defaults.get("days_per_month", 30)))
+	var start_yr: int = int(_defaults.get("start_era_year", 1))
+	var era_name: String = String(_defaults.get("start_era_name", "嘉靖"))
+	var year_num: int = start_yr + dz / dpy
+	var day_of_year: int = dz % dpy
+	var month_idx: int = (day_of_year / dpm) % MONTH_NAMES.size()
+	var day_idx: int = (day_of_year % dpm) % DAY_NAMES.size()
+	var yr_str: String = "元" if year_num == 1 else str(year_num)
+	return "%s%s年 %s%s（第%d日）" % [
+		era_name,
+		yr_str,
+		MONTH_NAMES[month_idx],
+		DAY_NAMES[day_idx],
+		dz + 1,
+	]
+
+
+func get_player_prestige_ui_data() -> Dictionary:
+	if _world == null or not is_ready():
+		return {
+			"ok": false,
+			"total_points": 0,
+			"level": 1,
+			"title_zh": "初涉海貿",
+			"display_label": "初涉海貿 (Lv.1)",
+			"next_level_points": -1,
+			"points_to_next": 0,
+			"mayor_cities": [],
+			"mayor_cities_zh": PackedStringArray(),
+			"mayor_bonus_points": 0,
+			"tooltip_text": "商號聲望尚未初始化",
+		}
+	var pr: Dictionary = _world.inspect_player_prestige(player_account_ref())
+	if pr.has("ok") and not bool(pr["ok"]):
+		return {
+			"ok": false,
+			"total_points": 0,
+			"level": 1,
+			"title_zh": "初涉海貿",
+			"display_label": "初涉海貿 (Lv.1)",
+			"next_level_points": -1,
+			"points_to_next": 0,
+			"mayor_cities": [],
+			"mayor_cities_zh": PackedStringArray(),
+			"mayor_bonus_points": 0,
+			"tooltip_text": String(pr.get("message", pr.get("error", "聲望查詢失敗"))),
+		}
+	var total_pts: int = int(pr.get("total_points", 0))
+	var next_pts: int = int(pr.get("next_level_points", -1))
+	var pts_to_next: int = maxi(0, next_pts - total_pts) if next_pts >= 0 else 0
+	var mayor_cids: Array = pr.get("mayor_cities", []) as Array
+	var mayor_zh: PackedStringArray = PackedStringArray()
+	for cid_v in mayor_cids:
+		mayor_zh.append(node_name_zh(String(cid_v)))
+	var disp_lbl: String = String(pr.get("display_label", "初涉海貿 (Lv.1)"))
+	var mayor_bonus: int = int(pr.get("mayor_bonus_points", 0))
+	var next_line: String = (
+		"距離下一階尚差 %s 點（門檻 %s 點）" % [format_int_comma(pts_to_next), format_int_comma(next_pts)]
+		if next_pts >= 0 else "已達商號最高名望階位"
+	)
+	var mayor_line: String = (
+		"現任市長港口：%s（+%s 點名望加成）" % ["、".join(mayor_zh), format_int_comma(mayor_bonus)]
+		if not mayor_zh.is_empty() else "現任市長港口：尚無"
+	)
+	var tip: String = "商號總聲望：%s（累計 %s 點）\n%s\n%s" % [
+		disp_lbl,
+		format_int_comma(total_pts),
+		next_line,
+		mayor_line,
+	]
+	return {
+		"ok": true,
+		"total_points": total_pts,
+		"level": int(pr.get("level", 1)),
+		"title_zh": String(pr.get("title_zh", "初涉海貿")),
+		"display_label": disp_lbl,
+		"next_level_points": next_pts,
+		"points_to_next": pts_to_next,
+		"mayor_cities": mayor_cids,
+		"mayor_cities_zh": mayor_zh,
+		"mayor_bonus_points": mayor_bonus,
+		"tooltip_text": tip,
+		"by_city": pr.get("by_city", {}),
+	}
+
+
+func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
+	if _world == null or not is_ready() or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var gov_insp: Dictionary = _world.inspect_city_municipal_governance(player_account_ref(), city_id)
+	if not bool(gov_insp.get("ok", false)):
+		return {}
+
+	var enabled: bool = bool(gov_insp.get("enabled", false))
+	var sep_treasury: bool = sim.separate_city_treasury_enabled()
+	var has_wh: bool = bool(gov_insp.get("has_warehouse", false))
+	var m_scale: int = money_scale()
+	var cur_cash_raw: int = player_silver_raw()
+	var cur_day: int = _world.current_day()
+	var rules: Dictionary = gov_insp.get("rules", {}) as Dictionary
+
+	var city_acct_bal_raw: int = _read_ledger_account_balance_raw(sim.city_account())
+	var lord_acct_bal_raw: int = _read_ledger_account_balance_raw(sim.city_lord_account())
+	var treas_bal_raw: int = int(gov_insp.get("treasury_balance_raw", 0))
+	var gov_bal_raw: int = int(gov_insp.get("gov_balance_raw", 0))
+
+	var acc_eng: Accounting = _world.accounting_engine()
+	var tb: Accounting.PnLBucket = (
+		acc_eng.account_bucket_of(sim.municipal_treasury_account())
+		if acc_eng != null else Accounting.PnLBucket.new()
+	)
+	var treas_capex_raw: int = tb.capex_construction_cash_raw + tb.capex_construction_materials_raw
+
+	var cw: Dictionary = rules.get("contribution_weights", {}) as Dictionary
+	var per_don_taels: int = maxi(1, int(cw.get("per_donation_taels", 100)))
+	var don_pts_w: int = int(cw.get("donation_points", 1))
+	var donation_options: Array = []
+	for tier_v in (rules.get("donation_tiers_taels", []) as Array):
+		var taels: int = int(tier_v)
+		var amt_raw: int = taels * m_scale
+		var est_pts: int = (taels / per_don_taels) * don_pts_w
+		var can_don: bool = enabled and has_wh and cur_cash_raw >= amt_raw
+		var dis_r: String = ""
+		if not enabled:
+			dis_r = "市政治理模組尚未啟用"
+		elif not has_wh:
+			dis_r = "須先於%s設立本號商棧，方可捐輸公庫" % node_name_zh(city_id)
+		elif cur_cash_raw < amt_raw:
+			dis_r = "本號庫銀不足 %s 兩" % format_int_comma(taels)
+		donation_options.append({
+			"amount_taels": taels,
+			"amount_raw": amt_raw,
+			"amount_text": "%s 兩" % format_int_comma(taels),
+			"est_points": est_pts,
+			"can_donate": can_don,
+			"disabled_reason": dis_r,
+		})
+
+	var mt_cfg: Dictionary = rules.get("monthly_tribute", {}) as Dictionary
+	var trib_interval_d: int = maxi(1, int(mt_cfg.get("interval_days", 30)))
+	var trib_floor_taels: int = int(mt_cfg.get("treasury_reserve_floor_taels", 50000))
+	var trib_floor_raw: int = trib_floor_taels * m_scale
+	var trib_pct: int = int(mt_cfg.get("surplus_tribute_pct", 10))
+	var rem_mod: int = cur_day % trib_interval_d
+	var days_until_trib: int = trib_interval_d if rem_mod == 0 else (trib_interval_d - rem_mod)
+
+	var trib_logs_ui: Array = []
+	var raw_t_logs: Array = gov_insp.get("recent_tribute_logs", []) as Array
+	for ti in range(raw_t_logs.size() - 1, -1, -1):
+		var tl: Dictionary = raw_t_logs[ti] as Dictionary
+		var d_idx: int = int(tl.get("day_index", 0))
+		var g_id: String = String(tl.get("gov_id", ""))
+		var g_zh: String = String(_gov_name_by_id.get(g_id, city_government_name_zh(city_id)))
+		trib_logs_ui.append({
+			"day_index": d_idx,
+			"date_text": format_day_date_zh(d_idx),
+			"gov_name_zh": g_zh,
+			"treasury_before_raw": int(tl.get("treasury_before_raw", 0)),
+			"treasury_before_text": "%s 兩" % format_money_raw(int(tl.get("treasury_before_raw", 0)), HUD_SILVER_DECIMALS),
+			"tribute_raw": int(tl.get("tribute_raw", 0)),
+			"tribute_text": "%s 兩" % format_money_raw(int(tl.get("tribute_raw", 0)), HUD_SILVER_DECIMALS),
+			"treasury_after_raw": int(tl.get("treasury_after_raw", 0)),
+			"treasury_after_text": "%s 兩" % format_money_raw(int(tl.get("treasury_after_raw", 0)), HUD_SILVER_DECIMALS),
+		})
+
+	var is_player_mayor: bool = bool(gov_insp.get("is_player_mayor", false))
+	var gov_holder: Variant = gov_insp.get("governor_account", null)
+	var gov_key: String = String(gov_insp.get("governor_key", ""))
+	var mayor_term: Dictionary = (gov_insp.get("mayor_term", {}) as Dictionary).duplicate(true)
+	var term_end_d: int = int(mayor_term.get("term_end_day", -1))
+	if term_end_d >= 0:
+		mayor_term["remaining_days"] = maxi(0, term_end_d - cur_day)
+		mayor_term["elected_date_text"] = format_day_date_zh(int(mayor_term.get("elected_day", 0)))
+		mayor_term["term_end_date_text"] = format_day_date_zh(term_end_d)
+
+	var me_cfg: Dictionary = rules.get("mayor_election", {}) as Dictionary
+	var min_cp: int = int(me_cfg.get("min_city_contribution_points", 50))
+	var vacant_days: int = int(me_cfg.get("vacant_election_days", 7))
+	var challenge_days: int = int(me_cfg.get("challenge_election_days", 14))
+	var term_days: int = int(me_cfg.get("term_days", 360))
+
+	var elec: Dictionary = (gov_insp.get("election", {}) as Dictionary).duplicate(true)
+	var p_contrib: Dictionary = (gov_insp.get("player_contribution", {}) as Dictionary).duplicate(true)
+	var p_pts: int = int(p_contrib.get("total_points", 0))
+
+	var can_reg: bool = enabled and has_wh and (not is_player_mayor) and p_pts >= min_cp
+	var reg_dis: String = ""
+	if not enabled:
+		reg_dis = "市政治理模組尚未啟用"
+	elif not has_wh:
+		reg_dis = "須先於%s設立本號商棧" % node_name_zh(city_id)
+	elif is_player_mayor:
+		reg_dis = "本號已為%s現任市長" % node_name_zh(city_id)
+	elif bool(elec.get("is_open", false)) and bool(elec.get("player_registered", false)):
+		can_reg = false
+		reg_dis = "本號已登記參選，尚餘 %d 天評選揭曉" % int(elec.get("remaining_days", 0))
+	elif p_pts < min_cp:
+		can_reg = false
+		reg_dis = "本港貢獻 %s 點，尚差 %s 點（滿 %s 點可參選）" % [
+			format_int_comma(p_pts),
+			format_int_comma(min_cp - p_pts),
+			format_int_comma(min_cp),
+		]
+
+	var lb_rows: Array = []
+	var raw_lb: Array = gov_insp.get("leaderboard", []) as Array
+	for idx in range(raw_lb.size()):
+		var r: Dictionary = raw_lb[idx] as Dictionary
+		var acct_v: Variant = r.get("account", [])
+		var ak: String = String(r.get("account_key", ""))
+		var is_p: bool = false
+		if acct_v is Array and (acct_v as Array).size() >= 2:
+			is_p = (
+				String((acct_v as Array)[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+				and String((acct_v as Array)[1]) == _player_id
+			)
+		lb_rows.append({
+			"rank": idx + 1,
+			"account_key": ak,
+			"display_name": _municipal_account_display_name(acct_v),
+			"is_player": is_p,
+			"is_incumbent": (not gov_key.is_empty() and ak == gov_key),
+			"total_points": int(r.get("total_points", 0)),
+			"donation_points": int(r.get("donation_points", 0)),
+			"tax_points": int(r.get("tax_points", 0)),
+			"land_rent_points": int(r.get("land_rent_points", 0)),
+			"building_points": int(r.get("building_points", 0)),
+			"project_points": int(r.get("project_points", 0)),
+			"donations_raw": int(r.get("donations_raw", 0)),
+			"donations_text": "%s 兩" % format_money_raw(int(r.get("donations_raw", 0)), 0),
+			"trade_tax_raw": int(r.get("trade_tax_raw", 0)),
+			"trade_tax_text": "%s 兩" % format_money_raw(int(r.get("trade_tax_raw", 0)), 0),
+			"land_rent_raw": int(r.get("land_rent_raw", 0)),
+			"land_rent_text": "%s 兩" % format_money_raw(int(r.get("land_rent_raw", 0)), 0),
+			"owned_houses": int(r.get("owned_houses", 0)),
+			"owned_workshops": int(r.get("owned_workshops", 0)),
+		})
+
+	var elec_logs_ui: Array = []
+	var raw_e_logs: Array = gov_insp.get("recent_election_logs", []) as Array
+	for ei in range(raw_e_logs.size() - 1, -1, -1):
+		var el: Dictionary = raw_e_logs[ei] as Dictionary
+		var d_idx_e: int = int(el.get("day_index", 0))
+		elec_logs_ui.append({
+			"day_index": d_idx_e,
+			"date_text": format_day_date_zh(d_idx_e),
+			"winner_name": _municipal_account_display_name(el.get("winner_account", [])),
+			"winner_key": String(el.get("winner_key", "")),
+			"winner_points": int(el.get("winner_points", 0)),
+			"candidate_count": int(el.get("candidate_count", 0)),
+			"is_term_renewal": bool(el.get("is_term_renewal", false)),
+		})
+
+	var mp_cfg: Dictionary = rules.get("mayor_powers", {}) as Dictionary
+	var allowed_rates: Array = mp_cfg.get("allowed_trade_tax_rates_pct", [0, 1, 2, 3, 4, 5]) as Array
+	var tax_cd_days: int = int(mp_cfg.get("tax_rate_cooldown_days", 30))
+	var tax_cd_rem: int = int(gov_insp.get("tax_cooldown_remaining_days", 0))
+	var cur_tax_bp: int = int(gov_insp.get("trade_tax_rate_bp", 0))
+
+	var tax_options: Array = []
+	for pct_v in allowed_rates:
+		var pct: int = int(pct_v)
+		var is_cur_tax: bool = (pct * 100 == cur_tax_bp)
+		var can_apply_tax: bool = enabled and is_player_mayor and tax_cd_rem <= 0 and (not is_cur_tax)
+		var tax_dis: String = ""
+		if not enabled:
+			tax_dis = "市政治理模組尚未啟用"
+		elif not is_player_mayor:
+			tax_dis = "唯有本港現任玩家市長方可調整港稅"
+		elif is_cur_tax:
+			tax_dis = "目前即為 %d%% 稅率" % pct
+		elif tax_cd_rem > 0:
+			tax_dis = "調稅冷卻中，尚餘 %d 天" % tax_cd_rem
+		tax_options.append({
+			"rate_pct": pct,
+			"label": "%d%%" % pct,
+			"is_current": is_cur_tax,
+			"can_apply": can_apply_tax,
+			"disabled_reason": tax_dis,
+		})
+
+	var proj_floor_taels: int = int(mp_cfg.get("port_project_post_fee_reserve_floor_taels", 20000))
+	var proj_floor_raw: int = proj_floor_taels * m_scale
+	var spendable_raw: int = maxi(0, treas_bal_raw - proj_floor_raw)
+	var pp_ui: Dictionary = build_port_projects_ui_data(city_id)
+	var treasury_projects: Array = []
+	for p_v in (pp_ui.get("projects", []) as Array):
+		var p: Dictionary = (p_v as Dictionary).duplicate(true)
+		var fee_raw: int = int(p.get("cash_fee_raw", 0))
+		var post_bal_raw: int = treas_bal_raw - fee_raw
+		var meets_floor: bool = post_bal_raw >= proj_floor_raw
+		var st_s: String = String(p.get("status", ""))
+		var can_start_tr: bool = (
+			enabled
+			and sep_treasury
+			and is_player_mayor
+			and st_s == PortProjects.STATUS_AVAILABLE
+			and meets_floor
+		)
+		var tr_dis: String = ""
+		if st_s == PortProjects.STATUS_AVAILABLE:
+			if not enabled:
+				tr_dis = "市政治理模組尚未啟用"
+			elif not sep_treasury:
+				tr_dis = "本港尚未啟用獨立市政公庫"
+			elif not is_player_mayor:
+				tr_dis = "須當選本港市長方可代公庫立項"
+			elif not meets_floor:
+				tr_dis = "扣費後公庫餘額（%s 兩）低於 %s 兩安全底線" % [
+					format_money_raw(post_bal_raw, HUD_SILVER_DECIMALS),
+					format_int_comma(proj_floor_taels),
+				]
+		p["post_fee_balance_raw"] = post_bal_raw
+		p["post_fee_balance_text"] = "%s 兩" % format_money_raw(post_bal_raw, HUD_SILVER_DECIMALS)
+		p["meets_reserve_floor"] = meets_floor
+		p["can_start_treasury"] = can_start_tr
+		p["treasury_disabled_reason"] = tr_dis
+		treasury_projects.append(p)
+
+	return {
+		"ok": true,
+		"enabled": enabled,
+		"separate_city_treasury_enabled": sep_treasury,
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"gov_id": String(gov_insp.get("gov_entity_id", "")),
+		"gov_name_zh": city_government_name_zh(city_id),
+		"has_warehouse": has_wh,
+		"player_silver_raw": cur_cash_raw,
+		"player_silver_text": format_player_silver_2dp(),
+		"harbor_depth": String(pp_ui.get("harbor_depth", city_harbor_depth(city_id))),
+		"depth_label": String(pp_ui.get("depth_label", "淺水泊港")),
+		"shipyard_tier_zh": String(pp_ui.get("shipyard_tier_zh", "小型船塢")),
+		"trade_tax_rate_bp": cur_tax_bp,
+		"trade_tax_text": city_trade_tax_text(city_id),
+		"tax_cooldown_days": tax_cd_days,
+		"tax_cooldown_remaining_days": tax_cd_rem,
+		"city_balance_raw": city_acct_bal_raw,
+		"city_balance_text": "%s 兩" % format_money_raw(city_acct_bal_raw, HUD_SILVER_DECIMALS),
+		"city_lord_balance_raw": lord_acct_bal_raw,
+		"city_lord_balance_text": "%s 兩" % format_money_raw(lord_acct_bal_raw, HUD_SILVER_DECIMALS),
+		"treasury_balance_raw": treas_bal_raw,
+		"treasury_balance_text": "%s 兩" % format_money_raw(treas_bal_raw, HUD_SILVER_DECIMALS),
+		"gov_balance_raw": gov_bal_raw,
+		"gov_balance_text": "%s 兩" % format_money_raw(gov_bal_raw, HUD_SILVER_DECIMALS),
+		"treasury_tax_income_raw": tb.city_tax_income_raw,
+		"treasury_tax_income_text": "%s 兩" % format_money_raw(tb.city_tax_income_raw, HUD_SILVER_DECIMALS),
+		"treasury_land_rent_income_raw": tb.land_rent_income_raw,
+		"treasury_land_rent_income_text": "%s 兩" % format_money_raw(tb.land_rent_income_raw, HUD_SILVER_DECIMALS),
+		"treasury_capex_raw": treas_capex_raw,
+		"treasury_capex_text": "%s 兩" % format_money_raw(treas_capex_raw, HUD_SILVER_DECIMALS),
+		"treasury_non_op_net_raw": tb.non_operating_net_raw,
+		"treasury_non_op_net_text": "%s 兩" % format_signed_money_raw(tb.non_operating_net_raw, HUD_SILVER_DECIMALS),
+		"donation_options": donation_options,
+		"tribute_interval_days": trib_interval_d,
+		"tribute_reserve_floor_taels": trib_floor_taels,
+		"tribute_reserve_floor_raw": trib_floor_raw,
+		"tribute_reserve_floor_text": "%s 兩" % format_int_comma(trib_floor_taels),
+		"tribute_surplus_pct": trib_pct,
+		"days_until_next_tribute": days_until_trib,
+		"total_city_tribute_raw": int(gov_insp.get("total_city_tribute_raw", 0)),
+		"total_city_tribute_text": "%s 兩" % format_money_raw(int(gov_insp.get("total_city_tribute_raw", 0)), HUD_SILVER_DECIMALS),
+		"total_gov_tribute_raw": int(gov_insp.get("total_gov_tribute_raw", 0)),
+		"total_gov_tribute_text": "%s 兩" % format_money_raw(int(gov_insp.get("total_gov_tribute_raw", 0)), HUD_SILVER_DECIMALS),
+		"next_estimated_tribute_raw": int(gov_insp.get("next_estimated_tribute_raw", 0)),
+		"next_estimated_tribute_text": "%s 兩" % format_money_raw(int(gov_insp.get("next_estimated_tribute_raw", 0)), HUD_SILVER_DECIMALS),
+		"recent_tribute_logs": trib_logs_ui,
+		"governor_account": gov_holder,
+		"governor_display_name": _municipal_account_display_name(gov_holder),
+		"is_player_mayor": is_player_mayor,
+		"mayor_term": mayor_term,
+		"election": elec,
+		"min_election_points": min_cp,
+		"vacant_election_days": vacant_days,
+		"challenge_election_days": challenge_days,
+		"mayor_term_days": term_days,
+		"can_register_mayor": can_reg,
+		"register_disabled_reason": reg_dis,
+		"player_contribution": p_contrib,
+		"leaderboard": lb_rows,
+		"recent_election_logs": elec_logs_ui,
+		"prestige": get_player_prestige_ui_data(),
+		"tax_options": tax_options,
+		"project_reserve_floor_taels": proj_floor_taels,
+		"project_reserve_floor_raw": proj_floor_raw,
+		"project_reserve_floor_text": "%s 兩" % format_int_comma(proj_floor_taels),
+		"treasury_spendable_headroom_raw": spendable_raw,
+		"treasury_spendable_headroom_text": "%s 兩" % format_money_raw(spendable_raw, HUD_SILVER_DECIMALS),
+		"treasury_projects": treasury_projects,
+	}
+
+
+func execute_donate_to_city_treasury(city_id: String, amount_taels: int) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_donate_to_city_treasury(player_account_ref(), city_id, amount_taels)
+	if not bool(res.get("ok", false)):
+		return res
+	res["message"] = "已自本號庫銀捐輸 %s 兩予%s市政公庫" % [
+		format_int_comma(amount_taels),
+		node_name_zh(city_id),
+	]
+	return res
+
+
+func execute_register_mayor_election(city_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_register_mayor_candidacy(player_account_ref(), city_id)
+	if not bool(res.get("ok", false)):
+		return res
+	var elec: Dictionary = res.get("election", {}) as Dictionary
+	var rem_d: int = maxi(0, int(elec.get("resolve_day", _world.current_day())) - _world.current_day())
+	res["message"] = "已於%s市舶司登記參選市長（預計 %d 日後評選揭曉）" % [
+		node_name_zh(city_id),
+		rem_d,
+	]
+	return res
+
+
+func execute_mayor_set_trade_tax_rate(city_id: String, rate_pct: int) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.mayor_set_city_trade_tax_rate(player_account_ref(), city_id, rate_pct)
+	if not bool(res.get("ok", false)):
+		return res
+	res["message"] = "已將%s貿易港稅調整為 %d%%" % [
+		node_name_zh(city_id),
+		rate_pct,
+	]
+	return res
+
+
+func execute_mayor_start_port_project(city_id: String, project_type: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.mayor_start_port_project(player_account_ref(), city_id, project_type)
+	if not bool(res.get("ok", false)):
+		return res
+	refresh_port_tiers()
+	var proj: Dictionary = res.get("project", {}) as Dictionary
+	res["project_id"] = String(proj.get("project_id", ""))
+	res["message"] = "已代%s市政公庫立項「%s」，公開市場急單已同步掛出" % [
+		node_name_zh(city_id),
+		String(proj.get("display_name_zh", project_type)),
+	]
+	return res
 
 
 
