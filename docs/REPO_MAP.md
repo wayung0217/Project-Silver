@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,960 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 110 檔 (88,231 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,964 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 112 檔 (92,123 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -57,7 +57,7 @@
 | `acceptance_scorecard.py` | 3499 | 360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取 |
 | `audit_fraction_bounds.py` | 168 | 輔助腳本 |
 | `gen_godot_golden.py` | 130 | 輔助腳本 |
-| `gen_repo_map.py` | 543 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
+| `gen_repo_map.py` | 547 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
 | `godot_golden_m1.py` | 525 | 輔助腳本 |
 | `godot_golden_m2.py` | 1128 | 輔助腳本 |
 | `godot_golden_m3a.py` | 19 | 輔助腳本 |
@@ -153,7 +153,7 @@
 | `godot/ui/config/new_game_defaults.json` | 71 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
 | `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
 | `godot/ui/config/sea_map_layout.json` | 103 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
-| `godot/ui/config/ui_theme_palette.json` | 702 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
+| `godot/ui/config/ui_theme_palette.json` | 706 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
 | `godot/core/economy/accounting.gd` | 2917 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/buy_orders.gd` | 975 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/city_expansion.gd` | 2157 | Godot Headless 純整數模擬核心模組 |
@@ -197,8 +197,8 @@
 | `godot/ui/common/save_load_modal.gd` | 676 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/main_menu.gd` | 380 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/new_game_setup_modal.gd` | 891 | Godot 介面／服務模組 |
-| `godot/ui/services/asset_provider.gd` | 1229 | Godot 介面／服務模組 |
-| `godot/ui/services/game_session.gd` | 4717 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝 |
+| `godot/ui/services/asset_provider.gd` | 1238 | Godot 介面／服務模組 |
+| `godot/ui/services/game_session.gd` | 5663 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝 |
 | `godot/ui/services/save_slot_manager.gd` | 581 | user://saves/ 自動與手動槽位管理與原子寫入服務 |
 | `godot/ui/services/theme_builder.gd` | 774 | Godot 介面／服務模組 |
 | `godot/ui/services/ui_registry.gd` | 53 | Godot 介面／服務模組 |
@@ -207,22 +207,24 @@
 | `godot/ui/world_map/city_interior_view.gd` | 561 | Godot 介面／服務模組 |
 | `godot/ui/world_map/dev_console_panel.gd` | 453 | M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進） |
 | `godot/ui/world_map/fleet_sidebar.gd` | 1035 | Godot 介面／服務模組 |
-| `godot/ui/world_map/market_trade_modal.gd` | 1242 | Godot 介面／服務模組 |
-| `godot/ui/world_map/placeholder_modal.gd` | 197 | 餘下 4 個未開放功能印匾彈窗（不含已解鎖之造船塢） |
-| `godot/ui/world_map/player_housing_modal.gd` | 621 | Godot 介面／服務模組 |
-| `godot/ui/world_map/player_workshop_modal.gd` | 528 | Godot 介面／服務模組 |
-| `godot/ui/world_map/port_info_popup.gd` | 395 | Godot 介面／服務模組 |
+| `godot/ui/world_map/market_trade_modal.gd` | 1266 | Godot 介面／服務模組 |
+| `godot/ui/world_map/placeholder_modal.gd` | 194 | 餘下 3 個未開放功能印匾彈窗（自動航線、市舶司公庫、牙行商會） |
+| `godot/ui/world_map/player_housing_modal.gd` | 1007 | M7-2 ⑧ 本號民居院落互動彈窗（三圈限額、立項興建、商棧／船艙雙源直投與 4 階租金明細） |
+| `godot/ui/world_map/player_workshop_modal.gd` | 1107 | M7-2 ⑨ 本號工坊實業互動彈窗（特產白名單、建廠直投、六檔無冷卻調產封存與餘料可撐天數） |
+| `godot/ui/world_map/port_info_popup.gd` | 416 | Godot 介面／服務模組 |
 | `godot/ui/world_map/price_trend_chart.gd` | 188 | Godot 介面／服務模組 |
 | `godot/ui/world_map/sea_map_canvas.gd` | 531 | Godot 介面／服務模組 |
 | `godot/ui/world_map/shipyard_modal.gd` | 1709 | M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建） |
 | `godot/ui/world_map/system_menu_modal.gd` | 258 | Godot 介面／服務模組 |
 | `godot/ui/world_map/top_hud_bar.gd` | 220 | Godot 介面／服務模組 |
-| `godot/ui/world_map/world_map_screen.gd` | 1677 | 大海圖／城內景主控舞台與單一互斥彈窗調度器 |
+| `godot/ui/world_map/warehouse_modal.gd` | 1121 | M7-2 ⑥ 本號商棧貨倉雙分頁彈窗（外港設棧、18 貨倉船免稅互搬、16 港總覽與跳轉捷徑） |
+| `godot/ui/world_map/world_map_screen.gd` | 1783 | 大海圖／城內景主控舞台與單一互斥彈窗調度器 |
 | `godot/tests/g6b_batch1_saveload_parity.gd` | 384 | G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試 |
 | `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 413 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
 | `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |
 | `godot/tests/g7a_batch2_shipyard_ui_smoke.gd` | 824 | M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試 |
 | `godot/tests/g7b_batch1_core_parity.gd` | 703 | M7-2 批次一：外港開棧、工地免稅直投原子撤單、六檔調產、自動航線日誌與 15 日 0 raw 對照 |
+| `godot/tests/g7b_batch2_industry_warehouse_ui_smoke.gd` | 670 | M7-2 批次二：雙分頁商棧、本號住宅／工坊建構直投調產與隔離存讀檔 UI 煙霧測試 |
 | `godot/tests/golden_runner.gd` | 307 | 31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者 |
 | `godot/tests/m1_suites.gd` | 365 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m2_suites.gd` | 584 | Godot 黃金比對或無頭 UI 煙霧測試 |
@@ -257,7 +259,7 @@
 | `godot/tests/m6_batch1_smoke.gd` | 401 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_batch2_seamap_smoke.gd` | 316 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_batch3_market_smoke.gd` | 459 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/m6_ui_smoke_runner.gd` | 1112 | M6 + G6B + G7A 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
+| `godot/tests/m6_ui_smoke_runner.gd` | 1141 | M6 + G6B + G7A + G7B 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
 
 ## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲
 

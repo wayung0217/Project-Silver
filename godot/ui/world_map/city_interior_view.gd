@@ -118,7 +118,7 @@ const BUILDING_SPECS: Array = [
 		"w_tiles": 2,
 		"h_tiles": 2,
 		"is_player": true,
-		"is_unopened": true,
+		"is_unopened": false,
 	},
 	{
 		"id": "bldg_player_housing",
@@ -482,7 +482,7 @@ func refresh() -> void:
 		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s → 造船港務" % String(bc.get("shipyard_tier_zh", "造船塢"))
 	if _building_sub_labels.has("bldg_warehouse"):
 		var has_pwh: bool = int(bc.get("player_warehouse", 0)) > 0
-		(_building_sub_labels["bldg_warehouse"] as Label).text = "本號已設棧（未開放）" if has_pwh else "尚未設棧（未開放）"
+		(_building_sub_labels["bldg_warehouse"] as Label).text = "本號已設棧" if has_pwh else "尚未設棧"
 
 	_refresh_quay_fleets()
 

@@ -128,6 +128,15 @@ func shipyard_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func warehouse_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("warehouse_modal_x", 40)),
+		"y": int(_config.get("warehouse_modal_y", 80)),
+		"w": int(_config.get("warehouse_modal_width", 1480)),
+		"h": int(_config.get("warehouse_modal_height", 960)),
+	}
+
+
 func city_info_modal_rect_cfg() -> Dictionary:
 	return {
 		"x": int(_config.get("city_info_modal_x", 300)),
@@ -139,19 +148,19 @@ func city_info_modal_rect_cfg() -> Dictionary:
 
 func player_housing_modal_rect_cfg() -> Dictionary:
 	return {
-		"x": int(_config.get("player_housing_modal_x", 300)),
-		"y": int(_config.get("player_housing_modal_y", 168)),
-		"w": int(_config.get("player_housing_modal_width", 940)),
-		"h": int(_config.get("player_housing_modal_height", 704)),
+		"x": int(_config.get("player_housing_modal_x", 40)),
+		"y": int(_config.get("player_housing_modal_y", 80)),
+		"w": int(_config.get("player_housing_modal_width", 1480)),
+		"h": int(_config.get("player_housing_modal_height", 960)),
 	}
 
 
 func player_workshop_modal_rect_cfg() -> Dictionary:
 	return {
-		"x": int(_config.get("player_workshop_modal_x", 280)),
-		"y": int(_config.get("player_workshop_modal_y", 160)),
-		"w": int(_config.get("player_workshop_modal_width", 980)),
-		"h": int(_config.get("player_workshop_modal_height", 720)),
+		"x": int(_config.get("player_workshop_modal_x", 40)),
+		"y": int(_config.get("player_workshop_modal_y", 80)),
+		"w": int(_config.get("player_workshop_modal_width", 1480)),
+		"h": int(_config.get("player_workshop_modal_height", 960)),
 	}
 
 

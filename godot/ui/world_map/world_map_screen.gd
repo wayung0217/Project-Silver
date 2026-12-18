@@ -22,6 +22,7 @@ const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
 const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
+const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
@@ -38,6 +39,7 @@ const MODAL_DISPATCH_AUTOROUTE: String = "dispatch_autoroute"
 const MODAL_CITY_INFO: String = "city_info"
 const MODAL_CITY_HOUSING: String = "city_housing"
 const MODAL_CITY_WORKSHOP: String = "city_workshop"
+const MODAL_CITY_WAREHOUSE: String = "city_warehouse"
 const MODAL_SHIPYARD: String = "shipyard_fleet"
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
@@ -64,6 +66,7 @@ var _accounting_modal: AccountingModal = null
 var _city_info_modal: CityInfoModal = null
 var _player_housing_modal: PlayerHousingModal = null
 var _player_workshop_modal: PlayerWorkshopModal = null
+var _warehouse_modal: WarehouseModal = null
 var _shipyard_modal: ShipyardModal = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
@@ -174,6 +177,7 @@ func _build_scene_nodes() -> void:
 	hud_root.add_child(_port_info_popup)
 	_port_info_popup.setup(_session, _assets, _tb)
 	_port_info_popup.enter_city_requested.connect(enter_city_view)
+	_port_info_popup.open_warehouse_requested.connect(_on_popup_warehouse_requested)
 	_port_info_popup.open_shipyard_requested.connect(_on_popup_shipyard_requested)
 	_port_info_popup.fleet_selected_requested.connect(_on_popup_fleet_selected)
 	_port_info_popup.popup_closed.connect(_on_port_info_popup_closed)
@@ -203,6 +207,7 @@ func _build_scene_nodes() -> void:
 	_market_modal.setup(_session, _assets, _tb)
 	_market_modal.modal_closed.connect(_on_market_modal_closed)
 	_market_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_market_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
 
 	_city_info_modal = CityInfoModal.new()
 	_city_info_modal.name = "CityInfoModal"
@@ -215,12 +220,25 @@ func _build_scene_nodes() -> void:
 	_modal_stage.add_child(_player_housing_modal)
 	_player_housing_modal.setup(_session, _assets, _tb)
 	_player_housing_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_HOUSING))
+	_player_housing_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_player_housing_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
 
 	_player_workshop_modal = PlayerWorkshopModal.new()
 	_player_workshop_modal.name = "PlayerWorkshopModal"
 	_modal_stage.add_child(_player_workshop_modal)
 	_player_workshop_modal.setup(_session, _assets, _tb)
 	_player_workshop_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_WORKSHOP))
+	_player_workshop_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_player_workshop_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+
+	_warehouse_modal = WarehouseModal.new()
+	_warehouse_modal.name = "WarehouseModal"
+	_modal_stage.add_child(_warehouse_modal)
+	_warehouse_modal.setup(_session, _assets, _tb)
+	_warehouse_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_WAREHOUSE))
+	_warehouse_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_warehouse_modal.navigate_modal_requested.connect(_on_warehouse_navigate_requested)
+	_warehouse_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
 
 	_shipyard_modal = ShipyardModal.new()
 	_shipyard_modal.name = "ShipyardModal"
@@ -553,7 +571,14 @@ func show_toast(msg: String) -> void:
 		return
 	var top_h: float = float(_assets.hud_topbar_height())
 	var sb_w: float = float(_assets.fleet_sidebar_width())
-	var tall_modal: bool = (_active_modal_id == MODAL_MARKET_TRADE or _active_modal_id == MODAL_ACCOUNTING or _active_modal_id == MODAL_SHIPYARD)
+	var tall_modal: bool = (
+		_active_modal_id == MODAL_MARKET_TRADE
+		or _active_modal_id == MODAL_ACCOUNTING
+		or _active_modal_id == MODAL_SHIPYARD
+		or _active_modal_id == MODAL_CITY_WAREHOUSE
+		or _active_modal_id == MODAL_CITY_HOUSING
+		or _active_modal_id == MODAL_CITY_WORKSHOP
+	)
 	if tall_modal:
 		_tb.style_ebony_plaque_banner(_toast_panel, 16, 4)
 		_toast_panel.offset_left = -170.0
@@ -631,6 +656,8 @@ func refresh_ui() -> void:
 		_player_housing_modal.refresh()
 	if _player_workshop_modal != null and _player_workshop_modal.visible:
 		_player_workshop_modal.refresh()
+	if _warehouse_modal != null and _warehouse_modal.visible:
+		_warehouse_modal.refresh()
 	if _shipyard_modal != null and _shipyard_modal.visible:
 		_shipyard_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
@@ -967,6 +994,10 @@ func _on_city_building_route_requested(modal_id: String, ctx: Dictionary) -> voi
 		var ch: String = GameSession.CHANNEL_MARKET_SHIP if not fid.is_empty() else GameSession.CHANNEL_MARKET_WH
 		open_market_trade_modal(cid, fid, ch)
 		return
+	if modal_id == MODAL_CITY_WAREHOUSE:
+		var wh_fid: String = _resolve_preferred_docked_fleet_id(cid)
+		open_warehouse_modal(cid, wh_fid)
+		return
 	if modal_id == MODAL_SHIPYARD:
 		var sy_fid: String = _resolve_preferred_docked_fleet_id(cid)
 		open_shipyard_modal(cid, sy_fid)
@@ -982,6 +1013,14 @@ func open_market_trade_modal(port_id: String, fleet_id: String, channel: String)
 		"port_id": port_id,
 		"fleet_id": fleet_id,
 		"channel": channel,
+	})
+
+
+func open_warehouse_modal(port_id: String, fleet_id: String = "", tab_idx: int = -1) -> void:
+	open_exclusive_modal(MODAL_CITY_WAREHOUSE, {
+		"port_id": port_id,
+		"fleet_id": fleet_id,
+		"tab_idx": tab_idx,
 	})
 
 
@@ -1041,6 +1080,11 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if _player_housing_modal == null:
 			return
 		var ph_pid: String = String(opts.get("city_id", _current_city_id))
+		var ph_fid: String = String(opts.get("fleet_id", ""))
+		if ph_fid.is_empty() and _fleet_sidebar != null:
+			ph_fid = _fleet_sidebar.selected_fleet_id()
+		if not ph_fid.is_empty():
+			_player_housing_modal.sync_selected_fleet(ph_fid)
 		_active_modal_id = MODAL_CITY_HOUSING
 		_player_housing_modal.open_modal(ph_pid, opts.get("buildings_override", null))
 		return
@@ -1048,8 +1092,24 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if _player_workshop_modal == null:
 			return
 		var pw_pid: String = String(opts.get("city_id", _current_city_id))
+		var pw_fid: String = String(opts.get("fleet_id", ""))
+		if pw_fid.is_empty() and _fleet_sidebar != null:
+			pw_fid = _fleet_sidebar.selected_fleet_id()
+		if not pw_fid.is_empty():
+			_player_workshop_modal.sync_selected_fleet(pw_fid)
 		_active_modal_id = MODAL_CITY_WORKSHOP
 		_player_workshop_modal.open_modal(pw_pid, opts.get("workshops_override", null))
+		return
+	if modal_id == MODAL_CITY_WAREHOUSE:
+		if _warehouse_modal == null:
+			return
+		var wh_pid: String = String(opts.get("port_id", opts.get("city_id", _current_city_id)))
+		var wh_fid: String = String(opts.get("fleet_id", ""))
+		if wh_fid.is_empty() and _fleet_sidebar != null:
+			wh_fid = _fleet_sidebar.selected_fleet_id()
+		var wh_tab: int = int(opts.get("tab_idx", -1))
+		_active_modal_id = MODAL_CITY_WAREHOUSE
+		_warehouse_modal.open_modal(wh_pid, wh_fid, wh_tab)
 		return
 	if modal_id == MODAL_SHIPYARD:
 		if _shipyard_modal == null:
@@ -1078,6 +1138,8 @@ func close_active_modal() -> void:
 		_player_housing_modal.close_modal()
 	if _player_workshop_modal != null and _player_workshop_modal.visible:
 		_player_workshop_modal.close_modal()
+	if _warehouse_modal != null and _warehouse_modal.visible:
+		_warehouse_modal.close_modal()
 	if _shipyard_modal != null and _shipyard_modal.visible:
 		_shipyard_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
@@ -1139,6 +1201,37 @@ func _resolve_preferred_docked_fleet_id(port_id: String) -> String:
 	return ""
 
 
+func _on_popup_warehouse_requested(port_id: String) -> void:
+	if port_id.is_empty():
+		return
+	close_port_info_popup()
+	var fid: String = _resolve_preferred_docked_fleet_id(port_id)
+	open_warehouse_modal(port_id, fid)
+
+
+func _on_modal_open_warehouse_requested(city_id: String) -> void:
+	if city_id.is_empty():
+		return
+	close_port_info_popup()
+	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
+	open_warehouse_modal(city_id, fid)
+
+
+func _on_warehouse_navigate_requested(modal_id: String, city_id: String) -> void:
+	if modal_id.is_empty() or city_id.is_empty():
+		return
+	if modal_id == MODAL_MARKET_TRADE:
+		var fid: String = _resolve_preferred_docked_fleet_id(city_id)
+		var ch: String = GameSession.CHANNEL_MARKET_SHIP if not fid.is_empty() else GameSession.CHANNEL_MARKET_WH
+		open_market_trade_modal(city_id, fid, ch)
+		return
+	if modal_id == MODAL_CITY_WAREHOUSE:
+		var wh_fid: String = _resolve_preferred_docked_fleet_id(city_id)
+		open_warehouse_modal(city_id, wh_fid)
+		return
+	open_exclusive_modal(modal_id, {"city_id": city_id})
+
+
 func _on_popup_shipyard_requested(port_id: String) -> void:
 	if port_id.is_empty():
 		return
@@ -1165,6 +1258,15 @@ func _on_fleet_sidebar_selected(fleet_id: String) -> void:
 		if _market_modal != null and _market_modal.visible:
 			_market_modal.switch_fleet(fleet_id)
 			_market_context["channel"] = _market_modal.current_channel()
+	elif _active_modal_id == MODAL_CITY_WAREHOUSE:
+		if _warehouse_modal != null and _warehouse_modal.visible:
+			_warehouse_modal.sync_selected_fleet(fleet_id)
+	elif _active_modal_id == MODAL_CITY_HOUSING:
+		if _player_housing_modal != null and _player_housing_modal.visible:
+			_player_housing_modal.sync_selected_fleet(fleet_id)
+	elif _active_modal_id == MODAL_CITY_WORKSHOP:
+		if _player_workshop_modal != null and _player_workshop_modal.visible:
+			_player_workshop_modal.sync_selected_fleet(fleet_id)
 	elif _active_modal_id == MODAL_SHIPYARD:
 		if _shipyard_modal != null and _shipyard_modal.visible:
 			_shipyard_modal.sync_selected_fleet(fleet_id)
@@ -1596,6 +1698,10 @@ func get_player_housing_modal() -> PlayerHousingModal:
 
 func get_player_workshop_modal() -> PlayerWorkshopModal:
 	return _player_workshop_modal
+
+
+func get_warehouse_modal() -> WarehouseModal:
+	return _warehouse_modal
 
 
 func get_shipyard_modal() -> ShipyardModal:

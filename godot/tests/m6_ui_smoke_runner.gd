@@ -30,6 +30,7 @@ const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
 const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
+const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
@@ -276,34 +277,41 @@ func _process(_delta: float) -> bool:
 		_phase = 9
 		return false
 	if _phase == 9:
-		_phase_e1_g7a_tab1_and_open_tab2()
+		_phase_e0_g7b_warehouse()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 10
 		return false
 	if _phase == 10:
-		_phase_e2_g7a_tab2_and_open_tab3()
+		_phase_e1_g7a_tab1_and_open_tab2()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 11
 		return false
 	if _phase == 11:
-		_phase_e3_g7a_tab3_and_open_g6b()
+		_phase_e2_g7a_tab2_and_open_tab3()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 12
 		return false
 	if _phase == 12:
-		_phase_d1_g6b_sysmenu_and_open_modals()
+		_phase_e3_g7a_tab3_and_open_g6b()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 13
 		return false
-	_phase = 14
+	if _phase == 13:
+		_phase_d1_g6b_sysmenu_and_open_modals()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 14
+		return false
+	_phase = 15
 	_phase_d2_g6b_saveload_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
@@ -814,11 +822,14 @@ func _phase_b5_placeholders() -> void:
 
 	_assert_inset_ge_34(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
 
-	# 4d. M7-1 已解鎖 bldg_shipyard；其餘 4 個未開放功能印匾維持顯示功能未開放
+	# 4d. M7-1 已解鎖 bldg_shipyard、M7-2 已解鎖 bldg_warehouse；餘下 3 個未開放功能印匾維持顯示功能未開放
 	city_view.activate_building("bldg_shipyard")
 	var sy_modal: Control = _map_screen.call("get_shipyard_modal") as Control
 	_assert_true(sy_modal != null and sy_modal.visible and not unopen_modal.visible, "點擊 bldg_shipyard 應開啟 ShipyardModal 而非未開放印匾")
-	for bid_s in ["bldg_yamen", "bldg_warehouse", "bldg_broker"]:
+	city_view.activate_building("bldg_warehouse")
+	var wh_modal_b5: Control = _map_screen.call("get_warehouse_modal") as Control
+	_assert_true(wh_modal_b5 != null and wh_modal_b5.visible and not unopen_modal.visible, "點擊 bldg_warehouse 應開啟 WarehouseModal 而非未開放印匾")
+	for bid_s in ["bldg_yamen", "bldg_broker"]:
 		city_view.activate_building(String(bid_s))
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(bid_s))
 		_assert_true(_node_tree_contains_text(unopen_modal, "功能未開放"), "%s 印匾必須顯示功能未開放" % String(bid_s))
@@ -855,13 +866,14 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	var ci_modal: CityInfoModal = _map_screen.call("get_city_info_modal")
 	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
+	var wh_modal: WarehouseModal = _map_screen.call("get_warehouse_modal")
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_inset_ge_34(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
 	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
-	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 300.0, 168.0, 940.0, 704.0)
-	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 280.0, 160.0, 980.0, 720.0)
+	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 40.0, 80.0, 1480.0, 960.0)
+	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(unopen_modal.get_frame_panel(), "PlaceholderModal", 340.0, 220.0, 860.0, 560.0)
 
 	acct_modal.set_active_tab(AccountingModal.TAB_PLAYER)
@@ -913,6 +925,13 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	_assert_true(sy_modal != null, "G7A-CI: WorldMapScreen 應已掛載 ShipyardModal")
 
 	_map_screen.call("open_port_info_popup", "hongkong")
+	var pop_wh_btn: Button = popup.get_controls().get("btn_open_warehouse") as Button
+	_assert_true(pop_wh_btn != null and pop_wh_btn.visible, "G7B-CI: PortInfoPopup 應顯示 BtnOpenWarehouse")
+	if pop_wh_btn != null:
+		pop_wh_btn.pressed.emit()
+		_assert_true(wh_modal != null and wh_modal.visible and not popup.visible, "G7B-CI: 點擊港口浮窗本號商棧應互斥開啟 WarehouseModal")
+		_map_screen.call("close_active_modal")
+		_map_screen.call("open_port_info_popup", "hongkong")
 	var pop_sy_btn: Button = popup.get_controls().get("btn_open_shipyard") as Button
 	_assert_true(pop_sy_btn != null and pop_sy_btn.visible, "G7A-CI: PortInfoPopup 應顯示 BtnOpenShipyard")
 	if pop_sy_btn != null:
@@ -929,6 +948,16 @@ func _phase_c_accounting_and_open_g7a() -> void:
 			_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: 點擊右側欄造船塢應開啟 ShipyardModal")
 			_map_screen.call("close_active_modal")
 
+	_map_screen.call("open_warehouse_modal", "hongkong")
+
+
+func _phase_e0_g7b_warehouse() -> void:
+	var wh_modal: WarehouseModal = _map_screen.call("get_warehouse_modal") as WarehouseModal
+	_assert_true(wh_modal != null and wh_modal.visible, "G7B-CI: WarehouseModal 應可見")
+	if wh_modal != null:
+		_assert_modal_rect_inside_safe_edge(wh_modal.get_frame_panel(), "WarehouseModal", 40.0, 80.0, 1480.0, 960.0)
+		_assert_inset_ge_34(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), "WarehouseModal")
+		_assert_no_emojis_or_dev_tags(wh_modal, "WarehouseModal")
 	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_BUILD)
 
 

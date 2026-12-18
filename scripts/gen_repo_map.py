@@ -293,17 +293,21 @@ GODOT_ROLES: dict[str, str] = {
     "godot/ui/services/game_session.gd": "UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與港務資料組裝",
     "godot/ui/services/save_slot_manager.gd": "user://saves/ 自動與手動槽位管理與原子寫入服務",
     "godot/ui/world_map/shipyard_modal.gd": "M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建）",
-    "godot/ui/world_map/placeholder_modal.gd": "餘下 4 個未開放功能印匾彈窗（不含已解鎖之造船塢）",
+    "godot/ui/world_map/warehouse_modal.gd": "M7-2 ⑥ 本號商棧貨倉雙分頁彈窗（外港設棧、18 貨倉船免稅互搬、16 港總覽與跳轉捷徑）",
+    "godot/ui/world_map/player_housing_modal.gd": "M7-2 ⑧ 本號民居院落互動彈窗（三圈限額、立項興建、商棧／船艙雙源直投與 4 階租金明細）",
+    "godot/ui/world_map/player_workshop_modal.gd": "M7-2 ⑨ 本號工坊實業互動彈窗（特產白名單、建廠直投、六檔無冷卻調產封存與餘料可撐天數）",
+    "godot/ui/world_map/placeholder_modal.gd": "餘下 3 個未開放功能印匾彈窗（自動航線、市舶司公庫、牙行商會）",
     "godot/ui/world_map/dev_console_panel.gd": "M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進）",
     "godot/ui/world_map/world_map_screen.gd": "大海圖／城內景主控舞台與單一互斥彈窗調度器",
     "godot/tests/golden_runner.gd": "31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者",
     "godot/tests/m5_scorecard_runner.gd": "16 城 Scorecard 總體檢報表器（360 天雲端長跑與 17 紅線驗證）",
-    "godot/tests/m6_ui_smoke_runner.gd": "M6 + G6B + G7A 雲端 CI UI 煙霧總測試（godot-ui-smoke）",
+    "godot/tests/m6_ui_smoke_runner.gd": "M6 + G6B + G7A + G7B 雲端 CI UI 煙霧總測試（godot-ui-smoke）",
     "godot/tests/g6b_batch1_saveload_parity.gd": "G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試",
     "godot/tests/g6b_batch2_ui_saveload_smoke.gd": "G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試",
     "godot/tests/g7a_batch1_port_projects_parity.gd": "M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照",
     "godot/tests/g7a_batch2_shipyard_ui_smoke.gd": "M7-1 批次二：造船塢三分頁、三入口、拆調併與存讀檔 UI 閉環煙霧測試",
     "godot/tests/g7b_batch1_core_parity.gd": "M7-2 批次一：外港開棧、工地免稅直投原子撤單、六檔調產、自動航線日誌與 15 日 0 raw 對照",
+    "godot/tests/g7b_batch2_industry_warehouse_ui_smoke.gd": "M7-2 批次二：雙分頁商棧、本號住宅／工坊建構直投調產與隔離存讀檔 UI 煙霧測試",
 }
 
 

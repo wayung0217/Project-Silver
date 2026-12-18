@@ -3328,10 +3328,31 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 			"rate_text": "%s 兩/人·日" % format_frac_decimal(rents_by_class.get(cls_i, BigFrac.zero()), HUD_SILVER_DECIMALS),
 		})
 
+	var ring_counts: Dictionary = {
+		Construction.RING_INNER_CORE: 0,
+		Construction.RING_CITY_OUTER: 0,
+		Construction.RING_SUBURB: 0,
+	}
+	for ob_v in owned_buildings:
+		var ob: Dictionary = ob_v
+		var r_key: String = String(ob.get("zone_ring", ""))
+		if ring_counts.has(r_key):
+			ring_counts[r_key] = int(ring_counts[r_key]) + 1
+
+	var has_wh: bool = _world.get_player_warehouse(city_id, _player_id) != null
+	var p_cash_raw: int = player_silver_raw()
+	var build_quote: Dictionary = _build_housing_quote_view(city_id)
+	var h_sites: Array = _build_enriched_construction_sites(city_id, Construction.KIND_HOUSING)
+	var docked_f: Array = _build_docked_supply_fleets(city_id)
+
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
+		"has_warehouse": has_wh,
+		"player_silver_raw": p_cash_raw,
+		"player_silver_text": "%s 兩" % format_money_raw(p_cash_raw, HUD_SILVER_DECIMALS),
 		"owned_count": owned_buildings.size(),
+		"building_count": h_sites.size(),
 		"total_beds": tot_beds,
 		"total_occupied": tot_occ,
 		"occupancy_ratio_bp": tot_occ_bp,
@@ -3343,9 +3364,13 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 		"total_net_noi_raw": tot_noi_raw,
 		"total_net_noi_text": "%s 兩/日" % format_signed_money_raw(tot_noi_raw, HUD_SILVER_DECIMALS),
 		"buildings": owned_buildings,
+		"ring_counts": ring_counts,
 		"summary_by_class": summary_breakdown,
 		"zone_quota_rows": zone_quota_rows,
 		"rent_schedule": rent_schedule,
+		"build_quote": build_quote,
+		"construction_sites": h_sites,
+		"docked_fleets": docked_f,
 		"city_total_buildings": sim.housing_buildings().size(),
 		"city_total_beds": city_total_beds,
 		"city_occupied_beds": city_occ,
@@ -3496,10 +3521,24 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 			"land_rent_text": "%s 兩/日" % format_frac_decimal(tlr_bf, HUD_SILVER_DECIMALS),
 		})
 
+	var pir: Dictionary = _world.player_industry_rules()
+	var cap_tiers: Array = (pir.get("player_workshop_capacity_tiers_pct", [100, 80, 60, 40, 20, 0]) as Array).duplicate()
+	var has_wh: bool = _world.get_player_warehouse(city_id, _player_id) != null
+	var p_cash_raw: int = player_silver_raw()
+	var buildable_ws: Array = _build_buildable_workshops_view(city_id)
+	var ws_sites: Array = _build_enriched_construction_sites(city_id, Construction.KIND_WORKSHOP)
+	var docked_f: Array = _build_docked_supply_fleets(city_id)
+	var ws_groups: Array = _build_workshop_groups_view(city_id, sim) if not (workshops_override is Array) else []
+
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
+		"has_warehouse": has_wh,
+		"is_override_mode": workshops_override is Array,
+		"player_silver_raw": p_cash_raw,
+		"player_silver_text": "%s 兩" % format_money_raw(p_cash_raw, HUD_SILVER_DECIMALS),
 		"owned_count": ws_rows.size(),
+		"building_count": ws_sites.size(),
 		"total_active_workers": tot_active_w,
 		"total_effective_max_workers": tot_eff_max_w,
 		"total_missing_workers": tot_missing_w,
@@ -3510,10 +3549,917 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		"total_est_margin_raw": tot_margin_raw,
 		"total_est_margin_text": "%s 兩/日" % format_signed_money_raw(tot_margin_raw, HUD_SILVER_DECIMALS),
 		"workshops": ws_rows,
+		"workshop_groups": ws_groups,
+		"capacity_tiers_pct": cap_tiers,
+		"buildable_workshops": buildable_ws,
+		"construction_sites": ws_sites,
+		"docked_fleets": docked_f,
 		"specialties": _city_active_specialties_snapshot(city_id, mkt),
 		"tier_land_rents": tier_lr_refs,
 		"standard_max_workers": DEFAULT_WORKSHOP_WORKERS,
 	}
+
+
+# ---------------------------------------------------------------- M7-2 商棧、住宅與工坊純整數門面
+
+const WORKSHOP_RUNWAY_SHORTAGE_DAYS: int = 3
+
+
+func _format_material_requirements_text(mat_rows: Array, wh: Warehouse) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for mr_v in mat_rows:
+		var mr: Dictionary = mr_v
+		var gid: String = String(mr.get("good_id", ""))
+		var req_q: int = int(mr.get("required_raw", 0))
+		var wh_q: int = wh.quantity_of(gid) if wh != null else int(mr.get("warehouse_stock_raw", 0))
+		parts.append("%s ×%s（棧存 %s）" % [
+			good_name_zh(gid),
+			format_qty_raw(req_q, 0),
+			format_qty_raw(wh_q, 0),
+		])
+	return "無" if parts.is_empty() else ("、".join(parts))
+
+
+func _format_recipe_inputs_text(full_input_demands: Array, q_scale: int) -> String:
+	if full_input_demands.is_empty():
+		return "無原料需求（採集直出）"
+	var parts: PackedStringArray = PackedStringArray()
+	for row_v in full_input_demands:
+		var row: Array = row_v
+		var gid: String = String(row[0])
+		var q_raw: int = int(row[1])
+		var bf: Array = BigFrac.make_ints(q_raw, maxi(1, q_scale))
+		parts.append("%s %s/日" % [good_name_zh(gid), _format_trimmed_big_frac(bf, 2)])
+	return "、".join(parts)
+
+
+func _build_docked_supply_fleets(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null or city_id.is_empty():
+		return out
+	var docked: Array = docked_player_fleets_at(city_id)
+	var cur_tick: int = _world.current_tick()
+	for fl_v in docked:
+		var fl: Fleet.FleetInstance = fl_v
+		var is_rep: bool = fl.is_repairing(cur_tick)
+		var rep_h: int = maxi(0, fl.repair_complete_tick - cur_tick) if is_rep else 0
+		var used_bf: Array = fleet_used_cargo_space_big(fl)
+		var cap_bf: Array = BigFrac.from_int_frac(fl.total_cargo_capacity)
+		var rem_bf: Array = fleet_remaining_cargo_space_big(fl)
+		out.append({
+			"fleet_id": fl.fleet_id,
+			"display_name": fleet_display_name(fl),
+			"ships_short": _compose_fleet_ships_short(fl),
+			"is_repairing": is_rep,
+			"repair_rem_hours": rep_h,
+			"can_transfer": not is_rep,
+			"used_space_text": format_frac_decimal(used_bf, 1),
+			"total_capacity_text": format_frac_decimal(cap_bf, 0),
+			"remaining_space_text": format_frac_decimal(rem_bf, 1),
+		})
+	return out
+
+
+func _build_enriched_construction_sites(city_id: String, kind_filter: String) -> Array:
+	var out: Array = []
+	if _world == null or city_id.is_empty():
+		return out
+	var res: Dictionary = _world.list_player_construction_sites(player_account_ref(), city_id)
+	if not bool(res.get("ok", false)):
+		return out
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var docked: Array = docked_player_fleets_at(city_id)
+	var cur_tick: int = _world.current_tick()
+	var sites_raw: Array = res.get("sites", []) as Array
+
+	for s_v in sites_raw:
+		var s: Dictionary = s_v
+		if String(s.get("kind", "")) != kind_filter:
+			continue
+		var st_s: String = String(s.get("status", Construction.STATUS_GATHERING_MATERIALS))
+		var tot_days: int = maxi(1, int(s.get("total_build_days", 1)))
+		var rem_days: int = maxi(0, int(s.get("remaining_build_days", 0)))
+		var title_zh: String = ""
+		var sub_zh: String = ""
+		if kind_filter == Construction.KIND_HOUSING:
+			var hs: Variant = s.get("housing_spec", {})
+			var h_d: Dictionary = hs as Dictionary if (hs is Dictionary) else {}
+			var beds: int = int(h_d.get("beds", DEFAULT_HOUSING_BEDS))
+			var zr: String = String(h_d.get("zone_ring", ""))
+			var zr_lbl: String = String(ZONE_RING_LABELS.get(zr, zr))
+			title_zh = "新建標準住宅（%d 床）" % beds
+			sub_zh = zr_lbl if not zr_lbl.is_empty() else "待分配地段"
+		else:
+			var ws: Variant = s.get("workshop_spec", {})
+			var w_d: Dictionary = ws as Dictionary if (ws is Dictionary) else {}
+			var ogid: String = String(w_d.get("output_good_id", ""))
+			var tier_i: int = int(w_d.get("tier", 1))
+			title_zh = "新建%s工坊（T%d）" % [good_name_zh(ogid), tier_i]
+			sub_zh = "滿編 %d 人" % int(w_d.get("max_workers", DEFAULT_WORKSHOP_WORKERS))
+
+		var mat_rows: Array = []
+		var wh_supplyable_raw: int = 0
+		var tot_req_raw: int = 0
+		var tot_deliv_raw: int = 0
+		for mr_v in (s.get("materials", []) as Array):
+			var mr: Dictionary = mr_v
+			var gid: String = String(mr.get("good_id", ""))
+			var req_q: int = int(mr.get("required_raw", 0))
+			var deliv_q: int = int(mr.get("delivered_raw", 0))
+			var short_q: int = int(mr.get("shortfall_raw", 0))
+			var bo_rem: int = int(mr.get("buy_order_remaining_raw", 0))
+			var bo_px: int = int(mr.get("buy_order_effective_price_raw", 0))
+			var wh_stk: int = wh.quantity_of(gid) if wh != null else 0
+			var wh_sup: int = mini(short_q, wh_stk)
+			wh_supplyable_raw += wh_sup
+			tot_req_raw += req_q
+			tot_deliv_raw += deliv_q
+			var bo_txt: String = "已齊"
+			if short_q > 0:
+				if bo_rem > 0:
+					bo_txt = "急單收購 %s 件 (%s 兩)" % [
+						format_qty_raw(bo_rem, 0),
+						format_money_raw(bo_px, HUD_SILVER_DECIMALS),
+					]
+				else:
+					bo_txt = "待補 %s 件" % format_qty_raw(short_q, 0)
+			mat_rows.append({
+				"good_id": gid,
+				"name_zh": good_name_zh(gid),
+				"required_raw": req_q,
+				"delivered_raw": deliv_q,
+				"shortfall_raw": short_q,
+				"progress_text": "%s / %s" % [format_qty_raw(deliv_q, 0), format_qty_raw(req_q, 0)],
+				"warehouse_stock_raw": wh_stk,
+				"warehouse_stock_text": format_qty_raw(wh_stk, 0),
+				"buy_order_remaining_raw": bo_rem,
+				"buy_order_status_text": bo_txt,
+			})
+
+		var fleet_supply_map: Dictionary = {}
+		var fleet_supplyable_raw: Dictionary = {}
+		for fl_v in docked:
+			var fl: Fleet.FleetInstance = fl_v
+			var fid: String = fl.fleet_id
+			var is_rep: bool = fl.is_repairing(cur_tick)
+			var sup_sum: int = 0
+			if not is_rep and st_s == Construction.STATUS_GATHERING_MATERIALS:
+				for mr2_v in mat_rows:
+					var mr2: Dictionary = mr2_v
+					var sq2: int = int(mr2["shortfall_raw"])
+					if sq2 <= 0:
+						continue
+					sup_sum += mini(sq2, fl.cargo_hold.quantity_of(String(mr2["good_id"])))
+			fleet_supply_map[fid] = (not is_rep) and sup_sum > 0
+			fleet_supplyable_raw[fid] = sup_sum
+
+		var status_lbl: String = "籌料中"
+		if st_s == Construction.STATUS_BUILDING:
+			status_lbl = "施工中 · 剩 %d / %d 天" % [rem_days, tot_days]
+
+		out.append({
+			"project_id": String(s.get("project_id", "")),
+			"city_id": city_id,
+			"kind": kind_filter,
+			"status": st_s,
+			"status_label": status_lbl,
+			"title_zh": title_zh,
+			"subtitle_zh": sub_zh,
+			"total_build_days": tot_days,
+			"remaining_build_days": rem_days,
+			"materials": mat_rows,
+			"total_required_raw": tot_req_raw,
+			"total_delivered_raw": tot_deliv_raw,
+			"can_supply_from_warehouse": (wh != null and wh_supplyable_raw > 0 and st_s == Construction.STATUS_GATHERING_MATERIALS),
+			"warehouse_supplyable_raw": wh_supplyable_raw,
+			"fleet_supply_map": fleet_supply_map,
+			"fleet_supplyable_raw": fleet_supplyable_raw,
+		})
+	return out
+
+
+func _build_housing_quote_view(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var q: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
+	if not bool(q.get("ok", false)):
+		return q
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var zr: String = String(q.get("zone_ring", ""))
+	var cash_raw: int = int(q.get("cash_cost_raw", 0))
+	var lr_raw: int = int(q.get("daily_land_rent_raw", 0))
+	var m_rows_in: Array = q.get("material_rows", []) as Array
+	var m_rows_out: Array = []
+	for mr_v in m_rows_in:
+		var mr: Dictionary = mr_v
+		var gid: String = String(mr.get("good_id", ""))
+		var req_q: int = int(mr.get("required_raw", 0))
+		var wh_q: int = int(mr.get("warehouse_stock_raw", 0))
+		m_rows_out.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+			"required_raw": req_q,
+			"required_text": format_qty_raw(req_q, 0),
+			"warehouse_stock_raw": wh_q,
+			"warehouse_stock_text": format_qty_raw(wh_q, 0),
+			"market_stock_raw": int(mr.get("market_stock_raw", 0)),
+		})
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"has_warehouse": bool(q.get("has_warehouse", false)),
+		"beds": int(q.get("beds", DEFAULT_HOUSING_BEDS)),
+		"build_days": int(q.get("build_days", 10)),
+		"zone_ring": zr,
+		"zone_label_zh": String(ZONE_RING_LABELS.get(zr, zr)),
+		"cash_cost_raw": cash_raw,
+		"cash_cost_text": "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS),
+		"daily_land_rent_raw": lr_raw,
+		"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+		"material_rows": m_rows_out,
+		"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
+		"can_build": bool(q.get("can_build", false)),
+		"reason": String(q.get("reason", "")),
+	}
+
+
+func _build_buildable_workshops_view(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null or city_id.is_empty():
+		return out
+	var res: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
+	if not bool(res.get("ok", false)):
+		return out
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var qs: int = qty_scale()
+	for opt_v in (res.get("options", []) as Array):
+		var q: Dictionary = opt_v
+		var gid: String = String(q.get("output_good_id", ""))
+		var tier_i: int = int(q.get("tier", 1))
+		var wcls: int = int(q.get("worker_class", Settlement.ResidentClass.POOR))
+		var cash_raw: int = int(q.get("cash_cost_raw", 0))
+		var lr_raw: int = int(q.get("daily_land_rent_raw", 0))
+		var out_raw: int = int(q.get("full_output_qty_raw", 0))
+		var out_bf: Array = BigFrac.make_ints(out_raw, maxi(1, qs))
+		var m_rows_in: Array = q.get("material_rows", []) as Array
+		var m_rows_out: Array = []
+		for mr_v in m_rows_in:
+			var mr: Dictionary = mr_v
+			var mgid: String = String(mr.get("good_id", ""))
+			var req_q: int = int(mr.get("required_raw", 0))
+			var wh_q: int = int(mr.get("warehouse_stock_raw", 0))
+			m_rows_out.append({
+				"good_id": mgid,
+				"name_zh": good_name_zh(mgid),
+				"required_raw": req_q,
+				"required_text": format_qty_raw(req_q, 0),
+				"warehouse_stock_raw": wh_q,
+				"warehouse_stock_text": format_qty_raw(wh_q, 0),
+			})
+		out.append({
+			"output_good_id": gid,
+			"output_good_name_zh": good_name_zh(gid),
+			"recipe_id": String(q.get("recipe_id", "")),
+			"tier": tier_i,
+			"tier_label": "T%d" % tier_i,
+			"worker_class": wcls,
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
+			"max_workers": int(q.get("max_workers", DEFAULT_WORKSHOP_WORKERS)),
+			"full_output_qty_raw": out_raw,
+			"full_output_text": "+%s 件/日" % _format_trimmed_big_frac(out_bf, 2),
+			"inputs_summary_text": _format_recipe_inputs_text(q.get("full_input_demands", []) as Array, qs),
+			"build_days": int(q.get("build_days", 14)),
+			"cash_cost_raw": cash_raw,
+			"cash_cost_text": "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS),
+			"daily_land_rent_raw": lr_raw,
+			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"material_rows": m_rows_out,
+			"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
+			"can_build": bool(q.get("can_build", false)),
+			"reason": String(q.get("reason", "")),
+		})
+	return out
+
+
+func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> Array:
+	var out: Array = []
+	if _world == null or sim == null:
+		return out
+	var pa_ref: Array = player_account_ref()
+	var insp: Dictionary = _world.inspect_player_workshop_groups(pa_ref, city_id)
+	if not bool(insp.get("ok", false)):
+		return out
+	var groups_raw: Array = insp.get("groups", []) as Array
+	if groups_raw.is_empty():
+		return out
+
+	var qs: int = qty_scale()
+	var mkt: Market = sim.market()
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var player_key: String = "%s:%s" % [String(pa_ref[0]), String(pa_ref[1])]
+
+	var ws_by_good: Dictionary = {}
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not _is_player_owner_acct(ws.owner_account):
+			continue
+		if not ws_by_good.has(ws.output_good_id):
+			ws_by_good[ws.output_good_id] = []
+		(ws_by_good[ws.output_good_id] as Array).append(ws)
+
+	var acct_by_good: Dictionary = {}
+	var acct_eng: Accounting = _world.accounting_engine()
+	if acct_eng != null:
+		var g_buckets: Dictionary = acct_eng.workshop_group_buckets()
+		for gb_v in g_buckets.values():
+			var gb: Accounting.WorkshopGroupPnLBucket = gb_v
+			if gb.owner_key != player_key or gb.city_id != city_id:
+				continue
+			var gid_k: String = gb.output_good_id
+			var cur_a: Dictionary = acct_by_good.get(gid_k, {
+				"wages_raw": 0,
+				"land_rent_raw": 0,
+				"input_cost_raw": 0,
+				"output_value_raw": 0,
+				"output_qty_raw": 0,
+			})
+			cur_a["wages_raw"] = int(cur_a["wages_raw"]) + gb.wages_paid_raw
+			cur_a["land_rent_raw"] = int(cur_a["land_rent_raw"]) + gb.land_rent_raw
+			cur_a["input_cost_raw"] = int(cur_a["input_cost_raw"]) + gb.internal_input_cost_raw
+			cur_a["output_value_raw"] = int(cur_a["output_value_raw"]) + gb.internal_output_value_raw
+			cur_a["output_qty_raw"] = int(cur_a["output_qty_raw"]) + gb.output_qty_raw
+			acct_by_good[gid_k] = cur_a
+
+	for g_v in groups_raw:
+		var g: Dictionary = g_v
+		var gid: String = String(g.get("output_good_id", ""))
+		var tier_i: int = int(g.get("tier", 1))
+		var wcls: int = int(g.get("worker_class", Settlement.ResidentClass.POOR))
+		var ws_cnt: int = int(g.get("workshop_count", 0))
+		var moth_cnt: int = int(g.get("mothballed_count", 0))
+		var cap_pct: int = int(g.get("capacity_pct", 100))
+		var is_moth: bool = (cap_pct <= 0) or (ws_cnt > 0 and moth_cnt >= ws_cnt)
+		var act_w: int = int(g.get("active_workers_sum", 0))
+		var eff_w: int = int(g.get("effective_max_workers_sum", 0))
+		var max_w: int = int(g.get("max_workers_sum", 0))
+		var lr_raw: int = int(g.get("daily_land_rent_raw", 0))
+		var out_stk_raw: int = int(g.get("warehouse_output_stock_raw", 0))
+
+		var list_ws: Array = ws_by_good.get(gid, []) as Array
+		var est_out_bf: Array = BigFrac.zero()
+		var demand_bf_by_good: Dictionary = {}
+		var full_demand_bf_by_good: Dictionary = {}
+		var demand_order: Array = []
+
+		for ws2_v in list_ws:
+			var ws2: SingleCitySimulation.WorkshopState = ws2_v
+			var ref_w: int = ws2.active_workers if ws2.active_workers > 0 else ws2.effective_max_workers()
+			if not ws2.is_mothballed and ref_w > 0:
+				var w_out_bf: Array = BigFrac.mul(
+					BigFrac.make_ints(ws2.full_output_qty_raw, maxi(1, qs)),
+					BigFrac.make_ints(ref_w, maxi(1, ws2.max_workers))
+				)
+				est_out_bf = BigFrac.add(est_out_bf, w_out_bf)
+			for row_v in ws2.full_input_demands:
+				var row: Array = row_v
+				var in_gid: String = String(row[0])
+				var full_in_raw: int = int(row[1])
+				if not demand_order.has(in_gid):
+					demand_order.append(in_gid)
+				var f_in_bf: Array = BigFrac.make_ints(full_in_raw, maxi(1, qs))
+				var prev_f: Array = full_demand_bf_by_good.get(in_gid, BigFrac.zero())
+				full_demand_bf_by_good[in_gid] = BigFrac.add(prev_f, f_in_bf)
+				if not ws2.is_mothballed and ref_w > 0:
+					var act_in_bf: Array = BigFrac.mul(f_in_bf, BigFrac.make_ints(ref_w, maxi(1, ws2.max_workers)))
+					var prev_d: Array = demand_bf_by_good.get(in_gid, BigFrac.zero())
+					demand_bf_by_good[in_gid] = BigFrac.add(prev_d, act_in_bf)
+
+		var inputs_detail: Array = []
+		var in_parts: PackedStringArray = PackedStringArray()
+		var has_min_runway: bool = false
+		var min_runway_bf: Array = BigFrac.zero()
+		var any_zero_stock: bool = false
+		for in_gid_v in demand_order:
+			var in_gid: String = String(in_gid_v)
+			var stk_raw: int = wh.quantity_of(in_gid) if wh != null else 0
+			var stk_bf: Array = BigFrac.make_ints(stk_raw, maxi(1, qs))
+			var d_bf: Array = demand_bf_by_good.get(in_gid, BigFrac.zero())
+			var f_bf: Array = full_demand_bf_by_good.get(in_gid, BigFrac.zero())
+			var show_bf: Array = f_bf if is_moth else d_bf
+			in_parts.append("%s %s/日（棧存 %s）" % [
+				good_name_zh(in_gid),
+				_format_trimmed_big_frac(show_bf, 2),
+				format_qty_raw(stk_raw, 0),
+			])
+			var r_bf: Array = BigFrac.zero()
+			if not is_moth and BigFrac.sign_of(d_bf) > 0:
+				r_bf = BigFrac.div(stk_bf, d_bf)
+				if stk_raw <= 0:
+					any_zero_stock = true
+				if not has_min_runway or BigFrac.cmp(r_bf, min_runway_bf) < 0:
+					min_runway_bf = r_bf
+					has_min_runway = true
+			inputs_detail.append({
+				"good_id": in_gid,
+				"name_zh": good_name_zh(in_gid),
+				"daily_demand_bf": d_bf,
+				"daily_demand_text": "%s/日" % _format_trimmed_big_frac(show_bf, 2),
+				"warehouse_stock_raw": stk_raw,
+				"warehouse_stock_text": format_qty_raw(stk_raw, 0),
+			})
+
+		var inputs_summary_txt: String = "無原料需求（採集直出）" if demand_order.is_empty() else ("、".join(in_parts))
+		var supply_days_txt: String = "無須備料"
+		var is_mat_shortage: bool = false
+		if not demand_order.is_empty():
+			if is_moth:
+				supply_days_txt = "已封存停產"
+			elif any_zero_stock or (has_min_runway and BigFrac.is_zero(min_runway_bf)):
+				supply_days_txt = "原料缺貨（可撐 0.0 天）"
+				is_mat_shortage = true
+			elif has_min_runway:
+				supply_days_txt = "本棧原料可撐 %s 天" % format_frac_decimal(min_runway_bf, 1)
+				if BigFrac.cmp(min_runway_bf, BigFrac.from_int(WORKSHOP_RUNWAY_SHORTAGE_DAYS)) < 0:
+					is_mat_shortage = true
+
+		var ac: Dictionary = acct_by_good.get(gid, {}) as Dictionary
+		var ac_wages: int = int(ac.get("wages_raw", 0))
+		var ac_lr: int = int(ac.get("land_rent_raw", 0))
+		var ac_in: int = int(ac.get("input_cost_raw", 0))
+		var ac_out_val: int = int(ac.get("output_value_raw", 0))
+		var ac_out_qty: int = int(ac.get("output_qty_raw", 0))
+		var ac_tot_cost: int = ac_in + ac_wages + ac_lr
+
+		var status_lbl: String = "封存停工"
+		if not is_moth:
+			if is_mat_shortage:
+				status_lbl = "%d%% 運轉（缺料）" % cap_pct
+			elif act_w < eff_w:
+				status_lbl = "%d%% 運轉（待招 %d 人）" % [cap_pct, eff_w - act_w]
+			else:
+				status_lbl = "%d%% 運轉" % cap_pct
+
+		var spot_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+		out.append({
+			"city_id": city_id,
+			"output_good_id": gid,
+			"output_good_name_zh": good_name_zh(gid),
+			"recipe_id": String(g.get("recipe_id", "")),
+			"tier": tier_i,
+			"tier_label": "T%d" % tier_i,
+			"worker_class": wcls,
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
+			"workshop_count": ws_cnt,
+			"mothballed_count": moth_cnt,
+			"is_mothballed": is_moth,
+			"capacity_pct": cap_pct,
+			"status_label": status_lbl,
+			"active_workers_sum": act_w,
+			"effective_max_workers_sum": eff_w,
+			"max_workers_sum": max_w,
+			"daily_land_rent_raw": lr_raw,
+			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"warehouse_output_stock_raw": out_stk_raw,
+			"warehouse_output_stock_text": "%s 件" % format_qty_raw(out_stk_raw, 0),
+			"est_daily_output_text": "+%s 件/日" % format_frac_decimal(est_out_bf, 1) if not is_moth else "0.0 件/日",
+			"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
+			"inputs_detail": inputs_detail,
+			"inputs_summary_text": inputs_summary_txt,
+			"supply_days_text": supply_days_txt,
+			"is_material_shortage": is_mat_shortage,
+			"acct_wages_paid_raw": ac_wages,
+			"acct_wages_paid_text": "%s 兩" % format_money_raw(ac_wages, HUD_SILVER_DECIMALS),
+			"acct_land_rent_raw": ac_lr,
+			"acct_land_rent_text": "%s 兩" % format_money_raw(ac_lr, HUD_SILVER_DECIMALS),
+			"acct_input_cost_raw": ac_in,
+			"acct_input_cost_text": "%s 兩" % format_money_raw(ac_in, HUD_SILVER_DECIMALS),
+			"acct_output_value_raw": ac_out_val,
+			"acct_output_value_text": "%s 兩" % format_money_raw(ac_out_val, HUD_SILVER_DECIMALS),
+			"acct_total_production_cost_raw": ac_tot_cost,
+			"acct_total_production_cost_text": "%s 兩" % format_money_raw(ac_tot_cost, HUD_SILVER_DECIMALS),
+			"acct_output_qty_raw": ac_out_qty,
+			"acct_output_qty_text": "%s 件" % format_qty_raw(ac_out_qty, 0),
+		})
+	return out
+
+
+func build_warehouse_modal_data(city_id: String, selected_fleet_id: String = "") -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var pa_ref: Array = player_account_ref()
+	var q_est: Dictionary = _world.quote_establish_player_warehouse(pa_ref, city_id)
+	if not bool(q_est.get("ok", false)):
+		return {}
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var has_wh: bool = wh != null
+	var qs: int = qty_scale()
+	var m_scale: int = money_scale()
+
+	var net_flow_by_good: Dictionary = {}
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not _is_player_owner_acct(ws.owner_account) or ws.is_mothballed:
+			continue
+		var ref_w: int = ws.active_workers if ws.active_workers > 0 else ws.effective_max_workers()
+		if ref_w <= 0:
+			continue
+		var scale_bf: Array = BigFrac.make_ints(ref_w, maxi(1, ws.max_workers))
+		var out_bf: Array = BigFrac.mul(BigFrac.make_ints(ws.full_output_qty_raw, maxi(1, qs)), scale_bf)
+		var prev_out: Array = net_flow_by_good.get(ws.output_good_id, BigFrac.zero())
+		net_flow_by_good[ws.output_good_id] = BigFrac.add(prev_out, out_bf)
+		for row_v in ws.full_input_demands:
+			var row: Array = row_v
+			var in_gid: String = String(row[0])
+			var in_bf: Array = BigFrac.mul(BigFrac.make_ints(int(row[1]), maxi(1, qs)), scale_bf)
+			var prev_in: Array = net_flow_by_good.get(in_gid, BigFrac.zero())
+			net_flow_by_good[in_gid] = BigFrac.sub(prev_in, in_bf)
+
+	var good_rows: Array = []
+	var local_total_qty_raw: int = 0
+	var local_total_book_raw: int = 0
+	var local_total_acct_raw: int = 0
+	for g_v in _active_goods_list:
+		var g: Dictionary = g_v
+		var gid: String = String(g["good_id"])
+		var slot: PackedInt64Array = wh.slot_of(gid) if wh != null else PackedInt64Array([0, 0, 0])
+		var q_raw: int = int(slot[Warehouse.SLOT_QTY])
+		var cost_raw: int = int(slot[Warehouse.SLOT_COST])
+		var acct_raw: int = int(slot[Warehouse.SLOT_ACCT])
+		local_total_qty_raw += q_raw
+		local_total_book_raw += cost_raw
+		local_total_acct_raw += acct_raw
+
+		var avg_txt: String = "—"
+		if q_raw > 0:
+			var avg_bf: Array = BigFrac.div(BigFrac.make_ints(cost_raw, m_scale), BigFrac.make_ints(q_raw, qs))
+			avg_txt = "%s 兩" % format_frac_decimal(avg_bf, HUD_SILVER_DECIMALS)
+
+		var flow_bf: Array = net_flow_by_good.get(gid, BigFrac.zero())
+		var flow_sign: int = BigFrac.sign_of(flow_bf)
+		var flow_txt: String = "—"
+		if flow_sign > 0:
+			flow_txt = "日產 +%s" % _format_trimmed_big_frac(flow_bf, 2)
+		elif flow_sign < 0:
+			flow_txt = "日耗 %s" % _format_trimmed_big_frac(flow_bf, 2)
+
+		var qty_txt: String = format_qty_raw(q_raw, 0 if (q_raw % qs) == 0 else 1)
+		good_rows.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+			"qty_raw": q_raw,
+			"qty_units": q_raw / qs,
+			"qty_text": qty_txt,
+			"avg_cost_text": avg_txt,
+			"book_value_raw": cost_raw,
+			"book_value_text": "%s 兩" % format_money_raw(cost_raw, HUD_SILVER_DECIMALS),
+			"accounting_value_raw": acct_raw,
+			"accounting_value_text": "%s 兩" % format_money_raw(acct_raw, HUD_SILVER_DECIMALS),
+			"ws_flow_sign": flow_sign,
+			"ws_flow_text": flow_txt,
+			"has_stock": q_raw > 0,
+			"has_workshop_flow": flow_sign != 0,
+			"is_relevant": (q_raw > 0) or (flow_sign != 0),
+		})
+
+	var docked_raw: Array = docked_player_fleets_at(city_id)
+	var docked_fleets: Array = _build_docked_supply_fleets(city_id)
+	var fl_by_id: Dictionary = {}
+	for fl_v in docked_raw:
+		var fl: Fleet.FleetInstance = fl_v
+		fl_by_id[fl.fleet_id] = fl
+	for df_v in docked_fleets:
+		var df: Dictionary = df_v
+		var fid: String = String(df["fleet_id"])
+		var fl_obj: Fleet.FleetInstance = fl_by_id.get(fid, null)
+		var is_rep: bool = bool(df.get("is_repairing", false))
+		var cargo_by_good: Dictionary = {}
+		if fl_obj != null:
+			for g_v2 in _active_goods_list:
+				var gid2: String = String((g_v2 as Dictionary)["good_id"])
+				var fq_raw: int = fl_obj.cargo_hold.quantity_of(gid2)
+				var fc_raw: int = fl_obj.cargo_hold.total_cost_of(gid2)
+				var f_avg_txt: String = "—"
+				if fq_raw > 0:
+					var f_avg_bf: Array = BigFrac.div(BigFrac.make_ints(fc_raw, m_scale), BigFrac.make_ints(fq_raw, qs))
+					f_avg_txt = "%s 兩" % format_frac_decimal(f_avg_bf, HUD_SILVER_DECIMALS)
+				var wh_q_raw: int = wh.quantity_of(gid2) if wh != null else 0
+				var max_ld: int = max_fleet_units_for_transfer(fl_obj, gid2, wh_q_raw) if (wh != null and not is_rep) else 0
+				var max_un: int = (maxi(0, fq_raw) / qs) if (wh != null and not is_rep) else 0
+				cargo_by_good[gid2] = {
+					"qty_raw": fq_raw,
+					"qty_units": fq_raw / qs,
+					"qty_text": format_qty_raw(fq_raw, 0 if (fq_raw % qs) == 0 else 1),
+					"avg_cost_text": f_avg_txt,
+					"max_load_units": max_ld,
+					"max_unload_units": max_un,
+				}
+		df["cargo_by_good"] = cargo_by_good
+
+	var active_fid: String = ""
+	for df_v2 in docked_fleets:
+		if String((df_v2 as Dictionary)["fleet_id"]) == selected_fleet_id:
+			active_fid = selected_fleet_id
+			break
+	if active_fid.is_empty() and not docked_fleets.is_empty():
+		active_fid = String((docked_fleets[0] as Dictionary)["fleet_id"])
+
+	var wh_sum: Dictionary = _world.list_player_warehouses_summary(pa_ref)
+	var all_sites_res: Dictionary = _world.list_player_construction_sites(pa_ref, "")
+	var bld_h_by_city: Dictionary = {}
+	var bld_w_by_city: Dictionary = {}
+	if bool(all_sites_res.get("ok", false)):
+		for s_v in (all_sites_res.get("sites", []) as Array):
+			var sd: Dictionary = s_v
+			var s_cid: String = String(sd.get("city_id", ""))
+			if String(sd.get("kind", "")) == Construction.KIND_HOUSING:
+				bld_h_by_city[s_cid] = int(bld_h_by_city.get(s_cid, 0)) + 1
+			elif String(sd.get("kind", "")) == Construction.KIND_WORKSHOP:
+				bld_w_by_city[s_cid] = int(bld_w_by_city.get(s_cid, 0)) + 1
+
+	var overview_rows: Array = []
+	for p_v in (wh_sum.get("ports", []) as Array):
+		var p: Dictionary = p_v
+		var cid_p: String = String(p.get("city_id", ""))
+		var p_has_wh: bool = bool(p.get("has_warehouse", false))
+		var is_home: bool = (cid_p == _player_home_port_id)
+		var st_zh: String = "母港" if is_home else ("已設棧" if p_has_wh else "未設棧")
+		var stk_sum_raw: int = 0
+		for sr_v in (p.get("stock_rows", []) as Array):
+			stk_sum_raw += int((sr_v as Dictionary).get("qty_raw", 0))
+		var val_raw: int = int(p.get("total_accounting_value_raw", 0))
+		var h_done: int = int(p.get("player_housing_count", 0))
+		var h_bld: int = int(bld_h_by_city.get(cid_p, 0))
+		var w_done: int = int(p.get("player_workshop_count", 0))
+		var w_bld: int = int(bld_w_by_city.get(cid_p, 0))
+		overview_rows.append({
+			"city_id": cid_p,
+			"name_zh": node_name_zh(cid_p),
+			"is_home_port": is_home,
+			"has_warehouse": p_has_wh,
+			"status_text": st_zh,
+			"total_stock_raw": stk_sum_raw,
+			"total_stock_text": format_qty_raw(stk_sum_raw, 0 if (stk_sum_raw % qs) == 0 else 1) if p_has_wh else "—",
+			"total_value_raw": val_raw,
+			"total_value_text": ("%s 兩" % format_money_raw(val_raw, HUD_SILVER_DECIMALS)) if p_has_wh else "—",
+			"housing_done_count": h_done,
+			"housing_building_count": h_bld,
+			"housing_text": "%d / %d" % [h_done, h_bld],
+			"workshop_done_count": w_done,
+			"workshop_building_count": w_bld,
+			"workshop_text": "%d / %d" % [w_done, w_bld],
+		})
+
+	var est_fee_raw: int = int(q_est.get("establish_fee_raw", 0))
+	var p_bal_raw: int = int(q_est.get("player_balance_raw", player_silver_raw()))
+	var tot_all_val_raw: int = int(wh_sum.get("total_accounting_value_raw", 0))
+	var status_label: String = "母港商棧" if city_id == _player_home_port_id else ("已設分號" if has_wh else "尚未設棧")
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"is_home_port": city_id == _player_home_port_id,
+		"has_warehouse": has_wh,
+		"status_label": status_label,
+		"establish_fee_raw": est_fee_raw,
+		"establish_fee_text": "%s 兩" % format_money_raw(est_fee_raw, HUD_SILVER_DECIMALS),
+		"can_establish": bool(q_est.get("can_establish", false)),
+		"establish_reason": String(q_est.get("reason", "")),
+		"player_silver_raw": p_bal_raw,
+		"player_silver_text": "%s 兩" % format_money_raw(p_bal_raw, HUD_SILVER_DECIMALS),
+		"local_total_qty_raw": local_total_qty_raw,
+		"local_total_qty_text": "%s 件" % format_qty_raw(local_total_qty_raw, 0 if (local_total_qty_raw % qs) == 0 else 1),
+		"local_total_book_raw": local_total_book_raw,
+		"local_total_book_text": "%s 兩" % format_money_raw(local_total_book_raw, HUD_SILVER_DECIMALS),
+		"local_total_acct_raw": local_total_acct_raw,
+		"local_total_acct_text": "%s 兩" % format_money_raw(local_total_acct_raw, HUD_SILVER_DECIMALS),
+		"good_rows": good_rows,
+		"docked_fleets": docked_fleets,
+		"selected_fleet_id": active_fid,
+		"all_ports_overview": overview_rows,
+		"established_count": int(wh_sum.get("established_count", 0)),
+		"total_ports": int(wh_sum.get("total_ports", 16)),
+		"total_all_ports_value_raw": tot_all_val_raw,
+		"total_all_ports_value_text": "%s 兩" % format_money_raw(tot_all_val_raw, HUD_SILVER_DECIMALS),
+	}
+
+
+func execute_establish_player_warehouse(city_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_establish_warehouse(player_account_ref(), city_id)
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "開立本號商棧失敗")))
+		return res
+	refresh_port_tiers()
+	var fee_raw: int = int(res.get("establish_fee_raw", 0))
+	res["message"] = "已於%s設立本號商棧分號（開辦規費 %s 兩）" % [
+		node_name_zh(city_id),
+		format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
+	]
+	return res
+
+
+func execute_warehouse_fleet_transfer(
+		city_id: String,
+		fleet_id: String,
+		good_id: String,
+		qty: int,
+		to_fleet: bool) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	if wh == null:
+		return {"ok": false, "error": "KeyError", "message": "本港尚未設立本號商棧"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id) if not fleet_id.is_empty() else null
+	if fl == null or fl.status != Fleet.STATUS_DOCKED or String(fl.current_port_id) != city_id:
+		return {"ok": false, "error": "FleetNotDockedError", "message": "目標船隊未停泊於本港"}
+	if fl.is_repairing(_world.current_tick()):
+		return {"ok": false, "error": Fleet.ERR_REPAIR_IN_PROGRESS, "message": "目標船隊正在船塢維修中，暫不可裝卸貨物"}
+
+	var qs: int = qty_scale()
+	var g_zh: String = good_name_zh(good_id)
+	var transfer_raw: int = 0
+	var eff_units: int = 0
+	if to_fleet:
+		var max_u: int = max_fleet_units_for_transfer(fl, good_id, wh.quantity_of(good_id))
+		if max_u <= 0:
+			return {"ok": false, "error": "ValueError", "message": "商棧無存貨或船艙剩餘空間不足"}
+		eff_units = max_u if qty <= 0 else mini(qty, max_u)
+		transfer_raw = eff_units * qs
+		var res_ld: Dictionary = _world.player_load_from_warehouse(fleet_id, good_id, transfer_raw)
+		if not bool(res_ld.get("ok", false)):
+			res_ld["message"] = String(res_ld.get("message", _translate_shipyard_err(String(res_ld.get("error", "")), "裝船失敗")))
+			return res_ld
+		res_ld["executed_units"] = eff_units
+		res_ld["executed_raw"] = transfer_raw
+		res_ld["message"] = "已自商棧免稅裝載 %s ×%d 上 %s" % [g_zh, eff_units, fleet_display_name(fl)]
+		return res_ld
+
+	var held_raw: int = fl.cargo_hold.quantity_of(good_id)
+	if held_raw <= 0:
+		return {"ok": false, "error": "InsufficientStockError", "message": "船艙未持有 %s" % g_zh}
+	var max_un: int = held_raw / qs
+	if qty <= 0:
+		transfer_raw = held_raw
+		eff_units = max_un
+	else:
+		if max_un <= 0:
+			return {"ok": false, "error": "InsufficientStockError", "message": "船艙不足 1 整件 %s" % g_zh}
+		eff_units = mini(qty, max_un)
+		transfer_raw = eff_units * qs
+	var res_un: Dictionary = _world.player_unload_to_warehouse(fleet_id, good_id, transfer_raw)
+	if not bool(res_un.get("ok", false)):
+		res_un["message"] = String(res_un.get("message", _translate_shipyard_err(String(res_un.get("error", "")), "卸棧失敗")))
+		return res_un
+	res_un["executed_units"] = eff_units
+	res_un["executed_raw"] = transfer_raw
+	res_un["message"] = "已將 %s ×%s 免稅卸入%s商棧" % [
+		g_zh,
+		format_qty_raw(transfer_raw, 0 if (transfer_raw % qs) == 0 else 1),
+		node_name_zh(city_id),
+	]
+	return res_un
+
+
+func execute_build_player_housing(city_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_build_housing(player_account_ref(), city_id)
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "立項興建住宅失敗")))
+		return res
+	refresh_port_tiers()
+	var proj: Dictionary = res.get("project", {}) as Dictionary
+	var q: Dictionary = res.get("quote", {}) as Dictionary
+	res["project_id"] = String(proj.get("project_id", ""))
+	res["message"] = "已於%s立項興建住宅（預付規費 %s 兩，可自商棧或船艙直投建材）" % [
+		node_name_zh(city_id),
+		format_money_raw(int(q.get("cash_cost_raw", 0)), HUD_SILVER_DECIMALS),
+	]
+	return res
+
+
+func execute_build_player_workshop(city_id: String, good_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_build_workshop(player_account_ref(), city_id, good_id)
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "立項興建工坊失敗")))
+		return res
+	refresh_port_tiers()
+	var proj: Dictionary = res.get("project", {}) as Dictionary
+	var q: Dictionary = res.get("quote", {}) as Dictionary
+	res["project_id"] = String(proj.get("project_id", ""))
+	res["message"] = "已於%s立項興建「%s工坊」（預付規費 %s 兩，可直投建材）" % [
+		node_name_zh(city_id),
+		good_name_zh(good_id),
+		format_money_raw(int(q.get("cash_cost_raw", 0)), HUD_SILVER_DECIMALS),
+	]
+	return res
+
+
+func execute_supply_construction_site(
+		city_id: String,
+		site_id: String,
+		from_fleet: bool,
+		fleet_id: String = "") -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var pa_ref: Array = player_account_ref()
+	var list_r: Dictionary = _world.list_player_construction_sites(pa_ref, city_id)
+	if not bool(list_r.get("ok", false)):
+		return list_r
+	var target_site: Dictionary = {}
+	for s_v in (list_r.get("sites", []) as Array):
+		var sd: Dictionary = s_v
+		if String(sd.get("project_id", "")) == site_id:
+			target_site = sd
+			break
+	if target_site.is_empty():
+		return {"ok": false, "error": "KeyError", "message": "找不到指定工地"}
+	if String(target_site.get("status", "")) != Construction.STATUS_GATHERING_MATERIALS:
+		return {"ok": false, "error": "ValueError", "message": "該工地建材已籌齊，正進行施工"}
+
+	var wh: Warehouse = null
+	var fl: Fleet.FleetInstance = null
+	if from_fleet:
+		fl = _world.fleet_registry().get_fleet(fleet_id) if not fleet_id.is_empty() else null
+		if fl == null or fl.status != Fleet.STATUS_DOCKED or String(fl.current_port_id) != city_id:
+			return {"ok": false, "error": "FleetNotDockedError", "message": "指定船隊未停泊於本港"}
+		if fl.is_repairing(_world.current_tick()):
+			return {"ok": false, "error": Fleet.ERR_REPAIR_IN_PROGRESS, "message": "船隊正在船塢維修中，暫不可投料"}
+	else:
+		wh = _world.get_player_warehouse(city_id, _player_id)
+		if wh == null:
+			return {"ok": false, "error": "KeyError", "message": "%s未設本號商棧" % node_name_zh(city_id)}
+
+	var tot_sup: int = 0
+	var done_mat: bool = false
+	var parts: PackedStringArray = PackedStringArray()
+	for mr_v in (target_site.get("materials", []) as Array):
+		var mr: Dictionary = mr_v
+		var gid: String = String(mr.get("good_id", ""))
+		var short_q: int = int(mr.get("shortfall_raw", 0))
+		if short_q <= 0:
+			continue
+		var avail_q: int = fl.cargo_hold.quantity_of(gid) if from_fleet else wh.quantity_of(gid)
+		var want_q: int = mini(short_q, avail_q)
+		if want_q <= 0:
+			continue
+		var src_kind: String = World.SUPPLY_SOURCE_FLEET if from_fleet else World.SUPPLY_SOURCE_WAREHOUSE
+		var src_id: String = fleet_id if from_fleet else ""
+		var r_s: Dictionary = _world.player_supply_construction_site_material(
+			pa_ref, city_id, site_id, src_kind, src_id, gid, want_q
+		)
+		if not bool(r_s.get("ok", false)):
+			if tot_sup > 0:
+				break
+			r_s["message"] = String(r_s.get("message", _translate_shipyard_err(String(r_s.get("error", "")), "工地投料失敗")))
+			return r_s
+		var sq: int = int(r_s.get("supplied_qty_raw", 0))
+		tot_sup += sq
+		parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+		if bool(r_s.get("material_completed", false)):
+			done_mat = true
+			break
+
+	if tot_sup <= 0:
+		var empty_src: String = fleet_display_name(fl) if fl != null else ("%s商棧" % node_name_zh(city_id))
+		return {"ok": false, "error": "InsufficientStockError", "message": "%s內暫無工地所缺建材" % empty_src}
+
+	refresh_port_tiers()
+	var src_lbl: String = fleet_display_name(fl) if fl != null else ("%s商棧" % node_name_zh(city_id))
+	var msg: String = "已自 %s 免稅直投工地：%s" % [src_lbl, "、".join(parts)]
+	if done_mat:
+		msg += "（建材全數籌齊，正式動工）"
+	return {
+		"ok": true,
+		"total_supplied_raw": tot_sup,
+		"materials_complete": done_mat,
+		"message": msg,
+	}
+
+
+func execute_set_player_workshop_capacity(city_id: String, good_id: String, ratio_pct: int) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_set_workshop_capacity(player_account_ref(), city_id, good_id, ratio_pct)
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "調整工坊產能失敗")))
+		return res
+	var g_zh: String = good_name_zh(good_id)
+	if ratio_pct <= 0:
+		res["message"] = "%s%s工坊群組已封存停工（0%%，地租照常計繳）" % [node_name_zh(city_id), g_zh]
+	else:
+		res["message"] = "%s%s工坊群組產能已調整為 %d%%" % [node_name_zh(city_id), g_zh, ratio_pct]
+	return res
+
+
+func execute_toggle_player_workshop_mothball(city_id: String, good_id: String, mothball: bool) -> Dictionary:
+	return execute_set_player_workshop_capacity(city_id, good_id, 0 if mothball else 100)
 
 
 func view_state_hints() -> Dictionary:

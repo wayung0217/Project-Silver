@@ -7,6 +7,7 @@ extends Control
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
+signal open_warehouse_requested(port_id: String)
 
 const BigFrac = preload("res://core/num/big_frac.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -51,7 +52,9 @@ var _subtitle_lbl: Label = null
 var _btn_ch_mkt_ship: Button = null
 var _btn_ch_mkt_wh: Button = null
 var _btn_ch_wh_ship: Button = null
+var _no_wh_hint_row: HBoxContainer = null
 var _no_wh_hint_lbl: Label = null
+var _btn_open_warehouse: Button = null
 
 var _target_lbl: Label = null
 var _urgent_wh_hint_lbl: Label = null
@@ -228,6 +231,13 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_btn_ch_wh_ship.pressed.connect(func() -> void: set_channel(GameSession.CHANNEL_WH_SHIP))
 	ch_hb.add_child(_btn_ch_wh_ship)
 
+	_no_wh_hint_row = HBoxContainer.new()
+	_no_wh_hint_row.name = "NoWarehouseHintRow"
+	_no_wh_hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_no_wh_hint_row.add_theme_constant_override("separation", 8)
+	_no_wh_hint_row.visible = false
+	left_vb.add_child(_no_wh_hint_row)
+
 	_no_wh_hint_lbl = Label.new()
 	_no_wh_hint_lbl.name = "NoWarehouseHint"
 	_no_wh_hint_lbl.text = "本港尚未設立本號商棧，商棧相關通道已置灰"
@@ -235,7 +245,19 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_no_wh_hint_lbl.visible = false
 	_no_wh_hint_lbl.add_theme_font_size_override("font_size", 12)
 	_no_wh_hint_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	left_vb.add_child(_no_wh_hint_lbl)
+	_no_wh_hint_row.add_child(_no_wh_hint_lbl)
+
+	_btn_open_warehouse = Button.new()
+	_btn_open_warehouse.name = "BtnOpenWarehouseFromMarket"
+	_btn_open_warehouse.text = "前往開立商棧"
+	_btn_open_warehouse.custom_minimum_size = Vector2(118.0, 26.0)
+	_btn_open_warehouse.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(_btn_open_warehouse, [8, 2])
+	_btn_open_warehouse.pressed.connect(func() -> void:
+		if not _port_id.is_empty():
+			open_warehouse_requested.emit(_port_id)
+	)
+	_no_wh_hint_row.add_child(_btn_open_warehouse)
 
 	# 2. 對象顯示 ＋ 4 篩選凹槽鈕
 	var ctrl_row := HBoxContainer.new()
@@ -921,6 +943,7 @@ func refresh() -> void:
 	_btn_ch_mkt_ship.disabled = not has_fl
 	_btn_ch_mkt_wh.disabled = not has_wh
 	_btn_ch_wh_ship.disabled = not (has_wh and has_fl)
+	_no_wh_hint_row.visible = not has_wh
 	_no_wh_hint_lbl.visible = not has_wh
 
 	_style_channel_btn(_btn_ch_mkt_ship, _channel == GameSession.CHANNEL_MARKET_SHIP)
@@ -1225,6 +1248,7 @@ func get_controls() -> Dictionary:
 		"btn_channel_market_wh": _btn_ch_mkt_wh,
 		"btn_channel_wh_ship": _btn_ch_wh_ship,
 		"no_warehouse_hint": _no_wh_hint_lbl,
+		"btn_open_warehouse": _btn_open_warehouse,
 		"target_label": _target_lbl,
 		"warehouse_urgent_hint": _urgent_wh_hint_lbl,
 		"left_capacity_label": _left_cap_lbl,
