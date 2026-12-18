@@ -33,7 +33,8 @@ static func get_save_manager() -> SaveSlotManager:
 
 static func set_save_dir_override(dir_path: String) -> void:
 	_save_dir_override = dir_path.strip_edges()
-	_save_manager = null
+	if _save_manager != null:
+		_save_manager.set_save_dir(_save_dir_override)
 
 
 static func set_session(session: RefCounted) -> void:

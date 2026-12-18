@@ -29,9 +29,16 @@ const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
+const StrictJson = preload("res://core/io/strict_json.gd")
+const WorldSave = preload("res://core/world/world_save.gd")
+const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
+const NewGameSetupModal = preload("res://ui/main_menu/new_game_setup_modal.gd")
+const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
+const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
+const G6B_CI_SAVE_DIR: String = "user://saves_test_ci_smoke"
 const SEED_ID: int = 42
 const BYTES_PER_MIB: int = 1048576
 const SAFE_RIGHT_EDGE_X: int = 1560
@@ -53,6 +60,7 @@ var _run_all_finished: bool = false
 var _mem_start: int = 0
 var _main_font_src: String = ""
 var _map_screen: Control = null
+var _temp_setup_modal: NewGameSetupModal = null
 
 
 func _assert_true(cond: bool, msg: String) -> void:
@@ -254,12 +262,26 @@ func _process(_delta: float) -> bool:
 			return true
 		_phase = 8
 		return false
-	_phase = 9
-	_phase_c_accounting_and_cleanup()
+	if _phase == 8:
+		_phase_c_accounting_and_open_g6b()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 9
+		return false
+	if _phase == 9:
+		_phase_d1_g6b_sysmenu_and_open_modals()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 10
+		return false
+	_phase = 11
+	_phase_d2_g6b_saveload_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
 	if _run_all_finished and _failures.is_empty():
-		print("[PASS] M6 v7.2 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
+		print("[PASS] M6 v7.2 + G6B 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
 		quit(0)
 	else:
 		if not _run_all_finished:
@@ -272,11 +294,20 @@ func _process(_delta: float) -> bool:
 
 func _abort_and_quit() -> void:
 	_finished = true
+	if _temp_setup_modal != null:
+		if _temp_setup_modal.get_parent() != null:
+			_temp_setup_modal.get_parent().remove_child(_temp_setup_modal)
+		_temp_setup_modal.free()
+		_temp_setup_modal = null
 	if _map_screen != null:
 		if _map_screen.get_parent() != null:
 			_map_screen.get_parent().remove_child(_map_screen)
 		_map_screen.free()
 		_map_screen = null
+	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	if save_mgr != null and save_mgr.save_dir() == G6B_CI_SAVE_DIR:
+		save_mgr.clear_all_saves_for_test()
+	UiRegistry.set_save_dir_override("")
 	for f in _failures:
 		printerr("[FAIL] %s" % f)
 	UiRegistry.clear()
@@ -787,7 +818,7 @@ func _phase_b6_city_market_and_open_accounting() -> void:
 	_phase1_finished = true
 
 
-func _phase_c_accounting_and_cleanup() -> void:
+func _phase_c_accounting_and_open_g6b() -> void:
 	var session: GameSession = _map_screen.call("get_session")
 	var world: World = session.world()
 	var acct_modal: AccountingModal = _map_screen.call("get_accounting_modal")
@@ -828,6 +859,87 @@ func _phase_c_accounting_and_cleanup() -> void:
 	_assert_true(bool(final_day.get("ok", false)), "終局推進日結應成功")
 	_assert_five_redlines(world, "Runner 終局", final_day)
 	_assert_eq_str(Int128Math.last_error, "", "Int128Math 全程應無錯誤")
+
+	var allowed_ids: Array = []
+	for st_v in session.get_allowed_starting_ship_types():
+		allowed_ids.append(String((st_v as Dictionary).get("ship_type_id", "")))
+	allowed_ids.sort()
+	_assert_eq_str(",".join(PackedStringArray(allowed_ids)), "fuchuan,niaochuan,shachuan", "開局可選純商船白名單應精確為三款")
+
+	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
+	UiRegistry.get_save_manager().clear_all_saves_for_test()
+	_map_screen.call("open_system_menu")
+
+
+func _phase_d1_g6b_sysmenu_and_open_modals() -> void:
+	var sys_modal: SystemMenuModal = _map_screen.call("get_system_menu_modal") as SystemMenuModal
+	_assert_true(sys_modal != null and sys_modal.visible, "G6B-CI: SystemMenuModal 應可見")
+	if sys_modal != null:
+		_assert_inset_ge_34(sys_modal.get_frame_panel(), sys_modal.get_root_vbox(), "SystemMenuModal")
+		_assert_no_emojis_or_dev_tags(sys_modal, "SystemMenuModal")
+	_map_screen.call("open_save_load_modal", SaveLoadModal.MODE_SAVE)
+
+	_temp_setup_modal = NewGameSetupModal.new()
+	_temp_setup_modal.name = "CI_NewGameSetupModal"
+	root.add_child(_temp_setup_modal)
+	_temp_setup_modal.setup(UiRegistry.get_assets(), UiRegistry.get_theme_builder())
+	_temp_setup_modal.open_modal(true)
+
+
+func _phase_d2_g6b_saveload_and_cleanup() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+
+	_assert_true(_temp_setup_modal != null and _temp_setup_modal.visible, "G6B-CI: NewGameSetupModal 應可見")
+	if _temp_setup_modal != null:
+		var setup_ship_ids: Array = []
+		for sk_v in _temp_setup_modal.get_ship_buttons().keys():
+			setup_ship_ids.append(String(sk_v))
+		setup_ship_ids.sort()
+		_assert_eq_str(",".join(PackedStringArray(setup_ship_ids)), "fuchuan,niaochuan,shachuan", "開局設置頁面僅可列出三款純商船按鈕")
+		_assert_inset_ge_34(_temp_setup_modal.get_frame_panel(), _temp_setup_modal.get_root_vbox(), "NewGameSetupModal")
+		_assert_no_emojis_or_dev_tags(_temp_setup_modal, "NewGameSetupModal")
+		if _temp_setup_modal.get_parent() != null:
+			_temp_setup_modal.get_parent().remove_child(_temp_setup_modal)
+		_temp_setup_modal.free()
+		_temp_setup_modal = null
+
+	var save_modal: SaveLoadModal = _map_screen.call("get_save_load_modal") as SaveLoadModal
+	_assert_true(save_modal != null and save_modal.visible, "G6B-CI: SaveLoadModal 應可見")
+	if save_modal != null:
+		_assert_inset_ge_34(save_modal.get_frame_panel(), save_modal.get_root_vbox(), "SaveLoadModal")
+		_assert_no_emojis_or_dev_tags(save_modal, "SaveLoadModal")
+		var save_res: Dictionary = save_modal.execute_save_to_slot("slot_01", "CI驗收存檔", true)
+		_assert_true(bool(save_res.get("ok", false)), "G6B-CI: 寫入 slot_01 應成功: %s" % String(save_res.get("error", "")))
+
+		var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+		var meta_path: String = save_mgr.slot_meta_path("slot_01")
+		var sav_path: String = save_mgr.slot_sav_path("slot_01")
+		_assert_true(FileAccess.file_exists(meta_path) and FileAccess.file_exists(sav_path), "G6B-CI: slot_01 meta 與 sav 檔應存在")
+		if FileAccess.file_exists(meta_path):
+			var mf: FileAccess = FileAccess.open(meta_path, FileAccess.READ)
+			var meta_txt: String = mf.get_as_text() if mf != null else ""
+			if mf != null:
+				mf.close()
+			var pm: Dictionary = StrictJson.parse(meta_txt, false)
+			_assert_true(bool(pm.get("ok", false)), "G6B-CI: slot_01.meta.json 須通過零浮點 StrictJson 驗證")
+
+		var reloaded := GameSession.new()
+		var ld_res: Dictionary = save_mgr.load_from_slot(reloaded, "slot_01")
+		_assert_true(bool(ld_res.get("ok", false)), "G6B-CI: 從 slot_01 載入新會話應成功: %s" % String(ld_res.get("error", "")))
+		if bool(ld_res.get("ok", false)):
+			for _tk in range(3):
+				var tk_res: Dictionary = reloaded.step_tick()
+				_assert_true(bool(tk_res.get("ok", false)), "G6B-CI: 載入會話續跑 tick 應成功")
+			var integ: Dictionary = WorldSave.verify_world_integrity(reloaded.world())
+			_assert_true(bool(integ.get("ok", false)), "G6B-CI: 載入續跑後全圖五大紅線檢核應為 0 raw")
+			_assert_five_redlines(reloaded.world(), "G6B-CI 讀檔續跑 3 ticks")
+
+		var clr_res: Dictionary = save_mgr.clear_all_saves_for_test()
+		_assert_true(bool(clr_res.get("ok", false)), "G6B-CI: 清理隔離測試存檔目錄應成功")
+		var gdir: String = ProjectSettings.globalize_path(G6B_CI_SAVE_DIR)
+		_assert_true(not DirAccess.dir_exists_absolute(gdir), "G6B-CI: 測試結束時不應殘留 saves_test_ci_smoke 目錄")
+		UiRegistry.set_save_dir_override("")
 
 	var mem_end: int = OS.get_static_memory_usage()
 	print("[M6-Unified] day=%d font=%s fleets=%d silver_raw=%d mem_mib=%d->%d redlines=0" % [

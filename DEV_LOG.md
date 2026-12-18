@@ -754,3 +754,28 @@
   - **4 套 M6 無頭 UI 測試全通過**：`m6_batch1_smoke.gd`（`png_count=44, procedural_count=0`, `font_source=cached_noto_serif`, `hongkong_5d: start=61 MiB end=76 MiB after_prune=75 MiB`）、`m6_batch2_seamap_smoke.gd`（`urgent_port=naha silver_raw=4713900`）、`m6_batch3_market_smoke.gd`（`day=11 silver_raw=4588951 redlines=0`）與 `m6_ui_smoke_runner.gd`（`day=25 fleets=2 silver_raw=4262859 mem_mib=62->275 redlines=0`）皆 exit `0`、零錯誤、零洩漏。
   - **全回歸與靜態稽核全通過**：`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份通過）、`golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world` 16 城 14 天 `51,810 ms` / `3,700.78 ms/day` / `154.199 ms/tick`）、`git diff --stat 7bec148 -- src/ tests/ data/ docs/design/ .github/ godot/core/` 差異 `0` 行、UI 設定 JSON 零浮點、靜態潔淨稽核 `0` 違規，且無新增／刪除檔案（`docs/REPO_MAP.md` 維持同步）。
 - **未完成／待驗證**：尚未建立或推送 `g6-accepted` 標籤；仍待本次單次推送之雲端 GitHub Actions CI 結果，以及製作人於 Windows `2560×1440` 實機開視窗驗收拍板。
+
+
+## 2026-12-17～2026-12-18｜G6B 開局設置頁與純整數無損存讀檔（Batch 1～3）
+
+- **決策拍板（`1A + 2A(限鳥船／沙船／福船三款純商船) + 3A`）**：
+  - 由 `g6-accepted`（`9ed14c0`）切出 `G6B-Setup-SaveLoad` 分支，維持 M6 城內 `TileMapLayer` 與所有凍結區（`src/silver_sim/**`、`tests/**`、`data/**`、`docs/design/**`、`.github/**`、`city_interior_view.gd`）零改動；
+  - 啟用主選單「繼續遊戲」（有合法存檔時亮起）、「載入遊戲」與「開始新遊戲 → 開局設置頁」；開局起手船型嚴格過濾 `buildable == true and ship_role == "trade"`（僅限鳥船、沙船、福船），排除武裝商船與軍艦；
+  - 存檔置於 `user://saves/`，採 3 格每 30 天日結輪替自動存檔（`auto_1`～`auto_3` 唯讀）＋ 10 格手動存檔（`slot_01`～`slot_10`），讀檔強制校驗版本、`data/*.json` SHA-256 指紋與五大 0 raw 守恆／會計紅線。
+- **實際實作成果（Batch 1～3）**：
+  - **Batch 1（純整數序列化核心）**：擴充 `godot/core/io/strict_json.gd` `stringify()`（鍵名排序、64-bit 完整整數、遇 `TYPE_FLOAT` 直接攔截）；新增最頂層 `godot/core/world/world_save.gd` 及各帶狀態核心之極薄 `export_state`/`restore_state` 讀寫介面，完整封裝時鐘、確定性亂數、總帳含 A2 分段封存、會計桶、16 城結算與市場／急單／工坊／施工／造船／人口、牙行郵袋與私簿、以及散商 14 天踩坑記憶，並確保模擬公式零改動。
+  - **Batch 2（`user://saves/` 服務與三大明代彈窗）**：新增 `save_slot_manager.gd`（`.meta.json` 輕量表頭＋`.sav.json` 完整快照分離、`.tmp`/`.bak` 原子寫入與測試隔離安全網）、`new_game_setup_modal.gd`（商號名諱、16 港母港任選兼預覽水深／稅率／特產、三檔預設與本金微調、3 款純商船、深吃水福船配淺港駁船延誤 `+8 小時`／`0.25 兩/艙格` 警示、種子重骰）、`system_menu_modal.gd`（頂欄「系統」或 `Esc` 呼出並自動暫停流速）與 `save_load_modal.gd`（主選單與遊戲內共用、含二次確認防誤觸），串接 `main_menu.gd`、`top_hud_bar.gd`、`world_map_screen.gd` 純整數鏡頭／船隊還原及 `accounting_modal.gd` 自訂商號標題。
+  - **Batch 3（CI 串接、Xvfb 雙解析度審查與文件同步）**：於 `m6_ui_smoke_runner.gd` 尾段加入 G6B 閉環（`user://saves_test_ci_smoke` 隔離存讀與 Gate 1 內距檢核）使 `.github/` 零改動即可納入雲端 CI 守護；同步更新 `godot/README.md` 與 `docs/REPO_MAP.md`。
+- **踩坑與修正紀實（誠實記錄）**：
+  1. **Batch 2 初跑 `g6b_batch2_ui_saveload_smoke.gd` 失敗**：交接前撰寫之 `game_session.gd` `get_setup_catalog()` 誤將 `WorldDataLoader.load_world_data("")` 回傳鍵名寫成 `"economy_rules"`，實際鍵名為 `"rules"`；修正後開局目錄讀取立即恢復正常。
+  2. **Batch 2 跑 `m6_batch1_smoke.gd` 攔截分頁狀態回歸**：`world_map_screen.gd` 的 `_apply_loaded_view_state()` 在全新開局（無已存鏡頭狀態）時仍傳入 `switch_to_status = true` 呼叫 `select_fleet`，導致右欄預設從 `船隊列表 (0)` 被切至 `船隊狀態 (1)`；修正為僅於讀檔具已儲存視角狀態時切換分頁，新開局維持預設不變。
+  3. **Batch 3 首跑 `m6_ui_smoke_runner.gd` G6B 尾段失敗**：測試中途呼叫 `UiRegistry.set_save_dir_override("user://saves_test_ci_smoke")` 時，原本實作將靜態 `_save_manager = null`，導致早已透過 `setup()` 取得舊實例參考的 `SaveLoadModal` 仍將 `slot_01` 寫進預設 `user://saves/` 而隔離目錄查無檔案；已修正 `ui_registry.gd` 為就地呼叫 `_save_manager.set_save_dir()`、清理該次誤寫之預設目錄檔案，重跑 `m6_ui_smoke_runner.gd` 通過。
+- **已執行並通過的驗證（本地，Godot `4.8-stable`）**：
+  - **Xvfb OpenGL3 真渲染截圖目視審查（Gate 2）**：於 `/tmp/g6b_visual_qa/`（未入庫）實拍 `1920×1080` 與 `2560×1440` 共 **12 張 PNG**（有存檔主選單、寧波＋福船淺港警示開局設置、系統選單、存讀檔手動／自動分頁與覆蓋確認小框），以讀圖工具逐張檢視均端正清晰、零截字、零重疊、零壓銅框。
+  - **全套無頭與黃金全回歸（全部 exit `0`，零 `SCRIPT ERROR`、零 `ERROR:`、零 `ObjectDB instances leaked`）**：
+    - `g6b_batch1_saveload_parity.gd`（盤中存檔 `2,264,521 bytes`，盤中／日結／A2 封存續跑 10 天 `0 raw` 對照與篡改攔截）；
+    - `g6b_batch2_ui_saveload_smoke.gd`（開局 3 商船／寧波建棧、系統選單暫停恢復、手自 4 次輪替存檔、`+1 raw` 竄改安全拒絕、主選單讀檔／繼續遊戲續跑 48 ticks `0 raw`、Gate 1 內距 `>= 34px`）；
+    - `m6_batch1_smoke.gd`（`44/44` 真 PNG、`font_source=cached_noto_serif`）、`m6_batch2_seamap_smoke.gd`（`silver_raw=4713900`）、`m6_batch3_market_smoke.gd`（`day=11 silver_raw=4588951 redlines=0`）、`m6_ui_smoke_runner.gd`（含新增 G6B CI 閉環，`day=25 fleets=2 silver_raw=4262859 mem_mib=64->280 redlines=0`）；
+    - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world` 16 城 14 天 `49,031 ms` / `145.925 ms/tick`）。
+  - **靜態與殘留物稽核**：`git diff --stat g6-accepted` 對凍結區與 `.github/**` 差異 `0` 行、`godot/core/**` 零浮點、全倉 97 支 `.gd` 零循環 `preload`、4 份 UI JSON 零浮點、零禁用 Emoji／開發字樣、零殘留測試存檔目錄。
+- **未完成／待驗證**：尚未建立或推送 `g6b-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 實機開視窗最終試玩拍板。
