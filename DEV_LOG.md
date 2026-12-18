@@ -805,3 +805,21 @@
   - **31 套核心黃金全回歸**：`PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（**`378,201` 項檢查 0 誤差通過**，`m5_world 16city_14d` 耗時 `49,533 ms` / `147.420 ms/tick`）。
   - **全倉靜態與殘留物稽核**：`git diff --stat g6b-accepted` 對凍結區與 `.github/**` 差異 `0` 行、`city_interior_view.gd` 僅改 `bldg_shipyard`、39 支 `godot/core/**` 零浮點、5 份設定 JSON 零浮點、101 支 `.gd` 零循環 `preload`／三引號／孤立字串／自繼承、23 支 UI 零禁用 Emoji 與開發字樣、`~/.local/share/godot/app_userdata/*/saves_test_*` 零殘留目錄。
 - **未完成／待驗證**：尚未建立或推送 `g7a-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 桌機開視窗實機試玩驗收後再行下令封存。
+
+## 2026-12-18｜M7-1 追加：反引號 `` ` ``「開發者測試司」浮動面板（合規 `+100` 萬注資與快進驗收輔助）
+
+- **查核前次雲端 CI（Run `50252870332`）狀態快照**：
+  - 於查驗時間點為 `in_progress`：`detect-core-changes`、`godot-golden`、`godot-ui-smoke` 皆已 `completed / success`，`godot-scorecard-360d` 正執行至第 7 步（16 城 Scorecard 長跑）。
+- **實作內容**：
+  - **合規股東注資通道（`ledger.gd` ＋ `world.gd` ＋ `game_session.gd`）**：新增 `Ledger.inject_shareholder_capital(to_idx, amount_raw)` 與 `MultiCityWorld.execute_dev_grant_player_silver`，以 `MARS_POOL <-> PLAYER` 等額同步調增期初本金（`_initial`）與現有餘額（`_balance`），不改 `MoneyFlowCategory` 列舉亦不扭曲營業損益，同時強制通過全帳守恆重播與三大會計對帳 `0 raw` 檢核（並可寫入存檔續跑）。
+  - **設定集中管理與發佈版鎖閉（`godot/ui/config/new_game_defaults.json`）**：新增純整數 `dev_tools` 區段（`default_silver_grant_taels: 1000000`、`quick_step_days_short: 1`、`quick_step_days_long: 10`、`enabled_outside_release: true`）；僅在 `OS.has_feature("editor") or not OS.has_feature("template_release")` 且未聚焦於 `LineEdit`/`TextEdit` 時允許呼出。
+  - **明代浮動小面板（`godot/ui/world_map/dev_console_panel.gd` ＋ `world_map_screen.gd`）**：於 `hud_root` 掛載 `360px` 寬預設隱藏小卡（`x=20, y=76`），支援 `KEY_QUOTELEFT` / `physical_keycode` / Unicode `0x60`／`0xFF40` 反引號即刻切換顯示（含全畫面與打開彈窗之上層）；提供單擊 `+1,000,000` 兩注資與 `+1 日 (24h)`／`+10 日` 快進並聯動刷新頂欄、帳房與造船塢工程解鎖狀態。
+- **踩坑與修正紀實（誠實記錄）**：
+  1. **測試腳本初跑 4 項斷言修正（`g7a_batch2_shipyard_ui_smoke.gd` 第 8 節）**：初版測試誤讀 `player_ledger.summary.opening_cash_raw`／`cash_diff_raw`（實際帳房報表欄位為 `player_ledger.opening_cash_raw` 與 `player_ledger.cash_recon_diff_raw`），且未在無頭環境先將開局預設 `sim_speed=1` 暫停即斷言絕對 tick `24`/`48`（長 Frame delta 推進了 1 tick，實跑顯示 `25`/`49`）；於測試內暫停排程器並改查實際欄位與 delta（`+24` ticks）後全數轉綠通過。
+- **已執行並通過的驗證（本地，Godot `4.8-stable` 無頭執行與靜態稽核）**：
+  - `g7a_batch2_shipyard_ui_smoke.gd`（含新增第 8 節：50,000 開局禁用疏浚、反引號呼出、`LineEdit` 聚焦防誤觸、連按兩次 `+1,000,000` 兩解鎖疏浚、帳房期初基準 `2,050,000` 兩＋調節差 `0`、`+1 日`、隔離 `slot_02` 存讀檔續跑 24 ticks 全 `0 raw`、IME 實體鍵收合）：通過（exit `0`）；
+  - `m6_ui_smoke_runner.gd`（含 G7A 測試司熱鍵＋`+100 萬` 注資＋存讀檔 `slot_01`）：通過（`day=25 font=cached_noto_serif fleets=2 silver_raw=104262859 mem_mib=66->289 redlines=0`）；
+  - `g7a_batch1_port_projects_parity.gd`（exit `0`）、`g6b_batch1_saveload_parity.gd`（exit `0`）、`golden_runner.gd`（31 套／`378,201` 項檢查 0 誤差通過，`m5_world 16city_14d` 耗時 `52,514 ms` / `156.293 ms/tick`）、`gen_godot_golden.py --check`（31 份黃金檔通過）；
+  - 靜態稽核：`src/`、`tests/`、`data/`、`docs/design/`、`.github/` 與 `g6b-accepted` 差異 `0` 行；`39` 支核心 zero `float`、`5` 份 JSON zero `float`、`102` 支 `.gd` 零循環 `preload`／三引號／孤立字串／自繼承、`24` 支 UI 零禁用字詞／Emoji、零殘留測試存檔目錄。
+- **未完成／待驗證**：尚未建立或推送 `g7a-accepted` 標籤；仍待新推送觸發之雲端 GitHub Actions CI 結果確認，及製作人於 Windows 桌機實機按反引號 `` ` `` 實測過關後再封存。
+

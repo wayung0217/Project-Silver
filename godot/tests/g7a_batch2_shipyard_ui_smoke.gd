@@ -19,6 +19,8 @@ const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const CityInteriorView = preload("res://ui/world_map/city_interior_view.gd")
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
+const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
+const DevConsolePanel = preload("res://ui/world_map/dev_console_panel.gd")
 
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SAVE_DIR: String = "user://saves_test_g7a_batch2"
@@ -617,7 +619,183 @@ func _run_all() -> void:
 			_assert_true(bool(lr.get("ok", false)), "讀檔續跑 24 ticks 不可出錯: %s" % String(lr.get("error", "")))
 		_assert_five_redlines(loaded_sess.world(), "存讀檔續跑 24 ticks")
 
-	await _finish_and_quit(screen)
+	# 先釋放前段寧波驗收主畫面，避免雙 WorldMapScreen 同時駐留樹上
+	screen.call("close_active_modal")
+	screen.call("close_port_info_popup")
+	if screen.get_parent() == root:
+		root.remove_child(screen)
+	screen.free()
+	screen = null
+	await process_frame
+
+	# 8. 開發者測試司（` 鍵面板：50,000 開局門檻對照、焦點保護、兩度 +100 萬合規注資、+1 日快進、slot_02 存讀檔 0 raw）
+	await _run_dev_console_panel_tests(save_mgr, map_ps)
+
+	await _finish_and_quit(null)
+
+
+func _run_dev_console_panel_tests(save_mgr: SaveSlotManager, map_ps: PackedScene) -> void:
+	var dev_sess := GameSession.new()
+	var dev_start: Dictionary = dev_sess.start_new_game(TEST_SEED, {
+		"home_port_id": "ningbo",
+		"ship_type_id": "niaochuan",
+		"starting_cash": "50000",
+		"player_display_name": "寧波測試商號",
+	})
+	_assert_true(bool(dev_start.get("ok", false)), "Section 8 預設港務＋50,000兩開局應成功: %s" % String(dev_start.get("error", "")))
+	_assert_true(dev_sess.is_dev_console_allowed(), "非 template_release 執行環境應允許開發者測試司")
+	dev_sess.set_sim_speed(0)
+	UiRegistry.set_session(dev_sess)
+
+	var dev_screen: Node = map_ps.instantiate()
+	root.add_child(dev_screen)
+	await process_frame
+
+	var dev_panel: DevConsolePanel = dev_screen.call("get_dev_console_panel") as DevConsolePanel
+	_assert_true(dev_panel != null and not dev_panel.visible, "DevConsolePanel 初始應掛載且預設隱藏")
+
+	# 開啟船塢分頁三驗證 50,000 兩尚不足以啟動寧波疏浚（須 80,000 兩）
+	var sy2: ShipyardModal = dev_screen.call("get_shipyard_modal") as ShipyardModal
+	dev_screen.call("open_shipyard_modal", "ningbo", dev_sess.player_initial_fleet_id(), ShipyardModal.TAB_PROJECTS)
+	await process_frame
+	var pre_dredge: Dictionary = _find_project_row(sy2.last_projects_data().get("projects", []), PortProjects.TYPE_HARBOR_DREDGE)
+	_assert_true(not bool(pre_dredge.get("can_start", true)), "50,000 兩開局時寧波疏浚應因資金不足禁用")
+
+	# 按下反引號 ` 應於開放彈窗上方呼出 DevConsolePanel
+	var ev_open := InputEventKey.new()
+	ev_open.keycode = KEY_QUOTELEFT
+	ev_open.physical_keycode = KEY_QUOTELEFT
+	ev_open.unicode = 0x60
+	ev_open.pressed = true
+	dev_screen._unhandled_input(ev_open)
+	await process_frame
+	_assert_true(dev_panel != null and dev_panel.visible, "按下反引號 ` 應呼出 DevConsolePanel")
+	if dev_panel != null:
+		var pr: Rect2 = dev_panel.get_global_rect()
+		_assert_true(absf(pr.position.x - 20.0) <= 1.5 and absf(pr.position.y - 76.0) <= 1.5, "DevConsolePanel 座標應位於 (20, 76)")
+		_assert_true(absf(pr.size.x - 360.0) <= 1.5, "DevConsolePanel 寬度應為 360（actual=%.1f）" % pr.size.x)
+		_assert_modal_hygiene(dev_panel, "DevConsolePanel")
+
+	# 輸入框取得焦點時按 ` 不可誤觸開關
+	var guard_edit := LineEdit.new()
+	guard_edit.name = "DevGuardFocusEdit"
+	dev_screen.add_child(guard_edit)
+	guard_edit.grab_focus()
+	await process_frame
+	var ev_guard := InputEventKey.new()
+	ev_guard.keycode = KEY_QUOTELEFT
+	ev_guard.physical_keycode = KEY_QUOTELEFT
+	ev_guard.unicode = 0x60
+	ev_guard.pressed = true
+	dev_screen._unhandled_input(ev_guard)
+	await process_frame
+	_assert_true(dev_panel.visible, "LineEdit 聚焦時按 ` 應被防呆攔截且維持顯示")
+	guard_edit.release_focus()
+	dev_screen.remove_child(guard_edit)
+	guard_edit.free()
+	await process_frame
+
+	# 連續點擊兩次 +1,000,000 兩股東注資 -> 應達 2,050,000 兩、解鎖疏浚且五大紅線 0 raw
+	var m_scale: int = dev_sess.money_scale()
+	var btn_grant: Button = dev_panel.get_grant_button()
+	_assert_true(btn_grant != null and not btn_grant.disabled, "股東注資按鈕應可按")
+	btn_grant.pressed.emit()
+	await process_frame
+	btn_grant.pressed.emit()
+	await process_frame
+	_assert_eq_int(dev_sess.player_silver_raw(), 2050000 * m_scale, "連續兩次 +100 萬注資後庫銀應為 2,050,000 兩")
+	_assert_five_redlines(dev_sess.world(), "開發者兩度 +100 萬注資")
+
+	var post_dredge: Dictionary = _find_project_row(dev_sess.build_port_projects_ui_data("ningbo").get("projects", []), PortProjects.TYPE_HARBOR_DREDGE)
+	_assert_true(bool(post_dredge.get("can_start", false)), "注資至 2,050,000 兩後寧波疏浚應解鎖為可立項")
+	var sy_dredge_row: Dictionary = _find_project_row(sy2.last_projects_data().get("projects", []), PortProjects.TYPE_HARBOR_DREDGE)
+	_assert_true(bool(sy_dredge_row.get("can_start", false)), "注資後已開啟的 ShipyardModal 亦應同步刷新解鎖狀態")
+
+	# 驗證帳房總帳顯示更新後股東本金基準與 0 調節誤差
+	dev_screen.call("open_accounting_modal", 0)
+	await process_frame
+	var acc_m: AccountingModal = dev_screen.call("get_accounting_modal") as AccountingModal
+	_assert_true(acc_m != null and acc_m.visible, "應可開啟帳房視窗驗證注資後總帳")
+	var dev_acct_rpt: Dictionary = dev_sess.build_accounting_report_data()
+	var dev_pl: Dictionary = dev_acct_rpt.get("player_ledger", {}) as Dictionary
+	_assert_eq_int(int(dev_pl.get("opening_cash_raw", -1)), 2050000 * m_scale, "帳房期初股東本金基準應同步為 2,050,000 兩")
+	_assert_eq_int(int(dev_pl.get("cash_recon_diff_raw", -1)), 0, "注資後帳房現金調節差額應維持 0 raw")
+
+	# 點擊 +1 日 (24h) 按鈕，驗證時序推進與帳房/測試面板聯動更新
+	var btn_step1: Button = dev_panel.get_step_short_button()
+	_assert_true(btn_step1 != null and not btn_step1.disabled, "+1 日按鈕應可按")
+	var tick_before_step: int = dev_sess.world().current_tick()
+	var day_before_step: int = dev_sess.world().current_day()
+	btn_step1.pressed.emit()
+	await process_frame
+	_assert_eq_int(dev_sess.world().current_tick(), tick_before_step + TICKS_PER_DAY, "+1 日後世界 tick 應精確推進 24")
+	_assert_eq_int(dev_sess.world().current_day(), day_before_step + 1, "+1 日後世界天數應精確推進 1")
+	_assert_five_redlines(dev_sess.world(), "開發者測試司 +1 日快進")
+
+	# 存檔至隔離 slot_02，讀入新會話續跑 24 ticks，驗證期初基準、庫銀與五大紅線全 0 raw
+	var pre_save_cash_raw: int = dev_sess.player_silver_raw()
+	var pre_save_st: Dictionary = dev_sess.build_dev_console_status()
+	_assert_eq_int(int(pre_save_st.get("opening_silver_raw", 0)), 2050000 * m_scale, "存檔前開發者狀態開局股東本金基準應為 2,050,000 兩")
+	var sv2_res: Dictionary = save_mgr.save_to_slot(dev_sess, "slot_02", "開發者注資快進測試檔", {"view_mode": "seamap"})
+	_assert_true(bool(sv2_res.get("ok", false)), "注資後寫入 slot_02 應成功: %s" % String(sv2_res.get("error", "")))
+
+	var loaded_dev := GameSession.new()
+	var ld2_res: Dictionary = save_mgr.load_from_slot(loaded_dev, "slot_02")
+	_assert_true(bool(ld2_res.get("ok", false)), "注資後讀取 slot_02 應成功: %s" % String(ld2_res.get("error", "")))
+	if bool(ld2_res.get("ok", false)) and loaded_dev.is_ready():
+		loaded_dev.set_sim_speed(0)
+		_assert_eq_int(loaded_dev.player_silver_raw(), pre_save_cash_raw, "讀檔後玩家庫銀應精確保留")
+		var post_load_st: Dictionary = loaded_dev.build_dev_console_status()
+		_assert_eq_int(int(post_load_st.get("opening_silver_raw", 0)), 2050000 * m_scale, "讀檔後股東本金基準應保留為 2,050,000 兩")
+		var tick_after_load: int = loaded_dev.world().current_tick()
+		for _t3 in range(TICKS_PER_DAY):
+			var lr2: Dictionary = loaded_dev.step_tick()
+			_assert_true(bool(lr2.get("ok", false)), "注資存檔續跑 24 ticks 不可出錯: %s" % String(lr2.get("error", "")))
+		_assert_eq_int(loaded_dev.world().current_tick(), tick_after_load + TICKS_PER_DAY, "讀檔續跑後 tick 應精確推進 24")
+		_assert_five_redlines(loaded_dev.world(), "注資存檔讀入續跑 24 ticks")
+
+	# 測試輸入法截獲 keycode=KEY_NONE 但 physical_keycode=KEY_QUOTELEFT 關閉面板
+	var ev_ime_close := InputEventKey.new()
+	ev_ime_close.keycode = KEY_NONE
+	ev_ime_close.physical_keycode = KEY_QUOTELEFT
+	ev_ime_close.unicode = 0x60
+	ev_ime_close.pressed = true
+	dev_screen._unhandled_input(ev_ime_close)
+	await process_frame
+	_assert_true(not dev_panel.visible, "再次按下實體反引號鍵應收合 DevConsolePanel")
+
+	dev_screen.call("close_active_modal")
+	dev_screen.call("close_port_info_popup")
+	if dev_screen.get_parent() == root:
+		root.remove_child(dev_screen)
+	dev_screen.free()
+	UiRegistry.set_session(null)
+
+
+func _assert_modal_hygiene(target_root: Node, tag: String) -> void:
+	var dev_tag_a: String = "[" + "接口" + "]"
+	var dev_tag_b: String = "TO" + "DO"
+	var dev_tag_c: String = "De" + "bug"
+	var stack: Array = [target_root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		var txt: String = ""
+		if cur is Label:
+			var lbl: Label = cur as Label
+			txt = lbl.text
+			var fsz: int = lbl.get_theme_font_size("font_size")
+			if fsz <= SMALL_LABEL_MAX_PX:
+				var sc: Color = lbl.get_theme_color("font_shadow_color")
+				_assert_true(sc.a < 0.01, "%s 小字 Label (%s) 不可有陰影" % [tag, lbl.name])
+		elif cur is Button:
+			txt = (cur as Button).text
+		if not txt.is_empty():
+			_assert_true(not (dev_tag_a in txt or dev_tag_b in txt or dev_tag_c in txt), "%s 含禁用開發字樣: %s" % [tag, txt])
+			for i in range(txt.length()):
+				var cp: int = txt.unicode_at(i)
+				_assert_true(not _is_banned_cp(cp), "%s 含禁用符號 U+%X: %s" % [tag, cp, txt])
+		for ch in cur.get_children():
+			stack.append(ch)
 
 
 func _finish_and_quit(screen: Node) -> void:
@@ -642,5 +820,5 @@ func _finish_and_quit(screen: Node) -> void:
 			printerr("  - %s" % msg)
 		quit(1)
 		return
-	print("[PASS] M7-1 Batch 2（造船塢三分頁、三處捷徑、7款船型、寧波疏浚轉深與小→中→大解鎖、雙路徑領船、拆調併與溢出貨物平衡、存讀檔 0 raw）全數通過")
+	print("[PASS] M7-1 Batch 2（造船塢三分頁、三處捷徑、7款船型、寧波疏浚轉深與小→中→大解鎖、雙路徑領船、拆調併與溢出貨物平衡、反引號開發者測試司＋200萬注資與存讀檔 0 raw）全數通過")
 	quit(0)

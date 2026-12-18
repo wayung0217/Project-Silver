@@ -612,6 +612,37 @@ func verify_conservation(round_index: int = NO_VALUE, full_replay: bool = false)
 	}
 
 
+## 對玩家錢包執行對稱股東注資（MARS_POOL <-> PLAYER 期初與餘額等額調整，嚴守守恆與會計調節 0 誤差）。
+func inject_shareholder_capital(to_idx: int, amount_raw: int) -> Dictionary:
+	const MAX_I64: int = 9223372036854775807
+	const MIN_I64: int = -9223372036854775807 - 1
+	if amount_raw <= 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "注資金額必須大於 0"}
+	if not _valid_index(to_idx) or to_idx == MARS_POOL_INDEX:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到玩家帳戶"}
+	if _acct_type[to_idx] != AccountType.PLAYER:
+		return {"ok": false, "error": ERR_INVALID_FLOW, "message": "僅限對玩家帳戶注資"}
+	if _initial[to_idx] > MAX_I64 - amount_raw or _balance[to_idx] > MAX_I64 - amount_raw:
+		return {"ok": false, "error": ERR_VALUE, "message": "玩家帳戶餘額超出 int64 上限"}
+	if _initial[MARS_POOL_INDEX] < MIN_I64 + amount_raw or _balance[MARS_POOL_INDEX] < MIN_I64 + amount_raw:
+		return {"ok": false, "error": ERR_VALUE, "message": "火星池對帳餘額超出 int64 下限"}
+
+	_initial[to_idx] += amount_raw
+	_balance[to_idx] += amount_raw
+	_initial[MARS_POOL_INDEX] -= amount_raw
+	_balance[MARS_POOL_INDEX] -= amount_raw
+	if _balance[MARS_POOL_INDEX] < _min_balance[MARS_POOL_INDEX]:
+		_min_balance[MARS_POOL_INDEX] = _balance[MARS_POOL_INDEX]
+
+	return {
+		"ok": true,
+		"amount_raw": amount_raw,
+		"new_balance_raw": _balance[to_idx],
+		"new_initial_raw": _initial[to_idx],
+		"mars_pool_balance_raw": _balance[MARS_POOL_INDEX],
+	}
+
+
 func export_save_state() -> Dictionary:
 	return {
 		"money_scale": money_scale,

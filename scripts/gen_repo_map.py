@@ -292,6 +292,7 @@ GODOT_ROLES: dict[str, str] = {
     "godot/ui/services/save_slot_manager.gd": "user://saves/ 自動與手動槽位管理與原子寫入服務",
     "godot/ui/world_map/shipyard_modal.gd": "M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建）",
     "godot/ui/world_map/placeholder_modal.gd": "餘下 4 個未開放功能印匾彈窗（不含已解鎖之造船塢）",
+    "godot/ui/world_map/dev_console_panel.gd": "M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進）",
     "godot/ui/world_map/world_map_screen.gd": "大海圖／城內景主控舞台與單一互斥彈窗調度器",
     "godot/tests/golden_runner.gd": "31 套／378,201 項核心黃金跨語言 0 誤差總回歸跑者",
     "godot/tests/m5_scorecard_runner.gd": "16 城 Scorecard 總體檢報表器（360 天雲端長跑與 17 紅線驗證）",

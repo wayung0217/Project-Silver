@@ -76,6 +76,12 @@ const DEFAULT_DEFAULTS: Dictionary = {
 	"temp_file_suffix": ".tmp",
 	"save_label_max_chars": 28,
 	"speed_step_intervals_ms": {"0": 0, "1": 600, "2": 250, "3": 90},
+	"dev_tools": {
+		"enabled_outside_release": true,
+		"default_silver_grant_taels": 1000000,
+		"quick_step_days_short": 1,
+		"quick_step_days_long": 10,
+	},
 }
 
 const MONTH_NAMES: PackedStringArray = [
@@ -4618,4 +4624,94 @@ func execute_supply_port_project_from_warehouse(
 		"project": post_p,
 		"message": msg,
 	}
+
+
+func dev_tools_config() -> Dictionary:
+	var fallback: Dictionary = DEFAULT_DEFAULTS.get("dev_tools", {}) as Dictionary
+	var raw_v: Variant = _defaults.get("dev_tools", fallback)
+	if not (raw_v is Dictionary):
+		return fallback.duplicate(true)
+	var raw_d: Dictionary = raw_v as Dictionary
+	return {
+		"enabled_outside_release": bool(raw_d.get("enabled_outside_release", fallback.get("enabled_outside_release", true))),
+		"default_silver_grant_taels": maxi(1, int(raw_d.get("default_silver_grant_taels", fallback.get("default_silver_grant_taels", 1000000)))),
+		"quick_step_days_short": maxi(1, int(raw_d.get("quick_step_days_short", fallback.get("quick_step_days_short", 1)))),
+		"quick_step_days_long": maxi(1, int(raw_d.get("quick_step_days_long", fallback.get("quick_step_days_long", 10)))),
+	}
+
+
+func is_dev_console_allowed() -> bool:
+	var cfg: Dictionary = dev_tools_config()
+	if not bool(cfg.get("enabled_outside_release", true)):
+		return false
+	return OS.has_feature("editor") or not OS.has_feature("template_release")
+
+
+func execute_dev_grant_player_silver(taels: int = -1) -> Dictionary:
+	if not is_dev_console_allowed():
+		return {"ok": false, "error": "PermissionError", "message": "目前執行環境未開放開發者測試工具"}
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var cfg: Dictionary = dev_tools_config()
+	var use_taels: int = int(cfg.get("default_silver_grant_taels", 1000000)) if taels <= 0 else taels
+	var res: Dictionary = _world.execute_dev_grant_player_silver(player_account_ref(), use_taels)
+	if not bool(res.get("ok", false)):
+		return res
+	var integrity: Dictionary = WorldSave.verify_world_integrity(_world)
+	if not bool(integrity.get("ok", false)):
+		return {
+			"ok": false,
+			"error": String(integrity.get("error", "ConservationError")),
+			"message": "股東注資後五項守恆驗算異常",
+			"redlines": integrity.get("redlines", {}),
+		}
+	var redlines: Dictionary = integrity.get("redlines", {}) as Dictionary
+	var bal_raw: int = player_silver_raw()
+	return {
+		"ok": true,
+		"taels": use_taels,
+		"amount_raw": int(res.get("amount_raw", 0)),
+		"new_balance_raw": bal_raw,
+		"new_balance_text": "%s 兩" % format_money_raw(bal_raw),
+		"redlines": redlines,
+		"message": "已合規股東注資 +%s 兩（當前庫銀 %s 兩，五大紅線全 0）" % [
+			format_int_comma(use_taels),
+			format_money_raw(bal_raw),
+		],
+	}
+
+
+func build_dev_console_status() -> Dictionary:
+	var cfg: Dictionary = dev_tools_config()
+	var grant_taels: int = int(cfg.get("default_silver_grant_taels", 1000000))
+	var short_days: int = int(cfg.get("quick_step_days_short", 1))
+	var long_days: int = int(cfg.get("quick_step_days_long", 10))
+	var tpd: int = ticks_per_day()
+	var cur_tick: int = _world.current_tick() if _world != null else 0
+	var cur_day: int = _world.current_day() if _world != null else 0
+	var tick_in_day: int = (maxi(0, cur_tick) % tpd) if tpd > 0 else 0
+	var bal_raw: int = player_silver_raw()
+	var init_raw: int = _ledger.initial_balance_of(_player_account_idx) if (_ledger != null and _player_account_idx >= 0) else 0
+	var integrity: Dictionary = WorldSave.verify_world_integrity(_world) if is_ready() else {"ok": false, "redlines": {}}
+	var redlines: Dictionary = integrity.get("redlines", {}) as Dictionary
+	return {
+		"allowed": is_dev_console_allowed(),
+		"ready": is_ready(),
+		"date_text": format_jiajing_datetime(),
+		"day": cur_day,
+		"tick": cur_tick,
+		"tick_in_day": tick_in_day,
+		"ticks_per_day": tpd,
+		"silver_raw": bal_raw,
+		"silver_text": "%s 兩" % format_money_raw(bal_raw),
+		"opening_silver_raw": init_raw,
+		"opening_silver_text": "%s 兩" % format_money_raw(init_raw),
+		"grant_taels": grant_taels,
+		"grant_taels_text": format_int_comma(grant_taels),
+		"step_short_days": short_days,
+		"step_long_days": long_days,
+		"integrity_ok": bool(integrity.get("ok", false)),
+		"redlines": redlines,
+	}
+
 

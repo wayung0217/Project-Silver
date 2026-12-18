@@ -26,6 +26,7 @@ const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
+const DevConsolePanel = preload("res://ui/world_map/dev_console_panel.gd")
 
 const MAIN_MENU_SCENE_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const VIEW_SEAMAP: String = "seamap"
@@ -67,6 +68,8 @@ var _shipyard_modal: ShipyardModal = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
+var _dev_console_panel: DevConsolePanel = null
+var _suppress_dev_panel_refresh: bool = false
 var _danger_plaque: Control = null
 var _danger_body_lbl: Label = null
 var _toast_panel: PanelContainer = null
@@ -273,6 +276,13 @@ func _build_scene_nodes() -> void:
 	_save_load_modal.modal_closed.connect(_on_save_load_modal_closed)
 	_save_load_modal.save_completed.connect(_on_in_game_save_completed)
 	_save_load_modal.load_completed.connect(_on_in_game_load_completed)
+
+	_dev_console_panel = DevConsolePanel.new()
+	_dev_console_panel.name = "DevConsolePanel"
+	hud_root.add_child(_dev_console_panel)
+	_dev_console_panel.setup(_session, _assets, _tb)
+	_dev_console_panel.world_state_mutated.connect(_on_drawer_world_mutated)
+	_dev_console_panel.advance_days_requested.connect(_on_dev_advance_days_requested)
 
 	_build_toast_banner(hud_root, top_h, sb_w)
 
@@ -628,9 +638,17 @@ func refresh_ui() -> void:
 		if cur_day != _last_accounting_refresh_day:
 			_last_accounting_refresh_day = cur_day
 			_accounting_modal.refresh()
+	if not _suppress_dev_panel_refresh and _dev_console_panel != null and _dev_console_panel.visible:
+		_dev_console_panel.refresh()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_dev_console_hotkey_event(event) and not _is_text_input_focused():
+		if _session != null and _session.is_dev_console_allowed():
+			toggle_dev_console_panel()
+			if get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			return
 	var sys_overlay_open: bool = _is_system_overlay_open()
 	if sys_overlay_open:
 		if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
@@ -1590,5 +1608,70 @@ func get_toast_panel() -> PanelContainer:
 
 func is_calibration_bar_visible() -> bool:
 	return _cal_bar != null and _cal_bar.visible
+
+
+static func is_dev_console_hotkey_event(event: InputEvent) -> bool:
+	if not (event is InputEventKey):
+		return false
+	var k: InputEventKey = event as InputEventKey
+	if not k.pressed or k.echo:
+		return false
+	if k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
+		return false
+	return (
+		k.keycode == KEY_QUOTELEFT
+		or k.physical_keycode == KEY_QUOTELEFT
+		or k.unicode == 0x60
+		or k.unicode == 0xFF40
+	)
+
+
+func _is_text_input_focused() -> bool:
+	if not is_inside_tree() or get_viewport() == null:
+		return false
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	return focused != null and (focused is LineEdit or focused is TextEdit)
+
+
+func toggle_dev_console_panel() -> void:
+	if _dev_console_panel == null or _session == null or not _session.is_dev_console_allowed():
+		return
+	_dev_console_panel.toggle_panel()
+
+
+func get_dev_console_panel() -> DevConsolePanel:
+	return _dev_console_panel
+
+
+func _on_dev_advance_days_requested(days: int) -> void:
+	if _session == null or not _session.is_ready() or not _session.is_dev_console_allowed():
+		return
+	var tpd: int = maxi(1, _session.ticks_per_day())
+	var total_ticks: int = maxi(1, days) * tpd
+	var completed: int = 0
+	var err_msg: String = ""
+	_suppress_dev_panel_refresh = true
+	for _i in range(total_ticks):
+		var adv: Dictionary = step_tick_with_hooks()
+		if not bool(adv.get("ok", false)):
+			err_msg = String(adv.get("error", "推進時刻失敗"))
+			break
+		completed += 1
+	_suppress_dev_panel_refresh = false
+	refresh_ui()
+	if _accounting_modal != null and _accounting_modal.visible:
+		_last_accounting_refresh_day = _current_world_day()
+		_accounting_modal.refresh()
+	if _dev_console_panel != null and _dev_console_panel.visible:
+		_dev_console_panel.refresh()
+		if err_msg.is_empty():
+			_dev_console_panel.set_status_message("已快進 +%d 日（共 %d ticks）" % [days, completed], true)
+		else:
+			_dev_console_panel.set_status_message("快進中斷：%s" % err_msg, false)
+	if err_msg.is_empty():
+		show_toast("開發者測試：已快進 +%d 日（%d ticks）" % [days, completed])
+	else:
+		show_toast("快進中斷：%s" % err_msg)
+
 
 

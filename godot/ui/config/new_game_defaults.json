@@ -61,5 +61,11 @@
     "1": 600,
     "2": 250,
     "3": 90
+  },
+  "dev_tools": {
+    "enabled_outside_release": true,
+    "default_silver_grant_taels": 1000000,
+    "quick_step_days_short": 1,
+    "quick_step_days_long": 10
   }
 }

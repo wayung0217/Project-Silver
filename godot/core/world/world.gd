@@ -1937,3 +1937,66 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 	_sync_world_ctx_clock()
 	_phase_timings_usec = null
 	return {"ok": true}
+
+
+## 開發者測試用合規股東注資通道（MARS_POOL -> PLAYER 對稱期初與餘額調整，不改會計收支損益，維持五大紅線 0 誤差）。
+func execute_dev_grant_player_silver(player_account_ref: Variant, taels: int = 1000000) -> Dictionary:
+	const MAX_I64: int = 9223372036854775807
+	Int128Math.clear_error()
+	if _ledger == null:
+		return _fail_res(ERR_RUNTIME)
+	if taels <= 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "注資銀兩必須大於 0"}
+	var acct: Array = _normalize_acct_ref(player_account_ref)
+	if acct.size() != ACCT_PAIR_SIZE or String(acct[ACCT_TYPE_POS]) != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		return {"ok": false, "error": ERR_PERMISSION, "message": "僅限對玩家帳戶執行測試注資"}
+	var p_idx: int = _ledger.find_account(Ledger.AccountType.PLAYER, String(acct[ACCT_ENTITY_POS]))
+	if p_idx < 0:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到玩家資金帳戶"}
+
+	var m_scale: int = maxi(1, int(_config.get("money_scale", 10000)))
+	if taels > MAX_I64 / m_scale:
+		return {"ok": false, "error": ERR_VALUE, "message": "注資金額超出整數上限"}
+	var amount_raw: int = taels * m_scale
+
+	var inj: Dictionary = _ledger.inject_shareholder_capital(p_idx, amount_raw)
+	if not bool(inj.get("ok", false)):
+		return inj
+
+	var money_cons: Dictionary = _ledger.verify_conservation(Ledger.NO_VALUE, true)
+	if money_cons.is_empty():
+		return _fail_from_state()
+	var money_err_raw: int = int(money_cons.get("imbalance_raw", -1))
+
+	var cash_diff_raw: int = 0
+	var fleet_diff_raw: int = 0
+	var lord_diff_raw: int = 0
+	if _accounting_engine != null:
+		var acc_ctx: Dictionary = to_accounting_ctx()
+		var cash_recon: Dictionary = _accounting_engine.verify_cash_reconciliation(acc_ctx)
+		var fleet_recon: Dictionary = _accounting_engine.verify_fleet_to_owner_reconciliation(acc_ctx)
+		var lord_recon: Dictionary = _accounting_engine.verify_city_lord_division_reconciliation(acc_ctx)
+		if cash_recon.is_empty() or fleet_recon.is_empty() or lord_recon.is_empty():
+			return _fail_from_state()
+		cash_diff_raw = int(cash_recon.get("max_abs_diff_raw", -1))
+		fleet_diff_raw = int(fleet_recon.get("max_abs_diff_raw", -1))
+		lord_diff_raw = int(lord_recon.get("max_abs_diff_raw", -1))
+
+	var redlines: Dictionary = {
+		"money_err_raw": money_err_raw,
+		"cash_max_diff_raw": cash_diff_raw,
+		"fleet_max_diff_raw": fleet_diff_raw,
+		"lord_div_max_diff_raw": lord_diff_raw,
+	}
+	if money_err_raw != 0 or cash_diff_raw != 0 or fleet_diff_raw != 0 or lord_diff_raw != 0:
+		return {"ok": false, "error": ERR_CONSERVATION, "message": "注資後守恆與會計對帳未全為 0", "redlines": redlines}
+
+	return {
+		"ok": true,
+		"taels": taels,
+		"amount_raw": amount_raw,
+		"new_balance_raw": int(inj.get("new_balance_raw", 0)),
+		"new_initial_raw": int(inj.get("new_initial_raw", 0)),
+		"redlines": redlines,
+	}
+

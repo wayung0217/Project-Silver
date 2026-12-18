@@ -38,6 +38,7 @@ const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const NewGameSetupModal = preload("res://ui/main_menu/new_game_setup_modal.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
+const DevConsolePanel = preload("res://ui/world_map/dev_console_panel.gd")
 
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
@@ -998,6 +999,26 @@ func _phase_e3_g7a_tab3_and_open_g6b() -> void:
 	_assert_five_redlines(world, "G7A-CI 造船塢檢核後")
 	var w_integ: Dictionary = WorldSave.verify_world_integrity(world)
 	_assert_true(bool(w_integ.get("ok", false)), "G7A-CI: WorldSave 完整度檢核應全為 0 raw")
+
+	var dev_panel: DevConsolePanel = _map_screen.call("get_dev_console_panel") as DevConsolePanel
+	_assert_true(dev_panel != null and not dev_panel.visible, "G7A-CI: DevConsolePanel 應已掛載且預設隱藏")
+	if dev_panel != null:
+		var ev_dev := InputEventKey.new()
+		ev_dev.keycode = KEY_QUOTELEFT
+		ev_dev.physical_keycode = KEY_QUOTELEFT
+		ev_dev.unicode = 0x60
+		ev_dev.pressed = true
+		_map_screen._unhandled_input(ev_dev)
+		_assert_true(dev_panel.visible, "G7A-CI: 反引號 ` 應可開啟 DevConsolePanel")
+		_assert_no_emojis_or_dev_tags(dev_panel, "DevConsolePanel")
+		var dev_cash_before: int = session.player_silver_raw()
+		dev_panel.get_grant_button().pressed.emit()
+		_assert_eq_int(session.player_silver_raw(), dev_cash_before + 1000000 * session.money_scale(), "G7A-CI: 開發者 +1,000,000 兩股東注資應準確入帳")
+		_assert_five_redlines(world, "G7A-CI 開發者注資後")
+		var post_dev_integ: Dictionary = WorldSave.verify_world_integrity(world)
+		_assert_true(bool(post_dev_integ.get("ok", false)), "G7A-CI: 開發者注資後 WorldSave 五大紅線須全為 0 raw")
+		dev_panel.close_panel()
+		_assert_true(not dev_panel.visible, "G7A-CI: 關閉後 DevConsolePanel 應隱藏")
 
 	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
