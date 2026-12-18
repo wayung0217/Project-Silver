@@ -1,6 +1,6 @@
 extends Control
-## M6 批次四統一「功能未開放」印匾彈窗（x=340, y=220, w=860, h=560）：
-## 統一承接 5 個後續批次之功能入口（② 船塢、③ 自動航線、⑤ 市舶司衙門、⑥ 本號商棧、⑦ 牙行商會），
+## M7-2 批次三後統一「功能未開放」印匾彈窗（x=340, y=220, w=860, h=560）：
+## 統一承接餘下 2 個 M7-3 功能入口（⑤ 市舶司衙門、⑦ 牙行商會），
 ## 套用淡底重器九宮格框架與宣紙內頁正中央烏木金邊印匾「功能未開放」。
 
 signal modal_closed()
@@ -9,19 +9,16 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
 const UNOPENED_TITLES: Dictionary = {
-	"dispatch_autoroute": "派船出航與自動航線",
 	"city_yamen_treasury": "市舶司與市政公庫",
 	"city_broker_guild": "牙行與商會情報",
 }
 
 const UNOPENED_SEALS: Dictionary = {
-	"dispatch_autoroute": "航",
 	"city_yamen_treasury": "司",
 	"city_broker_guild": "牙",
 }
 
 const UNOPENED_DESCRIPTIONS: Dictionary = {
-	"dispatch_autoroute": "全自動定期商業航線與多港循迴派單設定將於後續階段開放（手動出航請直接於大海圖右鍵點擊目的港）。",
 	"city_yamen_treasury": "市舶司政令、市政公庫四帳稽查與上貢事務介面將於後續階段開放。",
 	"city_broker_guild": "全圖牙行會館遠期情報閱覽與商賈顧問介面將於後續階段開放。",
 }

@@ -31,6 +31,7 @@ const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
+const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
@@ -822,7 +823,7 @@ func _phase_b5_placeholders() -> void:
 
 	_assert_inset_ge_34(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
 
-	# 4d. M7-1 已解鎖 bldg_shipyard、M7-2 已解鎖 bldg_warehouse；餘下 3 個未開放功能印匾維持顯示功能未開放
+	# 4d. M7-1 已解鎖 bldg_shipyard、M7-2 已解鎖 bldg_warehouse 與 dispatch_autoroute；餘下 2 個未開放功能印匾維持顯示功能未開放
 	city_view.activate_building("bldg_shipyard")
 	var sy_modal: Control = _map_screen.call("get_shipyard_modal") as Control
 	_assert_true(sy_modal != null and sy_modal.visible and not unopen_modal.visible, "點擊 bldg_shipyard 應開啟 ShipyardModal 而非未開放印匾")
@@ -833,22 +834,24 @@ func _phase_b5_placeholders() -> void:
 		city_view.activate_building(String(bid_s))
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(bid_s))
 		_assert_true(_node_tree_contains_text(unopen_modal, "功能未開放"), "%s 印匾必須顯示功能未開放" % String(bid_s))
-	sidebar.open_modal_requested.emit("dispatch_autoroute")
-	_assert_eq_str(unopen_modal.current_modal_id(), "dispatch_autoroute", "右欄自動航線入口應開啟功能未開放印匾")
-	_assert_true(unopen_modal.visible, "dispatch_autoroute 印匾應可見")
 
 
 func _phase_b6_city_market_and_open_accounting() -> void:
 	var top_bar: Control = _map_screen.call("get_top_bar") as Control
 	var top_ctrls: Dictionary = top_bar.call("get_controls")
+	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
 	var mkt_modal: MarketTradeModal = _map_screen.call("get_market_modal")
+	var ar_modal: AutoRouteModal = _map_screen.call("get_auto_route_modal") as AutoRouteModal
 	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
 	_assert_inset_ge_34(unopen_modal.get_frame_panel(), unopen_modal.find_child("PlaceholderRootVBox", true, false) as Control, "PlaceholderModal")
 
+	sidebar.open_modal_requested.emit("dispatch_autoroute")
+	_assert_true(ar_modal != null and ar_modal.visible and not unopen_modal.visible, "右欄自動航線入口應互斥開啟 AutoRouteModal 而非未開放印匾")
+
 	city_view.activate_building("bldg_market")
-	_assert_true(not unopen_modal.visible and mkt_modal.visible, "點擊城內港口大市集應互斥開啟共用 MarketTradeModal")
+	_assert_true(not unopen_modal.visible and not ar_modal.visible and mkt_modal.visible, "點擊城內港口大市集應互斥開啟共用 MarketTradeModal")
 	_map_screen.call("close_active_modal")
 
 	# 返回大海圖並開啟 ④ AccountingModal，留待下一幀驗證幾何與三大財報
@@ -867,6 +870,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	var ph_modal: PlayerHousingModal = _map_screen.call("get_player_housing_modal")
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal")
 	var wh_modal: WarehouseModal = _map_screen.call("get_warehouse_modal")
+	var ar_modal: AutoRouteModal = _map_screen.call("get_auto_route_modal") as AutoRouteModal
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
@@ -874,6 +878,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
 	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 40.0, 80.0, 1480.0, 960.0)
+	_assert_modal_rect_inside_safe_edge(ar_modal.get_frame_panel(), "AutoRouteModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(unopen_modal.get_frame_panel(), "PlaceholderModal", 340.0, 220.0, 860.0, 560.0)
 
 	acct_modal.set_active_tab(AccountingModal.TAB_PLAYER)

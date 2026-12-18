@@ -23,6 +23,7 @@ const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
+const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
@@ -68,6 +69,7 @@ var _player_housing_modal: PlayerHousingModal = null
 var _player_workshop_modal: PlayerWorkshopModal = null
 var _warehouse_modal: WarehouseModal = null
 var _shipyard_modal: ShipyardModal = null
+var _auto_route_modal: AutoRouteModal = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
@@ -247,6 +249,14 @@ func _build_scene_nodes() -> void:
 	_shipyard_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_SHIPYARD))
 	_shipyard_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_shipyard_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
+
+	_auto_route_modal = AutoRouteModal.new()
+	_auto_route_modal.name = "AutoRouteModal"
+	_modal_stage.add_child(_auto_route_modal)
+	_auto_route_modal.setup(_session, _assets, _tb)
+	_auto_route_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_DISPATCH_AUTOROUTE))
+	_auto_route_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_auto_route_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
 
 	_placeholder_modal = PlaceholderModal.new()
 	_placeholder_modal.name = "PlaceholderModal"
@@ -575,6 +585,7 @@ func show_toast(msg: String) -> void:
 		_active_modal_id == MODAL_MARKET_TRADE
 		or _active_modal_id == MODAL_ACCOUNTING
 		or _active_modal_id == MODAL_SHIPYARD
+		or _active_modal_id == MODAL_DISPATCH_AUTOROUTE
 		or _active_modal_id == MODAL_CITY_WAREHOUSE
 		or _active_modal_id == MODAL_CITY_HOUSING
 		or _active_modal_id == MODAL_CITY_WORKSHOP
@@ -644,6 +655,7 @@ func refresh_ui() -> void:
 		_fleet_sidebar.refresh()
 	if _map_canvas != null:
 		_map_canvas.refresh_fleets()
+		_sync_map_auto_route_preview("")
 	if _port_info_popup != null and _port_info_popup.visible:
 		_port_info_popup.refresh()
 	if _city_interior != null and _view_mode == VIEW_CITY:
@@ -660,6 +672,8 @@ func refresh_ui() -> void:
 		_warehouse_modal.refresh()
 	if _shipyard_modal != null and _shipyard_modal.visible:
 		_shipyard_modal.refresh()
+	if _auto_route_modal != null and _auto_route_modal.visible:
+		_auto_route_modal.refresh()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -1032,6 +1046,12 @@ func open_shipyard_modal(port_id: String, fleet_id: String = "", tab_idx: int = 
 	})
 
 
+func open_auto_route_modal(fleet_id: String = "") -> void:
+	open_exclusive_modal(MODAL_DISPATCH_AUTOROUTE, {
+		"fleet_id": fleet_id,
+	})
+
+
 func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
@@ -1120,6 +1140,15 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_SHIPYARD
 		_shipyard_modal.open_modal(sy_pid, sy_fid, sy_tab)
 		return
+	if modal_id == MODAL_DISPATCH_AUTOROUTE:
+		if _auto_route_modal == null:
+			return
+		var ar_fid: String = String(opts.get("fleet_id", ""))
+		if ar_fid.is_empty() and _fleet_sidebar != null:
+			ar_fid = _fleet_sidebar.selected_fleet_id()
+		_active_modal_id = MODAL_DISPATCH_AUTOROUTE
+		_auto_route_modal.open_modal(ar_fid)
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
@@ -1142,6 +1171,8 @@ func close_active_modal() -> void:
 		_warehouse_modal.close_modal()
 	if _shipyard_modal != null and _shipyard_modal.visible:
 		_shipyard_modal.close_modal()
+	if _auto_route_modal != null and _auto_route_modal.visible:
+		_auto_route_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
 		_placeholder_modal.close_modal()
 	if _danger_plaque != null:
@@ -1270,12 +1301,35 @@ func _on_fleet_sidebar_selected(fleet_id: String) -> void:
 	elif _active_modal_id == MODAL_SHIPYARD:
 		if _shipyard_modal != null and _shipyard_modal.visible:
 			_shipyard_modal.sync_selected_fleet(fleet_id)
+	elif _active_modal_id == MODAL_DISPATCH_AUTOROUTE:
+		if _auto_route_modal != null and _auto_route_modal.visible:
+			_auto_route_modal.sync_selected_fleet(fleet_id)
+	_sync_map_auto_route_preview(fleet_id)
 	if _session != null and _session.is_ready() and _map_canvas != null and _view_mode == VIEW_SEAMAP:
 		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(fleet_id)
 		if fl != null and fl.status == Fleet.STATUS_SAILING:
 			var np: Array = _session.fleet_active_route_node_path(fl)
 			if not np.is_empty():
 				_map_canvas.set_highlighted_route(np, true)
+
+
+func _sync_map_auto_route_preview(fleet_id: String = "") -> void:
+	if _map_canvas == null or _session == null or not _session.is_ready():
+		return
+	var target_fid: String = fleet_id
+	if target_fid.is_empty() and _fleet_sidebar != null:
+		target_fid = _fleet_sidebar.selected_fleet_id()
+	if target_fid.is_empty():
+		target_fid = _session.player_initial_fleet_id()
+	var loop_d: Dictionary = _session.fleet_auto_route_loop_paths(target_fid)
+	if bool(loop_d.get("has_route", false)):
+		_map_canvas.set_auto_route_loop(
+			loop_d.get("legs", []) as Array,
+			loop_d.get("stop_port_ids", PackedStringArray()) as PackedStringArray,
+			bool(loop_d.get("enabled", false))
+		)
+	else:
+		_map_canvas.clear_auto_route_loop()
 
 
 func _on_sidebar_modal_requested(modal_id: String) -> void:
@@ -1706,6 +1760,10 @@ func get_warehouse_modal() -> WarehouseModal:
 
 func get_shipyard_modal() -> ShipyardModal:
 	return _shipyard_modal
+
+
+func get_auto_route_modal() -> AutoRouteModal:
+	return _auto_route_modal
 
 
 func get_toast_panel() -> PanelContainer:

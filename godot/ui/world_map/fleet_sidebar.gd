@@ -73,8 +73,10 @@ var _btn_repair_inline: Button = null
 var _btn_open_shipyard: Button = null
 
 var _auto_route_lbl: Label = null
+var _auto_chain_lbl: Label = null
 var _auto_days_lbl: Label = null
 var _btn_config_autoroute: Button = null
+var _btn_toggle_autoroute: Button = null
 
 var _cargo_summary_lbl: Label = null
 var _cargo_bar_fill: ColorRect = null
@@ -339,7 +341,7 @@ func _build_session_1_mgmt(parent: Node) -> void:
 func _build_session_2_auto(parent: Node) -> void:
 	_btn_config_autoroute = Button.new()
 	_btn_config_autoroute.name = "BtnConfigAutoRoute"
-	_btn_config_autoroute.text = "設定路線"
+	_btn_config_autoroute.text = "設定航線"
 	_btn_config_autoroute.custom_minimum_size = Vector2(76.0, 24.0)
 	_btn_config_autoroute.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_config_autoroute.add_theme_font_size_override("font_size", 12)
@@ -354,12 +356,36 @@ func _build_session_2_auto(parent: Node) -> void:
 	_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	vb.add_child(_auto_route_lbl)
 
+	_auto_chain_lbl = Label.new()
+	_auto_chain_lbl.text = ""
+	_auto_chain_lbl.visible = false
+	_auto_chain_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_chain_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_chain_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	vb.add_child(_auto_chain_lbl)
+
+	var auto_bot_row := HBoxContainer.new()
+	auto_bot_row.add_theme_constant_override("separation", 6)
+	vb.add_child(auto_bot_row)
+
 	_auto_days_lbl = Label.new()
 	_auto_days_lbl.text = "已啟動天數：0 天"
+	_auto_days_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_auto_days_lbl.add_theme_font_size_override("font_size", 13)
 	_auto_days_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(_auto_days_lbl)
-	vb.add_child(_auto_days_lbl)
+	auto_bot_row.add_child(_auto_days_lbl)
+
+	_btn_toggle_autoroute = Button.new()
+	_btn_toggle_autoroute.name = "BtnToggleAutoRouteInline"
+	_btn_toggle_autoroute.text = "啟用"
+	_btn_toggle_autoroute.visible = false
+	_btn_toggle_autoroute.custom_minimum_size = Vector2(62.0, 24.0)
+	_btn_toggle_autoroute.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_toggle_autoroute.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(_btn_toggle_autoroute, [8, 2])
+	_btn_toggle_autoroute.pressed.connect(_on_toggle_autoroute_pressed)
+	auto_bot_row.add_child(_btn_toggle_autoroute)
 
 
 func _build_session_3_cargo(parent: Node) -> void:
@@ -877,8 +903,26 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 
 
 func _render_session_2_auto(detail: Dictionary) -> void:
-	_auto_route_lbl.text = "貿易路線：%s" % String(detail["auto_route_name"])
-	_auto_days_lbl.text = "已啟動天數：%d 天" % int(detail["auto_active_days"])
+	var has_ar: bool = bool(detail.get("auto_route_configured", false))
+	var ar_en: bool = bool(detail.get("auto_route_enabled", false))
+	if has_ar:
+		var st_txt: String = String(detail.get("auto_route_status_text", "運行中" if ar_en else "已暫停"))
+		_auto_route_lbl.text = "貿易路線：%s（%s）" % [String(detail["auto_route_name"]), st_txt]
+		_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green") if ar_en else _assets.color_of("charcoal_ink"))
+		_auto_chain_lbl.text = "站序：%s" % String(detail.get("auto_route_chain_text", "—"))
+		_auto_chain_lbl.visible = true
+		_auto_days_lbl.text = "目標：%s · 已啟動 %d 天" % [
+			String(detail.get("auto_route_target_text", "—")),
+			int(detail["auto_active_days"]),
+		]
+		_btn_toggle_autoroute.text = "暫停" if ar_en else "啟用"
+		_btn_toggle_autoroute.visible = true
+	else:
+		_auto_route_lbl.text = "貿易路線：%s" % String(detail["auto_route_name"])
+		_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_auto_chain_lbl.visible = false
+		_auto_days_lbl.text = "已啟動天數：0 天"
+		_btn_toggle_autoroute.visible = false
 
 
 func _render_session_3_cargo(detail: Dictionary, card_d: Dictionary) -> void:
@@ -960,6 +1004,7 @@ func _render_session_4_finance(detail: Dictionary) -> void:
 		_tb.style_compact_active_subtab(_btn_fin_auto, [6, 2])
 	_fin_rows_box.visible = (_fin_subtab == FIN_TOTAL)
 	_fin_auto_box.visible = (_fin_subtab == FIN_AUTO)
+	_render_finance_auto_box(detail)
 
 	_clear_children(_fin_rows_box)
 	var b: Dictionary = detail["finance_bucket"]
@@ -1000,6 +1045,72 @@ func _render_session_4_finance(detail: Dictionary) -> void:
 	)
 
 
+func _render_finance_auto_box(detail: Dictionary) -> void:
+	_clear_children(_fin_auto_box)
+	var has_ar: bool = bool(detail.get("auto_route_configured", false))
+	if not has_ar:
+		var empty_note := Label.new()
+		empty_note.text = "尚未啟用自動貿易路線"
+		empty_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_note.add_theme_font_size_override("font_size", 13)
+		empty_note.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fin_auto_box.add_child(empty_note)
+
+		var sub_note := Label.new()
+		sub_note.text = "自動航線收支會即時併入本船隊總損益帳冊"
+		sub_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub_note.add_theme_font_size_override("font_size", 12)
+		sub_note.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fin_auto_box.add_child(sub_note)
+		return
+
+	var ar_en: bool = bool(detail.get("auto_route_enabled", false))
+	var st_lbl := Label.new()
+	st_lbl.text = "%s · %s · 已啟動 %d 天" % [
+		String(detail.get("auto_route_name", "")),
+		String(detail.get("auto_route_status_text", "運行中" if ar_en else "已暫停")),
+		int(detail.get("auto_active_days", 0)),
+	]
+	st_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	st_lbl.add_theme_font_size_override("font_size", 12)
+	st_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green") if ar_en else _assets.color_of("charcoal_ink"))
+	_tb.apply_bold_numeric_font(st_lbl)
+	_fin_auto_box.add_child(st_lbl)
+
+	var acct_note := Label.new()
+	acct_note.text = "自動航線收支已即時併入本船隊總損益帳冊（請於「總帳」查閱累計營收與淨利）"
+	acct_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	acct_note.add_theme_font_size_override("font_size", 12)
+	acct_note.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_fin_auto_box.add_child(acct_note)
+
+	var logs: Array = detail.get("auto_route_recent_logs", []) as Array
+	if logs.is_empty():
+		var no_log := Label.new()
+		no_log.text = "尚無近期執行紀錄"
+		no_log.add_theme_font_size_override("font_size", 11)
+		no_log.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fin_auto_box.add_child(no_log)
+		return
+
+	var show_limit: int = mini(6, logs.size())
+	for idx in range(show_limit):
+		var entry: Dictionary = logs[idx] as Dictionary
+		var l_row := Label.new()
+		l_row.text = String(entry.get("summary_text", ""))
+		l_row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l_row.add_theme_font_size_override("font_size", 11)
+		var d_raw: int = int(entry.get("cash_delta_raw", 0))
+		if d_raw > 0:
+			l_row.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+		elif d_raw < 0:
+			l_row.add_theme_color_override("font_color", _assets.color_of("loss_red"))
+		else:
+			l_row.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+		_tb.apply_numeric_font(l_row)
+		_fin_auto_box.add_child(l_row)
+
+
 func execute_repair_action() -> Dictionary:
 	if _session == null or _selected_fleet_id.is_empty():
 		return {"ok": false, "error": "無效船隊"}
@@ -1009,6 +1120,14 @@ func execute_repair_action() -> Dictionary:
 	var msg: String = "%s 進塢維修已啟動" % _selected_fleet_id
 	world_state_mutated.emit(msg)
 	return res
+
+
+func _on_toggle_autoroute_pressed() -> void:
+	if _session == null or _selected_fleet_id.is_empty():
+		return
+	var res: Dictionary = _session.execute_toggle_player_auto_route(_selected_fleet_id)
+	if bool(res.get("ok", false)):
+		world_state_mutated.emit(String(res.get("message", "")))
 
 
 func _on_open_shipyard_pressed() -> void:
@@ -1028,6 +1147,7 @@ func get_controls() -> Dictionary:
 		"btn_repair_inline": _btn_repair_inline,
 		"btn_open_shipyard": _btn_open_shipyard,
 		"btn_config_autoroute": _btn_config_autoroute,
+		"btn_toggle_autoroute": _btn_toggle_autoroute,
 		"btn_fin_total": _btn_fin_total,
 		"btn_fin_auto": _btn_fin_auto,
 		"fin_rows_box": _fin_rows_box,

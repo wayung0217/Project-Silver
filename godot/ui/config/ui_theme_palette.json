@@ -103,7 +103,8 @@
     "iso_water_deep": "#AABEC2",
     "iso_hill_tint": "#D8CEBC",
     "iso_stone_wall": "#7A6D5E",
-    "badge_mothballed": "#635A51"
+    "badge_mothballed": "#635A51",
+    "auto_route_loop_line": "#2B5B84"
   },
   "drawer_width": 510,
   "hud_topbar_height": 64,
@@ -129,6 +130,12 @@
   "warehouse_modal_y": 80,
   "warehouse_modal_width": 1480,
   "warehouse_modal_height": 960,
+  "auto_route_modal_x": 40,
+  "auto_route_modal_y": 80,
+  "auto_route_modal_width": 1480,
+  "auto_route_modal_height": 960,
+  "auto_route_repair_threshold_options_pct": [30, 40, 50, 60, 70],
+  "auto_route_repair_target_options_pct": [80, 90, 100],
   "city_info_modal_x": 300,
   "city_info_modal_y": 168,
   "city_info_modal_width": 940,

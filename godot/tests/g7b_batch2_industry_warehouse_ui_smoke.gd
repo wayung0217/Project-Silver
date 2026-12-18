@@ -311,7 +311,8 @@ func _run_all() -> void:
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(rem_bid))
 	sidebar.open_modal_requested.emit("dispatch_autoroute")
 	await process_frame
-	_assert_true(unopen_modal.visible and unopen_modal.current_modal_id() == "dispatch_autoroute", "右欄自動航線入口應維持未開放印匾")
+	var ar_modal_b2: Control = screen.call("get_auto_route_modal") as Control
+	_assert_true(ar_modal_b2 != null and ar_modal_b2.visible and not unopen_modal.visible, "右欄自動航線入口應開啟 AutoRouteModal 而非未開放印匾")
 	screen.call("close_active_modal")
 	screen.call("return_to_seamap")
 	await process_frame

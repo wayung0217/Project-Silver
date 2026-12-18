@@ -319,12 +319,16 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	if modal_stage != null:
 		_assert_true(absf(modal_stage.offset_right - (-360.0)) < 0.5, "LeftCenterModalStage 不得越過 x=1560 安全線")
 		_assert_true(absf(modal_stage.offset_top - 64.0) < 0.5, "LeftCenterModalStage 應自 y=64 開始")
+	var ar_modal: Control = map_screen.call("get_auto_route_modal") as Control
+	_assert_true(ar_modal != null, "應掛載 AutoRouteModal")
 	map_screen.call("open_exclusive_modal", "accounting")
-	_assert_true(acct_modal.visible and not ph_modal.visible, "開啟帳房時預留彈窗應關閉")
+	_assert_true(acct_modal.visible and not ph_modal.visible and not ar_modal.visible, "開啟帳房時預留與自動航線彈窗應關閉")
+	map_screen.call("open_exclusive_modal", "city_yamen_treasury")
+	_assert_true((not acct_modal.visible) and ph_modal.visible, "開啟市舶司預留彈窗時帳房應互斥關閉")
 	map_screen.call("open_exclusive_modal", "dispatch_autoroute")
-	_assert_true((not acct_modal.visible) and ph_modal.visible, "開啟自動航線預留彈窗時帳房應互斥關閉")
+	_assert_true((not ph_modal.visible) and ar_modal.visible, "開啟自動航線彈窗時預留彈窗應互斥關閉")
 	map_screen.call("close_active_modal")
-	_assert_true((not acct_modal.visible) and (not ph_modal.visible), "close_active_modal 後兩者皆應隱藏")
+	_assert_true((not acct_modal.visible) and (not ph_modal.visible) and (not ar_modal.visible), "close_active_modal 後彈窗皆應隱藏")
 
 	# 推進 24 ticks（滿 1 天）驗證時鐘
 	for _t in range(TICKS_PER_DAY):

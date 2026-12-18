@@ -1914,7 +1914,8 @@ func fleet_status_badge(fl: Fleet.FleetInstance) -> Dictionary:
 	var in_combat: bool = false
 	if in_combat:
 		return {"kind": "combat", "seal": "戰", "label": "海戰", "color_key": "vermilion_red"}
-	if _world != null and _world.get_player_auto_route(fl.fleet_id) != null:
+	var ar_ctrl: AutoRoute.RouteController = _world.get_player_auto_route(fl.fleet_id) if _world != null else null
+	if ar_ctrl != null and ar_ctrl.enabled():
 		return {"kind": "auto", "seal": "自", "label": "自動", "color_key": "profit_green"}
 	if fl.status == Fleet.STATUS_SAILING:
 		return {"kind": "sailing", "seal": "航", "label": "航行", "color_key": "bronze_gold"}
@@ -2182,13 +2183,38 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 	var acct_eng: Accounting = _world.accounting_engine()
 	var fb: Accounting.PnLBucket = acct_eng.fleet_bucket_of(fl.fleet_id) if acct_eng != null else Accounting.PnLBucket.new()
 	var f_dict: Dictionary = fb.to_exact_dict(m_scale, true)
-	var auto_route_v: Variant = _world.get_player_auto_route(fl.fleet_id)
+	var ar_insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	var auto_route_configured: bool = bool(ar_insp.get("ok", false)) and bool(ar_insp.get("has_route", false))
+	var auto_route_enabled: bool = false
 	var auto_route_name: String = "尚未設定自動路線"
 	var auto_active_days: int = 0
-	if auto_route_v is Dictionary:
-		var ar_d: Dictionary = auto_route_v as Dictionary
-		auto_route_name = String(ar_d.get("route_name", "自訂自動航線"))
-		auto_active_days = int(ar_d.get("active_days", 0))
+	var auto_activated_day: int = AutoRoute.UNSET_ACTIVATED_DAY
+	var auto_chain_text: String = "—"
+	var auto_target_port_id: String = ""
+	var auto_target_text: String = "—"
+	var auto_status_text: String = "未設定"
+	var auto_recent_logs: Array = []
+	if auto_route_configured and (ar_insp.get("auto_route", null) is Dictionary):
+		var ar_d: Dictionary = ar_insp["auto_route"] as Dictionary
+		auto_route_enabled = bool(ar_d.get("enabled", false))
+		auto_route_name = String(ar_d.get("route_name", "")).strip_edges()
+		if auto_route_name.is_empty():
+			auto_route_name = "自訂自動航線"
+		auto_activated_day = int(ar_d.get("activated_day", AutoRoute.UNSET_ACTIVATED_DAY))
+		if auto_activated_day > 0:
+			auto_active_days = maxi(0, _world.active_round_index() - auto_activated_day)
+		auto_target_port_id = String(ar_d.get("current_target_port_id", ""))
+		auto_target_text = node_name_zh(auto_target_port_id) if not auto_target_port_id.is_empty() else "—"
+		auto_status_text = "運行中" if auto_route_enabled else "已暫停"
+		var stop_names: PackedStringArray = PackedStringArray()
+		for st_v in (ar_d.get("stops", []) as Array):
+			var st: Dictionary = st_v
+			var pid_s: String = String(st.get("port_id", ""))
+			if not pid_s.is_empty():
+				stop_names.append(node_name_zh(pid_s))
+		if not stop_names.is_empty():
+			auto_chain_text = " → ".join(stop_names)
+		auto_recent_logs = format_auto_route_recent_logs(ar_d.get("recent_logs", []) as Array)
 
 	return {
 		"card": card,
@@ -2205,9 +2231,16 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩/日",
 		"ship_rows": ship_rows,
 		"cargo_rows": cargo_rows,
-		"auto_route_configured": auto_route_v != null,
+		"auto_route_configured": auto_route_configured,
+		"auto_route_enabled": auto_route_enabled,
 		"auto_route_name": auto_route_name,
 		"auto_active_days": auto_active_days,
+		"auto_route_activated_day": auto_activated_day,
+		"auto_route_chain_text": auto_chain_text,
+		"auto_route_target_port_id": auto_target_port_id,
+		"auto_route_target_text": auto_target_text,
+		"auto_route_status_text": auto_status_text,
+		"auto_route_recent_logs": auto_recent_logs,
 		"finance_bucket": f_dict,
 	}
 
@@ -5659,5 +5692,620 @@ func build_dev_console_status() -> Dictionary:
 		"integrity_ok": bool(integrity.get("ok", false)),
 		"redlines": redlines,
 	}
+
+
+const AUTOROUTE_PRICE_MAX_DECIMALS: int = 2
+const AUTOROUTE_PRICE_MAX_DIGITS: int = 15
+const AUTOROUTE_DECIMAL_BASE: int = 10
+const AUTOROUTE_PCT_WHOLE: int = 100
+const AUTOROUTE_DEFAULT_THR_PCT: int = 60
+const AUTOROUTE_DEFAULT_TGT_PCT: int = 100
+
+
+func parse_price_limit_text_to_big_frac(raw_text: String) -> Dictionary:
+	var s: String = raw_text.strip_edges().replace(",", "")
+	if s.is_empty():
+		return {"ok": true, "is_null": true, "big_frac": null, "canonical_text": ""}
+	if s.contains("-") or s.contains("+"):
+		return {"ok": false, "error": "限價不可為負數或含正負號"}
+	var dot_parts: PackedStringArray = s.split(".")
+	if dot_parts.size() > 2:
+		return {"ok": false, "error": "限價格式錯誤：最多只能有一個小數點"}
+	var int_part: String = dot_parts[0]
+	var frac_part: String = dot_parts[1] if dot_parts.size() == 2 else ""
+	if dot_parts.size() == 2 and frac_part.is_empty():
+		return {"ok": false, "error": "限價小數點後請輸入數字，或移除小數點"}
+	if int_part.is_empty() and frac_part.is_empty():
+		return {"ok": false, "error": "限價格式無效"}
+	if frac_part.length() > AUTOROUTE_PRICE_MAX_DECIMALS:
+		return {"ok": false, "error": "限價精確至分（小數點後最多兩位）"}
+	if int_part.is_empty():
+		int_part = "0"
+	for ch_i in range(int_part.length()):
+		var c: String = int_part.substr(ch_i, 1)
+		if c < "0" or c > "9":
+			return {"ok": false, "error": "限價只能包含數字與小數點"}
+	for ch_f in range(frac_part.length()):
+		var cf: String = frac_part.substr(ch_f, 1)
+		if cf < "0" or cf > "9":
+			return {"ok": false, "error": "限價小數部分只能包含數字"}
+	var combined: String = int_part + frac_part
+	while combined.length() > 1 and combined.begins_with("0"):
+		combined = combined.substr(1)
+	if combined.length() > AUTOROUTE_PRICE_MAX_DIGITS:
+		return {"ok": false, "error": "限價金額過大"}
+	var num_val: int = 0
+	for k in range(combined.length()):
+		num_val = num_val * AUTOROUTE_DECIMAL_BASE + (combined.unicode_at(k) - "0".unicode_at(0))
+	var den_val: int = 1
+	for _p in range(frac_part.length()):
+		den_val *= AUTOROUTE_DECIMAL_BASE
+	if num_val <= 0:
+		return {"ok": false, "error": "限價必須大於 0，或留空表示不限價"}
+	var bf: Array = BigFrac.make_ints(num_val, den_val)
+	if bf.is_empty():
+		return {"ok": false, "error": "限價解析失敗"}
+	return {
+		"ok": true,
+		"is_null": false,
+		"big_frac": bf,
+		"canonical_text": _format_trimmed_big_frac(bf, AUTOROUTE_PRICE_MAX_DECIMALS),
+	}
+
+
+func format_auto_route_price_limit(price_limit_v: Variant) -> String:
+	if price_limit_v == null:
+		return ""
+	var bf: Array = []
+	if price_limit_v is Array and BigFrac.is_valid(price_limit_v):
+		bf = price_limit_v as Array
+	else:
+		bf = BigFrac.from_variant(price_limit_v)
+	if bf.is_empty():
+		return ""
+	return _format_trimmed_big_frac(bf, AUTOROUTE_PRICE_MAX_DECIMALS)
+
+
+func _auto_route_action_label_zh(action_type: String) -> String:
+	match action_type:
+		AutoRoute.ACTION_SELL_TO_MARKET:
+			return "市場賣出"
+		AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+			return "卸入商棧"
+		AutoRoute.ACTION_BUY_FROM_MARKET:
+			return "市場買入"
+		AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+			return "商棧裝船"
+	return action_type
+
+
+func format_auto_route_recent_logs(logs: Array) -> Array:
+	var out: Array = []
+	var tpd: int = maxi(1, ticks_per_day())
+	for idx in range(logs.size() - 1, -1, -1):
+		var entry_v: Variant = logs[idx]
+		if not (entry_v is Dictionary):
+			continue
+		var entry: Dictionary = entry_v as Dictionary
+		var tick_i: int = maxi(0, int(entry.get("tick_index", 0)))
+		var day_i: int = int(entry.get("day_index", 0))
+		if day_i <= 0:
+			day_i = (tick_i / tpd) + 1
+		var t_in_day: int = tick_i % tpd
+		var shichen_idx: int = (t_in_day / TICKS_PER_SHICHEN) % SHICHEN_NAMES.size()
+		var time_lbl: String = "第%d日 %s" % [day_i, SHICHEN_NAMES[shichen_idx]]
+		var ev: String = String(entry.get("event", ""))
+		var summary: String = ""
+		var delta_raw: int = 0
+		if ev == World.AUTO_ROUTE_LOG_ACTION:
+			var pid: String = String(entry.get("port_id", ""))
+			var gid: String = String(entry.get("good_id", ""))
+			var atype: String = String(entry.get("action_type", ""))
+			var qty_r: int = int(entry.get("qty_raw", entry.get("executed_qty_raw", 0)))
+			delta_raw = int(entry.get("net_cash_delta_raw", 0))
+			var cash_txt: String = "免稅移倉"
+			if delta_raw != 0:
+				cash_txt = "%s 兩" % format_signed_money_raw(delta_raw, HUD_SILVER_DECIMALS)
+			summary = "[%s] %s · %s %s ×%s（%s）" % [
+				time_lbl,
+				node_name_zh(pid),
+				_auto_route_action_label_zh(atype),
+				good_name_zh(gid),
+				format_qty_raw(qty_r, 0),
+				cash_txt,
+			]
+		elif ev == World.AUTO_ROUTE_LOG_REPAIR:
+			var r_pid: String = String(entry.get("port_id", ""))
+			var paid_raw: int = int(entry.get("net_paid_raw", 0))
+			delta_raw = -paid_raw
+			var r_cash_txt: String = "-%s 兩" % format_money_raw(paid_raw, HUD_SILVER_DECIMALS) if paid_raw > 0 else "0.0 兩"
+			summary = "[%s] %s · 自動進塢修船（%s）" % [time_lbl, node_name_zh(r_pid), r_cash_txt]
+		elif ev == World.AUTO_ROUTE_LOG_DEPART:
+			var from_id: String = String(entry.get("from_port_id", ""))
+			var to_id: String = String(entry.get("to_port_id", ""))
+			summary = "[%s] 自 %s 啟航前往 %s" % [time_lbl, node_name_zh(from_id), node_name_zh(to_id)]
+		else:
+			summary = "[%s] 航行記事" % time_lbl
+		out.append({
+			"day_index": day_i,
+			"tick_index": tick_i,
+			"event": ev,
+			"summary_text": summary,
+			"cash_delta_raw": delta_raw,
+		})
+	return out
+
+
+func _auto_route_ratio_to_pct(ratio_v: Variant, fallback_pct: int) -> int:
+	if ratio_v is PackedInt64Array and IntFrac.is_valid(ratio_v):
+		var bf: Array = BigFrac.mul(BigFrac.from_int_frac(ratio_v as PackedInt64Array), BigFrac.from_int(AUTOROUTE_PCT_WHOLE))
+		return clampi(BigFrac.round_half_to_even_int(bf), 1, AUTOROUTE_PCT_WHOLE)
+	return fallback_pct
+
+
+func _auto_route_default_name(fl: Fleet.FleetInstance) -> String:
+	var rules: Dictionary = _world.player_industry_rules() if _world != null else {}
+	var ar_cfg: Dictionary = rules.get("auto_route", {}) as Dictionary
+	var tpl: String = String(ar_cfg.get("default_name_template", "自動航線 #{index}"))
+	var idx_str: String = "1"
+	if fl != null and fl.fleet_id.begins_with("player_fleet_"):
+		var suf: String = fl.fleet_id.substr("player_fleet_".length())
+		if suf.is_valid_int():
+			idx_str = suf
+	return tpl.replace("{index}", idx_str)
+
+
+func _resolve_player_fleet_for_autoroute(fleet_id: String) -> Fleet.FleetInstance:
+	if _world == null:
+		return null
+	var p_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if not fleet_id.is_empty():
+		var cand: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+		if cand != null and String(cand.owner_account_ref[Fleet.ACCT_TYPE_POS]) == p_type:
+			return cand
+	var fleets: Array = all_player_fleets()
+	if fleets.is_empty():
+		return null
+	return fleets[0] as Fleet.FleetInstance
+
+
+func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "本號目前無可用船隊"}
+
+	var rules: Dictionary = _world.player_industry_rules()
+	var ar_cfg: Dictionary = rules.get("auto_route", {}) as Dictionary
+	var def_thr: int = int(ar_cfg.get("default_repair_threshold_pct", AUTOROUTE_DEFAULT_THR_PCT))
+	var def_tgt: int = int(ar_cfg.get("default_repair_target_pct", AUTOROUTE_DEFAULT_TGT_PCT))
+
+	var card: Dictionary = build_fleet_sidebar_card_data(fl)
+	var detail: Dictionary = build_fleet_status_detail(fl)
+	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	var has_route: bool = bool(insp.get("ok", false)) and bool(insp.get("has_route", false))
+	var qs: int = maxi(1, qty_scale())
+
+	var route_name: String = _auto_route_default_name(fl)
+	var enabled: bool = false
+	var activated_day: int = AutoRoute.UNSET_ACTIVATED_DAY
+	var active_days: int = 0
+	var cur_stop_idx: int = 0
+	var cur_target_port_id: String = ""
+	var cur_target_port_zh: String = "—"
+	var auto_repair_enabled: bool = true
+	var thr_pct: int = def_thr
+	var tgt_pct: int = def_tgt
+	var ui_stops: Array = []
+	var recent_logs: Array = []
+
+	if has_route and (insp.get("auto_route", null) is Dictionary):
+		var ar_d: Dictionary = insp["auto_route"] as Dictionary
+		var raw_nm: String = String(ar_d.get("route_name", "")).strip_edges()
+		if not raw_nm.is_empty():
+			route_name = raw_nm
+		enabled = bool(ar_d.get("enabled", false))
+		activated_day = int(ar_d.get("activated_day", AutoRoute.UNSET_ACTIVATED_DAY))
+		if activated_day > 0:
+			active_days = maxi(0, _world.active_round_index() - activated_day)
+		cur_stop_idx = int(ar_d.get("current_stop_index", 0))
+		cur_target_port_id = String(ar_d.get("current_target_port_id", ""))
+		cur_target_port_zh = node_name_zh(cur_target_port_id) if not cur_target_port_id.is_empty() else "—"
+		auto_repair_enabled = bool(ar_d.get("auto_repair_enabled", true))
+		thr_pct = _auto_route_ratio_to_pct(ar_d.get("auto_repair_threshold_ratio", null), def_thr)
+		tgt_pct = _auto_route_ratio_to_pct(ar_d.get("auto_repair_target_ratio", null), def_tgt)
+		recent_logs = format_auto_route_recent_logs(ar_d.get("recent_logs", []) as Array)
+
+		var raw_stops: Array = ar_d.get("stops", []) as Array
+		for s_idx in range(raw_stops.size()):
+			var st: Dictionary = raw_stops[s_idx] as Dictionary
+			var pid: String = String(st.get("port_id", ""))
+			var depth: String = city_harbor_depth(pid)
+			var ui_actions: Array = []
+			for a_v in (st.get("actions", []) as Array):
+				var act: Dictionary = a_v as Dictionary
+				var gid: String = String(act.get("good_id", ""))
+				var q_raw_v: Variant = act.get("quantity_raw", null)
+				var is_unlim: bool = (q_raw_v == null)
+				var q_units: int = 0
+				if not is_unlim:
+					q_units = maxi(1, int(q_raw_v) / qs)
+				ui_actions.append({
+					"action_type": String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET)),
+					"good_id": gid,
+					"good_name_zh": good_name_zh(gid),
+					"unlimited_qty": is_unlim,
+					"qty_units": q_units,
+					"price_limit_text": format_auto_route_price_limit(act.get("price_limit", null)),
+				})
+			ui_stops.append({
+				"stop_index": s_idx,
+				"port_id": pid,
+				"port_name_zh": node_name_zh(pid),
+				"harbor_depth": depth,
+				"depth_short": "深" if depth == "deep" else "淺",
+				"has_warehouse": _world.get_player_warehouse(pid, _player_id) != null,
+				"lighterage_warn": fl.has_deep_draft_ship and depth == "shallow",
+				"actions": ui_actions,
+			})
+
+	var port_opts: Array = []
+	for cid_v in all_city_ids_sorted():
+		var cid: String = String(cid_v)
+		var c_depth: String = city_harbor_depth(cid)
+		port_opts.append({
+			"city_id": cid,
+			"name_zh": node_name_zh(cid),
+			"depth_short": "深" if c_depth == "deep" else "淺",
+			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
+			"lighterage_warn": fl.has_deep_draft_ship and c_depth == "shallow",
+		})
+
+	var good_opts: Array = []
+	for g_v in _active_goods_list:
+		var g: Dictionary = g_v as Dictionary
+		var gid_s: String = String(g["good_id"])
+		good_opts.append({
+			"good_id": gid_s,
+			"name_zh": good_name_zh(gid_s),
+		})
+
+	var action_opts: Array = [
+		{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "label": "市場賣出", "uses_price": true, "needs_warehouse": false},
+		{"action_type": AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, "label": "卸入商棧", "uses_price": false, "needs_warehouse": true},
+		{"action_type": AutoRoute.ACTION_BUY_FROM_MARKET, "label": "市場買入", "uses_price": true, "needs_warehouse": false},
+		{"action_type": AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, "label": "商棧裝船", "uses_price": false, "needs_warehouse": true},
+	]
+
+	var fleet_list: Array = []
+	for pf_v in all_player_fleets():
+		var pf: Fleet.FleetInstance = pf_v
+		fleet_list.append({
+			"fleet_id": pf.fleet_id,
+			"display_name": fleet_display_name(pf),
+			"badge": fleet_status_badge(pf),
+		})
+
+	return {
+		"ok": true,
+		"fleet_id": fl.fleet_id,
+		"fleet_name": fleet_display_name(fl),
+		"fleet_status": fl.status,
+		"status_badge": card["badge"],
+		"location_text": String(card["location_text"]),
+		"hull_pct_text": String(card["hull_pct_text"]),
+		"cargo_text": "%s / %s 格" % [
+			_format_trimmed_big_frac(card["cargo_used_bf"] as Array, 0),
+			_format_trimmed_big_frac(card["cargo_cap_bf"] as Array, 0),
+		],
+		"has_deep_draft_ship": fl.has_deep_draft_ship,
+		"has_route": has_route,
+		"route_name": route_name,
+		"enabled": enabled,
+		"status_text": String(detail.get("auto_route_status_text", "未設定")),
+		"activated_day": activated_day,
+		"active_days": active_days,
+		"current_stop_index": cur_stop_idx,
+		"current_target_port_id": cur_target_port_id,
+		"current_target_port_zh": cur_target_port_zh,
+		"auto_repair_enabled": auto_repair_enabled,
+		"auto_repair_threshold_pct": thr_pct,
+		"auto_repair_target_pct": tgt_pct,
+		"stops": ui_stops,
+		"recent_logs": recent_logs,
+		"port_options": port_opts,
+		"good_options": good_opts,
+		"action_options": action_opts,
+		"fleet_list": fleet_list,
+		"default_port_id": String(card["current_port_id"]) if not String(card["current_port_id"]).is_empty() else _player_home_port_id,
+	}
+
+
+func build_auto_route_shuttle_template(
+		port_a_id: String,
+		port_b_id: String,
+		good_ab_id: String = "",
+		good_ba_id: String = "") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var pa: String = port_a_id.strip_edges()
+	var pb: String = port_b_id.strip_edges()
+	if pa.is_empty():
+		pa = _player_home_port_id
+	if pb.is_empty() or pb == pa:
+		for cid_v in all_city_ids_sorted():
+			var cid: String = String(cid_v)
+			if cid != pa:
+				pb = cid
+				break
+	if _world.get_city(pa) == null or _world.get_city(pb) == null:
+		return {"ok": false, "error": "往復範本港口無效"}
+	if pa == pb:
+		return {"ok": false, "error": "往返兩座港口不可相同，請選擇不同港口"}
+
+	var default_g1: String = String((_active_goods_list[0] as Dictionary)["good_id"]) if not _active_goods_list.is_empty() else ""
+	var g_ab: String = good_ab_id if not good_ab_id.is_empty() else default_g1
+	var g_ba: String = good_ba_id
+
+	var stop_a_actions: Array = []
+	var stop_b_actions: Array = []
+	if not g_ba.is_empty() and g_ba != g_ab:
+		stop_a_actions.append({
+			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+			"good_id": g_ba,
+			"good_name_zh": good_name_zh(g_ba),
+			"unlimited_qty": true,
+			"qty_units": 0,
+			"price_limit_text": "",
+		})
+	stop_a_actions.append({
+		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
+		"good_id": g_ab,
+		"good_name_zh": good_name_zh(g_ab),
+		"unlimited_qty": true,
+		"qty_units": 0,
+		"price_limit_text": "",
+	})
+	stop_b_actions.append({
+		"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+		"good_id": g_ab,
+		"good_name_zh": good_name_zh(g_ab),
+		"unlimited_qty": true,
+		"qty_units": 0,
+		"price_limit_text": "",
+	})
+	if not g_ba.is_empty() and g_ba != g_ab:
+		stop_b_actions.append({
+			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
+			"good_id": g_ba,
+			"good_name_zh": good_name_zh(g_ba),
+			"unlimited_qty": true,
+			"qty_units": 0,
+			"price_limit_text": "",
+		})
+
+	var stops: Array = [
+		{
+			"stop_index": 0,
+			"port_id": pa,
+			"port_name_zh": node_name_zh(pa),
+			"harbor_depth": city_harbor_depth(pa),
+			"depth_short": "深" if city_harbor_depth(pa) == "deep" else "淺",
+			"has_warehouse": _world.get_player_warehouse(pa, _player_id) != null,
+			"lighterage_warn": false,
+			"actions": stop_a_actions,
+		},
+		{
+			"stop_index": 1,
+			"port_id": pb,
+			"port_name_zh": node_name_zh(pb),
+			"harbor_depth": city_harbor_depth(pb),
+			"depth_short": "深" if city_harbor_depth(pb) == "deep" else "淺",
+			"has_warehouse": _world.get_player_warehouse(pb, _player_id) != null,
+			"lighterage_warn": false,
+			"actions": stop_b_actions,
+		},
+	]
+	return {
+		"ok": true,
+		"stops": stops,
+		"route_name_suggestion": "%s⇄%s" % [node_name_zh(pa), node_name_zh(pb)],
+	}
+
+
+func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊"}
+
+	var rules: Dictionary = _world.player_industry_rules()
+	var ar_cfg: Dictionary = rules.get("auto_route", {}) as Dictionary
+	var def_thr: int = int(ar_cfg.get("default_repair_threshold_pct", AUTOROUTE_DEFAULT_THR_PCT))
+	var def_tgt: int = int(ar_cfg.get("default_repair_target_pct", AUTOROUTE_DEFAULT_TGT_PCT))
+
+	var route_name: String = String(ui_spec.get("route_name", "")).strip_edges()
+	if route_name.is_empty():
+		route_name = _auto_route_default_name(fl)
+	var enabled: bool = bool(ui_spec.get("enabled", false))
+	var auto_rep_en: bool = bool(ui_spec.get("auto_repair_enabled", true))
+	var thr_pct: int = int(ui_spec.get("auto_repair_threshold_pct", def_thr))
+	var tgt_pct: int = int(ui_spec.get("auto_repair_target_pct", def_tgt))
+	if thr_pct <= 0 or thr_pct > AUTOROUTE_PCT_WHOLE or tgt_pct <= 0 or tgt_pct > AUTOROUTE_PCT_WHOLE:
+		return {"ok": false, "error": "自動修船耐久百分比必須介於 1%% 至 100%%"}
+	if thr_pct > tgt_pct:
+		return {"ok": false, "error": "自動修船觸發線（%d%%）不可高於目標（%d%%）" % [thr_pct, tgt_pct]}
+
+	var ui_stops_v: Variant = ui_spec.get("stops", [])
+	if not (ui_stops_v is Array):
+		return {"ok": false, "error": "停靠港列表格式錯誤"}
+	var ui_stops: Array = ui_stops_v as Array
+	if ui_stops.size() < AutoRoute.MIN_ROUTE_STOPS:
+		return {"ok": false, "error": "自動循環航線至少需設定 %d 個停靠港" % AutoRoute.MIN_ROUTE_STOPS}
+
+	var n_stops: int = ui_stops.size()
+	var pid_list: PackedStringArray = PackedStringArray()
+	for s_v in ui_stops:
+		if not (s_v is Dictionary):
+			return {"ok": false, "error": "停靠港項目格式錯誤"}
+		var pid: String = String((s_v as Dictionary).get("port_id", "")).strip_edges()
+		if pid.is_empty() or _world.get_city(pid) == null:
+			return {"ok": false, "error": "存在無效的停靠港代碼：%s" % pid}
+		pid_list.append(pid)
+
+	for i in range(n_stops):
+		var next_i: int = (i + 1) % n_stops
+		if pid_list[i] == pid_list[next_i]:
+			return {"ok": false, "error": "相鄰停靠港（含末站返首站）不可為同一港口：%s" % node_name_zh(pid_list[i])}
+
+	var qs: int = maxi(1, qty_scale())
+	var core_stops: Array = []
+	for i in range(n_stops):
+		var st_d: Dictionary = ui_stops[i] as Dictionary
+		var pid: String = pid_list[i]
+		var ui_acts: Array = st_d.get("actions", []) as Array
+		var core_acts: Array = []
+		for a_idx in range(ui_acts.size()):
+			var a_d: Dictionary = ui_acts[a_idx] as Dictionary
+			var act_type: String = String(a_d.get("action_type", ""))
+			if not AutoRoute.VALID_ACTION_TYPES.has(act_type):
+				return {"ok": false, "error": "第 %d 站存在未知交易指令" % (i + 1)}
+			var gid: String = String(a_d.get("good_id", "")).strip_edges()
+			if not _goods_meta_by_id.has(gid) or not bool((_goods_meta_by_id[gid] as Dictionary).get("active_in_simulation", false)):
+				return {"ok": false, "error": "第 %d 站選擇的商品未啟用或無效：%s" % [i + 1, gid]}
+			var is_unlim: bool = bool(a_d.get("unlimited_qty", false))
+			var q_units: int = int(a_d.get("qty_units", 0))
+			var q_raw_v: Variant = null
+			if not is_unlim:
+				if q_units <= 0:
+					return {"ok": false, "error": "第 %d 站 %s 件數須大於 0，或勾選「不限」" % [i + 1, good_name_zh(gid)]}
+				q_raw_v = q_units * qs
+			var px_limit_v: Variant = null
+			if act_type == AutoRoute.ACTION_BUY_FROM_MARKET or act_type == AutoRoute.ACTION_SELL_TO_MARKET:
+				var p_res: Dictionary = parse_price_limit_text_to_big_frac(String(a_d.get("price_limit_text", "")))
+				if not bool(p_res.get("ok", false)):
+					return {"ok": false, "error": "第 %d 站第 %d 筆（%s）：%s" % [i + 1, a_idx + 1, good_name_zh(gid), String(p_res.get("error", "限價錯誤"))]}
+				px_limit_v = p_res.get("big_frac", null)
+			core_acts.append({
+				"action_type": act_type,
+				"good_id": gid,
+				"quantity_raw": q_raw_v,
+				"price_limit": px_limit_v,
+			})
+		core_stops.append({"port_id": pid, "actions": core_acts})
+
+	var start_idx: int = 0
+	var preserve_act_day: int = AutoRoute.UNSET_ACTIVATED_DAY
+	var existing_ctrl: AutoRoute.RouteController = _world.get_player_auto_route(fl.fleet_id)
+	if existing_ctrl != null:
+		preserve_act_day = existing_ctrl.activated_day()
+		var old_idx: int = existing_ctrl.current_stop_index()
+		if old_idx >= 0 and old_idx < core_stops.size():
+			start_idx = old_idx
+	elif fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+		var dock_pid: String = String(fl.current_port_id)
+		for k in range(pid_list.size()):
+			if pid_list[k] == dock_pid:
+				start_idx = k
+				break
+
+	var core_spec: Dictionary = {
+		"route_name": route_name,
+		"enabled": enabled,
+		"start_stop_index": start_idx,
+		"auto_repair_enabled": auto_rep_en,
+		"auto_repair_threshold_pct": thr_pct,
+		"auto_repair_target_pct": tgt_pct,
+		"stops": core_stops,
+	}
+	if preserve_act_day > 0:
+		core_spec["activated_day"] = preserve_act_day
+
+	var cfg_res: Dictionary = _world.configure_player_auto_route(fl.fleet_id, core_spec)
+	if not bool(cfg_res.get("ok", false)):
+		return {
+			"ok": false,
+			"error": "航線設定失敗：%s" % String(cfg_res.get("error", "參數驗證未通過")),
+		}
+	return {
+		"ok": true,
+		"fleet_id": fl.fleet_id,
+		"auto_route": cfg_res.get("auto_route", {}),
+		"message": "已儲存自動航線「%s」（%s）" % [route_name, ("運行中" if enabled else "已暫停")],
+	}
+
+
+func execute_toggle_player_auto_route(fleet_id: String, target_enabled: Variant = null) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊"}
+	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	if not bool(insp.get("ok", false)) or not bool(insp.get("has_route", false)):
+		return {"ok": false, "error": "此船隊尚未設定自動航線，請先設定並儲存"}
+	var ar_d: Dictionary = insp["auto_route"] as Dictionary
+	var cur_en: bool = bool(ar_d.get("enabled", false))
+	var want_en: bool = (not cur_en) if target_enabled == null else bool(target_enabled)
+	var res: Dictionary = _world.resume_player_auto_route(fl.fleet_id) if want_en else _world.pause_player_auto_route(fl.fleet_id)
+	if not bool(res.get("ok", false)):
+		return {"ok": false, "error": "切換航線狀態失敗：%s" % String(res.get("error", ""))}
+	return {
+		"ok": true,
+		"fleet_id": fl.fleet_id,
+		"enabled": want_en,
+		"message": "已啟用「%s」自動巡航" % fleet_display_name(fl) if want_en else "已暫停「%s」自動巡航" % fleet_display_name(fl),
+	}
+
+
+func execute_clear_player_auto_route(fleet_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊"}
+	_world.clear_player_auto_route(fl.fleet_id)
+	return {
+		"ok": true,
+		"fleet_id": fl.fleet_id,
+		"message": "已清空「%s」的自動循環航線" % fleet_display_name(fl),
+	}
+
+
+func fleet_auto_route_loop_paths(fleet_id: String) -> Dictionary:
+	if _world == null or not is_ready() or fleet_id.is_empty():
+		return {"ok": false, "has_route": false, "enabled": false, "legs": [], "stop_port_ids": PackedStringArray()}
+	var insp: Dictionary = _world.inspect_player_auto_route(fleet_id)
+	if not bool(insp.get("ok", false)) or not bool(insp.get("has_route", false)):
+		return {"ok": false, "has_route": false, "enabled": false, "legs": [], "stop_port_ids": PackedStringArray()}
+	var ar_d: Dictionary = insp["auto_route"] as Dictionary
+	var stops: Array = ar_d.get("stops", []) as Array
+	if stops.size() < AutoRoute.MIN_ROUTE_STOPS:
+		return {"ok": false, "has_route": false, "enabled": false, "legs": [], "stop_port_ids": PackedStringArray()}
+	var chart: SeaChart = _world.sea_chart()
+	var stop_pids: PackedStringArray = PackedStringArray()
+	for s_v in stops:
+		stop_pids.append(String((s_v as Dictionary).get("port_id", "")))
+	var legs: Array = []
+	for i in range(stop_pids.size()):
+		var a_id: String = stop_pids[i]
+		var b_id: String = stop_pids[(i + 1) % stop_pids.size()]
+		var sr: Dictionary = chart.shortest_route(a_id, b_id)
+		if bool(sr.get("ok", false)):
+			var np: PackedStringArray = PackedStringArray()
+			for nid_v in ((sr["route"] as Dictionary).get("node_path", []) as Array):
+				np.append(String(nid_v))
+			if np.size() >= 2:
+				legs.append(np)
+	return {
+		"ok": true,
+		"has_route": true,
+		"enabled": bool(ar_d.get("enabled", false)),
+		"legs": legs,
+		"stop_port_ids": stop_pids,
+	}
+
 
 

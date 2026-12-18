@@ -40,6 +40,9 @@ var _fleet_groups: Dictionary = {}
 var _urgent_port_ids: Dictionary = {}
 var _highlighted_route: PackedStringArray = PackedStringArray()
 var _highlighted_is_active: bool = false
+var _auto_route_legs: Array = []
+var _auto_route_stop_ports: PackedStringArray = PackedStringArray()
+var _auto_route_enabled: bool = false
 var _badge_hit_rects: Array = []
 var _player_ship_hit_rects: Array = []
 
@@ -191,6 +194,36 @@ func highlighted_route() -> PackedStringArray:
 	return _highlighted_route
 
 
+func set_auto_route_loop(legs: Array, stop_ports: PackedStringArray, enabled: bool) -> void:
+	var norm_legs: Array = []
+	for leg_v in legs:
+		var leg_arr: PackedStringArray = PackedStringArray()
+		if leg_v is PackedStringArray:
+			leg_arr = (leg_v as PackedStringArray).duplicate()
+		elif leg_v is Array:
+			for nid_v in (leg_v as Array):
+				leg_arr.append(String(nid_v))
+		if leg_arr.size() >= 2:
+			norm_legs.append(leg_arr)
+	_auto_route_legs = norm_legs
+	_auto_route_stop_ports = stop_ports.duplicate()
+	_auto_route_enabled = enabled
+	queue_redraw()
+
+
+func clear_auto_route_loop() -> void:
+	if _auto_route_legs.is_empty() and _auto_route_stop_ports.is_empty():
+		return
+	_auto_route_legs.clear()
+	_auto_route_stop_ports = PackedStringArray()
+	_auto_route_enabled = false
+	queue_redraw()
+
+
+func auto_route_loop_legs() -> Array:
+	return _auto_route_legs.duplicate()
+
+
 func find_badge_at_pos(world_pos: Vector2) -> Dictionary:
 	for rec_v in _badge_hit_rects:
 		var rec: Dictionary = rec_v
@@ -318,6 +351,35 @@ func _draw() -> void:
 			while cur_d <= dist_px - step_px:
 				draw_circle(pu + dir_v * cur_d, 1.5, lane_tick)
 				cur_d += step_px
+
+	# 2a. 自動循環航線淡藍色虛線預覽（繪於即時航段之下避免搶奪焦點）
+	if not _auto_route_legs.is_empty():
+		var base_loop_c: Color = _assets.color_of("auto_route_loop_line")
+		var loop_c := Color(base_loop_c.r, base_loop_c.g, base_loop_c.b, 0.72 if _auto_route_enabled else 0.42)
+		var ring_c := Color(base_loop_c.r, base_loop_c.g, base_loop_c.b, 0.85 if _auto_route_enabled else 0.55)
+		var dash_len: float = 12.0
+		var gap_len: float = 8.0
+		for leg_v in _auto_route_legs:
+			var leg: PackedStringArray = leg_v as PackedStringArray
+			for idx_l in range(leg.size() - 1):
+				var lu: String = String(leg[idx_l])
+				var lv: String = String(leg[idx_l + 1])
+				var p0: Vector2 = _node_positions.get(lu, Vector2.ZERO)
+				var p1: Vector2 = _node_positions.get(lv, Vector2.ZERO)
+				var seg_vec: Vector2 = p1 - p0
+				var seg_len: float = seg_vec.length()
+				if seg_len <= 0.5:
+					continue
+				var dir: Vector2 = seg_vec / seg_len
+				var d: float = 0.0
+				while d < seg_len:
+					var d_end: float = minf(d + dash_len, seg_len)
+					draw_line(p0 + dir * d, p0 + dir * d_end, loop_c, 2.4, true)
+					d += dash_len + gap_len
+		for sp_v in _auto_route_stop_ports:
+			var sp_id: String = String(sp_v)
+			if _node_positions.has(sp_id):
+				draw_arc(_node_positions[sp_id] as Vector2, 19.0, 0.0, TAU, 24, ring_c, 1.8, true)
 
 	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線 ＋ 航點銅環）
 	if _highlighted_route.size() >= 2:

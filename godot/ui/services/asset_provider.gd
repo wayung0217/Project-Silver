@@ -137,6 +137,33 @@ func warehouse_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func auto_route_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("auto_route_modal_x", 40)),
+		"y": int(_config.get("auto_route_modal_y", 80)),
+		"w": int(_config.get("auto_route_modal_width", 1480)),
+		"h": int(_config.get("auto_route_modal_height", 960)),
+	}
+
+
+func auto_route_repair_threshold_options_pct() -> Array:
+	var raw_v: Variant = _config.get("auto_route_repair_threshold_options_pct", [30, 40, 50, 60, 70])
+	var out: Array = []
+	if raw_v is Array:
+		for item in (raw_v as Array):
+			out.append(int(item))
+	return out if not out.is_empty() else [30, 40, 50, 60, 70]
+
+
+func auto_route_repair_target_options_pct() -> Array:
+	var raw_v: Variant = _config.get("auto_route_repair_target_options_pct", [80, 90, 100])
+	var out: Array = []
+	if raw_v is Array:
+		for item in (raw_v as Array):
+			out.append(int(item))
+	return out if not out.is_empty() else [80, 90, 100]
+
+
 func city_info_modal_rect_cfg() -> Dictionary:
 	return {
 		"x": int(_config.get("city_info_modal_x", 300)),

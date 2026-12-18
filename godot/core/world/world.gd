@@ -2639,7 +2639,8 @@ func advance_tick() -> Dictionary:
 						auto_records.append({"fleet_id": fl.fleet_id, "records": recs})
 						for rec_v in recs:
 							var rec: Dictionary = rec_v as Dictionary
-							if int(rec.get("qty_raw", 0)) > 0:
+							var rec_qty_raw: int = int(rec.get("executed_qty_raw", rec.get("qty_raw", 0)))
+							if rec_qty_raw > 0:
 								route_ctrl.append_log_entry({
 									"day_index": day_index,
 									"tick_index": tick_idx,
@@ -2647,7 +2648,7 @@ func advance_tick() -> Dictionary:
 									"port_id": String(rec["stop_port_id"]),
 									"action_type": String(rec["action_type"]),
 									"good_id": String(rec["good_id"]),
-									"qty_raw": int(rec["qty_raw"]),
+									"qty_raw": rec_qty_raw,
 									"net_cash_delta_raw": int(rec["net_cash_delta_raw"]),
 								})
 					for ev_v in auto_events:
