@@ -787,8 +787,11 @@ func _phase_b5_placeholders() -> void:
 
 	_assert_inset_ge_34(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
 
-	# 4d. 全部 5 個未開放功能印匾 ➔ 留待下一幀檢核四邊安全邊距
-	for bid_s in ["bldg_shipyard", "bldg_yamen", "bldg_warehouse", "bldg_broker"]:
+	# 4d. M7-1 已解鎖 bldg_shipyard；其餘 4 個未開放功能印匾維持顯示功能未開放
+	city_view.activate_building("bldg_shipyard")
+	var sy_modal: Control = _map_screen.call("get_shipyard_modal") as Control
+	_assert_true(sy_modal != null and sy_modal.visible and not unopen_modal.visible, "點擊 bldg_shipyard 應開啟 ShipyardModal 而非未開放印匾")
+	for bid_s in ["bldg_yamen", "bldg_warehouse", "bldg_broker"]:
 		city_view.activate_building(String(bid_s))
 		_assert_true(unopen_modal.visible, "點擊 %s 應顯示未開放印匾" % String(bid_s))
 		_assert_true(_node_tree_contains_text(unopen_modal, "功能未開放"), "%s 印匾必須顯示功能未開放" % String(bid_s))

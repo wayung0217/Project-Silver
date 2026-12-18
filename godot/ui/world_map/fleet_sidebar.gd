@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal selected_fleet_changed(fleet_id: String)
 signal open_modal_requested(modal_id: String)
+signal open_shipyard_requested(port_id: String, fleet_id: String)
 signal good_focused(good_id: String)
 signal world_state_mutated(status_msg: String)
 
@@ -43,6 +44,7 @@ var _tb: ThemeBuilder = null
 var _active_tab: int = TAB_LIST
 var _list_filter: String = FILTER_ALL
 var _selected_fleet_id: String = ""
+var _selected_fleet_port_id: String = ""
 var _mgmt_subtab: int = MGMT_INFO
 var _fin_subtab: int = FIN_TOTAL
 var _last_repair_spec: Dictionary = {}
@@ -68,6 +70,7 @@ var _btn_mgmt_ships: Button = null
 var _mgmt_info_box: VBoxContainer = null
 var _mgmt_ships_box: VBoxContainer = null
 var _btn_repair_inline: Button = null
+var _btn_open_shipyard: Button = null
 
 var _auto_route_lbl: Label = null
 var _auto_days_lbl: Label = null
@@ -290,7 +293,17 @@ func _make_session_box(parent: Node, title_txt: String, accent_key: String = "ve
 
 
 func _build_session_1_mgmt(parent: Node) -> void:
-	var vb: VBoxContainer = _make_session_box(parent, "一 · 船隊編制", "vermilion_red", "編")
+	_btn_open_shipyard = Button.new()
+	_btn_open_shipyard.name = "BtnSidebarShipyard"
+	_btn_open_shipyard.text = "造船塢"
+	_btn_open_shipyard.custom_minimum_size = Vector2(68.0, 24.0)
+	_btn_open_shipyard.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_open_shipyard.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_primary_button(_btn_open_shipyard, [6, 2])
+	_btn_open_shipyard.pressed.connect(_on_open_shipyard_pressed)
+	_btn_open_shipyard.visible = false
+
+	var vb: VBoxContainer = _make_session_box(parent, "一 · 船隊編制", "vermilion_red", "編", _btn_open_shipyard)
 	var sub_bar: HBoxContainer = _tb.create_tab_well(vb, 3, 2, 4)
 
 	_btn_mgmt_info = Button.new()
@@ -757,6 +770,11 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	_btn_repair_inline = null
 
 	var card_d: Dictionary = detail["card"]
+	_selected_fleet_port_id = String(card_d.get("current_port_id", ""))
+	if _btn_open_shipyard != null:
+		var is_docked: bool = (String(card_d.get("status", "")) == Fleet.STATUS_DOCKED and not _selected_fleet_port_id.is_empty())
+		_btn_open_shipyard.visible = is_docked
+		_btn_open_shipyard.disabled = not is_docked
 	var r_spec: Dictionary = detail["repair_spec"]
 	_last_repair_spec = r_spec.duplicate(true)
 
@@ -993,6 +1011,11 @@ func execute_repair_action() -> Dictionary:
 	return res
 
 
+func _on_open_shipyard_pressed() -> void:
+	if not _selected_fleet_port_id.is_empty() and not _selected_fleet_id.is_empty():
+		open_shipyard_requested.emit(_selected_fleet_port_id, _selected_fleet_id)
+
+
 func get_controls() -> Dictionary:
 	return {
 		"btn_tab_list": _btn_tab_list,
@@ -1003,6 +1026,7 @@ func get_controls() -> Dictionary:
 		"btn_mgmt_info": _btn_mgmt_info,
 		"btn_mgmt_ships": _btn_mgmt_ships,
 		"btn_repair_inline": _btn_repair_inline,
+		"btn_open_shipyard": _btn_open_shipyard,
 		"btn_config_autoroute": _btn_config_autoroute,
 		"btn_fin_total": _btn_fin_total,
 		"btn_fin_auto": _btn_fin_auto,

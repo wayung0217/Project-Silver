@@ -9,7 +9,6 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
 const UNOPENED_TITLES: Dictionary = {
-	"shipyard_fleet": "船塢修造與船隊編組",
 	"dispatch_autoroute": "派船出航與自動航線",
 	"city_yamen_treasury": "市舶司與市政公庫",
 	"city_warehouse": "本號商棧貨倉",
@@ -17,7 +16,6 @@ const UNOPENED_TITLES: Dictionary = {
 }
 
 const UNOPENED_SEALS: Dictionary = {
-	"shipyard_fleet": "塢",
 	"dispatch_autoroute": "航",
 	"city_yamen_treasury": "司",
 	"city_warehouse": "棧",
@@ -25,7 +23,6 @@ const UNOPENED_SEALS: Dictionary = {
 }
 
 const UNOPENED_DESCRIPTIONS: Dictionary = {
-	"shipyard_fleet": "造船下單、領船入隊與同港船隊編組整合介面將於後續階段開放。",
 	"dispatch_autoroute": "全自動定期商業航線與多港循迴派單設定將於後續階段開放（手動出航請直接於大海圖右鍵點擊目的港）。",
 	"city_yamen_treasury": "市舶司政令、市政公庫四帳稽查與上貢事務介面將於後續階段開放。",
 	"city_warehouse": "本號各港商棧營建擴倉與盤點明細視窗將於後續階段開放（買賣調撥請開啟港口市場選擇商棧通道）。",

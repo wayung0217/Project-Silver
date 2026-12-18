@@ -23,10 +23,12 @@ const CargoHold = preload("res://core/shipping/cargo_hold.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const AutoRoute = preload("res://core/shipping/auto_route.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
+const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
 const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const PortProjects = preload("res://core/world/port_projects.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
 const World = preload("res://core/world/world.gd")
@@ -501,6 +503,8 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 		"city_expansion_max_events": max_ce_ev,
 		"player_start": p_start,
 	}
+	if player_start_overrides.has("port_projects_config") and player_start_overrides["port_projects_config"] != null:
+		overrides["port_projects_config"] = player_start_overrides["port_projects_config"]
 	var res: Dictionary = WorldBuilder.build_world_from_data(pre_bundle, overrides)
 	if not bool(res.get("ok", false)):
 		_last_error = String(res.get("error", "建立世界失敗"))
@@ -2108,6 +2112,7 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"fleet_id": fl.fleet_id,
 		"display_name": fleet_display_name(fl),
 		"status": fl.status,
+		"current_port_id": String(fl.current_port_id) if (fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null) else "",
 		"badge": badge,
 		"location_text": loc_text,
 		"remaining_voyage_ticks": rem_ticks,
@@ -2338,6 +2343,9 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 		var mfl: Fleet.FleetInstance = mfl_v
 		if mfl != null and mfl.status == Fleet.STATUS_DOCKED and String(mfl.current_port_id) == city_id:
 			m_cnt += 1
+	var sy_insp: Dictionary = _world.inspect_shipyard(city_id)
+	var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
+	var sy_tier: String = String(sy_snap.get("tier", "small"))
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
@@ -2345,6 +2353,8 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 		"harbor_depth": depth,
 		"depth_label": "深水港" if is_deep else "淺水港",
 		"depth_short": "港：深" if is_deep else "港：淺",
+		"shipyard_tier": sy_tier,
+		"shipyard_tier_zh": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
 		"tax_text": city_trade_tax_text(city_id),
 		"population": pop,
 		"population_text": "%s 人" % format_int_comma(pop),
@@ -3619,7 +3629,993 @@ func load_session_from_json(json_text: String, data_dir: String = "") -> Diction
 	return load_session_from_save_dict(pr["save_dict"] as Dictionary, data_dir)
 
 
+# ================================================================ M7-1 造船塢、艦隊編組與港務工程
+
+const MIN_REORG_SHIPS: int = 2
+const SHIPYARD_TIER_SHORT_LABELS: Dictionary = {
+	"small": "小型船塢",
+	"medium": "中型船塢",
+	"large": "大型船塢",
+}
+const SHIP_ROLE_LABELS: Dictionary = {
+	"trade": "純商船",
+	"armed_trade": "武裝商船",
+	"warship": "純戰艦",
+	"pirate_exclusive": "海盜專用",
+}
+const SHIP_ORDER_STATUS_LABELS: Dictionary = {
+	Shipbuilding.STATUS_PENDING: "排隊待啟動",
+	Shipbuilding.STATUS_GATHERING_MATERIALS: "掛單籌料中",
+	Shipbuilding.STATUS_WAITING_SLIPWAY: "齊料候船台",
+	Shipbuilding.STATUS_BUILDING: "船台建造中",
+	Shipbuilding.STATUS_READY_FOR_PICKUP: "已竣工待領",
+	Shipbuilding.STATUS_CLAIMED: "已領取",
+	Shipbuilding.STATUS_CANCELLED: "已退單",
+}
+const PORT_PROJECT_STATUS_LABELS: Dictionary = {
+	PortProjects.STATUS_AVAILABLE: "可捐資立項",
+	PortProjects.STATUS_LOCKED_PREREQ: "前置條件未滿",
+	PortProjects.STATUS_GATHERING_MATERIALS: "籌集建材中",
+	PortProjects.STATUS_BUILDING: "工地施工中",
+	PortProjects.STATUS_COMPLETED: "已竣工生效",
+}
 
 
+func _ports_for_shipyard_region(region_id: String) -> PackedStringArray:
+	var names: Array = []
+	if region_id.is_empty():
+		return PackedStringArray(names)
+	var wm: Dictionary = _bundle.get("world_map", {}) as Dictionary
+	for c_v in (wm.get("cities", []) as Array):
+		var c: Dictionary = c_v
+		var regs: Array = c.get("shipyard_regions", []) as Array
+		if regs.has(region_id):
+			names.append(String(c.get("name_zh_tw", c.get("city_id", ""))))
+	return PackedStringArray(names)
 
+
+func _format_ship_ineligible_reason(st: Dictionary, rejection_reason: Variant, city_id: String) -> String:
+	var rsn: String = String(rejection_reason) if rejection_reason != null else ""
+	var orig_reg: String = String(st.get("origin_region", ""))
+	if rsn == Shipbuilding.REASON_SHALLOW_FORBIDS_DEEP:
+		var msg: String = "淺水港禁造深吃水船（疏浚航道後解鎖）"
+		if String(st.get("ship_role", "")) == "warship" and _world != null and _world.shipbuilding_manager() != null:
+			var fac: Dictionary = _world.shipbuilding_manager().facility_of(city_id)
+			var reg_set: Dictionary = fac.get("shipyard_regions_set", {}) as Dictionary
+			if not reg_set.has(orig_reg):
+				var reg_ports: PackedStringArray = _ports_for_shipyard_region(orig_reg)
+				if not reg_ports.is_empty():
+					msg += "；另限%s船塢建造" % "、".join(reg_ports)
+		return msg
+	if rsn == Shipbuilding.REASON_WARSHIP_REGION or rsn == Shipbuilding.REASON_TRADE_REGION:
+		var reg_ports2: PackedStringArray = _ports_for_shipyard_region(orig_reg)
+		if not reg_ports2.is_empty():
+			return "地域限制：僅限%s船塢建造" % "、".join(reg_ports2)
+		return "地域限制：本港不具此船型建造資格"
+	if rsn == Shipbuilding.REASON_NOT_BUILDABLE:
+		return "此船型不可於官辦船塢建造"
+	if not rsn.is_empty():
+		return rsn
+	return "目前不可建造"
+
+
+func _next_player_fleet_id() -> String:
+	if _world == null:
+		return "player_fleet_2"
+	var reg: Fleet.FleetRegistry = _world.fleet_registry()
+	var idx: int = 1
+	while true:
+		var cand: String = "player_fleet_%d" % idx
+		if reg.get_fleet(cand) == null:
+			return cand
+		idx += 1
+	return "player_fleet_2"
+
+
+func _translate_shipyard_err(err_code: String, fallback: String) -> String:
+	match err_code:
+		Shipbuilding.ERR_CAPACITY_FULL:
+			return "本港船塢活躍訂單槽位已滿"
+		Shipbuilding.ERR_ELIGIBILITY:
+			return "本港不具此船型建造資格"
+		Shipbuilding.ERR_CANCELLATION:
+			return "訂單已進船台或非可退狀態，無法取消"
+		Shipbuilding.ERR_INSUFFICIENT_FUNDS:
+			return "本號庫銀不足"
+		Shipbuilding.ERR_REPAIR_IN_PROGRESS:
+			return "目標船隊正在船塢維修中"
+		Shipbuilding.ERR_NOT_DOCKED, Shipbuilding.ERR_NOT_DOCKED_AT_PORT:
+			return "目標船隊未停泊於本港"
+		Shipbuilding.ERR_OWNERSHIP:
+			return "非本號所屬訂單或船隊"
+		_:
+			return fallback if not fallback.is_empty() else err_code
+
+
+func shipyard_tier_specs_summary() -> Dictionary:
+	var tiers_out: Dictionary = {}
+	if _world != null and _world.shipbuilding_manager() != null:
+		var sb_cfg: Dictionary = _world.shipbuilding_manager().config()
+		var tiers_src: Dictionary = sb_cfg.get("shipyard_tiers", {}) as Dictionary
+		for tk in [Shipbuilding.TIER_SMALL, Shipbuilding.TIER_MEDIUM, Shipbuilding.TIER_LARGE]:
+			var td: Dictionary = tiers_src.get(tk, {}) as Dictionary
+			tiers_out[tk] = {
+				"tier": tk,
+				"label_zh": String(SHIPYARD_TIER_SHORT_LABELS.get(tk, tk)),
+				"slipways": int(td.get("slipways", 1)),
+				"max_active_orders": int(td.get("max_active_orders", 2)),
+			}
+	var rules: Dictionary = _bundle.get("rules", {}) as Dictionary
+	var hl_rules: Dictionary = rules.get("harbor_lighterage", {}) as Dictionary
+	var hl_extra: int = int(hl_rules.get("extra_stay_ticks", 8))
+	var hl_fee_bf: Array = BigFrac.from_variant(hl_rules.get("fee_per_deep_cargo_capacity", "0.25"))
+	if hl_fee_bf.is_empty():
+		Int128Math.clear_error()
+		hl_fee_bf = BigFrac.zero()
+	return {
+		"tiers": tiers_out,
+		"lighterage_extra_hours": hl_extra,
+		"lighterage_fee_text": "%s 兩/格" % format_frac_decimal(hl_fee_bf, HUD_SILVER_DECIMALS),
+	}
+
+
+func build_shipyard_overview_data(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var sy_insp: Dictionary = _world.inspect_shipyard(city_id)
+	if not bool(sy_insp.get("ok", false)):
+		return {}
+	var snap: Dictionary = sy_insp["snapshot"] as Dictionary
+	var sy_tier: String = String(snap.get("tier", Shipbuilding.TIER_SMALL))
+	var depth: String = city_harbor_depth(city_id)
+	var is_deep: bool = (depth == HarborLighterage.DEPTH_DEEP)
+	var free_slots: int = int(snap.get("free_order_slots", 0))
+	var active_slots: int = int(snap.get("active_order_count", 0))
+	var max_slots: int = int(snap.get("max_active_orders", 2))
+	var slipways: int = int(snap.get("slipways", 1))
+	var building_cnt: int = int(snap.get("building_count", 0))
+	var cur_cash_raw: int = player_silver_raw()
+	var tpd: int = ticks_per_day()
+	var m_scale: int = money_scale()
+
+	Int128Math.clear_error()
+	var catalog_rows: Array = []
+	for st_v in (_bundle.get("ship_types", []) as Array):
+		var st: Dictionary = st_v
+		if not bool(st.get("buildable", false)):
+			continue
+		var stid: String = String(st.get("ship_type_id", ""))
+		var q_res: Dictionary = _world.quote_shipbuilding_order(city_id, stid)
+		var q: Dictionary = q_res.get("quote", {}) as Dictionary if bool(q_res.get("ok", false)) else {}
+		var elig: bool = bool(q.get("eligible", false))
+		var prepaid_raw: int = int(q.get("prepaid_price_raw", 0))
+		var total_days: int = int(q.get("total_build_days", int(st.get("build_days", 0))))
+		var can_afford: bool = cur_cash_raw >= prepaid_raw
+		var can_order: bool = elig and free_slots > 0 and can_afford
+		var block_reason: String = ""
+		if not elig:
+			block_reason = _format_ship_ineligible_reason(st, q.get("rejection_reason", null), city_id)
+		elif free_slots <= 0:
+			block_reason = "本港訂單槽位已滿（%d/%d），擴建船塢或待竣工後再試" % [active_slots, max_slots]
+		elif not can_afford:
+			block_reason = "庫銀不足，訂造須預付 %s 兩" % format_money_raw(prepaid_raw, HUD_SILVER_DECIMALS)
+
+		var mat_list: Array = []
+		var mat_parts: PackedStringArray = PackedStringArray()
+		for mp_v in (q.get("physical_materials", []) as Array):
+			var mp: Array = mp_v
+			var gid: String = String(mp[0])
+			var q_raw: int = int(mp[1])
+			var gname: String = good_name_zh(gid)
+			var qtxt: String = format_qty_raw(q_raw, 0)
+			mat_list.append({
+				"good_id": gid,
+				"name_zh": gname,
+				"qty_raw": q_raw,
+				"qty_text": qtxt,
+			})
+			mat_parts.append("%s×%s" % [gname, qtxt])
+		var ordnance_raw: int = int(q.get("estimated_ordnance_outsource_cost_raw", 0))
+		if ordnance_raw > 0:
+			mat_parts.append("軍械外包 %s兩" % format_money_raw(ordnance_raw, 0))
+
+		var cap_bf: Array = BigFrac.from_variant(st.get("cargo_capacity", "0"))
+		var spd_tick_bf: Array = BigFrac.from_variant(st.get("speed_cells_per_tick", "0"))
+		var spd_day_bf: Array = BigFrac.mul(spd_tick_bf, BigFrac.from_int(tpd))
+		var hull_bf: Array = BigFrac.from_variant(st.get("max_hull", "0"))
+		var draft_c: String = String(st.get("draft_class", "deep"))
+		var role_id: String = String(st.get("ship_role", "trade"))
+
+		catalog_rows.append({
+			"ship_type_id": stid,
+			"name_zh": String(st.get("name_zh_tw", stid)),
+			"ship_role": role_id,
+			"role_zh": String(SHIP_ROLE_LABELS.get(role_id, "商船")),
+			"draft_class": draft_c,
+			"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
+			"cargo_cap_text": format_frac_decimal(cap_bf, 0),
+			"speed_text": "%s 格/日" % format_frac_decimal(spd_day_bf, 1),
+			"min_crew": int(st.get("min_crew", 0)),
+			"max_crew": int(st.get("max_crew", 0)),
+			"cannons": int(st.get("cannons", 0)),
+			"max_hull_text": format_frac_decimal(hull_bf, 0),
+			"total_build_days": total_days,
+			"prepaid_price_raw": prepaid_raw,
+			"prepaid_price_text": "%s 兩" % format_money_raw(prepaid_raw, HUD_SILVER_DECIMALS),
+			"can_afford": can_afford,
+			"eligible": elig,
+			"can_order": can_order,
+			"block_reason": block_reason,
+			"materials": mat_list,
+			"materials_summary": "、".join(mat_parts) if not mat_parts.is_empty() else "無實體建材",
+		})
+
+	var mkt: Market = sim.market()
+	var bo_book: BuyOrders = sim.buy_order_book()
+	var player_orders: Array = []
+	var other_orders_cnt: int = 0
+	for o_v in _world.list_shipbuilding_orders(city_id, null, null):
+		var o: Dictionary = o_v
+		var st_s: String = String(o.get("status", ""))
+		var buyer: Array = o.get("buyer_account", []) as Array
+		if not _is_player_owner_acct(buyer):
+			if Shipbuilding.ACTIVE_SLOT_STATUSES.find(st_s) >= 0:
+				other_orders_cnt += 1
+			continue
+		if Shipbuilding.OPEN_ORDER_STATUSES.find(st_s) < 0:
+			continue
+		var req_map: Dictionary = o.get("physical_required_raw", {}) as Dictionary
+		var rec_map: Dictionary = o.get("physical_received_raw", {}) as Dictionary
+		var bo_ids: Dictionary = o.get("buy_order_ids_by_good", {}) as Dictionary
+		var mat_keys: Array = req_map.keys()
+		mat_keys.sort()
+		var mat_rows: Array = []
+		var tot_req_raw: int = 0
+		var tot_rec_raw: int = 0
+		for gid_v in mat_keys:
+			var gid: String = String(gid_v)
+			var rq: int = int(req_map[gid])
+			var rc: int = int(rec_map.get(gid, 0))
+			var rem_q: int = maxi(0, rq - rc)
+			tot_req_raw += rq
+			tot_rec_raw += rc
+			var bo_px_txt: String = "—"
+			if bo_ids.has(gid):
+				var bo_id: String = String(bo_ids[gid])
+				if bo_book != null and bo_book.has_order(bo_id):
+					var bo: Dictionary = bo_book.get_order(bo_id)
+					var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(bo, mkt)
+					if not eff_bf.is_empty():
+						bo_px_txt = "%s 兩" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS)
+			var bp_val: int = (rc * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN
+			mat_rows.append({
+				"good_id": gid,
+				"name_zh": good_name_zh(gid),
+				"required_raw": rq,
+				"received_raw": rc,
+				"remaining_raw": rem_q,
+				"required_text": format_qty_raw(rq, 0),
+				"received_text": format_qty_raw(rc, 0),
+				"ratio_bp": bp_val,
+				"buy_order_price_text": bo_px_txt,
+			})
+		var prepaid_o_raw: int = int(o.get("prepaid_price_raw", 0))
+		var spent_o_raw: int = int(o.get("spent_material_cost_raw", 0))
+		var refund_o_raw: int = maxi(0, prepaid_o_raw - spent_o_raw)
+		var can_cancel: bool = Shipbuilding.CANCELLABLE_STATUSES.find(st_s) >= 0
+		var cancel_block_reason: String = ""
+		if st_s == Shipbuilding.STATUS_BUILDING:
+			cancel_block_reason = "已登船台開工建造，依規定不可撤單"
+		elif st_s == Shipbuilding.STATUS_READY_FOR_PICKUP:
+			cancel_block_reason = "新船已竣工待領"
+		var tot_days_o: int = maxi(1, int(o.get("total_build_days", 1)))
+		var rem_days_o: int = maxi(0, int(o.get("remaining_build_days", 0)))
+		var bld_bp: int = ((tot_days_o - rem_days_o) * BASIS_POINTS_DEN) / tot_days_o if st_s == Shipbuilding.STATUS_BUILDING else (BASIS_POINTS_DEN if st_s == Shipbuilding.STATUS_READY_FOR_PICKUP else 0)
+
+		player_orders.append({
+			"order_id": String(o.get("order_id", "")),
+			"ship_type_id": String(o.get("ship_type_id", "")),
+			"ship_type_name_zh": ship_name_zh(String(o.get("ship_type_id", ""))),
+			"status": st_s,
+			"status_label": String(SHIP_ORDER_STATUS_LABELS.get(st_s, st_s)),
+			"total_build_days": tot_days_o,
+			"remaining_build_days": rem_days_o,
+			"build_progress_bp": bld_bp,
+			"prepaid_price_raw": prepaid_o_raw,
+			"prepaid_price_text": "%s 兩" % format_money_raw(prepaid_o_raw, HUD_SILVER_DECIMALS),
+			"spent_material_cost_raw": spent_o_raw,
+			"spent_material_cost_text": "%s 兩" % format_money_raw(spent_o_raw, HUD_SILVER_DECIMALS),
+			"refund_est_raw": refund_o_raw,
+			"refund_est_text": "%s 兩" % format_money_raw(refund_o_raw, HUD_SILVER_DECIMALS),
+			"has_escalated": bool(o.get("has_escalated_buy_order", false)),
+			"can_cancel": can_cancel,
+			"cancel_block_reason": cancel_block_reason,
+			"can_claim": st_s == Shipbuilding.STATUS_READY_FOR_PICKUP,
+			"material_rows": mat_rows,
+			"total_mat_bp": (tot_rec_raw * BASIS_POINTS_DEN) / tot_req_raw if tot_req_raw > 0 else BASIS_POINTS_DEN,
+		})
+
+	var cur_tick: int = _world.current_tick()
+	var claim_targets: Array = []
+	for fl_v in docked_player_fleets_at(city_id):
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.is_repairing(cur_tick):
+			continue
+		claim_targets.append({
+			"fleet_id": fl.fleet_id,
+			"display_name": fleet_display_name(fl),
+			"ship_count": fl.ships.size(),
+		})
+	Int128Math.clear_error()
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"harbor_depth": depth,
+		"depth_label": "深水良港" if is_deep else "淺水泊港",
+		"shipyard_tier": sy_tier,
+		"shipyard_tier_zh": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
+		"slipways": slipways,
+		"building_count": building_cnt,
+		"max_active_orders": max_slots,
+		"active_order_count": active_slots,
+		"free_order_slots": free_slots,
+		"other_active_orders_count": other_orders_cnt,
+		"player_silver_raw": cur_cash_raw,
+		"player_silver_text": "%s 兩" % format_money_raw(cur_cash_raw, HUD_SILVER_DECIMALS),
+		"money_scale": m_scale,
+		"catalog_rows": catalog_rows,
+		"player_orders": player_orders,
+		"claim_target_fleets": claim_targets,
+	}
+
+
+func execute_shipyard_order_ship(city_id: String, ship_type_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var pre_q: Dictionary = _world.quote_shipbuilding_order(city_id, ship_type_id)
+	var pre_cost: int = int((pre_q.get("quote", {}) as Dictionary).get("prepaid_price_raw", 0)) if bool(pre_q.get("ok", false)) else 0
+	if pre_cost > player_silver_raw():
+		return {
+			"ok": false,
+			"error": Shipbuilding.ERR_INSUFFICIENT_FUNDS,
+			"message": "庫銀不足，訂造須預付 %s 兩" % format_money_raw(pre_cost, HUD_SILVER_DECIMALS),
+		}
+	var res: Dictionary = _world.player_order_ship(player_account_ref(), city_id, ship_type_id, null)
+	if not bool(res.get("ok", false)):
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "下單訂造失敗")))
+		return res
+	var oid: String = String((res.get("order", {}) as Dictionary).get("order_id", ""))
+	res["order_id"] = oid
+	res["message"] = "已於%s下單訂造「%s」（預付 %s 兩）" % [
+		node_name_zh(city_id),
+		ship_name_zh(ship_type_id),
+		format_money_raw(pre_cost, HUD_SILVER_DECIMALS),
+	]
+	return res
+
+
+func execute_shipyard_cancel_order(order_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.player_cancel_shipbuilding_order(player_account_ref(), order_id)
+	if not bool(res.get("ok", false)):
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "取消造船訂單失敗")))
+		return res
+	var rcpt: Dictionary = res.get("receipt", {}) as Dictionary
+	var ref_raw: int = int(rcpt.get("refund_amount_raw", 0))
+	var sunk_raw: int = int(rcpt.get("sunk_loss_amount_raw", 0))
+	if sunk_raw > 0:
+		res["message"] = "已取消訂單 %s，退還訂金 %s 兩（扣除已購料損 %s 兩）" % [
+			order_id,
+			format_money_raw(ref_raw, HUD_SILVER_DECIMALS),
+			format_money_raw(sunk_raw, HUD_SILVER_DECIMALS),
+		]
+	else:
+		res["message"] = "已取消訂單 %s，全額退還訂金 %s 兩" % [order_id, format_money_raw(ref_raw, HUD_SILVER_DECIMALS)]
+	return res
+
+
+func execute_shipyard_claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var use_target: Variant = null
+	var use_new_fid: Variant = null
+	if target_fleet_id != null and not String(target_fleet_id).is_empty():
+		use_target = String(target_fleet_id)
+	else:
+		use_new_fid = _next_player_fleet_id()
+	var res: Dictionary = _world.player_claim_shipbuilding_order(
+		player_account_ref(), order_id, use_target, use_new_fid
+	)
+	if not bool(res.get("ok", false)):
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "領取新船失敗")))
+		return res
+	var rcpt: Dictionary = res.get("receipt", {}) as Dictionary
+	var assigned_fid: String = String(rcpt.get("fleet_id", ""))
+	var st_id: String = String(rcpt.get("ship_type_id", ""))
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(assigned_fid)
+	var f_name: String = fleet_display_name(fl) if fl != null else assigned_fid
+	res["fleet_id"] = assigned_fid
+	if bool(rcpt.get("created_new_fleet", false)):
+		res["message"] = "新船「%s」已竣工下水，獨立編組為 %s" % [ship_name_zh(st_id), f_name]
+	else:
+		res["message"] = "新船「%s」已竣工領取，併入 %s" % [ship_name_zh(st_id), f_name]
+	return res
+
+
+func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = "") -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var docked: Array = docked_player_fleets_at(city_id)
+	var cur_tick: int = _world.current_tick()
+	var min_stay: int = port_min_stay_ticks()
+	var active_fid: String = ""
+	for fl_v in docked:
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.fleet_id == selected_fleet_id:
+			active_fid = fl.fleet_id
+			break
+	if active_fid.is_empty() and not docked.is_empty():
+		active_fid = (docked[0] as Fleet.FleetInstance).fleet_id
+
+	var fleet_list: Array = []
+	var selected_detail: Dictionary = {}
+	var other_targets: Array = []
+
+	for fl_v in docked:
+		var fl: Fleet.FleetInstance = fl_v
+		var card: Dictionary = build_fleet_sidebar_card_data(fl)
+		var is_rep: bool = fl.is_repairing(cur_tick)
+		var rep_rem_h: int = maxi(0, fl.repair_complete_tick - cur_tick) if is_rep else 0
+		var earliest_dep: int = fl.earliest_departure_tick(min_stay)
+		var stay_rem_h: int = maxi(0, earliest_dep - cur_tick)
+		var cool_txt: String = "整備完畢，可隨時出航"
+		if is_rep:
+			cool_txt = "船塢維修中（剩 %d 小時完工）" % rep_rem_h
+		elif stay_rem_h > 0:
+			cool_txt = "停泊整備中（剩 %d 小時可離港）" % stay_rem_h
+
+		var entry_sum: Dictionary = {
+			"fleet_id": fl.fleet_id,
+			"display_name": String(card["display_name"]),
+			"ship_count": fl.ships.size(),
+			"hull_pct_text": String(card["hull_pct_text"]),
+			"hull_zone": String(card["hull_zone"]),
+			"cargo_fill_text": String(card["cargo_fill_text"]),
+			"is_repairing": is_rep,
+			"can_reorganize": not is_rep,
+			"cooldown_text": cool_txt,
+		}
+		fleet_list.append(entry_sum)
+
+		if fl.fleet_id == active_fid:
+			var ship_rows: Array = []
+			for sh_v in fl.ships:
+				var sh: Dictionary = sh_v
+				var stid: String = String(sh.get("ship_type_id", ""))
+				var st: Dictionary = sh.get("ship_type", _ships_meta_by_id.get(stid, {})) as Dictionary
+				var sh_hull_bf: Array = BigFrac.from_int_frac(sh.get("hull_ratio", IntFrac.one()) as PackedInt64Array)
+				var cap_bf: Array = BigFrac.from_int_frac(st.get("cargo_capacity", IntFrac.zero()) as PackedInt64Array)
+				var draft_c: String = String(st.get("draft_class", "deep"))
+				ship_rows.append({
+					"ship_id": String(sh.get("ship_id", "")),
+					"ship_type_id": stid,
+					"type_name_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
+					"draft_class": draft_c,
+					"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
+					"cargo_cap_text": format_frac_decimal(cap_bf, 0),
+					"hull_bf": sh_hull_bf,
+					"hull_pct_text": format_frac_pct(sh_hull_bf, 0),
+					"hull_zone": fleet_hull_zone(sh_hull_bf),
+					"crew_count": int(sh.get("crew_count", 0)),
+					"max_crew": int(st.get("max_crew", 0)),
+					"cannons": int(st.get("cannons", 0)),
+				})
+			var used_bf: Array = card["cargo_used_bf"] as Array
+			var cap_tot_bf: Array = card["cargo_cap_bf"] as Array
+			selected_detail = {
+				"fleet_id": fl.fleet_id,
+				"display_name": String(card["display_name"]),
+				"ship_count": fl.ships.size(),
+				"hull_pct_text": String(card["hull_pct_text"]),
+				"hull_zone": String(card["hull_zone"]),
+				"cargo_used_text": format_frac_decimal(used_bf, 1),
+				"cargo_cap_text": format_frac_decimal(cap_tot_bf, 0),
+				"cargo_fill_text": String(card["cargo_fill_text"]),
+				"is_repairing": is_rep,
+				"repair_rem_hours": rep_rem_h,
+				"stay_rem_hours": stay_rem_h,
+				"cooldown_text": cool_txt,
+				"can_reorganize": not is_rep,
+				"can_split": (not is_rep) and fl.ships.size() >= MIN_REORG_SHIPS,
+				"repair_spec": fleet_repair_action_spec(fl),
+				"ships": ship_rows,
+			}
+		else:
+			var rem_sp_bf: Array = fleet_remaining_cargo_space_big(fl)
+			other_targets.append({
+				"fleet_id": fl.fleet_id,
+				"display_name": String(card["display_name"]),
+				"ship_count": fl.ships.size(),
+				"is_repairing": is_rep,
+				"can_receive": not is_rep,
+				"remaining_cargo_space_text": format_frac_decimal(rem_sp_bf, 0),
+			})
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"docked_fleets": fleet_list,
+		"selected_fleet_id": active_fid,
+		"selected_fleet": selected_detail,
+		"other_docked_targets": other_targets,
+	}
+
+
+func execute_shipyard_repair_fleet(fleet_id: String) -> Dictionary:
+	var res: Dictionary = execute_fleet_sidebar_repair(fleet_id)
+	if not bool(res.get("ok", false)):
+		return res
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id) if _world != null else null
+	var fname: String = fleet_display_name(fl) if fl != null else fleet_id
+	res["message"] = "%s 進塢維修已啟動" % fname
+	return res
+
+
+func execute_shipyard_split_ship(source_fleet_id: String, ship_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var src: Fleet.FleetInstance = _world.fleet_registry().get_fleet(source_fleet_id)
+	if src == null:
+		return {"ok": false, "error": "KeyError", "message": "找不到來源船隊"}
+	if src.ships.size() < MIN_REORG_SHIPS:
+		return {"ok": false, "error": "ValueError", "message": "船隊僅餘一艦，無法再行拆隊"}
+	if src.is_repairing(_world.current_tick()):
+		return {"ok": false, "error": Shipbuilding.ERR_REPAIR_IN_PROGRESS, "message": "船隊正在船塢維修中，暫不可調艦"}
+
+	var kept_cap: Array = BigFrac.zero()
+	var moved_cap: Array = BigFrac.zero()
+	var found_ship: bool = false
+	for sh_v in src.ships:
+		var sh: Dictionary = sh_v
+		var sh_cap_bf: Array = BigFrac.from_int_frac((sh["ship_type"] as Dictionary)["cargo_capacity"] as PackedInt64Array)
+		if String(sh["ship_id"]) == ship_id:
+			found_ship = true
+			moved_cap = BigFrac.add(moved_cap, sh_cap_bf)
+		else:
+			kept_cap = BigFrac.add(kept_cap, sh_cap_bf)
+	if not found_ship:
+		return {"ok": false, "error": "KeyError", "message": "找不到指定船隻"}
+
+	var cfg: Dictionary = _world.config()
+	var per_sp: Variant = cfg.get("per_good_cargo_spaces", null)
+	var def_sp: Variant = cfg.get("default_good_cargo_space", [1, 1])
+	var qs: int = qty_scale()
+	var qs_bf: Array = BigFrac.from_int(qs)
+	var kept_used: Array = src.cargo_hold.used_cargo_space_big(per_sp, def_sp)
+	var moved_used: Array = BigFrac.zero()
+	var cargo_transfers: Dictionary = {}
+
+	if BigFrac.cmp(kept_used, kept_cap) > 0:
+		var excess_bf: Array = BigFrac.sub(kept_used, kept_cap)
+		if BigFrac.cmp(excess_bf, moved_cap) > 0:
+			return {
+				"ok": false,
+				"error": Fleet.ERR_CARGO_CAPACITY,
+				"message": "拆出此艦後原隊貨艙超載，且單艦艙容不足以承接溢出貨物，請先卸貨",
+			}
+		for gid_s in src.cargo_hold.list_active_goods():
+			if BigFrac.cmp(kept_used, kept_cap) <= 0:
+				break
+			var avail_q: int = src.cargo_hold.quantity_of(gid_s)
+			if avail_q <= 0:
+				continue
+			var sp_if: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid_s, per_sp, def_sp)
+			var sp_bf: Array = BigFrac.from_int_frac(sp_if)
+			if BigFrac.is_zero(sp_bf):
+				continue
+			var still_excess: Array = BigFrac.sub(kept_used, kept_cap)
+			var still_free: Array = BigFrac.sub(moved_cap, moved_used)
+			var need_raw: int = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(still_excess, sp_bf), qs_bf))
+			var fit_raw: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(still_free, sp_bf), qs_bf))
+			var mv_q: int = mini(avail_q, mini(need_raw, fit_raw))
+			if mv_q <= 0:
+				continue
+			cargo_transfers[gid_s] = mv_q
+			var d_sp: Array = BigFrac.mul(BigFrac.make_ints(mv_q, qs), sp_bf)
+			kept_used = BigFrac.sub(kept_used, d_sp)
+			moved_used = BigFrac.add(moved_used, d_sp)
+		if BigFrac.cmp(kept_used, kept_cap) > 0 or BigFrac.cmp(moved_used, moved_cap) > 0:
+			return {
+				"ok": false,
+				"error": Fleet.ERR_CARGO_CAPACITY,
+				"message": "貨物整數件數無法於兩隊間無超載配平，請先卸貨後再拆隊",
+			}
+
+	var new_fid: String = _next_player_fleet_id()
+	var res: Dictionary = _world.player_split_fleet(source_fleet_id, new_fid, [ship_id], cargo_transfers)
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "拆出新隊失敗")))
+		return res
+	var new_fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(new_fid)
+	var new_name: String = fleet_display_name(new_fl) if new_fl != null else new_fid
+	res["new_fleet_id"] = new_fid
+	res["moved_cargo_raw"] = cargo_transfers
+	res["message"] = "已從 %s 拆出 %s" % [fleet_display_name(src), new_name]
+	if not cargo_transfers.is_empty():
+		res["message"] = String(res["message"]) + "（已自動隨艦轉移防超載貨物）"
+	return res
+
+
+func execute_shipyard_transfer_ship(
+		source_fleet_id: String,
+		target_fleet_id: String,
+		ship_id: String,
+		cargo_transfers: Dictionary = {}) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var src_fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(source_fleet_id)
+	var tgt_fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(target_fleet_id)
+	var src_name: String = fleet_display_name(src_fl) if src_fl != null else source_fleet_id
+	var tgt_name: String = fleet_display_name(tgt_fl) if tgt_fl != null else target_fleet_id
+	var res: Dictionary = _world.player_transfer_ship_between_fleets(
+		source_fleet_id, target_fleet_id, ship_id, cargo_transfers
+	)
+	if not bool(res.get("ok", false)):
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "單艦調撥失敗")))
+		return res
+	var mv_cargo: Dictionary = res.get("moved_cargo_raw", {}) as Dictionary
+	var retired: bool = bool(res.get("source_retired", false))
+	var msg: String = "已將艦隻由 %s 調撥至 %s" % [src_name, tgt_name]
+	if retired:
+		msg += "（原隊最後一艦已併隊歸檔）"
+	elif not mv_cargo.is_empty():
+		msg += "（隨艦配平轉貨 %d 項）" % mv_cargo.size()
+	res["message"] = msg
+	return res
+
+
+func execute_shipyard_merge_fleets(source_fleet_id: String, target_fleet_id: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var src_fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(source_fleet_id)
+	var tgt_fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(target_fleet_id)
+	var src_name: String = fleet_display_name(src_fl) if src_fl != null else source_fleet_id
+	var tgt_name: String = fleet_display_name(tgt_fl) if tgt_fl != null else target_fleet_id
+	# 注意：核心 player_merge_fleets 參數順序為 (target_fleet_id, source_fleet_id)
+	var res: Dictionary = _world.player_merge_fleets(target_fleet_id, source_fleet_id)
+	if not bool(res.get("ok", false)):
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "合併船隊失敗")))
+		return res
+	res["target_fleet_id"] = target_fleet_id
+	res["message"] = "已將 %s 全體船艦與貨物併入 %s（原隊損益已歸檔）" % [src_name, tgt_name]
+	return res
+
+
+func _project_benefit_summary(project_type: String, specs_sum: Dictionary) -> String:
+	var tiers: Dictionary = specs_sum.get("tiers", {}) as Dictionary
+	var sm: Dictionary = tiers.get(Shipbuilding.TIER_SMALL, {}) as Dictionary
+	var md: Dictionary = tiers.get(Shipbuilding.TIER_MEDIUM, {}) as Dictionary
+	var lg: Dictionary = tiers.get(Shipbuilding.TIER_LARGE, {}) as Dictionary
+	if project_type == PortProjects.TYPE_HARBOR_DREDGE:
+		return "消除深吃水船 +%dh / %s駁船負擔；解鎖深水大船造船與大型船塢前置" % [
+			int(specs_sum.get("lighterage_extra_hours", 8)),
+			String(specs_sum.get("lighterage_fee_text", "0.25 兩/格")),
+		]
+	if project_type == PortProjects.TYPE_SHIPYARD_TO_MEDIUM:
+		return "船台 %d→%d 座、活躍訂單上限 %d→%d 單；解鎖大型船塢擴建前置" % [
+			int(sm.get("slipways", 1)),
+			int(md.get("slipways", 2)),
+			int(sm.get("max_active_orders", 2)),
+			int(md.get("max_active_orders", 3)),
+		]
+	if project_type == PortProjects.TYPE_SHIPYARD_TO_LARGE:
+		return "船台 %d→%d 座、活躍訂單上限 %d→%d 單；滿足 5 級大都會地標條件" % [
+			int(md.get("slipways", 2)),
+			int(lg.get("slipways", 3)),
+			int(md.get("max_active_orders", 3)),
+			int(lg.get("max_active_orders", 5)),
+		]
+	return ""
+
+
+func build_port_projects_ui_data(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var insp: Dictionary = _world.inspect_port_projects(city_id)
+	if not bool(insp.get("ok", false)):
+		return {}
+	var specs_sum: Dictionary = shipyard_tier_specs_summary()
+	var depth: String = String(insp.get("harbor_depth", city_harbor_depth(city_id)))
+	var is_deep: bool = (depth == HarborLighterage.DEPTH_DEEP)
+	var sy_tier: String = String(insp.get("shipyard_tier", Shipbuilding.TIER_SMALL))
+	var cur_cash_raw: int = player_silver_raw()
+	var cur_tick: int = _world.current_tick()
+
+	var player_wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var docked: Array = docked_player_fleets_at(city_id)
+
+	var cards: Array = []
+	for q_v in (insp.get("projects", []) as Array):
+		var q: Dictionary = q_v
+		var pt: String = String(q.get("project_type", ""))
+		var st_s: String = String(q.get("status", PortProjects.STATUS_AVAILABLE))
+		var fee_raw: int = int(q.get("cash_fee_raw", 0))
+		var b_days: int = maxi(1, int(q.get("build_days", 1)))
+		var rem_days: int = maxi(0, int(q.get("remaining_build_days", 0)))
+		var bld_bp: int = 0
+		if st_s == PortProjects.STATUS_BUILDING:
+			bld_bp = ((b_days - rem_days) * BASIS_POINTS_DEN) / b_days
+		elif st_s == PortProjects.STATUS_COMPLETED:
+			bld_bp = BASIS_POINTS_DEN
+
+		var mat_rows: Array = []
+		var wh_total_sup_raw: int = 0
+		for m_v in (q.get("materials", []) as Array):
+			var m: Dictionary = m_v
+			var gid: String = String(m.get("good_id", ""))
+			var req_q: int = int(m.get("required_raw", 0))
+			var rec_q: int = int(m.get("received_raw", 0))
+			var rem_q: int = int(m.get("remaining_raw", 0))
+			var bo_px_raw: int = int(m.get("buy_order_effective_price_raw", 0))
+			var wh_avail: int = player_wh.quantity_of(gid) if player_wh != null else 0
+			var wh_sup: int = mini(rem_q, wh_avail)
+			wh_total_sup_raw += wh_sup
+			mat_rows.append({
+				"good_id": gid,
+				"name_zh": good_name_zh(gid),
+				"required_raw": req_q,
+				"received_raw": rec_q,
+				"remaining_raw": rem_q,
+				"required_text": format_qty_raw(req_q, 0),
+				"received_text": format_qty_raw(rec_q, 0),
+				"remaining_text": format_qty_raw(rem_q, 0),
+				"ratio_bp": (rec_q * BASIS_POINTS_DEN) / req_q if req_q > 0 else BASIS_POINTS_DEN,
+				"buy_order_price_text": "%s 兩" % format_money_raw(bo_px_raw, HUD_SILVER_DECIMALS),
+				"warehouse_avail_raw": wh_avail,
+				"warehouse_supplyable_raw": wh_sup,
+			})
+
+		var wh_dis_reason: String = ""
+		if player_wh == null:
+			wh_dis_reason = "本港未設本號商棧"
+		elif wh_total_sup_raw <= 0:
+			wh_dis_reason = "商棧暫無工地所缺建材"
+
+		var fleet_opts: Array = []
+		for fl_v in docked:
+			var fl: Fleet.FleetInstance = fl_v
+			var is_rep: bool = fl.is_repairing(cur_tick)
+			var tot_sup: int = 0
+			var by_g: Dictionary = {}
+			for mr_v in mat_rows:
+				var mr: Dictionary = mr_v
+				var gid2: String = String(mr["good_id"])
+				var rem2: int = int(mr["remaining_raw"])
+				var fl_avail: int = fl.cargo_hold.quantity_of(gid2)
+				var sup2: int = mini(rem2, fl_avail) if (not is_rep) else 0
+				by_g[gid2] = sup2
+				tot_sup += sup2
+			fleet_opts.append({
+				"fleet_id": fl.fleet_id,
+				"display_name": fleet_display_name(fl),
+				"is_repairing": is_rep,
+				"can_supply": (not is_rep) and tot_sup > 0,
+				"total_supplyable_raw": tot_sup,
+				"supplyable_text": "%s 件可投" % format_qty_raw(tot_sup, 0),
+				"supplyable_by_good_raw": by_g,
+			})
+
+		var tot_req: int = int(q.get("total_required_raw", 0))
+		var tot_rec: int = int(q.get("total_received_raw", 0))
+		cards.append({
+			"project_id": String(q.get("project_id", "")),
+			"project_type": pt,
+			"display_name_zh": String(q.get("display_name_zh", pt)),
+			"status": st_s,
+			"status_label": String(PORT_PROJECT_STATUS_LABELS.get(st_s, st_s)),
+			"locked_reason": String(q.get("locked_reason", "")),
+			"benefit_summary": _project_benefit_summary(pt, specs_sum),
+			"cash_fee_raw": fee_raw,
+			"cash_fee_text": "%s 兩" % format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
+			"can_afford_fee": cur_cash_raw >= fee_raw,
+			"can_start": st_s == PortProjects.STATUS_AVAILABLE and cur_cash_raw >= fee_raw,
+			"build_days": b_days,
+			"remaining_build_days": rem_days,
+			"build_progress_bp": bld_bp,
+			"materials": mat_rows,
+			"total_required_raw": tot_req,
+			"total_received_raw": tot_rec,
+			"materials_progress_bp": (tot_rec * BASIS_POINTS_DEN) / tot_req if tot_req > 0 else BASIS_POINTS_DEN,
+			"warehouse_has_warehouse": player_wh != null,
+			"warehouse_total_supplyable_raw": wh_total_sup_raw,
+			"warehouse_supplyable_text": "%s 件可投" % format_qty_raw(wh_total_sup_raw, 0),
+			"warehouse_can_supply": player_wh != null and wh_total_sup_raw > 0 and st_s == PortProjects.STATUS_GATHERING_MATERIALS,
+			"warehouse_supply_disabled_reason": wh_dis_reason,
+			"fleet_supply_options": fleet_opts,
+		})
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"harbor_depth": depth,
+		"depth_label": "深水良港" if is_deep else "淺水泊港",
+		"shipyard_tier": sy_tier,
+		"shipyard_tier_zh": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
+		"specs_summary": specs_sum,
+		"player_silver_raw": cur_cash_raw,
+		"projects": cards,
+	}
+
+
+func execute_start_port_project(city_id: String, project_type: String) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.start_port_project(player_account_ref(), city_id, project_type)
+	if not bool(res.get("ok", false)):
+		return res
+	refresh_port_tiers()
+	var proj: Dictionary = res.get("project", {}) as Dictionary
+	res["project_id"] = String(proj.get("project_id", ""))
+	res["message"] = "已捐資立項「%s」，工地急單已於%s同步掛出" % [
+		String(proj.get("display_name_zh", project_type)),
+		node_name_zh(city_id),
+	]
+	return res
+
+
+func execute_supply_port_project_from_fleet(
+		city_id: String,
+		project_id: String,
+		fleet_id: String,
+		good_id: String = "") -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var pm: PortProjects = _world.port_project_manager()
+	if pm == null:
+		return {"ok": false, "error": "RuntimeError", "message": "港務工程管理員未就緒"}
+	var proj: Dictionary = pm.get_project(project_id)
+	if proj.is_empty():
+		return {"ok": false, "error": "KeyError", "message": "找不到港務工程"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "KeyError", "message": "找不到停泊船隊"}
+
+	if not good_id.is_empty():
+		var req_g: int = int((proj["required_raw"] as Dictionary).get(good_id, 0))
+		var rec_g: int = int((proj["received_raw"] as Dictionary).get(good_id, 0))
+		var rem_g: int = maxi(0, req_g - rec_g)
+		if rem_g <= 0:
+			return {"ok": false, "error": "ValueError", "message": "工地無須再補入 %s" % good_name_zh(good_id)}
+		var res_one: Dictionary = _world.supply_port_project_from_fleet(fleet_id, project_id, good_id, rem_g)
+		refresh_port_tiers()
+		if bool(res_one.get("ok", false)):
+			res_one["total_supplied_raw"] = int(res_one.get("supplied_qty_raw", 0))
+			res_one["message"] = "已從 %s 免稅投料 %s ×%s 入工地" % [
+				fleet_display_name(fl),
+				good_name_zh(good_id),
+				format_qty_raw(int(res_one.get("supplied_qty_raw", 0)), 0),
+			]
+		return res_one
+
+	var tot_sup: int = 0
+	var supplied_parts: PackedStringArray = PackedStringArray()
+	var mat_keys: Array = (proj["required_raw"] as Dictionary).keys()
+	mat_keys.sort()
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		var cur_p: Dictionary = pm.get_project(project_id)
+		if String(cur_p.get("status", "")) != PortProjects.STATUS_GATHERING_MATERIALS:
+			break
+		var rem_q: int = maxi(0, int((cur_p["required_raw"] as Dictionary).get(gid, 0)) - int((cur_p["received_raw"] as Dictionary).get(gid, 0)))
+		var avail_q: int = fl.cargo_hold.quantity_of(gid)
+		var want_q: int = mini(rem_q, avail_q)
+		if want_q <= 0:
+			continue
+		var r_s: Dictionary = _world.supply_port_project_from_fleet(fleet_id, project_id, gid, want_q)
+		if not bool(r_s.get("ok", false)):
+			if tot_sup > 0:
+				break
+			return r_s
+		var sq: int = int(r_s.get("supplied_qty_raw", 0))
+		tot_sup += sq
+		supplied_parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+
+	if tot_sup <= 0:
+		return {"ok": false, "error": "InsufficientStockError", "message": "%s 船艙內暫無%s工地所缺建材" % [fleet_display_name(fl), node_name_zh(city_id)]}
+	refresh_port_tiers()
+	var post_p: Dictionary = pm.get_project(project_id)
+	var done_mat: bool = String(post_p.get("status", "")) == PortProjects.STATUS_BUILDING
+	var msg: String = "已從 %s 免稅直投工地：%s" % [fleet_display_name(fl), "、".join(supplied_parts)]
+	if done_mat:
+		msg += "（建材全數籌齊，明日開工倒數）"
+	return {
+		"ok": true,
+		"total_supplied_raw": tot_sup,
+		"materials_complete": done_mat,
+		"project": post_p,
+		"message": msg,
+	}
+
+
+func execute_supply_port_project_from_warehouse(
+		city_id: String,
+		project_id: String,
+		good_id: String = "") -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var pm: PortProjects = _world.port_project_manager()
+	if pm == null:
+		return {"ok": false, "error": "RuntimeError", "message": "港務工程管理員未就緒"}
+	var proj: Dictionary = pm.get_project(project_id)
+	if proj.is_empty():
+		return {"ok": false, "error": "KeyError", "message": "找不到港務工程"}
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	if wh == null:
+		return {"ok": false, "error": "KeyError", "message": "%s未設本號商棧" % node_name_zh(city_id)}
+
+	if not good_id.is_empty():
+		var req_g: int = int((proj["required_raw"] as Dictionary).get(good_id, 0))
+		var rec_g: int = int((proj["received_raw"] as Dictionary).get(good_id, 0))
+		var rem_g: int = maxi(0, req_g - rec_g)
+		if rem_g <= 0:
+			return {"ok": false, "error": "ValueError", "message": "工地無須再補入 %s" % good_name_zh(good_id)}
+		var res_one: Dictionary = _world.supply_port_project_from_warehouse(player_account_ref(), project_id, good_id, rem_g)
+		refresh_port_tiers()
+		if bool(res_one.get("ok", false)):
+			res_one["total_supplied_raw"] = int(res_one.get("supplied_qty_raw", 0))
+			res_one["message"] = "已從%s商棧免稅投料 %s ×%s 入工地" % [
+				node_name_zh(city_id),
+				good_name_zh(good_id),
+				format_qty_raw(int(res_one.get("supplied_qty_raw", 0)), 0),
+			]
+		return res_one
+
+	var tot_sup: int = 0
+	var supplied_parts: PackedStringArray = PackedStringArray()
+	var mat_keys: Array = (proj["required_raw"] as Dictionary).keys()
+	mat_keys.sort()
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		var cur_p: Dictionary = pm.get_project(project_id)
+		if String(cur_p.get("status", "")) != PortProjects.STATUS_GATHERING_MATERIALS:
+			break
+		var rem_q: int = maxi(0, int((cur_p["required_raw"] as Dictionary).get(gid, 0)) - int((cur_p["received_raw"] as Dictionary).get(gid, 0)))
+		var avail_q: int = wh.quantity_of(gid)
+		var want_q: int = mini(rem_q, avail_q)
+		if want_q <= 0:
+			continue
+		var r_s: Dictionary = _world.supply_port_project_from_warehouse(player_account_ref(), project_id, gid, want_q)
+		if not bool(r_s.get("ok", false)):
+			if tot_sup > 0:
+				break
+			return r_s
+		var sq: int = int(r_s.get("supplied_qty_raw", 0))
+		tot_sup += sq
+		supplied_parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+
+	if tot_sup <= 0:
+		return {"ok": false, "error": "InsufficientStockError", "message": "%s商棧內暫無工地所缺建材" % node_name_zh(city_id)}
+	refresh_port_tiers()
+	var post_p: Dictionary = pm.get_project(project_id)
+	var done_mat: bool = String(post_p.get("status", "")) == PortProjects.STATUS_BUILDING
+	var msg: String = "已從%s商棧免稅直投工地：%s" % [node_name_zh(city_id), "、".join(supplied_parts)]
+	if done_mat:
+		msg += "（建材全數籌齊，明日開工倒數）"
+	return {
+		"ok": true,
+		"total_supplied_raw": tot_sup,
+		"materials_complete": done_mat,
+		"project": post_p,
+		"message": msg,
+	}
 

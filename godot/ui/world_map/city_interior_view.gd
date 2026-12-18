@@ -76,7 +76,7 @@ const BUILDING_SPECS: Array = [
 		"w_tiles": 2,
 		"h_tiles": 3,
 		"is_player": false,
-		"is_unopened": true,
+		"is_unopened": false,
 	},
 	{
 		"id": "bldg_city_housing",
@@ -479,7 +479,7 @@ func refresh() -> void:
 	if _building_sub_labels.has("bldg_player_workshop"):
 		(_building_sub_labels["bldg_player_workshop"] as Label).text = "本號 %d 間 → 自有工坊" % int(pw.get("owned_count", 0))
 	if _building_sub_labels.has("bldg_shipyard"):
-		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s（未開放）" % String(bc.get("shipyard_tier_zh", "造船塢"))
+		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s → 造船港務" % String(bc.get("shipyard_tier_zh", "造船塢"))
 	if _building_sub_labels.has("bldg_warehouse"):
 		var has_pwh: bool = int(bc.get("player_warehouse", 0)) > 0
 		(_building_sub_labels["bldg_warehouse"] as Label).text = "本號已設棧（未開放）" if has_pwh else "尚未設棧（未開放）"

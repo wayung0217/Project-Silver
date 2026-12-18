@@ -4,6 +4,7 @@ extends PanelContainer
 ## 點選底部全寬「進入城內」按鈕切換進入城內景模式；點選駐港我方船隊標籤聯動右側 FleetSidebar 選中該隊。
 
 signal enter_city_requested(port_id: String)
+signal open_shipyard_requested(port_id: String)
 signal fleet_selected_requested(fleet_id: String)
 signal popup_closed()
 
@@ -14,6 +15,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const OUTER_BORDER_W: int = 2
 const OUTER_CORNER_R: int = 4
 const OUTER_PAD: int = 3
+const SHIPYARD_BTN_HEIGHT: float = 34.0
 const ENTER_BTN_HEIGHT: float = 38.0
 
 var _session: GameSession = null
@@ -23,6 +25,7 @@ var _port_id: String = ""
 
 var _title_lbl: Label = null
 var _depth_tag_lbl: Label = null
+var _btn_open_shipyard: Button = null
 var _btn_enter_city: Button = null
 var _btn_close: Button = null
 var _gov_lbl: Label = null
@@ -205,6 +208,17 @@ func _build_ui() -> void:
 	bot_sep.color = _assets.color_of("ledger_rule")
 	root_vb.add_child(bot_sep)
 
+	_btn_open_shipyard = Button.new()
+	_btn_open_shipyard.name = "BtnOpenShipyard"
+	_btn_open_shipyard.text = "造船塢"
+	_btn_open_shipyard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_open_shipyard.custom_minimum_size = Vector2(0.0, SHIPYARD_BTN_HEIGHT)
+	_btn_open_shipyard.add_theme_font_override("font", _tb.bold_font())
+	_btn_open_shipyard.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_open_shipyard, [10, 3], "regular")
+	_btn_open_shipyard.pressed.connect(_on_open_shipyard_pressed)
+	root_vb.add_child(_btn_open_shipyard)
+
 	_btn_enter_city = Button.new()
 	_btn_enter_city.name = "BtnEnterCity"
 	_btn_enter_city.text = "進入城內"
@@ -279,6 +293,8 @@ func refresh() -> void:
 
 	var city_zh: String = String(data.get("name_zh", _port_id))
 	_title_lbl.text = city_zh
+	if _btn_open_shipyard != null:
+		_btn_open_shipyard.text = "造船塢 · %s" % String(data.get("shipyard_tier_zh", "小型船塢"))
 	_btn_enter_city.text = "進入【%s】城內" % city_zh
 	var d_lbl: String = String(data.get("depth_label", "淺水港"))
 	_depth_tag_lbl.text = d_lbl
@@ -357,6 +373,11 @@ func _on_enter_city_pressed() -> void:
 		enter_city_requested.emit(_port_id)
 
 
+func _on_open_shipyard_pressed() -> void:
+	if not _port_id.is_empty():
+		open_shipyard_requested.emit(_port_id)
+
+
 func get_controls() -> Dictionary:
 	return {
 		"title_label": _title_lbl,
@@ -368,6 +389,7 @@ func get_controls() -> Dictionary:
 		"urgent_status_label": _urgent_status_lbl,
 		"urgent_rows_box": _urgent_rows_box,
 		"fleets_box": _fleets_box,
+		"btn_open_shipyard": _btn_open_shipyard,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,
 	}

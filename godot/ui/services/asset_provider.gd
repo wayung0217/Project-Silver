@@ -119,6 +119,15 @@ func accounting_modal_rect_cfg() -> Dictionary:
 	}
 
 
+func shipyard_modal_rect_cfg() -> Dictionary:
+	return {
+		"x": int(_config.get("shipyard_modal_x", 40)),
+		"y": int(_config.get("shipyard_modal_y", 80)),
+		"w": int(_config.get("shipyard_modal_width", 1480)),
+		"h": int(_config.get("shipyard_modal_height", 960)),
+	}
+
+
 func city_info_modal_rect_cfg() -> Dictionary:
 	return {
 		"x": int(_config.get("city_info_modal_x", 300)),
