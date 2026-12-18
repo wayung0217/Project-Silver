@@ -2121,3 +2121,37 @@ func on_daily_settlement_step9(
 
 	_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
 	return {"ok": true}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"stagger_seed": _stagger_seed,
+		"phases_initialized": _phases_initialized,
+		"city_phases": _city_phases.duplicate(true),
+		"group_loss_history": _group_loss_history.duplicate(true),
+		"good_signal_history": _good_signal_history.duplicate(true),
+		"last_step_down_by_city_good": _last_step_down_by_city_good.duplicate(true),
+		"last_step_up_by_city_good": _last_step_up_by_city_good.duplicate(true),
+		"last_ws_full_or_start_by_city_good": _last_ws_full_or_start_by_city_good.duplicate(true),
+		"stats_by_city": _stats_by_city.duplicate(true),
+		"workshop_expansion_skip_reasons": _workshop_expansion_skip_reasons.duplicate(true),
+		"events": _events.duplicate(true),
+		"max_recorded_events": _max_recorded_events,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	_stagger_seed = int(st["stagger_seed"])
+	_phases_initialized = bool(st["phases_initialized"])
+	_city_phases = (st["city_phases"] as Dictionary).duplicate(true)
+	_group_loss_history = (st["group_loss_history"] as Dictionary).duplicate(true)
+	_good_signal_history = (st["good_signal_history"] as Dictionary).duplicate(true)
+	_last_step_down_by_city_good = (st["last_step_down_by_city_good"] as Dictionary).duplicate(true)
+	_last_step_up_by_city_good = (st["last_step_up_by_city_good"] as Dictionary).duplicate(true)
+	_last_ws_full_or_start_by_city_good = (st["last_ws_full_or_start_by_city_good"] as Dictionary).duplicate(true)
+	_stats_by_city = (st["stats_by_city"] as Dictionary).duplicate(true)
+	_workshop_expansion_skip_reasons = (st["workshop_expansion_skip_reasons"] as Dictionary).duplicate(true)
+	_events = (st["events"] as Array).duplicate(true)
+	_max_recorded_events = int(st["max_recorded_events"])
+	_d1_elapsed_usec_total = 0
+	return {"ok": true}

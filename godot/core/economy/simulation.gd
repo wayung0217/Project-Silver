@@ -357,6 +357,55 @@ class WorkshopState:
 			nxt.last_reopened_day = day
 		return {"ok": true, "workshop": nxt}
 
+	func export_save_state() -> Dictionary:
+		return {
+			"workshop_id": workshop_id,
+			"owner_account": [String(owner_account[0]), String(owner_account[1])],
+			"warehouse_id": [String(warehouse_id[0]), String(warehouse_id[1]), String(warehouse_id[2])],
+			"worker_class": worker_class,
+			"active_workers": active_workers,
+			"max_workers": max_workers,
+			"is_mothballed": is_mothballed,
+			"output_good_id": output_good_id,
+			"full_output_qty_raw": full_output_qty_raw,
+			"full_input_demands": full_input_demands.duplicate(true),
+			"completed_day": completed_day,
+			"last_mothballed_day": last_mothballed_day,
+			"last_reopened_day": last_reopened_day,
+			"capacity_ratio": [BigFrac.make(capacity_ratio[0], capacity_ratio[1])][0],
+			"last_throttled_day": last_throttled_day,
+			"recipe_id": recipe_id,
+			"tier": tier,
+		}
+
+	static func restore_save_state(st: Dictionary) -> WorkshopState:
+		var ws := WorkshopState.new()
+		ws.workshop_id = String(st["workshop_id"])
+		var oa: Array = st["owner_account"]
+		ws.owner_account = [String(oa[0]), String(oa[1])]
+		var wha: Array = st["warehouse_id"]
+		ws.warehouse_id = [String(wha[0]), String(wha[1]), String(wha[2])]
+		ws.worker_class = int(st["worker_class"])
+		ws.active_workers = int(st["active_workers"])
+		ws.max_workers = int(st["max_workers"])
+		ws.is_mothballed = bool(st["is_mothballed"])
+		ws.output_good_id = String(st["output_good_id"])
+		ws.full_output_qty_raw = int(st["full_output_qty_raw"])
+		var inp_out: Array = []
+		for row_v in st["full_input_demands"]:
+			var row: Array = row_v
+			inp_out.append([String(row[0]), int(row[1])])
+		ws.full_input_demands = inp_out
+		ws.completed_day = int(st["completed_day"])
+		ws.last_mothballed_day = st.get("last_mothballed_day", null)
+		ws.last_reopened_day = st.get("last_reopened_day", null)
+		var cr: Array = st["capacity_ratio"]
+		ws.capacity_ratio = BigFrac.make(cr[0], cr[1])
+		ws.last_throttled_day = st.get("last_throttled_day", null)
+		ws.recipe_id = String(st["recipe_id"])
+		ws.tier = int(st["tier"])
+		return ws
+
 
 ## 單棟住宅建築規格（對應 Python simulation.py HousingBuildingSpec）。
 class HousingBuildingSpec:
@@ -377,6 +426,25 @@ class HousingBuildingSpec:
 		nxt.location_score = new_score
 		nxt.zone_ring = zone_ring
 		return {"ok": true, "building": nxt}
+
+	func export_save_state() -> Dictionary:
+		return {
+			"building_id": building_id,
+			"owner_account": [String(owner_account[0]), String(owner_account[1])],
+			"beds": beds,
+			"location_score": location_score,
+			"zone_ring": zone_ring,
+		}
+
+	static func restore_save_state(st: Dictionary) -> HousingBuildingSpec:
+		var hb := HousingBuildingSpec.new()
+		hb.building_id = String(st["building_id"])
+		var oa: Array = st["owner_account"]
+		hb.owner_account = [String(oa[0]), String(oa[1])]
+		hb.beds = int(st["beds"])
+		hb.location_score = int(st["location_score"])
+		hb.zone_ring = st.get("zone_ring", null)
+		return hb
 
 
 ## 建構並驗證 WorkshopState；回傳 {ok:true, workshop} 或 {ok:false, error}。
@@ -2203,3 +2271,96 @@ func advance_day() -> Dictionary:
 	if not pre.get("ok", false):
 		return pre
 	return finalize_day_step_10(pre)
+
+
+func export_save_state() -> Dictionary:
+	var hb_out: Array = []
+	for hb_v in _housing_buildings:
+		hb_out.append((hb_v as HousingBuildingSpec).export_save_state())
+	var ws_out: Array = []
+	for ws_v in _workshops:
+		ws_out.append((ws_v as WorkshopState).export_save_state())
+	return {
+		"city_id": _city_id,
+		"current_round": _current_round,
+		"populations": _populations.duplicate(true),
+		"satisfactions": _satisfactions.duplicate(true),
+		"remainders": _remainders.duplicate(true),
+		"total_beds": _total_beds,
+		"housing_buildings": hb_out,
+		"workshops": ws_out,
+		"pending_construction_consumed_raw": _pending_construction_consumed_raw.duplicate(true),
+		"pending_shipbuilding_consumed_raw": _pending_shipbuilding_consumed_raw.duplicate(true),
+		"auto_record_settlement": _auto_record_settlement,
+		"warehouse_registry": _warehouse_registry.export_save_state(),
+		"market": _market.export_save_state(),
+		"buy_order_book": _buy_order_book.export_save_state(),
+		"construction_manager": _construction_manager.export_save_state() if _construction_manager != null else null,
+		"housing_zone_quota_fallback": _housing_zone_quota.export_save_state() if (_construction_manager == null and _housing_zone_quota != null) else null,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if String(st.get("city_id", "")) != _city_id:
+		return {"ok": false, "error": "SingleCitySimulation city_id 不符"}
+	_current_round = int(st["current_round"])
+	_populations = (st["populations"] as Dictionary).duplicate(true)
+	_satisfactions = (st["satisfactions"] as Dictionary).duplicate(true)
+	_remainders = (st["remainders"] as Dictionary).duplicate(true)
+	_total_beds = int(st["total_beds"])
+
+	var hb_new: Array = []
+	for hbd_v in st["housing_buildings"]:
+		hb_new.append(HousingBuildingSpec.restore_save_state(hbd_v as Dictionary))
+	_housing_buildings = hb_new
+
+	var ws_new: Array = []
+	for wsd_v in st["workshops"]:
+		ws_new.append(WorkshopState.restore_save_state(wsd_v as Dictionary))
+	_workshops = ws_new
+
+	_pending_construction_consumed_raw = (st["pending_construction_consumed_raw"] as Dictionary).duplicate(true)
+	_pending_shipbuilding_consumed_raw = (st["pending_shipbuilding_consumed_raw"] as Dictionary).duplicate(true)
+	_auto_record_settlement = bool(st["auto_record_settlement"])
+
+	var wh_reg_in: Variant = st.get("warehouse_registry", null)
+	if wh_reg_in is Dictionary:
+		var wh_r_res: Dictionary = _warehouse_registry.restore_save_state(wh_reg_in as Dictionary)
+		if not bool(wh_r_res.get("ok", false)):
+			return wh_r_res
+
+	var c_wh: Warehouse = _warehouse_registry.get_warehouse(Warehouse.OwnerType.CITY, _city_id, _city_id)
+	if c_wh == null:
+		return {"ok": false, "error": "遺失城市倉庫: %s" % _city_id}
+	_city_warehouse = c_wh
+	_market.city_warehouse = c_wh
+
+	var m_res: Dictionary = _market.restore_save_state(st["market"] as Dictionary)
+	if not bool(m_res.get("ok", false)):
+		return m_res
+	var bo_res: Dictionary = _buy_order_book.restore_save_state(st["buy_order_book"] as Dictionary)
+	if not bool(bo_res.get("ok", false)):
+		return bo_res
+	var cm_v: Variant = st.get("construction_manager", null)
+	if cm_v != null and _construction_manager != null:
+		var cm_res: Dictionary = (_construction_manager as Construction).restore_save_state(cm_v as Dictionary)
+		if not bool(cm_res.get("ok", false)):
+			return cm_res
+	else:
+		var hz_fb: Variant = st.get("housing_zone_quota_fallback", null)
+		if hz_fb != null and _housing_zone_quota != null:
+			var hz_res: Dictionary = (_housing_zone_quota as Construction.HousingZoneQuota).restore_save_state(hz_fb as Dictionary)
+			if not bool(hz_res.get("ok", false)):
+				return hz_res
+
+	_workshops_version += 1
+	_cached_active_daily_production = null
+	_cached_active_workshop_counts = null
+	_cached_resident_class_demands = null
+	_cached_resident_demands_pops = null
+	_cached_daily_consumption = null
+	_cached_pricing_reference_rate = null
+	_cached_consumption_populations = null
+	_cached_consumption_workshops_version = -1
+	_consumption_and_ref_dirty = true
+	return {"ok": true}

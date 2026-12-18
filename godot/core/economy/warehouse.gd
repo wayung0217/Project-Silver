@@ -255,3 +255,45 @@ func withdraw(good_id: String, qty_raw: int) -> int:
 	if r.is_empty():
 		return -1
 	return r[0]
+
+
+func export_save_state() -> Dictionary:
+	var active_slots: Dictionary = {}
+	for gid_v in _slots:
+		var slot: PackedInt64Array = _slots[gid_v]
+		if slot[SLOT_QTY] > 0:
+			active_slots[String(gid_v)] = slot.duplicate()
+	return {
+		"owner_type": owner_type,
+		"city_id": city_id,
+		"owner_id": owner_id,
+		"qty_scale": qty_scale,
+		"money_scale": money_scale,
+		"building_count": building_count,
+		"slots": active_slots,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if int(st.get("owner_type", -1)) != owner_type or String(st.get("city_id", "")) != city_id or String(st.get("owner_id", "")) != owner_id:
+		return {"ok": false, "error": "Warehouse 識別不符"}
+	if int(st.get("qty_scale", -1)) != qty_scale or int(st.get("money_scale", -1)) != money_scale:
+		return {"ok": false, "error": "Warehouse scale 不符"}
+	var bc: int = int(st.get("building_count", 0))
+	if bc < 1:
+		return {"ok": false, "error": "Warehouse building_count 無效"}
+	building_count = bc
+	_slots.clear()
+	var slots_in: Dictionary = st.get("slots", {})
+	for gid_v in slots_in:
+		var gid: String = String(gid_v)
+		var slot: PackedInt64Array = slots_in[gid_v]
+		if slot.size() != SLOT_SIZE:
+			return {"ok": false, "error": "Warehouse slot 長度錯誤"}
+		if slot[SLOT_QTY] < 0 or slot[SLOT_COST] < 0 or slot[SLOT_ACCT] < 0:
+			return {"ok": false, "error": "Warehouse slot 負值"}
+		if slot[SLOT_QTY] == 0 and (slot[SLOT_COST] != 0 or slot[SLOT_ACCT] != 0):
+			return {"ok": false, "error": "Warehouse 空槽非零成本"}
+		if slot[SLOT_QTY] > 0:
+			_slots[gid] = slot.duplicate()
+	return {"ok": true}

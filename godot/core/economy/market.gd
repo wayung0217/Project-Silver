@@ -507,3 +507,21 @@ func _direct_receipt(round_index: int, buyer_idx: int, quote: Dictionary, city_c
 		"seller_accounting_cogs_raw": 0,
 		"accounting_events": [ev],
 	}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"city_id": city_id,
+		"daily_consumption": daily_consumption.duplicate(true),
+		"pricing_reference_rate": pricing_reference_rate.duplicate(true),
+		"min_buy_price_today": _min_buy_price_today.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if String(st.get("city_id", "")) != city_id:
+		return {"ok": false, "error": "Market city_id 不符"}
+	daily_consumption = (st["daily_consumption"] as Dictionary).duplicate(true)
+	pricing_reference_rate = (st["pricing_reference_rate"] as Dictionary).duplicate(true)
+	_min_buy_price_today = (st["min_buy_price_today"] as Dictionary).duplicate(true)
+	return {"ok": true}

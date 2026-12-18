@@ -952,3 +952,24 @@ func inspect_market_sell_display(good_id: String, market: Market, exclude_owner:
 		"urgent_remaining_qty_raw": total_raw,
 		"urgent_top_unit_price": top_price,
 	}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"city_id": _city_id,
+		"qty_scale": _qty_scale,
+		"orders": _orders.duplicate(true),
+		"next_seq": _next_seq,
+		"version": _version,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if String(st.get("city_id", "")) != _city_id or int(st.get("qty_scale", -1)) != _qty_scale:
+		return {"ok": false, "error": "BuyOrders 識別不符"}
+	_orders = (st["orders"] as Dictionary).duplicate(true)
+	_next_seq = int(st["next_seq"])
+	_version = int(st["version"])
+	_active_good_ids_sorted_cache = null
+	_active_good_ids_set_cache = null
+	return {"ok": true}

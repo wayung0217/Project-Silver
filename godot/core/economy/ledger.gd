@@ -610,3 +610,95 @@ func verify_conservation(round_index: int = NO_VALUE, full_replay: bool = false)
 		"entry_count": matched_count,
 		"per_account_deltas": per_account,
 	}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"money_scale": money_scale,
+		"trader_allow_negative_buy": trader_allow_negative_buy,
+		"checked_active_mask": _checked_active_mask,
+		"acct_type": _acct_type.duplicate(),
+		"acct_entity": _acct_entity.duplicate(),
+		"balance": _balance.duplicate(),
+		"initial": _initial.duplicate(),
+		"min_balance": _min_balance.duplicate(),
+		"cum_delta": _cum_delta.duplicate(),
+		"archived_delta": _archived_delta.duplicate(),
+		"sorted": _sorted.duplicate(),
+		"e_round": _e_round.duplicate(),
+		"e_cat": _e_cat.duplicate(),
+		"e_from": _e_from.duplicate(),
+		"e_to": _e_to.duplicate(),
+		"e_amount": _e_amount.duplicate(),
+		"e_nature": _e_nature.duplicate(),
+		"e_memo": _e_memo.duplicate(),
+		"archived_entry_count": _archived_entry_count,
+		"wallet_net": _wallet_net,
+		"mars_net": _mars_net,
+		"round_deltas": _round_deltas.duplicate(true),
+		"round_entry_counts": _round_entry_counts.duplicate(true),
+		"round_wallet_net": _round_wallet_net.duplicate(true),
+		"round_mars_net": _round_mars_net.duplicate(true),
+		"archived_rounds": _archived_rounds.duplicate(true),
+		"pruned_rounds": _pruned_rounds.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if int(st.get("money_scale", -1)) != money_scale:
+		return {"ok": false, "error": "Ledger money_scale 不符"}
+	var at: PackedInt64Array = st["acct_type"]
+	var ae: PackedStringArray = st["acct_entity"]
+	var bal: PackedInt64Array = st["balance"]
+	var ini: PackedInt64Array = st["initial"]
+	var minb: PackedInt64Array = st["min_balance"]
+	var cd: PackedInt64Array = st["cum_delta"]
+	var ad: PackedInt64Array = st["archived_delta"]
+	var srt: PackedInt64Array = st["sorted"]
+	var n_accts: int = at.size()
+	if ae.size() != n_accts or bal.size() != n_accts or ini.size() != n_accts or minb.size() != n_accts or cd.size() != n_accts or ad.size() != n_accts or srt.size() != n_accts:
+		return {"ok": false, "error": "Ledger 帳戶陣列長度不一致"}
+
+	var er: PackedInt64Array = st["e_round"]
+	var ec: PackedInt64Array = st["e_cat"]
+	var ef: PackedInt64Array = st["e_from"]
+	var et: PackedInt64Array = st["e_to"]
+	var ea: PackedInt64Array = st["e_amount"]
+	var en: PackedInt64Array = st["e_nature"]
+	var em: PackedStringArray = st["e_memo"]
+	var n_ent: int = er.size()
+	if ec.size() != n_ent or ef.size() != n_ent or et.size() != n_ent or ea.size() != n_ent or en.size() != n_ent or em.size() != n_ent:
+		return {"ok": false, "error": "Ledger 分錄陣列長度不一致"}
+
+	trader_allow_negative_buy = bool(st["trader_allow_negative_buy"])
+	_checked_active_mask = int(st["checked_active_mask"])
+	_acct_type = at.duplicate()
+	_acct_entity = ae.duplicate()
+	_balance = bal.duplicate()
+	_initial = ini.duplicate()
+	_min_balance = minb.duplicate()
+	_cum_delta = cd.duplicate()
+	_archived_delta = ad.duplicate()
+	_sorted = srt.duplicate()
+	_acct_lookup.clear()
+	for i in range(n_accts):
+		_acct_lookup[_key_of(int(_acct_type[i]), _acct_entity[i])] = i
+
+	_e_round = er.duplicate()
+	_e_cat = ec.duplicate()
+	_e_from = ef.duplicate()
+	_e_to = et.duplicate()
+	_e_amount = ea.duplicate()
+	_e_nature = en.duplicate()
+	_e_memo = em.duplicate()
+
+	_archived_entry_count = int(st["archived_entry_count"])
+	_wallet_net = int(st["wallet_net"])
+	_mars_net = int(st["mars_net"])
+	_round_deltas = (st["round_deltas"] as Dictionary).duplicate(true)
+	_round_entry_counts = (st["round_entry_counts"] as Dictionary).duplicate(true)
+	_round_wallet_net = (st["round_wallet_net"] as Dictionary).duplicate(true)
+	_round_mars_net = (st["round_mars_net"] as Dictionary).duplicate(true)
+	_archived_rounds = (st["archived_rounds"] as Dictionary).duplicate(true)
+	_pruned_rounds = (st["pruned_rounds"] as Dictionary).duplicate(true)
+	return {"ok": true}

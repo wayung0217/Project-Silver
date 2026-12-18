@@ -524,3 +524,18 @@ func telemetry_snapshot(ledger: Ledger) -> Dictionary:
 				HullRepair.frac_to_pair(c[5]), HullRepair.frac_to_pair(c[6]), c[7], c[8]])
 	out["routine_defer_cache"] = cache_rows
 	return out
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"telemetry": telemetry.duplicate(true),
+		"routine_defer_cache": routine_defer_cache.duplicate(true),
+		"deferred_arrivals": deferred_arrivals.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	telemetry = (st["telemetry"] as Dictionary).duplicate(true)
+	routine_defer_cache = (st["routine_defer_cache"] as Dictionary).duplicate(true)
+	deferred_arrivals = (st["deferred_arrivals"] as Dictionary).duplicate(true)
+	return {"ok": true}

@@ -1058,3 +1058,104 @@ func world_intel_health_snapshot(world_ctx: Dictionary, current_tick: int) -> Di
 		"avg_owner_known_ports": BigFrac.to_text_pair(avg_owner_known),
 		"per_port_stats": per_port,
 	}
+
+
+static func _export_pooled_book_map(book_map: Dictionary, pool: Array, id_to_idx: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var outer_keys: Array = []
+	for ok_v in book_map:
+		outer_keys.append(String(ok_v))
+	outer_keys.sort()
+	for ok_s in outer_keys:
+		var inner: Dictionary = book_map[ok_s]
+		var inner_keys: Array = []
+		for ik_v in inner:
+			inner_keys.append(String(ik_v))
+		inner_keys.sort()
+		var inner_out: Dictionary = {}
+		for ik_s in inner_keys:
+			var snap: TraderIntel.CityMarketIntel = inner[ik_s]
+			var iid: int = snap.get_instance_id()
+			var idx: int = -1
+			if id_to_idx.has(iid):
+				idx = int(id_to_idx[iid])
+			else:
+				idx = pool.size()
+				id_to_idx[iid] = idx
+				pool.append(snap.export_save_state())
+			inner_out[ik_s] = idx
+		out[ok_s] = inner_out
+	return out
+
+
+static func _restore_pooled_book_map(book_in: Dictionary, rebuilt_pool: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for ok_v in book_in:
+		var ok_s: String = String(ok_v)
+		var inner_in: Dictionary = book_in[ok_v]
+		var inner_out: Dictionary = {}
+		for ik_v in inner_in:
+			var idx: int = int(inner_in[ik_v])
+			if idx < 0 or idx >= rebuilt_pool.size():
+				return {"ok": false, "error": "BrokerIntel 情報池索引越界: %d" % idx}
+			inner_out[String(ik_v)] = rebuilt_pool[idx]
+		out[ok_s] = inner_out
+	return {"ok": true, "map": out}
+
+
+func export_save_state() -> Dictionary:
+	var pool: Array = []
+	var id_to_idx: Dictionary = {}
+	var ports_out: Dictionary = _export_pooled_book_map(_port_ledgers, pool, id_to_idx)
+	var owners_out: Dictionary = _export_pooled_book_map(_owner_ledgers, pool, id_to_idx)
+	var bags_out: Dictionary = _export_pooled_book_map(_carried_mailbags, pool, id_to_idx)
+	return {
+		"snap_pool": pool,
+		"port_ledgers": ports_out,
+		"owner_ledgers": owners_out,
+		"carried_mailbags": bags_out,
+		"local_departures": _local_departures.duplicate(true),
+		"arrival_sync_count": _arrival_sync_count,
+		"departure_sync_count": _departure_sync_count,
+		"mailbag_deliveries": _mailbag_deliveries,
+		"port_snapshots_updated_by_mailbag": _port_snapshots_updated_by_mailbag,
+		"owner_snapshots_pulled_from_port": _owner_snapshots_pulled_from_port,
+	}
+
+
+func restore_save_state(st: Dictionary, price_model: Object) -> Dictionary:
+	_port_ledgers.clear()
+	_owner_ledgers.clear()
+	_carried_mailbags.clear()
+	var pool_in: Array = st.get("snap_pool", [])
+	var rebuilt_pool: Array = []
+	rebuilt_pool.resize(pool_in.size())
+	for i in range(pool_in.size()):
+		var res: Dictionary = TraderIntel.CityMarketIntel.restore_save_state(pool_in[i] as Dictionary, price_model)
+		if not bool(res.get("ok", false)):
+			return res
+		rebuilt_pool[i] = res["intel"]
+	var r1: Dictionary = _restore_pooled_book_map(st.get("port_ledgers", {}) as Dictionary, rebuilt_pool)
+	if not bool(r1.get("ok", false)):
+		return r1
+	_port_ledgers = r1["map"]
+	var r2: Dictionary = _restore_pooled_book_map(st.get("owner_ledgers", {}) as Dictionary, rebuilt_pool)
+	if not bool(r2.get("ok", false)):
+		return r2
+	_owner_ledgers = r2["map"]
+	var r3: Dictionary = _restore_pooled_book_map(st.get("carried_mailbags", {}) as Dictionary, rebuilt_pool)
+	if not bool(r3.get("ok", false)):
+		return r3
+	_carried_mailbags = r3["map"]
+	_local_departures = (st.get("local_departures", {}) as Dictionary).duplicate(true)
+	_arrival_sync_count = int(st["arrival_sync_count"])
+	_departure_sync_count = int(st["departure_sync_count"])
+	_mailbag_deliveries = int(st["mailbag_deliveries"])
+	_port_snapshots_updated_by_mailbag = int(st["port_snapshots_updated_by_mailbag"])
+	_owner_snapshots_pulled_from_port = int(st["owner_snapshots_pulled_from_port"])
+	_reverted_cache_tick = -1
+	_reverted_cache.clear()
+	_prep_cache.clear()
+	_sat_cache.clear()
+	_live_orders_cache.clear()
+	return {"ok": true}

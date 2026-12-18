@@ -463,6 +463,34 @@ class RouteController extends RefCounted:
 		_current_stop_index = (_current_stop_index + 1) % _stops.size()
 		return (_stops[_current_stop_index] as Dictionary)["port_id"]
 
+	func export_save_state() -> Dictionary:
+		return {
+			"stops": _stops.duplicate(true),
+			"current_stop_index": _current_stop_index,
+			"enabled": _enabled,
+			"auto_repair_enabled": _auto_repair_enabled,
+			"auto_repair_threshold_ratio": _auto_repair_threshold_ratio.duplicate() if _auto_repair_threshold_ratio != null else null,
+			"auto_repair_target_ratio": _auto_repair_target_ratio.duplicate() if _auto_repair_target_ratio != null else null,
+			"last_executed_arrived_tick": _last_executed_arrived_tick,
+			"last_sell_executed_arrived_tick": _last_sell_executed_arrived_tick,
+			"last_buy_executed_arrived_tick": _last_buy_executed_arrived_tick,
+		}
+
+	static func restore_save_state(st: Dictionary) -> RouteController:
+		var ctrl := RouteController.new()
+		ctrl._stops = (st["stops"] as Array).duplicate(true)
+		ctrl._current_stop_index = int(st["current_stop_index"])
+		ctrl._enabled = bool(st["enabled"])
+		ctrl._auto_repair_enabled = bool(st["auto_repair_enabled"])
+		var th_v: Variant = st.get("auto_repair_threshold_ratio", null)
+		ctrl._auto_repair_threshold_ratio = (th_v as PackedInt64Array).duplicate() if th_v != null else null
+		var tg_v: Variant = st.get("auto_repair_target_ratio", null)
+		ctrl._auto_repair_target_ratio = (tg_v as PackedInt64Array).duplicate() if tg_v != null else null
+		ctrl._last_executed_arrived_tick = int(st["last_executed_arrived_tick"])
+		ctrl._last_sell_executed_arrived_tick = int(st["last_sell_executed_arrived_tick"])
+		ctrl._last_buy_executed_arrived_tick = int(st["last_buy_executed_arrived_tick"])
+		return ctrl
+
 
 ## 建立並驗證玩家自動循環航線控制器；驗證失敗回傳 null 並設定錯誤。
 static func create_route(

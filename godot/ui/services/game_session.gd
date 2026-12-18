@@ -27,8 +27,10 @@ const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
 const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
 const World = preload("res://core/world/world.gd")
+const WorldSave = preload("res://core/world/world_save.gd")
 
 const DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const PORT_TIERS_PATH: String = "res://ui/config/port_tier_rules.json"
@@ -53,6 +55,13 @@ const DEFAULT_DEFAULTS: Dictionary = {
 	"days_per_solar_term": 15,
 	"ledger_retain_days": 30,
 	"city_expansion_max_events": 500,
+	"allowed_starting_ship_roles": ["trade"],
+	"starting_silver_min": "10000",
+	"starting_silver_max": "200000",
+	"starting_silver_step": "5000",
+	"firm_name_max_chars": 16,
+	"seed_min": 1,
+	"seed_max": 2147483647,
 	"speed_step_intervals_ms": {"0": 0, "1": 600, "2": 250, "3": 90},
 }
 
@@ -111,10 +120,15 @@ var _active_goods_list: Array = []
 var _trader_archetypes_by_id: Dictionary = {}
 
 var _player_id: String = "player_1"
+var _player_display_name: String = "大明海商"
 var _player_account_idx: int = -1
 var _player_account_ref: Array = []
 var _player_home_port_id: String = "hongkong"
 var _player_initial_fleet_id: String = "player_fleet_1"
+var _initial_ship_type_id: String = "fuchuan"
+var _effective_seed: int = 42
+var _starting_silver_str: String = "50000"
+var _city_expansion_max_events: int = 500
 var _port_tier_ratchet: Dictionary = {}
 var _price_history_by_city: Dictionary = {}
 var _last_price_history_day: int = -1
@@ -122,6 +136,9 @@ var _last_price_history_day: int = -1
 var _sim_speed: int = 1
 var _accum_ms: int = 0
 var _last_error: String = ""
+var _selected_fleet_id_hint: String = ""
+var _focused_port_id_hint: String = ""
+var _camera_save_state: Dictionary = {}
 
 
 func _init() -> void:
@@ -215,27 +232,106 @@ func toggle_pause() -> int:
 	return _sim_speed
 
 
+func player_display_name() -> String:
+	return _player_display_name
+
+
+func starting_silver_str() -> String:
+	return _starting_silver_str
+
+
+func effective_seed() -> int:
+	return _effective_seed
+
+
+func initial_ship_type_id() -> String:
+	return _initial_ship_type_id
+
+
+func get_allowed_starting_ship_types(ship_types_source: Variant = null) -> Array:
+	var raw_list: Variant = ship_types_source
+	if raw_list == null:
+		if _bundle.has("ship_types"):
+			raw_list = _bundle["ship_types"]
+		else:
+			var load_res: Dictionary = WorldDataLoader.load_world_data("")
+			if not bool(load_res.get("ok", false)):
+				return []
+			raw_list = (load_res["bundle"] as Dictionary).get("ship_types", [])
+	var allowed_roles: Array = _defaults.get("allowed_starting_ship_roles", ["trade"])
+	var out: Array = []
+	for st_v in (raw_list as Array):
+		var st: Dictionary = st_v
+		if bool(st.get("buildable", false)) and allowed_roles.has(String(st.get("ship_role", ""))):
+			out.append(st)
+	return out
+
+
 func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary = {}) -> Dictionary:
 	_last_error = ""
 	var use_seed: int = int(_defaults.get("default_seed", 42)) if seed_override < 0 else seed_override
-	_player_id = String(player_start_overrides.get("player_id", _defaults.get("player_id", "player_1")))
-	_player_home_port_id = String(player_start_overrides.get("home_port_id", _defaults.get("home_port_id", "hongkong")))
+	var cand_pid: String = String(player_start_overrides.get("player_id", _defaults.get("player_id", "player_1"))).strip_edges()
+	var cand_home: String = String(player_start_overrides.get("home_port_id", _defaults.get("home_port_id", "hongkong"))).strip_edges()
+	var cand_cash: String = String(player_start_overrides.get("starting_cash", player_start_overrides.get("starting_silver", _defaults.get("starting_silver", "50000")))).strip_edges()
+	var cand_fid: String = String(player_start_overrides.get("fleet_id", _defaults.get("initial_fleet_id", "player_fleet_1"))).strip_edges()
+	var cand_sid: String = String(player_start_overrides.get("ship_id", _defaults.get("initial_ship_id", "player_ship_1"))).strip_edges()
+	var cand_stype: String = String(player_start_overrides.get("ship_type_id", _defaults.get("initial_ship_type_id", "fuchuan"))).strip_edges()
+	var default_firm: String = String(_defaults.get("player_display_name", "大明海商"))
+	var raw_firm: String = String(player_start_overrides.get("player_display_name", player_start_overrides.get("firm_name", default_firm))).strip_edges()
+	var max_firm_chars: int = maxi(1, int(_defaults.get("firm_name_max_chars", 16)))
+	if raw_firm.length() > max_firm_chars:
+		raw_firm = raw_firm.substr(0, max_firm_chars)
+	if raw_firm.is_empty():
+		raw_firm = default_firm
 
+	Int128Math.clear_error()
+	var cash_bf: Array = BigFrac.from_variant(cand_cash)
+	if cash_bf.is_empty() or BigFrac.sign_of(cash_bf) < 0:
+		_last_error = "起手銀兩格式或數值無效"
+		return {"ok": false, "error": _last_error}
+	if bool(player_start_overrides.get("enforce_setup_bounds", false)):
+		var min_cash_bf: Array = BigFrac.from_variant(String(_defaults.get("starting_silver_min", "10000")))
+		var max_cash_bf: Array = BigFrac.from_variant(String(_defaults.get("starting_silver_max", "200000")))
+		if BigFrac.cmp(cash_bf, min_cash_bf) < 0 or BigFrac.cmp(cash_bf, max_cash_bf) > 0:
+			_last_error = "起手銀兩超出開局允許範圍"
+			return {"ok": false, "error": _last_error}
+		var min_seed: int = int(_defaults.get("seed_min", 1))
+		var max_seed: int = int(_defaults.get("seed_max", 2147483647))
+		if use_seed < min_seed or use_seed > max_seed:
+			_last_error = "世界種子超出開局允許範圍"
+			return {"ok": false, "error": _last_error}
+
+	var load_res: Dictionary = WorldDataLoader.load_world_data("")
+	if not bool(load_res.get("ok", false)):
+		_last_error = String(load_res.get("error", "載入世界資料失敗"))
+		return load_res
+	var pre_bundle: Dictionary = load_res["bundle"]
+	var allowed_ships: Array = get_allowed_starting_ship_types(pre_bundle.get("ship_types", []))
+	var ship_allowed: bool = false
+	for ast_v in allowed_ships:
+		if String((ast_v as Dictionary).get("ship_type_id", "")) == cand_stype:
+			ship_allowed = true
+			break
+	if not ship_allowed:
+		_last_error = "開局起始船型僅限純商船（拒絕 '%s'）" % cand_stype
+		return {"ok": false, "error": _last_error}
+
+	var max_ce_ev: int = int(_defaults.get("city_expansion_max_events", 500))
 	var p_start: Dictionary = {
-		"player_id": _player_id,
-		"home_port_id": _player_home_port_id,
-		"starting_cash": String(player_start_overrides.get("starting_cash", player_start_overrides.get("starting_silver", _defaults.get("starting_silver", "50000")))),
-		"fleet_id": String(player_start_overrides.get("fleet_id", _defaults.get("initial_fleet_id", "player_fleet_1"))),
-		"ship_id": String(player_start_overrides.get("ship_id", _defaults.get("initial_ship_id", "player_ship_1"))),
-		"ship_type_id": String(player_start_overrides.get("ship_type_id", _defaults.get("initial_ship_type_id", "fuchuan"))),
+		"player_id": cand_pid,
+		"home_port_id": cand_home,
+		"starting_cash": cand_cash,
+		"fleet_id": cand_fid,
+		"ship_id": cand_sid,
+		"ship_type_id": cand_stype,
 		"create_home_warehouse": bool(player_start_overrides.get("create_home_warehouse", true)),
 	}
 	var overrides: Dictionary = {
 		"seed_override": use_seed,
-		"city_expansion_max_events": int(_defaults.get("city_expansion_max_events", 500)),
+		"city_expansion_max_events": max_ce_ev,
 		"player_start": p_start,
 	}
-	var res: Dictionary = WorldBuilder.load_and_build_world("", overrides)
+	var res: Dictionary = WorldBuilder.build_world_from_data(pre_bundle, overrides)
 	if not bool(res.get("ok", false)):
 		_last_error = String(res.get("error", "建立世界失敗"))
 		return res
@@ -245,7 +341,14 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_ledger = _built["ledger"]
 	_bundle = _built["bundle"]
 	_zone_scores = ((_built.get("city_expansion_config", {}) as Dictionary).get("housing_zone_scores", {}) as Dictionary)
-	_player_initial_fleet_id = String(_built.get("player_initial_fleet_id", _defaults.get("initial_fleet_id", "player_fleet_1")))
+	_player_id = cand_pid
+	_player_display_name = raw_firm
+	_player_home_port_id = cand_home
+	_player_initial_fleet_id = String(_built.get("player_initial_fleet_id", cand_fid))
+	_initial_ship_type_id = cand_stype
+	_effective_seed = use_seed
+	_starting_silver_str = cand_cash
+	_city_expansion_max_events = max_ce_ev
 	_player_account_idx = _ledger.find_account(Ledger.AccountType.PLAYER, _player_id)
 	var pa_raw: Variant = _built.get("player_account", null)
 	if pa_raw is Array:
@@ -261,6 +364,9 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	record_daily_price_snapshot()
 	_sim_speed = 1
 	_accum_ms = 0
+	_selected_fleet_id_hint = _player_initial_fleet_id
+	_focused_port_id_hint = _player_home_port_id
+	_camera_save_state.clear()
 	return {"ok": true}
 
 
@@ -3192,6 +3298,125 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		"tier_land_rents": tier_lr_refs,
 		"standard_max_workers": DEFAULT_WORKSHOP_WORKERS,
 	}
+
+
+func view_state_hints() -> Dictionary:
+	return {
+		"selected_fleet_id": _selected_fleet_id_hint,
+		"focused_port_id": _focused_port_id_hint,
+		"camera": _camera_save_state.duplicate(true),
+	}
+
+
+func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
+	var sel_fid: String = String(ui_view_state.get("selected_fleet_id", _selected_fleet_id_hint))
+	var foc_pid: String = String(ui_view_state.get("focused_port_id", _focused_port_id_hint))
+	var cam_v: Variant = ui_view_state.get("camera", _camera_save_state)
+	var cam_d: Dictionary = (cam_v as Dictionary).duplicate(true) if cam_v is Dictionary else {}
+	return {
+		"player_id": _player_id,
+		"player_display_name": _player_display_name,
+		"player_home_port_id": _player_home_port_id,
+		"player_initial_fleet_id": _player_initial_fleet_id,
+		"initial_ship_type_id": _initial_ship_type_id,
+		"effective_seed": _effective_seed,
+		"starting_silver_str": _starting_silver_str,
+		"city_expansion_max_events": _city_expansion_max_events,
+		"port_tier_ratchet": _port_tier_ratchet.duplicate(true),
+		"price_history_by_city": _price_history_by_city.duplicate(true),
+		"last_price_history_day": _last_price_history_day,
+		"sim_speed": _sim_speed,
+		"accum_ms": _accum_ms,
+		"selected_fleet_id": sel_fid,
+		"focused_port_id": foc_pid,
+		"camera": cam_d,
+	}
+
+
+func export_session_save_dict(
+		save_label: String = "",
+		ui_view_state: Dictionary = {},
+		saved_unix_sec: int = 0,
+		save_kind: String = "manual",
+		data_dir: String = "") -> Dictionary:
+	if _world == null or _built.is_empty():
+		return {"ok": false, "error": "尚無進行中的遊戲可存檔"}
+	var meta: Dictionary = {
+		"save_label": save_label,
+		"save_kind": save_kind,
+		"saved_unix_sec": saved_unix_sec,
+		"player_id": _player_id,
+		"firm_name": _player_display_name,
+		"home_port_id": _player_home_port_id,
+		"seed": _effective_seed,
+		"city_expansion_max_events": _city_expansion_max_events,
+		"initial_fleet_id": _player_initial_fleet_id,
+		"initial_ship_type_id": _initial_ship_type_id,
+	}
+	return WorldSave.export_world_save(_built, meta, ui_session_save_state(ui_view_state), data_dir)
+
+
+func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -> Dictionary:
+	_last_error = ""
+	var load_res: Dictionary = WorldSave.load_world_from_save_dict(save_dict, data_dir)
+	if not bool(load_res.get("ok", false)):
+		_last_error = String(load_res.get("error", "讀取存檔失敗"))
+		return load_res
+
+	var new_built: Dictionary = load_res["built"]
+	var new_world: World = new_built["world"]
+	var new_ledger: Ledger = new_built["ledger"]
+	var hdr: Dictionary = load_res["header"]
+	var ui_st: Dictionary = load_res.get("ui_session_state", {}) as Dictionary
+
+	var p_id: String = String(ui_st.get("player_id", hdr.get("player_id", _defaults.get("player_id", "player_1"))))
+	var p_idx: int = new_ledger.find_account(Ledger.AccountType.PLAYER, p_id)
+	if p_idx < 0:
+		_last_error = "存檔缺少玩家帳戶 %s" % p_id
+		return {"ok": false, "error": _last_error}
+
+	_built = new_built
+	_world = new_world
+	_ledger = new_ledger
+	_bundle = _built["bundle"]
+	_zone_scores = ((_built.get("city_expansion_config", {}) as Dictionary).get("housing_zone_scores", {}) as Dictionary)
+	_player_id = p_id
+	_player_display_name = String(ui_st.get("player_display_name", hdr.get("firm_name", _defaults.get("player_display_name", "大明海商"))))
+	_player_home_port_id = String(ui_st.get("player_home_port_id", hdr.get("home_port_id", "hongkong")))
+	_player_initial_fleet_id = String(ui_st.get("player_initial_fleet_id", hdr.get("initial_fleet_id", "player_fleet_1")))
+	_initial_ship_type_id = String(ui_st.get("initial_ship_type_id", hdr.get("initial_ship_type_id", "fuchuan")))
+	_effective_seed = int(ui_st.get("effective_seed", hdr.get("seed", 42)))
+	_starting_silver_str = String(ui_st.get("starting_silver_str", _defaults.get("starting_silver", "50000")))
+	_city_expansion_max_events = int(ui_st.get("city_expansion_max_events", hdr.get("city_expansion_max_events", 500)))
+	_player_account_idx = p_idx
+	_player_account_ref = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	_trader_archetypes_by_id = (_built.get("trader_archetypes", {}) as Dictionary).duplicate()
+	_index_metadata()
+
+	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
+	_refresh_port_tiers()
+	_price_history_by_city = (ui_st.get("price_history_by_city", {}) as Dictionary).duplicate(true)
+	_last_price_history_day = int(ui_st.get("last_price_history_day", _world.current_day()))
+	_sim_speed = clampi(int(ui_st.get("sim_speed", 1)), 0, MAX_SIM_SPEED)
+	_accum_ms = maxi(0, int(ui_st.get("accum_ms", 0)))
+	_selected_fleet_id_hint = String(ui_st.get("selected_fleet_id", _player_initial_fleet_id))
+	_focused_port_id_hint = String(ui_st.get("focused_port_id", _player_home_port_id))
+	var cam_v: Variant = ui_st.get("camera", {})
+	_camera_save_state = (cam_v as Dictionary).duplicate(true) if cam_v is Dictionary else {}
+	return {
+		"ok": true,
+		"header": hdr,
+		"redlines": load_res["redlines"],
+		"ui_view_state": view_state_hints(),
+	}
+
+
+func load_session_from_json(json_text: String, data_dir: String = "") -> Dictionary:
+	var pr: Dictionary = WorldSave.parse_save_json(json_text)
+	if not bool(pr.get("ok", false)):
+		_last_error = String(pr.get("error", ""))
+		return pr
+	return load_session_from_save_dict(pr["save_dict"] as Dictionary, data_dir)
 
 
 

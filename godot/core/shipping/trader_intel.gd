@@ -1492,6 +1492,77 @@ class CityMarketIntel:
 		_buy_orders_int_cache[good_id] = out
 		return out
 
+	func export_save_state() -> Dictionary:
+		return {
+			"city_id": city_id,
+			"qty_scale": qty_scale,
+			"money_scale": money_scale,
+			"trade_tax_rate": BigFrac.make(trade_tax_rate[0], trade_tax_rate[1]),
+			"daily_consumption": daily_consumption.duplicate(true),
+			"specialty_goods": specialty_goods.duplicate(true),
+			"stocks_by_good": stocks_by_good.duplicate(true),
+			"observed_tick": observed_tick,
+			"buy_orders_by_good": buy_orders_by_good.duplicate(true),
+			"true_daily_consumption": (true_daily_consumption as Dictionary).duplicate(true) if true_daily_consumption != null else null,
+			"local_daily_production": (local_daily_production as Dictionary).duplicate(true) if local_daily_production != null else null,
+			"total_population": total_population,
+			"active_workshop_counts_by_good": (active_workshop_counts_by_good as Dictionary).duplicate(true) if active_workshop_counts_by_good != null else null,
+			"is_unknown_fallback": is_unknown_fallback,
+			"k_buy": BigFrac.make(k_buy[0], k_buy[1]),
+			"k_sell": BigFrac.make(k_sell[0], k_sell[1]),
+			"is_five_band": is_five_band,
+		}
+
+	static func restore_save_state(st: Dictionary, p_price_model: Object) -> Dictionary:
+		var inst := CityMarketIntel.new()
+		inst.city_id = String(st["city_id"])
+		inst.qty_scale = int(st["qty_scale"])
+		inst.money_scale = int(st["money_scale"])
+		var ttr: Array = st["trade_tax_rate"]
+		inst.trade_tax_rate = BigFrac.make(ttr[0], ttr[1])
+		var tax_if: PackedInt64Array = _Core.big_frac_to_intfrac_or_empty(inst.trade_tax_rate)
+		if not tax_if.is_empty():
+			inst._tax_num_i = tax_if[0]
+			inst._tax_den_i = tax_if[1]
+		inst.price_model = p_price_model
+		var dc_in: Dictionary = (st["daily_consumption"] as Dictionary).duplicate(true)
+		inst.daily_consumption = dc_in
+		var dc_if_rebuilt: Dictionary = {}
+		for gs_v in dc_in:
+			var p_if: PackedInt64Array = _Core.big_frac_to_intfrac_or_empty(dc_in[gs_v] as Array)
+			if not p_if.is_empty():
+				dc_if_rebuilt[String(gs_v)] = p_if
+		inst.daily_consumption_if = dc_if_rebuilt
+		inst.specialty_goods = (st["specialty_goods"] as Dictionary).duplicate(true)
+		inst.stocks_by_good = (st["stocks_by_good"] as Dictionary).duplicate(true)
+		inst.observed_tick = int(st["observed_tick"])
+		inst.buy_orders_by_good = (st["buy_orders_by_good"] as Dictionary).duplicate(true)
+		var tdc_v: Variant = st.get("true_daily_consumption", null)
+		inst.true_daily_consumption = (tdc_v as Dictionary).duplicate(true) if tdc_v != null else null
+		var ldp_v: Variant = st.get("local_daily_production", null)
+		inst.local_daily_production = (ldp_v as Dictionary).duplicate(true) if ldp_v != null else null
+		inst.total_population = st.get("total_population", null)
+		var wsc_v: Variant = st.get("active_workshop_counts_by_good", null)
+		inst.active_workshop_counts_by_good = (wsc_v as Dictionary).duplicate(true) if wsc_v != null else null
+		inst.is_unknown_fallback = bool(st["is_unknown_fallback"])
+		var kb: Array = st["k_buy"]
+		var ks: Array = st["k_sell"]
+		inst.k_buy = BigFrac.make(kb[0], kb[1])
+		inst.k_sell = BigFrac.make(ks[0], ks[1])
+		inst.is_five_band = bool(st["is_five_band"])
+		var tset: Dictionary = {}
+		for gs in inst.stocks_by_good:
+			tset[gs] = true
+		for gs in inst.daily_consumption:
+			tset[gs] = true
+		for gs in inst.buy_orders_by_good:
+			tset[gs] = true
+		var tlist: Array = tset.keys()
+		tlist.sort()
+		inst._tradable_goods_cache = PackedStringArray(tlist)
+		inst._tradable_goods_set = tset
+		return {"ok": true, "intel": inst}
+
 
 static func make_city_market_intel(fields: Dictionary) -> Dictionary:
 	Int128Math.clear_error()

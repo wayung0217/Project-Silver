@@ -666,6 +666,32 @@ class FleetInstance extends RefCounted:
 		_repair_complete_tick = p_repair_complete_tick
 		_min_depart_tick_floor = p_min_depart_tick_floor
 
+	func export_save_state() -> Dictionary:
+		var ship_rows: Array = []
+		for sh_v in _ships:
+			var sh: Dictionary = sh_v
+			ship_rows.append({
+				"ship_id": String(sh["ship_id"]),
+				"ship_type_id": String(sh["ship_type_id"]),
+				"crew_count": int(sh["crew_count"]),
+				"hull_scale": int(sh["hull_scale"]),
+				"current_hull_raw": int(sh["current_hull_raw"]),
+			})
+		return {
+			"fleet_id": _fleet_id,
+			"owner_account_idx": _owner_account_idx,
+			"owner_account_ref": [String(_owner_account_ref[ACCT_TYPE_POS]), String(_owner_account_ref[ACCT_ENTITY_POS])],
+			"ships": ship_rows,
+			"status": _status,
+			"current_port_id": _current_port_id,
+			"arrived_tick": _arrived_tick,
+			"home_port_id": _home_port_id,
+			"voyage": (_voyage as Dictionary).duplicate(true) if _voyage != null else null,
+			"cargo_hold": _cargo_hold.export_save_state(),
+			"repair_complete_tick": _repair_complete_tick,
+			"min_depart_tick_floor": _min_depart_tick_floor,
+		}
+
 	func start_voyage(p_voyage: Dictionary) -> bool:
 		if _status != STATUS_DOCKED:
 			Int128Math._fail(ERR_NOT_DOCKED)
@@ -1259,6 +1285,75 @@ class FleetRegistry extends RefCounted:
 		if not fl.start_voyage(voy_res["state"]):
 			return {"ok": false, "error": Int128Math.take_error()}
 		return {"ok": true, "voyage": voy_res["state"]}
+
+	func export_save_state() -> Dictionary:
+		var fleet_list: Array = []
+		for fl_v in list_fleets():
+			fleet_list.append((fl_v as FleetInstance).export_save_state())
+		return {
+			"qty_scale": _qty_scale,
+			"money_scale": _money_scale,
+			"fleets": fleet_list,
+		}
+
+	func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, make_ship_fn: Callable) -> Dictionary:
+		if int(st.get("qty_scale", -1)) != _qty_scale or int(st.get("money_scale", -1)) != _money_scale:
+			return {"ok": false, "error": "FleetRegistry scale 不符"}
+		_fleets.clear()
+		_ship_ids.clear()
+		_invalidate_fleet_list_caches()
+		Int128Math.clear_error()
+		for fl_v in st.get("fleets", []):
+			var fl_st: Dictionary = fl_v
+			var ships_rebuilt: Array = []
+			for sh_v in fl_st.get("ships", []):
+				var sh_d: Dictionary = sh_v
+				var st_id: String = String(sh_d["ship_type_id"])
+				if not ship_type_specs.has(st_id):
+					return {"ok": false, "error": "未知船型 %s" % st_id}
+				var sh_res: Dictionary = make_ship_fn.call(
+					String(sh_d["ship_id"]),
+					ship_type_specs[st_id],
+					int(sh_d["crew_count"]),
+					int(sh_d["hull_scale"]),
+					int(sh_d["current_hull_raw"])
+				)
+				if not sh_res.get("ok", false):
+					return sh_res
+				var ship_obj: Dictionary = sh_res["ship"]
+				ships_rebuilt.append(ship_obj)
+				_ship_ids[String(ship_obj["ship_id"])] = true
+			var init_port: String = String(fl_st["current_port_id"]) if fl_st.get("current_port_id", null) != null else (String(fl_st["home_port_id"]) if fl_st.get("home_port_id", null) != null else "__at_sea__")
+			var fl := FleetInstance.new(
+				String(fl_st["fleet_id"]),
+				int(fl_st["owner_account_idx"]),
+				fl_st["owner_account_ref"] as Array,
+				ships_rebuilt,
+				init_port,
+				_qty_scale,
+				_money_scale,
+				int(fl_st["arrived_tick"]),
+				fl_st.get("home_port_id", null),
+				int(fl_st["repair_complete_tick"]),
+				int(fl_st["min_depart_tick_floor"])
+			)
+			if not fl.is_valid:
+				return {"ok": false, "error": "FleetInstance 還原無效"}
+			fl._status = String(fl_st["status"])
+			fl._current_port_id = fl_st.get("current_port_id", null)
+			fl._arrived_tick = int(fl_st["arrived_tick"])
+			fl._home_port_id = fl_st.get("home_port_id", null)
+			var voy_v: Variant = fl_st.get("voyage", null)
+			fl._voyage = (voy_v as Dictionary).duplicate(true) if voy_v != null else null
+			fl._repair_complete_tick = int(fl_st["repair_complete_tick"])
+			fl._min_depart_tick_floor = int(fl_st["min_depart_tick_floor"])
+			var ch_res: Dictionary = fl._cargo_hold.restore_save_state(fl_st["cargo_hold"] as Dictionary)
+			if not bool(ch_res.get("ok", false)):
+				return ch_res
+			fl._refresh_ship_caches()
+			_fleets[fl.fleet_id] = fl
+		_invalidate_fleet_list_caches()
+		return {"ok": true}
 
 
 # ================================================================ 全世界貨物守恆

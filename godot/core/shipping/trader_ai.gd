@@ -4610,3 +4610,130 @@ static func _seek_cand_less(a: Array, b: Array) -> bool:
 	if c != 0:
 		return c < 0
 	return String(a[1]) < String(b[1])
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"last_arrival_processed_tick": _last_arrival_processed_tick.duplicate(true),
+		"idle_next_check_tick": _idle_next_check_tick.duplicate(true),
+		"forced_liquidation_goods": _forced_liquidation_goods.duplicate(true),
+		"initial_stagger_initialized": _initial_stagger_initialized,
+		"initial_start_tick": _initial_start_tick.duplicate(true),
+		"away_hops": _away_hops.duplicate(true),
+		"planned_returns": _planned_returns.duplicate(true),
+		"planned_reposition_buys": _planned_reposition_buys.duplicate(true),
+		"fleet_stats": _fleet_stats.duplicate(true),
+		"exp_window_trade_dispatches": _exp_window_trade_dispatches.duplicate(true),
+		"exp_window_trade_load_sum": _exp_window_trade_load_sum.duplicate(true),
+		"pending_ship_expansion": _pending_ship_expansion.duplicate(true),
+		"pending_expansion_approved_day": _pending_expansion_approved_day.duplicate(true),
+		"added_ship_seq": _added_ship_seq.duplicate(true),
+		"added_ship_crews": _added_ship_crews.duplicate(true),
+		"last_review_operating_net_raw": _last_review_operating_net_raw.duplicate(true),
+		"pending_review_operating_net_raw": _pending_review_operating_net_raw.duplicate(true),
+		"exp_ledger_cursor": _exp_ledger_cursor,
+		"mandates": _mandates.duplicate(true),
+		"advisor_owner_phase": _advisor_owner_phase.duplicate(true),
+		"advisor_phases_initialized": _advisor_phases_initialized,
+		"advisor_phases_injected": _advisor_phases_injected,
+		"injected_dispersion_picks": _injected_dispersion_picks.duplicate(true),
+		"burn_memory": _burn_memory.duplicate(true),
+		"pending_leg_expectations": _pending_leg_expectations.duplicate(true),
+		"liner_unprofitable_streak": _liner_unprofitable_streak.duplicate(true),
+		"liner_last_fail_mark": _liner_last_fail_mark.duplicate(true),
+		"broken_liner_fleets": _broken_liner_fleets.duplicate(true),
+		"last_emergency_replan_tick": _last_emergency_replan_tick.duplicate(true),
+		"decision_evaluations": _decision_evaluations,
+		"idle_cooldown_skips": _idle_cooldown_skips,
+		"quick_reject_skips": _quick_reject_skips,
+		"trade_dispatches": _trade_dispatches,
+		"reposition_dispatches": _reposition_dispatches,
+		"stop_loss_local_liquidations": _stop_loss_local_liquidations,
+		"stop_loss_relocation_dispatches": _stop_loss_relocation_dispatches,
+		"buy_order_deliveries": _buy_order_deliveries,
+		"ships_added": _ships_added,
+		"crew_added": _crew_added,
+		"ship_purchase_spend_raw": _ship_purchase_spend_raw,
+		"stop_loss_local_sold_qty_raw": _stop_loss_local_sold_qty_raw,
+		"stop_loss_relocation_qty_raw": _stop_loss_relocation_qty_raw,
+		"expected_trade_profit_raw_total": _expected_trade_profit_raw_total,
+		"top_k_dispersed_dispatches": _top_k_dispersed_dispatches,
+		"preventive_restock_dispatches": _preventive_restock_dispatches,
+		"liner_trade_dispatches": _liner_trade_dispatches,
+		"liner_empty_reposition_dispatches": _liner_empty_reposition_dispatches,
+		"liner_skip_stop_dispatches": _liner_skip_stop_dispatches,
+		"liner_circuit_breaker_triggers": _liner_circuit_breaker_triggers,
+		"advisor_reviews_run": _advisor_reviews_run,
+		"burn_memory_records_logged": _burn_memory_records_logged,
+		"roamer_trade_dispatches": _roamer_trade_dispatches,
+		"liner_stop_loss_local_liquidations": _liner_stop_loss_local_liquidations,
+		"roamer_stop_loss_local_liquidations": _roamer_stop_loss_local_liquidations,
+		"liner_stop_loss_local_sold_qty_raw": _liner_stop_loss_local_sold_qty_raw,
+		"roamer_stop_loss_local_sold_qty_raw": _roamer_stop_loss_local_sold_qty_raw,
+		"non_trade_ship_ai_purchase_count": _non_trade_ship_ai_purchase_count,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	_last_arrival_processed_tick = (st["last_arrival_processed_tick"] as Dictionary).duplicate(true)
+	_idle_next_check_tick = (st["idle_next_check_tick"] as Dictionary).duplicate(true)
+	_forced_liquidation_goods = (st["forced_liquidation_goods"] as Dictionary).duplicate(true)
+	_initial_stagger_initialized = bool(st["initial_stagger_initialized"])
+	_initial_start_tick = (st["initial_start_tick"] as Dictionary).duplicate(true)
+	_away_hops = (st["away_hops"] as Dictionary).duplicate(true)
+	_planned_returns = (st["planned_returns"] as Dictionary).duplicate(true)
+	_planned_reposition_buys = (st["planned_reposition_buys"] as Dictionary).duplicate(true)
+	_fleet_stats = (st["fleet_stats"] as Dictionary).duplicate(true)
+	_exp_window_trade_dispatches = (st["exp_window_trade_dispatches"] as Dictionary).duplicate(true)
+	_exp_window_trade_load_sum = (st["exp_window_trade_load_sum"] as Dictionary).duplicate(true)
+	_pending_ship_expansion = (st["pending_ship_expansion"] as Dictionary).duplicate(true)
+	_pending_expansion_approved_day = (st["pending_expansion_approved_day"] as Dictionary).duplicate(true)
+	_added_ship_seq = (st["added_ship_seq"] as Dictionary).duplicate(true)
+	_added_ship_crews = (st["added_ship_crews"] as Dictionary).duplicate(true)
+	_last_review_operating_net_raw = (st["last_review_operating_net_raw"] as Dictionary).duplicate(true)
+	_pending_review_operating_net_raw = (st["pending_review_operating_net_raw"] as Dictionary).duplicate(true)
+	_exp_ledger_cursor = int(st["exp_ledger_cursor"])
+	_mandates = (st["mandates"] as Dictionary).duplicate(true)
+	_advisor_owner_phase = (st["advisor_owner_phase"] as Dictionary).duplicate(true)
+	_advisor_phases_initialized = bool(st["advisor_phases_initialized"])
+	_advisor_phases_injected = bool(st["advisor_phases_injected"])
+	_injected_dispersion_picks = (st["injected_dispersion_picks"] as Dictionary).duplicate(true)
+	_burn_memory = (st["burn_memory"] as Dictionary).duplicate(true)
+	_pending_leg_expectations = (st["pending_leg_expectations"] as Dictionary).duplicate(true)
+	_liner_unprofitable_streak = (st["liner_unprofitable_streak"] as Dictionary).duplicate(true)
+	_liner_last_fail_mark = (st["liner_last_fail_mark"] as Dictionary).duplicate(true)
+	_broken_liner_fleets = (st["broken_liner_fleets"] as Dictionary).duplicate(true)
+	_last_emergency_replan_tick = (st["last_emergency_replan_tick"] as Dictionary).duplicate(true)
+	_decision_evaluations = int(st["decision_evaluations"])
+	_idle_cooldown_skips = int(st["idle_cooldown_skips"])
+	_quick_reject_skips = int(st["quick_reject_skips"])
+	_trade_dispatches = int(st["trade_dispatches"])
+	_reposition_dispatches = int(st["reposition_dispatches"])
+	_stop_loss_local_liquidations = int(st["stop_loss_local_liquidations"])
+	_stop_loss_relocation_dispatches = int(st["stop_loss_relocation_dispatches"])
+	_buy_order_deliveries = int(st["buy_order_deliveries"])
+	_ships_added = int(st["ships_added"])
+	_crew_added = int(st["crew_added"])
+	_ship_purchase_spend_raw = int(st["ship_purchase_spend_raw"])
+	_stop_loss_local_sold_qty_raw = int(st["stop_loss_local_sold_qty_raw"])
+	_stop_loss_relocation_qty_raw = int(st["stop_loss_relocation_qty_raw"])
+	_expected_trade_profit_raw_total = int(st["expected_trade_profit_raw_total"])
+	_top_k_dispersed_dispatches = int(st["top_k_dispersed_dispatches"])
+	_preventive_restock_dispatches = int(st["preventive_restock_dispatches"])
+	_liner_trade_dispatches = int(st["liner_trade_dispatches"])
+	_liner_empty_reposition_dispatches = int(st["liner_empty_reposition_dispatches"])
+	_liner_skip_stop_dispatches = int(st["liner_skip_stop_dispatches"])
+	_liner_circuit_breaker_triggers = int(st["liner_circuit_breaker_triggers"])
+	_advisor_reviews_run = int(st["advisor_reviews_run"])
+	_burn_memory_records_logged = int(st["burn_memory_records_logged"])
+	_roamer_trade_dispatches = int(st["roamer_trade_dispatches"])
+	_liner_stop_loss_local_liquidations = int(st["liner_stop_loss_local_liquidations"])
+	_roamer_stop_loss_local_liquidations = int(st["roamer_stop_loss_local_liquidations"])
+	_liner_stop_loss_local_sold_qty_raw = int(st["liner_stop_loss_local_sold_qty_raw"])
+	_roamer_stop_loss_local_sold_qty_raw = int(st["roamer_stop_loss_local_sold_qty_raw"])
+	_non_trade_ship_ai_purchase_count = int(st["non_trade_ship_ai_purchase_count"])
+	_sea_distance_cache_cities = PackedStringArray()
+	_sea_distance_cache.clear()
+	_per_good_spaces_micro_cache.clear()
+	_per_good_spaces_source_ref = null
+	return {"ok": true}

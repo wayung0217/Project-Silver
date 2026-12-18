@@ -1697,3 +1697,98 @@ func advance_day() -> Dictionary:
 		"tick_reports": tick_reports,
 		"settlement": st_dict,
 	}
+
+
+func export_save_state() -> Dictionary:
+	var cities_out: Dictionary = {}
+	for cid_s in _city_ids:
+		var sim: SingleCitySimulation = _cities[cid_s]
+		cities_out[cid_s] = sim.export_save_state()
+	var routes_out: Dictionary = {}
+	for fid_v in _auto_routes:
+		routes_out[String(fid_v)] = (_auto_routes[fid_v] as AutoRoute.RouteController).export_save_state()
+	return {
+		"current_tick": _current_tick,
+		"current_day": _current_day,
+		"day_start_goods": _day_start_goods.duplicate(true),
+		"ledger": _ledger.export_save_state(),
+		"cities": cities_out,
+		"fleet_registry": _fleet_registry.export_save_state(),
+		"auto_routes": routes_out,
+		"hull_repair": _hull_repair_manager.export_save_state() if _hull_repair_manager != null else null,
+		"harbor_lighterage": _harbor_lighterage_manager.export_save_state() if _harbor_lighterage_manager != null else null,
+		"shipbuilding": _shipbuilding_manager.export_save_state() if _shipbuilding_manager != null else null,
+		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
+		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
+		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
+		"accounting": _accounting_engine.export_save_state() if _accounting_engine != null else null,
+	}
+
+
+func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model: Object) -> Dictionary:
+	var led_res: Dictionary = _ledger.restore_save_state(st["ledger"] as Dictionary)
+	if not bool(led_res.get("ok", false)):
+		return led_res
+
+	var cities_in: Dictionary = st["cities"]
+	if cities_in.size() != _city_ids.size():
+		return {"ok": false, "error": "城市數量與世界資料不符"}
+	for cid_s in _city_ids:
+		if not cities_in.has(cid_s):
+			return {"ok": false, "error": "存檔缺少城市 %s" % cid_s}
+		var sim: SingleCitySimulation = _cities[cid_s]
+		var c_res: Dictionary = sim.restore_save_state(cities_in[cid_s] as Dictionary)
+		if not bool(c_res.get("ok", false)):
+			return c_res
+
+	var fl_res: Dictionary = _fleet_registry.restore_save_state(st["fleet_registry"] as Dictionary, ship_type_specs, Callable(Fleet, "make_ship"))
+	if not bool(fl_res.get("ok", false)):
+		return fl_res
+
+	_auto_routes.clear()
+	var routes_in: Dictionary = st.get("auto_routes", {})
+	for fid_v in routes_in:
+		_auto_routes[String(fid_v)] = AutoRoute.RouteController.restore_save_state(routes_in[fid_v] as Dictionary)
+
+	if _hull_repair_manager != null and st.get("hull_repair", null) != null:
+		var hr_res: Dictionary = _hull_repair_manager.restore_save_state(st["hull_repair"] as Dictionary)
+		if not bool(hr_res.get("ok", false)):
+			return hr_res
+	if _harbor_lighterage_manager != null and st.get("harbor_lighterage", null) != null:
+		var hl_res: Dictionary = _harbor_lighterage_manager.restore_save_state(st["harbor_lighterage"] as Dictionary)
+		if not bool(hl_res.get("ok", false)):
+			return hl_res
+	if _shipbuilding_manager != null and st.get("shipbuilding", null) != null:
+		var sb_res: Dictionary = _shipbuilding_manager.restore_save_state(st["shipbuilding"] as Dictionary)
+		if not bool(sb_res.get("ok", false)):
+			return sb_res
+	if _city_expansion_handler != null and st.get("city_expansion", null) != null:
+		var ce_res: Dictionary = (_city_expansion_handler as Object).call("restore_save_state", st["city_expansion"] as Dictionary)
+		if not bool(ce_res.get("ok", false)):
+			return ce_res
+	if _intel_sync_hook != null and st.get("broker_intel", null) != null:
+		var bi_res: Dictionary = (_intel_sync_hook as Object).call("restore_save_state", st["broker_intel"] as Dictionary, price_model)
+		if not bool(bi_res.get("ok", false)):
+			return bi_res
+	if _trader_ai_handler != null and st.get("trader_ai", null) != null:
+		var ta_res: Dictionary = (_trader_ai_handler as Object).call("restore_save_state", st["trader_ai"] as Dictionary)
+		if not bool(ta_res.get("ok", false)):
+			return ta_res
+	if _accounting_engine != null and st.get("accounting", null) != null:
+		var acc_res: Dictionary = _accounting_engine.restore_save_state(st["accounting"] as Dictionary)
+		if not bool(acc_res.get("ok", false)):
+			return acc_res
+
+	_current_tick = int(st["current_tick"])
+	_current_day = int(st["current_day"])
+	_day_start_goods = (st["day_start_goods"] as Dictionary).duplicate(true)
+
+	if _shipbuilding_manager != null:
+		var sb_cb: Callable = Callable(self, "_on_shipbuilding_buy_order_delivery")
+		for cid_s in _city_ids:
+			(_cities[cid_s] as SingleCitySimulation).set_shipbuilding_delivery_callback(sb_cb)
+
+	_init_reusable_world_ctx()
+	_sync_world_ctx_clock()
+	_phase_timings_usec = null
+	return {"ok": true}

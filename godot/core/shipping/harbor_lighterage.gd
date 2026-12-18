@@ -567,3 +567,17 @@ func apply_arrival_lighterage(
 			"revenue_transfers": posted.duplicate(true),
 		}],
 	}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"enabled": _enabled,
+		"telemetry": telemetry.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if bool(st.get("enabled", false)) != _enabled:
+		return {"ok": false, "error": "HarborLighterage enabled 不符"}
+	telemetry = (st["telemetry"] as Dictionary).duplicate(true)
+	return {"ok": true}

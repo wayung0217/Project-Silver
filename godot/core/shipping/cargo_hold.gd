@@ -322,3 +322,42 @@ func increment_all_hops() -> void:
 	for gid in list_active_goods():
 		var age: PackedInt64Array = _lot_ages[gid]
 		_lot_ages[gid] = PackedInt64Array([age[AGE_HOPS] + 1, age[AGE_FIRST_TICK]])
+
+
+func export_save_state() -> Dictionary:
+	var active_slots: Dictionary = {}
+	for gid_v in _slots:
+		var slot: PackedInt64Array = _slots[gid_v]
+		if slot[SLOT_QTY] > 0:
+			active_slots[String(gid_v)] = slot.duplicate()
+	return {
+		"qty_scale": qty_scale,
+		"money_scale": money_scale,
+		"slots": active_slots,
+		"lot_ages": _lot_ages.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if int(st.get("qty_scale", -1)) != qty_scale or int(st.get("money_scale", -1)) != money_scale:
+		return {"ok": false, "error": "CargoHold scale 不符"}
+	_slots.clear()
+	_lot_ages.clear()
+	var slots_in: Dictionary = st.get("slots", {})
+	for gid_v in slots_in:
+		var gid: String = String(gid_v)
+		var slot: PackedInt64Array = slots_in[gid_v]
+		if slot.size() != SLOT_SIZE or slot[SLOT_QTY] < 0 or slot[SLOT_COST] < 0 or slot[SLOT_EX_TAX] < 0:
+			return {"ok": false, "error": "CargoHold slot 無效"}
+		if slot[SLOT_QTY] == 0 and (slot[SLOT_COST] != 0 or slot[SLOT_EX_TAX] != 0):
+			return {"ok": false, "error": "CargoHold 空槽非零成本"}
+		if slot[SLOT_QTY] > 0:
+			_slots[gid] = slot.duplicate()
+	var ages_in: Dictionary = st.get("lot_ages", {})
+	for gid_v in ages_in:
+		var gid: String = String(gid_v)
+		var age: PackedInt64Array = ages_in[gid_v]
+		if age.size() != AGE_SIZE or age[AGE_HOPS] < 0 or age[AGE_FIRST_TICK] < 0:
+			return {"ok": false, "error": "CargoHold lot_age 無效"}
+		_lot_ages[gid] = age.duplicate()
+	return {"ok": true}

@@ -1885,3 +1885,24 @@ func claim_order(
 		},
 		"accounting_events": events,
 	}
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"orders": _orders.duplicate(true),
+		"orders_by_port": _orders_by_port.duplicate(true),
+		"pending_order_ids": _pending_order_ids.duplicate(true),
+		"next_order_seq": _next_order_seq,
+		"next_slipway_seq": _next_slipway_seq,
+		"telemetry": _telemetry.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	_orders = (st["orders"] as Dictionary).duplicate(true)
+	_orders_by_port = (st["orders_by_port"] as Dictionary).duplicate(true)
+	_pending_order_ids = (st["pending_order_ids"] as Array).duplicate(true)
+	_next_order_seq = int(st["next_order_seq"])
+	_next_slipway_seq = int(st["next_slipway_seq"])
+	_telemetry = (st["telemetry"] as Dictionary).duplicate(true)
+	return {"ok": true}

@@ -239,6 +239,21 @@ class HousingZoneQuota extends RefCounted:
 		_used[ring] = int(_used[ring]) + int(beds)
 		return res
 
+	func export_save_state() -> Dictionary:
+		return {
+			"scores": _scores.duplicate(true),
+			"inner_capacity": _inner_capacity,
+			"outer_capacity": _outer_capacity,
+			"used": _used.duplicate(true),
+		}
+
+	func restore_save_state(st: Dictionary) -> Dictionary:
+		_scores = (st["scores"] as Dictionary).duplicate(true)
+		_inner_capacity = int(st["inner_capacity"])
+		_outer_capacity = int(st["outer_capacity"])
+		_used = (st["used"] as Dictionary).duplicate(true)
+		return {"ok": true}
+
 
 static func create_housing_zone_quota(
 		inner_core_score: Variant,
@@ -1368,3 +1383,33 @@ func has_gathering_city_construction_for_good(good_id: String) -> bool:
 		if project_shortfall_of(p, good_id) > 0:
 			return true
 	return false
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"city_id": _city_id,
+		"qty_scale": _qty_scale,
+		"money_scale": _money_scale,
+		"projects": _projects.duplicate(true),
+		"active_project_ids": _active_project_ids.duplicate(true),
+		"used_building_ids": _used_building_ids.duplicate(true),
+		"used_workshop_ids": _used_workshop_ids.duplicate(true),
+		"next_seq": _next_seq,
+		"housing_zone_quota": _housing_zone_quota.export_save_state() if _housing_zone_quota != null else null,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if String(st.get("city_id", "")) != _city_id or int(st.get("qty_scale", -1)) != _qty_scale or int(st.get("money_scale", -1)) != _money_scale:
+		return {"ok": false, "error": "ConstructionManager 識別不符"}
+	_projects = (st["projects"] as Dictionary).duplicate(true)
+	_active_project_ids = (st["active_project_ids"] as Dictionary).duplicate(true)
+	_used_building_ids = (st["used_building_ids"] as Dictionary).duplicate(true)
+	_used_workshop_ids = (st["used_workshop_ids"] as Dictionary).duplicate(true)
+	_next_seq = int(st["next_seq"])
+	var hz_v: Variant = st.get("housing_zone_quota", null)
+	if hz_v != null and _housing_zone_quota != null:
+		var r: Dictionary = (_housing_zone_quota as HousingZoneQuota).restore_save_state(hz_v as Dictionary)
+		if not bool(r.get("ok", false)):
+			return r
+	return {"ok": true}

@@ -431,6 +431,58 @@ class PnLBucket:
 			payload["capex_workshop_text"] = PureFormat.format_money_raw(capex_workshop_raw, money_scale)
 		return payload
 
+	func export_save_state() -> Dictionary:
+		return {
+			"sales_revenue_raw": sales_revenue_raw,
+			"repair_income_raw": repair_income_raw,
+			"shipbuilding_income_raw": shipbuilding_income_raw,
+			"lighterage_income_raw": lighterage_income_raw,
+			"rent_income_raw": rent_income_raw,
+			"city_tax_income_raw": city_tax_income_raw,
+			"gov_tax_income_raw": gov_tax_income_raw,
+			"land_rent_income_raw": land_rent_income_raw,
+			"cogs_raw": cogs_raw,
+			"trade_tax_raw": trade_tax_raw,
+			"crew_wages_raw": crew_wages_raw,
+			"ship_repair_raw": ship_repair_raw,
+			"lighterage_fee_raw": lighterage_fee_raw,
+			"workshop_wages_raw": workshop_wages_raw,
+			"land_rent_raw": land_rent_raw,
+			"capex_ship_purchase_raw": capex_ship_purchase_raw,
+			"capex_construction_cash_raw": capex_construction_cash_raw,
+			"capex_construction_materials_raw": capex_construction_materials_raw,
+			"capex_housing_raw": capex_housing_raw,
+			"capex_workshop_raw": capex_workshop_raw,
+			"non_operating_net_raw": non_operating_net_raw,
+			"non_operating_expense_raw": non_operating_expense_raw,
+		}
+
+	static func restore_save_state(st: Dictionary) -> PnLBucket:
+		var b := PnLBucket.new()
+		b.sales_revenue_raw = int(st["sales_revenue_raw"])
+		b.repair_income_raw = int(st["repair_income_raw"])
+		b.shipbuilding_income_raw = int(st["shipbuilding_income_raw"])
+		b.lighterage_income_raw = int(st["lighterage_income_raw"])
+		b.rent_income_raw = int(st["rent_income_raw"])
+		b.city_tax_income_raw = int(st["city_tax_income_raw"])
+		b.gov_tax_income_raw = int(st["gov_tax_income_raw"])
+		b.land_rent_income_raw = int(st["land_rent_income_raw"])
+		b.cogs_raw = int(st["cogs_raw"])
+		b.trade_tax_raw = int(st["trade_tax_raw"])
+		b.crew_wages_raw = int(st["crew_wages_raw"])
+		b.ship_repair_raw = int(st["ship_repair_raw"])
+		b.lighterage_fee_raw = int(st["lighterage_fee_raw"])
+		b.workshop_wages_raw = int(st["workshop_wages_raw"])
+		b.land_rent_raw = int(st["land_rent_raw"])
+		b.capex_ship_purchase_raw = int(st["capex_ship_purchase_raw"])
+		b.capex_construction_cash_raw = int(st["capex_construction_cash_raw"])
+		b.capex_construction_materials_raw = int(st["capex_construction_materials_raw"])
+		b.capex_housing_raw = int(st["capex_housing_raw"])
+		b.capex_workshop_raw = int(st["capex_workshop_raw"])
+		b.non_operating_net_raw = int(st["non_operating_net_raw"])
+		b.non_operating_expense_raw = int(st["non_operating_expense_raw"])
+		return b
+
 
 ## 工坊群組（owner × city × recipe）O(1) 內部轉移價管理損益桶（對齊 WorkshopGroupPnLBucket）。
 class WorkshopGroupPnLBucket:
@@ -516,10 +568,63 @@ class WorkshopGroupPnLBucket:
 			payload["land_rent_text"] = PureFormat.format_money_raw(land_rent_raw, money_scale)
 		return payload
 
+	func export_save_state() -> Dictionary:
+		return {
+			"owner_account_ref": [String(owner_account_ref[0]), String(owner_account_ref[1])],
+			"owner_key": owner_key,
+			"city_id": city_id,
+			"recipe_id": recipe_id,
+			"output_good_id": output_good_id,
+			"internal_output_value_raw": internal_output_value_raw,
+			"internal_input_cost_raw": internal_input_cost_raw,
+			"wages_paid_raw": wages_paid_raw,
+			"land_rent_raw": land_rent_raw,
+			"mothball_maintenance_raw": mothball_maintenance_raw,
+			"output_qty_raw": output_qty_raw,
+			"workshop_days": workshop_days,
+			"producing_days": producing_days,
+			"locked_worker_days": locked_worker_days,
+			"max_worker_days": max_worker_days,
+			"day_out_raw": _day_out_raw,
+			"day_in_raw": _day_in_raw.duplicate(true),
+		}
+
+	static func restore_save_state(st: Dictionary) -> WorkshopGroupPnLBucket:
+		var oa: Array = st["owner_account_ref"]
+		var g := WorkshopGroupPnLBucket.new(
+			[String(oa[0]), String(oa[1])],
+			String(st["owner_key"]),
+			String(st["city_id"]),
+			String(st["recipe_id"]),
+			String(st["output_good_id"])
+		)
+		g.internal_output_value_raw = int(st["internal_output_value_raw"])
+		g.internal_input_cost_raw = int(st["internal_input_cost_raw"])
+		g.wages_paid_raw = int(st["wages_paid_raw"])
+		g.land_rent_raw = int(st["land_rent_raw"])
+		g.mothball_maintenance_raw = int(st["mothball_maintenance_raw"])
+		g.output_qty_raw = int(st["output_qty_raw"])
+		g.workshop_days = int(st["workshop_days"])
+		g.producing_days = int(st["producing_days"])
+		g.locked_worker_days = int(st["locked_worker_days"])
+		g.max_worker_days = int(st["max_worker_days"])
+		g._day_out_raw = int(st["day_out_raw"])
+		g._day_in_raw = (st["day_in_raw"] as Dictionary).duplicate(true)
+		return g
+
 
 class WorkshopTierStats:
 	var bucket: PnLBucket = PnLBucket.new()
 	var workshop_days: int = 0
+
+	func export_save_state() -> Dictionary:
+		return {"bucket": bucket.export_save_state(), "workshop_days": workshop_days}
+
+	static func restore_save_state(st: Dictionary) -> WorkshopTierStats:
+		var ws := WorkshopTierStats.new()
+		ws.bucket = PnLBucket.restore_save_state(st["bucket"] as Dictionary)
+		ws.workshop_days = int(st["workshop_days"])
+		return ws
 
 
 class HousingZoneStats:
@@ -527,6 +632,22 @@ class HousingZoneStats:
 	var land_rent_raw: int = 0
 	var building_days: int = 0
 	var bed_days: int = 0
+
+	func export_save_state() -> Dictionary:
+		return {
+			"rent_raw": rent_raw,
+			"land_rent_raw": land_rent_raw,
+			"building_days": building_days,
+			"bed_days": bed_days,
+		}
+
+	static func restore_save_state(st: Dictionary) -> HousingZoneStats:
+		var hz := HousingZoneStats.new()
+		hz.rent_raw = int(st["rent_raw"])
+		hz.land_rent_raw = int(st["land_rent_raw"])
+		hz.building_days = int(st["building_days"])
+		hz.bed_days = int(st["bed_days"])
+		return hz
 
 
 # ---------------------------------------------------------------- 實例狀態與建構
@@ -2657,3 +2778,140 @@ func export_exact_summary(ctx: Dictionary, options: Dictionary = {}) -> Dictiona
 		"housing": h_tracks,
 	}
 	return payload
+
+
+static func _sorted_str_keys(mp: Dictionary) -> Array:
+	var out: Array = []
+	for k_v in mp:
+		out.append(String(k_v))
+	out.sort()
+	return out
+
+
+func _relink_alias_buckets(ids: Array, acct_type_str: String) -> Dictionary:
+	var out: Dictionary = {}
+	for id_v in ids:
+		var e_str: String = String(id_v)
+		var full_key: String = "%s%s%s" % [acct_type_str, KEY_SEP, e_str]
+		if _account_buckets.has(full_key):
+			out[e_str] = _account_buckets[full_key]
+	return out
+
+
+static func _export_pnl_map(mp: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k_v in mp:
+		out[String(k_v)] = (mp[k_v] as PnLBucket).export_save_state()
+	return out
+
+
+static func _restore_pnl_map(mp: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k_v in mp:
+		out[String(k_v)] = PnLBucket.restore_save_state(mp[k_v] as Dictionary)
+	return out
+
+
+func export_save_state() -> Dictionary:
+	var ws_tier_out: Dictionary = {}
+	for t_v in _workshop_tier_stats:
+		ws_tier_out[int(t_v)] = (_workshop_tier_stats[t_v] as WorkshopTierStats).export_save_state()
+	var hz_out: Dictionary = {}
+	for z_v in _housing_zone_stats:
+		hz_out[String(z_v)] = (_housing_zone_stats[z_v] as HousingZoneStats).export_save_state()
+	var chz_out: Dictionary = {}
+	for cid_v in _city_housing_stats:
+		chz_out[String(cid_v)] = (_city_housing_stats[cid_v] as HousingZoneStats).export_save_state()
+	var grp_out: Dictionary = {}
+	for gk_v in _workshop_group_buckets:
+		grp_out[String(gk_v)] = (_workshop_group_buckets[gk_v] as WorkshopGroupPnLBucket).export_save_state()
+	var def_grp_out: Dictionary = {}
+	for cid_v in _city_default_ws_groups:
+		var cid_s: String = String(cid_v)
+		var sub_out: Dictionary = {}
+		var sub_in: Dictionary = _city_default_ws_groups[cid_v]
+		for rec_v in sub_in:
+			var gb: WorkshopGroupPnLBucket = sub_in[rec_v]
+			sub_out[String(rec_v)] = "%s%s%s%s%s" % [gb.owner_key, GROUP_SEP, gb.city_id, GROUP_SEP, gb.recipe_id]
+		def_grp_out[cid_s] = sub_out
+	return {
+		"money_scale": _money_scale,
+		"qty_scale": _qty_scale,
+		"acct_refs": _acct_refs.duplicate(true),
+		"account_buckets": _export_pnl_map(_account_buckets),
+		"city_bucket_ids": _sorted_str_keys(_city_buckets),
+		"city_lord_bucket_ids": _sorted_str_keys(_city_lord_buckets),
+		"city_treasury_bucket_ids": _sorted_str_keys(_city_treasury_buckets),
+		"gov_bucket_ids": _sorted_str_keys(_gov_buckets),
+		"trader_bucket_ids": _sorted_str_keys(_trader_buckets),
+		"fleet_buckets": _export_pnl_map(_fleet_buckets),
+		"fleet_owners": _fleet_owners.duplicate(true),
+		"retired_fleet_buckets": _export_pnl_map(_retired_fleet_buckets),
+		"owner_non_fleet_buckets": _export_pnl_map(_owner_non_fleet_buckets),
+		"city_lord_workshop_buckets": _export_pnl_map(_city_lord_workshop_buckets),
+		"city_lord_housing_buckets": _export_pnl_map(_city_lord_housing_buckets),
+		"workshop_tier_stats": ws_tier_out,
+		"housing_zone_stats": hz_out,
+		"city_housing_stats": chz_out,
+		"trader_fleet_cap_days_raw": _trader_fleet_cap_days_raw,
+		"sim_days_recorded": _sim_days_recorded,
+		"workshop_group_buckets": grp_out,
+		"city_default_ws_groups": def_grp_out,
+		"initial_inventory_raw": _initial_inventory_raw.duplicate(true),
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if int(st.get("money_scale", -1)) != _money_scale or int(st.get("qty_scale", -1)) != _qty_scale:
+		return {"ok": false, "error": "Accounting scale 不符"}
+	_acct_refs = (st["acct_refs"] as Dictionary).duplicate(true)
+	_account_buckets = _restore_pnl_map(st["account_buckets"] as Dictionary)
+	_city_buckets = _relink_alias_buckets(st["city_bucket_ids"] as Array, ACCT_CITY)
+	_city_lord_buckets = _relink_alias_buckets(st["city_lord_bucket_ids"] as Array, ACCT_CITY_LORD)
+	_city_treasury_buckets = _relink_alias_buckets(st["city_treasury_bucket_ids"] as Array, ACCT_CITY_TREASURY)
+	_gov_buckets = _relink_alias_buckets(st["gov_bucket_ids"] as Array, ACCT_GOV)
+	_trader_buckets = _relink_alias_buckets(st["trader_bucket_ids"] as Array, ACCT_TRADER)
+	_fleet_buckets = _restore_pnl_map(st["fleet_buckets"] as Dictionary)
+	_fleet_owners = (st["fleet_owners"] as Dictionary).duplicate(true)
+	_retired_fleet_buckets = _restore_pnl_map(st["retired_fleet_buckets"] as Dictionary)
+	_owner_non_fleet_buckets = _restore_pnl_map(st["owner_non_fleet_buckets"] as Dictionary)
+	_city_lord_workshop_buckets = _restore_pnl_map(st["city_lord_workshop_buckets"] as Dictionary)
+	_city_lord_housing_buckets = _restore_pnl_map(st["city_lord_housing_buckets"] as Dictionary)
+
+	_workshop_tier_stats.clear()
+	var ws_tier_in: Dictionary = st["workshop_tier_stats"]
+	for t_v in ws_tier_in:
+		_workshop_tier_stats[int(t_v)] = WorkshopTierStats.restore_save_state(ws_tier_in[t_v] as Dictionary)
+
+	_housing_zone_stats.clear()
+	var hz_in: Dictionary = st["housing_zone_stats"]
+	for z_v in hz_in:
+		_housing_zone_stats[String(z_v)] = HousingZoneStats.restore_save_state(hz_in[z_v] as Dictionary)
+
+	_city_housing_stats.clear()
+	var chz_in: Dictionary = st["city_housing_stats"]
+	for cid_v in chz_in:
+		_city_housing_stats[String(cid_v)] = HousingZoneStats.restore_save_state(chz_in[cid_v] as Dictionary)
+
+	_trader_fleet_cap_days_raw = int(st["trader_fleet_cap_days_raw"])
+	_sim_days_recorded = int(st["sim_days_recorded"])
+
+	_workshop_group_buckets.clear()
+	var grp_in: Dictionary = st["workshop_group_buckets"]
+	for gk_v in grp_in:
+		_workshop_group_buckets[String(gk_v)] = WorkshopGroupPnLBucket.restore_save_state(grp_in[gk_v] as Dictionary)
+
+	_city_default_ws_groups.clear()
+	var def_grp_in: Dictionary = st["city_default_ws_groups"]
+	for cid_v in def_grp_in:
+		var cid_s: String = String(cid_v)
+		var sub_out: Dictionary = {}
+		var sub_in: Dictionary = def_grp_in[cid_v]
+		for rec_v in sub_in:
+			var gb_key: String = String(sub_in[rec_v])
+			if _workshop_group_buckets.has(gb_key):
+				sub_out[String(rec_v)] = _workshop_group_buckets[gb_key]
+		_city_default_ws_groups[cid_s] = sub_out
+
+	_initial_inventory_raw = (st["initial_inventory_raw"] as Dictionary).duplicate(true)
+	return {"ok": true}

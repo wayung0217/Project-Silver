@@ -66,3 +66,36 @@ func list_warehouses() -> Array:
 	var out: Array = _warehouses.values()
 	out.sort_custom(_id_less)
 	return out
+
+
+func export_save_state() -> Dictionary:
+	var list_out: Array = []
+	for wh_v in list_warehouses():
+		var wh: Warehouse = wh_v
+		list_out.append(wh.export_save_state())
+	return {
+		"qty_scale": qty_scale,
+		"money_scale": money_scale,
+		"warehouses": list_out,
+	}
+
+
+func restore_save_state(st: Dictionary) -> Dictionary:
+	if int(st.get("qty_scale", -1)) != qty_scale or int(st.get("money_scale", -1)) != money_scale:
+		return {"ok": false, "error": "WarehouseRegistry scale 不符"}
+	_warehouses.clear()
+	Int128Math.clear_error()
+	for wd_v in st.get("warehouses", []):
+		var wd: Dictionary = wd_v
+		var wh: Warehouse = create_warehouse(
+			int(wd["owner_type"]),
+			String(wd["city_id"]),
+			String(wd["owner_id"]),
+			int(wd["building_count"])
+		)
+		if wh == null:
+			return {"ok": false, "error": "重建倉庫失敗: %s" % Int128Math.take_error()}
+		var r_res: Dictionary = wh.restore_save_state(wd)
+		if not bool(r_res.get("ok", false)):
+			return r_res
+	return {"ok": true}

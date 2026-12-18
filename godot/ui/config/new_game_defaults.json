@@ -18,6 +18,33 @@
   "days_per_solar_term": 15,
   "ledger_retain_days": 30,
   "city_expansion_max_events": 500,
+  "allowed_starting_ship_roles": ["trade"],
+  "starting_silver_min": "10000",
+  "starting_silver_max": "200000",
+  "starting_silver_step": "5000",
+  "firm_name_max_chars": 16,
+  "seed_min": 1,
+  "seed_max": 2147483647,
+  "starting_presets": [
+    {
+      "id": "humble",
+      "name_zh": "白手起家",
+      "starting_silver": "20000",
+      "ship_type_id": "niaochuan"
+    },
+    {
+      "id": "steady",
+      "name_zh": "穩健開局",
+      "starting_silver": "50000",
+      "ship_type_id": "fuchuan"
+    },
+    {
+      "id": "wealthy",
+      "name_zh": "殷實世家",
+      "starting_silver": "100000",
+      "ship_type_id": "shachuan"
+    }
+  ],
   "speed_step_intervals_ms": {
     "0": 0,
     "1": 600,
