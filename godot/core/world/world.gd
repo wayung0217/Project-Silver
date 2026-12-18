@@ -30,6 +30,7 @@ const HullRepair = preload("res://core/shipping/hull_repair.gd")
 const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
+const PortProjects = preload("res://core/world/port_projects.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -223,6 +224,7 @@ var _hull_repair_manager: HullRepairManager = null
 var _harbor_lighterage_manager: HarborLighterage = null
 var _accounting_engine: Accounting = null
 var _shipbuilding_manager: Shipbuilding = null
+var _port_project_manager: PortProjects = null
 
 var _auto_routes: Dictionary = {}
 var _current_tick: int = 0
@@ -321,6 +323,12 @@ static func create(params: Dictionary) -> Dictionary:
 			return _fail_res(ERR_TYPE)
 		world._shipbuilding_manager = sbm_v
 
+	var ppm_v: Variant = params.get("port_project_manager", null)
+	if ppm_v != null:
+		if not (ppm_v is PortProjects):
+			return _fail_res(ERR_TYPE)
+		world._port_project_manager = ppm_v
+
 	var acc_v: Variant = params.get("accounting_engine", null)
 	if acc_v != null:
 		if not (acc_v is Accounting):
@@ -332,6 +340,10 @@ static func create(params: Dictionary) -> Dictionary:
 		var sb_cb: Callable = Callable(world, "_on_shipbuilding_buy_order_delivery")
 		for cid_s in world._city_ids:
 			(world._cities[cid_s] as SingleCitySimulation).set_shipbuilding_delivery_callback(sb_cb)
+	if world._port_project_manager != null:
+		var pp_cb: Callable = Callable(world, "_on_port_project_buy_order_delivery")
+		for cid_s in world._city_ids:
+			(world._cities[cid_s] as SingleCitySimulation).set_port_project_delivery_callback(pp_cb)
 
 	world._day_start_goods = world.snapshot_all_goods()
 	if world._accounting_engine != null:
@@ -384,6 +396,7 @@ func _init_reusable_world_ctx() -> void:
 		"hull_repair_manager": _hull_repair_manager,
 		"harbor_lighterage_manager": _harbor_lighterage_manager,
 		"shipbuilding_manager": _shipbuilding_manager,
+		"port_project_manager": _port_project_manager,
 		"harbor_depths": _harbor_depths,
 		"cities": _city_summaries,
 		"city_sims": _cities,
@@ -395,6 +408,9 @@ func _init_reusable_world_ctx() -> void:
 		"hull_scale": hull_scale,
 		"depart_fleet_with_hooks": Callable(self, "_hook_depart_fleet"),
 		"deliver_fleet_to_port_buy_order": Callable(self, "_hook_deliver_fleet_to_buy_order"),
+		"upgrade_harbor_to_deep": Callable(self, "upgrade_harbor_to_deep"),
+		"upgrade_shipyard_tier": Callable(self, "upgrade_shipyard_tier"),
+		"get_player_warehouse": Callable(self, "get_player_warehouse"),
 	}
 
 
@@ -632,6 +648,14 @@ func _on_shipbuilding_buy_order_delivery(order_id: String, good_id: String, qty_
 	)
 
 
+func _on_port_project_buy_order_delivery(project_id: String, good_id: String, qty_raw: int) -> Dictionary:
+	if _port_project_manager == null:
+		return {}
+	return _port_project_manager.receive_buy_order_delivery(
+		project_id, good_id, qty_raw, active_round_index()
+	)
+
+
 func _hook_depart_fleet(fleet_id: String, destination_port_id: String, tick_override: Variant = null) -> Dictionary:
 	return depart_fleet_with_hooks(fleet_id, destination_port_id, tick_override)
 
@@ -768,6 +792,84 @@ func list_shipbuilding_orders(
 	if _shipbuilding_manager == null:
 		return []
 	return _shipbuilding_manager.list_orders(port_id, buyer_account, null, status)
+
+
+func port_project_manager() -> PortProjects:
+	return _port_project_manager
+
+
+func inspect_port_projects(city_id: String) -> Dictionary:
+	if _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	return _port_project_manager.inspect_port_projects(_world_ctx, city_id)
+
+
+func quote_port_project(city_id: String, project_type: String) -> Dictionary:
+	if _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	return _port_project_manager.quote_project(_world_ctx, city_id, project_type)
+
+
+func start_port_project(
+		sponsor_account: Variant,
+		city_id: String,
+		project_type: String) -> Dictionary:
+	if _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	var acct: Array = _normalize_acct_ref(sponsor_account)
+	if acct.is_empty():
+		return _fail_res(ERR_PERMISSION)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _port_project_manager.start_project(_world_ctx, city_id, project_type, acct)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func supply_port_project_from_fleet(
+		fleet_id: String,
+		project_id: String,
+		good_id: String,
+		max_qty_raw: int) -> Dictionary:
+	if _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _port_project_manager.supply_materials_from_fleet(
+		_world_ctx, project_id, fleet_id, good_id, max_qty_raw
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
+func supply_port_project_from_warehouse(
+		owner_account: Variant,
+		project_id: String,
+		good_id: String,
+		max_qty_raw: int) -> Dictionary:
+	if _port_project_manager == null:
+		return _fail_res(ERR_RUNTIME)
+	var acct: Array = _normalize_acct_ref(owner_account)
+	if acct.is_empty():
+		return _fail_res(ERR_PERMISSION)
+	_sync_world_ctx_clock()
+	var res: Dictionary = _port_project_manager.supply_materials_from_warehouse(
+		_world_ctx, project_id, acct, good_id, max_qty_raw
+	)
+	if not res.get("ok", false):
+		return res
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
 
 
 # ---------------------------------------------------------------- 玩家自動航線管理
@@ -1242,6 +1344,32 @@ func player_split_fleet(
 	return res
 
 
+func player_transfer_ship_between_fleets(
+		source_fleet_id: String,
+		target_fleet_id: String,
+		ship_id: String,
+		cargo_transfers: Dictionary = {}) -> Dictionary:
+	var src_fl: Fleet.FleetInstance = _fleet_registry.get_fleet(source_fleet_id)
+	if src_fl == null:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到來源船隊"}
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if String(src_fl.owner_account_ref[ACCT_TYPE_POS]) != player_type:
+		return {"ok": false, "error": ERR_PERMISSION, "message": "僅允許調撥玩家所屬船隊之船隻"}
+	var res: Dictionary = _fleet_registry.transfer_ship_between_fleets(
+		source_fleet_id, target_fleet_id, ship_id, cargo_transfers,
+		_config["per_good_cargo_spaces"], _config["default_good_cargo_space"],
+		_current_tick, int(_config["port_min_stay_ticks"])
+	)
+	if not res.get("ok", false):
+		return res
+	if bool(res.get("source_retired", false)):
+		_auto_routes.erase(source_fleet_id)
+	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
+	if not acc_r.get("ok", false):
+		return acc_r
+	return res
+
+
 func player_start_housing_construction(city_id: String, params: Dictionary) -> Dictionary:
 	var city: SingleCitySimulation = get_city(city_id)
 	if city == null:
@@ -1347,6 +1475,12 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if track_time:
 			var acct_sb: int = maxi(0, _acct_usec_now() - acct_before_sb)
 			_add_phase_usec("day_shipbuilding_progression", maxi(0, (Time.get_ticks_usec() - t_sb) - acct_sb))
+
+	# Step 9.6：M7-1 港務工程（航道疏浚與船廠擴建）籌料追價與施工倒數竣工
+	if _port_project_manager != null:
+		var pp_res: Dictionary = _port_project_manager.run_daily_settlement_step(_world_ctx, day_index)
+		if not pp_res.get("ok", false):
+			return pp_res
 
 	# Step 10：開盤定價重算、全城單城守恆與會計日結群組損益直通
 	var city_reports: Array = []
@@ -1718,6 +1852,7 @@ func export_save_state() -> Dictionary:
 		"hull_repair": _hull_repair_manager.export_save_state() if _hull_repair_manager != null else null,
 		"harbor_lighterage": _harbor_lighterage_manager.export_save_state() if _harbor_lighterage_manager != null else null,
 		"shipbuilding": _shipbuilding_manager.export_save_state() if _shipbuilding_manager != null else null,
+		"port_projects": _port_project_manager.export_save_state() if _port_project_manager != null else null,
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
@@ -1758,10 +1893,16 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var hl_res: Dictionary = _harbor_lighterage_manager.restore_save_state(st["harbor_lighterage"] as Dictionary)
 		if not bool(hl_res.get("ok", false)):
 			return hl_res
+		for cid_s in _city_ids:
+			_harbor_depths[cid_s] = _harbor_lighterage_manager.harbor_depth_of(cid_s)
 	if _shipbuilding_manager != null and st.get("shipbuilding", null) != null:
 		var sb_res: Dictionary = _shipbuilding_manager.restore_save_state(st["shipbuilding"] as Dictionary)
 		if not bool(sb_res.get("ok", false)):
 			return sb_res
+	if _port_project_manager != null:
+		var pp_res: Dictionary = _port_project_manager.restore_save_state(st.get("port_projects", null))
+		if not bool(pp_res.get("ok", false)):
+			return pp_res
 	if _city_expansion_handler != null and st.get("city_expansion", null) != null:
 		var ce_res: Dictionary = (_city_expansion_handler as Object).call("restore_save_state", st["city_expansion"] as Dictionary)
 		if not bool(ce_res.get("ok", false)):
@@ -1787,6 +1928,10 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var sb_cb: Callable = Callable(self, "_on_shipbuilding_buy_order_delivery")
 		for cid_s in _city_ids:
 			(_cities[cid_s] as SingleCitySimulation).set_shipbuilding_delivery_callback(sb_cb)
+	if _port_project_manager != null:
+		var pp_cb: Callable = Callable(self, "_on_port_project_buy_order_delivery")
+		for cid_s in _city_ids:
+			(_cities[cid_s] as SingleCitySimulation).set_port_project_delivery_callback(pp_cb)
 
 	_init_reusable_world_ctx()
 	_sync_world_ctx_clock()

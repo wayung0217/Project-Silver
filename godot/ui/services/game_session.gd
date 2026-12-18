@@ -667,6 +667,10 @@ func _on_day_finished(completed_day_index: int) -> void:
 		_ledger.archive_entries(cur_seq, prune_up_to)
 
 
+func refresh_port_tiers() -> void:
+	_refresh_port_tiers()
+
+
 func _refresh_port_tiers() -> void:
 	if _world == null:
 		return

@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "buy_order_priority_rank": 2,
+  "buy_order_price_multiplier": "1.20",
+  "buy_order_market_premium_multiplier": "1.08",
+  "buy_order_escalation_grace_days": 10,
+  "buy_order_escalation_step_days": 7,
+  "buy_order_escalation_step_increment": "0.15",
+  "buy_order_max_price_multiplier": "2.00",
+  "projects": {
+    "shipyard_to_medium": {
+      "display_name_zh": "官辦船廠擴建（小→中）",
+      "cash_fee": "50000",
+      "build_days": 20,
+      "required_current_shipyard_tier": "small",
+      "target_shipyard_tier": "medium",
+      "require_deep_harbor": false,
+      "required_materials": {
+        "timber": "120",
+        "bricks": "80",
+        "tools": "30"
+      }
+    },
+    "harbor_dredge": {
+      "display_name_zh": "港口航道疏浚（淺→深）",
+      "cash_fee": "80000",
+      "build_days": 30,
+      "required_current_harbor_depth": "shallow",
+      "target_harbor_depth": "deep",
+      "required_materials": {
+        "timber": "160",
+        "bricks": "120",
+        "tools": "45"
+      }
+    },
+    "shipyard_to_large": {
+      "display_name_zh": "官辦船廠擴建（中→大）",
+      "cash_fee": "120000",
+      "build_days": 40,
+      "required_current_shipyard_tier": "medium",
+      "target_shipyard_tier": "large",
+      "require_deep_harbor": true,
+      "required_materials": {
+        "timber": "220",
+        "bricks": "160",
+        "tools": "65",
+        "hemp": "80"
+      }
+    }
+  }
+}

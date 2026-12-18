@@ -1249,6 +1249,188 @@ class FleetRegistry extends RefCounted:
 			}],
 		}
 
+	## 同港將單艘船隻直接調撥至另一支同業主停泊船隊（自動處理溢出貨物轉移或最後一艘自動併隊退役）。
+	func transfer_ship_between_fleets(
+			source_fleet_id: String,
+			target_fleet_id: String,
+			ship_id: String,
+			cargo_transfers: Dictionary = {},
+			per_good_spaces: Variant = null,
+			default_good_cargo_space: Variant = [1, 1],
+			current_tick: int = NO_TICK,
+			port_min_stay_ticks: int = 0) -> Dictionary:
+		Int128Math.clear_error()
+		if source_fleet_id == target_fleet_id or ship_id.is_empty():
+			return {"ok": false, "error": ERR_VALUE, "message": "調撥來源與目標船隊不可相同，且船隻代號不可為空"}
+		if not _fleets.has(source_fleet_id) or not _fleets.has(target_fleet_id):
+			return {"ok": false, "error": ERR_KEY, "message": "找不到來源或目標船隊"}
+		var source: FleetInstance = _fleets[source_fleet_id]
+		var target: FleetInstance = _fleets[target_fleet_id]
+		if source.status != STATUS_DOCKED or target.status != STATUS_DOCKED:
+			return {"ok": false, "error": ERR_NOT_DOCKED, "message": "僅停泊中之船隊可進行編組調撥"}
+		if source.owner_account_ref != target.owner_account_ref:
+			return {"ok": false, "error": ERR_OWNERSHIP, "message": "來源與目標船隊業主不同，禁止調撥"}
+		if source.current_port_id == null or target.current_port_id == null or source.current_port_id != target.current_port_id:
+			return {"ok": false, "error": ERR_NOT_DOCKED_AT_PORT, "message": "兩支船隊須停泊於同一港口方可互調船隻"}
+		if current_tick != NO_TICK:
+			if source.is_repairing(current_tick) or target.is_repairing(current_tick):
+				return {"ok": false, "error": ERR_REPAIR_IN_PROGRESS, "message": "進塢大修中之船隊不可調撥船隻"}
+
+		var moved_ship: Variant = null
+		var kept_ships: Array = []
+		for sh in source.ships:
+			if String(sh["ship_id"]) == ship_id and moved_ship == null:
+				moved_ship = sh
+			else:
+				kept_ships.append(sh)
+		if moved_ship == null:
+			return {"ok": false, "error": ERR_KEY, "message": "來源船隊內找不到指定船隻"}
+
+		var transfer_keys: Array = cargo_transfers.keys()
+		transfer_keys.sort()
+		var move_map: Dictionary = {}
+		for gid_v in transfer_keys:
+			var gid_s: String = String(gid_v)
+			var q: int = int(cargo_transfers[gid_v])
+			if q < 0:
+				return {"ok": false, "error": ERR_VALUE, "message": "調撥貨量不可為負數"}
+			if q > source.cargo_hold.quantity_of(gid_s):
+				return {"ok": false, "error": ERR_INSUFFICIENT_STOCK, "message": "來源船隊貨量不足"}
+			if q > 0:
+				move_map[gid_s] = q
+
+		# 若來源船隊僅剩最後一艘，直接走併隊退役流程（貨艙、冷卻與會計退役一次完成）。
+		if kept_ships.is_empty():
+			var cargo_snap: Dictionary = {}
+			for gid_s in source.cargo_hold.list_active_goods():
+				var q_s: int = source.cargo_hold.quantity_of(gid_s)
+				if q_s > 0:
+					cargo_snap[gid_s] = q_s
+			var merge_res: Dictionary = merge_fleets(target_fleet_id, source_fleet_id, current_tick, port_min_stay_ticks)
+			if not bool(merge_res.get("ok", false)):
+				return merge_res
+			return {
+				"ok": true,
+				"source_retired": true,
+				"source_fleet_id": source_fleet_id,
+				"target_fleet_id": target_fleet_id,
+				"target_fleet": merge_res["fleet"],
+				"moved_ship_id": ship_id,
+				"moved_cargo_raw": cargo_snap,
+				"accounting_events": merge_res["accounting_events"],
+			}
+
+		var moved_dict: Dictionary = moved_ship
+		var target_next_ships: Array = target.ships.duplicate()
+		target_next_ships.append(moved_dict)
+
+		var kept_cap: Array = BigFrac.zero()
+		for sh in kept_ships:
+			kept_cap = BigFrac.add(kept_cap, BigFrac.from_int_frac(sh["ship_type"]["cargo_capacity"]))
+		var target_new_cap: Array = BigFrac.add(
+			BigFrac.from_int_frac(target.total_cargo_capacity),
+			BigFrac.from_int_frac(moved_dict["ship_type"]["cargo_capacity"])
+		)
+
+		var target_used: Array = target.cargo_hold.used_cargo_space_big(per_good_spaces, default_good_cargo_space)
+		if target_used.is_empty():
+			return {"ok": false, "error": Int128Math.take_error(), "message": "計算目標船隊艙容失敗"}
+		var kept_used: Array = BigFrac.zero()
+		var rem_in_source: Dictionary = {}
+		var space_bf_by_good: Dictionary = {}
+		var active_src_goods: PackedStringArray = source.cargo_hold.list_active_goods()
+		for gid_s in active_src_goods:
+			var sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid_s, per_good_spaces, default_good_cargo_space)
+			if sp.is_empty():
+				return {"ok": false, "error": Int128Math.take_error(), "message": "解析貨物單位艙積失敗"}
+			var sp_bf: Array = BigFrac.from_int_frac(sp)
+			space_bf_by_good[gid_s] = sp_bf
+			var orig_qty: int = source.cargo_hold.quantity_of(gid_s)
+			var mv_q: int = int(move_map.get(gid_s, 0))
+			var kp_q: int = orig_qty - mv_q
+			rem_in_source[gid_s] = kp_q
+			if kp_q > 0:
+				kept_used = BigFrac.add(kept_used, BigFrac.mul(BigFrac.make_ints(kp_q, _qty_scale), sp_bf))
+			if mv_q > 0:
+				target_used = BigFrac.add(target_used, BigFrac.mul(BigFrac.make_ints(mv_q, _qty_scale), sp_bf))
+
+		if BigFrac.cmp(target_used, target_new_cap) > 0:
+			return {"ok": false, "error": ERR_CARGO_CAPACITY, "message": "目標船隊剩餘艙容不足以承接指定轉移貨物"}
+
+		if BigFrac.cmp(kept_used, kept_cap) > 0:
+			var excess_bf: Array = BigFrac.sub(kept_used, kept_cap)
+			var target_free_bf: Array = BigFrac.sub(target_new_cap, target_used)
+			if BigFrac.cmp(excess_bf, target_free_bf) > 0:
+				return {"ok": false, "error": ERR_CARGO_CAPACITY, "message": "移出此艦後原船隊超載，且目標船隊剩餘艙容不足以承接溢出貨物"}
+			var qty_scale_bf: Array = BigFrac.from_int(_qty_scale)
+			for gid_s in active_src_goods:
+				if BigFrac.cmp(kept_used, kept_cap) <= 0:
+					break
+				var avail_q: int = int(rem_in_source.get(gid_s, 0))
+				if avail_q <= 0:
+					continue
+				var sp_bf: Array = space_bf_by_good[gid_s]
+				if BigFrac.is_zero(sp_bf):
+					continue
+				var still_excess: Array = BigFrac.sub(kept_used, kept_cap)
+				var still_free: Array = BigFrac.sub(target_new_cap, target_used)
+				var need_raw: int = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(still_excess, sp_bf), qty_scale_bf))
+				var fit_raw: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(still_free, sp_bf), qty_scale_bf))
+				var extra_mv: int = mini(avail_q, mini(need_raw, fit_raw))
+				if extra_mv <= 0:
+					continue
+				move_map[gid_s] = int(move_map.get(gid_s, 0)) + extra_mv
+				rem_in_source[gid_s] = avail_q - extra_mv
+				var d_sp: Array = BigFrac.mul(BigFrac.make_ints(extra_mv, _qty_scale), sp_bf)
+				kept_used = BigFrac.sub(kept_used, d_sp)
+				target_used = BigFrac.add(target_used, d_sp)
+
+			if BigFrac.cmp(kept_used, kept_cap) > 0 or BigFrac.cmp(target_used, target_new_cap) > 0:
+				return {"ok": false, "error": ERR_CARGO_CAPACITY, "message": "貨物整數件數無法於兩隊間無超載配平，請先卸貨後再移艦"}
+
+		var merged_arrived: int = maxi(target.arrived_tick, source.arrived_tick)
+		var merged_repair: int = maxi(target.repair_complete_tick, source.repair_complete_tick)
+		var merged_floor: int = maxi(
+			target.earliest_departure_tick(port_min_stay_ticks),
+			source.earliest_departure_tick(port_min_stay_ticks)
+		)
+		if not source.replace_ships(kept_ships):
+			return {"ok": false, "error": Int128Math.take_error(), "message": "更新來源船隊編制失敗"}
+		if not target.replace_ships(target_next_ships):
+			return {"ok": false, "error": Int128Math.take_error(), "message": "更新目標船隊編制失敗"}
+		target.set_dock_timing_state(merged_arrived, merged_repair, merged_floor)
+
+		var final_move_keys: Array = move_map.keys()
+		final_move_keys.sort()
+		var moved_cargo_out: Dictionary = {}
+		for gid_v in final_move_keys:
+			var gid_s: String = String(gid_v)
+			var mv_q: int = int(move_map[gid_v])
+			if mv_q <= 0:
+				continue
+			var orig_age: Variant = source.cargo_hold.lot_age_of(gid_s)
+			var wd: Array = source.cargo_hold.withdraw_with_ex_tax(gid_s, mv_q)
+			if wd.is_empty():
+				return {"ok": false, "error": Int128Math.take_error(), "message": "移撥貨物成本拆算失敗"}
+			target.cargo_hold.deposit_with_total_cost(gid_s, mv_q, wd[0], 0, orig_age, wd[1])
+			moved_cargo_out[gid_s] = mv_q
+
+		return {
+			"ok": true,
+			"source_retired": false,
+			"source_fleet_id": source_fleet_id,
+			"target_fleet_id": target_fleet_id,
+			"source_fleet": source,
+			"target_fleet": target,
+			"moved_ship_id": ship_id,
+			"moved_cargo_raw": moved_cargo_out,
+			"accounting_events": [{
+				"kind": EVENT_RETIRE_FLEETS,
+				"owner_account": [target.owner_account_ref[ACCT_TYPE_POS], target.owner_account_ref[ACCT_ENTITY_POS]],
+				"fleet_ids": [target_fleet_id, source_fleet_id],
+			}],
+		}
+
 	## 檢驗停泊／修船／紅線危船／最短航路後出航；回傳 {ok:true, voyage} 或 {ok:false, error}。
 	func depart_fleet(
 			fleet_id: String,

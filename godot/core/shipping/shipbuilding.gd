@@ -1888,6 +1888,9 @@ func claim_order(
 
 
 func export_save_state() -> Dictionary:
+	var tiers_out: Dictionary = {}
+	for pid in list_port_ids():
+		tiers_out[pid] = String(_facilities[pid]["tier"])
 	return {
 		"orders": _orders.duplicate(true),
 		"orders_by_port": _orders_by_port.duplicate(true),
@@ -1895,6 +1898,7 @@ func export_save_state() -> Dictionary:
 		"next_order_seq": _next_order_seq,
 		"next_slipway_seq": _next_slipway_seq,
 		"telemetry": _telemetry.duplicate(true),
+		"facility_tiers_by_port": tiers_out,
 	}
 
 
@@ -1905,4 +1909,14 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_next_order_seq = int(st["next_order_seq"])
 	_next_slipway_seq = int(st["next_slipway_seq"])
 	_telemetry = (st["telemetry"] as Dictionary).duplicate(true)
+	if st.has("facility_tiers_by_port") and st["facility_tiers_by_port"] is Dictionary:
+		var tiers_in: Dictionary = st["facility_tiers_by_port"]
+		for pid_v in tiers_in:
+			var pid: String = String(pid_v)
+			if not _facilities.has(pid):
+				return {"ok": false, "error": "Shipbuilding 未知港口：%s" % pid}
+			var t_val: String = String(tiers_in[pid_v])
+			if TIER_VALUES.find(t_val) < 0:
+				return {"ok": false, "error": "Shipbuilding 非法船廠等級：%s" % t_val}
+			_facilities[pid]["tier"] = t_val
 	return {"ok": true}

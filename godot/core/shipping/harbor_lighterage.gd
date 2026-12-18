@@ -570,9 +570,16 @@ func apply_arrival_lighterage(
 
 
 func export_save_state() -> Dictionary:
+	var depths_out: Dictionary = {}
+	var p_keys: Array = _ports.keys()
+	p_keys.sort()
+	for pid_v in p_keys:
+		var pid: String = String(pid_v)
+		depths_out[pid] = String(_ports[pid]["harbor_depth"])
 	return {
 		"enabled": _enabled,
 		"telemetry": telemetry.duplicate(true),
+		"harbor_depths_by_port": depths_out,
 	}
 
 
@@ -580,4 +587,14 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	if bool(st.get("enabled", false)) != _enabled:
 		return {"ok": false, "error": "HarborLighterage enabled 不符"}
 	telemetry = (st["telemetry"] as Dictionary).duplicate(true)
+	if st.has("harbor_depths_by_port") and st["harbor_depths_by_port"] is Dictionary:
+		var depths_in: Dictionary = st["harbor_depths_by_port"]
+		for pid_v in depths_in:
+			var pid: String = String(pid_v)
+			if not _ports.has(pid):
+				return {"ok": false, "error": "HarborLighterage 未知港口：%s" % pid}
+			var d_val: String = String(depths_in[pid_v])
+			if d_val != DEPTH_DEEP and d_val != DEPTH_SHALLOW:
+				return {"ok": false, "error": "HarborLighterage 非法水深值：%s" % d_val}
+			_ports[pid]["harbor_depth"] = d_val
 	return {"ok": true}

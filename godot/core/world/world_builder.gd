@@ -26,6 +26,7 @@ const SeaChart = preload("res://core/world/sea_chart.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldDataValidator = preload("res://core/world/world_data_validator.gd")
 const World = preload("res://core/world/world.gd")
+const PortProjects = preload("res://core/world/port_projects.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
@@ -1153,6 +1154,23 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		return acc_res
 	var accounting_engine: Accounting = acc_res["engine"]
 
+	var pp_cfg: Variant = overrides.get("port_projects_config", null)
+	if pp_cfg == null:
+		var pp_cfg_res: Dictionary = PortProjects.load_default_config()
+		if not bool(pp_cfg_res.get("ok", false)):
+			return pp_cfg_res
+		pp_cfg = pp_cfg_res["config"]
+	var pp_base_prices: Dictionary = {}
+	for g_v in bundle["goods"]:
+		var gd: Dictionary = g_v
+		pp_base_prices[String(gd["good_id"])] = gd["base_price"]
+	var pp_res: Dictionary = PortProjects.create(
+		pp_cfg, pp_base_prices, active_good_ids_arr, qty_scale, money_scale
+	)
+	if not bool(pp_res.get("ok", false)):
+		return pp_res
+	var port_project_mgr: PortProjects = pp_res["manager"]
+
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
 		"config": world_cfg,
@@ -1166,6 +1184,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"hull_repair_manager": hull_repair_mgr,
 		"harbor_lighterage_manager": harbor_lighterage_mgr,
 		"shipbuilding_manager": shipbuilding_mgr,
+		"port_project_manager": port_project_mgr,
 		"accounting_engine": accounting_engine,
 	})
 	if not world_res.get("ok", false):
@@ -1209,6 +1228,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"accounting_engine": accounting_engine,
 			"shipbuilding_config": sb_cfg,
 			"shipbuilding_manager": shipbuilding_mgr,
+			"port_projects_config": pp_cfg,
+			"port_project_manager": port_project_mgr,
 			"city_treasury_accounts": city_treasury_accounts,
 			"city_lord_accounts": city_lord_accounts,
 			"player_id": player_id_out,

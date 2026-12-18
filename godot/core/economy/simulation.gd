@@ -992,6 +992,7 @@ var _market: Market = null
 var _pending_construction_consumed_raw: Dictionary = {}
 var _pending_shipbuilding_consumed_raw: Dictionary = {}
 var _shipbuilding_delivery_callback: Callable = Callable()
+var _port_project_delivery_callback: Callable = Callable()
 var _accounting_engine: Variant = null
 var _auto_record_settlement: bool = true
 var _phase_timings_usec: Variant = null
@@ -1302,6 +1303,10 @@ func set_shipbuilding_delivery_callback(cb: Callable) -> void:
 	_shipbuilding_delivery_callback = cb
 
 
+func set_port_project_delivery_callback(cb: Callable) -> void:
+	_port_project_delivery_callback = cb
+
+
 func set_phase_timings_usec(timings: Variant) -> void:
 	_phase_timings_usec = timings
 
@@ -1446,6 +1451,11 @@ func _all_warehouses_map() -> Dictionary:
 		var wh: Warehouse = wh_v
 		out[Settlement.wh_key(wh)] = wh
 	return out
+
+
+func record_pending_construction_consumed(good_id: String, qty_raw: int) -> void:
+	if qty_raw > 0:
+		_pending_construction_consumed_raw[good_id] = int(_pending_construction_consumed_raw.get(good_id, 0)) + qty_raw
 
 
 func consume_pending_construction_consumed() -> Dictionary:
@@ -1601,10 +1611,27 @@ func start_workshop_construction(p: Dictionary) -> Dictionary:
 
 
 static func _on_construction_delivery_static(project_id: String, good_id: String, qty_raw: int, bag: Dictionary) -> Dictionary:
-	var cm: Construction = bag["cm"] as Construction
-	var res: Dictionary = cm.receive_buy_order_delivery(project_id, good_id, qty_raw)
-	if not res.get("ok", false):
-		return res
+	var cm_v: Variant = bag.get("cm", null)
+	if cm_v != null and (cm_v as Construction).has_project(project_id):
+		var res: Dictionary = (cm_v as Construction).receive_buy_order_delivery(project_id, good_id, qty_raw)
+		if not res.get("ok", false):
+			return res
+	else:
+		var pp_cb: Callable = bag.get("pp_cb", Callable())
+		if pp_cb.is_valid():
+			var pp_res: Variant = pp_cb.call(project_id, good_id, qty_raw)
+			if Int128Math.last_error != "":
+				return {}
+			if pp_res is Dictionary and not bool((pp_res as Dictionary).get("ok", true)):
+				Int128Math._fail(String((pp_res as Dictionary).get("error", ERR_VALUE)))
+				return pp_res as Dictionary
+		elif cm_v != null:
+			var fallback_res: Dictionary = (cm_v as Construction).receive_buy_order_delivery(project_id, good_id, qty_raw)
+			if not fallback_res.get("ok", false):
+				return fallback_res
+		else:
+			Int128Math._fail(ERR_KEY)
+			return {"ok": false, "error": ERR_KEY}
 	var consumed: Dictionary = bag["consumed"] as Dictionary
 	consumed[good_id] = int(consumed.get(good_id, 0)) + qty_raw
 	return {}
@@ -1630,9 +1657,10 @@ func deliver_fleet_to_buy_order(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null:
+	if _construction_manager != null or _port_project_delivery_callback.is_valid():
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
 			"cm": _construction_manager,
+			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
 		})
 	var s_cb: Callable = Callable()
@@ -1669,9 +1697,10 @@ func deliver_fleet_to_buy_orders(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null:
+	if _construction_manager != null or _port_project_delivery_callback.is_valid():
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
 			"cm": _construction_manager,
+			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
 		})
 	var s_cb: Callable = Callable()
