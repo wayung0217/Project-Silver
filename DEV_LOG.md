@@ -842,3 +842,31 @@
   - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔一致通過）；
   - 全倉靜態與殘留稽核：`src/`、`tests/`、`data/`、`docs/design/`、`.github/` 與 `g7a-accepted` 差異 `0` 行；`40` 支 `godot/core/` 零浮點、零循環 `preload`、零三引號；`6` 份設定 JSON 零浮點；`108` 支 `.gd` 零自繼承與孤立字串陳述；`26` 支 `godot/ui/` 零禁用字詞與彩色 Emoji；`~/.local/share/godot/app_userdata/` 下 `saves_test_*` 殘留為 `0`。
 - **未完成／待驗證**：尚未建立或推送 `g7b-accepted` 標籤；仍待本次單次推送觸發之雲端 GitHub Actions CI 結果確認，以及製作人於 Windows 桌機開視窗實機試玩驗收後再行下令封存。
+
+
+## 2026-12-19｜M7-3（G7C）：防吞點擊原地更新、市舶司公庫／市長選舉、牙行與商會情報總館與未開放印匾清零（Batch 1～4 完成待雲端與實機驗收）
+
+- **開發分支與增量範圍**：自 `g7b-accepted`（`e22b3c4`）切出 `G7C-Municipal-Mayor-Guild`；凍結區（`src/`、`tests/`、`data/`、`docs/design/`、`.github/`）與 `g7b-accepted` 差異維持 `0` 行；`city_interior_view.gd` 僅解鎖 `bldg_yamen`（Batch 2）與 `bldg_broker`（Batch 3，並更新副標），維持程序化 2:1 等角架構。
+- **四批次實作摘要**：
+  - **Batch 1（`a22a3c0`）**：根治製作人回報之「工坊點擊建廠遲鈍／吞點擊」——將 6 大動態 UI 面板（`fleet_sidebar`、`player_housing_modal`、`player_workshop_modal`、`shipyard_modal`、`warehouse_modal`、`auto_route_modal`）全面重構為鍵值／物件池原地更新（跨 Tick `refresh()` 絕不拆毀按鈕或重置展開中之 `OptionButton`）；新增純整數規則檔 `godot/config/m7_m73_rules.json` 與 `municipal_rules.gd`／`municipal_governance.gd`，實作已設棧港口私資捐輸（`5,000 / 20,000 / 50,000` 兩）、每 `30` 日盈餘自動上貢政權（保留底線 `50,000` 兩、超額 `10%`，嚴格公私分離禁止以公庫刷取私人聲望）、市長競選（門檻 `200` 點、空缺港 `7` 日評選、任期 `360` 日對決真實 AI 散商貢獻）、`0%–5%` 核定貿易港稅（`30` 日冷卻）、公庫撥款發起港務工程（扣費後底線 `20,000` 兩）及 `WorldSave` 向後相容 `v1` 存檔。
+  - **Batch 2（`0430f98`）**：解鎖三分頁 `YamenTreasuryModal`（`⑤` 市舶司與市政公庫：公庫四帳與捐輸上貢、市政貢獻與市長選舉、市長施政與公庫造港，固定 `(40, 80, 1480, 960)`）、接通 `TopHudBar` 動態商號總聲望稱號與明細提示，並於造船塢頁籤鎖定公庫撥款工程禁止私人直投料。
+  - **Batch 3（`25ed423`）**：於 `GameSession` 新增純整數／`BigFrac` `build_broker_guild_ui_data()`（3A 真實 F2 情報鮮度：已設商棧或停泊船隊為「即時」，未駐點港讀牙行私簿顯示「今日快照」／「X 日前」／「尚無情報」，絕不洩漏未探明即時價），新建三分頁 `BrokerGuildModal`（`⑦` 牙行與商會情報總館：16 港 × 18 貨比價與依單位航時淨利排序套利推薦榜、全海圖活躍急單佈告欄與本號庫存對照、16 港商情與市政總覽附 `商棧`/`市舶司` 跳轉鈕），串接 `TopHudBar`、`MarketTradeModal` 與 `bldg_broker` 三入口，**正式將 `PlaceholderModal.UNOPENED_TITLES` 清零為 `0` 個未開放印匾**。
+  - **Batch 4（本收官提交）**：於 `m6_ui_smoke_runner.gd` 尾段接入 M7-3（G7C）CI 守護檢查；經 `xvfb-run` OpenGL3 雙解析度（`1920×1080` 與 `2560×1440`）實拍 7 組共 14 張 PNG 並逐張人工目視檢查；同步更新 `godot/README.md` 與 `docs/REPO_MAP.md`。
+- **踩坑與實測抓出並修復之問題（Xvfb 真渲染審查與回歸測試）**：
+  - `BrokerGuildModal` 開發期曾將 `create_ledger_section_header()` 回傳之 `VBoxContainer` 誤指派為 `Label`，已在 Batch 3 單跑測試時修正；測試場景 5 原假設香港可立項 `shipyard_to_medium` 觸發 `PrereqNotMetError`，已改為動態查詢可立項港務工程（`inspect_port_projects`）。
+  - Xvfb 真截圖審查（由 AI 逐張讀圖檢出，非無頭測試）抓出 4 項細節瑕疵並即時修復重拍（`05/06/07` 雙解析度 6 張複驗通過）：
+    1. `ThemeBuilder.sync_option_button_items` 需 `"meta"` 鍵而非 `"key"`，且 `active_goods_list()` 無 `"name_zh"` 鍵，導致比價下拉誤顯示原始英文 `rice` 與標題「絲綢」不符，已改 `"meta"` 並以 `_session.good_name_zh(gid)` 顯示繁中貨名；
+    2. `_make_table_header` 誤用不存在之 `ledger_zebra_dark` 色票配深棕字，導致表頭暗底深字難辨，已改為 `ebony_header_bg`（`#28201B`）＋ `bronze_gold` 底線 ＋ `ebony_header_text`（`#F6E3BA`）；
+    3. 急單 `created_day`（源自 1-based `active_round_index`）多加 `+ 1` 偏移，已移除使開單日對齊頂欄「第10日」；
+    4. 分頁三 `港稅` 欄位靠右緊貼特產白名單，已改置中並加寬至 `64.0`。
+  - `m6_ui_smoke_runner.gd` `_phase_b6` 在未開放印匾歸零後仍量測隱藏中之 `PlaceholderModal` 內距（`0.0`），已改為對已開啟之 `BrokerGuildModal` 驗證 Gate 1 四邊 `>= 34px`。
+- **已執行並通過的驗證（本地，最終定稿後執行）**：
+  - `xvfb-run` OpenGL3 雙解析度實拍（`/tmp/g7c_visual_qa/` 未入庫）：`1920×1080` 與 `2560×1440` 共 14 張 PNG 初拍＋6 張修正複驗，全數逐張讀圖確認無裁切、無重疊、表頭對比清晰、右緣 `<= 1560 px`、中文下拉同步正確。
+  - **14 套無頭測試 ＋ 31 套黃金全回歸全部 `EXIT=0 PASS=1 ERR=0`**（零 `SCRIPT ERROR`、零 `ERROR:`、零 `ObjectDB instances leaked`）：
+    - `g7c_batch1_core_and_ui_stability`、`g7c_batch2_yamen_mayor_ui_smoke`、`g7c_batch3_broker_guild_ui_smoke`；
+    - `g7b_batch1_core_parity`、`g7b_batch2_industry_warehouse_ui_smoke`、`g7b_batch3_autoroute_ui_smoke`；
+    - `g7a_batch1_port_projects_parity`、`g7a_batch2_shipyard_ui_smoke`、`g6b_batch1_saveload_parity`、`g6b_batch2_ui_saveload_smoke`；
+    - `m6_batch1_smoke`、`m6_batch2_seamap_smoke`、`m6_batch3_market_smoke`、`m6_ui_smoke_runner`（`day=25 font=cached_noto_serif fleets=2 silver_raw=103262859 mem_mib=71->331 redlines=0`）；
+    - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（全部 `378,201` 項檢查 `0` 誤差通過，`m5_world 16city_14d` 耗時 `50,345 ms` / `149.836 ms/tick`）。
+  - 靜態衛生與殘留稽核（`task-8739` 及 `gen_repo_map` 後複查）：`core_files=42`、`total_gd=115`、`core_float_hits=0`、`json_float_hits=0`、`triple_quote_hits=0`、`preload_cycles=0`、`banned_ui_hits=0`、`leftover_saves=[]`；凍結區差異 `0` 行。
+- **未完成／待驗證**：尚未建立或推送 `g7c-accepted` 標籤；仍待本次唯一推送觸發之雲端 GitHub Actions CI 綠燈結果確認，及製作人於 Windows 本機開視窗實測 M7-3 全功能後再下令封存。

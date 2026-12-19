@@ -106,7 +106,7 @@ python3 scripts/gen_godot_golden.py --check
   - `godot/ui/world_map/`（`1920 × 1080` 無底欄雙畫面互斥架構）：
     - 常駐骨幹：`top_hud_bar.gd`（`HUD-1` `64 px` 頂部全寬狀態列，含僅城內顯示之「出海圖」鈕與呼出系統選單之「系統」鈕）、`fleet_sidebar.gd`（`HUD-2` `360 px` 右側常駐船隊專欄，含船隊列表與狀態／修船／直覺財務 4 子分頁）、`world_map_screen.gd`（左中 `x < 1560 px` `LeftCenterModalStage` 單一主彈窗互斥舞台、危船紅燈 `<= 20%` 木牌警示與系統／存讀檔覆蓋層）；
     - 海圖與城內景：`sea_map_canvas.gd`（22 離散節點、Hover 港深／稅率標籤、急單朱紅印記、旗艦 115%＋`[我方 ×N]`／`[商 ×N]` 籌碼、航線高亮與左右鍵即刻互動）、`port_info_popup.gd`（大海圖左上角 `316 px` 港口資訊浮窗）、`city_interior_view.gd`（輕量 2:1 等角城內景、碼頭停泊旗艦與 9 座建築依歸屬自動分流）；
-    - 核心彈窗與未開放印匾：`market_trade_modal.gd`（① 18 項啟用貨物單欄四燈雙價買賣＋右 1/3 真實 30 天雙線走勢圖與牙行／私簿雙情報）、`accounting_modal.gd`（④ `1480×960` 帳房三頁＋三大硬紅線即時徽章）、`city_info_modal.gd`（⑩ 4 階層人口＋特產市價＋6 類全城建築）、`player_housing_modal.gd`（⑧ 0 棟空置三圈配額＋有物業 4 階租金與方案 A 地租）、`player_workshop_modal.gd`（⑨ 0 間空置＋T1～T3 實業卡片與防除零單件成本）、`placeholder_modal.gd`（統一承接餘下 4 個「功能未開放」印匾：`dispatch_autoroute`、`city_yamen_treasury`、`city_warehouse`、`city_broker_guild`；`shipyard_fleet` 已於 M7-1 解鎖）。
+    - 核心彈窗與未開放印匾：`market_trade_modal.gd`（① 18 項啟用貨物單欄四燈雙價買賣＋右 1/3 真實 30 天雙線走勢圖與牙行／私簿雙情報）、`accounting_modal.gd`（④ `1480×960` 帳房三頁＋三大硬紅線即時徽章）、`city_info_modal.gd`（⑩ 4 階層人口＋特產市價＋6 類全城建築）、`player_housing_modal.gd`（⑧ 0 棟空置三圈配額＋有物業 4 階租金與方案 A 地租）、`player_workshop_modal.gd`（⑨ 0 間空置＋T1～T3 實業卡片與防除零單件成本）、`placeholder_modal.gd`（保留空清單防呆容器；全遊戲未開放印匾已於 M7-3 全面清零為 `0` 個）。
 
 ## G6B 開局設置頁與純整數無損存讀檔（`core/world/world_save.gd`、`ui/services/save_slot_manager.gd`、`ui/main_menu/`、`ui/common/`）
 
@@ -163,6 +163,31 @@ python3 scripts/gen_godot_golden.py --check
   "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
   ```
 
+### M7-3（G7C）防吞點擊原地更新、市舶司公庫／市長選舉與牙行商會總館（當前分支 `G7C-Municipal-Mayor-Guild`）
+
+- **全動態面板防吞點擊原地更新（Batch 1）**：將 `fleet_sidebar.gd`、`player_housing_modal.gd`、`player_workshop_modal.gd`、`shipyard_modal.gd`、`warehouse_modal.gd`、`auto_route_modal.gd` 及新增兩座視窗全面改為「鍵值／物件池原地更新」，跨 Tick `refresh()` 絕不拆毀重建按鈕或展開中之 `OptionButton`。
+- **純整數市政與選舉核心（`godot/config/m7_m73_rules.json`、`godot/core/world/municipal_rules.gd`、`municipal_governance.gd`）**：
+  - 玩家僅能在已設商棧港口自掏私資捐輸至 `CITY_TREASURY`（`5,000 / 20,000 / 50,000` 兩檔位）；
+  - 制度化每 `30` 日盈餘自動上貢政權（`CITY_TREASURY -> GOV`：保留底線 `50,000` 兩、超額 `10%`），嚴守公私分離，禁止拿公庫銀刷取私人聲望；
+  - 市長競選（門檻 `200` 點、空缺港登記後 `7` 日揭曉、任期 `360` 日），對決該港真實 AI 散商累計納稅／貢獻；
+  - 市長職權：核定 `0%–5%` 貿易港稅（`30` 日冷卻期）與代公庫撥款發起港務工程（扣費後公庫須保留 `20,000` 兩底線，公庫工程嚴禁私人船舶或商棧直投料）；
+  - `WorldSave` 向後相容 `v1` 存檔，五大紅線皆維持 `0 raw`。
+- **⑤ 市舶司與市政公庫（`godot/ui/world_map/yamen_treasury_modal.gd`）與頂欄即時聲望（Batch 2）**：
+  - 頂欄 `TopHudBar` 即時顯示動態商號總聲望稱號與明細浮動提示；
+  - 彈窗固定於左中互斥舞台（`x=40, y=80, w=1480, h=960`），內設「公庫四帳與捐輸上貢」、「市政貢獻與市長選舉」、「市長施政與公庫造港」三分頁，解鎖 `bldg_yamen` 與多處入口。
+- **⑦ 牙行與商會情報總館（`godot/ui/world_map/broker_guild_modal.gd`）與未開放印匾清零（Batch 3）**：
+  - 嚴守 F2 情報鮮度規則：已設商棧或有停泊船隊港口顯示 **`即時`** 現價，未駐點港口依玩家牙行私簿顯示 **`今日快照`**／**`X 日前`**／**`尚無情報`**（絕不偷漏即時價）；
+  - 內設「跨港行情與套利排行」（18 貨 × 16 港比價表＋依單位航時淨利排序套利推薦榜）、「全海圖活躍急單佈告欄」（對照本港商棧與全船隊在艙現貨）與「十六港商情與市政總覽」（附 `商棧`／`市舶司` 快捷跳轉）；
+  - 解鎖 `bldg_broker` 與 `TopHudBar`／`MarketTradeModal` 快捷入口，**全遊戲未開放印匾數量正式歸零（`0` 個）**。
+- **M7-3 專項與 CI 守護測試**：
+  ```bash
+  GODOT="$(bash scripts/ensure_godot.sh)"
+  "$GODOT" --headless --path godot --script res://tests/g7c_batch1_core_and_ui_stability.gd
+  "$GODOT" --headless --path godot --script res://tests/g7c_batch2_yamen_mayor_ui_smoke.gd
+  "$GODOT" --headless --path godot --script res://tests/g7c_batch3_broker_guild_ui_smoke.gd
+  "$GODOT" --headless --path godot --script res://tests/m6_ui_smoke_runner.gd
+  ```
+
 ### Windows 本機開視窗試玩、44 張 PNG 真圖載入與 `F12` 座標校準指南
 
 1. **安裝鎖定版本 Godot（務必為 Standard 非 .NET）**：
@@ -174,7 +199,7 @@ python3 scripts/gen_godot_golden.py --check
    - **快捷操作（《大航海家》雙畫面模式）**：
      - 海圖上**左鍵單擊**港口開啟左上角資訊浮窗，**左鍵雙擊**港口（或點擊「進城」）切換至 2:1 等角城內景（點擊頂欄「出海圖」返回大海圖）；
      - 海圖上**右鍵點擊**當前停泊港直接開啟港口雙價市場、**右鍵點擊**可航外港於滿冷卻時即刻啟航（未滿冷卻顯示剩餘小時提示；耐久 `<= 20%` 彈出危船禁航木牌，可於右欄一鍵修船後再航）、在航期間**右鍵點擊**有本號商棧之港口直接開啟 `market_wh` 商棧交易；
-     - 滑鼠拖曳／WASD 平移海圖、滾輪縮放、`Space` 暫停或回復、`1`/`2`/`3` 切換流速、頂欄「帳房」或 `F` 鍵開關帳房損益冊、頂欄「系統」或無彈窗時按 `Esc` 呼出系統選單（自動暫停並存取 `user://saves/` 進度）、`F12` 切換海圖節點座標拖曳校準器、反引號 `` ` `` 呼出開發者測試司（單擊 `+1,000,000` 兩合規注資或快進 `+1`／`+10` 日以實測高價港務大工程）。
+     - 滑鼠拖曳／WASD 平移海圖、滾輪縮放、`Space` 暫停或回復、`1`/`2`/`3` 切換流速、頂欄「帳房」或 `F` 鍵開關帳房損益冊、頂欄「牙行」開關十六港商情總館、頂欄「系統」或無彈窗時按 `Esc` 呼出系統選單（自動暫停並存取 `user://saves/` 進度）、`F12` 切換海圖節點座標拖曳校準器、反引號 `` ` `` 呼出開發者測試司（單擊 `+1,000,000` 兩合規注資或快進 `+1`／`+10` 日以實測高價港務大工程）。
 4. **44 張去背 PNG（與選配城內底圖）熱插拔**：
    - `godot/assets/art/`（下分 `Goods/`、`Map/`、`Ports/`、`Ships/`、`UI/`）已隨倉掛載 **44 張真實 PNG**；如需替換素材，將同名 `.png` 覆寫對應檔案或放入根目錄即可零改碼自動生效（支援選配 `City_Interior_Base.png` 作為城內景底圖）。
 5. **`F12` 海圖座標即時拖曳校準**：
@@ -191,6 +216,6 @@ python3 scripts/gen_godot_golden.py --check
 - `M4C` Layer 6：`accounting`（含城主雙分部第 20 紅線）、`broker_intel`、`merchant_advisor`、`simulation`（單城 60 天 Golden）
 - `M5` Layer 7–8：`city_expansion`、`world_data_loader`、`world_data_validator`、`world_builder`、`world`（16 城 `0 raw` 對帳＋無損 2x 提速＋Scorecard 360 天雲端自動化）
 - `M6` 主選單＋v7.2 雙畫面大海圖／等角城內景＋雙價市場與三大畫牌＋帳房三頁財報＋44 張真圖掛載與古籍器物工藝重塑（已封存於 `g6-accepted`）
-- `G6B` 開局設置頁（16 港任選＋三款純商船＋淺港警示）＋純整數無損存讀檔（`user://saves/` 3 格 30 日輪替自動＋10 格手動）＋遊戲內系統選單與雙重閘門驗收
-- `M7` 新玩法分批：`M7-1`（`G7A` 造船塢解鎖、港口航道疏浚與官辦船廠小→中→大升級，已封存於 `g7a-accepted`）→ `M7-2`（`G7B` 手動城建／調產、商棧貨倉與自動循環航線，已完成實作待驗收）→ `M7-3`（金庫上貢／市長選舉與牙行）
+- `G6B` 開局設置頁（16 港任選＋三款純商船＋淺港警示）＋純整數無損存讀檔（`user://saves/` 3 格 30 日輪替自動＋10 格手動）＋遊戲內系統選單與雙重閘門驗收（已封存於 `g6b-accepted`）
+- `M7` 新玩法分批：`M7-1`（`G7A` 造船塢解鎖、港口航道疏浚與官辦船廠小→中→大升級，已封存於 `g7a-accepted`）→ `M7-2`（`G7B` 手動城建／調產、商棧貨倉與自動循環航線，已封存於 `g7b-accepted`）→ `M7-3`（`G7C` 防吞點擊原地更新、市舶司公庫／上貢／市長選舉、牙行與商會情報總館、全遊戲未開放印匾清零，已完成實作待雲端 CI 與實機驗收）
 

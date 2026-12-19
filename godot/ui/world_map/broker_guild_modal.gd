@@ -256,13 +256,13 @@ func _make_cell_lbl(text_val: String, width_px: float, align_mode: HorizontalAli
 func _make_table_header(parent: Control, cols: Array, font_sz: int = 12) -> void:
 	var hdr_p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("ledger_zebra_dark")
-	sb.border_color = _assets.color_of("ledger_rule_strong")
+	sb.bg_color = _assets.color_of("ebony_header_bg")
+	sb.border_color = _assets.color_of("bronze_gold")
 	sb.border_width_bottom = 1
 	sb.content_margin_left = 6
 	sb.content_margin_right = 6
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
 	hdr_p.add_theme_stylebox_override("panel", sb)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
@@ -273,7 +273,7 @@ func _make_table_header(parent: Control, cols: Array, font_sz: int = 12) -> void
 			float(col.get("w", 0.0)),
 			int(col.get("align", HORIZONTAL_ALIGNMENT_LEFT)) as HorizontalAlignment,
 			font_sz,
-			_assets.color_of("ledger_label_ink"),
+			_assets.color_of("ebony_header_text"),
 			false,
 			bool(col.get("expand", false))
 		)
@@ -652,7 +652,7 @@ func _build_tab_overview(host: Control) -> void:
 		{"title": "所屬政權", "w": 96.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
 		{"title": "水深", "w": 56.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"title": "船廠階級", "w": 84.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "港稅", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "港稅", "w": 64.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"title": "本港特產白名單", "w": 220.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
 		{"title": "總人口", "w": 82.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 		{"title": "本號商棧", "w": 68.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
@@ -687,7 +687,7 @@ func _build_tab_overview(host: Control) -> void:
 		var l_reg := _make_cell_lbl("—", 96.0, HORIZONTAL_ALIGNMENT_LEFT, 12, c_ink)
 		var l_dep := _make_cell_lbl("—", 56.0, HORIZONTAL_ALIGNMENT_CENTER, 12, c_ink)
 		var l_sy := _make_cell_lbl("—", 84.0, HORIZONTAL_ALIGNMENT_CENTER, 12, c_ink)
-		var l_tax := _make_cell_lbl("—", 58.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, c_ink, true)
+		var l_tax := _make_cell_lbl("—", 64.0, HORIZONTAL_ALIGNMENT_CENTER, 13, c_ink, true)
 		var l_spec := _make_cell_lbl("—", 220.0, HORIZONTAL_ALIGNMENT_LEFT, 12, c_ink)
 		var l_pop := _make_cell_lbl("—", 82.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, c_ink, true)
 		var l_wh := _make_cell_lbl("—", 68.0, HORIZONTAL_ALIGNMENT_CENTER, 12, c_ink)
@@ -841,9 +841,10 @@ func _refresh_tab_arbitrage(d: Dictionary) -> void:
 	var good_entries: Array = []
 	for g_v in goods_list:
 		var gm: Dictionary = g_v
+		var gid: String = String(gm.get("good_id", ""))
 		good_entries.append({
-			"key": String(gm.get("good_id", "")),
-			"label": String(gm.get("name_zh", gm.get("good_id", ""))),
+			"meta": gid,
+			"label": _session.good_name_zh(gid),
 		})
 	_suppress_option_signals = true
 	ThemeBuilder.sync_option_button_items(_opt_guild_good, good_entries, _selected_good_id)
@@ -935,7 +936,7 @@ func _refresh_tab_buy_orders(d: Dictionary) -> void:
 	for fg_v in flt_goods:
 		var fg: Dictionary = fg_v
 		entries.append({
-			"key": String(fg.get("good_id", "")),
+			"meta": String(fg.get("good_id", "")),
 			"label": String(fg.get("name_zh", "")),
 		})
 	_suppress_option_signals = true

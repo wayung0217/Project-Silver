@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,966 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 122 檔 (103,238 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,966 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 122 檔 (103,350 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -207,7 +207,7 @@
 | `godot/ui/services/ui_registry.gd` | 53 | Godot 介面／服務模組 |
 | `godot/ui/world_map/accounting_modal.gd` | 986 | Godot 介面／服務模組 |
 | `godot/ui/world_map/auto_route_modal.gd` | 1396 | M7-2 ③ 自動循環航線雙欄配置彈窗（雙港範本、多站點／純字串限價買賣裝卸、自動修船與環形日誌） |
-| `godot/ui/world_map/broker_guild_modal.gd` | 1115 | Godot 介面／服務模組 |
+| `godot/ui/world_map/broker_guild_modal.gd` | 1116 | Godot 介面／服務模組 |
 | `godot/ui/world_map/city_info_modal.gd` | 462 | Godot 介面／服務模組 |
 | `godot/ui/world_map/city_interior_view.gd` | 561 | Godot 介面／服務模組 |
 | `godot/ui/world_map/dev_console_panel.gd` | 453 | M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進） |
@@ -269,7 +269,7 @@
 | `godot/tests/m6_batch1_smoke.gd` | 409 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_batch2_seamap_smoke.gd` | 316 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_batch3_market_smoke.gd` | 459 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/m6_ui_smoke_runner.gd` | 1242 | M6 + G6B + G7A + G7B 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
+| `godot/tests/m6_ui_smoke_runner.gd` | 1353 | M6 + G6B + G7A + G7B 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
 
 ## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲
 

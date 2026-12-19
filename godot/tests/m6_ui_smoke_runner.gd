@@ -33,6 +33,8 @@ const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd
 const ShipyardModal = preload("res://ui/world_map/shipyard_modal.gd")
 const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
+const YamenTreasuryModal = preload("res://ui/world_map/yamen_treasury_modal.gd")
+const BrokerGuildModal = preload("res://ui/world_map/broker_guild_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
@@ -321,18 +323,32 @@ func _process(_delta: float) -> bool:
 		_phase = 15
 		return false
 	if _phase == 15:
-		_phase_d1_g6b_sysmenu_and_open_modals()
+		_phase_e5_g7c_yamen_check()
 		if not _failures.is_empty():
 			_abort_and_quit()
 			return true
 		_phase = 16
 		return false
-	_phase = 17
+	if _phase == 16:
+		_phase_e6_g7c_guild_check()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 17
+		return false
+	if _phase == 17:
+		_phase_d1_g6b_sysmenu_and_open_modals()
+		if not _failures.is_empty():
+			_abort_and_quit()
+			return true
+		_phase = 18
+		return false
+	_phase = 19
 	_phase_d2_g6b_saveload_and_cleanup()
 	_finished = true
 	UiRegistry.clear()
 	if _run_all_finished and _failures.is_empty():
-		print("[PASS] M6 v7.2 + G6B + G7A + G7B 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
+		print("[PASS] M6 v7.2 + G6B + G7A + G7B + G7C 全流程＋Gate 1 版面防壓線無頭煙霧測試通過")
 		quit(0)
 	else:
 		if not _run_all_finished:
@@ -838,7 +854,7 @@ func _phase_b5_placeholders() -> void:
 
 	_assert_inset_ge_34(pw_modal.get_frame_panel(), pw_modal.find_child("PlayerWorkshopRootVBox", true, false) as Control, "PlayerWorkshopModal")
 
-	# 4d. M7-1 已解鎖 bldg_shipyard、M7-2 已解鎖 bldg_warehouse 與 dispatch_autoroute；餘下 2 個未開放功能印匾維持顯示功能未開放
+	# 4d. 全數建築已解鎖（M7-1 造船塢、M7-2 商棧與自動航線、M7-3 市舶司與牙行商會；未開放印匾歸零）
 	city_view.activate_building("bldg_shipyard")
 	var sy_modal: Control = _map_screen.call("get_shipyard_modal") as Control
 	_assert_true(sy_modal != null and sy_modal.visible and not unopen_modal.visible, "點擊 bldg_shipyard 應開啟 ShipyardModal 而非未開放印匾")
@@ -859,10 +875,12 @@ func _phase_b6_city_market_and_open_accounting() -> void:
 	var sidebar: FleetSidebar = _map_screen.call("get_fleet_sidebar")
 	var mkt_modal: MarketTradeModal = _map_screen.call("get_market_modal")
 	var ar_modal: AutoRouteModal = _map_screen.call("get_auto_route_modal") as AutoRouteModal
+	var bg_modal: BrokerGuildModal = _map_screen.call("get_broker_guild_modal") as BrokerGuildModal
 	var city_view: CityInteriorView = _map_screen.call("get_city_interior")
 	var unopen_modal: PlaceholderModal = _map_screen.call("get_placeholder_modal") as PlaceholderModal
 
-	_assert_inset_ge_34(unopen_modal.get_frame_panel(), unopen_modal.find_child("PlaceholderRootVBox", true, false) as Control, "PlaceholderModal")
+	if bg_modal != null and bg_modal.visible:
+		_assert_inset_ge_34(bg_modal.get_frame_panel(), bg_modal.get_root_vbox(), "BrokerGuildModal_B6")
 
 	sidebar.open_modal_requested.emit("dispatch_autoroute")
 	_assert_true(ar_modal != null and ar_modal.visible and not unopen_modal.visible, "右欄自動航線入口應互斥開啟 AutoRouteModal 而非未開放印匾")
@@ -1150,6 +1168,99 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 
 	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
+	_map_screen.call("open_yamen_modal", "fuzhou", 0)
+
+
+func _phase_e5_g7c_yamen_check() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var top_bar: Control = _map_screen.call("get_top_bar") as Control
+	var top_ctrls: Dictionary = top_bar.call("get_controls")
+	var rep_lbl: Label = top_ctrls["reputation_label"] as Label
+	var ym_modal: YamenTreasuryModal = _map_screen.call("get_yamen_modal") as YamenTreasuryModal
+	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal") as PlayerWorkshopModal
+
+	_assert_true(ym_modal != null and ym_modal.visible, "G7C-CI: YamenTreasuryModal 應可見")
+	if ym_modal != null:
+		for t_i in range(3):
+			ym_modal.set_active_tab(t_i)
+			_assert_modal_rect_inside_safe_edge(ym_modal.get_frame_panel(), "YamenTreasuryModal_T%d" % t_i, 40.0, 80.0, 1480.0, 960.0)
+			_assert_inset_ge_34(ym_modal.get_frame_panel(), ym_modal.get_root_vbox(), "YamenTreasuryModal_T%d" % t_i)
+			_assert_no_emojis_or_dev_tags(ym_modal, "YamenTreasuryModal_T%d" % t_i)
+		ym_modal.set_active_tab(0)
+
+		var p_before: int = int(session.get_player_prestige_ui_data().get("total_points", 0))
+		var btn_don: Button = ym_modal.find_child("BtnDonateTier_5000", true, false) as Button
+		_assert_true(btn_don != null, "G7C-CI: 應存在 BtnDonateTier_5000 捐輸鈕")
+		var btn_don_id: int = btn_don.get_instance_id() if btn_don != null else -1
+		var don_res: Dictionary = session.execute_donate_to_city_treasury("fuzhou", 5000)
+		_assert_true(bool(don_res.get("ok", false)), "G7C-CI: 福州捐輸 5,000 兩應成功: %s" % String(don_res.get("error", "")))
+		var step_r: Dictionary = session.step_tick()
+		_assert_true(bool(step_r.get("advanced", false)), "G7C-CI: 捐輸後單 tick 推進應成功")
+		_map_screen.call("refresh_ui")
+		var btn_don_after: Button = ym_modal.find_child("BtnDonateTier_5000", true, false) as Button
+		_assert_true(btn_don_after != null and btn_don_after.get_instance_id() == btn_don_id, "G7C-CI: 跨 Tick 後捐輸鈕 instance_id 不應重建")
+		var pr_after: Dictionary = session.get_player_prestige_ui_data()
+		_assert_true(int(pr_after.get("total_points", 0)) > p_before, "G7C-CI: 捐輸後商號總聲望點數應上升")
+		_assert_true(String(pr_after.get("display_label", "")) in rep_lbl.text, "G7C-CI: 頂欄聲望應即時同步顯示動態稱號")
+
+	# 順帶檢核 PlayerWorkshopModal 建廠鈕跨 Tick 原地更新不拆毀
+	if pw_modal != null:
+		_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "fuzhou"})
+		var pw_btn_before: Button = pw_modal.find_child("BtnBuildWorkshop_*", true, false) as Button
+		if pw_btn_before != null:
+			var pw_bid: int = pw_btn_before.get_instance_id()
+			session.step_tick()
+			_map_screen.call("refresh_ui")
+			var pw_btn_after: Button = pw_modal.find_child("BtnBuildWorkshop_*", true, false) as Button
+			_assert_true(pw_btn_after != null and pw_btn_after.get_instance_id() == pw_bid, "G7C-CI: 跨 Tick 後工坊建廠鈕 instance_id 不應重建")
+
+	_assert_five_redlines(world, "G7C-CI 市舶司捐輸後")
+	_map_screen.call("open_broker_guild_modal", "", 0)
+
+
+func _phase_e6_g7c_guild_check() -> void:
+	var session: GameSession = _map_screen.call("get_session")
+	var world: World = session.world()
+	var bg_modal: BrokerGuildModal = _map_screen.call("get_broker_guild_modal") as BrokerGuildModal
+	_assert_true(bg_modal != null and bg_modal.visible, "G7C-CI: BrokerGuildModal 應可見")
+	if bg_modal != null:
+		for t_i in range(3):
+			bg_modal.set_active_tab(t_i)
+			_assert_modal_rect_inside_safe_edge(bg_modal.get_frame_panel(), "BrokerGuildModal_T%d" % t_i, 40.0, 80.0, 1480.0, 960.0)
+			_assert_inset_ge_34(bg_modal.get_frame_panel(), bg_modal.get_root_vbox(), "BrokerGuildModal_T%d" % t_i)
+			_assert_no_emojis_or_dev_tags(bg_modal, "BrokerGuildModal_T%d" % t_i)
+		bg_modal.set_active_tab(0)
+		var g_d: Dictionary = bg_modal.get_last_data()
+		_assert_eq_int(int(g_d.get("total_port_count", 0)), 16, "G7C-CI: 牙行總港數應為 16")
+		var hk_live: bool = false
+		var has_non_live: bool = false
+		for pr_v in (g_d.get("price_rows", []) as Array):
+			var pr: Dictionary = pr_v
+			if String(pr.get("city_id", "")) == "hongkong":
+				hk_live = bool(pr.get("is_live", false)) and String(pr.get("freshness_label", "")) == "即時"
+			elif not bool(pr.get("is_live", true)) and String(pr.get("freshness_label", "")) != "即時":
+				has_non_live = true
+		_assert_true(hk_live, "G7C-CI: 母港香港應標示即時情報")
+		_assert_true(has_non_live, "G7C-CI: 至少應存在未駐點非即時情報外港")
+		_assert_true(g_d.has("buy_order_rows"), "G7C-CI: 急單佈告欄資料結構應就緒")
+
+		var g_ctrls: Dictionary = bg_modal.get_controls()
+		var opt_id: int = (g_ctrls["opt_guild_good"] as OptionButton).get_instance_id()
+		var tog_id: int = (g_ctrls["btn_toggle_live"] as Button).get_instance_id()
+		var ov_btns: Array = g_ctrls["overview_wh_buttons"] as Array
+		var ov0_id: int = (ov_btns[0] as Button).get_instance_id()
+		var st_r: Dictionary = session.step_tick()
+		_assert_true(bool(st_r.get("advanced", false)), "G7C-CI: 牙行跨 Tick 推進應成功")
+		_map_screen.call("refresh_ui")
+		var g_ctrls_a: Dictionary = bg_modal.get_controls()
+		_assert_eq_int((g_ctrls_a["opt_guild_good"] as OptionButton).get_instance_id(), opt_id, "G7C-CI: 跨 Tick 後牙行商品下拉不應重建")
+		_assert_eq_int((g_ctrls_a["btn_toggle_live"] as Button).get_instance_id(), tog_id, "G7C-CI: 跨 Tick 後牙行即時篩選鈕不應重建")
+		_assert_eq_int(((g_ctrls_a["overview_wh_buttons"] as Array)[0] as Button).get_instance_id(), ov0_id, "G7C-CI: 跨 Tick 後總覽跳轉鈕不應重建")
+
+	_assert_five_redlines(world, "G7C-CI 牙行驗證後")
+	var g7c_integ: Dictionary = WorldSave.verify_world_integrity(world)
+	_assert_true(bool(g7c_integ.get("ok", false)), "G7C-CI: WorldSave 完整度檢核應全為 0 raw")
 	_map_screen.call("open_system_menu")
 
 

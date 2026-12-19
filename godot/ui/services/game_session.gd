@@ -7187,7 +7187,7 @@ func build_broker_guild_ui_data(
 		var voyage_text: String = ("%d日%d時" % [v_days, v_rem_h]) if v_days > 0 else ("%d時" % v_rem_h)
 		arbitrage_rows.append({
 			"good_id": gid,
-			"good_name_zh": String(g_meta.get("name_zh", good_name_zh(gid))),
+			"good_name_zh": good_name_zh(gid),
 			"buy_city_id": best_buy_cid,
 			"buy_city_name": node_name_zh(best_buy_cid),
 			"sell_city_id": best_sell_cid,
@@ -7258,7 +7258,7 @@ func build_broker_guild_ui_data(
 					"remaining_units": rem_raw / q_scale,
 					"remaining_text": "%s 件" % format_qty_raw(rem_raw, 0),
 					"source_label": _buy_order_source_label(ord),
-					"created_day": int(ord.get("created_day", 0)) + 1,
+					"created_day": int(ord.get("created_day", 1)),
 					"player_wh_units": wh_units,
 					"player_wh_text": format_int_comma(wh_units) if wh != null else "未設棧",
 					"player_ship_units": ship_units,
