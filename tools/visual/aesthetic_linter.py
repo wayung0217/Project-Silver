@@ -314,7 +314,7 @@ def analyze_typography(
         elif fsize > 0 and fsize < min_body and cls in ("Button", "OptionButton"):
             small_fonts.append({"node": c["name"], "font_size": fsize, "text": txt[:30], "note": "interactive_below_14px"})
 
-        if skip_contrast_out_of_scroll:
+        if skip_contrast_out_of_scroll or bool(c.get("disabled", False)):
             continue
         x0 = max(0, int(round(float(gr["x"]) * sx)))
         y0 = max(0, int(round(float(gr["y"]) * sy)))
@@ -381,7 +381,9 @@ def analyze_flat_web_elements(
         if "ui_decorative" in c.get("groups", []) or "DropShadow" in nm:
             continue
         if cls == "OptionButton":
-            option_btns += 1
+            norm_sb = c.get("stylebox_info", {}).get("normal", {})
+            if not (isinstance(norm_sb, dict) and norm_sb.get("type") == "StyleBoxTexture"):
+                option_btns += 1
         elif cls == "CheckBox":
             checkboxes += 1
         elif cls == "ColorRect":

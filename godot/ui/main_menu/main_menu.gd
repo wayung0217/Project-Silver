@@ -48,7 +48,7 @@ func _ready() -> void:
 	_save_mgr = UiRegistry.get_save_manager()
 	theme = _tb.theme()
 
-	var pre_stats: Dictionary = _assets.preload_all_44_assets()
+	var pre_stats: Dictionary = _assets.preload_all_assets()
 	_load_cruise_params()
 	_build_ui(pre_stats)
 	refresh_continue_state()
@@ -215,7 +215,7 @@ func _build_ui(pre_stats: Dictionary) -> void:
 		int(pre_stats["total"]),
 		int(pre_stats["png_count"]),
 		int(pre_stats["procedural_count"]),
-		"思源宋體" if _tb.font_source() == "cached_noto_serif" else "系統明體回退",
+		_tb.font_display_name(),
 	]
 	vbox.add_child(_status_label)
 

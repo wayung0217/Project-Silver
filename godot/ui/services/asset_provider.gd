@@ -1,11 +1,12 @@
 extends RefCounted
-## M6 44 項標準美術資產「同名熱插拔」載入與過渡佔位合成器。
+## G8B 單一美術資產總表（62+ 項正式 PNG）載入、無損 Mipmaps 預縮放與器物底紋合成服務。
 ## 優先載入玩家放置的真 PNG（支援 res://assets/art/<subdir>/ 與 res://assets/art/ 兩層路徑與別名）；
 ## 缺圖時於執行期動態繪製符合「淡底重器」色票、左上 45 度立體斜角高光與清晰識別剪影的 ImageTexture。
 
 const StrictJson = preload("res://core/io/strict_json.gd")
 
 const PALETTE_PATH: String = "res://ui/config/ui_theme_palette.json"
+const FRAME_SPECS_PATH: String = "res://ui/config/ui_frame_specs.json"
 const ART_ROOT_DIR: String = "res://assets/art/"
 
 const DEFAULT_SLICE_MARGIN: int = 16
@@ -14,6 +15,8 @@ const BUTTON_SLICE_TOP: int = 12
 const BUTTON_SLICE_SIDE: int = 20
 
 var _config: Dictionary = {}
+var _frame_specs_config: Dictionary = {}
+var _frame_specs_by_key: Dictionary = {}
 var _palette: Dictionary = {}
 var _entries_by_key: Dictionary = {}
 var _key_by_good: Dictionary = {}
@@ -24,12 +27,18 @@ var _ordered_keys: PackedStringArray = PackedStringArray()
 var _textures: Dictionary = {}
 var _scaled_ui_textures: Dictionary = {}
 var _sources: Dictionary = {}
+var _font_source: String = "system_fallback"
 var _parchment_fiber_tex: Texture2D = null
 var _raised_brass_tab_tex: Texture2D = null
+var _recessed_parchment_slot_tex: Texture2D = null
+var _parchment_popup_tex: Texture2D = null
+var _checkbox_textures: Dictionary = {}
+var _scrollbar_textures: Dictionary = {}
 
 
 func _init(palette_path: String = PALETTE_PATH) -> void:
 	_load_manifest(palette_path)
+	_load_frame_specs(FRAME_SPECS_PATH)
 
 
 func _parse_json_file(path: String) -> Dictionary:
@@ -65,8 +74,77 @@ func _load_manifest(palette_path: String) -> void:
 	_ordered_keys = PackedStringArray(keys_arr)
 
 
+func _load_frame_specs(specs_path: String) -> void:
+	var parsed: Dictionary = _parse_json_file(specs_path)
+	if not bool(parsed.get("ok", false)):
+		push_warning("無法載入 UI 邊框規格：%s (%s)" % [specs_path, str(parsed.get("error", ""))])
+		return
+	_frame_specs_config = parsed["value"]
+	_frame_specs_by_key.clear()
+	var frames_v: Variant = _frame_specs_config.get("frames", {})
+	if frames_v is Dictionary:
+		var frames_d: Dictionary = frames_v
+		for fid_v in frames_d:
+			var fid: String = String(fid_v)
+			var spec: Dictionary = frames_d[fid_v]
+			_frame_specs_by_key[fid] = spec
+			var rp: String = String(spec.get("resource_path", ""))
+			if not rp.is_empty():
+				var stem: String = rp.get_file().get_basename()
+				if not stem.is_empty() and not _frame_specs_by_key.has(stem):
+					_frame_specs_by_key[stem] = spec
+
+
 func manifest_config() -> Dictionary:
 	return _config
+
+
+func frame_specs_config() -> Dictionary:
+	return _frame_specs_config
+
+
+func frame_spec(key_or_id: String) -> Dictionary:
+	return _frame_specs_by_key.get(key_or_id, {})
+
+
+func frame_safe_inset(key_or_id: String) -> Array[int]:
+	var spec: Dictionary = frame_spec(key_or_id)
+	var raw_v: Variant = spec.get("safe_inset", [0, 0, 0, 0])
+	var out: Array[int] = [0, 0, 0, 0]
+	if raw_v is Array:
+		var arr: Array = raw_v
+		for i in range(mini(4, arr.size())):
+			out[i] = int(arr[i])
+	return out
+
+
+func set_font_source(src: String) -> void:
+	_font_source = src
+
+
+func font_source() -> String:
+	return _font_source
+
+
+func font_source_from_path(res_path: String) -> String:
+	if "MingTradeKai" in res_path:
+		return "ming_trade_kai"
+	if "NotoSerif" in res_path:
+		return "cached_noto_serif"
+	if not res_path.is_empty():
+		return "cached_custom_font"
+	return "system_fallback"
+
+
+func font_display_name(src_override: String = "") -> String:
+	var src: String = _font_source if src_override.is_empty() else src_override
+	match src:
+		"ming_trade_kai":
+			return "寒蟬正楷 × EB Garamond"
+		"cached_noto_serif":
+			return "思源宋體"
+		_:
+			return "系統明體回退"
 
 
 func color_of(name: String, fallback: Color = Color(0.17, 0.15, 0.14)) -> Color:
@@ -444,7 +522,7 @@ func build_patch_stylebox(
 	return sb
 
 
-func preload_all_44_assets() -> Dictionary:
+func preload_all_assets() -> Dictionary:
 	var png_count: int = 0
 	var proc_count: int = 0
 	for k in _ordered_keys:
@@ -459,6 +537,52 @@ func preload_all_44_assets() -> Dictionary:
 		"png_count": png_count,
 		"procedural_count": proc_count,
 	}
+
+
+func preload_all_44_assets() -> Dictionary:
+	return preload_all_assets()
+
+
+func list_disk_art_pngs() -> PackedStringArray:
+	var found: Array[String] = []
+	_collect_pngs_recursive(ART_ROOT_DIR.trim_suffix("/"), found)
+	found.sort()
+	return PackedStringArray(found)
+
+
+func _collect_pngs_recursive(dir_path: String, out: Array[String]) -> void:
+	var da: DirAccess = DirAccess.open(dir_path)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var item: String = da.get_next()
+	while not item.is_empty():
+		if not item.begins_with("."):
+			var full: String = dir_path.path_join(item)
+			if da.current_is_dir():
+				_collect_pngs_recursive(full, out)
+			elif item.to_lower().ends_with(".png"):
+				out.append(full)
+		item = da.get_next()
+	da.list_dir_end()
+
+
+func registered_art_png_paths() -> Dictionary:
+	var out: Dictionary = {}
+	for k in _ordered_keys:
+		var ks: String = String(k)
+		var src: String = String(_sources.get(ks, ""))
+		if src.begins_with("png:"):
+			out[src.substr(4)] = ks
+			continue
+		var entry: Dictionary = _entries_by_key.get(ks, {})
+		var subdir: String = String(entry.get("subdir", ""))
+		var fname: String = String(entry.get("filename", ""))
+		if fname.is_empty():
+			continue
+		var expected: String = (ART_ROOT_DIR + subdir + "/" + fname) if not subdir.is_empty() else (ART_ROOT_DIR + fname)
+		out[expected] = ks
+	return out
 
 
 func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Texture2D:
@@ -487,13 +611,18 @@ func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Te
 					1.0
 				)
 				img.set_pixel(x, y, blended)
-	return ImageTexture.create_from_image(img)
+	var out_tex: ImageTexture = ImageTexture.create_from_image(img)
+	out_tex.resource_name = String(entry.get("key", ""))
+	return out_tex
 
 
 func _finalize_loaded_texture(src_tex: Texture2D, entry: Dictionary) -> Texture2D:
+	var key: String = String(entry.get("key", ""))
 	var tex: Texture2D = _apply_opaque_interior_backing(src_tex, entry)
 	var raw_img: Image = tex.get_image()
 	if raw_img == null or raw_img.is_empty():
+		if tex != null and tex.resource_name.is_empty():
+			tex.resource_name = key
 		return tex
 	var img: Image = raw_img.duplicate() as Image
 	if img.is_compressed():
@@ -501,7 +630,9 @@ func _finalize_loaded_texture(src_tex: Texture2D, entry: Dictionary) -> Texture2
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	var out_tex: ImageTexture = ImageTexture.create_from_image(img)
+	out_tex.resource_name = key
+	return out_tex
 
 
 func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Texture2D:
@@ -526,13 +657,194 @@ func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Text
 		img.convert(Image.FORMAT_RGBA8)
 	img.resize(w, h, Image.INTERPOLATE_LANCZOS)
 	img.generate_mipmaps()
-	var scaled_tex: Texture2D = ImageTexture.create_from_image(img)
+	var scaled_tex: ImageTexture = ImageTexture.create_from_image(img)
+	scaled_tex.resource_name = key
 	_scaled_ui_textures[cache_key] = scaled_tex
 	return scaled_tex
 
 
 func get_scaled_icon_texture(key: String, target_px: int) -> Texture2D:
 	return get_prescaled_ui_texture(key, target_px, target_px)
+
+
+func get_recessed_parchment_slot_texture() -> Texture2D:
+	if _recessed_parchment_slot_tex != null:
+		return _recessed_parchment_slot_tex
+	const TW: int = 96
+	const TH: int = 36
+	var img := Image.create(TW, TH, false, Image.FORMAT_RGBA8)
+	var base_c: Color = color_of("paper_well_bg", Color("#EFE6D5"))
+	var rim_dark: Color = color_of("ebony_wood", Color("#3A312B"))
+	var rim_brass: Color = color_of("bronze_gold", Color("#9C7A44"))
+	var shade_top: Color = base_c.darkened(0.11)
+	var hi_bot: Color = base_c.lightened(0.05)
+	for y in range(TH):
+		for x in range(TW):
+			if x == 0 or y == 0 or x == TW - 1 or y == TH - 1:
+				img.set_pixel(x, y, rim_dark)
+			elif x == 1 or y == 1 or x == TW - 2 or y == TH - 2:
+				img.set_pixel(x, y, rim_brass if (x == TW - 2 or y == TH - 2) else rim_dark.lightened(0.16))
+			elif y == 2 or y == 3 or x == 2:
+				img.set_pixel(x, y, shade_top)
+			elif y == TH - 3:
+				img.set_pixel(x, y, hi_bot)
+			else:
+				var grain: float = float((((x * 37) ^ (y * 17)) % 9) - 4) * 0.004
+				img.set_pixel(x, y, Color(
+					clampf(base_c.r + grain, 0.0, 1.0),
+					clampf(base_c.g + grain, 0.0, 1.0),
+					clampf(base_c.b + grain - 0.002, 0.0, 1.0),
+					1.0
+				))
+	img.generate_mipmaps()
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	tex.resource_name = "Surface_Recessed_Parchment_Slot"
+	_recessed_parchment_slot_tex = tex
+	return tex
+
+
+func get_parchment_popup_texture() -> Texture2D:
+	if _parchment_popup_tex != null:
+		return _parchment_popup_tex
+	const TW: int = 96
+	const TH: int = 96
+	var img := Image.create(TW, TH, false, Image.FORMAT_RGBA8)
+	var base_c: Color = color_of("paper_tooltip_bg", Color("#F7F2E7"))
+	var outer_c: Color = color_of("ebony_wood", Color("#3A312B"))
+	var inner_c: Color = color_of("bronze_gold", Color("#9C7A44"))
+	var hi_c: Color = base_c.lightened(0.04)
+	var sh_c: Color = base_c.darkened(0.06)
+	for y in range(TH):
+		for x in range(TW):
+			if x == 0 or y == 0 or x == TW - 1 or y == TH - 1:
+				img.set_pixel(x, y, outer_c)
+			elif x == 1 or y == 1 or x == TW - 2 or y == TH - 2:
+				img.set_pixel(x, y, inner_c)
+			elif x == 2 or y == 2:
+				img.set_pixel(x, y, hi_c)
+			elif x == TW - 3 or y == TH - 3:
+				img.set_pixel(x, y, sh_c)
+			else:
+				var grain: float = float((((x * 29) ^ (y * 53)) % 9) - 4) * 0.003
+				img.set_pixel(x, y, Color(
+					clampf(base_c.r + grain, 0.0, 1.0),
+					clampf(base_c.g + grain, 0.0, 1.0),
+					clampf(base_c.b + grain - 0.002, 0.0, 1.0),
+					1.0
+				))
+	img.generate_mipmaps()
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	tex.resource_name = "Surface_Parchment_Popup"
+	_parchment_popup_tex = tex
+	return tex
+
+
+func get_checkbox_texture(checked: bool, disabled: bool = false) -> Texture2D:
+	var cache_key: String = "%s_%s" % ["on" if checked else "off", "dis" if disabled else "en"]
+	if _checkbox_textures.has(cache_key):
+		return _checkbox_textures[cache_key] as Texture2D
+	const SZ: int = 20
+	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
+	var rim_dark: Color = color_of("ebony_dark", Color("#221B17"))
+	var rim_bronze: Color = color_of("bronze_gold", Color("#9C7A44"))
+	var well_bg: Color = color_of("ebony_wood", Color("#3A312B"))
+	var well_shade: Color = well_bg.darkened(0.24)
+	var well_hi: Color = well_bg.lightened(0.14)
+	for y in range(SZ):
+		for x in range(SZ):
+			if x == 0 or y == 0 or x == SZ - 1 or y == SZ - 1:
+				img.set_pixel(x, y, rim_dark)
+			elif x == 1 or y == 1:
+				img.set_pixel(x, y, rim_dark.lightened(0.08))
+			elif x == SZ - 2 or y == SZ - 2:
+				img.set_pixel(x, y, rim_bronze.darkened(0.15))
+			elif y == 2 or x == 2:
+				img.set_pixel(x, y, well_shade)
+			elif y == SZ - 3 or x == SZ - 3:
+				img.set_pixel(x, y, well_hi)
+			else:
+				var grain: float = float((((x * 13) + (y * 23)) % 5) - 2) * 0.008
+				img.set_pixel(x, y, Color(
+					clampf(well_bg.r + grain, 0.0, 1.0),
+					clampf(well_bg.g + grain, 0.0, 1.0),
+					clampf(well_bg.b + grain, 0.0, 1.0),
+					1.0
+				))
+	if checked:
+		var mark_tex: Texture2D = get_texture("UI_Glyph_Check_Cinnabar")
+		if mark_tex != null:
+			var mark_raw: Image = mark_tex.get_image()
+			if mark_raw != null and not mark_raw.is_empty():
+				var mark_img: Image = mark_raw.duplicate() as Image
+				if mark_img.is_compressed():
+					mark_img.decompress()
+				if mark_img.get_format() != Image.FORMAT_RGBA8:
+					mark_img.convert(Image.FORMAT_RGBA8)
+				mark_img.resize(16, 16, Image.INTERPOLATE_LANCZOS)
+				img.blend_rect(mark_img, Rect2i(0, 0, 16, 16), Vector2i(2, 2))
+	if disabled:
+		for y in range(SZ):
+			for x in range(SZ):
+				var c: Color = img.get_pixel(x, y)
+				c.a *= 0.45
+				img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	tex.resource_name = "Surface_CheckBox_" + cache_key
+	_checkbox_textures[cache_key] = tex
+	return tex
+
+
+func get_scrollbar_track_texture(vertical: bool) -> Texture2D:
+	var cache_key: String = "track_v" if vertical else "track_h"
+	if _scrollbar_textures.has(cache_key):
+		return _scrollbar_textures[cache_key] as Texture2D
+	var tw: int = 8 if vertical else 32
+	var th: int = 32 if vertical else 8
+	var img := Image.create(tw, th, false, Image.FORMAT_RGBA8)
+	var base_c: Color = color_of("ebony_dark", Color("#221B17"))
+	var rail_c: Color = color_of("ebony_wood", Color("#3A312B"))
+	for y in range(th):
+		for x in range(tw):
+			var is_edge: bool = (x == 0 or x == tw - 1) if vertical else (y == 0 or y == th - 1)
+			var col: Color = Color(rail_c.r, rail_c.g, rail_c.b, 0.42) if is_edge else Color(base_c.r, base_c.g, base_c.b, 0.28)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	tex.resource_name = "Surface_ScrollTrack_" + cache_key
+	_scrollbar_textures[cache_key] = tex
+	return tex
+
+
+func get_scrollbar_grabber_texture(vertical: bool, state: String = "normal") -> Texture2D:
+	var cache_key: String = "grab_%s_%s" % ["v" if vertical else "h", state]
+	if _scrollbar_textures.has(cache_key):
+		return _scrollbar_textures[cache_key] as Texture2D
+	var tw: int = 8 if vertical else 32
+	var th: int = 32 if vertical else 8
+	var img := Image.create(tw, th, false, Image.FORMAT_RGBA8)
+	var mult: float = 1.0
+	if state == "hover":
+		mult = 1.14
+	elif state == "pressed":
+		mult = 0.84
+	var bronze: Color = color_of("bronze_gold", Color("#9C7A44"))
+	var hi: Color = bronze.lightened(0.22)
+	var sh: Color = bronze.darkened(0.26)
+	for y in range(th):
+		for x in range(tw):
+			var col: Color = bronze
+			if (x == 0 or y == 0):
+				col = hi
+			elif (x == tw - 1 or y == th - 1):
+				col = sh
+			col = Color(clampf(col.r * mult, 0.0, 1.0), clampf(col.g * mult, 0.0, 1.0), clampf(col.b * mult, 0.0, 1.0), 0.94)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	tex.resource_name = "Surface_ScrollGrabber_" + cache_key
+	_scrollbar_textures[cache_key] = tex
+	return tex
 
 
 func get_parchment_fiber_texture() -> Texture2D:

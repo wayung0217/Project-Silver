@@ -19,6 +19,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const UI_MOTION_PATH: String = "res://ui/services/ui_motion.gd"
+const WIDGET_GALLERY_SCRIPT_PATH: String = "../tools/visual/widget_gallery_scene.gd"
 
 const DEFAULT_OUT_DIR: String = "artifacts/ui_snapshots"
 const DEFAULT_RES_LIST: String = "1920x1080"
@@ -45,6 +46,7 @@ const ALL_SCENES: Array[String] = [
 	"broker_guild",
 	"system_menu",
 	"save_load",
+	"widget_gallery",
 ]
 
 const NON_HOME_FALLBACK_PORT: String = "guangzhou"
@@ -63,6 +65,7 @@ var _captured_count: int = 0
 
 var _main_menu_node: Control = null
 var _world_screen_node: Control = null
+var _gallery_node: Control = null
 var _current_session: GameSession = null
 var _current_state_tag: String = ""
 
@@ -196,12 +199,20 @@ func _teardown_hosts() -> void:
 			_world_screen_node.get_parent().remove_child(_world_screen_node)
 		_world_screen_node.free()
 	_world_screen_node = null
+
+	if _gallery_node != null and is_instance_valid(_gallery_node):
+		if _gallery_node.get_parent() != null:
+			_gallery_node.get_parent().remove_child(_gallery_node)
+		_gallery_node.free()
+	_gallery_node = null
 	_current_session = null
 
 
 func _ensure_main_menu() -> Control:
 	if _world_screen_node != null:
 		_world_screen_node.visible = false
+	if _gallery_node != null:
+		_gallery_node.visible = false
 	if _main_menu_node == null or not is_instance_valid(_main_menu_node):
 		var packed: PackedScene = load(MAIN_MENU_SCN_PATH)
 		_main_menu_node = packed.instantiate()
@@ -298,7 +309,35 @@ func _pick_other_port(sess: GameSession, home_port: String) -> String:
 	return home_port
 
 
+func _ensure_widget_gallery(state_tag: String) -> Control:
+	if _main_menu_node != null:
+		_main_menu_node.visible = false
+	if _world_screen_node != null:
+		_world_screen_node.visible = false
+	if _gallery_node != null and is_instance_valid(_gallery_node):
+		_gallery_node.get_parent().remove_child(_gallery_node)
+		_gallery_node.free()
+		_gallery_node = null
+	var abs_script_path: String = ProjectSettings.globalize_path("res://").path_join(WIDGET_GALLERY_SCRIPT_PATH).simplify_path()
+	var gal_script: GDScript = load(abs_script_path) as GDScript
+	if gal_script == null:
+		push_error("[SNAPSHOT] Failed to load widget_gallery_scene.gd at " + abs_script_path)
+		return null
+	var gal: Control = gal_script.new() as Control
+	root.add_child(gal)
+	gal.call("build_gallery", UiRegistry.get_assets(), UiRegistry.get_theme_builder(), state_tag)
+	_gallery_node = gal
+	return _gallery_node
+
+
 func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -> bool:
+	if scene_key == "widget_gallery":
+		var gal: Control = _ensure_widget_gallery(state_tag)
+		if gal == null:
+			return false
+		await _wait_frames(SETTLE_FRAMES)
+		return await _capture_view(scene_key, res, state_tag, gal)
+
 	if scene_key == "main_menu":
 		var mm: Control = _ensure_main_menu()
 		await _wait_frames(SETTLE_FRAMES)
@@ -310,6 +349,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 		await _wait_frames(SETTLE_FRAMES)
 		return await _capture_view(scene_key, res, state_tag, mm2)
 
+	if _gallery_node != null:
+		_gallery_node.visible = false
 	var ws: Control = await _ensure_world_screen(state_tag)
 	if ws == null:
 		return false
@@ -495,10 +536,14 @@ func _infer_panel_role(ctrl: Control) -> String:
 	var path_s: String = String(ctrl.get_path())
 	if nm == "TopHudBar":
 		return "top_hud_bar"
-	if nm == "FleetSidebar":
+	if nm == "FleetSidebar" or nm == "WidgetGallerySidebarFrame":
 		return "fleet_sidebar"
 	if nm == "PortInfoPopup":
 		return "port_popup"
+	if nm == "WidgetGalleryModalFrame":
+		return "modal_frame"
+	if nm == "UIPaperGridFrame":
+		return ""
 	if nm.ends_with("Frame") and ("Modal" in path_s or "Menu" in path_s or "Setup" in path_s or "SaveLoad" in path_s):
 		return "modal_frame"
 	if nm == "CardFrame" and "MainMenu" in path_s:
@@ -571,6 +616,8 @@ func _collect_visible_controls(node: Node, out: Array) -> void:
 			},
 			"modulate": "#" + ctrl.modulate.to_html(true),
 		}
+		if ctrl is BaseButton:
+			entry["disabled"] = (ctrl as BaseButton).disabled
 		var role: String = _infer_panel_role(ctrl)
 		if not role.is_empty():
 			entry["panel_role"] = role
@@ -596,8 +643,8 @@ func _extract_stylebox_info(ctrl: Control) -> Dictionary:
 	for slot in slots:
 		var is_override: bool = ctrl.has_theme_stylebox_override(slot)
 		if not is_override:
-			# 對互動／面板類別亦讀取繼承的 Theme StyleBox，以完整抓出黑底 OptionButton / StyleBoxFlat
-			if not (ctrl is PanelContainer or ctrl is Panel or ctrl is OptionButton or ctrl is Button):
+			# 對互動／面板類別亦讀取繼承的 Theme StyleBox，以完整抓出黑底 OptionButton / LineEdit / StyleBoxFlat
+			if not (ctrl is PanelContainer or ctrl is Panel or ctrl is OptionButton or ctrl is Button or ctrl is LineEdit):
 				continue
 			if not ctrl.has_theme_stylebox(slot):
 				continue
@@ -628,7 +675,9 @@ func _extract_stylebox_info(ctrl: Control) -> Dictionary:
 			}
 		elif sb is StyleBoxTexture:
 			var st: StyleBoxTexture = sb as StyleBoxTexture
-			var tex_path: String = st.texture.resource_path if st.texture != null else ""
+			var tex_path: String = ""
+			if st.texture != null:
+				tex_path = st.texture.resource_path if not st.texture.resource_path.is_empty() else st.texture.resource_name
 			found[slot] = {
 				"type": "StyleBoxTexture",
 				"is_override": is_override,

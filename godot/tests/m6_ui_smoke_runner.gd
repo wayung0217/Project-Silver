@@ -45,6 +45,15 @@ const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 const DevConsolePanel = preload("res://ui/world_map/dev_console_panel.gd")
 
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UICompactCoinButton = preload("res://ui/components/ui_compact_coin_button.gd")
+const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const G6B_CI_SAVE_DIR: String = "user://saves_test_ci_smoke"
@@ -52,7 +61,7 @@ const SEED_ID: int = 42
 const BYTES_PER_MIB: int = 1048576
 const SAFE_RIGHT_EDGE_X: int = 1560
 const EXPECTED_ACTIVE_GOODS: int = 18
-const EXPECTED_ASSETS_COUNT: int = 44
+const MIN_REGISTERED_ASSETS_COUNT: int = 62
 const EXPECTED_CITIES_COUNT: int = 16
 const EXPECTED_TRACKS_COUNT: int = 9
 const EXPECTED_TRADERS_COUNT: int = 22
@@ -390,18 +399,26 @@ func _phase_a_assets_fonts_and_menu() -> String:
 	fallback_ap = null
 
 	var ap: AssetProvider = UiRegistry.get_assets()
-	_assert_eq_int(ap.asset_count(), EXPECTED_ASSETS_COUNT, "標準資產表應正好為 44 項")
+	_assert_true(ap.asset_count() >= MIN_REGISTERED_ASSETS_COUNT, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_REGISTERED_ASSETS_COUNT, ap.asset_count()])
 	var silk_entry: Dictionary = ap.asset_entry("Icon_Good_SilkFabric")
 	_assert_eq_str(String(silk_entry.get("filename", "")), "Icon_Good_SilkFabric.png", "silk 主檔名應為 Icon_Good_SilkFabric.png")
 	_assert_true((silk_entry.get("aliases", []) as Array).has("Icon_Good_Silk.png"), "silk 應含 Icon_Good_Silk.png 別名回退")
 
-	var stats: Dictionary = ap.preload_all_44_assets()
-	_assert_eq_int(int(stats.get("total", 0)), EXPECTED_ASSETS_COUNT, "預載入總資產數應為 44")
-	_assert_eq_int(int(stats.get("png_count", 0)), EXPECTED_ASSETS_COUNT, "44 項真圖資產應全數載入 PNG")
+	var stats: Dictionary = ap.preload_all_assets()
+	_assert_eq_int(int(stats.get("total", 0)), ap.asset_count(), "預載入總資產數應等於註冊數")
+	_assert_eq_int(int(stats.get("png_count", 0)), ap.asset_count(), "全部註冊資產應全數載入真 PNG")
 	_assert_eq_int(int(stats.get("procedural_count", -1)), 0, "程式合成佔位貼圖數應為 0")
 	for k in ap.ordered_asset_keys():
 		var tex: Texture2D = ap.get_texture(String(k))
 		_assert_true(tex != null and tex.get_width() > 0 and tex.get_height() > 0, "資產 %s 貼圖應有效" % String(k))
+
+	var disk_pngs: PackedStringArray = ap.list_disk_art_pngs()
+	var reg_paths: Dictionary = ap.registered_art_png_paths()
+	for dp in disk_pngs:
+		_assert_true(reg_paths.has(dp), "磁碟資產未登記於 ui_theme_palette.json：%s" % dp)
+	for rp_v in reg_paths.keys():
+		var rp: String = String(rp_v)
+		_assert_true(disk_pngs.has(rp), "資產總表幽靈路徑（磁碟不存在）：%s" % rp)
 
 	var active_ring: Texture2D = ap.get_texture("Map_Node_Waypoint_Active")
 	var ring_img: Image = active_ring.get_image()
@@ -417,10 +434,44 @@ func _phase_a_assets_fonts_and_menu() -> String:
 	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
 	_assert_true(tb.theme() != null and tb.numeric_font() != null, "ThemeBuilder 與等寬數字字型應就緒")
 	var font_src: String = tb.font_source()
-	_assert_true(
-		font_src == "cached_noto_serif" or font_src == "system_fallback",
-		"font_source 應為合法來源（%s）" % font_src
-	)
+	var has_mtk: bool = FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/fonts/MingTradeKai-Regular.ttf"))
+	if has_mtk:
+		_assert_eq_str(font_src, "ming_trade_kai", "存在 MingTradeKai 時 font_source 應為 ming_trade_kai")
+		_assert_eq_str(ap.font_source(), font_src, "AssetProvider.font_source 應同步 ThemeBuilder")
+		_assert_eq_str(tb.font_display_name(), "寒蟬正楷 × EB Garamond", "字體顯示名應為 寒蟬正楷 × EB Garamond")
+	else:
+		_assert_true(
+			font_src == "cached_noto_serif" or font_src == "system_fallback",
+			"font_source 應為合法備援來源（%s）" % font_src
+		)
+
+	# G8B UIMotion 連點冪等與 7 大器物積木零洩漏煙霧驗證
+	UIMotion.set_instant_mode(true)
+	var test_panel := PanelContainer.new()
+	var test_bd := ColorRect.new()
+	UIMotion.open_modal(test_panel, test_bd, true)
+	UIMotion.close_modal(test_panel, test_bd, Callable(), true)
+	UIMotion.open_modal(test_panel, test_bd, true)
+	_assert_true(test_panel.visible and absf(test_panel.modulate.a - 1.0) < 0.001 and test_panel.scale == Vector2.ONE, "UIMotion 連點 Open→Close→Open 應恢復完整定格態")
+	test_panel.free()
+	test_bd.free()
+
+	var p_hdr := UIPlaqueHeader.new()
+	p_hdr.setup(ap, tb, "煙霧標題", "副標")
+	var p_tabs := UITabBar.new()
+	p_tabs.setup(ap, tb, [{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}], 0)
+	var p_coin := UICompactCoinButton.new()
+	p_coin.setup(ap, tb, "◀ 102.5", false)
+	var p_gauge := UIBeadGauge.new()
+	p_gauge.setup(ap, tb, 65, 5, 22, "65%")
+	var p_div := UIInkDivider.new()
+	p_div.setup(ap)
+	var p_grid := UIPaperGridFrame.new()
+	p_grid.setup(ap, tb, ["貨品", "市價"])
+	var p_seal := UISealBadge.new()
+	p_seal.setup(ap, tb, "急單")
+	for prim in [p_hdr, p_tabs, p_coin, p_gauge, p_div, p_grid, p_seal]:
+		prim.free()
 
 	UiRegistry.set_save_dir_override("user://saves_test_m6_empty")
 	UiRegistry.get_save_manager().clear_all_saves_for_test()

@@ -87,6 +87,10 @@ def find_safe_inset_for_panel(ctrl: dict[str, Any], frame_specs: dict[str, Any])
     # 其餘主面板／側欄／浮窗優先依 StyleBox 貼圖匹配
     sb = ctrl.get("stylebox_info", {}).get("panel", {})
     tex = str(sb.get("texture_path", ""))
+    if "UI_Panel_Sidebar_Fleet" in tex:
+        return frames.get("UI_Panel_Sidebar_Fleet", {}).get("safe_inset", [30, 30, 30, 30])
+    if "UI_Chart_PaperGrid_Frame" in tex:
+        return frames.get("UI_Chart_PaperGrid_Frame", {}).get("safe_inset", [28, 28, 28, 28])
     if "UI_Panel_Drawer_Main" in tex or role in ("modal_frame", "fleet_sidebar", "main_menu_card"):
         return frames.get("UI_Panel_Drawer_Main", {}).get("safe_inset", [34, 34, 34, 34])
     if role == "port_popup":

@@ -169,7 +169,8 @@ func _node_tree_contains_text(node: Node, needle: String) -> bool:
 
 func _test_assets_44_and_theme() -> void:
 	var ap: AssetProvider = UiRegistry.get_assets()
-	_assert_eq_int(ap.asset_count(), 44, "標準資產表應正好為 44 項")
+	const MIN_ASSETS: int = 62
+	_assert_true(ap.asset_count() >= MIN_ASSETS, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_ASSETS, ap.asset_count()])
 	_assert_eq_int(ap.hud_topbar_height(), 64, "HUD-1 頂欄高度設定應為 64")
 	_assert_eq_int(ap.fleet_sidebar_width(), 360, "HUD-2 右側船隊專欄寬度設定應為 360")
 	_assert_eq_int(ap.safe_right_edge_x(), 1560, "右側安全線設定應為 1560")
@@ -179,13 +180,21 @@ func _test_assets_44_and_theme() -> void:
 	_assert_eq_str(String(silk_entry.get("filename", "")), "Icon_Good_SilkFabric.png", "silk 主檔名應為 Icon_Good_SilkFabric.png")
 	_assert_true((silk_entry.get("aliases", []) as Array).has("Icon_Good_Silk.png"), "silk 應含 Icon_Good_Silk.png 別名回退")
 
-	var stats: Dictionary = ap.preload_all_44_assets()
-	_assert_eq_int(int(stats["total"]), 44, "預載入總資產數應為 44")
-	_assert_eq_int(int(stats["png_count"]), 44, "44 項真圖資產應全數載入 PNG（不走過渡佔位）")
+	var stats: Dictionary = ap.preload_all_assets()
+	_assert_eq_int(int(stats["total"]), ap.asset_count(), "預載入總資產數應等於註冊數")
+	_assert_eq_int(int(stats["png_count"]), ap.asset_count(), "全部註冊資產應載入真 PNG（不走過渡佔位）")
 	_assert_eq_int(int(stats["procedural_count"]), 0, "程式合成佔位數應為 0")
 	for k in ap.ordered_asset_keys():
 		var tex: Texture2D = ap.get_texture(String(k))
 		_assert_true(tex != null and tex.get_width() > 0 and tex.get_height() > 0, "資產 %s 貼圖應有效" % String(k))
+
+	var disk_pngs: PackedStringArray = ap.list_disk_art_pngs()
+	var reg_paths: Dictionary = ap.registered_art_png_paths()
+	for dp in disk_pngs:
+		_assert_true(reg_paths.has(dp), "磁碟資產未登記於 ui_theme_palette.json：%s" % dp)
+	for rp_v in reg_paths.keys():
+		var rp: String = String(rp_v)
+		_assert_true(disk_pngs.has(rp), "資產總表幽靈路徑（磁碟不存在）：%s" % rp)
 
 	var map_tex: Texture2D = ap.get_texture("Sea_Map_EastAsia_Base")
 	_assert_eq_int(map_tex.get_width(), 3200, "海圖底板實測寬度應為 3200")
@@ -200,7 +209,14 @@ func _test_assets_44_and_theme() -> void:
 
 	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
 	_assert_true(tb.theme() != null and tb.numeric_font() != null, "ThemeBuilder 與等寬數字字型應就緒")
-	print("[M6-Assets] font_source=%s assets=%s" % [tb.font_source(), str(stats)])
+	var fs: String = tb.font_source()
+	var has_mtk: bool = FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/fonts/MingTradeKai-Regular.ttf"))
+	if has_mtk:
+		_assert_eq_str(fs, "ming_trade_kai", "存在 MingTradeKai 主字體時 font_source 應為 ming_trade_kai")
+		_assert_eq_str(tb.font_display_name(), "寒蟬正楷 × EB Garamond", "主字體顯示名稱應為 寒蟬正楷 × EB Garamond")
+	else:
+		_assert_true(fs == "cached_noto_serif" or fs == "system_fallback", "退回備援字體來源應合法（%s）" % fs)
+	print("[G8B-Assets] font_source=%s display=%s assets=%s disk_pngs=%d" % [fs, tb.font_display_name(), str(stats), disk_pngs.size()])
 
 
 func _test_scenes_main_menu_and_world_map() -> void:
