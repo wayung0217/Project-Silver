@@ -102,3 +102,8 @@ func set_value_pct(pct: int, value_text: String = "", force_state: int = -1) -> 
 			var pad_l: int = VALUE_GAP_PX - BEAD_SEP_PX
 			if pad_l > 0:
 				_value_lbl.custom_minimum_size.x = 0.0
+
+
+func get_bead_nodes() -> Array[TextureRect]:
+	return _bead_nodes
+

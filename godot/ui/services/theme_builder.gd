@@ -718,6 +718,22 @@ func make_tooltip_panel_stylebox() -> StyleBoxTexture:
 	return make_popup_panel_stylebox(10, 8)
 
 
+func make_recessed_card_stylebox(pad_h: int = 12, pad_v: int = 10, tint: Color = Color(1.0, 1.0, 1.0, 1.0)) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_recessed_parchment_slot_texture()
+	sb.draw_center = true
+	sb.modulate_color = tint
+	sb.texture_margin_left = 6.0
+	sb.texture_margin_right = 6.0
+	sb.texture_margin_top = 6.0
+	sb.texture_margin_bottom = 6.0
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
 func make_line_edit_stylebox() -> StyleBoxTexture:
 	var sb := StyleBoxTexture.new()
 	sb.texture = _assets.get_recessed_parchment_slot_texture()

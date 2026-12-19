@@ -174,7 +174,7 @@ def detect_kv_list_runs(controls: list[dict[str, Any]], max_allowed: int) -> lis
                     if rc.get("class") == "HBoxContainer":
                         sub_lbls.extend([x for x in children_map.get(rc["path"], []) if x.get("class") == "Label" and x.get("text")])
                 lbls = sorted(sub_lbls, key=lambda x: float(x["global_rect"]["x"]))
-            if len(lbls) >= 2 and (not _is_numeric_like(lbls[0]["text"])) and _is_numeric_like(lbls[-1]["text"]):
+            if 2 <= len(lbls) <= 4 and (not _is_numeric_like(lbls[0]["text"])) and _is_numeric_like(lbls[-1]["text"]):
                 run_len += 1
                 best_run = max(best_run, run_len)
             else:

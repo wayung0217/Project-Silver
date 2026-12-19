@@ -54,22 +54,16 @@ func _draw() -> void:
 	if _assets == null or _tb == null or size.x < 80.0 or size.y < 60.0:
 		return
 
-	var bg_c: Color = _assets.color_of("parchment_card_wash")
-	var axis_c: Color = _assets.color_of("ledger_rule")
-	var grid_c: Color = Color(axis_c.r, axis_c.g, axis_c.b, 0.34)
-	var ink_sub: Color = _assets.color_of("secondary_ink")
-	var mkt_c: Color = _assets.color_of("chart_market_red")
-	var own_c: Color = _assets.color_of("chart_owner_blue")
-	var ref_c: Color = _assets.color_of("bronze_gold")
-
-	# 宣紙淡墨烏絲欄底圖（去除封閉 1px 網頁框線，僅保留底欄與軸線）
-	draw_rect(Rect2(Vector2.ZERO, size), Color(bg_c.r, bg_c.g, bg_c.b, 0.55), true)
-	draw_line(Vector2(0.0, size.y - 1.0), Vector2(size.x, size.y - 1.0), Color(axis_c.r, axis_c.g, axis_c.b, 0.55), 1.0)
+	var axis_c := Color("#6E5C4B")
+	var grid_c := Color(0.773, 0.722, 0.620, 0.55)
+	var ink_sub := Color("#2B2623")
+	var mkt_c := Color("#2B2623")
+	var mkt_node_c := Color("#9C7A44")
+	var own_c := Color("#3B6E5C")
+	var ref_c := Color("#A63D33")
 
 	var pw: float = maxf(24.0, size.x - PAD_LEFT - PAD_RIGHT)
 	var ph: float = maxf(24.0, size.y - PAD_TOP - PAD_BOTTOM)
-	var plot_rect := Rect2(Vector2(PAD_LEFT, PAD_TOP), Vector2(pw, ph))
-	draw_rect(plot_rect, Color(0.97, 0.945, 0.895, 0.65), true)
 
 	if _points.is_empty():
 		draw_string(
@@ -130,7 +124,7 @@ func _draw() -> void:
 		var lbl_s: String = Accounting.PureFormat.format_money_raw(tick_raw, _money_scale, 1)
 		draw_string(
 			num_font,
-			Vector2(4.0, gy + 4.0),
+			Vector2(2.0, gy + 4.0),
 			lbl_s,
 			HORIZONTAL_ALIGNMENT_RIGHT,
 			PAD_LEFT - 8.0,
@@ -138,12 +132,12 @@ func _draw() -> void:
 			ink_sub
 		)
 
-	draw_line(Vector2(PAD_LEFT, PAD_TOP + ph), Vector2(PAD_LEFT + pw, PAD_TOP + ph), axis_c, 1.2)
-	draw_line(Vector2(PAD_LEFT, PAD_TOP), Vector2(PAD_LEFT, PAD_TOP + ph), axis_c, 1.2)
+	draw_line(Vector2(PAD_LEFT, PAD_TOP + ph), Vector2(PAD_LEFT + pw, PAD_TOP + ph), axis_c, 1.3)
+	draw_line(Vector2(PAD_LEFT, PAD_TOP), Vector2(PAD_LEFT, PAD_TOP + ph), axis_c, 1.3)
 
 	if _ref_avg_raw >= 0:
 		var ry: float = PAD_TOP + ph * (1.0 - float(_ref_avg_raw - y_lo_raw) / float(span_raw))
-		draw_dashed_line(Vector2(PAD_LEFT, ry), Vector2(PAD_LEFT + pw, ry), ref_c, 1.2, 5.0, true)
+		draw_dashed_line(Vector2(PAD_LEFT, ry), Vector2(PAD_LEFT + pw, ry), ref_c, 1.4, 5.0, true)
 
 	var n: int = _points.size()
 	var mkt_pts: Array = []
@@ -163,26 +157,30 @@ func _draw() -> void:
 	if n == 1:
 		if not mkt_pts.is_empty():
 			var mp0: Vector2 = mkt_pts[0]
-			draw_line(Vector2(PAD_LEFT, mp0.y), Vector2(PAD_LEFT + pw, mp0.y), Color(mkt_c.r, mkt_c.g, mkt_c.b, 0.55), 1.5, true)
-			draw_circle(mp0, 4.0, mkt_c)
+			draw_line(Vector2(PAD_LEFT, mp0.y), Vector2(PAD_LEFT + pw, mp0.y), Color(mkt_c.r, mkt_c.g, mkt_c.b, 0.45), 1.6, true)
+			draw_circle(mp0, 4.5, mkt_node_c)
+			draw_arc(mp0, 4.5, 0.0, TAU, 16, mkt_c, 1.4, true)
 		if not own_pts.is_empty():
 			var op0: Vector2 = own_pts[0]
-			draw_circle(op0, 3.0, own_c)
+			draw_circle(op0, 3.2, own_c)
 	else:
 		if own_pts.size() >= 2:
 			for i in range(own_pts.size() - 1):
 				draw_dashed_line(own_pts[i] as Vector2, own_pts[i + 1] as Vector2, own_c, 2.0, 5.0, true)
 		for p_v in own_pts:
-			draw_circle(p_v as Vector2, 2.5, own_c)
+			draw_circle(p_v as Vector2, 2.6, own_c)
 		if mkt_pts.size() >= 2:
 			for i in range(mkt_pts.size() - 1):
-				draw_line(mkt_pts[i] as Vector2, mkt_pts[i + 1] as Vector2, mkt_c, 2.2, true)
+				draw_line(mkt_pts[i] as Vector2, mkt_pts[i + 1] as Vector2, mkt_c, 2.5, true)
 		for p_v2 in mkt_pts:
-			draw_circle(p_v2 as Vector2, 2.8, mkt_c)
+			var pv: Vector2 = p_v2 as Vector2
+			draw_circle(pv, 3.0, mkt_node_c)
+			draw_arc(pv, 3.0, 0.0, TAU, 12, mkt_c, 1.1, true)
 
 	# X 軸天數標籤
 	var d_first: int = int((_points[0] as Dictionary).get("day", 0))
 	var d_last: int = int((_points[n - 1] as Dictionary).get("day", 0))
 	draw_string(num_font, Vector2(PAD_LEFT, size.y - 6.0), "第%d日" % (d_first + 1), HORIZONTAL_ALIGNMENT_LEFT, -1.0, AXIS_FONT_SIZE, ink_sub)
 	if n > 1:
-		draw_string(num_font, Vector2(PAD_LEFT + pw - 52.0, size.y - 6.0), "第%d日" % (d_last + 1), HORIZONTAL_ALIGNMENT_RIGHT, 52.0, AXIS_FONT_SIZE, ink_sub)
+		draw_string(num_font, Vector2(PAD_LEFT + pw - 64.0, size.y - 6.0), "第%d日" % (d_last + 1), HORIZONTAL_ALIGNMENT_RIGHT, 64.0, AXIS_FONT_SIZE, ink_sub)
+

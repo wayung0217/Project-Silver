@@ -269,6 +269,7 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 		var goods: Array = sess.get_port_trade_rows(home_port, fl)
 		var buy_limit: int = 2 if state_tag == "normal" else 10
 		var bought: int = 0
+		var bought_gids: Array[String] = []
 		for row_v in goods:
 			if bought >= buy_limit:
 				break
@@ -282,8 +283,16 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				var b_res: Dictionary = sess.execute_warehouse_buy(home_port, gid, qty)
 				if bool(b_res.get("ok", false)):
 					bought += 1
+					bought_gids.append(gid)
 					if state_tag == "stress" and bought <= 4 and not fleet_id.is_empty():
 						sess.execute_warehouse_fleet_transfer(home_port, fleet_id, gid, mini(qty, 6), true)
+		if not bought_gids.is_empty():
+			var sell_cnt: int = 1 if state_tag == "normal" else mini(3, bought_gids.size())
+			for si in range(sell_cnt):
+				sess.execute_warehouse_sell(home_port, bought_gids[si], 1 if state_tag == "normal" else 2)
+
+	if state_tag == "normal":
+		sess.execute_shipyard_order_ship(home_port, "niaochuan")
 
 	if state_tag == "stress":
 		for outer_id in ["guangzhou", "fuzhou", "yuegang"]:
@@ -319,6 +328,9 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 							claimed_oids[oid] = true
 			if sess.all_player_fleets().size() >= 6:
 				break
+		for extra_st in ["niaochuan", "shachuan", "fuchuan"]:
+			sess.execute_shipyard_order_ship(home_port, extra_st)
+
 
 
 func _pick_other_port(sess: GameSession, home_port: String) -> String:

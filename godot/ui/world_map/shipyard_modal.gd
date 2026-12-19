@@ -1,8 +1,9 @@
 extends Control
-## M7-1 批次二「造船塢修造與船隊編組彈窗」（x=40, y=80, w=1480, h=960）：
-## 1. 分頁一【新船訂造與訂單】：動態列出全 7 款可造船型、資格檢核與不可造中文原因、下單／取消退單／獨立或併隊領船；
-## 2. 分頁二【修船與船隊編組】：單艦耐久檢修、同港多艦拆出新隊、單艦直接調撥與兩隊整併（原隊歸檔）；
-## 3. 分頁三【港務疏浚與船廠擴建】：港深與船廠三級對照、三項永久大工程捐資立項、雙軌籌料及船艙／商棧免稅直投。
+## G8C 批次一「造船塢修造與船隊編組彈窗」（x=40, y=80, w=1480, h=960）：
+## 1. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UITabBar、UIInkDivider、
+##    UIPaperGridFrame、UIBeadGauge、UISealBadge、StyleBoxTexture 紋理卡與 UIMotion；
+## 2. 100% 保留全部 28 個 get_controls() 鍵名、公開方法／訊號及 M7-3 跨 Tick 原地池化契約；
+## 3. 徹底清除 StyleBoxFlat 黑框、ColorRect 進度條、單字方印、管線符、11px 字級與禁用廢字。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
@@ -15,6 +16,13 @@ const PortProjects = preload("res://core/world/port_projects.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const TAB_BUILD: int = 0
 const TAB_FLEET_OPS: int = 1
@@ -25,11 +33,24 @@ const TAB_LABELS: PackedStringArray = [
 	"港務疏浚與船廠擴建",
 ]
 
-const BASIS_POINTS_DEN_F: float = 10000.0
-const CATALOG_SHIP_ICON_PX: int = 54
-const OPS_SHIP_ICON_PX: int = 44
+const FRAME_MARGIN_PX: int = 36
+const CATALOG_SHIP_ICON_PX: int = 48
+const OPS_SHIP_ICON_PX: int = 42
 const PROJ_GOOD_ICON_PX: int = 24
-const PROGRESS_BAR_H: float = 6.0
+const BEAD_COUNT_DEFAULT: int = 5
+const BEAD_PX_COMPACT: int = 16
+const BEAD_PX_NORMAL: int = 18
+const CATALOG_SCROLL_MAX_H: float = 592.0
+const ORDERS_SCROLL_MAX_H: float = 560.0
+const OPS_SCROLL_MAX_H: float = 470.0
+const OPS_REORG_MAX_H: float = 340.0
+const PROJ_MATS_MAX_H: float = 280.0
+
+const INK_DARK := Color("#2B2623")
+const INK_SUB := Color("#5C4938")
+const INK_PROFIT := Color("#26593C")
+const INK_LOSS := Color("#8E261E")
+const INK_BRONZE := Color("#6E5229")
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -40,19 +61,25 @@ var _selected_fleet_id: String = ""
 var _active_tab: int = TAB_BUILD
 var _pending_confirm_project_type: String = ""
 
+var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
+var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _depth_badge_lbl: Label = null
 var _tier_badge_lbl: Label = null
 var _silver_badge_lbl: Label = null
+var _slot_gauge: UIBeadGauge = null
 var _btn_open_yamen: Button = null
 var _btn_close: Button = null
+var _main_tab_bar: UITabBar = null
 var _tab_buttons: Array = []
 
 var _page_build: VBoxContainer = null
 var _build_slot_summary_lbl: Label = null
+var _catalog_scroll: ScrollContainer = null
 var _catalog_list_box: VBoxContainer = null
+var _orders_scroll: ScrollContainer = null
 var _orders_list_box: VBoxContainer = null
 
 var _page_fleet_ops: VBoxContainer = null
@@ -60,9 +87,11 @@ var _fleet_ops_empty_box: VBoxContainer = null
 var _fleet_ops_body: HBoxContainer = null
 var _ops_fleet_switcher_box: HBoxContainer = null
 var _ops_selected_summary_lbl: Label = null
+var _ops_ships_scroll: ScrollContainer = null
 var _ops_ships_box: VBoxContainer = null
 var _btn_ops_repair: Button = null
 var _opt_transfer_target: OptionButton = null
+var _ops_reorg_scroll: ScrollContainer = null
 var _ops_reorg_ships_box: VBoxContainer = null
 var _opt_merge_target: OptionButton = null
 var _btn_merge_fleet: Button = null
@@ -115,12 +144,13 @@ func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var backdrop := ColorRect.new()
-	backdrop.name = "ShipyardModalBackdrop"
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.70)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	_backdrop = ColorRect.new()
+	_backdrop.name = "ShipyardModalBackdrop"
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = UIMotion.BACKDROP_COLOR
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backdrop.add_to_group("ui_decorative")
+	add_child(_backdrop)
 
 	var rcfg: Dictionary = _assets.shipyard_modal_rect_cfg()
 	var top_h: int = _assets.hud_topbar_height()
@@ -139,79 +169,95 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
-	_frame_panel.clip_contents = true
+	_frame_panel.clip_contents = false
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_parchment_panel(_frame_panel)
+	_frame_panel.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
+	)
 	add_child(_frame_panel)
-	_tb.attach_parchment_surface(_frame_panel, 5.0)
-	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "ShipyardRootVBox"
-	_root_vbox.add_theme_constant_override("separation", 9)
+	_root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_root_vbox.add_theme_constant_override("separation", 10)
 	_frame_panel.add_child(_root_vbox)
 
-	# 頂部深烏木金邊壓頂橫匾
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(_root_vbox, 14, 9)
-	hdr.add_theme_constant_override("separation", 10)
+	# 頂部烏木嵌銅標題木匾（含市舶司公庫入口與古銅關閉方扣）
+	_plaque = UIPlaqueHeader.new()
+	_plaque.setup(_assets, _tb, "官辦造船塢與港務司", "造船 · 檢修 · 編隊 · 港務", true, false)
+	_plaque.close_requested.connect(close_modal)
+	_root_vbox.add_child(_plaque)
+	_title_lbl = _plaque.get_title_label()
+	_btn_close = _plaque.get_close_button()
+	if _btn_close != null:
+		_btn_close.name = "BtnCloseShipyardModal"
+		_btn_close.tooltip_text = "關閉（Esc）"
 
-	var sy_seal := _tb.make_seal_stamp("塢", "bronze", 24)
-	sy_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hdr.add_child(sy_seal)
-
-	_title_lbl = Label.new()
-	_title_lbl.name = "ShipyardModalTitle"
-	_title_lbl.text = "官辦造船塢與港務司"
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 21)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	hdr.add_child(_title_lbl)
-
-	_depth_badge_lbl = _make_header_badge(hdr, "深水良港", Color(0.62, 0.89, 0.68))
-	_tier_badge_lbl = _make_header_badge(hdr, "小型船塢", _assets.color_of("ebony_header_text"))
-	_silver_badge_lbl = _make_header_badge(hdr, "庫銀 0.00 兩", _assets.color_of("hud_silver_gold"))
-
+	var hdr_row: HBoxContainer = _plaque.get_header_row()
 	_btn_open_yamen = Button.new()
 	_btn_open_yamen.name = "BtnOpenYamen"
 	_btn_open_yamen.text = "市舶司公庫"
-	_btn_open_yamen.custom_minimum_size = Vector2(108.0, 32.0)
+	_btn_open_yamen.custom_minimum_size = Vector2(114.0, 34.0)
 	_btn_open_yamen.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tb.style_compact_secondary_button(_btn_open_yamen, [10, 4])
+	_btn_open_yamen.tooltip_text = "查看本港市舶司公庫與工程預算"
+	_btn_open_yamen.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_open_yamen, [12, 5], "regular")
+	UIMotion.attach_button_feedback(_btn_open_yamen)
 	_btn_open_yamen.pressed.connect(func() -> void:
 		if not _city_id.is_empty():
 			open_yamen_requested.emit(_city_id)
 	)
-	hdr.add_child(_btn_open_yamen)
+	hdr_row.add_child(_btn_open_yamen)
+	if _btn_close != null:
+		hdr_row.move_child(_btn_open_yamen, _btn_close.get_index())
 
-	_btn_close = Button.new()
-	_btn_close.name = "BtnCloseShipyardModal"
-	_btn_close.text = "✕ 關閉 (Esc)"
-	_btn_close.custom_minimum_size = Vector2(114.0, 32.0)
-	_btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tb.style_secondary_button(_btn_close, [10, 4], "regular")
-	_btn_close.pressed.connect(close_modal)
-	hdr.add_child(_btn_close)
+	# 主分頁青銅凸牌／胡桃木凹槽
+	_main_tab_bar = UITabBar.new()
+	_main_tab_bar.name = "ShipyardMainTabBar"
+	var tab_items: Array = []
+	for i in range(TAB_LABELS.size()):
+		tab_items.append({"id": str(i), "label": TAB_LABELS[i]})
+	_main_tab_bar.setup(_assets, _tb, tab_items, TAB_BUILD, false, 40)
+	_main_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: set_active_tab(idx))
+	_root_vbox.add_child(_main_tab_bar)
 
-	# 3 大分頁深木內凹卡槽
-	var tab_bar: HBoxContainer = _tb.create_tab_well(_root_vbox, 6, 4, 6)
-	tab_bar.name = "ShipyardMainTabBar"
-	_tab_buttons.clear()
-	for idx in range(TAB_LABELS.size()):
-		var tb := Button.new()
-		tb.name = "BtnShipyardTab_%d" % idx
-		tb.text = TAB_LABELS[idx]
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0.0, 32.0)
-		tb.add_theme_font_size_override("font_size", 14)
-		var captured_idx: int = idx
-		tb.pressed.connect(func() -> void: set_active_tab(captured_idx))
-		tab_bar.add_child(tb)
-		_tab_buttons.append(tb)
+	_tab_buttons = []
+	var tb_list: Array[Button] = _main_tab_bar.get_buttons()
+	for i in range(tb_list.size()):
+		tb_list[i].name = "BtnShipyardTab_%d" % i
+		_tab_buttons.append(tb_list[i])
 
-	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 1.0)
-	div.color = _assets.color_of("ledger_rule")
+	# 4 欄紋理摘要微卡條（取代舊版深底 StyleBoxFlat 膠囊）
+	var strip := HBoxContainer.new()
+	strip.name = "ShipyardSummaryStrip"
+	strip.add_theme_constant_override("separation", 12)
+	_root_vbox.add_child(strip)
+
+	_depth_badge_lbl = _make_summary_card(strip, "港灣水深", "深水良港", INK_PROFIT)
+	_tier_badge_lbl = _make_summary_card(strip, "船廠規模", "小型船塢", INK_DARK)
+	_silver_badge_lbl = _make_summary_card(strip, "本號庫銀", "0.00 兩", INK_BRONZE)
+
+	var slot_card := PanelContainer.new()
+	slot_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slot_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 6))
+	strip.add_child(slot_card)
+	var slot_vb := VBoxContainer.new()
+	slot_vb.add_theme_constant_override("separation", 2)
+	slot_card.add_child(slot_vb)
+	var slot_t := Label.new()
+	slot_t.text = "船台佔用"
+	slot_t.add_theme_font_size_override("font_size", 12)
+	slot_t.add_theme_color_override("font_color", INK_SUB)
+	slot_vb.add_child(slot_t)
+	_slot_gauge = UIBeadGauge.new()
+	_slot_gauge.name = "SlipwayBeadGauge"
+	_slot_gauge.setup(_assets, _tb, 0, BEAD_COUNT_DEFAULT, BEAD_PX_COMPACT, "0/1 座")
+	slot_vb.add_child(_slot_gauge)
+
+	var div := UIInkDivider.new()
+	div.setup(_assets, 8, 1)
 	_root_vbox.add_child(div)
 
 	var body_stack := Control.new()
@@ -223,39 +269,62 @@ func _build_ui() -> void:
 	_build_page_projects(body_stack)
 
 
-func _make_header_badge(parent: Node, init_txt: String, fg_col: Color) -> Label:
-	var pill := PanelContainer.new()
-	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pill.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(10, 4))
-	parent.add_child(pill)
-	var lbl := Label.new()
-	lbl.text = init_txt
-	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", fg_col)
-	_tb.apply_bold_numeric_font(lbl)
-	pill.add_child(lbl)
-	return lbl
+func _make_summary_card(parent: Node, title_txt: String, init_val: String, val_col: Color) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 6))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.add_theme_font_size_override("font_size", 12)
+	tl.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(tl)
+	var vl := Label.new()
+	vl.text = init_val
+	vl.add_theme_font_size_override("font_size", 15)
+	vl.add_theme_color_override("font_color", val_col)
+	_tb.apply_bold_numeric_font(vl)
+	vb.add_child(vl)
+	return vl
 
 
-func _make_progress_bar_ref(parent: Node, ratio_bp: int, fill_color: Color) -> ColorRect:
-	var bg := ColorRect.new()
-	bg.custom_minimum_size = Vector2(0.0, PROGRESS_BAR_H)
-	bg.color = _assets.color_of("good_slot_bg")
-	bg.clip_contents = true
-	parent.add_child(bg)
-
-	var fill := ColorRect.new()
-	fill.anchor_left = 0.0
-	fill.anchor_top = 0.0
-	fill.anchor_bottom = 1.0
-	fill.anchor_right = float(clampi(ratio_bp, 0, 10000)) / BASIS_POINTS_DEN_F
-	fill.color = fill_color
-	bg.add_child(fill)
-	return fill
+func _make_section_title(parent: Node, txt: String) -> void:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_override("font", _tb.bold_font())
+	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_color_override("font_color", INK_DARK)
+	parent.add_child(l)
+	var d := UIInkDivider.new()
+	d.setup(_assets, 8, 1)
+	parent.add_child(d)
 
 
-func _make_progress_bar(parent: Node, ratio_bp: int, fill_color: Color) -> void:
-	_make_progress_bar_ref(parent, ratio_bp, fill_color)
+func _make_spec_badge(grid: GridContainer, title_txt: String, val_txt: String) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3))
+	grid.add_child(card)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	card.add_child(hb)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.add_theme_font_size_override("font_size", 12)
+	tl.add_theme_color_override("font_color", INK_SUB)
+	hb.add_child(tl)
+	var vl := Label.new()
+	vl.text = val_txt
+	vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vl.add_theme_font_size_override("font_size", 12)
+	vl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(vl)
+	hb.add_child(vl)
+	return vl
 
 
 func _selected_opt_meta(opt: OptionButton) -> String:
@@ -276,71 +345,107 @@ func _clear_children(container: Node) -> void:
 		ch.queue_free()
 
 
+func _snap_scroll_height(scroll: ScrollContainer, box: VBoxContainer, max_h: float) -> void:
+	if scroll == null or box == null or not is_instance_valid(scroll) or not is_instance_valid(box):
+		return
+	var sep: float = float(box.get_theme_constant("separation"))
+	var used: float = 0.0
+	var count: int = 0
+	for ch in box.get_children():
+		if ch is Control and (ch as Control).visible:
+			var ch_h: float = maxf((ch as Control).size.y, (ch as Control).get_combined_minimum_size().y)
+			var next_used: float = ch_h if count == 0 else (used + sep + ch_h)
+			if count > 0 and next_used > max_h:
+				break
+			used = minf(next_used, max_h) if count == 0 else next_used
+			count += 1
+	if used <= 10.0:
+		used = max_h * 0.5
+	scroll.custom_minimum_size.y = floorf(used)
+	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+
+
 func _build_page_build(parent: Control) -> void:
 	_page_build = VBoxContainer.new()
 	_page_build.name = "PageShipyardBuild"
 	_page_build.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_build.add_theme_constant_override("separation", 8)
+	_page_build.add_theme_constant_override("separation", 10)
 	parent.add_child(_page_build)
 
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 14)
+	split.add_theme_constant_override("separation", 16)
 	_page_build.add_child(split)
 
-	# 左欄：全 7 款可造船型圖鑑
-	var left_col := VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 1.32
-	left_col.add_theme_constant_override("separation", 6)
-	split.add_child(left_col)
+	# 左欄：可造史實七型
+	var cat_card := UIPaperGridFrame.new()
+	cat_card.setup(_assets, _tb)
+	cat_card.name = "CatalogPaperGrid"
+	cat_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cat_card.size_flags_stretch_ratio = 1.24
+	split.add_child(cat_card)
 
-	_tb.create_ledger_section_header(left_col, "可造船型名錄（史實七型）", "bronze_gold", "造")
+	var left_col: VBoxContainer = cat_card.body_container()
+	_make_section_title(left_col, "可造船型名錄（史實七型）")
 
-	var cat_scroll := ScrollContainer.new()
-	cat_scroll.name = "ShipCatalogScroll"
-	cat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left_col.add_child(cat_scroll)
+	_catalog_scroll = ScrollContainer.new()
+	_catalog_scroll.name = "ShipCatalogScroll"
+	_catalog_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_catalog_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_catalog_scroll.custom_minimum_size = Vector2(0.0, 480.0)
+	_catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_col.add_child(_catalog_scroll)
 
 	_catalog_list_box = VBoxContainer.new()
 	_catalog_list_box.name = "ShipCatalogListBox"
 	_catalog_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_catalog_list_box.add_theme_constant_override("separation", 6)
-	cat_scroll.add_child(_catalog_list_box)
+	_catalog_list_box.add_theme_constant_override("separation", 8)
+	_catalog_scroll.add_child(_catalog_list_box)
 
-	# 右欄：本港船台與本號訂單管理
-	var right_wrap := PanelContainer.new()
-	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_wrap.size_flags_stretch_ratio = 1.0
-	right_wrap.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(12, 4, true))
-	split.add_child(right_wrap)
+	var l_flex := Control.new()
+	l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_col.add_child(l_flex)
 
-	var right_col := VBoxContainer.new()
-	right_col.add_theme_constant_override("separation", 6)
-	right_wrap.add_child(right_col)
+	# 右欄：本港船台與本號訂單
+	var ord_card := UIPaperGridFrame.new()
+	ord_card.setup(_assets, _tb)
+	ord_card.name = "OrdersPaperGrid"
+	ord_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ord_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ord_card.size_flags_stretch_ratio = 1.0
+	split.add_child(ord_card)
 
-	_tb.create_ledger_section_header(right_col, "本港船台與本號訂單", "vermilion_red", "單")
+	var right_col: VBoxContainer = ord_card.body_container()
+	_make_section_title(right_col, "本港船台與本號訂單")
 
 	_build_slot_summary_lbl = Label.new()
 	_build_slot_summary_lbl.name = "BuildSlotSummaryLabel"
-	_build_slot_summary_lbl.text = "船台施工 0/1 座 ｜ 活躍訂單 0/2 單"
+	_build_slot_summary_lbl.text = "船台施工 0/1 座 · 活躍訂單 0/2 單"
 	_build_slot_summary_lbl.add_theme_font_size_override("font_size", 13)
-	_build_slot_summary_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_build_slot_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_bold_numeric_font(_build_slot_summary_lbl)
 	right_col.add_child(_build_slot_summary_lbl)
 
-	var ord_scroll := ScrollContainer.new()
-	ord_scroll.name = "ShipOrdersScroll"
-	ord_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ord_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_col.add_child(ord_scroll)
+	_orders_scroll = ScrollContainer.new()
+	_orders_scroll.name = "ShipOrdersScroll"
+	_orders_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_orders_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_orders_scroll.custom_minimum_size = Vector2(0.0, 460.0)
+	_orders_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_col.add_child(_orders_scroll)
 
 	_orders_list_box = VBoxContainer.new()
 	_orders_list_box.name = "ShipOrdersListBox"
 	_orders_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_orders_list_box.add_theme_constant_override("separation", 8)
-	ord_scroll.add_child(_orders_list_box)
+	_orders_scroll.add_child(_orders_list_box)
+
+	var r_flex := Control.new()
+	r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	r_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_col.add_child(r_flex)
 
 
 func _build_page_fleet_ops(parent: Control) -> void:
@@ -348,7 +453,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_page_fleet_ops.name = "PageShipyardFleetOps"
 	_page_fleet_ops.visible = false
 	_page_fleet_ops.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_fleet_ops.add_theme_constant_override("separation", 8)
+	_page_fleet_ops.add_theme_constant_override("separation", 10)
 	parent.add_child(_page_fleet_ops)
 
 	_fleet_ops_empty_box = VBoxContainer.new()
@@ -360,7 +465,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 
 	var empty_plaque := PanelContainer.new()
 	empty_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	empty_plaque.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(32, 22, true))
+	empty_plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(32, 24))
 	_fleet_ops_empty_box.add_child(empty_plaque)
 
 	var empty_vb := VBoxContainer.new()
@@ -368,34 +473,37 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	empty_plaque.add_child(empty_vb)
 
 	var empty_ttl := Label.new()
-	empty_ttl.text = "本港目前無本號停泊船隊"
+	empty_ttl.text = "本港暫無本號泊船"
 	empty_ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_ttl.add_theme_font_override("font", _tb.bold_font())
 	empty_ttl.add_theme_font_size_override("font_size", 18)
-	empty_ttl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	empty_ttl.add_theme_color_override("font_color", INK_DARK)
 	empty_vb.add_child(empty_ttl)
 
 	var empty_sub := Label.new()
-	empty_sub.text = "在航或停泊外港船隊請先駛入本港，方可執行進塢修船與拆隊、併隊、單艦調撥。"
+	empty_sub.text = "請先將在航或泊於外港之船隊駛入本港，方可進塢檢修、拆隊或調撥。"
 	empty_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_sub.add_theme_font_size_override("font_size", 14)
-	empty_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	empty_sub.add_theme_color_override("font_color", INK_SUB)
 	empty_vb.add_child(empty_sub)
 
 	_fleet_ops_body = HBoxContainer.new()
 	_fleet_ops_body.name = "FleetOpsBody"
 	_fleet_ops_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_fleet_ops_body.add_theme_constant_override("separation", 14)
+	_fleet_ops_body.add_theme_constant_override("separation", 16)
 	_page_fleet_ops.add_child(_fleet_ops_body)
 
-	# 左欄：駐港船隊清單與單艦耐久檢修
-	var left_col := VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 1.05
-	left_col.add_theme_constant_override("separation", 7)
-	_fleet_ops_body.add_child(left_col)
+	# 左欄：駐港船隊與單艦檢修
+	var rep_card := UIPaperGridFrame.new()
+	rep_card.setup(_assets, _tb)
+	rep_card.name = "RepairPaperGrid"
+	rep_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rep_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rep_card.size_flags_stretch_ratio = 1.05
+	_fleet_ops_body.add_child(rep_card)
 
-	_tb.create_ledger_section_header(left_col, "駐港船隊與單艦檢修", "bronze_gold", "修")
+	var left_col: VBoxContainer = rep_card.body_container()
+	_make_section_title(left_col, "駐港船隊與單艦檢修")
 
 	_ops_fleet_switcher_box = HBoxContainer.new()
 	_ops_fleet_switcher_box.name = "OpsFleetSwitcherBox"
@@ -405,21 +513,29 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_ops_selected_summary_lbl = Label.new()
 	_ops_selected_summary_lbl.name = "OpsSelectedSummaryLabel"
 	_ops_selected_summary_lbl.text = "—"
+	_ops_selected_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ops_selected_summary_lbl.add_theme_font_size_override("font_size", 13)
-	_ops_selected_summary_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_ops_selected_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_ops_selected_summary_lbl)
 	left_col.add_child(_ops_selected_summary_lbl)
 
-	var ships_scroll := ScrollContainer.new()
-	ships_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ships_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left_col.add_child(ships_scroll)
+	_ops_ships_scroll = ScrollContainer.new()
+	_ops_ships_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ops_ships_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_ops_ships_scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	_ops_ships_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_col.add_child(_ops_ships_scroll)
 
 	_ops_ships_box = VBoxContainer.new()
 	_ops_ships_box.name = "OpsShipsBox"
 	_ops_ships_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ops_ships_box.add_theme_constant_override("separation", 6)
-	ships_scroll.add_child(_ops_ships_box)
+	_ops_ships_box.add_theme_constant_override("separation", 8)
+	_ops_ships_scroll.add_child(_ops_ships_box)
+
+	var ops_l_flex := Control.new()
+	ops_l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ops_l_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_col.add_child(ops_l_flex)
 
 	_btn_ops_repair = Button.new()
 	_btn_ops_repair.name = "BtnOpsRepairFleet"
@@ -427,64 +543,70 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_btn_ops_repair.custom_minimum_size = Vector2(0.0, 38.0)
 	_btn_ops_repair.add_theme_font_override("font", _tb.bold_font())
 	_btn_ops_repair.add_theme_font_size_override("font_size", 14)
-	_tb.style_primary_button(_btn_ops_repair, [12, 4], "regular")
+	_tb.style_primary_button(_btn_ops_repair, [12, 5], "regular")
+	UIMotion.attach_button_feedback(_btn_ops_repair)
 	_btn_ops_repair.pressed.connect(func() -> void: repair_selected_fleet())
 	left_col.add_child(_btn_ops_repair)
 
-	# 右欄：拆隊、單艦調撥與兩隊整併
-	var right_wrap := PanelContainer.new()
-	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_wrap.size_flags_stretch_ratio = 1.05
-	right_wrap.add_theme_stylebox_override("panel", _tb.make_ledger_column_style(12, 4, true))
-	_fleet_ops_body.add_child(right_wrap)
+	# 右欄：拆隊、併隊與單艦調撥
+	var reorg_card := UIPaperGridFrame.new()
+	reorg_card.setup(_assets, _tb)
+	reorg_card.name = "ReorgPaperGrid"
+	reorg_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reorg_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	reorg_card.size_flags_stretch_ratio = 1.05
+	_fleet_ops_body.add_child(reorg_card)
 
-	var right_col := VBoxContainer.new()
-	right_col.add_theme_constant_override("separation", 8)
-	right_wrap.add_child(right_col)
-
-	_tb.create_ledger_section_header(right_col, "拆隊・併隊・單艦調撥台", "vermilion_red", "編")
+	var right_col: VBoxContainer = reorg_card.body_container()
+	_make_section_title(right_col, "拆隊・併隊・單艦調撥台")
 
 	var tr_hdr := HBoxContainer.new()
 	tr_hdr.add_theme_constant_override("separation", 8)
 	right_col.add_child(tr_hdr)
 
 	var tr_lbl := Label.new()
-	tr_lbl.text = "調撥目標船隊："
+	tr_lbl.text = "調撥目標船隊"
+	tr_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tr_lbl.add_theme_font_size_override("font_size", 13)
-	tr_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	tr_lbl.add_theme_color_override("font_color", INK_DARK)
 	tr_hdr.add_child(tr_lbl)
 
 	_opt_transfer_target = OptionButton.new()
 	_opt_transfer_target.name = "OptTransferTarget"
 	_opt_transfer_target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_transfer_target.custom_minimum_size = Vector2(0.0, 30.0)
-	_opt_transfer_target.add_theme_font_size_override("font_size", 12)
-	_tb.style_compact_secondary_button(_opt_transfer_target, [8, 2])
+	_opt_transfer_target.custom_minimum_size = Vector2(0.0, 34.0)
+	_opt_transfer_target.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_opt_transfer_target)
 	tr_hdr.add_child(_opt_transfer_target)
 
-	var reorg_scroll := ScrollContainer.new()
-	reorg_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	reorg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_col.add_child(reorg_scroll)
+	_ops_reorg_scroll = ScrollContainer.new()
+	_ops_reorg_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ops_reorg_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_ops_reorg_scroll.custom_minimum_size = Vector2(0.0, 260.0)
+	_ops_reorg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_col.add_child(_ops_reorg_scroll)
 
 	_ops_reorg_ships_box = VBoxContainer.new()
 	_ops_reorg_ships_box.name = "OpsReorgShipsBox"
 	_ops_reorg_ships_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ops_reorg_ships_box.add_theme_constant_override("separation", 6)
-	reorg_scroll.add_child(_ops_reorg_ships_box)
+	_ops_reorg_ships_box.add_theme_constant_override("separation", 8)
+	_ops_reorg_scroll.add_child(_ops_reorg_ships_box)
 
-	var merge_sep := ColorRect.new()
-	merge_sep.custom_minimum_size = Vector2(0.0, 1.0)
-	merge_sep.color = _assets.color_of("ledger_rule")
+	var ops_r_flex := Control.new()
+	ops_r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ops_r_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_col.add_child(ops_r_flex)
+
+	var merge_sep := UIInkDivider.new()
+	merge_sep.setup(_assets, 8, 1)
 	right_col.add_child(merge_sep)
 
 	var merge_box := PanelContainer.new()
-	merge_box.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, false))
+	merge_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
 	right_col.add_child(merge_box)
 
 	var merge_vb := VBoxContainer.new()
-	merge_vb.add_theme_constant_override("separation", 6)
+	merge_vb.add_theme_constant_override("separation", 8)
 	merge_box.add_child(merge_vb)
 
 	var mg_row := HBoxContainer.new()
@@ -492,33 +614,35 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	merge_vb.add_child(mg_row)
 
 	var mg_lbl := Label.new()
-	mg_lbl.text = "全隊整併至："
+	mg_lbl.text = "全隊整併至"
+	mg_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mg_lbl.add_theme_font_size_override("font_size", 13)
-	mg_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	mg_lbl.add_theme_color_override("font_color", INK_DARK)
 	mg_row.add_child(mg_lbl)
 
 	_opt_merge_target = OptionButton.new()
 	_opt_merge_target.name = "OptMergeTarget"
 	_opt_merge_target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_merge_target.custom_minimum_size = Vector2(0.0, 30.0)
-	_opt_merge_target.add_theme_font_size_override("font_size", 12)
-	_tb.style_compact_secondary_button(_opt_merge_target, [8, 2])
+	_opt_merge_target.custom_minimum_size = Vector2(0.0, 34.0)
+	_opt_merge_target.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_opt_merge_target)
 	mg_row.add_child(_opt_merge_target)
 
 	_btn_merge_fleet = Button.new()
 	_btn_merge_fleet.name = "BtnMergeFleet"
-	_btn_merge_fleet.text = "整併全隊併入目標船隊"
-	_btn_merge_fleet.custom_minimum_size = Vector2(180.0, 32.0)
-	_btn_merge_fleet.add_theme_font_size_override("font_size", 13)
+	_btn_merge_fleet.text = "整併全隊"
+	_btn_merge_fleet.custom_minimum_size = Vector2(118.0, 34.0)
+	_btn_merge_fleet.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_merge_fleet, [10, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_merge_fleet)
 	_btn_merge_fleet.pressed.connect(_on_merge_fleet_pressed)
 	mg_row.add_child(_btn_merge_fleet)
 
 	var mg_note := Label.new()
-	mg_note.text = "註：兩隊整併後將無損合併雙軌貨本，原船隊番號則安全退役並歸檔於帳房總冊。"
+	mg_note.text = "兩隊整併後將合併雙軌貨本，原船隊番號自動歸檔於帳房總冊。"
+	mg_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mg_note.add_theme_font_size_override("font_size", 12)
-	mg_note.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	mg_note.add_theme_color_override("font_color", INK_SUB)
 	merge_vb.add_child(mg_note)
 
 
@@ -527,43 +651,41 @@ func _build_page_projects(parent: Control) -> void:
 	_page_projects.name = "PageShipyardProjects"
 	_page_projects.visible = false
 	_page_projects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_projects.add_theme_constant_override("separation", 10)
+	_page_projects.add_theme_constant_override("separation", 12)
 	parent.add_child(_page_projects)
 
-	# 頂部港務現況與規模效益橫欄
 	var infra_hb := HBoxContainer.new()
-	infra_hb.add_theme_constant_override("separation", 14)
+	infra_hb.add_theme_constant_override("separation", 16)
 	_page_projects.add_child(infra_hb)
 
 	var depth_card := PanelContainer.new()
 	depth_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	depth_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 8, false))
+	depth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10))
 	infra_hb.add_child(depth_card)
 	_proj_infra_depth_lbl = Label.new()
 	_proj_infra_depth_lbl.name = "InfraDepthSummaryLabel"
 	_proj_infra_depth_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_proj_infra_depth_lbl.add_theme_font_size_override("font_size", 13)
-	_proj_infra_depth_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_proj_infra_depth_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_numeric_font(_proj_infra_depth_lbl)
 	depth_card.add_child(_proj_infra_depth_lbl)
 
 	var tier_card := PanelContainer.new()
 	tier_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tier_card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 8, false))
+	tier_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10))
 	infra_hb.add_child(tier_card)
 	_proj_infra_tier_lbl = Label.new()
 	_proj_infra_tier_lbl.name = "InfraTierSummaryLabel"
 	_proj_infra_tier_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_proj_infra_tier_lbl.add_theme_font_size_override("font_size", 13)
-	_proj_infra_tier_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_proj_infra_tier_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_numeric_font(_proj_infra_tier_lbl)
 	tier_card.add_child(_proj_infra_tier_lbl)
 
-	# 三張大工程並排畫牌
 	_proj_cards_box = HBoxContainer.new()
 	_proj_cards_box.name = "PortProjectsCardsBox"
 	_proj_cards_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_proj_cards_box.add_theme_constant_override("separation", 12)
+	_proj_cards_box.add_theme_constant_override("separation", 16)
 	_page_projects.add_child(_proj_cards_box)
 
 
@@ -577,15 +699,18 @@ func open_modal(city_id: String, fleet_id: String = "", tab_idx: int = -1) -> vo
 	if tab_idx >= TAB_BUILD and tab_idx <= TAB_PROJECTS:
 		_active_tab = tab_idx
 	visible = true
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 	refresh()
 
 
 func close_modal() -> void:
 	if not visible:
 		return
-	visible = false
 	_pending_confirm_project_type = ""
-	modal_closed.emit()
+	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+		visible = false
+		modal_closed.emit()
+	, UIMotion.is_instant())
 
 
 func set_active_tab(tab_idx: int) -> void:
@@ -682,27 +807,23 @@ func refresh() -> void:
 		return
 	_last_overview_data = ov
 
-	_title_lbl.text = "【%s】官辦造船塢與港務司" % String(ov.get("name_zh", _city_id))
+	var port_zh: String = String(ov.get("name_zh", _city_id))
 	var is_deep: bool = String(ov.get("harbor_depth", "")) == "deep"
+	var slipways: int = maxi(1, int(ov.get("slipways", 1)))
+	var building_cnt: int = int(ov.get("building_count", 0))
+	_plaque.set_title("%s · 官辦造船塢" % port_zh, "訂造 · 修繕 · 編組 · 港務工程")
 	_depth_badge_lbl.text = String(ov.get("depth_label", "淺水泊港"))
-	_depth_badge_lbl.add_theme_color_override(
-		"font_color",
-		Color(0.62, 0.89, 0.68) if is_deep else Color(0.95, 0.72, 0.44)
-	)
-	_tier_badge_lbl.text = "%s (%d台·%d單)" % [
+	_depth_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_deep else INK_BRONZE)
+	_tier_badge_lbl.text = "%s（%d 台 · %d 單）" % [
 		String(ov.get("shipyard_tier_zh", "小型船塢")),
-		int(ov.get("slipways", 1)),
+		slipways,
 		int(ov.get("max_active_orders", 2)),
 	]
-	_silver_badge_lbl.text = "庫銀 %s" % String(ov.get("player_silver_text", "0.00 兩"))
+	_silver_badge_lbl.text = String(ov.get("player_silver_text", "0.00 兩"))
+	var occ_pct: int = clampi((building_cnt * 100) / slipways, 0, 100)
+	_slot_gauge.set_value_pct(occ_pct, "%d / %d 座" % [building_cnt, slipways], 2 if occ_pct >= 100 else 3)
 
-	for idx in range(_tab_buttons.size()):
-		var b: Button = _tab_buttons[idx]
-		if idx == _active_tab:
-			_tb.style_active_subtab(b, [12, 5], "regular")
-		else:
-			_tb.style_inactive_subtab(b, [12, 5], "regular")
-
+	_main_tab_bar.set_active_index(_active_tab, false)
 	_page_build.visible = (_active_tab == TAB_BUILD)
 	_page_fleet_ops.visible = (_active_tab == TAB_FLEET_OPS)
 	_page_projects.visible = (_active_tab == TAB_PROJECTS)
@@ -716,7 +837,7 @@ func refresh() -> void:
 
 
 func _render_page_build(ov: Dictionary) -> void:
-	_build_slot_summary_lbl.text = "船台施工 %d/%d 座 ｜ 活躍訂單 %d/%d 單（餘 %d 槽 ｜ 他號佔 %d 單）" % [
+	_build_slot_summary_lbl.text = "船台施工 %d/%d 座 · 活躍訂單 %d/%d 單 · 餘 %d 槽 · 他號佔 %d 單" % [
 		int(ov.get("building_count", 0)),
 		int(ov.get("slipways", 1)),
 		int(ov.get("active_order_count", 0)),
@@ -743,103 +864,118 @@ func _render_page_build(ov: Dictionary) -> void:
 			var card := PanelContainer.new()
 			card.name = "ShipCatalogRow_%s" % stid
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, can_ord))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
 			_catalog_list_box.add_child(card)
 
-			var hb := HBoxContainer.new()
-			hb.add_theme_constant_override("separation", 10)
-			card.add_child(hb)
+			var vb := VBoxContainer.new()
+			vb.add_theme_constant_override("separation", 6)
+			card.add_child(vb)
+
+			var top_hb := HBoxContainer.new()
+			top_hb.add_theme_constant_override("separation", 10)
+			vb.add_child(top_hb)
 
 			var icon_slot := PanelContainer.new()
 			icon_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			_tb.style_good_icon_slot(icon_slot, 3)
-			hb.add_child(icon_slot)
+			icon_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3))
+			top_hb.add_child(icon_slot)
 
 			var s_ico := TextureRect.new()
 			s_ico.texture = _assets.get_ship_texture(stid)
 			s_ico.custom_minimum_size = Vector2(CATALOG_SHIP_ICON_PX, CATALOG_SHIP_ICON_PX)
 			s_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			s_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			s_ico.add_to_group("ui_decorative")
 			icon_slot.add_child(s_ico)
 
-			var info_vb := VBoxContainer.new()
-			info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info_vb.add_theme_constant_override("separation", 3)
-			hb.add_child(info_vb)
+			var head_vb := VBoxContainer.new()
+			head_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			head_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			head_vb.add_theme_constant_override("separation", 2)
+			top_hb.add_child(head_vb)
 
-			var top_r := HBoxContainer.new()
-			top_r.add_theme_constant_override("separation", 6)
-			info_vb.add_child(top_r)
+			var nm_hb := HBoxContainer.new()
+			nm_hb.add_theme_constant_override("separation", 6)
+			head_vb.add_child(nm_hb)
 
 			var nm_lbl := Label.new()
 			nm_lbl.text = String(r.get("name_zh", stid))
 			nm_lbl.add_theme_font_override("font", _tb.bold_font())
-			nm_lbl.add_theme_font_size_override("font_size", 15)
-			nm_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			top_r.add_child(nm_lbl)
+			nm_lbl.add_theme_font_size_override("font_size", 16)
+			nm_lbl.add_theme_color_override("font_color", INK_DARK)
+			nm_hb.add_child(nm_lbl)
 
-			var role_seal := _tb.make_seal_stamp(
-				"戰" if String(r.get("ship_role", "")) == "warship" else ("武" if String(r.get("ship_role", "")) == "armed_trade" else "商"),
-				"vermilion" if String(r.get("ship_role", "")) == "warship" else "bronze",
-				18
-			)
-			top_r.add_child(role_seal)
+			var role_s: String = String(r.get("ship_role", ""))
+			var seal_txt: String = "戰船" if role_s == "warship" else ("武商" if role_s == "armed_trade" else "商船")
+			var role_seal := UISealBadge.new()
+			role_seal.setup(_assets, _tb, seal_txt, 36)
+			nm_hb.add_child(role_seal)
 
 			var tag_lbl := Label.new()
+			tag_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			tag_lbl.add_theme_font_size_override("font_size", 12)
-			top_r.add_child(tag_lbl)
-
-			var spec_lbl := Label.new()
-			spec_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			spec_lbl.add_theme_font_size_override("font_size", 12)
-			spec_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			_tb.apply_numeric_font(spec_lbl)
-			info_vb.add_child(spec_lbl)
-
-			var mat_lbl := Label.new()
-			mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			mat_lbl.add_theme_font_size_override("font_size", 12)
-			mat_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_tb.apply_numeric_font(mat_lbl)
-			info_vb.add_child(mat_lbl)
-
-			var blk_lbl := Label.new()
-			blk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			blk_lbl.add_theme_font_size_override("font_size", 12)
-			blk_lbl.add_theme_color_override("font_color", _assets.color_of("loss_red"))
-			_tb.apply_numeric_font(blk_lbl)
-			info_vb.add_child(blk_lbl)
+			head_vb.add_child(tag_lbl)
 
 			var act_vb := VBoxContainer.new()
 			act_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			act_vb.add_theme_constant_override("separation", 4)
-			hb.add_child(act_vb)
+			top_hb.add_child(act_vb)
 
 			var px_lbl := Label.new()
 			px_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			px_lbl.add_theme_font_size_override("font_size", 14)
-			px_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			px_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(px_lbl)
 			act_vb.add_child(px_lbl)
 
 			var btn_ord := Button.new()
 			btn_ord.name = "BtnOrderShip_%s" % stid
 			btn_ord.text = "預付訂造"
-			btn_ord.custom_minimum_size = Vector2(104.0, 32.0)
-			btn_ord.add_theme_font_size_override("font_size", 13)
+			btn_ord.custom_minimum_size = Vector2(108.0, 34.0)
+			btn_ord.add_theme_font_size_override("font_size", 14)
 			if can_ord:
-				_tb.style_primary_button(btn_ord, [10, 4], "regular")
+				_tb.style_primary_button(btn_ord, [12, 4], "regular")
 			else:
-				_tb.style_secondary_button(btn_ord, [10, 4], "regular")
+				_tb.style_secondary_button(btn_ord, [12, 4], "regular")
+			UIMotion.attach_button_feedback(btn_ord)
 			var captured_stid: String = stid
 			btn_ord.pressed.connect(func() -> void: order_ship(captured_stid))
 			act_vb.add_child(btn_ord)
+
+			# 2 欄 StatBadge 規格微卡（徹底取代管線符長串文字）
+			var spec_grid := GridContainer.new()
+			spec_grid.columns = 2
+			spec_grid.add_theme_constant_override("h_separation", 8)
+			spec_grid.add_theme_constant_override("v_separation", 4)
+			vb.add_child(spec_grid)
+			var sp_cap := _make_spec_badge(spec_grid, "艙容", "0 格")
+			var sp_spd := _make_spec_badge(spec_grid, "航速與水手", "—")
+			var sp_hull := _make_spec_badge(spec_grid, "耐久與火炮", "—")
+			var sp_days := _make_spec_badge(spec_grid, "造船工期", "0 天")
+
+			var mat_lbl := Label.new()
+			mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			mat_lbl.add_theme_font_size_override("font_size", 12)
+			mat_lbl.add_theme_color_override("font_color", INK_SUB)
+			_tb.apply_numeric_font(mat_lbl)
+			vb.add_child(mat_lbl)
+
+			var blk_lbl := Label.new()
+			blk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			blk_lbl.add_theme_font_size_override("font_size", 12)
+			blk_lbl.add_theme_color_override("font_color", INK_LOSS)
+			_tb.apply_numeric_font(blk_lbl)
+			vb.add_child(blk_lbl)
+
 			_catalog_buttons[stid] = btn_ord
 			_catalog_cards[stid] = {
 				"card": card,
 				"nm_lbl": nm_lbl,
 				"tag_lbl": tag_lbl,
-				"spec_lbl": spec_lbl,
+				"sp_cap": sp_cap,
+				"sp_spd": sp_spd,
+				"sp_hull": sp_hull,
+				"sp_days": sp_days,
 				"mat_lbl": mat_lbl,
 				"blk_lbl": blk_lbl,
 				"px_lbl": px_lbl,
@@ -852,34 +988,30 @@ func _render_page_build(ov: Dictionary) -> void:
 		var stid2: String = String(r2.get("ship_type_id", ""))
 		var can_ord2: bool = bool(r2.get("can_order", false))
 		var cr: Dictionary = _catalog_cards[stid2]
+		var bo2: Button = cr["btn_ord"]
 		if bool(cr["last_can_ord"]) != can_ord2:
 			cr["last_can_ord"] = can_ord2
-			(cr["card"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, can_ord2))
-			var bo2: Button = cr["btn_ord"]
 			if can_ord2:
-				_tb.style_primary_button(bo2, [10, 4], "regular")
+				_tb.style_primary_button(bo2, [12, 4], "regular")
 			else:
-				_tb.style_secondary_button(bo2, [10, 4], "regular")
+				_tb.style_secondary_button(bo2, [12, 4], "regular")
 		(cr["nm_lbl"] as Label).text = String(r2.get("name_zh", stid2))
 		var tag2: Label = cr["tag_lbl"]
 		tag2.text = "%s · %s" % [String(r2.get("role_zh", "")), String(r2.get("draft_zh", ""))]
-		tag2.add_theme_color_override("font_color", _assets.color_of("loss_red") if String(r2.get("draft_class", "")) == "deep" else _assets.color_of("profit_green"))
-		(cr["spec_lbl"] as Label).text = "艙容 %s 格 ｜ 航速 %s ｜ 水手 %d-%d 人 ｜ 耐久 %s ｜ 火炮 %d 門 ｜ 工期 %d 天" % [
-			String(r2.get("cargo_cap_text", "0")),
-			String(r2.get("speed_text", "0")),
-			int(r2.get("min_crew", 0)),
-			int(r2.get("max_crew", 0)),
-			String(r2.get("max_hull_text", "0")),
-			int(r2.get("cannons", 0)),
-			int(r2.get("total_build_days", 0)),
-		]
+		tag2.add_theme_color_override("font_color", INK_LOSS if String(r2.get("draft_class", "")) == "deep" else INK_PROFIT)
+		(cr["sp_cap"] as Label).text = "%s 格" % String(r2.get("cargo_cap_text", "0"))
+		(cr["sp_spd"] as Label).text = "%s · %d-%d人" % [String(r2.get("speed_text", "0")), int(r2.get("min_crew", 0)), int(r2.get("max_crew", 0))]
+		(cr["sp_hull"] as Label).text = "%s · %d門" % [String(r2.get("max_hull_text", "0")), int(r2.get("cannons", 0))]
+		(cr["sp_days"] as Label).text = "%d 天" % int(r2.get("total_build_days", 0))
 		(cr["mat_lbl"] as Label).text = "需料：%s" % String(r2.get("materials_summary", ""))
 		var block_txt2: String = String(r2.get("block_reason", ""))
 		var blk2: Label = cr["blk_lbl"]
 		blk2.visible = not block_txt2.is_empty()
 		blk2.text = block_txt2
 		(cr["px_lbl"] as Label).text = String(r2.get("prepaid_price_text", "0.00 兩"))
-		(cr["btn_ord"] as Button).disabled = not can_ord2
+		bo2.disabled = not can_ord2
+		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else "預付訂金下單建造此船型"
+		UIMotion.sync_button_state(bo2)
 
 	var p_orders: Array = ov.get("player_orders", []) as Array
 	var claim_targets: Array = ov.get("claim_target_fleets", []) as Array
@@ -899,14 +1031,24 @@ func _render_page_build(ov: Dictionary) -> void:
 			_order_row_cards.clear()
 			_order_keys = []
 			var empty_p := PanelContainer.new()
-			empty_p.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(16, 14, false))
+			empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(16, 14))
 			_orders_list_box.add_child(empty_p)
+			var evb := VBoxContainer.new()
+			evb.add_theme_constant_override("separation", 6)
+			empty_p.add_child(evb)
 			var elbl := Label.new()
-			elbl.text = "本港目前尚無本號造船訂單，可於左側挑選合資格船型預付訂造。"
-			elbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			elbl.add_theme_font_size_override("font_size", 13)
-			elbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			empty_p.add_child(elbl)
+			elbl.text = "本港船台目前閒置"
+			elbl.add_theme_font_override("font", _tb.bold_font())
+			elbl.add_theme_font_size_override("font_size", 15)
+			elbl.add_theme_color_override("font_color", INK_DARK)
+			evb.add_child(elbl)
+			var esub := Label.new()
+			esub.text = "可自左側名錄挑選合資格船型預付訂造；船廠依備料進度與船台順序排期施工。"
+			esub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			esub.add_theme_font_size_override("font_size", 13)
+			esub.add_theme_color_override("font_color", INK_SUB)
+			evb.add_child(esub)
+		call_deferred("_snap_build_scrolls")
 		return
 
 	if new_o_keys != _order_keys or _order_row_cards.is_empty():
@@ -918,79 +1060,115 @@ func _render_page_build(ov: Dictionary) -> void:
 		_claim_target_opts.clear()
 		_order_row_cards.clear()
 		_order_keys = new_o_keys.duplicate()
-		for o_v in p_orders:
-			var o: Dictionary = o_v
+		for o_i in range(p_orders.size()):
+			var o: Dictionary = p_orders[o_i]
 			var oid: String = String(o.get("order_id", ""))
 			var can_claim: bool = bool(o.get("can_claim", false))
 
 			var card := PanelContainer.new()
 			card.name = "PlayerOrderCard_%s" % oid
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, can_claim))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
 			_orders_list_box.add_child(card)
 			_order_cards[oid] = card
 
 			var vb := VBoxContainer.new()
-			vb.add_theme_constant_override("separation", 5)
+			vb.add_theme_constant_override("separation", 6)
 			card.add_child(vb)
 
 			var h_row := HBoxContainer.new()
-			h_row.add_theme_constant_override("separation", 6)
+			h_row.add_theme_constant_override("separation", 8)
 			vb.add_child(h_row)
 
 			var ttl_lbl := Label.new()
 			ttl_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ttl_lbl.add_theme_font_override("font", _tb.bold_font())
-			ttl_lbl.add_theme_font_size_override("font_size", 14)
-			ttl_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			ttl_lbl.add_theme_font_size_override("font_size", 15)
+			ttl_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(ttl_lbl)
 			h_row.add_child(ttl_lbl)
 
+			var st_seal := UISealBadge.new()
+			st_seal.setup(_assets, _tb, "備料", 36)
+			h_row.add_child(st_seal)
+
 			var st_lbl := Label.new()
+			st_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			st_lbl.add_theme_font_override("font", _tb.bold_font())
-			st_lbl.add_theme_font_size_override("font_size", 13)
+			st_lbl.add_theme_font_size_override("font_size", 12)
 			h_row.add_child(st_lbl)
 
 			var money_lbl := Label.new()
 			money_lbl.add_theme_font_size_override("font_size", 12)
-			money_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			money_lbl.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_numeric_font(money_lbl)
 			vb.add_child(money_lbl)
 
+			var mat_grid := GridContainer.new()
+			mat_grid.columns = 2
+			mat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mat_grid.add_theme_constant_override("h_separation", 8)
+			mat_grid.add_theme_constant_override("v_separation", 6)
+			vb.add_child(mat_grid)
+
 			var mat_rows_c: Array = []
-			for _mr_v in (o.get("material_rows", []) as Array):
+			for mr_v in (o.get("material_rows", []) as Array):
+				var mr_init: Dictionary = mr_v
+				var m_gid: String = String(mr_init.get("good_id", ""))
+				var m_card := PanelContainer.new()
+				m_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				m_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4))
+				mat_grid.add_child(m_card)
+
 				var m_vb := VBoxContainer.new()
-				m_vb.add_theme_constant_override("separation", 2)
-				vb.add_child(m_vb)
+				m_vb.add_theme_constant_override("separation", 3)
+				m_card.add_child(m_vb)
 
 				var mr_hb := HBoxContainer.new()
 				mr_hb.add_theme_constant_override("separation", 6)
 				m_vb.add_child(mr_hb)
 
+				var m_ico := TextureRect.new()
+				if not m_gid.is_empty():
+					m_ico.texture = _assets.get_good_texture(m_gid)
+				m_ico.custom_minimum_size = Vector2(20.0, 20.0)
+				m_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				m_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				m_ico.add_to_group("ui_decorative")
+				mr_hb.add_child(m_ico)
+
 				var mg_lbl := Label.new()
 				mg_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				mg_lbl.add_theme_font_override("font", _tb.bold_font())
 				mg_lbl.add_theme_font_size_override("font_size", 12)
-				mg_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				mg_lbl.add_theme_color_override("font_color", INK_DARK)
 				mr_hb.add_child(mg_lbl)
 
 				var mq_lbl := Label.new()
+				mq_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 				mq_lbl.add_theme_font_size_override("font_size", 12)
-				mq_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				mq_lbl.add_theme_color_override("font_color", INK_LOSS)
 				_tb.apply_numeric_font(mq_lbl)
 				mr_hb.add_child(mq_lbl)
 
-				var m_fill: ColorRect = _make_progress_bar_ref(m_vb, 0, _assets.color_of("bronze_gold"))
-				mat_rows_c.append({"mg_lbl": mg_lbl, "mq_lbl": mq_lbl, "m_fill": m_fill})
+				var m_gauge := UIBeadGauge.new()
+				m_gauge.setup(_assets, _tb, 0, BEAD_COUNT_DEFAULT, BEAD_PX_COMPACT, "")
+				m_vb.add_child(m_gauge)
 
-			var bld_wrap := VBoxContainer.new()
-			bld_wrap.add_theme_constant_override("separation", 3)
+				mat_rows_c.append({"mg_lbl": mg_lbl, "mq_lbl": mq_lbl, "m_gauge": m_gauge})
+
+			var bld_wrap := HBoxContainer.new()
+			bld_wrap.add_theme_constant_override("separation", 8)
 			vb.add_child(bld_wrap)
 			var b_lbl := Label.new()
+			b_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b_lbl.add_theme_font_size_override("font_size", 12)
-			b_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			b_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(b_lbl)
 			bld_wrap.add_child(b_lbl)
-			var b_fill: ColorRect = _make_progress_bar_ref(bld_wrap, 0, _assets.color_of("bronze_gold"))
+			var b_gauge := UIBeadGauge.new()
+			b_gauge.setup(_assets, _tb, 0, BEAD_COUNT_DEFAULT, BEAD_PX_COMPACT, "")
+			bld_wrap.add_child(b_gauge)
 
 			var footer_hb := HBoxContainer.new()
 			footer_hb.add_theme_constant_override("separation", 6)
@@ -1003,10 +1181,11 @@ func _render_page_build(ov: Dictionary) -> void:
 
 			var btn_new := Button.new()
 			btn_new.name = "BtnClaimNewFleet_%s" % oid
-			btn_new.text = "獨立成隊領船"
-			btn_new.custom_minimum_size = Vector2(118.0, 30.0)
-			btn_new.add_theme_font_size_override("font_size", 12)
+			btn_new.text = "獨立成隊"
+			btn_new.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_new.add_theme_font_size_override("font_size", 14)
 			_tb.style_primary_button(btn_new, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_new)
 			var cap_oid1: String = oid
 			btn_new.pressed.connect(func() -> void: claim_order(cap_oid1, null))
 			claim_hb.add_child(btn_new)
@@ -1014,18 +1193,18 @@ func _render_page_build(ov: Dictionary) -> void:
 			var opt_t := OptionButton.new()
 			opt_t.name = "OptClaimTarget_%s" % oid
 			opt_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			opt_t.custom_minimum_size = Vector2(110.0, 30.0)
-			opt_t.add_theme_font_size_override("font_size", 12)
-			_tb.style_compact_secondary_button(opt_t, [8, 2])
+			opt_t.custom_minimum_size = Vector2(108.0, 34.0)
+			opt_t.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(opt_t)
 			claim_hb.add_child(opt_t)
 
 			var btn_into := Button.new()
 			btn_into.name = "BtnClaimIntoFleet_%s" % oid
-			btn_into.text = "併入停泊船隊"
-			btn_into.custom_minimum_size = Vector2(112.0, 30.0)
-			btn_into.add_theme_font_size_override("font_size", 12)
+			btn_into.text = "併入船隊"
+			btn_into.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_into.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_into, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_into)
 			var cap_oid2: String = oid
 			btn_into.pressed.connect(func() -> void:
 				var sel_idx: int = opt_t.selected
@@ -1034,12 +1213,18 @@ func _render_page_build(ov: Dictionary) -> void:
 			)
 			claim_hb.add_child(btn_into)
 
+			var cxl_spacer := Control.new()
+			cxl_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cxl_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			footer_hb.add_child(cxl_spacer)
+
 			var btn_cxl := Button.new()
 			btn_cxl.name = "BtnCancelOrder_%s" % oid
-			btn_cxl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn_cxl.custom_minimum_size = Vector2(0.0, 30.0)
-			btn_cxl.add_theme_font_size_override("font_size", 12)
-			_tb.style_danger_button(btn_cxl, [10, 4], "compact")
+			btn_cxl.size_flags_horizontal = Control.SIZE_SHRINK_END
+			btn_cxl.custom_minimum_size = Vector2(210.0, 34.0)
+			btn_cxl.add_theme_font_size_override("font_size", 14)
+			_tb.style_danger_button(btn_cxl, [12, 4], "compact")
+			UIMotion.attach_button_feedback(btn_cxl)
 			_tb.apply_numeric_font(btn_cxl)
 			var cap_oid3: String = oid
 			btn_cxl.pressed.connect(func() -> void: cancel_order(cap_oid3))
@@ -1047,18 +1232,19 @@ func _render_page_build(ov: Dictionary) -> void:
 
 			var blk_cxl := Label.new()
 			blk_cxl.add_theme_font_size_override("font_size", 12)
-			blk_cxl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			blk_cxl.add_theme_color_override("font_color", INK_SUB)
 			footer_hb.add_child(blk_cxl)
 
 			_order_row_cards[oid] = {
 				"card": card,
 				"ttl_lbl": ttl_lbl,
+				"st_seal": st_seal,
 				"st_lbl": st_lbl,
 				"money_lbl": money_lbl,
 				"mat_rows": mat_rows_c,
 				"bld_wrap": bld_wrap,
 				"b_lbl": b_lbl,
-				"b_fill": b_fill,
+				"b_gauge": b_gauge,
 				"claim_hb": claim_hb,
 				"btn_new": btn_new,
 				"opt_t": opt_t,
@@ -1077,29 +1263,27 @@ func _render_page_build(ov: Dictionary) -> void:
 			"disabled": false,
 		})
 
-	for o_v2 in p_orders:
-		var o2: Dictionary = o_v2
+	for o_i2 in range(p_orders.size()):
+		var o2: Dictionary = p_orders[o_i2]
 		var oid2: String = String(o2.get("order_id", ""))
 		var can_claim2: bool = bool(o2.get("can_claim", false))
 		var can_cancel2: bool = bool(o2.get("can_cancel", false))
 		var o_status2: String = String(o2.get("status", ""))
 		var oc: Dictionary = _order_row_cards[oid2]
 
-		if bool(oc["last_can_claim"]) != can_claim2:
-			oc["last_can_claim"] = can_claim2
-			(oc["card"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(10, 8, can_claim2))
-
-		(oc["ttl_lbl"] as Label).text = "%s · %s" % [oid2, String(o2.get("ship_type_name_zh", ""))]
+		(oc["ttl_lbl"] as Label).text = "第 %d 單 · %s" % [o_i2 + 1, String(o2.get("ship_type_name_zh", ""))]
+		var st_seal2: UISealBadge = oc["st_seal"]
+		st_seal2.set_seal_text("待領" if can_claim2 else ("在建" if o_status2 == Shipbuilding.STATUS_BUILDING else "備料"))
 		var st_lbl2: Label = oc["st_lbl"]
 		st_lbl2.text = String(o2.get("status_label", o_status2))
-		st_lbl2.add_theme_color_override("font_color", _assets.color_of("profit_green") if can_claim2 else _assets.color_of("bronze_dark"))
+		st_lbl2.add_theme_color_override("font_color", INK_PROFIT if can_claim2 else INK_BRONZE)
 
-		var m_str: String = "已付訂金：%s ｜ 已購料：%s" % [
+		var m_str: String = "訂金 %s · 已購料 %s" % [
 			String(o2.get("prepaid_price_text", "0.00 兩")),
 			String(o2.get("spent_material_cost_text", "0.00 兩")),
 		]
 		if bool(o2.get("has_escalated", false)):
-			m_str += " ｜ 已觸發急單追價"
+			m_str += " · 已追價"
 		(oc["money_lbl"] as Label).text = m_str
 
 		var mats2: Array = o2.get("material_rows", []) as Array
@@ -1108,24 +1292,21 @@ func _render_page_build(ov: Dictionary) -> void:
 			var mr2: Dictionary = mats2[mi]
 			var mrc: Dictionary = m_rows2[mi]
 			(mrc["mg_lbl"] as Label).text = String(mr2.get("name_zh", ""))
-			(mrc["mq_lbl"] as Label).text = "%s / %s 件（急單 %s）" % [
-				String(mr2.get("received_text", "0")),
-				String(mr2.get("required_text", "0")),
-				String(mr2.get("buy_order_price_text", "—")),
-			]
-			var m_bp2: int = int(mr2.get("ratio_bp", 0))
-			var mf2: ColorRect = mrc["m_fill"]
-			mf2.anchor_right = float(clampi(m_bp2, 0, 10000)) / BASIS_POINTS_DEN_F
-			mf2.color = _assets.color_of("profit_green") if m_bp2 >= 10000 else _assets.color_of("bronze_gold")
+			var mq_lbl2: Label = mrc["mq_lbl"]
+			mq_lbl2.text = "%s/%s 件" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
+			var m_pct2: int = clampi(int(mr2.get("ratio_bp", 0)) / 100, 0, 100)
+			mq_lbl2.add_theme_color_override("font_color", INK_PROFIT if m_pct2 >= 100 else INK_LOSS)
+			(mrc["m_gauge"] as UIBeadGauge).set_value_pct(m_pct2, "", 3 if m_pct2 >= 100 else 2)
 
 		var is_bld: bool = (o_status2 == Shipbuilding.STATUS_BUILDING)
-		(oc["bld_wrap"] as VBoxContainer).visible = is_bld
+		(oc["bld_wrap"] as HBoxContainer).visible = is_bld
 		if is_bld:
-			(oc["b_lbl"] as Label).text = "船台建造倒數：尚餘 %d / %d 天竣工" % [
+			(oc["b_lbl"] as Label).text = "施工尚餘 %d / %d 天" % [
 				int(o2.get("remaining_build_days", 0)),
 				int(o2.get("total_build_days", 1)),
 			]
-			(oc["b_fill"] as ColorRect).anchor_right = float(clampi(int(o2.get("build_progress_bp", 0)), 0, 10000)) / BASIS_POINTS_DEN_F
+			var b_pct: int = clampi(int(o2.get("build_progress_bp", 0)) / 100, 0, 100)
+			(oc["b_gauge"] as UIBeadGauge).set_value_pct(b_pct, "", 3 if b_pct >= 100 else 2)
 
 		var claim_hb2: HBoxContainer = oc["claim_hb"]
 		var btn_cxl2: Button = oc["btn_cxl"]
@@ -1137,15 +1318,17 @@ func _render_page_build(ov: Dictionary) -> void:
 		if can_claim2:
 			var opt_t2: OptionButton = oc["opt_t"]
 			var prev_ct: String = _selected_opt_meta(opt_t2)
-			ThemeBuilder.sync_option_button_items(opt_t2, ct_entries, prev_ct, "本港無可併入船隊")
+			ThemeBuilder.sync_option_button_items(opt_t2, ct_entries, prev_ct, "暫無可併船隊")
 			var btn_into2: Button = oc["btn_into"]
 			btn_into2.disabled = claim_targets.is_empty()
+			UIMotion.sync_button_state(btn_into2)
 			_claim_new_buttons[oid2] = oc["btn_new"]
 			_claim_into_buttons[oid2] = btn_into2
 			_claim_target_opts[oid2] = opt_t2
 			_cancel_order_buttons.erase(oid2)
 		elif can_cancel2:
-			btn_cxl2.text = "取消退單（預估退 %s）" % String(o2.get("refund_est_text", "0.00 兩"))
+			btn_cxl2.text = "退單（退 %s）" % String(o2.get("refund_est_text", "0.00 兩"))
+			UIMotion.sync_button_state(btn_cxl2)
 			_cancel_order_buttons[oid2] = btn_cxl2
 			_claim_new_buttons.erase(oid2)
 			_claim_into_buttons.erase(oid2)
@@ -1157,6 +1340,30 @@ func _render_page_build(ov: Dictionary) -> void:
 			_claim_into_buttons.erase(oid2)
 			_claim_target_opts.erase(oid2)
 
+	call_deferred("_snap_build_scrolls")
+
+
+func _snap_build_scrolls() -> void:
+	_snap_scroll_height(_catalog_scroll, _catalog_list_box, CATALOG_SCROLL_MAX_H)
+	_snap_scroll_height(_orders_scroll, _orders_list_box, ORDERS_SCROLL_MAX_H)
+
+
+func _style_fleet_chip(btn: Button, is_selected: bool) -> void:
+	var key: String = "UI_Tab_Active_Bronze" if is_selected else "UI_Tab_Inactive_WoodWell"
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox(key, [12, 12, 6, 6], Color(0.98, 0.96, 0.94, 1.0) if is_selected else Color.WHITE)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox(key, [12, 12, 6, 6], Color(1.08, 1.06, 1.02, 1.0))
+	var fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB")) if is_selected else _assets.color_of("wood_well_text", Color("#EDE4D3"))
+	btn.add_theme_stylebox_override("normal", norm_sb)
+	btn.add_theme_stylebox_override("hover", hov_sb)
+	btn.add_theme_stylebox_override("pressed", norm_sb)
+	btn.add_theme_stylebox_override("disabled", norm_sb)
+	btn.add_theme_color_override("font_color", fg)
+	btn.add_theme_color_override("font_hover_color", fg)
+	btn.add_theme_color_override("font_pressed_color", fg)
+	btn.add_theme_font_override("font", _tb.bold_font() if is_selected else _tb.body_font())
+	btn.add_theme_constant_override("outline_size", 0)
+	UIMotion.sync_button_state(btn)
+
 
 func _render_page_fleet_ops() -> void:
 	var ops: Dictionary = _session.build_shipyard_fleet_ops_data(_city_id, _selected_fleet_id)
@@ -1165,7 +1372,6 @@ func _render_page_fleet_ops() -> void:
 	var has_fleets: bool = not docked.is_empty()
 	_fleet_ops_empty_box.visible = not has_fleets
 	_fleet_ops_body.visible = has_fleets
-
 	if not has_fleets:
 		return
 
@@ -1188,13 +1394,14 @@ func _render_page_fleet_ops() -> void:
 			var is_sel: bool = (fid == _selected_fleet_id)
 			var btn_f := Button.new()
 			btn_f.name = "BtnOpsFleet_%s" % fid
-			btn_f.custom_minimum_size = Vector2(0.0, 28.0)
-			btn_f.add_theme_font_size_override("font_size", 12)
+			btn_f.custom_minimum_size = Vector2(0.0, 34.0)
+			btn_f.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(btn_f)
 			if is_sel:
-				_tb.style_compact_active_subtab(btn_f, [10, 3])
+				_style_fleet_chip(btn_f, true)
 			else:
-				_tb.style_compact_inactive_subtab(btn_f, [10, 3])
+				_style_fleet_chip(btn_f, false)
+			UIMotion.attach_button_feedback(btn_f)
 			var cap_fid: String = fid
 			btn_f.pressed.connect(func() -> void:
 				_selected_fleet_id = cap_fid
@@ -1214,12 +1421,9 @@ func _render_page_fleet_ops() -> void:
 		bf2.text = "%s (%d艘)" % [String(fl_d2.get("display_name", fid2)), int(fl_d2.get("ship_count", 0))]
 		if bool(fr["last_sel"]) != is_sel2:
 			fr["last_sel"] = is_sel2
-			if is_sel2:
-				_tb.style_compact_active_subtab(bf2, [10, 3])
-			else:
-				_tb.style_compact_inactive_subtab(bf2, [10, 3])
+			_style_fleet_chip(bf2, is_sel2)
 
-	_ops_selected_summary_lbl.text = "%s ｜ 整體耐久 %s ｜ 貨艙 %s / %s 格 (%s) ｜ %s" % [
+	_ops_selected_summary_lbl.text = "%s · 耐久 %s · 貨艙 %s/%s 格（%s） · %s" % [
 		String(sel.get("display_name", "")),
 		String(sel.get("hull_pct_text", "100%")),
 		String(sel.get("cargo_used_text", "0.0")),
@@ -1249,11 +1453,11 @@ func _render_page_fleet_ops() -> void:
 			var row_p := PanelContainer.new()
 			row_p.name = "ShipOpsRow_%s" % sid
 			row_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row_p.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 6, false))
+			row_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
 			_ops_ships_box.add_child(row_p)
 
 			var shb := HBoxContainer.new()
-			shb.add_theme_constant_override("separation", 8)
+			shb.add_theme_constant_override("separation", 10)
 			row_p.add_child(shb)
 
 			var ico := TextureRect.new()
@@ -1261,11 +1465,12 @@ func _render_page_fleet_ops() -> void:
 			ico.custom_minimum_size = Vector2(OPS_SHIP_ICON_PX, OPS_SHIP_ICON_PX)
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ico.add_to_group("ui_decorative")
 			shb.add_child(ico)
 
 			var svb := VBoxContainer.new()
 			svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			svb.add_theme_constant_override("separation", 3)
+			svb.add_theme_constant_override("separation", 4)
 			shb.add_child(svb)
 
 			var top_line := HBoxContainer.new()
@@ -1275,33 +1480,31 @@ func _render_page_fleet_ops() -> void:
 			var snm := Label.new()
 			snm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			snm.add_theme_font_override("font", _tb.bold_font())
-			snm.add_theme_font_size_override("font_size", 13)
-			snm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			snm.add_theme_font_size_override("font_size", 14)
+			snm.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(snm)
 			top_line.add_child(snm)
 
-			var hp_lbl := Label.new()
-			hp_lbl.add_theme_font_size_override("font_size", 13)
-			_tb.apply_bold_numeric_font(hp_lbl)
-			top_line.add_child(hp_lbl)
+			var hull_gauge := UIBeadGauge.new()
+			hull_gauge.setup(_assets, _tb, 100, BEAD_COUNT_DEFAULT, BEAD_PX_COMPACT, "100%")
+			top_line.add_child(hull_gauge)
 
 			var stat_lbl := Label.new()
 			stat_lbl.add_theme_font_size_override("font_size", 12)
-			stat_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			stat_lbl.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_numeric_font(stat_lbl)
 			svb.add_child(stat_lbl)
 
-			var hull_fill: ColorRect = _make_progress_bar_ref(svb, 10000, _assets.color_of("hull_green"))
-			_ops_ship_rows[sid] = {"snm": snm, "hp_lbl": hp_lbl, "stat_lbl": stat_lbl, "hull_fill": hull_fill}
+			_ops_ship_rows[sid] = {"snm": snm, "hull_gauge": hull_gauge, "stat_lbl": stat_lbl}
 
 			var rcard := PanelContainer.new()
 			rcard.name = "ShipReorgRow_%s" % sid
 			rcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			rcard.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 6, false))
+			rcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
 			_ops_reorg_ships_box.add_child(rcard)
 
 			var rhb := HBoxContainer.new()
-			rhb.add_theme_constant_override("separation", 6)
+			rhb.add_theme_constant_override("separation", 8)
 			rcard.add_child(rhb)
 
 			var r_vb := VBoxContainer.new()
@@ -1311,23 +1514,24 @@ func _render_page_fleet_ops() -> void:
 
 			var r_nm := Label.new()
 			r_nm.add_theme_font_override("font", _tb.bold_font())
-			r_nm.add_theme_font_size_override("font_size", 13)
-			r_nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			r_nm.add_theme_font_size_override("font_size", 14)
+			r_nm.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(r_nm)
 			r_vb.add_child(r_nm)
 
 			var r_sub := Label.new()
 			r_sub.add_theme_font_size_override("font_size", 12)
-			r_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			r_sub.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_numeric_font(r_sub)
 			r_vb.add_child(r_sub)
 
 			var btn_sp := Button.new()
 			btn_sp.name = "BtnSplitShip_%s" % sid
-			btn_sp.text = "拆出獨立新隊"
-			btn_sp.custom_minimum_size = Vector2(106.0, 30.0)
-			btn_sp.add_theme_font_size_override("font_size", 12)
-			_tb.style_secondary_button(btn_sp, [8, 3], "compact")
+			btn_sp.text = "拆出新隊"
+			btn_sp.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_sp.add_theme_font_size_override("font_size", 14)
+			_tb.style_secondary_button(btn_sp, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_sp)
 			var cap_sid_sp: String = sid
 			btn_sp.pressed.connect(func() -> void: split_ship(_selected_fleet_id, cap_sid_sp))
 			rhb.add_child(btn_sp)
@@ -1335,10 +1539,11 @@ func _render_page_fleet_ops() -> void:
 
 			var btn_tr := Button.new()
 			btn_tr.name = "BtnTransferShip_%s" % sid
-			btn_tr.text = "調撥至目標船隊"
-			btn_tr.custom_minimum_size = Vector2(118.0, 30.0)
-			btn_tr.add_theme_font_size_override("font_size", 12)
-			_tb.style_secondary_button(btn_tr, [8, 3], "compact")
+			btn_tr.text = "調撥船隊"
+			btn_tr.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_tr.add_theme_font_size_override("font_size", 14)
+			_tb.style_secondary_button(btn_tr, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_tr)
 			var cap_sid_tr: String = sid
 			btn_tr.pressed.connect(func() -> void:
 				var s_idx: int = _opt_transfer_target.selected
@@ -1350,17 +1555,17 @@ func _render_page_fleet_ops() -> void:
 			_ops_reorg_rows[sid] = {"r_nm": r_nm, "r_sub": r_sub, "btn_sp": btn_sp, "btn_tr": btn_tr, "last_can_tr": -1}
 
 	var r_spec: Dictionary = sel.get("repair_spec", {}) as Dictionary
-	_btn_ops_repair.text = String(r_spec.get("label", "滿耐久"))
+	_btn_ops_repair.text = String(r_spec.get("label", "船況完好"))
 	_btn_ops_repair.disabled = not bool(r_spec.get("enabled", false))
 	_tb.apply_numeric_font(_btn_ops_repair)
 	if bool(r_spec.get("is_danger", false)):
-		_tb.style_danger_button(_btn_ops_repair, [12, 4], "regular")
+		_tb.style_danger_button(_btn_ops_repair, [12, 5], "regular")
 	elif bool(r_spec.get("enabled", false)):
-		_tb.style_primary_button(_btn_ops_repair, [12, 4], "regular")
+		_tb.style_primary_button(_btn_ops_repair, [12, 5], "regular")
 	else:
-		_tb.style_secondary_button(_btn_ops_repair, [12, 4], "regular")
+		_tb.style_secondary_button(_btn_ops_repair, [12, 5], "regular")
+	UIMotion.sync_button_state(_btn_ops_repair)
 
-	# 右欄：目標船隊下拉與單艦拆／轉操作
 	var target_entries: Array = []
 	var valid_target_count: int = 0
 	var first_usable_meta: String = ""
@@ -1378,7 +1583,7 @@ func _render_page_fleet_ops() -> void:
 			String(td.get("remaining_cargo_space_text", "0")),
 		]
 		if not t_rec:
-			lbl_txt += " [維修中]"
+			lbl_txt += " · 維修中"
 		else:
 			valid_target_count += 1
 			if first_usable_meta.is_empty():
@@ -1391,8 +1596,8 @@ func _render_page_fleet_ops() -> void:
 
 	var pick_tr: String = prev_tr_meta if tr_still_usable else first_usable_meta
 	var pick_mg: String = prev_mg_meta if mg_still_usable else first_usable_meta
-	ThemeBuilder.sync_option_button_items(_opt_transfer_target, target_entries, pick_tr, "本港無其他停泊我方船隊")
-	ThemeBuilder.sync_option_button_items(_opt_merge_target, target_entries, pick_mg, "本港無其他停泊我方船隊")
+	ThemeBuilder.sync_option_button_items(_opt_transfer_target, target_entries, pick_tr, "暫無他隊停泊本港")
+	ThemeBuilder.sync_option_button_items(_opt_merge_target, target_entries, pick_mg, "暫無他隊停泊本港")
 	if valid_target_count <= 0:
 		_opt_transfer_target.disabled = true
 		_opt_merge_target.disabled = true
@@ -1401,45 +1606,52 @@ func _render_page_fleet_ops() -> void:
 	var can_split: bool = bool(sel.get("can_split", false))
 	var can_transfer: bool = can_reorg and valid_target_count > 0
 
-	for sh_v2 in ships_arr:
-		var sh2: Dictionary = sh_v2
+	for s_i2 in range(ships_arr.size()):
+		var sh2: Dictionary = ships_arr[s_i2]
 		var sid2: String = String(sh2.get("ship_id", ""))
 		var stid2: String = String(sh2.get("ship_type_id", ""))
 		var zone2: String = String(sh2.get("hull_zone", "green"))
-		var h_col2: Color = _assets.color_of("hull_green") if zone2 == "green" else (_assets.color_of("hull_amber") if zone2 == "amber" else _assets.color_of("hull_red"))
+		var ship_label_zh: String = "第 %d 艦 · %s" % [s_i2 + 1, String(sh2.get("type_name_zh", stid2))]
 
 		var sr_c: Dictionary = _ops_ship_rows[sid2]
-		(sr_c["snm"] as Label).text = "%s · %s" % [String(sh2.get("type_name_zh", stid2)), sid2]
-		var hp_l2: Label = sr_c["hp_lbl"]
-		hp_l2.text = String(sh2.get("hull_pct_text", "100%"))
-		hp_l2.add_theme_color_override("font_color", h_col2)
-		(sr_c["stat_lbl"] as Label).text = "%s ｜ 艙容 %s 格 ｜ 水手 %d/%d ｜ 火炮 %d 門" % [
+		(sr_c["snm"] as Label).text = ship_label_zh
+		(sr_c["stat_lbl"] as Label).text = "%s · 艙容 %s 格 · 水手 %d/%d · 火炮 %d 門" % [
 			String(sh2.get("draft_zh", "")),
 			String(sh2.get("cargo_cap_text", "0")),
 			int(sh2.get("crew_count", 0)),
 			int(sh2.get("max_crew", 0)),
 			int(sh2.get("cannons", 0)),
 		]
-		var hf2: ColorRect = sr_c["hull_fill"]
 		var pct_str2: String = _session.format_frac_decimal(sh2.get("hull_bf", []), 3)
-		hf2.anchor_right = clampf(pct_str2.to_float(), 0.0, 1.0) if pct_str2.is_valid_float() else 1.0
-		hf2.color = h_col2
+		var hull_pct_i: int = clampi(int(roundf((pct_str2.to_float() if pct_str2.is_valid_float() else 1.0) * 100.0)), 0, 100)
+		var state_i: int = 3 if zone2 == "green" else (2 if zone2 == "amber" else 1)
+		(sr_c["hull_gauge"] as UIBeadGauge).set_value_pct(hull_pct_i, String(sh2.get("hull_pct_text", "100%")), state_i)
 
 		var rr_c: Dictionary = _ops_reorg_rows[sid2]
-		(rr_c["r_nm"] as Label).text = "%s (%s)" % [String(sh2.get("type_name_zh", "")), sid2]
-		(rr_c["r_sub"] as Label).text = "艙容 %s 格 ｜ 耐久 %s" % [String(sh2.get("cargo_cap_text", "0")), String(sh2.get("hull_pct_text", "100%"))]
-		(rr_c["btn_sp"] as Button).disabled = not can_split
+		(rr_c["r_nm"] as Label).text = ship_label_zh
+		(rr_c["r_sub"] as Label).text = "艙容 %s 格 · 耐久 %s" % [String(sh2.get("cargo_cap_text", "0")), String(sh2.get("hull_pct_text", "100%"))]
+		var btn_sp2: Button = rr_c["btn_sp"]
+		btn_sp2.disabled = not can_split
+		UIMotion.sync_button_state(btn_sp2)
 		var btn_tr2: Button = rr_c["btn_tr"]
 		btn_tr2.disabled = not can_transfer
 		var tr_flag: int = 1 if can_transfer else 0
 		if int(rr_c["last_can_tr"]) != tr_flag:
 			rr_c["last_can_tr"] = tr_flag
 			if can_transfer:
-				_tb.style_primary_button(btn_tr2, [8, 3], "compact")
+				_tb.style_primary_button(btn_tr2, [10, 4], "compact")
 			else:
-				_tb.style_secondary_button(btn_tr2, [8, 3], "compact")
+				_tb.style_secondary_button(btn_tr2, [10, 4], "compact")
+		UIMotion.sync_button_state(btn_tr2)
 
 	_btn_merge_fleet.disabled = not can_transfer
+	UIMotion.sync_button_state(_btn_merge_fleet)
+	call_deferred("_snap_ops_scrolls")
+
+
+func _snap_ops_scrolls() -> void:
+	_snap_scroll_height(_ops_ships_scroll, _ops_ships_box, OPS_SCROLL_MAX_H)
+	_snap_scroll_height(_ops_reorg_scroll, _ops_reorg_ships_box, OPS_REORG_MAX_H)
 
 
 func _render_page_projects() -> void:
@@ -1456,14 +1668,14 @@ func _render_page_projects() -> void:
 	var is_deep: bool = String(pd.get("harbor_depth", "")) == "deep"
 
 	if is_deep:
-		_proj_infra_depth_lbl.text = "航道水深：深水良港\n深吃水船停泊免收駁船費且免延誤，並已符合擴建大型船廠前提。"
+		_proj_infra_depth_lbl.text = "航道水深：深水良港\n深吃水船停泊免收駁船費且免延誤，已符合擴建大型船廠條件。"
 	else:
-		_proj_infra_depth_lbl.text = "航道水深：淺水泊港\n深吃水船靠泊須負擔 +%dh 延誤與 %s 駁船費；疏浚為深水港後永久免除。" % [
+		_proj_infra_depth_lbl.text = "航道水深：淺水泊港\n深吃水船靠泊須延誤 +%dh 並付 %s 駁船費；疏浚後永久免除。" % [
 			int(specs_sum.get("lighterage_extra_hours", 8)),
 			String(specs_sum.get("lighterage_fee_text", "0.25 兩/格")),
 		]
 
-	_proj_infra_tier_lbl.text = "船廠現況：%s\n規模階梯：小(%d台/%d單) → 中(%d台/%d單) → 大(%d台/%d單)" % [
+	_proj_infra_tier_lbl.text = "船廠現況：%s\n規模階梯：小（%d台/%d單）→ 中（%d台/%d單）→ 大（%d台/%d單）" % [
 		String(pd.get("shipyard_tier_zh", "小型船塢")),
 		int(sm.get("slipways", 1)),
 		int(sm.get("max_active_orders", 2)),
@@ -1493,108 +1705,118 @@ func _render_page_projects() -> void:
 		for p_v in projects:
 			var pr: Dictionary = p_v
 			var pt: String = String(pr.get("project_type", ""))
-			var st_s: String = String(pr.get("status", ""))
-			var is_active_p: bool = (st_s == PortProjects.STATUS_GATHERING_MATERIALS or st_s == PortProjects.STATUS_BUILDING)
-			var init_hi: bool = is_active_p or st_s == PortProjects.STATUS_AVAILABLE
 
-			var card := PanelContainer.new()
-			card.name = "ProjectCard_%s" % pt
-			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 10, init_hi))
-			_proj_cards_box.add_child(card)
-			_project_cards[pt] = card
+			var p_frame := UIPaperGridFrame.new()
+			p_frame.setup(_assets, _tb)
+			p_frame.name = "ProjectPaperGrid_%s" % pt
+			p_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			p_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			_proj_cards_box.add_child(p_frame)
+			_project_cards[pt] = p_frame
 
-			var cvb := VBoxContainer.new()
-			cvb.add_theme_constant_override("separation", 7)
-			card.add_child(cvb)
+			var cvb: VBoxContainer = p_frame.body_container()
 
 			var c_hdr := HBoxContainer.new()
-			c_hdr.add_theme_constant_override("separation", 6)
+			c_hdr.add_theme_constant_override("separation", 8)
 			cvb.add_child(c_hdr)
 
 			var c_ttl := Label.new()
 			c_ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			c_ttl.add_theme_font_override("font", _tb.bold_font())
 			c_ttl.add_theme_font_size_override("font_size", 16)
-			c_ttl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			c_ttl.add_theme_color_override("font_color", INK_DARK)
 			c_hdr.add_child(c_ttl)
 
-			var st_pill := Label.new()
-			st_pill.add_theme_font_override("font", _tb.bold_font())
-			st_pill.add_theme_font_size_override("font_size", 12)
-			c_hdr.add_child(st_pill)
+			var st_seal := UISealBadge.new()
+			st_seal.setup(_assets, _tb, "籌備", 36)
+			c_hdr.add_child(st_seal)
 
 			var ben_lbl := Label.new()
 			ben_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ben_lbl.add_theme_font_size_override("font_size", 12)
-			ben_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			ben_lbl.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_numeric_font(ben_lbl)
 			cvb.add_child(ben_lbl)
 
 			var fee_lbl := Label.new()
+			fee_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			fee_lbl.add_theme_font_size_override("font_size", 13)
-			fee_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			fee_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(fee_lbl)
 			cvb.add_child(fee_lbl)
 
-			var rule := ColorRect.new()
-			rule.custom_minimum_size = Vector2(0.0, 1.0)
-			rule.color = _assets.color_of("ledger_rule")
+			var rule := UIInkDivider.new()
+			rule.setup(_assets, 8, 1)
 			cvb.add_child(rule)
 
 			var mats_scroll := ScrollContainer.new()
-			mats_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			mats_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mats_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			mats_scroll.custom_minimum_size = Vector2(0.0, 220.0)
 			mats_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 			cvb.add_child(mats_scroll)
 
 			var mats_vb := VBoxContainer.new()
 			mats_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			mats_vb.add_theme_constant_override("separation", 6)
+			mats_vb.add_theme_constant_override("separation", 8)
 			mats_scroll.add_child(mats_vb)
 
 			var mat_rows_c: Array = []
 			for mr_v in (pr.get("materials", []) as Array):
 				var mr: Dictionary = mr_v
 				var gid: String = String(mr.get("good_id", ""))
+				var m_card := PanelContainer.new()
+				m_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6))
+				mats_vb.add_child(m_card)
 				var m_row_vb := VBoxContainer.new()
-				m_row_vb.add_theme_constant_override("separation", 2)
-				mats_vb.add_child(m_row_vb)
+				m_row_vb.add_theme_constant_override("separation", 4)
+				m_card.add_child(m_row_vb)
 
 				var top_m := HBoxContainer.new()
 				top_m.add_theme_constant_override("separation", 6)
 				m_row_vb.add_child(top_m)
 
-				var g_slot := PanelContainer.new()
-				_tb.style_good_icon_slot(g_slot, 2)
-				top_m.add_child(g_slot)
 				var g_ico := TextureRect.new()
 				g_ico.texture = _assets.get_good_texture(gid)
 				g_ico.custom_minimum_size = Vector2(PROJ_GOOD_ICON_PX, PROJ_GOOD_ICON_PX)
 				g_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				g_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				g_slot.add_child(g_ico)
+				g_ico.add_to_group("ui_decorative")
+				top_m.add_child(g_ico)
 
 				var g_nm := Label.new()
 				g_nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				g_nm.add_theme_font_size_override("font_size", 13)
-				g_nm.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				g_nm.add_theme_color_override("font_color", INK_DARK)
 				top_m.add_child(g_nm)
 
 				var g_q := Label.new()
 				g_q.add_theme_font_size_override("font_size", 13)
-				g_q.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+				g_q.add_theme_color_override("font_color", INK_DARK)
 				_tb.apply_bold_numeric_font(g_q)
 				top_m.add_child(g_q)
 
-				var m_fill: ColorRect = _make_progress_bar_ref(m_row_vb, 0, _assets.color_of("bronze_gold"))
+				var bot_m := HBoxContainer.new()
+				bot_m.add_theme_constant_override("separation", 6)
+				m_row_vb.add_child(bot_m)
+
+				var m_gauge := UIBeadGauge.new()
+				m_gauge.setup(_assets, _tb, 0, BEAD_COUNT_DEFAULT, BEAD_PX_COMPACT, "")
+				bot_m.add_child(m_gauge)
 
 				var px_line := Label.new()
-				px_line.add_theme_font_size_override("font_size", 11)
-				px_line.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+				px_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				px_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				px_line.add_theme_font_size_override("font_size", 12)
+				px_line.add_theme_color_override("font_color", INK_SUB)
 				_tb.apply_numeric_font(px_line)
-				m_row_vb.add_child(px_line)
-				mat_rows_c.append({"g_nm": g_nm, "g_q": g_q, "m_fill": m_fill, "px_line": px_line})
+				bot_m.add_child(px_line)
+				mat_rows_c.append({"g_nm": g_nm, "g_q": g_q, "m_gauge": m_gauge, "px_line": px_line})
+
+			var flex_p := Control.new()
+			flex_p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			flex_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cvb.add_child(flex_p)
 
 			var act_vb := VBoxContainer.new()
 			act_vb.add_theme_constant_override("separation", 6)
@@ -1603,20 +1825,18 @@ func _render_page_projects() -> void:
 			var state_d: Dictionary = {
 				"pt": pt,
 				"pid": String(pr.get("project_id", "")),
-				"last_hi": init_hi,
 				"last_can_start": -1,
 				"last_has_fl": -1,
 				"last_wh_ok": -1,
 			}
 
-			# Sub-branch 1: STATUS_AVAILABLE (Confirm)
 			var box_confirm := VBoxContainer.new()
 			box_confirm.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_confirm)
 			var c_lbl := Label.new()
 			c_lbl.add_theme_font_override("font", _tb.bold_font())
 			c_lbl.add_theme_font_size_override("font_size", 12)
-			c_lbl.add_theme_color_override("font_color", _assets.color_of("loss_red"))
+			c_lbl.add_theme_color_override("font_color", INK_LOSS)
 			_tb.apply_bold_numeric_font(c_lbl)
 			box_confirm.add_child(c_lbl)
 			var c_hb := HBoxContainer.new()
@@ -1626,33 +1846,35 @@ func _render_page_projects() -> void:
 			btn_ok.name = "BtnConfirmStartProject_%s" % pt
 			btn_ok.text = "確認立項扣款"
 			btn_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn_ok.custom_minimum_size = Vector2(0.0, 34.0)
-			btn_ok.add_theme_font_size_override("font_size", 13)
+			btn_ok.custom_minimum_size = Vector2(0.0, 36.0)
+			btn_ok.add_theme_font_size_override("font_size", 14)
 			_tb.style_primary_button(btn_ok, [10, 4], "regular")
+			UIMotion.attach_button_feedback(btn_ok)
 			var cap_pt_ok: String = pt
 			btn_ok.pressed.connect(func() -> void: start_port_project_direct(cap_pt_ok))
 			c_hb.add_child(btn_ok)
 			var btn_no := Button.new()
 			btn_no.name = "BtnCancelStartProject_%s" % pt
 			btn_no.text = "取消"
-			btn_no.custom_minimum_size = Vector2(74.0, 34.0)
-			btn_no.add_theme_font_size_override("font_size", 13)
+			btn_no.custom_minimum_size = Vector2(74.0, 36.0)
+			btn_no.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_no, [10, 4], "regular")
+			UIMotion.attach_button_feedback(btn_no)
 			btn_no.pressed.connect(func() -> void:
 				_pending_confirm_project_type = ""
 				refresh()
 			)
 			c_hb.add_child(btn_no)
 
-			# Sub-branch 2: STATUS_AVAILABLE (Start)
 			var box_start := VBoxContainer.new()
 			box_start.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_start)
 			var btn_st := Button.new()
 			btn_st.name = "BtnStartProject_%s" % pt
-			btn_st.custom_minimum_size = Vector2(0.0, 36.0)
-			btn_st.add_theme_font_size_override("font_size", 13)
+			btn_st.custom_minimum_size = Vector2(0.0, 38.0)
+			btn_st.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(btn_st)
+			UIMotion.attach_button_feedback(btn_st)
 			var cap_pt_st: String = pt
 			btn_st.pressed.connect(func() -> void:
 				_pending_confirm_project_type = cap_pt_st
@@ -1660,38 +1882,36 @@ func _render_page_projects() -> void:
 			)
 			box_start.add_child(btn_st)
 			var no_cash := Label.new()
-			no_cash.text = "庫銀不足，無法繳納立項規費"
+			no_cash.text = "尚缺庫銀支付立項規費"
 			no_cash.add_theme_font_size_override("font_size", 12)
-			no_cash.add_theme_color_override("font_color", _assets.color_of("loss_red"))
+			no_cash.add_theme_color_override("font_color", INK_LOSS)
 			box_start.add_child(no_cash)
 
-			# Sub-branch 3: STATUS_LOCKED_PREREQ
 			var box_locked := VBoxContainer.new()
 			box_locked.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_locked)
 			var btn_lk := Button.new()
 			btn_lk.name = "BtnStartProject_%s" % pt
-			btn_lk.text = "前置條件未滿"
+			btn_lk.text = "前置未滿"
 			btn_lk.disabled = true
-			btn_lk.custom_minimum_size = Vector2(0.0, 34.0)
-			btn_lk.add_theme_font_size_override("font_size", 13)
+			btn_lk.custom_minimum_size = Vector2(0.0, 36.0)
+			btn_lk.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_lk, [10, 4], "regular")
+			UIMotion.attach_button_feedback(btn_lk)
 			box_locked.add_child(btn_lk)
 			var lk_lbl := Label.new()
 			lk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lk_lbl.add_theme_font_size_override("font_size", 12)
-			lk_lbl.add_theme_color_override("font_color", _assets.color_of("loss_red"))
+			lk_lbl.add_theme_color_override("font_color", INK_LOSS)
 			box_locked.add_child(lk_lbl)
 
-			# Sub-branch 4: STATUS_GATHERING_MATERIALS
 			var box_gather := VBoxContainer.new()
 			box_gather.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_gather)
 			var opt_f := OptionButton.new()
 			opt_f.name = "OptSupplyFleet_%s" % pt
-			opt_f.custom_minimum_size = Vector2(0.0, 30.0)
-			opt_f.add_theme_font_size_override("font_size", 12)
-			_tb.style_compact_secondary_button(opt_f, [8, 2])
+			opt_f.custom_minimum_size = Vector2(0.0, 34.0)
+			opt_f.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(opt_f)
 			box_gather.add_child(opt_f)
 			var sup_hb := HBoxContainer.new()
@@ -1699,11 +1919,12 @@ func _render_page_projects() -> void:
 			box_gather.add_child(sup_hb)
 			var btn_sf := Button.new()
 			btn_sf.name = "BtnSupplyFromFleet_%s" % pt
-			btn_sf.text = "船艙免稅投料"
+			btn_sf.text = "船艙投料"
 			btn_sf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn_sf.custom_minimum_size = Vector2(0.0, 32.0)
-			btn_sf.add_theme_font_size_override("font_size", 12)
+			btn_sf.custom_minimum_size = Vector2(0.0, 34.0)
+			btn_sf.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_sf, [8, 3], "compact")
+			UIMotion.attach_button_feedback(btn_sf)
 			btn_sf.pressed.connect(func() -> void:
 				var sel_i: int = opt_f.selected
 				var sel_fid: String = String(opt_f.get_item_metadata(sel_i)) if sel_i >= 0 and not opt_f.disabled else ""
@@ -1712,51 +1933,55 @@ func _render_page_projects() -> void:
 			sup_hb.add_child(btn_sf)
 			var btn_sw := Button.new()
 			btn_sw.name = "BtnSupplyFromWh_%s" % pt
-			btn_sw.text = "商棧免稅投料"
+			btn_sw.text = "商棧投料"
 			btn_sw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn_sw.custom_minimum_size = Vector2(0.0, 32.0)
-			btn_sw.add_theme_font_size_override("font_size", 12)
+			btn_sw.custom_minimum_size = Vector2(0.0, 34.0)
+			btn_sw.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_sw, [8, 3], "compact")
+			UIMotion.attach_button_feedback(btn_sw)
 			btn_sw.pressed.connect(func() -> void: supply_project_from_warehouse(String(state_d["pid"])))
 			sup_hb.add_child(btn_sw)
 			var wh_hint := Label.new()
-			wh_hint.add_theme_font_size_override("font_size", 11)
-			wh_hint.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			wh_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			wh_hint.add_theme_font_size_override("font_size", 12)
+			wh_hint.add_theme_color_override("font_color", INK_SUB)
 			box_gather.add_child(wh_hint)
 
-			# Sub-branch 5: STATUS_BUILDING
 			var box_building := VBoxContainer.new()
 			box_building.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_building)
 			var bld_lbl := Label.new()
 			bld_lbl.add_theme_font_override("font", _tb.bold_font())
 			bld_lbl.add_theme_font_size_override("font_size", 13)
-			bld_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			bld_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(bld_lbl)
 			box_building.add_child(bld_lbl)
-			var bld_fill: ColorRect = _make_progress_bar_ref(box_building, 0, _assets.color_of("bronze_gold"))
+			var bld_gauge := UIBeadGauge.new()
+			bld_gauge.setup(_assets, _tb, 0, BEAD_COUNT_DEFAULT, BEAD_PX_NORMAL, "")
+			box_building.add_child(bld_gauge)
 
-			# Sub-branch 6: STATUS_COMPLETED
 			var box_done := VBoxContainer.new()
 			box_done.add_theme_constant_override("separation", 6)
 			act_vb.add_child(box_done)
 			var done_plaque := PanelContainer.new()
-			done_plaque.add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(8, 6, true))
+			done_plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
 			box_done.add_child(done_plaque)
 			var done_lbl := Label.new()
 			done_lbl.text = "工程已竣工並永久生效"
 			done_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			done_lbl.add_theme_font_override("font", _tb.bold_font())
 			done_lbl.add_theme_font_size_override("font_size", 13)
-			done_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green"))
+			done_lbl.add_theme_color_override("font_color", INK_PROFIT)
 			done_plaque.add_child(done_lbl)
 
 			_proj_card_caches[pt] = {
-				"card": card,
+				"card": p_frame,
 				"c_ttl": c_ttl,
-				"st_pill": st_pill,
+				"st_seal": st_seal,
 				"ben_lbl": ben_lbl,
 				"fee_lbl": fee_lbl,
+				"mats_scroll": mats_scroll,
+				"mats_vb": mats_vb,
 				"mat_rows": mat_rows_c,
 				"state": state_d,
 				"box_confirm": box_confirm,
@@ -1775,7 +2000,7 @@ func _render_page_projects() -> void:
 				"wh_hint": wh_hint,
 				"box_building": box_building,
 				"bld_lbl": bld_lbl,
-				"bld_fill": bld_fill,
+				"bld_gauge": bld_gauge,
 				"box_done": box_done,
 			}
 
@@ -1784,29 +2009,25 @@ func _render_page_projects() -> void:
 		var pt2: String = String(pr2.get("project_type", ""))
 		var pid2: String = String(pr2.get("project_id", ""))
 		var st_s2: String = String(pr2.get("status", ""))
-		var is_active2: bool = (st_s2 == PortProjects.STATUS_GATHERING_MATERIALS or st_s2 == PortProjects.STATUS_BUILDING)
-		var is_done2: bool = (st_s2 == PortProjects.STATUS_COMPLETED)
-		var want_hi: bool = is_active2 or st_s2 == PortProjects.STATUS_AVAILABLE
-
 		var pc: Dictionary = _proj_card_caches[pt2]
 		var st_d: Dictionary = pc["state"]
 		st_d["pid"] = pid2
 
-		if bool(st_d["last_hi"]) != want_hi:
-			st_d["last_hi"] = want_hi
-			(pc["card"] as PanelContainer).add_theme_stylebox_override("panel", _tb.make_parchment_inner_style(12, 10, want_hi))
-
 		(pc["c_ttl"] as Label).text = String(pr2.get("display_name_zh", pt2))
-		var st_pill2: Label = pc["st_pill"]
-		st_pill2.text = String(pr2.get("status_label", st_s2))
-		var st_col2: Color = _assets.color_of("profit_green") if is_done2 else (_assets.color_of("bronze_dark") if st_s2 != PortProjects.STATUS_LOCKED_PREREQ else _assets.color_of("secondary_ink"))
-		st_pill2.add_theme_color_override("font_color", st_col2)
+		var seal_txt2: String = "竣工" if st_s2 == PortProjects.STATUS_COMPLETED else (
+			"施工" if st_s2 == PortProjects.STATUS_BUILDING else (
+				"籌料" if st_s2 == PortProjects.STATUS_GATHERING_MATERIALS else (
+					"待啟" if st_s2 == PortProjects.STATUS_AVAILABLE else "未開"
+				)
+			)
+		)
+		(pc["st_seal"] as UISealBadge).set_seal_text(seal_txt2)
 		(pc["ben_lbl"] as Label).text = String(pr2.get("benefit_summary", ""))
 		var spon_lbl2: String = String(pr2.get("sponsor_label", ""))
-		(pc["fee_lbl"] as Label).text = "立項規費：%s ｜ 固定工期：%d 天%s" % [
+		(pc["fee_lbl"] as Label).text = "規費 %s · 工期 %d 天%s" % [
 			String(pr2.get("cash_fee_text", "0.00 兩")),
 			int(pr2.get("build_days", 1)),
-			(" ｜ " + spon_lbl2) if not spon_lbl2.is_empty() else "",
+			(" · " + spon_lbl2) if not spon_lbl2.is_empty() else "",
 		]
 
 		var mats2: Array = pr2.get("materials", []) as Array
@@ -1816,12 +2037,10 @@ func _render_page_projects() -> void:
 			var mrc: Dictionary = m_rows2[mi]
 			var gid2: String = String(mr2.get("good_id", ""))
 			(mrc["g_nm"] as Label).text = String(mr2.get("name_zh", gid2))
-			(mrc["g_q"] as Label).text = "%s / %s 件" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
-			var m_bp2: int = int(mr2.get("ratio_bp", 0))
-			var mf2: ColorRect = mrc["m_fill"]
-			mf2.anchor_right = float(clampi(m_bp2, 0, 10000)) / BASIS_POINTS_DEN_F
-			mf2.color = _assets.color_of("profit_green") if m_bp2 >= 10000 else _assets.color_of("bronze_gold")
-			(mrc["px_line"] as Label).text = "工地急單收購價：%s" % String(mr2.get("buy_order_price_text", "—"))
+			(mrc["g_q"] as Label).text = "%s/%s 件" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
+			var m_pct2: int = clampi(int(mr2.get("ratio_bp", 0)) / 100, 0, 100)
+			(mrc["m_gauge"] as UIBeadGauge).set_value_pct(m_pct2, "", 3 if m_pct2 >= 100 else 2)
+			(mrc["px_line"] as Label).text = "急單 %s" % String(mr2.get("buy_order_price_text", "—"))
 
 		var is_avail: bool = (st_s2 == PortProjects.STATUS_AVAILABLE)
 		var can_start: bool = bool(pr2.get("can_start", false))
@@ -1859,6 +2078,7 @@ func _render_page_projects() -> void:
 					_tb.style_primary_button(btn_st2, [10, 4], "regular")
 				else:
 					_tb.style_secondary_button(btn_st2, [10, 4], "regular")
+			UIMotion.sync_button_state(btn_st2)
 			(pc["no_cash"] as Label).visible = not bool(pr2.get("can_afford_fee", false))
 			_project_start_buttons[pt2] = btn_st2
 		elif show_locked:
@@ -1879,9 +2099,9 @@ func _render_page_projects() -> void:
 				var ok_sup: bool = (not is_tr_funded) and bool(fo.get("can_supply", false))
 				var item_txt: String = "%s (%s)" % [String(fo.get("display_name", fid_s)), String(fo.get("supplyable_text", "0 件"))]
 				if is_tr_funded:
-					item_txt = "%s [公庫工程限公開採購]" % String(fo.get("display_name", fid_s))
+					item_txt = "%s · 公庫採購" % String(fo.get("display_name", fid_s))
 				elif bool(fo.get("is_repairing", false)):
-					item_txt = "%s [維修中]" % String(fo.get("display_name", fid_s))
+					item_txt = "%s · 維修中" % String(fo.get("display_name", fid_s))
 				fl_entries.append({"meta": fid_s, "label": item_txt, "disabled": not ok_sup})
 				if ok_sup:
 					has_usable_fl = true
@@ -1890,7 +2110,7 @@ func _render_page_projects() -> void:
 					if fid_s == prev_fl_meta:
 						prev_fl_usable = true
 			var pick_fl_meta: String = prev_fl_meta if prev_fl_usable else first_usable_fl
-			ThemeBuilder.sync_option_button_items(opt_f2, fl_entries, pick_fl_meta, "本港無停泊船隊")
+			ThemeBuilder.sync_option_button_items(opt_f2, fl_entries, pick_fl_meta, "本港暫無泊船")
 			if is_tr_funded:
 				opt_f2.disabled = true
 			_project_supply_fleet_opts[pt2] = opt_f2
@@ -1905,6 +2125,7 @@ func _render_page_projects() -> void:
 					_tb.style_primary_button(btn_sf2, [8, 3], "compact")
 				else:
 					_tb.style_secondary_button(btn_sf2, [8, 3], "compact")
+			UIMotion.sync_button_state(btn_sf2)
 			_project_supply_fleet_buttons[pt2] = btn_sf2
 
 			var wh_ok2: bool = (not is_tr_funded) and bool(pr2.get("warehouse_can_supply", false))
@@ -1917,18 +2138,28 @@ func _render_page_projects() -> void:
 					_tb.style_primary_button(btn_sw2, [8, 3], "compact")
 				else:
 					_tb.style_secondary_button(btn_sw2, [8, 3], "compact")
+			UIMotion.sync_button_state(btn_sw2)
 			_project_supply_wh_buttons[pt2] = btn_sw2
 			var wh_hint2: Label = pc["wh_hint"]
 			wh_hint2.visible = is_tr_funded or not wh_ok2
 			wh_hint2.text = (
-				"公庫工程禁私人免稅直投，請走公開市場急單"
-				if is_tr_funded else String(pr2.get("warehouse_supply_disabled_reason", "商棧無法投料"))
+				"公庫工程請走公開市場急單供料"
+				if is_tr_funded else String(pr2.get("warehouse_supply_disabled_reason", "商棧暫無對應建材"))
 			)
 		elif show_build:
 			var rem_d: int = int(pr2.get("remaining_build_days", 0))
 			var tot_d: int = int(pr2.get("build_days", 1))
-			(pc["bld_lbl"] as Label).text = "工地施工倒數：尚餘 %d / %d 天竣工" % [rem_d, tot_d]
-			(pc["bld_fill"] as ColorRect).anchor_right = float(clampi(int(pr2.get("build_progress_bp", 0)), 0, 10000)) / BASIS_POINTS_DEN_F
+			(pc["bld_lbl"] as Label).text = "施工尚餘 %d / %d 天" % [rem_d, tot_d]
+			var bp_pct: int = clampi(int(pr2.get("build_progress_bp", 0)) / 100, 0, 100)
+			(pc["bld_gauge"] as UIBeadGauge).set_value_pct(bp_pct, "%d%%" % bp_pct, 3 if bp_pct >= 100 else 2)
+
+	call_deferred("_snap_project_scrolls")
+
+
+func _snap_project_scrolls() -> void:
+	for pt_k in _proj_card_caches:
+		var pc: Dictionary = _proj_card_caches[pt_k]
+		_snap_scroll_height(pc["mats_scroll"] as ScrollContainer, pc["mats_vb"] as VBoxContainer, PROJ_MATS_MAX_H)
 
 
 func order_ship(ship_type_id: String) -> Dictionary:
