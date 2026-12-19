@@ -41,6 +41,10 @@
   "flat_web_feel": {
     "min_flat_panel_area_px2": 3200,
     "max_flat_region_grad": 1.2,
+    "zero_grad_pixel_threshold": 2.0,
+    "min_flat_pixel_ratio": 0.65,
+    "dark_header_max_luma": 65.0,
+    "dark_header_min_width_px": 250,
     "max_consecutive_kv_rows": 3
   },
   "blacklist": {

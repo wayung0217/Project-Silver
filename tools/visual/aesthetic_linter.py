@@ -266,27 +266,40 @@ def analyze_typography(
     min_aux = int(typo_cfg["min_aux_font_px"])
     min_body = int(typo_cfg["min_body_font_px"])
 
-    # 若有上層置中蓋屏彈窗，忽略被蓋住（在壓暗遮罩後方）之底層背景文字，以免誤報對比度
-    modal_rect = primary_panel["global_rect"] if (primary_panel and primary_panel.get("panel_role") in ("modal_frame", "main_menu_card")) else None
-    modal_path = str(primary_panel["path"]) if (primary_panel and primary_panel.get("panel_role") in ("modal_frame", "main_menu_card")) else ""
+    is_modal_top = primary_panel is not None and primary_panel.get("panel_role") in ("modal_frame", "main_menu_card")
+    modal_rect = primary_panel["global_rect"] if is_modal_top else None
+    modal_path = str(primary_panel["path"]) if is_modal_top else ""
+    modal_idx = -1
+    has_fullscreen_dimmer_under_modal = False
+    if is_modal_top:
+        for i, c in enumerate(controls):
+            if c.get("path") == modal_path:
+                modal_idx = i
+                break
+        for i, c in enumerate(controls):
+            if modal_idx >= 0 and i >= modal_idx:
+                break
+            if c.get("class") == "ColorRect":
+                gr_d = c["global_rect"]
+                if float(gr_d["w"]) >= 1800.0 and float(gr_d["h"]) >= 1000.0:
+                    has_fullscreen_dimmer_under_modal = True
+                    break
 
-    # 取得 ScrollContainer 範圍，略過已經捲出可視區的文字節點
     scroll_rects = [c["global_rect"] for c in controls if c.get("class") == "ScrollContainer"]
 
     low_contrast = []
     small_fonts = []
     min_seen_contrast = 21.0
 
-    for c in controls:
+    for idx_c, c in enumerate(controls):
         txt = str(c.get("text", "")).strip()
         if not txt or "font_color" not in c:
             continue
         gr = c["global_rect"]
-        # 若當前有置頂彈窗且文字不屬於該彈窗子樹、又被該彈窗矩形覆蓋（或在其後被壓暗遮罩蓋住），略過
-        if modal_rect is not None and not str(c.get("path", "")).startswith(modal_path):
-            if _is_inside_rect(gr, modal_rect) or (primary_panel["name"] in ("MenuCard", "SystemMenuModalFrame", "SaveLoadModalFrame")):
+        # 凡位於最頂層彈窗繪製順序之前且不在該彈窗子樹內的節點：若被彈窗矩形遮擋，或被全屏壓暗遮罩覆蓋，一律略過
+        if is_modal_top and modal_idx >= 0 and idx_c < modal_idx and not str(c.get("path", "")).startswith(modal_path):
+            if has_fullscreen_dimmer_under_modal or _is_inside_rect(gr, modal_rect):
                 continue
-        # 若文字本身位於 ScrollContainer 外（已捲出可視範圍），略過對比度取樣
         skip_contrast_out_of_scroll = False
         if "Scroll" in str(c.get("path", "")):
             for sr in scroll_rects:
@@ -349,16 +362,23 @@ def analyze_flat_web_elements(
 ) -> dict[str, Any]:
     h, w, _ = img_arr.shape
     min_area = float(flat_cfg["min_flat_panel_area_px2"])
-    max_grad = float(flat_cfg["max_flat_region_grad"])
+    zero_grad_px_th = float(flat_cfg.get("zero_grad_pixel_threshold", 2.0))
+    min_flat_ratio = float(flat_cfg.get("min_flat_pixel_ratio", 0.65))
+    dark_hdr_max_luma = float(flat_cfg.get("dark_header_max_luma", 65.0))
+    dark_hdr_min_w = float(flat_cfg.get("dark_header_min_width_px", 250.0))
+
     flat_sbf_count = 0
     flat_color_rects = 0
     option_btns = 0
     checkboxes = 0
-    large_zero_grad_blocks = 0
+    zero_grad_flat_blocks = 0
+    flat_black_header_blocks = 0
+    flat_block_samples: list[dict[str, Any]] = []
 
     for c in controls:
         cls = c.get("class", "")
-        if "ui_decorative" in c.get("groups", []):
+        nm = str(c.get("name", ""))
+        if "ui_decorative" in c.get("groups", []) or "DropShadow" in nm:
             continue
         if cls == "OptionButton":
             option_btns += 1
@@ -366,34 +386,61 @@ def analyze_flat_web_elements(
             checkboxes += 1
         elif cls == "ColorRect":
             col = str(c.get("color_rect_color", "#000000ff"))
-            # 排除暖深墨遮罩 (#0E0A07 / #14100C) 與純細分隔線
             gr = c["global_rect"]
             area = float(gr["w"]) * float(gr["h"])
-            if not (col.lower().startswith("#0e0a07") or col.lower().startswith("#14100c")) and area >= 400:
+            is_fullscreen_dimmer = float(gr["w"]) >= 1800.0 and float(gr["h"]) >= 1000.0
+            if (not is_fullscreen_dimmer) and (not (col.lower().startswith("#0e0a07") or col.lower().startswith("#14100c"))) and area >= 400:
                 flat_color_rects += 1
+                if area >= min_area:
+                    zero_grad_flat_blocks += 1
 
         sb_info = c.get("stylebox_info", {})
         for slot in ("panel", "normal"):
             sb = sb_info.get(slot)
             if isinstance(sb, dict) and sb.get("type") == "StyleBoxFlat":
+                bg_rgba = hex_to_rgba(str(sb.get("bg_color", "#00000000")))
+                # 跳過純透明背景的容器框（如 #00000000）
+                if bg_rgba[3] < 120:
+                    continue
                 flat_sbf_count += 1
                 gr = c["global_rect"]
-                if float(gr["w"]) * float(gr["h"]) >= min_area:
+                gw = float(gr["w"])
+                gh = float(gr["h"])
+                if gw * gh >= min_area:
                     x0 = max(0, int(round(float(gr["x"]) * sx)))
                     y0 = max(0, int(round(float(gr["y"]) * sy)))
-                    x1 = min(w, int(round((float(gr["x"]) + float(gr["w"])) * sx)))
-                    y1 = min(h, int(round((float(gr["y"]) + float(gr["h"])) * sy)))
+                    x1 = min(w, int(round((float(gr["x"]) + gw) * sx)))
+                    y1 = min(h, int(round((float(gr["y"]) + gh) * sy)))
                     if x1 - x0 > 12 and y1 - y0 > 12:
-                        roi = img_arr[y0 + 3 : y1 - 3, x0 + 3 : x1 - 3].astype(np.float32)
+                        roi = img_arr[y0 + 2 : y1 - 2, x0 + 2 : x1 - 2].astype(np.float32)
                         luma = 0.2126 * roi[..., 0] + 0.7152 * roi[..., 1] + 0.0722 * roi[..., 2]
-                        g_mean = float(np.abs(np.diff(luma, axis=1)).mean() + np.abs(np.diff(luma, axis=0)).mean())
-                        if g_mean <= max_grad:
-                            large_zero_grad_blocks += 1
+                        gx = np.abs(np.diff(luma, axis=1))
+                        gy = np.abs(np.diff(luma, axis=0))
+                        # 對齊形狀計算每像素最大梯度，避免內部稀疏白字筆畫稀釋純色塊檢出
+                        g_mag = np.maximum(gx[:-1, :], gy[:, :-1])
+                        flat_ratio = float((g_mag <= zero_grad_px_th).mean())
+                        med_grad = float(np.median(g_mag))
+                        if flat_ratio >= min_flat_ratio or med_grad <= 0.5:
+                            zero_grad_flat_blocks += 1
+                            bg_luma = 0.2126 * bg_rgba[0] + 0.7152 * bg_rgba[1] + 0.0722 * bg_rgba[2]
+                            is_dark_hdr = (bg_luma <= dark_hdr_max_luma) and (gw >= dark_hdr_min_w)
+                            if is_dark_hdr:
+                                flat_black_header_blocks += 1
+                            if len(flat_block_samples) < 8:
+                                flat_block_samples.append({
+                                    "node": nm,
+                                    "bg": sb.get("bg_color"),
+                                    "size": [round(gw), round(gh)],
+                                    "flat_ratio": round(flat_ratio, 3),
+                                    "dark_header": is_dark_hdr,
+                                })
 
     kv_violations = detect_kv_list_runs(controls, int(flat_cfg["max_consecutive_kv_rows"]))
     return {
         "stylebox_flat_visible_count": flat_sbf_count,
-        "large_zero_grad_flat_blocks": large_zero_grad_blocks,
+        "large_zero_grad_flat_blocks": zero_grad_flat_blocks,
+        "flat_black_header_blocks": flat_black_header_blocks,
+        "flat_block_samples": flat_block_samples,
         "non_exempt_color_rect_count": flat_color_rects,
         "option_button_count": option_btns,
         "checkbox_count": checkboxes,
@@ -418,11 +465,13 @@ def lint_snapshot(
     state = str(data.get("state", "normal"))
     controls: list[dict[str, Any]] = data.get("controls", [])
 
-    # 優先選擇 modal_frame 或 main_menu_card 作為主面板測留白率；沒有時選 fleet_sidebar
-    primary_panel = next(
-        (c for c in controls if c.get("panel_role") in ("modal_frame", "main_menu_card")),
-        next((c for c in controls if c.get("panel_role") == "fleet_sidebar"), None),
-    )
+    # 取樹狀順序最後一個 modal_frame / main_menu_card（最晚繪製＝真正最頂層彈窗）
+    modal_candidates = [c for c in controls if c.get("panel_role") in ("modal_frame", "main_menu_card")]
+    if modal_candidates:
+        primary_panel = modal_candidates[-1]
+    else:
+        primary_panel = next((c for c in controls if c.get("panel_role") == "fleet_sidebar"), None)
+
     if primary_panel:
         gr = primary_panel["global_rect"]
         crop_box = (
@@ -449,7 +498,13 @@ def lint_snapshot(
 
     pal = compute_palette_metrics(img_arr, crop_box, palette_arr, thresholds["palette"])
     max_forb = float(thresholds["palette"]["forbidden_color_max_pct"])
-    pal_ok = (pal["pure_black_pct"] <= max_forb) and (pal["pure_white_pct"] <= max_forb) and (pal["neon_pct"] <= max_forb)
+    max_off = float(thresholds["palette"].get("off_palette_warn_pct", 12.0))
+    pal_ok = (
+        (pal["pure_black_pct"] <= max_forb)
+        and (pal["pure_white_pct"] <= max_forb)
+        and (pal["neon_pct"] <= max_forb)
+        and (pal["off_palette_pct"] <= max_off)
+    )
 
     flat = analyze_flat_web_elements(img_arr, controls, sx, sy, thresholds["flat_web_feel"])
     flat_ok = (
@@ -469,7 +524,6 @@ def lint_snapshot(
         and int(xr.get("viewport_overflow_count", 0)) == 0
     ) if xr else True
 
-    # 工具七：6 題是非自檢計分卡
     scorecard = {
         "Q1_safe_geometry_zero_overlap_clip": "YES" if geom_ok else "NO",
         "Q2_whitespace_in_breathing_band": "YES" if ws_ok else "NO",
@@ -491,6 +545,7 @@ def lint_snapshot(
         "whitespace_ok": ws_ok,
         "typography": typo,
         "palette": pal,
+        "palette_ok": pal_ok,
         "flat_web": flat,
         "blacklist_hit_count": len(bl_hits),
         "blacklist_hits": bl_hits[:25],
@@ -505,9 +560,9 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
         "# 《白銀世紀》量化審美與禁廢字體檢總表（含 6 題計分卡）",
         "",
         f"- 檢體總數：**{summary['snapshot_count']}** 張 ｜ PASS：**{summary['pass_count']}** ｜ FAIL：**{summary['fail_count']}**",
-        f"- 命中黑名單文字總數：**{summary['total_blacklist_hits']}** ｜ 超過 3 行純文字表單處數：**{summary['total_kv_gt3']}**",
+        f"- 命中黑名單文字總數：**{summary['total_blacklist_hits']}** ｜ 零梯度扁平色塊：**{summary['total_flat_blocks']}**（含純炭黑表頭/條 **{summary['total_dark_headers']}**） ｜ 超過 3 行純文字表單：**{summary['total_kv_gt3']}**",
         "",
-        "| 快照 | 主面板 | 留白率 | 最低對比度 | 小字數 | 純黑/白/霓虹% | Flat色塊/Option/KV>3 | 黑名單 | X光幾何 | 6題計分 |",
+        "| 快照 | 主面板 | 留白率 | 最低對比度 | 小字數 | 純黑/白/霓虹/偏色% | 扁平塊(黑表頭)/Option/KV>3 | 黑名單 | X光 | 6題計分 |",
         "|---|---|---:|---:|---:|---|---|---|---|---|",
     ]
     for r in summary["results"]:
@@ -518,8 +573,8 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
             f"| `{r['snapshot']}` | `{r['primary_panel']}` | {r['whitespace_pct']}%{ws_flag} "
             f"| {r['typography']['min_contrast']}:1 ({r['typography']['low_contrast_count']}低) "
             f"| {r['typography']['small_font_count']} "
-            f"| {r['palette']['pure_black_pct']}/{r['palette']['pure_white_pct']}/{r['palette']['neon_pct']} "
-            f"| {r['flat_web']['large_zero_grad_flat_blocks']}/{r['flat_web']['option_button_count']}/{r['flat_web']['kv_list_gt3_count']} "
+            f"| {r['palette']['pure_black_pct']}/{r['palette']['pure_white_pct']}/{r['palette']['neon_pct']}/{r['palette']['off_palette_pct']} "
+            f"| {r['flat_web']['large_zero_grad_flat_blocks']}({r['flat_web']['flat_black_header_blocks']})/{r['flat_web']['option_button_count']}/{r['flat_web']['kv_list_gt3_count']} "
             f"| {r['blacklist_hit_count']} | {'OK' if r['xray_geometry_ok'] else 'RED'} | {r['overall']} ({yes_n}/6) |"
         )
 
@@ -541,6 +596,7 @@ def main() -> int:
     parser.add_argument("--thresholds", type=Path, default=Path(__file__).resolve().parent / "aesthetic_thresholds.json")
     parser.add_argument("--xray-summary", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=repo_root / "artifacts" / "aesthetic_lint")
+    parser.add_argument("--enforce", action="store_true", help="若有 FAIL 則以非零狀態碼退出")
     args = parser.parse_args()
 
     thresholds = json.loads(args.thresholds.read_text(encoding="utf-8"))
@@ -568,6 +624,8 @@ def main() -> int:
         "pass_count": sum(1 for r in results if r["overall"] == "PASS"),
         "fail_count": sum(1 for r in results if r["overall"] == "FAIL"),
         "total_blacklist_hits": sum(r["blacklist_hit_count"] for r in results),
+        "total_flat_blocks": sum(r["flat_web"]["large_zero_grad_flat_blocks"] for r in results),
+        "total_dark_headers": sum(r["flat_web"]["flat_black_header_blocks"] for r in results),
         "total_kv_gt3": sum(r["flat_web"]["kv_list_gt3_count"] for r in results),
         "results": results,
     }
@@ -575,8 +633,11 @@ def main() -> int:
     (out_dir / "lint_report.md").write_text(build_markdown_report(summary), encoding="utf-8")
     print(
         f"Aesthetic lint complete: files={len(results)} pass={summary['pass_count']} "
-        f"fail={summary['fail_count']} blacklist={summary['total_blacklist_hits']} kv_gt3={summary['total_kv_gt3']}"
+        f"fail={summary['fail_count']} flat={summary['total_flat_blocks']}(dark_hdr={summary['total_dark_headers']}) "
+        f"blacklist={summary['total_blacklist_hits']} kv_gt3={summary['total_kv_gt3']}"
     )
+    if args.enforce and summary["fail_count"] > 0:
+        return 2
     return 0
 
 

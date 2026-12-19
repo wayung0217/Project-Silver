@@ -503,7 +503,7 @@ func _infer_panel_role(ctrl: Control) -> String:
 		return "modal_frame"
 	if nm == "CardFrame" and "MainMenu" in path_s:
 		return "main_menu_card"
-	if nm == "SystemMenuCard" or nm == "MenuCard":
+	if nm == "SystemMenuCard" or nm == "MenuCard" or nm == "ModalFramePanel":
 		return "modal_frame"
 	return ""
 

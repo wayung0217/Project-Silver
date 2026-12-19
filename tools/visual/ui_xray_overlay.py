@@ -358,6 +358,11 @@ def main() -> int:
         default=repo_root / "artifacts" / "ui_xray",
         help="X 光疊圖輸出目錄",
     )
+    parser.add_argument(
+        "--enforce",
+        action="store_true",
+        help="若檢出任何幾何違規（越界/重疊/裁切/溢位）則回傳非零狀態碼",
+    )
     args = parser.parse_args()
 
     snap_dir = args.snapshots_dir.resolve()
@@ -390,6 +395,14 @@ def main() -> int:
         f"overlaps={summary['total_overlaps']} clips={summary['total_clips']} "
         f"vp_overflows={summary['total_viewport_overflows']}"
     )
+    total_defects = (
+        summary["total_breaches"]
+        + summary["total_overlaps"]
+        + summary["total_clips"]
+        + summary["total_viewport_overflows"]
+    )
+    if args.enforce and total_defects > 0:
+        return 2
     return 0
 
 

@@ -347,6 +347,7 @@ TOOLS_ROLES: dict[str, str] = {
     "tools/visual/ui_asset_and_code_audit.py": "美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A）",
     "tools/visual/ui_snapshot_runner.gd": "Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態）",
     "tools/visual/run_snapshots.sh": "依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本",
+    "tools/visual/run_visual_gate.sh": "一鍵雙解析度視覺自檢閘門（串聯截圖→X光→審美體檢，支援 --enforce 硬攔截）",
     "tools/visual/ui_xray_overlay.py": "UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二）",
     "tools/visual/aesthetic_thresholds.json": "Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則",
     "tools/visual/aesthetic_linter.py": "量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七）",
