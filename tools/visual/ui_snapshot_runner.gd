@@ -233,7 +233,7 @@ func _ensure_world_screen(state_tag: String) -> Control:
 	if state_tag == "stress":
 		s_res = sess.start_new_game(42, {
 			"firm_name": "廣東十三行萬利通海運大商號",
-			"starting_silver": "195000",
+			"starting_silver": "2000000",
 		})
 	else:
 		s_res = sess.start_new_game()
@@ -260,8 +260,8 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 	var fl: Variant = fleets[0] if not fleets.is_empty() else null
 	var fleet_id: String = String(fl.fleet_id) if fl != null else ""
 
-	# normal 態推進 2 天，stress 態推進 6 天並盡量建立商棧、庫存、工地與船塢訂單
-	var days_to_step: int = 2 if state_tag == "normal" else 6
+	# normal 態推進 2 天；stress 態在多港造船領出新隊並裝載貨物，驗證上限高度捲軸
+	var days_to_step: int = 2 if state_tag == "normal" else 4
 	for _d in range(days_to_step):
 		sess.step_day()
 
@@ -297,7 +297,28 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 			var ws_res: Dictionary = sess.execute_build_player_workshop(home_port, gid)
 			if bool(ws_res.get("ok", false)):
 				break
-		sess.execute_shipyard_order_ship(home_port, "niaochuan")
+		var order_ports: Array = [home_port, "guangzhou", "fuzhou", "yuegang", "ningbo", "quanzhou"]
+		for op in order_ports:
+			var op_s: String = String(op)
+			if sess.is_port_node(op_s):
+				sess.execute_shipyard_order_ship(op_s, "niaochuan")
+		var claimed_oids: Dictionary = {}
+		for _d in range(28):
+			sess.step_day()
+			for op2 in order_ports:
+				var op2_s: String = String(op2)
+				if not sess.is_port_node(op2_s):
+					continue
+				var ov: Dictionary = sess.build_shipyard_overview_data(op2_s)
+				for o_v in (ov.get("player_orders", []) as Array):
+					var od: Dictionary = o_v
+					var oid: String = String(od.get("order_id", ""))
+					if bool(od.get("can_claim", false)) and not claimed_oids.has(oid):
+						var cl: Dictionary = sess.execute_shipyard_claim_order(oid, null)
+						if bool(cl.get("ok", false)):
+							claimed_oids[oid] = true
+			if sess.all_player_fleets().size() >= 6:
+				break
 
 
 func _pick_other_port(sess: GameSession, home_port: String) -> String:
@@ -340,6 +361,10 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 
 	if scene_key == "main_menu":
 		var mm: Control = _ensure_main_menu()
+		if state_tag == "stress":
+			mm.call("set_preview_continue_summary", "最近存檔：廣東十三行萬利通海運大商號 · 第128日（香港）")
+		else:
+			mm.call("set_preview_continue_summary", "")
 		await _wait_frames(SETTLE_FRAMES)
 		return await _capture_view(scene_key, res, state_tag, mm)
 
@@ -381,10 +406,11 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 		"world_map_hud":
 			if sb != null:
 				if state_tag == "empty":
+					sb.call("set_list_filter", "sailing")
 					sb.call("set_active_tab", 0)
 				else:
-					if not fleet_id.is_empty():
-						sb.call("select_fleet", fleet_id, true)
+					sb.call("set_list_filter", "all")
+					sb.call("set_active_tab", 0)
 			ws.call("open_port_info_popup", home_port)
 		"fleet_sidebar":
 			if sb != null:

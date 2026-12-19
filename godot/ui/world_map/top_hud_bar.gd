@@ -12,18 +12,21 @@ signal system_menu_requested()
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 
-const HUD_FONT_SIZE: int = 16
-const BTN_FONT_SIZE: int = 13
+const HUD_FONT_SIZE: int = 15
+const BTN_FONT_SIZE: int = 14
 const BTN_HEIGHT: float = 28.0
-const SPEED_BTN_HEIGHT: float = 24.0
+const SPEED_BTN_HEIGHT: float = 28.0
 const SILVER_ICON_SIZE: float = 24.0
-const SPEED_BTN_MIN_W: float = 54.0
-const ACCT_BTN_MIN_W: float = 98.0
-const BROKER_BTN_MIN_W: float = 68.0
-const EXIT_SEA_BTN_MIN_W: float = 86.0
-const SYS_BTN_MIN_W: float = 64.0
+const SPEED_BTN_MIN_W: float = 56.0
+const ACCT_BTN_MIN_W: float = 72.0
+const BROKER_BTN_MIN_W: float = 72.0
+const EXIT_SEA_BTN_MIN_W: float = 84.0
+const SYS_BTN_MIN_W: float = 68.0
+const TAB_ACTIVE_KEY: String = "UI_Tab_Active_Bronze"
+const TAB_INACTIVE_KEY: String = "UI_Tab_Inactive_WoodWell"
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -53,7 +56,7 @@ func _build_ui() -> void:
 	offset_top = 0.0
 	offset_bottom = bar_h
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_tb.style_topbar_panel(self)
+	add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_HUD_TopBar_Base", [28, 28, 14, 14]))
 
 	var hbox := HBoxContainer.new()
 	hbox.name = "TopHudHBox"
@@ -68,6 +71,7 @@ func _build_ui() -> void:
 	_date_lbl.name = "DateLabel"
 	_date_lbl.text = "嘉靖元年 正月初一（立春）· 第1日 00:00"
 	_date_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_date_lbl.custom_minimum_size = Vector2(0.0, 26.0)
 	_date_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.apply_numeric_font(_date_lbl)
 	_date_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
@@ -83,14 +87,15 @@ func _build_ui() -> void:
 	_silver_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_silver_icon.custom_minimum_size = Vector2(SILVER_ICON_SIZE, SILVER_ICON_SIZE)
 	_silver_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_silver_icon.add_to_group("ui_decorative")
 	hbox.add_child(_silver_icon)
 
 	_silver_lbl = Label.new()
 	_silver_lbl.name = "SilverLabel"
 	_silver_lbl.text = "庫銀：50,000.00 兩"
 	_silver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_silver_lbl.custom_minimum_size = Vector2(180.0, 26.0)
 	_silver_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_silver_lbl.custom_minimum_size = Vector2(180.0, 0.0)
 	_tb.apply_bold_numeric_font(_silver_lbl)
 	_silver_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
 	_silver_lbl.add_theme_color_override("font_color", gold_c)
@@ -102,6 +107,7 @@ func _build_ui() -> void:
 	_rep_lbl.name = "ReputationLabel"
 	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
 	_rep_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rep_lbl.custom_minimum_size = Vector2(0.0, 26.0)
 	_rep_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_rep_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
 	_rep_lbl.add_theme_color_override("font_color", ivory_c)
@@ -114,46 +120,57 @@ func _build_ui() -> void:
 
 	_btn_accounting = Button.new()
 	_btn_accounting.name = "BtnAccounting"
-	_btn_accounting.text = "帳房 (F)"
+	_btn_accounting.text = "帳房"
+	_btn_accounting.tooltip_text = "開啟帳房總冊（F）"
 	_btn_accounting.custom_minimum_size = Vector2(ACCT_BTN_MIN_W, BTN_HEIGHT)
 	_btn_accounting.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_accounting.focus_mode = Control.FOCUS_NONE
 	_btn_accounting.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_primary_button(_btn_accounting, [12, 2])
+	_tb.style_compact_primary_button(_btn_accounting, [10, 2])
+	UIMotion.attach_button_feedback(_btn_accounting)
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
 
 	_btn_broker_guild = Button.new()
 	_btn_broker_guild.name = "BtnBrokerGuild"
 	_btn_broker_guild.text = "牙行"
+	_btn_broker_guild.tooltip_text = "開啟牙行商會與各港延遲情報"
 	_btn_broker_guild.custom_minimum_size = Vector2(BROKER_BTN_MIN_W, BTN_HEIGHT)
 	_btn_broker_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_broker_guild.focus_mode = Control.FOCUS_NONE
 	_btn_broker_guild.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 	_tb.style_compact_secondary_button(_btn_broker_guild, [10, 2])
+	UIMotion.attach_button_feedback(_btn_broker_guild)
 	_btn_broker_guild.pressed.connect(func() -> void: broker_guild_requested.emit())
 	hbox.add_child(_btn_broker_guild)
 
 	_btn_exit_to_seamap = Button.new()
 	_btn_exit_to_seamap.name = "BtnExitToSeaMap"
 	_btn_exit_to_seamap.text = "出海圖"
+	_btn_exit_to_seamap.tooltip_text = "返回世界大海圖（Esc）"
 	_btn_exit_to_seamap.custom_minimum_size = Vector2(EXIT_SEA_BTN_MIN_W, BTN_HEIGHT)
 	_btn_exit_to_seamap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_exit_to_seamap.focus_mode = Control.FOCUS_NONE
 	_btn_exit_to_seamap.visible = false
 	_btn_exit_to_seamap.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_primary_button(_btn_exit_to_seamap, [12, 2])
+	_tb.style_compact_primary_button(_btn_exit_to_seamap, [10, 2])
+	UIMotion.attach_button_feedback(_btn_exit_to_seamap)
 	_btn_exit_to_seamap.pressed.connect(func() -> void: exit_to_seamap_requested.emit())
 	hbox.add_child(_btn_exit_to_seamap)
 
 	hbox.add_child(_make_divider())
 
-	var speed_well_hb: HBoxContainer = _tb.create_tab_well(hbox, 3, 2, 3)
-	var speed_well: Control = speed_well_hb.get_parent() as Control
-	speed_well.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var speed_hb := HBoxContainer.new()
+	speed_hb.name = "SpeedToggleRow"
+	speed_hb.add_theme_constant_override("separation", 4)
+	speed_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hbox.add_child(speed_hb)
 
 	var speed_specs: Array = [
-		{"level": 0, "label": "暫停"},
-		{"level": 1, "label": "1x"},
-		{"level": 2, "label": "2x"},
-		{"level": 3, "label": "3x"},
+		{"level": 0, "label": "暫停", "tip": "暫停航行與商貿結算（空白鍵）"},
+		{"level": 1, "label": "常速", "tip": "常速航行（1）"},
+		{"level": 2, "label": "倍速", "tip": "二倍速航行（2）"},
+		{"level": 3, "label": "疾行", "tip": "三倍速疾行（3）"},
 	]
 	for sp_v in speed_specs:
 		var sp: Dictionary = sp_v
@@ -161,12 +178,15 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.name = "BtnSpeed_%d" % lvl
 		btn.text = String(sp["label"])
+		btn.tooltip_text = String(sp["tip"])
 		btn.custom_minimum_size = Vector2(SPEED_BTN_MIN_W, SPEED_BTN_HEIGHT)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_tb.apply_numeric_font(btn)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+		btn.add_theme_constant_override("outline_size", 0)
+		UIMotion.attach_button_feedback(btn)
 		btn.pressed.connect(func() -> void: speed_selected.emit(lvl))
-		speed_well_hb.add_child(btn)
+		speed_hb.add_child(btn)
 		_speed_buttons[lvl] = btn
 
 	hbox.add_child(_make_divider())
@@ -174,10 +194,13 @@ func _build_ui() -> void:
 	_btn_system = Button.new()
 	_btn_system.name = "BtnSystem"
 	_btn_system.text = "系統"
+	_btn_system.tooltip_text = "開啟系統選單（Esc）"
 	_btn_system.custom_minimum_size = Vector2(SYS_BTN_MIN_W, BTN_HEIGHT)
 	_btn_system.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_system.focus_mode = Control.FOCUS_NONE
 	_btn_system.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 	_tb.style_compact_secondary_button(_btn_system, [10, 2])
+	UIMotion.attach_button_feedback(_btn_system)
 	_btn_system.pressed.connect(func() -> void: system_menu_requested.emit())
 	hbox.add_child(_btn_system)
 
@@ -186,9 +209,12 @@ func _build_ui() -> void:
 
 func _make_divider() -> ColorRect:
 	var d := ColorRect.new()
-	d.custom_minimum_size = Vector2(2.0, 22.0)
+	d.name = "TopBarDivider"
+	d.custom_minimum_size = Vector2(1.0, 22.0)
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d.color = _assets.color_of("bronze_gold")
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d.add_to_group("ui_decorative")
 	return d
 
 
@@ -217,13 +243,24 @@ func refresh(session: GameSession) -> void:
 
 
 func _refresh_speed_highlight(active_speed: int) -> void:
+	var act_sb: StyleBoxTexture = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [10, 10, 2, 2], Color(0.98, 0.96, 0.94, 1.0))
+	var act_hov: StyleBoxTexture = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [10, 10, 2, 2], Color(1.05, 1.03, 1.0, 1.0))
+	var inact_sb: StyleBoxTexture = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [10, 10, 2, 2], Color(1.0, 1.0, 1.0, 1.0))
+	var inact_hov: StyleBoxTexture = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [10, 10, 2, 2], Color(1.12, 1.10, 1.05, 1.0))
+	var act_fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB"))
+	var inact_fg: Color = _assets.color_of("wood_well_text", Color("#EDE4D3"))
 	for lvl_v in _speed_buttons:
 		var lvl: int = int(lvl_v)
 		var btn: Button = _speed_buttons[lvl_v] as Button
-		if lvl == active_speed:
-			_tb.style_compact_active_subtab(btn, [8, 2])
-		else:
-			_tb.style_compact_inactive_subtab(btn, [8, 2])
+		var is_act: bool = (lvl == active_speed)
+		btn.add_theme_stylebox_override("normal", act_sb if is_act else inact_sb)
+		btn.add_theme_stylebox_override("hover", act_hov if is_act else inact_hov)
+		btn.add_theme_stylebox_override("pressed", act_sb)
+		btn.add_theme_font_override("font", _tb.bold_font() if is_act else _tb.body_font())
+		btn.add_theme_color_override("font_color", act_fg if is_act else inact_fg)
+		btn.add_theme_color_override("font_hover_color", act_fg)
+		btn.add_theme_color_override("font_pressed_color", act_fg)
+		UIMotion.sync_button_state(btn)
 
 
 func get_controls() -> Dictionary:

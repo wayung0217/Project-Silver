@@ -315,7 +315,8 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	var ships_box: Control = sidebar.find_child("MgmtShipsBox", true, false) as Control
 	_assert_true(ships_box != null and ships_box.visible, "艦船明細子分頁應可見")
 	_assert_true(_node_tree_contains_text(ships_box, "福船"), "艦船明細應顯示福船")
-	_assert_true(_node_tree_contains_text(ships_box, "player_ship_1"), "艦船明細應顯示 player_ship_1")
+	_assert_true(_node_tree_contains_text(ships_box, "第1艦"), "艦船明細應顯示第1艦")
+	_assert_true(not _node_tree_contains_text(ships_box, "player_ship_1"), "艦船明細不得外露內部變數 player_ship_1")
 
 	sidebar.call("set_finance_subtab", FleetSidebar.FIN_TOTAL)
 	var fin_rows_box: Control = sb_ctrls["fin_rows_box"] as Control

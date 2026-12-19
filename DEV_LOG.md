@@ -895,3 +895,28 @@
   - `golden_runner.gd`（`EXIT=0`，全部 `378,201` 項檢查 `0` 誤差通過，`m5_world 16city_14d` 耗時 `49,178 ms`）。
   - `frame_stress_sheet.py`（`rendered=14, pending=0`）與 `docs/REPO_MAP.md` 同步完成（325 行）。
 - **未完成／待驗證**：尚未進入 G8B 業務介面換裝（`UI_EXT_01~06`、`UI_Panel_Sidebar_Fleet`、3 組補生小零件、`UIMotion`、路線 1B 市場與禁廢字清理）；本機未安裝 Blender（`blender_turntable_check.py` 僅具純 Python 幾何自檢）；雲端 GitHub Actions CI 結果待本分支單次推送後確認。
+
+---
+
+## 2026-12-19｜G8B-UI-Primitives-And-HUD：62 項資產總表、7 大器物積木、`UIMotion`、`ThemeBuilder` 貼皮與三大常駐門面全面換裝
+
+- **開發分支與保護區邊界**：自 `G8A-Visual-Toolchain`（`3255e5f`）切出 `G8B-UI-Primitives-And-HUD`；核心模擬凍結區（`src/`、`tests/`、`data/`、`.github/`、`godot/core/`、`godot/tests/golden_runner.gd`）維持 **0 修改**。
+- **兩批次進度摘要**：
+  - **Batch 1（`be1def0`）**：`godot/ui/config/ui_theme_palette.json` 單一 `"assets"` 總表由 `44` 升級為 **`62` 項**（1:1 對應 `godot/assets/art/` 全量 PNG）並補齊 8 組語意色票；`asset_provider.gd` 正名 `font_source = "ming_trade_kai"`（顯示名 `"寒蟬正楷 × EB Garamond"`）並實作 5 組原生控制項紋理底板；新增集中式微動效與三態回饋 `godot/ui/services/ui_motion.gd`（支援 `instant_mode`）；`theme_builder.gd` 完成 `OptionButton`、`PopupMenu`、`CheckBox`、`LineEdit`、`VScrollBar`/`HScrollBar`、`TooltipPanel`/`TooltipLabel` 與 `HSeparator` 全域貼皮；於 `godot/ui/components/` 封裝 7 大可複用器物積木（`UIPlaqueHeader`、`UITabBar`、`UICompactCoinButton`、`UIBeadGauge`、`UIInkDivider`、`UIPaperGridFrame`、`UISealBadge`）；升級 `m6_ui_smoke_runner.gd` 與 `m6_batch1_smoke.gd` 為 `>= 62` 雙向磁碟對帳契約；建立 `widget_gallery_scene.gd` 通過 `4/4 PASS`。
+  - **Batch 2（本收官提交）**：
+    - `godot/ui/config/ui_theme_palette.json`：`UI_HUD_TopBar_Base` `content_margins` 對齊 `[28, 28, 14, 14]`（純整數）。
+    - `tools/visual/aesthetic_thresholds.json`：`literal_forbidden` 補入 1A 表面快捷鍵與教學廢字禁令（`(F)`、`[1]`、`[2]`、`[3]`、`[Esc]`、`[Enter]`、`空白鍵:`、`Space:`、`Tab:`、`點擊任意處`）。
+    - `godot/ui/main_menu/main_menu.gd`：換裝 `UIPlaqueHeader`（置中烏木題匾）＋ `UIInkDivider` ＋ `UIMotion`（新增選配 `disabled_tint`，大尺寸停用次鈕採溫潤胡桃暗色 `0.62` alpha），標記裝飾層 `ui_decorative`，清除 `已就緒`／`熱插拔`／管線字樣，落款改顯示 `寒蟬正楷 × EB Garamond`。
+    - `godot/ui/world_map/top_hud_bar.gd`：落實 1A 策略（表面零括號，`帳房`／`牙行`／`大海圖`／`系統` 與 `暫停／常速／倍速／疾行` 熱鍵全數外移 `tooltip_text`）；流速切換改用 `UI_Tab_Active_Bronze` / `UI_Tab_Inactive_WoodWell` 紋理按鈕並掛載 `UIMotion`，全按鈕 `font_size=14`、`h=28px` 嚴守頂欄 `safe_inset` 與 Gate 1。
+    - `godot/ui/world_map/port_info_popup.gd`：徹底移除 `StyleBoxFlat`、單字紅印與 `ColorRect` 分隔線；改用 `get_parchment_popup_texture()`（內距 `[18,18,18,18]`）、緊湊 `UIPlaqueHeader`（`pad_h=34`）、`UIInkDivider`、2×2 StatBadge 貼圖微卡與 `UIMotion`，保留 `get_controls()`、`BtnEnterCity` 寬度 `>= 260px` 與「有急單 (%d)」斷言。
+    - `godot/ui/world_map/fleet_sidebar.gd`：換裝 `UI_Panel_Sidebar_Fleet`（內距 `[34,34,34,34]`）、`UIPlaqueHeader`（緊湊）、`UITabBar(subordinate)`、`UIInkDivider`、`UIBeadGauge`（取代所有 `ColorRect` 條）與 `UISealBadge`（`泊港`／`在航`／`危船`）；`_mgmt_info_box` 與 `_fin_rows_box` 重構為 2 欄 `GridContainer` StatBadge 微卡（維持 `RowNetProfit < RowCrewDailyWage` 與 M7-3 跨 Tick 原地更新），清除 `11px` 小字與 `player_ship_1` 外露（改顯示 `第1艦`）；實作 2A 自適應收束高度＋`TAB_LIST` 捲軸上限整卡對齊（5 張整卡、0 半切）。
+    - `godot/tests/m6_batch1_smoke.gd`：將舊 `player_ship_1` 外露斷言更新為正反雙重斷言（顯示 `第1艦` 且不得外露 `player_ship_1`）。
+    - `tools/visual/widget_gallery_scene.gd` & `ui_snapshot_runner.gd`：補齊三場景 `empty / normal / stress` 完整資料態（含多港造船領出 6 支船隊壓測捲軸）。
+- **定稿後全量驗證結果（最後一行程式修改後執行）**：
+  - `run_visual_gate.sh --scenes=widget_gallery,main_menu,world_map_hud --res=1920x1080,2560x1440 --states=empty,normal,stress --out-root=artifacts/g8b_final_gate --enforce`：**`EXIT=0`，`18/18 PASS (6/6 YES)`**，`xray_defects=0`（`breaches=0 overlaps=0 clips=0 vp_overflows=0`）、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`；留白率 `main_menu 40.8%–42.4%`、`widget_gallery 51.8%–52.3%`、`world_map_hud 29.3%–39.4%`；最低對比度 `4.53:1–6.70:1`。
+  - Python 零浮點檢查：`8/8`（`floats=0`）；Godot `StrictJson.parse(txt, false)`：`8/8 PASS`。
+  - `m6_batch1_smoke.gd`：`EXIT=0`（`font_source=ming_trade_kai`、`assets=62/62`、`disk_pngs=62`）。
+  - `m6_ui_smoke_runner.gd`：`EXIT=0`（`day=25 font=ming_trade_kai fleets=2 silver_raw=103262859 mem_mib=72->389 redlines=0`）。
+  - 關聯煙霧測試（修改定案前已跑通）：`m6_batch2_seamap_smoke.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch3_autoroute_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd` 全數 `EXIT=0`；`g7c_batch1_core_and_ui_stability.gd` Suite 1（M7-3 六大面板跨 Tick 原地更新與首擊防吞）與 Suite 2 通過（Suite 3 因前批次 4 腳本合併跑滿 10 分鐘逾時中斷）。
+  - `golden_runner.gd`：`EXIT=0`（全部 `378,201` 項檢查 `0` 誤差，`m5_world 16city_14d` 耗時 `46,476 ms`）。
+- **未完成／待驗證**：其餘業務彈窗（雙價市場路線 1B、造船塢、商棧、自動航線、住宅、工坊、帳房、城情、市舶司、牙行、開局設置、存讀檔與系統選單）留待 G8C 分批換裝；`g7c_batch1_core_and_ui_stability.gd` Suite 3 獨立完整重跑與本分支雲端 CI 狀態待後續確認。

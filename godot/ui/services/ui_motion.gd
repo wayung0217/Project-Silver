@@ -35,6 +35,7 @@ const META_TWEEN: String = "_ui_motion_tween"
 const META_BACKDROP_TWEEN: String = "_ui_motion_backdrop_tween"
 const META_BTN_BOUND: String = "_ui_motion_btn_bound"
 const META_BTN_NORMAL_TINT: String = "_ui_motion_btn_normal_tint"
+const META_BTN_DISABLED_TINT: String = "_ui_motion_btn_disabled_tint"
 const META_BTN_MOUSE_FILTER: String = "_ui_motion_saved_mouse_filter"
 const META_BASE_POS: String = "_ui_motion_base_pos"
 
@@ -86,10 +87,14 @@ static func _restore_mouse(ctrl: Control) -> void:
 		ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
 
 
-static func attach_button_feedback(btn: BaseButton, normal_tint: Color = MODULATE_NORMAL) -> void:
+static func attach_button_feedback(
+		btn: BaseButton,
+		normal_tint: Color = MODULATE_NORMAL,
+		disabled_tint: Color = MODULATE_DISABLED) -> void:
 	if btn == null or not is_instance_valid(btn):
 		return
 	btn.set_meta(META_BTN_NORMAL_TINT, normal_tint)
+	btn.set_meta(META_BTN_DISABLED_TINT, disabled_tint)
 	if not btn.has_meta(META_BTN_BOUND):
 		btn.set_meta(META_BTN_BOUND, true)
 		btn.mouse_entered.connect(_on_btn_hover.bind(btn, true))
@@ -104,8 +109,9 @@ static func sync_button_state(btn: BaseButton) -> void:
 		return
 	_kill_meta_tween(btn)
 	var base_tint: Color = btn.get_meta(META_BTN_NORMAL_TINT, MODULATE_NORMAL) as Color
+	var dis_tint: Color = btn.get_meta(META_BTN_DISABLED_TINT, MODULATE_DISABLED) as Color
 	btn.scale = Vector2.ONE
-	btn.modulate = MODULATE_DISABLED if btn.disabled else base_tint
+	btn.modulate = dis_tint if btn.disabled else base_tint
 
 
 static func _on_btn_hover(btn: BaseButton, entered: bool) -> void:

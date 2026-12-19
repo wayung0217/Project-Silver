@@ -57,6 +57,8 @@
     ],
     "literal_forbidden": [
       " | ", "•", "就緒", "已就緒", "(Esc)", "（Esc）",
+      "(F)", "[1]", "[2]", "[3]", "[Esc]", "[Enter]",
+      "空白鍵:", "Space:", "Tab:", "點擊任意處",
       "熱插拔", "現金調節", "現金調解", "無誤",
       "player_fleet_", "player_ship_", "slot_0",
       "CITY_TREASURY", "CITY_LORD"

@@ -275,7 +275,7 @@
       "prescale_height": 64,
       "slice_margin": 17,
       "slice_margins": [84, 84, 17, 17],
-      "content_margins": [20, 20, 12, 12],
+      "content_margins": [28, 28, 14, 14],
       "opaque_backing_color": "#2D241C",
       "label": "頂欄木框"
     },

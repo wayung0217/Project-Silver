@@ -12,19 +12,22 @@ signal popup_closed()
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 
-const OUTER_BORDER_W: int = 2
-const OUTER_CORNER_R: int = 4
-const OUTER_PAD: int = 3
-const SHIPYARD_BTN_HEIGHT: float = 34.0
+const POPUP_PAD_PX: int = 18
+const ACTION_BTN_HEIGHT: float = 34.0
 const ENTER_BTN_HEIGHT: float = 38.0
+const FLEET_BTN_HEIGHT: float = 30.0
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _port_id: String = ""
 
+var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _depth_tag_lbl: Label = null
 var _btn_open_warehouse: Button = null
@@ -40,6 +43,7 @@ var _urgent_status_lbl: Label = null
 var _urgent_section: VBoxContainer = null
 var _urgent_rows_box: VBoxContainer = null
 var _fleets_box: VBoxContainer = null
+var _card_sb: StyleBoxTexture = null
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -49,41 +53,31 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_build_ui()
 
 
-func _make_outer_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("ebony_dark")
-	sb.border_color = _assets.color_of("toast_border")
-	sb.border_width_left = OUTER_BORDER_W
-	sb.border_width_top = OUTER_BORDER_W
-	sb.border_width_right = OUTER_BORDER_W
-	sb.border_width_bottom = OUTER_BORDER_W
-	sb.corner_radius_top_left = OUTER_CORNER_R
-	sb.corner_radius_top_right = OUTER_CORNER_R
-	sb.corner_radius_bottom_left = OUTER_CORNER_R
-	sb.corner_radius_bottom_right = OUTER_CORNER_R
-	sb.content_margin_left = float(OUTER_PAD)
-	sb.content_margin_right = float(OUTER_PAD)
-	sb.content_margin_top = float(OUTER_PAD)
-	sb.content_margin_bottom = float(OUTER_PAD)
+func _make_popup_frame_style() -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_parchment_popup_texture()
+	sb.texture_margin_left = 16.0
+	sb.texture_margin_top = 16.0
+	sb.texture_margin_right = 16.0
+	sb.texture_margin_bottom = 16.0
+	sb.content_margin_left = float(POPUP_PAD_PX)
+	sb.content_margin_top = float(POPUP_PAD_PX)
+	sb.content_margin_right = float(POPUP_PAD_PX)
+	sb.content_margin_bottom = float(POPUP_PAD_PX)
 	return sb
 
 
-func _make_solid_parchment_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_card")
-	sb.border_color = _assets.color_of("bronze_dark")
-	sb.border_width_left = 1
-	sb.border_width_top = 1
-	sb.border_width_right = 1
-	sb.border_width_bottom = 1
-	sb.corner_radius_top_left = 2
-	sb.corner_radius_top_right = 2
-	sb.corner_radius_bottom_left = 2
-	sb.corner_radius_bottom_right = 2
-	sb.content_margin_left = 0.0
-	sb.content_margin_right = 0.0
-	sb.content_margin_top = 0.0
-	sb.content_margin_bottom = 0.0
+func _make_stat_card_style() -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_recessed_parchment_slot_texture()
+	sb.texture_margin_left = 8.0
+	sb.texture_margin_top = 8.0
+	sb.texture_margin_right = 8.0
+	sb.texture_margin_bottom = 8.0
+	sb.content_margin_left = 8.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_right = 8.0
+	sb.content_margin_bottom = 6.0
 	return sb
 
 
@@ -102,87 +96,72 @@ func _build_ui() -> void:
 	offset_bottom = py
 	custom_minimum_size = Vector2(pw, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", _make_outer_style())
-	_tb.attach_drop_shadow(self, Vector2(6.0, 8.0), 16, Color(0.071, 0.055, 0.043, 0.50), OUTER_CORNER_R)
-
-	var inner := PanelContainer.new()
-	inner.name = "PortPopupInnerParchment"
-	inner.clip_contents = true
-	inner.add_theme_stylebox_override("panel", _make_solid_parchment_style())
-	add_child(inner)
-	_tb.attach_parchment_surface(inner, 0.0)
-
-	var shell_vb := VBoxContainer.new()
-	shell_vb.name = "PortPopupShellVBox"
-	shell_vb.add_theme_constant_override("separation", 0)
-	inner.add_child(shell_vb)
-
-	# 1. 深烏木金邊壓頂橫匾（印章 ＋ 港名 ＋ 深淺港標籤 ＋ ✕）
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(shell_vb, 10, 7)
-	hdr.add_theme_constant_override("separation", 6)
-	hdr.add_child(_tb.make_seal_stamp("港", "bronze", 22))
-
-	_title_lbl = Label.new()
-	_title_lbl.name = "TitleLabel"
-	_title_lbl.text = "港口"
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 19)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	hdr.add_child(_title_lbl)
-
-	_depth_tag_lbl = Label.new()
-	_depth_tag_lbl.name = "DepthTagLabel"
-	_depth_tag_lbl.text = "深水港"
-	_depth_tag_lbl.add_theme_font_override("font", _tb.bold_font())
-	_depth_tag_lbl.add_theme_font_size_override("font_size", 12)
-	_depth_tag_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_sub"))
-	hdr.add_child(_depth_tag_lbl)
-
-	_btn_close = Button.new()
-	_btn_close.name = "BtnClosePopup"
-	_btn_close.text = "✕"
-	_btn_close.custom_minimum_size = Vector2(26.0, 26.0)
-	_btn_close.add_theme_font_size_override("font_size", 12)
-	_tb.style_compact_secondary_button(_btn_close, [4, 2])
-	_btn_close.pressed.connect(close_popup)
-	hdr.add_child(_btn_close)
-
-	var body_pad := MarginContainer.new()
-	body_pad.add_theme_constant_override("margin_left", 12)
-	body_pad.add_theme_constant_override("margin_right", 12)
-	body_pad.add_theme_constant_override("margin_top", 9)
-	body_pad.add_theme_constant_override("margin_bottom", 10)
-	shell_vb.add_child(body_pad)
+	add_theme_stylebox_override("panel", _make_popup_frame_style())
+	_card_sb = _make_stat_card_style()
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "PortPopupRootVBox"
 	root_vb.add_theme_constant_override("separation", 8)
-	body_pad.add_child(root_vb)
+	add_child(root_vb)
 
-	# 2. 管轄政權（古籍烏絲橫欄）
-	var gov_p := PanelContainer.new()
-	gov_p.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, false, 2, 3))
-	root_vb.add_child(gov_p)
+	# 1. 烏木嵌銅緊湊標題木匾（內含關閉方扣）
+	_plaque = UIPlaqueHeader.new()
+	_plaque.setup(_assets, _tb, "港口", "", true, true)
+	_plaque.close_requested.connect(close_popup)
+	root_vb.add_child(_plaque)
+	_title_lbl = _plaque.get_title_label()
+	if _title_lbl != null:
+		_title_lbl.name = "TitleLabel"
+	_btn_close = _plaque.get_close_button()
+	if _btn_close != null:
+		_btn_close.name = "BtnClosePopup"
+
+	# 2. 管轄政權與水深微牌列
+	var meta_row := HBoxContainer.new()
+	meta_row.name = "PortMetaRow"
+	meta_row.add_theme_constant_override("separation", 8)
+	root_vb.add_child(meta_row)
+
+	var gov_card := PanelContainer.new()
+	gov_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gov_card.add_theme_stylebox_override("panel", _card_sb)
+	meta_row.add_child(gov_card)
+
 	_gov_lbl = Label.new()
 	_gov_lbl.name = "GovLabel"
 	_gov_lbl.text = "管轄：—"
+	_gov_lbl.clip_text = true
+	_gov_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_gov_lbl.add_theme_font_size_override("font_size", 13)
-	_gov_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
-	gov_p.add_child(_gov_lbl)
+	_gov_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	gov_card.add_child(_gov_lbl)
 
-	# 3. 四項指標（去 1px 封閉盒，改為 2×2 古籍橫欄）
+	var depth_pill := PanelContainer.new()
+	depth_pill.name = "DepthTagPill"
+	depth_pill.add_theme_stylebox_override("panel", _card_sb)
+	meta_row.add_child(depth_pill)
+
+	_depth_tag_lbl = Label.new()
+	_depth_tag_lbl.name = "DepthTagLabel"
+	_depth_tag_lbl.text = "深水港"
+	_depth_tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_depth_tag_lbl.add_theme_font_override("font", _tb.bold_font())
+	_depth_tag_lbl.add_theme_font_size_override("font_size", 12)
+	_depth_tag_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	depth_pill.add_child(_depth_tag_lbl)
+
+	# 3. 2×2 StatBadge 微卡（取代舊清單列）
 	var grid := GridContainer.new()
 	grid.name = "SummaryGrid"
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 4)
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
 	root_vb.add_child(grid)
 
-	_depth_lbl = _make_stat_cell(grid, 0, "港口深淺")
-	_tax_lbl = _make_stat_cell(grid, 1, "貿易稅率")
-	_pop_lbl = _make_stat_cell(grid, 2, "城市人口")
-	_urgent_status_lbl = _make_stat_cell(grid, 3, "港口急單")
+	_depth_lbl = _make_stat_cell(grid, "港口深淺")
+	_tax_lbl = _make_stat_cell(grid, "貿易稅率")
+	_pop_lbl = _make_stat_cell(grid, "城市人口")
+	_urgent_status_lbl = _make_stat_cell(grid, "港口急單")
 
 	# 4. 活躍急單需求明細
 	_urgent_section = VBoxContainer.new()
@@ -191,35 +170,36 @@ func _build_ui() -> void:
 	_urgent_section.add_theme_constant_override("separation", 4)
 	root_vb.add_child(_urgent_section)
 
-	_tb.create_ledger_section_header(_urgent_section, "當前急單需求", "vermilion_red", "急")
+	_add_clean_section_header(_urgent_section, "當前急單需求", _assets.color_of("vermilion_red"))
 
 	_urgent_rows_box = VBoxContainer.new()
 	_urgent_rows_box.name = "UrgentRowsBox"
-	_urgent_rows_box.add_theme_constant_override("separation", 2)
+	_urgent_rows_box.add_theme_constant_override("separation", 4)
 	_urgent_section.add_child(_urgent_rows_box)
 
 	# 5. 駐港船隊標籤區
-	_tb.create_ledger_section_header(_urgent_section.get_parent(), "駐港船隊", "bronze_gold", "泊")
+	_add_clean_section_header(root_vb, "駐港船隊", _assets.color_of("bronze_dark"))
 
 	_fleets_box = VBoxContainer.new()
 	_fleets_box.name = "DockedFleetsBox"
-	_fleets_box.add_theme_constant_override("separation", 4)
+	_fleets_box.add_theme_constant_override("separation", 6)
 	root_vb.add_child(_fleets_box)
 
-	# 6. 底部全寬「進入城內」主按鈕
-	var bot_sep := ColorRect.new()
-	bot_sep.custom_minimum_size = Vector2(0.0, 1.0)
-	bot_sep.color = _assets.color_of("ledger_rule")
-	root_vb.add_child(bot_sep)
+	# 6. 毛筆分隔線與港口快捷操作
+	var bot_div := UIInkDivider.new()
+	bot_div.setup(_assets, 8, 2)
+	root_vb.add_child(bot_div)
 
 	_btn_open_warehouse = Button.new()
 	_btn_open_warehouse.name = "BtnOpenWarehouse"
 	_btn_open_warehouse.text = "本號商棧"
 	_btn_open_warehouse.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_warehouse.custom_minimum_size = Vector2(0.0, SHIPYARD_BTN_HEIGHT)
+	_btn_open_warehouse.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
+	_btn_open_warehouse.focus_mode = Control.FOCUS_NONE
 	_btn_open_warehouse.add_theme_font_override("font", _tb.bold_font())
 	_btn_open_warehouse.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_open_warehouse, [10, 3], "regular")
+	UIMotion.attach_button_feedback(_btn_open_warehouse)
 	_btn_open_warehouse.pressed.connect(_on_open_warehouse_pressed)
 	root_vb.add_child(_btn_open_warehouse)
 
@@ -227,10 +207,12 @@ func _build_ui() -> void:
 	_btn_open_shipyard.name = "BtnOpenShipyard"
 	_btn_open_shipyard.text = "造船塢"
 	_btn_open_shipyard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_shipyard.custom_minimum_size = Vector2(0.0, SHIPYARD_BTN_HEIGHT)
+	_btn_open_shipyard.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
+	_btn_open_shipyard.focus_mode = Control.FOCUS_NONE
 	_btn_open_shipyard.add_theme_font_override("font", _tb.bold_font())
 	_btn_open_shipyard.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_open_shipyard, [10, 3], "regular")
+	UIMotion.attach_button_feedback(_btn_open_shipyard)
 	_btn_open_shipyard.pressed.connect(_on_open_shipyard_pressed)
 	root_vb.add_child(_btn_open_shipyard)
 
@@ -238,10 +220,12 @@ func _build_ui() -> void:
 	_btn_open_yamen.name = "BtnOpenYamen"
 	_btn_open_yamen.text = "市舶司與公庫"
 	_btn_open_yamen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_yamen.custom_minimum_size = Vector2(0.0, SHIPYARD_BTN_HEIGHT)
+	_btn_open_yamen.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
+	_btn_open_yamen.focus_mode = Control.FOCUS_NONE
 	_btn_open_yamen.add_theme_font_override("font", _tb.bold_font())
 	_btn_open_yamen.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_open_yamen, [10, 3], "regular")
+	UIMotion.attach_button_feedback(_btn_open_yamen)
 	_btn_open_yamen.pressed.connect(_on_open_yamen_pressed)
 	root_vb.add_child(_btn_open_yamen)
 
@@ -250,33 +234,47 @@ func _build_ui() -> void:
 	_btn_enter_city.text = "進入城內"
 	_btn_enter_city.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_enter_city.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
+	_btn_enter_city.focus_mode = Control.FOCUS_NONE
 	_btn_enter_city.add_theme_font_override("font", _tb.bold_font())
 	_btn_enter_city.add_theme_font_size_override("font_size", 15)
-	_tb.style_primary_button(_btn_enter_city, [12, 4], "regular")
+	_tb.style_primary_button(_btn_enter_city, [10, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_enter_city)
 	_btn_enter_city.pressed.connect(_on_enter_city_pressed)
 	root_vb.add_child(_btn_enter_city)
 
 
-func _make_stat_cell(grid: GridContainer, idx: int, title_txt: String) -> Label:
+func _add_clean_section_header(parent: Control, title_txt: String, ink_col: Color) -> void:
+	var div := UIInkDivider.new()
+	div.setup(_assets, 8, 2)
+	parent.add_child(div)
+	var lbl := Label.new()
+	lbl.text = title_txt
+	lbl.add_theme_font_override("font", _tb.bold_font())
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", ink_col)
+	parent.add_child(lbl)
+
+
+func _make_stat_cell(grid: GridContainer, title_txt: String) -> Label:
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cell.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(0, false, 2, 4))
+	cell.add_theme_stylebox_override("panel", _card_sb)
 	grid.add_child(cell)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 1)
+	vb.add_theme_constant_override("separation", 2)
 	cell.add_child(vb)
 
 	var kl := Label.new()
 	kl.text = title_txt
-	kl.add_theme_font_size_override("font_size", 13)
-	kl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
+	kl.add_theme_font_size_override("font_size", 12)
+	kl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	vb.add_child(kl)
 
 	var vl := Label.new()
 	vl.text = "-"
-	vl.add_theme_font_size_override("font_size", 15)
-	vl.add_theme_color_override("font_color", _assets.color_of("ledger_value_ink"))
+	vl.add_theme_font_size_override("font_size", 14)
+	vl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	_tb.apply_bold_numeric_font(vl)
 	vb.add_child(vl)
 	return vl
@@ -294,14 +292,19 @@ func open_for_port(port_id: String) -> void:
 		close_popup()
 		return
 	_port_id = port_id
-	visible = true
+	UIMotion.open_modal(self, null, UIMotion.is_instant())
 	refresh()
 
 
 func close_popup() -> void:
 	var was_open: bool = visible or not _port_id.is_empty()
 	_port_id = ""
-	visible = false
+	if UIMotion.is_instant():
+		visible = false
+		scale = Vector2.ONE
+		modulate.a = 1.0
+	else:
+		UIMotion.close_modal(self, null, Callable(), false)
 	if was_open:
 		popup_closed.emit()
 
@@ -318,7 +321,8 @@ func refresh() -> void:
 		return
 
 	var city_zh: String = String(data.get("name_zh", _port_id))
-	_title_lbl.text = city_zh
+	if _plaque != null:
+		_plaque.set_title(city_zh, "")
 	if _btn_open_warehouse != null:
 		_btn_open_warehouse.text = "本號商棧 · 已設棧" if bool(data.get("has_player_warehouse", false)) else "本號商棧 · 尚未設棧"
 	if _btn_open_shipyard != null:
@@ -337,7 +341,7 @@ func refresh() -> void:
 	var urgents: Array = data.get("urgent_orders", [])
 	if urgents.is_empty():
 		_urgent_status_lbl.text = "無急單"
-		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
+		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_urgent_section.visible = false
 		_clear_children(_urgent_rows_box)
 	else:
@@ -350,20 +354,21 @@ func refresh() -> void:
 		for i in range(show_cnt):
 			var u: Dictionary = urgents[i]
 			var row_p := PanelContainer.new()
-			row_p.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(i, false, 4, 3))
+			row_p.add_theme_stylebox_override("panel", _card_sb)
 			_urgent_rows_box.add_child(row_p)
 
 			var row_lbl := Label.new()
 			row_lbl.text = String(u.get("display_text", ""))
+			row_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row_lbl.add_theme_font_size_override("font_size", 13)
-			row_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_value_ink"))
+			row_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			_tb.apply_numeric_font(row_lbl)
 			row_p.add_child(row_lbl)
 		if urgents.size() > show_cnt:
 			var more_lbl := Label.new()
 			more_lbl.text = "… 另有 %d 項急單" % (urgents.size() - show_cnt)
 			more_lbl.add_theme_font_size_override("font_size", 12)
-			more_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
+			more_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 			_urgent_rows_box.add_child(more_lbl)
 
 	_clear_children(_fleets_box)
@@ -372,7 +377,7 @@ func refresh() -> void:
 		var none_lbl := Label.new()
 		none_lbl.text = "目前無我方船隊停泊"
 		none_lbl.add_theme_font_size_override("font_size", 13)
-		none_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
+		none_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_fleets_box.add_child(none_lbl)
 	else:
 		for pf_v in p_fleets:
@@ -382,18 +387,22 @@ func refresh() -> void:
 			f_btn.name = "BtnPortFleet_%s" % fid
 			f_btn.text = String(pf.get("display_name", fid))
 			f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			f_btn.custom_minimum_size = Vector2(0.0, 28.0)
-			f_btn.add_theme_font_size_override("font_size", 13)
+			f_btn.clip_text = true
+			f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			f_btn.custom_minimum_size = Vector2(0.0, FLEET_BTN_HEIGHT)
+			f_btn.focus_mode = Control.FOCUS_NONE
+			f_btn.add_theme_font_size_override("font_size", 14)
 			_tb.style_compact_secondary_button(f_btn, [8, 2])
+			UIMotion.attach_button_feedback(f_btn)
 			f_btn.pressed.connect(func() -> void: fleet_selected_requested.emit(fid))
 			_fleets_box.add_child(f_btn)
 
 	var m_cnt: int = int(data.get("docked_merchant_count", 0))
 	var m_lbl := Label.new()
 	m_lbl.name = "MerchantFleetSummary"
-	m_lbl.text = "商船隊 ×%d" % m_cnt
-	m_lbl.add_theme_font_size_override("font_size", 13)
-	m_lbl.add_theme_color_override("font_color", _assets.color_of("ledger_label_ink"))
+	m_lbl.text = "往來商船隊 ×%d" % m_cnt
+	m_lbl.add_theme_font_size_override("font_size", 12)
+	m_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(m_lbl)
 	_fleets_box.add_child(m_lbl)
 

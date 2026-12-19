@@ -6,6 +6,9 @@ extends Control
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const NewGameSetupModal = preload("res://ui/main_menu/new_game_setup_modal.gd")
@@ -14,13 +17,11 @@ const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 const WORLD_MAP_SCENE_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const CRUISE_SPEED_X_FALLBACK: float = 22.0
 const CRUISE_SPEED_Y_FALLBACK: float = 10.0
-const MENU_CARD_MIN_WIDTH: float = 470.0
-const BUTTON_WIDTH: float = 340.0
-const BUTTON_HEIGHT: float = 64.0
-const TITLE_FONT_SIZE: int = 56
-const SUBTITLE_FONT_SIZE: int = 20
-const BTN_FONT_SIZE: int = 22
-const FOOT_FONT_SIZE: int = 14
+const MENU_CARD_MIN_WIDTH: float = 520.0
+const BUTTON_WIDTH: float = 344.0
+const BUTTON_HEIGHT: float = 56.0
+const BTN_FONT_SIZE: int = 20
+const FOOT_FONT_SIZE: int = 13
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -63,8 +64,8 @@ func _load_cruise_params() -> void:
 	_cruise_vy = float(int(lay.get("menu_cruise_speed_y_px", 10)))
 
 
-func _build_ui(pre_stats: Dictionary) -> void:
-	# 1. 3200×2400 東亞古海圖巡航底圖
+func _build_ui(_pre_stats: Dictionary) -> void:
+	# 1. 3200×2400 東亞古海圖巡航底圖（保留為首個 TextureRect 供煙霧測試核對）
 	var bg_layer := Control.new()
 	bg_layer.name = "BgCruiseLayer"
 	bg_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -78,32 +79,35 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	_bg_map.stretch_mode = TextureRect.STRETCH_SCALE
 	_bg_map.size = Vector2(_map_w, _map_h)
 	_bg_map.position = Vector2(-560.0, -560.0)
+	_bg_map.add_to_group("ui_decorative")
 	bg_layer.add_child(_bg_map)
 
-	# 淡墨宣紙柔和壓邊遮罩，突顯中央標題卡片
+	# 暖深墨柔和壓邊遮罩，突顯中央標題烏木青銅主框
 	var wash := ColorRect.new()
 	wash.name = "ParchmentVignette"
 	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	wash.color = Color(0.16, 0.13, 0.11, 0.30)
+	wash.color = Color(0.055, 0.039, 0.027, 0.34)
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wash.add_to_group("ui_decorative")
 	add_child(wash)
 
 	var menu_shadow := Panel.new()
 	menu_shadow.name = "MenuCardDropShadow"
 	menu_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_shadow.add_to_group("ui_decorative")
 	var ms_sb := StyleBoxFlat.new()
-	ms_sb.bg_color = Color(0.08, 0.06, 0.05, 0.90)
+	ms_sb.bg_color = Color(0.071, 0.055, 0.043, 0.88)
 	ms_sb.corner_radius_top_left = 6
 	ms_sb.corner_radius_top_right = 6
 	ms_sb.corner_radius_bottom_left = 6
 	ms_sb.corner_radius_bottom_right = 6
-	ms_sb.shadow_color = Color(0.071, 0.055, 0.043, 0.55)
-	ms_sb.shadow_size = 18
-	ms_sb.shadow_offset = Vector2(6.0, 8.0)
+	ms_sb.shadow_color = Color(0.071, 0.055, 0.043, 0.56)
+	ms_sb.shadow_size = 20
+	ms_sb.shadow_offset = Vector2(6.0, 10.0)
 	menu_shadow.add_theme_stylebox_override("panel", ms_sb)
 	add_child(menu_shadow)
 
-	# 2. 置中立體做舊烏木青銅卡片
+	# 2. 置中立體做舊烏木青銅主選單框（嚴守 safe_inset >= 34）
 	var center := CenterContainer.new()
 	center.name = "CenterContainer"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -112,53 +116,34 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	var card := PanelContainer.new()
 	card.name = "MenuCard"
 	card.custom_minimum_size = Vector2(MENU_CARD_MIN_WIDTH, 0.0)
-	_tb.style_parchment_panel(card)
-	_tb.attach_parchment_surface(card, 5.0)
+	card.add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_Panel_Drawer_Main", [42, 42, 38, 38]))
 	center.add_child(card)
 
 	card.item_rect_changed.connect(func() -> void:
 		if is_instance_valid(menu_shadow) and is_instance_valid(card) and card.size.x > 4.0:
-			menu_shadow.global_position = card.global_position + Vector2(1.0, 1.0)
-			menu_shadow.size = Vector2(maxf(2.0, card.size.x - 2.0), maxf(2.0, card.size.y - 2.0)))
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 6)
-	margin.add_theme_constant_override("margin_right", 6)
-	margin.add_theme_constant_override("margin_top", 4)
-	margin.add_theme_constant_override("margin_bottom", 2)
-	card.add_child(margin)
+			menu_shadow.global_position = card.global_position + Vector2(2.0, 2.0)
+			menu_shadow.size = Vector2(maxf(2.0, card.size.x - 4.0), maxf(2.0, card.size.y - 4.0)))
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	margin.add_child(vbox)
+	vbox.name = "MenuCardVBox"
+	vbox.add_theme_constant_override("separation", 12)
+	card.add_child(vbox)
 
-	var seal_lbl := Label.new()
-	seal_lbl.text = "大 明 嘉 靖 ・ 東 亞 航 海 商 貿 錄"
-	seal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	seal_lbl.add_theme_font_size_override("font_size", 16)
-	seal_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
-	vbox.add_child(seal_lbl)
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "白銀世紀", "大明嘉靖 · 東亞南洋海貿模擬", false, false)
+	plaque.set_title_alignment(HORIZONTAL_ALIGNMENT_CENTER)
+	var title_lbl: Label = plaque.get_title_label()
+	if title_lbl != null:
+		title_lbl.name = "GameTitleLabel"
+		title_lbl.add_theme_font_size_override("font_size", 42)
+	var sub_lbl: Label = plaque.get_subtitle_label()
+	if sub_lbl != null:
+		sub_lbl.add_theme_font_size_override("font_size", 15)
+	vbox.add_child(plaque)
 
-	var title_lbl := Label.new()
-	title_lbl.name = "GameTitleLabel"
-	title_lbl.text = "《白銀世紀》"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	vbox.add_child(title_lbl)
-
-	var sub_lbl := Label.new()
-	sub_lbl.text = "Project-Silver · 十六城全圖經濟核心已就緒"
-	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.add_theme_font_size_override("font_size", SUBTITLE_FONT_SIZE)
-	sub_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	vbox.add_child(sub_lbl)
-
-	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 2.0)
-	sep.color = _assets.color_of("bronze_gold")
-	vbox.add_child(sep)
+	var top_div := UIInkDivider.new()
+	top_div.setup(_assets, 10, 4)
+	vbox.add_child(top_div)
 
 	var btn_box := VBoxContainer.new()
 	btn_box.name = "MenuButtons"
@@ -166,12 +151,12 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	vbox.add_child(btn_box)
 
 	var specs: Array = [
-		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true},
-		{"id": "continue", "text": "繼續遊戲（尚無存檔）", "enabled": false, "primary": false},
-		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false},
-		{"id": "options", "text": "遊戲選項（暫未開放）", "enabled": false, "primary": false},
-		{"id": "mods", "text": "模組管理（暫未開放）", "enabled": false, "primary": false},
-		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false},
+		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true, "tip": "建立新商號並開啟東亞海貿旅程"},
+		{"id": "continue", "text": "繼續遊戲（尚無存檔）", "enabled": false, "primary": false, "tip": "讀取最近一次保存之航海帳冊"},
+		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false, "tip": "瀏覽並載入既有航海存檔"},
+		{"id": "options", "text": "遊戲選項（暫未開放）", "enabled": false, "primary": false, "tip": "視聽與操作偏好設定（尚未開放）"},
+		{"id": "mods", "text": "模組管理（暫未開放）", "enabled": false, "primary": false, "tip": "外部商貿擴充管理（尚未開放）"},
+		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false, "tip": "關閉《白銀世紀》"},
 	]
 	for spec_v in specs:
 		var spec: Dictionary = spec_v
@@ -179,6 +164,7 @@ func _build_ui(pre_stats: Dictionary) -> void:
 		var btn := Button.new()
 		btn.name = "Btn_" + bid
 		btn.text = String(spec["text"])
+		btn.tooltip_text = String(spec["tip"])
 		btn.custom_minimum_size = Vector2(BUTTON_WIDTH, BUTTON_HEIGHT)
 		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		btn.disabled = not bool(spec["enabled"])
@@ -188,6 +174,7 @@ func _build_ui(pre_stats: Dictionary) -> void:
 			_tb.style_primary_button(btn, null, "full")
 		else:
 			_tb.style_secondary_button(btn, null, "full")
+		UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, Color(0.84, 0.80, 0.74, 0.62))
 		btn_box.add_child(btn)
 		_buttons[bid] = btn
 
@@ -199,24 +186,24 @@ func _build_ui(pre_stats: Dictionary) -> void:
 	_continue_summary_lbl = Label.new()
 	_continue_summary_lbl.name = "ContinueSummaryLabel"
 	_continue_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_continue_summary_lbl.custom_minimum_size = Vector2(BUTTON_WIDTH, 0.0)
 	_continue_summary_lbl.visible = false
-	_continue_summary_lbl.add_theme_font_size_override("font_size", 13)
-	_continue_summary_lbl.add_theme_color_override("font_color", _assets.color_of("jade_profit"))
+	_continue_summary_lbl.add_theme_font_size_override("font_size", 14)
+	_continue_summary_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green"))
 	_tb.apply_numeric_font(_continue_summary_lbl)
 	vbox.add_child(_continue_summary_lbl)
+
+	var bot_div := UIInkDivider.new()
+	bot_div.setup(_assets, 8, 2)
+	vbox.add_child(bot_div)
 
 	_status_label = Label.new()
 	_status_label.name = "AssetStatusLabel"
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", FOOT_FONT_SIZE)
 	_status_label.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	_status_label.text = "標準美術熱插拔：%d/%d（真PNG %d ｜ 佔位 %d）｜ 字型：%s" % [
-		int(pre_stats["total"]),
-		int(pre_stats["total"]),
-		int(pre_stats["png_count"]),
-		int(pre_stats["procedural_count"]),
-		_tb.font_display_name(),
-	]
+	_status_label.text = "字體：%s · 十六港實時海貿核心" % _tb.font_display_name()
 	vbox.add_child(_status_label)
 
 	_setup_modal = NewGameSetupModal.new()
@@ -275,6 +262,14 @@ func get_continue_summary_text() -> String:
 	return _continue_summary_lbl.text if (_continue_summary_lbl != null and _continue_summary_lbl.visible) else ""
 
 
+func set_preview_continue_summary(summary_text: String) -> void:
+	if _continue_summary_lbl == null:
+		return
+	var txt: String = summary_text.strip_edges()
+	_continue_summary_lbl.text = txt
+	_continue_summary_lbl.visible = not txt.is_empty()
+
+
 func refresh_continue_state() -> void:
 	_save_mgr = UiRegistry.get_save_manager()
 	_latest_save_meta = _save_mgr.get_latest_valid_save() if _save_mgr != null else {}
@@ -283,6 +278,7 @@ func refresh_continue_state() -> void:
 		if btn_cont != null:
 			btn_cont.disabled = true
 			btn_cont.text = "繼續遊戲（尚無存檔）"
+			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
 			_continue_summary_lbl.visible = false
 			_continue_summary_lbl.text = ""
@@ -290,6 +286,7 @@ func refresh_continue_state() -> void:
 		if btn_cont != null:
 			btn_cont.disabled = false
 			btn_cont.text = "繼續遊戲"
+			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
 			var firm_s: String = String(_latest_save_meta.get("firm_name", "大明海商"))
 			var day_i: int = int(_latest_save_meta.get("day_index", 1))

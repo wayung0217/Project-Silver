@@ -40,6 +40,7 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	custom_minimum_size = Vector2(VIEWPORT_W, VIEWPORT_H)
 
 	var is_stress: bool = (state_tag == "stress")
+	var is_empty: bool = (state_tag == "empty")
 
 	# 1. 海圖底板 + 暖深墨 55% 壓暗遮罩（皆標記 ui_decorative）
 	var bg_map := TextureRect.new()
@@ -77,7 +78,7 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	plaque.setup(
 		_assets,
 		_tb,
-		"廣東十三行萬利通海運大商號 — 器物積木總陳列台與極限長文防爆框檢視" if is_stress else "明代器物積木總陳列室",
+		"廣東十三行萬利通海運大商號 — 器物積木總陳列台與極限長文防爆框檢視" if is_stress else ("明代器物積木陳列室 · 空倉態" if is_empty else "明代器物積木總陳列室"),
 		"大明嘉靖 · 雙軌媒材與全域貼皮檢定" if is_stress else "淡底重器 · 左上受光與無損 Mipmaps",
 		true
 	)
@@ -118,10 +119,10 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	left_col.add_child(paper_grid)
 
 	var goods_rows: Array = [
-		{"key": "Icon_Good_SilkFabric", "name": "湖州上等生絲緞匹" if is_stress else "生絲", "pct": 92, "val": "92%", "buy": "◀ 118.4", "sell": "114.2 ▶", "dis": false, "seal": "急單"},
-		{"key": "Icon_Good_Porcelain", "name": "景德鎮青花官窯瓷器" if is_stress else "青花瓷", "pct": 72, "val": "72%", "buy": "◀ 86.0", "sell": "82.5 ▶", "dis": false, "seal": "外埠專造"},
-		{"key": "Icon_Good_Tea", "name": "武夷松蘿焙火茗茶" if is_stress else "茶葉", "pct": 44, "val": "44%", "buy": "◀ 24.8", "sell": "22.1 ▶", "dis": true, "seal": "緊缺"},
-		{"key": "Icon_Good_Rice", "name": "太湖精白官倉粳米" if is_stress else "粳米", "pct": 18, "val": "18%", "buy": "◀ 10.6", "sell": "9.8 ▶", "dis": false, "seal": "特產"},
+		{"key": "Icon_Good_SilkFabric", "name": "湖州上等生絲緞匹" if is_stress else "生絲", "pct": 0 if is_empty else 92, "val": "0%" if is_empty else "92%", "buy": "◀ 118.4", "sell": "114.2 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "急單"},
+		{"key": "Icon_Good_Porcelain", "name": "景德鎮青花官窯瓷器" if is_stress else "青花瓷", "pct": 0 if is_empty else 72, "val": "0%" if is_empty else "72%", "buy": "◀ 86.0", "sell": "82.5 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "外埠專造"},
+		{"key": "Icon_Good_Tea", "name": "武夷松蘿焙火茗茶" if is_stress else "茶葉", "pct": 0 if is_empty else 44, "val": "0%" if is_empty else "44%", "buy": "◀ 24.8", "sell": "22.1 ▶", "dis": true, "seal": "空倉" if is_empty else "緊缺"},
+		{"key": "Icon_Good_Rice", "name": "太湖精白官倉粳米" if is_stress else "粳米", "pct": 0 if is_empty else 18, "val": "0%" if is_empty else "18%", "buy": "◀ 10.6", "sell": "9.8 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "特產"},
 	]
 	var grid_body: VBoxContainer = paper_grid.body_container()
 	for idx in range(goods_rows.size()):
