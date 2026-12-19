@@ -293,19 +293,59 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 
 	if state_tag == "normal":
 		sess.execute_shipyard_order_ship(home_port, "niaochuan")
+		if not fleet_id.is_empty():
+			var ar_port_b: String = "fuzhou" if sess.is_port_node("fuzhou") and "fuzhou" != home_port else _pick_other_port(sess, home_port)
+			var tpl_n: Dictionary = sess.build_auto_route_shuttle_template(home_port, ar_port_b)
+			if bool(tpl_n.get("ok", false)):
+				sess.execute_save_player_auto_route(fleet_id, {
+					"route_name": String(tpl_n.get("route_name_suggestion", "海貿往復線")),
+					"enabled": false,
+					"auto_repair_enabled": true,
+					"auto_repair_threshold_pct": 70,
+					"auto_repair_target_pct": 95,
+					"stops": tpl_n.get("stops", []),
+				})
 
 	if state_tag == "stress":
 		for outer_id in ["guangzhou", "fuzhou", "yuegang"]:
 			if outer_id != home_port and sess.is_port_node(outer_id):
 				sess.execute_establish_player_warehouse(outer_id)
-		sess.execute_build_player_housing(home_port)
+		sess.execute_donate_to_city_treasury(home_port, 5000)
+		var h1_res: Dictionary = sess.execute_build_player_housing(home_port)
+		var ws_gid_chosen: String = ""
 		for row_v in sess.get_port_trade_rows(home_port, fl):
 			var gid: String = String((row_v as Dictionary).get("good_id", ""))
 			if gid.is_empty():
 				continue
 			var ws_res: Dictionary = sess.execute_build_player_workshop(home_port, gid)
 			if bool(ws_res.get("ok", false)):
+				ws_gid_chosen = gid
 				break
+		# 採買工地所需建材並嘗試自商棧直投，以便推進天數後同時呈現「已落成營運」與「在建工地」
+		var h_data_pre: Dictionary = sess.build_player_housing_data(home_port)
+		var ws_data_pre: Dictionary = sess.build_player_workshop_data(home_port)
+		var mats_to_buy: Dictionary = {}
+		for pre_d in [h_data_pre, ws_data_pre]:
+			for sd_v in (pre_d.get("construction_sites", []) as Array):
+				for md_v in ((sd_v as Dictionary).get("materials", []) as Array):
+					var md: Dictionary = md_v
+					var mgid: String = String(md.get("good_id", ""))
+					var rem_u: int = int(md.get("remaining_units", 0))
+					if not mgid.is_empty() and rem_u > 0:
+						mats_to_buy[mgid] = int(mats_to_buy.get(mgid, 0)) + rem_u
+		for mgid_k in mats_to_buy.keys():
+			var need_q: int = int(mats_to_buy[mgid_k])
+			var max_q: int = sess.compute_max_warehouse_buy_units(home_port, String(mgid_k))
+			if max_q > 0:
+				sess.execute_warehouse_buy(home_port, String(mgid_k), mini(max_q, need_q))
+		if bool(h1_res.get("ok", false)):
+			var h1_sid: String = String(h1_res.get("project_id", ""))
+			if not h1_sid.is_empty():
+				sess.execute_supply_construction_site(home_port, h1_sid, false, "")
+		for sd_ws_v in (ws_data_pre.get("construction_sites", []) as Array):
+			var ws_sid: String = String((sd_ws_v as Dictionary).get("project_id", ""))
+			if not ws_sid.is_empty():
+				sess.execute_supply_construction_site(home_port, ws_sid, false, "")
 		var order_ports: Array = [home_port, "guangzhou", "fuzhou", "yuegang", "ningbo", "quanzhou"]
 		for op in order_ports:
 			var op_s: String = String(op)
@@ -330,6 +370,46 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				break
 		for extra_st in ["niaochuan", "shachuan", "fuchuan"]:
 			sess.execute_shipyard_order_ship(home_port, extra_st)
+		# 再立項第二處住宅與工坊工地，讓 stress 態同時展示落成建築與施工工地
+		sess.execute_build_player_housing(home_port)
+		if not ws_gid_chosen.is_empty():
+			sess.execute_build_player_workshop(home_port, ws_gid_chosen)
+		# 建立三站多動作自動航線（保持停航以免干擾港內停泊船隊截圖）
+		if not fleet_id.is_empty():
+			var stop_b: String = "fuzhou" if sess.is_port_node("fuzhou") and "fuzhou" != home_port else _pick_other_port(sess, home_port)
+			var stop_c: String = "guangzhou" if sess.is_port_node("guangzhou") and "guangzhou" != home_port and "guangzhou" != stop_b else _pick_other_port(sess, home_port)
+			var tpl_s: Dictionary = sess.build_auto_route_shuttle_template(home_port, stop_b)
+			var st_list: Array = tpl_s.get("stops", []) as Array if bool(tpl_s.get("ok", false)) else []
+			if st_list.size() >= 2 and stop_c != home_port and stop_c != stop_b:
+				var g_extra: String = String((sess.get_port_trade_rows(stop_b, fl)[0] as Dictionary).get("good_id", "rice")) if not sess.get_port_trade_rows(stop_b, fl).is_empty() else "rice"
+				st_list.append({
+					"port_id": stop_c,
+					"actions": [
+						{
+							"action_type": "sell_to_market",
+							"good_id": g_extra,
+							"unlimited_qty": true,
+							"qty_units": 0,
+							"price_limit_text": "",
+						},
+						{
+							"action_type": "buy_from_market",
+							"good_id": g_extra,
+							"unlimited_qty": false,
+							"qty_units": 20,
+							"price_limit_text": "25.50",
+						},
+					],
+				})
+			if st_list.size() >= 2:
+				sess.execute_save_player_auto_route(fleet_id, {
+					"route_name": "閩粵廣長線大宗循環運貿線",
+					"enabled": false,
+					"auto_repair_enabled": true,
+					"auto_repair_threshold_pct": 65,
+					"auto_repair_target_pct": 95,
+					"stops": st_list,
+				})
 
 
 
@@ -448,20 +528,28 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_warehouse_modal", w_port, fleet_id, 0)
 		"warehouse_overview":
 			ws.call("open_warehouse_modal", home_port, fleet_id, 1)
-		"player_housing":
+		"player_housing", "residence":
 			ws.call("open_exclusive_modal", "city_housing", {"city_id": home_port})
-		"player_workshop":
+		"player_workshop", "workshop":
 			ws.call("open_exclusive_modal", "city_workshop", {"city_id": home_port})
-		"auto_route":
+		"auto_route", "autoroute":
 			ws.call("open_auto_route_modal", fleet_id)
 		"accounting":
 			ws.call("open_accounting_modal", 0)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
-		"yamen_treasury":
+		"yamen_treasury", "maritime_office":
 			ws.call("open_yamen_modal", home_port, 0)
+		"yamen_election":
+			ws.call("open_yamen_modal", home_port, 1)
+		"yamen_governance":
+			ws.call("open_yamen_modal", home_port, 2)
 		"broker_guild":
 			ws.call("open_broker_guild_modal", "", 0)
+		"broker_guild_orders":
+			ws.call("open_broker_guild_modal", "", 1)
+		"broker_guild_overview":
+			ws.call("open_broker_guild_modal", "", 2)
 		"system_menu":
 			ws.call("open_system_menu")
 		"save_load":

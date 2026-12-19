@@ -147,7 +147,7 @@ func _build_ui() -> void:
 
 	# 頂部烏木嵌銅標題木匾（零 QA 除錯紅線字樣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _themes, "大帳房財務總冊", "嘉靖紀年", true, false)
+	_plaque.setup(_assets, _themes, "帳房財務總冊", "嘉靖紀年", true, false)
 	_plaque.close_requested.connect(close_modal)
 	root_vbox.add_child(_plaque)
 	_title_label = _plaque.get_title_label()
@@ -534,7 +534,7 @@ func refresh() -> void:
 	if _session == null or not _session.is_ready():
 		return
 	_plaque.set_title(
-		"%s · 大帳房財務總冊" % _session.player_display_name(),
+		"%s · 帳房財務總冊" % _session.player_display_name(),
 		_session.format_jiajing_datetime()
 	)
 	_last_report_data = _session.build_accounting_report_data()

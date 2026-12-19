@@ -2143,7 +2143,7 @@ func _render_page_projects() -> void:
 			var wh_hint2: Label = pc["wh_hint"]
 			wh_hint2.visible = is_tr_funded or not wh_ok2
 			wh_hint2.text = (
-				"公庫工程請走公開市場急單供料"
+				"公庫工程禁私人免稅直投，請走公開市場急單"
 				if is_tr_funded else String(pr2.get("warehouse_supply_disabled_reason", "商棧暫無對應建材"))
 			)
 		elif show_build:

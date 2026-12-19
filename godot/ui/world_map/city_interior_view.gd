@@ -12,6 +12,8 @@ const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 
 const ISO_GRID_STEP_X: float = 64.0
 const ISO_GRID_STEP_Y: float = 32.0
@@ -361,32 +363,33 @@ func _build_ui() -> void:
 		else:
 			_tb.style_secondary_button(btn, [10, 6], "full")
 		btn.pressed.connect(func() -> void: activate_building(bid))
+		UIMotion.attach_button_feedback(btn)
 		_building_layer.add_child(btn)
 
 		var vb := VBoxContainer.new()
 		vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_theme_constant_override("separation", 2)
+		vb.add_theme_constant_override("separation", 1)
 		btn.add_child(vb)
 
 		var top_r := HBoxContainer.new()
 		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
 		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_theme_constant_override("separation", 4)
+		top_r.add_theme_constant_override("separation", 6)
 		vb.add_child(top_r)
 
 		var tag_lbl := Label.new()
-		tag_lbl.text = "[%s]" % String(sp["owner_tag"])
+		tag_lbl.text = String(sp["owner_tag"])
 		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tag_lbl.add_theme_font_size_override("font_size", 10)
+		tag_lbl.add_theme_font_size_override("font_size", 12)
 		tag_lbl.add_theme_color_override("font_color", Color(0.95, 0.89, 0.72))
 		top_r.add_child(tag_lbl)
 
 		var sz_lbl := Label.new()
 		sz_lbl.text = String(sp["size_tag"])
 		sz_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sz_lbl.add_theme_font_size_override("font_size", 10)
+		sz_lbl.add_theme_font_size_override("font_size", 12)
 		sz_lbl.add_theme_color_override("font_color", Color(0.86, 0.81, 0.72))
 		_tb.apply_numeric_font(sz_lbl)
 		top_r.add_child(sz_lbl)
@@ -404,7 +407,7 @@ func _build_ui() -> void:
 		sub_lbl.text = String(sp["sub"])
 		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sub_lbl.add_theme_font_size_override("font_size", 11)
+		sub_lbl.add_theme_font_size_override("font_size", 12)
 		sub_lbl.add_theme_color_override("font_color", Color(0.91, 0.86, 0.77))
 		_tb.apply_numeric_font(sub_lbl)
 		vb.add_child(sub_lbl)
@@ -432,7 +435,16 @@ func _build_ui() -> void:
 	q_vb.add_theme_constant_override("separation", 5)
 	quay_panel.add_child(q_vb)
 
-	_tb.create_ledger_section_header(q_vb, "駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）", "bronze_gold", "泊")
+	var q_hdr := Label.new()
+	q_hdr.text = "駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）"
+	q_hdr.add_theme_font_override("font", _tb.bold_font())
+	q_hdr.add_theme_font_size_override("font_size", 13)
+	q_hdr.add_theme_color_override("font_color", Color("#2B2623"))
+	q_vb.add_child(q_hdr)
+
+	var q_div := UIInkDivider.new()
+	q_div.setup(_assets, 8, 1)
+	q_vb.add_child(q_div)
 
 	var q_scroll := ScrollContainer.new()
 	q_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -514,6 +526,7 @@ func _refresh_quay_fleets() -> void:
 		btn.custom_minimum_size = Vector2(210.0, 46.0)
 		_tb.style_secondary_button(btn, [8, 4])
 		btn.pressed.connect(func() -> void: docked_fleet_clicked.emit(fid))
+		UIMotion.attach_button_feedback(btn)
 		_quay_fleets_box.add_child(btn)
 
 		var hb := HBoxContainer.new()
