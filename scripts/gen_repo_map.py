@@ -342,6 +342,29 @@ def _collect_godot_entries(root: Path) -> list[tuple[str, int, str]]:
     return entries
 
 
+TOOLS_ROLES: dict[str, str] = {
+    "tools/visual/ui_asset_and_code_audit.py": "美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A）",
+    "tools/visual/ui_snapshot_runner.gd": "Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（工具 B）",
+    "tools/visual/run_snapshots.sh": "依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本",
+}
+
+
+def _collect_tools_entries(root: Path) -> list[tuple[str, int, str]]:
+    tools_dir = root / "tools"
+    if not tools_dir.is_dir():
+        return []
+    targets: list[Path] = []
+    for ext in ("*.py", "*.gd", "*.sh"):
+        targets.extend(tools_dir.rglob(ext))
+    entries: list[tuple[str, int, str]] = []
+    for p in sorted(targets):
+        rel = p.relative_to(root).as_posix()
+        lines = _count_lines(p.read_text(encoding="utf-8", errors="replace"))
+        role = TOOLS_ROLES.get(rel, "視覺或開發輔助工具腳本")
+        entries.append((rel, lines, role))
+    return entries
+
+
 def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     """掃描倉庫並產生 docs/REPO_MAP.md 完整 Markdown 字串。"""
     data_files = sorted((root / "data").glob("*.json"))
@@ -349,6 +372,7 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     script_files = sorted((root / "scripts").glob("*.py"))
     test_files = sorted((root / "tests").glob("test_*.py"))
     godot_entries = _collect_godot_entries(root)
+    tools_entries = _collect_tools_entries(root)
 
     src_infos: dict[str, ModuleAstInfo] = {
         p.name: _scan_python_module(p) for p in src_files
@@ -369,11 +393,12 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     total_test_lines = sum(v[0] for v in test_stats.values())
     total_test_cases = sum(v[1] for v in test_stats.values())
     total_godot_lines = sum(item[1] for item in godot_entries)
+    total_tools_lines = sum(item[1] for item in tools_entries)
 
     out: list[str] = [
         "# 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）",
         "",
-        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試) ｜ `godot/` {len(godot_entries)} 檔 ({total_godot_lines:,} 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
+        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試) ｜ `godot/` {len(godot_entries)} 檔 ({total_godot_lines:,} 行) ｜ `tools/` {len(tools_entries)} 檔 ({total_tools_lines:,} 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
         "",
         "## A. 模組、資料檔、腳本與測試一覽表",
         "",
@@ -473,6 +498,14 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     ])
     for rel_g, lines_g, role_g in godot_entries:
         out.append(f"| `{rel_g}` | {lines_g} | {role_g} |")
+    out.extend([
+        "",
+        "### A7. 視覺與輔助工具鏈（`tools/`）",
+        "| 路徑 | 行數 | 白話職責 |",
+        "|---|---:|---|",
+    ])
+    for rel_t, lines_t, role_t in tools_entries:
+        out.append(f"| `{rel_t}` | {lines_t} | {role_t} |")
     out.extend([
         "",
         "## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲",

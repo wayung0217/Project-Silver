@@ -13,3 +13,5 @@ godot/assets/fonts/*.otf
 godot/assets/fonts/*.ttf
 godot/assets/fonts/*.ttc
 
+# Visual audit & snapshot outputs (G8A)
+artifacts/

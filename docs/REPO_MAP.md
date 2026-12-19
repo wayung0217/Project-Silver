@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,966 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 122 檔 (103,350 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (46,999 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 122 檔 (103,350 行) ｜ `tools/` 3 檔 (1,372 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -57,7 +57,7 @@
 | `acceptance_scorecard.py` | 3499 | 360 日／多年期體檢 JSON 20 項紅線、三大賽道對標與 16 城四帳計分板萃取 |
 | `audit_fraction_bounds.py` | 168 | 輔助腳本 |
 | `gen_godot_golden.py` | 130 | 輔助腳本 |
-| `gen_repo_map.py` | 549 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
+| `gen_repo_map.py` | 582 | Python AST 自動掃描腳本（產生本份 docs/REPO_MAP.md） |
 | `godot_golden_m1.py` | 525 | 輔助腳本 |
 | `godot_golden_m2.py` | 1128 | 輔助腳本 |
 | `godot_golden_m3a.py` | 19 | 輔助腳本 |
@@ -270,6 +270,13 @@
 | `godot/tests/m6_batch2_seamap_smoke.gd` | 316 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_batch3_market_smoke.gd` | 459 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/m6_ui_smoke_runner.gd` | 1353 | M6 + G6B + G7A + G7B 雲端 CI UI 煙霧總測試（godot-ui-smoke） |
+
+### A7. 視覺與輔助工具鏈（`tools/`）
+| 路徑 | 行數 | 白話職責 |
+|---|---:|---|
+| `tools/visual/run_snapshots.sh` | 51 | 依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本 |
+| `tools/visual/ui_asset_and_code_audit.py` | 750 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
+| `tools/visual/ui_snapshot_runner.gd` | 571 | Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（工具 B） |
 
 ## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲
 

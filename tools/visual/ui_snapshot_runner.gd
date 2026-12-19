@@ -1,0 +1,571 @@
+extends SceneTree
+## 《白銀世紀》（Project-Silver）真渲染截圖與節點座標樹匯出工具（工具 B）。
+##
+## 用途：在 xvfb-run + OpenGL3 環境下掛載真實主選單與世界地圖場景，透過公開
+## UI / GameSession 介面切換各視窗、分頁、解析度與資料狀態，等待多幀排版與
+## RenderingServer.frame_post_draw 後輸出 <scene>_<res>_<state>.png 與同名節點樹 .json，
+## 並執行防黑屏與解析度一致性校驗。
+##
+## 執行範例：
+##   tools/visual/run_snapshots.sh --res=1920x1080 --states=normal --scenes=all --out-dir=artifacts/ui_snapshots
+##   或直接呼叫 Godot：
+##   xvfb-run -a -s "-screen 0 2560x1440x24" ~/godot-bin/Godot_v4.8-stable_linux.x86_64 \
+##     --rendering-driver opengl3 --windowed --resolution 1920x1080 --path godot \
+##     --script ../tools/visual/ui_snapshot_runner.gd -- --res=1920x1080 --states=normal --scenes=all
+
+const UiRegistry = preload("res://ui/services/ui_registry.gd")
+const GameSession = preload("res://ui/services/game_session.gd")
+
+const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
+const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
+const UI_MOTION_PATH: String = "res://ui/services/ui_motion.gd"
+
+const DEFAULT_OUT_DIR: String = "artifacts/ui_snapshots"
+const DEFAULT_RES_LIST: String = "1920x1080"
+const DEFAULT_STATES_LIST: String = "normal"
+const DEFAULT_SCENES_LIST: String = "all"
+
+const ALL_SCENES: Array[String] = [
+	"main_menu",
+	"new_game_setup",
+	"world_map_hud",
+	"fleet_sidebar",
+	"market_trade",
+	"shipyard",
+	"shipyard_repair",
+	"shipyard_projects",
+	"warehouse",
+	"warehouse_overview",
+	"player_housing",
+	"player_workshop",
+	"auto_route",
+	"accounting",
+	"city_info",
+	"yamen_treasury",
+	"broker_guild",
+	"system_menu",
+	"save_load",
+]
+
+const NON_HOME_FALLBACK_PORT: String = "guangzhou"
+const SETTLE_FRAMES: int = 5
+const MIN_STDDEV_THRESHOLD: float = 1.0
+const MIN_MEAN_LUMA_THRESHOLD: float = 1.0
+const SAMPLE_STRIDE: int = 8
+
+var _started: bool = false
+var _res_list: Array[Vector2i] = []
+var _states_list: Array[String] = []
+var _scenes_list: Array[String] = []
+var _out_dir_abs: String = ""
+var _failures: PackedStringArray = PackedStringArray()
+var _captured_count: int = 0
+
+var _main_menu_node: Control = null
+var _world_screen_node: Control = null
+var _current_session: GameSession = null
+var _current_state_tag: String = ""
+
+
+func _initialize() -> void:
+	_parse_args()
+	_enable_ui_motion_instant_if_present()
+
+
+func _process(_delta: float) -> bool:
+	if _started:
+		return false
+	_started = true
+	call_deferred("_run_all")
+	return false
+
+
+func _parse_args() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var res_arg: String = DEFAULT_RES_LIST
+	var states_arg: String = DEFAULT_STATES_LIST
+	var scenes_arg: String = DEFAULT_SCENES_LIST
+	var out_arg: String = DEFAULT_OUT_DIR
+
+	for raw in args:
+		if raw.begins_with("--res="):
+			res_arg = raw.substr(6)
+		elif raw.begins_with("--states="):
+			states_arg = raw.substr(9)
+		elif raw.begins_with("--scenes="):
+			scenes_arg = raw.substr(9)
+		elif raw.begins_with("--out-dir="):
+			out_arg = raw.substr(10)
+
+	for item in res_arg.split(",", false):
+		var parts: PackedStringArray = item.strip_edges().to_lower().split("x", false)
+		if parts.size() == 2:
+			var w: int = int(parts[0])
+			var h: int = int(parts[1])
+			if w >= 640 and h >= 480:
+				_res_list.append(Vector2i(w, h))
+	if _res_list.is_empty():
+		_res_list.append(Vector2i(1920, 1080))
+
+	for st in states_arg.split(",", false):
+		var s: String = st.strip_edges().to_lower()
+		if s == "empty" or s == "normal" or s == "stress":
+			_states_list.append(s)
+	if _states_list.is_empty():
+		_states_list.append("normal")
+
+	if scenes_arg.strip_edges().to_lower() == "all":
+		for sc in ALL_SCENES:
+			_scenes_list.append(sc)
+	else:
+		for sc_raw in scenes_arg.split(",", false):
+			var sc_name: String = sc_raw.strip_edges()
+			if not sc_name.is_empty():
+				_scenes_list.append(sc_name)
+
+	var repo_root: String = ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+	if out_arg.is_absolute_path():
+		_out_dir_abs = out_arg
+	else:
+		_out_dir_abs = repo_root.path_join(out_arg).simplify_path()
+	DirAccess.make_dir_recursive_absolute(_out_dir_abs)
+
+
+func _enable_ui_motion_instant_if_present() -> void:
+	# 相容尚未建立 ui_motion.gd 的基準版本（0e18514），未來建立後自動開啟 instant_mode。
+	if ResourceLoader.exists(UI_MOTION_PATH):
+		var motion_script: GDScript = load(UI_MOTION_PATH)
+		if motion_script != null:
+			motion_script.set("instant_mode", true)
+			print("[SNAPSHOT] UIMotion.instant_mode = true")
+
+
+func _run_all() -> void:
+	print("[SNAPSHOT] OutDir=%s Res=%d States=%s Scenes=%d" % [
+		_out_dir_abs,
+		_res_list.size(),
+		",".join(_states_list),
+		_scenes_list.size(),
+	])
+
+	for res in _res_list:
+		await _apply_resolution(res)
+		for st in _states_list:
+			_teardown_hosts()
+			_current_state_tag = st
+			for sc in _scenes_list:
+				var ok: bool = await _prepare_and_capture(sc, res, st)
+				if not ok:
+					_failures.append("scene_failed:%s_%dx%d_%s" % [sc, res.x, res.y, st])
+
+	_teardown_hosts()
+	UiRegistry.set_session(null)
+	await _wait_frames(2)
+
+	print("[SNAPSHOT] DONE captured=%d failures=%d" % [_captured_count, _failures.size()])
+	if not _failures.is_empty():
+		for f in _failures:
+			push_error("[SNAPSHOT FAIL] " + f)
+		quit(1)
+		return
+	quit(0)
+
+
+func _apply_resolution(res: Vector2i) -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_size(res)
+	root.size = res
+	root.content_scale_size = Vector2i(1920, 1080)
+	await _wait_frames(SETTLE_FRAMES)
+
+
+func _wait_frames(count: int) -> void:
+	for _i in range(count):
+		await process_frame
+
+
+func _teardown_hosts() -> void:
+	if _main_menu_node != null and is_instance_valid(_main_menu_node):
+		if _main_menu_node.get_parent() != null:
+			_main_menu_node.get_parent().remove_child(_main_menu_node)
+		_main_menu_node.free()
+	_main_menu_node = null
+
+	if _world_screen_node != null and is_instance_valid(_world_screen_node):
+		if _world_screen_node.get_parent() != null:
+			_world_screen_node.get_parent().remove_child(_world_screen_node)
+		_world_screen_node.free()
+	_world_screen_node = null
+	_current_session = null
+
+
+func _ensure_main_menu() -> Control:
+	if _world_screen_node != null:
+		_world_screen_node.visible = false
+	if _main_menu_node == null or not is_instance_valid(_main_menu_node):
+		var packed: PackedScene = load(MAIN_MENU_SCN_PATH)
+		_main_menu_node = packed.instantiate()
+		root.add_child(_main_menu_node)
+	_main_menu_node.visible = true
+	return _main_menu_node
+
+
+func _ensure_world_screen(state_tag: String) -> Control:
+	if _main_menu_node != null:
+		_main_menu_node.visible = false
+	if _world_screen_node != null and is_instance_valid(_world_screen_node):
+		_world_screen_node.visible = true
+		return _world_screen_node
+
+	var sess := GameSession.new()
+	var s_res: Dictionary = sess.start_new_game()
+	if not bool(s_res.get("ok", false)):
+		_failures.append("session_start_failed:" + str(s_res))
+		return null
+
+	_seed_session_for_state(sess, state_tag)
+	UiRegistry.set_session(sess)
+	_current_session = sess
+
+	var packed: PackedScene = load(WORLD_MAP_SCN_PATH)
+	_world_screen_node = packed.instantiate()
+	root.add_child(_world_screen_node)
+	await _wait_frames(SETTLE_FRAMES)
+	return _world_screen_node
+
+
+func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
+	if state_tag == "empty":
+		return
+	var home_port: String = sess.player_home_port_id()
+	var fleets: Array = sess.all_player_fleets()
+	var fl: Variant = fleets[0] if not fleets.is_empty() else null
+
+	# normal 態：推進 2 天讓市場與價格走勢產生真實數據，並少量購入貨物讓庫存／船艙有內容
+	var days_to_step: int = 2 if state_tag == "normal" else 6
+	for _d in range(days_to_step):
+		sess.step_day()
+
+	if fl != null:
+		var goods: Array = sess.get_port_trade_rows(home_port, fl)
+		var buy_limit: int = 2 if state_tag == "normal" else 6
+		var bought: int = 0
+		for row_v in goods:
+			if bought >= buy_limit:
+				break
+			var row: Dictionary = row_v
+			var gid: String = String(row.get("good_id", ""))
+			if gid.is_empty():
+				continue
+			var wh_max: int = sess.compute_max_warehouse_buy_units(home_port, gid)
+			if wh_max > 0:
+				var qty: int = mini(wh_max, 4 if state_tag == "normal" else 12)
+				var b_res: Dictionary = sess.execute_warehouse_buy(home_port, gid, qty)
+				if bool(b_res.get("ok", false)):
+					bought += 1
+
+
+func _pick_other_port(sess: GameSession, home_port: String) -> String:
+	if sess.is_port_node(NON_HOME_FALLBACK_PORT) and NON_HOME_FALLBACK_PORT != home_port:
+		return NON_HOME_FALLBACK_PORT
+	for cid in sess.city_ids():
+		if String(cid) != home_port:
+			return String(cid)
+	return home_port
+
+
+func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -> bool:
+	if scene_key == "main_menu":
+		var mm: Control = _ensure_main_menu()
+		await _wait_frames(SETTLE_FRAMES)
+		return await _capture_view(scene_key, res, state_tag, mm)
+
+	if scene_key == "new_game_setup":
+		var mm2: Control = _ensure_main_menu()
+		mm2.call("open_setup_modal")
+		await _wait_frames(SETTLE_FRAMES)
+		return await _capture_view(scene_key, res, state_tag, mm2)
+
+	var ws: Control = await _ensure_world_screen(state_tag)
+	if ws == null:
+		return false
+
+	# 每個視窗截圖前先關閉舊彈窗，確保乾淨狀態
+	ws.call("close_active_modal")
+	var sys_m: Control = ws.call("get_system_menu_modal")
+	if sys_m != null and sys_m.visible:
+		sys_m.visible = false
+	var sl_m: Control = ws.call("get_save_load_modal")
+	if sl_m != null and sl_m.visible:
+		sl_m.visible = false
+
+	var sess: GameSession = _current_session
+	var home_port: String = sess.player_home_port_id()
+	var other_port: String = _pick_other_port(sess, home_port)
+	var fleets: Array = sess.all_player_fleets()
+	var fleet_id: String = ""
+	if not fleets.is_empty():
+		fleet_id = String(fleets[0].fleet_id)
+
+	var sb: Control = ws.call("get_fleet_sidebar")
+	var pop: Control = ws.call("get_port_info_popup")
+	if pop != null:
+		pop.visible = false
+
+	match scene_key:
+		"world_map_hud":
+			if sb != null:
+				if state_tag == "empty":
+					sb.call("set_active_tab", 0)
+				else:
+					if not fleet_id.is_empty():
+						sb.call("select_fleet", fleet_id, true)
+			ws.call("open_port_info_popup", home_port)
+		"fleet_sidebar":
+			if sb != null:
+				if state_tag == "empty":
+					sb.call("set_active_tab", 0)
+				else:
+					if not fleet_id.is_empty():
+						sb.call("select_fleet", fleet_id, true)
+					else:
+						sb.call("set_active_tab", 1)
+		"market_trade":
+			var m_port: String = other_port if state_tag == "empty" else home_port
+			var m_ch: String = GameSession.CHANNEL_MARKET_WH if state_tag != "empty" else GameSession.CHANNEL_MARKET_SHIP
+			ws.call("open_market_trade_modal", m_port, fleet_id, m_ch)
+		"shipyard", "shipyard_build":
+			ws.call("open_shipyard_modal", home_port, fleet_id, 0)
+		"shipyard_repair":
+			ws.call("open_shipyard_modal", home_port, fleet_id, 1)
+		"shipyard_projects":
+			ws.call("open_shipyard_modal", home_port, fleet_id, 2)
+		"warehouse":
+			var w_port: String = other_port if state_tag == "empty" else home_port
+			ws.call("open_warehouse_modal", w_port, fleet_id, 0)
+		"warehouse_overview":
+			ws.call("open_warehouse_modal", home_port, fleet_id, 1)
+		"player_housing":
+			ws.call("open_exclusive_modal", "city_housing", {"city_id": home_port})
+		"player_workshop":
+			ws.call("open_exclusive_modal", "city_workshop", {"city_id": home_port})
+		"auto_route":
+			ws.call("open_auto_route_modal", fleet_id)
+		"accounting":
+			ws.call("open_accounting_modal", 0)
+		"city_info":
+			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
+		"yamen_treasury":
+			ws.call("open_yamen_modal", home_port, 0)
+		"broker_guild":
+			ws.call("open_broker_guild_modal", "", 0)
+		"system_menu":
+			ws.call("open_system_menu")
+		"save_load":
+			ws.call("open_save_load_modal", "save")
+		_:
+			push_warning("[SNAPSHOT] Unknown scene key: " + scene_key)
+			return false
+
+	await _wait_frames(SETTLE_FRAMES)
+	return await _capture_view(scene_key, res, state_tag, ws)
+
+
+func _capture_view(scene_key: String, res: Vector2i, state_tag: String, host: Node) -> bool:
+	await RenderingServer.frame_post_draw
+	var tex: ViewportTexture = root.get_texture()
+	if tex == null:
+		push_error("[SNAPSHOT] ViewportTexture is null for " + scene_key)
+		return false
+	var img: Image = tex.get_image()
+	if img == null or img.is_empty():
+		push_error("[SNAPSHOT] Image is empty for " + scene_key)
+		return false
+
+	var img_w: int = img.get_width()
+	var img_h: int = img.get_height()
+	var stats: Dictionary = _measure_image_luma(img)
+	var mean_l: float = float(stats["mean"])
+	var std_l: float = float(stats["std"])
+
+	var base_name: String = "%s_%dx%d_%s" % [scene_key, res.x, res.y, state_tag]
+	var png_path: String = _out_dir_abs.path_join(base_name + ".png")
+	var json_path: String = _out_dir_abs.path_join(base_name + ".json")
+
+	var save_err: int = img.save_png(png_path)
+	if save_err != OK:
+		push_error("[SNAPSHOT] Failed to save PNG %s (err=%d)" % [png_path, save_err])
+		return false
+
+	var nodes_list: Array = []
+	_collect_visible_controls(host, nodes_list)
+	var payload: Dictionary = {
+		"scene": scene_key,
+		"state": state_tag,
+		"requested_resolution": {"w": res.x, "h": res.y},
+		"captured_image_size": {"w": img_w, "h": img_h},
+		"image_stats": stats,
+		"control_count": nodes_list.size(),
+		"controls": nodes_list,
+	}
+	var jf: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
+	if jf == null:
+		push_error("[SNAPSHOT] Failed to save JSON %s" % json_path)
+		return false
+	jf.store_string(JSON.stringify(payload, "\t"))
+	jf.close()
+
+	_captured_count += 1
+	print("[SNAPSHOT] OK %s img=%dx%d mean=%.1f std=%.1f controls=%d" % [
+		base_name,
+		img_w,
+		img_h,
+		mean_l,
+		std_l,
+		nodes_list.size(),
+	])
+
+	if img_w != res.x or img_h != res.y:
+		push_warning("[SNAPSHOT] Resolution mismatch on %s: got %dx%d expected %dx%d" % [
+			base_name, img_w, img_h, res.x, res.y
+		])
+	if mean_l < MIN_MEAN_LUMA_THRESHOLD or std_l < MIN_STDDEV_THRESHOLD:
+		push_error("[SNAPSHOT] Blank/black image detected on %s (mean=%.2f std=%.2f)" % [
+			base_name, mean_l, std_l
+		])
+		return false
+	return true
+
+
+func _measure_image_luma(img: Image) -> Dictionary:
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var sum_l: float = 0.0
+	var sum_sq: float = 0.0
+	var cnt: int = 0
+	var y: int = 0
+	while y < h:
+		var x: int = 0
+		while x < w:
+			var c: Color = img.get_pixel(x, y)
+			var l: float = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * 255.0
+			sum_l += l
+			sum_sq += l * l
+			cnt += 1
+			x += SAMPLE_STRIDE
+		y += SAMPLE_STRIDE
+	if cnt == 0:
+		return {"mean": 0.0, "std": 0.0, "samples": 0}
+	var mean: float = sum_l / float(cnt)
+	var variance: float = maxf(0.0, (sum_sq / float(cnt)) - mean * mean)
+	return {
+		"mean": snappedf(mean, 0.01),
+		"std": snappedf(sqrt(variance), 0.01),
+		"samples": cnt,
+	}
+
+
+func _collect_visible_controls(node: Node, out: Array) -> void:
+	if node == null:
+		return
+	if node is Control:
+		var ctrl: Control = node as Control
+		if not ctrl.is_visible_in_tree():
+			return
+		var gr: Rect2 = ctrl.get_global_rect()
+		var ms: Vector2 = ctrl.get_combined_minimum_size()
+		var groups_arr: Array[String] = []
+		for g in ctrl.get_groups():
+			groups_arr.append(String(g))
+
+		var txt: String = ""
+		if ctrl is Label:
+			txt = (ctrl as Label).text
+		elif ctrl is Button:
+			txt = (ctrl as Button).text
+		elif ctrl is LineEdit:
+			txt = (ctrl as LineEdit).text
+		elif ctrl is RichTextLabel:
+			txt = (ctrl as RichTextLabel).text
+
+		var fsize: int = ctrl.get_theme_font_size("font_size")
+		var fcol: Color = ctrl.get_theme_color("font_color")
+		var sb_info: Dictionary = _extract_stylebox_info(ctrl)
+
+		var entry: Dictionary = {
+			"name": String(ctrl.name),
+			"class": ctrl.get_class(),
+			"path": String(ctrl.get_path()),
+			"groups": groups_arr,
+			"global_rect": {
+				"x": snappedf(gr.position.x, 0.1),
+				"y": snappedf(gr.position.y, 0.1),
+				"w": snappedf(gr.size.x, 0.1),
+				"h": snappedf(gr.size.y, 0.1),
+			},
+			"min_size": {
+				"w": snappedf(ms.x, 0.1),
+				"h": snappedf(ms.y, 0.1),
+			},
+			"modulate": "#" + ctrl.modulate.to_html(true),
+		}
+		if not txt.is_empty():
+			entry["text"] = txt.left(160)
+			entry["font_size"] = fsize
+			entry["font_color"] = "#" + fcol.to_html(true)
+		if not sb_info.is_empty():
+			entry["stylebox_info"] = sb_info
+		out.append(entry)
+
+	for ch in node.get_children():
+		_collect_visible_controls(ch, out)
+
+
+func _extract_stylebox_info(ctrl: Control) -> Dictionary:
+	var slots: PackedStringArray = PackedStringArray(["panel", "normal", "background", "fill"])
+	var found: Dictionary = {}
+	for slot in slots:
+		if not ctrl.has_theme_stylebox_override(slot):
+			continue
+		var sb: StyleBox = ctrl.get_theme_stylebox(slot)
+		if sb == null:
+			continue
+		if sb is StyleBoxFlat:
+			var sf: StyleBoxFlat = sb as StyleBoxFlat
+			found[slot] = {
+				"type": "StyleBoxFlat",
+				"bg_color": "#" + sf.bg_color.to_html(true),
+				"border_color": "#" + sf.border_color.to_html(true),
+				"border_width": [
+					sf.border_width_left,
+					sf.border_width_right,
+					sf.border_width_top,
+					sf.border_width_bottom,
+				],
+				"corner_radius": [
+					sf.corner_radius_top_left,
+					sf.corner_radius_top_right,
+					sf.corner_radius_bottom_right,
+					sf.corner_radius_bottom_left,
+				],
+			}
+		elif sb is StyleBoxTexture:
+			var st: StyleBoxTexture = sb as StyleBoxTexture
+			var tex_path: String = st.texture.resource_path if st.texture != null else ""
+			found[slot] = {
+				"type": "StyleBoxTexture",
+				"texture_path": tex_path,
+				"texture_margins": [
+					st.texture_margin_left,
+					st.texture_margin_right,
+					st.texture_margin_top,
+					st.texture_margin_bottom,
+				],
+				"content_margins": [
+					st.content_margin_left,
+					st.content_margin_right,
+					st.content_margin_top,
+					st.content_margin_bottom,
+				],
+			}
+	return found
