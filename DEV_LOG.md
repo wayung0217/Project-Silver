@@ -870,3 +870,28 @@
     - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`（31 份黃金檔通過）與 `golden_runner.gd`（全部 `378,201` 項檢查 `0` 誤差通過，`m5_world 16city_14d` 耗時 `50,345 ms` / `149.836 ms/tick`）。
   - 靜態衛生與殘留稽核（`task-8739` 及 `gen_repo_map` 後複查）：`core_files=42`、`total_gd=115`、`core_float_hits=0`、`json_float_hits=0`、`triple_quote_hits=0`、`preload_cycles=0`、`banned_ui_hits=0`、`leftover_saves=[]`；凍結區差異 `0` 行。
 - **未完成／待驗證**：尚未建立或推送 `g7c-accepted` 標籤；仍待本次唯一推送觸發之雲端 GitHub Actions CI 綠燈結果確認，及製作人於 Windows 本機開視窗實測 M7-3 全功能後再下令封存。
+
+---
+
+## 2026-12-19｜G8A-Visual-Toolchain：立規矩、視覺審美自檢工具鏈、`MingTradeKai` 字體與器物母圖入庫
+
+- **開發分支與保護區邊界**：自 `g7c-accepted`（`0e18514`）切出 `G8A-Visual-Toolchain`，合併遠端 `origin/assets-g8-upload`（`e30c60c` + `d9f363f`）；凍結保護區（`src/`、`tests/`、`data/`、`.github/`、`godot/core/`）與 `g7c-accepted` 差異維持 `0` 行，既有 `godot/tests/` 維持 `0` 修改。
+- **四批次進度摘要**：
+  - **Batch 1（`1079f1b`）**：增修 `AGENTS.md`（保留第 1～17 條並精準補註，新增第五章第 18～23 條 UI 美術組裝／文案黑名單／`UIMotion`／視覺自檢硬契約）；`.gitignore` 加入 `artifacts/`；建立 `tools/visual/ui_asset_and_code_audit.py`、`ui_snapshot_runner.gd`、`run_snapshots.sh` 並擴充 `scripts/gen_repo_map.py` 納入 `tools/`。
+  - **Batch 2（`2e52b77`）**：建立純整數 `godot/ui/config/ui_frame_specs.json`，升級 `ui_snapshot_runner.gd` 補齊 `stress` 態與容器／文字元資料；建置 `frame_stress_sheet.py`、`ui_xray_overlay.py`、`aesthetic_thresholds.json`、`aesthetic_linter.py`（5 大紅綠燈閘門＋6 題是非計分卡）、`visual_diff_gate.py`（純 Pillow+NumPy 視窗化 SSIM/MAE）與 `blender_turntable_check.py`。
+  - **Batch 2.1（`62d7105`）**：校準 Gate 3（色盤偏離 `<= 12.0%`）與 Gate 4（像素平面率／中位梯度＋`#28201B`/`#211A16`/`#3A312B` 黑表頭偵測），修正 `new_game_setup` 背景遮擋造成之 `1.05:1` 假警報與 `accounting` 主框架判定；封裝一鍵雙解析度自檢閘門 `tools/visual/run_visual_gate.sh`（支援 `--enforce`）；唯讀抽取 `project.godot` 縮放、字體鏈與 `market_trade_modal.gd` `CHANNEL_MARKET_WH`／M7-3 原地更新錨點。
+  - **Batch 3（本收官提交）**：合併 `origin/assets-g8-upload`（移除生圖預覽圖 `UI_Assets_Verification_Preview.png`），於 `.gitignore` 新增 `!godot/assets/fonts/MingTradeKai-*.ttf` 與 `!godot/assets/fonts/OFL_LICENSE.txt` 白名單；補齊核定全文版 `docs/design/ui_visual_toolchain_spec.md`，於 `Project-Silver-Image-v2_1.md` 頂部補上 G8 跨文件對齊註記（路線 1B、51 項城景進度以總帳為準、`MingTradeKai`），並於 `ui_ext_masters_import_guide.md` 註明實機統一平放於 `res://assets/art/UI/`。
+- **資產、字體與無損 Mipmap 接線**：
+  - `godot/assets/` 共計 **62 張 PNG**（`art/UI/` 26 張：含 7 張 `UI_EXT`、5 張預切圓珠、5 張小零件／圖集、`UI_Panel_Sidebar_Fleet` 與 3 張高清重製框體／按鈕；`art/Goods/` 20、`art/Ships/` 8、`art/Ports/` 5、`art/Map/` 3），實測 **0 張慘白殘邊警告**，新器物母圖均呈左上 45° 受光梯度。
+  - `godot/ui/config/ui_theme_palette.json`（維持 `"assets"` 精確 44 項相容 `m6_ui_smoke_runner.gd`）將 `MingTradeKai-Regular.ttf` / `MingTradeKai-Bold.ttf` 設為首選字體，並對 3 張同名高清覆蓋圖（`UI_Btn_Primary_Bronze_Normal` `1200×320`、`UI_Btn_Secondary_Wood_Normal` `1200×320`、`UI_HUD_TopBar_Base` `2560×128`）完成純整數 `prescale` 與切片邊距校準；`ui_xray_overlay.py` 與 `frame_stress_sheet.py` 亦同步改為優先使用 `MingTradeKai-Regular.ttf`。
+  - `godot/ui/services/asset_provider.gd` 全面解除 `_finalize_loaded_texture()` 之類別限制並於 `get_prescaled_ui_texture()` `INTERPOLATE_LANCZOS` 縮放後補呼叫 `generate_mipmaps()`，鎖定無損 `RGBA8` + Mipmaps 載入。
+  - `godot/ui/config/ui_frame_specs.json`（`schema_version: 2`，純整數零浮點）全數收斂至 `res://assets/art/UI/`、`pending_import: false`，14 張壓力表目視驗收後微調 `UI_HUD_TopBar_Base`（`safe_inset: [28,14,28,14]`）、`UI_EXT_03`（`texture_margin: [210,130,210,130]`）與 `UI_EXT_06`（`safe_inset: [28,28,28,28]`）。
+- **`0e18514` 舊 UI 基線與 Batch 3 實機驗證數據**：
+  - Batch 2.1 全量 `61` 張快照基線體檢：`0/61 PASS`（`flat=591 (dark_hdr=221)`、`blacklist=364`、`kv_gt3=90`、`xray breaches=155 / clips=12`）。
+  - Batch 3 四場景實機複檢（`main_menu`、`world_map_hud`、`market_trade`、`shipyard`、`1920×1080 normal`）：逐張讀圖確認 `MingTradeKai` 正楷體與 `EB Garamond` 襯線數字已實際載入、高清頂欄與青銅／烏木按鈕四角回字清晰無拉歪；備註 `main_menu.gd` 底部提示字串仍硬編碼顯示 `字型：思源宋體`（屬 G8B 業務腳本待改範圍，因 `_font_source` 為相容測試維持 `"cached_noto_serif"`）。
+- **已執行並通過的本地測試**：
+  - Python 零浮點檢查（`8/8` 通過）與 Godot `StrictJson.parse(txt, false)`（`8/8` 通過）。
+  - `m6_ui_smoke_runner.gd`（`EXIT=0`，`day=25 font=cached_noto_serif fleets=2 silver_raw=103262859 mem_mib=71->356 redlines=0`）。
+  - `golden_runner.gd`（`EXIT=0`，全部 `378,201` 項檢查 `0` 誤差通過，`m5_world 16city_14d` 耗時 `49,178 ms`）。
+  - `frame_stress_sheet.py`（`rendered=14, pending=0`）與 `docs/REPO_MAP.md` 同步完成（325 行）。
+- **未完成／待驗證**：尚未進入 G8B 業務介面換裝（`UI_EXT_01~06`、`UI_Panel_Sidebar_Fleet`、3 組補生小零件、`UIMotion`、路線 1B 市場與禁廢字清理）；本機未安裝 Blender（`blender_turntable_check.py` 僅具純 Python 幾何自檢）；雲端 GitHub Actions CI 結果待本分支單次推送後確認。

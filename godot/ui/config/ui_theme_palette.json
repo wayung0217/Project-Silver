@@ -169,10 +169,12 @@
   "price_history_max_days": 30,
   "default_reputation_label": "頗具名望 (Lv.3)",
   "font_cache_paths": [
+    "res://assets/fonts/MingTradeKai-Regular.ttf",
     "res://assets/fonts/NotoSerifCJKtc-Regular.otf",
     "res://assets/fonts/NotoSerifTC-Regular.otf"
   ],
   "font_bold_cache_paths": [
+    "res://assets/fonts/MingTradeKai-Bold.ttf",
     "res://assets/fonts/NotoSerifCJKtc-Bold.otf",
     "res://assets/fonts/NotoSerifTC-Bold.otf"
   ],
@@ -215,16 +217,18 @@
       "aliases": [
         "UI_Btn_Primary_Bronze_Normal.png.png"
       ],
-      "width": 156,
-      "height": 64,
-      "slice_margin": 14,
-      "slice_margins": [20, 20, 14, 14],
+      "width": 1200,
+      "height": 320,
+      "prescale_width": 180,
+      "prescale_height": 48,
+      "slice_margin": 16,
+      "slice_margins": [20, 20, 16, 16],
       "content_margins": [16, 16, 6, 6],
-      "opaque_backing_color": "#8C7141",
+      "opaque_backing_color": "#8F7046",
       "variants": {
-        "full": {"w": 156, "h": 64, "slice_margins": [20, 20, 14, 14], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 88, "h": 36, "slice_margins": [11, 11, 7, 7], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 68, "h": 28, "slice_margins": [9, 9, 5, 5], "content_margins": [8, 8, 2, 2]}
+        "full": {"w": 180, "h": 48, "slice_margins": [20, 20, 16, 16], "content_margins": [16, 16, 6, 6]},
+        "regular": {"w": 135, "h": 36, "slice_margins": [15, 15, 12, 12], "content_margins": [10, 10, 3, 3]},
+        "compact": {"w": 105, "h": 28, "slice_margins": [11, 11, 9, 9], "content_margins": [8, 8, 2, 2]}
       },
       "label": "青銅金按鈕"
     },
@@ -236,16 +240,18 @@
       "aliases": [
         "UI_Btn_Secondary_Wood_Normal.png.png"
       ],
-      "width": 167,
-      "height": 64,
-      "slice_margin": 10,
-      "slice_margins": [14, 14, 10, 10],
+      "width": 1200,
+      "height": 320,
+      "prescale_width": 180,
+      "prescale_height": 48,
+      "slice_margin": 15,
+      "slice_margins": [21, 21, 15, 15],
       "content_margins": [16, 16, 6, 6],
-      "opaque_backing_color": "#362824",
+      "opaque_backing_color": "#372A21",
       "variants": {
-        "full": {"w": 167, "h": 64, "slice_margins": [14, 14, 10, 10], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 94, "h": 36, "slice_margins": [8, 8, 6, 6], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 73, "h": 28, "slice_margins": [6, 6, 4, 4], "content_margins": [8, 8, 2, 2]}
+        "full": {"w": 180, "h": 48, "slice_margins": [21, 21, 15, 15], "content_margins": [16, 16, 6, 6]},
+        "regular": {"w": 135, "h": 36, "slice_margins": [16, 16, 12, 12], "content_margins": [10, 10, 3, 3]},
+        "compact": {"w": 105, "h": 28, "slice_margins": [12, 12, 9, 9], "content_margins": [8, 8, 2, 2]}
       },
       "label": "烏木按鈕"
     },
@@ -255,12 +261,14 @@
       "subdir": "UI",
       "filename": "UI_HUD_TopBar_Base.png",
       "aliases": [],
-      "width": 184,
-      "height": 64,
-      "slice_margin": 10,
-      "slice_margins": [24, 24, 10, 10],
+      "width": 2560,
+      "height": 128,
+      "prescale_width": 1280,
+      "prescale_height": 64,
+      "slice_margin": 17,
+      "slice_margins": [84, 84, 17, 17],
       "content_margins": [20, 20, 12, 12],
-      "opaque_backing_color": "#261F1E",
+      "opaque_backing_color": "#2D241C",
       "label": "頂欄木框"
     },
     {

@@ -30,7 +30,9 @@ EXTREME_TARGETS = [
     ("360x900 (細長側欄)", 360, 900),
 ]
 
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FONT_CANDIDATES = [
+    str(REPO_ROOT / "godot" / "assets" / "fonts" / "MingTradeKai-Regular.ttf"),
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
     "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",

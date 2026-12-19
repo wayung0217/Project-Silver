@@ -11,6 +11,8 @@ godot/.godot/
 godot/data/
 godot/assets/fonts/*.otf
 godot/assets/fonts/*.ttf
+!godot/assets/fonts/MingTradeKai-*.ttf
+!godot/assets/fonts/OFL_LICENSE.txt
 godot/assets/fonts/*.ttc
 
 # Visual audit & snapshot outputs (G8A)

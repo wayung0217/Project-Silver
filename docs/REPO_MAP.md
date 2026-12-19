@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (47,007 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 123 檔 (103,594 行) ｜ `tools/` 10 檔 (3,350 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (47,007 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 123 檔 (103,712 行) ｜ `tools/` 10 檔 (3,369 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -154,8 +154,8 @@
 | `godot/ui/config/new_game_defaults.json` | 71 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
 | `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
 | `godot/ui/config/sea_map_layout.json` | 103 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
-| `godot/ui/config/ui_frame_specs.json` | 244 | G8 邊框切片、safe_inset 安全區、三級彈窗尺寸與間距 Token 單一真相（純整數零浮點） |
-| `godot/ui/config/ui_theme_palette.json` | 721 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
+| `godot/ui/config/ui_frame_specs.json` | 358 | G8 邊框切片、safe_inset 安全區、三級彈窗尺寸與間距 Token 單一真相（純整數零浮點） |
+| `godot/ui/config/ui_theme_palette.json` | 729 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
 | `godot/core/economy/accounting.gd` | 2944 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/buy_orders.gd` | 975 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/city_expansion.gd` | 2157 | Godot Headless 純整數模擬核心模組 |
@@ -201,7 +201,7 @@
 | `godot/ui/common/save_load_modal.gd` | 676 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/main_menu.gd` | 380 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/new_game_setup_modal.gd` | 891 | Godot 介面／服務模組 |
-| `godot/ui/services/asset_provider.gd` | 1283 | Godot 介面／服務模組 |
+| `godot/ui/services/asset_provider.gd` | 1279 | Godot 介面／服務模組 |
 | `godot/ui/services/game_session.gd` | 7357 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與自動航線資料組裝 |
 | `godot/ui/services/save_slot_manager.gd` | 581 | user://saves/ 自動與手動槽位管理與原子寫入服務 |
 | `godot/ui/services/theme_builder.gd` | 840 | Godot 介面／服務模組 |
@@ -278,12 +278,12 @@
 | `tools/visual/aesthetic_linter.py` | 645 | 量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七） |
 | `tools/visual/aesthetic_thresholds.json` | 70 | Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則 |
 | `tools/visual/blender_turntable_check.py` | 167 | Blender 3D 四宮格正交預覽、Z≈0 接地與 80% 巷弄退縮檢查器（工具六） |
-| `tools/visual/frame_stress_sheet.py` | 355 | 九宮格／三宮格極端比例拉伸壓力表 Contact Sheet 產生器（工具四） |
+| `tools/visual/frame_stress_sheet.py` | 357 | 九宮格／三宮格極端比例拉伸壓力表 Contact Sheet 產生器（工具四） |
 | `tools/visual/run_snapshots.sh` | 51 | 依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本 |
 | `tools/visual/run_visual_gate.sh` | 101 | 一鍵雙解析度視覺自檢閘門（串聯截圖→X光→審美體檢，支援 --enforce 硬攔截） |
-| `tools/visual/ui_asset_and_code_audit.py` | 750 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
+| `tools/visual/ui_asset_and_code_audit.py` | 765 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
 | `tools/visual/ui_snapshot_runner.gd` | 649 | Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態） |
-| `tools/visual/ui_xray_overlay.py` | 410 | UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二） |
+| `tools/visual/ui_xray_overlay.py` | 412 | UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二） |
 | `tools/visual/visual_diff_gate.py` | 152 | 純 Pillow+NumPy 視窗化 SSIM/MAE 視覺回歸差異閘門與三聯熱力圖（工具五） |
 
 ## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲

@@ -492,11 +492,6 @@ func _apply_opaque_interior_backing(src_tex: Texture2D, entry: Dictionary) -> Te
 
 func _finalize_loaded_texture(src_tex: Texture2D, entry: Dictionary) -> Texture2D:
 	var tex: Texture2D = _apply_opaque_interior_backing(src_tex, entry)
-	var key: String = String(entry.get("key", ""))
-	var cat: String = String(entry.get("category", ""))
-	var wants_mipmap: bool = (key == "Sea_Map_EastAsia_Base" or key == "Icon_HUD_Currency_Silver" or cat in ["ship", "port", "waypoint", "good"])
-	if not wants_mipmap:
-		return tex
 	var raw_img: Image = tex.get_image()
 	if raw_img == null or raw_img.is_empty():
 		return tex
@@ -530,6 +525,7 @@ func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Text
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
 	img.resize(w, h, Image.INTERPOLATE_LANCZOS)
+	img.generate_mipmaps()
 	var scaled_tex: Texture2D = ImageTexture.create_from_image(img)
 	_scaled_ui_textures[cache_key] = scaled_tex
 	return scaled_tex

@@ -5,6 +5,8 @@
 > **對齊登記簿**：`Project-Silver_Art_Asset_Registry`（儀表板 v9.2）
 > **狀態**：正式版，2026-12-18 經製作人確認。
 >
+> > **G8 跨文件對齊註記（2026-12-19）**：（1）本版原列「市場版面【待定】」已由 `docs/design/ui_ux_overhaul_master_spec.md` 正式鎖定為**【路線 1B：極簡單行銅牌快按】**；（2）大明城市內景 51 項生成與去背最新進度以資產總帳登記簿（`Project-Silver_Art_Asset_Registry`）為準；（3）全遊戲字體正式鎖定專案合併開源字體 **`MingTradeKai`**（`res://assets/fonts/MingTradeKai-Regular.ttf` / `MingTradeKai-Bold.ttf`，寒蟬正楷體 + `EB Garamond`，授權詳見 `godot/assets/fonts/OFL_LICENSE.txt`）。
+>
 > **版本說明**：本版基於 v2.0 修訂，**保留「淡底重器」雙軌媒材、明代器物與古籍帳冊風格、左上 45° 光源及世界大海圖 44 項資產基準**，主要修訂如下：
 >
 > 1. **城市建築生圖管線改為 Blender 灰模＋深度遮罩＋LoRA 三段流**，工作流為 `Project_Silver_Qwen2.1_3Pass_LockStyle_LoRA.json`。v2.0 的「無 LoRA 直吃深度圖」方案已停用。

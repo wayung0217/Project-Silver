@@ -33,6 +33,7 @@ CORNER_SAMPLE_RATIO = 0.25
 
 CORE_INSPECTION_NAMES = {
     "UI_Panel_Drawer_Main.png",
+    "UI_Panel_Sidebar_Fleet.png",
     "UI_Btn_Primary_Bronze_Normal.png",
     "UI_Btn_Secondary_Wood_Normal.png",
     "UI_HUD_TopBar_Base.png",
@@ -41,16 +42,28 @@ CORE_INSPECTION_NAMES = {
     "UI_Badge_Fleet_Hostile.png",
     "Icon_HUD_Currency_Silver.png",
     "Sea_Map_EastAsia_Base.png",
+    "UI_Plaque_Header_Ebony.png",
+    "UI_Tab_Active_Bronze.png",
+    "UI_Tab_Inactive_WoodWell.png",
+    "UI_Btn_Trade_Compact_Coin.png",
+    "UI_Gauge_Beads_5States.png",
+    "UI_Divider_InkRule_Brush.png",
+    "UI_Chart_PaperGrid_Frame.png",
+    "UI_Icon_Close_Bronze.png",
+    "UI_Icon_Seal_Stamp.png",
+    "UI_Control_Glyphs.png",
+    "UI_Glyph_Check_Cinnabar.png",
+    "UI_Glyph_Dropdown_Arrow.png",
 }
 
 EXPECTED_UI_EXT_FILES = [
     "UI_Plaque_Header_Ebony.png",
-    "UI_EXT_01",
-    "UI_EXT_02",
-    "UI_EXT_03",
-    "UI_EXT_04",
-    "UI_EXT_05",
-    "UI_EXT_06",
+    "UI_Tab_Active_Bronze.png",
+    "UI_Tab_Inactive_WoodWell.png",
+    "UI_Btn_Trade_Compact_Coin.png",
+    "UI_Gauge_Beads_5States.png",
+    "UI_Divider_InkRule_Brush.png",
+    "UI_Chart_PaperGrid_Frame.png",
 ]
 
 EXEMPT_UI_FILES = {"dev_console_panel.gd"}
@@ -462,7 +475,8 @@ def scan_assets(repo_root: Path) -> dict[str, Any]:
         ui_ext_status[tok] = {"present": len(matches) > 0, "matches": matches}
     beads_dir = assets_root / "art" / "UI" / "beads_sliced"
     beads_files = sorted(p.name for p in beads_dir.glob("*.png")) if beads_dir.is_dir() else []
-    alt_beads = [r for r in rel_names if "beads_sliced" in r.lower()]
+    flat_beads = sorted(r for r in rel_names if re.search(r"UI_Gauge_Bead_[0-4]_", r))
+    alt_beads = sorted(set(flat_beads + [r for r in rel_names if "beads_sliced" in r.lower()]))
 
     subdir_summary = {}
     for sd, items in sorted(by_subdir.items()):
@@ -638,7 +652,8 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
         mark = "已存在" if st["present"] else "尚未匯入"
         lines.append(f"- `{tok}`：{mark} {st['matches'] if st['matches'] else ''}")
     bs = a["beads_sliced_status"]
-    lines.append(f"- `beads_sliced/`：{'已存在' if bs['expected_dir_exists'] else '尚未匯入'}（PNG {bs['png_count']} 張）")
+    flat_cnt = len(bs.get("any_matches_in_assets", []))
+    lines.append(f"- 預切圓珠（平放於 `art/UI/` 或 `beads_sliced/`）：{'已到位' if flat_cnt > 0 or bs['expected_dir_exists'] else '尚未匯入'}（平放匹配 {flat_cnt} 張 / 子目錄 {bs['png_count']} 張）")
 
     if a["white_fringe_warnings"]:
         lines.extend(["", "### 半透明亮灰殘邊警告（`0 < alpha < 240` 且平均亮度 >= 200）"])
