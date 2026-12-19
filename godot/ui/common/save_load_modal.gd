@@ -1,9 +1,8 @@
 extends Control
-## G6B Batch 2 存讀檔管理彈窗（主選單與遊戲內共用，置中 1160×820 烏木金邊九宮格）：
-##   1. 支援 MODE_SAVE（僅遊戲內）與 MODE_LOAD（主選單與遊戲內皆可用）；
-##   2. 分頁呈現「手動存檔（10 格）」與「自動存檔（3 格，唯讀不可手動覆寫／刪除）」；
-##   3. 清單掃描僅讀取輕量 .meta.json 表頭，執行讀檔時經由 WorldSave 核驗 SHA-256 與五大 0 raw 紅線；
-##   4. 內建遊戲內烏木金邊確認提示（覆寫／刪除／遊戲中讀檔警示），嚴禁系統原生彈窗。
+## G8C 批次三存讀檔管理彈窗（主選單與遊戲內共用，置中 1160×820）：
+## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UITabBar、UIInkDivider、UIPaperGridFrame、UISealBadge 與 UIMotion；
+## 2. 支援 MODE_SAVE（僅遊戲內）與 MODE_LOAD（主選單與遊戲內皆可用），分頁呈現手動 10 格與自動 3 格；
+## 3. 表面清零 (Esc)、slot_0 內部代號與管線符號，捲軸高度對齊整張卷宗卡高（clips=0）。
 
 signal save_completed(slot_id: String, result: Dictionary)
 signal load_completed(slot_id: String, result: Dictionary)
@@ -14,6 +13,12 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const MODE_SAVE: String = "save"
 const MODE_LOAD: String = "load"
@@ -23,6 +28,15 @@ const ACTION_NONE: String = ""
 const ACTION_OVERWRITE: String = "overwrite"
 const ACTION_DELETE: String = "delete"
 const ACTION_LOAD_INGAME: String = "load_ingame"
+
+const SLOT_ROW_H: int = 66
+const SLOT_ROW_SEP: int = 6
+const VISIBLE_SLOTS_SAVE: int = 6
+const VISIBLE_SLOTS_LOAD: int = 7
+
+const INK_DARK: Color = Color("#1E1815")
+const INK_SUB: Color = Color("#5C4938")
+const INK_LOSS: Color = Color("#8E261E")
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -40,20 +54,24 @@ var _pending_action: String = ACTION_NONE
 var _pending_slot_id: String = ""
 var _pending_label: String = ""
 
+var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
+var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
-var _sub_lbl: Label = null
-var _tab_manual_btn: Button = null
-var _tab_auto_btn: Button = null
+var _tab_bar: UITabBar = null
 var _label_bar: HBoxContainer = null
 var _label_edit: LineEdit = null
 var _error_panel: PanelContainer = null
 var _error_lbl: Label = null
+var _scroll: ScrollContainer = null
 var _rows_box: VBoxContainer = null
 var _row_widgets: Dictionary = {}
+
 var _confirm_overlay: Control = null
-var _confirm_title_lbl: Label = null
+var _confirm_dim: ColorRect = null
+var _confirm_card: PanelContainer = null
+var _confirm_plaque: UIPlaqueHeader = null
 var _confirm_body_lbl: Label = null
 var _confirm_ok_btn: Button = null
 
@@ -65,16 +83,25 @@ func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_save_mgr: SaveSlotMana
 	_build_ui()
 
 
+func _format_slot_title(slot_id: String, is_auto: bool) -> String:
+	if is_auto:
+		var num_a: String = slot_id.trim_prefix("auto_")
+		return "自動卷宗 %s" % num_a
+	var num_m: String = slot_id.trim_prefix("slot_")
+	return "手動卷宗 %s" % num_m
+
+
 func _build_ui() -> void:
 	visible = false
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.68)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	_backdrop = ColorRect.new()
+	_backdrop.name = "SaveLoadBackdrop"
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = UIMotion.BACKDROP_COLOR
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -88,72 +115,47 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	center.add_child(_frame_panel)
-	_tb.attach_parchment_surface(_frame_panel, 5.0)
-	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "SaveLoadRootVBox"
 	_root_vbox.add_theme_constant_override("separation", 10)
 	_frame_panel.add_child(_root_vbox)
 
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(_root_vbox, 14, 10)
-	hdr.add_theme_constant_override("separation", 10)
-	hdr.add_child(_tb.make_seal_stamp("檔", "bronze", 24))
-
-	var title_col := VBoxContainer.new()
-	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 1)
-	hdr.add_child(title_col)
-
-	_title_lbl = Label.new()
+	_plaque = UIPlaqueHeader.new()
+	_plaque.setup(_assets, _tb, "讀取存檔進度", "純整數無損帳冊快照 · 讀檔自動校驗五大紅線", true, false)
+	_plaque.close_requested.connect(close_modal)
+	_root_vbox.add_child(_plaque)
+	_title_lbl = _plaque.get_title_label()
 	_title_lbl.name = "SaveLoadTitleLabel"
-	_title_lbl.text = "讀取存檔進度"
-	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 21)
-	_title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	title_col.add_child(_title_lbl)
 
-	_sub_lbl = Label.new()
-	_sub_lbl.text = "純整數無損帳冊快照 · 讀檔自動校驗五大紅線"
-	_sub_lbl.add_theme_font_size_override("font_size", 12)
-	_sub_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_sub"))
-	title_col.add_child(_sub_lbl)
+	var btn_close: Button = _plaque.get_close_button()
+	if btn_close != null:
+		btn_close.name = "BtnCloseSaveLoad"
+		btn_close.tooltip_text = "關閉（Esc）"
 
-	var btn_close := Button.new()
-	btn_close.name = "BtnCloseSaveLoad"
-	btn_close.text = "關閉 (Esc)"
-	btn_close.custom_minimum_size = Vector2(104.0, 32.0)
-	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tb.style_secondary_button(btn_close, [10, 4], "regular")
-	btn_close.pressed.connect(close_modal)
-	hdr.add_child(btn_close)
+	var div_top := UIInkDivider.new()
+	div_top.setup(_assets, 8, 1)
+	_root_vbox.add_child(div_top)
 
-	var tab_well: HBoxContainer = _tb.create_tab_well(_root_vbox, 6, 4, 6)
-	_tab_manual_btn = Button.new()
-	_tab_manual_btn.name = "BtnTabManualSaves"
-	_tab_manual_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_manual_btn.custom_minimum_size = Vector2(0.0, 32.0)
-	_tab_manual_btn.pressed.connect(switch_tab.bind(TAB_MANUAL))
-	tab_well.add_child(_tab_manual_btn)
-
-	_tab_auto_btn = Button.new()
-	_tab_auto_btn.name = "BtnTabAutoSaves"
-	_tab_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_auto_btn.custom_minimum_size = Vector2(0.0, 32.0)
-	_tab_auto_btn.pressed.connect(switch_tab.bind(TAB_AUTO))
-	tab_well.add_child(_tab_auto_btn)
+	_tab_bar = UITabBar.new()
+	_tab_bar.setup(_assets, _tb, [
+		{"id": "manual", "label": "手動存檔（10 格）"},
+		{"id": "auto", "label": "自動存檔（每 30 日輪替 3 格 · 唯讀）"},
+	], 0, false, 40)
+	_tab_bar.tab_changed.connect(func(idx: int, _id: String) -> void: switch_tab(idx))
+	_root_vbox.add_child(_tab_bar)
 
 	_label_bar = HBoxContainer.new()
 	_label_bar.name = "SaveLabelBar"
-	_label_bar.add_theme_constant_override("separation", 8)
+	_label_bar.add_theme_constant_override("separation", 10)
 	_root_vbox.add_child(_label_bar)
 
 	var lbl_prompt := Label.new()
-	lbl_prompt.text = "存檔備註標題："
+	lbl_prompt.text = "存檔備註標題"
 	lbl_prompt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lbl_prompt.add_theme_font_override("font", _tb.bold_font())
 	lbl_prompt.add_theme_font_size_override("font_size", 14)
-	lbl_prompt.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	lbl_prompt.add_theme_color_override("font_color", INK_DARK)
 	_label_bar.add_child(lbl_prompt)
 
 	_label_edit = LineEdit.new()
@@ -161,50 +163,50 @@ func _build_ui() -> void:
 	_label_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_label_edit.custom_minimum_size = Vector2(0.0, 34.0)
 	_label_edit.placeholder_text = "可自訂備註（留空自動帶入商號與嘉靖紀年）"
-	_style_line_edit(_label_edit)
+	_label_edit.add_theme_font_size_override("font_size", 14)
 	_label_bar.add_child(_label_edit)
 
 	_error_panel = PanelContainer.new()
 	_error_panel.name = "SaveLoadErrorBanner"
 	_error_panel.visible = false
-	var err_sb := StyleBoxFlat.new()
-	err_sb.bg_color = Color(0.95, 0.89, 0.86, 1.0)
-	err_sb.border_color = _assets.color_of("vermilion_red")
-	err_sb.border_width_left = 2
-	err_sb.border_width_top = 1
-	err_sb.border_width_right = 1
-	err_sb.border_width_bottom = 1
-	err_sb.content_margin_left = 10
-	err_sb.content_margin_right = 10
-	err_sb.content_margin_top = 6
-	err_sb.content_margin_bottom = 6
-	_error_panel.add_theme_stylebox_override("panel", err_sb)
+	_error_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, Color(1.0, 0.94, 0.91, 1.0)))
 	_root_vbox.add_child(_error_panel)
 
 	var err_hb := HBoxContainer.new()
 	err_hb.add_theme_constant_override("separation", 8)
 	_error_panel.add_child(err_hb)
-	err_hb.add_child(_tb.make_seal_stamp("誤", "vermilion", 18))
+
+	var err_seal := UISealBadge.new()
+	err_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	err_seal.setup(_assets, _tb, "警示", 30)
+	err_hb.add_child(err_seal)
 
 	_error_lbl = Label.new()
 	_error_lbl.name = "SaveLoadErrorText"
 	_error_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_error_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_error_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error_lbl.add_theme_font_override("font", _tb.bold_font())
 	_error_lbl.add_theme_font_size_override("font_size", 13)
-	_error_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+	_error_lbl.add_theme_color_override("font_color", INK_LOSS)
 	err_hb.add_child(_error_lbl)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_root_vbox.add_child(scroll)
+	var list_frame := UIPaperGridFrame.new()
+	list_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_frame.setup(_assets, _tb, [])
+	_root_vbox.add_child(list_frame)
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_frame.body_container().add_child(_scroll)
 
 	_rows_box = VBoxContainer.new()
 	_rows_box.name = "SaveSlotsRowsBox"
 	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rows_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(_rows_box)
+	_rows_box.add_theme_constant_override("separation", SLOT_ROW_SEP)
+	_scroll.add_child(_rows_box)
 
 	_build_confirm_overlay()
 
@@ -217,38 +219,41 @@ func _build_confirm_overlay() -> void:
 	_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_confirm_overlay)
 
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.06, 0.05, 0.04, 0.56)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_confirm_overlay.add_child(dim)
+	_confirm_dim = ColorRect.new()
+	_confirm_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_dim.color = UIMotion.BACKDROP_COLOR
+	_confirm_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm_overlay.add_child(_confirm_dim)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_confirm_overlay.add_child(center)
 
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(480.0, 0.0)
-	_tb.style_ebony_plaque_banner(card, 26, 20)
-	center.add_child(card)
+	_confirm_card = PanelContainer.new()
+	_confirm_card.name = "SaveLoadConfirmFrame"
+	_confirm_card.custom_minimum_size = Vector2(500.0, 0.0)
+	_tb.style_parchment_panel(_confirm_card)
+	center.add_child(_confirm_card)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
-	card.add_child(vb)
+	_confirm_card.add_child(vb)
 
-	_confirm_title_lbl = Label.new()
-	_confirm_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_confirm_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_confirm_title_lbl.add_theme_font_size_override("font_size", 18)
-	_confirm_title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	vb.add_child(_confirm_title_lbl)
+	_confirm_plaque = UIPlaqueHeader.new()
+	_confirm_plaque.setup(_assets, _tb, "確認操作", "", false, true)
+	_confirm_plaque.set_title_alignment(HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(_confirm_plaque)
+
+	var c_div := UIInkDivider.new()
+	c_div.setup(_assets, 8, 1)
+	vb.add_child(c_div)
 
 	_confirm_body_lbl = Label.new()
-	_confirm_body_lbl.custom_minimum_size = Vector2(410.0, 0.0)
+	_confirm_body_lbl.custom_minimum_size = Vector2(400.0, 0.0)
 	_confirm_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_confirm_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_body_lbl.add_theme_font_size_override("font_size", 14)
-	_confirm_body_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+	_confirm_body_lbl.add_theme_color_override("font_color", INK_DARK)
 	vb.add_child(_confirm_body_lbl)
 
 	var btn_hb := HBoxContainer.new()
@@ -259,41 +264,22 @@ func _build_confirm_overlay() -> void:
 	var btn_cancel := Button.new()
 	btn_cancel.name = "BtnConfirmCancel"
 	btn_cancel.text = "取消"
-	btn_cancel.custom_minimum_size = Vector2(120.0, 36.0)
+	btn_cancel.custom_minimum_size = Vector2(124.0, 36.0)
+	btn_cancel.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_cancel, [12, 4], "regular")
+	UIMotion.attach_button_feedback(btn_cancel)
 	btn_cancel.pressed.connect(cancel_pending_action)
 	btn_hb.add_child(btn_cancel)
 
 	_confirm_ok_btn = Button.new()
 	_confirm_ok_btn.name = "BtnConfirmProceed"
 	_confirm_ok_btn.text = "確認"
-	_confirm_ok_btn.custom_minimum_size = Vector2(120.0, 36.0)
+	_confirm_ok_btn.custom_minimum_size = Vector2(124.0, 36.0)
+	_confirm_ok_btn.add_theme_font_size_override("font_size", 14)
 	_tb.style_primary_button(_confirm_ok_btn, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_confirm_ok_btn)
 	_confirm_ok_btn.pressed.connect(func() -> void: confirm_pending_action())
 	btn_hb.add_child(_confirm_ok_btn)
-
-
-func _style_line_edit(le: LineEdit) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_card")
-	sb.border_color = _assets.color_of("bronze_gold")
-	sb.border_width_left = 1
-	sb.border_width_top = 1
-	sb.border_width_right = 1
-	sb.border_width_bottom = 2
-	sb.corner_radius_top_left = 3
-	sb.corner_radius_top_right = 3
-	sb.corner_radius_bottom_left = 3
-	sb.corner_radius_bottom_right = 3
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	le.add_theme_stylebox_override("normal", sb)
-	le.add_theme_stylebox_override("focus", sb)
-	le.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	le.add_theme_color_override("caret_color", _assets.color_of("charcoal_ink"))
-	le.add_theme_font_size_override("font_size", 14)
 
 
 func open_modal(
@@ -321,6 +307,7 @@ func open_modal(
 			_label_edit.text = ""
 	visible = true
 	refresh_slots()
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
 func close_modal() -> void:
@@ -329,8 +316,10 @@ func close_modal() -> void:
 	_pending_action = ACTION_NONE
 	if not visible:
 		return
-	visible = false
-	modal_closed.emit()
+	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+		visible = false
+		modal_closed.emit()
+	)
 
 
 func switch_tab(tab_idx: int) -> void:
@@ -346,22 +335,28 @@ func refresh_slots() -> void:
 	_render_tabs_and_rows()
 
 
+func _update_scroll_snap(row_count: int) -> void:
+	if _scroll == null:
+		return
+	var show_lbl: bool = (_mode == MODE_SAVE and _active_tab == TAB_MANUAL)
+	var max_vis: int = VISIBLE_SLOTS_SAVE if (show_lbl or (_error_panel != null and _error_panel.visible)) else VISIBLE_SLOTS_LOAD
+	var vis_rows: int = maxi(1, mini(row_count, max_vis))
+	var snap_h: float = float(vis_rows * SLOT_ROW_H + maxi(0, vis_rows - 1) * SLOT_ROW_SEP)
+	_scroll.custom_minimum_size = Vector2(0.0, snap_h)
+	_scroll.size = Vector2(_scroll.size.x, snap_h)
+
+
 func _render_tabs_and_rows() -> void:
-	if _title_lbl != null:
-		_title_lbl.text = "儲存帳冊進度" if _mode == MODE_SAVE else "讀取存檔進度"
-	if _tab_manual_btn != null:
-		_tab_manual_btn.text = "手動存檔（%d 格）" % _manual_slots.size()
-		if _active_tab == TAB_MANUAL:
-			_tb.style_active_subtab(_tab_manual_btn, [12, 4], "regular")
-		else:
-			_tb.style_inactive_subtab(_tab_manual_btn, [12, 4], "regular")
-	if _tab_auto_btn != null:
+	if _plaque != null:
+		_plaque.set_title(
+			"儲存帳冊進度" if _mode == MODE_SAVE else "讀取存檔進度",
+			"純整數無損帳冊快照 · 讀檔自動校驗五大紅線"
+		)
+	if _tab_bar != null:
 		var interval_d: int = _save_mgr.autosave_interval_days() if _save_mgr != null else 30
-		_tab_auto_btn.text = "自動存檔（每 %d 日輪替 %d 格·唯讀）" % [interval_d, _auto_slots.size()]
-		if _active_tab == TAB_AUTO:
-			_tb.style_active_subtab(_tab_auto_btn, [12, 4], "regular")
-		else:
-			_tb.style_inactive_subtab(_tab_auto_btn, [12, 4], "regular")
+		_tab_bar.set_tab_label(TAB_MANUAL, "手動存檔（%d 格）" % _manual_slots.size())
+		_tab_bar.set_tab_label(TAB_AUTO, "自動存檔（每 %d 日輪替 %d 格 · 唯讀）" % [interval_d, _auto_slots.size()])
+		_tab_bar.set_active_index(_active_tab, false)
 	if _label_bar != null:
 		_label_bar.visible = (_mode == MODE_SAVE and _active_tab == TAB_MANUAL)
 
@@ -375,6 +370,7 @@ func _render_tabs_and_rows() -> void:
 	for i in range(list.size()):
 		var rec: Dictionary = list[i] as Dictionary
 		_build_slot_row(i, rec)
+	_update_scroll_snap(list.size())
 
 
 func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
@@ -383,57 +379,67 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	var exists: bool = bool(rec.get("exists", false))
 	var compat: bool = bool(rec.get("compatible", false))
 	var corrupt: bool = bool(rec.get("corrupt", false))
+	var slot_title: String = _format_slot_title(sid, is_auto)
 
 	var row_panel := PanelContainer.new()
 	row_panel.name = "SlotRow_%s" % sid
-	row_panel.add_theme_stylebox_override("panel", _tb.make_ledger_row_style(row_idx, exists and compat, 12, 8))
+	row_panel.custom_minimum_size = Vector2(0.0, float(SLOT_ROW_H))
+	var tint: Color = Color(1.0, 0.99, 0.95, 1.0) if (exists and compat) else (Color(0.98, 0.95, 0.90, 1.0) if (row_idx % 2 == 1) else Color(1.0, 1.0, 1.0, 1.0))
+	row_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, tint))
 	_rows_box.add_child(row_panel)
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 12)
 	row_panel.add_child(hb)
 
-	var badge_glyph: String = ("自%s" % sid.trim_prefix("auto_")) if is_auto else ("存%s" % sid.trim_prefix("slot_"))
-	var badge_tone: String = "bronze" if is_auto else ("jade" if (exists and compat) else "ebony")
-	hb.add_child(_tb.make_seal_stamp(badge_glyph, badge_tone, 32))
+	var seal_txt: String = "自動" if is_auto else ("損毀" if (exists and (corrupt or not compat)) else ("已存" if exists else "空卷"))
+	var seal := UISealBadge.new()
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	seal.setup(_assets, _tb, seal_txt, 36)
+	hb.add_child(seal)
 
 	var info_col := VBoxContainer.new()
 	info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	info_col.add_theme_constant_override("separation", 2)
 	hb.add_child(info_col)
 
 	var top_lbl := Label.new()
 	top_lbl.add_theme_font_override("font", _tb.bold_font())
 	top_lbl.add_theme_font_size_override("font_size", 15)
+	top_lbl.clip_text = true
+	top_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_tb.apply_bold_numeric_font(top_lbl)
 
 	var sub_lbl := Label.new()
 	sub_lbl.add_theme_font_size_override("font_size", 12)
+	sub_lbl.clip_text = true
+	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_tb.apply_numeric_font(sub_lbl)
 
 	if not exists:
-		top_lbl.text = "%s · 尚無存檔紀錄" % sid
-		top_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		top_lbl.text = "%s · 尚無存檔紀錄" % slot_title
+		top_lbl.add_theme_color_override("font_color", INK_SUB)
 		sub_lbl.text = "自動存檔槽位僅由系統每滿期自動寫入" if is_auto else "可於此手動槽位寫入當前商號進度"
-		sub_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		sub_lbl.add_theme_color_override("font_color", INK_SUB)
 	elif corrupt or not compat:
 		top_lbl.text = "%s · %s（%s）" % [
-			String(rec.get("save_label", sid)),
+			String(rec.get("save_label", slot_title)),
 			String(rec.get("incompat_reason", "版本不符")),
-			sid,
+			slot_title,
 		]
-		top_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
-		sub_lbl.text = "商號：%s ｜ 儲存時間：%s" % [
+		top_lbl.add_theme_color_override("font_color", INK_LOSS)
+		sub_lbl.text = "商號：%s · 儲存時間：%s" % [
 			String(rec.get("firm_name", "未知")),
 			String(rec.get("saved_time_text", "-")),
 		]
-		sub_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		sub_lbl.add_theme_color_override("font_color", INK_SUB)
 	else:
 		var tpd: int = maxi(1, int(rec.get("ticks_per_day", 24)))
 		var hour_in_day: int = maxi(0, int(rec.get("tick_index", 0))) % tpd
-		top_lbl.text = String(rec.get("save_label", sid))
-		top_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		sub_lbl.text = "商號：%s ｜ 母港：%s ｜ %s · 第%d日 %02d:00 ｜ 存於 %s" % [
+		top_lbl.text = String(rec.get("save_label", slot_title))
+		top_lbl.add_theme_color_override("font_color", INK_DARK)
+		sub_lbl.text = "商號：%s · 母港：%s · %s 第%d日 %02d:00 · 存於 %s" % [
 			String(rec.get("firm_name", "大明海商")),
 			String(rec.get("home_port_name_zh", "-")),
 			String(rec.get("era_date_text", "")),
@@ -441,13 +447,13 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 			hour_in_day,
 			String(rec.get("saved_time_text", "")),
 		]
-		sub_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		sub_lbl.add_theme_color_override("font_color", INK_SUB)
 
 	info_col.add_child(top_lbl)
 	info_col.add_child(sub_lbl)
 
 	var stats_col := VBoxContainer.new()
-	stats_col.custom_minimum_size = Vector2(210.0, 0.0)
+	stats_col.custom_minimum_size = Vector2(204.0, 0.0)
 	stats_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stats_col.add_theme_constant_override("separation", 2)
 	hb.add_child(stats_col)
@@ -457,7 +463,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	silver_lbl.add_theme_font_size_override("font_size", 14)
 	_tb.apply_bold_numeric_font(silver_lbl)
 	silver_lbl.text = ("庫銀：%s" % String(rec.get("player_silver_text", "0.00 兩"))) if (exists and not corrupt) else ""
-	silver_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	silver_lbl.add_theme_color_override("font_color", INK_DARK)
 	stats_col.add_child(silver_lbl)
 
 	var fleet_lbl := Label.new()
@@ -465,7 +471,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	fleet_lbl.add_theme_font_size_override("font_size", 12)
 	_tb.apply_numeric_font(fleet_lbl)
 	fleet_lbl.text = ("船隊 %d 支 / 共 %d 艘" % [int(rec.get("player_fleet_count", 0)), int(rec.get("player_ship_count", 0))]) if (exists and not corrupt) else ""
-	fleet_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	fleet_lbl.add_theme_color_override("font_color", INK_SUB)
 	stats_col.add_child(fleet_lbl)
 
 	var btn_box := HBoxContainer.new()
@@ -480,7 +486,9 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 			btn_save.name = "BtnSave_%s" % sid
 			btn_save.text = "覆蓋儲存" if exists else "寫入此格"
 			btn_save.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_save.add_theme_font_size_override("font_size", 14)
 			_tb.style_primary_button(btn_save, [10, 4], "regular")
+			UIMotion.attach_button_feedback(btn_save)
 			btn_save.pressed.connect(func() -> void: execute_save_to_slot(sid))
 			btn_box.add_child(btn_save)
 			row_btns["save"] = btn_save
@@ -488,15 +496,17 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 			var ro_lbl := Label.new()
 			ro_lbl.text = "唯讀自動格"
 			ro_lbl.add_theme_font_size_override("font_size", 12)
-			ro_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			ro_lbl.add_theme_color_override("font_color", INK_SUB)
 			btn_box.add_child(ro_lbl)
 	else:
 		var btn_load := Button.new()
 		btn_load.name = "BtnLoad_%s" % sid
 		btn_load.text = "載入"
 		btn_load.custom_minimum_size = Vector2(82.0, 34.0)
+		btn_load.add_theme_font_size_override("font_size", 14)
 		btn_load.disabled = not (exists and compat and not corrupt)
 		_tb.style_primary_button(btn_load, [10, 4], "regular")
+		UIMotion.attach_button_feedback(btn_load)
 		btn_load.pressed.connect(func() -> void: execute_load_slot(sid))
 		btn_box.add_child(btn_load)
 		row_btns["load"] = btn_load
@@ -506,7 +516,9 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 		btn_del.name = "BtnDelete_%s" % sid
 		btn_del.text = "刪除"
 		btn_del.custom_minimum_size = Vector2(68.0, 34.0)
+		btn_del.add_theme_font_size_override("font_size", 14)
 		_tb.style_danger_button(btn_del, [8, 4], "regular")
+		UIMotion.attach_button_feedback(btn_del)
 		btn_del.pressed.connect(func() -> void: execute_delete_slot(sid))
 		btn_box.add_child(btn_del)
 		row_btns["delete"] = btn_del
@@ -530,6 +542,7 @@ func _set_error(msg: String) -> void:
 		_error_lbl.text = msg
 	if _error_panel != null:
 		_error_panel.visible = not msg.is_empty()
+	_update_scroll_snap((_manual_slots if _active_tab == TAB_MANUAL else _auto_slots).size())
 
 
 func _clear_error() -> void:
@@ -540,10 +553,11 @@ func _show_confirm(action: String, slot_id: String, title_txt: String, body_txt:
 	_pending_action = action
 	_pending_slot_id = slot_id
 	_pending_label = extra_label
-	_confirm_title_lbl.text = title_txt
+	_confirm_plaque.set_title(title_txt, "")
 	_confirm_body_lbl.text = body_txt
 	_confirm_ok_btn.text = ok_text
 	_confirm_overlay.visible = true
+	UIMotion.open_modal(_confirm_card, _confirm_dim, UIMotion.is_instant())
 
 
 func cancel_pending_action() -> void:
@@ -583,11 +597,12 @@ func execute_save_to_slot(slot_id: String, custom_label: String = "", skip_confi
 
 	var rec: Dictionary = _find_slot_rec(slot_id)
 	if not skip_confirm and bool(rec.get("exists", false)):
+		var disp_slot: String = _format_slot_title(slot_id, _save_mgr.is_auto_slot(slot_id))
 		_show_confirm(
 			ACTION_OVERWRITE,
 			slot_id,
 			"確認覆蓋既有存檔",
-			"槽位 %s 已有存檔「%s」，確定要覆蓋嗎？" % [slot_id, String(rec.get("save_label", slot_id))],
+			"%s 已有存檔「%s」，確定要覆蓋嗎？" % [disp_slot, String(rec.get("save_label", disp_slot))],
 			"確認覆蓋",
 			use_lbl
 		)
@@ -611,11 +626,12 @@ func execute_load_slot(slot_id: String, skip_confirm: bool = false) -> Dictionar
 
 	var rec: Dictionary = _find_slot_rec(slot_id)
 	if not skip_confirm and _is_in_game and bool(rec.get("exists", false)):
+		var disp_slot: String = _format_slot_title(slot_id, _save_mgr.is_auto_slot(slot_id))
 		_show_confirm(
 			ACTION_LOAD_INGAME,
 			slot_id,
 			"確認讀取存檔",
-			"確定要讀取「%s」？目前進行中尚未儲存的進度將會遺失。" % String(rec.get("save_label", slot_id)),
+			"確定要讀取「%s」？目前進行中尚未儲存的進度將會遺失。" % String(rec.get("save_label", disp_slot)),
 			"確認載入"
 		)
 		return {"ok": false, "pending_confirm": true}
@@ -642,11 +658,12 @@ func execute_delete_slot(slot_id: String, skip_confirm: bool = false) -> Diction
 
 	var rec: Dictionary = _find_slot_rec(slot_id)
 	if not skip_confirm:
+		var disp_slot: String = _format_slot_title(slot_id, _save_mgr.is_auto_slot(slot_id))
 		_show_confirm(
 			ACTION_DELETE,
 			slot_id,
 			"確認刪除存檔",
-			"確定要永久刪除 %s（%s）嗎？此操作無法復原。" % [slot_id, String(rec.get("save_label", slot_id))],
+			"確定要永久刪除 %s（%s）嗎？此操作無法復原。" % [disp_slot, String(rec.get("save_label", disp_slot))],
 			"確認刪除"
 		)
 		return {"ok": false, "pending_confirm": true}

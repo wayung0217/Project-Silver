@@ -552,7 +552,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 	var toast_p: PanelContainer = _map_screen.call("get_toast_panel")
 	_assert_true(toast_p != null and toast_p.visible, "Gate1: ToastBanner 觸發後應可見")
 	if toast_p != null:
-		_assert_true(toast_p.get_theme_stylebox("panel") is StyleBoxFlat, "Gate1: ToastBanner 應採用 StyleBoxFlat 烏木牌")
+		_assert_true(toast_p.get_theme_stylebox("panel") is StyleBoxTexture, "Gate1: ToastBanner 應採用 StyleBoxTexture 烏木器物牌")
 		var tr: Rect2 = toast_p.get_global_rect()
 		_assert_true(tr.size.y >= 44.0 and tr.position.y >= 74.0, "Gate1: ToastBanner 高度應 >= 44 且不壓頂欄 (y=%.1f, h=%.1f)" % [tr.position.y, tr.size.y])
 

@@ -15,11 +15,13 @@ extends SceneTree
 
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
+const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const UI_MOTION_PATH: String = "res://ui/services/ui_motion.gd"
 const WIDGET_GALLERY_SCRIPT_PATH: String = "../tools/visual/widget_gallery_scene.gd"
+const SNAPSHOT_SAVE_DIR: String = "user://snapshot_saves_g8c_tmp"
 
 const DEFAULT_OUT_DIR: String = "artifacts/ui_snapshots"
 const DEFAULT_RES_LIST: String = "1920x1080"
@@ -30,6 +32,7 @@ const ALL_SCENES: Array[String] = [
 	"main_menu",
 	"new_game_setup",
 	"world_map_hud",
+	"city_interior",
 	"fleet_sidebar",
 	"market_trade",
 	"shipyard",
@@ -41,6 +44,7 @@ const ALL_SCENES: Array[String] = [
 	"player_workshop",
 	"auto_route",
 	"accounting",
+	"accounting_world",
 	"city_info",
 	"yamen_treasury",
 	"broker_guild",
@@ -151,10 +155,14 @@ func _run_all() -> void:
 		_scenes_list.size(),
 	])
 
+	UiRegistry.set_save_dir_override(SNAPSHOT_SAVE_DIR)
+	UiRegistry.get_save_manager().clear_all_saves_for_test()
+
 	for res in _res_list:
 		await _apply_resolution(res)
 		for st in _states_list:
 			_teardown_hosts()
+			UiRegistry.get_save_manager().clear_all_saves_for_test()
 			_current_state_tag = st
 			for sc in _scenes_list:
 				var ok: bool = await _prepare_and_capture(sc, res, st)
@@ -162,6 +170,8 @@ func _run_all() -> void:
 					_failures.append("scene_failed:%s_%dx%d_%s" % [sc, res.x, res.y, st])
 
 	_teardown_hosts()
+	UiRegistry.get_save_manager().clear_all_saves_for_test()
+	UiRegistry.set_save_dir_override("")
 	UiRegistry.set_session(null)
 	await _wait_frames(2)
 
@@ -410,6 +420,37 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 					"auto_repair_target_pct": 95,
 					"stops": st_list,
 				})
+	_seed_snapshot_saves(sess, state_tag)
+
+
+func _seed_snapshot_saves(sess: GameSession, state_tag: String) -> void:
+	if state_tag == "empty":
+		return
+	var mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	var need_manual: int = 3 if state_tag == "normal" else 8
+	var need_auto: int = 1 if state_tag == "normal" else 2
+	var base_unix: int = 1766100000
+	var labels_n: Array[String] = [
+		"廣東初啟 · 商棧開張",
+		"寧波航線 · 籌備造船",
+		"福州茶市 · 滿倉待機",
+	]
+	var labels_s: Array[String] = [
+		"廣東十三行萬利通海運總冊甲",
+		"閩粵廣長線循環運貿備份乙",
+		"南海造船塢三艦同造紀錄丙",
+		"市舶司港稅籌備捐輸備份丁",
+		"牙行密報與遠洋套利專冊戊",
+		"長崎生絲南洋香料調撥己",
+		"大明十六港商棧盤點備份庚",
+		"月港泉州遠航起錨存卷辛",
+	]
+	var chosen: Array[String] = labels_n if state_tag == "normal" else labels_s
+	for i in range(need_manual):
+		var sid: String = "slot_%02d" % (i + 1)
+		mgr.save_to_slot(sess, sid, chosen[i], {}, base_unix + i * 3600)
+	for ai in range(need_auto):
+		mgr.save_autosave(sess, {}, base_unix + 50000 + ai * 3600)
 
 
 
@@ -463,6 +504,18 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 	if scene_key == "new_game_setup":
 		var mm2: Control = _ensure_main_menu()
 		mm2.call("open_setup_modal")
+		var sm: Control = mm2.call("get_setup_modal") as Control
+		if sm != null:
+			if state_tag == "normal":
+				sm.call("select_port", "ningbo")
+				sm.call("select_ship", "fuchuan")
+				sm.call("set_firm_name", "四海通商號")
+			elif state_tag == "stress":
+				sm.call("select_port", "ningbo")
+				sm.call("select_ship", "fuchuan")
+				sm.call("set_firm_name", "廣東十三行萬利通遠洋大海運總商號")
+				sm.call("set_starting_silver", "200000")
+				sm.call("set_seed_value", 2147483647)
 		await _wait_frames(SETTLE_FRAMES)
 		return await _capture_view(scene_key, res, state_tag, mm2)
 
@@ -472,8 +525,10 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 	if ws == null:
 		return false
 
-	# 每個視窗截圖前先關閉舊彈窗，確保乾淨狀態
+	# 每個視窗截圖前先關閉舊彈窗並回到大海圖，確保乾淨狀態
 	ws.call("close_active_modal")
+	if String(ws.call("view_mode")) != "seamap":
+		ws.call("return_to_seamap")
 	var sys_m: Control = ws.call("get_system_menu_modal")
 	if sys_m != null and sys_m.visible:
 		sys_m.visible = false
@@ -504,6 +559,15 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 					sb.call("set_list_filter", "all")
 					sb.call("set_active_tab", 0)
 			ws.call("open_port_info_popup", home_port)
+		"city_interior":
+			if sb != null:
+				if state_tag == "empty":
+					sb.call("set_list_filter", "sailing")
+					sb.call("set_active_tab", 0)
+				else:
+					sb.call("set_list_filter", "all")
+					sb.call("set_active_tab", 0)
+			ws.call("enter_city_view", other_port if state_tag == "empty" else home_port)
 		"fleet_sidebar":
 			if sb != null:
 				if state_tag == "empty":
@@ -536,6 +600,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_auto_route_modal", fleet_id)
 		"accounting":
 			ws.call("open_accounting_modal", 0)
+		"accounting_world":
+			ws.call("open_accounting_modal", 2)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
 		"yamen_treasury", "maritime_office":

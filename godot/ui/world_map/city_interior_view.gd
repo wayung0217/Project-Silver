@@ -143,8 +143,8 @@ const BUILDING_SPECS: Array = [
 		"owner_tag": "我方實業",
 		"sub": "自有工坊與成本",
 		"route_modal": "city_workshop",
-		"gx": 5.0,
-		"gy": 1.1,
+		"gx": 5.9,
+		"gy": 1.0,
 		"w_tiles": 2,
 		"h_tiles": 2,
 		"is_player": true,
@@ -301,13 +301,14 @@ func _build_ui() -> void:
 	banner.add_child(bhb)
 
 	var icon_badge := PanelContainer.new()
-	icon_badge.add_theme_stylebox_override("panel", _tb.make_dark_header_badge_style(4, 4))
+	icon_badge.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, Color(0.45, 0.39, 0.33, 1.0)))
 	bhb.add_child(icon_badge)
 
 	_banner_icon = TextureRect.new()
 	_banner_icon.custom_minimum_size = Vector2(40.0, 40.0)
 	_banner_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_banner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_banner_icon.add_to_group("ui_decorative")
 	icon_badge.add_child(_banner_icon)
 
 	var bvb := VBoxContainer.new()
@@ -356,15 +357,17 @@ func _build_ui() -> void:
 		btn.offset_top = pt.y - PLAQUE_BASE_H * 0.5
 		btn.offset_right = pt.x + PLAQUE_BASE_W * 0.5
 		btn.offset_bottom = pt.y + PLAQUE_BASE_H * 0.5
-		if String(sp["route_modal"]) == "market_trade":
-			_tb.style_primary_button(btn, [10, 6], "full")
-		elif bool(sp["is_player"]):
+		var is_bronze_btn: bool = (String(sp["route_modal"]) == "market_trade") or bool(sp["is_player"])
+		if is_bronze_btn:
 			_tb.style_primary_button(btn, [10, 6], "full")
 		else:
 			_tb.style_secondary_button(btn, [10, 6], "full")
 		btn.pressed.connect(func() -> void: activate_building(bid))
 		UIMotion.attach_button_feedback(btn)
 		_building_layer.add_child(btn)
+
+		var fg_title: Color = Color("#1C1613") if is_bronze_btn else Color(0.99, 0.96, 0.89)
+		var fg_sub: Color = Color("#1C1613") if is_bronze_btn else Color(0.91, 0.86, 0.77)
 
 		var vb := VBoxContainer.new()
 		vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -383,14 +386,14 @@ func _build_ui() -> void:
 		tag_lbl.text = String(sp["owner_tag"])
 		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_lbl.add_theme_font_size_override("font_size", 12)
-		tag_lbl.add_theme_color_override("font_color", Color(0.95, 0.89, 0.72))
+		tag_lbl.add_theme_color_override("font_color", fg_sub)
 		top_r.add_child(tag_lbl)
 
 		var sz_lbl := Label.new()
 		sz_lbl.text = String(sp["size_tag"])
 		sz_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sz_lbl.add_theme_font_size_override("font_size", 12)
-		sz_lbl.add_theme_color_override("font_color", Color(0.86, 0.81, 0.72))
+		sz_lbl.add_theme_color_override("font_color", fg_sub)
 		_tb.apply_numeric_font(sz_lbl)
 		top_r.add_child(sz_lbl)
 
@@ -400,7 +403,7 @@ func _build_ui() -> void:
 		ttl_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ttl_lbl.add_theme_font_override("font", _tb.bold_font())
 		ttl_lbl.add_theme_font_size_override("font_size", 14)
-		ttl_lbl.add_theme_color_override("font_color", Color(0.99, 0.96, 0.89))
+		ttl_lbl.add_theme_color_override("font_color", fg_title)
 		vb.add_child(ttl_lbl)
 
 		var sub_lbl := Label.new()
@@ -408,7 +411,7 @@ func _build_ui() -> void:
 		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sub_lbl.add_theme_font_size_override("font_size", 12)
-		sub_lbl.add_theme_color_override("font_color", Color(0.91, 0.86, 0.77))
+		sub_lbl.add_theme_color_override("font_color", fg_sub)
 		_tb.apply_numeric_font(sub_lbl)
 		vb.add_child(sub_lbl)
 
@@ -542,6 +545,7 @@ func _refresh_quay_fleets() -> void:
 		s_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		s_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		s_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_ico.add_to_group("ui_decorative")
 		hb.add_child(s_ico)
 
 		var n_lbl := Label.new()

@@ -1,26 +1,34 @@
 extends Control
-## M7-2 批次三後統一「功能未開放」印匾彈窗（x=340, y=220, w=860, h=560）：
-## 統一承接餘下 2 個 M7-3 功能入口（⑤ 市舶司衙門、⑦ 牙行商會），
-## 套用淡底重器九宮格框架與宣紙內頁正中央烏木金邊印匾「功能未開放」。
+## G8C 批次三通用「功能未開放／預留」古籍印匾彈窗（x=340, y=220, w=860, h=560）：
+## 套用 UI_Panel_Drawer_Main、UIPlaqueHeader、UIInkDivider、UIPaperGridFrame、UISealBadge 與 UIMotion；
+## 維持 UNOPENED_TITLES／SEALS／DESCRIPTIONS 歸零契約。
 
 signal modal_closed()
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const UNOPENED_TITLES: Dictionary = {}
-
 const UNOPENED_SEALS: Dictionary = {}
-
 const UNOPENED_DESCRIPTIONS: Dictionary = {}
+
+const INK_DARK: Color = Color("#1E1815")
+const INK_SUB: Color = Color("#5C4938")
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _modal_id: String = ""
 
+var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
-var _hdr_seal_holder: HBoxContainer = null
+var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
+var _seal_badge: UISealBadge = null
 var _seal_lbl: Label = null
 var _body_lbl: Label = null
 
@@ -36,11 +44,12 @@ func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.58)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	_backdrop = ColorRect.new()
+	_backdrop.name = "PlaceholderBackdrop"
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = UIMotion.BACKDROP_COLOR
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_backdrop)
 
 	var rcfg: Dictionary = _assets.placeholder_modal_rect_cfg()
 	var top_h: int = _assets.hud_topbar_height()
@@ -63,106 +72,97 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	add_child(_frame_panel)
-	_tb.attach_parchment_surface(_frame_panel, 5.0)
-	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.60), 6)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "PlaceholderRootVBox"
 	root_vb.add_theme_constant_override("separation", 12)
 	_frame_panel.add_child(root_vb)
 
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(root_vb, 14, 10)
-	hdr.add_theme_constant_override("separation", 10)
-
-	_hdr_seal_holder = HBoxContainer.new()
-	_hdr_seal_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_hdr_seal_holder.add_child(_tb.make_seal_stamp("令", "bronze", 22))
-	hdr.add_child(_hdr_seal_holder)
-
-	_title_lbl = Label.new()
+	_plaque = UIPlaqueHeader.new()
+	_plaque.setup(_assets, _tb, "功能視窗", "港務與商會卷宗", true, false)
+	_plaque.close_requested.connect(close_modal)
+	root_vb.add_child(_plaque)
+	_title_lbl = _plaque.get_title_label()
 	_title_lbl.name = "PlaceholderModalTitle"
-	_title_lbl.text = "功能視窗"
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 20)
-	_title_lbl.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
-	hdr.add_child(_title_lbl)
 
-	var btn_close := Button.new()
-	btn_close.name = "BtnClosePlaceholderModal"
-	btn_close.text = "✕"
-	btn_close.custom_minimum_size = Vector2(36.0, 34.0)
-	btn_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tb.style_secondary_button(btn_close, [8, 4], "regular")
-	btn_close.pressed.connect(close_modal)
-	hdr.add_child(btn_close)
+	var btn_close: Button = _plaque.get_close_button()
+	if btn_close != null:
+		btn_close.name = "BtnClosePlaceholderModal"
+		btn_close.tooltip_text = "關閉（Esc）"
+
+	var div_top := UIInkDivider.new()
+	div_top.setup(_assets, 8, 2)
+	root_vb.add_child(div_top)
+
+	var grid_frame := UIPaperGridFrame.new()
+	grid_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid_frame.setup(_assets, _tb, [])
+	root_vb.add_child(grid_frame)
 
 	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_child(center)
+	grid_frame.body_container().add_child(center)
 
 	var seal_wrap := VBoxContainer.new()
 	seal_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	seal_wrap.add_theme_constant_override("separation", 18)
+	seal_wrap.add_theme_constant_override("separation", 16)
 	center.add_child(seal_wrap)
 
-	var plaque := PanelContainer.new()
-	var plaque_sb := StyleBoxFlat.new()
-	plaque_sb.bg_color = _assets.color_of("ebony_wood")
-	plaque_sb.border_color = _assets.color_of("bronze_gold")
-	plaque_sb.border_width_left = 3
-	plaque_sb.border_width_top = 3
-	plaque_sb.border_width_right = 3
-	plaque_sb.border_width_bottom = 3
-	plaque_sb.corner_radius_top_left = 6
-	plaque_sb.corner_radius_top_right = 6
-	plaque_sb.corner_radius_bottom_left = 6
-	plaque_sb.corner_radius_bottom_right = 6
-	plaque_sb.content_margin_left = 44.0
-	plaque_sb.content_margin_right = 44.0
-	plaque_sb.content_margin_top = 20.0
-	plaque_sb.content_margin_bottom = 20.0
-	plaque.add_theme_stylebox_override("panel", plaque_sb)
-	plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	seal_wrap.add_child(plaque)
+	var badge_holder := CenterContainer.new()
+	seal_wrap.add_child(badge_holder)
+	_seal_badge = UISealBadge.new()
+	_seal_badge.setup(_assets, _tb, "未啟", 48)
+	badge_holder.add_child(_seal_badge)
 
 	_seal_lbl = Label.new()
 	_seal_lbl.name = "PlaceholderSealLabel"
 	_seal_lbl.text = "功能未開放"
 	_seal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seal_lbl.add_theme_font_override("font", _tb.bold_font())
-	_seal_lbl.add_theme_font_size_override("font_size", 28)
-	_seal_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_bright"))
-	plaque.add_child(_seal_lbl)
+	_seal_lbl.add_theme_font_size_override("font_size", 24)
+	_seal_lbl.add_theme_color_override("font_color", INK_DARK)
+	seal_wrap.add_child(_seal_lbl)
+
+	var inner_div := UIInkDivider.new()
+	inner_div.custom_minimum_size = Vector2(360.0, 0.0)
+	inner_div.setup(_assets, 8, 2)
+	seal_wrap.add_child(inner_div)
 
 	_body_lbl = Label.new()
 	_body_lbl.name = "PlaceholderModalBody"
-	_body_lbl.custom_minimum_size = Vector2(620.0, 0.0)
+	_body_lbl.custom_minimum_size = Vector2(560.0, 0.0)
 	_body_lbl.text = "此功能模組將於後續階段開放。"
 	_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body_lbl.add_theme_font_size_override("font_size", 15)
-	_body_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_body_lbl.add_theme_color_override("font_color", INK_SUB)
 	seal_wrap.add_child(_body_lbl)
 
 
 func open_modal(modal_id: String, subtitle: String = "") -> void:
 	_modal_id = modal_id
-	for ch in _hdr_seal_holder.get_children():
-		_hdr_seal_holder.remove_child(ch)
-		ch.queue_free()
-	_hdr_seal_holder.add_child(_tb.make_seal_stamp(String(UNOPENED_SEALS.get(modal_id, "令")), "bronze", 22))
-	_title_lbl.text = String(UNOPENED_TITLES.get(modal_id, "功能視窗"))
+	var seal_txt: String = String(UNOPENED_SEALS.get(modal_id, "未啟"))
+	if seal_txt.length() == 1:
+		seal_txt = "未啟"
+	if _seal_badge != null:
+		_seal_badge.set_seal_text(seal_txt)
+	var title_txt: String = String(UNOPENED_TITLES.get(modal_id, "功能視窗"))
+	if _plaque != null:
+		_plaque.set_title(title_txt, subtitle if not subtitle.is_empty() else "港務與商會卷宗")
 	var base_desc: String = String(UNOPENED_DESCRIPTIONS.get(modal_id, "此功能模組將於後續批次開放。"))
 	_body_lbl.text = base_desc if subtitle.is_empty() else ("%s\n（%s）" % [base_desc, subtitle])
 	visible = true
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
 func close_modal() -> void:
 	if not visible:
 		return
-	visible = false
-	modal_closed.emit()
+	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+		visible = false
+		modal_closed.emit()
+	)
 
 
 func current_modal_id() -> String:

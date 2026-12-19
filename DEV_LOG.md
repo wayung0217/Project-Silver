@@ -920,3 +920,29 @@
   - 關聯煙霧測試（修改定案前已跑通）：`m6_batch2_seamap_smoke.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch3_autoroute_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd` 全數 `EXIT=0`；`g7c_batch1_core_and_ui_stability.gd` Suite 1（M7-3 六大面板跨 Tick 原地更新與首擊防吞）與 Suite 2 通過（Suite 3 因前批次 4 腳本合併跑滿 10 分鐘逾時中斷）。
   - `golden_runner.gd`：`EXIT=0`（全部 `378,201` 項檢查 `0` 誤差，`m5_world 16city_14d` 耗時 `46,476 ms`）。
 - **未完成／待驗證**：其餘業務彈窗（雙價市場路線 1B、造船塢、商棧、自動航線、住宅、工坊、帳房、城情、市舶司、牙行、開局設置、存讀檔與系統選單）留待 G8C 分批換裝；`g7c_batch1_core_and_ui_stability.gd` Suite 3 獨立完整重跑與本分支雲端 CI 狀態待後續確認。
+
+---
+
+## 2026-12-19｜G8C-Core-Popups-Overhaul：全遊戲 14 支業務／外圍彈窗全面器物化、路線 1B 市場、散商名字池與 G8 里程碑收官
+
+- **開發分支與保護區邊界**：自 `G8B-UI-Primitives-And-HUD`（`1d10397`）切出 `G8C-Core-Popups-Overhaul`；核心模擬凍結區（`src/`、`tests/`、`data/`、`.github/`、`godot/core/`、`godot/tests/golden_runner.gd` 與 `tools/visual/aesthetic_thresholds.json`）維持 **0 修改**。
+- **三批次進度摘要**：
+  - **Batch 1（`86c45ca`）**：完成《港口雙價市場》（路線 1B 極簡單行銅牌快按＋`UIPaperGridFrame` 宣紙折線圖＋保留 `CHANNEL_MARKET_WH`）、《造船塢》（微凹貨物圖示槽＋算珠量表＋`UISealBadge` 雙字朱印＋2 欄微卡）與《帳房總冊》（雙重朱絲總帳＋`EB Garamond` 對齊）全面換裝，通過 `18/18 PASS (6/6)` 強制視覺閘門。
+  - **Batch 2（`4b6efe5`）**：完成七大營運與城內機能彈窗（商棧、自動航線、牙行商會、工坊、住宅、城情、市舶司）＋城內主畫面導覽按鈕換裝，嚴守公私分離、航線併入總損益、M7-3 跨 Tick `get_instance_id()` 原地池化（含 `OptionButton` 展開防 `.clear()`）及禁用 Unicode 零殘留；並補回 2 處 Batch 1 測試契約字串。
+  - **Batch 3（本收官提交）**：
+    - **散商名字池（預留贊助人擴充架構）**：新增純整數零浮點 `godot/ui/config/npc_merchant_name_pool.json`（內建 22 組明代嘉靖東亞／南洋史實 4～5 字商號，日後可直接擴充至 50/200 組免改程式碼）；於 `game_session.gd` 以完全獨立於 `godot/core/` RNG 之外的純整數 Fisher-Yates 洗牌開局隨機分配，整局鎖定並透過 `ui_session_save_state`（`npc_trader_name_seed`、`npc_trader_name_map`）隨存讀檔 100% 還原（相容既有 v1 存檔與核心雜湊）；統一接通帳房天下 22 商、市舶司選舉、牙行與船隊名稱（`0` 個 `trader_*` 外露）。
+    - **最後 4 支外圍彈窗換裝與 `city_interior` 修正**：完成 `new_game_setup_modal.gd`、`save_load_modal.gd`（可見標題改顯示 `手動卷宗 01` / `自動卷宗 1` 避開黑名單 `slot_0`）、`system_menu_modal.gd`（去 `(Esc)`、改沉穩古朱砂漆色離開鈕）與 `placeholder_modal.gd` 器物化換裝（`dev_console_panel.gd` 依第 18 條豁免不動）；`theme_builder.gd` 將 `style_ebony_plaque_banner` 與 `style_framed_parchment_box` 全面改為紋理 `StyleBoxTexture`／微凹卡；`city_interior_view.gd`（遵守第 22 條不動畫布邊界）將 `bldg_player_workshop` 微調至 `gx=5.9, gy=1.0` 消除與牙行 `839.4 px²` 重疊，並將青銅按鈕副標字色加深至 `#1C1613`（對比 `5.18:1`）。
+    - **舊測試契約對齊與筆誤修正**：更新 `godot/tests/m6_ui_smoke_runner.gd:555` 的舊 `ToastBanner` 斷言（`StyleBoxFlat` → `StyleBoxTexture`，符合第 18 條）；於 `godot/tests/g6b_batch2_ui_saveload_smoke.gd` 補入散商名字池 22 名不重複、零 `trader_` 外露、同種子確定性／異種子相異排列與讀檔 100% 還原斷言（初跑修正新增段 `switch_tab` → `set_active_tab` 筆誤後通過）；`tools/visual/ui_snapshot_runner.gd` 補齊 `city_interior` 與 `accounting_world` 快照場景。
+- **踩坑與修正紀錄**：
+  - `city_interior` 初次視覺閘門攔截 `BtnIso_bldg_broker` 與 `BtnIso_bldg_player_workshop` 重疊 `839.4 px²` 及銅鈕副標對比 `4.33:1`，修正座標與 `#1C1613` 墨色後全數 `6/6 PASS`。
+  - `game_session.gd:7009` 舊註解含帶圈數字 `⑦`（`0x2466`），改為 `7.` 後 9 支修改 UI 腳本禁用 Unicode 掃描歸零。
+  - `g6b_batch2_ui_saveload_smoke.gd` 新增斷言初跑誤呼 `switch_tab`，改為 `set_active_tab` 後通過；`m6_ui_smoke_runner.gd:555` 因 `style_ebony_plaque_banner` 換裝紋理失敗，改驗 `StyleBoxTexture` 後通過。
+- **定稿後全量驗證結果（最後一行修改後執行）**：
+  - 強制視覺閘門（共 **32/32 PASS (6/6 YES)**，`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`）：
+    - `artifacts/g8c_batch3_gate`（`new_game_setup,save_load,system_menu,city_interior` × 雙解析度 × 三態，`24/24 PASS`）：留白率 `29.3%–45.7%`、最低對比 `5.18:1–6.93:1`、偏色 `0.00%–0.47%`。
+    - `artifacts/g8c_batch3_traders_gate`（`yamen_election,accounting_world` × 雙解析度 × `normal/stress`，`8/8 PASS`）：留白率 `47.7%–60.3%`、最低對比 `5.75:1–5.84:1`、偏色 `0.00%`，全 8 份快照 `controls` 文字 `TOTAL_TRADER_LEAKS=0`（`accounting_world` 命中全 22 家中文商號、`yamen_election` 命中 `1`/`9` 家）。
+  - 全庫靜態總審計（`artifacts/g8c_final_audit` vs G8A 基線 `artifacts/visual_audit`）：62 張 PNG 零白邊警示；正式 UI 靜態 `StyleBoxFlat` `46 -> 40`、`ColorRect` `79 -> 42`、`qa_reconcile_text` `5 -> 0`、`status_ready` `20 -> 15`（靜態 `close_esc_suffix` `7 -> 17` 僅因 `(Esc)` 外移至隱藏 `tooltip_text`，畫面實渲染黑名單為 `0`）。
+  - 靜態與零浮點檢查：Python 零浮點 `9/9`（`floats=0`）、Godot `StrictJson.parse(txt, false)` `9/9`（`bad=0`）、CI 靜態檢查 `OK`（修改 `m6_ui_smoke_runner.gd` 後重跑亦 `OK`）、9 支修改 UI 腳本禁用 Unicode `0` 命中、黃金檔 31 份檢查通過。
+  - **13 支獨立 Godot 回歸測試全數 `EXIT=0`**：`g6b_batch1_saveload_parity`、`g6b_batch2_ui_saveload_smoke`（含散商名字池全契約）、`m6_batch1_smoke`（`font_source=ming_trade_kai`、`assets=62/62`）、`m6_batch2_seamap_smoke`、`m6_batch3_market_smoke`、`m6_ui_smoke_runner`（`day=25 fleets=2 silver_raw=103262859 redlines=0`）、`g7a_batch2_shipyard_ui_smoke`、`g7b_batch2_industry_warehouse_ui_smoke`、`g7b_batch3_autoroute_ui_smoke`、`g7c_batch1_core_and_ui_stability`（Suite 1/2/3 全數通過）、`g7c_batch2_yamen_mayor_ui_smoke`、`g7c_batch3_broker_guild_ui_smoke`、`golden_runner`（`378,201` 項檢查 `0` 誤差，`m5_world 16city_14d` 耗時 `49,591 ms`）。
+- **未完成／待驗證**：本分支僅於本地全綠後執行單次 `git push`，雲端 GitHub Actions 剛觸發尚未等待結果；`city_interior_view.gd` 51 項大明城市建築美術貼圖匯入與「市舶司去西式選舉化」玩法重設計依第 22 條維持於後續階段推進；Windows 桌機真機 2K/1080p 手感實測尚未進行。
+

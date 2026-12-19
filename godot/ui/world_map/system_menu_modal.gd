@@ -1,7 +1,7 @@
 extends Control
-## G6B Batch 2 遊戲內明代烏木金邊「系統選單」彈窗（置中 460×500）：
-## 呼出時自動暫停模擬流速；內含「繼續遊戲／儲存進度／讀取進度／返回主選單／離開遊戲」5 鈕，
-## 並附遊戲內二次確認牌防誤觸退出。
+## G8C 批次三遊戲內「系統選單」彈窗（置中 460×500）：
+## 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UIInkDivider、UIPaperGridFrame 與 UIMotion；
+## 呼出時自動暫停模擬流速，表面清零 (Esc) 括號提示並保留遊戲內二次確認牌。
 
 signal resume_requested()
 signal save_requested()
@@ -11,21 +11,30 @@ signal quit_game_confirmed()
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 
-const BTN_WIDTH: float = 300.0
-const BTN_HEIGHT: float = 46.0
+const BTN_WIDTH: float = 296.0
+const BTN_HEIGHT: float = 44.0
 const CONFIRM_RETURN_MENU: String = "return_menu"
 const CONFIRM_QUIT_GAME: String = "quit_game"
+const INK_DARK: Color = Color("#1E1815")
+const INK_SUB: Color = Color("#5C4938")
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _buttons: Dictionary = {}
 var _pending_confirm: String = ""
 
+var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
 var _confirm_overlay: Control = null
-var _confirm_title_lbl: Label = null
+var _confirm_dim: ColorRect = null
+var _confirm_card: PanelContainer = null
+var _confirm_plaque: UIPlaqueHeader = null
 var _confirm_body_lbl: Label = null
 
 
@@ -40,11 +49,12 @@ func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.66)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	_backdrop = ColorRect.new()
+	_backdrop.name = "SystemMenuBackdrop"
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = UIMotion.BACKDROP_COLOR
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -58,49 +68,46 @@ func _build_ui() -> void:
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
 	center.add_child(_frame_panel)
-	_tb.attach_parchment_surface(_frame_panel, 5.0)
-	_tb.attach_drop_shadow(_frame_panel, Vector2(8.0, 10.0), 22, Color(0.05, 0.04, 0.03, 0.62), 6)
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "SystemMenuRootVBox"
-	_root_vbox.add_theme_constant_override("separation", 12)
+	_root_vbox.add_theme_constant_override("separation", 10)
 	_frame_panel.add_child(_root_vbox)
 
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(_root_vbox, 14, 10)
-	hdr.add_theme_constant_override("separation", 10)
-	hdr.add_child(_tb.make_seal_stamp("系", "bronze", 24))
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "系統選單", "時辰暫歇 · 帳冊留存", true, true)
+	plaque.close_requested.connect(func() -> void: resume_requested.emit())
+	_root_vbox.add_child(plaque)
+	var title_lbl: Label = plaque.get_title_label()
+	if title_lbl != null:
+		title_lbl.name = "SystemMenuTitle"
+	var close_btn: Button = plaque.get_close_button()
+	if close_btn != null:
+		close_btn.name = "BtnSysCloseTop"
+		close_btn.tooltip_text = "繼續遊戲（Esc）"
 
-	var title_col := VBoxContainer.new()
-	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 1)
-	hdr.add_child(title_col)
+	var div_top := UIInkDivider.new()
+	div_top.setup(_assets, 8, 1)
+	_root_vbox.add_child(div_top)
 
-	var title_lbl := Label.new()
-	title_lbl.name = "SystemMenuTitle"
-	title_lbl.text = "系統選單"
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 21)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	title_col.add_child(title_lbl)
-
-	var sub_lbl := Label.new()
-	sub_lbl.text = "時間已暫停 · 按 Esc 鍵可繼續遊戲"
-	sub_lbl.add_theme_font_size_override("font_size", 12)
-	sub_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_sub"))
-	title_col.add_child(sub_lbl)
+	var paper_frame := UIPaperGridFrame.new()
+	paper_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	paper_frame.setup(_assets, _tb, [])
+	_root_vbox.add_child(paper_frame)
 
 	var btn_list := VBoxContainer.new()
+	btn_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	btn_list.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_list.add_theme_constant_override("separation", 11)
-	_root_vbox.add_child(btn_list)
+	btn_list.add_theme_constant_override("separation", 10)
+	paper_frame.body_container().add_child(btn_list)
 
 	var specs: Array = [
-		{"id": "resume", "text": "繼續遊戲", "style": "primary"},
-		{"id": "save", "text": "儲存進度", "style": "secondary"},
-		{"id": "load", "text": "讀取進度", "style": "secondary"},
-		{"id": "return_menu", "text": "返回主選單", "style": "secondary"},
-		{"id": "quit", "text": "離開遊戲", "style": "danger"},
+		{"id": "resume", "text": "繼續遊戲", "style": "primary", "tip": "繼續遊戲（Esc）"},
+		{"id": "save", "text": "儲存進度", "style": "secondary", "tip": "開啟手動存檔卷宗"},
+		{"id": "load", "text": "讀取進度", "style": "secondary", "tip": "讀取既有航海存檔"},
+		{"id": "return_menu", "text": "返回主選單", "style": "secondary", "tip": "退出當前海圖並返回主選單"},
+		{"id": "quit", "text": "離開遊戲", "style": "danger", "tip": "關閉《白銀世紀》"},
 	]
 	for sp_v in specs:
 		var sp: Dictionary = sp_v as Dictionary
@@ -108,17 +115,19 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.name = "BtnSys_" + bid
 		btn.text = String(sp["text"])
+		btn.tooltip_text = String(sp["tip"])
 		btn.custom_minimum_size = Vector2(BTN_WIDTH, BTN_HEIGHT)
 		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		btn.add_theme_font_override("font", _tb.bold_font())
 		btn.add_theme_font_size_override("font_size", 16)
 		var sty: String = String(sp["style"])
 		if sty == "primary":
-			_tb.style_primary_button(btn, [14, 6], "regular")
+			_tb.style_primary_button(btn, [14, 6], "full")
 		elif sty == "danger":
-			_tb.style_danger_button(btn, [14, 6], "regular")
+			_tb.style_danger_button(btn, [14, 6], "full")
 		else:
-			_tb.style_secondary_button(btn, [14, 6], "regular")
+			_tb.style_secondary_button(btn, [14, 6], "full")
+		UIMotion.attach_button_feedback(btn)
 		btn_list.add_child(btn)
 		_buttons[bid] = btn
 
@@ -139,39 +148,49 @@ func _build_confirm_overlay() -> void:
 	_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_confirm_overlay)
 
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.06, 0.05, 0.04, 0.56)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_confirm_overlay.add_child(dim)
+	_confirm_dim = ColorRect.new()
+	_confirm_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_dim.color = UIMotion.BACKDROP_COLOR
+	_confirm_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm_overlay.add_child(_confirm_dim)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_confirm_overlay.add_child(center)
 
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(420.0, 0.0)
-	_tb.style_ebony_plaque_banner(card, 24, 18)
-	center.add_child(card)
+	_confirm_card = PanelContainer.new()
+	_confirm_card.name = "SystemConfirmFrame"
+	_confirm_card.custom_minimum_size = Vector2(460.0, 0.0)
+	_tb.style_parchment_panel(_confirm_card)
+	center.add_child(_confirm_card)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
-	card.add_child(vb)
+	_confirm_card.add_child(vb)
 
-	_confirm_title_lbl = Label.new()
-	_confirm_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_confirm_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_confirm_title_lbl.add_theme_font_size_override("font_size", 18)
-	_confirm_title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	vb.add_child(_confirm_title_lbl)
+	_confirm_plaque = UIPlaqueHeader.new()
+	_confirm_plaque.setup(_assets, _tb, "確認操作", "", false, true)
+	_confirm_plaque.set_title_alignment(HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(_confirm_plaque)
+
+	var div_c := UIInkDivider.new()
+	div_c.setup(_assets, 8, 1)
+	vb.add_child(div_c)
 
 	_confirm_body_lbl = Label.new()
 	_confirm_body_lbl.custom_minimum_size = Vector2(360.0, 0.0)
 	_confirm_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_confirm_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_body_lbl.add_theme_font_size_override("font_size", 14)
-	_confirm_body_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+	_confirm_body_lbl.add_theme_color_override("font_color", INK_DARK)
 	vb.add_child(_confirm_body_lbl)
+
+	var note_lbl := Label.new()
+	note_lbl.text = "建議先返回保存當前航海帳冊。"
+	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note_lbl.add_theme_font_size_override("font_size", 12)
+	note_lbl.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(note_lbl)
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -180,15 +199,19 @@ func _build_confirm_overlay() -> void:
 
 	var btn_no := Button.new()
 	btn_no.text = "返回"
-	btn_no.custom_minimum_size = Vector2(116.0, 34.0)
+	btn_no.custom_minimum_size = Vector2(124.0, 36.0)
+	btn_no.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_no, [12, 4], "regular")
+	UIMotion.attach_button_feedback(btn_no)
 	btn_no.pressed.connect(cancel_pending_action)
 	hb.add_child(btn_no)
 
 	var btn_yes := Button.new()
 	btn_yes.text = "確定"
-	btn_yes.custom_minimum_size = Vector2(116.0, 34.0)
+	btn_yes.custom_minimum_size = Vector2(124.0, 36.0)
+	btn_yes.add_theme_font_size_override("font_size", 14)
 	_tb.style_danger_button(btn_yes, [12, 4], "regular")
+	UIMotion.attach_button_feedback(btn_yes)
 	btn_yes.pressed.connect(confirm_pending_action)
 	hb.add_child(btn_yes)
 
@@ -198,13 +221,18 @@ func open_modal() -> void:
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
 	visible = true
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
 func close_modal() -> void:
 	_pending_confirm = ""
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
-	visible = false
+	if not visible:
+		return
+	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+		visible = false
+	)
 
 
 func request_return_to_menu(skip_confirm: bool = false) -> void:
@@ -213,9 +241,10 @@ func request_return_to_menu(skip_confirm: bool = false) -> void:
 		return_to_menu_confirmed.emit()
 		return
 	_pending_confirm = CONFIRM_RETURN_MENU
-	_confirm_title_lbl.text = "返回主選單"
+	_confirm_plaque.set_title("返回主選單", "")
 	_confirm_body_lbl.text = "尚未儲存的遊戲進度將會遺失，確定要返回主選單嗎？"
 	_confirm_overlay.visible = true
+	UIMotion.open_modal(_confirm_card, _confirm_dim, UIMotion.is_instant())
 
 
 func request_quit_game(skip_confirm: bool = false) -> void:
@@ -224,9 +253,10 @@ func request_quit_game(skip_confirm: bool = false) -> void:
 		quit_game_confirmed.emit()
 		return
 	_pending_confirm = CONFIRM_QUIT_GAME
-	_confirm_title_lbl.text = "離開遊戲"
+	_confirm_plaque.set_title("離開遊戲", "")
 	_confirm_body_lbl.text = "尚未儲存的遊戲進度將會遺失，確定要離開《白銀世紀》嗎？"
 	_confirm_overlay.visible = true
+	UIMotion.open_modal(_confirm_card, _confirm_dim, UIMotion.is_instant())
 
 
 func confirm_pending_action() -> void:

@@ -233,7 +233,35 @@ func _run_all() -> void:
 	await process_frame
 	var acct_modal: Node = screen.call("get_accounting_modal") as Node
 	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號 · 帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
+	acct_modal.call("set_active_tab", 2)
+	await process_frame
+	_assert_true(not _node_tree_contains_text(acct_modal, "trader_"), "帳房天下二十二商分頁不得外露 trader_ 內部代號")
 	screen.call("close_active_modal")
+	screen.call("open_yamen_modal", "ningbo", 1)
+	await process_frame
+	var yamen_modal: Node = screen.call("get_yamen_modal") as Node
+	_assert_true(not _node_tree_contains_text(yamen_modal, "trader_"), "市舶司選舉排行分頁不得外露 trader_ 內部代號")
+	screen.call("close_active_modal")
+
+	var saved_name_map: Dictionary = session.npc_trader_name_map()
+	_assert_eq_int(saved_name_map.size(), 22, "本局散商名字池應精確綁定 22 位散商")
+	var seen_npc_names: Dictionary = {}
+	for tid_k in saved_name_map.keys():
+		var tid_s: String = String(tid_k)
+		var nm_s: String = String(saved_name_map[tid_k])
+		_assert_true(not nm_s.is_empty() and not ("trader_" in nm_s), "散商中文商號不得為空或含 trader_: %s -> %s" % [tid_s, nm_s])
+		_assert_true(not seen_npc_names.has(nm_s), "散商中文商號不得重複: %s" % nm_s)
+		seen_npc_names[nm_s] = true
+		_assert_true(not ("trader_" in session.trader_display_name(tid_s)), "trader_display_name 不得外露 trader_: %s" % session.trader_display_name(tid_s))
+
+	var gs_a := GameSession.new()
+	var gs_a_same := GameSession.new()
+	var gs_b := GameSession.new()
+	_assert_true(bool(gs_a.start_new_game(42, {"npc_name_seed": 10001}).get("ok", false)), "測試種子 A 開局應成功")
+	_assert_true(bool(gs_a_same.start_new_game(42, {"npc_name_seed": 10001}).get("ok", false)), "相同種子 A 重開應成功")
+	_assert_true(bool(gs_b.start_new_game(42, {"npc_name_seed": 20002}).get("ok", false)), "測試種子 B 開局應成功")
+	_assert_true(gs_a.npc_trader_name_map() == gs_a_same.npc_trader_name_map(), "相同 npc_name_seed 應產生完全相同之散商商號映射")
+	_assert_true(gs_a.npc_trader_name_map() != gs_b.npc_trader_name_map(), "不同 npc_name_seed 應抽出不同排列之散商商號")
 	_assert_five_redlines(session.world(), "寧波自訂開局")
 
 	# 3. 系統選單暫停／恢復與手動存檔 slot_01
@@ -365,6 +393,7 @@ func _run_all() -> void:
 	_assert_true(reg_sess != null and reg_sess.is_ready(), "載入後 UiRegistry 應持有有效會話")
 	_assert_eq_str(reg_sess.player_display_name(), "四海通商號", "載入後商號應為四海通商號")
 	_assert_eq_str(reg_sess.player_home_port_id(), "ningbo", "載入後母港應為寧波")
+	_assert_true(reg_sess.npc_trader_name_map() == saved_name_map, "讀檔後 22 家散商中文商號映射必須與存檔前 100%% 一致")
 
 	var screen2: Node = map_ps.instantiate()
 	root.add_child(screen2)

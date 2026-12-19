@@ -126,17 +126,17 @@ func style_compact_secondary_button(btn: Button, content_override: Variant = nul
 
 
 func style_danger_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.22, 0.54, 0.46, 1.0), variant)
-	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.30, 0.62, 0.52, 1.0), variant)
-	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.95, 0.42, 0.36, 1.0), variant)
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.04, 0.60, 0.52, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.12, 0.66, 0.58, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.88, 0.48, 0.42, 1.0), variant)
 	btn.add_theme_stylebox_override("normal", norm_sb)
 	btn.add_theme_stylebox_override("hover", hov_sb)
 	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
 	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.95))
-	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.86, 0.82))
+	btn.add_theme_color_override("font_hover_color", Color(0.99, 0.96, 0.91))
+	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.86, 0.80))
 	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
 	btn.add_theme_constant_override("outline_size", 0)
 
@@ -242,47 +242,12 @@ func style_topbar_panel(panel: PanelContainer, content_override: Variant = null)
 
 
 func style_ebony_plaque_banner(panel: PanelContainer, pad_h: int = 22, pad_v: int = 10) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("ebony_header_bg")
-	sb.border_color = _assets.color_of("toast_border")
-	sb.border_width_left = 2
-	sb.border_width_top = 2
-	sb.border_width_right = 2
-	sb.border_width_bottom = 2
-	sb.corner_radius_top_left = 4
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_left = 4
-	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.52)
-	sb.shadow_size = 14
-	sb.shadow_offset = Vector2(6.0, 8.0)
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
+	var sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [pad_h, pad_v], Color(1.0, 1.0, 1.0, 1.0), "full")
 	panel.add_theme_stylebox_override("panel", sb)
 
 
 func style_framed_parchment_box(panel: PanelContainer, pad_h: int = 12, pad_v: int = 10) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_card")
-	sb.border_color = _assets.color_of("ebony_wood")
-	sb.border_width_left = 3
-	sb.border_width_top = 3
-	sb.border_width_right = 3
-	sb.border_width_bottom = 3
-	sb.corner_radius_top_left = 4
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_left = 4
-	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.45)
-	sb.shadow_size = 12
-	sb.shadow_offset = Vector2(5.0, 7.0)
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", make_recessed_card_stylebox(pad_h, pad_v))
 
 
 func attach_parchment_surface(panel: PanelContainer, bleed_px: float = 5.0) -> void:

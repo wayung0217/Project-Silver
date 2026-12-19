@@ -138,6 +138,12 @@ func set_tab_disabled(idx: int, is_disabled: bool, tip: String = "") -> void:
 	UIMotion.sync_button_state(btn)
 
 
+func set_tab_label(idx: int, label_text: String) -> void:
+	if idx < 0 or idx >= _buttons.size():
+		return
+	_buttons[idx].text = label_text
+
+
 func _on_tab_pressed(idx: int) -> void:
 	if idx == _active_index:
 		return

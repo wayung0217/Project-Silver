@@ -37,6 +37,21 @@ const WorldSave = preload("res://core/world/world_save.gd")
 const DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const PORT_TIERS_PATH: String = "res://ui/config/port_tier_rules.json"
 const MAP_LAYOUT_PATH: String = "res://ui/config/sea_map_layout.json"
+const NPC_MERCHANT_NAME_POOL_PATH: String = "res://ui/config/npc_merchant_name_pool.json"
+
+const NPC_NAME_LCG_MUL: int = 1103515245
+const NPC_NAME_LCG_INC: int = 12345
+const NPC_NAME_LCG_MASK: int = 2147483647
+const NPC_NAME_LCG_WARMUP: int = 3
+const NPC_NAME_SEED_XOR: int = 73856093
+
+const DEFAULT_NPC_MERCHANT_NAMES: PackedStringArray = [
+	"汪氏義和號", "林記通洋行", "范氏順風號", "陳記福海行", "何氏萬順號",
+	"程記寶源號", "許氏廣利行", "沈記協和號", "吳氏永泰號", "鄭記靖海行",
+	"黃氏德順號", "蔡記振遠行", "葉氏裕豐號", "周記海安行", "謝氏隆興號",
+	"蘇記瑞祥號", "羅氏恆昌行", "徐記大通號", "郭氏信義行", "張記泰來號",
+	"施氏興隆行", "潘記同德號",
+]
 
 const DEFAULT_DEFAULTS: Dictionary = {
 	"player_id": "player_1",
@@ -124,6 +139,7 @@ var _defaults: Dictionary = {}
 var _tier_rules: Dictionary = {}
 var _layout: Dictionary = {}
 var _default_layout_nodes: Dictionary = {}
+var _npc_name_pool_entries: Array = []
 
 var _built: Dictionary = {}
 var _world: World = null
@@ -137,6 +153,8 @@ var _goods_meta_by_id: Dictionary = {}
 var _ships_meta_by_id: Dictionary = {}
 var _active_goods_list: Array = []
 var _trader_archetypes_by_id: Dictionary = {}
+var _npc_trader_name_seed: int = 0
+var _npc_trader_name_map: Dictionary = {}
 
 var _player_id: String = "player_1"
 var _player_display_name: String = "大明海商"
@@ -183,6 +201,14 @@ func _load_configs() -> void:
 	var lay_res: Dictionary = _parse_json_file(MAP_LAYOUT_PATH)
 	_layout = (lay_res["value"] as Dictionary) if bool(lay_res.get("ok", false)) else {"map_width": 3200, "map_height": 2400, "nodes": {}}
 	_default_layout_nodes = (_layout.get("nodes", {}) as Dictionary).duplicate(true)
+
+	var pool_res: Dictionary = _parse_json_file(NPC_MERCHANT_NAME_POOL_PATH)
+	_npc_name_pool_entries.clear()
+	if bool(pool_res.get("ok", false)) and (pool_res.get("value", null) is Dictionary):
+		var p_dict: Dictionary = pool_res["value"] as Dictionary
+		var entries_v: Variant = p_dict.get("entries", [])
+		if entries_v is Array:
+			_npc_name_pool_entries = (entries_v as Array).duplicate(true)
 
 
 func is_ready() -> bool:
@@ -536,6 +562,8 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	else:
 		_player_account_ref = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
 	_trader_archetypes_by_id = (_built.get("trader_archetypes", {}) as Dictionary).duplicate()
+	var npc_name_seed: int = int(player_start_overrides["npc_name_seed"]) if player_start_overrides.has("npc_name_seed") else use_seed
+	_assign_npc_trader_names(npc_name_seed)
 	_index_metadata()
 	_port_tier_ratchet.clear()
 	_refresh_port_tiers()
@@ -911,6 +939,140 @@ func player_account_ref() -> Array:
 	return _player_account_ref.duplicate()
 
 
+func _npc_pool_unique_names() -> PackedStringArray:
+	var out := PackedStringArray()
+	var seen: Dictionary = {}
+	for entry_v in _npc_name_pool_entries:
+		if not (entry_v is Dictionary):
+			continue
+		var nm: String = String((entry_v as Dictionary).get("name", "")).strip_edges()
+		if not nm.is_empty() and not seen.has(nm):
+			seen[nm] = true
+			out.append(nm)
+	if out.is_empty():
+		for def_nm in DEFAULT_NPC_MERCHANT_NAMES:
+			if not seen.has(def_nm):
+				seen[def_nm] = true
+				out.append(def_nm)
+	return out
+
+
+func _collect_sorted_trader_ids() -> PackedStringArray:
+	var seen: Dictionary = {}
+	var ids: Array[String] = []
+	for tid_v in _trader_archetypes_by_id.keys():
+		var tid: String = String(tid_v)
+		if not tid.is_empty() and not seen.has(tid):
+			seen[tid] = true
+			ids.append(tid)
+	if _ledger != null:
+		for idx_v in _ledger.sorted_indices():
+			var idx: int = int(idx_v)
+			if _ledger.account_type_of(idx) != Ledger.AccountType.TRADER:
+				continue
+			var tid_l: String = _ledger.account_entity_of(idx)
+			if not tid_l.is_empty() and not seen.has(tid_l):
+				seen[tid_l] = true
+				ids.append(tid_l)
+	ids.sort()
+	return PackedStringArray(ids)
+
+
+func _lcg_next_npc(state_val: int) -> int:
+	return (state_val * NPC_NAME_LCG_MUL + NPC_NAME_LCG_INC) & NPC_NAME_LCG_MASK
+
+
+func _assign_npc_trader_names(name_seed: int, preserve_existing: bool = false) -> void:
+	var trader_ids: PackedStringArray = _collect_sorted_trader_ids()
+	var pool: PackedStringArray = _npc_pool_unique_names()
+	var pool_arr: Array[String] = []
+	var used_names: Dictionary = {}
+	var next_map: Dictionary = {}
+
+	if preserve_existing:
+		for tid_k in _npc_trader_name_map.keys():
+			var k_s: String = String(tid_k)
+			var v_s: String = String(_npc_trader_name_map[tid_k]).strip_edges()
+			if not k_s.is_empty() and not v_s.is_empty():
+				next_map[k_s] = v_s
+				used_names[v_s] = true
+
+	for nm in pool:
+		if not used_names.has(nm):
+			pool_arr.append(nm)
+
+	var st: int = (absi(name_seed) ^ NPC_NAME_SEED_XOR) & NPC_NAME_LCG_MASK
+	if st == 0:
+		st = 1
+	for _w in range(NPC_NAME_LCG_WARMUP):
+		st = _lcg_next_npc(st)
+	for i in range(pool_arr.size() - 1, 0, -1):
+		st = _lcg_next_npc(st)
+		var j: int = st % (i + 1)
+		var tmp: String = pool_arr[i]
+		pool_arr[i] = pool_arr[j]
+		pool_arr[j] = tmp
+
+	var cursor: int = 0
+	for tid in trader_ids:
+		if next_map.has(tid):
+			continue
+		if cursor < pool_arr.size():
+			var pick: String = pool_arr[cursor]
+			next_map[tid] = pick
+			used_names[pick] = true
+			cursor += 1
+		else:
+			var fb_idx: int = next_map.size() + 1
+			var fb_name: String = "海商字號%d" % fb_idx
+			while used_names.has(fb_name):
+				fb_idx += 1
+				fb_name = "海商字號%d" % fb_idx
+			next_map[tid] = fb_name
+			used_names[fb_name] = true
+
+	_npc_trader_name_seed = name_seed
+	_npc_trader_name_map = next_map
+
+
+func npc_trader_name_seed() -> int:
+	return _npc_trader_name_seed
+
+
+func npc_trader_name_map() -> Dictionary:
+	return _npc_trader_name_map.duplicate(true)
+
+
+func npc_merchant_name_pool_size() -> int:
+	return _npc_pool_unique_names().size()
+
+
+func trader_short_name(trader_id: String) -> String:
+	if trader_id == _player_id:
+		return _player_display_name
+	if _npc_trader_name_map.has(trader_id):
+		var mapped: String = String(_npc_trader_name_map[trader_id]).strip_edges()
+		if not mapped.is_empty():
+			return mapped
+	if trader_id.begins_with("trader_"):
+		var sorted_ids: PackedStringArray = _collect_sorted_trader_ids()
+		var idx: int = sorted_ids.find(trader_id)
+		if idx >= 0:
+			var pool: PackedStringArray = _npc_pool_unique_names()
+			if idx < pool.size():
+				return pool[idx]
+			return "海商字號%d" % (idx + 1)
+		return "外港商號"
+	return trader_id
+
+
+func format_trader_display_name(trader_id: String, include_archetype: bool = true) -> String:
+	var short_nm: String = trader_short_name(trader_id)
+	if not include_archetype:
+		return short_nm
+	return "%s（%s）" % [short_nm, trader_archetype_label(trader_id)]
+
+
 func trader_archetype_label(trader_id: String) -> String:
 	var arch: String = String(_trader_archetypes_by_id.get(trader_id, ""))
 	match arch:
@@ -925,7 +1087,7 @@ func trader_archetype_label(trader_id: String) -> String:
 
 
 func trader_display_name(trader_id: String) -> String:
-	return "%s（%s）" % [trader_id, trader_archetype_label(trader_id)]
+	return format_trader_display_name(trader_id, true)
 
 
 func active_goods_list() -> Array:
@@ -1719,6 +1881,8 @@ func build_accounting_report_data() -> Dictionary:
 		var tb_d: Dictionary = acct_eng.account_bucket_of([trader_type, tid]).to_exact_dict(m_scale)
 		trader_rankings.append({
 			"trader_id": tid,
+			"display_name": trader_short_name(tid),
+			"full_display_name": format_trader_display_name(tid, true),
 			"archetype": ak,
 			"archetype_label": trader_archetype_label(tid),
 			"cash_end_raw": _ledger.balance_of(idx),
@@ -1880,6 +2044,11 @@ func fleet_display_name(fl: Fleet.FleetInstance) -> String:
 			if num >= 1 and num < ZH_FLEET_NUMERALS.size():
 				return "第%s船隊" % ZH_FLEET_NUMERALS[num]
 			return "第%d船隊" % num
+	if fl.owner_account_ref is Array and (fl.owner_account_ref as Array).size() >= 2:
+		var owner_t: String = String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS])
+		var owner_e: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+		if owner_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+			return "%s商隊" % trader_short_name(owner_e)
 	return fid
 
 
@@ -4533,6 +4702,8 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"selected_fleet_id": sel_fid,
 		"focused_port_id": foc_pid,
 		"camera": cam_d,
+		"npc_trader_name_seed": _npc_trader_name_seed,
+		"npc_trader_name_map": _npc_trader_name_map.duplicate(true),
 	}
 
 
@@ -4594,6 +4765,19 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_player_account_idx = p_idx
 	_player_account_ref = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
 	_trader_archetypes_by_id = (_built.get("trader_archetypes", {}) as Dictionary).duplicate()
+	var saved_nseed: int = int(ui_st.get("npc_trader_name_seed", _effective_seed))
+	var saved_nmap_v: Variant = ui_st.get("npc_trader_name_map", null)
+	if saved_nmap_v is Dictionary and not (saved_nmap_v as Dictionary).is_empty():
+		_npc_trader_name_seed = saved_nseed
+		_npc_trader_name_map.clear()
+		for k_v in (saved_nmap_v as Dictionary).keys():
+			var k_s: String = String(k_v)
+			var v_s: String = String((saved_nmap_v as Dictionary)[k_v]).strip_edges()
+			if not k_s.is_empty() and not v_s.is_empty():
+				_npc_trader_name_map[k_s] = v_s
+		_assign_npc_trader_names(saved_nseed, true)
+	else:
+		_assign_npc_trader_names(saved_nseed, false)
 	_index_metadata()
 
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
@@ -6822,7 +7006,7 @@ func execute_mayor_start_port_project(city_id: String, project_type: String) -> 
 
 
 # ==============================================================================
-# M7-3 Batch 3：⑦ 牙行與商會情報（純整數 / BigFrac，3A 真實 F2 情報鮮度）
+# M7-3 Batch 3：7. 牙行與商會情報（純整數 / BigFrac，3A 真實 F2 情報鮮度）
 # ==============================================================================
 
 func _base_trade_ship_speed_bf() -> Array:

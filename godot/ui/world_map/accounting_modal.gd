@@ -1081,7 +1081,7 @@ func _render_macro_page() -> void:
 		var tb_d: Dictionary = tr_d.get("bucket", {})
 		var tr_np: int = int(tb_d.get("operating_net_profit_raw", 0))
 		var raw_tid: String = String(tr_d.get("trader_id", ""))
-		var disp_tid: String = _session.player_display_name() if raw_tid == _session.player_id() else ("外港商號 %d" % (r_i + 1) if raw_tid.begins_with("trader_") else raw_tid)
+		var disp_tid: String = _session.player_display_name() if raw_tid == _session.player_id() else String(tr_d.get("display_name", _session.trader_short_name(raw_tid)))
 		var kind_s: String = "alt" if (r_i % 2 == 1) else "normal"
 		_add_table_row(_trader_rank_rows_box, [
 			_make_cell("#%d" % (r_i + 1), r_cols[0], true),
