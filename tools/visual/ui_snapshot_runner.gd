@@ -218,7 +218,14 @@ func _ensure_world_screen(state_tag: String) -> Control:
 		return _world_screen_node
 
 	var sess := GameSession.new()
-	var s_res: Dictionary = sess.start_new_game()
+	var s_res: Dictionary
+	if state_tag == "stress":
+		s_res = sess.start_new_game(42, {
+			"firm_name": "廣東十三行萬利通海運大商號",
+			"starting_silver": "195000",
+		})
+	else:
+		s_res = sess.start_new_game()
 	if not bool(s_res.get("ok", false)):
 		_failures.append("session_start_failed:" + str(s_res))
 		return null
@@ -240,15 +247,16 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 	var home_port: String = sess.player_home_port_id()
 	var fleets: Array = sess.all_player_fleets()
 	var fl: Variant = fleets[0] if not fleets.is_empty() else null
+	var fleet_id: String = String(fl.fleet_id) if fl != null else ""
 
-	# normal 態：推進 2 天讓市場與價格走勢產生真實數據，並少量購入貨物讓庫存／船艙有內容
+	# normal 態推進 2 天，stress 態推進 6 天並盡量建立商棧、庫存、工地與船塢訂單
 	var days_to_step: int = 2 if state_tag == "normal" else 6
 	for _d in range(days_to_step):
 		sess.step_day()
 
 	if fl != null:
 		var goods: Array = sess.get_port_trade_rows(home_port, fl)
-		var buy_limit: int = 2 if state_tag == "normal" else 6
+		var buy_limit: int = 2 if state_tag == "normal" else 10
 		var bought: int = 0
 		for row_v in goods:
 			if bought >= buy_limit:
@@ -259,10 +267,26 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				continue
 			var wh_max: int = sess.compute_max_warehouse_buy_units(home_port, gid)
 			if wh_max > 0:
-				var qty: int = mini(wh_max, 4 if state_tag == "normal" else 12)
+				var qty: int = mini(wh_max, 4 if state_tag == "normal" else 18)
 				var b_res: Dictionary = sess.execute_warehouse_buy(home_port, gid, qty)
 				if bool(b_res.get("ok", false)):
 					bought += 1
+					if state_tag == "stress" and bought <= 4 and not fleet_id.is_empty():
+						sess.execute_warehouse_fleet_transfer(home_port, fleet_id, gid, mini(qty, 6), true)
+
+	if state_tag == "stress":
+		for outer_id in ["guangzhou", "fuzhou", "yuegang"]:
+			if outer_id != home_port and sess.is_port_node(outer_id):
+				sess.execute_establish_player_warehouse(outer_id)
+		sess.execute_build_player_housing(home_port)
+		for row_v in sess.get_port_trade_rows(home_port, fl):
+			var gid: String = String((row_v as Dictionary).get("good_id", ""))
+			if gid.is_empty():
+				continue
+			var ws_res: Dictionary = sess.execute_build_player_workshop(home_port, gid)
+			if bool(ws_res.get("ok", false)):
+				break
+		sess.execute_shipyard_order_ship(home_port, "niaochuan")
 
 
 func _pick_other_port(sess: GameSession, home_port: String) -> String:
@@ -402,6 +426,7 @@ func _capture_view(scene_key: String, res: Vector2i, state_tag: String, host: No
 	var payload: Dictionary = {
 		"scene": scene_key,
 		"state": state_tag,
+		"logical_viewport_size": {"w": 1920, "h": 1080},
 		"requested_resolution": {"w": res.x, "h": res.y},
 		"captured_image_size": {"w": img_w, "h": img_h},
 		"image_stats": stats,
@@ -465,6 +490,24 @@ func _measure_image_luma(img: Image) -> Dictionary:
 	}
 
 
+func _infer_panel_role(ctrl: Control) -> String:
+	var nm: String = String(ctrl.name)
+	var path_s: String = String(ctrl.get_path())
+	if nm == "TopHudBar":
+		return "top_hud_bar"
+	if nm == "FleetSidebar":
+		return "fleet_sidebar"
+	if nm == "PortInfoPopup":
+		return "port_popup"
+	if nm.ends_with("Frame") and ("Modal" in path_s or "Menu" in path_s or "Setup" in path_s or "SaveLoad" in path_s):
+		return "modal_frame"
+	if nm == "CardFrame" and "MainMenu" in path_s:
+		return "main_menu_card"
+	if nm == "SystemMenuCard" or nm == "MenuCard":
+		return "modal_frame"
+	return ""
+
+
 func _collect_visible_controls(node: Node, out: Array) -> void:
 	if node == null:
 		return
@@ -479,24 +522,43 @@ func _collect_visible_controls(node: Node, out: Array) -> void:
 			groups_arr.append(String(g))
 
 		var txt: String = ""
-		if ctrl is Label:
-			txt = (ctrl as Label).text
+		var placeholder_txt: String = ""
+		if ctrl is OptionButton:
+			var ob: OptionButton = ctrl as OptionButton
+			if ob.selected >= 0 and ob.selected < ob.item_count:
+				txt = ob.get_item_text(ob.selected)
+			else:
+				txt = ob.text
 		elif ctrl is Button:
 			txt = (ctrl as Button).text
+		elif ctrl is Label:
+			txt = (ctrl as Label).text
 		elif ctrl is LineEdit:
-			txt = (ctrl as LineEdit).text
+			var le: LineEdit = ctrl as LineEdit
+			txt = le.text
+			placeholder_txt = le.placeholder_text
 		elif ctrl is RichTextLabel:
-			txt = (ctrl as RichTextLabel).text
+			txt = (ctrl as RichTextLabel).get_parsed_text()
+		elif ctrl is TabBar:
+			var tb: TabBar = ctrl as TabBar
+			var titles: PackedStringArray = PackedStringArray()
+			for i in range(tb.tab_count):
+				titles.append(tb.get_tab_title(i))
+			txt = " / ".join(titles)
 
 		var fsize: int = ctrl.get_theme_font_size("font_size")
 		var fcol: Color = ctrl.get_theme_color("font_color")
 		var sb_info: Dictionary = _extract_stylebox_info(ctrl)
+		var parent_node: Node = ctrl.get_parent()
+		var parent_path_str: String = String(parent_node.get_path()) if parent_node != null else ""
 
 		var entry: Dictionary = {
 			"name": String(ctrl.name),
 			"class": ctrl.get_class(),
 			"path": String(ctrl.get_path()),
+			"parent_path": parent_path_str,
 			"groups": groups_arr,
+			"clip_contents": ctrl.clip_contents,
 			"global_rect": {
 				"x": snappedf(gr.position.x, 0.1),
 				"y": snappedf(gr.position.y, 0.1),
@@ -509,10 +571,17 @@ func _collect_visible_controls(node: Node, out: Array) -> void:
 			},
 			"modulate": "#" + ctrl.modulate.to_html(true),
 		}
+		var role: String = _infer_panel_role(ctrl)
+		if not role.is_empty():
+			entry["panel_role"] = role
+		if ctrl is ColorRect:
+			entry["color_rect_color"] = "#" + (ctrl as ColorRect).color.to_html(true)
 		if not txt.is_empty():
-			entry["text"] = txt.left(160)
+			entry["text"] = txt.left(240)
 			entry["font_size"] = fsize
 			entry["font_color"] = "#" + fcol.to_html(true)
+		if not placeholder_txt.is_empty():
+			entry["placeholder_text"] = placeholder_txt.left(120)
 		if not sb_info.is_empty():
 			entry["stylebox_info"] = sb_info
 		out.append(entry)
@@ -522,11 +591,18 @@ func _collect_visible_controls(node: Node, out: Array) -> void:
 
 
 func _extract_stylebox_info(ctrl: Control) -> Dictionary:
-	var slots: PackedStringArray = PackedStringArray(["panel", "normal", "background", "fill"])
+	var slots: PackedStringArray = PackedStringArray(["panel", "normal", "disabled", "background", "fill"])
 	var found: Dictionary = {}
 	for slot in slots:
-		if not ctrl.has_theme_stylebox_override(slot):
-			continue
+		var is_override: bool = ctrl.has_theme_stylebox_override(slot)
+		if not is_override:
+			# 對互動／面板類別亦讀取繼承的 Theme StyleBox，以完整抓出黑底 OptionButton / StyleBoxFlat
+			if not (ctrl is PanelContainer or ctrl is Panel or ctrl is OptionButton or ctrl is Button):
+				continue
+			if not ctrl.has_theme_stylebox(slot):
+				continue
+			if slot != "panel" and slot != "normal":
+				continue
 		var sb: StyleBox = ctrl.get_theme_stylebox(slot)
 		if sb == null:
 			continue
@@ -534,6 +610,7 @@ func _extract_stylebox_info(ctrl: Control) -> Dictionary:
 			var sf: StyleBoxFlat = sb as StyleBoxFlat
 			found[slot] = {
 				"type": "StyleBoxFlat",
+				"is_override": is_override,
 				"bg_color": "#" + sf.bg_color.to_html(true),
 				"border_color": "#" + sf.border_color.to_html(true),
 				"border_width": [
@@ -554,6 +631,7 @@ func _extract_stylebox_info(ctrl: Control) -> Dictionary:
 			var tex_path: String = st.texture.resource_path if st.texture != null else ""
 			found[slot] = {
 				"type": "StyleBoxTexture",
+				"is_override": is_override,
 				"texture_path": tex_path,
 				"texture_margins": [
 					st.texture_margin_left,

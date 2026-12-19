@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "description": "Python 視覺審美體檢閾值設定（獨立置於 tools/visual/，不受 Godot 零浮點 JSON 約束）",
+  "whitespace_pct": {
+    "normal_min": 25.0,
+    "normal_max": 65.0,
+    "stress_min": 25.0,
+    "stress_max": 65.0,
+    "empty_min": 25.0,
+    "empty_max": 70.0,
+    "smooth_grad_threshold": 6.0,
+    "bg_color_dist_threshold": 18.0
+  },
+  "typography": {
+    "min_wcag_contrast": 4.5,
+    "min_body_font_px": 14,
+    "min_aux_font_px": 12,
+    "max_allowed_low_contrast_warnings": 0
+  },
+  "palette": {
+    "approved_hex": [
+      "#F7F2E7", "#FDF7E3", "#FAF2DF", "#FCF6E2", "#F2E9D2", "#EFE3C6", "#EAE2D3",
+      "#F2ECE0", "#DFD6C3", "#D9CEB8", "#C5B89E", "#B8AD98", "#D8CEBC", "#D6CCB9",
+      "#3A312B", "#271F1D", "#221B17", "#28201B", "#261F1E", "#352A23", "#44372E",
+      "#2B2623", "#1E1815", "#5C4938", "#7A6D5E", "#635A51", "#8E8479",
+      "#9C7A44", "#C7A366", "#D4B47A", "#6E5229", "#B59258", "#EAD09E", "#F6E3BA", "#FFF8EB", "#F5D798", "#D9C7A8", "#CFC0A8",
+      "#3B6E5C", "#26593C", "#4E7858", "#4E8A68", "#B4D0BE",
+      "#A63D33", "#9A2B22", "#9E2E24", "#9E352B", "#C95449", "#E8C39E",
+      "#B87A28", "#B86E2E", "#B5792E", "#D49B38",
+      "#2B5B84", "#3B7CA8", "#C5D2D4", "#AABEC2",
+      "#0E0A07", "#14100C", "#120E0B", "#4A433E"
+    ],
+    "pure_black_max_luma": 4.0,
+    "pure_white_min_luma": 252.0,
+    "neon_min_saturation": 0.78,
+    "neon_min_value": 0.70,
+    "forbidden_color_max_pct": 1.0,
+    "max_color_dist_from_palette": 42.0,
+    "off_palette_warn_pct": 12.0
+  },
+  "flat_web_feel": {
+    "min_flat_panel_area_px2": 3200,
+    "max_flat_region_grad": 1.2,
+    "max_consecutive_kv_rows": 3
+  },
+  "blacklist": {
+    "disabled_button_phrases": [
+      "無法購買", "無現貨", "缺貨", "銀不足", "無餘銀",
+      "滿艙", "無持倉", "無庫存", "商棧無存貨", "無停泊船隊", "無法繳納"
+    ],
+    "literal_forbidden": [
+      " | ", "•", "就緒", "已就緒", "(Esc)", "（Esc）",
+      "熱插拔", "現金調節", "現金調解", "無誤",
+      "player_fleet_", "player_ship_", "slot_0",
+      "CITY_TREASURY", "CITY_LORD"
+    ],
+    "regex_forbidden": [
+      "^\\[[^\\]]\\]$",
+      "\\[[市勢牙簿編自貨帳損號港船數商武戰泊造單修]\\]",
+      "^[一二三四五六七八九十]+[、·]",
+      "PLAYER\\s*->",
+      "->\\s*GOV",
+      "\\b(CITY|GOV|DOCKYARD|LIGHTERAGE)\\b"
+    ]
+  }
+}
