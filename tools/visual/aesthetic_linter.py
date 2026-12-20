@@ -188,14 +188,38 @@ def detect_kv_list_runs(controls: list[dict[str, Any]], max_allowed: int) -> lis
     return violations
 
 
+G8D_EXTRA_LITERAL_FORBIDDEN: tuple[str, ...] = (
+    "Lv.",
+    "五大紅線",
+    "唯讀",
+    "等角營建總覽",
+    "非玩家物業",
+    "非玩家實業",
+    "地段優先住滿制",
+    "五段曲線交易",
+    "延遲郵袋情報",
+    "無法購買",
+    "無現貨",
+    "滿艙",
+    "無持倉",
+)
+G8D_EXTRA_REGEX_FORBIDDEN: tuple[str, ...] = (
+    r"(?:×\s*\d|\d\s*×)",
+    r"\bT[123]\b",
+)
+
+
 def scan_rendered_blacklist(controls: list[dict[str, Any]], bl_cfg: dict[str, Any]) -> list[dict[str, Any]]:
     disabled_phrases = bl_cfg.get("disabled_button_phrases", [])
-    literal_forbidden = bl_cfg.get("literal_forbidden", [])
-    regex_list = [(pat, re.compile(pat)) for pat in bl_cfg.get("regex_forbidden", [])]
+    literal_forbidden = list(dict.fromkeys(list(bl_cfg.get("literal_forbidden", [])) + list(G8D_EXTRA_LITERAL_FORBIDDEN)))
+    regex_sources = list(dict.fromkeys(list(bl_cfg.get("regex_forbidden", [])) + list(G8D_EXTRA_REGEX_FORBIDDEN)))
+    regex_list = [(pat, re.compile(pat)) for pat in regex_sources]
 
     hits = []
     seen = set()
     for c in controls:
+        if "DevConsolePanel" in str(c.get("path", "")):
+            continue
         for field in ("text", "placeholder_text"):
             raw = str(c.get(field, "")).strip()
             if not raw:

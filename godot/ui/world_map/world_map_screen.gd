@@ -254,7 +254,6 @@ func _build_scene_nodes() -> void:
 	_shipyard_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_SHIPYARD))
 	_shipyard_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_shipyard_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
-	_shipyard_modal.open_yamen_requested.connect(_on_shipyard_yamen_requested)
 
 	_auto_route_modal = AutoRouteModal.new()
 	_auto_route_modal.name = "AutoRouteModal"
@@ -271,7 +270,6 @@ func _build_scene_nodes() -> void:
 	_yamen_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_YAMEN))
 	_yamen_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_yamen_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
-	_yamen_modal.open_shipyard_projects_requested.connect(_on_yamen_shipyard_projects_requested)
 
 	_broker_guild_modal = BrokerGuildModal.new()
 	_broker_guild_modal.name = "BrokerGuildModal"
@@ -1361,19 +1359,6 @@ func _on_popup_yamen_requested(port_id: String) -> void:
 		return
 	close_port_info_popup()
 	open_yamen_modal(port_id)
-
-
-func _on_shipyard_yamen_requested(city_id: String) -> void:
-	if city_id.is_empty():
-		return
-	open_yamen_modal(city_id)
-
-
-func _on_yamen_shipyard_projects_requested(city_id: String) -> void:
-	if city_id.is_empty():
-		return
-	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
-	open_shipyard_modal(city_id, fid, ShipyardModal.TAB_PROJECTS)
 
 
 func _on_top_bar_broker_guild_requested() -> void:

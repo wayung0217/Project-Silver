@@ -946,3 +946,28 @@
   - **13 支獨立 Godot 回歸測試全數 `EXIT=0`**：`g6b_batch1_saveload_parity`、`g6b_batch2_ui_saveload_smoke`（含散商名字池全契約）、`m6_batch1_smoke`（`font_source=ming_trade_kai`、`assets=62/62`）、`m6_batch2_seamap_smoke`、`m6_batch3_market_smoke`、`m6_ui_smoke_runner`（`day=25 fleets=2 silver_raw=103262859 redlines=0`）、`g7a_batch2_shipyard_ui_smoke`、`g7b_batch2_industry_warehouse_ui_smoke`、`g7b_batch3_autoroute_ui_smoke`、`g7c_batch1_core_and_ui_stability`（Suite 1/2/3 全數通過）、`g7c_batch2_yamen_mayor_ui_smoke`、`g7c_batch3_broker_guild_ui_smoke`、`golden_runner`（`378,201` 項檢查 `0` 誤差，`m5_world 16city_14d` 耗時 `49,591 ms`）。
 - **未完成／待驗證**：本分支僅於本地全綠後執行單次 `git push`，雲端 GitHub Actions 剛觸發尚未等待結果；`city_interior_view.gd` 51 項大明城市建築美術貼圖匯入與「市舶司去西式選舉化」玩法重設計依第 22 條維持於後續階段推進；Windows 桌機真機 2K/1080p 手感實測尚未進行。
 
+## 2026-12-20｜G8D-Playtest-Polish-And-FogOfWar：29 張補丁貼圖（88/88）、四大根治積木、三級戰爭迷霧與全庫試玩精修收官
+
+- **開發分支與保護區邊界**：自 `G8C-Core-Popups-Overhaul`（`f95557f`）切出 `G8D-Playtest-Polish-And-FogOfWar`；對照 `f95557f`，核心凍結區（`src/`、`tests/`、`data/`、`.github/`、`godot/core/`、`godot/tests/golden_runner.gd`、`tools/visual/aesthetic_thresholds.json`）維持 **0 修改**。
+- **三批次進度摘要**：
+  - **Batch 1（`e76b7f3`）**：合併 29 張補丁美術貼圖（`7005435`，`62 -> 88` 張正式 PNG），升級單一 `"assets"` 總表與雙向測試契約至 `88/88`；建置四大根治積木——`UIPaperGridFrame` 預設改素雅無格宣紙 `UI_Frame_Paper_Plain_Ruled.png`（滿格方格紙僅限雙價市場 30 日走勢圖）、全庫垂直捲軸右側預留 `14px` 獨立捲軸軌道（`wrap_scroll_content`）、專物專用物理木槽量表 `UIPhysicalBar`（`MODE_HULL`/`MODE_CARGO`/`MODE_PROGRESS`/`MODE_RATIO` 及船台槽位列）、正規縱向會計損益表 `UIIncomeStatement`，並翻新開局、主選單、頂欄、大海圖、港口浮窗與右側船隊專欄。
+  - **Batch 2（`8ab9be0`）**：同步 4 份 G8D 最新權威規格（`AGENTS.md` 第 18～23 條等）；於 `game_session.gd` 與表現層實裝三級「非全知／戰爭迷霧」守門（Tier 1 現場駐留／Tier 2 `observed_tick > 0` 延遲情報／Tier 3 未探明遮蔽，原全圖 16 港四帳與 22 商遙測遷回 `DevConsolePanel`），並重構雙價市場、牙行商會、帳房總冊、商棧與自動航線等商貿帳務彈窗。
+  - **Batch 3（本收官提交）**：
+    - 完成造船塢（船台槽位圖示、`UIPhysicalBar` 取代全 6 處圓珠、3×2 結構化規格微卡、全形 `原麻（25）`、2dp 軍械外包費、摺疊已竣工工程）、城內主畫面（去 `2×2`/`3×3` 與工程分類詞、保留等角網格邊界不變、碼頭欄改 `艦船（N）`）、城情總覽（去 `Lv.`、左欄改 `UIPhysicalBar` 比例條、右欄保留唯一另一處合法 `UIBeadGauge` 特產熱度）、工坊與住宅（舊竹紙卡片層次、`UIIncomeStatement` 損益表、移除重複庫銀與 `T1~T3`）、市舶司（去冗餘捷徑鈕、換裝 `UIPhysicalBar`、摺疊已竣工工程、舊竹紙卡片與暖色隔紋）、存讀檔、系統選單及自動航線限價框 `0.00` 兩位小數顯示精修。
+    - 同步更新 `godot/ui/world_map/accounting_modal.gd` 分頁 1「船隊與分棧明細」（補上 4 張 `CARD_BAMBOO_TINT` KPI 彙總微卡、暖色隔紋與竹紙合計頁尾卡，`PLAYER_SCROLL_MAX_H` 調為 `408.0`），並修正 `tools/visual/ui_snapshot_runner.gd` 切換宿主場景時遞迴隱藏 `CanvasLayer` 與停用 `Camera2D` 並歸零 `root.canvas_transform`。
+    - 擴充 `tools/visual/aesthetic_linter.py` 黑名單檢核（`aesthetic_thresholds.json` 未改）、補寫 `docs/design/ui_ext_masters_import_guide.md` 第五節（88 張正式 PNG 總帳）、對齊 `godot/tests/g7c_batch2_yamen_mayor_ui_smoke.gd`（驗證移除冗餘捷徑鈕）。
+- **踩坑與修正紀錄**：
+  - `g8d_batch3_gate`（初輪 52/72）揭露 4 項瑕疵：`player_workshop` `spices` 卡片底端裁切 9px、`shipyard` 3 欄 `GridContainer` 誤觸 `kv_gt3=7`、`player_housing` 與 `yamen_treasury`/`yamen_election` 留白率超 `65%`；經緊湊化卡片、拆成兩列 3 卡 `HBoxContainer`、補上竹紙提示卡後，首輪因 `yamen` 竹紙卡誤設 `SIZE_EXPAND_FILL` 反致留白率降至 `8.6%～12.5%`，改為 `SIZE_SHRINK_BEGIN` 並讓排行榜隔紋列直接置於素紙後通過（`yamen_treasury` `54.9%–56.6%`、`yamen_election` `52.5%–58.8%`）。
+  - 全場景大滿貫 `artifacts/g8d_grand_slam`（132 張截圖全數拍完且 `failures=0`，指令於 `[2/3]` 階段達系統逾時上限，故直接續跑 `ui_xray_overlay.py` 與 `aesthetic_linter.py`）檢出 `120/132 PASS`；僅 `accounting_details`（留白率 `68.4%–72.5%`）與 `widget_gallery`（留白率 `11.1%–13.0%`、對比 `1.02:1`）未過。目視截圖查明 `widget_gallery` 先遭 `save_load` 覆蓋（`world_map_screen` 內嵌 `CanvasLayer` 未隨父節點隱藏），修補後仍因 `world_map_screen` 之 `Camera2D` 維持啟用而左上偏位裁切；兩處於 `ui_snapshot_runner.gd` 補齊遞迴切換 `CanvasLayer`＋`Camera2D` 與歸零 `canvas_transform` 後全綠。
+  - `g7a_batch2_shipyard_ui_smoke.gd` 攔截 `city_interior_view.gd` 第 73 行 `bldg_shipyard` 由 `造船港務` 改寫為 `港務船塢` 違反舊測試契約；還原為同字寬古雅詞彙 `造船港務` 後重跑 `g7a_batch2`、`city_interior` 6 張快照與 `m6_ui_smoke_runner.gd` 全數通過。
+- **最終驗證結果**：
+  - **視覺閘門（所有 22 個快照場景＋市舶司分頁皆已實機拍照檢視，`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`）**：
+    - `artifacts/g8d_grand_slam`（`22` 場景 × 雙解析度 × 三態 = `132` 張）：`120/132 PASS (6/6 YES)`（20 個場景全綠；未過 2 場景於下列複驗修復）。
+    - `artifacts/g8d_yamen_fix`（`yamen_treasury,yamen_election`，`12` 張）：`12/12 PASS (6/6 YES)`（留白 `52.5%–58.8%`、最低對比 `5.04:1`）。
+    - `artifacts/g8d_grand_slam_patch`（`save_load,widget_gallery,accounting,accounting_details`，`24` 張）：`accounting` `6/6`、`accounting_details` `6/6`（留白 `46.6%–59.7%`、最低對比 `5.06:1`）、`save_load` `6/6` PASS（`widget_gallery` 接著於下項修復）。
+    - `artifacts/g8d_gallery_fix`（`save_load,widget_gallery`，`12` 張）：`12/12 PASS (6/6 YES)`（`widget_gallery` 留白 `53.2%–53.6%`、最低對比 `4.53:1`）。
+    - `artifacts/g8d_city_interior_fix`（`city_interior`，最後一次程式碼修改後重跑，`6` 張）：`6/6 PASS (6/6 YES)`（留白 `27.7%–41.2%`、最低對比 `5.18:1`）。
+    - 另 `yamen_governance` 已於 `artifacts/g8d_batch3_gate` 通過 `6/6 PASS`。
+  - **靜態與資產檢查**：`gen_godot_golden.py --check`（31 份黃金檔）、`godot-ci.yml` 靜態檢查（最後微調後重跑 OK）、Python 零浮點 `9/9 (bad=0)`、Godot `StrictJson.parse(txt, false)` `9/9 PASS`、`ui_asset_and_code_audit.py`（`88` 張 PNG、`0` 處慘白殘邊）。
+  - **13 支獨立 Godot 無頭測試全數 `EXIT=0`**：`m6_batch1_smoke`（`ming_trade_kai`、`88/88` PNG）、`m6_batch2_seamap_smoke`、`m6_batch3_market_smoke`、`m6_ui_smoke_runner`（最後微調後重跑通過：`day=25 font=ming_trade_kai redlines=0`）、`g6b_batch1_saveload_parity`（`0 raw`）、`g6b_batch2_ui_saveload_smoke`、`g7a_batch2_shipyard_ui_smoke`（修正 `造船港務` 後重跑通過）、`g7b_batch2_industry_warehouse_ui_smoke`、`g7b_batch3_autoroute_ui_smoke`、`g7c_batch1_core_and_ui_stability`（Suite 1/2/3 全過、`0 raw`）、`g7c_batch2_yamen_mayor_ui_smoke`、`g7c_batch3_broker_guild_ui_smoke`、`golden_runner`（**378,201** 項檢查 `0` 誤差、`m5_world 16city_14d` 耗時 `46,643 ms`）。
+- **未完成／待驗證**：本提交完成後執行整個 G8D 分支唯一一次 `git push` 與單次非阻塞 `gh run list`，雲端 CI 尚未等待結果；`city_interior_view.gd` 51 項大明城景建築貼圖與「市舶司去西式選舉化」維持依規延後；未在 Windows 桌機真機 1080p/2K 進行實玩手感驗收。

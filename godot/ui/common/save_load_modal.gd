@@ -122,7 +122,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "讀取存檔進度", "純整數無損帳冊快照 · 讀檔自動校驗五大紅線", true, false)
+	_plaque.setup(_assets, _tb, "讀取存檔進度", "本號航海帳冊存錄與載入", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -140,7 +140,7 @@ func _build_ui() -> void:
 	_tab_bar = UITabBar.new()
 	_tab_bar.setup(_assets, _tb, [
 		{"id": "manual", "label": "手動存檔（10 格）"},
-		{"id": "auto", "label": "自動存檔（每 30 日輪替 3 格 · 唯讀）"},
+		{"id": "auto", "label": "自動存檔（每 30 日輪替 3 格）"},
 	], 0, false, 40)
 	_tab_bar.tab_changed.connect(func(idx: int, _id: String) -> void: switch_tab(idx))
 	_root_vbox.add_child(_tab_bar)
@@ -350,12 +350,12 @@ func _render_tabs_and_rows() -> void:
 	if _plaque != null:
 		_plaque.set_title(
 			"儲存帳冊進度" if _mode == MODE_SAVE else "讀取存檔進度",
-			"純整數無損帳冊快照 · 讀檔自動校驗五大紅線"
+			"選定槽位存錄本號帳冊" if _mode == MODE_SAVE else "選定卷宗載入過往進度"
 		)
 	if _tab_bar != null:
 		var interval_d: int = _save_mgr.autosave_interval_days() if _save_mgr != null else 30
 		_tab_bar.set_tab_label(TAB_MANUAL, "手動存檔（%d 格）" % _manual_slots.size())
-		_tab_bar.set_tab_label(TAB_AUTO, "自動存檔（每 %d 日輪替 %d 格 · 唯讀）" % [interval_d, _auto_slots.size()])
+		_tab_bar.set_tab_label(TAB_AUTO, "自動存檔（每 %d 日輪替 %d 格）" % [interval_d, _auto_slots.size()])
 		_tab_bar.set_active_index(_active_tab, false)
 	if _label_bar != null:
 		_label_bar.visible = (_mode == MODE_SAVE and _active_tab == TAB_MANUAL)
@@ -384,7 +384,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	var row_panel := PanelContainer.new()
 	row_panel.name = "SlotRow_%s" % sid
 	row_panel.custom_minimum_size = Vector2(0.0, float(SLOT_ROW_H))
-	var tint: Color = Color(1.0, 0.99, 0.95, 1.0) if (exists and compat) else (Color(0.98, 0.95, 0.90, 1.0) if (row_idx % 2 == 1) else Color(1.0, 1.0, 1.0, 1.0))
+	var tint: Color = Color(0.95, 0.93, 0.89, 1.0) if (row_idx % 2 == 0) else Color(0.92, 0.89, 0.83, 1.0)
 	row_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, tint))
 	_rows_box.add_child(row_panel)
 
@@ -470,7 +470,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	fleet_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	fleet_lbl.add_theme_font_size_override("font_size", 12)
 	_tb.apply_numeric_font(fleet_lbl)
-	fleet_lbl.text = ("船隊 %d 支 / 共 %d 艘" % [int(rec.get("player_fleet_count", 0)), int(rec.get("player_ship_count", 0))]) if (exists and not corrupt) else ""
+	fleet_lbl.text = ("船隊（%d） · 艦船（%d）" % [int(rec.get("player_fleet_count", 0)), int(rec.get("player_ship_count", 0))]) if (exists and not corrupt) else ""
 	fleet_lbl.add_theme_color_override("font_color", INK_SUB)
 	stats_col.add_child(fleet_lbl)
 
@@ -494,7 +494,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 			row_btns["save"] = btn_save
 		else:
 			var ro_lbl := Label.new()
-			ro_lbl.text = "唯讀自動格"
+			ro_lbl.text = "系統輪替"
 			ro_lbl.add_theme_font_size_override("font_size", 12)
 			ro_lbl.add_theme_color_override("font_color", INK_SUB)
 			btn_box.add_child(ro_lbl)

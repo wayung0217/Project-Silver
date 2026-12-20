@@ -2998,7 +2998,7 @@ func compute_effective_channel_quotes(
 	var left_max: int = 0
 	var left_eff: int = 0
 	var left_tot: int = 0
-	var left_top: String = "買入：無法購買"
+	var left_top: String = "買入：暫不可買"
 	var left_sub: String = "—"
 
 	var right_max: int = 0
@@ -3021,8 +3021,8 @@ func compute_effective_channel_quotes(
 			else:
 				left_eff = 0
 		else:
-			left_top = "買入：無法購買"
-			left_sub = "無停泊船隊" if not fl_ok else "無餘銀 / 缺貨 / 滿艙"
+			left_top = "買入：暫不可買"
+			left_sub = "無停泊船隊" if not fl_ok else "餘銀不足、本港無存或艙容已滿"
 
 		if fl_ok:
 			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
@@ -3054,8 +3054,8 @@ func compute_effective_channel_quotes(
 			else:
 				left_eff = 0
 		else:
-			left_top = "買入：無法購買"
-			left_sub = "本港未設商棧" if wh == null else "無餘銀 / 缺貨"
+			left_top = "買入：暫不可買"
+			left_sub = "本港未設商棧" if wh == null else "餘銀不足或本港無存"
 
 		if wh != null:
 			right_max = maxi(0, wh.quantity_of(good_id)) / qs
@@ -3082,7 +3082,7 @@ func compute_effective_channel_quotes(
 			left_sub = "%d 件（免稅）" % left_eff
 		else:
 			left_top = "裝載上船 →"
-			left_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "無庫存 / 滿艙"
+			left_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "商棧無存或艙容已滿"
 
 		if fl_ok and wh != null:
 			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
@@ -3499,9 +3499,14 @@ const RESIDENT_CLASS_COLOR_KEYS: Dictionary = {
 	Settlement.ResidentClass.RICH: "class_rich",
 }
 const ZONE_RING_LABELS: Dictionary = {
-	Construction.RING_INNER_CORE: "內城 (100)",
-	Construction.RING_CITY_OUTER: "外城 (60)",
-	Construction.RING_SUBURB: "郊區 (40)",
+	Construction.RING_INNER_CORE: "內城",
+	Construction.RING_CITY_OUTER: "外城",
+	Construction.RING_SUBURB: "郊區",
+}
+const WORKSHOP_TIER_LABELS: Dictionary = {
+	1: "初階",
+	2: "中階",
+	3: "高階",
 }
 const SHIPYARD_TIER_LABELS: Dictionary = {
 	"small": "小型船廠",
@@ -3570,10 +3575,13 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	var wh_cnt: int = 1 + (1 if has_player_wh else 0)
 	var depth: String = city_harbor_depth(city_id)
 
+	var p_tier: int = get_port_tier(city_id)
+	var p_tier_lbl: String = String((_tier_rules.get("tier_labels", {}) as Dictionary).get(str(p_tier), "商港"))
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
-		"port_tier": get_port_tier(city_id),
+		"port_tier": p_tier,
+		"port_tier_label": p_tier_lbl,
 		"gov_name_zh": city_government_name_zh(city_id),
 		"harbor_depth": depth,
 		"depth_label_zh": "深水良港" if depth == HarborLighterage.DEPTH_DEEP else "淺水泊港",
@@ -3891,7 +3899,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 				mat_cost_bf = BigFrac.add(mat_cost_bf, BigFrac.mul(active_in_bf, in_px_bf))
 			else:
 				active_in_bf = BigFrac.make_ints(full_in_raw, q_scale)
-			in_parts.append("%s×%s" % [good_name_zh(in_gid), format_frac_decimal(active_in_bf, 1)])
+			in_parts.append("%s（%s）" % [good_name_zh(in_gid), _format_trimmed_big_frac(active_in_bf, 1)])
 		var input_summary: String = "無（基礎採集）" if in_parts.is_empty() else ("、".join(in_parts))
 		var mat_cost_raw: int = Pricing.big_frac_to_money_raw(mat_cost_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not BigFrac.is_zero(mat_cost_bf) else 0
 
@@ -3906,11 +3914,11 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		var total_cost_raw: int = mat_cost_raw + wage_raw + lr_raw
 
 		var unit_cost_text: String = "停產無產出"
-		var out_qty_text: String = "0.0 件/日"
+		var out_qty_text: String = "0 件/日"
 		if not BigFrac.is_zero(out_qty_bf):
 			var uc_bf: Array = BigFrac.div(total_cost_bf, out_qty_bf)
 			unit_cost_text = "%s 兩/件" % format_frac_decimal(uc_bf, HUD_SILVER_DECIMALS)
-			out_qty_text = "+%s 件/日" % format_frac_decimal(out_qty_bf, 1)
+			out_qty_text = "+%s 件/日" % _format_trimmed_big_frac(out_qty_bf, 1)
 
 		var out_px_bf: Array = BigFrac.from_int_frac(mkt.current_price(ws.output_good_id))
 		var est_rev_bf: Array = BigFrac.mul(out_qty_bf, out_px_bf)
@@ -3931,7 +3939,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 			"output_good_id": ws.output_good_id,
 			"output_good_name_zh": good_name_zh(ws.output_good_id),
 			"tier": ws.tier,
-			"tier_label": "T%d" % ws.tier,
+			"tier_label": String(WORKSHOP_TIER_LABELS.get(ws.tier, "初階")),
 			"worker_class": ws.worker_class,
 			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "貧民")),
 			"active_workers": ws.active_workers,
@@ -3961,7 +3969,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		var tlr_bf: Array = w_lr_map.get(t_i, BigFrac.zero())
 		tier_lr_refs.append({
 			"tier": t_i,
-			"tier_label": "T%d 工坊" % t_i,
+			"tier_label": "%s工坊" % String(WORKSHOP_TIER_LABELS.get(t_i, "初階")),
 			"land_rent_text": "%s 兩/日" % format_frac_decimal(tlr_bf, HUD_SILVER_DECIMALS),
 		})
 
@@ -4016,7 +4024,7 @@ func _format_material_requirements_text(mat_rows: Array, wh: Warehouse) -> Strin
 		var gid: String = String(mr.get("good_id", ""))
 		var req_q: int = int(mr.get("required_raw", 0))
 		var wh_q: int = wh.quantity_of(gid) if wh != null else int(mr.get("warehouse_stock_raw", 0))
-		parts.append("%s ×%s（棧存 %s）" % [
+		parts.append("%s（%s，棧存 %s）" % [
 			good_name_zh(gid),
 			format_qty_raw(req_q, 0),
 			format_qty_raw(wh_q, 0),
@@ -4057,9 +4065,9 @@ func _build_docked_supply_fleets(city_id: String) -> Array:
 			"is_repairing": is_rep,
 			"repair_rem_hours": rep_h,
 			"can_transfer": not is_rep,
-			"used_space_text": format_frac_decimal(used_bf, 1),
+			"used_space_text": format_int_comma(BigFrac.ceil_int(used_bf)),
 			"total_capacity_text": format_frac_decimal(cap_bf, 0),
-			"remaining_space_text": format_frac_decimal(rem_bf, 1),
+			"remaining_space_text": format_int_comma(BigFrac.floor_int(rem_bf)),
 		})
 	return out
 
@@ -4098,7 +4106,7 @@ func _build_enriched_construction_sites(city_id: String, kind_filter: String) ->
 			var w_d: Dictionary = ws as Dictionary if (ws is Dictionary) else {}
 			var ogid: String = String(w_d.get("output_good_id", ""))
 			var tier_i: int = int(w_d.get("tier", 1))
-			title_zh = "新建%s工坊（T%d）" % [good_name_zh(ogid), tier_i]
+			title_zh = "新建%s工坊（%s）" % [good_name_zh(ogid), String(WORKSHOP_TIER_LABELS.get(tier_i, "初階"))]
 			sub_zh = "滿編 %d 人" % int(w_d.get("max_workers", DEFAULT_WORKSHOP_WORKERS))
 
 		var mat_rows: Array = []
@@ -4265,7 +4273,7 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 			"output_good_name_zh": good_name_zh(gid),
 			"recipe_id": String(q.get("recipe_id", "")),
 			"tier": tier_i,
-			"tier_label": "T%d" % tier_i,
+			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
 			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
 			"max_workers": int(q.get("max_workers", DEFAULT_WORKSHOP_WORKERS)),
@@ -4419,10 +4427,10 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			if is_moth:
 				supply_days_txt = "已封存停產"
 			elif any_zero_stock or (has_min_runway and BigFrac.is_zero(min_runway_bf)):
-				supply_days_txt = "原料缺貨（可撐 0.0 天）"
+				supply_days_txt = "原料短缺（可撐 0 天）"
 				is_mat_shortage = true
 			elif has_min_runway:
-				supply_days_txt = "本棧原料可撐 %s 天" % format_frac_decimal(min_runway_bf, 1)
+				supply_days_txt = "本棧原料可撐 %s 天" % _format_trimmed_big_frac(min_runway_bf, 1)
 				if BigFrac.cmp(min_runway_bf, BigFrac.from_int(WORKSHOP_RUNWAY_SHORTAGE_DAYS)) < 0:
 					is_mat_shortage = true
 
@@ -4450,7 +4458,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			"output_good_name_zh": good_name_zh(gid),
 			"recipe_id": String(g.get("recipe_id", "")),
 			"tier": tier_i,
-			"tier_label": "T%d" % tier_i,
+			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
 			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
 			"workshop_count": ws_cnt,
@@ -4465,7 +4473,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 			"warehouse_output_stock_raw": out_stk_raw,
 			"warehouse_output_stock_text": "%s 件" % format_qty_raw(out_stk_raw, 0),
-			"est_daily_output_text": "+%s 件/日" % format_frac_decimal(est_out_bf, 1) if not is_moth else "0.0 件/日",
+			"est_daily_output_text": "+%s 件/日" % _format_trimmed_big_frac(est_out_bf, 1) if not is_moth else "0 件/日",
 			"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
 			"inputs_detail": inputs_detail,
 			"inputs_summary_text": inputs_summary_txt,
@@ -4884,7 +4892,7 @@ func execute_supply_construction_site(
 			return r_s
 		var sq: int = int(r_s.get("supplied_qty_raw", 0))
 		tot_sup += sq
-		parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+		parts.append("%s（%s）" % [good_name_zh(gid), format_qty_raw(sq, 0)])
 		if bool(r_s.get("material_completed", false)):
 			done_mat = true
 			break
@@ -5257,10 +5265,10 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 				"qty_raw": q_raw,
 				"qty_text": qtxt,
 			})
-			mat_parts.append("%s×%s" % [gname, qtxt])
+			mat_parts.append("%s（%s）" % [gname, qtxt])
 		var ordnance_raw: int = int(q.get("estimated_ordnance_outsource_cost_raw", 0))
 		if ordnance_raw > 0:
-			mat_parts.append("軍械外包 %s兩" % format_money_raw(ordnance_raw, 0))
+			mat_parts.append("軍械外包 %s 兩" % format_money_raw(ordnance_raw, HUD_SILVER_DECIMALS))
 
 		var cap_bf: Array = BigFrac.from_variant(st.get("cargo_capacity", "0"))
 		var spd_tick_bf: Array = BigFrac.from_variant(st.get("speed_cells_per_tick", "0"))
@@ -5277,7 +5285,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			"draft_class": draft_c,
 			"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
 			"cargo_cap_text": format_frac_decimal(cap_bf, 0),
-			"speed_text": "%s 格/日" % format_frac_decimal(spd_day_bf, 1),
+			"speed_text": "%s 格/日" % _format_trimmed_big_frac(spd_day_bf, 1),
 			"min_crew": int(st.get("min_crew", 0)),
 			"max_crew": int(st.get("max_crew", 0)),
 			"cannons": int(st.get("cannons", 0)),
@@ -5566,7 +5574,7 @@ func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = 
 				"ship_count": fl.ships.size(),
 				"hull_pct_text": String(card["hull_pct_text"]),
 				"hull_zone": String(card["hull_zone"]),
-				"cargo_used_text": format_frac_decimal(used_bf, 1),
+				"cargo_used_text": format_int_comma(BigFrac.ceil_int(used_bf)),
 				"cargo_cap_text": format_frac_decimal(cap_tot_bf, 0),
 				"cargo_fill_text": String(card["cargo_fill_text"]),
 				"is_repairing": is_rep,
@@ -5956,7 +5964,7 @@ func execute_supply_port_project_from_fleet(
 		refresh_port_tiers()
 		if bool(res_one.get("ok", false)):
 			res_one["total_supplied_raw"] = int(res_one.get("supplied_qty_raw", 0))
-			res_one["message"] = "已從 %s 免稅投料 %s ×%s 入工地" % [
+			res_one["message"] = "已從 %s 免稅投料 %s（%s）入工地" % [
 				fleet_display_name(fl),
 				good_name_zh(good_id),
 				format_qty_raw(int(res_one.get("supplied_qty_raw", 0)), 0),
@@ -5984,7 +5992,7 @@ func execute_supply_port_project_from_fleet(
 			return r_s
 		var sq: int = int(r_s.get("supplied_qty_raw", 0))
 		tot_sup += sq
-		supplied_parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+		supplied_parts.append("%s（%s）" % [good_name_zh(gid), format_qty_raw(sq, 0)])
 
 	if tot_sup <= 0:
 		return {"ok": false, "error": "InsufficientStockError", "message": "%s 船艙內暫無%s工地所缺建材" % [fleet_display_name(fl), node_name_zh(city_id)]}
@@ -6029,7 +6037,7 @@ func execute_supply_port_project_from_warehouse(
 		refresh_port_tiers()
 		if bool(res_one.get("ok", false)):
 			res_one["total_supplied_raw"] = int(res_one.get("supplied_qty_raw", 0))
-			res_one["message"] = "已從%s商棧免稅投料 %s ×%s 入工地" % [
+			res_one["message"] = "已從%s商棧免稅投料 %s（%s）入工地" % [
 				node_name_zh(city_id),
 				good_name_zh(good_id),
 				format_qty_raw(int(res_one.get("supplied_qty_raw", 0)), 0),
@@ -6057,7 +6065,7 @@ func execute_supply_port_project_from_warehouse(
 			return r_s
 		var sq: int = int(r_s.get("supplied_qty_raw", 0))
 		tot_sup += sq
-		supplied_parts.append("%s×%s" % [good_name_zh(gid), format_qty_raw(sq, 0)])
+		supplied_parts.append("%s（%s）" % [good_name_zh(gid), format_qty_raw(sq, 0)])
 
 	if tot_sup <= 0:
 		return {"ok": false, "error": "InsufficientStockError", "message": "%s商棧內暫無工地所缺建材" % node_name_zh(city_id)}
@@ -6955,11 +6963,11 @@ func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		elif not has_wh:
 			dis_r = "須先於%s設立本號商棧，方可捐輸公庫" % node_name_zh(city_id)
 		elif cur_cash_raw < amt_raw:
-			dis_r = "本號庫銀不足 %s 兩" % format_int_comma(taels)
+			dis_r = "本號庫銀不足 %s 兩" % format_money_raw(amt_raw, HUD_SILVER_DECIMALS)
 		donation_options.append({
 			"amount_taels": taels,
 			"amount_raw": amt_raw,
-			"amount_text": "%s 兩" % format_int_comma(taels),
+			"amount_text": "%s 兩" % format_money_raw(amt_raw, HUD_SILVER_DECIMALS),
 			"est_points": est_pts,
 			"can_donate": can_don,
 			"disabled_reason": dis_r,
@@ -7056,11 +7064,11 @@ func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 			"building_points": int(r.get("building_points", 0)),
 			"project_points": int(r.get("project_points", 0)),
 			"donations_raw": int(r.get("donations_raw", 0)),
-			"donations_text": "%s 兩" % format_money_raw(int(r.get("donations_raw", 0)), 0),
+			"donations_text": "%s 兩" % format_money_raw(int(r.get("donations_raw", 0)), HUD_SILVER_DECIMALS),
 			"trade_tax_raw": int(r.get("trade_tax_raw", 0)),
-			"trade_tax_text": "%s 兩" % format_money_raw(int(r.get("trade_tax_raw", 0)), 0),
+			"trade_tax_text": "%s 兩" % format_money_raw(int(r.get("trade_tax_raw", 0)), HUD_SILVER_DECIMALS),
 			"land_rent_raw": int(r.get("land_rent_raw", 0)),
-			"land_rent_text": "%s 兩" % format_money_raw(int(r.get("land_rent_raw", 0)), 0),
+			"land_rent_text": "%s 兩" % format_money_raw(int(r.get("land_rent_raw", 0)), HUD_SILVER_DECIMALS),
 			"owned_houses": int(r.get("owned_houses", 0)),
 			"owned_workshops": int(r.get("owned_workshops", 0)),
 		})
@@ -7137,7 +7145,7 @@ func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 			elif not meets_floor:
 				tr_dis = "扣費後公庫餘額（%s 兩）低於 %s 兩安全底線" % [
 					format_money_raw(post_bal_raw, HUD_SILVER_DECIMALS),
-					format_int_comma(proj_floor_taels),
+					format_money_raw(proj_floor_raw, HUD_SILVER_DECIMALS),
 				]
 		p["post_fee_balance_raw"] = post_bal_raw
 		p["post_fee_balance_text"] = "%s 兩" % format_money_raw(post_bal_raw, HUD_SILVER_DECIMALS)
@@ -7184,7 +7192,7 @@ func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		"tribute_interval_days": trib_interval_d,
 		"tribute_reserve_floor_taels": trib_floor_taels,
 		"tribute_reserve_floor_raw": trib_floor_raw,
-		"tribute_reserve_floor_text": "%s 兩" % format_int_comma(trib_floor_taels),
+		"tribute_reserve_floor_text": "%s 兩" % format_money_raw(trib_floor_raw, HUD_SILVER_DECIMALS),
 		"tribute_surplus_pct": trib_pct,
 		"days_until_next_tribute": days_until_trib,
 		"total_city_tribute_raw": int(gov_insp.get("total_city_tribute_raw", 0)),
@@ -7212,7 +7220,7 @@ func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		"tax_options": tax_options,
 		"project_reserve_floor_taels": proj_floor_taels,
 		"project_reserve_floor_raw": proj_floor_raw,
-		"project_reserve_floor_text": "%s 兩" % format_int_comma(proj_floor_taels),
+		"project_reserve_floor_text": "%s 兩" % format_money_raw(proj_floor_raw, HUD_SILVER_DECIMALS),
 		"treasury_spendable_headroom_raw": spendable_raw,
 		"treasury_spendable_headroom_text": "%s 兩" % format_money_raw(spendable_raw, HUD_SILVER_DECIMALS),
 		"treasury_projects": treasury_projects,
@@ -7226,7 +7234,7 @@ func execute_donate_to_city_treasury(city_id: String, amount_taels: int) -> Dict
 	if not bool(res.get("ok", false)):
 		return res
 	res["message"] = "已自本號庫銀捐輸 %s 兩予%s市政公庫" % [
-		format_int_comma(amount_taels),
+		format_money_raw(amount_taels * money_scale(), HUD_SILVER_DECIMALS),
 		node_name_zh(city_id),
 	]
 	return res

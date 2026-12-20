@@ -218,24 +218,53 @@ func _teardown_hosts() -> void:
 	_current_session = null
 
 
+func _set_host_visible(node: Node, vis: bool) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is CanvasItem:
+		(node as CanvasItem).visible = vis
+	elif node is CanvasLayer:
+		(node as CanvasLayer).visible = vis
+	for ch in node.get_children():
+		if ch is CanvasLayer:
+			(ch as CanvasLayer).visible = vis
+		elif ch is Camera2D:
+			var cam: Camera2D = ch as Camera2D
+			cam.enabled = vis
+			if vis:
+				cam.make_current()
+		_set_host_visible_layers_only(ch, vis)
+
+
+func _set_host_visible_layers_only(node: Node, vis: bool) -> void:
+	for ch in node.get_children():
+		if ch is CanvasLayer:
+			(ch as CanvasLayer).visible = vis
+		elif ch is Camera2D:
+			var cam: Camera2D = ch as Camera2D
+			cam.enabled = vis
+			if vis:
+				cam.make_current()
+		_set_host_visible_layers_only(ch, vis)
+
+
 func _ensure_main_menu() -> Control:
-	if _world_screen_node != null:
-		_world_screen_node.visible = false
-	if _gallery_node != null:
-		_gallery_node.visible = false
+	_set_host_visible(_world_screen_node, false)
+	_set_host_visible(_gallery_node, false)
+	root.canvas_transform = Transform2D.IDENTITY
 	if _main_menu_node == null or not is_instance_valid(_main_menu_node):
 		var packed: PackedScene = load(MAIN_MENU_SCN_PATH)
 		_main_menu_node = packed.instantiate()
 		root.add_child(_main_menu_node)
-	_main_menu_node.visible = true
+	_set_host_visible(_main_menu_node, true)
 	return _main_menu_node
 
 
 func _ensure_world_screen(state_tag: String) -> Control:
-	if _main_menu_node != null:
-		_main_menu_node.visible = false
+	_set_host_visible(_main_menu_node, false)
+	_set_host_visible(_gallery_node, false)
 	if _world_screen_node != null and is_instance_valid(_world_screen_node):
-		_world_screen_node.visible = true
+		_set_host_visible(_world_screen_node, true)
 		return _world_screen_node
 
 	var sess := GameSession.new()
@@ -469,10 +498,9 @@ func _pick_other_port(sess: GameSession, home_port: String) -> String:
 
 
 func _ensure_widget_gallery(state_tag: String) -> Control:
-	if _main_menu_node != null:
-		_main_menu_node.visible = false
-	if _world_screen_node != null:
-		_world_screen_node.visible = false
+	_set_host_visible(_main_menu_node, false)
+	_set_host_visible(_world_screen_node, false)
+	root.canvas_transform = Transform2D.IDENTITY
 	if _gallery_node != null and is_instance_valid(_gallery_node):
 		_gallery_node.get_parent().remove_child(_gallery_node)
 		_gallery_node.free()

@@ -1101,10 +1101,13 @@ func _rebuild_stops_ui() -> void:
 			edit_px.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			edit_px.editable = uses_px
 			edit_px.placeholder_text = "不限價" if uses_px else "—"
-			edit_px.text = String(act.get("price_limit_text", "")) if uses_px else ""
+			var raw_px_txt: String = String(act.get("price_limit_text", "")) if uses_px else ""
+			edit_px.text = _format_price_limit_display_2dp(raw_px_txt) if uses_px else ""
 			edit_px.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(edit_px)
 			edit_px.text_changed.connect(func(new_t: String) -> void: _on_action_price_changed(cap_si, cap_ai, new_t))
+			edit_px.focus_exited.connect(func() -> void: _on_action_price_commit_2dp(cap_si, cap_ai, edit_px))
+			edit_px.text_submitted.connect(func(_new_t: String) -> void: _on_action_price_commit_2dp(cap_si, cap_ai, edit_px))
 			a_row.add_child(edit_px)
 
 			a_row.add_child(_make_stop_btn("BtnRemoveAction_%d_%d" % [s_idx, a_idx], "移除", 58.0, false, false, func() -> void: remove_action(cap_si, cap_ai)))
@@ -1372,6 +1375,46 @@ func _on_action_price_changed(stop_idx: int, action_idx: int, new_txt: String) -
 		return
 	(acts[action_idx] as Dictionary)["price_limit_text"] = new_txt.strip_edges()
 	_dirty = true
+
+
+func _format_price_limit_display_2dp(raw_txt: String) -> String:
+	var s: String = raw_txt.strip_edges()
+	if s.is_empty():
+		return ""
+	var dot_idx: int = s.find(".")
+	if dot_idx >= 0:
+		if s.find(".", dot_idx + 1) >= 0:
+			return s
+		var ip: String = s.substr(0, dot_idx)
+		var fp: String = s.substr(dot_idx + 1)
+		if ip.is_empty():
+			ip = "0"
+		if not ip.is_valid_int() or not (fp.is_empty() or fp.is_valid_int()):
+			return s
+		if int(ip) < 0:
+			return s
+		if fp.length() == 0:
+			return "%s.00" % ip
+		if fp.length() == 1:
+			return "%s.%s0" % [ip, fp]
+		return "%s.%s" % [ip, fp]
+	if not s.is_valid_int() or int(s) < 0:
+		return s
+	return "%s.00" % s
+
+
+func _on_action_price_commit_2dp(stop_idx: int, action_idx: int, edit_px: LineEdit) -> void:
+	if _syncing_controls or edit_px == null or not edit_px.editable:
+		return
+	var fmt_txt: String = _format_price_limit_display_2dp(edit_px.text)
+	if edit_px.text != fmt_txt:
+		_syncing_controls = true
+		edit_px.text = fmt_txt
+		_syncing_controls = false
+	if stop_idx >= 0 and stop_idx < _draft_stops.size():
+		var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
+		if action_idx >= 0 and action_idx < acts.size():
+			(acts[action_idx] as Dictionary)["price_limit_text"] = fmt_txt
 
 
 func save_draft(force_enable: Variant = null) -> Dictionary:

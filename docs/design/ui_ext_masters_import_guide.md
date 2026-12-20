@@ -112,3 +112,29 @@ Project-Silver_UI_EXT_Assets_7pcs.zip
    - `Mipmaps / Generate`：**建議勾選 `true`**（因母圖為 2K/高解析度製作，在 `1920 × 1080` 與 `2560 × 1440` 縮小顯示時開啟 Mipmap 可避免細墨線閃爍與鋸齒）。
 2. **外部投影分離原則**：
    - 所有去背母圖均不含外部陰影，懸浮陰影請統一由 Godot 依**左上 45° 光源**往右下方即時渲染（建議陰影色 `rgba(30, 24, 20, 0.35)`）。
+
+---
+
+## 五、G8D 試玩定案擴充總清冊（全庫共 88 張正式 UI / 美術 PNG，統一平放於 `res://assets/art/UI/`）
+
+2026-12-20（G8D Batch 1）併入 `assets-g8-patch29` 批次共 **29 張**（3 張同名覆蓋升級 ＋ 26 張全新器物母圖／圖示），全庫正式 PNG 總數由 `62` 張升級為 **`88` 張**（100% 登錄於 `godot/ui/config/ui_theme_palette.json` 單一 `"assets"` 總表並受 `m6_batch1_smoke.gd` 與 `m6_ui_smoke_runner.gd` 雙向零孤兒／零缺圖契約守門）：
+
+| 類別 | 檔名（均位於 `res://assets/art/UI/`） | 像素尺寸 | 用途與專物專用契約 |
+| :--- | :--- | :--- | :--- |
+| **覆蓋升級（3 張）** | `UI_Badge_Fleet_Player.png` | `512 × 160` | 我方船隊亮青銅主牌（`我方（N）`） |
+| | `UI_Badge_Fleet_Merchant.png` | `448 × 128` | 往來商船低調胡桃木次牌（`商船（N）`） |
+| | `UI_Badge_Fleet_Hostile.png` | `512 × 160` | 海寇焦木黑鐵赤漆戰損警牌（`海寇（N）`） |
+| **素雅底框與翼籤（2 張）** | `UI_Frame_Paper_Plain_Ruled.png` | `1344 × 756` | 全庫預設素雅無格雙重朱絲框（`UIPaperGridFrame` 預設） |
+| | `UI_Badge_Port_Wing.png` | `320 × 112` | 大海圖港口懸停滑出之水深／港稅翼籤 |
+| **交易雙色牌與圖示（6 張）** | `UI_Btn_Trade_Buy_Plate.png` / `Sell_Plate.png` | `720 × 216` | 松石青玉買入牌／暗赤銅硃砂賣出牌 |
+| | `UI_Icon_Trade_Buy.png` / `Sell.png` | `128 × 128` | 秤銀買入圖示／白銀元寶賣出圖示 |
+| | `UI_Icon_Cargo_Load.png` / `Unload.png` | `128 × 128` | 貨箱登船裝載／貨箱卸入商棧圖示 |
+| **物理木槽量表（7 張）** | `UI_Bar_Frame_WoodTrough.png` | `512 × 64` | 內凹胡桃木物理量表外槽（`UIPhysicalBar`） |
+| | `UI_Bar_Fill_Hull_Timber.png` / `Cargo_Crate.png` / `Progress_Ruler.png` | `384 × 40` | 船體耐久柚木條／貨艙樟木箱條／工程魯班尺條 |
+| | `UI_Icon_Stat_Hull.png` / `Cargo.png` / `Build.png` | `128 × 128` | 物理木槽左端專屬屬性頭標（護甲盾／捆繩箱／矩尺木槌） |
+| **造船台槽位（2 張）** | `UI_Icon_Slipway_Empty.png` / `Busy.png` | `128 × 128` | 空閒乾船台／施工中龍骨船台（造船塢頂條槽位） |
+| **船隊 6 態圖示（6 張）** | `UI_Icon_Fleet_Docked.png` / `Sailing.png` / `AutoRoute.png` / `Repairing.png` / `Damaged.png` / `Combat.png` | `128 × 128` | 停泊、航行、自動巡航、維修中、危船禁航、海戰專屬圖示 |
+| **城市牌匾狀態（3 張）** | `UI_Icon_City_Warehouse.png` / `UrgentOrder.png` / `Governor.png` | `128 × 128` | 已設商棧、港口急單、本號主政圖示（掛於 `UIPlaqueHeader` 右側） |
+
+> **防眼花與專物專用提醒**：`UI_Chart_PaperGrid_Frame.png`（滿格紅方格紙）**僅限雙價市場「30 日價格走勢折線圖」單一處使用**；`UI_Gauge_Beads_5States.png`（及 5 張預切圓珠）**僅限雙價市場與城情特產之「價格／供需熱度階梯」兩處使用**，其餘耐久、艙容、施工、船台與人口／財政比例一律採用 `UIPhysicalBar`、船台槽位或 `UIIncomeStatement`。
+

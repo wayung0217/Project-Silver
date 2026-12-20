@@ -337,15 +337,11 @@ func _run_all() -> void:
 		_assert_inset_ge_34(ym_modal.get_frame_panel(), ym_modal.get_root_vbox(), "YamenTreasuryModal_Tab%d" % t_idx)
 		_assert_no_emojis_or_dev_tags(ym_modal, "YamenTreasuryModal_Tab%d" % t_idx)
 
-	# 入口 3：ShipyardModal BtnOpenYamen
+	# 入口 3：確認 ShipyardModal 已移除冗餘 BtnOpenYamen 跨窗捷徑
 	screen.call("open_shipyard_modal", TEST_TARGET_PORT, fid, ShipyardModal.TAB_BUILD)
 	await process_frame
 	var sy_ctrls: Dictionary = sy_modal.get_controls()
-	var btn_sy_yamen: Button = sy_ctrls.get("btn_open_yamen", null) as Button
-	_assert_true(btn_sy_yamen != null and btn_sy_yamen.visible, "造船塢頂欄應含 BtnOpenYamen")
-	btn_sy_yamen.pressed.emit()
-	await process_frame
-	_assert_true(ym_modal.visible and not sy_modal.visible, "點擊造船塢市舶司鈕應互斥切換至 YamenTreasuryModal")
+	_assert_true(sy_ctrls.get("btn_open_yamen", null) == null, "造船塢木匾已移除冗餘 BtnOpenYamen 捷徑")
 	screen.call("close_active_modal")
 	screen.call("return_to_seamap")
 	await process_frame
@@ -496,11 +492,12 @@ func _run_all() -> void:
 	var after_proj_d: Dictionary = ym_modal.last_data()
 	_assert_true(int(after_proj_d["treasury_balance_raw"]) >= floor_raw, "立項扣費後寧波公庫必須守住規則設定底線（實際=%d, 底線=%d）" % [int(after_proj_d["treasury_balance_raw"]), floor_raw])
 
-	# 由市舶司跳轉造船塢 Tab 3，驗證公庫撥款標示與私人免稅直投雙按鈕全面禁用
-	(ym_modal.get_controls()["btn_view_shipyard_projects"] as Button).pressed.emit()
+	# 確認市舶司已移除冗餘跳轉鈕，改直接開啟造船塢 Tab 3 驗證公庫撥款標示與私人免稅直投雙按鈕全面禁用
+	_assert_true(ym_modal.get_controls().get("btn_view_shipyard_projects", null) == null, "市舶司木匾已移除冗餘前往造船塢捷徑鈕")
+	screen.call("open_shipyard_modal", TEST_TARGET_PORT, fid, ShipyardModal.TAB_PROJECTS)
 	await process_frame
-	_assert_true(sy_modal.visible and not ym_modal.visible, "點擊前往造船塢應跳轉至 ShipyardModal")
-	_assert_eq_int(sy_modal.active_tab(), ShipyardModal.TAB_PROJECTS, "跳轉後應直接開啟造船塢分頁三（港務工程）")
+	_assert_true(sy_modal.visible and not ym_modal.visible, "開啟造船塢後應互斥切換至 ShipyardModal")
+	_assert_eq_int(sy_modal.active_tab(), ShipyardModal.TAB_PROJECTS, "應直接開啟造船塢分頁三（港務工程）")
 	var sy_proj_d: Dictionary = sy_modal.last_projects_data()
 	var sy_dredge_card: Dictionary = {}
 	for pc_v in (sy_proj_d.get("projects", []) as Array):

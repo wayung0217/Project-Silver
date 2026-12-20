@@ -15,8 +15,10 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 
 const FRAME_MARGIN_PX: int = 36
+const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
 const INK_DARK: Color = Color("#2B2623")
 const INK_SUB: Color = Color("#5C4938")
 const INK_BRONZE: Color = Color("#6E5229")
@@ -33,8 +35,10 @@ var _plaque: UIPlaqueHeader = null
 var _port_icon: TextureRect = null
 var _title_lbl: Label = null
 var _gov_lbl: Label = null
+var _gov_badge_lbl: Label = null
+var _depth_badge_lbl: Label = null
+var _tax_badge_lbl: Label = null
 var _pop_badge_lbl: Label = null
-var _depth_tax_lbl: Label = null
 var _pop_cards_grid: GridContainer = null
 var _specialty_box: VBoxContainer = null
 var _bldg_tiles_box: HBoxContainer = null
@@ -89,12 +93,12 @@ func _build_ui() -> void:
 	root_vb.name = "CityInfoRootVBox"
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 6)
+	root_vb.add_theme_constant_override("separation", 8)
 	_frame_panel.add_child(root_vb)
 
 	# 置頂烏木嵌銅標題木匾（含港口地標徽章與古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "城市信息", "管轄政權：—", true, true)
+	_plaque.setup(_assets, _tb, "城市信息", "地方風物與商港規模", true, true)
 	_plaque.close_requested.connect(close_modal)
 	root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -110,7 +114,7 @@ func _build_ui() -> void:
 	if hdr_row != null:
 		var ico_slot := PanelContainer.new()
 		ico_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		ico_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+		ico_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
 		hdr_row.add_child(ico_slot)
 		hdr_row.move_child(ico_slot, 0)
 		_port_icon = TextureRect.new()
@@ -120,21 +124,24 @@ func _build_ui() -> void:
 		_port_icon.add_to_group("ui_decorative")
 		ico_slot.add_child(_port_icon)
 
-	# 精簡 KPI 徽章列
+	# 四格結構化規格條（所屬政權、港灣水深、貿易港稅、常住人口）
 	var kpi_row := HBoxContainer.new()
-	kpi_row.add_theme_constant_override("separation", 10)
+	kpi_row.name = "CityInfoSpecStrip"
+	kpi_row.add_theme_constant_override("separation", 8)
 	root_vb.add_child(kpi_row)
 
-	_pop_badge_lbl = _make_kpi_card(kpi_row, "城池總人口", "0 人", "CityTotalPopBadge")
-	_depth_tax_lbl = _make_kpi_card(kpi_row, "港深與貿易稅", "—", "CityDepthTaxBadge")
+	_gov_badge_lbl = _make_kpi_card(kpi_row, "所屬政權", "—", "CityGovBadge")
+	_depth_badge_lbl = _make_kpi_card(kpi_row, "港灣水深", "—", "CityDepthBadge")
+	_tax_badge_lbl = _make_kpi_card(kpi_row, "貿易港稅", "—", "CityTaxBadge")
+	_pop_badge_lbl = _make_kpi_card(kpi_row, "常住人口", "0 人", "CityTotalPopBadge")
 
-	# 中段雙聯朱絲欄宣紙內框
+	# 中段雙聯素底朱絲框
 	var mid_split := HBoxContainer.new()
 	mid_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid_split.add_theme_constant_override("separation", 10)
 	root_vb.add_child(mid_split)
 
-	# 左聯：四階層人口結構（2×2 紋理微卡 ＋ 五態算珠）
+	# 左聯：四階層人口結構（2×2 舊竹紙微卡 ＋ 比例木槽條）
 	var left_frame := UIPaperGridFrame.new()
 	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -145,7 +152,7 @@ func _build_ui() -> void:
 	lvb.add_theme_constant_override("separation", 8)
 
 	var l_hdr := Label.new()
-	l_hdr.text = "城內人口結構（四階層分佈）"
+	l_hdr.text = "城內人口結構"
 	l_hdr.add_theme_font_override("font", _tb.bold_font())
 	l_hdr.add_theme_font_size_override("font_size", 14)
 	l_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -163,7 +170,7 @@ func _build_ui() -> void:
 	_pop_cards_grid.add_theme_constant_override("v_separation", 8)
 	lvb.add_child(_pop_cards_grid)
 
-	# 右聯：本城特產與市價（朱絲欄 ＋ 算珠價位帶）
+	# 右聯：本城特產與市價（保留全遊戲唯二合法之五態供需圓珠）
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -174,7 +181,7 @@ func _build_ui() -> void:
 	rvb.add_theme_constant_override("separation", 8)
 
 	var r_hdr := Label.new()
-	r_hdr.text = "本城特產與邊際市價"
+	r_hdr.text = "本城特產與價位熱度"
 	r_hdr.add_theme_font_override("font", _tb.bold_font())
 	r_hdr.add_theme_font_size_override("font_size", 14)
 	r_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -217,33 +224,32 @@ func _build_ui() -> void:
 func _make_kpi_card(parent: HBoxContainer, cap_txt: String, init_val: String, val_name: String) -> Label:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 6))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
 	parent.add_child(card)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 8)
-	card.add_child(hb)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
 	var cap := Label.new()
 	cap.text = cap_txt
-	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cap.add_theme_font_size_override("font_size", 13)
+	cap.add_theme_font_size_override("font_size", 12)
 	cap.add_theme_color_override("font_color", INK_SUB)
-	hb.add_child(cap)
+	vb.add_child(cap)
 	var val := Label.new()
 	val.name = val_name
 	val.text = init_val
-	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.clip_text = true
+	val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	val.add_theme_font_size_override("font_size", 15)
 	val.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(val)
-	hb.add_child(val)
+	vb.add_child(val)
 	return val
 
 
 func _make_row_style(row_idx: int, pad_h: int = 8, pad_v: int = 6) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	if (row_idx % 2) == 1:
-		sb.bg_color = Color(0.45, 0.34, 0.20, 0.06)
+		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
 	else:
 		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
 	sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
@@ -280,28 +286,32 @@ func refresh() -> void:
 		return
 
 	var tier: int = int(d.get("port_tier", 1))
+	var tier_lbl: String = String(d.get("port_tier_label", "商港"))
+	var gov_zh: String = String(d.get("gov_name_zh", "自由港"))
 	_port_icon.texture = _assets.get_port_texture(tier)
-	_title_lbl.text = "%s（Lv.%d 港口）" % [String(d.get("name_zh", _city_id)), tier]
-	_gov_lbl.text = "管轄政權：%s" % String(d.get("gov_name_zh", "自由港"))
+	_title_lbl.text = "%s · %s" % [String(d.get("name_zh", _city_id)), tier_lbl]
+	_gov_lbl.text = "地方風物與商港規模"
+	_gov_badge_lbl.text = gov_zh
+	_depth_badge_lbl.text = String(d.get("depth_label_zh", "—"))
+	_tax_badge_lbl.text = String(d.get("tax_text", "2%"))
 	_pop_badge_lbl.text = String(d.get("total_population_text", "0 人"))
-	_depth_tax_lbl.text = "%s · 稅率 %s" % [String(d.get("depth_label_zh", "")), String(d.get("tax_text", "2%"))]
 
 	_clear_children(_pop_cards_grid)
 	var class_rows: Array = d.get("class_rows", [])
 	for c_i in range(class_rows.size()):
 		var cr: Dictionary = class_rows[c_i]
 		var bp: int = clampi(int(cr.get("ratio_bp", 0)), 0, 10000)
-		var pct_int: int = int(round(float(bp) / 100.0))
+		var pct_int: int = (bp + 50) / 100
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
+		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
 		_pop_cards_grid.add_child(card)
 
 		var cvb := VBoxContainer.new()
 		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
-		cvb.add_theme_constant_override("separation", 5)
+		cvb.add_theme_constant_override("separation", 6)
 		card.add_child(cvb)
 
 		var chb := HBoxContainer.new()
@@ -316,25 +326,17 @@ func refresh() -> void:
 		c_nm.add_theme_color_override("font_color", INK_DARK)
 		chb.add_child(c_nm)
 
-		var c_pct := Label.new()
-		c_pct.text = String(cr["pct_text"])
-		c_pct.add_theme_font_size_override("font_size", 13)
-		c_pct.add_theme_color_override("font_color", INK_SUB)
-		_tb.apply_numeric_font(c_pct)
-		chb.add_child(c_pct)
-
 		var c_cnt := Label.new()
 		c_cnt.text = String(cr["count_text"])
 		c_cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		c_cnt.add_theme_font_size_override("font_size", 18)
+		c_cnt.add_theme_font_size_override("font_size", 17)
 		c_cnt.add_theme_color_override("font_color", INK_DARK)
 		_tb.apply_bold_numeric_font(c_cnt)
-		cvb.add_child(c_cnt)
+		chb.add_child(c_cnt)
 
-		var gauge := UIBeadGauge.new()
-		var bead_state: int = clampi(c_i + 1, 1, 4)
-		gauge.setup(_assets, _tb, pct_int, 5, 16, "", bead_state)
-		cvb.add_child(gauge)
+		var ratio_bar := UIPhysicalBar.new()
+		ratio_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, pct_int, "%d%%" % pct_int, "人口佔比 %d%%" % pct_int, 16, false, 48)
+		cvb.add_child(ratio_bar)
 
 	_clear_children(_specialty_box)
 	var specs: Array = d.get("specialties", [])
@@ -356,7 +358,7 @@ func refresh() -> void:
 			var sp: Dictionary = specs[s_i]
 			var sp_card := PanelContainer.new()
 			sp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			sp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 7))
+			sp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 7, CARD_BAMBOO_TINT))
 			sp_grid.add_child(sp_card)
 
 			var svb := VBoxContainer.new()
@@ -368,7 +370,7 @@ func refresh() -> void:
 			svb.add_child(shb)
 
 			var gslot := PanelContainer.new()
-			gslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+			gslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
 			shb.add_child(gslot)
 
 			var gico := TextureRect.new()
@@ -380,7 +382,7 @@ func refresh() -> void:
 			gslot.add_child(gico)
 
 			var gnm := Label.new()
-			gnm.text = "★ %s" % String(sp["name_zh"])
+			gnm.text = String(sp["name_zh"])
 			gnm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			gnm.clip_text = true
 			gnm.add_theme_font_override("font", _tb.bold_font())
@@ -410,18 +412,18 @@ func refresh() -> void:
 	_clear_children(_bldg_tiles_box)
 	var bc: Dictionary = d.get("building_counts", {})
 	var tile_specs: Array = [
-		["民居院落", "%d 棟" % int(bc.get("housing", 0)), "含三圈住宅"],
-		["各類工坊", "%d 間" % int(bc.get("workshop", 0)), "城營／私營"],
-		["商棧貨倉", "%d 座" % int(bc.get("warehouse", 1)), "公倉＋本號" if int(bc.get("player_warehouse", 0)) > 0 else "僅市政公倉"],
+		["民居院落", "%d 棟" % int(bc.get("housing", 0)), "三圈宅邸"],
+		["各類工坊", "%d 間" % int(bc.get("workshop", 0)), "城營與商辦"],
+		["商棧貨倉", "%d 座" % int(bc.get("warehouse", 1)), "公倉與本號" if int(bc.get("player_warehouse", 0)) > 0 else "僅市政公倉"],
 		["造船塢", "%d 座" % int(bc.get("shipyard", 1)), String(bc.get("shipyard_tier_zh", "小型船廠"))],
-		["港口市集", "%d 處" % int(bc.get("market", 1)), "五段曲線交易"],
-		["牙行商會", "%d 館" % int(bc.get("broker_guild", 1)), "延遲郵袋情報"],
+		["港口市集", "%d 處" % int(bc.get("market", 1)), "商賈互市集散"],
+		["牙行商會", "%d 館" % int(bc.get("broker_guild", 1)), "各地商情牙紀"],
 	]
 	for t_i in range(tile_specs.size()):
 		var t: Array = tile_specs[t_i]
 		var tile := PanelContainer.new()
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 6))
+		tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 6, CARD_BAMBOO_TINT))
 		_bldg_tiles_box.add_child(tile)
 
 		var tvb := VBoxContainer.new()
@@ -471,7 +473,9 @@ func get_controls() -> Dictionary:
 		"frame_panel": _frame_panel,
 		"title_label": _title_lbl,
 		"pop_badge_label": _pop_badge_lbl,
-		"depth_tax_label": _depth_tax_lbl,
+		"gov_badge_label": _gov_badge_lbl,
+		"depth_badge_label": _depth_badge_lbl,
+		"tax_badge_label": _tax_badge_lbl,
 		"pop_cards_grid": _pop_cards_grid,
 		"specialties_box": _specialty_box,
 		"bldg_tiles_box": _bldg_tiles_box,

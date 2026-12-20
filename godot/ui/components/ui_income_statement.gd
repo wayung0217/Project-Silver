@@ -39,12 +39,13 @@ func setup(
 		expenses_label: String = "減：營業費用",
 		net_label: String = "＝ 營業淨利",
 		note_label: String = "附註 · 水手日薪",
-		expanded_expenses: bool = false) -> void:
+		expanded_expenses: bool = false,
+		card_tint: Color = Color.WHITE) -> void:
 	name = "UIIncomeStatement"
 	_assets = assets
 	_exp_breakdown_rows.clear()
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_theme_stylebox_override("panel", tb.make_recessed_card_stylebox(10, 8))
+	add_theme_stylebox_override("panel", tb.make_recessed_card_stylebox(10, 8, card_tint))
 
 	for ch in get_children():
 		remove_child(ch)
@@ -193,6 +194,30 @@ func update_expense_breakdown(items: Array) -> void:
 			kl.text = "  " + String(item["label"])
 		if vl != null and item.has("value_text"):
 			vl.text = String(item["value_text"])
+
+
+func set_row_labels(
+		rev_lbl: String,
+		cogs_lbl: String,
+		gp_lbl: String,
+		opex_lbl: String,
+		net_lbl: String) -> void:
+	if _vbox == null:
+		return
+	var pairs: Array = [
+		["RowRevenue", rev_lbl],
+		["RowCOGS", cogs_lbl],
+		["RowGrossProfit", gp_lbl],
+		["RowExpenses", opex_lbl],
+		["RowNetProfit", net_lbl],
+	]
+	for p_v in pairs:
+		var p: Array = p_v
+		var row_n: Node = _vbox.get_node_or_null(String(p[0]))
+		if row_n != null and row_n.get_child_count() > 0:
+			var kl: Label = row_n.get_child(0) as Label
+			if kl != null:
+				kl.text = String(p[1])
 
 
 func update_values(

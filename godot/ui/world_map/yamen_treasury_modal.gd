@@ -1,14 +1,13 @@
 extends Control
 ## G8C 批次二「5. 市舶司與市政公庫三分頁彈窗」（x=40, y=80, w=1480, h=960）：
 ## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader（古銅關閉方扣，零括號熱鍵）、UITabBar、
-##    UIInkDivider、UIPaperGridFrame（朱絲欄宣紙內框）、UIBeadGauge、UISealBadge 與 UIMotion；
+##    UIInkDivider、UIPaperGridFrame（素雅宣紙朱絲框）、UIPhysicalBar、UISealBadge 與 UIMotion；
 ## 2. 清零英文帳碼（CITY/CITY_LORD/CITY_TREASURY/GOV/PLAYER->）、黑表頭、[現任市長]、(Esc)、「調稅已就緒」與 ｜；
-## 3. 保留全部 23 項 get_controls() 鍵名、「公私分離」公告與 M7-3 跨 Tick 原地池化（donate/tax/project/leaderboard）。
+## 3. 保留核心 get_controls() 鍵名、「公私分離」公告與 M7-3 跨 Tick 原地池化（donate/tax/project/leaderboard）。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(city_id: String)
-signal open_shipyard_projects_requested(city_id: String)
 
 const PortProjects = preload("res://core/world/port_projects.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
@@ -19,10 +18,11 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
-const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const FRAME_MARGIN_PX: int = 36
+const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
 const INK_DARK: Color = Color("#2B2623")
 const INK_SUB: Color = Color("#5C4938")
 const INK_PROFIT: Color = Color("#26593C")
@@ -59,9 +59,7 @@ var _root_vbox: VBoxContainer = null
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _mayor_badge_lbl: Label = null
-var _treasury_badge_lbl: Label = null
 var _tax_badge_lbl: Label = null
-var _silver_badge_lbl: Label = null
 var _btn_close: BaseButton = null
 var _tab_bar: UITabBar = null
 var _tab_buttons: Array = []
@@ -89,7 +87,7 @@ var _btn_cancel_donate: Button = null
 var _donate_hint_lbl: Label = null
 
 var _tribute_summary_lbl: Label = null
-var _tribute_gauge: UIBeadGauge = null
+var _tribute_days_lbl: Label = null
 var _tribute_empty_lbl: Label = null
 var _tribute_log_rows: Array = []
 
@@ -116,8 +114,7 @@ var _tax_btn_styles: Dictionary = {}
 var _tax_hint_lbl: Label = null
 
 var _proj_floor_lbl: Label = null
-var _proj_headroom_gauge: UIBeadGauge = null
-var _btn_view_shipyard_projects: Button = null
+var _proj_headroom_bar: UIPhysicalBar = null
 var _proj_cards_box: HBoxContainer = null
 var _proj_keys: Array = []
 var _project_cards: Dictionary = {}
@@ -218,9 +215,7 @@ func _build_ui() -> void:
 	nav_row.add_child(sp)
 
 	_mayor_badge_lbl = _make_kpi_pill(nav_row, "市長：懸缺", INK_DARK)
-	_treasury_badge_lbl = _make_kpi_pill(nav_row, "公庫 0.00 兩", INK_BRONZE)
 	_tax_badge_lbl = _make_kpi_pill(nav_row, "港稅 2%", INK_DARK)
-	_silver_badge_lbl = _make_kpi_pill(nav_row, "庫銀 0.00 兩", INK_BRONZE)
 
 	var top_div := UIInkDivider.new()
 	top_div.setup(_assets, 8, 1)
@@ -234,10 +229,10 @@ func _build_ui() -> void:
 	_build_page_election(body_stack)
 	_build_page_governance(body_stack)
 
-	# 單一底部動態狀態列
+	# 單一底部動態狀態列（初始留空，不印冗長說明）
 	_status_lbl = Label.new()
 	_status_lbl.name = "YamenBottomStatusLabel"
-	_status_lbl.text = "市舶司掌本港四帳公庫稽查、月度盈餘上貢與市長施政。"
+	_status_lbl.text = ""
 	_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
 	_status_lbl.add_theme_font_size_override("font_size", 13)
 	_status_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -248,7 +243,7 @@ func _build_ui() -> void:
 func _make_kpi_pill(parent: Node, init_txt: String, fg_col: Color) -> Label:
 	var pill := PanelContainer.new()
 	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(9, 4))
+	pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(9, 4, CARD_BAMBOO_TINT))
 	parent.add_child(pill)
 	var lbl := Label.new()
 	lbl.text = init_txt
@@ -262,7 +257,7 @@ func _make_kpi_pill(parent: Node, init_txt: String, fg_col: Color) -> Label:
 func _make_acct_card(parent: HBoxContainer, title_txt: String, sub_txt: String, with_seal: String = "") -> Dictionary:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 3)
@@ -307,7 +302,7 @@ func _make_acct_card(parent: HBoxContainer, title_txt: String, sub_txt: String, 
 func _make_dual_ink_header(cols: Array, widths: Array) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.45, 0.34, 0.20, 0.08)
+	sb.bg_color = Color(0.55, 0.42, 0.24, 0.14)
 	sb.border_color = Color(0.43, 0.32, 0.16, 0.55)
 	sb.border_width_top = 1
 	sb.border_width_bottom = 2
@@ -338,12 +333,12 @@ func _make_dual_ink_header(cols: Array, widths: Array) -> PanelContainer:
 func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8, pad_v: int = 5) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	if highlight:
-		sb.bg_color = Color(0.612, 0.478, 0.267, 0.14)
+		sb.bg_color = Color(0.612, 0.478, 0.267, 0.16)
 		sb.border_color = Color(0.612, 0.478, 0.267, 0.65)
 		sb.border_width_top = 1
 		sb.border_width_bottom = 1
 	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.45, 0.34, 0.20, 0.06)
+		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
 		sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
 		sb.border_width_bottom = 1
 	else:
@@ -413,7 +408,7 @@ func _build_page_treasury(parent: Control) -> void:
 	_no_wh_banner = PanelContainer.new()
 	_no_wh_banner.name = "YamenNoWarehouseBanner"
 	_no_wh_banner.visible = false
-	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
+	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
 	_page_treasury.add_child(_no_wh_banner)
 	var nw_hb := HBoxContainer.new()
 	nw_hb.add_theme_constant_override("separation", 10)
@@ -460,24 +455,31 @@ func _build_page_treasury(parent: Control) -> void:
 	dl_div.setup(_assets, 8, 1)
 	left_vb.add_child(dl_div)
 
+	var donate_card := PanelContainer.new()
+	donate_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
+	left_vb.add_child(donate_card)
+	var donate_vb := VBoxContainer.new()
+	donate_vb.add_theme_constant_override("separation", 10)
+	donate_card.add_child(donate_vb)
+
 	_donate_rule_lbl = Label.new()
 	_donate_rule_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_donate_rule_lbl.text = "由本號私庫實銀直入本港市政公庫，立即換算為本港市政貢獻與商號總聲望。"
 	_donate_rule_lbl.add_theme_font_size_override("font_size", 13)
 	_donate_rule_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_donate_rule_lbl)
-	left_vb.add_child(_donate_rule_lbl)
+	donate_vb.add_child(_donate_rule_lbl)
 
 	_donate_btns_box = HBoxContainer.new()
 	_donate_btns_box.name = "DonateTiersButtonBox"
 	_donate_btns_box.add_theme_constant_override("separation", 8)
-	left_vb.add_child(_donate_btns_box)
+	donate_vb.add_child(_donate_btns_box)
 
 	_donate_confirm_row = HBoxContainer.new()
 	_donate_confirm_row.name = "DonateConfirmRow"
 	_donate_confirm_row.visible = false
 	_donate_confirm_row.add_theme_constant_override("separation", 8)
-	left_vb.add_child(_donate_confirm_row)
+	donate_vb.add_child(_donate_confirm_row)
 
 	_donate_confirm_lbl = Label.new()
 	_donate_confirm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -514,7 +516,27 @@ func _build_page_treasury(parent: Control) -> void:
 	_donate_hint_lbl.add_theme_font_size_override("font_size", 12)
 	_donate_hint_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_donate_hint_lbl)
-	left_vb.add_child(_donate_hint_lbl)
+	donate_vb.add_child(_donate_hint_lbl)
+
+	var donate_note_card := PanelContainer.new()
+	donate_note_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	donate_note_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
+	left_vb.add_child(donate_note_card)
+	var dn_vb := VBoxContainer.new()
+	dn_vb.add_theme_constant_override("separation", 6)
+	donate_note_card.add_child(dn_vb)
+	var dn_hdr := Label.new()
+	dn_hdr.text = "四帳分立與捐輸原則"
+	dn_hdr.add_theme_font_override("font", _tb.bold_font())
+	dn_hdr.add_theme_font_size_override("font_size", 13)
+	dn_hdr.add_theme_color_override("font_color", INK_DARK)
+	dn_vb.add_child(dn_hdr)
+	var dn_txt := Label.new()
+	dn_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dn_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；私人捐輸僅由本號庫銀直入市政公庫，供港務疏浚與船廠擴建支用。"
+	dn_txt.add_theme_font_size_override("font_size", 12)
+	dn_txt.add_theme_color_override("font_color", INK_SUB)
+	dn_vb.add_child(dn_txt)
 
 	# 右欄：月度盈餘上貢政權（保留「公私分離」公告）
 	var right_frame := UIPaperGridFrame.new()
@@ -537,29 +559,56 @@ func _build_page_treasury(parent: Control) -> void:
 	tr_div.setup(_assets, 8, 1)
 	right_vb.add_child(tr_div)
 
-	_tribute_gauge = UIBeadGauge.new()
-	_tribute_gauge.setup(_assets, _tb, 0, 5, 16, "距下次上貢", 3)
-	right_vb.add_child(_tribute_gauge)
+	var trib_tile := PanelContainer.new()
+	trib_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
+	right_vb.add_child(trib_tile)
+	var trib_tvb := VBoxContainer.new()
+	trib_tvb.add_theme_constant_override("separation", 6)
+	trib_tile.add_child(trib_tvb)
+	var trib_hb := HBoxContainer.new()
+	trib_hb.add_theme_constant_override("separation", 8)
+	trib_tvb.add_child(trib_hb)
+	var trib_cap := Label.new()
+	trib_cap.text = "距下次月度上貢"
+	trib_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trib_cap.add_theme_font_size_override("font_size", 13)
+	trib_cap.add_theme_color_override("font_color", INK_SUB)
+	trib_hb.add_child(trib_cap)
+	_tribute_days_lbl = Label.new()
+	_tribute_days_lbl.text = "30 日"
+	_tribute_days_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tribute_days_lbl.add_theme_font_size_override("font_size", 15)
+	_tribute_days_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_bold_numeric_font(_tribute_days_lbl)
+	trib_hb.add_child(_tribute_days_lbl)
 
 	_tribute_summary_lbl = Label.new()
 	_tribute_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tribute_summary_lbl.add_theme_font_size_override("font_size", 13)
 	_tribute_summary_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_numeric_font(_tribute_summary_lbl)
-	right_vb.add_child(_tribute_summary_lbl)
+	trib_tvb.add_child(_tribute_summary_lbl)
+
+	var trib_ledger_card := PanelContainer.new()
+	trib_ledger_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	trib_ledger_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
+	right_vb.add_child(trib_ledger_card)
+	var trib_lvb := VBoxContainer.new()
+	trib_lvb.add_theme_constant_override("separation", 6)
+	trib_ledger_card.add_child(trib_lvb)
 
 	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢政權", "上貢前公庫", "上貢銀額", "餘留公庫"], [150, 110, 110, 100, 110])
-	right_vb.add_child(trib_hdr)
+	trib_lvb.add_child(trib_hdr)
 
 	_tribute_empty_lbl = Label.new()
 	_tribute_empty_lbl.text = "本港尚無月度盈餘上貢紀錄（結算時公庫高於保留底線始自動上貢）。"
 	_tribute_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_tribute_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	right_vb.add_child(_tribute_empty_lbl)
+	trib_lvb.add_child(_tribute_empty_lbl)
 
 	_tribute_log_rows.clear()
 	for i in range(POOL_TRIBUTE_LOGS):
-		var row_r: Dictionary = _make_pooled_row(right_vb, i, [150, 110, 110, 100, 110], [false, false, true, true, true])
+		var row_r: Dictionary = _make_pooled_row(trib_lvb, i, [150, 110, 110, 100, 110], [false, false, true, true, true])
 		_tribute_log_rows.append(row_r)
 
 
@@ -573,7 +622,7 @@ func _build_page_election(parent: Control) -> void:
 
 	# 1. 頂部選情、任期與聲望總覽列
 	var top_card := PanelContainer.new()
-	top_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10))
+	top_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
 	_page_election.add_child(top_card)
 	var top_hb := HBoxContainer.new()
 	top_hb.add_theme_constant_override("separation", 14)
@@ -617,7 +666,7 @@ func _build_page_election(parent: Control) -> void:
 	left_frame.setup(_assets, _tb, [])
 	split.add_child(left_frame)
 	var left_vb: VBoxContainer = left_frame.body_container()
-	left_vb.add_theme_constant_override("separation", 6)
+	left_vb.add_theme_constant_override("separation", 8)
 
 	var c_hdr := Label.new()
 	c_hdr.text = "本號本港市政貢獻五項明細"
@@ -626,7 +675,15 @@ func _build_page_election(parent: Control) -> void:
 	c_hdr.add_theme_color_override("font_color", INK_DARK)
 	left_vb.add_child(c_hdr)
 
-	left_vb.add_child(_make_dual_ink_header(["貢獻來源", "實績累計", "折合點數"], [130, 155, 95]))
+	var contrib_card := PanelContainer.new()
+	contrib_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	contrib_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
+	left_vb.add_child(contrib_card)
+	var contrib_vb := VBoxContainer.new()
+	contrib_vb.add_theme_constant_override("separation", 6)
+	contrib_card.add_child(contrib_vb)
+
+	contrib_vb.add_child(_make_dual_ink_header(["貢獻來源", "實績累計", "折合點數"], [130, 155, 95]))
 
 	_contrib_rows.clear()
 	var contrib_items: Array = [
@@ -639,27 +696,27 @@ func _build_page_election(parent: Control) -> void:
 	for idx in range(contrib_items.size()):
 		var pair: Array = contrib_items[idx] as Array
 		var key_s: String = String(pair[0])
-		var row_c: Dictionary = _make_pooled_row(left_vb, idx, [130, 155, 95], [false, true, true])
+		var row_c: Dictionary = _make_pooled_row(contrib_vb, idx, [130, 155, 95], [false, true, true])
 		((row_c["labels"] as Array)[0] as Label).text = String(pair[1])
 		_contrib_rows[key_s] = row_c
 
 	var tot_div := UIInkDivider.new()
 	tot_div.setup(_assets, 8, 1)
-	left_vb.add_child(tot_div)
+	contrib_vb.add_child(tot_div)
 
 	_contrib_total_lbl = Label.new()
 	_contrib_total_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_contrib_total_lbl.add_theme_font_size_override("font_size", 15)
 	_contrib_total_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(_contrib_total_lbl)
-	left_vb.add_child(_contrib_total_lbl)
+	contrib_vb.add_child(_contrib_total_lbl)
 
 	_contrib_hint_lbl = Label.new()
 	_contrib_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_contrib_hint_lbl.add_theme_font_size_override("font_size", 12)
 	_contrib_hint_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_contrib_hint_lbl)
-	left_vb.add_child(_contrib_hint_lbl)
+	contrib_vb.add_child(_contrib_hint_lbl)
 
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -667,7 +724,7 @@ func _build_page_election(parent: Control) -> void:
 	right_frame.setup(_assets, _tb, [])
 	split.add_child(right_frame)
 	var right_vb: VBoxContainer = right_frame.body_container()
-	right_vb.add_theme_constant_override("separation", 6)
+	right_vb.add_theme_constant_override("separation", 8)
 
 	var lb_hdr := Label.new()
 	lb_hdr.text = "本港參選商號貢獻排行（本號與各商號）"
@@ -676,19 +733,24 @@ func _build_page_election(parent: Control) -> void:
 	lb_hdr.add_theme_color_override("font_color", INK_DARK)
 	right_vb.add_child(lb_hdr)
 
-	right_vb.add_child(_make_dual_ink_header(["名次", "商號 / 身分", "捐輸", "稅租", "實業", "總貢獻"], [52, 230, 72, 72, 72, 96]))
+	var lb_cvb := VBoxContainer.new()
+	lb_cvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lb_cvb.add_theme_constant_override("separation", 6)
+	right_vb.add_child(lb_cvb)
+
+	lb_cvb.add_child(_make_dual_ink_header(["名次", "商號 / 身分", "捐輸", "稅租", "實業", "總貢獻"], [52, 230, 72, 72, 72, 96]))
 
 	_leaderboard_empty_lbl = Label.new()
 	_leaderboard_empty_lbl.text = "尚無商號留存本港市政貢獻紀錄。"
 	_leaderboard_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_leaderboard_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	right_vb.add_child(_leaderboard_empty_lbl)
+	lb_cvb.add_child(_leaderboard_empty_lbl)
 
 	var lb_scroll := ScrollContainer.new()
 	lb_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lb_scroll.clip_contents = true
 	lb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_vb.add_child(lb_scroll)
+	lb_cvb.add_child(lb_scroll)
 	var lb_box := VBoxContainer.new()
 	lb_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lb_box.add_theme_constant_override("separation", 2)
@@ -699,33 +761,37 @@ func _build_page_election(parent: Control) -> void:
 		var lr: Dictionary = _make_pooled_row(lb_box, i, [52, 230, 72, 72, 72, 96], [false, false, true, true, true, true])
 		_leaderboard_rows.append(lr)
 
-	var e_div := UIInkDivider.new()
-	e_div.setup(_assets, 8, 1)
-	right_vb.add_child(e_div)
+	var el_card := PanelContainer.new()
+	el_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	el_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
+	right_vb.add_child(el_card)
+	var el_vb := VBoxContainer.new()
+	el_vb.add_theme_constant_override("separation", 6)
+	el_card.add_child(el_vb)
 
 	var el_hdr := Label.new()
 	el_hdr.text = "歷屆市長評選公報"
 	el_hdr.add_theme_font_override("font", _tb.bold_font())
 	el_hdr.add_theme_font_size_override("font_size", 14)
 	el_hdr.add_theme_color_override("font_color", INK_DARK)
-	right_vb.add_child(el_hdr)
+	el_vb.add_child(el_hdr)
 
 	_elec_logs_empty_lbl = Label.new()
 	_elec_logs_empty_lbl.text = "本港尚無市長評選揭曉紀錄。"
 	_elec_logs_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_elec_logs_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	right_vb.add_child(_elec_logs_empty_lbl)
+	el_vb.add_child(_elec_logs_empty_lbl)
 
 	_elec_log_rows.clear()
 	for i in range(POOL_ELECTION_LOGS):
-		var er: Dictionary = _make_pooled_row(right_vb, i, [160, 220, 96, 110], [false, false, true, true])
+		var er: Dictionary = _make_pooled_row(el_vb, i, [160, 220, 96, 110], [false, false, true, true])
 		_elec_log_rows.append(er)
 
 
 func _make_proj_kpi_tile(parent: Node, cap_txt: String) -> Label:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
@@ -757,7 +823,7 @@ func _build_page_governance(parent: Control) -> void:
 
 	# 1. 權限橫幅
 	var auth_card := PanelContainer.new()
-	auth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
+	auth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
 	_page_governance.add_child(auth_card)
 	_gov_auth_lbl = Label.new()
 	_gov_auth_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -768,7 +834,7 @@ func _build_page_governance(parent: Control) -> void:
 
 	# 2. 核定本港貿易港稅（0%–5%）
 	var tax_card := PanelContainer.new()
-	tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10))
+	tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
 	_page_governance.add_child(tax_card)
 	var tax_vb := VBoxContainer.new()
 	tax_vb.add_theme_constant_override("separation", 8)
@@ -811,30 +877,12 @@ func _build_page_governance(parent: Control) -> void:
 	var proj_vb: VBoxContainer = proj_frame.body_container()
 	proj_vb.add_theme_constant_override("separation", 8)
 
-	var phdr_row := HBoxContainer.new()
-	phdr_row.add_theme_constant_override("separation", 12)
-	proj_vb.add_child(phdr_row)
-
 	var p_hdr := Label.new()
 	p_hdr.text = "市政公庫撥款發起港務大工程"
-	p_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_hdr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p_hdr.add_theme_font_override("font", _tb.bold_font())
 	p_hdr.add_theme_font_size_override("font_size", 15)
 	p_hdr.add_theme_color_override("font_color", INK_DARK)
-	phdr_row.add_child(p_hdr)
-
-	_btn_view_shipyard_projects = Button.new()
-	_btn_view_shipyard_projects.name = "BtnViewShipyardProjects"
-	_btn_view_shipyard_projects.text = "前往造船塢檢視工程進度"
-	_btn_view_shipyard_projects.custom_minimum_size = Vector2(210.0, 32.0)
-	_tb.style_compact_secondary_button(_btn_view_shipyard_projects, [10, 3])
-	UIMotion.attach_button_feedback(_btn_view_shipyard_projects)
-	_btn_view_shipyard_projects.pressed.connect(func() -> void:
-		if not _city_id.is_empty():
-			open_shipyard_projects_requested.emit(_city_id)
-	)
-	phdr_row.add_child(_btn_view_shipyard_projects)
+	proj_vb.add_child(p_hdr)
 
 	var floor_hb := HBoxContainer.new()
 	floor_hb.add_theme_constant_override("separation", 12)
@@ -848,10 +896,12 @@ func _build_page_governance(parent: Control) -> void:
 	_tb.apply_numeric_font(_proj_floor_lbl)
 	floor_hb.add_child(_proj_floor_lbl)
 
-	_proj_headroom_gauge = UIBeadGauge.new()
-	_proj_headroom_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_proj_headroom_gauge.setup(_assets, _tb, 0, 5, 16, "可動餘裕", 0)
-	floor_hb.add_child(_proj_headroom_gauge)
+	_proj_headroom_bar = UIPhysicalBar.new()
+	_proj_headroom_bar.custom_minimum_size = Vector2(220.0, 0.0)
+	_proj_headroom_bar.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_proj_headroom_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_proj_headroom_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "餘裕 0%", "公庫可動支餘裕比例", 16, false, 72)
+	floor_hb.add_child(_proj_headroom_bar)
 
 	var lock_note := Label.new()
 	lock_note.text = "公庫撥款工程僅於公開市場掛出建材急單採購，嚴禁以私人船艙或商棧免稅直投物料。"
@@ -929,9 +979,7 @@ func get_controls() -> Dictionary:
 		"root_vbox": _root_vbox,
 		"title_label": _title_lbl,
 		"mayor_badge_label": _mayor_badge_lbl,
-		"treasury_badge_label": _treasury_badge_lbl,
 		"tax_badge_label": _tax_badge_lbl,
-		"silver_badge_label": _silver_badge_lbl,
 		"btn_close": _btn_close,
 		"tab_buttons": _tab_buttons,
 		"no_wh_banner": _no_wh_banner,
@@ -946,7 +994,6 @@ func get_controls() -> Dictionary:
 		"project_start_buttons": _project_start_buttons,
 		"project_confirm_buttons": _project_confirm_buttons,
 		"project_cancel_buttons": _project_cancel_buttons,
-		"btn_view_shipyard_projects": _btn_view_shipyard_projects,
 		"status_label": _status_lbl,
 	}
 
@@ -973,9 +1020,7 @@ func refresh() -> void:
 	var is_p_mayor: bool = bool(yd.get("is_player_mayor", false))
 	_mayor_badge_lbl.text = "市長：%s" % String(yd.get("governor_display_name", "懸缺"))
 	_mayor_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_p_mayor else INK_DARK)
-	_treasury_badge_lbl.text = "公庫 %s" % String(yd.get("treasury_balance_text", "0.00 兩"))
 	_tax_badge_lbl.text = "港稅 %s" % String(yd.get("trade_tax_text", "2%"))
-	_silver_badge_lbl.text = "庫銀 %s" % String(yd.get("player_silver_text", "0.00 兩"))
 
 	if _last_styled_tab != _active_tab:
 		_last_styled_tab = _active_tab
@@ -1084,8 +1129,7 @@ func _render_page_treasury(yd: Dictionary) -> void:
 
 	var trib_intv: int = maxi(1, int(yd.get("tribute_interval_days", 30)))
 	var trib_rem: int = clampi(int(yd.get("days_until_next_tribute", trib_intv)), 0, trib_intv)
-	var trib_pct: int = clampi(int(round(float(trib_intv - trib_rem) * 100.0 / float(trib_intv))), 0, 100)
-	_tribute_gauge.set_value_pct(trib_pct, "距上貢 %d 日" % trib_rem, 3 if trib_rem > 5 else 2)
+	_tribute_days_lbl.text = "%d 日" % trib_rem
 
 	_tribute_summary_lbl.text = (
 		"週期每 %d 日結算 · 保留底線 %s · 超額上貢率 %d%%\n"
@@ -1093,7 +1137,7 @@ func _render_page_treasury(yd: Dictionary) -> void:
 		+ "公私分離原則：公庫依制自動上貢政權，嚴禁以公庫公帑為本號刷取私人聲望。"
 	) % [
 		trib_intv,
-		String(yd.get("tribute_reserve_floor_text", "50,000 兩")),
+		String(yd.get("tribute_reserve_floor_text", "50,000.00 兩")),
 		int(yd.get("tribute_surplus_pct", 10)),
 		String(yd.get("next_estimated_tribute_text", "0.00 兩")),
 		String(yd.get("total_city_tribute_text", "0.00 兩")),
@@ -1149,7 +1193,7 @@ func _render_page_election(yd: Dictionary) -> void:
 	)
 	var m_cities: PackedStringArray = pr.get("mayor_cities_zh", PackedStringArray()) as PackedStringArray
 	_prestige_summary_lbl.text = "本號總聲望：%s（%s 點 · %s）\n現任市長港口：%s" % [
-		String(pr.get("display_label", "初涉海貿 (Lv.1)")),
+		String(pr.get("display_label", "初涉海貿 · 一階")),
 		_session.format_int_comma(int(pr.get("total_points", 0))),
 		next_s,
 		"、".join(m_cities) if not m_cities.is_empty() else "尚無",
@@ -1172,19 +1216,20 @@ func _render_page_election(yd: Dictionary) -> void:
 			_tb.style_compact_secondary_button(_btn_register_mayor, [12, 4])
 	UIMotion.sync_button_state(_btn_register_mayor)
 
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
 	var pc: Dictionary = yd.get("player_contribution", {}) as Dictionary
 	var don_row: Dictionary = _contrib_rows["don"]
-	((don_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("donations_raw", 0)), 0)
+	((don_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("donations_raw", 0)), dec)
 	((don_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("donation_points", 0)))
 	((don_row["panel"] as PanelContainer)).visible = true
 
 	var tax_row: Dictionary = _contrib_rows["tax"]
-	((tax_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("trade_tax_raw", 0)), 0)
+	((tax_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("trade_tax_raw", 0)), dec)
 	((tax_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("tax_points", 0)))
 	((tax_row["panel"] as PanelContainer)).visible = true
 
 	var rent_row: Dictionary = _contrib_rows["rent"]
-	((rent_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("land_rent_raw", 0)), 0)
+	((rent_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("land_rent_raw", 0)), dec)
 	((rent_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("land_rent_points", 0)))
 	((rent_row["panel"] as PanelContainer)).visible = true
 
@@ -1322,7 +1367,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 	_tax_hint_lbl.text = first_tax_dis if not first_tax_dis.is_empty() else "點選目標稅率立即生效（調整後進入 30 日冷卻期）。"
 
 	var head_s: String = String(yd.get("treasury_spendable_headroom_text", "0.00 兩"))
-	var floor_s: String = String(yd.get("project_reserve_floor_text", "20,000 兩"))
+	var floor_s: String = String(yd.get("project_reserve_floor_text", "20,000.00 兩"))
 	_proj_floor_lbl.text = "公庫結餘 %s · 保留底線 %s · 本次可動支餘裕 %s" % [
 		String(yd.get("treasury_balance_text", "0.00 兩")),
 		floor_s,
@@ -1331,8 +1376,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 	var head_f: float = float(head_s.replace("兩", "").replace(",", "").strip_edges())
 	var floor_f: float = maxf(1.0, float(floor_s.replace("兩", "").replace(",", "").strip_edges()))
 	var head_pct: int = clampi(int(round(head_f * 100.0 / floor_f)), 0, 100)
-	var hg_st: int = 4 if head_pct >= 80 else (3 if head_pct >= 40 else (2 if head_pct > 0 else 0))
-	_proj_headroom_gauge.set_value_pct(head_pct, "餘裕 %d%%" % head_pct, hg_st)
+	_proj_headroom_bar.set_value(head_pct, "餘裕 %d%%" % head_pct, "公庫可動支餘裕 %d%%" % head_pct)
 
 	var t_projs: Array = yd.get("treasury_projects", []) as Array
 	var new_pkeys: Array = []
@@ -1357,7 +1401,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 			card.name = "YamenProjCard_%s" % pt
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 			_proj_cards_box.add_child(card)
 			_project_cards[pt] = card
 
@@ -1406,6 +1450,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 			var fee_card := _make_proj_kpi_tile(kpi_grid, "工程規費")
 			var days_card := _make_proj_kpi_tile(kpi_grid, "標準工期")
 			var post_card := _make_proj_kpi_tile(cvb, "撥款後公庫結餘")
+			var post_panel: Control = post_card.get_parent().get_parent() as Control
 
 			var mat_hdr := Label.new()
 			mat_hdr.text = "所需建材與籌備進度"
@@ -1424,7 +1469,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 			for _ms_i in range((pr.get("materials", []) as Array).size()):
 				var ms_card := PanelContainer.new()
 				ms_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				ms_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6))
+				ms_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_BAMBOO_TINT))
 				mat_grid.add_child(ms_card)
 				var ms_vb := VBoxContainer.new()
 				ms_vb.add_theme_constant_override("separation", 4)
@@ -1433,7 +1478,7 @@ func _render_page_governance(yd: Dictionary) -> void:
 				ms_top.add_theme_constant_override("separation", 6)
 				ms_vb.add_child(ms_top)
 				var m_slot := PanelContainer.new()
-				m_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+				m_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
 				ms_top.add_child(m_slot)
 				var m_ico := TextureRect.new()
 				m_ico.custom_minimum_size = Vector2(24.0, 24.0)
@@ -1452,17 +1497,18 @@ func _render_page_governance(yd: Dictionary) -> void:
 				m_qty.add_theme_font_size_override("font_size", 13)
 				_tb.apply_bold_numeric_font(m_qty)
 				ms_top.add_child(m_qty)
-				var m_gauge := UIBeadGauge.new()
-				m_gauge.setup(_assets, _tb, 0, 4, 15, "", 0)
-				ms_vb.add_child(m_gauge)
-				mat_slots.append({"ico": m_ico, "nm": m_nm, "qty": m_qty, "gauge": m_gauge})
+				var m_bar := UIPhysicalBar.new()
+				m_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				m_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "", "備料進度", 14, false, 0)
+				ms_vb.add_child(m_bar)
+				mat_slots.append({"ico": m_ico, "nm": m_nm, "qty": m_qty, "bar": m_bar})
 
 			var p_spacer := Control.new()
 			p_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			cvb.add_child(p_spacer)
 
 			var prog_card := PanelContainer.new()
-			prog_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6))
+			prog_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
 			cvb.add_child(prog_card)
 			var prog_hb := HBoxContainer.new()
 			prog_hb.add_theme_constant_override("separation", 8)
@@ -1473,11 +1519,11 @@ func _render_page_governance(yd: Dictionary) -> void:
 			prog_cap.add_theme_font_size_override("font_size", 12)
 			prog_cap.add_theme_color_override("font_color", INK_SUB)
 			prog_hb.add_child(prog_cap)
-			var prog_gauge := UIBeadGauge.new()
-			prog_gauge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			prog_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			prog_gauge.setup(_assets, _tb, 0, 5, 18, "0%", 0)
-			prog_hb.add_child(prog_gauge)
+			var prog_bar := UIPhysicalBar.new()
+			prog_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			prog_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			prog_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "0%", "工程總體進度", 16, true, 76)
+			prog_hb.add_child(prog_bar)
 
 			var box_confirm := VBoxContainer.new()
 			box_confirm.add_theme_constant_override("separation", 6)
@@ -1545,15 +1591,23 @@ func _render_page_governance(yd: Dictionary) -> void:
 			cvb.add_child(other_lbl)
 
 			_project_card_caches[pt] = {
+				"card": card,
 				"p_seal": p_seal,
 				"ttl": ttl,
 				"st_lbl": st_lbl,
 				"ben": ben,
+				"p_div": p_div,
+				"kpi_grid": kpi_grid,
 				"fee_val": fee_card,
 				"days_val": days_card,
+				"post_panel": post_panel,
 				"post_val": post_card,
+				"mat_hdr": mat_hdr,
+				"mat_grid": mat_grid,
 				"mat_slots": mat_slots,
-				"prog_gauge": prog_gauge,
+				"p_spacer": p_spacer,
+				"prog_card": prog_card,
+				"prog_bar": prog_bar,
 				"box_confirm": box_confirm,
 				"c_lbl": c_lbl,
 				"box_start": box_start,
@@ -1569,14 +1623,24 @@ func _render_page_governance(yd: Dictionary) -> void:
 		var st_s: String = String(pr2.get("status", ""))
 		var pc: Dictionary = _project_card_caches[pt2]
 		var can_start_t: bool = bool(pr2.get("can_start_treasury", false))
+		var is_done: bool = (st_s == PortProjects.STATUS_COMPLETED)
 
-		var seal_txt: String = "竣工" if st_s == PortProjects.STATUS_COMPLETED else ("採料" if st_s == PortProjects.STATUS_GATHERING_MATERIALS else ("施工" if st_s == PortProjects.STATUS_BUILDING else ("待辦" if st_s == PortProjects.STATUS_AVAILABLE else "未解")))
+		(pc["card"] as PanelContainer).size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_done else Control.SIZE_EXPAND_FILL
+		(pc["p_div"] as Control).visible = not is_done
+		(pc["kpi_grid"] as Control).visible = not is_done
+		(pc["post_panel"] as Control).visible = not is_done
+		(pc["mat_hdr"] as Control).visible = not is_done
+		(pc["mat_grid"] as Control).visible = not is_done
+		(pc["p_spacer"] as Control).visible = not is_done
+		(pc["prog_card"] as Control).visible = not is_done
+
+		var seal_txt: String = "竣工" if is_done else ("採料" if st_s == PortProjects.STATUS_GATHERING_MATERIALS else ("施工" if st_s == PortProjects.STATUS_BUILDING else ("待辦" if st_s == PortProjects.STATUS_AVAILABLE else "未解")))
 		(pc["p_seal"] as UISealBadge).set_seal_text(seal_txt)
 		(pc["ttl"] as Label).text = String(pr2.get("display_name_zh", pt2))
 		var st_l2: Label = pc["st_lbl"] as Label
 		var spon_s: String = String(pr2.get("sponsor_label", ""))
 		st_l2.text = "%s（%s）" % [String(pr2.get("status_label", st_s)), spon_s] if not spon_s.is_empty() else String(pr2.get("status_label", st_s))
-		var st_col: Color = INK_PROFIT if st_s == PortProjects.STATUS_COMPLETED else (INK_BRONZE if st_s != PortProjects.STATUS_LOCKED_PREREQ else INK_SUB)
+		var st_col: Color = INK_PROFIT if is_done else (INK_BRONZE if st_s != PortProjects.STATUS_LOCKED_PREREQ else INK_SUB)
 		st_l2.add_theme_color_override("font_color", st_col)
 		(pc["ben"] as Label).text = String(pr2.get("benefit_summary", ""))
 
@@ -1606,19 +1670,19 @@ func _render_page_governance(yd: Dictionary) -> void:
 			var ql: Label = ms["qty"] as Label
 			ql.text = "%s/%s" % [rec_s, req_s]
 			ql.add_theme_color_override("font_color", INK_PROFIT if m_pct >= 100 else INK_LOSS)
-			(ms["gauge"] as UIBeadGauge).set_value_pct(m_pct, "", 4 if m_pct >= 100 else (2 if m_pct > 0 else 0))
+			(ms["bar"] as UIPhysicalBar).set_value(m_pct, "", "備料 %d%%" % m_pct)
 
-		var pg: UIBeadGauge = pc["prog_gauge"] as UIBeadGauge
-		if st_s == PortProjects.STATUS_COMPLETED:
-			pg.set_value_pct(100, "100% 已竣工", 4)
+		var pb: UIPhysicalBar = pc["prog_bar"] as UIPhysicalBar
+		if is_done:
+			pb.set_value(100, "已竣工", "100% 已竣工")
 		elif st_s == PortProjects.STATUS_BUILDING:
 			var b_days: int = maxi(1, int(pr2.get("build_days", 1)))
 			var rem_d: int = clampi(int(pr2.get("remaining_build_days", 0)), 0, b_days)
 			var b_pct: int = clampi(int(round(float(b_days - rem_d) * 100.0 / float(b_days))), 0, 100)
-			pg.set_value_pct(b_pct, "施工 %d%%" % b_pct, 3)
+			pb.set_value(b_pct, "施工 %d%%" % b_pct, "施工進度 %d%%" % b_pct)
 		else:
 			var m_all_pct: int = clampi(int(round(tot_rec * 100.0 / maxf(1.0, tot_req))), 0, 100)
-			pg.set_value_pct(m_all_pct, "籌料 %d%%" % m_all_pct, 2 if m_all_pct > 0 else 0)
+			pb.set_value(m_all_pct, "籌料 %d%%" % m_all_pct, "備料進度 %d%%" % m_all_pct)
 
 		var is_avail: bool = (st_s == PortProjects.STATUS_AVAILABLE)
 		var show_confirm: bool = is_avail and can_start_t and _pending_project_type == pt2

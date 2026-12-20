@@ -28,7 +28,7 @@ const BUILDING_SPECS: Array = [
 		"id": "bldg_market",
 		"title": "港口大市集",
 		"size_tag": "3×3",
-		"owner_tag": "市政市集",
+		"owner_tag": "官市",
 		"sub": "雙價交易 ⇄ 船艙/商棧",
 		"route_modal": "market_trade",
 		"gx": -1.6,
@@ -70,7 +70,7 @@ const BUILDING_SPECS: Array = [
 		"id": "bldg_shipyard",
 		"title": "官營／民間造船塢",
 		"size_tag": "2×3",
-		"owner_tag": "港務船塢",
+		"owner_tag": "造船港務",
 		"sub": "船塢造船編組",
 		"route_modal": "shipyard_fleet",
 		"gx": -3.8,
@@ -84,7 +84,7 @@ const BUILDING_SPECS: Array = [
 		"id": "bldg_city_housing",
 		"title": "城內民居院落",
 		"size_tag": "2×2",
-		"owner_tag": "非玩家物業",
+		"owner_tag": "民居",
 		"sub": "城市人口與建築總覽",
 		"route_modal": "city_info",
 		"gx": -2.6,
@@ -98,7 +98,7 @@ const BUILDING_SPECS: Array = [
 		"id": "bldg_city_workshop",
 		"title": "城主／他方工坊",
 		"size_tag": "2×2",
-		"owner_tag": "非玩家實業",
+		"owner_tag": "坊肆",
 		"sub": "城市特產與產能總覽",
 		"route_modal": "city_info",
 		"gx": 2.8,
@@ -318,7 +318,7 @@ func _build_ui() -> void:
 
 	_banner_title = Label.new()
 	_banner_title.name = "CityBannerTitle"
-	_banner_title.text = "城內等角營建總覽"
+	_banner_title.text = "城內總覽"
 	_banner_title.add_theme_font_override("font", _tb.bold_font())
 	_banner_title.add_theme_font_size_override("font_size", 18)
 	_banner_title.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
@@ -326,7 +326,7 @@ func _build_ui() -> void:
 
 	_banner_sub = Label.new()
 	_banner_sub.name = "CityBannerSub"
-	_banner_sub.text = "點擊城內各座建築開啟對應經營或城情畫牌"
+	_banner_sub.text = "商港概況"
 	_banner_sub.add_theme_font_size_override("font_size", 12)
 	_banner_sub.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
 	_tb.apply_numeric_font(_banner_sub)
@@ -376,26 +376,13 @@ func _build_ui() -> void:
 		vb.add_theme_constant_override("separation", 1)
 		btn.add_child(vb)
 
-		var top_r := HBoxContainer.new()
-		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
-		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_theme_constant_override("separation", 6)
-		vb.add_child(top_r)
-
 		var tag_lbl := Label.new()
 		tag_lbl.text = String(sp["owner_tag"])
+		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_lbl.add_theme_font_size_override("font_size", 12)
 		tag_lbl.add_theme_color_override("font_color", fg_sub)
-		top_r.add_child(tag_lbl)
-
-		var sz_lbl := Label.new()
-		sz_lbl.text = String(sp["size_tag"])
-		sz_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sz_lbl.add_theme_font_size_override("font_size", 12)
-		sz_lbl.add_theme_color_override("font_color", fg_sub)
-		_tb.apply_numeric_font(sz_lbl)
-		top_r.add_child(sz_lbl)
+		vb.add_child(tag_lbl)
 
 		var ttl_lbl := Label.new()
 		ttl_lbl.text = String(sp["title"])
@@ -439,7 +426,7 @@ func _build_ui() -> void:
 	quay_panel.add_child(q_vb)
 
 	var q_hdr := Label.new()
-	q_hdr.text = "駁岸碼頭停泊旗艦（點擊聯動右側船隊欄）"
+	q_hdr.text = "碼頭停泊船隊"
 	q_hdr.add_theme_font_override("font", _tb.bold_font())
 	q_hdr.add_theme_font_size_override("font_size", 13)
 	q_hdr.add_theme_color_override("font_color", Color("#2B2623"))
@@ -478,23 +465,24 @@ func refresh() -> void:
 	var bc: Dictionary = ci.get("building_counts", {})
 
 	_banner_icon.texture = _assets.get_port_texture(int(ci.get("port_tier", 1)))
-	_banner_title.text = "【%s】城內等角營建總覽" % String(ci.get("name_zh", _city_id))
-	_banner_sub.text = "%s · 人口 %s · 港稅 %s" % [
+	_banner_title.text = "%s城內" % String(ci.get("name_zh", _city_id))
+	_banner_sub.text = "%s · %s · 港稅 %s · 人口 %s" % [
+		String(ci.get("port_tier_label", "商港")),
 		String(ci.get("depth_label_zh", "")),
-		String(ci.get("total_population_text", "0 人")),
 		String(ci.get("tax_text", "2%")),
+		String(ci.get("total_population_text", "0 人")),
 	]
 
 	if _building_sub_labels.has("bldg_city_housing"):
-		(_building_sub_labels["bldg_city_housing"] as Label).text = "城內 %d 棟 → 城情總覽" % int(bc.get("housing", 0))
+		(_building_sub_labels["bldg_city_housing"] as Label).text = "城內 %d 棟 · 城情" % int(bc.get("housing", 0))
 	if _building_sub_labels.has("bldg_city_workshop"):
-		(_building_sub_labels["bldg_city_workshop"] as Label).text = "全城 %d 間 → 城情總覽" % int(bc.get("workshop", 0))
+		(_building_sub_labels["bldg_city_workshop"] as Label).text = "全城 %d 間 · 城情" % int(bc.get("workshop", 0))
 	if _building_sub_labels.has("bldg_player_housing"):
-		(_building_sub_labels["bldg_player_housing"] as Label).text = "本號 %d 棟 → 自有住宅" % int(ph.get("owned_count", 0))
+		(_building_sub_labels["bldg_player_housing"] as Label).text = "本號 %d 棟" % int(ph.get("owned_count", 0))
 	if _building_sub_labels.has("bldg_player_workshop"):
-		(_building_sub_labels["bldg_player_workshop"] as Label).text = "本號 %d 間 → 自有工坊" % int(pw.get("owned_count", 0))
+		(_building_sub_labels["bldg_player_workshop"] as Label).text = "本號 %d 間" % int(pw.get("owned_count", 0))
 	if _building_sub_labels.has("bldg_shipyard"):
-		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s → 造船港務" % String(bc.get("shipyard_tier_zh", "造船塢"))
+		(_building_sub_labels["bldg_shipyard"] as Label).text = "%s" % String(bc.get("shipyard_tier_zh", "造船塢"))
 	if _building_sub_labels.has("bldg_warehouse"):
 		var has_pwh: bool = int(bc.get("player_warehouse", 0)) > 0
 		(_building_sub_labels["bldg_warehouse"] as Label).text = "本號已設棧" if has_pwh else "尚未設棧"
@@ -513,7 +501,7 @@ func _refresh_quay_fleets() -> void:
 	var docked: Array = _session.docked_player_fleets_at(_city_id)
 	if docked.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "本港駁岸目前無我方停泊船隊"
+		empty_lbl.text = "本港碼頭目前無我方停泊船隊"
 		empty_lbl.add_theme_font_size_override("font_size", 13)
 		empty_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_quay_fleets_box.add_child(empty_lbl)
@@ -549,7 +537,7 @@ func _refresh_quay_fleets() -> void:
 		hb.add_child(s_ico)
 
 		var n_lbl := Label.new()
-		n_lbl.text = "%s (%d艘)" % [_session.fleet_display_name(fl), fl.ships.size()]
+		n_lbl.text = "%s · 艦船（%d）" % [_session.fleet_display_name(fl), fl.ships.size()]
 		n_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		n_lbl.add_theme_font_size_override("font_size", 12)
 		n_lbl.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))

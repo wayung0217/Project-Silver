@@ -1,8 +1,8 @@
 extends Control
 ## G8C 批次二「9. 本號工坊實業彈窗」（x=40, y=80, w=1480, h=960）：
 ## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader（古銅關閉方扣，零括號熱鍵）、UIInkDivider、
-##    UIPaperGridFrame（朱絲欄宣紙內框）、UIBeadGauge、UISealBadge 與 UIMotion；
-## 2. 移除 HiringRingView 圓環、單字印章、｜ 管線與底部「就緒」廢字，保留覆寫檢視與全部 15 項 get_controls()；
+##    UIPaperGridFrame（素雅宣紙朱絲框）、UIPhysicalBar、UIIncomeStatement、UISealBadge 與 UIMotion；
+## 2. 移除 HiringRingView 圓環、單字印章、｜ 管線與底部「就緒」廢字，保留覆寫檢視與全部 get_controls()；
 ## 3. 完整保留 M7-3 跨 Tick 按鈕原地池化（build/capacity/mothball/supply_wh/supply_fleet 與 OptionButton 安全更新）。
 
 signal modal_closed()
@@ -16,10 +16,12 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
-const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
+const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const FRAME_MARGIN_PX: int = 36
+const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
 const INK_DARK: Color = Color("#2B2623")
 const INK_SUB: Color = Color("#5C4938")
 const INK_PROFIT: Color = Color("#26593C")
@@ -40,10 +42,9 @@ var _root_vbox: VBoxContainer = null
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _count_lbl: Label = null
-var _hire_gauge: UIBeadGauge = null
+var _hire_bar: UIPhysicalBar = null
 var _hire_status_lbl: Label = null
 var _opex_margin_lbl: Label = null
-var _silver_badge_lbl: Label = null
 
 var _no_wh_banner: PanelContainer = null
 var _btn_go_wh: Button = null
@@ -128,7 +129,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "本號工坊實業", "自有工坊：0 間（標準滿編 30 人/座）", true, false)
+	_plaque.setup(_assets, _tb, "本號工坊實業", "自有工坊 0 間 · 在建 0 處", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -139,14 +140,14 @@ func _build_ui() -> void:
 		btn_close.name = "BtnClosePlayerWorkshop"
 		btn_close.tooltip_text = "關閉（Esc）"
 
-	# KPI 微凹徽章列（取代圓環繪圖與黑底藥丸）
+	# KPI 微凹徽章列（已移除頂欄重複庫銀）
 	var kpi_row := HBoxContainer.new()
 	kpi_row.add_theme_constant_override("separation", 10)
 	_root_vbox.add_child(kpi_row)
 
 	var hire_card := PanelContainer.new()
 	hire_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hire_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5))
+	hire_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
 	kpi_row.add_child(hire_card)
 	var hire_hb := HBoxContainer.new()
 	hire_hb.add_theme_constant_override("separation", 10)
@@ -157,27 +158,26 @@ func _build_ui() -> void:
 	hire_cap.add_theme_font_size_override("font_size", 13)
 	hire_cap.add_theme_color_override("font_color", INK_SUB)
 	hire_hb.add_child(hire_cap)
-	_hire_gauge = UIBeadGauge.new()
-	_hire_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_hire_gauge.setup(_assets, _tb, 0, 5, 18, "", 0)
-	hire_hb.add_child(_hire_gauge)
+	_hire_bar = UIPhysicalBar.new()
+	_hire_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hire_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hire_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "", "匠人聘僱達成率", 16, false, 0)
+	hire_hb.add_child(_hire_bar)
 	_hire_status_lbl = Label.new()
 	_hire_status_lbl.text = "0 / 0 人"
-	_hire_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hire_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hire_status_lbl.add_theme_font_size_override("font_size", 14)
 	_hire_status_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(_hire_status_lbl)
 	hire_hb.add_child(_hire_status_lbl)
 
-	_opex_margin_lbl = _make_kpi_pill(kpi_row, "日支出與預估毛利", "0.0 兩/日 · 0.0 兩/日", INK_DARK, 1.15)
-	_silver_badge_lbl = _make_kpi_pill(kpi_row, "商號庫銀", "0.00 兩", INK_BRONZE, 0.72)
+	_opex_margin_lbl = _make_kpi_pill(kpi_row, "日支出與預估毛利", "0.00 兩/日 · 0.00 兩/日", INK_DARK, 1.10)
 
 	# 尚未設商棧引導列
 	_no_wh_banner = PanelContainer.new()
 	_no_wh_banner.name = "WorkshopNoWarehouseBanner"
 	_no_wh_banner.visible = false
-	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 7))
+	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 7, CARD_BAMBOO_TINT))
 	_root_vbox.add_child(_no_wh_banner)
 
 	var nwh_hb := HBoxContainer.new()
@@ -217,14 +217,14 @@ func _build_ui() -> void:
 	# 左上：特產工坊立項朱絲框
 	var bld_frame := UIPaperGridFrame.new()
 	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 0.98
+	bld_frame.size_flags_stretch_ratio = 1.03
 	bld_frame.setup(_assets, _tb, [])
 	left_col.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
 	bld_vb.add_theme_constant_override("separation", 6)
 
 	var bld_hdr := Label.new()
-	bld_hdr.text = "本港特產工坊立項（限特產白名單）"
+	bld_hdr.text = "本港特產工坊立項"
 	bld_hdr.add_theme_font_override("font", _tb.bold_font())
 	bld_hdr.add_theme_font_size_override("font_size", 14)
 	bld_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -244,20 +244,20 @@ func _build_ui() -> void:
 	_buildable_vbox = VBoxContainer.new()
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_buildable_vbox.add_theme_constant_override("separation", 6)
+	_buildable_vbox.add_theme_constant_override("separation", 5)
 	_tb.wrap_scroll_content(bld_scroll, _buildable_vbox, 14)
 
 	# 左下：在建工坊工地朱絲框
 	var sites_frame := UIPaperGridFrame.new()
 	sites_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_frame.size_flags_stretch_ratio = 1.02
+	sites_frame.size_flags_stretch_ratio = 0.97
 	sites_frame.setup(_assets, _tb, [])
 	left_col.add_child(sites_frame)
 	var s_vb: VBoxContainer = sites_frame.body_container()
 	s_vb.add_theme_constant_override("separation", 6)
 
 	var s_hdr := Label.new()
-	s_hdr.text = "本港在建工坊工地（免稅直投）"
+	s_hdr.text = "本港在建工坊工地"
 	s_hdr.add_theme_font_override("font", _tb.bold_font())
 	s_hdr.add_theme_font_size_override("font_size", 14)
 	s_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -282,9 +282,10 @@ func _build_ui() -> void:
 	fl_row.add_child(_opt_supply_fleet)
 
 	_fleet_hint_lbl = Label.new()
+	_fleet_hint_lbl.visible = false
 	_fleet_hint_lbl.text = ""
 	_fleet_hint_lbl.add_theme_font_size_override("font_size", 12)
-	_fleet_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+	_fleet_hint_lbl.add_theme_color_override("font_color", INK_LOSS)
 	_tb.apply_numeric_font(_fleet_hint_lbl)
 	s_vb.add_child(_fleet_hint_lbl)
 
@@ -329,7 +330,7 @@ func _build_ui() -> void:
 	right_vb.add_child(_empty_container)
 
 	var plaque := PanelContainer.new()
-	plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14))
+	plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
 	_empty_container.add_child(plaque)
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本號於本港尚無已落成工坊，可於左側特產名錄立項建廠"
@@ -340,7 +341,7 @@ func _build_ui() -> void:
 	plaque.add_child(_empty_plaque_lbl)
 
 	var tier_hdr := Label.new()
-	tier_hdr.text = "三級工坊定額地租參考（封存停工亦照繳）"
+	tier_hdr.text = "三階工坊定額地租參考（封存停工亦照繳）"
 	tier_hdr.add_theme_font_override("font", _tb.bold_font())
 	tier_hdr.add_theme_font_size_override("font_size", 13)
 	tier_hdr.add_theme_color_override("font_color", INK_LOSS)
@@ -379,7 +380,7 @@ func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, va
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_stretch_ratio = stretch
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
@@ -404,12 +405,12 @@ func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, va
 func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 10, pad_v: int = 7) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	if highlight:
-		sb.bg_color = Color(0.612, 0.478, 0.267, 0.12)
+		sb.bg_color = Color(0.612, 0.478, 0.267, 0.14)
 		sb.border_color = Color(0.612, 0.478, 0.267, 0.60)
 		sb.border_width_top = 1
 		sb.border_width_bottom = 1
 	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.45, 0.34, 0.20, 0.06)
+		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
 		sb.border_color = Color(0.71, 0.65, 0.54, 0.35)
 		sb.border_width_bottom = 1
 	else:
@@ -535,19 +536,16 @@ func refresh() -> void:
 	var city_zh: String = String(d.get("name_zh", _city_id))
 	var cnt: int = int(d.get("owned_count", 0))
 	var bld_cnt: int = int(d.get("building_count", 0))
-	var std_w: int = int(d.get("standard_max_workers", 30))
 	_title_lbl.text = "%s · 本號工坊實業" % city_zh
-	_count_lbl.text = "自有工坊 %d 間 · 在建 %d 處（標準滿編 %d 人/棟）" % [cnt, bld_cnt, std_w]
+	_count_lbl.text = "自有工坊 %d 間 · 在建 %d 處" % [cnt, bld_cnt]
 
 	var act_w: int = int(d.get("total_active_workers", 0))
 	var eff_w: int = int(d.get("total_effective_max_workers", 0))
 	var hire_bp: int = clampi(int(d.get("hire_ratio_bp", 0)), 0, 10000)
 	var hire_pct: int = int(round(float(hire_bp) / 100.0))
-	var h_state: int = 4 if hire_pct >= 95 else (3 if hire_pct >= 65 else (2 if hire_pct >= 30 else (1 if eff_w > 0 else 0)))
-	_hire_gauge.set_value_pct(hire_pct, "", h_state)
+	_hire_bar.set_value(hire_pct, "", "匠人聘僱達成率 %d%%" % hire_pct)
 	_hire_status_lbl.text = "%d / %d 人（%s）" % [act_w, eff_w, String(d.get("hire_summary_text", ""))]
-	_opex_margin_lbl.text = "支出 %s · 毛利 %s" % [String(d.get("total_daily_cost_text", "0.0 兩/日")), String(d.get("total_est_margin_text", "0.0 兩/日"))]
-	_silver_badge_lbl.text = String(d.get("player_silver_text", "0.00 兩"))
+	_opex_margin_lbl.text = "支出 %s · 毛利 %s" % [String(d.get("total_daily_cost_text", "0.00 兩/日")), String(d.get("total_est_margin_text", "0.00 兩/日"))]
 
 	var has_wh: bool = bool(d.get("has_warehouse", false))
 	_no_wh_banner.visible = not has_wh
@@ -595,20 +593,20 @@ func _render_buildable_workshops() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "BuildableWorkshopCard_%s" % gid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, CARD_BAMBOO_TINT))
 			_buildable_vbox.add_child(card)
 
 			var hb := HBoxContainer.new()
-			hb.add_theme_constant_override("separation", 10)
+			hb.add_theme_constant_override("separation", 8)
 			card.add_child(hb)
 
 			var islot := PanelContainer.new()
-			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
 			islot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			hb.add_child(islot)
 			var ico := TextureRect.new()
 			ico.texture = _assets.get_good_texture(gid)
-			ico.custom_minimum_size = Vector2(30.0, 30.0)
+			ico.custom_minimum_size = Vector2(26.0, 26.0)
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ico.add_to_group("ui_decorative")
@@ -616,13 +614,13 @@ func _render_buildable_workshops() -> void:
 
 			var vb := VBoxContainer.new()
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			vb.add_theme_constant_override("separation", 3)
+			vb.add_theme_constant_override("separation", 2)
 			hb.add_child(vb)
 
 			var r1 := Label.new()
 			r1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			r1.add_theme_font_override("font", _tb.bold_font())
-			r1.add_theme_font_size_override("font_size", 14)
+			r1.add_theme_font_size_override("font_size", 13)
 			r1.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(r1)
 			vb.add_child(r1)
@@ -686,8 +684,7 @@ func _render_construction_sites() -> void:
 	if docked.is_empty():
 		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "（本港無停泊船隊）")
 		_selected_fleet_id = ""
-		_fleet_hint_lbl.text = "本港暫無停泊船隊，可由商棧投料"
-		_fleet_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+		_fleet_hint_lbl.visible = false
 	else:
 		var fleet_entries: Array = []
 		for fl_v in docked:
@@ -701,14 +698,14 @@ func _render_construction_sites() -> void:
 			_selected_fleet_id = String(active_fl["fleet_id"])
 		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "（本港無停泊船隊）")
 		if bool(active_fl.get("is_repairing", false)):
+			_fleet_hint_lbl.visible = true
 			_fleet_hint_lbl.text = "%s 正在船塢維修中（剩 %d 小時），暫不可投料" % [
 				String(active_fl["display_name"]),
 				int(active_fl.get("repair_rem_hours", 0)),
 			]
 			_fleet_hint_lbl.add_theme_color_override("font_color", INK_LOSS)
 		else:
-			_fleet_hint_lbl.text = "免稅補料船隊：%s" % String(active_fl["display_name"])
-			_fleet_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+			_fleet_hint_lbl.visible = false
 
 	var sites: Array = d.get("construction_sites", []) as Array
 	var new_site_keys: Array = []
@@ -743,7 +740,7 @@ func _render_construction_sites() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "WorkshopSiteCard_%s" % sid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
 			_sites_vbox.add_child(card)
 
 			var cvb := VBoxContainer.new()
@@ -780,7 +777,7 @@ func _render_construction_sites() -> void:
 				cvb.add_child(m_hb)
 
 				var mslot := PanelContainer.new()
-				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
 				m_hb.add_child(mslot)
 				var mico := TextureRect.new()
 				mico.texture = _assets.get_good_texture(String(mr_init.get("good_id", "")))
@@ -914,7 +911,7 @@ func _render_empty_state() -> void:
 		for _ti in range(tier_rents.size()):
 			var tcard := PanelContainer.new()
 			tcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
+			tcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
 			_empty_tier_ref_box.add_child(tcard)
 			var tvb := VBoxContainer.new()
 			tvb.add_theme_constant_override("separation", 4)
@@ -950,7 +947,7 @@ func _render_empty_state() -> void:
 func _make_stat_badge_card(grid: GridContainer, cap_txt: String) -> Label:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, CARD_BAMBOO_TINT))
 	grid.add_child(card)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
@@ -1001,7 +998,7 @@ func _render_populated_state() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "WorkshopGroupCard_%s" % gid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 			_cards_vbox.add_child(card)
 
 			var vb := VBoxContainer.new()
@@ -1013,11 +1010,11 @@ func _render_populated_state() -> void:
 			vb.add_child(top_hb)
 
 			var islot := PanelContainer.new()
-			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
 			top_hb.add_child(islot)
 			var ico := TextureRect.new()
 			ico.texture = _assets.get_good_texture(gid)
-			ico.custom_minimum_size = Vector2(36.0, 36.0)
+			ico.custom_minimum_size = Vector2(32.0, 32.0)
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ico.add_to_group("ui_decorative")
@@ -1064,9 +1061,10 @@ func _render_populated_state() -> void:
 			var stat_supply_val: Label = _make_stat_badge_card(ops_grid, "本棧原料可撐天數")
 			var stat_rent_val: Label = _make_stat_badge_card(ops_grid, "定額地租（停工照繳）")
 
-			var cap_gauge := UIBeadGauge.new()
-			cap_gauge.setup(_assets, _tb, cur_cap_pct, 5, 16, "開工率 %d%%" % cur_cap_pct, 3)
-			vb.add_child(cap_gauge)
+			var cap_bar := UIPhysicalBar.new()
+			cap_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cap_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0 if is_moth else cur_cap_pct, "開工 %d%%" % cur_cap_pct, "工坊排程開工率", 16, false, 72)
+			vb.add_child(cap_bar)
 
 			var mat_lbl := Label.new()
 			mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1075,12 +1073,9 @@ func _render_populated_state() -> void:
 			_tb.apply_numeric_font(mat_lbl)
 			vb.add_child(mat_lbl)
 
-			var acct_lbl := Label.new()
-			acct_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			acct_lbl.add_theme_font_size_override("font_size", 12)
-			acct_lbl.add_theme_color_override("font_color", INK_DARK)
-			_tb.apply_numeric_font(acct_lbl)
-			vb.add_child(acct_lbl)
+			var acct_stmt := UIIncomeStatement.new()
+			acct_stmt.setup(_assets, _tb, false, "產出估值（收入）", "減：原料成本", "＝ 營業毛利", "減：工坊費用", "＝ 累計淨利", "", false, CARD_BAMBOO_TINT)
+			vb.add_child(acct_stmt)
 
 			var ctrl_hb := HBoxContainer.new()
 			ctrl_hb.add_theme_constant_override("separation", 6)
@@ -1136,14 +1131,15 @@ func _render_populated_state() -> void:
 				"stat_output_val": stat_output_val,
 				"stat_supply_val": stat_supply_val,
 				"stat_rent_val": stat_rent_val,
-				"cap_gauge": cap_gauge,
+				"cap_bar": cap_bar,
 				"mat_lbl": mat_lbl,
-				"acct_lbl": acct_lbl,
+				"acct_stmt": acct_stmt,
 				"cap_map": g_cap_map,
 				"mb_btn": mb,
 				"state": card_state,
 			}
 
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
 	for g_v2 in groups:
 		var g2: Dictionary = g_v2
 		var gid2: String = String(g2["output_good_id"])
@@ -1204,19 +1200,34 @@ func _render_populated_state() -> void:
 
 		(gc["stat_rent_val"] as Label).text = String(g2["daily_land_rent_text"])
 
-		var cg: UIBeadGauge = gc["cap_gauge"]
-		var cg_st: int = 0 if is_moth2 else (1 if is_short2 else (4 if cur_cap_pct2 >= 100 else (3 if cur_cap_pct2 >= 60 else 2)))
-		cg.set_value_pct(0 if is_moth2 else cur_cap_pct2, "開工率 %d%%" % cur_cap_pct2, cg_st)
+		(gc["cap_bar"] as UIPhysicalBar).set_value(
+			0 if is_moth2 else cur_cap_pct2,
+			"開工 %d%%" % (0 if is_moth2 else cur_cap_pct2),
+			"工坊排程開工率 %d%%" % (0 if is_moth2 else cur_cap_pct2)
+		)
 
 		(gc["mat_lbl"] as Label).text = "每日原料：%s" % String(g2["inputs_summary_text"])
-		(gc["acct_lbl"] as Label).text = "累計會計 · 產出 %s（轉價 %s）· 原料 %s · 工資 %s · 地租 %s · 總成本 %s" % [
-			String(g2["acct_output_qty_text"]),
-			String(g2["acct_output_value_text"]),
-			String(g2["acct_input_cost_text"]),
-			String(g2["acct_wages_paid_text"]),
-			String(g2["acct_land_rent_text"]),
-			String(g2["acct_total_production_cost_text"]),
-		]
+		var out_raw: int = int(g2.get("acct_output_value_raw", 0))
+		var in_raw: int = int(g2.get("acct_input_cost_raw", 0))
+		var wages_raw: int = int(g2.get("acct_wages_paid_raw", 0))
+		var lr_raw: int = int(g2.get("acct_land_rent_raw", 0))
+		var gross_raw: int = out_raw - in_raw
+		var opex_raw: int = wages_raw + lr_raw
+		var net_raw: int = gross_raw - opex_raw
+		var cogs_str: String = ("-" if in_raw > 0 else "") + "%s 兩" % _session.format_money_raw(in_raw, dec)
+		var opex_str: String = ("-" if opex_raw > 0 else "") + "%s 兩" % _session.format_money_raw(opex_raw, dec)
+		var exp_tip: String = "工資 %s · 地租 %s" % [String(g2["acct_wages_paid_text"]), String(g2["acct_land_rent_text"])]
+		(gc["acct_stmt"] as UIIncomeStatement).update_values(
+			"%s 兩" % _session.format_money_raw(out_raw, dec),
+			cogs_str,
+			"%s 兩" % _session.format_signed_money_raw(gross_raw, dec),
+			opex_str,
+			exp_tip,
+			"%s 兩" % _session.format_signed_money_raw(net_raw, dec),
+			1 if net_raw > 0 else (-1 if net_raw < 0 else 0),
+			"",
+			1 if gross_raw > 0 else (-1 if gross_raw < 0 else 0)
+		)
 
 
 func _add_stat_pair(grid: GridContainer, cap_txt: String, val_txt: String, val_col: Color) -> void:
@@ -1231,7 +1242,7 @@ func _render_override_cards() -> void:
 		var ws: Dictionary = rows[i]
 		var card := PanelContainer.new()
 		card.name = "WorkshopCard_%d" % i
-		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
+		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 		_cards_vbox.add_child(card)
 
 		var main_vb := VBoxContainer.new()
@@ -1243,11 +1254,11 @@ func _render_override_cards() -> void:
 		main_vb.add_child(top_hb)
 
 		var islot := PanelContainer.new()
-		islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+		islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
 		top_hb.add_child(islot)
 		var ico := TextureRect.new()
 		ico.texture = _assets.get_good_texture(String(ws["output_good_id"]))
-		ico.custom_minimum_size = Vector2(36.0, 36.0)
+		ico.custom_minimum_size = Vector2(32.0, 32.0)
 		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ico.add_to_group("ui_decorative")

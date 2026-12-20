@@ -32,7 +32,7 @@ const MONEY_DECIMALS: int = 2
 const PCT_DECIMALS: int = 1
 const PLAYER_ROW_H: float = 42.0
 const PLAYER_ROW_SEP: float = 4.0
-const PLAYER_SCROLL_MAX_H: float = 460.0
+const PLAYER_SCROLL_MAX_H: float = 408.0
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -70,6 +70,7 @@ var _dept_rows_box: GridContainer = null
 var _branch_rows_box: GridContainer = null
 
 var _page_details: VBoxContainer = null
+var _details_kpi_grid: GridContainer = null
 var _player_rows_scroll: ScrollContainer = null
 var _player_rows_box: VBoxContainer = null
 var _player_total_box: VBoxContainer = null
@@ -192,7 +193,7 @@ func _make_row_bg_style(kind: String) -> StyleBoxFlat:
 		sb.border_color = Color(0.431, 0.322, 0.161, 0.75)
 		sb.border_width_bottom = 2
 	elif kind == "alt":
-		sb.bg_color = Color(0.45, 0.34, 0.20, 0.06)
+		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
 		sb.border_color = Color(0.71, 0.65, 0.54, 0.35)
 		sb.border_width_bottom = 1
 	else:
@@ -392,6 +393,12 @@ func _build_page_details(parent: Control) -> void:
 	_page_details.visible = false
 	parent.add_child(_page_details)
 
+	_details_kpi_grid = GridContainer.new()
+	_details_kpi_grid.columns = 4
+	_details_kpi_grid.add_theme_constant_override("h_separation", 14)
+	_details_kpi_grid.add_theme_constant_override("v_separation", 8)
+	_page_details.add_child(_details_kpi_grid)
+
 	var ledger_card := UIPaperGridFrame.new()
 	ledger_card.setup(_assets, _themes)
 	ledger_card.name = "PlayerLedgerPaperGrid"
@@ -420,16 +427,25 @@ func _build_page_details(parent: Control) -> void:
 	l_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lv.add_child(l_flex)
 
+	var foot_card := PanelContainer.new()
+	foot_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	foot_card.add_theme_stylebox_override("panel", _themes.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+	lv.add_child(foot_card)
+
+	var foot_vb := VBoxContainer.new()
+	foot_vb.add_theme_constant_override("separation", 6)
+	foot_card.add_child(foot_vb)
+
 	_player_total_box = VBoxContainer.new()
 	_player_total_box.add_theme_constant_override("separation", 2)
-	lv.add_child(_player_total_box)
+	foot_vb.add_child(_player_total_box)
 
 	var detail_foot := Label.new()
 	detail_foot.text = "註：各分隊含在途航行與停泊交易結算；商棧直貿、造船與實業歸於非船隊專項。本冊僅含本號自身帳目。"
 	detail_foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_foot.add_theme_font_size_override("font_size", 12)
 	detail_foot.add_theme_color_override("font_color", INK_SUB)
-	lv.add_child(detail_foot)
+	foot_vb.add_child(detail_foot)
 
 
 func open_modal(initial_tab: int = -1) -> void:
@@ -828,6 +844,7 @@ func _render_overview_page() -> void:
 
 
 func _render_details_page() -> void:
+	_clear_children(_details_kpi_grid)
 	_clear_children(_player_rows_box)
 	_clear_children(_player_total_box)
 
@@ -846,29 +863,76 @@ func _render_details_page() -> void:
 	], "header", 32.0)
 
 	var rows: Array = pl.get("rows", [])
+	var active_fleet_cnt: int = 0
+	var active_rev_raw: int = 0
+	var active_net_raw: int = 0
+	var nf_rev_raw: int = 0
+	var nf_net_raw: int = 0
+	var nf_capex_raw: int = 0
 	for r_idx in range(rows.size()):
 		var r: Dictionary = rows[r_idx]
 		var b: Dictionary = r.get("bucket", {})
+		var rk: String = String(r.get("row_kind", ""))
 		var gp: int = int(b.get("gross_profit_raw", 0))
 		var np: int = int(b.get("operating_net_profit_raw", 0))
+		var rev_r: int = int(b.get("total_revenue_raw", 0))
+		var capex_r: int = int(b.get("total_capex_raw", 0))
+		if rk == "active_fleet":
+			active_fleet_cnt += 1
+			active_rev_raw += rev_r
+			active_net_raw += np
+		elif rk == "non_fleet":
+			nf_rev_raw += rev_r
+			nf_net_raw += np
+			nf_capex_raw += capex_r
 		var fees_raw: int = int(b.get("trade_tax_raw", 0)) + int(b.get("crew_wages_raw", 0)) + int(b.get("ship_repair_raw", 0)) + int(b.get("lighterage_fee_raw", 0))
 		var kind_s: String = "alt" if (r_idx % 2 == 1) else "normal"
 		_add_table_row(_player_rows_box, [
 			_make_cell(_sanitize_fleet_label(String(r.get("label", ""))), col_w[0], false, INK_DARK, true),
 			_make_cell(String(r.get("sublabel", "")), col_w[1], false, INK_SUB),
-			_make_cell(_session.format_money_raw(int(b.get("total_revenue_raw", 0)), MONEY_DECIMALS), col_w[2], true),
+			_make_cell(_session.format_money_raw(rev_r, MONEY_DECIMALS), col_w[2], true),
 			_make_cell(_session.format_money_raw(int(b.get("cogs_raw", 0)), MONEY_DECIMALS), col_w[3], true),
 			_make_cell(_session.format_signed_money_raw(gp, MONEY_DECIMALS), col_w[4], true, _profit_color(gp)),
 			_make_cell(_session.format_pair_value(b.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), col_w[5], true),
 			_make_cell(_session.format_money_raw(fees_raw, MONEY_DECIMALS), col_w[6], true),
 			_make_cell(_session.format_signed_money_raw(np, MONEY_DECIMALS), col_w[7], true, _profit_color(np), true),
-			_make_cell(_session.format_money_raw(int(b.get("total_capex_raw", 0)), MONEY_DECIMALS), col_w[8], true),
+			_make_cell(_session.format_money_raw(capex_r, MONEY_DECIMALS), col_w[8], true),
 		], kind_s, PLAYER_ROW_H)
 
 	var tb: Dictionary = pl.get("total_row_bucket", {})
 	var t_gp: int = int(tb.get("gross_profit_raw", 0))
 	var t_np: int = int(tb.get("operating_net_profit_raw", 0))
 	var t_fees: int = int(tb.get("trade_tax_raw", 0)) + int(tb.get("crew_wages_raw", 0)) + int(tb.get("ship_repair_raw", 0)) + int(tb.get("lighterage_fee_raw", 0))
+
+	_add_kpi_card(
+		_details_kpi_grid,
+		"現役船隊淨利",
+		"%s 兩" % _session.format_signed_money_raw(active_net_raw, MONEY_DECIMALS),
+		"船隊（%d） · 營收 %s 兩" % [active_fleet_cnt, _session.format_money_raw(active_rev_raw, MONEY_DECIMALS)],
+		_profit_color(active_net_raw)
+	)
+	_add_kpi_card(
+		_details_kpi_grid,
+		"非船隊與實業淨利",
+		"%s 兩" % _session.format_signed_money_raw(nf_net_raw, MONEY_DECIMALS),
+		"營收 %s 兩 · 資支 %s 兩" % [_session.format_money_raw(nf_rev_raw, MONEY_DECIMALS), _session.format_money_raw(nf_capex_raw, MONEY_DECIMALS)],
+		_profit_color(nf_net_raw)
+	)
+	_add_kpi_card(
+		_details_kpi_grid,
+		"本號累計營業淨利",
+		"%s 兩" % _session.format_signed_money_raw(t_np, MONEY_DECIMALS),
+		"毛利率 %s · 累計營收 %s 兩" % [_session.format_pair_value(tb.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), _session.format_money_raw(int(tb.get("total_revenue_raw", 0)), MONEY_DECIMALS)],
+		_profit_color(t_np)
+	)
+	_add_kpi_card(
+		_details_kpi_grid,
+		"累計資本支出",
+		"%s 兩" % _session.format_money_raw(int(tb.get("total_capex_raw", 0)), MONEY_DECIMALS),
+		"累計稅費薪修 %s 兩" % _session.format_money_raw(t_fees, MONEY_DECIMALS),
+		INK_DARK
+	)
+
 	_add_table_row(_player_total_box, [
 		_make_cell("本號累計合計", col_w[0], false, INK_DARK, true),
 		_make_cell("含現役、歸檔與非船隊帳", col_w[1], false, INK_SUB),
