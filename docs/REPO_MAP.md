@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (47,007 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 134 檔 (109,890 行) ｜ `tools/` 11 檔 (4,273 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 25 檔 (39,586 行) ｜ `scripts/` 42 檔 (47,007 行) ｜ `tests/` 38 檔 (30,523 行, 275 項頂層測試) ｜ `godot/` 134 檔 (109,890 行) ｜ `tools/` 13 檔 (4,643 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -289,11 +289,13 @@
 | `tools/visual/aesthetic_linter.py` | 671 | 量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七） |
 | `tools/visual/aesthetic_thresholds.json` | 75 | Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則 |
 | `tools/visual/blender_turntable_check.py` | 167 | Blender 3D 四宮格正交預覽、Z≈0 接地與 80% 巷弄退縮檢查器（工具六） |
+| `tools/visual/check_strict_json.gd` | 56 | 視覺或開發輔助工具腳本 |
 | `tools/visual/frame_stress_sheet.py` | 357 | 九宮格／三宮格極端比例拉伸壓力表 Contact Sheet 產生器（工具四） |
-| `tools/visual/run_snapshots.sh` | 51 | 依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本 |
+| `tools/visual/generate_ci_visual_summary.py` | 311 | 視覺或開發輔助工具腳本 |
+| `tools/visual/run_snapshots.sh` | 53 | 依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本 |
 | `tools/visual/run_visual_gate.sh` | 101 | 一鍵雙解析度視覺自檢閘門（串聯截圖→X光→審美體檢，支援 --enforce 硬攔截） |
 | `tools/visual/ui_asset_and_code_audit.py` | 765 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
-| `tools/visual/ui_snapshot_runner.gd` | 936 | Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態） |
+| `tools/visual/ui_snapshot_runner.gd` | 937 | Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態） |
 | `tools/visual/ui_xray_overlay.py` | 416 | UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二） |
 | `tools/visual/visual_diff_gate.py` | 152 | 純 Pillow+NumPy 視窗化 SSIM/MAE 視覺回歸差異閘門與三聯熱力圖（工具五） |
 | `tools/visual/widget_gallery_scene.gd` | 582 | 視覺或開發輔助工具腳本 |

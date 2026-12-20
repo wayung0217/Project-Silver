@@ -971,3 +971,26 @@
   - **靜態與資產檢查**：`gen_godot_golden.py --check`（31 份黃金檔）、`godot-ci.yml` 靜態檢查（最後微調後重跑 OK）、Python 零浮點 `9/9 (bad=0)`、Godot `StrictJson.parse(txt, false)` `9/9 PASS`、`ui_asset_and_code_audit.py`（`88` 張 PNG、`0` 處慘白殘邊）。
   - **13 支獨立 Godot 無頭測試全數 `EXIT=0`**：`m6_batch1_smoke`（`ming_trade_kai`、`88/88` PNG）、`m6_batch2_seamap_smoke`、`m6_batch3_market_smoke`、`m6_ui_smoke_runner`（最後微調後重跑通過：`day=25 font=ming_trade_kai redlines=0`）、`g6b_batch1_saveload_parity`（`0 raw`）、`g6b_batch2_ui_saveload_smoke`、`g7a_batch2_shipyard_ui_smoke`（修正 `造船港務` 後重跑通過）、`g7b_batch2_industry_warehouse_ui_smoke`、`g7b_batch3_autoroute_ui_smoke`、`g7c_batch1_core_and_ui_stability`（Suite 1/2/3 全過、`0 raw`）、`g7c_batch2_yamen_mayor_ui_smoke`、`g7c_batch3_broker_guild_ui_smoke`、`golden_runner`（**378,201** 項檢查 `0` 誤差、`m5_world 16city_14d` 耗時 `46,643 ms`）。
 - **未完成／待驗證**：本提交完成後執行整個 G8D 分支唯一一次 `git push` 與單次非阻塞 `gh run list`，雲端 CI 尚未等待結果；`city_interior_view.gd` 51 項大明城景建築貼圖與「市舶司去西式選舉化」維持依規延後；未在 Windows 桌機真機 1080p/2K 進行實玩手感驗收。
+
+## 2026-12-20｜G8E-Cloud-Visual-CI：雲端平行全量視覺大滿貫與 13 套無頭回歸流水線
+
+- **開發分支與保護區邊界**：確認 `G8D-Playtest-Polish-And-FogOfWar`（`470b02b`）既有雲端 `Godot CI`（Run `50580462175`）綠燈（`1m25s`）後，切出 `G8E-Cloud-Visual-CI`。本次依授權解凍 `.github/workflows/` 新建獨立 `godot-visual-ci.yml`（保留 `ci-and-stress.yml` 與 `godot-ci.yml` 原封不動）；對照 `470b02b`，凍結區（`src/`、`tests/`、`data/`、`godot/core/`、`godot/tests/golden_runner.gd`、`tools/visual/aesthetic_thresholds.json`）維持 **0 修改**。
+- **實際完成項目**：
+  - **新建 `.github/workflows/godot-visual-ci.yml`**：支援 `paths` 觸發（`godot/**`、`tools/visual/**`、`scripts/gen_godot_golden.py`、本檔）、`workflow_dispatch` 選填 `scenes`（預設 `all`）與 `concurrency` 取消舊排隊；快取 `~/godot-bin` 與 `godot/.godot/imported`。內建平行三軌：
+    1. `asset-and-static-gate`：Python + Godot `StrictJson` 零浮點 JSON、`gen_godot_golden.py --check`、GDScript 靜態檢查、`ui_asset_and_code_audit.py`（88/88 雙向對帳、0 慘白殘邊）與 `frame_stress_sheet.py`（強制 `pending=0`）。
+    2. `godot-headless-regression`（3 分片平行 `matrix`）：完整覆蓋全部 13 支獨立無頭測試腳本（含 `golden_runner.gd` 378,201 項檢查），逐支檢查 `exit code == 0` 並彙整分片表格至 `$GITHUB_STEP_SUMMARY`。
+    3. `godot-visual-grand-slam`：安裝 `xvfb` + Mesa 軟體渲染套件，執行全庫 22 場景 × `1920x1080,2560x1440` × `empty,normal,stress`（132 張）`run_visual_gate.sh --enforce`，輸出繁中成績單至 `$GITHUB_STEP_SUMMARY`，並分流上傳雙 Artifacts（`godot-ui-snapshots-album` 純淨原圖＋22 張切片壓力表、`godot-visual-xray-diagnostics` X 光與審美診斷，皆 `retention-days: 14`）。
+  - **升級 `tools/visual/` 工具鏈**：
+    - `run_snapshots.sh`：虛擬螢幕預設拉升至 `2880x1620`（超 2K 自動加 `320×180` 餘量）並加上 `-ac +extension GLX +render -noreset`，防 X11 壓扁 2K 視窗。
+    - `ui_snapshot_runner.gd`：PNG 像素尺寸不符改為硬錯誤失敗（`push_error` + `return false`）。
+    - 新增 `check_strict_json.gd`（自動掃描 `res://config` 與 `res://ui/config` 全部 JSON）與 `generate_ci_visual_summary.py`（獨立斷言每張 PNG 寬高＋產出繁中 Markdown 總表、失敗置頂與 `<details>` 摺疊明細）。
+  - **更新 `AGENTS.md`**：修訂第 14 條與第 23 條，定案「本地深審改動場景（雙解析度三態＋`view_file` 親眼檢視原圖與 `_xray.png`）＋雲端全量守護 22 場景 132 張與 13 支回歸」分工。
+- **踩坑與修正紀錄**：
+  - `check_strict_json.gd` 初次試跑呼叫不存在的 `StrictJson.take_error()`（由 Godot 解析器攔截），查閱 `strict_json.gd` 改讀回傳 Dictionary 的 `ok`/`error`/`value` 後通過（9/9）。
+  - 本地測試 workflow 內嵌資產對帳片段時，發現 `ui_theme_palette.json` 的 `"assets"` 為 `list`（含 `subdir`/`filename`）而非 `dict`（報 `AttributeError`）；修正 `godot-visual-ci.yml` 與實測後通過（`registered=88 disk=88 bad_mode=0`）。
+  - 環境無 Python `pyyaml`，改用內建 Ruby `YAML.load_file` 驗證 `godot-visual-ci.yml` 語法通過。
+- **已執行並通過的本地驗證**：
+  - Ruby YAML 語法檢查：`godot-visual-ci.yml` 通過（3 個 Jobs）；資產雙向對帳 `registered=88 disk=88 bad_mode=0`；Python 零浮點 `9/9`；Godot `check_strict_json.gd` `9/9 PASS`；`frame_stress_sheet.py` `rendered=22 pending=0`。
+  - 預演視覺閘門 `artifacts/g8e_dryrun`（`widget_gallery,market_trade` × 雙解析度 × 三態 = 12 張，新 Xvfb `2880x1620` 參數 + 硬尺寸斷言）：`12/12 PASS (6/6 YES)`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`dim_mismatches=0`，且已檢視產出的繁中 `ci_summary.md` 格式正確。
+  - `gen_repo_map.py` 已更新 `docs/REPO_MAP.md`（339 行）；凍結區對照 `470b02b` 為 **0 修改**。
+- **未完成／待驗證**：推送後將執行唯一一次非阻塞 `gh run list` 確認雲端識別排隊，尚未等待完整雲端 Run 結果（包含雲端 `ubuntu-latest` 首次完整 132 張截圖耗時與快取命中效益）；另失敗置頂表分支尚未用人造壞圖做負向測試。

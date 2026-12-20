@@ -1,0 +1,385 @@
+name: Godot Visual & Full Regression CI
+
+on:
+  push:
+    paths:
+      - "godot/**"
+      - "tools/visual/**"
+      - "scripts/gen_godot_golden.py"
+      - ".github/workflows/godot-visual-ci.yml"
+  pull_request:
+    paths:
+      - "godot/**"
+      - "tools/visual/**"
+      - "scripts/gen_godot_golden.py"
+      - ".github/workflows/godot-visual-ci.yml"
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "欲拍攝的 UI 場景（預設 all 跑全庫 22 場景 132 張，可填逗號分隔場景名）"
+        required: false
+        default: "all"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 鎖定 Godot 版本（Standard 非 .NET）；與 godot-ci.yml 保持 100% 一致。
+  GODOT_VERSION: "4.8-stable"
+  GODOT_ZIP: "Godot_v4.8-stable_linux.x86_64.zip"
+  GODOT_BIN: "Godot_v4.8-stable_linux.x86_64"
+
+jobs:
+  asset-and-static-gate:
+    name: 靜態契約・資產審計・切片壓力表
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝視覺審計 Python 依賴（Pillow + NumPy）
+        run: python3 -m pip install --upgrade pip pillow numpy
+      - name: 快取 Godot 4.8 執行檔
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: 下載 Godot 4.8 執行檔
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl --connect-timeout 20 --retry 3 -sL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP}"
+          unzip -oq /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/${GODOT_BIN}
+      - name: 確認 Godot 版本
+        run: ~/godot-bin/${GODOT_BIN} --headless --version
+      - name: 快取 Godot 資產匯入目錄
+        id: cache-imported
+        uses: actions/cache@v4
+        with:
+          path: godot/.godot/imported
+          key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('godot/project.godot', 'godot/assets/**') }}
+      - name: 預熱資產與 MingTradeKai 字體匯入
+        if: steps.cache-imported.outputs.cache-hit != 'true'
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --import
+      - name: Python 零浮點 JSON 檢查（全部 config 與 ui/config）
+        run: |
+          python3 - <<'PY'
+          import glob, json, pathlib
+
+          def reject_float(raw: str):
+              raise ValueError(f"JSON float disallowed: {raw}")
+
+          files = sorted(glob.glob("godot/config/*.json") + glob.glob("godot/ui/config/*.json"))
+          assert len(files) >= 9, f"Expected >= 9 JSON files, found {len(files)}"
+          for fp in files:
+              json.loads(pathlib.Path(fp).read_text(encoding="utf-8"), parse_float=reject_float)
+              print(f"OK Python zero-float: {fp}")
+          print(f"Python zero-float JSON check: PASS ({len(files)}/{len(files)})")
+          PY
+      - name: Godot StrictJson 零浮點檢查
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --script ../tools/visual/check_strict_json.gd
+      - name: 驗證 Python 黃金檔未被手改
+        run: python3 scripts/gen_godot_golden.py --check
+      - name: GDScript 靜態契約檢查（禁三引號與自繼承）
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+
+          ui_dir = pathlib.Path("godot/ui")
+          gd_files = sorted(ui_dir.rglob("*.gd")) + sorted(pathlib.Path("godot/tests").glob("m6_*.gd"))
+          for gd in gd_files:
+              txt = gd.read_text(encoding="utf-8")
+              if '"""' in txt or "'''" in txt:
+                  raise SystemExit(f"Disallowed triple quotes in {gd}")
+              classes = re.findall(r'^class\s+([A-Za-z_][A-Za-z0-9_]*)\b', txt, flags=re.M)
+              for cname in classes:
+                  if re.search(rf'^extends\s+{re.escape(cname)}\b', txt, flags=re.M):
+                      raise SystemExit(f"Self-inheriting inner class {cname} in {gd}")
+          for jf in sorted((ui_dir / "config").glob("*.json")):
+              json.loads(jf.read_text(encoding="utf-8"))
+          print(f"GDScript static check OK ({len(gd_files)} files)")
+          PY
+      - name: 美術資產審計與單一資產總表雙向對帳
+        run: |
+          python3 tools/visual/ui_asset_and_code_audit.py --out-dir artifacts/ci_audit
+          python3 - <<'PY'
+          import json, pathlib
+
+          from PIL import Image
+
+          audit = json.loads(pathlib.Path("artifacts/ci_audit/audit_summary.json").read_text(encoding="utf-8"))
+          a = audit["assets"]
+          fringes = a.get("white_fringe_warnings") or []
+          if fringes:
+              raise SystemExit(f"White halo fringe warnings found: {len(fringes)} -> {fringes[:5]}")
+
+          palette = json.loads(pathlib.Path("godot/ui/config/ui_theme_palette.json").read_text(encoding="utf-8"))
+          reg = palette.get("assets", [])
+          reg_paths = set()
+          missing = []
+          bad_mode = []
+          for entry in reg:
+              key = entry.get("key", "")
+              subdir = entry.get("subdir", "")
+              fname = entry.get("filename", "")
+              rel = f"art/{subdir}/{fname}" if subdir else f"art/{fname}"
+              reg_paths.add(rel)
+              disk_p = pathlib.Path("godot/assets") / rel
+              if not disk_p.is_file():
+                  missing.append(f"{key}:{rel}")
+                  continue
+              with Image.open(disk_p) as im:
+                  if im.mode not in ("RGBA", "RGB"):
+                      bad_mode.append(f"{rel}:{im.mode}")
+
+          disk_pngs = {
+              p.relative_to("godot/assets").as_posix()
+              for p in pathlib.Path("godot/assets/art").rglob("*.png")
+          }
+          orphans = sorted(disk_pngs - reg_paths)
+          if missing or orphans or bad_mode:
+              raise SystemExit(f"Asset reconciliation failed: missing={missing} orphans={orphans} bad_mode={bad_mode}")
+          print(f"Asset reconciliation PASS: registered={len(reg_paths)} disk={len(disk_pngs)} fringes=0")
+          PY
+      - name: 產出九宮格／三宮格切片壓力測試表（強制 pending=0）
+        run: |
+          python3 tools/visual/frame_stress_sheet.py --out-dir artifacts/ci_frame_stress
+          python3 - <<'PY'
+          import json, pathlib
+
+          s = json.loads(pathlib.Path("artifacts/ci_frame_stress/stress_summary.json").read_text(encoding="utf-8"))
+          rendered = int(s.get("rendered_count", 0))
+          pending = int(s.get("pending_or_missing_count", 0))
+          print(f"Frame stress summary: rendered={rendered} pending_or_missing={pending}")
+          if rendered <= 0 or pending != 0:
+              raise SystemExit(f"Frame stress gate failed: rendered={rendered} pending={pending}")
+          PY
+      - name: 寫入資產與切片摘要至 Step Summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          lines = ["## 📦 靜態契約・資產審計・切片壓力表摘要", ""]
+          ap = pathlib.Path("artifacts/ci_audit/audit_summary.json")
+          if ap.is_file():
+              a = json.loads(ap.read_text(encoding="utf-8")).get("assets", {})
+              lines.append(
+                  f"- 正式 PNG 總數：**{a.get('total_png_count', '—')}** 張 ｜ 慘白殘邊：`{len(a.get('white_fringe_warnings') or [])}`"
+              )
+          else:
+              lines.append("- ⚠️ 未產出 `audit_summary.json`")
+          sp = pathlib.Path("artifacts/ci_frame_stress/stress_summary.json")
+          if sp.is_file():
+              s = json.loads(sp.read_text(encoding="utf-8"))
+              lines.append(
+                  f"- 九宮格／三宮格壓力表：**{s.get('rendered_count', '—')}** 張 ｜ 待匯入/缺檔：`{s.get('pending_or_missing_count', '—')}`"
+              )
+          else:
+              lines.append("- ⚠️ 未產出 `stress_summary.json`")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n\n")
+          PY
+
+  godot-headless-regression:
+    name: 無頭回歸 (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: fast-ui-smoke
+            scripts: >-
+              m6_batch1_smoke.gd
+              m6_batch2_seamap_smoke.gd
+              m6_batch3_market_smoke.gd
+              g6b_batch2_ui_saveload_smoke.gd
+              g7a_batch2_shipyard_ui_smoke.gd
+              g7b_batch2_industry_warehouse_ui_smoke.gd
+              g7b_batch3_autoroute_ui_smoke.gd
+              g7c_batch3_broker_guild_ui_smoke.gd
+          - shard: saveload-and-stability
+            scripts: >-
+              g6b_batch1_saveload_parity.gd
+              g7c_batch1_core_and_ui_stability.gd
+              g7c_batch2_yamen_mayor_ui_smoke.gd
+          - shard: golden-and-unified
+            scripts: >-
+              golden_runner.gd
+              m6_ui_smoke_runner.gd
+    steps:
+      - uses: actions/checkout@v4
+      - name: 快取 Godot 4.8 執行檔
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: 下載 Godot 4.8 執行檔
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl --connect-timeout 20 --retry 3 -sL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP}"
+          unzip -oq /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/${GODOT_BIN}
+      - name: 確認 Godot 版本
+        run: ~/godot-bin/${GODOT_BIN} --headless --version
+      - name: 快取 Godot 資產匯入目錄
+        id: cache-imported
+        uses: actions/cache@v4
+        with:
+          path: godot/.godot/imported
+          key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('godot/project.godot', 'godot/assets/**') }}
+      - name: 執行資產與 MingTradeKai 字體匯入
+        if: steps.cache-imported.outputs.cache-hit != 'true'
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --import
+      - name: 執行本分片全部無頭測試腳本
+        shell: bash
+        run: |
+          set +e
+          mkdir -p artifacts/test_logs
+          FAIL_COUNT=0
+          SUMMARY_MD="artifacts/test_logs/shard_${{ matrix.shard }}.md"
+          {
+            echo "### 🧪 無頭回歸分片：\`${{ matrix.shard }}\`"
+            echo ""
+            echo "| 測試腳本 | 狀態 | 退出碼 |"
+            echo "|---|---|---:|"
+          } > "${SUMMARY_MD}"
+
+          for script in ${{ matrix.scripts }}; do
+            echo "============================================================"
+            echo "[RUN] res://tests/${script}"
+            echo "============================================================"
+            LOG_FILE="artifacts/test_logs/${script}.log"
+            ~/godot-bin/${GODOT_BIN} --headless --path godot --script "res://tests/${script}" 2>&1 | tee "${LOG_FILE}"
+            RC=${PIPESTATUS[0]}
+            if [ "${RC}" -eq 0 ]; then
+              echo "| \`${script}\` | ✅ PASS | \`0\` |" >> "${SUMMARY_MD}"
+            else
+              echo "| \`${script}\` | ❌ FAIL | \`${RC}\` |" >> "${SUMMARY_MD}"
+              echo "::error title=${script} failed::Exit code ${RC}"
+              echo "--- [FAIL TAIL] ${script} ---"
+              tail -n 60 "${LOG_FILE}" || true
+              FAIL_COUNT=$((FAIL_COUNT + 1))
+            fi
+          done
+
+          cat "${SUMMARY_MD}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${FAIL_COUNT}" -gt 0 ]; then
+            echo "[SHARD FAIL] ${FAIL_COUNT} script(s) failed in ${{ matrix.shard }}" >&2
+            exit 1
+          fi
+          echo "[SHARD PASS] All scripts passed in ${{ matrix.shard }}"
+
+  godot-visual-grand-slam:
+    name: 視覺大滿貫 (22 場景 × 雙解析度 × 三狀態)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝 Python 依賴與 Xvfb / Mesa 軟體渲染套件
+        run: |
+          python3 -m pip install --upgrade pip pillow numpy
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            libgl1-mesa-dri \
+            mesa-vulkan-drivers \
+            libglx-mesa0 \
+            libegl1 \
+            libxcursor1 \
+            libxinerama1 \
+            libxrandr2 \
+            libxi6
+      - name: 快取 Godot 4.8 執行檔
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: 下載 Godot 4.8 執行檔
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin
+          curl --connect-timeout 20 --retry 3 -sL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP}"
+          unzip -oq /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/${GODOT_BIN}
+      - name: 確認 Godot 版本
+        run: ~/godot-bin/${GODOT_BIN} --headless --version
+      - name: 快取 Godot 資產匯入目錄
+        id: cache-imported
+        uses: actions/cache@v4
+        with:
+          path: godot/.godot/imported
+          key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('godot/project.godot', 'godot/assets/**') }}
+      - name: 預熱資產與 MingTradeKai 字體匯入
+        if: steps.cache-imported.outputs.cache-hit != 'true'
+        run: ~/godot-bin/${GODOT_BIN} --headless --path godot --import
+      - name: 產出資產審計與九宮格／三宮格壓力表（供報表與相簿）
+        run: |
+          python3 tools/visual/ui_asset_and_code_audit.py --out-dir artifacts/ci_visual/audit
+          python3 tools/visual/frame_stress_sheet.py --out-dir artifacts/ci_visual/frame_stress
+      - name: 執行全庫視覺大滿貫閘門（--enforce）
+        env:
+          SCENES: ${{ inputs.scenes || 'all' }}
+        run: |
+          bash tools/visual/run_visual_gate.sh \
+            --scenes="${SCENES}" \
+            --res=1920x1080,2560x1440 \
+            --states=empty,normal,stress \
+            --out-root=artifacts/ci_visual \
+            --enforce
+      - name: 驗證 PNG 真實像素尺寸並寫入繁中成績單至 Step Summary
+        if: always()
+        run: |
+          python3 tools/visual/generate_ci_visual_summary.py \
+            --snapshots-dir artifacts/ci_visual/ui_snapshots \
+            --xray-summary artifacts/ci_visual/ui_xray/xray_summary.json \
+            --lint-summary artifacts/ci_visual/aesthetic_lint/lint_summary.json \
+            --audit-summary artifacts/ci_visual/audit/audit_summary.json \
+            --stress-summary artifacts/ci_visual/frame_stress/stress_summary.json \
+            --out-md "$GITHUB_STEP_SUMMARY" \
+            --enforce
+      - name: 整理純淨視覺相簿目錄（原圖 PNG ＋ 切片壓力表）
+        if: always()
+        run: |
+          rm -rf artifacts/ci_album
+          mkdir -p artifacts/ci_album/snapshots artifacts/ci_album/frame_stress
+          cp -f artifacts/ci_visual/ui_snapshots/*.png artifacts/ci_album/snapshots/ 2>/dev/null || true
+          cp -f artifacts/ci_visual/frame_stress/*_stress.png artifacts/ci_album/frame_stress/ 2>/dev/null || true
+          echo "Album staged: snapshots=$(ls -1 artifacts/ci_album/snapshots/*.png 2>/dev/null | wc -l) stress=$(ls -1 artifacts/ci_album/frame_stress/*_stress.png 2>/dev/null | wc -l)"
+      - name: 上傳純淨截圖相簿 Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-ui-snapshots-album
+          path: artifacts/ci_album/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: 上傳 X 光與審美診斷 Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-visual-xray-diagnostics
+          path: |
+            artifacts/ci_visual/ui_xray/
+            artifacts/ci_visual/aesthetic_lint/
+            artifacts/ci_visual/audit/
+            artifacts/ci_visual/frame_stress/stress_summary.json
+          if-no-files-found: warn
+          retention-days: 14

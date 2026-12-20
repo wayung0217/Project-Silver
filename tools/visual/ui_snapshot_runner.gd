@@ -730,9 +730,10 @@ func _capture_view(scene_key: String, res: Vector2i, state_tag: String, host: No
 	])
 
 	if img_w != res.x or img_h != res.y:
-		push_warning("[SNAPSHOT] Resolution mismatch on %s: got %dx%d expected %dx%d" % [
+		push_error("[SNAPSHOT] Resolution mismatch on %s: got %dx%d expected %dx%d" % [
 			base_name, img_w, img_h, res.x, res.y
 		])
+		return false
 	if mean_l < MIN_MEAN_LUMA_THRESHOLD or std_l < MIN_STDDEV_THRESHOLD:
 		push_error("[SNAPSHOT] Blank/black image detected on %s (mean=%.2f std=%.2f)" % [
 			base_name, mean_l, std_l

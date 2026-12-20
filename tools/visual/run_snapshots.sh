@@ -20,9 +20,9 @@ else
   exit 1
 fi
 
-# 依參數中最大解析度自動決定虛擬螢幕尺寸（至少 2560x1440 避免高解析截圖被裁切）
-MAX_W=2560
-MAX_H=1440
+# 依參數中最大解析度自動決定虛擬螢幕尺寸（至少 2880x1620，並預留視窗外框餘量，避免 2K 截圖遭 X11 壓縮裁切）
+MAX_W=2880
+MAX_H=1620
 for arg in "$@"; do
   if [[ "${arg}" == --res=* ]]; then
     RES_VAL="${arg#--res=}"
@@ -31,8 +31,10 @@ for arg in "$@"; do
       if [[ "${it}" =~ ^([0-9]+)[xX]([0-9]+)$ ]]; then
         W="${BASH_REMATCH[1]}"
         H="${BASH_REMATCH[2]}"
-        (( W > MAX_W )) && MAX_W="${W}"
-        (( H > MAX_H )) && MAX_H="${H}"
+        NEED_W=$(( W + 320 ))
+        NEED_H=$(( H + 180 ))
+        (( NEED_W > MAX_W )) && MAX_W="${NEED_W}"
+        (( NEED_H > MAX_H )) && MAX_H="${NEED_H}"
       fi
     done
   fi
@@ -41,7 +43,7 @@ done
 # 若系統無硬體 DRI，使用軟體 Mesa OpenGL 渲染以確保在 headless 容器下穩定出圖
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 
-xvfb-run -a -s "-screen 0 ${MAX_W}x${MAX_H}x24" \
+xvfb-run -a -s "-screen 0 ${MAX_W}x${MAX_H}x24 -ac +extension GLX +render -noreset" \
   "${BIN}" \
   --rendering-driver opengl3 \
   --windowed \
