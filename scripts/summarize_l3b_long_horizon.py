@@ -23,12 +23,12 @@ TIME_ROUND_DIGITS = 3
 MS_PER_SECOND = 1000
 FAMINE_WARNING_DAYS = 30
 FOCUS_CITY_IDS: tuple[str, ...] = (
-    "guangzhou",
+    "hongkong",
+    "dengzhou",
     "yuegang",
     "nagasaki",
     "batavia",
-    "ningbo",
-    "sakai",
+    "aceh",
 )
 MATERIAL_AND_STAPLE_GOODS: tuple[str, ...] = (
     "rice",
@@ -45,7 +45,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
-    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（各城快照）",
     "tick_broker_intel_sync": "每小時：牙行情報靠港／出航雙向同步",
     "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
     "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
@@ -993,7 +993,7 @@ def summarize_long_horizon_reports(
         )
 
     # 三、重點城市（含廣州／月港／長崎／巴達維亞／寧波／堺）及全 16 城期末第 final_day 天演化表
-    lines.extend(["", "---", "", f"## 三、全 16 城第 `{final_day}` 天期末演化區間（與重點城市軌跡）", ""])
+    lines.extend(["", "---", "", f"## 三、全港第 `{final_day}` 天期末演化區間（與重點城市軌跡）", ""])
     lines.append("### 3.1 重點城市 1 年 → 3 年 → 5 年關鍵指標軌跡")
     lines.append("")
     lines.append(
@@ -1026,7 +1026,7 @@ def summarize_long_horizon_reports(
                 f"{_range_float_str([float(c['city_wallet_whole']) for c in c_rows], digits=0, signed=True)} |"
             )
 
-    lines.extend(["", f"### 3.2 全 16 城期末（第 `{final_day}` 天）全覽對照表", ""])
+    lines.extend(["", f"### 3.2 全港期末（第 `{final_day}` 天）全覽對照表", ""])
     lines.append(
         "| 城市 | 開局→期末人口 | 開局→期末床位 (佔床%) | 蓋屋 (內/外/郊) | 新建工坊 | 封/重/乒乓 | 城庫餘額區間 | 缺米/缺鹽天 |"
     )
@@ -1056,7 +1056,7 @@ def summarize_long_horizon_reports(
         )
 
     # 四、建材價格穩定度、工地等料卡單與 18 貨物對照
-    lines.extend(["", "---", "", f"## 四、`PortBuyOrder` 籌料健康度與全 18 種貨物期末（第 `{final_day}` 天）價格穩定度", ""])
+    lines.extend(["", "---", "", f"## 四、`PortBuyOrder` 籌料健康度與全體貨物期末（第 `{final_day}` 天）價格穩定度", ""])
     lines.append(
         "| Seed | 總立項 | 已完工 | 籌料中/施工中 | 完工均/最久等料(天) | 在建最久等料(天) | 卡死工地(>180天) | 期末現掛收購單 | 累計收購單交貨(筆/量) |"
     )
@@ -1072,7 +1072,7 @@ def summarize_long_horizon_reports(
             f"{cb['cumulative_buy_order_deliveries']}筆 ({cb['cumulative_buy_order_delivered_qty']:,.0f}) |"
         )
 
-    lines.extend(["", f"### 4.1 期末（第 `{final_day}` 天）全 18 種貨物供需與價格波動（重點關注米、鹽、木材、磚瓦、工具）", ""])
+    lines.extend(["", f"### 4.1 期末（第 `{final_day}` 天）全體貨物供需與價格波動（重點關注米、鹽、木材、磚瓦、工具）", ""])
     lines.append(
         "| 貨物 | 基準價 | 產需比區間 | 期內加權均價 | 較基準% | 全期日均價最低～最高 | 期末末日均價 | 累計施工消耗 |"
     )
@@ -1432,7 +1432,7 @@ def summarize_long_horizon_reports(
                 "",
                 (
                     f"- **獨立船塢錢包累計吸金**：`{_range_float_str(list(l4b_summary['dockyard_wallet_balance_whole_range']), digits=1)}` 元"
-                    f"（佔 22 商水手薪 `{_range_float_str(list(l4b_summary['repair_cost_vs_crew_wage_pct_range']), digits=1)}%`）、"
+                    f"（佔散商水手薪 `{_range_float_str(list(l4b_summary['repair_cost_vs_crew_wage_pct_range']), digits=1)}%`）、"
                     f"**額外停塢佔總船日** `{_range_float_str(list(l4b_summary['extra_repair_ship_days_pct_range']), digits=2)}%`、"
                     f"**紅線強制進塢** `{_range_int_str(list(l4b_summary['mandatory_repair_events_range']))}` 次、"
                     f"**紅線被動掛帳急救** `{_range_int_str(list(l4b_summary['emergency_credit_repair_events_range']))}` 次"
@@ -1467,8 +1467,8 @@ def summarize_long_horizon_reports(
                 (
                     f"- **獨立駁船錢包累計吸金**：`{_range_float_str(list(l4b2_summary['lighterage_wallet_balance_whole_range']), digits=1)}` 元、"
                     f"**額外駁船停泊佔總船日** `{_range_float_str(list(l4b2_summary['extra_lighterage_ship_days_pct_range']), digits=2)}%`、"
-                    f"**22 商毛利率** `{_range_float_str(list(l4b2_summary['traders_gross_margin_pct_range']), digits=1)}%`、"
-                    f"**22 商營業純利率** `{_range_float_str(list(l4b2_summary['traders_operating_net_margin_pct_range']), digits=1)}%`"
+                    f"**散商毛利率** `{_range_float_str(list(l4b2_summary['traders_gross_margin_pct_range']), digits=1)}%`、"
+                    f"**散商營業純利率** `{_range_float_str(list(l4b2_summary['traders_operating_net_margin_pct_range']), digits=1)}%`"
                 ),
                 "",
                 "| Seed | 駁船吸金(元) | 駁船次數 | 額外駁船船日(%) | 22商毛利率% | 22商純利率% | 現金對帳/歸屬誤差 | 會計記憶體(MB) |",

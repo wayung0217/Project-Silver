@@ -291,17 +291,16 @@
       "tier": 2,
       "category": "defense_supply",
       "tags": [
-        "city_defense",
-        "reserved_future"
+        "city_defense"
       ],
-      "active_in_simulation": false,
-      "reserved_reason": "L4/L5 城防與海盜攻港系統建立後啟用",
-      "base_price": "60",
+      "active_in_simulation": true,
+      "reserved_reason": null,
+      "base_price": "70",
       "elasticity": "0.85",
       "cargo_space": "1.8",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3預留"
+      "status": "Stage1_G9A 基準價重校（+22.6% 批發淨利）"
     },
     {
       "good_id": "porcelain",
@@ -365,17 +364,17 @@
       "category": "naval_ordnance",
       "tags": [
         "ship_material_t3",
-        "naval_combat",
-        "reserved_future"
+        "naval_combat"
       ],
-      "active_in_simulation": false,
-      "reserved_reason": "L4/L5 三級武裝大船造船與海戰系統建立後啟用",
+      "active_in_simulation": true,
+      "reserved_reason": null,
       "base_price": "256",
       "elasticity": "1.00",
       "cargo_space": "3.5",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3預留"
+      "status": "Stage1_G9A 正式啟用"
     }
-  ]
+  ],
+  "status": "Stage1_G9A（20 種商品全面啟用）"
 }

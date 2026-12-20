@@ -327,19 +327,25 @@ def test_l4c_1_depth_region_nonbuildable_tiers_upgrades_and_queue_release() -> N
     hlm = world.harbor_lighterage_manager
     assert hlm is not None
 
-    # 1. 開局 8 深港 medium(3/2)、8 淺港 small(2/1)、large 留白
+    # 1. 開局 10 深港（8 座 medium(3/2) + 2 座邊陲 deep/small: yazhou, makassar）、8 淺港 small(2/1)、large 留白
     deep_ports = [
         c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.DEEP
     ]
     shallow_ports = [
         c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.SHALLOW
     ]
-    assert len(deep_ports) == 8 and len(shallow_ports) == 8
+    frontier_small_deep_ports = {"yazhou", "makassar"}
+    assert len(deep_ports) == 10 and len(shallow_ports) == 8
     for cid in deep_ports:
         snap = world.inspect_shipyard(cid)
-        assert snap.tier is ShipyardTier.MEDIUM
-        assert snap.max_active_orders == MEDIUM_TIER_MAX_ACTIVE
-        assert snap.slipways == MEDIUM_TIER_SLIPWAYS
+        if cid in frontier_small_deep_ports:
+            assert snap.tier is ShipyardTier.SMALL
+            assert snap.max_active_orders == SMALL_TIER_MAX_ACTIVE
+            assert snap.slipways == SMALL_TIER_SLIPWAYS
+        else:
+            assert snap.tier is ShipyardTier.MEDIUM
+            assert snap.max_active_orders == MEDIUM_TIER_MAX_ACTIVE
+            assert snap.slipways == MEDIUM_TIER_SLIPWAYS
     for cid in shallow_ports:
         snap = world.inspect_shipyard(cid)
         assert snap.tier is ShipyardTier.SMALL
@@ -547,8 +553,34 @@ def test_l4c_1_depth_region_nonbuildable_tiers_upgrades_and_queue_release() -> N
 
 
 def test_l4c_2_ordnance_transition_zero_surcharge_and_on_slipway_payment() -> None:
-    """驗證 2：未啟用軍械不向買方加價，待單據齊料上船台 BUILDING 瞬間才由 DOCKYARD 外包付費給火星池。"""
-    bundle = _load_real_bundle()
+    """驗證 2：未啟用軍械不向買方加價，待單據齊料上船台 BUILDING 瞬間才由 DOCKYARD 外包付費給火星池（以合成未啟用軍械束驗證過渡分支）。"""
+    import dataclasses
+
+    raw_bundle = _load_real_bundle()
+    inactive_ord = {"weapons", "cannons"}
+    new_goods = tuple(
+        dataclasses.replace(g, active_in_simulation=False) if g.good_id in inactive_ord else g
+        for g in raw_bundle.goods
+    )
+    recipes_by_id = {r.recipe_id: r for r in raw_bundle.recipes}
+    new_cities = tuple(
+        dataclasses.replace(
+            c,
+            specialty_goods=tuple(g for g in c.specialty_goods if g not in inactive_ord),
+            workshops=tuple(
+                ws for ws in c.workshops if recipes_by_id[ws.recipe_id].output_good_id not in inactive_ord
+            ),
+            initial_stocks={
+                g: q for g, q in c.initial_stocks.items() if g not in inactive_ord
+            },
+        )
+        for c in raw_bundle.world_map.cities
+    )
+    bundle = dataclasses.replace(
+        raw_bundle,
+        goods=new_goods,
+        world_map=dataclasses.replace(raw_bundle.world_map, cities=new_cities),
+    )
     built = build_world_from_data(bundle, seed_override=TEST_SEED)
     world = built.world
     world.set_trader_ai_handler(None)
@@ -1222,6 +1254,7 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         for fl in w_ai.fleet_registry.list_fleets()
         if fl.owner_account.account_type is AccountType.TRADER
         and fl.status is FleetStatus.DOCKED
+        and fl.ships[0].ship_type.is_ai_trade_ship
         and not fl.ships[0].ship_type.is_deep_draft
     ]
     mandates_now = ai2.mandates_snapshot()
@@ -1538,7 +1571,9 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
     assert mandates_on["fl_deep_large"].role is MandateRole.TRUNK_TRADE_LOOP
 
     # Step B：對等獲利環線下，深水主力避開淺港（shallow_cnt == 0）、淺水穩糧船優先含淺港（shallow_cnt >= 1）
-    sym_d0, sym_d1, sym_s1 = deep_ids[0], deep_ids[1], shallow_ids[0]
+    s_deep = sorted(deep_ids)
+    s_shallow = sorted(shallow_ids)
+    sym_d0, sym_d1, sym_s1 = s_deep[0], s_deep[1], s_shallow[0]
     sym_ports = (sym_d0, sym_d1, sym_s1)
     sym_intels: dict[str, CityMarketIntel] = {
         sym_d0: raw_intels[sym_d0],

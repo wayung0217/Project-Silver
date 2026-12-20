@@ -5245,7 +5245,7 @@ class TrampTraderAI:
 
         city = world.get_city(port_id)
         local_market = city.market
-        tau = local_market.trade_tax_rate
+        tau = local_market.effective_trade_tax_rate(fleet.owner_account)
         if tau >= Fraction(1, 1):
             return Quantity.zero(qty_scale)
 
@@ -5291,7 +5291,9 @@ class TrampTraderAI:
                     max_qty=remaining,
                 )
                 if mkt_chunk.raw > 0:
-                    quote = local_market.quote_sell(good_id, mkt_chunk)
+                    quote = local_market.quote_sell(
+                        good_id, mkt_chunk, counterparty=fleet.owner_account
+                    )
                     if (
                         quote.counterparty_net_cash_delta.to_fraction()
                         >= mkt_chunk.to_fraction() * min_net_unit_price
@@ -5318,7 +5320,7 @@ class TrampTraderAI:
                 if remaining <= top_order.remaining_qty
                 else top_order.remaining_qty
             )
-            if top_order.owner_account.account_type is AccountType.PLAYER:
+            if top_order.owner_account.account_type in (AccountType.PLAYER, AccountType.GOV):
                 avail_money_raw = max(
                     0, world.ledger.balance_of(top_order.owner_account).raw
                 )
@@ -5335,7 +5337,10 @@ class TrampTraderAI:
                         raw=min(deliver_qty.raw, max_aff_raw), scale=qty_scale
                     )
                     q_quote = city.buy_order_book.quote_delivery(
-                        top_order.order_id, cand_q, local_market
+                        top_order.order_id,
+                        cand_q,
+                        local_market,
+                        seller_account=fleet.owner_account,
                     )
                     if q_quote.gross_amount.raw <= avail_money_raw:
                         capped_q = cand_q
@@ -5352,7 +5357,10 @@ class TrampTraderAI:
 
             if min_net_unit_price > 0:
                 d_quote = city.buy_order_book.quote_delivery(
-                    top_order.order_id, deliver_qty, local_market
+                    top_order.order_id,
+                    deliver_qty,
+                    local_market,
+                    seller_account=fleet.owner_account,
                 )
                 if (
                     d_quote.seller_net_cash_delta.to_fraction()
@@ -7669,7 +7677,7 @@ class TrampTraderAI:
                     pending_exp = None
 
                 if track_burn:
-                    tau_open = local_market.trade_tax_rate
+                    tau_open = local_market.effective_trade_tax_rate(fleet.owner_account)
                     if tau_open < Fraction(1, 1):
                         for gid in fleet.cargo_hold.list_active_goods():
                             age = fleet.cargo_hold.lot_age_of(gid)
@@ -7809,10 +7817,11 @@ class TrampTraderAI:
                     min_net_unit_price = (
                         fleet.cargo_hold.avg_unit_cost_of(gid) * floor_ratio
                     )
-                    if local_market.trade_tax_rate >= Fraction(1, 1):
+                    eff_tau_sell = local_market.effective_trade_tax_rate(fleet.owner_account)
+                    if eff_tau_sell >= Fraction(1, 1):
                         continue
                     min_mkt_price = min_net_unit_price / (
-                        Fraction(1, 1) - local_market.trade_tax_rate
+                        Fraction(1, 1) - eff_tau_sell
                     )
                     c_before = (
                         world.ledger.balance_of(fleet.owner_account).raw

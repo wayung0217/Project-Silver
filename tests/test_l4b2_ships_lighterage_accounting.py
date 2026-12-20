@@ -69,21 +69,23 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 
 EXPECTED_SHIP_COUNT = 8
-EXPECTED_INITIAL_FLEET_COUNT = 66
-EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(12040, 1)
-EXPECTED_INITIAL_TOTAL_CREW = 992
-EXPECTED_TRADER_COUNT = 22
-EXPECTED_PORT_COUNT = 16
+EXPECTED_INITIAL_FLEET_COUNT = 75
+EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(13500, 1)
+EXPECTED_INITIAL_TOTAL_CREW = 1098
+EXPECTED_TRADER_COUNT = 25
+EXPECTED_PORT_COUNT = 18
 EXPECTED_DEEP_PORT_IDS = frozenset(
     {
-        "hongkong",
-        "guangzhou",
-        "fuzhou",
-        "nagasaki",
+        "aceh",
+        "batavia",
         "busan",
+        "dengzhou",
+        "hongkong",
+        "makassar",
         "manila",
         "melaka",
-        "batavia",
+        "nagasaki",
+        "yazhou",
     }
 )
 EXPECTED_SHALLOW_PORT_IDS = frozenset(
@@ -99,8 +101,8 @@ EXPECTED_SHALLOW_PORT_IDS = frozenset(
     }
 )
 EXPECTED_INITIAL_SHIP_COUNTS: dict[str, int] = {
-    "niaochuan": 32,
-    "shachuan": 16,
+    "niaochuan": 37,
+    "shachuan": 20,
     "fuchuan": 8,
     "guangchuan": 8,
     "galleon": 2,
@@ -133,8 +135,8 @@ PORT_MIN_STAY_TICKS = 8
 RED_ZONE_SAFE_REPAIR_RATIO = Fraction(1, 2)
 FORCED_LOW_HULL_RATIO = Fraction(3, 20)
 SHALLOW_TEST_PORT_ID = "ningbo"
-DEEP_NEIGHBOR_PORT_ID = "fuzhou"
-ALT_DEEP_PORT_ID = "guangzhou"
+DEEP_NEIGHBOR_PORT_ID = "dengzhou"
+ALT_DEEP_PORT_ID = "hongkong"
 EXPANSION_TEST_DAYS = 60
 HIGH_EXPANSION_TRIPS = 12
 SURPLUS_REWARD_WHOLE = 60000
@@ -255,7 +257,7 @@ def test_l4b2_data_zero_json_floats_8_ships_allocation_and_no_hardcoded_ids() ->
     checked_files.extend(
         p
         for p in sorted((REPO_ROOT / "scripts").glob("*.py"))
-        if p.name not in LEGACY_FROZEN_SCRIPT_NAMES
+        if p.name not in LEGACY_FROZEN_SCRIPT_NAMES and not p.name.startswith("godot_golden_")
     )
     violations: list[str] = []
     for py_path in checked_files:
@@ -1261,8 +1263,8 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
 
     bundle = load_world_data(DATA_DIR)
     by_id = {t.trader_id: t.initial_cash for t in bundle.world_map.traders}
-    assert len(by_id) == 22
-    assert sum(by_id.values()) == Fraction(960000, 1)
+    assert len(by_id) == 25
+    assert sum(by_id.values()) == Fraction(1070000, 1)
     assert min(by_id.values()) == Fraction(30000, 1)
     assert by_id["trader_manila_1"] == Fraction(80000, 1)
     assert by_id["trader_batavia_1"] == Fraction(80000, 1)
@@ -1270,7 +1272,7 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
     baseline_rep = run_l3a_baseline(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     funded = baseline_rep.funded_subrun
     assert funded.initial_trader_cash_whole is None
-    assert funded.initial_total_cash_whole == 960000.0
+    assert funded.initial_total_cash_whole == 1070000.0
     assert funded.min_initial_cash_whole == 30000.0
     funded_init_by_trader = {r.trader_id: r.initial_cash_whole for r in funded.trader_records}
     assert funded_init_by_trader["trader_manila_1"] == 80000.0
@@ -1280,7 +1282,7 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
 
     diag_rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     assert diag_rep.startup_cash_whole is None
-    assert diag_rep.initial_total_cash_whole == 960000.0
+    assert diag_rep.initial_total_cash_whole == 1070000.0
     assert diag_rep.min_initial_cash_whole == 30000.0
 
     lh_rep = run_long_horizon_seed(
@@ -1290,7 +1292,7 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
         seed=TEST_SEED,
     )
     day0_snap = lh_rep["initial_snapshot"]
-    assert day0_snap["total_trader_cash_whole"] == 960000.0
+    assert day0_snap["total_trader_cash_whole"] == 1070000.0
     assert day0_snap["weakest_trader_cash_whole"] == 30000.0
 
 

@@ -40,6 +40,7 @@ class BuyOrderPurpose(str, Enum):
     DEFENSE = "defense"
     RELIEF = "relief"
     PLAYER_ORDER = "player_order"
+    OFFICIAL_PROCUREMENT = "official_procurement"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,9 @@ class PortBuyOrder:
     destination_warehouse_id: WarehouseId | None = None
     market_premium_multiplier: Fraction | None = None
     construction_kind: str | None = None
+    procurement_kind: str | None = None
+    expires_day: int | None = None
+    max_dynamic_unit_price: Fraction | None = None
 
     def __post_init__(self) -> None:
         if not self.order_id:
@@ -69,11 +73,12 @@ class PortBuyOrder:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.CITY_TREASURY,
+            AccountType.GOV,
             AccountType.PLAYER,
             AccountType.DOCKYARD,
         ):
             raise ValueError(
-                "PortBuyOrder.owner_account must be CITY, CITY_LORD, CITY_TREASURY, PLAYER, or DOCKYARD, "
+                "PortBuyOrder.owner_account must be CITY, CITY_LORD, CITY_TREASURY, GOV, PLAYER, or DOCKYARD, "
                 f"got {self.owner_account.account_type.value}"
             )
         if self.construction_kind is not None and self.construction_kind not in (
@@ -106,6 +111,14 @@ class PortBuyOrder:
                 "PortBuyOrder.market_premium_multiplier must be > 0 when set, "
                 f"got {self.market_premium_multiplier}"
             )
+        if (
+            self.max_dynamic_unit_price is not None
+            and self.max_dynamic_unit_price <= 0
+        ):
+            raise ValueError(
+                "PortBuyOrder.max_dynamic_unit_price must be > 0 when set, "
+                f"got {self.max_dynamic_unit_price}"
+            )
         if isinstance(self.priority_rank, bool) or not isinstance(
             self.priority_rank, int
         ):
@@ -119,7 +132,11 @@ class PortBuyOrder:
         if self.created_day < 0:
             raise ValueError(f"created_day must be >= 0, got {self.created_day}")
 
-        if self.purpose in (BuyOrderPurpose.CONSTRUCTION, BuyOrderPurpose.SHIPBUILDING):
+        if self.purpose in (
+            BuyOrderPurpose.CONSTRUCTION,
+            BuyOrderPurpose.SHIPBUILDING,
+            BuyOrderPurpose.OFFICIAL_PROCUREMENT,
+        ):
             if self.destination_warehouse_id is not None:
                 raise ValueError(
                     f"{self.purpose.value.upper()} PortBuyOrder must have destination_warehouse_id=None"
@@ -226,6 +243,11 @@ def effective_buy_order_unit_price(order: PortBuyOrder, market: CityMarket) -> F
             ceil_price = market.price_model.profile_of(order.good_id).price_ceiling
             if dynamic_price > ceil_price:
                 dynamic_price = ceil_price
+        if (
+            order.max_dynamic_unit_price is not None
+            and dynamic_price > order.max_dynamic_unit_price
+        ):
+            dynamic_price = order.max_dynamic_unit_price
         if dynamic_price > price:
             price = dynamic_price
 
@@ -289,6 +311,7 @@ class PortBuyOrderBook:
         order_id: str | None = None,
         market_premium_multiplier: Fraction | None = None,
         construction_kind: str | None = None,
+        max_dynamic_unit_price: Fraction | None = None,
     ) -> PortBuyOrder:
         """建立並掛入一張新港口臨時收購單。"""
         if order_id is None:
@@ -314,6 +337,7 @@ class PortBuyOrderBook:
             destination_warehouse_id=destination_warehouse_id,
             market_premium_multiplier=market_premium_multiplier,
             construction_kind=construction_kind,
+            max_dynamic_unit_price=max_dynamic_unit_price,
         )
         added = self.add_order(order)
         if order_id is None:
@@ -444,6 +468,21 @@ class PortBuyOrderBook:
             self._bump_version()
         return removed
 
+    def expire_orders_if_due(self, day_index: int) -> tuple[PortBuyOrder, ...]:
+        """撤銷所有 `expires_day <= day_index` 之過期收購單並回傳清單。"""
+        due_ids = [
+            oid
+            for oid, order in self._orders.items()
+            if order.expires_day is not None and day_index >= order.expires_day
+        ]
+        if not due_ids:
+            return ()
+        removed: list[PortBuyOrder] = []
+        for oid in sorted(due_ids):
+            removed.append(self._orders.pop(oid))
+        self._bump_version()
+        return tuple(removed)
+
     def update_order_max_unit_price(
         self, order_id: str, new_max_unit_price: Fraction
     ) -> PortBuyOrder:
@@ -455,7 +494,12 @@ class PortBuyOrderBook:
         return updated
 
     def quote_delivery(
-        self, order_id: str, quantity: Quantity, market: CityMarket
+        self,
+        order_id: str,
+        quantity: Quantity,
+        market: CityMarket,
+        *,
+        seller_account: AccountId | None = None,
     ) -> BuyOrderQuote:
         """試算對指定港口臨時收購單交貨之有效單價、總金額、貿易稅拆帳與賣方淨收現。"""
         order = self.get_order(order_id)
@@ -484,7 +528,9 @@ class PortBuyOrderBook:
             market.ledger.money_scale,
             rounding=MoneyRounding.CITY_PAYS,
         )
-        tax_amount, city_tax, gov_tax = market.compute_trade_tax(gross_amount)
+        tax_amount, city_tax, gov_tax = market.compute_trade_tax(
+            gross_amount, counterparty=seller_account
+        )
         seller_net = gross_amount - tax_amount
         return BuyOrderQuote(
             order_id=order.order_id,
@@ -513,6 +559,7 @@ class PortBuyOrderBook:
         warehouses: Mapping[WarehouseId, Warehouse] | None = None,
         on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
         on_shipbuilding_delivery: Callable[[str, str, Quantity, int], None] | None = None,
+        on_official_procurement_delivery: Callable[[str, str, str, Quantity, int, bool], None] | None = None,
     ) -> BuyOrderDeliveryReceipt:
         """停港船隊向單張指定 PortBuyOrder 交貨（嚴格先檢帳與去向再原子入帳與減艙）。"""
         if fleet.status is not FleetStatus.DOCKED:
@@ -563,6 +610,11 @@ class PortBuyOrderBook:
                 raise ValueError(
                     "on_shipbuilding_delivery callback is required for SHIPBUILDING buy orders"
                 )
+        elif order.purpose is BuyOrderPurpose.OFFICIAL_PROCUREMENT:
+            if on_official_procurement_delivery is None:
+                raise ValueError(
+                    "on_official_procurement_delivery callback is required for OFFICIAL_PROCUREMENT buy orders"
+                )
         else:
             if (
                 warehouses is None
@@ -574,11 +626,13 @@ class PortBuyOrderBook:
                     f"for buy order {order_id!r}"
                 )
 
-        quote = self.quote_delivery(order_id, quantity, market)
+        quote = self.quote_delivery(
+            order_id, quantity, market, seller_account=fleet.owner_account
+        )
 
         buyer_nature = (
             ExpenseNature.ACTIVE
-            if order.owner_account.account_type is AccountType.PLAYER
+            if order.owner_account.account_type in (AccountType.PLAYER, AccountType.GOV)
             else ExpenseNature.PASSIVE
         )
         specs: list[TransferSpec] = []
@@ -616,7 +670,7 @@ class PortBuyOrderBook:
                 )
             )
 
-        # 先執行分類帳原子轉帳；若玩家買家餘額不足，整筆拒絕不改動船艙與收購單
+        # 先執行分類帳原子轉帳；若買方餘額不足，整筆拒絕不改動船艙與收購單
         market.ledger.transfer_atomic(round_index, tuple(specs))
 
         # 從船艙扣除交貨貨物（照 §4.4 規則歸零或依比例扣總成本，同步取得不含稅 COGS）
@@ -624,7 +678,9 @@ class PortBuyOrderBook:
             order.good_id, quantity
         )
 
-        # 貨物去向入帳（工地直接籌料 vs 造船廠直接吃料 vs 目標倉庫入庫）
+        # 貨物去向入帳（工地直接籌料 vs 造船廠直接吃料 vs 官府採辦消耗 vs 目標倉庫入庫）
+        updated = self.reduce_order(order_id, quantity)
+        order_closed = updated is None
         if order.purpose is BuyOrderPurpose.CONSTRUCTION:
             assert on_construction_delivery is not None
             on_construction_delivery(order.target_id, order.good_id, quantity)
@@ -632,6 +688,16 @@ class PortBuyOrderBook:
             assert on_shipbuilding_delivery is not None
             on_shipbuilding_delivery(
                 order.target_id, order.good_id, quantity, quote.gross_amount.raw
+            )
+        elif order.purpose is BuyOrderPurpose.OFFICIAL_PROCUREMENT:
+            assert on_official_procurement_delivery is not None
+            on_official_procurement_delivery(
+                order.order_id,
+                order.procurement_kind or "routine_tribute",
+                order.good_id,
+                quantity,
+                quote.gross_amount.raw,
+                order_closed,
             )
         else:
             assert warehouses is not None and order.destination_warehouse_id is not None
@@ -642,8 +708,29 @@ class PortBuyOrderBook:
                 accounting_cost_raw=quote.gross_amount.raw,
             )
 
-        updated = self.reduce_order(order_id, quantity)
         market.ledger.assert_conservation()
+        gov_sys = getattr(market, "polity_governance", None)
+        if gov_sys is not None and gov_sys.enabled and quote.gross_amount.raw > 0:
+            base_tax_equiv_raw = Money.from_fraction(
+                quote.gross_amount.to_fraction() * market.trade_tax_rate,
+                market.ledger.money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+            if order.purpose in (BuyOrderPurpose.CONSTRUCTION, BuyOrderPurpose.SHIPBUILDING):
+                w_key = "buy_order_city_or_ship"
+            elif order.purpose is BuyOrderPurpose.OFFICIAL_PROCUREMENT:
+                if order.procurement_kind in ("disaster_relief", "defense_mobilization"):
+                    w_key = "buy_order_official_emergency"
+                else:
+                    w_key = "buy_order_official_routine"
+            elif order.purpose in (BuyOrderPurpose.DEFENSE, BuyOrderPurpose.RELIEF):
+                w_key = "buy_order_official_emergency"
+            else:
+                w_key = "market_trade"
+            gov_sys.record_contribution(
+                self._city_id, fleet.owner_account, base_tax_equiv_raw, w_key
+            )
+
         acct_engine = market.accounting_engine
         if acct_engine is not None:
             acct_engine.record_buy_order_delivery(
@@ -652,6 +739,9 @@ class PortBuyOrderBook:
                 ),
                 order_purpose_is_shipbuilding=(
                     order.purpose is BuyOrderPurpose.SHIPBUILDING
+                ),
+                order_purpose_is_official_procurement=(
+                    order.purpose is BuyOrderPurpose.OFFICIAL_PROCUREMENT
                 ),
                 buyer_account=order.owner_account,
                 seller_account=fleet.owner_account,
@@ -669,7 +759,7 @@ class PortBuyOrderBook:
             fleet_id=fleet.fleet_id,
             seller_account=fleet.owner_account,
             quote=quote,
-            order_closed=updated is None,
+            order_closed=order_closed,
         )
 
     def execute_fleet_delivery(
@@ -683,8 +773,9 @@ class PortBuyOrderBook:
         warehouses: Mapping[WarehouseId, Warehouse] | None = None,
         on_construction_delivery: Callable[[str, str, Quantity], None] | None = None,
         on_shipbuilding_delivery: Callable[[str, str, Quantity, int], None] | None = None,
+        on_official_procurement_delivery: Callable[[str, str, str, Quantity, int, bool], None] | None = None,
     ) -> tuple[BuyOrderDeliveryReceipt, ...]:
-        """依集中優先序依次對本港有效 PortBuyOrder 交貨（自動跳過餘額不足之玩家訂單）。"""
+        """依集中優先序依次對本港有效 PortBuyOrder 交貨（自動跳過餘額不足之玩家／GOV 訂單）。"""
         if fleet.status is not FleetStatus.DOCKED:
             raise FleetNotDockedError(
                 f"Fleet {fleet.fleet_id!r} is sailing and cannot deliver to buy orders"
@@ -723,7 +814,7 @@ class PortBuyOrderBook:
                 if remaining_to_deliver <= order.remaining_qty
                 else order.remaining_qty
             )
-            if order.owner_account.account_type is AccountType.PLAYER:
+            if order.owner_account.account_type in (AccountType.PLAYER, AccountType.GOV):
                 avail_money_raw = market.ledger.balance_of(order.owner_account).raw
                 if avail_money_raw <= 0:
                     continue
@@ -750,6 +841,7 @@ class PortBuyOrderBook:
                 warehouses=warehouses,
                 on_construction_delivery=on_construction_delivery,
                 on_shipbuilding_delivery=on_shipbuilding_delivery,
+                on_official_procurement_delivery=on_official_procurement_delivery,
             )
             receipts.append(receipt)
             remaining_to_deliver = remaining_to_deliver - deliver_qty

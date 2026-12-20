@@ -47,20 +47,20 @@ def test_load_real_world_data_counts_and_structure() -> None:
     goods_map = bundle.goods_by_id()
     assert len(bundle.goods) == 20
     active_goods = bundle.active_goods()
-    assert len(active_goods) == 18
+    assert len(active_goods) == 20
     reserved_ids = {g.good_id for g in bundle.goods if not g.active_in_simulation}
-    assert reserved_ids == {"weapons", "cannons"}
+    assert reserved_ids == set()
 
     assert len(bundle.recipes) == 20
     assert len(bundle.ship_types) == 8
 
     wm = bundle.world_map
     ports = [n for n in wm.nodes if n.node_type is SeaNodeType.PORT]
-    waypoints = [n for n in wm.nodes if n.node_type is SeaNodeType.WAYPOINT]
-    assert len(ports) == 16
-    assert len(waypoints) == 6
-    assert len(wm.cities) == 16
-    assert len(wm.governments) == 12
+    chokepoints = [n for n in wm.nodes if n.node_type is SeaNodeType.CHOKEPOINT]
+    assert len(ports) == 18
+    assert len(chokepoints) == 13
+    assert len(wm.cities) == 18
+    assert len(wm.governments) == 5
 
 
 def test_ming_no_salt_specialty_counts_and_l3a3_uniform_tax_with_gov_hongkong() -> None:
@@ -68,20 +68,22 @@ def test_ming_no_salt_specialty_counts_and_l3a3_uniform_tax_with_gov_hongkong() 
     cities = bundle.cities_by_id()
     govs = {g.gov_id: g for g in bundle.world_map.governments}
 
-    ming_cities = ("ningbo", "fuzhou", "yuegang", "guangzhou")
+    ming_cities = ("dengzhou", "ningbo", "yuegang", "yazhou")
     for cid in ming_cities:
         assert "salt" not in cities[cid].specialty_goods
-        assert cities[cid].gov_id == "gov_ming"
+        assert cities[cid].gov_id == "circle_ming"
 
     goods_map = bundle.goods_by_id()
-    assert govs["gov_hongkong"].default_trade_tax_rate == Fraction(2, 100)
+    assert govs["circle_ming"].default_trade_tax_rate == Fraction(2, 100)
     for cid, city in cities.items():
         active_specs = [
             gid for gid in city.specialty_goods if goods_map[gid].active_in_simulation
         ]
-        assert 4 <= len(active_specs) <= 6, f"{cid} 啟用特產數量不在 4-6 之間"
+        assert 4 <= len(active_specs) <= 7, f"{cid} 啟用特產數量不在 4-7 之間"
         if cid == "hongkong":
-            assert city.gov_id == "gov_hongkong"
+            assert city.gov_id == "circle_ming"
+            assert city.trade_circle_id == "circle_ming"
+            assert city.local_polity_label == "大明朝廷"
         assert city.trade_tax_rate == Fraction(2, 100)
 
 
@@ -247,13 +249,19 @@ def test_rejects_recipe_cycle() -> None:
 
 def test_rejects_active_recipe_using_reserved_inactive_input() -> None:
     bundle = _load_bundle()
+    goods_list = [
+        dataclasses.replace(g, active_in_simulation=False) if g.good_id == "weapons" else g
+        for g in bundle.goods
+    ]
     recipes_list = list(bundle.recipes)
     idx_tools = next(i for i, r in enumerate(recipes_list) if r.output_good_id == "tools")
     recipes_list[idx_tools] = dataclasses.replace(
         recipes_list[idx_tools],
         inputs_per_worker_per_day={"ore": Fraction(4, 5), "weapons": Fraction(1, 5)},
     )
-    bad_bundle = dataclasses.replace(bundle, recipes=tuple(recipes_list))
+    bad_bundle = dataclasses.replace(
+        bundle, goods=tuple(goods_list), recipes=tuple(recipes_list)
+    )
     issues = validate_world_data(bad_bundle)
     assert any("未啟用預留原料" in msg for msg in issues)
 
@@ -391,27 +399,33 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     world = built.world
     ledger = built.ledger
 
-    assert len(world.list_city_ids()) == 16
-    assert len(built.gov_accounts) == 12
+    assert len(world.list_city_ids()) == 18
+    assert len(built.gov_accounts) == 5
 
-    # 驗證 22 名散商混合 66 支船隊（57 支歸屬母港 + 9 支自由散商）
+    # 驗證 25 名散商混合 75 支船隊（66 支歸屬母港 + 9 支自由散商）
     fleets = world.fleet_registry.list_fleets()
-    assert len(fleets) == 66
-    home_bound = [fl for fl in fleets if fl.home_port_id is not None]
-    free_fleets = [fl for fl in fleets if fl.home_port_id is None]
-    assert len(home_bound) == 57
+    assert len(fleets) == 75
+    bound_ids = {
+        fl_d.fleet_id
+        for tr_d in bundle.world_map.traders
+        for fl_d in tr_d.fleets
+        if fl_d.bound_to_home_port
+    }
+    home_bound = [fl for fl in fleets if fl.fleet_id in bound_ids]
+    free_fleets = [fl for fl in fleets if fl.fleet_id not in bound_ids]
+    assert len(home_bound) == 66
     assert len(free_fleets) == 9
     assert all(fl.home_port_id == fl.current_port_id for fl in home_bound)
 
-    # 驗證 L3A-3 統一 2% 稅率下香港與廣州仍各自獨立入帳不同政府帳戶
+    # 驗證 Stage 1 統一 2% 基礎稅率下香港（大明市舶圈）與長崎（日本朱印圈）各自入帳所屬政權與市政金庫
     test_buyer = AccountId(AccountType.PLAYER, "tax_probe_player")
     ledger.register_account(test_buyer, Money.from_whole(10000, bundle.rules.money_scale))
     qty = Quantity.from_whole(10, bundle.rules.qty_scale)
 
     hk_sim = world.get_city("hongkong")
-    gz_sim = world.get_city("guangzhou")
-    assert hk_sim.gov_account == built.gov_accounts["gov_hongkong"]
-    assert gz_sim.gov_account == built.gov_accounts["gov_ming"]
+    ng_sim = world.get_city("nagasaki")
+    assert hk_sim.gov_account == built.gov_accounts["circle_ming"]
+    assert ng_sim.gov_account == built.gov_accounts["circle_japan"]
 
     hk_receipt = hk_sim.market.buy_from_city(
         round_index=1, buyer_account=test_buyer, good_id="salt", quantity=qty
@@ -421,24 +435,26 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
         ledger.balance_of(built.city_treasury_accounts["hongkong"])
         == hk_receipt.quote.tax_amount
     )
-    assert ledger.balance_of(built.gov_accounts["gov_hongkong"]).raw == 0
+    assert ledger.balance_of(built.gov_accounts["circle_ming"]).raw == 0
 
-    gz_receipt = gz_sim.market.buy_from_city(
-        round_index=1, buyer_account=test_buyer, good_id="silk", quantity=qty
+    ng_receipt = ng_sim.market.buy_from_city(
+        round_index=1, buyer_account=test_buyer, good_id="rice", quantity=qty
     )
-    assert gz_receipt.quote.tax_amount.raw > 0
+    assert ng_receipt.quote.tax_amount.raw > 0
     assert (
-        ledger.balance_of(built.city_treasury_accounts["guangzhou"])
-        == gz_receipt.quote.tax_amount
+        ledger.balance_of(built.city_treasury_accounts["nagasaki"])
+        == ng_receipt.quote.tax_amount
     )
-    assert ledger.balance_of(built.gov_accounts["gov_ming"]).raw == 0
+    assert ledger.balance_of(built.gov_accounts["circle_japan"]).raw == 0
 
-    # 另當 city_trade_tax_share=0 時，香港與廣州須各自獨立入帳不同政權國庫（gov_hongkong vs gov_ming）
+    # 另當 city_trade_tax_share=0（關閉商引折扣以隔離驗證基礎分稅路由）時，香港與長崎須各自入帳不同通商圈 GOV 國庫
     gov_tax_bundle = dataclasses.replace(
         bundle,
         rules=dataclasses.replace(bundle.rules, city_trade_tax_share=Fraction(0, 1)),
     )
-    gov_tax_built = build_world_from_data(gov_tax_bundle)
+    gov_tax_built = build_world_from_data(
+        gov_tax_bundle, polity_governance_enabled_override=False
+    )
     gov_buyer = AccountId(AccountType.PLAYER, "gov_tax_probe")
     gov_tax_built.ledger.register_account(
         gov_buyer, Money.from_whole(10000, gov_tax_bundle.rules.money_scale)
@@ -446,19 +462,19 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     hk_gov_r = gov_tax_built.world.get_city("hongkong").market.buy_from_city(
         round_index=1, buyer_account=gov_buyer, good_id="salt", quantity=qty
     )
-    gz_gov_r = gov_tax_built.world.get_city("guangzhou").market.buy_from_city(
-        round_index=1, buyer_account=gov_buyer, good_id="silk", quantity=qty
+    ng_gov_r = gov_tax_built.world.get_city("nagasaki").market.buy_from_city(
+        round_index=1, buyer_account=gov_buyer, good_id="rice", quantity=qty
     )
     assert (
-        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["gov_hongkong"])
+        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["circle_ming"])
         == hk_gov_r.quote.tax_amount
     )
     assert (
-        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["gov_ming"])
-        == gz_gov_r.quote.tax_amount
+        gov_tax_built.ledger.balance_of(gov_tax_built.gov_accounts["circle_japan"])
+        == ng_gov_r.quote.tax_amount
     )
 
-    # 另驗證引擎完整保留 F4 香港 0% 免稅自由港能力
+    # 另驗證引擎完整保留 0% 免稅自由港能力
     tax_free_cities = tuple(
         dataclasses.replace(c, trade_tax_rate=Fraction(0))
         if c.city_id == "hongkong"
@@ -479,19 +495,19 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
         round_index=1, buyer_account=tax_free_buyer, good_id="salt", quantity=qty
     )
     assert hk_free_receipt.quote.tax_amount.raw == 0
-    assert tax_free_built.ledger.balance_of(tax_free_built.gov_accounts["gov_hongkong"]).raw == 0
+    assert tax_free_built.ledger.balance_of(tax_free_built.gov_accounts["circle_ming"]).raw == 0
 
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) == 992
+    assert sum(initial_crews.values()) == 1098
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
         assert len(report.tick_reports) == 24
         assert report.settlement.money_conservation.imbalance.raw == 0
         goods_records = report.settlement.global_goods_conservation.records
-        assert len(goods_records) == 18
+        assert len(goods_records) == 20
         assert all(rec.imbalance.raw == 0 for rec in goods_records)
         assert clean_built.ledger.verify_conservation(full_replay=True).imbalance.raw == 0
     assert clean_built.world.fleet_registry.snapshot_ship_crews() == initial_crews
@@ -609,12 +625,12 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     assert ningbo_out_counts.get("cloth", 0) == 1
     assert "ws_ningbo_cloth_1" in {ws.workshop_id for ws in ningbo.workshops}
 
-    gz_cloth = [
+    dz_cloth = [
         ws
-        for ws in cities["guangzhou"].workshops
+        for ws in cities["dengzhou"].workshops
         if recipes_map[ws.recipe_id].output_good_id == "cloth"
     ]
-    assert len(gz_cloth) == 1
+    assert len(dz_cloth) == 1
 
     hoian_rice = [
         ws
@@ -632,19 +648,21 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     yuegang_ids = {ws.workshop_id for ws in cities["yuegang"].workshops}
     assert "ws_yuegang_bricks_1" in yuegang_ids
 
-    gz = cities["guangzhou"]
-    assert "rice" in gz.specialty_goods
-    assert any(ws.workshop_id == "ws_guangzhou_rice_1" for ws in gz.workshops)
+    yz = cities["yazhou"]
+    assert "rice" in yz.specialty_goods
+    assert any(recipes_map[ws.recipe_id].output_good_id == "rice" for ws in yz.workshops)
 
     world_ws_counts: dict[str, int] = {}
     for city in bundle.world_map.cities:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
-    assert world_ws_counts["rice"] == 14
+    assert world_ws_counts["rice"] == 18
     assert world_ws_counts["salt"] == 6
     assert world_ws_counts["bricks"] == 3
-    assert world_ws_counts["cloth"] == 4
+    assert world_ws_counts["cloth"] == 3
+    assert world_ws_counts["weapons"] == 2
+    assert world_ws_counts["cannons"] == 2
 
     # 磚瓦輕量化與產能微調
     assert goods_map["bricks"].cargo_space == Fraction(1, 1)
@@ -807,7 +825,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
         == bundle.rules.trader_initial_stagger_seed
     )
     phases_default = built_default.city_expansion_engine.city_phases()
-    assert len(phases_default) == 16
+    assert len(phases_default) == 18
     assert set(phases_default.values()) == set(range(ce.decision_interval_days))
 
     # seed_override 同步更換散商與城市擴建錯開種子；enabled_override 可單獨關閉擴建
@@ -837,10 +855,16 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
             2: {"weapons": Fraction(2, 1)},
         },
     )
+    inactive_goods_bundle = tuple(
+        dataclasses.replace(g, active_in_simulation=False) if g.good_id == "weapons" else g
+        for g in bundle.goods
+    )
     bad_rules_inactive = dataclasses.replace(bundle.rules, city_expansion=bad_inactive_mat)
     assert any(
         "不可使用未啟用貨物 'weapons'" in msg
-        for msg in validate_world_data(dataclasses.replace(bundle, rules=bad_rules_inactive))
+        for msg in validate_world_data(
+            dataclasses.replace(bundle, goods=inactive_goods_bundle, rules=bad_rules_inactive)
+        )
     )
 
     bad_scores = dataclasses.replace(
@@ -919,7 +943,7 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
         else:
             assert tr.initial_cash == Fraction(50000, 1)
         total_init_cash += tr.initial_cash
-    assert total_init_cash == Fraction(960000, 1)
+    assert total_init_cash == Fraction(1070000, 1)
 
     built = build_world_from_data(bundle)
     assert (
@@ -1119,7 +1143,7 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
 
     raw_map = json.loads((data_dir / "world_map.json").read_text(encoding="utf-8"))
     traders_raw = raw_map["traders"]
-    assert len(traders_raw) == 22
+    assert len(traders_raw) == 25
     arch_counts: dict[str, int] = {}
     allowed_arch = {a.value for a in MerchantArchetype}
     for entry in traders_raw:
@@ -1128,9 +1152,9 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
         assert isinstance(arch_val, str) and arch_val in allowed_arch
         arch_counts[arch_val] = arch_counts.get(arch_val, 0) + 1
     assert arch_counts == {
-        "regional_staple": 10,
+        "regional_staple": 12,
         "trunk_merchant": 8,
-        "venture_arbitrageur": 4,
+        "venture_arbitrageur": 5,
     }
 
     raw_rules = json.loads((data_dir / "economy_rules.json").read_text(encoding="utf-8"))
@@ -1374,14 +1398,16 @@ def test_l4b2_harbor_depth_and_lighterage_rules_and_metadata() -> None:
         c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.SHALLOW
     }
     assert deep_cities == {
-        "hongkong",
-        "guangzhou",
-        "fuzhou",
-        "nagasaki",
+        "aceh",
+        "batavia",
         "busan",
+        "dengzhou",
+        "hongkong",
+        "makassar",
         "manila",
         "melaka",
-        "batavia",
+        "nagasaki",
+        "yazhou",
     }
     assert shallow_cities == {
         "ningbo",
@@ -1428,8 +1454,9 @@ def test_l4c_shipbuilding_rules_tiers_build_days_and_validation() -> None:
         max_active_orders=5, slipways=3
     )
 
+    frontier_small_deep_ports = {"yazhou", "makassar"}
     for c in bundle.world_map.cities:
-        if c.harbor_depth is HarborDepth.DEEP:
+        if c.harbor_depth is HarborDepth.DEEP and c.city_id not in frontier_small_deep_ports:
             assert c.shipyard_tier is ShipyardTier.MEDIUM
         else:
             assert c.shipyard_tier is ShipyardTier.SMALL

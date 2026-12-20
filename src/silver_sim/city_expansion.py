@@ -119,6 +119,8 @@ class CityExpansionConfig:
     housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
     land_rent_enabled: bool = False
     workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
+    workshop_cash_distress_stop_loss_enabled: bool = True
+    workshop_chronic_loss_bypass_glut_days: int = 14
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -269,6 +271,10 @@ class CityExpansionConfig:
             raise ValueError("min_external_consumer_ports must be >= 1")
         if self.min_external_producer_ports < 1:
             raise ValueError("min_external_producer_ports must be >= 1")
+        if not isinstance(self.workshop_cash_distress_stop_loss_enabled, bool):
+            raise TypeError("workshop_cash_distress_stop_loss_enabled must be bool")
+        if self.workshop_chronic_loss_bypass_glut_days < 0:
+            raise ValueError("workshop_chronic_loss_bypass_glut_days must be >= 0")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -1023,31 +1029,51 @@ class CityExpansionEngine:
                 mild_days = sum(1 for pt in dq if pt.is_mild_loss)
                 if mild_days < mild_trigger:
                     continue
-                gdq_full = city_sig.get(gid)
-                band_pts = (
-                    [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
-                    if gdq_full
-                    else []
-                )
-                chronic_band4_glut = (
-                    local_band is PriceBand.BAND_4_GLUT
-                    and len(band_pts) >= loss_win
-                    and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
-                )
-                if not chronic_band4_glut:
-                    continue
 
-                quadrant = classify_good_quadrant(
-                    local_band=local_band,
-                    extreme_glut=extreme_glut,
-                    severe_distress=False,
-                    local_tight_ok=False,
-                    ext_view=ext_view,
+                reserve_money_raw = Money.from_fraction(
+                    self._config.city_wallet_safety_reserve,
+                    city.config.money_scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                ).raw
+                city_lord_cash_distressed = (
+                    self._config.workshop_cash_distress_stop_loss_enabled
+                    and self._config.city_wallet_gate_enabled
+                    and city.ledger.balance_of(city.city_lord_account).raw < reserve_money_raw
                 )
-                if quadrant is not MarketQuadrant.TRUE_GLUT:
-                    continue
+                chronic_actual_loss_bypass = (
+                    self._config.workshop_cash_distress_stop_loss_enabled
+                    and self._config.workshop_chronic_loss_bypass_glut_days > 0
+                    and mild_days >= self._config.workshop_chronic_loss_bypass_glut_days
+                    and local_band not in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                    and not ext_view.consumer_is_shortage
+                )
 
-                # 狀態 ③ 全區真過剩：依商業判斷每次溫和降 1 檔（20%），可一路降至 0%
+                if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
+                    gdq_full = city_sig.get(gid)
+                    band_pts = (
+                        [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
+                        if gdq_full
+                        else []
+                    )
+                    chronic_band4_glut = (
+                        local_band is PriceBand.BAND_4_GLUT
+                        and len(band_pts) >= loss_win
+                        and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
+                    )
+                    if not chronic_band4_glut:
+                        continue
+
+                    quadrant = classify_good_quadrant(
+                        local_band=local_band,
+                        extreme_glut=extreme_glut,
+                        severe_distress=False,
+                        local_tight_ok=False,
+                        ext_view=ext_view,
+                    )
+                    if quadrant is not MarketQuadrant.TRUE_GLUT:
+                        continue
+
+                # 狀態 ③ 全區真過剩 或 城主現金警戒／長期實虧止血：每次溫和降 1 檔（20%），可一路降至 0%
                 new_ratio = max(Fraction(0), cur_ratio - band_step)
 
             if new_ratio is None or new_ratio >= cur_ratio:

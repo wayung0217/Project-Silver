@@ -1647,7 +1647,7 @@ def run_l3a_baseline(
         seed_override=seed_override,
     )
 
-    waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
+    waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value in ("waypoint", "chokepoint"))
     total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
     total_home_bound_fleets = sum(
         1 for t in bundle.world_map.traders for fl in t.fleets if fl.bound_to_home_port
@@ -1675,7 +1675,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
     lines: list[str] = [
         f"# 《白銀世紀》L3A-5 基礎結構與價格曲線校準（{report.days} 天）體檢驗證報告",
         "",
-        f"- **資料來源**：`{report.data_dir}/`（16 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
+        f"- **資料來源**：`{report.data_dir}/`（{report.total_cities} 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
         f"- **模擬天數**：`{report.days}` 天（`{report.days * 24}` 小時）",
     ]
     if report.actions_run_url:
@@ -1793,7 +1793,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "### F4 各政權累計貿易稅收",
                 f"- `{sub.gov_tax_revenues_whole}`",
                 (
-                    f"- **16 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
+                    f"- **{len(sub.city_reports)} 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
                     f"（非負城市 `{sum(1 for c in sub.city_reports if c.final_city_wallet_whole >= 0)}/{len(sub.city_reports)}` 座），"
                     f"城市實得貿易稅合計 `{sum(c.city_tax_revenue_whole for c in sub.city_reports):,.1f}` 元"
                 ),
@@ -1809,7 +1809,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                     else []
                 ),
                 "",
-                "### 16 城期初期末人口與床位總覽表",
+                f"### {len(sub.city_reports)} 城期初期末人口與床位總覽表",
                 "",
                 "| 城市 | 期初人口 (貧/中/精/富) | 期末人口 (貧/中/精/富) | 淨變化 | 總床位 | 期末佔床率 |",
                 "|---|---|---|---:|---:|---:|",
@@ -1850,7 +1850,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 全圖 18 種啟用貨物供需與加權均價表",
+                f"### 全圖 {len(sub.good_summaries)} 種啟用貨物供需與加權均價表",
                 "",
                 "| 貨物 | 層級 | 佔艙 | 基準價 | 首日產/需 | 期均日產 | 期均日需 | 期均實耗 | 產需比 | 末日產/需 | 期內加權均價 | 末日均價 | 較基準價 |",
                 "|---|---:|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|",
@@ -1868,7 +1868,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 16 城逐城健康體檢表",
+                f"### {len(sub.city_reports)} 城逐城健康體檢表",
                 "",
                 "| 城市 | 期初→期末人口（床位／佔床率） | 期末四階層（貧/中/精/富） | 期末滿意度（貧/中/精/富） | 缺米天／米燈號(0/1/2/3/4) | 缺鹽天／鹽燈號(0/1/2/3/4) | 期末城庫資金 | 城分貿易稅 |",
                 "|---|---|---|---|---|---|---:|---:|",
@@ -1892,7 +1892,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 16 城各消費品缺貨／未滿足天數統計",
+                f"### {len(sub.city_reports)} 城各消費品缺貨／未滿足天數統計",
                 "",
                 "| 城市 | 茶 | 糖 | 肉 | 酒 | 工具 | 布匹 | 瓷器 | 絲綢 | 漆器 | 香料 |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -2010,7 +2010,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         avg_repair_d = round(tot_repair_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         avg_idle_d = round(tot_idle_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         lines.append(
-            f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **16港** | — | "
+            f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **{len(sub.city_reports)}港** | — | "
             f"**{tot_init:,.0f}/{min_bal_min:,.0f}/{tot_fin:,.0f}** | "
             f"**{tot_profit:+,.1f}** | **{total_dep}({tot_trade_dep}/{tot_empty_dep}/{tot_piggyback}/{tot_chained_empty})** | "
             f"**{tot_buy:,.0f}({tot_buy_qty:,.0f})** | **{tot_sell:,.0f}** | "

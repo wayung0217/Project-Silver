@@ -1,0 +1,664 @@
+"""五大通商圈雙層制度、三階商引特權與特許商首委任制（Stage 1 / G9A）。
+
+設計原則：
+1. 熱路徑 0 per-tick 開銷：商引與單港貢獻僅於事件發生（市場納稅、交急單、繳地租）時做無損 raw 累加。
+2. 雙層政體模型：每港具備史實地方名號 `local_polity_label`（顯示用）與五大通商圈 `trade_circle_id`（機制用）。
+3. 零浮點精確整數累積：以「無折扣基礎稅額等值（trade_amount_raw * base_tax_rate）」為統一基準，
+   再乘以活動權重（1.0x / 1.5x / 2.0x / 4.0x），永不因單筆小額交易被截斷歸零。
+4. 嚴格公私分離：商首授權擴建官辦船廠或疏浚深水航道一律動用該港 `CITY_TREASURY`，絕不觸碰商首私庫。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import TYPE_CHECKING
+
+from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrder
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
+from silver_sim.harbor_lighterage import HarborDepth
+from silver_sim.ledger import (
+    MARS_POOL_ACCOUNT,
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    MoneyFlowCategory,
+    TransferSpec,
+)
+from silver_sim.shipbuilding import ShipyardTier
+
+if TYPE_CHECKING:
+    from silver_sim.world import MultiCityWorld
+
+
+@dataclass(frozen=True)
+class PortProjectSpec:
+    """官辦港務工程規格（鏡像 `godot/config/m7_port_projects.json` / `economy_rules.json`）。"""
+
+    project_id: str
+    display_name_zh: str
+    cash_fee: Fraction
+    build_days: int
+    required_materials: Mapping[str, Fraction]
+    required_current_shipyard_tier: str | None = None
+    target_shipyard_tier: str | None = None
+    required_current_harbor_depth: str | None = None
+    target_harbor_depth: str | None = None
+    require_deep_harbor: bool = False
+
+
+@dataclass(frozen=True)
+class ActivePortProject:
+    """單港進行中之官辦工程（先籌料後施工，公庫出資）。"""
+
+    project_id: str
+    city_id: str
+    started_day: int
+    build_days_remaining: int
+    status: str  # "gathering" | "building" | "completed"
+    required_raw: dict[str, int]
+    delivered_raw: dict[str, int]
+    order_ids: dict[str, str]
+    cash_paid_raw: int
+    target_id: str = ""
+    completed_day: int | None = None
+
+
+@dataclass(frozen=True)
+class PolityGovernanceConfig:
+    """五大通商圈治理與商引規則設定（全部源自 `data/economy_rules.json`）。"""
+
+    enabled: bool = True
+    standing_points_divisor_taels: Fraction = Fraction(10, 1)
+    starting_home_circle_tier: int = 1
+    tier_thresholds_points: Mapping[int, int] = field(
+        default_factory=lambda: {0: 0, 1: 50, 2: 350, 3: 1200}
+    )
+    tax_multiplier_by_tier: Mapping[int, Fraction] = field(
+        default_factory=lambda: {
+            0: Fraction(1, 1),
+            1: Fraction(4, 5),
+            2: Fraction(1, 2),
+            3: Fraction(3, 10),
+        }
+    )
+    governor_local_tax_multiplier: Fraction = Fraction(1, 10)
+    land_rent_multiplier_by_tier: Mapping[int, Fraction] = field(
+        default_factory=lambda: {
+            0: Fraction(1, 1),
+            1: Fraction(1, 1),
+            2: Fraction(1, 1),
+            3: Fraction(1, 1),
+        }
+    )
+    governor_local_land_rent_multiplier: Fraction = Fraction(1, 1)
+    contribution_weights: Mapping[str, Fraction] = field(
+        default_factory=lambda: {
+            "market_trade": Fraction(1, 1),
+            "buy_order_city_or_ship": Fraction(3, 2),
+            "buy_order_official_routine": Fraction(2, 1),
+            "buy_order_official_emergency": Fraction(4, 1),
+            "land_rent": Fraction(1, 1),
+        }
+    )
+    min_tier_for_warehouse: int = 1
+    min_tier_for_property: int = 2
+    min_tier_for_warship: int = 2
+    min_tier_for_governor: int = 3
+    governor_review_interval_days: int = 180
+    contribution_decay_ratio: Fraction = Fraction(1, 2)
+    ai_governor_upgrade_safety_mult: Fraction = Fraction(2, 1)
+    require_player_warehouse_for_governor: bool = True
+    port_project_buy_order_priority_rank: int = 2
+    port_project_buy_order_price_multiplier: Fraction = Fraction(6, 5)
+    port_project_buy_order_market_premium_multiplier: Fraction = Fraction(27, 25)
+    port_projects: Mapping[str, PortProjectSpec] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class GovernorReviewRecord:
+    """單期單港商首委任評定結果。"""
+
+    day_index: int
+    city_id: str
+    previous_governor: AccountId | None
+    appointed_governor: AccountId | None
+    winning_contribution_raw: int
+    candidate_count: int
+
+
+class PolityGovernanceSystem:
+    """五大通商圈商引、税率折扣、建築／戰艦守門、特許商首委任與官辦港務工程控制器。"""
+
+    def __init__(
+        self,
+        *,
+        config: PolityGovernanceConfig,
+        money_scale: int,
+        qty_scale: int,
+        city_to_circle: Mapping[str, str],
+        city_local_polity_label: Mapping[str, str] | None = None,
+        city_governor_title: Mapping[str, str] | None = None,
+        city_base_tax_rate: Mapping[str, Fraction] | None = None,
+    ) -> None:
+        self._config = config
+        self._money_scale = money_scale
+        self._qty_scale = qty_scale
+        self._divisor_raw = max(
+            1,
+            Money.from_fraction(
+                config.standing_points_divisor_taels,
+                money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw,
+        )
+        self._city_to_circle: dict[str, str] = dict(city_to_circle)
+        self._circle_ids: tuple[str, ...] = tuple(sorted(set(self._city_to_circle.values())))
+        self._city_local_label: dict[str, str] = dict(city_local_polity_label or {})
+        self._city_governor_title: dict[str, str] = dict(city_governor_title or {})
+        self._city_base_tax_rate: dict[str, Fraction] = dict(city_base_tax_rate or {})
+
+        # 無損 raw 累加：circle_standing[(account_id, circle_id)] = raw
+        self._circle_standing_raw: dict[tuple[AccountId, str], int] = {}
+        # 單港滾動貢獻：port_contribution[(account_id, city_id)] = raw
+        self._port_contribution_raw: dict[tuple[AccountId, str], int] = {}
+        # 各港現任特許商首
+        self._governors: dict[str, AccountId | None] = {cid: None for cid in self._city_to_circle}
+        self._review_history: list[GovernorReviewRecord] = []
+        # 單港官辦港務工程（進行中與已完成歷史）
+        self._active_port_projects: dict[str, ActivePortProject] = {}
+        self._completed_port_projects: dict[str, list[ActivePortProject]] = {}
+        self._port_project_seq: int = 0
+
+    @property
+    def config(self) -> PolityGovernanceConfig:
+        return self._config
+
+    @property
+    def enabled(self) -> bool:
+        return self._config.enabled
+
+    @property
+    def divisor_raw(self) -> int:
+        return self._divisor_raw
+
+    @property
+    def circle_ids(self) -> tuple[str, ...]:
+        return self._circle_ids
+
+    @property
+    def review_history(self) -> tuple[GovernorReviewRecord, ...]:
+        return tuple(self._review_history)
+
+    def circle_of_city(self, city_id: str) -> str:
+        return self._city_to_circle[city_id]
+
+    def local_polity_label(self, city_id: str) -> str:
+        return self._city_local_label.get(city_id, city_id)
+
+    def governor_title(self, city_id: str) -> str:
+        return self._city_governor_title.get(city_id, "甲必丹")
+
+    def governor_of_city(self, city_id: str) -> AccountId | None:
+        return self._governors.get(city_id)
+
+    def set_governor(self, city_id: str, account_id: AccountId | None) -> None:
+        self._governors[city_id] = account_id
+
+    def initialize_starting_standing(self, account_id: AccountId, home_port_id: str) -> None:
+        """開局母港所屬通商圈直接給予 Tier 1 起始聲望門檻；其餘 4 圈從 0 起步。"""
+        home_circle = self._city_to_circle.get(home_port_id)
+        if home_circle is None:
+            return
+        start_tier = max(0, self._config.starting_home_circle_tier)
+        threshold_pts = self._config.tier_thresholds_points.get(start_tier, 0)
+        start_raw = threshold_pts * self._divisor_raw
+        key = (account_id, home_circle)
+        if self._circle_standing_raw.get(key, 0) < start_raw:
+            self._circle_standing_raw[key] = start_raw
+
+    def standing_raw(self, account_id: AccountId, circle_id: str) -> int:
+        return self._circle_standing_raw.get((account_id, circle_id), 0)
+
+    def standing_points(self, account_id: AccountId, circle_id: str) -> int:
+        return self.standing_raw(account_id, circle_id) // self._divisor_raw
+
+    def standing_tier(self, account_id: AccountId, circle_id: str) -> int:
+        pts = self.standing_points(account_id, circle_id)
+        tier = 0
+        for t in sorted(self._config.tier_thresholds_points.keys()):
+            if pts >= self._config.tier_thresholds_points[t]:
+                tier = t
+        return tier
+
+    def standing_tier_for_city(self, account_id: AccountId, city_id: str) -> int:
+        circle_id = self._city_to_circle.get(city_id)
+        if circle_id is None:
+            return 0
+        return self.standing_tier(account_id, circle_id)
+
+    def port_contribution_raw(self, account_id: AccountId, city_id: str) -> int:
+        return self._port_contribution_raw.get((account_id, city_id), 0)
+
+    def port_contribution_points(self, account_id: AccountId, city_id: str) -> int:
+        return self.port_contribution_raw(account_id, city_id) // self._divisor_raw
+
+    def record_contribution(
+        self,
+        city_id: str,
+        account_id: AccountId,
+        base_tax_equiv_raw: int,
+        weight_key: str,
+    ) -> int:
+        """事件驅動無損 raw 累加：依無折扣基礎稅額等值 × 權重同步累加商圈聲望與單港商首貢獻。"""
+        if not self._config.enabled or base_tax_equiv_raw <= 0:
+            return 0
+        if account_id.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            return 0
+        circle_id = self._city_to_circle.get(city_id)
+        if circle_id is None:
+            return 0
+        weight = self._config.contribution_weights.get(weight_key, Fraction(1, 1))
+        delta_raw = (base_tax_equiv_raw * weight.numerator) // weight.denominator
+        if delta_raw <= 0:
+            return 0
+        c_key = (account_id, circle_id)
+        self._circle_standing_raw[c_key] = self._circle_standing_raw.get(c_key, 0) + delta_raw
+        p_key = (account_id, city_id)
+        self._port_contribution_raw[p_key] = self._port_contribution_raw.get(p_key, 0) + delta_raw
+        return delta_raw
+
+    def tax_multiplier(self, city_id: str, account_id: AccountId) -> Fraction:
+        """回傳該帳戶於本港之商稅折扣乘數（主政單港商首 0.10；否則按通商圈 Tier 0..3）。"""
+        if not self._config.enabled:
+            return Fraction(1, 1)
+        if account_id.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            return Fraction(1, 1)
+        if self._governors.get(city_id) == account_id:
+            return self._config.governor_local_tax_multiplier
+        tier = self.standing_tier_for_city(account_id, city_id)
+        return self._config.tax_multiplier_by_tier.get(tier, Fraction(1, 1))
+
+    def effective_trade_tax_rate(self, city_id: str, account_id: AccountId) -> Fraction:
+        base_rate = self._city_base_tax_rate.get(city_id, Fraction(1, 50))
+        return base_rate * self.tax_multiplier(city_id, account_id)
+
+    def land_rent_multiplier(self, city_id: str, account_id: AccountId) -> Fraction:
+        """預留地租折扣乘數接口（Stage 1 預設全為 1.00）。"""
+        if not self._config.enabled:
+            return Fraction(1, 1)
+        if self._governors.get(city_id) == account_id:
+            return self._config.governor_local_land_rent_multiplier
+        tier = self.standing_tier_for_city(account_id, city_id)
+        return self._config.land_rent_multiplier_by_tier.get(tier, Fraction(1, 1))
+
+    def can_build_warehouse(
+        self,
+        city_id: str,
+        account_id: AccountId,
+        *,
+        has_docked_fleet: bool,
+    ) -> tuple[bool, str]:
+        """《大航海家》式設棧前置：須有本號船隊停泊 ＋ 所屬通商圈 >= Tier 1。"""
+        if not has_docked_fleet:
+            return False, "須有本號船隊停泊於本港方可設立商棧"
+        if not self._config.enabled:
+            return True, ""
+        tier = self.standing_tier_for_city(account_id, city_id)
+        req = self._config.min_tier_for_warehouse
+        if tier < req:
+            return False, f"所屬通商圈商引未達 {req} 階（目前 {tier} 階）"
+        return True, ""
+
+    def can_build_property(
+        self,
+        city_id: str,
+        account_id: AccountId,
+        *,
+        has_warehouse: bool,
+    ) -> tuple[bool, str]:
+        """工坊／民宅硬前置：商棧必為首棟建築 ＋ 所屬通商圈 >= Tier 2。"""
+        if not has_warehouse:
+            return False, "須先於本港設立自家商棧（商棧為首棟建築）"
+        if not self._config.enabled:
+            return True, ""
+        tier = self.standing_tier_for_city(account_id, city_id)
+        req = self._config.min_tier_for_property
+        if tier < req:
+            return False, f"所屬通商圈商引未達 {req} 階（目前 {tier} 階）"
+        return True, ""
+
+    def can_commission_warship(
+        self,
+        city_id: str,
+        account_id: AccountId,
+    ) -> tuple[bool, str]:
+        """專屬戰艦訂造守門：買方於本港所屬通商圈須達 Tier 2 以上。"""
+        if not self._config.enabled:
+            return True, ""
+        tier = self.standing_tier_for_city(account_id, city_id)
+        req = self._config.min_tier_for_warship
+        if tier < req:
+            return False, f"訂造專屬戰艦須本港通商圈達 {req} 階（目前 {tier} 階）"
+        return True, ""
+
+    def active_port_project(self, city_id: str) -> ActivePortProject | None:
+        return self._active_port_projects.get(city_id)
+
+    def completed_port_projects(self, city_id: str) -> tuple[ActivePortProject, ...]:
+        return tuple(self._completed_port_projects.get(city_id, ()))
+
+    def port_candidates(
+        self,
+        world: MultiCityWorld,
+        city_id: str,
+    ) -> tuple[tuple[AccountId, int, int], ...]:
+        """回傳符合本港商首候選資格者：(account_id, contribution_raw, standing_tier)，按貢獻降序。"""
+        req_tier = self._config.min_tier_for_governor
+        rows: list[tuple[AccountId, int, int]] = []
+        seen: set[AccountId] = set()
+        for acct, cid in self._port_contribution_raw:
+            if cid != city_id or acct in seen:
+                continue
+            seen.add(acct)
+            tier = self.standing_tier_for_city(acct, city_id)
+            if tier < req_tier:
+                continue
+            if (
+                acct.account_type is AccountType.PLAYER
+                and self._config.require_player_warehouse_for_governor
+                and not world.has_player_warehouse(city_id, acct.entity_id)
+            ):
+                continue
+            contrib = self._port_contribution_raw.get((acct, city_id), 0)
+            if contrib <= 0:
+                continue
+            rows.append((acct, contrib, tier))
+        rows.sort(key=lambda r: (-r[1], r[0].account_type.value, r[0].entity_id))
+        return tuple(rows)
+
+    def run_governor_review(
+        self,
+        world: MultiCityWorld,
+        day_index: int,
+    ) -> tuple[GovernorReviewRecord, ...]:
+        """每 `governor_review_interval_days` 天日終評定各港商首，並將舊單港貢獻乘 `0.50` 衰減留存。"""
+        if not self._config.enabled:
+            return ()
+        interval = self._config.governor_review_interval_days
+        if interval <= 0 or day_index <= 0 or day_index % interval != 0:
+            return ()
+
+        records: list[GovernorReviewRecord] = []
+        for city_id in world.list_city_ids():
+            if city_id not in self._city_to_circle:
+                continue
+            prev_gov = self._governors.get(city_id)
+            candidates = self.port_candidates(world, city_id)
+            if candidates:
+                winner, win_score, _win_tier = candidates[0]
+            else:
+                winner, win_score = None, 0
+            self._governors[city_id] = winner
+            world.get_city(city_id).set_governor_account(winner)
+            rec = GovernorReviewRecord(
+                day_index=day_index,
+                city_id=city_id,
+                previous_governor=prev_gov,
+                appointed_governor=winner,
+                winning_contribution_raw=win_score,
+                candidate_count=len(candidates),
+            )
+            records.append(rec)
+            self._review_history.append(rec)
+
+        # 所有單港貢獻按比例衰減（如 0.50），保留長期經營動能
+        decay = self._config.contribution_decay_ratio
+        new_contrib: dict[tuple[AccountId, str], int] = {}
+        for key, raw_val in self._port_contribution_raw.items():
+            decayed = (raw_val * decay.numerator) // decay.denominator
+            if decayed > 0:
+                new_contrib[key] = decayed
+        self._port_contribution_raw = new_contrib
+
+        return tuple(records)
+
+    def authorize_governor_port_project(
+        self,
+        world: MultiCityWorld,
+        city_id: str,
+        actor_account: AccountId,
+        project_id: str,
+        day_index: int,
+    ) -> ActivePortProject:
+        """在任商首授權動用 `CITY_TREASURY` 公庫興建官辦船廠擴建或航道疏浚（嚴禁動用商首私庫）。"""
+        if not self._config.enabled:
+            raise ValueError("Polity governance is disabled")
+        incumbent = self._governors.get(city_id)
+        if incumbent is None or incumbent != actor_account:
+            raise PermissionError(
+                f"Account {actor_account} is not incumbent governor of {city_id!r}"
+            )
+        if city_id in self._active_port_projects:
+            raise ValueError(f"Port {city_id!r} already has an active public project")
+        spec = self._config.port_projects.get(project_id)
+        if spec is None:
+            raise KeyError(f"Unknown port project: {project_id!r}")
+
+        city = world.get_city(city_id)
+        sb_mgr = world.shipbuilding_manager
+        lt_mgr = world.harbor_lighterage_manager
+        if spec.required_current_shipyard_tier is not None:
+            if sb_mgr is None:
+                raise ValueError("ShipbuildingManager is required for shipyard upgrade")
+            cur_tier = sb_mgr.facility_of(city_id).tier.value
+            if cur_tier != spec.required_current_shipyard_tier:
+                raise ValueError(
+                    f"Project {project_id!r} requires shipyard tier {spec.required_current_shipyard_tier!r}, got {cur_tier!r}"
+                )
+        if spec.require_deep_harbor or spec.required_current_harbor_depth is not None:
+            if lt_mgr is None:
+                raise ValueError("HarborLighterageManager is required for harbor depth check")
+            cur_depth = lt_mgr.harbor_depth_of(city_id).value
+            if spec.require_deep_harbor and cur_depth != HarborDepth.DEEP.value:
+                raise ValueError(f"Project {project_id!r} requires deep harbor")
+            if (
+                spec.required_current_harbor_depth is not None
+                and cur_depth != spec.required_current_harbor_depth
+            ):
+                raise ValueError(
+                    f"Project {project_id!r} requires depth {spec.required_current_harbor_depth!r}, got {cur_depth!r}"
+                )
+
+        treasury = city.municipal_treasury_account
+        fee_money = Money.from_fraction(
+            spec.cash_fee,
+            self._money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        if world.ledger.balance_of(treasury).raw < fee_money.raw:
+            raise ValueError(
+                f"City treasury {treasury} insufficient for {project_id!r}: "
+                f"bal={world.ledger.balance_of(treasury).raw} < fee={fee_money.raw}"
+            )
+
+        # 僅扣減市政公庫 CITY_TREASURY（絕不動用商首私庫 actor_account）
+        world.ledger.transfer(
+            day_index,
+            TransferSpec(
+                category=MoneyFlowCategory.CONSTRUCTION_COST,
+                from_account=treasury,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=fee_money,
+                nature=ExpenseNature.PASSIVE,
+                memo=f"port_project:{city_id}:{project_id}",
+            ),
+        )
+        if world.accounting_engine is not None:
+            world.accounting_engine.record_construction_cash(
+                owner_account=treasury,
+                cash_cost_raw=fee_money.raw,
+                is_housing_construction=False,
+            )
+
+        self._port_project_seq += 1
+        target_id = f"pp_{city_id}_{project_id}_{self._port_project_seq}"
+        required_raw: dict[str, int] = {}
+        delivered_raw: dict[str, int] = {}
+        order_ids: dict[str, str] = {}
+        for gid, qty_frac in sorted(spec.required_materials.items()):
+            q = Quantity.from_fraction_ceil(qty_frac, self._qty_scale)
+            required_raw[gid] = q.raw
+            delivered_raw[gid] = 0
+            base_price = city.market.price_model.profile_of(gid).base_price
+            max_price = base_price * self._config.port_project_buy_order_price_multiplier
+            oid = f"{target_id}_{gid}"
+            order_ids[gid] = oid
+            city.buy_order_book.add_order(
+                PortBuyOrder(
+                    order_id=oid,
+                    city_id=city_id,
+                    owner_account=treasury,
+                    purpose=BuyOrderPurpose.CONSTRUCTION,
+                    target_id=target_id,
+                    good_id=gid,
+                    remaining_qty=q,
+                    max_unit_price=max_price,
+                    priority_rank=self._config.port_project_buy_order_priority_rank,
+                    created_day=day_index,
+                    market_premium_multiplier=self._config.port_project_buy_order_market_premium_multiplier,
+                    construction_kind="workshop",
+                )
+            )
+
+        proj = ActivePortProject(
+            project_id=project_id,
+            city_id=city_id,
+            started_day=day_index,
+            build_days_remaining=spec.build_days,
+            status="gathering" if required_raw else "building",
+            required_raw=required_raw,
+            delivered_raw=delivered_raw,
+            order_ids=order_ids,
+            cash_paid_raw=fee_money.raw,
+            target_id=target_id,
+        )
+        self._active_port_projects[city_id] = proj
+        return proj
+
+    def on_construction_delivery(self, city_id: str, target_id: str, good_id: str, quantity: Quantity) -> bool:
+        """若交貨對象為進行中港務工程，記錄到料並於齊料時轉入施工倒數；回傳是否命中。"""
+        proj = self._active_port_projects.get(city_id)
+        if proj is None or proj.target_id != target_id:
+            return False
+        proj.delivered_raw[good_id] = min(
+            proj.required_raw[good_id],
+            proj.delivered_raw.get(good_id, 0) + quantity.raw,
+        )
+        all_ready = all(
+            proj.delivered_raw.get(g, 0) >= req for g, req in proj.required_raw.items()
+        )
+        if all_ready and proj.status == "gathering":
+            self._active_port_projects[city_id] = ActivePortProject(
+                project_id=proj.project_id,
+                city_id=proj.city_id,
+                started_day=proj.started_day,
+                build_days_remaining=proj.build_days_remaining,
+                status="building",
+                required_raw=proj.required_raw,
+                delivered_raw=proj.delivered_raw,
+                order_ids=proj.order_ids,
+                cash_paid_raw=proj.cash_paid_raw,
+                target_id=proj.target_id,
+            )
+        return True
+
+    def advance_port_projects_day(self, world: MultiCityWorld, day_index: int) -> tuple[ActivePortProject, ...]:
+        """日終推進進行中官辦港務工程工期，竣工時升級船廠等級或疏浚深水港。"""
+        if not self._active_port_projects:
+            return ()
+        finished: list[ActivePortProject] = []
+        for cid in sorted(list(self._active_port_projects.keys())):
+            proj = self._active_port_projects[cid]
+            if proj.status != "building":
+                continue
+            rem = proj.build_days_remaining - 1
+            if rem > 0:
+                self._active_port_projects[cid] = ActivePortProject(
+                    project_id=proj.project_id,
+                    city_id=proj.city_id,
+                    started_day=proj.started_day,
+                    build_days_remaining=rem,
+                    status="building",
+                    required_raw=proj.required_raw,
+                    delivered_raw=proj.delivered_raw,
+                    order_ids=proj.order_ids,
+                    cash_paid_raw=proj.cash_paid_raw,
+                    target_id=proj.target_id,
+                )
+                continue
+            spec = self._config.port_projects[proj.project_id]
+            if spec.target_shipyard_tier is not None and world.shipbuilding_manager is not None:
+                world.shipbuilding_manager.upgrade_tier(cid, ShipyardTier(spec.target_shipyard_tier))
+            if (
+                spec.target_harbor_depth == HarborDepth.DEEP.value
+                and world.harbor_lighterage_manager is not None
+            ):
+                world.harbor_lighterage_manager.upgrade_harbor_to_deep(cid)
+            done = ActivePortProject(
+                project_id=proj.project_id,
+                city_id=proj.city_id,
+                started_day=proj.started_day,
+                build_days_remaining=0,
+                status="completed",
+                required_raw=proj.required_raw,
+                delivered_raw=proj.delivered_raw,
+                order_ids=proj.order_ids,
+                cash_paid_raw=proj.cash_paid_raw,
+                target_id=proj.target_id,
+                completed_day=day_index,
+            )
+            del self._active_port_projects[cid]
+            self._completed_port_projects.setdefault(cid, []).append(done)
+            finished.append(done)
+        return tuple(finished)
+
+    def run_ai_governor_upgrades(self, world: MultiCityWorld, day_index: int) -> tuple[ActivePortProject, ...]:
+        """AI 受封商首僅在公庫高於升級成本 2.0 倍安全線時，按確定性規則推進船廠升級／疏浚。"""
+        if not self._config.enabled:
+            return ()
+        started: list[ActivePortProject] = []
+        safety_mult = self._config.ai_governor_upgrade_safety_mult
+        sb_mgr = world.shipbuilding_manager
+        lt_mgr = world.harbor_lighterage_manager
+        for cid in world.list_city_ids():
+            gov = self._governors.get(cid)
+            if gov is None or gov.account_type is not AccountType.TRADER:
+                continue
+            if cid in self._active_port_projects:
+                continue
+            treasury_raw = world.ledger.balance_of(world.get_city(cid).municipal_treasury_account).raw
+            candidate_pid: str | None = None
+            if sb_mgr is not None and lt_mgr is not None:
+                cur_tier = sb_mgr.facility_of(cid).tier.value
+                cur_depth = lt_mgr.harbor_depth_of(cid).value
+                if cur_tier == "small" and "shipyard_to_medium" in self._config.port_projects:
+                    candidate_pid = "shipyard_to_medium"
+                elif cur_tier == "medium" and cur_depth == "shallow" and "harbor_dredge" in self._config.port_projects:
+                    candidate_pid = "harbor_dredge"
+                elif cur_tier == "medium" and cur_depth == "deep" and "shipyard_to_large" in self._config.port_projects:
+                    candidate_pid = "shipyard_to_large"
+            if candidate_pid is None:
+                continue
+            spec = self._config.port_projects[candidate_pid]
+            fee_raw = Money.from_fraction(
+                spec.cash_fee, self._money_scale, rounding=MoneyRounding.CITY_RECEIVES
+            ).raw
+            # 公庫安全線：>= 2.0x cash_fee
+            required_bal_raw = (fee_raw * safety_mult.numerator) // safety_mult.denominator
+            if treasury_raw >= required_bal_raw:
+                started.append(
+                    self.authorize_governor_port_project(world, cid, gov, candidate_pid, day_index)
+                )
+        return tuple(started)

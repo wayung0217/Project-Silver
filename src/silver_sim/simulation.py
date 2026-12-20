@@ -651,9 +651,13 @@ class SingleCitySimulation:
         self._pending_construction_consumed_raw: dict[str, int] = {}
         # 累計盤中直接經港口收購單交付造船或日終造船直購領走之造船實體建材消耗（獨立追蹤桶，與 construction_consumed 分離）
         self._pending_shipbuilding_consumed_raw: dict[str, int] = {}
+        # 累計官府採辦交貨貨物消耗（獨立追蹤桶，維持全 20 貨守恆）
+        self._pending_official_procurement_consumed_raw: dict[str, int] = {}
         self._shipbuilding_delivery_callback: (
             Callable[[str, str, Quantity, int], None] | None
         ) = None
+        self._polity_governance = None
+        self._official_procurement_engine = None
         self._phase_timings: dict[str, float] | None = None
 
         initial_consumption, initial_pricing_ref = (
@@ -684,6 +688,39 @@ class SingleCitySimulation:
         self._market.set_accounting_engine(engine)
         if self._construction_manager is not None:
             self._construction_manager.set_accounting_engine(engine)
+
+    def set_polity_governance(self, gov) -> None:
+        """掛載五大通商圈治理控制器（同步綁定至市場）。"""
+        self._polity_governance = gov
+        self._market.set_polity_governance(gov)
+
+    def set_official_procurement_engine(self, engine) -> None:
+        """掛載官府採辦與應急徵購引擎。"""
+        self._official_procurement_engine = engine
+
+    def set_governor_account(self, account: AccountId | None) -> None:
+        """更新本港在任特許商首帳戶。"""
+        if account is not None and account.account_type not in (
+            AccountType.PLAYER,
+            AccountType.TRADER,
+        ):
+            raise ValueError(
+                f"governor_account must be PLAYER or TRADER, got {account}"
+            )
+        self._governor_account = account
+
+    def record_official_procurement_consumed(self, good_id: str, qty_raw: int) -> None:
+        """記錄當日官府採辦直購消耗量（raw），供日終全球貨物守恆核對。"""
+        if qty_raw > 0:
+            self._pending_official_procurement_consumed_raw[good_id] = (
+                self._pending_official_procurement_consumed_raw.get(good_id, 0) + qty_raw
+            )
+
+    def consume_pending_official_procurement_consumed(self) -> dict[str, int]:
+        """取走並清空本日累計之官府採辦消耗量（raw）。"""
+        taken = self._pending_official_procurement_consumed_raw
+        self._pending_official_procurement_consumed_raw = {}
+        return taken
 
     def set_shipbuilding_delivery_callback(
         self, callback: Callable[[str, str, Quantity, int], None] | None
@@ -985,15 +1022,23 @@ class SingleCitySimulation:
     def _make_construction_delivery_callback(
         self,
     ) -> Callable[[str, str, Quantity], None] | None:
-        if self._construction_manager is None:
+        if self._construction_manager is None and self._polity_governance is None:
             return None
         cm = self._construction_manager
+        pg = self._polity_governance
+        cid = self._city_id
 
         def _on_delivery(project_id: str, good_id: str, qty: Quantity) -> None:
-            cm.receive_buy_order_delivery(project_id, good_id, qty)
-            self._pending_construction_consumed_raw[good_id] = (
-                self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
-            )
+            if pg is not None and pg.on_construction_delivery(cid, project_id, good_id, qty):
+                self._pending_construction_consumed_raw[good_id] = (
+                    self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
+                )
+                return
+            if cm is not None:
+                cm.receive_buy_order_delivery(project_id, good_id, qty)
+                self._pending_construction_consumed_raw[good_id] = (
+                    self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
+                )
 
         return _on_delivery
 
@@ -1013,6 +1058,30 @@ class SingleCitySimulation:
             )
 
         return _on_sb_delivery
+
+    def _make_official_procurement_delivery_callback(
+        self,
+    ) -> Callable[[str, str, str, Quantity, int, bool], None] | None:
+        op = self._official_procurement_engine
+        if op is None:
+            return None
+
+        def _on_op_delivery(
+            order_id: str,
+            procurement_kind: str,
+            good_id: str,
+            qty: Quantity,
+            gross_amount_raw: int,
+            order_closed: bool,
+        ) -> None:
+            op.on_delivery(order_id, procurement_kind, good_id, qty, gross_amount_raw)
+            if order_closed:
+                op.on_order_closed(order_id)
+            self._pending_official_procurement_consumed_raw[good_id] = (
+                self._pending_official_procurement_consumed_raw.get(good_id, 0) + qty.raw
+            )
+
+        return _on_op_delivery
 
     def deliver_fleet_to_buy_order(
         self,
@@ -1035,6 +1104,7 @@ class SingleCitySimulation:
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
             on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
+            on_official_procurement_delivery=self._make_official_procurement_delivery_callback(),
         )
 
     def deliver_fleet_to_buy_orders(
@@ -1058,6 +1128,7 @@ class SingleCitySimulation:
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
             on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
+            on_official_procurement_delivery=self._make_official_procurement_delivery_callback(),
         )
 
     def mothball_workshop(
@@ -1328,6 +1399,11 @@ class SingleCitySimulation:
             ):
                 h_map = h_counts_by_owner.get(lr_owner, {})
                 w_map = w_counts_by_owner.get(lr_owner, {})
+                lr_mult = (
+                    self._polity_governance.land_rent_multiplier(self._city_id, lr_owner)
+                    if self._polity_governance is not None and self._polity_governance.enabled
+                    else Fraction(1, 1)
+                )
                 h_charge_list: list[tuple[str, Money, int, int]] = []
                 for zr, (b_cnt, b_beds) in sorted(h_map.items()):
                     equiv_units = (
@@ -1335,8 +1411,9 @@ class SingleCitySimulation:
                         if std_beds is not None and std_beds > 0
                         else Fraction(b_cnt, 1)
                     )
-                    unit_rent = self._config.housing_land_rent_by_zone.get(
-                        zr, Fraction(0)
+                    unit_rent = (
+                        self._config.housing_land_rent_by_zone.get(zr, Fraction(0))
+                        * lr_mult
                     )
                     zone_charge = Money.from_fraction(
                         equiv_units * unit_rent,
@@ -1355,7 +1432,8 @@ class SingleCitySimulation:
                                 Money.from_fraction(
                                     self._config.workshop_land_rent_by_tier.get(
                                         t_lvl, Fraction(0)
-                                    ),
+                                    )
+                                    * lr_mult,
                                     m_scale,
                                     rounding=MoneyRounding.CITY_RECEIVES,
                                 ),
@@ -1390,6 +1468,17 @@ class SingleCitySimulation:
             precomputed_class_demands=step2_class_demands,
             land_rent_charges=land_rent_charges,
         )
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and settlement_report.land_rent_records
+        ):
+            for lr_rec in settlement_report.land_rent_records:
+                paid_raw = lr_rec.housing_land_rent_raw + lr_rec.workshop_land_rent_raw
+                if paid_raw > 0:
+                    self._polity_governance.record_contribution(
+                        self._city_id, lr_rec.owner_account, paid_raw, "land_rent"
+                    )
         if timings is not None:
             now_t = time.perf_counter()
             acct_delta_settle = max(

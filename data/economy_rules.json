@@ -269,7 +269,9 @@
     "reopen_local_max_stock_days": "15",
     "reopen_export_max_stock_days": "22",
     "ping_pong_window_days": 60,
-    "separate_city_treasury_enabled": true
+    "separate_city_treasury_enabled": true,
+    "workshop_cash_distress_stop_loss_enabled": true,
+    "workshop_chronic_loss_bypass_glut_days": 14
   },
   "land_rent": {
     "enabled": true,
@@ -328,7 +330,7 @@
     "buy_order_escalation_grace_days": 14,
     "buy_order_escalation_step_days": 7,
     "buy_order_escalation_step_increment": "0.15",
-    "buy_order_max_price_multiplier": "2.00",
+    "buy_order_max_price_multiplier": "1.75",
     "buy_order_priority_rank": 2,
     "max_concurrent_orders_per_trader": 1,
     "max_concurrent_orders_per_fleet": 1,
@@ -1584,10 +1586,10 @@
       "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
     },
     "shipbuilding.buy_order_max_price_multiplier": {
-      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（再受貨物天花板價與防同城套利夾制）",
+      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（G9A 啟用武器/火炮後校準為 1.75x，確保全部 7 種可造船最壞情況仍保有正船塢毛利，再受貨物天花板價與防同城套利夾制）",
       "unit": "無因次倍率（>= buy_order_price_multiplier，十進位字串）",
       "status": "待定",
-      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J; G9A Stage 1"
     },
     "shipbuilding.buy_order_priority_rank": {
       "purpose": "造船廠 PortBuyOrder 之靜態優先順位等級（0=住宅 > 1=工坊 > 2=造船，確保民生與城建優先）",
@@ -1642,6 +1644,223 @@
       "unit": "等級對照表（整數槽位與船台數）",
       "status": "規格已定",
       "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "maritime_network.cells_per_track_dot": {
+      "purpose": "微觀航點陣列每顆 TrackPoint 代表的固定水程格數",
+      "unit": "格 / 點",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "polity_governance.tier_thresholds_points": {
+      "purpose": "五大通商圈商引 Tier 0–3 門檻積分（母圈開局自帶 Tier 1 = 50 分）",
+      "unit": "聲望積分",
+      "status": "待校準",
+      "source": "stage_1_antigravity_prompt.md + A2"
+    },
+    "polity_governance.tax_multiplier_by_tier": {
+      "purpose": "商稅折扣乘數階梯（基礎稅率 2% × 乘數；主政單港商首享 0.10）",
+      "unit": "倍數",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "polity_governance.governor_review_interval_days": {
+      "purpose": "各港特許商首定期委任評定週期與舊分衰減",
+      "unit": "天",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "official_procurement.treasury_reserve_floor": {
+      "purpose": "各港每季盈餘上貢 GOV 前保留之市政建設底金",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "stage_1_antigravity_prompt.md + A3 + Batch 1 壓測校準"
+    },
+    "official_procurement.surplus_tribute_ratio": {
+      "purpose": "市政金庫超出保留底金部分每季上貢所屬通商圈 GOV 的比例",
+      "unit": "比例",
+      "status": "Stage1_G9A 校準",
+      "source": "stage_1_antigravity_prompt.md + A3 + Batch 1 壓測校準"
+    },
+    "official_procurement.spend_ratio": {
+      "purpose": "各圈 GOV 每季常態官府採辦動支可用餘額比例（餘額留作 Stage 2 剿匪賞銀與應急預備金）",
+      "unit": "比例",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.max_quarterly_budget_per_circle": {
+      "purpose": "單圈每季常態官府採辦總額硬上限",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.max_single_good_budget_per_order": {
+      "purpose": "單季單項商品官府採辦預算上限",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.local_direct_buy_safety_days": {
+      "purpose": "奢侈品常態採辦本地直購時必須保留之居民安全庫存天數",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.ordnance_local_direct_buy_safety_days": {
+      "purpose": "軍械常態採辦本地直購時必須保留之安全參考天數",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.local_sweep_interval_days": {
+      "purpose": "每 N 天對在途常態官府採辦單掃描本地過剩現貨並優先核銷，避免季末暴漲暴跌",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.workshop_cash_distress_stop_loss_enabled": {
+      "purpose": "城主現金跌破安全警戒線或工坊長期實際毛利虧損時，允許豁免全區過剩門檻減產止血",
+      "unit": "布林開關",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.workshop_chronic_loss_bypass_glut_days": {
+      "purpose": "工坊於 14 日觀察窗內累計實際虧損達此天數且本地非缺貨（非 0/1 級）時直接觸發減產止血",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    }
+  },
+  "maritime_network": {
+    "cells_per_track_dot": 4,
+    "coastal_wear_multiplier": "1.0",
+    "open_sea_wear_multiplier": "1.20",
+    "chokepoint_strait_wear_multiplier": "1.0",
+    "allow_shallow_ship_on_open_sea": true
+  },
+  "polity_governance": {
+    "enabled": true,
+    "standing_points_divisor_taels": "10",
+    "starting_home_circle_tier": 1,
+    "tier_thresholds_points": {
+      "0": 0,
+      "1": 50,
+      "2": 350,
+      "3": 1200
+    },
+    "tax_multiplier_by_tier": {
+      "0": "1.00",
+      "1": "0.80",
+      "2": "0.50",
+      "3": "0.30"
+    },
+    "governor_local_tax_multiplier": "0.10",
+    "land_rent_multiplier_by_tier": {
+      "0": "1.00",
+      "1": "1.00",
+      "2": "1.00",
+      "3": "1.00"
+    },
+    "governor_local_land_rent_multiplier": "1.00",
+    "contribution_weights": {
+      "market_trade": "1.0",
+      "buy_order_city_or_ship": "1.5",
+      "buy_order_official_routine": "2.0",
+      "buy_order_official_emergency": "4.0",
+      "land_rent": "1.0"
+    },
+    "min_tier_for_warehouse": 1,
+    "min_tier_for_property": 2,
+    "min_tier_for_warship": 2,
+    "min_tier_for_governor": 3,
+    "governor_review_interval_days": 180,
+    "contribution_decay_ratio": "0.50",
+    "ai_governor_upgrade_safety_mult": "2.00",
+    "require_player_warehouse_for_governor": true
+  },
+  "official_procurement": {
+    "enabled": true,
+    "interval_days": 90,
+    "treasury_reserve_floor": "50000",
+    "surplus_tribute_ratio": "0.22",
+    "spend_ratio": "0.32",
+    "max_quarterly_budget_per_circle": "80000",
+    "max_single_good_budget_per_order": "25000",
+    "ordnance_share": "0.40",
+    "weapons_share_of_ordnance": "0.50",
+    "cannons_share_of_ordnance": "0.50",
+    "routine_luxury_whitelist": [
+      "silk",
+      "porcelain",
+      "lacquerware",
+      "spices",
+      "tea",
+      "liquor"
+    ],
+    "routine_ordnance_goods": [
+      "weapons",
+      "cannons"
+    ],
+    "local_direct_buy_safety_days": "15",
+    "ordnance_local_direct_buy_safety_days": "5",
+    "local_sweep_interval_days": 15,
+    "order_duration_days": 90,
+    "buy_order_priority_rank": 3,
+    "buy_order_price_multiplier": "1.12",
+    "buy_order_market_premium_multiplier": "1.04",
+    "buy_order_escalation_grace_days": 14,
+    "buy_order_escalation_step_days": 7,
+    "buy_order_escalation_step_increment": "0.15",
+    "buy_order_max_price_multiplier": "1.35"
+  },
+  "port_projects": {
+    "schema_version": 1,
+    "buy_order_priority_rank": 2,
+    "buy_order_price_multiplier": "1.20",
+    "buy_order_market_premium_multiplier": "1.08",
+    "buy_order_escalation_grace_days": 10,
+    "buy_order_escalation_step_days": 7,
+    "buy_order_escalation_step_increment": "0.15",
+    "buy_order_max_price_multiplier": "2.00",
+    "projects": {
+      "shipyard_to_medium": {
+        "display_name_zh": "官辦船廠擴建（小→中）",
+        "cash_fee": "50000",
+        "build_days": 20,
+        "required_current_shipyard_tier": "small",
+        "target_shipyard_tier": "medium",
+        "require_deep_harbor": false,
+        "required_materials": {
+          "timber": "120",
+          "bricks": "80",
+          "tools": "30"
+        }
+      },
+      "harbor_dredge": {
+        "display_name_zh": "港口航道疏浚（淺→深）",
+        "cash_fee": "80000",
+        "build_days": 30,
+        "required_current_harbor_depth": "shallow",
+        "target_harbor_depth": "deep",
+        "required_materials": {
+          "timber": "160",
+          "bricks": "120",
+          "tools": "45"
+        }
+      },
+      "shipyard_to_large": {
+        "display_name_zh": "官辦船廠擴建（中→大）",
+        "cash_fee": "120000",
+        "build_days": 40,
+        "required_current_shipyard_tier": "medium",
+        "target_shipyard_tier": "large",
+        "require_deep_harbor": true,
+        "required_materials": {
+          "timber": "220",
+          "bricks": "160",
+          "tools": "65",
+          "hemp": "80"
+        }
+      }
     }
   }
 }

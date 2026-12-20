@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
@@ -952,6 +952,11 @@ class Fleet:
         self._voyage = next_voyage
         return False
 
+    def set_voyage_bucket_id(self, bucket_id: int) -> None:
+        """更新航行中船隊之空間碰撞桶槽 ID（零配置 O(1) 原地更新）。"""
+        if self._voyage is not None and self._voyage.current_bucket_id != bucket_id:
+            object.__setattr__(self._voyage, "current_bucket_id", bucket_id)
+
 
 def _ensure_docked_at_port(fleet: Fleet, port_id: str) -> None:
     if fleet.status is not FleetStatus.DOCKED:
@@ -1491,6 +1496,7 @@ class FleetRegistry:
         port_min_stay_ticks: int,
         min_voyage_ticks: int,
         hull_config: HullRepairConfig | None = None,
+        route_override=None,
     ) -> VoyageState:
         """檢驗停泊與出塢約束、紅線禁航與最短航路後，下令船隊以鎖定有效航速起航。"""
         if port_min_stay_ticks < 0:
@@ -1524,7 +1530,11 @@ class FleetRegistry:
                 f"red_zone_mandatory_ratio {hull_config.red_zone_mandatory_ratio}"
             )
 
-        route = sea_chart.shortest_route(fleet.current_port_id, destination_port_id)
+        route = (
+            route_override
+            if route_override is not None
+            else sea_chart.shortest_route(fleet.current_port_id, destination_port_id)
+        )
         depart_speed = fleet.effective_speed_cells_per_tick(hull_config)
         voyage = VoyageState.start(
             route,
@@ -1550,6 +1560,7 @@ class GlobalGoodsConservationRecord:
     expected_after: Quantity
     actual_after: Quantity
     imbalance: Quantity
+    official_procurement_consumed: Quantity = field(default_factory=lambda: Quantity.zero(1000))
 
 
 @dataclass(frozen=True)
@@ -1606,14 +1617,16 @@ def verify_global_goods_conservation(
     workshop_consumed: Mapping[str, Quantity] | None = None,
     construction_consumed: Mapping[str, Quantity] | None = None,
     shipbuilding_consumed: Mapping[str, Quantity] | None = None,
+    official_procurement_consumed: Mapping[str, Quantity] | None = None,
 ) -> GlobalGoodsConservationReport:
-    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗 − 造船消耗。"""
+    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗 − 造船消耗 − 官府採辦消耗。"""
     zero = Quantity.zero(qty_scale)
     prod_map = produced if produced is not None else {}
     res_map = resident_consumed if resident_consumed is not None else {}
     ws_map = workshop_consumed if workshop_consumed is not None else {}
     const_map = construction_consumed if construction_consumed is not None else {}
     ship_map = shipbuilding_consumed if shipbuilding_consumed is not None else {}
+    proc_map = official_procurement_consumed if official_procurement_consumed is not None else {}
 
     all_goods = sorted(
         set(before_totals.keys())
@@ -1623,6 +1636,7 @@ def verify_global_goods_conservation(
         | set(ws_map.keys())
         | set(const_map.keys())
         | set(ship_map.keys())
+        | set(proc_map.keys())
     )
 
     records: list[GlobalGoodsConservationRecord] = []
@@ -1634,6 +1648,7 @@ def verify_global_goods_conservation(
         ws_q = ws_map.get(gid, zero)
         const_q = const_map.get(gid, zero)
         ship_q = ship_map.get(gid, zero)
+        proc_q = proc_map.get(gid, zero)
 
         expected_raw = (
             before_q.raw
@@ -1642,6 +1657,7 @@ def verify_global_goods_conservation(
             - ws_q.raw
             - const_q.raw
             - ship_q.raw
+            - proc_q.raw
         )
         expected_q = Quantity(raw=expected_raw, scale=qty_scale)
         imbalance_q = Quantity(raw=actual_q.raw - expected_raw, scale=qty_scale)
@@ -1661,6 +1677,7 @@ def verify_global_goods_conservation(
                 workshop_consumed=ws_q,
                 construction_consumed=const_q,
                 shipbuilding_consumed=ship_q,
+                official_procurement_consumed=proc_q,
                 expected_after=expected_q,
                 actual_after=actual_q,
                 imbalance=imbalance_q,

@@ -1172,7 +1172,7 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     initial_crews = world.fleet_registry.snapshot_ship_crews()
     total_crew_start = sum(initial_crews.values())
-    assert total_crew_start == 992
+    assert total_crew_start == 1098
 
     ticks_per_day = bundle.rules.ticks_per_day
     for _ in range(20 * ticks_per_day):
@@ -2694,6 +2694,76 @@ def test_active_daily_production_cache_invalidates_and_matches_recompute() -> No
         assert built.ledger.verify_conservation(
             round_index=day_idx
         ).imbalance == Money.zero(bundle.rules.money_scale)
+
+
+def test_city_lord_cash_distress_bypasses_glut_gate_to_stop_loss() -> None:
+    """驗證當 CITY_LORD 現金跌破安全警戒線時，長期虧損工坊豁免 TRUE_GLUT 門檻觸發減產止血。"""
+    from collections import deque
+    from silver_sim.city_expansion import _DailyGroupLossPoint
+    from silver_sim.merchant_advisor import ExternalGoodView
+    from silver_sim.ledger import ExpenseNature, MARS_POOL_ACCOUNT, MoneyFlowCategory, TransferSpec
+
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(bundle, seed_override=42)
+    world = built.world
+    ce = built.city_expansion_engine
+    assert ce is not None
+    m_scale = bundle.rules.money_scale
+
+    city = world.get_city("aceh")
+    lord = city.city_lord_account
+    # 將城主現金壓至低於 20,000 安全警戒線
+    bal_raw = built.ledger.balance_of(lord).raw
+    reserve_raw = int(ce.config.city_wallet_safety_reserve) * m_scale
+    drain_raw = bal_raw - (reserve_raw - 1000 * m_scale)
+    if drain_raw > 0:
+        built.ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.CONSTRUCTION_COST,
+                from_account=lord,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money(raw=drain_raw, scale=m_scale),
+                nature=ExpenseNature.PASSIVE,
+            ),
+        )
+    assert built.ledger.balance_of(lord).raw < reserve_raw
+
+    # 構造連續虧損紀錄（未達 14 天 bypass 門檻，但已達 mild_trigger=10 天且市場非 BAND_4_GLUT）
+    target_gid = "rice"
+    dq = ce._group_loss_history.setdefault("aceh", {}).setdefault(target_gid, deque())
+    dq.clear()
+    for d in range(1, ce.config.loss_days_trigger + 1):
+        dq.append(
+            _DailyGroupLossPoint(
+                day_index=60 + d,
+                actual_profit=Fraction(-10, 1),
+                is_mild_loss=True,
+                is_severe_loss=False,
+            )
+        )
+    ext_views = {
+        gid: ExternalGoodView(
+            has_consumer_intel=True,
+            consumer_ports=1,
+            consumer_shortage_ports=1,
+            consumer_shortage_ratio=Fraction(1, 1),
+            consumer_weighted_avg_price=Fraction(20, 1),
+            consumer_is_shortage=True,
+            has_producer_intel=False,
+            producer_ports=0,
+            producer_glut_ports=0,
+            producer_glut_ratio=Fraction(0, 1),
+            producer_is_glutted=False,
+            producer_all_band0_critical=False,
+        )
+        for gid in city.tracked_goods
+    }
+    before_ratio = max(ws.effective_capacity_ratio for ws in city.workshops if ws.is_city_owned and ws.output_good_id == target_gid)
+    ce._run_step9_1_capacity_step_down(city=city, day_index=70, ext_views=ext_views)
+    after_ratio = max(ws.effective_capacity_ratio for ws in city.workshops if ws.is_city_owned and ws.output_good_id == target_gid)
+    assert after_ratio < before_ratio
+
 
 
 

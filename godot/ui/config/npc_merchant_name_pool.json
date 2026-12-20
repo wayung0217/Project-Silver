@@ -3,27 +3,173 @@
   "description": "《白銀世紀》NPC 散商字號與贊助人擴充名字池（純整數／布林／字串，零浮點；日後可直接增補條目免改程式碼）",
   "max_display_chars": 5,
   "entries": [
-    {"slot_id": 1, "name": "汪氏義和號", "origin": "徽州", "is_patron": false},
-    {"slot_id": 2, "name": "林記通洋行", "origin": "月港", "is_patron": false},
-    {"slot_id": 3, "name": "范氏順風號", "origin": "四明", "is_patron": false},
-    {"slot_id": 4, "name": "陳記福海行", "origin": "泉州", "is_patron": false},
-    {"slot_id": 5, "name": "何氏萬順號", "origin": "廣州", "is_patron": false},
-    {"slot_id": 6, "name": "程記寶源號", "origin": "徽州", "is_patron": false},
-    {"slot_id": 7, "name": "許氏廣利行", "origin": "雙嶼", "is_patron": false},
-    {"slot_id": 8, "name": "沈記協和號", "origin": "寧波", "is_patron": false},
-    {"slot_id": 9, "name": "吳氏永泰號", "origin": "潮州", "is_patron": false},
-    {"slot_id": 10, "name": "鄭記靖海行", "origin": "泉州", "is_patron": false},
-    {"slot_id": 11, "name": "黃氏德順號", "origin": "福州", "is_patron": false},
-    {"slot_id": 12, "name": "蔡記振遠行", "origin": "月港", "is_patron": false},
-    {"slot_id": 13, "name": "葉氏裕豐號", "origin": "徽州", "is_patron": false},
-    {"slot_id": 14, "name": "周記海安行", "origin": "四明", "is_patron": false},
-    {"slot_id": 15, "name": "謝氏隆興號", "origin": "香山", "is_patron": false},
-    {"slot_id": 16, "name": "蘇記瑞祥號", "origin": "漳州", "is_patron": false},
-    {"slot_id": 17, "name": "羅氏恆昌行", "origin": "廣州", "is_patron": false},
-    {"slot_id": 18, "name": "徐記大通號", "origin": "雙嶼", "is_patron": false},
-    {"slot_id": 19, "name": "郭氏信義行", "origin": "泉州", "is_patron": false},
-    {"slot_id": 20, "name": "張記泰來號", "origin": "潮州", "is_patron": false},
-    {"slot_id": 21, "name": "施氏興隆行", "origin": "晉江", "is_patron": false},
-    {"slot_id": 22, "name": "潘記同德號", "origin": "香山", "is_patron": false}
+    {
+      "slot_id": 1,
+      "name": "汪氏義和號",
+      "origin": "徽州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 2,
+      "name": "林記通洋行",
+      "origin": "月港",
+      "is_patron": false
+    },
+    {
+      "slot_id": 3,
+      "name": "范氏順風號",
+      "origin": "四明",
+      "is_patron": false
+    },
+    {
+      "slot_id": 4,
+      "name": "陳記福海行",
+      "origin": "泉州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 5,
+      "name": "何氏萬順號",
+      "origin": "廣州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 6,
+      "name": "程記寶源號",
+      "origin": "徽州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 7,
+      "name": "許氏廣利行",
+      "origin": "雙嶼",
+      "is_patron": false
+    },
+    {
+      "slot_id": 8,
+      "name": "沈記協和號",
+      "origin": "寧波",
+      "is_patron": false
+    },
+    {
+      "slot_id": 9,
+      "name": "吳氏永泰號",
+      "origin": "潮州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 10,
+      "name": "鄭記靖海行",
+      "origin": "泉州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 11,
+      "name": "黃氏德順號",
+      "origin": "福州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 12,
+      "name": "蔡記振遠行",
+      "origin": "月港",
+      "is_patron": false
+    },
+    {
+      "slot_id": 13,
+      "name": "葉氏裕豐號",
+      "origin": "徽州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 14,
+      "name": "周記海安行",
+      "origin": "四明",
+      "is_patron": false
+    },
+    {
+      "slot_id": 15,
+      "name": "謝氏隆興號",
+      "origin": "香山",
+      "is_patron": false
+    },
+    {
+      "slot_id": 16,
+      "name": "蘇記瑞祥號",
+      "origin": "漳州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 17,
+      "name": "羅氏恆昌行",
+      "origin": "廣州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 18,
+      "name": "徐記大通號",
+      "origin": "雙嶼",
+      "is_patron": false
+    },
+    {
+      "slot_id": 19,
+      "name": "郭氏信義行",
+      "origin": "泉州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 20,
+      "name": "張記泰來號",
+      "origin": "潮州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 21,
+      "name": "施氏興隆行",
+      "origin": "晉江",
+      "is_patron": false
+    },
+    {
+      "slot_id": 22,
+      "name": "潘記同德號",
+      "origin": "香山",
+      "is_patron": false
+    },
+    {
+      "slot_id": 23,
+      "name": "韓氏匯通號",
+      "origin": "登州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 24,
+      "name": "杜記成記行",
+      "origin": "崖州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 25,
+      "name": "馮氏南洋號",
+      "origin": "望加錫",
+      "is_patron": false
+    },
+    {
+      "slot_id": 26,
+      "name": "莊記濟航行",
+      "origin": "亞齊",
+      "is_patron": false
+    },
+    {
+      "slot_id": 27,
+      "name": "梁氏昌和號",
+      "origin": "香山",
+      "is_patron": false
+    },
+    {
+      "slot_id": 28,
+      "name": "趙記同順號",
+      "origin": "寧波",
+      "is_patron": false
+    }
   ]
 }

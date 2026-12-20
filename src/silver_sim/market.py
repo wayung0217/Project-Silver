@@ -138,6 +138,7 @@ class CityMarket:
         self._city_trade_tax_share = city_trade_tax_share
         self._min_buy_price_today: dict[str, Fraction] = {}
         self._accounting_engine: AccountingEngine | None = None
+        self._polity_governance = None
 
     @property
     def accounting_engine(self) -> AccountingEngine | None:
@@ -145,6 +146,13 @@ class CityMarket:
 
     def set_accounting_engine(self, engine: AccountingEngine | None) -> None:
         self._accounting_engine = engine
+
+    @property
+    def polity_governance(self):
+        return self._polity_governance
+
+    def set_polity_governance(self, gov) -> None:
+        self._polity_governance = gov
 
     @property
     def city_id(self) -> str:
@@ -225,10 +233,25 @@ class CityMarket:
         gov_tax = tax_amount - city_tax
         return city_tax, gov_tax
 
-    def compute_trade_tax(self, trade_amount: Money) -> tuple[Money, Money, Money]:
+    def effective_trade_tax_rate(self, counterparty: AccountId | None = None) -> Fraction:
+        """回傳指定交易對手於本城之實質商稅率（基礎稅率 × 商引／商首折扣乘數）。"""
+        if (
+            counterparty is not None
+            and self._polity_governance is not None
+            and self._polity_governance.enabled
+        ):
+            return self._trade_tax_rate * self._polity_governance.tax_multiplier(
+                self._city_id, counterparty
+            )
+        return self._trade_tax_rate
+
+    def compute_trade_tax(
+        self, trade_amount: Money, *, counterparty: AccountId | None = None
+    ) -> tuple[Money, Money, Money]:
         """依本城稅率與城政拆帳比例計算貿易稅，回傳 (total_tax, city_tax, gov_tax)。"""
+        eff_rate = self.effective_trade_tax_rate(counterparty)
         tax_amount = trade_amount.apply_rate(
-            self._trade_tax_rate,
+            eff_rate,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
         city_tax, gov_tax = self._split_trade_tax(tax_amount)
@@ -270,7 +293,13 @@ class CityMarket:
         if quantity.raw <= 0:
             raise ValueError(f"Trade quantity must be > 0, got raw={quantity.raw}")
 
-    def quote_buy(self, good_id: str, quantity: Quantity) -> TradeQuote:
+    def quote_buy(
+        self,
+        good_id: str,
+        quantity: Quantity,
+        *,
+        counterparty: AccountId | None = None,
+    ) -> TradeQuote:
         """試算交易對手向城市買貨之成交額、貿易稅與交易前後價格。"""
         self._validate_quantity(quantity)
         stock_before = self._city_warehouse.quantity_of(good_id)
@@ -305,7 +334,9 @@ class CityMarket:
             self._ledger.money_scale,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
-        tax_amount, city_tax, gov_tax = self.compute_trade_tax(trade_amount)
+        tax_amount, city_tax, gov_tax = self.compute_trade_tax(
+            trade_amount, counterparty=counterparty
+        )
         net_delta = -(trade_amount + tax_amount)
 
         return TradeQuote(
@@ -326,7 +357,13 @@ class CityMarket:
             gov_tax_amount=gov_tax,
         )
 
-    def quote_sell(self, good_id: str, quantity: Quantity) -> TradeQuote:
+    def quote_sell(
+        self,
+        good_id: str,
+        quantity: Quantity,
+        *,
+        counterparty: AccountId | None = None,
+    ) -> TradeQuote:
         """試算交易對手賣貨給城市之成交額、貿易稅與交易前後價格（城市永遠收購）。"""
         self._validate_quantity(quantity)
         stock_before = self._city_warehouse.quantity_of(good_id)
@@ -356,7 +393,9 @@ class CityMarket:
             self._ledger.money_scale,
             rounding=MoneyRounding.CITY_PAYS,
         )
-        tax_amount, city_tax, gov_tax = self.compute_trade_tax(trade_amount)
+        tax_amount, city_tax, gov_tax = self.compute_trade_tax(
+            trade_amount, counterparty=counterparty
+        )
         net_delta = trade_amount - tax_amount
 
         return TradeQuote(
@@ -389,7 +428,7 @@ class CityMarket:
     ) -> TradeReceipt:
         """執行交易對手向城市買貨，並自動驗證金錢守恆。"""
         self._validate_counterparty(buyer_account)
-        quote = self.quote_buy(good_id, quantity)
+        quote = self.quote_buy(good_id, quantity, counterparty=buyer_account)
 
         specs: list[TransferSpec] = []
         if quote.trade_amount.raw > 0:
@@ -450,6 +489,19 @@ class CityMarket:
             )
 
         self._ledger.assert_conservation()
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and quote.trade_amount.raw > 0
+        ):
+            base_tax_equiv_raw = Money.from_fraction(
+                quote.trade_amount.to_fraction() * self._trade_tax_rate,
+                self._ledger.money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+            self._polity_governance.record_contribution(
+                self._city_id, buyer_account, base_tax_equiv_raw, "market_trade"
+            )
         if self._accounting_engine is not None:
             self._accounting_engine.record_market_buy(
                 city_account=self._city_account,
@@ -490,7 +542,7 @@ class CityMarket:
                     f"available_raw={available.raw}, requested_raw={quantity.raw}"
                 )
 
-        quote = self.quote_sell(good_id, quantity)
+        quote = self.quote_sell(good_id, quantity, counterparty=seller_account)
 
         # §4.3：賣出拆分為 100% 貨款（城市 -> 對手）與貿易稅（對手 -> 政府／城市拆帳）
         specs: list[TransferSpec] = []
@@ -545,6 +597,19 @@ class CityMarket:
         )
 
         self._ledger.assert_conservation()
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and quote.trade_amount.raw > 0
+        ):
+            base_tax_equiv_raw = Money.from_fraction(
+                quote.trade_amount.to_fraction() * self._trade_tax_rate,
+                self._ledger.money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+            self._polity_governance.record_contribution(
+                self._city_id, seller_account, base_tax_equiv_raw, "market_trade"
+            )
         receipt = TradeReceipt(
             round_index=round_index,
             counterparty=seller_account,
@@ -796,3 +861,99 @@ class CityMarket:
             quote=quote,
             city_accounting_cogs_raw=city_acct_cogs_raw,
         )
+
+    def execute_official_procurement_direct_buy(
+        self,
+        *,
+        round_index: int,
+        gov_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        memo: str = "",
+    ) -> TradeReceipt:
+        """官府採辦依五段價格曲線梯形積分向本城倉庫直購安全底倉以上之過剩現貨（免貿易稅、PASSIVE 扣款）。"""
+        if gov_account.account_type is not AccountType.GOV:
+            raise ValueError(
+                f"Official procurement direct buyer must be GOV, got {gov_account.account_type.value}"
+            )
+        self._validate_quantity(quantity)
+        stock_before = self._city_warehouse.quantity_of(good_id)
+        if quantity > stock_before:
+            raise InsufficientStockError(
+                f"City {self._city_id!r} has insufficient stock of {good_id!r}: "
+                f"available_raw={stock_before.raw}, requested_raw={quantity.raw}"
+            )
+        stock_after = stock_before - quantity
+        ref_rate = self._pricing_reference_rate.consumption_of(good_id)
+        specialty = self.is_specialty(good_id)
+
+        price_before = self._price_model.price_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        price_after = self._price_model.price_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        band_before = self._price_model.band_at(
+            good_id, stock_before, ref_rate, is_specialty=specialty
+        )
+        band_after = self._price_model.band_at(
+            good_id, stock_after, ref_rate, is_specialty=specialty
+        )
+        raw_area = self._price_model.trade_value(
+            good_id, stock_before, stock_after, ref_rate, is_specialty=specialty
+        )
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        zero_money = Money.zero(self._ledger.money_scale)
+        quote = TradeQuote(
+            side=TradeSide.BUY_FROM_CITY,
+            good_id=good_id,
+            quantity=quantity,
+            raw_integral_value=raw_area,
+            trade_amount=trade_amount,
+            tax_amount=zero_money,
+            counterparty_net_cash_delta=-trade_amount,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            price_before=price_before,
+            price_after=price_after,
+            band_before=band_before,
+            band_after=band_after,
+            city_tax_amount=zero_money,
+            gov_tax_amount=zero_money,
+        )
+
+        if trade_amount.raw > 0:
+            self._ledger.transfer(
+                round_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=gov_account,
+                    to_account=self._city_account,
+                    amount=trade_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=memo or f"official_procurement_direct_buy:{good_id}",
+                ),
+            )
+
+        _, city_acct_cogs_raw = self._city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
+        self._ledger.assert_conservation()
+        if self._accounting_engine is not None:
+            self._accounting_engine.record_official_procurement_direct_buy(
+                city_account=self._city_account,
+                gov_account=gov_account,
+                trade_amount_raw=trade_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+            )
+        return TradeReceipt(
+            round_index=round_index,
+            counterparty=gov_account,
+            quote=quote,
+            city_accounting_cogs_raw=city_acct_cogs_raw,
+        )
+

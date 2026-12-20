@@ -288,6 +288,8 @@ class CityExpansionRulesData:
     min_external_producer_ports: int = 1
     separate_city_treasury_enabled: bool = False
     housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
+    workshop_cash_distress_stop_loss_enabled: bool = True
+    workshop_chronic_loss_bypass_glut_days: int = 14
 
     def to_city_expansion_config(
         self,
@@ -368,6 +370,12 @@ class CityExpansionRulesData:
                 dict(workshop_land_rent_by_tier)
                 if workshop_land_rent_by_tier is not None
                 else {}
+            ),
+            workshop_cash_distress_stop_loss_enabled=(
+                self.workshop_cash_distress_stop_loss_enabled
+            ),
+            workshop_chronic_loss_bypass_glut_days=(
+                self.workshop_chronic_loss_bypass_glut_days
             ),
         )
 
@@ -799,6 +807,10 @@ class EconomyRulesData:
     harbor_lighterage: HarborLighterageRulesData | None = None
     shipbuilding: ShipbuildingRulesData | None = None
     land_rent: LandRentRulesData | None = None
+    maritime_network_raw: Mapping[str, Any] | None = None
+    polity_governance_raw: Mapping[str, Any] | None = None
+    official_procurement_raw: Mapping[str, Any] | None = None
+    port_projects_raw: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -950,7 +962,7 @@ class SeaNodeData:
 
 @dataclass(frozen=True)
 class SeaLaneData:
-    """固定航道邊資料（含海況損耗倍率接口）。"""
+    """固定航道邊資料（含海況損耗倍率與雙層微觀航點陣列接口）。"""
 
     from_node_id: str
     to_node_id: str
@@ -958,6 +970,9 @@ class SeaLaneData:
     bidirectional: bool
     status: str
     sea_condition_wear_mult: Fraction = Fraction(1, 1)
+    lane_id: str = ""
+    lane_category: str = "coastal"
+    track_points: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1027,6 +1042,9 @@ class CityData:
     governor_account: str | None = None
     shipyard_tier: ShipyardTier | None = None
     shipyard_regions: tuple[str, ...] = ()
+    trade_circle_id: str = ""
+    local_polity_label: str = ""
+    governor_title: str = "甲必丹"
 
 
 @dataclass(frozen=True)
@@ -1134,6 +1152,9 @@ class BuiltWorld:
     shipbuilding_manager: ShipbuildingManager | None = None
     city_treasury_accounts: Mapping[str, AccountId] = field(default_factory=dict)
     city_lord_accounts: Mapping[str, AccountId] = field(default_factory=dict)
+    maritime_network: Any = None
+    polity_governance: Any = None
+    official_procurement_engine: Any = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1479,6 +1500,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             is not None
             else None
         ),
+        workshop_cash_distress_stop_loss_enabled=parse_strict_bool(
+            raw_ce.get("workshop_cash_distress_stop_loss_enabled", True),
+            field_name="city_expansion.workshop_cash_distress_stop_loss_enabled",
+        ),
+        workshop_chronic_loss_bypass_glut_days=parse_strict_int(
+            raw_ce.get("workshop_chronic_loss_bypass_glut_days", 14),
+            field_name="city_expansion.workshop_chronic_loss_bypass_glut_days",
+        ),
     )
 
     return EconomyRulesData(
@@ -1738,6 +1767,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         harbor_lighterage=_parse_harbor_lighterage_rules(raw.get("harbor_lighterage")),
         shipbuilding=_parse_shipbuilding_rules(raw.get("shipbuilding")),
         land_rent=_parse_land_rent_rules(raw.get("land_rent")),
+        maritime_network_raw=raw.get("maritime_network"),
+        polity_governance_raw=raw.get("polity_governance"),
+        official_procurement_raw=raw.get("official_procurement"),
+        port_projects_raw=raw.get("port_projects"),
     )
 
 
@@ -2654,6 +2687,15 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
         ctx = f"world_map.lanes[{idx}]"
         if not isinstance(entry, Mapping):
             raise ValueError(f"{ctx}: 須為 JSON 物件")
+        raw_tps = entry.get("track_points")
+        parsed_tps: tuple[tuple[int, int], ...] = ()
+        if isinstance(raw_tps, list):
+            parsed_tps = tuple(
+                (parse_strict_int(pt[0], field_name=f"{ctx}.track_points[{i}][0]"),
+                 parse_strict_int(pt[1], field_name=f"{ctx}.track_points[{i}][1]"))
+                for i, pt in enumerate(raw_tps)
+                if isinstance(pt, list) and len(pt) == 2
+            )
         lanes.append(
             SeaLaneData(
                 from_node_id=_require_str(entry, "from_node_id", context=ctx),
@@ -2669,6 +2711,9 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                     entry.get("sea_condition_wear_mult", "1.0"),
                     field_name=f"{ctx}.sea_condition_wear_mult",
                 ),
+                lane_id=str(entry.get("lane_id", "")),
+                lane_category=str(entry.get("lane_category", "coastal")),
+                track_points=parsed_tps,
             )
         )
 
@@ -2946,6 +2991,9 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 governor_account=gov_acct_val,
                 shipyard_tier=sy_tier,
                 shipyard_regions=sy_regions,
+                trade_circle_id=str(entry.get("trade_circle_id") or entry.get("gov_id", "")),
+                local_polity_label=str(entry.get("local_polity_label") or entry.get("name_zh_tw", "")),
+                governor_title=str(entry.get("governor_title") or "甲必丹"),
             )
         )
 
@@ -3602,6 +3650,8 @@ def _validate_rules(
         add_issue("rules.city_expansion reopen 天數門檻須 >= 0")
     if ce.ping_pong_window_days < 1:
         add_issue("rules.city_expansion.ping_pong_window_days 須 >= 1")
+    if ce.workshop_chronic_loss_bypass_glut_days < 0:
+        add_issue("rules.city_expansion.workshop_chronic_loss_bypass_glut_days 須 >= 0")
 
     hw = rules.hull_wear_repair
     if hw is not None:
@@ -4507,6 +4557,8 @@ def build_world_from_data(
     shipbuilding_enabled_override: bool | None = None,
     prefer_shallow_draft_override: bool | None = None,
     separate_city_treasury_override: bool | None = None,
+    polity_governance_enabled_override: bool | None = None,
+    official_procurement_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -4630,22 +4682,29 @@ def build_world_from_data(
     )
     sea_lanes: list[SeaLane] = []
     for lane in bundle.world_map.lanes:
-        if lane.bidirectional:
-            sea_lanes.extend(
-                SeaChart.bidirectional_lane(
-                    lane.from_node_id,
-                    lane.to_node_id,
-                    lane.distance_cells,
-                    sea_condition_wear_mult=lane.sea_condition_wear_mult,
-                )
+        canon_id = lane.lane_id or f"{min(lane.from_node_id, lane.to_node_id)}__{max(lane.from_node_id, lane.to_node_id)}"
+        fwd_pts = lane.track_points
+        sea_lanes.append(
+            SeaLane(
+                from_node_id=lane.from_node_id,
+                to_node_id=lane.to_node_id,
+                distance_cells=lane.distance_cells,
+                sea_condition_wear_mult=lane.sea_condition_wear_mult,
+                lane_id=canon_id,
+                lane_category=lane.lane_category,
+                track_points=fwd_pts,
             )
-        else:
+        )
+        if lane.bidirectional:
             sea_lanes.append(
                 SeaLane(
-                    from_node_id=lane.from_node_id,
-                    to_node_id=lane.to_node_id,
+                    from_node_id=lane.to_node_id,
+                    to_node_id=lane.from_node_id,
                     distance_cells=lane.distance_cells,
                     sea_condition_wear_mult=lane.sea_condition_wear_mult,
+                    lane_id=canon_id,
+                    lane_category=lane.lane_category,
+                    track_points=tuple(reversed(fwd_pts)),
                 )
             )
     sea_chart = SeaChart(nodes=sea_nodes, lanes=tuple(sea_lanes))
@@ -5477,6 +5536,285 @@ def build_world_from_data(
         days_per_year=DEFAULT_DAYS_PER_YEAR,
     )
 
+    from silver_sim.maritime_network import MaritimeNetwork, MaritimeNetworkConfig
+    from silver_sim.official_procurement import (
+        OfficialProcurementConfig,
+        OfficialProcurementEngine,
+    )
+    from silver_sim.polity_governance import (
+        PolityGovernanceConfig,
+        PolityGovernanceSystem,
+        PortProjectSpec,
+    )
+
+    mn_raw = rules.maritime_network_raw or {}
+    mn_cfg = MaritimeNetworkConfig(
+        cells_per_track_dot=parse_strict_int(
+            mn_raw.get("cells_per_track_dot", 4),
+            field_name="maritime_network.cells_per_track_dot",
+        ),
+        coastal_wear_multiplier=parse_exact_fraction(
+            mn_raw.get("coastal_wear_multiplier", "1.0"),
+            field_name="maritime_network.coastal_wear_multiplier",
+        ),
+        open_sea_wear_multiplier=parse_exact_fraction(
+            mn_raw.get("open_sea_wear_multiplier", "1.20"),
+            field_name="maritime_network.open_sea_wear_multiplier",
+        ),
+        chokepoint_strait_wear_multiplier=parse_exact_fraction(
+            mn_raw.get("chokepoint_strait_wear_multiplier", "1.0"),
+            field_name="maritime_network.chokepoint_strait_wear_multiplier",
+        ),
+        allow_shallow_ship_on_open_sea=parse_strict_bool(
+            mn_raw.get("allow_shallow_ship_on_open_sea", True),
+            field_name="maritime_network.allow_shallow_ship_on_open_sea",
+        ),
+    )
+    node_coords = {n.node_id: (n.map_x, n.map_y) for n in bundle.world_map.nodes}
+    maritime_network = MaritimeNetwork(
+        sea_chart, config=mn_cfg, node_coords=node_coords
+    )
+
+    polity_governance: PolityGovernanceSystem | None = None
+    if rules.polity_governance_raw is not None or polity_governance_enabled_override is True:
+        pg_raw = rules.polity_governance_raw or {}
+        pg_enabled = (
+            parse_strict_bool(
+                pg_raw.get("enabled", True), field_name="polity_governance.enabled"
+            )
+            if polity_governance_enabled_override is None
+            else polity_governance_enabled_override
+        )
+        raw_tiers = pg_raw.get("tier_thresholds_points") or {"0": 0, "1": 50, "2": 350, "3": 1200}
+        tier_thresholds = {int(k): parse_strict_int(v, field_name=f"polity_governance.tier_thresholds_points.{k}") for k, v in raw_tiers.items()}
+        raw_tax_m = pg_raw.get("tax_multiplier_by_tier") or {"0": "1.00", "1": "0.80", "2": "0.50", "3": "0.30"}
+        tax_mults = {int(k): parse_exact_fraction(v, field_name=f"polity_governance.tax_multiplier_by_tier.{k}") for k, v in raw_tax_m.items()}
+        raw_lr_m = pg_raw.get("land_rent_multiplier_by_tier") or {"0": "1.00", "1": "1.00", "2": "1.00", "3": "1.00"}
+        lr_mults = {int(k): parse_exact_fraction(v, field_name=f"polity_governance.land_rent_multiplier_by_tier.{k}") for k, v in raw_lr_m.items()}
+        raw_cw = pg_raw.get("contribution_weights") or {
+            "market_trade": "1.0",
+            "buy_order_city_or_ship": "1.5",
+            "buy_order_official_routine": "2.0",
+            "buy_order_official_emergency": "4.0",
+            "land_rent": "1.0",
+        }
+        c_weights = {str(k): parse_exact_fraction(v, field_name=f"polity_governance.contribution_weights.{k}") for k, v in raw_cw.items()}
+        pp_raw = rules.port_projects_raw or {}
+        pp_specs: dict[str, PortProjectSpec] = {}
+        for pid, p_obj in (pp_raw.get("projects") or {}).items():
+            mats = {
+                str(mg): parse_exact_fraction(mv, field_name=f"port_projects.{pid}.{mg}")
+                for mg, mv in (p_obj.get("required_materials") or {}).items()
+            }
+            pp_specs[str(pid)] = PortProjectSpec(
+                project_id=str(pid),
+                display_name_zh=str(p_obj.get("display_name_zh", pid)),
+                cash_fee=parse_exact_fraction(p_obj.get("cash_fee", "0"), field_name=f"port_projects.{pid}.cash_fee"),
+                build_days=parse_strict_int(p_obj.get("build_days", 1), field_name=f"port_projects.{pid}.build_days"),
+                required_materials=mats,
+                required_current_shipyard_tier=p_obj.get("required_current_shipyard_tier"),
+                target_shipyard_tier=p_obj.get("target_shipyard_tier"),
+                required_current_harbor_depth=p_obj.get("required_current_harbor_depth"),
+                target_harbor_depth=p_obj.get("target_harbor_depth"),
+                require_deep_harbor=bool(p_obj.get("require_deep_harbor", False)),
+            )
+        pg_cfg = PolityGovernanceConfig(
+            enabled=pg_enabled,
+            standing_points_divisor_taels=parse_exact_fraction(
+                pg_raw.get("standing_points_divisor_taels", "10"),
+                field_name="polity_governance.standing_points_divisor_taels",
+            ),
+            starting_home_circle_tier=parse_strict_int(
+                pg_raw.get("starting_home_circle_tier", 1),
+                field_name="polity_governance.starting_home_circle_tier",
+            ),
+            tier_thresholds_points=tier_thresholds,
+            tax_multiplier_by_tier=tax_mults,
+            governor_local_tax_multiplier=parse_exact_fraction(
+                pg_raw.get("governor_local_tax_multiplier", "0.10"),
+                field_name="polity_governance.governor_local_tax_multiplier",
+            ),
+            land_rent_multiplier_by_tier=lr_mults,
+            governor_local_land_rent_multiplier=parse_exact_fraction(
+                pg_raw.get("governor_local_land_rent_multiplier", "1.00"),
+                field_name="polity_governance.governor_local_land_rent_multiplier",
+            ),
+            contribution_weights=c_weights,
+            min_tier_for_warehouse=parse_strict_int(
+                pg_raw.get("min_tier_for_warehouse", 1),
+                field_name="polity_governance.min_tier_for_warehouse",
+            ),
+            min_tier_for_property=parse_strict_int(
+                pg_raw.get("min_tier_for_property", 2),
+                field_name="polity_governance.min_tier_for_property",
+            ),
+            min_tier_for_warship=parse_strict_int(
+                pg_raw.get("min_tier_for_warship", 2),
+                field_name="polity_governance.min_tier_for_warship",
+            ),
+            min_tier_for_governor=parse_strict_int(
+                pg_raw.get("min_tier_for_governor", 3),
+                field_name="polity_governance.min_tier_for_governor",
+            ),
+            governor_review_interval_days=parse_strict_int(
+                pg_raw.get("governor_review_interval_days", 180),
+                field_name="polity_governance.governor_review_interval_days",
+            ),
+            contribution_decay_ratio=parse_exact_fraction(
+                pg_raw.get("contribution_decay_ratio", "0.50"),
+                field_name="polity_governance.contribution_decay_ratio",
+            ),
+            ai_governor_upgrade_safety_mult=parse_exact_fraction(
+                pg_raw.get("ai_governor_upgrade_safety_mult", "2.00"),
+                field_name="polity_governance.ai_governor_upgrade_safety_mult",
+            ),
+            require_player_warehouse_for_governor=parse_strict_bool(
+                pg_raw.get("require_player_warehouse_for_governor", True),
+                field_name="polity_governance.require_player_warehouse_for_governor",
+            ),
+            port_project_buy_order_priority_rank=parse_strict_int(
+                pp_raw.get("buy_order_priority_rank", 2),
+                field_name="port_projects.buy_order_priority_rank",
+            ),
+            port_project_buy_order_price_multiplier=parse_exact_fraction(
+                pp_raw.get("buy_order_price_multiplier", "1.20"),
+                field_name="port_projects.buy_order_price_multiplier",
+            ),
+            port_project_buy_order_market_premium_multiplier=parse_exact_fraction(
+                pp_raw.get("buy_order_market_premium_multiplier", "1.08"),
+                field_name="port_projects.buy_order_market_premium_multiplier",
+            ),
+            port_projects=pp_specs,
+        )
+        city_to_circle = {
+            c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
+        }
+        polity_governance = PolityGovernanceSystem(
+            config=pg_cfg,
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+            city_to_circle=city_to_circle,
+            city_local_polity_label={
+                c.city_id: (c.local_polity_label or c.name_zh_tw)
+                for c in bundle.world_map.cities
+            },
+            city_governor_title={
+                c.city_id: (c.governor_title or "甲必丹")
+                for c in bundle.world_map.cities
+            },
+            city_base_tax_rate={
+                c.city_id: c.trade_tax_rate for c in bundle.world_map.cities
+            },
+        )
+        for tr in bundle.world_map.traders:
+            if tr.fleets:
+                polity_governance.initialize_starting_standing(
+                    trader_accounts[tr.trader_id], tr.fleets[0].home_port_id
+                )
+
+    official_procurement_engine: OfficialProcurementEngine | None = None
+    if rules.official_procurement_raw is not None or official_procurement_enabled_override is True:
+        op_raw = rules.official_procurement_raw or {}
+        op_enabled = (
+            parse_strict_bool(
+                op_raw.get("enabled", True), field_name="official_procurement.enabled"
+            )
+            if official_procurement_enabled_override is None
+            else official_procurement_enabled_override
+        )
+        op_cfg = OfficialProcurementConfig(
+            enabled=op_enabled,
+            interval_days=parse_strict_int(
+                op_raw.get("interval_days", 90),
+                field_name="official_procurement.interval_days",
+            ),
+            treasury_reserve_floor=parse_exact_fraction(
+                op_raw.get("treasury_reserve_floor", "50000"),
+                field_name="official_procurement.treasury_reserve_floor",
+            ),
+            surplus_tribute_ratio=parse_exact_fraction(
+                op_raw.get("surplus_tribute_ratio", "0.22"),
+                field_name="official_procurement.surplus_tribute_ratio",
+            ),
+            spend_ratio=parse_exact_fraction(
+                op_raw.get("spend_ratio", "0.32"),
+                field_name="official_procurement.spend_ratio",
+            ),
+            max_quarterly_budget_per_circle=parse_exact_fraction(
+                op_raw.get("max_quarterly_budget_per_circle", "80000"),
+                field_name="official_procurement.max_quarterly_budget_per_circle",
+            ),
+            max_single_good_budget_per_order=parse_exact_fraction(
+                op_raw.get("max_single_good_budget_per_order", "25000"),
+                field_name="official_procurement.max_single_good_budget_per_order",
+            ),
+            ordnance_share=parse_exact_fraction(
+                op_raw.get("ordnance_share", "0.40"),
+                field_name="official_procurement.ordnance_share",
+            ),
+            weapons_share_of_ordnance=parse_exact_fraction(
+                op_raw.get("weapons_share_of_ordnance", "0.50"),
+                field_name="official_procurement.weapons_share_of_ordnance",
+            ),
+            cannons_share_of_ordnance=parse_exact_fraction(
+                op_raw.get("cannons_share_of_ordnance", "0.50"),
+                field_name="official_procurement.cannons_share_of_ordnance",
+            ),
+            routine_luxury_whitelist=tuple(
+                str(g)
+                for g in op_raw.get(
+                    "routine_luxury_whitelist",
+                    ("silk", "porcelain", "lacquerware", "spices", "tea", "liquor"),
+                )
+            ),
+            routine_ordnance_goods=tuple(
+                str(g)
+                for g in op_raw.get("routine_ordnance_goods", ("weapons", "cannons"))
+            ),
+            local_direct_buy_safety_days=parse_exact_fraction(
+                op_raw.get("local_direct_buy_safety_days", "15"),
+                field_name="official_procurement.local_direct_buy_safety_days",
+            ),
+            ordnance_local_direct_buy_safety_days=parse_exact_fraction(
+                op_raw.get("ordnance_local_direct_buy_safety_days", "5"),
+                field_name="official_procurement.ordnance_local_direct_buy_safety_days",
+            ),
+            local_sweep_interval_days=parse_strict_int(
+                op_raw.get("local_sweep_interval_days", 15),
+                field_name="official_procurement.local_sweep_interval_days",
+            ),
+            order_duration_days=parse_strict_int(
+                op_raw.get("order_duration_days", 90),
+                field_name="official_procurement.order_duration_days",
+            ),
+            buy_order_priority_rank=parse_strict_int(
+                op_raw.get("buy_order_priority_rank", 3),
+                field_name="official_procurement.buy_order_priority_rank",
+            ),
+            buy_order_price_multiplier=parse_exact_fraction(
+                op_raw.get("buy_order_price_multiplier", "1.12"),
+                field_name="official_procurement.buy_order_price_multiplier",
+            ),
+            buy_order_market_premium_multiplier=parse_exact_fraction(
+                op_raw.get("buy_order_market_premium_multiplier", "1.04"),
+                field_name="official_procurement.buy_order_market_premium_multiplier",
+            ),
+            buy_order_max_price_multiplier=parse_exact_fraction(
+                op_raw.get("buy_order_max_price_multiplier", "1.35"),
+                field_name="official_procurement.buy_order_max_price_multiplier",
+            ),
+        )
+        city_to_circle = {
+            c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
+        }
+        official_procurement_engine = OfficialProcurementEngine(
+            config=op_cfg,
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+            city_to_circle=city_to_circle,
+            good_tiers=good_tiers,
+        )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -5490,6 +5828,9 @@ def build_world_from_data(
         harbor_lighterage_manager=harbor_lighterage_mgr,
         shipbuilding_manager=shipbuilding_mgr,
         accounting_engine=accounting_engine,
+        maritime_network=maritime_network,
+        polity_governance=polity_governance,
+        official_procurement_engine=official_procurement_engine,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -5525,4 +5866,7 @@ def build_world_from_data(
         shipbuilding_manager=shipbuilding_mgr,
         city_treasury_accounts=city_treasury_accounts,
         city_lord_accounts=city_lord_accounts,
+        maritime_network=maritime_network,
+        polity_governance=polity_governance,
+        official_procurement_engine=official_procurement_engine,
     )

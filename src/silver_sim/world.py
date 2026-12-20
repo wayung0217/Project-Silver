@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Protocol
@@ -237,6 +237,9 @@ class MultiCityWorld:
         harbor_lighterage_manager: HarborLighterageManager | None = None,
         accounting_engine: AccountingEngine | None = None,
         shipbuilding_manager: ShipbuildingManager | None = None,
+        maritime_network=None,
+        polity_governance=None,
+        official_procurement_engine=None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -278,8 +281,15 @@ class MultiCityWorld:
                 )
             city_map[cid] = sim
 
+        from silver_sim.maritime_network import MaritimeNetwork
+
         self._config = config
         self._sea_chart = sea_chart
+        self._maritime_network = (
+            maritime_network if maritime_network is not None else MaritimeNetwork(sea_chart)
+        )
+        self._polity_governance = polity_governance
+        self._official_procurement_engine = official_procurement_engine
         self._ledger = ledger
         self._cities = city_map
         self._city_ids: tuple[str, ...] = tuple(sorted(city_map.keys()))
@@ -296,6 +306,12 @@ class MultiCityWorld:
         self._current_day = 0
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
         self._phase_timings: dict[str, float] | None = None
+        if polity_governance is not None:
+            for sim in city_map.values():
+                sim.set_polity_governance(polity_governance)
+        if official_procurement_engine is not None:
+            for sim in city_map.values():
+                sim.set_official_procurement_engine(official_procurement_engine)
         if shipbuilding_manager is not None:
             def _on_sb_delivery(
                 order_id: str,
@@ -531,6 +547,21 @@ class MultiCityWorld:
     def intel_sync_hook(self) -> FleetIntelSyncHook | None:
         return self._intel_sync_hook
 
+    @property
+    def maritime_network(self):
+        return self._maritime_network
+
+    @property
+    def polity_governance(self):
+        return self._polity_governance
+
+    @property
+    def official_procurement_engine(self):
+        return self._official_procurement_engine
+
+    def has_player_warehouse(self, city_id: str, player_id: str) -> bool:
+        return self.get_player_warehouse(city_id, player_id) is not None
+
     def set_trader_ai_handler(self, handler: TraderPortHandler | None) -> None:
         self._trader_ai_handler = handler
         if self._phase_timings is not None and handler is not None:
@@ -712,8 +743,9 @@ class MultiCityWorld:
         fleet_id: str,
         destination_port_id: str,
         current_tick: int | None = None,
+        waypoints: Iterable[str] | None = None,
     ) -> VoyageState:
-        """執行船隊出航（檢驗耐久／出塢約束、記錄出航狀態，並觸發牙行離港快照）。"""
+        """執行船隊出航（支援 O(1) 路由表與 Shift 中繼要衝繞行、登記空間桶槽、並觸發牙行離港快照）。"""
         tick = self._current_tick if current_tick is None else current_tick
         fleet = self._fleet_registry.get_fleet(fleet_id)
         origin_port_id = fleet.current_port_id
@@ -722,6 +754,16 @@ class MultiCityWorld:
             if self._hull_repair_manager is not None
             else None
         )
+        route_ovr = None
+        if origin_port_id is not None and self._maritime_network is not None:
+            if waypoints:
+                route_ovr = self._maritime_network.route_via_waypoints(
+                    origin_port_id, destination_port_id, waypoints
+                )
+            else:
+                route_ovr = self._maritime_network.shortest_route_fast(
+                    origin_port_id, destination_port_id
+                )
         voyage = self._fleet_registry.depart_fleet(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
@@ -730,7 +772,14 @@ class MultiCityWorld:
             port_min_stay_ticks=self._config.port_min_stay_ticks,
             min_voyage_ticks=self._config.min_voyage_ticks,
             hull_config=hull_cfg,
+            route_override=route_ovr,
         )
+        if self._maritime_network is not None and voyage.route.segments:
+            b_id = self._maritime_network.bucket_id_for_lane_dot(
+                voyage.route.segments[0], 0
+            )
+            fleet.set_voyage_bucket_id(b_id)
+            self._maritime_network.register_fleet_bucket(fleet_id, b_id)
         if self._hull_repair_manager is not None:
             self._hull_repair_manager.record_departure(fleet, current_tick=tick)
         if (
@@ -862,11 +911,13 @@ class MultiCityWorld:
         *,
         fleet_id: str,
         destination_port_id: str,
+        waypoints: Iterable[str] | None = None,
     ) -> VoyageState:
         return self.depart_fleet_with_hooks(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
             current_tick=self._current_tick,
+            waypoints=waypoints,
         )
 
     def player_merge_fleets(
@@ -1052,7 +1103,7 @@ class MultiCityWorld:
                 break
 
             deliver_qty = remaining if remaining <= top_order_rem else top_order_rem
-            if top_order_owner.account_type is AccountType.PLAYER:
+            if top_order_owner.account_type in (AccountType.PLAYER, AccountType.GOV):
                 avail_money_raw = max(0, self._ledger.balance_of(top_order_owner).raw)
                 if avail_money_raw <= 0 or top_order_price.numerator <= 0:
                     skipped_order_ids.add(top_order_id)
@@ -1066,7 +1117,10 @@ class MultiCityWorld:
                         raw=min(deliver_qty.raw, max_aff_raw), scale=qty_scale
                     )
                     q_quote = city.buy_order_book.quote_delivery(
-                        top_order_id, cand_q, market
+                        top_order_id,
+                        cand_q,
+                        market,
+                        seller_account=fleet.owner_account,
                     )
                     if q_quote.gross_amount.raw <= avail_money_raw:
                         capped_q = cand_q
@@ -1120,6 +1174,7 @@ class MultiCityWorld:
         workshop_raw: dict[str, int] = {}
         construction_raw: dict[str, int] = {}
         shipbuilding_raw: dict[str, int] = {}
+        official_procurement_raw: dict[str, int] = {}
 
         sorted_city_ids = self.list_city_ids()
         pre_by_city: dict[str, PreStep9CitySnapshot] = {}
@@ -1203,6 +1258,12 @@ class MultiCityWorld:
             for gid, val in pending_sb.items():
                 if val > 0:
                     shipbuilding_raw[gid] = shipbuilding_raw.get(gid, 0) + val
+            pending_op = city.consume_pending_official_procurement_consumed()
+            for gid, val in pending_op.items():
+                if val > 0:
+                    official_procurement_raw[gid] = (
+                        official_procurement_raw.get(gid, 0) + val
+                    )
 
         # §4.2：全圖所有船隊（停港與海上在途）結算每日船員日薪（被動支出 -> 火星池）
         t_crew = time.perf_counter() if timings is not None else 0.0
@@ -1240,6 +1301,26 @@ class MultiCityWorld:
         if self._accounting_engine is not None:
             self._accounting_engine.record_crew_wages(tuple(crew_payments))
             self._accounting_engine.record_daily_fleet_capital(self)
+
+        # Stage 1：五大通商圈港務工程竣工／180 日特許商首委任／AI 商首 2x 升級／90 日官府採辦與上貢
+        # 必須於 review_fleet_expansions 前執行，確保當日 TREASURY_TRIBUTE / CONSTRUCTION_COST 分錄
+        # 不會遺留於 _exp_ledger_cursor 之後而在滾動封存帳本時觸發 StaleLedgerCursorError。
+        if self._polity_governance is not None and self._polity_governance.enabled:
+            self._polity_governance.advance_port_projects_day(self, day_index)
+            self._polity_governance.run_governor_review(self, day_index)
+            self._polity_governance.run_ai_governor_upgrades(self, day_index)
+        if (
+            self._official_procurement_engine is not None
+            and self._official_procurement_engine.enabled
+        ):
+            self._official_procurement_engine.run_quarterly_cycle(self, day_index)
+            for _cid in self.list_city_ids():
+                _pending_op = self.get_city(_cid).consume_pending_official_procurement_consumed()
+                for _gid, _val in _pending_op.items():
+                    if _val > 0:
+                        official_procurement_raw[_gid] = (
+                            official_procurement_raw.get(_gid, 0) + _val
+                        )
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._trader_ai_handler is not None:
@@ -1282,7 +1363,7 @@ class MultiCityWorld:
         self._ledger.assert_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
 
-        # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工消耗）貨物守恆
+        # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工／造船／官府採辦消耗）貨物守恆
         qty_scale = self._config.qty_scale
         day_end_goods = self.snapshot_all_goods()
         goods_conservation = verify_global_goods_conservation(
@@ -1308,6 +1389,10 @@ class MultiCityWorld:
             shipbuilding_consumed={
                 gid: Quantity(raw=val, scale=qty_scale)
                 for gid, val in shipbuilding_raw.items()
+            },
+            official_procurement_consumed={
+                gid: Quantity(raw=val, scale=qty_scale)
+                for gid, val in official_procurement_raw.items()
             },
         )
         self._day_start_goods = day_end_goods
@@ -1368,6 +1453,8 @@ class MultiCityWorld:
                     min_voyage_ticks=self._config.min_voyage_ticks,
                 )
                 if arrived:
+                    if self._maritime_network is not None:
+                        self._maritime_network.register_fleet_bucket(fl.fleet_id, 0)
                     fl.cargo_hold.increment_all_hops()
                     arrived_ids.append(fl.fleet_id)
                     if completed_voyage is not None:
@@ -1380,6 +1467,13 @@ class MultiCityWorld:
                         self._intel_sync_hook.on_fleet_arrival(
                             self, fl, fl.current_port_id, tick_idx
                         )
+                elif self._maritime_network is not None and fl.voyage is not None:
+                    seg = fl.voyage.route.segments[fl.voyage.current_segment_index]
+                    b_id = self._maritime_network.bucket_id_for_lane_dot(
+                        seg, fl.voyage.dot_idx
+                    )
+                    fl.set_voyage_bucket_id(b_id)
+                    self._maritime_network.register_fleet_bucket(fl.fleet_id, b_id)
         if timings is not None:
             t_voyage_end = time.perf_counter()
             timings["tick_voyage"] = timings.get("tick_voyage", 0.0) + (

@@ -20,7 +20,7 @@ import json
 import resource
 import time
 from collections import Counter, defaultdict, deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -1077,6 +1077,15 @@ def run_l4a_diagnostic(
         sum_lot_exp_profit_raw = 0
         sum_plan_clamp_diff_raw = 0
 
+        eff_origin_tau = world.get_city(port_id).market.effective_trade_tax_rate(
+            fleet.owner_account
+        )
+        origin_live_before_eff = (
+            replace(origin_live_before, trade_tax_rate=eff_origin_tau)
+            if eff_origin_tau != origin_live_before.trade_tax_rate
+            else origin_live_before
+        )
+
         for gid, planned_qty in plan.buy_quantities:
             after_raw = fleet.cargo_hold.quantity_of(gid).raw
             bought_raw = max(0, after_raw - cargo_before.get(gid, 0))
@@ -1089,7 +1098,7 @@ def run_l4a_diagnostic(
                 continue
 
             bought_qty = Quantity(raw=bought_raw, scale=q_scale)
-            buy_cost = origin_live_before.quote_buy_total(gid, bought_qty)[2].raw
+            buy_cost = origin_live_before_eff.quote_buy_total(gid, bought_qty)[2].raw
             r_exp = (
                 planned_r_exp
                 if bought_raw == planned_qty.raw

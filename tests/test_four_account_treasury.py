@@ -704,14 +704,14 @@ def test_dual_division_accounting_three_track_benchmarks_and_scorecard_tables() 
 
     md = format_scorecard_markdown(sc)
     assert "城主雙分部對總帳最大誤差 `0` raw" in md
-    assert "16 城市場結算池" in md
-    assert "16 城獨立城主合計" in md
+    assert "城市市場結算池" in md
+    assert "獨立城主合計" in md
     assert "└─ 城主：工坊實業分部" in md
     assert "└─ 城主：住宅收租分部" in md
-    assert "16 城城市金庫合計" in md
+    assert "城市金庫合計" in md
     assert "三大賽道報酬率橫向對標表" in md
-    assert "開船貿易（22 商合計）" in md
-    assert "16 城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表" in md
+    assert "開船貿易（全部散商合計）" in md
+    assert "各城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表" in md
     for forbidden in ("PASS", "WARN", "FAIL"):
         assert forbidden not in md
 
@@ -733,7 +733,7 @@ def test_dual_division_accounting_three_track_benchmarks_and_scorecard_tables() 
     legacy_rows = {r.metric_id: r for r in legacy_sc.rows}
     assert legacy_rows["city_lord_division_reconcile_max_diff_raw"].current_value is None
     legacy_md = format_scorecard_markdown(legacy_sc)
-    assert "16 城城市公庫" in legacy_md
+    assert "城市公庫" in legacy_md
     assert "三大賽道報酬率橫向對標表" not in legacy_md
     assert "16 城城主（CITY_LORD）損益與現金安全線" not in legacy_md
 

@@ -1,498 +1,3204 @@
 {
-  "schema_version": "1.0",
-  "status": "L3B v4 平衡測試版（全工坊 30 人、22 商 66 船、開局庫存對齊 Band 2）",
-  "description": "《白銀世紀》東亞・南海 16 座港口、6 個海上要衝、12 政權（含香港 0% 自由港）與初始散商船隊",
+  "schema_version": 2,
+  "status": "Stage1_G9A（18 海港 / 13 要衝 / 59 針路 / 五大通商圈 / 25 散商 75 隊）",
+  "description": "《白銀世紀》Stage 1 雙層海道拓撲、五大通商圈港政與 18 港 20 貨世界設定檔（零 JSON 浮點）",
   "governments": [
     {
-      "gov_id": "gov_ming",
-      "name_zh_tw": "大明朝廷",
+      "gov_id": "circle_ming",
+      "name_zh_tw": "大明市舶圈",
       "default_trade_tax_rate": "0.02",
-      "status": "待定"
+      "status": "Stage1_G9A 五大通商圈"
     },
     {
-      "gov_id": "gov_japan",
-      "name_zh_tw": "日本幕府",
+      "gov_id": "circle_japan",
+      "name_zh_tw": "日本朱印圈",
       "default_trade_tax_rate": "0.02",
-      "status": "待定"
+      "status": "Stage1_G9A 五大通商圈"
     },
     {
-      "gov_id": "gov_joseon",
-      "name_zh_tw": "朝鮮王朝",
+      "gov_id": "circle_east_sea",
+      "name_zh_tw": "東海諸邦圈",
       "default_trade_tax_rate": "0.02",
-      "status": "待定"
+      "status": "Stage1_G9A 五大通商圈"
     },
     {
-      "gov_id": "gov_ryukyu",
-      "name_zh_tw": "琉球王國",
+      "gov_id": "circle_nanyang",
+      "name_zh_tw": "南洋諸邦圈",
       "default_trade_tax_rate": "0.02",
-      "status": "待定"
+      "status": "Stage1_G9A 五大通商圈"
     },
     {
-      "gov_id": "gov_hongkong",
-      "name_zh_tw": "香港自由港",
+      "gov_id": "circle_western",
+      "name_zh_tw": "泰西商館圈",
       "default_trade_tax_rate": "0.02",
-      "status": "待定（L3A-3 暫設與其他港一致 2% 稅率以排除稅率干擾，保留多政府 F4 結構）"
-    },
-    {
-      "gov_id": "gov_taiwan",
-      "name_zh_tw": "台灣商港",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_spanish_luzon",
-      "name_zh_tw": "西屬呂宋",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_brunei",
-      "name_zh_tw": "汶萊蘇丹國",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_quangnam",
-      "name_zh_tw": "廣南國",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_siam",
-      "name_zh_tw": "暹羅王國",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_melaka",
-      "name_zh_tw": "海峽總督府",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
-    },
-    {
-      "gov_id": "gov_voc",
-      "name_zh_tw": "荷屬東印度",
-      "default_trade_tax_rate": "0.02",
-      "status": "待定"
+      "status": "Stage1_G9A 五大通商圈"
     }
   ],
   "nodes": [
     {
-      "node_id": "nagasaki",
-      "name_zh_tw": "長崎",
+      "node_id": "dengzhou",
+      "name_zh_tw": "登州",
       "node_type": "port",
       "region": "northeast_asia",
-      "map_x": 830,
-      "map_y": 190
-    },
-    {
-      "node_id": "sakai",
-      "name_zh_tw": "堺",
-      "node_type": "port",
-      "region": "northeast_asia",
-      "map_x": 930,
-      "map_y": 150
+      "map_x": 1575,
+      "map_y": 214
     },
     {
       "node_id": "busan",
       "name_zh_tw": "釜山",
       "node_type": "port",
       "region": "northeast_asia",
-      "map_x": 780,
-      "map_y": 120
+      "map_x": 2065,
+      "map_y": 310
+    },
+    {
+      "node_id": "nagasaki",
+      "name_zh_tw": "長崎",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 2148,
+      "map_y": 458
+    },
+    {
+      "node_id": "sakai",
+      "name_zh_tw": "堺",
+      "node_type": "port",
+      "region": "northeast_asia",
+      "map_x": 2418,
+      "map_y": 358
     },
     {
       "node_id": "naha",
       "name_zh_tw": "那霸",
       "node_type": "port",
-      "region": "northeast_asia",
-      "map_x": 790,
-      "map_y": 320
+      "region": "east_china_sea",
+      "map_x": 1955,
+      "map_y": 685
     },
     {
       "node_id": "ningbo",
       "name_zh_tw": "寧波",
       "node_type": "port",
-      "region": "east_south_china",
-      "map_x": 640,
-      "map_y": 260
-    },
-    {
-      "node_id": "fuzhou",
-      "name_zh_tw": "福州",
-      "node_type": "port",
-      "region": "east_south_china",
-      "map_x": 610,
-      "map_y": 360
+      "region": "east_china_sea",
+      "map_x": 1688,
+      "map_y": 552
     },
     {
       "node_id": "yuegang",
       "name_zh_tw": "月港",
       "node_type": "port",
-      "region": "east_south_china",
-      "map_x": 575,
-      "map_y": 425
-    },
-    {
-      "node_id": "guangzhou",
-      "name_zh_tw": "廣州",
-      "node_type": "port",
-      "region": "east_south_china",
-      "map_x": 485,
-      "map_y": 470
-    },
-    {
-      "node_id": "hongkong",
-      "name_zh_tw": "香港",
-      "node_type": "port",
-      "region": "east_south_china",
-      "map_x": 505,
-      "map_y": 495
+      "region": "east_china_sea",
+      "map_x": 1478,
+      "map_y": 825
     },
     {
       "node_id": "anping",
       "name_zh_tw": "大員",
       "node_type": "port",
-      "region": "taiwan_philippines_borneo",
-      "map_x": 645,
-      "map_y": 445
+      "region": "east_china_sea",
+      "map_x": 1614,
+      "map_y": 888
+    },
+    {
+      "node_id": "hongkong",
+      "name_zh_tw": "香港",
+      "node_type": "port",
+      "region": "south_china_sea",
+      "map_x": 1300,
+      "map_y": 925
+    },
+    {
+      "node_id": "yazhou",
+      "name_zh_tw": "崖州",
+      "node_type": "port",
+      "region": "south_china_sea",
+      "map_x": 1058,
+      "map_y": 1122
     },
     {
       "node_id": "manila",
       "name_zh_tw": "馬尼拉",
       "node_type": "port",
-      "region": "taiwan_philippines_borneo",
-      "map_x": 655,
-      "map_y": 635
-    },
-    {
-      "node_id": "brunei",
-      "name_zh_tw": "汶萊",
-      "node_type": "port",
-      "region": "taiwan_philippines_borneo",
-      "map_x": 520,
-      "map_y": 810
+      "region": "south_china_sea",
+      "map_x": 1594,
+      "map_y": 1245
     },
     {
       "node_id": "hoian",
       "name_zh_tw": "會安",
       "node_type": "port",
-      "region": "southeast_asia",
-      "map_x": 390,
-      "map_y": 650
+      "region": "south_china_sea",
+      "map_x": 1015,
+      "map_y": 1305
     },
     {
       "node_id": "ayutthaya",
       "name_zh_tw": "大城",
       "node_type": "port",
-      "region": "southeast_asia",
-      "map_x": 245,
-      "map_y": 700
+      "region": "south_china_sea",
+      "map_x": 602,
+      "map_y": 1292
     },
     {
-      "node_id": "melaka",
-      "name_zh_tw": "麻六甲",
+      "node_id": "brunei",
+      "name_zh_tw": "汶萊",
       "node_type": "port",
-      "region": "southeast_asia",
-      "map_x": 225,
-      "map_y": 875
+      "region": "nanyang",
+      "map_x": 1330,
+      "map_y": 1682
+    },
+    {
+      "node_id": "makassar",
+      "name_zh_tw": "望加錫",
+      "node_type": "port",
+      "region": "nanyang",
+      "map_x": 1558,
+      "map_y": 2085
     },
     {
       "node_id": "batavia",
       "name_zh_tw": "巴達維亞",
       "node_type": "port",
-      "region": "southeast_asia",
-      "map_x": 350,
-      "map_y": 945
+      "region": "nanyang",
+      "map_x": 822,
+      "map_y": 2190
     },
     {
-      "node_id": "wp_tsushima_strait",
+      "node_id": "melaka",
+      "name_zh_tw": "麻六甲",
+      "node_type": "port",
+      "region": "nanyang",
+      "map_x": 585,
+      "map_y": 1735
+    },
+    {
+      "node_id": "aceh",
+      "name_zh_tw": "亞齊",
+      "node_type": "port",
+      "region": "nanyang",
+      "map_x": 310,
+      "map_y": 1625
+    },
+    {
+      "node_id": "cp_yellow",
+      "name_zh_tw": "黃海洋面",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 1840,
+      "map_y": 350
+    },
+    {
+      "node_id": "cp_tsushima",
       "name_zh_tw": "對馬海峽",
-      "node_type": "waypoint",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 810,
-      "map_y": 155
+      "map_x": 2110,
+      "map_y": 382
     },
     {
-      "node_id": "wp_east_china_sea",
-      "name_zh_tw": "東海航點",
-      "node_type": "waypoint",
+      "node_id": "cp_kuroshio",
+      "name_zh_tw": "四國黑潮",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 740,
-      "map_y": 260
+      "map_x": 2390,
+      "map_y": 520
     },
     {
-      "node_id": "wp_taiwan_strait",
+      "node_id": "cp_ecs",
+      "name_zh_tw": "東海洋面",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 1845,
+      "map_y": 560
+    },
+    {
+      "node_id": "cp_tw_strait",
       "name_zh_tw": "台灣海峽",
-      "node_type": "waypoint",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 610,
-      "map_y": 415
+      "map_x": 1555,
+      "map_y": 845
     },
     {
-      "node_id": "wp_luzon_strait",
+      "node_id": "cp_luzon",
       "name_zh_tw": "呂宋海峽",
-      "node_type": "waypoint",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 630,
-      "map_y": 530
+      "map_x": 1635,
+      "map_y": 1060
     },
     {
-      "node_id": "wp_south_china_sea",
-      "name_zh_tw": "南海中樞",
-      "node_type": "waypoint",
+      "node_id": "cp_qizhou",
+      "name_zh_tw": "七洲洋",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 495,
-      "map_y": 650
+      "map_x": 1275,
+      "map_y": 1110
     },
     {
-      "node_id": "wp_malacca_java",
-      "name_zh_tw": "馬六甲與爪哇海口",
-      "node_type": "waypoint",
+      "node_id": "cp_scs_open",
+      "name_zh_tw": "南海外洋",
+      "node_type": "chokepoint",
       "region": "sea_lane",
-      "map_x": 340,
-      "map_y": 835
+      "map_x": 1380,
+      "map_y": 1395
+    },
+    {
+      "node_id": "cp_conson",
+      "name_zh_tw": "崑崙洋",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 1055,
+      "map_y": 1575
+    },
+    {
+      "node_id": "cp_sulu",
+      "name_zh_tw": "蘇祿洋",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 1620,
+      "map_y": 1615
+    },
+    {
+      "node_id": "cp_java",
+      "name_zh_tw": "爪哇海",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 1100,
+      "map_y": 2085
+    },
+    {
+      "node_id": "cp_longyamen",
+      "name_zh_tw": "龍牙門",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 715,
+      "map_y": 1838
+    },
+    {
+      "node_id": "cp_malacca_w",
+      "name_zh_tw": "馬六甲海峽",
+      "node_type": "chokepoint",
+      "region": "sea_lane",
+      "map_x": 455,
+      "map_y": 1675
     }
   ],
   "lanes": [
     {
-      "from_node_id": "busan",
-      "to_node_id": "wp_tsushima_strait",
-      "distance_cells": "12",
+      "lane_id": "lane_01_dengzhou__cp_yellow",
+      "from_node_id": "dengzhou",
+      "to_node_id": "cp_yellow",
+      "distance_cells": "36",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1575,
+          214
+        ],
+        [
+          1612,
+          208
+        ],
+        [
+          1649,
+          203
+        ],
+        [
+          1686,
+          197
+        ],
+        [
+          1718,
+          213
+        ],
+        [
+          1750,
+          234
+        ],
+        [
+          1780,
+          255
+        ],
+        [
+          1800,
+          287
+        ],
+        [
+          1820,
+          318
+        ],
+        [
+          1840,
+          350
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "nagasaki",
-      "to_node_id": "wp_tsushima_strait",
-      "distance_cells": "14",
+      "lane_id": "lane_02_dengzhou__ningbo",
+      "from_node_id": "dengzhou",
+      "to_node_id": "ningbo",
+      "distance_cells": "48",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1575,
+          214
+        ],
+        [
+          1615,
+          215
+        ],
+        [
+          1655,
+          215
+        ],
+        [
+          1690,
+          226
+        ],
+        [
+          1716,
+          256
+        ],
+        [
+          1738,
+          288
+        ],
+        [
+          1741,
+          328
+        ],
+        [
+          1744,
+          368
+        ],
+        [
+          1744,
+          408
+        ],
+        [
+          1739,
+          448
+        ],
+        [
+          1733,
+          487
+        ],
+        [
+          1712,
+          520
+        ],
+        [
+          1688,
+          552
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "sakai",
-      "to_node_id": "wp_tsushima_strait",
-      "distance_cells": "30",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "wp_tsushima_strait",
-      "to_node_id": "wp_east_china_sea",
-      "distance_cells": "20",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "nagasaki",
-      "to_node_id": "wp_east_china_sea",
-      "distance_cells": "18",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "ningbo",
-      "to_node_id": "wp_east_china_sea",
-      "distance_cells": "22",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "fuzhou",
-      "to_node_id": "wp_east_china_sea",
-      "distance_cells": "24",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "naha",
-      "to_node_id": "wp_east_china_sea",
-      "distance_cells": "22",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "wp_east_china_sea",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "24",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "fuzhou",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "12",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "yuegang",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "12",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "anping",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "10",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "naha",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "26",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "guangzhou",
-      "to_node_id": "wp_taiwan_strait",
+      "lane_id": "lane_03_cp_yellow__busan",
+      "from_node_id": "cp_yellow",
+      "to_node_id": "busan",
       "distance_cells": "28",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1840,
+          350
+        ],
+        [
+          1875,
+          364
+        ],
+        [
+          1910,
+          378
+        ],
+        [
+          1945,
+          386
+        ],
+        [
+          1983,
+          380
+        ],
+        [
+          2016,
+          367
+        ],
+        [
+          2040,
+          338
+        ],
+        [
+          2065,
+          310
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "hongkong",
-      "to_node_id": "wp_taiwan_strait",
-      "distance_cells": "24",
+      "lane_id": "lane_04_cp_yellow__cp_tsushima",
+      "from_node_id": "cp_yellow",
+      "to_node_id": "cp_tsushima",
+      "distance_cells": "32",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1840,
+          350
+        ],
+        [
+          1872,
+          370
+        ],
+        [
+          1903,
+          390
+        ],
+        [
+          1935,
+          409
+        ],
+        [
+          1968,
+          421
+        ],
+        [
+          2005,
+          416
+        ],
+        [
+          2042,
+          412
+        ],
+        [
+          2076,
+          398
+        ],
+        [
+          2110,
+          382
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "guangzhou",
-      "to_node_id": "hongkong",
-      "distance_cells": "12",
+      "lane_id": "lane_05_cp_yellow__ningbo",
+      "from_node_id": "cp_yellow",
+      "to_node_id": "ningbo",
+      "distance_cells": "28",
       "bidirectional": true,
-      "status": "待定（L3A-3 拉開廣州↔香港航距至 12 格，相當於 8 小時航程）"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1840,
+          350
+        ],
+        [
+          1821,
+          381
+        ],
+        [
+          1802,
+          413
+        ],
+        [
+          1783,
+          444
+        ],
+        [
+          1765,
+          476
+        ],
+        [
+          1746,
+          507
+        ],
+        [
+          1717,
+          529
+        ],
+        [
+          1688,
+          552
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "wp_taiwan_strait",
-      "to_node_id": "wp_luzon_strait",
+      "lane_id": "lane_06_cp_yellow__cp_ecs",
+      "from_node_id": "cp_yellow",
+      "to_node_id": "cp_ecs",
       "distance_cells": "20",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1840,
+          350
+        ],
+        [
+          1844,
+          392
+        ],
+        [
+          1848,
+          434
+        ],
+        [
+          1849,
+          476
+        ],
+        [
+          1847,
+          518
+        ],
+        [
+          1845,
+          560
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "anping",
-      "to_node_id": "wp_luzon_strait",
+      "lane_id": "lane_07_busan__cp_tsushima",
+      "from_node_id": "busan",
+      "to_node_id": "cp_tsushima",
+      "distance_cells": "8",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          2065,
+          310
+        ],
+        [
+          2088,
+          346
+        ],
+        [
+          2110,
+          382
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_08_cp_tsushima__nagasaki",
+      "from_node_id": "cp_tsushima",
+      "to_node_id": "nagasaki",
+      "distance_cells": "8",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          2110,
+          382
+        ],
+        [
+          2120,
+          424
+        ],
+        [
+          2148,
+          458
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_09_cp_tsushima__sakai",
+      "from_node_id": "cp_tsushima",
+      "to_node_id": "sakai",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          2110,
+          382
+        ],
+        [
+          2149,
+          386
+        ],
+        [
+          2187,
+          385
+        ],
+        [
+          2226,
+          381
+        ],
+        [
+          2264,
+          374
+        ],
+        [
+          2302,
+          364
+        ],
+        [
+          2340,
+          358
+        ],
+        [
+          2379,
+          356
+        ],
+        [
+          2418,
+          358
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_10_cp_ecs__cp_tsushima",
+      "from_node_id": "cp_ecs",
+      "to_node_id": "cp_tsushima",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1845,
+          560
+        ],
+        [
+          1879,
+          539
+        ],
+        [
+          1914,
+          519
+        ],
+        [
+          1948,
+          498
+        ],
+        [
+          1982,
+          477
+        ],
+        [
+          2016,
+          456
+        ],
+        [
+          2049,
+          434
+        ],
+        [
+          2080,
+          408
+        ],
+        [
+          2110,
+          382
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_11_nagasaki__cp_ecs",
+      "from_node_id": "nagasaki",
+      "to_node_id": "cp_ecs",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          2148,
+          458
+        ],
+        [
+          2112,
+          476
+        ],
+        [
+          2076,
+          494
+        ],
+        [
+          2040,
+          512
+        ],
+        [
+          2002,
+          525
+        ],
+        [
+          1964,
+          538
+        ],
+        [
+          1925,
+          547
+        ],
+        [
+          1885,
+          554
+        ],
+        [
+          1845,
+          560
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_12_nagasaki__cp_kuroshio",
+      "from_node_id": "nagasaki",
+      "to_node_id": "cp_kuroshio",
+      "distance_cells": "36",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          2148,
+          458
+        ],
+        [
+          2133,
+          495
+        ],
+        [
+          2131,
+          529
+        ],
+        [
+          2162,
+          555
+        ],
+        [
+          2197,
+          567
+        ],
+        [
+          2237,
+          565
+        ],
+        [
+          2277,
+          562
+        ],
+        [
+          2315,
+          549
+        ],
+        [
+          2353,
+          535
+        ],
+        [
+          2390,
+          520
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_13_cp_kuroshio__sakai",
+      "from_node_id": "cp_kuroshio",
+      "to_node_id": "sakai",
       "distance_cells": "16",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          2390,
+          520
+        ],
+        [
+          2402,
+          481
+        ],
+        [
+          2408,
+          440
+        ],
+        [
+          2413,
+          399
+        ],
+        [
+          2418,
+          358
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "hongkong",
-      "to_node_id": "wp_luzon_strait",
-      "distance_cells": "28",
+      "lane_id": "lane_14_cp_kuroshio__naha",
+      "from_node_id": "cp_kuroshio",
+      "to_node_id": "naha",
+      "distance_cells": "48",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          2390,
+          520
+        ],
+        [
+          2359,
+          544
+        ],
+        [
+          2327,
+          568
+        ],
+        [
+          2296,
+          593
+        ],
+        [
+          2264,
+          616
+        ],
+        [
+          2226,
+          628
+        ],
+        [
+          2188,
+          641
+        ],
+        [
+          2150,
+          653
+        ],
+        [
+          2112,
+          664
+        ],
+        [
+          2073,
+          669
+        ],
+        [
+          2034,
+          675
+        ],
+        [
+          1994,
+          680
+        ],
+        [
+          1955,
+          685
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "manila",
-      "to_node_id": "wp_luzon_strait",
-      "distance_cells": "22",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "wp_luzon_strait",
-      "to_node_id": "wp_south_china_sea",
-      "distance_cells": "26",
-      "bidirectional": true,
-      "status": "待定"
-    },
-    {
-      "from_node_id": "hongkong",
-      "to_node_id": "wp_south_china_sea",
+      "lane_id": "lane_15_nagasaki__naha",
+      "from_node_id": "nagasaki",
+      "to_node_id": "naha",
       "distance_cells": "32",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          2148,
+          458
+        ],
+        [
+          2128,
+          489
+        ],
+        [
+          2107,
+          521
+        ],
+        [
+          2086,
+          552
+        ],
+        [
+          2061,
+          579
+        ],
+        [
+          2035,
+          606
+        ],
+        [
+          2009,
+          633
+        ],
+        [
+          1982,
+          659
+        ],
+        [
+          1955,
+          685
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "guangzhou",
-      "to_node_id": "wp_south_china_sea",
-      "distance_cells": "36",
+      "lane_id": "lane_16_ningbo__cp_ecs",
+      "from_node_id": "ningbo",
+      "to_node_id": "cp_ecs",
+      "distance_cells": "16",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1688,
+          552
+        ],
+        [
+          1727,
+          554
+        ],
+        [
+          1766,
+          556
+        ],
+        [
+          1806,
+          558
+        ],
+        [
+          1845,
+          560
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "manila",
-      "to_node_id": "wp_south_china_sea",
-      "distance_cells": "28",
+      "lane_id": "lane_17_cp_ecs__naha",
+      "from_node_id": "cp_ecs",
+      "to_node_id": "naha",
+      "distance_cells": "16",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1845,
+          560
+        ],
+        [
+          1874,
+          590
+        ],
+        [
+          1903,
+          620
+        ],
+        [
+          1929,
+          652
+        ],
+        [
+          1955,
+          685
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "hoian",
-      "to_node_id": "wp_south_china_sea",
-      "distance_cells": "20",
+      "lane_id": "lane_18_ningbo__yuegang",
+      "from_node_id": "ningbo",
+      "to_node_id": "yuegang",
+      "distance_cells": "40",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1688,
+          552
+        ],
+        [
+          1699,
+          590
+        ],
+        [
+          1710,
+          627
+        ],
+        [
+          1689,
+          660
+        ],
+        [
+          1668,
+          693
+        ],
+        [
+          1642,
+          721
+        ],
+        [
+          1611,
+          745
+        ],
+        [
+          1581,
+          770
+        ],
+        [
+          1548,
+          790
+        ],
+        [
+          1513,
+          808
+        ],
+        [
+          1478,
+          825
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "brunei",
-      "to_node_id": "wp_south_china_sea",
-      "distance_cells": "32",
+      "lane_id": "lane_19_cp_ecs__cp_tw_strait",
+      "from_node_id": "cp_ecs",
+      "to_node_id": "cp_tw_strait",
+      "distance_cells": "44",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1845,
+          560
+        ],
+        [
+          1819,
+          586
+        ],
+        [
+          1792,
+          613
+        ],
+        [
+          1766,
+          639
+        ],
+        [
+          1739,
+          665
+        ],
+        [
+          1711,
+          690
+        ],
+        [
+          1684,
+          715
+        ],
+        [
+          1656,
+          740
+        ],
+        [
+          1626,
+          762
+        ],
+        [
+          1597,
+          785
+        ],
+        [
+          1572,
+          812
+        ],
+        [
+          1555,
+          845
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "wp_south_china_sea",
-      "to_node_id": "wp_malacca_java",
-      "distance_cells": "36",
+      "lane_id": "lane_20_naha__cp_tw_strait",
+      "from_node_id": "naha",
+      "to_node_id": "cp_tw_strait",
+      "distance_cells": "44",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1955,
+          685
+        ],
+        [
+          1918,
+          699
+        ],
+        [
+          1881,
+          713
+        ],
+        [
+          1844,
+          727
+        ],
+        [
+          1807,
+          740
+        ],
+        [
+          1770,
+          753
+        ],
+        [
+          1732,
+          766
+        ],
+        [
+          1694,
+          774
+        ],
+        [
+          1656,
+          784
+        ],
+        [
+          1620,
+          801
+        ],
+        [
+          1586,
+          821
+        ],
+        [
+          1555,
+          845
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "hoian",
-      "to_node_id": "wp_malacca_java",
-      "distance_cells": "32",
+      "lane_id": "lane_21_naha__cp_luzon",
+      "from_node_id": "naha",
+      "to_node_id": "cp_luzon",
+      "distance_cells": "52",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1955,
+          685
+        ],
+        [
+          1939,
+          721
+        ],
+        [
+          1923,
+          756
+        ],
+        [
+          1905,
+          791
+        ],
+        [
+          1883,
+          823
+        ],
+        [
+          1861,
+          856
+        ],
+        [
+          1840,
+          888
+        ],
+        [
+          1816,
+          919
+        ],
+        [
+          1791,
+          949
+        ],
+        [
+          1766,
+          979
+        ],
+        [
+          1740,
+          1008
+        ],
+        [
+          1705,
+          1025
+        ],
+        [
+          1670,
+          1043
+        ],
+        [
+          1635,
+          1060
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "ayutthaya",
-      "to_node_id": "wp_malacca_java",
-      "distance_cells": "28",
+      "lane_id": "lane_22_yuegang__cp_tw_strait",
+      "from_node_id": "yuegang",
+      "to_node_id": "cp_tw_strait",
+      "distance_cells": "8",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1478,
+          825
+        ],
+        [
+          1516,
+          835
+        ],
+        [
+          1555,
+          845
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "brunei",
-      "to_node_id": "wp_malacca_java",
-      "distance_cells": "30",
+      "lane_id": "lane_23_cp_tw_strait__anping",
+      "from_node_id": "cp_tw_strait",
+      "to_node_id": "anping",
+      "distance_cells": "8",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1555,
+          845
+        ],
+        [
+          1584,
+          866
+        ],
+        [
+          1614,
+          888
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "melaka",
-      "to_node_id": "wp_malacca_java",
-      "distance_cells": "20",
+      "lane_id": "lane_24_anping__cp_luzon",
+      "from_node_id": "anping",
+      "to_node_id": "cp_luzon",
+      "distance_cells": "16",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1614,
+          888
+        ],
+        [
+          1616,
+          931
+        ],
+        [
+          1619,
+          975
+        ],
+        [
+          1627,
+          1017
+        ],
+        [
+          1635,
+          1060
+        ]
+      ],
+      "status": "Stage1_G9A"
     },
     {
-      "from_node_id": "batavia",
-      "to_node_id": "wp_malacca_java",
+      "lane_id": "lane_25_cp_tw_strait__cp_luzon",
+      "from_node_id": "cp_tw_strait",
+      "to_node_id": "cp_luzon",
       "distance_cells": "24",
       "bidirectional": true,
-      "status": "待定"
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1555,
+          845
+        ],
+        [
+          1548,
+          886
+        ],
+        [
+          1544,
+          927
+        ],
+        [
+          1558,
+          966
+        ],
+        [
+          1574,
+          1004
+        ],
+        [
+          1604,
+          1032
+        ],
+        [
+          1635,
+          1060
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_26_yuegang__hongkong",
+      "from_node_id": "yuegang",
+      "to_node_id": "hongkong",
+      "distance_cells": "20",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1478,
+          825
+        ],
+        [
+          1451,
+          858
+        ],
+        [
+          1423,
+          889
+        ],
+        [
+          1382,
+          901
+        ],
+        [
+          1341,
+          913
+        ],
+        [
+          1300,
+          925
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_27_cp_tw_strait__hongkong",
+      "from_node_id": "cp_tw_strait",
+      "to_node_id": "hongkong",
+      "distance_cells": "28",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1555,
+          845
+        ],
+        [
+          1524,
+          871
+        ],
+        [
+          1492,
+          896
+        ],
+        [
+          1461,
+          922
+        ],
+        [
+          1421,
+          924
+        ],
+        [
+          1381,
+          924
+        ],
+        [
+          1340,
+          925
+        ],
+        [
+          1300,
+          925
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_28_hongkong__cp_luzon",
+      "from_node_id": "hongkong",
+      "to_node_id": "cp_luzon",
+      "distance_cells": "36",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1300,
+          925
+        ],
+        [
+          1337,
+          940
+        ],
+        [
+          1374,
+          956
+        ],
+        [
+          1411,
+          971
+        ],
+        [
+          1448,
+          986
+        ],
+        [
+          1485,
+          1002
+        ],
+        [
+          1522,
+          1018
+        ],
+        [
+          1559,
+          1033
+        ],
+        [
+          1597,
+          1047
+        ],
+        [
+          1635,
+          1060
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_29_hongkong__cp_qizhou",
+      "from_node_id": "hongkong",
+      "to_node_id": "cp_qizhou",
+      "distance_cells": "20",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1300,
+          925
+        ],
+        [
+          1295,
+          962
+        ],
+        [
+          1290,
+          999
+        ],
+        [
+          1285,
+          1036
+        ],
+        [
+          1280,
+          1073
+        ],
+        [
+          1275,
+          1110
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_30_hongkong__yazhou",
+      "from_node_id": "hongkong",
+      "to_node_id": "yazhou",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1300,
+          925
+        ],
+        [
+          1268,
+          948
+        ],
+        [
+          1235,
+          971
+        ],
+        [
+          1205,
+          995
+        ],
+        [
+          1177,
+          1023
+        ],
+        [
+          1149,
+          1051
+        ],
+        [
+          1122,
+          1080
+        ],
+        [
+          1095,
+          1110
+        ],
+        [
+          1058,
+          1122
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_31_cp_qizhou__cp_luzon",
+      "from_node_id": "cp_qizhou",
+      "to_node_id": "cp_luzon",
+      "distance_cells": "36",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1275,
+          1110
+        ],
+        [
+          1315,
+          1104
+        ],
+        [
+          1355,
+          1098
+        ],
+        [
+          1395,
+          1091
+        ],
+        [
+          1435,
+          1085
+        ],
+        [
+          1475,
+          1080
+        ],
+        [
+          1515,
+          1075
+        ],
+        [
+          1555,
+          1070
+        ],
+        [
+          1595,
+          1065
+        ],
+        [
+          1635,
+          1060
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_32_cp_qizhou__yazhou",
+      "from_node_id": "cp_qizhou",
+      "to_node_id": "yazhou",
+      "distance_cells": "24",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1275,
+          1110
+        ],
+        [
+          1239,
+          1112
+        ],
+        [
+          1203,
+          1114
+        ],
+        [
+          1166,
+          1116
+        ],
+        [
+          1130,
+          1118
+        ],
+        [
+          1094,
+          1120
+        ],
+        [
+          1058,
+          1122
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_33_cp_qizhou__hoian",
+      "from_node_id": "cp_qizhou",
+      "to_node_id": "hoian",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1275,
+          1110
+        ],
+        [
+          1243,
+          1135
+        ],
+        [
+          1210,
+          1160
+        ],
+        [
+          1178,
+          1185
+        ],
+        [
+          1147,
+          1211
+        ],
+        [
+          1117,
+          1239
+        ],
+        [
+          1086,
+          1265
+        ],
+        [
+          1051,
+          1285
+        ],
+        [
+          1015,
+          1305
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_34_cp_qizhou__cp_scs_open",
+      "from_node_id": "cp_qizhou",
+      "to_node_id": "cp_scs_open",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1275,
+          1110
+        ],
+        [
+          1288,
+          1146
+        ],
+        [
+          1301,
+          1181
+        ],
+        [
+          1315,
+          1217
+        ],
+        [
+          1328,
+          1252
+        ],
+        [
+          1341,
+          1288
+        ],
+        [
+          1354,
+          1324
+        ],
+        [
+          1367,
+          1359
+        ],
+        [
+          1380,
+          1395
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_35_yazhou__hoian",
+      "from_node_id": "yazhou",
+      "to_node_id": "hoian",
+      "distance_cells": "20",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1058,
+          1122
+        ],
+        [
+          1046,
+          1158
+        ],
+        [
+          1035,
+          1194
+        ],
+        [
+          1027,
+          1231
+        ],
+        [
+          1020,
+          1268
+        ],
+        [
+          1015,
+          1305
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_36_hoian__cp_scs_open",
+      "from_node_id": "hoian",
+      "to_node_id": "cp_scs_open",
+      "distance_cells": "40",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1015,
+          1305
+        ],
+        [
+          1051,
+          1314
+        ],
+        [
+          1088,
+          1323
+        ],
+        [
+          1124,
+          1333
+        ],
+        [
+          1161,
+          1342
+        ],
+        [
+          1197,
+          1351
+        ],
+        [
+          1234,
+          1360
+        ],
+        [
+          1270,
+          1369
+        ],
+        [
+          1307,
+          1377
+        ],
+        [
+          1343,
+          1386
+        ],
+        [
+          1380,
+          1395
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_37_hoian__cp_conson",
+      "from_node_id": "hoian",
+      "to_node_id": "cp_conson",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1015,
+          1305
+        ],
+        [
+          1048,
+          1329
+        ],
+        [
+          1080,
+          1352
+        ],
+        [
+          1096,
+          1388
+        ],
+        [
+          1108,
+          1426
+        ],
+        [
+          1104,
+          1465
+        ],
+        [
+          1092,
+          1503
+        ],
+        [
+          1074,
+          1540
+        ],
+        [
+          1055,
+          1575
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_38_cp_luzon__manila",
+      "from_node_id": "cp_luzon",
+      "to_node_id": "manila",
+      "distance_cells": "20",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1635,
+          1060
+        ],
+        [
+          1615,
+          1095
+        ],
+        [
+          1598,
+          1131
+        ],
+        [
+          1585,
+          1169
+        ],
+        [
+          1582,
+          1208
+        ],
+        [
+          1594,
+          1245
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_39_cp_luzon__cp_scs_open",
+      "from_node_id": "cp_luzon",
+      "to_node_id": "cp_scs_open",
+      "distance_cells": "44",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1635,
+          1060
+        ],
+        [
+          1605,
+          1085
+        ],
+        [
+          1576,
+          1110
+        ],
+        [
+          1546,
+          1135
+        ],
+        [
+          1519,
+          1162
+        ],
+        [
+          1499,
+          1195
+        ],
+        [
+          1478,
+          1228
+        ],
+        [
+          1458,
+          1261
+        ],
+        [
+          1438,
+          1294
+        ],
+        [
+          1419,
+          1328
+        ],
+        [
+          1399,
+          1361
+        ],
+        [
+          1380,
+          1395
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_40_manila__cp_scs_open",
+      "from_node_id": "manila",
+      "to_node_id": "cp_scs_open",
+      "distance_cells": "28",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1594,
+          1245
+        ],
+        [
+          1564,
+          1267
+        ],
+        [
+          1534,
+          1290
+        ],
+        [
+          1504,
+          1312
+        ],
+        [
+          1473,
+          1333
+        ],
+        [
+          1442,
+          1354
+        ],
+        [
+          1411,
+          1374
+        ],
+        [
+          1380,
+          1395
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_41_cp_scs_open__cp_conson",
+      "from_node_id": "cp_scs_open",
+      "to_node_id": "cp_conson",
+      "distance_cells": "40",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1380,
+          1395
+        ],
+        [
+          1348,
+          1414
+        ],
+        [
+          1316,
+          1432
+        ],
+        [
+          1284,
+          1451
+        ],
+        [
+          1251,
+          1470
+        ],
+        [
+          1219,
+          1488
+        ],
+        [
+          1186,
+          1505
+        ],
+        [
+          1154,
+          1523
+        ],
+        [
+          1121,
+          1540
+        ],
+        [
+          1088,
+          1558
+        ],
+        [
+          1055,
+          1575
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_42_cp_scs_open__brunei",
+      "from_node_id": "cp_scs_open",
+      "to_node_id": "brunei",
+      "distance_cells": "28",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1380,
+          1395
+        ],
+        [
+          1375,
+          1436
+        ],
+        [
+          1369,
+          1478
+        ],
+        [
+          1364,
+          1519
+        ],
+        [
+          1357,
+          1560
+        ],
+        [
+          1348,
+          1601
+        ],
+        [
+          1339,
+          1641
+        ],
+        [
+          1330,
+          1682
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_43_cp_conson__brunei",
+      "from_node_id": "cp_conson",
+      "to_node_id": "brunei",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1055,
+          1575
+        ],
+        [
+          1089,
+          1589
+        ],
+        [
+          1123,
+          1603
+        ],
+        [
+          1157,
+          1617
+        ],
+        [
+          1191,
+          1631
+        ],
+        [
+          1226,
+          1644
+        ],
+        [
+          1261,
+          1657
+        ],
+        [
+          1295,
+          1669
+        ],
+        [
+          1330,
+          1682
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_44_ayutthaya__cp_conson",
+      "from_node_id": "ayutthaya",
+      "to_node_id": "cp_conson",
+      "distance_cells": "64",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          602,
+          1292
+        ],
+        [
+          615,
+          1328
+        ],
+        [
+          627,
+          1364
+        ],
+        [
+          644,
+          1399
+        ],
+        [
+          663,
+          1432
+        ],
+        [
+          683,
+          1465
+        ],
+        [
+          702,
+          1498
+        ],
+        [
+          732,
+          1522
+        ],
+        [
+          762,
+          1546
+        ],
+        [
+          792,
+          1570
+        ],
+        [
+          826,
+          1583
+        ],
+        [
+          864,
+          1585
+        ],
+        [
+          902,
+          1587
+        ],
+        [
+          941,
+          1587
+        ],
+        [
+          979,
+          1583
+        ],
+        [
+          1017,
+          1579
+        ],
+        [
+          1055,
+          1575
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_45_ayutthaya__cp_longyamen",
+      "from_node_id": "ayutthaya",
+      "to_node_id": "cp_longyamen",
+      "distance_cells": "56",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          602,
+          1292
+        ],
+        [
+          606,
+          1332
+        ],
+        [
+          610,
+          1372
+        ],
+        [
+          615,
+          1412
+        ],
+        [
+          620,
+          1452
+        ],
+        [
+          626,
+          1491
+        ],
+        [
+          635,
+          1530
+        ],
+        [
+          648,
+          1568
+        ],
+        [
+          661,
+          1606
+        ],
+        [
+          674,
+          1644
+        ],
+        [
+          689,
+          1681
+        ],
+        [
+          704,
+          1719
+        ],
+        [
+          711,
+          1758
+        ],
+        [
+          713,
+          1798
+        ],
+        [
+          715,
+          1838
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_46_manila__cp_sulu",
+      "from_node_id": "manila",
+      "to_node_id": "cp_sulu",
+      "distance_cells": "40",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1594,
+          1245
+        ],
+        [
+          1580,
+          1281
+        ],
+        [
+          1566,
+          1318
+        ],
+        [
+          1555,
+          1356
+        ],
+        [
+          1546,
+          1393
+        ],
+        [
+          1557,
+          1431
+        ],
+        [
+          1567,
+          1468
+        ],
+        [
+          1582,
+          1504
+        ],
+        [
+          1599,
+          1540
+        ],
+        [
+          1611,
+          1577
+        ],
+        [
+          1620,
+          1615
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_47_brunei__cp_sulu",
+      "from_node_id": "brunei",
+      "to_node_id": "cp_sulu",
+      "distance_cells": "36",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1330,
+          1682
+        ],
+        [
+          1356,
+          1655
+        ],
+        [
+          1382,
+          1628
+        ],
+        [
+          1413,
+          1606
+        ],
+        [
+          1445,
+          1585
+        ],
+        [
+          1478,
+          1573
+        ],
+        [
+          1516,
+          1574
+        ],
+        [
+          1552,
+          1582
+        ],
+        [
+          1586,
+          1599
+        ],
+        [
+          1620,
+          1615
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_48_cp_sulu__makassar",
+      "from_node_id": "cp_sulu",
+      "to_node_id": "makassar",
+      "distance_cells": "52",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1620,
+          1615
+        ],
+        [
+          1626,
+          1653
+        ],
+        [
+          1632,
+          1691
+        ],
+        [
+          1620,
+          1727
+        ],
+        [
+          1607,
+          1764
+        ],
+        [
+          1593,
+          1799
+        ],
+        [
+          1575,
+          1833
+        ],
+        [
+          1557,
+          1867
+        ],
+        [
+          1542,
+          1902
+        ],
+        [
+          1533,
+          1940
+        ],
+        [
+          1525,
+          1977
+        ],
+        [
+          1530,
+          2014
+        ],
+        [
+          1541,
+          2051
+        ],
+        [
+          1558,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_49_brunei__cp_java",
+      "from_node_id": "brunei",
+      "to_node_id": "cp_java",
+      "distance_cells": "64",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1330,
+          1682
+        ],
+        [
+          1291,
+          1682
+        ],
+        [
+          1252,
+          1682
+        ],
+        [
+          1215,
+          1692
+        ],
+        [
+          1179,
+          1707
+        ],
+        [
+          1143,
+          1723
+        ],
+        [
+          1108,
+          1740
+        ],
+        [
+          1083,
+          1770
+        ],
+        [
+          1058,
+          1800
+        ],
+        [
+          1032,
+          1830
+        ],
+        [
+          1030,
+          1867
+        ],
+        [
+          1032,
+          1906
+        ],
+        [
+          1034,
+          1945
+        ],
+        [
+          1044,
+          1982
+        ],
+        [
+          1061,
+          2017
+        ],
+        [
+          1079,
+          2052
+        ],
+        [
+          1100,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_50_cp_conson__cp_longyamen",
+      "from_node_id": "cp_conson",
+      "to_node_id": "cp_longyamen",
+      "distance_cells": "44",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1055,
+          1575
+        ],
+        [
+          1023,
+          1598
+        ],
+        [
+          991,
+          1620
+        ],
+        [
+          959,
+          1643
+        ],
+        [
+          928,
+          1666
+        ],
+        [
+          897,
+          1690
+        ],
+        [
+          866,
+          1714
+        ],
+        [
+          835,
+          1738
+        ],
+        [
+          805,
+          1762
+        ],
+        [
+          775,
+          1788
+        ],
+        [
+          745,
+          1813
+        ],
+        [
+          715,
+          1838
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_51_cp_conson__cp_java",
+      "from_node_id": "cp_conson",
+      "to_node_id": "cp_java",
+      "distance_cells": "60",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1055,
+          1575
+        ],
+        [
+          1039,
+          1611
+        ],
+        [
+          1023,
+          1646
+        ],
+        [
+          1008,
+          1682
+        ],
+        [
+          994,
+          1719
+        ],
+        [
+          981,
+          1756
+        ],
+        [
+          968,
+          1792
+        ],
+        [
+          955,
+          1829
+        ],
+        [
+          961,
+          1868
+        ],
+        [
+          967,
+          1906
+        ],
+        [
+          973,
+          1945
+        ],
+        [
+          986,
+          1980
+        ],
+        [
+          1012,
+          2010
+        ],
+        [
+          1037,
+          2040
+        ],
+        [
+          1067,
+          2063
+        ],
+        [
+          1100,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_52_cp_longyamen__cp_java",
+      "from_node_id": "cp_longyamen",
+      "to_node_id": "cp_java",
+      "distance_cells": "48",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          715,
+          1838
+        ],
+        [
+          746,
+          1860
+        ],
+        [
+          778,
+          1883
+        ],
+        [
+          809,
+          1905
+        ],
+        [
+          839,
+          1929
+        ],
+        [
+          868,
+          1954
+        ],
+        [
+          898,
+          1979
+        ],
+        [
+          928,
+          2004
+        ],
+        [
+          961,
+          2023
+        ],
+        [
+          994,
+          2043
+        ],
+        [
+          1027,
+          2063
+        ],
+        [
+          1063,
+          2075
+        ],
+        [
+          1100,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_53_cp_longyamen__batavia",
+      "from_node_id": "cp_longyamen",
+      "to_node_id": "batavia",
+      "distance_cells": "36",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          715,
+          1838
+        ],
+        [
+          721,
+          1879
+        ],
+        [
+          728,
+          1919
+        ],
+        [
+          737,
+          1959
+        ],
+        [
+          751,
+          1998
+        ],
+        [
+          765,
+          2036
+        ],
+        [
+          780,
+          2074
+        ],
+        [
+          796,
+          2112
+        ],
+        [
+          811,
+          2151
+        ],
+        [
+          822,
+          2190
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_54_cp_java__batavia",
+      "from_node_id": "cp_java",
+      "to_node_id": "batavia",
+      "distance_cells": "32",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          1100,
+          2085
+        ],
+        [
+          1066,
+          2100
+        ],
+        [
+          1031,
+          2114
+        ],
+        [
+          997,
+          2129
+        ],
+        [
+          963,
+          2143
+        ],
+        [
+          929,
+          2157
+        ],
+        [
+          894,
+          2171
+        ],
+        [
+          858,
+          2181
+        ],
+        [
+          822,
+          2190
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_55_cp_java__makassar",
+      "from_node_id": "cp_java",
+      "to_node_id": "makassar",
+      "distance_cells": "48",
+      "bidirectional": true,
+      "lane_category": "open_sea",
+      "sea_condition_wear_mult": "1.20",
+      "track_points": [
+        [
+          1100,
+          2085
+        ],
+        [
+          1138,
+          2087
+        ],
+        [
+          1176,
+          2089
+        ],
+        [
+          1214,
+          2090
+        ],
+        [
+          1253,
+          2092
+        ],
+        [
+          1291,
+          2092
+        ],
+        [
+          1329,
+          2092
+        ],
+        [
+          1367,
+          2092
+        ],
+        [
+          1405,
+          2092
+        ],
+        [
+          1444,
+          2090
+        ],
+        [
+          1482,
+          2089
+        ],
+        [
+          1520,
+          2087
+        ],
+        [
+          1558,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_56_batavia__makassar",
+      "from_node_id": "batavia",
+      "to_node_id": "makassar",
+      "distance_cells": "76",
+      "bidirectional": true,
+      "lane_category": "coastal",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          822,
+          2190
+        ],
+        [
+          861,
+          2189
+        ],
+        [
+          901,
+          2188
+        ],
+        [
+          940,
+          2187
+        ],
+        [
+          980,
+          2185
+        ],
+        [
+          1019,
+          2183
+        ],
+        [
+          1059,
+          2181
+        ],
+        [
+          1098,
+          2179
+        ],
+        [
+          1138,
+          2176
+        ],
+        [
+          1177,
+          2174
+        ],
+        [
+          1216,
+          2170
+        ],
+        [
+          1256,
+          2165
+        ],
+        [
+          1295,
+          2160
+        ],
+        [
+          1334,
+          2156
+        ],
+        [
+          1373,
+          2151
+        ],
+        [
+          1412,
+          2146
+        ],
+        [
+          1449,
+          2132
+        ],
+        [
+          1486,
+          2117
+        ],
+        [
+          1522,
+          2102
+        ],
+        [
+          1558,
+          2085
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_57_cp_longyamen__melaka",
+      "from_node_id": "cp_longyamen",
+      "to_node_id": "melaka",
+      "distance_cells": "16",
+      "bidirectional": true,
+      "lane_category": "chokepoint_strait",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          715,
+          1838
+        ],
+        [
+          682,
+          1813
+        ],
+        [
+          648,
+          1789
+        ],
+        [
+          617,
+          1762
+        ],
+        [
+          585,
+          1735
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_58_melaka__cp_malacca_w",
+      "from_node_id": "melaka",
+      "to_node_id": "cp_malacca_w",
+      "distance_cells": "16",
+      "bidirectional": true,
+      "lane_category": "chokepoint_strait",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          585,
+          1735
+        ],
+        [
+          552,
+          1720
+        ],
+        [
+          520,
+          1705
+        ],
+        [
+          488,
+          1690
+        ],
+        [
+          455,
+          1675
+        ]
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "lane_id": "lane_59_cp_malacca_w__aceh",
+      "from_node_id": "cp_malacca_w",
+      "to_node_id": "aceh",
+      "distance_cells": "16",
+      "bidirectional": true,
+      "lane_category": "chokepoint_strait",
+      "sea_condition_wear_mult": "1.0",
+      "track_points": [
+        [
+          455,
+          1675
+        ],
+        [
+          419,
+          1662
+        ],
+        [
+          383,
+          1648
+        ],
+        [
+          347,
+          1637
+        ],
+        [
+          310,
+          1625
+        ]
+      ],
+      "status": "Stage1_G9A"
     }
   ],
   "cities": [
     {
-      "city_id": "nagasaki",
-      "name_zh_tw": "長崎",
-      "gov_id": "gov_japan",
+      "city_id": "dengzhou",
+      "name_zh_tw": "登州",
+      "gov_id": "circle_ming",
+      "trade_circle_id": "circle_ming",
+      "local_polity_label": "大明朝廷",
+      "governor_title": "市舶總商",
       "trade_tax_rate": "0.02",
       "harbor_depth": "deep",
       "specialty_goods": [
-        "salt",
-        "ore",
-        "meat",
+        "hemp",
+        "raw_silk",
+        "cloth",
         "liquor",
-        "lacquerware"
+        "silk",
+        "weapons"
       ],
       "initial_populations": {
         "poor": 71,
@@ -502,158 +3208,478 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_nagasaki_core",
-          "beds": 108,
+          "building_id": "h_dengzhou_core",
+          "beds": 84,
           "location_score": 100
         },
         {
-          "building_id": "h_nagasaki_outer",
-          "beds": 72,
+          "building_id": "h_dengzhou_outer",
+          "beds": 56,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_nagasaki_salt_1",
-          "recipe_id": "ws_salt",
+          "workshop_id": "ws_dengzhou_hemp_1",
+          "recipe_id": "ws_hemp",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_1",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_dengzhou_hemp_2",
+          "recipe_id": "ws_hemp",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_2",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_dengzhou_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat_1",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_dengzhou_cloth_1",
+          "recipe_id": "ws_cloth",
           "active_workers": 11,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_lacquerware_1",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_dengzhou_silk_1",
+          "recipe_id": "ws_silk",
           "active_workers": 7,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 58,
-        "salt": 92,
-        "tea": 13,
-        "sugar": 13,
-        "timber": 5,
-        "bricks": 12,
-        "ore": 110,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 33,
-        "meat": 30,
-        "liquor": 14,
-        "tools": 13,
-        "cloth": 16,
-        "tung_oil": 43,
-        "porcelain": 7,
-        "silk": 7,
-        "lacquerware": 21
+        "rice": 90,
+        "salt": 35,
+        "tea": 18,
+        "sugar": 16,
+        "timber": 45,
+        "bricks": 20,
+        "ore": 60,
+        "hemp": 110,
+        "raw_silk": 35,
+        "spices": 25,
+        "meat": 18,
+        "liquor": 16,
+        "tools": 25,
+        "cloth": 55,
+        "tung_oil": 14,
+        "weapons": "0",
+        "porcelain": 8,
+        "silk": 21,
+        "lacquerware": 8,
+        "cannons": 2
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "medium",
       "shipyard_regions": [
-        "japan"
+        "ming_coastal"
       ]
     },
     {
-      "city_id": "sakai",
-      "name_zh_tw": "堺",
-      "gov_id": "gov_japan",
+      "city_id": "ningbo",
+      "name_zh_tw": "寧波",
+      "gov_id": "circle_ming",
+      "trade_circle_id": "circle_ming",
+      "local_polity_label": "大明朝廷",
+      "governor_title": "市舶總商",
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
-        "bricks",
-        "tools",
+        "tea",
+        "raw_silk",
         "cloth",
         "liquor",
-        "weapons",
-        "cannons"
+        "silk",
+        "porcelain"
       ],
       "initial_populations": {
-        "poor": 27,
-        "middle": 24,
-        "elite": 0,
+        "poor": 71,
+        "middle": 13,
+        "elite": 7,
         "rich": 8
       },
       "housing_buildings": [
         {
-          "building_id": "h_sakai_core",
-          "beds": 72,
+          "building_id": "h_ningbo_core",
+          "beds": 108,
           "location_score": 100
         },
         {
-          "building_id": "h_sakai_outer",
-          "beds": 48,
+          "building_id": "h_ningbo_outer",
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_sakai_bricks_1",
+          "workshop_id": "ws_ningbo_tea_1",
+          "recipe_id": "ws_tea",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_2",
+          "recipe_id": "ws_tea",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_cloth_1",
+          "recipe_id": "ws_cloth",
+          "active_workers": 11,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_silk_1",
+          "recipe_id": "ws_silk",
+          "active_workers": 7,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 55,
+        "salt": 20,
+        "tea": 110,
+        "sugar": 12,
+        "timber": 5,
+        "bricks": 7,
+        "ore": 0,
+        "hemp": 173,
+        "raw_silk": 35,
+        "spices": 4,
+        "meat": 13,
+        "liquor": 12,
+        "tools": 9,
+        "cloth": 30,
+        "tung_oil": 0,
+        "weapons": 0,
+        "porcelain": 6,
+        "silk": 21,
+        "lacquerware": 6,
+        "cannons": 0
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "jiangnan",
+        "ming_coastal"
+      ]
+    },
+    {
+      "city_id": "yuegang",
+      "name_zh_tw": "月港",
+      "gov_id": "circle_ming",
+      "trade_circle_id": "circle_ming",
+      "local_polity_label": "大明朝廷",
+      "governor_title": "市舶總商",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "shallow",
+      "specialty_goods": [
+        "tea",
+        "sugar",
+        "bricks",
+        "raw_silk",
+        "liquor",
+        "porcelain"
+      ],
+      "initial_populations": {
+        "poor": 93,
+        "middle": 13,
+        "elite": 8,
+        "rich": 6
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_yuegang_core",
+          "beds": 108,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_outer",
+          "beds": 72,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_yuegang_sugar_1",
+          "recipe_id": "ws_sugar",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_bricks_1",
           "recipe_id": "ws_bricks",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_tools_1",
+          "workshop_id": "ws_yuegang_liquor_1",
+          "recipe_id": "ws_liquor",
+          "active_workers": 11,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_porcelain_1",
+          "recipe_id": "ws_porcelain",
+          "active_workers": 7,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_tea_1",
+          "recipe_id": "ws_tea",
+          "active_workers": 22,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 140,
+        "salt": 20,
+        "tea": 55,
+        "sugar": 55,
+        "timber": 91,
+        "bricks": 48,
+        "ore": 0,
+        "hemp": 0,
+        "raw_silk": 35,
+        "spices": 5,
+        "meat": 12,
+        "liquor": 30,
+        "tools": 51,
+        "cloth": 14,
+        "tung_oil": 0,
+        "weapons": 0,
+        "porcelain": 21,
+        "silk": 6,
+        "lacquerware": 6,
+        "cannons": 0
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "fujian",
+        "ming_coastal"
+      ]
+    },
+    {
+      "city_id": "hongkong",
+      "name_zh_tw": "香港",
+      "gov_id": "circle_ming",
+      "trade_circle_id": "circle_ming",
+      "local_polity_label": "大明朝廷",
+      "governor_title": "市舶總商",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "deep",
+      "specialty_goods": [
+        "salt",
+        "spices",
+        "meat",
+        "tools",
+        "porcelain",
+        "lacquerware",
+        "cannons"
+      ],
+      "initial_populations": {
+        "poor": 49,
+        "middle": 24,
+        "elite": 8,
+        "rich": 8
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_hongkong_core",
+          "beds": 84,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_outer",
+          "beds": 56,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_hongkong_salt_1",
+          "recipe_id": "ws_salt",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hongkong_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hongkong_meat_1",
+          "recipe_id": "ws_meat",
+          "active_workers": 11,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hongkong_tools_1",
           "recipe_id": "ws_tools",
           "active_workers": 11,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_liquor_1",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_hongkong_porcelain_1",
+          "recipe_id": "ws_porcelain",
+          "active_workers": 7,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 41,
+        "salt": 88,
+        "tea": 9,
+        "sugar": 9,
+        "timber": 45,
+        "bricks": 8,
+        "ore": 60,
+        "hemp": 0,
+        "raw_silk": 0,
+        "spices": 22,
+        "meat": 30,
+        "liquor": 12,
+        "tools": "31",
+        "cloth": 8,
+        "tung_oil": 0,
+        "weapons": 0,
+        "porcelain": 21,
+        "silk": 6,
+        "lacquerware": 6,
+        "cannons": "0"
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "guangdong",
+        "ming_coastal"
+      ]
+    },
+    {
+      "city_id": "yazhou",
+      "name_zh_tw": "崖州",
+      "gov_id": "circle_ming",
+      "trade_circle_id": "circle_ming",
+      "local_polity_label": "大明朝廷",
+      "governor_title": "市舶總商",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "deep",
+      "specialty_goods": [
+        "rice",
+        "sugar",
+        "timber",
+        "spices",
+        "tung_oil"
+      ],
+      "initial_populations": {
+        "poor": 93,
+        "middle": 13,
+        "elite": 0,
+        "rich": 6
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_yazhou_core",
+          "beds": 84,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_outer",
+          "beds": 56,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_yazhou_rice_1",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_timber_2",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_tung_oil_1",
+          "recipe_id": "ws_tung_oil",
           "active_workers": 11,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 119,
-        "salt": 13,
-        "tea": 8,
-        "sugar": 50,
-        "timber": 3,
-        "bricks": 48,
-        "ore": 134,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 4,
-        "meat": 13,
-        "liquor": 30,
-        "tools": 30,
-        "cloth": 14,
-        "tung_oil": 0,
-        "porcelain": 6,
-        "silk": 6,
-        "lacquerware": 6
+        "rice": 90,
+        "salt": 35,
+        "tea": 18,
+        "sugar": 16,
+        "timber": 110,
+        "bricks": 20,
+        "ore": 28,
+        "hemp": 20,
+        "raw_silk": 10,
+        "spices": 22,
+        "meat": 18,
+        "liquor": 16,
+        "tools": 18,
+        "cloth": 18,
+        "tung_oil": 30,
+        "weapons": 6,
+        "porcelain": 8,
+        "silk": 8,
+        "lacquerware": 8,
+        "cannons": 2
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "small",
       "shipyard_regions": [
-        "japan"
+        "guangdong",
+        "ming_coastal"
       ]
     },
     {
       "city_id": "busan",
       "name_zh_tw": "釜山",
-      "gov_id": "gov_joseon",
+      "gov_id": "circle_east_sea",
+      "trade_circle_id": "circle_east_sea",
+      "local_polity_label": "朝鮮王朝",
+      "governor_title": "市舶總商",
       "trade_tax_rate": "0.02",
       "harbor_depth": "deep",
       "specialty_goods": [
@@ -747,11 +3773,13 @@
         "tools": 8,
         "cloth": 30,
         "tung_oil": 0,
+        "weapons": 0,
         "porcelain": 5,
         "silk": 5,
-        "lacquerware": 5
+        "lacquerware": 5,
+        "cannons": 0
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "medium",
       "shipyard_regions": [
@@ -761,7 +3789,10 @@
     {
       "city_id": "naha",
       "name_zh_tw": "那霸",
-      "gov_id": "gov_ryukyu",
+      "gov_id": "circle_east_sea",
+      "trade_circle_id": "circle_east_sea",
+      "local_polity_label": "琉球王國",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
@@ -818,11 +3849,13 @@
         "tools": 2,
         "cloth": 2,
         "tung_oil": 0,
+        "weapons": 0,
         "porcelain": 3,
         "silk": 3,
-        "lacquerware": 3
+        "lacquerware": 3,
+        "cannons": 0
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "small",
       "shipyard_regions": [
@@ -830,473 +3863,12 @@
       ]
     },
     {
-      "city_id": "ningbo",
-      "name_zh_tw": "寧波",
-      "gov_id": "gov_ming",
-      "trade_tax_rate": "0.02",
-      "harbor_depth": "shallow",
-      "specialty_goods": [
-        "tea",
-        "raw_silk",
-        "cloth",
-        "liquor",
-        "silk",
-        "porcelain"
-      ],
-      "initial_populations": {
-        "poor": 71,
-        "middle": 13,
-        "elite": 0,
-        "rich": 8
-      },
-      "housing_buildings": [
-        {
-          "building_id": "h_ningbo_core",
-          "beds": 108,
-          "location_score": 100
-        },
-        {
-          "building_id": "h_ningbo_outer",
-          "beds": 72,
-          "location_score": 60
-        }
-      ],
-      "workshops": [
-        {
-          "workshop_id": "ws_ningbo_tea_1",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_tea_2",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_raw_silk_1",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_cloth_1",
-          "recipe_id": "ws_cloth",
-          "active_workers": 11,
-          "max_workers": 30
-        }
-      ],
-      "initial_stocks": {
-        "rice": 55,
-        "salt": 20,
-        "tea": 110,
-        "sugar": 12,
-        "timber": 5,
-        "bricks": 7,
-        "ore": 0,
-        "hemp": 173,
-        "raw_silk": 35,
-        "spices": 4,
-        "meat": 13,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 30,
-        "tung_oil": 0,
-        "porcelain": 6,
-        "silk": 6,
-        "lacquerware": 6
-      },
-      "status": "待定（L3A-5 幼苗平衡重分配）",
-      "governor_account": null,
-      "shipyard_tier": "small",
-      "shipyard_regions": [
-        "jiangnan",
-        "ming_coastal"
-      ]
-    },
-    {
-      "city_id": "fuzhou",
-      "name_zh_tw": "福州",
-      "gov_id": "gov_ming",
-      "trade_tax_rate": "0.02",
-      "harbor_depth": "deep",
-      "specialty_goods": [
-        "tea",
-        "timber",
-        "hemp",
-        "cloth",
-        "tung_oil"
-      ],
-      "initial_populations": {
-        "poor": 115,
-        "middle": 24,
-        "elite": 0,
-        "rich": 6
-      },
-      "housing_buildings": [
-        {
-          "building_id": "h_fuzhou_core",
-          "beds": 150,
-          "location_score": 100
-        },
-        {
-          "building_id": "h_fuzhou_outer",
-          "beds": 100,
-          "location_score": 60
-        }
-      ],
-      "workshops": [
-        {
-          "workshop_id": "ws_fuzhou_tea_1",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_timber_1",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_timber_2",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_hemp_1",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_hemp_2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_cloth_1",
-          "recipe_id": "ws_cloth",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_fuzhou_tung_oil_1",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        }
-      ],
-      "initial_stocks": {
-        "rice": 83,
-        "salt": 31,
-        "tea": 55,
-        "sugar": 18,
-        "timber": 141,
-        "bricks": 15,
-        "ore": 0,
-        "hemp": 110,
-        "raw_silk": 0,
-        "spices": 3,
-        "meat": 12,
-        "liquor": 15,
-        "tools": 8,
-        "cloth": 30,
-        "tung_oil": 30,
-        "porcelain": 5,
-        "silk": 5,
-        "lacquerware": 5
-      },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
-      "governor_account": null,
-      "shipyard_tier": "medium",
-      "shipyard_regions": [
-        "fujian",
-        "ming_coastal"
-      ]
-    },
-    {
-      "city_id": "yuegang",
-      "name_zh_tw": "月港",
-      "gov_id": "gov_ming",
-      "trade_tax_rate": "0.02",
-      "harbor_depth": "shallow",
-      "specialty_goods": [
-        "sugar",
-        "bricks",
-        "raw_silk",
-        "liquor",
-        "porcelain"
-      ],
-      "initial_populations": {
-        "poor": 71,
-        "middle": 13,
-        "elite": 8,
-        "rich": 6
-      },
-      "housing_buildings": [
-        {
-          "building_id": "h_yuegang_core",
-          "beds": 108,
-          "location_score": 100
-        },
-        {
-          "building_id": "h_yuegang_outer",
-          "beds": 72,
-          "location_score": 60
-        }
-      ],
-      "workshops": [
-        {
-          "workshop_id": "ws_yuegang_sugar_1",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk_1",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_bricks_1",
-          "recipe_id": "ws_bricks",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_liquor_1",
-          "recipe_id": "ws_liquor",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_porcelain_1",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        }
-      ],
-      "initial_stocks": {
-        "rice": 140,
-        "salt": 20,
-        "tea": 18,
-        "sugar": 55,
-        "timber": 91,
-        "bricks": 48,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 35,
-        "spices": 5,
-        "meat": 12,
-        "liquor": 30,
-        "tools": 51,
-        "cloth": 14,
-        "tung_oil": 0,
-        "porcelain": 21,
-        "silk": 6,
-        "lacquerware": 6
-      },
-      "status": "待定（L3A-5 幼苗平衡重分配）",
-      "governor_account": null,
-      "shipyard_tier": "small",
-      "shipyard_regions": [
-        "fujian",
-        "ming_coastal"
-      ]
-    },
-    {
-      "city_id": "guangzhou",
-      "name_zh_tw": "廣州",
-      "gov_id": "gov_ming",
-      "trade_tax_rate": "0.02",
-      "harbor_depth": "deep",
-      "specialty_goods": [
-        "rice",
-        "raw_silk",
-        "tools",
-        "cloth",
-        "silk",
-        "porcelain",
-        "weapons"
-      ],
-      "initial_populations": {
-        "poor": 52,
-        "middle": 24,
-        "elite": 22,
-        "rich": 10
-      },
-      "housing_buildings": [
-        {
-          "building_id": "h_guangzhou_core",
-          "beds": 126,
-          "location_score": 100
-        },
-        {
-          "building_id": "h_guangzhou_outer",
-          "beds": 84,
-          "location_score": 60
-        }
-      ],
-      "workshops": [
-        {
-          "workshop_id": "ws_guangzhou_rice_1",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_raw_silk_1",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_tools_1",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_cloth_1",
-          "recipe_id": "ws_cloth",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_silk_1",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_silk_2",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_guangzhou_porcelain_1",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        }
-      ],
-      "initial_stocks": {
-        "rice": 109,
-        "salt": 26,
-        "tea": 14,
-        "sugar": 14,
-        "timber": 93,
-        "bricks": 9,
-        "ore": 134,
-        "hemp": 135,
-        "raw_silk": 59,
-        "spices": 11,
-        "meat": 28,
-        "liquor": 23,
-        "tools": 51,
-        "cloth": 78,
-        "tung_oil": 0,
-        "porcelain": 22,
-        "silk": 42,
-        "lacquerware": 12
-      },
-      "status": "待定（L3B v6 廣州補入米特產與開局米坊）",
-      "governor_account": null,
-      "shipyard_tier": "medium",
-      "shipyard_regions": [
-        "guangdong",
-        "ming_coastal"
-      ]
-    },
-    {
-      "city_id": "hongkong",
-      "name_zh_tw": "香港",
-      "gov_id": "gov_hongkong",
-      "trade_tax_rate": "0.02",
-      "harbor_depth": "deep",
-      "specialty_goods": [
-        "salt",
-        "spices",
-        "meat",
-        "lacquerware",
-        "cannons"
-      ],
-      "initial_populations": {
-        "poor": 49,
-        "middle": 13,
-        "elite": 0,
-        "rich": 8
-      },
-      "housing_buildings": [
-        {
-          "building_id": "h_hongkong_core",
-          "beds": 84,
-          "location_score": 100
-        },
-        {
-          "building_id": "h_hongkong_outer",
-          "beds": 56,
-          "location_score": 60
-        }
-      ],
-      "workshops": [
-        {
-          "workshop_id": "ws_hongkong_salt_1",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_spices_1",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_meat_1",
-          "recipe_id": "ws_meat",
-          "active_workers": 11,
-          "max_workers": 30
-        }
-      ],
-      "initial_stocks": {
-        "rice": 41,
-        "salt": 88,
-        "tea": 9,
-        "sugar": 9,
-        "timber": 4,
-        "bricks": 8,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 22,
-        "meat": 30,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 8,
-        "tung_oil": 0,
-        "porcelain": 6,
-        "silk": 6,
-        "lacquerware": 6
-      },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
-      "governor_account": null,
-      "shipyard_tier": "medium",
-      "shipyard_regions": [
-        "guangdong",
-        "ming_coastal"
-      ]
-    },
-    {
       "city_id": "anping",
       "name_zh_tw": "大員",
-      "gov_id": "gov_taiwan",
+      "gov_id": "circle_east_sea",
+      "trade_circle_id": "circle_east_sea",
+      "local_polity_label": "東番海商公所",
+      "governor_title": "會館總董",
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
@@ -1378,11 +3950,13 @@
         "tools": 3,
         "cloth": 3,
         "tung_oil": 0,
+        "weapons": 0,
         "porcelain": 5,
         "silk": 5,
-        "lacquerware": 5
+        "lacquerware": 5,
+        "cannons": 0
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "small",
       "shipyard_regions": [
@@ -1391,194 +3965,198 @@
       ]
     },
     {
-      "city_id": "manila",
-      "name_zh_tw": "馬尼拉",
-      "gov_id": "gov_spanish_luzon",
+      "city_id": "sakai",
+      "name_zh_tw": "堺",
+      "gov_id": "circle_japan",
+      "trade_circle_id": "circle_japan",
+      "local_polity_label": "日本幕府",
+      "governor_title": "會館總董",
       "trade_tax_rate": "0.02",
-      "harbor_depth": "deep",
+      "harbor_depth": "shallow",
       "specialty_goods": [
-        "sugar",
-        "ore",
-        "hemp",
-        "meat",
-        "weapons"
+        "bricks",
+        "tools",
+        "cloth",
+        "liquor",
+        "weapons",
+        "cannons"
       ],
       "initial_populations": {
-        "poor": 137,
-        "middle": 13,
+        "poor": 27,
+        "middle": 24,
         "elite": 0,
         "rich": 8
       },
       "housing_buildings": [
         {
-          "building_id": "h_manila_core",
-          "beds": 162,
+          "building_id": "h_sakai_core",
+          "beds": 72,
           "location_score": 100
         },
         {
-          "building_id": "h_manila_outer",
-          "beds": 108,
+          "building_id": "h_sakai_outer",
+          "beds": 48,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_manila_sugar_1",
-          "recipe_id": "ws_sugar",
+          "workshop_id": "ws_sakai_bricks_1",
+          "recipe_id": "ws_bricks",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_1",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "workshop_id": "ws_sakai_tools_1",
+          "recipe_id": "ws_tools",
+          "active_workers": 11,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_1",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_meat_1",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_sakai_liquor_1",
+          "recipe_id": "ws_liquor",
           "active_workers": 11,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 91,
-        "salt": 118,
-        "tea": 19,
-        "sugar": 55,
-        "timber": 7,
-        "bricks": 16,
-        "ore": 110,
-        "hemp": 165,
+        "rice": 119,
+        "salt": 13,
+        "tea": 8,
+        "sugar": 50,
+        "timber": 45,
+        "bricks": 48,
+        "ore": 134,
+        "hemp": 0,
         "raw_silk": 0,
         "spices": 4,
-        "meat": 30,
-        "liquor": 12,
-        "tools": 9,
-        "cloth": 8,
+        "meat": 13,
+        "liquor": 30,
+        "tools": 30,
+        "cloth": 14,
         "tung_oil": 0,
+        "weapons": "0",
         "porcelain": 6,
         "silk": 6,
-        "lacquerware": 6
+        "lacquerware": 6,
+        "cannons": "0"
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
-      "shipyard_tier": "medium",
+      "shipyard_tier": "small",
       "shipyard_regions": [
-        "european_colonial"
+        "japan"
       ]
     },
     {
-      "city_id": "brunei",
-      "name_zh_tw": "汶萊",
-      "gov_id": "gov_brunei",
+      "city_id": "nagasaki",
+      "name_zh_tw": "長崎",
+      "gov_id": "circle_japan",
+      "trade_circle_id": "circle_japan",
+      "local_polity_label": "日本幕府",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
-      "harbor_depth": "shallow",
+      "harbor_depth": "deep",
       "specialty_goods": [
         "salt",
-        "timber",
-        "spices",
-        "tung_oil"
+        "ore",
+        "meat",
+        "liquor",
+        "lacquerware",
+        "cannons"
       ],
       "initial_populations": {
         "poor": 71,
         "middle": 13,
-        "elite": 0,
-        "rich": 4
+        "elite": 15,
+        "rich": 8
       },
       "housing_buildings": [
         {
-          "building_id": "h_brunei_core",
-          "beds": 102,
+          "building_id": "h_nagasaki_core",
+          "beds": 108,
           "location_score": 100
         },
         {
-          "building_id": "h_brunei_outer",
-          "beds": 68,
+          "building_id": "h_nagasaki_outer",
+          "beds": 72,
           "location_score": 60
         }
       ],
       "workshops": [
         {
-          "workshop_id": "ws_brunei_salt_1",
+          "workshop_id": "ws_nagasaki_salt_1",
           "recipe_id": "ws_salt",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_timber_1",
-          "recipe_id": "ws_timber",
+          "workshop_id": "ws_nagasaki_ore_1",
+          "recipe_id": "ws_ore",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_spices_1",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_nagasaki_ore_2",
+          "recipe_id": "ws_ore",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_tung_oil_1",
-          "recipe_id": "ws_tung_oil",
+          "workshop_id": "ws_nagasaki_meat_1",
+          "recipe_id": "ws_meat",
           "active_workers": 11,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_nagasaki_lacquerware_1",
+          "recipe_id": "ws_lacquerware",
+          "active_workers": 7,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_nagasaki_cannons_1",
+          "recipe_id": "ws_cannons",
+          "active_workers": 7,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 50,
-        "salt": 88,
-        "tea": 11,
-        "sugar": 11,
-        "timber": 94,
-        "bricks": 9,
-        "ore": 0,
+        "rice": 58,
+        "salt": 92,
+        "tea": 13,
+        "sugar": 13,
+        "timber": "45",
+        "bricks": 12,
+        "ore": 110,
         "hemp": 0,
         "raw_silk": 0,
-        "spices": 22,
-        "meat": 7,
-        "liquor": 6,
-        "tools": 7,
-        "cloth": 6,
-        "tung_oil": 30,
-        "porcelain": 3,
-        "silk": 3,
-        "lacquerware": 3
+        "spices": 33,
+        "meat": 30,
+        "liquor": 14,
+        "tools": 13,
+        "cloth": 16,
+        "tung_oil": 43,
+        "weapons": 0,
+        "porcelain": 7,
+        "silk": 7,
+        "lacquerware": 21,
+        "cannons": "12"
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
-      "shipyard_tier": "small",
+      "shipyard_tier": "medium",
       "shipyard_regions": [
-        "nanyang"
+        "japan"
       ]
     },
     {
       "city_id": "hoian",
       "name_zh_tw": "會安",
-      "gov_id": "gov_quangnam",
+      "gov_id": "circle_nanyang",
+      "trade_circle_id": "circle_nanyang",
+      "local_polity_label": "廣南國",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
@@ -1654,11 +4232,13 @@
         "tools": 3,
         "cloth": 3,
         "tung_oil": 0,
+        "weapons": 0,
         "porcelain": 5,
         "silk": 5,
-        "lacquerware": 5
+        "lacquerware": 5,
+        "cannons": 0
       },
-      "status": "待定（L3A-5 幼苗平衡重分配）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "small",
       "shipyard_regions": [
@@ -1668,7 +4248,10 @@
     {
       "city_id": "ayutthaya",
       "name_zh_tw": "大城",
-      "gov_id": "gov_siam",
+      "gov_id": "circle_nanyang",
+      "trade_circle_id": "circle_nanyang",
+      "local_polity_label": "暹羅王國",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
@@ -1681,7 +4264,7 @@
       ],
       "initial_populations": {
         "poor": 203,
-        "middle": 13,
+        "middle": 24,
         "elite": 0,
         "rich": 6
       },
@@ -1757,6 +4340,12 @@
           "recipe_id": "ws_tools",
           "active_workers": 11,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_weapons_1",
+          "recipe_id": "ws_weapons",
+          "active_workers": 11,
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1775,11 +4364,13 @@
         "tools": 30,
         "cloth": 7,
         "tung_oil": 0,
+        "weapons": 24,
         "porcelain": 5,
         "silk": 5,
-        "lacquerware": 5
+        "lacquerware": 5,
+        "cannons": 0
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "small",
       "shipyard_regions": [
@@ -1787,21 +4378,429 @@
       ]
     },
     {
+      "city_id": "brunei",
+      "name_zh_tw": "汶萊",
+      "gov_id": "circle_nanyang",
+      "trade_circle_id": "circle_nanyang",
+      "local_polity_label": "汶萊蘇丹國",
+      "governor_title": "甲必丹",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "shallow",
+      "specialty_goods": [
+        "salt",
+        "timber",
+        "spices",
+        "tung_oil"
+      ],
+      "initial_populations": {
+        "poor": 71,
+        "middle": 13,
+        "elite": 0,
+        "rich": 4
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_brunei_core",
+          "beds": 102,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_outer",
+          "beds": 68,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_brunei_salt_1",
+          "recipe_id": "ws_salt",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_brunei_tung_oil_1",
+          "recipe_id": "ws_tung_oil",
+          "active_workers": 11,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 50,
+        "salt": 88,
+        "tea": 11,
+        "sugar": 11,
+        "timber": 94,
+        "bricks": 9,
+        "ore": 0,
+        "hemp": 0,
+        "raw_silk": 0,
+        "spices": 22,
+        "meat": 7,
+        "liquor": 6,
+        "tools": 7,
+        "cloth": 6,
+        "tung_oil": 30,
+        "weapons": 0,
+        "porcelain": 3,
+        "silk": 3,
+        "lacquerware": 3,
+        "cannons": 0
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "nanyang"
+      ]
+    },
+    {
+      "city_id": "makassar",
+      "name_zh_tw": "望加錫",
+      "gov_id": "circle_nanyang",
+      "trade_circle_id": "circle_nanyang",
+      "local_polity_label": "望加錫蘇丹國",
+      "governor_title": "甲必丹",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "deep",
+      "specialty_goods": [
+        "rice",
+        "salt",
+        "timber",
+        "spices",
+        "tung_oil"
+      ],
+      "initial_populations": {
+        "poor": 115,
+        "middle": 13,
+        "elite": 0,
+        "rich": 6
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_makassar_core",
+          "beds": 108,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_outer",
+          "beds": 72,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_makassar_rice_1",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_spices_2",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_tung_oil_1",
+          "recipe_id": "ws_tung_oil",
+          "active_workers": 11,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 110,
+        "salt": 35,
+        "tea": 18,
+        "sugar": 16,
+        "timber": 55,
+        "bricks": 20,
+        "ore": 28,
+        "hemp": 20,
+        "raw_silk": 10,
+        "spices": 44,
+        "meat": 18,
+        "liquor": 16,
+        "tools": 18,
+        "cloth": 18,
+        "tung_oil": 30,
+        "weapons": 6,
+        "porcelain": 8,
+        "silk": 8,
+        "lacquerware": 8,
+        "cannons": 2
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "small",
+      "shipyard_regions": [
+        "nanyang"
+      ]
+    },
+    {
+      "city_id": "aceh",
+      "name_zh_tw": "亞齊",
+      "gov_id": "circle_nanyang",
+      "trade_circle_id": "circle_nanyang",
+      "local_polity_label": "亞齊蘇丹國",
+      "governor_title": "甲必丹",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "deep",
+      "specialty_goods": [
+        "rice",
+        "timber",
+        "ore",
+        "spices",
+        "cloth",
+        "cannons"
+      ],
+      "initial_populations": {
+        "poor": 137,
+        "middle": 0,
+        "elite": 0,
+        "rich": 6
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_aceh_core",
+          "beds": 108,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_outer",
+          "beds": 72,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_aceh_rice_1",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_rice_2",
+          "recipe_id": "ws_rice",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_timber_1",
+          "recipe_id": "ws_timber",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_ore_1",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_spices_1",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_spices_2",
+          "recipe_id": "ws_spices",
+          "active_workers": 22,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 90,
+        "salt": 35,
+        "tea": 18,
+        "sugar": 16,
+        "timber": 45,
+        "bricks": 20,
+        "ore": "41",
+        "hemp": "0",
+        "raw_silk": 10,
+        "spices": 44,
+        "meat": 18,
+        "liquor": 16,
+        "tools": "25",
+        "cloth": "8",
+        "tung_oil": 14,
+        "weapons": "0",
+        "porcelain": 8,
+        "silk": 8,
+        "lacquerware": 8,
+        "cannons": "0"
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "nanyang"
+      ]
+    },
+    {
+      "city_id": "manila",
+      "name_zh_tw": "馬尼拉",
+      "gov_id": "circle_western",
+      "trade_circle_id": "circle_western",
+      "local_polity_label": "西屬呂宋",
+      "governor_title": "甲必丹",
+      "trade_tax_rate": "0.02",
+      "harbor_depth": "deep",
+      "specialty_goods": [
+        "sugar",
+        "ore",
+        "hemp",
+        "meat",
+        "weapons"
+      ],
+      "initial_populations": {
+        "poor": 137,
+        "middle": 24,
+        "elite": 0,
+        "rich": 8
+      },
+      "housing_buildings": [
+        {
+          "building_id": "h_manila_core",
+          "beds": 162,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_outer",
+          "beds": 108,
+          "location_score": 60
+        }
+      ],
+      "workshops": [
+        {
+          "workshop_id": "ws_manila_sugar_1",
+          "recipe_id": "ws_sugar",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_ore_1",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_ore_2",
+          "recipe_id": "ws_ore",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_1",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_2",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_hemp_3",
+          "recipe_id": "ws_hemp",
+          "active_workers": 22,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_meat_1",
+          "recipe_id": "ws_meat",
+          "active_workers": 11,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_manila_weapons_1",
+          "recipe_id": "ws_weapons",
+          "active_workers": 11,
+          "max_workers": 30
+        }
+      ],
+      "initial_stocks": {
+        "rice": 91,
+        "salt": 118,
+        "tea": 19,
+        "sugar": 55,
+        "timber": 45,
+        "bricks": 16,
+        "ore": 110,
+        "hemp": 165,
+        "raw_silk": 0,
+        "spices": 4,
+        "meat": 30,
+        "liquor": 12,
+        "tools": 25,
+        "cloth": 8,
+        "tung_oil": 0,
+        "weapons": 24,
+        "porcelain": 6,
+        "silk": 6,
+        "lacquerware": 6,
+        "cannons": 0
+      },
+      "status": "Stage1_G9A",
+      "governor_account": null,
+      "shipyard_tier": "medium",
+      "shipyard_regions": [
+        "european_colonial"
+      ]
+    },
+    {
       "city_id": "melaka",
       "name_zh_tw": "麻六甲",
-      "gov_id": "gov_melaka",
+      "gov_id": "circle_western",
+      "trade_circle_id": "circle_western",
+      "local_polity_label": "佛郎機麻六甲",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
       "harbor_depth": "deep",
       "specialty_goods": [
         "salt",
         "ore",
         "spices",
-        "tools"
+        "tools",
+        "cannons"
       ],
       "initial_populations": {
         "poor": 93,
         "middle": 13,
-        "elite": 0,
+        "elite": 8,
         "rich": 6
       },
       "housing_buildings": [
@@ -1846,6 +4845,12 @@
           "recipe_id": "ws_tools",
           "active_workers": 11,
           "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_cannons_1",
+          "recipe_id": "ws_cannons",
+          "active_workers": 7,
+          "max_workers": 30
         }
       ],
       "initial_stocks": {
@@ -1853,7 +4858,7 @@
         "salt": 88,
         "tea": 14,
         "sugar": 14,
-        "timber": 5,
+        "timber": "45",
         "bricks": 12,
         "ore": 110,
         "hemp": 0,
@@ -1864,11 +4869,13 @@
         "tools": 30,
         "cloth": 7,
         "tung_oil": 0,
+        "weapons": 0,
         "porcelain": 5,
         "silk": 5,
-        "lacquerware": 5
+        "lacquerware": 5,
+        "cannons": "12"
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "medium",
       "shipyard_regions": [
@@ -1879,7 +4886,10 @@
     {
       "city_id": "batavia",
       "name_zh_tw": "巴達維亞",
-      "gov_id": "gov_voc",
+      "gov_id": "circle_western",
+      "trade_circle_id": "circle_western",
+      "local_polity_label": "荷屬東印度",
+      "governor_title": "甲必丹",
       "trade_tax_rate": "0.02",
       "harbor_depth": "deep",
       "specialty_goods": [
@@ -1944,22 +4954,24 @@
         "salt": 22,
         "tea": 13,
         "sugar": 110,
-        "timber": 5,
+        "timber": 45,
         "bricks": 12,
-        "ore": 43,
+        "ore": 60,
         "hemp": 0,
         "raw_silk": 0,
         "spices": 24,
         "meat": 13,
         "liquor": 30,
-        "tools": 13,
+        "tools": 25,
         "cloth": 16,
         "tung_oil": 43,
+        "weapons": 0,
         "porcelain": 7,
         "silk": 7,
-        "lacquerware": 21
+        "lacquerware": 21,
+        "cannons": "0"
       },
-      "status": "待定（L3A-3 幼苗成長平衡版開局）",
+      "status": "Stage1_G9A",
       "governor_account": null,
       "shipyard_tier": "medium",
       "shipyard_regions": [
@@ -1968,88 +4980,6 @@
     }
   ],
   "traders": [
-    {
-      "trader_id": "trader_guangzhou_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_guangzhou_1",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_guangzhou_1_aux1",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_1_aux1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_guangzhou_1_aux2",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_guangzhou_2",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_guangzhou_2",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_2",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_guangzhou_2_aux1",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_2_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_guangzhou_2_aux2",
-          "home_port_id": "guangzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_guangzhou_2_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
     {
       "trader_id": "trader_ningbo_1",
       "archetype": "trunk_merchant",
@@ -2412,47 +5342,6 @@
           "ships": [
             {
               "ship_id": "ship_naha_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_fuzhou_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_fuzhou_1",
-          "home_port_id": "fuzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_fuzhou_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_fuzhou_1_aux1",
-          "home_port_id": "fuzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_fuzhou_1_aux1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_fuzhou_1_aux2",
-          "home_port_id": "fuzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_fuzhou_1_aux2",
               "ship_type_id": "niaochuan"
             }
           ]
@@ -2869,6 +5758,252 @@
         }
       ],
       "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
+    },
+    {
+      "trader_id": "trader_hongkong_2",
+      "archetype": "regional_staple",
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_hongkong_2",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_hongkong_2_s1",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_hongkong_2_aux1",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_hongkong_2_aux1_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_hongkong_2_aux2",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_hongkong_2_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "trader_id": "trader_dengzhou_1",
+      "archetype": "trunk_merchant",
+      "initial_cash": "50000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_dengzhou_1",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_1_s1",
+              "ship_type_id": "fuchuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_dengzhou_1_aux1",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_1_aux1_s1",
+              "ship_type_id": "guangchuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_dengzhou_1_aux2",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_1_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "trader_id": "trader_dengzhou_2",
+      "archetype": "regional_staple",
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_dengzhou_2",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_2_s1",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_dengzhou_2_aux1",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_2_aux1_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_dengzhou_2_aux2",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_dengzhou_2_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "trader_id": "trader_yazhou_1",
+      "archetype": "regional_staple",
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_yazhou_1",
+          "home_port_id": "yazhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_yazhou_1_s1",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_yazhou_1_aux1",
+          "home_port_id": "yazhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_yazhou_1_aux1_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_yazhou_1_aux2",
+          "home_port_id": "yazhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_yazhou_1_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "trader_id": "trader_makassar_1",
+      "archetype": "trunk_merchant",
+      "initial_cash": "50000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_makassar_1",
+          "home_port_id": "makassar",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_makassar_1_s1",
+              "ship_type_id": "fuchuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_makassar_1_aux1",
+          "home_port_id": "makassar",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_makassar_1_aux1_s1",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_makassar_1_aux2",
+          "home_port_id": "makassar",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_makassar_1_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
+    },
+    {
+      "trader_id": "trader_aceh_1",
+      "archetype": "venture_arbitrageur",
+      "initial_cash": "50000",
+      "fleets": [
+        {
+          "fleet_id": "fleet_aceh_1",
+          "home_port_id": "aceh",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_aceh_1_s1",
+              "ship_type_id": "guangchuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_aceh_1_aux1",
+          "home_port_id": "aceh",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_aceh_1_aux1_s1",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        },
+        {
+          "fleet_id": "fleet_aceh_1_aux2",
+          "home_port_id": "aceh",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "fleet_aceh_1_aux2_s1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "Stage1_G9A"
     }
   ]
 }

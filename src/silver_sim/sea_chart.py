@@ -18,7 +18,8 @@ class SeaNodeType(str, Enum):
     """海圖節點類型（economy_v8.md §7.1）。"""
 
     PORT = "port"  # 城市港口（可停靠、交易與裝卸）
-    WAYPOINT = "waypoint"  # 海上要衝／轉折航點（純海路轉折點，不設市場）
+    WAYPOINT = "waypoint"  # 海上要衝／轉折航點（舊版相容名稱，不設市場）
+    CHOKEPOINT = "chokepoint"  # 海上要衝／海峽咽喉（Stage 1 雙層海道拓撲，不設市場）
 
 
 @dataclass(frozen=True, order=True)
@@ -35,12 +36,15 @@ class SeaNode:
 
 @dataclass(frozen=True)
 class SeaLane:
-    """有向固定航道邊（支援預設對稱雙向與未來順逆風不對稱格數及海況損耗倍率）。"""
+    """有向固定航道邊（支援預設對稱雙向與未來順逆風不對稱格數、海況損耗倍率與微觀航點陣列）。"""
 
     from_node_id: str
     to_node_id: str
     distance_cells: Fraction
     sea_condition_wear_mult: Fraction = Fraction(1, 1)
+    lane_id: str = ""
+    lane_category: str = "coastal"
+    track_points: tuple[tuple[int, int], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.from_node_id:
@@ -131,6 +135,10 @@ class VoyageState:
     current_segment_index: int
     remaining_segment_cells: Fraction
     eta_ticks: int
+    progress_raw: int = 0
+    dot_idx: int = 0
+    current_lane_id: str = ""
+    current_bucket_id: int = 0
 
     @classmethod
     def start(
@@ -154,14 +162,19 @@ class VoyageState:
             speed_cells_per_tick,
             min_voyage_ticks=min_voyage_ticks,
         )
+        first_seg = route.segments[0]
         return cls(
             route=route,
             departed_tick=departed_tick,
             speed_cells_per_tick=speed_cells_per_tick,
             remaining_total_cells=route.total_distance_cells,
             current_segment_index=0,
-            remaining_segment_cells=route.segments[0].distance_cells,
+            remaining_segment_cells=first_seg.distance_cells,
             eta_ticks=eta,
+            progress_raw=0,
+            dot_idx=0,
+            current_lane_id=first_seg.lane_id or f"{min(first_seg.from_node_id, first_seg.to_node_id)}__{max(first_seg.from_node_id, first_seg.to_node_id)}",
+            current_bucket_id=0,
         )
 
     def advance_one_tick(
@@ -181,12 +194,23 @@ class VoyageState:
         cursor = traveled
         seg_idx = 0
         seg_rem = Fraction(0)
+        seg_lane = self.route.segments[0]
         for idx, seg in enumerate(self.route.segments):
             if cursor < seg.distance_cells:
                 seg_idx = idx
                 seg_rem = seg.distance_cells - cursor
+                seg_lane = seg
                 break
             cursor -= seg.distance_cells
+
+        # 純整數離散航點進度映射（O(1) 單次整數除法）
+        seg_len = seg_lane.distance_cells
+        n_seg_dots = max(1, len(seg_lane.track_points) - 1) if seg_lane.track_points else 1
+        # 以 1000 為整數進度基底（與 qty_scale 獨立）
+        prog_raw = (cursor.numerator * 1000) // cursor.denominator if cursor.numerator > 0 else 0
+        seg_len_raw = (seg_len.numerator * 1000) // seg_len.denominator if seg_len.numerator > 0 else 1
+        dot_idx = min(n_seg_dots, max(0, (prog_raw * n_seg_dots) // max(1, seg_len_raw)))
+        lane_id = seg_lane.lane_id or f"{min(seg_lane.from_node_id, seg_lane.to_node_id)}__{max(seg_lane.from_node_id, seg_lane.to_node_id)}"
 
         next_eta = compute_voyage_ticks(
             new_remaining,
@@ -202,6 +226,10 @@ class VoyageState:
                 current_segment_index=seg_idx,
                 remaining_segment_cells=seg_rem,
                 eta_ticks=next_eta,
+                progress_raw=prog_raw,
+                dot_idx=dot_idx,
+                current_lane_id=lane_id,
+                current_bucket_id=0,
             ),
             False,
         )
@@ -251,7 +279,7 @@ class SeaChart:
             sorted(
                 nid
                 for nid, node in node_map.items()
-                if node.node_type is SeaNodeType.WAYPOINT
+                if node.node_type in (SeaNodeType.WAYPOINT, SeaNodeType.CHOKEPOINT)
             )
         )
         self._adj: dict[str, tuple[SeaLane, ...]] = {

@@ -887,6 +887,13 @@ class ShipbuildingManager:
                 f"Port {port_id!r} ({harbor_depth.value}) cannot build {ship_type_id!r}: "
                 f"{quote.rejection_reason}"
             )
+        pg = getattr(world, "polity_governance", None)
+        if pg is not None and pg.enabled:
+            st = self._ship_types[ship_type_id]
+            if st.ship_role not in AI_MERCHANT_SHIP_ROLES:
+                allowed, ws_reason = pg.can_commission_warship(port_id, buyer_account)
+                if not allowed:
+                    raise ShipbuildingEligibilityError(ws_reason)
 
         max_slots = fac.max_active_orders(self._config)
         if self.active_slot_count(port_id) >= max_slots:
@@ -1115,6 +1122,15 @@ class ShipbuildingManager:
             ):
                 base_px = self._base_prices[gid]
                 max_price = base_px * self._config.buy_order_price_multiplier
+                max_dynamic_px = Money.from_fraction(
+                    base_px * self._config.buy_order_max_price_multiplier,
+                    self._money_scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                ).to_fraction()
+                if isinstance(city.market.price_model, FiveBandPriceModel):
+                    good_ceiling = city.market.price_model.profile_of(gid).price_ceiling
+                    if max_dynamic_px > good_ceiling:
+                        max_dynamic_px = good_ceiling
                 bo = city.buy_order_book.create_order(
                     owner_account=fac.owner_account,
                     purpose=BuyOrderPurpose.SHIPBUILDING,
@@ -1126,6 +1142,7 @@ class ShipbuildingManager:
                     created_day=round_index,
                     destination_warehouse_id=None,
                     market_premium_multiplier=self._config.buy_order_market_premium_multiplier,
+                    max_dynamic_unit_price=max_dynamic_px,
                 )
                 order.buy_order_ids_by_good[gid] = bo.order_id
 

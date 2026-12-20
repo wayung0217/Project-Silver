@@ -53,8 +53,8 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
         reports.append(rep)
         assert rep["seed"] == seed
         assert rep["days"] == 5
-        assert rep["total_traders"] == 22
-        assert rep["total_fleets"] == 66
+        assert rep["total_traders"] == 25
+        assert rep["total_fleets"] == 75
         assert rep["trader_allow_negative_buy"] is False
         assert rep["broker_intel_enabled"] is True
         assert rep["milestone_days"] == [2, 5]
@@ -93,8 +93,8 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["max_daily_money_imbalance_raw"] == 0
             assert rl["max_daily_goods_imbalance_raw"] == 0
             assert rl["full_replay_money_imbalance_raw"] == 0
-            assert rl["initial_total_crew"] == 992
-            assert rl["current_total_crew"] == 992
+            assert rl["initial_total_crew"] == 1098
+            assert rl["current_total_crew"] == 1098
             assert rl["crew_mismatch_count"] == 0
             assert rl["zombie_fleets_count"] == 0
             assert rl["zombie_fleets_details"] == []
@@ -102,17 +102,17 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["relocating_overdue_fleets_details"] == []
             assert rl["max_trader_pnl_diff_raw"] == 0
             assert rl["fleet_time_mismatch_count"] == 0
-            assert len(m["cities"]) == 16
+            assert len(m["cities"]) == 18
             sample_city = m["cities"][0]
             assert "full_workshops_count" in sample_city
             assert "throttled_workshops_count" in sample_city
             assert "stopped_zero_workshops_count" in sample_city
             assert "city_capacity_bands_by_good" in sample_city
             assert "workshops_stopped_zero" in sample_city
-            assert len(m["goods"]) == 18
-            assert len(m["traders"]["records"]) == 22
+            assert len(m["goods"]) == 20
+            assert len(m["traders"]["records"]) == 25
             sc = m["shipping_capacity"]
-            assert sc["fleet_count"] == 66
+            assert sc["fleet_count"] == 75
             assert "rice_logistics" in sc
 
         out_json = tmp_path / f"l3b_seed_{seed}.json"

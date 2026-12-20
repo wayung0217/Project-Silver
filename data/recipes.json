@@ -184,11 +184,10 @@
       "worker_class": "elite",
       "output_per_worker_per_day": "0.085",
       "inputs_per_worker_per_day": {
-        "ore": "0.34",
-        "tools": "0.136",
-        "timber": "0.204"
+        "ore": "0.60",
+        "timber": "0.30"
       },
-      "status": "L3預留"
+      "status": "Stage1_G9A 去工具依賴校準"
     }
   ]
 }

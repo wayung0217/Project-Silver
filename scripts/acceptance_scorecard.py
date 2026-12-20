@@ -63,7 +63,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
-    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（各城快照）",
     "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
     "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
     "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
@@ -126,6 +126,7 @@ class AcceptanceScorecard:
     accounting_summary: dict[str, Any] | None = None
     shipbuilding_telemetry: dict[str, Any] | None = None
     city_name_by_id: dict[str, str] | None = None
+    stage1_telemetry: dict[str, Any] | None = None
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -474,7 +475,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         ("conservation", "一、守恆與對帳零誤差硬紅線"),
         ("livelihood", "二、人口、工坊與民生穩糧供給（實盤模式）"),
         ("clustering", "三、扎堆、撞車與交易品質"),
-        ("trader_health", "四、22 商實盤健康與流派生態平衡"),
+        ("trader_health", "四、散商實盤健康與流派生態平衡"),
         ("performance", "五、效能與算力預算"),
         ("hull_repair", "六、船體損耗與船塢維修（L4B）"),
         ("lighterage", "七、吃水與淺港駁船轉運（L4B.2）"),
@@ -753,7 +754,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         MetricSpec(
             "rice_shortage_city_days",
             "livelihood",
-            "全 16 城缺米合計城日",
+            "全港缺米合計城日",
             "城日",
             0,
             lambda b, d: _sum_city_field(b, d, "rice_shortage_days"),
@@ -761,7 +762,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         MetricSpec(
             "salt_shortage_city_days",
             "livelihood",
-            "全 16 城缺鹽合計城日",
+            "全港缺鹽合計城日",
             "城日",
             0,
             lambda b, d: _sum_city_field(b, d, "salt_shortage_days"),
@@ -914,7 +915,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         MetricSpec(
             "traders_total_net_profit_whole",
             "trader_health",
-            "22 商實盤總淨利",
+            "散商實盤總淨利",
             "元",
             1,
             _trader_net_profit_total,
@@ -922,7 +923,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         MetricSpec(
             "weakest_trader_final_cash_whole",
             "trader_health",
-            "22 商最弱期末現金",
+            "散商最弱期末現金",
             "元",
             1,
             _trader_weakest_cash,
@@ -1074,7 +1075,7 @@ def build_metric_registry() -> tuple[tuple[tuple[str, str], ...], tuple[MetricSp
         MetricSpec(
             "repair_cost_vs_crew_wage_pct",
             "hull_repair",
-            "22 商修船總支出佔水手總薪資比例",
+            "散商修船總支出佔水手總薪資比例",
             "%",
             1,
             lambda b, d: _hull_num(b, d, "repair_cost_vs_crew_wage_pct"),
@@ -1693,15 +1694,15 @@ def _extract_timeline(
         ("mothballed_workshops", "停產封存工坊數", "座", 0),
         ("built_housing", "累計 D1 完工住宅", "棟", 0),
         ("built_workshops", "累計 D1 完工工坊", "座", 0),
-        ("rice_shortage_days", "全 16 城累計缺米", "城日", 0),
-        ("salt_shortage_days", "全 16 城累計缺鹽", "城日", 0),
+        ("rice_shortage_days", "全港累計缺米", "城日", 0),
+        ("salt_shortage_days", "全港累計缺鹽", "城日", 0),
         ("total_ships", "散商總船數", "艘", 0),
         ("ships_added_total", "累計動態新增船數", "艘", 0),
         ("total_cargo_capacity_space", "總載貨倉容", "格", 0),
         ("total_standard_crew", "總水手人數", "人", 0),
-        ("total_trader_cash_whole", "22 商合計現金", "元", 1),
-        ("total_net_profit_whole", "22 商累計實盤淨利", "元", 1),
-        ("weakest_trader_cash_whole", "22 商最弱現金", "元", 1),
+        ("total_trader_cash_whole", "全部散商合計現金", "元", 1),
+        ("total_net_profit_whole", "全部散商累計實盤淨利", "元", 1),
+        ("weakest_trader_cash_whole", "全部散商最弱現金", "元", 1),
         ("profitable_count", "正盈餘商人數", "人", 0),
         ("same_good_clustering_3plus_pct", "出發同貨 3+ 扎堆率", "%", 1),
         ("stop_loss_local_liquidations", "7A 就地斬倉次數", "次", 0),
@@ -1712,8 +1713,8 @@ def _extract_timeline(
         ("dockyard_wallet_balance_whole", "獨立船塢錢包累計吸金", "元", 1),
         ("extra_repair_ship_days_pct", "額外停塢佔總船日", "%", 2),
         ("emergency_credit_repair_events", "紅線掛帳急救次數", "次", 0),
-        ("traders_gross_margin_pct", "22 商整體毛利率", "%", 1),
-        ("traders_operating_net_margin_pct", "22 商整體營業純利率", "%", 1),
+        ("traders_gross_margin_pct", "散商整體毛利率", "%", 1),
+        ("traders_operating_net_margin_pct", "散商整體營業純利率", "%", 1),
         ("lighterage_wallet_balance_whole", "獨立駁船錢包累計吸金", "元", 1),
     )
 
@@ -2457,6 +2458,14 @@ def extract_scorecard(
         ):
             city_name_map[cid_val] = cname_val
 
+    s1_tel_val: dict[str, Any] | None = None
+    if long_horizon_json is not None:
+        s1_ms = _as_list(long_horizon_json.get("milestones"))
+        if s1_ms:
+            s1_tel_val = _as_dict(s1_ms[-1].get("stage1_telemetry"))
+    if s1_tel_val is None and eff_base is not None:
+        s1_tel_val = _as_dict(eff_base.get("stage1_telemetry"))
+
     return AcceptanceScorecard(
         schema_version="l4c_acceptance_scorecard_v4",
         groups=groups,
@@ -2478,6 +2487,7 @@ def extract_scorecard(
         accounting_summary=_accounting_sum(eff_base, diag_json),
         shipbuilding_telemetry=_shipbuilding_tel(eff_base, diag_json),
         city_name_by_id=city_name_map or None,
+        stage1_telemetry=s1_tel_val,
     )
 
 
@@ -2674,15 +2684,15 @@ def format_scorecard_markdown(
             ab = _as_dict(tr_arch.get(ak))
             if ab is not None:
                 _append_pnl_row(arch_label_map.get(ak, ak), ab)
-        _append_pnl_row("**22 商合計 (traders_total)**", tr_tot)
+        _append_pnl_row("**全部散商合計 (traders_total)**", tr_tot)
         if has_four_acct_tbl:
             _append_pnl_row(
-                f"16 城市場結算池 ({cities_tot.get('city_count', 16)}城合計)",
+                f"城市市場結算池 ({cities_tot.get('city_count', 0)}城合計)",
                 cities_tot,
             )
             if cl_tot is not None:
                 _append_pnl_row(
-                    f"16 城獨立城主合計 ({cl_tot.get('city_lord_count', 16)}城)",
+                    f"獨立城主合計 ({cl_tot.get('city_lord_count', 0)}城)",
                     cl_tot,
                 )
             if cl_ws_div is not None:
@@ -2691,12 +2701,12 @@ def format_scorecard_markdown(
                 _append_pnl_row("└─ 城主：住宅收租分部", cl_h_div)
             if ct_tot is not None:
                 _append_pnl_row(
-                    f"16 城城市金庫合計 ({ct_tot.get('city_treasury_count', 16)}城)",
+                    f"城市金庫合計 ({ct_tot.get('city_treasury_count', 0)}城)",
                     ct_tot,
                 )
         else:
             _append_pnl_row(
-                f"16 城城市公庫 ({cities_tot.get('city_count', 16)}城合計)", cities_tot
+                f"城市公庫 ({cities_tot.get('city_count', 0)}城合計)", cities_tot
             )
         _append_pnl_row("各政權稅收專戶合計", gov_tot)
         _append_pnl_row("獨立船塢業主專戶合計", dock_tot)
@@ -2951,7 +2961,7 @@ def format_scorecard_markdown(
                 f"修 {_fmt_num(sh.get('ship_repair'), 0)} / 駁 {_fmt_num(sh.get('lighterage_fee'), 0)}"
             )
             lines.append(
-                f"| **開船貿易（22 商合計）** | {_fmt_num(sh.get('total_revenue'), 1)} | "
+                f"| **開船貿易（全部散商合計）** | {_fmt_num(sh.get('total_revenue'), 1)} | "
                 f"{_fmt_num(sh.get('cogs'), 1)} | {_fmt_num(sh.get('gross_profit'), 1)} | "
                 f"{_fmt_pct_cell(sh.get('gross_margin_pct'))} | {sh_opex_desc} | "
                 f"{_fmt_num(sh.get('operating_net_profit'), 1)} | "
@@ -3016,7 +3026,7 @@ def format_scorecard_markdown(
         if cl_by_city:
             lines.extend(
                 [
-                    "### 5. 16 城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表",
+                    "### 5. 各城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表",
                     "",
                     "| 城市 | 城主期末現金(元) | 歷史最低谷(元) | 觸及2萬擋建(住/工) | 工坊純利(元) | 工坊純利率% | 住宅淨租(元) | 收租年化ROI% | 蓋房／建廠 CapEx(元) | 金庫地租(元) | 金庫貿易稅(元) | 金庫期末公帑(元) |",
                     "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -3202,7 +3212,7 @@ def format_scorecard_markdown(
         if by_port_rows:
             lines.extend(
                 [
-                    "### A3. 全 16 港造船廠產能坪效與財務明細",
+                    "### A3. 全港造船廠產能坪效與財務明細",
                     "",
                     "| 港口 | 水深/規模 | 接單/船台 | 下單/完工/交船/退單 | 期末(待/籌/台/建/領) | 稼動率% | 拒收 | 自給率% | 外包費(元) | 淨營收(元) | COGS(元) | 毛利率% | 單台年均毛利(元) |",
                     "|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -3426,6 +3436,26 @@ def format_scorecard_markdown(
                 base_row = f"{base_row} {iv_cells} |"
             lines.append(base_row)
         lines.append("")
+
+    # Stage 1 (G9A): 通商圈港政、官府採辦與軍械鏈摘要
+    s1_tel = scorecard.stage1_telemetry
+    if s1_tel is not None:
+        pg_t = _as_dict(s1_tel.get("polity_governance")) or {}
+        op_t = _as_dict(s1_tel.get("official_procurement")) or {}
+        ord_t = _as_dict(s1_tel.get("ordnance_health")) or {}
+        lines.extend(
+            [
+                "",
+                "## Stage 1（G9A）：五大通商圈港政、官府採辦與軍械鏈摘要",
+                "",
+                f"- **港政與商首**：通商圈 `{pg_t.get('circle_count', 0)}` 個、在任商首 `{pg_t.get('governors_appointed_count', 0)}` 港、累計評定 `{pg_t.get('review_count', 0)}` 次、進行中港務工程 `{len(pg_t.get('active_port_projects', []) or [])}` 項、竣工 `{pg_t.get('completed_port_projects_count', 0)}` 項",
+                f"- **散商商引階梯（trader×circle 分佈）**：`{pg_t.get('trader_tier_distribution', {})}`｜最高階分佈：`{pg_t.get('trader_max_tier_distribution', {})}`",
+                f"- **官府採辦**：上貢 `{op_t.get('tribute_count', 0)}` 筆合計 `{_fmt_num(op_t.get('tribute_total_whole'), 2)}` 兩、發單 `{op_t.get('issued_order_count', 0)}` 張、交貨金額 `{_fmt_num(op_t.get('delivered_cash_whole'), 2)}` 兩、逾期撤單 `{op_t.get('expired_order_count', 0)}` 張",
+                f"- **五大 GOV 錢包餘額**：`{op_t.get('gov_balances_whole', {})}`｜凍結保留：`{op_t.get('gov_reserved_whole', {})}`",
+                f"- **軍械鏈（weapons / cannons）**：`{ord_t}`",
+                "",
+            ]
+        )
 
     return "\n".join(lines)
 

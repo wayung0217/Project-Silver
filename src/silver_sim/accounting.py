@@ -856,6 +856,7 @@ class AccountingEngine:
         gov_tax_raw: int,
         seller_cogs_raw: int,
         order_purpose_is_shipbuilding: bool = False,
+        order_purpose_is_official_procurement: bool = False,
         construction_kind: str | None = None,
     ) -> None:
         timings = self._phase_timings
@@ -954,6 +955,19 @@ class AccountingEngine:
                     nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = nf
                 nf.cogs_raw += gross_amount_raw
+        elif (
+            order_purpose_is_official_procurement
+            and gross_amount_raw > 0
+            and buyer_type is not AccountType.MARS_POOL
+        ):
+            by_b = (
+                gov_buckets.get(buyer_account.entity_id)
+                if buyer_type is AccountType.GOV
+                else acct_buckets.get(buyer_account)
+            )
+            if by_b is None:
+                by_b = self._acct_bucket(buyer_account)
+            by_b.non_operating_expense_raw += gross_amount_raw
 
         if city_tax_raw > 0:
             c_b = (
@@ -1101,6 +1115,35 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(buyer_account, None)
             if nf is not None:
                 nf.cogs_raw += trade_amount_raw
+
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_official_procurement_direct_buy(
+        self,
+        *,
+        city_account: AccountId,
+        gov_account: AccountId,
+        trade_amount_raw: int,
+        city_cogs_raw: int,
+    ) -> None:
+        """官府採辦向產地市場直購過剩現貨：城市認列銷貨營收／COGS，GOV 認列非營業支出。"""
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+
+        c_b = self._acct_bucket(city_account)
+        c_b.sales_revenue_raw += trade_amount_raw
+        c_b.cogs_raw += city_cogs_raw
+
+        if gov_account.account_type is not AccountType.MARS_POOL:
+            g_b = (
+                self._gov_buckets.get(gov_account.entity_id)
+                if gov_account.account_type is AccountType.GOV
+                else self._acct_buckets.get(gov_account)
+            )
+            if g_b is None:
+                g_b = self._acct_bucket(gov_account)
+            g_b.non_operating_expense_raw += trade_amount_raw
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1254,6 +1297,22 @@ class AccountingEngine:
             if nf is not None:
                 nf.capex_construction_cash_raw += cash_cost_raw
 
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_treasury_tribute(
+        self,
+        *,
+        treasury_account: AccountId,
+        gov_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        if amount_raw <= 0:
+            return
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+        self._acct_bucket(treasury_account).non_operating_expense_raw += amount_raw
+        self._acct_bucket(gov_account).non_operating_net_raw += amount_raw
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
