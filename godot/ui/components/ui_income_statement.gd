@@ -26,6 +26,7 @@ var _note_divider: UIInkDivider = null
 var _row_note: HBoxContainer = null
 var _lbl_note_key: Label = null
 var _val_note: Label = null
+var _exp_breakdown_rows: Array = []
 
 
 func setup(
@@ -37,9 +38,11 @@ func setup(
 		gross_label: String = "＝ 營業毛利",
 		expenses_label: String = "減：營業費用",
 		net_label: String = "＝ 營業淨利",
-		note_label: String = "附註 · 水手日薪") -> void:
+		note_label: String = "附註 · 水手日薪",
+		expanded_expenses: bool = false) -> void:
 	name = "UIIncomeStatement"
 	_assets = assets
+	_exp_breakdown_rows.clear()
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_stylebox_override("panel", tb.make_recessed_card_stylebox(10, 8))
 
@@ -50,16 +53,16 @@ func setup(
 	_vbox = VBoxContainer.new()
 	_vbox.name = "IncomeStatementVBox"
 	_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_vbox.add_theme_constant_override("separation", 4)
+	_vbox.add_theme_constant_override("separation", 5 if expanded_expenses else 4)
 	add_child(_vbox)
 
 	var ink: Color = assets.color_of("charcoal_ink", Color("#1E1815"))
 	var sec_ink: Color = assets.color_of("secondary_ink", Color("#5C4938"))
 
-	var rev_pair: Array = _make_row("RowRevenue", revenue_label, ink, tb, false, 13)
+	var rev_pair: Array = _make_row("RowRevenue", revenue_label, ink, tb, false, 14 if expanded_expenses else 13)
 	_val_revenue = rev_pair[1] as Label
 
-	var cogs_pair: Array = _make_row("RowCOGS", cogs_label, sec_ink, tb, false, 13)
+	var cogs_pair: Array = _make_row("RowCOGS", cogs_label, sec_ink, tb, false, 14 if expanded_expenses else 13)
 	_val_cogs = cogs_pair[1] as Label
 
 	var div_gross := UIInkDivider.new()
@@ -67,20 +70,49 @@ func setup(
 	div_gross.setup(assets, 6, 1)
 	_vbox.add_child(div_gross)
 
-	var gross_pair: Array = _make_row("RowGrossProfit", gross_label, ink, tb, true, 13)
+	var gross_pair: Array = _make_row("RowGrossProfit", gross_label, ink, tb, true, 14 if expanded_expenses else 13)
 	_val_gross = gross_pair[1] as Label
 
-	var exp_pair: Array = _make_row("RowExpenses", expenses_label, sec_ink, tb, false, 13)
+	var exp_pair: Array = _make_row("RowExpenses", expenses_label, sec_ink, tb, false, 14 if expanded_expenses else 13)
 	_row_expenses = exp_pair[0] as HBoxContainer
 	_val_expenses = exp_pair[1] as Label
 	_row_expenses.mouse_filter = Control.MOUSE_FILTER_PASS
+
+	if expanded_expenses:
+		# 雙欄各 3 項（共 6 項營業費用細目），避免單一 VBoxContainer 連續超過 3 行 KV
+		var exp_hb := HBoxContainer.new()
+		exp_hb.name = "ExpenseBreakdownHBox"
+		exp_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		exp_hb.add_theme_constant_override("separation", 18)
+		_vbox.add_child(exp_hb)
+
+		var col_l := VBoxContainer.new()
+		col_l.name = "ExpenseColLeft"
+		col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col_l.add_theme_constant_override("separation", 3)
+		exp_hb.add_child(col_l)
+
+		var col_r := VBoxContainer.new()
+		col_r.name = "ExpenseColRight"
+		col_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col_r.add_theme_constant_override("separation", 3)
+		exp_hb.add_child(col_r)
+
+		var default_keys: PackedStringArray = [
+			"貿易港稅", "水手薪資", "船體修繕",
+			"淺港駁船", "工坊工資", "宅地地租",
+		]
+		for i in range(6):
+			var par_col: VBoxContainer = col_l if i < 3 else col_r
+			var sub_pair: Array = _make_row_into(par_col, "RowExpItem_%d" % i, "  " + default_keys[i], sec_ink, tb, false, 12)
+			_exp_breakdown_rows.append({"key": (sub_pair[0] as HBoxContainer).get_child(0) as Label, "val": sub_pair[1] as Label})
 
 	var div_net := UIInkDivider.new()
 	div_net.name = "DividerNet"
 	div_net.setup(assets, 6, 2)
 	_vbox.add_child(div_net)
 
-	var net_pair: Array = _make_row("RowNetProfit", net_label, ink, tb, true, 14)
+	var net_pair: Array = _make_row("RowNetProfit", net_label, ink, tb, true, 15 if expanded_expenses else 14)
 	_val_net = net_pair[1] as Label
 
 	_note_spacer = Control.new()
@@ -110,11 +142,22 @@ func _make_row(
 		tb: ThemeBuilder,
 		is_bold: bool,
 		font_px: int) -> Array:
+	return _make_row_into(_vbox, node_name, key_txt, key_color, tb, is_bold, font_px)
+
+
+func _make_row_into(
+		parent_box: VBoxContainer,
+		node_name: String,
+		key_txt: String,
+		key_color: Color,
+		tb: ThemeBuilder,
+		is_bold: bool,
+		font_px: int) -> Array:
 	var hb := HBoxContainer.new()
 	hb.name = node_name
 	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_theme_constant_override("separation", 6)
-	_vbox.add_child(hb)
+	parent_box.add_child(hb)
 
 	var kl := Label.new()
 	kl.text = key_txt
@@ -138,6 +181,18 @@ func _make_row(
 	vl.add_theme_color_override("font_color", key_color)
 	hb.add_child(vl)
 	return [hb, vl]
+
+
+func update_expense_breakdown(items: Array) -> void:
+	for i in range(mini(items.size(), _exp_breakdown_rows.size())):
+		var entry: Dictionary = _exp_breakdown_rows[i] as Dictionary
+		var item: Dictionary = items[i] as Dictionary
+		var kl: Label = entry.get("key", null) as Label
+		var vl: Label = entry.get("val", null) as Label
+		if kl != null and item.has("label"):
+			kl.text = "  " + String(item["label"])
+		if vl != null and item.has("value_text"):
+			vl.text = String(item["value_text"])
 
 
 func update_values(

@@ -367,15 +367,23 @@ func _run_all() -> void:
 	_assert_true(bool(can_res.get("ok", false)), "尚未動工前取消造船訂單應成功")
 	_assert_eq_int(session.player_silver_raw(), cash_before_ord, "PENDING 取消訂單應 100%% 全額退款")
 
+	var pf_sy: Fleet.FleetInstance = session.world().fleet_registry().get_fleet(fid)
+	var sy_prev_port: Variant = pf_sy.current_port_id if pf_sy != null else null
+	if pf_sy != null:
+		pf_sy._current_port_id = "nagasaki"
 	screen.call("open_shipyard_modal", "nagasaki", "", ShipyardModal.TAB_BUILD)
 	var ov_ng: Dictionary = sy_modal.last_overview_data()
 	_assert_true(bool(_find_catalog_row(ov_ng.get("catalog_rows", []), "sekibune").get("eligible", false)), "長崎應可造日本關船")
 	_assert_true(not bool(_find_catalog_row(ov_ng.get("catalog_rows", []), "geobukseon").get("eligible", true)), "長崎不可造朝鮮龜甲船")
 
+	if pf_sy != null:
+		pf_sy._current_port_id = "busan"
 	screen.call("open_shipyard_modal", "busan", "", ShipyardModal.TAB_BUILD)
 	var ov_bs: Dictionary = sy_modal.last_overview_data()
 	_assert_true(bool(_find_catalog_row(ov_bs.get("catalog_rows", []), "geobukseon").get("eligible", false)), "釜山應可造朝鮮龜甲船")
 	_assert_true(not bool(_find_catalog_row(ov_bs.get("catalog_rows", []), "sekibune").get("eligible", true)), "釜山不可造日本關船")
+	if pf_sy != null:
+		pf_sy._current_port_id = sy_prev_port
 
 	# 5. 分頁三：寧波疏浚轉深（船艙＋商棧免稅投料＋急單徽章＋大海圖懸停標籤＋解鎖深水船與小→中→大）
 	screen.call("open_shipyard_modal", "ningbo", fid, ShipyardModal.TAB_PROJECTS)

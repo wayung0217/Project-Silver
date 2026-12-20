@@ -233,9 +233,15 @@ func _run_all() -> void:
 	await process_frame
 	var acct_modal: Node = screen.call("get_accounting_modal") as Node
 	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號 · 帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
-	acct_modal.call("set_active_tab", 2)
+	acct_modal.call("set_active_tab", 1)
 	await process_frame
-	_assert_true(not _node_tree_contains_text(acct_modal, "trader_"), "帳房天下二十二商分頁不得外露 trader_ 內部代號")
+	_assert_true(not _node_tree_contains_text(acct_modal, "trader_"), "帳房本號分頁不得外露 trader_ 內部代號")
+	var dev_panel_sl: Control = screen.call("get_dev_console_panel") as Control
+	if dev_panel_sl != null:
+		dev_panel_sl.call("set_active_tab", 2)
+		await process_frame
+		_assert_true(not _node_tree_contains_text(dev_panel_sl, "trader_"), "DevConsole 天下二十二商分頁不得外露 trader_ 內部代號")
+		dev_panel_sl.call("set_active_tab", 0)
 	screen.call("close_active_modal")
 	screen.call("open_yamen_modal", "ningbo", 1)
 	await process_frame

@@ -278,11 +278,8 @@ func _build_scene_nodes() -> void:
 	_modal_stage.add_child(_broker_guild_modal)
 	_broker_guild_modal.setup(_session, _assets, _tb)
 	_broker_guild_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_GUILD))
-	_broker_guild_modal.open_market_requested.connect(_on_guild_open_market_requested)
 	_broker_guild_modal.open_autoroute_requested.connect(_on_guild_open_autoroute_requested)
 	_broker_guild_modal.focus_port_requested.connect(_on_guild_focus_port_requested)
-	_broker_guild_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
-	_broker_guild_modal.open_yamen_requested.connect(_on_guild_open_yamen_requested)
 
 	_placeholder_modal = PlaceholderModal.new()
 	_placeholder_modal.name = "PlaceholderModal"
@@ -939,6 +936,9 @@ func _on_accounting_requested() -> void:
 func enter_city_view(city_id: String) -> void:
 	if city_id.is_empty():
 		return
+	if _session != null and _session.is_ready() and not _session.has_live_port_access(city_id):
+		show_toast("須有本號船隊停泊或已設商棧方可進入%s城內" % _session.node_name_zh(city_id))
+		return
 	if _calibration_mode:
 		toggle_calibration_mode()
 	close_port_info_popup()
@@ -1100,6 +1100,20 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
 		return
+	# [A7] 單城機能彈窗（市場／商棧／造船塢／城情／住宅／工坊／市舶司）須滿足 Tier 1 現場駐留或已設商棧
+	if modal_id in [
+		MODAL_MARKET_TRADE,
+		MODAL_CITY_WAREHOUSE,
+		MODAL_SHIPYARD,
+		MODAL_CITY_INFO,
+		MODAL_CITY_HOUSING,
+		MODAL_CITY_WORKSHOP,
+		MODAL_CITY_YAMEN,
+	]:
+		var target_pid: String = String(opts.get("port_id", opts.get("city_id", _current_city_id)))
+		if not target_pid.is_empty() and _session != null and _session.is_ready() and not _session.has_live_port_access(target_pid):
+			show_toast("須有本號船隊停泊或已設商棧，方可存取%s城內設施" % _session.node_name_zh(target_pid))
+			return
 	close_active_modal()
 	_hide_toast()
 	if modal_id == MODAL_ACCOUNTING:
@@ -1371,16 +1385,6 @@ func _on_market_broker_guild_requested(good_id: String) -> void:
 	open_broker_guild_modal(good_id, BrokerGuildModal.TAB_ARBITRAGE)
 
 
-func _on_guild_open_market_requested(city_id: String, good_id: String) -> void:
-	if city_id.is_empty():
-		return
-	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
-	var ch: String = GameSession.CHANNEL_MARKET_SHIP if not fid.is_empty() else GameSession.CHANNEL_MARKET_WH
-	open_market_trade_modal(city_id, fid, ch)
-	if _market_modal != null and not good_id.is_empty():
-		_market_modal.select_good(good_id)
-
-
 func _on_guild_open_autoroute_requested(buy_city_id: String, sell_city_id: String, good_id: String) -> void:
 	var fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
 	if fid.is_empty() and _session != null:
@@ -1401,12 +1405,6 @@ func _on_guild_focus_port_requested(city_id: String) -> void:
 	_focus_camera_on_node(city_id)
 	if _port_info_popup != null:
 		_port_info_popup.open_for_port(city_id)
-
-
-func _on_guild_open_yamen_requested(city_id: String) -> void:
-	if city_id.is_empty():
-		return
-	open_yamen_modal(city_id)
 
 
 func _on_shipyard_fleet_sync(fleet_id: String) -> void:
@@ -1498,6 +1496,12 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 					_map_canvas.clear_highlighted_route()
 		if _session.is_port_node(hit_nid):
 			if is_double_click:
+				if not _session.has_live_port_access(hit_nid):
+					if _map_canvas != null:
+						_map_canvas.set_selected_node(hit_nid)
+					open_port_info_popup(hit_nid)
+					show_toast("須有本號船隊停泊或已設商棧方可進入%s城內" % _session.node_name_zh(hit_nid))
+					return {"ok": false, "action": "blocked_fog_of_war", "city_id": hit_nid}
 				enter_city_view(hit_nid)
 				return {"ok": true, "action": "enter_city", "city_id": hit_nid}
 			if _map_canvas != null:
@@ -1518,6 +1522,12 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 
 	if _session.is_port_node(node_id):
 		if is_double_click:
+			if not _session.has_live_port_access(node_id):
+				if _map_canvas != null:
+					_map_canvas.set_selected_node(node_id)
+				open_port_info_popup(node_id)
+				show_toast("須有本號船隊停泊或已設商棧方可進入%s城內" % _session.node_name_zh(node_id))
+				return {"ok": false, "action": "blocked_fog_of_war", "city_id": node_id}
 			enter_city_view(node_id)
 			return {"ok": true, "action": "enter_city", "city_id": node_id}
 		if _map_canvas != null:

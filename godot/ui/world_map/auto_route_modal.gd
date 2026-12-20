@@ -1,7 +1,7 @@
 extends Control
-## G8C 批次二「自動循環航線雙欄配置彈窗」（x=40, y=80, w=1480, h=960）：
-## 1. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UIInkDivider、UIPaperGridFrame、
-##    UIBeadGauge、UISealBadge 與 UIMotion；原生下拉／勾選／輸入框全面繼承 ThemeBuilder 器物貼皮；
+## G8D 批次二「自動循環航線雙欄配置彈窗」（x=40, y=80, w=1480, h=960）：
+## 1. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UIInkDivider、UIPaperGridFrame（素雅無格底框）、
+##    UIPhysicalBar（物理船體耐久與貨艙木槽）、UISealBadge 與 UIMotion；原生控制項繼承 ThemeBuilder 貼皮；
 ## 2. 完整保留雙港往復範本、多站點／純字串限價指令、自動修船門檻、環形日誌與 M7-3 跨 Tick 池化契約。
 
 signal modal_closed()
@@ -16,7 +16,7 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
-const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const DEFAULT_MODAL_X: int = 40
@@ -36,6 +36,7 @@ const INK_SUB := Color("#5C4938")
 const INK_PROFIT := Color("#26593C")
 const INK_LOSS := Color("#8E261E")
 const INK_BRONZE := Color("#6E5229")
+const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -65,8 +66,8 @@ var _days_badge_lbl: Label = null
 var _btn_close: Button = null
 
 var _fleet_summary_lbl: Label = null
-var _hull_gauge: UIBeadGauge = null
-var _cargo_gauge: UIBeadGauge = null
+var _hull_bar: UIPhysicalBar = null
+var _cargo_bar: UIPhysicalBar = null
 var _target_port_lbl: Label = null
 var _edit_route_name: LineEdit = null
 var _btn_save: Button = null
@@ -77,8 +78,12 @@ var _chk_auto_repair: CheckBox = null
 var _opt_repair_thr: OptionButton = null
 var _opt_repair_tgt: OptionButton = null
 var _logs_vbox: VBoxContainer = null
+var _log_empty_card: PanelContainer = null
 var _log_empty_lbl: Label = null
 var _log_rows_pool: Array = []
+var _sum_stops_lbl: Label = null
+var _sum_acts_lbl: Label = null
+var _sum_repair_lbl: Label = null
 
 var _opt_tpl_port_a: OptionButton = null
 var _opt_tpl_port_b: OptionButton = null
@@ -195,7 +200,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 
 	# 1. 船隊概況與航線總控卡
 	var ctrl_card := PanelContainer.new()
-	ctrl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10))
+	ctrl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 	left_col.add_child(ctrl_card)
 
 	var cvb := VBoxContainer.new()
@@ -242,42 +247,19 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_tb.apply_numeric_font(_fleet_summary_lbl)
 	st_meta_vb.add_child(_fleet_summary_lbl)
 
-	var g_grid := GridContainer.new()
-	g_grid.columns = 2
-	g_grid.add_theme_constant_override("h_separation", 8)
-	cvb.add_child(g_grid)
+	var bars_vb := VBoxContainer.new()
+	bars_vb.add_theme_constant_override("separation", 6)
+	cvb.add_child(bars_vb)
 
-	var h_card := PanelContainer.new()
-	h_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5))
-	g_grid.add_child(h_card)
-	var h_vb := VBoxContainer.new()
-	h_vb.add_theme_constant_override("separation", 2)
-	h_card.add_child(h_vb)
-	var h_cap := Label.new()
-	h_cap.text = "船體耐久"
-	h_cap.add_theme_font_size_override("font_size", 12)
-	h_cap.add_theme_color_override("font_color", INK_SUB)
-	h_vb.add_child(h_cap)
-	_hull_gauge = UIBeadGauge.new()
-	_hull_gauge.setup(_assets, _tb, 100, 5, 16, "100%")
-	h_vb.add_child(_hull_gauge)
+	_hull_bar = UIPhysicalBar.new()
+	_hull_bar.name = "AutoRouteHullBar"
+	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久度", 18, true, 52)
+	bars_vb.add_child(_hull_bar)
 
-	var c_card := PanelContainer.new()
-	c_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5))
-	g_grid.add_child(c_card)
-	var c_vb := VBoxContainer.new()
-	c_vb.add_theme_constant_override("separation", 2)
-	c_card.add_child(c_vb)
-	var c_cap := Label.new()
-	c_cap.text = "貨艙負載"
-	c_cap.add_theme_font_size_override("font_size", 12)
-	c_cap.add_theme_color_override("font_color", INK_SUB)
-	c_vb.add_child(c_cap)
-	_cargo_gauge = UIBeadGauge.new()
-	_cargo_gauge.setup(_assets, _tb, 0, 5, 16, "0%")
-	c_vb.add_child(_cargo_gauge)
+	_cargo_bar = UIPhysicalBar.new()
+	_cargo_bar.name = "AutoRouteCargoBar"
+	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙載重", 18, true, 76)
+	bars_vb.add_child(_cargo_bar)
 
 	_target_port_lbl = Label.new()
 	_target_port_lbl.text = "下一停靠港：—"
@@ -344,7 +326,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 
 	# 2. 自動進塢修船設置卡（繼承全域硃砂勾選框與胡桃木下拉）
 	var rep_card := PanelContainer.new()
-	rep_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
+	rep_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
 	left_col.add_child(rep_card)
 
 	var rvb := VBoxContainer.new()
@@ -437,7 +419,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 
 	# 雙港往復快捷範本（兩列排版確保下拉寬裕不擠壓）
 	var tpl_card := PanelContainer.new()
-	tpl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 9))
+	tpl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 9, CARD_BAMBOO_TINT))
 	right_col.add_child(tpl_card)
 
 	var tvb := VBoxContainer.new()
@@ -514,7 +496,9 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	tvb.add_child(tpl_row2)
 
 	var note_lbl := Label.new()
-	note_lbl.text = "單站次序：賣出卸棧 → 自動修船 → 買入裝船 → 啟航下一站（限價留空即不限價，如 15.50）"
+	note_lbl.text = "限價留空即不限價（如 15.50）"
+	note_lbl.tooltip_text = "單站執行次序：賣出卸棧 → 自動修船 → 買入裝船 → 啟航下一站；限價留空即依市價成交"
+	note_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	note_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note_lbl.add_theme_font_size_override("font_size", 12)
@@ -563,6 +547,14 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	st_div.setup(_assets, 8, 0)
 	st_vb.add_child(st_div)
 
+	var sum_row := HBoxContainer.new()
+	sum_row.name = "AutoRouteSummaryRow"
+	sum_row.add_theme_constant_override("separation", 10)
+	st_vb.add_child(sum_row)
+	_sum_stops_lbl = _make_summary_card(sum_row, "已排停靠港", "0 港", INK_DARK)
+	_sum_acts_lbl = _make_summary_card(sum_row, "買賣裝卸指令", "0 條", INK_BRONZE)
+	_sum_repair_lbl = _make_summary_card(sum_row, "進塢修船", "未啟用", INK_PROFIT)
+
 	var stop_scroll := ScrollContainer.new()
 	stop_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stop_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -573,6 +565,30 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	_stops_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stops_vbox.add_theme_constant_override("separation", 8)
 	_tb.wrap_scroll_content(stop_scroll, _stops_vbox, 14)
+
+
+func _make_summary_card(parent: Node, cap_txt: String, init_val: String, val_col: Color) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 7, CARD_BAMBOO_TINT))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
+	var cap := Label.new()
+	cap.text = cap_txt
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(cap)
+	var val := Label.new()
+	val.text = init_val
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val.add_theme_font_size_override("font_size", 14)
+	val.add_theme_color_override("font_color", val_col)
+	_tb.apply_bold_numeric_font(val)
+	vb.add_child(val)
+	return val
 
 
 func open_modal(p_fleet_id: String = "") -> void:
@@ -691,38 +707,35 @@ func _render_left_live_status(data: Dictionary) -> void:
 		String(data.get("location_text", "")),
 	]
 
-	var hull_txt: String = String(data.get("hull_pct_text", "100%"))
-	var hull_pct: int = clampi(int(round(float(hull_txt.replace("%", "")))), 0, 100)
-	var hull_st: int = 1 if hull_pct <= 35 else (2 if hull_pct <= 65 else (4 if hull_pct >= 95 else 3))
-	_hull_gauge.set_value_pct(hull_pct, hull_txt, hull_st)
+	var hull_pct: int = clampi(int(data.get("hull_pct_int", 100)), 0, 100)
+	_hull_bar.set_value(hull_pct, "%d%%" % hull_pct, "船體耐久度：%d%%" % hull_pct)
 
-	var cargo_txt: String = String(data.get("cargo_text", "0 / 0 格"))
-	var c_parts: PackedStringArray = cargo_txt.replace("格", "").strip_edges().split("/")
-	var c_pct: int = 0
-	if c_parts.size() >= 2:
-		var c_used: float = float(c_parts[0].strip_edges().replace(",", ""))
-		var c_cap: float = maxf(1.0, float(c_parts[1].strip_edges().replace(",", "")))
-		c_pct = clampi(int(round(c_used * 100.0 / c_cap)), 0, 100)
-	var c_st: int = 1 if c_pct >= 95 else (2 if c_pct >= 80 else 3)
-	_cargo_gauge.set_value_pct(c_pct, "%d%%" % c_pct, c_st)
+	var c_used_i: int = int(data.get("cargo_used_int", 0))
+	var c_cap_i: int = int(data.get("cargo_cap_int", 0))
+	var c_exact: String = String(data.get("cargo_used_exact_text", ""))
+	_cargo_bar.set_cargo_ints(c_used_i, maxi(1, c_cap_i), c_exact)
 
 	_target_port_lbl.text = "下一停靠港：%s" % String(data.get("current_target_port_zh", "—"))
 	_update_toggle_clear_buttons()
 
 	var logs: Array = data.get("recent_logs", []) as Array
-	if _log_empty_lbl == null:
+	if _log_empty_card == null:
+		_log_empty_card = PanelContainer.new()
+		_log_empty_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 12, CARD_BAMBOO_TINT))
+		_logs_vbox.add_child(_log_empty_card)
 		_log_empty_lbl = Label.new()
 		_log_empty_lbl.text = "尚無自動航線執行日誌"
+		_log_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_log_empty_lbl.add_theme_font_size_override("font_size", 12)
 		_log_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-		_logs_vbox.add_child(_log_empty_lbl)
+		_log_empty_card.add_child(_log_empty_lbl)
 
 	if logs.is_empty():
-		_log_empty_lbl.visible = true
+		_log_empty_card.visible = true
 		for pr_v in _log_rows_pool:
 			((pr_v as Dictionary)["panel"] as PanelContainer).visible = false
 	else:
-		_log_empty_lbl.visible = false
+		_log_empty_card.visible = false
 		while _log_rows_pool.size() < logs.size():
 			var idx_new: int = _log_rows_pool.size()
 			var row_p := PanelContainer.new()
@@ -853,18 +866,67 @@ func _rebuild_stops_ui() -> void:
 		_stops_vbox.remove_child(child)
 		child.free()
 
+	var total_acts: int = 0
+	for st_cnt_v in _draft_stops:
+		total_acts += ((st_cnt_v as Dictionary).get("actions", []) as Array).size()
+	if _sum_stops_lbl != null:
+		_sum_stops_lbl.text = "%d 港" % _draft_stops.size()
+	if _sum_acts_lbl != null:
+		_sum_acts_lbl.text = "%d 條" % total_acts
+	if _sum_repair_lbl != null:
+		_sum_repair_lbl.text = ("≤ %d%% 修至 %d%%" % [_draft_thr_pct, _draft_tgt_pct]) if _draft_auto_repair_enabled else "未啟用"
+
 	if _draft_stops.is_empty():
 		var empty_p := PanelContainer.new()
-		empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(16, 20))
+		empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(18, 18, CARD_BAMBOO_TINT))
 		_stops_vbox.add_child(empty_p)
+		var emp_vb := VBoxContainer.new()
+		emp_vb.add_theme_constant_override("separation", 12)
+		empty_p.add_child(emp_vb)
+		var emp_title := Label.new()
+		emp_title.text = "尚未配置自動循環航線"
+		emp_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		emp_title.add_theme_font_override("font", _tb.bold_font())
+		emp_title.add_theme_font_size_override("font_size", 16)
+		emp_title.add_theme_color_override("font_color", INK_DARK)
+		emp_vb.add_child(emp_title)
 		var empty_lbl := Label.new()
-		empty_lbl.text = "尚未配置停靠港。可使用上方「套用範本」建立雙港循環，或點擊「新增停靠港」逐站編排。"
+		empty_lbl.text = "可使用上方「套用範本」建立雙港往復線，或點擊「新增停靠港」逐站編排。"
 		empty_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_lbl.add_theme_font_size_override("font_size", 14)
+		empty_lbl.add_theme_font_size_override("font_size", 13)
 		empty_lbl.add_theme_color_override("font_color", INK_SUB)
-		empty_p.add_child(empty_lbl)
+		emp_vb.add_child(empty_lbl)
+		var guide_hb := HBoxContainer.new()
+		guide_hb.add_theme_constant_override("separation", 10)
+		emp_vb.add_child(guide_hb)
+		for g_item in [
+			["雙港往復範本", "選定起迄兩港與去回貨物，一鍵生成循環航段"],
+			["逐站買賣限價", "每站可設多筆買賣裝卸指令，留空即按市價"],
+			["進港自動修船", "船體低於門檻時於靠港自動進塢檢修"],
+		]:
+			var gc := PanelContainer.new()
+			gc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			gc.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
+			guide_hb.add_child(gc)
+			var gvb := VBoxContainer.new()
+			gvb.add_theme_constant_override("separation", 3)
+			gc.add_child(gvb)
+			var gt := Label.new()
+			gt.text = String(g_item[0])
+			gt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			gt.add_theme_font_override("font", _tb.bold_font())
+			gt.add_theme_font_size_override("font_size", 13)
+			gt.add_theme_color_override("font_color", INK_DARK)
+			gvb.add_child(gt)
+			var gd := Label.new()
+			gd.text = String(g_item[1])
+			gd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			gd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			gd.add_theme_font_size_override("font_size", 12)
+			gd.add_theme_color_override("font_color", INK_SUB)
+			gvb.add_child(gd)
 		_update_toggle_clear_buttons()
 		return
 
@@ -882,7 +944,7 @@ func _rebuild_stops_ui() -> void:
 
 		var stop_card := PanelContainer.new()
 		stop_card.name = "AutoRouteStopCard_%d" % s_idx
-		stop_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
+		stop_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
 		_stops_vbox.add_child(stop_card)
 
 		var svb := VBoxContainer.new()

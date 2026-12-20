@@ -9,7 +9,7 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
 const CHART_HEIGHT_PX: float = 168.0
-const PAD_LEFT: float = 52.0
+const PAD_LEFT: float = 66.0
 const PAD_RIGHT: float = 12.0
 const PAD_TOP: float = 12.0
 const PAD_BOTTOM: float = 24.0
@@ -68,8 +68,8 @@ func _draw() -> void:
 	if _points.is_empty():
 		draw_string(
 			_tb.body_font(),
-			Vector2(PAD_LEFT + 14.0, PAD_TOP + ph * 0.5 + 5.0),
-			"暫無歷史報價",
+			Vector2(PAD_LEFT + 10.0, PAD_TOP + ph * 0.5 + 5.0),
+			"尚無本港逐日走勢紀錄",
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
 			13,
@@ -102,8 +102,8 @@ func _draw() -> void:
 	if min_raw < 0:
 		draw_string(
 			_tb.body_font(),
-			Vector2(PAD_LEFT + 14.0, PAD_TOP + ph * 0.5 + 5.0),
-			"暫無歷史報價",
+			Vector2(PAD_LEFT + 10.0, PAD_TOP + ph * 0.5 + 5.0),
+			"尚無本港逐日走勢紀錄",
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
 			13,
@@ -121,7 +121,7 @@ func _draw() -> void:
 		var gy: float = PAD_TOP + ph * (float(i) / float(GRID_STEPS))
 		draw_line(Vector2(PAD_LEFT, gy), Vector2(PAD_LEFT + pw, gy), grid_c, 1.0)
 		var tick_raw: int = y_hi_raw - (span_raw * i) / GRID_STEPS
-		var lbl_s: String = Accounting.PureFormat.format_money_raw(tick_raw, _money_scale, 1)
+		var lbl_s: String = Accounting.PureFormat.format_money_raw(tick_raw, _money_scale, 2)
 		draw_string(
 			num_font,
 			Vector2(2.0, gy + 4.0),

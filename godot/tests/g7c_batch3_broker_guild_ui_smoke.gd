@@ -8,6 +8,7 @@ extends SceneTree
 ##   6. 立項港務疏浚工程產生急單後，分頁二即時列出活躍急單；
 ##   7. 分頁三快捷跳轉至 WarehouseModal 與 YamenTreasuryModal，五大紅線與 WorldSave 均為 0 raw。
 
+const Fleet = preload("res://core/shipping/fleet.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const World = preload("res://core/world/world.gd")
 const WorldSave = preload("res://core/world/world_save.gd")
@@ -205,18 +206,15 @@ func _run_all() -> void:
 	var opt_good_id: int = (g_ctrls["opt_guild_good"] as OptionButton).get_instance_id()
 	var btn_live_id: int = (g_ctrls["btn_toggle_live"] as Button).get_instance_id()
 	var opt_ord_id: int = (g_ctrls["opt_order_good"] as OptionButton).get_instance_id()
-	var arb_mkt_ids: Array = []
-	for b_v in (g_ctrls["arb_market_buttons"] as Array):
-		arb_mkt_ids.append((b_v as Button).get_instance_id())
 	var arb_rt_ids: Array = []
 	for b_v in (g_ctrls["arb_route_buttons"] as Array):
 		arb_rt_ids.append((b_v as Button).get_instance_id())
-	var ov_wh_ids: Array = []
-	for b_v in (g_ctrls["overview_wh_buttons"] as Array):
-		ov_wh_ids.append((b_v as Button).get_instance_id())
-	var ov_ym_ids: Array = []
-	for b_v in (g_ctrls["overview_yamen_buttons"] as Array):
-		ov_ym_ids.append((b_v as Button).get_instance_id())
+	var ord_foc_ids: Array = []
+	for b_v in (g_ctrls["order_focus_buttons"] as Array):
+		ord_foc_ids.append((b_v as Button).get_instance_id())
+	_assert_true(not g_ctrls.has("arb_market_buttons"), "G8D-A2: 應拔除套利跨港看市場按鈕")
+	_assert_true(not g_ctrls.has("overview_wh_buttons"), "G8D-A2: 應拔除總覽跨港商棧跳轉按鈕")
+	_assert_true(not g_ctrls.has("overview_yamen_buttons"), "G8D-A2: 應拔除總覽跨港市舶司跳轉按鈕")
 
 	for _tk in range(CROSS_TICK_STEPS):
 		var sr: Dictionary = session.step_tick()
@@ -228,21 +226,15 @@ func _run_all() -> void:
 	_assert_eq_int((g_ctrls_after["opt_guild_good"] as OptionButton).get_instance_id(), opt_good_id, "跨 Tick 後比價商品下拉不應重建")
 	_assert_eq_int((g_ctrls_after["btn_toggle_live"] as Button).get_instance_id(), btn_live_id, "跨 Tick 後即時篩選鈕不應重建")
 	_assert_eq_int((g_ctrls_after["opt_order_good"] as OptionButton).get_instance_id(), opt_ord_id, "跨 Tick 後急單篩選下拉不應重建")
-	var arb_m_after: Array = g_ctrls_after["arb_market_buttons"] as Array
-	for i in range(arb_mkt_ids.size()):
-		_assert_eq_int((arb_m_after[i] as Button).get_instance_id(), int(arb_mkt_ids[i]), "跨 Tick 後套利看市場鈕 %d 不應重建" % i)
 	var arb_r_after: Array = g_ctrls_after["arb_route_buttons"] as Array
 	for i in range(arb_rt_ids.size()):
 		_assert_eq_int((arb_r_after[i] as Button).get_instance_id(), int(arb_rt_ids[i]), "跨 Tick 後套利設航線鈕 %d 不應重建" % i)
-	var ov_wh_after: Array = g_ctrls_after["overview_wh_buttons"] as Array
-	for i in range(ov_wh_ids.size()):
-		_assert_eq_int((ov_wh_after[i] as Button).get_instance_id(), int(ov_wh_ids[i]), "跨 Tick 後總覽商棧鈕 %d 不應重建" % i)
-	var ov_ym_after: Array = g_ctrls_after["overview_yamen_buttons"] as Array
-	for i in range(ov_ym_ids.size()):
-		_assert_eq_int((ov_ym_after[i] as Button).get_instance_id(), int(ov_ym_ids[i]), "跨 Tick 後總覽市舶司鈕 %d 不應重建" % i)
+	var ord_f_after: Array = g_ctrls_after["order_focus_buttons"] as Array
+	for i in range(ord_foc_ids.size()):
+		_assert_eq_int((ord_f_after[i] as Button).get_instance_id(), int(ord_foc_ids[i]), "跨 Tick 後急單聚焦鈕 %d 不應重建" % i)
 
 	# ----------------------------------------------------------------
-	# 場景四：3A 真實 F2 情報鮮度（母港即時／外港非即時／開棧後立轉即時）
+	# 場景四：G8D 三級戰爭迷霧（母港即時／未探明外港遮蔽／派船到港開棧後轉即時）
 	# ----------------------------------------------------------------
 	bg_modal.set_active_tab(BrokerGuildModal.TAB_ARBITRAGE)
 	await process_frame
@@ -251,16 +243,25 @@ func _run_all() -> void:
 	var hk_p_before: Dictionary = _find_row_by_city(d_before.get("price_rows", []) as Array, TEST_HOME_PORT)
 	var fz_p_before: Dictionary = _find_row_by_city(d_before.get("price_rows", []) as Array, TEST_OUTER_PORT)
 	_assert_true(bool(hk_p_before.get("is_live", false)) and String(hk_p_before.get("freshness_label", "")) == "即時", "母港香港應標示即時")
-	_assert_true(not bool(fz_p_before.get("is_live", true)) and String(fz_p_before.get("freshness_label", "")) != "即時", "未駐點福州不可標示即時（實際='%s'）" % String(fz_p_before.get("freshness_label", "")))
+	_assert_true(not bool(fz_p_before.get("is_live", true)) and int(fz_p_before.get("visibility_tier", 0)) == 3 and String(fz_p_before.get("freshness_label", "")) == "未探明", "未探明福州應遮蔽並標示未探明（實際='%s'）" % String(fz_p_before.get("freshness_label", "")))
 
 	var hk_ov_before: Dictionary = _find_row_by_city(d_before.get("overview_rows", []) as Array, TEST_HOME_PORT)
 	var fz_ov_before: Dictionary = _find_row_by_city(d_before.get("overview_rows", []) as Array, TEST_OUTER_PORT)
 	_assert_true(bool(hk_ov_before.get("is_live", false)) and String(hk_ov_before.get("warehouse_status_label", "")) == "母港", "分頁三香港應顯示母港且即時")
-	_assert_true(not bool(fz_ov_before.get("is_live", true)) and String(fz_ov_before.get("warehouse_status_label", "")) == "未設", "分頁三福州應顯示未設且非即時")
+	_assert_true(not bool(fz_ov_before.get("is_live", true)) and String(fz_ov_before.get("warehouse_status_label", "")) == "未設" and String(fz_ov_before.get("population_text", "")) == "未探明", "分頁三未探明福州應遮蔽人口")
 
-	# 福州開立本號商棧（-5,000 兩）後，立即變為即時
+	# [A6] 無船停泊福州時，隔空開立商棧必須被阻擋
+	var est_fz_blocked: Dictionary = session.execute_establish_player_warehouse(TEST_OUTER_PORT)
+	_assert_true(not bool(est_fz_blocked.get("ok", true)) and String(est_fz_blocked.get("error", "")) == "FogOfWarError", "G8D-A6: 無船隊停泊福州不可隔空開立商棧")
+
+	# 派遣我方船隊停泊福州後，開立商棧並轉為即時
+	var pfs: Array = session.all_player_fleets()
+	_assert_true(not pfs.is_empty(), "應至少有一支玩家船隊")
+	var pf_obj = pfs[0]
+	pf_obj._current_port_id = TEST_OUTER_PORT
+	pf_obj._status = Fleet.STATUS_DOCKED
 	var est_fz: Dictionary = session.execute_establish_player_warehouse(TEST_OUTER_PORT)
-	_assert_true(bool(est_fz.get("ok", false)), "福州開立本號商棧應成功: %s" % String(est_fz.get("error", "")))
+	_assert_true(bool(est_fz.get("ok", false)), "船隊停泊福州後開立本號商棧應成功: %s" % String(est_fz.get("error", "")))
 	bg_modal.refresh()
 	await process_frame
 	var d_after: Dictionary = bg_modal.get_last_data()
@@ -270,7 +271,7 @@ func _run_all() -> void:
 	_assert_true(bool(fz_ov_after.get("is_live", false)) and String(fz_ov_after.get("freshness_label", "")) == "即時", "福州開立商棧後分頁三應立即轉為即時")
 
 	# ----------------------------------------------------------------
-	# 場景五：立項港務疏浚工程產生急單，分頁二即時列出
+	# 場景五：立項港務疏浚工程產生急單，分頁二即時列出（Tier 1 可見）
 	# ----------------------------------------------------------------
 	var grant_res: Dictionary = session.execute_dev_grant_player_silver()
 	_assert_true(bool(grant_res.get("ok", false)), "合規股東注資應成功")
@@ -297,7 +298,7 @@ func _run_all() -> void:
 	await process_frame
 	var d_ord: Dictionary = bg_modal.get_last_data()
 	var ord_rows: Array = d_ord.get("buy_order_rows", []) as Array
-	_assert_true(not ord_rows.is_empty(), "立項港務工程後分頁二應立即列出全海圖活躍急單")
+	_assert_true(not ord_rows.is_empty(), "立項港務工程後分頁二應立即列出駐留港急單")
 	var found_proj_ord: bool = false
 	for or_v in ord_rows:
 		var o: Dictionary = or_v
@@ -306,28 +307,7 @@ func _run_all() -> void:
 			break
 	_assert_true(found_proj_ord, "分頁二應包含 %s 港務工程急單且帶有效單價與尚缺件數" % proj_city)
 
-	# ----------------------------------------------------------------
-	# 場景六：分頁三跳轉指定港 WarehouseModal 與 YamenTreasuryModal
-	# ----------------------------------------------------------------
-	bg_modal.set_active_tab(BrokerGuildModal.TAB_OVERVIEW)
-	await process_frame
-	var ov_rows: Array = bg_modal.get_last_data().get("overview_rows", []) as Array
-	var fz_idx: int = _find_row_index_by_city(ov_rows, TEST_OUTER_PORT)
-	_assert_true(fz_idx >= 0, "分頁三應找到福州列")
-	if fz_idx >= 0:
-		var wh_btns: Array = bg_modal.get_controls()["overview_wh_buttons"] as Array
-		(wh_btns[fz_idx] as Button).pressed.emit()
-		await process_frame
-		_assert_true(wh_modal.visible and not bg_modal.visible, "點擊分頁三商棧鈕應跳轉至 WarehouseModal")
-
-		screen.call("open_broker_guild_modal", "", BrokerGuildModal.TAB_OVERVIEW)
-		await process_frame
-		var ym_btns: Array = bg_modal.get_controls()["overview_yamen_buttons"] as Array
-		(ym_btns[fz_idx] as Button).pressed.emit()
-		await process_frame
-		_assert_true(ym_modal.visible and ym_modal.current_city_id() == TEST_OUTER_PORT, "點擊分頁三市舶司鈕應跳轉至福州 YamenTreasuryModal")
-
-	_assert_five_redlines(world, "G7C Batch 3 收官檢核")
+	_assert_five_redlines(world, "G8D Batch 2 牙行迷霧收官檢核")
 
 	if screen.get_parent() != null:
 		screen.get_parent().remove_child(screen)

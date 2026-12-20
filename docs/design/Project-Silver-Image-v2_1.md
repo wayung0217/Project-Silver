@@ -5,7 +5,11 @@
 > **對齊登記簿**：`Project-Silver_Art_Asset_Registry`（儀表板 v9.2）
 > **狀態**：正式版，2026-12-18 經製作人確認。
 >
-> > **G8 跨文件對齊註記（2026-12-19）**：（1）本版原列「市場版面【待定】」已由 `docs/design/ui_ux_overhaul_master_spec.md` 正式鎖定為**【路線 1B：極簡單行銅牌快按】**；（2）大明城市內景 51 項生成與去背最新進度以資產總帳登記簿（`Project-Silver_Art_Asset_Registry`）為準；（3）全遊戲字體正式鎖定專案合併開源字體 **`MingTradeKai`**（`res://assets/fonts/MingTradeKai-Regular.ttf` / `MingTradeKai-Bold.ttf`，寒蟬正楷體 + `EB Garamond`，授權詳見 `godot/assets/fonts/OFL_LICENSE.txt`）。
+> > **G8 / G8D 跨文件對齊註記（2026-12-20 試玩定案更新，不覆蓋下方 v2.1 歷史正文）**：
+> > 1. **資產總帳規模（`v9.7`，總計 `132 項`）**：本版撰寫時之 `102 項` 已隨 G8A～G8D 擴充為 **`132 項`**（含高清重製之主次按鈕 `1200×320`、頂欄 `2560×128`、三陣營海圖船牌 `UI_BDG_001~003`，以及新增右側竹紙船隊立櫃框 `UI_PNL_002`、港口懸停翼籤 `UI_BDG_004` 與 `UI_EXT_01~19c` 共 35 項器物母圖／量表／狀態圖示）。即時狀態一律以 Google Sheets `Project-Silver_Art_Asset_Registry`（儀表板 `v9.7`）為唯一來源；正式 UI 貼圖於 Godot 倉庫內統一收斂平放於 `res://assets/art/UI/`。
+> > 2. **海圖船牌與敵方定名修訂（覆蓋第 3.2 節舊文案）**：原第 3.2 節所列 `[我方 ×N]`、`[商 ×N]`、`[敵 ×N]` 已正式廢除 `×` 乘號與抽象「敵」字，全遊戲統一修訂為全形括號與明代史實海寇稱謂：**`我方（N）`**（鍛打亮青銅主牌）、**`商船（N）`**（低調胡桃木籌次牌）、**`海寇（N）`**（焦木黑鐵赤漆戰損警牌），並新增城市懸停平滑左右滑出之水深／港稅翼籤 `UI_Badge_Port_Wing.png`。
+> > 3. **市場路線 1B 與專物專用修訂（覆蓋第 4.4 節部分初期假設）**：《港口雙價市場》鎖定路線 1B 單行快按，並升級為成對異色大漆牌（買入松石青玉牌 `UI_EXT_11a`＋秤銀圖 `12a` vs. 賣出暗赤銅硃砂牌 `11b`＋元寶圖 `12b`，價格固定 `0.00` 兩位小數）；`UI_EXT_04` 五態圓珠**嚴格限縮專供價格／供需熱度**、`UI_EXT_06` 方格紅線紙**嚴格限縮專供 30 日價格走勢折線圖**（其餘表格一律改用無內格線素雅朱絲框 `UI_EXT_10` `UI_Frame_Paper_Plain_Ruled.png`，耐久／貨艙／工程改用物理木槽量表 `UI_EXT_14~17`）。詳見最新 `docs/design/ui_ux_overhaul_master_spec.md`。
+> > 4. **城市建築管線與專案字體**：大明城市內景 51 項最新生圖管線（`ProjectSilverV3.safetensors` 兩段流防過烤與純 2D 兩步流）與去背進度以總帳 `v9.7` 為準；全遊戲字體正式鎖定專案合併開源字體 **`MingTradeKai`**（`res://assets/fonts/MingTradeKai-Regular.ttf` / `MingTradeKai-Bold.ttf`，寒蟬正楷體 + `EB Garamond`，授權見 `godot/assets/fonts/OFL_LICENSE.txt`）。
 >
 > **版本說明**：本版基於 v2.0 修訂，**保留「淡底重器」雙軌媒材、明代器物與古籍帳冊風格、左上 45° 光源及世界大海圖 44 項資產基準**，主要修訂如下：
 >

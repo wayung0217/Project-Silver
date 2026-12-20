@@ -296,8 +296,9 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	var grant_r: Dictionary = session.execute_dev_grant_player_silver(1000000)
 	_assert_true(bool(grant_r.get("ok", false)), "開發者測試司注資應成功")
-	var est_r: Dictionary = session.execute_establish_player_warehouse(TARGET_PORT)
-	_assert_true(bool(est_r.get("ok", false)), "福州開設本號商棧應成功")
+	var est_r: Dictionary = session.world().player_establish_warehouse(session.player_account_ref(), TARGET_PORT)
+	_assert_true(bool(est_r.get("ok", false)), "福州開設本號商棧夾具應成功")
+	session.refresh_port_tiers()
 	var bought_salt: int = _buy_up_to_units(session, HOME_PORT, fid, GameSession.CHANNEL_MARKET_WH, "salt", INITIAL_SALT_UNITS)
 	_assert_true(bought_salt > 0, "應於香港購得鹽入商棧供自動裝船")
 

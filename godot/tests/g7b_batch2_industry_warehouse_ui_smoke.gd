@@ -244,13 +244,24 @@ func _run_all() -> void:
 	_assert_true(wh_modal != null, "WorldMapScreen 應已掛載 WarehouseModal")
 
 	# ----------------------------------------------------------------
-	# 場景一：多入口串接 ＋ Gate 1 外框與安全內距 ＋ 餘下 3 個未開放印匾
+	# 場景一：G8D 非全知門禁 ＋ 多入口串接 ＋ Gate 1 外框與安全內距
 	# ----------------------------------------------------------------
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
 	_assert_true(pop_ctrls.get("btn_open_warehouse") == null, "PortInfoPopup 已移除冗餘 BtnOpenWarehouse 捷徑")
-	(pop_ctrls["btn_enter_city"] as Button).pressed.emit()
+	_assert_true((pop_ctrls["btn_enter_city"] as Button).disabled, "G8D-A3: 未駐船且未設棧之外港福州不可直接進入城內")
+	screen.call("enter_city_view", TEST_TARGET_PORT)
+	await process_frame
+	_assert_eq_str(String(screen.call("view_mode")), "seamap", "G8D-A3: enter_city_view 對未探明外港應被阻擋")
+
+	# 臨時停泊 pf1 於福州以檢視未設棧商棧／住宅／工坊空置態（場景二前還原回香港）
+	var pf1_orig_port: Variant = pf1.current_port_id
+	pf1._current_port_id = TEST_TARGET_PORT
+	screen.call("open_port_info_popup", TEST_TARGET_PORT)
+	await process_frame
+	_assert_true(not (popup.get_controls()["btn_enter_city"] as Button).disabled, "駐船福州後應允許進入城內")
+	(popup.get_controls()["btn_enter_city"] as Button).pressed.emit()
 	await process_frame
 	_assert_true(not popup.visible and String(screen.call("view_mode")) == "city", "點擊進入城內後應關閉港口浮窗並切至城內")
 	screen.call("open_warehouse_modal", TEST_TARGET_PORT, "", 0)
@@ -266,16 +277,20 @@ func _run_all() -> void:
 	await process_frame
 
 	var wh_ctrls: Dictionary = wh_modal.get_controls()
-	(wh_ctrls["btn_jump_market"] as Button).pressed.emit()
+	_assert_true(not wh_ctrls.has("btn_jump_market"), "G8D: 商棧木匾應已移除冗餘前往市場鈕")
+	_assert_true(not wh_ctrls.has("btn_jump_housing"), "G8D: 商棧木匾應已移除冗餘本號住宅鈕")
+	_assert_true(not wh_ctrls.has("btn_jump_workshop"), "G8D: 商棧木匾應已移除冗餘本號工坊鈕")
+
+	screen.call("open_market_trade_modal", TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_SHIP)
 	await process_frame
-	_assert_true(mkt_modal.visible and not wh_modal.visible, "商棧頂部跳轉前往市場應互斥開啟 MarketTradeModal")
+	_assert_true(mkt_modal.visible and not wh_modal.visible, "開啟市場應互斥顯示 MarketTradeModal")
 	var mkt_wh_btn: Button = mkt_modal.get_controls().get("btn_open_warehouse") as Button
 	_assert_true(mkt_wh_btn != null and mkt_wh_btn.visible, "無商棧港口於市場彈窗應顯示前往開立商棧按鈕")
 	mkt_wh_btn.pressed.emit()
 	await process_frame
 	_assert_true(wh_modal.visible and not mkt_modal.visible, "點擊市場內前往開立商棧按鈕應切回 WarehouseModal")
 
-	(wh_ctrls["btn_jump_housing"] as Button).pressed.emit()
+	screen.call("open_exclusive_modal", "city_housing", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(ph_modal.visible and ph_modal.is_empty_state(), "未設棧福州開啟住宅彈窗應呈現空置態")
 	_assert_modal_gate1(ph_modal.get_frame_panel(), ph_modal.get_root_vbox(), ph_modal, "PlayerHousingModal_Empty")
@@ -287,7 +302,7 @@ func _run_all() -> void:
 	await process_frame
 	_assert_true(wh_modal.visible and wh_modal.current_city_id() == TEST_TARGET_PORT, "住宅彈窗前往商棧按鈕應導向福州 WarehouseModal")
 
-	(wh_ctrls["btn_jump_workshop"] as Button).pressed.emit()
+	screen.call("open_exclusive_modal", "city_workshop", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(pw_modal.visible and pw_modal.is_empty_state(), "未設棧福州開啟工坊彈窗應呈現空置態")
 	_assert_modal_gate1(pw_modal.get_frame_panel(), pw_modal.get_root_vbox(), pw_modal, "PlayerWorkshopModal_Empty")
@@ -320,6 +335,7 @@ func _run_all() -> void:
 	_assert_true(ar_modal_b2 != null and ar_modal_b2.visible and not unopen_modal.visible, "右欄自動航線入口應開啟 AutoRouteModal 而非未開放印匾")
 	screen.call("close_active_modal")
 	screen.call("return_to_seamap")
+	pf1._current_port_id = pf1_orig_port
 	await process_frame
 
 	# ----------------------------------------------------------------
@@ -452,7 +468,7 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	# 場景三：福州住宅立項 ＋ 商棧／船艙分源免稅直投 ＋ 原子撤單 ＋ 竣工收租與方案 A 地租
 	# ----------------------------------------------------------------
-	(wh_modal.get_controls()["btn_jump_housing"] as Button).pressed.emit()
+	screen.call("open_exclusive_modal", "city_housing", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(ph_modal.visible, "跳轉應開啟 PlayerHousingModal")
 	var cash_pre_house: int = session.player_silver_raw()

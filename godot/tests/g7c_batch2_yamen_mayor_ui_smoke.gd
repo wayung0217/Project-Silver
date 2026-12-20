@@ -315,7 +315,14 @@ func _run_all() -> void:
 	_assert_true(pop_ctrls.get("btn_open_yamen", null) == null, "港口浮窗已移除冗餘 BtnOpenYamen 捷徑")
 	screen.call("close_port_info_popup")
 
-	# 入口 2：CityInteriorView bldg_yamen（無未開放副標）
+	# 入口 2：CityInteriorView bldg_yamen（先驗 G8D-A3/A7 阻擋，再臨時停泊測試）
+	screen.call("enter_city_view", TEST_TARGET_PORT)
+	await process_frame
+	_assert_eq_str(String(screen.call("view_mode")), "seamap", "G8D-A3: 未駐船未設棧寧波不可直接進城")
+
+	var pf1_ym: Fleet.FleetInstance = world.fleet_registry().get_fleet(fid)
+	if pf1_ym != null:
+		pf1_ym._current_port_id = TEST_TARGET_PORT
 	screen.call("enter_city_view", TEST_TARGET_PORT)
 	await process_frame
 	_assert_true(not _tree_contains_text(city_view, "公庫稅租總覽（未開放）"), "城內市舶司立牌不可再顯示（未開放）")
@@ -344,8 +351,10 @@ func _run_all() -> void:
 	await process_frame
 
 	# ----------------------------------------------------------------
-	# 場景二：未設棧港口（福州）阻擋與前往商棧跳轉
+	# 場景二：未設棧港口（福州）阻擋與前往商棧跳轉（先駐船福州以滿足 G8D-A7，完畢切回寧波）
 	# ----------------------------------------------------------------
+	if pf1_ym != null:
+		pf1_ym._current_port_id = TEST_UNEST_PORT
 	screen.call("open_yamen_modal", TEST_UNEST_PORT, YamenTreasuryModal.TAB_TREASURY)
 	await process_frame
 	var fz_ctrls: Dictionary = ym_modal.get_controls()
@@ -357,6 +366,8 @@ func _run_all() -> void:
 	await process_frame
 	_assert_true(wh_modal.visible and wh_modal.current_city_id() == TEST_UNEST_PORT and not ym_modal.visible, "點擊前往商棧開立應導向福州 WarehouseModal")
 	screen.call("close_active_modal")
+	if pf1_ym != null:
+		pf1_ym._current_port_id = TEST_TARGET_PORT
 
 	# ----------------------------------------------------------------
 	# 場景三：跨 6 Tick 按鈕 get_instance_id() 防吞點擊穩定性驗證

@@ -22,6 +22,7 @@ const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 const UICompactCoinButton = preload("res://ui/components/ui_compact_coin_button.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
@@ -43,14 +44,12 @@ const GOOD_ICON_SIZE: int = 28
 const INTEL_ICON_SIZE: int = 38
 const SUPPLY_BEAD_COUNT: int = 4
 const SUPPLY_BEAD_PX: int = 16
-const CARGO_BEAD_COUNT: int = 5
-const CARGO_BEAD_PX: int = 18
 const ROW_HEIGHT_PX: int = 46
 const ROW_SEP_PX: int = 4
 const ROW_PITCH_PX: int = ROW_HEIGHT_PX + ROW_SEP_PX
-const DEFAULT_SCROLL_VISIBLE_ROWS: int = 11
+const DEFAULT_SCROLL_VISIBLE_ROWS: int = 10
 const MIN_SCROLL_VISIBLE_ROWS: int = 6
-const COIN_BTN_MIN_W: int = 128
+const COIN_BTN_MIN_W: int = 138
 const PCT_DEN: int = 100
 const FRAME_MARGIN_PX: int = 36
 
@@ -88,13 +87,15 @@ var _no_wh_hint_lbl: Label = null
 var _btn_open_warehouse: Button = null
 
 var _target_lbl: Label = null
-var _cargo_gauge: UIBeadGauge = null
+var _cargo_bar: UIPhysicalBar = null
+var _wh_cap_lbl: Label = null
 var _urgent_wh_hint_lbl: Label = null
 var _filter_tab_bar: UITabBar = null
 var _batch_tab_bar: UITabBar = null
 var _filter_buttons: Dictionary = {}
 var _batch_buttons: Dictionary = {}
 
+var _hdr_supply_lbl: Label = null
 var _hdr_left_col_lbl: Label = null
 var _hdr_act_buy_lbl: Label = null
 var _hdr_act_sell_lbl: Label = null
@@ -176,7 +177,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含牙行商會入口與古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "港口雙價市場", "水深 · 稅率 · 庫銀", true, false)
+	_plaque.setup(_assets, _tb, "港口雙價市場", "貿易稅率 —", true, false)
 	_plaque.close_requested.connect(close_modal)
 	root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -202,7 +203,7 @@ func _build_ui() -> void:
 	if close_btn != null:
 		hdr_row.move_child(btn_guild, close_btn.get_index())
 
-	# 工具列第一排：三通道青銅凸牌／胡桃木凹槽 ＋ 五檔批量切換
+	# 工具列第一排：三通道青銅凸牌／胡桃木凹槽 ＋ 五檔批量切換（無 × 符號）
 	var bar1 := HBoxContainer.new()
 	bar1.name = "MarketToolbarRow1"
 	bar1.add_theme_constant_override("separation", 16)
@@ -233,7 +234,7 @@ func _build_ui() -> void:
 	bar1.add_child(spacer1)
 
 	var batch_lbl := Label.new()
-	batch_lbl.text = "單次批量"
+	batch_lbl.text = "單次數量"
 	batch_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	batch_lbl.add_theme_font_size_override("font_size", 13)
 	batch_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -242,10 +243,10 @@ func _build_ui() -> void:
 	var batch_items: Array = []
 	for b_v in BATCH_OPTIONS:
 		var bsz: int = int(b_v)
-		batch_items.append({"id": str(bsz), "label": "最大" if bsz == 0 else "×%d" % bsz})
+		batch_items.append({"id": str(bsz), "label": "最大" if bsz == 0 else str(bsz)})
 	_batch_tab_bar = UITabBar.new()
 	_batch_tab_bar.name = "BatchTabBar"
-	_batch_tab_bar.custom_minimum_size = Vector2(400.0, 36.0)
+	_batch_tab_bar.custom_minimum_size = Vector2(360.0, 36.0)
 	_batch_tab_bar.setup(_assets, _tb, batch_items, 1, true, 36, 6)
 	_batch_tab_bar.tab_changed.connect(func(_idx: int, tid: String) -> void: set_batch_size(int(tid)))
 	bar1.add_child(_batch_tab_bar)
@@ -254,10 +255,11 @@ func _build_ui() -> void:
 	for i in range(BATCH_OPTIONS.size()):
 		var bsz2: int = int(BATCH_OPTIONS[i])
 		b_btns[i].name = "BtnBatch_%d" % bsz2
+		b_btns[i].add_theme_font_size_override("font_size", 14)
 		_tb.apply_numeric_font(b_btns[i])
 		_batch_buttons[bsz2] = b_btns[i]
 
-	# 工具列第二排：篩選頁籤 ＋ 交易對象與五態算珠艙容量表
+	# 工具列第二排：篩選頁籤 ＋ 交易對象標題（容量木槽已移入左欄帳冊頂端）
 	var bar2 := HBoxContainer.new()
 	bar2.name = "MarketToolbarRow2"
 	bar2.add_theme_constant_override("separation", 14)
@@ -279,6 +281,7 @@ func _build_ui() -> void:
 	var f_names: Array[String] = ["BtnFilterAll", "BtnFilterSpecialty", "BtnFilterUrgent", "BtnFilterStocked"]
 	for i in range(FILTER_KEYS.size()):
 		f_btns[i].name = f_names[i]
+		f_btns[i].add_theme_font_size_override("font_size", 14)
 		_filter_buttons[FILTER_KEYS[i]] = f_btns[i]
 
 	var target_spacer := Control.new()
@@ -294,12 +297,6 @@ func _build_ui() -> void:
 	_target_lbl.add_theme_font_size_override("font_size", 14)
 	_target_lbl.add_theme_color_override("font_color", INK_DARK)
 	bar2.add_child(_target_lbl)
-
-	_cargo_gauge = UIBeadGauge.new()
-	_cargo_gauge.name = "CargoBeadGauge"
-	_cargo_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_cargo_gauge.setup(_assets, _tb, 0, CARGO_BEAD_COUNT, CARGO_BEAD_PX, "—")
-	bar2.add_child(_cargo_gauge)
 
 	_left_cap_lbl = Label.new()
 	_left_cap_lbl.name = "LeftCapacityLabel"
@@ -359,7 +356,7 @@ func _build_ui() -> void:
 	top_div.setup(_assets, 8, 2)
 	root_vb.add_child(top_div)
 
-	# 雙欄主體：左 1.48 朱絲宣紙交易帳冊 ＋ 右 1.00 走勢圖與雙情報源
+	# 雙欄主體：左 1.48 素雅宣紙交易帳冊 ＋ 右 1.00 走勢圖與雙情報源
 	var body_split := HBoxContainer.new()
 	body_split.name = "MarketSplitContainer"
 	body_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -382,20 +379,54 @@ func _build_left_counter_pane(parent: Control) -> void:
 
 	var vb: VBoxContainer = grid_card.body_container()
 
-	# 古籍溫潤雙墨線表頭（零黑底 StyleBoxFlat）
+	# 動態通道容量列（船艙使用 UIPhysicalBar 木箱條；商棧直貿僅顯示素雅文字）
+	var cap_strip := HBoxContainer.new()
+	cap_strip.name = "ChannelCapacityStrip"
+	cap_strip.custom_minimum_size = Vector2(0.0, 26.0)
+	cap_strip.add_theme_constant_override("separation", 10)
+	vb.add_child(cap_strip)
+
+	var cap_title := Label.new()
+	cap_title.text = "載荷檢視"
+	cap_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cap_title.add_theme_font_override("font", _tb.bold_font())
+	cap_title.add_theme_font_size_override("font_size", 13)
+	cap_title.add_theme_color_override("font_color", INK_SUB)
+	cap_strip.add_child(cap_title)
+
+	_cargo_bar = UIPhysicalBar.new()
+	_cargo_bar.name = "MarketCargoPhysicalBar"
+	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "", 18, true, 88)
+	cap_strip.add_child(_cargo_bar)
+
+	_wh_cap_lbl = Label.new()
+	_wh_cap_lbl.name = "MarketWhCapacityLabel"
+	_wh_cap_lbl.text = "本港商棧存貨（不限容量）"
+	_wh_cap_lbl.visible = false
+	_wh_cap_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wh_cap_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_wh_cap_lbl.add_theme_font_size_override("font_size", 13)
+	_wh_cap_lbl.add_theme_color_override("font_color", INK_SUB)
+	cap_strip.add_child(_wh_cap_lbl)
+
+	var cap_div := UIInkDivider.new()
+	cap_div.setup(_assets, 6, 0)
+	vb.add_child(cap_div)
+
+	# 古籍溫潤雙墨線表頭（均衡欄寬，零黑底 StyleBoxFlat）
 	var hdr_row := HBoxContainer.new()
 	hdr_row.name = "MarketCounterHeaderRow"
 	hdr_row.custom_minimum_size = Vector2(0.0, 26.0)
-	hdr_row.add_theme_constant_override("separation", 7)
+	hdr_row.add_theme_constant_override("separation", 9)
 	vb.add_child(hdr_row)
 
-	var c1 := _make_hdr_lbl("貨品", 176.0, HORIZONTAL_ALIGNMENT_LEFT)
-	var c2 := _make_hdr_lbl("供需", 86.0, HORIZONTAL_ALIGNMENT_CENTER)
-	_hdr_left_col_lbl = _make_hdr_lbl("港存", 74.0, HORIZONTAL_ALIGNMENT_RIGHT)
-	_hdr_act_buy_lbl = _make_hdr_lbl("買入上船", 136.0, HORIZONTAL_ALIGNMENT_CENTER)
-	_hdr_act_sell_lbl = _make_hdr_lbl("賣出交割", 136.0, HORIZONTAL_ALIGNMENT_CENTER)
-	_hdr_right_col_lbl = _make_hdr_lbl("船艙庫存", 82.0, HORIZONTAL_ALIGNMENT_RIGHT)
-	for hl in [c1, c2, _hdr_left_col_lbl, _hdr_act_buy_lbl, _hdr_act_sell_lbl, _hdr_right_col_lbl]:
+	var c1 := _make_hdr_lbl("貨品", 150.0, HORIZONTAL_ALIGNMENT_LEFT)
+	_hdr_supply_lbl = _make_hdr_lbl("供需", 76.0, HORIZONTAL_ALIGNMENT_CENTER)
+	_hdr_left_col_lbl = _make_hdr_lbl("港存", 68.0, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hdr_act_buy_lbl = _make_hdr_lbl("買入上船", 150.0, HORIZONTAL_ALIGNMENT_CENTER)
+	_hdr_act_sell_lbl = _make_hdr_lbl("賣出交割", 150.0, HORIZONTAL_ALIGNMENT_CENTER)
+	_hdr_right_col_lbl = _make_hdr_lbl("船艙", 76.0, HORIZONTAL_ALIGNMENT_RIGHT)
+	for hl in [c1, _hdr_supply_lbl, _hdr_left_col_lbl, _hdr_act_buy_lbl, _hdr_act_sell_lbl, _hdr_right_col_lbl]:
 		hdr_row.add_child(hl)
 
 	var hdr_div := UIInkDivider.new()
@@ -467,14 +498,14 @@ func _build_static_good_rows() -> void:
 		_rows_vbox.add_child(row_p)
 
 		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 7)
+		hb.add_theme_constant_override("separation", 9)
 		row_p.add_child(hb)
 
 		# Col 1: 貨物圖示 + 貨名 + 雙字小朱印（急單／特產）
 		var col1 := HBoxContainer.new()
-		col1.custom_minimum_size = Vector2(176.0, 0.0)
+		col1.custom_minimum_size = Vector2(150.0, 0.0)
 		col1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col1.size_flags_stretch_ratio = 176.0
+		col1.size_flags_stretch_ratio = 150.0
 		col1.add_theme_constant_override("separation", 6)
 		hb.add_child(col1)
 
@@ -517,11 +548,11 @@ func _build_static_good_rows() -> void:
 		seal_badge.visible = false
 		col1.add_child(seal_badge)
 
-		# Col 2: 四珠供需量表（UIBeadGauge）
+		# Col 2: 四珠供需量表（僅市場通道顯示，移倉通道隱藏）
 		var col2 := CenterContainer.new()
-		col2.custom_minimum_size = Vector2(86.0, 0.0)
+		col2.custom_minimum_size = Vector2(76.0, 0.0)
 		col2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col2.size_flags_stretch_ratio = 86.0
+		col2.size_flags_stretch_ratio = 76.0
 		hb.add_child(col2)
 
 		var supply_gauge := UIBeadGauge.new()
@@ -529,12 +560,12 @@ func _build_static_good_rows() -> void:
 		supply_gauge.setup(_assets, _tb, 50, SUPPLY_BEAD_COUNT, SUPPLY_BEAD_PX, "")
 		col2.add_child(supply_gauge)
 
-		# Col 3: 左方（港口/商棧）庫存數量
+		# Col 3: 左方（港口/商棧）庫存數量（純整數）
 		var left_stk_lbl := Label.new()
 		left_stk_lbl.text = "0 件"
-		left_stk_lbl.custom_minimum_size = Vector2(74.0, 0.0)
+		left_stk_lbl.custom_minimum_size = Vector2(68.0, 0.0)
 		left_stk_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		left_stk_lbl.size_flags_stretch_ratio = 74.0
+		left_stk_lbl.size_flags_stretch_ratio = 68.0
 		left_stk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		left_stk_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		left_stk_lbl.add_theme_font_size_override("font_size", 13)
@@ -542,34 +573,34 @@ func _build_static_good_rows() -> void:
 		_tb.apply_numeric_font(left_stk_lbl)
 		hb.add_child(left_stk_lbl)
 
-		# Col 4: 路線 1B 買入／裝船單行銅牌快按
+		# Col 4: 雙牌買入／裝船快按
 		var btn_left := UICompactCoinButton.new()
 		btn_left.name = "BtnLeftAct_%s" % gid
 		btn_left.custom_minimum_size = Vector2(float(COIN_BTN_MIN_W), 34.0)
 		btn_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		btn_left.size_flags_stretch_ratio = 136.0
-		btn_left.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W)
+		btn_left.size_flags_stretch_ratio = 150.0
+		btn_left.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W, "UI_Btn_Trade_Buy_Plate", "UI_Icon_Trade_Buy")
 		btn_left.pressed.connect(func() -> void: execute_row_action(gid, true))
 		hb.add_child(btn_left)
 
-		# Col 5: 路線 1B 賣出／卸倉單行銅牌快按
+		# Col 5: 雙牌賣出／卸倉快按
 		var btn_right := UICompactCoinButton.new()
 		btn_right.name = "BtnRightAct_%s" % gid
 		btn_right.custom_minimum_size = Vector2(float(COIN_BTN_MIN_W), 34.0)
 		btn_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		btn_right.size_flags_stretch_ratio = 136.0
-		btn_right.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W)
+		btn_right.size_flags_stretch_ratio = 150.0
+		btn_right.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W, "UI_Btn_Trade_Sell_Plate", "UI_Icon_Trade_Sell")
 		btn_right.pressed.connect(func() -> void: execute_row_action(gid, false))
 		hb.add_child(btn_right)
 
 		# Col 6: 右方自持庫存（均價入 Tooltip）
 		var right_stk_lbl := Label.new()
 		right_stk_lbl.text = "0 件"
-		right_stk_lbl.custom_minimum_size = Vector2(82.0, 0.0)
+		right_stk_lbl.custom_minimum_size = Vector2(76.0, 0.0)
 		right_stk_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		right_stk_lbl.size_flags_stretch_ratio = 82.0
+		right_stk_lbl.size_flags_stretch_ratio = 76.0
 		right_stk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		right_stk_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		right_stk_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -583,6 +614,7 @@ func _build_static_good_rows() -> void:
 			"panel": row_p,
 			"name_btn": name_btn,
 			"seal_badge": seal_badge,
+			"supply_col": col2,
 			"supply_gauge": supply_gauge,
 			"lamps": supply_gauge.get_bead_nodes(),
 			"left_stk_lbl": left_stk_lbl,
@@ -934,16 +966,9 @@ func _format_coin_text(is_left: bool, _q: Dictionary, eff_units: int, total_raw:
 		return "—"
 	if eff_units <= 0 or total_raw <= 0:
 		return "—"
-	var verb: String = "買" if is_left else "賣"
 	var ms: int = maxi(1, _session.money_scale())
 	var unit_bf: Array = BigFrac.div(BigFrac.make_ints(total_raw, ms), BigFrac.from_int(eff_units))
-	var px_txt: String = _session.format_frac_decimal(unit_bf, 1)
-	if eff_units == 1:
-		return "%s %s" % [verb, px_txt]
-	var tot_txt: String = _session.format_money_raw(total_raw, 0)
-	if tot_txt.length() <= 6:
-		return "%s %s" % [verb, tot_txt]
-	return "%s %s×%d" % [verb, px_txt, eff_units]
+	return _session.format_frac_decimal(unit_bf, GameSession.HUD_SILVER_DECIMALS)
 
 
 func refresh() -> void:
@@ -954,11 +979,10 @@ func refresh() -> void:
 	var has_fl: bool = (fl != null)
 
 	var psum: Dictionary = _session.get_port_summary(_port_id)
-	var depth_zh: String = "深水港" if String(psum.get("harbor_depth", "shallow")) == "deep" else "淺水港"
 	var tax_txt: String = _session.city_trade_tax_text(_port_id)
 	_plaque.set_title(
 		"%s · 港口雙價市場" % String(psum.get("name_zh", _port_id)),
-		"%s · 貿易稅率 %s · 庫銀 %s" % [depth_zh, tax_txt, _session.format_player_silver_2dp()]
+		"貿易稅率 %s" % tax_txt
 	)
 
 	var ch_idx: int = CHANNEL_KEYS.find(_channel)
@@ -974,6 +998,10 @@ func refresh() -> void:
 	_filter_tab_bar.set_active_index(maxi(0, f_idx), false)
 	var b_idx: int = BATCH_OPTIONS.find(_batch_size)
 	_batch_tab_bar.set_active_index(maxi(0, b_idx), false)
+
+	var is_transfer_ch: bool = (_channel == GameSession.CHANNEL_WH_SHIP)
+	if _hdr_supply_lbl != null:
+		_hdr_supply_lbl.visible = not is_transfer_ch
 
 	if _channel == GameSession.CHANNEL_MARKET_SHIP:
 		_target_lbl.text = _session.fleet_display_name(fl) if fl != null else "僅供看盤"
@@ -999,6 +1027,8 @@ func refresh() -> void:
 	var rows: Array = _session.build_market_counter_rows(_port_id, fl, _channel, _batch_size)
 	var any_urgent: bool = false
 	var visible_cnt: int = 0
+	var left_icon_key: String = "UI_Icon_Cargo_Load" if is_transfer_ch else "UI_Icon_Trade_Buy"
+	var right_icon_key: String = "UI_Icon_Cargo_Unload" if is_transfer_ch else "UI_Icon_Trade_Sell"
 	for r_v in rows:
 		var r: Dictionary = r_v
 		var gid: String = String(r["good_id"])
@@ -1030,10 +1060,13 @@ func refresh() -> void:
 		else:
 			seal.visible = false
 
+		var sup_col: Control = w["supply_col"] as Control
+		if sup_col != null:
+			sup_col.visible = not is_transfer_ch
 		_update_supply_gauge(w["supply_gauge"] as UIBeadGauge, int(r["band"]))
 		var l_lbl: Label = w["left_stk_lbl"] as Label
 		l_lbl.text = String(r["left_stock_text"])
-		if has_urg and _channel != GameSession.CHANNEL_WH_SHIP:
+		if has_urg and not is_transfer_ch:
 			l_lbl.tooltip_text = String(r["urgent_badge_text"])
 		else:
 			l_lbl.tooltip_text = ""
@@ -1041,11 +1074,13 @@ func refresh() -> void:
 		var q: Dictionary = r["quotes"]
 		var bl: UICompactCoinButton = w["btn_left"] as UICompactCoinButton
 		var br: UICompactCoinButton = w["btn_right"] as UICompactCoinButton
+		bl.set_plate_style(_assets, "UI_Btn_Trade_Buy_Plate", left_icon_key)
+		br.set_plate_style(_assets, "UI_Btn_Trade_Sell_Plate", right_icon_key)
 		var l_en: bool = bool(q["left_enabled"])
 		var r_en: bool = bool(q["right_enabled"])
 		var l_tip: String = "%s\n%s" % [String(q["left_top_text"]), String(q["left_sub_text"])]
 		var r_tip: String = "%s\n%s" % [String(q["right_top_text"]), String(q["right_sub_text"])]
-		if has_urg and _channel != GameSession.CHANNEL_WH_SHIP:
+		if has_urg and not is_transfer_ch:
 			r_tip += "\n" + String(r["urgent_badge_text"])
 		bl.text = _format_coin_text(true, q, int(q["left_eff_units"]), int(q["left_total_raw"]))
 		br.text = _format_coin_text(false, q, int(q["right_eff_units"]), int(q["right_total_raw"]))
@@ -1057,7 +1092,7 @@ func refresh() -> void:
 		r_lbl.tooltip_text = String(r["right_avg_cost_text"])
 
 	_urgent_wh_hint_lbl.visible = (_channel == GameSession.CHANNEL_MARKET_WH and any_urgent)
-	_counter_footer_lbl.text = "共 %d 項貨品 · 點擊貨名切換右側走勢 · 滑鼠懸停銅牌查看單價與明細" % visible_cnt
+	_counter_footer_lbl.text = "貨品（%d）· 點擊貨名檢視走勢 · 懸停雙牌可察看總額與明細" % visible_cnt
 	_refresh_row_highlights()
 	_refresh_intel_panel()
 	_snap_market_scroll_height()
@@ -1076,30 +1111,31 @@ func _snap_market_scroll_height() -> void:
 func _refresh_capacity_gauge(fl: Fleet.FleetInstance) -> void:
 	if _channel == GameSession.CHANNEL_MARKET_WH:
 		_left_cap_lbl.text = "港口市場庫存：充裕"
-		_right_cap_lbl.text = "本號商棧容量：充裕"
-		_cargo_gauge.set_value_pct(100, "商棧不限容", 4)
+		_right_cap_lbl.text = "本號商棧容量：不限"
+		if _cargo_bar != null:
+			_cargo_bar.visible = false
+		if _wh_cap_lbl != null:
+			_wh_cap_lbl.visible = true
 		return
+	if _wh_cap_lbl != null:
+		_wh_cap_lbl.visible = false
+	if _cargo_bar != null:
+		_cargo_bar.visible = true
 	if fl == null:
 		_left_cap_lbl.text = "港口市場庫存：充裕"
 		_right_cap_lbl.text = "船艙容積：暫無泊船"
-		_cargo_gauge.set_value_pct(0, "暫無泊船", 1)
+		if _cargo_bar != null:
+			_cargo_bar.set_value(0, "暫無泊船", "本港目前無我方停泊船隊")
 		return
 	var used_bf: Array = _session.fleet_used_cargo_space_big(fl)
 	var cap_bf: Array = BigFrac.from_int_frac(fl.total_cargo_capacity)
-	var used_txt: String = _session.format_frac_decimal(used_bf, 0)
-	var cap_txt: String = _session.format_frac_decimal(cap_bf, 0)
-	var ratio_bf: Array = BigFrac.zero()
-	if not BigFrac.is_zero(cap_bf):
-		ratio_bf = BigFrac.div(used_bf, cap_bf)
-	var pct_int: int = clampi(BigFrac.round_half_to_even_int(BigFrac.mul(ratio_bf, BigFrac.from_int(PCT_DEN))), 0, PCT_DEN)
-	var state_idx: int = 3
-	if pct_int >= 95:
-		state_idx = 1
-	elif pct_int >= 80:
-		state_idx = 2
+	var used_int: int = maxi(0, BigFrac.ceil_int(used_bf))
+	var cap_int: int = maxi(1, BigFrac.floor_int(cap_bf))
+	var used_exact: String = _session.format_frac_decimal(used_bf, 2)
 	_left_cap_lbl.text = "左側容量：充裕"
-	_right_cap_lbl.text = "船艙 %s / %s 格" % [used_txt, cap_txt]
-	_cargo_gauge.set_value_pct(pct_int, "%s / %s" % [used_txt, cap_txt], state_idx)
+	_right_cap_lbl.text = "船艙 %d / %d 格" % [used_int, cap_int]
+	if _cargo_bar != null:
+		_cargo_bar.set_cargo_ints(used_int, cap_int, used_exact)
 
 
 func _update_supply_gauge(gauge: UIBeadGauge, band: int) -> void:
@@ -1162,10 +1198,11 @@ func _refresh_intel_panel() -> void:
 		hist_pts.size(),
 	]
 
+	var has_outer: bool = bool(intel.get("has_outer_intel", false))
 	_clear_children(_broker_sell_box)
 	var b_sell: Array = intel.get("broker_top_sell", [])
-	if b_sell.is_empty():
-		_add_broker_card(_broker_sell_box, "暫無外港情報", "", "", INK_SUB)
+	if not has_outer or b_sell.is_empty():
+		_add_broker_card(_broker_sell_box, "尚無外港商情紀錄", "", "待船隊走訪或牙行郵袋傳回", INK_SUB)
 	else:
 		for bs_v in b_sell:
 			var bs: Dictionary = bs_v
@@ -1182,8 +1219,8 @@ func _refresh_intel_panel() -> void:
 
 	_clear_children(_broker_buy_box)
 	var b_buy: Array = intel.get("broker_top_buy", [])
-	if b_buy.is_empty():
-		_add_broker_card(_broker_buy_box, "暫無外港情報", "", "", INK_SUB)
+	if not has_outer or b_buy.is_empty():
+		_add_broker_card(_broker_buy_box, "尚無外港商情紀錄", "", "待船隊走訪或牙行郵袋傳回", INK_SUB)
 	else:
 		for bb_v in b_buy:
 			var bb: Dictionary = bb_v

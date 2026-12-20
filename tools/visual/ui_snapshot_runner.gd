@@ -44,7 +44,7 @@ const ALL_SCENES: Array[String] = [
 	"player_workshop",
 	"auto_route",
 	"accounting",
-	"accounting_world",
+	"accounting_details",
 	"city_info",
 	"yamen_treasury",
 	"broker_guild",
@@ -302,10 +302,14 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				sess.execute_warehouse_sell(home_port, bought_gids[si], 1 if state_tag == "normal" else 2)
 
 	if state_tag == "normal":
+		var norm_branch: String = "guangzhou" if sess.is_port_node("guangzhou") and "guangzhou" != home_port else _pick_other_port(sess, home_port)
+		if norm_branch != home_port and sess.is_port_node(norm_branch):
+			sess.world().player_establish_warehouse(sess.player_account_ref(), norm_branch)
+			sess.refresh_port_tiers()
 		sess.execute_shipyard_order_ship(home_port, "niaochuan")
 		if not fleet_id.is_empty():
 			var ar_port_b: String = "fuzhou" if sess.is_port_node("fuzhou") and "fuzhou" != home_port else _pick_other_port(sess, home_port)
-			var tpl_n: Dictionary = sess.build_auto_route_shuttle_template(home_port, ar_port_b)
+			var tpl_n: Dictionary = sess.build_auto_route_shuttle_template(home_port, ar_port_b, "rice", "timber")
 			if bool(tpl_n.get("ok", false)):
 				sess.execute_save_player_auto_route(fleet_id, {
 					"route_name": String(tpl_n.get("route_name_suggestion", "海貿往復線")),
@@ -319,7 +323,8 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 	if state_tag == "stress":
 		for outer_id in ["guangzhou", "fuzhou", "yuegang"]:
 			if outer_id != home_port and sess.is_port_node(outer_id):
-				sess.execute_establish_player_warehouse(outer_id)
+				sess.world().player_establish_warehouse(sess.player_account_ref(), outer_id)
+		sess.refresh_port_tiers()
 		sess.execute_donate_to_city_treasury(home_port, 5000)
 		var h1_res: Dictionary = sess.execute_build_player_housing(home_port)
 		var ws_gid_chosen: String = ""
@@ -582,7 +587,7 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 				else:
 					sb.call("set_list_filter", "all")
 					sb.call("set_active_tab", 0)
-			ws.call("enter_city_view", other_port if state_tag == "empty" else home_port)
+			ws.call("enter_city_view", home_port)
 		"fleet_sidebar":
 			if sb != null:
 				if state_tag == "empty":
@@ -593,9 +598,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 					else:
 						sb.call("set_active_tab", 1)
 		"market_trade":
-			var m_port: String = other_port if state_tag == "empty" else home_port
 			var m_ch: String = GameSession.CHANNEL_MARKET_WH if state_tag != "empty" else GameSession.CHANNEL_MARKET_SHIP
-			ws.call("open_market_trade_modal", m_port, fleet_id, m_ch)
+			ws.call("open_market_trade_modal", home_port, fleet_id, m_ch)
 		"shipyard", "shipyard_build":
 			ws.call("open_shipyard_modal", home_port, fleet_id, 0)
 		"shipyard_repair":
@@ -603,8 +607,7 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 		"shipyard_projects":
 			ws.call("open_shipyard_modal", home_port, fleet_id, 2)
 		"warehouse":
-			var w_port: String = other_port if state_tag == "empty" else home_port
-			ws.call("open_warehouse_modal", w_port, fleet_id, 0)
+			ws.call("open_warehouse_modal", home_port, fleet_id, 0)
 		"warehouse_overview":
 			ws.call("open_warehouse_modal", home_port, fleet_id, 1)
 		"player_housing", "residence":
@@ -615,8 +618,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_auto_route_modal", fleet_id)
 		"accounting":
 			ws.call("open_accounting_modal", 0)
-		"accounting_world":
-			ws.call("open_accounting_modal", 2)
+		"accounting_details":
+			ws.call("open_accounting_modal", 1)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
 		"yamen_treasury", "maritime_office":

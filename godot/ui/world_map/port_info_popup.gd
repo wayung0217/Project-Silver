@@ -255,6 +255,8 @@ func refresh() -> void:
 		return
 
 	var city_zh: String = String(data.get("name_zh", _port_id))
+	var can_enter: bool = bool(data.get("can_enter_city", true))
+	var intel_status_txt: String = String(data.get("intel_status_text", ""))
 	var urgents: Array = data.get("urgent_orders", [])
 	if _plaque != null:
 		_plaque.set_title(city_zh, "")
@@ -265,13 +267,13 @@ func refresh() -> void:
 				"icon_key": "UI_Icon_City_Warehouse",
 				"tooltip": "本號已於此港設立商棧",
 			})
-		if not urgents.is_empty():
+		if can_enter and not urgents.is_empty():
 			status_icons.append({
 				"id": "urgent",
 				"icon_key": "UI_Icon_City_UrgentOrder",
 				"tooltip": "本港現有 %d 項公庫急單" % urgents.size(),
 			})
-		if bool(data.get("is_player_mayor", false)):
+		if can_enter and bool(data.get("is_player_mayor", false)):
 			status_icons.append({
 				"id": "governor",
 				"icon_key": "UI_Icon_City_Governor",
@@ -280,13 +282,20 @@ func refresh() -> void:
 		_plaque.set_status_icons(status_icons, 22)
 
 	_btn_enter_city.text = "進入城內"
+	_btn_enter_city.disabled = not can_enter
+	_btn_enter_city.tooltip_text = "" if can_enter else "須有本號船隊停泊或已設商棧方可進入城內"
 	_gov_lbl.text = String(data.get("gov_name_zh", "自由港"))
 	_depth_lbl.text = String(data.get("depth_label", "淺水港"))
 	_tax_lbl.text = String(data.get("tax_text", "2%"))
-	_pop_lbl.text = String(data.get("population_text", "0 人"))
+	_pop_lbl.text = String(data.get("population_text", "未探明")) if can_enter else "未探明"
 	_shipyard_lbl.text = String(data.get("shipyard_tier_zh", "小型船塢"))
 
-	if urgents.is_empty():
+	if not can_enter:
+		_urgent_status_lbl.text = intel_status_txt if not intel_status_txt.is_empty() else "尚未派船造訪"
+		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_urgent_section.visible = false
+		_clear_children(_urgent_rows_box)
+	elif urgents.is_empty():
 		_urgent_status_lbl.text = "無急單"
 		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_urgent_section.visible = false
@@ -322,6 +331,15 @@ func refresh() -> void:
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var gold_fg: Color = _assets.color_of("hud_silver_gold")
 	var ivory_fg: Color = _assets.color_of("hud_text_ivory")
+	if not can_enter:
+		var fog_lbl := Label.new()
+		fog_lbl.name = "FogOfWarHintLabel"
+		fog_lbl.text = "須派船停泊或設棧方可探明港情"
+		fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fog_lbl.add_theme_font_size_override("font_size", 13)
+		fog_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fleets_box.add_child(fog_lbl)
+		return
 	if p_fleets.is_empty():
 		var none_lbl := Label.new()
 		none_lbl.text = "目前無我方船隊停泊"
@@ -353,21 +371,22 @@ func refresh() -> void:
 			f_btn.pressed.connect(func() -> void: fleet_selected_requested.emit(fid))
 			_fleets_box.add_child(f_btn)
 
-	var m_cnt: int = int(data.get("docked_merchant_count", 0))
-	var m_badge := PanelContainer.new()
-	m_badge.custom_minimum_size = Vector2(0.0, MERCHANT_BADGE_H)
-	m_badge.add_theme_stylebox_override("panel", _merchant_badge_sb)
-	_fleets_box.add_child(m_badge)
+	var m_cnt: int = int(data.get("docked_merchant_count", -1))
+	if m_cnt >= 0:
+		var m_badge := PanelContainer.new()
+		m_badge.custom_minimum_size = Vector2(0.0, MERCHANT_BADGE_H)
+		m_badge.add_theme_stylebox_override("panel", _merchant_badge_sb)
+		_fleets_box.add_child(m_badge)
 
-	var m_lbl := Label.new()
-	m_lbl.name = "MerchantFleetSummary"
-	m_lbl.text = "往來商船隊（%d）" % m_cnt
-	m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	m_lbl.add_theme_font_size_override("font_size", 12)
-	m_lbl.add_theme_color_override("font_color", ivory_fg)
-	_tb.apply_numeric_font(m_lbl)
-	m_badge.add_child(m_lbl)
+		var m_lbl := Label.new()
+		m_lbl.name = "MerchantFleetSummary"
+		m_lbl.text = "往來商船隊（%d）" % m_cnt
+		m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		m_lbl.add_theme_font_size_override("font_size", 12)
+		m_lbl.add_theme_color_override("font_color", ivory_fg)
+		_tb.apply_numeric_font(m_lbl)
+		m_badge.add_child(m_lbl)
 
 
 func _on_enter_city_pressed() -> void:

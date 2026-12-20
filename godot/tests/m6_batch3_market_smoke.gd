@@ -266,7 +266,11 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	for bsz_v in [1, 10, 50, 100, 0]:
 		mkt_modal.set_batch_size(int(bsz_v))
 
-	# 3. 無商棧港口（寧波）置灰防呆驗證
+	# 3. 無商棧港口（寧波）置灰防呆驗證（先臨時停泊寧波以滿足 G8D-A7 現場存取）
+	var pf1_mkt: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_1")
+	var pf1_prev_port: Variant = pf1_mkt.current_port_id if pf1_mkt != null else null
+	if pf1_mkt != null:
+		pf1_mkt._current_port_id = "ningbo"
 	_map_screen.call("open_market_trade_modal", "ningbo", "player_fleet_1", GameSession.CHANNEL_MARKET_WH)
 	var btn_mw: Button = m_ctrls["btn_channel_market_wh"] as Button
 	var btn_ws: Button = m_ctrls["btn_channel_wh_ship"] as Button
@@ -275,6 +279,8 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	_assert_true(btn_ws.disabled, "無商棧港口寧波必須將 商棧⇄船艙 置灰禁用")
 	_assert_true(no_wh_lbl.visible, "無商棧港口必須顯示未設立商棧提示")
 	_assert_eq_str(mkt_modal.current_channel(), GameSession.CHANNEL_MARKET_SHIP, "無商棧時通道必須回退為 market_ship")
+	if pf1_mkt != null:
+		pf1_mkt._current_port_id = pf1_prev_port
 
 	# 4. 多日推進、造船拆隊即時切換、右欄聚焦聯動、30 天紀錄、急單優先與雙情報驗證
 	_map_screen.call("close_active_modal")
@@ -361,6 +367,10 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 		var u_orders: Array = session.port_active_buy_orders_summary(urgent_port)
 		_assert_true(not u_orders.is_empty(), "急單港 %s 應具備有效急單明細" % urgent_port)
 		var urg_gid: String = String((u_orders[0] as Dictionary)["good_id"])
+		var pf2_chk: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_2")
+		var pf2_prev: Variant = pf2_chk.current_port_id if pf2_chk != null else null
+		if pf2_chk != null and String(pf2_chk.current_port_id) != urgent_port:
+			pf2_chk._current_port_id = urgent_port
 		_map_screen.call("open_market_trade_modal", urgent_port, "player_fleet_2", GameSession.CHANNEL_MARKET_SHIP)
 		mkt_modal.set_filter(MarketTradeModal.FILTER_URGENT)
 		_assert_true(mkt_modal.visible_row_count() >= 1, "僅顯示急單篩選應至少顯現 1 列急單貨物")
@@ -372,6 +382,8 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 				found_u = true
 				break
 		_assert_true(found_u, "急單貨物 %s 應正確標記急單徽章與報價" % urg_gid)
+		if pf2_chk != null:
+			pf2_chk._current_port_id = pf2_prev
 
 		# 若停泊在香港的船隊持有（或可裝載／購買）該急單貨物，直測急單優先撮合實收 0 raw 誤差
 		var pf2: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_2")
@@ -430,11 +442,15 @@ func _run_check_5_and_cleanup() -> void:
 				break
 	_assert_true(found_nf, "帳房本號明細 non_fleet 列應反映 2A 商棧直貿收支")
 
-	acct_modal.set_active_tab(AccountingModal.TAB_CITIES)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("city_rows", 0)), EXPECTED_CITIES_COUNT, "十六港四帳應渲染 16 列")
-	acct_modal.set_active_tab(AccountingModal.TAB_MACRO)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "三大賽道應渲染 9 列")
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "天下二十二商應渲染 22 列")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 2, "帳房總冊應收斂為 2 個本號分頁")
+	var dev_panel: Control = _map_screen.call("get_dev_console_panel") as Control
+	if dev_panel != null:
+		dev_panel.call("set_active_tab", 1)
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳應渲染 16 列")
+		dev_panel.call("set_active_tab", 2)
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道應渲染 9 列")
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "DevConsole 天下二十二商應渲染 22 列")
+		dev_panel.call("set_active_tab", 0)
 	_map_screen.call("close_active_modal")
 
 	var final_day: Dictionary = session.step_day()

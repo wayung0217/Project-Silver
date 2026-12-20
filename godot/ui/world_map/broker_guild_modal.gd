@@ -1,16 +1,13 @@
 extends Control
-## G8C 批次二「7. 牙行與商會情報三分頁彈窗」（x=40, y=80, w=1480, h=960）：
+## G8D 批次二「7. 牙行與商會情報三分頁彈窗」（x=40, y=80, w=1480, h=960）：
 ## 1. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UITabBar、UIInkDivider、
-##    UIPaperGridFrame（雙重朱絲宣紙內框，零黑表頭）、UIBeadGauge、UISealBadge 與 UIMotion；
-## 2. 分頁一【跨港行情與套利排行】、分頁二【全海圖活躍急單佈告欄】、分頁三【十六港商情與市政總覽】；
+##    UIPaperGridFrame（素雅無格雙重朱絲宣紙內框，零黑表頭）、UISealBadge 與 UIMotion；
+## 2. 嚴守三級戰爭迷霧（駐留即時／已探明延遲／未探明遮蔽），拔除跨港隔空跳轉鈕；
 ## 3. 全動態按鈕、表格列與下拉選單採「鍵值／物件池原地更新」，跨 Tick 絕不拆毀重建。
 
 signal modal_closed()
-signal open_market_requested(city_id: String, good_id: String)
 signal open_autoroute_requested(buy_city_id: String, sell_city_id: String, good_id: String)
 signal focus_port_requested(city_id: String)
-signal open_warehouse_requested(city_id: String)
-signal open_yamen_requested(city_id: String)
 
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -20,16 +17,15 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
-const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const TAB_ARBITRAGE: int = 0
 const TAB_BUY_ORDERS: int = 1
 const TAB_OVERVIEW: int = 2
 const TAB_LABELS: PackedStringArray = [
-	"跨港行情與套利排行",
-	"全海圖活躍急單佈告欄",
-	"十六港商情與市政總覽",
+	"各地行情與套利",
+	"駐港急單佈告欄",
+	"十六港商情總覽",
 ]
 
 const FRAME_MARGIN_PX: int = 36
@@ -49,6 +45,7 @@ const INK_SUB := Color("#5C4938")
 const INK_PROFIT := Color("#26593C")
 const INK_LOSS := Color("#8E261E")
 const INK_BRONZE := Color("#6E5229")
+const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -66,10 +63,8 @@ var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
-var _live_gauge: UIBeadGauge = null
 var _live_badge_lbl: Label = null
 var _orders_badge_lbl: Label = null
-var _silver_badge_lbl: Label = null
 var _btn_close: Button = null
 var _tab_bar: UITabBar = null
 var _tab_buttons: Array = []
@@ -80,10 +75,14 @@ var _btn_toggle_live: Button = null
 var _last_live_toggle_state: int = -1
 var _price_good_title_lbl: Label = null
 var _price_rows: Array = []
+var _arb_empty_card: PanelContainer = null
 var _arb_empty_lbl: Label = null
+var _arb_scroll: ScrollContainer = null
+var _cov_live_lbl: Label = null
+var _cov_delay_lbl: Label = null
+var _cov_unk_lbl: Label = null
 var _arb_rows: Array = []
 var _arb_row_targets: Array = []
-var _arb_market_buttons: Array = []
 var _arb_route_buttons: Array = []
 
 var _page_buy_orders: VBoxContainer = null
@@ -98,8 +97,6 @@ var _order_focus_buttons: Array = []
 var _page_overview: VBoxContainer = null
 var _overview_rows: Array = []
 var _overview_row_targets: Array = []
-var _overview_wh_buttons: Array = []
-var _overview_yamen_buttons: Array = []
 
 var _status_lbl: Label = null
 
@@ -158,7 +155,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣，零括號熱鍵）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "牙行與十六港商會情報總館", "郵袋延遲商情 · 套利榜 · 全海圖急單", true, false)
+	_plaque.setup(_assets, _tb, "牙行商會總館", "僅匯總駐留港即時與已探明港之延遲商情", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -168,14 +165,14 @@ func _build_ui() -> void:
 		_btn_close.name = "BtnCloseBrokerGuildModal"
 		_btn_close.tooltip_text = "關閉（Esc）"
 
-	# 主分頁青銅凸牌／胡桃木凹槽 ＋ 精簡商會 KPI 列
+	# 主分頁青銅凸牌／胡桃木凹槽 ＋ 精簡商會 KPI 列（零圓珠量表、零重複庫銀）
 	var nav_row := HBoxContainer.new()
 	nav_row.add_theme_constant_override("separation", 12)
 	_root_vbox.add_child(nav_row)
 
 	_tab_bar = UITabBar.new()
 	_tab_bar.name = "BrokerGuildMainTabBar"
-	_tab_bar.custom_minimum_size = Vector2(680.0, 38.0)
+	_tab_bar.custom_minimum_size = Vector2(620.0, 38.0)
 	_tab_bar.setup(_assets, _tb, [
 		{"id": "arbitrage", "label": TAB_LABELS[0]},
 		{"id": "orders", "label": TAB_LABELS[1]},
@@ -192,29 +189,11 @@ func _build_ui() -> void:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nav_row.add_child(sp)
 
-	var live_card := PanelContainer.new()
-	live_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4))
-	nav_row.add_child(live_card)
-	var live_hb := HBoxContainer.new()
-	live_hb.add_theme_constant_override("separation", 6)
-	live_card.add_child(live_hb)
-	var live_cap := Label.new()
-	live_cap.text = "即時商情"
-	live_cap.add_theme_font_size_override("font_size", 12)
-	live_cap.add_theme_color_override("font_color", INK_SUB)
-	live_hb.add_child(live_cap)
-	_live_gauge = UIBeadGauge.new()
-	_live_gauge.setup(_assets, _tb, 0, 5, 16, "0/16")
-	live_hb.add_child(_live_gauge)
-	_live_badge_lbl = Label.new()
-	_live_badge_lbl.visible = false
-	live_hb.add_child(_live_badge_lbl)
+	var live_chip := _make_kpi_chip(nav_row, "已探明港口", "0 / 16", INK_PROFIT)
+	_live_badge_lbl = live_chip["val"] as Label
 
-	var ord_chip := _make_kpi_chip(nav_row, "活躍急單", "0 筆", INK_BRONZE)
+	var ord_chip := _make_kpi_chip(nav_row, "駐港急單", "0 筆", INK_BRONZE)
 	_orders_badge_lbl = ord_chip["val"] as Label
-
-	var sil_chip := _make_kpi_chip(nav_row, "庫銀", "0.00 兩", INK_DARK)
-	_silver_badge_lbl = sil_chip["val"] as Label
 
 	var top_div := UIInkDivider.new()
 	top_div.setup(_assets, 8, 0)
@@ -233,7 +212,7 @@ func _build_ui() -> void:
 
 	_status_lbl = Label.new()
 	_status_lbl.name = "GuildStatusLabel"
-	_status_lbl.text = "駐點港顯示即時現價；未駐點港依牙行私簿快照顯示距今天數。"
+	_status_lbl.text = "駐留港顯示即時現價；已探明外港依牙行郵袋顯示距今天數；未探明港口暫隱市價與急單。"
 	_status_lbl.clip_text = true
 	_status_lbl.add_theme_font_size_override("font_size", 12)
 	_status_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -243,7 +222,7 @@ func _build_ui() -> void:
 
 func _make_kpi_chip(parent: Node, cap_txt: String, val_txt: String, val_col: Color) -> Dictionary:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
@@ -314,7 +293,7 @@ func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 6, pad_
 		sb.border_width_top = 1
 		sb.border_width_bottom = 1
 	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.45, 0.34, 0.20, 0.06)
+		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
 		sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
 		sb.border_width_bottom = 1
 	else:
@@ -467,37 +446,55 @@ func _build_tab_arbitrage(host: Control) -> void:
 	right_vb.add_child(arb_title)
 
 	_make_dual_ink_header(right_vb, [
-		{"title": "商品", "w": 54.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "低買 → 高賣", "w": 112.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "淨利差", "w": 72.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "航程 · 時利", "w": 122.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "商品", "w": 56.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "低買 → 高賣", "w": 122.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "淨利差", "w": 78.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "航程 · 時利", "w": 134.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 		{"title": "鮮度", "w": 114.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "快捷操作", "w": 0.0, "align": HORIZONTAL_ALIGNMENT_CENTER, "expand": true},
+		{"title": "航線", "w": 0.0, "align": HORIZONTAL_ALIGNMENT_CENTER, "expand": true},
 	])
+
+	_arb_empty_card = PanelContainer.new()
+	_arb_empty_card.name = "ArbEmptyCard"
+	_arb_empty_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(18, 16, CARD_BAMBOO_TINT))
+	_arb_empty_card.visible = false
+	right_vb.add_child(_arb_empty_card)
+
+	var aec_vb := VBoxContainer.new()
+	aec_vb.add_theme_constant_override("separation", 6)
+	_arb_empty_card.add_child(aec_vb)
+
+	var aec_title := Label.new()
+	aec_title.text = "尚無跨港套利航段"
+	aec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	aec_title.add_theme_font_override("font", _tb.bold_font())
+	aec_title.add_theme_font_size_override("font_size", 15)
+	aec_title.add_theme_color_override("font_color", INK_DARK)
+	aec_vb.add_child(aec_title)
 
 	_arb_empty_lbl = Label.new()
 	_arb_empty_lbl.name = "ArbEmptyLabel"
-	_arb_empty_lbl.text = "目前篩選範圍內尚無正淨利差之跨港航段。"
-	_arb_empty_lbl.visible = false
+	_arb_empty_lbl.text = "目前僅掌握單港商情，待船隊走訪他港或牙行郵袋傳回後，自動依單位航時淨利排序。"
+	_arb_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_arb_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_arb_empty_lbl.add_theme_font_size_override("font_size", 13)
 	_arb_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	right_vb.add_child(_arb_empty_lbl)
+	aec_vb.add_child(_arb_empty_lbl)
 
-	var arb_scroll := ScrollContainer.new()
-	arb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arb_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	arb_scroll.custom_minimum_size = Vector2(0.0, float(15 * (TAB0_ROW_H + TAB0_ROW_SEP) - TAB0_ROW_SEP))
-	arb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_vb.add_child(arb_scroll)
+	_arb_scroll = ScrollContainer.new()
+	_arb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_arb_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_arb_scroll.custom_minimum_size = Vector2(0.0, float(13 * (TAB0_ROW_H + TAB0_ROW_SEP) - TAB0_ROW_SEP))
+	_arb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_vb.add_child(_arb_scroll)
 
 	var arb_list := VBoxContainer.new()
 	arb_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arb_list.add_theme_constant_override("separation", TAB0_ROW_SEP)
-	_tb.wrap_scroll_content(arb_scroll, arb_list, 14)
+	_tb.wrap_scroll_content(_arb_scroll, arb_list, 14)
 
 	_arb_rows.clear()
 	_arb_row_targets.clear()
-	_arb_market_buttons.clear()
 	_arb_route_buttons.clear()
 	for idx in range(POOL_ARB_ROWS):
 		var rp := PanelContainer.new()
@@ -506,37 +503,25 @@ func _build_tab_arbitrage(host: Control) -> void:
 		rp.add_theme_stylebox_override("panel", _make_row_style(idx, false, 6, 3))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
-		var l_good := _make_cell_lbl("—", 54.0, HORIZONTAL_ALIGNMENT_LEFT, 13, INK_DARK)
-		var l_leg := _make_cell_lbl("—", 112.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
-		var l_spread := _make_cell_lbl("—", 72.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_PROFIT, true)
-		var l_voy := _make_cell_lbl("—", 122.0, HORIZONTAL_ALIGNMENT_RIGHT, 12, INK_DARK, true)
+		var l_good := _make_cell_lbl("—", 56.0, HORIZONTAL_ALIGNMENT_LEFT, 13, INK_DARK)
+		var l_leg := _make_cell_lbl("—", 122.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
+		var l_spread := _make_cell_lbl("—", 78.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_PROFIT, true)
+		var l_voy := _make_cell_lbl("—", 134.0, HORIZONTAL_ALIGNMENT_RIGHT, 12, INK_DARK, true)
 		var l_fresh := _make_cell_lbl("—", 114.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_SUB)
 
 		var ops := HBoxContainer.new()
 		ops.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ops.alignment = BoxContainer.ALIGNMENT_CENTER
-		ops.add_theme_constant_override("separation", 4)
 
 		var captured_i: int = idx
-		var b_mkt := Button.new()
-		b_mkt.name = "BtnArbMarket_%d" % idx
-		b_mkt.text = "看市場"
-		b_mkt.custom_minimum_size = Vector2(68.0, 28.0)
-		b_mkt.add_theme_font_size_override("font_size", 14)
-		_tb.style_compact_secondary_button(b_mkt, [5, 1])
-		UIMotion.attach_button_feedback(b_mkt)
-		b_mkt.pressed.connect(func() -> void: _on_arb_market_pressed(captured_i))
-
 		var b_rt := Button.new()
 		b_rt.name = "BtnArbRoute_%d" % idx
 		b_rt.text = "設航線"
-		b_rt.custom_minimum_size = Vector2(68.0, 28.0)
+		b_rt.custom_minimum_size = Vector2(78.0, 28.0)
 		b_rt.add_theme_font_size_override("font_size", 14)
-		_tb.style_compact_primary_button(b_rt, [5, 1])
+		_tb.style_compact_primary_button(b_rt, [8, 1])
 		UIMotion.attach_button_feedback(b_rt)
 		b_rt.pressed.connect(func() -> void: _on_arb_route_pressed(captured_i))
-
-		ops.add_child(b_mkt)
 		ops.add_child(b_rt)
 
 		for c in [l_good, l_leg, l_spread, l_voy, l_fresh, ops]:
@@ -553,8 +538,54 @@ func _build_tab_arbitrage(host: Control) -> void:
 			"fresh": l_fresh,
 		})
 		_arb_row_targets.append({})
-		_arb_market_buttons.append(b_mkt)
 		_arb_route_buttons.append(b_rt)
+
+	var arb_spacer := Control.new()
+	arb_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arb_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_vb.add_child(arb_spacer)
+
+	var cov_div := UIInkDivider.new()
+	cov_div.setup(_assets, 8, 0)
+	right_vb.add_child(cov_div)
+
+	var cov_hdr := Label.new()
+	cov_hdr.text = "情報覆蓋概覽"
+	cov_hdr.add_theme_font_override("font", _tb.bold_font())
+	cov_hdr.add_theme_font_size_override("font_size", 13)
+	cov_hdr.add_theme_color_override("font_color", INK_DARK)
+	right_vb.add_child(cov_hdr)
+
+	var cov_row := HBoxContainer.new()
+	cov_row.add_theme_constant_override("separation", 10)
+	right_vb.add_child(cov_row)
+	_cov_live_lbl = _make_cov_card(cov_row, "即時駐留港", "0 港", INK_PROFIT)
+	_cov_delay_lbl = _make_cov_card(cov_row, "延遲郵袋港", "0 港", INK_BRONZE)
+	_cov_unk_lbl = _make_cov_card(cov_row, "未探明外港", "0 港", INK_SUB)
+
+
+func _make_cov_card(parent: Node, cap_txt: String, init_val: String, val_col: Color) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
+	var cap := Label.new()
+	cap.text = cap_txt
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(cap)
+	var val := Label.new()
+	val.text = init_val
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val.add_theme_font_size_override("font_size", 15)
+	val.add_theme_color_override("font_color", val_col)
+	_tb.apply_bold_numeric_font(val)
+	vb.add_child(val)
+	return val
 
 
 func _build_tab_buy_orders(host: Control) -> void:
@@ -587,7 +618,7 @@ func _build_tab_buy_orders(host: Control) -> void:
 
 	_order_count_lbl = Label.new()
 	_order_count_lbl.name = "OrderCountLabel"
-	_order_count_lbl.text = "顯示 0 筆活躍急單"
+	_order_count_lbl.text = "顯示 0 筆駐港急單"
 	_order_count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_order_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_order_count_lbl.add_theme_font_size_override("font_size", 13)
@@ -619,7 +650,7 @@ func _build_tab_buy_orders(host: Control) -> void:
 
 	_order_empty_lbl = Label.new()
 	_order_empty_lbl.name = "OrderEmptyLabel"
-	_order_empty_lbl.text = "目前全海圖無符合條件之活躍公開急單。"
+	_order_empty_lbl.text = "本號駐留港口目前無急單。"
 	_order_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_order_empty_lbl.add_theme_font_size_override("font_size", 14)
 	_order_empty_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -628,8 +659,7 @@ func _build_tab_buy_orders(host: Control) -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	scroll.custom_minimum_size = Vector2(0.0, float(11 * (TAB1_ROW_H + TAB1_ROW_SEP) - TAB1_ROW_SEP))
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	ovb.add_child(scroll)
 
@@ -637,34 +667,6 @@ func _build_tab_buy_orders(host: Control) -> void:
 	_order_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_order_rows_vbox.add_theme_constant_override("separation", TAB1_ROW_SEP)
 	_tb.wrap_scroll_content(scroll, _order_rows_vbox, 14)
-
-	var guide_row := HBoxContainer.new()
-	guide_row.add_theme_constant_override("separation", 10)
-	_page_buy_orders.add_child(guide_row)
-	for g_info in [
-		["急單交付要訣", "將船隊駛至掛單港並於市場出售該商品，系統將優先以急單高價結算"],
-		["造船與公建委辦", "官營船塢及港務大工程常掛出木材、原麻、磚瓦等大宗採購單"],
-		["跨港調貨優勢", "本港商棧與在艙現貨雙欄對照，可於出發前先備齊足量貨物"],
-	]:
-		var gc := PanelContainer.new()
-		gc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		gc.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
-		guide_row.add_child(gc)
-		var gvb := VBoxContainer.new()
-		gvb.add_theme_constant_override("separation", 3)
-		gc.add_child(gvb)
-		var gt := Label.new()
-		gt.text = String(g_info[0])
-		gt.add_theme_font_override("font", _tb.bold_font())
-		gt.add_theme_font_size_override("font_size", 13)
-		gt.add_theme_color_override("font_color", INK_DARK)
-		gvb.add_child(gt)
-		var gd := Label.new()
-		gd.text = String(g_info[1])
-		gd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		gd.add_theme_font_size_override("font_size", 12)
-		gd.add_theme_color_override("font_color", INK_SUB)
-		gvb.add_child(gd)
 
 	_order_rows.clear()
 	_order_row_targets.clear()
@@ -754,17 +756,16 @@ func _build_tab_overview(host: Control) -> void:
 	ov_vb.add_theme_constant_override("separation", 4)
 
 	_make_dual_ink_header(ov_vb, [
-		{"title": "港口", "w": 68.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "所屬政權", "w": 92.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "水深", "w": 52.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "船廠階級", "w": 80.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "港稅", "w": 58.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "本港特產", "w": 206.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "總人口", "w": 78.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "商棧", "w": 62.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "現任市長", "w": 162.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "鮮度", "w": 80.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "快捷跳轉", "w": 0.0, "align": HORIZONTAL_ALIGNMENT_CENTER, "expand": true},
+		{"title": "港口", "w": 78.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "所屬政權", "w": 110.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "水深", "w": 64.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "船廠階級", "w": 96.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "港稅", "w": 68.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "本港特產", "w": 268.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "總人口", "w": 96.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "商棧", "w": 76.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "現任市長", "w": 210.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "情報狀態", "w": 0.0, "align": HORIZONTAL_ALIGNMENT_CENTER, "expand": true},
 	], 13)
 
 	var scroll := ScrollContainer.new()
@@ -780,54 +781,25 @@ func _build_tab_overview(host: Control) -> void:
 
 	_overview_rows.clear()
 	_overview_row_targets.clear()
-	_overview_wh_buttons.clear()
-	_overview_yamen_buttons.clear()
 	for idx in range(POOL_OVERVIEW_ROWS):
 		var rp := PanelContainer.new()
 		rp.custom_minimum_size = Vector2(0.0, float(TAB2_ROW_H))
 		rp.add_theme_stylebox_override("panel", _make_row_style(idx, false, 6, 3))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
-		var l_port := _make_cell_lbl("—", 68.0, HORIZONTAL_ALIGNMENT_LEFT, 13, INK_DARK)
+		var l_port := _make_cell_lbl("—", 78.0, HORIZONTAL_ALIGNMENT_LEFT, 13, INK_DARK)
 		l_port.add_theme_font_override("font", _tb.bold_font())
-		var l_reg := _make_cell_lbl("—", 92.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
-		var l_dep := _make_cell_lbl("—", 52.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
-		var l_sy := _make_cell_lbl("—", 80.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
-		var l_tax := _make_cell_lbl("—", 58.0, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_DARK, true)
-		var l_spec := _make_cell_lbl("—", 206.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
-		var l_pop := _make_cell_lbl("—", 78.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_DARK, true)
-		var l_wh := _make_cell_lbl("—", 62.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
-		var l_mayor := _make_cell_lbl("—", 162.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
-		var l_fresh := _make_cell_lbl("—", 80.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
+		var l_reg := _make_cell_lbl("—", 110.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
+		var l_dep := _make_cell_lbl("—", 64.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
+		var l_sy := _make_cell_lbl("—", 96.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
+		var l_tax := _make_cell_lbl("—", 68.0, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_DARK, true)
+		var l_spec := _make_cell_lbl("—", 268.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
+		var l_pop := _make_cell_lbl("—", 96.0, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_DARK, true)
+		var l_wh := _make_cell_lbl("—", 76.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK)
+		var l_mayor := _make_cell_lbl("—", 210.0, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_DARK)
+		var l_fresh := _make_cell_lbl("—", 0.0, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_DARK, false, true)
 
-		var ops := HBoxContainer.new()
-		ops.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ops.alignment = BoxContainer.ALIGNMENT_CENTER
-		ops.add_theme_constant_override("separation", 6)
-
-		var captured_i: int = idx
-		var b_wh := Button.new()
-		b_wh.name = "BtnOverviewWh_%d" % idx
-		b_wh.text = "商棧"
-		b_wh.custom_minimum_size = Vector2(68.0, 28.0)
-		b_wh.add_theme_font_size_override("font_size", 14)
-		_tb.style_compact_secondary_button(b_wh, [6, 1])
-		UIMotion.attach_button_feedback(b_wh)
-		b_wh.pressed.connect(func() -> void: _on_overview_wh_pressed(captured_i))
-
-		var b_ym := Button.new()
-		b_ym.name = "BtnOverviewYamen_%d" % idx
-		b_ym.text = "市舶司"
-		b_ym.custom_minimum_size = Vector2(78.0, 28.0)
-		b_ym.add_theme_font_size_override("font_size", 14)
-		_tb.style_compact_primary_button(b_ym, [6, 1])
-		UIMotion.attach_button_feedback(b_ym)
-		b_ym.pressed.connect(func() -> void: _on_overview_yamen_pressed(captured_i))
-
-		ops.add_child(b_wh)
-		ops.add_child(b_ym)
-
-		for c in [l_port, l_reg, l_dep, l_sy, l_tax, l_spec, l_pop, l_wh, l_mayor, l_fresh, ops]:
+		for c in [l_port, l_reg, l_dep, l_sy, l_tax, l_spec, l_pop, l_wh, l_mayor, l_fresh]:
 			hb.add_child(c)
 		rp.add_child(hb)
 		ov_list.add_child(rp)
@@ -846,8 +818,6 @@ func _build_tab_overview(host: Control) -> void:
 			"fresh": l_fresh,
 		})
 		_overview_row_targets.append("")
-		_overview_wh_buttons.append(b_wh)
-		_overview_yamen_buttons.append(b_ym)
 
 
 # ---------------------------------------------------------------- 公開操作介面
@@ -924,12 +894,11 @@ func refresh() -> void:
 	_sync_tab_visibility()
 
 	var live_cnt: int = int(d.get("live_port_count", 0))
+	var known_cnt: int = int(d.get("known_port_count", live_cnt))
 	var tot_cnt: int = maxi(1, int(d.get("total_port_count", 16)))
-	var live_pct: int = clampi(int(live_cnt * 100 / tot_cnt), 0, 100)
-	_live_gauge.set_value_pct(live_pct, "%d/%d" % [live_cnt, tot_cnt], 4 if live_cnt >= 8 else (3 if live_cnt >= 2 else 2))
-	_live_badge_lbl.text = "%d / %d 港" % [live_cnt, tot_cnt]
+	_live_badge_lbl.text = "%d / %d" % [known_cnt, tot_cnt]
+	_live_badge_lbl.tooltip_text = "即時駐點：%d · 已探明：%d · 總港：%d" % [live_cnt, known_cnt, tot_cnt]
 	_orders_badge_lbl.text = "%d 筆" % int(d.get("active_buy_order_count", 0))
-	_silver_badge_lbl.text = String(d.get("player_silver_text", "0.00 兩"))
 
 	_refresh_tab_arbitrage(d)
 	_refresh_tab_buy_orders(d)
@@ -973,22 +942,45 @@ func _refresh_tab_arbitrage(d: Dictionary) -> void:
 		var r: Dictionary = p_rows[idx]
 		var is_live: bool = bool(r.get("is_live", false))
 		var known: bool = bool(r.get("known", false))
+		var vis_tier: int = int(r.get("visibility_tier", 1 if is_live else (2 if known else 3)))
 		(w["port"] as Label).text = String(r.get("name_zh", "—"))
 		var flbl: Label = w["fresh"] as Label
-		flbl.text = String(r.get("freshness_label", "尚無情報"))
+		flbl.text = String(r.get("freshness_label", "未探明"))
 		flbl.add_theme_color_override("font_color", INK_PROFIT if is_live else (INK_BRONZE if known else INK_SUB))
 
 		var b_lbl: Label = w["buy"] as Label
+		var s_lbl: Label = w["sell"] as Label
+		var stk_lbl: Label = w["stk"] as Label
+		var sup_lbl: Label = w["sup"] as Label
+		var wh_lbl: Label = w["wh"] as Label
+		var tag_lbl: Label = w["tag"] as Label
+
+		if vis_tier == 3 or not known:
+			b_lbl.text = "—"
+			b_lbl.add_theme_color_override("font_color", INK_SUB)
+			s_lbl.text = "—"
+			s_lbl.add_theme_color_override("font_color", INK_SUB)
+			stk_lbl.text = "—"
+			stk_lbl.add_theme_color_override("font_color", INK_SUB)
+			sup_lbl.text = "未探明"
+			sup_lbl.add_theme_color_override("font_color", INK_SUB)
+			wh_lbl.text = "—"
+			wh_lbl.add_theme_color_override("font_color", INK_SUB)
+			tag_lbl.text = ""
+			continue
+
 		b_lbl.text = String(r.get("buy_ref_text", "—"))
 		b_lbl.add_theme_color_override("font_color", INK_PROFIT if bool(r.get("is_best_buy", false)) else INK_DARK)
 
-		var s_lbl: Label = w["sell"] as Label
 		s_lbl.text = String(r.get("sell_ref_text", "—"))
 		s_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("is_best_sell", false)) else INK_DARK)
 
-		(w["stk"] as Label).text = String(r.get("stock_text", "—"))
-		(w["sup"] as Label).text = String(r.get("supply_status_text", "未知"))
-		(w["wh"] as Label).text = String(r.get("player_wh_text", "—"))
+		stk_lbl.text = String(r.get("stock_text", "—"))
+		stk_lbl.add_theme_color_override("font_color", INK_DARK)
+		sup_lbl.text = String(r.get("supply_status_text", "—"))
+		sup_lbl.add_theme_color_override("font_color", INK_DARK)
+		wh_lbl.text = String(r.get("player_wh_text", "—"))
+		wh_lbl.add_theme_color_override("font_color", INK_DARK)
 
 		var tags: PackedStringArray = PackedStringArray()
 		if bool(r.get("is_specialty", false)):
@@ -997,9 +989,32 @@ func _refresh_tab_arbitrage(d: Dictionary) -> void:
 			tags.append("最低買")
 		if bool(r.get("is_best_sell", false)):
 			tags.append("最高賣")
-		(w["tag"] as Label).text = "·".join(tags)
+		tag_lbl.text = "·".join(tags)
+
+	var live_cnt_c: int = 0
+	var delay_cnt_c: int = 0
+	var unk_cnt_c: int = 0
+	for pr_v in p_rows:
+		var pr_d: Dictionary = pr_v
+		var vt: int = int(pr_d.get("visibility_tier", 1 if bool(pr_d.get("is_live", false)) else (2 if bool(pr_d.get("known", false)) else 3)))
+		if vt == 1:
+			live_cnt_c += 1
+		elif vt == 2:
+			delay_cnt_c += 1
+		else:
+			unk_cnt_c += 1
+	if _cov_live_lbl != null:
+		_cov_live_lbl.text = "%d 港" % live_cnt_c
+	if _cov_delay_lbl != null:
+		_cov_delay_lbl.text = "%d 港" % delay_cnt_c
+	if _cov_unk_lbl != null:
+		_cov_unk_lbl.text = "%d 港" % unk_cnt_c
 
 	var a_rows: Array = d.get("arbitrage_rows", []) as Array
+	if _arb_empty_card != null:
+		_arb_empty_card.visible = a_rows.is_empty()
+	if _arb_scroll != null:
+		_arb_scroll.visible = not a_rows.is_empty()
 	_arb_empty_lbl.visible = a_rows.is_empty()
 	for idx in range(_arb_rows.size()):
 		var aw: Dictionary = _arb_rows[idx]
@@ -1038,7 +1053,7 @@ func _refresh_tab_buy_orders(d: Dictionary) -> void:
 	_suppress_option_signals = false
 
 	var o_rows: Array = d.get("buy_order_rows", []) as Array
-	_order_count_lbl.text = "顯示 %d / %d 筆活躍急單" % [o_rows.size(), int(d.get("active_buy_order_count", 0))]
+	_order_count_lbl.text = "顯示 %d / %d 筆駐港急單" % [o_rows.size(), int(d.get("active_buy_order_count", 0))]
 	_order_empty_lbl.visible = o_rows.is_empty()
 	_ensure_order_pool_size(o_rows.size())
 
@@ -1080,6 +1095,9 @@ func _refresh_tab_overview(d: Dictionary) -> void:
 			continue
 		rp.visible = true
 		var r: Dictionary = ov_rows[idx]
+		var is_live: bool = bool(r.get("is_live", false))
+		var has_known: bool = (String(r.get("freshness", "unknown")) != "unknown")
+		var vis_tier: int = int(r.get("visibility_tier", 1 if is_live else (2 if has_known else 3)))
 		_overview_row_targets[idx] = String(r.get("city_id", ""))
 		(ow["port"] as Label).text = String(r.get("name_zh", "—"))
 		(ow["reg"] as Label).text = String(r.get("regime_label", "—"))
@@ -1088,19 +1106,42 @@ func _refresh_tab_overview(d: Dictionary) -> void:
 		dl.add_theme_color_override("font_color", INK_PROFIT if bool(r.get("is_deep", false)) else INK_DARK)
 		(ow["sy"] as Label).text = String(r.get("shipyard_tier_label", "小型船塢"))
 		(ow["tax"] as Label).text = String(r.get("tax_rate_text", "0%"))
-		(ow["spec"] as Label).text = String(r.get("specialties_text", "—"))
-		(ow["pop"] as Label).text = String(r.get("population_text", "0"))
+		var spec_l: Label = ow["spec"] as Label
+		var pop_l: Label = ow["pop"] as Label
 		var wl: Label = ow["wh"] as Label
+		var ml: Label = ow["mayor"] as Label
+		var fl: Label = ow["fresh"] as Label
+
 		wl.text = String(r.get("warehouse_status_label", "未設"))
 		wl.add_theme_color_override("font_color", INK_PROFIT if bool(r.get("has_warehouse", false)) else INK_SUB)
-		var ml: Label = ow["mayor"] as Label
-		ml.text = String(r.get("mayor_label", "懸缺"))
-		ml.add_theme_color_override("font_color", INK_PROFIT if bool(r.get("is_player_mayor", false)) else INK_DARK)
-		var fl: Label = ow["fresh"] as Label
-		var is_live: bool = bool(r.get("is_live", false))
-		var has_known: bool = (String(r.get("freshness", "unknown")) != "unknown")
-		fl.text = String(r.get("freshness_label", "尚無情報"))
-		fl.add_theme_color_override("font_color", INK_PROFIT if is_live else (INK_BRONZE if has_known else INK_SUB))
+
+		if vis_tier == 3:
+			spec_l.text = "未探明"
+			spec_l.add_theme_color_override("font_color", INK_SUB)
+			pop_l.text = "未探明"
+			pop_l.add_theme_color_override("font_color", INK_SUB)
+			ml.text = "未探明"
+			ml.add_theme_color_override("font_color", INK_SUB)
+			fl.text = String(r.get("freshness_label", "未探明"))
+			fl.add_theme_color_override("font_color", INK_SUB)
+		elif vis_tier == 2:
+			spec_l.text = String(r.get("specialties_text", "—"))
+			spec_l.add_theme_color_override("font_color", INK_DARK)
+			pop_l.text = String(r.get("population_text", "待探"))
+			pop_l.add_theme_color_override("font_color", INK_SUB)
+			ml.text = String(r.get("mayor_label", "待探"))
+			ml.add_theme_color_override("font_color", INK_SUB)
+			fl.text = String(r.get("freshness_label", "延遲情報"))
+			fl.add_theme_color_override("font_color", INK_BRONZE)
+		else:
+			spec_l.text = String(r.get("specialties_text", "—"))
+			spec_l.add_theme_color_override("font_color", INK_DARK)
+			pop_l.text = String(r.get("population_text", "0"))
+			pop_l.add_theme_color_override("font_color", INK_DARK)
+			ml.text = String(r.get("mayor_label", "懸缺"))
+			ml.add_theme_color_override("font_color", INK_PROFIT if bool(r.get("is_player_mayor", false)) else INK_DARK)
+			fl.text = String(r.get("freshness_label", "即時"))
+			fl.add_theme_color_override("font_color", INK_PROFIT)
 
 
 # ---------------------------------------------------------------- 控制項事件
@@ -1119,17 +1160,6 @@ func _on_order_filter_selected(idx: int) -> void:
 	var meta: Variant = _opt_order_good.get_item_metadata(idx)
 	_order_good_filter = String(meta) if meta != null else ""
 	refresh()
-
-
-func _on_arb_market_pressed(idx: int) -> void:
-	if idx < 0 or idx >= _arb_row_targets.size():
-		return
-	var tgt: Dictionary = _arb_row_targets[idx]
-	var buy_cid: String = String(tgt.get("buy_city_id", ""))
-	var gid: String = String(tgt.get("good_id", ""))
-	if buy_cid.is_empty():
-		return
-	open_market_requested.emit(buy_cid, gid)
 
 
 func _on_arb_route_pressed(idx: int) -> void:
@@ -1151,24 +1181,6 @@ func _on_order_focus_pressed(idx: int) -> void:
 	if cid.is_empty():
 		return
 	focus_port_requested.emit(cid)
-
-
-func _on_overview_wh_pressed(idx: int) -> void:
-	if idx < 0 or idx >= _overview_row_targets.size():
-		return
-	var cid: String = String(_overview_row_targets[idx])
-	if cid.is_empty():
-		return
-	open_warehouse_requested.emit(cid)
-
-
-func _on_overview_yamen_pressed(idx: int) -> void:
-	if idx < 0 or idx >= _overview_row_targets.size():
-		return
-	var cid: String = String(_overview_row_targets[idx])
-	if cid.is_empty():
-		return
-	open_yamen_requested.emit(cid)
 
 
 # ---------------------------------------------------------------- 測試與稽核介面
@@ -1195,11 +1207,8 @@ func get_controls() -> Dictionary:
 		"tab_buttons": _tab_buttons,
 		"opt_guild_good": _opt_guild_good,
 		"btn_toggle_live": _btn_toggle_live,
-		"arb_market_buttons": _arb_market_buttons,
 		"arb_route_buttons": _arb_route_buttons,
 		"opt_order_good": _opt_order_good,
 		"order_focus_buttons": _order_focus_buttons,
-		"overview_wh_buttons": _overview_wh_buttons,
-		"overview_yamen_buttons": _overview_yamen_buttons,
 		"status_label": _status_lbl,
 	}

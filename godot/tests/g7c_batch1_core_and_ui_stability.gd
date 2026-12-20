@@ -326,9 +326,10 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 	var world: World = session.world()
 	var q_scale: int = int(world.config()["qty_scale"])
 
-	# 建立福州與寧波商棧（福州用來建住宅與工坊並竣工，寧波用來驗證船塢港務與訂造）
-	_assert_true(bool(session.execute_establish_player_warehouse("fuzhou").get("ok", false)), "Suite 1 福州開立商棧應成功")
-	_assert_true(bool(session.execute_establish_player_warehouse("ningbo").get("ok", false)), "Suite 1 寧波開立商棧應成功")
+	# 建立福州與寧波商棧（夾具直設，避免違反 G8D-A6 遠距開棧限制）
+	_assert_true(bool(world.player_establish_warehouse(session.player_account_ref(), "fuzhou").get("ok", false)), "Suite 1 福州開立商棧夾具應成功")
+	_assert_true(bool(world.player_establish_warehouse(session.player_account_ref(), "ningbo").get("ok", false)), "Suite 1 寧波開立商棧夾具應成功")
+	session.refresh_port_tiers()
 
 	# 購足福州建 1 棟住宅＋ 1 棟桐油工坊所需建材，加上若干額外木材
 	var h_req: Dictionary = {}
