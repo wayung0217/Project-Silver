@@ -991,6 +991,9 @@ var _construction_manager: Variant = null
 var _market: Market = null
 var _pending_construction_consumed_raw: Dictionary = {}
 var _pending_shipbuilding_consumed_raw: Dictionary = {}
+var _pending_official_procurement_consumed_raw: Dictionary = {}
+var _polity_governance: Variant = null
+var _official_procurement_engine: Variant = null
 var _shipbuilding_delivery_callback: Callable = Callable()
 var _port_project_delivery_callback: Callable = Callable()
 var _accounting_engine: Variant = null
@@ -1495,6 +1498,44 @@ func consume_pending_shipbuilding_consumed() -> Dictionary:
 	return snap
 
 
+func set_polity_governance(gov: Variant) -> void:
+	_polity_governance = gov
+	if _market != null:
+		_market.set_polity_governance(gov)
+
+
+func set_official_procurement_engine(eng: Variant) -> void:
+	_official_procurement_engine = eng
+
+
+func record_official_procurement_consumed(good_id: String, qty_raw: int) -> void:
+	if qty_raw > 0:
+		_pending_official_procurement_consumed_raw[good_id] = int(_pending_official_procurement_consumed_raw.get(good_id, 0)) + qty_raw
+
+
+func consume_pending_official_procurement_consumed() -> Dictionary:
+	var snap: Dictionary = _pending_official_procurement_consumed_raw.duplicate()
+	_pending_official_procurement_consumed_raw.clear()
+	return snap
+
+
+static func _on_official_procurement_delivery_static(
+		order_id: String,
+		procurement_kind: String,
+		good_id: String,
+		qty_raw: int,
+		gross_amount_raw: int,
+		order_closed: bool,
+		bag: Dictionary) -> void:
+	var op_v: Variant = bag.get("op", null)
+	if op_v != null:
+		(op_v as Object).call("on_delivery", order_id, procurement_kind, good_id, qty_raw, gross_amount_raw)
+		if order_closed:
+			(op_v as Object).call("on_order_closed", order_id)
+	var consumed: Dictionary = bag["op_consumed"] as Dictionary
+	consumed[good_id] = int(consumed.get(good_id, 0)) + qty_raw
+
+
 func has_gathering_city_construction_for_good(good_id: String) -> bool:
 	if _construction_manager == null:
 		return false
@@ -1776,6 +1817,11 @@ func supply_construction_project_from_fleet(
 
 
 static func _on_construction_delivery_static(project_id: String, good_id: String, qty_raw: int, bag: Dictionary) -> Dictionary:
+	var pg_v: Variant = bag.get("pg", null)
+	if pg_v != null and bool((pg_v as Object).call("on_construction_delivery", String(bag.get("city_id", "")), project_id, good_id, qty_raw)):
+		var consumed_pg: Dictionary = bag["consumed"] as Dictionary
+		consumed_pg[good_id] = int(consumed_pg.get(good_id, 0)) + qty_raw
+		return {}
 	var cm_v: Variant = bag.get("cm", null)
 	if cm_v != null and (cm_v as Construction).has_project(project_id):
 		var res: Dictionary = (cm_v as Construction).receive_buy_order_delivery(project_id, good_id, qty_raw)
@@ -1822,8 +1868,10 @@ func deliver_fleet_to_buy_order(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null or _port_project_delivery_callback.is_valid():
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
 			"cm": _construction_manager,
 			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
@@ -1834,6 +1882,12 @@ func deliver_fleet_to_buy_order(
 			"cb": _shipbuilding_delivery_callback,
 			"sb_consumed": _pending_shipbuilding_consumed_raw,
 		})
+	var op_cb: Callable = Callable()
+	if _official_procurement_engine != null:
+		op_cb = Callable(get_script(), "_on_official_procurement_delivery_static").bind({
+			"op": _official_procurement_engine,
+			"op_consumed": _pending_official_procurement_consumed_raw,
+		})
 	var res: Dictionary = _buy_order_book.execute_fleet_delivery_to_order(
 		order_id,
 		fleet,
@@ -1842,7 +1896,8 @@ func deliver_fleet_to_buy_order(
 		qty_raw,
 		_all_warehouses_map(),
 		c_cb,
-		s_cb
+		s_cb,
+		op_cb
 	)
 	if res.is_empty():
 		return _fail_from_state()
@@ -1862,8 +1917,10 @@ func deliver_fleet_to_buy_orders(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null or _port_project_delivery_callback.is_valid():
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
 			"cm": _construction_manager,
 			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
@@ -1874,6 +1931,12 @@ func deliver_fleet_to_buy_orders(
 			"cb": _shipbuilding_delivery_callback,
 			"sb_consumed": _pending_shipbuilding_consumed_raw,
 		})
+	var op_cb: Callable = Callable()
+	if _official_procurement_engine != null:
+		op_cb = Callable(get_script(), "_on_official_procurement_delivery_static").bind({
+			"op": _official_procurement_engine,
+			"op_consumed": _pending_official_procurement_consumed_raw,
+		})
 	var res: Dictionary = _buy_order_book.execute_fleet_delivery(
 		fleet,
 		_market,
@@ -1882,7 +1945,8 @@ func deliver_fleet_to_buy_orders(
 		max_quantity_raw,
 		_all_warehouses_map(),
 		c_cb,
-		s_cb
+		s_cb,
+		op_cb
 	)
 	if not res.get("ok", false):
 		return res
@@ -2092,6 +2156,11 @@ func _build_land_rent_charges() -> Array:
 		var h_map: Dictionary = h_counts_by_owner.get(ak, {})
 		var h_zkeys: Array = h_map.keys()
 		h_zkeys.sort()
+		var lr_mult: Array = (
+			(_polity_governance as Object).call("land_rent_multiplier", _city_id, ref)
+			if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
+			else BigFrac.one()
+		)
 		var h_charge_list: Array = []
 		for zr in h_zkeys:
 			var zr_str: String = String(zr)
@@ -2103,7 +2172,7 @@ func _build_land_rent_charges() -> Array:
 				if std_beds != null and int(std_beds) > 0
 				else BigFrac.from_int(b_cnt)
 			)
-			var unit_rent: Array = h_lr_map.get(zr_str, big_zero)
+			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr_str, big_zero), lr_mult)
 			var zone_charge: int = Pricing.big_frac_to_money_raw(
 				BigFrac.mul(equiv_units, unit_rent),
 				m_scale,
@@ -2120,7 +2189,7 @@ func _build_land_rent_charges() -> Array:
 		for t_lvl_v in t_keys:
 			var t_lvl: int = int(t_lvl_v)
 			var w_cnt: int = int(w_map[t_lvl])
-			var t_rent: Array = w_lr_map.get(t_lvl, big_zero)
+			var t_rent: Array = BigFrac.mul(w_lr_map.get(t_lvl, big_zero), lr_mult)
 			var unit_w_charge: int = Pricing.big_frac_to_money_raw(
 				t_rent,
 				m_scale,
@@ -2222,6 +2291,12 @@ func advance_day_steps_1_to_8() -> Dictionary:
 	})
 	if settlement_report.is_empty() or Int128Math.last_error != "":
 		return _fail_from_state()
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		for lr_rec_v in settlement_report.get("land_rent_records", []):
+			var lr_rec: Dictionary = lr_rec_v
+			var paid_raw: int = int(lr_rec.get("housing_land_rent_raw", 0)) + int(lr_rec.get("workshop_land_rent_raw", 0))
+			if paid_raw > 0:
+				(_polity_governance as Object).call("record_contribution", _city_id, lr_rec["owner_account"], paid_raw, "land_rent")
 
 	if _accounting_engine != null:
 		var eng: Accounting = _accounting_engine as Accounting
@@ -2485,6 +2560,7 @@ func export_save_state() -> Dictionary:
 		"workshops": ws_out,
 		"pending_construction_consumed_raw": _pending_construction_consumed_raw.duplicate(true),
 		"pending_shipbuilding_consumed_raw": _pending_shipbuilding_consumed_raw.duplicate(true),
+		"pending_official_procurement_consumed_raw": _pending_official_procurement_consumed_raw.duplicate(true),
 		"auto_record_settlement": _auto_record_settlement,
 		"warehouse_registry": _warehouse_registry.export_save_state(),
 		"market": _market.export_save_state(),
@@ -2516,6 +2592,7 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 
 	_pending_construction_consumed_raw = (st["pending_construction_consumed_raw"] as Dictionary).duplicate(true)
 	_pending_shipbuilding_consumed_raw = (st["pending_shipbuilding_consumed_raw"] as Dictionary).duplicate(true)
+	_pending_official_procurement_consumed_raw = (st.get("pending_official_procurement_consumed_raw", {}) as Dictionary).duplicate(true)
 	_auto_record_settlement = bool(st["auto_record_settlement"])
 
 	var wh_reg_in: Variant = st.get("warehouse_registry", null)

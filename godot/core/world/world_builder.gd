@@ -30,6 +30,9 @@ const PortProjects = preload("res://core/world/port_projects.gd")
 const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
 const MunicipalRules = preload("res://core/world/municipal_rules.gd")
 const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
+const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
+const PolityGovernance = preload("res://core/world/polity_governance.gd")
+const OfficialProcurement = preload("res://core/world/official_procurement.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
@@ -380,22 +383,28 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	# 2. 建立海圖
 	var sea_nodes: Array = []
 	var node_regions: Dictionary = {}
+	var node_coords: Dictionary = {}
 	for n_v in world_map["nodes"]:
 		var n: Dictionary = n_v
 		var nid: String = String(n["node_id"])
 		sea_nodes.append([nid, String(n["node_type"])])
 		node_regions[nid] = String(n["region"])
+		node_coords[nid] = [int(n["map_x"]), int(n["map_y"])]
 	var sea_lanes: Array = []
 	for l_v in world_map["lanes"]:
 		var l: Dictionary = l_v
 		var dist_if: PackedInt64Array = _bf_to_intfrac(l["distance_cells"])
 		var wear_if: PackedInt64Array = _bf_to_intfrac(l["sea_condition_wear_mult"])
-		var fwd: Dictionary = SeaChart.make_lane(String(l["from_node_id"]), String(l["to_node_id"]), dist_if, wear_if)
+		var lid: String = String(l.get("lane_id", ""))
+		var lcat: String = String(l.get("lane_category", SeaChart.LANE_CATEGORY_COASTAL))
+		var tps: Array = l.get("track_points", []) as Array
+		var fwd: Dictionary = SeaChart.make_lane(String(l["from_node_id"]), String(l["to_node_id"]), dist_if, wear_if, lid, lcat, tps)
 		if not fwd.get("ok", false):
 			return fwd
 		sea_lanes.append(fwd["lane"])
 		if bool(l["bidirectional"]):
-			var back: Dictionary = SeaChart.make_lane(String(l["to_node_id"]), String(l["from_node_id"]), dist_if, wear_if)
+			var rev_tps: Array = SeaChart._reverse_track_points(tps) if not tps.is_empty() else []
+			var back: Dictionary = SeaChart.make_lane(String(l["to_node_id"]), String(l["from_node_id"]), dist_if, wear_if, lid, lcat, rev_tps)
 			if not back.get("ok", false):
 				return back
 			sea_lanes.append(back["lane"])
@@ -1252,6 +1261,90 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"land_rent_enabled": eff_land_rent_enabled,
 	}
 
+	# 9.5 建立 Stage 1 雙層海網、五大通商圈治理與官府採辦引擎
+	var mn_raw_v: Variant = rules.get("maritime_network_raw", null)
+	var mn_raw: Dictionary = mn_raw_v as Dictionary if mn_raw_v is Dictionary else {}
+	var mn_cfg_in: Dictionary = {
+		"cells_per_track_dot": int(mn_raw.get("cells_per_track_dot", 4)),
+		"allow_shallow_ship_on_open_sea": bool(mn_raw.get("allow_shallow_ship_on_open_sea", true)),
+	}
+	if mn_raw.has("coastal_wear_multiplier"):
+		mn_cfg_in["coastal_wear_multiplier"] = _bf_to_intfrac(mn_raw["coastal_wear_multiplier"])
+	if mn_raw.has("open_sea_wear_multiplier"):
+		mn_cfg_in["open_sea_wear_multiplier"] = _bf_to_intfrac(mn_raw["open_sea_wear_multiplier"])
+	if mn_raw.has("chokepoint_strait_wear_multiplier"):
+		mn_cfg_in["chokepoint_strait_wear_multiplier"] = _bf_to_intfrac(mn_raw["chokepoint_strait_wear_multiplier"])
+	var mn_cfg_res: Dictionary = MaritimeNetwork.make_config(mn_cfg_in)
+	if not bool(mn_cfg_res.get("ok", false)):
+		return mn_cfg_res
+	var mn_res: Dictionary = MaritimeNetwork.create(sea_chart, mn_cfg_res["config"], node_coords)
+	if not bool(mn_res.get("ok", false)):
+		return mn_res
+	var maritime_network: MaritimeNetwork = mn_res["network"]
+
+	var city_to_circle: Dictionary = {}
+	var city_local_label: Dictionary = {}
+	var city_gov_title: Dictionary = {}
+	var city_base_tax: Dictionary = {}
+	for c_v in world_map["cities"]:
+		var cd: Dictionary = c_v
+		var cid_m: String = String(cd["city_id"])
+		var tc_m: String = String(cd.get("trade_circle_id", ""))
+		if tc_m.is_empty():
+			tc_m = String(cd["gov_id"])
+		city_to_circle[cid_m] = tc_m
+		var lbl_m: String = String(cd.get("local_polity_label", ""))
+		city_local_label[cid_m] = lbl_m if not lbl_m.is_empty() else String(cd["name_zh_tw"])
+		var gt_m: String = String(cd.get("governor_title", ""))
+		city_gov_title[cid_m] = gt_m if not gt_m.is_empty() else "甲必丹"
+		city_base_tax[cid_m] = _to_big_frac(cd["trade_tax_rate"])
+
+	var polity_gov: Variant = null
+	var pg_raw_v: Variant = rules.get("polity_governance_raw", null)
+	var pg_ov: Variant = overrides.get("polity_governance_enabled_override", null)
+	if pg_raw_v is Dictionary or pg_ov == true:
+		var pg_raw: Dictionary = (pg_raw_v as Dictionary).duplicate(true) if pg_raw_v is Dictionary else {}
+		if pg_ov != null:
+			pg_raw["enabled"] = bool(pg_ov)
+		var pp_raw_v: Variant = rules.get("port_projects_raw", null)
+		var pp_raw_d: Dictionary = pp_raw_v as Dictionary if pp_raw_v is Dictionary else {}
+		var pg_cfg_res: Dictionary = PolityGovernance.make_config(pg_raw, pp_raw_d)
+		if not bool(pg_cfg_res.get("ok", false)):
+			return pg_cfg_res
+		var pg_create_res: Dictionary = PolityGovernance.create(
+			pg_cfg_res["config"], money_scale, qty_scale,
+			city_to_circle, city_local_label, city_gov_title, city_base_tax
+		)
+		if not bool(pg_create_res.get("ok", false)):
+			return pg_create_res
+		polity_gov = pg_create_res["system"]
+		for tr_v in world_map["traders"]:
+			var tr_d: Dictionary = tr_v
+			var tr_fleets: Array = tr_d.get("fleets", []) as Array
+			if not tr_fleets.is_empty():
+				var tid_s: String = String(tr_d["trader_id"])
+				var home_p: String = String((tr_fleets[0] as Dictionary)["home_port_id"])
+				(polity_gov as PolityGovernance).initialize_starting_standing(trader_accounts[tid_s], home_p)
+		if player_acct_out != null and player_home_port_out != null:
+			(polity_gov as PolityGovernance).initialize_starting_standing(player_acct_out as Array, String(player_home_port_out))
+
+	var official_proc_eng: Variant = null
+	var op_raw_v: Variant = rules.get("official_procurement_raw", null)
+	var op_ov: Variant = overrides.get("official_procurement_enabled_override", null)
+	if op_raw_v is Dictionary or op_ov == true:
+		var op_raw: Dictionary = (op_raw_v as Dictionary).duplicate(true) if op_raw_v is Dictionary else {}
+		if op_ov != null:
+			op_raw["enabled"] = bool(op_ov)
+		var op_cfg_res: Dictionary = OfficialProcurement.make_config(op_raw)
+		if not bool(op_cfg_res.get("ok", false)):
+			return op_cfg_res
+		var op_create_res: Dictionary = OfficialProcurement.create(
+			op_cfg_res["config"], money_scale, qty_scale, city_to_circle, good_tiers
+		)
+		if not bool(op_create_res.get("ok", false)):
+			return op_create_res
+		official_proc_eng = op_create_res["engine"]
+
 	var muni_cfg_v: Variant = overrides.get("municipal_rules", null)
 	var muni_cfg: Dictionary = {}
 	if muni_cfg_v == null:
@@ -1264,7 +1357,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		if not bool(m_parse.get("ok", false)):
 			return m_parse
 		muni_cfg = m_parse["config"]
-	var muni_enabled: bool = bool(overrides.get("municipal_governance_enabled", overrides.has("player_start")))
+	var pg_active: bool = polity_gov != null and (polity_gov as PolityGovernance).enabled()
+	var muni_default: bool = false if pg_active else overrides.has("player_start")
+	var muni_enabled: bool = bool(overrides.get("municipal_governance_enabled", muni_default))
 	var muni_res: Dictionary = MunicipalGovernance.create(muni_enabled, muni_cfg, money_scale)
 	if not bool(muni_res.get("ok", false)):
 		return muni_res
@@ -1285,6 +1380,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"shipbuilding_manager": shipbuilding_mgr,
 		"port_project_manager": port_project_mgr,
 		"municipal_governance": municipal_gov,
+		"maritime_network": maritime_network,
+		"polity_governance": polity_gov,
+		"official_procurement_engine": official_proc_eng,
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
@@ -1307,6 +1405,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"world": world,
 			"ledger": ledger,
 			"sea_chart": sea_chart,
+			"maritime_network": maritime_network,
+			"polity_governance": polity_gov,
+			"official_procurement_engine": official_proc_eng,
 			"price_model": price_model,
 			"city_configs": city_configs,
 			"world_config": world_cfg,

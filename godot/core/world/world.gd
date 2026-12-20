@@ -35,6 +35,9 @@ const PortProjects = preload("res://core/world/port_projects.gd")
 const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
 const MunicipalRules = preload("res://core/world/municipal_rules.gd")
 const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
+const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
+const PolityGovernance = preload("res://core/world/polity_governance.gd")
+const OfficialProcurement = preload("res://core/world/official_procurement.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -238,6 +241,9 @@ var _accounting_engine: Accounting = null
 var _shipbuilding_manager: Shipbuilding = null
 var _port_project_manager: PortProjects = null
 var _municipal_governance: MunicipalGovernance = null
+var _maritime_network: MaritimeNetwork = null
+var _polity_governance: PolityGovernance = null
+var _official_procurement_engine: OfficialProcurement = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 
@@ -356,6 +362,28 @@ static func create(params: Dictionary) -> Dictionary:
 			if bool(m_cr.get("ok", false)):
 				world._municipal_governance = m_cr["manager"]
 
+	var mn_v: Variant = params.get("maritime_network", null)
+	if mn_v != null:
+		if not (mn_v is MaritimeNetwork):
+			return _fail_res(ERR_TYPE)
+		world._maritime_network = mn_v
+	else:
+		var mn_cr: Dictionary = MaritimeNetwork.create(chart)
+		if bool(mn_cr.get("ok", false)):
+			world._maritime_network = mn_cr["network"]
+
+	var pg_v: Variant = params.get("polity_governance", null)
+	if pg_v != null:
+		if not (pg_v is PolityGovernance):
+			return _fail_res(ERR_TYPE)
+		world._polity_governance = pg_v
+
+	var op_v: Variant = params.get("official_procurement_engine", null)
+	if op_v != null:
+		if not (op_v is OfficialProcurement):
+			return _fail_res(ERR_TYPE)
+		world._official_procurement_engine = op_v
+
 	var acc_v: Variant = params.get("accounting_engine", null)
 	if acc_v != null:
 		if not (acc_v is Accounting):
@@ -386,6 +414,12 @@ static func create(params: Dictionary) -> Dictionary:
 		var pp_cb: Callable = Callable(world, "_on_port_project_buy_order_delivery")
 		for cid_s in world._city_ids:
 			(world._cities[cid_s] as SingleCitySimulation).set_port_project_delivery_callback(pp_cb)
+	if world._polity_governance != null:
+		for cid_s in world._city_ids:
+			(world._cities[cid_s] as SingleCitySimulation).set_polity_governance(world._polity_governance)
+	if world._official_procurement_engine != null:
+		for cid_s in world._city_ids:
+			(world._cities[cid_s] as SingleCitySimulation).set_official_procurement_engine(world._official_procurement_engine)
 
 	world._day_start_goods = world.snapshot_all_goods()
 	if world._accounting_engine != null:
@@ -439,6 +473,10 @@ func _init_reusable_world_ctx() -> void:
 		"harbor_lighterage_manager": _harbor_lighterage_manager,
 		"shipbuilding_manager": _shipbuilding_manager,
 		"port_project_manager": _port_project_manager,
+		"accounting_engine": _accounting_engine,
+		"maritime_network": _maritime_network,
+		"polity_governance": _polity_governance,
+		"official_procurement_engine": _official_procurement_engine,
 		"harbor_depths": _harbor_depths,
 		"cities": _city_summaries,
 		"city_sims": _cities,
@@ -453,6 +491,7 @@ func _init_reusable_world_ctx() -> void:
 		"upgrade_harbor_to_deep": Callable(self, "upgrade_harbor_to_deep"),
 		"upgrade_shipyard_tier": Callable(self, "upgrade_shipyard_tier"),
 		"get_player_warehouse": Callable(self, "get_player_warehouse"),
+		"has_player_warehouse": Callable(self, "has_player_warehouse"),
 	}
 
 
@@ -536,6 +575,18 @@ func shipbuilding_manager() -> Shipbuilding:
 	return _shipbuilding_manager
 
 
+func maritime_network() -> MaritimeNetwork:
+	return _maritime_network
+
+
+func polity_governance() -> PolityGovernance:
+	return _polity_governance
+
+
+func official_procurement_engine() -> OfficialProcurement:
+	return _official_procurement_engine
+
+
 func player_industry_rules() -> Dictionary:
 	return _player_industry_rules
 
@@ -614,6 +665,8 @@ func set_accounting_engine(engine: Variant) -> void:
 		Int128Math._fail(ERR_TYPE)
 		return
 	_accounting_engine = engine
+	if not _world_ctx.is_empty():
+		_world_ctx["accounting_engine"] = _accounting_engine
 	for cid_s in _city_ids:
 		(_cities[cid_s] as SingleCitySimulation).set_accounting_engine(_accounting_engine, false)
 	if _accounting_engine != null:
@@ -657,6 +710,12 @@ func get_player_warehouse(city_id: String, player_id: String) -> Warehouse:
 			_warehouses_by_key[target_key] = wh
 			return wh
 	return null
+
+
+func has_player_warehouse(city_id: String, player_id: String) -> bool:
+	if not _cities.has(city_id):
+		return false
+	return get_player_warehouse(city_id, player_id) != null
 
 
 func create_player_warehouse(city_id: String, player_id: String) -> Warehouse:
@@ -726,8 +785,12 @@ func _on_port_project_buy_order_delivery(project_id: String, good_id: String, qt
 	)
 
 
-func _hook_depart_fleet(fleet_id: String, destination_port_id: String, tick_override: Variant = null) -> Dictionary:
-	return depart_fleet_with_hooks(fleet_id, destination_port_id, tick_override)
+func _hook_depart_fleet(
+		fleet_id: String,
+		destination_port_id: String,
+		tick_override: Variant = null,
+		waypoints: Array = []) -> Dictionary:
+	return depart_fleet_with_hooks(fleet_id, destination_port_id, tick_override, waypoints)
 
 
 func _hook_deliver_fleet_to_buy_order(fleet_id: String, order_id: String, qty_raw: int) -> Dictionary:
@@ -1499,7 +1562,8 @@ static func _max_player_order_affordable_qty(
 		deliver_qty_raw: int,
 		qty_scale: int,
 		money_scale: int,
-		eff_px_bf: Array) -> int:
+		eff_px_bf: Array,
+		seller_account: Variant = null) -> int:
 	if avail_money_raw <= 0 or BigFrac.sign_of(eff_px_bf) <= 0:
 		return 0
 	var num_bi: PackedInt64Array = BigInt.sub(
@@ -1515,7 +1579,7 @@ static func _max_player_order_affordable_qty(
 		max_aff_raw = BigInt.to_int(q_bi)
 	while max_aff_raw > 0:
 		var cand_raw: int = mini(deliver_qty_raw, max_aff_raw)
-		var q_quote: Dictionary = book.quote_delivery(order_id, cand_raw, local_market)
+		var q_quote: Dictionary = book.quote_delivery(order_id, cand_raw, local_market, seller_account)
 		if q_quote.is_empty():
 			return 0
 		if int(q_quote["gross_amount_raw"]) <= avail_money_raw:
@@ -1556,6 +1620,7 @@ func sell_fleet_cargo_at_port(
 			return _fail_from_state()
 
 	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var gov_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV]
 	var bo_receipts: Array = []
 	var mkt_receipts: Array = []
 	var total_sold_raw: int = 0
@@ -1612,12 +1677,14 @@ func sell_fleet_cargo_at_port(
 		var ord_dict: Dictionary = top_order
 		var ord_id: String = String(ord_dict["order_id"])
 		var ord_owner: Array = ord_dict["owner_account"]
+		var ord_owner_type_str: String = String(ord_owner[ACCT_TYPE_POS])
 		var deliver_qty_raw: int = mini(remaining_raw, int(ord_dict["remaining_qty_raw"]))
-		if String(ord_owner[ACCT_TYPE_POS]) == player_type:
-			var p_idx: int = _ledger.find_account(Ledger.AccountType.PLAYER, String(ord_owner[ACCT_ENTITY_POS]))
+		if ord_owner_type_str == player_type or ord_owner_type_str == gov_type:
+			var owner_type_enum: int = Ledger.AccountType.PLAYER if ord_owner_type_str == player_type else Ledger.AccountType.GOV
+			var p_idx: int = _ledger.find_account(owner_type_enum, String(ord_owner[ACCT_ENTITY_POS]))
 			var avail_money_raw: int = maxi(0, _ledger.balance_of(p_idx)) if p_idx >= 0 else 0
 			var capped_raw: int = _max_player_order_affordable_qty(
-				bo_book, ord_id, market, avail_money_raw, deliver_qty_raw, qty_scale, money_scale, top_order_px
+				bo_book, ord_id, market, avail_money_raw, deliver_qty_raw, qty_scale, money_scale, top_order_px, fl.owner_account_ref
 			)
 			if capped_raw <= 0:
 				skipped_order_ids[ord_id] = true
@@ -1655,7 +1722,11 @@ func sell_fleet_cargo_at_port(
 
 # ---------------------------------------------------------------- 起航、修船與船隊拆併 API
 
-func depart_fleet_with_hooks(fleet_id: String, destination_port_id: String, tick_override: Variant = null) -> Dictionary:
+func depart_fleet_with_hooks(
+		fleet_id: String,
+		destination_port_id: String,
+		tick_override: Variant = null,
+		waypoints: Array = []) -> Dictionary:
 	Int128Math.clear_error()
 	var tick: int = _current_tick if tick_override == null else int(tick_override)
 	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
@@ -1663,12 +1734,29 @@ func depart_fleet_with_hooks(fleet_id: String, destination_port_id: String, tick
 		return _fail_from_state()
 	var origin_port_id: Variant = fl.current_port_id
 	var hull_cfg: Variant = _hull_repair_manager.config if _hull_repair_manager != null else null
+	var route_ovr: Variant = null
+	if origin_port_id != null and _maritime_network != null:
+		var r_res: Dictionary
+		if not waypoints.is_empty():
+			r_res = _maritime_network.route_via_waypoints(String(origin_port_id), destination_port_id, waypoints)
+		else:
+			r_res = _maritime_network.shortest_route_fast(String(origin_port_id), destination_port_id)
+		if not bool(r_res.get("ok", false)):
+			return r_res
+		route_ovr = r_res["route"]
 	var dep_res: Dictionary = _fleet_registry.depart_fleet(
 		fleet_id, destination_port_id, _sea_chart, tick,
-		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg
+		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg, route_ovr
 	)
 	if not dep_res.get("ok", false):
 		return dep_res
+	if _maritime_network != null and dep_res.has("voyage"):
+		var voy_d: Dictionary = dep_res["voyage"]
+		var segs: Array = (voy_d.get("route", {}) as Dictionary).get("segments", [])
+		if not segs.is_empty():
+			var b_id: int = _maritime_network.bucket_id_for_lane_dot(segs[0] as Dictionary, 0)
+			fl.set_voyage_bucket_id(b_id)
+			_maritime_network.register_fleet_bucket(fleet_id, b_id)
 	if _hull_repair_manager != null:
 		_hull_repair_manager.record_departure(fl.to_repair_dict(), tick)
 	if _intel_sync_hook != null and origin_port_id != null and _cities.has(String(origin_port_id)):
@@ -1775,8 +1863,8 @@ func player_emergency_repair_fleet(fleet_id: String) -> Dictionary:
 	return res
 
 
-func player_depart_fleet(fleet_id: String, destination_port_id: String) -> Dictionary:
-	return depart_fleet_with_hooks(fleet_id, destination_port_id, _current_tick)
+func player_depart_fleet(fleet_id: String, destination_port_id: String, waypoints: Array = []) -> Dictionary:
+	return depart_fleet_with_hooks(fleet_id, destination_port_id, _current_tick, waypoints)
 
 
 func player_merge_fleets(target_fleet_id: String, source_fleet_id: String) -> Dictionary:
@@ -2447,6 +2535,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	var workshop_raw: Dictionary = {}
 	var construction_raw: Dictionary = {}
 	var shipbuilding_raw: Dictionary = {}
+	var official_procurement_raw: Dictionary = {}
 
 	# Steps 1–8：全城經濟／生產／消耗／市場日結
 	var pre_by_city: Dictionary = {}
@@ -2541,6 +2630,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 				construction_raw[gid] = int(construction_raw.get(gid, 0)) + con_used_raw
 		_merge_raw_map(construction_raw, sim.consume_pending_construction_consumed())
 		_merge_raw_map(shipbuilding_raw, sim.consume_pending_shipbuilding_consumed())
+		_merge_raw_map(official_procurement_raw, sim.consume_pending_official_procurement_consumed())
 
 	# Step 11a：船員日薪結算（全部停港／在途船隊 → MARS_POOL，被動支出）
 	var t_crew: int = Time.get_ticks_usec() if track_time else 0
@@ -2579,6 +2669,20 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	if _accounting_engine != null:
 		_accounting_engine.record_crew_wages(crew_payments)
 		_accounting_engine.record_daily_fleet_capital(to_accounting_ctx())
+
+	# Stage 1：五大通商圈港務工程竣工／180 日特許商首委任／AI 商首 2x 升級／90 日官府採辦與上貢
+	# 必須於 review_fleet_expansions 前執行，確保當日 TREASURY_TRIBUTE / CONSTRUCTION_COST 分錄
+	# 不會遺留於 _exp_ledger_cursor 之後而在滾動封存帳本時觸發 StaleLedgerCursorError。
+	if _polity_governance != null and _polity_governance.enabled():
+		_polity_governance.advance_port_projects_day(_world_ctx, day_index)
+		_polity_governance.run_governor_review(_world_ctx, day_index)
+		_polity_governance.run_ai_governor_upgrades(_world_ctx, day_index)
+	if _official_procurement_engine != null and _official_procurement_engine.enabled():
+		var op_res: Dictionary = _official_procurement_engine.run_quarterly_cycle(_world_ctx, day_index)
+		if not bool(op_res.get("ok", true)):
+			return op_res
+		for cid_op in _city_ids:
+			_merge_raw_map(official_procurement_raw, (_cities[cid_op] as SingleCitySimulation).consume_pending_official_procurement_consumed())
 
 	# Step 11b：散商動態擴編週期巡檢 ＋ L2 商會顧問日終週檢
 	if _trader_ai_handler != null:
@@ -2631,7 +2735,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	var day_end_goods: Dictionary = snapshot_all_goods()
 	var goods_conservation: Dictionary = Fleet.verify_global_goods_conservation(
 		_day_start_goods, day_end_goods, qty_scale,
-		produced_raw, resident_raw, workshop_raw, construction_raw, shipbuilding_raw
+		produced_raw, resident_raw, workshop_raw, construction_raw, shipbuilding_raw,
+		official_procurement_raw
 	)
 	if not goods_conservation.get("ok", false):
 		return goods_conservation
@@ -2691,6 +2796,8 @@ func advance_tick() -> Dictionary:
 		var completed_voyage: Variant = fl.voyage
 		var arrived: bool = fl.advance_voyage_tick(tick_idx, min_voyage_ticks)
 		if arrived:
+			if _maritime_network != null:
+				_maritime_network.register_fleet_bucket(fl.fleet_id, 0)
 			fl.cargo_hold.increment_all_hops()
 			arrived_ids.append(fl.fleet_id)
 			if completed_voyage != null:
@@ -2701,6 +2808,14 @@ func advance_tick() -> Dictionary:
 				)
 				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
 					return arr_hook_res as Dictionary
+		elif _maritime_network != null and fl.voyage != null:
+			var voy_s: Dictionary = fl.voyage
+			var segs_s: Array = (voy_s.get("route", {}) as Dictionary).get("segments", [])
+			var seg_idx_s: int = int(voy_s.get("current_segment_index", 0))
+			if seg_idx_s >= 0 and seg_idx_s < segs_s.size():
+				var b_id: int = _maritime_network.bucket_id_for_lane_dot(segs_s[seg_idx_s] as Dictionary, int(voy_s.get("dot_idx", 0)))
+				fl.set_voyage_bucket_id(b_id)
+				_maritime_network.register_fleet_bucket(fl.fleet_id, b_id)
 	if track_time:
 		_add_phase_usec("tick_voyage", Time.get_ticks_usec() - t_voyage)
 
@@ -2932,6 +3047,9 @@ func export_save_state() -> Dictionary:
 		"shipbuilding": _shipbuilding_manager.export_save_state() if _shipbuilding_manager != null else null,
 		"port_projects": _port_project_manager.export_save_state() if _port_project_manager != null else null,
 		"municipal_governance": _municipal_governance.export_save_state() if _municipal_governance != null else null,
+		"maritime_network": _maritime_network.export_save_state() if _maritime_network != null else null,
+		"polity_governance": _polity_governance.export_save_state() if _polity_governance != null else null,
+		"official_procurement": _official_procurement_engine.export_save_state() if _official_procurement_engine != null else null,
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
@@ -2986,6 +3104,18 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var mg_res: Dictionary = _municipal_governance.restore_save_state(st.get("municipal_governance", null))
 		if not bool(mg_res.get("ok", false)):
 			return mg_res
+	if _maritime_network != null and st.get("maritime_network", null) != null:
+		var mn_res: Dictionary = _maritime_network.restore_save_state(st["maritime_network"])
+		if not bool(mn_res.get("ok", false)):
+			return mn_res
+	if _polity_governance != null and st.get("polity_governance", null) != null:
+		var pg_res: Dictionary = _polity_governance.restore_save_state(st["polity_governance"])
+		if not bool(pg_res.get("ok", false)):
+			return pg_res
+	if _official_procurement_engine != null and st.get("official_procurement", null) != null:
+		var op_res: Dictionary = _official_procurement_engine.restore_save_state(st["official_procurement"])
+		if not bool(op_res.get("ok", false)):
+			return op_res
 	if _city_expansion_handler != null and st.get("city_expansion", null) != null:
 		var ce_res: Dictionary = (_city_expansion_handler as Object).call("restore_save_state", st["city_expansion"] as Dictionary)
 		if not bool(ce_res.get("ok", false)):
@@ -3015,6 +3145,12 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var pp_cb: Callable = Callable(self, "_on_port_project_buy_order_delivery")
 		for cid_s in _city_ids:
 			(_cities[cid_s] as SingleCitySimulation).set_port_project_delivery_callback(pp_cb)
+	if _polity_governance != null:
+		for cid_s in _city_ids:
+			(_cities[cid_s] as SingleCitySimulation).set_polity_governance(_polity_governance)
+	if _official_procurement_engine != null:
+		for cid_s in _city_ids:
+			(_cities[cid_s] as SingleCitySimulation).set_official_procurement_engine(_official_procurement_engine)
 
 	_init_reusable_world_ctx()
 	_sync_world_ctx_clock()

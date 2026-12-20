@@ -64,7 +64,7 @@ PLAYER_FLEET_SPLIT = "pf_split"
 PLAYER_SHIP_C1 = "p_ship_c1"
 PLAYER_SHIP_C2 = "p_ship_c2"
 PLAYER_SHIP_D1 = "p_ship_d1"
-DEEP_PORT_ID = "fuzhou"
+DEEP_PORT_ID = "busan"
 SHALLOW_PORT_ID = "yuegang"
 
 

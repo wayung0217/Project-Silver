@@ -33,12 +33,14 @@ const PURPOSE_SHIPBUILDING: String = "shipbuilding"
 const PURPOSE_DEFENSE: String = "defense"
 const PURPOSE_RELIEF: String = "relief"
 const PURPOSE_PLAYER_ORDER: String = "player_order"
+const PURPOSE_OFFICIAL_PROCUREMENT: String = "official_procurement"
 const VALID_PURPOSES: PackedStringArray = [
 	PURPOSE_CONSTRUCTION,
 	PURPOSE_SHIPBUILDING,
 	PURPOSE_DEFENSE,
 	PURPOSE_RELIEF,
 	PURPOSE_PLAYER_ORDER,
+	PURPOSE_OFFICIAL_PROCUREMENT,
 ]
 
 ## 允許掛立港口收購急單的帳戶類型（來源：buy_orders.py L68-74 規格已定）。
@@ -46,6 +48,7 @@ const ALLOWED_OWNER_TYPES: PackedStringArray = [
 	"city",
 	"city_lord",
 	"city_treasury",
+	"gov",
 	"player",
 	"dockyard",
 ]
@@ -241,7 +244,10 @@ static func make_order(
 		created_day: int,
 		destination_warehouse_id: Variant = null,
 		market_premium_multiplier: Variant = null,
-		construction_kind: Variant = null) -> Dictionary:
+		construction_kind: Variant = null,
+		procurement_kind: Variant = null,
+		expires_day: Variant = null,
+		max_dynamic_unit_price: Variant = null) -> Dictionary:
 	if order_id.is_empty() or p_city_id.is_empty() or target_id.is_empty() or good_id.is_empty():
 		Int128Math._fail(ERR_VALUE)
 		return {}
@@ -287,9 +293,24 @@ static func make_order(
 			Int128Math._fail(ERR_VALUE)
 			return {}
 		dyn_bf = m_bf
+	var max_dyn_bf: Variant = null
+	if max_dynamic_unit_price != null:
+		var md_bf: Array = _to_big_frac(max_dynamic_unit_price)
+		if md_bf.is_empty():
+			return {}
+		if BigFrac.sign_of(md_bf) <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		max_dyn_bf = md_bf
+	var pkind: Variant = null
+	if procurement_kind != null and String(procurement_kind) != "":
+		pkind = String(procurement_kind)
+	var exp_day: Variant = null
+	if expires_day != null and int(expires_day) >= 0:
+		exp_day = int(expires_day)
 
 	var norm_dest: Variant = null
-	if purpose == PURPOSE_CONSTRUCTION or purpose == PURPOSE_SHIPBUILDING:
+	if purpose == PURPOSE_CONSTRUCTION or purpose == PURPOSE_SHIPBUILDING or purpose == PURPOSE_OFFICIAL_PROCUREMENT:
 		if destination_warehouse_id != null:
 			Int128Math._fail(ERR_VALUE)
 			return {}
@@ -318,6 +339,9 @@ static func make_order(
 		"destination_warehouse_id": norm_dest,
 		"market_premium_multiplier": dyn_bf,
 		"construction_kind": ckind,
+		"procurement_kind": pkind,
+		"expires_day": exp_day,
+		"max_dynamic_unit_price": max_dyn_bf,
 	}
 
 
@@ -335,7 +359,10 @@ static func order_with_remaining_qty(order: Dictionary, new_qty_raw: int) -> Dic
 		order["created_day"],
 		order["destination_warehouse_id"],
 		order["market_premium_multiplier"],
-		order["construction_kind"]
+		order["construction_kind"],
+		order.get("procurement_kind", null),
+		order.get("expires_day", null),
+		order.get("max_dynamic_unit_price", null)
 	)
 
 
@@ -353,7 +380,10 @@ static func order_with_max_unit_price(order: Dictionary, new_max_unit_price: Var
 		order["created_day"],
 		order["destination_warehouse_id"],
 		order["market_premium_multiplier"],
-		order["construction_kind"]
+		order["construction_kind"],
+		order.get("procurement_kind", null),
+		order.get("expires_day", null),
+		order.get("max_dynamic_unit_price", null)
 	)
 
 
@@ -381,6 +411,9 @@ static func effective_buy_order_unit_price(order: Dictionary, market: Market) ->
 		var ceil_px: Array = market.price_model.price_ceiling_big(gid)
 		if not ceil_px.is_empty() and BigFrac.cmp(dyn, ceil_px) > 0:
 			dyn = ceil_px
+		var max_dyn_v: Variant = order.get("max_dynamic_unit_price", null)
+		if max_dyn_v != null and BigFrac.cmp(dyn, max_dyn_v as Array) > 0:
+			dyn = max_dyn_v as Array
 		if BigFrac.cmp(dyn, price) > 0:
 			price = dyn
 
@@ -412,7 +445,10 @@ func create_order(
 		destination_warehouse_id: Variant = null,
 		p_order_id: Variant = null,
 		market_premium_multiplier: Variant = null,
-		construction_kind: Variant = null) -> Dictionary:
+		construction_kind: Variant = null,
+		procurement_kind: Variant = null,
+		expires_day: Variant = null,
+		max_dynamic_unit_price: Variant = null) -> Dictionary:
 	Int128Math.clear_error()
 	var resolved_id: String = ""
 	var auto_id: bool = p_order_id == null
@@ -442,7 +478,10 @@ func create_order(
 		created_day,
 		destination_warehouse_id,
 		market_premium_multiplier,
-		construction_kind
+		construction_kind,
+		procurement_kind,
+		expires_day,
+		max_dynamic_unit_price
 	)
 	if ord_dict.is_empty():
 		return {}
@@ -458,16 +497,38 @@ func create_order(
 func add_order(order: Dictionary) -> Dictionary:
 	if order.is_empty():
 		return {}
-	if order["city_id"] != _city_id:
+	var norm_ord: Dictionary = order
+	if not order.has("city_id"):
+		norm_ord = make_order(
+			String(order.get("order_id", "")),
+			_city_id,
+			order.get("owner_account", null),
+			String(order.get("purpose", "")),
+			String(order.get("target_id", "")),
+			String(order.get("good_id", "")),
+			int(order.get("remaining_qty_raw", 0)),
+			order.get("max_unit_price", null),
+			int(order.get("priority_rank", 0)),
+			int(order.get("created_day", 0)),
+			order.get("destination_warehouse_id", null),
+			order.get("market_premium_multiplier", null),
+			order.get("construction_kind", null),
+			order.get("procurement_kind", null),
+			order.get("expires_day", null),
+			order.get("max_dynamic_unit_price", null)
+		)
+		if norm_ord.is_empty():
+			return {"ok": false, "error": Int128Math.take_error()}
+	if norm_ord["city_id"] != _city_id:
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	var oid: String = order["order_id"]
+	var oid: String = norm_ord["order_id"]
 	if _orders.has(oid):
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	_orders[oid] = order
+	_orders[oid] = norm_ord
 	_bump_version()
-	return order
+	return norm_ord
 
 
 func has_order(order_id: String) -> bool:
@@ -606,6 +667,25 @@ func cancel_order(order_id: String) -> Variant:
 	return removed
 
 
+## 撤銷所有 expires_day <= day_index 之過期收購單並回傳清單。
+func expire_orders_if_due(day_index: int) -> Array:
+	var due_ids: Array = []
+	for oid_v in _orders:
+		var ord: Dictionary = _orders[oid_v]
+		var ed_v: Variant = ord.get("expires_day", null)
+		if ed_v != null and day_index >= int(ed_v):
+			due_ids.append(String(oid_v))
+	if due_ids.is_empty():
+		return []
+	due_ids.sort()
+	var removed: Array = []
+	for oid in due_ids:
+		removed.append(_orders[oid])
+		_orders.erase(oid)
+	_bump_version()
+	return removed
+
+
 ## 更新指定急單之最高收購單價並遞增版本號（保留其餘欄位）。失敗回傳空字典。
 func update_order_max_unit_price(order_id: String, new_max_unit_price: Variant) -> Dictionary:
 	var order: Dictionary = get_order(order_id)
@@ -622,7 +702,7 @@ func update_order_max_unit_price(order_id: String, new_max_unit_price: Variant) 
 # ---------------------------------------------------------------- 報價、交貨與雙價檢視
 
 ## 試算向指定港口臨時急單交貨之有效單價、總金額、貿易稅拆帳與賣方淨收現。失敗回傳空字典。
-func quote_delivery(order_id: String, qty_raw: int, market: Market) -> Dictionary:
+func quote_delivery(order_id: String, qty_raw: int, market: Market, seller_account: Variant = null) -> Dictionary:
 	var order: Dictionary = get_order(order_id)
 	if order.is_empty():
 		return {}
@@ -641,7 +721,7 @@ func quote_delivery(order_id: String, qty_raw: int, market: Market) -> Dictionar
 		gross_bf, market.ledger.money_scale, FixedPoint.MoneyRounding.CITY_PAYS)
 	if Int128Math.last_error != "":
 		return {}
-	var tax_parts: Array = market.compute_trade_tax(gross_raw)
+	var tax_parts: Array = market.compute_trade_tax(gross_raw, seller_account)
 	if tax_parts.is_empty():
 		return {}
 	var tax_raw: int = tax_parts[0]
@@ -674,7 +754,8 @@ func execute_fleet_delivery_to_order(
 		qty_raw: int,
 		warehouses: Variant = null,
 		on_construction_delivery: Callable = Callable(),
-		on_shipbuilding_delivery: Callable = Callable()) -> Dictionary:
+		on_shipbuilding_delivery: Callable = Callable(),
+		on_official_procurement_delivery: Callable = Callable()) -> Dictionary:
 	Int128Math.clear_error()
 	if fleet == null or not fleet.is_valid:
 		Int128Math._fail(ERR_TYPE)
@@ -712,6 +793,10 @@ func execute_fleet_delivery_to_order(
 		if not on_shipbuilding_delivery.is_valid():
 			Int128Math._fail(ERR_VALUE)
 			return {}
+	elif purpose == PURPOSE_OFFICIAL_PROCUREMENT:
+		if not on_official_procurement_delivery.is_valid():
+			Int128Math._fail(ERR_VALUE)
+			return {}
 	else:
 		if order["destination_warehouse_id"] == null:
 			Int128Math._fail(ERR_KEY)
@@ -728,7 +813,7 @@ func execute_fleet_delivery_to_order(
 		Int128Math._fail(ERR_KEY)
 		return {}
 
-	var quote: Dictionary = quote_delivery(order_id, qty_raw, market)
+	var quote: Dictionary = quote_delivery(order_id, qty_raw, market, fleet.owner_account_ref)
 	if quote.is_empty():
 		return {}
 
@@ -790,6 +875,8 @@ func execute_fleet_delivery_to_order(
 			all_events.append_array((s_res as Dictionary)["accounting_events"])
 		if Int128Math.last_error != "":
 			return {}
+	elif purpose == PURPOSE_OFFICIAL_PROCUREMENT:
+		pass
 	else:
 		var wh: Warehouse = dest_wh
 		wh.deposit_with_total_cost(
@@ -800,10 +887,44 @@ func execute_fleet_delivery_to_order(
 	var red_res: Dictionary = reduce_order(order_id, qty_raw)
 	if not red_res.get("ok", false):
 		return {}
+	var order_closed: bool = red_res["order"] == null
+	if purpose == PURPOSE_OFFICIAL_PROCUREMENT:
+		on_official_procurement_delivery.call(
+			order["order_id"],
+			String(order.get("procurement_kind", "") if order.get("procurement_kind", null) != null else ""),
+			gid,
+			qty_raw,
+			quote["gross_amount_raw"],
+			order_closed
+		)
 	if not market.ledger.assert_conservation():
 		return {}
 
-	all_events.append({
+	var pg_v: Variant = market.polity_governance()
+	if pg_v != null and bool((pg_v as Object).call("enabled")):
+		var base_tax_equiv_raw: int = FixedPoint.money_apply_rate(
+			quote["gross_amount_raw"],
+			market.trade_tax_rate[NUM],
+			market.trade_tax_rate[DEN],
+			FixedPoint.MoneyRounding.CITY_RECEIVES
+		)
+		if Int128Math.last_error != "":
+			Int128Math.take_error()
+		elif base_tax_equiv_raw > 0:
+			var w_key: String = "market_trade"
+			if purpose == PURPOSE_CONSTRUCTION or purpose == PURPOSE_SHIPBUILDING:
+				w_key = "buy_order_city_or_ship"
+			elif purpose == PURPOSE_OFFICIAL_PROCUREMENT:
+				var pk_str: String = String(order.get("procurement_kind", "")) if order.get("procurement_kind", null) != null else ""
+				if pk_str == "disaster_relief" or pk_str == "defense_mobilization":
+					w_key = "buy_order_official_emergency"
+				else:
+					w_key = "buy_order_official_routine"
+			elif purpose == PURPOSE_DEFENSE or purpose == PURPOSE_RELIEF:
+				w_key = "buy_order_official_emergency"
+			(pg_v as Object).call("record_contribution", _city_id, fleet.owner_account_ref, base_tax_equiv_raw, w_key)
+
+	var ev_dict: Dictionary = {
 		"kind": EVENT_BUY_ORDER_DELIVERY,
 		"order_purpose_is_construction": purpose == PURPOSE_CONSTRUCTION,
 		"order_purpose_is_shipbuilding": purpose == PURPOSE_SHIPBUILDING,
@@ -817,19 +938,22 @@ func execute_fleet_delivery_to_order(
 		"gov_tax_raw": quote["gov_tax_raw"],
 		"seller_cogs_raw": seller_ex_tax_cogs_raw,
 		"construction_kind": order["construction_kind"],
-	})
+	}
+	if purpose == PURPOSE_OFFICIAL_PROCUREMENT:
+		ev_dict["order_purpose_is_official_procurement"] = true
+	all_events.append(ev_dict)
 
 	return {
 		"round_index": round_index,
 		"fleet_id": fleet.fleet_id,
 		"seller_account": _copy_acct_ref(fleet.owner_account_ref),
 		"quote": quote,
-		"order_closed": red_res["order"] == null,
+		"order_closed": order_closed,
 		"accounting_events": all_events,
 	}
 
 
-## 依集中優先序依次對本港有效 PortBuyOrder 交貨（玩家買單餘額截斷使用 BigInt 防止連乘溢位）。
+## 依集中優先序依次對本港有效 PortBuyOrder 交貨（玩家與 GOV 買單餘額截斷使用 BigInt 防止連乘溢位）。
 ## 成功回傳 {"ok": true, "receipts": [...], "accounting_events": [...]}；失敗回傳 {"ok": false, ...}。
 func execute_fleet_delivery(
 		fleet: Variant,
@@ -839,7 +963,8 @@ func execute_fleet_delivery(
 		max_quantity_raw: int,
 		warehouses: Variant = null,
 		on_construction_delivery: Callable = Callable(),
-		on_shipbuilding_delivery: Callable = Callable()) -> Dictionary:
+		on_shipbuilding_delivery: Callable = Callable(),
+		on_official_procurement_delivery: Callable = Callable()) -> Dictionary:
 	Int128Math.clear_error()
 	if fleet == null or not fleet.is_valid:
 		Int128Math._fail(ERR_TYPE)
@@ -867,14 +992,17 @@ func execute_fleet_delivery(
 	var receipts: Array = []
 	var all_events: Array = []
 	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var gov_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV]
 
 	for order in ordered:
 		if remaining_raw == 0:
 			break
 		var deliver_raw: int = mini(remaining_raw, order["remaining_qty_raw"])
 		var owner_ref: Array = order["owner_account"]
-		if owner_ref[ACCT_TYPE_POS] == player_type_str:
-			var buyer_idx: int = market.ledger.find_account(Ledger.AccountType.PLAYER, owner_ref[ACCT_ENTITY_POS])
+		var ot_str: String = String(owner_ref[ACCT_TYPE_POS])
+		if ot_str == player_type_str or ot_str == gov_type_str:
+			var b_type: int = Ledger.AccountType.PLAYER if ot_str == player_type_str else Ledger.AccountType.GOV
+			var buyer_idx: int = market.ledger.find_account(b_type, owner_ref[ACCT_ENTITY_POS])
 			if buyer_idx < 0:
 				Int128Math._fail(ERR_KEY)
 				return {"ok": false, "receipts": [], "accounting_events": []}
@@ -907,7 +1035,8 @@ func execute_fleet_delivery(
 			deliver_raw,
 			warehouses,
 			on_construction_delivery,
-			on_shipbuilding_delivery
+			on_shipbuilding_delivery,
+			on_official_procurement_delivery
 		)
 		if receipt.is_empty():
 			return {"ok": false, "receipts": [], "accounting_events": []}

@@ -221,6 +221,7 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var cur_goods: Dictionary = world.snapshot_all_goods()
 	var pending_c: Dictionary = {}
 	var pending_s: Dictionary = {}
+	var pending_op: Dictionary = {}
 	for cid_s in world.list_city_ids():
 		var sim: SingleCitySimulation = world.get_city(cid_s)
 		for gid_v in sim._pending_construction_consumed_raw:
@@ -229,16 +230,19 @@ static func verify_world_integrity(world: World) -> Dictionary:
 		for gid_v in sim._pending_shipbuilding_consumed_raw:
 			var gs2: String = String(gid_v)
 			pending_s[gs2] = int(pending_s.get(gs2, 0)) + int(sim._pending_shipbuilding_consumed_raw[gid_v])
+		for gid_v in sim._pending_official_procurement_consumed_raw:
+			var gs3: String = String(gid_v)
+			pending_op[gs3] = int(pending_op.get(gs3, 0)) + int(sim._pending_official_procurement_consumed_raw[gid_v])
 
 	var gset: Dictionary = {}
-	for d in [world._day_start_goods, cur_goods, pending_c, pending_s]:
+	for d in [world._day_start_goods, cur_goods, pending_c, pending_s, pending_op]:
 		for gid_v in (d as Dictionary):
 			gset[String(gid_v)] = true
 	var goods_max_diff_raw: int = 0
 	for gid_v in gset:
 		var gs: String = String(gid_v)
 		var start_q: int = int(world._day_start_goods.get(gs, 0))
-		var now_q: int = int(cur_goods.get(gs, 0)) + int(pending_c.get(gs, 0)) + int(pending_s.get(gs, 0))
+		var now_q: int = int(cur_goods.get(gs, 0)) + int(pending_c.get(gs, 0)) + int(pending_s.get(gs, 0)) + int(pending_op.get(gs, 0))
 		var diff_q: int = absi(now_q - start_q)
 		if diff_q > goods_max_diff_raw:
 			goods_max_diff_raw = diff_q

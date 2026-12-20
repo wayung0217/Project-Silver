@@ -949,6 +949,14 @@ func place_order(
 		return _fail_state()
 	if not quote["eligible"]:
 		return _fail_dict(ERR_ELIGIBILITY)
+	var pg_v: Variant = world_ctx.get("polity_governance", null)
+	if pg_v != null and bool((pg_v as Object).call("enabled")):
+		var st_spec: Dictionary = _ship_types[ship_type_id]
+		var st_role: String = String(st_spec.get("ship_role", ""))
+		if st_role != Fleet.ROLE_TRADE and st_role != Fleet.ROLE_ARMED_TRADE:
+			var pg_res: Dictionary = (pg_v as Object).call("can_commission_warship", port_id, buyer)
+			if not bool(pg_res.get("ok", false)):
+				return _fail_dict(ERR_ELIGIBILITY)
 
 	var tier_key: String = fac["tier"]
 	var max_slots: int = facility_max_active_orders(fac, _config)
@@ -1186,6 +1194,17 @@ func _source_city_surplus_for_order(
 		if post_missing_buy_orders and still_rem > 0 and not bo_map2.has(gid):
 			var base_px: Array = _base_prices[gid]
 			var max_px: Array = BigFrac.mul(base_px, _config["buy_order_price_multiplier"])
+			var max_dyn_raw: int = Pricing.big_frac_to_money_raw(
+				BigFrac.mul(base_px, _config["buy_order_max_price_multiplier"]),
+				_money_scale,
+				FixedPoint.MoneyRounding.CITY_RECEIVES
+			)
+			var max_dyn_px: Array = BigFrac.make_ints(max_dyn_raw, _money_scale)
+			var pmodel_v: Variant = mkt.price_model
+			if pmodel_v != null and (pmodel_v as Object).has_method("price_ceiling_big"):
+				var ceil_px: Array = (pmodel_v as Object).call("price_ceiling_big", gid)
+				if not ceil_px.is_empty() and BigFrac.cmp(max_dyn_px, ceil_px) > 0:
+					max_dyn_px = ceil_px
 			var bo: Dictionary = bo_book.create_order(
 				fac["owner_account"],
 				BuyOrders.PURPOSE_SHIPBUILDING,
@@ -1198,7 +1217,10 @@ func _source_city_surplus_for_order(
 				null,
 				null,
 				_config["buy_order_market_premium_multiplier"],
-				null
+				null,
+				null,
+				null,
+				max_dyn_px
 			)
 			if bo.is_empty():
 				return false

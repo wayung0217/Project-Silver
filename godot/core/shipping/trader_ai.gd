@@ -2002,7 +2002,8 @@ static func _max_player_order_affordable_qty(
 		deliver_qty_raw: int,
 		qty_scale: int,
 		money_scale: int,
-		eff_px_bf: Array) -> int:
+		eff_px_bf: Array,
+		fleet: Variant = null) -> int:
 	if avail_money_raw <= 0 or BigFrac.sign_of(eff_px_bf) <= 0:
 		return 0
 	# max_aff_raw = ((avail_money_raw + 1) * qty_scale * eff_den - 1) // (eff_num * money_scale)，全 BigInt 防三項溢位
@@ -2020,7 +2021,7 @@ static func _max_player_order_affordable_qty(
 	var ord_id: String = String(order["order_id"])
 	while max_aff_raw > 0:
 		var cand_raw: int = mini(deliver_qty_raw, max_aff_raw)
-		var q_quote: Dictionary = book.quote_delivery(ord_id, cand_raw, local_market)
+		var q_quote: Dictionary = book.quote_delivery(ord_id, cand_raw, local_market, fleet.owner_account_ref if fleet != null else null)
 		if q_quote.is_empty():
 			return 0
 		if int(q_quote["gross_amount_raw"]) <= avail_money_raw:
@@ -2047,7 +2048,7 @@ func _sell_fleet_cargo_at_port(
 	var money_scale: int = int(wcfg["money_scale"])
 	var city_ctx: Dictionary = (world_ctx["cities"] as Dictionary)[port_id]
 	var local_market: Market = city_ctx["market"]
-	var tau_bf: Array = BigFrac.from_int_frac(local_market.trade_tax_rate)
+	var tau_bf: Array = BigFrac.from_int_frac(local_market.effective_trade_tax_rate(fleet.owner_account_ref))
 	var one_bf: Array = BigFrac.one()
 	if BigFrac.cmp(tau_bf, one_bf) >= 0:
 		return {"sold_qty_raw": 0, "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
@@ -2063,6 +2064,7 @@ func _sell_fleet_cargo_at_port(
 	var ledger: Ledger = world_ctx["ledger"]
 	var round_index: int = int(world_ctx["active_round_index"])
 	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var gov_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV]
 	var stats: Dictionary = _get_fleet_stats(fleet)
 	var qty_scale_bf: Array = BigFrac.from_int(qty_scale)
 	var min_net_pos: bool = BigFrac.sign_of(min_net_unit_price_bf) > 0
@@ -2096,7 +2098,7 @@ func _sell_fleet_cargo_at_port(
 			var mkt_limit: Array = min_mkt_price_bf if top_order == null else BigFrac.max_val(min_mkt_price_bf, top_order_px)
 			var mkt_chunk: int = _max_sell_qty_market(local_market, good_id, mkt_limit, remaining_raw)
 			if mkt_chunk > 0:
-				var q_sell: Dictionary = local_market.quote_sell(good_id, mkt_chunk)
+				var q_sell: Dictionary = local_market.quote_sell(good_id, mkt_chunk, fleet.owner_account_ref)
 				if not q_sell.is_empty():
 					var net_cash_bf: Array = BigFrac.make_ints(int(q_sell["net_cash_delta_raw"]), money_scale)
 					var req_net_bf: Array = BigFrac.mul(BigFrac.div(BigFrac.from_int(mkt_chunk), qty_scale_bf), min_net_unit_price_bf)
@@ -2118,11 +2120,13 @@ func _sell_fleet_cargo_at_port(
 		var ord_id: String = String(ord_dict["order_id"])
 		var deliver_qty_raw: int = mini(remaining_raw, int(ord_dict["remaining_qty_raw"]))
 		var ord_owner: Array = ord_dict["owner_account"]
-		if String(ord_owner[0]) == player_type:
-			var player_idx: int = ledger.find_account(Ledger.AccountType.PLAYER, String(ord_owner[1]))
-			var avail_money_raw: int = maxi(0, ledger.balance_of(player_idx)) if player_idx >= 0 else 0
+		var ord_otype: String = String(ord_owner[0])
+		if ord_otype == player_type or ord_otype == gov_type:
+			var b_type: int = Ledger.AccountType.PLAYER if ord_otype == player_type else Ledger.AccountType.GOV
+			var buyer_idx: int = ledger.find_account(b_type, String(ord_owner[1]))
+			var avail_money_raw: int = maxi(0, ledger.balance_of(buyer_idx)) if buyer_idx >= 0 else 0
 			var capped_raw: int = _max_player_order_affordable_qty(
-				book, ord_dict, local_market, avail_money_raw, deliver_qty_raw, qty_scale, money_scale, top_order_px)
+				book, ord_dict, local_market, avail_money_raw, deliver_qty_raw, qty_scale, money_scale, top_order_px, fleet)
 			if capped_raw <= 0:
 				skipped_order_ids[ord_id] = true
 				continue
@@ -2133,7 +2137,7 @@ func _sell_fleet_cargo_at_port(
 			continue
 
 		if min_net_pos:
-			var d_quote: Dictionary = book.quote_delivery(ord_id, deliver_qty_raw, local_market)
+			var d_quote: Dictionary = book.quote_delivery(ord_id, deliver_qty_raw, local_market, fleet.owner_account_ref)
 			if d_quote.is_empty():
 				skipped_order_ids[ord_id] = true
 				continue
@@ -4229,7 +4233,7 @@ func handle_docked_trader_fleet(
 			if String((pending_exp as Array)[0]) != port_id:
 				pending_exp = null
 
-		var tau_bf: Array = BigFrac.from_int_frac(local_market.trade_tax_rate)
+		var tau_bf: Array = BigFrac.from_int_frac(local_market.effective_trade_tax_rate(fleet.owner_account_ref))
 		var one_bf: Array = BigFrac.one()
 		var can_sell_tax: bool = BigFrac.cmp(tau_bf, one_bf) < 0
 		var k_sell_bf: Array = BigFrac.sub(one_bf, tau_bf)

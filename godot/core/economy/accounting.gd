@@ -71,6 +71,8 @@ const EVENT_RETIRE_FLEETS_FOR_REORG: String = "retire_fleets_for_reorg"
 const EVENT_CREW_WAGES: String = "record_crew_wages"
 const EVENT_MUNICIPAL_DONATION: String = "record_municipal_donation"
 const EVENT_REGIME_TRIBUTE: String = "record_regime_tribute"
+const EVENT_TREASURY_TRIBUTE: String = "record_treasury_tribute"
+const EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY: String = "record_official_procurement_direct_buy"
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -1016,7 +1018,7 @@ func consume_event(ev: Dictionary) -> Dictionary:
 			ev.get("fleet_id", null), ev["city_account"], ev["gov_account"],
 			int(ev["gross_amount_raw"]), int(ev["city_tax_raw"]), int(ev["gov_tax_raw"]),
 			int(ev["seller_cogs_raw"]), bool(ev.get("order_purpose_is_shipbuilding", false)),
-			ev.get("construction_kind", null))
+			ev.get("construction_kind", null), bool(ev.get("order_purpose_is_official_procurement", false)))
 		return {"ok": true}
 	if kind == EVENT_SHIP_REPAIR:
 		record_ship_repair(ev["payer_account"], String(ev["fleet_id"]), int(ev["net_paid_raw"]), ev["revenue_transfers"])
@@ -1034,6 +1036,10 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_SHIPYARD_DIRECT_BUY:
 		record_shipyard_direct_material_buy(
 			ev["city_account"], ev["buyer_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]))
+		return {"ok": true}
+	if kind == EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY:
+		record_official_procurement_direct_buy(
+			ev["city_account"], ev["gov_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]))
 		return {"ok": true}
 	if kind == EVENT_SHIPBUILDING_ORDNANCE:
 		record_shipbuilding_ordnance_cost(ev["dockyard_account"], int(ev["cost_raw"]))
@@ -1070,6 +1076,9 @@ func consume_event(ev: Dictionary) -> Dictionary:
 		return {"ok": true}
 	if kind == EVENT_MUNICIPAL_DONATION or kind == EVENT_REGIME_TRIBUTE:
 		record_non_operating_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		return {"ok": true}
+	if kind == EVENT_TREASURY_TRIBUTE:
+		record_treasury_tribute(ev["treasury_account"], ev["gov_account"], int(ev["amount_raw"]))
 		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
@@ -1158,7 +1167,8 @@ func record_buy_order_delivery(
 		gov_tax_raw: int,
 		seller_cogs_raw: int,
 		order_purpose_is_shipbuilding: bool = false,
-		construction_kind: Variant = null) -> void:
+		construction_kind: Variant = null,
+		order_purpose_is_official_procurement: bool = false) -> void:
 	var total_tax: int = city_tax_raw + gov_tax_raw
 	var seller_p: Dictionary = _parse_acct_ref(seller_account)
 	if seller_p["type"] != ACCT_MARS_POOL:
@@ -1197,12 +1207,37 @@ func record_buy_order_delivery(
 		var nf2: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf2 != null:
 			(nf2 as PnLBucket).cogs_raw += gross_amount_raw
+	elif order_purpose_is_official_procurement and gross_amount_raw > 0 and b_type != ACCT_MARS_POOL:
+		_acct_bucket_parsed(buyer_p).non_operating_expense_raw += gross_amount_raw
 
 	if city_tax_raw > 0:
 		_acct_bucket_parsed(_parse_acct_ref(city_account)).city_tax_income_raw += city_tax_raw
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if gov_tax_raw > 0 and gov_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).gov_tax_income_raw += gov_tax_raw
+
+
+func record_official_procurement_direct_buy(
+		city_account: Variant,
+		gov_account: Variant,
+		trade_amount_raw: int,
+		city_cogs_raw: int) -> void:
+	var c_b: PnLBucket = _acct_bucket_parsed(_parse_acct_ref(city_account))
+	c_b.sales_revenue_raw += trade_amount_raw
+	c_b.cogs_raw += city_cogs_raw
+	var gov_p: Dictionary = _parse_acct_ref(gov_account)
+	if gov_p["type"] != ACCT_MARS_POOL:
+		_acct_bucket_parsed(gov_p).non_operating_expense_raw += trade_amount_raw
+
+
+func record_treasury_tribute(
+		treasury_account: Variant,
+		gov_account: Variant,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	_acct_bucket_parsed(_parse_acct_ref(treasury_account)).non_operating_expense_raw += amount_raw
+	_acct_bucket_parsed(_parse_acct_ref(gov_account)).non_operating_net_raw += amount_raw
 
 
 func _apply_transfer_income(revenue_transfers: Array, is_repair: bool) -> void:

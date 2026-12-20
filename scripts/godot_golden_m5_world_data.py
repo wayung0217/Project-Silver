@@ -518,6 +518,12 @@ def _build_negative_cases(raw_files: dict[str, Any]) -> list[dict[str, Any]]:
             "active_recipe_inactive_input",
             [
                 {
+                    "file": "goods.json",
+                    "op": "set",
+                    "path": ["goods", {"by": "good_id", "eq": "weapons"}, "active_in_simulation"],
+                    "value": False,
+                },
+                {
                     "file": "recipes.json",
                     "op": "set",
                     "path": ["recipes", {"by": "output_good_id", "eq": "tools"}, "inputs_per_worker_per_day"],

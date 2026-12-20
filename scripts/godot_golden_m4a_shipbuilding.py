@@ -1748,6 +1748,7 @@ def build() -> dict[str, Any]:
         daily_cons,
         price_model,
     ) = _load_real_world_specs()
+    active_goods_no_ordnance = active_goods - frozenset({"weapons", "cannons"})
     return {
         "schema_version": SCHEMA_VERSION,
         "source_tag": SOURCE_TAG,
@@ -1757,16 +1758,16 @@ def build() -> dict[str, Any]:
         "shipbuilding_rules": sb_raw,
         "daily_consumption": {g: _if_pair(f) for g, f in sorted(daily_cons.items())},
         "config_facility_and_eligibility": _build_config_and_eligibility_section(
-            sb_raw, cfg, ships, mats, active_goods, base_prices
+            sb_raw, cfg, ships, mats, active_goods_no_ordnance, base_prices
         ),
         "pending_and_same_tick_cancel": _build_pending_and_error_section(
-            cfg, ships, mats, active_goods, base_prices, daily_cons, price_model
+            cfg, ships, mats, active_goods_no_ordnance, base_prices, daily_cons, price_model
         ),
         "full_lifecycle_step95_escalation_and_claim": _build_full_lifecycle_section(
-            cfg, ships, mats, active_goods, base_prices, daily_cons, price_model
+            cfg, ships, mats, active_goods_no_ordnance, base_prices, daily_cons, price_model
         ),
         "mid_gathering_partial_cancel_and_conservation": _build_cancel_and_conservation_section(
-            cfg, ships, mats, active_goods, base_prices, daily_cons, price_model
+            cfg, ships, mats, active_goods_no_ordnance, base_prices, daily_cons, price_model
         ),
     }
 

@@ -1665,7 +1665,7 @@ def _complete_sb_order_physically(
 def _build_section6_l4c_shipbuilding(
     tmpl: BaseWorldTemplates,
 ) -> tuple[dict[str, Any], list[tuple[str, bool]]]:
-    tracked = ("rice", "tea", "timber", "cloth", "tools", "tung_oil", "hemp", "bricks")
+    tracked = ("rice", "tea", "timber", "cloth", "tools", "tung_oil", "hemp", "bricks", "weapons", "cannons")
     lanes = [
         ("naha", "quanzhou", Fraction(5, 1)),
         ("quanzhou", "ningbo", Fraction(6, 1)),
@@ -1673,7 +1673,7 @@ def _build_section6_l4c_shipbuilding(
         ("ningbo", "macau", Fraction(10, 1)),
         ("naha", "macau", Fraction(12, 1)),
     ]
-    # Note: give quanzhou & macau plenty of timber/cloth/tools/tung_oil/hemp above 5-day safety reserve so physical shipbuilding completes natively!
+    # Note: give quanzhou & macau plenty of shipbuilding materials above 5-day safety reserve so physical shipbuilding completes natively!
     plenty = {
         "timber": 600 * QTY_SCALE,
         "cloth": 400 * QTY_SCALE,
@@ -1681,6 +1681,8 @@ def _build_section6_l4c_shipbuilding(
         "tung_oil": 300 * QTY_SCALE,
         "hemp": 300 * QTY_SCALE,
         "bricks": 200 * QTY_SCALE,
+        "weapons": 200 * QTY_SCALE,
+        "cannons": 200 * QTY_SCALE,
     }
     city_specs: dict[str, dict[str, Any]] = {
         "quanzhou": {
@@ -1697,7 +1699,7 @@ def _build_section6_l4c_shipbuilding(
             "shipyard_tier": ShipyardTier.SMALL,
             "regions": ("ryukyu",),
             "daily_consumption": {g: Fraction(10) for g in tracked},
-            "stocks_raw": {"tea": 60 * QTY_SCALE, "rice": 50 * QTY_SCALE, "timber": 50 * QTY_SCALE, "cloth": 50 * QTY_SCALE, "tools": 50 * QTY_SCALE, "tung_oil": 50 * QTY_SCALE, "hemp": 50 * QTY_SCALE, "bricks": 50 * QTY_SCALE},
+            "stocks_raw": {"tea": 60 * QTY_SCALE, "rice": 50 * QTY_SCALE, "timber": 50 * QTY_SCALE, "cloth": 50 * QTY_SCALE, "tools": 50 * QTY_SCALE, "tung_oil": 50 * QTY_SCALE, "hemp": 50 * QTY_SCALE, "bricks": 50 * QTY_SCALE, "weapons": 50 * QTY_SCALE, "cannons": 50 * QTY_SCALE},
         },
         "ningbo": {
             "depth": HarborDepth.DEEP,

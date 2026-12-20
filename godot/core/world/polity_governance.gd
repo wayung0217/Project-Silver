@@ -1,0 +1,738 @@
+extends RefCounted
+## 五大通商圈雙層制度、三階商引特權與特許商首委任制（Stage 1 / G9A）。
+## 1:1 對應 src/silver_sim/polity_governance.py；100% 零 float、無循環 preload。
+
+const Int128Math = preload("res://core/num/int128_math.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
+const FixedPoint = preload("res://core/num/fixed_point.gd")
+const Ledger = preload("res://core/economy/ledger.gd")
+const Pricing = preload("res://core/economy/pricing.gd")
+const BuyOrders = preload("res://core/economy/buy_orders.gd")
+const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
+const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
+
+const ERR_VALUE: String = "ValueError"
+const ERR_KEY: String = "KeyError"
+const ERR_PERMISSION: String = "PermissionError"
+
+const ACCT_TYPE_POS: int = 0
+const ACCT_ENTITY_POS: int = 1
+const KEY_SEP: String = "|"
+const ACCT_SEP: String = ":"
+const DEFAULT_GOVERNOR_TITLE: String = "甲必丹"
+const STATUS_GATHERING: String = "gathering"
+const STATUS_BUILDING: String = "building"
+const STATUS_COMPLETED: String = "completed"
+
+var _config: Dictionary = {}
+var _money_scale: int = 100
+var _qty_scale: int = 1000
+var _divisor_raw: int = 1000
+
+var _city_to_circle: Dictionary = {}
+var _circle_ids: Array = []
+var _city_local_label: Dictionary = {}
+var _city_governor_title: Dictionary = {}
+var _city_base_tax_rate: Dictionary = {}
+
+# key: "type:entity|circle_id" -> int raw
+var _circle_standing_raw: Dictionary = {}
+# key: "type:entity|city_id" -> int raw
+var _port_contribution_raw: Dictionary = {}
+# city_id -> [type_str, entity_id] or null
+var _governors: Dictionary = {}
+var _review_history: Array = []
+var _active_port_projects: Dictionary = {}
+var _completed_port_projects: Dictionary = {}
+var _port_project_seq: int = 0
+
+
+static func _bf(v: Variant) -> Array:
+	if v is Array and BigFrac.is_valid(v as Array):
+		return v as Array
+	if v is PackedInt64Array:
+		return BigFrac.from_int_frac(v as PackedInt64Array)
+	if typeof(v) == TYPE_INT:
+		return BigFrac.from_int(int(v))
+	if typeof(v) == TYPE_STRING:
+		var pf: PackedInt64Array = FixedPoint.parse_decimal(String(v))
+		if pf.is_empty():
+			return []
+		return BigFrac.from_int_frac(pf)
+	return BigFrac.from_variant(v)
+
+
+static func _acct_key(acct: Array) -> String:
+	return "%s%s%s" % [String(acct[ACCT_TYPE_POS]), ACCT_SEP, String(acct[ACCT_ENTITY_POS])]
+
+
+static func _parse_acct_key(s: String) -> Array:
+	var idx: int = s.find(ACCT_SEP)
+	if idx <= 0 or idx >= s.length() - 1:
+		return []
+	return [s.substr(0, idx), s.substr(idx + 1)]
+
+
+static func _pair_key(acct: Array, target_id: String) -> String:
+	return "%s%s%s" % [_acct_key(acct), KEY_SEP, target_id]
+
+
+static func _acct_eq(a: Variant, b: Variant) -> bool:
+	if not (a is Array) or not (b is Array):
+		return false
+	var aa: Array = a
+	var bb: Array = b
+	if aa.size() != 2 or bb.size() != 2:
+		return false
+	return String(aa[0]) == String(bb[0]) and String(aa[1]) == String(bb[1])
+
+
+static func _qty_ceil_raw(qty_bf: Array, qty_scale: int) -> int:
+	var num: PackedInt64Array = BigInt.mul(qty_bf[0], BigInt.from_int(qty_scale))
+	return BigInt.to_int(BigInt.ceil_div(num, qty_bf[1]))
+
+
+static func _money_raw_city_receives(amt_bf: Array, money_scale: int) -> int:
+	return Pricing.big_frac_to_money_raw(amt_bf, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+
+
+static func _int_mul_bf_floor(val: int, bf: Array) -> int:
+	var prod: PackedInt64Array = BigInt.mul(BigInt.from_int(val), bf[0])
+	return BigInt.to_int(BigInt.floor_div(prod, bf[1]))
+
+
+static func make_config(pg_raw: Dictionary = {}, pp_raw: Dictionary = {}) -> Dictionary:
+	var enabled: bool = bool(pg_raw.get("enabled", true))
+	var divisor_bf: Array = _bf(pg_raw.get("standing_points_divisor_taels", "10"))
+	var start_tier: int = int(pg_raw.get("starting_home_circle_tier", 1))
+
+	var thresh_in: Dictionary = pg_raw.get("tier_thresholds_points", {"0": 0, "1": 50, "2": 350, "3": 1200}) as Dictionary
+	var thresh: Dictionary = {}
+	for k in thresh_in:
+		thresh[int(String(k))] = int(thresh_in[k])
+
+	var tax_in: Dictionary = pg_raw.get("tax_multiplier_by_tier", {"0": "1.00", "1": "0.80", "2": "0.50", "3": "0.30"}) as Dictionary
+	var tax_map: Dictionary = {}
+	for k in tax_in:
+		tax_map[int(String(k))] = _bf(tax_in[k])
+
+	var gov_tax_mult: Array = _bf(pg_raw.get("governor_local_tax_multiplier", "0.10"))
+
+	var lr_in: Dictionary = pg_raw.get("land_rent_multiplier_by_tier", {"0": "1.00", "1": "1.00", "2": "1.00", "3": "1.00"}) as Dictionary
+	var lr_map: Dictionary = {}
+	for k in lr_in:
+		lr_map[int(String(k))] = _bf(lr_in[k])
+	var gov_lr_mult: Array = _bf(pg_raw.get("governor_local_land_rent_multiplier", "1.00"))
+
+	var cw_in: Dictionary = pg_raw.get("contribution_weights", {
+		"market_trade": "1.0",
+		"buy_order_city_or_ship": "1.5",
+		"buy_order_official_routine": "2.0",
+		"buy_order_official_emergency": "4.0",
+		"land_rent": "1.0",
+	}) as Dictionary
+	var cw_map: Dictionary = {}
+	for k in cw_in:
+		cw_map[String(k)] = _bf(cw_in[k])
+
+	var pp_specs: Dictionary = {}
+	var raw_projs: Dictionary = pp_raw.get("projects", {}) as Dictionary
+	for pid_v in raw_projs:
+		var pid: String = String(pid_v)
+		var pd: Dictionary = raw_projs[pid_v]
+		var mats: Dictionary = {}
+		var raw_mats: Dictionary = pd.get("required_materials", {}) as Dictionary
+		for gid_v in raw_mats:
+			mats[String(gid_v)] = _bf(raw_mats[gid_v])
+		pp_specs[pid] = {
+			"project_id": pid,
+			"display_name_zh": String(pd.get("display_name_zh", pid)),
+			"cash_fee": _bf(pd.get("cash_fee", "0")),
+			"build_days": int(pd.get("build_days", 1)),
+			"required_materials": mats,
+			"required_current_shipyard_tier": pd.get("required_current_shipyard_tier", null),
+			"target_shipyard_tier": pd.get("target_shipyard_tier", null),
+			"required_current_harbor_depth": pd.get("required_current_harbor_depth", null),
+			"target_harbor_depth": pd.get("target_harbor_depth", null),
+			"require_deep_harbor": bool(pd.get("require_deep_harbor", false)),
+		}
+
+	return {
+		"ok": true,
+		"config": {
+			"enabled": enabled,
+			"standing_points_divisor_taels": divisor_bf,
+			"starting_home_circle_tier": start_tier,
+			"tier_thresholds_points": thresh,
+			"tax_multiplier_by_tier": tax_map,
+			"governor_local_tax_multiplier": gov_tax_mult,
+			"land_rent_multiplier_by_tier": lr_map,
+			"governor_local_land_rent_multiplier": gov_lr_mult,
+			"contribution_weights": cw_map,
+			"min_tier_for_warehouse": int(pg_raw.get("min_tier_for_warehouse", 1)),
+			"min_tier_for_property": int(pg_raw.get("min_tier_for_property", 2)),
+			"min_tier_for_warship": int(pg_raw.get("min_tier_for_warship", 2)),
+			"min_tier_for_governor": int(pg_raw.get("min_tier_for_governor", 3)),
+			"governor_review_interval_days": int(pg_raw.get("governor_review_interval_days", 180)),
+			"contribution_decay_ratio": _bf(pg_raw.get("contribution_decay_ratio", "0.50")),
+			"ai_governor_upgrade_safety_mult": _bf(pg_raw.get("ai_governor_upgrade_safety_mult", "2.0")),
+			"require_player_warehouse_for_governor": bool(pg_raw.get("require_player_warehouse_for_governor", true)),
+			"port_project_buy_order_priority_rank": int(pp_raw.get("buy_order_priority_rank", 2)),
+			"port_project_buy_order_price_multiplier": _bf(pp_raw.get("buy_order_price_multiplier", "1.20")),
+			"port_project_buy_order_market_premium_multiplier": _bf(pp_raw.get("buy_order_market_premium_multiplier", "1.08")),
+			"port_projects": pp_specs,
+		},
+	}
+
+
+static func create(
+	config: Dictionary,
+	money_scale: int,
+	qty_scale: int,
+	city_to_circle: Dictionary,
+	city_local_polity_label: Dictionary = {},
+	city_governor_title: Dictionary = {},
+	city_base_tax_rate: Dictionary = {}
+) -> Dictionary:
+	var sys: RefCounted = load("res://core/world/polity_governance.gd").new()
+	sys._config = config.duplicate(true)
+	sys._money_scale = money_scale
+	sys._qty_scale = qty_scale
+	sys._divisor_raw = maxi(1, _money_raw_city_receives(config["standing_points_divisor_taels"] as Array, money_scale))
+	sys._city_to_circle = city_to_circle.duplicate(true)
+	var seen_c: Dictionary = {}
+	for cid_v in sys._city_to_circle:
+		var cid: String = String(cid_v)
+		seen_c[String(sys._city_to_circle[cid_v])] = true
+		sys._governors[cid] = null
+	sys._circle_ids = seen_c.keys()
+	sys._circle_ids.sort()
+	sys._city_local_label = city_local_polity_label.duplicate(true)
+	sys._city_governor_title = city_governor_title.duplicate(true)
+	sys._city_base_tax_rate = city_base_tax_rate.duplicate(true)
+	return {"ok": true, "system": sys}
+
+
+func config() -> Dictionary:
+	return _config
+
+
+func enabled() -> bool:
+	return bool(_config.get("enabled", false))
+
+
+func divisor_raw() -> int:
+	return _divisor_raw
+
+
+func circle_ids() -> Array:
+	return _circle_ids
+
+
+func review_history() -> Array:
+	return _review_history
+
+
+func circle_of_city(city_id: String) -> String:
+	return String(_city_to_circle.get(city_id, ""))
+
+
+func local_polity_label(city_id: String) -> String:
+	return String(_city_local_label.get(city_id, city_id))
+
+
+func governor_title(city_id: String) -> String:
+	return String(_city_governor_title.get(city_id, DEFAULT_GOVERNOR_TITLE))
+
+
+func governor_of_city(city_id: String) -> Variant:
+	return _governors.get(city_id, null)
+
+
+func set_governor(city_id: String, acct_ref: Variant) -> void:
+	if acct_ref is Array:
+		var a: Array = acct_ref
+		_governors[city_id] = [String(a[0]), String(a[1])]
+	else:
+		_governors[city_id] = null
+
+
+func initialize_starting_standing(acct_ref: Array, home_port_id: String) -> void:
+	if not _city_to_circle.has(home_port_id):
+		return
+	var home_circle: String = String(_city_to_circle[home_port_id])
+	var start_tier: int = maxi(0, int(_config.get("starting_home_circle_tier", 1)))
+	var thresh: Dictionary = _config["tier_thresholds_points"] as Dictionary
+	var threshold_pts: int = int(thresh.get(start_tier, 0))
+	var start_raw: int = threshold_pts * _divisor_raw
+	var key: String = _pair_key(acct_ref, home_circle)
+	if int(_circle_standing_raw.get(key, 0)) < start_raw:
+		_circle_standing_raw[key] = start_raw
+
+
+func standing_raw(acct_ref: Array, circle_id: String) -> int:
+	return int(_circle_standing_raw.get(_pair_key(acct_ref, circle_id), 0))
+
+
+func standing_points(acct_ref: Array, circle_id: String) -> int:
+	return int(standing_raw(acct_ref, circle_id) / _divisor_raw)
+
+
+func standing_tier(acct_ref: Array, circle_id: String) -> int:
+	var pts: int = standing_points(acct_ref, circle_id)
+	var thresh: Dictionary = _config["tier_thresholds_points"] as Dictionary
+	var tiers: Array = thresh.keys()
+	tiers.sort()
+	var tier: int = 0
+	for t_v in tiers:
+		var t: int = int(t_v)
+		if pts >= int(thresh[t_v]):
+			tier = t
+	return tier
+
+
+func standing_tier_for_city(acct_ref: Array, city_id: String) -> int:
+	if not _city_to_circle.has(city_id):
+		return 0
+	return standing_tier(acct_ref, String(_city_to_circle[city_id]))
+
+
+func port_contribution_raw(acct_ref: Array, city_id: String) -> int:
+	return int(_port_contribution_raw.get(_pair_key(acct_ref, city_id), 0))
+
+
+func port_contribution_points(acct_ref: Array, city_id: String) -> int:
+	return int(port_contribution_raw(acct_ref, city_id) / _divisor_raw)
+
+
+func record_contribution(city_id: String, acct_ref: Array, base_tax_equiv_raw: int, weight_key: String) -> int:
+	if not enabled() or base_tax_equiv_raw <= 0:
+		return 0
+	var atype: String = String(acct_ref[ACCT_TYPE_POS])
+	if atype != "player" and atype != "trader":
+		return 0
+	if not _city_to_circle.has(city_id):
+		return 0
+	var circle_id: String = String(_city_to_circle[city_id])
+	var cw_map: Dictionary = _config["contribution_weights"] as Dictionary
+	var weight: Array = cw_map.get(weight_key, BigFrac.one()) as Array
+	var delta_raw: int = _int_mul_bf_floor(base_tax_equiv_raw, weight)
+	if delta_raw <= 0:
+		return 0
+	var c_key: String = _pair_key(acct_ref, circle_id)
+	_circle_standing_raw[c_key] = int(_circle_standing_raw.get(c_key, 0)) + delta_raw
+	var p_key: String = _pair_key(acct_ref, city_id)
+	_port_contribution_raw[p_key] = int(_port_contribution_raw.get(p_key, 0)) + delta_raw
+	return delta_raw
+
+
+func tax_multiplier(city_id: String, acct_ref: Array) -> Array:
+	if not enabled():
+		return BigFrac.one()
+	var atype: String = String(acct_ref[ACCT_TYPE_POS])
+	if atype != "player" and atype != "trader":
+		return BigFrac.one()
+	if _acct_eq(_governors.get(city_id, null), acct_ref):
+		return _config["governor_local_tax_multiplier"] as Array
+	var tier: int = standing_tier_for_city(acct_ref, city_id)
+	var tax_map: Dictionary = _config["tax_multiplier_by_tier"] as Dictionary
+	return tax_map.get(tier, BigFrac.one()) as Array
+
+
+func effective_trade_tax_rate(city_id: String, acct_ref: Array) -> Array:
+	var base_rate: Array = _city_base_tax_rate.get(city_id, BigFrac.make_ints(1, 50)) as Array
+	return BigFrac.mul(base_rate, tax_multiplier(city_id, acct_ref))
+
+
+func land_rent_multiplier(city_id: String, acct_ref: Array) -> Array:
+	if not enabled():
+		return BigFrac.one()
+	if _acct_eq(_governors.get(city_id, null), acct_ref):
+		return _config["governor_local_land_rent_multiplier"] as Array
+	var tier: int = standing_tier_for_city(acct_ref, city_id)
+	var lr_map: Dictionary = _config["land_rent_multiplier_by_tier"] as Dictionary
+	return lr_map.get(tier, BigFrac.one()) as Array
+
+
+func can_build_warehouse(city_id: String, acct_ref: Array, has_docked_fleet: bool) -> Dictionary:
+	if not has_docked_fleet:
+		return {"ok": false, "reason": "須有本號船隊停泊於本港方可設立商棧"}
+	if not enabled():
+		return {"ok": true, "reason": ""}
+	var tier: int = standing_tier_for_city(acct_ref, city_id)
+	var req: int = int(_config.get("min_tier_for_warehouse", 1))
+	if tier < req:
+		return {"ok": false, "reason": "所屬通商圈商引未達 %d 階（目前 %d 階）" % [req, tier]}
+	return {"ok": true, "reason": ""}
+
+
+func can_build_property(city_id: String, acct_ref: Array, has_warehouse: bool) -> Dictionary:
+	if not has_warehouse:
+		return {"ok": false, "reason": "須先於本港設立自家商棧（商棧為首棟建築）"}
+	if not enabled():
+		return {"ok": true, "reason": ""}
+	var tier: int = standing_tier_for_city(acct_ref, city_id)
+	var req: int = int(_config.get("min_tier_for_property", 2))
+	if tier < req:
+		return {"ok": false, "reason": "所屬通商圈商引未達 %d 階（目前 %d 階）" % [req, tier]}
+	return {"ok": true, "reason": ""}
+
+
+func can_commission_warship(city_id: String, acct_ref: Array) -> Dictionary:
+	if not enabled():
+		return {"ok": true, "reason": ""}
+	var tier: int = standing_tier_for_city(acct_ref, city_id)
+	var req: int = int(_config.get("min_tier_for_warship", 2))
+	if tier < req:
+		return {"ok": false, "reason": "訂造專屬戰艦須本港通商圈達 %d 階（目前 %d 階）" % [req, tier]}
+	return {"ok": true, "reason": ""}
+
+
+func active_port_project(city_id: String) -> Variant:
+	return _active_port_projects.get(city_id, null)
+
+
+func completed_port_projects(city_id: String) -> Array:
+	return (_completed_port_projects.get(city_id, []) as Array).duplicate(true)
+
+
+func port_candidates(world_ctx: Dictionary, city_id: String) -> Array:
+	var req_tier: int = int(_config.get("min_tier_for_governor", 3))
+	var req_wh: bool = bool(_config.get("require_player_warehouse_for_governor", true))
+	var has_wh_fn: Callable = world_ctx.get("has_player_warehouse", Callable()) as Callable
+	var rows: Array = []
+	var seen: Dictionary = {}
+	var suffix: String = KEY_SEP + city_id
+	for pk_v in _port_contribution_raw:
+		var pk: String = String(pk_v)
+		if not pk.ends_with(suffix):
+			continue
+		var acct_str: String = pk.substr(0, pk.length() - suffix.length())
+		if seen.has(acct_str):
+			continue
+		seen[acct_str] = true
+		var acct: Array = _parse_acct_key(acct_str)
+		if acct.is_empty():
+			continue
+		var tier: int = standing_tier_for_city(acct, city_id)
+		if tier < req_tier:
+			continue
+		if String(acct[ACCT_TYPE_POS]) == "player" and req_wh and has_wh_fn.is_valid():
+			if not bool(has_wh_fn.call(city_id, String(acct[ACCT_ENTITY_POS]))):
+				continue
+		var contrib: int = int(_port_contribution_raw[pk_v])
+		if contrib <= 0:
+			continue
+		rows.append({"account": acct, "contribution_raw": contrib, "tier": tier})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ca: int = int(a["contribution_raw"])
+		var cb: int = int(b["contribution_raw"])
+		if ca != cb:
+			return ca > cb
+		var aa: Array = a["account"]
+		var ab: Array = b["account"]
+		if String(aa[0]) != String(ab[0]):
+			return String(aa[0]) < String(ab[0])
+		return String(aa[1]) < String(ab[1]))
+	return rows
+
+
+func run_governor_review(world_ctx: Dictionary, day_index: int) -> Array:
+	if not enabled():
+		return []
+	var interval: int = int(_config.get("governor_review_interval_days", 180))
+	if interval <= 0 or day_index <= 0 or day_index % interval != 0:
+		return []
+	var city_sims: Dictionary = world_ctx["city_sims"]
+	var city_ids: Array = city_sims.keys()
+	city_ids.sort()
+	var records: Array = []
+	for cid_v in city_ids:
+		var cid: String = String(cid_v)
+		if not _city_to_circle.has(cid):
+			continue
+		var prev_gov: Variant = _governors.get(cid, null)
+		var cands: Array = port_candidates(world_ctx, cid)
+		var winner: Variant = null
+		var win_score: int = 0
+		if not cands.is_empty():
+			var top: Dictionary = cands[0]
+			winner = (top["account"] as Array).duplicate()
+			win_score = int(top["contribution_raw"])
+		_governors[cid] = winner
+		var sim: Object = city_sims[cid]
+		sim.call("set_governor_account", winner)
+		var rec: Dictionary = {
+			"day_index": day_index,
+			"city_id": cid,
+			"previous_governor": prev_gov,
+			"appointed_governor": winner,
+			"winning_contribution_raw": win_score,
+			"candidate_count": cands.size(),
+		}
+		records.append(rec)
+		_review_history.append(rec)
+
+	var decay: Array = _config["contribution_decay_ratio"] as Array
+	var new_contrib: Dictionary = {}
+	for k_v in _port_contribution_raw:
+		var decayed: int = _int_mul_bf_floor(int(_port_contribution_raw[k_v]), decay)
+		if decayed > 0:
+			new_contrib[String(k_v)] = decayed
+	_port_contribution_raw = new_contrib
+	return records
+
+
+func authorize_governor_port_project(
+	world_ctx: Dictionary,
+	city_id: String,
+	actor_acct: Array,
+	project_id: String,
+	day_index: int
+) -> Dictionary:
+	if not enabled():
+		return {"ok": false, "error": ERR_VALUE}
+	var incumbent: Variant = _governors.get(city_id, null)
+	if incumbent == null or not _acct_eq(incumbent, actor_acct):
+		return {"ok": false, "error": ERR_PERMISSION}
+	if _active_port_projects.has(city_id):
+		return {"ok": false, "error": ERR_VALUE}
+	var specs: Dictionary = _config["port_projects"] as Dictionary
+	if not specs.has(project_id):
+		return {"ok": false, "error": ERR_KEY}
+	var spec: Dictionary = specs[project_id]
+	var city_sims: Dictionary = world_ctx["city_sims"]
+	var sim: Object = city_sims[city_id]
+	var sb_mgr: Variant = world_ctx.get("shipbuilding_manager", null)
+	var lt_mgr: Variant = world_ctx.get("harbor_lighterage_manager", null)
+
+	if spec["required_current_shipyard_tier"] != null:
+		if sb_mgr == null:
+			return {"ok": false, "error": ERR_VALUE}
+		var fac: Dictionary = (sb_mgr as Shipbuilding).facility_of(city_id)
+		if String(fac.get("tier", "")) != String(spec["required_current_shipyard_tier"]):
+			return {"ok": false, "error": ERR_VALUE}
+	if bool(spec["require_deep_harbor"]) or spec["required_current_harbor_depth"] != null:
+		if lt_mgr == null:
+			return {"ok": false, "error": ERR_VALUE}
+		var cur_depth: String = (lt_mgr as HarborLighterage).harbor_depth_of(city_id)
+		if bool(spec["require_deep_harbor"]) and cur_depth != HarborLighterage.DEPTH_DEEP:
+			return {"ok": false, "error": ERR_VALUE}
+		if spec["required_current_harbor_depth"] != null and cur_depth != String(spec["required_current_harbor_depth"]):
+			return {"ok": false, "error": ERR_VALUE}
+
+	var led: Ledger = world_ctx["ledger"]
+	var tr_ref: Array = sim.call("municipal_treasury_account")
+	var tr_idx: int = led.find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(tr_ref[0])), String(tr_ref[1]))
+	if tr_idx < 0:
+		return {"ok": false, "error": ERR_KEY}
+	var fee_raw: int = _money_raw_city_receives(spec["cash_fee"] as Array, _money_scale)
+	if led.balance_of(tr_idx) < fee_raw:
+		return {"ok": false, "error": ERR_VALUE}
+
+	var tid: int = led.transfer(
+		day_index,
+		Ledger.make_spec(
+			Ledger.MoneyFlowCategory.CONSTRUCTION_COST,
+			tr_idx,
+			Ledger.MARS_POOL_INDEX,
+			fee_raw,
+			Ledger.ExpenseNature.PASSIVE,
+			"port_project:%s:%s" % [city_id, project_id]
+		)
+	)
+	if tid < 0:
+		return {"ok": false, "error": Int128Math.take_error()}
+
+	var acc_eng: Variant = world_ctx.get("accounting_engine", null)
+	if acc_eng != null:
+		acc_eng.call("record_construction_cash", tr_ref, fee_raw, false)
+
+	_port_project_seq += 1
+	var target_id: String = "pp_%s_%s_%d" % [city_id, project_id, _port_project_seq]
+	var required_raw: Dictionary = {}
+	var delivered_raw: Dictionary = {}
+	var order_ids: Dictionary = {}
+	var req_mats: Dictionary = spec["required_materials"] as Dictionary
+	var mat_keys: Array = req_mats.keys()
+	mat_keys.sort()
+	var mkt: Object = sim.call("market")
+	var pmodel: Object = mkt.get("price_model")
+	var book: BuyOrders = sim.call("buy_order_book")
+	var p_mult: Array = _config["port_project_buy_order_price_multiplier"] as Array
+	var mkt_prem: Array = _config["port_project_buy_order_market_premium_multiplier"] as Array
+	var prio_rank: int = int(_config["port_project_buy_order_priority_rank"])
+
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		var q_raw: int = _qty_ceil_raw(req_mats[gid_v] as Array, _qty_scale)
+		required_raw[gid] = q_raw
+		delivered_raw[gid] = 0
+		var base_px_if: PackedInt64Array = pmodel.call("base_price_of", gid)
+		var max_px_bf: Array = BigFrac.mul(BigFrac.from_int_frac(base_px_if), p_mult)
+		var oid: String = "%s_%s" % [target_id, gid]
+		order_ids[gid] = oid
+		var add_res: Dictionary = book.add_order({
+			"order_id": oid,
+			"owner_account": tr_ref,
+			"purpose": BuyOrders.PURPOSE_CONSTRUCTION,
+			"target_id": target_id,
+			"good_id": gid,
+			"remaining_qty_raw": q_raw,
+			"max_unit_price": max_px_bf,
+			"priority_rank": prio_rank,
+			"created_day": day_index,
+			"destination_warehouse_id": null,
+			"market_premium_multiplier": mkt_prem,
+			"construction_kind": "workshop",
+		})
+		if add_res.is_empty() or not bool(add_res.get("ok", true)):
+			return {"ok": false, "error": String(add_res.get("error", ERR_VALUE))}
+
+	var proj: Dictionary = {
+		"project_id": project_id,
+		"city_id": city_id,
+		"started_day": day_index,
+		"build_days_remaining": int(spec["build_days"]),
+		"status": STATUS_GATHERING if not required_raw.is_empty() else STATUS_BUILDING,
+		"required_raw": required_raw,
+		"delivered_raw": delivered_raw,
+		"order_ids": order_ids,
+		"cash_paid_raw": fee_raw,
+		"target_id": target_id,
+		"completed_day": null,
+	}
+	_active_port_projects[city_id] = proj
+	return {"ok": true, "project": proj}
+
+
+func on_construction_delivery(city_id: String, target_id: String, good_id: String, qty_raw: int) -> bool:
+	if not _active_port_projects.has(city_id):
+		return false
+	var proj: Dictionary = _active_port_projects[city_id]
+	if String(proj["target_id"]) != target_id:
+		return false
+	var req_map: Dictionary = proj["required_raw"]
+	var del_map: Dictionary = proj["delivered_raw"]
+	del_map[good_id] = mini(int(req_map[good_id]), int(del_map.get(good_id, 0)) + qty_raw)
+	var all_ready: bool = true
+	for g_v in req_map:
+		if int(del_map.get(g_v, 0)) < int(req_map[g_v]):
+			all_ready = false
+			break
+	if all_ready and String(proj["status"]) == STATUS_GATHERING:
+		proj["status"] = STATUS_BUILDING
+	return true
+
+
+func advance_port_projects_day(world_ctx: Dictionary, day_index: int) -> Array:
+	if _active_port_projects.is_empty():
+		return []
+	var cids: Array = _active_port_projects.keys()
+	cids.sort()
+	var finished: Array = []
+	var sb_mgr: Variant = world_ctx.get("shipbuilding_manager", null)
+	var lt_mgr: Variant = world_ctx.get("harbor_lighterage_manager", null)
+	var specs: Dictionary = _config["port_projects"] as Dictionary
+	for cid_v in cids:
+		var cid: String = String(cid_v)
+		var proj: Dictionary = _active_port_projects[cid]
+		if String(proj["status"]) != STATUS_BUILDING:
+			continue
+		var rem: int = int(proj["build_days_remaining"]) - 1
+		if rem > 0:
+			proj["build_days_remaining"] = rem
+			continue
+		var spec: Dictionary = specs[String(proj["project_id"])]
+		if spec["target_shipyard_tier"] != null and sb_mgr != null:
+			(sb_mgr as Shipbuilding).upgrade_tier(cid, String(spec["target_shipyard_tier"]))
+		if spec["target_harbor_depth"] == HarborLighterage.DEPTH_DEEP and lt_mgr != null:
+			(lt_mgr as HarborLighterage).upgrade_harbor_to_deep(cid)
+		proj["build_days_remaining"] = 0
+		proj["status"] = STATUS_COMPLETED
+		proj["completed_day"] = day_index
+		_active_port_projects.erase(cid)
+		if not _completed_port_projects.has(cid):
+			_completed_port_projects[cid] = []
+		(_completed_port_projects[cid] as Array).append(proj)
+		finished.append(proj)
+	return finished
+
+
+func run_ai_governor_upgrades(world_ctx: Dictionary, day_index: int) -> Array:
+	if not enabled():
+		return []
+	var started: Array = []
+	var safety_mult: Array = _config["ai_governor_upgrade_safety_mult"] as Array
+	var sb_mgr: Variant = world_ctx.get("shipbuilding_manager", null)
+	var lt_mgr: Variant = world_ctx.get("harbor_lighterage_manager", null)
+	var led: Ledger = world_ctx["ledger"]
+	var city_sims: Dictionary = world_ctx["city_sims"]
+	var specs: Dictionary = _config["port_projects"] as Dictionary
+	var city_ids: Array = city_sims.keys()
+	city_ids.sort()
+
+	for cid_v in city_ids:
+		var cid: String = String(cid_v)
+		var gov: Variant = _governors.get(cid, null)
+		if not (gov is Array):
+			continue
+		var gov_arr: Array = gov
+		if String(gov_arr[ACCT_TYPE_POS]) != "trader":
+			continue
+		if _active_port_projects.has(cid):
+			continue
+		var tr_ref: Array = (city_sims[cid] as Object).call("municipal_treasury_account")
+		var tr_idx: int = led.find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(tr_ref[0])), String(tr_ref[1]))
+		if tr_idx < 0:
+			continue
+		var treasury_raw: int = led.balance_of(tr_idx)
+		var cand_pid: String = ""
+		if sb_mgr != null and lt_mgr != null:
+			var cur_tier: String = String((sb_mgr as Shipbuilding).facility_of(cid).get("tier", ""))
+			var cur_depth: String = (lt_mgr as HarborLighterage).harbor_depth_of(cid)
+			if cur_tier == "small" and specs.has("shipyard_to_medium"):
+				cand_pid = "shipyard_to_medium"
+			elif cur_tier == "medium" and cur_depth == HarborLighterage.DEPTH_SHALLOW and specs.has("harbor_dredge"):
+				cand_pid = "harbor_dredge"
+			elif cur_tier == "medium" and cur_depth == HarborLighterage.DEPTH_DEEP and specs.has("shipyard_to_large"):
+				cand_pid = "shipyard_to_large"
+		if cand_pid == "":
+			continue
+		var spec: Dictionary = specs[cand_pid]
+		var fee_raw: int = _money_raw_city_receives(spec["cash_fee"] as Array, _money_scale)
+		var req_bal_raw: int = _int_mul_bf_floor(fee_raw, safety_mult)
+		if treasury_raw >= req_bal_raw:
+			var res: Dictionary = authorize_governor_port_project(world_ctx, cid, gov_arr, cand_pid, day_index)
+			if bool(res.get("ok", false)):
+				started.append(res["project"])
+	return started
+
+
+func export_save_state() -> Dictionary:
+	return {
+		"circle_standing_raw": _circle_standing_raw.duplicate(true),
+		"port_contribution_raw": _port_contribution_raw.duplicate(true),
+		"governors": _governors.duplicate(true),
+		"review_history": _review_history.duplicate(true),
+		"active_port_projects": _active_port_projects.duplicate(true),
+		"completed_port_projects": _completed_port_projects.duplicate(true),
+		"port_project_seq": _port_project_seq,
+	}
+
+
+func restore_save_state(st: Variant) -> Dictionary:
+	if st == null:
+		return {"ok": true}
+	if not (st is Dictionary):
+		return {"ok": false, "error": ERR_VALUE}
+	var d: Dictionary = st
+	_circle_standing_raw = (d.get("circle_standing_raw", {}) as Dictionary).duplicate(true)
+	_port_contribution_raw = (d.get("port_contribution_raw", {}) as Dictionary).duplicate(true)
+	_governors = (d.get("governors", {}) as Dictionary).duplicate(true)
+	_review_history = (d.get("review_history", []) as Array).duplicate(true)
+	_active_port_projects = (d.get("active_port_projects", {}) as Dictionary).duplicate(true)
+	_completed_port_projects = (d.get("completed_port_projects", {}) as Dictionary).duplicate(true)
+	_port_project_seq = int(d.get("port_project_seq", 0))
+	return {"ok": true}

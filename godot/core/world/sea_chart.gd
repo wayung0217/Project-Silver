@@ -11,6 +11,10 @@ const FixedPoint = preload("res://core/num/fixed_point.gd")
 
 const NODE_PORT: String = "port"
 const NODE_WAYPOINT: String = "waypoint"
+const NODE_CHOKEPOINT: String = "chokepoint"
+
+const LANE_CATEGORY_COASTAL: String = "coastal"
+const PROGRESS_RAW_SCALE: int = 1000
 
 const ERR_VALUE: String = "ValueError"
 const ERR_KEY: String = "KeyError"
@@ -33,10 +37,33 @@ static func _frac_err() -> Dictionary:
 	return _err(ERR_OVERFLOW if e != "" else ERR_VALUE)
 
 
+static func _canon_lane_id(from_id: String, to_id: String, raw_lane_id: String = "") -> String:
+	if raw_lane_id != "":
+		return raw_lane_id
+	return "%s__%s" % [from_id, to_id] if from_id < to_id else "%s__%s" % [to_id, from_id]
+
+
+static func _reverse_track_points(pts: Array) -> Array:
+	var out: Array = []
+	out.resize(pts.size())
+	var n: int = pts.size()
+	for i in range(n):
+		out[i] = pts[n - 1 - i]
+	return out
+
+
 # ---------------------------------------------------------------- 建構
 
 ## 建立有向航道；驗證與 Python SeaLane.__post_init__ 一致（回傳 {ok, lane|error}）。
-static func make_lane(from_id: String, to_id: String, dist: PackedInt64Array, wear: PackedInt64Array) -> Dictionary:
+static func make_lane(
+	from_id: String,
+	to_id: String,
+	dist: PackedInt64Array,
+	wear: PackedInt64Array,
+	lane_id: String = "",
+	lane_category: String = LANE_CATEGORY_COASTAL,
+	track_points: Array = []
+) -> Dictionary:
 	if from_id == "" or to_id == "":
 		return _err(ERR_VALUE)
 	if from_id == to_id:
@@ -45,7 +72,18 @@ static func make_lane(from_id: String, to_id: String, dist: PackedInt64Array, we
 		return _err(ERR_VALUE)
 	if wear[0] < 0:
 		return _err(ERR_VALUE)
-	return {"ok": true, "lane": {"from": from_id, "to": to_id, "dist": dist, "wear": wear}}
+	return {
+		"ok": true,
+		"lane": {
+			"from": from_id,
+			"to": to_id,
+			"dist": dist,
+			"wear": wear,
+			"lane_id": lane_id,
+			"lane_category": lane_category if lane_category != "" else LANE_CATEGORY_COASTAL,
+			"track_points": track_points,
+		},
+	}
 
 
 static func _lane_less(a: Dictionary, b: Dictionary) -> bool:
@@ -77,9 +115,10 @@ static func create(nodes: Array, lanes: Array) -> Dictionary:
 		seen[key] = true
 		adj[lane["from"]].append(lane)
 	for nid in chart._nodes:
-		if chart._nodes[nid] == NODE_PORT:
+		var nt: String = String(chart._nodes[nid])
+		if nt == NODE_PORT:
 			chart._port_ids.append(nid)
-		elif chart._nodes[nid] == NODE_WAYPOINT:
+		elif nt == NODE_WAYPOINT or nt == NODE_CHOKEPOINT:
 			chart._waypoint_ids.append(nid)
 	chart._port_ids.sort()
 	chart._waypoint_ids.sort()
@@ -90,7 +129,7 @@ static func create(nodes: Array, lanes: Array) -> Dictionary:
 	return {"ok": true, "chart": chart}
 
 
-## 由輸入描述建圖：nodes [[id,type]]；lanes [[from,to,距離十進位字串,雙向 bool,倍率字串或 null]]。
+## 由輸入描述建圖：nodes [[id,type]]；lanes [[from,to,距離十進位字串,雙向 bool,倍率字串或 null, (可選) lane_id, lane_category, track_points]]。
 ## 先依序建立所有航道（錯誤即回傳），再做圖層級檢查，與 Python 例外發生順序一致。
 static func create_from_spec(nodes: Array, lane_specs: Array) -> Dictionary:
 	var lanes: Array = []
@@ -104,12 +143,16 @@ static func create_from_spec(nodes: Array, lane_specs: Array) -> Dictionary:
 			wear = FixedPoint.parse_decimal(String(spec[4]))
 			if not IntFrac.is_valid(wear):
 				return _frac_err()
-		var fwd: Dictionary = make_lane(spec[0], spec[1], dist, wear)
+		var lid: String = String(spec[5]) if spec.size() > 5 and spec[5] != null else ""
+		var lcat: String = String(spec[6]) if spec.size() > 6 and spec[6] != null else LANE_CATEGORY_COASTAL
+		var tps: Array = (spec[7] as Array) if spec.size() > 7 and spec[7] is Array else []
+		var fwd: Dictionary = make_lane(spec[0], spec[1], dist, wear, lid, lcat, tps)
 		if not fwd["ok"]:
 			return fwd
 		lanes.append(fwd["lane"])
 		if spec[3]:
-			var back: Dictionary = make_lane(spec[1], spec[0], dist, wear)
+			var rev_tps: Array = _reverse_track_points(tps) if not tps.is_empty() else []
+			var back: Dictionary = make_lane(spec[1], spec[0], dist, wear, lid, lcat, rev_tps)
 			lanes.append(back["lane"])
 	return create(nodes, lanes)
 
@@ -122,7 +165,10 @@ static func create_from_world_map(world_map: Dictionary) -> Dictionary:
 	var specs: Array = []
 	for lane in world_map["lanes"]:
 		var wear: Variant = lane["sea_condition_wear_mult"] if lane.has("sea_condition_wear_mult") else null
-		specs.append([lane["from_node_id"], lane["to_node_id"], lane["distance_cells"], lane["bidirectional"], wear])
+		var lid: String = String(lane.get("lane_id", ""))
+		var lcat: String = String(lane.get("lane_category", LANE_CATEGORY_COASTAL))
+		var tps: Array = (lane.get("track_points", []) as Array) if lane.get("track_points", null) is Array else []
+		specs.append([lane["from_node_id"], lane["to_node_id"], lane["distance_cells"], lane["bidirectional"], wear, lid, lcat, tps])
 	return create_from_spec(nodes, specs)
 
 
@@ -263,7 +309,7 @@ static func compute_voyage_ticks(total: PackedInt64Array, speed: PackedInt64Arra
 	return {"ok": true, "value": maxi(min_ticks, raw_ticks)}
 
 
-## 開航；回傳 {ok, state}。state：{route, departed_tick, speed, remaining_total, seg_idx, remaining_seg, eta}。
+## 開航；回傳 {ok, state}。state：{route, departed_tick, speed, remaining_total, seg_idx, remaining_seg, eta, progress_raw, dot_idx, current_lane_id, current_bucket_id}。
 static func voyage_start(route: Dictionary, departed_tick: int, speed: PackedInt64Array, min_ticks: int) -> Dictionary:
 	if departed_tick < 0:
 		return _err(ERR_VALUE)
@@ -274,6 +320,8 @@ static func voyage_start(route: Dictionary, departed_tick: int, speed: PackedInt
 	var eta: Dictionary = compute_voyage_ticks(route["total"], speed, min_ticks)
 	if not eta["ok"]:
 		return eta
+	var first_seg: Dictionary = route["segments"][0]
+	var lane_id: String = _canon_lane_id(String(first_seg.get("from", "")), String(first_seg.get("to", "")), String(first_seg.get("lane_id", "")))
 	return {
 		"ok": true,
 		"state": {
@@ -282,8 +330,12 @@ static func voyage_start(route: Dictionary, departed_tick: int, speed: PackedInt
 			"speed": speed,
 			"remaining_total": route["total"],
 			"seg_idx": 0,
-			"remaining_seg": route["segments"][0]["dist"],
+			"remaining_seg": first_seg["dist"],
 			"eta": eta["value"],
+			"progress_raw": 0,
+			"dot_idx": 0,
+			"current_lane_id": lane_id,
+			"current_bucket_id": 0,
 		},
 	}
 
@@ -303,16 +355,25 @@ static func voyage_advance(state: Dictionary, min_ticks: int) -> Dictionary:
 	var cursor: PackedInt64Array = traveled
 	var seg_idx: int = 0
 	var seg_rem: PackedInt64Array = IntFrac.zero()
+	var seg_lane: Dictionary = route["segments"][0]
 	var idx: int = 0
 	for seg in route["segments"]:
 		if IntFrac.cmp(cursor, seg["dist"]) < 0:
 			seg_idx = idx
 			seg_rem = IntFrac.sub(seg["dist"], cursor)
+			seg_lane = seg
 			break
 		cursor = IntFrac.sub(cursor, seg["dist"])
 		idx += 1
 	if not IntFrac.is_valid(seg_rem) or not IntFrac.is_valid(cursor):
 		return _frac_err()
+	var seg_len: PackedInt64Array = seg_lane["dist"]
+	var lane_pts: Array = (seg_lane.get("track_points", []) as Array) if seg_lane.get("track_points", null) is Array else []
+	var n_seg_dots: int = maxi(1, lane_pts.size() - 1) if not lane_pts.is_empty() else 1
+	var prog_raw: int = int((cursor[0] * PROGRESS_RAW_SCALE) / cursor[1]) if cursor[0] > 0 else 0
+	var seg_len_raw: int = int((seg_len[0] * PROGRESS_RAW_SCALE) / seg_len[1]) if seg_len[0] > 0 else 1
+	var dot_idx: int = clampi(int((prog_raw * n_seg_dots) / maxi(1, seg_len_raw)), 0, n_seg_dots)
+	var lane_id: String = _canon_lane_id(String(seg_lane.get("from", "")), String(seg_lane.get("to", "")), String(seg_lane.get("lane_id", "")))
 	var eta: Dictionary = compute_voyage_ticks(new_remaining, state["speed"], min_ticks)
 	if not eta["ok"]:
 		return eta
@@ -327,5 +388,9 @@ static func voyage_advance(state: Dictionary, min_ticks: int) -> Dictionary:
 			"seg_idx": seg_idx,
 			"remaining_seg": seg_rem,
 			"eta": eta["value"],
+			"progress_raw": prog_raw,
+			"dot_idx": dot_idx,
+			"current_lane_id": lane_id,
+			"current_bucket_id": 0,
 		},
 	}

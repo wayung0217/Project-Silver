@@ -416,6 +416,8 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"min_external_producer_ports": int(min_prod_ports),
 			"land_rent_enabled": bool(lr_en_v),
 			"workshop_land_rent_by_tier": ws_lr_norm,
+			"workshop_cash_distress_stop_loss_enabled": bool(raw.get("workshop_cash_distress_stop_loss_enabled", true)),
+			"workshop_chronic_loss_bypass_glut_days": int(raw.get("workshop_chronic_loss_bypass_glut_days", 14)),
 		},
 	}
 
@@ -1288,30 +1290,54 @@ func _run_step9_1_capacity_step_down(
 			if mild_days < mild_trigger:
 				continue
 
-			var gdq_full: Array = city_sig.get(gid, [])
-			var band_pts: Array = []
-			for pt_v in gdq_full:
-				var pt: Dictionary = pt_v
-				if int(pt["day_index"]) > day_index - loss_win:
-					band_pts.append(pt)
-			var all_band4: bool = true
-			for pt_v in band_pts:
-				if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
-					all_band4 = false
-					break
-			var chronic_band4_glut: bool = (
-				local_band == Pricing.BAND_4_GLUT
-				and band_pts.size() >= loss_win
-				and all_band4
+			var reserve_money_raw: int = Pricing.big_frac_to_money_raw(
+				_config["city_wallet_safety_reserve"] as Array,
+				int(city.config()["money_scale"]),
+				FixedPoint.MoneyRounding.CITY_RECEIVES
 			)
-			if not chronic_band4_glut:
-				continue
+			var sl_enabled: bool = bool(_config.get("workshop_cash_distress_stop_loss_enabled", true))
+			var bypass_days: int = int(_config.get("workshop_chronic_loss_bypass_glut_days", 14))
+			var lord_acct_sl: Array = city.city_lord_account()
+			var lord_idx_sl: int = city.ledger().find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(lord_acct_sl[ACCT_TYPE_POS])), String(lord_acct_sl[1]))
+			var city_lord_cash_distressed: bool = (
+				sl_enabled
+				and bool(_config["city_wallet_gate_enabled"])
+				and lord_idx_sl >= 0
+				and city.ledger().balance_of(lord_idx_sl) < reserve_money_raw
+			)
+			var chronic_actual_loss_bypass: bool = (
+				sl_enabled
+				and bypass_days > 0
+				and mild_days >= bypass_days
+				and local_band != Pricing.BAND_0_CRITICAL
+				and local_band != Pricing.BAND_1_SHORTAGE
+				and not bool(ext_view["consumer_is_shortage"])
+			)
+			if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
+				var gdq_full: Array = city_sig.get(gid, [])
+				var band_pts: Array = []
+				for pt_v in gdq_full:
+					var pt: Dictionary = pt_v
+					if int(pt["day_index"]) > day_index - loss_win:
+						band_pts.append(pt)
+				var all_band4: bool = true
+				for pt_v in band_pts:
+					if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
+						all_band4 = false
+						break
+				var chronic_band4_glut: bool = (
+					local_band == Pricing.BAND_4_GLUT
+					and band_pts.size() >= loss_win
+					and all_band4
+				)
+				if not chronic_band4_glut:
+					continue
 
-			var quadrant: String = MerchantAdvisor.classify_good_quadrant(
-				local_band, extreme_glut, false, false, ext_view
-			)
-			if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
-				continue
+				var quadrant: String = MerchantAdvisor.classify_good_quadrant(
+					local_band, extreme_glut, false, false, ext_view
+				)
+				if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
+					continue
 			new_ratio = BigFrac.max_val(zero_bf, BigFrac.sub(cur_ratio, band_step))
 
 		if new_ratio == null or BigFrac.cmp(new_ratio as Array, cur_ratio) >= 0:

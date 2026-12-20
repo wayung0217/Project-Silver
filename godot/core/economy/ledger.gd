@@ -44,16 +44,17 @@ enum MoneyFlowCategory {
 	SHIP_PURCHASE,
 	SHIP_REPAIR,
 	HARBOR_LIGHTERAGE,
+	TREASURY_TRIBUTE,
 }
 
 const CATEGORY_VALUES: PackedStringArray = [
 	"resident_payment", "wage", "rent", "land_rent", "market_trade", "trade_tax", "crew_wage",
-	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage",
+	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage", "treasury_tribute",
 ]
 
-## M7-3 Godot 擴充金流分類（索引 11+，保留 CATEGORY_VALUES 原 11 項不變以維持 M2 黃金零回歸）。
-const EXT_CATEGORY_MUNICIPAL_DONATION: int = 11
-const EXT_CATEGORY_REGIME_TRIBUTE: int = 12
+## M7-3 Godot 擴充金流分類（索引 12+，保留 CATEGORY_VALUES 與 Python 12 項同步）。
+const EXT_CATEGORY_MUNICIPAL_DONATION: int = 12
+const EXT_CATEGORY_REGIME_TRIBUTE: int = 13
 const EXT_CATEGORY_VALUES: PackedStringArray = [
 	"municipal_donation", "regime_tribute",
 ]
@@ -109,13 +110,14 @@ const FLOW_FROM_MASK: Array[int] = [
 	_T_CITY | _T_LORD | _T_PLAYER | _T_TRADER,
 	_T_MARS,
 	_T_LORD | _T_PLAYER | _T_TRADER,
-	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER | _T_TRADER | _T_DOCKYARD,
+	_T_CITY | _T_LORD | _T_TREASURY | _T_GOV | _T_PLAYER | _T_TRADER | _T_DOCKYARD,
 	_T_PLAYER | _T_TRADER,
 	_T_PLAYER | _T_TRADER,
 	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER,
 	_T_PLAYER | _T_TRADER | _T_DOCKYARD,
 	_T_PLAYER | _T_TRADER,
 	_T_PLAYER | _T_TRADER,
+	_T_TREASURY | _T_CITY,
 ]
 const FLOW_TO_MASK: Array[int] = [
 	_T_CITY,
@@ -129,6 +131,7 @@ const FLOW_TO_MASK: Array[int] = [
 	_T_MARS | _T_DOCKYARD | _T_CITY | _T_TREASURY | _T_GOV | _T_PLAYER,
 	_T_DOCKYARD | _T_CITY | _T_TREASURY | _T_GOV | _T_PLAYER | _T_MARS,
 	_T_LIGHTERAGE | _T_CITY | _T_TREASURY | _T_GOV | _T_MARS,
+	_T_GOV,
 ]
 ## SHIP_PURCHASE 特例：玩家／散商付款時，收款方只能是火星池或船塢。
 const SHIP_PURCHASE_PAYER_MASK: int = _T_PLAYER | _T_TRADER

@@ -223,7 +223,7 @@ static func _parse_resident_class(raw: String, context: String) -> Dictionary:
 
 
 static func _parse_node_type(raw: String, context: String) -> Dictionary:
-	if raw != SeaChart.NODE_PORT and raw != SeaChart.NODE_WAYPOINT:
+	if raw != SeaChart.NODE_PORT and raw != SeaChart.NODE_WAYPOINT and raw != SeaChart.NODE_CHOKEPOINT:
 		return _err("%s: 未知海圖節點類型 '%s'" % [context, raw])
 	return _ok(raw)
 
@@ -607,13 +607,18 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		"housing_build_materials": h_mats,
 		"workshop_build_materials_by_tier": ws_mats_by_tier,
 	}
-	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false]]:
+	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false], ["workshop_cash_distress_stop_loss_enabled", true]]:
 		var k: String = String(bk[0])
 		var v: Variant = raw_ce.get(k, bk[1]) if bk[1] != null else raw_ce.get(k, null)
 		var br: Dictionary = parse_strict_bool(v, "city_expansion.%s" % k)
 		if not br["ok"]:
 			return br
 		ce_out[k] = br["value"]
+
+	var wcb_r: Dictionary = parse_strict_int(raw_ce.get("workshop_chronic_loss_bypass_glut_days", 14), "city_expansion.workshop_chronic_loss_bypass_glut_days")
+	if not wcb_r["ok"]:
+		return wcb_r
+	ce_out["workshop_chronic_loss_bypass_glut_days"] = wcb_r["value"]
 
 	var sev_grace_def: Variant = raw_ce.get("workshop_post_start_grace_days", null)
 	for ik in [
@@ -771,6 +776,10 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"harbor_lighterage": hl_r["value"],
 		"shipbuilding": sb_r["value"],
 		"land_rent": lr_r["value"],
+		"maritime_network_raw": raw.get("maritime_network", null),
+		"polity_governance_raw": raw.get("polity_governance", null),
+		"official_procurement_raw": raw.get("official_procurement", null),
+		"port_projects_raw": raw.get("port_projects", null),
 	}
 
 	var int_specs: Array = [
@@ -1318,6 +1327,19 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 		for r in [fn_r, tn_r, dc_r, bi_r, st_r, wm_r]:
 			if not (r as Dictionary)["ok"]:
 				return r
+		var parsed_tps: Array = []
+		var raw_tps: Variant = entry.get("track_points", null)
+		if raw_tps is Array:
+			for t_i in range((raw_tps as Array).size()):
+				var pt_v: Variant = (raw_tps as Array)[t_i]
+				if pt_v is Array and (pt_v as Array).size() == 2:
+					var px_r: Dictionary = parse_strict_int((pt_v as Array)[0], "%s.track_points[%d][0]" % [ctx, t_i])
+					var py_r: Dictionary = parse_strict_int((pt_v as Array)[1], "%s.track_points[%d][1]" % [ctx, t_i])
+					if not px_r["ok"]:
+						return px_r
+					if not py_r["ok"]:
+						return py_r
+					parsed_tps.append([int(px_r["value"]), int(py_r["value"])])
 		lanes.append({
 			"from_node_id": fn_r["value"],
 			"to_node_id": tn_r["value"],
@@ -1325,6 +1347,9 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			"bidirectional": bi_r["value"],
 			"status": st_r["value"],
 			"sea_condition_wear_mult": wm_r["value"],
+			"lane_id": String(entry.get("lane_id", "")),
+			"lane_category": String(entry.get("lane_category", SeaChart.LANE_CATEGORY_COASTAL)),
+			"track_points": parsed_tps,
 		})
 
 	var cities_r: Dictionary = _require_list(raw, "cities", "world_map")
@@ -1475,6 +1500,16 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			if not (r as Dictionary)["ok"]:
 				return r
 
+		var tc_id: String = String(entry.get("trade_circle_id", ""))
+		if tc_id.is_empty():
+			tc_id = String(cgid_r["value"])
+		var lp_label: String = String(entry.get("local_polity_label", ""))
+		if lp_label.is_empty():
+			lp_label = String(cnm_r["value"])
+		var gov_title: String = String(entry.get("governor_title", ""))
+		if gov_title.is_empty():
+			gov_title = "甲必丹"
+
 		cities.append({
 			"city_id": cid_r["value"],
 			"name_zh_tw": cnm_r["value"],
@@ -1494,6 +1529,9 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			"governor_account": gov_acct_val,
 			"shipyard_tier": sy_tier,
 			"shipyard_regions": sy_regions,
+			"trade_circle_id": tc_id,
+			"local_polity_label": lp_label,
+			"governor_title": gov_title,
 		})
 
 	var tr_r: Dictionary = _require_list(raw, "traders", "world_map")

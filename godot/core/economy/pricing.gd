@@ -344,6 +344,12 @@ func clamped_days_knots_int(good_id: String, is_specialty: bool, days_scale: int
 
 
 ## 回傳商品天花板價（BigFrac）；查無貨種設 KeyError 並回傳空陣列。
+func base_price_of(good_id: String) -> PackedInt64Array:
+	if not _profiles.has(good_id):
+		return PackedInt64Array()
+	return (_profiles[good_id] as Dictionary)[P_BASE_PRICE]
+
+
 func price_ceiling_big(good_id: String) -> Array:
 	if not _profiles.has(good_id):
 		Int128Math._fail(ERR_KEY)

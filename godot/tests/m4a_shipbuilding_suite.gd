@@ -84,7 +84,7 @@ static func _build_world_specs() -> Dictionary:
 	for gd in goods_list:
 		var gid: String = gd["good_id"]
 		base_prices[gid] = BigFrac.from_variant(gd["base_price"])
-		if gd.get("active_in_simulation", true):
+		if gd.get("active_in_simulation", true) and gid != "weapons" and gid != "cannons":
 			active_goods[gid] = true
 
 	var cfg: Dictionary = Shipbuilding.make_config(rules_all["shipbuilding"])["config"]

@@ -707,6 +707,10 @@ class FleetInstance extends RefCounted:
 		_voyage = p_voyage
 		return true
 
+	func set_voyage_bucket_id(bucket_id: int) -> void:
+		if _voyage is Dictionary:
+			(_voyage as Dictionary)["current_bucket_id"] = bucket_id
+
 	func advance_voyage_tick(current_tick: int, min_voyage_ticks: int) -> bool:
 		if _status != STATUS_SAILING or _voyage == null:
 			return false
@@ -1439,7 +1443,8 @@ class FleetRegistry extends RefCounted:
 			current_tick: int,
 			port_min_stay_ticks: int,
 			min_voyage_ticks: int,
-			hull_config: Variant = null) -> Dictionary:
+			hull_config: Variant = null,
+			route_override: Variant = null) -> Dictionary:
 		Int128Math.clear_error()
 		if port_min_stay_ticks < 0:
 			return {"ok": false, "error": ERR_VALUE}
@@ -1457,11 +1462,16 @@ class FleetRegistry extends RefCounted:
 			if IntFrac.cmp(fl.min_hull_ratio, hull_config["red_zone_mandatory_ratio"]) <= 0:
 				return {"ok": false, "error": ERR_HULL_TOO_DAMAGED}
 
-		var route_res: Dictionary = sea_chart.shortest_route(fl.current_port_id, destination_port_id)
-		if not route_res["ok"]:
-			return {"ok": false, "error": route_res["error"]}
+		var chosen_route: Dictionary
+		if route_override is Dictionary and not (route_override as Dictionary).is_empty():
+			chosen_route = route_override as Dictionary
+		else:
+			var route_res: Dictionary = sea_chart.shortest_route(fl.current_port_id, destination_port_id)
+			if not route_res["ok"]:
+				return {"ok": false, "error": route_res["error"]}
+			chosen_route = route_res["route"]
 		var depart_speed: PackedInt64Array = fl.effective_speed_cells_per_tick(hull_config)
-		var voy_res: Dictionary = SeaChart.voyage_start(route_res["route"], current_tick, depart_speed, min_voyage_ticks)
+		var voy_res: Dictionary = SeaChart.voyage_start(chosen_route, current_tick, depart_speed, min_voyage_ticks)
 		if not voy_res["ok"]:
 			return {"ok": false, "error": voy_res["error"]}
 		if not fl.start_voyage(voy_res["state"]):
@@ -1569,7 +1579,7 @@ static func snapshot_global_goods(warehouses: Array, fleets: Array, qty_scale: i
 	return {"ok": true, "totals": out}
 
 
-## 檢查全世界貨物守恆：總庫存變化 == 產出 - 居民實耗 - 工坊實耗 - 施工消耗 - 造船消耗。
+## 檢查全世界貨物守恆：總庫存變化 == 產出 - 居民實耗 - 工坊實耗 - 施工消耗 - 造船消耗 - 官府採辦消耗。
 static func verify_global_goods_conservation(
 		before_totals: Dictionary,
 		after_totals: Dictionary,
@@ -1578,11 +1588,12 @@ static func verify_global_goods_conservation(
 		resident_consumed: Dictionary = {},
 		workshop_consumed: Dictionary = {},
 		construction_consumed: Dictionary = {},
-		shipbuilding_consumed: Dictionary = {}) -> Dictionary:
+		shipbuilding_consumed: Dictionary = {},
+		official_procurement_consumed: Dictionary = {}) -> Dictionary:
 	if qty_scale < 1:
 		return {"ok": false, "error": ERR_VALUE}
 	var goods_set: Dictionary = {}
-	for d in [before_totals, after_totals, produced, resident_consumed, workshop_consumed, construction_consumed, shipbuilding_consumed]:
+	for d in [before_totals, after_totals, produced, resident_consumed, workshop_consumed, construction_consumed, shipbuilding_consumed, official_procurement_consumed]:
 		for gid in d:
 			goods_set[gid] = true
 	var all_goods: Array = goods_set.keys()
@@ -1597,7 +1608,8 @@ static func verify_global_goods_conservation(
 		var w_raw: int = workshop_consumed.get(gid, 0)
 		var c_raw: int = construction_consumed.get(gid, 0)
 		var s_raw: int = shipbuilding_consumed.get(gid, 0)
-		var expected_raw: int = b_raw + p_raw - r_raw - w_raw - c_raw - s_raw
+		var op_raw: int = official_procurement_consumed.get(gid, 0)
+		var expected_raw: int = b_raw + p_raw - r_raw - w_raw - c_raw - s_raw - op_raw
 		var imbalance_raw: int = a_raw - expected_raw
 		if imbalance_raw != 0:
 			return {
@@ -1608,7 +1620,7 @@ static func verify_global_goods_conservation(
 				"actual_raw": a_raw,
 				"imbalance_raw": imbalance_raw,
 			}
-		records.append({
+		var rec: Dictionary = {
 			"good_id": gid,
 			"before_total_raw": b_raw,
 			"produced_raw": p_raw,
@@ -1619,5 +1631,8 @@ static func verify_global_goods_conservation(
 			"expected_after_raw": expected_raw,
 			"actual_after_raw": a_raw,
 			"imbalance_raw": 0,
-		})
+		}
+		if op_raw != 0:
+			rec["official_procurement_consumed_raw"] = op_raw
+		records.append(rec)
 	return {"ok": true, "records": records}

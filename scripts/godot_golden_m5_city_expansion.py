@@ -1450,8 +1450,8 @@ def _case_b1_workshop_expansion_and_wallet_gate() -> dict[str, Any]:
 def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     bundle = load_world_data(DATA_DIR, validate=True)
     built = build_world_from_data(bundle, seed_override=42)
-    fuzhou_data = bundle.cities_by_id()["fuzhou"]
-    ref_sim = built.world.get_city("fuzhou")
+    fuzhou_data = bundle.cities_by_id()["hongkong"]
+    ref_sim = built.world.get_city("hongkong")
     ce_cfg = built.city_expansion_config
     base_prices = {g.good_id: g.base_price for g in bundle.goods}
     recipes_by_out = {
@@ -1462,9 +1462,9 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
 
     # 建立獨立單城 fuzhou 環境，搭配真實四帳分離＋方案 A 地租＋獨立會計引擎跑 35 天
     led = Ledger(money_scale=ref_sim.config.money_scale)
-    city_acct = AccountId(AccountType.CITY, "fuzhou")
-    lord_acct = AccountId(AccountType.CITY_LORD, "fuzhou")
-    tr_acct = AccountId(AccountType.CITY_TREASURY, "fuzhou")
+    city_acct = AccountId(AccountType.CITY, "hongkong")
+    lord_acct = AccountId(AccountType.CITY_LORD, "hongkong")
+    tr_acct = AccountId(AccountType.CITY_TREASURY, "hongkong")
     gov_acct = AccountId(AccountType.GOV, fuzhou_data.gov_id)
     city_init_cash = (
         bundle.rules.city_expansion.initial_city_cash
@@ -1482,7 +1482,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     led.register_account(gov_acct, Money.from_whole(0, MONEY_SCALE))
 
     wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
-    wh_id = WarehouseId(WarehouseOwnerType.CITY, "fuzhou", "fuzhou")
+    wh_id = WarehouseId(WarehouseOwnerType.CITY, "hongkong", "hongkong")
     city_wh = wh_reg.create_warehouse(wh_id)
     for gid in ref_sim.tracked_goods:
         q_raw = ref_sim.city_warehouse.quantity_of(gid).raw
@@ -1539,7 +1539,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
         for ws in ref_sim.workshops
     ]
     sim = SingleCitySimulation(
-        city_id="fuzhou",
+        city_id="hongkong",
         config=ref_sim.config,
         price_model=ref_sim.price_model,
         tracked_goods=ref_sim.tracked_goods,
@@ -1564,7 +1564,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     acct_eng.capture_initial_baselines(
         cast(Any, type("_W", (), {
             "ledger": led,
-            "list_city_ids": lambda self: ["fuzhou"],
+            "list_city_ids": lambda self: ["hongkong"],
             "get_city": lambda self, cid: sim,
             "all_warehouses": lambda self: [wh_reg.get_warehouse(wid) for wid in wh_reg.list_warehouse_ids()],
             "fleet_registry": fleet_reg,
@@ -1638,7 +1638,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     )
     return {
         "ce_config": _serialize_ce_config(ce_cfg),
-        "city_id": "fuzhou",
+        "city_id": "hongkong",
         "gov_id": fuzhou_data.gov_id,
         "tracked_goods": list(tracked),
         "specialty_goods": sorted(ref_sim.market.specialty_goods),
