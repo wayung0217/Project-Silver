@@ -131,19 +131,6 @@ func _build_ui() -> void:
 	_btn_accounting.pressed.connect(func() -> void: accounting_requested.emit())
 	hbox.add_child(_btn_accounting)
 
-	_btn_broker_guild = Button.new()
-	_btn_broker_guild.name = "BtnBrokerGuild"
-	_btn_broker_guild.text = "牙行"
-	_btn_broker_guild.tooltip_text = "開啟牙行商會與各港延遲情報"
-	_btn_broker_guild.custom_minimum_size = Vector2(BROKER_BTN_MIN_W, BTN_HEIGHT)
-	_btn_broker_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_btn_broker_guild.focus_mode = Control.FOCUS_NONE
-	_btn_broker_guild.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
-	_tb.style_compact_secondary_button(_btn_broker_guild, [10, 2])
-	UIMotion.attach_button_feedback(_btn_broker_guild)
-	_btn_broker_guild.pressed.connect(func() -> void: broker_guild_requested.emit())
-	hbox.add_child(_btn_broker_guild)
-
 	_btn_exit_to_seamap = Button.new()
 	_btn_exit_to_seamap.name = "BtnExitToSeaMap"
 	_btn_exit_to_seamap.text = "出海圖"

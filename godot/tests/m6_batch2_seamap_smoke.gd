@@ -130,13 +130,13 @@ func _run_all() -> void:
 	canvas.call("set_hovered_node", "hongkong")
 	_assert_eq_str(String(canvas.call("hovered_node_id")), "hongkong", "Hover 應記錄 hongkong")
 	var ht_hk: Dictionary = canvas.call("get_port_hover_tags", "hongkong")
-	_assert_eq_str(String(ht_hk.get("depth_text", "")), "港：深", "香港 Hover 應顯示 港：深")
-	_assert_eq_str(String(ht_hk.get("tax_text", "")), "稅：2%", "香港 Hover 應顯示 稅：2%")
+	_assert_eq_str(String(ht_hk.get("depth_text", "")), "深水", "香港 Hover 應顯示 深水")
+	_assert_eq_str(String(ht_hk.get("tax_text", "")), "稅 2%", "香港 Hover 應顯示 稅 2%")
 
 	canvas.call("set_hovered_node", "ningbo")
 	var ht_nb: Dictionary = canvas.call("get_port_hover_tags", "ningbo")
-	_assert_eq_str(String(ht_nb.get("depth_text", "")), "港：淺", "寧波 Hover 應顯示 港：淺")
-	_assert_eq_str(String(ht_nb.get("tax_text", "")), "稅：2%", "寧波 Hover 應顯示 稅：2%")
+	_assert_eq_str(String(ht_nb.get("depth_text", "")), "淺水", "寧波 Hover 應顯示 淺水")
+	_assert_eq_str(String(ht_nb.get("tax_text", "")), "稅 2%", "寧波 Hover 應顯示 稅 2%")
 	canvas.call("set_hovered_node", "")
 
 	# 2. 左鍵單擊港口展開左上角 PortInfoPopup + 點擊駐港船隊聯動右欄

@@ -321,6 +321,19 @@ func create_tab_well(parent: Node, pad_h: int = 4, pad_v: int = 3, sep: int = 4)
 	return hb
 
 
+func wrap_scroll_content(scroll: ScrollContainer, content: Control, gutter_px: int = 14) -> MarginContainer:
+	var mc := MarginContainer.new()
+	mc.name = "ScrollGutterWrap"
+	mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mc.add_theme_constant_override("margin_left", 0)
+	mc.add_theme_constant_override("margin_top", 0)
+	mc.add_theme_constant_override("margin_right", gutter_px)
+	mc.add_theme_constant_override("margin_bottom", 0)
+	scroll.add_child(mc)
+	mc.add_child(content)
+	return mc
+
+
 func create_ebony_header_plaque(parent: Node, pad_h: int = 14, pad_v: int = 8) -> HBoxContainer:
 	var plaque := PanelContainer.new()
 	plaque.name = "EbonyHeaderPlaque"

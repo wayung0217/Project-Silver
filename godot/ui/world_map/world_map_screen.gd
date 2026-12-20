@@ -185,9 +185,6 @@ func _build_scene_nodes() -> void:
 	hud_root.add_child(_port_info_popup)
 	_port_info_popup.setup(_session, _assets, _tb)
 	_port_info_popup.enter_city_requested.connect(enter_city_view)
-	_port_info_popup.open_warehouse_requested.connect(_on_popup_warehouse_requested)
-	_port_info_popup.open_shipyard_requested.connect(_on_popup_shipyard_requested)
-	_port_info_popup.open_yamen_requested.connect(_on_popup_yamen_requested)
 	_port_info_popup.fleet_selected_requested.connect(_on_popup_fleet_selected)
 	_port_info_popup.popup_closed.connect(_on_port_info_popup_closed)
 
@@ -312,7 +309,6 @@ func _build_scene_nodes() -> void:
 	_top_bar.setup(_assets, _tb)
 	_top_bar.speed_selected.connect(_on_speed_selected)
 	_top_bar.accounting_requested.connect(_on_accounting_requested)
-	_top_bar.broker_guild_requested.connect(_on_top_bar_broker_guild_requested)
 	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
 	_top_bar.system_menu_requested.connect(open_system_menu)
 	_tb.attach_drop_shadow(_top_bar, Vector2(0.0, 5.0), 12, Color(0.071, 0.055, 0.043, 0.52), 0)

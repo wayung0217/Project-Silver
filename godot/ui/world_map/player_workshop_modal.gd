@@ -245,7 +245,7 @@ func _build_ui() -> void:
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_buildable_vbox.add_theme_constant_override("separation", 6)
-	bld_scroll.add_child(_buildable_vbox)
+	_tb.wrap_scroll_content(bld_scroll, _buildable_vbox, 14)
 
 	# 左下：在建工坊工地朱絲框
 	var sites_frame := UIPaperGridFrame.new()
@@ -299,7 +299,7 @@ func _build_ui() -> void:
 	_sites_vbox.name = "WorkshopSitesVBox"
 	_sites_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sites_vbox.add_theme_constant_override("separation", 6)
-	sites_scroll.add_child(_sites_vbox)
+	_tb.wrap_scroll_content(sites_scroll, _sites_vbox, 14)
 
 	# 右欄：自有工坊營運與六檔調產朱絲框
 	var right_frame := UIPaperGridFrame.new()
@@ -362,7 +362,7 @@ func _build_ui() -> void:
 	_cards_vbox.name = "WorkshopCardsVBox"
 	_cards_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cards_vbox.add_theme_constant_override("separation", 10)
-	_populated_scroll.add_child(_cards_vbox)
+	_tb.wrap_scroll_content(_populated_scroll, _cards_vbox, 14)
 
 	# 底部動態訊息列（初始留空，不印「就緒」）
 	_status_lbl = Label.new()

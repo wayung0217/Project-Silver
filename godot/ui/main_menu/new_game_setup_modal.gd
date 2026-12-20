@@ -61,6 +61,8 @@ var _port_buttons: Dictionary = {}
 var _port_preview_icon: TextureRect = null
 var _port_preview_title: Label = null
 var _port_preview_sub: Label = null
+var _port_depth_lbl: Label = null
+var _port_tax_lbl: Label = null
 var _port_preview_metrics: Label = null
 var _port_specs_flow: HBoxContainer = null
 var _preset_buttons: Dictionary = {}
@@ -214,7 +216,7 @@ func _build_ui() -> void:
 	_port_list_box.name = "PortSelectionList"
 	_port_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_port_list_box.add_theme_constant_override("separation", PORT_ROW_SEP)
-	port_scroll.add_child(_port_list_box)
+	_tb.wrap_scroll_content(port_scroll, _port_list_box, 14)
 
 	for pv in _ports:
 		var pd: Dictionary = pv as Dictionary
@@ -223,13 +225,7 @@ func _build_ui() -> void:
 		btn.name = "BtnPort_%s" % cid
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.custom_minimum_size = Vector2(0.0, float(PORT_ROW_H))
-		var depth_tag: String = "深水" if String(pd["harbor_depth"]) == "deep" else "淺水"
-		btn.text = "%s · %s（%s · 稅%s）" % [
-			String(pd["name_zh"]),
-			String(pd["gov_name_zh"]),
-			depth_tag,
-			String(pd["trade_tax_pct_text"]),
-		]
+		btn.text = String(pd["name_zh"])
 		btn.add_theme_font_size_override("font_size", 14)
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -246,7 +242,7 @@ func _build_ui() -> void:
 	left_col.add_child(preview_card)
 
 	var pv_vb := VBoxContainer.new()
-	pv_vb.add_theme_constant_override("separation", 6)
+	pv_vb.add_theme_constant_override("separation", 8)
 	preview_card.add_child(pv_vb)
 
 	var pv_top := HBoxContainer.new()
@@ -254,7 +250,8 @@ func _build_ui() -> void:
 	pv_vb.add_child(pv_top)
 
 	var p_slot := PanelContainer.new()
-	p_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3))
+	p_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4))
 	pv_top.add_child(p_slot)
 
 	_port_preview_icon = TextureRect.new()
@@ -272,25 +269,40 @@ func _build_ui() -> void:
 
 	_port_preview_title = Label.new()
 	_port_preview_title.add_theme_font_override("font", _tb.bold_font())
-	_port_preview_title.add_theme_font_size_override("font_size", 16)
+	_port_preview_title.add_theme_font_size_override("font_size", 18)
 	_port_preview_title.add_theme_color_override("font_color", INK_DARK)
 	pv_hdr_col.add_child(_port_preview_title)
 
-	_port_preview_sub = Label.new()
-	_port_preview_sub.add_theme_font_size_override("font_size", 13)
-	_port_preview_sub.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_port_preview_sub)
-	pv_hdr_col.add_child(_port_preview_sub)
+	var pv_grid := GridContainer.new()
+	pv_grid.name = "PortSpecGrid"
+	pv_grid.columns = 2
+	pv_grid.add_theme_constant_override("h_separation", 8)
+	pv_grid.add_theme_constant_override("v_separation", 6)
+	pv_vb.add_child(pv_grid)
 
-	_port_preview_metrics = Label.new()
-	_port_preview_metrics.add_theme_font_size_override("font_size", 13)
-	_port_preview_metrics.add_theme_color_override("font_color", INK_DARK)
-	_tb.apply_numeric_font(_port_preview_metrics)
-	pv_vb.add_child(_port_preview_metrics)
+	_port_preview_sub = _make_port_spec_value(pv_grid, "管轄政權")
+	_port_depth_lbl = _make_port_spec_value(pv_grid, "港口深淺")
+	_port_depth_lbl.name = "PortSpecDepthVal"
+	_port_tax_lbl = _make_port_spec_value(pv_grid, "貿易稅率")
+	_port_tax_lbl.name = "PortSpecTaxVal"
+	_port_preview_metrics = _make_port_spec_value(pv_grid, "開局人口")
+	_port_preview_metrics.name = "HomePortPopLabel"
 
+	var sp_tile := PanelContainer.new()
+	sp_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
+	pv_vb.add_child(sp_tile)
+	var sp_vb := VBoxContainer.new()
+	sp_vb.add_theme_constant_override("separation", 6)
+	sp_tile.add_child(sp_vb)
+	var sp_cap := Label.new()
+	sp_cap.text = "特產物資"
+	sp_cap.add_theme_font_size_override("font_size", 12)
+	sp_cap.add_theme_color_override("font_color", INK_SUB)
+	sp_vb.add_child(sp_cap)
 	_port_specs_flow = HBoxContainer.new()
-	_port_specs_flow.add_theme_constant_override("separation", 8)
-	pv_vb.add_child(_port_specs_flow)
+	_port_specs_flow.add_theme_constant_override("separation", 12)
+	sp_vb.add_child(_port_specs_flow)
 
 	var wh_note := Label.new()
 	wh_note.text = "註：開局將於選定母港免費設立本號初始商棧"
@@ -419,7 +431,8 @@ func _build_ui() -> void:
 		cvb.add_child(top_hb)
 
 		var s_slot := PanelContainer.new()
-		s_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3))
+		s_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		s_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4))
 		top_hb.add_child(s_slot)
 
 		var s_tex := TextureRect.new()
@@ -430,34 +443,27 @@ func _build_ui() -> void:
 		s_tex.add_to_group("ui_decorative")
 		s_slot.add_child(s_tex)
 
-		var name_col := VBoxContainer.new()
-		name_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		name_col.add_theme_constant_override("separation", 4)
-		top_hb.add_child(name_col)
+		var name_row := HBoxContainer.new()
+		name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		name_row.add_theme_constant_override("separation", 6)
+		top_hb.add_child(name_row)
 
 		var short_nm: String = String(sd["name_zh"]).split("（")[0]
 		var s_name_lbl := Label.new()
 		s_name_lbl.text = short_nm
+		s_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s_name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		s_name_lbl.add_theme_font_override("font", _tb.bold_font())
 		s_name_lbl.add_theme_font_size_override("font_size", 16)
 		s_name_lbl.add_theme_color_override("font_color", INK_DARK)
-		name_col.add_child(s_name_lbl)
+		name_row.add_child(s_name_lbl)
 
 		var is_deep: bool = String(sd["draft_class"]) == "deep"
-		var tag_hb := HBoxContainer.new()
-		tag_hb.add_theme_constant_override("separation", 6)
-		name_col.add_child(tag_hb)
 		var d_seal := UISealBadge.new()
 		d_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		d_seal.setup(_assets, _tb, "深水" if is_deep else "淺水", 30)
-		tag_hb.add_child(d_seal)
-		var draft_lbl := Label.new()
-		draft_lbl.text = String(sd["draft_zh"])
-		draft_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		draft_lbl.add_theme_font_size_override("font_size", 12)
-		draft_lbl.add_theme_color_override("font_color", INK_LOSS if is_deep else INK_PROFIT)
-		tag_hb.add_child(draft_lbl)
+		d_seal.setup(_assets, _tb, "深水" if is_deep else "淺水", 34)
+		name_row.add_child(d_seal)
 
 		var stat_grid := GridContainer.new()
 		stat_grid.columns = 2
@@ -466,8 +472,8 @@ func _build_ui() -> void:
 		cvb.add_child(stat_grid)
 		_add_stat_tile(stat_grid, "艙容", "%s 格" % String(sd["cargo_capacity_text"]))
 		_add_stat_tile(stat_grid, "水手", "%d 人" % int(sd["standard_crew"]))
-		var spd_card := _add_stat_tile(cvb, "日航程", "%s 格/日" % String(sd["speed_per_day_text"]))
-		spd_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_add_stat_tile(stat_grid, "日航程", "%s 格/日" % String(sd["speed_per_day_text"]))
+		_add_stat_tile(stat_grid, "火砲", "%d 門" % int(sd.get("cannons", 0)))
 
 		var pick_btn := Button.new()
 		pick_btn.name = "BtnShip_%s" % st_id
@@ -599,25 +605,49 @@ func _build_ui() -> void:
 func _add_stat_tile(parent: Node, cap_txt: String, val_txt: String) -> PanelContainer:
 	var tile := PanelContainer.new()
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 4))
+	tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5))
 	parent.add_child(tile)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 4)
-	tile.add_child(hb)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	tile.add_child(vb)
 	var cap := Label.new()
 	cap.text = cap_txt
 	cap.add_theme_font_size_override("font_size", 12)
 	cap.add_theme_color_override("font_color", INK_SUB)
-	hb.add_child(cap)
+	vb.add_child(cap)
 	var val := Label.new()
 	val.text = val_txt
-	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val.add_theme_font_size_override("font_size", 12)
+	val.clip_text = true
+	val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	val.add_theme_font_size_override("font_size", 14)
 	val.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(val)
-	hb.add_child(val)
+	vb.add_child(val)
 	return tile
+
+
+func _make_port_spec_value(parent: Node, cap_txt: String) -> Label:
+	var tile := PanelContainer.new()
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6))
+	parent.add_child(tile)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	tile.add_child(vb)
+	var cap := Label.new()
+	cap.text = cap_txt
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(cap)
+	var val := Label.new()
+	val.text = "—"
+	val.clip_text = true
+	val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	val.add_theme_font_size_override("font_size", 14)
+	val.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(val)
+	vb.add_child(val)
+	return val
 
 
 func _reset_to_defaults() -> void:
@@ -794,25 +824,19 @@ func _refresh_port_preview() -> void:
 		return
 	var tier: int = int(pd.get("initial_tier", 1))
 	_port_preview_icon.texture = _assets.get_port_texture(tier)
-	_port_preview_title.text = "%s（%s）" % [String(pd["name_zh"]), String(pd["tier_label"])]
-	_port_preview_sub.text = "政權：%s · 水深：%s · 港稅：%s" % [
-		String(pd["gov_name_zh"]),
-		String(pd["harbor_depth_zh"]),
-		String(pd["trade_tax_pct_text"]),
-	]
-	_port_preview_metrics.text = "開局總人口：%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))
+	_port_preview_title.text = String(pd["name_zh"])
+	_port_preview_metrics.text = "%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))
+	if _port_preview_sub != null:
+		_port_preview_sub.text = String(pd["gov_name_zh"])
+	if _port_depth_lbl != null:
+		_port_depth_lbl.text = String(pd["harbor_depth_zh"])
+	if _port_tax_lbl != null:
+		_port_tax_lbl.text = String(pd["trade_tax_pct_text"])
 
 	for idx in range(_port_specs_flow.get_child_count() - 1, -1, -1):
 		var ch: Node = _port_specs_flow.get_child(idx)
 		_port_specs_flow.remove_child(ch)
 		ch.free()
-
-	var sp_title := Label.new()
-	sp_title.text = "特產："
-	sp_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sp_title.add_theme_font_size_override("font_size", 12)
-	sp_title.add_theme_color_override("font_color", INK_SUB)
-	_port_specs_flow.add_child(sp_title)
 
 	var specs: Array = pd.get("specialty_goods", []) as Array
 	if specs.is_empty():
@@ -825,10 +849,11 @@ func _refresh_port_preview() -> void:
 		for sg_v in specs:
 			var sg: Dictionary = sg_v as Dictionary
 			var chip := HBoxContainer.new()
-			chip.add_theme_constant_override("separation", 4)
+			chip.add_theme_constant_override("separation", 6)
 			_port_specs_flow.add_child(chip)
 			var slot := PanelContainer.new()
-			slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(2, 2))
+			slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(5, 5))
 			var gtex := TextureRect.new()
 			gtex.texture = _assets.get_good_texture(String(sg["good_id"]))
 			gtex.custom_minimum_size = Vector2(SPEC_ICON_SIZE, SPEC_ICON_SIZE)
@@ -840,7 +865,7 @@ func _refresh_port_preview() -> void:
 			var g_lbl := Label.new()
 			g_lbl.text = String(sg["name_zh"])
 			g_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			g_lbl.add_theme_font_size_override("font_size", 12)
+			g_lbl.add_theme_font_size_override("font_size", 13)
 			g_lbl.add_theme_color_override("font_color", INK_DARK)
 			chip.add_child(g_lbl)
 

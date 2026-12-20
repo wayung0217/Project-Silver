@@ -249,12 +249,13 @@ func _run_all() -> void:
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
-	var btn_pop_wh: Button = pop_ctrls.get("btn_open_warehouse") as Button
-	_assert_true(btn_pop_wh != null and btn_pop_wh.visible, "PortInfoPopup 應顯示 BtnOpenWarehouse")
-	_assert_true("尚未設棧" in btn_pop_wh.text, "未設棧外港福州按鈕應顯示尚未設棧（actual=%s）" % btn_pop_wh.text)
-	btn_pop_wh.pressed.emit()
+	_assert_true(pop_ctrls.get("btn_open_warehouse") == null, "PortInfoPopup 已移除冗餘 BtnOpenWarehouse 捷徑")
+	(pop_ctrls["btn_enter_city"] as Button).pressed.emit()
 	await process_frame
-	_assert_true(wh_modal.visible and not popup.visible, "點擊港口浮窗商棧按鈕應互斥開啟 WarehouseModal")
+	_assert_true(not popup.visible and String(screen.call("view_mode")) == "city", "點擊進入城內後應關閉港口浮窗並切至城內")
+	screen.call("open_warehouse_modal", TEST_TARGET_PORT, "", 0)
+	await process_frame
+	_assert_true(wh_modal.visible, "進入城內後開啟商棧應顯示 WarehouseModal")
 	_assert_eq_str(wh_modal.current_city_id(), TEST_TARGET_PORT, "WarehouseModal 應開啟指定港口 fuzhou")
 	_assert_modal_gate1(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), wh_modal, "WarehouseModal_Tab0_Unest")
 

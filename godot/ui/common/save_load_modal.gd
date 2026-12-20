@@ -206,7 +206,7 @@ func _build_ui() -> void:
 	_rows_box.name = "SaveSlotsRowsBox"
 	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_box.add_theme_constant_override("separation", SLOT_ROW_SEP)
-	_scroll.add_child(_rows_box)
+	_tb.wrap_scroll_content(_scroll, _rows_box, 14)
 
 	_build_confirm_overlay()
 

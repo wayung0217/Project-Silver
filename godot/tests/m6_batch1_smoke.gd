@@ -169,12 +169,12 @@ func _node_tree_contains_text(node: Node, needle: String) -> bool:
 
 func _test_assets_44_and_theme() -> void:
 	var ap: AssetProvider = UiRegistry.get_assets()
-	const MIN_ASSETS: int = 62
+	const MIN_ASSETS: int = 88
 	_assert_true(ap.asset_count() >= MIN_ASSETS, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_ASSETS, ap.asset_count()])
 	_assert_eq_int(ap.hud_topbar_height(), 64, "HUD-1 頂欄高度設定應為 64")
 	_assert_eq_int(ap.fleet_sidebar_width(), 360, "HUD-2 右側船隊專欄寬度設定應為 360")
 	_assert_eq_int(ap.safe_right_edge_x(), 1560, "右側安全線設定應為 1560")
-	_assert_eq_str(ap.default_reputation_label(), "頗具名望 (Lv.3)", "預設聲望文案應符合規格")
+	_assert_eq_str(ap.default_reputation_label(), "頗具名望 · 三階", "預設聲望文案應符合規格")
 
 	var silk_entry: Dictionary = ap.asset_entry("Icon_Good_SilkFabric")
 	_assert_eq_str(String(silk_entry.get("filename", "")), "Icon_Good_SilkFabric.png", "silk 主檔名應為 Icon_Good_SilkFabric.png")
@@ -282,7 +282,8 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
 	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true("50,000.00" in (ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
-	_assert_true("初涉海貿 (Lv.1)" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示即時商號聲望初涉海貿 (Lv.1)")
+	_assert_true("初涉海貿 · 一階" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示即時商號聲望初涉海貿 · 一階")
+	_assert_true(not ("Lv." in (ctrls["reputation_label"] as Label).text), "頂欄聲望不得包含 Lv. 字樣")
 	_assert_true("嘉靖元年" in (ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
 	var btn_exit_sea: Button = ctrls["btn_exit_to_seamap"] as Button
 	_assert_true(btn_exit_sea != null and not btn_exit_sea.visible, "海圖模式應隱藏出海圖按鈕")

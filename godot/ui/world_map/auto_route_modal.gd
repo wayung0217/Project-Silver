@@ -424,7 +424,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_logs_vbox.name = "AutoRouteLogsVBox"
 	_logs_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_logs_vbox.add_theme_constant_override("separation", 4)
-	log_scroll.add_child(_logs_vbox)
+	_tb.wrap_scroll_content(log_scroll, _logs_vbox, 14)
 
 
 func _build_right_column(parent: HBoxContainer) -> void:
@@ -572,7 +572,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	_stops_vbox.name = "AutoRouteStopsVBox"
 	_stops_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stops_vbox.add_theme_constant_override("separation", 8)
-	stop_scroll.add_child(_stops_vbox)
+	_tb.wrap_scroll_content(stop_scroll, _stops_vbox, 14)
 
 
 func open_modal(p_fleet_id: String = "") -> void:

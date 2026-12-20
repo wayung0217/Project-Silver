@@ -1,9 +1,9 @@
 extends PanelContainer
-## G8B 右側常駐船隊立櫃專欄（x=1560, y=64, w=360，採 UI_Panel_Sidebar_Fleet 窄邊竹紙立櫃框）：
-## 1. 2A 自適應收束高度＋上限細捲軸（少船/空態收束高度還原海圖，多船/詳細態封頂並啟用 8px 烏木青銅捲軸）；
-## 2. 全面換裝 UIPlaqueHeader / UITabBar(subordinate) / UIInkDivider / UIBeadGauge / UISealBadge 與 UIMotion；
-## 3. 徹底去除 StyleBoxFlat、單字紅印、國字編號與 >3 行純文字 KV 表單；
-## 4. 嚴格保留 M7-3 跨 Tick 控制項原地池化更新（get_instance_id() 零變動）與既有 get_controls() 鍵名。
+## G8D 右側常駐船隊立櫃專欄（x=1560, y=64, w=360，採 UI_Panel_Sidebar_Fleet 窄邊竹紙立櫃框）：
+## 1. 2A 自適應收束高度＋上限細捲軸（全垂直 ScrollContainer 預留 14px 獨立右側捲軸軌道）；
+## 2. 全面汰換圓珠量表，改裝專物專用 UIPhysicalBar（堅木耐久／貨艙木箱純整數格數）；
+## 3. 艦船明細改採 2×2 結構化規格微卡、船隊損益改裝正規縱向 UIIncomeStatement、清零重複資訊與 ×N/(.0)；
+## 4. 嚴格保留 M7-3 跨 Tick 控制項原地池化更新（get_instance_id() 零變動）與 RowNetProfit < RowCrewDailyWage 契約。
 
 signal selected_fleet_changed(fleet_id: String)
 signal open_modal_requested(modal_id: String)
@@ -19,8 +19,8 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
-const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
-const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
+const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 
 const TAB_LIST: int = 0
 const TAB_STATUS: int = 1
@@ -40,18 +40,17 @@ const TAB_ACTIVE_KEY: String = "UI_Tab_Active_Bronze"
 const TAB_INACTIVE_KEY: String = "UI_Tab_Inactive_WoodWell"
 const SIDEBAR_PAD_H: int = 34
 const SIDEBAR_PAD_V: int = 34
-const BOTTOM_SAFE_MARGIN_PX: float = 16.0
-const MIN_SIDEBAR_HEIGHT_PX: float = 330.0
-const LIST_CHROME_HEIGHT_PX: float = 230.0
+const BOTTOM_SAFE_MARGIN_PX: float = 10.0
+const MIN_SIDEBAR_HEIGHT_PX: float = 340.0
+const LIST_CHROME_HEIGHT_PX: float = 228.0
 const LIST_EMPTY_BODY_HEIGHT_PX: float = 100.0
-const LIST_CARD_EST_HEIGHT_PX: float = 138.0
+const LIST_CARD_EST_HEIGHT_PX: float = 135.0
 const LIST_CARD_SEP_PX: float = 8.0
-const STATUS_EST_HEIGHT_PX: float = 980.0
-const SHIP_ICON_SIZE: int = 26
+const STATUS_EST_HEIGHT_PX: float = 1006.0
+const SHIP_ICON_SIZE: int = 28
 const GOOD_ICON_SIZE: int = 20
-const BEAD_PX: int = 18
-const BEAD_COUNT: int = 5
-const MONEY_DECIMALS: int = 2
+const FLEET_STATE_ICON_PX: int = 22
+const SCROLL_GUTTER_PX: int = 14
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -91,8 +90,8 @@ var _btn_mgmt_info: Button = null
 var _btn_mgmt_ships: Button = null
 var _mgmt_info_box: VBoxContainer = null
 var _mgmt_info_built: bool = false
-var _mgmt_hull_gauge: UIBeadGauge = null
-var _mgmt_cargo_gauge: UIBeadGauge = null
+var _mgmt_hull_bar: UIPhysicalBar = null
+var _mgmt_cargo_bar: UIPhysicalBar = null
 var _mgmt_kv_vals: Dictionary = {}
 var _last_repair_style_sig: String = ""
 var _mgmt_ships_box: VBoxContainer = null
@@ -107,16 +106,13 @@ var _auto_days_lbl: Label = null
 var _btn_config_autoroute: Button = null
 var _btn_toggle_autoroute: Button = null
 
-var _cargo_summary_lbl: Label = null
-var _cargo_gauge: UIBeadGauge = null
 var _cargo_rows_box: VBoxContainer = null
 var _cargo_keys: Array = []
 var _cargo_caches: Dictionary = {}
 
 var _btn_fin_total: Button = null
 var _btn_fin_auto: Button = null
-var _fin_rows_box: GridContainer = null
-var _fin_kv_vals: Dictionary = {}
+var _fin_rows_box: UIIncomeStatement = null
 var _fin_auto_box: VBoxContainer = null
 var _fin_auto_cache: Dictionary = {}
 
@@ -156,10 +152,10 @@ func _init_shared_styles() -> void:
 	_card_sb_selected = _card_sb_normal.duplicate() as StyleBoxTexture
 	_card_sb_selected.modulate_color = Color(1.03, 0.99, 0.90, 1.0)
 
-	_subtab_act_sb = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [6, 6, 4, 4], Color(0.92, 0.90, 0.86, 1.0))
-	_subtab_act_hov = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [6, 6, 4, 4], Color(1.0, 0.98, 0.94, 1.0))
-	_subtab_inact_sb = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [6, 6, 4, 4], Color(1.0, 1.0, 1.0, 1.0))
-	_subtab_inact_hov = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [6, 6, 4, 4], Color(1.12, 1.10, 1.05, 1.0))
+	_subtab_act_sb = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [4, 4, 4, 4], Color(0.92, 0.90, 0.86, 1.0))
+	_subtab_act_hov = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [4, 4, 4, 4], Color(1.0, 0.98, 0.94, 1.0))
+	_subtab_inact_sb = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [4, 4, 4, 4], Color(1.0, 1.0, 1.0, 1.0))
+	_subtab_inact_hov = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [4, 4, 4, 4], Color(1.12, 1.10, 1.05, 1.0))
 
 
 func _build_ui() -> void:
@@ -188,20 +184,20 @@ func _build_ui() -> void:
 	root_vb.add_theme_constant_override("separation", 8)
 	add_child(root_vb)
 
-	# 頂部緊湊烏木牌匾（退居次焦點）
+	# 頂部緊湊烏木牌匾（移除重複副標，退居次焦點）
 	var top_plaque := UIPlaqueHeader.new()
 	top_plaque.name = "SidebarTopPlaque"
-	top_plaque.setup(_assets, _tb, "船隊總覽", "大明海貿艦隊", false, true)
+	top_plaque.setup(_assets, _tb, "船隊總覽", "", false, true)
 	root_vb.add_child(top_plaque)
 
-	# 主分頁列（UITabBar subordinate 次焦點青銅牌／胡桃木槽）
+	# 主分頁列（UITabBar subordinate 次焦點青銅牌／胡桃木槽，統一全形括號）
 	_main_tabs = UITabBar.new()
 	_main_tabs.name = "SidebarMainTabs"
 	_main_tabs.setup(
 		_assets,
 		_tb,
 		[
-			{"id": "list", "label": "列表 (0)"},
+			{"id": "list", "label": "列表（0）"},
 			{"id": "status", "label": "狀態"},
 		],
 		_active_tab,
@@ -276,9 +272,9 @@ func _build_list_page(parent: Control) -> void:
 	filter_hb.add_theme_constant_override("separation", 6)
 	_page_list.add_child(filter_hb)
 
-	_btn_filter_all = _make_subtab_button("BtnFilterAll", "全部 (0)", func() -> void: set_list_filter(FILTER_ALL))
-	_btn_filter_sailing = _make_subtab_button("BtnFilterSailing", "在航", func() -> void: set_list_filter(FILTER_SAILING))
-	_btn_filter_docked = _make_subtab_button("BtnFilterDocked", "停泊", func() -> void: set_list_filter(FILTER_DOCKED))
+	_btn_filter_all = _make_subtab_button("BtnFilterAll", "全部（0）", func() -> void: set_list_filter(FILTER_ALL))
+	_btn_filter_sailing = _make_subtab_button("BtnFilterSailing", "在航（0）", func() -> void: set_list_filter(FILTER_SAILING))
+	_btn_filter_docked = _make_subtab_button("BtnFilterDocked", "停泊（0）", func() -> void: set_list_filter(FILTER_DOCKED))
 	filter_hb.add_child(_btn_filter_all)
 	filter_hb.add_child(_btn_filter_sailing)
 	filter_hb.add_child(_btn_filter_docked)
@@ -294,7 +290,7 @@ func _build_list_page(parent: Control) -> void:
 	_list_cards_box.name = "FleetCardsVBox"
 	_list_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_cards_box.add_theme_constant_override("separation", int(LIST_CARD_SEP_PX))
-	_list_scroll.add_child(_list_cards_box)
+	_tb.wrap_scroll_content(_list_scroll, _list_cards_box, SCROLL_GUTTER_PX)
 
 
 func _build_status_page(parent: Control) -> void:
@@ -306,10 +302,10 @@ func _build_status_page(parent: Control) -> void:
 	_page_status.visible = false
 	parent.add_child(_page_status)
 
-	# 船隊名牌木匾（內置返回列表按鈕）
+	# 船隊名牌木匾（內置狀態專屬圖示與返回列表按鈕）
 	_status_plaque = UIPlaqueHeader.new()
 	_status_plaque.name = "StatusFleetPlaque"
-	_status_plaque.setup(_assets, _tb, "第一船隊", "停泊 · 香港", false, true)
+	_status_plaque.setup(_assets, _tb, "第一船隊", "香港", false, true)
 	_page_status.add_child(_status_plaque)
 
 	var hrow: HBoxContainer = _status_plaque.get_header_row()
@@ -337,8 +333,8 @@ func _build_status_page(parent: Control) -> void:
 	var sessions_vb := VBoxContainer.new()
 	sessions_vb.name = "SessionsVBox"
 	sessions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sessions_vb.add_theme_constant_override("separation", 10)
-	_status_scroll.add_child(sessions_vb)
+	sessions_vb.add_theme_constant_override("separation", 8)
+	_tb.wrap_scroll_content(_status_scroll, sessions_vb, SCROLL_GUTTER_PX)
 
 	_build_session_1_mgmt(sessions_vb)
 	_build_session_2_auto(sessions_vb)
@@ -377,7 +373,7 @@ func _build_session_1_mgmt(parent: Node) -> void:
 	_btn_open_shipyard = Button.new()
 	_btn_open_shipyard.name = "BtnSidebarShipyard"
 	_btn_open_shipyard.text = "造船塢"
-	_btn_open_shipyard.custom_minimum_size = Vector2(68.0, 28.0)
+	_btn_open_shipyard.custom_minimum_size = Vector2(72.0, 28.0)
 	_btn_open_shipyard.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_open_shipyard.focus_mode = Control.FOCUS_NONE
 	_btn_open_shipyard.add_theme_font_size_override("font_size", 14)
@@ -393,7 +389,7 @@ func _build_session_1_mgmt(parent: Node) -> void:
 	vb.add_child(sub_bar)
 
 	_btn_mgmt_info = _make_subtab_button("BtnMgmtInfo", "概況", func() -> void: set_mgmt_subtab(MGMT_INFO))
-	_btn_mgmt_ships = _make_subtab_button("BtnMgmtShips", "艦船 (0)", func() -> void: set_mgmt_subtab(MGMT_SHIPS))
+	_btn_mgmt_ships = _make_subtab_button("BtnMgmtShips", "艦船（0）", func() -> void: set_mgmt_subtab(MGMT_SHIPS))
 	sub_bar.add_child(_btn_mgmt_info)
 	sub_bar.add_child(_btn_mgmt_ships)
 
@@ -413,7 +409,7 @@ func _build_session_2_auto(parent: Node) -> void:
 	_btn_config_autoroute = Button.new()
 	_btn_config_autoroute.name = "BtnConfigAutoRoute"
 	_btn_config_autoroute.text = "航線設定"
-	_btn_config_autoroute.custom_minimum_size = Vector2(78.0, 28.0)
+	_btn_config_autoroute.custom_minimum_size = Vector2(84.0, 28.0)
 	_btn_config_autoroute.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_config_autoroute.focus_mode = Control.FOCUS_NONE
 	_btn_config_autoroute.add_theme_font_size_override("font_size", 14)
@@ -453,7 +449,7 @@ func _build_session_2_auto(parent: Node) -> void:
 	_auto_days_lbl = Label.new()
 	_auto_days_lbl.text = "運行天數：0 天"
 	_auto_days_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_auto_days_lbl.add_theme_font_size_override("font_size", 13)
+	_auto_days_lbl.add_theme_font_size_override("font_size", 12)
 	_auto_days_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(_auto_days_lbl)
 	auto_bot_row.add_child(_auto_days_lbl)
@@ -473,26 +469,8 @@ func _build_session_2_auto(parent: Node) -> void:
 
 
 func _build_session_3_cargo(parent: Node) -> void:
+	# 依減法鐵律：移除與「概況」重複的艙容條與摘要文字，僅呈現在艙現貨清單
 	var vb: VBoxContainer = _make_session_box(parent, "船艙現貨", "bronze_dark")
-
-	var sum_card := PanelContainer.new()
-	sum_card.add_theme_stylebox_override("panel", _card_sb_normal)
-	vb.add_child(sum_card)
-
-	var sc_vb := VBoxContainer.new()
-	sc_vb.add_theme_constant_override("separation", 4)
-	sum_card.add_child(sc_vb)
-
-	_cargo_summary_lbl = Label.new()
-	_cargo_summary_lbl.text = "0.0 / 300 格 (0%)"
-	_cargo_summary_lbl.add_theme_font_size_override("font_size", 14)
-	_cargo_summary_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	_tb.apply_bold_numeric_font(_cargo_summary_lbl)
-	sc_vb.add_child(_cargo_summary_lbl)
-
-	_cargo_gauge = UIBeadGauge.new()
-	_cargo_gauge.setup(_assets, _tb, 0, BEAD_COUNT, BEAD_PX, "0%")
-	sc_vb.add_child(_cargo_gauge)
 
 	_cargo_rows_box = VBoxContainer.new()
 	_cargo_rows_box.name = "CargoRowsVBox"
@@ -512,11 +490,9 @@ func _build_session_4_finance(parent: Node) -> void:
 	sub_bar.add_child(_btn_fin_total)
 	sub_bar.add_child(_btn_fin_auto)
 
-	_fin_rows_box = GridContainer.new()
+	_fin_rows_box = UIIncomeStatement.new()
 	_fin_rows_box.name = "FinanceTotalBox"
-	_fin_rows_box.columns = 2
-	_fin_rows_box.add_theme_constant_override("h_separation", 6)
-	_fin_rows_box.add_theme_constant_override("v_separation", 6)
+	_fin_rows_box.setup(_assets, _tb, true)
 	vb.add_child(_fin_rows_box)
 
 	_fin_auto_box = VBoxContainer.new()
@@ -596,7 +572,7 @@ func refresh() -> void:
 	_ensure_valid_selected_fleet()
 	var fleets: Array = _session.all_player_fleets()
 	if _btn_tab_list != null:
-		_btn_tab_list.text = "列表 (%d)" % fleets.size()
+		_btn_tab_list.text = "列表（%d）" % fleets.size()
 	_sync_main_tabs()
 	if _active_tab == TAB_LIST:
 		_render_list_page(fleets)
@@ -645,18 +621,6 @@ func _pct_int_from_bigfrac(bf: Array) -> int:
 	if not s.is_valid_float():
 		return 0
 	return clampi(int(round(s.to_float() * 100.0)), 0, 100)
-
-
-func _seal_label_for_badge(seal_glyph: String, hull_zone: String) -> String:
-	if hull_zone == "red":
-		return "危船"
-	if seal_glyph == "航":
-		return "在航"
-	if seal_glyph == "戰":
-		return "戒備"
-	if seal_glyph == "自":
-		return "商運"
-	return "泊港"
 
 
 func _make_stat_badge_card(parent: GridContainer, title_txt: String, node_name: String = "", highlight: bool = false, v_color: Variant = null) -> Label:
@@ -712,9 +676,9 @@ func _render_list_page(fleets: Array) -> void:
 		visible_cards.append(card_d)
 		new_l_keys.append(String(card_d["fleet_id"]))
 
-	_btn_filter_all.text = "全部 (%d)" % fleets.size()
-	_btn_filter_sailing.text = "在航 (%d)" % sailing_cnt
-	_btn_filter_docked.text = "停泊 (%d)" % docked_cnt
+	_btn_filter_all.text = "全部（%d）" % fleets.size()
+	_btn_filter_sailing.text = "在航（%d）" % sailing_cnt
+	_btn_filter_docked.text = "停泊（%d）" % docked_cnt
 
 	if _last_filter_styled != _list_filter:
 		_last_filter_styled = _list_filter
@@ -775,7 +739,7 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	var fid: String = String(card_d["fleet_id"])
 	var is_sel: bool = (fid == _selected_fleet_id)
 	var badge: Dictionary = card_d["badge"]
-	var seal_txt: String = _seal_label_for_badge(String(badge.get("seal", "泊")), String(card_d["hull_zone"]))
+	var icon_key: String = String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
 
 	var card := PanelContainer.new()
 	card.name = "FleetCard_" + fid
@@ -809,47 +773,34 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	btn_pick.pressed.connect(func() -> void: call_deferred("select_fleet", fid, true))
 	row1.add_child(btn_pick)
 
-	var seal_badge := UISealBadge.new()
-	seal_badge.setup(_assets, _tb, seal_txt, 36)
-	row1.add_child(seal_badge)
+	var state_icon := TextureRect.new()
+	state_icon.name = "FleetStateIcon_" + fid
+	state_icon.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
+	state_icon.custom_minimum_size = Vector2(float(FLEET_STATE_ICON_PX), float(FLEET_STATE_ICON_PX))
+	state_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	state_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	state_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	state_icon.mouse_filter = Control.MOUSE_FILTER_PASS
+	state_icon.tooltip_text = String(badge.get("label", "停泊"))
+	state_icon.add_to_group("ui_decorative")
+	row1.add_child(state_icon)
 
 	var loc_lbl := Label.new()
 	loc_lbl.clip_text = true
 	loc_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	loc_lbl.add_theme_font_size_override("font_size", 12)
-	loc_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	_tb.apply_numeric_font(loc_lbl)
+	loc_lbl.add_theme_font_override("font", _tb.bold_font())
+	loc_lbl.add_theme_font_size_override("font_size", 13)
+	loc_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_tb.apply_bold_numeric_font(loc_lbl)
 	vb.add_child(loc_lbl)
 
-	var hull_row := HBoxContainer.new()
-	hull_row.add_theme_constant_override("separation", 8)
-	vb.add_child(hull_row)
+	var hull_bar := UIPhysicalBar.new()
+	hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久", 16, true, 40)
+	vb.add_child(hull_bar)
 
-	var hull_k := Label.new()
-	hull_k.text = "耐久"
-	hull_k.custom_minimum_size = Vector2(36.0, 0.0)
-	hull_k.add_theme_font_size_override("font_size", 12)
-	hull_k.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	hull_row.add_child(hull_k)
-
-	var hull_gauge := UIBeadGauge.new()
-	hull_gauge.setup(_assets, _tb, 100, BEAD_COUNT, BEAD_PX, "100%")
-	hull_row.add_child(hull_gauge)
-
-	var cargo_row := HBoxContainer.new()
-	cargo_row.add_theme_constant_override("separation", 8)
-	vb.add_child(cargo_row)
-
-	var cargo_k := Label.new()
-	cargo_k.text = "貨艙"
-	cargo_k.custom_minimum_size = Vector2(36.0, 0.0)
-	cargo_k.add_theme_font_size_override("font_size", 12)
-	cargo_k.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	cargo_row.add_child(cargo_k)
-
-	var cargo_gauge := UIBeadGauge.new()
-	cargo_gauge.setup(_assets, _tb, 0, BEAD_COUNT, BEAD_PX, "0%")
-	cargo_row.add_child(cargo_gauge)
+	var cargo_bar := UIPhysicalBar.new()
+	cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 16, true, 76)
+	vb.add_child(cargo_bar)
 
 	var crew_lbl := Label.new()
 	crew_lbl.add_theme_font_size_override("font_size", 12)
@@ -860,13 +811,13 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	_list_card_caches[fid] = {
 		"card": card,
 		"btn_pick": btn_pick,
-		"seal_badge": seal_badge,
+		"state_icon": state_icon,
 		"loc_lbl": loc_lbl,
-		"hull_gauge": hull_gauge,
-		"cargo_gauge": cargo_gauge,
+		"hull_bar": hull_bar,
+		"cargo_bar": cargo_bar,
 		"crew_lbl": crew_lbl,
 		"last_sel": is_sel,
-		"last_seal": seal_txt,
+		"last_icon_key": icon_key,
 	}
 
 
@@ -875,8 +826,7 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	var cc: Dictionary = _list_card_caches[fid]
 	var is_sel: bool = (fid == _selected_fleet_id)
 	var badge: Dictionary = card_d["badge"]
-	var zone: String = String(card_d["hull_zone"])
-	var seal_txt: String = _seal_label_for_badge(String(badge.get("seal", "泊")), zone)
+	var icon_key: String = String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
 
 	if bool(cc["last_sel"]) != is_sel:
 		cc["last_sel"] = is_sel
@@ -889,17 +839,24 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 		UIMotion.sync_button_state(bp)
 
 	(cc["btn_pick"] as Button).text = String(card_d["display_name"])
-	if String(cc["last_seal"]) != seal_txt:
-		cc["last_seal"] = seal_txt
-		(cc["seal_badge"] as UISealBadge).set_seal_text(seal_txt)
+	var s_ico: TextureRect = cc["state_icon"] as TextureRect
+	if String(cc["last_icon_key"]) != icon_key:
+		cc["last_icon_key"] = icon_key
+		s_ico.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
+	s_ico.tooltip_text = String(badge.get("label", "停泊"))
 
-	(cc["loc_lbl"] as Label).text = "%s · %s" % [String(badge["label"]), String(card_d["location_text"])]
+	(cc["loc_lbl"] as Label).text = String(card_d["location_text"])
 
 	var hull_pct: int = _pct_int_from_bigfrac(card_d["hull_bf"])
-	var cargo_pct: int = _pct_int_from_bigfrac(card_d["cargo_fill_bf"])
-	(cc["hull_gauge"] as UIBeadGauge).set_value_pct(hull_pct, String(card_d["hull_pct_text"]))
-	(cc["cargo_gauge"] as UIBeadGauge).set_value_pct(cargo_pct, String(card_d["cargo_fill_text"]))
-	(cc["crew_lbl"] as Label).text = "艦艇 %d 艘 · 水手 %d / %d" % [
+	(cc["hull_bar"] as UIPhysicalBar).set_value(hull_pct, String(card_d["hull_pct_text"]), "船體耐久：%s" % String(card_d["hull_pct_text"]))
+
+	(cc["cargo_bar"] as UIPhysicalBar).set_cargo_ints(
+		int(card_d.get("cargo_used_int", 0)),
+		int(card_d.get("cargo_cap_int", 0)),
+		String(card_d.get("cargo_used_exact_text", ""))
+	)
+
+	(cc["crew_lbl"] as Label).text = "艦艇（%d）· 水手 %d / %d 人" % [
 		int(card_d["ship_count"]),
 		int(card_d["cur_crew"]),
 		int(card_d["max_crew"]),
@@ -919,12 +876,19 @@ func _render_status_page() -> void:
 	if _status_plaque != null:
 		_status_plaque.set_title(
 			String(card_d["display_name"]),
-			"%s · %s" % [String(badge["label"]), String(card_d["location_text"])]
+			String(card_d["location_text"])
 		)
+		_status_plaque.set_status_icons([
+			{
+				"id": "fleet_state",
+				"icon_key": String(badge.get("icon_key", "UI_Icon_Fleet_Docked")),
+				"tooltip": String(badge.get("label", "停泊")),
+			}
+		], 20)
 
 	_render_session_1_mgmt(detail)
 	_render_session_2_auto(detail)
-	_render_session_3_cargo(detail, card_d)
+	_render_session_3_cargo(detail)
 	_render_session_4_finance(detail)
 
 
@@ -941,7 +905,7 @@ func _ensure_mgmt_info_built() -> void:
 	_mgmt_info_box.add_child(hull_card)
 
 	var hull_vb := VBoxContainer.new()
-	hull_vb.add_theme_constant_override("separation", 4)
+	hull_vb.add_theme_constant_override("separation", 6)
 	hull_card.add_child(hull_vb)
 
 	var h_top := HBoxContainer.new()
@@ -949,7 +913,7 @@ func _ensure_mgmt_info_built() -> void:
 	hull_vb.add_child(h_top)
 
 	var h_kl := Label.new()
-	h_kl.text = "整體耐久"
+	h_kl.text = "船況與艙容"
 	h_kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h_kl.add_theme_font_size_override("font_size", 12)
 	h_kl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
@@ -957,20 +921,20 @@ func _ensure_mgmt_info_built() -> void:
 
 	_btn_repair_inline = Button.new()
 	_btn_repair_inline.name = "BtnInlineRepair"
-	_btn_repair_inline.custom_minimum_size = Vector2(84.0, 28.0)
+	_btn_repair_inline.custom_minimum_size = Vector2(88.0, 28.0)
 	_btn_repair_inline.focus_mode = Control.FOCUS_NONE
 	_btn_repair_inline.add_theme_font_size_override("font_size", 14)
 	UIMotion.attach_button_feedback(_btn_repair_inline)
 	_btn_repair_inline.pressed.connect(func() -> void: call_deferred("execute_repair_action"))
 	h_top.add_child(_btn_repair_inline)
 
-	_mgmt_hull_gauge = UIBeadGauge.new()
-	_mgmt_hull_gauge.setup(_assets, _tb, 100, BEAD_COUNT, BEAD_PX, "100%")
-	hull_vb.add_child(_mgmt_hull_gauge)
+	_mgmt_hull_bar = UIPhysicalBar.new()
+	_mgmt_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久", 18, true, 44)
+	hull_vb.add_child(_mgmt_hull_bar)
 
-	_mgmt_cargo_gauge = UIBeadGauge.new()
-	_mgmt_cargo_gauge.setup(_assets, _tb, 0, BEAD_COUNT, BEAD_PX, "0%")
-	hull_vb.add_child(_mgmt_cargo_gauge)
+	_mgmt_cargo_bar = UIPhysicalBar.new()
+	_mgmt_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 18, true, 76)
+	hull_vb.add_child(_mgmt_cargo_bar)
 
 	var grid := GridContainer.new()
 	grid.name = "MgmtStatGrid"
@@ -979,17 +943,15 @@ func _ensure_mgmt_info_built() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	_mgmt_info_box.add_child(grid)
 
-	_mgmt_kv_vals["cargo"] = _make_stat_badge_card(grid, "貨倉容積")
-	_mgmt_kv_vals["crew"] = _make_stat_badge_card(grid, "水手編制")
-	_mgmt_kv_vals["cannons"] = _make_stat_badge_card(grid, "火炮配置")
-	_mgmt_kv_vals["speed"] = _make_stat_badge_card(grid, "船隊航速")
-	_mgmt_kv_vals["deterrence"] = _make_stat_badge_card(grid, "船隊震懾")
+	_mgmt_kv_vals["crew"] = _make_stat_badge_card(grid, "水手人數")
+	_mgmt_kv_vals["cannons"] = _make_stat_badge_card(grid, "火砲威懾")
+	_mgmt_kv_vals["speed"] = _make_stat_badge_card(grid, "艦隊航速")
 	_mgmt_kv_vals["captain"] = _make_stat_badge_card(grid, "統領船長", "", false, _assets.color_of("secondary_ink"))
 
 
 func _render_session_1_mgmt(detail: Dictionary) -> void:
 	var ships_arr: Array = detail["ship_rows"]
-	_btn_mgmt_ships.text = "艦船 (%d)" % ships_arr.size()
+	_btn_mgmt_ships.text = "艦船（%d）" % ships_arr.size()
 	if _last_mgmt_tab_styled != _mgmt_subtab:
 		_last_mgmt_tab_styled = _mgmt_subtab
 		_style_subtab_button(_btn_mgmt_info, _mgmt_subtab == MGMT_INFO)
@@ -1011,9 +973,12 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	_last_repair_spec = r_spec.duplicate(true)
 
 	var hull_pct: int = _pct_int_from_bigfrac(card_d["hull_bf"])
-	var cargo_pct: int = _pct_int_from_bigfrac(card_d["cargo_fill_bf"])
-	_mgmt_hull_gauge.set_value_pct(hull_pct, "耐久 %s" % String(card_d["hull_pct_text"]))
-	_mgmt_cargo_gauge.set_value_pct(cargo_pct, "貨倉 %s" % String(card_d["cargo_fill_text"]))
+	_mgmt_hull_bar.set_value(hull_pct, String(card_d["hull_pct_text"]), "整體船體耐久：%s" % String(card_d["hull_pct_text"]))
+	_mgmt_cargo_bar.set_cargo_ints(
+		int(detail.get("cargo_used_int", 0)),
+		int(detail.get("cargo_cap_int", 0)),
+		String(detail.get("cargo_used_exact_text", ""))
+	)
 
 	var r_vis: bool = bool(r_spec.get("visible", false))
 	var r_dis: bool = not bool(r_spec.get("enabled", false))
@@ -1033,11 +998,9 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 				_tb.style_compact_primary_button(_btn_repair_inline, [6, 2])
 		UIMotion.sync_button_state(_btn_repair_inline)
 
-	(_mgmt_kv_vals["cargo"] as Label).text = "%s / %s 格" % [String(detail["cargo_used_text"]), String(detail["cargo_cap_text"])]
 	(_mgmt_kv_vals["crew"] as Label).text = "%d / %d 人" % [int(detail["cur_crew"]), int(detail["max_crew"])]
-	(_mgmt_kv_vals["cannons"] as Label).text = "%s / %d 門" % [String(detail["avg_cannons_text"]), int(detail["total_cannons"])]
+	(_mgmt_kv_vals["cannons"] as Label).text = "%d 門 · 威懾 %s" % [int(detail["total_cannons"]), String(detail["deterrence_text"])]
 	(_mgmt_kv_vals["speed"] as Label).text = String(detail["speed_text"])
-	(_mgmt_kv_vals["deterrence"] as Label).text = String(detail["deterrence_text"])
 	(_mgmt_kv_vals["captain"] as Label).text = String(detail["captain_text"])
 
 	var new_sk: Array = []
@@ -1057,9 +1020,13 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 			sp.add_theme_stylebox_override("panel", _card_sb_normal)
 			_mgmt_ships_box.add_child(sp)
 
+			var svb := VBoxContainer.new()
+			svb.add_theme_constant_override("separation", 6)
+			sp.add_child(svb)
+
 			var shb := HBoxContainer.new()
 			shb.add_theme_constant_override("separation", 8)
-			sp.add_child(shb)
+			svb.add_child(shb)
 
 			var icon := TextureRect.new()
 			icon.texture = _assets.get_ship_texture(String(sr["ship_type_id"]))
@@ -1070,36 +1037,50 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 			icon.add_to_group("ui_decorative")
 			shb.add_child(icon)
 
-			var info_vb := VBoxContainer.new()
-			info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info_vb.add_theme_constant_override("separation", 2)
-			shb.add_child(info_vb)
-
 			var nm_lbl := Label.new()
-			nm_lbl.add_theme_font_size_override("font_size", 13)
+			nm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			nm_lbl.add_theme_font_size_override("font_size", 14)
 			nm_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			_tb.apply_bold_numeric_font(nm_lbl)
-			info_vb.add_child(nm_lbl)
+			shb.add_child(nm_lbl)
 
-			var stat_lbl := Label.new()
-			stat_lbl.add_theme_font_size_override("font_size", 12)
-			stat_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_tb.apply_numeric_font(stat_lbl)
-			info_vb.add_child(stat_lbl)
-			_mgmt_ship_caches[sid] = {"nm_lbl": nm_lbl, "stat_lbl": stat_lbl, "ord": idx + 1}
+			var sh_hull_bar := UIPhysicalBar.new()
+			sh_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "單艦耐久", 16, true, 40)
+			svb.add_child(sh_hull_bar)
+
+			var s_grid := GridContainer.new()
+			s_grid.columns = 2
+			s_grid.add_theme_constant_override("h_separation", 6)
+			s_grid.add_theme_constant_override("v_separation", 4)
+			svb.add_child(s_grid)
+
+			var l_crew: Label = _make_stat_badge_card(s_grid, "水手")
+			var l_can: Label = _make_stat_badge_card(s_grid, "火砲")
+			var l_spd: Label = _make_stat_badge_card(s_grid, "航速")
+			var l_det: Label = _make_stat_badge_card(s_grid, "威懾")
+
+			_mgmt_ship_caches[sid] = {
+				"nm_lbl": nm_lbl,
+				"hull_bar": sh_hull_bar,
+				"l_crew": l_crew,
+				"l_can": l_can,
+				"l_spd": l_spd,
+				"l_det": l_det,
+				"ord": idx + 1,
+			}
 
 	for sr_v2 in ships_arr:
 		var sr2: Dictionary = sr_v2
 		var sid2: String = String(sr2["ship_id"])
 		var sc: Dictionary = _mgmt_ship_caches[sid2]
-		(sc["nm_lbl"] as Label).text = "%s · 第%d艦 (%s)" % [String(sr2["type_name_zh"]), int(sc["ord"]), String(sr2["hull_pct_text"])]
-		(sc["stat_lbl"] as Label).text = "水手 %d/%d · 炮%d · 速%s · 威%s" % [
-			int(sr2["crew_count"]),
-			int(sr2["max_crew"]),
-			int(sr2["cannons"]),
-			String(sr2["speed_text"]),
-			String(sr2["deterrence_text"]),
-		]
+		(sc["nm_lbl"] as Label).text = "%s · 第%d艦" % [String(sr2["type_name_zh"]), int(sc["ord"])]
+		var hp_i: int = int(sr2.get("hull_pct_int", 100))
+		(sc["hull_bar"] as UIPhysicalBar).set_value(hp_i, String(sr2["hull_pct_text"]), "單艦耐久：%s" % String(sr2["hull_pct_text"]))
+		(sc["l_crew"] as Label).text = "%d / %d 人" % [int(sr2["crew_count"]), int(sr2["max_crew"])]
+		(sc["l_can"] as Label).text = String(sr2.get("cannons_text", "%d 門" % int(sr2["cannons"])))
+		(sc["l_spd"] as Label).text = String(sr2["speed_text"])
+		(sc["l_det"] as Label).text = String(sr2["deterrence_text"])
 
 
 func _render_session_2_auto(detail: Dictionary) -> void:
@@ -1125,15 +1106,7 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 		_btn_toggle_autoroute.visible = false
 
 
-func _render_session_3_cargo(detail: Dictionary, card_d: Dictionary) -> void:
-	_cargo_summary_lbl.text = "%s / %s 格 (%s)" % [
-		String(detail["cargo_used_text"]),
-		String(detail["cargo_cap_text"]),
-		String(card_d["cargo_fill_text"]),
-	]
-	var cargo_pct: int = _pct_int_from_bigfrac(card_d["cargo_fill_bf"])
-	_cargo_gauge.set_value_pct(cargo_pct, String(card_d["cargo_fill_text"]))
-
+func _render_session_3_cargo(detail: Dictionary) -> void:
 	var rows: Array = detail["cargo_rows"]
 	var new_ck: Array = []
 	for cr_v in rows:
@@ -1144,12 +1117,15 @@ func _render_session_3_cargo(detail: Dictionary, card_d: Dictionary) -> void:
 			_clear_children(_cargo_rows_box)
 			_cargo_caches.clear()
 			_cargo_keys = []
+			var empty_card := PanelContainer.new()
+			empty_card.add_theme_stylebox_override("panel", _card_sb_normal)
+			_cargo_rows_box.add_child(empty_card)
 			var empty_lbl := Label.new()
-			empty_lbl.text = "空艙待載"
+			empty_lbl.text = "船艙目前空置"
 			empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			empty_lbl.add_theme_font_size_override("font_size", 12)
 			empty_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_cargo_rows_box.add_child(empty_lbl)
+			empty_card.add_child(empty_lbl)
 		return
 
 	if new_ck != _cargo_keys or _cargo_caches.is_empty():
@@ -1223,40 +1199,19 @@ func _render_session_4_finance(detail: Dictionary) -> void:
 	_fin_auto_box.visible = (_fin_subtab == FIN_AUTO)
 	_render_finance_auto_box(detail)
 
-	if _fin_kv_vals.is_empty():
-		_clear_children(_fin_rows_box)
-		# 維持 RowNetProfit 索引 < RowCrewDailyWage 索引（煙霧測試契約），並以 2×3 微卡徹底去清單化
-		_fin_kv_vals["np"] = _make_stat_badge_card(_fin_rows_box, "累計淨利", "RowNetProfit", true)
-		_fin_kv_vals["rev"] = _make_stat_badge_card(_fin_rows_box, "貿易營收", "RowRevenue")
-		_fin_kv_vals["cogs"] = _make_stat_badge_card(_fin_rows_box, "貨物成本", "RowCogs")
-		_fin_kv_vals["crew"] = _make_stat_badge_card(_fin_rows_box, "水手日薪", "RowCrewDailyWage", false, _assets.color_of("secondary_ink"))
-		_fin_kv_vals["gp"] = _make_stat_badge_card(_fin_rows_box, "貿易毛利", "RowGrossProfit")
-		_fin_kv_vals["opex"] = _make_stat_badge_card(_fin_rows_box, "營運費用", "RowOpex")
-
-	var b: Dictionary = detail["finance_bucket"]
-	var rev_raw: int = int(b.get("total_revenue_raw", 0))
-	var cogs_raw: int = int(b.get("cogs_raw", 0))
-	var gp_raw: int = int(b.get("gross_profit_raw", 0))
-	var opex_raw: int = int(b.get("total_opex_raw", 0))
-	var np_raw: int = int(b.get("operating_net_profit_raw", 0))
-	var nm_txt: String = _session.format_pair_value(b.get("operating_net_margin_pct_pair", null), 1, "%")
-
-	var pos_col: Color = _assets.color_of("profit_green")
-	var neg_col: Color = _assets.color_of("loss_red")
-	var ink_col: Color = _assets.color_of("charcoal_ink")
-	var gp_col: Color = pos_col if gp_raw > 0 else (neg_col if gp_raw < 0 else ink_col)
-	var np_col: Color = pos_col if np_raw > 0 else (neg_col if np_raw < 0 else ink_col)
-
-	(_fin_kv_vals["rev"] as Label).text = "%s 兩" % _session.format_money_raw(rev_raw, MONEY_DECIMALS)
-	(_fin_kv_vals["cogs"] as Label).text = "%s 兩" % _session.format_money_raw(cogs_raw, MONEY_DECIMALS)
-	var gp_l: Label = _fin_kv_vals["gp"]
-	gp_l.text = "%s 兩" % _session.format_signed_money_raw(gp_raw, MONEY_DECIMALS)
-	gp_l.add_theme_color_override("font_color", gp_col)
-	(_fin_kv_vals["opex"] as Label).text = "%s 兩" % _session.format_money_raw(opex_raw, MONEY_DECIMALS)
-	var np_l: Label = _fin_kv_vals["np"]
-	np_l.text = "%s (%s)" % [_session.format_signed_money_raw(np_raw, MONEY_DECIMALS), nm_txt]
-	np_l.add_theme_color_override("font_color", np_col)
-	(_fin_kv_vals["crew"] as Label).text = String(detail["crew_daily_wage_text"])
+	var fs: Dictionary = detail.get("finance_income_statement", {}) as Dictionary
+	if not fs.is_empty():
+		_fin_rows_box.update_values(
+			String(fs.get("revenue_text", "0.00 兩")),
+			String(fs.get("cogs_text", "0.00 兩")),
+			String(fs.get("gross_profit_text", "0.00 兩")),
+			String(fs.get("expenses_text", "0.00 兩")),
+			String(fs.get("expenses_tooltip", "")),
+			String(fs.get("net_profit_text", "0.00 兩")),
+			int(fs.get("net_profit_sign", 0)),
+			String(detail.get("crew_daily_wage_text", "")),
+			int(fs.get("gross_profit_sign", 0))
+		)
 
 
 func _render_finance_auto_box(detail: Dictionary) -> void:
@@ -1367,8 +1322,7 @@ func execute_repair_action() -> Dictionary:
 	var res: Dictionary = _session.execute_fleet_sidebar_repair(_selected_fleet_id)
 	if not bool(res.get("ok", false)):
 		return res
-	var msg: String = "進塢維修已啟動"
-	world_state_mutated.emit(msg)
+	world_state_mutated.emit("進塢維修已啟動")
 	return res
 
 

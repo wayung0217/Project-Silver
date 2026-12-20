@@ -401,7 +401,7 @@ func _build_page_build(parent: Control) -> void:
 	_catalog_list_box.name = "ShipCatalogListBox"
 	_catalog_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_list_box.add_theme_constant_override("separation", 8)
-	_catalog_scroll.add_child(_catalog_list_box)
+	_tb.wrap_scroll_content(_catalog_scroll, _catalog_list_box, 14)
 
 	var l_flex := Control.new()
 	l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -440,7 +440,7 @@ func _build_page_build(parent: Control) -> void:
 	_orders_list_box.name = "ShipOrdersListBox"
 	_orders_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_orders_list_box.add_theme_constant_override("separation", 8)
-	_orders_scroll.add_child(_orders_list_box)
+	_tb.wrap_scroll_content(_orders_scroll, _orders_list_box, 14)
 
 	var r_flex := Control.new()
 	r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -530,7 +530,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_ops_ships_box.name = "OpsShipsBox"
 	_ops_ships_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ops_ships_box.add_theme_constant_override("separation", 8)
-	_ops_ships_scroll.add_child(_ops_ships_box)
+	_tb.wrap_scroll_content(_ops_ships_scroll, _ops_ships_box, 14)
 
 	var ops_l_flex := Control.new()
 	ops_l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -590,7 +590,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_ops_reorg_ships_box.name = "OpsReorgShipsBox"
 	_ops_reorg_ships_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ops_reorg_ships_box.add_theme_constant_override("separation", 8)
-	_ops_reorg_scroll.add_child(_ops_reorg_ships_box)
+	_tb.wrap_scroll_content(_ops_reorg_scroll, _ops_reorg_ships_box, 14)
 
 	var ops_r_flex := Control.new()
 	ops_r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1759,7 +1759,7 @@ func _render_page_projects() -> void:
 			var mats_vb := VBoxContainer.new()
 			mats_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			mats_vb.add_theme_constant_override("separation", 8)
-			mats_scroll.add_child(mats_vb)
+			_tb.wrap_scroll_content(mats_scroll, mats_vb, 14)
 
 			var mat_rows_c: Array = []
 			for mr_v in (pr.get("materials", []) as Array):

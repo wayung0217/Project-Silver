@@ -492,7 +492,7 @@ func _build_page_local(parent: Control) -> void:
 	_local_rows_vbox.name = "WarehouseGoodsVBox"
 	_local_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_local_rows_vbox.add_theme_constant_override("separation", GOOD_ROW_SEP)
-	_local_rows_scroll.add_child(_local_rows_vbox)
+	_tb.wrap_scroll_content(_local_rows_scroll, _local_rows_vbox, 14)
 
 	# 右欄：停泊船隊免稅裝卸台（繼承全域胡桃木 OptionButton）
 	var right_grid := UIPaperGridFrame.new()
@@ -720,7 +720,7 @@ func _build_page_overview(parent: Control) -> void:
 	_overview_rows_vbox.name = "WarehouseOverviewVBox"
 	_overview_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_overview_rows_vbox.add_theme_constant_override("separation", OV_ROW_SEP)
-	_overview_scroll.add_child(_overview_rows_vbox)
+	_tb.wrap_scroll_content(_overview_scroll, _overview_rows_vbox, 14)
 
 
 func _make_row_style(row_idx: int, is_selected: bool) -> StyleBoxFlat:

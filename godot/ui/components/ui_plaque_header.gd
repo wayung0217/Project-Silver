@@ -27,6 +27,10 @@ var _row: HBoxContainer = null
 var _title_box: VBoxContainer = null
 var _title_lbl: Label = null
 var _subtitle_lbl: Label = null
+var _status_icons_box: HBoxContainer = null
+var _status_icon_ids: Array = []
+var _status_icon_nodes: Dictionary = {}
+var _assets_ref: AssetProvider = null
 var _close_btn: Button = null
 
 
@@ -38,6 +42,9 @@ func setup(
 		show_close: bool = true,
 		compact: bool = false) -> void:
 	name = "UIPlaqueHeader"
+	_assets_ref = assets
+	_status_icon_ids = []
+	_status_icon_nodes.clear()
 	var min_h: int = COMPACT_MIN_HEIGHT_PX if compact else MIN_HEIGHT_PX
 	custom_minimum_size = Vector2(0.0, float(min_h))
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -87,6 +94,13 @@ func setup(
 	_subtitle_lbl.add_theme_color_override("font_color", assets.color_of("wood_well_text", Color("#EDE4D3")))
 	_title_box.add_child(_subtitle_lbl)
 
+	_status_icons_box = HBoxContainer.new()
+	_status_icons_box.name = "StatusIconsRow"
+	_status_icons_box.visible = false
+	_status_icons_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_status_icons_box.add_theme_constant_override("separation", 6)
+	_row.add_child(_status_icons_box)
+
 	if show_close:
 		var cbtn_px: int = COMPACT_CLOSE_BTN_PX if compact else CLOSE_BTN_PX
 		var cico_px: int = COMPACT_CLOSE_ICON_PX if compact else CLOSE_ICON_PX
@@ -108,6 +122,57 @@ func setup(
 		UIMotion.attach_button_feedback(_close_btn)
 		_close_btn.pressed.connect(func() -> void: close_requested.emit())
 		_row.add_child(_close_btn)
+
+
+func set_status_icons(icon_specs: Array, icon_px: int = 22) -> void:
+	if _status_icons_box == null or _assets_ref == null:
+		return
+	var new_ids: Array = []
+	for sp_v in icon_specs:
+		var sp: Dictionary = sp_v
+		new_ids.append(String(sp.get("id", "")))
+	if new_ids.is_empty():
+		_status_icons_box.visible = false
+		if not _status_icon_ids.is_empty():
+			for ch in _status_icons_box.get_children():
+				_status_icons_box.remove_child(ch)
+				ch.queue_free()
+			_status_icon_ids = []
+			_status_icon_nodes.clear()
+		return
+	_status_icons_box.visible = true
+	if new_ids != _status_icon_ids:
+		for ch in _status_icons_box.get_children():
+			_status_icons_box.remove_child(ch)
+			ch.queue_free()
+		_status_icon_nodes.clear()
+		_status_icon_ids = new_ids.duplicate()
+		for sp_v in icon_specs:
+			var sp: Dictionary = sp_v
+			var iid: String = String(sp.get("id", ""))
+			var tr := TextureRect.new()
+			tr.name = "StatusIcon_%s" % iid
+			tr.custom_minimum_size = Vector2(float(icon_px), float(icon_px))
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			tr.mouse_filter = Control.MOUSE_FILTER_PASS
+			tr.add_to_group("ui_decorative")
+			_status_icons_box.add_child(tr)
+			_status_icon_nodes[iid] = tr
+	for sp_v2 in icon_specs:
+		var sp2: Dictionary = sp_v2
+		var iid2: String = String(sp2.get("id", ""))
+		var tr2: TextureRect = _status_icon_nodes.get(iid2, null) as TextureRect
+		if tr2 != null:
+			var ikey: String = String(sp2.get("icon_key", ""))
+			if not ikey.is_empty():
+				tr2.texture = _assets_ref.get_scaled_icon_texture(ikey, icon_px)
+			tr2.tooltip_text = String(sp2.get("tooltip", ""))
+
+
+func get_status_icons_box() -> HBoxContainer:
+	return _status_icons_box
 
 
 func set_title(title_text: String, subtitle_text: String = "") -> void:

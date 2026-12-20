@@ -6,7 +6,9 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 
-const ASSET_KEY: String = "UI_Chart_PaperGrid_Frame"
+const PLAIN_ASSET_KEY: String = "UI_Frame_Paper_Plain_Ruled"
+const CHART_ASSET_KEY: String = "UI_Chart_PaperGrid_Frame"
+const ASSET_KEY: String = CHART_ASSET_KEY
 const HEADER_FONT_SIZE: int = 14
 const HEADER_GAP_PX: int = 8
 const BODY_SEP_PX: int = 8
@@ -19,15 +21,17 @@ var _body_slot: VBoxContainer = null
 func setup(
 		assets: AssetProvider,
 		tb: ThemeBuilder,
-		header_columns: Array = []) -> void:
+		header_columns: Array = [],
+		with_chart_grid: bool = false) -> void:
 	name = "UIPaperGridFrame"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var safe: Array[int] = assets.frame_safe_inset(ASSET_KEY)
+	var chosen_key: String = CHART_ASSET_KEY if with_chart_grid else PLAIN_ASSET_KEY
+	var safe: Array[int] = assets.frame_safe_inset(chosen_key)
 	var pl: int = maxi(28, safe[0])
 	var pt: int = maxi(28, safe[1])
 	var pr: int = maxi(28, safe[2])
 	var pb: int = maxi(28, safe[3])
-	var sb: StyleBoxTexture = assets.build_configured_stylebox(ASSET_KEY, [pl, pr, pt, pb])
+	var sb: StyleBoxTexture = assets.build_configured_stylebox(chosen_key, [pl, pr, pt, pb])
 	add_theme_stylebox_override("panel", sb)
 
 	for ch in get_children():

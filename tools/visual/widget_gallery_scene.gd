@@ -13,6 +13,8 @@ const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
+const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 
 const VIEWPORT_W: float = 1920.0
 const VIEWPORT_H: float = 1080.0
@@ -73,15 +75,20 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	main_v.add_theme_constant_override("separation", 18)
 	modal.add_child(main_v)
 
-	# 積木 1：UIPlaqueHeader
+	# 積木 1：UIPlaqueHeader（含城市狀態圖示列）
 	var plaque := UIPlaqueHeader.new()
 	plaque.setup(
 		_assets,
 		_tb,
 		"廣東十三行萬利通海運大商號 — 器物積木總陳列台與極限長文防爆框檢視" if is_stress else ("明代器物積木陳列室 · 空倉態" if is_empty else "明代器物積木總陳列室"),
-		"大明嘉靖 · 雙軌媒材與全域貼皮檢定" if is_stress else "淡底重器 · 左上受光與無損 Mipmaps",
+		"大明嘉靖 · 雙軌媒材與全域貼皮檢定" if is_stress else "淡底重器 · 素底朱絲框與專物專用圖示",
 		true
 	)
+	plaque.set_status_icons([
+		{"id": "warehouse", "icon_key": "UI_Icon_City_Warehouse", "tooltip": "本號已設商棧"},
+		{"id": "urgent", "icon_key": "UI_Icon_City_UrgentOrder", "tooltip": "本港有公庫急單"},
+		{"id": "governor", "icon_key": "UI_Icon_City_Governor", "tooltip": "本號現任本港市長"},
+	], 24)
 	main_v.add_child(plaque)
 
 	# 積木 2：UITabBar
@@ -102,27 +109,27 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	columns.add_theme_constant_override("separation", 24)
 	main_v.add_child(columns)
 
-	# 左欄（占寬約 61%）：UIPaperGridFrame + 算珠 + 銅牌 + 朱印 + 主次按鈕四態
+	# 左欄（占寬約 61%）：素底朱絲框 + 供需算珠 + 銅牌 + 朱印 + 主次按鈕四態 + 新雙色牌與船隊主副牌
 	var left_col := VBoxContainer.new()
 	left_col.name = "LeftShowcaseCol"
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_stretch_ratio = 1.55
-	left_col.add_theme_constant_override("separation", 18)
+	left_col.add_theme_constant_override("separation", 16)
 	columns.add_child(left_col)
 
 	var paper_grid := UIPaperGridFrame.new()
 	paper_grid.setup(_assets, _tb, [
-		{"text": "貨品與供需珠", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"text": "貨品與供需熱度珠", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
 		{"text": "快速買賣銅牌", "min_w": 292, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"text": "朱印", "min_w": 52, "align": HORIZONTAL_ALIGNMENT_CENTER},
-	])
+	], false)
 	left_col.add_child(paper_grid)
 
 	var goods_rows: Array = [
-		{"key": "Icon_Good_SilkFabric", "name": "湖州上等生絲緞匹" if is_stress else "生絲", "pct": 0 if is_empty else 92, "val": "0%" if is_empty else "92%", "buy": "◀ 118.4", "sell": "114.2 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "急單"},
-		{"key": "Icon_Good_Porcelain", "name": "景德鎮青花官窯瓷器" if is_stress else "青花瓷", "pct": 0 if is_empty else 72, "val": "0%" if is_empty else "72%", "buy": "◀ 86.0", "sell": "82.5 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "外埠專造"},
-		{"key": "Icon_Good_Tea", "name": "武夷松蘿焙火茗茶" if is_stress else "茶葉", "pct": 0 if is_empty else 44, "val": "0%" if is_empty else "44%", "buy": "◀ 24.8", "sell": "22.1 ▶", "dis": true, "seal": "空倉" if is_empty else "緊缺"},
-		{"key": "Icon_Good_Rice", "name": "太湖精白官倉粳米" if is_stress else "粳米", "pct": 0 if is_empty else 18, "val": "0%" if is_empty else "18%", "buy": "◀ 10.6", "sell": "9.8 ▶", "dis": is_empty, "seal": "空倉" if is_empty else "特產"},
+		{"key": "Icon_Good_SilkFabric", "name": "湖州上等生絲緞匹" if is_stress else "生絲", "pct": 0 if is_empty else 92, "val": "0%" if is_empty else "92%", "buy": "買 118.40", "sell": "114.20 賣", "dis": is_empty, "seal": "空倉" if is_empty else "急單"},
+		{"key": "Icon_Good_Porcelain", "name": "景德鎮青花官窯瓷器" if is_stress else "青花瓷", "pct": 0 if is_empty else 72, "val": "0%" if is_empty else "72%", "buy": "買 86.00", "sell": "82.50 賣", "dis": is_empty, "seal": "空倉" if is_empty else "專造"},
+		{"key": "Icon_Good_Tea", "name": "武夷松蘿焙火茗茶" if is_stress else "茶葉", "pct": 0 if is_empty else 44, "val": "0%" if is_empty else "44%", "buy": "買 24.80", "sell": "22.10 賣", "dis": true, "seal": "空倉" if is_empty else "緊缺"},
+		{"key": "Icon_Good_Rice", "name": "太湖精白官倉粳米" if is_stress else "粳米", "pct": 0 if is_empty else 18, "val": "0%" if is_empty else "18%", "buy": "買 10.60", "sell": "9.80 賣", "dis": is_empty, "seal": "空倉" if is_empty else "特產"},
 	]
 	var grid_body: VBoxContainer = paper_grid.body_container()
 	for idx in range(goods_rows.size()):
@@ -233,39 +240,75 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 		b2.modulate = st_info2["mod"] as Color
 		secondary_row.add_child(b2)
 
-	# 器物工藝摘要條（平衡左下半留白節奏，維持約 48% 呼吸區）
-	var spec_card := UIPaperGridFrame.new()
-	spec_card.name = "CraftSpecSummaryCard"
-	spec_card.setup(_assets, _tb, [
-		{"text": "雙軌媒材與光影", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"text": "無損資產對帳", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"text": "字型基準", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
-	])
-	left_col.add_child(spec_card)
+	# G8D 新雙色買賣銅牌與分層船隊主副牌展示卡
+	var g8d_card := UIPaperGridFrame.new()
+	g8d_card.name = "G8DNewPrimitivesCard"
+	g8d_card.setup(_assets, _tb, [
+		{"text": "雙色交易銅牌", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"text": "分層船隊主副牌", "expand": true, "align": HORIZONTAL_ALIGNMENT_LEFT},
+	], false)
+	left_col.add_child(g8d_card)
 
-	var spec_row := HBoxContainer.new()
-	spec_row.add_theme_constant_override("separation", 18)
-	spec_card.body_container().add_child(spec_row)
-	for sp_item in [
-		{"k": "左上四十五度受光", "v": "九宮格與三宮格防拉歪"},
-		{"k": "單一資產總表", "v": "%d 項正式真圖齊備" % _assets.asset_count()},
-		{"k": "實機載入字體", "v": _tb.font_display_name()},
+	var g8d_row := HBoxContainer.new()
+	g8d_row.add_theme_constant_override("separation", 18)
+	g8d_card.body_container().add_child(g8d_row)
+
+	var plate_box := HBoxContainer.new()
+	plate_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plate_box.add_theme_constant_override("separation", 10)
+	g8d_row.add_child(plate_box)
+
+	var btn_buy_plate := Button.new()
+	btn_buy_plate.text = "買入"
+	btn_buy_plate.custom_minimum_size = Vector2(96.0, 36.0)
+	btn_buy_plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_buy_plate.focus_mode = Control.FOCUS_NONE
+	btn_buy_plate.icon = _assets.get_scaled_icon_texture("UI_Icon_Trade_Buy", 18)
+	btn_buy_plate.add_theme_font_override("font", _tb.bold_font())
+	btn_buy_plate.add_theme_font_size_override("font_size", 14)
+	btn_buy_plate.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+	btn_buy_plate.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Trade_Buy_Plate", [12, 12, 4, 4]))
+	btn_buy_plate.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Trade_Buy_Plate", [12, 12, 4, 4], Color(1.10, 1.08, 1.04, 1.0)))
+	btn_buy_plate.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Trade_Buy_Plate", [12, 12, 4, 4]))
+	plate_box.add_child(btn_buy_plate)
+
+	var btn_sell_plate := Button.new()
+	btn_sell_plate.text = "賣出"
+	btn_sell_plate.custom_minimum_size = Vector2(96.0, 36.0)
+	btn_sell_plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_sell_plate.focus_mode = Control.FOCUS_NONE
+	btn_sell_plate.icon = _assets.get_scaled_icon_texture("UI_Icon_Trade_Sell", 18)
+	btn_sell_plate.add_theme_font_override("font", _tb.bold_font())
+	btn_sell_plate.add_theme_font_size_override("font_size", 14)
+	btn_sell_plate.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+	btn_sell_plate.add_theme_stylebox_override("normal", _assets.build_configured_stylebox("UI_Btn_Trade_Sell_Plate", [12, 12, 4, 4]))
+	btn_sell_plate.add_theme_stylebox_override("hover", _assets.build_configured_stylebox("UI_Btn_Trade_Sell_Plate", [12, 12, 4, 4], Color(1.10, 1.08, 1.04, 1.0)))
+	btn_sell_plate.add_theme_stylebox_override("pressed", _assets.build_configured_stylebox("UI_Btn_Trade_Sell_Plate", [12, 12, 4, 4]))
+	plate_box.add_child(btn_sell_plate)
+
+	var badge_box := HBoxContainer.new()
+	badge_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_box.add_theme_constant_override("separation", 8)
+	g8d_row.add_child(badge_box)
+
+	for b_sp in [
+		{"key": "UI_Badge_Fleet_Player", "txt": "我方（1）", "h": 30, "fg": _assets.color_of("hud_silver_gold"), "pad": [22, 22, 4, 4]},
+		{"key": "UI_Badge_Fleet_Merchant", "txt": "商船（3）", "h": 24, "fg": _assets.color_of("hud_text_ivory"), "pad": [12, 12, 2, 2]},
+		{"key": "UI_Badge_Fleet_Hostile", "txt": "海寇（2）", "h": 28, "fg": _assets.color_of("hud_text_ivory"), "pad": [16, 16, 3, 3]},
 	]:
-		var cell := VBoxContainer.new()
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.add_theme_constant_override("separation", 4)
-		spec_row.add_child(cell)
-		var ck := Label.new()
-		ck.text = String(sp_item["k"])
-		ck.add_theme_font_override("font", _tb.bold_font())
-		ck.add_theme_font_size_override("font_size", 15)
-		ck.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-		cell.add_child(ck)
-		var cv := Label.new()
-		cv.text = String(sp_item["v"])
-		cv.add_theme_font_size_override("font_size", 14)
-		cv.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		cell.add_child(cv)
+		var bp := PanelContainer.new()
+		bp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bp.custom_minimum_size = Vector2(0.0, float(int(b_sp["h"])))
+		bp.add_theme_stylebox_override("panel", _assets.build_configured_stylebox(String(b_sp["key"]), b_sp["pad"]))
+		badge_box.add_child(bp)
+		var bl := Label.new()
+		bl.text = String(b_sp["txt"])
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		bl.add_theme_font_override("font", _tb.bold_font())
+		bl.add_theme_font_size_override("font_size", 12)
+		bl.add_theme_color_override("font_color", b_sp["fg"] as Color)
+		bp.add_child(bl)
 
 	# 右欄（占寬約 39%）：全套貼皮原生控制項展示
 	var right_col := VBoxContainer.new()
@@ -376,7 +419,7 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	var sc_v := VBoxContainer.new()
 	sc_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc_v.add_theme_constant_override("separation", 6)
-	scroll.add_child(sc_v)
+	_tb.wrap_scroll_content(scroll, sc_v, 14)
 
 	var sample_entries: Array[String] = [
 		"寧波雙嶼港 — 絲茶匯聚之地",
@@ -423,22 +466,15 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 
 	var sb_v := VBoxContainer.new()
 	sb_v.name = "SidebarShowcaseVBox"
-	sb_v.add_theme_constant_override("separation", 16)
+	sb_v.add_theme_constant_override("separation", 14)
 	sidebar.add_child(sb_v)
 
 	var sb_title := Label.new()
-	sb_title.text = "竹紙船隊立櫃"
+	sb_title.text = "物理木槽與損益表"
 	sb_title.add_theme_font_override("font", _tb.bold_font())
-	sb_title.add_theme_font_size_override("font_size", 20)
+	sb_title.add_theme_font_size_override("font_size", 19)
 	sb_title.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	sb_v.add_child(sb_title)
-
-	var sb_sub := Label.new()
-	sb_sub.text = "與主宣紙彈窗拉開冷暖深淺層次"
-	sb_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sb_sub.add_theme_font_size_override("font_size", 14)
-	sb_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	sb_v.add_child(sb_sub)
 
 	var sb_tabs := UITabBar.new()
 	sb_tabs.setup(_assets, _tb, [
@@ -448,83 +484,81 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	sb_v.add_child(sb_tabs)
 
 	var sb_div1 := UIInkDivider.new()
-	sb_div1.setup(_assets, 10, 4)
+	sb_div1.setup(_assets, 10, 2)
 	sb_v.add_child(sb_div1)
 
-	# 10 顆算珠四態色階示範
+	# 專物專用物理木槽量表（取代圓珠）
 	var gauge_hdr := Label.new()
-	gauge_hdr.text = "五態算盤圓珠量表"
+	gauge_hdr.text = "專物專用木槽量表"
 	gauge_hdr.add_theme_font_override("font", _tb.bold_font())
-	gauge_hdr.add_theme_font_size_override("font_size", 16)
+	gauge_hdr.add_theme_font_size_override("font_size", 15)
 	gauge_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	sb_v.add_child(gauge_hdr)
 
-	for g_spec in [
-		{"name": "青花充盈（船體）", "pct": 94, "val": "94%"},
-		{"name": "松石穩健（士氣）", "pct": 76, "val": "76%"},
-		{"name": "琥珀警戒（艙載）", "pct": 48, "val": "48%"},
-		{"name": "硃砂危急（淡水）", "pct": 20, "val": "20%"},
-	]:
-		var g_wrap := VBoxContainer.new()
-		g_wrap.add_theme_constant_override("separation", 6)
-		sb_v.add_child(g_wrap)
+	var bar_hull_ok := UIPhysicalBar.new()
+	bar_hull_ok.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 0 if is_empty else 88, "0%" if is_empty else "88%", "耐久充盈", 18, true, 44)
+	sb_v.add_child(bar_hull_ok)
 
-		var gl := Label.new()
-		gl.text = String(g_spec["name"])
-		gl.add_theme_font_size_override("font_size", 14)
-		gl.add_theme_color_override("font_color", Color("#2B2623"))
-		g_wrap.add_child(gl)
+	var bar_hull_warn := UIPhysicalBar.new()
+	bar_hull_warn.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 0 if is_empty else 38, "0%" if is_empty else "38%", "耐久偏低", 18, true, 44)
+	sb_v.add_child(bar_hull_warn)
 
-		var gg := UIBeadGauge.new()
-		gg.setup(_assets, _tb, int(g_spec["pct"]), 8, 20, String(g_spec["val"]))
-		g_wrap.add_child(gg)
+	var bar_hull_red := UIPhysicalBar.new()
+	bar_hull_red.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 0 if is_empty else 16, "0%" if is_empty else "16%", "危船警訊", 18, true, 44)
+	sb_v.add_child(bar_hull_red)
+
+	var bar_cargo := UIPhysicalBar.new()
+	bar_cargo.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 100 格", "", 18, true, 76)
+	bar_cargo.set_cargo_ints(0 if is_empty else (100 if is_stress else 42), 100, "0.00" if is_empty else "41.60")
+	sb_v.add_child(bar_cargo)
+
+	var bar_prog := UIPhysicalBar.new()
+	bar_prog.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0 if is_empty else 65, "0%" if is_empty else "65%", "工程進度", 18, true, 44)
+	sb_v.add_child(bar_prog)
+
+	var slip_row := HBoxContainer.new()
+	slip_row.add_theme_constant_override("separation", 8)
+	sb_v.add_child(slip_row)
+	var slip_lbl := Label.new()
+	slip_lbl.text = "船台槽位"
+	slip_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slip_lbl.add_theme_font_size_override("font_size", 13)
+	slip_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	slip_row.add_child(slip_lbl)
+	slip_row.add_child(UIPhysicalBar.build_slipway_slots(_assets, 3, 0 if is_empty else 2, 22))
 
 	var sb_div2 := UIInkDivider.new()
-	sb_div2.setup(_assets, 10, 4)
+	sb_div2.setup(_assets, 10, 2)
 	sb_v.add_child(sb_div2)
 
-	var seal_hdr := Label.new()
-	seal_hdr.text = "動態朱印徽章"
-	seal_hdr.add_theme_font_override("font", _tb.bold_font())
-	seal_hdr.add_theme_font_size_override("font_size", 16)
-	seal_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	sb_v.add_child(seal_hdr)
+	var inc_hdr := Label.new()
+	inc_hdr.text = "正規縱向會計損益表"
+	inc_hdr.add_theme_font_override("font", _tb.bold_font())
+	inc_hdr.add_theme_font_size_override("font_size", 15)
+	inc_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	sb_v.add_child(inc_hdr)
 
-	var seal_row := HBoxContainer.new()
-	seal_row.add_theme_constant_override("separation", 16)
-	sb_v.add_child(seal_row)
-	for stxt in ["旗艦", "急單", "官督商辦", "外埠專造"]:
-		var sb_badge := UISealBadge.new()
-		sb_badge.setup(_assets, _tb, stxt, 46)
-		seal_row.add_child(sb_badge)
+	var inc_stmt := UIIncomeStatement.new()
+	inc_stmt.setup(_assets, _tb, true)
+	if is_empty:
+		inc_stmt.update_values("0.00 兩", "0.00 兩", "0.00 兩", "0.00 兩", "尚無費用", "0.00 兩", 0, "20.00 兩／日", 0)
+	elif is_stress:
+		inc_stmt.update_values("984,250.00 兩", "612,100.50 兩", "+372,149.50 兩", "48,920.25 兩", "貿易港稅：12,000.00 兩", "+323,229.25 兩", 1, "240.00 兩／日", 1)
+	else:
+		inc_stmt.update_values("12,480.00 兩", "7,820.00 兩", "+4,660.00 兩", "640.00 兩", "水手薪資：640.00 兩", "+4,020.00 兩", 1, "20.00 兩／日", 1)
+	sb_v.add_child(inc_stmt)
 
 	var sb_div3 := UIInkDivider.new()
-	sb_div3.setup(_assets, 10, 4)
+	sb_div3.setup(_assets, 10, 2)
 	sb_v.add_child(sb_div3)
 
-	var ship_card := UIPaperGridFrame.new()
-	ship_card.setup(_assets, _tb)
-	sb_v.add_child(ship_card)
-
-	var sc_body: VBoxContainer = ship_card.body_container()
-	var ship_img := TextureRect.new()
-	ship_img.texture = _assets.get_scaled_icon_texture("Ship_Fuchuan_Map", 120)
-	ship_img.custom_minimum_size = Vector2(120.0, 110.0)
-	ship_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ship_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ship_img.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	ship_img.add_to_group("ui_decorative")
-	sc_body.add_child(ship_img)
-
-	var ship_lbl := Label.new()
-	ship_lbl.text = "福船 · 廣東水師護航旗艦" if is_stress else "福船 · 遠洋旗艦"
-	ship_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ship_lbl.clip_text = true
-	ship_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ship_lbl.add_theme_font_override("font", _tb.bold_font())
-	ship_lbl.add_theme_font_size_override("font_size", 15)
-	ship_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	sc_body.add_child(ship_lbl)
+	var seal_row := HBoxContainer.new()
+	seal_row.add_theme_constant_override("separation", 12)
+	sb_v.add_child(seal_row)
+	for stxt in ["旗艦", "急單", "深水", "專造"]:
+		var sb_badge := UISealBadge.new()
+		sb_badge.setup(_assets, _tb, stxt, 44)
+		seal_row.add_child(sb_badge)
 
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 10)
@@ -541,8 +575,8 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	action_row.add_child(act_b)
 
 	var font_note := Label.new()
-	font_note.text = "字體：%s" % _tb.font_display_name()
+	font_note.text = "資產：%d 項真圖" % _assets.asset_count()
 	font_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	font_note.add_theme_font_size_override("font_size", 14)
+	font_note.add_theme_font_size_override("font_size", 13)
 	font_note.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	sb_v.add_child(font_note)

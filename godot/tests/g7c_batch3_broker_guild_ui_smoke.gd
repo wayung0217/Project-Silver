@@ -165,15 +165,10 @@ func _run_all() -> void:
 		var spec: Dictionary = spec_v
 		_assert_true(not bool(spec.get("is_unopened", false)), "城內建築 %s 應全部已開放" % String(spec.get("id", "")))
 
-	# 入口 1：TopHudBar BtnBrokerGuild
+	# 入口 1：確認 TopHudBar 已移除冗餘 BtnBrokerGuild
 	var top_ctrls: Dictionary = top_bar.get_controls()
 	var btn_top_guild: Button = top_ctrls.get("btn_broker_guild", null) as Button
-	_assert_true(btn_top_guild != null and btn_top_guild.visible, "頂欄應含 BtnBrokerGuild")
-	btn_top_guild.pressed.emit()
-	await process_frame
-	_assert_true(bg_modal.visible and not ph_modal.visible, "點擊頂欄牙行鈕應開啟 BrokerGuildModal")
-	screen.call("close_active_modal")
-	await process_frame
+	_assert_true(btn_top_guild == null, "頂欄已移除冗餘 BtnBrokerGuild（保留市場與城內入口）")
 
 	# 入口 2：MarketTradeModal BtnOpenBrokerGuild
 	screen.call("open_market_trade_modal", TEST_HOME_PORT, "", GameSession.CHANNEL_MARKET_WH)

@@ -322,7 +322,7 @@ func price_history_max_days() -> int:
 
 
 func default_reputation_label() -> String:
-	return String(_config.get("default_reputation_label", "頗具名望 (Lv.3)"))
+	return String(_config.get("default_reputation_label", "頗具名望 · 三階"))
 
 
 func try_load_optional_art(filename: String) -> Texture2D:

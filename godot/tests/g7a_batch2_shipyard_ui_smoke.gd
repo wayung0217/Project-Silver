@@ -299,15 +299,9 @@ func _run_all() -> void:
 	screen.call("open_port_info_popup", "ningbo")
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
-	var btn_pop_sy: Button = pop_ctrls.get("btn_open_shipyard") as Button
-	_assert_true(btn_pop_sy != null and btn_pop_sy.visible, "PortInfoPopup 應有可見 BtnOpenShipyard")
-	_assert_true("小型船塢" in btn_pop_sy.text, "寧波開局浮窗船塢按鈕應顯示小型船塢（actual=%s）" % btn_pop_sy.text)
-	btn_pop_sy.pressed.emit()
-	await process_frame
-	_assert_true(sy_modal.visible, "從 PortInfoPopup 點擊造船塢應開啟 ShipyardModal")
-	_assert_true(not popup.visible, "從 PortInfoPopup 開啟造船塢後應關閉港口浮窗")
-	_assert_modal_gate1(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), sy_modal, "ShipyardModal_Tab1")
-	screen.call("close_active_modal")
+	_assert_true(pop_ctrls.get("btn_open_shipyard") == null, "PortInfoPopup 已移除冗餘 BtnOpenShipyard 捷徑")
+	_assert_true("小型船塢" in (pop_ctrls["shipyard_label"] as Label).text, "寧波開局浮窗船塢規格格應顯示小型船塢（actual=%s）" % (pop_ctrls["shipyard_label"] as Label).text)
+	screen.call("close_port_info_popup")
 
 	sidebar.select_fleet(fid, true)
 	await process_frame
@@ -437,7 +431,7 @@ func _run_all() -> void:
 		if String(p_chk.get("status", "")) == PortProjects.STATUS_COMPLETED:
 			break
 	_assert_eq_str(session.city_harbor_depth("ningbo"), "deep", "疏浚竣工後寧波應永久成為深水良港")
-	_assert_eq_str(String(map_canvas.get_port_hover_tags("ningbo").get("depth_text", "")), "港：深", "海圖懸停標籤應即時更新為港：深")
+	_assert_eq_str(String(map_canvas.get_port_hover_tags("ningbo").get("depth_text", "")), "深水", "海圖懸停標籤應即時更新為深水")
 	screen.call("open_port_info_popup", "ningbo")
 	_assert_true("深水港" in String((popup.get_controls()["depth_label"] as Label).text), "PortInfoPopup 應顯示深水港")
 	screen.call("close_port_info_popup")
@@ -467,7 +461,7 @@ func _run_all() -> void:
 	_assert_eq_int(int(ov_med.get("slipways", 0)), 2, "中型船塢應有 2 座船台")
 	_assert_eq_int(int(ov_med.get("max_active_orders", 0)), 3, "中型船塢活躍訂單上限應為 3")
 	screen.call("open_port_info_popup", "ningbo")
-	_assert_true("中型船塢" in (popup.get_controls()["btn_open_shipyard"] as Button).text, "PortInfoPopup 造船塢按鈕應更新為中型船塢")
+	_assert_true("中型船塢" in (popup.get_controls()["shipyard_label"] as Label).text, "PortInfoPopup 船塢規格格應更新為中型船塢")
 	screen.call("close_port_info_popup")
 	var pr_lg_unlocked: Dictionary = _find_project_row(session.build_port_projects_ui_data("ningbo").get("projects", []), PortProjects.TYPE_SHIPYARD_TO_LARGE)
 	_assert_eq_str(String(pr_lg_unlocked.get("status", "")), PortProjects.STATUS_AVAILABLE, "深水＋中型船塢達成後中→大擴建應解鎖為可立項")

@@ -551,6 +551,9 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 
 	match scene_key:
 		"world_map_hud":
+			var map_canvas: Node = ws.find_child("SeaMapCanvas", true, false)
+			if map_canvas != null:
+				map_canvas.call("set_hovered_node", other_port)
 			if sb != null:
 				if state_tag == "empty":
 					sb.call("set_list_filter", "sailing")
@@ -558,6 +561,18 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 				else:
 					sb.call("set_list_filter", "all")
 					sb.call("set_active_tab", 0)
+			ws.call("open_port_info_popup", home_port)
+		"world_map_fleet_status":
+			var map_canvas2: Node = ws.find_child("SeaMapCanvas", true, false)
+			if map_canvas2 != null:
+				map_canvas2.call("set_hovered_node", other_port)
+			if sb != null:
+				if not fleet_id.is_empty():
+					sb.call("select_fleet", fleet_id, true)
+					sb.call("set_mgmt_subtab", 0)
+					sb.call("set_finance_subtab", 0)
+				else:
+					sb.call("set_active_tab", 1)
 			ws.call("open_port_info_popup", home_port)
 		"city_interior":
 			if sb != null:

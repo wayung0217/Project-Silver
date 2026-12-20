@@ -294,7 +294,7 @@ func _build_page_player(parent: Control) -> void:
 	_player_rows_box = VBoxContainer.new()
 	_player_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_player_rows_box.add_theme_constant_override("separation", int(PLAYER_ROW_SEP))
-	_player_rows_scroll.add_child(_player_rows_box)
+	_themes.wrap_scroll_content(_player_rows_scroll, _player_rows_box, 14)
 
 	var l_flex := Control.new()
 	l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -412,7 +412,7 @@ func _build_page_cities(parent: Control) -> void:
 	_cities_rows_box = VBoxContainer.new()
 	_cities_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cities_rows_box.add_theme_constant_override("separation", 2)
-	scroll.add_child(_cities_rows_box)
+	_themes.wrap_scroll_content(scroll, _cities_rows_box, 14)
 
 
 func _build_page_macro(parent: Control) -> void:
@@ -432,7 +432,7 @@ func _build_page_macro(parent: Control) -> void:
 	var wrap := VBoxContainer.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wrap.add_theme_constant_override("separation", 12)
-	scroll.add_child(wrap)
+	_themes.wrap_scroll_content(scroll, wrap, 14)
 
 	var tracks_card := UIPaperGridFrame.new()
 	tracks_card.setup(_assets, _themes)

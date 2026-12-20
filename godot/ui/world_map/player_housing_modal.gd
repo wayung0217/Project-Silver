@@ -237,7 +237,7 @@ func _build_ui() -> void:
 	var left_vb := VBoxContainer.new()
 	left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_vb.add_theme_constant_override("separation", 8)
-	left_scroll.add_child(left_vb)
+	_tb.wrap_scroll_content(left_scroll, left_vb, 14)
 
 	var q_hdr := Label.new()
 	q_hdr.text = "本城三圈住宅配額與定額地租"
@@ -489,7 +489,7 @@ func _build_ui() -> void:
 	_sites_vbox.name = "HousingSitesVBox"
 	_sites_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sites_vbox.add_theme_constant_override("separation", 8)
-	sites_scroll.add_child(_sites_vbox)
+	_tb.wrap_scroll_content(sites_scroll, _sites_vbox, 14)
 
 	# 底部動態狀態列（初始留空，不印「就緒」）
 	_status_lbl = Label.new()

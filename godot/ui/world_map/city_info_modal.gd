@@ -194,7 +194,7 @@ func _build_ui() -> void:
 	_specialty_box.name = "CitySpecialtiesBox"
 	_specialty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_specialty_box.add_theme_constant_override("separation", 6)
-	r_scroll.add_child(_specialty_box)
+	_tb.wrap_scroll_content(r_scroll, _specialty_box, 14)
 
 	var mid_div := UIInkDivider.new()
 	mid_div.setup(_assets, 8, 1)

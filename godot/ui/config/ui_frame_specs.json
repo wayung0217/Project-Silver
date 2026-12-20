@@ -1,16 +1,34 @@
 {
   "schema_version": 2,
   "description": "《白銀世紀》UI 邊框切片、安全區與三級彈窗規格單一真相（100% 純整數，嚴禁浮點數）",
-  "base_resolution": [1920, 1080],
+  "base_resolution": [
+    1920,
+    1080
+  ],
   "hud_topbar_height": 64,
   "fleet_sidebar_width": 360,
   "safe_right_edge_x": 1560,
   "spacing_tokens": {
-    "micro": [4, 6],
-    "intra_group": [10, 12],
-    "inter_group": [20, 24],
-    "frame_inner_pad": [10, 14],
-    "inset_well_pad": [8, 10],
+    "micro": [
+      4,
+      6
+    ],
+    "intra_group": [
+      10,
+      12
+    ],
+    "inter_group": [
+      20,
+      24
+    ],
+    "frame_inner_pad": [
+      10,
+      14
+    ],
+    "inset_well_pad": [
+      8,
+      10
+    ],
     "min_body_font_px": 14,
     "min_aux_font_px": 12
   },
@@ -48,11 +66,32 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Panel_Drawer_Main.png",
       "slice_mode": "9-slice",
-      "source_size": [492, 485],
-      "prescale_size": [246, 242],
-      "prescale_texture_margin": [22, 22, 22, 22],
-      "texture_margin": [44, 44, 44, 44],
-      "safe_inset": [34, 34, 34, 34],
+      "source_size": [
+        492,
+        485
+      ],
+      "prescale_size": [
+        246,
+        242
+      ],
+      "prescale_texture_margin": [
+        22,
+        22,
+        22,
+        22
+      ],
+      "texture_margin": [
+        44,
+        44,
+        44,
+        44
+      ],
+      "safe_inset": [
+        34,
+        34,
+        34,
+        34
+      ],
       "scale_rule": "原圖 492x485 四角銅鏽回字斜向 50px（單邊投影 36-41px）；預縮 1/2 後以 22px 切片保護角飾，安全內距 34px 含 12px 呼吸留白",
       "label": "主宣紙烏木銅鏽彈窗框"
     },
@@ -61,11 +100,32 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Panel_Sidebar_Fleet.png",
       "slice_mode": "9-slice",
-      "source_size": [720, 1440],
-      "prescale_size": [360, 720],
-      "prescale_texture_margin": [66, 66, 66, 66],
-      "texture_margin": [132, 132, 132, 132],
-      "safe_inset": [30, 30, 30, 30],
+      "source_size": [
+        720,
+        1440
+      ],
+      "prescale_size": [
+        360,
+        720
+      ],
+      "prescale_texture_margin": [
+        66,
+        66,
+        66,
+        66
+      ],
+      "texture_margin": [
+        132,
+        132,
+        132,
+        132
+      ],
+      "safe_inset": [
+        30,
+        30,
+        30,
+        30
+      ],
       "scale_rule": "原圖 720x1440 宣紙邊界 x=41..682、四角銅飾至 129px；預縮 1/2（360x720）配 66px 切片，安全內距 30px 含 10px 留白",
       "label": "右側常駐船隊立櫃專框"
     },
@@ -74,12 +134,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_HUD_TopBar_Base.png",
       "slice_mode": "9-slice",
-      "source_size": [2560, 128],
-      "prescale_size": [1280, 64],
-      "prescale_texture_margin": [84, 17, 84, 17],
-      "texture_margin": [168, 34, 168, 34],
-      "safe_inset": [28, 14, 28, 14],
-      "display_height_range": [56, 64],
+      "source_size": [
+        2560,
+        128
+      ],
+      "prescale_size": [
+        1280,
+        64
+      ],
+      "prescale_texture_margin": [
+        84,
+        17,
+        84,
+        17
+      ],
+      "texture_margin": [
+        168,
+        34,
+        168,
+        34
+      ],
+      "safe_inset": [
+        28,
+        14,
+        28,
+        14
+      ],
+      "display_height_range": [
+        56,
+        64
+      ],
       "scale_rule": "高清重製版 2560x128 預縮 1/2（1280x64）以 84/17px 切片保護兩側回字包角與鉚釘接縫（實測 x=145..155）",
       "label": "頂欄烏木金線橫框（高清重製版）"
     },
@@ -88,12 +172,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Btn_Primary_Bronze_Normal.png",
       "slice_mode": "9-slice",
-      "source_size": [1200, 320],
-      "prescale_size": [180, 48],
-      "prescale_texture_margin": [20, 16, 20, 16],
-      "texture_margin": [130, 108, 130, 108],
-      "safe_inset": [16, 8, 16, 8],
-      "display_height_range": [28, 48],
+      "source_size": [
+        1200,
+        320
+      ],
+      "prescale_size": [
+        180,
+        48
+      ],
+      "prescale_texture_margin": [
+        20,
+        16,
+        20,
+        16
+      ],
+      "texture_margin": [
+        130,
+        108,
+        130,
+        108
+      ],
+      "safe_inset": [
+        16,
+        8,
+        16,
+        8
+      ],
+      "display_height_range": [
+        28,
+        48
+      ],
       "scale_rule": "高清重製版 1200x320；full 180x48(20/16)、regular 135x36(15/12)、compact 105x28(11/9) 完整保護回字銅角",
       "label": "主要青銅按鈕（高清重製版）"
     },
@@ -102,12 +210,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Btn_Secondary_Wood_Normal.png",
       "slice_mode": "9-slice",
-      "source_size": [1200, 320],
-      "prescale_size": [180, 48],
-      "prescale_texture_margin": [21, 15, 21, 15],
-      "texture_margin": [142, 102, 142, 102],
-      "safe_inset": [16, 8, 16, 8],
-      "display_height_range": [28, 48],
+      "source_size": [
+        1200,
+        320
+      ],
+      "prescale_size": [
+        180,
+        48
+      ],
+      "prescale_texture_margin": [
+        21,
+        15,
+        21,
+        15
+      ],
+      "texture_margin": [
+        142,
+        102,
+        142,
+        102
+      ],
+      "safe_inset": [
+        16,
+        8,
+        16,
+        8
+      ],
+      "display_height_range": [
+        28,
+        48
+      ],
       "scale_rule": "高清重製版 1200x320 實測角飾 bbox (1,0,139,99)；full 180x48(21/15)、regular 135x36(16/12)、compact 105x28(12/9)",
       "label": "次要烏木按鈕（高清重製版）"
     },
@@ -115,49 +247,151 @@
       "pending_import": false,
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Badge_Fleet_Player.png",
-      "slice_mode": "9-slice",
-      "source_size": [188, 64],
-      "texture_margin": [50, 12, 25, 12],
-      "safe_inset": [24, 8, 24, 8],
-      "display_height_range": [26, 40],
-      "scale_rule": "左右 50/25 保護六角削邊與圓頭鉚釘，上下 12px 防止改高度時斜角變形",
-      "label": "我方船隊六角銅徽"
+      "slice_mode": "3-slice",
+      "source_size": [
+        512,
+        160
+      ],
+      "prescale_size": [
+        128,
+        40
+      ],
+      "prescale_texture_margin": [
+        20,
+        8,
+        20,
+        8
+      ],
+      "texture_margin": [
+        80,
+        32,
+        80,
+        32
+      ],
+      "safe_inset": [
+        24,
+        6,
+        24,
+        6
+      ],
+      "display_height_range": [
+        26,
+        40
+      ],
+      "scale_rule": "升級版 512x160 烏木嵌銅回字紋我方船隊主牌；預縮 1/4（128x40），左右 20px 完整保護兩側回字銅飾（原圖 x=0..78）",
+      "label": "我方船隊主牌（升級版）"
     },
     "UI_Badge_Fleet_Merchant": {
       "pending_import": false,
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Badge_Fleet_Merchant.png",
-      "slice_mode": "9-slice",
-      "source_size": [173, 64],
-      "texture_margin": [20, 12, 12, 12],
-      "safe_inset": [16, 8, 16, 8],
-      "display_height_range": [24, 38],
-      "scale_rule": "上下補 12px 切片保護烏木削邊",
-      "label": "商船隊烏木徽牌"
+      "slice_mode": "3-slice",
+      "source_size": [
+        448,
+        128
+      ],
+      "prescale_size": [
+        112,
+        32
+      ],
+      "prescale_texture_margin": [
+        11,
+        6,
+        11,
+        6
+      ],
+      "texture_margin": [
+        44,
+        24,
+        44,
+        24
+      ],
+      "safe_inset": [
+        15,
+        4,
+        15,
+        4
+      ],
+      "display_height_range": [
+        22,
+        34
+      ],
+      "scale_rule": "升級版 448x128 胡桃木銅釘商船副牌；預縮 1/4（112x32），左右 11px 保護圓頭銅釘",
+      "label": "商船隊烏木副牌（升級版）"
     },
     "UI_Badge_Fleet_Hostile": {
       "pending_import": false,
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Badge_Fleet_Hostile.png",
-      "slice_mode": "9-slice",
-      "source_size": [192, 64],
-      "texture_margin": [44, 12, 16, 12],
-      "safe_inset": [22, 8, 22, 8],
-      "display_height_range": [26, 40],
-      "scale_rule": "保護暗朱漆鐵框削邊與兩側鉚釘",
-      "label": "敵對／危船暗朱徽牌"
+      "slice_mode": "3-slice",
+      "source_size": [
+        512,
+        160
+      ],
+      "prescale_size": [
+        128,
+        40
+      ],
+      "prescale_texture_margin": [
+        16,
+        8,
+        16,
+        8
+      ],
+      "texture_margin": [
+        64,
+        32,
+        64,
+        32
+      ],
+      "safe_inset": [
+        18,
+        6,
+        18,
+        6
+      ],
+      "display_height_range": [
+        24,
+        38
+      ],
+      "scale_rule": "升級版 512x160 暗朱漆鐵海寇徽牌；預縮 1/4（128x40），左右 16px 保護暗鐵回字角飾與鉚釘",
+      "label": "海寇船隊鐵漆牌（升級版）"
     },
     "UI_EXT_01": {
       "pending_import": false,
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Plaque_Header_Ebony.png",
       "slice_mode": "3-slice",
-      "source_size": [1948, 392],
-      "prescale_size": [278, 56],
-      "prescale_texture_margin": [30, 0, 30, 0],
-      "texture_margin": [210, 36, 210, 36],
-      "safe_inset": [40, 10, 40, 10],
-      "display_height_range": [52, 56],
+      "source_size": [
+        1948,
+        392
+      ],
+      "prescale_size": [
+        278,
+        56
+      ],
+      "prescale_texture_margin": [
+        30,
+        0,
+        30,
+        0
+      ],
+      "texture_margin": [
+        210,
+        36,
+        210,
+        36
+      ],
+      "safe_inset": [
+        40,
+        10,
+        40,
+        10
+      ],
+      "display_height_range": [
+        52,
+        56
+      ],
       "scale_rule": "原圖 1948x392 預縮至高 56px（278x56），3-Slice 水平切片 30px 完整保留兩端烏木銅雕端頭",
       "label": "烏木題匾標題條"
     },
@@ -166,12 +400,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Tab_Active_Bronze.png",
       "slice_mode": "9-slice",
-      "source_size": [1204, 304],
-      "prescale_size": [158, 40],
-      "prescale_texture_margin": [16, 9, 16, 9],
-      "texture_margin": [125, 65, 125, 65],
-      "safe_inset": [20, 8, 20, 8],
-      "display_height_range": [34, 42],
+      "source_size": [
+        1204,
+        304
+      ],
+      "prescale_size": [
+        158,
+        40
+      ],
+      "prescale_texture_margin": [
+        16,
+        9,
+        16,
+        9
+      ],
+      "texture_margin": [
+        125,
+        65,
+        125,
+        65
+      ],
+      "safe_inset": [
+        20,
+        8,
+        20,
+        8
+      ],
+      "display_height_range": [
+        34,
+        42
+      ],
       "scale_rule": "原圖 1204x304 預縮至高 40px（158x40），與未選態完全等尺寸確保切換零抖動",
       "label": "啟用態青銅頁籤"
     },
@@ -180,12 +438,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Tab_Inactive_WoodWell.png",
       "slice_mode": "9-slice",
-      "source_size": [1204, 304],
-      "prescale_size": [158, 40],
-      "prescale_texture_margin": [16, 9, 16, 9],
-      "texture_margin": [125, 65, 125, 65],
-      "safe_inset": [20, 8, 20, 8],
-      "display_height_range": [34, 42],
+      "source_size": [
+        1204,
+        304
+      ],
+      "prescale_size": [
+        158,
+        40
+      ],
+      "prescale_texture_margin": [
+        16,
+        9,
+        16,
+        9
+      ],
+      "texture_margin": [
+        125,
+        65,
+        125,
+        65
+      ],
+      "safe_inset": [
+        20,
+        8,
+        20,
+        8
+      ],
+      "display_height_range": [
+        34,
+        42
+      ],
       "scale_rule": "原圖 1204x304 預縮至高 40px（158x40），與啟用態完全等尺寸",
       "label": "未選態胡桃木凹槽頁籤"
     },
@@ -194,12 +476,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Btn_Trade_Compact_Coin.png",
       "slice_mode": "9-slice",
-      "source_size": [1349, 489],
-      "prescale_size": [99, 36],
-      "prescale_texture_margin": [15, 10, 15, 10],
-      "texture_margin": [210, 130, 210, 130],
-      "safe_inset": [16, 6, 16, 6],
-      "display_height_range": [32, 36],
+      "source_size": [
+        1349,
+        489
+      ],
+      "prescale_size": [
+        99,
+        36
+      ],
+      "prescale_texture_margin": [
+        15,
+        10,
+        15,
+        10
+      ],
+      "texture_margin": [
+        210,
+        130,
+        210,
+        130
+      ],
+      "safe_inset": [
+        16,
+        6,
+        16,
+        6
+      ],
+      "display_height_range": [
+        32,
+        36
+      ],
       "scale_rule": "原圖 1349x489 預縮至高 36px（99x36）供路線 1B 單行銅牌快按使用，保護四角斜切銅邊",
       "label": "路線 1B 單行銅牌交易快按"
     },
@@ -208,11 +514,30 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Beads_5States.png",
       "slice_mode": "atlas-5",
-      "source_size": [1600, 320],
-      "atlas_cell_size": [320, 320],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        1600,
+        320
+      ],
+      "atlas_cell_size": [
+        320,
+        320
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "sliced_dir": "res://assets/art/UI/",
       "label": "供需五態單珠圖集"
     },
@@ -221,10 +546,26 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Bead_0_EmptyWood.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "label": "算盤圓珠 0：空木槽"
     },
     "UI_Gauge_Bead_1_CinnabarRed": {
@@ -232,10 +573,26 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Bead_1_CinnabarRed.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "label": "算盤圓珠 1：硃砂紅"
     },
     "UI_Gauge_Bead_2_AmberOchre": {
@@ -243,10 +600,26 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Bead_2_AmberOchre.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "label": "算盤圓珠 2：琥珀赭"
     },
     "UI_Gauge_Bead_3_MalachiteGreen": {
@@ -254,10 +627,26 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Bead_3_MalachiteGreen.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "label": "算盤圓珠 3：石綠"
     },
     "UI_Gauge_Bead_4_CobaltPorcelain": {
@@ -265,10 +654,26 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Gauge_Bead_4_CobaltPorcelain.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        24
+      ],
       "label": "算盤圓珠 4：青花藍"
     },
     "UI_EXT_05": {
@@ -276,12 +681,36 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Divider_InkRule_Brush.png",
       "slice_mode": "3-slice",
-      "source_size": [2644, 100],
-      "prescale_size": [317, 12],
-      "prescale_texture_margin": [22, 0, 22, 0],
-      "texture_margin": [180, 0, 180, 0],
-      "safe_inset": [16, 0, 16, 0],
-      "display_height_range": [8, 12],
+      "source_size": [
+        2644,
+        100
+      ],
+      "prescale_size": [
+        317,
+        12
+      ],
+      "prescale_texture_margin": [
+        22,
+        0,
+        22,
+        0
+      ],
+      "texture_margin": [
+        180,
+        0,
+        180,
+        0
+      ],
+      "safe_inset": [
+        16,
+        0,
+        16,
+        0
+      ],
+      "display_height_range": [
+        8,
+        12
+      ],
       "scale_rule": "原圖 2644x100 預縮至高 12px（317x12），3-Slice 水平切片 22px 保護毛筆收鋒",
       "label": "筆觸墨線分隔條"
     },
@@ -290,11 +719,32 @@
       "optional": false,
       "resource_path": "res://assets/art/UI/UI_Chart_PaperGrid_Frame.png",
       "slice_mode": "9-slice",
-      "source_size": [1344, 756],
-      "prescale_size": [672, 378],
-      "prescale_texture_margin": [30, 30, 30, 30],
-      "texture_margin": [60, 60, 60, 60],
-      "safe_inset": [28, 28, 28, 28],
+      "source_size": [
+        1344,
+        756
+      ],
+      "prescale_size": [
+        672,
+        378
+      ],
+      "prescale_texture_margin": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "texture_margin": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "safe_inset": [
+        28,
+        28,
+        28,
+        28
+      ],
       "scale_rule": "原圖 1344x756 朱絲框線實測落於 x/y=36..42px，預縮 1/2（672x378）以 30px 切片完整保留雙重朱絲邊欄",
       "label": "朱絲格紙圖表內框"
     },
@@ -303,10 +753,26 @@
       "optional": true,
       "resource_path": "res://assets/art/UI/UI_Icon_Close_Bronze.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [28, 36],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        28,
+        36
+      ],
       "label": "古銅關閉方扣"
     },
     "UI_EXT_08": {
@@ -314,11 +780,30 @@
       "optional": true,
       "resource_path": "res://assets/art/UI/UI_Control_Glyphs.png",
       "slice_mode": "atlas-2",
-      "source_size": [256, 128],
-      "atlas_cell_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [16, 24],
+      "source_size": [
+        256,
+        128
+      ],
+      "atlas_cell_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        16,
+        24
+      ],
       "label": "青銅下拉箭頭與朱砂核取方框圖集"
     },
     "UI_Glyph_Check_Cinnabar": {
@@ -326,10 +811,26 @@
       "optional": true,
       "resource_path": "res://assets/art/UI/UI_Glyph_Check_Cinnabar.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [16, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        16,
+        24
+      ],
       "label": "朱砂毛筆勾記"
     },
     "UI_Glyph_Dropdown_Arrow": {
@@ -337,10 +838,26 @@
       "optional": true,
       "resource_path": "res://assets/art/UI/UI_Glyph_Dropdown_Arrow.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [16, 24],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        16,
+        24
+      ],
       "label": "青銅下拉銅鏃"
     },
     "UI_EXT_09": {
@@ -348,11 +865,294 @@
       "optional": true,
       "resource_path": "res://assets/art/UI/UI_Icon_Seal_Stamp.png",
       "slice_mode": "icon",
-      "source_size": [128, 128],
-      "texture_margin": [0, 0, 0, 0],
-      "safe_inset": [0, 0, 0, 0],
-      "display_size_range": [20, 28],
+      "source_size": [
+        128,
+        128
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_size_range": [
+        20,
+        28
+      ],
       "label": "急單／鎖定斑駁小朱印"
+    },
+    "UI_Frame_Paper_Plain_Ruled": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Frame_Paper_Plain_Ruled.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        1344,
+        756
+      ],
+      "prescale_size": [
+        672,
+        378
+      ],
+      "prescale_texture_margin": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "texture_margin": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "safe_inset": [
+        28,
+        28,
+        28,
+        28
+      ],
+      "scale_rule": "素底雙朱絲宣紙內框 1344x756，預縮 1/2（672x378）以 30px 切片保護雙紅線邊框，無內部密紅格",
+      "label": "素底雙朱絲宣紙內框"
+    },
+    "UI_Btn_Trade_Buy_Plate": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Btn_Trade_Buy_Plate.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        720,
+        216
+      ],
+      "prescale_size": [
+        180,
+        54
+      ],
+      "prescale_texture_margin": [
+        14,
+        11,
+        14,
+        11
+      ],
+      "texture_margin": [
+        56,
+        44,
+        56,
+        44
+      ],
+      "safe_inset": [
+        12,
+        4,
+        12,
+        4
+      ],
+      "display_height_range": [
+        30,
+        44
+      ],
+      "scale_rule": "買入松綠銅框牌 720x216，預縮 1/4（180x54），切片 14/11px 保護四角金線回紋",
+      "label": "買入松綠銅框牌"
+    },
+    "UI_Btn_Trade_Sell_Plate": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Btn_Trade_Sell_Plate.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        720,
+        216
+      ],
+      "prescale_size": [
+        180,
+        54
+      ],
+      "prescale_texture_margin": [
+        14,
+        11,
+        14,
+        11
+      ],
+      "texture_margin": [
+        56,
+        44,
+        56,
+        44
+      ],
+      "safe_inset": [
+        12,
+        4,
+        12,
+        4
+      ],
+      "display_height_range": [
+        30,
+        44
+      ],
+      "scale_rule": "賣出暗朱銅框牌 720x216，預縮 1/4（180x54），切片 14/11px 保護四角金線回紋",
+      "label": "賣出暗朱銅框牌"
+    },
+    "UI_Badge_Port_Wing": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Badge_Port_Wing.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        320,
+        112
+      ],
+      "prescale_size": [
+        160,
+        56
+      ],
+      "prescale_texture_margin": [
+        16,
+        11,
+        16,
+        11
+      ],
+      "texture_margin": [
+        32,
+        22,
+        32,
+        22
+      ],
+      "safe_inset": [
+        10,
+        4,
+        10,
+        4
+      ],
+      "display_height_range": [
+        20,
+        32
+      ],
+      "scale_rule": "港口懸停雙翼烏木金線籤條 320x112，預縮 1/2（160x56）",
+      "label": "港口懸停雙翼籤條"
+    },
+    "UI_Bar_Frame_WoodTrough": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Bar_Frame_WoodTrough.png",
+      "slice_mode": "3-slice",
+      "source_size": [
+        512,
+        64
+      ],
+      "prescale_size": [
+        256,
+        32
+      ],
+      "prescale_texture_margin": [
+        14,
+        6,
+        14,
+        6
+      ],
+      "texture_margin": [
+        28,
+        12,
+        28,
+        12
+      ],
+      "safe_inset": [
+        6,
+        4,
+        6,
+        4
+      ],
+      "display_height_range": [
+        14,
+        24
+      ],
+      "scale_rule": "內凹烏木青銅量表槽 512x64，預縮 1/2（256x32），保護左右青銅端頭與上下銅護軌",
+      "label": "內凹烏木青銅量表槽"
+    },
+    "UI_Bar_Fill_Hull_Timber": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Bar_Fill_Hull_Timber.png",
+      "slice_mode": "3-slice",
+      "source_size": [
+        384,
+        40
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_height_range": [
+        8,
+        20
+      ],
+      "label": "船體堅木耐久條"
+    },
+    "UI_Bar_Fill_Cargo_Crate": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Bar_Fill_Cargo_Crate.png",
+      "slice_mode": "3-slice",
+      "source_size": [
+        384,
+        40
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_height_range": [
+        8,
+        20
+      ],
+      "label": "貨艙木箱滿載條"
+    },
+    "UI_Bar_Fill_Progress_Ruler": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Bar_Fill_Progress_Ruler.png",
+      "slice_mode": "3-slice",
+      "source_size": [
+        384,
+        40
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_height_range": [
+        8,
+        20
+      ],
+      "label": "銅尺刻度進度條"
     }
   }
 }

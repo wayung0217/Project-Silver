@@ -414,7 +414,7 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_rows_vbox.name = "MarketRowsVBox"
 	_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_vbox.add_theme_constant_override("separation", ROW_SEP_PX)
-	_rows_scroll.add_child(_rows_vbox)
+	_tb.wrap_scroll_content(_rows_scroll, _rows_vbox, 14)
 
 	var flex_gap := Control.new()
 	flex_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -628,7 +628,7 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	# 上框：貨品詳情與三十日價格走勢圖（朱絲欄宣紙內框）
 	var trend_card := UIPaperGridFrame.new()
-	trend_card.setup(_assets, _tb)
+	trend_card.setup(_assets, _tb, [], true)
 	trend_card.name = "TrendPaperGrid"
 	trend_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(trend_card)

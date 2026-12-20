@@ -692,7 +692,7 @@ func _build_page_election(parent: Control) -> void:
 	var lb_box := VBoxContainer.new()
 	lb_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lb_box.add_theme_constant_override("separation", 2)
-	lb_scroll.add_child(lb_box)
+	_tb.wrap_scroll_content(lb_scroll, lb_box, 14)
 
 	_leaderboard_rows.clear()
 	for i in range(POOL_LEADERBOARD_ROWS):

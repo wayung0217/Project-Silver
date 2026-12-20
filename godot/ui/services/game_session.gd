@@ -445,12 +445,16 @@ func get_setup_catalog() -> Dictionary:
 		var spd_tick_bf: Array = st.get("speed_cells_per_tick", BigFrac.zero()) as Array
 		var spd_day_bf: Array = BigFrac.mul(spd_tick_bf, BigFrac.from_int(tpd))
 		var cap_bf: Array = st.get("cargo_capacity", BigFrac.zero()) as Array
+		var det_v: Variant = st.get("deterrence_rating", BigFrac.zero())
+		var det_int: int = BigFrac.floor_int(det_v as Array) if det_v is Array else 0
 		ships_out.append({
 			"ship_type_id": String(st["ship_type_id"]),
 			"name_zh": String(st["name_zh_tw"]),
 			"cargo_capacity_text": _format_trimmed_big_frac(cap_bf, 0),
 			"speed_per_day_text": _format_trimmed_big_frac(spd_day_bf, 1),
 			"standard_crew": int(st.get("standard_crew", 0)),
+			"cannons": int(st.get("cannons", 0)),
+			"deterrence_int": det_int,
 			"draft_class": draft_c,
 			"draft_zh": "深吃水" if draft_c == "deep" else "淺吃水",
 			"ship_role": String(st.get("ship_role", "")),
@@ -2076,19 +2080,40 @@ func fleet_hull_zone(hull_bf: Array) -> String:
 	return "red"
 
 
+const CHINESE_TIERS: PackedStringArray = [
+	"", "一階", "二階", "三階", "四階", "五階", "六階", "七階", "八階", "九階", "十階",
+]
+
+
+func format_chinese_tier(level: int) -> String:
+	if level >= 1 and level < CHINESE_TIERS.size():
+		return CHINESE_TIERS[level]
+	return "第%d階" % maxi(1, level)
+
+
+func format_speed_per_day(speed_if: PackedInt64Array) -> String:
+	var tpd: int = maxi(1, int(_world.config().get("ticks_per_day", 24))) if _world != null else 24
+	var bf: Array = BigFrac.mul(BigFrac.from_int_frac(speed_if), BigFrac.from_int(tpd))
+	return "%s 格/日" % _format_trimmed_big_frac(bf, 1)
+
+
 func fleet_status_badge(fl: Fleet.FleetInstance) -> Dictionary:
 	if fl == null:
-		return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "bronze_gold"}
-	# 嚴格優先序：1. 海戰（預留）> 2. 自動航線 > 3. 航行 / 停泊
+		return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "bronze_gold", "icon_key": "UI_Icon_Fleet_Docked"}
+	# 嚴格優先序：1. 海戰（預留）> 2. 整修中 > 3. 危船警戒 > 4. 自動航線 > 5. 航行 / 停泊
 	var in_combat: bool = false
 	if in_combat:
-		return {"kind": "combat", "seal": "戰", "label": "海戰", "color_key": "vermilion_red"}
+		return {"kind": "combat", "seal": "戰", "label": "海戰", "color_key": "vermilion_red", "icon_key": "UI_Icon_Fleet_Combat"}
+	if _world != null and fl.status == Fleet.STATUS_DOCKED and fl.is_repairing(_world.current_tick()):
+		return {"kind": "repairing", "seal": "修", "label": "整修", "color_key": "bronze_gold", "icon_key": "UI_Icon_Fleet_Repairing"}
+	if fleet_hull_zone(fleet_overall_hull_big(fl)) == "red":
+		return {"kind": "damaged", "seal": "危", "label": "危船", "color_key": "vermilion_red", "icon_key": "UI_Icon_Fleet_Damaged"}
 	var ar_ctrl: AutoRoute.RouteController = _world.get_player_auto_route(fl.fleet_id) if _world != null else null
 	if ar_ctrl != null and ar_ctrl.enabled():
-		return {"kind": "auto", "seal": "自", "label": "自動", "color_key": "profit_green"}
+		return {"kind": "auto", "seal": "自", "label": "自動", "color_key": "profit_green", "icon_key": "UI_Icon_Fleet_AutoRoute"}
 	if fl.status == Fleet.STATUS_SAILING:
-		return {"kind": "sailing", "seal": "航", "label": "航行", "color_key": "bronze_gold"}
-	return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "secondary_ink"}
+		return {"kind": "sailing", "seal": "航", "label": "航行", "color_key": "bronze_gold", "icon_key": "UI_Icon_Fleet_Sailing"}
+	return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "secondary_ink", "icon_key": "UI_Icon_Fleet_Docked"}
 
 
 func fleet_remaining_voyage_ticks(fl: Fleet.FleetInstance) -> int:
@@ -2298,6 +2323,9 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"hull_zone": zone,
 		"cargo_used_bf": used_bf,
 		"cargo_cap_bf": cap_bf,
+		"cargo_used_int": BigFrac.ceil_int(used_bf),
+		"cargo_cap_int": BigFrac.floor_int(cap_bf),
+		"cargo_used_exact_text": format_frac_decimal(used_bf, 2),
 		"cargo_fill_bf": fill_bf,
 		"cargo_fill_text": format_frac_pct(fill_bf, 0),
 		"cur_crew": int(crew_sum["cur_crew"]),
@@ -2322,15 +2350,21 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		var st: Dictionary = sh.get("ship_type", _ships_meta_by_id.get(stid, {}))
 		var sh_hull: PackedInt64Array = sh.get("hull_ratio", IntFrac.one())
 		var sh_hull_bf: Array = BigFrac.from_int_frac(sh_hull)
+		var sh_hull_pct_int: int = clampi(BigFrac.round_half_up_int(BigFrac.mul(sh_hull_bf, BigFrac.from_int(100))), 0, 100)
+		var sh_det_int: int = BigFrac.floor_int(BigFrac.from_int_frac(st.get("deterrence_rating", IntFrac.zero()) as PackedInt64Array))
+		var sh_cannons: int = int(st.get("cannons", 0))
 		ship_rows.append({
 			"ship_id": String(sh.get("ship_id", "")),
 			"ship_type_id": stid,
 			"type_name_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
 			"crew_count": int(sh.get("crew_count", 0)),
 			"max_crew": int(st.get("max_crew", 0)),
-			"cannons": int(st.get("cannons", 0)),
-			"speed_text": format_frac_decimal(BigFrac.from_int_frac(st.get("speed_cells_per_tick", IntFrac.one()) as PackedInt64Array), 2),
-			"deterrence_text": format_frac_decimal(BigFrac.from_int_frac(st.get("deterrence_rating", IntFrac.zero()) as PackedInt64Array), 1),
+			"cannons": sh_cannons,
+			"cannons_text": "%d 門" % sh_cannons,
+			"speed_text": format_speed_per_day(st.get("speed_cells_per_tick", IntFrac.one()) as PackedInt64Array),
+			"deterrence_int": sh_det_int,
+			"deterrence_text": "%d" % sh_det_int,
+			"hull_pct_int": sh_hull_pct_int,
 			"hull_pct_text": format_frac_pct(sh_hull_bf, 0),
 			"hull_zone": fleet_hull_zone(sh_hull_bf),
 		})
@@ -2352,6 +2386,35 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 	var acct_eng: Accounting = _world.accounting_engine()
 	var fb: Accounting.PnLBucket = acct_eng.fleet_bucket_of(fl.fleet_id) if acct_eng != null else Accounting.PnLBucket.new()
 	var f_dict: Dictionary = fb.to_exact_dict(m_scale, true)
+	var exp_lines: PackedStringArray = PackedStringArray()
+	if fb.trade_tax_raw != 0:
+		exp_lines.append("貿易港稅：%s 兩" % format_money_raw(fb.trade_tax_raw, HUD_SILVER_DECIMALS))
+	if fb.crew_wages_raw != 0:
+		exp_lines.append("水手薪資：%s 兩" % format_money_raw(fb.crew_wages_raw, HUD_SILVER_DECIMALS))
+	if fb.ship_repair_raw != 0:
+		exp_lines.append("船塢修繕：%s 兩" % format_money_raw(fb.ship_repair_raw, HUD_SILVER_DECIMALS))
+	if fb.lighterage_fee_raw != 0:
+		exp_lines.append("淺港駁船：%s 兩" % format_money_raw(fb.lighterage_fee_raw, HUD_SILVER_DECIMALS))
+	if fb.workshop_wages_raw != 0:
+		exp_lines.append("工坊工資：%s 兩" % format_money_raw(fb.workshop_wages_raw, HUD_SILVER_DECIMALS))
+	if fb.land_rent_raw != 0:
+		exp_lines.append("定額地租：%s 兩" % format_money_raw(fb.land_rent_raw, HUD_SILVER_DECIMALS))
+	var exp_tip: String = "\n".join(exp_lines) if not exp_lines.is_empty() else "尚無已結算營業費用"
+	var rev_raw: int = fb.total_revenue_raw()
+	var cogs_raw: int = fb.cogs_raw
+	var gp_raw: int = fb.gross_profit_raw()
+	var opex_raw: int = fb.total_opex_raw()
+	var np_raw: int = fb.operating_net_profit_raw()
+	var fin_stmt: Dictionary = {
+		"revenue_text": "%s 兩" % format_money_raw(rev_raw, HUD_SILVER_DECIMALS),
+		"cogs_text": "%s 兩" % format_money_raw(cogs_raw, HUD_SILVER_DECIMALS),
+		"gross_profit_text": "%s 兩" % format_signed_money_raw(gp_raw, HUD_SILVER_DECIMALS),
+		"gross_profit_sign": 1 if gp_raw > 0 else (-1 if gp_raw < 0 else 0),
+		"expenses_text": "%s 兩" % format_money_raw(opex_raw, HUD_SILVER_DECIMALS),
+		"expenses_tooltip": exp_tip,
+		"net_profit_text": "%s 兩" % format_signed_money_raw(np_raw, HUD_SILVER_DECIMALS),
+		"net_profit_sign": 1 if np_raw > 0 else (-1 if np_raw < 0 else 0),
+	}
 	var ar_insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
 	var auto_route_configured: bool = bool(ar_insp.get("ok", false)) and bool(ar_insp.get("has_route", false))
 	var auto_route_enabled: bool = false
@@ -2385,19 +2448,28 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 			auto_chain_text = " → ".join(stop_names)
 		auto_recent_logs = format_auto_route_recent_logs(ar_d.get("recent_logs", []) as Array)
 
+	var cargo_used_int: int = BigFrac.ceil_int(card["cargo_used_bf"] as Array)
+	var cargo_cap_int: int = BigFrac.floor_int(card["cargo_cap_bf"] as Array)
+	var cargo_used_exact_txt: String = format_frac_decimal(card["cargo_used_bf"] as Array, 2)
+	var tot_det_int: int = BigFrac.floor_int(crew_sum["total_deterrence_bf"] as Array)
+
 	return {
 		"card": card,
 		"repair_spec": repair_spec,
-		"cargo_used_text": format_frac_decimal(card["cargo_used_bf"], 1),
-		"cargo_cap_text": format_frac_decimal(card["cargo_cap_bf"], 0),
+		"cargo_used_int": cargo_used_int,
+		"cargo_cap_int": cargo_cap_int,
+		"cargo_used_exact_text": cargo_used_exact_txt,
+		"cargo_used_text": str(cargo_used_int),
+		"cargo_cap_text": str(cargo_cap_int),
 		"cur_crew": int(crew_sum["cur_crew"]),
 		"max_crew": int(crew_sum["max_crew"]),
 		"avg_cannons_text": format_frac_decimal(crew_sum["avg_cannons_bf"], 1),
 		"total_cannons": int(crew_sum["total_cannons"]),
-		"speed_text": format_frac_decimal(BigFrac.from_int_frac(eff_spd), 2) + " 格/刻",
-		"deterrence_text": format_frac_decimal(crew_sum["total_deterrence_bf"], 1),
+		"speed_text": format_speed_per_day(eff_spd),
+		"deterrence_int": tot_det_int,
+		"deterrence_text": str(tot_det_int),
 		"captain_text": "尚未指派",
-		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩/日",
+		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩／日",
 		"ship_rows": ship_rows,
 		"cargo_rows": cargo_rows,
 		"auto_route_configured": auto_route_configured,
@@ -2411,6 +2483,7 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		"auto_route_status_text": auto_status_text,
 		"auto_route_recent_logs": auto_recent_logs,
 		"finance_bucket": f_dict,
+		"finance_income_statement": fin_stmt,
 	}
 
 
@@ -2522,7 +2595,7 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 			"qty_text": q_txt,
 			"unit_price_bf": px_bf,
 			"unit_price_text": px_txt,
-			"display_text": "%s×%s (%s 兩)" % [nm_zh, q_txt, px_txt],
+			"display_text": "%s（%s）· %s 兩" % [nm_zh, q_txt, px_txt],
 		})
 	return out
 
@@ -6577,7 +6650,7 @@ func get_player_prestige_ui_data() -> Dictionary:
 			"total_points": 0,
 			"level": 1,
 			"title_zh": "初涉海貿",
-			"display_label": "初涉海貿 (Lv.1)",
+			"display_label": "初涉海貿 · 一階",
 			"next_level_points": -1,
 			"points_to_next": 0,
 			"mayor_cities": [],
@@ -6592,7 +6665,7 @@ func get_player_prestige_ui_data() -> Dictionary:
 			"total_points": 0,
 			"level": 1,
 			"title_zh": "初涉海貿",
-			"display_label": "初涉海貿 (Lv.1)",
+			"display_label": "初涉海貿 · 一階",
 			"next_level_points": -1,
 			"points_to_next": 0,
 			"mayor_cities": [],
@@ -6601,13 +6674,15 @@ func get_player_prestige_ui_data() -> Dictionary:
 			"tooltip_text": String(pr.get("message", pr.get("error", "聲望查詢失敗"))),
 		}
 	var total_pts: int = int(pr.get("total_points", 0))
+	var level_i: int = int(pr.get("level", 1))
+	var title_zh: String = String(pr.get("title_zh", "初涉海貿"))
 	var next_pts: int = int(pr.get("next_level_points", -1))
 	var pts_to_next: int = maxi(0, next_pts - total_pts) if next_pts >= 0 else 0
 	var mayor_cids: Array = pr.get("mayor_cities", []) as Array
 	var mayor_zh: PackedStringArray = PackedStringArray()
 	for cid_v in mayor_cids:
 		mayor_zh.append(node_name_zh(String(cid_v)))
-	var disp_lbl: String = String(pr.get("display_label", "初涉海貿 (Lv.1)"))
+	var disp_lbl: String = "%s · %s" % [title_zh, format_chinese_tier(level_i)]
 	var mayor_bonus: int = int(pr.get("mayor_bonus_points", 0))
 	var next_line: String = (
 		"距離下一階尚差 %s 點（門檻 %s 點）" % [format_int_comma(pts_to_next), format_int_comma(next_pts)]

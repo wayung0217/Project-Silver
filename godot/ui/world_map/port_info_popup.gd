@@ -1,12 +1,11 @@
 extends PanelContainer
-## M6 v7.2 大海圖左上角「港口資訊浮窗」（x=18, y=80, w=316）：
-## 左鍵單擊港口即展開，採深烏木金邊壓頂橫匾＋無縫宣紙烏絲欄排版，提供港名、深淺水、政權管轄、貿易稅率、總人口、急單明細與駐港船隊捷徑；
-## 點選底部全寬「進入城內」按鈕切換進入城內景模式；點選駐港我方船隊標籤聯動右側 FleetSidebar 選中該隊。
+## G8D 大海圖左上角「港口資訊浮窗」（x=18, y=80, w=316）：
+## 1. 烏木嵌銅緊湊標題木匾右緣掛載城市狀態圖示列（設棧／急單／市長，滑鼠懸停顯詳情）；
+## 2. 2×3 結構化規格微卡（管轄政權、港口深淺、貿易稅率、城市人口、官辦船塢、港口急單）；
+## 3. 移除重複捷徑三鈕，底部保留唯一主行動鈕「進入城內」；
+## 4. 駐港船隊改換升級版暗底嵌銅主副牌，全數採用「性質（數字）」表述並清零 ×N。
 
 signal enter_city_requested(port_id: String)
-signal open_warehouse_requested(port_id: String)
-signal open_shipyard_requested(port_id: String)
-signal open_yamen_requested(port_id: String)
 signal fleet_selected_requested(fleet_id: String)
 signal popup_closed()
 
@@ -18,9 +17,9 @@ const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 
 const POPUP_PAD_PX: int = 18
-const ACTION_BTN_HEIGHT: float = 34.0
 const ENTER_BTN_HEIGHT: float = 38.0
-const FLEET_BTN_HEIGHT: float = 30.0
+const PLAYER_BADGE_H: float = 34.0
+const MERCHANT_BADGE_H: float = 28.0
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -29,21 +28,21 @@ var _port_id: String = ""
 
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
-var _depth_tag_lbl: Label = null
-var _btn_open_warehouse: Button = null
-var _btn_open_shipyard: Button = null
-var _btn_open_yamen: Button = null
 var _btn_enter_city: Button = null
 var _btn_close: Button = null
 var _gov_lbl: Label = null
 var _depth_lbl: Label = null
 var _tax_lbl: Label = null
 var _pop_lbl: Label = null
+var _shipyard_lbl: Label = null
 var _urgent_status_lbl: Label = null
 var _urgent_section: VBoxContainer = null
 var _urgent_rows_box: VBoxContainer = null
 var _fleets_box: VBoxContainer = null
 var _card_sb: StyleBoxTexture = null
+var _player_badge_sb: StyleBoxTexture = null
+var _player_badge_hov_sb: StyleBoxTexture = null
+var _merchant_badge_sb: StyleBoxTexture = null
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -98,13 +97,16 @@ func _build_ui() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_theme_stylebox_override("panel", _make_popup_frame_style())
 	_card_sb = _make_stat_card_style()
+	_player_badge_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Player", [26, 26, 6, 6])
+	_player_badge_hov_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Player", [26, 26, 6, 6], Color(1.12, 1.10, 1.04, 1.0))
+	_merchant_badge_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Merchant", [16, 16, 4, 4])
 
 	var root_vb := VBoxContainer.new()
 	root_vb.name = "PortPopupRootVBox"
 	root_vb.add_theme_constant_override("separation", 8)
 	add_child(root_vb)
 
-	# 1. 烏木嵌銅緊湊標題木匾（內含關閉方扣）
+	# 1. 烏木嵌銅緊湊標題木匾（內含城市狀態圖示列與關閉方扣）
 	_plaque = UIPlaqueHeader.new()
 	_plaque.setup(_assets, _tb, "港口", "", true, true)
 	_plaque.close_requested.connect(close_popup)
@@ -116,41 +118,7 @@ func _build_ui() -> void:
 	if _btn_close != null:
 		_btn_close.name = "BtnClosePopup"
 
-	# 2. 管轄政權與水深微牌列
-	var meta_row := HBoxContainer.new()
-	meta_row.name = "PortMetaRow"
-	meta_row.add_theme_constant_override("separation", 8)
-	root_vb.add_child(meta_row)
-
-	var gov_card := PanelContainer.new()
-	gov_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gov_card.add_theme_stylebox_override("panel", _card_sb)
-	meta_row.add_child(gov_card)
-
-	_gov_lbl = Label.new()
-	_gov_lbl.name = "GovLabel"
-	_gov_lbl.text = "管轄：—"
-	_gov_lbl.clip_text = true
-	_gov_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_gov_lbl.add_theme_font_size_override("font_size", 13)
-	_gov_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	gov_card.add_child(_gov_lbl)
-
-	var depth_pill := PanelContainer.new()
-	depth_pill.name = "DepthTagPill"
-	depth_pill.add_theme_stylebox_override("panel", _card_sb)
-	meta_row.add_child(depth_pill)
-
-	_depth_tag_lbl = Label.new()
-	_depth_tag_lbl.name = "DepthTagLabel"
-	_depth_tag_lbl.text = "深水港"
-	_depth_tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_depth_tag_lbl.add_theme_font_override("font", _tb.bold_font())
-	_depth_tag_lbl.add_theme_font_size_override("font_size", 12)
-	_depth_tag_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	depth_pill.add_child(_depth_tag_lbl)
-
-	# 3. 2×2 StatBadge 微卡（取代舊清單列）
+	# 2. 2×3 結構化規格微卡（唯一資料呈現，零重複）
 	var grid := GridContainer.new()
 	grid.name = "SummaryGrid"
 	grid.columns = 2
@@ -158,12 +126,14 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	root_vb.add_child(grid)
 
-	_depth_lbl = _make_stat_cell(grid, "港口深淺")
-	_tax_lbl = _make_stat_cell(grid, "貿易稅率")
-	_pop_lbl = _make_stat_cell(grid, "城市人口")
-	_urgent_status_lbl = _make_stat_cell(grid, "港口急單")
+	_gov_lbl = _make_stat_cell(grid, "管轄政權", "GovLabel")
+	_depth_lbl = _make_stat_cell(grid, "港口深淺", "DepthLabel")
+	_tax_lbl = _make_stat_cell(grid, "貿易稅率", "TaxLabel")
+	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
+	_shipyard_lbl = _make_stat_cell(grid, "官辦船塢", "ShipyardTierLabel")
+	_urgent_status_lbl = _make_stat_cell(grid, "港口急單", "UrgentStatusLabel")
 
-	# 4. 活躍急單需求明細
+	# 3. 活躍急單需求明細
 	_urgent_section = VBoxContainer.new()
 	_urgent_section.name = "UrgentSection"
 	_urgent_section.visible = false
@@ -177,7 +147,7 @@ func _build_ui() -> void:
 	_urgent_rows_box.add_theme_constant_override("separation", 4)
 	_urgent_section.add_child(_urgent_rows_box)
 
-	# 5. 駐港船隊標籤區
+	# 4. 駐港船隊標籤區（升級版主副牌）
 	_add_clean_section_header(root_vb, "駐港船隊", _assets.color_of("bronze_dark"))
 
 	_fleets_box = VBoxContainer.new()
@@ -185,49 +155,10 @@ func _build_ui() -> void:
 	_fleets_box.add_theme_constant_override("separation", 6)
 	root_vb.add_child(_fleets_box)
 
-	# 6. 毛筆分隔線與港口快捷操作
+	# 5. 唯一主行動鈕：進入城內
 	var bot_div := UIInkDivider.new()
 	bot_div.setup(_assets, 8, 2)
 	root_vb.add_child(bot_div)
-
-	_btn_open_warehouse = Button.new()
-	_btn_open_warehouse.name = "BtnOpenWarehouse"
-	_btn_open_warehouse.text = "本號商棧"
-	_btn_open_warehouse.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_warehouse.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
-	_btn_open_warehouse.focus_mode = Control.FOCUS_NONE
-	_btn_open_warehouse.add_theme_font_override("font", _tb.bold_font())
-	_btn_open_warehouse.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_btn_open_warehouse, [10, 3], "regular")
-	UIMotion.attach_button_feedback(_btn_open_warehouse)
-	_btn_open_warehouse.pressed.connect(_on_open_warehouse_pressed)
-	root_vb.add_child(_btn_open_warehouse)
-
-	_btn_open_shipyard = Button.new()
-	_btn_open_shipyard.name = "BtnOpenShipyard"
-	_btn_open_shipyard.text = "造船塢"
-	_btn_open_shipyard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_shipyard.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
-	_btn_open_shipyard.focus_mode = Control.FOCUS_NONE
-	_btn_open_shipyard.add_theme_font_override("font", _tb.bold_font())
-	_btn_open_shipyard.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_btn_open_shipyard, [10, 3], "regular")
-	UIMotion.attach_button_feedback(_btn_open_shipyard)
-	_btn_open_shipyard.pressed.connect(_on_open_shipyard_pressed)
-	root_vb.add_child(_btn_open_shipyard)
-
-	_btn_open_yamen = Button.new()
-	_btn_open_yamen.name = "BtnOpenYamen"
-	_btn_open_yamen.text = "市舶司與公庫"
-	_btn_open_yamen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_open_yamen.custom_minimum_size = Vector2(0.0, ACTION_BTN_HEIGHT)
-	_btn_open_yamen.focus_mode = Control.FOCUS_NONE
-	_btn_open_yamen.add_theme_font_override("font", _tb.bold_font())
-	_btn_open_yamen.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_btn_open_yamen, [10, 3], "regular")
-	UIMotion.attach_button_feedback(_btn_open_yamen)
-	_btn_open_yamen.pressed.connect(_on_open_yamen_pressed)
-	root_vb.add_child(_btn_open_yamen)
 
 	_btn_enter_city = Button.new()
 	_btn_enter_city.name = "BtnEnterCity"
@@ -255,7 +186,7 @@ func _add_clean_section_header(parent: Control, title_txt: String, ink_col: Colo
 	parent.add_child(lbl)
 
 
-func _make_stat_cell(grid: GridContainer, title_txt: String) -> Label:
+func _make_stat_cell(grid: GridContainer, title_txt: String, val_name: String) -> Label:
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_stylebox_override("panel", _card_sb)
@@ -272,8 +203,11 @@ func _make_stat_cell(grid: GridContainer, title_txt: String) -> Label:
 	vb.add_child(kl)
 
 	var vl := Label.new()
-	vl.text = "-"
-	vl.add_theme_font_size_override("font_size", 14)
+	vl.name = val_name
+	vl.text = "—"
+	vl.clip_text = true
+	vl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	vl.add_theme_font_size_override("font_size", 13)
 	vl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	_tb.apply_bold_numeric_font(vl)
 	vb.add_child(vl)
@@ -321,31 +255,44 @@ func refresh() -> void:
 		return
 
 	var city_zh: String = String(data.get("name_zh", _port_id))
+	var urgents: Array = data.get("urgent_orders", [])
 	if _plaque != null:
 		_plaque.set_title(city_zh, "")
-	if _btn_open_warehouse != null:
-		_btn_open_warehouse.text = "本號商棧 · 已設棧" if bool(data.get("has_player_warehouse", false)) else "本號商棧 · 尚未設棧"
-	if _btn_open_shipyard != null:
-		_btn_open_shipyard.text = "造船塢 · %s" % String(data.get("shipyard_tier_zh", "小型船塢"))
-	if _btn_open_yamen != null:
-		_btn_open_yamen.text = "市舶司 · 本號市長" if bool(data.get("is_player_mayor", false)) else "市舶司與公庫"
-	_btn_enter_city.text = "進入【%s】城內" % city_zh
-	var d_lbl: String = String(data.get("depth_label", "淺水港"))
-	_depth_tag_lbl.text = d_lbl
-	_gov_lbl.text = "管轄：%s" % String(data.get("gov_name_zh", "自由港"))
+		var status_icons: Array = []
+		if bool(data.get("has_player_warehouse", false)):
+			status_icons.append({
+				"id": "warehouse",
+				"icon_key": "UI_Icon_City_Warehouse",
+				"tooltip": "本號已於此港設立商棧",
+			})
+		if not urgents.is_empty():
+			status_icons.append({
+				"id": "urgent",
+				"icon_key": "UI_Icon_City_UrgentOrder",
+				"tooltip": "本港現有 %d 項公庫急單" % urgents.size(),
+			})
+		if bool(data.get("is_player_mayor", false)):
+			status_icons.append({
+				"id": "governor",
+				"icon_key": "UI_Icon_City_Governor",
+				"tooltip": "本號現任本港市長",
+			})
+		_plaque.set_status_icons(status_icons, 22)
 
-	_depth_lbl.text = d_lbl
+	_btn_enter_city.text = "進入城內"
+	_gov_lbl.text = String(data.get("gov_name_zh", "自由港"))
+	_depth_lbl.text = String(data.get("depth_label", "淺水港"))
 	_tax_lbl.text = String(data.get("tax_text", "2%"))
 	_pop_lbl.text = String(data.get("population_text", "0 人"))
+	_shipyard_lbl.text = String(data.get("shipyard_tier_zh", "小型船塢"))
 
-	var urgents: Array = data.get("urgent_orders", [])
 	if urgents.is_empty():
 		_urgent_status_lbl.text = "無急單"
 		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_urgent_section.visible = false
 		_clear_children(_urgent_rows_box)
 	else:
-		_urgent_status_lbl.text = "有急單 (%d)" % urgents.size()
+		_urgent_status_lbl.text = "有急單（%d）" % urgents.size()
 		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
 		_urgent_section.visible = true
 		_clear_children(_urgent_rows_box)
@@ -373,6 +320,8 @@ func refresh() -> void:
 
 	_clear_children(_fleets_box)
 	var p_fleets: Array = data.get("docked_player_fleets", [])
+	var gold_fg: Color = _assets.color_of("hud_silver_gold")
+	var ivory_fg: Color = _assets.color_of("hud_text_ivory")
 	if p_fleets.is_empty():
 		var none_lbl := Label.new()
 		none_lbl.text = "目前無我方船隊停泊"
@@ -386,25 +335,39 @@ func refresh() -> void:
 			var f_btn := Button.new()
 			f_btn.name = "BtnPortFleet_%s" % fid
 			f_btn.text = String(pf.get("display_name", fid))
-			f_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			f_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			f_btn.clip_text = true
 			f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			f_btn.custom_minimum_size = Vector2(0.0, FLEET_BTN_HEIGHT)
+			f_btn.custom_minimum_size = Vector2(0.0, PLAYER_BADGE_H)
 			f_btn.focus_mode = Control.FOCUS_NONE
+			f_btn.add_theme_font_override("font", _tb.bold_font())
 			f_btn.add_theme_font_size_override("font_size", 14)
-			_tb.style_compact_secondary_button(f_btn, [8, 2])
+			f_btn.add_theme_color_override("font_color", gold_fg)
+			f_btn.add_theme_color_override("font_hover_color", ivory_fg)
+			f_btn.add_theme_color_override("font_pressed_color", ivory_fg)
+			f_btn.add_theme_stylebox_override("normal", _player_badge_sb)
+			f_btn.add_theme_stylebox_override("hover", _player_badge_hov_sb)
+			f_btn.add_theme_stylebox_override("pressed", _player_badge_sb)
+			f_btn.add_theme_stylebox_override("focus", _player_badge_sb)
 			UIMotion.attach_button_feedback(f_btn)
 			f_btn.pressed.connect(func() -> void: fleet_selected_requested.emit(fid))
 			_fleets_box.add_child(f_btn)
 
 	var m_cnt: int = int(data.get("docked_merchant_count", 0))
+	var m_badge := PanelContainer.new()
+	m_badge.custom_minimum_size = Vector2(0.0, MERCHANT_BADGE_H)
+	m_badge.add_theme_stylebox_override("panel", _merchant_badge_sb)
+	_fleets_box.add_child(m_badge)
+
 	var m_lbl := Label.new()
 	m_lbl.name = "MerchantFleetSummary"
-	m_lbl.text = "往來商船隊 ×%d" % m_cnt
+	m_lbl.text = "往來商船隊（%d）" % m_cnt
+	m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	m_lbl.add_theme_font_size_override("font_size", 12)
-	m_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	m_lbl.add_theme_color_override("font_color", ivory_fg)
 	_tb.apply_numeric_font(m_lbl)
-	_fleets_box.add_child(m_lbl)
+	m_badge.add_child(m_lbl)
 
 
 func _on_enter_city_pressed() -> void:
@@ -412,35 +375,18 @@ func _on_enter_city_pressed() -> void:
 		enter_city_requested.emit(_port_id)
 
 
-func _on_open_warehouse_pressed() -> void:
-	if not _port_id.is_empty():
-		open_warehouse_requested.emit(_port_id)
-
-
-func _on_open_shipyard_pressed() -> void:
-	if not _port_id.is_empty():
-		open_shipyard_requested.emit(_port_id)
-
-
-func _on_open_yamen_pressed() -> void:
-	if not _port_id.is_empty():
-		open_yamen_requested.emit(_port_id)
-
-
 func get_controls() -> Dictionary:
 	return {
+		"plaque": _plaque,
 		"title_label": _title_lbl,
-		"depth_tag_label": _depth_tag_lbl,
 		"gov_label": _gov_lbl,
 		"depth_label": _depth_lbl,
 		"tax_label": _tax_lbl,
 		"pop_label": _pop_lbl,
+		"shipyard_label": _shipyard_lbl,
 		"urgent_status_label": _urgent_status_lbl,
 		"urgent_rows_box": _urgent_rows_box,
 		"fleets_box": _fleets_box,
-		"btn_open_warehouse": _btn_open_warehouse,
-		"btn_open_shipyard": _btn_open_shipyard,
-		"btn_open_yamen": _btn_open_yamen,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,
 	}

@@ -61,7 +61,7 @@ const SEED_ID: int = 42
 const BYTES_PER_MIB: int = 1048576
 const SAFE_RIGHT_EDGE_X: int = 1560
 const EXPECTED_ACTIVE_GOODS: int = 18
-const MIN_REGISTERED_ASSETS_COUNT: int = 62
+const MIN_REGISTERED_ASSETS_COUNT: int = 88
 const EXPECTED_CITIES_COUNT: int = 16
 const EXPECTED_TRACKS_COUNT: int = 9
 const EXPECTED_TRADERS_COUNT: int = 22
@@ -546,7 +546,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 		var btn_enter: Button = p_ctrls["btn_enter_city"] as Button
 		_assert_true(btn_enter.get_global_rect().position.y >= f_box.get_global_rect().end.y - 1.0, "Gate1: 進城鈕應位於駐港船隊列表下方")
 		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 260.0, "Gate1: 進城鈕應為全寬長鈕")
-		_assert_true("進入【" in btn_enter.text, "Gate1: 進城鈕文字應包含 進入【")
+		_assert_eq_str(btn_enter.text, "進入城內", "Gate1: 進城鈕文字應為 進入城內")
 		(p_ctrls["btn_close"] as Button).pressed.emit()
 
 	var toast_p: PanelContainer = _map_screen.call("get_toast_panel")
@@ -1016,19 +1016,19 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	_assert_true(sy_modal != null, "G7A-CI: WorldMapScreen 應已掛載 ShipyardModal")
 
 	_map_screen.call("open_port_info_popup", "hongkong")
-	var pop_wh_btn: Button = popup.get_controls().get("btn_open_warehouse") as Button
-	_assert_true(pop_wh_btn != null and pop_wh_btn.visible, "G7B-CI: PortInfoPopup 應顯示 BtnOpenWarehouse")
-	if pop_wh_btn != null:
-		pop_wh_btn.pressed.emit()
-		_assert_true(wh_modal != null and wh_modal.visible and not popup.visible, "G7B-CI: 點擊港口浮窗本號商棧應互斥開啟 WarehouseModal")
+	_assert_true(popup.get_controls().get("btn_open_warehouse") == null, "G7B-CI: PortInfoPopup 已移除冗餘 BtnOpenWarehouse")
+	_assert_true(popup.get_controls().get("btn_open_shipyard") == null, "G7A-CI: PortInfoPopup 已移除冗餘 BtnOpenShipyard")
+	_map_screen.call("close_port_info_popup")
+	_map_screen.call("enter_city_view", "hongkong")
+	var city_view: Node = _map_screen.find_child("CityInteriorView", true, false)
+	if city_view != null:
+		city_view.call("activate_building", "bldg_warehouse")
+		_assert_true(wh_modal != null and wh_modal.visible, "G7B-CI: 城內進入商棧應開啟 WarehouseModal")
 		_map_screen.call("close_active_modal")
-		_map_screen.call("open_port_info_popup", "hongkong")
-	var pop_sy_btn: Button = popup.get_controls().get("btn_open_shipyard") as Button
-	_assert_true(pop_sy_btn != null and pop_sy_btn.visible, "G7A-CI: PortInfoPopup 應顯示 BtnOpenShipyard")
-	if pop_sy_btn != null:
-		pop_sy_btn.pressed.emit()
-		_assert_true(sy_modal != null and sy_modal.visible and not popup.visible, "G7A-CI: 點擊港口浮窗造船塢應互斥開啟 ShipyardModal")
+		city_view.call("activate_building", "bldg_shipyard")
+		_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: 城內進入造船塢應開啟 ShipyardModal")
 		_map_screen.call("close_active_modal")
+	_map_screen.call("return_to_seamap")
 
 	if not _ci_g7a_docked_fid.is_empty():
 		sidebar.select_fleet(_ci_g7a_docked_fid, true)

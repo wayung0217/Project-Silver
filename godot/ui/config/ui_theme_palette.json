@@ -142,8 +142,18 @@
   "auto_route_modal_y": 80,
   "auto_route_modal_width": 1480,
   "auto_route_modal_height": 960,
-  "auto_route_repair_threshold_options_pct": [30, 40, 50, 60, 70],
-  "auto_route_repair_target_options_pct": [80, 90, 100],
+  "auto_route_repair_threshold_options_pct": [
+    30,
+    40,
+    50,
+    60,
+    70
+  ],
+  "auto_route_repair_target_options_pct": [
+    80,
+    90,
+    100
+  ],
   "city_info_modal_x": 300,
   "city_info_modal_y": 168,
   "city_info_modal_width": 940,
@@ -175,7 +185,7 @@
   "system_menu_modal_width": 460,
   "system_menu_modal_height": 500,
   "price_history_max_days": 30,
-  "default_reputation_label": "頗具名望 (Lv.3)",
+  "default_reputation_label": "頗具名望 · 三階",
   "font_cache_paths": [
     "res://assets/fonts/MingTradeKai-Regular.ttf",
     "res://assets/fonts/NotoSerifCJKtc-Regular.otf",
@@ -212,8 +222,18 @@
       "prescale_width": 210,
       "prescale_height": 207,
       "slice_margin": 31,
-      "slice_margins": [31, 31, 31, 31],
-      "content_margins": [36, 36, 36, 36],
+      "slice_margins": [
+        31,
+        31,
+        31,
+        31
+      ],
+      "content_margins": [
+        36,
+        36,
+        36,
+        36
+      ],
       "opaque_backing_color": "#FCF6E2",
       "label": "宣紙卷軸底框"
     },
@@ -230,13 +250,68 @@
       "prescale_width": 180,
       "prescale_height": 48,
       "slice_margin": 16,
-      "slice_margins": [20, 20, 16, 16],
-      "content_margins": [16, 16, 6, 6],
+      "slice_margins": [
+        20,
+        20,
+        16,
+        16
+      ],
+      "content_margins": [
+        16,
+        16,
+        6,
+        6
+      ],
       "opaque_backing_color": "#8F7046",
       "variants": {
-        "full": {"w": 180, "h": 48, "slice_margins": [20, 20, 16, 16], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 135, "h": 36, "slice_margins": [15, 15, 12, 12], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 105, "h": 28, "slice_margins": [11, 11, 9, 9], "content_margins": [8, 8, 2, 2]}
+        "full": {
+          "w": 180,
+          "h": 48,
+          "slice_margins": [
+            20,
+            20,
+            16,
+            16
+          ],
+          "content_margins": [
+            16,
+            16,
+            6,
+            6
+          ]
+        },
+        "regular": {
+          "w": 135,
+          "h": 36,
+          "slice_margins": [
+            15,
+            15,
+            12,
+            12
+          ],
+          "content_margins": [
+            10,
+            10,
+            3,
+            3
+          ]
+        },
+        "compact": {
+          "w": 105,
+          "h": 28,
+          "slice_margins": [
+            11,
+            11,
+            9,
+            9
+          ],
+          "content_margins": [
+            8,
+            8,
+            2,
+            2
+          ]
+        }
       },
       "label": "青銅金按鈕"
     },
@@ -253,13 +328,68 @@
       "prescale_width": 180,
       "prescale_height": 48,
       "slice_margin": 15,
-      "slice_margins": [21, 21, 15, 15],
-      "content_margins": [16, 16, 6, 6],
+      "slice_margins": [
+        21,
+        21,
+        15,
+        15
+      ],
+      "content_margins": [
+        16,
+        16,
+        6,
+        6
+      ],
       "opaque_backing_color": "#372A21",
       "variants": {
-        "full": {"w": 180, "h": 48, "slice_margins": [21, 21, 15, 15], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 135, "h": 36, "slice_margins": [16, 16, 12, 12], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 105, "h": 28, "slice_margins": [12, 12, 9, 9], "content_margins": [8, 8, 2, 2]}
+        "full": {
+          "w": 180,
+          "h": 48,
+          "slice_margins": [
+            21,
+            21,
+            15,
+            15
+          ],
+          "content_margins": [
+            16,
+            16,
+            6,
+            6
+          ]
+        },
+        "regular": {
+          "w": 135,
+          "h": 36,
+          "slice_margins": [
+            16,
+            16,
+            12,
+            12
+          ],
+          "content_margins": [
+            10,
+            10,
+            3,
+            3
+          ]
+        },
+        "compact": {
+          "w": 105,
+          "h": 28,
+          "slice_margins": [
+            12,
+            12,
+            9,
+            9
+          ],
+          "content_margins": [
+            8,
+            8,
+            2,
+            2
+          ]
+        }
       },
       "label": "烏木按鈕"
     },
@@ -274,8 +404,18 @@
       "prescale_width": 1280,
       "prescale_height": 64,
       "slice_margin": 17,
-      "slice_margins": [84, 84, 17, 17],
-      "content_margins": [28, 28, 14, 14],
+      "slice_margins": [
+        84,
+        84,
+        17,
+        17
+      ],
+      "content_margins": [
+        28,
+        28,
+        14,
+        14
+      ],
       "opaque_backing_color": "#2D241C",
       "label": "頂欄木框"
     },
@@ -458,12 +598,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Player.png",
       "aliases": [],
-      "width": 188,
-      "height": 64,
-      "slice_margin": 16,
-      "slice_margins": [50, 25, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "我方"
+      "width": 512,
+      "height": 160,
+      "slice_margin": 20,
+      "slice_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
+      "content_margins": [
+        24,
+        24,
+        6,
+        6
+      ],
+      "label": "我方",
+      "prescale_width": 128,
+      "prescale_height": 40
     },
     {
       "key": "UI_Badge_Fleet_Merchant",
@@ -471,12 +623,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Merchant.png",
       "aliases": [],
-      "width": 173,
-      "height": 64,
-      "slice_margin": 16,
-      "slice_margins": [20, 12, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "商"
+      "width": 448,
+      "height": 128,
+      "slice_margin": 11,
+      "slice_margins": [
+        11,
+        11,
+        6,
+        6
+      ],
+      "content_margins": [
+        15,
+        15,
+        4,
+        4
+      ],
+      "label": "商船",
+      "prescale_width": 112,
+      "prescale_height": 32
     },
     {
       "key": "UI_Badge_Fleet_Hostile",
@@ -484,12 +648,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Hostile.png",
       "aliases": [],
-      "width": 192,
-      "height": 64,
+      "width": 512,
+      "height": 160,
       "slice_margin": 16,
-      "slice_margins": [44, 16, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "敵"
+      "slice_margins": [
+        16,
+        16,
+        8,
+        8
+      ],
+      "content_margins": [
+        18,
+        18,
+        6,
+        6
+      ],
+      "label": "海寇",
+      "prescale_width": 128,
+      "prescale_height": 40
     },
     {
       "key": "Icon_Good_Rice",
@@ -744,8 +920,18 @@
       "prescale_width": 360,
       "prescale_height": 720,
       "slice_margin": 66,
-      "slice_margins": [66, 66, 66, 66],
-      "content_margins": [34, 34, 34, 34],
+      "slice_margins": [
+        66,
+        66,
+        66,
+        66
+      ],
+      "content_margins": [
+        34,
+        34,
+        34,
+        34
+      ],
       "opaque_backing_color": "#EDE5D4",
       "label": "右側船隊立櫃專框"
     },
@@ -760,8 +946,18 @@
       "prescale_width": 278,
       "prescale_height": 56,
       "slice_margin": 30,
-      "slice_margins": [30, 30, 0, 0],
-      "content_margins": [40, 40, 10, 10],
+      "slice_margins": [
+        30,
+        30,
+        0,
+        0
+      ],
+      "content_margins": [
+        40,
+        40,
+        10,
+        10
+      ],
       "label": "烏木題匾標題條"
     },
     {
@@ -775,8 +971,18 @@
       "prescale_width": 158,
       "prescale_height": 40,
       "slice_margin": 16,
-      "slice_margins": [16, 16, 9, 9],
-      "content_margins": [20, 20, 8, 8],
+      "slice_margins": [
+        16,
+        16,
+        9,
+        9
+      ],
+      "content_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
       "label": "啟用態青銅頁籤"
     },
     {
@@ -790,8 +996,18 @@
       "prescale_width": 158,
       "prescale_height": 40,
       "slice_margin": 16,
-      "slice_margins": [16, 16, 9, 9],
-      "content_margins": [20, 20, 8, 8],
+      "slice_margins": [
+        16,
+        16,
+        9,
+        9
+      ],
+      "content_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
       "label": "未選態胡桃木凹槽頁籤"
     },
     {
@@ -805,8 +1021,18 @@
       "prescale_width": 99,
       "prescale_height": 36,
       "slice_margin": 15,
-      "slice_margins": [15, 15, 10, 10],
-      "content_margins": [14, 14, 6, 6],
+      "slice_margins": [
+        15,
+        15,
+        10,
+        10
+      ],
+      "content_margins": [
+        14,
+        14,
+        6,
+        6
+      ],
       "label": "單行銅牌交易快按"
     },
     {
@@ -830,8 +1056,18 @@
       "prescale_width": 317,
       "prescale_height": 12,
       "slice_margin": 22,
-      "slice_margins": [22, 22, 0, 0],
-      "content_margins": [16, 16, 0, 0],
+      "slice_margins": [
+        22,
+        22,
+        0,
+        0
+      ],
+      "content_margins": [
+        16,
+        16,
+        0,
+        0
+      ],
       "label": "毛筆墨線分隔條"
     },
     {
@@ -845,8 +1081,18 @@
       "prescale_width": 672,
       "prescale_height": 378,
       "slice_margin": 30,
-      "slice_margins": [30, 30, 30, 30],
-      "content_margins": [28, 28, 28, 28],
+      "slice_margins": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "content_margins": [
+        28,
+        28,
+        28,
+        28
+      ],
       "opaque_backing_color": "#F6F0E3",
       "label": "朱絲格紙帳冊內框"
     },
@@ -949,6 +1195,342 @@
       "width": 128,
       "height": 128,
       "label": "青銅下拉箭頭"
+    },
+    {
+      "key": "UI_Frame_Paper_Plain_Ruled",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Frame_Paper_Plain_Ruled.png",
+      "aliases": [],
+      "width": 1344,
+      "height": 756,
+      "prescale_width": 672,
+      "prescale_height": 378,
+      "slice_margin": 30,
+      "slice_margins": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "content_margins": [
+        28,
+        28,
+        28,
+        28
+      ],
+      "opaque_backing_color": "#F3EDDC",
+      "label": "素底雙朱絲宣紙內框"
+    },
+    {
+      "key": "UI_Btn_Trade_Buy_Plate",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Btn_Trade_Buy_Plate.png",
+      "aliases": [],
+      "width": 720,
+      "height": 216,
+      "prescale_width": 180,
+      "prescale_height": 54,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        11,
+        11
+      ],
+      "content_margins": [
+        12,
+        12,
+        4,
+        4
+      ],
+      "label": "買入松綠銅框牌"
+    },
+    {
+      "key": "UI_Btn_Trade_Sell_Plate",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Btn_Trade_Sell_Plate.png",
+      "aliases": [],
+      "width": 720,
+      "height": 216,
+      "prescale_width": 180,
+      "prescale_height": 54,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        11,
+        11
+      ],
+      "content_margins": [
+        12,
+        12,
+        4,
+        4
+      ],
+      "label": "賣出暗朱銅框牌"
+    },
+    {
+      "key": "UI_Badge_Port_Wing",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Badge_Port_Wing.png",
+      "aliases": [],
+      "width": 320,
+      "height": 112,
+      "prescale_width": 160,
+      "prescale_height": 56,
+      "slice_margin": 16,
+      "slice_margins": [
+        16,
+        16,
+        11,
+        11
+      ],
+      "content_margins": [
+        10,
+        10,
+        4,
+        4
+      ],
+      "label": "港口懸停雙翼籤條"
+    },
+    {
+      "key": "UI_Bar_Frame_WoodTrough",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Frame_WoodTrough.png",
+      "aliases": [],
+      "width": 512,
+      "height": 64,
+      "prescale_width": 256,
+      "prescale_height": 32,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        6,
+        6
+      ],
+      "content_margins": [
+        6,
+        6,
+        4,
+        4
+      ],
+      "label": "內凹烏木青銅量表槽"
+    },
+    {
+      "key": "UI_Bar_Fill_Hull_Timber",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Hull_Timber.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "船體堅木耐久條"
+    },
+    {
+      "key": "UI_Bar_Fill_Cargo_Crate",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Cargo_Crate.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "貨艙木箱滿載條"
+    },
+    {
+      "key": "UI_Bar_Fill_Progress_Ruler",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Progress_Ruler.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "銅尺刻度進度條"
+    },
+    {
+      "key": "UI_Icon_Trade_Buy",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Trade_Buy.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "買入圖示"
+    },
+    {
+      "key": "UI_Icon_Trade_Sell",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Trade_Sell.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "賣出圖示"
+    },
+    {
+      "key": "UI_Icon_Cargo_Load",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Cargo_Load.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "裝貨圖示"
+    },
+    {
+      "key": "UI_Icon_Cargo_Unload",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Cargo_Unload.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "卸貨圖示"
+    },
+    {
+      "key": "UI_Icon_City_Warehouse",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_Warehouse.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "本號已設棧圖示"
+    },
+    {
+      "key": "UI_Icon_City_UrgentOrder",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_UrgentOrder.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "港口急單圖示"
+    },
+    {
+      "key": "UI_Icon_City_Governor",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_Governor.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "市長印璽圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Docked",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Docked.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船隊停泊圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Sailing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Sailing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船隊航行圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_AutoRoute",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_AutoRoute.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "自動航線圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Repairing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Repairing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "進塢整修圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Damaged",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Damaged.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "危船警戒圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Combat",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Combat.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "海戰戒備圖示"
+    },
+    {
+      "key": "UI_Icon_Slipway_Busy",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Slipway_Busy.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "占用船台圖示"
+    },
+    {
+      "key": "UI_Icon_Slipway_Empty",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Slipway_Empty.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "閒置船台圖示"
+    },
+    {
+      "key": "UI_Icon_Stat_Hull",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Hull.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "耐久屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Cargo",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Cargo.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "貨艙屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Build",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Build.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "工造屬性頭標"
     }
   ]
 }

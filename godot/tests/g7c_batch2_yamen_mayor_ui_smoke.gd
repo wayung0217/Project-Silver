@@ -302,22 +302,18 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	var top_ctrls: Dictionary = top_bar.get_controls()
 	var rep_lbl: Label = top_ctrls["reputation_label"] as Label
-	_assert_true("初涉海貿 (Lv.1)" in rep_lbl.text, "開局頂欄應顯示即時商號聲望 初涉海貿 (Lv.1)（實際='%s'）" % rep_lbl.text)
+	_assert_true("初涉海貿 · 一階" in rep_lbl.text, "開局頂欄應顯示即時商號聲望 初涉海貿 · 一階（實際='%s'）" % rep_lbl.text)
 	_assert_true("商號總聲望" in rep_lbl.tooltip_text and "累計" in rep_lbl.tooltip_text, "頂欄聲望應含詳細浮動提示")
 
 	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
 	_assert_eq_int(ph_keys.size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
 
-	# 入口 1：PortInfoPopup BtnOpenYamen
+	# 入口 1：確認 PortInfoPopup 已移除冗餘 BtnOpenYamen 捷徑
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
-	var btn_pop_yamen: Button = pop_ctrls.get("btn_open_yamen", null) as Button
-	_assert_true(btn_pop_yamen != null and btn_pop_yamen.visible, "港口浮窗應含 BtnOpenYamen")
-	btn_pop_yamen.pressed.emit()
-	await process_frame
-	_assert_true(ym_modal.visible and ym_modal.current_city_id() == TEST_TARGET_PORT, "點擊浮窗市舶司鈕應開啟寧波 YamenTreasuryModal")
-	screen.call("close_active_modal")
+	_assert_true(pop_ctrls.get("btn_open_yamen", null) == null, "港口浮窗已移除冗餘 BtnOpenYamen 捷徑")
+	screen.call("close_port_info_popup")
 
 	# 入口 2：CityInteriorView bldg_yamen（無未開放副標）
 	screen.call("enter_city_view", TEST_TARGET_PORT)
@@ -440,7 +436,11 @@ func _run_all() -> void:
 
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
-	_assert_eq_str((popup.get_controls()["btn_open_yamen"] as Button).text, "市舶司 · 本號市長", "當選市長後港口浮窗應顯示本號市長")
+	var hk_plaque: Node = popup.get_controls()["plaque"] as Node
+	var gov_icon: TextureRect = hk_plaque.find_child("StatusIcon_governor", true, false) as TextureRect
+	_assert_true(gov_icon != null and gov_icon.visible, "當選市長後港口浮窗標題應亮起市長印璽圖示")
+	if gov_icon != null:
+		_assert_true("本號" in gov_icon.tooltip_text, "市長印璽懸停提示應說明本號市長（actual=%s）" % gov_icon.tooltip_text)
 	screen.call("close_port_info_popup")
 
 	# 核定 0% 港稅與 30 日冷卻鎖

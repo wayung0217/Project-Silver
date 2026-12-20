@@ -152,10 +152,10 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 
 	var specs: Array = [
 		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true, "tip": "建立新商號並開啟東亞海貿旅程"},
-		{"id": "continue", "text": "繼續遊戲（尚無存檔）", "enabled": false, "primary": false, "tip": "讀取最近一次保存之航海帳冊"},
+		{"id": "continue", "text": "繼續遊戲", "enabled": false, "primary": false, "tip": "尚無可繼續的存檔"},
 		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false, "tip": "瀏覽並載入既有航海存檔"},
-		{"id": "options", "text": "遊戲選項（暫未開放）", "enabled": false, "primary": false, "tip": "視聽與操作偏好設定（尚未開放）"},
-		{"id": "mods", "text": "模組管理（暫未開放）", "enabled": false, "primary": false, "tip": "外部商貿擴充管理（尚未開放）"},
+		{"id": "options", "text": "遊戲選項", "enabled": false, "primary": false, "tip": "視聽與操作偏好設定（尚未開放）"},
+		{"id": "mods", "text": "模組管理", "enabled": false, "primary": false, "tip": "外部商貿擴充管理（尚未開放）"},
 		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false, "tip": "關閉《白銀世紀》"},
 	]
 	for spec_v in specs:
@@ -194,16 +194,14 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	_tb.apply_numeric_font(_continue_summary_lbl)
 	vbox.add_child(_continue_summary_lbl)
 
-	var bot_div := UIInkDivider.new()
-	bot_div.setup(_assets, 8, 2)
-	vbox.add_child(bot_div)
-
 	_status_label = Label.new()
 	_status_label.name = "AssetStatusLabel"
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.visible = false
 	_status_label.add_theme_font_size_override("font_size", FOOT_FONT_SIZE)
-	_status_label.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-	_status_label.text = "字體：%s · 十六港實時海貿核心" % _tb.font_display_name()
+	_status_label.add_theme_color_override("font_color", _assets.color_of("loss_red"))
+	_status_label.text = ""
 	vbox.add_child(_status_label)
 
 	_setup_modal = NewGameSetupModal.new()
@@ -277,7 +275,8 @@ func refresh_continue_state() -> void:
 	if _latest_save_meta.is_empty():
 		if btn_cont != null:
 			btn_cont.disabled = true
-			btn_cont.text = "繼續遊戲（尚無存檔）"
+			btn_cont.text = "繼續遊戲"
+			btn_cont.tooltip_text = "尚無可繼續的存檔"
 			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
 			_continue_summary_lbl.visible = false
@@ -286,6 +285,7 @@ func refresh_continue_state() -> void:
 		if btn_cont != null:
 			btn_cont.disabled = false
 			btn_cont.text = "繼續遊戲"
+			btn_cont.tooltip_text = "讀取最近一次保存之航海帳冊"
 			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
 			var firm_s: String = String(_latest_save_meta.get("firm_name", "大明海商"))
@@ -316,14 +316,15 @@ func start_new_game_session(seed_override: int = -1, overrides: Dictionary = {})
 	if not bool(res.get("ok", false)):
 		if _status_label != null:
 			_status_label.text = "開局失敗：%s" % String(res.get("error", ""))
+			_status_label.visible = true
 		return res
+	if _status_label != null:
+		_status_label.visible = false
 	UiRegistry.set_session(session)
 	return {"ok": true, "session": session}
 
 
 func launch_from_setup(seed_val: int, overrides: Dictionary = {}) -> Dictionary:
-	if _status_label != null:
-		_status_label.text = "正在點校十六城戶籍、海圖與母港倉廩……"
 	var res: Dictionary = start_new_game_session(seed_val, overrides)
 	if not bool(res.get("ok", false)):
 		return res
@@ -343,7 +344,10 @@ func continue_latest_save() -> Dictionary:
 	if not bool(res.get("ok", false)):
 		if _status_label != null:
 			_status_label.text = "繼續遊戲失敗：%s" % String(res.get("error", ""))
+			_status_label.visible = true
 		return res
+	if _status_label != null:
+		_status_label.visible = false
 	UiRegistry.set_session(session)
 	_switch_to_world_map()
 	return {"ok": true, "slot_id": sid, "session": session}

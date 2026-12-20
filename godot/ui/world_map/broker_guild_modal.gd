@@ -414,7 +414,7 @@ func _build_tab_arbitrage(host: Control) -> void:
 	var price_list := VBoxContainer.new()
 	price_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	price_list.add_theme_constant_override("separation", TAB0_ROW_SEP)
-	price_scroll.add_child(price_list)
+	_tb.wrap_scroll_content(price_scroll, price_list, 14)
 
 	_price_rows.clear()
 	for idx in range(POOL_PRICE_ROWS):
@@ -493,7 +493,7 @@ func _build_tab_arbitrage(host: Control) -> void:
 	var arb_list := VBoxContainer.new()
 	arb_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arb_list.add_theme_constant_override("separation", TAB0_ROW_SEP)
-	arb_scroll.add_child(arb_list)
+	_tb.wrap_scroll_content(arb_scroll, arb_list, 14)
 
 	_arb_rows.clear()
 	_arb_row_targets.clear()
@@ -636,7 +636,7 @@ func _build_tab_buy_orders(host: Control) -> void:
 	_order_rows_vbox = VBoxContainer.new()
 	_order_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_order_rows_vbox.add_theme_constant_override("separation", TAB1_ROW_SEP)
-	scroll.add_child(_order_rows_vbox)
+	_tb.wrap_scroll_content(scroll, _order_rows_vbox, 14)
 
 	var guide_row := HBoxContainer.new()
 	guide_row.add_theme_constant_override("separation", 10)
@@ -776,7 +776,7 @@ func _build_tab_overview(host: Control) -> void:
 	var ov_list := VBoxContainer.new()
 	ov_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ov_list.add_theme_constant_override("separation", TAB2_ROW_SEP)
-	scroll.add_child(ov_list)
+	_tb.wrap_scroll_content(scroll, ov_list, 14)
 
 	_overview_rows.clear()
 	_overview_row_targets.clear()
