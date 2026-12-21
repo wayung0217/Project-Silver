@@ -1083,3 +1083,18 @@
   3. `game_session.gd` 修正 `SeaChart.shortest_route` 呼叫、整數向上取整航日、移除檔尾殘留字元，以及五大商圈門檻整數鍵查詢（原誤查字串鍵顯示 `/1200`，修正為 `0/50`、`50/350`）。
   4. 視覺審圖與閘門攔截修正：`MacroScopeTabBar` 加寬至 `486px`（防「公私信息差對照」省略號）、牙行切換鈕改 `56×32 / 14px`（防單字「米」裁切與字級低於 14px）、走勢圖虛線標籤避開頂緣重疊、市場右欄三卡收緊防壓力態溢位、斑馬底色改低透明度 `0.16` 消除 `flat_web` 並壓低留白率至 `47.8%～56.3%`、空態「無持倉／無庫存」黑名單詞改為「賣出：尚待備貨」。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張大滿貫視覺閘門與其餘未修改場景由 `.github/workflows/godot-visual-ci.yml` 雲端自動把關。
+
+## 2026-12-21｜G9D Stage 4 收官（五步自動貿易流水線、左三右七雙分頁決策工作台與 Stage 3 牙行航速微清掃）
+- **內容**：
+  - **Batch 1 雙邊核心（本地 Checkpoint `8e81305`）**：Python（`src/silver_sim/auto_route.py`、`tavern.py`、`pirate_director.py`、`world.py`）與 Godot（`godot/core/shipping/auto_route.gd`、`tavern.gd`、`pirate_director.gd`、`world.gd`、`player_industry_rules.gd`）1:1 零浮點實作五步靠港一條龍流水線（① 商棧水線卸貨＋含稅成本 `+5%` 保本賣出 → ② 船塢自動保養 → ③ 酒館補員＋先商棧後市場限價補軍械 → ④ 商棧保留底倉裝船＋保命底金擋超買 → ⑤ 卡港缺員／連續 2 圈零成交自動暫停止血並推送 `NotificationCenter`）；支援遇寇三準則背景自動接戰（`auto_delegate=true`、不強彈大視窗、可手動接管、戰後生還續航）；新增 `route_pnl_bucket`（差額同步自船隊總帳，暫停恢復保留、範本覆蓋與手動重置歸零）及舊存檔缺新欄無損相容；所有預設門檻集中於 `godot/config/m7_m72_rules.json`（零浮點），`data/economy_rules.json` 維持 0 修改。
+  - **Batch 2 UI 重構與 Stage 3 微清掃**：重構 `auto_route_modal.gd` 為「左三右七・雙分頁」低點擊決策工作台（左欄雙物理量表、環形站點鏈含淺港 `駁` 字朱印、2×2 單圈回本底線、航線範本儲存／複製他隊；右分頁一提供上站來貨一鍵保本賣／本站特產一鍵買晶片、上下騰裝因果分區、三級非全知行情參照［僅一級顯示圓珠］與 M7-3 物件池＋跨 Tick 原地行情更新；右分頁二收納 2×2 後勤規格格、成交簡誌與標準縱向 `UIIncomeStatement`）；`game_session.gd` 牙行急單榜 ETA 移除寫死除數 `12`，改用實際船隊航速或設定檔 `broker_guild.fallback_daily_speed_grids`；`world_map_screen.gd` 補齊點擊 `auto_route` 通知跳轉。
+- **已執行並通過（本地）**：
+  - Python：`pytest tests/test_auto_route.py` **6/6 passed**；`mypy --strict` 于 `auto_route.py`／`tavern.py`／`pirate_director.py` **0 errors**（`world.py` 仍有 8 條未觸碰之既有歷史 untyped-def 提示）；`gen_godot_golden.py --check` **31/31**。
+  - Godot 核心與回歸：`golden_runner.gd` **396,301/396,301**（`0` 誤差）；`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd`（複驗通過，含舊存檔回退與續跑 10 天 `StrictJson` 0 位元組差異）；`g7b_batch3_autoroute_ui_smoke.gd`、`g9b_stage2_core_parity.gd`（3/3）、`g9b_batch3_stage2_ui_smoke.gd`、`g9c_batch1_macro_stats_parity.gd`（4/4）、`g9c_stage3_dual_ledger_and_market_smoke.gd`、`m6_ui_smoke_runner.gd`（`day=26`、`redlines=0`、零錯誤）全數通過。
+  - 靜態／資產稽核：JSON 零浮點檢查 PASS、`check_strict_json.gd` **9/9 PASS**、磁碟 100 張 PNG 全數被 `ui_theme_palette.json` 引用（`0` 孤兒貼圖，`auto_route_modal.gd` `StyleBoxFlat=0`、`blacklist=0`）。
+  - 視覺 X 光閘門：`run_visual_gate.sh --enforce` 雙解析度（1920×1080／2560×1440）三態（`empty/normal/stress`）於 `world_map_hud`／`broker_guild_prices`（首輪 12/12 PASS 6/6）與 `auto_route`／`auto_route_logistics`（複檢 **12/12 PASS 6/6**）全數通過（`xray_defects=0, flat=0, blacklist=0, kv_gt3=0`），已用 `view_file` 親眼檢視原圖與 `_xray.png`。
+- **踩坑與修正（皆於本地提交前攔截修復）**：
+  1. `auto_route_modal.gd` 初版呼叫不存在之 `ThemeBuilder`／`UIPaperGridFrame` 舊方法名（`apply_bold_font` 等、`get_content_host()`），修正為正式 API。
+  2. `game_session.gd` 計算單圈駁船規費誤呼 `estimate_fee_for_fleet`（修正為 `estimate_arrival_penalty`）；`m6_ui_smoke_runner.gd` 攔截二級延遲行情誤讀 `.prices`（改用 `current_price_big()`）及保命底金 `"0.00"` 被正數限價解析器誤擋。
+  3. 首輪視覺審圖攔截：① 站點鏈與日誌 `VBoxContainer` 缺 `SIZE_EXPAND_FILL` 致捲軸區折疊為 `0px`；② `單圈水手薪資` 誤查不存在設定鍵顯示 `0.00`（改讀 `fl.crew_wage_per_day` 後正常態顯示 `132.00 兩`、壓力態 `264.00 兩`）；③ 13 個互動按鈕／選單字級低於 `14px` 致 6 題計分卡僅得 `5/6`（全數升至 `14px`、補齊 `65%`/`95%` 修船選項、左欄加寬至 `446px` 後複檢達 **12/12 PASS 6/6**）。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫與其餘未觸碰測試交由 `.github/workflows/godot-visual-ci.yml` 把關；另誠實紀錄既有歷史地名漂移（`g7b_batch1_core_parity.gd` 寫死已改名之 `"fuzhou"`，未動凍結 `data/`）。

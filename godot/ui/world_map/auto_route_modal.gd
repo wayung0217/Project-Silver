@@ -29,7 +29,7 @@ const DEFAULT_MODAL_Y: int = 80
 const DEFAULT_MODAL_W: int = 1480
 const DEFAULT_MODAL_H: int = 960
 const FRAME_MARGIN_PX: int = 36
-const LEFT_COL_WIDTH_PX: float = 428.0
+const LEFT_COL_WIDTH_PX: float = 446.0
 const SCROLL_GUTTER_PX: int = 16
 const DEFAULT_STOP_ACTION_QTY_UNITS: int = 10
 const MAX_ACTION_QTY_UNITS: int = 99999
@@ -50,8 +50,8 @@ const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
 const CARD_SELECTED_TINT := Color(0.91, 0.86, 0.76, 1.0)
 const CARD_ZONE_TINT := Color(0.93, 0.90, 0.84, 1.0)
 
-const REPAIR_THR_OPTS: Array = [50, 60, 70, 80, 90]
-const REPAIR_TGT_OPTS: Array = [80, 90, 100]
+const REPAIR_THR_OPTS: Array = [50, 60, 65, 70, 80, 90]
+const REPAIR_TGT_OPTS: Array = [80, 90, 95, 100]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -337,6 +337,8 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	left_col.add_child(chain_frame)
 
 	var cvb := VBoxContainer.new()
+	cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cvb.add_theme_constant_override("separation", 6)
 	chain_frame.body_container().add_child(cvb)
 
@@ -349,13 +351,13 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_edit_route_name.max_length = ROUTE_NAME_MAX_CHARS
 	_edit_route_name.placeholder_text = "輸入航線名稱"
 	_edit_route_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_route_name.custom_minimum_size = Vector2(0.0, 28.0)
-	_edit_route_name.add_theme_font_size_override("font_size", 13)
+	_edit_route_name.custom_minimum_size = Vector2(0.0, 30.0)
+	_edit_route_name.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_edit_route_name)
 	_edit_route_name.text_changed.connect(_on_route_name_changed)
 	nm_row.add_child(_edit_route_name)
 
-	_btn_clear = _make_btn("BtnClearStops", "清空站點", 84.0, 28.0, false, clear_route)
+	_btn_clear = _make_btn("BtnClearStops", "清空站點", 84.0, 30.0, false, clear_route)
 	nm_row.add_child(_btn_clear)
 
 	var chain_hdr := HBoxContainer.new()
@@ -370,12 +372,12 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_opt_add_port = OptionButton.new()
 	_opt_add_port.name = "OptAddStopPort"
 	_opt_add_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_add_port.custom_minimum_size = Vector2(0.0, 30.0)
+	_opt_add_port.custom_minimum_size = Vector2(0.0, 32.0)
 	_opt_add_port.clip_text = true
-	_opt_add_port.add_theme_font_size_override("font_size", 12)
+	_opt_add_port.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_opt_add_port)
 	add_row.add_child(_opt_add_port)
-	_btn_add_stop = _make_btn("BtnAddStop", "新增停靠港", 104.0, 30.0, false, func() -> void: add_stop(""))
+	_btn_add_stop = _make_btn("BtnAddStop", "新增停靠港", 108.0, 32.0, false, func() -> void: add_stop(""))
 	add_row.add_child(_btn_add_stop)
 
 	# 3. 單圈回本底線 2x2 規格格
@@ -526,8 +528,8 @@ func _build_tab_schedule(host: Control) -> void:
 	_chips_specialty_row.add_theme_constant_override("v_separation", 4)
 	spec_row.add_child(_chips_specialty_row)
 	_opt_other_good = OptionButton.new()
-	_opt_other_good.custom_minimum_size = Vector2(118.0, 28.0)
-	_opt_other_good.add_theme_font_size_override("font_size", 12)
+	_opt_other_good.custom_minimum_size = Vector2(118.0, 30.0)
+	_opt_other_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_opt_other_good)
 	spec_row.add_child(_opt_other_good)
 	_btn_other_good_add = _make_btn("BtnAddOtherGood", "其他貨品", 82.0, 28.0, false, _on_add_other_good_buy)
@@ -722,7 +724,7 @@ func _build_tab_logistics(host: Control) -> void:
 	r4b.add_child(_opt_doctrine)
 	_chk_empty_pause = CheckBox.new()
 	_chk_empty_pause.text = "連空 2 圈暫停"
-	_chk_empty_pause.add_theme_font_size_override("font_size", 13)
+	_chk_empty_pause.add_theme_font_size_override("font_size", 14)
 	_chk_empty_pause.toggled.connect(func(v: bool) -> void:
 		if _syncing_controls:
 			return
@@ -742,6 +744,8 @@ func _build_tab_logistics(host: Control) -> void:
 	log_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bot_split.add_child(log_frame)
 	var log_wrap := VBoxContainer.new()
+	log_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_wrap.add_theme_constant_override("separation", 6)
 	log_frame.body_container().add_child(log_wrap)
 	log_wrap.add_child(_make_label("近期靠港成交簡誌", 15, INK_DARK, true))
@@ -755,6 +759,8 @@ func _build_tab_logistics(host: Control) -> void:
 	pnl_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bot_split.add_child(pnl_frame)
 	var pnl_wrap := VBoxContainer.new()
+	pnl_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pnl_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pnl_wrap.add_theme_constant_override("separation", 6)
 	pnl_frame.body_container().add_child(pnl_wrap)
 	var pnl_hdr := HBoxContainer.new()
@@ -1243,12 +1249,12 @@ func _render_schedule_tab() -> void:
 					incoming_gids.append(gid_in)
 	if not incoming_gids.is_empty():
 		var btn_all := _make_btn("ChipSellAllIncoming", "全數保本賣出上站來貨", 172.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
-		btn_all.add_theme_font_size_override("font_size", 12)
+		btn_all.add_theme_font_size_override("font_size", 14)
 		_chips_incoming_row.add_child(btn_all)
 		for g_in in incoming_gids:
 			var g_s: String = String(g_in)
 			var cb := _make_btn("ChipSell_%s" % g_s, "賣：%s" % _session.good_name_zh(g_s), 76.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
-			cb.add_theme_font_size_override("font_size", 12)
+			cb.add_theme_font_size_override("font_size", 14)
 			_chips_incoming_row.add_child(cb)
 	else:
 		_chips_incoming_row.add_child(_make_label("前序站尚無買入或裝船貨品", 12, INK_SUB))
@@ -1260,7 +1266,7 @@ func _render_schedule_tab() -> void:
 		var sp_gid: String = String(sp.get("good_id", ""))
 		var sp_nm: String = String(sp.get("name_zh", sp_gid))
 		var sb := _make_btn("ChipBuy_%s" % sp_gid, "買：%s" % sp_nm, 78.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
-		sb.add_theme_font_size_override("font_size", 12)
+		sb.add_theme_font_size_override("font_size", 14)
 		_chips_specialty_row.add_child(sb)
 
 	# 分組渲染動作列（上半區：卸棧＋賣出；下半區：裝船＋買入）
@@ -1333,7 +1339,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 
 	var opt_good := OptionButton.new()
 	opt_good.custom_minimum_size = Vector2(96.0, 26.0)
-	opt_good.add_theme_font_size_override("font_size", 12)
+	opt_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(opt_good)
 	var g_opts: Array = _last_data.get("good_options", []) as Array
 	for gi in range(g_opts.size()):
@@ -1383,7 +1389,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		var chk_keep := CheckBox.new()
 		chk_keep.text = "底倉"
 		chk_keep.button_pressed = bool(act.get("keep_floor_enabled", false))
-		chk_keep.add_theme_font_size_override("font_size", 12)
+		chk_keep.add_theme_font_size_override("font_size", 14)
 		chk_keep.toggled.connect(func(v: bool) -> void:
 			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["keep_floor_enabled"] = v
 			_dirty = true
@@ -1403,7 +1409,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		var chk_unlim := CheckBox.new()
 		chk_unlim.text = "不限"
 		chk_unlim.button_pressed = bool(act.get("unlimited_qty", true))
-		chk_unlim.add_theme_font_size_override("font_size", 12)
+		chk_unlim.add_theme_font_size_override("font_size", 14)
 		chk_unlim.toggled.connect(func(v: bool) -> void:
 			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
 			d["unlimited_qty"] = v
@@ -1424,7 +1430,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			var chk_cb := CheckBox.new()
 			chk_cb.text = "保本+5%"
 			chk_cb.button_pressed = bool(act.get("protect_cost_basis", false))
-			chk_cb.add_theme_font_size_override("font_size", 12)
+			chk_cb.add_theme_font_size_override("font_size", 14)
 			chk_cb.tooltip_text = "啟用時以船艙含稅平均成本加 5% 作為最低稅後賣出底價"
 			chk_cb.toggled.connect(func(v: bool) -> void:
 				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["protect_cost_basis"] = v
@@ -1443,10 +1449,10 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		hb.add_child(e_px)
 		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
 			var bm := _make_btn("BtnPxDown_%d_%d" % [stop_idx, action_idx], "-10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, -10))
-			bm.add_theme_font_size_override("font_size", 12)
+			bm.add_theme_font_size_override("font_size", 14)
 			hb.add_child(bm)
 			var bp := _make_btn("BtnPxUp_%d_%d" % [stop_idx, action_idx], "+10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, 10))
-			bp.add_theme_font_size_override("font_size", 12)
+			bp.add_theme_font_size_override("font_size", 14)
 			hb.add_child(bp)
 
 	var sp := Control.new()

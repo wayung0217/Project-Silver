@@ -6977,22 +6977,22 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 		if o_snap != null and o_snap.observed_tick > 0:
 			var tpd: int = maxi(1, ticks_per_day())
 			var age_days: int = maxi(0, _world.current_tick() - o_snap.observed_tick) / tpd
-			var px_map: Dictionary = o_snap.prices
-			if px_map.has(good_id):
-				var old_bf: Array = BigFrac.from_int_frac(px_map[good_id] as PackedInt64Array)
-				var old_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(old_bf, m_scale_bf))
-				var old_txt: String = format_money_raw(old_raw, HUD_SILVER_DECIMALS)
-				return {
-					"tier": "delayed",
-					"has_bead": false,
-					"bead_pct": 50,
-					"age_days": age_days,
-					"price_raw": old_raw,
-					"base_raw": base_raw,
-					"price_text": old_txt,
-					"base_text": base_txt,
-					"label": "舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt],
-				}
+			if o_snap.stocks_by_good.has(good_id):
+				var old_bf: Array = o_snap.current_price_big(good_id)
+				if not old_bf.is_empty():
+					var old_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(old_bf, m_scale_bf))
+					var old_txt: String = format_money_raw(old_raw, HUD_SILVER_DECIMALS)
+					return {
+						"tier": "delayed",
+						"has_bead": false,
+						"bead_pct": 50,
+						"age_days": age_days,
+						"price_raw": old_raw,
+						"base_raw": base_raw,
+						"price_text": old_txt,
+						"base_text": base_txt,
+						"label": "舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt],
+					}
 	return {
 		"tier": "fog",
 		"has_bead": false,
@@ -7064,8 +7064,8 @@ func compute_auto_route_loop_metrics(fleet_id: String, stop_port_ids: Array) -> 
 	out["leg_days_by_stop"] = leg_days
 	if n >= 2:
 		var total_days: int = maxi(1, (total_ticks + tpd - 1) / tpd)
-		var daily_wage_bf: Array = BigFrac.from_int_frac(_world.config().get("crew_wage_per_sailor_per_day", IntFrac.zero()) as PackedInt64Array)
-		var daily_wage_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(BigFrac.mul(daily_wage_bf, BigFrac.from_int(fl.total_crew)), BigFrac.from_int(money_scale())))
+		var daily_wage_bf: Array = BigFrac.from_int_frac(fl.crew_wage_per_day)
+		var daily_wage_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(daily_wage_bf, BigFrac.from_int(money_scale())))
 		out["loop_total_days"] = total_days
 		out["loop_total_ticks"] = total_ticks
 		out["loop_sailor_wages_raw"] = maxi(0, daily_wage_raw * total_days)
@@ -7628,7 +7628,7 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 	var cash_floor_raw: int = int(ui_spec.get("account_cash_reserve_floor_raw", def_cash_floor_raw))
 	if ui_spec.has("account_cash_reserve_floor_text"):
 		var cf_s: String = String(ui_spec.get("account_cash_reserve_floor_text", "")).strip_edges()
-		if cf_s.is_empty():
+		if cf_s.is_empty() or cf_s == "0" or cf_s == "0.0" or cf_s == "0.00":
 			cash_floor_raw = 0
 		else:
 			var cf_r: Dictionary = parse_price_limit_text_to_big_frac(cf_s)
