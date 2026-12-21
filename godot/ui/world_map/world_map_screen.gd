@@ -372,6 +372,8 @@ func _build_scene_nodes() -> void:
 	_dev_console_panel.setup(_session, _assets, _tb)
 	_dev_console_panel.world_state_mutated.connect(_on_drawer_world_mutated)
 	_dev_console_panel.advance_days_requested.connect(_on_dev_advance_days_requested)
+	_dev_console_panel.naval_battle_triggered.connect(open_naval_combat_modal)
+	_dev_console_panel.fleet_hint_provider = func() -> String: return _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
 
 	_build_toast_banner(hud_root, top_h, sb_w)
 	_build_stage2_hud(hud_root, top_h, sb_w)

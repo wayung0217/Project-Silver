@@ -207,6 +207,7 @@ jobs:
               g7b_batch3_autoroute_ui_smoke.gd
               g7c_batch3_broker_guild_ui_smoke.gd
               g9b_batch3_stage2_ui_smoke.gd
+              g9b_dev_naval_sandbox_smoke.gd
           - shard: saveload-and-stability
             scripts: >-
               g6b_batch1_saveload_parity.gd

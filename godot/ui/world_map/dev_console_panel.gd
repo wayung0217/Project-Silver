@@ -6,6 +6,8 @@ extends PanelContainer
 signal world_state_mutated(status_msg: String)
 signal advance_days_requested(days: int)
 signal panel_closed()
+## 沙盒觸發海戰後請上層關閉面板並開啟海戰戰術面板。
+signal naval_battle_triggered(battle_id: String)
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -28,6 +30,13 @@ const CLOSE_BTN_SIZE: float = 26.0
 const DEFAULT_GRANT_TAELS: int = 1000000
 const DEFAULT_STEP_SHORT_DAYS: int = 1
 const DEFAULT_STEP_LONG_DAYS: int = 10
+## 海戰沙盒區塊（開發者測試用，不受正式 UI 契約約束）。
+const SANDBOX_PRESETS: Array = [
+	["light", "觸發海戰：單寇輕戰（蘭查蘭 1）"],
+	["medium", "觸發海戰：雙寇中戰（蘭查蘭 1 ＋ 關船 1）"],
+	["heavy", "觸發海戰：四寇大戰（蘭查蘭 2 ＋ 關船 2）"],
+]
+const SANDBOX_SECTION_TITLE: String = "Stage 2 海戰沙盒"
 const DEFAULT_TICKS_PER_DAY: int = 24
 
 var _session: GameSession = null
@@ -59,6 +68,16 @@ var _btn_grant: Button = null
 var _btn_step_short: Button = null
 var _btn_step_long: Button = null
 var _btn_close: Button = null
+var _sbx_fleet_opt: OptionButton = null
+var _sbx_type_opt: OptionButton = null
+var _sbx_info_lbl: Label = null
+var _sbx_btn_add: Button = null
+var _sbx_btn_fill: Button = null
+var _sbx_preset_btns: Dictionary = {}
+var _sbx_fleet_ids: Array = []
+var _sbx_selected_fleet_id: String = ""
+## 由上層注入：回傳目前船隊欄選中船隊編號，供沙盒選擇器預設。
+var fleet_hint_provider: Callable = Callable()
 
 var _short_days: int = DEFAULT_STEP_SHORT_DAYS
 var _long_days: int = DEFAULT_STEP_LONG_DAYS
@@ -320,6 +339,8 @@ func _build_ui() -> void:
 	_btn_step_long.pressed.connect(_on_step_long_pressed)
 	step_row.add_child(_btn_step_long)
 
+	_build_naval_sandbox_section()
+
 	_last_action_lbl = Label.new()
 	_last_action_lbl.name = "DevConsoleStatusLabel"
 	_last_action_lbl.text = "快捷鍵：反引號 ` 開關此測試司（正式發佈版自動關閉）"
@@ -389,6 +410,147 @@ func _build_ui() -> void:
 	m_wrap.add_child(_trader_rank_rows_box)
 
 	_sync_tab_state()
+
+
+func _build_naval_sandbox_section() -> void:
+	var title := Label.new()
+	title.text = SANDBOX_SECTION_TITLE
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", _assets.color_of("ledger_section_ink"))
+	_page_tools.add_child(title)
+
+	_sbx_fleet_opt = OptionButton.new()
+	_sbx_fleet_opt.name = "DevSandboxFleetOption"
+	_sbx_fleet_opt.add_theme_font_size_override("font_size", 13)
+	_sbx_fleet_opt.item_selected.connect(_on_sandbox_fleet_selected)
+	_page_tools.add_child(_sbx_fleet_opt)
+
+	_sbx_info_lbl = Label.new()
+	_sbx_info_lbl.name = "DevSandboxInfoLabel"
+	_sbx_info_lbl.add_theme_font_size_override("font_size", 12)
+	_sbx_info_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_sbx_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_page_tools.add_child(_sbx_info_lbl)
+
+	_sbx_type_opt = OptionButton.new()
+	_sbx_type_opt.name = "DevSandboxShipTypeOption"
+	_sbx_type_opt.add_theme_font_size_override("font_size", 13)
+	for opt_v in _session.dev_naval_ship_type_options():
+		var opt: Dictionary = opt_v
+		_sbx_type_opt.add_item(String(opt["name"]))
+		_sbx_type_opt.set_item_metadata(_sbx_type_opt.item_count - 1, String(opt["id"]))
+	_page_tools.add_child(_sbx_type_opt)
+
+	_sbx_btn_add = _make_sandbox_button("BtnDevSandboxAddShip", "＋加入此船至船隊")
+	_sbx_btn_add.pressed.connect(_on_sandbox_add_pressed)
+	_sbx_btn_fill = _make_sandbox_button("BtnDevSandboxFill", "一鍵補滿該隊水手＆軍械")
+	_sbx_btn_fill.pressed.connect(_on_sandbox_fill_pressed)
+	for pr_v in SANDBOX_PRESETS:
+		var pr: Array = pr_v
+		var b := _make_sandbox_button("BtnDevSandboxBattle_%s" % String(pr[0]), String(pr[1]))
+		b.pressed.connect(_on_sandbox_battle_pressed.bind(String(pr[0])))
+		_sbx_preset_btns[String(pr[0])] = b
+
+
+func _make_sandbox_button(nm: String, txt: String) -> Button:
+	var b := Button.new()
+	b.name = nm
+	b.text = txt
+	b.custom_minimum_size = Vector2(0.0, STEP_BTN_HEIGHT)
+	b.add_theme_font_size_override("font_size", 13)
+	_tb.style_secondary_button(b, [8, 4], "regular")
+	_page_tools.add_child(b)
+	return b
+
+
+## 沙盒船隊選擇器：僅在船隊編號清單變動時重建選項（M7-3：不在展開時 clear）；平時只更新摘要。
+func _refresh_naval_sandbox() -> void:
+	if _sbx_fleet_opt == null or _session == null or not _session.is_ready():
+		return
+	var rows: Array = _session.dev_naval_fleet_rows()
+	var ids: Array = []
+	for r_v in rows:
+		ids.append(String((r_v as Dictionary)["fleet_id"]))
+	if ids != _sbx_fleet_ids and not _sbx_fleet_opt.get_popup().visible:
+		_sbx_fleet_ids = ids
+		if _sbx_selected_fleet_id.is_empty() or not ids.has(_sbx_selected_fleet_id):
+			var hint: String = String(fleet_hint_provider.call()) if fleet_hint_provider.is_valid() else ""
+			_sbx_selected_fleet_id = hint if ids.has(hint) else (String(ids[0]) if not ids.is_empty() else "")
+		_sbx_fleet_opt.clear()
+		for r_v in rows:
+			_sbx_fleet_opt.add_item(String((r_v as Dictionary)["display_name"]))
+		var sel_i: int = ids.find(_sbx_selected_fleet_id)
+		if sel_i >= 0:
+			_sbx_fleet_opt.select(sel_i)
+	var sm: Dictionary = _session.dev_naval_fleet_summary(_sbx_selected_fleet_id)
+	var ok: bool = bool(sm.get("ok", false))
+	if ok:
+		_sbx_info_lbl.text = "艦數（%d/%d）　水手 %d／%d 人　軍械 %d／%d 點%s" % [
+			int(sm["ship_count"]), int(sm["max_ships"]), int(sm["crew"]), int(sm["max_crew"]),
+			int(sm["armory_pts"]), int(sm["armory_cap"]), "　交戰中" if bool(sm["in_combat"]) else ""]
+	else:
+		_sbx_info_lbl.text = "無可選船隊"
+	var allowed: bool = _session.is_dev_console_allowed() and ok
+	_sbx_btn_add.disabled = not allowed
+	_sbx_btn_fill.disabled = not allowed
+	for k in _sbx_preset_btns:
+		(_sbx_preset_btns[k] as Button).disabled = not allowed
+
+
+func _sandbox_report(res: Dictionary) -> void:
+	var msg: String = String(res.get("message", ""))
+	set_status_message(msg, bool(res.get("ok", false)))
+	_refresh_naval_sandbox()
+	if bool(res.get("ok", false)):
+		world_state_mutated.emit(msg)
+
+
+func _on_sandbox_fleet_selected(idx: int) -> void:
+	if idx >= 0 and idx < _sbx_fleet_ids.size():
+		_sbx_selected_fleet_id = String(_sbx_fleet_ids[idx])
+	_refresh_naval_sandbox()
+
+
+func _on_sandbox_add_pressed() -> void:
+	var ti: int = _sbx_type_opt.selected
+	if ti < 0:
+		return
+	trigger_sandbox_add_ship(_sbx_selected_fleet_id, String(_sbx_type_opt.get_item_metadata(ti)))
+
+
+func _on_sandbox_fill_pressed() -> void:
+	trigger_sandbox_fill(_sbx_selected_fleet_id)
+
+
+func _on_sandbox_battle_pressed(preset: String) -> void:
+	trigger_sandbox_battle(_sbx_selected_fleet_id, preset)
+
+
+func trigger_sandbox_add_ship(fleet_id: String, ship_type_id: String) -> Dictionary:
+	var res: Dictionary = _session.execute_dev_add_ship_to_fleet(fleet_id, ship_type_id)
+	_sandbox_report(res)
+	return res
+
+
+func trigger_sandbox_fill(fleet_id: String) -> Dictionary:
+	var res: Dictionary = _session.execute_dev_fill_fleet_crew_armory(fleet_id)
+	_sandbox_report(res)
+	return res
+
+
+func trigger_sandbox_battle(fleet_id: String, preset: String) -> Dictionary:
+	var res: Dictionary = _session.execute_dev_trigger_pirate_battle(fleet_id, preset)
+	_sandbox_report(res)
+	if bool(res.get("ok", false)):
+		close_panel()
+		naval_battle_triggered.emit(String(res.get("battle_id", "")))
+	return res
+
+
+func select_sandbox_fleet(fleet_id: String) -> void:
+	_sbx_selected_fleet_id = fleet_id
+	_sbx_fleet_ids = []
+	_refresh_naval_sandbox()
 
 
 func _add_ledger_row(parent: VBoxContainer, row_idx: int, highlight: bool) -> HBoxContainer:
@@ -517,6 +679,7 @@ func refresh() -> void:
 
 	if ready:
 		_refresh_telemetry()
+	_refresh_naval_sandbox()
 
 
 func _make_tele_lbl(txt: String, w_px: int, right_align: bool, is_bold: bool = false) -> Label:

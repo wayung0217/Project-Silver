@@ -1061,3 +1061,8 @@
 - **已執行並通過（本地）**：新增 `g9b_batch3_stage2_ui_smoke.gd`；`g9b_stage2_core_parity.gd`；既有 12 支非黃金 Godot 測試；`golden_runner.gd` `396,301/396,301`；`check_strict_json.gd` 9/9；`ui_asset_and_code_audit.py` 100 張；`run_visual_gate.sh --enforce` 六個受影響場景（naval_combat／tavern／battle_report／world_map_hud／city_interior／yamen_treasury）雙解析度三態 36/36，X 光 0、扁平 0、黑名單 0、KV>3 0。
 - **踩坑**：①戰報摘要洩漏內部船 id（`player_ship_1`），閘門黑名單攔截，改由門面層轉為「我方船艦／海寇船艦」；②訊息橫幅深底配深字（對比 1.08:1）改用色盤淺米字；③船隊欄卡高估值（160）低於實高（164）造成捲軸底緣切半字，改為實高；④橫幅蓋住戰報彈窗關閉扣，訊息匣改置於彈窗層之下。
 - **未完成／交雲端**：全庫 22 場景大滿貫與其餘場景由 CI 把關；快照播種之多艦壓力戰為視覺用資料。
+
+## 2026-12-21｜G9B 開發者「Stage 2 海戰沙盒」測試工具
+- **內容**：反引號開發面板新增海戰沙盒區塊（`dev_console_panel.gd`＋`GameSession.execute_dev_*`）：指定船隊加入 8 種船型、一鍵補滿水手與軍械、三顆一鍵海寇戰（輕／中／大，走真實 `NavalCombat.start_battle`）。不改核心規則、`data/`、黃金基準；加船需在港且未交戰。
+- **已執行並通過**：新增 `g9b_dev_naval_sandbox_smoke.gd`（加船→補滿→四寇戰→打到結束→跨日→戰報，守恆五紅線 0）；`check_strict_json.gd`、`m6_batch1_smoke.gd`、`g9b_batch3_stage2_ui_smoke.gd`。
+- **未做**：全庫回歸／黃金／視覺閘門（開發面板不在閘門內，交雲端）。

@@ -6529,6 +6529,195 @@ func execute_dev_grant_player_silver(taels: int = -1) -> Dictionary:
 	}
 
 
+# ── Stage 2 海戰沙盒（僅開發者測試面板；不改正式玩法規則）──────────────────
+
+## 沙盒海寇預設編隊：{預設代碼: [[船型代碼, 艘數], ...]}（開發者測試用，非正式遊戲數值）。
+const DEV_BATTLE_PRESETS: Dictionary = {
+	"light": [["lancaran", 1]],
+	"medium": [["lancaran", 1], ["sekibune", 1]],
+	"heavy": [["lancaran", 2], ["sekibune", 2]],
+}
+const DEV_BATTLE_BAND_ID: String = "dev_sandbox_band"
+const DEV_BATTLE_BAND_NAME: String = "測試海寇"
+const DEV_BATTLE_LOCATION_SUFFIX: String = "測試海域"
+const DEV_SHIP_ID_PREFIX: String = "dev_ship_"
+## 船號撞號時之最大重試次數（開發者測試用）。
+const DEV_SHIP_ID_RETRY_MAX: int = 256
+const DEV_PIRATE_SHIP_ID_PREFIX: String = "dev_pir_"
+const DEV_ARMORY_PTS_PER_CREW: int = 100
+const DEV_DEFAULT_CIRCLE_GOV_ID: String = "circle_ming"
+var _dev_ship_seq: int = 0
+var _dev_battle_seq: int = 0
+
+
+## 沙盒：本號全部船隊摘要列（艦數／上限、水手、軍械）。
+func dev_naval_fleet_rows() -> Array:
+	var rows: Array = []
+	if _world == null:
+		return rows
+	for fl_v in all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		rows.append(dev_naval_fleet_summary(fl.fleet_id))
+	return rows
+
+
+func dev_naval_fleet_summary(fleet_id: String) -> Dictionary:
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null or _world == null or _world.naval_combat() == null:
+		return {"ok": false}
+	var max_ships: int = int(_world.naval_combat().config().get("max_ships_per_fleet", 0))
+	return {
+		"ok": true,
+		"fleet_id": fleet_id,
+		"display_name": fleet_display_name(fl),
+		"ship_count": fl.ships.size(),
+		"max_ships": max_ships,
+		"crew": fl.total_crew,
+		"max_crew": fl.total_max_crew,
+		"armory_pts": fl.armory_pts,
+		"armory_cap": fl.armory_pts_cap,
+		"in_combat": fl.in_combat,
+		"docked": fl.status == Fleet.STATUS_DOCKED,
+	}
+
+
+## 沙盒：資料檔全部船型選項 [{id,name}]（依 ships.json 順序）。
+func dev_naval_ship_type_options() -> Array:
+	var out: Array = []
+	for st_v in (_bundle.get("ship_types", []) as Array):
+		var st: Dictionary = st_v
+		out.append({"id": String(st.get("ship_type_id", "")), "name": String(st.get("name_zh_tw", ""))})
+	return out
+
+
+func _dev_ship_type_spec(ship_type_id: String) -> Dictionary:
+	var sb = _world.shipbuilding_manager()
+	if sb == null:
+		return {}
+	var spec_v: Variant = sb.ship_types().get(ship_type_id, null)
+	return spec_v as Dictionary if spec_v is Dictionary else {}
+
+
+func _dev_fleet_hull_scale(fl: Fleet.FleetInstance) -> int:
+	return int((fl.ships[0] as Dictionary)["hull_scale"])
+
+
+## 沙盒：向停泊中之本號船隊直接加入 1 艘滿耐久、滿 max_crew 新船（免費、不動帳本；僅限艦數未達上限）。
+func execute_dev_add_ship_to_fleet(fleet_id: String, ship_type_id: String) -> Dictionary:
+	if not is_dev_console_allowed():
+		return {"ok": false, "message": "目前執行環境未開放開發者測試工具"}
+	if _world == null or not is_ready():
+		return {"ok": false, "message": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return {"ok": false, "message": "找不到本號船隊"}
+	if fl.in_combat:
+		return {"ok": false, "message": "船隊交戰中，無法加船"}
+	if fl.status != Fleet.STATUS_DOCKED:
+		return {"ok": false, "message": "船隊須停泊於港口才能加船"}
+	var max_ships: int = int(_world.naval_combat().config().get("max_ships_per_fleet", 0))
+	if fl.ships.size() >= max_ships:
+		return {"ok": false, "message": "艦隊已滿（%d/%d）" % [fl.ships.size(), max_ships]}
+	var spec: Dictionary = _dev_ship_type_spec(ship_type_id)
+	if spec.is_empty():
+		return {"ok": false, "message": "未知船型"}
+	var reg: Fleet.FleetRegistry = _world.fleet_registry()
+	var hull_scale: int = _dev_fleet_hull_scale(fl)
+	var added: bool = false
+	for _try in range(DEV_SHIP_ID_RETRY_MAX):
+		_dev_ship_seq += 1
+		var mk: Dictionary = Fleet.make_ship("%s%d" % [DEV_SHIP_ID_PREFIX, _dev_ship_seq], spec, int(spec["max_crew"]), hull_scale)
+		if not bool(mk.get("ok", false)):
+			return {"ok": false, "message": "造船失敗"}
+		if bool(reg.add_ship_to_fleet(fleet_id, mk["ship"]).get("ok", false)):
+			added = true
+			break
+	if not added:
+		return {"ok": false, "message": "加船失敗"}
+	var integrity: Dictionary = WorldSave.verify_world_integrity(_world)
+	if not bool(integrity.get("ok", false)):
+		return {"ok": false, "message": "加船後守恆驗算異常", "redlines": integrity.get("redlines", {})}
+	return {"ok": true, "message": "已加入 %s（艦數 %d/%d）" % [String(spec.get("name_zh_tw", ship_type_id)), fl.ships.size(), max_ships]}
+
+
+## 沙盒：一鍵補滿所選船隊全船水手至 max_crew、軍械點數至上限（免扣銀兩）。
+func execute_dev_fill_fleet_crew_armory(fleet_id: String) -> Dictionary:
+	if not is_dev_console_allowed():
+		return {"ok": false, "message": "目前執行環境未開放開發者測試工具"}
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return {"ok": false, "message": "找不到本號船隊"}
+	if fl.in_combat:
+		return {"ok": false, "message": "船隊交戰中，無法補滿"}
+	var next_ships: Array = []
+	for sh_v in fl.ships:
+		var sh: Dictionary = sh_v
+		var st: Dictionary = sh["ship_type"] as Dictionary
+		var mk: Dictionary = Fleet.make_ship(String(sh["ship_id"]), st, int(st["max_crew"]), sh["hull_scale"], sh["current_hull_raw"])
+		if not bool(mk.get("ok", false)):
+			return {"ok": false, "message": "補員失敗"}
+		next_ships.append(mk["ship"])
+	if not fl.replace_ships(next_ships):
+		return {"ok": false, "message": "補員失敗"}
+	fl.set_armory_pts(fl.armory_pts_cap)
+	var integrity: Dictionary = WorldSave.verify_world_integrity(_world)
+	if not bool(integrity.get("ok", false)):
+		return {"ok": false, "message": "補滿後守恆驗算異常", "redlines": integrity.get("redlines", {})}
+	return {"ok": true, "message": "已補滿水手 %d 人與軍械 %d 點" % [fl.total_crew, fl.armory_pts]}
+
+
+## 沙盒：對所選船隊以真實 NavalCombat.start_battle 發起海寇海戰（preset：light／medium／heavy）。
+## 該隊已在交戰中則直接回傳既有戰鬥編號。
+func execute_dev_trigger_pirate_battle(fleet_id: String, preset: String) -> Dictionary:
+	if not is_dev_console_allowed():
+		return {"ok": false, "message": "目前執行環境未開放開發者測試工具"}
+	if _world == null or not is_ready() or _world.naval_combat() == null:
+		return {"ok": false, "message": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return {"ok": false, "message": "找不到本號船隊"}
+	var existing: String = battle_id_for_player_fleet(fleet_id)
+	if not existing.is_empty():
+		return {"ok": true, "battle_id": existing, "message": "該隊已在交戰中，聚焦既有戰鬥"}
+	if not DEV_BATTLE_PRESETS.has(preset):
+		return {"ok": false, "message": "未知海戰預設"}
+	var hull_scale: int = _dev_fleet_hull_scale(fl)
+	var pir: Array = []
+	var crew_sum: int = 0
+	_dev_battle_seq += 1
+	for row_v in (DEV_BATTLE_PRESETS[preset] as Array):
+		var row: Array = row_v
+		var spec: Dictionary = _dev_ship_type_spec(String(row[0]))
+		if spec.is_empty():
+			return {"ok": false, "message": "海寇船型缺失"}
+		for _i in range(int(row[1])):
+			var psid: String = "%s%d_%d" % [DEV_PIRATE_SHIP_ID_PREFIX, _dev_battle_seq, pir.size()]
+			var mk: Dictionary = Fleet.make_ship(psid, spec, int(spec["max_crew"]), hull_scale)
+			if not bool(mk.get("ok", false)):
+				return {"ok": false, "message": "海寇造船失敗"}
+			pir.append(mk["ship"])
+			crew_sum += int(spec["max_crew"])
+	var circle_id: String = ""
+	var pg: RefCounted = _world.polity_governance()
+	var home_cid: String = ""
+	if fl.current_port_id != null:
+		home_cid = String(fl.current_port_id)
+	elif fl.voyage != null:
+		home_cid = String((fl.voyage as Dictionary)["route"]["origin"])
+	if pg != null and not home_cid.is_empty():
+		circle_id = String(pg.call("circle_of_city", home_cid))
+	if circle_id.is_empty():
+		circle_id = DEV_DEFAULT_CIRCLE_GOV_ID
+	var loc: String = "%s%s" % [node_name_zh(home_cid) if not home_cid.is_empty() else "", DEV_BATTLE_LOCATION_SUFFIX]
+	var bucket: int = int(_world.maritime_network().fleet_bucket_id(fleet_id)) if _world.maritime_network() != null else 0
+	var b: Object = _world.naval_combat().start_battle(
+		fl, DEV_BATTLE_BAND_ID, DEV_BATTLE_BAND_NAME, pir, crew_sum * DEV_ARMORY_PTS_PER_CREW,
+		circle_id, loc, bucket, _world.current_tick(), false)
+	var bid: String = String(b.battle_id)
+	set_combat_focus_battle(bid)
+	return {"ok": true, "battle_id": bid, "message": "已觸發海戰：%s（海寇 %d 艘）" % [loc, pir.size()]}
+
+
 func build_dev_console_status() -> Dictionary:
 	var cfg: Dictionary = dev_tools_config()
 	var grant_taels: int = int(cfg.get("default_silver_grant_taels", 1000000))
