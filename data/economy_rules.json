@@ -125,7 +125,10 @@
     "global_broadcast_buy_orders": true,
     "enable_local_departure_chalkboard": false,
     "local_departure_projection_weight": "0.75",
-    "local_departure_horizon_days": 7
+    "local_departure_horizon_days": 7,
+    "macro_stats_short_window_days": 30,
+    "macro_stats_long_window_days": 360,
+    "macro_stats_stale_age_days": 15
   },
   "trader_advisor": {
     "enabled": true,
@@ -1126,6 +1129,24 @@
       "unit": "遊戲日數（>= 1）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
+    },
+    "broker_intel.macro_stats_short_window_days": {
+      "purpose": "牙行雙邊日終宏觀統計引擎之短期滑動均價視窗天數（近 30 日）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2"
+    },
+    "broker_intel.macro_stats_long_window_days": {
+      "purpose": "牙行雙邊日終宏觀統計引擎之長期環形緩衝容量與滑動均價視窗天數（近 1 年）",
+      "unit": "遊戲日數（>= macro_stats_short_window_days）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2"
+    },
+    "broker_intel.macro_stats_stale_age_days": {
+      "purpose": "牙行商會分頁情報鮮度三色分級之陳舊天數門檻（>= 此天數顯示暗褐降調）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2, §3.2"
     },
     "trader_advisor.enabled": {
       "purpose": "L2 商會戰略顧問＋L1 班輪／機動雙軌總開關（關閉時退回 l4a-intel-baseline 原型）",

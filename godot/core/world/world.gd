@@ -38,6 +38,7 @@ const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
 const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
 const PolityGovernance = preload("res://core/world/polity_governance.gd")
 const OfficialProcurement = preload("res://core/world/official_procurement.gd")
+const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const Tavern = preload("res://core/world/tavern.gd")
 const NavalCombat = preload("res://core/world/naval_combat.gd")
 const PirateDirector = preload("res://core/world/pirate_director.gd")
@@ -252,6 +253,7 @@ var _official_procurement_engine: OfficialProcurement = null
 var _tavern_manager: Tavern = null
 var _naval_combat: NavalCombat = null
 var _pirate_director: PirateDirector = null
+var _broker_macro_stats: BrokerMacroStats = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 
@@ -409,6 +411,12 @@ static func create(params: Dictionary) -> Dictionary:
 		if not (pd_v is PirateDirector):
 			return _fail_res(ERR_TYPE)
 		world._pirate_director = pd_v
+
+	var bms_v: Variant = params.get("broker_macro_stats", null)
+	if bms_v != null:
+		if not (bms_v is BrokerMacroStats):
+			return _fail_res(ERR_TYPE)
+		world._broker_macro_stats = bms_v
 
 	var acc_v: Variant = params.get("accounting_engine", null)
 	if acc_v != null:
@@ -695,6 +703,10 @@ func active_round_index() -> int:
 
 func intel_sync_hook() -> Variant:
 	return _intel_sync_hook
+
+
+func broker_macro_stats() -> BrokerMacroStats:
+	return _broker_macro_stats
 
 
 func trader_ai_handler() -> Variant:
@@ -2745,6 +2757,9 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		for cid_op in _city_ids:
 			_merge_raw_map(official_procurement_raw, (_cities[cid_op] as SingleCitySimulation).consume_pending_official_procurement_consumed())
 
+	if _broker_macro_stats != null:
+		_broker_macro_stats.record_day_end(self, day_index, _current_tick)
+
 	# Step 11b：散商動態擴編週期巡檢 ＋ L2 商會顧問日終週檢
 	if _trader_ai_handler != null:
 		var ai_obj: Object = _trader_ai_handler as Object
@@ -3139,6 +3154,7 @@ func export_save_state() -> Dictionary:
 		"pirate_director": _pirate_director.export_save_state() if _pirate_director != null else null,
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
+		"broker_macro_stats": _broker_macro_stats.export_save_state() if _broker_macro_stats != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
 		"accounting": _accounting_engine.export_save_state() if _accounting_engine != null else null,
 	}
@@ -3223,6 +3239,10 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var bi_res: Dictionary = (_intel_sync_hook as Object).call("restore_save_state", st["broker_intel"] as Dictionary, price_model)
 		if not bool(bi_res.get("ok", false)):
 			return bi_res
+	if _broker_macro_stats != null:
+		var bms_res: Dictionary = _broker_macro_stats.restore_save_state(st.get("broker_macro_stats", null))
+		if not bool(bms_res.get("ok", false)):
+			return bms_res
 	if _trader_ai_handler != null and st.get("trader_ai", null) != null:
 		var ta_res: Dictionary = (_trader_ai_handler as Object).call("restore_save_state", st["trader_ai"] as Dictionary)
 		if not bool(ta_res.get("ok", false)):

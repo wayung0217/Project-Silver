@@ -40,6 +40,7 @@ const PirateDirector = preload("res://core/world/pirate_director.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
 const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
+const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const TraderAI = preload("res://core/shipping/trader_ai.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
@@ -1397,6 +1398,27 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		var pd_cfg: Dictionary = PirateDirector.make_config(pd_raw, pd_ov)
 		pirate_dir = PirateDirector.new(pd_cfg, ship_type_specs, ship_hull_scale)
 
+	var bms_short: int = BrokerMacroStats.DEFAULT_SHORT_WINDOW_DAYS
+	var bms_long: int = BrokerMacroStats.DEFAULT_LONG_WINDOW_DAYS
+	var bms_stale: int = BrokerMacroStats.DEFAULT_STALE_AGE_DAYS
+	if bi_rule_v is Dictionary:
+		var bi_d: Dictionary = bi_rule_v as Dictionary
+		bms_short = int(bi_d.get("macro_stats_short_window_days", bms_short))
+		bms_long = int(bi_d.get("macro_stats_long_window_days", bms_long))
+		bms_stale = int(bi_d.get("macro_stats_stale_age_days", bms_stale))
+	var bms_goods: Array = []
+	for g_v in active_goods:
+		bms_goods.append(String((g_v as Dictionary)["good_id"]))
+	var bms_player_id: String = String(player_id_out) if (player_id_out != null and String(player_id_out) != "") else BrokerMacroStats.DEFAULT_PLAYER_ENTITY_ID
+	var broker_macro_stats: BrokerMacroStats = BrokerMacroStats.new(
+		city_sims.keys(),
+		bms_goods,
+		bms_short,
+		bms_long,
+		bms_stale,
+		bms_player_id
+	)
+
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
 		"config": world_cfg,
@@ -1407,6 +1429,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"trader_ai_handler": trader_ai,
 		"city_expansion_handler": city_expansion_engine,
 		"intel_sync_hook": broker_intel_net,
+		"broker_macro_stats": broker_macro_stats,
 		"hull_repair_manager": hull_repair_mgr,
 		"harbor_lighterage_manager": harbor_lighterage_mgr,
 		"shipbuilding_manager": shipbuilding_mgr,
@@ -1459,6 +1482,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"city_expansion_config": ce_cfg,
 			"city_expansion_engine": city_expansion_engine,
 			"broker_intel": broker_intel_net,
+			"broker_macro_stats": broker_macro_stats,
 			"trader_advisor_config": trader_advisor_cfg,
 			"dockyard_accounts": dockyard_accounts,
 			"hull_repair_config": hull_cfg,

@@ -26,6 +26,10 @@ const DEFAULT_UNKNOWN_PORT_DAILY_DEMAND: int = 1
 const DEFAULT_CHALKBOARD_WEIGHT_NUM: int = 3
 const DEFAULT_CHALKBOARD_WEIGHT_DEN: int = 4
 const DEFAULT_CHALKBOARD_HORIZON_DAYS: int = 7
+## 預設宏觀統計引擎視窗與陳舊天數門檻（用途：舊版黃金未含新鍵時之回退；單位：日；來源：economy_rules.json 規格已定）。
+const DEFAULT_MACRO_SHORT_WINDOW_DAYS: int = 30
+const DEFAULT_MACRO_LONG_WINDOW_DAYS: int = 360
+const DEFAULT_MACRO_STALE_AGE_DAYS: int = 15
 const MIN_HORIZON_DAYS: int = 1
 ## 觸發失效快照衍生快取修剪門檻（用途：控制 _prep_cache/_sat_cache 條目上限；單位：條；來源：效能優化規格已定）。
 const CACHE_PRUNE_THRESHOLD: int = 512
@@ -110,6 +114,15 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	var chalk_days: int = int(raw.get("local_departure_horizon_days", DEFAULT_CHALKBOARD_HORIZON_DAYS))
 	if chalk_days < MIN_HORIZON_DAYS:
 		return _fail_res(ERR_VALUE)
+	var macro_short: int = int(raw.get("macro_stats_short_window_days", DEFAULT_MACRO_SHORT_WINDOW_DAYS))
+	if macro_short < MIN_HORIZON_DAYS:
+		return _fail_res(ERR_VALUE)
+	var macro_long: int = int(raw.get("macro_stats_long_window_days", DEFAULT_MACRO_LONG_WINDOW_DAYS))
+	if macro_long < macro_short:
+		return _fail_res(ERR_VALUE)
+	var macro_stale: int = int(raw.get("macro_stats_stale_age_days", DEFAULT_MACRO_STALE_AGE_DAYS))
+	if macro_stale < MIN_HORIZON_DAYS:
+		return _fail_res(ERR_VALUE)
 
 	return {
 		"ok": true,
@@ -124,6 +137,9 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"enable_local_departure_chalkboard": bool(chalk_on_v),
 			"local_departure_projection_weight": chalk_w,
 			"local_departure_horizon_days": chalk_days,
+			"macro_stats_short_window_days": macro_short,
+			"macro_stats_long_window_days": macro_long,
+			"macro_stats_stale_age_days": macro_stale,
 		},
 	}
 

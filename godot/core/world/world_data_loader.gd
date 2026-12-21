@@ -58,6 +58,9 @@ const DEF_PREVENTIVE_LOW_STOCK_DAYS_STR: String = "15"
 const DEF_PREVENTIVE_PRIORITY_MULT_STR: String = "1.5"
 const DEF_DEPARTURE_PROJ_WEIGHT_STR: String = "0.75"
 const DEF_DEPARTURE_HORIZON_DAYS: int = 7
+const DEF_MACRO_SHORT_WINDOW_DAYS: int = 30
+const DEF_MACRO_LONG_WINDOW_DAYS: int = 360
+const DEF_MACRO_STALE_AGE_DAYS: int = 15
 const DEF_HOUSING_MAX_NEW_PER_REVIEW: int = 1
 const DEF_MIN_EXTERNAL_PORTS: int = 1
 const DEF_DEFAULT_BUILD_DAYS: int = 0
@@ -301,7 +304,13 @@ static func _parse_broker_intel_rules(raw_bi: Variant) -> Dictionary:
 		if not br["ok"]:
 			return br
 		out[k] = br["value"]
-	for ik in [["reversion_horizon_days", null], ["local_departure_horizon_days", DEF_DEPARTURE_HORIZON_DAYS]]:
+	for ik in [
+		["reversion_horizon_days", null],
+		["local_departure_horizon_days", DEF_DEPARTURE_HORIZON_DAYS],
+		["macro_stats_short_window_days", DEF_MACRO_SHORT_WINDOW_DAYS],
+		["macro_stats_long_window_days", DEF_MACRO_LONG_WINDOW_DAYS],
+		["macro_stats_stale_age_days", DEF_MACRO_STALE_AGE_DAYS],
+	]:
 		var k: String = String(ik[0])
 		var v: Variant = d.get(k, ik[1]) if ik[1] != null else d.get(k, null)
 		var ir: Dictionary = parse_strict_int(v, "broker_intel.%s" % k)

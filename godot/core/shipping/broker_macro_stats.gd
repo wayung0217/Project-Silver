@@ -1,0 +1,803 @@
+extends RefCounted
+## G9C 雙邊核心日終宏觀統計引擎（對應 Python src/silver_sim/broker_macro_stats.py）。
+##
+## 設計鐵律：
+## 1. 100% 零 float、零浮點字面值；加權均價乘積與 HALF_UP 除法全採 BigInt。
+## 2. 嚴格剔除 observed_tick == 0 之開局冷啟動假種子；無真實觀測港以哨兵 -1 記槽且不遞增分母。
+## 3. 僅於每日日終結算 Step 11 單次取樣，advance_tick() 每小時熱路徑零開銷。
+## 4. 動態讀取全海圖海港清單與 active_in_simulation 活躍商品清單，嚴禁硬編碼港數或貨數。
+## 5. 定長環形緩衝區搭配 O(1) 滑動累加器，支援 current / days_30 / days_360 / all_time 四週期查詢。
+
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
+const IntFrac = preload("res://core/num/int_frac.gd")
+const BuyOrders = preload("res://core/economy/buy_orders.gd")
+const Ledger = preload("res://core/economy/ledger.gd")
+const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
+const TraderIntel = preload("res://core/shipping/trader_intel.gd")
+const SingleCitySimulation = preload("res://core/economy/simulation.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
+const Pricing = preload("res://core/economy/pricing.gd")
+const PolityGovernance = preload("res://core/world/polity_governance.gd")
+
+const NO_SAMPLE_SENTINEL: int = -1
+const PORT_BOOK_PREFIX: String = "port:"
+const PLAYER_BOOK_ID: String = "owner:player"
+
+const PERIOD_CURRENT: String = "current"
+const PERIOD_DAYS_30: String = "days_30"
+const PERIOD_DAYS_360: String = "days_360"
+const PERIOD_ALL_TIME: String = "all_time"
+
+const BPS_SCALE: int = 10000
+const PCT_SCALE: int = 100
+const DEFAULT_SHORT_WINDOW_DAYS: int = 30
+const DEFAULT_LONG_WINDOW_DAYS: int = 360
+const DEFAULT_STALE_AGE_DAYS: int = 15
+const DEFAULT_PLAYER_ENTITY_ID: String = "player"
+const MIN_POSITIVE: int = 1
+const TWO_INT: int = 2
+const FRAC_NUM_POS: int = 0
+const FRAC_DEN_POS: int = 1
+const MIN_ARB_PORTS: int = 2
+
+
+static func port_book_id(city_id: String) -> String:
+	return PORT_BOOK_PREFIX + city_id
+
+
+static func _div_half_up_big(num_bi: PackedInt64Array, den_bi: PackedInt64Array) -> PackedInt64Array:
+	var two_bi: PackedInt64Array = BigInt.from_int(TWO_INT)
+	var half_bi: PackedInt64Array = BigInt.floor_div(den_bi, two_bi)
+	if BigInt.sign_of(num_bi) >= 0:
+		return BigInt.floor_div(BigInt.add(num_bi, half_bi), den_bi)
+	var abs_num: PackedInt64Array = BigInt.abs_of(num_bi)
+	return BigInt.neg(BigInt.floor_div(BigInt.add(abs_num, half_bi), den_bi))
+
+
+static func _div_half_up_i64(num: int, den: int) -> int:
+	if den <= 0:
+		return 0
+	var res_bi: PackedInt64Array = _div_half_up_big(BigInt.from_int(num), BigInt.from_int(den))
+	return BigInt.to_int(res_bi)
+
+
+static func _big_frac_to_raw_half_up(bf: Array, scale: int) -> int:
+	if bf.size() < 2:
+		return 0
+	var num_bi: PackedInt64Array = BigInt.mul(bf[FRAC_NUM_POS] as PackedInt64Array, BigInt.from_int(scale))
+	var den_bi: PackedInt64Array = bf[FRAC_DEN_POS] as PackedInt64Array
+	if BigInt.sign_of(den_bi) <= 0:
+		return 0
+	return BigInt.to_int(_div_half_up_big(num_bi, den_bi))
+
+
+static func _int_frac_to_raw_half_up(ifr: PackedInt64Array, scale: int) -> int:
+	if ifr.size() < 2:
+		return 0
+	var num_bi: PackedInt64Array = BigInt.mul_i64(int(ifr[FRAC_NUM_POS]), scale)
+	var den_bi: PackedInt64Array = BigInt.from_int(int(ifr[FRAC_DEN_POS]))
+	if BigInt.sign_of(den_bi) <= 0:
+		return 0
+	return BigInt.to_int(_div_half_up_big(num_bi, den_bi))
+
+
+static func _resolve_cargo_space_if(world_obj: Object, good_id: String) -> PackedInt64Array:
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var per_sp: Dictionary = cfg.get("per_good_cargo_spaces", {}) as Dictionary
+	if per_sp.has(good_id):
+		var v: Variant = per_sp[good_id]
+		if v is PackedInt64Array:
+			var pi: PackedInt64Array = v as PackedInt64Array
+			if pi.size() >= 2 and int(pi[FRAC_NUM_POS]) > 0 and int(pi[FRAC_DEN_POS]) > 0:
+				return pi
+		elif v is Array:
+			var arr: Array = v as Array
+			if arr.size() >= 2:
+				return IntFrac.make(int(arr[FRAC_NUM_POS]), int(arr[FRAC_DEN_POS]))
+	var def_v: Variant = cfg.get("default_good_cargo_space", null)
+	if def_v is PackedInt64Array:
+		return def_v as PackedInt64Array
+	return IntFrac.one()
+
+
+class GoodRingSeries extends RefCounted:
+	var long_window_days: int = DEFAULT_LONG_WINDOW_DAYS
+	var ring_price_raw: Array = []
+	var head_idx: int = 0
+	var recorded_days: int = 0
+	var rolling_sum_short_raw: int = 0
+	var rolling_valid_days_short: int = 0
+	var rolling_sum_long_raw: int = 0
+	var rolling_valid_days_long: int = 0
+	var all_time_sum_raw: int = 0
+	var all_time_valid_days: int = 0
+	var last_price_raw: int = NO_SAMPLE_SENTINEL
+
+	func _init(p_long_window_days: int = DEFAULT_LONG_WINDOW_DAYS) -> void:
+		long_window_days = maxi(MIN_POSITIVE, p_long_window_days)
+		ring_price_raw.resize(long_window_days)
+		for i in range(long_window_days):
+			ring_price_raw[i] = NO_SAMPLE_SENTINEL
+
+	func push(price_raw: int, short_window_days: int) -> void:
+		var long_w: int = long_window_days
+		if recorded_days >= long_w:
+			var old_long: int = int(ring_price_raw[head_idx])
+			if old_long >= 0:
+				rolling_sum_long_raw -= old_long
+				rolling_valid_days_long -= 1
+
+		if recorded_days >= short_window_days:
+			var idx_short: int = (head_idx - short_window_days) % long_w
+			if idx_short < 0:
+				idx_short += long_w
+			var old_short: int = int(ring_price_raw[idx_short])
+			if old_short >= 0:
+				rolling_sum_short_raw -= old_short
+				rolling_valid_days_short -= 1
+
+		var val: int = price_raw if price_raw >= 0 else NO_SAMPLE_SENTINEL
+		ring_price_raw[head_idx] = val
+		last_price_raw = val
+
+		if val >= 0:
+			rolling_sum_short_raw += val
+			rolling_valid_days_short += 1
+			rolling_sum_long_raw += val
+			rolling_valid_days_long += 1
+			all_time_sum_raw += val
+			all_time_valid_days += 1
+
+		head_idx = (head_idx + 1) % long_w
+		recorded_days += 1
+
+	func query_average(period: String) -> Dictionary:
+		if period == PERIOD_CURRENT:
+			if last_price_raw >= 0:
+				return {"has_data": true, "avg_price_raw": last_price_raw, "valid_days": 1}
+			return {"has_data": false, "avg_price_raw": NO_SAMPLE_SENTINEL, "valid_days": 0}
+		if period == PERIOD_DAYS_30:
+			if rolling_valid_days_short > 0:
+				var avg_s: int = (rolling_sum_short_raw + (rolling_valid_days_short / TWO_INT)) / rolling_valid_days_short
+				return {"has_data": true, "avg_price_raw": avg_s, "valid_days": rolling_valid_days_short}
+			return {"has_data": false, "avg_price_raw": NO_SAMPLE_SENTINEL, "valid_days": 0}
+		if period == PERIOD_DAYS_360:
+			if rolling_valid_days_long > 0:
+				var avg_l: int = (rolling_sum_long_raw + (rolling_valid_days_long / TWO_INT)) / rolling_valid_days_long
+				return {"has_data": true, "avg_price_raw": avg_l, "valid_days": rolling_valid_days_long}
+			return {"has_data": false, "avg_price_raw": NO_SAMPLE_SENTINEL, "valid_days": 0}
+		if period == PERIOD_ALL_TIME:
+			if all_time_valid_days > 0:
+				var avg_a: int = (all_time_sum_raw + (all_time_valid_days / TWO_INT)) / all_time_valid_days
+				return {"has_data": true, "avg_price_raw": avg_a, "valid_days": all_time_valid_days}
+			return {"has_data": false, "avg_price_raw": NO_SAMPLE_SENTINEL, "valid_days": 0}
+		return {"has_data": false, "avg_price_raw": NO_SAMPLE_SENTINEL, "valid_days": 0}
+
+	func export_state() -> Dictionary:
+		return {
+			"ring_price_raw": ring_price_raw.duplicate(),
+			"head_idx": head_idx,
+			"recorded_days": recorded_days,
+			"rolling_sum_short_raw": rolling_sum_short_raw,
+			"rolling_valid_days_short": rolling_valid_days_short,
+			"rolling_sum_long_raw": rolling_sum_long_raw,
+			"rolling_valid_days_long": rolling_valid_days_long,
+			"all_time_sum_raw": all_time_sum_raw,
+			"all_time_valid_days": all_time_valid_days,
+			"last_price_raw": last_price_raw,
+		}
+
+	static func from_state(raw: Dictionary, p_long_window_days: int) -> GoodRingSeries:
+		var inst: GoodRingSeries = GoodRingSeries.new(p_long_window_days)
+		var arr_in: Array = raw.get("ring_price_raw", []) as Array
+		if arr_in.size() != p_long_window_days:
+			return inst
+		for i in range(p_long_window_days):
+			inst.ring_price_raw[i] = int(arr_in[i])
+		inst.head_idx = int(raw.get("head_idx", 0))
+		inst.recorded_days = int(raw.get("recorded_days", 0))
+		inst.rolling_sum_short_raw = int(raw.get("rolling_sum_short_raw", 0))
+		inst.rolling_valid_days_short = int(raw.get("rolling_valid_days_short", 0))
+		inst.rolling_sum_long_raw = int(raw.get("rolling_sum_long_raw", 0))
+		inst.rolling_valid_days_long = int(raw.get("rolling_valid_days_long", 0))
+		inst.all_time_sum_raw = int(raw.get("all_time_sum_raw", 0))
+		inst.all_time_valid_days = int(raw.get("all_time_valid_days", 0))
+		inst.last_price_raw = int(raw.get("last_price_raw", NO_SAMPLE_SENTINEL))
+		return inst
+
+
+var _city_ids: PackedStringArray = PackedStringArray()
+var _city_id_set: Dictionary = {}
+var _active_goods: PackedStringArray = PackedStringArray()
+var _short_window_days: int = DEFAULT_SHORT_WINDOW_DAYS
+var _long_window_days: int = DEFAULT_LONG_WINDOW_DAYS
+var _stale_age_days: int = DEFAULT_STALE_AGE_DAYS
+var _player_id: String = DEFAULT_PLAYER_ENTITY_ID
+var _player_account_ref: Array = []
+var _book_ids: PackedStringArray = PackedStringArray()
+var _series: Dictionary = {}
+var _last_recorded_day: int = NO_SAMPLE_SENTINEL
+var _last_recorded_tick: int = NO_SAMPLE_SENTINEL
+
+
+func _init(
+		p_city_ids: Array,
+		p_active_goods: Array,
+		p_short_window_days: int = DEFAULT_SHORT_WINDOW_DAYS,
+		p_long_window_days: int = DEFAULT_LONG_WINDOW_DAYS,
+		p_stale_age_days: int = DEFAULT_STALE_AGE_DAYS,
+		p_player_id: String = DEFAULT_PLAYER_ENTITY_ID) -> void:
+	var sorted_cids: Array = []
+	var seen_cid: Dictionary = {}
+	for cid_v in p_city_ids:
+		var cid: String = String(cid_v)
+		if not seen_cid.has(cid):
+			seen_cid[cid] = true
+			sorted_cids.append(cid)
+	sorted_cids.sort()
+	_city_ids = PackedStringArray(sorted_cids)
+	_city_id_set = seen_cid
+
+	var g_list: Array = []
+	for gid_v in p_active_goods:
+		g_list.append(String(gid_v))
+	_active_goods = PackedStringArray(g_list)
+
+	_short_window_days = maxi(MIN_POSITIVE, p_short_window_days)
+	_long_window_days = maxi(_short_window_days, p_long_window_days)
+	_stale_age_days = maxi(MIN_POSITIVE, p_stale_age_days)
+	_player_id = p_player_id
+	_player_account_ref = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+
+	var b_ids: Array = []
+	for cid in _city_ids:
+		b_ids.append(port_book_id(cid))
+	b_ids.append(PLAYER_BOOK_ID)
+	_book_ids = PackedStringArray(b_ids)
+	_init_empty_series()
+
+
+func _init_empty_series() -> void:
+	_series.clear()
+	for bid in _book_ids:
+		var bm: Dictionary = {}
+		for gid in _active_goods:
+			bm[gid] = GoodRingSeries.new(_long_window_days)
+		_series[bid] = bm
+
+
+func short_window_days() -> int:
+	return _short_window_days
+
+
+func long_window_days() -> int:
+	return _long_window_days
+
+
+func stale_age_days() -> int:
+	return _stale_age_days
+
+
+func city_ids() -> PackedStringArray:
+	return _city_ids
+
+
+func active_goods() -> PackedStringArray:
+	return _active_goods
+
+
+func book_ids() -> PackedStringArray:
+	return _book_ids
+
+
+func last_recorded_day() -> int:
+	return _last_recorded_day
+
+
+func last_recorded_tick() -> int:
+	return _last_recorded_tick
+
+
+func _player_live_ports(world_obj: Object) -> Dictionary:
+	var live: Dictionary = {}
+	var fl_reg: Object = world_obj.call("fleet_registry") as Object
+	if fl_reg != null:
+		var fleets: Array = fl_reg.call("list_fleets") as Array
+		for fl_v in fleets:
+			var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+			if fl == null:
+				continue
+			if fl.owner_account_ref.size() >= 2 \
+					and String(fl.owner_account_ref[0]) == String(_player_account_ref[0]) \
+					and String(fl.owner_account_ref[1]) == String(_player_account_ref[1]) \
+					and fl.status == Fleet.STATUS_DOCKED \
+					and fl.current_port_id != "":
+				live[fl.current_port_id] = true
+	for cid in _city_ids:
+		var wh: Variant = world_obj.call("get_player_warehouse", cid, _player_id)
+		if wh != null:
+			live[cid] = true
+	return live
+
+
+func _known_snapshot_map(world_obj: Object, book_id: String) -> Array:
+	var bi_v: Variant = world_obj.call("intel_sync_hook")
+	var bi: BrokerIntel = bi_v as BrokerIntel if (bi_v is BrokerIntel) else null
+	if book_id == PLAYER_BOOK_ID:
+		var live_p: Dictionary = _player_live_ports(world_obj)
+		var snaps_p: Dictionary = {}
+		if bi != null:
+			var raw_p: Dictionary = bi.owner_ledger_snapshot(_player_account_ref)
+			for cid_v in raw_p:
+				var cid: String = String(cid_v)
+				if live_p.has(cid):
+					continue
+				var snap: TraderIntel.CityMarketIntel = raw_p[cid_v] as TraderIntel.CityMarketIntel
+				if snap != null and snap.observed_tick > 0:
+					snaps_p[cid] = snap
+		return [live_p, snaps_p]
+	if book_id.begins_with(PORT_BOOK_PREFIX):
+		var own_cid: String = book_id.substr(PORT_BOOK_PREFIX.length())
+		var live_c: Dictionary = {}
+		if _city_id_set.has(own_cid):
+			live_c[own_cid] = true
+		var snaps_c: Dictionary = {}
+		if bi != null and _city_id_set.has(own_cid):
+			var raw_c: Dictionary = bi.port_ledger_snapshot(own_cid)
+			for cid_v in raw_c:
+				var cid: String = String(cid_v)
+				if live_c.has(cid):
+					continue
+				var snap: TraderIntel.CityMarketIntel = raw_c[cid_v] as TraderIntel.CityMarketIntel
+				if snap != null and snap.observed_tick > 0:
+					snaps_c[cid] = snap
+		return [live_c, snaps_c]
+	return [{}, {}]
+
+
+func _collect_live_port_good(world_obj: Object, cid: String, gid: String, cur_tick: int) -> Dictionary:
+	var sim: SingleCitySimulation = world_obj.call("get_city", cid) as SingleCitySimulation
+	if sim == null:
+		return {}
+	var pm: Pricing = sim.price_model()
+	if not pm._profiles.has(gid):
+		return {}
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var money_scale: int = int(cfg["money_scale"])
+	var qty_scale: int = int(cfg["qty_scale"])
+	var mkt = sim.market()
+	var px_if: PackedInt64Array = mkt.current_price(gid)
+	var price_raw: int = _int_frac_to_raw_half_up(px_if, money_scale)
+	var stock_raw: int = sim.city_warehouse().quantity_of(gid)
+	var cons_if: PackedInt64Array = mkt.daily_consumption.get(gid, IntFrac.zero()) as PackedInt64Array
+	var cons_raw: int = _int_frac_to_raw_half_up(cons_if, qty_scale)
+	var prod_map: Dictionary = sim.active_daily_production_by_good()
+	var prod_raw: int = 0
+	if prod_map.has(gid):
+		var pv: Variant = prod_map[gid]
+		if pv is Array:
+			prod_raw = _big_frac_to_raw_half_up(pv as Array, qty_scale)
+		elif pv is PackedInt64Array:
+			prod_raw = _int_frac_to_raw_half_up(pv as PackedInt64Array, qty_scale)
+	var urgent_raw: int = 0
+	var bo_book = sim.buy_order_book()
+	var active_orders: Array = bo_book.active_orders_for_good(gid, mkt)
+	for ord_v in active_orders:
+		var ord: Dictionary = ord_v as Dictionary
+		urgent_raw += int(ord.get("remaining_qty_raw", 0))
+	return {
+		"port_id": cid,
+		"is_live": true,
+		"observed_tick": cur_tick,
+		"price_raw": price_raw,
+		"stock_raw": stock_raw,
+		"daily_cons_raw": cons_raw,
+		"daily_prod_raw": prod_raw,
+		"urgent_shortfall_raw": urgent_raw,
+	}
+
+
+func _collect_snapshot_port_good(world_obj: Object, cid: String, snap: TraderIntel.CityMarketIntel, gid: String) -> Dictionary:
+	if snap == null:
+		return {}
+	if not snap.price_model._profiles.has(gid):
+		return {}
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var money_scale: int = int(cfg["money_scale"])
+	var qty_scale: int = int(cfg["qty_scale"])
+	var px_bf: Array = snap.current_price_big(gid)
+	var price_raw: int = _big_frac_to_raw_half_up(px_bf, money_scale)
+	var stock_raw: int = snap.stock_of(gid)
+	var cons_raw: int = _big_frac_to_raw_half_up(snap.true_consumption_of(gid), qty_scale)
+	var prod_raw: int = _big_frac_to_raw_half_up(snap.local_production_of(gid), qty_scale)
+	var urgent_raw: int = 0
+	var bo_list: Array = snap.buy_orders_of(gid)
+	for bo_v in bo_list:
+		var bo: Dictionary = bo_v as Dictionary
+		urgent_raw += int(bo.get("remaining_qty_raw", 0))
+	return {
+		"port_id": cid,
+		"is_live": false,
+		"observed_tick": snap.observed_tick,
+		"price_raw": price_raw,
+		"stock_raw": stock_raw,
+		"daily_cons_raw": cons_raw,
+		"daily_prod_raw": prod_raw,
+		"urgent_shortfall_raw": urgent_raw,
+	}
+
+
+func _compute_weighted_price_raw(observations: Array, qty_scale: int) -> int:
+	if observations.is_empty():
+		return NO_SAMPLE_SENTINEL
+	var weighted_sum: PackedInt64Array = BigInt.zero()
+	var total_weight: PackedInt64Array = BigInt.zero()
+	for obs_v in observations:
+		var obs: Dictionary = obs_v as Dictionary
+		var w_raw: int = maxi(qty_scale, int(obs["daily_cons_raw"]) + int(obs["daily_prod_raw"]))
+		var p_raw: int = int(obs["price_raw"])
+		weighted_sum = BigInt.add(weighted_sum, BigInt.mul_i64(w_raw, p_raw))
+		total_weight = BigInt.add(total_weight, BigInt.from_int(w_raw))
+	if BigInt.sign_of(total_weight) <= 0:
+		return NO_SAMPLE_SENTINEL
+	return BigInt.to_int(_div_half_up_big(weighted_sum, total_weight))
+
+
+func _extra_official_procurement_shortfall_raw(
+		world_obj: Object,
+		gid: String,
+		live_ports: Dictionary,
+		snap_ports: Dictionary) -> int:
+	var pg_v: Variant = world_obj.call("polity_governance")
+	if pg_v == null or not (pg_v is PolityGovernance):
+		return 0
+	var pg: PolityGovernance = pg_v as PolityGovernance
+	var extra: int = 0
+	for cid in _city_ids:
+		if live_ports.has(cid) or snap_ports.has(cid):
+			continue
+		if pg.standing_tier_for_city(_player_account_ref, cid) < MIN_POSITIVE:
+			continue
+		var sim: SingleCitySimulation = world_obj.call("get_city", cid) as SingleCitySimulation
+		if sim == null:
+			continue
+		var mkt = sim.market()
+		var active_orders: Array = sim.buy_order_book().active_orders_for_good(gid, mkt)
+		for ord_v in active_orders:
+			var ord: Dictionary = ord_v as Dictionary
+			if String(ord.get("purpose", "")) == BuyOrders.PURPOSE_OFFICIAL_PROCUREMENT:
+				extra += int(ord.get("remaining_qty_raw", 0))
+	return extra
+
+
+func record_day_end(world_obj: Object, day_index: int, current_tick: int) -> void:
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var qty_scale: int = int(cfg["qty_scale"])
+	for bid in _book_ids:
+		var pair: Array = _known_snapshot_map(world_obj, bid)
+		var live_ports: Dictionary = pair[0] as Dictionary
+		var snaps: Dictionary = pair[1] as Dictionary
+		var live_keys: Array = live_ports.keys()
+		live_keys.sort()
+		var snap_keys: Array = snaps.keys()
+		snap_keys.sort()
+		var book_series: Dictionary = _series[bid] as Dictionary
+		for gid in _active_goods:
+			var obs_list: Array = []
+			for cid_v in live_keys:
+				var obs: Dictionary = _collect_live_port_good(world_obj, String(cid_v), gid, current_tick)
+				if not obs.is_empty():
+					obs_list.append(obs)
+			for cid_v in snap_keys:
+				var snap: TraderIntel.CityMarketIntel = snaps[cid_v] as TraderIntel.CityMarketIntel
+				var obs_s: Dictionary = _collect_snapshot_port_good(world_obj, String(cid_v), snap, gid)
+				if not obs_s.is_empty():
+					obs_list.append(obs_s)
+			var w_px_raw: int = _compute_weighted_price_raw(obs_list, qty_scale)
+			(book_series[gid] as GoodRingSeries).push(w_px_raw, _short_window_days)
+	_last_recorded_day = day_index
+	_last_recorded_tick = current_tick
+
+
+func _base_price_raw_of(world_obj: Object, gid: String) -> int:
+	if _city_ids.is_empty():
+		return 0
+	var first_sim: SingleCitySimulation = world_obj.call("get_city", _city_ids[0]) as SingleCitySimulation
+	if first_sim == null:
+		return 0
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var money_scale: int = int(cfg["money_scale"])
+	var bp_if: PackedInt64Array = first_sim.price_model().base_price_of(gid)
+	return _int_frac_to_raw_half_up(bp_if, money_scale)
+
+
+func _book_coverage(world_obj: Object, live_ports: Dictionary, snaps: Dictionary, cur_tick: int) -> Dictionary:
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var tpd: int = maxi(MIN_POSITIVE, int(cfg.get("ticks_per_day", 24)))
+	var known_count: int = live_ports.size() + snaps.size()
+	var total_age_days: int = 0
+	for cid_v in snaps:
+		var snap: TraderIntel.CityMarketIntel = snaps[cid_v] as TraderIntel.CityMarketIntel
+		var age_ticks: int = maxi(0, cur_tick - snap.observed_tick)
+		total_age_days += age_ticks / tpd
+	var avg_age: int = (total_age_days / known_count) if known_count > 0 else 0
+	return {
+		"known_ports": known_count,
+		"total_ports": _city_ids.size(),
+		"live_ports": live_ports.size(),
+		"mailbag_ports": snaps.size(),
+		"avg_age_days": avg_age,
+	}
+
+
+func build_book_summary(
+		world_obj: Object,
+		book_id: String,
+		period: String = PERIOD_CURRENT,
+		cur_tick_override: int = -1) -> Dictionary:
+	var tick_now: int = int(world_obj.call("current_tick")) if cur_tick_override < 0 else cur_tick_override
+	var cfg: Dictionary = world_obj.call("config") as Dictionary
+	var qty_scale: int = int(cfg["qty_scale"])
+	var pair: Array = _known_snapshot_map(world_obj, book_id)
+	var live_ports: Dictionary = pair[0] as Dictionary
+	var snaps: Dictionary = pair[1] as Dictionary
+	var live_keys: Array = live_ports.keys()
+	live_keys.sort()
+	var snap_keys: Array = snaps.keys()
+	snap_keys.sort()
+	var coverage: Dictionary = _book_coverage(world_obj, live_ports, snaps, tick_now)
+	var book_series: Dictionary = _series.get(book_id, {}) as Dictionary
+
+	var goods_out: Array = []
+	var goods_by_id: Dictionary = {}
+
+	for gid in _active_goods:
+		var obs_list: Array = []
+		for cid_v in live_keys:
+			var obs: Dictionary = _collect_live_port_good(world_obj, String(cid_v), gid, tick_now)
+			if not obs.is_empty():
+				obs_list.append(obs)
+		for cid_v in snap_keys:
+			var snap: TraderIntel.CityMarketIntel = snaps[cid_v] as TraderIntel.CityMarketIntel
+			var obs_s: Dictionary = _collect_snapshot_port_good(world_obj, String(cid_v), snap, gid)
+			if not obs_s.is_empty():
+				obs_list.append(obs_s)
+
+		var known_prod: int = 0
+		var known_cons: int = 0
+		var known_stock: int = 0
+		var known_urgent: int = 0
+		var min_buy_port: String = ""
+		var min_buy_px: int = NO_SAMPLE_SENTINEL
+		var max_sell_port: String = ""
+		var max_sell_px: int = NO_SAMPLE_SENTINEL
+
+		for obs_v in obs_list:
+			var obs_d: Dictionary = obs_v as Dictionary
+			known_prod += int(obs_d["daily_prod_raw"])
+			known_cons += int(obs_d["daily_cons_raw"])
+			known_stock += int(obs_d["stock_raw"])
+			known_urgent += int(obs_d["urgent_shortfall_raw"])
+			var px_r: int = int(obs_d["price_raw"])
+			var pid: String = String(obs_d["port_id"])
+			if min_buy_port == "" or px_r < min_buy_px:
+				min_buy_port = pid
+				min_buy_px = px_r
+			if max_sell_port == "" or px_r > max_sell_px:
+				max_sell_port = pid
+				max_sell_px = px_r
+
+		if book_id == PLAYER_BOOK_ID:
+			known_urgent += _extra_official_procurement_shortfall_raw(world_obj, gid, live_ports, snaps)
+
+		var net_daily: int = known_prod - known_cons
+		var no_cons: bool = (known_cons == 0)
+		var days_of_supply: int = 0 if no_cons else (known_stock / known_cons)
+		var base_px_raw: int = _base_price_raw_of(world_obj, gid)
+
+		var has_data: bool = false
+		var avg_px_raw: int = NO_SAMPLE_SENTINEL
+		var valid_days: int = 0
+		if period == PERIOD_CURRENT:
+			if not obs_list.is_empty():
+				has_data = true
+				avg_px_raw = _compute_weighted_price_raw(obs_list, qty_scale)
+				valid_days = 1
+		elif book_series.has(gid):
+			var q_res: Dictionary = (book_series[gid] as GoodRingSeries).query_average(period)
+			has_data = bool(q_res["has_data"])
+			avg_px_raw = int(q_res["avg_price_raw"])
+			valid_days = int(q_res["valid_days"])
+
+		var dev_bps: int = 0
+		var dev_pct: int = 0
+		if has_data and base_px_raw > 0:
+			var delta_base: int = avg_px_raw - base_px_raw
+			dev_bps = BigInt.to_int(_div_half_up_big(BigInt.mul_i64(delta_base, BPS_SCALE), BigInt.from_int(base_px_raw)))
+			dev_pct = BigInt.to_int(_div_half_up_big(BigInt.mul_i64(delta_base, PCT_SCALE), BigInt.from_int(base_px_raw)))
+
+		var has_arb: bool = (
+			obs_list.size() >= MIN_ARB_PORTS
+			and min_buy_port != ""
+			and max_sell_port != ""
+			and max_sell_port != min_buy_port
+			and max_sell_px > min_buy_px
+		)
+		var spread_raw: int = 0
+		var profit_per_space_raw: int = 0
+		if has_arb:
+			spread_raw = max_sell_px - min_buy_px
+			var sp_if: PackedInt64Array = _resolve_cargo_space_if(world_obj, gid)
+			profit_per_space_raw = BigInt.to_int(
+				_div_half_up_big(
+					BigInt.mul_i64(spread_raw, int(sp_if[FRAC_DEN_POS])),
+					BigInt.from_int(int(sp_if[FRAC_NUM_POS]))
+				)
+			)
+		else:
+			min_buy_port = ""
+			min_buy_px = NO_SAMPLE_SENTINEL
+			max_sell_port = ""
+			max_sell_px = NO_SAMPLE_SENTINEL
+
+		var row: Dictionary = {
+			"good_id": gid,
+			"has_data": has_data,
+			"known_port_count": obs_list.size(),
+			"valid_days": valid_days,
+			"base_price_raw": base_px_raw,
+			"avg_price_raw": avg_px_raw,
+			"deviation_bps": dev_bps,
+			"deviation_pct": dev_pct,
+			"known_daily_prod_raw": known_prod,
+			"known_daily_cons_raw": known_cons,
+			"net_daily_raw": net_daily,
+			"known_total_stock_raw": known_stock,
+			"no_consumption": no_cons,
+			"days_of_supply": days_of_supply,
+			"known_urgent_shortfall_raw": known_urgent,
+			"has_arbitrage": has_arb,
+			"min_buy_port_id": min_buy_port,
+			"min_buy_price_raw": min_buy_px,
+			"max_sell_port_id": max_sell_port,
+			"max_sell_price_raw": max_sell_px,
+			"spread_raw": spread_raw,
+			"profit_per_space_raw": profit_per_space_raw,
+		}
+		goods_out.append(row)
+		goods_by_id[gid] = row
+
+	return {
+		"book_id": book_id,
+		"period": period,
+		"current_tick": tick_now,
+		"last_recorded_day": _last_recorded_day,
+		"coverage": coverage,
+		"goods": goods_out,
+		"goods_by_id": goods_by_id,
+	}
+
+
+func build_dual_ledger_diff(
+		world_obj: Object,
+		city_id: String,
+		period: String = PERIOD_CURRENT,
+		cur_tick_override: int = -1) -> Dictionary:
+	var tick_now: int = int(world_obj.call("current_tick")) if cur_tick_override < 0 else cur_tick_override
+	var port_sum: Dictionary = build_book_summary(world_obj, port_book_id(city_id), period, tick_now)
+	var player_sum: Dictionary = build_book_summary(world_obj, PLAYER_BOOK_ID, period, tick_now)
+	var port_by_id: Dictionary = port_sum["goods_by_id"] as Dictionary
+	var player_by_id: Dictionary = player_sum["goods_by_id"] as Dictionary
+	var rows: Array = []
+	for gid in _active_goods:
+		var pr: Dictionary = port_by_id[gid] as Dictionary
+		var pl: Dictionary = player_by_id[gid] as Dictionary
+		var both_data: bool = bool(pr["has_data"]) and bool(pl["has_data"])
+		var delta_px: int = 0
+		var delta_bps: int = 0
+		var delta_pct: int = 0
+		if both_data:
+			delta_px = int(pl["avg_price_raw"]) - int(pr["avg_price_raw"])
+			var denom: int = int(pr["avg_price_raw"])
+			if denom > 0:
+				delta_bps = BigInt.to_int(_div_half_up_big(BigInt.mul_i64(delta_px, BPS_SCALE), BigInt.from_int(denom)))
+				delta_pct = BigInt.to_int(_div_half_up_big(BigInt.mul_i64(delta_px, PCT_SCALE), BigInt.from_int(denom)))
+		rows.append({
+			"good_id": gid,
+			"base_price_raw": int(pl["base_price_raw"]),
+			"port_has_data": bool(pr["has_data"]),
+			"player_has_data": bool(pl["has_data"]),
+			"both_have_data": both_data,
+			"port_avg_price_raw": int(pr["avg_price_raw"]),
+			"port_deviation_bps": int(pr["deviation_bps"]),
+			"port_deviation_pct": int(pr["deviation_pct"]),
+			"port_net_daily_raw": int(pr["net_daily_raw"]),
+			"player_avg_price_raw": int(pl["avg_price_raw"]),
+			"player_deviation_bps": int(pl["deviation_bps"]),
+			"player_deviation_pct": int(pl["deviation_pct"]),
+			"player_net_daily_raw": int(pl["net_daily_raw"]),
+			"delta_price_raw": delta_px,
+			"delta_pct_bps": delta_bps,
+			"delta_pct": delta_pct,
+			"delta_net_daily_raw": int(pl["net_daily_raw"]) - int(pr["net_daily_raw"]),
+			"player_has_arbitrage": bool(pl["has_arbitrage"]),
+			"player_min_buy_port_id": String(pl["min_buy_port_id"]),
+			"player_min_buy_price_raw": int(pl["min_buy_price_raw"]),
+			"player_max_sell_port_id": String(pl["max_sell_port_id"]),
+			"player_max_sell_price_raw": int(pl["max_sell_price_raw"]),
+			"player_profit_per_space_raw": int(pl["profit_per_space_raw"]),
+		})
+	return {
+		"city_id": city_id,
+		"port_book_id": port_book_id(city_id),
+		"player_book_id": PLAYER_BOOK_ID,
+		"period": period,
+		"current_tick": tick_now,
+		"port_coverage": port_sum["coverage"],
+		"player_coverage": player_sum["coverage"],
+		"rows": rows,
+	}
+
+
+func query_ring_series(book_id: String, good_id: String) -> GoodRingSeries:
+	var bm: Dictionary = _series.get(book_id, {}) as Dictionary
+	return bm.get(good_id, null) as GoodRingSeries
+
+
+func export_save_state() -> Dictionary:
+	var books_out: Dictionary = {}
+	for bid in _book_ids:
+		var b_map: Dictionary = {}
+		var src_bm: Dictionary = _series[bid] as Dictionary
+		for gid in _active_goods:
+			b_map[gid] = (src_bm[gid] as GoodRingSeries).export_state()
+		books_out[bid] = b_map
+	var goods_arr: Array = []
+	for gid in _active_goods:
+		goods_arr.append(gid)
+	var cities_arr: Array = []
+	for cid in _city_ids:
+		cities_arr.append(cid)
+	return {
+		"short_window_days": _short_window_days,
+		"long_window_days": _long_window_days,
+		"stale_age_days": _stale_age_days,
+		"player_id": _player_id,
+		"last_recorded_day": _last_recorded_day,
+		"last_recorded_tick": _last_recorded_tick,
+		"active_goods": goods_arr,
+		"city_ids": cities_arr,
+		"books": books_out,
+	}
+
+
+func restore_save_state(raw_v: Variant) -> Dictionary:
+	if raw_v == null or not (raw_v is Dictionary):
+		_init_empty_series()
+		_last_recorded_day = NO_SAMPLE_SENTINEL
+		_last_recorded_tick = NO_SAMPLE_SENTINEL
+		return {"ok": true}
+	var raw: Dictionary = raw_v as Dictionary
+	var saved_long: int = int(raw.get("long_window_days", _long_window_days))
+	if saved_long != _long_window_days:
+		_init_empty_series()
+		_last_recorded_day = NO_SAMPLE_SENTINEL
+		_last_recorded_tick = NO_SAMPLE_SENTINEL
+		return {"ok": true}
+	_last_recorded_day = int(raw.get("last_recorded_day", NO_SAMPLE_SENTINEL))
+	_last_recorded_tick = int(raw.get("last_recorded_tick", NO_SAMPLE_SENTINEL))
+	var books_raw: Dictionary = raw.get("books", {}) as Dictionary
+	_init_empty_series()
+	for bid in _book_ids:
+		if not books_raw.has(bid):
+			continue
+		var b_in: Variant = books_raw[bid]
+		if not (b_in is Dictionary):
+			continue
+		var bd: Dictionary = b_in as Dictionary
+		var dst_bm: Dictionary = _series[bid] as Dictionary
+		for gid in _active_goods:
+			if bd.has(gid) and bd[gid] is Dictionary:
+				dst_bm[gid] = GoodRingSeries.from_state(bd[gid] as Dictionary, _long_window_days)
+	return {"ok": true}

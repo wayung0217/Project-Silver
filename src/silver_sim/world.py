@@ -243,6 +243,7 @@ class MultiCityWorld:
         tavern_manager=None,
         naval_combat=None,
         pirate_director=None,
+        broker_macro_stats=None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -296,6 +297,7 @@ class MultiCityWorld:
         self._tavern_manager = tavern_manager
         self._naval_combat = naval_combat
         self._pirate_director = pirate_director
+        self._broker_macro_stats = broker_macro_stats
         self._ledger = ledger
         self._cities = city_map
         self._city_ids: tuple[str, ...] = tuple(sorted(city_map.keys()))
@@ -576,6 +578,10 @@ class MultiCityWorld:
     @property
     def naval_combat(self):
         return self._naval_combat
+
+    @property
+    def broker_macro_stats(self):
+        return self._broker_macro_stats
 
     @property
     def pirate_director(self):
@@ -1359,6 +1365,11 @@ class MultiCityWorld:
                         official_procurement_raw[_gid] = (
                             official_procurement_raw.get(_gid, 0) + _val
                         )
+
+        if self._broker_macro_stats is not None:
+            self._broker_macro_stats.record_day_end(
+                self, day_index=day_index, current_tick=self._current_tick
+            )
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._trader_ai_handler is not None:

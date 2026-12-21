@@ -438,6 +438,9 @@ class BrokerIntelRulesData:
     enable_local_departure_chalkboard: bool = False
     local_departure_projection_weight: Fraction = Fraction(3, 4)
     local_departure_horizon_days: int = 7
+    macro_stats_short_window_days: int = 30
+    macro_stats_long_window_days: int = 360
+    macro_stats_stale_age_days: int = 15
 
     def to_broker_intel_config(self) -> BrokerIntelConfig:
         return BrokerIntelConfig(
@@ -451,6 +454,9 @@ class BrokerIntelRulesData:
             enable_local_departure_chalkboard=self.enable_local_departure_chalkboard,
             local_departure_projection_weight=self.local_departure_projection_weight,
             local_departure_horizon_days=self.local_departure_horizon_days,
+            macro_stats_short_window_days=self.macro_stats_short_window_days,
+            macro_stats_long_window_days=self.macro_stats_long_window_days,
+            macro_stats_stale_age_days=self.macro_stats_stale_age_days,
         )
 
 
@@ -1147,6 +1153,7 @@ class BuiltWorld:
     city_expansion_config: CityExpansionConfig
     city_expansion_engine: CityExpansionEngine
     broker_intel: BrokerIntelNetwork | None = None
+    broker_macro_stats: Any = None
     trader_advisor_config: TraderAdvisorConfig | None = None
     dockyard_accounts: Mapping[str, AccountId] = field(default_factory=dict)
     hull_repair_config: HullRepairConfig | None = None
@@ -1886,6 +1893,18 @@ def _parse_broker_intel_rules(raw_bi: Any) -> BrokerIntelRulesData | None:
         local_departure_horizon_days=parse_strict_int(
             raw_bi.get("local_departure_horizon_days", 7),
             field_name="broker_intel.local_departure_horizon_days",
+        ),
+        macro_stats_short_window_days=parse_strict_int(
+            raw_bi.get("macro_stats_short_window_days", 30),
+            field_name="broker_intel.macro_stats_short_window_days",
+        ),
+        macro_stats_long_window_days=parse_strict_int(
+            raw_bi.get("macro_stats_long_window_days", 360),
+            field_name="broker_intel.macro_stats_long_window_days",
+        ),
+        macro_stats_stale_age_days=parse_strict_int(
+            raw_bi.get("macro_stats_stale_age_days", 15),
+            field_name="broker_intel.macro_stats_stale_age_days",
         ),
     )
 
@@ -3387,6 +3406,14 @@ def _validate_rules(
             )
         if bi.local_departure_horizon_days < 1:
             add_issue("rules.broker_intel.local_departure_horizon_days 須 >= 1")
+        if bi.macro_stats_short_window_days < 1:
+            add_issue("rules.broker_intel.macro_stats_short_window_days 須 >= 1")
+        if bi.macro_stats_long_window_days < bi.macro_stats_short_window_days:
+            add_issue(
+                "rules.broker_intel.macro_stats_long_window_days 須 >= macro_stats_short_window_days"
+            )
+        if bi.macro_stats_stale_age_days < 1:
+            add_issue("rules.broker_intel.macro_stats_stale_age_days 須 >= 1")
 
     if rules.trader_advisor is not None:
         ta = rules.trader_advisor
@@ -6065,6 +6092,36 @@ def build_world_from_data(
             hull_scale=(hull_cfg.hull_scale if hull_cfg is not None else DEFAULT_HULL_SCALE),
         )
 
+    from silver_sim.broker_macro_stats import (
+        BrokerMacroStatsEngine,
+        DEFAULT_LONG_WINDOW_DAYS,
+        DEFAULT_SHORT_WINDOW_DAYS,
+        DEFAULT_STALE_AGE_DAYS,
+    )
+
+    bms_short = (
+        rules.broker_intel.macro_stats_short_window_days
+        if rules.broker_intel is not None
+        else DEFAULT_SHORT_WINDOW_DAYS
+    )
+    bms_long = (
+        rules.broker_intel.macro_stats_long_window_days
+        if rules.broker_intel is not None
+        else DEFAULT_LONG_WINDOW_DAYS
+    )
+    bms_stale = (
+        rules.broker_intel.macro_stats_stale_age_days
+        if rules.broker_intel is not None
+        else DEFAULT_STALE_AGE_DAYS
+    )
+    broker_macro_stats = BrokerMacroStatsEngine(
+        city_ids=city_sims.keys(),
+        active_goods=[g.good_id for g in bundle.active_goods()],
+        short_window_days=bms_short,
+        long_window_days=bms_long,
+        stale_age_days=bms_stale,
+    )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -6084,6 +6141,7 @@ def build_world_from_data(
         tavern_manager=tavern_manager,
         naval_combat=naval_combat,
         pirate_director=pirate_director,
+        broker_macro_stats=broker_macro_stats,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -6107,6 +6165,7 @@ def build_world_from_data(
         city_expansion_config=ce_cfg,
         city_expansion_engine=city_expansion_engine,
         broker_intel=broker_intel_net,
+        broker_macro_stats=broker_macro_stats,
         trader_advisor_config=trader_advisor_cfg,
         dockyard_accounts=dockyard_accounts,
         hull_repair_config=hull_cfg,

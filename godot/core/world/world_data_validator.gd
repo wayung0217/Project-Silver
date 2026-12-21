@@ -428,6 +428,12 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.local_departure_projection_weight 須介於 [0, 1]")
 		if int(bi["local_departure_horizon_days"]) < MIN_POSITIVE_INT:
 			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.local_departure_horizon_days 須 >= 1")
+		if int(bi["macro_stats_short_window_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_short_window_days 須 >= 1")
+		if int(bi["macro_stats_long_window_days"]) < int(bi["macro_stats_short_window_days"]):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_long_window_days 須 >= macro_stats_short_window_days")
+		if int(bi["macro_stats_stale_age_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_stale_age_days 須 >= 1")
 
 	if rules.get("trader_advisor", null) != null:
 		var ta: Dictionary = rules["trader_advisor"]

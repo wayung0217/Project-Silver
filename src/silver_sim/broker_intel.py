@@ -61,6 +61,9 @@ class BrokerIntelConfig:
     enable_local_departure_chalkboard: bool = False
     local_departure_projection_weight: Fraction = Fraction(3, 4)
     local_departure_horizon_days: int = 7
+    macro_stats_short_window_days: int = 30
+    macro_stats_long_window_days: int = 360
+    macro_stats_stale_age_days: int = 15
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -101,6 +104,21 @@ class BrokerIntelConfig:
             raise ValueError(
                 "local_departure_horizon_days must be >= 1, "
                 f"got {self.local_departure_horizon_days}"
+            )
+        if self.macro_stats_short_window_days < 1:
+            raise ValueError(
+                "macro_stats_short_window_days must be >= 1, "
+                f"got {self.macro_stats_short_window_days}"
+            )
+        if self.macro_stats_long_window_days < self.macro_stats_short_window_days:
+            raise ValueError(
+                "macro_stats_long_window_days must be >= macro_stats_short_window_days, "
+                f"got {self.macro_stats_long_window_days} < {self.macro_stats_short_window_days}"
+            )
+        if self.macro_stats_stale_age_days < 1:
+            raise ValueError(
+                "macro_stats_stale_age_days must be >= 1, "
+                f"got {self.macro_stats_stale_age_days}"
             )
 
 
