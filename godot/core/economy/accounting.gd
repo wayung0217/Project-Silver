@@ -73,6 +73,13 @@ const EVENT_MUNICIPAL_DONATION: String = "record_municipal_donation"
 const EVENT_REGIME_TRIBUTE: String = "record_regime_tribute"
 const EVENT_TREASURY_TRIBUTE: String = "record_treasury_tribute"
 const EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY: String = "record_official_procurement_direct_buy"
+const EVENT_SAILOR_RECRUITMENT: String = "record_sailor_recruitment"
+const EVENT_ARMORY_WAREHOUSE_PULL: String = "record_armory_warehouse_pull"
+const EVENT_ARMORY_MARKET_BUY: String = "record_armory_market_buy"
+const EVENT_PIRATE_RANSOM: String = "record_pirate_ransom"
+const EVENT_COMBAT_CARGO_LOSS: String = "record_combat_cargo_loss"
+const EVENT_NAVAL_BOUNTY: String = "record_naval_bounty"
+const EVENT_RETIRE_FLEET_BUCKET: String = "retire_fleet_bucket"
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -244,6 +251,8 @@ class PnLBucket:
 	var lighterage_fee_raw: int = 0
 	var workshop_wages_raw: int = 0
 	var land_rent_raw: int = 0
+	var sailor_recruitment_raw: int = 0
+	var armory_supply_raw: int = 0
 
 	var capex_ship_purchase_raw: int = 0
 	var capex_construction_cash_raw: int = 0
@@ -253,6 +262,9 @@ class PnLBucket:
 
 	var non_operating_net_raw: int = 0
 	var non_operating_expense_raw: int = 0
+	var pirate_ransom_raw: int = 0
+	var combat_cargo_loss_raw: int = 0
+	var naval_bounty_income_raw: int = 0
 
 	func total_revenue_raw() -> int:
 		return (
@@ -277,6 +289,8 @@ class PnLBucket:
 			+ lighterage_fee_raw
 			+ workshop_wages_raw
 			+ land_rent_raw
+			+ sailor_recruitment_raw
+			+ armory_supply_raw
 		)
 
 	func operating_net_profit_raw() -> int:
@@ -314,6 +328,8 @@ class PnLBucket:
 			or lighterage_fee_raw != 0
 			or workshop_wages_raw != 0
 			or land_rent_raw != 0
+			or sailor_recruitment_raw != 0
+			or armory_supply_raw != 0
 			or capex_ship_purchase_raw != 0
 			or capex_construction_cash_raw != 0
 			or capex_construction_materials_raw != 0
@@ -321,6 +337,9 @@ class PnLBucket:
 			or capex_workshop_raw != 0
 			or non_operating_net_raw != 0
 			or non_operating_expense_raw != 0
+			or pirate_ransom_raw != 0
+			or combat_cargo_loss_raw != 0
+			or naval_bounty_income_raw != 0
 		)
 
 	func add_from(other: PnLBucket) -> void:
@@ -339,6 +358,8 @@ class PnLBucket:
 		lighterage_fee_raw += other.lighterage_fee_raw
 		workshop_wages_raw += other.workshop_wages_raw
 		land_rent_raw += other.land_rent_raw
+		sailor_recruitment_raw += other.sailor_recruitment_raw
+		armory_supply_raw += other.armory_supply_raw
 		capex_ship_purchase_raw += other.capex_ship_purchase_raw
 		capex_construction_cash_raw += other.capex_construction_cash_raw
 		capex_construction_materials_raw += other.capex_construction_materials_raw
@@ -346,6 +367,9 @@ class PnLBucket:
 		capex_workshop_raw += other.capex_workshop_raw
 		non_operating_net_raw += other.non_operating_net_raw
 		non_operating_expense_raw += other.non_operating_expense_raw
+		pirate_ransom_raw += other.pirate_ransom_raw
+		combat_cargo_loss_raw += other.combat_cargo_loss_raw
+		naval_bounty_income_raw += other.naval_bounty_income_raw
 
 	func copy_bucket() -> PnLBucket:
 		var out: PnLBucket = PnLBucket.new()
@@ -368,6 +392,8 @@ class PnLBucket:
 		lighterage_fee_raw = 0
 		workshop_wages_raw = 0
 		land_rent_raw = 0
+		sailor_recruitment_raw = 0
+		armory_supply_raw = 0
 		capex_ship_purchase_raw = 0
 		capex_construction_cash_raw = 0
 		capex_construction_materials_raw = 0
@@ -375,6 +401,9 @@ class PnLBucket:
 		capex_workshop_raw = 0
 		non_operating_net_raw = 0
 		non_operating_expense_raw = 0
+		pirate_ransom_raw = 0
+		combat_cargo_loss_raw = 0
+		naval_bounty_income_raw = 0
 
 	func to_exact_dict(money_scale: int, include_extended: bool = false) -> Dictionary:
 		var gm: Array = gross_margin_ratio_big()
@@ -433,6 +462,12 @@ class PnLBucket:
 			payload["city_tax_income_text"] = PureFormat.format_money_raw(city_tax_income_raw, money_scale)
 			payload["capex_housing_text"] = PureFormat.format_money_raw(capex_housing_raw, money_scale)
 			payload["capex_workshop_text"] = PureFormat.format_money_raw(capex_workshop_raw, money_scale)
+		if sailor_recruitment_raw != 0 or armory_supply_raw != 0 or pirate_ransom_raw != 0 or combat_cargo_loss_raw != 0 or naval_bounty_income_raw != 0:
+			payload["sailor_recruitment_raw"] = sailor_recruitment_raw
+			payload["armory_supply_raw"] = armory_supply_raw
+			payload["pirate_ransom_raw"] = pirate_ransom_raw
+			payload["combat_cargo_loss_raw"] = combat_cargo_loss_raw
+			payload["naval_bounty_income_raw"] = naval_bounty_income_raw
 		return payload
 
 	func export_save_state() -> Dictionary:
@@ -452,6 +487,8 @@ class PnLBucket:
 			"lighterage_fee_raw": lighterage_fee_raw,
 			"workshop_wages_raw": workshop_wages_raw,
 			"land_rent_raw": land_rent_raw,
+			"sailor_recruitment_raw": sailor_recruitment_raw,
+			"armory_supply_raw": armory_supply_raw,
 			"capex_ship_purchase_raw": capex_ship_purchase_raw,
 			"capex_construction_cash_raw": capex_construction_cash_raw,
 			"capex_construction_materials_raw": capex_construction_materials_raw,
@@ -459,6 +496,9 @@ class PnLBucket:
 			"capex_workshop_raw": capex_workshop_raw,
 			"non_operating_net_raw": non_operating_net_raw,
 			"non_operating_expense_raw": non_operating_expense_raw,
+			"pirate_ransom_raw": pirate_ransom_raw,
+			"combat_cargo_loss_raw": combat_cargo_loss_raw,
+			"naval_bounty_income_raw": naval_bounty_income_raw,
 		}
 
 	static func restore_save_state(st: Dictionary) -> PnLBucket:
@@ -478,6 +518,8 @@ class PnLBucket:
 		b.lighterage_fee_raw = int(st["lighterage_fee_raw"])
 		b.workshop_wages_raw = int(st["workshop_wages_raw"])
 		b.land_rent_raw = int(st["land_rent_raw"])
+		b.sailor_recruitment_raw = int(st.get("sailor_recruitment_raw", 0))
+		b.armory_supply_raw = int(st.get("armory_supply_raw", 0))
 		b.capex_ship_purchase_raw = int(st["capex_ship_purchase_raw"])
 		b.capex_construction_cash_raw = int(st["capex_construction_cash_raw"])
 		b.capex_construction_materials_raw = int(st["capex_construction_materials_raw"])
@@ -485,6 +527,9 @@ class PnLBucket:
 		b.capex_workshop_raw = int(st["capex_workshop_raw"])
 		b.non_operating_net_raw = int(st["non_operating_net_raw"])
 		b.non_operating_expense_raw = int(st["non_operating_expense_raw"])
+		b.pirate_ransom_raw = int(st.get("pirate_ransom_raw", 0))
+		b.combat_cargo_loss_raw = int(st.get("combat_cargo_loss_raw", 0))
+		b.naval_bounty_income_raw = int(st.get("naval_bounty_income_raw", 0))
 		return b
 
 
@@ -1080,6 +1125,27 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_TREASURY_TRIBUTE:
 		record_treasury_tribute(ev["treasury_account"], ev["gov_account"], int(ev["amount_raw"]))
 		return {"ok": true}
+	if kind == EVENT_SAILOR_RECRUITMENT:
+		record_sailor_recruitment(ev["owner_account"], String(ev["fleet_id"]), int(ev["amount_raw"]))
+		return {"ok": true}
+	if kind == EVENT_ARMORY_WAREHOUSE_PULL:
+		record_armory_warehouse_pull(ev["owner_account"], String(ev["fleet_id"]), int(ev["ex_tax_cost_raw"]))
+		return {"ok": true}
+	if kind == EVENT_ARMORY_MARKET_BUY:
+		record_armory_market_buy(ev["buyer_account"], String(ev["fleet_id"]), int(ev["trade_amount_raw"]))
+		return {"ok": true}
+	if kind == EVENT_PIRATE_RANSOM:
+		record_pirate_ransom(ev["owner_account"], String(ev["fleet_id"]), int(ev["ransom_cash_raw"]))
+		return {"ok": true}
+	if kind == EVENT_COMBAT_CARGO_LOSS:
+		record_combat_cargo_loss(ev["owner_account"], String(ev["fleet_id"]), int(ev["lost_ex_tax_cost_raw"]))
+		return {"ok": true}
+	if kind == EVENT_NAVAL_BOUNTY:
+		record_naval_bounty(ev["gov_account"], ev["recipient_account"], String(ev["fleet_id"]), int(ev["amount_raw"]))
+		return {"ok": true}
+	if kind == EVENT_RETIRE_FLEET_BUCKET:
+		retire_fleet_bucket(ev["owner_account"], String(ev["fleet_id"]))
+		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
 
@@ -1561,6 +1627,99 @@ func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:
 		_fleet_owners.erase(fid)
 		if fb != null:
 			(retired as PnLBucket).add_from(fb as PnLBucket)
+
+
+func _ensure_fleet_bucket(owner_p: Dictionary, fleet_id: String) -> PnLBucket:
+	var fb: Variant = _fleet_buckets.get(fleet_id, null)
+	if fb == null:
+		fb = PnLBucket.new()
+		_fleet_buckets[fleet_id] = fb
+		_fleet_owners[fleet_id] = owner_p["key"]
+		if not _acct_refs.has(owner_p["key"]):
+			_acct_refs[owner_p["key"]] = owner_p["ref"]
+	return fb as PnLBucket
+
+
+func record_sailor_recruitment(owner_account: Variant, fleet_id: String, amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var owner_p: Dictionary = _parse_acct_ref(owner_account)
+	if owner_p.is_empty() or String(owner_p["type"]) == ACCT_MARS_POOL:
+		return
+	_acct_bucket_parsed(owner_p).sailor_recruitment_raw += amount_raw
+	_ensure_fleet_bucket(owner_p, fleet_id).sailor_recruitment_raw += amount_raw
+
+
+func record_armory_warehouse_pull(owner_account: Variant, fleet_id: String, ex_tax_cost_raw: int) -> void:
+	if ex_tax_cost_raw <= 0:
+		return
+	var owner_p: Dictionary = _parse_acct_ref(owner_account)
+	if owner_p.is_empty() or String(owner_p["type"]) == ACCT_MARS_POOL:
+		return
+	_acct_bucket_parsed(owner_p).armory_supply_raw += ex_tax_cost_raw
+	_ensure_fleet_bucket(owner_p, fleet_id).armory_supply_raw += ex_tax_cost_raw
+
+
+func record_armory_market_buy(buyer_account: Variant, fleet_id: String, trade_amount_raw: int) -> void:
+	if trade_amount_raw <= 0:
+		return
+	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
+	if buyer_p.is_empty() or String(buyer_p["type"]) == ACCT_MARS_POOL:
+		return
+	_acct_bucket_parsed(buyer_p).armory_supply_raw += trade_amount_raw
+	_ensure_fleet_bucket(buyer_p, fleet_id).armory_supply_raw += trade_amount_raw
+
+
+func record_pirate_ransom(owner_account: Variant, fleet_id: String, ransom_cash_raw: int) -> void:
+	if ransom_cash_raw <= 0:
+		return
+	var owner_p: Dictionary = _parse_acct_ref(owner_account)
+	if owner_p.is_empty() or String(owner_p["type"]) == ACCT_MARS_POOL:
+		return
+	var ob: PnLBucket = _acct_bucket_parsed(owner_p)
+	var fb: PnLBucket = _ensure_fleet_bucket(owner_p, fleet_id)
+	ob.pirate_ransom_raw += ransom_cash_raw
+	ob.non_operating_expense_raw += ransom_cash_raw
+	fb.pirate_ransom_raw += ransom_cash_raw
+	fb.non_operating_expense_raw += ransom_cash_raw
+
+
+func record_combat_cargo_loss(owner_account: Variant, fleet_id: String, lost_ex_tax_cost_raw: int) -> void:
+	if lost_ex_tax_cost_raw <= 0:
+		return
+	var owner_p: Dictionary = _parse_acct_ref(owner_account)
+	if owner_p.is_empty() or String(owner_p["type"]) == ACCT_MARS_POOL:
+		return
+	var ob: PnLBucket = _acct_bucket_parsed(owner_p)
+	var fb: PnLBucket = _ensure_fleet_bucket(owner_p, fleet_id)
+	ob.combat_cargo_loss_raw += lost_ex_tax_cost_raw
+	ob.non_operating_expense_raw += lost_ex_tax_cost_raw
+	fb.combat_cargo_loss_raw += lost_ex_tax_cost_raw
+	fb.non_operating_expense_raw += lost_ex_tax_cost_raw
+
+
+func record_naval_bounty(
+		gov_account: Variant,
+		recipient_account: Variant,
+		fleet_id: String,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var gov_p: Dictionary = _parse_acct_ref(gov_account)
+	if not gov_p.is_empty() and String(gov_p["type"]) != ACCT_MARS_POOL:
+		_acct_bucket_parsed(gov_p).non_operating_expense_raw += amount_raw
+	var rec_p: Dictionary = _parse_acct_ref(recipient_account)
+	if not rec_p.is_empty() and String(rec_p["type"]) != ACCT_MARS_POOL:
+		var ob: PnLBucket = _acct_bucket_parsed(rec_p)
+		var fb: PnLBucket = _ensure_fleet_bucket(rec_p, fleet_id)
+		ob.naval_bounty_income_raw += amount_raw
+		ob.non_operating_net_raw += amount_raw
+		fb.naval_bounty_income_raw += amount_raw
+		fb.non_operating_net_raw += amount_raw
+
+
+func retire_fleet_bucket(owner_account: Variant, fleet_id: String) -> void:
+	retire_fleets_for_reorg(owner_account, [fleet_id])
 
 
 # ---------------------------------------------------------------- 每日單城結算（100% 相容 settlement.gd）

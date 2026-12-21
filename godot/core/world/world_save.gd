@@ -222,6 +222,8 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var pending_c: Dictionary = {}
 	var pending_s: Dictionary = {}
 	var pending_op: Dictionary = {}
+	var pending_arm: Dictionary = {}
+	var pending_cbt: Dictionary = {}
 	for cid_s in world.list_city_ids():
 		var sim: SingleCitySimulation = world.get_city(cid_s)
 		for gid_v in sim._pending_construction_consumed_raw:
@@ -233,16 +235,35 @@ static func verify_world_integrity(world: World) -> Dictionary:
 		for gid_v in sim._pending_official_procurement_consumed_raw:
 			var gs3: String = String(gid_v)
 			pending_op[gs3] = int(pending_op.get(gs3, 0)) + int(sim._pending_official_procurement_consumed_raw[gid_v])
+	var tv_mgr: Variant = world.tavern_manager()
+	if tv_mgr != null:
+		var arm_map: Dictionary = (tv_mgr as Object).call("pending_armory_consumed_raw")
+		for gid_v in arm_map:
+			var gs4: String = String(gid_v)
+			pending_arm[gs4] = int(pending_arm.get(gs4, 0)) + int(arm_map[gid_v])
+	var nc_mgr: Variant = world.naval_combat()
+	if nc_mgr != null:
+		var cbt_map: Dictionary = (nc_mgr as Object).call("pending_combat_lost_goods_raw")
+		for gid_v in cbt_map:
+			var gs5: String = String(gid_v)
+			pending_cbt[gs5] = int(pending_cbt.get(gs5, 0)) + int(cbt_map[gid_v])
 
 	var gset: Dictionary = {}
-	for d in [world._day_start_goods, cur_goods, pending_c, pending_s, pending_op]:
+	for d in [world._day_start_goods, cur_goods, pending_c, pending_s, pending_op, pending_arm, pending_cbt]:
 		for gid_v in (d as Dictionary):
 			gset[String(gid_v)] = true
 	var goods_max_diff_raw: int = 0
 	for gid_v in gset:
 		var gs: String = String(gid_v)
 		var start_q: int = int(world._day_start_goods.get(gs, 0))
-		var now_q: int = int(cur_goods.get(gs, 0)) + int(pending_c.get(gs, 0)) + int(pending_s.get(gs, 0)) + int(pending_op.get(gs, 0))
+		var now_q: int = (
+			int(cur_goods.get(gs, 0))
+			+ int(pending_c.get(gs, 0))
+			+ int(pending_s.get(gs, 0))
+			+ int(pending_op.get(gs, 0))
+			+ int(pending_arm.get(gs, 0))
+			+ int(pending_cbt.get(gs, 0))
+		)
 		var diff_q: int = absi(now_q - start_q)
 		if diff_q > goods_max_diff_raw:
 			goods_max_diff_raw = diff_q

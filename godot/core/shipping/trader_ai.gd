@@ -406,10 +406,8 @@ func _get_per_good_spaces_micro(wcfg: Dictionary) -> Dictionary:
 
 static func _fleet_effective_speed(world_ctx: Dictionary, fleet: Fleet.FleetInstance) -> PackedInt64Array:
 	var hull_mgr: Variant = world_ctx.get("hull_repair_manager", null)
-	if hull_mgr == null:
-		return fleet.speed_cells_per_tick
-	var hm: HullRepairManager = hull_mgr
-	return hm.fleet_effective_speed(fleet.to_repair_dict())
+	var hull_cfg: Variant = (hull_mgr as HullRepairManager).config if hull_mgr != null else null
+	return fleet.effective_speed_cells_per_tick(hull_cfg, world_ctx.get("undercrew_speed_floor_ratio", null))
 
 
 static func _fleet_requires_mandatory_repair(world_ctx: Dictionary, fleet: Fleet.FleetInstance) -> bool:
@@ -2247,6 +2245,8 @@ func _depart_fleet_tracked(
 		expected_trade_profit_raw: int = 0,
 		was_top_k_dispersed: bool = false,
 		was_preventive_restock: bool = false) -> bool:
+	if fleet.in_combat or not fleet.has_min_crew_to_depart:
+		return false
 	var fid: String = fleet.fleet_id
 	var stats: Dictionary = _get_fleet_stats(fleet)
 	var wcfg: Dictionary = world_ctx["config"]
@@ -2337,7 +2337,9 @@ func _depart_fleet_tracked(
 		current_tick,
 		int(wcfg["port_min_stay_ticks"]),
 		int(wcfg["min_voyage_ticks"]),
-		hull_cfg)
+		hull_cfg,
+		null,
+		world_ctx.get("undercrew_speed_floor_ratio", null))
 	if not bool(dep_res.get("ok", false)):
 		return false
 	if hull_v != null and (hull_v as HullRepairManager).enabled():
@@ -3967,11 +3969,26 @@ func _execute_stop_loss(
 	var city_ids: PackedStringArray = _list_city_ids(world_ctx)
 	var sea_chart: SeaChart = world_ctx["sea_chart"]
 
+	var qty_scale_sl: int = int(world_ctx["config"]["qty_scale"])
+	var per_good_sp_sl: Variant = world_ctx["config"].get("per_good_cargo_spaces", null)
+	var def_good_sp_sl: Variant = world_ctx["config"].get("default_good_cargo_space", [1, 1])
+	var small_cargo_cap: Array = BigFrac.mul(
+		BigFrac.from_int_frac(fleet.total_cargo_capacity),
+		_config["stop_loss_local_small_cargo_ratio"] as Array
+	)
+
 	for gid in target_goods:
 		var qty_raw: int = fleet.cargo_hold.quantity_of(gid)
 		if qty_raw <= 0:
 			continue
-		if force_local_only or BigFrac.sign_of(local_intel.consumption_of(gid)) > 0 or not local_intel.buy_orders_of(gid).is_empty():
+		var sp_sl: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_sp_sl, def_good_sp_sl)
+		var good_space_sl: Array = BigFrac.mul(BigFrac.make_ints(qty_raw, qty_scale_sl), BigFrac.from_int_frac(sp_sl))
+		if (
+			force_local_only
+			or BigFrac.cmp(good_space_sl, small_cargo_cap) <= 0
+			or BigFrac.sign_of(local_intel.consumption_of(gid)) > 0
+			or not local_intel.buy_orders_of(gid).is_empty()
+		):
 			liquidate_locally.append(gid)
 			continue
 
@@ -4020,6 +4037,10 @@ func _execute_stop_loss(
 
 	var eff_speed: PackedInt64Array = _fleet_effective_speed(world_ctx, fleet)
 	var min_vt: int = int(wcfg["min_voyage_ticks"])
+	var max_reloc_vt: int = int(_config["stop_loss_max_relocation_voyage_ticks"])
+	var req_gain_wages: bool = bool(_config["stop_loss_relocation_require_gain_above_wages"])
+	var ticks_per_day_sl: int = int(wcfg["ticks_per_day"])
+	var money_scale_sl: int = int(wcfg["money_scale"])
 	var off_keys: Array = off_port_local_nets.keys()
 	off_keys.sort()
 
@@ -4038,6 +4059,8 @@ func _execute_stop_loss(
 		if not vt_reloc.get("ok", false):
 			continue
 		var t_reloc: int = int(vt_reloc["value"])
+		if max_reloc_vt > 0 and t_reloc > max_reloc_vt:
+			continue
 		var has_better_good: bool = false
 		var total_gain_raw: int = 0
 		for gid_v in off_keys:
@@ -4053,7 +4076,19 @@ func _execute_stop_loss(
 				has_better_good = true
 		if not has_better_good or total_gain_raw <= 0:
 			continue
-		var cand_key: Array = [total_gain_raw, -t_reloc]
+		var cand_key: Array
+		if req_gain_wages:
+			var est_wages_raw: int = Pricing.big_frac_to_money_raw(
+				BigFrac.mul(BigFrac.from_int_frac(fleet.crew_wage_per_day), BigFrac.make_ints(t_reloc, ticks_per_day_sl)),
+				money_scale_sl,
+				FixedPoint.MoneyRounding.CITY_RECEIVES
+			)
+			var net_gain_raw: int = total_gain_raw - est_wages_raw
+			if net_gain_raw <= 0:
+				continue
+			cand_key = [net_gain_raw, -t_reloc]
+		else:
+			cand_key = [total_gain_raw, -t_reloc]
 		if best_dest.is_empty() or best_key == null or _stop_loss_key_gt(cand_key, best_key as Array):
 			best_dest = dest_id
 			best_key = cand_key
@@ -4181,6 +4216,8 @@ func handle_docked_trader_fleet(
 		return {"ok": false, "error": ERR_OWNERSHIP, "action": "error", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
 	if fleet.status != Fleet.STATUS_DOCKED or fleet.current_port_id != port_id:
 		return {"ok": true, "action": "not_docked_here", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
+	if fleet.in_combat:
+		return {"ok": true, "action": "in_combat_skip", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
 
 	var fid: String = fleet.fleet_id
 	var stats: Dictionary = _get_fleet_stats(fleet)
@@ -4367,6 +4404,35 @@ func handle_docked_trader_fleet(
 						for entry in bought_entries:
 							_record_burn_event(fleet.owner_account_ref, port_id, String(entry[0]), current_tick)
 
+		# === Step 1.5：碎尾殘貨就地隨行出清（避免極少量零頭長期滯留觸發僵屍／遷航） ===
+		var dust_ratio: Array = _config["stop_loss_dust_clear_ratio"] as Array
+		if BigFrac.sign_of(dust_ratio) > 0:
+			var dust_cap: Array = BigFrac.mul(BigFrac.from_int_frac(fleet.total_cargo_capacity), dust_ratio)
+			var per_good_sp_d: Variant = wcfg.get("per_good_cargo_spaces", null)
+			var def_good_sp_d: Variant = wcfg.get("default_good_cargo_space", [1, 1])
+			for gid in fleet.cargo_hold.list_active_goods():
+				var age_dv: Variant = fleet.cargo_hold.lot_age_of(gid)
+				var qty_d_raw: int = fleet.cargo_hold.quantity_of(gid)
+				if age_dv == null or qty_d_raw <= 0:
+					continue
+				var age_d: PackedInt64Array = age_dv
+				var hops_d: int = int(age_d[CargoHold.AGE_HOPS])
+				if hops_d == 0 or _is_cargo_overdue(age_d, current_tick):
+					continue
+				var sp_d: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_sp_d, def_good_sp_d)
+				var good_space_d: Array = BigFrac.mul(BigFrac.make_ints(qty_d_raw, qty_scale), BigFrac.from_int_frac(sp_d))
+				var local_cons_d: PackedInt64Array = local_market.daily_consumption.get(gid, IntFrac.zero())
+				var has_local_orders: bool = book_v != null and (book_v as BuyOrders).has_orders_for_good(gid)
+				if BigFrac.cmp(good_space_d, dust_cap) <= 0 and (IntFrac.sign(local_cons_d) > 0 or has_local_orders or hops_d >= 2):
+					var sr_d: Dictionary = _sell_fleet_cargo_at_port(
+						world_ctx, fleet, port_id, gid, qty_d_raw, BigFrac.zero(), BigFrac.zero())
+					all_events.append_array(sr_d["accounting_events"])
+					_merge_consumed_delta(sb_delta, sr_d["shipbuilding_consumed_delta"])
+					var sold_d: int = int(sr_d["sold_qty_raw"])
+					if sold_d > 0:
+						_record_stop_loss_local_liquidation(fleet, stats, sold_d)
+						local_intel_dirty = true
+
 	# === Step 2：7A 強制斬倉（批次三 _execute_stop_loss 接線） ===
 	var overdue_goods: Array = []
 	for gid in fleet.cargo_hold.list_active_goods():
@@ -4458,6 +4524,14 @@ func handle_docked_trader_fleet(
 				stats["crew_added"] = int(stats["crew_added"]) + crew_c
 				_ships_added += 1
 				_crew_added += crew_c
+
+	# === Step 2.2：抵港變現後檢查最低開船水手編制，避免窮商無法賣貨籌資募兵之死鎖 ===
+	if not fleet.has_min_crew_to_depart:
+		var resupply_hook: Variant = world_ctx.get("auto_resupply_docked_fleet", null)
+		if resupply_hook is Callable and (resupply_hook as Callable).is_valid():
+			(resupply_hook as Callable).call(fleet, port_id, round_index)
+		if not fleet.has_min_crew_to_depart:
+			return {"ok": true, "action": "undercrew_docked", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
 
 	# === Step 2.5：若本隊在擴編名單中，嘗試於現港加船或下單造船 ===
 	if _pending_ship_expansion.has(fid):

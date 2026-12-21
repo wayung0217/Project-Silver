@@ -38,6 +38,9 @@ const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
 const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
 const PolityGovernance = preload("res://core/world/polity_governance.gd")
 const OfficialProcurement = preload("res://core/world/official_procurement.gd")
+const Tavern = preload("res://core/world/tavern.gd")
+const NavalCombat = preload("res://core/world/naval_combat.gd")
+const PirateDirector = preload("res://core/world/pirate_director.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -56,6 +59,8 @@ const DEFAULT_PORT_MIN_STAY_TICKS: int = 1
 const DEFAULT_MIN_VOYAGE_TICKS: int = 1
 const DEFAULT_GOOD_CARGO_SPACE_NUM: int = 1
 const DEFAULT_GOOD_CARGO_SPACE_DEN: int = 1
+const DEFAULT_UNDERCREW_FLOOR_NUM: int = 1
+const DEFAULT_UNDERCREW_FLOOR_DEN: int = 2
 
 const MIN_SCALE_VALUE: int = 1
 const MIN_TICKS_PER_DAY: int = 1
@@ -244,6 +249,9 @@ var _municipal_governance: MunicipalGovernance = null
 var _maritime_network: MaritimeNetwork = null
 var _polity_governance: PolityGovernance = null
 var _official_procurement_engine: OfficialProcurement = null
+var _tavern_manager: Tavern = null
+var _naval_combat: NavalCombat = null
+var _pirate_director: PirateDirector = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 
@@ -384,6 +392,24 @@ static func create(params: Dictionary) -> Dictionary:
 			return _fail_res(ERR_TYPE)
 		world._official_procurement_engine = op_v
 
+	var tv_v: Variant = params.get("tavern_manager", null)
+	if tv_v != null:
+		if not (tv_v is Tavern):
+			return _fail_res(ERR_TYPE)
+		world._tavern_manager = tv_v
+
+	var nc_v: Variant = params.get("naval_combat", null)
+	if nc_v != null:
+		if not (nc_v is NavalCombat):
+			return _fail_res(ERR_TYPE)
+		world._naval_combat = nc_v
+
+	var pd_v: Variant = params.get("pirate_director", null)
+	if pd_v != null:
+		if not (pd_v is PirateDirector):
+			return _fail_res(ERR_TYPE)
+		world._pirate_director = pd_v
+
 	var acc_v: Variant = params.get("accounting_engine", null)
 	if acc_v != null:
 		if not (acc_v is Accounting):
@@ -420,6 +446,10 @@ static func create(params: Dictionary) -> Dictionary:
 	if world._official_procurement_engine != null:
 		for cid_s in world._city_ids:
 			(world._cities[cid_s] as SingleCitySimulation).set_official_procurement_engine(world._official_procurement_engine)
+	if world._tavern_manager != null and world._tavern_manager.enabled():
+		world._tavern_manager.ensure_pools(world)
+	if world._pirate_director != null and world._pirate_director.enabled():
+		world._pirate_director.ensure_initialized(world)
 
 	world._day_start_goods = world.snapshot_all_goods()
 	if world._accounting_engine != null:
@@ -477,6 +507,10 @@ func _init_reusable_world_ctx() -> void:
 		"maritime_network": _maritime_network,
 		"polity_governance": _polity_governance,
 		"official_procurement_engine": _official_procurement_engine,
+		"tavern_manager": _tavern_manager,
+		"naval_combat": _naval_combat,
+		"pirate_director": _pirate_director,
+		"undercrew_speed_floor_ratio": _undercrew_speed_floor_if(),
 		"harbor_depths": _harbor_depths,
 		"cities": _city_summaries,
 		"city_sims": _cities,
@@ -488,11 +522,26 @@ func _init_reusable_world_ctx() -> void:
 		"hull_scale": hull_scale,
 		"depart_fleet_with_hooks": Callable(self, "_hook_depart_fleet"),
 		"deliver_fleet_to_port_buy_order": Callable(self, "_hook_deliver_fleet_to_buy_order"),
+		"auto_resupply_docked_fleet": Callable(self, "_hook_auto_resupply_docked_fleet"),
 		"upgrade_harbor_to_deep": Callable(self, "upgrade_harbor_to_deep"),
 		"upgrade_shipyard_tier": Callable(self, "upgrade_shipyard_tier"),
 		"get_player_warehouse": Callable(self, "get_player_warehouse"),
 		"has_player_warehouse": Callable(self, "has_player_warehouse"),
 	}
+
+
+func _undercrew_speed_floor_if() -> PackedInt64Array:
+	if _tavern_manager != null:
+		var floor_bf: Array = _tavern_manager.config()["undercrew_speed_floor_ratio"] as Array
+		var floor_if: PackedInt64Array = Pricing.big_frac_to_intfrac(floor_bf)
+		if IntFrac.is_valid(floor_if):
+			return floor_if
+	return IntFrac.make(DEFAULT_UNDERCREW_FLOOR_NUM, DEFAULT_UNDERCREW_FLOOR_DEN)
+
+
+func _hook_auto_resupply_docked_fleet(fl: Fleet.FleetInstance, port_id: String, round_index: int) -> void:
+	if _tavern_manager != null and _tavern_manager.enabled():
+		_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, round_index)
 
 
 func _sync_city_summary(cid: String) -> void:
@@ -585,6 +634,18 @@ func polity_governance() -> PolityGovernance:
 
 func official_procurement_engine() -> OfficialProcurement:
 	return _official_procurement_engine
+
+
+func tavern_manager() -> Tavern:
+	return _tavern_manager
+
+
+func naval_combat() -> NavalCombat:
+	return _naval_combat
+
+
+func pirate_director() -> PirateDirector:
+	return _pirate_director
 
 
 func player_industry_rules() -> Dictionary:
@@ -1746,7 +1807,8 @@ func depart_fleet_with_hooks(
 		route_ovr = r_res["route"]
 	var dep_res: Dictionary = _fleet_registry.depart_fleet(
 		fleet_id, destination_port_id, _sea_chart, tick,
-		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg, route_ovr
+		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg, route_ovr,
+		_undercrew_speed_floor_if()
 	)
 	if not dep_res.get("ok", false):
 		return dep_res
@@ -1770,9 +1832,8 @@ func depart_fleet_with_hooks(
 
 
 func fleet_effective_speed(fleet: Fleet.FleetInstance) -> PackedInt64Array:
-	if _hull_repair_manager == null:
-		return fleet.speed_cells_per_tick
-	return _hull_repair_manager.fleet_effective_speed(fleet.to_repair_dict())
+	var hull_cfg: Variant = _hull_repair_manager.config if _hull_repair_manager != null else null
+	return fleet.effective_speed_cells_per_tick(hull_cfg, _undercrew_speed_floor_if())
 
 
 func fleet_requires_mandatory_repair(fleet: Fleet.FleetInstance) -> bool:
@@ -2731,12 +2792,19 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	if money_conservation.is_empty():
 		return _fail_from_state()
 
+	var armory_consumed_raw: Dictionary = {}
+	if _tavern_manager != null and _tavern_manager.enabled():
+		_tavern_manager.regen_daily_pools(self)
+		armory_consumed_raw = _tavern_manager.consume_pending_armory_consumed()
+	var combat_lost_raw: Dictionary = {}
+	if _naval_combat != null:
+		combat_lost_raw = _naval_combat.consume_pending_combat_lost_goods()
 	var qty_scale: int = int(_config["qty_scale"])
 	var day_end_goods: Dictionary = snapshot_all_goods()
 	var goods_conservation: Dictionary = Fleet.verify_global_goods_conservation(
 		_day_start_goods, day_end_goods, qty_scale,
 		produced_raw, resident_raw, workshop_raw, construction_raw, shipbuilding_raw,
-		official_procurement_raw
+		official_procurement_raw, armory_consumed_raw, combat_lost_raw
 	)
 	if not goods_conservation.get("ok", false):
 		return goods_conservation
@@ -2784,6 +2852,16 @@ func advance_tick() -> Dictionary:
 			var acct_act: int = maxi(0, _acct_usec_now() - acct_before_act)
 			_add_phase_usec("day_shipbuilding_progression", maxi(0, (Time.get_ticks_usec() - t_sb_act) - acct_act))
 
+	# Step 0b：海寇生態巡邏與同桶槽遭遇攔截（與大海圖並行）
+	if _pirate_director != null and _pirate_director.enabled():
+		_pirate_director.advance_and_intercept(self, tick_idx)
+
+	# Step 0c：並行海戰每 1 Tick 雙邊同步回合結算（交戰期間外部大海圖照常運作）
+	if _naval_combat != null and _naval_combat.enabled():
+		for active_battle_v in _naval_combat.active_battles():
+			var ab: NavalCombat.BattleState = active_battle_v
+			_naval_combat.step_battle_round(ab.battle_id, self, tick_idx)
+
 	# Step 1：海上航行推進、抵港牙行郵袋同步、L4B 航行耗損、L4B.2 淺港駁船
 	var t_voyage: int = Time.get_ticks_usec() if track_time else 0
 	var arrived_ids: Array = []
@@ -2791,7 +2869,7 @@ func advance_tick() -> Dictionary:
 	var min_voyage_ticks: int = int(_config["min_voyage_ticks"])
 	for fl_v in _fleet_registry.list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
-		if fl.status != Fleet.STATUS_SAILING:
+		if fl.status != Fleet.STATUS_SAILING or fl.in_combat:
 			continue
 		var completed_voyage: Variant = fl.voyage
 		var arrived: bool = fl.advance_voyage_tick(tick_idx, min_voyage_ticks)
@@ -2808,10 +2886,12 @@ func advance_tick() -> Dictionary:
 				)
 				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
 					return arr_hook_res as Dictionary
+			if _tavern_manager != null and _tavern_manager.enabled() and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
+				_tavern_manager.auto_resupply_docked_fleet(self, fl, String(fl.current_port_id), day_index)
 		elif _maritime_network != null and fl.voyage != null:
 			var voy_s: Dictionary = fl.voyage
 			var segs_s: Array = (voy_s.get("route", {}) as Dictionary).get("segments", [])
-			var seg_idx_s: int = int(voy_s.get("current_segment_index", 0))
+			var seg_idx_s: int = int(voy_s.get("seg_idx", 0))
 			if seg_idx_s >= 0 and seg_idx_s < segs_s.size():
 				var b_id: int = _maritime_network.bucket_id_for_lane_dot(segs_s[seg_idx_s] as Dictionary, int(voy_s.get("dot_idx", 0)))
 				fl.set_voyage_bucket_id(b_id)
@@ -2882,6 +2962,10 @@ func advance_tick() -> Dictionary:
 		var docked: Array = _fleet_registry.docked_fleets_at_port(port_id)
 		for fl_v in docked:
 			var fl: Fleet.FleetInstance = fl_v
+			if fl.in_combat:
+				continue
+			if _tavern_manager != null and _tavern_manager.enabled():
+				_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, day_index)
 			var owner_type_str: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
 			if owner_type_str == player_type:
 				var route_v: Variant = _auto_routes.get(fl.fleet_id, null)
@@ -2938,7 +3022,7 @@ func advance_tick() -> Dictionary:
 								"net_paid_raw": int(ev.get("net_paid_raw", 0)),
 							})
 					var next_port: Variant = auto_res.get("next_port_id", null)
-					if next_port != null:
+					if next_port != null and fl.has_min_crew_to_depart:
 						var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, String(next_port), tick_idx)
 						if not dep_r.get("ok", false):
 							return dep_r
@@ -3050,6 +3134,9 @@ func export_save_state() -> Dictionary:
 		"maritime_network": _maritime_network.export_save_state() if _maritime_network != null else null,
 		"polity_governance": _polity_governance.export_save_state() if _polity_governance != null else null,
 		"official_procurement": _official_procurement_engine.export_save_state() if _official_procurement_engine != null else null,
+		"tavern": _tavern_manager.export_save_state() if _tavern_manager != null else null,
+		"naval_combat": _naval_combat.export_save_state() if _naval_combat != null else null,
+		"pirate_director": _pirate_director.export_save_state() if _pirate_director != null else null,
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
@@ -3116,6 +3203,18 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var op_res: Dictionary = _official_procurement_engine.restore_save_state(st["official_procurement"])
 		if not bool(op_res.get("ok", false)):
 			return op_res
+	if _tavern_manager != null and st.get("tavern", null) != null:
+		var tv_res: Dictionary = _tavern_manager.restore_save_state(st["tavern"])
+		if not bool(tv_res.get("ok", false)):
+			return tv_res
+	if _naval_combat != null and st.get("naval_combat", null) != null:
+		var nc_res: Dictionary = _naval_combat.restore_save_state(st["naval_combat"])
+		if not bool(nc_res.get("ok", false)):
+			return nc_res
+	if _pirate_director != null and st.get("pirate_director", null) != null:
+		var pd_res: Dictionary = _pirate_director.restore_save_state(st["pirate_director"])
+		if not bool(pd_res.get("ok", false)):
+			return pd_res
 	if _city_expansion_handler != null and st.get("city_expansion", null) != null:
 		var ce_res: Dictionary = (_city_expansion_handler as Object).call("restore_save_state", st["city_expansion"] as Dictionary)
 		if not bool(ce_res.get("ok", false)):

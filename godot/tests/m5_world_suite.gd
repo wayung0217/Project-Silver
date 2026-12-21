@@ -424,7 +424,10 @@ static func _run_player_ops_scenario(fails: Array) -> Dictionary:
 	if not _check_ok(load_res, "player_ops load_world_data", fails):
 		return {}
 	var bundle: Dictionary = load_res["bundle"]
-	var build_res: Dictionary = WorldBuilder.build_world_from_data(bundle, {"city_expansion_enabled_override": false})
+	var build_res: Dictionary = WorldBuilder.build_world_from_data(
+		bundle,
+		{"city_expansion_enabled_override": false, "pirate_director_enabled_override": false}
+	)
 	if not _check_ok(build_res, "player_ops build_world_from_data", fails):
 		return {}
 

@@ -379,7 +379,11 @@ def _snapshot_player_state(world: MultiCityWorld, player_acct: AccountId) -> dic
 
 def _build_player_ops_scenario() -> dict[str, Any]:
     bundle = load_world_data(DATA_DIR, validate=True)
-    built = build_world_from_data(bundle, city_expansion_enabled_override=False)
+    built = build_world_from_data(
+        bundle,
+        city_expansion_enabled_override=False,
+        pirate_director_enabled_override=False,
+    )
     world = built.world
     # 停用散商 AI 以隔離驗證玩家全套操作 API 與雙邊會計準確度
     world.set_trader_ai_handler(None)

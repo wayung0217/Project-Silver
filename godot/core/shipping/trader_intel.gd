@@ -78,6 +78,9 @@ const DEFAULT_DISPERSION_MIN_DEN: int = 100
 const DEFAULT_RESTOCK_LOW_DAYS: int = 15
 const DEFAULT_RESTOCK_MULT_NUM: int = 3
 const DEFAULT_RESTOCK_MULT_DEN: int = 2
+const DEFAULT_STOP_LOSS_SMALL_NUM: int = 3
+const DEFAULT_STOP_LOSS_SMALL_DEN: int = 20
+const DEFAULT_STOP_LOSS_MAX_RELOC_TICKS: int = 120
 
 const DECIMAL_BASE: int = 10
 const ASCII_ZERO: int = 48
@@ -454,6 +457,21 @@ static func make_trader_ai_config(fields: Dictionary) -> Dictionary:
 		else:
 			return _Core.err(ERR_TYPE)
 
+	var sl_small: Array = _Core.parse_big_frac(fields.get("stop_loss_local_small_cargo_ratio", BigFrac.make_ints(DEFAULT_STOP_LOSS_SMALL_NUM, DEFAULT_STOP_LOSS_SMALL_DEN)))
+	var sl_dust: Array = _Core.parse_big_frac(fields.get("stop_loss_dust_clear_ratio", 0))
+	if sl_small.is_empty() or sl_dust.is_empty():
+		return _Core.err(Int128Math.take_error())
+	if BigFrac.sign_of(sl_small) < 0 or BigFrac.cmp(sl_small, one_bf) > 0:
+		return _Core.err(ERR_VALUE)
+	if BigFrac.sign_of(sl_dust) < 0 or BigFrac.cmp(sl_dust, one_bf) > 0:
+		return _Core.err(ERR_VALUE)
+	var sl_req_wages_v: Variant = fields.get("stop_loss_relocation_require_gain_above_wages", true)
+	if typeof(sl_req_wages_v) != TYPE_BOOL:
+		return _Core.err(ERR_VALUE)
+	var sl_max_vt_v: Variant = fields.get("stop_loss_max_relocation_voyage_ticks", DEFAULT_STOP_LOSS_MAX_RELOC_TICKS)
+	if not _Core.is_valid_int(sl_max_vt_v) or int(sl_max_vt_v) < 0:
+		return _Core.err(ERR_VALUE)
+
 	return {
 		"ok": true,
 		"config": {
@@ -488,6 +506,10 @@ static func make_trader_ai_config(fields: Dictionary) -> Dictionary:
 			"preventive_restock_low_stock_days": prev_low,
 			"preventive_restock_priority_multiplier": prev_mult,
 			"preventive_restock_good_ids": restock_set,
+			"stop_loss_local_small_cargo_ratio": sl_small,
+			"stop_loss_relocation_require_gain_above_wages": bool(sl_req_wages_v),
+			"stop_loss_max_relocation_voyage_ticks": int(sl_max_vt_v),
+			"stop_loss_dust_clear_ratio": sl_dust,
 			"_hop_discount_step_scaled": BigFrac.floor_int(BigFrac.mul(hds, BigFrac.from_int(SCREEN_PRICE_SCALE))),
 			"_min_discount_floor_scaled": BigFrac.floor_int(BigFrac.mul(mdfr, BigFrac.from_int(SCREEN_PRICE_SCALE))),
 			"_voyage_proj_scaled": BigFrac.floor_int(BigFrac.mul(proj_ratio, BigFrac.from_int(SCREEN_DAYS_SCALE))),

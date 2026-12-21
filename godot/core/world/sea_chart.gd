@@ -22,6 +22,7 @@ const ERR_ROUTE_NOT_FOUND: String = "RouteNotFoundError"
 const ERR_OVERFLOW: String = "OverflowError"
 
 var _nodes: Dictionary = {}
+var _node_names: Dictionary = {}
 var _port_ids: Array = []
 var _waypoint_ids: Array = []
 var _adj: Dictionary = {}
@@ -100,6 +101,8 @@ static func create(nodes: Array, lanes: Array) -> Dictionary:
 		if chart._nodes.has(nid):
 			return _err(ERR_VALUE)
 		chart._nodes[nid] = n[1]
+		if (n as Array).size() > 2 and n[2] != null:
+			chart._node_names[nid] = String(n[2])
 	var adj: Dictionary = {}
 	for nid in chart._nodes:
 		adj[nid] = []
@@ -129,7 +132,7 @@ static func create(nodes: Array, lanes: Array) -> Dictionary:
 	return {"ok": true, "chart": chart}
 
 
-## 由輸入描述建圖：nodes [[id,type]]；lanes [[from,to,距離十進位字串,雙向 bool,倍率字串或 null, (可選) lane_id, lane_category, track_points]]。
+## 由輸入描述建圖：nodes [[id,type,(可選)name_zh_tw]]；lanes [[from,to,距離十進位字串,雙向 bool,倍率字串或 null, (可選) lane_id, lane_category, track_points]]。
 ## 先依序建立所有航道（錯誤即回傳），再做圖層級檢查，與 Python 例外發生順序一致。
 static func create_from_spec(nodes: Array, lane_specs: Array) -> Dictionary:
 	var lanes: Array = []
@@ -161,7 +164,7 @@ static func create_from_spec(nodes: Array, lane_specs: Array) -> Dictionary:
 static func create_from_world_map(world_map: Dictionary) -> Dictionary:
 	var nodes: Array = []
 	for n in world_map["nodes"]:
-		nodes.append([n["node_id"], n["node_type"]])
+		nodes.append([n["node_id"], n["node_type"], String(n.get("name_zh_tw", ""))])
 	var specs: Array = []
 	for lane in world_map["lanes"]:
 		var wear: Variant = lane["sea_condition_wear_mult"] if lane.has("sea_condition_wear_mult") else null
@@ -182,12 +185,20 @@ func list_waypoint_ids() -> Array:
 	return _waypoint_ids
 
 
+func has_node(node_id: String) -> bool:
+	return _nodes.has(node_id)
+
+
+func get_node_name_zh(node_id: String) -> String:
+	return String(_node_names.get(node_id, ""))
+
+
 func is_port(node_id: String) -> bool:
 	return _nodes.get(node_id, "") == NODE_PORT
 
 
 func neighbors(node_id: String) -> Array:
-	return _adj[node_id]
+	return _adj.get(node_id, [])
 
 
 func _validate_port(port_id: String) -> String:

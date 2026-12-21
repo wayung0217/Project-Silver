@@ -62,6 +62,8 @@ const DEF_HOUSING_MAX_NEW_PER_REVIEW: int = 1
 const DEF_MIN_EXTERNAL_PORTS: int = 1
 const DEF_DEFAULT_BUILD_DAYS: int = 0
 const DEF_DEFAULT_CANNONS: int = 0
+const DEF_STOP_LOSS_MAX_RELOC_TICKS: int = 120
+const DEF_STOP_LOSS_SMALL_CARGO_STR: String = "0.15"
 
 const DECIMAL_BASE_INT: int = 10
 const ASCII_ZERO: int = 48
@@ -780,6 +782,9 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"polity_governance_raw": raw.get("polity_governance", null),
 		"official_procurement_raw": raw.get("official_procurement", null),
 		"port_projects_raw": raw.get("port_projects", null),
+		"tavern_raw": raw.get("tavern", null),
+		"naval_combat_raw": raw.get("naval_combat", null),
+		"pirate_director_raw": raw.get("pirate_director", null),
 	}
 
 	var int_specs: Array = [
@@ -800,6 +805,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_home_port_max_away_hops", trader, "home_port_max_away_hops", "trader_ai.home_port_max_away_hops", null],
 		["trader_freshness_discount_horizon_days", trader, "freshness_discount_horizon_days", "trader_ai.freshness_discount_horizon_days", DEF_FRESHNESS_HORIZON_DAYS],
 		["trader_dispersion_top_k", trader, "dispersion_top_k", "trader_ai.dispersion_top_k", DEF_DISPERSION_TOP_K],
+		["trader_stop_loss_max_relocation_voyage_ticks", trader, "stop_loss_max_relocation_voyage_ticks", "trader_ai.stop_loss_max_relocation_voyage_ticks", DEF_STOP_LOSS_MAX_RELOC_TICKS],
 	]
 	for sp in int_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -817,6 +823,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_enable_freshness_risk_discount", trader, "enable_freshness_risk_discount", "trader_ai.enable_freshness_risk_discount", false],
 		["trader_enable_top_k_route_dispersion", trader, "enable_top_k_route_dispersion", "trader_ai.enable_top_k_route_dispersion", false],
 		["trader_enable_home_port_preventive_restock", trader, "enable_home_port_preventive_restock", "trader_ai.enable_home_port_preventive_restock", false],
+		["trader_stop_loss_relocation_require_gain_above_wages", trader, "stop_loss_relocation_require_gain_above_wages", "trader_ai.stop_loss_relocation_require_gain_above_wages", true],
 	]
 	for sp in bool_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -871,6 +878,8 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_dispersion_score_min_ratio", trader, "dispersion_score_min_ratio", "trader_ai.dispersion_score_min_ratio", DEF_DISPERSION_MIN_RATIO_STR],
 		["trader_preventive_restock_low_stock_days", trader, "preventive_restock_low_stock_days", "trader_ai.preventive_restock_low_stock_days", DEF_PREVENTIVE_LOW_STOCK_DAYS_STR],
 		["trader_preventive_restock_priority_multiplier", trader, "preventive_restock_priority_multiplier", "trader_ai.preventive_restock_priority_multiplier", DEF_PREVENTIVE_PRIORITY_MULT_STR],
+		["trader_stop_loss_local_small_cargo_ratio", trader, "stop_loss_local_small_cargo_ratio", "trader_ai.stop_loss_local_small_cargo_ratio", DEF_STOP_LOSS_SMALL_CARGO_STR],
+		["trader_stop_loss_dust_clear_ratio", trader, "stop_loss_dust_clear_ratio", "trader_ai.stop_loss_dust_clear_ratio", DEF_ZERO_STR],
 		["default_good_cargo_space", shipping, "default_good_cargo_space", "shipping.default_good_cargo_space", null],
 		["sailor_wage_per_day", shipping, "sailor_wage_per_day", "shipping.sailor_wage_per_day", null],
 	]

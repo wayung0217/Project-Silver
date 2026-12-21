@@ -33,6 +33,9 @@ const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
 const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
 const PolityGovernance = preload("res://core/world/polity_governance.gd")
 const OfficialProcurement = preload("res://core/world/official_procurement.gd")
+const Tavern = preload("res://core/world/tavern.gd")
+const NavalCombat = preload("res://core/world/naval_combat.gd")
+const PirateDirector = preload("res://core/world/pirate_director.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
@@ -387,7 +390,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	for n_v in world_map["nodes"]:
 		var n: Dictionary = n_v
 		var nid: String = String(n["node_id"])
-		sea_nodes.append([nid, String(n["node_type"])])
+		sea_nodes.append([nid, String(n["node_type"]), String(n.get("name_zh_tw", ""))])
 		node_regions[nid] = String(n["region"])
 		node_coords[nid] = [int(n["map_x"]), int(n["map_y"])]
 	var sea_lanes: Array = []
@@ -849,6 +852,10 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"preventive_restock_low_stock_days": rules["trader_preventive_restock_low_stock_days"],
 		"preventive_restock_priority_multiplier": rules["trader_preventive_restock_priority_multiplier"],
 		"preventive_restock_good_ids": poor_necessities,
+		"stop_loss_local_small_cargo_ratio": rules["trader_stop_loss_local_small_cargo_ratio"],
+		"stop_loss_relocation_require_gain_above_wages": rules["trader_stop_loss_relocation_require_gain_above_wages"],
+		"stop_loss_max_relocation_voyage_ticks": rules["trader_stop_loss_max_relocation_voyage_ticks"],
+		"stop_loss_dust_clear_ratio": rules["trader_stop_loss_dust_clear_ratio"],
 	})
 	if not trader_ai_cfg_res.get("ok", false):
 		return trader_ai_cfg_res
@@ -1365,6 +1372,31 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		return muni_res
 	var municipal_gov: MunicipalGovernance = muni_res["manager"]
 
+	# 9.9 建立 Stage 2 酒館水手池／軍械、並行海戰與定量海寇調度器
+	var tavern_mgr: Variant = null
+	var tv_raw_v: Variant = rules.get("tavern_raw", null)
+	var tv_ov: Variant = overrides.get("tavern_enabled_override", null)
+	if tv_raw_v is Dictionary or tv_ov == true:
+		var tv_raw: Dictionary = tv_raw_v as Dictionary if tv_raw_v is Dictionary else {}
+		var tv_cfg: Dictionary = Tavern.make_config(tv_raw, tv_ov)
+		tavern_mgr = Tavern.new(tv_cfg, money_scale, qty_scale)
+
+	var naval_combat_sys: Variant = null
+	var nc_raw_v: Variant = rules.get("naval_combat_raw", null)
+	var nc_ov: Variant = overrides.get("naval_combat_enabled_override", null)
+	if nc_raw_v is Dictionary or nc_ov == true:
+		var nc_raw: Dictionary = nc_raw_v as Dictionary if nc_raw_v is Dictionary else {}
+		var nc_cfg: Dictionary = NavalCombat.make_config(nc_raw, nc_ov)
+		naval_combat_sys = NavalCombat.new(nc_cfg, money_scale, qty_scale, ship_type_specs, effective_seed)
+
+	var pirate_dir: Variant = null
+	var pd_raw_v: Variant = rules.get("pirate_director_raw", null)
+	var pd_ov: Variant = overrides.get("pirate_director_enabled_override", null)
+	if pd_raw_v is Dictionary or pd_ov == true:
+		var pd_raw: Dictionary = pd_raw_v as Dictionary if pd_raw_v is Dictionary else {}
+		var pd_cfg: Dictionary = PirateDirector.make_config(pd_raw, pd_ov)
+		pirate_dir = PirateDirector.new(pd_cfg, ship_type_specs, ship_hull_scale)
+
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
 		"config": world_cfg,
@@ -1383,6 +1415,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"maritime_network": maritime_network,
 		"polity_governance": polity_gov,
 		"official_procurement_engine": official_proc_eng,
+		"tavern_manager": tavern_mgr,
+		"naval_combat": naval_combat_sys,
+		"pirate_director": pirate_dir,
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
@@ -1408,6 +1443,9 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"maritime_network": maritime_network,
 			"polity_governance": polity_gov,
 			"official_procurement_engine": official_proc_eng,
+			"tavern_manager": tavern_mgr,
+			"naval_combat": naval_combat_sys,
+			"pirate_director": pirate_dir,
 			"price_model": price_model,
 			"city_configs": city_configs,
 			"world_config": world_cfg,

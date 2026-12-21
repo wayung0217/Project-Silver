@@ -335,6 +335,8 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 	var cum_con_raw: Dictionary = {}
 	var cum_sb_raw: Dictionary = {}
 	var cum_op_raw: Dictionary = {}
+	var cum_arm_raw: Dictionary = {}
+	var cum_cbt_raw: Dictionary = {}
 
 	var t_run_start: int = Time.get_ticks_usec()
 	var max_day_usec: int = 0
@@ -384,6 +386,8 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 			var cr: int = int(rec["construction_consumed_raw"])
 			var sr: int = int(rec["shipbuilding_consumed_raw"])
 			var opr: int = int(rec.get("official_procurement_consumed_raw", 0))
+			var armr: int = int(rec.get("armory_equipped_consumed_raw", 0))
+			var cbtr: int = int(rec.get("combat_lost_or_sunk_raw", 0))
 			if pr > 0:
 				cum_prod_raw[gid] = int(cum_prod_raw.get(gid, 0)) + pr
 			if rr > 0:
@@ -398,6 +402,10 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 					world_obs_sb_consumed_raw[gid] = int(world_obs_sb_consumed_raw.get(gid, 0)) + sr
 			if opr > 0:
 				cum_op_raw[gid] = int(cum_op_raw.get(gid, 0)) + opr
+			if armr > 0:
+				cum_arm_raw[gid] = int(cum_arm_raw.get(gid, 0)) + armr
+			if cbtr > 0:
+				cum_cbt_raw[gid] = int(cum_cbt_raw.get(gid, 0)) + cbtr
 
 		# 增量重播當日新增帳本分錄並立刻做滾動封存（保護 360 天記憶體）
 		var cur_seq_total: int = ledger.total_entry_count()
@@ -496,7 +504,7 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 	var cum_goods_res: Dictionary = Fleet.verify_global_goods_conservation(
 		init_goods_totals, end_goods_totals, q_scale,
 		cum_prod_raw, cum_res_raw, cum_ws_raw, cum_con_raw, cum_sb_raw,
-		cum_op_raw
+		cum_op_raw, cum_arm_raw, cum_cbt_raw
 	)
 	if not cum_goods_res.get("ok", false):
 		daily_goods_cons_max_err = maxi(daily_goods_cons_max_err, maxi(1, absi(int(cum_goods_res.get("imbalance_raw", 1)))))
@@ -504,12 +512,19 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 		for crec_v in (cum_goods_res.get("records", []) as Array):
 			daily_goods_cons_max_err = maxi(daily_goods_cons_max_err, absi(int((crec_v as Dictionary)["imbalance_raw"])))
 
-	# 紅線 #4 & #7：水手編制與船隊工時
+	# 紅線 #4 & #7：水手編制守恆（含酒館募兵、戰損與俘獲併入）與船隊工時
 	var ai_tel: Dictionary = trader_ai.telemetry()
 	var crew_added_total: int = int(ai_tel.get("crew_added", 0))
+	var tv_mgr: Variant = world.tavern_manager()
+	var nc_mgr: Variant = world.naval_combat()
+	var tavern_recruited: int = int((tv_mgr as Object).call("total_crew_recruited")) if tv_mgr != null else 0
+	var combat_lost: int = int((nc_mgr as Object).call("total_crew_combat_lost")) if nc_mgr != null else 0
+	var combat_captured: int = int((nc_mgr as Object).call("total_crew_captured_joined")) if nc_mgr != null else 0
+	var expected_total_crew: int = init_crew_count + crew_added_total + tavern_recruited + combat_captured - combat_lost
+
 	var final_ship_count: int = 0
 	var final_crew_count: int = 0
-	var crew_mismatch_count: int = 0
+	var oob_ship_count: int = 0
 	var fleet_time_mismatch_count: int = 0
 	for fl_v in fleet_reg.list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
@@ -517,16 +532,19 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 		final_crew_count += fl.total_crew
 		for sh_v in fl.ships:
 			var sh: Dictionary = sh_v
-			var exp_c: int = int((sh["ship_type"] as Dictionary)["standard_crew"])
-			if int(sh["crew_count"]) != exp_c:
-				crew_mismatch_count += 1
+			var st_d: Dictionary = sh["ship_type"] as Dictionary
+			var c_max: int = int(st_d["max_crew"])
+			var c_std: int = int(st_d["standard_crew"])
+			var c_cap: int = c_max if c_max > 0 else c_std
+			var cur_c: int = int(sh["crew_count"])
+			if cur_c < 0 or (c_cap > 0 and cur_c > c_cap):
+				oob_ship_count += 1
 		var fid: String = fl.fleet_id
 		var alive_exp: int = total_ticks - int(fleet_alive_start_tick.get(fid, 0))
 		var alive_obs: int = int(fleet_sailing_ticks.get(fid, 0)) + int(fleet_docked_ticks.get(fid, 0))
 		if alive_obs != alive_exp:
 			fleet_time_mismatch_count += 1
-	if init_crew_count + crew_added_total != final_crew_count:
-		crew_mismatch_count += maxi(1, absi((init_crew_count + crew_added_total) - final_crew_count))
+	var crew_mismatch_count: int = absi(final_crew_count - expected_total_crew) + oob_ship_count
 
 	# 紅線 #5：僵屍滯貨船數
 	var zombie_fleet_count: int = _count_zombie_fleets(
