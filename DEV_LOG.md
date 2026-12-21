@@ -1019,3 +1019,39 @@
   - 視覺閘門 `--enforce`（9 改動場景 × 雙解析度 × 三狀態共 **54 張**，其中 `port_info_popup` 內嵌於 `world_map_hud`）：`auto_route`、`broker_guild`、`player_housing`、`shipyard`、`warehouse`、`world_map_hud`（`36/36 PASS`）＋ 微修後複檢 `new_game_setup`、`player_workshop`、`yamen_treasury`（`18/18 PASS`，`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），合計 **`54/54 PASS (6/6)`**，並已透過 `view_file` 檢視關鍵原圖與 `_xray.png`。
   - `gen_repo_map.py` 已更新 `docs/REPO_MAP.md`（`349` 行）。
 - **未完成／待驗證**：推送後將執行唯一一次非阻塞 `gh run list`，尚未等待雲端全量 CI（含 22 場景 132 張視覺大滿貫）結果；`seed2026_1800d` 第 1080 日短暫滯貨遷航（強制清倉）尚待後續評估是否調整散商清倉重試策略；尚未在 Windows 桌機真機進行實玩手感驗收。
+
+## 2026-12-21｜G9B-Naval-Combat-Tavern-And-NoticeFeed（Stage 2 Batch 1 & Batch 2 核心與壓測結案紀錄，待接手 Batch 3 UI）
+
+- **分支與授權範圍**：基於 `G9A-World-18Ports-And-Polity-Governance`（`c437e91`）建立 `G9B-Naval-Combat-Tavern-And-NoticeFeed`，已完成 **Batch 1（`8094b0e`）** 與 **Batch 2（`31f4672`）** 並推送遠端備份。保護區 `docs/reports/**` 全程維持 **0 修改**；`godot/assets/art/` 正式 PNG 由 `88` 升級至 **`100/100`**；全 `9` 份 Godot JSON 與 `data/*.json` 零浮點檢查通過。
+- **Batch 1（`8094b0e`｜100/100 資產註冊、Python 核心海戰／海寇／酒館／軍械、散商止損微調與 3×5 年＋1×12 年壓測）**：
+  - **資產與純整數切片註冊**：將 12 張 G9B 新貼圖（`Map_Node_TrackPoint_Dot`、`UI_Banner_Naval_RangeScroll`、`UI_Banner_Toast_Notice`、`UI_Bar_Fill_Sail_Canvas`、`UI_Icon_Polity_Charter`、`UI_Icon_Building_Tavern`、`UI_Icon_Stat_Sail/Crew/Armory`、`UI_Icon_Ammo_Solid/Chain/Grape`）全數註冊進 `godot/ui/config/ui_theme_palette.json`（`100/100`）與 `godot/ui/config/ui_frame_specs.json`（純整數邊距，零浮點）。
+  - **Python 核心新增與整合模組**：新增 `src/silver_sim/tavern.py`（18 港獨立待募水手池、安家銀 `SAILOR_RECRUITMENT -> MARS_POOL`、軍械「配發即核銷」自家商棧優先＋限價市購、2-hop 海寇傳聞）、`src/silver_sim/naval_combat.py`（1D 海距 `[-100..+100]` 同步並行海戰、實心／鏈／霰三彈種、接舷／遊鬥／脫離三指令、`ESCAPED_STANDBY` 不拆隊、隨船貨物依沉船艙容佔比核銷、生擒／銷毀與商圈 `GOV` 實支剿匪賞銀、破財議和、零寫死船型 ID）、`src/silver_sim/pirate_director.py`（6 股模板／5 股常駐要衝巡邏、威懾避戰、戰後冷卻與重生）；同步更新 `data/economy_rules.json`、`fleet.py`、`ledger.py`、`accounting.py`、`sea_chart.py`、`world.py`、`world_data.py`、`trader_ai.py`（含散商碎尾貨原地止損微調，徹底消除 Stage 1 `seed2026` Day 1080 僵屍船／逾期遷航）與 `scripts/acceptance_scorecard.py`、`run_l3a_baseline.py`、`run_l3b_long_horizon.py`。
+  - **Python 單元測試**：新增 `tests/test_tavern_and_armory.py`、`tests/test_naval_combat.py`、`tests/test_pirate_director.py`，`pytest` **`296/296` 通過**。
+  - **3×5 年＋1×12 年長跑壓測實測表（來源：`artifacts/g9b_batch1_scorecard/*.json`，`money_scale=100`，全 3 場次合計 `10/10` 里程碑 `all_red_lines_passed=True`、金錢／貨物／船員／會計／造船守恆全 `0 raw`、`zombie=0`、`relocating_overdue=0`）**：
+
+| 場次／里程碑 | 紅線／死船／逾期遷航 | 末日人口／總船數（淨增） | 獲利散商／最弱散商庫銀 | 碎尾止損次數（件數） | 海戰場數（避戰） | 勝敗議和分布（脫離／議和／大捷） | 我沉／擊潰海寇／生擒 | 剿匪賞銀（兩） | 議和贖銀（兩） | 酒館招募人數（安家銀） | 耗時（ms/日｜峰值 RAM） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `seed101_1800d`（5 年） | 全過（3/3）｜`0`｜`0` | `30,516`／`284`（`+209`） | `25/25`｜`119,294.50` 兩 | `65,911`（`1,228,896.02`） | `615`（`118`） | `308`／`299`／`8` | `0`／`8`／`0` | `3,600.00` | `114,025.16` | `1,104` 人（`16,560.00` 兩） | `1,285.86s`（`714.37`｜`54.67 MB`） |
+| `seed2026_1800d`（5 年） | 全過（3/3）｜`0`｜`0` | `33,002`／`253`（`+178`） | `25/25`｜`295,603.50` 兩 | `63,896`（`935,397.06`） | `617`（`114`） | `328`／`279`／`10` | `0`／`10`／`0` | `9,600.00` | `109,959.39` | `1,220` 人（`18,300.00` 兩） | `1,294.06s`（`718.92`｜`55.14 MB`） |
+| `seed42_4320d`（Day 1800・5 年） | 全過｜`0`｜`0` | `32,212`／`246`（`+171`） | `25/25`｜`260,549.00` 兩 | `67,697`（`1,109,038.18`） | `618`（`86`） | `302`／`309`／`7` | `0`／`7`／`0` | `4,800.00` | `116,207.24` | `1,192` 人（`17,880.00` 兩） | 併於 12 年長跑內計測 |
+| `seed42_4320d`（Day 4320・12 年） | 全過（4/4）｜`0`｜`0` | `82,581`／`483`（`+408`） | `25/25`｜`1,519,757.50` 兩 | `131,285`（`4,587,965.06`） | `1,460`（`565`） | `779`／`668`／`13` | `0`／`13`／`0` | `12,000.00` | `543,543.03` | `1,695` 人（`25,425.00` 兩） | `3,502.22s`（`810.70`｜`62.88 MB`） |
+
+- **Batch 2（`31f4672`｜Godot 零浮點核心 1:1 移植、存讀檔序列化與 31 份黃金對照）**：
+  - **Godot 核心新增／更新模組**：新增 `godot/core/world/tavern.gd`、`godot/core/world/naval_combat.gd`、`godot/core/world/pirate_director.gd` 與獨立對拍測試 `godot/tests/g9b_stage2_core_parity.gd`（三支新核心全程零浮點、零寫死船型 ID）；同步更新 `accounting.gd`、`ledger.gd`、`fleet.gd`、`trader_ai.gd`、`trader_intel.gd`、`sea_chart.gd`、`world.gd`、`world_builder.gd`、`world_data_loader.gd`、`world_save.gd`、`m5_scorecard_runner.gd`、`m5_world_suite.gd`、`scripts/godot_golden_m5_world.py`，並重產 5 份受 Stage 2 規則影響之黃金基準檔（`m0_smoke.json`、`m2_ledger.json`、`m4b_trader_dispatch.json`、`m4b_trader_planner.json`、`m5_world_16city.json`）。
+  - **已執行並通過之本地核心驗證（於提交 `31f4672` 前全數實跑通過）**：
+    - `python3 scripts/gen_godot_golden.py --check`：**`31/31` 黃金檔通過**；
+    - `golden_runner.gd`：**`396,301 / 396,301` 項檢查全通過（`0` 誤差**，涵蓋 `m5_world_16city.scenario_16city_14d` 實時海寇啟用情境）；
+    - `g9b_stage2_core_parity.gd`：**`passed=3 failed=0`**（涵蓋酒館招募／補械／海寇傳聞、海戰對打／雙沉／生擒／賞銀／議和，以及**戰中＋補械存讀檔續跑 10 天 `StrictJson` 0 位元組差異**與 `enabled: false` 往返）；
+    - `g6b_batch1_saveload_parity.gd`、`g7c_batch1_core_and_ui_stability.gd`（Suites 1–3）全數 `PASS`；
+    - `m5_scorecard_runner.gd -- --days=30 --seed=42`：**`17/17` 適用硬紅線為 `0`**（耗時 `122,037 ms`，常駐 `94.34 MB`／峰值 `198.88 MB`）；
+    - `tools/visual/check_strict_json.gd`：**`9/9 PASS`**。
+  - **踩坑與修復紀錄（皆由本地自動化對拍與黃金測試在提交前攔截並修復）**：
+    1. `tavern.gd` 市場補械原誤呼叫不存在的 `acc.apply_event`，經 `g9b_stage2_core_parity.gd` 報錯攔截，改為先呼叫 `acc.consume_events(...)` 再補記 `record_armory_market_buy`。
+    2. `fleet.gd` 離港前置檢查原將 `has_min_crew_to_depart` 置於 `is_repairing` 與 `earliest_departure_tick` 後導致 `ERR_INSUFFICIENT_CREW` 被 `ERR_PORT_STAY` 遮蔽，對齊 `fleet.py` 順序修復。
+    3. `world.gd` 海寇巡邏桶槽檢查原誤取 `voy_s.get("current_segment_index", 0)` 而非 `voy_s.get("seg_idx", 0)`，造成 `m5_world_16city` Day 7/14 1,223 處差異，由 `golden_runner.gd` 攔截並修正歸零。
+    4. `tavern.gd` 傳聞 BFS 原誤讀 `lane_v["to_node_id"]` 而非 `lane_v.get("to", "")`，致傳聞清單為空，經 `g9b_stage2_core_parity.gd` 攔截修正。
+    5. `accounting.gd` Stage 2 五項損益欄位原在 `include_extended` 時強行輸出零值鍵，造成 `m4c_accounting` 115 項差異，由 `golden_runner.gd` 攔截改為僅非零輸出對齊 Python。
+    6. `g9b_stage2_core_parity.gd` 修正舊城 ID 為 `yuegang`、補齊 `export_world_save` 之 `seed`/`saved_unix_sec` meta 及 `StrictJson` 規範比對後，戰中存讀檔續跑 10 日達 `0` 差異。
+- **未完成交接項（交由下一新對話基於乾淨 `HEAD` 接手執行 Batch 3 UI）**：
+  - **Batch 3 待辦清單**：`godot/ui/config/ui_theme_palette.json` 補 `UI_Banner_Naval_RangeScroll`／`UI_Banner_Toast_Notice` 切片邊距、`UIPhysicalBar` 新增 `MODE_SAIL`、`sea_map_canvas.gd` 換裝 `Map_Node_TrackPoint_Dot` 與交戰船隊 `UI_Icon_Fleet_Combat`、`yamen_treasury_modal.gd` 商引圖示、`m6_batch1_smoke.gd`／`m6_ui_smoke_runner.gd` 資產下限 `88 → 100`、`GameSession` Stage 2 與 `NotificationCenter` 門面、新建 `notification_feed.gd`／`naval_combat_modal.gd`／`tavern_modal.gd`／`battle_report_modal.gd`、`city_interior_view.gd` 新增第 10 座酒館入口、`world_map_screen.gd` 與 `fleet_sidebar.gd` 接線（含左下海戰折疊徽章、戰後不自動彈阻斷視窗）、`ui_snapshot_runner.gd` 擴編至 25 場景、新建 `g9b_stage2_ui_smoke.gd`、雙解析度三態視覺 X 光閘門 `--enforce` ＋ 目視審圖，以及全庫 15 支 Godot 測試與最終推上 CI。
+  - **環境備註**：本機 `stash@{0}` 僅留存中斷前之未完成 Batch 3 局部草案，未納入遠端分支，新對話請直接由乾淨遠端 `HEAD` 推進 Batch 3；本次文件收尾提交附帶 `[skip ci]`，本輪未重跑測試。
