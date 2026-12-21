@@ -334,6 +334,7 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 	var cum_ws_raw: Dictionary = {}
 	var cum_con_raw: Dictionary = {}
 	var cum_sb_raw: Dictionary = {}
+	var cum_op_raw: Dictionary = {}
 
 	var t_run_start: int = Time.get_ticks_usec()
 	var max_day_usec: int = 0
@@ -382,6 +383,7 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 			var wr: int = int(rec["workshop_consumed_raw"])
 			var cr: int = int(rec["construction_consumed_raw"])
 			var sr: int = int(rec["shipbuilding_consumed_raw"])
+			var opr: int = int(rec.get("official_procurement_consumed_raw", 0))
 			if pr > 0:
 				cum_prod_raw[gid] = int(cum_prod_raw.get(gid, 0)) + pr
 			if rr > 0:
@@ -394,6 +396,8 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 				cum_sb_raw[gid] = int(cum_sb_raw.get(gid, 0)) + sr
 				if phys_sb_goods.has(gid):
 					world_obs_sb_consumed_raw[gid] = int(world_obs_sb_consumed_raw.get(gid, 0)) + sr
+			if opr > 0:
+				cum_op_raw[gid] = int(cum_op_raw.get(gid, 0)) + opr
 
 		# 增量重播當日新增帳本分錄並立刻做滾動封存（保護 360 天記憶體）
 		var cur_seq_total: int = ledger.total_entry_count()
@@ -491,7 +495,8 @@ static func _run_scorecard(cfg: Dictionary) -> Dictionary:
 	var end_goods_totals: Dictionary = world.snapshot_all_goods()
 	var cum_goods_res: Dictionary = Fleet.verify_global_goods_conservation(
 		init_goods_totals, end_goods_totals, q_scale,
-		cum_prod_raw, cum_res_raw, cum_ws_raw, cum_con_raw, cum_sb_raw
+		cum_prod_raw, cum_res_raw, cum_ws_raw, cum_con_raw, cum_sb_raw,
+		cum_op_raw
 	)
 	if not cum_goods_res.get("ok", false):
 		daily_goods_cons_max_err = maxi(daily_goods_cons_max_err, maxi(1, absi(int(cum_goods_res.get("imbalance_raw", 1)))))
