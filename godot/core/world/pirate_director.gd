@@ -336,8 +336,10 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 			if BigFrac.sign_of(p_det) > 0 and BigFrac.cmp(m_det, BigFrac.mul(p_det, det_avoid_mult)) >= 0:
 				_deterred_count += 1
 				continue
-			# 觸發海戰（AI 商隊啟用 auto_delegate）
-			var auto_del: bool = String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == TRADER_TYPE_STR
+			# 觸發海戰（AI 商隊或執行自動航線之玩家船隊啟用 auto_delegate）
+			var auto_route_v: Variant = world.call("get_player_auto_route", fl.fleet_id) if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == "player" else null
+			var has_active_route: bool = auto_route_v != null and bool(auto_route_v.call("enabled"))
+			var auto_del: bool = (String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == TRADER_TYPE_STR) or has_active_route
 			var cp_zh: String = sc.get_node_name_zh(band.chokepoint_id)
 			var loc_lbl: String = (cp_zh + SEA_LABEL_SUFFIX) if not cp_zh.is_empty() else band.chokepoint_id
 			var battle: Object = nc.call(
@@ -353,6 +355,23 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 				current_tick,
 				auto_del
 			)
+			if has_active_route:
+				var doctrine: String = String(auto_route_v.call("combat_doctrine"))
+				var bid_str: String = String(battle.get("battle_id"))
+				if doctrine == "ransom_parley":
+					nc.call("request_ransom", bid_str)
+				else:
+					var board_thr_bf: Array = BigFrac.make_ints(6, 5)
+					for ms_v in (battle.get("merchant_ships") as Array):
+						var ms_spec: Dictionary = ms_v.get("ship_type") as Dictionary
+						var cannons_n: int = int(ms_spec["cannons"])
+						var ms_sid: String = String(ms_v.get("ship_id"))
+						if cannons_n <= 0:
+							nc.call("set_ship_order", bid_str, ms_sid, "retreat")
+						else:
+							var bm_bf: Array = BigFrac.from_int_frac(ms_spec["boarding_mult"] as PackedInt64Array)
+							var ord_s: String = "board" if BigFrac.cmp(bm_bf, board_thr_bf) >= 0 else "skirmish"
+							nc.call("set_ship_order", bid_str, ms_sid, ord_s)
 			band.in_combat = true
 			_encounters_triggered += 1
 			started_battle_ids.append(String(battle.get("battle_id")))

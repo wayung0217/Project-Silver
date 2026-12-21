@@ -1234,6 +1234,12 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 		ar_modal.apply_shuttle_template("hongkong", "yuegang", "salt", "timber")
 		var sv_ar: Dictionary = ar_modal.save_draft(true)
 		_assert_true(bool(sv_ar.get("ok", false)), "G7B-CI: 自動航線雙港範本儲存啟用應成功: %s" % String(sv_ar.get("error", "")))
+		ar_modal.set_active_tab(1)
+		_assert_eq_int(ar_modal.get_active_tab(), 1, "G9D-CI: AutoRouteModal 應支援切換分頁二")
+		_assert_true(ar_modal.get_controls().get("income_stmt", null) != null, "G9D-CI: 分頁二應內嵌標準 UIIncomeStatement")
+		ar_modal.set_active_tab(0)
+		var q_fog: Dictionary = session.auto_route_quote_reference("nagasaki", "silk")
+		_assert_true(not bool(q_fog.get("has_bead", true)), "G9D-CI: 未探明外港不可顯示圓珠")
 	_map_screen.call("refresh_ui")
 	if sidebar != null:
 		sidebar.select_fleet(_ci_g7a_docked_fid, true)

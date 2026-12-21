@@ -548,7 +548,7 @@ func _undercrew_speed_floor_if() -> PackedInt64Array:
 
 
 func _hook_auto_resupply_docked_fleet(fl: Fleet.FleetInstance, port_id: String, round_index: int) -> void:
-	if _tavern_manager != null and _tavern_manager.enabled():
+	if _tavern_manager != null and _tavern_manager.enabled() and not _has_active_player_auto_route(fl):
 		_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, round_index)
 
 
@@ -1200,7 +1200,40 @@ func inspect_player_prestige(player_account: Variant) -> Dictionary:
 
 # ---------------------------------------------------------------- 玩家自動航線管理
 
-func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController) -> Dictionary:
+func _fleet_pnl_snapshot(fleet_id: String) -> Variant:
+	if _accounting_engine == null:
+		return null
+	var b: Accounting.PnLBucket = _accounting_engine.fleet_bucket_of(fleet_id)
+	return {
+		"sales_revenue_raw": b.sales_revenue_raw,
+		"cogs_raw": b.cogs_raw,
+		"trade_tax_raw": b.trade_tax_raw,
+		"crew_wages_raw": b.crew_wages_raw,
+		"ship_repair_raw": b.ship_repair_raw,
+		"sailor_recruitment_raw": b.sailor_recruitment_raw,
+		"armory_supply_raw": b.armory_supply_raw,
+		"lighterage_fee_raw": b.lighterage_fee_raw,
+	}
+
+
+func _sync_route_pnl(fleet_id: String, apply_delta: bool) -> void:
+	if not _auto_routes.has(fleet_id):
+		return
+	var snap_v: Variant = _fleet_pnl_snapshot(fleet_id)
+	if snap_v is Dictionary:
+		(_auto_routes[fleet_id] as AutoRoute.RouteController).sync_route_pnl_from_fleet_bucket(snap_v as Dictionary, apply_delta)
+
+
+func _has_active_player_auto_route(fl: Fleet.FleetInstance) -> bool:
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if String(fl.owner_account_ref[ACCT_TYPE_POS]) != player_type:
+		return false
+	if not _auto_routes.has(fl.fleet_id):
+		return false
+	return (_auto_routes[fl.fleet_id] as AutoRoute.RouteController).enabled()
+
+
+func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController, preserve_pnl: bool = false) -> Dictionary:
 	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
 	if fl == null:
 		return _fail_from_state()
@@ -1209,6 +1242,14 @@ func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteControll
 		return _fail_res(ERR_OWNERSHIP)
 	if auto_route == null:
 		return _fail_res(ERR_TYPE)
+	var snap_v: Variant = _fleet_pnl_snapshot(fleet_id)
+	if preserve_pnl and _auto_routes.has(fleet_id):
+		var prev: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+		if snap_v is Dictionary:
+			prev.sync_route_pnl_from_fleet_bucket(snap_v as Dictionary, prev.enabled())
+		auto_route.set_route_pnl_bucket_and_snapshot(prev.route_pnl_bucket(), snap_v)
+	else:
+		auto_route.reset_route_pnl_stats(snap_v)
 	_auto_routes[fleet_id] = auto_route
 	return {"ok": true}
 
@@ -1217,10 +1258,19 @@ func get_player_auto_route(fleet_id: String) -> Variant:
 	return _auto_routes.get(fleet_id, null)
 
 
+func reset_player_auto_route_pnl(fleet_id: String) -> Dictionary:
+	if not _auto_routes.has(fleet_id):
+		return _fail_res(ERR_KEY)
+	(_auto_routes[fleet_id] as AutoRoute.RouteController).reset_route_pnl_stats(_fleet_pnl_snapshot(fleet_id))
+	return {"ok": true}
+
+
 func pause_player_auto_route(fleet_id: String) -> Dictionary:
 	if not _auto_routes.has(fleet_id):
 		return _fail_res(ERR_KEY)
-	(_auto_routes[fleet_id] as AutoRoute.RouteController).pause()
+	var ctrl: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+	_sync_route_pnl(fleet_id, ctrl.enabled())
+	ctrl.pause()
 	return {"ok": true}
 
 
@@ -1228,6 +1278,7 @@ func resume_player_auto_route(fleet_id: String) -> Dictionary:
 	if not _auto_routes.has(fleet_id):
 		return _fail_res(ERR_KEY)
 	var ctrl: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+	_sync_route_pnl(fleet_id, false)
 	ctrl.resume()
 	if ctrl.activated_day() == AutoRoute.UNSET_ACTIVATED_DAY:
 		ctrl.set_activated_day(active_round_index())
@@ -1249,6 +1300,9 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	if not spec.has("stops") or not (spec["stops"] is Array):
 		return _fail_res(ERR_VALUE)
 
+	var ar_cfg: Dictionary = _player_industry_rules.get("auto_route", {})
+	var def_min_margin_bps: int = int(ar_cfg.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
+
 	var stops_norm: Array = []
 	for s_v in (spec["stops"] as Array):
 		if not (s_v is Dictionary):
@@ -1267,7 +1321,11 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 				String(a_d.get("action_type", "")),
 				String(a_d.get("good_id", "")),
 				a_d.get("quantity_raw", null),
-				a_d.get("price_limit", null)
+				a_d.get("price_limit", null),
+				a_d.get("fill_up_to_qty_raw", null),
+				a_d.get("keep_floor_qty_raw", null),
+				bool(a_d.get("protect_cost_basis", false)),
+				int(a_d.get("min_margin_bps", def_min_margin_bps))
 			)
 			if act.is_empty():
 				return _fail_from_state()
@@ -1277,11 +1335,16 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 			return _fail_from_state()
 		stops_norm.append(stop_dict)
 
-	var ar_cfg: Dictionary = _player_industry_rules.get("auto_route", {})
 	var def_thr_pct: int = int(ar_cfg["default_repair_threshold_pct"])
 	var def_tgt_pct: int = int(ar_cfg["default_repair_target_pct"])
 	var max_logs: int = int(ar_cfg["max_recent_logs"])
 	var name_tpl: String = String(ar_cfg["default_name_template"])
+	var def_crew_mode: String = String(ar_cfg.get("default_crew_refill_mode", AutoRoute.CREW_REFILL_MIN))
+	var def_armory_en: bool = bool(ar_cfg.get("default_auto_refill_armory", false))
+	var def_armory_px: int = int(ar_cfg.get("default_armory_max_price_raw", AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW))
+	var def_empty_thr: int = int(ar_cfg.get("default_empty_loop_pause_threshold", AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD))
+	var def_doctrine: String = String(ar_cfg.get("default_combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+	var def_cash_floor: int = int(ar_cfg.get("default_account_cash_reserve_floor_raw", 0))
 
 	var p_enabled: bool = bool(spec.get("enabled", true))
 	var start_idx: int = int(spec.get("start_stop_index", AutoRoute.FIRST_INDEX))
@@ -1307,6 +1370,15 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	elif p_enabled:
 		act_day = active_round_index()
 
+	var crew_mode: String = String(spec.get("crew_refill_mode", def_crew_mode))
+	var auto_armory_en: bool = bool(spec.get("auto_refill_armory", def_armory_en))
+	var armory_max_px: int = int(spec.get("armory_max_price_raw", def_armory_px))
+	var cash_floor_raw: int = int(spec.get("account_cash_reserve_floor_raw", def_cash_floor))
+	var auto_pause_empty: bool = bool(spec.get("auto_pause_on_empty_loops", true))
+	var empty_thr: int = int(spec.get("empty_loop_pause_threshold", def_empty_thr))
+	var doctrine: String = String(spec.get("combat_doctrine", def_doctrine))
+	var preserve_pnl: bool = bool(spec.get("preserve_pnl", true))
+
 	var ctrl_v: Variant = AutoRoute.create_route(
 		stops_norm,
 		_sea_chart,
@@ -1317,13 +1389,33 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 		tgt_v,
 		route_name,
 		act_day,
-		max_logs
+		max_logs,
+		crew_mode,
+		auto_armory_en,
+		armory_max_px,
+		cash_floor_raw,
+		auto_pause_empty,
+		empty_thr,
+		doctrine
 	)
 	if ctrl_v == null:
 		return _fail_from_state()
-	var set_res: Dictionary = set_player_auto_route(fleet_id, ctrl_v as AutoRoute.RouteController)
+	var prev_logs: Array = []
+	var prev_alerts: Array = []
+	var prev_alert_seq: int = 0
+	if preserve_pnl and _auto_routes.has(fleet_id):
+		var old_c: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+		prev_logs = old_c.recent_logs()
+		prev_alerts = old_c.pause_alerts()
+		prev_alert_seq = old_c.pause_alert_seq()
+	var set_res: Dictionary = set_player_auto_route(fleet_id, ctrl_v as AutoRoute.RouteController, preserve_pnl)
 	if not bool(set_res.get("ok", false)):
 		return set_res
+	var new_c: AutoRoute.RouteController = ctrl_v as AutoRoute.RouteController
+	for lg in prev_logs:
+		new_c.append_log_entry(lg as Dictionary)
+	if preserve_pnl and not prev_alerts.is_empty():
+		new_c.restore_pause_alerts_state(prev_alert_seq, prev_alerts)
 	return inspect_player_auto_route(fleet_id)
 
 
@@ -1356,6 +1448,18 @@ func inspect_player_auto_route(fleet_id: String) -> Dictionary:
 			"auto_repair_enabled": ctrl.auto_repair_enabled(),
 			"auto_repair_threshold_ratio": ctrl.auto_repair_threshold_ratio(),
 			"auto_repair_target_ratio": ctrl.auto_repair_target_ratio(),
+			"crew_refill_mode": ctrl.crew_refill_mode(),
+			"auto_refill_armory": ctrl.auto_refill_armory(),
+			"armory_max_price_raw": ctrl.armory_max_price_raw(),
+			"account_cash_reserve_floor_raw": ctrl.account_cash_reserve_floor_raw(),
+			"auto_pause_on_empty_loops": ctrl.auto_pause_on_empty_loops(),
+			"empty_loop_pause_threshold": ctrl.empty_loop_pause_threshold(),
+			"combat_doctrine": ctrl.combat_doctrine(),
+			"consecutive_empty_loops": ctrl.consecutive_empty_loops(),
+			"last_pause_reason": ctrl.last_pause_reason(),
+			"last_pause_tick": ctrl.last_pause_tick(),
+			"pause_alerts": ctrl.pause_alerts(),
+			"route_pnl_bucket": ctrl.route_pnl_bucket(),
 			"max_recent_logs": ctrl.max_recent_logs(),
 			"recent_logs": ctrl.recent_logs(),
 			"stops": ctrl.stops(),
@@ -2742,6 +2846,10 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	if _accounting_engine != null:
 		_accounting_engine.record_crew_wages(crew_payments)
 		_accounting_engine.record_daily_fleet_capital(to_accounting_ctx())
+		for ar_fid_v in _auto_routes:
+			var ar_fid: String = String(ar_fid_v)
+			var ar_ctrl: AutoRoute.RouteController = _auto_routes[ar_fid] as AutoRoute.RouteController
+			_sync_route_pnl(ar_fid, ar_ctrl.enabled())
 
 	# Stage 1：五大通商圈港務工程竣工／180 日特許商首委任／AI 商首 2x 升級／90 日官府採辦與上貢
 	# 必須於 review_fleet_expansions 前執行，確保當日 TREASURY_TRIBUTE / CONSTRUCTION_COST 分錄
@@ -2901,7 +3009,7 @@ func advance_tick() -> Dictionary:
 				)
 				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
 					return arr_hook_res as Dictionary
-			if _tavern_manager != null and _tavern_manager.enabled() and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
+			if _tavern_manager != null and _tavern_manager.enabled() and fl.current_port_id != null and _cities.has(String(fl.current_port_id)) and not _has_active_player_auto_route(fl):
 				_tavern_manager.auto_resupply_docked_fleet(self, fl, String(fl.current_port_id), day_index)
 		elif _maritime_network != null and fl.voyage != null:
 			var voy_s: Dictionary = fl.voyage
@@ -2953,6 +3061,8 @@ func advance_tick() -> Dictionary:
 					var acc_lt: Dictionary = _consume_accounting_events(lt_res.get("accounting_events", []))
 					if not acc_lt.get("ok", false):
 						return acc_lt
+					if _has_active_player_auto_route(arrived_fl2):
+						_sync_route_pnl(arrived_fl2.fleet_id, true)
 		if track_time:
 			var acct_lt: int = maxi(0, _acct_usec_now() - acct_before_lt)
 			_add_phase_usec("tick_harbor_lighterage", maxi(0, (Time.get_ticks_usec() - t_lt) - acct_lt))
@@ -2979,7 +3089,7 @@ func advance_tick() -> Dictionary:
 			var fl: Fleet.FleetInstance = fl_v
 			if fl.in_combat:
 				continue
-			if _tavern_manager != null and _tavern_manager.enabled():
+			if _tavern_manager != null and _tavern_manager.enabled() and not _has_active_player_auto_route(fl):
 				_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, day_index)
 			var owner_type_str: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
 			if owner_type_str == player_type:
@@ -3000,7 +3110,9 @@ func advance_tick() -> Dictionary:
 						_config["per_good_cargo_spaces"],
 						_config["default_good_cargo_space"],
 						sell_unified_cb,
-						_hull_repair_manager
+						_hull_repair_manager,
+						self,
+						_tavern_manager
 					)
 					if not auto_res.get("ok", false):
 						return auto_res
@@ -3009,6 +3121,7 @@ func advance_tick() -> Dictionary:
 					var acc_auto: Dictionary = _consume_accounting_events(auto_events)
 					if not acc_auto.get("ok", false):
 						return acc_auto
+					_sync_route_pnl(fl.fleet_id, true)
 					var recs: Array = auto_res.get("records", [])
 					if not recs.is_empty():
 						auto_records.append({"fleet_id": fl.fleet_id, "records": recs})

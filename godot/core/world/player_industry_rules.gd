@@ -128,6 +128,38 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 	if thr_pct < PCT_MIN or thr_pct > PCT_MAX or tgt_pct < thr_pct or tgt_pct > PCT_MAX or max_logs < MIN_LOG_CAP:
 		return _fail_res(ERR_VALUE, "auto_route 百分比或日誌上限超出範圍")
 
+	var min_margin_bps: int = int(raw_ar.get("default_min_margin_bps", 500))
+	if min_margin_bps < 0 or min_margin_bps > 100000:
+		return _fail_res(ERR_VALUE, "default_min_margin_bps 超出範圍")
+	var crew_mode: String = String(raw_ar.get("default_crew_refill_mode", "min_crew"))
+	if crew_mode != "none" and crew_mode != "min_crew" and crew_mode != "max_crew":
+		return _fail_res(ERR_VALUE, "default_crew_refill_mode 不合法：%s" % crew_mode)
+	var auto_armory: bool = bool(raw_ar.get("default_auto_refill_armory", false))
+	var armory_max_px: int = int(raw_ar.get("default_armory_max_price_raw", 9000))
+	if armory_max_px < 0:
+		return _fail_res(ERR_VALUE, "default_armory_max_price_raw 不可為負")
+	var empty_thr: int = int(raw_ar.get("default_empty_loop_pause_threshold", 2))
+	if empty_thr < 1:
+		return _fail_res(ERR_VALUE, "default_empty_loop_pause_threshold 須 >= 1")
+	var doctrine: String = String(raw_ar.get("default_combat_doctrine", "escort_screen_retreat"))
+	if doctrine != "escort_screen_retreat" and doctrine != "armed_engage" and doctrine != "ransom_parley":
+		return _fail_res(ERR_VALUE, "default_combat_doctrine 不合法：%s" % doctrine)
+	var cash_floor_raw: int = int(raw_ar.get("default_account_cash_reserve_floor_raw", 0))
+	if cash_floor_raw < 0:
+		return _fail_res(ERR_VALUE, "default_account_cash_reserve_floor_raw 不可為負")
+
+	var fallback_speed: int = 12
+	if raw.has("broker_guild"):
+		if not (raw["broker_guild"] is Dictionary):
+			return _fail_res(ERR_TYPE, "broker_guild 設定必須為物件")
+		var raw_bg: Dictionary = raw["broker_guild"]
+		if raw_bg.has("fallback_daily_speed_grids"):
+			if typeof(raw_bg["fallback_daily_speed_grids"]) != TYPE_INT:
+				return _fail_res(ERR_TYPE, "fallback_daily_speed_grids 必須為純整數")
+			fallback_speed = int(raw_bg["fallback_daily_speed_grids"])
+			if fallback_speed < 1:
+				return _fail_res(ERR_VALUE, "fallback_daily_speed_grids 須 >= 1")
+
 	var tier_arr: Array = []
 	for pct in parsed_tiers:
 		tier_arr.append(int(pct))
@@ -145,6 +177,16 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 				"default_repair_threshold_pct": thr_pct,
 				"default_repair_target_pct": tgt_pct,
 				"max_recent_logs": max_logs,
+				"default_min_margin_bps": min_margin_bps,
+				"default_crew_refill_mode": crew_mode,
+				"default_auto_refill_armory": auto_armory,
+				"default_armory_max_price_raw": armory_max_px,
+				"default_empty_loop_pause_threshold": empty_thr,
+				"default_combat_doctrine": doctrine,
+				"default_account_cash_reserve_floor_raw": cash_floor_raw,
+			},
+			"broker_guild": {
+				"fallback_daily_speed_grids": fallback_speed,
 			},
 		},
 	}

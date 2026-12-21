@@ -169,6 +169,7 @@ class TavernManager:
         *,
         ship_id: str | None = None,
         round_index: int = 0,
+        cash_reserve_floor_raw: int = 0,
     ) -> dict[str, Any]:
         """在停泊港酒館招募水手登船；付一次性安家銀入 MARS_POOL 並記 OpEx.sailor_recruitment_raw。"""
         if not self._config.enabled:
@@ -208,10 +209,11 @@ class TavernManager:
             self._config.recruit_fee_per_sailor, self._money_scale
         )
         bal_raw = world.ledger.balance_of(fleet.owner_account).raw
+        usable_raw = max(0, bal_raw - max(0, cash_reserve_floor_raw))
         max_afford = (
             requested_count
             if unit_raw <= 0
-            else (bal_raw // unit_raw if bal_raw > 0 else 0)
+            else (usable_raw // unit_raw if usable_raw > 0 else 0)
         )
         if max_afford <= 0:
             return {"ok": False, "error": "insufficient_funds", "message": "庫銀不足以支付招募安家銀"}
@@ -293,6 +295,7 @@ class TavernManager:
         *,
         max_unit_price_raw: int | None = None,
         round_index: int = 0,
+        cash_reserve_floor_raw: int = 0,
     ) -> dict[str, Any]:
         """為停泊船隊補充武器軍械點（配發即核銷、只進不出）。
 
@@ -361,6 +364,7 @@ class TavernManager:
         from_mkt_trade_raw = 0
         from_mkt_tax_raw = 0
         mkt = sim.market
+        reserve_floor = max(0, cash_reserve_floor_raw)
         if remain_units > 0 and "weapons" in sim.tracked_goods:
             for _ in range(remain_units):
                 one_qty = Quantity(raw=self._qty_scale, scale=self._qty_scale)
@@ -370,7 +374,7 @@ class TavernManager:
                 unit_total_raw = quote.trade_amount.raw + quote.tax_amount.raw
                 if unit_total_raw > price_cap_raw:
                     break
-                if world.ledger.balance_of(fleet.owner_account).raw < unit_total_raw:
+                if world.ledger.balance_of(fleet.owner_account).raw - reserve_floor < unit_total_raw:
                     break
                 # 市場售出扣庫存與收付款，但我們直接核銷不入商棧／船艙
                 rcpt = mkt.buy_from_city(

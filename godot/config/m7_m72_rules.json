@@ -5,8 +5,18 @@
   "player_workshop_ignore_ai_cooldown": true,
   "auto_route": {
     "default_name_template": "自動航線 #{index}",
-    "default_repair_threshold_pct": 60,
+    "default_repair_threshold_pct": 70,
     "default_repair_target_pct": 100,
-    "max_recent_logs": 20
+    "max_recent_logs": 20,
+    "default_min_margin_bps": 500,
+    "default_crew_refill_mode": "min_crew",
+    "default_auto_refill_armory": false,
+    "default_armory_max_price_raw": 9000,
+    "default_empty_loop_pause_threshold": 2,
+    "default_combat_doctrine": "escort_screen_retreat",
+    "default_account_cash_reserve_floor_raw": 0
+  },
+  "broker_guild": {
+    "fallback_daily_speed_grids": 12
   }
 }

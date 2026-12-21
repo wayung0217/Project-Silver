@@ -17,7 +17,7 @@ from silver_sim.auto_route import (
     max_sell_qty_within_price_limit,
 )
 from silver_sim.fixed_point import Money, Quantity
-from silver_sim.fleet import FleetRegistry, Ship, ShipTypeSpec
+from silver_sim.fleet import FleetRegistry, FleetStatus, Ship, ShipTypeSpec
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.pricing import (
@@ -397,4 +397,286 @@ def test_auto_route_price_limits_follow_pricing_reference_rate() -> None:
         max_qty=Quantity.from_whole(500, TEST_QTY_SCALE),
     )
     assert sell_qty != wrong_sell_qty
+
+
+def _make_stage4_world_env() -> tuple[Ledger, CityMarket, Warehouse, Fleet, SeaChart, AccountId]:
+    profile = _grain_profile()
+    model = FiveBandPriceModel({"grain": profile})
+    ledger = Ledger(money_scale=TEST_MONEY_SCALE)
+    city_acct = AccountId(AccountType.CITY, "port_a")
+    gov_acct = AccountId(AccountType.GOV, "gov_a")
+    player_acct = AccountId(AccountType.PLAYER, "p1")
+    ledger.register_account(city_acct, Money.from_whole(100000, TEST_MONEY_SCALE))
+    ledger.register_account(gov_acct, Money.zero(TEST_MONEY_SCALE))
+    ledger.register_account(player_acct, Money.from_whole(1000, TEST_MONEY_SCALE))
+
+    city_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.CITY, "port_a", "port_a"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    city_wh.initialize_cold_start(
+        "grain",
+        Quantity.from_whole(200, TEST_QTY_SCALE),
+        Money.from_whole(10, TEST_MONEY_SCALE),
+    )
+    player_wh = Warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, "port_a", "p1"),
+        qty_scale=TEST_QTY_SCALE,
+        money_scale=TEST_MONEY_SCALE,
+    )
+    daily_cons = DailyConsumptionSnapshot.from_mapping({"grain": Fraction(10, 1)})
+    market = CityMarket(
+        city_id="port_a",
+        city_account=city_acct,
+        gov_account=gov_acct,
+        city_warehouse=city_wh,
+        ledger=ledger,
+        price_model=model,
+        trade_tax_rate=Fraction(5, 100),
+        daily_consumption=daily_cons,
+    )
+    chart = SeaChart(
+        nodes=(
+            SeaNode("port_a", SeaNodeType.PORT),
+            SeaNode("port_b", SeaNodeType.PORT),
+        ),
+        lanes=SeaChart.bidirectional_lane("port_a", "port_b", Fraction(10, 1)),
+    )
+    reg = FleetRegistry(qty_scale=TEST_QTY_SCALE, money_scale=TEST_MONEY_SCALE)
+    spec = ShipTypeSpec("barque", Fraction(1, 1), Fraction(200, 1), Fraction(10, 1))
+    fleet = reg.create_fleet(
+        "f1",
+        owner_account=player_acct,
+        port_id="port_a",
+        ships=(Ship(ship_id="s1", ship_type=spec),),
+        sea_chart=chart,
+        arrived_tick=0,
+    )
+    return ledger, market, player_wh, fleet, chart, player_acct
+
+
+def test_stage4_fill_up_unload_cost_basis_sell_and_cash_reserve_floor() -> None:
+    from silver_sim.auto_route import (
+        DEFAULT_MIN_MARGIN_BPS,
+        PAUSE_REASON_EMPTY_LOOPS,
+    )
+    from silver_sim.fleet import fleet_buy_from_market
+
+    ledger, market, player_wh, fleet, chart, player_acct = _make_stage4_world_env()
+    # 先讓船隊持有 50 單位 grain（含稅成本均價 > 10.00）
+    fleet_buy_from_market(
+        fleet=fleet,
+        market=market,
+        round_index=1,
+        current_tick=0,
+        good_id="grain",
+        quantity=Quantity.from_whole(50, TEST_QTY_SCALE),
+        per_good_spaces=None,
+        default_good_cargo_space=TEST_DEFAULT_SPACE,
+    )
+    # 商棧已有 10 單位 grain，設定補齊水線至 30 單位 -> 應只卸入 20 單位，留 30 單位在船
+    player_wh.initialize_cold_start(
+        "grain",
+        Quantity.from_whole(10, TEST_QTY_SCALE),
+        Money.from_whole(10, TEST_MONEY_SCALE),
+    )
+    # 故意把 BUY 放前面、SELL 放中間、UNLOAD 放最後，驗證流水線強制 UNLOAD -> SELL -> BUY
+    reserve_floor = ledger.balance_of(player_acct).raw - 50 * TEST_MONEY_SCALE
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="port_a",
+                actions=(
+                    AutoRouteAction(
+                        AutoRouteActionType.BUY_FROM_MARKET,
+                        "grain",
+                        quantity=Quantity.from_whole(40, TEST_QTY_SCALE),
+                    ),
+                    AutoRouteAction(
+                        AutoRouteActionType.SELL_TO_MARKET,
+                        "grain",
+                        protect_cost_basis=True,
+                        min_margin_bps=DEFAULT_MIN_MARGIN_BPS,
+                    ),
+                    AutoRouteAction(
+                        AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                        "grain",
+                        fill_up_to_qty_raw=30 * TEST_QTY_SCALE,
+                    ),
+                ),
+            ),
+            AutoRouteStop(port_id="port_b", actions=()),
+        ),
+        sea_chart=chart,
+        account_cash_reserve_floor_raw=reserve_floor,
+    )
+    recs, _ = execute_player_auto_route_at_port(
+        fleet=fleet,
+        auto_route=route,
+        market=market,
+        player_warehouse=player_wh,
+        ledger=ledger,
+        round_index=1,
+        current_tick=10,
+        port_min_stay_ticks=2,
+        per_good_spaces=None,
+        default_good_cargo_space=TEST_DEFAULT_SPACE,
+    )
+    # 1. 商棧被精確補至 30 單位
+    assert player_wh.quantity_of("grain").raw == 30 * TEST_QTY_SCALE
+    # 2. 保本賣出 +5%：因同港買後即賣市價低於含稅成本 * 1.05，應擋虧賣出 0 單位
+    sell_rec = next(r for r in recs if r.action_type is AutoRouteActionType.SELL_TO_MARKET)
+    assert sell_rec.executed_qty.raw == 0
+    # 3. 買入後總庫銀不得跌破保命保留底金
+    assert ledger.balance_of(player_acct).raw >= reserve_floor
+    assert ledger.verify_conservation().imbalance == Money.zero(TEST_MONEY_SCALE)
+
+    # 測試保留底倉 keep_floor_qty_raw = 25 -> 從現存 30 中最多只能裝走 5
+    route_load = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="port_a",
+                actions=(
+                    AutoRouteAction(
+                        AutoRouteActionType.LOAD_FROM_WAREHOUSE,
+                        "grain",
+                        keep_floor_qty_raw=25 * TEST_QTY_SCALE,
+                    ),
+                ),
+            ),
+            AutoRouteStop(port_id="port_b", actions=()),
+        ),
+        sea_chart=chart,
+    )
+    fleet._arrived_tick = 20  # noqa: SLF001
+    recs2, _ = execute_player_auto_route_at_port(
+        fleet=fleet,
+        auto_route=route_load,
+        market=market,
+        player_warehouse=player_wh,
+        ledger=ledger,
+        round_index=2,
+        current_tick=30,
+        port_min_stay_ticks=2,
+        per_good_spaces=None,
+        default_good_cargo_space=TEST_DEFAULT_SPACE,
+    )
+    assert recs2[0].executed_qty.raw == 5 * TEST_QTY_SCALE
+    assert player_wh.quantity_of("grain").raw == 25 * TEST_QTY_SCALE
+
+    # 測試連續 2 圈零成交自動暫停
+    empty_route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(port_id="port_a", actions=()),
+            AutoRouteStop(port_id="port_b", actions=()),
+        ),
+        sea_chart=chart,
+        auto_pause_on_empty_loops=True,
+        empty_loop_pause_threshold=2,
+    )
+    assert empty_route.complete_loop_check("port_b", 40, 2) is False
+    assert empty_route.enabled is True
+    assert empty_route.complete_loop_check("port_b", 50, 3) is True
+    assert empty_route.enabled is False
+    assert empty_route.last_pause_reason == PAUSE_REASON_EMPTY_LOOPS
+    assert len(empty_route.pause_alerts) == 1
+
+
+def test_stage4_world_tavern_armory_doctrine_and_route_pnl_bucket() -> None:
+    from pathlib import Path
+    from silver_sim.auto_route import (
+        COMBAT_DOCTRINE_RANSOM_PARLEY,
+        CREW_REFILL_MAX,
+        PAUSE_REASON_STUCK_CREW,
+    )
+    from silver_sim.world_data import build_world_from_data, load_world_data
+
+    bundle = load_world_data(Path(__file__).resolve().parents[1] / "data")
+    built = build_world_from_data(bundle, seed_override=42)
+    world = built.world
+    player_acct = AccountId(AccountType.PLAYER, "player")
+    world.ledger.register_account(player_acct, Money.from_whole(50000, world.ledger.money_scale))
+    qs = world.get_city("yuegang").market.city_warehouse.qty_scale
+    home_port = next(
+        cid
+        for cid in world.list_city_ids()
+        if "weapons" in world.get_city(cid).tracked_goods
+        and world.get_city(cid).market.city_warehouse.quantity_of("weapons").raw >= 2 * qs
+    )
+    port_b = next(cid for cid in world.list_city_ids() if cid != home_port)
+    spec = built.ship_types["guangchuan"]
+    ship = Ship(ship_id="p_s1", ship_type=spec, crew_count=spec.min_crew)
+    fl = world.fleet_registry.create_fleet(
+        "p_f1",
+        owner_account=player_acct,
+        port_id=home_port,
+        ships=(ship,),
+        sea_chart=world.sea_chart,
+        arrived_tick=0,
+    )
+    city_home = world.get_city(home_port)
+    wh = city_home.warehouse_registry.create_warehouse(WarehouseId(WarehouseOwnerType.PLAYER, home_port, "player"))
+    city_home.market.buy_from_city(
+        round_index=1,
+        buyer_account=player_acct,
+        good_id="weapons",
+        quantity=Quantity.from_whole(2, qs),
+        buyer_warehouse=wh,
+        fleet_id=None,
+    )
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(port_id=home_port, actions=()),
+            AutoRouteStop(port_id=port_b, actions=()),
+        ),
+        sea_chart=world.sea_chart,
+        crew_refill_mode=CREW_REFILL_MAX,
+        auto_refill_armory=True,
+        armory_max_price_raw=9000,
+        combat_doctrine=COMBAT_DOCTRINE_RANSOM_PARLEY,
+    )
+    world.set_player_auto_route("p_f1", route)
+    assert world.tavern_manager is not None
+    # 推進 1 天（24 tick）：Step 3 自動補員與先商棧後市場補軍械，且貨物與金錢全守恆
+    day_rep = world.advance_day()
+    assert day_rep.settlement.money_conservation.imbalance.raw == 0
+    assert all(r.imbalance.raw == 0 for r in day_rep.settlement.global_goods_conservation.records)
+    assert fl.total_crew >= spec.min_crew
+    # 航線損益桶應已同步（包含水手安家費、日薪或軍械補給）
+    pnl = route.route_pnl_bucket
+    assert pnl["sailor_recruitment_raw"] >= 0
+    assert pnl["armory_supply_raw"] > 0
+    assert pnl["operating_expenses_raw"] > 0
+    # 暫停／恢復保留累計損益，手動 reset 歸零
+    saved_opex = pnl["operating_expenses_raw"]
+    world.pause_player_auto_route("p_f1")
+    world.resume_player_auto_route("p_f1")
+    assert route.route_pnl_bucket["operating_expenses_raw"] == saved_opex
+    world.reset_player_auto_route_pnl("p_f1")
+    assert route.route_pnl_bucket["operating_expenses_raw"] == 0
+
+    # 卡港缺人止血告警：強制把水手降到 0 且清空本港酒館待募池
+    fl.replace_ships((ship.with_crew_count(0),))
+    fl._status = FleetStatus.DOCKED  # noqa: SLF001
+    fl._current_port_id = home_port  # noqa: SLF001
+    fl._voyage = None  # noqa: SLF001
+    pool = world.tavern_manager.get_pool(home_port)
+    assert pool is not None
+    pool.available = 0
+    fl._arrived_tick = world.current_tick  # noqa: SLF001
+    route_stuck = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(port_id=home_port, actions=()),
+            AutoRouteStop(port_id=port_b, actions=()),
+        ),
+        sea_chart=world.sea_chart,
+        crew_refill_mode=CREW_REFILL_MAX,
+    )
+    world.set_player_auto_route("p_f1", route_stuck)
+    world.advance_tick()
+    assert route_stuck.enabled is False
+    assert route_stuck.last_pause_reason == PAUSE_REASON_STUCK_CREW
+    assert len(route_stuck.pause_alerts) == 1
+
 

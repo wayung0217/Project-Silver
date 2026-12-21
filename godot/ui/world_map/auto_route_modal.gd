@@ -1,8 +1,10 @@
 extends Control
-## G8D 批次二「自動循環航線雙欄配置彈窗」（x=40, y=80, w=1480, h=960）：
-## 1. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UIInkDivider、UIPaperGridFrame（素雅無格底框）、
-##    UIPhysicalBar（物理船體耐久與貨艙木槽）、UISealBadge 與 UIMotion；原生控制項繼承 ThemeBuilder 貼皮；
-## 2. 完整保留雙港往復範本、多站點／純字串限價指令、自動修船門檻、環形日誌與 M7-3 跨 Tick 池化契約。
+## G9D Stage 4「自動循環航線」左三右七・雙分頁低點擊決策工作台（x=40, y=80, w=1480, h=960）。
+## 嚴格遵循 G8D 六大器物契約：
+##   1. UI_Panel_Drawer_Main 外殼＋UIPlaqueHeader＋素底 UIPaperGridFrame（絕不使用紅格方格紙）＋UITabBar；
+##   2. 所有 ScrollContainer 右側預留 16px 獨立 Scroll Gutter；
+##   3. UIPhysicalBar（耐久／貨艙）、UISealBadge（琥珀「駁」字印）、UIBeadGauge（僅限一級即時市場參照）、UIIncomeStatement（本航線累計損益）；
+##   4. 保留全部既有公開方法相容性，並嚴守 M7-3 物件池原地更新與 LineEdit 聚焦防搶鍵保護。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
@@ -18,25 +20,38 @@ const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 
 const DEFAULT_MODAL_X: int = 40
 const DEFAULT_MODAL_Y: int = 80
 const DEFAULT_MODAL_W: int = 1480
 const DEFAULT_MODAL_H: int = 960
 const FRAME_MARGIN_PX: int = 36
-const LEFT_COL_WIDTH_PX: float = 430.0
+const LEFT_COL_WIDTH_PX: float = 428.0
+const SCROLL_GUTTER_PX: int = 16
 const DEFAULT_STOP_ACTION_QTY_UNITS: int = 10
 const MAX_ACTION_QTY_UNITS: int = 99999
 const ROUTE_NAME_MAX_CHARS: int = 24
 const QTY_INPUT_MAX_CHARS: int = 6
 const PRICE_INPUT_MAX_CHARS: int = 14
 
+const TAB_SCHEDULE: int = 0
+const TAB_LOGISTICS: int = 1
+
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
 const INK_PROFIT := Color("#26593C")
 const INK_LOSS := Color("#8E261E")
+const INK_AMBER := Color("#8A5418")
 const INK_BRONZE := Color("#6E5229")
 const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
+const CARD_SELECTED_TINT := Color(0.91, 0.86, 0.76, 1.0)
+const CARD_ZONE_TINT := Color(0.93, 0.90, 0.84, 1.0)
+
+const REPAIR_THR_OPTS: Array = [50, 60, 70, 80, 90]
+const REPAIR_TGT_OPTS: Array = [80, 90, 100]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -46,12 +61,22 @@ var _fleet_id: String = ""
 var _last_data: Dictionary = {}
 var _dirty: bool = false
 var _syncing_controls: bool = false
+var _active_tab: int = TAB_SCHEDULE
+var _selected_stop_idx: int = 0
+var _template_panel_open: bool = false
 
 var _draft_route_name: String = ""
 var _draft_enabled: bool = false
 var _draft_auto_repair_enabled: bool = true
-var _draft_thr_pct: int = 60
+var _draft_thr_pct: int = 70
 var _draft_tgt_pct: int = 100
+var _draft_crew_refill_mode: String = AutoRoute.CREW_REFILL_MIN
+var _draft_auto_refill_armory: bool = false
+var _draft_armory_max_price_text: String = "90.00"
+var _draft_cash_floor_text: String = "0.00"
+var _draft_auto_pause_empty: bool = true
+var _draft_empty_threshold: int = 2
+var _draft_combat_doctrine: String = AutoRoute.DEFAULT_COMBAT_DOCTRINE
 var _draft_stops: Array = []
 
 var _backdrop: ColorRect = null
@@ -60,39 +85,71 @@ var _root_vbox: VBoxContainer = null
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _opt_fleet: OptionButton = null
-var _route_seal: UISealBadge = null
-var _status_badge_lbl: Label = null
-var _days_badge_lbl: Label = null
 var _btn_close: Button = null
 
-var _fleet_summary_lbl: Label = null
+# 左欄
 var _hull_bar: UIPhysicalBar = null
 var _cargo_bar: UIPhysicalBar = null
-var _target_port_lbl: Label = null
+var _fleet_metrics_lbl: Label = null
 var _edit_route_name: LineEdit = null
+var _stops_chain_vbox: VBoxContainer = null
+var _stop_chain_pool: Array = []
+var _opt_add_port: OptionButton = null
+var _btn_add_stop: Button = null
+var _btn_clear: Button = null
+var _lbl_loop_days: Label = null
+var _lbl_loop_wages: Label = null
+var _lbl_loop_lighterage: Label = null
+var _lbl_loop_avg_net: Label = null
+var _btn_templates: Button = null
 var _btn_save: Button = null
 var _btn_toggle: Button = null
-var _btn_clear: Button = null
+var _template_box: PanelContainer = null
+var _edit_tpl_name: LineEdit = null
+var _opt_tpl_pick: OptionButton = null
+var _btn_tpl_save: Button = null
+var _btn_tpl_apply: Button = null
 
+# 右欄雙分頁
+var _tab_bar: UITabBar = null
+var _tab_pages_host: Control = null
+var _page_schedule: VBoxContainer = null
+var _page_logistics: VBoxContainer = null
+
+# 分頁一：本站買賣排程
+var _lbl_stop_title: Label = null
+var _lbl_stop_meta: Label = null
+var _chips_incoming_row: HFlowContainer = null
+var _chips_specialty_row: HFlowContainer = null
+var _opt_other_good: OptionButton = null
+var _btn_other_good_add: Button = null
+var _upper_zone_vbox: VBoxContainer = null
+var _lower_zone_vbox: VBoxContainer = null
+var _lbl_cargo_est: Label = null
+var _lbl_cargo_warn: Label = null
+var _btn_add_unload: Button = null
+var _btn_add_sell: Button = null
+var _btn_add_load: Button = null
+var _btn_add_buy: Button = null
+
+# 分頁二：後勤整備與巡航日誌
 var _chk_auto_repair: CheckBox = null
 var _opt_repair_thr: OptionButton = null
 var _opt_repair_tgt: OptionButton = null
+var _opt_crew_refill: OptionButton = null
+var _chk_auto_armory: CheckBox = null
+var _edit_armory_px: LineEdit = null
+var _edit_cash_floor: LineEdit = null
+var _opt_doctrine: OptionButton = null
+var _chk_empty_pause: CheckBox = null
 var _logs_vbox: VBoxContainer = null
-var _log_empty_card: PanelContainer = null
 var _log_empty_lbl: Label = null
 var _log_rows_pool: Array = []
-var _sum_stops_lbl: Label = null
-var _sum_acts_lbl: Label = null
-var _sum_repair_lbl: Label = null
-
-var _opt_tpl_port_a: OptionButton = null
-var _opt_tpl_port_b: OptionButton = null
-var _opt_tpl_good_ab: OptionButton = null
-var _opt_tpl_good_ba: OptionButton = null
-var _btn_apply_tpl: Button = null
-var _btn_add_stop: Button = null
-var _stops_vbox: VBoxContainer = null
+var _income_stmt: UIIncomeStatement = null
+var _btn_reset_pnl: Button = null
 var _status_lbl: Label = null
+var _last_schedule_key: String = ""
+var _quote_ref_bindings: Array = []
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -100,6 +157,69 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_assets = p_assets
 	_tb = p_tb
 	_build_ui()
+
+
+func _make_gutter_scroll(parent: Control, inner_name: String, expand_v: bool = true) -> VBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if expand_v:
+		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(sc)
+
+	var mc := MarginContainer.new()
+	mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mc.add_theme_constant_override("margin_right", SCROLL_GUTTER_PX)
+	mc.add_theme_constant_override("margin_top", 2)
+	mc.add_theme_constant_override("margin_bottom", 4)
+	mc.add_theme_constant_override("margin_left", 2)
+	sc.add_child(mc)
+
+	var vb := VBoxContainer.new()
+	vb.name = inner_name
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	mc.add_child(vb)
+	return vb
+
+
+func _make_label(txt: String, fs: int, col: Color, bold: bool = false) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	if bold:
+		_tb.apply_bold_numeric_font(l)
+	else:
+		_tb.apply_numeric_font(l)
+	return l
+
+
+func _make_btn(node_name: String, txt: String, min_w: float, min_h: float, is_primary: bool, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.text = txt
+	b.custom_minimum_size = Vector2(min_w, min_h)
+	b.add_theme_font_size_override("font_size", 14)
+	if is_primary:
+		_tb.style_primary_button(b)
+	else:
+		_tb.style_secondary_button(b)
+	UIMotion.attach_button_feedback(b)
+	b.pressed.connect(on_press)
+	return b
+
+
+func _make_icon_rect(asset_key: String, px: float) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = Vector2(px, px)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.add_to_group("ui_decorative")
+	if _assets != null:
+		tr.texture = _assets.get_texture(asset_key)
+	return tr
 
 
 func _build_ui() -> void:
@@ -147,9 +267,8 @@ func _build_ui() -> void:
 	_root_vbox.add_theme_constant_override("separation", 8)
 	_frame_panel.add_child(_root_vbox)
 
-	# 置頂烏木嵌銅標題木匾（內嵌胡桃木船隊下拉選單與古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "自動循環航線設定", "多港限價巡航 · 自動進塢檢修", true, false)
+	_plaque.setup(_assets, _tb, "自動循環航線", "五步靠港流水線 · 低點擊決策工作台", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -157,7 +276,7 @@ func _build_ui() -> void:
 	_btn_close = _plaque.get_close_button()
 	if _btn_close != null:
 		_btn_close.name = "BtnCloseAutoRouteModal"
-		_btn_close.tooltip_text = "關閉（Esc）"
+		_btn_close.tooltip_text = "關閉此視窗"
 
 	var hdr_row: HBoxContainer = _plaque.get_header_row()
 	_opt_fleet = OptionButton.new()
@@ -180,13 +299,9 @@ func _build_ui() -> void:
 	_build_left_column(body_split)
 	_build_right_column(body_split)
 
-	_status_lbl = Label.new()
+	_status_lbl = _make_label("", 13, INK_SUB)
 	_status_lbl.name = "AutoRouteStatusLabel"
-	_status_lbl.text = ""
 	_status_lbl.visible = false
-	_status_lbl.add_theme_font_size_override("font_size", 13)
-	_status_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_status_lbl)
 	_root_vbox.add_child(_status_lbl)
 
 
@@ -195,218 +310,150 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	left_col.name = "AutoRouteLeftColumn"
 	left_col.custom_minimum_size = Vector2(LEFT_COL_WIDTH_PX, 0.0)
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_theme_constant_override("separation", 10)
+	left_col.add_theme_constant_override("separation", 8)
 	parent.add_child(left_col)
 
-	# 1. 船隊概況與航線總控卡
-	var ctrl_card := PanelContainer.new()
-	ctrl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
-	left_col.add_child(ctrl_card)
-
-	var cvb := VBoxContainer.new()
-	cvb.add_theme_constant_override("separation", 8)
-	ctrl_card.add_child(cvb)
-
-	var state_row := HBoxContainer.new()
-	state_row.add_theme_constant_override("separation", 8)
-	cvb.add_child(state_row)
-
-	_route_seal = UISealBadge.new()
-	_route_seal.setup(_assets, _tb, "待設", 38)
-	state_row.add_child(_route_seal)
-
-	var st_meta_vb := VBoxContainer.new()
-	st_meta_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	st_meta_vb.add_theme_constant_override("separation", 2)
-	state_row.add_child(st_meta_vb)
-
-	var st_top := HBoxContainer.new()
-	st_top.add_theme_constant_override("separation", 8)
-	st_meta_vb.add_child(st_top)
-
-	_status_badge_lbl = Label.new()
-	_status_badge_lbl.text = "未設定"
-	_status_badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status_badge_lbl.add_theme_font_override("font", _tb.bold_font())
-	_status_badge_lbl.add_theme_font_size_override("font_size", 15)
-	_status_badge_lbl.add_theme_color_override("font_color", INK_DARK)
-	st_top.add_child(_status_badge_lbl)
-
-	_days_badge_lbl = Label.new()
-	_days_badge_lbl.text = "已行 0 日"
-	_days_badge_lbl.add_theme_font_size_override("font_size", 13)
-	_days_badge_lbl.add_theme_color_override("font_color", INK_BRONZE)
-	_tb.apply_bold_numeric_font(_days_badge_lbl)
-	st_top.add_child(_days_badge_lbl)
-
-	_fleet_summary_lbl = Label.new()
-	_fleet_summary_lbl.text = "船隊：—"
-	_fleet_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fleet_summary_lbl.add_theme_font_size_override("font_size", 12)
-	_fleet_summary_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_fleet_summary_lbl)
-	st_meta_vb.add_child(_fleet_summary_lbl)
-
-	var bars_vb := VBoxContainer.new()
-	bars_vb.add_theme_constant_override("separation", 6)
-	cvb.add_child(bars_vb)
+	# 1. 船隊雙物理量表卡
+	var stat_card := PanelContainer.new()
+	stat_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+	left_col.add_child(stat_card)
+	var svb := VBoxContainer.new()
+	svb.add_theme_constant_override("separation", 6)
+	stat_card.add_child(svb)
 
 	_hull_bar = UIPhysicalBar.new()
-	_hull_bar.name = "AutoRouteHullBar"
-	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久度", 18, true, 52)
-	bars_vb.add_child(_hull_bar)
-
+	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久")
+	svb.add_child(_hull_bar)
 	_cargo_bar = UIPhysicalBar.new()
-	_cargo_bar.name = "AutoRouteCargoBar"
-	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙載重", 18, true, 76)
-	bars_vb.add_child(_cargo_bar)
+	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙載重")
+	svb.add_child(_cargo_bar)
+	_fleet_metrics_lbl = _make_label("水手（0） 火炮（0） 震懾（0）", 12, INK_SUB)
+	svb.add_child(_fleet_metrics_lbl)
 
-	_target_port_lbl = Label.new()
-	_target_port_lbl.text = "下一停靠港：—"
-	_target_port_lbl.add_theme_font_size_override("font_size", 13)
-	_target_port_lbl.add_theme_color_override("font_color", INK_DARK)
-	cvb.add_child(_target_port_lbl)
+	# 2. 航線名稱與環形站點鏈
+	var chain_frame := UIPaperGridFrame.new()
+	chain_frame.setup(_assets, _tb, [], false)
+	chain_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_child(chain_frame)
+
+	var cvb := VBoxContainer.new()
+	cvb.add_theme_constant_override("separation", 6)
+	chain_frame.body_container().add_child(cvb)
 
 	var nm_row := HBoxContainer.new()
-	nm_row.add_theme_constant_override("separation", 8)
+	nm_row.add_theme_constant_override("separation", 6)
 	cvb.add_child(nm_row)
-
-	var nm_lbl := Label.new()
-	nm_lbl.text = "航線名稱"
-	nm_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	nm_lbl.add_theme_font_size_override("font_size", 13)
-	nm_lbl.add_theme_color_override("font_color", INK_DARK)
-	nm_row.add_child(nm_lbl)
-
+	nm_row.add_child(_make_label("航線名", 13, INK_SUB, true))
 	_edit_route_name = LineEdit.new()
-	_edit_route_name.name = "EditAutoRouteName"
-	_edit_route_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_route_name.custom_minimum_size = Vector2(0.0, 34.0)
+	_edit_route_name.name = "EditRouteName"
 	_edit_route_name.max_length = ROUTE_NAME_MAX_CHARS
 	_edit_route_name.placeholder_text = "輸入航線名稱"
-	_edit_route_name.add_theme_font_size_override("font_size", 14)
+	_edit_route_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_route_name.custom_minimum_size = Vector2(0.0, 28.0)
+	_edit_route_name.add_theme_font_size_override("font_size", 13)
+	_tb.apply_numeric_font(_edit_route_name)
 	_edit_route_name.text_changed.connect(_on_route_name_changed)
 	nm_row.add_child(_edit_route_name)
 
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
-	cvb.add_child(btn_row)
+	_btn_clear = _make_btn("BtnClearStops", "清空站點", 84.0, 28.0, false, clear_route)
+	nm_row.add_child(_btn_clear)
 
-	_btn_save = Button.new()
-	_btn_save.name = "BtnSaveAutoRoute"
-	_btn_save.text = "儲存航線"
-	_btn_save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_save.custom_minimum_size = Vector2(0.0, 36.0)
-	_btn_save.add_theme_font_size_override("font_size", 14)
-	_tb.style_primary_button(_btn_save, [10, 4], "compact")
-	UIMotion.attach_button_feedback(_btn_save)
-	_btn_save.pressed.connect(func() -> void: save_draft())
-	btn_row.add_child(_btn_save)
+	var chain_hdr := HBoxContainer.new()
+	cvb.add_child(chain_hdr)
+	chain_hdr.add_child(_make_label("環形停靠站鏈", 14, INK_DARK, true))
 
-	_btn_toggle = Button.new()
-	_btn_toggle.name = "BtnToggleAutoRoute"
-	_btn_toggle.text = "啟用"
+	_stops_chain_vbox = _make_gutter_scroll(cvb, "StopsChainVBox", true)
+
+	var add_row := HBoxContainer.new()
+	add_row.add_theme_constant_override("separation", 6)
+	cvb.add_child(add_row)
+	_opt_add_port = OptionButton.new()
+	_opt_add_port.name = "OptAddStopPort"
+	_opt_add_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_opt_add_port.custom_minimum_size = Vector2(0.0, 30.0)
+	_opt_add_port.clip_text = true
+	_opt_add_port.add_theme_font_size_override("font_size", 12)
+	_tb.apply_numeric_font(_opt_add_port)
+	add_row.add_child(_opt_add_port)
+	_btn_add_stop = _make_btn("BtnAddStop", "新增停靠港", 104.0, 30.0, false, func() -> void: add_stop(""))
+	add_row.add_child(_btn_add_stop)
+
+	# 3. 單圈回本底線 2x2 規格格
+	var base_card := PanelContainer.new()
+	base_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+	left_col.add_child(base_card)
+	var bvb := VBoxContainer.new()
+	bvb.add_theme_constant_override("separation", 6)
+	base_card.add_child(bvb)
+	bvb.add_child(_make_label("單圈回本底線", 13, INK_BRONZE, true))
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	bvb.add_child(grid)
+	_lbl_loop_days = _make_metric_cell(grid, "單圈總耗時", "待排航線")
+	_lbl_loop_wages = _make_metric_cell(grid, "單圈水手薪資", "0.00 兩")
+	_lbl_loop_lighterage = _make_metric_cell(grid, "單圈駁船規費", "0.00 兩")
+	_lbl_loop_avg_net = _make_metric_cell(grid, "近期趟均淨利", "尚無實績")
+
+	# 4. 內嵌航線範本展開卡（點擊「航線範本」切換顯示）
+	_template_box = PanelContainer.new()
+	_template_box.name = "TemplateDrawerBox"
+	_template_box.visible = false
+	_template_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_ZONE_TINT))
+	left_col.add_child(_template_box)
+	var tvb := VBoxContainer.new()
+	tvb.add_theme_constant_override("separation", 6)
+	_template_box.add_child(tvb)
+	var t_save_row := HBoxContainer.new()
+	t_save_row.add_theme_constant_override("separation", 6)
+	tvb.add_child(t_save_row)
+	_edit_tpl_name = LineEdit.new()
+	_edit_tpl_name.placeholder_text = "新範本名稱"
+	_edit_tpl_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_tpl_name.custom_minimum_size = Vector2(0.0, 28.0)
+	_tb.apply_numeric_font(_edit_tpl_name)
+	t_save_row.add_child(_edit_tpl_name)
+	_btn_tpl_save = _make_btn("BtnSaveTemplate", "存為範本", 90.0, 28.0, false, _on_save_template_pressed)
+	t_save_row.add_child(_btn_tpl_save)
+	var t_app_row := HBoxContainer.new()
+	t_app_row.add_theme_constant_override("separation", 6)
+	tvb.add_child(t_app_row)
+	_opt_tpl_pick = OptionButton.new()
+	_opt_tpl_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_opt_tpl_pick.custom_minimum_size = Vector2(0.0, 28.0)
+	_opt_tpl_pick.clip_text = true
+	_tb.apply_numeric_font(_opt_tpl_pick)
+	t_app_row.add_child(_opt_tpl_pick)
+	_btn_tpl_apply = _make_btn("BtnApplyTemplate", "套用覆蓋", 90.0, 28.0, false, _on_apply_template_pressed)
+	t_app_row.add_child(_btn_tpl_apply)
+
+	# 5. 底端主控按鈕列
+	var foot_row := HBoxContainer.new()
+	foot_row.add_theme_constant_override("separation", 8)
+	left_col.add_child(foot_row)
+	_btn_templates = _make_btn("BtnOpenTemplates", "航線範本", 110.0, 38.0, false, _on_toggle_template_box)
+	foot_row.add_child(_btn_templates)
+	_btn_save = _make_btn("BtnSaveRoute", "儲存設定", 104.0, 38.0, false, func() -> void: save_draft(null))
+	foot_row.add_child(_btn_save)
+	_btn_toggle = _make_btn("BtnToggleRoute", "啟用自動巡航", 160.0, 38.0, true, toggle_route_enabled)
 	_btn_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_toggle.custom_minimum_size = Vector2(0.0, 36.0)
-	_btn_toggle.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_btn_toggle, [10, 4], "compact")
-	UIMotion.attach_button_feedback(_btn_toggle)
-	_btn_toggle.pressed.connect(func() -> void: toggle_route_enabled())
-	btn_row.add_child(_btn_toggle)
+	foot_row.add_child(_btn_toggle)
 
-	_btn_clear = Button.new()
-	_btn_clear.name = "BtnClearAutoRoute"
-	_btn_clear.text = "清空"
-	_btn_clear.custom_minimum_size = Vector2(78.0, 36.0)
-	_btn_clear.add_theme_font_size_override("font_size", 14)
-	_tb.style_danger_button(_btn_clear, [10, 4], "compact")
-	UIMotion.attach_button_feedback(_btn_clear)
-	_btn_clear.pressed.connect(func() -> void: clear_route())
-	btn_row.add_child(_btn_clear)
 
-	# 2. 自動進塢修船設置卡（繼承全域硃砂勾選框與胡桃木下拉）
-	var rep_card := PanelContainer.new()
-	rep_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
-	left_col.add_child(rep_card)
-
-	var rvb := VBoxContainer.new()
-	rvb.add_theme_constant_override("separation", 6)
-	rep_card.add_child(rvb)
-
-	_chk_auto_repair = CheckBox.new()
-	_chk_auto_repair.name = "ChkAutoRepairEnabled"
-	_chk_auto_repair.text = "進港時自動進塢修船"
-	_chk_auto_repair.add_theme_font_size_override("font_size", 14)
-	_chk_auto_repair.toggled.connect(_on_auto_repair_toggled)
-	rvb.add_child(_chk_auto_repair)
-
-	var rep_opt_row := HBoxContainer.new()
-	rep_opt_row.add_theme_constant_override("separation", 8)
-	rvb.add_child(rep_opt_row)
-
-	var thr_lbl := Label.new()
-	thr_lbl.text = "觸發 ≤"
-	thr_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	thr_lbl.add_theme_font_size_override("font_size", 13)
-	thr_lbl.add_theme_color_override("font_color", INK_SUB)
-	rep_opt_row.add_child(thr_lbl)
-
-	_opt_repair_thr = OptionButton.new()
-	_opt_repair_thr.name = "OptRepairThreshold"
-	_opt_repair_thr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_repair_thr.custom_minimum_size = Vector2(0.0, 32.0)
-	_opt_repair_thr.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_repair_thr)
-	_opt_repair_thr.item_selected.connect(_on_repair_thr_selected)
-	rep_opt_row.add_child(_opt_repair_thr)
-
-	var tgt_lbl := Label.new()
-	tgt_lbl.text = "修至"
-	tgt_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tgt_lbl.add_theme_font_size_override("font_size", 13)
-	tgt_lbl.add_theme_color_override("font_color", INK_SUB)
-	rep_opt_row.add_child(tgt_lbl)
-
-	_opt_repair_tgt = OptionButton.new()
-	_opt_repair_tgt.name = "OptRepairTarget"
-	_opt_repair_tgt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_repair_tgt.custom_minimum_size = Vector2(0.0, 32.0)
-	_opt_repair_tgt.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_repair_tgt)
-	_opt_repair_tgt.item_selected.connect(_on_repair_tgt_selected)
-	rep_opt_row.add_child(_opt_repair_tgt)
-
-	# 3. 近期航行與成交日誌（朱絲欄宣紙內框）
-	var log_grid := UIPaperGridFrame.new()
-	log_grid.setup(_assets, _tb)
-	log_grid.name = "AutoRouteLogsPaperGrid"
-	log_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_child(log_grid)
-
-	var lvb: VBoxContainer = log_grid.body_container()
-	lvb.add_theme_constant_override("separation", 6)
-
-	var log_hdr := Label.new()
-	log_hdr.text = "近期航行與成交日誌（併入船隊帳冊）"
-	log_hdr.add_theme_font_override("font", _tb.bold_font())
-	log_hdr.add_theme_font_size_override("font_size", 14)
-	log_hdr.add_theme_color_override("font_color", INK_DARK)
-	lvb.add_child(log_hdr)
-
-	var log_div := UIInkDivider.new()
-	log_div.setup(_assets, 8, 0)
-	lvb.add_child(log_div)
-
-	var log_scroll := ScrollContainer.new()
-	log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	lvb.add_child(log_scroll)
-
-	_logs_vbox = VBoxContainer.new()
-	_logs_vbox.name = "AutoRouteLogsVBox"
-	_logs_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_logs_vbox.add_theme_constant_override("separation", 4)
-	_tb.wrap_scroll_content(log_scroll, _logs_vbox, 14)
+func _make_metric_cell(parent: Node, cap_txt: String, init_val: String) -> Label:
+	var cell := PanelContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_ZONE_TINT))
+	parent.add_child(cell)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	cell.add_child(vb)
+	vb.add_child(_make_label(cap_txt, 12, INK_SUB))
+	var vl := _make_label(init_val, 14, INK_DARK, true)
+	vb.add_child(vl)
+	return vl
 
 
 func _build_right_column(parent: HBoxContainer) -> void:
@@ -414,232 +461,397 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	right_col.name = "AutoRouteRightColumn"
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 10)
+	right_col.add_theme_constant_override("separation", 8)
 	parent.add_child(right_col)
 
-	# 雙港往復快捷範本（兩列排版確保下拉寬裕不擠壓）
-	var tpl_card := PanelContainer.new()
-	tpl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 9, CARD_BAMBOO_TINT))
-	right_col.add_child(tpl_card)
+	_tab_bar = UITabBar.new()
+	_tab_bar.name = "AutoRouteTabBar"
+	_tab_bar.setup(_assets, _tb, [
+		{"id": "schedule", "label": "本站買賣排程"},
+		{"id": "logistics", "label": "後勤整備與巡航日誌"},
+	], TAB_SCHEDULE, false)
+	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: set_active_tab(idx))
+	right_col.add_child(_tab_bar)
 
-	var tvb := VBoxContainer.new()
-	tvb.add_theme_constant_override("separation", 7)
-	tpl_card.add_child(tvb)
+	_tab_pages_host = Control.new()
+	_tab_pages_host.name = "AutoRouteTabPagesHost"
+	_tab_pages_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_pages_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_child(_tab_pages_host)
 
-	var tpl_row1 := HBoxContainer.new()
-	tpl_row1.add_theme_constant_override("separation", 8)
-	tvb.add_child(tpl_row1)
-
-	var tpl_lbl := Label.new()
-	tpl_lbl.text = "雙港範本"
-	tpl_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tpl_lbl.add_theme_font_override("font", _tb.bold_font())
-	tpl_lbl.add_theme_font_size_override("font_size", 14)
-	tpl_lbl.add_theme_color_override("font_color", INK_DARK)
-	tpl_row1.add_child(tpl_lbl)
-
-	_opt_tpl_port_a = OptionButton.new()
-	_opt_tpl_port_a.name = "OptTemplatePortA"
-	_opt_tpl_port_a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_tpl_port_a.custom_minimum_size = Vector2(148.0, 32.0)
-	_opt_tpl_port_a.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_tpl_port_a)
-	tpl_row1.add_child(_opt_tpl_port_a)
-
-	var arrow_lbl := Label.new()
-	arrow_lbl.text = "⇄"
-	arrow_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	arrow_lbl.add_theme_font_size_override("font_size", 15)
-	arrow_lbl.add_theme_color_override("font_color", INK_BRONZE)
-	tpl_row1.add_child(arrow_lbl)
-
-	_opt_tpl_port_b = OptionButton.new()
-	_opt_tpl_port_b.name = "OptTemplatePortB"
-	_opt_tpl_port_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_tpl_port_b.custom_minimum_size = Vector2(148.0, 32.0)
-	_opt_tpl_port_b.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_tpl_port_b)
-	tpl_row1.add_child(_opt_tpl_port_b)
-
-	var g1_lbl := Label.new()
-	g1_lbl.text = "去程"
-	g1_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	g1_lbl.add_theme_font_size_override("font_size", 13)
-	g1_lbl.add_theme_color_override("font_color", INK_SUB)
-	tpl_row1.add_child(g1_lbl)
-
-	_opt_tpl_good_ab = OptionButton.new()
-	_opt_tpl_good_ab.name = "OptTemplateGoodAB"
-	_opt_tpl_good_ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_tpl_good_ab.custom_minimum_size = Vector2(126.0, 32.0)
-	_opt_tpl_good_ab.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_tpl_good_ab)
-	tpl_row1.add_child(_opt_tpl_good_ab)
-
-	var g2_lbl := Label.new()
-	g2_lbl.text = "回程"
-	g2_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	g2_lbl.add_theme_font_size_override("font_size", 13)
-	g2_lbl.add_theme_color_override("font_color", INK_SUB)
-	tpl_row1.add_child(g2_lbl)
-
-	_opt_tpl_good_ba = OptionButton.new()
-	_opt_tpl_good_ba.name = "OptTemplateGoodBA"
-	_opt_tpl_good_ba.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_tpl_good_ba.custom_minimum_size = Vector2(138.0, 32.0)
-	_opt_tpl_good_ba.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_tpl_good_ba)
-	tpl_row1.add_child(_opt_tpl_good_ba)
-
-	var tpl_row2 := HBoxContainer.new()
-	tpl_row2.add_theme_constant_override("separation", 10)
-	tvb.add_child(tpl_row2)
-
-	var note_lbl := Label.new()
-	note_lbl.text = "限價留空即不限價（如 15.50）"
-	note_lbl.tooltip_text = "單站執行次序：賣出卸棧 → 自動修船 → 買入裝船 → 啟航下一站；限價留空即依市價成交"
-	note_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	note_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	note_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	note_lbl.add_theme_font_size_override("font_size", 12)
-	note_lbl.add_theme_color_override("font_color", INK_SUB)
-	tpl_row2.add_child(note_lbl)
-
-	_btn_apply_tpl = Button.new()
-	_btn_apply_tpl.name = "BtnApplyShuttleTemplate"
-	_btn_apply_tpl.text = "套用範本"
-	_btn_apply_tpl.custom_minimum_size = Vector2(104.0, 32.0)
-	_btn_apply_tpl.add_theme_font_size_override("font_size", 14)
-	_tb.style_compact_secondary_button(_btn_apply_tpl, [10, 3])
-	UIMotion.attach_button_feedback(_btn_apply_tpl)
-	_btn_apply_tpl.pressed.connect(_on_apply_template_pressed)
-	tpl_row2.add_child(_btn_apply_tpl)
-
-	_btn_add_stop = Button.new()
-	_btn_add_stop.name = "BtnAddStop"
-	_btn_add_stop.text = "新增停靠港"
-	_btn_add_stop.custom_minimum_size = Vector2(118.0, 32.0)
-	_btn_add_stop.add_theme_font_size_override("font_size", 14)
-	_tb.style_compact_primary_button(_btn_add_stop, [10, 3])
-	UIMotion.attach_button_feedback(_btn_add_stop)
-	_btn_add_stop.pressed.connect(func() -> void: add_stop(""))
-	tpl_row2.add_child(_btn_add_stop)
-
-	# 停靠港站點編排區（朱絲欄宣紙內框）
-	var stops_grid := UIPaperGridFrame.new()
-	stops_grid.setup(_assets, _tb)
-	stops_grid.name = "AutoRouteStopsPaperGrid"
-	stops_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stops_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_child(stops_grid)
-
-	var st_vb: VBoxContainer = stops_grid.body_container()
-	st_vb.add_theme_constant_override("separation", 6)
-
-	var stops_hdr := Label.new()
-	stops_hdr.text = "停靠港序與買賣裝卸指令"
-	stops_hdr.add_theme_font_override("font", _tb.bold_font())
-	stops_hdr.add_theme_font_size_override("font_size", 14)
-	stops_hdr.add_theme_color_override("font_color", INK_DARK)
-	st_vb.add_child(stops_hdr)
-
-	var st_div := UIInkDivider.new()
-	st_div.setup(_assets, 8, 0)
-	st_vb.add_child(st_div)
-
-	var sum_row := HBoxContainer.new()
-	sum_row.name = "AutoRouteSummaryRow"
-	sum_row.add_theme_constant_override("separation", 10)
-	st_vb.add_child(sum_row)
-	_sum_stops_lbl = _make_summary_card(sum_row, "已排停靠港", "0 港", INK_DARK)
-	_sum_acts_lbl = _make_summary_card(sum_row, "買賣裝卸指令", "0 條", INK_BRONZE)
-	_sum_repair_lbl = _make_summary_card(sum_row, "進塢修船", "未啟用", INK_PROFIT)
-
-	var stop_scroll := ScrollContainer.new()
-	stop_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stop_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	st_vb.add_child(stop_scroll)
-
-	_stops_vbox = VBoxContainer.new()
-	_stops_vbox.name = "AutoRouteStopsVBox"
-	_stops_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stops_vbox.add_theme_constant_override("separation", 8)
-	_tb.wrap_scroll_content(stop_scroll, _stops_vbox, 14)
+	_build_tab_schedule(_tab_pages_host)
+	_build_tab_logistics(_tab_pages_host)
 
 
-func _make_summary_card(parent: Node, cap_txt: String, init_val: String, val_col: Color) -> Label:
+func _build_tab_schedule(host: Control) -> void:
+	_page_schedule = VBoxContainer.new()
+	_page_schedule.name = "PageSchedule"
+	_page_schedule.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_schedule.add_theme_constant_override("separation", 8)
+	host.add_child(_page_schedule)
+
+	# 頂部快捷晶片列
+	var chip_card := PanelContainer.new()
+	chip_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+	_page_schedule.add_child(chip_card)
+	var ch_vb := VBoxContainer.new()
+	ch_vb.add_theme_constant_override("separation", 6)
+	chip_card.add_child(ch_vb)
+
+	var st_hdr := HBoxContainer.new()
+	st_hdr.add_theme_constant_override("separation", 10)
+	ch_vb.add_child(st_hdr)
+	_lbl_stop_title = _make_label("請選擇停靠站", 16, INK_DARK, true)
+	st_hdr.add_child(_lbl_stop_title)
+	_lbl_stop_meta = _make_label("", 12, INK_SUB)
+	st_hdr.add_child(_lbl_stop_meta)
+
+	var inc_row := HBoxContainer.new()
+	inc_row.add_theme_constant_override("separation", 6)
+	ch_vb.add_child(inc_row)
+	inc_row.add_child(_make_label("上站來貨", 12, INK_BRONZE, true))
+	_chips_incoming_row = HFlowContainer.new()
+	_chips_incoming_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chips_incoming_row.add_theme_constant_override("h_separation", 6)
+	_chips_incoming_row.add_theme_constant_override("v_separation", 4)
+	inc_row.add_child(_chips_incoming_row)
+
+	var spec_row := HBoxContainer.new()
+	spec_row.add_theme_constant_override("separation", 6)
+	ch_vb.add_child(spec_row)
+	spec_row.add_child(_make_label("本站特產", 12, INK_BRONZE, true))
+	_chips_specialty_row = HFlowContainer.new()
+	_chips_specialty_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chips_specialty_row.add_theme_constant_override("h_separation", 6)
+	_chips_specialty_row.add_theme_constant_override("v_separation", 4)
+	spec_row.add_child(_chips_specialty_row)
+	_opt_other_good = OptionButton.new()
+	_opt_other_good.custom_minimum_size = Vector2(118.0, 28.0)
+	_opt_other_good.add_theme_font_size_override("font_size", 12)
+	_tb.apply_numeric_font(_opt_other_good)
+	spec_row.add_child(_opt_other_good)
+	_btn_other_good_add = _make_btn("BtnAddOtherGood", "其他貨品", 82.0, 28.0, false, _on_add_other_good_buy)
+	spec_row.add_child(_btn_other_good_add)
+
+	# 因果分區主框（素底朱絲框＋Scroll Gutter）
+	var sched_frame := UIPaperGridFrame.new()
+	sched_frame.setup(_assets, _tb, [], false)
+	sched_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page_schedule.add_child(sched_frame)
+
+	var sc_vb := _make_gutter_scroll(sched_frame.body_container(), "ScheduleActionsVBox", true)
+	sc_vb.add_theme_constant_override("separation", 10)
+
+	# 上半區：到港先騰艙回款
+	var up_hdr := HBoxContainer.new()
+	up_hdr.add_theme_constant_override("separation", 8)
+	sc_vb.add_child(up_hdr)
+	up_hdr.add_child(_make_label("到港先騰艙回款", 15, INK_DARK, true))
+	var up_sp := Control.new()
+	up_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	up_hdr.add_child(up_sp)
+	_btn_add_unload = _make_btn("BtnAddUnload", "卸入商棧", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE))
+	up_hdr.add_child(_btn_add_unload)
+	_btn_add_sell = _make_btn("BtnAddSell", "市場賣出", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_SELL_TO_MARKET))
+	up_hdr.add_child(_btn_add_sell)
+
+	_upper_zone_vbox = VBoxContainer.new()
+	_upper_zone_vbox.name = "UpperUnloadSellVBox"
+	_upper_zone_vbox.add_theme_constant_override("separation", 6)
+	sc_vb.add_child(_upper_zone_vbox)
+
+	var mid_div := UIInkDivider.new()
+	mid_div.setup(_assets)
+	sc_vb.add_child(mid_div)
+
+	# 下半區：離港前補貨裝艙
+	var lo_hdr := HBoxContainer.new()
+	lo_hdr.add_theme_constant_override("separation", 8)
+	sc_vb.add_child(lo_hdr)
+	lo_hdr.add_child(_make_label("離港前補貨裝艙", 15, INK_DARK, true))
+	_lbl_cargo_est = _make_label("預計最大裝艙：0 / 0 格", 13, INK_SUB, true)
+	lo_hdr.add_child(_lbl_cargo_est)
+	_lbl_cargo_warn = _make_label("", 12, INK_AMBER)
+	lo_hdr.add_child(_lbl_cargo_warn)
+	var lo_sp := Control.new()
+	lo_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lo_hdr.add_child(lo_sp)
+	_btn_add_load = _make_btn("BtnAddLoad", "商棧裝船", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE))
+	lo_hdr.add_child(_btn_add_load)
+	_btn_add_buy = _make_btn("BtnAddBuy", "市場買入", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_BUY_FROM_MARKET))
+	lo_hdr.add_child(_btn_add_buy)
+
+	_lower_zone_vbox = VBoxContainer.new()
+	_lower_zone_vbox.name = "LowerLoadBuyVBox"
+	_lower_zone_vbox.add_theme_constant_override("separation", 6)
+	sc_vb.add_child(_lower_zone_vbox)
+
+
+func _build_tab_logistics(host: Control) -> void:
+	_page_logistics = VBoxContainer.new()
+	_page_logistics.name = "PageLogistics"
+	_page_logistics.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_logistics.add_theme_constant_override("separation", 10)
+	_page_logistics.visible = false
+	host.add_child(_page_logistics)
+
+	# 2x2 結構化後勤規格格
+	var rules_grid := GridContainer.new()
+	rules_grid.columns = 2
+	rules_grid.add_theme_constant_override("h_separation", 10)
+	rules_grid.add_theme_constant_override("v_separation", 10)
+	_page_logistics.add_child(rules_grid)
+
+	# 格 1：船塢自動保養
+	var c1 := _make_logistics_cell(rules_grid, "船塢自動保養", "靠港時若船體耐久低於觸發門檻，自動進塢維修。")
+	_chk_auto_repair = CheckBox.new()
+	_chk_auto_repair.text = "啟用自動保養"
+	_chk_auto_repair.add_theme_font_size_override("font_size", 14)
+	_chk_auto_repair.toggled.connect(func(v: bool) -> void:
+		if _syncing_controls:
+			return
+		_draft_auto_repair_enabled = v
+		_dirty = true)
+	c1.add_child(_chk_auto_repair)
+	var r1 := HBoxContainer.new()
+	r1.add_theme_constant_override("separation", 8)
+	c1.add_child(r1)
+	r1.add_child(_make_label("觸發", 13, INK_SUB))
+	_opt_repair_thr = OptionButton.new()
+	_opt_repair_thr.custom_minimum_size = Vector2(90.0, 28.0)
+	for p_v in REPAIR_THR_OPTS:
+		_opt_repair_thr.add_item("%d%%" % int(p_v))
+		_opt_repair_thr.set_item_metadata(_opt_repair_thr.item_count - 1, int(p_v))
+	_opt_repair_thr.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_thr_pct = int(_opt_repair_thr.get_item_metadata(i))
+		_dirty = true)
+	r1.add_child(_opt_repair_thr)
+	r1.add_child(_make_label("目標", 13, INK_SUB))
+	_opt_repair_tgt = OptionButton.new()
+	_opt_repair_tgt.custom_minimum_size = Vector2(90.0, 28.0)
+	for p_v in REPAIR_TGT_OPTS:
+		_opt_repair_tgt.add_item("%d%%" % int(p_v))
+		_opt_repair_tgt.set_item_metadata(_opt_repair_tgt.item_count - 1, int(p_v))
+	_opt_repair_tgt.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_tgt_pct = int(_opt_repair_tgt.get_item_metadata(i))
+		_dirty = true)
+	r1.add_child(_opt_repair_tgt)
+
+	# 格 2：酒館自動補員
+	var c2 := _make_logistics_cell(rules_grid, "酒館自動補員", "靠港修船完成後赴本港酒館募兵；低於最低編制優先嘗試補足。")
+	_opt_crew_refill = OptionButton.new()
+	_opt_crew_refill.custom_minimum_size = Vector2(200.0, 32.0)
+	_opt_crew_refill.add_item("不補水手")
+	_opt_crew_refill.set_item_metadata(0, AutoRoute.CREW_REFILL_NONE)
+	_opt_crew_refill.add_item("最低航行編制")
+	_opt_crew_refill.set_item_metadata(1, AutoRoute.CREW_REFILL_MIN)
+	_opt_crew_refill.add_item("滿編作戰編制")
+	_opt_crew_refill.set_item_metadata(2, AutoRoute.CREW_REFILL_MAX)
+	_opt_crew_refill.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_crew_refill_mode = String(_opt_crew_refill.get_item_metadata(i))
+		_dirty = true)
+	c2.add_child(_opt_crew_refill)
+
+	# 格 3：軍械自動補給
+	var c3 := _make_logistics_cell(rules_grid, "軍械自動補給", "優先免稅撥用本港自家商棧武器，差額於單價上限內向市場補足並當場核銷。")
+	_chk_auto_armory = CheckBox.new()
+	_chk_auto_armory.text = "啟用自動補械"
+	_chk_auto_armory.add_theme_font_size_override("font_size", 14)
+	_chk_auto_armory.toggled.connect(func(v: bool) -> void:
+		if _syncing_controls:
+			return
+		_draft_auto_refill_armory = v
+		_dirty = true)
+	c3.add_child(_chk_auto_armory)
+	var r3 := HBoxContainer.new()
+	r3.add_theme_constant_override("separation", 6)
+	c3.add_child(r3)
+	r3.add_child(_make_label("市價上限", 13, INK_SUB))
+	_edit_armory_px = LineEdit.new()
+	_edit_armory_px.custom_minimum_size = Vector2(110.0, 28.0)
+	_edit_armory_px.max_length = PRICE_INPUT_MAX_CHARS
+	_tb.apply_numeric_font(_edit_armory_px)
+	_edit_armory_px.text_changed.connect(func(t: String) -> void:
+		if _syncing_controls:
+			return
+		_draft_armory_max_price_text = t
+		_dirty = true)
+	r3.add_child(_edit_armory_px)
+	r3.add_child(_make_label("兩", 13, INK_SUB))
+
+	# 格 4：資金護欄與遇寇止血
+	var c4 := _make_logistics_cell(rules_grid, "資金護欄與遇寇止血", "買貨、補員增額與補械絕不跌破保命底金；海上遇寇按準則背景自動接戰不打斷操作。")
+	var r4a := HBoxContainer.new()
+	r4a.add_theme_constant_override("separation", 6)
+	c4.add_child(r4a)
+	r4a.add_child(_make_label("保命底金", 13, INK_SUB))
+	_edit_cash_floor = LineEdit.new()
+	_edit_cash_floor.custom_minimum_size = Vector2(110.0, 28.0)
+	_edit_cash_floor.max_length = PRICE_INPUT_MAX_CHARS
+	_tb.apply_numeric_font(_edit_cash_floor)
+	_edit_cash_floor.text_changed.connect(func(t: String) -> void:
+		if _syncing_controls:
+			return
+		_draft_cash_floor_text = t
+		_dirty = true)
+	r4a.add_child(_edit_cash_floor)
+	r4a.add_child(_make_label("兩", 13, INK_SUB))
+
+	var r4b := HBoxContainer.new()
+	r4b.add_theme_constant_override("separation", 6)
+	c4.add_child(r4b)
+	_opt_doctrine = OptionButton.new()
+	_opt_doctrine.custom_minimum_size = Vector2(146.0, 28.0)
+	_opt_doctrine.add_item("護航撤退")
+	_opt_doctrine.set_item_metadata(0, AutoRoute.COMBAT_DOCTRINE_ESCORT_RETREAT)
+	_opt_doctrine.add_item("武裝迎擊")
+	_opt_doctrine.set_item_metadata(1, AutoRoute.COMBAT_DOCTRINE_ARMED_ENGAGE)
+	_opt_doctrine.add_item("破財議和")
+	_opt_doctrine.set_item_metadata(2, AutoRoute.COMBAT_DOCTRINE_RANSOM_PARLEY)
+	_opt_doctrine.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_combat_doctrine = String(_opt_doctrine.get_item_metadata(i))
+		_dirty = true)
+	r4b.add_child(_opt_doctrine)
+	_chk_empty_pause = CheckBox.new()
+	_chk_empty_pause.text = "連空 2 圈暫停"
+	_chk_empty_pause.add_theme_font_size_override("font_size", 13)
+	_chk_empty_pause.toggled.connect(func(v: bool) -> void:
+		if _syncing_controls:
+			return
+		_draft_auto_pause_empty = v
+		_dirty = true)
+	r4b.add_child(_chk_empty_pause)
+
+	# 下半部雙欄：成交簡誌 ＋ 標準 UIIncomeStatement 本航線損益表
+	var bot_split := HBoxContainer.new()
+	bot_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bot_split.add_theme_constant_override("separation", 10)
+	_page_logistics.add_child(bot_split)
+
+	var log_frame := UIPaperGridFrame.new()
+	log_frame.setup(_assets, _tb, [], false)
+	log_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bot_split.add_child(log_frame)
+	var log_wrap := VBoxContainer.new()
+	log_wrap.add_theme_constant_override("separation", 6)
+	log_frame.body_container().add_child(log_wrap)
+	log_wrap.add_child(_make_label("近期靠港成交簡誌", 15, INK_DARK, true))
+	_log_empty_lbl = _make_label("尚無航線靠港成交紀錄", 13, INK_SUB)
+	log_wrap.add_child(_log_empty_lbl)
+	_logs_vbox = _make_gutter_scroll(log_wrap, "RecentRouteLogsVBox", true)
+
+	var pnl_frame := UIPaperGridFrame.new()
+	pnl_frame.setup(_assets, _tb, [], false)
+	pnl_frame.custom_minimum_size = Vector2(360.0, 0.0)
+	pnl_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bot_split.add_child(pnl_frame)
+	var pnl_wrap := VBoxContainer.new()
+	pnl_wrap.add_theme_constant_override("separation", 6)
+	pnl_frame.body_container().add_child(pnl_wrap)
+	var pnl_hdr := HBoxContainer.new()
+	pnl_wrap.add_child(pnl_hdr)
+	pnl_hdr.add_child(_make_label("本航線累計損益表", 15, INK_DARK, true))
+	var pnl_sp := Control.new()
+	pnl_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pnl_hdr.add_child(pnl_sp)
+	_btn_reset_pnl = _make_btn("BtnResetRoutePnL", "重置統計", 86.0, 28.0, false, _on_reset_pnl_pressed)
+	pnl_hdr.add_child(_btn_reset_pnl)
+
+	_income_stmt = UIIncomeStatement.new()
+	_income_stmt.setup(
+		_assets, _tb, true,
+		"營業收入", "減：貨物成本", "＝ 營業毛利", "減：營業費用", "＝ 營業淨利",
+		"已完成圈數", true
+	)
+	_income_stmt.update_expense_breakdown([
+		{"label": "交易商稅", "value_text": "0.00 兩"},
+		{"label": "水手日薪", "value_text": "0.00 兩"},
+		{"label": "船塢維修", "value_text": "0.00 兩"},
+		{"label": "水手募費", "value_text": "0.00 兩"},
+		{"label": "軍械補給", "value_text": "0.00 兩"},
+		{"label": "駁船規費", "value_text": "0.00 兩"},
+	])
+	pnl_wrap.add_child(_income_stmt)
+
+
+func _make_logistics_cell(parent: Node, title_txt: String, tip_txt: String) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 7, CARD_BAMBOO_TINT))
+	card.tooltip_text = tip_txt
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
+	vb.add_theme_constant_override("separation", 6)
 	card.add_child(vb)
-	var cap := Label.new()
-	cap.text = cap_txt
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_size_override("font_size", 12)
-	cap.add_theme_color_override("font_color", INK_SUB)
-	vb.add_child(cap)
-	var val := Label.new()
-	val.text = init_val
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	val.add_theme_font_size_override("font_size", 14)
-	val.add_theme_color_override("font_color", val_col)
-	_tb.apply_bold_numeric_font(val)
-	vb.add_child(val)
-	return val
+	vb.add_child(_make_label(title_txt, 14, INK_BRONZE, true))
+	return vb
 
+
+# ---------------------------------------------------------------- 公開生命週期與介面
 
 func open_modal(p_fleet_id: String = "") -> void:
-	_dirty = false
 	if not p_fleet_id.is_empty():
 		_fleet_id = p_fleet_id
-	elif _fleet_id.is_empty():
-		var fleets: Array = _session.all_player_fleets()
-		if not fleets.is_empty():
-			_fleet_id = String((fleets[0]).fleet_id)
+	_dirty = false
+	_reload_from_session(true)
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
-	_reload_from_session(true)
-	_set_status("請編排停靠港與限價指令後點擊「儲存航線」", false)
 
 
 func close_modal() -> void:
-	if not visible:
-		return
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
 		visible = false
-		modal_closed.emit()
-	, UIMotion.is_instant())
+		modal_closed.emit(), UIMotion.is_instant())
 
 
 func set_fleet(p_fleet_id: String) -> void:
-	if p_fleet_id.is_empty():
-		return
 	_fleet_id = p_fleet_id
 	_dirty = false
-	if visible:
-		_reload_from_session(true)
+	_selected_stop_idx = 0
+	_reload_from_session(true)
 
 
 func sync_selected_fleet(p_fleet_id: String) -> void:
-	if not p_fleet_id.is_empty() and p_fleet_id != _fleet_id:
-		set_fleet(p_fleet_id)
+	if p_fleet_id.is_empty() or p_fleet_id == _fleet_id:
+		return
+	set_fleet(p_fleet_id)
+
+
+func set_active_tab(idx: int) -> void:
+	var target: int = clampi(idx, TAB_SCHEDULE, TAB_LOGISTICS)
+	if _tab_bar != null:
+		_tab_bar.set_active_index(target, false)
+	var old_p: Control = _page_schedule if _active_tab == TAB_SCHEDULE else _page_logistics
+	var new_p: Control = _page_schedule if target == TAB_SCHEDULE else _page_logistics
+	_active_tab = target
+	if old_p == new_p:
+		old_p.visible = true
+		return
+	UIMotion.switch_tab_content(old_p, new_p, UIMotion.is_instant())
+
+
+func get_active_tab() -> int:
+	return _active_tab
 
 
 func refresh() -> void:
-	if not visible:
+	if _session == null or not visible:
 		return
-	_reload_from_session(false)
+	_reload_from_session(not _dirty and not _is_text_input_focused())
 
 
 func _is_text_input_focused() -> bool:
-	var vp: Viewport = get_viewport()
-	if vp == null:
-		return false
-	var foc: Control = vp.gui_get_focus_owner()
-	return foc != null and is_ancestor_of(foc) and (foc is LineEdit or foc is TextEdit)
+	var fo: Control = get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+	return fo is LineEdit or fo is TextEdit
 
 
 func _reload_from_session(sync_draft: bool) -> void:
@@ -647,536 +859,776 @@ func _reload_from_session(sync_draft: bool) -> void:
 		return
 	var data: Dictionary = _session.build_fleet_auto_route_ui_data(_fleet_id)
 	if not bool(data.get("ok", false)):
-		_set_status(String(data.get("error", "讀取航線失敗")), true)
+		_set_status(String(data.get("error", "讀取自動航線資料失敗")), true)
 		return
 	_last_data = data
 	_fleet_id = String(data.get("fleet_id", _fleet_id))
-
-	_syncing_controls = true
-	_render_fleet_selector(data)
-	_render_left_live_status(data)
-	_render_template_selectors(data)
-	_render_repair_options(data)
-
 	if sync_draft:
 		_draft_route_name = String(data.get("route_name", ""))
 		_draft_enabled = bool(data.get("enabled", false))
 		_draft_auto_repair_enabled = bool(data.get("auto_repair_enabled", true))
-		_draft_thr_pct = int(data.get("auto_repair_threshold_pct", 60))
+		_draft_thr_pct = int(data.get("auto_repair_threshold_pct", 70))
 		_draft_tgt_pct = int(data.get("auto_repair_target_pct", 100))
+		_draft_crew_refill_mode = String(data.get("crew_refill_mode", AutoRoute.CREW_REFILL_MIN))
+		_draft_auto_refill_armory = bool(data.get("auto_refill_armory", false))
+		_draft_armory_max_price_text = String(data.get("armory_max_price_text", "90.00"))
+		_draft_cash_floor_text = String(data.get("account_cash_reserve_floor_text", "0.00"))
+		_draft_auto_pause_empty = bool(data.get("auto_pause_on_empty_loops", true))
+		_draft_empty_threshold = maxi(1, int(data.get("empty_loop_pause_threshold", 2)))
+		_draft_combat_doctrine = String(data.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 		_draft_stops = (data.get("stops", []) as Array).duplicate(true)
-		_dirty = false
-		_sync_draft_left_controls()
-		_rebuild_stops_ui()
-	_syncing_controls = false
+		_selected_stop_idx = clampi(_selected_stop_idx, 0, maxi(0, _draft_stops.size() - 1))
+
+	_render_fleet_selector(data)
+	_render_left_status(data)
+	_render_port_options(data)
+	_render_template_options(data)
+	_sync_logistics_controls()
+	_render_logs_and_pnl(data)
+	if sync_draft or not _is_text_input_focused():
+		_render_stop_chain()
+		_render_schedule_tab()
 
 
 func _render_fleet_selector(data: Dictionary) -> void:
+	if _opt_fleet == null or _opt_fleet.get_popup().visible:
+		return
 	var fleets: Array = data.get("fleet_list", []) as Array
-	var entries: Array = []
-	for fl_v in fleets:
-		var fl_d: Dictionary = fl_v as Dictionary
-		var fid: String = String(fl_d.get("fleet_id", ""))
-		var badge: Dictionary = fl_d.get("badge", {}) as Dictionary
-		entries.append({
-			"meta": fid,
-			"label": "%s（%s）" % [String(fl_d.get("display_name", fid)), String(badge.get("label", ""))],
-			"disabled": false,
-		})
-	ThemeBuilder.sync_option_button_items(_opt_fleet, entries, _fleet_id, "（無我方船隊）")
-
-
-func _render_left_live_status(data: Dictionary) -> void:
-	var has_route: bool = bool(data.get("has_route", false))
-	var enabled: bool = bool(data.get("enabled", false))
-	var status_txt: String = String(data.get("status_text", "未設定"))
-	_status_badge_lbl.text = status_txt
-	if has_route and enabled:
-		_route_seal.set_seal_text("巡航")
-		_status_badge_lbl.add_theme_color_override("font_color", INK_PROFIT)
-	elif has_route:
-		_route_seal.set_seal_text("停航")
-		_status_badge_lbl.add_theme_color_override("font_color", INK_BRONZE)
-	else:
-		_route_seal.set_seal_text("待設")
-		_status_badge_lbl.add_theme_color_override("font_color", INK_SUB)
-
-	_days_badge_lbl.text = "已行 %d 日" % int(data.get("active_days", 0))
-	_fleet_summary_lbl.text = "%s · %s" % [
-		String(data.get("fleet_name", "")),
-		String(data.get("location_text", "")),
-	]
-
-	var hull_pct: int = clampi(int(data.get("hull_pct_int", 100)), 0, 100)
-	_hull_bar.set_value(hull_pct, "%d%%" % hull_pct, "船體耐久度：%d%%" % hull_pct)
-
-	var c_used_i: int = int(data.get("cargo_used_int", 0))
-	var c_cap_i: int = int(data.get("cargo_cap_int", 0))
-	var c_exact: String = String(data.get("cargo_used_exact_text", ""))
-	_cargo_bar.set_cargo_ints(c_used_i, maxi(1, c_cap_i), c_exact)
-
-	_target_port_lbl.text = "下一停靠港：%s" % String(data.get("current_target_port_zh", "—"))
-	_update_toggle_clear_buttons()
-
-	var logs: Array = data.get("recent_logs", []) as Array
-	if _log_empty_card == null:
-		_log_empty_card = PanelContainer.new()
-		_log_empty_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 12, CARD_BAMBOO_TINT))
-		_logs_vbox.add_child(_log_empty_card)
-		_log_empty_lbl = Label.new()
-		_log_empty_lbl.text = "尚無自動航線執行日誌"
-		_log_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_log_empty_lbl.add_theme_font_size_override("font_size", 12)
-		_log_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-		_log_empty_card.add_child(_log_empty_lbl)
-
-	if logs.is_empty():
-		_log_empty_card.visible = true
-		for pr_v in _log_rows_pool:
-			((pr_v as Dictionary)["panel"] as PanelContainer).visible = false
-	else:
-		_log_empty_card.visible = false
-		while _log_rows_pool.size() < logs.size():
-			var idx_new: int = _log_rows_pool.size()
-			var row_p := PanelContainer.new()
-			row_p.add_theme_stylebox_override("panel", _tb.make_zebra_row_style(idx_new, false, 6, 4))
-			_logs_vbox.add_child(row_p)
-			var lbl := Label.new()
-			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			lbl.add_theme_font_size_override("font_size", 12)
-			_tb.apply_numeric_font(lbl)
-			row_p.add_child(lbl)
-			_log_rows_pool.append({"panel": row_p, "lbl": lbl})
-
-		for li in range(_log_rows_pool.size()):
-			var slot: Dictionary = _log_rows_pool[li]
-			var rp: PanelContainer = slot["panel"]
-			if li >= logs.size():
-				rp.visible = false
-				continue
-			rp.visible = true
-			var entry: Dictionary = logs[li] as Dictionary
-			var lbl2: Label = slot["lbl"]
-			lbl2.text = _sanitize_copy(String(entry.get("summary_text", "")))
-			var delta_r: int = int(entry.get("cash_delta_raw", 0))
-			if delta_r > 0:
-				lbl2.add_theme_color_override("font_color", INK_PROFIT)
-			elif delta_r < 0:
-				lbl2.add_theme_color_override("font_color", INK_LOSS)
-			else:
-				lbl2.add_theme_color_override("font_color", INK_DARK)
-
-
-func _render_template_selectors(data: Dictionary) -> void:
-	var prev_a: String = _selected_opt_meta(_opt_tpl_port_a)
-	var prev_b: String = _selected_opt_meta(_opt_tpl_port_b)
-	var prev_gab: String = _selected_opt_meta(_opt_tpl_good_ab)
-	var prev_gba: String = _selected_opt_meta(_opt_tpl_good_ba)
-
-	var ports: Array = data.get("port_options", []) as Array
-	var def_pa: String = String(data.get("default_port_id", "hongkong"))
-	var def_pb: String = "yuegang" if def_pa != "yuegang" else "ningbo"
-	if not prev_a.is_empty():
-		def_pa = prev_a
-	if not prev_b.is_empty() and prev_b != def_pa:
-		def_pb = prev_b
-
-	var port_entries: Array = []
-	var has_def_b: bool = false
-	for po_v in ports:
-		var po: Dictionary = po_v as Dictionary
-		var pid: String = String(po["city_id"])
-		var label: String = "%s（%s）" % [String(po["name_zh"]), String(po["depth_short"])]
-		port_entries.append({"meta": pid, "label": label, "disabled": false})
-		if pid == def_pb:
-			has_def_b = true
-	if (not has_def_b or def_pb == def_pa) and port_entries.size() > 1:
-		for pe_v in port_entries:
-			var pm: String = String((pe_v as Dictionary)["meta"])
-			if pm != def_pa:
-				def_pb = pm
+	var keys: PackedStringArray = PackedStringArray()
+	for f_v in fleets:
+		keys.append(String((f_v as Dictionary)["fleet_id"]))
+	var same: bool = (_opt_fleet.item_count == keys.size())
+	if same:
+		for i in range(keys.size()):
+			if String(_opt_fleet.get_item_metadata(i)) != keys[i]:
+				same = false
 				break
-
-	ThemeBuilder.sync_option_button_items(_opt_tpl_port_a, port_entries, def_pa, "")
-	ThemeBuilder.sync_option_button_items(_opt_tpl_port_b, port_entries, def_pb, "")
-
-	var goods: Array = data.get("good_options", []) as Array
-	var good_ab_entries: Array = []
-	var good_ba_entries: Array = [{"meta": "", "label": "不帶回程貨", "disabled": false}]
-	for go_v in goods:
-		var go: Dictionary = go_v as Dictionary
-		var gid: String = String(go["good_id"])
-		var g_zh: String = String(go["name_zh"])
-		good_ab_entries.append({"meta": gid, "label": g_zh, "disabled": false})
-		good_ba_entries.append({"meta": gid, "label": g_zh, "disabled": false})
-
-	ThemeBuilder.sync_option_button_items(_opt_tpl_good_ab, good_ab_entries, prev_gab, "")
-	ThemeBuilder.sync_option_button_items(_opt_tpl_good_ba, good_ba_entries, prev_gba, "")
-
-
-func _render_repair_options(data: Dictionary) -> void:
-	var thr_opts: Array = _assets.auto_route_repair_threshold_options_pct()
-	var cur_thr: int = int(data.get("auto_repair_threshold_pct", _draft_thr_pct))
-	if not thr_opts.has(cur_thr):
-		thr_opts.append(cur_thr)
-	if not thr_opts.has(_draft_thr_pct):
-		thr_opts.append(_draft_thr_pct)
-	thr_opts.sort()
-
-	var tgt_opts: Array = _assets.auto_route_repair_target_options_pct()
-	var cur_tgt: int = int(data.get("auto_repair_target_pct", _draft_tgt_pct))
-	if not tgt_opts.has(cur_tgt):
-		tgt_opts.append(cur_tgt)
-	if not tgt_opts.has(_draft_tgt_pct):
-		tgt_opts.append(_draft_tgt_pct)
-	tgt_opts.sort()
-
-	var thr_entries: Array = []
-	for p_v in thr_opts:
-		var p: int = int(p_v)
-		thr_entries.append({"meta": str(p), "label": "%d%%" % p, "disabled": false})
-	var tgt_entries: Array = []
-	for pt_v in tgt_opts:
-		var pt: int = int(pt_v)
-		tgt_entries.append({"meta": str(pt), "label": "%d%%" % pt, "disabled": false})
-
-	ThemeBuilder.sync_option_button_items(_opt_repair_thr, thr_entries, str(_draft_thr_pct), "")
-	ThemeBuilder.sync_option_button_items(_opt_repair_tgt, tgt_entries, str(_draft_tgt_pct), "")
-	_opt_repair_thr.disabled = not _draft_auto_repair_enabled
-	_opt_repair_tgt.disabled = not _draft_auto_repair_enabled
-
-
-func _sync_draft_left_controls() -> void:
-	_edit_route_name.text = _draft_route_name
-	_chk_auto_repair.button_pressed = _draft_auto_repair_enabled
-	_opt_repair_thr.disabled = not _draft_auto_repair_enabled
-	_opt_repair_tgt.disabled = not _draft_auto_repair_enabled
-	for i in range(_opt_repair_thr.item_count):
-		if int(_opt_repair_thr.get_item_metadata(i)) == _draft_thr_pct:
-			_opt_repair_thr.select(i)
+	_syncing_controls = true
+	if not same:
+		_opt_fleet.clear()
+		for i in range(fleets.size()):
+			var f_d: Dictionary = fleets[i] as Dictionary
+			_opt_fleet.add_item("%s" % String(f_d["display_name"]))
+			_opt_fleet.set_item_metadata(i, String(f_d["fleet_id"]))
+	for i in range(_opt_fleet.item_count):
+		if String(_opt_fleet.get_item_metadata(i)) == _fleet_id:
+			_opt_fleet.select(i)
 			break
-	for j in range(_opt_repair_tgt.item_count):
-		if int(_opt_repair_tgt.get_item_metadata(j)) == _draft_tgt_pct:
-			_opt_repair_tgt.select(j)
-			break
+	_syncing_controls = false
 
 
-func _rebuild_stops_ui() -> void:
-	for child in _stops_vbox.get_children():
-		_stops_vbox.remove_child(child)
-		child.free()
+func _render_left_status(data: Dictionary) -> void:
+	if _hull_bar != null:
+		var h_pct: int = int(data.get("hull_pct_int", 100))
+		_hull_bar.set_value(h_pct, "%d%%" % h_pct, "全隊最低船體耐久百分比")
+	if _cargo_bar != null:
+		_cargo_bar.set_cargo_ints(
+			int(data.get("cargo_used_int", 0)),
+			int(data.get("cargo_cap_int", 1)),
+			String(data.get("cargo_used_exact_text", "0"))
+		)
+	if _fleet_metrics_lbl != null:
+		_fleet_metrics_lbl.text = "水手（%d） 火炮（%d） 震懾（%d）" % [
+			int(data.get("crew_count", 0)),
+			int(data.get("cannon_count", 0)),
+			int(data.get("deterrence_int", 0)),
+		]
+	if _edit_route_name != null and not _edit_route_name.has_focus():
+		_syncing_controls = true
+		_edit_route_name.text = _draft_route_name
+		_syncing_controls = false
+	_render_loop_metrics()
+	if _btn_toggle != null:
+		_btn_toggle.text = "暫停巡航" if _draft_enabled else "啟用自動巡航"
 
-	var total_acts: int = 0
-	for st_cnt_v in _draft_stops:
-		total_acts += ((st_cnt_v as Dictionary).get("actions", []) as Array).size()
-	if _sum_stops_lbl != null:
-		_sum_stops_lbl.text = "%d 港" % _draft_stops.size()
-	if _sum_acts_lbl != null:
-		_sum_acts_lbl.text = "%d 條" % total_acts
-	if _sum_repair_lbl != null:
-		_sum_repair_lbl.text = ("≤ %d%% 修至 %d%%" % [_draft_thr_pct, _draft_tgt_pct]) if _draft_auto_repair_enabled else "未啟用"
+
+func _render_loop_metrics() -> void:
+	if _session == null:
+		return
+	var pids: Array = []
+	for s_v in _draft_stops:
+		pids.append(String((s_v as Dictionary).get("port_id", "")))
+	var lm: Dictionary = _session.compute_auto_route_loop_metrics(_fleet_id, pids)
+	var days: int = int(lm.get("loop_total_days", -1))
+	_lbl_loop_days.text = "待排航線" if days < 0 else ("%d 日" % days)
+	_lbl_loop_wages.text = "%s 兩" % _session.format_money_raw(int(lm.get("loop_sailor_wages_raw", 0)), 2)
+	_lbl_loop_lighterage.text = "%s 兩" % _session.format_money_raw(int(lm.get("loop_lighterage_fee_raw", 0)), 2)
+	var pnl: Dictionary = _last_data.get("route_pnl_bucket", {}) as Dictionary
+	var loops: int = int(pnl.get("completed_loops", 0))
+	if loops <= 0:
+		_lbl_loop_avg_net.text = "尚無實績"
+		_lbl_loop_avg_net.add_theme_color_override("font_color", INK_SUB)
+	else:
+		var avg_raw: int = int(pnl.get("avg_loop_net_profit_raw", 0))
+		_lbl_loop_avg_net.text = "%s 兩" % _session.format_signed_money_raw(avg_raw, 2)
+		_lbl_loop_avg_net.add_theme_color_override("font_color", INK_PROFIT if avg_raw >= 0 else INK_LOSS)
+
+
+func _render_port_options(data: Dictionary) -> void:
+	if _opt_add_port == null or _opt_add_port.get_popup().visible:
+		return
+	var ports: Array = data.get("port_options", []) as Array
+	if _opt_add_port.item_count != ports.size():
+		_opt_add_port.clear()
+		for i in range(ports.size()):
+			var p: Dictionary = ports[i] as Dictionary
+			var wh_mark: String = "棧·" if bool(p.get("has_warehouse", false)) else ""
+			var leg_d: int = int(p.get("leg_days_from_prev", 0))
+			var day_txt: String = ("%d 日" % leg_d) if leg_d > 0 else "本港"
+			_opt_add_port.add_item("%s%s 稅 %s %s" % [wh_mark, String(p["name_zh"]), String(p.get("effective_tax_text", "0.00%")), day_txt])
+			_opt_add_port.set_item_metadata(i, String(p["city_id"]))
+			_opt_add_port.set_item_tooltip(i, "特產：%s" % String(p.get("specialty_names_text", "—")))
+
+
+func _render_template_options(data: Dictionary) -> void:
+	if _opt_tpl_pick == null or _opt_tpl_pick.get_popup().visible:
+		return
+	var tpls: Array = data.get("templates", []) as Array
+	if tpls.is_empty():
+		if _opt_tpl_pick.item_count != 1 or String(_opt_tpl_pick.get_item_metadata(0)) != "":
+			_opt_tpl_pick.clear()
+			_opt_tpl_pick.add_item("尚無可用範本")
+			_opt_tpl_pick.set_item_metadata(0, "")
+		_btn_tpl_apply.disabled = true
+		return
+	var same: bool = (_opt_tpl_pick.item_count == tpls.size())
+	if same:
+		for i in range(tpls.size()):
+			var td: Dictionary = tpls[i] as Dictionary
+			if String(_opt_tpl_pick.get_item_metadata(i)) != String(td.get("template_id", "")):
+				same = false
+				break
+	if not same:
+		_opt_tpl_pick.clear()
+		for i in range(tpls.size()):
+			var t: Dictionary = tpls[i] as Dictionary
+			_opt_tpl_pick.add_item(String(t.get("name", "範本")))
+			_opt_tpl_pick.set_item_metadata(i, String(t.get("template_id", "")))
+	_btn_tpl_apply.disabled = false
+
+
+func _sync_logistics_controls() -> void:
+	_syncing_controls = true
+	if _chk_auto_repair != null:
+		_chk_auto_repair.button_pressed = _draft_auto_repair_enabled
+	if _opt_repair_thr != null and not _opt_repair_thr.get_popup().visible:
+		for i in range(_opt_repair_thr.item_count):
+			if int(_opt_repair_thr.get_item_metadata(i)) == _draft_thr_pct:
+				_opt_repair_thr.select(i)
+				break
+	if _opt_repair_tgt != null and not _opt_repair_tgt.get_popup().visible:
+		for i in range(_opt_repair_tgt.item_count):
+			if int(_opt_repair_tgt.get_item_metadata(i)) == _draft_tgt_pct:
+				_opt_repair_tgt.select(i)
+				break
+	if _opt_crew_refill != null and not _opt_crew_refill.get_popup().visible:
+		for i in range(_opt_crew_refill.item_count):
+			if String(_opt_crew_refill.get_item_metadata(i)) == _draft_crew_refill_mode:
+				_opt_crew_refill.select(i)
+				break
+	if _chk_auto_armory != null:
+		_chk_auto_armory.button_pressed = _draft_auto_refill_armory
+	if _edit_armory_px != null and not _edit_armory_px.has_focus():
+		_edit_armory_px.text = _draft_armory_max_price_text
+	if _edit_cash_floor != null and not _edit_cash_floor.has_focus():
+		_edit_cash_floor.text = _draft_cash_floor_text
+	if _opt_doctrine != null and not _opt_doctrine.get_popup().visible:
+		for i in range(_opt_doctrine.item_count):
+			if String(_opt_doctrine.get_item_metadata(i)) == _draft_combat_doctrine:
+				_opt_doctrine.select(i)
+				break
+	if _chk_empty_pause != null:
+		_chk_empty_pause.button_pressed = _draft_auto_pause_empty
+	_syncing_controls = false
+
+
+func _render_stop_chain() -> void:
+	if _stops_chain_vbox == null:
+		return
+	var need: int = _draft_stops.size()
+	# M7-3 物件池原地更新
+	while _stop_chain_pool.size() < need:
+		var slot: Dictionary = _create_stop_chain_card(_stop_chain_pool.size())
+		_stop_chain_pool.append(slot)
+	for i in range(_stop_chain_pool.size()):
+		var slot: Dictionary = _stop_chain_pool[i] as Dictionary
+		var card: PanelContainer = slot["card"] as PanelContainer
+		if i >= need:
+			card.visible = false
+			continue
+		card.visible = true
+		var st: Dictionary = _draft_stops[i] as Dictionary
+		var pid: String = String(st.get("port_id", ""))
+		var is_sel: bool = (i == _selected_stop_idx)
+		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_SELECTED_TINT if is_sel else CARD_BAMBOO_TINT))
+		(slot["title"] as Label).text = "%d. %s" % [i + 1, _session.node_name_zh(pid)]
+		var seal: UISealBadge = slot["seal"] as UISealBadge
+		seal.visible = bool(_last_data.get("has_deep_draft_ship", false)) and _session.city_harbor_depth(pid) == "shallow"
+		var sell_cnt: int = 0
+		var buy_cnt: int = 0
+		for a_v in (st.get("actions", []) as Array):
+			var t: String = String((a_v as Dictionary).get("action_type", ""))
+			if t == AutoRoute.ACTION_SELL_TO_MARKET or t == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				sell_cnt += 1
+			else:
+				buy_cnt += 1
+		(slot["counts"] as Label).text = "卸賣（%d） 裝買（%d）" % [sell_cnt, buy_cnt]
+		(slot["btn_up"] as Button).disabled = (i == 0)
+		(slot["btn_dn"] as Button).disabled = (i == need - 1)
+
+
+func _create_stop_chain_card(idx: int) -> Dictionary:
+	var card := PanelContainer.new()
+	card.name = "StopChainCard_%d" % idx
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stops_chain_vbox.add_child(card)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	card.add_child(hb)
+
+	var sel_vb := VBoxContainer.new()
+	sel_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sel_vb.add_theme_constant_override("separation", 2)
+	hb.add_child(sel_vb)
+
+	var top_r := HBoxContainer.new()
+	top_r.add_theme_constant_override("separation", 4)
+	sel_vb.add_child(top_r)
+	var title_l := _make_label("", 14, INK_DARK, true)
+	top_r.add_child(title_l)
+	var seal := UISealBadge.new()
+	seal.setup(_assets, _tb, "駁", 24)
+	seal.tooltip_text = "本隊含深吃水船，停靠淺水港須付駁船規費"
+	top_r.add_child(seal)
+	var counts_l := _make_label("", 12, INK_SUB)
+	sel_vb.add_child(counts_l)
+
+	var btn_sel := _make_btn("BtnSelStop_%d" % idx, "編輯", 50.0, 26.0, false, func() -> void:
+		_selected_stop_idx = idx
+		_render_stop_chain()
+		_render_schedule_tab())
+	hb.add_child(btn_sel)
+	var btn_up := _make_btn("BtnUpStop_%d" % idx, "上", 34.0, 26.0, false, func() -> void: move_stop(idx, -1))
+	hb.add_child(btn_up)
+	var btn_dn := _make_btn("BtnDnStop_%d" % idx, "下", 34.0, 26.0, false, func() -> void: move_stop(idx, 1))
+	hb.add_child(btn_dn)
+	var btn_del := _make_btn("BtnDelStop_%d" % idx, "刪", 34.0, 26.0, false, func() -> void: delete_stop(idx))
+	hb.add_child(btn_del)
+	return {
+		"card": card,
+		"title": title_l,
+		"seal": seal,
+		"counts": counts_l,
+		"btn_up": btn_up,
+		"btn_dn": btn_dn,
+	}
+
+
+func _clear_container(box: Node) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+
+
+func _refresh_quote_ref_bindings() -> void:
+	for b_v in _quote_ref_bindings:
+		var b: Dictionary = b_v as Dictionary
+		var lbl: Label = b.get("label", null) as Label
+		if lbl == null or not is_instance_valid(lbl):
+			continue
+		var qref: Dictionary = _session.auto_route_quote_reference(String(b["port_id"]), String(b["good_id"]))
+		lbl.text = String(qref.get("label", ""))
+		var bg: UIBeadGauge = b.get("bead", null) as UIBeadGauge
+		var has_b: bool = bool(qref.get("has_bead", false))
+		if bg != null and is_instance_valid(bg):
+			bg.visible = has_b
+			if has_b:
+				bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
+
+
+func _compute_schedule_render_key() -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append(_fleet_id)
+	parts.append(str(_selected_stop_idx))
+	parts.append(str(_draft_stops.size()))
+	parts.append(str(int(_last_data.get("cargo_cap_int", 0))))
+	if not _draft_stops.is_empty():
+		var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
+		var st: Dictionary = _draft_stops[si] as Dictionary
+		var pid: String = String(st.get("port_id", ""))
+		var p_opt: Dictionary = _find_port_opt(pid)
+		parts.append(pid)
+		parts.append("wh1" if bool(p_opt.get("has_warehouse", false)) else "wh0")
+		var prev_idx: int = (si - 1 + _draft_stops.size()) % _draft_stops.size()
+		if prev_idx != si:
+			for a_v in ((_draft_stops[prev_idx] as Dictionary).get("actions", []) as Array):
+				var a_d: Dictionary = a_v as Dictionary
+				var at: String = String(a_d.get("action_type", ""))
+				if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+					parts.append("in:" + String(a_d.get("good_id", "")))
+		for sp_v in (p_opt.get("specialty_goods", []) as Array).slice(0, 6):
+			parts.append("sp:" + String((sp_v as Dictionary).get("good_id", "")))
+		for a_v in (st.get("actions", []) as Array):
+			var a: Dictionary = a_v as Dictionary
+			parts.append("%s,%s,%s,%d,%s,%d,%s,%d,%s,%s" % [
+				String(a.get("action_type", "")),
+				String(a.get("good_id", "")),
+				"1" if bool(a.get("unlimited_qty", true)) else "0",
+				int(a.get("qty_units", 0)),
+				"1" if bool(a.get("fill_up_enabled", false)) else "0",
+				int(a.get("fill_up_to_units", 0)),
+				"1" if bool(a.get("keep_floor_enabled", false)) else "0",
+				int(a.get("keep_floor_units", 0)),
+				"1" if bool(a.get("protect_cost_basis", false)) else "0",
+				String(a.get("price_limit_text", "")),
+			])
+	return ";".join(parts)
+
+
+func _render_schedule_tab() -> void:
+	if _lbl_stop_title == null:
+		return
+	if _opt_other_good != null and not _opt_other_good.get_popup().visible:
+		var g_opts: Array = _last_data.get("good_options", []) as Array
+		if _opt_other_good.item_count != g_opts.size():
+			_opt_other_good.clear()
+			for i in range(g_opts.size()):
+				var g: Dictionary = g_opts[i] as Dictionary
+				_opt_other_good.add_item(String(g["name_zh"]))
+				_opt_other_good.set_item_metadata(i, String(g["good_id"]))
+
+	var s_key: String = _compute_schedule_render_key()
+	if s_key == _last_schedule_key:
+		_refresh_quote_ref_bindings()
+		return
+	_last_schedule_key = s_key
+	_quote_ref_bindings.clear()
+
+	_clear_container(_chips_incoming_row)
+	_clear_container(_chips_specialty_row)
+	_clear_container(_upper_zone_vbox)
+	_clear_container(_lower_zone_vbox)
 
 	if _draft_stops.is_empty():
-		var empty_p := PanelContainer.new()
-		empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(18, 18, CARD_BAMBOO_TINT))
-		_stops_vbox.add_child(empty_p)
-		var emp_vb := VBoxContainer.new()
-		emp_vb.add_theme_constant_override("separation", 12)
-		empty_p.add_child(emp_vb)
-		var emp_title := Label.new()
-		emp_title.text = "尚未配置自動循環航線"
-		emp_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		emp_title.add_theme_font_override("font", _tb.bold_font())
-		emp_title.add_theme_font_size_override("font_size", 16)
-		emp_title.add_theme_color_override("font_color", INK_DARK)
-		emp_vb.add_child(emp_title)
-		var empty_lbl := Label.new()
-		empty_lbl.text = "可使用上方「套用範本」建立雙港往復線，或點擊「新增停靠港」逐站編排。"
-		empty_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_lbl.add_theme_font_size_override("font_size", 13)
-		empty_lbl.add_theme_color_override("font_color", INK_SUB)
-		emp_vb.add_child(empty_lbl)
-		var guide_hb := HBoxContainer.new()
-		guide_hb.add_theme_constant_override("separation", 10)
-		emp_vb.add_child(guide_hb)
-		for g_item in [
-			["雙港往復範本", "選定起迄兩港與去回貨物，一鍵生成循環航段"],
-			["逐站買賣限價", "每站可設多筆買賣裝卸指令，留空即按市價"],
-			["進港自動修船", "船體低於門檻時於靠港自動進塢檢修"],
-		]:
-			var gc := PanelContainer.new()
-			gc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			gc.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
-			guide_hb.add_child(gc)
-			var gvb := VBoxContainer.new()
-			gvb.add_theme_constant_override("separation", 3)
-			gc.add_child(gvb)
-			var gt := Label.new()
-			gt.text = String(g_item[0])
-			gt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			gt.add_theme_font_override("font", _tb.bold_font())
-			gt.add_theme_font_size_override("font_size", 13)
-			gt.add_theme_color_override("font_color", INK_DARK)
-			gvb.add_child(gt)
-			var gd := Label.new()
-			gd.text = String(g_item[1])
-			gd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			gd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			gd.add_theme_font_size_override("font_size", 12)
-			gd.add_theme_color_override("font_color", INK_SUB)
-			gvb.add_child(gd)
-		_update_toggle_clear_buttons()
+		_lbl_stop_title.text = "尚未加入停靠站"
+		_lbl_stop_meta.text = "請先於左欄「新增停靠港」排入至少 2 站"
+		_lbl_cargo_est.text = "預計最大裝艙：0 / %d 格" % int(_last_data.get("cargo_cap_int", 0))
+		_lbl_cargo_warn.text = ""
 		return
 
-	var port_opts: Array = _last_data.get("port_options", []) as Array
-	var good_opts: Array = _last_data.get("good_options", []) as Array
-	var act_opts: Array = _last_data.get("action_options", []) as Array
-	var n_stops: int = _draft_stops.size()
+	_selected_stop_idx = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
+	var st: Dictionary = _draft_stops[_selected_stop_idx] as Dictionary
+	var pid: String = String(st.get("port_id", ""))
+	var p_opt: Dictionary = _find_port_opt(pid)
+	var has_wh: bool = bool(p_opt.get("has_warehouse", false))
+	_lbl_stop_title.text = "第 %d 站：%s" % [_selected_stop_idx + 1, _session.node_name_zh(pid)]
+	_lbl_stop_meta.text = "商稅 %s · %s" % [String(p_opt.get("effective_tax_text", "0.00%")), ("已設商棧" if has_wh else "未設商棧")]
 
-	for s_idx in range(n_stops):
-		var st: Dictionary = _draft_stops[s_idx] as Dictionary
-		var pid: String = String(st.get("port_id", ""))
-		var port_meta: Dictionary = _find_port_option(port_opts, pid)
-		var has_wh: bool = bool(port_meta.get("has_warehouse", false))
-		var light_warn: bool = bool(port_meta.get("lighterage_warn", false))
+	_btn_add_unload.disabled = not has_wh
+	_btn_add_unload.tooltip_text = "" if has_wh else "本港未設自家商棧，無法卸棧"
+	_btn_add_load.disabled = not has_wh
+	_btn_add_load.tooltip_text = "" if has_wh else "本港未設自家商棧，無法裝船"
 
-		var stop_card := PanelContainer.new()
-		stop_card.name = "AutoRouteStopCard_%d" % s_idx
-		stop_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-		_stops_vbox.add_child(stop_card)
-
-		var svb := VBoxContainer.new()
-		svb.add_theme_constant_override("separation", 6)
-		stop_card.add_child(svb)
-
-		var hdr_row := HBoxContainer.new()
-		hdr_row.add_theme_constant_override("separation", 8)
-		svb.add_child(hdr_row)
-
-		var idx_lbl := Label.new()
-		idx_lbl.text = "第 %d 站" % (s_idx + 1)
-		idx_lbl.custom_minimum_size = Vector2(56.0, 0.0)
-		idx_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		idx_lbl.add_theme_font_size_override("font_size", 14)
-		idx_lbl.add_theme_color_override("font_color", INK_DARK)
-		_tb.apply_bold_numeric_font(idx_lbl)
-		hdr_row.add_child(idx_lbl)
-
-		var opt_port := OptionButton.new()
-		opt_port.name = "OptStopPort_%d" % s_idx
-		opt_port.custom_minimum_size = Vector2(158.0, 32.0)
-		opt_port.add_theme_font_size_override("font_size", 14)
-		_tb.apply_numeric_font(opt_port)
-		var p_entries: Array = []
-		for po_v in port_opts:
-			var po: Dictionary = po_v as Dictionary
-			p_entries.append({
-				"meta": String(po["city_id"]),
-				"label": "%s（%s）" % [String(po["name_zh"]), String(po["depth_short"])],
-				"disabled": false,
-			})
-		ThemeBuilder.sync_option_button_items(opt_port, p_entries, pid, "")
-		var cap_si: int = s_idx
-		opt_port.item_selected.connect(func(item_i: int) -> void: _on_stop_port_selected(cap_si, opt_port, item_i))
-		hdr_row.add_child(opt_port)
-
-		if has_wh:
-			var wh_seal := UISealBadge.new()
-			wh_seal.setup(_assets, _tb, "有棧", 34)
-			hdr_row.add_child(wh_seal)
-		if light_warn:
-			var lt_seal := UISealBadge.new()
-			lt_seal.setup(_assets, _tb, "駁運", 34)
-			hdr_row.add_child(lt_seal)
-
-		var sp := Control.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hdr_row.add_child(sp)
-
-		var btn_up := _make_stop_btn("BtnStopUp_%d" % s_idx, "上移", 56.0, false, false, func() -> void: move_stop(cap_si, -1))
-		btn_up.disabled = (s_idx == 0)
-		hdr_row.add_child(btn_up)
-
-		var btn_dn := _make_stop_btn("BtnStopDown_%d" % s_idx, "下移", 56.0, false, false, func() -> void: move_stop(cap_si, 1))
-		btn_dn.disabled = (s_idx == n_stops - 1)
-		hdr_row.add_child(btn_dn)
-
-		hdr_row.add_child(_make_stop_btn("BtnAddStopAction_%d" % s_idx, "新增指令", 84.0, false, false, func() -> void: add_action(cap_si)))
-		hdr_row.add_child(_make_stop_btn("BtnDeleteStop_%d" % s_idx, "刪除站", 72.0, false, true, func() -> void: delete_stop(cap_si)))
-
-		var spec_lbl := Label.new()
-		spec_lbl.name = "AutoRouteStopSpec_%d" % s_idx
-		spec_lbl.text = "本港特產：%s" % String(port_meta.get("specialty_names_text", "—"))
-		spec_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		spec_lbl.add_theme_font_size_override("font_size", 12)
-		spec_lbl.add_theme_color_override("font_color", INK_SUB)
-		svb.add_child(spec_lbl)
-
-		var acts: Array = st.get("actions", []) as Array
-		if acts.is_empty():
-			var no_act_lbl := Label.new()
-			no_act_lbl.text = "此站無買賣裝卸指令（僅停靠與依設定檢修）"
-			no_act_lbl.add_theme_font_size_override("font_size", 12)
-			no_act_lbl.add_theme_color_override("font_color", INK_SUB)
-			svb.add_child(no_act_lbl)
-			continue
-
-		for a_idx in range(acts.size()):
-			var act: Dictionary = acts[a_idx] as Dictionary
-			var a_row := HBoxContainer.new()
-			a_row.add_theme_constant_override("separation", 6)
-			svb.add_child(a_row)
-
-			var a_num := Label.new()
-			a_num.text = "%d." % (a_idx + 1)
-			a_num.custom_minimum_size = Vector2(22.0, 0.0)
-			a_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			a_num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			a_num.add_theme_font_size_override("font_size", 12)
-			a_num.add_theme_color_override("font_color", INK_SUB)
-			_tb.apply_numeric_font(a_num)
-			a_row.add_child(a_num)
-
-			var opt_atype := OptionButton.new()
-			opt_atype.name = "OptActionType_%d_%d" % [s_idx, a_idx]
-			opt_atype.custom_minimum_size = Vector2(118.0, 30.0)
-			opt_atype.add_theme_font_size_override("font_size", 14)
-			var cur_at: String = String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET))
-			var at_entries: Array = []
-			for ao_v in act_opts:
-				var ao: Dictionary = ao_v as Dictionary
-				at_entries.append({"meta": String(ao["action_type"]), "label": String(ao["label"]), "disabled": false})
-			ThemeBuilder.sync_option_button_items(opt_atype, at_entries, cur_at, "")
-			var cap_ai: int = a_idx
-			opt_atype.item_selected.connect(func(item_i: int) -> void: _on_action_type_selected(cap_si, cap_ai, opt_atype, item_i))
-			a_row.add_child(opt_atype)
-
-			var opt_good := OptionButton.new()
-			opt_good.name = "OptActionGood_%d_%d" % [s_idx, a_idx]
-			opt_good.custom_minimum_size = Vector2(114.0, 30.0)
-			opt_good.add_theme_font_size_override("font_size", 14)
-			var cur_gid: String = String(act.get("good_id", ""))
-			var g_entries: Array = []
-			for go_v in good_opts:
-				var go: Dictionary = go_v as Dictionary
-				g_entries.append({"meta": String(go["good_id"]), "label": String(go["name_zh"]), "disabled": false})
-			ThemeBuilder.sync_option_button_items(opt_good, g_entries, cur_gid, "")
-			opt_good.item_selected.connect(func(item_i: int) -> void: _on_action_good_selected(cap_si, cap_ai, opt_good, item_i))
-			a_row.add_child(opt_good)
-
-			var is_unlim: bool = bool(act.get("unlimited_qty", true))
-			var chk_unlim := CheckBox.new()
-			chk_unlim.name = "ChkActionUnlimited_%d_%d" % [s_idx, a_idx]
-			chk_unlim.text = "不限"
-			chk_unlim.button_pressed = is_unlim
-			chk_unlim.add_theme_font_size_override("font_size", 14)
-			a_row.add_child(chk_unlim)
-
-			var edit_qty := LineEdit.new()
-			edit_qty.name = "EditActionQty_%d_%d" % [s_idx, a_idx]
-			edit_qty.custom_minimum_size = Vector2(72.0, 30.0)
-			edit_qty.max_length = QTY_INPUT_MAX_CHARS
-			edit_qty.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			edit_qty.placeholder_text = "件數"
-			var q_u: int = int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS))
-			edit_qty.text = "" if is_unlim else str(maxi(1, q_u))
-			edit_qty.editable = not is_unlim
-			edit_qty.add_theme_font_size_override("font_size", 14)
-			_tb.apply_numeric_font(edit_qty)
-			edit_qty.text_changed.connect(func(new_t: String) -> void: _on_action_qty_changed(cap_si, cap_ai, new_t))
-			a_row.add_child(edit_qty)
-
-			chk_unlim.toggled.connect(func(pressed_v: bool) -> void:
-				_on_action_unlimited_toggled(cap_si, cap_ai, pressed_v, edit_qty)
-			)
-
-			var uses_px: bool = (cur_at == AutoRoute.ACTION_BUY_FROM_MARKET or cur_at == AutoRoute.ACTION_SELL_TO_MARKET)
-			var px_lbl := Label.new()
-			px_lbl.text = "上限" if cur_at == AutoRoute.ACTION_BUY_FROM_MARKET else ("底價" if cur_at == AutoRoute.ACTION_SELL_TO_MARKET else "免稅")
-			px_lbl.custom_minimum_size = Vector2(32.0, 0.0)
-			px_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			px_lbl.add_theme_font_size_override("font_size", 12)
-			px_lbl.add_theme_color_override("font_color", INK_SUB)
-			a_row.add_child(px_lbl)
-
-			var edit_px := LineEdit.new()
-			edit_px.name = "EditActionPrice_%d_%d" % [s_idx, a_idx]
-			edit_px.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			edit_px.custom_minimum_size = Vector2(88.0, 30.0)
-			edit_px.max_length = PRICE_INPUT_MAX_CHARS
-			edit_px.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			edit_px.editable = uses_px
-			edit_px.placeholder_text = "不限價" if uses_px else "—"
-			var raw_px_txt: String = String(act.get("price_limit_text", "")) if uses_px else ""
-			edit_px.text = _format_price_limit_display_2dp(raw_px_txt) if uses_px else ""
-			edit_px.add_theme_font_size_override("font_size", 14)
-			_tb.apply_numeric_font(edit_px)
-			edit_px.text_changed.connect(func(new_t: String) -> void: _on_action_price_changed(cap_si, cap_ai, new_t))
-			edit_px.focus_exited.connect(func() -> void: _on_action_price_commit_2dp(cap_si, cap_ai, edit_px))
-			edit_px.text_submitted.connect(func(_new_t: String) -> void: _on_action_price_commit_2dp(cap_si, cap_ai, edit_px))
-			a_row.add_child(edit_px)
-
-			a_row.add_child(_make_stop_btn("BtnRemoveAction_%d_%d" % [s_idx, a_idx], "移除", 58.0, false, false, func() -> void: remove_action(cap_si, cap_ai)))
-
-	_update_toggle_clear_buttons()
-
-
-func _make_stop_btn(node_name: String, txt: String, min_w: float, is_primary: bool, is_danger: bool, on_press: Callable) -> Button:
-	var btn := Button.new()
-	btn.name = node_name
-	btn.text = txt
-	btn.custom_minimum_size = Vector2(min_w, 30.0)
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.add_theme_font_size_override("font_size", 14)
-	if is_danger:
-		_tb.style_compact_danger_button(btn, [6, 2])
-	elif is_primary:
-		_tb.style_compact_primary_button(btn, [6, 2])
+	# 上站來貨快捷晶片
+	var prev_idx: int = (_selected_stop_idx - 1 + _draft_stops.size()) % _draft_stops.size()
+	var incoming_gids: Array = []
+	if prev_idx != _selected_stop_idx:
+		for a_v in ((_draft_stops[prev_idx] as Dictionary).get("actions", []) as Array):
+			var a_d: Dictionary = a_v as Dictionary
+			var at: String = String(a_d.get("action_type", ""))
+			if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+				var gid_in: String = String(a_d.get("good_id", ""))
+				if not gid_in.is_empty() and not incoming_gids.has(gid_in):
+					incoming_gids.append(gid_in)
+	if not incoming_gids.is_empty():
+		var btn_all := _make_btn("ChipSellAllIncoming", "全數保本賣出上站來貨", 172.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
+		btn_all.add_theme_font_size_override("font_size", 12)
+		_chips_incoming_row.add_child(btn_all)
+		for g_in in incoming_gids:
+			var g_s: String = String(g_in)
+			var cb := _make_btn("ChipSell_%s" % g_s, "賣：%s" % _session.good_name_zh(g_s), 76.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
+			cb.add_theme_font_size_override("font_size", 12)
+			_chips_incoming_row.add_child(cb)
 	else:
-		_tb.style_compact_secondary_button(btn, [6, 2])
-	UIMotion.attach_button_feedback(btn)
-	btn.pressed.connect(on_press)
-	return btn
+		_chips_incoming_row.add_child(_make_label("前序站尚無買入或裝船貨品", 12, INK_SUB))
 
+	# 本站特產快捷晶片
+	var specs: Array = p_opt.get("specialty_goods", []) as Array
+	for sp_v in specs.slice(0, 6):
+		var sp: Dictionary = sp_v as Dictionary
+		var sp_gid: String = String(sp.get("good_id", ""))
+		var sp_nm: String = String(sp.get("name_zh", sp_gid))
+		var sb := _make_btn("ChipBuy_%s" % sp_gid, "買：%s" % sp_nm, 78.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
+		sb.add_theme_font_size_override("font_size", 12)
+		_chips_specialty_row.add_child(sb)
 
-func _update_toggle_clear_buttons() -> void:
-	var has_route: bool = bool(_last_data.get("has_route", false))
-	var enabled: bool = bool(_last_data.get("enabled", false))
-	if has_route:
-		_btn_toggle.text = "暫停" if enabled else "啟用"
-		_btn_toggle.disabled = false
-		_btn_clear.disabled = false
+	# 分組渲染動作列（上半區：卸棧＋賣出；下半區：裝船＋買入）
+	var actions: Array = st.get("actions", []) as Array
+	var up_cnt: int = 0
+	var lo_cnt: int = 0
+	var est_load_units: int = 0
+	for a_idx in range(actions.size()):
+		var act: Dictionary = actions[a_idx] as Dictionary
+		var atype: String = String(act.get("action_type", ""))
+		var row_ctrl: Control = _build_action_row(_selected_stop_idx, a_idx, act, pid, has_wh)
+		if atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE or atype == AutoRoute.ACTION_SELL_TO_MARKET:
+			_upper_zone_vbox.add_child(row_ctrl)
+			up_cnt += 1
+		else:
+			_lower_zone_vbox.add_child(row_ctrl)
+			lo_cnt += 1
+			if bool(act.get("unlimited_qty", true)):
+				est_load_units = int(_last_data.get("cargo_cap_int", 0))
+			else:
+				est_load_units += int(act.get("qty_units", 0))
+	if up_cnt == 0:
+		_upper_zone_vbox.add_child(_make_label("本區暫無排程（可使用上方「上站來貨」晶片快速加入）", 12, INK_SUB))
+	if lo_cnt == 0:
+		_lower_zone_vbox.add_child(_make_label("本區暫無排程（可點擊上方「本站特產」晶片快速加入）", 12, INK_SUB))
+
+	var cap_int: int = int(_last_data.get("cargo_cap_int", 1))
+	_lbl_cargo_est.text = "預計最大裝艙：%d / %d 格" % [est_load_units, cap_int]
+	if est_load_units > cap_int:
+		_lbl_cargo_warn.text = "超出艙容，將按列依序裝滿即止"
 	else:
-		_btn_toggle.text = "啟用"
-		_btn_toggle.disabled = _draft_stops.size() < AutoRoute.MIN_ROUTE_STOPS
-		_btn_clear.disabled = _draft_stops.is_empty()
+		_lbl_cargo_warn.text = ""
 
 
-func _find_port_option(port_opts: Array, pid: String) -> Dictionary:
-	for po_v in port_opts:
-		var po: Dictionary = po_v as Dictionary
-		if String(po.get("city_id", "")) == pid:
-			return po
+func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id: String, has_wh: bool) -> PanelContainer:
+	var atype: String = String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET))
+	var gid: String = String(act.get("good_id", ""))
+	var is_market: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_SELL_TO_MARKET)
+	var is_wh: bool = not is_market
+
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_ZONE_TINT))
+	if is_wh and not has_wh:
+		card.modulate = Color(1.0, 1.0, 1.0, 0.45)
+		card.tooltip_text = "本港未設自家商棧，執行時將安全略過"
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 4)
+	card.add_child(outer_vb)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	outer_vb.add_child(hb)
+
+	var icon_key: String = "UI_Icon_Trade_Buy"
+	var type_lbl: String = "市場買入"
+	if atype == AutoRoute.ACTION_SELL_TO_MARKET:
+		icon_key = "UI_Icon_Trade_Sell"
+		type_lbl = "市場賣出"
+	elif atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+		icon_key = "UI_Icon_Cargo_Unload"
+		type_lbl = "卸入商棧"
+	elif atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+		icon_key = "UI_Icon_Cargo_Load"
+		type_lbl = "商棧裝船"
+	hb.add_child(_make_icon_rect(icon_key, 20.0))
+	var tl := _make_label(type_lbl, 13, INK_BRONZE, true)
+	tl.custom_minimum_size = Vector2(58.0, 0.0)
+	hb.add_child(tl)
+
+	var opt_good := OptionButton.new()
+	opt_good.custom_minimum_size = Vector2(96.0, 26.0)
+	opt_good.add_theme_font_size_override("font_size", 12)
+	_tb.apply_numeric_font(opt_good)
+	var g_opts: Array = _last_data.get("good_options", []) as Array
+	for gi in range(g_opts.size()):
+		var gd: Dictionary = g_opts[gi] as Dictionary
+		opt_good.add_item(String(gd["name_zh"]))
+		opt_good.set_item_metadata(gi, String(gd["good_id"]))
+		if String(gd["good_id"]) == gid:
+			opt_good.select(gi)
+	opt_good.item_selected.connect(func(i: int) -> void:
+		(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["good_id"] = String(opt_good.get_item_metadata(i))
+		_dirty = true
+		_render_schedule_tab())
+	hb.add_child(opt_good)
+
+	if atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+		var opt_mode := OptionButton.new()
+		opt_mode.custom_minimum_size = Vector2(102.0, 26.0)
+		opt_mode.add_item("全部卸棧")
+		opt_mode.add_item("定額卸棧")
+		opt_mode.add_item("補齊水線")
+		var cur_m: int = 2 if bool(act.get("fill_up_enabled", false)) else (0 if bool(act.get("unlimited_qty", true)) else 1)
+		opt_mode.select(cur_m)
+		opt_mode.item_selected.connect(func(i: int) -> void:
+			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
+			d["fill_up_enabled"] = (i == 2)
+			d["unlimited_qty"] = (i == 0 or i == 2)
+			if i == 1 and int(d.get("qty_units", 0)) <= 0:
+				d["qty_units"] = DEFAULT_STOP_ACTION_QTY_UNITS
+			_dirty = true
+			_render_schedule_tab())
+		hb.add_child(opt_mode)
+		if cur_m != 0:
+			var e_q := LineEdit.new()
+			e_q.custom_minimum_size = Vector2(68.0, 26.0)
+			e_q.max_length = QTY_INPUT_MAX_CHARS
+			e_q.text = str(int(act.get("fill_up_to_units", 50)) if cur_m == 2 else int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS)))
+			e_q.text_changed.connect(func(t: String) -> void:
+				var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
+				if cur_m == 2:
+					d["fill_up_to_units"] = maxi(0, int(t))
+				else:
+					d["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
+				_dirty = true)
+			hb.add_child(e_q)
+			hb.add_child(_make_label("件", 12, INK_SUB))
+	elif atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+		var chk_keep := CheckBox.new()
+		chk_keep.text = "底倉"
+		chk_keep.button_pressed = bool(act.get("keep_floor_enabled", false))
+		chk_keep.add_theme_font_size_override("font_size", 12)
+		chk_keep.toggled.connect(func(v: bool) -> void:
+			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["keep_floor_enabled"] = v
+			_dirty = true
+			_render_schedule_tab())
+		hb.add_child(chk_keep)
+		if chk_keep.button_pressed:
+			var e_fl := LineEdit.new()
+			e_fl.custom_minimum_size = Vector2(64.0, 26.0)
+			e_fl.text = str(int(act.get("keep_floor_units", 20)))
+			e_fl.text_changed.connect(func(t: String) -> void:
+				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["keep_floor_units"] = maxi(0, int(t))
+				_dirty = true)
+			hb.add_child(e_fl)
+			hb.add_child(_make_label("件", 12, INK_SUB))
+	else:
+		# 市場買入 / 市場賣出
+		var chk_unlim := CheckBox.new()
+		chk_unlim.text = "不限"
+		chk_unlim.button_pressed = bool(act.get("unlimited_qty", true))
+		chk_unlim.add_theme_font_size_override("font_size", 12)
+		chk_unlim.toggled.connect(func(v: bool) -> void:
+			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
+			d["unlimited_qty"] = v
+			if not v and int(d.get("qty_units", 0)) <= 0:
+				d["qty_units"] = DEFAULT_STOP_ACTION_QTY_UNITS
+			_dirty = true
+			_render_schedule_tab())
+		hb.add_child(chk_unlim)
+		if not chk_unlim.button_pressed:
+			var e_qty := LineEdit.new()
+			e_qty.custom_minimum_size = Vector2(58.0, 26.0)
+			e_qty.text = str(int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS)))
+			e_qty.text_changed.connect(func(t: String) -> void:
+				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
+				_dirty = true)
+			hb.add_child(e_qty)
+		if atype == AutoRoute.ACTION_SELL_TO_MARKET:
+			var chk_cb := CheckBox.new()
+			chk_cb.text = "保本+5%"
+			chk_cb.button_pressed = bool(act.get("protect_cost_basis", false))
+			chk_cb.add_theme_font_size_override("font_size", 12)
+			chk_cb.tooltip_text = "啟用時以船艙含稅平均成本加 5% 作為最低稅後賣出底價"
+			chk_cb.toggled.connect(func(v: bool) -> void:
+				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["protect_cost_basis"] = v
+				_dirty = true)
+			hb.add_child(chk_cb)
+
+		var e_px := LineEdit.new()
+		e_px.custom_minimum_size = Vector2(78.0, 26.0)
+		e_px.max_length = PRICE_INPUT_MAX_CHARS
+		e_px.placeholder_text = "限價"
+		e_px.text = String(act.get("price_limit_text", ""))
+		_tb.apply_numeric_font(e_px)
+		e_px.text_changed.connect(func(t: String) -> void:
+			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = t
+			_dirty = true)
+		hb.add_child(e_px)
+		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+			var bm := _make_btn("BtnPxDown_%d_%d" % [stop_idx, action_idx], "-10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, -10))
+			bm.add_theme_font_size_override("font_size", 12)
+			hb.add_child(bm)
+			var bp := _make_btn("BtnPxUp_%d_%d" % [stop_idx, action_idx], "+10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, 10))
+			bp.add_theme_font_size_override("font_size", 12)
+			hb.add_child(bp)
+
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(sp)
+	var btn_rm := _make_btn("BtnRmAct_%d_%d" % [stop_idx, action_idx], "刪", 34.0, 26.0, false, func() -> void: remove_action(stop_idx, action_idx))
+	hb.add_child(btn_rm)
+
+	# 限價框旁／下方內嵌三級非全知行情參照
+	if is_market:
+		var qref: Dictionary = _session.auto_route_quote_reference(port_id, gid)
+		var q_row := HBoxContainer.new()
+		q_row.add_theme_constant_override("separation", 6)
+		outer_vb.add_child(q_row)
+		var bg: UIBeadGauge = null
+		if bool(qref.get("has_bead", false)):
+			bg = UIBeadGauge.new()
+			bg.setup(_assets, _tb, int(qref.get("bead_pct", 50)))
+			bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
+			q_row.add_child(bg)
+		var q_lbl: Label = _make_label(String(qref.get("label", "")), 12, INK_SUB)
+		q_row.add_child(q_lbl)
+		_quote_ref_bindings.append({
+			"port_id": port_id,
+			"good_id": gid,
+			"label": q_lbl,
+			"bead": bg,
+		})
+
+	return card
+
+
+func _render_logs_and_pnl(data: Dictionary) -> void:
+	if _logs_vbox == null or _income_stmt == null:
+		return
+	var logs: Array = data.get("recent_logs", []) as Array
+	_log_empty_lbl.visible = logs.is_empty()
+	while _log_rows_pool.size() < logs.size():
+		var rl := _make_label("", 12, INK_DARK)
+		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_logs_vbox.add_child(rl)
+		_log_rows_pool.append(rl)
+	for i in range(_log_rows_pool.size()):
+		var lbl: Label = _log_rows_pool[i] as Label
+		if i < logs.size():
+			lbl.visible = true
+			lbl.text = String((logs[i] as Dictionary).get("summary_text", ""))
+		else:
+			lbl.visible = false
+
+	var pnl: Dictionary = data.get("route_pnl_bucket", {}) as Dictionary
+	var rev_r: int = int(pnl.get("revenue_raw", 0))
+	var cogs_r: int = int(pnl.get("cogs_raw", 0))
+	var gp_r: int = int(pnl.get("gross_profit_raw", 0))
+	var opex_r: int = int(pnl.get("operating_expenses_raw", 0))
+	var net_r: int = int(pnl.get("operating_net_profit_raw", 0))
+	var loops: int = int(pnl.get("completed_loops", 0))
+	_income_stmt.update_expense_breakdown([
+		{"label": "交易商稅", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("trade_tax_raw", 0)), 2)},
+		{"label": "水手日薪", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("sailor_wages_raw", 0)), 2)},
+		{"label": "船塢維修", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("hull_repair_raw", 0)), 2)},
+		{"label": "水手募費", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("sailor_recruitment_raw", 0)), 2)},
+		{"label": "軍械補給", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("armory_supply_raw", 0)), 2)},
+		{"label": "駁船規費", "value_text": "%s 兩" % _session.format_money_raw(int(pnl.get("lighterage_raw", 0)), 2)},
+	])
+	_income_stmt.update_values(
+		"%s 兩" % _session.format_money_raw(rev_r, 2),
+		"%s 兩" % _session.format_money_raw(cogs_r, 2),
+		"%s 兩" % _session.format_signed_money_raw(gp_r, 2),
+		"%s 兩" % _session.format_money_raw(opex_r, 2),
+		"本航線累計營業費用明細",
+		"%s 兩" % _session.format_signed_money_raw(net_r, 2),
+		1 if net_r > 0 else (-1 if net_r < 0 else 0),
+		"%d 圈" % loops,
+		1 if gp_r > 0 else (-1 if gp_r < 0 else 0)
+	)
+
+
+# ---------------------------------------------------------------- 互動與草稿操作
+
+func _find_port_opt(pid: String) -> Dictionary:
+	for p_v in (_last_data.get("port_options", []) as Array):
+		var p: Dictionary = p_v as Dictionary
+		if String(p.get("city_id", "")) == pid:
+			return p
 	return {}
 
 
-func _selected_opt_meta(opt: OptionButton) -> String:
-	if opt == null or opt.item_count <= 0 or opt.selected < 0:
-		return ""
-	var md: Variant = opt.get_item_metadata(opt.selected)
-	return String(md) if md != null else ""
+func _quick_sell_goods(gids: Array) -> void:
+	if _draft_stops.is_empty():
+		return
+	var acts: Array = _draft_stops[_selected_stop_idx]["actions"] as Array
+	for g_v in gids:
+		var gid: String = String(g_v)
+		acts.append({
+			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+			"good_id": gid,
+			"unlimited_qty": true,
+			"qty_units": 0,
+			"price_limit_text": "",
+			"protect_cost_basis": true,
+			"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
+		})
+	_dirty = true
+	_render_stop_chain()
+	_render_schedule_tab()
+
+
+func _quick_buy_good(gid: String) -> void:
+	if _draft_stops.is_empty() or gid.is_empty():
+		return
+	var base_txt: String = "10.00"
+	for g_v in (_last_data.get("good_options", []) as Array):
+		var g: Dictionary = g_v as Dictionary
+		if String(g.get("good_id", "")) == gid:
+			base_txt = String(g.get("base_price_text", "10.00"))
+			break
+	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
+		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
+		"good_id": gid,
+		"unlimited_qty": true,
+		"qty_units": 0,
+		"price_limit_text": base_txt,
+		"protect_cost_basis": false,
+		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
+	})
+	_dirty = true
+	_render_stop_chain()
+	_render_schedule_tab()
+
+
+func _on_add_other_good_buy() -> void:
+	if _opt_other_good == null or _opt_other_good.selected < 0:
+		return
+	_quick_buy_good(String(_opt_other_good.get_item_metadata(_opt_other_good.selected)))
+
+
+func _add_typed_action(atype: String) -> void:
+	if _draft_stops.is_empty():
+		return
+	var g_opts: Array = _last_data.get("good_options", []) as Array
+	var gid: String = String((g_opts[0] as Dictionary)["good_id"]) if not g_opts.is_empty() else "grain"
+	var base_txt: String = String((g_opts[0] as Dictionary).get("base_price_text", "10.00")) if not g_opts.is_empty() else ""
+	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
+		"action_type": atype,
+		"good_id": gid,
+		"unlimited_qty": true,
+		"qty_units": 0,
+		"price_limit_text": base_txt if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "",
+		"fill_up_enabled": false,
+		"fill_up_to_units": 50,
+		"keep_floor_enabled": false,
+		"keep_floor_units": 20,
+		"protect_cost_basis": (atype == AutoRoute.ACTION_SELL_TO_MARKET),
+		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
+	})
+	_dirty = true
+	_render_stop_chain()
+	_render_schedule_tab()
+
+
+func _nudge_action_price(stop_idx: int, action_idx: int, pct_delta: int) -> void:
+	var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
+	var p_res: Dictionary = _session.parse_price_limit_text_to_big_frac(String(d.get("price_limit_text", "")))
+	if not bool(p_res.get("ok", false)) or p_res.get("big_frac", null) == null:
+		return
+	var BigFrac := preload("res://core/num/big_frac.gd")
+	var bf: Array = p_res["big_frac"] as Array
+	var scaled_bf: Array = BigFrac.mul(bf, BigFrac.make_ints(100 + pct_delta, 100))
+	var next_cents: int = maxi(1, BigFrac.round_half_to_even_int(BigFrac.mul(scaled_bf, BigFrac.from_int(100))))
+	d["price_limit_text"] = "%d.%02d" % [next_cents / 100, next_cents % 100]
+	_dirty = true
+	_render_schedule_tab()
 
 
 func _on_fleet_selected(idx: int) -> void:
-	if _syncing_controls:
+	if _syncing_controls or idx < 0:
 		return
 	var fid: String = String(_opt_fleet.get_item_metadata(idx))
-	if fid.is_empty() or fid == _fleet_id:
-		return
-	set_fleet(fid)
-	fleet_selection_sync_requested.emit(fid)
+	if not fid.is_empty() and fid != _fleet_id:
+		set_fleet(fid)
+		fleet_selection_sync_requested.emit(fid)
 
 
 func _on_route_name_changed(new_txt: String) -> void:
@@ -1186,326 +1638,196 @@ func _on_route_name_changed(new_txt: String) -> void:
 	_dirty = true
 
 
-func _on_auto_repair_toggled(pressed_v: bool) -> void:
-	if _syncing_controls:
-		return
-	_draft_auto_repair_enabled = pressed_v
-	_opt_repair_thr.disabled = not pressed_v
-	_opt_repair_tgt.disabled = not pressed_v
-	_dirty = true
+func _on_toggle_template_box() -> void:
+	_template_panel_open = not _template_panel_open
+	if _template_box != null:
+		_template_box.visible = _template_panel_open
 
 
-func _on_repair_thr_selected(idx: int) -> void:
-	if _syncing_controls:
-		return
-	_draft_thr_pct = int(_opt_repair_thr.get_item_metadata(idx))
-	_dirty = true
-
-
-func _on_repair_tgt_selected(idx: int) -> void:
-	if _syncing_controls:
-		return
-	_draft_tgt_pct = int(_opt_repair_tgt.get_item_metadata(idx))
-	_dirty = true
+func _on_save_template_pressed() -> void:
+	var nm: String = _edit_tpl_name.text.strip_edges() if _edit_tpl_name != null else ""
+	if nm.is_empty():
+		nm = _draft_route_name
+	var r: Dictionary = _session.save_auto_route_template(nm, get_draft_snapshot())
+	if bool(r.get("ok", false)):
+		_set_status(String(r["message"]), false)
+		_edit_tpl_name.text = ""
+		_reload_from_session(false)
+	else:
+		_set_status(String(r.get("error", "儲存範本失敗")), true)
 
 
 func _on_apply_template_pressed() -> void:
-	var pa: String = _selected_opt_meta(_opt_tpl_port_a)
-	var pb: String = _selected_opt_meta(_opt_tpl_port_b)
-	var gab: String = _selected_opt_meta(_opt_tpl_good_ab)
-	var gba: String = _selected_opt_meta(_opt_tpl_good_ba)
-	apply_shuttle_template(pa, pb, gab, gba)
+	if _opt_tpl_pick == null or _opt_tpl_pick.selected < 0:
+		return
+	var tid: String = String(_opt_tpl_pick.get_item_metadata(_opt_tpl_pick.selected))
+	if tid.is_empty():
+		return
+	for t_v in (_last_data.get("templates", []) as Array):
+		var t: Dictionary = t_v as Dictionary
+		if String(t.get("template_id", "")) == tid:
+			var sp: Dictionary = t.get("spec", {}) as Dictionary
+			_draft_stops = (sp.get("stops", []) as Array).duplicate(true)
+			_draft_auto_repair_enabled = bool(sp.get("auto_repair_enabled", true))
+			_draft_thr_pct = int(sp.get("auto_repair_threshold_pct", 70))
+			_draft_tgt_pct = int(sp.get("auto_repair_target_pct", 100))
+			_draft_crew_refill_mode = String(sp.get("crew_refill_mode", AutoRoute.CREW_REFILL_MIN))
+			_draft_auto_refill_armory = bool(sp.get("auto_refill_armory", false))
+			_draft_armory_max_price_text = String(sp.get("armory_max_price_text", "90.00"))
+			_draft_cash_floor_text = String(sp.get("account_cash_reserve_floor_text", "0.00"))
+			_draft_auto_pause_empty = bool(sp.get("auto_pause_on_empty_loops", true))
+			_draft_combat_doctrine = String(sp.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+			_selected_stop_idx = 0
+			_dirty = true
+			# 套用範本覆蓋航線時歸零統計
+			save_draft(false, false)
+			_set_status("已套用航線範本「%s」並重置統計" % String(t.get("name", "")), false)
+			return
+
+
+func _on_reset_pnl_pressed() -> void:
+	var r: Dictionary = _session.execute_reset_auto_route_pnl(_fleet_id)
+	if bool(r.get("ok", false)):
+		_set_status(String(r["message"]), false)
+		_reload_from_session(false)
+	else:
+		_set_status(String(r.get("error", "重置失敗")), true)
 
 
 func apply_shuttle_template(port_a: String = "", port_b: String = "", good_ab: String = "", good_ba: String = "") -> void:
-	if _session == null:
+	var pa: String = port_a if not port_a.is_empty() else String(_last_data.get("default_port_id", ""))
+	var pb: String = port_b
+	if pb.is_empty():
+		for p_v in (_last_data.get("port_options", []) as Array):
+			var cid: String = String((p_v as Dictionary).get("city_id", ""))
+			if cid != pa:
+				pb = cid
+				break
+	var tpl: Dictionary = _session.build_auto_route_shuttle_template(pa, pb, good_ab, good_ba)
+	if not bool(tpl.get("ok", false)):
+		_set_status(String(tpl.get("error", "套用雙港範本失敗")), true)
 		return
-	var res: Dictionary = _session.build_auto_route_shuttle_template(port_a, port_b, good_ab, good_ba)
-	if not bool(res.get("ok", false)):
-		_set_status(String(res.get("error", "套用雙港範本失敗")), true)
-		return
-	_draft_stops = (res.get("stops", []) as Array).duplicate(true)
-	if _draft_route_name.strip_edges().is_empty() or _draft_route_name.begins_with("自動航線"):
-		_draft_route_name = String(res.get("route_name_suggestion", _draft_route_name))
-		_syncing_controls = true
-		_edit_route_name.text = _draft_route_name
-		_syncing_controls = false
+	_draft_stops = (tpl.get("stops", []) as Array).duplicate(true)
+	_selected_stop_idx = 0
 	_dirty = true
-	_rebuild_stops_ui()
-	_set_status("已套用雙港往復範本，可微調件數與限價後儲存", false)
+	_render_stop_chain()
+	_render_schedule_tab()
+	_render_loop_metrics()
 
 
 func add_stop(port_id: String = "") -> void:
-	var port_opts: Array = _last_data.get("port_options", []) as Array
-	if port_opts.is_empty():
+	var pid: String = port_id
+	if pid.is_empty() and _opt_add_port != null and _opt_add_port.selected >= 0:
+		pid = String(_opt_add_port.get_item_metadata(_opt_add_port.selected))
+	if pid.is_empty():
 		return
-	var pick_pid: String = port_id.strip_edges()
-	if pick_pid.is_empty():
-		var last_pid: String = String((_draft_stops.back() as Dictionary).get("port_id", "")) if not _draft_stops.is_empty() else ""
-		for po_v in port_opts:
-			var cand: String = String((po_v as Dictionary).get("city_id", ""))
-			if cand != last_pid:
-				pick_pid = cand
-				break
-		if pick_pid.is_empty():
-			pick_pid = String((port_opts[0] as Dictionary).get("city_id", "hongkong"))
-	_draft_stops.append({
-		"stop_index": _draft_stops.size(),
-		"port_id": pick_pid,
-		"actions": [],
-	})
+	_draft_stops.append({"port_id": pid, "actions": []})
+	_selected_stop_idx = _draft_stops.size() - 1
 	_dirty = true
-	_rebuild_stops_ui()
-	_set_status("已新增停靠港「%s」" % _session.node_name_zh(pick_pid), false)
+	_render_stop_chain()
+	_render_schedule_tab()
+	_render_loop_metrics()
 
 
 func move_stop(idx: int, delta: int) -> void:
-	var target: int = idx + delta
-	if idx < 0 or idx >= _draft_stops.size() or target < 0 or target >= _draft_stops.size():
+	var tgt: int = idx + delta
+	if idx < 0 or idx >= _draft_stops.size() or tgt < 0 or tgt >= _draft_stops.size():
 		return
 	var tmp: Variant = _draft_stops[idx]
-	_draft_stops[idx] = _draft_stops[target]
-	_draft_stops[target] = tmp
+	_draft_stops[idx] = _draft_stops[tgt]
+	_draft_stops[tgt] = tmp
+	_selected_stop_idx = tgt
 	_dirty = true
-	_rebuild_stops_ui()
+	_render_stop_chain()
+	_render_schedule_tab()
+	_render_loop_metrics()
 
 
 func delete_stop(idx: int) -> void:
 	if idx < 0 or idx >= _draft_stops.size():
 		return
 	_draft_stops.remove_at(idx)
+	_selected_stop_idx = clampi(_selected_stop_idx, 0, maxi(0, _draft_stops.size() - 1))
 	_dirty = true
-	_rebuild_stops_ui()
+	_render_stop_chain()
+	_render_schedule_tab()
+	_render_loop_metrics()
 
 
 func add_action(stop_idx: int) -> void:
 	if stop_idx < 0 or stop_idx >= _draft_stops.size():
 		return
-	var good_opts: Array = _last_data.get("good_options", []) as Array
-	var def_gid: String = String((good_opts[0] as Dictionary).get("good_id", "grain")) if not good_opts.is_empty() else "grain"
-	var st: Dictionary = _draft_stops[stop_idx] as Dictionary
-	var acts: Array = st.get("actions", []) as Array
-	acts.append({
-		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
-		"good_id": def_gid,
-		"unlimited_qty": true,
-		"qty_units": DEFAULT_STOP_ACTION_QTY_UNITS,
-		"price_limit_text": "",
-	})
-	st["actions"] = acts
-	_dirty = true
-	_rebuild_stops_ui()
+	_selected_stop_idx = stop_idx
+	_add_typed_action(AutoRoute.ACTION_BUY_FROM_MARKET)
 
 
 func remove_action(stop_idx: int, action_idx: int) -> void:
 	if stop_idx < 0 or stop_idx >= _draft_stops.size():
 		return
-	var st: Dictionary = _draft_stops[stop_idx] as Dictionary
-	var acts: Array = st.get("actions", []) as Array
+	var acts: Array = _draft_stops[stop_idx]["actions"] as Array
 	if action_idx < 0 or action_idx >= acts.size():
 		return
 	acts.remove_at(action_idx)
-	st["actions"] = acts
 	_dirty = true
-	_rebuild_stops_ui()
+	_render_stop_chain()
+	_render_schedule_tab()
 
 
-func _on_stop_port_selected(stop_idx: int, opt: OptionButton, item_i: int) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var pid: String = String(opt.get_item_metadata(item_i))
-	(_draft_stops[stop_idx] as Dictionary)["port_id"] = pid
-	_dirty = true
-	_rebuild_stops_ui()
-
-
-func _on_action_type_selected(stop_idx: int, action_idx: int, opt: OptionButton, item_i: int) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-	if action_idx < 0 or action_idx >= acts.size():
-		return
-	var at_val: String = String(opt.get_item_metadata(item_i))
-	(acts[action_idx] as Dictionary)["action_type"] = at_val
-	_dirty = true
-	_rebuild_stops_ui()
-
-
-func _on_action_good_selected(stop_idx: int, action_idx: int, opt: OptionButton, item_i: int) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-	if action_idx < 0 or action_idx >= acts.size():
-		return
-	(acts[action_idx] as Dictionary)["good_id"] = String(opt.get_item_metadata(item_i))
-	_dirty = true
-
-
-func _on_action_unlimited_toggled(stop_idx: int, action_idx: int, pressed_v: bool, edit_qty: LineEdit) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-	if action_idx < 0 or action_idx >= acts.size():
-		return
-	var act: Dictionary = acts[action_idx] as Dictionary
-	act["unlimited_qty"] = pressed_v
-	edit_qty.editable = not pressed_v
-	if pressed_v:
-		edit_qty.text = ""
-	else:
-		var q_u: int = int(act.get("qty_units", 0))
-		if q_u <= 0:
-			q_u = DEFAULT_STOP_ACTION_QTY_UNITS
-			act["qty_units"] = q_u
-		edit_qty.text = str(q_u)
-	_dirty = true
-
-
-func _on_action_qty_changed(stop_idx: int, action_idx: int, new_txt: String) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-	if action_idx < 0 or action_idx >= acts.size():
-		return
-	var s: String = new_txt.strip_edges()
-	var parsed: int = 0
-	if not s.is_empty() and s.is_valid_int():
-		parsed = clampi(int(s), 0, MAX_ACTION_QTY_UNITS)
-	(acts[action_idx] as Dictionary)["qty_units"] = parsed
-	_dirty = true
-
-
-func _on_action_price_changed(stop_idx: int, action_idx: int, new_txt: String) -> void:
-	if _syncing_controls or stop_idx < 0 or stop_idx >= _draft_stops.size():
-		return
-	var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-	if action_idx < 0 or action_idx >= acts.size():
-		return
-	(acts[action_idx] as Dictionary)["price_limit_text"] = new_txt.strip_edges()
-	_dirty = true
-
-
-func _format_price_limit_display_2dp(raw_txt: String) -> String:
-	var s: String = raw_txt.strip_edges()
-	if s.is_empty():
-		return ""
-	var dot_idx: int = s.find(".")
-	if dot_idx >= 0:
-		if s.find(".", dot_idx + 1) >= 0:
-			return s
-		var ip: String = s.substr(0, dot_idx)
-		var fp: String = s.substr(dot_idx + 1)
-		if ip.is_empty():
-			ip = "0"
-		if not ip.is_valid_int() or not (fp.is_empty() or fp.is_valid_int()):
-			return s
-		if int(ip) < 0:
-			return s
-		if fp.length() == 0:
-			return "%s.00" % ip
-		if fp.length() == 1:
-			return "%s.%s0" % [ip, fp]
-		return "%s.%s" % [ip, fp]
-	if not s.is_valid_int() or int(s) < 0:
-		return s
-	return "%s.00" % s
-
-
-func _on_action_price_commit_2dp(stop_idx: int, action_idx: int, edit_px: LineEdit) -> void:
-	if _syncing_controls or edit_px == null or not edit_px.editable:
-		return
-	var fmt_txt: String = _format_price_limit_display_2dp(edit_px.text)
-	if edit_px.text != fmt_txt:
-		_syncing_controls = true
-		edit_px.text = fmt_txt
-		_syncing_controls = false
-	if stop_idx >= 0 and stop_idx < _draft_stops.size():
-		var acts: Array = (_draft_stops[stop_idx] as Dictionary).get("actions", []) as Array
-		if action_idx >= 0 and action_idx < acts.size():
-			(acts[action_idx] as Dictionary)["price_limit_text"] = fmt_txt
-
-
-func save_draft(force_enable: Variant = null) -> Dictionary:
-	if _session == null:
-		return {"ok": false, "error": "工作階段尚未建立"}
+func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dictionary:
 	var target_en: bool = _draft_enabled if force_enable == null else bool(force_enable)
-	var ui_spec: Dictionary = {
-		"route_name": _draft_route_name,
-		"enabled": target_en,
-		"auto_repair_enabled": _draft_auto_repair_enabled,
-		"auto_repair_threshold_pct": _draft_thr_pct,
-		"auto_repair_target_pct": _draft_tgt_pct,
-		"stops": _draft_stops,
-	}
-	var res: Dictionary = _session.execute_save_player_auto_route(_fleet_id, ui_spec)
-	if not bool(res.get("ok", false)):
-		var err: String = String(res.get("error", "儲存航線失敗"))
-		_set_status(err, true)
-		return res
+	var spec: Dictionary = get_draft_snapshot()
+	spec["enabled"] = target_en
+	spec["preserve_pnl"] = preserve_pnl
+	var r: Dictionary = _session.execute_save_player_auto_route(_fleet_id, spec)
+	if not bool(r.get("ok", false)):
+		_set_status(String(r.get("error", "儲存航線失敗")), true)
+		return r
 	_dirty = false
+	_draft_enabled = target_en
 	_reload_from_session(true)
-	var msg: String = String(res.get("message", "已儲存自動航線"))
-	_set_status(msg, false)
-	world_state_mutated.emit(msg)
-	return res
+	_set_status(String(r.get("message", "已儲存自動航線")), false)
+	world_state_mutated.emit(String(r.get("message", "")))
+	return r
 
 
 func toggle_route_enabled() -> Dictionary:
-	if _session == null:
-		return {"ok": false, "error": "工作階段尚未建立"}
-	var has_route: bool = bool(_last_data.get("has_route", false))
-	if not has_route or _dirty:
-		var target_en: bool = true if not has_route else (not _draft_enabled)
-		return save_draft(target_en)
-	var res: Dictionary = _session.execute_toggle_player_auto_route(_fleet_id)
-	if not bool(res.get("ok", false)):
-		var err: String = String(res.get("error", "切換航線失敗"))
-		_set_status(err, true)
-		return res
-	_dirty = false
+	if _dirty or not bool(_last_data.get("has_route", false)):
+		return save_draft(not _draft_enabled, true)
+	var r: Dictionary = _session.execute_toggle_player_auto_route(_fleet_id, not _draft_enabled)
+	if not bool(r.get("ok", false)):
+		_set_status(String(r.get("error", "切換狀態失敗")), true)
+		return r
+	_draft_enabled = bool(r.get("enabled", _draft_enabled))
 	_reload_from_session(true)
-	var msg: String = String(res.get("message", "已切換自動航線狀態"))
-	_set_status(msg, false)
-	world_state_mutated.emit(msg)
-	return res
+	_set_status(String(r.get("message", "")), false)
+	world_state_mutated.emit(String(r.get("message", "")))
+	return r
 
 
 func clear_route() -> Dictionary:
-	if _session == null:
-		return {"ok": false, "error": "工作階段尚未建立"}
-	var has_route: bool = bool(_last_data.get("has_route", false))
-	if not has_route:
-		_draft_stops.clear()
-		_draft_enabled = false
-		_dirty = false
-		_rebuild_stops_ui()
-		_set_status("已清空草稿站點", false)
-		return {"ok": true, "message": "已清空草稿站點"}
-	var res: Dictionary = _session.execute_clear_player_auto_route(_fleet_id)
-	if not bool(res.get("ok", false)):
-		var err: String = String(res.get("error", "清空航線失敗"))
-		_set_status(err, true)
-		return res
+	var r: Dictionary = _session.execute_clear_player_auto_route(_fleet_id)
+	if not bool(r.get("ok", false)):
+		_set_status(String(r.get("error", "清空失敗")), true)
+		return r
+	_draft_stops = []
+	_draft_enabled = false
 	_dirty = false
+	_selected_stop_idx = 0
 	_reload_from_session(true)
-	var msg: String = String(res.get("message", "已清空自動航線"))
-	_set_status(msg, false)
-	world_state_mutated.emit(msg)
-	return res
-
-
-func _sanitize_copy(raw: String) -> String:
-	return raw.replace(" ｜ ", " · ").replace(" | ", " · ").replace("• ", "").replace("•", "").replace("就緒", "完備").replace("缺貨", "緊俏")
+	_set_status(String(r.get("message", "已清空站點")), false)
+	world_state_mutated.emit(String(r.get("message", "")))
+	return r
 
 
 func _set_status(msg: String, is_err: bool) -> void:
 	if _status_lbl == null:
 		return
-	var cleaned: String = _sanitize_copy(msg)
-	_status_lbl.text = cleaned
-	_status_lbl.visible = not cleaned.is_empty()
-	_status_lbl.add_theme_color_override("font_color", INK_LOSS if is_err else INK_SUB)
+	_status_lbl.text = msg
+	_status_lbl.visible = not msg.is_empty()
+	_status_lbl.add_theme_color_override("font_color", INK_LOSS if is_err else INK_PROFIT)
 
+
+# ---------------------------------------------------------------- 公開查詢 API（相容既有測試）
 
 func get_frame_panel() -> PanelContainer:
 	return _frame_panel
@@ -1523,8 +1845,14 @@ func get_draft_snapshot() -> Dictionary:
 		"auto_repair_enabled": _draft_auto_repair_enabled,
 		"auto_repair_threshold_pct": _draft_thr_pct,
 		"auto_repair_target_pct": _draft_tgt_pct,
+		"crew_refill_mode": _draft_crew_refill_mode,
+		"auto_refill_armory": _draft_auto_refill_armory,
+		"armory_max_price_text": _draft_armory_max_price_text,
+		"account_cash_reserve_floor_text": _draft_cash_floor_text,
+		"auto_pause_on_empty_loops": _draft_auto_pause_empty,
+		"empty_loop_pause_threshold": _draft_empty_threshold,
+		"combat_doctrine": _draft_combat_doctrine,
 		"stops": _draft_stops.duplicate(true),
-		"dirty": _dirty,
 	}
 
 
@@ -1535,17 +1863,24 @@ func get_controls() -> Dictionary:
 		"btn_save": _btn_save,
 		"btn_toggle": _btn_toggle,
 		"btn_clear": _btn_clear,
+		"btn_templates": _btn_templates,
+		"btn_add_stop": _btn_add_stop,
+		"btn_close": _btn_close,
+		"tab_bar": _tab_bar,
 		"chk_auto_repair": _chk_auto_repair,
 		"opt_repair_thr": _opt_repair_thr,
 		"opt_repair_tgt": _opt_repair_tgt,
-		"opt_tpl_port_a": _opt_tpl_port_a,
-		"opt_tpl_port_b": _opt_tpl_port_b,
-		"opt_tpl_good_ab": _opt_tpl_good_ab,
-		"opt_tpl_good_ba": _opt_tpl_good_ba,
-		"btn_apply_tpl": _btn_apply_tpl,
-		"btn_add_stop": _btn_add_stop,
-		"stops_vbox": _stops_vbox,
+		"opt_crew_refill": _opt_crew_refill,
+		"chk_auto_armory": _chk_auto_armory,
+		"edit_armory_px": _edit_armory_px,
+		"edit_cash_floor": _edit_cash_floor,
+		"opt_doctrine": _opt_doctrine,
+		"chk_empty_pause": _chk_empty_pause,
+		"income_stmt": _income_stmt,
+		"btn_reset_pnl": _btn_reset_pnl,
+		"hull_bar": _hull_bar,
+		"cargo_bar": _cargo_bar,
 		"logs_vbox": _logs_vbox,
+		"stops_chain_vbox": _stops_chain_vbox,
 		"status_lbl": _status_lbl,
-		"close_btn": _btn_close,
 	}

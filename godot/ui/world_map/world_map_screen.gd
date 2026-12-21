@@ -436,6 +436,8 @@ func _on_notice_activated(nid: int) -> void:
 		open_exclusive_modal(MODAL_SHIPYARD, {"port_id": tid})
 	elif tk == "yamen":
 		open_exclusive_modal(MODAL_CITY_YAMEN, {"port_id": tid})
+	elif tk == "auto_route":
+		open_auto_route_modal(tid)
 
 
 func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void:

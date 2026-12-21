@@ -238,8 +238,10 @@ class PirateDirector:
                 if p_det > 0 and m_det >= p_det * self._config.deterrence_avoid_multiplier:
                     self._deterred_count += 1
                     continue
-                # 觸發海戰（AI 商隊啟用 auto_delegate）
-                auto_del = (fl.owner_account.account_type is AccountType.TRADER)
+                # 觸發海戰（AI 商隊或執行自動航線之玩家船隊啟用 auto_delegate）
+                auto_route = world.get_player_auto_route(fl.fleet_id) if fl.owner_account.account_type is AccountType.PLAYER else None
+                has_active_route = auto_route is not None and bool(getattr(auto_route, "enabled", False))
+                auto_del = (fl.owner_account.account_type is AccountType.TRADER) or has_active_route
                 node_obj = world.sea_chart.get_node(band.chokepoint_id)
                 loc_lbl = (
                     f"{node_obj.name_zh_tw}海域"
@@ -258,6 +260,34 @@ class PirateDirector:
                     current_tick=current_tick,
                     auto_delegate=auto_del,
                 )
+                if has_active_route:
+                    from silver_sim.auto_route import (
+                        COMBAT_DOCTRINE_ARMED_ENGAGE,
+                        COMBAT_DOCTRINE_ESCORT_RETREAT,
+                        COMBAT_DOCTRINE_RANSOM_PARLEY,
+                    )
+                    from silver_sim.naval_combat import CombatOrder
+                    doctrine = str(getattr(auto_route, "combat_doctrine", COMBAT_DOCTRINE_ESCORT_RETREAT))
+                    if doctrine == COMBAT_DOCTRINE_RANSOM_PARLEY:
+                        nc.request_ransom(battle.battle_id)
+                    else:
+                        for ms in battle.merchant_ships:
+                            cannons_n = int(ms.ship_type.cannons)
+                            if cannons_n <= 0:
+                                nc.set_ship_order(battle.battle_id, ms.ship_id, CombatOrder.RETREAT)
+                            elif doctrine == COMBAT_DOCTRINE_ARMED_ENGAGE:
+                                nc.set_ship_order(
+                                    battle.battle_id,
+                                    ms.ship_id,
+                                    CombatOrder.BOARD if ms.ship_type.boarding_mult >= Fraction(6, 5) else CombatOrder.SKIRMISH,
+                                )
+                            else:
+                                # escort_screen_retreat：帶炮護航船斷後掩護無炮商船撤離
+                                nc.set_ship_order(
+                                    battle.battle_id,
+                                    ms.ship_id,
+                                    CombatOrder.BOARD if ms.ship_type.boarding_mult >= Fraction(6, 5) else CombatOrder.SKIRMISH,
+                                )
                 band.in_combat = True
                 self._encounters_triggered += 1
                 started_battle_ids.append(battle.battle_id)

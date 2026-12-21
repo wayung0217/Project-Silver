@@ -643,29 +643,75 @@ class MultiCityWorld:
 
     # === 玩家自動循環貿易航線管理（§7.4） ===
 
+    def _fleet_pnl_snapshot(self, fleet_id: str) -> dict[str, int] | None:
+        if self._accounting_engine is None:
+            return None
+        b = self._accounting_engine.fleet_bucket_of(fleet_id)
+        return {
+            "sales_revenue_raw": int(b.sales_revenue_raw),
+            "cogs_raw": int(b.cogs_raw),
+            "trade_tax_raw": int(b.trade_tax_raw),
+            "crew_wages_raw": int(b.crew_wages_raw),
+            "ship_repair_raw": int(b.ship_repair_raw),
+            "sailor_recruitment_raw": int(b.sailor_recruitment_raw),
+            "armory_supply_raw": int(b.armory_supply_raw),
+            "lighterage_fee_raw": int(b.lighterage_fee_raw),
+        }
+
+    def _sync_route_pnl(self, fleet_id: str, *, apply_delta: bool) -> None:
+        route = self._auto_routes.get(fleet_id)
+        if route is None:
+            return
+        snap = self._fleet_pnl_snapshot(fleet_id)
+        if snap is not None:
+            route.sync_route_pnl_from_fleet_bucket(snap, apply_delta=apply_delta)
+
+    def _has_active_player_auto_route(self, fleet: Fleet) -> bool:
+        if fleet.owner_account.account_type is not AccountType.PLAYER:
+            return False
+        route = self._auto_routes.get(fleet.fleet_id)
+        return route is not None and route.enabled
+
     def set_player_auto_route(
-        self, fleet_id: str, auto_route: PlayerAutoRoute
+        self, fleet_id: str, auto_route: PlayerAutoRoute, *, preserve_pnl: bool = False
     ) -> None:
         fleet = self._fleet_registry.get_fleet(fleet_id)
         if fleet.owner_account.account_type is not AccountType.PLAYER:
             raise FleetOwnershipError(
                 f"Cannot attach PlayerAutoRoute to non-player fleet {fleet_id!r}"
             )
+        prev = self._auto_routes.get(fleet_id)
+        snap = self._fleet_pnl_snapshot(fleet_id)
+        if preserve_pnl and prev is not None:
+            if snap is not None:
+                prev.sync_route_pnl_from_fleet_bucket(snap, apply_delta=prev.enabled)
+            auto_route._route_pnl_bucket = dict(prev.route_pnl_bucket)  # noqa: SLF001
+            auto_route._pnl_last_snapshot = dict(snap) if snap is not None else None  # noqa: SLF001
+        else:
+            auto_route.reset_route_pnl_stats(snap)
         self._auto_routes[fleet_id] = auto_route
 
     def get_player_auto_route(self, fleet_id: str) -> PlayerAutoRoute | None:
         return self._auto_routes.get(fleet_id)
 
+    def reset_player_auto_route_pnl(self, fleet_id: str) -> None:
+        route = self._auto_routes.get(fleet_id)
+        if route is None:
+            raise KeyError(f"No auto route attached to fleet {fleet_id!r}")
+        route.reset_route_pnl_stats(self._fleet_pnl_snapshot(fleet_id))
+
     def pause_player_auto_route(self, fleet_id: str) -> None:
         route = self._auto_routes.get(fleet_id)
         if route is None:
             raise KeyError(f"No auto route attached to fleet {fleet_id!r}")
+        self._sync_route_pnl(fleet_id, apply_delta=route.enabled)
         route.pause()
 
     def resume_player_auto_route(self, fleet_id: str) -> None:
         route = self._auto_routes.get(fleet_id)
         if route is None:
             raise KeyError(f"No auto route attached to fleet {fleet_id!r}")
+        self._sync_route_pnl(fleet_id, apply_delta=False)
         route.resume()
 
     def clear_player_auto_route(self, fleet_id: str) -> None:
@@ -1345,6 +1391,8 @@ class MultiCityWorld:
         if self._accounting_engine is not None:
             self._accounting_engine.record_crew_wages(tuple(crew_payments))
             self._accounting_engine.record_daily_fleet_capital(self)
+            for ar_fid, ar_route in self._auto_routes.items():
+                self._sync_route_pnl(ar_fid, apply_delta=ar_route.enabled)
 
         # Stage 1：五大通商圈港務工程竣工／180 日特許商首委任／AI 商首 2x 升級／90 日官府採辦與上貢
         # 必須於 review_fleet_expansions 前執行，確保當日 TREASURY_TRIBUTE / CONSTRUCTION_COST 分錄
@@ -1547,6 +1595,7 @@ class MultiCityWorld:
                         and self._tavern_manager.enabled
                         and fl.current_port_id is not None
                         and fl.current_port_id in self._cities
+                        and not self._has_active_player_auto_route(fl)
                     ):
                         self._tavern_manager.auto_resupply_docked_fleet(
                             self, fl, fl.current_port_id, day_index
@@ -1604,6 +1653,8 @@ class MultiCityWorld:
                         port_min_stay_ticks=self._config.port_min_stay_ticks,
                         accounting_engine=self._accounting_engine,
                     )
+                    if self._has_active_player_auto_route(arrived_fl):
+                        self._sync_route_pnl(arrived_fl.fleet_id, apply_delta=True)
             if timings is not None:
                 acct_lt_delta = max(
                     0.0,
@@ -1649,7 +1700,11 @@ class MultiCityWorld:
             for fl in docked_fleets:
                 if fl.in_combat:
                     continue
-                if self._tavern_manager is not None and self._tavern_manager.enabled:
+                if (
+                    self._tavern_manager is not None
+                    and self._tavern_manager.enabled
+                    and not self._has_active_player_auto_route(fl)
+                ):
                     self._tavern_manager.auto_resupply_docked_fleet(
                         self, fl, port_id, day_index
                     )
@@ -1684,7 +1739,10 @@ class MultiCityWorld:
                             sell_unified=_auto_sell_unified,
                             hull_repair_manager=self._hull_repair_manager,
                             phase_timings=timings,
+                            world_ref=self,
+                            tavern_manager=self._tavern_manager,
                         )
+                        self._sync_route_pnl(fl.fleet_id, apply_delta=True)
                         if recs:
                             auto_records.append((fl.fleet_id, recs))
                         if next_port is not None and fl.has_min_crew_to_depart:

@@ -182,7 +182,8 @@ func recruit_sailors(
 		fleet_id: String,
 		requested_count: int,
 		ship_id: String = "",
-		round_index: int = 0) -> Dictionary:
+		round_index: int = 0,
+		cash_reserve_floor_raw: int = 0) -> Dictionary:
 	if not enabled():
 		return {"ok": false, "error": "tavern_disabled", "message": "酒館系統未啟用"}
 	if requested_count <= 0:
@@ -226,7 +227,8 @@ func recruit_sailors(
 	var unit_raw: int = _money_raw_city_receives(_config["recruit_fee_per_sailor"] as Array)
 	var ledger: Ledger = world.call("ledger")
 	var bal_raw: int = ledger.balance_of(fleet.owner_account_idx)
-	var max_afford: int = requested_count if unit_raw <= 0 else (bal_raw / unit_raw if bal_raw > 0 else 0)
+	var usable_raw: int = maxi(0, bal_raw - maxi(0, cash_reserve_floor_raw))
+	var max_afford: int = requested_count if unit_raw <= 0 else (usable_raw / unit_raw if usable_raw > 0 else 0)
 	if max_afford <= 0:
 		return {"ok": false, "error": "insufficient_funds", "message": "庫銀不足以支付招募安家銀"}
 
@@ -311,7 +313,8 @@ func supply_fleet_armory(
 		fleet_id: String,
 		desired_weapon_units: int,
 		max_unit_price_raw: int = -1,
-		round_index: int = 0) -> Dictionary:
+		round_index: int = 0,
+		cash_reserve_floor_raw: int = 0) -> Dictionary:
 	if not enabled():
 		return {"ok": false, "error": "tavern_disabled", "message": "酒館與軍械系統未啟用"}
 	var fl_reg: Fleet.FleetRegistry = world.call("fleet_registry")
@@ -377,6 +380,7 @@ func supply_fleet_armory(
 			has_weapons = true
 			break
 	var ledger: Ledger = world.call("ledger")
+	var reserve_floor: int = maxi(0, cash_reserve_floor_raw)
 	if remain_units > 0 and has_weapons:
 		for _i in range(remain_units):
 			if mkt.city_warehouse.quantity_of(WEAPON_GOOD_ID) < _qty_scale:
@@ -387,7 +391,7 @@ func supply_fleet_armory(
 			var unit_total_raw: int = int(quote["trade_amount_raw"]) + int(quote["tax_amount_raw"])
 			if unit_total_raw > price_cap_raw:
 				break
-			if ledger.balance_of(fleet.owner_account_idx) < unit_total_raw:
+			if ledger.balance_of(fleet.owner_account_idx) - reserve_floor < unit_total_raw:
 				break
 			var rcpt: Dictionary = mkt.buy_from_city(eff_round, fleet.owner_account_idx, WEAPON_GOOD_ID, _qty_scale, null, fleet_id)
 			if rcpt.is_empty():

@@ -6926,6 +6926,240 @@ func _resolve_player_fleet_for_autoroute(fleet_id: String) -> Fleet.FleetInstanc
 	return fleets[0] as Fleet.FleetInstance
 
 
+func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
+	var base_bf: Array = good_base_price_bf(good_id)
+	var m_scale_bf: Array = BigFrac.from_int(money_scale())
+	var base_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(base_bf, m_scale_bf))
+	var base_txt: String = format_money_raw(base_raw, HUD_SILVER_DECIMALS)
+	if _world == null or port_id.is_empty():
+		return {
+			"tier": "fog",
+			"has_bead": false,
+			"bead_pct": 50,
+			"price_raw": 0,
+			"base_raw": base_raw,
+			"base_text": base_txt,
+			"label": "市情未探明（基準 %s）" % base_txt,
+		}
+	var sim: SingleCitySimulation = _world.get_city(port_id)
+	if sim == null:
+		return {
+			"tier": "fog",
+			"has_bead": false,
+			"bead_pct": 50,
+			"price_raw": 0,
+			"base_raw": base_raw,
+			"base_text": base_txt,
+			"label": "市情未探明（基準 %s）" % base_txt,
+		}
+	if has_live_port_access(port_id):
+		var cur_bf: Array = BigFrac.from_int_frac(sim.market().current_price(good_id))
+		var cur_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(cur_bf, m_scale_bf))
+		var cur_txt: String = format_money_raw(cur_raw, HUD_SILVER_DECIMALS)
+		var ratio_pct: int = 50
+		if base_raw > 0:
+			var r_bf: Array = BigFrac.mul(BigFrac.div(cur_bf, base_bf), BigFrac.from_int(100))
+			ratio_pct = clampi(BigFrac.floor_int(r_bf) - 50, 0, 100)
+		return {
+			"tier": "live",
+			"has_bead": true,
+			"bead_pct": ratio_pct,
+			"price_raw": cur_raw,
+			"base_raw": base_raw,
+			"price_text": cur_txt,
+			"base_text": base_txt,
+			"label": "現價 %s 兩（基準 %s）" % [cur_txt, base_txt],
+		}
+	var bi_v: Variant = _built.get("broker_intel", null)
+	if bi_v is BrokerIntel:
+		var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
+		var o_snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
+		if o_snap != null and o_snap.observed_tick > 0:
+			var tpd: int = maxi(1, ticks_per_day())
+			var age_days: int = maxi(0, _world.current_tick() - o_snap.observed_tick) / tpd
+			var px_map: Dictionary = o_snap.prices
+			if px_map.has(good_id):
+				var old_bf: Array = BigFrac.from_int_frac(px_map[good_id] as PackedInt64Array)
+				var old_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(old_bf, m_scale_bf))
+				var old_txt: String = format_money_raw(old_raw, HUD_SILVER_DECIMALS)
+				return {
+					"tier": "delayed",
+					"has_bead": false,
+					"bead_pct": 50,
+					"age_days": age_days,
+					"price_raw": old_raw,
+					"base_raw": base_raw,
+					"price_text": old_txt,
+					"base_text": base_txt,
+					"label": "舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt],
+				}
+	return {
+		"tier": "fog",
+		"has_bead": false,
+		"bead_pct": 50,
+		"price_raw": 0,
+		"base_raw": base_raw,
+		"base_text": base_txt,
+		"label": "市情未探明（基準 %s）" % base_txt,
+	}
+
+
+func _estimate_leg_voyage_ticks(fl: Fleet.FleetInstance, from_pid: String, to_pid: String) -> int:
+	if _world == null or from_pid.is_empty() or to_pid.is_empty() or from_pid == to_pid:
+		return 0
+	var sc: SeaChart = _world.sea_chart()
+	var rt_r: Dictionary = sc.shortest_route(from_pid, to_pid)
+	if not bool(rt_r.get("ok", false)):
+		return 0
+	var rt_d: Dictionary = rt_r["route"] as Dictionary
+	var dist_bf: Array = BigFrac.from_int_frac(rt_d["total"] as PackedInt64Array)
+	var spd_if: PackedInt64Array = fl.effective_speed_cells_per_tick()
+	var spd_bf: Array = BigFrac.from_int_frac(spd_if) if spd_if[0] > 0 else BigFrac.make_ints(1, 2)
+	var min_v: int = int(_world.config().get("min_voyage_ticks", 1))
+	return maxi(min_v, BigFrac.ceil_int(BigFrac.div(dist_bf, spd_bf)))
+
+
+func compute_auto_route_loop_metrics(fleet_id: String, stop_port_ids: Array) -> Dictionary:
+	var out: Dictionary = {
+		"loop_total_days": -1,
+		"loop_total_ticks": 0,
+		"loop_sailor_wages_raw": 0,
+		"loop_lighterage_fee_raw": 0,
+		"leg_days_by_stop": [],
+	}
+	if _world == null or stop_port_ids.is_empty():
+		return out
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return out
+	var tpd: int = maxi(1, ticks_per_day())
+	var stay_ticks: int = int(_world.config().get("port_min_stay_ticks", 8))
+	var lt_mgr: HarborLighterage = _world.harbor_lighterage_manager()
+	var deep_cap: PackedInt64Array = IntFrac.zero()
+	var has_deep: bool = false
+	for sh_v in fl.ships:
+		var sh: Dictionary = sh_v as Dictionary
+		var st_d: Dictionary = sh.get("ship_type", {}) as Dictionary
+		if String(st_d.get("draft_class", sh.get("draft_class", ""))) == HarborLighterage.DEPTH_DEEP:
+			has_deep = true
+			var cap_v: Variant = st_d.get("cargo_capacity", sh.get("cargo_capacity", IntFrac.zero()))
+			deep_cap = IntFrac.add(deep_cap, cap_v as PackedInt64Array)
+	var leg_days: Array = []
+	var total_ticks: int = 0
+	var total_lt_raw: int = 0
+	var n: int = stop_port_ids.size()
+	for i in range(n):
+		var cur_pid: String = String(stop_port_ids[i])
+		var prev_pid: String = String(stop_port_ids[(i - 1 + n) % n])
+		var v_ticks: int = _estimate_leg_voyage_ticks(fl, prev_pid, cur_pid) if n >= 2 else 0
+		leg_days.append(maxi(1, (v_ticks + tpd - 1) / tpd) if v_ticks > 0 else 0)
+		if n >= 2:
+			var lt_extra_ticks: int = 0
+			if lt_mgr != null and lt_mgr.is_enabled() and has_deep and city_harbor_depth(cur_pid) == "shallow":
+				var lt_est: Dictionary = lt_mgr.estimate_arrival_penalty(true, deep_cap, cur_pid)
+				if not lt_est.has("error"):
+					total_lt_raw += int(lt_est.get("fee_raw", 0))
+					lt_extra_ticks = int(lt_est.get("extra_ticks", 0))
+			total_ticks += v_ticks + maxi(stay_ticks, lt_extra_ticks)
+	out["leg_days_by_stop"] = leg_days
+	if n >= 2:
+		var total_days: int = maxi(1, (total_ticks + tpd - 1) / tpd)
+		var daily_wage_bf: Array = BigFrac.from_int_frac(_world.config().get("crew_wage_per_sailor_per_day", IntFrac.zero()) as PackedInt64Array)
+		var daily_wage_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(BigFrac.mul(daily_wage_bf, BigFrac.from_int(fl.total_crew)), BigFrac.from_int(money_scale())))
+		out["loop_total_days"] = total_days
+		out["loop_total_ticks"] = total_ticks
+		out["loop_sailor_wages_raw"] = maxi(0, daily_wage_raw * total_days)
+		out["loop_lighterage_fee_raw"] = maxi(0, total_lt_raw)
+	return out
+
+
+func list_auto_route_templates(exclude_fleet_id: String = "") -> Array:
+	var out: Array = []
+	for t_v in _saved_auto_route_templates:
+		if t_v is Dictionary:
+			out.append((t_v as Dictionary).duplicate(true))
+	if _world != null:
+		for pf_v in all_player_fleets():
+			var pf: Fleet.FleetInstance = pf_v
+			if pf.fleet_id == exclude_fleet_id:
+				continue
+			var insp: Dictionary = _world.inspect_player_auto_route(pf.fleet_id)
+			if bool(insp.get("ok", false)) and bool(insp.get("has_route", false)):
+				var ar_d: Dictionary = insp["auto_route"] as Dictionary
+				var st_names: PackedStringArray = PackedStringArray()
+				for s_v in (ar_d.get("stops", []) as Array):
+					st_names.append(node_name_zh(String((s_v as Dictionary).get("port_id", ""))))
+				out.append({
+					"template_id": "fleet:%s" % pf.fleet_id,
+					"source": "fleet",
+					"name": "複製他隊：%s（%s）" % [fleet_display_name(pf), " → ".join(st_names)],
+					"fleet_id": pf.fleet_id,
+					"spec": build_fleet_auto_route_ui_data(pf.fleet_id),
+				})
+	return out
+
+
+func save_auto_route_template(tpl_name: String, draft_spec: Dictionary) -> Dictionary:
+	var nm: String = tpl_name.strip_edges()
+	if nm.is_empty():
+		return {"ok": false, "error": "範本名稱不可為空"}
+	var stops: Array = draft_spec.get("stops", []) as Array
+	if stops.size() < AutoRoute.MIN_ROUTE_STOPS:
+		return {"ok": false, "error": "至少需要 %d 個停靠站才可儲存範本" % AutoRoute.MIN_ROUTE_STOPS}
+	_auto_route_template_seq += 1
+	var tid: String = "tpl_%d" % _auto_route_template_seq
+	var entry: Dictionary = {
+		"template_id": tid,
+		"source": "saved",
+		"name": nm,
+		"spec": {
+			"route_name": nm,
+			"auto_repair_enabled": bool(draft_spec.get("auto_repair_enabled", true)),
+			"auto_repair_threshold_pct": int(draft_spec.get("auto_repair_threshold_pct", 70)),
+			"auto_repair_target_pct": int(draft_spec.get("auto_repair_target_pct", 100)),
+			"crew_refill_mode": String(draft_spec.get("crew_refill_mode", AutoRoute.CREW_REFILL_MIN)),
+			"auto_refill_armory": bool(draft_spec.get("auto_refill_armory", false)),
+			"armory_max_price_text": String(draft_spec.get("armory_max_price_text", "90.00")),
+			"account_cash_reserve_floor_text": String(draft_spec.get("account_cash_reserve_floor_text", "0.00")),
+			"auto_pause_on_empty_loops": bool(draft_spec.get("auto_pause_on_empty_loops", true)),
+			"empty_loop_pause_threshold": int(draft_spec.get("empty_loop_pause_threshold", 2)),
+			"combat_doctrine": String(draft_spec.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE)),
+			"stops": stops.duplicate(true),
+		},
+	}
+	_saved_auto_route_templates.append(entry)
+	return {"ok": true, "template_id": tid, "message": "已儲存航線範本「%s」" % nm}
+
+
+func delete_auto_route_template(tpl_id: String) -> Dictionary:
+	for i in range(_saved_auto_route_templates.size()):
+		if String((_saved_auto_route_templates[i] as Dictionary).get("template_id", "")) == tpl_id:
+			_saved_auto_route_templates.remove_at(i)
+			return {"ok": true}
+	return {"ok": false, "error": "找不到指定範本"}
+
+
+func execute_reset_auto_route_pnl(fleet_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var res: Dictionary = _world.reset_player_auto_route_pnl(fleet_id)
+	if not bool(res.get("ok", false)):
+		return {"ok": false, "error": "尚無自動航線統計可重置"}
+	return {"ok": true, "message": "已重置本航線累計損益統計"}
+
+
+func _format_effective_tax_pct_text(port_id: String) -> String:
+	if _world == null:
+		return "0.00%"
+	var sim: SingleCitySimulation = _world.get_city(port_id)
+	if sim == null:
+		return "0.00%"
+	var tax_if: PackedInt64Array = sim.market().effective_trade_tax_rate(_player_account_ref)
+	var pct_bf: Array = BigFrac.mul(BigFrac.from_int_frac(tax_if), BigFrac.from_int(10000))
+	var bps_int: int = BigFrac.round_half_to_even_int(pct_bf)
+	return "%d.%02d%%" % [bps_int / 100, absi(bps_int % 100)]
+
+
 func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 	if _world == null or not is_ready():
 		return {"ok": false, "error": "世界尚未初始化"}
@@ -6935,8 +7169,15 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 
 	var rules: Dictionary = _world.player_industry_rules()
 	var ar_cfg: Dictionary = rules.get("auto_route", {}) as Dictionary
-	var def_thr: int = int(ar_cfg.get("default_repair_threshold_pct", AUTOROUTE_DEFAULT_THR_PCT))
-	var def_tgt: int = int(ar_cfg.get("default_repair_target_pct", AUTOROUTE_DEFAULT_TGT_PCT))
+	var def_thr: int = int(ar_cfg.get("default_repair_threshold_pct", 70))
+	var def_tgt: int = int(ar_cfg.get("default_repair_target_pct", 100))
+	var def_crew_mode: String = String(ar_cfg.get("default_crew_refill_mode", AutoRoute.CREW_REFILL_MIN))
+	var def_armory_en: bool = bool(ar_cfg.get("default_auto_refill_armory", false))
+	var def_armory_px_raw: int = int(ar_cfg.get("default_armory_max_price_raw", AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW))
+	var def_empty_thr: int = int(ar_cfg.get("default_empty_loop_pause_threshold", AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD))
+	var def_doctrine: String = String(ar_cfg.get("default_combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+	var def_cash_floor_raw: int = int(ar_cfg.get("default_account_cash_reserve_floor_raw", 0))
+	var def_min_margin_bps: int = int(ar_cfg.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 
 	var card: Dictionary = build_fleet_sidebar_card_data(fl)
 	var detail: Dictionary = build_fleet_status_detail(fl)
@@ -6954,6 +7195,16 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 	var auto_repair_enabled: bool = true
 	var thr_pct: int = def_thr
 	var tgt_pct: int = def_tgt
+	var crew_refill_mode: String = def_crew_mode
+	var auto_refill_armory: bool = def_armory_en
+	var armory_max_price_raw: int = def_armory_px_raw
+	var account_cash_reserve_floor_raw: int = def_cash_floor_raw
+	var auto_pause_on_empty_loops: bool = true
+	var empty_loop_pause_threshold: int = def_empty_thr
+	var combat_doctrine: String = def_doctrine
+	var consecutive_empty_loops: int = 0
+	var last_pause_reason: String = ""
+	var pnl_bucket: Dictionary = AutoRoute.empty_route_pnl_bucket()
 	var ui_stops: Array = []
 	var recent_logs: Array = []
 
@@ -6972,6 +7223,17 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		auto_repair_enabled = bool(ar_d.get("auto_repair_enabled", true))
 		thr_pct = _auto_route_ratio_to_pct(ar_d.get("auto_repair_threshold_ratio", null), def_thr)
 		tgt_pct = _auto_route_ratio_to_pct(ar_d.get("auto_repair_target_ratio", null), def_tgt)
+		crew_refill_mode = String(ar_d.get("crew_refill_mode", def_crew_mode))
+		auto_refill_armory = bool(ar_d.get("auto_refill_armory", def_armory_en))
+		armory_max_price_raw = int(ar_d.get("armory_max_price_raw", def_armory_px_raw))
+		account_cash_reserve_floor_raw = int(ar_d.get("account_cash_reserve_floor_raw", def_cash_floor_raw))
+		auto_pause_on_empty_loops = bool(ar_d.get("auto_pause_on_empty_loops", true))
+		empty_loop_pause_threshold = maxi(1, int(ar_d.get("empty_loop_pause_threshold", def_empty_thr)))
+		combat_doctrine = String(ar_d.get("combat_doctrine", def_doctrine))
+		consecutive_empty_loops = int(ar_d.get("consecutive_empty_loops", 0))
+		last_pause_reason = String(ar_d.get("last_pause_reason", ""))
+		if ar_d.get("route_pnl_bucket", null) is Dictionary:
+			pnl_bucket = (ar_d["route_pnl_bucket"] as Dictionary).duplicate(true)
 		recent_logs = format_auto_route_recent_logs(ar_d.get("recent_logs", []) as Array)
 
 		var raw_stops: Array = ar_d.get("stops", []) as Array
@@ -6985,9 +7247,9 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 				var gid: String = String(act.get("good_id", ""))
 				var q_raw_v: Variant = act.get("quantity_raw", null)
 				var is_unlim: bool = (q_raw_v == null)
-				var q_units: int = 0
-				if not is_unlim:
-					q_units = maxi(1, int(q_raw_v) / qs)
+				var q_units: int = 0 if is_unlim else maxi(1, int(q_raw_v) / qs)
+				var fill_v: Variant = act.get("fill_up_to_qty_raw", null)
+				var keep_v: Variant = act.get("keep_floor_qty_raw", null)
 				ui_actions.append({
 					"action_type": String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET)),
 					"good_id": gid,
@@ -6995,6 +7257,12 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 					"unlimited_qty": is_unlim,
 					"qty_units": q_units,
 					"price_limit_text": format_auto_route_price_limit(act.get("price_limit", null)),
+					"fill_up_enabled": fill_v != null,
+					"fill_up_to_units": 0 if fill_v == null else maxi(0, int(fill_v) / qs),
+					"keep_floor_enabled": keep_v != null,
+					"keep_floor_units": 0 if keep_v == null else maxi(0, int(keep_v) / qs),
+					"protect_cost_basis": bool(act.get("protect_cost_basis", false)),
+					"min_margin_bps": int(act.get("min_margin_bps", def_min_margin_bps)),
 				})
 			var st_specs: Array = city_specialty_goods_summary(pid)
 			var st_spec_names: PackedStringArray = PackedStringArray()
@@ -7008,11 +7276,21 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 				"depth_short": "深" if depth == "deep" else "淺",
 				"has_warehouse": _world.get_player_warehouse(pid, _player_id) != null,
 				"lighterage_warn": fl.has_deep_draft_ship and depth == "shallow",
+				"effective_tax_text": _format_effective_tax_pct_text(pid),
 				"specialty_goods": st_specs,
 				"specialty_names_text": "、".join(st_spec_names) if not st_spec_names.is_empty() else "—",
 				"actions": ui_actions,
 			})
 
+	var stop_pids: Array = []
+	for s_v in ui_stops:
+		stop_pids.append(String((s_v as Dictionary)["port_id"]))
+	var loop_metrics: Dictionary = compute_auto_route_loop_metrics(fl.fleet_id, stop_pids)
+	var leg_days_arr: Array = loop_metrics.get("leg_days_by_stop", []) as Array
+	for i in range(ui_stops.size()):
+		(ui_stops[i] as Dictionary)["leg_days_from_prev"] = int(leg_days_arr[i]) if i < leg_days_arr.size() else 0
+
+	var last_pid: String = stop_pids[stop_pids.size() - 1] if not stop_pids.is_empty() else (String(card["current_port_id"]) if not String(card["current_port_id"]).is_empty() else _player_home_port_id)
 	var port_opts: Array = []
 	for cid_v in all_city_ids_sorted():
 		var cid: String = String(cid_v)
@@ -7021,12 +7299,16 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		var c_spec_names: PackedStringArray = PackedStringArray()
 		for cs_v in c_specs:
 			c_spec_names.append(String((cs_v as Dictionary).get("name_zh", "")))
+		var v_ticks: int = _estimate_leg_voyage_ticks(fl, last_pid, cid)
+		var tpd: int = maxi(1, ticks_per_day())
 		port_opts.append({
 			"city_id": cid,
 			"name_zh": node_name_zh(cid),
 			"depth_short": "深" if c_depth == "deep" else "淺",
 			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
 			"lighterage_warn": fl.has_deep_draft_ship and c_depth == "shallow",
+			"effective_tax_text": _format_effective_tax_pct_text(cid),
+			"leg_days_from_prev": maxi(1, (v_ticks + tpd - 1) / tpd) if v_ticks > 0 else 0,
 			"specialty_goods": c_specs,
 			"specialty_names_text": "、".join(c_spec_names) if not c_spec_names.is_empty() else "—",
 		})
@@ -7035,16 +7317,18 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 	for g_v in _active_goods_list:
 		var g: Dictionary = g_v as Dictionary
 		var gid_s: String = String(g["good_id"])
+		var b_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(good_base_price_bf(gid_s), BigFrac.from_int(money_scale())))
 		good_opts.append({
 			"good_id": gid_s,
 			"name_zh": good_name_zh(gid_s),
+			"base_price_text": format_money_raw(b_raw, HUD_SILVER_DECIMALS),
 		})
 
 	var action_opts: Array = [
-		{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "label": "市場賣出", "uses_price": true, "needs_warehouse": false},
 		{"action_type": AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, "label": "卸入商棧", "uses_price": false, "needs_warehouse": true},
-		{"action_type": AutoRoute.ACTION_BUY_FROM_MARKET, "label": "市場買入", "uses_price": true, "needs_warehouse": false},
+		{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "label": "市場賣出", "uses_price": true, "needs_warehouse": false},
 		{"action_type": AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, "label": "商棧裝船", "uses_price": false, "needs_warehouse": true},
+		{"action_type": AutoRoute.ACTION_BUY_FROM_MARKET, "label": "市場買入", "uses_price": true, "needs_warehouse": false},
 	]
 
 	var fleet_list: Array = []
@@ -7055,6 +7339,11 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 			"display_name": fleet_display_name(pf),
 			"badge": fleet_status_badge(pf),
 		})
+
+	var total_cannons: int = 0
+	for sh_v in fl.ships:
+		total_cannons += int(((sh_v as Dictionary)["ship_type"] as Dictionary).get("cannons", 0))
+	var det_int: int = BigFrac.floor_int(BigFrac.from_int_frac(fl.total_deterrence_rating))
 
 	var c_used_bf: Array = card["cargo_used_bf"] as Array
 	var c_cap_bf: Array = card["cargo_cap_bf"] as Array
@@ -7074,6 +7363,13 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"cargo_cap_int": c_cap_int,
 		"cargo_used_exact_text": _format_trimmed_big_frac(c_used_bf, 2),
 		"cargo_text": "%d / %d 格" % [c_used_int, c_cap_int],
+		"crew_count": fl.total_crew,
+		"min_crew": fl.total_min_crew,
+		"max_crew": fl.total_max_crew,
+		"cannon_count": total_cannons,
+		"deterrence_int": det_int,
+		"armory_pts": fl.armory_pts,
+		"armory_cap": fl.armory_pts_cap,
 		"has_deep_draft_ship": fl.has_deep_draft_ship,
 		"has_route": has_route,
 		"route_name": route_name,
@@ -7087,6 +7383,21 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"auto_repair_enabled": auto_repair_enabled,
 		"auto_repair_threshold_pct": thr_pct,
 		"auto_repair_target_pct": tgt_pct,
+		"crew_refill_mode": crew_refill_mode,
+		"auto_refill_armory": auto_refill_armory,
+		"armory_max_price_raw": armory_max_price_raw,
+		"armory_max_price_text": format_money_raw(armory_max_price_raw, HUD_SILVER_DECIMALS),
+		"account_cash_reserve_floor_raw": account_cash_reserve_floor_raw,
+		"account_cash_reserve_floor_text": format_money_raw(account_cash_reserve_floor_raw, HUD_SILVER_DECIMALS),
+		"auto_pause_on_empty_loops": auto_pause_on_empty_loops,
+		"empty_loop_pause_threshold": empty_loop_pause_threshold,
+		"combat_doctrine": combat_doctrine,
+		"consecutive_empty_loops": consecutive_empty_loops,
+		"last_pause_reason": last_pause_reason,
+		"route_pnl_bucket": pnl_bucket,
+		"loop_metrics": loop_metrics,
+		"default_min_margin_bps": def_min_margin_bps,
+		"templates": list_auto_route_templates(fl.fleet_id),
 		"stops": ui_stops,
 		"recent_logs": recent_logs,
 		"port_options": port_opts,
@@ -7263,11 +7574,22 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 				if not bool(p_res.get("ok", false)):
 					return {"ok": false, "error": "第 %d 站第 %d 筆（%s）：%s" % [i + 1, a_idx + 1, good_name_zh(gid), String(p_res.get("error", "限價錯誤"))]}
 				px_limit_v = p_res.get("big_frac", null)
+			var fill_up_raw_v: Variant = null
+			if act_type == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE and bool(a_d.get("fill_up_enabled", false)):
+				fill_up_raw_v = maxi(0, int(a_d.get("fill_up_to_units", 0))) * qs
+			var keep_floor_raw_v: Variant = null
+			if act_type == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE and bool(a_d.get("keep_floor_enabled", false)):
+				keep_floor_raw_v = maxi(0, int(a_d.get("keep_floor_units", 0))) * qs
+			var def_margin_bps: int = int(ar_cfg.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 			core_acts.append({
 				"action_type": act_type,
 				"good_id": gid,
 				"quantity_raw": q_raw_v,
 				"price_limit": px_limit_v,
+				"fill_up_to_qty_raw": fill_up_raw_v,
+				"keep_floor_qty_raw": keep_floor_raw_v,
+				"protect_cost_basis": bool(a_d.get("protect_cost_basis", false)) if act_type == AutoRoute.ACTION_SELL_TO_MARKET else false,
+				"min_margin_bps": int(a_d.get("min_margin_bps", def_margin_bps)),
 			})
 		core_stops.append({"port_id": pid, "actions": core_acts})
 
@@ -7286,6 +7608,34 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 				start_idx = k
 				break
 
+	var def_crew_mode: String = String(ar_cfg.get("default_crew_refill_mode", AutoRoute.CREW_REFILL_MIN))
+	var def_armory_en: bool = bool(ar_cfg.get("default_auto_refill_armory", false))
+	var def_armory_px_raw: int = int(ar_cfg.get("default_armory_max_price_raw", AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW))
+	var def_cash_floor_raw: int = int(ar_cfg.get("default_account_cash_reserve_floor_raw", 0))
+	var def_empty_thr: int = int(ar_cfg.get("default_empty_loop_pause_threshold", AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD))
+	var def_doctrine: String = String(ar_cfg.get("default_combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+	var m_scale_bf: Array = BigFrac.from_int(money_scale())
+
+	var armory_px_raw: int = int(ui_spec.get("armory_max_price_raw", def_armory_px_raw))
+	if ui_spec.has("armory_max_price_text"):
+		var ap_s: String = String(ui_spec.get("armory_max_price_text", "")).strip_edges()
+		if not ap_s.is_empty():
+			var ap_r: Dictionary = parse_price_limit_text_to_big_frac(ap_s)
+			if not bool(ap_r.get("ok", false)) or ap_r.get("big_frac", null) == null:
+				return {"ok": false, "error": "軍械市場買入單價上限格式錯誤"}
+			armory_px_raw = maxi(0, BigFrac.round_half_to_even_int(BigFrac.mul(ap_r["big_frac"] as Array, m_scale_bf)))
+
+	var cash_floor_raw: int = int(ui_spec.get("account_cash_reserve_floor_raw", def_cash_floor_raw))
+	if ui_spec.has("account_cash_reserve_floor_text"):
+		var cf_s: String = String(ui_spec.get("account_cash_reserve_floor_text", "")).strip_edges()
+		if cf_s.is_empty():
+			cash_floor_raw = 0
+		else:
+			var cf_r: Dictionary = parse_price_limit_text_to_big_frac(cf_s)
+			if not bool(cf_r.get("ok", false)) or cf_r.get("big_frac", null) == null:
+				return {"ok": false, "error": "保命保留底金格式錯誤"}
+			cash_floor_raw = maxi(0, BigFrac.round_half_to_even_int(BigFrac.mul(cf_r["big_frac"] as Array, m_scale_bf)))
+
 	var core_spec: Dictionary = {
 		"route_name": route_name,
 		"enabled": enabled,
@@ -7293,6 +7643,14 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 		"auto_repair_enabled": auto_rep_en,
 		"auto_repair_threshold_pct": thr_pct,
 		"auto_repair_target_pct": tgt_pct,
+		"crew_refill_mode": String(ui_spec.get("crew_refill_mode", def_crew_mode)),
+		"auto_refill_armory": bool(ui_spec.get("auto_refill_armory", def_armory_en)),
+		"armory_max_price_raw": armory_px_raw,
+		"account_cash_reserve_floor_raw": cash_floor_raw,
+		"auto_pause_on_empty_loops": bool(ui_spec.get("auto_pause_on_empty_loops", true)),
+		"empty_loop_pause_threshold": maxi(1, int(ui_spec.get("empty_loop_pause_threshold", def_empty_thr))),
+		"combat_doctrine": String(ui_spec.get("combat_doctrine", def_doctrine)),
+		"preserve_pnl": bool(ui_spec.get("preserve_pnl", true)),
 		"stops": core_stops,
 	}
 	if preserve_act_day > 0:
@@ -8791,6 +9149,9 @@ var _notice_seen_battle_start: Dictionary = {}
 var _notice_seen_orders: Dictionary = {}
 var _notice_seen_governor: Dictionary = {}
 var _notice_seen_ship_ready: Dictionary = {}
+var _notice_seen_auto_route_pause: Dictionary = {}
+var _saved_auto_route_templates: Array = []
+var _auto_route_template_seq: int = 0
 var _notice_seeded: bool = false
 var _combat_collapsed: bool = false
 var _combat_focus_battle_id: String = ""
@@ -9322,6 +9683,33 @@ func _poll_notices() -> int:
 			_push_notice(NOTICE_KIND_SHIP_READY, "新船竣工",
 				"%s 已竣工，請至船塢領船。" % ship_name_zh(String(od.get("ship_type_id", ""))),
 				"shipyard", String(od.get("port_id", "")))
+	for pf_v in all_player_fleets():
+		var pf: Fleet.FleetInstance = pf_v
+		var ar_v: Variant = _world.get_player_auto_route(pf.fleet_id)
+		if ar_v == null:
+			continue
+		var ar_ctrl: AutoRoute.RouteController = ar_v as AutoRoute.RouteController
+		for al_v in ar_ctrl.pause_alerts():
+			var al: Dictionary = al_v as Dictionary
+			var al_key: String = "%s:%d" % [pf.fleet_id, int(al.get("seq", 0))]
+			if _notice_seen_auto_route_pause.has(al_key):
+				continue
+			_notice_seen_auto_route_pause[al_key] = true
+			if not seed_only:
+				var reason_s: String = String(al.get("reason", ""))
+				var port_zh: String = node_name_zh(String(al.get("port_id", "")))
+				var title_s: String = "自動航線已暫停"
+				var body_s: String = "%s於%s自動停航，請查閱航線設定。" % [fleet_display_name(pf), port_zh]
+				if reason_s == AutoRoute.PAUSE_REASON_EMPTY_LOOPS:
+					title_s = "航線空跑止血"
+					body_s = "%s於%s連續空跑未成交，已自動暫停。" % [fleet_display_name(pf), port_zh]
+				elif reason_s == AutoRoute.PAUSE_REASON_STUCK_CREW:
+					title_s = "航線缺員卡港"
+					body_s = "%s於%s水手不足且無法募齊，已自動暫停。" % [fleet_display_name(pf), port_zh]
+				elif reason_s == AutoRoute.PAUSE_REASON_STUCK_HULL:
+					title_s = "航線危船卡港"
+					body_s = "%s於%s船體損壞過重待修，已自動暫停。" % [fleet_display_name(pf), port_zh]
+				_push_notice("auto_route_pause", title_s, body_s, "auto_route", pf.fleet_id)
 	_notice_seeded = true
 	return _notice_seq - before
 
@@ -9335,6 +9723,9 @@ func _notice_save_state() -> Dictionary:
 		"seen_orders": _notice_seen_orders.keys(),
 		"seen_governor": _notice_seen_governor.keys(),
 		"seen_ship_ready": _notice_seen_ship_ready.keys(),
+		"seen_auto_route_pause": _notice_seen_auto_route_pause.keys(),
+		"saved_auto_route_templates": _saved_auto_route_templates.duplicate(true),
+		"auto_route_template_seq": _auto_route_template_seq,
 		"combat_collapsed": _combat_collapsed,
 		"combat_focus_battle_id": _combat_focus_battle_id,
 	}
@@ -9348,6 +9739,9 @@ func _notice_restore_state(st_v: Variant) -> void:
 	_notice_seen_orders = {}
 	_notice_seen_governor = {}
 	_notice_seen_ship_ready = {}
+	_notice_seen_auto_route_pause = {}
+	_saved_auto_route_templates = []
+	_auto_route_template_seq = 0
 	_combat_collapsed = false
 	_combat_focus_battle_id = ""
 	_notice_seeded = false
@@ -9377,6 +9771,12 @@ func _notice_restore_state(st_v: Variant) -> void:
 		_notice_seen_governor[String(k)] = true
 	for k in (st.get("seen_ship_ready", []) as Array):
 		_notice_seen_ship_ready[String(k)] = true
+	for k in (st.get("seen_auto_route_pause", []) as Array):
+		_notice_seen_auto_route_pause[String(k)] = true
+	var tpls_in: Variant = st.get("saved_auto_route_templates", [])
+	if tpls_in is Array:
+		_saved_auto_route_templates = (tpls_in as Array).duplicate(true)
+	_auto_route_template_seq = maxi(0, int(st.get("auto_route_template_seq", _saved_auto_route_templates.size())))
 	_combat_collapsed = bool(st.get("combat_collapsed", false))
 	_combat_focus_battle_id = String(st.get("combat_focus_battle_id", ""))
 	_notice_seeded = st.has("notices")
@@ -9946,6 +10346,30 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 	}
 
 
+func _broker_eta_daily_speed_bf(origin_port_id: String, tpd: int) -> Array:
+	if _world != null:
+		var chosen: Fleet.FleetInstance = null
+		for fl_v in _world.fleet_registry().list_fleets():
+			var fl: Fleet.FleetInstance = fl_v
+			if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) != _player_type_str():
+				continue
+			if String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS]) != _player_id:
+				continue
+			if fl.current_port_id != null and String(fl.current_port_id) == origin_port_id:
+				chosen = fl
+				break
+			if chosen == null:
+				chosen = fl
+		if chosen != null:
+			var eff_spd_if: PackedInt64Array = chosen.effective_speed_cells_per_tick()
+			if eff_spd_if[0] > 0:
+				return BigFrac.mul(BigFrac.from_int_frac(eff_spd_if), BigFrac.from_int(maxi(1, tpd)))
+	var rules: Dictionary = _world.player_industry_rules() if _world != null else {}
+	var bg_cfg: Dictionary = rules.get("broker_guild", {}) as Dictionary
+	var fb_grids: int = maxi(1, int(bg_cfg.get("fallback_daily_speed_grids", 12)))
+	return BigFrac.from_int(fb_grids)
+
+
 func build_broker_guild_v2_buy_orders(origin_port_id: String, good_filter: String = "") -> Array:
 	if _world == null:
 		return []
@@ -9983,8 +10407,12 @@ func build_broker_guild_v2_buy_orders(origin_port_id: String, good_filter: Strin
 			var dist_r: Dictionary = sc.shortest_route(origin, cid)
 			if bool(dist_r.get("ok", false)):
 				var rt_d: Dictionary = dist_r["route"] as Dictionary
-				var dist_int: int = BigFrac.floor_int(BigFrac.from_int_frac(rt_d["total"] as PackedInt64Array))
-				voyage_days = maxi(1, (dist_int + 11) / 12)
+				var dist_bf: Array = BigFrac.from_int_frac(rt_d["total"] as PackedInt64Array)
+				var spd_day_bf: Array = _broker_eta_daily_speed_bf(origin, tpd)
+				if BigFrac.sign_of(spd_day_bf) > 0:
+					voyage_days = maxi(1, BigFrac.ceil_int(BigFrac.div(dist_bf, spd_day_bf)))
+				else:
+					voyage_days = 1
 		for o_v in bo_book.list_active_orders():
 			var ord: Dictionary = o_v as Dictionary
 			var purpose: String = String(ord.get("purpose", ""))
