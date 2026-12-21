@@ -483,9 +483,9 @@ func _run_all() -> void:
 	var oid2: String = String(ord2_res.get("order_id", ""))
 	screen.call("close_active_modal")
 
-	# 讓 player_fleet_1 短程航往福州再返寧波以累積真實船體損耗，並在航行途中驗證側欄造船塢按鈕隱藏
-	var dep1: Dictionary = session.world().player_depart_fleet(fid, "fuzhou")
-	_assert_true(bool(dep1.get("ok", false)), "寧波出發往福州應成功: %s" % String(dep1.get("error", "")))
+	# 讓 player_fleet_1 短程航往月港再返寧波以累積真實船體損耗，並在航行途中驗證側欄造船塢按鈕隱藏
+	var dep1: Dictionary = session.world().player_depart_fleet(fid, "yuegang")
+	_assert_true(bool(dep1.get("ok", false)), "寧波出發往月港應成功: %s" % String(dep1.get("error", "")))
 	sidebar.select_fleet(fid, true)
 	await process_frame
 	_assert_true(not (sidebar.get_controls()["btn_open_shipyard"] as Button).visible, "船隊航行中右側欄造船塢按鈕應隱藏")
@@ -495,7 +495,7 @@ func _run_all() -> void:
 	var sent_back: bool = false
 	for _d3 in range(MAX_SIM_DAYS_WAIT):
 		_step_days(screen, 1, "等待往返航程與兩艘鳥船竣工")
-		if fl_obj.status == Fleet.STATUS_DOCKED and String(fl_obj.current_port_id) == "fuzhou" and not sent_back:
+		if fl_obj.status == Fleet.STATUS_DOCKED and String(fl_obj.current_port_id) == "yuegang" and not sent_back:
 			var cur_t: int = session.world().current_tick()
 			var ear_t: int = fl_obj.earliest_departure_tick(session.port_min_stay_ticks())
 			if cur_t >= ear_t:

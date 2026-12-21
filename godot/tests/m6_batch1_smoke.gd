@@ -271,13 +271,13 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	_assert_true(session != null and session.is_ready(), "WorldMapScreen 應持有就緒之 GameSession")
 	session.set_sim_speed(0)
 
-	# 驗證 sea_map_layout.json 22 節點與 v7.2 座標對齊
+	# 驗證 sea_map_layout.json 31 節點（18 港 + 13 要衝）與 Stage 1 座標對齊
 	var lay_nodes: Dictionary = session.layout().get("nodes", {})
-	_assert_eq_int(lay_nodes.size(), 22, "海圖座標設定應包含全部 22 節點")
-	_assert_true(session.node_pixel_pos("hongkong").distance_to(Vector2(1363.0, 956.0)) < 0.5, "香港座標應為 (1363, 956)")
-	_assert_true(session.node_pixel_pos("nagasaki").distance_to(Vector2(2130.0, 498.0)) < 0.5, "長崎座標應為 (2130, 498)")
-	_assert_true(session.node_pixel_pos("wp_taiwan_strait").distance_to(Vector2(1570.0, 900.0)) < 0.5, "台灣海峽航點座標應為 (1570, 900)")
-	_assert_true(session.node_pixel_pos("wp_malacca_java").distance_to(Vector2(892.0, 1878.0)) < 0.5, "麻六甲航點座標應為 (892, 1878)")
+	_assert_eq_int(lay_nodes.size(), 31, "海圖座標設定應包含全部 31 節點（18 港 + 13 要衝）")
+	_assert_true(session.node_pixel_pos("hongkong").distance_to(Vector2(1300.0, 925.0)) < 0.5, "香港座標應為 (1300, 925)")
+	_assert_true(session.node_pixel_pos("nagasaki").distance_to(Vector2(2148.0, 458.0)) < 0.5, "長崎座標應為 (2148, 458)")
+	_assert_true(session.node_pixel_pos("cp_tw_strait").distance_to(Vector2(1555.0, 845.0)) < 0.5, "台灣海峽要衝座標應為 (1555, 845)")
+	_assert_true(session.node_pixel_pos("cp_longyamen").distance_to(Vector2(715.0, 1838.0)) < 0.5, "龍牙門要衝座標應為 (715, 1838)")
 
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
 	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")

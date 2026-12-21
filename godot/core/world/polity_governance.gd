@@ -712,6 +712,7 @@ func run_ai_governor_upgrades(world_ctx: Dictionary, day_index: int) -> Array:
 
 func export_save_state() -> Dictionary:
 	return {
+		"enabled": enabled(),
 		"circle_standing_raw": _circle_standing_raw.duplicate(true),
 		"port_contribution_raw": _port_contribution_raw.duplicate(true),
 		"governors": _governors.duplicate(true),
@@ -728,6 +729,8 @@ func restore_save_state(st: Variant) -> Dictionary:
 	if not (st is Dictionary):
 		return {"ok": false, "error": ERR_VALUE}
 	var d: Dictionary = st
+	if d.has("enabled"):
+		_config["enabled"] = bool(d["enabled"])
 	_circle_standing_raw = (d.get("circle_standing_raw", {}) as Dictionary).duplicate(true)
 	_port_contribution_raw = (d.get("port_contribution_raw", {}) as Dictionary).duplicate(true)
 	_governors = (d.get("governors", {}) as Dictionary).duplicate(true)

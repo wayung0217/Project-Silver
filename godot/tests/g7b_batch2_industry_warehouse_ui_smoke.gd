@@ -31,7 +31,7 @@ const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SAVE_DIR: String = "user://saves_test_g7b_batch2"
 const TEST_SEED: int = 42
 const TEST_STARTING_CASH: String = "50000"
-const TEST_TARGET_PORT: String = "fuzhou"
+const TEST_TARGET_PORT: String = "yazhou"
 const TEST_HOME_PORT: String = "hongkong"
 const TEST_WORKSHOP_GOOD: String = "tung_oil"
 const TICKS_PER_DAY: int = 24
@@ -42,7 +42,7 @@ const EXPECTED_WAREHOUSE_FEE_TAELS: int = 5000
 const EXPECTED_MIN_INSET_PX: float = 34.0
 const MODAL_SAFE_RIGHT_X: float = 1560.0
 const SMALL_LABEL_MAX_PX: int = 18
-const EXPECTED_PORT_COUNT: int = 16
+const EXPECTED_PORT_COUNT: int = 18
 const EXTRA_TIMBER_FOR_WORKSHOP: int = 30
 const XFER_LOAD_QTY: int = 10
 const XFER_UNLOAD_QTY: int = 5
@@ -466,8 +466,14 @@ func _run_all() -> void:
 			_buy_up_to_units(session, TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_SHIP, String(gid_h), req_total - fl_h_have)
 
 	# ----------------------------------------------------------------
-	# 場景三：福州住宅立項 ＋ 商棧／船艙分源免稅直投 ＋ 原子撤單 ＋ 竣工收租與方案 A 地租
+	# 場景三：Stage 1 商引門檻檢核 ＋ 崖州住宅立項 ＋ 商棧／船艙分源免稅直投 ＋ 原子撤單 ＋ 竣工收租與方案 A 地租
 	# ----------------------------------------------------------------
+	var pg_b2: RefCounted = world.polity_governance()
+	if pg_b2 != null and bool(pg_b2.call("enabled")):
+		var blk_prop: Dictionary = session.execute_build_player_housing(TEST_TARGET_PORT)
+		_assert_true(not bool(blk_prop.get("ok", true)), "Stage 1 未達二階商引前不應允許興建房產")
+		var div_b2: int = maxi(1, int(pg_b2.call("divisor_raw")))
+		pg_b2.call("record_contribution", TEST_TARGET_PORT, session.player_account_ref(), 600 * div_b2, "trade_tax")
 	screen.call("open_exclusive_modal", "city_housing", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(ph_modal.visible, "跳轉應開啟 PlayerHousingModal")
@@ -540,9 +546,9 @@ func _run_all() -> void:
 	for bw_v in (pw_pre_d.get("buildable_workshops", []) as Array):
 		buildable_ids.append(String((bw_v as Dictionary).get("output_good_id", "")))
 	buildable_ids.sort()
-	_assert_eq_str(",".join(PackedStringArray(buildable_ids)), "cloth,hemp,tea,timber,tung_oil", "福州可建工坊白名單必須嚴格為五項啟用特產")
-	for forbidden_g in ["porcelain", "silk", "rice", "weapons", "cannons"]:
-		_assert_true(not buildable_ids.has(forbidden_g), "福州工坊白名單不得包含非特產或未啟用商品: %s" % String(forbidden_g))
+	_assert_eq_str(",".join(PackedStringArray(buildable_ids)), "rice,spices,sugar,timber,tung_oil", "崖州可建工坊白名單必須嚴格為五項啟用特產")
+	for forbidden_g in ["porcelain", "silk", "cloth", "weapons", "cannons"]:
+		_assert_true(not buildable_ids.has(forbidden_g), "崖州工坊白名單不得包含非特產商品: %s" % String(forbidden_g))
 
 	# 建廠立項前維持商棧無工坊建材，以便立項後測試商棧／船艙直投；先補齊船艙所需磚瓦與工具
 	for gid_clr2 in ["timber", "bricks", "tools"]:

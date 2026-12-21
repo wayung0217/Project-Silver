@@ -17,7 +17,7 @@ const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SAVE_DIR: String = "user://saves_test_g6b_batch2"
-const EXPECTED_CITY_COUNT: int = 16
+const EXPECTED_CITY_COUNT: int = 18
 const EXPECTED_MIN_INSET_PX: float = 34.0
 const SMALL_LABEL_MAX_PX: int = 18
 const ADVANCE_TICKS_TWO_DAYS: int = 48
@@ -250,7 +250,7 @@ func _run_all() -> void:
 	screen.call("close_active_modal")
 
 	var saved_name_map: Dictionary = session.npc_trader_name_map()
-	_assert_eq_int(saved_name_map.size(), 22, "本局散商名字池應精確綁定 22 位散商")
+	_assert_eq_int(saved_name_map.size(), 25, "本局散商名字池應精確綁定 25 位散商")
 	var seen_npc_names: Dictionary = {}
 	for tid_k in saved_name_map.keys():
 		var tid_s: String = String(tid_k)

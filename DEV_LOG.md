@@ -994,3 +994,28 @@
   - 預演視覺閘門 `artifacts/g8e_dryrun`（`widget_gallery,market_trade` × 雙解析度 × 三態 = 12 張，新 Xvfb `2880x1620` 參數 + 硬尺寸斷言）：`12/12 PASS (6/6 YES)`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`dim_mismatches=0`，且已檢視產出的繁中 `ci_summary.md` 格式正確。
   - `gen_repo_map.py` 已更新 `docs/REPO_MAP.md`（339 行）；凍結區對照 `470b02b` 為 **0 修改**。
 - **未完成／待驗證**：推送後將執行唯一一次非阻塞 `gh run list` 確認雲端識別排隊，尚未等待完整雲端 Run 結果（包含雲端 `ubuntu-latest` 首次完整 132 張截圖耗時與快取命中效益）；另失敗置頂表分支尚未用人造壞圖做負向測試。
+
+## 2026-12-21｜G9A-World-18Ports-And-Polity-Governance（Stage 1 總收官）：18 港 13 關隘 59 航道、五大商圈與特許商首、20/20 活躍貨物與 UI 換裝
+
+- **分支與授權範圍**：基於 `G8E-Cloud-Visual-CI`（`5460d62`）建立 `G9A-World-18Ports-And-Polity-Governance`，分三批於本地提交後收官單次推送。保護區 `docs/reports/**` 維持 **0 修改**；`godot/assets/art/` 正式 PNG 維持 **`88/88`** 雙向對帳；全部 `9` 份 Godot JSON 與 `data/*.json` 零浮點檢查通過。
+- **三批核心成果**：
+  - **Batch 1（`595d7e5`｜Python 參考核心與多組長跑評分卡）**：擴張為 **18 港 / 13 關隘（31 節點）/ 59 航道**、**20/20 活躍貨物**（軍械 `weapons` / 火炮 `cannons` 正式啟動）與 **25 家散商**（名字池 `28` 筆）；新增 `maritime_network.py`、`polity_governance.py`、`official_procurement.py` 與 `CITY_LORD` 止損；`pytest` **`286/286` 通過**。
+  - **Batch 2（`7b9c37d`｜Godot 零浮點核心與 31 份黃金基準）**：新增 `maritime_network.gd`、`polity_governance.gd`、`official_procurement.gd`，更新 15 支核心模組與黃金產生腳本，全數重產並通過 `31/31` 黃金檔（`gen_godot_golden.py --check`）。
+  - **Batch 3（本提交｜Stage 1 UI 介面、海圖與測試全面收官）**：`sea_map_layout.json` 對齊 31 節點；`sea_map_canvas.gd` 繪製真實 `track_points` 折線、縮小航點圓點與航行船隊實時位置（`3a` pass）；`world_map_screen.gd` 補上 `Shift`-點擊關隘繞航預覽；`yamen_treasury_modal.gd` 全面清除西式選舉詞並支援五大商圈、90 日季度上貢、180 日商首評議與公庫造港；`new_game_setup_modal.gd`、`port_info_popup.gd`、`warehouse_modal.gd`、`broker_guild_modal.gd`、`market_trade_modal.gd`、`auto_route_modal.gd`、`dev_console_panel.gd`、`ui_theme_palette.json` 全面對齊 Stage 1 文案（含 `二十二→二十五` 商號數修正）。
+- **長跑評分卡結果（`artifacts/g9a_batch1_scorecard_v2/`，誠實紀錄）**：
+  - `seed101_1800d`（5 年）：`all_red_lines_passed=True`，耗時 `1177.366s`（`654.092 ms/day`），5 商圈／18 商首／22 項竣工公建／291 筆上貢（`7,250,509.53` 兩）／338 張官採急單（交付 `2,891,651.66` 兩、過期 `82`）；金錢／貨物／船員誤差皆 `0 raw`（Day 360/1080/1800 `zombie=0`，`relocating_overdue=1/2/1`）。
+  - `seed42_4320d`（12 年）：`all_red_lines_passed=True`，耗時 `3203.482s`（`741.547 ms/day`），5 商圈／18 商首／31 項竣工公建／796 筆上貢（`63,249,977.62` 兩）／852 張官採急單（交付 `11,310,706.30` 兩、過期 `190`）；金錢／貨物／船員誤差皆 `0 raw`（Day 360/1080/1800/4320 `zombie=0`，`relocating_overdue=3/1/0/3`）。
+  - `seed2026_1800d`（5 年）：**`all_red_lines_passed=False`（須誠實註記）**——耗時 `1169.016s`（`649.453 ms/day`），5 商圈／18 商首／22 項竣工公建／293 筆上貢（`7,631,111.85` 兩）／319 張官採急單（交付 `2,712,684.86` 兩、過期 `95`）。第 360 日 `PASS`（`zombie=0, relocating_overdue=1`），**第 1080 日 `FAIL`（`zombie_fleets_count=1`：`fleet_dengzhou_1` 運香料 `5.05` 滯留 `28.12` 日強制清倉遷航；`relocating_overdue_fleets_count=1`：`fleet_free_manila` 運絲綢 `0.47` 滯留 `18.12` 日強制清倉遷航）**，第 1800 日回歸 `PASS`（`zombie=0, relocating_overdue=0`）；全程金錢／貨物／船員／會計／造船誤差皆 **`0 raw`**。
+- **踩坑與關鍵修復紀錄**：
+  - `m5_world` 黃金測試深水港改對齊 `busan`（Batch 2 修復後通過）。
+  - `game_session.gd` 修補 `PortProjects.STATUS_GATHERING_MATERIALS` 拼字錯誤，補齊 6 處 `quote_buy/quote_sell/compute_trade_tax/quote_delivery` 漏傳 `counterparty`（導致 UI 預覽稅率未套用商引折扣，由 `m6_batch3_market_smoke.gd` 攔截），並修復港口浮窗（`3023` 行）與牙行總覽（`8491` 行）仍讀舊制 `sim.governor_account()` 而未讀 `PolityGovernance.governor_of_city()`（由 `g7c_batch2_yamen_mayor_ui_smoke.gd` 攔截）。
+  - **真實核心存讀檔漏洞**：`polity_governance.gd` 與 `official_procurement.gd` 原本在 `export_save_state()` / `restore_save_state()` 漏存 `"enabled"` 旗標，導致 `polity_governance_enabled_override: false` 之存檔讀回後變為啟用、跨 Day 30 上貢時分岔（由 `g7c_batch1` Suite 3 攔截，補齊後 15 日 `0 raw` 完全一致）。
+  - 測試夾具對齊：`m6_ui_smoke_runner.gd` 的 `[A5]` 崖州首抵落在換日結算 tick，改斷言抵達前歷史點數為 `0` 且首抵至多 1 點；`g7c_batch1` Suite 1 修正 `fuchuan` 建材緩衝、補傳 `fid` 給 `execute_supply_construction_site` 並改用崖州特產 `spices`。
+  - 視覺微修：香港新增第 7 特產（`cannons`）後 `player_workshop_modal.gd` 第 5 張鹽工坊卡底緣被捲軸切 `5px`，將 `bld_frame / sites_frame` 比例由 `1.03 / 0.97` 調至 `1.065 / 0.935` 消除裁切；`yamen_treasury_modal.gd` 市政公庫副文改為兩行平衡排版消除 stress 態孤字 `兩` 折行。
+- **已執行並通過的本地驗證**：
+  - Python `pytest` **`286 passed`**（Batch 1）；`gen_godot_golden.py --check` `31/31 PASS`；Python 零浮點 JSON 與 Godot `check_strict_json.gd` **`9/9 PASS`**；`ui_asset_and_code_audit.py` **`88/88` PNG**。
+  - Godot `golden_runner.gd`（修復 `"enabled"` 序列化後重跑）：**`393,412 / 393,412 PASS`**（`m5_world 16city_14d` 耗時 `56,494 ms`）。
+  - 全部 **12 支獨立非黃金 Godot 測試 `EXIT=0`**（`m6_batch1`、`m6_batch2`、`m6_batch3`、`g6b_batch1`、`g6b_batch2`、`g7a_batch2`、`g7b_batch2`、`g7b_batch3`、`g7c_batch1`、`g7c_batch2`、`g7c_batch3`、`m6_ui_smoke_runner`；UI 微修後重跑 `g7b_batch2`、`g7c_batch2`、`g6b_batch2` 全過）。
+  - 視覺閘門 `--enforce`（9 改動場景 × 雙解析度 × 三狀態共 **54 張**，其中 `port_info_popup` 內嵌於 `world_map_hud`）：`auto_route`、`broker_guild`、`player_housing`、`shipyard`、`warehouse`、`world_map_hud`（`36/36 PASS`）＋ 微修後複檢 `new_game_setup`、`player_workshop`、`yamen_treasury`（`18/18 PASS`，`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），合計 **`54/54 PASS (6/6)`**，並已透過 `view_file` 檢視關鍵原圖與 `_xray.png`。
+  - `gen_repo_map.py` 已更新 `docs/REPO_MAP.md`（`349` 行）。
+- **未完成／待驗證**：推送後將執行唯一一次非阻塞 `gh run list`，尚未等待雲端全量 CI（含 22 場景 132 張視覺大滿貫）結果；`seed2026_1800d` 第 1080 日短暫滯貨遷航（強制清倉）尚待後續評估是否調整散商清倉重試策略；尚未在 Windows 桌機真機進行實玩手感驗收。

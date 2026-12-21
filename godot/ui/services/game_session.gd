@@ -138,6 +138,17 @@ const VISIBILITY_TIER_LIVE: int = 1
 const VISIBILITY_TIER_KNOWN: int = 2
 const VISIBILITY_TIER_UNKNOWN: int = 3
 
+const TRADE_CIRCLE_NAMES_ZH: Dictionary = {
+	"circle_ming": "大明市舶圈",
+	"circle_japan": "日本朱印圈",
+	"circle_east_sea": "東海諸邦圈",
+	"circle_nanyang": "南洋諸邦圈",
+	"circle_western": "泰西商館圈",
+}
+const STANDING_TIER_NAMES_ZH: PackedStringArray = [
+	"無階", "商引一階", "商引二階", "商引三階",
+]
+
 var _defaults: Dictionary = {}
 var _tier_rules: Dictionary = {}
 var _layout: Dictionary = {}
@@ -152,6 +163,11 @@ var _zone_scores: Dictionary = {}
 var _node_meta_by_id: Dictionary = {}
 var _gov_name_by_id: Dictionary = {}
 var _city_gov_id: Dictionary = {}
+var _city_polity_label: Dictionary = {}
+var _city_trade_circle_id: Dictionary = {}
+var _city_governor_title: Dictionary = {}
+var _city_specialty_ids: Dictionary = {}
+var _lane_meta_by_pair: Dictionary = {}
 var _goods_meta_by_id: Dictionary = {}
 var _ships_meta_by_id: Dictionary = {}
 var _active_goods_list: Array = []
@@ -426,11 +442,19 @@ func get_setup_catalog() -> Dictionary:
 					"name_zh": String((active_goods_by_id[sg_id] as Dictionary)["name_zh_tw"]),
 				})
 
+		var local_polity: String = String(c.get("local_polity_label", gov_names.get(gov_id, gov_id)))
+		var circle_id: String = String(c.get("trade_circle_id", gov_id))
+		var circle_zh: String = String(TRADE_CIRCLE_NAMES_ZH.get(circle_id, gov_names.get(gov_id, circle_id)))
+		var gov_title: String = String(c.get("governor_title", "特許商首"))
 		ports_out.append({
 			"city_id": cid,
 			"name_zh": cname,
 			"gov_id": gov_id,
-			"gov_name_zh": String(gov_names.get(gov_id, gov_id)),
+			"gov_name_zh": local_polity,
+			"local_polity_label": local_polity,
+			"trade_circle_id": circle_id,
+			"trade_circle_name_zh": circle_zh,
+			"governor_title_zh": gov_title,
 			"harbor_depth": hdepth,
 			"harbor_depth_zh": "深水良港" if hdepth == "deep" else "淺水泊港",
 			"trade_tax_pct_text": tax_pct_text,
@@ -595,13 +619,40 @@ func _index_metadata() -> void:
 	_active_goods_list.clear()
 	_gov_name_by_id.clear()
 	_city_gov_id.clear()
+	_city_polity_label.clear()
+	_city_trade_circle_id.clear()
+	_city_governor_title.clear()
+	_city_specialty_ids.clear()
+	_lane_meta_by_pair.clear()
 	var wm: Dictionary = _bundle.get("world_map", {})
 	for gov_v in wm.get("governments", []):
 		var gov: Dictionary = gov_v
 		_gov_name_by_id[String(gov.get("gov_id", ""))] = String(gov.get("name_zh_tw", ""))
 	for c_v in wm.get("cities", []):
 		var c: Dictionary = c_v
-		_city_gov_id[String(c.get("city_id", ""))] = String(c.get("gov_id", ""))
+		var cid_m: String = String(c.get("city_id", ""))
+		var gid_m: String = String(c.get("gov_id", ""))
+		_city_gov_id[cid_m] = gid_m
+		_city_polity_label[cid_m] = String(c.get("local_polity_label", _gov_name_by_id.get(gid_m, "自由港")))
+		_city_trade_circle_id[cid_m] = String(c.get("trade_circle_id", gid_m))
+		_city_governor_title[cid_m] = String(c.get("governor_title", "特許商首"))
+		var sp_arr: Array = []
+		for sg_v in (c.get("specialty_goods", []) as Array):
+			sp_arr.append(String(sg_v))
+		_city_specialty_ids[cid_m] = sp_arr
+	for l_v in wm.get("lanes", []):
+		var l: Dictionary = l_v
+		var u: String = String(l.get("from_node_id", ""))
+		var v: String = String(l.get("to_node_id", ""))
+		var pair_k: String = "%s|%s" % [u, v] if u < v else "%s|%s" % [v, u]
+		var pts: Array = l.get("track_points", []) as Array
+		_lane_meta_by_pair[pair_k] = {
+			"from": u,
+			"to": v,
+			"lane_id": String(l.get("lane_id", "")),
+			"lane_category": String(l.get("lane_category", "coastal")),
+			"track_points": pts,
+		}
 	for n_v in wm.get("nodes", []):
 		var n: Dictionary = n_v
 		_node_meta_by_id[String(n["node_id"])] = n
@@ -1458,7 +1509,7 @@ func compute_max_buy_units(fl: Fleet.FleetInstance, city_id: String, good_id: St
 	var lo: int = 0
 	while lo < hi:
 		var mid: int = lo + ((hi - lo + 1) >> 1)
-		var q: Dictionary = mkt.quote_buy(good_id, mid * qs)
+		var q: Dictionary = mkt.quote_buy(good_id, mid * qs, player_account_ref())
 		if q.is_empty():
 			Int128Math.clear_error()
 			hi = mid - 1
@@ -1480,7 +1531,7 @@ func preview_buy(city_id: String, good_id: String, units: int) -> Dictionary:
 		return {"ok": false, "error": "找不到指定港口"}
 	Int128Math.clear_error()
 	var qty_raw_v: int = units * qty_scale()
-	var q: Dictionary = sim.market().quote_buy(good_id, qty_raw_v)
+	var q: Dictionary = sim.market().quote_buy(good_id, qty_raw_v, player_account_ref())
 	if q.is_empty():
 		var err_s: String = Int128Math.take_error()
 		return {"ok": false, "error": "庫存不足或報價無效（%s）" % err_s}
@@ -1559,7 +1610,7 @@ func preview_unified_sell(city_id: String, fl: Fleet.FleetInstance, good_id: Str
 					Int128Math.clear_error()
 					return {"ok": false, "error": "市場試算失敗"}
 				var trade_raw: int = Pricing.big_frac_to_money_raw(area, m_scale, FixedPoint.MoneyRounding.CITY_PAYS)
-				var tax_parts: Array = mkt.compute_trade_tax(trade_raw)
+				var tax_parts: Array = mkt.compute_trade_tax(trade_raw, fl.owner_account_ref)
 				if tax_parts.is_empty():
 					Int128Math.clear_error()
 					return {"ok": false, "error": "稅率試算失敗"}
@@ -1578,7 +1629,7 @@ func preview_unified_sell(city_id: String, fl: Fleet.FleetInstance, good_id: Str
 		var ord_d: Dictionary = top_ord as Dictionary
 		var take_raw: int = mini(rem_raw, int(ord_d["remaining_qty_raw"]))
 		if take_raw > 0:
-			var dq: Dictionary = bo_book.quote_delivery(String(ord_d["order_id"]), take_raw, mkt)
+			var dq: Dictionary = bo_book.quote_delivery(String(ord_d["order_id"]), take_raw, mkt, fl.owner_account_ref)
 			if dq.is_empty():
 				Int128Math.clear_error()
 				return {"ok": false, "error": "急單試算失敗"}
@@ -2604,10 +2655,237 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 
 
 func city_government_name_zh(city_id: String) -> String:
+	if _city_polity_label.has(city_id):
+		var lbl: String = String(_city_polity_label[city_id])
+		if not lbl.is_empty():
+			return lbl
 	var gid: String = String(_city_gov_id.get(city_id, ""))
 	if gid.is_empty():
 		return "自由港"
 	return String(_gov_name_by_id.get(gid, "自由港"))
+
+
+func city_local_polity_label(city_id: String) -> String:
+	return city_government_name_zh(city_id)
+
+
+func city_trade_circle_id(city_id: String) -> String:
+	if _city_trade_circle_id.has(city_id):
+		return String(_city_trade_circle_id[city_id])
+	return String(_city_gov_id.get(city_id, ""))
+
+
+func city_trade_circle_name_zh(city_id: String) -> String:
+	var cid_c: String = city_trade_circle_id(city_id)
+	if TRADE_CIRCLE_NAMES_ZH.has(cid_c):
+		return String(TRADE_CIRCLE_NAMES_ZH[cid_c])
+	return String(_gov_name_by_id.get(cid_c, city_government_name_zh(city_id)))
+
+
+func city_governor_title_zh(city_id: String) -> String:
+	if _world != null and _world.polity_governance() != null and _world.polity_governance().enabled():
+		var t_s: String = _world.polity_governance().governor_title(city_id)
+		if not t_s.is_empty():
+			return t_s
+	return String(_city_governor_title.get(city_id, "特許商首"))
+
+
+func city_specialty_goods_summary(city_id: String) -> Array:
+	var out: Array = []
+	var sp_ids: Array = _city_specialty_ids.get(city_id, []) as Array
+	for gid_v in sp_ids:
+		var gid: String = String(gid_v)
+		var gmeta: Dictionary = _goods_meta_by_id.get(gid, {}) as Dictionary
+		if not bool(gmeta.get("active_in_simulation", false)):
+			continue
+		out.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+		})
+	return out
+
+
+func is_polity_governance_active() -> bool:
+	return _world != null and _world.polity_governance() != null and _world.polity_governance().enabled()
+
+
+func player_circle_standing_info(city_id: String) -> Dictionary:
+	var circle_id: String = city_trade_circle_id(city_id)
+	var circle_zh: String = city_trade_circle_name_zh(city_id)
+	var gov_title: String = city_governor_title_zh(city_id)
+	var base_tax_txt: String = city_trade_tax_text(city_id)
+	if _world == null or not is_polity_governance_active():
+		return {
+			"enabled": false,
+			"circle_id": circle_id,
+			"circle_name_zh": circle_zh,
+			"tier": 0,
+			"tier_name_zh": "無階",
+			"reputation_points": 0,
+			"next_tier_points": -1,
+			"points_to_next": 0,
+			"base_tax_pct_text": base_tax_txt,
+			"effective_tax_pct_text": base_tax_txt,
+			"tax_discount_zh": "原稅",
+			"is_governor": false,
+			"governor_title_zh": gov_title,
+			"port_contribution_points": 0,
+		}
+	var pg: RefCounted = _world.polity_governance()
+	var pa_ref: Array = player_account_ref()
+	var tier: int = int(pg.call("standing_tier", pa_ref, circle_id))
+	var pts: int = int(pg.call("standing_points", pa_ref, circle_id))
+	var contrib_pts: int = int(pg.call("port_contribution_points", pa_ref, city_id))
+	var cfg: Dictionary = pg.call("config") as Dictionary
+	var thresh: Dictionary = cfg.get("tier_thresholds_points", {"0": 0, "1": 50, "2": 350, "3": 1200}) as Dictionary
+	var next_pts: int = -1
+	if tier < 3:
+		next_pts = int(thresh.get(str(tier + 1), -1))
+	var pts_to_next: int = maxi(0, next_pts - pts) if next_pts >= 0 else 0
+	var gov_holder: Variant = pg.call("governor_of_city", city_id)
+	var is_gov: bool = false
+	if gov_holder is Array and (gov_holder as Array).size() >= 2:
+		is_gov = String((gov_holder as Array)[0]) == String(pa_ref[0]) and String((gov_holder as Array)[1]) == String(pa_ref[1])
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	var eff_tax_txt: String = base_tax_txt
+	var disc_zh: String = "原稅"
+	if sim != null:
+		var eff_bf: Array = pg.call("effective_trade_tax_rate", city_id, pa_ref) as Array
+		if not eff_bf.is_empty():
+			var eff_pct_bf: Array = BigFrac.mul(eff_bf, BigFrac.from_int(100))
+			eff_tax_txt = "%s%%" % _format_trimmed_big_frac(eff_pct_bf, 2)
+		var mult_bf: Array = pg.call("tax_multiplier", city_id, pa_ref) as Array
+		if not mult_bf.is_empty():
+			var mult_pct: int = BigFrac.floor_int(BigFrac.mul(mult_bf, BigFrac.from_int(100)))
+			if mult_pct <= 10:
+				disc_zh = "一折"
+			elif mult_pct <= 30:
+				disc_zh = "三折"
+			elif mult_pct <= 50:
+				disc_zh = "五折"
+			elif mult_pct <= 80:
+				disc_zh = "八折"
+			else:
+				disc_zh = "原稅"
+	var t_idx: int = clampi(tier, 0, STANDING_TIER_NAMES_ZH.size() - 1)
+	return {
+		"enabled": true,
+		"circle_id": circle_id,
+		"circle_name_zh": circle_zh,
+		"tier": tier,
+		"tier_name_zh": STANDING_TIER_NAMES_ZH[t_idx],
+		"reputation_points": pts,
+		"next_tier_points": next_pts,
+		"points_to_next": pts_to_next,
+		"base_tax_pct_text": base_tax_txt,
+		"effective_tax_pct_text": eff_tax_txt,
+		"tax_discount_zh": disc_zh,
+		"is_governor": is_gov,
+		"governor_title_zh": gov_title,
+		"port_contribution_points": contrib_pts,
+	}
+
+
+func get_lane_track_points(u: String, v: String) -> Array:
+	if _world != null and _world.maritime_network() != null:
+		var mn_pts: Array = _world.maritime_network().lane_track_points(u, v)
+		if not mn_pts.is_empty():
+			return mn_pts
+	var pair_k: String = "%s|%s" % [u, v] if u < v else "%s|%s" % [v, u]
+	if _lane_meta_by_pair.has(pair_k):
+		var meta: Dictionary = _lane_meta_by_pair[pair_k]
+		var pts: Array = meta.get("track_points", []) as Array
+		if String(meta.get("from", "")) == v:
+			var rev: Array = pts.duplicate()
+			rev.reverse()
+			return rev
+		return pts
+	return []
+
+
+func get_lane_category(u: String, v: String) -> String:
+	var pair_k: String = "%s|%s" % [u, v] if u < v else "%s|%s" % [v, u]
+	if _lane_meta_by_pair.has(pair_k):
+		return String((_lane_meta_by_pair[pair_k] as Dictionary).get("lane_category", "coastal"))
+	return "coastal"
+
+
+func sailing_fleets_track_positions() -> Array:
+	var out: Array = []
+	if _world == null or not is_ready():
+		return out
+	var mn: RefCounted = _world.maritime_network()
+	var p_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl == null or fl.status != Fleet.STATUS_SAILING or not (fl.voyage is Dictionary):
+			continue
+		var voy: Dictionary = fl.voyage as Dictionary
+		var segs: Array = (voy.get("route", {}) as Dictionary).get("segments", []) as Array
+		var seg_idx: int = int(voy.get("current_segment_index", 0))
+		if seg_idx < 0 or seg_idx >= segs.size():
+			continue
+		var seg: Dictionary = segs[seg_idx] as Dictionary
+		var u: String = String(seg.get("from_node_id", ""))
+		var v: String = String(seg.get("to_node_id", ""))
+		var pos: Vector2 = node_pixel_pos(u)
+		var dot_idx: int = int(voy.get("dot_idx", 0))
+		var b_id: int = int(voy.get("bucket_id", 0))
+		if mn != null:
+			var pts: Array = get_lane_track_points(u, v)
+			if not pts.is_empty():
+				var idx_c: int = clampi(dot_idx, 0, pts.size() - 1)
+				var pt_v: Variant = pts[idx_c]
+				if pt_v is Array and (pt_v as Array).size() >= 2:
+					pos = Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1]))
+			elif _node_meta_by_id.has(u) and _node_meta_by_id.has(v):
+				var pu: Vector2 = node_pixel_pos(u)
+				var pv: Vector2 = node_pixel_pos(v)
+				var seg_len_raw: int = maxi(1, int(voy.get("segment_len_raw", 1)))
+				var prog_raw: int = int(voy.get("progress_raw", 0))
+				var t_ratio: float = clampf(float(prog_raw) / float(seg_len_raw), 0.0, 1.0)
+				pos = pu.lerp(pv, t_ratio)
+		var owner_t: String = String(fl.owner_account_ref[0]) if fl.owner_account_ref.size() >= 1 else ""
+		var is_p: bool = (owner_t == p_type)
+		var is_h: bool = (owner_t == "pirate" or owner_t == "hostile")
+		out.append({
+			"fleet": fl,
+			"fleet_id": fl.fleet_id,
+			"is_player": is_p,
+			"is_hostile": is_h,
+			"ship_type_id": String(fl.ships[0]["ship_type_id"]) if not fl.ships.is_empty() else "fuchuan",
+			"pos": pos,
+			"from_node_id": u,
+			"to_node_id": v,
+			"dot_idx": dot_idx,
+			"bucket_id": b_id,
+		})
+	return out
+
+
+func preview_route_nodes(origin_port_id: String, dest_port_id: String, waypoints: Array = []) -> PackedStringArray:
+	if _world == null or origin_port_id.is_empty() or dest_port_id.is_empty():
+		return PackedStringArray()
+	var mn: RefCounted = _world.maritime_network()
+	if mn != null:
+		var r_res: Dictionary = (
+			mn.call("route_via_waypoints", origin_port_id, dest_port_id, waypoints) as Dictionary
+			if not waypoints.is_empty()
+			else mn.call("shortest_route_fast", origin_port_id, dest_port_id) as Dictionary
+		)
+		if bool(r_res.get("ok", false)):
+			var np: Array = (r_res.get("route", {}) as Dictionary).get("node_path", []) as Array
+			return PackedStringArray(np)
+	var fallback: Dictionary = _world.sea_chart().shortest_route(origin_port_id, dest_port_id)
+	if bool(fallback.get("ok", false)):
+		return PackedStringArray((fallback.get("route", {}) as Dictionary).get("node_path", []) as Array)
+	return PackedStringArray()
+
+
+func player_depart_fleet_with_waypoints(fleet_id: String, destination_port_id: String, waypoints: Array = []) -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	return _world.player_depart_fleet(fleet_id, destination_port_id, waypoints)
 
 
 func format_int_comma(val: int) -> String:
@@ -2742,7 +3020,7 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var p_fleets: Array = []
 	var m_cnt: int = -1
 	var is_p_mayor: bool = false
-	var gov_holder: Variant = sim.governor_account()
+	var gov_holder: Variant = _world.polity_governance().call("governor_of_city", city_id) if is_polity_governance_active() else sim.governor_account()
 	var gov_disp: String = "未探明"
 	if can_enter:
 		pop = sim.total_population()
@@ -2771,8 +3049,14 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
 		"gov_name_zh": city_government_name_zh(city_id),
+		"local_polity_label": city_local_polity_label(city_id),
+		"trade_circle_id": city_trade_circle_id(city_id),
+		"trade_circle_name_zh": city_trade_circle_name_zh(city_id),
+		"governor_title_zh": city_governor_title_zh(city_id),
+		"specialty_goods": city_specialty_goods_summary(city_id),
 		"governor_display_name": gov_disp,
 		"is_player_mayor": is_p_mayor,
+		"is_player_governor": is_p_mayor,
 		"harbor_depth": depth,
 		"depth_label": "深水港" if is_deep else "淺水港",
 		"depth_short": "港：深" if is_deep else "港：淺",
@@ -2890,7 +3174,7 @@ func compute_max_warehouse_buy_units(city_id: String, good_id: String) -> int:
 	var lo: int = 0
 	while lo < hi:
 		var mid: int = lo + ((hi - lo + 1) >> 1)
-		var q: Dictionary = mkt.quote_buy(good_id, mid * qs)
+		var q: Dictionary = mkt.quote_buy(good_id, mid * qs, player_account_ref())
 		if q.is_empty():
 			Int128Math.clear_error()
 			hi = mid - 1
@@ -2912,7 +3196,7 @@ func preview_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 		return {"ok": false, "error": "找不到指定港口"}
 	Int128Math.clear_error()
 	var qty_raw_v: int = units * qty_scale()
-	var q: Dictionary = sim.market().quote_sell(good_id, qty_raw_v)
+	var q: Dictionary = sim.market().quote_sell(good_id, qty_raw_v, player_account_ref())
 	if q.is_empty():
 		var err_s: String = Int128Math.take_error()
 		return {"ok": false, "error": "商棧賣出試算失敗（%s）" % err_s}
@@ -4216,10 +4500,20 @@ func _build_housing_quote_view(city_id: String) -> Dictionary:
 			"warehouse_stock_text": format_qty_raw(wh_q, 0),
 			"market_stock_raw": int(mr.get("market_stock_raw", 0)),
 		})
+	var has_wh_h: bool = bool(q.get("has_warehouse", false))
+	var can_b_h: bool = bool(q.get("can_build", false))
+	var rsn_h: String = String(q.get("reason", ""))
+	if is_polity_governance_active():
+		var pg_h: RefCounted = _world.polity_governance()
+		var gate_h: Dictionary = pg_h.call("can_build_property", city_id, player_account_ref(), has_wh_h) as Dictionary
+		if not bool(gate_h.get("ok", false)):
+			can_b_h = false
+			var req_t_h: int = int((pg_h.call("config") as Dictionary).get("min_tier_for_property", 2))
+			rsn_h = "須先於本港設立商棧" if not has_wh_h else ("須於「%s」達%s以上方可購地興建民宅" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_h, 0, STANDING_TIER_NAMES_ZH.size() - 1)]])
 	return {
 		"ok": true,
 		"city_id": city_id,
-		"has_warehouse": bool(q.get("has_warehouse", false)),
+		"has_warehouse": has_wh_h,
 		"beds": int(q.get("beds", DEFAULT_HOUSING_BEDS)),
 		"build_days": int(q.get("build_days", 10)),
 		"zone_ring": zr,
@@ -4230,8 +4524,8 @@ func _build_housing_quote_view(city_id: String) -> Dictionary:
 		"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 		"material_rows": m_rows_out,
 		"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
-		"can_build": bool(q.get("can_build", false)),
-		"reason": String(q.get("reason", "")),
+		"can_build": can_b_h,
+		"reason": rsn_h,
 	}
 
 
@@ -4243,6 +4537,16 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 	if not bool(res.get("ok", false)):
 		return out
 	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var has_wh_w: bool = wh != null
+	var pg_w_ok: bool = true
+	var pg_w_rsn: String = ""
+	if is_polity_governance_active():
+		var pg_w: RefCounted = _world.polity_governance()
+		var gate_w: Dictionary = pg_w.call("can_build_property", city_id, player_account_ref(), has_wh_w) as Dictionary
+		if not bool(gate_w.get("ok", false)):
+			pg_w_ok = false
+			var req_t_w: int = int((pg_w.call("config") as Dictionary).get("min_tier_for_property", 2))
+			pg_w_rsn = "須先於本港設立商棧" if not has_wh_w else ("須於「%s」達%s以上方可興建工坊" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_w, 0, STANDING_TIER_NAMES_ZH.size() - 1)]])
 	var qs: int = qty_scale()
 	for opt_v in (res.get("options", []) as Array):
 		var q: Dictionary = opt_v
@@ -4268,6 +4572,8 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 				"warehouse_stock_raw": wh_q,
 				"warehouse_stock_text": format_qty_raw(wh_q, 0),
 			})
+		var can_b_opt: bool = bool(q.get("can_build", false)) and pg_w_ok
+		var rsn_opt: String = String(q.get("reason", "")) if pg_w_ok else pg_w_rsn
 		out.append({
 			"output_good_id": gid,
 			"output_good_name_zh": good_name_zh(gid),
@@ -4287,8 +4593,8 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 			"material_rows": m_rows_out,
 			"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
-			"can_build": bool(q.get("can_build", false)),
-			"reason": String(q.get("reason", "")),
+			"can_build": can_b_opt,
+			"reason": rsn_opt,
 		})
 	return out
 
@@ -4673,6 +4979,16 @@ func build_warehouse_modal_data(city_id: String, selected_fleet_id: String = "")
 	if not has_wh and not has_docked_local:
 		can_est = false
 		est_reason = "須派本號船隊停泊當地，方可開立分棧"
+	elif not has_wh and is_polity_governance_active():
+		var pg_wh: RefCounted = _world.polity_governance()
+		var gate_wh: Dictionary = pg_wh.call("can_build_warehouse", city_id, player_account_ref(), has_docked_local) as Dictionary
+		if not bool(gate_wh.get("ok", false)):
+			can_est = false
+			var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
+			est_reason = "須於「%s」達%s以上並有船隊停泊，方可設立商棧" % [
+				city_trade_circle_name_zh(city_id),
+				STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
+			]
 
 	var est_fee_raw: int = int(q_est.get("establish_fee_raw", 0))
 	var p_bal_raw: int = int(q_est.get("player_balance_raw", player_silver_raw()))
@@ -4703,7 +5019,7 @@ func build_warehouse_modal_data(city_id: String, selected_fleet_id: String = "")
 		"selected_fleet_id": active_fid,
 		"all_ports_overview": overview_rows,
 		"established_count": int(wh_sum.get("established_count", 0)),
-		"total_ports": int(wh_sum.get("total_ports", 16)),
+		"total_ports": int(wh_sum.get("total_ports", _world.list_city_ids().size())),
 		"total_all_ports_value_raw": tot_all_val_raw,
 		"total_all_ports_value_text": "%s 兩" % format_money_raw(tot_all_val_raw, HUD_SILVER_DECIMALS),
 	}
@@ -4713,12 +5029,26 @@ func execute_establish_player_warehouse(city_id: String) -> Dictionary:
 	if _world == null:
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
 	# [A6] 必須當下有我方船隊停泊於當地港口，方可開立新分棧
-	if not has_docked_player_fleet_at(city_id):
+	var has_docked: bool = has_docked_player_fleet_at(city_id)
+	if not has_docked:
 		return {
 			"ok": false,
 			"error": "FogOfWarError",
 			"message": "須派本號船隊停泊當地，方可開立分棧",
 		}
+	if is_polity_governance_active():
+		var pg_wh: RefCounted = _world.polity_governance()
+		var gate_wh: Dictionary = pg_wh.call("can_build_warehouse", city_id, player_account_ref(), has_docked) as Dictionary
+		if not bool(gate_wh.get("ok", false)):
+			var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
+			return {
+				"ok": false,
+				"error": "PolityStandingError",
+				"message": "須於「%s」達%s以上並有船隊停泊，方可設立商棧" % [
+					city_trade_circle_name_zh(city_id),
+					STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
+				],
+			}
 	var res: Dictionary = _world.player_establish_warehouse(player_account_ref(), city_id)
 	if not bool(res.get("ok", false)):
 		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "開立本號商棧失敗")))
@@ -4798,6 +5128,17 @@ func execute_warehouse_fleet_transfer(
 func execute_build_player_housing(city_id: String) -> Dictionary:
 	if _world == null:
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	if is_polity_governance_active():
+		var pg_h: RefCounted = _world.polity_governance()
+		var has_wh_h: bool = _world.get_player_warehouse(city_id, _player_id) != null
+		var gate_h: Dictionary = pg_h.call("can_build_property", city_id, player_account_ref(), has_wh_h) as Dictionary
+		if not bool(gate_h.get("ok", false)):
+			var req_t_h: int = int((pg_h.call("config") as Dictionary).get("min_tier_for_property", 2))
+			return {
+				"ok": false,
+				"error": "PolityStandingError",
+				"message": "須先於本港設立商棧" if not has_wh_h else ("須於「%s」達%s以上方可購地興建民宅" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_h, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
+			}
 	var res: Dictionary = _world.player_build_housing(player_account_ref(), city_id)
 	if not bool(res.get("ok", false)):
 		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "立項興建住宅失敗")))
@@ -4816,6 +5157,17 @@ func execute_build_player_housing(city_id: String) -> Dictionary:
 func execute_build_player_workshop(city_id: String, good_id: String) -> Dictionary:
 	if _world == null:
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	if is_polity_governance_active():
+		var pg_w: RefCounted = _world.polity_governance()
+		var has_wh_w: bool = _world.get_player_warehouse(city_id, _player_id) != null
+		var gate_w: Dictionary = pg_w.call("can_build_property", city_id, player_account_ref(), has_wh_w) as Dictionary
+		if not bool(gate_w.get("ok", false)):
+			var req_t_w: int = int((pg_w.call("config") as Dictionary).get("min_tier_for_property", 2))
+			return {
+				"ok": false,
+				"error": "PolityStandingError",
+				"message": "須先於本港設立商棧" if not has_wh_w else ("須於「%s」達%s以上方可興建工坊" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_w, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
+			}
 	var res: Dictionary = _world.player_build_workshop(player_account_ref(), city_id, good_id)
 	if not bool(res.get("ok", false)):
 		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "立項興建工坊失敗")))
@@ -5242,10 +5594,25 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 		var prepaid_raw: int = int(q.get("prepaid_price_raw", 0))
 		var total_days: int = int(q.get("total_build_days", int(st.get("build_days", 0))))
 		var can_afford: bool = cur_cash_raw >= prepaid_raw
-		var can_order: bool = elig and free_slots > 0 and can_afford
+		var role_chk: String = String(st.get("ship_role", "trade"))
+		var warship_pg_ok: bool = true
+		var warship_pg_rsn: String = ""
+		if role_chk == "warship" and is_polity_governance_active():
+			var pg_ws: RefCounted = _world.polity_governance()
+			var gate_ws: Dictionary = pg_ws.call("can_commission_warship", city_id, player_account_ref()) as Dictionary
+			if not bool(gate_ws.get("ok", false)):
+				warship_pg_ok = false
+				var req_t_ws: int = int((pg_ws.call("config") as Dictionary).get("min_tier_for_warship", 2))
+				warship_pg_rsn = "訂造專屬戰艦須於「%s」達%s以上" % [
+					city_trade_circle_name_zh(city_id),
+					STANDING_TIER_NAMES_ZH[clampi(req_t_ws, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
+				]
+		var can_order: bool = elig and warship_pg_ok and free_slots > 0 and can_afford
 		var block_reason: String = ""
 		if not elig:
 			block_reason = _format_ship_ineligible_reason(st, q.get("rejection_reason", null), city_id)
+		elif not warship_pg_ok:
+			block_reason = warship_pg_rsn
 		elif free_slots <= 0:
 			block_reason = "本港訂單槽位已滿（%d/%d），擴建船塢或待竣工後再試" % [active_slots, max_slots]
 		elif not can_afford:
@@ -5424,6 +5791,20 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 func execute_shipyard_order_ship(city_id: String, ship_type_id: String) -> Dictionary:
 	if _world == null:
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	var st_meta: Dictionary = _ships_meta_by_id.get(ship_type_id, {}) as Dictionary
+	if String(st_meta.get("ship_role", "trade")) == "warship" and is_polity_governance_active():
+		var pg_ws: RefCounted = _world.polity_governance()
+		var gate_ws: Dictionary = pg_ws.call("can_commission_warship", city_id, player_account_ref()) as Dictionary
+		if not bool(gate_ws.get("ok", false)):
+			var req_t_ws: int = int((pg_ws.call("config") as Dictionary).get("min_tier_for_warship", 2))
+			return {
+				"ok": false,
+				"error": "PolityStandingError",
+				"message": "訂造專屬戰艦須於「%s」達%s以上" % [
+					city_trade_circle_name_zh(city_id),
+					STANDING_TIER_NAMES_ZH[clampi(req_t_ws, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
+				],
+			}
 	var pre_q: Dictionary = _world.quote_shipbuilding_order(city_id, ship_type_id)
 	var pre_cost: int = int((pre_q.get("quote", {}) as Dictionary).get("prepaid_price_raw", 0)) if bool(pre_q.get("ok", false)) else 0
 	if pre_cost > player_silver_raw():
@@ -6893,8 +7274,8 @@ func get_player_prestige_ui_data() -> Dictionary:
 		if next_pts >= 0 else "已達商號最高名望階位"
 	)
 	var mayor_line: String = (
-		"現任市長港口：%s（+%s 點名望加成）" % ["、".join(mayor_zh), format_int_comma(mayor_bonus)]
-		if not mayor_zh.is_empty() else "現任市長港口：尚無"
+		"現任商首港口：%s（+%s 點名望加成）" % ["、".join(mayor_zh), format_int_comma(mayor_bonus)]
+		if not mayor_zh.is_empty() else "現任商首港口：尚無"
 	)
 	var tip: String = "商號總聲望：%s（累計 %s 點）\n%s\n%s" % [
 		disp_lbl,
@@ -6918,9 +7299,292 @@ func get_player_prestige_ui_data() -> Dictionary:
 	}
 
 
+func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var pg: RefCounted = _world.polity_governance()
+	var op: RefCounted = _world.official_procurement_engine()
+	var pg_cfg: Dictionary = pg.call("config") as Dictionary
+	var m_scale: int = money_scale()
+	var cur_cash_raw: int = player_silver_raw()
+	var cur_day: int = _world.current_day()
+	var has_wh: bool = _world.get_player_warehouse(city_id, _player_id) != null
+	var pa_ref: Array = player_account_ref()
+	var standing: Dictionary = player_circle_standing_info(city_id)
+	var circle_id: String = String(standing["circle_id"])
+	var circle_zh: String = String(standing["circle_name_zh"])
+	var gov_title: String = String(standing["governor_title_zh"])
+	var local_polity: String = city_local_polity_label(city_id)
+	var is_p_gov: bool = bool(standing["is_governor"])
+	var gov_holder: Variant = pg.call("governor_of_city", city_id)
+	var gov_disp: String = _municipal_account_display_name(gov_holder)
+
+	var city_acct_bal_raw: int = _read_ledger_account_balance_raw(sim.city_account())
+	var lord_acct_bal_raw: int = _read_ledger_account_balance_raw(sim.city_lord_account())
+	var treas_bal_raw: int = _read_ledger_account_balance_raw(sim.municipal_treasury_account())
+	var gov_acct_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV], circle_id]
+	var gov_bal_raw: int = _read_ledger_account_balance_raw(gov_acct_ref)
+
+	var acc_eng: Accounting = _world.accounting_engine()
+	var tb: Accounting.PnLBucket = (
+		acc_eng.account_bucket_of(sim.municipal_treasury_account())
+		if acc_eng != null else Accounting.PnLBucket.new()
+	)
+	var treas_capex_raw: int = tb.capex_construction_cash_raw + tb.capex_construction_materials_raw
+
+	var op_cfg: Dictionary = (op.call("config") as Dictionary) if op != null else {}
+	var trib_interval_d: int = maxi(1, int(op_cfg.get("interval_days", 90)))
+	var trib_floor_bf: Array = op_cfg.get("treasury_reserve_floor", BigFrac.from_int(50000)) as Array
+	var trib_floor_raw: int = Pricing.big_frac_to_money_raw(trib_floor_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not trib_floor_bf.is_empty() else 50000 * m_scale
+	var trib_ratio_bf: Array = op_cfg.get("surplus_tribute_ratio", BigFrac.make_ints(22, 100)) as Array
+	var trib_pct: int = BigFrac.floor_int(BigFrac.mul(trib_ratio_bf, BigFrac.from_int(100))) if not trib_ratio_bf.is_empty() else 22
+	var rem_mod: int = cur_day % trib_interval_d
+	var days_until_trib: int = trib_interval_d if rem_mod == 0 else (trib_interval_d - rem_mod)
+	var surplus_raw: int = maxi(0, treas_bal_raw - trib_floor_raw)
+	var est_trib_raw: int = (surplus_raw * trib_pct) / 100
+
+	var trib_logs_ui: Array = []
+	var total_city_trib: int = 0
+	var total_gov_trib: int = 0
+	if op != null:
+		var hist: Array = op.call("tribute_history") as Array
+		for ti in range(hist.size() - 1, -1, -1):
+			var tl: Dictionary = hist[ti] as Dictionary
+			var t_amt: int = int(tl.get("amount_raw", 0))
+			if String(tl.get("circle_id", "")) == circle_id:
+				total_gov_trib += t_amt
+			if String(tl.get("city_id", "")) == city_id:
+				total_city_trib += t_amt
+				var d_idx: int = int(tl.get("day_index", 0))
+				trib_logs_ui.append({
+					"day_index": d_idx,
+					"date_text": format_day_date_zh(d_idx),
+					"gov_name_zh": circle_zh,
+					"treasury_before_raw": int(tl.get("treasury_before_raw", 0)),
+					"treasury_before_text": "%s 兩" % format_money_raw(int(tl.get("treasury_before_raw", 0)), HUD_SILVER_DECIMALS),
+					"tribute_raw": t_amt,
+					"tribute_text": "%s 兩" % format_money_raw(t_amt, HUD_SILVER_DECIMALS),
+					"treasury_after_raw": int(tl.get("treasury_after_raw", 0)),
+					"treasury_after_text": "%s 兩" % format_money_raw(int(tl.get("treasury_after_raw", 0)), HUD_SILVER_DECIMALS),
+				})
+
+	var rev_interval_d: int = maxi(1, int(pg_cfg.get("governor_review_interval_days", 180)))
+	var rev_rem: int = cur_day % rev_interval_d
+	var days_until_rev: int = rev_interval_d if rev_rem == 0 else (rev_interval_d - rev_rem)
+	var min_gov_tier: int = int(pg_cfg.get("min_tier_for_governor", 3))
+	var div_raw: int = maxi(1, int(pg.call("divisor_raw")))
+
+	var lb_rows: Array = []
+	var cands: Array = pg.call("port_candidates", _world.world_ctx(), city_id) as Array
+	var gov_key_s: String = "%s:%s" % [String(gov_holder[0]), String(gov_holder[1])] if (gov_holder is Array and (gov_holder as Array).size() >= 2) else ""
+	for idx in range(cands.size()):
+		var r: Dictionary = cands[idx] as Dictionary
+		var acct_v: Array = r.get("account", []) as Array
+		var ak: String = "%s:%s" % [String(acct_v[0]), String(acct_v[1])] if acct_v.size() >= 2 else ""
+		var is_p: bool = (acct_v.size() >= 2 and String(acct_v[0]) == String(pa_ref[0]) and String(acct_v[1]) == _player_id)
+		var c_pts: int = int(r.get("contribution_raw", 0)) / div_raw
+		lb_rows.append({
+			"rank": idx + 1,
+			"account_key": ak,
+			"display_name": _municipal_account_display_name(acct_v),
+			"is_player": is_p,
+			"is_incumbent": (not gov_key_s.is_empty() and ak == gov_key_s),
+			"total_points": c_pts,
+			"tier": int(r.get("tier", 0)),
+			"donation_points": 0,
+			"tax_points": c_pts,
+			"land_rent_points": 0,
+			"building_points": 0,
+			"project_points": 0,
+			"donations_raw": 0,
+			"donations_text": "0.00 兩",
+			"trade_tax_raw": int(r.get("contribution_raw", 0)),
+			"trade_tax_text": "%s 兩" % format_money_raw(int(r.get("contribution_raw", 0)), HUD_SILVER_DECIMALS),
+			"land_rent_raw": 0,
+			"land_rent_text": "0.00 兩",
+			"owned_houses": 0,
+			"owned_workshops": 0,
+		})
+
+	var elec_logs_ui: Array = []
+	var rev_hist: Array = pg.call("review_history") as Array
+	for ei in range(rev_hist.size() - 1, -1, -1):
+		var ev: Dictionary = rev_hist[ei] as Dictionary
+		if String(ev.get("city_id", "")) != city_id:
+			continue
+		var d_idx_e: int = int(ev.get("day_index", 0))
+		elec_logs_ui.append({
+			"day_index": d_idx_e,
+			"date_text": format_day_date_zh(d_idx_e),
+			"winner_name": _municipal_account_display_name(ev.get("new_governor", [])),
+			"winner_key": "",
+			"winner_points": int(ev.get("top_contribution_raw", 0)) / div_raw,
+			"candidate_count": int(ev.get("candidate_count", 0)),
+			"is_term_renewal": false,
+		})
+
+	var pp_ui: Dictionary = build_port_projects_ui_data(city_id)
+	var pg_active_proj: Variant = pg.call("active_port_project", city_id)
+	var pg_done_projs: Array = pg.call("completed_port_projects", city_id) as Array
+	var done_ids: Dictionary = {}
+	for dp_v in pg_done_projs:
+		var dp: Dictionary = dp_v as Dictionary
+		done_ids[String(dp.get("project_id", ""))] = true
+
+	var treasury_projects: Array = []
+	var proj_floor_taels: int = trib_floor_raw / maxi(1, m_scale)
+	var spendable_raw: int = maxi(0, treas_bal_raw - trib_floor_raw)
+	var raw_specs: Dictionary = pg_cfg.get("port_projects", {}) as Dictionary
+	var proj_keys: Array = raw_specs.keys()
+	proj_keys.sort()
+	for pk_v in proj_keys:
+		var pid: String = String(pk_v)
+		var sp: Dictionary = raw_specs[pid] as Dictionary
+		var cash_bf: Array = sp.get("cash_cost", BigFrac.zero()) as Array
+		var fee_raw: int = Pricing.big_frac_to_money_raw(cash_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not cash_bf.is_empty() else 0
+		var post_bal_raw: int = treas_bal_raw - fee_raw
+		var meets_floor: bool = post_bal_raw >= 0
+		var cur_depth: String = city_harbor_depth(city_id)
+		var cur_sy_tier: String = String(pp_ui.get("shipyard_tier", "small"))
+		var status_s: String = PortProjects.STATUS_AVAILABLE
+		if done_ids.has(pid):
+			status_s = PortProjects.STATUS_COMPLETED
+		elif pg_active_proj is Dictionary and String((pg_active_proj as Dictionary).get("project_id", "")) == pid:
+			status_s = PortProjects.STATUS_GATHERING_MATERIALS
+		var prereq_ok: bool = true
+		var tr_dis: String = ""
+		if sp.get("required_current_shipyard_tier", null) != null and cur_sy_tier != String(sp["required_current_shipyard_tier"]):
+			prereq_ok = false
+			tr_dis = "本港船廠等級不符前置條件"
+		if bool(sp.get("require_deep_harbor", false)) and cur_depth != HarborLighterage.DEPTH_DEEP:
+			prereq_ok = false
+			tr_dis = "須先完成深水航道疏浚"
+		if sp.get("required_current_harbor_depth", null) != null and cur_depth != String(sp["required_current_harbor_depth"]):
+			prereq_ok = false
+			tr_dis = "本港水深無須此項疏浚工程"
+		var can_start_tr: bool = (status_s == PortProjects.STATUS_AVAILABLE) and prereq_ok and is_p_gov and (pg_active_proj == null) and meets_floor
+		if status_s == PortProjects.STATUS_AVAILABLE and tr_dis.is_empty():
+			if not is_p_gov:
+				tr_dis = "須獲委任為本港「%s」方可授權動用公庫" % gov_title
+			elif pg_active_proj != null:
+				tr_dis = "本港尚有進行中之公庫工程"
+			elif not meets_floor:
+				tr_dis = "市政公庫現銀不足支付工程規費"
+		treasury_projects.append({
+			"project_type": pid,
+			"project_id": pid,
+			"display_name_zh": String(sp.get("display_name_zh", pid)),
+			"status": status_s,
+			"status_label_zh": "可立項" if status_s == PortProjects.STATUS_AVAILABLE else ("已竣工" if status_s == PortProjects.STATUS_COMPLETED else "興建中"),
+			"cash_fee_raw": fee_raw,
+			"cash_fee_text": "%s 兩" % format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
+			"build_days": int(sp.get("build_days", 14)),
+			"post_fee_balance_raw": post_bal_raw,
+			"post_fee_balance_text": "%s 兩" % format_money_raw(post_bal_raw, HUD_SILVER_DECIMALS),
+			"meets_reserve_floor": meets_floor,
+			"can_start_treasury": can_start_tr,
+			"treasury_disabled_reason": tr_dis,
+		})
+
+	var cur_tax_bp: int = int(BigFrac.floor_int(BigFrac.mul(BigFrac.from_int_frac(sim.market().trade_tax_rate), BigFrac.from_int(10000))))
+	return {
+		"ok": true,
+		"enabled": true,
+		"governance_mode": "polity_governance",
+		"separate_city_treasury_enabled": sim.separate_city_treasury_enabled(),
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"gov_id": circle_id,
+		"gov_name_zh": local_polity,
+		"local_polity_label": local_polity,
+		"trade_circle_id": circle_id,
+		"trade_circle_name_zh": circle_zh,
+		"governor_title_zh": gov_title,
+		"standing": standing,
+		"has_warehouse": has_wh,
+		"player_silver_raw": cur_cash_raw,
+		"player_silver_text": format_player_silver_2dp(),
+		"harbor_depth": String(pp_ui.get("harbor_depth", city_harbor_depth(city_id))),
+		"depth_label": String(pp_ui.get("depth_label", "淺水泊港")),
+		"shipyard_tier_zh": String(pp_ui.get("shipyard_tier_zh", "小型船塢")),
+		"trade_tax_rate_bp": cur_tax_bp,
+		"trade_tax_text": String(standing["effective_tax_pct_text"]),
+		"base_trade_tax_text": String(standing["base_tax_pct_text"]),
+		"tax_cooldown_days": 0,
+		"tax_cooldown_remaining_days": 0,
+		"city_balance_raw": city_acct_bal_raw,
+		"city_balance_text": "%s 兩" % format_money_raw(city_acct_bal_raw, HUD_SILVER_DECIMALS),
+		"city_lord_balance_raw": lord_acct_bal_raw,
+		"city_lord_balance_text": "%s 兩" % format_money_raw(lord_acct_bal_raw, HUD_SILVER_DECIMALS),
+		"treasury_balance_raw": treas_bal_raw,
+		"treasury_balance_text": "%s 兩" % format_money_raw(treas_bal_raw, HUD_SILVER_DECIMALS),
+		"gov_balance_raw": gov_bal_raw,
+		"gov_balance_text": "%s 兩" % format_money_raw(gov_bal_raw, HUD_SILVER_DECIMALS),
+		"treasury_tax_income_raw": tb.city_tax_income_raw,
+		"treasury_tax_income_text": "%s 兩" % format_money_raw(tb.city_tax_income_raw, HUD_SILVER_DECIMALS),
+		"treasury_land_rent_income_raw": tb.land_rent_income_raw,
+		"treasury_land_rent_income_text": "%s 兩" % format_money_raw(tb.land_rent_income_raw, HUD_SILVER_DECIMALS),
+		"treasury_capex_raw": treas_capex_raw,
+		"treasury_capex_text": "%s 兩" % format_money_raw(treas_capex_raw, HUD_SILVER_DECIMALS),
+		"treasury_non_op_net_raw": tb.non_operating_net_raw,
+		"treasury_non_op_net_text": "%s 兩" % format_signed_money_raw(tb.non_operating_net_raw, HUD_SILVER_DECIMALS),
+		"donation_options": [],
+		"tribute_interval_days": trib_interval_d,
+		"tribute_reserve_floor_taels": proj_floor_taels,
+		"tribute_reserve_floor_raw": trib_floor_raw,
+		"tribute_reserve_floor_text": "%s 兩" % format_money_raw(trib_floor_raw, HUD_SILVER_DECIMALS),
+		"tribute_surplus_pct": trib_pct,
+		"days_until_next_tribute": days_until_trib,
+		"total_city_tribute_raw": total_city_trib,
+		"total_city_tribute_text": "%s 兩" % format_money_raw(total_city_trib, HUD_SILVER_DECIMALS),
+		"total_gov_tribute_raw": total_gov_trib,
+		"total_gov_tribute_text": "%s 兩" % format_money_raw(total_gov_trib, HUD_SILVER_DECIMALS),
+		"next_estimated_tribute_raw": est_trib_raw,
+		"next_estimated_tribute_text": "%s 兩" % format_money_raw(est_trib_raw, HUD_SILVER_DECIMALS),
+		"recent_tribute_logs": trib_logs_ui,
+		"governor_account": gov_holder,
+		"governor_display_name": gov_disp,
+		"is_player_mayor": is_p_gov,
+		"is_player_governor": is_p_gov,
+		"review_interval_days": rev_interval_d,
+		"days_until_review": days_until_rev,
+		"min_governor_tier": min_gov_tier,
+		"mayor_term": {"remaining_days": days_until_rev},
+		"election": {"is_open": false, "remaining_days": days_until_rev},
+		"min_election_points": int((pg_cfg.get("tier_thresholds_points", {}) as Dictionary).get(str(min_gov_tier), 1200)),
+		"vacant_election_days": rev_interval_d,
+		"challenge_election_days": rev_interval_d,
+		"mayor_term_days": rev_interval_d,
+		"can_register_mayor": false,
+		"register_disabled_reason": "本港實行每 %d 日「%s」委任制（須達%s並設棧）" % [rev_interval_d, gov_title, STANDING_TIER_NAMES_ZH[clampi(min_gov_tier, 0, STANDING_TIER_NAMES_ZH.size() - 1)]],
+		"player_contribution": {
+			"total_points": int(standing["port_contribution_points"]),
+			"standing_points": int(standing["reputation_points"]),
+			"donation_points": 0,
+			"tax_points": int(standing["port_contribution_points"]),
+			"land_rent_points": 0,
+			"building_points": 0,
+			"project_points": 0,
+		},
+		"leaderboard": lb_rows,
+		"recent_election_logs": elec_logs_ui,
+		"prestige": get_player_prestige_ui_data(),
+		"tax_options": [],
+		"project_reserve_floor_taels": proj_floor_taels,
+		"project_reserve_floor_raw": trib_floor_raw,
+		"project_reserve_floor_text": "%s 兩" % format_money_raw(trib_floor_raw, HUD_SILVER_DECIMALS),
+		"treasury_spendable_headroom_raw": spendable_raw,
+		"treasury_spendable_headroom_text": "%s 兩" % format_money_raw(spendable_raw, HUD_SILVER_DECIMALS),
+		"treasury_projects": treasury_projects,
+	}
+
+
 func build_city_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 	if _world == null or not is_ready() or city_id.is_empty():
 		return {}
+	if is_polity_governance_active():
+		return _build_polity_yamen_treasury_ui_data(city_id)
 	var sim: SingleCitySimulation = _world.get_city(city_id)
 	if sim == null:
 		return {}
@@ -7268,9 +7932,38 @@ func execute_mayor_set_trade_tax_rate(city_id: String, rate_pct: int) -> Diction
 	return res
 
 
+func execute_authorize_governor_port_project(city_id: String, project_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	if not is_polity_governance_active():
+		return execute_mayor_start_port_project(city_id, project_id)
+	var pg: RefCounted = _world.polity_governance()
+	var res: Dictionary = pg.call(
+		"authorize_governor_port_project",
+		_world.world_ctx(),
+		city_id,
+		player_account_ref(),
+		project_id,
+		_world.active_round_index()
+	) as Dictionary
+	if not bool(res.get("ok", false)):
+		res["message"] = String(res.get("message", "授權公庫造港工程失敗（須為在任%s且公庫餘額充足）" % city_governor_title_zh(city_id)))
+		return res
+	refresh_port_tiers()
+	var proj: Dictionary = res.get("project", {}) as Dictionary
+	res["project_id"] = String(proj.get("project_id", project_id))
+	res["message"] = "已代%s市政公庫授權立項「%s」，公開市場急單已同步掛出" % [
+		node_name_zh(city_id),
+		String(proj.get("display_name_zh", project_id)),
+	]
+	return res
+
+
 func execute_mayor_start_port_project(city_id: String, project_type: String) -> Dictionary:
 	if _world == null or not is_ready():
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	if is_polity_governance_active():
+		return execute_authorize_governor_port_project(city_id, project_type)
 	var res: Dictionary = _world.mayor_start_port_project(player_account_ref(), city_id, project_type)
 	if not bool(res.get("ok", false)):
 		return res
@@ -7795,7 +8488,7 @@ func build_broker_guild_ui_data(
 			for sg_v in sim.market().specialty_goods:
 				spec_names.append(good_name_zh(String(sg_v)))
 			spec_txt = "、".join(spec_names) if not spec_names.is_empty() else "—"
-			var gov_holder: Variant = sim.governor_account()
+			var gov_holder: Variant = _world.polity_governance().call("governor_of_city", cid) if is_polity_governance_active() else sim.governor_account()
 			if gov_holder is Array:
 				var ga: Array = gov_holder as Array
 				if ga.size() >= 2 and String(ga[0]) == player_t and String(ga[1]) == _player_id:

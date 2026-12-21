@@ -327,17 +327,21 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 	var q_scale: int = int(world.config()["qty_scale"])
 
 	# 建立福州與寧波商棧（夾具直設，避免違反 G8D-A6 遠距開棧限制）
-	_assert_true(bool(world.player_establish_warehouse(session.player_account_ref(), "fuzhou").get("ok", false)), "Suite 1 福州開立商棧夾具應成功")
+	var pg_s1: RefCounted = world.polity_governance()
+	if pg_s1 != null and bool(pg_s1.call("enabled")):
+		var div_s1: int = maxi(1, int(pg_s1.call("divisor_raw")))
+		pg_s1.call("record_contribution", "yazhou", session.player_account_ref(), 600 * div_s1, "trade_tax")
+	_assert_true(bool(world.player_establish_warehouse(session.player_account_ref(), "yazhou").get("ok", false)), "Suite 1 崖州開立商棧夾具應成功")
 	_assert_true(bool(world.player_establish_warehouse(session.player_account_ref(), "ningbo").get("ok", false)), "Suite 1 寧波開立商棧夾具應成功")
 	session.refresh_port_tiers()
 
-	# 購足福州建 1 棟住宅＋ 1 棟桐油工坊所需建材，加上若干額外木材
+	# 購足崖州建 1 棟住宅＋ 1 棟桐油工坊所需建材，加上若干額外木材
 	var h_req: Dictionary = {}
-	for mr_v in (session.build_player_housing_data("fuzhou").get("build_quote", {}).get("material_rows", []) as Array):
+	for mr_v in (session.build_player_housing_data("yazhou").get("build_quote", {}).get("material_rows", []) as Array):
 		var mr: Dictionary = mr_v
 		h_req[String(mr["good_id"])] = int(mr["required_raw"]) / q_scale
 	var w_req: Dictionary = {}
-	for bw_v in (session.build_player_workshop_data("fuzhou").get("buildable_workshops", []) as Array):
+	for bw_v in (session.build_player_workshop_data("yazhou").get("buildable_workshops", []) as Array):
 		var bw: Dictionary = bw_v
 		if String(bw.get("output_good_id", "")) == "tung_oil":
 			for mr2_v in (bw.get("material_rows", []) as Array):
@@ -345,72 +349,75 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 				w_req[String(mr2["good_id"])] = int(mr2["required_raw"]) / q_scale
 			break
 	for g_buy in ["timber", "bricks", "tools"]:
-		var need_u: int = int(h_req.get(g_buy, 0)) + int(w_req.get(g_buy, 0)) + 16
+		var need_u: int = int(h_req.get(g_buy, 0)) + int(w_req.get(g_buy, 0)) + 2
 		_buy_units_into_fleet(session, "hongkong", fid, String(g_buy), need_u)
 
-	_assert_true(_sail_session_fleet_to(session, fid, "fuzhou"), "Suite 1 船隊航抵福州應成功")
+	_assert_true(_sail_session_fleet_to(session, fid, "yazhou"), "Suite 1 船隊航抵崖州應成功")
+	var yz_wh = world.get_player_warehouse("yazhou", session.player_id())
 	for g_top in ["timber", "bricks", "tools"]:
 		var fl_obj: Fleet.FleetInstance = world.fleet_registry().get_fleet(fid)
-		var have_u: int = fl_obj.cargo_hold.quantity_of(String(g_top)) / q_scale
-		var want_u: int = int(h_req.get(g_top, 0)) + int(w_req.get(g_top, 0)) + 12
+		var have_fl: int = fl_obj.cargo_hold.quantity_of(String(g_top)) / q_scale
+		var have_wh: int = (yz_wh.quantity_of(String(g_top)) / q_scale) if yz_wh != null else 0
+		var have_u: int = have_fl + have_wh
+		var want_u: int = int(h_req.get(g_top, 0)) + int(w_req.get(g_top, 0)) + 2
 		if have_u < want_u:
-			_buy_units_into_fleet(session, "fuzhou", fid, String(g_top), want_u - have_u)
+			_buy_units_into_wh(session, "yazhou", fid, String(g_top), want_u - have_u)
 	# 放入少量木材與成品供商棧／船艙按鈕顯示
-	_buy_units_into_wh(session, "fuzhou", fid, "timber", 6)
+	_buy_units_into_wh(session, "yazhou", fid, "timber", 6)
 
 	# 建第 1 棟住宅並直投完料、建第 1 棟桐油工坊並直投完料
-	var hb1: Dictionary = session.execute_build_player_housing("fuzhou")
-	_assert_true(bool(hb1.get("ok", false)), "Suite 1 立項第 1 棟福州住宅應成功")
+	var hb1: Dictionary = session.execute_build_player_housing("yazhou")
+	_assert_true(bool(hb1.get("ok", false)), "Suite 1 立項第 1 棟崖州住宅應成功")
 	var h_sid1: String = String(hb1.get("project_id", ""))
 	if not h_sid1.is_empty():
-		session.execute_supply_construction_site("fuzhou", h_sid1, true)
-		session.execute_supply_construction_site("fuzhou", h_sid1, false)
+		session.execute_supply_construction_site("yazhou", h_sid1, true, fid)
+		session.execute_supply_construction_site("yazhou", h_sid1, false)
 
-	var wb1: Dictionary = session.execute_build_player_workshop("fuzhou", "tung_oil")
-	_assert_true(bool(wb1.get("ok", false)), "Suite 1 立項福州桐油工坊應成功")
+	var wb1: Dictionary = session.execute_build_player_workshop("yazhou", "tung_oil")
+	_assert_true(bool(wb1.get("ok", false)), "Suite 1 立項崖州桐油工坊應成功")
 	var w_sid1: String = String(wb1.get("project_id", ""))
 	if not w_sid1.is_empty():
-		session.execute_supply_construction_site("fuzhou", w_sid1, true)
-		session.execute_supply_construction_site("fuzhou", w_sid1, false)
+		session.execute_supply_construction_site("yazhou", w_sid1, true, fid)
+		session.execute_supply_construction_site("yazhou", w_sid1, false)
 
-	# 同時於福州訂造一艘鳥船（可於等待工坊期間保留 pending/building/ready 與拆調控制項）
-	var ord1: Dictionary = session.execute_shipyard_order_ship("fuzhou", "niaochuan")
-	_assert_true(bool(ord1.get("ok", false)), "Suite 1 福州訂造鳥船應成功")
+	# 同時於崖州訂造一艘鳥船（可於等待工坊期間保留 pending/building/ready 與拆調控制項）
+	var ord1: Dictionary = session.execute_shipyard_order_ship("yazhou", "niaochuan")
+	_assert_true(bool(ord1.get("ok", false)), "Suite 1 崖州訂造鳥船應成功")
 	var ord_wait_id: String = String(ord1.get("order_id", ""))
 
-	# 等待福州住宅與桐油工坊皆竣工（如此工坊彈窗同時擁有 capacity_buttons/mothball_buttons 與 build_buttons）
+	# 等待崖州住宅與桐油工坊皆竣工（如此工坊彈窗同時擁有 capacity_buttons/mothball_buttons 與 build_buttons）
 	var h_done: bool = false
 	var w_done: bool = false
 	for _d in range(MAX_WAIT_CONSTRUCT_DAYS):
 		_assert_true(bool(session.step_day().get("ok", false)), "Suite 1 推進日結等待竣工應成功")
-		if int(session.build_player_housing_data("fuzhou").get("owned_count", 0)) >= 1:
+		if int(session.build_player_housing_data("yazhou").get("owned_count", 0)) >= 1:
 			h_done = true
-		if (session.build_player_workshop_data("fuzhou").get("workshop_groups", []) as Array).size() >= 1:
+		if (session.build_player_workshop_data("yazhou").get("workshop_groups", []) as Array).size() >= 1:
 			w_done = true
 		if h_done and w_done:
 			break
-	_assert_true(h_done and w_done, "Suite 1 福州住宅與桐油工坊應順利竣工")
+	_assert_true(h_done and w_done, "Suite 1 崖州住宅與桐油工坊應順利竣工")
 
-	# 再各新立項 1 個「尚未料齊」的住宅工地與工坊工地（cloth），確保 supply_wh_buttons 與 supply_fleet_buttons 同時存在！
-	var hb2: Dictionary = session.execute_build_player_housing("fuzhou")
-	_assert_true(bool(hb2.get("ok", false)), "Suite 1 立項第 2 棟福州住宅（留作籌料中工地）應成功")
-	var wb2: Dictionary = session.execute_build_player_workshop("fuzhou", "cloth")
-	_assert_true(bool(wb2.get("ok", false)), "Suite 1 立項第 2 棟福州綿布工坊（留作籌料中工地）應成功")
+	# 再各新立項 1 個「尚未料齊」的住宅工地與工坊工地（sugar），確保 supply_wh_buttons 與 supply_fleet_buttons 同時存在！
+	var hb2: Dictionary = session.execute_build_player_housing("yazhou")
+	_assert_true(bool(hb2.get("ok", false)), "Suite 1 立項第 2 棟崖州住宅（留作籌料中工地）應成功")
+	var wb2: Dictionary = session.execute_build_player_workshop("yazhou", "sugar")
+	_assert_true(bool(wb2.get("ok", false)), "Suite 1 立項第 2 棟崖州蔗糖工坊（留作籌料中工地）應成功")
 	# 補入 2 單位木材入商棧與船艙，確保投料與搬運按鈕可用
-	_buy_units_into_wh(session, "fuzhou", fid, "timber", 2)
-	_buy_units_into_fleet(session, "fuzhou", fid, "salt", 3)
+	_buy_units_into_wh(session, "yazhou", fid, "timber", 2)
+	_buy_units_into_fleet(session, "yazhou", fid, "salt", 3)
 
 	# 另下訂第 2 艘鳥船保留 order_card + cancel_order_button；若第 1 艘已可領船則先併入 fid 讓 Tab2 也有拆調按鈕
 	var ord1_found_ready: bool = false
-	for o_v in (session.build_shipyard_overview_data("fuzhou").get("player_orders", []) as Array):
+	for o_v in (session.build_shipyard_overview_data("yazhou").get("player_orders", []) as Array):
 		var od: Dictionary = o_v
 		if String(od.get("order_id", "")) == ord_wait_id and bool(od.get("can_claim", false)):
 			ord1_found_ready = true
 			break
 	if ord1_found_ready:
 		session.execute_shipyard_claim_order(ord_wait_id, fid)
-	var ord2: Dictionary = session.execute_shipyard_order_ship("fuzhou", "niaochuan")
-	_assert_true(bool(ord2.get("ok", false)), "Suite 1 福州訂造第 2 艘鳥船應成功")
+	var ord2: Dictionary = session.execute_shipyard_order_ship("yazhou", "niaochuan")
+	_assert_true(bool(ord2.get("ok", false)), "Suite 1 崖州訂造第 2 艘鳥船應成功")
 
 	# 掛載畫面與初始化六大面板
 	var map_ps: PackedScene = ResourceLoader.load(WORLD_MAP_SCN_PATH) as PackedScene
@@ -430,7 +437,7 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 
 	# 設定自動循環航線草稿並存檔（暫停態，避免跨 tick 自行起航改變停泊鍵值）
 	ar_modal.open_modal(fid)
-	ar_modal.apply_shuttle_template("fuzhou", "hongkong", "tung_oil", "salt")
+	ar_modal.apply_shuttle_template("yazhou", "hongkong", "tung_oil", "salt")
 	_assert_true(bool(ar_modal.save_draft(false).get("ok", false)), "Suite 1 設定兩港自動航線草稿應成功")
 
 	# 逐一開啟並確認六大面板關鍵控制群組皆存在
@@ -438,10 +445,10 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 	sidebar.set_active_tab(FleetSidebar.TAB_STATUS)
 	sidebar.refresh()
 
-	wh_modal.open_modal("fuzhou", fid, WarehouseModal.TAB_LOCAL)
-	ph_modal.open_modal("fuzhou")
-	pw_modal.open_modal("fuzhou")
-	sy_modal.open_modal("fuzhou", fid, ShipyardModal.TAB_PROJECTS)
+	wh_modal.open_modal("yazhou", fid, WarehouseModal.TAB_LOCAL)
+	ph_modal.open_modal("yazhou")
+	pw_modal.open_modal("yazhou")
+	sy_modal.open_modal("yazhou", fid, ShipyardModal.TAB_PROJECTS)
 	ar_modal.open_modal(fid)
 	await process_frame
 
@@ -507,10 +514,10 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 	# 緊接跨 tick refresh 後驗證「首擊即響應」（無須重新開啟視窗、單次 .pressed.emit() 必生效）
 	var sites_before_ws: int = (pw_modal.last_data().get("construction_sites", []) as Array).size()
 	var build_btns: Dictionary = pw_modal.get_controls().get("build_buttons", {}) as Dictionary
-	var hemp_btn: Button = build_btns.get("hemp", null) as Button
-	_assert_true(hemp_btn != null and not hemp_btn.disabled, "Suite 1 跨 tick 後麻布 build_button 應可點擊")
-	if hemp_btn != null:
-		hemp_btn.pressed.emit()
+	var spices_btn: Button = build_btns.get("spices", null) as Button
+	_assert_true(spices_btn != null and not spices_btn.disabled, "Suite 1 跨 tick 後香料 build_button 應可點擊")
+	if spices_btn != null:
+		spices_btn.pressed.emit()
 		await process_frame
 	var sites_after_ws: int = (pw_modal.last_data().get("construction_sites", []) as Array).size()
 	_assert_eq_int(sites_after_ws, sites_before_ws + 1, "Suite 1 跨 tick 後點擊建造工坊按鈕應在首擊即成功立項（禁止吞點擊）")
@@ -552,7 +559,7 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 		_assert_true(en_after != en_before, "Suite 1 跨 tick 後單擊自動航線啟停鈕應立即切換狀態")
 
 	# 亦切入 ShipyardModal 分頁一（TAB_BUILD）與分頁二（TAB_FLEET_OPS）各測 3 tick，確保造船目錄與艦船編組亦零重建
-	sy_modal.open_modal("fuzhou", fid, ShipyardModal.TAB_BUILD)
+	sy_modal.open_modal("yazhou", fid, ShipyardModal.TAB_BUILD)
 	await process_frame
 	_assert_true(not (sy_modal.get_controls().get("catalog_buttons", {}) as Dictionary).is_empty(), "Suite 1 ShipyardModal TAB_BUILD 應有 catalog_buttons")
 	var sy_tab0_ids0: Dictionary = _snapshot_panel_control_ids(sy_modal, "ShipyardModal_Tab0")
@@ -591,6 +598,8 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 func _build_governed_world(seed_val: int = TEST_SEED, extra_overrides: Dictionary = {}) -> Dictionary:
 	var ov: Dictionary = {
 		"seed_override": seed_val,
+		"municipal_governance_enabled": true,
+		"polity_governance_enabled_override": false,
 		"player_start": {
 			"player_id": PLAYER_ID,
 			"home_port_id": "hongkong",
@@ -653,7 +662,7 @@ func _suite_2_municipal_governance_and_separation() -> void:
 	_assert_true(bool(gr.get("ok", false)), "Suite 2 股東合規注資應成功")
 
 	# 1) 捐輸守門檢查：無商棧阻擋、非法檔位阻擋、合法捐輸 PLAYER -> CITY_TREASURY 0 誤差
-	var bad_no_wh: Dictionary = world.player_donate_to_city_treasury(p_acct, "fuzhou", tier_small)
+	var bad_no_wh: Dictionary = world.player_donate_to_city_treasury(p_acct, "yuegang", tier_small)
 	_assert_true(not bool(bad_no_wh.get("ok", true)) and String(bad_no_wh.get("error", "")) == World.ERR_PREREQ, "無商棧之港口福州捐輸應被 PrerequisiteError 攔截")
 
 	var bad_tier: Dictionary = world.player_donate_to_city_treasury(p_acct, "hongkong", tier_small + 123)
@@ -732,7 +741,7 @@ func _suite_2_municipal_governance_and_separation() -> void:
 	_assert_true(not bool(blk_nb.get("ok", true)) and String(blk_nb.get("error", "")) == World.ERR_INSUFFICIENT_FUNDS, "公庫低於規費+保留底線時 mayor_start_port_project 必須被 ERR_INSUFFICIENT_FUNDS 攔截")
 
 	# 4) 市長特權 #1：動態調整貿易稅率 0%..5% 與 30 天冷卻驗證（0% 實測稅額）
-	var bad_tax_nonmayor: Dictionary = world.mayor_set_city_trade_tax_rate(p_acct, "fuzhou", 0)
+	var bad_tax_nonmayor: Dictionary = world.mayor_set_city_trade_tax_rate(p_acct, "yuegang", 0)
 	_assert_true(not bool(bad_tax_nonmayor.get("ok", true)) and String(bad_tax_nonmayor.get("error", "")) == World.ERR_PERMISSION, "非市長港口調稅應被拒絕")
 	var bad_tax_oob: Dictionary = world.mayor_set_city_trade_tax_rate(p_acct, "hongkong", 6)
 	_assert_true(not bool(bad_tax_oob.get("ok", true)), "超出 0%%..5%% 上限之稅率 6%% 應被拒絕")
@@ -767,7 +776,7 @@ func _suite_2_municipal_governance_and_separation() -> void:
 	var fl_nb: Fleet.FleetInstance = world.fleet_registry().get_fleet(FLEET_PRIMARY)
 	for mg_chk in req_mats:
 		if fl_nb.cargo_hold.quantity_of(String(mg_chk)) < int(req_mats[mg_chk]) * qs:
-			if _sail_world_fleet_to(world, FLEET_PRIMARY, "fuzhou"):
+			if _sail_world_fleet_to(world, FLEET_PRIMARY, "yuegang"):
 				_buy_missing_cargo_at_current_port(world, FLEET_PRIMARY, req_mats)
 				_sail_world_fleet_to(world, FLEET_PRIMARY, "ningbo")
 			break

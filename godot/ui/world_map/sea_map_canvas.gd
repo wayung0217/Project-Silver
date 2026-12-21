@@ -20,6 +20,7 @@ const BADGE_H_PX: float = 24.0
 const BADGE_PLAYER_H_PX: float = 29.0
 const BADGE_MERCHANT_H_PX: float = 23.0
 const BADGE_HOSTILE_H_PX: float = 27.0
+const TRACK_DOT_PX: float = 8.0
 const HOVER_WING_ANIM_SEC: float = 0.14
 const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
@@ -43,6 +44,7 @@ var _transient_node_id: String = ""
 var _transient_timer: float = 0.0
 var _calibration_mode: bool = false
 var _fleet_groups: Dictionary = {}
+var _sailing_track_fleets: Array = []
 var _urgent_port_ids: Dictionary = {}
 var _highlighted_route: PackedStringArray = PackedStringArray()
 var _highlighted_is_active: bool = false
@@ -100,6 +102,7 @@ func refresh_fleets() -> void:
 	if _session == null or not _session.is_ready():
 		return
 	_fleet_groups = _session.fleets_by_discrete_node()
+	_sailing_track_fleets = _session.sailing_fleets_track_positions()
 	_urgent_port_ids.clear()
 	for pid_s in _port_ids:
 		var pid: String = String(pid_s)
@@ -341,37 +344,51 @@ func _draw() -> void:
 	var map_tex: Texture2D = _assets.get_texture("Sea_Map_EastAsia_Base")
 	draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
 
-	# 2. 手繪古海圖針路線（赭墨水彩暈染 ＋ 炭墨細針路 ＋ 暗銅刻度點）
+	# 2. 手繪古海圖針路線（沿 track_points 貼水折線繪製 ＋ 複用 Map_Node_Waypoint_Normal 等比縮小航點）
 	var lane_ink := Color(0.267, 0.204, 0.149, 0.48)
 	var lane_wash := Color(0.431, 0.329, 0.212, 0.18)
-	var lane_tick := Color(0.549, 0.420, 0.227, 0.55)
+	var open_sea_ink := Color(0.240, 0.300, 0.340, 0.46)
+	var strait_ink := Color(0.560, 0.210, 0.150, 0.62)
 	var sel_ink: Color = _assets.color_of("bronze_gold")
 	var trans_hi: Color = _assets.color_of("route_preview")
+	var dot_tex: Texture2D = _assets.get_texture("Map_Node_Waypoint_Normal")
+	var dot_sz := Vector2(TRACK_DOT_PX, TRACK_DOT_PX)
+	var dot_tint := Color(1.0, 1.0, 1.0, 0.55)
 	for edge_v in _lanes:
 		var edge: Array = edge_v
 		var u: String = String(edge[0])
 		var v: String = String(edge[1])
-		var pu: Vector2 = _node_positions.get(u, Vector2.ZERO)
-		var pv: Vector2 = _node_positions.get(v, Vector2.ZERO)
 		var is_trans_edge: bool = (_transient_node_id != "" and (u == _transient_node_id or v == _transient_node_id))
 		var is_sel_edge: bool = (_selected_node_id != "" and (u == _selected_node_id or v == _selected_node_id))
+		var cat: String = _session.get_lane_category(u, v)
+		var raw_pts: Array = _session.get_lane_track_points(u, v)
+		var poly := PackedVector2Array()
+		if raw_pts.size() >= 2:
+			for pt_v in raw_pts:
+				if pt_v is Array and (pt_v as Array).size() >= 2:
+					poly.append(Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1])))
+		if poly.size() < 2:
+			poly.append(_node_positions.get(u, Vector2.ZERO))
+			poly.append(_node_positions.get(v, Vector2.ZERO))
+		var base_col: Color = lane_ink
+		if cat == "open_sea":
+			base_col = open_sea_ink
+		elif cat == "chokepoint_strait":
+			base_col = strait_ink
 		if is_trans_edge:
-			draw_line(pu, pv, Color(trans_hi.r, trans_hi.g, trans_hi.b, 0.28), 6.0, true)
-			draw_line(pu, pv, trans_hi, 2.2, true)
+			draw_polyline(poly, Color(trans_hi.r, trans_hi.g, trans_hi.b, 0.28), 6.0, true)
+			draw_polyline(poly, trans_hi, 2.2, true)
 		elif is_sel_edge:
-			draw_line(pu, pv, Color(sel_ink.r, sel_ink.g, sel_ink.b, 0.24), 5.0, true)
-			draw_line(pu, pv, sel_ink, 2.0, true)
+			draw_polyline(poly, Color(sel_ink.r, sel_ink.g, sel_ink.b, 0.24), 5.0, true)
+			draw_polyline(poly, sel_ink, 2.0, true)
 		else:
-			draw_line(pu, pv, lane_wash, 3.5, true)
-			draw_line(pu, pv, lane_ink, 1.5, true)
-		var dist_px: float = pu.distance_to(pv)
-		if dist_px >= 48.0:
-			var dir_v: Vector2 = (pv - pu) / dist_px
-			var step_px: float = 28.0
-			var cur_d: float = step_px
-			while cur_d <= dist_px - step_px:
-				draw_circle(pu + dir_v * cur_d, 1.5, lane_tick)
-				cur_d += step_px
+			draw_polyline(poly, lane_wash, 3.5, true)
+			draw_polyline(poly, base_col, 1.8 if cat == "chokepoint_strait" else 1.5, true)
+		# 繪製內部離散 TrackPoint 小航點（直接複用 Map_Node_Waypoint_Normal 等比縮小，零新貼圖）
+		if dot_tex != null and poly.size() > 2:
+			for pi in range(1, poly.size() - 1):
+				var p_dot: Vector2 = poly[pi]
+				draw_texture_rect(dot_tex, Rect2(p_dot - dot_sz * 0.5, dot_sz), false, dot_tint)
 
 	# 2a. 自動循環航線淡藍色虛線預覽（繪於即時航段之下避免搶奪焦點）
 	if not _auto_route_legs.is_empty():
@@ -385,6 +402,15 @@ func _draw() -> void:
 			for idx_l in range(leg.size() - 1):
 				var lu: String = String(leg[idx_l])
 				var lv: String = String(leg[idx_l + 1])
+				var lpts_raw: Array = _session.get_lane_track_points(lu, lv)
+				if lpts_raw.size() >= 2:
+					var lpoly := PackedVector2Array()
+					for lpv in lpts_raw:
+						if lpv is Array and (lpv as Array).size() >= 2:
+							lpoly.append(Vector2(float((lpv as Array)[0]), float((lpv as Array)[1])))
+					if lpoly.size() >= 2:
+						draw_polyline(lpoly, loop_c, 2.2, true)
+						continue
 				var p0: Vector2 = _node_positions.get(lu, Vector2.ZERO)
 				var p1: Vector2 = _node_positions.get(lv, Vector2.ZERO)
 				var seg_vec: Vector2 = p1 - p0
@@ -402,17 +428,24 @@ func _draw() -> void:
 			if _node_positions.has(sp_id):
 				draw_arc(_node_positions[sp_id] as Vector2, 19.0, 0.0, TAU, 24, ring_c, 1.8, true)
 
-	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線 ＋ 航點銅環）
+	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線沿 track_points ＋ 航點銅環）
 	if _highlighted_route.size() >= 2:
 		var hl_col: Color = _assets.color_of("cinnabar_route") if _highlighted_is_active else _assets.color_of("route_preview")
 		var glow_col := Color(hl_col.r, hl_col.g, hl_col.b, 0.25)
 		for idx in range(_highlighted_route.size() - 1):
 			var ru: String = String(_highlighted_route[idx])
 			var rv: String = String(_highlighted_route[idx + 1])
-			var rpu: Vector2 = _node_positions.get(ru, Vector2.ZERO)
-			var rpv: Vector2 = _node_positions.get(rv, Vector2.ZERO)
-			draw_line(rpu, rpv, glow_col, 5.5, true)
-			draw_line(rpu, rpv, hl_col, 2.4, true)
+			var hpts_raw: Array = _session.get_lane_track_points(ru, rv)
+			var hpoly := PackedVector2Array()
+			if hpts_raw.size() >= 2:
+				for hpv in hpts_raw:
+					if hpv is Array and (hpv as Array).size() >= 2:
+						hpoly.append(Vector2(float((hpv as Array)[0]), float((hpv as Array)[1])))
+			if hpoly.size() < 2:
+				hpoly.append(_node_positions.get(ru, Vector2.ZERO))
+				hpoly.append(_node_positions.get(rv, Vector2.ZERO))
+			draw_polyline(hpoly, glow_col, 5.5, true)
+			draw_polyline(hpoly, hl_col, 2.4, true)
 		var ring_gold: Color = _assets.color_of("cartouche_sel_border")
 		for idx_n in range(_highlighted_route.size()):
 			var rn_pos: Vector2 = _node_positions.get(String(_highlighted_route[idx_n]), Vector2.ZERO)
@@ -486,18 +519,28 @@ func _draw() -> void:
 					seal_fg_c
 				)
 
-		# (c) 船隊渲染（玩家優先佔領節點中央並放大 115%，AI 僅於無我方時以 80% 略降飽和呈現 1 艘）
-		if has_player:
-			var extra_cnt: int = mini(MULTI_PLAYER_GHOST_LIMIT, p_fleets.size() - 1)
+		# (c) 停港船隊渲染（在航船隊改於下方 3a 依 TrackPoint 精確像素座標繪製，避免重複殘影）
+		var p_docked: Array = []
+		for pf_chk in p_fleets:
+			var pf_inst: Fleet.FleetInstance = pf_chk
+			if pf_inst != null and pf_inst.status == Fleet.STATUS_DOCKED:
+				p_docked.append(pf_inst)
+		var m_docked: Array = []
+		for mf_chk in m_fleets:
+			var mf_inst: Fleet.FleetInstance = mf_chk
+			if mf_inst != null and mf_inst.status == Fleet.STATUS_DOCKED:
+				m_docked.append(mf_inst)
+		if not p_docked.is_empty():
+			var extra_cnt: int = mini(MULTI_PLAYER_GHOST_LIMIT, p_docked.size() - 1)
 			for g_i in range(extra_cnt, 0, -1):
-				var gfl: Fleet.FleetInstance = p_fleets[g_i]
+				var gfl: Fleet.FleetInstance = p_docked[g_i]
 				var g_stype: String = String(gfl.ships[0]["ship_type_id"])
 				var g_tex: Texture2D = _assets.get_ship_texture(g_stype)
 				var g_sz := Vector2(SHIP_BASE_PX * 0.72, SHIP_BASE_PX * 0.72)
 				var g_pos := pos + Vector2(16.0 * float(g_i), -10.0 * float(g_i))
 				draw_texture_rect(g_tex, Rect2(g_pos - g_sz * 0.5, g_sz), false, Color(1.0, 1.0, 1.0, 0.55))
 
-			var flag_fl: Fleet.FleetInstance = p_fleets[0]
+			var flag_fl: Fleet.FleetInstance = p_docked[0]
 			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"])
 			var flag_tex: Texture2D = _assets.get_ship_texture(flag_stype)
 			var flag_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
@@ -505,8 +548,8 @@ func _draw() -> void:
 			var flag_rect := Rect2(pos - flag_sz * 0.5, flag_sz)
 			draw_texture_rect(flag_tex, flag_rect, false)
 			_player_ship_hit_rects.append({"node_id": nid, "fleet_id": flag_fl.fleet_id, "rect": flag_rect})
-		elif not m_fleets.is_empty():
-			var ai_fl: Fleet.FleetInstance = m_fleets[0]
+		elif not m_docked.is_empty():
+			var ai_fl: Fleet.FleetInstance = m_docked[0]
 			var ai_stype: String = String(ai_fl.ships[0]["ship_type_id"])
 			var ai_tex: Texture2D = _assets.get_ship_texture(ai_stype)
 			var ai_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
@@ -607,6 +650,32 @@ func _draw() -> void:
 		if _calibration_mode:
 			var cal_rect := Rect2(pos - Vector2(46.0, 46.0), Vector2(92.0, 92.0))
 			draw_rect(cal_rect, seal_bg_c, false, 2.0)
+
+	# 3a. 繪製在航船隊（依 maritime_network TrackPoint 精確像素座標平滑定位，支援滑鼠點擊選取我方在航艦隊）
+	for tr_v in _sailing_track_fleets:
+		var tr_d: Dictionary = tr_v as Dictionary
+		var t_fl: Fleet.FleetInstance = tr_d.get("fleet", null) as Fleet.FleetInstance
+		if t_fl == null:
+			continue
+		var t_pos: Vector2 = tr_d.get("pos", Vector2.ZERO)
+		var t_is_p: bool = bool(tr_d.get("is_player", false))
+		var t_is_h: bool = bool(tr_d.get("is_hostile", false))
+		var t_stype: String = String(tr_d.get("ship_type_id", "fuchuan"))
+		var t_tex: Texture2D = _assets.get_ship_texture(t_stype)
+		var t_scale: float = player_scale if t_is_p else ai_scale
+		var t_sz := Vector2(SHIP_BASE_PX * t_scale, SHIP_BASE_PX * t_scale)
+		var t_rect := Rect2(t_pos - t_sz * 0.5, t_sz)
+		_draw_ellipse_shadow(t_pos + Vector2(0.0, t_sz.y * 0.30), t_sz.x * 0.33, t_sz.y * 0.11, contact_shadow_c)
+		if t_is_p:
+			var active_ring_t: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
+			var r_sz := Vector2(t_sz.x * 1.15, t_sz.y * 1.15)
+			draw_texture_rect(active_ring_t, Rect2(t_pos - r_sz * 0.5, r_sz), false, Color(0.95, 0.85, 0.65, 0.72))
+			draw_texture_rect(t_tex, t_rect, false)
+			_player_ship_hit_rects.append({"node_id": String(tr_d.get("to_node_id", "")), "fleet_id": t_fl.fleet_id, "rect": t_rect})
+		elif t_is_h:
+			draw_texture_rect(t_tex, t_rect, false, Color(0.92, 0.62, 0.56, 0.96))
+		else:
+			draw_texture_rect(t_tex, t_rect, false, Color(0.86, 0.84, 0.80, 0.92))
 
 	# 3b. 頂層總繪懸停港口的滑出雙翼籤條與中央名牌，確保不被鄰港船隊遮擋
 	if not hovered_overlay.is_empty():

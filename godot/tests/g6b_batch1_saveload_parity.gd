@@ -129,15 +129,15 @@ func _test_a_custom_setup_and_whitelist() -> void:
 	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "寧波開局 Tick 0")
 
 	var fz_res: Dictionary = gs.start_new_game(TEST_SEED_FUZHOU, {
-		"home_port_id": "fuzhou",
+		"home_port_id": "yuegang",
 		"ship_type_id": "niaochuan",
 		"starting_cash": "25000",
 		"firm_name": TEST_FIRM_FUZHOU,
 		"enforce_setup_bounds": true,
 	})
-	_assert_true(bool(fz_res.get("ok", false)), "福州鳥船自訂開局應成功: %s" % String(fz_res.get("error", "")))
-	_assert_true(gs.world().get_player_warehouse("fuzhou", gs.player_id()) != null, "選定母港 fuzhou 應自動建立本號商棧")
-	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "福州開局 Tick 0")
+	_assert_true(bool(fz_res.get("ok", false)), "月港鳥船自訂開局應成功: %s" % String(fz_res.get("error", "")))
+	_assert_true(gs.world().get_player_warehouse("yuegang", gs.player_id()) != null, "選定母港 yuegang 應自動建立本號商棧")
+	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "月港開局 Tick 0")
 
 
 func _setup_rich_world_session() -> GameSession:
@@ -192,8 +192,8 @@ func _setup_rich_world_session() -> GameSession:
 	var second_sid: String = String((pf1.ships[1] as Dictionary)["ship_id"])
 	var sp_res: Dictionary = w.player_split_fleet(fid1, "player_fleet_2", [second_sid], {"salt": PARITY_QTY_ONE * qs})
 	_assert_true(bool(sp_res.get("ok", false)), "同港分拆 player_fleet_2 應成功")
-	var dep_res: Dictionary = w.player_depart_fleet("player_fleet_2", "guangzhou")
-	_assert_true(bool(dep_res.get("ok", false)), "派遣 player_fleet_2 往廣州應成功")
+	var dep_res: Dictionary = w.player_depart_fleet("player_fleet_2", "yazhou")
+	_assert_true(bool(dep_res.get("ok", false)), "派遣 player_fleet_2 往崖州應成功")
 
 	# 再推進 3 天，並顯式觸發一次 Ledger 方案 A2 滾動封存（保留近幾筆未封存分錄）
 	for _t in range(TICKS_PER_DAY * 3):
@@ -261,10 +261,10 @@ func _test_b_midday_and_dayend_parity() -> void:
 		_assert_true(bool(tr.get("ok", false)), "推進至盤中第 13 tick 應成功")
 	var mid_buy: Dictionary = w_cont.player_buy_for_fleet(gs_cont.player_initial_fleet_id(), "rice", PARITY_QTY_ONE * gs_cont.qty_scale())
 	_assert_true(bool(mid_buy.get("ok", false)), "盤中當日買貨應成功（寫入 _min_buy_price_today）")
-	# 再次派遣可能已靠港之 player_fleet_2 往福州（確保盤中存檔含在途船＋郵袋）
+	# 再次派遣可能已靠港之 player_fleet_2 往月港（確保盤中存檔含在途船＋郵袋）
 	var fl2: Fleet.FleetInstance = w_cont.fleet_registry().get_fleet("player_fleet_2")
 	if fl2 != null and fl2.status == Fleet.STATUS_DOCKED:
-		var _ignore_dep: Dictionary = w_cont.player_depart_fleet("player_fleet_2", "fuzhou")
+		var _ignore_dep: Dictionary = w_cont.player_depart_fleet("player_fleet_2", "yuegang")
 
 	var view_hints: Dictionary = {
 		"selected_fleet_id": "player_fleet_2",

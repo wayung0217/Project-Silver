@@ -194,7 +194,7 @@ func _build_ui() -> void:
 	btn_guild.text = "牙行商會"
 	btn_guild.custom_minimum_size = Vector2(104.0, 34.0)
 	btn_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn_guild.tooltip_text = "開啟十六港牙行行情與商會總覽"
+	btn_guild.tooltip_text = "開啟十八港牙行行情與商會總覽"
 	btn_guild.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_guild, [12, 5], "regular")
 	UIMotion.attach_button_feedback(btn_guild)

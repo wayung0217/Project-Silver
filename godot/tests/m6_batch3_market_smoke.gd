@@ -20,11 +20,11 @@ const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const SAFE_RIGHT_EDGE_X: int = 1560
-const EXPECTED_ACTIVE_GOODS: int = 18
+const EXPECTED_ACTIVE_GOODS: int = 20
 const EXPECTED_LAMP_COUNT: int = 4
-const EXPECTED_CITIES_COUNT: int = 16
+const EXPECTED_CITIES_COUNT: int = 18
 const EXPECTED_TRACKS_COUNT: int = 9
-const EXPECTED_TRADERS_COUNT: int = 22
+const EXPECTED_TRADERS_COUNT: int = 25
 const MAX_BUILD_WAIT_DAYS: int = 60
 const MAX_URGENT_WAIT_DAYS: int = 15
 
@@ -164,9 +164,9 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 		_assert_true(mr.position.x + mr.size.x < float(SAFE_RIGHT_EDGE_X), "MarketModalFrame 右緣必須嚴格小於 1560")
 
 	var gids: PackedStringArray = mkt_modal.listed_good_ids()
-	_assert_eq_int(gids.size(), EXPECTED_ACTIVE_GOODS, "市場櫃檯應嚴格僅列出 18 項啟用貨物")
-	_assert_true(not gids.has("weapons"), "市場不得列出未啟用軍火 weapons")
-	_assert_true(not gids.has("cannons"), "市場不得列出未啟用軍火 cannons")
+	_assert_eq_int(gids.size(), EXPECTED_ACTIVE_GOODS, "市場櫃檯應嚴格列出 20 項啟用貨物")
+	_assert_true(gids.has("weapons"), "Stage 1 市場應列出已啟用軍械 weapons")
+	_assert_true(gids.has("cannons"), "Stage 1 市場應列出已啟用火炮 cannons")
 	_assert_true(not gids.has("silver"), "市場不得列出全域貨幣 silver")
 
 	var m_ctrls: Dictionary = mkt_modal.get_controls()

@@ -27,7 +27,7 @@ const TAB_LOCAL: int = 0
 const TAB_OVERVIEW: int = 1
 const TAB_LABELS: PackedStringArray = [
 	"本港棧房與倉船調撥",
-	"十六港分號總覽",
+	"十八港分號總覽",
 ]
 const MONEY_DECIMALS: int = 2
 const TRANSFER_BATCHES: Array = [1, 10, 50, 100, 0]
@@ -671,7 +671,7 @@ func _build_page_overview(parent: Control) -> void:
 	ov_vb.add_theme_constant_override("separation", 6)
 
 	_overview_summary_lbl = Label.new()
-	_overview_summary_lbl.text = "已設分號 0 / 16 港"
+	_overview_summary_lbl.text = "已設分號 0 / 18 港"
 	_overview_summary_lbl.add_theme_font_size_override("font_size", 14)
 	_overview_summary_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(_overview_summary_lbl)
@@ -934,7 +934,7 @@ func _render_local_page() -> void:
 		String(d.get("local_total_book_text", "0.00 兩")),
 		String(d.get("local_total_acct_text", "0.00 兩")),
 	]
-	_btn_filter_toggle.text = "顯示全部 18 貨" if _filter_relevant_only else "只看有貨/工坊"
+	_btn_filter_toggle.text = "顯示全部 20 貨" if _filter_relevant_only else "只看有貨/工坊"
 
 	var rows: Array = d.get("good_rows", []) as Array
 	var selected_row: Dictionary = {}

@@ -25,7 +25,7 @@ const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SEED: int = 42
 const TEST_HOME_PORT: String = "hongkong"
-const TEST_OUTER_PORT: String = "fuzhou"
+const TEST_OUTER_PORT: String = "yuegang"
 const TEST_STARTING_CASH: String = "50000"
 
 const SAFE_RIGHT_X: float = 1560.0
@@ -239,7 +239,7 @@ func _run_all() -> void:
 	bg_modal.set_active_tab(BrokerGuildModal.TAB_ARBITRAGE)
 	await process_frame
 	var d_before: Dictionary = bg_modal.get_last_data()
-	_assert_eq_int(int(d_before.get("total_port_count", 0)), 16, "總港數應為 16")
+	_assert_eq_int(int(d_before.get("total_port_count", 0)), 18, "總港數應為 18")
 	var hk_p_before: Dictionary = _find_row_by_city(d_before.get("price_rows", []) as Array, TEST_HOME_PORT)
 	var fz_p_before: Dictionary = _find_row_by_city(d_before.get("price_rows", []) as Array, TEST_OUTER_PORT)
 	_assert_true(bool(hk_p_before.get("is_live", false)) and String(hk_p_before.get("freshness_label", "")) == "即時", "母港香港應標示即時")

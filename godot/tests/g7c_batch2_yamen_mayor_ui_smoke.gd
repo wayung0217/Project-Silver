@@ -10,6 +10,7 @@ extends SceneTree
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
+const Ledger = preload("res://core/economy/ledger.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const World = preload("res://core/world/world.gd")
@@ -30,7 +31,7 @@ const TEST_SAVE_DIR: String = "user://saves_test_g7c_batch2"
 const TEST_SEED: int = 42
 const TEST_HOME_PORT: String = "hongkong"
 const TEST_TARGET_PORT: String = "ningbo"
-const TEST_UNEST_PORT: String = "fuzhou"
+const TEST_UNEST_PORT: String = "yuegang"
 const TEST_STARTING_CASH: String = "50000"
 const TEST_SAVE_UNIX: int = 1766500000
 
@@ -40,7 +41,7 @@ const CROSS_TICK_STEPS: int = 6
 const VACANT_ELECTION_DAYS: int = 7
 const POST_RELOAD_DAYS: int = 2
 const MAX_SAIL_TICKS: int = 600
-const EXPECTED_RESERVE_FLOOR_TAELS: int = 20000
+const EXPECTED_RESERVE_FLOOR_TAELS: int = 50000
 
 var _started: bool = false
 var _failures: PackedStringArray = []
@@ -101,7 +102,7 @@ func _assert_no_emojis_or_dev_tags(node: Node, label: String) -> void:
 		txt = (node as Button).text
 	elif node is RichTextLabel:
 		txt = (node as RichTextLabel).text
-	for bad in ["[接口]", "TODO"]:
+	for bad in ["[接口]", "TODO", "市長", "競選", "選舉"]:
 		_assert_true(not (bad in txt), "%s 不可包含禁止字串 '%s'（文字='%s'）" % [label, bad, txt])
 	for i in range(txt.length()):
 		var cp: int = txt.unicode_at(i)
@@ -149,106 +150,6 @@ func _sail_fleet_to(session: GameSession, fleet_id: String, dest_port: String) -
 	return false
 
 
-func _fulfill_treasury_project_public_orders(session: GameSession, city_id: String, project_id: String, fleet_id: String) -> bool:
-	var world: World = session.world()
-	var sim = world.get_city(city_id)
-	var pm = world.port_project_manager()
-	if sim == null or pm == null:
-		return false
-	var qs: int = session.qty_scale()
-	var source_ports: Array = [city_id, "fuzhou", "quanzhou", "hongkong"]
-	for _round in range(12):
-		var cur_proj: Dictionary = pm.get_project(project_id)
-		if String(cur_proj.get("status", "")) != PortProjects.STATUS_GATHERING_MATERIALS:
-			return true
-
-		# 先航抵目標港，再當場讀取該港最新有效急單，防止航程中被 AI 商船交完產生過期 order_id
-		if not _sail_fleet_to(session, fleet_id, city_id):
-			return false
-		if String(pm.get_project(project_id).get("status", "")) != PortProjects.STATUS_GATHERING_MATERIALS:
-			return true
-
-		var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(fleet_id)
-		var live_orders: Array = []
-		for o_v in sim.buy_order_book().list_active_orders():
-			var od: Dictionary = o_v
-			if String(od.get("target_id", "")) == project_id and int(od.get("remaining_qty_raw", 0)) > 0:
-				live_orders.append(od)
-		if live_orders.is_empty():
-			return true
-
-		for o_v in live_orders:
-			var od: Dictionary = o_v
-			var oid: String = String(od["order_id"])
-			if not sim.buy_order_book().has_order(oid):
-				continue
-			var cur_od: Dictionary = sim.buy_order_book().get_order(oid)
-			var gid: String = String(cur_od["good_id"])
-			var rem_raw: int = int(cur_od["remaining_qty_raw"])
-			var in_hold: int = fl.cargo_hold.quantity_of(gid)
-			var deliv: int = mini(rem_raw, in_hold)
-			if deliv > 0:
-				var dr: Dictionary = world.deliver_fleet_to_port_buy_order(fleet_id, oid, deliv)
-				_assert_true(bool(dr.get("ok", false)), "公開交單交付 %s 急單應成功: %s" % [gid, String(dr.get("error", ""))])
-
-		if String(pm.get_project(project_id).get("status", "")) != PortProjects.STATUS_GATHERING_MATERIALS:
-			return true
-
-		var rem_map: Dictionary = {}
-		for o_v2 in sim.buy_order_book().list_active_orders():
-			var od2: Dictionary = o_v2
-			if String(od2.get("target_id", "")) == project_id and int(od2.get("remaining_qty_raw", 0)) > 0:
-				var g2: String = String(od2["good_id"])
-				rem_map[g2] = int(rem_map.get(g2, 0)) + int(od2["remaining_qty_raw"])
-		if rem_map.is_empty():
-			return true
-
-		var need_port_hop: bool = false
-		for g_k in rem_map:
-			var gid3: String = String(g_k)
-			var need_u: int = maxi(1, int(rem_map[gid3]) / qs)
-			var mkt_u: int = sim.market().max_buyable_quantity(gid3) / qs
-			if mkt_u > 0 and fl.cargo_hold.quantity_of(gid3) < int(rem_map[gid3]):
-				var buy_u: int = mini(need_u, mini(mkt_u, 25))
-				if buy_u > 0:
-					session.execute_market_channel_action(city_id, fleet_id, GameSession.CHANNEL_MARKET_SHIP, gid3, true, buy_u)
-			if fl.cargo_hold.quantity_of(gid3) == 0 and sim.market().max_buyable_quantity(gid3) / qs == 0:
-				need_port_hop = true
-
-		if need_port_hop:
-			var bought_any: bool = false
-			for sp in source_ports:
-				var sp_id: String = String(sp)
-				if sp_id == city_id:
-					continue
-				var sp_sim = world.get_city(sp_id)
-				if sp_sim == null:
-					continue
-				var has_wanted: bool = false
-				for g_k2 in rem_map:
-					if sp_sim.market().max_buyable_quantity(String(g_k2)) >= qs:
-						has_wanted = true
-						break
-				if not has_wanted:
-					continue
-				if not _sail_fleet_to(session, fleet_id, sp_id):
-					return false
-				for g_k3 in rem_map:
-					var gid4: String = String(g_k3)
-					var want_u4: int = int(rem_map[gid4]) / qs
-					var mkt_u4: int = sp_sim.market().max_buyable_quantity(gid4) / qs
-					var step_u4: int = mini(want_u4, mini(mkt_u4, 30))
-					if step_u4 > 0:
-						var br4: Dictionary = session.execute_market_channel_action(sp_id, fleet_id, GameSession.CHANNEL_MARKET_SHIP, gid4, true, step_u4)
-						if bool(br4.get("ok", false)) and int(br4.get("executed_units", 0)) > 0:
-							bought_any = true
-				if bought_any:
-					break
-			if not bought_any:
-				session.step_day()
-	return false
-
-
 func _process(_delta: float) -> bool:
 	if _started:
 		return false
@@ -285,6 +186,7 @@ func _run_all() -> void:
 	await process_frame
 
 	var world: World = session.world()
+	var pg: RefCounted = world.polity_governance()
 	var m_scale: int = session.money_scale()
 	var fid: String = session.player_initial_fleet_id()
 
@@ -296,26 +198,22 @@ func _run_all() -> void:
 	var ym_modal: YamenTreasuryModal = screen.call("get_yamen_modal") as YamenTreasuryModal
 	var ph_modal: PlaceholderModal = screen.call("get_placeholder_modal") as PlaceholderModal
 	_assert_true(ym_modal != null, "WorldMapScreen 應已掛載 YamenTreasuryModal")
+	_assert_true(pg != null and bool(pg.call("enabled")), "Stage 1 預設開局應啟用 PolityGovernance")
 
 	# ----------------------------------------------------------------
-	# 場景一：頂欄即時商號聲望 + PlaceholderModal 僅餘 1 項 + 三大入口 + 幾何衛生
+	# 場景一：頂欄即時商號聲望 + PlaceholderModal 歸零 + 入口 + 三分頁零西式選舉詞
 	# ----------------------------------------------------------------
 	var top_ctrls: Dictionary = top_bar.get_controls()
 	var rep_lbl: Label = top_ctrls["reputation_label"] as Label
 	_assert_true("初涉海貿 · 一階" in rep_lbl.text, "開局頂欄應顯示即時商號聲望 初涉海貿 · 一階（實際='%s'）" % rep_lbl.text)
 	_assert_true("商號總聲望" in rep_lbl.tooltip_text and "累計" in rep_lbl.tooltip_text, "頂欄聲望應含詳細浮動提示")
+	_assert_eq_int(PlaceholderModal.UNOPENED_TITLES.keys().size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
 
-	var ph_keys: Array = PlaceholderModal.UNOPENED_TITLES.keys()
-	_assert_eq_int(ph_keys.size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
-
-	# 入口 1：確認 PortInfoPopup 已移除冗餘 BtnOpenYamen 捷徑
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
-	var pop_ctrls: Dictionary = popup.get_controls()
-	_assert_true(pop_ctrls.get("btn_open_yamen", null) == null, "港口浮窗已移除冗餘 BtnOpenYamen 捷徑")
+	_assert_true(popup.get_controls().get("btn_open_yamen", null) == null, "港口浮窗已移除冗餘 BtnOpenYamen 捷徑")
 	screen.call("close_port_info_popup")
 
-	# 入口 2：CityInteriorView bldg_yamen（先驗 G8D-A3/A7 阻擋，再臨時停泊測試）
 	screen.call("enter_city_view", TEST_TARGET_PORT)
 	await process_frame
 	_assert_eq_str(String(screen.call("view_mode")), "seamap", "G8D-A3: 未駐船未設棧寧波不可直接進城")
@@ -328,39 +226,41 @@ func _run_all() -> void:
 	_assert_true(not _tree_contains_text(city_view, "公庫稅租總覽（未開放）"), "城內市舶司立牌不可再顯示（未開放）")
 	city_view.activate_building("bldg_yamen")
 	await process_frame
-	_assert_true(ym_modal.visible and not ph_modal.visible, "點擊城內 bldg_yamen 應開啟 YamenTreasuryModal 而非未開放印匾")
+	_assert_true(ym_modal.visible and not ph_modal.visible, "點擊城內 bldg_yamen 應開啟 YamenTreasuryModal")
 
-	# 驗證 3 分頁 Gate 1 與衛生
 	for t_idx in range(3):
 		ym_modal.set_active_tab(t_idx)
 		await process_frame
 		_assert_inset_ge_34(ym_modal.get_frame_panel(), ym_modal.get_root_vbox(), "YamenTreasuryModal_Tab%d" % t_idx)
 		_assert_no_emojis_or_dev_tags(ym_modal, "YamenTreasuryModal_Tab%d" % t_idx)
 
-	# 入口 3：確認 ShipyardModal 已移除冗餘 BtnOpenYamen 跨窗捷徑
+	var yd0: Dictionary = ym_modal.last_data()
+	_assert_eq_str(String(yd0.get("governance_mode", "")), "polity_governance", "市舶司應處於 Stage 1 polity_governance 模式")
+	_assert_eq_int(int(yd0.get("tribute_interval_days", 0)), 90, "季度盈餘上貢週期應為 90 日")
+	_assert_eq_int(int(yd0.get("review_interval_days", 0)), 180, "商首評議週期應為 180 日")
+	_assert_true((ym_modal.get_controls()["donate_buttons"] as Dictionary).is_empty(), "Stage 1 應隱藏舊制捐輸按鈕")
+	_assert_true((ym_modal.get_controls()["tax_buttons"] as Dictionary).is_empty(), "Stage 1 應隱藏舊制手動調稅按鈕")
+	_assert_true(not (ym_modal.get_controls()["btn_register_mayor"] as Button).visible, "Stage 1 應隱藏舊制參選按鈕（保留物件不釋放）")
+
 	screen.call("open_shipyard_modal", TEST_TARGET_PORT, fid, ShipyardModal.TAB_BUILD)
 	await process_frame
-	var sy_ctrls: Dictionary = sy_modal.get_controls()
-	_assert_true(sy_ctrls.get("btn_open_yamen", null) == null, "造船塢木匾已移除冗餘 BtnOpenYamen 捷徑")
+	_assert_true(sy_modal.get_controls().get("btn_open_yamen", null) == null, "造船塢木匾已移除冗餘 BtnOpenYamen 捷徑")
 	screen.call("close_active_modal")
 	screen.call("return_to_seamap")
 	await process_frame
 
 	# ----------------------------------------------------------------
-	# 場景二：未設棧港口（福州）阻擋與前往商棧跳轉（先駐船福州以滿足 G8D-A7，完畢切回寧波）
+	# 場景二：未設棧港口（月港）阻擋與前往商棧跳轉
 	# ----------------------------------------------------------------
 	if pf1_ym != null:
 		pf1_ym._current_port_id = TEST_UNEST_PORT
 	screen.call("open_yamen_modal", TEST_UNEST_PORT, YamenTreasuryModal.TAB_TREASURY)
 	await process_frame
-	var fz_ctrls: Dictionary = ym_modal.get_controls()
-	_assert_true((fz_ctrls["no_wh_banner"] as Control).visible, "未設棧港口（福州）應顯示設棧提示橫條")
-	var fz_don_btns: Dictionary = fz_ctrls["donate_buttons"] as Dictionary
-	_assert_true(fz_don_btns.has(5000) and (fz_don_btns[5000] as Button).disabled, "未設棧港口應禁用捐輸鈕")
-	_assert_true((fz_ctrls["btn_register_mayor"] as Button).disabled, "未設棧港口應禁用參選市長鈕")
-	(fz_ctrls["btn_go_warehouse"] as Button).pressed.emit()
+	var yg_ctrls: Dictionary = ym_modal.get_controls()
+	_assert_true((yg_ctrls["no_wh_banner"] as Control).visible, "未設棧港口（月港）應顯示設棧提示橫條")
+	(yg_ctrls["btn_go_warehouse"] as Button).pressed.emit()
 	await process_frame
-	_assert_true(wh_modal.visible and wh_modal.current_city_id() == TEST_UNEST_PORT and not ym_modal.visible, "點擊前往商棧開立應導向福州 WarehouseModal")
+	_assert_true(wh_modal.visible and wh_modal.current_city_id() == TEST_UNEST_PORT and not ym_modal.visible, "點擊前往商棧開立應導向月港 WarehouseModal")
 	screen.call("close_active_modal")
 	if pf1_ym != null:
 		pf1_ym._current_port_id = TEST_TARGET_PORT
@@ -371,165 +271,79 @@ func _run_all() -> void:
 	screen.call("open_yamen_modal", TEST_TARGET_PORT, YamenTreasuryModal.TAB_TREASURY)
 	await process_frame
 	var nb_ctrls: Dictionary = ym_modal.get_controls()
-	var id_don: int = (nb_ctrls["donate_buttons"][5000] as Button).get_instance_id()
 	var id_reg: int = (nb_ctrls["btn_register_mayor"] as Button).get_instance_id()
-	var id_tax0: int = (nb_ctrls["tax_buttons"][0] as Button).get_instance_id()
-	var id_proj_dredge: int = (nb_ctrls["project_start_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button).get_instance_id()
+	var p_btns: Dictionary = nb_ctrls["project_start_buttons"] as Dictionary
+	_assert_true(not p_btns.is_empty(), "Stage 1 造港分頁應渲染至少一項公庫工程卡")
+	var first_pid: String = String(p_btns.keys()[0]) if not p_btns.is_empty() else ""
+	var id_proj0: int = (p_btns[first_pid] as Button).get_instance_id() if not first_pid.is_empty() else -1
 	for step_i in range(CROSS_TICK_STEPS):
 		ym_modal.set_active_tab(step_i % 3)
 		screen.call("step_tick_with_hooks")
 		await process_frame
 	var post_ctrls: Dictionary = ym_modal.get_controls()
-	_assert_eq_int((post_ctrls["donate_buttons"][5000] as Button).get_instance_id(), id_don, "跨 6 Tick 後 BtnDonateTier_5000 實例不可重建")
-	_assert_eq_int((post_ctrls["btn_register_mayor"] as Button).get_instance_id(), id_reg, "跨 6 Tick 後 BtnRegisterMayor 實例不可重建")
-	_assert_eq_int((post_ctrls["tax_buttons"][0] as Button).get_instance_id(), id_tax0, "跨 6 Tick 後 BtnTaxPct_0 實例不可重建")
-	_assert_eq_int((post_ctrls["project_start_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button).get_instance_id(), id_proj_dredge, "跨 6 Tick 後公庫立項鈕實例不可重建")
+	_assert_eq_int((post_ctrls["btn_register_mayor"] as Button).get_instance_id(), id_reg, "跨 6 Tick 後 btn_register_mayor 實例不可重建")
+	if not first_pid.is_empty():
+		_assert_eq_int(((post_ctrls["project_start_buttons"] as Dictionary)[first_pid] as Button).get_instance_id(), id_proj0, "跨 6 Tick 後公庫授權立項鈕實例不可重建")
 
 	# ----------------------------------------------------------------
-	# 場景四：寧波設棧捐輸 ➔ 7 日當選市長 ➔ 調稅 0% 與冷卻 ➔ 公庫撥款疏浚與造船塢鎖私人直投 ➔ 公開交單竣工
+	# 場景四：寧波設棧 ＋ 達標商引 ＋ 委任商首 ＋ 港口浮窗印璽 ＋ 授權公庫工程
 	# ----------------------------------------------------------------
 	var gr_res: Dictionary = session.execute_dev_grant_player_silver(1000000)
 	_assert_true(bool(gr_res.get("ok", false)), "股東合規注資應成功")
+	var div_raw: int = maxi(1, int(pg.call("divisor_raw")))
+	pg.call("record_contribution", TEST_TARGET_PORT, session.player_account_ref(), 1500 * div_raw, "trade_tax")
 	var est_nb: Dictionary = session.execute_establish_player_warehouse(TEST_TARGET_PORT)
 	_assert_true(bool(est_nb.get("ok", false)), "寧波開立商棧應成功: %s" % String(est_nb.get("error", "")))
-
+	pg.call("set_governor", TEST_TARGET_PORT, session.player_account_ref())
 	ym_modal.set_active_tab(YamenTreasuryModal.TAB_TREASURY)
 	ym_modal.refresh()
 	await process_frame
 	_assert_true(not (ym_modal.get_controls()["no_wh_banner"] as Control).visible, "寧波設棧後應隱藏未設棧提示橫條")
-
-	var pre_don_d: Dictionary = ym_modal.last_data()
-	var pre_tr_raw: int = int(pre_don_d["treasury_balance_raw"])
-	var pre_pts: int = int((pre_don_d["prestige"] as Dictionary)["total_points"])
-
-	var don_50k: Button = (ym_modal.get_controls()["donate_buttons"] as Dictionary)[50000] as Button
-	_assert_true(not don_50k.disabled, "設棧且庫銀充足後 50,000 兩捐輸鈕應可按")
-	don_50k.pressed.emit()
-	await process_frame
-	var btn_don_ok: Button = ym_modal.get_controls()["btn_confirm_donate"] as Button
-	_assert_true(btn_don_ok.visible, "點擊捐輸檔位應顯示確認鈕")
-	btn_don_ok.pressed.emit()
-	await process_frame
-	screen.call("refresh_ui")
-
-	var post_don_d: Dictionary = ym_modal.last_data()
-	_assert_eq_int(int(post_don_d["treasury_balance_raw"]), pre_tr_raw + 50000 * m_scale, "捐輸 50,000 兩後寧波市政公庫餘額應精確增加")
-	var post_don_pts: int = int((post_don_d["prestige"] as Dictionary)["total_points"])
-	_assert_true(post_don_pts > pre_pts, "捐輸後玩家商號總聲望點數應上升（before=%d, after=%d）" % [pre_pts, post_don_pts])
-	_assert_five_redlines(world, "Scenario4 寧波捐輸後")
-
-	# 登記參選市長並推進 7 天奪得市長
-	ym_modal.set_active_tab(YamenTreasuryModal.TAB_ELECTION)
-	await process_frame
-	var btn_reg: Button = ym_modal.get_controls()["btn_register_mayor"] as Button
-	_assert_true(not btn_reg.disabled, "捐輸滿貢獻門檻後 BtnRegisterMayor 應可點擊")
-	btn_reg.pressed.emit()
-	await process_frame
-	_assert_true(bool((ym_modal.last_data().get("election", {}) as Dictionary).get("player_registered", false)), "登記後應標記本號已入榜")
-	_assert_true(btn_reg.disabled, "已登記後重複點擊應禁用")
-
-	for _ed in range(VACANT_ELECTION_DAYS):
-		var dr_e: Dictionary = session.step_day()
-		_assert_true(bool(dr_e.get("ok", false)), "選舉等待日推進應成功")
-	screen.call("refresh_ui")
-	await process_frame
-
-	var post_win_d: Dictionary = ym_modal.last_data()
-	_assert_true(bool(post_win_d.get("is_player_mayor", false)), "滿 7 天後玩家應當選寧波市長")
-	_assert_true((post_win_d.get("recent_election_logs", []) as Array).size() >= 1, "當選後應留存寧波市長評選公報")
-	var post_win_pts: int = int((post_win_d["prestige"] as Dictionary)["total_points"])
-	_assert_true(post_win_pts > post_don_pts, "當選市長應獲得額外聲望加成")
-	_assert_true("寧波" in rep_lbl.tooltip_text, "當選市長後頂欄聲望浮動提示應列出寧波")
+	_assert_true(bool(ym_modal.last_data().get("is_player_governor", false)), "委任後應標記玩家為現任商首")
 
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
-	var hk_plaque: Node = popup.get_controls()["plaque"] as Node
-	var gov_icon: TextureRect = hk_plaque.find_child("StatusIcon_governor", true, false) as TextureRect
-	_assert_true(gov_icon != null and gov_icon.visible, "當選市長後港口浮窗標題應亮起市長印璽圖示")
-	if gov_icon != null:
-		_assert_true("本號" in gov_icon.tooltip_text, "市長印璽懸停提示應說明本號市長（actual=%s）" % gov_icon.tooltip_text)
+	var nb_plaque: Node = popup.get_controls()["plaque"] as Node
+	var gov_icon: TextureRect = nb_plaque.find_child("StatusIcon_governor", true, false) as TextureRect
+	_assert_true(gov_icon != null and gov_icon.visible, "獲委任商首後港口浮窗標題應亮起商首印璽圖示")
 	screen.call("close_port_info_popup")
 
-	# 核定 0% 港稅與 30 日冷卻鎖
 	ym_modal.set_active_tab(YamenTreasuryModal.TAB_GOVERNANCE)
 	await process_frame
-	var tax_btns: Dictionary = ym_modal.get_controls()["tax_buttons"] as Dictionary
-	var btn_tax0: Button = tax_btns[0] as Button
-	_assert_true(not btn_tax0.disabled, "當選市長後 BtnTaxPct_0 應可點擊")
-	btn_tax0.pressed.emit()
-	await process_frame
-	var nb_sim = world.get_city(TEST_TARGET_PORT)
-	_assert_true(int(nb_sim.market().trade_tax_rate[0]) == 0, "點選 0% 後寧波市場稅率應精確為 0")
-	_assert_true((tax_btns[1] as Button).disabled, "調稅後 30 日冷卻期間其餘稅率鈕應禁用")
-	_assert_true(int(ym_modal.last_data().get("tax_cooldown_remaining_days", 0)) > 0, "調稅冷卻剩餘天數應 > 0")
-
-	# 讀取規則設定保留底線（20,000 兩），若扣除疏浚規費後不足底線則先捐輸補足
-	var d_cur: Dictionary = ym_modal.last_data()
-	var floor_raw: int = int(d_cur.get("project_reserve_floor_raw", 0))
-	_assert_eq_int(floor_raw, EXPECTED_RESERVE_FLOOR_TAELS * m_scale, "公庫工程保留底線應吻合設定檔 20,000 兩")
-	var dredge_fee_raw: int = 0
-	for tp_v in (d_cur["treasury_projects"] as Array):
-		var tpd: Dictionary = tp_v
-		if String(tpd.get("project_type", "")) == PortProjects.TYPE_HARBOR_DREDGE:
-			dredge_fee_raw = int(tpd.get("cash_fee_raw", 0))
-	var topup_guard: int = 0
-	while int(ym_modal.last_data().get("treasury_balance_raw", 0)) - dredge_fee_raw < floor_raw and topup_guard < 5:
-		session.execute_donate_to_city_treasury(TEST_TARGET_PORT, 50000)
-		ym_modal.refresh()
-		topup_guard += 1
-		await process_frame
-
-	var btn_start_dredge: Button = ym_modal.get_controls()["project_start_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button
-	_assert_true(not btn_start_dredge.disabled, "公庫餘裕充足時市長應可發起港道疏浚")
-	btn_start_dredge.pressed.emit()
-	await process_frame
-	var btn_conf_dredge: Button = ym_modal.get_controls()["project_confirm_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button
-	_assert_true(btn_conf_dredge.visible, "點擊公庫立項應顯示二次確認鈕")
-	btn_conf_dredge.pressed.emit()
-	await process_frame
-	screen.call("refresh_ui")
-
-	var after_proj_d: Dictionary = ym_modal.last_data()
-	_assert_true(int(after_proj_d["treasury_balance_raw"]) >= floor_raw, "立項扣費後寧波公庫必須守住規則設定底線（實際=%d, 底線=%d）" % [int(after_proj_d["treasury_balance_raw"]), floor_raw])
-
-	# 確認市舶司已移除冗餘跳轉鈕，改直接開啟造船塢 Tab 3 驗證公庫撥款標示與私人免稅直投雙按鈕全面禁用
-	_assert_true(ym_modal.get_controls().get("btn_view_shipyard_projects", null) == null, "市舶司木匾已移除冗餘前往造船塢捷徑鈕")
-	screen.call("open_shipyard_modal", TEST_TARGET_PORT, fid, ShipyardModal.TAB_PROJECTS)
-	await process_frame
-	_assert_true(sy_modal.visible and not ym_modal.visible, "開啟造船塢後應互斥切換至 ShipyardModal")
-	_assert_eq_int(sy_modal.active_tab(), ShipyardModal.TAB_PROJECTS, "應直接開啟造船塢分頁三（港務工程）")
-	var sy_proj_d: Dictionary = sy_modal.last_projects_data()
-	var sy_dredge_card: Dictionary = {}
-	for pc_v in (sy_proj_d.get("projects", []) as Array):
-		var pcd: Dictionary = pc_v
-		if String(pcd.get("project_type", "")) == PortProjects.TYPE_HARBOR_DREDGE:
-			sy_dredge_card = pcd
-	_assert_true(bool(sy_dredge_card.get("is_treasury_funded", false)), "造船塢資料應正確標記公庫撥款")
-	_assert_eq_str(String(sy_dredge_card.get("sponsor_label", "")), "市政公庫撥款", "出資標籤應顯示市政公庫撥款")
-	var sy_p_ctrls: Dictionary = sy_modal.get_controls()
-	_assert_true((sy_p_ctrls["project_supply_fleet_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button).disabled, "公庫工程在造船塢必須禁用船艙免稅直投鈕")
-	_assert_true((sy_p_ctrls["project_supply_wh_buttons"][PortProjects.TYPE_HARBOR_DREDGE] as Button).disabled, "公庫工程在造船塢必須禁用商棧免稅直投鈕")
-	_assert_true((sy_p_ctrls["project_supply_fleet_opts"][PortProjects.TYPE_HARBOR_DREDGE] as OptionButton).disabled, "公庫工程在造船塢應禁用投料船隊下拉選單")
-	_assert_true(_tree_contains_text(sy_p_ctrls["project_cards"][PortProjects.TYPE_HARBOR_DREDGE] as Node, "市政公庫撥款"), "造船塢卡片應顯示市政公庫撥款")
-	_assert_true(_tree_contains_text(sy_p_ctrls["project_cards"][PortProjects.TYPE_HARBOR_DREDGE] as Node, "公庫工程禁私人免稅直投"), "造船塢卡片應顯示禁私人免稅直投原因")
-	screen.call("close_active_modal")
-
-	# 公開急單交付建材 ➔ 等待工期竣工 ➔ 驗證深水良港與市長竣工名望獎勵
-	var dredge_pid: String = String(sy_dredge_card.get("project_id", ""))
-	var dredge_bdays: int = maxi(1, int(sy_dredge_card.get("build_days", 5)))
-	var ok_pub: bool = _fulfill_treasury_project_public_orders(session, TEST_TARGET_PORT, dredge_pid, fid)
-	_assert_true(ok_pub, "公庫疏浚工程應透過公開市場急單交貨完成籌料")
-	for _bd in range(dredge_bdays + 1):
-		var b_step: Dictionary = session.step_day()
-		_assert_true(bool(b_step.get("ok", false)), "公庫疏浚施工倒數推進應成功")
-	session.refresh_port_tiers()
-	screen.call("refresh_ui")
-
-	_assert_eq_str(session.city_harbor_depth(TEST_TARGET_PORT), "deep", "疏浚竣工後寧波水深應永久轉為深水港")
-	var post_comp_pr: Dictionary = session.get_player_prestige_ui_data()
-	var post_comp_pts: int = int(post_comp_pr.get("total_points", 0))
-	_assert_true(post_comp_pts > post_win_pts, "市長任內公庫工程竣工應額外獲得聲望獎勵（before=%d, after=%d）" % [post_win_pts, post_comp_pts])
-	_assert_five_redlines(world, "Scenario4 公庫疏浚竣工後")
+	var gov_title: String = String(ym_modal.last_data().get("governor_title_zh", "市舶總商"))
+	_assert_true(gov_title in (ym_modal.get_controls()["mayor_badge_label"] as Label).text, "頂欄徽章應動態顯示地方官銜 '%s'" % gov_title)
+	var chosen_pid: String = ""
+	var chosen_fee_raw: int = 0
+	for tp_v in (ym_modal.last_data().get("treasury_projects", []) as Array):
+		var tpd: Dictionary = tp_v as Dictionary
+		if String(tpd.get("status", "")) == PortProjects.STATUS_AVAILABLE and int(tpd.get("cash_fee_raw", 0)) > 0:
+			if String(tpd.get("project_id", "")) == "dredge_harbor" or chosen_pid.is_empty():
+				chosen_pid = String(tpd.get("project_id", ""))
+				chosen_fee_raw = int(tpd.get("cash_fee_raw", 0))
+	if not chosen_pid.is_empty():
+		var nb_sim = world.get_city(TEST_TARGET_PORT)
+		var tr_ref: Array = nb_sim.municipal_treasury_account()
+		var led: Ledger = world.ledger()
+		var tr_idx: int = led.find_account(Ledger.AccountType.CITY_TREASURY, String(tr_ref[1]))
+		var tr_bal: int = led.balance_of(tr_idx)
+		if tr_bal < chosen_fee_raw:
+			var topup: int = (chosen_fee_raw - tr_bal) + 20000 * m_scale
+			var tid: int = led.transfer(
+				world.active_round_index(),
+				Ledger.make_spec(
+					Ledger.MoneyFlowCategory.RENT,
+					Ledger.MARS_POOL_INDEX,
+					tr_idx,
+					topup,
+					Ledger.ExpenseNature.ACTIVE,
+					"test_treasury_topup"
+				)
+			)
+			_assert_true(tid >= 0, "測試公庫注資應成功")
+		var auth_res: Dictionary = session.execute_authorize_governor_port_project(TEST_TARGET_PORT, chosen_pid)
+		_assert_true(bool(auth_res.get("ok", false)), "商首授權公庫撥款立項應成功: %s" % String(auth_res.get("message", auth_res.get("error", ""))))
+		_assert_true(pg.call("active_port_project", TEST_TARGET_PORT) != null, "授權立項後寧波應存在進行中公庫工程")
+		_assert_five_redlines(world, "Scenario4 授權公庫工程後")
 
 	# ----------------------------------------------------------------
 	# 場景五：隔離存讀檔與續跑 2 天 0 raw 驗證
@@ -537,7 +351,7 @@ func _run_all() -> void:
 	var sv_r: Dictionary = save_mgr.save_to_slot(
 		session,
 		"slot_01",
-		"G7C_Yamen_Mayor",
+		"G9A_Yamen_Polity",
 		screen.call("capture_ui_view_state") as Dictionary,
 		TEST_SAVE_UNIX
 	)
@@ -549,10 +363,10 @@ func _run_all() -> void:
 	if bool(ld_r.get("ok", false)) and reloaded.is_ready():
 		reloaded.set_sim_speed(0)
 		var r_yd: Dictionary = reloaded.build_city_yamen_treasury_ui_data(TEST_TARGET_PORT)
-		_assert_true(bool(r_yd.get("is_player_mayor", false)), "讀檔後應保留寧波玩家市長身分")
-		_assert_eq_int(int(r_yd.get("trade_tax_rate_bp", -1)), 0, "讀檔後寧波港稅應維持 0%")
-		_assert_eq_str(reloaded.city_harbor_depth(TEST_TARGET_PORT), "deep", "讀檔後寧波水深應維持深水")
-		_assert_eq_int(int(reloaded.get_player_prestige_ui_data().get("total_points", -1)), post_comp_pts, "讀檔後商號總聲望應完全不變")
+		_assert_true(bool(r_yd.get("is_player_governor", false)), "讀檔後應保留寧波商首委任身分")
+		if not chosen_pid.is_empty():
+			var r_pg: RefCounted = reloaded.world().polity_governance()
+			_assert_true(r_pg.call("active_port_project", TEST_TARGET_PORT) != null, "讀檔後應保留寧波進行中公庫工程")
 		for _rd in range(POST_RELOAD_DAYS):
 			var sd_r: Dictionary = reloaded.step_day()
 			_assert_true(bool(sd_r.get("ok", false)), "讀檔續跑 2 天不可出錯: %s" % String(sd_r.get("error", "")))
@@ -585,5 +399,5 @@ func _finish_and_quit(screen: Node) -> void:
 			printerr("  - %s" % msg)
 		quit(1)
 		return
-	print("[PASS] M7-3 Batch 2（頂欄即時聲望＋三入口與唯一未開放印匾＋Gate 1＋跨 6 Tick 按鈕不變＋寧波捐輸／勝選市長／0%% 調稅／公庫疏浚鎖私投＋公開交單竣工＋隔離存讀檔 0 raw）全數通過")
+	print("[PASS] Stage 1 PolityGovernance 市舶司 UI 全閉環（零西式選舉詞、四帳與 90 日上貢、180 日商首評議與印璽、跨 6 Tick 穩定、授權公庫工程、隔離存讀檔 0 raw）全數通過")
 	quit(0)

@@ -217,7 +217,7 @@ func _build_ui() -> void:
 	# 左上：特產工坊立項朱絲框
 	var bld_frame := UIPaperGridFrame.new()
 	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 1.03
+	bld_frame.size_flags_stretch_ratio = 1.065
 	bld_frame.setup(_assets, _tb, [])
 	left_col.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
@@ -250,7 +250,7 @@ func _build_ui() -> void:
 	# 左下：在建工坊工地朱絲框
 	var sites_frame := UIPaperGridFrame.new()
 	sites_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_frame.size_flags_stretch_ratio = 0.97
+	sites_frame.size_flags_stretch_ratio = 0.935
 	sites_frame.setup(_assets, _tb, [])
 	left_col.add_child(sites_frame)
 	var s_vb: VBoxContainer = sites_frame.body_container()

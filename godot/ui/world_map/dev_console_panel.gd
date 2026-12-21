@@ -186,7 +186,7 @@ func _build_ui() -> void:
 	tab_row.add_theme_constant_override("separation", 6)
 	root_vb.add_child(tab_row)
 	_tab_buttons.clear()
-	var tab_names: PackedStringArray = ["除錯工具", "十六港四帳", "天下商幫"]
+	var tab_names: PackedStringArray = ["除錯工具", "十八港四帳", "天下商幫"]
 	for i in range(tab_names.size()):
 		var tb_btn := Button.new()
 		tb_btn.name = "BtnDevTab_%d" % i
@@ -378,7 +378,7 @@ func _build_ui() -> void:
 	m_wrap.add_child(_macro_tracks_box)
 
 	var tr_hdr := Label.new()
-	tr_hdr.text = "天下二十二商號排行（遙測）"
+	tr_hdr.text = "天下二十五商號排行（遙測）"
 	tr_hdr.add_theme_font_override("font", _tb.bold_font())
 	tr_hdr.add_theme_font_size_override("font_size", 14)
 	tr_hdr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
@@ -597,7 +597,7 @@ func _refresh_telemetry() -> void:
 		_make_tele_lbl("回本年數", tw[5], true, true),
 	], true)
 	var track_defs: Array = [
-		["開船貿易（22 商）", tb_ship, "operating_net_profit_raw", "total_revenue_raw", "operating_net_margin_pct_pair"],
+		["開船貿易（25 商）", tb_ship, "operating_net_profit_raw", "total_revenue_raw", "operating_net_margin_pct_pair"],
 		["工坊基礎（T1）", tb_ws.get("T1", {}), "operating_net_profit_raw", "total_revenue_raw", "operating_net_margin_pct_pair"],
 		["工坊中階（T2）", tb_ws.get("T2", {}), "operating_net_profit_raw", "total_revenue_raw", "operating_net_margin_pct_pair"],
 		["工坊高階（T3）", tb_ws.get("T3", {}), "operating_net_profit_raw", "total_revenue_raw", "operating_net_margin_pct_pair"],

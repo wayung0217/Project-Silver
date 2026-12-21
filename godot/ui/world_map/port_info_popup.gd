@@ -31,11 +31,14 @@ var _title_lbl: Label = null
 var _btn_enter_city: Button = null
 var _btn_close: Button = null
 var _gov_lbl: Label = null
+var _circle_lbl: Label = null
+var _standing_lbl: Label = null
 var _depth_lbl: Label = null
 var _tax_lbl: Label = null
 var _pop_lbl: Label = null
 var _shipyard_lbl: Label = null
 var _urgent_status_lbl: Label = null
+var _spec_row: HFlowContainer = null
 var _urgent_section: VBoxContainer = null
 var _urgent_rows_box: VBoxContainer = null
 var _fleets_box: VBoxContainer = null
@@ -126,12 +129,21 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	root_vb.add_child(grid)
 
-	_gov_lbl = _make_stat_cell(grid, "管轄政權", "GovLabel")
+	_gov_lbl = _make_stat_cell(grid, "地方政權", "GovLabel")
+	_circle_lbl = _make_stat_cell(grid, "所屬商圈", "CircleLabel")
 	_depth_lbl = _make_stat_cell(grid, "港口深淺", "DepthLabel")
-	_tax_lbl = _make_stat_cell(grid, "貿易稅率", "TaxLabel")
+	_tax_lbl = _make_stat_cell(grid, "基礎港稅", "TaxLabel")
 	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
 	_shipyard_lbl = _make_stat_cell(grid, "官辦船塢", "ShipyardTierLabel")
 	_urgent_status_lbl = _make_stat_cell(grid, "港口急單", "UrgentStatusLabel")
+	_standing_lbl = _make_stat_cell(grid, "商引階級", "StandingLabel")
+
+	# 2b. 公開特產圖示列（非機密靜態資訊，全 18 港皆顯）
+	_spec_row = HFlowContainer.new()
+	_spec_row.name = "SpecialtyIconsRow"
+	_spec_row.add_theme_constant_override("h_separation", 6)
+	_spec_row.add_theme_constant_override("v_separation", 4)
+	root_vb.add_child(_spec_row)
 
 	# 3. 活躍急單需求明細
 	_urgent_section = VBoxContainer.new()
@@ -274,21 +286,43 @@ func refresh() -> void:
 				"tooltip": "本港現有 %d 項公庫急單" % urgents.size(),
 			})
 		if can_enter and bool(data.get("is_player_mayor", false)):
+			var gtitle_zh: String = String(data.get("governor_title_zh", "特許商首"))
 			status_icons.append({
 				"id": "governor",
 				"icon_key": "UI_Icon_City_Governor",
-				"tooltip": "本號現任本港市長",
+				"tooltip": "本號現任本港%s" % gtitle_zh,
 			})
 		_plaque.set_status_icons(status_icons, 22)
 
 	_btn_enter_city.text = "進入城內"
 	_btn_enter_city.disabled = not can_enter
 	_btn_enter_city.tooltip_text = "" if can_enter else "須有本號船隊停泊或已設商棧方可進入城內"
-	_gov_lbl.text = String(data.get("gov_name_zh", "自由港"))
+	_gov_lbl.text = String(data.get("local_polity_label", data.get("gov_name_zh", "自由港")))
+	if _circle_lbl != null:
+		_circle_lbl.text = String(data.get("trade_circle_name_zh", "—"))
 	_depth_lbl.text = String(data.get("depth_label", "淺水港"))
 	_tax_lbl.text = String(data.get("tax_text", "2%"))
 	_pop_lbl.text = String(data.get("population_text", "未探明")) if can_enter else "未探明"
 	_shipyard_lbl.text = String(data.get("shipyard_tier_zh", "小型船塢"))
+	if _standing_lbl != null:
+		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
+		_standing_lbl.text = "%s · %s" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", data.get("tax_text", "2%")))]
+	if _spec_row != null:
+		_clear_children(_spec_row)
+		var specs: Array = data.get("specialty_goods", []) as Array
+		for sg_v in specs:
+			var sg: Dictionary = sg_v as Dictionary
+			var chip := PanelContainer.new()
+			chip.tooltip_text = "特產：%s" % String(sg.get("name_zh", ""))
+			chip.add_theme_stylebox_override("panel", _card_sb)
+			var g_ic := TextureRect.new()
+			g_ic.texture = _assets.get_good_texture(String(sg.get("good_id", "")))
+			g_ic.custom_minimum_size = Vector2(20.0, 20.0)
+			g_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			g_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			g_ic.add_to_group("ui_decorative")
+			chip.add_child(g_ic)
+			_spec_row.add_child(chip)
 
 	if not can_enter:
 		_urgent_status_lbl.text = intel_status_txt if not intel_status_txt.is_empty() else "尚未派船造訪"

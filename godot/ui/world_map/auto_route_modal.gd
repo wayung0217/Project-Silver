@@ -775,7 +775,7 @@ func _render_template_selectors(data: Dictionary) -> void:
 
 	var ports: Array = data.get("port_options", []) as Array
 	var def_pa: String = String(data.get("default_port_id", "hongkong"))
-	var def_pb: String = "fuzhou" if def_pa != "fuzhou" else "ningbo"
+	var def_pb: String = "yuegang" if def_pa != "yuegang" else "ningbo"
 	if not prev_a.is_empty():
 		def_pa = prev_a
 	if not prev_b.is_empty() and prev_b != def_pa:

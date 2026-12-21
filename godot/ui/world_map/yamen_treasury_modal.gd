@@ -33,9 +33,9 @@ const TAB_TREASURY: int = 0
 const TAB_ELECTION: int = 1
 const TAB_GOVERNANCE: int = 2
 const TAB_LABELS: PackedStringArray = [
-	"公庫四帳與捐輸上貢",
-	"市政貢獻與市長選舉",
-	"市長施政與公庫造港",
+	"公庫四帳與上貢",
+	"商圈商引與商首榜",
+	"商首施政與公庫造港",
 ]
 
 const POOL_TRIBUTE_LOGS: int = 6
@@ -75,6 +75,7 @@ var _no_wh_banner: PanelContainer = null
 var _no_wh_lbl: Label = null
 var _btn_go_wh: Button = null
 
+var _donate_hdr_lbl: Label = null
 var _donate_rule_lbl: Label = null
 var _donate_btns_box: HBoxContainer = null
 var _donate_keys: Array = []
@@ -85,7 +86,10 @@ var _donate_confirm_lbl: Label = null
 var _btn_confirm_donate: Button = null
 var _btn_cancel_donate: Button = null
 var _donate_hint_lbl: Label = null
+var _donate_note_txt: Label = null
 
+var _tribute_hdr_lbl: Label = null
+var _tribute_cap_lbl: Label = null
 var _tribute_summary_lbl: Label = null
 var _tribute_days_lbl: Label = null
 var _tribute_empty_lbl: Label = null
@@ -96,16 +100,22 @@ var _mayor_status_lbl: Label = null
 var _prestige_summary_lbl: Label = null
 var _btn_register_mayor: Button = null
 var _last_reg_style_state: int = -1
+var _contrib_hdr_lbl: Label = null
+var _contrib_col_hdr_lbls: Array = []
 var _contrib_rows: Dictionary = {}
 var _contrib_total_lbl: Label = null
 var _contrib_hint_lbl: Label = null
+var _lb_hdr_lbl: Label = null
+var _lb_col_hdr_lbls: Array = []
 var _leaderboard_empty_lbl: Label = null
 var _leaderboard_rows: Array = []
+var _el_hdr_lbl: Label = null
 var _elec_logs_empty_lbl: Label = null
 var _elec_log_rows: Array = []
 
 var _page_governance: VBoxContainer = null
 var _gov_auth_lbl: Label = null
+var _tax_card: PanelContainer = null
 var _tax_status_lbl: Label = null
 var _tax_btns_box: HBoxContainer = null
 var _tax_keys: Array = []
@@ -180,7 +190,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣，零括號熱鍵）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "市舶司與市政公庫", "四帳稽查 · 月度上貢 · 市政選舉與公建", true, false)
+	_plaque.setup(_assets, _tb, "市舶司與市政公庫", "公庫四帳 · 商圈商引 · 商首委任與公建", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -214,8 +224,8 @@ func _build_ui() -> void:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nav_row.add_child(sp)
 
-	_mayor_badge_lbl = _make_kpi_pill(nav_row, "市長：懸缺", INK_DARK)
-	_tax_badge_lbl = _make_kpi_pill(nav_row, "港稅 2%", INK_DARK)
+	_mayor_badge_lbl = _make_kpi_pill(nav_row, "商首：懸缺", INK_DARK)
+	_tax_badge_lbl = _make_kpi_pill(nav_row, "實質港稅 2%", INK_DARK)
 
 	var top_div := UIInkDivider.new()
 	top_div.setup(_assets, 8, 1)
@@ -299,7 +309,7 @@ func _make_acct_card(parent: HBoxContainer, title_txt: String, sub_txt: String, 
 	return {"card": card, "value": v_lbl, "sub": s_lbl}
 
 
-func _make_dual_ink_header(cols: Array, widths: Array) -> PanelContainer:
+func _make_dual_ink_header(cols: Array, widths: Array, out_labels: Array = []) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.55, 0.42, 0.24, 0.14)
@@ -327,6 +337,7 @@ func _make_dual_ink_header(cols: Array, widths: Array) -> PanelContainer:
 		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", INK_DARK)
 		hb.add_child(lbl)
+		out_labels.append(lbl)
 	return p
 
 
@@ -415,7 +426,7 @@ func _build_page_treasury(parent: Control) -> void:
 	_no_wh_banner.add_child(nw_hb)
 	_no_wh_lbl = Label.new()
 	_no_wh_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_no_wh_lbl.text = "本港尚未設立本號商棧，須先開立分號商棧方可捐輸公庫與登記參選市長。"
+	_no_wh_lbl.text = "本港尚未設立本號商棧，須先開立分號商棧方可累積地方商首資格。"
 	_no_wh_lbl.add_theme_font_size_override("font_size", 13)
 	_no_wh_lbl.add_theme_color_override("font_color", INK_LOSS)
 	nw_hb.add_child(_no_wh_lbl)
@@ -429,7 +440,7 @@ func _build_page_treasury(parent: Control) -> void:
 	_btn_go_wh.pressed.connect(_on_go_warehouse_pressed)
 	nw_hb.add_child(_btn_go_wh)
 
-	# 3. 下段左右雙聯朱絲欄宣紙內框：左「捐輸公庫」｜右「月度盈餘上貢政權」
+	# 3. 下段左右雙聯朱絲欄宣紙內框：左「捐輸 / 稅源說明」｜右「盈餘上貢政權」
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 12)
@@ -444,12 +455,12 @@ func _build_page_treasury(parent: Control) -> void:
 	var left_vb: VBoxContainer = left_frame.body_container()
 	left_vb.add_theme_constant_override("separation", 10)
 
-	var dl_hdr := Label.new()
-	dl_hdr.text = "本號捐輸市政公庫"
-	dl_hdr.add_theme_font_override("font", _tb.bold_font())
-	dl_hdr.add_theme_font_size_override("font_size", 15)
-	dl_hdr.add_theme_color_override("font_color", INK_DARK)
-	left_vb.add_child(dl_hdr)
+	_donate_hdr_lbl = Label.new()
+	_donate_hdr_lbl.text = "公庫稅源與規費制度"
+	_donate_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_donate_hdr_lbl.add_theme_font_size_override("font_size", 15)
+	_donate_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	left_vb.add_child(_donate_hdr_lbl)
 
 	var dl_div := UIInkDivider.new()
 	dl_div.setup(_assets, 8, 1)
@@ -464,7 +475,7 @@ func _build_page_treasury(parent: Control) -> void:
 
 	_donate_rule_lbl = Label.new()
 	_donate_rule_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_donate_rule_lbl.text = "由本號私庫實銀直入本港市政公庫，立即換算為本港市政貢獻與商號總聲望。"
+	_donate_rule_lbl.text = "本港公庫專收實質貿易港稅與定額地租，支應港務官採與公建；商號不得以私銀捐官買位。"
 	_donate_rule_lbl.add_theme_font_size_override("font_size", 13)
 	_donate_rule_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_donate_rule_lbl)
@@ -526,19 +537,19 @@ func _build_page_treasury(parent: Control) -> void:
 	dn_vb.add_theme_constant_override("separation", 6)
 	donate_note_card.add_child(dn_vb)
 	var dn_hdr := Label.new()
-	dn_hdr.text = "四帳分立與捐輸原則"
+	dn_hdr.text = "四帳分立與公私原則"
 	dn_hdr.add_theme_font_override("font", _tb.bold_font())
 	dn_hdr.add_theme_font_size_override("font_size", 13)
 	dn_hdr.add_theme_color_override("font_color", INK_DARK)
 	dn_vb.add_child(dn_hdr)
-	var dn_txt := Label.new()
-	dn_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dn_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；私人捐輸僅由本號庫銀直入市政公庫，供港務疏浚與船廠擴建支用。"
-	dn_txt.add_theme_font_size_override("font_size", 12)
-	dn_txt.add_theme_color_override("font_color", INK_SUB)
-	dn_vb.add_child(dn_txt)
+	_donate_note_txt = Label.new()
+	_donate_note_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；公庫盈餘依季按制上貢政權，供港務疏浚與船廠擴建支用。"
+	_donate_note_txt.add_theme_font_size_override("font_size", 12)
+	_donate_note_txt.add_theme_color_override("font_color", INK_SUB)
+	dn_vb.add_child(_donate_note_txt)
 
-	# 右欄：月度盈餘上貢政權（保留「公私分離」公告）
+	# 右欄：季度盈餘上貢政權（保留「公私分離」公告）
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -548,12 +559,12 @@ func _build_page_treasury(parent: Control) -> void:
 	var right_vb: VBoxContainer = right_frame.body_container()
 	right_vb.add_theme_constant_override("separation", 8)
 
-	var tr_hdr := Label.new()
-	tr_hdr.text = "制度化月度盈餘上貢政權（公私分離）"
-	tr_hdr.add_theme_font_override("font", _tb.bold_font())
-	tr_hdr.add_theme_font_size_override("font_size", 15)
-	tr_hdr.add_theme_color_override("font_color", INK_DARK)
-	right_vb.add_child(tr_hdr)
+	_tribute_hdr_lbl = Label.new()
+	_tribute_hdr_lbl.text = "制度化季度盈餘上貢政權（公私分離）"
+	_tribute_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_tribute_hdr_lbl.add_theme_font_size_override("font_size", 15)
+	_tribute_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	right_vb.add_child(_tribute_hdr_lbl)
 
 	var tr_div := UIInkDivider.new()
 	tr_div.setup(_assets, 8, 1)
@@ -568,14 +579,14 @@ func _build_page_treasury(parent: Control) -> void:
 	var trib_hb := HBoxContainer.new()
 	trib_hb.add_theme_constant_override("separation", 8)
 	trib_tvb.add_child(trib_hb)
-	var trib_cap := Label.new()
-	trib_cap.text = "距下次月度上貢"
-	trib_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	trib_cap.add_theme_font_size_override("font_size", 13)
-	trib_cap.add_theme_color_override("font_color", INK_SUB)
-	trib_hb.add_child(trib_cap)
+	_tribute_cap_lbl = Label.new()
+	_tribute_cap_lbl.text = "距下次上貢結算"
+	_tribute_cap_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tribute_cap_lbl.add_theme_font_size_override("font_size", 13)
+	_tribute_cap_lbl.add_theme_color_override("font_color", INK_SUB)
+	trib_hb.add_child(_tribute_cap_lbl)
 	_tribute_days_lbl = Label.new()
-	_tribute_days_lbl.text = "30 日"
+	_tribute_days_lbl.text = "90 日"
 	_tribute_days_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_tribute_days_lbl.add_theme_font_size_override("font_size", 15)
 	_tribute_days_lbl.add_theme_color_override("font_color", INK_BRONZE)
@@ -597,11 +608,11 @@ func _build_page_treasury(parent: Control) -> void:
 	trib_lvb.add_theme_constant_override("separation", 6)
 	trib_ledger_card.add_child(trib_lvb)
 
-	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢政權", "上貢前公庫", "上貢銀額", "餘留公庫"], [150, 110, 110, 100, 110])
+	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢商圈", "上貢前公庫", "上貢銀額", "餘留公庫"], [150, 110, 110, 100, 110])
 	trib_lvb.add_child(trib_hdr)
 
 	_tribute_empty_lbl = Label.new()
-	_tribute_empty_lbl.text = "本港尚無月度盈餘上貢紀錄（結算時公庫高於保留底線始自動上貢）。"
+	_tribute_empty_lbl.text = "本港尚無盈餘上貢紀錄（結算時公庫高於保留底線始自動上貢）。"
 	_tribute_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_tribute_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	trib_lvb.add_child(_tribute_empty_lbl)
@@ -646,7 +657,7 @@ func _build_page_election(parent: Control) -> void:
 
 	_btn_register_mayor = Button.new()
 	_btn_register_mayor.name = "BtnRegisterMayor"
-	_btn_register_mayor.text = "登記參選市長"
+	_btn_register_mayor.text = "登記爭取商首"
 	_btn_register_mayor.custom_minimum_size = Vector2(168.0, 38.0)
 	_btn_register_mayor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tb.style_compact_primary_button(_btn_register_mayor, [12, 4])
@@ -654,7 +665,7 @@ func _build_page_election(parent: Control) -> void:
 	_btn_register_mayor.pressed.connect(_on_register_mayor_pressed)
 	top_hb.add_child(_btn_register_mayor)
 
-	# 2. 下段雙聯朱絲欄宣紙內框：左「本號五項市政貢獻」｜右「真實商號排行與評選公報」
+	# 2. 下段雙聯朱絲欄宣紙內框：左「商引與本港貢獻」｜右「候選商號排行與公報」
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 12)
@@ -668,12 +679,12 @@ func _build_page_election(parent: Control) -> void:
 	var left_vb: VBoxContainer = left_frame.body_container()
 	left_vb.add_theme_constant_override("separation", 8)
 
-	var c_hdr := Label.new()
-	c_hdr.text = "本號本港市政貢獻五項明細"
-	c_hdr.add_theme_font_override("font", _tb.bold_font())
-	c_hdr.add_theme_font_size_override("font_size", 14)
-	c_hdr.add_theme_color_override("font_color", INK_DARK)
-	left_vb.add_child(c_hdr)
+	_contrib_hdr_lbl = Label.new()
+	_contrib_hdr_lbl.text = "本號商圈商引與本港考核"
+	_contrib_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_contrib_hdr_lbl.add_theme_font_size_override("font_size", 14)
+	_contrib_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	left_vb.add_child(_contrib_hdr_lbl)
 
 	var contrib_card := PanelContainer.new()
 	contrib_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -683,15 +694,16 @@ func _build_page_election(parent: Control) -> void:
 	contrib_vb.add_theme_constant_override("separation", 6)
 	contrib_card.add_child(contrib_vb)
 
-	contrib_vb.add_child(_make_dual_ink_header(["貢獻來源", "實績累計", "折合點數"], [130, 155, 95]))
+	_contrib_col_hdr_lbls.clear()
+	contrib_vb.add_child(_make_dual_ink_header(["考核項目", "目前狀態", "折合指標"], [130, 155, 95], _contrib_col_hdr_lbls))
 
 	_contrib_rows.clear()
 	var contrib_items: Array = [
-		["don", "公庫私人捐輸"],
+		["don", "公庫捐輸"],
 		["tax", "在港實繳港稅"],
 		["rent", "定額地租"],
-		["bldg", "本港自有實業"],
-		["proj", "市長任內竣工"],
+		["bldg", "本港商棧資格"],
+		["proj", "公建督造"],
 	]
 	for idx in range(contrib_items.size()):
 		var pair: Array = contrib_items[idx] as Array
@@ -726,22 +738,23 @@ func _build_page_election(parent: Control) -> void:
 	var right_vb: VBoxContainer = right_frame.body_container()
 	right_vb.add_theme_constant_override("separation", 8)
 
-	var lb_hdr := Label.new()
-	lb_hdr.text = "本港參選商號貢獻排行（本號與各商號）"
-	lb_hdr.add_theme_font_override("font", _tb.bold_font())
-	lb_hdr.add_theme_font_size_override("font_size", 14)
-	lb_hdr.add_theme_color_override("font_color", INK_DARK)
-	right_vb.add_child(lb_hdr)
+	_lb_hdr_lbl = Label.new()
+	_lb_hdr_lbl.text = "本港商首候選商號貢獻排行"
+	_lb_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_lb_hdr_lbl.add_theme_font_size_override("font_size", 14)
+	_lb_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	right_vb.add_child(_lb_hdr_lbl)
 
 	var lb_cvb := VBoxContainer.new()
 	lb_cvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lb_cvb.add_theme_constant_override("separation", 6)
 	right_vb.add_child(lb_cvb)
 
-	lb_cvb.add_child(_make_dual_ink_header(["名次", "商號 / 身分", "捐輸", "稅租", "實業", "總貢獻"], [52, 230, 72, 72, 72, 96]))
+	_lb_col_hdr_lbls.clear()
+	lb_cvb.add_child(_make_dual_ink_header(["名次", "商號 / 身分", "商引", "稅貢", "實業", "總考核"], [52, 230, 72, 72, 72, 96], _lb_col_hdr_lbls))
 
 	_leaderboard_empty_lbl = Label.new()
-	_leaderboard_empty_lbl.text = "尚無商號留存本港市政貢獻紀錄。"
+	_leaderboard_empty_lbl.text = "尚無商號留存本港商貿貢獻紀錄。"
 	_leaderboard_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_leaderboard_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	lb_cvb.add_child(_leaderboard_empty_lbl)
@@ -769,15 +782,15 @@ func _build_page_election(parent: Control) -> void:
 	el_vb.add_theme_constant_override("separation", 6)
 	el_card.add_child(el_vb)
 
-	var el_hdr := Label.new()
-	el_hdr.text = "歷屆市長評選公報"
-	el_hdr.add_theme_font_override("font", _tb.bold_font())
-	el_hdr.add_theme_font_size_override("font_size", 14)
-	el_hdr.add_theme_color_override("font_color", INK_DARK)
-	el_vb.add_child(el_hdr)
+	_el_hdr_lbl = Label.new()
+	_el_hdr_lbl.text = "歷屆商首委任公報"
+	_el_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_el_hdr_lbl.add_theme_font_size_override("font_size", 14)
+	_el_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	el_vb.add_child(_el_hdr_lbl)
 
 	_elec_logs_empty_lbl = Label.new()
-	_elec_logs_empty_lbl.text = "本港尚無市長評選揭曉紀錄。"
+	_elec_logs_empty_lbl.text = "本港尚無商首委任揭曉紀錄。"
 	_elec_logs_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_elec_logs_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	el_vb.add_child(_elec_logs_empty_lbl)
@@ -832,13 +845,13 @@ func _build_page_governance(parent: Control) -> void:
 	_tb.apply_numeric_font(_gov_auth_lbl)
 	auth_card.add_child(_gov_auth_lbl)
 
-	# 2. 核定本港貿易港稅（0%–5%）
-	var tax_card := PanelContainer.new()
-	tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
-	_page_governance.add_child(tax_card)
+	# 2. 核定本港貿易港稅（僅舊制市政選舉模式顯示）
+	_tax_card = PanelContainer.new()
+	_tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
+	_page_governance.add_child(_tax_card)
 	var tax_vb := VBoxContainer.new()
 	tax_vb.add_theme_constant_override("separation", 8)
-	tax_card.add_child(tax_vb)
+	_tax_card.add_child(tax_vb)
 
 	var t_hdr := Label.new()
 	t_hdr.text = "核定本港貿易港稅（0%–5%）"
@@ -1013,14 +1026,16 @@ func refresh() -> void:
 		return
 	_last_data = yd
 
+	var is_polity: bool = (String(yd.get("governance_mode", "")) == "polity_governance")
+	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
 	_title_lbl.text = "%s · 市舶司與市政公庫（%s）" % [
 		String(yd.get("name_zh", _city_id)),
 		String(yd.get("gov_name_zh", "")),
 	]
-	var is_p_mayor: bool = bool(yd.get("is_player_mayor", false))
-	_mayor_badge_lbl.text = "市長：%s" % String(yd.get("governor_display_name", "懸缺"))
-	_mayor_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_p_mayor else INK_DARK)
-	_tax_badge_lbl.text = "港稅 %s" % String(yd.get("trade_tax_text", "2%"))
+	var is_p_gov: bool = bool(yd.get("is_player_governor", yd.get("is_player_mayor", false)))
+	_mayor_badge_lbl.text = "%s：%s" % [gov_title, String(yd.get("governor_display_name", "懸缺"))]
+	_mayor_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_p_gov else INK_DARK)
+	_tax_badge_lbl.text = "實質港稅 %s" % String(yd.get("trade_tax_text", "2%"))
 
 	if _last_styled_tab != _active_tab:
 		_last_styled_tab = _active_tab
@@ -1031,16 +1046,16 @@ func refresh() -> void:
 	_page_election.visible = (_active_tab == TAB_ELECTION)
 	_page_governance.visible = (_active_tab == TAB_GOVERNANCE)
 
-	_render_page_treasury(yd)
-	_render_page_election(yd)
-	_render_page_governance(yd)
+	_render_page_treasury(yd, is_polity)
+	_render_page_election(yd, is_polity)
+	_render_page_governance(yd, is_polity)
 
 
-func _render_page_treasury(yd: Dictionary) -> void:
+func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 	_acct_city_lbl.text = String(yd.get("city_balance_text", "0.00 兩"))
 	_acct_lord_lbl.text = String(yd.get("city_lord_balance_text", "0.00 兩"))
 	_acct_treasury_lbl.text = String(yd.get("treasury_balance_text", "0.00 兩"))
-	_acct_treasury_detail_lbl.text = "港稅 %s · 地租 %s · 公建 %s · 捐貢 %s" % [
+	_acct_treasury_detail_lbl.text = "港稅 %s · 地租 %s\n公建 %s · 捐貢 %s" % [
 		String(yd.get("treasury_tax_income_text", "0.00 兩")),
 		String(yd.get("treasury_land_rent_income_text", "0.00 兩")),
 		String(yd.get("treasury_capex_text", "0.00 兩")),
@@ -1054,81 +1069,104 @@ func _render_page_treasury(yd: Dictionary) -> void:
 
 	var has_wh: bool = bool(yd.get("has_warehouse", false))
 	_no_wh_banner.visible = not has_wh
+	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
+	if is_polity:
+		_no_wh_lbl.text = "本港尚未設立本號商棧，須先開立分號商棧方可取得「%s」委任資格。" % gov_title
+	else:
+		_no_wh_lbl.text = "本港尚未設立本號商棧，須先開立分號商棧方可捐輸公庫與登記參選。"
 
 	var don_opts: Array = yd.get("donation_options", []) as Array
-	var new_dkeys: Array = []
-	for d_v in don_opts:
-		new_dkeys.append(int((d_v as Dictionary).get("amount_taels", 0)))
-	if new_dkeys != _donate_keys:
-		for idx in range(_donate_btns_box.get_child_count() - 1, -1, -1):
-			var ch: Node = _donate_btns_box.get_child(idx)
-			_donate_btns_box.remove_child(ch)
-			ch.free()
-		_donate_buttons.clear()
-		_donate_btn_styles.clear()
-		_donate_keys = new_dkeys.duplicate()
-		for d_v in don_opts:
-			var d_d: Dictionary = d_v
-			var taels: int = int(d_d.get("amount_taels", 0))
-			var btn := Button.new()
-			btn.name = "BtnDonateTier_%d" % taels
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn.custom_minimum_size = Vector2(0.0, 38.0)
-			btn.add_theme_font_size_override("font_size", 14)
-			_tb.apply_bold_numeric_font(btn)
-			UIMotion.attach_button_feedback(btn)
-			var cap_taels: int = taels
-			btn.pressed.connect(func() -> void:
-				_pending_donate_taels = cap_taels
-				refresh()
-			)
-			_donate_btns_box.add_child(btn)
-			_donate_buttons[taels] = btn
-			_donate_btn_styles[taels] = -1
-
-	var first_dis_msg: String = ""
-	var pending_opt: Dictionary = {}
-	for d_v2 in don_opts:
-		var d2: Dictionary = d_v2
-		var taels2: int = int(d2.get("amount_taels", 0))
-		var can_d: bool = bool(d2.get("can_donate", false))
-		var pts2: int = int(d2.get("est_points", 0))
-		var btn2: Button = _donate_buttons.get(taels2, null) as Button
-		if btn2 == null:
-			continue
-		btn2.text = "捐 %s（+%s點）" % [String(d2.get("amount_text", "")), _session.format_int_comma(pts2)]
-		btn2.disabled = not can_d
-		var dis_r: String = String(d2.get("disabled_reason", ""))
-		btn2.tooltip_text = dis_r if not can_d else "經二次確認後捐入本港公庫"
-		var want_st: int = 1 if can_d else 0
-		if int(_donate_btn_styles.get(taels2, -1)) != want_st:
-			_donate_btn_styles[taels2] = want_st
-			if can_d:
-				_tb.style_compact_primary_button(btn2, [10, 4])
-			else:
-				_tb.style_compact_secondary_button(btn2, [10, 4])
-		UIMotion.sync_button_state(btn2)
-		if not can_d and first_dis_msg.is_empty():
-			first_dis_msg = dis_r
-		if taels2 == _pending_donate_taels and can_d:
-			pending_opt = d2
-
-	if _pending_donate_taels > 0 and not pending_opt.is_empty():
-		_donate_confirm_row.visible = true
-		_donate_confirm_lbl.text = "確認自本號庫銀捐輸 %s 予%s公庫（+%s 貢獻點）？" % [
-			String(pending_opt.get("amount_text", "")),
-			String(yd.get("name_zh", "")),
-			_session.format_int_comma(int(pending_opt.get("est_points", 0))),
-		]
-	else:
-		_pending_donate_taels = 0
+	var show_donate_ui: bool = (not is_polity) and (not don_opts.is_empty())
+	_donate_btns_box.visible = show_donate_ui
+	if is_polity:
+		_donate_hdr_lbl.text = "公庫稅源與規費制度"
+		_donate_rule_lbl.text = "本港公庫專收貿易港稅與定額地租，供港務疏浚與官辦採購支用；商號須憑商圈商引與實際貿易貢獻取得資格，不得以私銀捐輸買位。"
 		_donate_confirm_row.visible = false
+		_pending_donate_taels = 0
+		_donate_hint_lbl.text = "所屬商圈：%s · 地方政權：%s" % [
+			String(yd.get("trade_circle_name_zh", "")),
+			String(yd.get("local_polity_label", yd.get("gov_name_zh", ""))),
+		]
+		_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區商圈庫四帳獨立記帳，互不混挪；盈餘依季按制自動上貢政權。"
+	else:
+		_donate_hdr_lbl.text = "本號捐輸市政公庫"
+		_donate_rule_lbl.text = "由本號私庫實銀直入本港市政公庫，立即換算為本港市政貢獻與商號總聲望。"
+		_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；私人捐輸僅由本號庫銀直入市政公庫。"
+		var new_dkeys: Array = []
+		for d_v in don_opts:
+			new_dkeys.append(int((d_v as Dictionary).get("amount_taels", 0)))
+		if new_dkeys != _donate_keys:
+			for idx in range(_donate_btns_box.get_child_count() - 1, -1, -1):
+				var ch: Node = _donate_btns_box.get_child(idx)
+				_donate_btns_box.remove_child(ch)
+				ch.free()
+			_donate_buttons.clear()
+			_donate_btn_styles.clear()
+			_donate_keys = new_dkeys.duplicate()
+			for d_v in don_opts:
+				var d_d: Dictionary = d_v
+				var taels: int = int(d_d.get("amount_taels", 0))
+				var btn := Button.new()
+				btn.name = "BtnDonateTier_%d" % taels
+				btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				btn.custom_minimum_size = Vector2(0.0, 38.0)
+				btn.add_theme_font_size_override("font_size", 14)
+				_tb.apply_bold_numeric_font(btn)
+				UIMotion.attach_button_feedback(btn)
+				var cap_taels: int = taels
+				btn.pressed.connect(func() -> void:
+					_pending_donate_taels = cap_taels
+					refresh()
+				)
+				_donate_btns_box.add_child(btn)
+				_donate_buttons[taels] = btn
+				_donate_btn_styles[taels] = -1
 
-	var clean_dis_msg: String = first_dis_msg.replace("本號庫銀不足", "本號餘銀未足").replace("銀不足", "銀未足")
-	_donate_hint_lbl.text = clean_dis_msg if not clean_dis_msg.is_empty() else "點選上方捐輸檔位，經二次確認後即時入帳公庫並計入市政貢獻。"
+		var first_dis_msg: String = ""
+		var pending_opt: Dictionary = {}
+		for d_v2 in don_opts:
+			var d2: Dictionary = d_v2
+			var taels2: int = int(d2.get("amount_taels", 0))
+			var can_d: bool = bool(d2.get("can_donate", false))
+			var pts2: int = int(d2.get("est_points", 0))
+			var btn2: Button = _donate_buttons.get(taels2, null) as Button
+			if btn2 == null:
+				continue
+			btn2.text = "捐 %s（+%s點）" % [String(d2.get("amount_text", "")), _session.format_int_comma(pts2)]
+			btn2.disabled = not can_d
+			var dis_r: String = String(d2.get("disabled_reason", ""))
+			btn2.tooltip_text = dis_r if not can_d else "經二次確認後捐入本港公庫"
+			var want_st: int = 1 if can_d else 0
+			if int(_donate_btn_styles.get(taels2, -1)) != want_st:
+				_donate_btn_styles[taels2] = want_st
+				if can_d:
+					_tb.style_compact_primary_button(btn2, [10, 4])
+				else:
+					_tb.style_compact_secondary_button(btn2, [10, 4])
+			UIMotion.sync_button_state(btn2)
+			if not can_d and first_dis_msg.is_empty():
+				first_dis_msg = dis_r
+			if taels2 == _pending_donate_taels and can_d:
+				pending_opt = d2
 
-	var trib_intv: int = maxi(1, int(yd.get("tribute_interval_days", 30)))
+		if _pending_donate_taels > 0 and not pending_opt.is_empty():
+			_donate_confirm_row.visible = true
+			_donate_confirm_lbl.text = "確認自本號庫銀捐輸 %s 予%s公庫（+%s 貢獻點）？" % [
+				String(pending_opt.get("amount_text", "")),
+				String(yd.get("name_zh", "")),
+				_session.format_int_comma(int(pending_opt.get("est_points", 0))),
+			]
+		else:
+			_pending_donate_taels = 0
+			_donate_confirm_row.visible = false
+
+		var clean_dis_msg: String = first_dis_msg.replace("本號庫銀不足", "本號餘銀未足").replace("銀不足", "銀未足")
+		_donate_hint_lbl.text = clean_dis_msg if not clean_dis_msg.is_empty() else "點選上方捐輸檔位，經二次確認後即時入帳公庫並計入地方貢獻。"
+
+	var trib_intv: int = maxi(1, int(yd.get("tribute_interval_days", 90 if is_polity else 30)))
 	var trib_rem: int = clampi(int(yd.get("days_until_next_tribute", trib_intv)), 0, trib_intv)
+	_tribute_hdr_lbl.text = "制度化季度盈餘上貢政權（公私分離）" if trib_intv >= 60 else "制度化週期盈餘上貢政權（公私分離）"
+	_tribute_cap_lbl.text = "距下次季度上貢" if trib_intv >= 60 else "距下次上貢結算"
 	_tribute_days_lbl.text = "%d 日" % trib_rem
 
 	_tribute_summary_lbl.text = (
@@ -1138,7 +1176,7 @@ func _render_page_treasury(yd: Dictionary) -> void:
 	) % [
 		trib_intv,
 		String(yd.get("tribute_reserve_floor_text", "50,000.00 兩")),
-		int(yd.get("tribute_surplus_pct", 10)),
+		int(yd.get("tribute_surplus_pct", 22 if is_polity else 10)),
 		String(yd.get("next_estimated_tribute_text", "0.00 兩")),
 		String(yd.get("total_city_tribute_text", "0.00 兩")),
 	]
@@ -1161,91 +1199,167 @@ func _render_page_treasury(yd: Dictionary) -> void:
 		(lbls[4] as Label).text = String(tl.get("treasury_after_text", ""))
 
 
-func _render_page_election(yd: Dictionary) -> void:
-	var is_p_mayor: bool = bool(yd.get("is_player_mayor", false))
+func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
+	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
+	var is_p_gov: bool = bool(yd.get("is_player_governor", yd.get("is_player_mayor", false)))
 	var gov_disp: String = String(yd.get("governor_display_name", "懸缺"))
-	var term: Dictionary = yd.get("mayor_term", {}) as Dictionary
-	var elec: Dictionary = yd.get("election", {}) as Dictionary
-	var term_txt: String = "尚無現任市長（空缺登記後 %d 日評選揭曉）" % int(yd.get("vacant_election_days", 7))
-	if not term.is_empty():
-		term_txt = "任期至 %s（尚餘 %d 日 · 任內公建竣工 %d 項）" % [
-			String(term.get("term_end_date_text", "")),
-			int(term.get("remaining_days", 0)),
-			int(term.get("projects_completed", 0)),
-		]
-	var elec_txt: String = "目前無進行中評選（參選門檻 %s 點，挑戰選期 %d 日）" % [
-		_session.format_int_comma(int(yd.get("min_election_points", 50))),
-		int(yd.get("challenge_election_days", 14)),
-	]
-	if bool(elec.get("is_open", false)):
-		elec_txt = "評選進行中：尚餘 %d 日揭曉（已登記 %d 方，本號%s）" % [
-			int(elec.get("remaining_days", 0)),
-			int(elec.get("candidates_count", 0)),
-			"已入榜" if bool(elec.get("player_registered", false)) else "未登記",
-		]
-	_mayor_status_lbl.text = "現任市長：%s\n%s\n%s" % [gov_disp, term_txt, elec_txt]
-
 	var pr: Dictionary = yd.get("prestige", {}) as Dictionary
-	var next_pts: int = int(pr.get("next_level_points", -1))
-	var next_s: String = (
-		"距下一階差 %s 點" % _session.format_int_comma(int(pr.get("points_to_next", 0)))
-		if next_pts >= 0 else "已達最高階位"
-	)
 	var m_cities: PackedStringArray = pr.get("mayor_cities_zh", PackedStringArray()) as PackedStringArray
-	_prestige_summary_lbl.text = "本號總聲望：%s（%s 點 · %s）\n現任市長港口：%s" % [
-		String(pr.get("display_label", "初涉海貿 · 一階")),
-		_session.format_int_comma(int(pr.get("total_points", 0))),
-		next_s,
-		"、".join(m_cities) if not m_cities.is_empty() else "尚無",
-	]
-
-	var can_reg: bool = bool(yd.get("can_register_mayor", false))
-	_btn_register_mayor.disabled = not can_reg
-	if is_p_mayor:
-		_btn_register_mayor.text = "現任本港市長"
-	elif bool(elec.get("is_open", false)) and bool(elec.get("player_registered", false)):
-		_btn_register_mayor.text = "已登記靜候揭曉"
-	else:
-		_btn_register_mayor.text = "登記參選市長"
-	var reg_st: int = 1 if can_reg else 0
-	if _last_reg_style_state != reg_st:
-		_last_reg_style_state = reg_st
-		if can_reg:
-			_tb.style_compact_primary_button(_btn_register_mayor, [12, 4])
-		else:
-			_tb.style_compact_secondary_button(_btn_register_mayor, [12, 4])
-	UIMotion.sync_button_state(_btn_register_mayor)
-
 	var dec: int = GameSession.HUD_SILVER_DECIMALS
-	var pc: Dictionary = yd.get("player_contribution", {}) as Dictionary
-	var don_row: Dictionary = _contrib_rows["don"]
-	((don_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("donations_raw", 0)), dec)
-	((don_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("donation_points", 0)))
-	((don_row["panel"] as PanelContainer)).visible = true
 
-	var tax_row: Dictionary = _contrib_rows["tax"]
-	((tax_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("trade_tax_raw", 0)), dec)
-	((tax_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("tax_points", 0)))
-	((tax_row["panel"] as PanelContainer)).visible = true
+	if is_polity:
+		var st_info: Dictionary = yd.get("standing", {}) as Dictionary
+		var rev_intv: int = maxi(1, int(yd.get("review_interval_days", 180)))
+		var rev_rem: int = int(yd.get("days_until_review", rev_intv))
+		var min_pts: int = int(yd.get("min_election_points", 1200))
+		_mayor_status_lbl.text = "現任%s：%s\n所屬商圈：%s（距下次評議尚餘 %d 日）\n委任門檻：%s 點商引並於本港設有商棧" % [
+			gov_title,
+			gov_disp,
+			String(yd.get("trade_circle_name_zh", "")),
+			rev_rem,
+			_session.format_int_comma(min_pts),
+		]
+		_prestige_summary_lbl.text = "本號商引階級：%s（%s 點）\n減稅優惠：%s · 本港實質港稅：%s\n現任商首港口：%s" % [
+			String(st_info.get("tier_name_zh", "商旅")),
+			_session.format_int_comma(int(st_info.get("reputation_points", 0))),
+			String(st_info.get("discount_pct_text", "0%")),
+			String(st_info.get("effective_tax_pct_text", yd.get("trade_tax_text", "2%"))),
+			"、".join(m_cities) if not m_cities.is_empty() else "尚無",
+		]
+		_btn_register_mayor.visible = false
+		_contrib_hdr_lbl.text = "本號商圈商引與本港考核"
+		if _contrib_col_hdr_lbls.size() >= 3:
+			(_contrib_col_hdr_lbls[0] as Label).text = "考核項目"
+			(_contrib_col_hdr_lbls[1] as Label).text = "目前狀態"
+			(_contrib_col_hdr_lbls[2] as Label).text = "折合指標"
+		_lb_hdr_lbl.text = "本港商首候選商號貢獻排行"
+		if _lb_col_hdr_lbls.size() >= 6:
+			(_lb_col_hdr_lbls[2] as Label).text = "商引階"
+			(_lb_col_hdr_lbls[3] as Label).text = "稅貢點"
+			(_lb_col_hdr_lbls[4] as Label).text = "資格"
+			(_lb_col_hdr_lbls[5] as Label).text = "考核點"
+		_el_hdr_lbl.text = "歷屆商首委任公報"
+		_elec_logs_empty_lbl.text = "本港尚無商首委任揭曉紀錄。"
 
-	var rent_row: Dictionary = _contrib_rows["rent"]
-	((rent_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("land_rent_raw", 0)), dec)
-	((rent_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("land_rent_points", 0)))
-	((rent_row["panel"] as PanelContainer)).visible = true
+		var has_wh: bool = bool(yd.get("has_warehouse", false))
+		var r_don: Dictionary = _contrib_rows["don"]
+		((r_don["labels"] as Array)[0] as Label).text = "商圈商引階級"
+		((r_don["labels"] as Array)[1] as Label).text = String(st_info.get("tier_name_zh", "商旅"))
+		((r_don["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(st_info.get("reputation_points", 0)))
+		(r_don["panel"] as PanelContainer).visible = true
 
-	var bldg_row: Dictionary = _contrib_rows["bldg"]
-	((bldg_row["labels"] as Array)[1] as Label).text = "%d 宅 / %d 坊" % [int(pc.get("owned_houses", 0)), int(pc.get("owned_workshops", 0))]
-	((bldg_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("building_points", 0)))
-	((bldg_row["panel"] as PanelContainer)).visible = true
+		var r_tax: Dictionary = _contrib_rows["tax"]
+		((r_tax["labels"] as Array)[0] as Label).text = "本港累計貢獻"
+		((r_tax["labels"] as Array)[1] as Label).text = "%s 點" % _session.format_int_comma(int(st_info.get("port_contribution_points", 0)))
+		((r_tax["labels"] as Array)[2] as Label).text = "居首優選"
+		(r_tax["panel"] as PanelContainer).visible = true
 
-	var proj_row: Dictionary = _contrib_rows["proj"]
-	((proj_row["labels"] as Array)[1] as Label).text = "市長督造"
-	((proj_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("project_points", 0)))
-	((proj_row["panel"] as PanelContainer)).visible = true
+		var r_rent: Dictionary = _contrib_rows["rent"]
+		((r_rent["labels"] as Array)[0] as Label).text = "商圈稅率減免"
+		((r_rent["labels"] as Array)[1] as Label).text = "基礎 %s" % String(st_info.get("base_tax_pct_text", "2%"))
+		((r_rent["labels"] as Array)[2] as Label).text = "實質 %s" % String(st_info.get("effective_tax_pct_text", "2%"))
+		(r_rent["panel"] as PanelContainer).visible = true
 
-	_contrib_total_lbl.text = "本港市政貢獻合計：%s 點" % _session.format_int_comma(int(pc.get("total_points", 0)))
-	var reg_dis: String = String(yd.get("register_disabled_reason", ""))
-	_contrib_hint_lbl.text = reg_dis if not reg_dis.is_empty() else "本港市政貢獻已達參選門檻，可立即登記角逐本港市長。"
+		var r_bldg: Dictionary = _contrib_rows["bldg"]
+		((r_bldg["labels"] as Array)[0] as Label).text = "本港商棧資格"
+		((r_bldg["labels"] as Array)[1] as Label).text = "已設商棧" if has_wh else "未設商棧"
+		((r_bldg["labels"] as Array)[2] as Label).text = "合規" if has_wh else "待立"
+		(r_bldg["panel"] as PanelContainer).visible = true
+
+		var r_proj: Dictionary = _contrib_rows["proj"]
+		((r_proj["labels"] as Array)[0] as Label).text = "評議週期"
+		((r_proj["labels"] as Array)[1] as Label).text = "每 %d 日" % rev_intv
+		((r_proj["labels"] as Array)[2] as Label).text = "餘 %d 日" % rev_rem
+		(r_proj["panel"] as PanelContainer).visible = true
+
+		_contrib_total_lbl.text = "本港商首考核點數：%s 點" % _session.format_int_comma(int(st_info.get("port_contribution_points", 0)))
+		_contrib_hint_lbl.text = String(yd.get("register_disabled_reason", "本港由商圈依商引與貢獻定期委任商首。"))
+	else:
+		var term: Dictionary = yd.get("mayor_term", {}) as Dictionary
+		var elec: Dictionary = yd.get("election", {}) as Dictionary
+		var term_txt: String = "尚無現任%s（空缺登記後 %d 日評選揭曉）" % [gov_title, int(yd.get("vacant_election_days", 7))]
+		if not term.is_empty():
+			term_txt = "任期至 %s（尚餘 %d 日 · 任內公建竣工 %d 項）" % [
+				String(term.get("term_end_date_text", "")),
+				int(term.get("remaining_days", 0)),
+				int(term.get("projects_completed", 0)),
+			]
+		var elec_txt: String = "目前無進行中評議（門檻 %s 點，週期 %d 日）" % [
+			_session.format_int_comma(int(yd.get("min_election_points", 50))),
+			int(yd.get("challenge_election_days", 14)),
+		]
+		if bool(elec.get("is_open", false)):
+			elec_txt = "評議進行中：尚餘 %d 日揭曉（已入榜 %d 方，本號%s）" % [
+				int(elec.get("remaining_days", 0)),
+				int(elec.get("candidates_count", 0)),
+				"已入榜" if bool(elec.get("player_registered", false)) else "未登記",
+			]
+		_mayor_status_lbl.text = "現任%s：%s\n%s\n%s" % [gov_title, gov_disp, term_txt, elec_txt]
+
+		var next_pts: int = int(pr.get("next_level_points", -1))
+		var next_s: String = (
+			"距下一階差 %s 點" % _session.format_int_comma(int(pr.get("points_to_next", 0)))
+			if next_pts >= 0 else "已達最高階位"
+		)
+		_prestige_summary_lbl.text = "本號總聲望：%s（%s 點 · %s）\n現任商首港口：%s" % [
+			String(pr.get("display_label", "初涉海貿 · 一階")),
+			_session.format_int_comma(int(pr.get("total_points", 0))),
+			next_s,
+			"、".join(m_cities) if not m_cities.is_empty() else "尚無",
+		]
+
+		_btn_register_mayor.visible = true
+		var can_reg: bool = bool(yd.get("can_register_mayor", false))
+		_btn_register_mayor.disabled = not can_reg
+		if is_p_gov:
+			_btn_register_mayor.text = "現任本港%s" % gov_title
+		elif bool(elec.get("is_open", false)) and bool(elec.get("player_registered", false)):
+			_btn_register_mayor.text = "已登記靜候揭曉"
+		else:
+			_btn_register_mayor.text = "登記爭取%s" % gov_title
+		var reg_st: int = 1 if can_reg else 0
+		if _last_reg_style_state != reg_st:
+			_last_reg_style_state = reg_st
+			if can_reg:
+				_tb.style_compact_primary_button(_btn_register_mayor, [12, 4])
+			else:
+				_tb.style_compact_secondary_button(_btn_register_mayor, [12, 4])
+		UIMotion.sync_button_state(_btn_register_mayor)
+
+		var pc: Dictionary = yd.get("player_contribution", {}) as Dictionary
+		var don_row: Dictionary = _contrib_rows["don"]
+		((don_row["labels"] as Array)[0] as Label).text = "公庫私人捐輸"
+		((don_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("donations_raw", 0)), dec)
+		((don_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("donation_points", 0)))
+		(don_row["panel"] as PanelContainer).visible = true
+
+		var tax_row: Dictionary = _contrib_rows["tax"]
+		((tax_row["labels"] as Array)[0] as Label).text = "在港實繳港稅"
+		((tax_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("trade_tax_raw", 0)), dec)
+		((tax_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("tax_points", 0)))
+		(tax_row["panel"] as PanelContainer).visible = true
+
+		var rent_row: Dictionary = _contrib_rows["rent"]
+		((rent_row["labels"] as Array)[0] as Label).text = "定額地租"
+		((rent_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("land_rent_raw", 0)), dec)
+		((rent_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("land_rent_points", 0)))
+		(rent_row["panel"] as PanelContainer).visible = true
+
+		var bldg_row: Dictionary = _contrib_rows["bldg"]
+		((bldg_row["labels"] as Array)[0] as Label).text = "本港自有實業"
+		((bldg_row["labels"] as Array)[1] as Label).text = "%d 宅 / %d 坊" % [int(pc.get("owned_houses", 0)), int(pc.get("owned_workshops", 0))]
+		((bldg_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("building_points", 0)))
+		(bldg_row["panel"] as PanelContainer).visible = true
+
+		var proj_row: Dictionary = _contrib_rows["proj"]
+		((proj_row["labels"] as Array)[0] as Label).text = "公建督造"
+		((proj_row["labels"] as Array)[1] as Label).text = "任內竣工"
+		((proj_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("project_points", 0)))
+		(proj_row["panel"] as PanelContainer).visible = true
+
+		_contrib_total_lbl.text = "本港貢獻合計：%s 點" % _session.format_int_comma(int(pc.get("total_points", 0)))
+		var reg_dis: String = String(yd.get("register_disabled_reason", ""))
+		_contrib_hint_lbl.text = reg_dis if not reg_dis.is_empty() else "本港貢獻已達門檻，可立即登記爭取本港%s。" % gov_title
 
 	var lb: Array = yd.get("leaderboard", []) as Array
 	_leaderboard_empty_lbl.visible = lb.is_empty()
@@ -1264,15 +1378,22 @@ func _render_page_election(yd: Dictionary) -> void:
 		var nm_txt: String = String(item.get("display_name", ""))
 		if bool(item.get("is_incumbent", false)):
 			nm_txt += "（現任）"
-		var tax_rent_pts: int = int(item.get("tax_points", 0)) + int(item.get("land_rent_points", 0))
-		var bldg_proj_pts: int = int(item.get("building_points", 0)) + int(item.get("project_points", 0))
 		var lbls: Array = lr["labels"] as Array
 		(lbls[0] as Label).text = "第%d" % int(item.get("rank", i + 1))
 		(lbls[1] as Label).text = nm_txt
-		(lbls[2] as Label).text = _session.format_int_comma(int(item.get("donation_points", 0)))
-		(lbls[3] as Label).text = _session.format_int_comma(tax_rent_pts)
-		(lbls[4] as Label).text = _session.format_int_comma(bldg_proj_pts)
-		(lbls[5] as Label).text = "%s 點" % _session.format_int_comma(int(item.get("total_points", 0)))
+		if is_polity:
+			var t_idx: int = clampi(int(item.get("tier", 0)), 0, GameSession.STANDING_TIER_NAMES_ZH.size() - 1)
+			(lbls[2] as Label).text = GameSession.STANDING_TIER_NAMES_ZH[t_idx]
+			(lbls[3] as Label).text = _session.format_int_comma(int(item.get("tax_points", 0)))
+			(lbls[4] as Label).text = "達標" if int(item.get("tier", 0)) >= int(yd.get("min_governor_tier", 3)) else "未滿"
+			(lbls[5] as Label).text = "%s 點" % _session.format_int_comma(int(item.get("total_points", 0)))
+		else:
+			var tax_rent_pts: int = int(item.get("tax_points", 0)) + int(item.get("land_rent_points", 0))
+			var bldg_proj_pts: int = int(item.get("building_points", 0)) + int(item.get("project_points", 0))
+			(lbls[2] as Label).text = _session.format_int_comma(int(item.get("donation_points", 0)))
+			(lbls[3] as Label).text = _session.format_int_comma(tax_rent_pts)
+			(lbls[4] as Label).text = _session.format_int_comma(bldg_proj_pts)
+			(lbls[5] as Label).text = "%s 點" % _session.format_int_comma(int(item.get("total_points", 0)))
 
 	var e_logs: Array = yd.get("recent_election_logs", []) as Array
 	_elec_logs_empty_lbl.visible = e_logs.is_empty()
@@ -1288,83 +1409,107 @@ func _render_page_election(yd: Dictionary) -> void:
 		(elbls[0] as Label).text = String(el.get("date_text", ""))
 		(elbls[1] as Label).text = "%s%s" % [
 			String(el.get("winner_name", "")),
-			"（屆滿連任評選）" if bool(el.get("is_term_renewal", false)) else "",
+			"（屆滿續評）" if bool(el.get("is_term_renewal", false)) else "",
 		]
-		(elbls[2] as Label).text = "%d 方競選" % int(el.get("candidate_count", 0))
-		(elbls[3] as Label).text = "%s 點當選" % _session.format_int_comma(int(el.get("winner_points", 0)))
+		(elbls[2] as Label).text = "%d 方入選" % int(el.get("candidate_count", 0))
+		(elbls[3] as Label).text = "%s 點委任" % _session.format_int_comma(int(el.get("winner_points", 0)))
 
 
-func _render_page_governance(yd: Dictionary) -> void:
-	var is_p_mayor: bool = bool(yd.get("is_player_mayor", false))
+func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
+	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
+	var is_p_gov: bool = bool(yd.get("is_player_governor", yd.get("is_player_mayor", false)))
 	var tax_cd_rem: int = int(yd.get("tax_cooldown_remaining_days", 0))
-	if is_p_mayor:
-		_gov_auth_lbl.text = "市長職權已啟用：本號現為%s市長，可核定本港貿易港稅（每 %d 日限調整一次）並代市政公庫撥款發起港務工程。" % [
+	if is_polity:
+		if is_p_gov:
+			_gov_auth_lbl.text = "%s職權已啟用：本號現獲委任為%s%s，可授權市政公庫撥款發起港務工程（僅走公開市場採購，嚴禁私人直投）。" % [
+				gov_title,
+				String(yd.get("name_zh", "")),
+				gov_title,
+			]
+			_gov_auth_lbl.add_theme_color_override("font_color", INK_PROFIT)
+		else:
+			_gov_auth_lbl.text = "目前尚無公庫授權權限（現任%s：%s）；須於本港商圈累積商引並獲委任後方可授權公庫造港。" % [
+				gov_title,
+				String(yd.get("governor_display_name", "懸缺")),
+			]
+			_gov_auth_lbl.add_theme_color_override("font_color", INK_SUB)
+	elif is_p_gov:
+		_gov_auth_lbl.text = "%s職權已啟用：本號現為%s%s，可核定本港貿易港稅（每 %d 日限調整一次）並代市政公庫撥款發起港務工程。" % [
+			gov_title,
 			String(yd.get("name_zh", "")),
+			gov_title,
 			int(yd.get("tax_cooldown_days", 30)),
 		]
 		_gov_auth_lbl.add_theme_color_override("font_color", INK_PROFIT)
 	else:
-		_gov_auth_lbl.text = "目前尚無施政權限（現任市長：%s）；請先於選舉分頁累積市政貢獻並當選市長。" % String(yd.get("governor_display_name", "懸缺"))
+		_gov_auth_lbl.text = "目前尚無施政權限（現任%s：%s）；請先累積本港貢獻並獲委任。" % [
+			gov_title,
+			String(yd.get("governor_display_name", "懸缺")),
+		]
 		_gov_auth_lbl.add_theme_color_override("font_color", INK_SUB)
 
-	_tax_status_lbl.text = "現行貿易港稅 %s · %s" % [
-		String(yd.get("trade_tax_text", "2%")),
-		("冷卻尚餘 %d 日" % tax_cd_rem) if tax_cd_rem > 0 else "可調整稅率",
-	]
-
 	var tax_opts: Array = yd.get("tax_options", []) as Array
-	var new_tkeys: Array = []
-	for to_v in tax_opts:
-		new_tkeys.append(int((to_v as Dictionary).get("rate_pct", 0)))
-	if new_tkeys != _tax_keys:
-		for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
-			var ch: Node = _tax_btns_box.get_child(idx)
-			_tax_btns_box.remove_child(ch)
-			ch.free()
-		_tax_buttons.clear()
-		_tax_btn_styles.clear()
-		_tax_keys = new_tkeys.duplicate()
+	if _tax_card != null:
+		_tax_card.visible = (not is_polity) and (not tax_opts.is_empty())
+
+	if not is_polity and not tax_opts.is_empty():
+		_tax_status_lbl.text = "現行貿易港稅 %s · %s" % [
+			String(yd.get("trade_tax_text", "2%")),
+			("冷卻尚餘 %d 日" % tax_cd_rem) if tax_cd_rem > 0 else "可調整稅率",
+		]
+
+		var new_tkeys: Array = []
 		for to_v in tax_opts:
-			var pct: int = int((to_v as Dictionary).get("rate_pct", 0))
-			var btn := Button.new()
-			btn.name = "BtnTaxPct_%d" % pct
-			btn.custom_minimum_size = Vector2(90.0, 34.0)
-			btn.add_theme_font_size_override("font_size", 14)
-			_tb.apply_bold_numeric_font(btn)
-			UIMotion.attach_button_feedback(btn)
-			var cap_pct: int = pct
-			btn.pressed.connect(func() -> void: set_trade_tax_rate(cap_pct))
-			_tax_btns_box.add_child(btn)
-			_tax_buttons[pct] = btn
-			_tax_btn_styles[pct] = -1
+			new_tkeys.append(int((to_v as Dictionary).get("rate_pct", 0)))
+		if new_tkeys != _tax_keys:
+			for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
+				var ch: Node = _tax_btns_box.get_child(idx)
+				_tax_btns_box.remove_child(ch)
+				ch.free()
+			_tax_buttons.clear()
+			_tax_btn_styles.clear()
+			_tax_keys = new_tkeys.duplicate()
+			for to_v in tax_opts:
+				var pct: int = int((to_v as Dictionary).get("rate_pct", 0))
+				var btn := Button.new()
+				btn.name = "BtnTaxPct_%d" % pct
+				btn.custom_minimum_size = Vector2(90.0, 34.0)
+				btn.add_theme_font_size_override("font_size", 14)
+				_tb.apply_bold_numeric_font(btn)
+				UIMotion.attach_button_feedback(btn)
+				var cap_pct: int = pct
+				btn.pressed.connect(func() -> void: set_trade_tax_rate(cap_pct))
+				_tax_btns_box.add_child(btn)
+				_tax_buttons[pct] = btn
+				_tax_btn_styles[pct] = -1
 
-	var first_tax_dis: String = ""
-	for to_v2 in tax_opts:
-		var t2: Dictionary = to_v2
-		var pct2: int = int(t2.get("rate_pct", 0))
-		var is_cur: bool = bool(t2.get("is_current", false))
-		var can_app: bool = bool(t2.get("can_apply", false))
-		var tb2: Button = _tax_buttons.get(pct2, null) as Button
-		if tb2 == null:
-			continue
-		tb2.text = "%d%%（現行）" % pct2 if is_cur else "%d%%" % pct2
-		tb2.disabled = not can_app
-		var dis_r: String = String(t2.get("disabled_reason", ""))
-		tb2.tooltip_text = dis_r if (not can_app and not is_cur) else ("現行稅率" if is_cur else "將港稅調整為 %d%%" % pct2)
-		var st_code: int = 2 if is_cur else (1 if can_app else 0)
-		if int(_tax_btn_styles.get(pct2, -1)) != st_code:
-			_tax_btn_styles[pct2] = st_code
-			if is_cur:
-				_tb.style_compact_active_subtab(tb2, [10, 4])
-			elif can_app:
-				_tb.style_compact_primary_button(tb2, [10, 4])
-			else:
-				_tb.style_compact_secondary_button(tb2, [10, 4])
-		UIMotion.sync_button_state(tb2)
-		if not can_app and not is_cur and first_tax_dis.is_empty():
-			first_tax_dis = dis_r
+		var first_tax_dis: String = ""
+		for to_v2 in tax_opts:
+			var t2: Dictionary = to_v2
+			var pct2: int = int(t2.get("rate_pct", 0))
+			var is_cur: bool = bool(t2.get("is_current", false))
+			var can_app: bool = bool(t2.get("can_apply", false))
+			var tb2: Button = _tax_buttons.get(pct2, null) as Button
+			if tb2 == null:
+				continue
+			tb2.text = "%d%%（現行）" % pct2 if is_cur else "%d%%" % pct2
+			tb2.disabled = not can_app
+			var dis_r: String = String(t2.get("disabled_reason", ""))
+			tb2.tooltip_text = dis_r if (not can_app and not is_cur) else ("現行稅率" if is_cur else "將港稅調整為 %d%%" % pct2)
+			var st_code: int = 2 if is_cur else (1 if can_app else 0)
+			if int(_tax_btn_styles.get(pct2, -1)) != st_code:
+				_tax_btn_styles[pct2] = st_code
+				if is_cur:
+					_tb.style_compact_active_subtab(tb2, [10, 4])
+				elif can_app:
+					_tb.style_compact_primary_button(tb2, [10, 4])
+				else:
+					_tb.style_compact_secondary_button(tb2, [10, 4])
+			UIMotion.sync_button_state(tb2)
+			if not can_app and not is_cur and first_tax_dis.is_empty():
+				first_tax_dis = dis_r
 
-	_tax_hint_lbl.text = first_tax_dis if not first_tax_dis.is_empty() else "點選目標稅率立即生效（調整後進入 30 日冷卻期）。"
+		_tax_hint_lbl.text = first_tax_dis if not first_tax_dis.is_empty() else "點選目標稅率立即生效（調整後進入 30 日冷卻期）。"
 
 	var head_s: String = String(yd.get("treasury_spendable_headroom_text", "0.00 兩"))
 	var floor_s: String = String(yd.get("project_reserve_floor_text", "20,000.00 兩"))
@@ -1625,24 +1770,28 @@ func _render_page_governance(yd: Dictionary) -> void:
 		var can_start_t: bool = bool(pr2.get("can_start_treasury", false))
 		var is_done: bool = (st_s == PortProjects.STATUS_COMPLETED)
 
+		var mats2: Array = pr2.get("materials", []) as Array
+		var show_mats: bool = (not is_done) and (not mats2.is_empty())
 		(pc["card"] as PanelContainer).size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_done else Control.SIZE_EXPAND_FILL
 		(pc["p_div"] as Control).visible = not is_done
 		(pc["kpi_grid"] as Control).visible = not is_done
 		(pc["post_panel"] as Control).visible = not is_done
-		(pc["mat_hdr"] as Control).visible = not is_done
-		(pc["mat_grid"] as Control).visible = not is_done
+		(pc["mat_hdr"] as Control).visible = show_mats
+		(pc["mat_grid"] as Control).visible = show_mats
 		(pc["p_spacer"] as Control).visible = not is_done
-		(pc["prog_card"] as Control).visible = not is_done
+		(pc["prog_card"] as Control).visible = show_mats
 
 		var seal_txt: String = "竣工" if is_done else ("採料" if st_s == PortProjects.STATUS_GATHERING_MATERIALS else ("施工" if st_s == PortProjects.STATUS_BUILDING else ("待辦" if st_s == PortProjects.STATUS_AVAILABLE else "未解")))
 		(pc["p_seal"] as UISealBadge).set_seal_text(seal_txt)
 		(pc["ttl"] as Label).text = String(pr2.get("display_name_zh", pt2))
 		var st_l2: Label = pc["st_lbl"] as Label
 		var spon_s: String = String(pr2.get("sponsor_label", ""))
-		st_l2.text = "%s（%s）" % [String(pr2.get("status_label", st_s)), spon_s] if not spon_s.is_empty() else String(pr2.get("status_label", st_s))
+		var st_label_txt: String = String(pr2.get("status_label", pr2.get("status_label_zh", st_s)))
+		st_l2.text = "%s（%s）" % [st_label_txt, spon_s] if not spon_s.is_empty() else st_label_txt
 		var st_col: Color = INK_PROFIT if is_done else (INK_BRONZE if st_s != PortProjects.STATUS_LOCKED_PREREQ else INK_SUB)
 		st_l2.add_theme_color_override("font_color", st_col)
-		(pc["ben"] as Label).text = String(pr2.get("benefit_summary", ""))
+		var ben_txt: String = String(pr2.get("benefit_summary", ""))
+		(pc["ben"] as Label).text = ben_txt if not ben_txt.is_empty() else ("由市政公庫撥款發起之港務建設工程" if is_polity else "")
 
 		(pc["fee_val"] as Label).text = String(pr2.get("cash_fee_text", "0.00 兩"))
 		(pc["days_val"] as Label).text = "%d 天" % int(pr2.get("build_days", 1))
@@ -1651,7 +1800,6 @@ func _render_page_governance(yd: Dictionary) -> void:
 		post_l.text = post_s
 		post_l.add_theme_color_override("font_color", INK_LOSS if post_s.begins_with("-") else INK_PROFIT)
 
-		var mats2: Array = pr2.get("materials", []) as Array
 		var m_slots2: Array = pc["mat_slots"] as Array
 		var tot_req: float = 0.0
 		var tot_rec: float = 0.0
@@ -1692,13 +1840,13 @@ func _render_page_governance(yd: Dictionary) -> void:
 		(pc["other_lbl"] as Label).visible = not is_avail
 
 		if show_confirm:
-			(pc["c_lbl"] as Label).text = "確認代公庫撥款 %s 立項？（僅走公開市場急單採購，禁私人直投）" % String(pr2.get("cash_fee_text", ""))
+			(pc["c_lbl"] as Label).text = "確認授權公庫撥款 %s 立項？（僅走公開市場急單採購，禁私人直投）" % String(pr2.get("cash_fee_text", ""))
 		elif show_start:
 			var btn_s2: Button = pc["btn_st"] as Button
-			btn_s2.text = "公庫撥款立項（%s）" % String(pr2.get("cash_fee_text", ""))
+			btn_s2.text = ("授權公庫撥款（%s）" if is_polity else "公庫撥款立項（%s）") % String(pr2.get("cash_fee_text", ""))
 			btn_s2.disabled = not can_start_t
 			var dis_r2: String = String(pr2.get("treasury_disabled_reason", "")).replace("銀不足", "銀未足")
-			btn_s2.tooltip_text = dis_r2 if not can_start_t else "代本港市政公庫撥款立項"
+			btn_s2.tooltip_text = dis_r2 if not can_start_t else "授權本港市政公庫撥款立項"
 			var want_bs: int = 1 if can_start_t else 0
 			if int(pc["last_btn_st"]) != want_bs:
 				pc["last_btn_st"] = want_bs

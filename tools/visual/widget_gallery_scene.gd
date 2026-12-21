@@ -87,7 +87,7 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	plaque.set_status_icons([
 		{"id": "warehouse", "icon_key": "UI_Icon_City_Warehouse", "tooltip": "本號已設商棧"},
 		{"id": "urgent", "icon_key": "UI_Icon_City_UrgentOrder", "tooltip": "本港有公庫急單"},
-		{"id": "governor", "icon_key": "UI_Icon_City_Governor", "tooltip": "本號現任本港市長"},
+		{"id": "governor", "icon_key": "UI_Icon_City_Governor", "tooltip": "本號現任本港商首"},
 	], 24)
 	main_v.add_child(plaque)
 

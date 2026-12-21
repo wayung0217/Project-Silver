@@ -61,6 +61,7 @@ var _port_buttons: Dictionary = {}
 var _port_preview_icon: TextureRect = null
 var _port_preview_title: Label = null
 var _port_preview_sub: Label = null
+var _port_circle_lbl: Label = null
 var _port_depth_lbl: Label = null
 var _port_tax_lbl: Label = null
 var _port_preview_metrics: Label = null
@@ -168,7 +169,7 @@ func _build_ui() -> void:
 	cols.add_theme_constant_override("separation", 18)
 	_root_vbox.add_child(cols)
 
-	# 左欄：商號名諱 ＋ 十六港開局母港與預覽
+	# 左欄：商號名諱 ＋ 十八港開局母港與預覽
 	var left_col := VBoxContainer.new()
 	left_col.custom_minimum_size = Vector2(COL_LEFT_WIDTH, 0.0)
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -197,7 +198,7 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(firm_hint)
 	firm_row.add_child(firm_hint)
 
-	_add_section_header(left_col, "開局母港（十六港任選）")
+	_add_section_header(left_col, "開局母港（十八港任選）")
 
 	var port_frame := UIPaperGridFrame.new()
 	port_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -273,6 +274,12 @@ func _build_ui() -> void:
 	_port_preview_title.add_theme_color_override("font_color", INK_DARK)
 	pv_hdr_col.add_child(_port_preview_title)
 
+	_port_circle_lbl = Label.new()
+	_port_circle_lbl.name = "PortSpecCircleVal"
+	_port_circle_lbl.add_theme_font_size_override("font_size", 12)
+	_port_circle_lbl.add_theme_color_override("font_color", INK_SUB)
+	pv_hdr_col.add_child(_port_circle_lbl)
+
 	var pv_grid := GridContainer.new()
 	pv_grid.name = "PortSpecGrid"
 	pv_grid.columns = 2
@@ -280,10 +287,10 @@ func _build_ui() -> void:
 	pv_grid.add_theme_constant_override("v_separation", 6)
 	pv_vb.add_child(pv_grid)
 
-	_port_preview_sub = _make_port_spec_value(pv_grid, "管轄政權")
+	_port_preview_sub = _make_port_spec_value(pv_grid, "地方政權")
 	_port_depth_lbl = _make_port_spec_value(pv_grid, "港口深淺")
 	_port_depth_lbl.name = "PortSpecDepthVal"
-	_port_tax_lbl = _make_port_spec_value(pv_grid, "貿易稅率")
+	_port_tax_lbl = _make_port_spec_value(pv_grid, "基礎港稅")
 	_port_tax_lbl.name = "PortSpecTaxVal"
 	_port_preview_metrics = _make_port_spec_value(pv_grid, "開局人口")
 	_port_preview_metrics.name = "HomePortPopLabel"
@@ -554,7 +561,7 @@ func _build_ui() -> void:
 	rule_note_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
 	right_col.add_child(rule_note_card)
 	var rule_note := Label.new()
-	rule_note.text = "每逢新開商局，系統將自海商字號冊中不重複隨機抽出二十二家外港字號，並隨存檔永久鎖定一致。"
+	rule_note.text = "每逢新開商局，系統將自海商字號冊中不重複隨機抽出二十五家外港字號，並隨存檔永久鎖定一致。"
 	rule_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rule_note.add_theme_font_size_override("font_size", 13)
 	rule_note.add_theme_color_override("font_color", INK_SUB)
@@ -824,10 +831,13 @@ func _refresh_port_preview() -> void:
 		return
 	var tier: int = int(pd.get("initial_tier", 1))
 	_port_preview_icon.texture = _assets.get_port_texture(tier)
-	_port_preview_title.text = String(pd["name_zh"])
+	var local_polity: String = String(pd.get("local_polity_label", pd.get("gov_name_zh", "")))
+	_port_preview_title.text = "%s · %s" % [String(pd["name_zh"]), local_polity] if not local_polity.is_empty() else String(pd["name_zh"])
+	if _port_circle_lbl != null:
+		_port_circle_lbl.text = String(pd.get("trade_circle_name_zh", ""))
 	_port_preview_metrics.text = "%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))
 	if _port_preview_sub != null:
-		_port_preview_sub.text = String(pd["gov_name_zh"])
+		_port_preview_sub.text = local_polity
 	if _port_depth_lbl != null:
 		_port_depth_lbl.text = String(pd["harbor_depth_zh"])
 	if _port_tax_lbl != null:

@@ -728,6 +728,7 @@ func run_quarterly_cycle(world_ctx: Dictionary, day_index: int) -> Dictionary:
 
 func export_save_state() -> Dictionary:
 	return {
+		"enabled": enabled(),
 		"order_reservations": _order_reservations.duplicate(true),
 		"gov_reserved_raw": _gov_reserved_raw.duplicate(true),
 		"order_seq": _order_seq,
@@ -747,6 +748,8 @@ func restore_save_state(st: Variant) -> Dictionary:
 	if not (st is Dictionary):
 		return {"ok": false, "error": ERR_VALUE}
 	var d: Dictionary = st
+	if d.has("enabled"):
+		_config["enabled"] = bool(d["enabled"])
 	_order_reservations = (d.get("order_reservations", {}) as Dictionary).duplicate(true)
 	_gov_reserved_raw = (d.get("gov_reserved_raw", {}) as Dictionary).duplicate(true)
 	_order_seq = int(d.get("order_seq", 0))

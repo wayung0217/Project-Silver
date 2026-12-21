@@ -25,7 +25,7 @@ const TAB_OVERVIEW: int = 2
 const TAB_LABELS: PackedStringArray = [
 	"各地行情與套利",
 	"駐港急單佈告欄",
-	"十六港商情總覽",
+	"十八港商情總覽",
 ]
 
 const FRAME_MARGIN_PX: int = 36
@@ -366,7 +366,7 @@ func _build_tab_arbitrage(host: Control) -> void:
 	left_vb.add_theme_constant_override("separation", 4)
 
 	_price_good_title_lbl = Label.new()
-	_price_good_title_lbl.text = "十六港比價（含稅買入／稅後賣出參考）"
+	_price_good_title_lbl.text = "十八港比價（含稅買入／稅後賣出參考）"
 	_price_good_title_lbl.add_theme_font_override("font", _tb.bold_font())
 	_price_good_title_lbl.add_theme_font_size_override("font_size", 14)
 	_price_good_title_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -764,7 +764,7 @@ func _build_tab_overview(host: Control) -> void:
 		{"title": "本港特產", "w": 268.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
 		{"title": "總人口", "w": 96.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 		{"title": "商棧", "w": 76.0, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "現任市長", "w": 210.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "現任商首", "w": 210.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
 		{"title": "情報狀態", "w": 0.0, "align": HORIZONTAL_ALIGNMENT_CENTER, "expand": true},
 	], 13)
 
@@ -929,7 +929,7 @@ func _refresh_tab_arbitrage(d: Dictionary) -> void:
 			_btn_toggle_live.text = "套利範圍：全部已知"
 			_tb.style_compact_secondary_button(_btn_toggle_live, [10, 4])
 
-	_price_good_title_lbl.text = "「%s」十六港比價（含稅買入／稅後賣出參考）" % String(d.get("selected_good_name_zh", "—"))
+	_price_good_title_lbl.text = "「%s」十八港比價（含稅買入／稅後賣出參考）" % String(d.get("selected_good_name_zh", "—"))
 
 	var p_rows: Array = d.get("price_rows", []) as Array
 	for idx in range(_price_rows.size()):

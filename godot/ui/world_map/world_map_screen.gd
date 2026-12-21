@@ -109,6 +109,7 @@ var _pointer_button: int = 0
 var _pointer_down_screen: Vector2 = Vector2.ZERO
 var _pointer_last_screen: Vector2 = Vector2.ZERO
 var _pointer_dragged: bool = false
+var _pending_reroute_waypoints: Array = []
 
 
 func _ready() -> void:
@@ -1459,9 +1460,10 @@ func _on_sidebar_good_focused(good_id: String) -> void:
 		show_toast("已聚焦貨物：%s" % _session.good_name_zh(good_id))
 
 
-func handle_map_left_click(node_id: String, is_double_click: bool = false, badge_hit: Dictionary = {}) -> Dictionary:
+func handle_map_left_click(node_id: String, is_double_click: bool = false, badge_hit: Dictionary = {}, shift_held: bool = false) -> Dictionary:
 	if _session == null or not _session.is_ready():
 		return {"ok": false, "action": "not_ready"}
+	var is_shift: bool = shift_held or Input.is_key_pressed(KEY_SHIFT)
 
 	var is_player_hit: bool = not badge_hit.is_empty() and (String(badge_hit.get("kind", "")) == "player" or badge_hit.has("fleet_id"))
 	if is_player_hit:
@@ -1499,6 +1501,7 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 		return {"ok": true, "action": "select_player_fleet", "fleet_id": target_fid, "node_id": hit_nid}
 
 	if node_id.is_empty():
+		_pending_reroute_waypoints.clear()
 		close_port_info_popup()
 		if _map_canvas != null:
 			_map_canvas.set_selected_node("")
@@ -1506,6 +1509,15 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 		return {"ok": true, "action": "clear"}
 
 	if _session.is_port_node(node_id):
+		if is_shift and not _pending_reroute_waypoints.is_empty():
+			var sel_fid_p: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
+			var fl_p: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid_p) if not sel_fid_p.is_empty() else null
+			if fl_p != null and fl_p.status == Fleet.STATUS_DOCKED and fl_p.current_port_id != null:
+				var prev_np: PackedStringArray = _session.preview_route_nodes(String(fl_p.current_port_id), node_id, _pending_reroute_waypoints)
+				if _map_canvas != null and not prev_np.is_empty():
+					_map_canvas.set_highlighted_route(Array(prev_np), false)
+				show_toast("已預覽繞航 %s（右鍵點擊目標港即可啟航）" % _session.node_name_zh(node_id))
+				return {"ok": true, "action": "preview_reroute", "port_id": node_id, "waypoints": _pending_reroute_waypoints.duplicate()}
 		if is_double_click:
 			if not _session.has_live_port_access(node_id):
 				if _map_canvas != null:
@@ -1519,6 +1531,10 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 			_map_canvas.set_selected_node(node_id)
 		open_port_info_popup(node_id)
 		return {"ok": true, "action": "open_port_popup", "port_id": node_id}
+
+	# 海上要衝：按住 Shift 點選可加入／取消繞航經由點
+	if is_shift:
+		return _toggle_reroute_waypoint(node_id)
 
 	# 海上航點節點：若該點有我方在航船隊，直接選中該隊並高亮航線
 	close_port_info_popup()
@@ -1538,13 +1554,46 @@ func handle_map_left_click(node_id: String, is_double_click: bool = false, badge
 	return {"ok": true, "action": "select_waypoint", "node_id": node_id}
 
 
-func handle_map_right_click(node_id: String) -> Dictionary:
+func _toggle_reroute_waypoint(node_id: String) -> Dictionary:
+	var existing_idx: int = _pending_reroute_waypoints.find(node_id)
+	var added: bool = false
+	if existing_idx >= 0:
+		_pending_reroute_waypoints.remove_at(existing_idx)
+	else:
+		_pending_reroute_waypoints.append(node_id)
+		added = true
+	var names: PackedStringArray = PackedStringArray()
+	for wp_v in _pending_reroute_waypoints:
+		names.append(_session.node_name_zh(String(wp_v)))
+	var msg: String = (
+		"已排定繞航要衝：%s（右鍵目標港啟航，點擊空白海面清除）" % "、".join(names)
+		if not names.is_empty()
+		else "已清除待繞航要衝"
+	)
+	show_toast(msg)
+	if _map_canvas != null:
+		_map_canvas.set_transient_highlight_node(node_id)
+		var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
+		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
+		if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and not _pending_reroute_waypoints.is_empty():
+			var leg_prev: PackedStringArray = _session.preview_route_nodes(String(fl.current_port_id), String(_pending_reroute_waypoints[_pending_reroute_waypoints.size() - 1]), _pending_reroute_waypoints.slice(0, _pending_reroute_waypoints.size() - 1))
+			if not leg_prev.is_empty():
+				_map_canvas.set_highlighted_route(Array(leg_prev), false)
+		else:
+			_map_canvas.clear_highlighted_route()
+	return {"ok": true, "action": "queue_waypoint" if added else "unqueue_waypoint", "node_id": node_id, "waypoints": _pending_reroute_waypoints.duplicate(), "message": msg}
+
+
+func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictionary:
 	if node_id.is_empty() or _session == null or not _session.is_ready():
 		return {"ok": false, "action": "noop"}
+	var is_shift: bool = shift_held or Input.is_key_pressed(KEY_SHIFT)
 
-	# 規則 3：右鍵點擊海上要衝 / 航點
+	# 規則 3：右鍵點擊海上要衝 / 航點（按住 Shift 可排入繞航途經點）
 	if not _session.is_port_node(node_id):
-		var wp_msg: String = "海上要衝不可停泊，請右鍵點擊目標港口"
+		if is_shift:
+			return _toggle_reroute_waypoint(node_id)
+		var wp_msg: String = "海上要衝不可停泊，請右鍵點擊目標港口（按住 Shift 點選可設繞航途經點）"
 		show_toast(wp_msg)
 		if _map_canvas != null:
 			_map_canvas.set_transient_highlight_node(node_id)
@@ -1607,20 +1656,23 @@ func handle_map_right_click(node_id: String) -> Dictionary:
 		show_toast(stay_msg)
 		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}
 
+	var use_wps: Array = _pending_reroute_waypoints.duplicate()
 	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
-	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, node_id)
+	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, node_id, use_wps)
 	if not bool(dep_res.get("ok", false)):
 		var err_s: String = String(dep_res.get("error", "出航失敗"))
 		show_toast(err_s)
 		return {"ok": false, "action": "depart_failed", "message": err_s}
+	_pending_reroute_waypoints.clear()
 
 	var route_np: Array = _session.fleet_active_route_node_path(fl)
 	if _map_canvas != null and not route_np.is_empty():
 		_map_canvas.set_highlighted_route(route_np, true)
 	refresh_ui()
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
-	var dep_msg: String = "%s 已拔錨直航 %s（預計航程 %s）" % [
+	var dep_msg: String = "%s 已拔錨%s%s（預計航程 %s）" % [
 		_session.fleet_display_name(fl),
+		"繞航 " if not use_wps.is_empty() else "直航 ",
 		_session.node_name_zh(node_id),
 		_session.format_ticks_duration(voy_ticks),
 	]
@@ -1633,6 +1685,7 @@ func handle_map_right_click(node_id: String) -> Dictionary:
 		"fleet_id": fl.fleet_id,
 		"origin": cur_port,
 		"destination": node_id,
+		"waypoints": use_wps,
 		"node_path": route_np,
 		"voyage_ticks": voy_ticks,
 		"message": dep_msg,

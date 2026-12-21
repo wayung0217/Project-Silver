@@ -53,7 +53,7 @@ const ALL_SCENES: Array[String] = [
 	"widget_gallery",
 ]
 
-const NON_HOME_FALLBACK_PORT: String = "guangzhou"
+const NON_HOME_FALLBACK_PORT: String = "yazhou"
 const SETTLE_FRAMES: int = 5
 const MIN_STDDEV_THRESHOLD: float = 1.0
 const MIN_MEAN_LUMA_THRESHOLD: float = 1.0
@@ -331,13 +331,13 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				sess.execute_warehouse_sell(home_port, bought_gids[si], 1 if state_tag == "normal" else 2)
 
 	if state_tag == "normal":
-		var norm_branch: String = "guangzhou" if sess.is_port_node("guangzhou") and "guangzhou" != home_port else _pick_other_port(sess, home_port)
+		var norm_branch: String = "yazhou" if sess.is_port_node("yazhou") and "yazhou" != home_port else _pick_other_port(sess, home_port)
 		if norm_branch != home_port and sess.is_port_node(norm_branch):
 			sess.world().player_establish_warehouse(sess.player_account_ref(), norm_branch)
 			sess.refresh_port_tiers()
 		sess.execute_shipyard_order_ship(home_port, "niaochuan")
 		if not fleet_id.is_empty():
-			var ar_port_b: String = "fuzhou" if sess.is_port_node("fuzhou") and "fuzhou" != home_port else _pick_other_port(sess, home_port)
+			var ar_port_b: String = "yuegang" if sess.is_port_node("yuegang") and "yuegang" != home_port else _pick_other_port(sess, home_port)
 			var tpl_n: Dictionary = sess.build_auto_route_shuttle_template(home_port, ar_port_b, "rice", "timber")
 			if bool(tpl_n.get("ok", false)):
 				sess.execute_save_player_auto_route(fleet_id, {
@@ -350,11 +350,14 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				})
 
 	if state_tag == "stress":
-		for outer_id in ["guangzhou", "fuzhou", "yuegang"]:
+		var pg_s: RefCounted = sess.world().polity_governance()
+		if pg_s != null and bool(pg_s.call("enabled")):
+			var div_s: int = maxi(1, int(pg_s.call("divisor_raw")))
+			pg_s.call("record_contribution", home_port, sess.player_account_ref(), 1500 * div_s, "trade_tax")
+		for outer_id in ["yazhou", "yuegang", "ningbo"]:
 			if outer_id != home_port and sess.is_port_node(outer_id):
 				sess.world().player_establish_warehouse(sess.player_account_ref(), outer_id)
 		sess.refresh_port_tiers()
-		sess.execute_donate_to_city_treasury(home_port, 5000)
 		var h1_res: Dictionary = sess.execute_build_player_housing(home_port)
 		var ws_gid_chosen: String = ""
 		for row_v in sess.get_port_trade_rows(home_port, fl):
@@ -390,7 +393,7 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 			var ws_sid: String = String((sd_ws_v as Dictionary).get("project_id", ""))
 			if not ws_sid.is_empty():
 				sess.execute_supply_construction_site(home_port, ws_sid, false, "")
-		var order_ports: Array = [home_port, "guangzhou", "fuzhou", "yuegang", "ningbo", "quanzhou"]
+		var order_ports: Array = [home_port, "yazhou", "yuegang", "ningbo", "anping", "busan"]
 		for op in order_ports:
 			var op_s: String = String(op)
 			if sess.is_port_node(op_s):
@@ -420,8 +423,8 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 			sess.execute_build_player_workshop(home_port, ws_gid_chosen)
 		# 建立三站多動作自動航線（保持停航以免干擾港內停泊船隊截圖）
 		if not fleet_id.is_empty():
-			var stop_b: String = "fuzhou" if sess.is_port_node("fuzhou") and "fuzhou" != home_port else _pick_other_port(sess, home_port)
-			var stop_c: String = "guangzhou" if sess.is_port_node("guangzhou") and "guangzhou" != home_port and "guangzhou" != stop_b else _pick_other_port(sess, home_port)
+			var stop_b: String = "yuegang" if sess.is_port_node("yuegang") and "yuegang" != home_port else _pick_other_port(sess, home_port)
+			var stop_c: String = "yazhou" if sess.is_port_node("yazhou") and "yazhou" != home_port and "yazhou" != stop_b else _pick_other_port(sess, home_port)
 			var tpl_s: Dictionary = sess.build_auto_route_shuttle_template(home_port, stop_b)
 			var st_list: Array = tpl_s.get("stops", []) as Array if bool(tpl_s.get("ok", false)) else []
 			if st_list.size() >= 2 and stop_c != home_port and stop_c != stop_b:
@@ -447,7 +450,7 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 				})
 			if st_list.size() >= 2:
 				sess.execute_save_player_auto_route(fleet_id, {
-					"route_name": "閩粵廣長線大宗循環運貿線",
+					"route_name": "閩粵瓊長線大宗循環運貿線",
 					"enabled": false,
 					"auto_repair_enabled": true,
 					"auto_repair_threshold_pct": 65,
@@ -465,19 +468,19 @@ func _seed_snapshot_saves(sess: GameSession, state_tag: String) -> void:
 	var need_auto: int = 1 if state_tag == "normal" else 2
 	var base_unix: int = 1766100000
 	var labels_n: Array[String] = [
-		"廣東初啟 · 商棧開張",
+		"香江初啟 · 商棧開張",
 		"寧波航線 · 籌備造船",
-		"福州茶市 · 滿倉待機",
+		"月港茶市 · 滿倉待機",
 	]
 	var labels_s: Array[String] = [
-		"廣東十三行萬利通海運總冊甲",
-		"閩粵廣長線循環運貿備份乙",
+		"嶺南萬利通海運總冊甲",
+		"閩粵瓊長線循環運貿備份乙",
 		"南海造船塢三艦同造紀錄丙",
-		"市舶司港稅籌備捐輸備份丁",
+		"市舶司港稅籌備授權備份丁",
 		"牙行密報與遠洋套利專冊戊",
 		"長崎生絲南洋香料調撥己",
-		"大明十六港商棧盤點備份庚",
-		"月港泉州遠航起錨存卷辛",
+		"大明十八港商棧盤點備份庚",
+		"月港安平遠航起錨存卷辛",
 	]
 	var chosen: Array[String] = labels_n if state_tag == "normal" else labels_s
 	for i in range(need_manual):
