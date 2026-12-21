@@ -127,6 +127,7 @@ class AcceptanceScorecard:
     shipbuilding_telemetry: dict[str, Any] | None = None
     city_name_by_id: dict[str, str] | None = None
     stage1_telemetry: dict[str, Any] | None = None
+    stage2_telemetry: dict[str, Any] | None = None
 
 
 def _as_dict(val: Any) -> dict[str, Any] | None:
@@ -2466,6 +2467,14 @@ def extract_scorecard(
     if s1_tel_val is None and eff_base is not None:
         s1_tel_val = _as_dict(eff_base.get("stage1_telemetry"))
 
+    s2_tel_val: dict[str, Any] | None = None
+    if long_horizon_json is not None:
+        s2_ms = _as_list(long_horizon_json.get("milestones"))
+        if s2_ms:
+            s2_tel_val = _as_dict(s2_ms[-1].get("stage2_telemetry"))
+    if s2_tel_val is None and eff_base is not None:
+        s2_tel_val = _as_dict(eff_base.get("stage2_telemetry"))
+
     return AcceptanceScorecard(
         schema_version="l4c_acceptance_scorecard_v4",
         groups=groups,
@@ -2488,6 +2497,7 @@ def extract_scorecard(
         shipbuilding_telemetry=_shipbuilding_tel(eff_base, diag_json),
         city_name_by_id=city_name_map or None,
         stage1_telemetry=s1_tel_val,
+        stage2_telemetry=s2_tel_val,
     )
 
 
@@ -3453,6 +3463,25 @@ def format_scorecard_markdown(
                 f"- **官府採辦**：上貢 `{op_t.get('tribute_count', 0)}` 筆合計 `{_fmt_num(op_t.get('tribute_total_whole'), 2)}` 兩、發單 `{op_t.get('issued_order_count', 0)}` 張、交貨金額 `{_fmt_num(op_t.get('delivered_cash_whole'), 2)}` 兩、逾期撤單 `{op_t.get('expired_order_count', 0)}` 張",
                 f"- **五大 GOV 錢包餘額**：`{op_t.get('gov_balances_whole', {})}`｜凍結保留：`{op_t.get('gov_reserved_whole', {})}`",
                 f"- **軍械鏈（weapons / cannons）**：`{ord_t}`",
+                "",
+            ]
+        )
+
+    # Stage 2 (G9B): 並行海戰、海寇生態與酒館軍械摘要
+    s2_tel = scorecard.stage2_telemetry
+    if s2_tel is not None:
+        tv_t = _as_dict(s2_tel.get("tavern")) or {}
+        nc_t = _as_dict(s2_tel.get("naval_combat")) or {}
+        pd_t = _as_dict(s2_tel.get("pirate_director")) or {}
+        lines.extend(
+            [
+                "",
+                "## Stage 2（G9B）：並行海戰、海寇生態與酒館軍械摘要",
+                "",
+                f"- **海寇生態**：活躍股數 `{pd_t.get('active_bands', 0)}/{pd_t.get('total_bands', 0)}`、威懾退避 `{pd_t.get('deterred_count', 0)}` 次、觸發遭遇 `{pd_t.get('encounters_triggered', 0)}` 場",
+                f"- **海戰統計**：開戰 `{nc_t.get('total_battles_started', 0)}` 場、結算 `{nc_t.get('total_battles_resolved', 0)}` 場、結果分佈 `{nc_t.get('total_battles_by_outcome', {})}`",
+                f"- **戰果與賞罰**：生擒海寇艦 `{nc_t.get('total_pirate_ships_captured', 0)}` 艘、擊潰 `{nc_t.get('total_pirate_ships_defeated', 0)}` 艘、商船戰沉 `{nc_t.get('total_merchant_ships_sunk', 0)}` 艘、賞銀 `{nc_t.get('total_bounty_paid_raw', 0)}` raw、買路銀 `{nc_t.get('total_ransom_cash_raw', 0)}` raw",
+                f"- **酒館與軍械**：募兵 `{tv_t.get('total_crew_recruited', 0)}` 人、安家銀 `{tv_t.get('total_recruit_cash_raw', 0)}` raw、配發武器 `{_fmt_num(s2_tel.get('armory_equipped_weapons_whole'), 2)}` 件、戰損沉貨 `{s2_tel.get('combat_lost_or_sunk_by_good_whole', {})}`",
                 "",
             ]
         )

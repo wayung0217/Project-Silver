@@ -510,7 +510,20 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
         assert len(goods_records) == 20
         assert all(rec.imbalance.raw == 0 for rec in goods_records)
         assert clean_built.ledger.verify_conservation(full_replay=True).imbalance.raw == 0
-    assert clean_built.world.fleet_registry.snapshot_ship_crews() == initial_crews
+    cur_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
+    tv_mgr = clean_built.world.tavern_manager
+    nc_sys = clean_built.world.naval_combat
+    expected_total = (
+        sum(initial_crews.values())
+        + (tv_mgr.total_crew_recruited if tv_mgr is not None else 0)
+        + (nc_sys.total_crew_captured_joined if nc_sys is not None else 0)
+        - (nc_sys.total_crew_combat_lost if nc_sys is not None else 0)
+    )
+    assert sum(cur_crews.values()) == expected_total
+    for fl in clean_built.world.fleet_registry.list_fleets():
+        for sh in fl.ships:
+            cap = sh.ship_type.max_crew if sh.ship_type.max_crew > 0 else sh.ship_type.standard_crew
+            assert 0 <= sh.effective_crew_count <= cap
 
 
 def test_sailor_wage_linkage_and_invalid_crew_bounds_rejected() -> None:

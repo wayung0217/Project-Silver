@@ -59,6 +59,9 @@ class MoneyFlowCategory(str, Enum):
     SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（預設 100% 歸 DOCKYARD）
     HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（預設 100% 歸 LIGHTERAGE）
     TREASURY_TRIBUTE = "treasury_tribute"  # 市政金庫盈餘上貢：CITY_TREASURY / CITY -> 所屬通商圈 GOV 錢包
+    SAILOR_RECRUITMENT = "sailor_recruitment"  # 酒館招募水手安家費：PLAYER / TRADER -> MARS_POOL
+    PIRATE_RANSOM = "pirate_ransom"  # 海戰破財議和買路銀：PLAYER / TRADER -> MARS_POOL
+    NAVAL_BOUNTY = "naval_bounty"  # 剿匪賞銀（零印鈔實支）：所屬通商圈 GOV -> PLAYER / TRADER
 
 
 class ExpenseNature(str, Enum):
@@ -236,6 +239,18 @@ _ALLOWED_FLOWS: dict[
     MoneyFlowCategory.TREASURY_TRIBUTE: (
         frozenset({AccountType.CITY_TREASURY, AccountType.CITY}),
         frozenset({AccountType.GOV}),
+    ),
+    MoneyFlowCategory.SAILOR_RECRUITMENT: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
+    MoneyFlowCategory.PIRATE_RANSOM: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
+    MoneyFlowCategory.NAVAL_BOUNTY: (
+        frozenset({AccountType.GOV}),
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
     ),
 }
 

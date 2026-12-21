@@ -240,6 +240,9 @@ class MultiCityWorld:
         maritime_network=None,
         polity_governance=None,
         official_procurement_engine=None,
+        tavern_manager=None,
+        naval_combat=None,
+        pirate_director=None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -290,6 +293,9 @@ class MultiCityWorld:
         )
         self._polity_governance = polity_governance
         self._official_procurement_engine = official_procurement_engine
+        self._tavern_manager = tavern_manager
+        self._naval_combat = naval_combat
+        self._pirate_director = pirate_director
         self._ledger = ledger
         self._cities = city_map
         self._city_ids: tuple[str, ...] = tuple(sorted(city_map.keys()))
@@ -306,6 +312,10 @@ class MultiCityWorld:
         self._current_day = 0
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
         self._phase_timings: dict[str, float] | None = None
+        if self._tavern_manager is not None and self._tavern_manager.enabled:
+            self._tavern_manager.ensure_pools(self._cities)
+        if self._pirate_director is not None and self._pirate_director.enabled:
+            self._pirate_director.ensure_initialized(self)
         if polity_governance is not None:
             for sim in city_map.values():
                 sim.set_polity_governance(polity_governance)
@@ -559,6 +569,18 @@ class MultiCityWorld:
     def official_procurement_engine(self):
         return self._official_procurement_engine
 
+    @property
+    def tavern_manager(self):
+        return self._tavern_manager
+
+    @property
+    def naval_combat(self):
+        return self._naval_combat
+
+    @property
+    def pirate_director(self):
+        return self._pirate_director
+
     def has_player_warehouse(self, city_id: str, player_id: str) -> bool:
         return self.get_player_warehouse(city_id, player_id) is not None
 
@@ -764,6 +786,11 @@ class MultiCityWorld:
                 route_ovr = self._maritime_network.shortest_route_fast(
                     origin_port_id, destination_port_id
                 )
+        undercrew_floor = (
+            self._tavern_manager.config.undercrew_speed_floor_ratio
+            if self._tavern_manager is not None
+            else Fraction(1, 2)
+        )
         voyage = self._fleet_registry.depart_fleet(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
@@ -773,6 +800,7 @@ class MultiCityWorld:
             min_voyage_ticks=self._config.min_voyage_ticks,
             hull_config=hull_cfg,
             route_override=route_ovr,
+            undercrew_floor_ratio=undercrew_floor,
         )
         if self._maritime_network is not None and voyage.route.segments:
             b_id = self._maritime_network.bucket_id_for_lane_dot(
@@ -793,10 +821,20 @@ class MultiCityWorld:
         return voyage
 
     def fleet_effective_speed(self, fleet: Fleet) -> Fraction:
-        """查詢船隊目前有效航速（已計入黃燈線性降速，未啟用 L4B 時等於基準航速）。"""
-        if self._hull_repair_manager is None:
-            return fleet.speed_cells_per_tick
-        return self._hull_repair_manager.fleet_effective_speed(fleet)
+        """查詢船隊目前有效航速（已計入黃燈線性降速與缺員跛行倍率）。"""
+        undercrew_floor = (
+            self._tavern_manager.config.undercrew_speed_floor_ratio
+            if self._tavern_manager is not None
+            else Fraction(1, 2)
+        )
+        hull_cfg = (
+            self._hull_repair_manager.config
+            if self._hull_repair_manager is not None
+            else None
+        )
+        return fleet.effective_speed_cells_per_tick(
+            hull_cfg, undercrew_floor_ratio=undercrew_floor
+        )
 
     def fleet_requires_mandatory_repair(self, fleet: Fleet) -> bool:
         """回傳船隊是否觸發紅線危船（<= 20%）禁航／強制進塢門檻。"""
@@ -1363,7 +1401,14 @@ class MultiCityWorld:
         self._ledger.assert_conservation(round_index=day_index)
         money_conservation = self._ledger.verify_conservation()
 
-        # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工／造船／官府採辦消耗）貨物守恆
+        # §3.2：全世界（全圖倉庫＋停港與在途船艙＋建築施工／造船／官府採辦／軍械配發／戰損沉船消耗）貨物守恆
+        armory_consumed_raw: dict[str, int] = {}
+        if self._tavern_manager is not None and self._tavern_manager.enabled:
+            self._tavern_manager.regen_daily_pools(self._cities)
+            armory_consumed_raw = self._tavern_manager.consume_pending_armory_consumed()
+        combat_lost_raw: dict[str, int] = {}
+        if self._naval_combat is not None:
+            combat_lost_raw = self._naval_combat.consume_pending_combat_lost_goods()
         qty_scale = self._config.qty_scale
         day_end_goods = self.snapshot_all_goods()
         goods_conservation = verify_global_goods_conservation(
@@ -1393,6 +1438,14 @@ class MultiCityWorld:
             official_procurement_consumed={
                 gid: Quantity(raw=val, scale=qty_scale)
                 for gid, val in official_procurement_raw.items()
+            },
+            armory_equipped_consumed={
+                gid: Quantity(raw=val, scale=qty_scale)
+                for gid, val in armory_consumed_raw.items()
+            },
+            combat_lost_or_sunk_goods={
+                gid: Quantity(raw=val, scale=qty_scale)
+                for gid, val in combat_lost_raw.items()
             },
         )
         self._day_start_goods = day_end_goods
@@ -1441,12 +1494,23 @@ class MultiCityWorld:
                     "day_shipbuilding_progression", 0.0
                 ) + max(0.0, (time.perf_counter() - t_sb_act) - acct_sb_delta)
 
+        # 0b. 海寇生態巡邏與同桶槽遭遇攔截（與大海圖並行）
+        if self._pirate_director is not None and self._pirate_director.enabled:
+            self._pirate_director.advance_and_intercept(self, tick_idx)
+
+        # 0c. 並行海戰每 1 Tick 雙邊同步回合結算（交戰期間外部大海圖照常運作）
+        if self._naval_combat is not None and self._naval_combat.enabled:
+            for active_battle in list(self._naval_combat.active_battles()):
+                self._naval_combat.step_battle_round(
+                    active_battle.battle_id, self, tick_idx
+                )
+
         # 1. 海上航行與靠港
         t_voyage = time.perf_counter() if timings is not None else 0.0
         arrived_ids: list[str] = []
         arrived_voyages: list[tuple[Fleet, VoyageState]] = []
         for fl in self._fleet_registry.list_fleets():
-            if fl.status is FleetStatus.SAILING:
+            if fl.status is FleetStatus.SAILING and not fl.in_combat:
                 completed_voyage = fl.voyage
                 arrived = fl.advance_voyage_tick(
                     current_tick=tick_idx,
@@ -1466,6 +1530,15 @@ class MultiCityWorld:
                     ):
                         self._intel_sync_hook.on_fleet_arrival(
                             self, fl, fl.current_port_id, tick_idx
+                        )
+                    if (
+                        self._tavern_manager is not None
+                        and self._tavern_manager.enabled
+                        and fl.current_port_id is not None
+                        and fl.current_port_id in self._cities
+                    ):
+                        self._tavern_manager.auto_resupply_docked_fleet(
+                            self, fl, fl.current_port_id, day_index
                         )
                 elif self._maritime_network is not None and fl.voyage is not None:
                     seg = fl.voyage.route.segments[fl.voyage.current_segment_index]
@@ -1563,6 +1636,12 @@ class MultiCityWorld:
             city_sim = self._cities[port_id]
             docked_fleets = self._fleet_registry.docked_fleets_at_port(port_id)
             for fl in docked_fleets:
+                if fl.in_combat:
+                    continue
+                if self._tavern_manager is not None and self._tavern_manager.enabled:
+                    self._tavern_manager.auto_resupply_docked_fleet(
+                        self, fl, port_id, day_index
+                    )
                 if fl.owner_account.account_type is AccountType.PLAYER:
                     auto_route = self._auto_routes.get(fl.fleet_id)
                     if auto_route is not None and auto_route.enabled:
@@ -1597,7 +1676,7 @@ class MultiCityWorld:
                         )
                         if recs:
                             auto_records.append((fl.fleet_id, recs))
-                        if next_port is not None:
+                        if next_port is not None and fl.has_min_crew_to_depart:
                             self.depart_fleet_with_hooks(
                                 fleet_id=fl.fleet_id,
                                 destination_port_id=next_port,

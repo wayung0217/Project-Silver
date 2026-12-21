@@ -532,6 +532,9 @@ def _run_subrun(
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sailor_recruitment_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    pirate_ransom_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    naval_bounty_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
@@ -585,6 +588,18 @@ def _run_subrun(
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
                     crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SAILOR_RECRUITMENT:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    sailor_recruitment_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.PIRATE_RANSOM:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    pirate_ransom_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.NAVAL_BOUNTY:
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    naval_bounty_raw[tid_to] += entry.amount.raw
             elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
@@ -757,14 +772,44 @@ def _run_subrun(
     full_replay = ledger.verify_conservation(full_replay=True)
 
     added_crews = built.trader_ai.added_ship_crews()
-    expected_crews = {**initial_crews, **added_crews}
-    expected_total_crew = sum(expected_crews.values())
+    added_total_crew = sum(added_crews.values())
+    tavern_recruited = (
+        world.tavern_manager.total_crew_recruited
+        if world.tavern_manager is not None
+        else 0
+    )
+    combat_lost = (
+        world.naval_combat.total_crew_combat_lost
+        if world.naval_combat is not None
+        else 0
+    )
+    combat_captured = (
+        world.naval_combat.total_crew_captured_joined
+        if world.naval_combat is not None
+        else 0
+    )
+    expected_total_crew = (
+        initial_total_crew
+        + added_total_crew
+        + tavern_recruited
+        + combat_captured
+        - combat_lost
+    )
     final_crews = world.fleet_registry.snapshot_ship_crews()
     final_total_crew = sum(final_crews.values())
-    all_ship_ids = set(expected_crews.keys()) | set(final_crews.keys())
-    crew_mismatch_count = sum(
-        1 for sid in all_ship_ids if expected_crews.get(sid) != final_crews.get(sid)
-    )
+    oob_ship_count = 0
+    for fl_chk in world.fleet_registry.list_fleets():
+        for sh_chk in fl_chk.ships:
+            c_cap = (
+                sh_chk.ship_type.max_crew
+                if sh_chk.ship_type.max_crew > 0
+                else sh_chk.ship_type.standard_crew
+            )
+            if sh_chk.effective_crew_count < 0 or (
+                c_cap > 0 and sh_chk.effective_crew_count > c_cap
+            ):
+                oob_ship_count += 1
+    crew_mismatch_count = abs(final_total_crew - expected_total_crew) + oob_ship_count
 
     zombie_count = _count_zombie_fleets(
         world.fleet_registry,
@@ -804,6 +849,9 @@ def _run_subrun(
             - ship_purchase_raw[tid]
             - ship_repair_raw[tid]
             - harbor_lighterage_raw[tid]
+            - sailor_recruitment_raw[tid]
+            - pirate_ransom_raw[tid]
+            + naval_bounty_raw[tid]
         )
         pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
         max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -844,6 +892,8 @@ def _run_subrun(
 
         for tr_fl in tr.fleets:
             fid = tr_fl.fleet_id
+            if not world.fleet_registry.has_fleet(fid):
+                continue
             live_fl = world.fleet_registry.get_fleet(fid)
             snap = fleet_snaps[fid]
             tr_crew_total += sum(

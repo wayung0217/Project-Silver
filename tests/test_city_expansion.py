@@ -1187,7 +1187,15 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     replay = ledger.verify_conservation(full_replay=True)
     assert replay.imbalance.raw == 0
-    assert world.fleet_registry.snapshot_ship_crews() == initial_crews
+    cur_crews = world.fleet_registry.snapshot_ship_crews()
+    tavern_recruited = world.tavern_manager.total_crew_recruited if world.tavern_manager is not None else 0
+    combat_captured = world.naval_combat.total_crew_captured_joined if world.naval_combat is not None else 0
+    combat_lost = world.naval_combat.total_crew_combat_lost if world.naval_combat is not None else 0
+    assert sum(cur_crews.values()) == total_crew_start + tavern_recruited + combat_captured - combat_lost
+    for fl in world.fleet_registry.list_fleets():
+        for sh in fl.ships:
+            cap = sh.ship_type.max_crew if sh.ship_type.max_crew > 0 else sh.ship_type.standard_crew
+            assert 0 <= sh.effective_crew_count <= cap
     assert built.city_expansion_engine.telemetry_snapshot().enabled is True
 
 

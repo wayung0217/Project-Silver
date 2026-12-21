@@ -156,6 +156,9 @@ class L4CDailyMaterialObserver:
                     rec.resident_consumed.raw
                     + rec.workshop_consumed.raw
                     + rec.construction_consumed.raw
+                    + rec.official_procurement_consumed.raw
+                    + rec.armory_equipped_consumed.raw
+                    + rec.combat_lost_or_sunk_goods.raw
                 )
                 self.shipbuilding_consumed_raw[gid] += rec.shipbuilding_consumed.raw
 

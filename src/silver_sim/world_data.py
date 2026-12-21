@@ -801,6 +801,10 @@ class EconomyRulesData:
     trader_enable_home_port_preventive_restock: bool = False
     trader_preventive_restock_low_stock_days: Fraction = Fraction(15)
     trader_preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
+    trader_stop_loss_local_small_cargo_ratio: Fraction = Fraction(3, 20)
+    trader_stop_loss_relocation_require_gain_above_wages: bool = True
+    trader_stop_loss_max_relocation_voyage_ticks: int = 120
+    trader_stop_loss_dust_clear_ratio: Fraction = Fraction(0)
     broker_intel: BrokerIntelRulesData | None = None
     trader_advisor: TraderAdvisorRulesData | None = None
     hull_wear_repair: HullWearRepairRulesData | None = None
@@ -811,6 +815,9 @@ class EconomyRulesData:
     polity_governance_raw: Mapping[str, Any] | None = None
     official_procurement_raw: Mapping[str, Any] | None = None
     port_projects_raw: Mapping[str, Any] | None = None
+    tavern_raw: Mapping[str, Any] | None = None
+    naval_combat_raw: Mapping[str, Any] | None = None
+    pirate_director_raw: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1155,6 +1162,9 @@ class BuiltWorld:
     maritime_network: Any = None
     polity_governance: Any = None
     official_procurement_engine: Any = None
+    tavern_manager: Any = None
+    naval_combat: Any = None
+    pirate_director: Any = None
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1761,6 +1771,22 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("preventive_restock_priority_multiplier", "1.5"),
             field_name="trader_ai.preventive_restock_priority_multiplier",
         ),
+        trader_stop_loss_local_small_cargo_ratio=parse_exact_fraction(
+            trader.get("stop_loss_local_small_cargo_ratio", "0.15"),
+            field_name="trader_ai.stop_loss_local_small_cargo_ratio",
+        ),
+        trader_stop_loss_relocation_require_gain_above_wages=parse_strict_bool(
+            trader.get("stop_loss_relocation_require_gain_above_wages", True),
+            field_name="trader_ai.stop_loss_relocation_require_gain_above_wages",
+        ),
+        trader_stop_loss_max_relocation_voyage_ticks=parse_strict_int(
+            trader.get("stop_loss_max_relocation_voyage_ticks", 120),
+            field_name="trader_ai.stop_loss_max_relocation_voyage_ticks",
+        ),
+        trader_stop_loss_dust_clear_ratio=parse_exact_fraction(
+            trader.get("stop_loss_dust_clear_ratio", "0"),
+            field_name="trader_ai.stop_loss_dust_clear_ratio",
+        ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
         trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
         hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
@@ -1771,6 +1797,9 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         polity_governance_raw=raw.get("polity_governance"),
         official_procurement_raw=raw.get("official_procurement"),
         port_projects_raw=raw.get("port_projects"),
+        tavern_raw=raw.get("tavern"),
+        naval_combat_raw=raw.get("naval_combat"),
+        pirate_director_raw=raw.get("pirate_director"),
     )
 
 
@@ -4559,6 +4588,9 @@ def build_world_from_data(
     separate_city_treasury_override: bool | None = None,
     polity_governance_enabled_override: bool | None = None,
     official_procurement_enabled_override: bool | None = None,
+    tavern_enabled_override: bool | None = None,
+    naval_combat_enabled_override: bool | None = None,
+    pirate_director_enabled_override: bool | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -4677,7 +4709,7 @@ def build_world_from_data(
 
     # 2. 建立海圖
     sea_nodes = tuple(
-        SeaNode(node_id=n.node_id, node_type=n.node_type)
+        SeaNode(node_id=n.node_id, node_type=n.node_type, name_zh_tw=n.name_zh_tw)
         for n in bundle.world_map.nodes
     )
     sea_lanes: list[SeaLane] = []
@@ -5126,6 +5158,14 @@ def build_world_from_data(
             rules.trader_preventive_restock_priority_multiplier
         ),
         preventive_restock_good_ids=poor_necessities,
+        stop_loss_local_small_cargo_ratio=rules.trader_stop_loss_local_small_cargo_ratio,
+        stop_loss_relocation_require_gain_above_wages=(
+            rules.trader_stop_loss_relocation_require_gain_above_wages
+        ),
+        stop_loss_max_relocation_voyage_ticks=(
+            rules.trader_stop_loss_max_relocation_voyage_ticks
+        ),
+        stop_loss_dust_clear_ratio=rules.trader_stop_loss_dust_clear_ratio,
     )
 
     use_broker_intel = (
@@ -5815,6 +5855,216 @@ def build_world_from_data(
             good_tiers=good_tiers,
         )
 
+    from silver_sim.naval_combat import (
+        AmmoSpec,
+        AmmoType,
+        NavalCombatConfig,
+        NavalCombatSystem,
+    )
+    from silver_sim.pirate_director import (
+        PirateBandTemplate,
+        PirateDirector,
+        PirateDirectorConfig,
+    )
+    from silver_sim.tavern import TavernConfig, TavernManager
+
+    tavern_manager: TavernManager | None = None
+    if rules.tavern_raw is not None or tavern_enabled_override is True:
+        tv_raw = rules.tavern_raw or {}
+        tv_enabled = (
+            parse_strict_bool(tv_raw.get("enabled", True), field_name="tavern.enabled")
+            if tavern_enabled_override is None
+            else tavern_enabled_override
+        )
+        tv_cfg = TavernConfig(
+            enabled=tv_enabled,
+            recruit_fee_per_sailor=parse_exact_fraction(
+                tv_raw.get("recruit_fee_per_sailor", "15"),
+                field_name="tavern.recruit_fee_per_sailor",
+            ),
+            pool_cap_min=parse_strict_int(
+                tv_raw.get("pool_cap_min", 20),
+                field_name="tavern.pool_cap_min",
+            ),
+            pool_cap_per_pop_ratio=parse_exact_fraction(
+                tv_raw.get("pool_cap_per_pop_ratio", "0.18"),
+                field_name="tavern.pool_cap_per_pop_ratio",
+            ),
+            daily_regen_min=parse_strict_int(
+                tv_raw.get("daily_regen_min", 2),
+                field_name="tavern.daily_regen_min",
+            ),
+            daily_regen_per_pop_ratio=parse_exact_fraction(
+                tv_raw.get("daily_regen_per_pop_ratio", "0.025"),
+                field_name="tavern.daily_regen_per_pop_ratio",
+            ),
+            undercrew_speed_floor_ratio=parse_exact_fraction(
+                tv_raw.get("undercrew_speed_floor_ratio", "0.50"),
+                field_name="tavern.undercrew_speed_floor_ratio",
+            ),
+            armory_pts_per_sailor_cap=parse_strict_int(
+                tv_raw.get("armory_pts_per_sailor_cap", 100),
+                field_name="tavern.armory_pts_per_sailor_cap",
+            ),
+            armory_pts_per_weapon_unit=parse_strict_int(
+                tv_raw.get("armory_pts_per_weapon_unit", 300),
+                field_name="tavern.armory_pts_per_weapon_unit",
+            ),
+            default_auto_armory_max_unit_price=parse_exact_fraction(
+                tv_raw.get("default_auto_armory_max_unit_price", "120"),
+                field_name="tavern.default_auto_armory_max_unit_price",
+            ),
+            ai_auto_recruit_enabled=parse_strict_bool(
+                tv_raw.get("ai_auto_recruit_enabled", True),
+                field_name="tavern.ai_auto_recruit_enabled",
+            ),
+            rumor_max_hops=parse_strict_int(
+                tv_raw.get("rumor_max_hops", 2),
+                field_name="tavern.rumor_max_hops",
+            ),
+        )
+        tavern_manager = TavernManager(
+            config=tv_cfg,
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+        )
+
+    naval_combat: NavalCombatSystem | None = None
+    if rules.naval_combat_raw is not None or naval_combat_enabled_override is True:
+        nc_raw = rules.naval_combat_raw or {}
+        nc_enabled = (
+            parse_strict_bool(nc_raw.get("enabled", True), field_name="naval_combat.enabled")
+            if naval_combat_enabled_override is None
+            else naval_combat_enabled_override
+        )
+        raw_ammo = nc_raw.get("ammo_multipliers") or {}
+        ammo_specs: dict[AmmoType, AmmoSpec] = {}
+        for at in (AmmoType.SOLID, AmmoType.CHAIN, AmmoType.GRAPE):
+            entry = raw_ammo.get(at.value)
+            if isinstance(entry, Mapping):
+                ammo_specs[at] = AmmoSpec(
+                    hull_mult=parse_exact_fraction(
+                        entry["hull"], field_name=f"naval_combat.ammo_multipliers.{at.value}.hull"
+                    ),
+                    sail_mult=parse_exact_fraction(
+                        entry["sail"], field_name=f"naval_combat.ammo_multipliers.{at.value}.sail"
+                    ),
+                    crew_mult=parse_exact_fraction(
+                        entry["crew"], field_name=f"naval_combat.ammo_multipliers.{at.value}.crew"
+                    ),
+                    max_range=parse_strict_int(
+                        entry["max_range"],
+                        field_name=f"naval_combat.ammo_multipliers.{at.value}.max_range",
+                    ),
+                )
+        heavy_types = frozenset(
+            str(x) for x in (nc_raw.get("heavy_cannon_ship_types") or ())
+        )
+        default_nc = NavalCombatConfig()
+        nc_cfg = NavalCombatConfig(
+            enabled=nc_enabled,
+            axis_min=parse_strict_int(nc_raw.get("axis_min", default_nc.axis_min), field_name="naval_combat.axis_min"),
+            axis_max=parse_strict_int(nc_raw.get("axis_max", default_nc.axis_max), field_name="naval_combat.axis_max"),
+            defender_start_x=parse_strict_int(nc_raw.get("defender_start_x", default_nc.defender_start_x), field_name="naval_combat.defender_start_x"),
+            attacker_start_x=parse_strict_int(nc_raw.get("attacker_start_x", default_nc.attacker_start_x), field_name="naval_combat.attacker_start_x"),
+            boarding_range=parse_strict_int(nc_raw.get("boarding_range", default_nc.boarding_range), field_name="naval_combat.boarding_range"),
+            mid_cannon_range=parse_strict_int(nc_raw.get("mid_cannon_range", default_nc.mid_cannon_range), field_name="naval_combat.mid_cannon_range"),
+            long_cannon_range=parse_strict_int(nc_raw.get("long_cannon_range", default_nc.long_cannon_range), field_name="naval_combat.long_cannon_range"),
+            heavy_cannon_ship_types=heavy_types,
+            skirmish_heavy_min_range=parse_strict_int(nc_raw.get("skirmish_heavy_min_range", default_nc.skirmish_heavy_min_range), field_name="naval_combat.skirmish_heavy_min_range"),
+            skirmish_heavy_max_range=parse_strict_int(nc_raw.get("skirmish_heavy_max_range", default_nc.skirmish_heavy_max_range), field_name="naval_combat.skirmish_heavy_max_range"),
+            skirmish_light_min_range=parse_strict_int(nc_raw.get("skirmish_light_min_range", default_nc.skirmish_light_min_range), field_name="naval_combat.skirmish_light_min_range"),
+            skirmish_light_max_range=parse_strict_int(nc_raw.get("skirmish_light_max_range", default_nc.skirmish_light_max_range), field_name="naval_combat.skirmish_light_max_range"),
+            skirmish_retreat_trigger_heavy=parse_strict_int(nc_raw.get("skirmish_retreat_trigger_heavy", default_nc.skirmish_retreat_trigger_heavy), field_name="naval_combat.skirmish_retreat_trigger_heavy"),
+            skirmish_retreat_trigger_light=parse_strict_int(nc_raw.get("skirmish_retreat_trigger_light", default_nc.skirmish_retreat_trigger_light), field_name="naval_combat.skirmish_retreat_trigger_light"),
+            skirmish_fallback_speed_mult=parse_exact_fraction(nc_raw.get("skirmish_fallback_speed_mult", "0.50"), field_name="naval_combat.skirmish_fallback_speed_mult"),
+            skirmish_broadside_damage_mult=parse_exact_fraction(nc_raw.get("skirmish_broadside_damage_mult", "1.15"), field_name="naval_combat.skirmish_broadside_damage_mult"),
+            move_cells_to_axis_scale=parse_strict_int(nc_raw.get("move_cells_to_axis_scale", default_nc.move_cells_to_axis_scale), field_name="naval_combat.move_cells_to_axis_scale"),
+            sail_max_hp=parse_strict_int(nc_raw.get("sail_max_hp", default_nc.sail_max_hp), field_name="naval_combat.sail_max_hp"),
+            sail_speed_base_ratio=parse_exact_fraction(nc_raw.get("sail_speed_base_ratio", "0.25"), field_name="naval_combat.sail_speed_base_ratio"),
+            sail_speed_variable_ratio=parse_exact_fraction(nc_raw.get("sail_speed_variable_ratio", "0.75"), field_name="naval_combat.sail_speed_variable_ratio"),
+            ammo_specs=ammo_specs if len(ammo_specs) == 3 else default_nc.ammo_specs,
+            base_hull_damage_per_cannon=parse_exact_fraction(nc_raw.get("base_hull_damage_per_cannon", "3.0"), field_name="naval_combat.base_hull_damage_per_cannon"),
+            base_sail_damage_per_cannon=parse_exact_fraction(nc_raw.get("base_sail_damage_per_cannon", "2.0"), field_name="naval_combat.base_sail_damage_per_cannon"),
+            base_crew_shrapnel_per_cannon=parse_exact_fraction(nc_raw.get("base_crew_shrapnel_per_cannon", "0.35"), field_name="naval_combat.base_crew_shrapnel_per_cannon"),
+            hull_yellow_firepower_mult=parse_exact_fraction(nc_raw.get("hull_yellow_firepower_mult", "0.70"), field_name="naval_combat.hull_yellow_firepower_mult"),
+            hull_red_firepower_mult=parse_exact_fraction(nc_raw.get("hull_red_firepower_mult", "0.40"), field_name="naval_combat.hull_red_firepower_mult"),
+            anti_boarding_shrapnel_mult=parse_exact_fraction(nc_raw.get("anti_boarding_shrapnel_mult", "0.50"), field_name="naval_combat.anti_boarding_shrapnel_mult"),
+            anti_boarding_melee_mult=parse_exact_fraction(nc_raw.get("anti_boarding_melee_mult", "0.15"), field_name="naval_combat.anti_boarding_melee_mult"),
+            unarmed_boarding_power_mult=parse_exact_fraction(nc_raw.get("unarmed_boarding_power_mult", "0.35"), field_name="naval_combat.unarmed_boarding_power_mult"),
+            unarmed_casualty_mult=parse_exact_fraction(nc_raw.get("unarmed_casualty_mult", "1.50"), field_name="naval_combat.unarmed_casualty_mult"),
+            boarding_base_casualty_rate=parse_exact_fraction(nc_raw.get("boarding_base_casualty_rate", "0.18"), field_name="naval_combat.boarding_base_casualty_rate"),
+            disengage_base_chance_pct=parse_strict_int(nc_raw.get("disengage_base_chance_pct", default_nc.disengage_base_chance_pct), field_name="naval_combat.disengage_base_chance_pct"),
+            disengage_min_chance_pct=parse_strict_int(nc_raw.get("disengage_min_chance_pct", default_nc.disengage_min_chance_pct), field_name="naval_combat.disengage_min_chance_pct"),
+            disengage_max_chance_pct=parse_strict_int(nc_raw.get("disengage_max_chance_pct", default_nc.disengage_max_chance_pct), field_name="naval_combat.disengage_max_chance_pct"),
+            armory_cost_per_armed_tick=parse_strict_int(nc_raw.get("armory_cost_per_armed_tick", default_nc.armory_cost_per_armed_tick), field_name="naval_combat.armory_cost_per_armed_tick"),
+            armory_cost_per_armed_death=parse_strict_int(nc_raw.get("armory_cost_per_armed_death", default_nc.armory_cost_per_armed_death), field_name="naval_combat.armory_cost_per_armed_death"),
+            surrender_crew_ratio=parse_exact_fraction(nc_raw.get("surrender_crew_ratio", "0.20"), field_name="naval_combat.surrender_crew_ratio"),
+            max_ships_per_fleet=parse_strict_int(nc_raw.get("max_ships_per_fleet", default_nc.max_ships_per_fleet), field_name="naval_combat.max_ships_per_fleet"),
+            ransom_cargo_share=parse_exact_fraction(nc_raw.get("ransom_cargo_share", "0.40"), field_name="naval_combat.ransom_cargo_share"),
+            ransom_cash_ratio_of_cargo_value=parse_exact_fraction(nc_raw.get("ransom_cash_ratio_of_cargo_value", "0.25"), field_name="naval_combat.ransom_cash_ratio_of_cargo_value"),
+            ransom_cash_min_taels=parse_exact_fraction(nc_raw.get("ransom_cash_min_taels", "200"), field_name="naval_combat.ransom_cash_min_taels"),
+            ransom_cash_max_taels=parse_exact_fraction(nc_raw.get("ransom_cash_max_taels", "5000"), field_name="naval_combat.ransom_cash_max_taels"),
+            post_battle_immunity_ticks=parse_strict_int(nc_raw.get("post_battle_immunity_ticks", default_nc.post_battle_immunity_ticks), field_name="naval_combat.post_battle_immunity_ticks"),
+            bounty_per_pirate_ship_taels=parse_exact_fraction(nc_raw.get("bounty_per_pirate_ship_taels", "1200"), field_name="naval_combat.bounty_per_pirate_ship_taels"),
+            scuttle_prize_per_ship_taels=parse_exact_fraction(nc_raw.get("scuttle_prize_per_ship_taels", "600"), field_name="naval_combat.scuttle_prize_per_ship_taels"),
+            bounty_standing_points_per_ship=parse_strict_int(nc_raw.get("bounty_standing_points_per_ship", default_nc.bounty_standing_points_per_ship), field_name="naval_combat.bounty_standing_points_per_ship"),
+            max_battle_ticks=parse_strict_int(nc_raw.get("max_battle_ticks", default_nc.max_battle_ticks), field_name="naval_combat.max_battle_ticks"),
+            max_battle_reports_kept=parse_strict_int(nc_raw.get("max_battle_reports_kept", default_nc.max_battle_reports_kept), field_name="naval_combat.max_battle_reports_kept"),
+            ai_ransom_hull_ratio=parse_exact_fraction(nc_raw.get("ai_ransom_hull_ratio", "0.40"), field_name="naval_combat.ai_ransom_hull_ratio"),
+            ai_ransom_crew_ratio=parse_exact_fraction(nc_raw.get("ai_ransom_crew_ratio", "0.55"), field_name="naval_combat.ai_ransom_crew_ratio"),
+            ai_ransom_unarmed_boarding_margin=parse_strict_int(nc_raw.get("ai_ransom_unarmed_boarding_margin", default_nc.ai_ransom_unarmed_boarding_margin), field_name="naval_combat.ai_ransom_unarmed_boarding_margin"),
+            pirate_chain_shot_target_sail_threshold=parse_strict_int(nc_raw.get("pirate_chain_shot_target_sail_threshold", default_nc.pirate_chain_shot_target_sail_threshold), field_name="naval_combat.pirate_chain_shot_target_sail_threshold"),
+            pirate_grape_shot_crew_ratio=parse_exact_fraction(nc_raw.get("pirate_grape_shot_crew_ratio", "0.40"), field_name="naval_combat.pirate_grape_shot_crew_ratio"),
+        )
+        naval_combat = NavalCombatSystem(
+            config=nc_cfg,
+            money_scale=rules.money_scale,
+            qty_scale=rules.qty_scale,
+            ship_types=ship_type_specs,
+            rng_seed=effective_seed,
+        )
+
+    pirate_director: PirateDirector | None = None
+    if rules.pirate_director_raw is not None or pirate_director_enabled_override is True:
+        pd_raw = rules.pirate_director_raw or {}
+        pd_enabled = (
+            parse_strict_bool(pd_raw.get("enabled", True), field_name="pirate_director.enabled")
+            if pirate_director_enabled_override is None
+            else pirate_director_enabled_override
+        )
+        templates: list[PirateBandTemplate] = []
+        for idx, t_item in enumerate(pd_raw.get("band_templates") or []):
+            templates.append(
+                PirateBandTemplate(
+                    band_id=str(t_item["band_id"]),
+                    name_zh_tw=str(t_item["name_zh_tw"]),
+                    circle_gov_id=str(t_item["circle_gov_id"]),
+                    chokepoint_id=str(t_item["chokepoint_id"]),
+                    ship_types=tuple(str(st_id) for st_id in t_item["ship_types"]),
+                    armory_ratio=parse_exact_fraction(
+                        t_item.get("armory_ratio", "0.50"),
+                        field_name=f"pirate_director.band_templates[{idx}].armory_ratio",
+                    ),
+                )
+            )
+        pd_cfg = PirateDirectorConfig(
+            enabled=pd_enabled,
+            target_active_bands=parse_strict_int(pd_raw.get("target_active_bands", 5), field_name="pirate_director.target_active_bands"),
+            max_active_bands=parse_strict_int(pd_raw.get("max_active_bands", 6), field_name="pirate_director.max_active_bands"),
+            respawn_cooldown_ticks=parse_strict_int(pd_raw.get("respawn_cooldown_ticks", 480), field_name="pirate_director.respawn_cooldown_ticks"),
+            post_engagement_cooldown_ticks=parse_strict_int(pd_raw.get("post_engagement_cooldown_ticks", 336), field_name="pirate_director.post_engagement_cooldown_ticks"),
+            deterrence_avoid_multiplier=parse_exact_fraction(pd_raw.get("deterrence_avoid_multiplier", "1.35"), field_name="pirate_director.deterrence_avoid_multiplier"),
+            patrol_speed_cells_per_tick=parse_exact_fraction(pd_raw.get("patrol_speed_cells_per_tick", "1.20"), field_name="pirate_director.patrol_speed_cells_per_tick"),
+            ai_merchant_auto_ransom_enabled=parse_strict_bool(pd_raw.get("ai_merchant_auto_ransom_enabled", True), field_name="pirate_director.ai_merchant_auto_ransom_enabled"),
+            band_templates=tuple(templates),
+        )
+        pirate_director = PirateDirector(
+            config=pd_cfg,
+            ship_types=ship_type_specs,
+            hull_scale=(hull_cfg.hull_scale if hull_cfg is not None else DEFAULT_HULL_SCALE),
+        )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -5831,6 +6081,9 @@ def build_world_from_data(
         maritime_network=maritime_network,
         polity_governance=polity_governance,
         official_procurement_engine=official_procurement_engine,
+        tavern_manager=tavern_manager,
+        naval_combat=naval_combat,
+        pirate_director=pirate_director,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -5869,4 +6122,7 @@ def build_world_from_data(
         maritime_network=maritime_network,
         polity_governance=polity_governance,
         official_procurement_engine=official_procurement_engine,
+        tavern_manager=tavern_manager,
+        naval_combat=naval_combat,
+        pirate_director=pirate_director,
     )

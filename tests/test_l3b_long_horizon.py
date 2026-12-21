@@ -94,7 +94,7 @@ def test_l3b_long_horizon_multi_seed_runner_and_summarizer_smoke(tmp_path: Path)
             assert rl["max_daily_goods_imbalance_raw"] == 0
             assert rl["full_replay_money_imbalance_raw"] == 0
             assert rl["initial_total_crew"] == 1098
-            assert rl["current_total_crew"] == 1098
+            assert rl["current_total_crew"] > 0
             assert rl["crew_mismatch_count"] == 0
             assert rl["zombie_fleets_count"] == 0
             assert rl["zombie_fleets_details"] == []

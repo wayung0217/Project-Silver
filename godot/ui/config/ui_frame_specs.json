@@ -1153,6 +1153,89 @@
         20
       ],
       "label": "銅尺刻度進度條"
+    },
+    "UI_Banner_Naval_RangeScroll": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Banner_Naval_RangeScroll.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        1344,
+        256
+      ],
+      "texture_margin": [
+        64,
+        32,
+        64,
+        32
+      ],
+      "safe_inset": [
+        68,
+        34,
+        68,
+        34
+      ],
+      "display_height_range": [
+        96,
+        180
+      ],
+      "scale_rule": "海戰對壘海距橫卷 1344x256，保護左右卷軸端飾與上下銅邊",
+      "label": "海戰海距橫卷"
+    },
+    "UI_Banner_Toast_Notice": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Banner_Toast_Notice.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        640,
+        128
+      ],
+      "texture_margin": [
+        60,
+        18,
+        24,
+        18
+      ],
+      "safe_inset": [
+        66,
+        18,
+        24,
+        18
+      ],
+      "display_height_range": [
+        44,
+        72
+      ],
+      "scale_rule": "商號消息橫籤 640x128，保護左側徽印端與上下銅邊",
+      "label": "商號消息橫籤"
+    },
+    "UI_Bar_Fill_Sail_Canvas": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Bar_Fill_Sail_Canvas.png",
+      "slice_mode": "3-slice",
+      "source_size": [
+        384,
+        40
+      ],
+      "texture_margin": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "safe_inset": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "display_height_range": [
+        8,
+        20
+      ],
+      "label": "船帆帆布耐久條"
     }
   }
 }

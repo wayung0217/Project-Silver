@@ -68,6 +68,8 @@ class PnLBucket:
     lighterage_fee_raw: int = 0
     workshop_wages_raw: int = 0
     land_rent_raw: int = 0
+    sailor_recruitment_raw: int = 0
+    armory_supply_raw: int = 0
 
     # 資本支出 (CapEx，列於純利下方，不計入毛利率／純利率)
     capex_ship_purchase_raw: int = 0
@@ -79,6 +81,9 @@ class PnLBucket:
     # 業外收支 (Non-Operating)
     non_operating_net_raw: int = 0
     non_operating_expense_raw: int = 0
+    pirate_ransom_raw: int = 0
+    combat_cargo_loss_raw: int = 0
+    naval_bounty_income_raw: int = 0
 
     @property
     def total_revenue_raw(self) -> int:
@@ -106,6 +111,8 @@ class PnLBucket:
             + self.lighterage_fee_raw
             + self.workshop_wages_raw
             + self.land_rent_raw
+            + self.sailor_recruitment_raw
+            + self.armory_supply_raw
         )
 
     @property
@@ -149,6 +156,8 @@ class PnLBucket:
             or self.lighterage_fee_raw != 0
             or self.workshop_wages_raw != 0
             or self.land_rent_raw != 0
+            or self.sailor_recruitment_raw != 0
+            or self.armory_supply_raw != 0
             or self.capex_ship_purchase_raw != 0
             or self.capex_construction_cash_raw != 0
             or self.capex_construction_materials_raw != 0
@@ -156,6 +165,9 @@ class PnLBucket:
             or self.capex_workshop_raw != 0
             or self.non_operating_net_raw != 0
             or self.non_operating_expense_raw != 0
+            or self.pirate_ransom_raw != 0
+            or self.combat_cargo_loss_raw != 0
+            or self.naval_bounty_income_raw != 0
         )
 
     def add_from(self, other: PnLBucket) -> None:
@@ -173,6 +185,8 @@ class PnLBucket:
         self.lighterage_fee_raw += other.lighterage_fee_raw
         self.workshop_wages_raw += other.workshop_wages_raw
         self.land_rent_raw += other.land_rent_raw
+        self.sailor_recruitment_raw += other.sailor_recruitment_raw
+        self.armory_supply_raw += other.armory_supply_raw
         self.land_rent_income_raw += other.land_rent_income_raw
         self.capex_ship_purchase_raw += other.capex_ship_purchase_raw
         self.capex_construction_cash_raw += other.capex_construction_cash_raw
@@ -181,6 +195,9 @@ class PnLBucket:
         self.capex_workshop_raw += other.capex_workshop_raw
         self.non_operating_net_raw += other.non_operating_net_raw
         self.non_operating_expense_raw += other.non_operating_expense_raw
+        self.pirate_ransom_raw += other.pirate_ransom_raw
+        self.combat_cargo_loss_raw += other.combat_cargo_loss_raw
+        self.naval_bounty_income_raw += other.naval_bounty_income_raw
 
     def copy(self) -> PnLBucket:
         return PnLBucket(
@@ -199,6 +216,8 @@ class PnLBucket:
             lighterage_fee_raw=self.lighterage_fee_raw,
             workshop_wages_raw=self.workshop_wages_raw,
             land_rent_raw=self.land_rent_raw,
+            sailor_recruitment_raw=self.sailor_recruitment_raw,
+            armory_supply_raw=self.armory_supply_raw,
             capex_ship_purchase_raw=self.capex_ship_purchase_raw,
             capex_construction_cash_raw=self.capex_construction_cash_raw,
             capex_construction_materials_raw=self.capex_construction_materials_raw,
@@ -206,6 +225,9 @@ class PnLBucket:
             capex_workshop_raw=self.capex_workshop_raw,
             non_operating_net_raw=self.non_operating_net_raw,
             non_operating_expense_raw=self.non_operating_expense_raw,
+            pirate_ransom_raw=self.pirate_ransom_raw,
+            combat_cargo_loss_raw=self.combat_cargo_loss_raw,
+            naval_bounty_income_raw=self.naval_bounty_income_raw,
         )
 
     def reset(self) -> None:
@@ -224,6 +246,8 @@ class PnLBucket:
         self.lighterage_fee_raw = 0
         self.workshop_wages_raw = 0
         self.land_rent_raw = 0
+        self.sailor_recruitment_raw = 0
+        self.armory_supply_raw = 0
         self.capex_ship_purchase_raw = 0
         self.capex_construction_cash_raw = 0
         self.capex_construction_materials_raw = 0
@@ -231,6 +255,9 @@ class PnLBucket:
         self.capex_workshop_raw = 0
         self.non_operating_net_raw = 0
         self.non_operating_expense_raw = 0
+        self.pirate_ransom_raw = 0
+        self.combat_cargo_loss_raw = 0
+        self.naval_bounty_income_raw = 0
 
     def to_dict(
         self,
@@ -315,6 +342,19 @@ class PnLBucket:
             payload["capex_workshop"] = float(
                 Fraction(self.capex_workshop_raw, money_scale)
             )
+        if (
+            include_extended
+            or self.sailor_recruitment_raw != 0
+            or self.armory_supply_raw != 0
+            or self.pirate_ransom_raw != 0
+            or self.combat_cargo_loss_raw != 0
+            or self.naval_bounty_income_raw != 0
+        ):
+            payload["sailor_recruitment_raw"] = self.sailor_recruitment_raw
+            payload["armory_supply_raw"] = self.armory_supply_raw
+            payload["pirate_ransom_raw"] = self.pirate_ransom_raw
+            payload["combat_cargo_loss_raw"] = self.combat_cargo_loss_raw
+            payload["naval_bounty_income_raw"] = self.naval_bounty_income_raw
         return payload
 
 
@@ -1315,6 +1355,116 @@ class AccountingEngine:
         self._acct_bucket(gov_account).non_operating_net_raw += amount_raw
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def _ensure_fleet_bucket(self, owner_account: AccountId, fleet_id: str) -> PnLBucket:
+        fb = self._fleet_buckets.get(fleet_id)
+        if fb is None:
+            fb = PnLBucket()
+            self._fleet_buckets[fleet_id] = fb
+            self._fleet_owners[fleet_id] = owner_account
+        return fb
+
+    def record_sailor_recruitment(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_id: str,
+        amount_raw: int,
+    ) -> None:
+        if amount_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
+            return
+        self._acct_bucket(owner_account).sailor_recruitment_raw += amount_raw
+        self._ensure_fleet_bucket(owner_account, fleet_id).sailor_recruitment_raw += amount_raw
+
+    def record_armory_warehouse_pull(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_id: str,
+        ex_tax_cost_raw: int,
+    ) -> None:
+        if ex_tax_cost_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
+            return
+        # 商棧轉配發即核銷：庫存減少 ex_tax_cost_raw，OpEx 增加 ex_tax_cost_raw，現金不變 -> cash_delta - expected == 0
+        self._acct_bucket(owner_account).armory_supply_raw += ex_tax_cost_raw
+        self._ensure_fleet_bucket(owner_account, fleet_id).armory_supply_raw += ex_tax_cost_raw
+
+    def record_armory_market_buy(
+        self,
+        *,
+        buyer_account: AccountId,
+        fleet_id: str,
+        trade_amount_raw: int,
+    ) -> None:
+        # mkt.buy_from_city 已透過 record_market_buy 記妥買方 trade_tax 與賣方營收／COGS／稅收；
+        # 買方購買 weapons 當場配發即核銷（buyer_warehouse=None，inv_delta=0），故僅補記 OpEx.armory_supply_raw
+        if trade_amount_raw <= 0 or buyer_account.account_type is AccountType.MARS_POOL:
+            return
+        self._acct_bucket(buyer_account).armory_supply_raw += trade_amount_raw
+        self._ensure_fleet_bucket(buyer_account, fleet_id).armory_supply_raw += trade_amount_raw
+
+    def record_pirate_ransom(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_id: str,
+        ransom_cash_raw: int,
+    ) -> None:
+        if ransom_cash_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
+            return
+        ob = self._acct_bucket(owner_account)
+        fb = self._ensure_fleet_bucket(owner_account, fleet_id)
+        ob.pirate_ransom_raw += ransom_cash_raw
+        ob.non_operating_expense_raw += ransom_cash_raw
+        fb.pirate_ransom_raw += ransom_cash_raw
+        fb.non_operating_expense_raw += ransom_cash_raw
+
+    def record_combat_cargo_loss(
+        self,
+        *,
+        owner_account: AccountId,
+        fleet_id: str,
+        lost_ex_tax_cost_raw: int,
+    ) -> None:
+        if lost_ex_tax_cost_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
+            return
+        # 貨物減值（inv_delta -= lost_ex_tax_cost_raw），同時計入 non_operating_expense_raw 保持調節 0 誤差
+        ob = self._acct_bucket(owner_account)
+        fb = self._ensure_fleet_bucket(owner_account, fleet_id)
+        ob.combat_cargo_loss_raw += lost_ex_tax_cost_raw
+        ob.non_operating_expense_raw += lost_ex_tax_cost_raw
+        fb.combat_cargo_loss_raw += lost_ex_tax_cost_raw
+        fb.non_operating_expense_raw += lost_ex_tax_cost_raw
+
+    def record_naval_bounty(
+        self,
+        *,
+        gov_account: AccountId,
+        recipient_account: AccountId,
+        fleet_id: str,
+        amount_raw: int,
+    ) -> None:
+        if amount_raw <= 0:
+            return
+        if gov_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(gov_account).non_operating_expense_raw += amount_raw
+        if recipient_account.account_type is not AccountType.MARS_POOL:
+            ob = self._acct_bucket(recipient_account)
+            fb = self._ensure_fleet_bucket(recipient_account, fleet_id)
+            ob.naval_bounty_income_raw += amount_raw
+            ob.non_operating_net_raw += amount_raw
+            fb.naval_bounty_income_raw += amount_raw
+            fb.non_operating_net_raw += amount_raw
+
+    def retire_fleet_bucket(self, *, owner_account: AccountId, fleet_id: str) -> None:
+        fb = self._fleet_buckets.pop(fleet_id, None)
+        self._fleet_owners.pop(fleet_id, None)
+        if fb is not None:
+            ret = self._retired_fleet_buckets.get(owner_account)
+            if ret is None:
+                ret = PnLBucket()
+                self._retired_fleet_buckets[owner_account] = ret
+            ret.add_from(fb)
 
     def record_construction_material_pull(
         self,

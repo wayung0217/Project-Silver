@@ -56,6 +56,14 @@ class FleetHullTooDamagedError(ValueError):
     """船隊含紅燈危船（耐久度低於或等於紅線門檻），未修復前禁止出航。"""
 
 
+class FleetInsufficientCrewError(ValueError):
+    """船隊在港總水手人數低於最低開船編制 sum(min_crew)，禁止出航。"""
+
+
+class FleetInCombatError(ValueError):
+    """船隊交戰中，無法執行離港指令。"""
+
+
 class FleetRepairInProgressError(ValueError):
     """船隊尚在船塢施工維修中，完成出塢前禁止出航、拆分或合併。"""
 
@@ -323,6 +331,24 @@ class Ship:
             ship_id=self.ship_id,
             ship_type=self.ship_type,
             crew_count=self.effective_crew_count,
+            hull_scale=self.hull_scale,
+            current_hull_raw=new_hull_raw,
+        )
+
+    def with_crew_count(self, new_crew: int) -> Ship:
+        return Ship(
+            ship_id=self.ship_id,
+            ship_type=self.ship_type,
+            crew_count=new_crew,
+            hull_scale=self.hull_scale,
+            current_hull_raw=self.effective_hull_raw,
+        )
+
+    def with_hull_and_crew(self, new_hull_raw: int, new_crew: int) -> Ship:
+        return Ship(
+            ship_id=self.ship_id,
+            ship_type=self.ship_type,
+            crew_count=new_crew,
             hull_scale=self.hull_scale,
             current_hull_raw=new_hull_raw,
         )
@@ -670,6 +696,15 @@ class Fleet:
         self._total_cargo_capacity: Fraction = Fraction(0)
         self._crew_wage_per_day: Fraction = Fraction(0)
         self._total_crew: int = 0
+        self._total_min_crew: int = 0
+        self._total_max_crew: int = 0
+        self._total_deterrence_rating: Fraction = Fraction(0)
+        self._armory_pts: int = 0
+        self._auto_recruit_mode: str = "min_crew"
+        self._auto_armory_enabled: bool = False
+        self._auto_armory_max_unit_price_raw: int = 0
+        self._active_battle_id: str | None = None
+        self._pirate_immunity_until_tick: int = 0
         self._effective_speed_cache: tuple[HullRepairConfig, Fraction] | None = None
         self._refresh_ship_caches()
         self._status = FleetStatus.DOCKED
@@ -746,6 +781,9 @@ class Fleet:
         tot_cap = Fraction(0)
         tot_wage = Fraction(0)
         tot_crew = 0
+        tot_min_crew = 0
+        tot_max_crew = 0
+        tot_det = Fraction(0)
         for s in ships:
             st = s.ship_type
             cap = st.cargo_capacity
@@ -757,30 +795,133 @@ class Fleet:
                 min_speed = st.speed_cells_per_tick
             tot_wage += s.daily_crew_wage
             tot_crew += s.effective_crew_count
+            tot_min_crew += st.min_crew
+            tot_max_crew += st.max_crew if st.max_crew > 0 else st.standard_crew
+            tot_det += st.deterrence_rating
         self._has_deep_draft_ship = has_deep
         self._deep_draft_cargo_capacity = deep_cap
         self._speed_cells_per_tick = min_speed
         self._total_cargo_capacity = tot_cap
         self._crew_wage_per_day = tot_wage
         self._total_crew = tot_crew
+        self._total_min_crew = tot_min_crew
+        self._total_max_crew = tot_max_crew
+        self._total_deterrence_rating = tot_det
+        cap_pts = tot_max_crew * 100
+        if self._armory_pts > cap_pts:
+            self._armory_pts = cap_pts
         self._effective_speed_cache = None
 
-    def effective_speed_cells_per_tick(
-        self, hull_config: HullRepairConfig | None = None
+    @property
+    def total_min_crew(self) -> int:
+        return self._total_min_crew
+
+    @property
+    def total_max_crew(self) -> int:
+        return self._total_max_crew
+
+    @property
+    def total_deterrence_rating(self) -> Fraction:
+        return self._total_deterrence_rating
+
+    @property
+    def has_min_crew_to_depart(self) -> bool:
+        return self._total_crew >= self._total_min_crew
+
+    @property
+    def armory_pts(self) -> int:
+        return self._armory_pts
+
+    @property
+    def armory_pts_cap(self) -> int:
+        return self._total_max_crew * 100
+
+    def set_armory_pts(self, pts: int) -> None:
+        self._armory_pts = max(0, min(self.armory_pts_cap, int(pts)))
+
+    def add_armory_pts(self, delta: int) -> int:
+        if delta <= 0:
+            return 0
+        before = self._armory_pts
+        self._armory_pts = min(self.armory_pts_cap, before + int(delta))
+        return self._armory_pts - before
+
+    def consume_armory_pts(self, amount: int) -> int:
+        if amount <= 0:
+            return 0
+        used = min(self._armory_pts, int(amount))
+        self._armory_pts -= used
+        return used
+
+    @property
+    def auto_recruit_mode(self) -> str:
+        return self._auto_recruit_mode
+
+    def set_auto_recruit_mode(self, mode: str) -> None:
+        if mode not in ("off", "min_crew", "max_crew"):
+            raise ValueError(f"Invalid auto_recruit_mode: {mode!r}")
+        self._auto_recruit_mode = mode
+
+    @property
+    def auto_armory_enabled(self) -> bool:
+        return self._auto_armory_enabled
+
+    @property
+    def auto_armory_max_unit_price_raw(self) -> int:
+        return self._auto_armory_max_unit_price_raw
+
+    def set_auto_armory(self, enabled: bool, max_unit_price_raw: int = 0) -> None:
+        self._auto_armory_enabled = bool(enabled)
+        self._auto_armory_max_unit_price_raw = max(0, int(max_unit_price_raw))
+
+    @property
+    def active_battle_id(self) -> str | None:
+        return self._active_battle_id
+
+    @property
+    def in_combat(self) -> bool:
+        return self._active_battle_id is not None
+
+    def set_active_battle_id(self, battle_id: str | None) -> None:
+        self._active_battle_id = battle_id
+
+    @property
+    def pirate_immunity_until_tick(self) -> int:
+        return self._pirate_immunity_until_tick
+
+    def set_pirate_immunity_until_tick(self, tick: int) -> None:
+        self._pirate_immunity_until_tick = max(0, int(tick))
+
+    def crew_speed_multiplier(
+        self, floor_ratio: Fraction = Fraction(1, 2)
     ) -> Fraction:
-        """隊內最慢有效航速（綠燈 100%，黃燈線性降速，關閉開關時回傳原基準航速）。"""
+        if self._total_min_crew <= 0 or self._total_crew >= self._total_min_crew:
+            return Fraction(1, 1)
+        if self._total_crew <= 0:
+            return floor_ratio
+        ratio = Fraction(self._total_crew, self._total_min_crew)
+        return max(floor_ratio, ratio)
+
+    def effective_speed_cells_per_tick(
+        self,
+        hull_config: HullRepairConfig | None = None,
+        *,
+        undercrew_floor_ratio: Fraction = Fraction(1, 2),
+    ) -> Fraction:
+        """隊內最慢有效航速（綠燈 100%，黃燈線性降速 × 缺員降速倍率）。"""
+        crew_mult = self.crew_speed_multiplier(undercrew_floor_ratio)
         if hull_config is None or not hull_config.enabled:
-            return self._speed_cells_per_tick
+            return self._speed_cells_per_tick * crew_mult
         cached = self._effective_speed_cache
         if cached is not None and (cached[0] is hull_config or cached[0] == hull_config):
-            return cached[1]
+            return cached[1] * crew_mult
         speed = min(
             s.ship_type.speed_cells_per_tick
             * compute_hull_speed_multiplier(s.hull_ratio, hull_config)
             for s in self._ships
         )
         self._effective_speed_cache = (hull_config, speed)
-        return speed
+        return speed * crew_mult
 
     @property
     def voyage(self) -> VoyageState | None:
@@ -1245,6 +1386,32 @@ class FleetRegistry:
             self._sorted_fleets_cache = tuple(self._fleets[fid] for fid in fids)
         return self._sorted_fleets_cache
 
+    def remove_fleet(self, fleet_id: str) -> Fleet | None:
+        fl = self._fleets.pop(fleet_id, None)
+        if fl is None:
+            return None
+        for sh in fl.ships:
+            self._ship_ids.discard(sh.ship_id)
+        self._invalidate_fleet_list_caches()
+        return fl
+
+    def release_ship_ids(self, ship_ids: Iterable[str]) -> None:
+        for sid in ship_ids:
+            self._ship_ids.discard(sid)
+
+    def register_captured_ship(self, fleet_id: str, ship: Ship) -> None:
+        fl = self.get_fleet(fleet_id)
+        if ship.ship_id in self._ship_ids:
+            raise ValueError(f"Ship {ship.ship_id!r} already registered")
+        fl.replace_ships(fl.ships + (ship,))
+        self._ship_ids.add(ship.ship_id)
+
+    def reserve_ship_id(self, ship_id: str) -> None:
+        self._ship_ids.add(ship_id)
+
+    def has_fleet(self, fleet_id: str) -> bool:
+        return fleet_id in self._fleets
+
     def snapshot_ship_crews(self) -> dict[str, int]:
         """依船隻編號字典序回傳全圖每艘船目前的水手人數快照。"""
         crews: dict[str, int] = {}
@@ -1497,6 +1664,7 @@ class FleetRegistry:
         min_voyage_ticks: int,
         hull_config: HullRepairConfig | None = None,
         route_override=None,
+        undercrew_floor_ratio: Fraction = Fraction(1, 2),
     ) -> VoyageState:
         """檢驗停泊與出塢約束、紅線禁航與最短航路後，下令船隊以鎖定有效航速起航。"""
         if port_min_stay_ticks < 0:
@@ -1504,9 +1672,17 @@ class FleetRegistry:
                 f"port_min_stay_ticks must be >= 0, got {port_min_stay_ticks}"
             )
         fleet = self.get_fleet(fleet_id)
+        if fleet.in_combat:
+            raise FleetInCombatError(
+                f"Fleet {fleet_id!r} is currently in combat and cannot depart"
+            )
         if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
             raise FleetNotDockedError(
                 f"Fleet {fleet_id!r} is not docked and cannot depart"
+            )
+        if not fleet.has_min_crew_to_depart:
+            raise FleetInsufficientCrewError(
+                f"Fleet {fleet_id!r} crew {fleet.total_crew} < min_crew {fleet.total_min_crew}"
             )
         if fleet.is_repairing(current_tick):
             raise FleetRepairInProgressError(
@@ -1535,7 +1711,9 @@ class FleetRegistry:
             if route_override is not None
             else sea_chart.shortest_route(fleet.current_port_id, destination_port_id)
         )
-        depart_speed = fleet.effective_speed_cells_per_tick(hull_config)
+        depart_speed = fleet.effective_speed_cells_per_tick(
+            hull_config, undercrew_floor_ratio=undercrew_floor_ratio
+        )
         voyage = VoyageState.start(
             route,
             departed_tick=current_tick,
@@ -1561,6 +1739,8 @@ class GlobalGoodsConservationRecord:
     actual_after: Quantity
     imbalance: Quantity
     official_procurement_consumed: Quantity = field(default_factory=lambda: Quantity.zero(1000))
+    armory_equipped_consumed: Quantity = field(default_factory=lambda: Quantity.zero(1000))
+    combat_lost_or_sunk_goods: Quantity = field(default_factory=lambda: Quantity.zero(1000))
 
 
 @dataclass(frozen=True)
@@ -1618,8 +1798,10 @@ def verify_global_goods_conservation(
     construction_consumed: Mapping[str, Quantity] | None = None,
     shipbuilding_consumed: Mapping[str, Quantity] | None = None,
     official_procurement_consumed: Mapping[str, Quantity] | None = None,
+    armory_equipped_consumed: Mapping[str, Quantity] | None = None,
+    combat_lost_or_sunk_goods: Mapping[str, Quantity] | None = None,
 ) -> GlobalGoodsConservationReport:
-    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗 − 造船消耗 − 官府採辦消耗。"""
+    """自動檢查全世界貨物守恆：全圖總庫存變化 == 全圖產出 − 居民實耗 − 工坊實耗 − 施工消耗 − 造船消耗 − 官府採辦消耗 − 配發軍械核銷 − 戰損沉船貨物。"""
     zero = Quantity.zero(qty_scale)
     prod_map = produced if produced is not None else {}
     res_map = resident_consumed if resident_consumed is not None else {}
@@ -1627,6 +1809,8 @@ def verify_global_goods_conservation(
     const_map = construction_consumed if construction_consumed is not None else {}
     ship_map = shipbuilding_consumed if shipbuilding_consumed is not None else {}
     proc_map = official_procurement_consumed if official_procurement_consumed is not None else {}
+    armory_map = armory_equipped_consumed if armory_equipped_consumed is not None else {}
+    combat_map = combat_lost_or_sunk_goods if combat_lost_or_sunk_goods is not None else {}
 
     all_goods = sorted(
         set(before_totals.keys())
@@ -1637,6 +1821,8 @@ def verify_global_goods_conservation(
         | set(const_map.keys())
         | set(ship_map.keys())
         | set(proc_map.keys())
+        | set(armory_map.keys())
+        | set(combat_map.keys())
     )
 
     records: list[GlobalGoodsConservationRecord] = []
@@ -1649,6 +1835,8 @@ def verify_global_goods_conservation(
         const_q = const_map.get(gid, zero)
         ship_q = ship_map.get(gid, zero)
         proc_q = proc_map.get(gid, zero)
+        armory_q = armory_map.get(gid, zero)
+        combat_q = combat_map.get(gid, zero)
 
         expected_raw = (
             before_q.raw
@@ -1658,6 +1846,8 @@ def verify_global_goods_conservation(
             - const_q.raw
             - ship_q.raw
             - proc_q.raw
+            - armory_q.raw
+            - combat_q.raw
         )
         expected_q = Quantity(raw=expected_raw, scale=qty_scale)
         imbalance_q = Quantity(raw=actual_q.raw - expected_raw, scale=qty_scale)
@@ -1678,6 +1868,8 @@ def verify_global_goods_conservation(
                 construction_consumed=const_q,
                 shipbuilding_consumed=ship_q,
                 official_procurement_consumed=proc_q,
+                armory_equipped_consumed=armory_q,
+                combat_lost_or_sunk_goods=combat_q,
                 expected_after=expected_q,
                 actual_after=actual_q,
                 imbalance=imbalance_q,

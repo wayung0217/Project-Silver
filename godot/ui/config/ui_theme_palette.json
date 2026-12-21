@@ -1531,6 +1531,126 @@
       "width": 128,
       "height": 128,
       "label": "工造屬性頭標"
+    },
+    {
+      "key": "Map_Node_TrackPoint_Dot",
+      "category": "map_node",
+      "subdir": "Map",
+      "filename": "Map_Node_TrackPoint_Dot.png",
+      "aliases": [],
+      "width": 64,
+      "height": 64,
+      "label": "針路小航點"
+    },
+    {
+      "key": "UI_Banner_Naval_RangeScroll",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Banner_Naval_RangeScroll.png",
+      "aliases": [],
+      "width": 1344,
+      "height": 256,
+      "label": "海戰海距橫卷"
+    },
+    {
+      "key": "UI_Banner_Toast_Notice",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Banner_Toast_Notice.png",
+      "aliases": [],
+      "width": 640,
+      "height": 128,
+      "label": "商號消息橫籤"
+    },
+    {
+      "key": "UI_Bar_Fill_Sail_Canvas",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Sail_Canvas.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "船帆帆布耐久條"
+    },
+    {
+      "key": "UI_Icon_Polity_Charter",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Polity_Charter.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商圈商引徽記"
+    },
+    {
+      "key": "UI_Icon_Building_Tavern",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Tavern.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "酒館建築圖示"
+    },
+    {
+      "key": "UI_Icon_Stat_Sail",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Sail.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船帆屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Crew",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Crew.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "水手屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Armory",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Armory.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "軍械屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Ammo_Solid",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Solid.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "實心彈圖示"
+    },
+    {
+      "key": "UI_Icon_Ammo_Chain",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Chain.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "鏈彈圖示"
+    },
+    {
+      "key": "UI_Icon_Ammo_Grape",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Grape.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "霰彈圖示"
     }
   ]
 }

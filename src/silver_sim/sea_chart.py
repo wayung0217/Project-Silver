@@ -28,6 +28,7 @@ class SeaNode:
 
     node_id: str
     node_type: SeaNodeType
+    name_zh_tw: str = ""
 
     def __post_init__(self) -> None:
         if not self.node_id:
@@ -314,6 +315,9 @@ class SeaChart:
 
     def has_node(self, node_id: str) -> bool:
         return node_id in self._nodes
+
+    def get_node(self, node_id: str) -> SeaNode | None:
+        return self._nodes.get(node_id)
 
     def is_port(self, node_id: str) -> bool:
         node = self._nodes.get(node_id)

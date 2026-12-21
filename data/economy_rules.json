@@ -109,7 +109,11 @@
       "working_capital_per_existing_ship": "2500",
       "require_retained_earnings_only": true,
       "require_positive_recent_operating_profit": true
-    }
+    },
+    "stop_loss_local_small_cargo_ratio": "0.15",
+    "stop_loss_relocation_require_gain_above_wages": true,
+    "stop_loss_max_relocation_voyage_ticks": 120,
+    "stop_loss_dust_clear_ratio": "0.03"
   },
   "broker_intel": {
     "enabled": true,
@@ -1728,6 +1732,324 @@
       "unit": "天",
       "status": "Stage1_G9A 校準",
       "source": "Batch 1 壓測校準"
+    },
+    "trader_ai.stop_loss_local_small_cargo_ratio": {
+      "purpose": "停損清倉時若單品佔船隊總艙容 <= 此比例則就地出清，避免碎尾貨空跑遷航",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "trader_ai.stop_loss_relocation_require_gain_above_wages": {
+      "purpose": "停損異港遷航是否要求預期增收大於估計航程水手日薪",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "trader_ai.stop_loss_max_relocation_voyage_ticks": {
+      "purpose": "強制停損異港遷航之單趟最大航程時間上限（0 表示不限，120 tick=5日確保加計持有期不跨僵屍線）",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "trader_ai.stop_loss_dust_clear_ratio": {
+      "purpose": "到港例行售貨後，若殘留單品佔船隊總艙容 <= 此比例且本地有需求或已逾 2 站，則順手低價出清避免碎貨長期佔艙",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "tavern.enabled": {
+      "purpose": "城內酒館水手招募與軍械補給總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.recruit_fee_per_sailor": {
+      "purpose": "每名水手一次性安家招募銀（付入 MARS_POOL，記 OpEx.sailor_recruitment_raw）",
+      "unit": "兩 / 人",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.pool_cap_min": {
+      "purpose": "每港酒館待募水手池保底上限",
+      "unit": "人",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.pool_cap_per_pop_ratio": {
+      "purpose": "每港酒館待募水手池隨城市總人口放大比例",
+      "unit": "人 / 居民",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.daily_regen_min": {
+      "purpose": "酒館待募池每日最少自然回補人數",
+      "unit": "人 / 日",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.daily_regen_per_pop_ratio": {
+      "purpose": "酒館待募池每日隨總人口自然回補比例（不扣工坊 poor 居民）",
+      "unit": "人 / 居民 / 日",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.undercrew_speed_floor_ratio": {
+      "purpose": "海上缺員跛行返港航速保底倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.armory_pts_per_sailor_cap": {
+      "purpose": "每名船員上限對應之軍械點容量",
+      "unit": "點 / 人",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.armory_pts_per_weapon_unit": {
+      "purpose": "每單位 weapons 補充注入之軍械點數（供 3 人滿配）",
+      "unit": "點 / 件",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.default_auto_armory_max_unit_price": {
+      "purpose": "靠港自動補械預設單價上限",
+      "unit": "兩 / 件",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.ai_auto_recruit_enabled": {
+      "purpose": "AI 散商靠港缺員時是否自動赴酒館補齊最低船員",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.rumor_max_hops": {
+      "purpose": "酒館打聽鄰近要衝海寇目擊傳聞最大跳數",
+      "unit": "跳",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.enabled": {
+      "purpose": "並行海戰戰術子系統總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.axis_min": {
+      "purpose": "1D 對壘座標左界（我方脫離線）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.axis_max": {
+      "purpose": "1D 對壘座標右界（敵方脫離線）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.defender_start_x": {
+      "purpose": "開戰我方初始陣位座標",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.attacker_start_x": {
+      "purpose": "開戰敵方初始陣位座標",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.boarding_range": {
+      "purpose": "接舷白刃距離上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.mid_cannon_range": {
+      "purpose": "中近齊射／輕炮／霰彈射程上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.long_cannon_range": {
+      "purpose": "遠程重炮壓制區射程上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.move_cells_to_axis_scale": {
+      "purpose": "大海圖每 tick 航速格數換算 1D 海距軸位移倍率",
+      "unit": "海丈 / 格",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.skirmish_broadside_damage_mult": {
+      "purpose": "控距炮戰橫身齊射傷害倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.sail_speed_base_ratio": {
+      "purpose": "零帆耐久時保底航速比例",
+      "unit": "比率",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.sail_speed_variable_ratio": {
+      "purpose": "帆耐久線性影響航速比例",
+      "unit": "比率",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.hull_yellow_firepower_mult": {
+      "purpose": "黃燈船體火力折減倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.hull_red_firepower_mult": {
+      "purpose": "紅燈船體火力折減倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.anti_boarding_shrapnel_mult": {
+      "purpose": "龜甲船 anti_boarding 所受炮擊水手破片倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.anti_boarding_melee_mult": {
+      "purpose": "龜甲船 anti_boarding 所受接舷殺傷倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.unarmed_boarding_power_mult": {
+      "purpose": "無械水手接舷戰力倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.unarmed_casualty_mult": {
+      "purpose": "無械水手接舷承受傷亡放大倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.armory_cost_per_armed_tick": {
+      "purpose": "接舷每 tick 每名持械水手消耗軍械點",
+      "unit": "點 / 人 / tick",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.armory_cost_per_armed_death": {
+      "purpose": "接舷每陣亡一名持械水手額外損耗軍械點",
+      "unit": "點 / 人",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.surrender_crew_ratio": {
+      "purpose": "敵艦水手低於開戰人數此比例且船體>0 時投降潰散",
+      "unit": "比率",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ransom_cargo_share": {
+      "purpose": "破財議和獻出仍在場未脫離船隻之貨物比例",
+      "unit": "比率",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.post_battle_immunity_ticks": {
+      "purpose": "戰後或議和免再遭攔截冷卻",
+      "unit": "tick",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.bounty_per_pirate_ship_taels": {
+      "purpose": "每擊潰一艘海寇船之所屬通商圈 GOV 剿匪賞銀（依餘額實支零印鈔）",
+      "unit": "兩 / 艘",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.bounty_standing_points_per_ship": {
+      "purpose": "每擊潰一艘海寇船獎勵所屬通商圈商引貢獻分",
+      "unit": "分 / 艘",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_hull_ratio": {
+      "purpose": "AI 散商自動委任遇襲時觸發理性破財議和之最低船體耐久比",
+      "unit": "比例",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_crew_ratio": {
+      "purpose": "AI 散商自動委任遇襲時觸發理性破財議和之最低水手留存比",
+      "unit": "比例",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_unarmed_boarding_margin": {
+      "purpose": "AI 散商無軍械且敵寇持械逼近接舷圈外此海丈內時提前議和止損",
+      "unit": "海丈",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.pirate_chain_shot_target_sail_threshold": {
+      "purpose": "目標後撤且船帆耐久高於此值時，海寇優先切換鏈彈削帆",
+      "unit": "帆血（0~100）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "naval_combat.pirate_grape_shot_crew_ratio": {
+      "purpose": "目標水手留存比例高於此值且進入中距時，接舷偏好海寇切換霰彈",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "pirate_director.enabled": {
+      "purpose": "海寇生態調度器總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.target_active_bands": {
+      "purpose": "全圖維持活躍海寇股數目標",
+      "unit": "股",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.max_active_bands": {
+      "purpose": "全圖同時活躍海寇上限",
+      "unit": "股",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.respawn_cooldown_ticks": {
+      "purpose": "海寇被剿滅後重生冷卻",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "pirate_director.post_engagement_cooldown_ticks": {
+      "purpose": "海寇劫掠或未遭殲滅交戰後之休整冷卻時間（336 tick = 14日）",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "pirate_director.deterrence_avoid_multiplier": {
+      "purpose": "商船隊總震懾達海寇幾倍時海寇自動退避免戰",
+      "unit": "倍數",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.ai_merchant_auto_ransom_enabled": {
+      "purpose": "AI 無武裝散商遇襲是否採破財止損避免長年崩潰",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
     }
   },
   "maritime_network": {
@@ -1862,5 +2184,172 @@
         }
       }
     }
+  },
+  "tavern": {
+    "enabled": true,
+    "recruit_fee_per_sailor": "15",
+    "pool_cap_min": 20,
+    "pool_cap_per_pop_ratio": "0.18",
+    "daily_regen_min": 2,
+    "daily_regen_per_pop_ratio": "0.025",
+    "undercrew_speed_floor_ratio": "0.50",
+    "armory_pts_per_sailor_cap": 100,
+    "armory_pts_per_weapon_unit": 300,
+    "default_auto_armory_max_unit_price": "120",
+    "ai_auto_recruit_enabled": true,
+    "rumor_max_hops": 2
+  },
+  "naval_combat": {
+    "enabled": true,
+    "axis_min": -100,
+    "axis_max": 100,
+    "defender_start_x": -38,
+    "attacker_start_x": 38,
+    "boarding_range": 20,
+    "mid_cannon_range": 60,
+    "long_cannon_range": 85,
+    "heavy_cannon_ship_types": [
+      "galleon",
+      "geobukseon",
+      "guangchuan",
+      "fuchuan"
+    ],
+    "skirmish_heavy_min_range": 65,
+    "skirmish_heavy_max_range": 80,
+    "skirmish_light_min_range": 35,
+    "skirmish_light_max_range": 55,
+    "skirmish_retreat_trigger_heavy": 60,
+    "skirmish_retreat_trigger_light": 25,
+    "skirmish_fallback_speed_mult": "0.50",
+    "skirmish_broadside_damage_mult": "1.15",
+    "move_cells_to_axis_scale": 12,
+    "sail_max_hp": 100,
+    "sail_speed_base_ratio": "0.25",
+    "sail_speed_variable_ratio": "0.75",
+    "ammo_multipliers": {
+      "solid": {
+        "hull": "1.00",
+        "sail": "0.15",
+        "crew": "0.30",
+        "max_range": 85
+      },
+      "chain": {
+        "hull": "0.20",
+        "sail": "1.30",
+        "crew": "0.10",
+        "max_range": 85
+      },
+      "grape": {
+        "hull": "0.25",
+        "sail": "0.20",
+        "crew": "1.80",
+        "max_range": 60
+      }
+    },
+    "base_hull_damage_per_cannon": "3.0",
+    "base_sail_damage_per_cannon": "2.0",
+    "base_crew_shrapnel_per_cannon": "0.50",
+    "hull_yellow_firepower_mult": "0.70",
+    "hull_red_firepower_mult": "0.40",
+    "anti_boarding_shrapnel_mult": "0.50",
+    "anti_boarding_melee_mult": "0.15",
+    "unarmed_boarding_power_mult": "0.35",
+    "unarmed_casualty_mult": "1.50",
+    "boarding_base_casualty_rate": "0.18",
+    "disengage_base_chance_pct": 55,
+    "disengage_min_chance_pct": 20,
+    "disengage_max_chance_pct": 90,
+    "armory_cost_per_armed_tick": 12,
+    "armory_cost_per_armed_death": 50,
+    "surrender_crew_ratio": "0.20",
+    "max_ships_per_fleet": 8,
+    "ransom_cargo_share": "0.40",
+    "ransom_cash_ratio_of_cargo_value": "0.25",
+    "ransom_cash_min_taels": "200",
+    "ransom_cash_max_taels": "5000",
+    "post_battle_immunity_ticks": 24,
+    "bounty_per_pirate_ship_taels": "1200",
+    "scuttle_prize_per_ship_taels": "600",
+    "bounty_standing_points_per_ship": 35,
+    "max_battle_ticks": 48,
+    "max_battle_reports_kept": 120,
+    "ai_ransom_hull_ratio": "0.40",
+    "ai_ransom_crew_ratio": "0.55",
+    "ai_ransom_unarmed_boarding_margin": 20,
+    "pirate_chain_shot_target_sail_threshold": 45,
+    "pirate_grape_shot_crew_ratio": "0.40"
+  },
+  "pirate_director": {
+    "enabled": true,
+    "target_active_bands": 5,
+    "max_active_bands": 6,
+    "respawn_cooldown_ticks": 480,
+    "post_engagement_cooldown_ticks": 336,
+    "deterrence_avoid_multiplier": "1.35",
+    "patrol_speed_cells_per_tick": "1.20",
+    "ai_merchant_auto_ransom_enabled": true,
+    "band_templates": [
+      {
+        "band_id": "pirate_tw_strait",
+        "name_zh_tw": "澎湖五嶼海寇",
+        "circle_gov_id": "circle_ming",
+        "chokepoint_id": "cp_tw_strait",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_qizhou",
+        "name_zh_tw": "七洲洋流寇",
+        "circle_gov_id": "circle_ming",
+        "chokepoint_id": "cp_qizhou",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_tsushima",
+        "name_zh_tw": "對馬玄海倭寇",
+        "circle_gov_id": "circle_japan",
+        "chokepoint_id": "cp_tsushima",
+        "ship_types": [
+          "sekibune"
+        ],
+        "armory_ratio": "0.60"
+      },
+      {
+        "band_id": "pirate_ecs",
+        "name_zh_tw": "東海浪人船幫",
+        "circle_gov_id": "circle_east_sea",
+        "chokepoint_id": "cp_ecs",
+        "ship_types": [
+          "sekibune"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_longyamen",
+        "name_zh_tw": "龍牙門巫來由海賊",
+        "circle_gov_id": "circle_nanyang",
+        "chokepoint_id": "cp_longyamen",
+        "ship_types": [
+          "lancaran",
+          "niaochuan"
+        ],
+        "armory_ratio": "0.60"
+      },
+      {
+        "band_id": "pirate_luzon",
+        "name_zh_tw": "呂宋北岬海匪",
+        "circle_gov_id": "circle_western",
+        "chokepoint_id": "cp_luzon",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.55"
+      }
+    ]
   }
 }

@@ -214,6 +214,38 @@ def _build_stage1_telemetry_snapshot(
     }
 
 
+def _build_stage2_telemetry_snapshot(
+    *,
+    built: BuiltWorld,
+    active_goods: tuple[str, ...],
+    cum_armory_equipped_consumed_raw: dict[str, int],
+    cum_combat_lost_or_sunk_goods_raw: dict[str, int],
+    q_scale: float,
+) -> dict[str, Any]:
+    tv = built.tavern_manager
+    nc = built.naval_combat
+    pd = built.pirate_director
+    return {
+        "tavern": tv.telemetry() if tv is not None else {"enabled": False},
+        "naval_combat": nc.telemetry() if nc is not None else {"enabled": False},
+        "pirate_director": pd.telemetry() if pd is not None else {"enabled": False},
+        "armory_equipped_weapons_whole": round(
+            (tv.total_armory_weapons_raw if tv is not None else 0) / q_scale,
+            QTY_ROUND_DIGITS,
+        ),
+        "armory_equipped_consumed_by_good_whole": {
+            gid: round(cum_armory_equipped_consumed_raw.get(gid, 0) / q_scale, QTY_ROUND_DIGITS)
+            for gid in active_goods
+            if cum_armory_equipped_consumed_raw.get(gid, 0) > 0
+        },
+        "combat_lost_or_sunk_by_good_whole": {
+            gid: round(cum_combat_lost_or_sunk_goods_raw.get(gid, 0) / q_scale, QTY_ROUND_DIGITS)
+            for gid in active_goods
+            if cum_combat_lost_or_sunk_goods_raw.get(gid, 0) > 0
+        },
+    }
+
+
 def parse_milestones(raw: str, *, total_days: int) -> tuple[int, ...]:
     """解析逗號分隔里程碑天數清單，過濾超出 total_days 者並確保包含 total_days。"""
     if total_days < 1:
@@ -489,6 +521,8 @@ def run_long_horizon_seed(
     last_daily_w_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     cum_construction_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
     cum_official_procurement_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    cum_armory_equipped_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    cum_combat_lost_or_sunk_goods_raw: dict[str, int] = {gid: 0 for gid in active_goods}
     sum_rice_origin_surplus = Fraction(0, 1)
     sum_rice_non_origin_demand = Fraction(0, 1)
     locked_day_demand: dict[str, dict[str, Fraction]] = {}
@@ -509,6 +543,9 @@ def run_long_horizon_seed(
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sailor_recruitment_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    pirate_ransom_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    naval_bounty_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
@@ -563,6 +600,18 @@ def run_long_horizon_seed(
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
                     crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SAILOR_RECRUITMENT:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    sailor_recruitment_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.PIRATE_RANSOM:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    pirate_ransom_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.NAVAL_BOUNTY:
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    naval_bounty_raw[tid_to] += entry.amount.raw
             elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
@@ -678,6 +727,14 @@ def run_long_horizon_seed(
                 cum_official_procurement_consumed_raw[grec.good_id] += (
                     grec.official_procurement_consumed.raw
                 )
+            if grec.good_id in cum_armory_equipped_consumed_raw:
+                cum_armory_equipped_consumed_raw[grec.good_id] += (
+                    grec.armory_equipped_consumed.raw
+                )
+            if grec.good_id in cum_combat_lost_or_sunk_goods_raw:
+                cum_combat_lost_or_sunk_goods_raw[grec.good_id] += (
+                    grec.combat_lost_or_sunk_goods.raw
+                )
 
         day_sup: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
         day_dem: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
@@ -779,15 +836,44 @@ def run_long_horizon_seed(
 
         full_replay = ledger.verify_conservation(full_replay=True)
         added_crews = built.trader_ai.added_ship_crews()
-        expected_crews = {**initial_crews, **added_crews}
         added_total_crew = sum(added_crews.values())
-        expected_total_crew = initial_total_crew + added_total_crew
+        tavern_recruited = (
+            built.tavern_manager.total_crew_recruited
+            if built.tavern_manager is not None
+            else 0
+        )
+        combat_lost = (
+            built.naval_combat.total_crew_combat_lost
+            if built.naval_combat is not None
+            else 0
+        )
+        combat_captured = (
+            built.naval_combat.total_crew_captured_joined
+            if built.naval_combat is not None
+            else 0
+        )
+        expected_total_crew = (
+            initial_total_crew
+            + added_total_crew
+            + tavern_recruited
+            + combat_captured
+            - combat_lost
+        )
         cur_crews = world.fleet_registry.snapshot_ship_crews()
         cur_total_crew = sum(cur_crews.values())
-        all_sids = set(expected_crews.keys()) | set(cur_crews.keys())
-        crew_mismatch_count = sum(
-            1 for sid in all_sids if expected_crews.get(sid) != cur_crews.get(sid)
-        )
+        oob_ship_count = 0
+        for fl_chk in world.fleet_registry.list_fleets():
+            for sh_chk in fl_chk.ships:
+                c_cap = (
+                    sh_chk.ship_type.max_crew
+                    if sh_chk.ship_type.max_crew > 0
+                    else sh_chk.ship_type.standard_crew
+                )
+                if sh_chk.effective_crew_count < 0 or (
+                    c_cap > 0 and sh_chk.effective_crew_count > c_cap
+                ):
+                    oob_ship_count += 1
+        crew_mismatch_count = abs(cur_total_crew - expected_total_crew) + oob_ship_count
         zombie_details, relocating_overdue_details = _inspect_zombie_fleets(
             world.fleet_registry,
             built.trader_ai_config,
@@ -905,6 +991,9 @@ def run_long_horizon_seed(
                 - ship_purchase_raw[tid]
                 - ship_repair_raw[tid]
                 - harbor_lighterage_raw[tid]
+                - sailor_recruitment_raw[tid]
+                - pirate_ransom_raw[tid]
+                + naval_bounty_raw[tid]
             )
             pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
             max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -962,6 +1051,8 @@ def run_long_horizon_seed(
 
             for tr_fl in tr.fleets:
                 fid = tr_fl.fleet_id
+                if not world.fleet_registry.has_fleet(fid):
+                    continue
                 live_fl = world.fleet_registry.get_fleet(fid)
                 st_id = live_fl.ships[0].ship_type.ship_type_id
                 fl_ship_count = len(live_fl.ships)
@@ -2472,6 +2563,13 @@ def run_long_horizon_seed(
                     l4c_payload=l4c_payload,
                     cum_official_procurement_consumed_raw=cum_official_procurement_consumed_raw,
                     m_scale=m_scale,
+                    q_scale=q_scale,
+                ),
+                "stage2_telemetry": _build_stage2_telemetry_snapshot(
+                    built=built,
+                    active_goods=active_goods,
+                    cum_armory_equipped_consumed_raw=cum_armory_equipped_consumed_raw,
+                    cum_combat_lost_or_sunk_goods_raw=cum_combat_lost_or_sunk_goods_raw,
                     q_scale=q_scale,
                 ),
             }

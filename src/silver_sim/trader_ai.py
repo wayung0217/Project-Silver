@@ -192,6 +192,10 @@ class TraderAIConfig:
     preventive_restock_low_stock_days: Fraction = Fraction(15)
     preventive_restock_priority_multiplier: Fraction = Fraction(3, 2)
     preventive_restock_good_ids: frozenset[str] = field(default_factory=frozenset)
+    stop_loss_local_small_cargo_ratio: Fraction = Fraction(3, 20)
+    stop_loss_relocation_require_gain_above_wages: bool = True
+    stop_loss_max_relocation_voyage_ticks: int = 120
+    stop_loss_dust_clear_ratio: Fraction = Fraction(0)
     _min_dispatch_profit_f: float = field(init=False, repr=False, compare=False)
     _min_dispatch_roi_f: float = field(init=False, repr=False, compare=False)
     _hop_discount_step_f: float = field(init=False, repr=False, compare=False)
@@ -325,6 +329,31 @@ class TraderAIConfig:
             raise ValueError(
                 "preventive_restock_priority_multiplier must be >= 1, "
                 f"got {self.preventive_restock_priority_multiplier}"
+            )
+        if (
+            self.stop_loss_local_small_cargo_ratio < 0
+            or self.stop_loss_local_small_cargo_ratio > 1
+        ):
+            raise ValueError(
+                "stop_loss_local_small_cargo_ratio must be in [0, 1], "
+                f"got {self.stop_loss_local_small_cargo_ratio}"
+            )
+        if not isinstance(self.stop_loss_relocation_require_gain_above_wages, bool):
+            raise ValueError(
+                "stop_loss_relocation_require_gain_above_wages must be bool"
+            )
+        if self.stop_loss_max_relocation_voyage_ticks < 0:
+            raise ValueError(
+                "stop_loss_max_relocation_voyage_ticks must be >= 0, "
+                f"got {self.stop_loss_max_relocation_voyage_ticks}"
+            )
+        if (
+            self.stop_loss_dust_clear_ratio < 0
+            or self.stop_loss_dust_clear_ratio > 1
+        ):
+            raise ValueError(
+                "stop_loss_dust_clear_ratio must be in [0, 1], "
+                f"got {self.stop_loss_dust_clear_ratio}"
             )
         object.__setattr__(self, "_min_dispatch_profit_f", float(self.min_dispatch_profit))
         object.__setattr__(self, "_min_dispatch_roi_f", float(self.min_dispatch_roi))
@@ -5635,6 +5664,8 @@ class TrampTraderAI:
         was_top_k_dispersed: bool = False,
         was_preventive_restock: bool = False,
     ) -> None:
+        if fleet.in_combat or not fleet.has_min_crew_to_depart:
+            return
         fid = fleet.fleet_id
         stats = self._get_fleet_stats(fleet)
         used_space = fleet.cargo_hold.used_cargo_space(
@@ -7448,12 +7479,22 @@ class TrampTraderAI:
         liquidate_locally: list[str] = []
         off_port_local_nets: dict[str, Money] = {}
 
+        small_cargo_cap = (
+            fleet.total_cargo_capacity
+            * self._config.stop_loss_local_small_cargo_ratio
+        )
         for gid in target_goods:
             qty = fleet.cargo_hold.quantity_of(gid)
             if qty.raw <= 0:
                 continue
+            good_space = qty.to_fraction() * resolve_good_cargo_space(
+                gid,
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_space=world.config.default_good_cargo_space,
+            )
             if (
                 force_local_only
+                or good_space <= small_cargo_cap
                 or local_intel.consumption_of(gid) > 0
                 or local_intel.buy_orders_of(gid)
             ):
@@ -7524,6 +7565,11 @@ class TrampTraderAI:
                 world.fleet_effective_speed(fleet),
                 min_voyage_ticks=world.config.min_voyage_ticks,
             )
+            if (
+                self._config.stop_loss_max_relocation_voyage_ticks > 0
+                and travel_ticks > self._config.stop_loss_max_relocation_voyage_ticks
+            ):
+                continue
             has_better_good = False
             total_gain_raw = 0
             for gid, local_net in off_port_local_nets.items():
@@ -7537,7 +7583,19 @@ class TrampTraderAI:
                     has_better_good = True
             if not has_better_good or total_gain_raw <= 0:
                 continue
-            cand_key = (total_gain_raw, -travel_ticks)
+            if self._config.stop_loss_relocation_require_gain_above_wages:
+                est_voyage_wages_raw = Money.from_fraction(
+                    fleet.crew_wage_per_day
+                    * Fraction(travel_ticks, world.config.ticks_per_day),
+                    world.config.money_scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                ).raw
+                net_gain_raw = total_gain_raw - est_voyage_wages_raw
+                if net_gain_raw <= 0:
+                    continue
+                cand_key = (net_gain_raw, -travel_ticks)
+            else:
+                cand_key = (total_gain_raw, -travel_ticks)
             if best_dest is None or best_key is None or cand_key > best_key:
                 best_dest = dest_id
                 best_key = cand_key
@@ -7594,7 +7652,7 @@ class TrampTraderAI:
             raise FleetOwnershipError(
                 f"TrampTraderAI only handles TRADER fleets, got {fleet.owner_account}"
             )
-        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id != port_id:
+        if fleet.in_combat or fleet.status is not FleetStatus.DOCKED or fleet.current_port_id != port_id:
             return
 
         timings = self._phase_timings
@@ -7889,6 +7947,46 @@ class TrampTraderAI:
                                     current_tick=current_tick,
                                 )
 
+            # === Step 1.5：碎尾殘貨就地隨行出清（避免極少量零頭長期滯留觸發僵屍/遷航） ===
+            if self._config.stop_loss_dust_clear_ratio > 0:
+                dust_cap = (
+                    fleet.total_cargo_capacity
+                    * self._config.stop_loss_dust_clear_ratio
+                )
+                for gid in fleet.cargo_hold.list_active_goods():
+                    age = fleet.cargo_hold.lot_age_of(gid)
+                    qty_held = fleet.cargo_hold.quantity_of(gid)
+                    if age is None or qty_held.raw <= 0:
+                        continue
+                    if age.hops_held == 0 or self._is_cargo_overdue(age, current_tick):
+                        continue
+                    good_space = qty_held.to_fraction() * resolve_good_cargo_space(
+                        gid,
+                        per_good_spaces=world.config.per_good_cargo_spaces,
+                        default_space=world.config.default_good_cargo_space,
+                    )
+                    if good_space <= dust_cap and (
+                        local_market.daily_consumption.consumption_of(gid) > 0
+                        or city_obj.buy_order_book.has_orders_for_good(gid)
+                        or age.hops_held >= 2
+                    ):
+                        sold = self._sell_fleet_cargo_at_port(
+                            world=world,
+                            fleet=fleet,
+                            port_id=port_id,
+                            good_id=gid,
+                            max_qty=qty_held,
+                            min_mkt_price=Fraction(0),
+                            min_net_unit_price=Fraction(0),
+                        )
+                        if sold.raw > 0:
+                            self._record_stop_loss_local_liquidation(
+                                fleet=fleet,
+                                stats=stats,
+                                sold_qty_raw=sold.raw,
+                            )
+                            local_intel_dirty = True
+
             # === Step 2：7A 強制斬倉條件（1）超過最大跳港次數或最長持有 tick 數 ===
             overdue_goods = tuple(
                 gid
@@ -8027,6 +8125,15 @@ class TrampTraderAI:
                     stats.crew_added += claim_receipt.crew_assigned
                     self._ships_added += 1
                     self._crew_added += claim_receipt.crew_assigned
+
+            # === Step 2.2：抵港變現後檢查最低開船水手編制，避免窮商無法賣貨籌資募兵之死鎖 ===
+            if not fleet.has_min_crew_to_depart:
+                if world.tavern_manager is not None and world.tavern_manager.enabled:
+                    world.tavern_manager.auto_resupply_docked_fleet(
+                        world, fleet, port_id, world.active_round_index
+                    )
+                if not fleet.has_min_crew_to_depart:
+                    return
 
             # === Step 2.5：若本隊已排入極簡動態擴編名單，於變現後、規劃下趟航線前原地扣款加掛或下單造船 ===
             if fid in self._pending_ship_expansion:
