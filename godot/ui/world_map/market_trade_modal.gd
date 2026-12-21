@@ -1,10 +1,10 @@
 extends Control
-## G8C 批次一「港口雙價市場」（路線 1B 單行銅牌快按，x=36, y=84, w=1496, h=964）：
+## G9C Stage 3「港口雙價市場」（路線 1B 單行銅牌快按，x=36, y=84, w=1496, h=964）：
 ## 1. 掛載於左中互斥舞台，嚴格位於右側安全線 x=1560 以內，絕不遮擋常駐 FleetSidebar；
 ## 2. 全面換裝 UI_Panel_Drawer_Main、UIPlaqueHeader、UITabBar、UIInkDivider、
-##    UIPaperGridFrame（朱絲欄宣紙內框）、UIBeadGauge、UISealBadge、UICompactCoinButton 與 UIMotion；
-## 3. 保留三通道（市場⇄船艙 / 市場⇄商棧 / 商棧⇄船艙）、五檔單次量、4 篩選與 18 項啟用貨物原地預建列，
-##    以及所有既有測試契約與訊號介面。
+##    UIPaperGridFrame（左與右中下採素雅雙重朱絲框，右上 30 日走勢圖獨用滿格方格紙）、UIBeadGauge、UISealBadge、UICompactCoinButton 與 UIMotion；
+## 3. 保留三通道（市場⇄船艙 / 市場⇄商棧 / 商棧⇄船艙）、五檔單次量、4 篩選與 20 項啟用貨物原地預建列；
+##    右欄重構為「基本面＋走勢圖」「持倉＋批量精算預覽」「外港前三排行＋特產產地」三卡，零重複現價、零舊四宮格。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
@@ -52,10 +52,11 @@ const MIN_SCROLL_VISIBLE_ROWS: int = 6
 const COIN_BTN_MIN_W: int = 138
 const PCT_DEN: int = 100
 const FRAME_MARGIN_PX: int = 36
+const EXT_RANK_SLOT_COUNT: int = 3
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
-const INK_PROFIT := Color("#26593C")
+const INK_PROFIT := Color("#1F5E46")
 const INK_LOSS := Color("#8E261E")
 const INK_BLUE := Color("#2B5B84")
 const INK_BRONZE := Color("#6E5229")
@@ -108,19 +109,34 @@ var _counter_footer_lbl: Label = null
 var _row_widgets: Dictionary = {}
 var _ordered_good_ids: PackedStringArray = PackedStringArray()
 
+# 右上卡：貨品基本面 ＋ 30 日走勢圖（獨用 UI_Chart_PaperGrid_Frame）
 var _intel_icon: TextureRect = null
 var _intel_title_lbl: Label = null
 var _intel_spec_lbl: Label = null
+var _intel_space_lbl: Label = null
+var _intel_role_lbl: Label = null
 var _intel_band_lbl: Label = null
-var _intel_base_lbl: Label = null
-var _intel_spot_lbl: Label = null
+var _intel_price_lbl: Label = null
+var _intel_fundamentals_lbl: Label = null
+var _intel_urgent_lbl: Label = null
 var _trend_chart: PriceTrendChart = null
-var _chart_summary_lbl: Label = null
+
+# 右中卡：本港持倉 ＋ 當次批量精算預覽（素雅雙重朱絲框）
+var _hold_ship_val_lbl: Label = null
+var _hold_wh_val_lbl: Label = null
+var _preview_buy_row: HBoxContainer = null
+var _preview_buy_lbl: Label = null
+var _preview_sell_row: HBoxContainer = null
+var _preview_sell_lbl: Label = null
+var _preview_transfer_lbl: Label = null
+
+# 右下卡：外港前三排行 ＋ 公開特產產地（素雅雙重朱絲框）
 var _broker_sell_box: VBoxContainer = null
 var _broker_buy_box: VBoxContainer = null
-var _owner_summary_box: VBoxContainer = null
-var _owner_cards_grid: GridContainer = null
-var _owner_advice_lbl: Label = null
+var _sell_rank_cards: Array = []
+var _buy_rank_cards: Array = []
+var _specialty_origin_lbl: Label = null
+
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -655,10 +671,10 @@ func _build_right_intel_pane(parent: Control) -> void:
 	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_stretch_ratio = 1.0
-	right_vb.add_theme_constant_override("separation", 10)
+	right_vb.add_theme_constant_override("separation", 6)
 	parent.add_child(right_vb)
 
-	# 上框：貨品詳情與三十日價格走勢圖（朱絲欄宣紙內框）
+	# ── 右上卡：貨品基本面 ＋ 30 日走勢圖（全遊戲唯一合法 UI_Chart_PaperGrid_Frame）──
 	var trend_card := UIPaperGridFrame.new()
 	trend_card.setup(_assets, _tb, [], true)
 	trend_card.name = "TrendPaperGrid"
@@ -666,6 +682,8 @@ func _build_right_intel_pane(parent: Control) -> void:
 	right_vb.add_child(trend_card)
 
 	var tv: VBoxContainer = trend_card.body_container()
+	tv.add_theme_constant_override("separation", 3)
+
 	var hdr_hb := HBoxContainer.new()
 	hdr_hb.add_theme_constant_override("separation", 10)
 	tv.add_child(hdr_hb)
@@ -693,96 +711,190 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	_intel_title_lbl = Label.new()
 	_intel_title_lbl.text = "貨品"
-	_intel_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_intel_title_lbl.add_theme_font_override("font", _tb.bold_font())
 	_intel_title_lbl.add_theme_font_size_override("font_size", 18)
 	_intel_title_lbl.add_theme_color_override("font_color", INK_DARK)
 	nm_top.add_child(_intel_title_lbl)
 
 	_intel_spec_lbl = Label.new()
-	_intel_spec_lbl.text = "本港特產"
+	_intel_spec_lbl.text = "特產"
 	_intel_spec_lbl.visible = false
 	_intel_spec_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_intel_spec_lbl.add_theme_font_override("font", _tb.bold_font())
 	_intel_spec_lbl.add_theme_font_size_override("font_size", 12)
-	_intel_spec_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_intel_spec_lbl.add_theme_color_override("font_color", INK_LOSS)
 	nm_top.add_child(_intel_spec_lbl)
 
+	var top_sp := Control.new()
+	top_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nm_top.add_child(top_sp)
+
 	_intel_band_lbl = Label.new()
-	_intel_band_lbl.text = "均衡"
+	_intel_band_lbl.text = "供需均衡"
 	_intel_band_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_intel_band_lbl.add_theme_font_override("font", _tb.bold_font())
-	_intel_band_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_band_lbl.add_theme_font_size_override("font_size", 13)
+	_intel_band_lbl.add_theme_color_override("font_color", INK_SUB)
 	nm_top.add_child(_intel_band_lbl)
 
-	var px_hb := HBoxContainer.new()
-	px_hb.add_theme_constant_override("separation", 14)
-	nm_vb.add_child(px_hb)
+	var meta_hb := HBoxContainer.new()
+	meta_hb.add_theme_constant_override("separation", 10)
+	nm_vb.add_child(meta_hb)
 
-	_intel_base_lbl = Label.new()
-	_intel_base_lbl.text = "基準價 —"
-	_intel_base_lbl.add_theme_font_size_override("font_size", 12)
-	_intel_base_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_intel_base_lbl)
-	px_hb.add_child(_intel_base_lbl)
+	_intel_space_lbl = Label.new()
+	_intel_space_lbl.text = "佔艙：—"
+	_intel_space_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_space_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_intel_space_lbl)
+	meta_hb.add_child(_intel_space_lbl)
 
-	_intel_spot_lbl = Label.new()
-	_intel_spot_lbl.text = "本港現價 —"
-	_intel_spot_lbl.add_theme_font_size_override("font_size", 13)
-	_intel_spot_lbl.add_theme_color_override("font_color", INK_DARK)
-	_tb.apply_bold_numeric_font(_intel_spot_lbl)
-	px_hb.add_child(_intel_spot_lbl)
+	var meta_sp := Control.new()
+	meta_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meta_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_hb.add_child(meta_sp)
+
+	_intel_price_lbl = Label.new()
+	_intel_price_lbl.name = "IntelBaseSpotPriceLabel"
+	_intel_price_lbl.text = "基準 — · 現價 —"
+	_intel_price_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_price_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_intel_price_lbl)
+	meta_hb.add_child(_intel_price_lbl)
+
+	_intel_role_lbl = Label.new()
+	_intel_role_lbl.name = "IntelIndustryRoleLabel"
+	_intel_role_lbl.text = "產業定位：—"
+	_intel_role_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intel_role_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_role_lbl.add_theme_color_override("font_color", INK_SUB)
+	tv.add_child(_intel_role_lbl)
+
+	var fund_div := UIInkDivider.new()
+	fund_div.setup(_assets, 4, 0)
+	tv.add_child(fund_div)
+
+	_intel_fundamentals_lbl = Label.new()
+	_intel_fundamentals_lbl.name = "IntelLocalFundamentalsLabel"
+	_intel_fundamentals_lbl.text = "本港日產 — 件 · 日耗 — 件"
+	_intel_fundamentals_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intel_fundamentals_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_fundamentals_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_intel_fundamentals_lbl)
+	tv.add_child(_intel_fundamentals_lbl)
+
+	_intel_urgent_lbl = Label.new()
+	_intel_urgent_lbl.name = "IntelLocalUrgentLabel"
+	_intel_urgent_lbl.visible = false
+	_intel_urgent_lbl.text = ""
+	_intel_urgent_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intel_urgent_lbl.add_theme_font_override("font", _tb.bold_font())
+	_intel_urgent_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_urgent_lbl.add_theme_color_override("font_color", INK_LOSS)
+	_tb.apply_numeric_font(_intel_urgent_lbl)
+	tv.add_child(_intel_urgent_lbl)
 
 	var leg_lbl := Label.new()
-	leg_lbl.text = "炭墨實線：本港市價　松石虛線：帳簿價　硃砂虛線：持倉均價"
+	leg_lbl.text = "炭墨實線：市價　淡墨虛線：基準　松石虛線：帳簿　硃砂虛線：持倉均價"
 	leg_lbl.add_theme_font_size_override("font_size", 12)
 	leg_lbl.add_theme_color_override("font_color", INK_SUB)
 	tv.add_child(leg_lbl)
 
 	_trend_chart = PriceTrendChart.new()
 	_trend_chart.name = "MarketPriceTrendChart"
-	_trend_chart.custom_minimum_size = Vector2(0.0, 142.0)
+	_trend_chart.custom_minimum_size = Vector2(0.0, 104.0)
 	tv.add_child(_trend_chart)
 
-	_chart_summary_lbl = Label.new()
-	_chart_summary_lbl.text = "區間 —"
-	_chart_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_chart_summary_lbl.add_theme_font_size_override("font_size", 12)
-	_chart_summary_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_chart_summary_lbl)
-	tv.add_child(_chart_summary_lbl)
+	# ── 右中卡：本港持倉 ＋ 當次批量精算預覽（素雅雙重朱絲框）──
+	var preview_card := UIPaperGridFrame.new()
+	preview_card.setup(_assets, _tb, [], false)
+	preview_card.name = "HoldingPreviewPaperGrid"
+	preview_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(preview_card)
 
-	# 下框：牙行行情參照與本號私簿持倉
-	var intel_card := UIPaperGridFrame.new()
-	intel_card.setup(_assets, _tb)
-	intel_card.name = "IntelPaperGrid"
-	intel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	intel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(intel_card)
+	var pv: VBoxContainer = preview_card.body_container()
+	pv.add_theme_constant_override("separation", 4)
 
-	var iv: VBoxContainer = intel_card.body_container()
+	var pv_title := Label.new()
+	pv_title.text = "本港持倉與當次批量精算"
+	pv_title.add_theme_font_override("font", _tb.bold_font())
+	pv_title.add_theme_font_size_override("font_size", 15)
+	pv_title.add_theme_color_override("font_color", INK_DARK)
+	pv.add_child(pv_title)
+
+	var div_p := UIInkDivider.new()
+	div_p.setup(_assets, 4, 0)
+	pv.add_child(div_p)
+
+	var hold_hb := HBoxContainer.new()
+	hold_hb.add_theme_constant_override("separation", 10)
+	pv.add_child(hold_hb)
+
+	var ship_cell := _make_holding_cell("當前船隊持倉", "0 件")
+	_hold_ship_val_lbl = ship_cell["val"] as Label
+	hold_hb.add_child(ship_cell["card"] as Control)
+
+	var wh_cell := _make_holding_cell("本港商棧存貨", "0 件")
+	_hold_wh_val_lbl = wh_cell["val"] as Label
+	hold_hb.add_child(wh_cell["card"] as Control)
+
+	var buy_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Buy", INK_PROFIT)
+	_preview_buy_row = buy_row_d["row"] as HBoxContainer
+	_preview_buy_row.name = "BatchPreviewBuyRow"
+	_preview_buy_lbl = buy_row_d["label"] as Label
+	_preview_buy_lbl.name = "BatchPreviewBuyLabel"
+	pv.add_child(_preview_buy_row)
+
+	var sell_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Sell", INK_LOSS)
+	_preview_sell_row = sell_row_d["row"] as HBoxContainer
+	_preview_sell_row.name = "BatchPreviewSellRow"
+	_preview_sell_lbl = sell_row_d["label"] as Label
+	_preview_sell_lbl.name = "BatchPreviewSellLabel"
+	pv.add_child(_preview_sell_row)
+
+	_preview_transfer_lbl = Label.new()
+	_preview_transfer_lbl.name = "BatchPreviewTransferLabel"
+	_preview_transfer_lbl.visible = false
+	_preview_transfer_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_transfer_lbl.add_theme_font_size_override("font_size", 13)
+	_preview_transfer_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_numeric_font(_preview_transfer_lbl)
+	pv.add_child(_preview_transfer_lbl)
+
+	# ── 右下卡：外港前三排行（嚴格排除本港）＋ 公開特產產地（素雅雙重朱絲框）──
+	var rank_card := UIPaperGridFrame.new()
+	rank_card.setup(_assets, _tb, [], false)
+	rank_card.name = "ExtRankPaperGrid"
+	rank_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rank_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(rank_card)
+
+	var rv: VBoxContainer = rank_card.body_container()
+	rv.add_theme_constant_override("separation", 4)
 
 	var broker_title := Label.new()
-	broker_title.text = "牙行行情參照"
+	broker_title.text = "已知外港前三排行（不含本港）"
 	broker_title.add_theme_font_override("font", _tb.bold_font())
 	broker_title.add_theme_font_size_override("font_size", 15)
 	broker_title.add_theme_color_override("font_color", INK_DARK)
-	iv.add_child(broker_title)
+	rv.add_child(broker_title)
 
 	var div_b := UIInkDivider.new()
-	div_b.setup(_assets, 6, 0)
-	iv.add_child(div_b)
+	div_b.setup(_assets, 4, 0)
+	rv.add_child(div_b)
 
 	var broker_split := HBoxContainer.new()
-	broker_split.add_theme_constant_override("separation", 12)
-	iv.add_child(broker_split)
+	broker_split.add_theme_constant_override("separation", 10)
+	broker_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rv.add_child(broker_split)
 
 	var sell_col := VBoxContainer.new()
 	sell_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sell_col.add_theme_constant_override("separation", 4)
+	sell_col.add_theme_constant_override("separation", 3)
 	broker_split.add_child(sell_col)
 
 	var sell_lbl := Label.new()
-	sell_lbl.text = "高價宜售港"
+	sell_lbl.text = "已知高價宜售港"
 	sell_lbl.add_theme_font_override("font", _tb.bold_font())
 	sell_lbl.add_theme_font_size_override("font_size", 13)
 	sell_lbl.add_theme_color_override("font_color", INK_PROFIT)
@@ -790,16 +902,16 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	_broker_sell_box = VBoxContainer.new()
 	_broker_sell_box.name = "BrokerTopSellBox"
-	_broker_sell_box.add_theme_constant_override("separation", 4)
+	_broker_sell_box.add_theme_constant_override("separation", 3)
 	sell_col.add_child(_broker_sell_box)
 
 	var buy_col := VBoxContainer.new()
 	buy_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_col.add_theme_constant_override("separation", 4)
+	buy_col.add_theme_constant_override("separation", 3)
 	broker_split.add_child(buy_col)
 
 	var buy_lbl := Label.new()
-	buy_lbl.text = "低價宜購港"
+	buy_lbl.text = "已知低價宜購港"
 	buy_lbl.add_theme_font_override("font", _tb.bold_font())
 	buy_lbl.add_theme_font_size_override("font_size", 13)
 	buy_lbl.add_theme_color_override("font_color", INK_BLUE)
@@ -807,37 +919,105 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	_broker_buy_box = VBoxContainer.new()
 	_broker_buy_box.name = "BrokerTopBuyBox"
-	_broker_buy_box.add_theme_constant_override("separation", 4)
+	_broker_buy_box.add_theme_constant_override("separation", 3)
 	buy_col.add_child(_broker_buy_box)
 
-	var div_o := UIInkDivider.new()
-	div_o.setup(_assets, 6, 1)
-	iv.add_child(div_o)
+	_sell_rank_cards.clear()
+	_buy_rank_cards.clear()
+	for i in range(EXT_RANK_SLOT_COUNT):
+		var sc: Dictionary = _build_pooled_broker_card(_broker_sell_box, "SellRank_%d" % i)
+		_sell_rank_cards.append(sc)
+		var bc: Dictionary = _build_pooled_broker_card(_broker_buy_box, "BuyRank_%d" % i)
+		_buy_rank_cards.append(bc)
 
-	var owner_title := Label.new()
-	owner_title.text = "本號私簿持倉"
-	owner_title.add_theme_font_override("font", _tb.bold_font())
-	owner_title.add_theme_font_size_override("font_size", 15)
-	owner_title.add_theme_color_override("font_color", INK_DARK)
-	iv.add_child(owner_title)
+	var div_orig := UIInkDivider.new()
+	div_orig.setup(_assets, 4, 1)
+	rv.add_child(div_orig)
 
-	_owner_summary_box = VBoxContainer.new()
-	_owner_summary_box.name = "OwnerLedgerSummaryBox"
-	_owner_summary_box.add_theme_constant_override("separation", 6)
-	iv.add_child(_owner_summary_box)
+	_specialty_origin_lbl = Label.new()
+	_specialty_origin_lbl.name = "SpecialtyOriginPortsLabel"
+	_specialty_origin_lbl.text = "特產產地：—"
+	_specialty_origin_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_specialty_origin_lbl.add_theme_font_size_override("font_size", 12)
+	_specialty_origin_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	rv.add_child(_specialty_origin_lbl)
 
-	_owner_cards_grid = GridContainer.new()
-	_owner_cards_grid.columns = 2
-	_owner_cards_grid.add_theme_constant_override("h_separation", 8)
-	_owner_cards_grid.add_theme_constant_override("v_separation", 6)
-	_owner_summary_box.add_child(_owner_cards_grid)
 
-	_owner_advice_lbl = Label.new()
-	_owner_advice_lbl.text = ""
-	_owner_advice_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_owner_advice_lbl.add_theme_font_size_override("font_size", 12)
-	_owner_advice_lbl.add_theme_color_override("font_color", INK_BRONZE)
-	iv.add_child(_owner_advice_lbl)
+func _make_holding_cell(caption_txt: String, init_val: String) -> Dictionary:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 1)
+	card.add_child(vb)
+	var tl := Label.new()
+	tl.text = caption_txt
+	tl.add_theme_font_size_override("font_size", 12)
+	tl.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(tl)
+	var vl := Label.new()
+	vl.text = init_val
+	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vl.add_theme_font_size_override("font_size", 13)
+	vl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(vl)
+	vb.add_child(vl)
+	return {"card": card, "val": vl}
+
+
+func _make_preview_icon_row(icon_key: String, text_col: Color) -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	var ic := TextureRect.new()
+	ic.texture = _assets.get_texture(icon_key)
+	ic.custom_minimum_size = Vector2(18.0, 18.0)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.add_to_group("ui_decorative")
+	hb.add_child(ic)
+	var lbl := Label.new()
+	lbl.text = "—"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", text_col)
+	_tb.apply_numeric_font(lbl)
+	hb.add_child(lbl)
+	return {"row": hb, "icon": ic, "label": lbl}
+
+
+func _build_pooled_broker_card(box: VBoxContainer, node_name: String) -> Dictionary:
+	var card := PanelContainer.new()
+	card.name = node_name
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3))
+	box.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	card.add_child(row)
+	var nl := Label.new()
+	nl.text = ""
+	nl.add_theme_font_override("font", _tb.bold_font())
+	nl.add_theme_font_size_override("font_size", 12)
+	nl.add_theme_color_override("font_color", INK_DARK)
+	row.add_child(nl)
+	var al := Label.new()
+	al.text = ""
+	al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	al.clip_text = true
+	al.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	al.add_theme_font_size_override("font_size", 12)
+	al.add_theme_color_override("font_color", INK_SUB)
+	row.add_child(al)
+	var pl := Label.new()
+	pl.text = ""
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	pl.add_theme_font_size_override("font_size", 12)
+	pl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(pl)
+	row.add_child(pl)
+	return {"card": card, "name": nl, "price": pl, "age": al}
+
 
 
 func _clear_children(container: Node) -> void:
@@ -1162,12 +1342,15 @@ func _refresh_intel_panel() -> void:
 	if intel.is_empty():
 		return
 
+	# ── 右上卡：貨品基本面 ＋ 30 日走勢圖 ──
 	_intel_icon.texture = _assets.get_good_texture(_selected_good_id)
 	_intel_title_lbl.text = String(intel.get("name_zh", _selected_good_id))
 	_intel_spec_lbl.visible = bool(intel.get("is_specialty", false))
+	_intel_space_lbl.text = "佔艙：%s" % String(intel.get("cargo_space_text", "1 格"))
+	_intel_role_lbl.text = "產業定位：%s" % String(intel.get("industry_role_text", "—"))
 
 	var band: int = int(intel.get("band", 2))
-	_intel_band_lbl.text = String(intel.get("band_label", "均衡"))
+	_intel_band_lbl.text = String(intel.get("band_label", "供需均衡"))
 	var band_col: Color = INK_SUB
 	if band <= 1:
 		band_col = INK_LOSS
@@ -1179,8 +1362,25 @@ func _refresh_intel_panel() -> void:
 		band_col = INK_BLUE
 	_intel_band_lbl.add_theme_color_override("font_color", band_col)
 
-	_intel_base_lbl.text = "基準 %s" % String(intel.get("base_price_text", "—"))
-	_intel_spot_lbl.text = "現價 %s" % String(intel.get("spot_price_text", "—"))
+	_intel_price_lbl.text = "基準 %s · 現價 %s" % [
+		String(intel.get("base_price_text", "—")),
+		String(intel.get("spot_price_text", "—")),
+	]
+
+	var prod_txt: String = String(intel.get("local_daily_prod_text", "0"))
+	var cons_txt: String = String(intel.get("local_daily_cons_text", "0"))
+	if bool(intel.get("local_no_consumption", true)):
+		_intel_fundamentals_lbl.text = "本港日產 %s 件 · 日耗 %s 件（無本地消耗）" % [prod_txt, cons_txt]
+	else:
+		_intel_fundamentals_lbl.text = "本港日產 %s 件 · 日耗 %s 件（港存可撐 %d 日）" % [
+			prod_txt,
+			cons_txt,
+			int(intel.get("local_days_of_supply", 0)),
+		]
+
+	var loc_urg_txt: String = String(intel.get("local_urgent_text", ""))
+	_intel_urgent_lbl.visible = not loc_urg_txt.is_empty()
+	_intel_urgent_lbl.text = loc_urg_txt
 
 	var hist_pts: Array = intel.get("history_points", [])
 	_trend_chart.set_series(
@@ -1188,123 +1388,81 @@ func _refresh_intel_panel() -> void:
 		int(intel.get("money_scale", 100)),
 		_assets,
 		_tb,
-		int(intel.get("player_weighted_avg_raw", -1))
+		int(intel.get("player_weighted_avg_raw", -1)),
+		int(intel.get("base_price_raw", -1))
 	)
-	_chart_summary_lbl.text = "區間 %s ~ %s · 最新市價 %s · 帳簿 %s（%d 日）" % [
-		String(intel.get("min_price_text", "—")),
-		String(intel.get("max_price_text", "—")),
-		String(intel.get("latest_market_text", "—")),
-		String(intel.get("latest_owner_text", "—")),
-		hist_pts.size(),
-	]
 
+	# ── 右中卡：本港持倉 ＋ 當次批量精算預覽（0 raw 實扣對齊）──
+	var fl: Fleet.FleetInstance = _active_docked_fleet()
+	var prev: Dictionary = _session.build_market_batch_preview(_port_id, fl, _channel, _selected_good_id, _batch_size)
+	_hold_ship_val_lbl.text = String(prev.get("ship_text", "0 件"))
+	_hold_wh_val_lbl.text = String(prev.get("wh_text", "未設商棧"))
+
+	var is_tr: bool = (_channel == GameSession.CHANNEL_WH_SHIP)
+	_preview_buy_row.visible = not is_tr
+	_preview_sell_row.visible = not is_tr
+	_preview_transfer_lbl.visible = is_tr
+	if is_tr:
+		_preview_transfer_lbl.text = String(prev.get("transfer_line_text", "—"))
+	else:
+		_preview_buy_lbl.text = String(prev.get("buy_line_text", "—"))
+		_preview_sell_lbl.text = String(prev.get("sell_line_text", "—"))
+		var b_eff: int = int(prev.get("buy_eff_units", 0))
+		var s_eff: int = int(prev.get("sell_eff_units", 0))
+		var s_prof: int = int(prev.get("sell_profit_raw", 0))
+		_preview_buy_lbl.add_theme_color_override("font_color", INK_PROFIT if b_eff > 0 else INK_SUB)
+		if s_eff <= 0:
+			_preview_sell_lbl.add_theme_color_override("font_color", INK_SUB)
+		else:
+			_preview_sell_lbl.add_theme_color_override("font_color", INK_PROFIT if s_prof >= 0 else INK_LOSS)
+
+	# ── 右下卡：外港前三排行（原地更新，零重建）＋ 公開特產產地 ──
 	var has_outer: bool = bool(intel.get("has_outer_intel", false))
-	_clear_children(_broker_sell_box)
-	var b_sell: Array = intel.get("broker_top_sell", [])
-	if not has_outer or b_sell.is_empty():
-		_add_broker_card(_broker_sell_box, "尚無外港商情紀錄", "", "待船隊走訪或牙行郵袋傳回", INK_SUB)
-	else:
-		for bs_v in b_sell:
-			var bs: Dictionary = bs_v
-			var px_s: String = String(bs["price_text"])
-			if bool(bs["has_urgent"]):
-				px_s = "%s 急" % String(bs["urgent_price_text"])
-			_add_broker_card(
-				_broker_sell_box,
-				String(bs["name_zh"]),
-				px_s,
-				String(bs["age_text"]),
-				INK_PROFIT if bool(bs["has_urgent"]) else INK_DARK
-			)
+	var b_sell: Array = intel.get("broker_top_sell", []) as Array
+	var b_buy: Array = intel.get("broker_top_buy", []) as Array
+	_update_rank_pool(_sell_rank_cards, b_sell, has_outer, true)
+	_update_rank_pool(_buy_rank_cards, b_buy, has_outer, false)
 
-	_clear_children(_broker_buy_box)
-	var b_buy: Array = intel.get("broker_top_buy", [])
-	if not has_outer or b_buy.is_empty():
-		_add_broker_card(_broker_buy_box, "尚無外港商情紀錄", "", "待船隊走訪或牙行郵袋傳回", INK_SUB)
-	else:
-		for bb_v in b_buy:
-			var bb: Dictionary = bb_v
-			_add_broker_card(
-				_broker_buy_box,
-				String(bb["name_zh"]),
-				String(bb["price_text"]),
-				String(bb["age_text"]),
-				INK_DARK
-			)
-
-	_clear_children(_owner_cards_grid)
-	var oh: Dictionary = intel.get("owner_highest", {})
-	var ol: Dictionary = intel.get("owner_lowest", {})
-	var hld: Dictionary = intel.get("holdings", {})
-	_add_stat_badge(_owner_cards_grid, "全號總持倉", String(hld.get("total_held_text", "0 件")), INK_DARK)
-	_add_stat_badge(_owner_cards_grid, "加權均價", String(hld.get("weighted_avg_text", "—")), INK_DARK)
-	_add_stat_badge(
-		_owner_cards_grid,
-		"帳簿最高價",
-		("%s %s" % [String(oh["name_zh"]), String(oh["price_text"])]) if not oh.is_empty() else "暫無紀錄",
-		INK_PROFIT if not oh.is_empty() else INK_SUB
-	)
-	_add_stat_badge(
-		_owner_cards_grid,
-		"帳簿最低價",
-		("%s %s" % [String(ol["name_zh"]), String(ol["price_text"])]) if not ol.is_empty() else "暫無紀錄",
-		INK_BLUE if not ol.is_empty() else INK_SUB
-	)
-	_owner_advice_lbl.text = _sanitize_copy(String(intel.get("spread_advice", "")))
+	_specialty_origin_lbl.text = "特產產地：%s" % String(intel.get("specialty_origin_text", "無特產港"))
 
 
-func _add_broker_card(box: VBoxContainer, port_nm: String, price_txt: String, age_txt: String, val_col: Color) -> void:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4))
-	box.add_child(card)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 1)
-	card.add_child(vb)
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 4)
-	vb.add_child(top)
-	var nl := Label.new()
-	nl.text = port_nm
-	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nl.add_theme_font_override("font", _tb.bold_font())
-	nl.add_theme_font_size_override("font_size", 12)
-	nl.add_theme_color_override("font_color", INK_DARK)
-	top.add_child(nl)
-	if not price_txt.is_empty():
-		var pl := Label.new()
-		pl.text = price_txt
-		pl.add_theme_font_size_override("font_size", 12)
-		pl.add_theme_color_override("font_color", val_col)
-		_tb.apply_bold_numeric_font(pl)
-		top.add_child(pl)
-	if not age_txt.is_empty():
-		var al := Label.new()
-		al.text = age_txt
-		al.add_theme_font_size_override("font_size", 12)
-		al.add_theme_color_override("font_color", INK_SUB)
-		vb.add_child(al)
-
-
-func _add_stat_badge(grid: GridContainer, title_txt: String, val_txt: String, val_col: Color) -> void:
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6))
-	grid.add_child(card)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
-	card.add_child(vb)
-	var tl := Label.new()
-	tl.text = title_txt
-	tl.add_theme_font_size_override("font_size", 12)
-	tl.add_theme_color_override("font_color", INK_SUB)
-	vb.add_child(tl)
-	var vl := Label.new()
-	vl.text = val_txt
-	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vl.add_theme_font_size_override("font_size", 13)
-	vl.add_theme_color_override("font_color", val_col)
-	_tb.apply_bold_numeric_font(vl)
-	vb.add_child(vl)
+func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool) -> void:
+	var show_empty: bool = (not has_outer or items.is_empty())
+	for i in range(pool.size()):
+		var slot: Dictionary = pool[i] as Dictionary
+		var card: PanelContainer = slot["card"] as PanelContainer
+		var nl: Label = slot["name"] as Label
+		var pl: Label = slot["price"] as Label
+		var al: Label = slot["age"] as Label
+		if show_empty:
+			if i == 0:
+				card.visible = true
+				nl.text = "尚無外港商訊"
+				nl.add_theme_color_override("font_color", INK_SUB)
+				pl.text = ""
+				al.text = "待船隊親訪或郵袋傳回"
+			else:
+				card.visible = false
+			continue
+		if i >= items.size():
+			card.visible = false
+			continue
+		var it: Dictionary = items[i] as Dictionary
+		card.visible = true
+		nl.text = String(it.get("name_zh", "—"))
+		nl.add_theme_color_override("font_color", INK_DARK)
+		var px_s: String = String(it.get("price_text", "—"))
+		var has_urg: bool = (is_sell and bool(it.get("has_urgent", false)))
+		if has_urg:
+			px_s = "%s 急" % String(it.get("urgent_price_text", px_s))
+		pl.text = px_s
+		if has_urg:
+			pl.add_theme_color_override("font_color", INK_PROFIT)
+		elif is_sell:
+			pl.add_theme_color_override("font_color", INK_PROFIT)
+		else:
+			pl.add_theme_color_override("font_color", INK_BLUE)
+		al.text = String(it.get("age_text", ""))
 
 
 func get_frame_panel() -> PanelContainer:
@@ -1363,9 +1521,11 @@ func get_controls() -> Dictionary:
 		"rows_vbox": _rows_vbox,
 		"row_widgets": _row_widgets,
 		"trend_chart": _trend_chart,
-		"chart_summary_label": _chart_summary_lbl,
+		"preview_buy_label": _preview_buy_lbl,
+		"preview_sell_label": _preview_sell_lbl,
+		"preview_transfer_label": _preview_transfer_lbl,
 		"broker_sell_box": _broker_sell_box,
 		"broker_buy_box": _broker_buy_box,
-		"owner_summary_box": _owner_summary_box,
-		"owner_advice_label": _owner_advice_lbl,
+		"specialty_origin_label": _specialty_origin_lbl,
 	}
+

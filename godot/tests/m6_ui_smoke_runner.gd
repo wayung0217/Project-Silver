@@ -755,7 +755,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() <= 1, "[A5] 首抵當下崖州走勢圖至多含當日結算 1 點（實際=%d）" % (m_ctrls["trend_chart"] as PriceTrendChart).point_count())
 	_assert_true(session.get_price_history("hongkong", "rice").size() >= 2, "[A5] 已設商棧之母港香港跨日後應累積多點歷史走勢")
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
-	_assert_eq_str(String(snap.get("broker_source_tag", "")), "port_ledger_snapshot", "牙行情報應標記 port_ledger_snapshot")
+	_assert_eq_str(String(snap.get("broker_source_tag", "")), "owner_external_rank_no_self", "牙行情報應標記 owner_external_rank_no_self")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "私簿情報應標記 owner_ledger_snapshot")
 
 
@@ -1307,40 +1307,46 @@ func _phase_e6_g7c_guild_check() -> void:
 			_assert_modal_rect_inside_safe_edge(bg_modal.get_frame_panel(), "BrokerGuildModal_T%d" % t_i, 40.0, 80.0, 1480.0, 960.0)
 			_assert_inset_ge_34(bg_modal.get_frame_panel(), bg_modal.get_root_vbox(), "BrokerGuildModal_T%d" % t_i)
 			_assert_no_emojis_or_dev_tags(bg_modal, "BrokerGuildModal_T%d" % t_i)
-		bg_modal.set_active_tab(0)
+		bg_modal.set_active_tab(BrokerGuildModal.TAB_DETAILS)
+		bg_modal.set_details_subview(BrokerGuildModal.SUB_BY_GOOD)
 		var g_d: Dictionary = bg_modal.get_last_data()
-		_assert_eq_int(int(g_d.get("total_port_count", 0)), 18, "G7C-CI: 牙行總港數應為 18")
+		var p_rows: Array = g_d.get("price_rows", []) as Array
+		_assert_eq_int(p_rows.size(), 18, "G7C-CI: 牙行總港數應為 18")
 		var hk_live: bool = false
 		var has_non_live_outer: bool = false
 		var leaked_live_outer: bool = false
-		for pr_v in (g_d.get("price_rows", []) as Array):
+		for pr_v in p_rows:
 			var pr: Dictionary = pr_v
 			var cid_p: String = String(pr.get("city_id", ""))
 			var is_live_p: bool = bool(pr.get("is_live", false))
-			var fresh_lbl: String = String(pr.get("freshness_label", ""))
-			var fresh_kind: String = String(pr.get("freshness", ""))
+			var fresh_lbl: String = String(pr.get("freshness_text", ""))
+			var src_lbl: String = String(pr.get("source_label", ""))
 			if cid_p == "hongkong":
 				hk_live = is_live_p and fresh_lbl == "即時"
 			elif not is_live_p:
 				has_non_live_outer = true
-				if fresh_lbl == "即時" or (fresh_lbl != "未探明" and fresh_kind != "snapshot"):
+				if fresh_lbl == "即時" or (fresh_lbl != "未探明" and src_lbl != "私簿郵袋" and src_lbl != "本所公簿"):
 					leaked_live_outer = true
 		_assert_true(hk_live, "G7C-CI: 母港香港應標示即時情報")
 		_assert_true(has_non_live_outer and not leaked_live_outer, "G8D-A2: 非駐留外港應維持未探明或延遲郵袋快照，絕不可標示即時")
 		_assert_true(g_d.has("buy_order_rows"), "G7C-CI: 急單佈告欄資料結構應就緒")
+		_assert_eq_int((g_d.get("chokepoint_rumors", []) as Array).size(), 13, "G9C-CI: 十三要衝海寇風聞錄應為 13 筆")
+		_assert_eq_int((g_d.get("trade_circles", []) as Array).size(), 5, "G9C-CI: 五大通商圈商引總覽應為 5 圈")
 
-		var g_ctrls: Dictionary = bg_modal.get_controls()
-		var opt_id: int = (g_ctrls["opt_guild_good"] as OptionButton).get_instance_id()
-		var tog_id: int = (g_ctrls["btn_toggle_live"] as Button).get_instance_id()
-		var rt_btns: Array = g_ctrls["arb_route_buttons"] as Array
-		var rt0_id: int = (rt_btns[0] as Button).get_instance_id()
+		var g_chip_ids: Array[int] = bg_modal.get_good_chip_ids()
+		var p_chip_ids: Array[int] = bg_modal.get_port_chip_ids()
 		var st_r: Dictionary = session.step_tick()
 		_assert_true(bool(st_r.get("advanced", false)), "G7C-CI: 牙行跨 Tick 推進應成功")
 		_map_screen.call("refresh_ui")
-		var g_ctrls_a: Dictionary = bg_modal.get_controls()
-		_assert_eq_int((g_ctrls_a["opt_guild_good"] as OptionButton).get_instance_id(), opt_id, "G7C-CI: 跨 Tick 後牙行商品下拉不應重建")
-		_assert_eq_int((g_ctrls_a["btn_toggle_live"] as Button).get_instance_id(), tog_id, "G7C-CI: 跨 Tick 後牙行即時篩選鈕不應重建")
-		_assert_eq_int(((g_ctrls_a["arb_route_buttons"] as Array)[0] as Button).get_instance_id(), rt0_id, "G7C-CI: 跨 Tick 後設航線鈕不應重建")
+		_assert_eq_int(bg_modal.get_good_chip_ids()[0], g_chip_ids[0], "G7C-CI: 跨 Tick 後牙行貨品切換鈕不應重建")
+		_assert_eq_int(bg_modal.get_port_chip_ids()[0], p_chip_ids[0], "G7C-CI: 跨 Tick 後牙行海港切換鈕不應重建")
+
+		# G9C 核心守門：市場右下卡外港排行嚴格不含本港
+		var hk_intel: Dictionary = session.build_market_good_intel("hongkong", "rice")
+		for bs_v in (hk_intel.get("broker_top_sell", []) as Array):
+			_assert_true(String((bs_v as Dictionary).get("city_id", "")) != "hongkong", "G9C-CI: 市場外港高賣排行不得含本港")
+		for bb_v in (hk_intel.get("broker_top_buy", []) as Array):
+			_assert_true(String((bb_v as Dictionary).get("city_id", "")) != "hongkong", "G9C-CI: 市場外港低買排行不得含本港")
 
 	_assert_five_redlines(world, "G7C-CI 牙行驗證後")
 	var g7c_integ: Dictionary = WorldSave.verify_world_integrity(world)

@@ -1006,6 +1006,14 @@ func _rebuild_stops_ui() -> void:
 		hdr_row.add_child(_make_stop_btn("BtnAddStopAction_%d" % s_idx, "新增指令", 84.0, false, false, func() -> void: add_action(cap_si)))
 		hdr_row.add_child(_make_stop_btn("BtnDeleteStop_%d" % s_idx, "刪除站", 72.0, false, true, func() -> void: delete_stop(cap_si)))
 
+		var spec_lbl := Label.new()
+		spec_lbl.name = "AutoRouteStopSpec_%d" % s_idx
+		spec_lbl.text = "本港特產：%s" % String(port_meta.get("specialty_names_text", "—"))
+		spec_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		spec_lbl.add_theme_font_size_override("font_size", 12)
+		spec_lbl.add_theme_color_override("font_color", INK_SUB)
+		svb.add_child(spec_lbl)
+
 		var acts: Array = st.get("actions", []) as Array
 		if acts.is_empty():
 			var no_act_lbl := Label.new()

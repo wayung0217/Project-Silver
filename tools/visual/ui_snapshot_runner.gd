@@ -47,9 +47,12 @@ const ALL_SCENES: Array[String] = [
 	"auto_route",
 	"accounting",
 	"accounting_details",
+	"accounting_private_intel",
 	"city_info",
 	"yamen_treasury",
 	"broker_guild",
+	"broker_guild_prices",
+	"broker_guild_circles",
 	"system_menu",
 	"save_load",
 	"naval_combat",
@@ -727,6 +730,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_accounting_modal", 0)
 		"accounting_details":
 			ws.call("open_accounting_modal", 1)
+		"accounting_private_intel":
+			ws.call("open_accounting_modal", 2)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
 		"yamen_treasury", "maritime_office":
@@ -737,9 +742,9 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_yamen_modal", home_port, 2)
 		"broker_guild":
 			ws.call("open_broker_guild_modal", "", 0)
-		"broker_guild_orders":
+		"broker_guild_prices", "broker_guild_orders":
 			ws.call("open_broker_guild_modal", "", 1)
-		"broker_guild_overview":
+		"broker_guild_circles", "broker_guild_overview":
 			ws.call("open_broker_guild_modal", "", 2)
 		"system_menu":
 			ws.call("open_system_menu")

@@ -21,6 +21,7 @@ var _money_scale: int = 100
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _ref_avg_raw: int = -1
+var _base_price_raw: int = -1
 
 
 func _init() -> void:
@@ -33,12 +34,14 @@ func set_series(
 		money_scale: int,
 		assets: AssetProvider,
 		tb: ThemeBuilder,
-		ref_avg_raw: int = -1) -> void:
+		ref_avg_raw: int = -1,
+		base_price_raw: int = -1) -> void:
 	_points = points.duplicate(true)
 	_money_scale = maxi(1, money_scale)
 	_assets = assets
 	_tb = tb
 	_ref_avg_raw = ref_avg_raw
+	_base_price_raw = base_price_raw
 	queue_redraw()
 
 
@@ -60,6 +63,7 @@ func _draw() -> void:
 	var mkt_c := Color("#2B2623")
 	var mkt_node_c := Color("#9C7A44")
 	var own_c := Color("#3B6E5C")
+	var base_c := Color(0.43, 0.36, 0.29, 0.72)
 	var ref_c := Color("#A63D33")
 
 	var pw: float = maxf(24.0, size.x - PAD_LEFT - PAD_RIGHT)
@@ -93,6 +97,11 @@ func _draw() -> void:
 				min_raw = op
 			if max_raw < 0 or op > max_raw:
 				max_raw = op
+	if _base_price_raw >= 0:
+		if min_raw < 0 or _base_price_raw < min_raw:
+			min_raw = _base_price_raw
+		if max_raw < 0 or _base_price_raw > max_raw:
+			max_raw = _base_price_raw
 	if _ref_avg_raw >= 0:
 		if min_raw < 0 or _ref_avg_raw < min_raw:
 			min_raw = _ref_avg_raw
@@ -135,9 +144,17 @@ func _draw() -> void:
 	draw_line(Vector2(PAD_LEFT, PAD_TOP + ph), Vector2(PAD_LEFT + pw, PAD_TOP + ph), axis_c, 1.3)
 	draw_line(Vector2(PAD_LEFT, PAD_TOP), Vector2(PAD_LEFT, PAD_TOP + ph), axis_c, 1.3)
 
+	if _base_price_raw >= 0:
+		var by: float = PAD_TOP + ph * (1.0 - float(_base_price_raw - y_lo_raw) / float(span_raw))
+		draw_dashed_line(Vector2(PAD_LEFT, by), Vector2(PAD_LEFT + pw, by), base_c, 1.2, 4.0, true)
+		var base_ly: float = (by + 13.0) if (by - 12.0 < PAD_TOP) else (by - 4.0)
+		draw_string(_tb.body_font(), Vector2(PAD_LEFT + pw - 42.0, base_ly), "基準價", HORIZONTAL_ALIGNMENT_RIGHT, 40.0, 11, Color("#5C4938"))
+
 	if _ref_avg_raw >= 0:
 		var ry: float = PAD_TOP + ph * (1.0 - float(_ref_avg_raw - y_lo_raw) / float(span_raw))
 		draw_dashed_line(Vector2(PAD_LEFT, ry), Vector2(PAD_LEFT + pw, ry), ref_c, 1.4, 5.0, true)
+		var ref_ly: float = (ry + 13.0) if (ry - 12.0 < PAD_TOP) else (ry - 4.0)
+		draw_string(_tb.body_font(), Vector2(PAD_LEFT + 4.0, ref_ly), "持倉均價", HORIZONTAL_ALIGNMENT_LEFT, 56.0, 11, ref_c)
 
 	var n: int = _points.size()
 	var mkt_pts: Array = []

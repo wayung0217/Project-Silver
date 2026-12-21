@@ -1066,3 +1066,20 @@
 - **內容**：反引號開發面板新增海戰沙盒區塊（`dev_console_panel.gd`＋`GameSession.execute_dev_*`）：指定船隊加入 8 種船型、一鍵補滿水手與軍械、三顆一鍵海寇戰（輕／中／大，走真實 `NavalCombat.start_battle`）。不改核心規則、`data/`、黃金基準；加船需在港且未交戰。
 - **已執行並通過**：新增 `g9b_dev_naval_sandbox_smoke.gd`（加船→補滿→四寇戰→打到結束→跨日→戰報，守恆五紅線 0）；`check_strict_json.gd`、`m6_batch1_smoke.gd`、`g9b_batch3_stage2_ui_smoke.gd`。
 - **未做**：全庫回歸／黃金／視覺閘門（開發面板不在閘門內，交雲端）。
+
+## 2026-12-21｜G9C Stage 3 收官（雙簿宏觀統計引擎、牙行三分頁、帳房商情私簿、市場精算三卡與公開特產）
+- **內容**：
+  - **Batch 1（本地 commit `3959f3a`）**：Python 與 Godot 雙核心 1:1 零浮點實作 `BrokerMacroStatsEngine`（動態 `18 港 + 1 私簿 = 19 軌 × 20 貨 × 360 日` 環形緩衝、`O(1)` 滑動累加器、剔除開局 `observed_tick==0` 假種子、零干預 AI／價格／RNG、支援 `WorldSave` 無損存讀檔與缺欄舊存檔回退）；`data/economy_rules.json` 新增 `broker_intel.macro_stats_*` 3 項整數參數並同步更新 `m0_smoke.json` SHA-256。
+  - **Batch 2 UI**：新增共用 M7-3 物件池組件 `macro_stats_table_view.gd`（公簿／私簿／公私信息差）；`broker_guild_modal.gd` 全面重構為三分頁（天下供需與價位統計／四海貨價與急單明細三子視圖／十三要衝非全知海寇風聞錄與五大通商圈商引總覽，零 `OptionButton`、零 `UIBeadGauge`）；`accounting_modal.gd` 新增分頁三「商情私簿」（鎖定 `owner:player`，零「唯讀」）；`market_trade_modal.gd` 右欄重構為三卡（基本面＋獨用滿格方格紙 30 日走勢圖含基準虛線／本港持倉＋`0 raw` 批量精算預覽／外港前三排行嚴格排除本港＋公開特產產地）；`port_info_popup`／`market_trade`／`broker_guild`／`auto_route` 全面公開開局 18 港特產常識。
+- **已執行並通過（本地）**：
+  - Python：`pytest -q` **300 passed**（含 `tests/test_broker_macro_stats.py` 4/4）；Stage 3 四檔 `mypy --strict` 零問題（另有 13 個未動舊檔之既有 `mypy --strict` 歷史警告，本階段未觸碰）；`gen_godot_golden.py --check` 31/31 通過。
+  - Godot 黃金與核心對拍：`golden_runner.gd` **396,301/396,301**；`g9c_batch1_macro_stats_parity.gd` **4/4**（400 日環形、15 日 19×20 共 3,800 項指標 Python↔Godot `0 raw`、存讀檔續跑 10 日 `StrictJson` 0 位元組差異、舊存檔缺欄回退）；`g9b_stage2_core_parity.gd` **3/3**。
+  - Godot UI 與回歸：`g9c_stage3_dual_ledger_and_market_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd`、`m6_batch1~3`、`g6b_batch1~2`、`g7a_batch2`、`g7b_batch2~3`、`g7c_batch1~2`、`g9b_batch3_stage2_ui_smoke`、`m6_ui_smoke_runner`（**0 `SCRIPT ERROR`、`redlines=0`**）全數通過。
+  - 靜態／資產稽核：三組 JSON 零浮點檢查 PASS、`check_strict_json.gd` 9/9 PASS、`ui_asset_and_code_audit.py` **100/100 PNG**。
+  - 視覺 X 光閘門：`run_visual_gate.sh --enforce` 雙解析度（1920×1080／2560×1440）三態（`empty/normal/stress`）覆蓋 8 場景 48 張全數 **PASS (6/6 YES)**（`accounting`／`world_map_hud`／`auto_route` 18/18、`broker_guild*`／`accounting_private_intel` 24/24、`market_trade` 複檢 6/6，`breaches=0, overlaps=0, clips=0, vp_overflows=0, flat=0, blacklist=0, kv_gt3=0`），已用 `view_file` 逐張目視檢視實機截圖與 `_xray.png`。
+- **踩坑與修正（皆於本地提交前攔截修復）**：
+  1. `g9c_batch1_macro_stats_parity.gd` 存讀檔續跑原出現第 8 天（tick 176）差異，查出係測試漏傳 `seed` 進 `export_world_save` 致讀檔回退 `seed=0`，補齊 `TEST_SEED=42` 後達 0 位元組差異。
+  2. `broker_guild_modal.gd` `_default_observer_port` 未防 `current_port_id == null`（船隊出海時），由 `m6_ui_smoke_runner.gd` 攔截並補上空值防護。
+  3. `game_session.gd` 修正 `SeaChart.shortest_route` 呼叫、整數向上取整航日、移除檔尾殘留字元，以及五大商圈門檻整數鍵查詢（原誤查字串鍵顯示 `/1200`，修正為 `0/50`、`50/350`）。
+  4. 視覺審圖與閘門攔截修正：`MacroScopeTabBar` 加寬至 `486px`（防「公私信息差對照」省略號）、牙行切換鈕改 `56×32 / 14px`（防單字「米」裁切與字級低於 14px）、走勢圖虛線標籤避開頂緣重疊、市場右欄三卡收緊防壓力態溢位、斑馬底色改低透明度 `0.16` 消除 `flat_web` 並壓低留白率至 `47.8%～56.3%`、空態「無持倉／無庫存」黑名單詞改為「賣出：尚待備貨」。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張大滿貫視覺閘門與其餘未修改場景由 `.github/workflows/godot-visual-ci.yml` 雲端自動把關。

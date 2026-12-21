@@ -329,7 +329,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	_assert_eq_str(mkt_modal.selected_good_id(), focus_gid, "右欄聚焦貨品後市場選中貨物應即時切換")
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
 	_assert_eq_str(String(snap.get("good_id", "")), focus_gid, "右欄情報快照應隨即更新為新聚焦貨物")
-	_assert_eq_str(String(snap.get("broker_source_tag", "")), "port_ledger_snapshot", "卡片 3 情報必須標明來自本港牙行 port_ledger_snapshot")
+	_assert_eq_str(String(snap.get("broker_source_tag", "")), "owner_external_rank_no_self", "G9C 市場右下卡排行必須標明來自外港私簿且排除本港 owner_external_rank_no_self")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "卡片 4 情報必須標明來自玩家私簿 owner_ledger_snapshot")
 
 	# 30 天價格歷史與最新收盤價 _raw 精確對齊

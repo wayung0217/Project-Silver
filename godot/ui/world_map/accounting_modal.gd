@@ -15,16 +15,19 @@ const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
+const MacroStatsTableView = preload("res://ui/world_map/macro_stats_table_view.gd")
 
 signal modal_closed()
 
 const TAB_OVERVIEW: int = 0
 const TAB_PLAYER: int = TAB_OVERVIEW
 const TAB_DETAILS: int = 1
+const TAB_PRIVATE_INTEL: int = 2
 
 const TAB_LABELS: PackedStringArray = [
 	"本號損益與資產",
 	"船隊與分棧明細",
+	"商情私簿",
 ]
 
 const FRAME_MARGIN_PX: int = 36
@@ -53,7 +56,7 @@ var _active_tab: int = TAB_OVERVIEW
 var _last_report_data: Dictionary = {}
 var _rendered_counts: Dictionary = {
 	"player_rows": 0,
-	"tab_count": 2,
+	"tab_count": 3,
 }
 
 var _title_label: Label = null
@@ -74,6 +77,9 @@ var _details_kpi_grid: GridContainer = null
 var _player_rows_scroll: ScrollContainer = null
 var _player_rows_box: VBoxContainer = null
 var _player_total_box: VBoxContainer = null
+
+var _page_private_intel: VBoxContainer = null
+var _private_intel_table: MacroStatsTableView = null
 
 
 func setup(session: GameSession, assets: AssetProvider, themes: ThemeBuilder) -> void:
@@ -167,6 +173,39 @@ func _build_ui() -> void:
 
 	_build_page_overview(body_stack)
 	_build_page_details(body_stack)
+	_build_page_private_intel(body_stack)
+
+
+func _build_page_private_intel(parent: Control) -> void:
+	_page_private_intel = VBoxContainer.new()
+	_page_private_intel.name = "PagePrivateIntel"
+	_page_private_intel.visible = false
+	_page_private_intel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_private_intel.add_theme_constant_override("separation", 8)
+	parent.add_child(_page_private_intel)
+
+	_private_intel_table = MacroStatsTableView.new()
+	_private_intel_table.name = "AccountingPrivateIntelTable"
+	_private_intel_table.setup(_assets, _themes, false, MacroStatsTableView.SCOPE_PLAYER)
+	_private_intel_table.state_changed.connect(func(_sc: String, _pr: String, _st: String) -> void:
+		_render_private_intel_page()
+	)
+	_page_private_intel.add_child(_private_intel_table)
+
+
+func _render_private_intel_page() -> void:
+	if _session == null or _private_intel_table == null:
+		return
+	var data: Dictionary = _session.build_macro_stats_ui_data(
+		MacroStatsTableView.SCOPE_PLAYER,
+		_session.player_home_port_id(),
+		_private_intel_table.period_id()
+	)
+	_private_intel_table.update_data(data)
+
+
+func get_private_intel_table() -> MacroStatsTableView:
+	return _private_intel_table
 
 
 func _make_section_title(parent: Node, txt: String) -> void:
@@ -449,7 +488,7 @@ func _build_page_details(parent: Control) -> void:
 
 
 func open_modal(initial_tab: int = -1) -> void:
-	if initial_tab >= TAB_OVERVIEW and initial_tab <= TAB_DETAILS:
+	if initial_tab >= TAB_OVERVIEW and initial_tab <= TAB_PRIVATE_INTEL:
 		_active_tab = initial_tab
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
@@ -473,7 +512,7 @@ func toggle_modal() -> void:
 
 
 func set_active_tab(tab_idx: int) -> void:
-	_active_tab = clampi(tab_idx, TAB_OVERVIEW, TAB_DETAILS)
+	_active_tab = clampi(tab_idx, TAB_OVERVIEW, TAB_PRIVATE_INTEL)
 	if visible:
 		_sync_tab_visibility()
 		_render_active_page()
@@ -507,6 +546,8 @@ func _sync_tab_visibility() -> void:
 	_main_tab_bar.set_active_index(_active_tab, false)
 	_page_overview.visible = (_active_tab == TAB_OVERVIEW)
 	_page_details.visible = (_active_tab == TAB_DETAILS)
+	if _page_private_intel != null:
+		_page_private_intel.visible = (_active_tab == TAB_PRIVATE_INTEL)
 
 
 func _render_active_page() -> void:
@@ -514,6 +555,7 @@ func _render_active_page() -> void:
 		return
 	_render_overview_page()
 	_render_details_page()
+	_render_private_intel_page()
 
 
 func _make_cell(text_val: String, width_px: int, right_align: bool, col_override: Variant = null, bold: bool = false, is_header: bool = false) -> Label:
