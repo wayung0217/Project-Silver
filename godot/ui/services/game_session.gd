@@ -31,6 +31,7 @@ const SeaChart = preload("res://core/world/sea_chart.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
+const NavalCombatMod = preload("res://core/world/naval_combat.gd")
 const World = preload("res://core/world/world.gd")
 const WorldSave = preload("res://core/world/world_save.gd")
 
@@ -603,6 +604,7 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_last_price_history_day = -1
 	_visited_port_ids.clear()
 	_refresh_visited_ports()
+	_notice_restore_state(null)
 	record_daily_price_snapshot()
 	_sim_speed = 1
 	_accum_ms = 0
@@ -748,9 +750,11 @@ func step_tick() -> Dictionary:
 	_refresh_visited_ports()
 	if day_done:
 		_on_day_finished(completed_day)
+	var new_notice_count: int = _poll_notices()
 	return {
 		"ok": true,
 		"advanced": true,
+		"new_notice_count": new_notice_count,
 		"day_completed": day_done,
 		"completed_day_index": completed_day if day_done else -1,
 		"tick_report": res,
@@ -2268,8 +2272,7 @@ func fleet_status_badge(fl: Fleet.FleetInstance) -> Dictionary:
 	if fl == null:
 		return {"kind": "docked", "seal": "泊", "label": "停泊", "color_key": "bronze_gold", "icon_key": "UI_Icon_Fleet_Docked"}
 	# 嚴格優先序：1. 海戰（預留）> 2. 整修中 > 3. 危船警戒 > 4. 自動航線 > 5. 航行 / 停泊
-	var in_combat: bool = false
-	if in_combat:
+	if fl.in_combat:
 		return {"kind": "combat", "seal": "戰", "label": "海戰", "color_key": "vermilion_red", "icon_key": "UI_Icon_Fleet_Combat"}
 	if _world != null and fl.status == Fleet.STATUS_DOCKED and fl.is_repairing(_world.current_tick()):
 		return {"kind": "repairing", "seal": "修", "label": "整修", "color_key": "bronze_gold", "icon_key": "UI_Icon_Fleet_Repairing"}
@@ -2497,6 +2500,10 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"cargo_fill_text": format_frac_pct(fill_bf, 0),
 		"cur_crew": int(crew_sum["cur_crew"]),
 		"max_crew": int(crew_sum["max_crew"]),
+		"armory_pts": fl.armory_pts,
+		"armory_cap": fl.armory_pts_cap,
+		"in_combat": fl.in_combat,
+		"battle_id": battle_id_for_player_fleet(fl.fleet_id) if fl.in_combat else "",
 	}
 
 
@@ -5318,6 +5325,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"npc_trader_name_seed": _npc_trader_name_seed,
 		"npc_trader_name_map": _npc_trader_name_map.duplicate(true),
 		"visited_port_ids": _visited_port_ids.keys(),
+		"stage2_notice_state": _notice_save_state(),
 	}
 
 
@@ -5402,6 +5410,7 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 			if not vp_s.is_empty():
 				_visited_port_ids[vp_s] = true
 	_refresh_visited_ports()
+	_notice_restore_state(ui_st.get("stage2_notice_state", null))
 
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
 	_refresh_port_tiers()
@@ -8544,3 +8553,635 @@ func build_broker_guild_ui_data(
 		"active_buy_order_count": all_orders_raw.size(),
 		"player_silver_text": format_player_silver_2dp(),
 	}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# G9B Stage 2 Batch 3：海戰／酒館／軍械／商行訊息匣門面（純整數／BigFrac，零浮點）
+# ═══════════════════════════════════════════════════════════════════════════
+
+## 訊息匣最多保留筆數（UI 表現層上限；超過時丟棄最舊已讀者，否則最舊者）。
+## 戰報內部船艦代號（含底線之英數字串）樣式與顯示用詞。
+const SHIP_ID_TOKEN_PATTERN: String = "[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+"
+const SHIP_ID_MINE_PREFIX: String = "player_"
+const NOTICE_SHIP_MINE_LABEL: String = "我方船艦"
+const NOTICE_SHIP_ENEMY_LABEL: String = "海寇船艦"
+const NOTICE_QUEUE_MAX: int = 40
+## 酒館招募單次按鈕人數預設（UI 預設值，待定可調）。
+const TAVERN_RECRUIT_STEP_DEFAULT: int = 5
+## 自動補軍械單價上限調整步進（占預設上限之百分比，整數；UI 偏好）。
+const ARMORY_CAP_STEP_PCT: int = 25
+## 霰彈可用最大距離來源鍵（取 NavalCombat 設定 mid_cannon_range）。
+const GRAPE_RANGE_CFG_KEY: String = "mid_cannon_range"
+## 百分比分母（整數換算）。
+const PCT_DEN: int = 100
+## 訊息類型代碼。
+const NOTICE_KIND_BATTLE_START: String = "battle_start"
+const NOTICE_KIND_BATTLE_END: String = "battle_end"
+const NOTICE_KIND_PROCUREMENT: String = "procurement"
+const NOTICE_KIND_GOVERNOR: String = "governor"
+const NOTICE_KIND_SHIP_READY: String = "ship_ready"
+## 戰報結果中文（對應 NavalCombat 報表 outcome 代碼）。
+const BATTLE_OUTCOME_LABELS: Dictionary = {
+	"victory": "大捷擊潰海寇",
+	"breakout": "斷後突圍逃離",
+	"defeat": "全隊覆沒",
+	"disengaged": "脫離戰場",
+	"ransomed": "破財議和",
+}
+
+var _notices: Array = []
+var _notice_seq: int = 0
+var _notice_seen_battle_end: Dictionary = {}
+var _notice_seen_battle_start: Dictionary = {}
+var _notice_seen_orders: Dictionary = {}
+var _notice_seen_governor: Dictionary = {}
+var _notice_seen_ship_ready: Dictionary = {}
+var _notice_seeded: bool = false
+var _combat_collapsed: bool = false
+var _combat_focus_battle_id: String = ""
+
+
+func _player_type_str() -> String:
+	return String(Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER])
+
+
+func _battle_is_player(b: Object) -> bool:
+	return b != null and String(b.get("merchant_owner_type")) == _player_type_str() \
+		and String(b.get("merchant_owner_id")) == _player_id
+
+
+func _report_is_player(rep: Dictionary) -> bool:
+	return String(rep.get("merchant_owner_type", "")) == _player_type_str() \
+		and String(rep.get("merchant_owner_id", "")) == _player_id
+
+
+func _combat_cfg_int(key: String, fallback: int) -> int:
+	if _world == null or _world.naval_combat() == null:
+		return fallback
+	return int((_world.naval_combat().config() as Dictionary).get(key, fallback))
+
+
+# ── 海戰查詢 ────────────────────────────────────────────────────────────────
+
+func player_active_battle_ids() -> Array:
+	var out: Array = []
+	if _world == null or _world.naval_combat() == null:
+		return out
+	for b_v in _world.naval_combat().active_battles():
+		if _battle_is_player(b_v):
+			out.append(String(b_v.battle_id))
+	return out
+
+
+func combat_collapsed() -> bool:
+	return _combat_collapsed
+
+
+func set_combat_collapsed(v: bool) -> void:
+	_combat_collapsed = v
+
+
+func combat_focus_battle_id() -> String:
+	var ids: Array = player_active_battle_ids()
+	if ids.is_empty():
+		return ""
+	if ids.has(_combat_focus_battle_id):
+		return _combat_focus_battle_id
+	return String(ids[0])
+
+
+func set_combat_focus_battle(battle_id: String) -> void:
+	_combat_focus_battle_id = battle_id
+
+
+func battle_id_for_player_fleet(fleet_id: String) -> String:
+	if _world == null or _world.naval_combat() == null:
+		return ""
+	var b: Object = _world.naval_combat().get_battle_for_fleet(fleet_id)
+	if b != null and _battle_is_player(b):
+		return String(b.battle_id)
+	return ""
+
+
+func _combat_ship_x_int(s: Object) -> int:
+	return BigFrac.round_half_up_int(s.x as Array)
+
+
+func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int) -> Dictionary:
+	var max_h: int = maxi(1, int(s.max_hull_raw))
+	var hull_pct: int = clampi((int(s.hull_raw) * PCT_DEN) / max_h, 0, PCT_DEN)
+	return {
+		"ship_id": String(s.ship_id),
+		"name_zh": "%s 第%d艘" % [ship_name_zh(String(s.ship_type_id)), idx + 1],
+		"x": _combat_ship_x_int(s),
+		"hull_pct": hull_pct,
+		"hull_text": "%d%%" % hull_pct,
+		"sail_pct": clampi(int(s.sail_hp), 0, PCT_DEN),
+		"sail_text": "%d%%" % clampi(int(s.sail_hp), 0, PCT_DEN),
+		"crew": int(s.crew),
+		"armory_share": fleet_armory_share,
+		"status": String(s.status),
+		"order": String(s.order),
+		"ammo": String(s.ammo),
+	}
+
+
+## 戰況視圖（供海戰面板；不含任何跨城情報）。距離 D＝我方在場艦與海寇在場艦之最近整數距離。
+func naval_combat_view(battle_id: String) -> Dictionary:
+	if _world == null or _world.naval_combat() == null:
+		return {"ok": false}
+	var b: Object = _world.naval_combat().get_battle(battle_id)
+	if b == null or not _battle_is_player(b):
+		return {"ok": false}
+	var nc = _world.naval_combat()
+	var cfg: Dictionary = nc.config()
+	var active_p: Array = []
+	var escaped_p: Array = []
+	var active_e: Array = []
+	var cap_pts: int = 0
+	var fl_o: Fleet.FleetInstance = _world.fleet_registry().get_fleet(String(b.merchant_fleet_id)) \
+		if _world.fleet_registry().has_fleet(String(b.merchant_fleet_id)) else null
+	if fl_o != null:
+		cap_pts = fl_o.armory_pts_cap
+	var act_cnt: int = 0
+	for s_v in b.merchant_ships:
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+			act_cnt += 1
+	var share: int = int(b.merchant_armory_pts) / maxi(1, act_cnt)
+	var idx: int = 0
+	for s_v in b.merchant_ships:
+		var v: Dictionary = _combat_ship_view(s_v, idx, share)
+		idx += 1
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+			active_p.append(v)
+		elif String(s_v.status) == NavalCombatMod.SHIP_ESCAPED:
+			escaped_p.append(v)
+	idx = 0
+	for s_v in b.pirate_ships:
+		var v2: Dictionary = _combat_ship_view(s_v, idx, 0)
+		idx += 1
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+			active_e.append(v2)
+	var nearest: int = -1
+	for pv in active_p:
+		for ev in active_e:
+			var d: int = absi(int(pv["x"]) - int(ev["x"]))
+			if nearest < 0 or d < nearest:
+				nearest = d
+	var grape_rng: int = int(cfg.get(GRAPE_RANGE_CFG_KEY, 0))
+	return {
+		"ok": true,
+		"battle_id": String(b.battle_id),
+		"location_label": String(b.location_label),
+		"pirate_name": String(b.pirate_name_zh),
+		"rounds": int(b.rounds_elapsed),
+		"auto_delegate": bool(b.auto_delegate),
+		"ransom_pending": bool(b.pending_ransom),
+		"axis_min": int(cfg.get("axis_min", 0)),
+		"axis_max": int(cfg.get("axis_max", 0)),
+		"band_boarding": int(cfg.get("boarding_range", 0)),
+		"band_mid": int(cfg.get("mid_cannon_range", 0)),
+		"band_long": int(cfg.get("long_cannon_range", 0)),
+		"nearest_distance": nearest,
+		"grape_allowed": nearest >= 0 and nearest <= grape_rng,
+		"grape_range": grape_rng,
+		"armory_pts": int(b.merchant_armory_pts),
+		"armory_cap": cap_pts,
+		"player_ships": active_p,
+		"escaped_ships": escaped_p,
+		"enemy_ships": active_e,
+	}
+
+
+func naval_combat_set_ship_order(battle_id: String, ship_id: String, order: String) -> bool:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return false
+	return _world.naval_combat().set_ship_order(battle_id, ship_id, order)
+
+
+func naval_combat_set_ship_ammo(battle_id: String, ship_id: String, ammo: String) -> bool:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return false
+	return _world.naval_combat().set_ship_ammo(battle_id, ship_id, ammo)
+
+
+func naval_combat_set_fleet_order(battle_id: String, order: String) -> int:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return 0
+	return _world.naval_combat().set_fleet_order(battle_id, order)
+
+
+func naval_combat_set_fleet_ammo(battle_id: String, ammo: String) -> int:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return 0
+	return _world.naval_combat().set_fleet_ammo(battle_id, ammo)
+
+
+func naval_combat_set_auto_delegate(battle_id: String, on: bool) -> bool:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return false
+	return _world.naval_combat().set_auto_delegate(battle_id, on)
+
+
+func naval_combat_request_ransom(battle_id: String) -> bool:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return false
+	return _world.naval_combat().request_ransom(battle_id)
+
+
+func _battle_owned(battle_id: String) -> bool:
+	return _battle_is_player(_world.naval_combat().get_battle(battle_id))
+
+
+## 單筆戰報（僅限我方）之展示資料：件數採全形「性質（數字）」，金額固定兩位小數。
+## 戰報摘要去內部代號：我方沉沒船艦 id 顯示為「我方船艦」，其餘內部船 id 顯示為「海寇船艦」。
+func _sanitize_summary_lines(rep: Dictionary) -> Array:
+	var mine: Dictionary = {}
+	for sid_v in (rep.get("merchant_ships_sunk", []) as Array):
+		mine[String(sid_v)] = true
+	var rx := RegEx.new()
+	rx.compile(SHIP_ID_TOKEN_PATTERN)
+	var out: Array = []
+	for ln_v in (rep.get("summary_lines", []) as Array):
+		var ln: String = String(ln_v)
+		var parts: Array = []
+		for m in rx.search_all(ln):
+			parts.append(m)
+		for i in range(parts.size() - 1, -1, -1):
+			var m2: RegExMatch = parts[i]
+			var tok: String = m2.get_string()
+			var repl: String = NOTICE_SHIP_MINE_LABEL if (mine.has(tok) or tok.begins_with(SHIP_ID_MINE_PREFIX)) else NOTICE_SHIP_ENEMY_LABEL
+			ln = ln.substr(0, m2.get_start()) + repl + ln.substr(m2.get_end())
+		out.append(ln)
+	return out
+
+
+func battle_report_view(battle_id: String) -> Dictionary:
+	if _world == null or _world.naval_combat() == null:
+		return {"ok": false}
+	for rep_v in _world.naval_combat().battle_reports():
+		var rep: Dictionary = rep_v
+		if String(rep.get("battle_id", "")) != battle_id:
+			continue
+		if not _report_is_player(rep):
+			return {"ok": false}
+		var loss_rows: Array = []
+		var lost_d: Dictionary = rep.get("cargo_lost_raw_by_good", {}) as Dictionary
+		var gkeys: Array = lost_d.keys()
+		gkeys.sort()
+		for g_v in gkeys:
+			loss_rows.append("%s（%s）" % [good_name_zh(String(g_v)), format_qty_raw(int(lost_d[g_v]), 0)])
+		var out_code: String = String(rep.get("outcome", ""))
+		return {
+			"ok": true,
+			"battle_id": battle_id,
+			"outcome_code": out_code,
+			"outcome_zh": String(BATTLE_OUTCOME_LABELS.get(out_code, out_code)),
+			"location_label": String(rep.get("location_label", "")),
+			"pirate_name": String(rep.get("pirate_name_zh", "")),
+			"rounds": int(rep.get("rounds_elapsed", 0)),
+			"ended_tick": int(rep.get("ended_tick", 0)),
+			"count_rows": [
+				"擊沉（%d）" % (rep.get("pirate_ships_sunk", []) as Array).size(),
+				"生擒（%d）" % (rep.get("pirate_ships_captured", []) as Array).size(),
+				"我方沉沒（%d）" % (rep.get("merchant_ships_sunk", []) as Array).size(),
+			],
+			"merchant_crew_lost": int(rep.get("merchant_crew_lost", 0)),
+			"pirate_crew_lost": int(rep.get("pirate_crew_lost", 0)),
+			"captured_crew_joined": int(rep.get("captured_crew_joined", 0)),
+			"armory_spent_pts": int(rep.get("armory_spent_pts", 0)),
+			"loot_rows": loss_rows,
+			"bounty_text": "%s 兩" % format_money_raw(int(rep.get("bounty_paid_raw", 0)), 2),
+			"ransom_text": "%s 兩" % format_money_raw(int(rep.get("ransom_cash_raw", 0)), 2),
+			"cargo_lost_text": "%s 兩" % format_money_raw(int(rep.get("cargo_lost_cost_raw", 0)), 2),
+			"ransom_paid": int(rep.get("ransom_cash_raw", 0)) > 0,
+			"standing_points": int(rep.get("standing_points_awarded", 0)),
+			"summary_lines": _sanitize_summary_lines(rep),
+		}
+	return {"ok": false}
+
+
+func latest_player_battle_report_id() -> String:
+	if _world == null or _world.naval_combat() == null:
+		return ""
+	var reps: Array = _world.naval_combat().battle_reports()
+	for i in range(reps.size() - 1, -1, -1):
+		if _report_is_player(reps[i] as Dictionary):
+			return String((reps[i] as Dictionary).get("battle_id", ""))
+	return ""
+
+
+# ── 酒館／軍械 ──────────────────────────────────────────────────────────────
+
+func armory_cap_default_raw() -> int:
+	if _world == null or _world.tavern_manager() == null:
+		return 0
+	var cfg: Dictionary = _world.tavern_manager().config()
+	var bf: Array = cfg.get("default_auto_armory_max_unit_price", BigFrac.zero()) as Array
+	return BigFrac.floor_int(BigFrac.mul(bf, BigFrac.from_int(money_scale())))
+
+
+func tavern_view(port_id: String) -> Dictionary:
+	if _world == null or _world.tavern_manager() == null or not has_live_port_access(port_id):
+		return {"ok": false}
+	var tv = _world.tavern_manager()
+	var pool_v: Variant = tv.get_pool(port_id)
+	var pool: Dictionary = pool_v as Dictionary if pool_v is Dictionary else {"available": 0, "cap": 0, "daily_regen": 0}
+	var fleets: Array = []
+	for fl_v in docked_player_fleets_at(port_id):
+		var fl: Fleet.FleetInstance = fl_v
+		var cap_raw: int = fl.auto_armory_max_unit_price_raw if fl.auto_armory_max_unit_price_raw > 0 else armory_cap_default_raw()
+		fleets.append({
+			"fleet_id": fl.fleet_id,
+			"display_name": fleet_display_name(fl),
+			"cur_crew": fl.total_crew,
+			"max_crew": fl.total_max_crew,
+			"min_crew": fl.total_min_crew,
+			"armory_pts": fl.armory_pts,
+			"armory_cap": fl.armory_pts_cap,
+			"auto_recruit_mode": fl.auto_recruit_mode,
+			"auto_armory": fl.auto_armory_enabled,
+			"armory_price_cap_raw": cap_raw,
+			"armory_price_cap_text": "%s 兩" % format_money_raw(cap_raw, 2),
+			"in_combat": fl.in_combat,
+		})
+	var rumors: Array = []
+	var rumor_src: Array = tv.pirate_rumors_for_port(_world, port_id) if not fleets.is_empty() else []
+	for r_v in rumor_src:
+		var r: Dictionary = r_v
+		rumors.append({
+			"band_id": String(r["band_id"]),
+			"text": "%s 出沒於%s" % [String(r["name_zh_tw"]), String(r["chokepoint_name_zh"])],
+			"hops": int(r["hops"]),
+			"ship_count": int(r["ship_count"]),
+			"deterrence": int(r["deterrence"]),
+		})
+	return {
+		"ok": true,
+		"port_id": port_id,
+		"city_name": node_name_zh(port_id),
+		"pool_available": int(pool.get("available", 0)),
+		"pool_cap": int(pool.get("cap", 0)),
+		"pool_regen": int(pool.get("daily_regen", 0)),
+		"fee_one_raw": tv.recruit_fee_raw_for(1),
+		"fee_one_text": "%s 兩" % format_money_raw(tv.recruit_fee_raw_for(1), 2),
+		"pts_per_weapon": int(tv.config().get("armory_pts_per_weapon_unit", 0)),
+		"fleets": fleets,
+		"rumors": rumors,
+	}
+
+
+func tavern_recruit(fleet_id: String, count: int) -> Dictionary:
+	if _world == null or _world.tavern_manager() == null:
+		return {"ok": false, "message": "尚無進行中的遊戲"}
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return {"ok": false, "message": "找不到本號船隊"}
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null or not has_docked_player_fleet_at(String(fl.current_port_id)):
+		return {"ok": false, "message": "船隊須停泊於港口才能招募"}
+	return _world.tavern_manager().recruit_sailors(_world, fleet_id, count, "", _world.current_tick())
+
+
+func tavern_resupply_armory(fleet_id: String) -> Dictionary:
+	if _world == null or _world.tavern_manager() == null:
+		return {"ok": false, "message": "尚無進行中的遊戲"}
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return {"ok": false, "message": "找不到本號船隊"}
+	var cap_raw: int = fl.auto_armory_max_unit_price_raw if fl.auto_armory_max_unit_price_raw > 0 else armory_cap_default_raw()
+	return _world.tavern_manager().supply_fleet_armory(_world, fleet_id, 0, cap_raw, _world.current_tick())
+
+
+func tavern_set_auto_recruit(fleet_id: String, mode: String) -> bool:
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	return fl != null and fl.set_auto_recruit_mode(mode)
+
+
+func tavern_set_auto_armory(fleet_id: String, enabled: bool, cap_raw: int = -1) -> bool:
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return false
+	var use_cap: int = cap_raw if cap_raw > 0 else (fl.auto_armory_max_unit_price_raw if fl.auto_armory_max_unit_price_raw > 0 else armory_cap_default_raw())
+	fl.set_auto_armory(enabled, use_cap)
+	return true
+
+
+## 調整自動補軍械單價上限（direction：+1 / -1），下限為一個步進。
+func tavern_step_armory_cap(fleet_id: String, direction: int) -> int:
+	var fl: Fleet.FleetInstance = _player_fleet_or_null(fleet_id)
+	if fl == null:
+		return 0
+	var cur: int = fl.auto_armory_max_unit_price_raw if fl.auto_armory_max_unit_price_raw > 0 else armory_cap_default_raw()
+	var step: int = maxi(1, (armory_cap_default_raw() * ARMORY_CAP_STEP_PCT) / PCT_DEN)
+	var nxt: int = maxi(step, cur + step * direction)
+	fl.set_auto_armory(fl.auto_armory_enabled, nxt)
+	return nxt
+
+
+func _player_fleet_or_null(fleet_id: String) -> Fleet.FleetInstance:
+	for fl_v in all_player_fleets():
+		if (fl_v as Fleet.FleetInstance).fleet_id == fleet_id:
+			return fl_v
+	return null
+
+
+## 大海圖海寇出沒標記：僅限本號有停泊船隊之港口鄰近風聲所涵蓋之海寇（戰爭迷霧），回傳 [{band_id,node_id,name,ship_count}]。
+func visible_pirate_patrols() -> Array:
+	var out: Array = []
+	if _world == null or _world.tavern_manager() == null:
+		return out
+	var seen: Dictionary = {}
+	for fl_v in all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+			continue
+		for r_v in _world.tavern_manager().pirate_rumors_for_port(_world, String(fl.current_port_id)):
+			var r: Dictionary = r_v
+			var bid: String = String(r["band_id"])
+			if seen.has(bid):
+				continue
+			seen[bid] = true
+			out.append({
+				"band_id": bid,
+				"node_id": String(r["chokepoint_id"]),
+				"name": String(r["name_zh_tw"]),
+				"ship_count": int(r["ship_count"]),
+			})
+	return out
+
+
+# ── 商行訊息匣（NotificationCenter）───────────────────────────────────────────
+
+func notices_all() -> Array:
+	return _notices
+
+
+func notices_unread_count() -> int:
+	var n: int = 0
+	for nt_v in _notices:
+		if not bool((nt_v as Dictionary).get("read", false)):
+			n += 1
+	return n
+
+
+func notice_mark_read(nid: int) -> void:
+	for nt_v in _notices:
+		var nt: Dictionary = nt_v
+		if int(nt.get("nid", -1)) == nid:
+			nt["read"] = true
+
+
+func notice_by_id(nid: int) -> Dictionary:
+	for nt_v in _notices:
+		if int((nt_v as Dictionary).get("nid", -1)) == nid:
+			return nt_v
+	return {}
+
+
+func _push_notice(kind: String, title: String, body: String, target_kind: String, target_id: String) -> void:
+	_notice_seq += 1
+	_notices.append({
+		"nid": _notice_seq,
+		"tick": _world.current_tick() if _world != null else 0,
+		"kind": kind,
+		"title": title,
+		"body": body,
+		"target_kind": target_kind,
+		"target_id": target_id,
+		"read": false,
+	})
+	while _notices.size() > NOTICE_QUEUE_MAX:
+		var drop_i: int = 0
+		for i in range(_notices.size()):
+			if bool((_notices[i] as Dictionary).get("read", false)):
+				drop_i = i
+				break
+		_notices.remove_at(drop_i)
+
+
+## 每刻輪詢：海戰起訖、官府急單（僅第一級即時可見港）、首次受封特許商、新船竣工待領。僅推送訊息，不強制彈窗。
+func _poll_notices() -> int:
+	if _world == null:
+		return 0
+	var before: int = _notice_seq
+	var seed_only: bool = not _notice_seeded
+	if _world.naval_combat() != null:
+		for b_v in _world.naval_combat().active_battles():
+			if not _battle_is_player(b_v):
+				continue
+			var bid: String = String(b_v.battle_id)
+			if not _notice_seen_battle_start.has(bid):
+				_notice_seen_battle_start[bid] = true
+				if not seed_only:
+					_push_notice(NOTICE_KIND_BATTLE_START, "海上遇襲",
+						"%s 於%s遭遇交戰，可開戰況面板指揮。" % [String(b_v.pirate_name_zh), String(b_v.location_label)],
+						"battle_live", bid)
+		for rep_v in _world.naval_combat().battle_reports():
+			var rep: Dictionary = rep_v
+			var rid: String = String(rep.get("battle_id", ""))
+			if _notice_seen_battle_end.has(rid):
+				continue
+			_notice_seen_battle_end[rid] = true
+			if seed_only or not _report_is_player(rep):
+				continue
+			var oc: String = String(rep.get("outcome", ""))
+			_push_notice(NOTICE_KIND_BATTLE_END, "海戰戰報",
+				"%s：%s" % [String(rep.get("location_label", "")), String(BATTLE_OUTCOME_LABELS.get(oc, oc))],
+				"battle_report", rid)
+	for cid_v in _world.list_city_ids():
+		var cid: String = String(cid_v)
+		if port_visibility_tier(cid) != VISIBILITY_TIER_LIVE:
+			continue
+		var sim: SingleCitySimulation = _world.get_city(cid)
+		if sim == null:
+			continue
+		var bo_book: BuyOrders = sim.buy_order_book()
+		if bo_book == null or bo_book.is_empty():
+			continue
+		for o_v in bo_book.list_active_orders():
+			var o: Dictionary = o_v
+			if String(o.get("purpose", "")) != BuyOrders.PURPOSE_OFFICIAL_PROCUREMENT:
+				continue
+			var oid: String = String(o.get("order_id", ""))
+			if oid.is_empty() or _notice_seen_orders.has(oid):
+				continue
+			_notice_seen_orders[oid] = true
+			if not seed_only:
+				_push_notice(NOTICE_KIND_PROCUREMENT, "官府急單",
+					"%s 張貼新急單：%s。" % [node_name_zh(cid), good_name_zh(String(o.get("good_id", "")))],
+					"port", cid)
+		if _world.polity_governance() != null and not _notice_seen_governor.has(cid):
+			var gv: Variant = _world.polity_governance().governor_of_city(cid)
+			if gv is Array and (gv as Array).size() >= 2 and String((gv as Array)[0]) == _player_type_str() and String((gv as Array)[1]) == _player_id:
+				_notice_seen_governor[cid] = true
+				if not seed_only:
+					_push_notice(NOTICE_KIND_GOVERNOR, "受封特許商",
+						"本號受封為%s特許商。" % node_name_zh(cid), "yamen", cid)
+	for od_v in _world.list_shipbuilding_orders(null, _player_account_ref, Shipbuilding.STATUS_READY_FOR_PICKUP):
+		var od: Dictionary = od_v
+		var sid: String = String(od.get("order_id", ""))
+		if sid.is_empty() or _notice_seen_ship_ready.has(sid):
+			continue
+		_notice_seen_ship_ready[sid] = true
+		if not seed_only:
+			_push_notice(NOTICE_KIND_SHIP_READY, "新船竣工",
+				"%s 已竣工，請至船塢領船。" % ship_name_zh(String(od.get("ship_type_id", ""))),
+				"shipyard", String(od.get("port_id", "")))
+	_notice_seeded = true
+	return _notice_seq - before
+
+
+func _notice_save_state() -> Dictionary:
+	return {
+		"notices": _notices.duplicate(true),
+		"notice_seq": _notice_seq,
+		"seen_battle_end": _notice_seen_battle_end.keys(),
+		"seen_battle_start": _notice_seen_battle_start.keys(),
+		"seen_orders": _notice_seen_orders.keys(),
+		"seen_governor": _notice_seen_governor.keys(),
+		"seen_ship_ready": _notice_seen_ship_ready.keys(),
+		"combat_collapsed": _combat_collapsed,
+		"combat_focus_battle_id": _combat_focus_battle_id,
+	}
+
+
+func _notice_restore_state(st_v: Variant) -> void:
+	_notices = []
+	_notice_seq = 0
+	_notice_seen_battle_end = {}
+	_notice_seen_battle_start = {}
+	_notice_seen_orders = {}
+	_notice_seen_governor = {}
+	_notice_seen_ship_ready = {}
+	_combat_collapsed = false
+	_combat_focus_battle_id = ""
+	_notice_seeded = false
+	if not (st_v is Dictionary):
+		return
+	var st: Dictionary = st_v
+	for nt_v in (st.get("notices", []) as Array):
+		var nt: Dictionary = nt_v as Dictionary
+		_notices.append({
+			"nid": int(nt.get("nid", 0)),
+			"tick": int(nt.get("tick", 0)),
+			"kind": String(nt.get("kind", "")),
+			"title": String(nt.get("title", "")),
+			"body": String(nt.get("body", "")),
+			"target_kind": String(nt.get("target_kind", "")),
+			"target_id": String(nt.get("target_id", "")),
+			"read": bool(nt.get("read", false)),
+		})
+	_notice_seq = int(st.get("notice_seq", _notices.size()))
+	for k in (st.get("seen_battle_end", []) as Array):
+		_notice_seen_battle_end[String(k)] = true
+	for k in (st.get("seen_battle_start", []) as Array):
+		_notice_seen_battle_start[String(k)] = true
+	for k in (st.get("seen_orders", []) as Array):
+		_notice_seen_orders[String(k)] = true
+	for k in (st.get("seen_governor", []) as Array):
+		_notice_seen_governor[String(k)] = true
+	for k in (st.get("seen_ship_ready", []) as Array):
+		_notice_seen_ship_ready[String(k)] = true
+	_combat_collapsed = bool(st.get("combat_collapsed", false))
+	_combat_focus_battle_id = String(st.get("combat_focus_battle_id", ""))
+	_notice_seeded = st.has("notices")

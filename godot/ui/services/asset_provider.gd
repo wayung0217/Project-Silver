@@ -278,6 +278,16 @@ func yamen_treasury_modal_rect_cfg() -> Dictionary:
 	}
 
 
+## G9B 通用彈窗矩形設定：讀取 `<prefix>_x/_y/_width/_height`（整數；缺省採大型彈窗標準矩形）。
+func modal_rect_cfg_by_prefix(prefix: String) -> Dictionary:
+	return {
+		"x": int(_config.get("%s_x" % prefix, 40)),
+		"y": int(_config.get("%s_y" % prefix, 80)),
+		"w": int(_config.get("%s_width" % prefix, 1480)),
+		"h": int(_config.get("%s_height" % prefix, 960)),
+	}
+
+
 func broker_guild_modal_rect_cfg() -> Dictionary:
 	return {
 		"x": int(_config.get("broker_guild_modal_x", 40)),

@@ -9,6 +9,7 @@ signal selected_fleet_changed(fleet_id: String)
 signal open_modal_requested(modal_id: String)
 signal open_shipyard_requested(port_id: String, fleet_id: String)
 signal good_focused(good_id: String)
+signal open_naval_combat_requested(battle_id: String)
 signal world_state_mutated(status_msg: String)
 
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -44,7 +45,9 @@ const BOTTOM_SAFE_MARGIN_PX: float = 10.0
 const MIN_SIDEBAR_HEIGHT_PX: float = 340.0
 const LIST_CHROME_HEIGHT_PX: float = 228.0
 const LIST_EMPTY_BODY_HEIGHT_PX: float = 100.0
-const LIST_CARD_EST_HEIGHT_PX: float = 135.0
+const LIST_CARD_EST_HEIGHT_PX: float = 164.0
+## 艦列卡水手／軍械統計圖示邊長（px）。
+const LIST_STAT_ICON_PX: int = 18
 const LIST_CARD_SEP_PX: float = 8.0
 const STATUS_EST_HEIGHT_PX: float = 1006.0
 const SHIP_ICON_SIZE: int = 28
@@ -524,6 +527,30 @@ func _ensure_valid_selected_fleet() -> void:
 	_selected_fleet_id = (fleets[0] as Fleet.FleetInstance).fleet_id
 
 
+func _make_stat_row(icon_key: String, lbl: Label) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var ic := TextureRect.new()
+	ic.texture = _assets.get_scaled_icon_texture(icon_key, LIST_STAT_ICON_PX)
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(float(LIST_STAT_ICON_PX), float(LIST_STAT_ICON_PX))
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_to_group("ui_decorative")
+	row.add_child(ic)
+	row.add_child(lbl)
+	return row
+
+
+## 艦列卡點選：選中該隊；若處於海戰狀態則一併請求開啟戰況面板。
+func _on_list_card_picked(fid: String) -> void:
+	select_fleet(fid, true)
+	if _session != null:
+		var bid: String = _session.battle_id_for_player_fleet(fid)
+		if not bid.is_empty():
+			open_naval_combat_requested.emit(bid)
+
+
 func select_fleet(fleet_id: String, switch_to_status: bool = true) -> void:
 	var changed: bool = (_selected_fleet_id != fleet_id)
 	_selected_fleet_id = fleet_id
@@ -770,7 +797,7 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	else:
 		_tb.style_compact_secondary_button(btn_pick, [8, 2])
 	UIMotion.attach_button_feedback(btn_pick)
-	btn_pick.pressed.connect(func() -> void: call_deferred("select_fleet", fid, true))
+	btn_pick.pressed.connect(func() -> void: call_deferred("_on_list_card_picked", fid))
 	row1.add_child(btn_pick)
 
 	var state_icon := TextureRect.new()
@@ -803,10 +830,18 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	vb.add_child(cargo_bar)
 
 	var crew_lbl := Label.new()
+	crew_lbl.name = "CrewLabel_" + fid
 	crew_lbl.add_theme_font_size_override("font_size", 12)
 	crew_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(crew_lbl)
-	vb.add_child(crew_lbl)
+	vb.add_child(_make_stat_row("UI_Icon_Stat_Crew", crew_lbl))
+
+	var armory_lbl := Label.new()
+	armory_lbl.name = "ArmoryLabel_" + fid
+	armory_lbl.add_theme_font_size_override("font_size", 12)
+	armory_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_tb.apply_numeric_font(armory_lbl)
+	vb.add_child(_make_stat_row("UI_Icon_Stat_Armory", armory_lbl))
 
 	_list_card_caches[fid] = {
 		"card": card,
@@ -816,6 +851,7 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 		"hull_bar": hull_bar,
 		"cargo_bar": cargo_bar,
 		"crew_lbl": crew_lbl,
+		"armory_lbl": armory_lbl,
 		"last_sel": is_sel,
 		"last_icon_key": icon_key,
 	}
@@ -860,6 +896,10 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 		int(card_d["ship_count"]),
 		int(card_d["cur_crew"]),
 		int(card_d["max_crew"]),
+	]
+	(cc["armory_lbl"] as Label).text = "軍械 %d / %d 點" % [
+		int(card_d.get("armory_pts", 0)),
+		int(card_d.get("armory_cap", 0)),
 	]
 
 

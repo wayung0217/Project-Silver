@@ -16,6 +16,8 @@ extends SceneTree
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
+const NavalCombat = preload("res://core/world/naval_combat.gd")
 
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
@@ -50,11 +52,27 @@ const ALL_SCENES: Array[String] = [
 	"broker_guild",
 	"system_menu",
 	"save_load",
+	"naval_combat",
+	"tavern",
+	"battle_report",
 	"widget_gallery",
 ]
 
 const NON_HOME_FALLBACK_PORT: String = "yazhou"
 const SETTLE_FRAMES: int = 5
+## Stage 2 截圖播種（視覺用資料，非遊戲數值）：普通態海寇艘數、壓力態海寇艘數與我方艦艇數、壓力態撤離待命艘數、播種用海寇名與海域、戰報結算最大 Tick。
+const S2_PIRATE_SHIPS_NORMAL: int = 1
+const S2_PIRATE_SHIPS_STRESS: int = 4
+const S2_PLAYER_SHIPS_STRESS: int = 4
+const S2_ESCAPED_STRESS: int = 1
+const S2_PIRATE_BAND_ID: String = "snapshot_band"
+const S2_PIRATE_NAME: String = "南澳海寇"
+const S2_LOCATION_LABEL: String = "南澳外海"
+const S2_BUCKET_ID: int = 1
+const S2_CIRCLE_GOV_ID: String = "circle_ming"
+const S2_REPORT_MAX_TICKS: int = 400
+const S2_NOTICE_COUNT_NORMAL: int = 1
+const S2_NOTICE_COUNT_STRESS: int = 3
 const MIN_STDDEV_THRESHOLD: float = 1.0
 const MIN_MEAN_LUMA_THRESHOLD: float = 1.0
 const SAMPLE_STRIDE: int = 8
@@ -491,6 +509,63 @@ func _seed_snapshot_saves(sess: GameSession, state_tag: String) -> void:
 
 
 
+## Stage 2 截圖播種：world_map_hud 推送訊息橫幅；其他場景先標已讀；naval_combat 起一場海戰；battle_report 把海戰跑到結束。
+func _stage2_prepare_scene(ws: Control, scene_key: String, state_tag: String) -> void:
+	var sess: GameSession = _current_session
+	if sess == null or sess.world() == null:
+		return
+	if scene_key == "world_map_hud":
+		if state_tag != "empty":
+			var n_cnt: int = S2_NOTICE_COUNT_NORMAL if state_tag == "normal" else S2_NOTICE_COUNT_STRESS
+			for i in range(n_cnt):
+				sess._push_notice("snapshot", "商行訊息（%d）" % (i + 1), "官府於港口發布急單，可前往市舶司查看。", "yamen", sess.player_home_port_id())
+		(ws.call("get_notice_feed") as Control).call("refresh")
+		return
+	for n_v in sess.notices_all():
+		sess.notice_mark_read(int((n_v as Dictionary)["nid"]))
+	(ws.call("get_notice_feed") as Control).call("refresh")
+	if scene_key == "naval_combat" and state_tag != "empty":
+		if sess.player_active_battle_ids().is_empty():
+			_stage2_start_battle(sess, state_tag)
+		ws.call("refresh_ui")
+	elif scene_key == "battle_report" and state_tag != "empty":
+		for _t in range(S2_REPORT_MAX_TICKS):
+			if sess.player_active_battle_ids().is_empty():
+				break
+			sess.step_tick()
+		ws.call("refresh_ui")
+
+
+func _stage2_start_battle(sess: GameSession, state_tag: String) -> void:
+	var world = sess.world()
+	var best: Fleet.FleetInstance = null
+	for fl_v in sess.all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.status == Fleet.STATUS_DOCKED and (best == null or fl.ships.size() > best.ships.size()):
+			best = fl
+	if best == null:
+		return
+	var stress: bool = state_tag == "stress"
+	var src: Dictionary = best.ships[0] as Dictionary
+	if stress and best.ships.size() < S2_PLAYER_SHIPS_STRESS:
+		var grown: Array = best.ships.duplicate()
+		while grown.size() < S2_PLAYER_SHIPS_STRESS:
+			var mk_p: Dictionary = Fleet.make_ship("snap_pl_%d" % grown.size(), src["ship_type"], src["crew_count"], src["hull_scale"])
+			grown.append(mk_p["ship"])
+		best.replace_ships(grown)
+	var pir: Array = []
+	var pn: int = S2_PIRATE_SHIPS_STRESS if stress else S2_PIRATE_SHIPS_NORMAL
+	for i in range(pn):
+		pir.append(Fleet.make_ship("snap_pir_%d" % i, src["ship_type"], src["crew_count"], src["hull_scale"])["ship"])
+	var b: Object = world.naval_combat().start_battle(best, S2_PIRATE_BAND_ID, S2_PIRATE_NAME, pir, 0, S2_CIRCLE_GOV_ID, S2_LOCATION_LABEL, S2_BUCKET_ID, world.current_tick(), false)
+	if stress:
+		var ms: Array = b.merchant_ships as Array
+		if ms.size() > 1:
+			for k in range(S2_ESCAPED_STRESS):
+				(ms[ms.size() - 1 - k] as Object).status = NavalCombat.SHIP_ESCAPED
+	sess.step_tick()
+
+
 func _pick_other_port(sess: GameSession, home_port: String) -> String:
 	if sess.is_port_node(NON_HOME_FALLBACK_PORT) and NON_HOME_FALLBACK_PORT != home_port:
 		return NON_HOME_FALLBACK_PORT
@@ -584,6 +659,7 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 	var pop: Control = ws.call("get_port_info_popup")
 	if pop != null:
 		pop.visible = false
+	_stage2_prepare_scene(ws, scene_key, state_tag)
 
 	match scene_key:
 		"world_map_hud":
@@ -669,6 +745,18 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_system_menu")
 		"save_load":
 			ws.call("open_save_load_modal", "save")
+		"naval_combat":
+			var nc_m: Control = ws.call("get_naval_combat_modal") as Control
+			var live_ids: Array = sess.player_active_battle_ids()
+			if live_ids.is_empty():
+				nc_m.call("open_modal", "")
+			else:
+				ws.call("open_naval_combat_modal", String(live_ids[0]))
+		"tavern":
+			ws.call("open_exclusive_modal", "city_tavern", {"port_id": home_port})
+		"battle_report":
+			var rid: String = sess.latest_player_battle_report_id()
+			(ws.call("get_battle_report_modal") as Control).call("open_modal", rid)
 		_:
 			push_warning("[SNAPSHOT] Unknown scene key: " + scene_key)
 			return false

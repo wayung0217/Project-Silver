@@ -206,6 +206,7 @@ jobs:
               g7b_batch2_industry_warehouse_ui_smoke.gd
               g7b_batch3_autoroute_ui_smoke.gd
               g7c_batch3_broker_guild_ui_smoke.gd
+              g9b_batch3_stage2_ui_smoke.gd
           - shard: saveload-and-stability
             scripts: >-
               g6b_batch1_saveload_parity.gd
@@ -214,6 +215,7 @@ jobs:
           - shard: golden-and-unified
             scripts: >-
               golden_runner.gd
+              g9b_stage2_core_parity.gd
               m6_ui_smoke_runner.gd
     steps:
       - uses: actions/checkout@v4

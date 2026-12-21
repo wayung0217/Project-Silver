@@ -21,8 +21,10 @@ const ISO_ORIGIN_X: float = 780.0
 const ISO_ORIGIN_Y: float = 220.0
 const PLAQUE_BASE_W: float = 196.0
 const PLAQUE_BASE_H: float = 78.0
+## 建築立牌圖示邊長（px，版面常數）
+const BLDG_ICON_PX: int = 18
 
-## 9 座城內建築定義（gx/gy 為 2:1 等角格座標，w_tiles/h_tiles 為佔格數，route_modal 為導向目標彈窗）
+## 10 座城內建築定義（gx/gy 為 2:1 等角格座標，w_tiles/h_tiles 為佔格數，route_modal 為導向目標彈窗）
 const BUILDING_SPECS: Array = [
 	{
 		"id": "bldg_market",
@@ -148,6 +150,21 @@ const BUILDING_SPECS: Array = [
 		"w_tiles": 2,
 		"h_tiles": 2,
 		"is_player": true,
+		"is_unopened": false,
+	},
+	{
+		"id": "bldg_tavern",
+		"title": "酒館",
+		"size_tag": "2×2",
+		"owner_tag": "市井酒肆",
+		"sub": "水手、軍械與海寇風聲",
+		"route_modal": "city_tavern",
+		"icon_key": "UI_Icon_Building_Tavern",
+		"gx": -1.0,
+		"gy": -3.5,
+		"w_tiles": 2,
+		"h_tiles": 2,
+		"is_player": false,
 		"is_unopened": false,
 	},
 ]
@@ -391,7 +408,24 @@ func _build_ui() -> void:
 		ttl_lbl.add_theme_font_override("font", _tb.bold_font())
 		ttl_lbl.add_theme_font_size_override("font_size", 14)
 		ttl_lbl.add_theme_color_override("font_color", fg_title)
-		vb.add_child(ttl_lbl)
+		if sp.has("icon_key"):
+			var ttl_row := HBoxContainer.new()
+			ttl_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			ttl_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ttl_row.add_theme_constant_override("separation", 4)
+			var bic := TextureRect.new()
+			bic.name = "BldgIcon_%s" % bid
+			bic.texture = _assets.get_scaled_icon_texture(String(sp["icon_key"]), BLDG_ICON_PX)
+			bic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			bic.custom_minimum_size = Vector2(float(BLDG_ICON_PX), float(BLDG_ICON_PX))
+			bic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bic.add_to_group("ui_decorative")
+			ttl_row.add_child(bic)
+			ttl_row.add_child(ttl_lbl)
+			vb.add_child(ttl_row)
+		else:
+			vb.add_child(ttl_lbl)
 
 		var sub_lbl := Label.new()
 		sub_lbl.text = String(sp["sub"])

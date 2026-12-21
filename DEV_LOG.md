@@ -1055,3 +1055,9 @@
 - **未完成交接項（交由下一新對話基於乾淨 `HEAD` 接手執行 Batch 3 UI）**：
   - **Batch 3 待辦清單**：`godot/ui/config/ui_theme_palette.json` 補 `UI_Banner_Naval_RangeScroll`／`UI_Banner_Toast_Notice` 切片邊距、`UIPhysicalBar` 新增 `MODE_SAIL`、`sea_map_canvas.gd` 換裝 `Map_Node_TrackPoint_Dot` 與交戰船隊 `UI_Icon_Fleet_Combat`、`yamen_treasury_modal.gd` 商引圖示、`m6_batch1_smoke.gd`／`m6_ui_smoke_runner.gd` 資產下限 `88 → 100`、`GameSession` Stage 2 與 `NotificationCenter` 門面、新建 `notification_feed.gd`／`naval_combat_modal.gd`／`tavern_modal.gd`／`battle_report_modal.gd`、`city_interior_view.gd` 新增第 10 座酒館入口、`world_map_screen.gd` 與 `fleet_sidebar.gd` 接線（含左下海戰折疊徽章、戰後不自動彈阻斷視窗）、`ui_snapshot_runner.gd` 擴編至 25 場景、新建 `g9b_stage2_ui_smoke.gd`、雙解析度三態視覺 X 光閘門 `--enforce` ＋ 目視審圖，以及全庫 15 支 Godot 測試與最終推上 CI。
   - **環境備註**：本機 `stash@{0}` 僅留存中斷前之未完成 Batch 3 局部草案，未納入遠端分支，新對話請直接由乾淨遠端 `HEAD` 推進 Batch 3；本次文件收尾提交附帶 `[skip ci]`，本輪未重跑測試。
+
+## 2026-12-21｜G9B Batch 3 收官（Stage 2 UI：海戰面板、酒館、戰報、訊息匣）
+- **內容**：`GameSession` 新增 Stage 2 門面（海戰檢視與指令、酒館／軍械、訊息匣佇列與存讀檔、海寇巡邏標記，全程純整數、戰爭迷霧守門）；新增 `naval_combat_modal`、`tavern_modal`、`battle_report_modal`、`notification_feed`、`combat_status_tag`；城內新增酒館建築、船隊欄水手／軍械圖示與點擊開海戰面板、大海圖海寇徽章與交戰標記、市舶司特許圖示、`UIPhysicalBar.MODE_SAIL`；資產數下限 88→100。
+- **已執行並通過（本地）**：新增 `g9b_batch3_stage2_ui_smoke.gd`；`g9b_stage2_core_parity.gd`；既有 12 支非黃金 Godot 測試；`golden_runner.gd` `396,301/396,301`；`check_strict_json.gd` 9/9；`ui_asset_and_code_audit.py` 100 張；`run_visual_gate.sh --enforce` 六個受影響場景（naval_combat／tavern／battle_report／world_map_hud／city_interior／yamen_treasury）雙解析度三態 36/36，X 光 0、扁平 0、黑名單 0、KV>3 0。
+- **踩坑**：①戰報摘要洩漏內部船 id（`player_ship_1`），閘門黑名單攔截，改由門面層轉為「我方船艦／海寇船艦」；②訊息橫幅深底配深字（對比 1.08:1）改用色盤淺米字；③船隊欄卡高估值（160）低於實高（164）造成捲軸底緣切半字，改為實高；④橫幅蓋住戰報彈窗關閉扣，訊息匣改置於彈窗層之下。
+- **未完成／交雲端**：全庫 22 場景大滿貫與其餘場景由 CI 把關；快照播種之多艦壓力戰為視覺用資料。

@@ -21,6 +21,10 @@ const BADGE_PLAYER_H_PX: float = 29.0
 const BADGE_MERCHANT_H_PX: float = 23.0
 const BADGE_HOSTILE_H_PX: float = 27.0
 const TRACK_DOT_PX: float = 8.0
+## G9B：海寇巡弋徽章離節點上緣之垂直偏移與交戰標記邊長（px，地圖表現層常數）。
+const PIRATE_BADGE_OFFSET_Y_PX: float = 58.0
+const COMBAT_MARK_PX: float = 30.0
+const COMBAT_MARK_OFFSET_Y_PX: float = 46.0
 const HOVER_WING_ANIM_SEC: float = 0.14
 const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
@@ -45,6 +49,8 @@ var _transient_timer: float = 0.0
 var _calibration_mode: bool = false
 var _fleet_groups: Dictionary = {}
 var _sailing_track_fleets: Array = []
+var _pirate_patrols: Array = []
+var _combat_node_marks: Array = []
 var _urgent_port_ids: Dictionary = {}
 var _highlighted_route: PackedStringArray = PackedStringArray()
 var _highlighted_is_active: bool = false
@@ -103,6 +109,12 @@ func refresh_fleets() -> void:
 		return
 	_fleet_groups = _session.fleets_by_discrete_node()
 	_sailing_track_fleets = _session.sailing_fleets_track_positions()
+	_pirate_patrols = _session.visible_pirate_patrols()
+	_combat_node_marks.clear()
+	for fl_c_v in _session.all_player_fleets():
+		var fl_c: Fleet.FleetInstance = fl_c_v
+		if fl_c.in_combat and fl_c.status == Fleet.STATUS_DOCKED and fl_c.current_port_id != null:
+			_combat_node_marks.append(String(fl_c.current_port_id))
 	_urgent_port_ids.clear()
 	for pid_s in _port_ids:
 		var pid: String = String(pid_s)
@@ -331,6 +343,28 @@ func _draw_h3slice_texture(tex: Texture2D, rect: Rect2, ml: int, mr: int, tint: 
 		draw_texture_rect_region(tex, Rect2(Vector2(rect.position.x + left_w + mid_w, rect.position.y), Vector2(right_w, rect.size.y)), Rect2(Vector2(tw - src_mr, 0.0), Vector2(src_mr, th)), tint)
 
 
+func _draw_pirate_patrol_badge(node_pos: Vector2, text: String) -> void:
+	var tex_key: String = "UI_Badge_Fleet_Hostile"
+	var entry: Dictionary = _assets.asset_entry(tex_key)
+	var tex: Texture2D = (
+		_assets.get_prescaled_ui_texture(tex_key, int(entry["prescale_width"]), int(entry["prescale_height"]))
+		if entry.has("prescale_width") else _assets.get_texture(tex_key)
+	)
+	if tex == null:
+		return
+	var sm_arr: Array = entry.get("slice_margins", [16, 16, 0, 0])
+	var ml: int = int(sm_arr[0]) if sm_arr.size() >= 2 else 16
+	var mr: int = int(sm_arr[1]) if sm_arr.size() >= 2 else 16
+	var fs: int = 13
+	var font: Font = _tb.bold_font()
+	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	var s: float = BADGE_HOSTILE_H_PX / float(maxi(1, tex.get_height()))
+	var bw: float = roundf(maxf(68.0, tw + (float(ml) + float(mr)) * s + 12.0))
+	var rect := Rect2(Vector2(roundf(node_pos.x - bw * 0.5), roundf(node_pos.y - PIRATE_BADGE_OFFSET_Y_PX)), Vector2(bw, BADGE_HOSTILE_H_PX))
+	_draw_h3slice_texture(tex, rect, ml, mr)
+	draw_string(font, Vector2(rect.position.x + roundf((bw - tw) * 0.5), rect.position.y + roundf((BADGE_HOSTILE_H_PX + float(fs)) * 0.5 - 2.0)), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, _assets.color_of("hud_text_ivory"))
+
+
 func _draw() -> void:
 	if _assets == null or _session == null or not _session.is_ready():
 		return
@@ -351,7 +385,7 @@ func _draw() -> void:
 	var strait_ink := Color(0.560, 0.210, 0.150, 0.62)
 	var sel_ink: Color = _assets.color_of("bronze_gold")
 	var trans_hi: Color = _assets.color_of("route_preview")
-	var dot_tex: Texture2D = _assets.get_texture("Map_Node_Waypoint_Normal")
+	var dot_tex: Texture2D = _assets.get_texture("Map_Node_TrackPoint_Dot")
 	var dot_sz := Vector2(TRACK_DOT_PX, TRACK_DOT_PX)
 	var dot_tint := Color(1.0, 1.0, 1.0, 0.55)
 	for edge_v in _lanes:
@@ -384,7 +418,7 @@ func _draw() -> void:
 		else:
 			draw_polyline(poly, lane_wash, 3.5, true)
 			draw_polyline(poly, base_col, 1.8 if cat == "chokepoint_strait" else 1.5, true)
-		# 繪製內部離散 TrackPoint 小航點（直接複用 Map_Node_Waypoint_Normal 等比縮小，零新貼圖）
+		# 繪製內部離散 TrackPoint 小航點（專屬 Map_Node_TrackPoint_Dot 小航點貼圖）
 		if dot_tex != null and poly.size() > 2:
 			for pi in range(1, poly.size() - 1):
 				var p_dot: Vector2 = poly[pi]
@@ -676,6 +710,26 @@ func _draw() -> void:
 			draw_texture_rect(t_tex, t_rect, false, Color(0.92, 0.62, 0.56, 0.96))
 		else:
 			draw_texture_rect(t_tex, t_rect, false, Color(0.86, 0.84, 0.80, 0.92))
+
+	# 3a-2. G9B 海寇巡弋徽章（僅限本號停泊港之風聲範圍，戰爭迷霧）與交戰中船隊標記
+	for pp_v in _pirate_patrols:
+		var pp: Dictionary = pp_v
+		var pp_node: String = String(pp["node_id"])
+		if not _node_positions.has(pp_node):
+			continue
+		_draw_pirate_patrol_badge(_node_positions[pp_node] as Vector2, "海寇（%d）" % int(pp["ship_count"]))
+	var combat_tex: Texture2D = _assets.get_texture("UI_Icon_Fleet_Combat")
+	if combat_tex != null:
+		var cm_sz := Vector2(COMBAT_MARK_PX, COMBAT_MARK_PX)
+		for cn_v in _combat_node_marks:
+			var cn_pos: Vector2 = _node_positions.get(String(cn_v), Vector2.ZERO)
+			draw_texture_rect(combat_tex, Rect2(cn_pos + Vector2(0.0, -COMBAT_MARK_OFFSET_Y_PX) - cm_sz * 0.5, cm_sz), false)
+		for tr2_v in _sailing_track_fleets:
+			var tr2: Dictionary = tr2_v as Dictionary
+			var t2_fl: Fleet.FleetInstance = tr2.get("fleet", null) as Fleet.FleetInstance
+			if t2_fl != null and t2_fl.in_combat and bool(tr2.get("is_player", false)):
+				var t2_pos: Vector2 = tr2.get("pos", Vector2.ZERO)
+				draw_texture_rect(combat_tex, Rect2(t2_pos + Vector2(0.0, -COMBAT_MARK_OFFSET_Y_PX) - cm_sz * 0.5, cm_sz), false)
 
 	# 3b. 頂層總繪懸停港口的滑出雙翼籤條與中央名牌，確保不被鄰港船隊遮擋
 	if not hovered_overlay.is_empty():

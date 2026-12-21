@@ -169,7 +169,7 @@ func _node_tree_contains_text(node: Node, needle: String) -> bool:
 
 func _test_assets_44_and_theme() -> void:
 	var ap: AssetProvider = UiRegistry.get_assets()
-	const MIN_ASSETS: int = 88
+	const MIN_ASSETS: int = 100
 	_assert_true(ap.asset_count() >= MIN_ASSETS, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_ASSETS, ap.asset_count()])
 	_assert_eq_int(ap.hud_topbar_height(), 64, "HUD-1 頂欄高度設定應為 64")
 	_assert_eq_int(ap.fleet_sidebar_width(), 360, "HUD-2 右側船隊專欄寬度設定應為 360")

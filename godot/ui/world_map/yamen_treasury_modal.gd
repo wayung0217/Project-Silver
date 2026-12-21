@@ -20,6 +20,8 @@ const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+## 商圈特許徽記圖示邊長（px，UI 版面常數）
+const CHARTER_ICON_PX: int = 22
 
 const FRAME_MARGIN_PX: int = 36
 const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
@@ -224,6 +226,15 @@ func _build_ui() -> void:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nav_row.add_child(sp)
 
+	var charter_icon := TextureRect.new()
+	charter_icon.name = "YamenCharterBadgeIcon"
+	charter_icon.texture = _assets.get_scaled_icon_texture("UI_Icon_Polity_Charter", CHARTER_ICON_PX)
+	charter_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	charter_icon.custom_minimum_size = Vector2(CHARTER_ICON_PX, CHARTER_ICON_PX)
+	charter_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	charter_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charter_icon.add_to_group("ui_decorative")
+	nav_row.add_child(charter_icon)
 	_mayor_badge_lbl = _make_kpi_pill(nav_row, "商首：懸缺", INK_DARK)
 	_tax_badge_lbl = _make_kpi_pill(nav_row, "實質港稅 2%", INK_DARK)
 

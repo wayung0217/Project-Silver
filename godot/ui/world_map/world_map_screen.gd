@@ -27,6 +27,11 @@ const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
 const YamenTreasuryModal = preload("res://ui/world_map/yamen_treasury_modal.gd")
 const BrokerGuildModal = preload("res://ui/world_map/broker_guild_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
+const NavalCombatModal = preload("res://ui/world_map/naval_combat_modal.gd")
+const TavernModal = preload("res://ui/world_map/tavern_modal.gd")
+const BattleReportModal = preload("res://ui/world_map/battle_report_modal.gd")
+const NotificationFeed = preload("res://ui/world_map/notification_feed.gd")
+const CombatStatusTag = preload("res://ui/world_map/combat_status_tag.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
@@ -46,6 +51,14 @@ const MODAL_CITY_WAREHOUSE: String = "city_warehouse"
 const MODAL_SHIPYARD: String = "shipyard_fleet"
 const MODAL_CITY_YAMEN: String = "city_yamen_treasury"
 const MODAL_CITY_GUILD: String = "city_broker_guild"
+const MODAL_NAVAL_COMBAT: String = "naval_combat"
+const MODAL_CITY_TAVERN: String = "city_tavern"
+const MODAL_BATTLE_REPORT: String = "battle_report"
+## 訊息匣橫幅離右側船隊欄之水平間距、離頂欄之垂直間距（px，版面常數）。
+const NOTICE_FEED_MARGIN_PX: float = 16.0
+const NOTICE_FEED_TOP_GAP_PX: float = 14.0
+## 交戰小浮牌離左緣／頂欄之間距（px，版面常數）。
+const COMBAT_TAG_LEFT_PX: float = 16.0
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
 const ZOOM_STEP_FACTOR: float = 1.12
@@ -76,6 +89,11 @@ var _shipyard_modal: ShipyardModal = null
 var _auto_route_modal: AutoRouteModal = null
 var _yamen_modal: YamenTreasuryModal = null
 var _broker_guild_modal: BrokerGuildModal = null
+var _naval_combat_modal: NavalCombatModal = null
+var _tavern_modal: TavernModal = null
+var _battle_report_modal: BattleReportModal = null
+var _notice_feed: NotificationFeed = null
+var _combat_tag: CombatStatusTag = null
 var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
@@ -280,6 +298,26 @@ func _build_scene_nodes() -> void:
 	_broker_guild_modal.open_autoroute_requested.connect(_on_guild_open_autoroute_requested)
 	_broker_guild_modal.focus_port_requested.connect(_on_guild_focus_port_requested)
 
+	_naval_combat_modal = NavalCombatModal.new()
+	_naval_combat_modal.name = "NavalCombatModal"
+	_modal_stage.add_child(_naval_combat_modal)
+	_naval_combat_modal.setup(_session, _assets, _tb)
+	_naval_combat_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_NAVAL_COMBAT))
+	_naval_combat_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+
+	_tavern_modal = TavernModal.new()
+	_tavern_modal.name = "TavernModal"
+	_modal_stage.add_child(_tavern_modal)
+	_tavern_modal.setup(_session, _assets, _tb)
+	_tavern_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_TAVERN))
+	_tavern_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+
+	_battle_report_modal = BattleReportModal.new()
+	_battle_report_modal.name = "BattleReportModal"
+	_modal_stage.add_child(_battle_report_modal)
+	_battle_report_modal.setup(_session, _assets, _tb)
+	_battle_report_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_BATTLE_REPORT))
+
 	_placeholder_modal = PlaceholderModal.new()
 	_placeholder_modal.name = "PlaceholderModal"
 	_modal_stage.add_child(_placeholder_modal)
@@ -295,6 +333,7 @@ func _build_scene_nodes() -> void:
 	_fleet_sidebar.selected_fleet_changed.connect(_on_fleet_sidebar_selected)
 	_fleet_sidebar.open_modal_requested.connect(_on_sidebar_modal_requested)
 	_fleet_sidebar.open_shipyard_requested.connect(_on_sidebar_shipyard_requested)
+	_fleet_sidebar.open_naval_combat_requested.connect(_on_sidebar_naval_combat_requested)
 	_fleet_sidebar.good_focused.connect(_on_sidebar_good_focused)
 	_fleet_sidebar.world_state_mutated.connect(_on_drawer_world_mutated)
 	_tb.attach_drop_shadow(_fleet_sidebar, Vector2(-6.0, 0.0), 14, Color(0.071, 0.055, 0.043, 0.48), 2)
@@ -335,6 +374,66 @@ func _build_scene_nodes() -> void:
 	_dev_console_panel.advance_days_requested.connect(_on_dev_advance_days_requested)
 
 	_build_toast_banner(hud_root, top_h, sb_w)
+	_build_stage2_hud(hud_root, top_h, sb_w)
+
+
+func _build_stage2_hud(hud_root: Control, top_h: float, sb_w: float) -> void:
+	_notice_feed = NotificationFeed.new()
+	_notice_feed.name = "NotificationFeed"
+	_notice_feed.anchor_left = 1.0
+	_notice_feed.anchor_right = 1.0
+	_notice_feed.anchor_top = 0.0
+	_notice_feed.anchor_bottom = 0.0
+	_notice_feed.offset_left = -(sb_w + NOTICE_FEED_MARGIN_PX + float(NotificationFeed.BANNER_W_PX))
+	_notice_feed.offset_right = -(sb_w + NOTICE_FEED_MARGIN_PX)
+	_notice_feed.offset_top = top_h + NOTICE_FEED_TOP_GAP_PX
+	_notice_feed.offset_bottom = _notice_feed.offset_top + float((NotificationFeed.BANNER_H_PX + NotificationFeed.BANNER_GAP_PX) * (NotificationFeed.VISIBLE_MAX + 1))
+	hud_root.add_child(_notice_feed)
+	## 訊息匣置於中央彈窗層之下，避免開窗時橫幅蓋住彈窗標題與關閉扣。
+	hud_root.move_child(_notice_feed, _modal_stage.get_index())
+	_notice_feed.setup(_session, _assets, _tb)
+	_notice_feed.notice_activated.connect(_on_notice_activated)
+
+	_combat_tag = CombatStatusTag.new()
+	_combat_tag.name = "CombatStatusTag"
+	_combat_tag.anchor_left = 0.0
+	_combat_tag.anchor_right = 0.0
+	_combat_tag.anchor_top = 0.0
+	_combat_tag.anchor_bottom = 0.0
+	_combat_tag.offset_left = COMBAT_TAG_LEFT_PX
+	_combat_tag.offset_top = top_h + NOTICE_FEED_TOP_GAP_PX
+	hud_root.add_child(_combat_tag)
+	_combat_tag.setup(_session, _assets, _tb)
+	_combat_tag.expand_requested.connect(func(bid: String) -> void: open_naval_combat_modal(bid))
+
+
+func open_naval_combat_modal(battle_id: String = "") -> void:
+	open_exclusive_modal(MODAL_NAVAL_COMBAT, {"battle_id": battle_id})
+
+
+func open_battle_report_modal(battle_id: String) -> void:
+	open_exclusive_modal(MODAL_BATTLE_REPORT, {"battle_id": battle_id})
+
+
+func _on_sidebar_naval_combat_requested(battle_id: String) -> void:
+	open_naval_combat_modal(battle_id)
+
+
+## 訊息匣橫幅點擊：依目標類型開啟對應畫面（不強制彈窗，僅玩家點擊時）。
+func _on_notice_activated(nid: int) -> void:
+	var n: Dictionary = _session.notice_by_id(nid)
+	if n.is_empty():
+		return
+	var tk: String = String(n.get("target_kind", ""))
+	var tid: String = String(n.get("target_id", ""))
+	if tk == "battle_report":
+		open_battle_report_modal(tid)
+	elif tk == "battle_live":
+		open_naval_combat_modal(tid)
+	elif tk == "shipyard":
+		open_exclusive_modal(MODAL_SHIPYARD, {"port_id": tid})
+	elif tk == "yamen":
+		open_exclusive_modal(MODAL_CITY_YAMEN, {"port_id": tid})
 
 
 func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void:
@@ -700,6 +799,16 @@ func refresh_ui() -> void:
 		_yamen_modal.refresh()
 	if _broker_guild_modal != null and _broker_guild_modal.visible:
 		_broker_guild_modal.refresh()
+	if _naval_combat_modal != null and _naval_combat_modal.visible:
+		_naval_combat_modal.refresh()
+	if _tavern_modal != null and _tavern_modal.visible:
+		_tavern_modal.refresh()
+	if _battle_report_modal != null and _battle_report_modal.visible:
+		_battle_report_modal.refresh()
+	if _notice_feed != null:
+		_notice_feed.refresh()
+	if _combat_tag != null:
+		_combat_tag.refresh(_naval_combat_modal != null and _naval_combat_modal.visible)
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -1108,6 +1217,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		MODAL_CITY_HOUSING,
 		MODAL_CITY_WORKSHOP,
 		MODAL_CITY_YAMEN,
+		MODAL_CITY_TAVERN,
 	]:
 		var target_pid: String = String(opts.get("port_id", opts.get("city_id", _current_city_id)))
 		if not target_pid.is_empty() and _session != null and _session.is_ready() and not _session.has_live_port_access(target_pid):
@@ -1222,6 +1332,28 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_CITY_GUILD
 		_broker_guild_modal.open_modal(opts)
 		return
+	if modal_id == MODAL_NAVAL_COMBAT:
+		if _naval_combat_modal == null or _session == null or _session.player_active_battle_ids().is_empty():
+			return
+		_active_modal_id = MODAL_NAVAL_COMBAT
+		_naval_combat_modal.open_modal(String(opts.get("battle_id", "")))
+		return
+	if modal_id == MODAL_CITY_TAVERN:
+		if _tavern_modal == null:
+			return
+		var tv_pid: String = String(opts.get("port_id", opts.get("city_id", _current_city_id)))
+		var tv_fid: String = String(opts.get("fleet_id", ""))
+		if tv_fid.is_empty():
+			tv_fid = _resolve_preferred_docked_fleet_id(tv_pid)
+		_active_modal_id = MODAL_CITY_TAVERN
+		_tavern_modal.open_modal(tv_pid, tv_fid)
+		return
+	if modal_id == MODAL_BATTLE_REPORT:
+		if _battle_report_modal == null:
+			return
+		_active_modal_id = MODAL_BATTLE_REPORT
+		_battle_report_modal.open_modal(String(opts.get("battle_id", "")))
+		return
 	if _placeholder_modal == null:
 		return
 	_active_modal_id = modal_id
@@ -1250,6 +1382,12 @@ func close_active_modal() -> void:
 		_yamen_modal.close_modal()
 	if _broker_guild_modal != null and _broker_guild_modal.visible:
 		_broker_guild_modal.close_modal()
+	if _naval_combat_modal != null and _naval_combat_modal.visible:
+		_naval_combat_modal.close_modal()
+	if _tavern_modal != null and _tavern_modal.visible:
+		_tavern_modal.close_modal()
+	if _battle_report_modal != null and _battle_report_modal.visible:
+		_battle_report_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
 		_placeholder_modal.close_modal()
 	if _danger_plaque != null:
@@ -1947,6 +2085,26 @@ func get_auto_route_modal() -> AutoRouteModal:
 
 func get_yamen_modal() -> YamenTreasuryModal:
 	return _yamen_modal
+
+
+func get_naval_combat_modal() -> NavalCombatModal:
+	return _naval_combat_modal
+
+
+func get_tavern_modal() -> TavernModal:
+	return _tavern_modal
+
+
+func get_battle_report_modal() -> BattleReportModal:
+	return _battle_report_modal
+
+
+func get_notice_feed() -> NotificationFeed:
+	return _notice_feed
+
+
+func get_combat_tag() -> CombatStatusTag:
+	return _combat_tag
 
 
 func get_broker_guild_modal() -> BrokerGuildModal:

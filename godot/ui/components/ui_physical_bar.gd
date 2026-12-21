@@ -13,6 +13,7 @@ const MODE_HULL: int = 0
 const MODE_CARGO: int = 1
 const MODE_PROGRESS: int = 2
 const MODE_RATIO: int = 3
+const MODE_SAIL: int = 4
 
 const FRAME_KEY: String = "UI_Bar_Frame_WoodTrough"
 const FILL_KEYS: Dictionary = {
@@ -20,11 +21,13 @@ const FILL_KEYS: Dictionary = {
 	MODE_CARGO: "UI_Bar_Fill_Cargo_Crate",
 	MODE_PROGRESS: "UI_Bar_Fill_Progress_Ruler",
 	MODE_RATIO: "UI_Bar_Fill_Progress_Ruler",
+	MODE_SAIL: "UI_Bar_Fill_Sail_Canvas",
 }
 const ICON_KEYS: Dictionary = {
 	MODE_HULL: "UI_Icon_Stat_Hull",
 	MODE_CARGO: "UI_Icon_Stat_Cargo",
 	MODE_PROGRESS: "UI_Icon_Stat_Build",
+	MODE_SAIL: "UI_Icon_Stat_Sail",
 }
 const HULL_COLOR_SAFE := Color(1.0, 1.0, 1.0, 1.0)
 const HULL_COLOR_WARN := Color(1.06, 0.84, 0.46, 1.0)
