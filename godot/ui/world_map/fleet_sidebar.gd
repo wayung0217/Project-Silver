@@ -83,6 +83,10 @@ var _list_scroll: ScrollContainer = null
 var _list_cards_box: VBoxContainer = null
 var _list_card_keys: Array = []
 var _list_card_caches: Dictionary = {}
+var _list_card_pool: Array = []
+var _list_empty_card: PanelContainer = null
+var _last_list_sig: String = ""
+var _last_status_sig: String = ""
 
 var _page_status: VBoxContainer = null
 var _status_plaque: UIPlaqueHeader = null
@@ -100,6 +104,7 @@ var _last_repair_style_sig: String = ""
 var _mgmt_ships_box: VBoxContainer = null
 var _mgmt_ship_keys: Array = []
 var _mgmt_ship_caches: Dictionary = {}
+var _mgmt_ship_pool: Array = []
 var _btn_repair_inline: Button = null
 var _btn_open_shipyard: Button = null
 
@@ -112,6 +117,8 @@ var _btn_toggle_autoroute: Button = null
 var _cargo_rows_box: VBoxContainer = null
 var _cargo_keys: Array = []
 var _cargo_caches: Dictionary = {}
+var _cargo_pool: Array = []
+var _cargo_empty_card: PanelContainer = null
 
 var _btn_fin_total: Button = null
 var _btn_fin_auto: Button = null
@@ -706,6 +713,7 @@ func _render_list_page(fleets: Array) -> void:
 	var docked_cnt: int = 0
 	var visible_cards: Array = []
 	var new_l_keys: Array = []
+	var sig_parts: PackedStringArray = PackedStringArray([_list_filter, _selected_fleet_id])
 	for fl_v in fleets:
 		var fl: Fleet.FleetInstance = fl_v
 		if fl.status == Fleet.STATUS_SAILING:
@@ -718,7 +726,26 @@ func _render_list_page(fleets: Array) -> void:
 			continue
 		var card_d: Dictionary = _session.build_fleet_sidebar_card_data(fl)
 		visible_cards.append(card_d)
-		new_l_keys.append(String(card_d["fleet_id"]))
+		var fid_s: String = String(card_d["fleet_id"])
+		new_l_keys.append(fid_s)
+		var b_d: Dictionary = card_d.get("badge", {}) as Dictionary
+		sig_parts.append("%s|%s|%s|%s|%d|%d|%d|%d|%d|%d" % [
+			fid_s,
+			String(card_d.get("display_name", "")),
+			String(card_d.get("location_text", "")),
+			String(b_d.get("icon_key", "")),
+			int(card_d.get("cargo_used_int", 0)),
+			int(card_d.get("cargo_cap_int", 0)),
+			int(card_d.get("cur_crew", 0)),
+			int(card_d.get("max_crew", 0)),
+			int(card_d.get("armory_pts", 0)),
+			int(card_d.get("hull_pct_int", 100)),
+		])
+	sig_parts.append("cnt:%d,%d,%d" % [fleets.size(), sailing_cnt, docked_cnt])
+	var new_sig: String = ";".join(sig_parts)
+	if new_sig == _last_list_sig:
+		return
+	_last_list_sig = new_sig
 
 	_btn_filter_all.text = "全部（%d）" % fleets.size()
 	_btn_filter_sailing.text = "在航（%d）" % sailing_cnt
@@ -733,22 +760,32 @@ func _render_list_page(fleets: Array) -> void:
 	_last_card_count = new_l_keys.size()
 
 	if new_l_keys.is_empty():
-		if not _list_card_keys.is_empty() or _list_cards_box.get_child_count() == 0 or not _list_card_caches.is_empty():
-			_clear_children(_list_cards_box)
-			_list_card_caches.clear()
-			_list_card_keys = []
+		if _list_empty_card == null:
 			_add_empty_list_card()
+		_list_empty_card.visible = true
+		for p_slot in _list_card_pool:
+			((p_slot as Dictionary)["card"] as PanelContainer).visible = false
+		_list_card_keys = []
+		_list_card_caches.clear()
 		return
 
-	if new_l_keys != _list_card_keys or _list_card_caches.is_empty():
-		_clear_children(_list_cards_box)
-		_list_card_caches.clear()
-		_list_card_keys = new_l_keys.duplicate()
-		for card_v in visible_cards:
-			_add_fleet_card(card_v as Dictionary)
+	if _list_empty_card != null:
+		_list_empty_card.visible = false
 
-	for card_v2 in visible_cards:
-		_update_fleet_card(card_v2 as Dictionary)
+	_list_card_keys = new_l_keys.duplicate()
+	_list_card_caches.clear()
+	while _list_card_pool.size() < visible_cards.size():
+		_list_card_pool.append(_create_fleet_card_slot())
+	for i in range(visible_cards.size()):
+		var card_d2: Dictionary = visible_cards[i] as Dictionary
+		var slot: Dictionary = _list_card_pool[i] as Dictionary
+		var fid2: String = String(card_d2["fleet_id"])
+		slot["fid"] = fid2
+		_list_card_caches[fid2] = slot
+		(slot["card"] as PanelContainer).visible = true
+		_update_fleet_card(card_d2)
+	for i_hide in range(visible_cards.size(), _list_card_pool.size()):
+		((_list_card_pool[i_hide] as Dictionary)["card"] as PanelContainer).visible = false
 
 
 func _add_empty_list_card() -> void:
@@ -757,6 +794,7 @@ func _add_empty_list_card() -> void:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _card_sb_normal)
 	_list_cards_box.add_child(card)
+	_list_empty_card = card
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
@@ -779,16 +817,11 @@ func _add_empty_list_card() -> void:
 	vb.add_child(hint)
 
 
-func _add_fleet_card(card_d: Dictionary) -> void:
-	var fid: String = String(card_d["fleet_id"])
-	var is_sel: bool = (fid == _selected_fleet_id)
-	var badge: Dictionary = card_d["badge"]
-	var icon_key: String = String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
-
+func _create_fleet_card_slot() -> Dictionary:
+	var slot: Dictionary = {"fid": ""}
 	var card := PanelContainer.new()
-	card.name = "FleetCard_" + fid
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _card_sb_selected if is_sel else _card_sb_normal)
+	card.add_theme_stylebox_override("panel", _card_sb_normal)
 	_list_cards_box.add_child(card)
 
 	var vb := VBoxContainer.new()
@@ -800,8 +833,6 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	vb.add_child(row1)
 
 	var btn_pick := Button.new()
-	btn_pick.name = "BtnSelect_" + fid
-	btn_pick.text = String(card_d["display_name"])
 	btn_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_pick.custom_minimum_size = Vector2(0.0, 32.0)
 	btn_pick.clip_text = true
@@ -809,23 +840,20 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	btn_pick.focus_mode = Control.FOCUS_NONE
 	btn_pick.add_theme_font_override("font", _tb.bold_font())
 	btn_pick.add_theme_font_size_override("font_size", 14)
-	if is_sel:
-		_tb.style_compact_primary_button(btn_pick, [8, 2])
-	else:
-		_tb.style_compact_secondary_button(btn_pick, [8, 2])
+	_tb.style_compact_secondary_button(btn_pick, [8, 2])
 	UIMotion.attach_button_feedback(btn_pick)
-	btn_pick.pressed.connect(func() -> void: call_deferred("_on_list_card_picked", fid))
+	btn_pick.pressed.connect(func() -> void:
+		var tfid: String = String(slot.get("fid", ""))
+		if not tfid.is_empty():
+			call_deferred("_on_list_card_picked", tfid))
 	row1.add_child(btn_pick)
 
 	var state_icon := TextureRect.new()
-	state_icon.name = "FleetStateIcon_" + fid
-	state_icon.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
 	state_icon.custom_minimum_size = Vector2(float(FLEET_STATE_ICON_PX), float(FLEET_STATE_ICON_PX))
 	state_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	state_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	state_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	state_icon.mouse_filter = Control.MOUSE_FILTER_PASS
-	state_icon.tooltip_text = String(badge.get("label", "停泊"))
 	state_icon.add_to_group("ui_decorative")
 	row1.add_child(state_icon)
 
@@ -849,31 +877,28 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	vb.add_child(_make_labeled_bar_row("艙容", cargo_bar))
 
 	var crew_lbl := Label.new()
-	crew_lbl.name = "CrewLabel_" + fid
 	crew_lbl.add_theme_font_size_override("font_size", 12)
 	crew_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(crew_lbl)
 	vb.add_child(_make_stat_row("UI_Icon_Stat_Crew", crew_lbl))
 
 	var armory_lbl := Label.new()
-	armory_lbl.name = "ArmoryLabel_" + fid
 	armory_lbl.add_theme_font_size_override("font_size", 12)
 	armory_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	_tb.apply_numeric_font(armory_lbl)
 	vb.add_child(_make_stat_row("UI_Icon_Stat_Armory", armory_lbl))
 
-	_list_card_caches[fid] = {
-		"card": card,
-		"btn_pick": btn_pick,
-		"state_icon": state_icon,
-		"loc_lbl": loc_lbl,
-		"hull_bar": hull_bar,
-		"cargo_bar": cargo_bar,
-		"crew_lbl": crew_lbl,
-		"armory_lbl": armory_lbl,
-		"last_sel": is_sel,
-		"last_icon_key": icon_key,
-	}
+	slot["card"] = card
+	slot["btn_pick"] = btn_pick
+	slot["state_icon"] = state_icon
+	slot["loc_lbl"] = loc_lbl
+	slot["hull_bar"] = hull_bar
+	slot["cargo_bar"] = cargo_bar
+	slot["crew_lbl"] = crew_lbl
+	slot["armory_lbl"] = armory_lbl
+	slot["last_sel"] = false
+	slot["last_icon_key"] = ""
+	return slot
 
 
 func _update_fleet_card(card_d: Dictionary) -> void:
@@ -883,18 +908,22 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	var badge: Dictionary = card_d["badge"]
 	var icon_key: String = String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
 
+	var card_n: PanelContainer = cc["card"] as PanelContainer
+	card_n.name = "FleetCard_" + fid
+	var bp: Button = cc["btn_pick"] as Button
+	bp.name = "BtnSelect_" + fid
 	if bool(cc["last_sel"]) != is_sel:
 		cc["last_sel"] = is_sel
-		(cc["card"] as PanelContainer).add_theme_stylebox_override("panel", _card_sb_selected if is_sel else _card_sb_normal)
-		var bp: Button = cc["btn_pick"]
+		card_n.add_theme_stylebox_override("panel", _card_sb_selected if is_sel else _card_sb_normal)
 		if is_sel:
 			_tb.style_compact_primary_button(bp, [8, 2])
 		else:
 			_tb.style_compact_secondary_button(bp, [8, 2])
 		UIMotion.sync_button_state(bp)
 
-	(cc["btn_pick"] as Button).text = String(card_d["display_name"])
+	bp.text = String(card_d["display_name"])
 	var s_ico: TextureRect = cc["state_icon"] as TextureRect
+	s_ico.name = "FleetStateIcon_" + fid
 	if String(cc["last_icon_key"]) != icon_key:
 		cc["last_icon_key"] = icon_key
 		s_ico.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
@@ -911,12 +940,16 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 		String(card_d.get("cargo_used_exact_text", ""))
 	)
 
-	(cc["crew_lbl"] as Label).text = "艦艇（%d）· 水手 %d / %d 人" % [
+	var c_lbl: Label = cc["crew_lbl"] as Label
+	c_lbl.name = "CrewLabel_" + fid
+	c_lbl.text = "艦艇（%d）· 水手 %d / %d 人" % [
 		int(card_d["ship_count"]),
 		int(card_d["cur_crew"]),
 		int(card_d["max_crew"]),
 	]
-	(cc["armory_lbl"] as Label).text = "軍械 %d / %d 點" % [
+	var a_lbl: Label = cc["armory_lbl"] as Label
+	a_lbl.name = "ArmoryLabel_" + fid
+	a_lbl.text = "軍械 %d / %d 點" % [
 		int(card_d.get("armory_pts", 0)),
 		int(card_d.get("armory_cap", 0)),
 	]
@@ -1174,10 +1207,7 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 		new_ck.append(String((cr_v as Dictionary)["good_id"]))
 
 	if new_ck.is_empty():
-		if not _cargo_keys.is_empty() or _cargo_rows_box.get_child_count() == 0:
-			_clear_children(_cargo_rows_box)
-			_cargo_caches.clear()
-			_cargo_keys = []
+		if _cargo_empty_card == null:
 			var empty_card := PanelContainer.new()
 			empty_card.add_theme_stylebox_override("panel", _card_sb_normal)
 			_cargo_rows_box.add_child(empty_card)
@@ -1187,85 +1217,114 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 			empty_lbl.add_theme_font_size_override("font_size", 12)
 			empty_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 			empty_card.add_child(empty_lbl)
+			_cargo_empty_card = empty_card
+		_cargo_empty_card.visible = true
+		for p_slot in _cargo_pool:
+			((p_slot as Dictionary)["panel"] as PanelContainer).visible = false
+		_cargo_caches.clear()
+		_cargo_keys = []
 		return
 
-	if new_ck != _cargo_keys or _cargo_caches.is_empty():
-		_clear_children(_cargo_rows_box)
-		_cargo_caches.clear()
-		_cargo_keys = new_ck.duplicate()
-		for idx in range(rows.size()):
-			var cr: Dictionary = rows[idx]
-			var gid: String = String(cr["good_id"])
-			var p := PanelContainer.new()
-			p.name = "SidebarCargoRow_%s" % gid
-			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			p.add_theme_stylebox_override("panel", _card_sb_normal)
-			_cargo_rows_box.add_child(p)
+	if _cargo_empty_card != null:
+		_cargo_empty_card.visible = false
 
-			var hb := HBoxContainer.new()
-			hb.add_theme_constant_override("separation", 6)
-			p.add_child(hb)
+	_cargo_keys = new_ck.duplicate()
+	_cargo_caches.clear()
+	while _cargo_pool.size() < rows.size():
+		_cargo_pool.append(_create_cargo_row_slot())
 
-			var icon := TextureRect.new()
-			icon.texture = _assets.get_good_texture(gid)
-			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon.custom_minimum_size = Vector2(GOOD_ICON_SIZE, GOOD_ICON_SIZE)
-			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			icon.add_to_group("ui_decorative")
-			hb.add_child(icon)
-
-			var btn_g := Button.new()
-			btn_g.flat = true
-			btn_g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn_g.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			btn_g.focus_mode = Control.FOCUS_NONE
-			btn_g.add_theme_font_size_override("font_size", 14)
-			btn_g.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			btn_g.pressed.connect(func() -> void: good_focused.emit(gid))
-			UIMotion.attach_button_feedback(btn_g)
-			var name_vb := VBoxContainer.new()
-			name_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			name_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			name_vb.add_theme_constant_override("separation", 0)
-			hb.add_child(name_vb)
-			name_vb.add_child(btn_g)
-
-			var space_lbl := Label.new()
-			space_lbl.name = "CargoSpace_%s" % gid
-			space_lbl.add_theme_font_size_override("font_size", 12)
-			space_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			space_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-			_tb.apply_numeric_font(space_lbl)
-			name_vb.add_child(space_lbl)
-
-			var cost_lbl := Label.new()
-			cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			cost_lbl.add_theme_font_size_override("font_size", 12)
-			cost_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_tb.apply_numeric_font(cost_lbl)
-			hb.add_child(cost_lbl)
-
-			var qty_lbl := Label.new()
-			qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			qty_lbl.custom_minimum_size = Vector2(48.0, 0.0)
-			qty_lbl.add_theme_font_size_override("font_size", 13)
-			qty_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			_tb.apply_bold_numeric_font(qty_lbl)
-			hb.add_child(qty_lbl)
-			_cargo_caches[gid] = {"btn_g": btn_g, "cost_lbl": cost_lbl, "qty_lbl": qty_lbl, "space_lbl": space_lbl}
-
-	for cr_v2 in rows:
-		var cr2: Dictionary = cr_v2
+	for idx in range(_cargo_pool.size()):
+		var cc: Dictionary = _cargo_pool[idx] as Dictionary
+		var pnl: PanelContainer = cc["panel"] as PanelContainer
+		if idx >= rows.size():
+			pnl.visible = false
+			continue
+		pnl.visible = true
+		var cr2: Dictionary = rows[idx] as Dictionary
 		var gid2: String = String(cr2["good_id"])
-		var cc: Dictionary = _cargo_caches[gid2]
+		cc["gid"] = gid2
+		_cargo_caches[gid2] = cc
+		pnl.name = "SidebarCargoRow_%s" % gid2
+		if String(cc.get("last_gid", "")) != gid2:
+			cc["last_gid"] = gid2
+			(cc["icon"] as TextureRect).texture = _assets.get_good_texture(gid2)
 		(cc["btn_g"] as Button).text = String(cr2["name_zh"])
 		(cc["cost_lbl"] as Label).text = String(cr2["avg_cost_text"])
 		(cc["qty_lbl"] as Label).text = "%s 件" % String(cr2["qty_text"])
 		var sp_l: Label = cc["space_lbl"] as Label
+		sp_l.name = "CargoSpace_%s" % gid2
 		sp_l.text = String(cr2.get("space_text", ""))
 		sp_l.tooltip_text = String(cr2.get("unit_space_text", ""))
 		(cc["btn_g"] as Button).tooltip_text = String(cr2.get("unit_space_text", ""))
+
+
+func _create_cargo_row_slot() -> Dictionary:
+	var slot: Dictionary = {"gid": "", "last_gid": ""}
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", _card_sb_normal)
+	_cargo_rows_box.add_child(p)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	p.add_child(hb)
+
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(GOOD_ICON_SIZE, GOOD_ICON_SIZE)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.add_to_group("ui_decorative")
+	hb.add_child(icon)
+
+	var btn_g := Button.new()
+	btn_g.flat = true
+	btn_g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_g.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn_g.focus_mode = Control.FOCUS_NONE
+	btn_g.add_theme_font_size_override("font_size", 14)
+	btn_g.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	btn_g.pressed.connect(func() -> void:
+		var tgid: String = String(slot.get("gid", ""))
+		if not tgid.is_empty():
+			good_focused.emit(tgid))
+	UIMotion.attach_button_feedback(btn_g)
+	var name_vb := VBoxContainer.new()
+	name_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_vb.add_theme_constant_override("separation", 0)
+	hb.add_child(name_vb)
+	name_vb.add_child(btn_g)
+
+	var space_lbl := Label.new()
+	space_lbl.add_theme_font_size_override("font_size", 12)
+	space_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	space_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_tb.apply_numeric_font(space_lbl)
+	name_vb.add_child(space_lbl)
+
+	var cost_lbl := Label.new()
+	cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cost_lbl.add_theme_font_size_override("font_size", 12)
+	cost_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_tb.apply_numeric_font(cost_lbl)
+	hb.add_child(cost_lbl)
+
+	var qty_lbl := Label.new()
+	qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	qty_lbl.custom_minimum_size = Vector2(48.0, 0.0)
+	qty_lbl.add_theme_font_size_override("font_size", 13)
+	qty_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_tb.apply_bold_numeric_font(qty_lbl)
+	hb.add_child(qty_lbl)
+
+	slot["panel"] = p
+	slot["icon"] = icon
+	slot["btn_g"] = btn_g
+	slot["cost_lbl"] = cost_lbl
+	slot["qty_lbl"] = qty_lbl
+	slot["space_lbl"] = space_lbl
+	return slot
 
 
 func _render_session_4_finance(detail: Dictionary) -> void:

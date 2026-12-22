@@ -45,6 +45,7 @@ const ALL_SCENES: Array[String] = [
 	"player_housing",
 	"player_workshop",
 	"auto_route",
+	"auto_route_schedule",
 	"auto_route_logistics",
 	"accounting",
 	"accounting_details",
@@ -732,11 +733,16 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			var ar_m0: Control = ws.call("get_auto_route_modal") as Control
 			if ar_m0 != null and ar_m0.has_method("set_active_tab"):
 				ar_m0.call("set_active_tab", 0)
+		"auto_route_schedule":
+			ws.call("open_auto_route_modal", fleet_id)
+			var ar_ms: Control = ws.call("get_auto_route_modal") as Control
+			if ar_ms != null and ar_ms.has_method("set_active_tab"):
+				ar_ms.call("set_active_tab", 1)
 		"auto_route_logistics":
 			ws.call("open_auto_route_modal", fleet_id)
 			var ar_m1: Control = ws.call("get_auto_route_modal") as Control
 			if ar_m1 != null and ar_m1.has_method("set_active_tab"):
-				ar_m1.call("set_active_tab", 1)
+				ar_m1.call("set_active_tab", 2)
 		"accounting":
 			ws.call("open_accounting_modal", 0)
 		"accounting_details":

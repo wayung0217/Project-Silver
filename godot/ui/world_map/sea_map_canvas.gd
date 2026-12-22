@@ -88,11 +88,23 @@ var _auto_route_enabled: bool = false
 var _badge_hit_rects: Array = []
 var _player_ship_hit_rects: Array = []
 
+# G13 靜態貼圖快取與狀態簽章守門（消除每小時無謂重繪）
+var _tex_map_base: Texture2D = null
+var _tex_track_dot: Texture2D = null
+var _tex_wp_normal: Texture2D = null
+var _tex_wp_active: Texture2D = null
+var _last_fleets_sig: String = ""
+
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_session: GameSession) -> void:
 	_assets = p_assets
 	_tb = p_tb
 	_session = p_session
+	if _assets != null:
+		_tex_map_base = _assets.get_texture("Sea_Map_EastAsia_Base")
+		_tex_track_dot = _assets.get_texture("Map_Node_TrackPoint_Dot")
+		_tex_wp_normal = _assets.get_texture("Map_Node_Waypoint_Normal")
+		_tex_wp_active = _assets.get_texture("Map_Node_Waypoint_Active")
 	sync_from_session()
 
 
@@ -129,6 +141,7 @@ func sync_from_session() -> void:
 		seen_edges[pair_key] = true
 		_lanes.append([u, v])
 
+	_last_fleets_sig = ""
 	refresh_fleets()
 
 
@@ -140,11 +153,13 @@ func refresh_fleets() -> void:
 	var next_curr: Dictionary = {}
 	var next_prev: Dictionary = {}
 	var moved_any: bool = false
+	var sig_parts: PackedStringArray = PackedStringArray()
 	for tr_v in next_sailing:
 		var tr_d: Dictionary = tr_v as Dictionary
 		var fid: String = String(tr_d.get("fleet_id", ""))
 		var target_p: Vector2 = tr_d.get("pos", Vector2.ZERO)
 		next_curr[fid] = target_p
+		sig_parts.append("s:%s=%d,%d" % [fid, int(roundf(target_p.x)), int(roundf(target_p.y))])
 		if _sailing_curr_pos.has(fid) and not UIMotion.is_instant():
 			var old_p: Vector2 = _sailing_curr_pos[fid] as Vector2
 			if old_p.distance_squared_to(target_p) > 0.25 and old_p.distance_squared_to(target_p) < 250000.0:
@@ -158,12 +173,21 @@ func refresh_fleets() -> void:
 	_sailing_curr_pos = next_curr
 	_sailing_interp_t = 0.0 if (moved_any and not UIMotion.is_instant()) else 1.0
 	_sailing_track_fleets = next_sailing
+	for gnid_v in _fleet_groups.keys():
+		var gnid: String = String(gnid_v)
+		var g_d: Dictionary = _fleet_groups[gnid] as Dictionary
+		var p_arr: Array = g_d.get("player_fleets", []) as Array
+		var m_cnt: int = int(g_d.get("merchant_count", (g_d.get("merchant_fleets", []) as Array).size()))
+		sig_parts.append("g:%s=%d:%d" % [gnid, p_arr.size(), m_cnt])
 	_pirate_patrols = _session.visible_pirate_patrols()
+	sig_parts.append("pi:%d" % _pirate_patrols.size())
 	_combat_node_marks.clear()
 	for fl_c_v in _session.all_player_fleets():
 		var fl_c: Fleet.FleetInstance = fl_c_v
 		if fl_c.in_combat and fl_c.status == Fleet.STATUS_DOCKED and fl_c.current_port_id != null:
-			_combat_node_marks.append(String(fl_c.current_port_id))
+			var cnid: String = String(fl_c.current_port_id)
+			_combat_node_marks.append(cnid)
+			sig_parts.append("c:" + cnid)
 	_urgent_port_ids.clear()
 	_live_port_ids.clear()
 	_own_warehouse_port_ids.clear()
@@ -171,11 +195,17 @@ func refresh_fleets() -> void:
 		var pid: String = String(pid_s)
 		if _session.port_has_active_buy_orders(pid):
 			_urgent_port_ids[pid] = true
+			sig_parts.append("u:" + pid)
 		if _session.has_live_port_access(pid):
 			_live_port_ids[pid] = true
+			sig_parts.append("l:" + pid)
 		if _session.player_has_warehouse_at(pid):
 			_own_warehouse_port_ids[pid] = true
-	queue_redraw()
+			sig_parts.append("w:" + pid)
+	var new_sig: String = "|".join(sig_parts)
+	if moved_any or new_sig != _last_fleets_sig:
+		_last_fleets_sig = new_sig
+		queue_redraw()
 
 
 func set_selected_fleet(fleet_id: String) -> void:
@@ -359,6 +389,14 @@ func set_auto_route_loop(legs: Array, stop_ports: PackedStringArray, enabled: bo
 				leg_arr.append(String(nid_v))
 		if leg_arr.size() >= 2:
 			norm_legs.append(leg_arr)
+	var unchanged: bool = (enabled == _auto_route_enabled and stop_ports == _auto_route_stop_ports and norm_legs.size() == _auto_route_legs.size())
+	if unchanged:
+		for i in range(norm_legs.size()):
+			if (norm_legs[i] as PackedStringArray) != (_auto_route_legs[i] as PackedStringArray):
+				unchanged = false
+				break
+	if unchanged:
+		return
 	_auto_route_legs = norm_legs
 	_auto_route_stop_ports = stop_ports.duplicate()
 	_auto_route_enabled = enabled
@@ -501,7 +539,7 @@ func _draw() -> void:
 	var map_h: float = float(int(lay.get("map_height", 2400)))
 
 	# 1. 古海圖宣紙底板
-	var map_tex: Texture2D = _assets.get_texture("Sea_Map_EastAsia_Base")
+	var map_tex: Texture2D = _tex_map_base if _tex_map_base != null else _assets.get_texture("Sea_Map_EastAsia_Base")
 	draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
 
 	# 2. 手繪古海圖針路線（沿 track_points 貼水折線繪製；常態收細調淡退居背景引導層）
@@ -532,7 +570,7 @@ func _draw() -> void:
 	var strait_ink := Color(0.560, 0.210, 0.150, strait_alpha)
 	var sel_ink: Color = _assets.color_of("bronze_gold")
 	var trans_hi: Color = _assets.color_of("route_preview")
-	var dot_tex: Texture2D = _assets.get_texture("Map_Node_TrackPoint_Dot")
+	var dot_tex: Texture2D = _tex_track_dot if _tex_track_dot != null else _assets.get_texture("Map_Node_TrackPoint_Dot")
 	var dot_sz := Vector2(dot_px, dot_px)
 	var dot_tint := Color(1.0, 1.0, 1.0, dot_alpha)
 	for edge_v in _lanes:
@@ -674,12 +712,12 @@ func _draw() -> void:
 
 		# (a) 要衝底圖永遠保留繪製（嚴禁選取時漏畫底層星盤）；再同心疊加黃銅選取準星環
 		if not is_port:
-			var norm_ring: Texture2D = _assets.get_texture("Map_Node_Waypoint_Normal")
+			var norm_ring: Texture2D = _tex_wp_normal if _tex_wp_normal != null else _assets.get_texture("Map_Node_Waypoint_Normal")
 			var nsz := Vector2(wp_base_px, wp_base_px)
 			var wp_alpha: float = 1.0 if (show_active_ring or is_hovered) else wp_normal_alpha
 			draw_texture_rect(norm_ring, Rect2(pos - nsz * 0.5, nsz), false, Color(1.0, 1.0, 1.0, wp_alpha))
 		if show_active_ring:
-			var active_ring: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
+			var active_ring: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
 			var ring_px: float = port_active_ring_px if is_port else wp_active_ring_px
 			var ring_sz := Vector2(ring_px, ring_px)
 			var ring_tint := Color(1.0, 1.0, 1.0, 1.0) if has_player else Color(0.95, 0.85, 0.65, 0.90)
@@ -896,7 +934,7 @@ func _draw() -> void:
 		var p_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
 		var p_rect := Rect2(p_pos - p_sz * 0.5, p_sz)
 		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
-		var active_ring_t: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
+		var active_ring_t: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
 		var r_scale: float = 1.25 if fid_p == _selected_fleet_id else 1.12
 		var r_sz := Vector2(p_sz.x * r_scale, p_sz.y * r_scale)
 		draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96 if fid_p == _selected_fleet_id else 0.76))

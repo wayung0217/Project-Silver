@@ -7666,6 +7666,8 @@ func compute_auto_route_loop_metrics(fleet_id: String, stop_port_ids: Array) -> 
 		"loop_total_ticks": 0,
 		"loop_sailor_wages_raw": 0,
 		"loop_lighterage_fee_raw": 0,
+		"has_lighterage_delay": false,
+		"lighterage_extra_ticks": 0,
 		"leg_days_by_stop": [],
 	}
 	if _world == null or stop_port_ids.is_empty():
@@ -7688,6 +7690,7 @@ func compute_auto_route_loop_metrics(fleet_id: String, stop_port_ids: Array) -> 
 	var leg_days: Array = []
 	var total_ticks: int = 0
 	var total_lt_raw: int = 0
+	var total_lt_extra_ticks: int = 0
 	var n: int = stop_port_ids.size()
 	for i in range(n):
 		var cur_pid: String = String(stop_port_ids[i])
@@ -7701,8 +7704,11 @@ func compute_auto_route_loop_metrics(fleet_id: String, stop_port_ids: Array) -> 
 				if not lt_est.has("error"):
 					total_lt_raw += int(lt_est.get("fee_raw", 0))
 					lt_extra_ticks = int(lt_est.get("extra_ticks", 0))
+					total_lt_extra_ticks += lt_extra_ticks
 			total_ticks += v_ticks + maxi(stay_ticks, lt_extra_ticks)
 	out["leg_days_by_stop"] = leg_days
+	out["has_lighterage_delay"] = total_lt_extra_ticks > 0
+	out["lighterage_extra_ticks"] = total_lt_extra_ticks
 	if n >= 2:
 		var total_days: int = maxi(1, (total_ticks + tpd - 1) / tpd)
 		var daily_wage_bf: Array = BigFrac.from_int_frac(fl.crew_wage_per_day)
@@ -7824,6 +7830,236 @@ func default_auto_route_buy_qty_units(fleet_id: String) -> int:
 	var cap_int: int = BigFrac.floor_int(BigFrac.from_int_frac(fl.total_cargo_capacity))
 	var q: int = cap_int / maxi(1, AUTO_ROUTE_DEFAULT_BUY_CAP_DIVISOR)
 	return clampi(q, AUTO_ROUTE_DEFAULT_BUY_QTY_MIN, AUTO_ROUTE_DEFAULT_BUY_QTY_MAX)
+
+
+const AUTO_ROUTE_SMART_QTY_MIN_UNITS: int = 5
+const AUTO_ROUTE_SMART_KNOWN_SINGLE_GOOD_CAP_PCT: int = 50
+const AUTO_ROUTE_SMART_FOG_CAP_PCT: int = 18
+const AUTO_ROUTE_SMART_FALLBACK_LOOP_DAYS: int = 7
+const AUTO_ROUTE_SPECIALTY_FILL_SAFE_PCT: int = 90
+const AUTO_ROUTE_WORKSHOP_RAW_RESERVE_DAYS: int = 10
+
+
+## G13：依 G8D 三級非全知戰爭迷霧讀取港口商品已知日耗（嚴禁偷窺未探明外港即時日耗）。
+func known_port_daily_consumption_bf(port_id: String, good_id: String) -> Dictionary:
+	if _world == null or port_id.is_empty() or good_id.is_empty():
+		return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1}
+	if has_live_port_access(port_id):
+		var sim: SingleCitySimulation = _world.get_city(port_id)
+		if sim != null:
+			var dc_v: Variant = sim.market().daily_consumption.get(good_id, null)
+			var daily_bf: Array = BigFrac.from_int_frac(dc_v as PackedInt64Array) if (dc_v is PackedInt64Array) else BigFrac.zero()
+			return {"known": true, "tier": "live", "daily_bf": daily_bf, "age_days": 0}
+	var bi_v: Variant = _built.get("broker_intel", null)
+	if bi_v is BrokerIntel:
+		var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
+		var snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
+		if snap != null and snap.observed_tick > 0:
+			var tpd: int = maxi(1, ticks_per_day())
+			var age_days: int = maxi(0, _world.current_tick() - snap.observed_tick) / tpd
+			var bf_val: Array = snap.true_consumption_of(good_id)
+			if bf_val.is_empty():
+				bf_val = snap.consumption_of(good_id)
+			return {"known": true, "tier": "delayed", "daily_bf": bf_val, "age_days": age_days}
+	return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1}
+
+
+## G13：買入「智能配額」純整數計算（已探明港依「已知日耗 × 往返天數」與單品艙容上限取小；未探明港採保守艙容比例）。
+func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: int, good_id: String) -> Dictionary:
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null or good_id.is_empty():
+		return {"ok": false, "qty_units": AUTO_ROUTE_SMART_QTY_MIN_UNITS, "tier": "fog", "message": "無法計算配額"}
+	var cap_bf: Array = BigFrac.from_int_frac(fl.total_cargo_capacity)
+	var sp_if: PackedInt64Array = good_cargo_space(good_id)
+	var unit_sp_bf: Array = BigFrac.from_int_frac(sp_if) if (sp_if.size() >= 2 and int(sp_if[0]) > 0) else BigFrac.from_int(1)
+	var max_hold_units: int = maxi(AUTO_ROUTE_SMART_QTY_MIN_UNITS, BigFrac.floor_int(BigFrac.div(cap_bf, unit_sp_bf)))
+
+	var stop_pids: Array = []
+	for s_v in stops:
+		stop_pids.append(String((s_v as Dictionary).get("port_id", "")))
+	var loop_days: int = AUTO_ROUTE_SMART_FALLBACK_LOOP_DAYS
+	if stop_pids.size() >= 2:
+		var lm: Dictionary = compute_auto_route_loop_metrics(fl.fleet_id, stop_pids)
+		var d_val: int = int(lm.get("loop_total_days", -1))
+		if d_val > 0:
+			loop_days = d_val
+
+	var n: int = stops.size()
+	var target_pid: String = ""
+	var target_info: Dictionary = {}
+	if n >= 2:
+		# 優先序 1：後續站點中有賣出／卸棧此貨且已探明
+		for step in range(1, n):
+			var idx: int = (stop_idx + step) % n
+			var st: Dictionary = stops[idx] as Dictionary
+			var pid: String = String(st.get("port_id", ""))
+			var handles_good: bool = false
+			for a_v in (st.get("actions", []) as Array):
+				var act: Dictionary = a_v as Dictionary
+				var atype: String = String(act.get("action_type", ""))
+				if (atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE) and String(act.get("good_id", "")) == good_id:
+					handles_good = true
+					break
+			if handles_good:
+				var info1: Dictionary = known_port_daily_consumption_bf(pid, good_id)
+				if bool(info1.get("known", false)):
+					target_pid = pid
+					target_info = info1
+					break
+		# 優先序 2：緊鄰下一站已探明
+		if target_pid.is_empty():
+			var next_pid: String = String((stops[(stop_idx + 1) % n] as Dictionary).get("port_id", ""))
+			var info2: Dictionary = known_port_daily_consumption_bf(next_pid, good_id)
+			if bool(info2.get("known", false)):
+				target_pid = next_pid
+				target_info = info2
+		# 優先序 3：其餘後續站點任一已探明
+		if target_pid.is_empty():
+			for step in range(2, n):
+				var idx3: int = (stop_idx + step) % n
+				var pid3: String = String((stops[idx3] as Dictionary).get("port_id", ""))
+				var info3: Dictionary = known_port_daily_consumption_bf(pid3, good_id)
+				if bool(info3.get("known", false)):
+					target_pid = pid3
+					target_info = info3
+					break
+
+	if not target_pid.is_empty() and bool(target_info.get("known", false)):
+		var daily_bf: Array = target_info.get("daily_bf", BigFrac.zero()) as Array
+		var demand_units: int = BigFrac.floor_int(BigFrac.mul(daily_bf, BigFrac.from_int(loop_days)))
+		var safe_cap_bf: Array = BigFrac.mul(cap_bf, BigFrac.make_ints(AUTO_ROUTE_SMART_KNOWN_SINGLE_GOOD_CAP_PCT, 100))
+		var cap_limit: int = maxi(1, BigFrac.floor_int(BigFrac.div(safe_cap_bf, unit_sp_bf)))
+		var qty: int = clampi(mini(demand_units, cap_limit), AUTO_ROUTE_SMART_QTY_MIN_UNITS, max_hold_units)
+		var tier_s: String = String(target_info.get("tier", "live"))
+		var tier_zh: String = "即時" if tier_s == "live" else ("%d 日前舊情" % int(target_info.get("age_days", 0)))
+		return {
+			"ok": true,
+			"qty_units": qty,
+			"tier": tier_s,
+			"target_port_id": target_pid,
+			"loop_days": loop_days,
+			"demand_units": demand_units,
+			"cap_limit_units": cap_limit,
+			"message": "已依%s（%s）日耗與 %d 日往返試算配額：%d 件" % [node_name_zh(target_pid), tier_zh, loop_days, qty],
+		}
+
+	var fog_cap_bf: Array = BigFrac.mul(cap_bf, BigFrac.make_ints(AUTO_ROUTE_SMART_FOG_CAP_PCT, 100))
+	var fog_units: int = BigFrac.floor_int(BigFrac.div(fog_cap_bf, unit_sp_bf))
+	var qty_fog: int = clampi(fog_units, AUTO_ROUTE_SMART_QTY_MIN_UNITS, max_hold_units)
+	return {
+		"ok": true,
+		"qty_units": qty_fog,
+		"tier": "fog",
+		"target_port_id": "",
+		"loop_days": loop_days,
+		"message": "目標港未探明，已採保守艙容配額：%d 件" % qty_fog,
+	}
+
+
+## G13：計算本城自家工坊對指定原料之每日需求量與 10 日保留底線（無條件進位純整數）。
+func player_workshop_raw_material_daily_demand(city_id: String, good_id: String) -> Dictionary:
+	var zero_out: Dictionary = {
+		"has_demand": false,
+		"daily_bf": BigFrac.zero(),
+		"daily_text": "0",
+		"reserve_days": AUTO_ROUTE_WORKSHOP_RAW_RESERVE_DAYS,
+		"reserve_units": 0,
+	}
+	if _world == null or city_id.is_empty() or good_id.is_empty():
+		return zero_out
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return zero_out
+	var q_scale: int = maxi(1, qty_scale())
+	var total_bf: Array = BigFrac.zero()
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not _is_player_owner_acct(ws.owner_account):
+			continue
+		var eff_max: int = ws.effective_max_workers()
+		if ws.is_mothballed or eff_max <= 0 or ws.max_workers <= 0:
+			continue
+		var w_cnt: int = ws.active_workers if ws.active_workers > 0 else eff_max
+		for row_v in ws.full_input_demands:
+			var row: Array = row_v as Array
+			if row.size() < 2 or String(row[0]) != good_id:
+				continue
+			var full_raw: int = int(row[1])
+			var req_bf: Array = BigFrac.mul(
+				BigFrac.make_ints(full_raw, q_scale),
+				BigFrac.make_ints(w_cnt, ws.max_workers)
+			)
+			total_bf = BigFrac.add(total_bf, req_bf)
+	if BigFrac.is_zero(total_bf):
+		return zero_out
+	var reserve_units: int = maxi(1, BigFrac.ceil_int(BigFrac.mul(total_bf, BigFrac.from_int(AUTO_ROUTE_WORKSHOP_RAW_RESERVE_DAYS))))
+	return {
+		"has_demand": true,
+		"daily_bf": total_bf,
+		"daily_text": _format_trimmed_big_frac(total_bf, 1),
+		"reserve_days": AUTO_ROUTE_WORKSHOP_RAW_RESERVE_DAYS,
+		"reserve_units": reserve_units,
+	}
+
+
+## G13：一鍵買入當地特產時，依船隊總艙容安全比例與各特產單件體積均分合理件數（確保總佔艙絕不超載）。
+func suggest_auto_route_specialty_split_qtys(fleet_id: String, specialty_good_ids: Array) -> Dictionary:
+	var out: Dictionary = {}
+	if specialty_good_ids.is_empty():
+		return out
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return out
+	var cap_bf: Array = BigFrac.from_int_frac(fl.total_cargo_capacity)
+	var cap_int: int = maxi(1, BigFrac.floor_int(cap_bf))
+	var safe_bf: Array = BigFrac.mul(cap_bf, BigFrac.make_ints(AUTO_ROUTE_SPECIALTY_FILL_SAFE_PCT, 100))
+	var cnt: int = specialty_good_ids.size()
+	var share_bf: Array = BigFrac.div(safe_bf, BigFrac.from_int(cnt))
+	var total_cells: int = 0
+	for g_v in specialty_good_ids:
+		var gid: String = String(g_v)
+		var sp_if: PackedInt64Array = good_cargo_space(gid)
+		var unit_sp_bf: Array = BigFrac.from_int_frac(sp_if) if (sp_if.size() >= 2 and int(sp_if[0]) > 0) else BigFrac.from_int(1)
+		var q: int = maxi(1, BigFrac.floor_int(BigFrac.div(share_bf, unit_sp_bf)))
+		out[gid] = q
+		total_cells += cargo_stack_cells_units(gid, q)
+	# 防呆收斂：因無條件進位若總格數略超總艙容，逐輪從件數最多者扣減 1 件
+	var guard: int = 0
+	while total_cells > cap_int and guard < 2000:
+		guard += 1
+		var max_gid: String = ""
+		var max_q: int = 1
+		for g_v in specialty_good_ids:
+			var gid2: String = String(g_v)
+			var q2: int = int(out.get(gid2, 1))
+			if q2 > max_q:
+				max_q = q2
+				max_gid = gid2
+		if max_gid.is_empty():
+			break
+		var old_c: int = cargo_stack_cells_units(max_gid, max_q)
+		var new_q: int = max_q - 1
+		out[max_gid] = new_q
+		var new_c: int = cargo_stack_cells_units(max_gid, new_q)
+		total_cells -= (old_c - new_c)
+	return out
+
+
+## G13：自動航線互動縮小海圖用之 18 港靜態座標與水深／設棧清單。
+func sea_map_port_nodes_for_autoroute() -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	for cid_v in all_city_ids_sorted():
+		var cid: String = String(cid_v)
+		out.append({
+			"city_id": cid,
+			"name_zh": node_name_zh(cid),
+			"pixel_pos": node_pixel_pos(cid),
+			"harbor_depth": city_harbor_depth(cid),
+			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
+		})
+	return out
 
 
 func describe_auto_route_pause_reason(fl: Fleet.FleetInstance, ar_d: Dictionary) -> String:

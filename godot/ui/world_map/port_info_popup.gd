@@ -44,6 +44,15 @@ var _player_badge_sb: StyleBoxTexture = null
 var _player_badge_hov_sb: StyleBoxTexture = null
 var _merchant_badge_sb: StyleBoxTexture = null
 
+# G13 物件池與渲染簽章守門（消除每小時 free/new）
+var _last_render_sig: String = ""
+var _spec_chip_pool: Array = []
+var _fleet_btn_pool: Array = []
+var _fleet_fog_lbl: Label = null
+var _fleet_none_lbl: Label = null
+var _merchant_badge: PanelContainer = null
+var _merchant_lbl: Label = null
+
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
 	_session = p_session
@@ -221,6 +230,8 @@ func open_for_port(port_id: String) -> void:
 	if port_id.is_empty():
 		close_popup()
 		return
+	if _port_id != port_id:
+		_last_render_sig = ""
 	_port_id = port_id
 	UIMotion.open_modal(self, null, UIMotion.is_instant())
 	refresh()
@@ -229,6 +240,7 @@ func open_for_port(port_id: String) -> void:
 func close_popup() -> void:
 	var was_open: bool = visible or not _port_id.is_empty()
 	_port_id = ""
+	_last_render_sig = ""
 	if UIMotion.is_instant():
 		visible = false
 		scale = Vector2.ONE
@@ -243,6 +255,97 @@ func current_port_id() -> String:
 	return _port_id
 
 
+func _ensure_fleet_static_nodes() -> void:
+	var ivory_fg: Color = _assets.color_of("hud_text_ivory")
+	if _fleet_fog_lbl == null:
+		_fleet_fog_lbl = Label.new()
+		_fleet_fog_lbl.name = "FogOfWarHintLabel"
+		_fleet_fog_lbl.text = "須派船停泊或設棧方可探明港情"
+		_fleet_fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_fleet_fog_lbl.add_theme_font_size_override("font_size", 13)
+		_fleet_fog_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fleet_fog_lbl.visible = false
+		_fleets_box.add_child(_fleet_fog_lbl)
+	if _fleet_none_lbl == null:
+		_fleet_none_lbl = Label.new()
+		_fleet_none_lbl.text = "目前無我方船隊停泊"
+		_fleet_none_lbl.add_theme_font_size_override("font_size", 13)
+		_fleet_none_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+		_fleet_none_lbl.visible = false
+		_fleets_box.add_child(_fleet_none_lbl)
+	if _merchant_badge == null:
+		_merchant_badge = PanelContainer.new()
+		_merchant_badge.custom_minimum_size = Vector2(0.0, MERCHANT_BADGE_H)
+		_merchant_badge.add_theme_stylebox_override("panel", _merchant_badge_sb)
+		_merchant_badge.visible = false
+		_fleets_box.add_child(_merchant_badge)
+		_merchant_lbl = Label.new()
+		_merchant_lbl.name = "MerchantFleetSummary"
+		_merchant_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_merchant_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_merchant_lbl.add_theme_font_size_override("font_size", 12)
+		_merchant_lbl.add_theme_color_override("font_color", ivory_fg)
+		_tb.apply_numeric_font(_merchant_lbl)
+		_merchant_badge.add_child(_merchant_lbl)
+
+
+func _ensure_spec_chip_slot(idx: int) -> Dictionary:
+	while _spec_chip_pool.size() <= idx:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", _card_sb)
+		var chip_hb := HBoxContainer.new()
+		chip_hb.add_theme_constant_override("separation", 4)
+		chip.add_child(chip_hb)
+		var g_ic := TextureRect.new()
+		g_ic.custom_minimum_size = Vector2(20.0, 20.0)
+		g_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		g_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		g_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		g_ic.add_to_group("ui_decorative")
+		chip_hb.add_child(g_ic)
+		var g_lbl := Label.new()
+		g_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		g_lbl.add_theme_font_size_override("font_size", 12)
+		g_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+		chip_hb.add_child(g_lbl)
+		_spec_row.add_child(chip)
+		_spec_chip_pool.append({"chip": chip, "icon": g_ic, "lbl": g_lbl, "gid": ""})
+	return _spec_chip_pool[idx] as Dictionary
+
+
+func _ensure_fleet_btn_slot(idx: int) -> Dictionary:
+	var gold_fg: Color = _assets.color_of("hud_silver_gold")
+	var ivory_fg: Color = _assets.color_of("hud_text_ivory")
+	while _fleet_btn_pool.size() <= idx:
+		var slot: Dictionary = {"fid": ""}
+		var f_btn := Button.new()
+		f_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		f_btn.clip_text = true
+		f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		f_btn.custom_minimum_size = Vector2(0.0, PLAYER_BADGE_H)
+		f_btn.focus_mode = Control.FOCUS_NONE
+		f_btn.add_theme_font_override("font", _tb.bold_font())
+		f_btn.add_theme_font_size_override("font_size", 14)
+		f_btn.add_theme_color_override("font_color", gold_fg)
+		f_btn.add_theme_color_override("font_hover_color", ivory_fg)
+		f_btn.add_theme_color_override("font_pressed_color", ivory_fg)
+		f_btn.add_theme_stylebox_override("normal", _player_badge_sb)
+		f_btn.add_theme_stylebox_override("hover", _player_badge_hov_sb)
+		f_btn.add_theme_stylebox_override("pressed", _player_badge_sb)
+		f_btn.add_theme_stylebox_override("focus", _player_badge_sb)
+		UIMotion.attach_button_feedback(f_btn)
+		f_btn.pressed.connect(func() -> void:
+			var tfid: String = String(slot.get("fid", ""))
+			if not tfid.is_empty():
+				fleet_selected_requested.emit(tfid))
+		_fleets_box.add_child(f_btn)
+		if _merchant_badge != null:
+			_fleets_box.move_child(f_btn, _merchant_badge.get_index())
+		slot["btn"] = f_btn
+		_fleet_btn_pool.append(slot)
+	return _fleet_btn_pool[idx] as Dictionary
+
+
 func refresh() -> void:
 	if not visible or _port_id.is_empty() or _session == null or not _session.is_ready():
 		return
@@ -254,10 +357,43 @@ func refresh() -> void:
 	var can_enter: bool = bool(data.get("can_enter_city", true))
 	var intel_status_txt: String = String(data.get("intel_status_text", ""))
 	var urgents: Array = data.get("urgent_orders", [])
+	var has_wh: bool = bool(data.get("has_player_warehouse", false))
+	var is_mayor: bool = bool(data.get("is_player_mayor", false))
+	var gtitle_zh: String = String(data.get("governor_title_zh", "特許商首"))
+	var gov_txt: String = String(data.get("local_polity_label", data.get("gov_name_zh", "自由港")))
+	var circle_txt: String = String(data.get("trade_circle_name_zh", "—"))
+	var depth_txt: String = String(data.get("depth_label", "淺水港"))
+	var tax_txt: String = String(data.get("tax_text", "2%"))
+	var pop_txt: String = String(data.get("population_text", "未探明")) if can_enter else "未探明"
+	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
+	var st_txt: String = ""
+	if _standing_lbl != null:
+		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
+		st_txt = "%s · %s" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]
+	var specs: Array = data.get("specialty_goods", []) as Array
+	var p_fleets: Array = data.get("docked_player_fleets", [])
+	var m_cnt: int = int(data.get("docked_merchant_count", -1))
+
+	var sig_parts: PackedStringArray = PackedStringArray([
+		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
+		str(urgents.size()), "1" if has_wh else "0", "1" if is_mayor else "0",
+		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, str(m_cnt),
+	])
+	for sg_v in specs:
+		var sg_d: Dictionary = sg_v as Dictionary
+		sig_parts.append("s:" + String(sg_d.get("good_id", "")))
+	for pf_v in p_fleets:
+		var pf_d: Dictionary = pf_v as Dictionary
+		sig_parts.append("f:%s=%s" % [String(pf_d.get("fleet_id", "")), String(pf_d.get("display_name", ""))])
+	var new_sig: String = "|".join(sig_parts)
+	if new_sig == _last_render_sig:
+		return
+	_last_render_sig = new_sig
+
 	if _plaque != null:
 		_plaque.set_title(city_zh, intel_status_txt if not can_enter else "")
 		var status_icons: Array = []
-		if bool(data.get("has_player_warehouse", false)):
+		if has_wh:
 			status_icons.append({
 				"id": "warehouse",
 				"icon_key": "UI_Icon_City_Warehouse",
@@ -269,8 +405,7 @@ func refresh() -> void:
 				"icon_key": "UI_Icon_City_UrgentOrder",
 				"tooltip": "本港現有 %d 項公庫急單" % urgents.size(),
 			})
-		if can_enter and bool(data.get("is_player_mayor", false)):
-			var gtitle_zh: String = String(data.get("governor_title_zh", "特許商首"))
+		if can_enter and is_mayor:
 			status_icons.append({
 				"id": "governor",
 				"icon_key": "UI_Icon_City_Governor",
@@ -281,104 +416,59 @@ func refresh() -> void:
 	_btn_enter_city.text = "進入城內"
 	_btn_enter_city.disabled = not can_enter
 	_btn_enter_city.tooltip_text = "" if can_enter else "須有本號船隊停泊或已設商棧方可進入城內"
-	_gov_lbl.text = String(data.get("local_polity_label", data.get("gov_name_zh", "自由港")))
+	_gov_lbl.text = gov_txt
 	if _circle_lbl != null:
-		_circle_lbl.text = String(data.get("trade_circle_name_zh", "—"))
-	_depth_lbl.text = String(data.get("depth_label", "淺水港"))
-	_tax_lbl.text = String(data.get("tax_text", "2%"))
-	_pop_lbl.text = String(data.get("population_text", "未探明")) if can_enter else "未探明"
-	_shipyard_lbl.text = String(data.get("shipyard_tier_zh", "小型船塢"))
+		_circle_lbl.text = circle_txt
+	_depth_lbl.text = depth_txt
+	_tax_lbl.text = tax_txt
+	_pop_lbl.text = pop_txt
+	_shipyard_lbl.text = sy_txt
 	if _standing_lbl != null:
-		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
-		_standing_lbl.text = "%s · %s" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", data.get("tax_text", "2%")))]
+		_standing_lbl.text = st_txt
 	if _spec_row != null:
-		_clear_children(_spec_row)
-		var specs: Array = data.get("specialty_goods", []) as Array
-		for sg_v in specs:
-			var sg: Dictionary = sg_v as Dictionary
-			var chip := PanelContainer.new()
+		for si in range(specs.size()):
+			var sg: Dictionary = specs[si] as Dictionary
+			var gid: String = String(sg.get("good_id", ""))
 			var sp_name: String = String(sg.get("name_zh", ""))
+			var slot: Dictionary = _ensure_spec_chip_slot(si)
+			var chip: PanelContainer = slot["chip"] as PanelContainer
+			chip.visible = true
 			chip.tooltip_text = "特產：%s" % sp_name
-			chip.add_theme_stylebox_override("panel", _card_sb)
-			var chip_hb := HBoxContainer.new()
-			chip_hb.add_theme_constant_override("separation", 4)
-			chip.add_child(chip_hb)
-			var g_ic := TextureRect.new()
-			g_ic.texture = _assets.get_good_texture(String(sg.get("good_id", "")))
-			g_ic.custom_minimum_size = Vector2(20.0, 20.0)
-			g_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			g_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			g_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			g_ic.add_to_group("ui_decorative")
-			chip_hb.add_child(g_ic)
-			var g_lbl := Label.new()
-			g_lbl.text = sp_name
-			g_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			g_lbl.add_theme_font_size_override("font_size", 12)
-			g_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			chip_hb.add_child(g_lbl)
-			_spec_row.add_child(chip)
+			if String(slot.get("gid", "")) != gid:
+				slot["gid"] = gid
+				(slot["icon"] as TextureRect).texture = _assets.get_good_texture(gid)
+			(slot["lbl"] as Label).text = sp_name
+		for si_hide in range(specs.size(), _spec_chip_pool.size()):
+			((_spec_chip_pool[si_hide] as Dictionary)["chip"] as PanelContainer).visible = false
 
-	_clear_children(_fleets_box)
-	var p_fleets: Array = data.get("docked_player_fleets", [])
-	var gold_fg: Color = _assets.color_of("hud_silver_gold")
-	var ivory_fg: Color = _assets.color_of("hud_text_ivory")
+	_ensure_fleet_static_nodes()
 	if not can_enter:
-		var fog_lbl := Label.new()
-		fog_lbl.name = "FogOfWarHintLabel"
-		fog_lbl.text = "須派船停泊或設棧方可探明港情"
-		fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		fog_lbl.add_theme_font_size_override("font_size", 13)
-		fog_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_fleets_box.add_child(fog_lbl)
+		_fleet_fog_lbl.visible = true
+		_fleet_none_lbl.visible = false
+		_merchant_badge.visible = false
+		for slot_v in _fleet_btn_pool:
+			((slot_v as Dictionary)["btn"] as Button).visible = false
 		return
-	if p_fleets.is_empty():
-		var none_lbl := Label.new()
-		none_lbl.text = "目前無我方船隊停泊"
-		none_lbl.add_theme_font_size_override("font_size", 13)
-		none_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_fleets_box.add_child(none_lbl)
-	else:
-		for pf_v in p_fleets:
-			var pf: Dictionary = pf_v
-			var fid: String = String(pf.get("fleet_id", ""))
-			var f_btn := Button.new()
-			f_btn.name = "BtnPortFleet_%s" % fid
-			f_btn.text = String(pf.get("display_name", fid))
-			f_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
-			f_btn.clip_text = true
-			f_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			f_btn.custom_minimum_size = Vector2(0.0, PLAYER_BADGE_H)
-			f_btn.focus_mode = Control.FOCUS_NONE
-			f_btn.add_theme_font_override("font", _tb.bold_font())
-			f_btn.add_theme_font_size_override("font_size", 14)
-			f_btn.add_theme_color_override("font_color", gold_fg)
-			f_btn.add_theme_color_override("font_hover_color", ivory_fg)
-			f_btn.add_theme_color_override("font_pressed_color", ivory_fg)
-			f_btn.add_theme_stylebox_override("normal", _player_badge_sb)
-			f_btn.add_theme_stylebox_override("hover", _player_badge_hov_sb)
-			f_btn.add_theme_stylebox_override("pressed", _player_badge_sb)
-			f_btn.add_theme_stylebox_override("focus", _player_badge_sb)
-			UIMotion.attach_button_feedback(f_btn)
-			f_btn.pressed.connect(func() -> void: fleet_selected_requested.emit(fid))
-			_fleets_box.add_child(f_btn)
 
-	var m_cnt: int = int(data.get("docked_merchant_count", -1))
+	_fleet_fog_lbl.visible = false
+	_fleet_none_lbl.visible = p_fleets.is_empty()
+	for fi in range(p_fleets.size()):
+		var pf: Dictionary = p_fleets[fi] as Dictionary
+		var fid: String = String(pf.get("fleet_id", ""))
+		var fslot: Dictionary = _ensure_fleet_btn_slot(fi)
+		fslot["fid"] = fid
+		var f_btn: Button = fslot["btn"] as Button
+		f_btn.name = "BtnPortFleet_%s" % fid
+		f_btn.text = String(pf.get("display_name", fid))
+		f_btn.visible = true
+	for fi_hide in range(p_fleets.size(), _fleet_btn_pool.size()):
+		((_fleet_btn_pool[fi_hide] as Dictionary)["btn"] as Button).visible = false
+
 	if m_cnt >= 0:
-		var m_badge := PanelContainer.new()
-		m_badge.custom_minimum_size = Vector2(0.0, MERCHANT_BADGE_H)
-		m_badge.add_theme_stylebox_override("panel", _merchant_badge_sb)
-		_fleets_box.add_child(m_badge)
-
-		var m_lbl := Label.new()
-		m_lbl.name = "MerchantFleetSummary"
-		m_lbl.text = "往來商船隊（%d）" % m_cnt
-		m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		m_lbl.add_theme_font_size_override("font_size", 12)
-		m_lbl.add_theme_color_override("font_color", ivory_fg)
-		_tb.apply_numeric_font(m_lbl)
-		m_badge.add_child(m_lbl)
+		_merchant_badge.visible = true
+		_merchant_lbl.text = "往來商船隊（%d）" % m_cnt
+	else:
+		_merchant_badge.visible = false
 
 
 func _on_enter_city_pressed() -> void:

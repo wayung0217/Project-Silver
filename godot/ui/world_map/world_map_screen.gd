@@ -114,6 +114,7 @@ var _last_toast_message: String = ""
 var _last_accounting_refresh_day: int = -1
 var _saved_speed_before_sys_menu: int = -1
 var _last_autosave_day: int = 0
+var _last_auto_route_preview_sig: String = ""
 
 var _view_mode: String = VIEW_SEAMAP
 var _current_city_id: String = ""
@@ -796,7 +797,7 @@ func refresh_ui() -> void:
 		_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
 		_fleet_sidebar.refresh()
-	if _map_canvas != null:
+	if _map_canvas != null and _view_mode == VIEW_SEAMAP:
 		if _fleet_sidebar != null:
 			_map_canvas.set_selected_fleet(_fleet_sidebar.selected_fleet_id())
 		_map_canvas.refresh_fleets()
@@ -1134,6 +1135,9 @@ func return_to_seamap() -> void:
 		_city_view_slot.visible = false
 	if _map_canvas != null:
 		_map_canvas.visible = true
+		_last_auto_route_preview_sig = ""
+		_map_canvas.refresh_fleets()
+		_sync_map_auto_route_preview("")
 	if _top_bar != null:
 		_top_bar.set_view_mode(VIEW_SEAMAP)
 		_top_bar.refresh(_session)
@@ -2271,11 +2275,13 @@ func _handle_tick_result(adv: Dictionary) -> void:
 				show_toast("已自動保存月初帳冊進度")
 
 
-func trigger_autosave_now(saved_unix_sec: int = 0) -> Dictionary:
+func trigger_autosave_now(saved_unix_sec: int = 0, force_sync: bool = false) -> Dictionary:
 	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
 	if save_mgr == null or _session == null or not _session.is_ready():
 		return {"ok": false, "error": "尚無可自動存檔的遊戲進度"}
-	return save_mgr.save_autosave(_session, capture_ui_view_state(), saved_unix_sec)
+	if force_sync:
+		return save_mgr.save_autosave(_session, capture_ui_view_state(), saved_unix_sec)
+	return save_mgr.save_autosave_async(_session, capture_ui_view_state(), saved_unix_sec)
 
 
 func step_tick_with_hooks() -> Dictionary:
@@ -2286,13 +2292,25 @@ func step_tick_with_hooks() -> Dictionary:
 	return adv
 
 
+func _exit_tree() -> void:
+	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	if save_mgr != null:
+		save_mgr.wait_for_pending_autosave()
+
+
 func _on_return_to_menu() -> void:
+	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	if save_mgr != null:
+		save_mgr.wait_for_pending_autosave()
 	UiRegistry.set_session(null)
 	if is_inside_tree() and get_tree() != null and get_tree().current_scene != null:
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
 
 
 func _on_quit_game() -> void:
+	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
+	if save_mgr != null:
+		save_mgr.wait_for_pending_autosave()
 	if is_inside_tree() and get_tree() != null:
 		get_tree().quit()
 

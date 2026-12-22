@@ -31,6 +31,10 @@ var _meta_suffix: String = ".meta.json"
 var _temp_suffix: String = ".tmp"
 var _save_label_max_chars: int = 28
 
+# G13 背景自動存檔寫盤執行緒（主執行緒建立不可變字串快照，背景僅做原子寫檔 I/O）
+var _bg_save_thread: Thread = null
+var _bg_save_last_res: Dictionary = {}
+
 
 func _init(p_save_dir: String = "") -> void:
 	_load_defaults()
@@ -199,7 +203,62 @@ func _default_save_label(session: GameSession, is_auto: bool) -> String:
 	return raw_lbl
 
 
-func _write_slot_bundle(
+func is_autosave_in_flight() -> bool:
+	return _bg_save_thread != null and _bg_save_thread.is_started()
+
+
+func wait_for_pending_autosave() -> Dictionary:
+	if _bg_save_thread == null:
+		return _bg_save_last_res
+	if _bg_save_thread.is_started():
+		var res_v: Variant = _bg_save_thread.wait_to_finish()
+		if res_v is Dictionary:
+			_bg_save_last_res = res_v as Dictionary
+	_bg_save_thread = null
+	return _bg_save_last_res
+
+
+func _write_global_text_atomic(g_dir: String, g_target: String, content: String, tmp_suffix: String) -> Dictionary:
+	if not DirAccess.dir_exists_absolute(g_dir):
+		var derr: Error = DirAccess.make_dir_recursive_absolute(g_dir)
+		if derr != OK:
+			return {"ok": false, "error": "無法建立存檔目錄：%s（錯誤碼 %d）" % [g_dir, derr]}
+
+	var g_tmp: String = "%s%s" % [g_target, tmp_suffix]
+	var g_bak: String = "%s%s" % [g_target, BACKUP_SUFFIX]
+	var f: FileAccess = FileAccess.open(g_tmp, FileAccess.WRITE)
+	if f == null:
+		return {"ok": false, "error": "無法寫入暫存檔：%s" % g_tmp}
+	f.store_string(content)
+	var write_err: Error = f.get_error()
+	f.flush()
+	f.close()
+	if write_err != OK or not FileAccess.file_exists(g_tmp):
+		return {"ok": false, "error": "暫存檔寫入不完整：%s" % g_tmp}
+
+	if FileAccess.file_exists(g_bak):
+		DirAccess.remove_absolute(g_bak)
+
+	var had_existing: bool = FileAccess.file_exists(g_target)
+	if had_existing:
+		var bak_err: Error = DirAccess.rename_absolute(g_target, g_bak)
+		if bak_err != OK:
+			DirAccess.remove_absolute(g_tmp)
+			return {"ok": false, "error": "備份舊存檔失敗（錯誤碼 %d）" % bak_err}
+
+	var ren_err: Error = DirAccess.rename_absolute(g_tmp, g_target)
+	if ren_err != OK:
+		if had_existing and FileAccess.file_exists(g_bak):
+			DirAccess.rename_absolute(g_bak, g_target)
+		DirAccess.remove_absolute(g_tmp)
+		return {"ok": false, "error": "取代正式存檔失敗（錯誤碼 %d）" % ren_err}
+
+	if had_existing and FileAccess.file_exists(g_bak):
+		DirAccess.remove_absolute(g_bak)
+	return {"ok": true, "path": g_target}
+
+
+func _prepare_slot_bundle(
 		session: GameSession,
 		slot_id: String,
 		is_auto: bool,
@@ -260,20 +319,67 @@ func _write_slot_bundle(
 	if not bool(meta_json_res.get("ok", false)):
 		return meta_json_res
 
-	var wr_sav: Dictionary = _write_text_atomic(slot_sav_path(slot_id), sav_text)
-	if not bool(wr_sav.get("ok", false)):
-		return wr_sav
-	var wr_meta: Dictionary = _write_text_atomic(slot_meta_path(slot_id), String(meta_json_res["text"]))
-	if not bool(wr_meta.get("ok", false)):
-		return wr_meta
-
 	return {
 		"ok": true,
 		"slot_id": slot_id,
 		"is_auto": is_auto,
+		"use_unix": use_unix,
 		"meta": meta_dict,
+		"sav_text": sav_text,
+		"meta_text": String(meta_json_res["text"]),
 		"sav_path": slot_sav_path(slot_id),
 		"meta_path": slot_meta_path(slot_id),
+		"g_dir": ProjectSettings.globalize_path(_save_dir),
+		"g_sav_path": ProjectSettings.globalize_path(slot_sav_path(slot_id)),
+		"g_meta_path": ProjectSettings.globalize_path(slot_meta_path(slot_id)),
+		"tmp_suffix": _temp_suffix,
+	}
+
+
+func _write_slot_bundle(
+		session: GameSession,
+		slot_id: String,
+		is_auto: bool,
+		save_label: String,
+		ui_view_state: Dictionary,
+		saved_unix_sec: int,
+		data_dir: String = "") -> Dictionary:
+	var prep: Dictionary = _prepare_slot_bundle(session, slot_id, is_auto, save_label, ui_view_state, saved_unix_sec, data_dir)
+	if not bool(prep.get("ok", false)):
+		return prep
+	var wr_sav: Dictionary = _write_text_atomic(String(prep["sav_path"]), String(prep["sav_text"]))
+	if not bool(wr_sav.get("ok", false)):
+		return wr_sav
+	var wr_meta: Dictionary = _write_text_atomic(String(prep["meta_path"]), String(prep["meta_text"]))
+	if not bool(wr_meta.get("ok", false)):
+		return wr_meta
+	return {
+		"ok": true,
+		"slot_id": slot_id,
+		"is_auto": is_auto,
+		"meta": prep["meta"],
+		"sav_path": prep["sav_path"],
+		"meta_path": prep["meta_path"],
+	}
+
+
+func _bg_write_autosave_job(job: Dictionary) -> Dictionary:
+	var g_dir: String = String(job["g_dir"])
+	var tmp_suf: String = String(job["tmp_suffix"])
+	var wr_sav: Dictionary = _write_global_text_atomic(g_dir, String(job["g_sav_path"]), String(job["sav_text"]), tmp_suf)
+	if not bool(wr_sav.get("ok", false)):
+		return wr_sav
+	var wr_meta: Dictionary = _write_global_text_atomic(g_dir, String(job["g_meta_path"]), String(job["meta_text"]), tmp_suf)
+	if not bool(wr_meta.get("ok", false)):
+		return wr_meta
+	_write_global_text_atomic(g_dir, String(job["g_idx_path"]), String(job["idx_text"]), tmp_suf)
+	return {
+		"ok": true,
+		"slot_id": String(job["slot_id"]),
+		"is_auto": true,
+		"meta": job["meta"],
+		"sav_path": String(job["sav_path"]),
+		"meta_path": String(job["meta_path"]),
 	}
 
 
@@ -284,6 +390,7 @@ func save_to_slot(
 		ui_view_state: Dictionary = {},
 		saved_unix_sec: int = 0,
 		data_dir: String = "") -> Dictionary:
+	wait_for_pending_autosave()
 	if is_auto_slot(slot_id):
 		return {"ok": false, "error": "自動存檔槽不可由玩家手動覆寫"}
 	if not is_manual_slot(slot_id):
@@ -315,6 +422,7 @@ func save_autosave(
 		ui_view_state: Dictionary = {},
 		saved_unix_sec: int = 0,
 		data_dir: String = "") -> Dictionary:
+	wait_for_pending_autosave()
 	var auto_ids: PackedStringArray = list_auto_slot_ids()
 	var cur_idx: int = _read_autosave_next_index()
 	var target_slot: String = auto_ids[cur_idx]
@@ -335,6 +443,47 @@ func save_autosave(
 	if bool(idx_js.get("ok", false)):
 		_write_text_atomic(autosave_index_path(), String(idx_js["text"]))
 	return wr
+
+
+func save_autosave_async(
+		session: GameSession,
+		ui_view_state: Dictionary = {},
+		saved_unix_sec: int = 0,
+		data_dir: String = "") -> Dictionary:
+	wait_for_pending_autosave()
+	var auto_ids: PackedStringArray = list_auto_slot_ids()
+	var cur_idx: int = _read_autosave_next_index()
+	var target_slot: String = auto_ids[cur_idx]
+	var use_unix: int = _resolve_unix_sec(saved_unix_sec)
+	var prep: Dictionary = _prepare_slot_bundle(
+		session, target_slot, true, "", ui_view_state, use_unix, data_dir
+	)
+	if not bool(prep.get("ok", false)):
+		return prep
+	var nxt_idx: int = (cur_idx + 1) % _autosave_slot_count
+	var idx_dict: Dictionary = {
+		"next_index": nxt_idx,
+		"last_slot_id": target_slot,
+		"saved_unix_sec": use_unix,
+	}
+	var idx_js: Dictionary = StrictJson.stringify(idx_dict)
+	prep["idx_text"] = String(idx_js["text"]) if bool(idx_js.get("ok", false)) else "{}"
+	prep["g_idx_path"] = ProjectSettings.globalize_path(autosave_index_path())
+
+	_bg_save_thread = Thread.new()
+	var start_err: Error = _bg_save_thread.start(_bg_write_autosave_job.bind(prep))
+	if start_err != OK:
+		_bg_save_thread = null
+		return _bg_write_autosave_job(prep)
+	return {
+		"ok": true,
+		"async": true,
+		"slot_id": target_slot,
+		"is_auto": true,
+		"meta": prep["meta"],
+		"sav_path": prep["sav_path"],
+		"meta_path": prep["meta_path"],
+	}
 
 
 func _scan_slot_meta(
@@ -477,6 +626,7 @@ func _scan_slot_meta(
 
 
 func list_auto_slots(data_dir: String = "") -> Array:
+	wait_for_pending_autosave()
 	var hres: Dictionary = WorldSave.compute_data_sha256_bundle(data_dir)
 	var has_h: bool = bool(hres.get("ok", false))
 	var live_h: Dictionary = hres.get("hashes", {}) as Dictionary if has_h else {}
@@ -487,6 +637,7 @@ func list_auto_slots(data_dir: String = "") -> Array:
 
 
 func list_manual_slots(data_dir: String = "") -> Array:
+	wait_for_pending_autosave()
 	var hres: Dictionary = WorldSave.compute_data_sha256_bundle(data_dir)
 	var has_h: bool = bool(hres.get("ok", false))
 	var live_h: Dictionary = hres.get("hashes", {}) as Dictionary if has_h else {}
@@ -497,6 +648,7 @@ func list_manual_slots(data_dir: String = "") -> Array:
 
 
 func list_all_slots(data_dir: String = "") -> Array:
+	wait_for_pending_autosave()
 	var hres: Dictionary = WorldSave.compute_data_sha256_bundle(data_dir)
 	var has_h: bool = bool(hres.get("ok", false))
 	var live_h: Dictionary = hres.get("hashes", {}) as Dictionary if has_h else {}
@@ -531,6 +683,7 @@ func get_latest_valid_save(data_dir: String = "") -> Dictionary:
 
 
 func load_from_slot(session: GameSession, slot_id: String, data_dir: String = "") -> Dictionary:
+	wait_for_pending_autosave()
 	if session == null:
 		return {"ok": false, "error": "會話實例不可為空"}
 	if not is_valid_slot_id(slot_id):
@@ -551,6 +704,7 @@ func load_from_slot(session: GameSession, slot_id: String, data_dir: String = ""
 
 
 func delete_slot(slot_id: String) -> Dictionary:
+	wait_for_pending_autosave()
 	if is_auto_slot(slot_id):
 		return {"ok": false, "error": "自動存檔槽不可手動刪除"}
 	if not is_manual_slot(slot_id):
@@ -569,6 +723,7 @@ func delete_slot(slot_id: String) -> Dictionary:
 
 
 func clear_all_saves_for_test() -> Dictionary:
+	wait_for_pending_autosave()
 	if _save_dir == _default_save_dir:
 		return {"ok": false, "error": "安全防護：禁止清除預設正式存檔目錄"}
 	var gdir: String = ProjectSettings.globalize_path(_save_dir)

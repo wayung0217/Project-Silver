@@ -389,11 +389,11 @@ func _run_all() -> void:
 	_assert_true(bool(tpl_save.get("ok", false)), "儲存航線範本應成功")
 	_assert_true(not session.list_auto_route_templates().is_empty(), "範本清單應包含剛儲存範本")
 
-	# 切換分頁二檢查 UIIncomeStatement
-	ar_modal.set_active_tab(1)
+	# 切換分頁三（後勤整備與巡航日誌）檢查 UIIncomeStatement
+	ar_modal.set_active_tab(AutoRouteModal.TAB_LOGISTICS)
 	await process_frame
-	_assert_eq_int(ar_modal.get_active_tab(), 1, "應能正常切換至分頁二：後勤整備與巡航日誌")
-	_assert_true(ar_modal.get_controls()["income_stmt"] != null, "分頁二應內嵌標準 UIIncomeStatement")
+	_assert_eq_int(ar_modal.get_active_tab(), AutoRouteModal.TAB_LOGISTICS, "應能正常切換至分頁三：後勤整備與巡航日誌")
+	_assert_true(ar_modal.get_controls()["income_stmt"] != null, "分頁三應內嵌標準 UIIncomeStatement")
 
 	# 測試 LineEdit 聚焦擋住反引號
 	var edit_floor: LineEdit = ar_modal.get_controls()["edit_cash_floor"] as LineEdit

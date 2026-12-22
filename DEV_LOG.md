@@ -1172,3 +1172,32 @@
 - **決策／假設**：資料檔實際有 25 家散商（與開發者面板 `EXPECTED_TRADERS_COUNT=25` 一致），商號榜故為 25＋本號＝26 列，與規格文字「22 家」不同；商號榜環形緩衝屬 UI 層暫存，不寫入存檔，讀檔後重新累積（未滿一年依開局至今計算）。
 - **未完成／交雲端 CI**：全庫 22 場景大滿貫、13 支無頭回歸、黃金對照；真機懸停動畫順滑度與音效聽感（無頭模式僅能驗證狀態值）待製作人本機驗收。
 - **CI 攔截與補修（`51047979282` → `無頭回歸 (fast-ui-smoke)`）**：`m6_batch3_market_smoke.gd` 兩條舊斷言過時（市場彈窗高度寫死 `964`、帳房分頁數寫死 `2`），皆為 G12 刻意改動所致；改為「底緣不超出 1080 視口」與「5 個分頁」，本地 `m6_batch3_market_smoke.gd` PASS 後重推。
+
+---
+
+## 2026-12-22｜G13-AutoRoute-Map-And-Perf（自動航線互動海圖改版＋每小時／過日效能體檢與介面無損減負）
+
+- **範圍**：僅動 `godot/ui/**`、`godot/tests/**`、`tools/visual/ui_snapshot_runner.gd`、`docs/REPO_MAP.md` 與 `DEV_LOG.md`；凍結區 `godot/core/**`、`src/silver_sim/**`、`tests/**`、`data/**`、`.github/**`、`docs/reports/**` 零改動。
+- **主力一：自動航線《大航海家》級互動改版**：
+  1. 右側工作區擴充為三分頁，預設第 1 頁為 **「航圖選線」**（`auto_route_map_canvas.gd`：等比內嵌 `Sea_Map_EastAsia_Base` 與 18 港座標，支援左鍵點圖追加站點或選中既有站點、繪製閉環方向箭頭與圓標序號 `①→②→③`、淺水港「淺」標、商棧綠環，並搭配右側素雅海圖圖例欄與頂部「單圈總航程天數（含淺港駁船加時提示）＋預計每圈水手日薪」即時摘要條）。
+  2. 新增 **「智能配額」** 純整數／`BigFrac` 試算（嚴守 G8D 三級非全知戰爭迷霧：已探明港讀即時或牙行舊情日耗 × 往返天數並受單品艙容上限約束；未探明港保守採總艙容 18% 換算且明示提醒，絕不偷窺即時日耗）。
+  3. 商棧裝船列在該城有自家工坊需用此原料時，顯示日耗與 **「保留 10 日工坊原料」** 一鍵底倉按鈕（寫入 `keep_floor_enabled = true` 與 `ceil(日耗 × 10)`）。
+  4. 排程快捷區新增 **「一鍵賣出所有非特產」**（預設 `protect_cost_basis = false`）與 **「一鍵買入當地特產」**（按總艙容 90% 與單件體積均分防超載），並統一補齊動作列單件體積（`格/件`）與佔艙（`佔 N 格`），修正「預計最大裝艙」加總口徑與各列一致。
+- **主力二：35 天（840 ticks，種子 1313，存檔 5.31 MB）Before vs After 效能耗時基準**：
+  | 量測項目 | Before (avg / p95 / max ms) | After (avg / p95 / max ms) | 變化 |
+  |---|---:|---:|---|
+  | `world.advance_tick()` 普通小時 Tick (n=805) | 112.968 / 467.748 / 2710.802 | 114.575 / 486.283 / 2811.376 | 凍結核心未動 |
+  | `world.advance_tick()` 過日 Tick 24 (n=35) | 1823.363 / 2265.450 / 2327.537 | 1816.234 / 2235.858 / 2434.771 | 凍結核心未動 |
+  | `world.advance_tick()` 每週擴建 Tick 24 (n=5) | 2000.344 / 2165.441 / 2165.441 | 2011.743 / 2235.858 / 2235.858 | 凍結核心未動 |
+  | `GameSession._on_day_finished()` 合計 (n=35) | 6.993 / 8.388 / 43.924 | 6.973 / 7.123 / 45.601 | 持平（低耗時） |
+  | **`world_map_screen.refresh_ui()` 合計 (n=840)** | **28.619 / 33.869 / 42.775** | **9.690 / 11.211 / 20.510** | **avg -66.1% / max -52.0%** |
+  | **`port_info_popup.refresh()` (n=840)** | **21.185 / 25.359 / 35.088** | **1.732 / 2.101 / 4.382** | **avg -91.8% / max -87.5%** |
+  | **`fleet_sidebar.refresh()` (n=840)** | **0.688 / 0.854 / 2.869** | **0.481 / 0.579 / 2.618** | **avg -30.1% / p95 -32.2%** |
+  | `sea_map_canvas.refresh_fleets()` (n=840) | 5.185 / 7.039 / 40.698 | 5.665 / 7.887 / 15.991 | max -60.7%（已加簽章防無謂重繪與貼圖快取） |
+  | `_sync_map_auto_route_preview()` (n=840) | 0.031 / 0.036 / 1.292 | 0.031 / 0.048 / 0.110 | max -91.5% |
+  | 第 30 日 JSON 序列化 (`export+meta`) | 3497.644 | 3619.578 | 凍結核心未動（G14 主要優化標的） |
+  | 第 30 日原子磁碟寫入 I/O | 47.963 | 46.631 | **已移出主執行緒交背景 `Thread`（bg wait 66.399 ms）** |
+  | 第 30 日 `trigger_autosave_now()` 主執行緒阻塞 | 3226.001 | 3405.095 | 磁碟寫盤已非阻塞，主要瓶頸為核心序列化 |
+- **已執行並通過（本地）**：`g13_autoroute_map_and_perf_smoke.gd` 37/37、`g12_trade_map_and_ledger_ux_smoke.gd` 210/210、`g11_playtest_ux_fixes_smoke.gd` 54/54、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` PASS、`g6b_batch1_saveload_parity.gd` PASS、`g6b_batch2_ui_saveload_smoke.gd` PASS、`m6_ui_smoke_runner.gd` PASS（`redlines=0`）、`check_strict_json.gd` 10/10；雙解析度三態視覺閘門：`auto_route_schedule` / `auto_route_logistics` / `world_map_hud` / `fleet_sidebar`（24/24 PASS，6/6 YES）＋ `auto_route` 加設右側素雅海圖圖例側欄後複檢（6/6 PASS，6/6 YES，留白率 `40.6%～45.5%`、最低對比度 `5.04:1～5.09:1`、`xray_defects=0, flat=0, blacklist=0, kv_gt3=0`）。
+- **踩坑與修正**：首輪視覺閘門攔下 `auto_route` 航圖選線頁 `normal/stress` 留白率僅 `16.8%～21.3%`；於海圖旁增設素宣紙「海圖圖例／操作說明」側欄與內邊距留白後複檢達 `40.6%～45.5%`，且已以 `view_file` 目視確認 `auto_route`、`auto_route_schedule`、`auto_route_logistics`、`fleet_sidebar`、`world_map_hud` 截圖與 `_xray.png` 清晰無裁切。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫、未改動分片無頭回歸與 `golden_runner.gd` 黃金對照交由 GitHub Actions `.github/workflows/godot-visual-ci.yml` 把關；後續若欲進一步縮短過日 Tick 24（`~1.82 s`）與第 30 日 JSON 序列化（`~3.5 s`），須另開 G14 專項處理凍結區核心層。
