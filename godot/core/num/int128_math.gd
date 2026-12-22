@@ -271,17 +271,28 @@ static func signed_to_int(x: Array) -> int:
 # ---------------------------------------------------------------- 乘除
 
 ## ceil_mode=false 為 floor（同 Python (a*b)//c），true 為 ceil（同 -((-a*b)//c））。
+## 正數免溢位平方上限 floor(sqrt(INT64_MAX))：3037000499^2 < INT64_MAX。
+const SAFE_SQ_FACTOR_LIMIT: int = 3037000499
+
+
 static func mul_div(a: int, b: int, c: int, ceil_mode: bool) -> int:
 	if c == 0:
 		return _fail(ERR_ZERO_DIV)
-	if c == INT64_MIN:
-		return _fail(ERR_UNSUPPORTED_DIVISOR)
 	if a == 0 or b == 0:
 		return 0
-	if a != INT64_MIN and b != INT64_MIN:
+	if a >= 0 and b >= 0 and c > 0:
+		if (a <= SAFE_SQ_FACTOR_LIMIT and b <= SAFE_SQ_FACTOR_LIMIT) or a <= INT64_MAX / b:
+			var pf: int = a * b
+			var qf: int = pf / c
+			if ceil_mode and pf % c != 0:
+				qf += 1
+			return qf
+	elif c == INT64_MIN:
+		return _fail(ERR_UNSUPPORTED_DIVISOR)
+	elif a != INT64_MIN and b != INT64_MIN:
 		var aa: int = absi(a)
 		var bb: int = absi(b)
-		if (aa <= SMALL_FACTOR_LIMIT and bb <= SMALL_FACTOR_LIMIT) or aa <= INT64_MAX / bb:
+		if (aa <= SAFE_SQ_FACTOR_LIMIT and bb <= SAFE_SQ_FACTOR_LIMIT) or aa <= INT64_MAX / bb:
 			var p: int = a * b
 			if p >= 0 and c > 0:
 				var q_fast: int = p / c
@@ -289,6 +300,8 @@ static func mul_div(a: int, b: int, c: int, ceil_mode: bool) -> int:
 					q_fast += 1
 				return q_fast
 			return div_ceil(p, c) if ceil_mode else div_floor(p, c)
+	if c == INT64_MIN:
+		return _fail(ERR_UNSUPPORTED_DIVISOR)
 	var negative: bool = ((a < 0) != (b < 0)) != (c < 0)
 	var prod: PackedInt64Array = _mag_mul(_mag_of(a), _mag_of(b))
 	var res: Array = _mag_divmod(prod, absi(c))

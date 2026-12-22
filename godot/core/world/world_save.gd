@@ -38,73 +38,148 @@ static func _fail(msg: String) -> Dictionary:
 
 ## 將任意純整數／字串／PackedArray／巢狀容器轉為 StrictJson 可序列化且可無損還原之結構。
 static func encode_value(val: Variant) -> Dictionary:
+	var err_box := PackedStringArray([""])
+	var encoded: Variant = _encode_raw(val, err_box)
+	if err_box[0] != "":
+		return _fail(err_box[0])
+	return {"ok": true, "value": encoded}
+
+
+static func _encode_raw(val: Variant, err_box: PackedStringArray) -> Variant:
 	var t: int = typeof(val)
-	if t == TYPE_NIL or t == TYPE_BOOL or t == TYPE_INT or t == TYPE_STRING:
-		return {"ok": true, "value": val}
+	if t == TYPE_INT or t == TYPE_STRING or t == TYPE_BOOL or t == TYPE_NIL:
+		return val
 	if t == TYPE_FLOAT:
-		return _fail(ERR_FLOAT_FORBIDDEN)
+		err_box[0] = ERR_FLOAT_FORBIDDEN
+		return null
 	if t == TYPE_PACKED_INT64_ARRAY:
 		var pi: PackedInt64Array = val
-		var out_i: Array = []
-		out_i.resize(pi.size())
-		for i in range(pi.size()):
-			out_i[i] = int(pi[i])
-		return {"ok": true, "value": {TAG_KEY: TAG_PI64, "v": out_i}}
+		var out_i: Array = Array(pi)
+		return {TAG_KEY: TAG_PI64, "v": out_i}
 	if t == TYPE_PACKED_STRING_ARRAY:
 		var ps: PackedStringArray = val
-		var out_s: Array = []
-		out_s.resize(ps.size())
-		for i in range(ps.size()):
-			out_s[i] = String(ps[i])
-		return {"ok": true, "value": {TAG_KEY: TAG_PSA, "v": out_s}}
+		var out_s: Array = Array(ps)
+		return {TAG_KEY: TAG_PSA, "v": out_s}
 	if t == TYPE_ARRAY:
 		var arr: Array = val
+		var n: int = arr.size()
 		var out_a: Array = []
-		out_a.resize(arr.size())
-		for i in range(arr.size()):
-			var r: Dictionary = encode_value(arr[i])
-			if not bool(r.get("ok", false)):
-				return r
-			out_a[i] = r["value"]
-		return {"ok": true, "value": out_a}
+		out_a.resize(n)
+		for i in range(n):
+			var rv: Variant = _encode_raw(arr[i], err_box)
+			if err_box[0] != "":
+				return null
+			out_a[i] = rv
+		return out_a
 	if t == TYPE_DICTIONARY:
 		var d: Dictionary = val
 		var all_str_keys: bool = true
-		for k in d.keys():
+		for k in d:
 			if typeof(k) != TYPE_STRING or String(k) == TAG_KEY:
 				all_str_keys = false
 				break
 		if all_str_keys:
-			var str_keys: Array = []
-			for k in d.keys():
-				str_keys.append(String(k))
-			str_keys.sort()
 			var out_d: Dictionary = {}
-			for ks in str_keys:
-				var r: Dictionary = encode_value(d[ks])
-				if not bool(r.get("ok", false)):
-					return r
-				out_d[ks] = r["value"]
-			return {"ok": true, "value": out_d}
+			for k in d:
+				var rv: Variant = _encode_raw(d[k], err_box)
+				if err_box[0] != "":
+					return null
+				out_d[k] = rv
+			return out_d
 		var rows: Array = []
-		for k in d.keys():
-			var rk: Dictionary = encode_value(k)
-			if not bool(rk.get("ok", false)):
-				return rk
-			var rv: Dictionary = encode_value(d[k])
-			if not bool(rv.get("ok", false)):
-				return rv
-			var sk: Dictionary = StrictJson.stringify(rk["value"])
+		for k in d:
+			var rk: Variant = _encode_raw(k, err_box)
+			if err_box[0] != "":
+				return null
+			var rv: Variant = _encode_raw(d[k], err_box)
+			if err_box[0] != "":
+				return null
+			var sk: Dictionary = StrictJson.stringify(rk)
 			if not bool(sk.get("ok", false)):
-				return sk
-			rows.append([String(sk["text"]), rk["value"], rv["value"]])
+				err_box[0] = String(sk.get("error", ""))
+				return null
+			rows.append([String(sk["text"]), rk, rv])
 		rows.sort_custom(func(a: Array, b: Array) -> bool:
 			return String(a[0]) < String(b[0]))
 		var entries: Array = []
-		for row in rows:
-			entries.append([(row as Array)[1], (row as Array)[2]])
-		return {"ok": true, "value": {TAG_KEY: TAG_DICT_MAP, "e": entries}}
-	return _fail("存檔編碼遇到不支援之型別 %d" % t)
+		entries.resize(rows.size())
+		for i in range(rows.size()):
+			var row: Array = rows[i]
+			entries[i] = [row[1], row[2]]
+		return {TAG_KEY: TAG_DICT_MAP, "e": entries}
+	err_box[0] = "存檔編碼遇到不支援之型別 %d" % t
+	return null
+
+
+## 僅供 export_world_save 對剛由 export_save_state() 產出之獨佔容器使用：
+## 驗證純整數／字串結構並就地替換 PackedArray／非字串鍵字典，免除整棵樹無謂重配。
+static func _encode_owned_in_place(val: Variant, err_box: PackedStringArray) -> Variant:
+	var t: int = typeof(val)
+	if t == TYPE_INT or t == TYPE_STRING or t == TYPE_BOOL or t == TYPE_NIL:
+		return val
+	if t == TYPE_FLOAT:
+		err_box[0] = ERR_FLOAT_FORBIDDEN
+		return null
+	if t == TYPE_PACKED_INT64_ARRAY:
+		var pi: PackedInt64Array = val
+		return {TAG_KEY: TAG_PI64, "v": Array(pi)}
+	if t == TYPE_PACKED_STRING_ARRAY:
+		var ps: PackedStringArray = val
+		return {TAG_KEY: TAG_PSA, "v": Array(ps)}
+	if t == TYPE_ARRAY:
+		var arr: Array = val
+		var n: int = arr.size()
+		for i in range(n):
+			var elem: Variant = arr[i]
+			var et: int = typeof(elem)
+			if et == TYPE_INT or et == TYPE_STRING or et == TYPE_BOOL or et == TYPE_NIL:
+				continue
+			var rv: Variant = _encode_owned_in_place(elem, err_box)
+			if err_box[0] != "":
+				return null
+			arr[i] = rv
+		return arr
+	if t == TYPE_DICTIONARY:
+		var d: Dictionary = val
+		var all_str_keys: bool = true
+		for k in d:
+			if typeof(k) != TYPE_STRING or String(k) == TAG_KEY:
+				all_str_keys = false
+				break
+		if all_str_keys:
+			for k in d:
+				var dv: Variant = d[k]
+				var dt: int = typeof(dv)
+				if dt == TYPE_INT or dt == TYPE_STRING or dt == TYPE_BOOL or dt == TYPE_NIL:
+					continue
+				var rv: Variant = _encode_owned_in_place(dv, err_box)
+				if err_box[0] != "":
+					return null
+				d[k] = rv
+			return d
+		var rows: Array = []
+		for k in d:
+			var rk: Variant = _encode_owned_in_place(k, err_box)
+			if err_box[0] != "":
+				return null
+			var rv: Variant = _encode_owned_in_place(d[k], err_box)
+			if err_box[0] != "":
+				return null
+			var sk: Dictionary = StrictJson.stringify(rk)
+			if not bool(sk.get("ok", false)):
+				err_box[0] = String(sk.get("error", ""))
+				return null
+			rows.append([String(sk["text"]), rk, rv])
+		rows.sort_custom(func(a: Array, b: Array) -> bool:
+			return String(a[0]) < String(b[0]))
+		var entries: Array = []
+		entries.resize(rows.size())
+		for i in range(rows.size()):
+			var row: Array = rows[i]
+			entries[i] = [row[1], row[2]]
+		return {TAG_KEY: TAG_DICT_MAP, "e": entries}
+	err_box[0] = "存檔編碼遇到不支援之型別 %d" % t
+	return null
 
 
 ## 將 encode_value 輸出（經 StrictJson.parse 還原）精確解碼回核心原生型別。
@@ -324,9 +399,10 @@ static func export_world_save(
 	if not bool(integ_res.get("ok", false)):
 		return integ_res
 
-	var enc_world: Dictionary = encode_value(world.export_save_state())
-	if not bool(enc_world.get("ok", false)):
-		return enc_world
+	var err_box := PackedStringArray([""])
+	var enc_world_val: Variant = _encode_owned_in_place(world.export_save_state(), err_box)
+	if err_box[0] != "":
+		return _fail(err_box[0])
 	var enc_ui: Dictionary = encode_value(ui_session_state)
 	if not bool(enc_ui.get("ok", false)):
 		return enc_ui
@@ -363,10 +439,11 @@ static func export_world_save(
 	}
 	var save_dict: Dictionary = {
 		"header": header,
-		"world_state": enc_world["value"],
+		"world_state": enc_world_val,
 		"ui_session_state": enc_ui["value"],
 	}
-	var json_res: Dictionary = StrictJson.stringify(save_dict)
+	# header 全為純 int/string 且 hashes 來自 HashingContext.hex_encode()；world_state 與 ui_session_state 皆已通過嚴格零浮點驗證。
+	var json_res: Dictionary = StrictJson.stringify_prevalidated(save_dict)
 	if not bool(json_res.get("ok", false)):
 		return json_res
 	return {

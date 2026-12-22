@@ -1201,3 +1201,36 @@
 - **已執行並通過（本地）**：`g13_autoroute_map_and_perf_smoke.gd` 37/37、`g12_trade_map_and_ledger_ux_smoke.gd` 210/210、`g11_playtest_ux_fixes_smoke.gd` 54/54、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` PASS、`g6b_batch1_saveload_parity.gd` PASS、`g6b_batch2_ui_saveload_smoke.gd` PASS、`m6_ui_smoke_runner.gd` PASS（`redlines=0`）、`check_strict_json.gd` 10/10；雙解析度三態視覺閘門：`auto_route_schedule` / `auto_route_logistics` / `world_map_hud` / `fleet_sidebar`（24/24 PASS，6/6 YES）＋ `auto_route` 加設右側素雅海圖圖例側欄後複檢（6/6 PASS，6/6 YES，留白率 `40.6%～45.5%`、最低對比度 `5.04:1～5.09:1`、`xray_defects=0, flat=0, blacklist=0, kv_gt3=0`）。
 - **踩坑與修正**：首輪視覺閘門攔下 `auto_route` 航圖選線頁 `normal/stress` 留白率僅 `16.8%～21.3%`；於海圖旁增設素宣紙「海圖圖例／操作說明」側欄與內邊距留白後複檢達 `40.6%～45.5%`，且已以 `view_file` 目視確認 `auto_route`、`auto_route_schedule`、`auto_route_logistics`、`fleet_sidebar`、`world_map_hud` 截圖與 `_xray.png` 清晰無裁切。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫、未改動分片無頭回歸與 `golden_runner.gd` 黃金對照交由 GitHub Actions `.github/workflows/godot-visual-ci.yml` 把關；後續若欲進一步縮短過日 Tick 24（`~1.82 s`）與第 30 日 JSON 序列化（`~3.5 s`），須另開 G14 專項處理凍結區核心層。
+
+---
+
+## 2026-12-22｜G14 核心無損加速與高速存檔專項（`G14-Core-Perf-And-FastSave`）
+
+- **授權範圍**：製作人正式授權僅為「數學結果 100% 零差異之純效能優化」解凍 `godot/core/**`（含新增 `godot/tests/g14_core_hotspots_profiler.gd`、同步 `docs/REPO_MAP.md` 與 `DEV_LOG.md`）；凍結區 `src/silver_sim/**`、`tests/**`、`data/**`、`.github/**`、`docs/reports/**` 維持 **0 改動**。
+- **核心優化項目（13 檔，零浮點、零規則改變、零排序漂移）**：
+  1. **存檔高速序列化**：`strict_json.gd` 改走單趟型別校驗＋Godot 原生 `JSON.stringify(value, "", true)`＋快取 `RegEx` 就地修補控制字元（`\u00xx`）並新增 `stringify_prevalidated()`；`world_save.gd` 移除 `{ok, value}` 中間包裝與重複鍵排序，並新增 `_encode_owned_in_place()` 免除獨佔匯出容器整樹重配。
+  2. **大數與定價曲線熱路徑**：`big_int.gd` / `int_frac.gd` 新增共用只讀 `ZERO`/`ONE`（利用 `PackedInt64Array` 寫時複製安全）與 1-limb 小整數快速路徑；`big_frac.gd` 新增 `_add_signed()` 免 `neg()` 配置、單位元捷徑與零乘法 limb 長度上界剪枝；`int128_math.gd` 擴增 `SAFE_SQ_FACTOR_LIMIT = 3037000499` 非負快路；`pricing.gd` 新增 `eval_price_and_band_at_days_raw_big()`（含 `SMALL_BIGINT_MAX_LEN` int64 直走 `_price_core` 快路，略過中間 5 次 GCD）。
+  3. **商會顧問／散商快篩／宏觀統計**：`trader_advisor.gd` 跨艦與單輪評分快取 `orig_cost`、`dest_meta`、`dest_proj`、靜態 `_global_pow_cache`（上限 `4096`）；`trader_ai.gd` 快取每城駁船／時效／航程天數並跨商號共用快照與海程；`trader_intel.gd` `_Core.eval_int_knots` 補齊負斜率安全內聯 floor 捨入；`trader_route_planner.gd` 抽出免字典配置之 `fast_screen_route_int_direct()`、改用排序插入陣列取代 `pts_dict`、直呼 `_Core.eval_int_knots` 並內聯安全 `mul_div_floor`；`broker_macro_stats.gd` 日終跨帳本快取即時與快照單價。
+  4. **剖析插樁**：`world.gd` 加入可選開關之 `_phase_timings_usec` 細項計時（未開啟時零開銷），並新增 `godot/tests/g14_core_hotspots_profiler.gd`（固定種子 `1313`，35 日 = 840 ticks，第 30 日存檔拆解與第 35 日六組世界指紋）。
+- **Before vs After 效能耗時對照表（種子 `1313`、35 日 = 840 ticks、第 30 日存檔 `5,312,502～5,312,542 bytes`）**：
+  | 量測項目（來源） | Before | After | 變化 |
+  |---|---:|---:|---|
+  | 普通小時 Tick (n=805) avg / p95 / max（`g14`） | 117.669 / 493.120 / 2715.564 ms | 104.133 / 415.822 / 2378.262 ms | **avg -11.5% / p95 -15.7% / max -12.4%** |
+  | 普通小時 Tick (n=805) avg / p95 / max（`g13`） | 114.575 / 486.283 / 2811.376 ms | 101.766 / 399.419 / 2526.554 ms | **avg -11.2% / p95 -17.9% / max -10.1%** |
+  | 過日 Tick 24 (n=35) avg / p95 / max（`g14`） | 1842.554 / 2228.607 / 2365.721 ms | 1460.254 / 1777.602 / 1858.837 ms | **avg -20.7% / p95 -20.2% / max -21.4%** |
+  | 過日 Tick 24 (n=35) avg / p95 / max（`g13`） | 1816.234 / 2235.858 / 2434.771 ms | 1437.876 / 1807.068 / 1978.322 ms | **avg -20.8% / p95 -19.2% / max -18.7%** |
+  | 每週擴建 Tick 24 (n=5) avg / max（`g14`） | 1986.530 / 2156.389 ms | 1582.029 / 1777.602 ms | **avg -20.4% / max -17.6%** |
+  | 每週擴建 Tick 24 (n=5) avg / max（`g13`） | 2011.743 / 2235.858 ms | 1563.329 / 1689.809 ms | **avg -22.3% / max -24.4%** |
+  | 第 30 日 `export_session_save_dict()`（`g14`） | 3048.24 ms | 1253.62 ms | **-58.9%**（`WorldSave.encode_value` 696.66 → 375.90 ms，-46.0%） |
+  | 第 30 日 JSON 序列化 `export+meta`（`g13`） | 3619.578 ms | 1159.255 ms | **-68.0%** |
+  | 第 30 日 `trigger_autosave_now()` 主執行緒（`g13`） | 3405.095 ms | 1708.689 ms | **-49.8%** |
+  | `world_map_screen.refresh_ui()` avg（`g13`） | 9.690 ms | 9.621 ms | 持平（UI 維持 < 10 ms） |
+- **已執行並通過（本地，全部 0 diff / 0 error）**：
+  - `golden_runner.gd`：全 31 套共 **396,301 項** 檢查全數通過（0 diff）。
+  - `g14_core_hotspots_profiler.gd`：零腳本錯誤，`bytes=5312502`，第 30 日 `DAY30_SAVE_SHA256` 與第 35 日六組世界指紋（`FP_MASTER` / `FP_WALLETS` / `FP_CITIES` / `FP_FLEETS` / `FP_ACCOUNTING` / `FP_FULL_STATE`）100% 逐位元一致。
+  - `g6b_batch1_saveload_parity.gd`（0 raw 誤差）、`g6b_batch2_ui_saveload_smoke.gd`、`g7c_batch1_core_and_ui_stability.gd`、`g9b_stage2_core_parity.gd`（3/3）、`g9c_batch1_macro_stats_parity.gd`（4/4，10 日 StrictJson 0 位元組差異）、`g13_autoroute_map_and_perf_smoke.gd`（37/37）、`m6_ui_smoke_runner.gd`（`redlines=0`）、`check_strict_json.gd`（10/10 零浮點）。
+- **踩坑與誠實紀錄**：
+  1. 第三批優化初期誤將 `trader_intel.gd` 的 `_spot_price_cache`（存放 `BigFrac` 陣列）當作整數快取讀取，執行 `g14_core_hotspots_profiler.gd` 時觸發 `Nonexistent 'int' constructor` 錯誤並導致模擬指紋分歧；已修正改讀 `_spot_int_cache` 並複驗 7 組 SHA-256 100% 逐位元一致。
+  2. 本地試跑歷史腳本 `g7a_batch1_port_projects_parity.gd` 與 `g7b_batch1_core_parity.gd` 出現失敗，經查兩支 G7 舊腳本仍寫死 G9 改版前已從 `data/world_map.json` 移除之 `"guangzhou"`／`"fuzhou"` 港口代碼，`.github/workflows/godot-visual-ci.yml` 亦已排除該兩支腳本，屬既有歷史問題而非 G14 回歸（未改動該兩支舊腳本）。
+  3. 第 30 日 5.31 MB 存檔序列化已壓掉 68.0%（`3,619.6 → 1,159.3 ms`），但在不改動存檔結構的前提下受限於 Godot 原生 C++ `JSON.stringify` 對 5.31 MB 物件樹之處理下限，尚未達成 `< 300 ms` 理想目標。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫與雲端全套無頭回歸將於單次 `git push` 後交由 GitHub Actions `.github/workflows/godot-visual-ci.yml` 執行（本地不輪詢 `gh run watch`）。

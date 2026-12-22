@@ -1452,16 +1452,30 @@ static func max_sell_int(
 
 ## 純 64 位元整數定點快篩（零 float、零 BigInt 熱路徑），回傳 {est_net_profit_raw, quick_rejects, est_buy_qty_raw, est_leftover_sold_raw}。
 static func fast_screen_route_int(params: Dictionary) -> Dictionary:
-	var origin_intel: TraderIntel.CityMarketIntel = params["origin_intel"]
-	var dest_intel: TraderIntel.CityMarketIntel = params["dest_intel"]
-	var remaining_space_micro: int = int(params["remaining_space_micro"])
-	var available_cash_raw: int = int(params["available_cash_raw"])
-	var unlimited_cash: bool = bool(params["unlimited_cash"])
-	var per_good_spaces_micro: Dictionary = params["per_good_spaces_micro"]
-	var default_space_micro: int = int(params["default_space_micro"])
-	var leftover_goods: Variant = params.get("leftover_goods", null)
-	var config: Dictionary = params["config"]
-	var voyage_days_s: int = int(params.get("voyage_days_scaled", 0))
+	return fast_screen_route_int_direct(
+		params["origin_intel"],
+		params["dest_intel"],
+		int(params["remaining_space_micro"]),
+		int(params["available_cash_raw"]),
+		bool(params["unlimited_cash"]),
+		params["per_good_spaces_micro"],
+		int(params["default_space_micro"]),
+		params.get("leftover_goods", null),
+		params["config"],
+		int(params.get("voyage_days_scaled", 0)))
+
+
+static func fast_screen_route_int_direct(
+		origin_intel: TraderIntel.CityMarketIntel,
+		dest_intel: TraderIntel.CityMarketIntel,
+		remaining_space_micro: int,
+		available_cash_raw: int,
+		unlimited_cash: bool,
+		per_good_spaces_micro: Dictionary,
+		default_space_micro: int,
+		leftover_goods: Variant,
+		config: Dictionary,
+		voyage_days_s: int = 0) -> Dictionary:
 
 	var qty_scale: int = origin_intel.qty_scale
 	var money_scale: int = origin_intel.money_scale
@@ -1554,33 +1568,61 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 
 	if remaining_space_micro > 0 and (unlimited_cash or available_cash_raw > 0):
 		var tradables: PackedStringArray = origin_intel.list_tradable_goods()
+		var has_dest_offsets: bool = not dest_mkt_offsets.is_empty()
+		var has_dest_rem_ord: bool = not dest_rem_orders_s.is_empty()
+		var dest_is_five: bool = dest_intel.is_five_band
+		var orig_stocks: Dictionary = origin_intel.stocks_by_good
+		var orig_spots: Dictionary = origin_intel._spot_int_cache
+		var dest_stocks: Dictionary = dest_intel.stocks_by_good
+		var dest_spots: Dictionary = dest_intel._spot_int_cache
+		var dest_drawdowns: Dictionary = dest_intel._drawdown_sub_cache
+		var dest_orders_cache: Dictionary = dest_intel._buy_orders_int_cache
+		var sq_lim: int = Int128Math.SAFE_SQ_FACTOR_LIMIT
 		for gid in tradables:
-			var sa: int = origin_intel.stock_of(gid)
+			var sa: int = int(orig_stocks.get(gid, 0))
 			if sa <= 0:
 				continue
-			var unit_sp: int = int(per_good_spaces_micro.get(gid, default_space_micro))
-			var p_a: int = origin_intel.spot_price_scaled(gid)
-			var sb_orig: int = dest_intel.stock_of(gid)
-			var sb: int = sb_orig
-			if has_voyage_proj:
-				var dd_sub2: int = dest_intel.drawdown_sub_of(gid)
-				if dd_sub2 > 0:
-					sb = maxi(0, sb_orig - Int128Math.mul_div_floor(dd_sub2, voyage_days_s, days_mul))
-			var sb_eff: int = sb + int(dest_mkt_offsets.get(gid, 0))
-			var p_b: int
-			if sb_eff == sb_orig:
-				p_b = dest_intel.spot_price_scaled(gid)
-			elif dest_intel.is_five_band:
-				p_b = TraderIntel.eval_int_knots(dest_intel.knots_int_of(gid), dest_intel.daily_sub_of(gid), sb_eff)
-			else:
-				p_b = dest_intel.spot_price_scaled(gid)
-			var rem_ord: Array = dest_rem_orders_s[gid] if dest_rem_orders_s.has(gid) else dest_intel.buy_orders_scaled_of(gid)
-			var p_b_top: int = maxi(p_b, int(rem_ord[0][1])) if not rem_ord.is_empty() else p_b
-			if k_b <= 0 or Int128Math.cmp_mul_i64(p_b_top, k_b, p_a, k_a) <= 0:
+			if k_b <= 0:
 				quick_rejects += 1
 				continue
+			var p_a: int = int(orig_spots[gid]) if orig_spots.has(gid) else origin_intel.spot_price_scaled(gid)
+			var sb_orig: int = int(dest_stocks.get(gid, 0))
+			var sb: int = sb_orig
+			if has_voyage_proj:
+				var dd_sub2: int = int(dest_drawdowns[gid]) if dest_drawdowns.has(gid) else dest_intel.drawdown_sub_of(gid)
+				if dd_sub2 > 0:
+					if dd_sub2 <= sq_lim and voyage_days_s <= sq_lim:
+						sb = maxi(0, sb_orig - (dd_sub2 * voyage_days_s) / days_mul)
+					else:
+						sb = maxi(0, sb_orig - Int128Math.mul_div_floor(dd_sub2, voyage_days_s, days_mul))
+			var sb_eff: int = sb + (int(dest_mkt_offsets.get(gid, 0)) if has_dest_offsets else 0)
+			var p_b: int
+			if sb_eff == sb_orig or not dest_is_five:
+				p_b = int(dest_spots[gid]) if dest_spots.has(gid) else dest_intel.spot_price_scaled(gid)
+			else:
+				p_b = TraderIntel._Core.eval_int_knots(dest_intel.knots_int_of(gid), dest_intel.daily_sub_of(gid), sb_eff)
+			var rem_ord: Array
+			if has_dest_rem_ord and dest_rem_orders_s.has(gid):
+				rem_ord = dest_rem_orders_s[gid]
+			elif dest_orders_cache.has(gid):
+				rem_ord = dest_orders_cache[gid]
+			else:
+				rem_ord = dest_intel.buy_orders_scaled_of(gid)
+			var p_b_top: int = maxi(p_b, int(rem_ord[0][1])) if not rem_ord.is_empty() else p_b
+			if p_b_top >= 0 and p_a >= 0 and p_b_top <= sq_lim and p_a <= sq_lim and k_b <= sq_lim and k_a <= sq_lim:
+				if p_b_top * k_b <= p_a * k_a:
+					quick_rejects += 1
+					continue
+			elif Int128Math.cmp_mul_i64(p_b_top, k_b, p_a, k_a) <= 0:
+				quick_rejects += 1
+				continue
+			var unit_sp: int = int(per_good_spaces_micro.get(gid, default_space_micro))
 
-			var max_q_space: int = Int128Math.mul_div_floor(remaining_space_micro, qty_scale, unit_sp)
+			var max_q_space: int
+			if remaining_space_micro <= sq_lim and qty_scale <= sq_lim:
+				max_q_space = (remaining_space_micro * qty_scale) / unit_sp
+			else:
+				max_q_space = Int128Math.mul_div_floor(remaining_space_micro, qty_scale, unit_sp)
 			var q_cap: int = mini(sa, max_q_space)
 			if q_cap <= 0:
 				continue
@@ -1592,37 +1634,49 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				var da: int = origin_intel.daily_sub_of(gid)
 				var db: int = dest_intel.daily_sub_of(gid)
 				if rem_ord.is_empty():
-					var pts_dict: Dictionary = {0: true, q_cap: true}
+					var pts: Array = [0, q_cap]
 					if da > 0:
 						for kp in fk_a:
-							var qp: int = sa - Int128Math.mul_div_floor(int(kp[0]), da, days_mul)
+							var kpx: int = int(kp[0])
+							var q_off: int = (kpx * da) / days_mul if (kpx >= 0 and kpx <= sq_lim and da <= sq_lim) else Int128Math.mul_div_floor(kpx, da, days_mul)
+							var qp: int = sa - q_off
 							if qp > 0 and qp < q_cap:
-								pts_dict[qp] = true
+								var ins_a: int = pts.size() - 1
+								while ins_a > 0 and int(pts[ins_a - 1]) > qp:
+									ins_a -= 1
+								if int(pts[ins_a - 1]) != qp:
+									pts.insert(ins_a, qp)
 					if db > 0:
 						for kp in fk_b:
-							var qp2: int = Int128Math.mul_div_floor(int(kp[0]), db, days_mul) - sb_eff
+							var kpx2: int = int(kp[0])
+							var q_off2: int = (kpx2 * db) / days_mul if (kpx2 >= 0 and kpx2 <= sq_lim and db <= sq_lim) else Int128Math.mul_div_floor(kpx2, db, days_mul)
+							var qp2: int = q_off2 - sb_eff
 							if qp2 > 0 and qp2 < q_cap:
-								pts_dict[qp2] = true
-					var pts: Array = pts_dict.keys()
-					pts.sort()
+								var ins_b: int = pts.size() - 1
+								while ins_b > 0 and int(pts[ins_b - 1]) > qp2:
+									ins_b -= 1
+								if int(pts[ins_b - 1]) != qp2:
+									pts.insert(ins_b, qp2)
 					var qa: int = int(pts[0])
-					var ma: int = (
-						Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_b, db, sb_eff + qa), k_b, SCREEN_PRICE_SCALE)
-						- Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_a, da, sa - qa), k_a, SCREEN_PRICE_SCALE)
-					)
+					var pb_a0: int = TraderIntel._Core.eval_int_knots(fk_b, db, sb_eff + qa)
+					var pa_a0: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qa)
+					var net_b0: int = (pb_a0 * k_b) / SCREEN_PRICE_SCALE if (pb_a0 >= 0 and pb_a0 <= sq_lim and k_b <= sq_lim) else Int128Math.mul_div_floor(pb_a0, k_b, SCREEN_PRICE_SCALE)
+					var net_a0: int = (pa_a0 * k_a) / SCREEN_PRICE_SCALE if (pa_a0 >= 0 and pa_a0 <= sq_lim and k_a <= sq_lim) else Int128Math.mul_div_floor(pa_a0, k_a, SCREEN_PRICE_SCALE)
+					var ma: int = net_b0 - net_a0
 					for pidx in range(pts.size() - 1):
 						if ma <= 0:
 							break
 						var qb: int = int(pts[pidx + 1])
-						var mb: int = (
-							Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_b, db, sb_eff + qb), k_b, SCREEN_PRICE_SCALE)
-							- Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_a, da, sa - qb), k_a, SCREEN_PRICE_SCALE)
-						)
-						var x0_m: int = Int128Math.mul_div_floor(qa, unit_sp, qty_scale)
-						var y0_s: int = Int128Math.mul_div_floor(ma, SCREEN_SPACE_SCALE, unit_sp)
+						var pb_b0: int = TraderIntel._Core.eval_int_knots(fk_b, db, sb_eff + qb)
+						var pa_b0: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qb)
+						var net_b1: int = (pb_b0 * k_b) / SCREEN_PRICE_SCALE if (pb_b0 >= 0 and pb_b0 <= sq_lim and k_b <= sq_lim) else Int128Math.mul_div_floor(pb_b0, k_b, SCREEN_PRICE_SCALE)
+						var net_a1: int = (pa_b0 * k_a) / SCREEN_PRICE_SCALE if (pa_b0 >= 0 and pa_b0 <= sq_lim and k_a <= sq_lim) else Int128Math.mul_div_floor(pa_b0, k_a, SCREEN_PRICE_SCALE)
+						var mb: int = net_b1 - net_a1
+						var x0_m: int = (qa * unit_sp) / qty_scale if (qa <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(qa, unit_sp, qty_scale)
+						var y0_s: int = (ma * SCREEN_SPACE_SCALE) / unit_sp if (ma <= sq_lim and SCREEN_SPACE_SCALE <= sq_lim) else Int128Math.mul_div_floor(ma, SCREEN_SPACE_SCALE, unit_sp)
 						if mb >= 0:
-							var x1_m: int = Int128Math.mul_div_floor(qb, unit_sp, qty_scale)
-							var y1_s: int = Int128Math.mul_div_floor(mb, SCREEN_SPACE_SCALE, unit_sp)
+							var x1_m: int = (qb * unit_sp) / qty_scale if (qb <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(qb, unit_sp, qty_scale)
+							var y1_s: int = (mb * SCREEN_SPACE_SCALE) / unit_sp if (mb <= sq_lim and SCREEN_SPACE_SCALE <= sq_lim) else Int128Math.mul_div_floor(mb, SCREEN_SPACE_SCALE, unit_sp)
 							if x1_m > x0_m:
 								good_segs.append([x0_m, x1_m, y0_s, y1_s])
 							if mb == 0:
@@ -1631,21 +1685,28 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 							ma = mb
 						else:
 							var denom: int = ma - mb
-							var q_star: int = qa + Int128Math.mul_div_floor(qb - qa, ma, denom) if denom > 0 else qa
-							var xs_m: int = Int128Math.mul_div_floor(q_star, unit_sp, qty_scale)
+							var dq_m: int = qb - qa
+							var q_star: int = qa
+							if denom > 0:
+								q_star = qa + ((dq_m * ma) / denom if (dq_m <= sq_lim and ma <= sq_lim) else Int128Math.mul_div_floor(dq_m, ma, denom))
+							var xs_m: int = (q_star * unit_sp) / qty_scale if (q_star <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(q_star, unit_sp, qty_scale)
 							if xs_m > x0_m:
 								good_segs.append([x0_m, xs_m, y0_s, 0])
 							break
 				else:
 					var d_merge: Dictionary = merge_buy_orders_with_market_int(fk_b, db, sb_eff, rem_ord, q_cap)
-					var a_pts_dict: Dictionary = {}
+					var a_pts: Array = []
 					if da > 0:
 						for kp in fk_a:
-							var qp3: int = sa - Int128Math.mul_div_floor(int(kp[0]), da, days_mul)
+							var kpx3: int = int(kp[0])
+							var q_off3: int = (kpx3 * da) / days_mul if (kpx3 >= 0 and kpx3 <= sq_lim and da <= sq_lim) else Int128Math.mul_div_floor(kpx3, da, days_mul)
+							var qp3: int = sa - q_off3
 							if qp3 > 0 and qp3 < q_cap:
-								a_pts_dict[qp3] = true
-					var a_pts: Array = a_pts_dict.keys()
-					a_pts.sort()
+								var ins_ap: int = a_pts.size()
+								while ins_ap > 0 and int(a_pts[ins_ap - 1]) > qp3:
+									ins_ap -= 1
+								if ins_ap == 0 or int(a_pts[ins_ap - 1]) != qp3:
+									a_pts.insert(ins_ap, qp3)
 					var stopped: bool = false
 					for dseg in d_merge["segments"]:
 						if stopped:
@@ -1666,13 +1727,13 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 						for sidx in range(sub_pts.size() - 1):
 							var qa2: int = int(sub_pts[sidx])
 							var qb2: int = int(sub_pts[sidx + 1])
-							var pa_qa: int = TraderIntel.eval_int_knots(fk_a, da, sa - qa2)
+							var pa_qa: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qa2)
 							var pb_qa: int = bp0 if bp0 == bp1 else bp0 + Int128Math.mul_div_floor(bp1 - bp0, qa2 - bq0, b_span)
 							var ma2: int = Int128Math.mul_div_floor(pb_qa, k_b, SCREEN_PRICE_SCALE) - Int128Math.mul_div_floor(pa_qa, k_a, SCREEN_PRICE_SCALE)
 							if ma2 <= 0:
 								stopped = true
 								break
-							var pa_qb: int = TraderIntel.eval_int_knots(fk_a, da, sa - qb2)
+							var pa_qb: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qb2)
 							var pb_qb: int = bp0 if bp0 == bp1 else bp0 + Int128Math.mul_div_floor(bp1 - bp0, qb2 - bq0, b_span)
 							var mb2: int = Int128Math.mul_div_floor(pb_qb, k_b, SCREEN_PRICE_SCALE) - Int128Math.mul_div_floor(pa_qb, k_a, SCREEN_PRICE_SCALE)
 							var x0_m2: int = Int128Math.mul_div_floor(qa2, unit_sp, qty_scale)
@@ -1721,7 +1782,7 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 		var snapshots: Array = []
 		if not unlimited_cash:
 			snapshots.append(alloc_sp.duplicate())
-		var hset: Dictionary = {}
+		var heights: Array = []
 		var horiz_by_y: Dictionary = {}
 		var slope_entries: Array = []
 
@@ -1736,8 +1797,17 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				var x1: int = int(seg[1])
 				var y0: int = int(seg[2])
 				var y1: int = int(seg[3])
-				hset[y0] = true
-				hset[y1] = true
+				var ins_y0: int = heights.size()
+				while ins_y0 > 0 and int(heights[ins_y0 - 1]) < y0:
+					ins_y0 -= 1
+				if ins_y0 == 0 or int(heights[ins_y0 - 1]) != y0:
+					heights.insert(ins_y0, y0)
+				if y1 != y0:
+					var ins_y1: int = heights.size()
+					while ins_y1 > 0 and int(heights[ins_y1 - 1]) < y1:
+						ins_y1 -= 1
+					if ins_y1 == 0 or int(heights[ins_y1 - 1]) != y1:
+						heights.insert(ins_y1, y1)
 				if y0 == y1:
 					if not horiz_by_y.has(y0):
 						horiz_by_y[y0] = []
@@ -1750,9 +1820,6 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 					s_segs.append([y0, y1, x1 - x0, y0 - y1])
 			slope_entries.append([g, s_segs, seg_list, s_segs.size(), 0, is_mono])
 
-		var heights: Array = hset.keys()
-		heights.sort()
-		heights.reverse()
 		var rem: int = remaining_space_micro
 		var n_h: int = heights.size()
 
@@ -1798,7 +1865,9 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 					if c < n_s:
 						var ss_seg: Array = s_segs[c]
 						if int(ss_seg[0]) >= hy and int(ss_seg[1]) <= ny:
-							var need_g: int = Int128Math.mul_div_floor(dy, int(ss_seg[2]), int(ss_seg[3]))
+							var ss_w: int = int(ss_seg[2])
+							var ss_h: int = int(ss_seg[3])
+							var need_g: int = (dy * ss_w) / ss_h if (dy <= Int128Math.SAFE_SQ_FACTOR_LIMIT and ss_w >= 0 and ss_w <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(dy, ss_w, ss_h)
 							if need_g > 0:
 								active_needs.append([sg, need_g])
 								needed_space += need_g
@@ -1807,7 +1876,9 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 						var sy0_r: int = int(seg_raw[2])
 						var sy1_r: int = int(seg_raw[3])
 						if sy0_r > sy1_r and sy0_r >= hy and sy1_r <= ny:
-							var need_g2: int = Int128Math.mul_div_floor(dy, int(seg_raw[1]) - int(seg_raw[0]), sy0_r - sy1_r)
+							var sr_w: int = int(seg_raw[1]) - int(seg_raw[0])
+							var sr_h: int = sy0_r - sy1_r
+							var need_g2: int = (dy * sr_w) / sr_h if (dy <= Int128Math.SAFE_SQ_FACTOR_LIMIT and sr_w >= 0 and sr_w <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(dy, sr_w, sr_h)
 							if need_g2 > 0:
 								active_needs.append([sg, need_g2])
 								needed_space += need_g2
@@ -1824,7 +1895,8 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 			else:
 				for an in active_needs:
 					var ag2: String = String(an[0])
-					var add_sp: int = Int128Math.mul_div_floor(rem, int(an[1]), needed_space)
+					var an_v: int = int(an[1])
+					var add_sp: int = (rem * an_v) / needed_space if (rem <= Int128Math.SAFE_SQ_FACTOR_LIMIT and an_v <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(rem, an_v, needed_space)
 					alloc_sp[ag2] = int(alloc_sp[ag2]) + add_sp
 				rem = 0
 				if not unlimited_cash:

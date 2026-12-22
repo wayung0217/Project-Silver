@@ -569,10 +569,28 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 	var ticks_per_day: int = int((world_ctx["config"] as Dictionary)["ticks_per_day"])
 	var current_tick: int = day_index * ticks_per_day
 	var reviewed: int = 0
+	var shared_ctx: Dictionary = {
+		"snap_cache": {},
+		"sea_dists": _get_sea_distances_by_pair(world_ctx),
+	}
+	var lt_v_top: Variant = world_ctx.get("harbor_lighterage_manager", null)
+	var shallow_set_top: Dictionary = {}
+	var lt_extra_stay_top: int = 0
+	var lt_fee_per_cap_top: Array = BigFrac.zero()
+	if lt_v_top != null:
+		var lt_mgr_top: HarborLighterage = lt_v_top
+		if lt_mgr_top.is_enabled():
+			for sp_id in lt_mgr_top.shallow_port_ids():
+				shallow_set_top[String(sp_id)] = true
+			lt_extra_stay_top = int(lt_mgr_top._config["extra_stay_ticks"])
+			lt_fee_per_cap_top = BigFrac.from_int_frac(lt_mgr_top._config["fee_per_deep_cargo_capacity"])
+	shared_ctx["shallow_set"] = shallow_set_top
+	shared_ctx["lt_extra_stay"] = lt_extra_stay_top
+	shared_ctx["lt_fee_per_cap"] = lt_fee_per_cap_top
 	for oid in owner_keys:
 		if int(_advisor_owner_phase.get(oid, -1)) != phase_due:
 			continue
-		_review_single_owner_mandates(world_ctx, String(oid), current_tick, fleets_by_owner[oid])
+		_review_single_owner_mandates(world_ctx, String(oid), current_tick, fleets_by_owner[oid], shared_ctx)
 		reviewed += 1
 	return reviewed
 
@@ -585,7 +603,8 @@ func _review_single_owner_mandates(
 		world_ctx: Dictionary,
 		owner_id: String,
 		current_tick: int,
-		owner_fleets: Variant = null) -> Dictionary:
+		owner_fleets: Variant = null,
+		shared_ctx: Variant = null) -> Dictionary:
 	if not _advisor_enabled():
 		return {}
 	var adv: Dictionary = _advisor_config
@@ -659,14 +678,27 @@ func _review_single_owner_mandates(
 				if cap_r.get("ok", false):
 					raw_intels[cid] = cap_r["intel"]
 
+	var snap_cache: Variant = (shared_ctx as Dictionary)["snap_cache"] if shared_ctx != null else null
 	var known_snaps: Dictionary = {}
 	for cid_v in raw_intels:
 		var cid: String = String(cid_v)
 		var it_v: Variant = raw_intels[cid_v]
 		if it_v is TraderIntel.CityMarketIntel:
-			var snap_r: Dictionary = (it_v as TraderIntel.CityMarketIntel).to_advisor_port_snapshot()
-			if snap_r.get("ok", false):
-				known_snaps[cid] = snap_r["intel"]
+			var it_obj: TraderIntel.CityMarketIntel = it_v
+			if snap_cache != null:
+				var sid: int = it_obj.get_instance_id()
+				var sc_d: Dictionary = snap_cache
+				if sc_d.has(sid):
+					known_snaps[cid] = sc_d[sid]
+				else:
+					var snap_rc: Dictionary = it_obj.to_advisor_port_snapshot()
+					if snap_rc.get("ok", false):
+						sc_d[sid] = snap_rc["intel"]
+						known_snaps[cid] = snap_rc["intel"]
+			else:
+				var snap_r: Dictionary = it_obj.to_advisor_port_snapshot()
+				if snap_r.get("ok", false):
+					known_snaps[cid] = snap_r["intel"]
 		elif it_v is Dictionary:
 			known_snaps[cid] = it_v
 
@@ -681,17 +713,29 @@ func _review_single_owner_mandates(
 		mem_view = {"records_by_key": _burn_memory.get(owner_key, {})}
 	var broken_ids: Dictionary = _broken_liner_fleets.get(owner_id, {})
 
-	var lt_v: Variant = world_ctx.get("harbor_lighterage_manager", null)
-	var shallow_set: Dictionary = {}
-	var lt_extra_stay: int = 0
-	var lt_fee_per_cap: Array = BigFrac.zero()
-	if lt_v != null:
-		var lt_mgr: HarborLighterage = lt_v
-		if lt_mgr.is_enabled():
-			for sp_id in lt_mgr.shallow_port_ids():
-				shallow_set[String(sp_id)] = true
-			lt_extra_stay = int(lt_mgr._config["extra_stay_ticks"])
-			lt_fee_per_cap = BigFrac.from_int_frac(lt_mgr._config["fee_per_deep_cargo_capacity"])
+	var shallow_set: Dictionary
+	var lt_extra_stay: int
+	var lt_fee_per_cap: Array
+	var sea_dists: Dictionary
+	if shared_ctx != null:
+		var sh: Dictionary = shared_ctx
+		shallow_set = sh["shallow_set"]
+		lt_extra_stay = int(sh["lt_extra_stay"])
+		lt_fee_per_cap = sh["lt_fee_per_cap"]
+		sea_dists = sh["sea_dists"]
+	else:
+		var lt_v: Variant = world_ctx.get("harbor_lighterage_manager", null)
+		shallow_set = {}
+		lt_extra_stay = 0
+		lt_fee_per_cap = BigFrac.zero()
+		if lt_v != null:
+			var lt_mgr: HarborLighterage = lt_v
+			if lt_mgr.is_enabled():
+				for sp_id in lt_mgr.shallow_port_ids():
+					shallow_set[String(sp_id)] = true
+				lt_extra_stay = int(lt_mgr._config["extra_stay_ticks"])
+				lt_fee_per_cap = BigFrac.from_int_frac(lt_mgr._config["fee_per_deep_cargo_capacity"])
+		sea_dists = _get_sea_distances_by_pair(world_ctx)
 
 	var new_mandates: Dictionary = TraderAdvisor.assign_guild_mandates(
 		owner_key,
@@ -699,7 +743,7 @@ func _review_single_owner_mandates(
 		home_port_id,
 		profiles,
 		known_snaps,
-		_get_sea_distances_by_pair(world_ctx),
+		sea_dists,
 		current_tick,
 		adv,
 		null if existing.is_empty() else existing,
@@ -2984,41 +3028,68 @@ func _find_best_reposition_candidate(
 		var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
 		var cap_space_micro: int = BigFrac.floor_int(
 			BigFrac.mul(cap_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+		var lt_cache: Dictionary = {}
+		var conf_buy_cache: Dictionary = {}
+		var conf_sell_cache: Dictionary = {}
+		var v_days_cache: Dictionary = {}
 		var scored_repo: Array = []
 		for pair in repo_pairs:
 			var x_id: String = String(pair[0])
 			var t_hx: int = int(pair[1])
 			var y_id: String = String(pair[2])
 			var t_xy: int = int(pair[3])
-			var lt_hx: Array = _lighterage_penalty_for(world_ctx, fleet, x_id)
+			var lt_hx: Array
+			if lt_cache.has(x_id):
+				lt_hx = lt_cache[x_id]
+			else:
+				lt_hx = _lighterage_penalty_for(world_ctx, fleet, x_id)
+				lt_cache[x_id] = lt_hx
 			var lt_ext_hx: int = int(lt_hx[0])
 			var lt_fee_hx_raw: int = int(lt_hx[1])
-			var lt_xy: Array = _lighterage_penalty_for(world_ctx, fleet, y_id)
+			var lt_xy: Array
+			if lt_cache.has(y_id):
+				lt_xy = lt_cache[y_id]
+			else:
+				lt_xy = _lighterage_penalty_for(world_ctx, fleet, y_id)
+				lt_cache[y_id] = lt_xy
 			var lt_ext_xy: int = int(lt_xy[0])
 			var lt_fee_xy_raw: int = int(lt_xy[1])
 			var v_xy_s: int = 0
 			if has_proj:
-				v_xy_s = BigFrac.floor_int(BigFrac.mul(
-					BigFrac.make_ints(t_xy * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+				if v_days_cache.has(t_xy):
+					v_xy_s = int(v_days_cache[t_xy])
+				else:
+					v_xy_s = BigFrac.floor_int(BigFrac.mul(
+						BigFrac.make_ints(t_xy * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+					v_days_cache[t_xy] = v_xy_s
 			var cash_after_hx: int = maxi(0, available_cash_raw - lt_fee_hx_raw)
-			var scr: Dictionary = TraderRoutePlanner.fast_screen_route_int({
-				"origin_intel": buy_intel_map[x_id],
-				"dest_intel": sell_intel_map[y_id],
-				"remaining_space_micro": cap_space_micro,
-				"available_cash_raw": cash_after_hx,
-				"unlimited_cash": unlimited_cash,
-				"per_good_spaces_micro": per_good_micro,
-				"default_space_micro": def_sp_micro,
-				"leftover_goods": null,
-				"config": _config,
-				"voyage_days_scaled": v_xy_s,
-			})
+			var scr: Dictionary = TraderRoutePlanner.fast_screen_route_int_direct(
+				buy_intel_map[x_id],
+				sell_intel_map[y_id],
+				cap_space_micro,
+				cash_after_hx,
+				unlimited_cash,
+				per_good_micro,
+				def_sp_micro,
+				null,
+				_config,
+				v_xy_s)
 			_quick_reject_skips += int(scr["quick_rejects"])
 			var est_eff_raw: int = int(scr["est_net_profit_raw"]) - lt_fee_hx_raw - lt_fee_xy_raw
 			if est_eff_raw > 0:
 				var tot_t: int = t_hx + stay + lt_ext_hx + t_xy + stay + lt_ext_xy
-				var cx: Array = _freshness_confidence_multiplier(buy_intel_map[x_id], current_tick, tpd)
-				var cy: Array = _freshness_confidence_multiplier(sell_intel_map[y_id], current_tick, tpd)
+				var cx: Array
+				if conf_buy_cache.has(x_id):
+					cx = conf_buy_cache[x_id]
+				else:
+					cx = _freshness_confidence_multiplier(buy_intel_map[x_id], current_tick, tpd)
+					conf_buy_cache[x_id] = cx
+				var cy: Array
+				if conf_sell_cache.has(y_id):
+					cy = conf_sell_cache[y_id]
+				else:
+					cy = _freshness_confidence_multiplier(sell_intel_map[y_id], current_tick, tpd)
+					conf_sell_cache[y_id] = cy
 				var conf_repo: Array = cx if BigFrac.cmp(cx, cy) <= 0 else cy
 				var rank_bf: Array = BigFrac.div(
 					BigFrac.mul(BigFrac.make_ints(est_eff_raw, money_scale), conf_repo),

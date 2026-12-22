@@ -8,6 +8,7 @@ extends RefCounted
 ## 4. 動態讀取全海圖海港清單與 active_in_simulation 活躍商品清單，嚴禁硬編碼港數或貨數。
 ## 5. 定長環形緩衝區搭配 O(1) 滑動累加器，支援 current / days_30 / days_360 / all_time 四週期查詢。
 
+const Int128Math = preload("res://core/num/int128_math.gd")
 const BigInt = preload("res://core/num/big_int.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
@@ -580,9 +581,24 @@ func _extra_official_procurement_shortfall_raw(
 
 func record_day_end(world_obj: Object, day_index: int, current_tick: int) -> void:
 	var cfg: Dictionary = world_obj.call("config") as Dictionary
-	var qty_scale: int = int(cfg["qty_scale"])
+	var money_scale: int = int(cfg["money_scale"])
 	_needs_legacy_visited_seed = false
 	_capture_player_live_visits(world_obj, current_tick)
+	# 單次日終內各城即時市價與同一份快照物件之市價皆恆定；快取免除跨簿重複查詢與多餘的急單／產能計算。
+	var live_px_cache: Dictionary = {}
+	var snap_px_cache: Dictionary = {}
+	for cid in _city_ids:
+		var sim: SingleCitySimulation = world_obj.call("get_city", cid) as SingleCitySimulation
+		if sim == null:
+			continue
+		var pm: Pricing = sim.price_model()
+		var mkt = sim.market()
+		var city_px: Dictionary = {}
+		for gid in _active_goods:
+			if not pm._profiles.has(gid):
+				continue
+			city_px[gid] = _int_frac_to_raw_half_up(mkt.current_price(gid), money_scale)
+		live_px_cache[cid] = city_px
 	for bid in _book_ids:
 		var pair: Array = _known_snapshot_map(world_obj, bid)
 		var live_ports: Dictionary = pair[0] as Dictionary
@@ -592,17 +608,71 @@ func record_day_end(world_obj: Object, day_index: int, current_tick: int) -> voi
 		var snap_keys: Array = snaps.keys()
 		snap_keys.sort()
 		var book_series: Dictionary = _series[bid] as Dictionary
+		var is_player_book: bool = (bid == PLAYER_BOOK_ID)
 		for gid in _active_goods:
-			var obs_list: Array = []
+			var sum_px: int = 0
+			var use_big: bool = false
+			var sum_big: PackedInt64Array = BigInt.ZERO
+			var cnt: int = 0
 			for cid_v in live_keys:
-				var obs: Dictionary = _collect_live_port_good(world_obj, String(cid_v), gid, current_tick)
-				if not obs.is_empty():
-					obs_list.append(obs)
+				var cid_s: String = String(cid_v)
+				if not live_px_cache.has(cid_s):
+					continue
+				var cpx: Dictionary = live_px_cache[cid_s]
+				if not cpx.has(gid):
+					continue
+				var pr_l: int = int(cpx[gid])
+				if not use_big:
+					if sum_px <= Int128Math.INT64_MAX - pr_l:
+						sum_px += pr_l
+					else:
+						use_big = true
+						sum_big = BigInt.add(BigInt.from_int(sum_px), BigInt.from_int(pr_l))
+				else:
+					sum_big = BigInt.add(sum_big, BigInt.from_int(pr_l))
+				cnt += 1
 			for cid_v in snap_keys:
-				var obs_s: Dictionary = _collect_non_live_obs(world_obj, bid, String(cid_v), snaps[cid_v], gid)
-				if not obs_s.is_empty():
-					obs_list.append(obs_s)
-			var avg_px_raw: int = _compute_weighted_price_raw(obs_list, qty_scale)
+				var cid_s2: String = String(cid_v)
+				var has_pr: bool = false
+				var pr_s: int = 0
+				if is_player_book:
+					var obs_p: Dictionary = _collect_visited_port_good(cid_s2, gid)
+					if not obs_p.is_empty():
+						pr_s = int(obs_p["price_raw"])
+						has_pr = true
+				else:
+					var snap: TraderIntel.CityMarketIntel = snaps[cid_v] as TraderIntel.CityMarketIntel
+					if snap != null and snap.price_model._profiles.has(gid):
+						var sid: int = snap.get_instance_id()
+						var sc_map: Dictionary
+						if snap_px_cache.has(sid):
+							sc_map = snap_px_cache[sid]
+						else:
+							sc_map = {}
+							snap_px_cache[sid] = sc_map
+						if sc_map.has(gid):
+							pr_s = int(sc_map[gid])
+						else:
+							pr_s = _big_frac_to_raw_half_up(snap.current_price_big(gid), money_scale)
+							sc_map[gid] = pr_s
+						has_pr = true
+				if has_pr:
+					if not use_big:
+						if pr_s >= 0 and sum_px <= Int128Math.INT64_MAX - pr_s:
+							sum_px += pr_s
+						else:
+							use_big = true
+							sum_big = BigInt.add(BigInt.from_int(sum_px), BigInt.from_int(pr_s))
+					else:
+						sum_big = BigInt.add(sum_big, BigInt.from_int(pr_s))
+					cnt += 1
+			var avg_px_raw: int = NO_SAMPLE_SENTINEL
+			if cnt > 0:
+				if not use_big and sum_px >= 0 and sum_px <= Int128Math.INT64_MAX - (cnt >> 1):
+					avg_px_raw = (sum_px + (cnt >> 1)) / cnt
+				else:
+					var tot_bi: PackedInt64Array = sum_big if use_big else BigInt.from_int(sum_px)
+					avg_px_raw = BigInt.to_int(_div_half_up_big(tot_bi, BigInt.from_int(cnt)))
 			(book_series[gid] as GoodRingSeries).push(avg_px_raw, _short_window_days, day_index)
 	_last_recorded_day = day_index
 	_last_recorded_tick = current_tick

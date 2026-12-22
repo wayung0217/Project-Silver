@@ -898,20 +898,36 @@ class _Core:
 		var last_idx: int = knots_s.size() - 1
 		if daily_sub <= 0:
 			return int(knots_s[last_idx][1])
-		var days_s: int = Int128Math.mul_div_floor(stock_raw, SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE, daily_sub)
+		var scale_mul: int = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+		var days_s: int
+		if stock_raw >= 0 and stock_raw <= Int128Math.SAFE_SQ_FACTOR_LIMIT:
+			days_s = (stock_raw * scale_mul) / daily_sub
+		else:
+			days_s = Int128Math.mul_div_floor(stock_raw, scale_mul, daily_sub)
 		if days_s <= int(knots_s[0][0]):
 			return int(knots_s[0][1])
 		if days_s >= int(knots_s[last_idx][0]):
 			return int(knots_s[last_idx][1])
 		for idx in range(last_idx):
-			var x0: int = int(knots_s[idx][0])
-			var y0: int = int(knots_s[idx][1])
-			var x1: int = int(knots_s[idx + 1][0])
-			var y1: int = int(knots_s[idx + 1][1])
+			var k1: Array = knots_s[idx + 1]
+			var x1: int = int(k1[0])
 			if days_s <= x1:
+				var k0: Array = knots_s[idx]
+				var x0: int = int(k0[0])
+				var y0: int = int(k0[1])
 				if x1 <= x0:
 					return y0
-				return y0 + Int128Math.mul_div_floor(y1 - y0, days_s - x0, x1 - x0)
+				var dy: int = int(k1[1]) - y0
+				var dx_p: int = days_s - x0
+				var span: int = x1 - x0
+				if absi(dy) <= Int128Math.SAFE_SQ_FACTOR_LIMIT and dx_p <= Int128Math.SAFE_SQ_FACTOR_LIMIT:
+					var prod: int = dy * dx_p
+					if prod >= 0:
+						return y0 + prod / span
+					var neg_prod: int = -prod
+					var q: int = neg_prod / span
+					return y0 - (q + 1 if (neg_prod % span) != 0 else q)
+				return y0 + Int128Math.mul_div_floor(dy, dx_p, span)
 		return int(knots_s[last_idx][1])
 
 	static func five_band_market_sell_pieces_big(

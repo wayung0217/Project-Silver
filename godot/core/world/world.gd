@@ -2767,6 +2767,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 
 	# Step 9.6：M7-1 港務工程（航道疏浚與船廠擴建）籌料追價與施工倒數竣工
 	if _port_project_manager != null:
+		var t_pp: int = Time.get_ticks_usec() if track_time else 0
 		var pp_res: Dictionary = _port_project_manager.run_daily_settlement_step(_world_ctx, day_index)
 		if not pp_res.get("ok", false):
 			return pp_res
@@ -2778,6 +2779,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 					_municipal_governance.on_port_project_completed(
 						p_cid, comp_d, day_index, (_cities[p_cid] as SingleCitySimulation).governor_account()
 					)
+		if track_time:
+			_add_phase_usec("day_port_projects", Time.get_ticks_usec() - t_pp)
 
 	# Step 10：開盤定價重算、全城單城守恆與會計日結群組損益直通
 	var city_reports: Array = []
@@ -2789,9 +2792,12 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		_sync_city_summary(cid_s)
 		city_reports.append({"city_id": cid_s, "report": rep})
 		if _accounting_engine != null:
+			var t_acc10: int = Time.get_ticks_usec() if track_time else 0
 			_accounting_engine.record_city_daily_settlement(
 				cid_s, sim.city_account(), rep["settlement"], rep["locked_prices"]
 			)
+			if track_time:
+				_add_phase_usec("day_accounting_daily", Time.get_ticks_usec() - t_acc10)
 		var inv_list: Array = (rep["settlement"] as Dictionary).get("inventory_conservation", [])
 		for rec_v in inv_list:
 			var rec: Dictionary = rec_v
@@ -2847,16 +2853,20 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		_add_phase_usec("day_world_crew_wages", Time.get_ticks_usec() - t_crew)
 
 	if _accounting_engine != null:
+		var t_acc11: int = Time.get_ticks_usec() if track_time else 0
 		_accounting_engine.record_crew_wages(crew_payments)
 		_accounting_engine.record_daily_fleet_capital(to_accounting_ctx())
 		for ar_fid_v in _auto_routes:
 			var ar_fid: String = String(ar_fid_v)
 			var ar_ctrl: AutoRoute.RouteController = _auto_routes[ar_fid] as AutoRoute.RouteController
 			_sync_route_pnl(ar_fid, ar_ctrl.enabled())
+		if track_time:
+			_add_phase_usec("day_accounting_daily", Time.get_ticks_usec() - t_acc11)
 
 	# Stage 1：五大通商圈港務工程竣工／180 日特許商首委任／AI 商首 2x 升級／90 日官府採辦與上貢
 	# 必須於 review_fleet_expansions 前執行，確保當日 TREASURY_TRIBUTE / CONSTRUCTION_COST 分錄
 	# 不會遺留於 _exp_ledger_cursor 之後而在滾動封存帳本時觸發 StaleLedgerCursorError。
+	var t_pol: int = Time.get_ticks_usec() if track_time else 0
 	if _polity_governance != null and _polity_governance.enabled():
 		_polity_governance.advance_port_projects_day(_world_ctx, day_index)
 		_polity_governance.run_governor_review(_world_ctx, day_index)
@@ -2867,9 +2877,14 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 			return op_res
 		for cid_op in _city_ids:
 			_merge_raw_map(official_procurement_raw, (_cities[cid_op] as SingleCitySimulation).consume_pending_official_procurement_consumed())
+	if track_time:
+		_add_phase_usec("day_polity_and_official", Time.get_ticks_usec() - t_pol)
 
 	if _broker_macro_stats != null:
+		var t_bms: int = Time.get_ticks_usec() if track_time else 0
 		_broker_macro_stats.record_day_end(self, day_index, _current_tick)
+		if track_time:
+			_add_phase_usec("day_broker_macro_stats", Time.get_ticks_usec() - t_bms)
 
 	# Step 11b：散商動態擴編週期巡檢 ＋ L2 商會顧問日終週檢
 	if _trader_ai_handler != null:
@@ -2899,6 +2914,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	var municipal_elections: Array = []
 	# Step 11b.5：M7-3 市政治理日結（月度公庫盈餘上貢政權 ＋ 市長競選揭曉／任期改選）
 	if _municipal_governance != null and _municipal_governance.enabled():
+		var t_mg: int = Time.get_ticks_usec() if track_time else 0
 		var mg_res: Dictionary = _municipal_governance.run_daily_settlement_step(
 			_ledger, _cities, _city_ids, day_index
 		)
@@ -2909,6 +2925,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 			return acc_mg
 		municipal_tributes = mg_res.get("tributes_today", []) as Array
 		municipal_elections = mg_res.get("elections_today", []) as Array
+		if track_time:
+			_add_phase_usec("day_municipal_governance", Time.get_ticks_usec() - t_mg)
 
 	# Step 11c：全圖金錢與全世界貨物雙重守恆強制核對
 	var t_cons: int = Time.get_ticks_usec() if track_time else 0
