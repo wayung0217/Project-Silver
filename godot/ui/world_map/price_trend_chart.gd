@@ -22,6 +22,9 @@ var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _ref_avg_raw: int = -1
 var _base_price_raw: int = -1
+var _empty_text: String = "尚無本港逐日走勢紀錄"
+var _primary_label: String = ""
+var _secondary_label: String = ""
 
 
 func _init() -> void:
@@ -35,13 +38,19 @@ func set_series(
 		assets: AssetProvider,
 		tb: ThemeBuilder,
 		ref_avg_raw: int = -1,
-		base_price_raw: int = -1) -> void:
+		base_price_raw: int = -1,
+		empty_text: String = "尚無本港逐日走勢紀錄",
+		primary_label: String = "",
+		secondary_label: String = "") -> void:
 	_points = points.duplicate(true)
 	_money_scale = maxi(1, money_scale)
 	_assets = assets
 	_tb = tb
 	_ref_avg_raw = ref_avg_raw
 	_base_price_raw = base_price_raw
+	_empty_text = empty_text
+	_primary_label = primary_label
+	_secondary_label = secondary_label
 	queue_redraw()
 
 
@@ -72,11 +81,11 @@ func _draw() -> void:
 	if _points.is_empty():
 		draw_string(
 			_tb.body_font(),
-			Vector2(PAD_LEFT + 10.0, PAD_TOP + ph * 0.5 + 5.0),
-			"尚無本港逐日走勢紀錄",
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1.0,
-			13,
+			Vector2(PAD_LEFT, PAD_TOP + ph * 0.5 + 5.0),
+			_empty_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			pw,
+			14,
 			ink_sub
 		)
 		return
@@ -111,11 +120,11 @@ func _draw() -> void:
 	if min_raw < 0:
 		draw_string(
 			_tb.body_font(),
-			Vector2(PAD_LEFT + 10.0, PAD_TOP + ph * 0.5 + 5.0),
-			"尚無本港逐日走勢紀錄",
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1.0,
-			13,
+			Vector2(PAD_LEFT, PAD_TOP + ph * 0.5 + 5.0),
+			_empty_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			pw,
+			14,
 			ink_sub
 		)
 		return

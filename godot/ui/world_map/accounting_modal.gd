@@ -199,7 +199,8 @@ func _render_private_intel_page() -> void:
 	var data: Dictionary = _session.build_macro_stats_ui_data(
 		MacroStatsTableView.SCOPE_PLAYER,
 		_session.player_home_port_id(),
-		_private_intel_table.period_id()
+		_private_intel_table.period_id(),
+		_private_intel_table.selected_good_id()
 	)
 	_private_intel_table.update_data(data)
 

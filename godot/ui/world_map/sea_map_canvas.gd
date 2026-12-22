@@ -26,6 +26,7 @@ const PIRATE_BADGE_OFFSET_Y_PX: float = 58.0
 const COMBAT_MARK_PX: float = 30.0
 const COMBAT_MARK_OFFSET_Y_PX: float = 46.0
 const HOVER_WING_ANIM_SEC: float = 0.14
+const SAILING_INTERP_SEC: float = 0.18
 const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
 const LABEL_FONT_SIZE: int = 16
@@ -42,6 +43,7 @@ var _waypoint_ids: PackedStringArray = PackedStringArray()
 var _all_node_ids: PackedStringArray = PackedStringArray()
 
 var _selected_node_id: String = ""
+var _selected_fleet_id: String = ""
 var _hovered_node_id: String = ""
 var _hover_anim_t: float = 1.0
 var _transient_node_id: String = ""
@@ -49,6 +51,9 @@ var _transient_timer: float = 0.0
 var _calibration_mode: bool = false
 var _fleet_groups: Dictionary = {}
 var _sailing_track_fleets: Array = []
+var _sailing_prev_pos: Dictionary = {}
+var _sailing_curr_pos: Dictionary = {}
+var _sailing_interp_t: float = 1.0
 var _pirate_patrols: Array = []
 var _combat_node_marks: Array = []
 var _urgent_port_ids: Dictionary = {}
@@ -108,7 +113,28 @@ func refresh_fleets() -> void:
 	if _session == null or not _session.is_ready():
 		return
 	_fleet_groups = _session.fleets_by_discrete_node()
-	_sailing_track_fleets = _session.sailing_fleets_track_positions()
+	var next_sailing: Array = _session.sailing_fleets_track_positions()
+	var next_curr: Dictionary = {}
+	var next_prev: Dictionary = {}
+	var moved_any: bool = false
+	for tr_v in next_sailing:
+		var tr_d: Dictionary = tr_v as Dictionary
+		var fid: String = String(tr_d.get("fleet_id", ""))
+		var target_p: Vector2 = tr_d.get("pos", Vector2.ZERO)
+		next_curr[fid] = target_p
+		if _sailing_curr_pos.has(fid) and not UIMotion.is_instant():
+			var old_p: Vector2 = _sailing_curr_pos[fid] as Vector2
+			if old_p.distance_squared_to(target_p) > 0.25 and old_p.distance_squared_to(target_p) < 250000.0:
+				next_prev[fid] = old_p
+				moved_any = true
+			else:
+				next_prev[fid] = target_p
+		else:
+			next_prev[fid] = target_p
+	_sailing_prev_pos = next_prev
+	_sailing_curr_pos = next_curr
+	_sailing_interp_t = 0.0 if (moved_any and not UIMotion.is_instant()) else 1.0
+	_sailing_track_fleets = next_sailing
 	_pirate_patrols = _session.visible_pirate_patrols()
 	_combat_node_marks.clear()
 	for fl_c_v in _session.all_player_fleets():
@@ -121,6 +147,17 @@ func refresh_fleets() -> void:
 		if _session.port_has_active_buy_orders(pid):
 			_urgent_port_ids[pid] = true
 	queue_redraw()
+
+
+func set_selected_fleet(fleet_id: String) -> void:
+	if _selected_fleet_id == fleet_id:
+		return
+	_selected_fleet_id = fleet_id
+	queue_redraw()
+
+
+func selected_fleet_id() -> String:
+	return _selected_fleet_id
 
 
 func get_port_ids() -> PackedStringArray:
@@ -178,6 +215,12 @@ func tick_transient_highlights(delta: float) -> void:
 			_hover_anim_t = 1.0
 		else:
 			_hover_anim_t = minf(1.0, _hover_anim_t + delta / HOVER_WING_ANIM_SEC)
+		dirty = true
+	if _sailing_interp_t < 1.0:
+		if UIMotion.is_instant():
+			_sailing_interp_t = 1.0
+		else:
+			_sailing_interp_t = minf(1.0, _sailing_interp_t + delta / SAILING_INTERP_SEC)
 		dirty = true
 	if dirty:
 		queue_redraw()
@@ -343,7 +386,7 @@ func _draw_h3slice_texture(tex: Texture2D, rect: Rect2, ml: int, mr: int, tint: 
 		draw_texture_rect_region(tex, Rect2(Vector2(rect.position.x + left_w + mid_w, rect.position.y), Vector2(right_w, rect.size.y)), Rect2(Vector2(tw - src_mr, 0.0), Vector2(src_mr, th)), tint)
 
 
-func _draw_pirate_patrol_badge(node_pos: Vector2, text: String) -> void:
+func _draw_pirate_patrol_badge(node_pos: Vector2, text: String, offset_y_px: float = PIRATE_BADGE_OFFSET_Y_PX) -> void:
 	var tex_key: String = "UI_Badge_Fleet_Hostile"
 	var entry: Dictionary = _assets.asset_entry(tex_key)
 	var tex: Texture2D = (
@@ -360,9 +403,13 @@ func _draw_pirate_patrol_badge(node_pos: Vector2, text: String) -> void:
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
 	var s: float = BADGE_HOSTILE_H_PX / float(maxi(1, tex.get_height()))
 	var bw: float = roundf(maxf(68.0, tw + (float(ml) + float(mr)) * s + 12.0))
-	var rect := Rect2(Vector2(roundf(node_pos.x - bw * 0.5), roundf(node_pos.y - PIRATE_BADGE_OFFSET_Y_PX)), Vector2(bw, BADGE_HOSTILE_H_PX))
+	var rect := Rect2(Vector2(roundf(node_pos.x - bw * 0.5), roundf(node_pos.y - offset_y_px)), Vector2(bw, BADGE_HOSTILE_H_PX))
 	_draw_h3slice_texture(tex, rect, ml, mr)
 	draw_string(font, Vector2(rect.position.x + roundf((bw - tw) * 0.5), rect.position.y + roundf((BADGE_HOSTILE_H_PX + float(fs)) * 0.5 - 2.0)), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, _assets.color_of("hud_text_ivory"))
+
+
+func get_sailing_track_fleets() -> Array:
+	return _sailing_track_fleets.duplicate()
 
 
 func _draw() -> void:
@@ -378,16 +425,37 @@ func _draw() -> void:
 	var map_tex: Texture2D = _assets.get_texture("Sea_Map_EastAsia_Base")
 	draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
 
-	# 2. 手繪古海圖針路線（沿 track_points 貼水折線繪製 ＋ 複用 Map_Node_Waypoint_Normal 等比縮小航點）
-	var lane_ink := Color(0.267, 0.204, 0.149, 0.48)
-	var lane_wash := Color(0.431, 0.329, 0.212, 0.18)
-	var open_sea_ink := Color(0.240, 0.300, 0.340, 0.46)
-	var strait_ink := Color(0.560, 0.210, 0.150, 0.62)
+	# 2. 手繪古海圖針路線（沿 track_points 貼水折線繪製；常態收細調淡退居背景引導層）
+	var lane_alpha: float = float(int(lay.get("lane_alpha_pct", 34))) / 100.0
+	var strait_alpha: float = float(int(lay.get("strait_alpha_pct", 48))) / 100.0
+	var lane_wash_alpha: float = float(int(lay.get("lane_wash_alpha_pct", 10))) / 100.0
+	var lane_w: float = float(int(lay.get("lane_width_tenths_px", 12))) / 10.0
+	var strait_w: float = float(int(lay.get("strait_width_tenths_px", 15))) / 10.0
+	var dot_px: float = float(int(lay.get("track_dot_px", 6)))
+	var dot_active_px: float = float(int(lay.get("track_dot_active_px", 8)))
+	var dot_alpha: float = float(int(lay.get("track_dot_alpha_pct", 42))) / 100.0
+	var wp_base_px: float = float(int(lay.get("waypoint_base_px", 50)))
+	var wp_active_ring_px: float = float(int(lay.get("waypoint_active_ring_px", 72)))
+	var wp_normal_alpha: float = float(int(lay.get("waypoint_normal_alpha_pct", 85))) / 100.0
+	var wp_ring_clearance_px: float = float(int(lay.get("waypoint_ring_clearance_px", 8)))
+	var wp_label_font_px: int = int(lay.get("waypoint_label_font_px", 13))
+	var wp_label_h_px: float = float(int(lay.get("waypoint_label_height_px", 22)))
+	var wp_label_pad_x_px: float = float(int(lay.get("waypoint_label_pad_x_px", 14)))
+	var port_marker_px: float = float(int(lay.get("port_marker_px", 78)))
+	var port_active_ring_px: float = float(int(lay.get("port_active_ring_px", 114)))
+	var port_label_font_px: int = int(lay.get("port_label_font_px", 16))
+	var port_label_off_y: float = float(int(lay.get("port_label_offset_y_px", 40)))
+	var ai_sailing_scale: float = float(int(lay.get("ai_sailing_scale_percent", 58))) / 100.0
+
+	var lane_ink := Color(0.267, 0.204, 0.149, lane_alpha)
+	var lane_wash := Color(0.431, 0.329, 0.212, lane_wash_alpha)
+	var open_sea_ink := Color(0.240, 0.300, 0.340, lane_alpha)
+	var strait_ink := Color(0.560, 0.210, 0.150, strait_alpha)
 	var sel_ink: Color = _assets.color_of("bronze_gold")
 	var trans_hi: Color = _assets.color_of("route_preview")
 	var dot_tex: Texture2D = _assets.get_texture("Map_Node_TrackPoint_Dot")
-	var dot_sz := Vector2(TRACK_DOT_PX, TRACK_DOT_PX)
-	var dot_tint := Color(1.0, 1.0, 1.0, 0.55)
+	var dot_sz := Vector2(dot_px, dot_px)
+	var dot_tint := Color(1.0, 1.0, 1.0, dot_alpha)
 	for edge_v in _lanes:
 		var edge: Array = edge_v
 		var u: String = String(edge[0])
@@ -410,15 +478,15 @@ func _draw() -> void:
 		elif cat == "chokepoint_strait":
 			base_col = strait_ink
 		if is_trans_edge:
-			draw_polyline(poly, Color(trans_hi.r, trans_hi.g, trans_hi.b, 0.28), 6.0, true)
-			draw_polyline(poly, trans_hi, 2.2, true)
+			draw_polyline(poly, Color(trans_hi.r, trans_hi.g, trans_hi.b, 0.28), 5.0, true)
+			draw_polyline(poly, trans_hi, 2.0, true)
 		elif is_sel_edge:
-			draw_polyline(poly, Color(sel_ink.r, sel_ink.g, sel_ink.b, 0.24), 5.0, true)
-			draw_polyline(poly, sel_ink, 2.0, true)
+			draw_polyline(poly, Color(sel_ink.r, sel_ink.g, sel_ink.b, 0.22), 4.0, true)
+			draw_polyline(poly, sel_ink, 1.8, true)
 		else:
-			draw_polyline(poly, lane_wash, 3.5, true)
-			draw_polyline(poly, base_col, 1.8 if cat == "chokepoint_strait" else 1.5, true)
-		# 繪製內部離散 TrackPoint 小航點（專屬 Map_Node_TrackPoint_Dot 小航點貼圖）
+			draw_polyline(poly, lane_wash, 2.6, true)
+			draw_polyline(poly, base_col, strait_w if cat == "chokepoint_strait" else lane_w, true)
+		# 繪製內部離散 TrackPoint 小航點（精緻針孔尺度退居背景引導層）
 		if dot_tex != null and poly.size() > 2:
 			for pi in range(1, poly.size() - 1):
 				var p_dot: Vector2 = poly[pi]
@@ -462,10 +530,11 @@ func _draw() -> void:
 			if _node_positions.has(sp_id):
 				draw_arc(_node_positions[sp_id] as Vector2, 19.0, 0.0, TAU, 24, ring_c, 1.8, true)
 
-	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線沿 track_points ＋ 航點銅環）
+	# 2b. 高亮選定或啟航中航線（沉穩暗硃砂礦物紅實線沿 track_points ＋ 高亮步進航點）
 	if _highlighted_route.size() >= 2:
 		var hl_col: Color = _assets.color_of("cinnabar_route") if _highlighted_is_active else _assets.color_of("route_preview")
 		var glow_col := Color(hl_col.r, hl_col.g, hl_col.b, 0.25)
+		var dot_hi_sz := Vector2(dot_active_px, dot_active_px)
 		for idx in range(_highlighted_route.size() - 1):
 			var ru: String = String(_highlighted_route[idx])
 			var rv: String = String(_highlighted_route[idx + 1])
@@ -480,11 +549,16 @@ func _draw() -> void:
 				hpoly.append(_node_positions.get(rv, Vector2.ZERO))
 			draw_polyline(hpoly, glow_col, 5.5, true)
 			draw_polyline(hpoly, hl_col, 2.4, true)
+			if dot_tex != null and hpoly.size() > 2:
+				for hpi in range(1, hpoly.size() - 1):
+					draw_texture_rect(dot_tex, Rect2(hpoly[hpi] - dot_hi_sz * 0.5, dot_hi_sz), false, Color(1.0, 0.96, 0.88, 0.92))
 		var ring_gold: Color = _assets.color_of("cartouche_sel_border")
 		for idx_n in range(_highlighted_route.size()):
-			var rn_pos: Vector2 = _node_positions.get(String(_highlighted_route[idx_n]), Vector2.ZERO)
-			draw_arc(rn_pos, 14.0, 0.0, TAU, 24, hl_col, 2.0, true)
-			draw_arc(rn_pos, 16.0, 0.0, TAU, 24, Color(ring_gold.r, ring_gold.g, ring_gold.b, 0.72), 1.0, true)
+			var rn_id: String = String(_highlighted_route[idx_n])
+			var rn_pos: Vector2 = _node_positions.get(rn_id, Vector2.ZERO)
+			var rn_r: float = 14.0 if _session.is_port_node(rn_id) else (wp_base_px * 0.5 + 3.0)
+			draw_arc(rn_pos, rn_r, 0.0, TAU, 24, hl_col, 2.0, true)
+			draw_arc(rn_pos, rn_r + 2.0, 0.0, TAU, 24, Color(ring_gold.r, ring_gold.g, ring_gold.b, 0.72), 1.0, true)
 
 	# 3. 逐節點繪製地標、環圈、水彩接觸影、船隊旗艦、古籍籤條港名牌與堆疊籌碼
 	var player_scale: float = float(int(lay.get("player_flagship_scale_percent", 115))) / 100.0
@@ -496,8 +570,6 @@ func _draw() -> void:
 	var cart_sel_bg: Color = _assets.color_of("cartouche_sel_bg")
 	var cart_sel_bd: Color = _assets.color_of("cartouche_sel_border")
 	var cart_sel_fg: Color = _assets.color_of("cartouche_sel_fg")
-	var gold_c: Color = _assets.color_of("bronze_gold")
-	var ebony_c: Color = _assets.color_of("ebony_header_bg")
 	var seal_bg_c: Color = _assets.color_of("seal_vermilion_bg")
 	var seal_bd_c: Color = _assets.color_of("seal_vermilion_border")
 	var seal_fg_c: Color = _assets.color_of("seal_vermilion_fg")
@@ -517,23 +589,26 @@ func _draw() -> void:
 		var m_fleets: Array = grp["merchant_fleets"]
 		var h_fleets: Array = grp["hostile_fleets"]
 		var has_player: bool = not p_fleets.is_empty()
+		var show_active_ring: bool = (has_player or is_selected or nid == _transient_node_id)
 
-		# (a) 航點底座／含我方羅盤外環（中空透明不遮地標與船）
-		if has_player or is_selected or nid == _transient_node_id:
-			var active_ring: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
-			var ring_sz := Vector2(ACTIVE_RING_PX, ACTIVE_RING_PX)
-			var ring_tint := Color(1.0, 1.0, 1.0, 1.0) if has_player else Color(0.95, 0.85, 0.65, 0.85)
-			draw_texture_rect(active_ring, Rect2(pos - ring_sz * 0.5, ring_sz), false, ring_tint)
-		elif not is_port:
+		# (a) 要衝底圖永遠保留繪製（嚴禁選取時漏畫底層星盤）；再同心疊加黃銅選取準星環
+		if not is_port:
 			var norm_ring: Texture2D = _assets.get_texture("Map_Node_Waypoint_Normal")
-			var nsz := Vector2(WAYPOINT_BASE_PX, WAYPOINT_BASE_PX)
-			draw_texture_rect(norm_ring, Rect2(pos - nsz * 0.5, nsz), false)
+			var nsz := Vector2(wp_base_px, wp_base_px)
+			var wp_alpha: float = 1.0 if (show_active_ring or is_hovered) else wp_normal_alpha
+			draw_texture_rect(norm_ring, Rect2(pos - nsz * 0.5, nsz), false, Color(1.0, 1.0, 1.0, wp_alpha))
+		if show_active_ring:
+			var active_ring: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
+			var ring_px: float = port_active_ring_px if is_port else wp_active_ring_px
+			var ring_sz := Vector2(ring_px, ring_px)
+			var ring_tint := Color(1.0, 1.0, 1.0, 1.0) if has_player else Color(0.95, 0.85, 0.65, 0.90)
+			draw_texture_rect(active_ring, Rect2(pos - ring_sz * 0.5, ring_sz), false, ring_tint)
 
 		# (b) 港口 Lv1–Lv5 地標、水彩接觸影與急單朱紅小印
 		if is_port:
 			var tier: int = _session.get_port_tier(nid)
 			var port_tex: Texture2D = _assets.get_port_texture(tier)
-			var psz := Vector2(PORT_MARKER_PX, PORT_MARKER_PX)
+			var psz := Vector2(port_marker_px, port_marker_px)
 			var port_offset := Vector2(-20.0, -18.0) if has_player else Vector2(0.0, -4.0)
 			var port_center: Vector2 = pos + port_offset
 			_draw_ellipse_shadow(port_center + Vector2(0.0, psz.y * 0.30), psz.x * 0.36, psz.y * 0.12, contact_shadow_c)
@@ -592,12 +667,17 @@ func _draw() -> void:
 			_draw_ellipse_shadow(ai_center + Vector2(0.0, ai_sz.y * 0.30), ai_sz.x * 0.32, ai_sz.y * 0.10, contact_shadow_c)
 			draw_texture_rect(ai_tex, Rect2(ai_center - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
 
-		# (d) 明代古籍籤條港名／航點銘牌（懸停港口改延後至頂層總繪，避免雙翼被鄰港船隻遮擋）
+		# (d) 明代古籍籤條港名／要衝銘牌（要衝縮小一階且推離選取準星環外徑至少 8px 淨空）
 		var label_str: String = _session.node_name_zh(nid)
 		var font: Font = _tb.bold_font() if is_port else _tb.body_font()
-		var txt_sz: Vector2 = font.get_string_size(label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
-		var pill_sz := Vector2(roundf(txt_sz.x + 18.0), 25.0)
-		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), roundf(pos.y + 40.0))
+		var lbl_fs: int = port_label_font_px if is_port else wp_label_font_px
+		var txt_sz: Vector2 = font.get_string_size(label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs)
+		var pill_h: float = 25.0 if is_port else wp_label_h_px
+		var pill_pad_x: float = 18.0 if is_port else wp_label_pad_x_px
+		var pill_sz := Vector2(roundf(txt_sz.x + pill_pad_x), pill_h)
+		var wp_outer_r: float = (wp_active_ring_px if show_active_ring else wp_base_px) * 0.5
+		var pill_y: float = roundf(pos.y + port_label_off_y) if is_port else roundf(pos.y + wp_outer_r + wp_ring_clearance_px)
+		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), pill_y)
 		var pill_rect := Rect2(pill_pos, pill_sz)
 		var is_lit: bool = (is_selected or is_hovered)
 
@@ -609,27 +689,31 @@ func _draw() -> void:
 				"pill_pos": pill_pos,
 				"pill_sz": pill_sz,
 				"is_lit": is_lit,
+				"lbl_fs": lbl_fs,
 			}
 		else:
-			draw_rect(Rect2(pill_pos + Vector2(2.0, 3.0), pill_sz), pill_shadow_c, true)
-			draw_rect(pill_rect, cart_sel_bg if is_lit else cart_bg, true)
-			draw_rect(pill_rect, cart_sel_bd if is_lit else cart_outer, false, 1.5)
+			var border_w: float = 1.5 if is_port else 1.2
+			draw_rect(Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz), pill_shadow_c, true)
+			draw_rect(pill_rect, cart_sel_bg if is_lit else (cart_bg if is_port else Color(cart_bg.r, cart_bg.g, cart_bg.b, 0.90)), true)
+			draw_rect(pill_rect, cart_sel_bd if is_lit else cart_outer, false, border_w)
 			var inner_rect := Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz - Vector2(4.0, 4.0))
 			draw_rect(inner_rect, Color(0.56, 0.43, 0.22, 0.85) if is_lit else cart_inner, false, 1.0)
-			draw_string(font, pill_pos + Vector2(9.0, 18.0), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, cart_sel_fg if is_lit else ink_c)
+			var text_baseline_y: float = pill_pos.y + roundf((pill_h + float(lbl_fs)) * 0.5 - 2.0)
+			draw_string(font, Vector2(pill_pos.x + roundf(pill_pad_x * 0.5), text_baseline_y), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs, cart_sel_fg if is_lit else ink_c)
 
-		# (e) 分層船隊主次籌碼：我方（N）> 海寇（N）> 商船（N）（升級版暗底嵌銅，暖象牙白字高對比）
+		# (e) 分層船隊主次籌碼：要衝常態隱藏「商船（N）」木牌（僅在懸停或點選時顯示）
 		var ivory_fg: Color = _assets.color_of("hud_text_ivory")
 		var gold_fg: Color = _assets.color_of("hud_silver_gold")
 		var badges: Array = []
 		if not p_fleets.is_empty():
 			badges.append({"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方（%d）" % p_fleets.size(), "fg": gold_fg, "h": BADGE_PLAYER_H_PX, "fs": 13, "bold": true})
-		if not m_fleets.is_empty():
+		var show_merchant_badge: bool = (not m_fleets.is_empty()) and (is_port or is_hovered or is_selected)
+		if show_merchant_badge:
 			badges.append({"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商船（%d）" % m_fleets.size(), "fg": ivory_fg, "h": BADGE_MERCHANT_H_PX, "fs": 12, "bold": false})
 		if not h_fleets.is_empty():
 			badges.append({"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "海寇（%d）" % h_fleets.size(), "fg": ivory_fg, "h": BADGE_HOSTILE_H_PX, "fs": 13, "bold": true})
 		if not badges.is_empty():
-			var row_center_y: float = roundf(pill_pos.y + pill_sz.y + 5.0 + BADGE_PLAYER_H_PX * 0.5)
+			var row_center_y: float = roundf(pill_pos.y + pill_sz.y + 6.0 + BADGE_PLAYER_H_PX * 0.5)
 			var total_bw: float = 0.0
 			var b_meta_list: Array = []
 			for b_v in badges:
@@ -685,39 +769,82 @@ func _draw() -> void:
 			var cal_rect := Rect2(pos - Vector2(46.0, 46.0), Vector2(92.0, 92.0))
 			draw_rect(cal_rect, seal_bg_c, false, 2.0)
 
-	# 3a. 繪製在航船隊（依 maritime_network TrackPoint 精確像素座標平滑定位，支援滑鼠點擊選取我方在航艦隊）
+	# 3a. 繪製在航船隊（層級高於針路／要衝／港口；AI 散商同點合併繪製，我方旗艦醒目跟隨選取環）
+	var ai_sailing_buckets: Dictionary = {}
+	var interp_k: float = 1.0 if UIMotion.is_instant() else clampf(_sailing_interp_t, 0.0, 1.0)
 	for tr_v in _sailing_track_fleets:
 		var tr_d: Dictionary = tr_v as Dictionary
 		var t_fl: Fleet.FleetInstance = tr_d.get("fleet", null) as Fleet.FleetInstance
 		if t_fl == null:
 			continue
-		var t_pos: Vector2 = tr_d.get("pos", Vector2.ZERO)
+		var fid_t: String = String(tr_d.get("fleet_id", ""))
+		var target_p: Vector2 = tr_d.get("pos", Vector2.ZERO)
+		var prev_p: Vector2 = _sailing_prev_pos.get(fid_t, target_p) as Vector2
+		var t_pos: Vector2 = prev_p.lerp(target_p, interp_k)
 		var t_is_p: bool = bool(tr_d.get("is_player", false))
 		var t_is_h: bool = bool(tr_d.get("is_hostile", false))
-		var t_stype: String = String(tr_d.get("ship_type_id", "fuchuan"))
-		var t_tex: Texture2D = _assets.get_ship_texture(t_stype)
-		var t_scale: float = player_scale if t_is_p else ai_scale
-		var t_sz := Vector2(SHIP_BASE_PX * t_scale, SHIP_BASE_PX * t_scale)
-		var t_rect := Rect2(t_pos - t_sz * 0.5, t_sz)
-		_draw_ellipse_shadow(t_pos + Vector2(0.0, t_sz.y * 0.30), t_sz.x * 0.33, t_sz.y * 0.11, contact_shadow_c)
 		if t_is_p:
-			var active_ring_t: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
-			var r_sz := Vector2(t_sz.x * 1.15, t_sz.y * 1.15)
-			draw_texture_rect(active_ring_t, Rect2(t_pos - r_sz * 0.5, r_sz), false, Color(0.95, 0.85, 0.65, 0.72))
-			draw_texture_rect(t_tex, t_rect, false)
-			_player_ship_hit_rects.append({"node_id": String(tr_d.get("to_node_id", "")), "fleet_id": t_fl.fleet_id, "rect": t_rect})
-		elif t_is_h:
-			draw_texture_rect(t_tex, t_rect, false, Color(0.92, 0.62, 0.56, 0.96))
+			continue
+		var key_xy: String = "%d,%d,%s" % [int(roundf(t_pos.x)), int(roundf(t_pos.y)), "h" if t_is_h else "m"]
+		if not ai_sailing_buckets.has(key_xy):
+			ai_sailing_buckets[key_xy] = {
+				"pos": t_pos,
+				"is_hostile": t_is_h,
+				"ship_type_id": String(tr_d.get("ship_type_id", "fuchuan")),
+				"count": 1,
+			}
 		else:
-			draw_texture_rect(t_tex, t_rect, false, Color(0.86, 0.84, 0.80, 0.92))
+			var bk: Dictionary = ai_sailing_buckets[key_xy] as Dictionary
+			bk["count"] = int(bk["count"]) + 1
 
-	# 3a-2. G9B 海寇巡弋徽章（僅限本號停泊港之風聲範圍，戰爭迷霧）與交戰中船隊標記
+	for bk_v in ai_sailing_buckets.values():
+		var bk: Dictionary = bk_v as Dictionary
+		var b_pos: Vector2 = bk["pos"] as Vector2
+		var b_h: bool = bool(bk["is_hostile"])
+		var b_tex: Texture2D = _assets.get_ship_texture(String(bk["ship_type_id"]))
+		var b_cnt: int = int(bk["count"])
+		var b_sz := Vector2(SHIP_BASE_PX * ai_sailing_scale, SHIP_BASE_PX * ai_sailing_scale)
+		_draw_ellipse_shadow(b_pos + Vector2(0.0, b_sz.y * 0.28), b_sz.x * 0.30, b_sz.y * 0.10, contact_shadow_c)
+		draw_texture_rect(b_tex, Rect2(b_pos - b_sz * 0.5, b_sz), false, Color(0.92, 0.62, 0.56, 0.94) if b_h else Color(0.86, 0.84, 0.80, 0.84))
+		if b_cnt > 1:
+			var cnt_txt: String = "海寇（%d）" % b_cnt if b_h else "商船（%d）" % b_cnt
+			var c_tw: float = _tb.numeric_font().get_string_size(cnt_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+			var c_rect := Rect2(Vector2(roundf(b_pos.x - (c_tw + 10.0) * 0.5), roundf(b_pos.y + b_sz.y * 0.34)), Vector2(roundf(c_tw + 10.0), 17.0))
+			draw_rect(c_rect, Color(0.14, 0.11, 0.09, 0.78), true)
+			draw_string(_tb.numeric_font(), c_rect.position + Vector2(5.0, 13.0), cnt_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, _assets.color_of("hud_text_ivory"))
+
+	# 我方在航旗艦置於最上層（絕不被海港、要衝或散商遮蓋）
+	for trp_v in _sailing_track_fleets:
+		var trp: Dictionary = trp_v as Dictionary
+		if not bool(trp.get("is_player", false)):
+			continue
+		var p_fl: Fleet.FleetInstance = trp.get("fleet", null) as Fleet.FleetInstance
+		if p_fl == null:
+			continue
+		var fid_p: String = String(trp.get("fleet_id", ""))
+		var target_pp: Vector2 = trp.get("pos", Vector2.ZERO)
+		var prev_pp: Vector2 = _sailing_prev_pos.get(fid_p, target_pp) as Vector2
+		var p_pos: Vector2 = prev_pp.lerp(target_pp, interp_k)
+		var p_tex: Texture2D = _assets.get_ship_texture(String(trp.get("ship_type_id", "fuchuan")))
+		var p_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
+		var p_rect := Rect2(p_pos - p_sz * 0.5, p_sz)
+		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
+		var active_ring_t: Texture2D = _assets.get_texture("Map_Node_Waypoint_Active")
+		var r_scale: float = 1.25 if fid_p == _selected_fleet_id else 1.12
+		var r_sz := Vector2(p_sz.x * r_scale, p_sz.y * r_scale)
+		draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96 if fid_p == _selected_fleet_id else 0.76))
+		draw_texture_rect(p_tex, p_rect, false)
+		_player_ship_hit_rects.append({"node_id": String(trp.get("to_node_id", "")), "fleet_id": p_fl.fleet_id, "rect": p_rect})
+
+	# 3a-2. G9B 海寇巡弋徽章（推離要衝選取環外徑至少 8px 淨空）與交戰中船隊標記
 	for pp_v in _pirate_patrols:
 		var pp: Dictionary = pp_v
 		var pp_node: String = String(pp["node_id"])
 		if not _node_positions.has(pp_node):
 			continue
-		_draw_pirate_patrol_badge(_node_positions[pp_node] as Vector2, "海寇（%d）" % int(pp["ship_count"]))
+		var pp_is_sel: bool = (pp_node == _selected_node_id or pp_node == _transient_node_id)
+		var pp_r: float = (wp_active_ring_px if pp_is_sel else wp_base_px) * 0.5
+		_draw_pirate_patrol_badge(_node_positions[pp_node] as Vector2, "海寇（%d）" % int(pp["ship_count"]), pp_r + wp_ring_clearance_px + BADGE_HOSTILE_H_PX)
 	var combat_tex: Texture2D = _assets.get_texture("UI_Icon_Fleet_Combat")
 	if combat_tex != null:
 		var cm_sz := Vector2(COMBAT_MARK_PX, COMBAT_MARK_PX)

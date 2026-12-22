@@ -172,47 +172,39 @@ def test_weighted_average_hand_check_and_info_asymmetry() -> None:
     assert pl_sum["coverage"]["known_ports"] >= 2
     assert pt_sum["coverage"]["known_ports"] >= 1
 
-    # 針對米（rice）手算加權均價對帳
-    qty_scale = world.config.qty_scale
+    # 針對米（rice）手算「全圖已知均價」（純整數算術平均）與私簿一手迷霧隔離
     money_scale = world.config.money_scale
     live_ports = bms._player_live_ports(world)  # noqa: SLF001
-    bi = world.intel_sync_hook
-    assert isinstance(bi, BrokerIntelNetwork)
-    raw_snaps = bi.owner_ledger_snapshot(player_acct)
-    snap_ports = {
-        cid: s
-        for cid, s in raw_snaps.items()
-        if cid not in live_ports and s is not None and s.observed_tick > 0
-    }
-    w_sum = 0
-    w_tot = 0
+    assert len(live_ports) == 2
+    assert pl_sum["coverage"]["known_ports"] == 2
+    assert pl_sum["coverage"]["live_ports"] == 2
+    assert pl_sum["coverage"]["mailbag_ports"] == 0
+
+    px_sum = 0
     for cid in sorted(live_ports):
         city = world.get_city(cid)
         px = city.market.current_price("rice")
-        px_raw = _div_half_up_int(px.numerator * money_scale, px.denominator)
-        cons = city.market.daily_consumption.consumption_of("rice")
-        cons_raw = _div_half_up_int(cons.numerator * qty_scale, cons.denominator)
-        prod = city.active_daily_production_by_good.get("rice", Fraction(0))
-        prod_raw = _div_half_up_int(prod.numerator * qty_scale, prod.denominator)
-        w = max(qty_scale, cons_raw + prod_raw)
-        w_sum += w * px_raw
-        w_tot += w
-    for cid in sorted(snap_ports):
-        s = snap_ports[cid]
-        px = s.current_price("rice")
-        px_raw = _div_half_up_int(px.numerator * money_scale, px.denominator)
-        cons = s.true_consumption_of("rice")
-        cons_raw = _div_half_up_int(cons.numerator * qty_scale, cons.denominator)
-        prod = s.local_production_of("rice")
-        prod_raw = _div_half_up_int(prod.numerator * qty_scale, prod.denominator)
-        w = max(qty_scale, cons_raw + prod_raw)
-        w_sum += w * px_raw
-        w_tot += w
+        px_sum += _div_half_up_int(px.numerator * money_scale, px.denominator)
 
-    expected_weighted = _div_half_up_int(w_sum, w_tot)
+    expected_avg = _div_half_up_int(px_sum, len(live_ports))
     rice_row = pl_sum["goods_by_id"]["rice"]
     assert rice_row["has_data"] is True
-    assert rice_row["avg_price_raw"] == expected_weighted
+    assert rice_row["avg_price_raw"] == expected_avg
+
+    # 18 港明細表合計與左欄彙總卡 0 誤差對帳
+    det = bms.build_good_port_details(world, PLAYER_BOOK_ID, "rice")
+    assert det["known_port_count"] == 2
+    assert det["avg_price_raw"] == expected_avg
+    assert det["sum_daily_prod_raw"] == rice_row["known_daily_prod_raw"]
+    assert det["sum_daily_cons_raw"] == rice_row["known_daily_cons_raw"]
+    unknown_ports = [p for p in det["ports"] if not p["is_known"]]
+    assert len(unknown_ports) == len(city_ids) - 2
+
+    # 驗證牙行郵袋即使包含多港傳聞，也絕不污染私簿
+    bi = world.intel_sync_hook
+    assert isinstance(bi, BrokerIntelNetwork)
+    pts_30 = bms.query_series_points(PLAYER_BOOK_ID, "rice", "days_30")
+    assert len(pts_30) == 1 and pts_30[0]["price_raw"] == expected_avg
 
     # 雙簿對照存在真實數據且結構完整
     diff = bms.build_dual_ledger_diff(world, home_cid, PERIOD_CURRENT)

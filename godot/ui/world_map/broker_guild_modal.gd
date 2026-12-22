@@ -937,7 +937,12 @@ func refresh() -> void:
 func _refresh_tab_macro() -> void:
 	if _macro_table == null or _session == null:
 		return
-	var d: Dictionary = _session.build_macro_stats_ui_data(_macro_table.scope_id(), _observer_port_id, _macro_table.period_id())
+	var d: Dictionary = _session.build_macro_stats_ui_data(
+		_macro_table.scope_id(),
+		_observer_port_id,
+		_macro_table.period_id(),
+		_macro_table.selected_good_id()
+	)
 	_macro_table.update_data(d)
 	_last_data["macro"] = d
 

@@ -1591,6 +1591,15 @@ class MultiCityWorld:
                             self, fl, fl.current_port_id, tick_idx
                         )
                     if (
+                        self._broker_macro_stats is not None
+                        and fl.current_port_id is not None
+                        and fl.current_port_id in self._cities
+                        and fl.owner_account.account_type is AccountType.PLAYER
+                    ):
+                        self._broker_macro_stats.record_player_visit(
+                            self, fl.current_port_id, tick_idx
+                        )
+                    if (
                         self._tavern_manager is not None
                         and self._tavern_manager.enabled
                         and fl.current_port_id is not None

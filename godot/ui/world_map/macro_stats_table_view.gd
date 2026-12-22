@@ -1,15 +1,17 @@
 class_name MacroStatsTableView
 extends VBoxContainer
-## G9C 雙邊宏觀統計共用組件（牙行分頁一「天下供需與價位統計」與帳房分頁三「商情私簿」共用）：
-## 1. 素雅無格雙重朱絲宣紙內框（UI_Frame_Paper_Plain_Ruled）＋ 16px 獨立捲軸安全軌道；
-## 2. M7-3 固定物件池原地更新（跨 Tick 與切換週期／排序絕不 _clear_children / queue_free）；
-## 3. 零 UIBeadGauge、零原生黑底 OptionButton、零管線符 |、零乘號、零「唯讀」禁詞。
+## G9C / G9D-Hotfix 雙邊宏觀統計共用組件（牙行分頁一「天下供需與價位統計」與帳房分頁三「商情私簿」共用）：
+## 1. 頂部 20 項活躍貨品雙排圖示選擇器（M7-3 物件池原地更新，嚴禁跨 Tick 拆毀按鈕）；
+## 2. 左欄 43%：2×2 全海圖已知供需規格卡 ＋ 全圖已知均價歷史折線圖（近 30 日／近 1 年／開局至今）；
+## 3. 右欄 57%：18 港商訊來源與產銷溯源明細表（16px 獨立捲軸安全軌道）＋ 底部可驗算對帳合計列；
+## 4. 全數底板採素雅無格雙重朱絲宣紙框（UI_Frame_Paper_Plain_Ruled），零 UIBeadGauge、零黑名單廢字。
 
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 
 signal state_changed(scope_id: String, period_id: String, sort_id: String)
 
@@ -22,15 +24,17 @@ const PERIOD_DAYS_30: String = "days_30"
 const PERIOD_DAYS_360: String = "days_360"
 const PERIOD_ALL_TIME: String = "all_time"
 
-const SORT_DEFAULT: String = "default"
-const SORT_PROFIT_SPACE: String = "profit_per_space"
-const SORT_DEVIATION: String = "deviation"
-const SORT_DIFF: String = "delta_price"
+const SORT_AGE: String = "age"
+const SORT_PRICE: String = "price"
+const SORT_NET: String = "net"
 
+const DEFAULT_GOOD_ID: String = "rice"
+const GOOD_CHIP_COLS: int = 10
+const GOOD_CHIP_H_PX: int = 32
 const SCROLL_GUTTER_PX: int = 16
-const ROW_H_PX: int = 38
-const ROW_SEP_PX: int = 3
-const COL_GAP_PX: int = 8
+const ROW_H_PX: int = 32
+const ROW_SEP_PX: int = 2
+const COL_GAP_PX: int = 6
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -38,24 +42,13 @@ const INK_POS := Color("#1F5E46")
 const INK_NEG := Color("#8E261E")
 const INK_BRONZE := Color("#6E5229")
 
-const COL_RATIOS_SINGLE: Array[float] = [1.20, 0.90, 1.05, 0.72, 1.18, 1.55]
-const COL_RATIOS_DIFF: Array[float] = [1.10, 1.05, 1.05, 1.05, 1.10, 1.35]
-
-const HDR_SINGLE: PackedStringArray = [
-	"貨品（基準價）",
-	"已知日產 / 日耗",
-	"日淨供需（存量天數）",
-	"已知急單缺口",
-	"加權均價（較基準）",
-	"最低 → 最高港（每格毛利）",
-]
-const HDR_DIFF: PackedStringArray = [
-	"貨品（基準價）",
-	"公簿 vs 私簿淨供需",
-	"公簿均價（較基準）",
-	"私簿均價（較基準）",
-	"公私價位認知差",
-	"私簿最佳套利對（每格毛利）",
+const COL_RATIOS: Array[float] = [1.05, 1.05, 1.15, 0.58, 1.18]
+const HDR_PORTS: PackedStringArray = [
+	"海港",
+	"記錄市價",
+	"記錄日產／日耗",
+	"急單",
+	"情報時效與來源",
 ]
 
 var _assets: AssetProvider = null
@@ -63,22 +56,38 @@ var _tb: ThemeBuilder = null
 var _allow_scope_switch: bool = true
 
 var _scope_id: String = SCOPE_PORT
-var _period_id: String = PERIOD_CURRENT
-var _sort_id: String = SORT_DEFAULT
+var _period_id: String = PERIOD_DAYS_30
+var _sort_id: String = SORT_AGE
+var _selected_good_id: String = DEFAULT_GOOD_ID
 
 var _scope_bar: UITabBar = null
-var _period_bar: UITabBar = null
-var _sort_bar: UITabBar = null
 var _coverage_lbl: Label = null
-var _hdr_labels: Array[Label] = []
+var _hint_lbl: Label = null
+var _good_grid: GridContainer = null
+var _good_btn_pool: Array[Dictionary] = []
+
+var _spec_title_lbls: Array[Label] = []
+var _spec_val_lbls: Array[Label] = []
+var _spec_sub_lbl: Label = null
+
+var _period_bar: UITabBar = null
+var _chart_sub_lbl: Label = null
+var _legend_lbl: Label = null
+var _chart: PriceTrendChart = null
+
+var _sort_bar: UITabBar = null
 var _scroll: ScrollContainer = null
 var _rows_vbox: VBoxContainer = null
 var _row_pool: Array[Dictionary] = []
 var _empty_lbl: Label = null
+var _footer_lbl: Label = null
 
 var _row_sb_even: StyleBoxFlat = null
 var _row_sb_odd: StyleBoxFlat = null
-var _last_rows: Array = []
+var _chip_sb_normal: StyleBoxTexture = null
+var _chip_sb_hover: StyleBoxTexture = null
+var _chip_sb_active: StyleBoxTexture = null
+var _spec_cell_sb: StyleBoxTexture = null
 
 
 func setup(
@@ -92,31 +101,37 @@ func setup(
 	_scope_id = initial_scope if allow_scope_switch else SCOPE_PLAYER
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 8)
+	add_theme_constant_override("separation", 6)
 
 	_row_sb_even = StyleBoxFlat.new()
 	_row_sb_even.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	_row_sb_even.border_color = Color(0.71, 0.65, 0.54, 0.38)
+	_row_sb_even.border_color = Color(0.71, 0.65, 0.54, 0.36)
 	_row_sb_even.border_width_bottom = 1
-	_row_sb_even.content_margin_left = 8
-	_row_sb_even.content_margin_right = 8
-	_row_sb_even.content_margin_top = 4
-	_row_sb_even.content_margin_bottom = 4
+	_row_sb_even.content_margin_left = 6
+	_row_sb_even.content_margin_right = 6
+	_row_sb_even.content_margin_top = 3
+	_row_sb_even.content_margin_bottom = 3
 
 	_row_sb_odd = StyleBoxFlat.new()
-	_row_sb_odd.bg_color = Color(0.55, 0.42, 0.24, 0.16)
-	_row_sb_odd.border_color = Color(0.71, 0.65, 0.54, 0.38)
+	_row_sb_odd.bg_color = Color(0.55, 0.42, 0.24, 0.14)
+	_row_sb_odd.border_color = Color(0.71, 0.65, 0.54, 0.36)
 	_row_sb_odd.border_width_bottom = 1
-	_row_sb_odd.content_margin_left = 8
-	_row_sb_odd.content_margin_right = 8
-	_row_sb_odd.content_margin_top = 4
-	_row_sb_odd.content_margin_bottom = 4
+	_row_sb_odd.content_margin_left = 6
+	_row_sb_odd.content_margin_right = 6
+	_row_sb_odd.content_margin_top = 3
+	_row_sb_odd.content_margin_bottom = 3
 
-	_build_controls()
-	_build_table_frame()
+	_chip_sb_normal = _assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [6, 6, 3, 3], Color(0.95, 0.93, 0.90, 1.0))
+	_chip_sb_hover = _assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [6, 6, 3, 3], Color(1.10, 1.08, 1.04, 1.0))
+	_chip_sb_active = _assets.build_configured_stylebox("UI_Tab_Active_Bronze", [6, 6, 3, 3], Color(0.96, 0.92, 0.85, 1.0))
+	_spec_cell_sb = _tb.make_recessed_card_stylebox(8, 5)
+
+	_build_top_controls()
+	_build_good_selector()
+	_build_main_split()
 
 
-func _build_controls() -> void:
+func _build_top_controls() -> void:
 	var top_bar := HBoxContainer.new()
 	top_bar.name = "MacroTopControls"
 	top_bar.add_theme_constant_override("separation", 12)
@@ -144,102 +159,256 @@ func _build_controls() -> void:
 	_tb.apply_numeric_font(_coverage_lbl)
 	top_bar.add_child(_coverage_lbl)
 
-	var filter_row := HBoxContainer.new()
-	filter_row.name = "MacroFilterControls"
-	filter_row.add_theme_constant_override("separation", 14)
-	add_child(filter_row)
+	_hint_lbl = Label.new()
+	_hint_lbl.name = "MacroHintLabel"
+	_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+	add_child(_hint_lbl)
 
-	var p_lbl := Label.new()
-	p_lbl.text = "統計週期"
-	p_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	p_lbl.add_theme_font_size_override("font_size", 13)
-	p_lbl.add_theme_color_override("font_color", INK_DARK)
-	filter_row.add_child(p_lbl)
+
+func _build_good_selector() -> void:
+	_good_grid = GridContainer.new()
+	_good_grid.name = "MacroGoodSelectorGrid"
+	_good_grid.columns = GOOD_CHIP_COLS
+	_good_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_good_grid.add_theme_constant_override("h_separation", 4)
+	_good_grid.add_theme_constant_override("v_separation", 4)
+	add_child(_good_grid)
+
+
+func _ensure_good_chips(goods_list: Array) -> void:
+	if _good_grid == null:
+		return
+	var act_fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB"))
+	var inact_fg: Color = _assets.color_of("wood_well_text", Color("#EDE4D3"))
+	while _good_btn_pool.size() < goods_list.size():
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0.0, float(GOOD_CHIP_H_PX))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.clip_text = true
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_constant_override("outline_size", 0)
+		btn.add_theme_stylebox_override("normal", _chip_sb_normal)
+		btn.add_theme_stylebox_override("hover", _chip_sb_hover)
+		btn.add_theme_stylebox_override("pressed", _chip_sb_active)
+		btn.add_theme_color_override("font_color", inact_fg)
+		btn.add_theme_color_override("font_hover_color", act_fg)
+		btn.add_theme_color_override("font_pressed_color", act_fg)
+		var slot_idx: int = _good_btn_pool.size()
+		btn.pressed.connect(func() -> void: _on_good_chip_pressed(slot_idx))
+		_good_grid.add_child(btn)
+		_good_btn_pool.append({"btn": btn, "good_id": ""})
+	for i in range(_good_btn_pool.size()):
+		var entry: Dictionary = _good_btn_pool[i]
+		var btn: Button = entry["btn"] as Button
+		if i >= goods_list.size():
+			btn.visible = false
+			continue
+		var gd: Dictionary = goods_list[i] as Dictionary
+		var gid: String = String(gd.get("good_id", ""))
+		entry["good_id"] = gid
+		btn.visible = true
+		btn.text = String(gd.get("name_zh", gid))
+		var tex: Texture2D = _assets.get_good_texture(gid)
+		if tex != null:
+			btn.icon = tex
+			btn.expand_icon = true
+		var is_sel: bool = (gid == _selected_good_id)
+		btn.add_theme_stylebox_override("normal", _chip_sb_active if is_sel else _chip_sb_normal)
+		btn.add_theme_stylebox_override("hover", _chip_sb_active if is_sel else _chip_sb_hover)
+		btn.add_theme_color_override("font_color", act_fg if is_sel else inact_fg)
+
+
+func _on_good_chip_pressed(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= _good_btn_pool.size():
+		return
+	var gid: String = String(_good_btn_pool[slot_idx]["good_id"])
+	if gid.is_empty() or gid == _selected_good_id:
+		return
+	_selected_good_id = gid
+	state_changed.emit(_scope_id, _period_id, _sort_id)
+
+
+func _build_main_split() -> void:
+	var split := HBoxContainer.new()
+	split.name = "MacroMainSplit"
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 10)
+	add_child(split)
+
+	# ── 左欄（約 43%）：2×2 供需彙總規格卡 ＋ 均價走勢折線圖 ──
+	var left_col := VBoxContainer.new()
+	left_col.name = "MacroLeftColumn"
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 0.43
+	left_col.add_theme_constant_override("separation", 8)
+	split.add_child(left_col)
+
+	var spec_frame := UIPaperGridFrame.new()
+	spec_frame.name = "MacroSummaryCardFrame"
+	spec_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spec_frame.setup(_assets, _tb, [], false)
+	left_col.add_child(spec_frame)
+
+	var spec_body: VBoxContainer = spec_frame.body_container()
+	var spec_grid := GridContainer.new()
+	spec_grid.columns = 2
+	spec_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spec_grid.add_theme_constant_override("h_separation", 6)
+	spec_grid.add_theme_constant_override("v_separation", 6)
+	spec_body.add_child(spec_grid)
+
+	_spec_title_lbls.clear()
+	_spec_val_lbls.clear()
+	for ci in range(4):
+		var cell := PanelContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_stylebox_override("panel", _spec_cell_sb)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 2)
+		cell.add_child(cv)
+		var tl := Label.new()
+		tl.add_theme_font_size_override("font_size", 12)
+		tl.add_theme_color_override("font_color", INK_SUB)
+		tl.clip_text = true
+		cv.add_child(tl)
+		var vl := Label.new()
+		vl.add_theme_font_size_override("font_size", 14)
+		vl.add_theme_color_override("font_color", INK_DARK)
+		vl.clip_text = true
+		_tb.apply_numeric_font(vl)
+		cv.add_child(vl)
+		if ci == 1:
+			_spec_sub_lbl = Label.new()
+			_spec_sub_lbl.add_theme_font_size_override("font_size", 12)
+			_spec_sub_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			cv.add_child(_spec_sub_lbl)
+		spec_grid.add_child(cell)
+		_spec_title_lbls.append(tl)
+		_spec_val_lbls.append(vl)
+
+	var chart_frame := UIPaperGridFrame.new()
+	chart_frame.name = "MacroChartPaperFrame"
+	chart_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chart_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chart_frame.setup(_assets, _tb, [], false)
+	left_col.add_child(chart_frame)
+
+	var c_body: VBoxContainer = chart_frame.body_container()
+	c_body.add_theme_constant_override("separation", 6)
+
+	var c_top := HBoxContainer.new()
+	c_top.add_theme_constant_override("separation", 8)
+	c_body.add_child(c_top)
 
 	_period_bar = UITabBar.new()
 	_period_bar.name = "MacroPeriodTabBar"
-	_period_bar.custom_minimum_size = Vector2(360.0, 32.0)
+	_period_bar.custom_minimum_size = Vector2(272.0, 30.0)
 	_period_bar.setup(_assets, _tb, [
-		{"id": PERIOD_CURRENT, "label": "當下快照"},
 		{"id": PERIOD_DAYS_30, "label": "近 30 日"},
 		{"id": PERIOD_DAYS_360, "label": "近 1 年"},
 		{"id": PERIOD_ALL_TIME, "label": "開局至今"},
-	], 0, true, 32, 10)
+	], 0, true, 30, 8)
 	_period_bar.tab_changed.connect(_on_period_tab_changed)
-	filter_row.add_child(_period_bar)
+	c_top.add_child(_period_bar)
 
-	var s_lbl := Label.new()
-	s_lbl.text = "排序"
-	s_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	s_lbl.add_theme_font_size_override("font_size", 13)
-	s_lbl.add_theme_color_override("font_color", INK_DARK)
-	filter_row.add_child(s_lbl)
+	_chart_sub_lbl = Label.new()
+	_chart_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chart_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_chart_sub_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_chart_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_chart_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_chart_sub_lbl)
+	c_top.add_child(_chart_sub_lbl)
+
+	_legend_lbl = Label.new()
+	_legend_lbl.add_theme_font_size_override("font_size", 12)
+	_legend_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	c_body.add_child(_legend_lbl)
+
+	_chart = PriceTrendChart.new()
+	_chart.name = "MacroTrendChart"
+	_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chart.custom_minimum_size = Vector2(0.0, 178.0)
+	c_body.add_child(_chart)
+
+	# ── 右欄（約 57%）：18 港商訊來源與產銷溯源明細表 ──
+	var right_frame := UIPaperGridFrame.new()
+	right_frame.name = "MacroStatsPaperFrame"
+	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_frame.size_flags_stretch_ratio = 0.57
+	right_frame.setup(_assets, _tb, [], false)
+	split.add_child(right_frame)
+
+	var r_body: VBoxContainer = right_frame.body_container()
+	r_body.add_theme_constant_override("separation", 4)
+
+	var r_top := HBoxContainer.new()
+	r_top.add_theme_constant_override("separation", 8)
+	r_body.add_child(r_top)
+
+	var r_title := Label.new()
+	r_title.text = "全海圖 18 港商訊來源明細"
+	r_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	r_title.add_theme_font_override("font", _tb.bold_font())
+	r_title.add_theme_font_size_override("font_size", 13)
+	r_title.add_theme_color_override("font_color", INK_DARK)
+	r_top.add_child(r_title)
 
 	_sort_bar = UITabBar.new()
 	_sort_bar.name = "MacroSortTabBar"
-	_sort_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sort_items: Array = [
-		{"id": SORT_DEFAULT, "label": "預設貨序"},
-		{"id": SORT_PROFIT_SPACE, "label": "每格毛利"},
-		{"id": SORT_DEVIATION, "label": "均價偏離"},
-	]
-	if _allow_scope_switch:
-		sort_items.append({"id": SORT_DIFF, "label": "公私認知差"})
-	_sort_bar.setup(_assets, _tb, sort_items, 0, true, 32, 10)
+	_sort_bar.custom_minimum_size = Vector2(288.0, 28.0)
+	_sort_bar.setup(_assets, _tb, [
+		{"id": SORT_AGE, "label": "情報新舊"},
+		{"id": SORT_PRICE, "label": "記錄市價"},
+		{"id": SORT_NET, "label": "日淨供需"},
+	], 0, true, 28, 8)
 	_sort_bar.tab_changed.connect(_on_sort_tab_changed)
-	filter_row.add_child(_sort_bar)
+	r_top.add_child(_sort_bar)
 
-
-func _build_table_frame() -> void:
-	var frame := UIPaperGridFrame.new()
-	frame.name = "MacroStatsPaperFrame"
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.setup(_assets, _tb, [], false)
-	add_child(frame)
-
-	var body: VBoxContainer = frame.body_container()
-	body.add_theme_constant_override("separation", 4)
-
-	var top_div := UIInkDivider.new()
-	top_div.setup(_assets, 6, 2)
-	body.add_child(top_div)
+	var r_div1 := UIInkDivider.new()
+	r_div1.setup(_assets, 4, 2)
+	r_body.add_child(r_div1)
 
 	var hdr_margin := MarginContainer.new()
-	hdr_margin.add_theme_constant_override("margin_left", 8)
-	hdr_margin.add_theme_constant_override("margin_right", 8 + SCROLL_GUTTER_PX)
-	body.add_child(hdr_margin)
+	hdr_margin.add_theme_constant_override("margin_left", 6)
+	hdr_margin.add_theme_constant_override("margin_right", 6 + SCROLL_GUTTER_PX)
+	r_body.add_child(hdr_margin)
 
 	var hdr_row := HBoxContainer.new()
 	hdr_row.name = "MacroHeaderRow"
 	hdr_row.add_theme_constant_override("separation", COL_GAP_PX)
 	hdr_margin.add_child(hdr_row)
 
-	_hdr_labels.clear()
-	for i in range(HDR_SINGLE.size()):
+	for i in range(HDR_PORTS.size()):
 		var hl := Label.new()
-		hl.text = HDR_SINGLE[i]
+		hl.text = HDR_PORTS[i]
 		hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hl.size_flags_stretch_ratio = COL_RATIOS_SINGLE[i]
+		hl.size_flags_stretch_ratio = COL_RATIOS[i]
 		hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if i == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		hl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		hl.clip_text = true
 		hl.add_theme_font_override("font", _tb.bold_font())
-		hl.add_theme_font_size_override("font_size", 13)
+		hl.add_theme_font_size_override("font_size", 12)
 		hl.add_theme_color_override("font_color", INK_DARK)
 		hdr_row.add_child(hl)
-		_hdr_labels.append(hl)
 
-	var bot_div := UIInkDivider.new()
-	bot_div.setup(_assets, 6, 2)
-	body.add_child(bot_div)
+	var r_div2 := UIInkDivider.new()
+	r_div2.setup(_assets, 4, 2)
+	r_body.add_child(r_div2)
 
 	_scroll = ScrollContainer.new()
 	_scroll.name = "MacroTableScroll"
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(_scroll)
+	r_body.add_child(_scroll)
 
 	var scroll_pad := MarginContainer.new()
 	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -261,6 +430,20 @@ func _build_table_frame() -> void:
 	_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	_rows_vbox.add_child(_empty_lbl)
 
+	var f_div := UIInkDivider.new()
+	f_div.setup(_assets, 4, 2)
+	r_body.add_child(f_div)
+
+	_footer_lbl = Label.new()
+	_footer_lbl.name = "MacroReconcileFooter"
+	_footer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_footer_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_footer_lbl.add_theme_font_override("font", _tb.bold_font())
+	_footer_lbl.add_theme_font_size_override("font_size", 12)
+	_footer_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_footer_lbl)
+	r_body.add_child(_footer_lbl)
+
 
 func _ensure_pool(needed: int) -> void:
 	while _row_pool.size() < needed:
@@ -276,73 +459,74 @@ func _ensure_pool(needed: int) -> void:
 		hb.add_theme_constant_override("separation", COL_GAP_PX)
 		panel.add_child(hb)
 
-		var good_slot := HBoxContainer.new()
-		good_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		good_slot.size_flags_stretch_ratio = COL_RATIOS_SINGLE[0]
-		good_slot.add_theme_constant_override("separation", 6)
-		hb.add_child(good_slot)
-
-		var icon := TextureRect.new()
-		icon.custom_minimum_size = Vector2(22.0, 22.0)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.add_to_group("ui_decorative")
-		good_slot.add_child(icon)
-
-		var c0 := Label.new()
-		c0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		c0.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		c0.clip_text = true
-		c0.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		c0.add_theme_font_size_override("font_size", 13)
-		c0.add_theme_color_override("font_color", INK_DARK)
-		_tb.apply_numeric_font(c0)
-		good_slot.add_child(c0)
-
-		var lbls: Array[Label] = [c0]
-		for ci in range(1, HDR_SINGLE.size()):
+		var lbls: Array[Label] = []
+		for ci in range(HDR_PORTS.size()):
 			var cl := Label.new()
 			cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cl.size_flags_stretch_ratio = COL_RATIOS_SINGLE[ci]
-			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cl.size_flags_stretch_ratio = COL_RATIOS[ci]
+			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if ci == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 			cl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			cl.clip_text = true
 			cl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			cl.add_theme_font_size_override("font_size", 13)
+			cl.add_theme_font_size_override("font_size", 12)
 			cl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_numeric_font(cl)
 			hb.add_child(cl)
 			lbls.append(cl)
 
 		_rows_vbox.add_child(panel)
-		_row_pool.append({
-			"panel": panel,
-			"good_slot": good_slot,
-			"icon": icon,
-			"labels": lbls,
-		})
+		_row_pool.append({"panel": panel, "labels": lbls})
 
 
 func update_data(data: Dictionary) -> void:
 	if data.is_empty():
 		return
-	var is_diff: bool = (_scope_id == SCOPE_DIFF and _allow_scope_switch)
+	if data.has("selected_good_id"):
+		_selected_good_id = String(data["selected_good_id"])
 	_coverage_lbl.text = String(data.get("coverage_text", ""))
+	_hint_lbl.text = String(data.get("hint_text", ""))
 
-	var hdrs: PackedStringArray = HDR_DIFF if is_diff else HDR_SINGLE
-	var ratios: Array[float] = COL_RATIOS_DIFF if is_diff else COL_RATIOS_SINGLE
-	for i in range(_hdr_labels.size()):
-		_hdr_labels[i].text = hdrs[i]
-		_hdr_labels[i].size_flags_stretch_ratio = ratios[i]
+	var goods_list: Array = data.get("active_goods", []) as Array
+	if not goods_list.is_empty():
+		_ensure_good_chips(goods_list)
 
-	var rows: Array = (data.get("rows", []) as Array).duplicate()
-	_sort_rows(rows, is_diff)
-	_last_rows = rows
+	var sc: Dictionary = data.get("summary_card", {}) as Dictionary
+	if _spec_title_lbls.size() >= 4 and _spec_val_lbls.size() >= 4:
+		_spec_title_lbls[0].text = String(sc.get("cell1_label", "貨品與基準價"))
+		_spec_val_lbls[0].text = String(sc.get("cell1_value", "—"))
+		_spec_title_lbls[1].text = String(sc.get("cell2_label", "全海圖已知總日產／總日耗"))
+		_spec_val_lbls[1].text = String(sc.get("cell2_value", "—"))
+		if _spec_sub_lbl != null:
+			_spec_sub_lbl.text = String(sc.get("cell2_sub", ""))
+		_spec_title_lbls[2].text = String(sc.get("cell3_label", "當下全圖已知均價"))
+		_spec_val_lbls[2].text = String(sc.get("cell3_value", "—"))
+		if sc.has("cell3_color") and sc["cell3_color"] is Color:
+			_spec_val_lbls[2].add_theme_color_override("font_color", sc["cell3_color"] as Color)
+		_spec_title_lbls[3].text = String(sc.get("cell4_label", "全圖急單缺口與最佳價差"))
+		_spec_val_lbls[3].text = String(sc.get("cell4_value", "—"))
 
+	var rec_days: int = int(data.get("chart_recorded_days", 0))
+	_chart_sub_lbl.text = "已記錄 %d 日走勢" % rec_days
+	var is_dual: bool = bool(data.get("chart_is_dual", false))
+	_legend_lbl.text = (
+		"實線：本所公簿均價　虛線：本號私簿均價　細虛線：基準價"
+		if is_dual
+		else "實線：全圖已知均價　細虛線：基準價"
+	)
+	_chart.set_series(
+		data.get("chart_points", []) as Array,
+		int(data.get("money_scale", 100)),
+		_assets,
+		_tb,
+		-1,
+		int(data.get("chart_base_price_raw", -1)),
+		"尚無商訊"
+	)
+
+	var rows: Array = (data.get("port_rows", data.get("rows", [])) as Array).duplicate()
+	_sort_port_rows(rows)
 	_empty_lbl.visible = rows.is_empty()
 	_ensure_pool(rows.size())
-
 	for idx in range(_row_pool.size()):
 		var entry: Dictionary = _row_pool[idx]
 		var panel: PanelContainer = entry["panel"] as PanelContainer
@@ -350,47 +534,46 @@ func update_data(data: Dictionary) -> void:
 			panel.visible = false
 			continue
 		panel.visible = true
-		var r: Dictionary = rows[idx] as Dictionary
-		var good_slot: HBoxContainer = entry["good_slot"] as HBoxContainer
-		good_slot.size_flags_stretch_ratio = ratios[0]
-		var icon: TextureRect = entry["icon"] as TextureRect
-		icon.texture = _assets.get_good_texture(String(r.get("good_id", "")))
+		var pr: Dictionary = rows[idx] as Dictionary
 		var lbls: Array[Label] = entry["labels"] as Array[Label]
-		for ci in range(1, lbls.size()):
-			lbls[ci].size_flags_stretch_ratio = ratios[ci]
+		var is_known: bool = bool(pr.get("is_known", false))
+		panel.modulate = Color(1.0, 1.0, 1.0, 1.0) if is_known else Color(1.0, 1.0, 1.0, 0.56)
+		lbls[0].text = String(pr.get("port_text", ""))
+		lbls[0].add_theme_color_override("font_color", INK_DARK if is_known else INK_SUB)
+		lbls[1].text = String(pr.get("price_text", "—"))
+		lbls[1].add_theme_color_override("font_color", pr.get("price_color", INK_SUB) as Color)
+		lbls[2].text = String(pr.get("prod_cons_text", "—"))
+		lbls[2].add_theme_color_override("font_color", pr.get("prod_cons_color", INK_SUB) as Color)
+		lbls[3].text = String(pr.get("urgent_text", "—"))
+		lbls[3].add_theme_color_override("font_color", pr.get("urgent_color", INK_SUB) as Color)
+		lbls[4].text = String(pr.get("source_text", "—"))
+		lbls[4].add_theme_color_override("font_color", pr.get("source_color", INK_SUB) as Color)
 
-		var cols: Array = r.get("columns", []) as Array
-		var colors: Array = r.get("colors", []) as Array
-		for ci in range(lbls.size()):
-			lbls[ci].text = String(cols[ci]) if ci < cols.size() else "—"
-			var col_val: Color = colors[ci] as Color if (ci < colors.size() and colors[ci] is Color) else INK_DARK
-			lbls[ci].add_theme_color_override("font_color", col_val)
+	_footer_lbl.text = String(data.get("reconcile_footer", ""))
 
 
-func _sort_rows(rows: Array, is_diff: bool) -> void:
-	if _sort_id == SORT_DEFAULT:
-		return
-	if _sort_id == SORT_PROFIT_SPACE:
+func _sort_port_rows(rows: Array) -> void:
+	if _sort_id == SORT_PRICE:
 		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var pa: int = int(a.get("sort_profit_space", -1))
-			var pb: int = int(b.get("sort_profit_space", -1))
+			var pa: int = int(a.get("sort_price", -1))
+			var pb: int = int(b.get("sort_price", -1))
 			if pa != pb:
 				return pa > pb
-			return int(a.get("default_idx", 0)) < int(b.get("default_idx", 0)))
-	elif _sort_id == SORT_DEVIATION:
+			return String(a.get("port_id", "")) < String(b.get("port_id", "")))
+	elif _sort_id == SORT_NET:
 		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var da: int = absi(int(a.get("sort_deviation_bps", 0)))
-			var db: int = absi(int(b.get("sort_deviation_bps", 0)))
-			if da != db:
-				return da > db
-			return int(a.get("default_idx", 0)) < int(b.get("default_idx", 0)))
-	elif _sort_id == SORT_DIFF and is_diff:
+			var na: int = int(a.get("sort_net", -999999999))
+			var nb: int = int(b.get("sort_net", -999999999))
+			if na != nb:
+				return na > nb
+			return String(a.get("port_id", "")) < String(b.get("port_id", "")))
+	else:
 		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var xa: int = absi(int(a.get("sort_delta_price_raw", 0)))
-			var xb: int = absi(int(b.get("sort_delta_price_raw", 0)))
-			if xa != xb:
-				return xa > xb
-			return int(a.get("default_idx", 0)) < int(b.get("default_idx", 0)))
+			var aa: int = int(a.get("sort_age", 999999))
+			var ab: int = int(b.get("sort_age", 999999))
+			if aa != ab:
+				return aa < ab
+			return String(a.get("port_id", "")) < String(b.get("port_id", "")))
 
 
 func _scope_idx_of(sid: String) -> int:
@@ -413,14 +596,12 @@ func set_scope(sid: String, emit_sig: bool = false) -> void:
 
 
 func set_period(pid: String, emit_sig: bool = false) -> void:
-	_period_id = pid
+	_period_id = PERIOD_DAYS_30 if pid == PERIOD_CURRENT else pid
 	var idx: int = 0
-	if pid == PERIOD_DAYS_30:
+	if _period_id == PERIOD_DAYS_360:
 		idx = 1
-	elif pid == PERIOD_DAYS_360:
+	elif _period_id == PERIOD_ALL_TIME:
 		idx = 2
-	elif pid == PERIOD_ALL_TIME:
-		idx = 3
 	if _period_bar != null:
 		_period_bar.set_active_index(idx, false)
 	if emit_sig:
@@ -430,14 +611,20 @@ func set_period(pid: String, emit_sig: bool = false) -> void:
 func set_sort(sid: String, emit_sig: bool = false) -> void:
 	_sort_id = sid
 	var idx: int = 0
-	if sid == SORT_PROFIT_SPACE:
+	if sid == SORT_PRICE:
 		idx = 1
-	elif sid == SORT_DEVIATION:
+	elif sid == SORT_NET:
 		idx = 2
-	elif sid == SORT_DIFF and _allow_scope_switch:
-		idx = 3
 	if _sort_bar != null:
 		_sort_bar.set_active_index(idx, false)
+	if emit_sig:
+		state_changed.emit(_scope_id, _period_id, _sort_id)
+
+
+func set_selected_good(gid: String, emit_sig: bool = false) -> void:
+	if gid.is_empty():
+		return
+	_selected_good_id = gid
 	if emit_sig:
 		state_changed.emit(_scope_id, _period_id, _sort_id)
 
@@ -454,6 +641,14 @@ func sort_id() -> String:
 	return _sort_id
 
 
+func selected_good_id() -> String:
+	return _selected_good_id
+
+
+func get_chart() -> PriceTrendChart:
+	return _chart
+
+
 func row_pool_instance_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for e in _row_pool:
@@ -466,9 +661,14 @@ func get_controls() -> Dictionary:
 		"scope_bar": _scope_bar,
 		"period_bar": _period_bar,
 		"sort_bar": _sort_bar,
+		"good_grid": _good_grid,
+		"good_btn_pool": _good_btn_pool,
 		"coverage_label": _coverage_lbl,
+		"hint_label": _hint_lbl,
+		"chart": _chart,
 		"scroll": _scroll,
 		"row_pool": _row_pool,
+		"footer_label": _footer_lbl,
 	}
 
 

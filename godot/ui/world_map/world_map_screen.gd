@@ -779,6 +779,8 @@ func refresh_ui() -> void:
 	if _fleet_sidebar != null:
 		_fleet_sidebar.refresh()
 	if _map_canvas != null:
+		if _fleet_sidebar != null:
+			_map_canvas.set_selected_fleet(_fleet_sidebar.selected_fleet_id())
 		_map_canvas.refresh_fleets()
 		_sync_map_auto_route_preview("")
 	if _port_info_popup != null and _port_info_popup.visible:

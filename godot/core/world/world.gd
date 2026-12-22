@@ -1944,6 +1944,9 @@ func depart_fleet_with_hooks(
 		)
 		if dep_hook_res is Dictionary and not bool((dep_hook_res as Dictionary).get("ok", true)):
 			return dep_hook_res as Dictionary
+	if _broker_macro_stats != null and origin_port_id != null and _cities.has(String(origin_port_id)):
+		if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+			_broker_macro_stats.record_player_visit(self, String(origin_port_id), tick)
 	return dep_res
 
 
@@ -3009,6 +3012,9 @@ func advance_tick() -> Dictionary:
 				)
 				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
 					return arr_hook_res as Dictionary
+			if _broker_macro_stats != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
+				if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+					_broker_macro_stats.record_player_visit(self, String(fl.current_port_id), tick_idx)
 			if _tavern_manager != null and _tavern_manager.enabled() and fl.current_port_id != null and _cities.has(String(fl.current_port_id)) and not _has_active_player_auto_route(fl):
 				_tavern_manager.auto_resupply_docked_fleet(self, fl, String(fl.current_port_id), day_index)
 		elif _maritime_network != null and fl.voyage != null:

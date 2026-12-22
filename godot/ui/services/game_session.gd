@@ -2824,40 +2824,71 @@ func sailing_fleets_track_positions() -> Array:
 	var out: Array = []
 	if _world == null or not is_ready():
 		return out
-	var mn: RefCounted = _world.maritime_network()
 	var p_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var known_pirate_nodes: Dictionary = {}
+	for pp_v in visible_pirate_patrols():
+		known_pirate_nodes[String((pp_v as Dictionary).get("node_id", ""))] = true
 	for fl_v in _world.fleet_registry().list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if fl == null or fl.status != Fleet.STATUS_SAILING or not (fl.voyage is Dictionary):
 			continue
 		var voy: Dictionary = fl.voyage as Dictionary
-		var segs: Array = (voy.get("route", {}) as Dictionary).get("segments", []) as Array
-		var seg_idx: int = int(voy.get("current_segment_index", 0))
-		if seg_idx < 0 or seg_idx >= segs.size():
-			continue
-		var seg: Dictionary = segs[seg_idx] as Dictionary
-		var u: String = String(seg.get("from_node_id", ""))
-		var v: String = String(seg.get("to_node_id", ""))
-		var pos: Vector2 = node_pixel_pos(u)
-		var dot_idx: int = int(voy.get("dot_idx", 0))
-		var b_id: int = int(voy.get("bucket_id", 0))
-		if mn != null:
-			var pts: Array = get_lane_track_points(u, v)
-			if not pts.is_empty():
-				var idx_c: int = clampi(dot_idx, 0, pts.size() - 1)
-				var pt_v: Variant = pts[idx_c]
-				if pt_v is Array and (pt_v as Array).size() >= 2:
-					pos = Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1]))
-			elif _node_meta_by_id.has(u) and _node_meta_by_id.has(v):
-				var pu: Vector2 = node_pixel_pos(u)
-				var pv: Vector2 = node_pixel_pos(v)
-				var seg_len_raw: int = maxi(1, int(voy.get("segment_len_raw", 1)))
-				var prog_raw: int = int(voy.get("progress_raw", 0))
-				var t_ratio: float = clampf(float(prog_raw) / float(seg_len_raw), 0.0, 1.0)
-				pos = pu.lerp(pv, t_ratio)
+		var route: Dictionary = voy.get("route", {}) as Dictionary
+		var segs: Array = route.get("segments", []) as Array
 		var owner_t: String = String(fl.owner_account_ref[0]) if fl.owner_account_ref.size() >= 1 else ""
 		var is_p: bool = (owner_t == p_type)
 		var is_h: bool = (owner_t == "pirate" or owner_t == "hostile")
+		if segs.is_empty():
+			var dest_fallback: String = String(route.get("destination", route.get("origin", "")))
+			if dest_fallback.is_empty():
+				continue
+			if is_h and not known_pirate_nodes.has(dest_fallback):
+				continue
+			out.append({
+				"fleet": fl,
+				"fleet_id": fl.fleet_id,
+				"is_player": is_p,
+				"is_hostile": is_h,
+				"ship_type_id": String(fl.ships[0]["ship_type_id"]) if not fl.ships.is_empty() else "fuchuan",
+				"pos": node_pixel_pos(dest_fallback),
+				"from_node_id": dest_fallback,
+				"to_node_id": dest_fallback,
+				"dot_idx": 0,
+				"bucket_id": 0,
+				"node_path": route.get("node_path", []) as Array,
+			})
+			continue
+		var seg_idx: int = clampi(int(voy.get("seg_idx", 0)), 0, segs.size() - 1)
+		var seg: Dictionary = segs[seg_idx] as Dictionary
+		var u: String = String(seg.get("from", seg.get("from_node_id", "")))
+		var v: String = String(seg.get("to", seg.get("to_node_id", "")))
+		if is_h and not known_pirate_nodes.has(u) and not known_pirate_nodes.has(v):
+			continue
+		var pos: Vector2 = node_pixel_pos(u)
+		var dot_idx: int = int(voy.get("dot_idx", 0))
+		var b_id: int = int(voy.get("current_bucket_id", 0))
+		var pts: Array = get_lane_track_points(u, v)
+		if not pts.is_empty():
+			var idx_c: int = clampi(dot_idx, 0, pts.size() - 1)
+			var pt_v: Variant = pts[idx_c]
+			if pt_v is Array and (pt_v as Array).size() >= 2:
+				pos = Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1]))
+		elif _node_meta_by_id.has(u) and _node_meta_by_id.has(v):
+			var pu: Vector2 = node_pixel_pos(u)
+			var pv: Vector2 = node_pixel_pos(v)
+			var seg_dist_v: Variant = seg.get("dist", null)
+			var rem_seg_v: Variant = voy.get("remaining_seg", null)
+			var t_ratio: float = 0.0
+			if seg_dist_v is PackedInt64Array and rem_seg_v is PackedInt64Array:
+				var sd: PackedInt64Array = seg_dist_v as PackedInt64Array
+				var rs: PackedInt64Array = rem_seg_v as PackedInt64Array
+				if IntFrac.is_valid(sd) and IntFrac.is_valid(rs) and sd[0] > 0:
+					var tr_if: PackedInt64Array = IntFrac.sub(sd, rs)
+					if IntFrac.is_valid(tr_if) and tr_if[0] > 0:
+						var ratio_if: PackedInt64Array = IntFrac.div(tr_if, sd)
+						if IntFrac.is_valid(ratio_if) and ratio_if[1] > 0:
+							t_ratio = clampf(float(ratio_if[0]) / float(ratio_if[1]), 0.0, 1.0)
+			pos = pu.lerp(pv, t_ratio)
 		out.append({
 			"fleet": fl,
 			"fleet_id": fl.fleet_id,
@@ -2869,6 +2900,7 @@ func sailing_fleets_track_positions() -> Array:
 			"to_node_id": v,
 			"dot_idx": dot_idx,
 			"bucket_id": b_id,
+			"node_path": route.get("node_path", []) as Array,
 		})
 	return out
 
@@ -10030,131 +10062,292 @@ func _freshness_color(is_live: bool, age_days: int) -> Color:
 func build_macro_stats_ui_data(
 		scope_id: String,
 		city_id: String,
-		period_id: String = BrokerMacroStats.PERIOD_CURRENT) -> Dictionary:
+		period_id: String = BrokerMacroStats.PERIOD_DAYS_30,
+		selected_good_id: String = "rice") -> Dictionary:
 	if _world == null or _world.broker_macro_stats() == null:
-		return {"coverage_text": "商訊引擎未啟用", "rows": []}
+		return {"coverage_text": "商訊引擎未啟用", "hint_text": "", "rows": [], "port_rows": []}
 	var bms: BrokerMacroStats = _world.broker_macro_stats()
 	var eff_cid: String = city_id if not city_id.is_empty() else player_home_port_id()
 	var total_ports: int = bms.city_ids().size()
 	var qs: int = maxi(1, qty_scale())
+	var active_goods: PackedStringArray = bms.active_goods()
+	var eff_gid: String = selected_good_id
+	if eff_gid.is_empty() or not active_goods.has(eff_gid):
+		eff_gid = "rice" if active_goods.has("rice") else (String(active_goods[0]) if not active_goods.is_empty() else "rice")
 
-	var port_sum: Dictionary = bms.build_book_summary(_world, BrokerMacroStats.port_book_id(eff_cid), period_id)
-	var player_sum: Dictionary = bms.build_book_summary(_world, BrokerMacroStats.PLAYER_BOOK_ID, period_id)
+	var eff_period: String = period_id
+	if eff_period == BrokerMacroStats.PERIOD_CURRENT:
+		eff_period = BrokerMacroStats.PERIOD_DAYS_30
+
+	var p_book_id: String = BrokerMacroStats.port_book_id(eff_cid)
+	var port_sum: Dictionary = bms.build_book_summary(_world, p_book_id, eff_period)
+	var player_sum: Dictionary = bms.build_book_summary(_world, BrokerMacroStats.PLAYER_BOOK_ID, eff_period)
+	var port_cur: Dictionary = bms.build_book_summary(_world, p_book_id, BrokerMacroStats.PERIOD_CURRENT)
+	var player_cur: Dictionary = bms.build_book_summary(_world, BrokerMacroStats.PLAYER_BOOK_ID, BrokerMacroStats.PERIOD_CURRENT)
 	var p_cov: Dictionary = port_sum["coverage"] as Dictionary
 	var pl_cov: Dictionary = player_sum["coverage"] as Dictionary
 
+	var use_player: bool = (scope_id == "player")
+	var is_diff: bool = (scope_id == "diff")
 	var cov_text: String = ""
-	var rows_out: Array = []
-	if scope_id == "diff":
-		cov_text = "公簿：已知 %d / %d 港（均齡 %d 日） · 私簿：已知 %d / %d 港（均齡 %d 日）" % [
-			int(p_cov["known_ports"]), total_ports, int(p_cov["avg_age_days"]),
-			int(pl_cov["known_ports"]), total_ports, int(pl_cov["avg_age_days"]),
+	var hint_text: String = ""
+	if use_player:
+		cov_text = "私簿親歷：已知 %d／%d 港（即時據點 %d 港・親訪留存 %d 港）" % [
+			int(pl_cov["known_ports"]),
+			total_ports,
+			int(pl_cov["live_ports"]),
+			int(pl_cov["mailbag_ports"]),
 		]
-		var diff_d: Dictionary = bms.build_dual_ledger_diff(_world, eff_cid, period_id)
-		var d_rows: Array = diff_d["rows"] as Array
-		for i in range(d_rows.size()):
-			var dr: Dictionary = d_rows[i] as Dictionary
-			var gid: String = String(dr["good_id"])
-			var g_col0: String = "%s（%s）" % [good_name_zh(gid), format_money_raw(int(dr["base_price_raw"]), HUD_SILVER_DECIMALS)]
-			var p_net: int = int(dr["port_net_daily_raw"]) / qs
-			var pl_net: int = int(dr["player_net_daily_raw"]) / qs
-			var net_txt: String = "%s%d vs %s%d" % ["+" if p_net > 0 else "", p_net, "+" if pl_net > 0 else "", pl_net]
-			var p_px_txt: String = "尚無商訊"
-			if bool(dr["port_has_data"]):
-				p_px_txt = "%s 兩（%s）" % [format_money_raw(int(dr["port_avg_price_raw"]), HUD_SILVER_DECIMALS), _signed_pct_text(int(dr["port_deviation_pct"]))]
-			var pl_px_txt: String = "尚無商訊"
-			if bool(dr["player_has_data"]):
-				pl_px_txt = "%s 兩（%s）" % [format_money_raw(int(dr["player_avg_price_raw"]), HUD_SILVER_DECIMALS), _signed_pct_text(int(dr["player_deviation_pct"]))]
-			var delta_txt: String = "尚無商訊"
-			var delta_col: Color = G9C_INK_SUB
-			var delta_px: int = int(dr["delta_price_raw"])
-			if bool(dr["both_have_data"]):
-				var s_pre: String = "+" if delta_px > 0 else ""
-				delta_txt = "%s%s 兩（%s）" % [s_pre, format_money_raw(delta_px, HUD_SILVER_DECIMALS), _signed_pct_text(int(dr["delta_pct"]))]
-				if delta_px > 0:
-					delta_col = G9C_INK_POS
-				elif delta_px < 0:
-					delta_col = G9C_INK_NEG
-				else:
-					delta_col = G9C_INK_DARK
-			var arb_txt: String = "—"
-			if bool(dr["player_has_arbitrage"]):
-				arb_txt = "%s → %s（%s 兩/格）" % [
-					node_name_zh(String(dr["player_min_buy_port_id"])),
-					node_name_zh(String(dr["player_max_sell_port_id"])),
-					format_money_raw(int(dr["player_profit_per_space_raw"]), HUD_SILVER_DECIMALS),
-				]
-			rows_out.append({
-				"good_id": gid,
-				"default_idx": i,
-				"columns": [g_col0, net_txt, p_px_txt, pl_px_txt, delta_txt, arb_txt],
-				"colors": [G9C_INK_DARK, G9C_INK_DARK, G9C_INK_DARK, G9C_INK_DARK, delta_col, G9C_INK_POS if bool(dr["player_has_arbitrage"]) else G9C_INK_SUB],
-				"sort_profit_space": int(dr["player_profit_per_space_raw"]) if bool(dr["player_has_arbitrage"]) else -1,
-				"sort_deviation_bps": int(dr["player_deviation_bps"]) if bool(dr["player_has_data"]) else 0,
-				"sort_delta_price_raw": delta_px if bool(dr["both_have_data"]) else 0,
-			})
+		hint_text = "本號私簿僅錄自家商棧駐守與船隊親訪之一手實帳，絕不混入外人轉述舊聞；未曾親歷之海港皆留白待拓。"
 	else:
-		var use_player: bool = (scope_id == "player")
-		var src_sum: Dictionary = player_sum if use_player else port_sum
-		var src_cov: Dictionary = pl_cov if use_player else p_cov
-		if use_player:
-			cov_text = "私簿：已知 %d / %d 港（均齡 %d 日）" % [int(src_cov["known_ports"]), total_ports, int(src_cov["avg_age_days"])]
+		cov_text = "公簿收錄：已知 %d／%d 港（船訊平均延遲 %d 日）" % [
+			int(p_cov["known_ports"]),
+			total_ports,
+			int(p_cov["avg_age_days"]),
+		]
+		if is_diff:
+			cov_text += "　｜　私簿親歷：已知 %d／%d 港" % [int(pl_cov["known_ports"]), total_ports]
+		hint_text = "牙行公簿所載，悉數彙自往來抵港商船所攜之各埠行情快照；海路迢遞，外港商訊或有數日延遲，惟本號親訪或設棧者可得即時真帳。"
+
+	# ── 20 項活躍貨品選擇器清單 ──
+	var goods_list: Array = []
+	for g_v in active_goods:
+		var gid_s: String = String(g_v)
+		goods_list.append({
+			"good_id": gid_s,
+			"name_zh": good_name_zh(gid_s),
+		})
+
+	# ── 單一貨品明細（18 港溯源與可驗算合計）──
+	var p_det: Dictionary = bms.build_good_port_details(_world, p_book_id, eff_gid)
+	var pl_det: Dictionary = bms.build_good_port_details(_world, BrokerMacroStats.PLAYER_BOOK_ID, eff_gid)
+	var primary_det: Dictionary = pl_det if use_player else p_det
+	var base_px_raw: int = int(primary_det["base_price_raw"])
+
+	var p_ports_by_id: Dictionary = {}
+	for pr_v in (p_det["ports"] as Array):
+		var pr_d: Dictionary = pr_v as Dictionary
+		p_ports_by_id[String(pr_d["port_id"])] = pr_d
+	var pl_ports_by_id: Dictionary = {}
+	for plr_v in (pl_det["ports"] as Array):
+		var plr_d: Dictionary = plr_v as Dictionary
+		pl_ports_by_id[String(plr_d["port_id"])] = plr_d
+
+	var spec_port_set: Dictionary = {}
+	for sp_v in public_specialty_origin_ports(eff_gid):
+		if sp_v is Dictionary:
+			spec_port_set[String((sp_v as Dictionary).get("port_id", ""))] = true
 		else:
-			cov_text = "公簿：已知 %d / %d 港（均齡 %d 日） · 私簿：已知 %d / %d 港（均齡 %d 日）" % [
-				int(p_cov["known_ports"]), total_ports, int(p_cov["avg_age_days"]),
-				int(pl_cov["known_ports"]), total_ports, int(pl_cov["avg_age_days"]),
-			]
-		var g_rows: Array = src_sum["goods"] as Array
-		for i in range(g_rows.size()):
-			var gr: Dictionary = g_rows[i] as Dictionary
-			var gid: String = String(gr["good_id"])
-			var has_data: bool = bool(gr["has_data"])
-			var g_col0: String = "%s（%s）" % [good_name_zh(gid), format_money_raw(int(gr["base_price_raw"]), HUD_SILVER_DECIMALS)]
-			var prod_u: int = int(gr["known_daily_prod_raw"]) / qs
-			var cons_u: int = int(gr["known_daily_cons_raw"]) / qs
-			var pc_txt: String = ("%d / %d" % [prod_u, cons_u]) if int(gr["known_port_count"]) > 0 else "—"
-			var net_u: int = int(gr["net_daily_raw"]) / qs
-			var net_col: Color = G9C_INK_SUB
-			var net_txt: String = "—"
-			if int(gr["known_port_count"]) > 0:
-				var dos_s: String = "無耗" if bool(gr["no_consumption"]) else ("%d 日" % int(gr["days_of_supply"]))
-				net_txt = "%s%d（%s）" % ["+" if net_u > 0 else "", net_u, dos_s]
-				net_col = G9C_INK_POS if net_u >= 0 else G9C_INK_NEG
-			var urg_u: int = int(gr["known_urgent_shortfall_raw"]) / qs
-			var urg_txt: String = ("%d 件" % urg_u) if urg_u > 0 else "無"
-			var urg_col: Color = G9C_INK_NEG if urg_u > 0 else G9C_INK_SUB
-			var px_txt: String = "尚無商訊"
-			var px_col: Color = G9C_INK_SUB
-			if has_data:
-				px_txt = "%s 兩（%s）" % [format_money_raw(int(gr["avg_price_raw"]), HUD_SILVER_DECIMALS), _signed_pct_text(int(gr["deviation_pct"]))]
+			spec_port_set[String(sp_v)] = true
+	var port_rows: Array = []
+	for pr_v in (primary_det["ports"] as Array):
+		var pr: Dictionary = pr_v as Dictionary
+		var pid: String = String(pr["port_id"])
+		var p_known: bool = bool((p_ports_by_id.get(pid, {}) as Dictionary).get("is_known", false))
+		var pl_known: bool = bool((pl_ports_by_id.get(pid, {}) as Dictionary).get("is_known", false))
+		var is_known: bool = bool(pr["is_known"])
+		var is_spec: bool = spec_port_set.has(pid)
+		var port_disp: String = ("%s［特產］" % node_name_zh(pid)) if is_spec else node_name_zh(pid)
+		var src_kind: String = String(pr["source_kind"])
+		var age_days: int = int(pr["age_days"])
+
+		var px_txt: String = "—"
+		var px_col: Color = G9C_INK_SUB
+		var pc_txt: String = "—"
+		var net_col: Color = G9C_INK_SUB
+		var urg_txt: String = "—"
+		var urg_col: Color = G9C_INK_SUB
+		var src_txt: String = "本號未訪" if use_player else "尚無船訊"
+		var src_col: Color = G9C_INK_SUB
+		var sort_price: int = -1
+		var sort_net: int = -999999999
+		var sort_age: int = 999999
+
+		if is_diff:
+			var p_rec: Dictionary = p_ports_by_id.get(pid, {}) as Dictionary
+			var pl_rec: Dictionary = pl_ports_by_id.get(pid, {}) as Dictionary
+			if p_known or pl_known:
+				var p_ps: String = ("%s" % format_money_raw(int(p_rec["price_raw"]), HUD_SILVER_DECIMALS)) if p_known else "—"
+				var pl_ps: String = ("%s" % format_money_raw(int(pl_rec["price_raw"]), HUD_SILVER_DECIMALS)) if pl_known else "—"
+				px_txt = "公 %s ／ 私 %s 兩" % [p_ps, pl_ps]
 				px_col = G9C_INK_DARK
-			var arb_txt: String = "—"
-			var arb_col: Color = G9C_INK_SUB
-			if bool(gr["has_arbitrage"]):
-				arb_txt = "%s → %s（%s 兩/格）" % [
-					node_name_zh(String(gr["min_buy_port_id"])),
-					node_name_zh(String(gr["max_sell_port_id"])),
-					format_money_raw(int(gr["profit_per_space_raw"]), HUD_SILVER_DECIMALS),
-				]
-				arb_col = G9C_INK_POS
-			rows_out.append({
-				"good_id": gid,
-				"default_idx": i,
-				"columns": [g_col0, pc_txt, net_txt, urg_txt, px_txt, arb_txt],
-				"colors": [G9C_INK_DARK, G9C_INK_DARK, net_col, urg_col, px_col, arb_col],
-				"sort_profit_space": int(gr["profit_per_space_raw"]) if bool(gr["has_arbitrage"]) else -1,
-				"sort_deviation_bps": int(gr["deviation_bps"]) if has_data else 0,
-				"sort_delta_price_raw": 0,
+				sort_price = int(p_rec["price_raw"]) if p_known else int(pl_rec["price_raw"])
+		elif is_known:
+			var px_r: int = int(pr["price_raw"])
+			sort_price = px_r
+			var dev_p: int = 0
+			if base_px_raw > 0:
+				dev_p = BrokerMacroStats._div_half_up_i64((px_r - base_px_raw) * 100, base_px_raw)
+			px_txt = "%s 兩（%s）" % [format_money_raw(px_r, HUD_SILVER_DECIMALS), _signed_pct_text(dev_p)]
+			px_col = G9C_INK_NEG if dev_p > 10 else (G9C_INK_POS if dev_p < -10 else G9C_INK_DARK)
+
+		if is_known:
+			var d_prod: int = int(pr["daily_prod_raw"]) / qs
+			var d_cons: int = int(pr["daily_cons_raw"]) / qs
+			var d_net: int = d_prod - d_cons
+			sort_net = d_net
+			pc_txt = "%d ／ %d（淨 %s%d）" % [d_prod, d_cons, "+" if d_net > 0 else "", d_net]
+			net_col = G9C_INK_POS if d_net >= 0 else G9C_INK_NEG
+			var u_qty: int = int(pr["urgent_shortfall_raw"]) / qs
+			urg_txt = ("%d 件" % u_qty) if u_qty > 0 else "無"
+			urg_col = G9C_INK_NEG if u_qty > 0 else G9C_INK_SUB
+			sort_age = age_days
+			if src_kind == "live":
+				src_txt = "即時（本港／商棧）"
+				src_col = G9C_INK_POS
+			elif src_kind == "visited":
+				src_txt = "%d 日前（本號親訪）" % age_days
+				src_col = G9C_INK_STALE if age_days >= bms.stale_age_days() else G9C_INK_BRONZE
+			else:
+				src_txt = "%d 日前（抵港船訊）" % age_days
+				src_col = G9C_INK_STALE if age_days >= bms.stale_age_days() else G9C_INK_DARK
+		elif is_diff and pl_known:
+			var pl_rec2: Dictionary = pl_ports_by_id.get(pid, {}) as Dictionary
+			var d_prod2: int = int(pl_rec2["daily_prod_raw"]) / qs
+			var d_cons2: int = int(pl_rec2["daily_cons_raw"]) / qs
+			var d_net2: int = d_prod2 - d_cons2
+			sort_net = d_net2
+			pc_txt = "%d ／ %d（淨 %s%d）" % [d_prod2, d_cons2, "+" if d_net2 > 0 else "", d_net2]
+			net_col = G9C_INK_POS if d_net2 >= 0 else G9C_INK_NEG
+			src_txt = "僅私簿有錄"
+			src_col = G9C_INK_BRONZE
+			sort_age = int(pl_rec2.get("age_days", 0))
+
+		port_rows.append({
+			"port_id": pid,
+			"is_known": is_known,
+			"is_specialty": is_spec,
+			"source_kind": src_kind,
+			"age_days": age_days,
+			"port_text": port_disp,
+			"price_text": px_txt,
+			"price_color": px_col,
+			"prod_cons_text": pc_txt,
+			"prod_cons_color": net_col,
+			"urgent_text": urg_txt,
+			"urgent_color": urg_col,
+			"source_text": src_txt,
+			"source_color": src_col,
+			"sort_age": sort_age,
+			"sort_price": sort_price,
+			"sort_net": sort_net,
+		})
+
+	# ── 彙總規格卡（左上方 2×2）與可驗算合計列 ──
+	var known_cnt: int = int(primary_det["known_port_count"])
+	var sum_prod_u: int = int(primary_det["sum_daily_prod_raw"]) / qs
+	var sum_cons_u: int = int(primary_det["sum_daily_cons_raw"]) / qs
+	var sum_net_u: int = sum_prod_u - sum_cons_u
+	var sum_urg_u: int = int(primary_det["sum_urgent_shortfall_raw"]) / qs
+	var cur_avg_raw: int = int(primary_det["avg_price_raw"])
+	var cur_avg_txt: String = "尚無商訊"
+	var cur_avg_col: Color = G9C_INK_SUB
+	if known_cnt > 0 and cur_avg_raw >= 0:
+		var dev_cur: int = BrokerMacroStats._div_half_up_i64((cur_avg_raw - base_px_raw) * 100, maxi(1, base_px_raw))
+		cur_avg_txt = "%s 兩（%s）" % [format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS), _signed_pct_text(dev_cur)]
+		cur_avg_col = G9C_INK_NEG if dev_cur > 10 else (G9C_INK_POS if dev_cur < -10 else G9C_INK_DARK)
+
+	var p_good_cur: Dictionary = ((port_cur["goods_by_id"] as Dictionary).get(eff_gid, {}) as Dictionary)
+	var pl_good_cur: Dictionary = ((player_cur["goods_by_id"] as Dictionary).get(eff_gid, {}) as Dictionary)
+	var primary_good_cur: Dictionary = pl_good_cur if use_player else p_good_cur
+
+	var arb_txt: String = "急單缺口 %d 件" % sum_urg_u if sum_urg_u > 0 else "暫無急單"
+	if bool(primary_good_cur.get("has_arbitrage", false)):
+		arb_txt = "%s → %s（%s 兩／格）" % [
+			node_name_zh(String(primary_good_cur["min_buy_port_id"])),
+			node_name_zh(String(primary_good_cur["max_sell_port_id"])),
+			format_money_raw(int(primary_good_cur["profit_per_space_raw"]), HUD_SILVER_DECIMALS),
+		]
+
+	var summary_card: Dictionary = {
+		"cell1_label": "貨品與基準價",
+		"cell1_value": "%s（基準 %s 兩）" % [good_name_zh(eff_gid), format_money_raw(base_px_raw, HUD_SILVER_DECIMALS)],
+		"cell2_label": "全海圖已知總日產／總日耗",
+		"cell2_value": ("%d ／ %d（淨 %s%d）" % [sum_prod_u, sum_cons_u, "+" if sum_net_u > 0 else "", sum_net_u]) if known_cnt > 0 else "尚無商訊",
+		"cell2_sub": "彙算自已知 %d 港" % known_cnt,
+		"cell3_label": "當下全圖已知均價",
+		"cell3_value": cur_avg_txt,
+		"cell3_color": cur_avg_col,
+		"cell4_label": "全圖急單缺口與最佳價差",
+		"cell4_value": arb_txt,
+	}
+	if is_diff:
+		var pl_cnt: int = int(pl_det["known_port_count"])
+		var pl_prod_u: int = int(pl_det["sum_daily_prod_raw"]) / qs
+		var pl_cons_u: int = int(pl_det["sum_daily_cons_raw"]) / qs
+		summary_card["cell2_value"] = "公 %d／%d　私 %d／%d" % [sum_prod_u, sum_cons_u, pl_prod_u, pl_cons_u]
+		summary_card["cell2_sub"] = "公簿 %d 港　私簿 %d 港" % [known_cnt, pl_cnt]
+		var pl_avg_r: int = int(pl_det["avg_price_raw"])
+		var pl_avg_s: String = ("%s 兩" % format_money_raw(pl_avg_r, HUD_SILVER_DECIMALS)) if pl_cnt > 0 and pl_avg_r >= 0 else "—"
+		var p_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
+		summary_card["cell3_label"] = "公簿均價 ／ 私簿均價"
+		summary_card["cell3_value"] = "公 %s　私 %s" % [p_avg_s, pl_avg_s]
+
+	var footer_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
+	var reconcile_footer: String = "已知 %d 港合計：總日產 %d ／ 總日耗 %d（淨 %s%d）　當下全圖已知均價 %s" % [
+		known_cnt,
+		sum_prod_u,
+		sum_cons_u,
+		"+" if sum_net_u > 0 else "",
+		sum_net_u,
+		footer_avg_s,
+	]
+
+	# ── 折線圖資料（近 30 日 / 近 1 年 / 開局至今）──
+	var p_pts: Array = bms.query_series_points(p_book_id, eff_gid, eff_period)
+	var pl_pts: Array = bms.query_series_points(BrokerMacroStats.PLAYER_BOOK_ID, eff_gid, eff_period)
+	var chart_points: Array = []
+	var max_len: int = maxi(p_pts.size(), pl_pts.size())
+	var src_main: Array = pl_pts if use_player else p_pts
+	for i in range(max_len if is_diff else src_main.size()):
+		if is_diff:
+			var dp: Dictionary = (p_pts[i] as Dictionary) if i < p_pts.size() else {}
+			var dpl: Dictionary = (pl_pts[i] as Dictionary) if i < pl_pts.size() else {}
+			var d_num: int = int(dp.get("day", dpl.get("day", i)))
+			chart_points.append({
+				"day": maxi(0, d_num - 1),
+				"market_price_raw": int(dp.get("price_raw", -1)),
+				"owner_price_raw": int(dpl.get("price_raw", -1)),
 			})
+		else:
+			var d_one: Dictionary = src_main[i] as Dictionary
+			chart_points.append({
+				"day": maxi(0, int(d_one.get("day", i)) - 1),
+				"market_price_raw": int(d_one.get("price_raw", -1)),
+				"owner_price_raw": -1,
+			})
+	var ser_ref: BrokerMacroStats.GoodRingSeries = bms.query_ring_series(
+		BrokerMacroStats.PLAYER_BOOK_ID if use_player else p_book_id,
+		eff_gid
+	)
+	var recorded_days: int = ser_ref.recorded_days if ser_ref != null else chart_points.size()
+
 	return {
 		"scope_id": scope_id,
-		"period_id": period_id,
+		"period_id": eff_period,
 		"city_id": eff_cid,
+		"selected_good_id": eff_gid,
 		"coverage_text": cov_text,
+		"hint_text": hint_text,
 		"port_known_ports": int(p_cov["known_ports"]),
 		"player_known_ports": int(pl_cov["known_ports"]),
+		"player_live_ports": int(pl_cov["live_ports"]),
+		"player_visited_ports": int(pl_cov["mailbag_ports"]),
 		"total_ports": total_ports,
-		"rows": rows_out,
+		"active_goods": goods_list,
+		"summary_card": summary_card,
+		"port_rows": port_rows,
+		"reconcile_footer": reconcile_footer,
+		"reconcile_sum_prod_raw": int(primary_det["sum_daily_prod_raw"]),
+		"reconcile_sum_cons_raw": int(primary_det["sum_daily_cons_raw"]),
+		"reconcile_avg_price_raw": cur_avg_raw,
+		"reconcile_known_ports": known_cnt,
+		"chart_points": chart_points,
+		"chart_recorded_days": recorded_days,
+		"chart_base_price_raw": base_px_raw,
+		"chart_is_dual": is_diff,
+		"money_scale": money_scale(),
+		"rows": port_rows,
 	}
 
 
