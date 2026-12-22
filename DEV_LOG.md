@@ -1154,3 +1154,6 @@
   2. 首輪視覺閘門攔截 4 處審美規則：`market_trade` 頁腳出現黑名單詞「無現貨」（改為「已售罄」）、`auto_route` 選中站點卡片對比度 `3.90:1`（調整底色與字色達標 `>= 4.5:1`）、`BtnToggleUnknownPorts` 與通知按鈕字級未達 `14px`（統一升級 `14px`）。
   3. 第 2 輪目視檢查 `market_trade_1920x1080_normal.png` 發現表頭仍顯示基礎稅率 `貿易稅率 2%`，而 `auto_route` 顯示實質稅率 `商稅 1.60%`；修正 `market_trade_modal.gd` 改呼 `city_effective_trade_tax_text()` 並補掛 Tooltip，同步於 `city_interior_view.gd` 補齊 `_banner_sub.mouse_filter = Control.MOUSE_FILTER_PASS`；複檢 `market_trade` 截圖確認顯示 `貿易稅率 1.6%` 且 6/6 全綠。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫、未改動分片回歸測試與 `396,301` 項 `golden_runner.gd` 黃金對照交由 `.github/workflows/godot-visual-ci.yml` 雲端把關；最終微調後未在本地重跑全部舊回歸測試（交 CI 驗證）；實機人耳音效聽感與長天數人工試玩待製作人本機驗收。
+- **CI 攔截與補修（`51002358178` → `無頭回歸 (saveload-and-stability)`）**：
+  - 雲端首跑其餘 4 項作業（靜態契約／資產審計、22 場景 132 張視覺大滿貫、`golden-and-unified`、`fast-ui-smoke`）全綠，僅 `g6b_batch1_saveload_parity.gd` 失敗 4 項：使用者回報「ci不過」後查出 `game_session.gd` 之 `_notice_restore_state()` 漏掉還原新加欄位 `"repeat_count"`，導致讀檔後比對少掉 `"repeat_count":1`。
+  - 補上 `"repeat_count": maxi(1, int(nt.get("repeat_count", 1)))` 後，本地實跑 `g6b_batch1_saveload_parity.gd` **PASS（0 raw 差異）** 與 `g11_playtest_ux_fixes_smoke.gd` **54/54 PASS**，已推上 `G11-Playtest-UX-Fixes` 交由 CI 重跑。
