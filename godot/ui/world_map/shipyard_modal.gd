@@ -336,6 +336,8 @@ func _clear_children(container: Node) -> void:
 func _snap_scroll_height(scroll: ScrollContainer, box: VBoxContainer, max_h: float) -> void:
 	if scroll == null or box == null or not is_instance_valid(scroll) or not is_instance_valid(box):
 		return
+	if box.size.x < 100.0:
+		return
 	var sep: float = float(box.get_theme_constant("separation"))
 	var used: float = 0.0
 	var count: int = 0
@@ -349,7 +351,9 @@ func _snap_scroll_height(scroll: ScrollContainer, box: VBoxContainer, max_h: flo
 			count += 1
 	if used <= 10.0:
 		used = max_h * 0.5
-	scroll.custom_minimum_size.y = floorf(used)
+	var target_h: float = ceilf(used)
+	if absf(scroll.custom_minimum_size.y - target_h) >= 1.0:
+		scroll.custom_minimum_size.y = target_h
 	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
 
@@ -390,6 +394,7 @@ func _build_page_build(parent: Control) -> void:
 	_catalog_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_list_box.add_theme_constant_override("separation", 8)
 	_tb.wrap_scroll_content(_catalog_scroll, _catalog_list_box, 14)
+	_catalog_list_box.resized.connect(func() -> void: call_deferred("_snap_build_scrolls"))
 
 	var l_flex := Control.new()
 	l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -429,6 +434,7 @@ func _build_page_build(parent: Control) -> void:
 	_orders_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_orders_list_box.add_theme_constant_override("separation", 8)
 	_tb.wrap_scroll_content(_orders_scroll, _orders_list_box, 14)
+	_orders_list_box.resized.connect(func() -> void: call_deferred("_snap_build_scrolls"))
 
 	var r_flex := Control.new()
 	r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
