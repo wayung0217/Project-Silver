@@ -485,9 +485,9 @@ func _phase_a_assets_fonts_and_menu() -> String:
 
 	var btns: Dictionary = menu.call("get_menu_buttons")
 	_assert_eq_int(btns.size(), 6, "主選單應有 6 顆按鈕")
-	for e_id in ["new_game", "load_game", "quit"]:
+	for e_id in ["new_game", "load_game", "options", "quit"]:
 		_assert_true(not (btns[e_id] as Button).disabled, "%s 應可按" % e_id)
-	for d_id in ["continue", "options", "mods"]:
+	for d_id in ["continue", "mods"]:
 		_assert_true((btns[d_id] as Button).disabled, "%s 在無存檔時應呈置灰禁用態" % d_id)
 
 	var start_res: Dictionary = menu.call("start_new_game_session", SEED_ID)
