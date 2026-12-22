@@ -99,6 +99,7 @@ var _sel_wh_qty_lbl: Label = null
 var _sel_fl_qty_lbl: Label = null
 var _sel_fl_avg_lbl: Label = null
 var _load_buttons: Dictionary = {}
+var _load_space_lbl: Label = null
 var _unload_buttons: Dictionary = {}
 var _fleet_hold_vbox: VBoxContainer = null
 
@@ -583,6 +584,15 @@ func _build_page_local(parent: Control) -> void:
 		btn_l.pressed.connect(func() -> void: execute_transfer(q_amt, true))
 		load_hb.add_child(btn_l)
 		_load_buttons[q_amt] = btn_l
+
+	_load_space_lbl = Label.new()
+	_load_space_lbl.name = "LoadSpacePreviewLabel"
+	_load_space_lbl.text = ""
+	_load_space_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_load_space_lbl.add_theme_font_size_override("font_size", 12)
+	_load_space_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_numeric_font(_load_space_lbl)
+	right_vb.add_child(_load_space_lbl)
 
 	var u_hdr := Label.new()
 	u_hdr.text = "船艙卸棧"
@@ -1164,9 +1174,25 @@ func _render_local_page() -> void:
 		var l_dis: bool = (not can_fl) or (max_load_u <= 0)
 		var u_dis: bool = (not can_fl) or (fl_qty_raw <= 0 if q_amt == 0 else max_unload_u <= 0)
 		var l_tip: String = "自商棧裝載上船（可裝上限 %d 件）" % max_load_u if not l_dis else "暫無法裝載（請確認船隊與商棧庫存）"
+		if not l_dis and not _selected_good_id.is_empty():
+			var l_units: int = max_load_u if q_amt == 0 else mini(q_amt, max_load_u)
+			l_tip += "\n裝 %d 件將佔 %d 格（%s）" % [
+				l_units, _session.cargo_stack_cells_units(_selected_good_id, l_units),
+				_session.format_cargo_space_per_unit_text(_selected_good_id)]
 		var u_tip: String = "自船艙卸入商棧（可卸上限 %d 件）" % max_unload_u if not u_dis else "暫無法卸貨（請確認船隊持貨）"
 		bl.set_coin_disabled(l_dis, l_tip)
 		bu.set_coin_disabled(u_dis, u_tip)
+
+	if _load_space_lbl != null:
+		if selected_row.is_empty():
+			_load_space_lbl.text = ""
+		else:
+			var unit_sp_txt: String = _session.format_cargo_space_per_unit_text(_selected_good_id)
+			if can_fl and max_load_u > 0:
+				_load_space_lbl.text = "單件 %s · 全裝 %d 件將佔 %d 格" % [
+					unit_sp_txt, max_load_u, _session.cargo_stack_cells_units(_selected_good_id, max_load_u)]
+			else:
+				_load_space_lbl.text = "單件 %s" % unit_sp_txt
 
 	if _fleet_hold_vbox != null:
 		_clear_children(_fleet_hold_vbox)

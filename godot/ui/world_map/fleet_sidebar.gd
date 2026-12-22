@@ -1224,7 +1224,20 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 			btn_g.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			btn_g.pressed.connect(func() -> void: good_focused.emit(gid))
 			UIMotion.attach_button_feedback(btn_g)
-			hb.add_child(btn_g)
+			var name_vb := VBoxContainer.new()
+			name_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			name_vb.add_theme_constant_override("separation", 0)
+			hb.add_child(name_vb)
+			name_vb.add_child(btn_g)
+
+			var space_lbl := Label.new()
+			space_lbl.name = "CargoSpace_%s" % gid
+			space_lbl.add_theme_font_size_override("font_size", 12)
+			space_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+			space_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+			_tb.apply_numeric_font(space_lbl)
+			name_vb.add_child(space_lbl)
 
 			var cost_lbl := Label.new()
 			cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1240,7 +1253,7 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 			qty_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			_tb.apply_bold_numeric_font(qty_lbl)
 			hb.add_child(qty_lbl)
-			_cargo_caches[gid] = {"btn_g": btn_g, "cost_lbl": cost_lbl, "qty_lbl": qty_lbl}
+			_cargo_caches[gid] = {"btn_g": btn_g, "cost_lbl": cost_lbl, "qty_lbl": qty_lbl, "space_lbl": space_lbl}
 
 	for cr_v2 in rows:
 		var cr2: Dictionary = cr_v2
@@ -1249,6 +1262,10 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 		(cc["btn_g"] as Button).text = String(cr2["name_zh"])
 		(cc["cost_lbl"] as Label).text = String(cr2["avg_cost_text"])
 		(cc["qty_lbl"] as Label).text = "%s 件" % String(cr2["qty_text"])
+		var sp_l: Label = cc["space_lbl"] as Label
+		sp_l.text = String(cr2.get("space_text", ""))
+		sp_l.tooltip_text = String(cr2.get("unit_space_text", ""))
+		(cc["btn_g"] as Button).tooltip_text = String(cr2.get("unit_space_text", ""))
 
 
 func _render_session_4_finance(detail: Dictionary) -> void:

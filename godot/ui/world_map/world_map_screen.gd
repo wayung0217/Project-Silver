@@ -12,6 +12,8 @@ const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
@@ -231,6 +233,7 @@ func _build_scene_nodes() -> void:
 	_modal_stage.add_child(_accounting_modal)
 	_accounting_modal.setup(_session, _assets, _tb)
 	_accounting_modal.modal_closed.connect(_on_accounting_modal_closed)
+	_accounting_modal.port_focus_requested.connect(_on_accounting_port_focus_requested)
 
 	_market_modal = MarketTradeModal.new()
 	_market_modal.name = "MarketTradeModal"
@@ -388,6 +391,7 @@ func _build_scene_nodes() -> void:
 	_departure_confirm_popup.confirm_requested.connect(func() -> void: confirm_pending_departure())
 	_departure_confirm_popup.cancel_requested.connect(func() -> void: _pending_departure.clear())
 
+	_build_urgent_hover_card(hud_root)
 	_build_toast_banner(hud_root, top_h, sb_w)
 	_build_stage2_hud(hud_root, top_h, sb_w)
 
@@ -864,6 +868,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		elif ke.keycode == KEY_ESCAPE:
+			if is_departure_confirm_open():
+				cancel_pending_departure()
+				get_viewport().set_input_as_handled()
+				return
 			if modal_open:
 				close_active_modal()
 				get_viewport().set_input_as_handled()
@@ -969,8 +977,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		if not _calibration_mode and _map_canvas != null:
-			var hover_id: String = _map_canvas.find_node_at_pos(_map_canvas.get_local_mouse_position())
+			var local_mouse: Vector2 = _map_canvas.get_local_mouse_position()
+			var hover_id: String = _map_canvas.find_node_at_pos(local_mouse)
+			var prev_hover_id: String = _map_canvas.hovered_node_id()
 			_map_canvas.set_hovered_node(hover_id)
+			if hover_id != prev_hover_id and not hover_id.is_empty() and _session != null and _session.is_port_node(hover_id):
+				AudioSvc.play_sfx_static(HOVER_PORT_SFX_ID)
+			_update_urgent_hover_card(_map_canvas.find_urgent_seal_at_pos(local_mouse))
 		if _pointer_down:
 			if mm.position.distance_to(_pointer_down_screen) > DRAG_CLICK_THRESHOLD_PX:
 				_pointer_dragged = true
@@ -1457,6 +1470,143 @@ func toggle_accounting_modal() -> void:
 		open_accounting_modal()
 
 
+const CAMERA_FOCUS_SEC: float = 0.35
+const HOVER_PORT_SFX_ID: String = "SFX_UI_TabWood"
+const URGENT_CARD_W_PX: int = 380
+const URGENT_CARD_MAX_ROWS: int = 6
+const URGENT_CARD_FADE_SEC: float = 0.12
+const URGENT_CARD_GAP_PX: float = 10.0
+const URGENT_CARD_MARGIN_PX: float = 8.0
+const URGENT_CARD_INK := Color("#2B2623")
+const URGENT_CARD_SUB := Color("#5C4938")
+var _urgent_card: UIPaperGridFrame = null
+var _urgent_card_title: Label = null
+var _urgent_card_rows: Array = []
+var _urgent_card_port_id: String = ""
+
+
+func _build_urgent_hover_card(parent: Control) -> void:
+	_urgent_card = UIPaperGridFrame.new()
+	_urgent_card.setup(_assets, _tb)
+	_urgent_card.name = "UrgentHoverCard"
+	_urgent_card.visible = false
+	_urgent_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_urgent_card.custom_minimum_size = Vector2(float(URGENT_CARD_W_PX), 0.0)
+	_urgent_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	parent.add_child(_urgent_card)
+	var vb: VBoxContainer = _urgent_card.body_container()
+	vb.add_theme_constant_override("separation", 6)
+	_urgent_card_title = Label.new()
+	_urgent_card_title.name = "UrgentCardTitle"
+	_urgent_card_title.add_theme_font_override("font", _tb.bold_font())
+	_urgent_card_title.add_theme_font_size_override("font_size", 16)
+	_urgent_card_title.add_theme_color_override("font_color", URGENT_CARD_INK)
+	vb.add_child(_urgent_card_title)
+	for i in range(URGENT_CARD_MAX_ROWS + 1):
+		var lbl := Label.new()
+		lbl.name = "UrgentCardRow_%d" % i
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", URGENT_CARD_SUB)
+		_tb.apply_numeric_font(lbl)
+		lbl.visible = false
+		vb.add_child(lbl)
+		_urgent_card_rows.append(lbl)
+
+
+func _update_urgent_hover_card(port_id: String) -> void:
+	if _urgent_card == null or _session == null:
+		return
+	if port_id == _urgent_card_port_id:
+		return
+	_urgent_card_port_id = port_id
+	if port_id.is_empty():
+		_urgent_card.visible = false
+		return
+	var data: Dictionary = _session.port_urgent_hover_card_data(port_id)
+	_urgent_card_title.text = "%s · 港口急單" % String(data.get("name_zh", ""))
+	var rows: Array = data.get("rows", [])
+	for i in range(_urgent_card_rows.size()):
+		var lbl: Label = _urgent_card_rows[i]
+		if i < mini(rows.size(), URGENT_CARD_MAX_ROWS):
+			var rd: Dictionary = rows[i]
+			lbl.text = "%s　收購 %s　尚需 %s　%s · %s" % [
+				String(rd.get("name_zh", "")), String(rd.get("unit_price_text", "")), String(rd.get("qty_text", "")),
+				String(rd.get("issuer_text", "")), String(rd.get("days_text", "")),
+			]
+			lbl.visible = true
+		elif i == URGENT_CARD_MAX_ROWS and rows.size() > URGENT_CARD_MAX_ROWS:
+			lbl.text = "另有 %d 筆急單" % (rows.size() - URGENT_CARD_MAX_ROWS)
+			lbl.visible = true
+		elif i == 0 and rows.is_empty():
+			lbl.text = "本號船隊或商棧未駐留此港，急單明細尚無即時情報" if not bool(data.get("live", false)) else "目前無有效急單"
+			lbl.visible = true
+		else:
+			lbl.visible = false
+	_urgent_card.reset_size()
+	_place_urgent_card(port_id)
+	_urgent_card.visible = true
+	if UIMotion.is_instant():
+		_urgent_card.modulate.a = 1.0
+	else:
+		_urgent_card.modulate.a = 0.0
+		var fade: Tween = _urgent_card.create_tween()
+		fade.tween_property(_urgent_card, "modulate:a", 1.0, URGENT_CARD_FADE_SEC)
+
+
+func _place_urgent_card(port_id: String) -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	var sz: Vector2 = _urgent_card.get_combined_minimum_size()
+	sz.x = maxf(sz.x, float(URGENT_CARD_W_PX))
+	_urgent_card.size = sz
+	var seal_rect: Rect2 = _map_canvas.urgent_seal_rect_of(port_id)
+	var xf: Transform2D = _map_canvas.get_global_transform_with_canvas()
+	var top_center: Vector2 = xf * (seal_rect.position + Vector2(seal_rect.size.x * 0.5, 0.0))
+	var pos := Vector2(top_center.x - sz.x * 0.5, top_center.y - sz.y - URGENT_CARD_GAP_PX)
+	var right_limit: float = vp.x - float(_assets.fleet_sidebar_width()) - URGENT_CARD_MARGIN_PX
+	var top_limit: float = float(_assets.hud_topbar_height()) + URGENT_CARD_MARGIN_PX
+	if pos.y < top_limit:
+		var bottom_center: Vector2 = xf * (seal_rect.position + seal_rect.size)
+		pos.y = bottom_center.y + URGENT_CARD_GAP_PX
+	pos.x = clampf(pos.x, URGENT_CARD_MARGIN_PX, maxf(URGENT_CARD_MARGIN_PX, right_limit - sz.x))
+	pos.y = clampf(pos.y, top_limit, maxf(top_limit, vp.y - sz.y - URGENT_CARD_MARGIN_PX))
+	_urgent_card.position = pos
+
+
+func urgent_hover_card() -> Control:
+	return _urgent_card
+
+
+func urgent_hover_card_port_id() -> String:
+	return _urgent_card_port_id
+
+
+const DEPARTURE_ANCHOR_RISE_PX: float = 52.0
+var _camera_focus_tween: Tween = null
+
+
+func _on_accounting_port_focus_requested(city_id: String) -> void:
+	_focus_camera_smooth(city_id)
+	if _map_canvas != null and _map_canvas.has_method("set_transient_highlight_node"):
+		_map_canvas.call("set_transient_highlight_node", city_id)
+
+
+func _focus_camera_smooth(node_id: String) -> void:
+	if _session == null or _camera == null:
+		return
+	if _camera_focus_tween != null and _camera_focus_tween.is_valid():
+		_camera_focus_tween.kill()
+	var start_pos: Vector2 = _camera.position
+	_set_camera_position(_session.node_pixel_pos(node_id))
+	var end_pos: Vector2 = _camera.position
+	if UIMotion.is_instant():
+		return
+	_camera.position = start_pos
+	_camera_focus_tween = create_tween()
+	_camera_focus_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_camera_focus_tween.tween_property(_camera, "position", end_pos, CAMERA_FOCUS_SEC)
+
+
 func _on_accounting_modal_closed() -> void:
 	if _active_modal_id == MODAL_ACCOUNTING:
 		_active_modal_id = ""
@@ -1869,7 +2019,11 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		"cooldown_message": cooldown_msg,
 	}
 	if _departure_confirm_popup != null:
-		_departure_confirm_popup.open_popup(_pending_departure)
+		var dep_anchor: Vector2 = Vector2.INF
+		if _map_canvas != null:
+			var dest_world: Vector2 = _session.node_pixel_pos(node_id)
+			dep_anchor = _map_canvas.get_global_transform_with_canvas() * dest_world - Vector2(0.0, DEPARTURE_ANCHOR_RISE_PX)
+		_departure_confirm_popup.open_popup(_pending_departure, dep_anchor)
 	return {
 		"ok": true,
 		"action": "confirm_departure",

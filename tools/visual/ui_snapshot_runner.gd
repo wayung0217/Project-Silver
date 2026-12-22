@@ -49,6 +49,8 @@ const ALL_SCENES: Array[String] = [
 	"accounting",
 	"accounting_details",
 	"accounting_private_intel",
+	"accounting_merchants",
+	"accounting_gazette",
 	"city_info",
 	"yamen_treasury",
 	"broker_guild",
@@ -741,6 +743,10 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_accounting_modal", 1)
 		"accounting_private_intel":
 			ws.call("open_accounting_modal", 2)
+		"accounting_merchants":
+			ws.call("open_accounting_modal", 3)
+		"accounting_gazette":
+			ws.call("open_accounting_modal", 4)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
 		"yamen_treasury", "maritime_office":

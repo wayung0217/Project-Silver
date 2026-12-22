@@ -26,6 +26,23 @@ const PIRATE_BADGE_OFFSET_Y_PX: float = 58.0
 const COMBAT_MARK_PX: float = 30.0
 const COMBAT_MARK_OFFSET_Y_PX: float = 46.0
 const HOVER_WING_ANIM_SEC: float = 0.14
+const HOVER_ICON_SCALE_GAIN: float = 0.12
+const HALO_RADIUS_RATIO: float = 0.46
+const HALO_FILL_ALPHA: float = 0.18
+const HALO_RING_ALPHA: float = 0.42
+const HALO_RING_WIDTH_PX: float = 2.0
+const HOVER_RING_WIDTH_PX: float = 3.0
+const HOVER_RING_GAP_PX: float = 4.0
+const HOME_RING_GAP_PX: float = 8.0
+const WAREHOUSE_RING_GAP_PX: float = 12.0
+const IDENTITY_RING_ALPHA: float = 0.78
+const BADGE_ROW_GAP_PX: float = 6.0
+const BADGE_TRACK_GAP_PX: float = 4.0
+const BADGE_ROW2_SLIDE_PX: float = 6.0
+const BADGE_GAP_PX: float = 6.0
+const HOVER_KEEP_HALF_W_PX: float = 120.0
+const HOVER_KEEP_PAD_PX: float = 6.0
+const URGENT_SEAL_HIT_PAD_PX: float = 4.0
 const SAILING_INTERP_SEC: float = 0.18
 const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
@@ -46,6 +63,12 @@ var _selected_node_id: String = ""
 var _selected_fleet_id: String = ""
 var _hovered_node_id: String = ""
 var _hover_anim_t: float = 1.0
+var _leaving_node_id: String = ""
+var _leave_anim_t: float = 1.0
+var _hover_keep_rect: Rect2 = Rect2()
+var _urgent_seal_rects: Dictionary = {}
+var _live_port_ids: Dictionary = {}
+var _own_warehouse_port_ids: Dictionary = {}
 var _transient_node_id: String = ""
 var _transient_timer: float = 0.0
 var _calibration_mode: bool = false
@@ -142,10 +165,16 @@ func refresh_fleets() -> void:
 		if fl_c.in_combat and fl_c.status == Fleet.STATUS_DOCKED and fl_c.current_port_id != null:
 			_combat_node_marks.append(String(fl_c.current_port_id))
 	_urgent_port_ids.clear()
+	_live_port_ids.clear()
+	_own_warehouse_port_ids.clear()
 	for pid_s in _port_ids:
 		var pid: String = String(pid_s)
 		if _session.port_has_active_buy_orders(pid):
 			_urgent_port_ids[pid] = true
+		if _session.has_live_port_access(pid):
+			_live_port_ids[pid] = true
+		if _session.player_has_warehouse_at(pid):
+			_own_warehouse_port_ids[pid] = true
 	queue_redraw()
 
 
@@ -182,14 +211,52 @@ func selected_node_id() -> String:
 func set_hovered_node(node_id: String) -> void:
 	if _hovered_node_id == node_id:
 		return
+	var old_id: String = _hovered_node_id
 	_hovered_node_id = node_id
+	if not old_id.is_empty() and not UIMotion.is_instant() and _session != null and _session.is_port_node(old_id):
+		_leaving_node_id = old_id
+		_leave_anim_t = 0.0
+	else:
+		_leaving_node_id = ""
+		_leave_anim_t = 1.0
 	if node_id.is_empty():
 		_hover_anim_t = 0.0
+		_hover_keep_rect = Rect2()
 	elif UIMotion.is_instant():
 		_hover_anim_t = 1.0
 	else:
 		_hover_anim_t = 0.0
+	if node_id == _leaving_node_id:
+		_leaving_node_id = ""
 	queue_redraw()
+
+
+func _ease_out(lin_t: float) -> float:
+	var c: float = clampf(lin_t, 0.0, 1.0)
+	return 1.0 - pow(1.0 - c, 2.0)
+
+
+## 港口圖示懸停強度（0..1，已套緩出曲線；離開時平滑回落）
+func hover_strength_of(node_id: String) -> float:
+	if node_id.is_empty():
+		return 0.0
+	if node_id == _hovered_node_id:
+		return 1.0 if UIMotion.is_instant() else _ease_out(_hover_anim_t)
+	if node_id == _leaving_node_id:
+		return _ease_out(1.0 - _leave_anim_t)
+	return 0.0
+
+
+func find_urgent_seal_at_pos(world_pos: Vector2) -> String:
+	for nid_v in _urgent_seal_rects.keys():
+		var r: Rect2 = (_urgent_seal_rects[nid_v] as Rect2).grow(URGENT_SEAL_HIT_PAD_PX)
+		if r.has_point(world_pos):
+			return String(nid_v)
+	return ""
+
+
+func urgent_seal_rect_of(node_id: String) -> Rect2:
+	return _urgent_seal_rects.get(node_id, Rect2()) as Rect2
 
 
 func hovered_node_id() -> String:
@@ -215,6 +282,14 @@ func tick_transient_highlights(delta: float) -> void:
 			_hover_anim_t = 1.0
 		else:
 			_hover_anim_t = minf(1.0, _hover_anim_t + delta / HOVER_WING_ANIM_SEC)
+		dirty = true
+	if not _leaving_node_id.is_empty():
+		if UIMotion.is_instant():
+			_leave_anim_t = 1.0
+		else:
+			_leave_anim_t = minf(1.0, _leave_anim_t + delta / HOVER_WING_ANIM_SEC)
+		if _leave_anim_t >= 1.0:
+			_leaving_node_id = ""
 		dirty = true
 	if _sailing_interp_t < 1.0:
 		if UIMotion.is_instant():
@@ -352,6 +427,8 @@ func get_node_positions() -> Dictionary:
 
 
 func find_node_at_pos(world_pos: Vector2) -> String:
+	if not _hovered_node_id.is_empty() and _hover_keep_rect.size.x > 0.0 and _hover_keep_rect.has_point(world_pos):
+		return _hovered_node_id
 	var best_id: String = ""
 	var best_d2: float = NODE_HIT_RADIUS_PX * NODE_HIT_RADIUS_PX
 	for nid_s in _all_node_ids:
@@ -417,6 +494,8 @@ func _draw() -> void:
 		return
 	_badge_hit_rects.clear()
 	_player_ship_hit_rects.clear()
+	_urgent_seal_rects.clear()
+	_hover_keep_rect = Rect2()
 	var lay: Dictionary = _session.layout()
 	var map_w: float = float(int(lay.get("map_width", 3200)))
 	var map_h: float = float(int(lay.get("map_height", 2400)))
@@ -576,7 +655,7 @@ func _draw() -> void:
 	var contact_shadow_c := Color(0.149, 0.118, 0.094, 0.24)
 	var pill_shadow_c := Color(0.078, 0.059, 0.043, 0.35)
 
-	var hovered_overlay: Dictionary = {}
+	var hovered_overlays: Array = []
 
 	for nid_s in _all_node_ids:
 		var nid: String = String(nid_s)
@@ -584,6 +663,8 @@ func _draw() -> void:
 		var is_port: bool = _session.is_port_node(nid)
 		var is_selected: bool = (nid == _selected_node_id)
 		var is_hovered: bool = (nid == _hovered_node_id)
+		var is_leaving: bool = (nid == _leaving_node_id)
+		var hov_k: float = hover_strength_of(nid)
 		var grp: Dictionary = _fleet_groups.get(nid, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
 		var p_fleets: Array = grp["player_fleets"]
 		var m_fleets: Array = grp["merchant_fleets"]
@@ -611,10 +692,23 @@ func _draw() -> void:
 			var psz := Vector2(port_marker_px, port_marker_px)
 			var port_offset := Vector2(-20.0, -18.0) if has_player else Vector2(0.0, -4.0)
 			var port_center: Vector2 = pos + port_offset
-			_draw_ellipse_shadow(port_center + Vector2(0.0, psz.y * 0.30), psz.x * 0.36, psz.y * 0.12, contact_shadow_c)
-			draw_texture_rect(port_tex, Rect2(port_center - psz * 0.5, psz), false)
+			var halo_r: float = psz.x * HALO_RADIUS_RATIO
+			var bronze_c: Color = _assets.color_of("bronze_gold")
+			draw_circle(port_center, halo_r, Color(bronze_c.r, bronze_c.g, bronze_c.b, HALO_FILL_ALPHA))
+			draw_arc(port_center, halo_r, 0.0, TAU, 36, Color(bronze_c.r, bronze_c.g, bronze_c.b, HALO_RING_ALPHA), HALO_RING_WIDTH_PX, true)
+			if nid == _session.player_home_port_id():
+				draw_arc(port_center, halo_r + HOME_RING_GAP_PX, 0.0, TAU, 36, Color(seal_bg_c.r, seal_bg_c.g, seal_bg_c.b, IDENTITY_RING_ALPHA), HALO_RING_WIDTH_PX, true)
+			if _own_warehouse_port_ids.has(nid):
+				var jade_c: Color = _assets.color_of("bead_jade")
+				draw_arc(port_center, halo_r + WAREHOUSE_RING_GAP_PX, 0.0, TAU, 36, Color(jade_c.r, jade_c.g, jade_c.b, IDENTITY_RING_ALPHA), HALO_RING_WIDTH_PX, true)
+			if hov_k > 0.01:
+				draw_arc(port_center, halo_r + HOVER_RING_GAP_PX, 0.0, TAU, 40, Color(cart_sel_bd.r, cart_sel_bd.g, cart_sel_bd.b, hov_k), HOVER_RING_WIDTH_PX, true)
+			var psz_s: Vector2 = psz * (1.0 + HOVER_ICON_SCALE_GAIN * hov_k)
+			_draw_ellipse_shadow(port_center + Vector2(0.0, psz_s.y * 0.30), psz_s.x * 0.36, psz_s.y * 0.12, contact_shadow_c)
+			draw_texture_rect(port_tex, Rect2(port_center - psz_s * 0.5, psz_s), false)
 			if _urgent_port_ids.has(nid):
 				var seal_rect := Rect2(Vector2(roundf(port_center.x + 12.0), roundf(port_center.y - 34.0)), Vector2(36.0, 18.0))
+				_urgent_seal_rects[nid] = seal_rect
 				draw_rect(Rect2(seal_rect.position + Vector2(2.0, 2.0), seal_rect.size), pill_shadow_c, true)
 				draw_rect(seal_rect, seal_bg_c, true)
 				draw_rect(seal_rect, seal_bd_c, false, 1.2)
@@ -681,8 +775,9 @@ func _draw() -> void:
 		var pill_rect := Rect2(pill_pos, pill_sz)
 		var is_lit: bool = (is_selected or is_hovered)
 
-		if is_port and is_hovered:
-			hovered_overlay = {
+		if is_port and (is_hovered or is_leaving):
+			hovered_overlays.append({
+				"lin": (1.0 if UIMotion.is_instant() else _hover_anim_t) if is_hovered else (1.0 - _leave_anim_t),
 				"nid": nid,
 				"label_str": label_str,
 				"font": font,
@@ -690,7 +785,7 @@ func _draw() -> void:
 				"pill_sz": pill_sz,
 				"is_lit": is_lit,
 				"lbl_fs": lbl_fs,
-			}
+			})
 		else:
 			var border_w: float = 1.5 if is_port else 1.2
 			draw_rect(Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz), pill_shadow_c, true)
@@ -701,68 +796,40 @@ func _draw() -> void:
 			var text_baseline_y: float = pill_pos.y + roundf((pill_h + float(lbl_fs)) * 0.5 - 2.0)
 			draw_string(font, Vector2(pill_pos.x + roundf(pill_pad_x * 0.5), text_baseline_y), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs, cart_sel_fg if is_lit else ink_c)
 
-		# (e) 分層船隊主次籌碼：要衝常態隱藏「商船（N）」木牌（僅在懸停或點選時顯示）
+		# (e) 雙軌船牌：港口軌道 1 常駐我方金牌；軌道 2（他方商船／海寇）僅懸停或點選時於固定位置展開
 		var ivory_fg: Color = _assets.color_of("hud_text_ivory")
 		var gold_fg: Color = _assets.color_of("hud_silver_gold")
-		var badges: Array = []
-		if not p_fleets.is_empty():
-			badges.append({"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方（%d）" % p_fleets.size(), "fg": gold_fg, "h": BADGE_PLAYER_H_PX, "fs": 13, "bold": true})
-		var show_merchant_badge: bool = (not m_fleets.is_empty()) and (is_port or is_hovered or is_selected)
-		if show_merchant_badge:
-			badges.append({"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商船（%d）" % m_fleets.size(), "fg": ivory_fg, "h": BADGE_MERCHANT_H_PX, "fs": 12, "bold": false})
-		if not h_fleets.is_empty():
-			badges.append({"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "海寇（%d）" % h_fleets.size(), "fg": ivory_fg, "h": BADGE_HOSTILE_H_PX, "fs": 13, "bold": true})
-		if not badges.is_empty():
-			var row_center_y: float = roundf(pill_pos.y + pill_sz.y + 6.0 + BADGE_PLAYER_H_PX * 0.5)
-			var total_bw: float = 0.0
-			var b_meta_list: Array = []
-			for b_v in badges:
-				var bd: Dictionary = b_v
-				var tex_key: String = String(bd["tex"])
-				var entry: Dictionary = _assets.asset_entry(tex_key)
-				var tex: Texture2D = (
-					_assets.get_prescaled_ui_texture(tex_key, int(entry["prescale_width"]), int(entry["prescale_height"]))
-					if entry.has("prescale_width") else _assets.get_texture(tex_key)
-				)
-				var sm_arr: Array = entry.get("slice_margins", [16, 16, 0, 0])
-				var ml: int = int(sm_arr[0]) if sm_arr.size() >= 2 else 16
-				var mr: int = int(sm_arr[1]) if sm_arr.size() >= 2 else 16
-				var bh: float = float(bd["h"])
-				var fs: int = int(bd["fs"])
-				var b_font: Font = _tb.bold_font() if bool(bd["bold"]) else _tb.numeric_font()
-				var s: float = bh / float(maxi(1, tex.get_height()))
-				var bt: String = String(bd["text"])
-				var b_tw: float = b_font.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
-				var pad_lr: float = (float(ml) + float(mr)) * s + 12.0
-				var bw: float = roundf(maxf(68.0, b_tw + pad_lr))
-				b_meta_list.append({"bd": bd, "tex": tex, "ml": ml, "mr": mr, "font": b_font, "tw": b_tw, "bh": bh, "fs": fs, "bw": bw})
-				total_bw += bw + 6.0
-			total_bw -= 6.0
-			var cur_bx: float = roundf(pos.x - total_bw * 0.5)
-			for bm_v in b_meta_list:
-				var bm: Dictionary = bm_v
-				var bd: Dictionary = bm["bd"]
-				var bw: float = float(bm["bw"])
-				var bh: float = float(bm["bh"])
-				var by: float = roundf(row_center_y - bh * 0.5)
-				var b_rect := Rect2(Vector2(cur_bx, by), Vector2(bw, bh))
-				draw_rect(Rect2(b_rect.position + Vector2(2.0, 2.0), b_rect.size), pill_shadow_c, true)
-				_draw_h3slice_texture(bm["tex"] as Texture2D, b_rect, int(bm["ml"]), int(bm["mr"]))
-				var b_font: Font = bm["font"] as Font
-				var fs: int = int(bm["fs"])
-				var b_tw: float = float(bm["tw"])
-				var baseline_y: float = by + roundf((bh + float(fs)) * 0.5 - 2.0)
-				draw_string(
-					b_font,
-					Vector2(cur_bx + roundf((bw - b_tw) * 0.5), baseline_y),
-					String(bd["text"]),
-					HORIZONTAL_ALIGNMENT_LEFT,
-					-1.0,
-					fs,
-					bd["fg"] as Color
-				)
-				_badge_hit_rects.append({"node_id": nid, "kind": String(bd["kind"]), "rect": b_rect})
-				cur_bx += bw + 6.0
+		var player_entry: Dictionary = {"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方（%d）" % p_fleets.size(), "fg": gold_fg, "h": BADGE_PLAYER_H_PX, "fs": 13, "bold": true}
+		var merchant_entry: Dictionary = {"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商船（%d）" % m_fleets.size(), "fg": ivory_fg, "h": BADGE_MERCHANT_H_PX, "fs": 12, "bold": false}
+		var hostile_entry: Dictionary = {"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "海寇（%d）" % h_fleets.size(), "fg": ivory_fg, "h": BADGE_HOSTILE_H_PX, "fs": 13, "bold": true}
+		var track_top_y: float = roundf(pill_pos.y + pill_sz.y + BADGE_ROW_GAP_PX)
+		if is_port:
+			if not p_fleets.is_empty():
+				_draw_badge_row(nid, pos.x, [player_entry], roundf(track_top_y + BADGE_PLAYER_H_PX * 0.5), 1.0, true, pill_shadow_c)
+			var row2: Array = []
+			if _live_port_ids.has(nid):
+				if not m_fleets.is_empty():
+					row2.append(merchant_entry)
+				if not h_fleets.is_empty():
+					row2.append(hostile_entry)
+			var row2_k: float = maxf(hov_k, 1.0 if is_selected else 0.0)
+			if not row2.is_empty():
+				var row2_cy: float = roundf(track_top_y + BADGE_PLAYER_H_PX + BADGE_TRACK_GAP_PX + BADGE_HOSTILE_H_PX * 0.5)
+				if row2_k > 0.02:
+					_draw_badge_row(nid, pos.x, row2, row2_cy + (1.0 - row2_k) * -BADGE_ROW2_SLIDE_PX, row2_k, row2_k >= 0.99, pill_shadow_c)
+				if is_hovered:
+					var keep_bottom: float = row2_cy + BADGE_HOSTILE_H_PX * 0.5 + HOVER_KEEP_PAD_PX
+					_hover_keep_rect = Rect2(Vector2(pos.x - HOVER_KEEP_HALF_W_PX, pill_pos.y - HOVER_KEEP_PAD_PX), Vector2(HOVER_KEEP_HALF_W_PX * 2.0, keep_bottom - pill_pos.y + HOVER_KEEP_PAD_PX))
+		else:
+			var flat: Array = []
+			if not p_fleets.is_empty():
+				flat.append(player_entry)
+			if not m_fleets.is_empty() and (is_hovered or is_selected):
+				flat.append(merchant_entry)
+			if not h_fleets.is_empty():
+				flat.append(hostile_entry)
+			if not flat.is_empty():
+				_draw_badge_row(nid, pos.x, flat, roundf(track_top_y + BADGE_PLAYER_H_PX * 0.5), 1.0, true, pill_shadow_c)
 
 		# (f) F12 座標校準框線
 		if _calibration_mode:
@@ -859,7 +926,7 @@ func _draw() -> void:
 				draw_texture_rect(combat_tex, Rect2(t2_pos + Vector2(0.0, -COMBAT_MARK_OFFSET_Y_PX) - cm_sz * 0.5, cm_sz), false)
 
 	# 3b. 頂層總繪懸停港口的滑出雙翼籤條與中央名牌，確保不被鄰港船隊遮擋
-	if not hovered_overlay.is_empty():
+	for hovered_overlay in hovered_overlays:
 		var h_nid: String = String(hovered_overlay["nid"])
 		var h_label: String = String(hovered_overlay["label_str"])
 		var h_font: Font = hovered_overlay["font"] as Font
@@ -867,7 +934,7 @@ func _draw() -> void:
 		var h_sz: Vector2 = hovered_overlay["pill_sz"]
 		var h_lit: bool = bool(hovered_overlay["is_lit"])
 		var h_rect := Rect2(h_pos, h_sz)
-		var ease_t: float = 1.0 if UIMotion.is_instant() else (1.0 - pow(1.0 - clampf(_hover_anim_t, 0.0, 1.0), 2.0))
+		var ease_t: float = _ease_out(float(hovered_overlay["lin"]))
 		if ease_t > 0.02:
 			var htags: Dictionary = get_port_hover_tags(h_nid)
 			var d_txt: String = String(htags.get("depth_text", ""))
@@ -910,6 +977,53 @@ func _draw() -> void:
 		var h_inner := Rect2(h_pos + Vector2(2.0, 2.0), h_sz - Vector2(4.0, 4.0))
 		draw_rect(h_inner, Color(0.56, 0.43, 0.22, 0.85) if h_lit else cart_inner, false, 1.0)
 		draw_string(h_font, h_pos + Vector2(9.0, 18.0), h_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, cart_sel_fg if h_lit else ink_c)
+
+
+func _draw_badge_row(nid: String, center_x: float, entries: Array, row_center_y: float, alpha: float, register_hits: bool, shadow_c: Color) -> void:
+	var b_meta_list: Array = []
+	var total_bw: float = 0.0
+	for bd_v in entries:
+		var bd: Dictionary = bd_v
+		var tex_key: String = String(bd["tex"])
+		var entry: Dictionary = _assets.asset_entry(tex_key)
+		var tex: Texture2D = (
+			_assets.get_prescaled_ui_texture(tex_key, int(entry["prescale_width"]), int(entry["prescale_height"]))
+			if entry.has("prescale_width") else _assets.get_texture(tex_key)
+		)
+		var sm_arr: Array = entry.get("slice_margins", [16, 16, 0, 0])
+		var ml: int = int(sm_arr[0]) if sm_arr.size() >= 2 else 16
+		var mr: int = int(sm_arr[1]) if sm_arr.size() >= 2 else 16
+		var bh: float = float(bd["h"])
+		var fs: int = int(bd["fs"])
+		var b_font: Font = _tb.bold_font() if bool(bd["bold"]) else _tb.numeric_font()
+		var sc: float = bh / float(maxi(1, tex.get_height()))
+		var bt: String = String(bd["text"])
+		var b_tw: float = b_font.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var pad_lr: float = (float(ml) + float(mr)) * sc + 12.0
+		var bw: float = roundf(maxf(68.0, b_tw + pad_lr))
+		b_meta_list.append({"bd": bd, "tex": tex, "ml": ml, "mr": mr, "font": b_font, "tw": b_tw, "bh": bh, "fs": fs, "bw": bw})
+		total_bw += bw + BADGE_GAP_PX
+	total_bw -= BADGE_GAP_PX
+	var cur_bx: float = roundf(center_x - total_bw * 0.5)
+	var tint := Color(1.0, 1.0, 1.0, alpha)
+	for bm_v in b_meta_list:
+		var bm: Dictionary = bm_v
+		var bd2: Dictionary = bm["bd"]
+		var bw2: float = float(bm["bw"])
+		var bh2: float = float(bm["bh"])
+		var by: float = roundf(row_center_y - bh2 * 0.5)
+		var b_rect := Rect2(Vector2(cur_bx, by), Vector2(bw2, bh2))
+		draw_rect(Rect2(b_rect.position + Vector2(2.0, 2.0), b_rect.size), Color(shadow_c.r, shadow_c.g, shadow_c.b, shadow_c.a * alpha), true)
+		_draw_h3slice_texture(bm["tex"] as Texture2D, b_rect, int(bm["ml"]), int(bm["mr"]), tint)
+		var b_font2: Font = bm["font"] as Font
+		var fs2: int = int(bm["fs"])
+		var b_tw2: float = float(bm["tw"])
+		var baseline_y: float = by + roundf((bh2 + float(fs2)) * 0.5 - 2.0)
+		var fg: Color = bd2["fg"] as Color
+		draw_string(b_font2, Vector2(cur_bx + roundf((bw2 - b_tw2) * 0.5), baseline_y), String(bd2["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs2, Color(fg.r, fg.g, fg.b, fg.a * alpha))
+		if register_hits:
+			_badge_hit_rects.append({"node_id": nid, "kind": String(bd2["kind"]), "rect": b_rect})
+		cur_bx += bw2 + BADGE_GAP_PX
 
 
 func _draw_ellipse_shadow(center: Vector2, rx: float, ry: float, col: Color) -> void:

@@ -312,18 +312,18 @@ func _run_all() -> void:
 	if not urgent_pid.is_empty():
 		_assert_true(bool(canvas.call("has_urgent_badge", urgent_pid)), "活躍急單港 %s 海圖必須亮起急單印記" % urgent_pid)
 		var orig_pf_port: Variant = pf.current_port_id
+		# G12：港口浮窗不再重複顯示急單區塊，急單明細改由海圖急單印記懸停小卡呈現
+		_assert_true(not p_ctrls.has("urgent_rows_box") and not p_ctrls.has("urgent_status_label"), "G12: 港口浮窗不應再保留重複的港口急單區塊")
 		if not session.has_live_port_access(urgent_pid):
-			map_screen.call("handle_map_left_click", urgent_pid, false)
-			_assert_true(popup.visible, "開啟外港浮窗應成功")
-			_assert_eq_int((p_ctrls["urgent_rows_box"] as Control).get_child_count(), 0, "G8D-A3: 未駐留外港不可洩漏即時急單明細")
+			var fog_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
+			_assert_eq_int((fog_card.get("rows", []) as Array).size(), 0, "G8D-A3: 未駐留外港不可洩漏即時急單明細")
 			pf._current_port_id = urgent_pid
-		map_screen.call("handle_map_left_click", urgent_pid, false)
-		_assert_true(popup.visible, "開啟急單港浮窗應成功")
-		_assert_true("有急單" in (p_ctrls["urgent_status_label"] as Label).text, "浮窗狀態應顯示 有急單")
-		var urg_box: Control = p_ctrls["urgent_rows_box"] as Control
-		_assert_true(urg_box.get_child_count() >= 1, "急單港浮窗應渲染急單明細列")
-		_assert_true(_node_tree_contains_text(urg_box, "兩"), "急單明細應含兩位小數格式化單價（兩）")
-		print("[M6-Batch2] urgent_port=%s rows=%d silver_raw=%d" % [urgent_pid, urg_box.get_child_count(), session.player_silver_raw()])
+		var live_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
+		var live_rows: Array = live_card.get("rows", [])
+		_assert_true(live_rows.size() >= 1, "急單港懸停小卡應列出急單明細")
+		if live_rows.size() >= 1:
+			_assert_true("兩" in String((live_rows[0] as Dictionary).get("unit_price_text", "")), "急單明細應含兩位小數格式化單價（兩）")
+		print("[M6-Batch2] urgent_port=%s rows=%d silver_raw=%d" % [urgent_pid, live_rows.size(), session.player_silver_raw()])
 		pf._current_port_id = orig_pf_port
 
 	# 10. 終局日結推進與五大守恆／會計對帳紅線全 0 驗證

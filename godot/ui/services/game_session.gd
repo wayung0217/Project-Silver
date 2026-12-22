@@ -764,6 +764,7 @@ func step_tick() -> Dictionary:
 
 func _on_day_finished(completed_day_index: int) -> void:
 	_refresh_port_tiers()
+	_record_merchant_ring_and_port_pops()
 	record_daily_price_snapshot()
 	var retain_days: int = int(_defaults.get("ledger_retain_days", 30))
 	if completed_day_index > retain_days and _ledger != null:
@@ -800,6 +801,12 @@ func has_live_port_access(port_id: String) -> bool:
 		return false
 	if has_docked_player_fleet_at(port_id):
 		return true
+	return _world.get_player_warehouse(port_id, _player_id) != null
+
+
+func player_has_warehouse_at(port_id: String) -> bool:
+	if port_id.is_empty() or _world == null:
+		return false
 	return _world.get_player_warehouse(port_id, _player_id) != null
 
 
@@ -2583,6 +2590,9 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 			"qty_raw": q_raw,
 			"qty_text": format_qty_raw(q_raw, 0),
 			"avg_cost_text": format_frac_decimal(avg_bf, HUD_SILVER_DECIMALS) + " 兩",
+			"space_cells": cargo_stack_cells_raw(gid, q_raw),
+			"space_text": "佔 %d 格" % cargo_stack_cells_raw(gid, q_raw),
+			"unit_space_text": "單件 %s" % format_cargo_space_per_unit_text(gid),
 		})
 
 	var acct_eng: Accounting = _world.accounting_engine()
@@ -3081,6 +3091,384 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 			"display_text": "%s（%s）· %s 兩" % [nm_zh, q_txt, px_txt],
 		})
 	return out
+
+
+## G12：大海圖急單符號懸停小卡資料；嚴守非全知——僅本號駐船或商棧之「即時視野」港才列明細。
+func port_urgent_hover_card_data(city_id: String) -> Dictionary:
+	var out: Dictionary = {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"live": false,
+		"rows": [],
+	}
+	if _world == null or not has_live_port_access(city_id):
+		return out
+	out["live"] = true
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return out
+	var bo_book: BuyOrders = sim.buy_order_book()
+	if bo_book == null or bo_book.is_empty():
+		return out
+	var mkt: Market = sim.market()
+	var cur_day: int = int(_world.current_day())
+	var rows: Array = []
+	Int128Math.clear_error()
+	for o_v in bo_book.list_active_orders():
+		var o: Dictionary = o_v
+		var rem_raw: int = int(o.get("remaining_qty_raw", 0))
+		if rem_raw <= 0:
+			continue
+		var gid: String = String(o.get("good_id", ""))
+		var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(o, mkt)
+		if eff_bf.is_empty():
+			eff_bf = BigFrac.from_int_frac(mkt.current_price(gid))
+		var purpose: String = String(o.get("purpose", ""))
+		var issuer: String = "官府"
+		if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
+			issuer = "城建"
+		elif purpose == BuyOrders.PURPOSE_SHIPBUILDING:
+			issuer = "造船"
+		elif purpose == BuyOrders.PURPOSE_PLAYER_ORDER:
+			issuer = "本號"
+		var exp_v: Variant = o.get("expires_day", null)
+		var days_text: String = "長期"
+		if exp_v != null:
+			days_text = "剩 %d 日" % maxi(0, int(exp_v) - cur_day)
+		rows.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+			"unit_price_text": "%s 兩" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS),
+			"qty_text": "%s 件" % format_qty_raw(rem_raw, 0),
+			"issuer_text": issuer,
+			"days_text": days_text,
+		})
+	Int128Math.clear_error()
+	out["rows"] = rows
+	return out
+
+
+# ---- G12：天下商號榜（純介面層）----
+const MERCHANT_RING_DAYS: int = 360
+const MERCHANT_SORT_WEALTH: String = "wealth"
+const MERCHANT_SORT_REVENUE: String = "revenue"
+const MERCHANT_SORT_NET: String = "net"
+const MERCHANT_SORT_FLEET: String = "fleet"
+const MERCHANT_SORT_ASSETS: String = "assets"
+const MERCHANT_PERIOD_YEAR: String = "year"
+const MERCHANT_PERIOD_ALL: String = "all"
+const GAZETTE_SORT_POP: String = "pop"
+const GAZETTE_SORT_RICH: String = "rich"
+const GAZETTE_SORT_TAX: String = "tax"
+const GAZETTE_SORT_NAME: String = "name"
+const UNKNOWN_PORT_LABEL: String = "未探明"
+const NO_VALUE_DASH: String = "—"
+
+var _merchant_ring: Array = []
+var _merchant_cache_key: String = ""
+var _merchant_cache: Dictionary = {}
+var _port_pop_records: Dictionary = {}
+
+
+func _record_merchant_ring_and_port_pops() -> void:
+	if _world == null or _ledger == null:
+		return
+	var acct_eng: Accounting = _world.accounting_engine()
+	if acct_eng == null:
+		return
+	var snap: Dictionary = {}
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	for idx_v in _ledger.sorted_indices():
+		var idx: int = int(idx_v)
+		if _ledger.account_type_of(idx) != Ledger.AccountType.TRADER:
+			continue
+		var tid: String = _ledger.account_entity_of(idx)
+		var b: Accounting.PnLBucket = acct_eng.account_bucket_of([trader_type, tid])
+		snap[tid] = [b.total_revenue_raw(), b.operating_net_profit_raw()]
+	var pb: Accounting.PnLBucket = acct_eng.account_bucket_of(player_account_ref())
+	snap[_player_id] = [pb.total_revenue_raw(), pb.operating_net_profit_raw()]
+	_merchant_ring.append({"day": _world.current_day(), "data": snap})
+	while _merchant_ring.size() > MERCHANT_RING_DAYS + 1:
+		_merchant_ring.remove_at(0)
+	for cid_v in _world.list_city_ids():
+		var cid: String = String(cid_v)
+		if has_live_port_access(cid):
+			_record_port_population(cid)
+
+
+func _port_class_pops(sim: SingleCitySimulation) -> Array:
+	var pops: Dictionary = sim.populations()
+	var out: Array = []
+	for cls in RESIDENT_CLASS_DISPLAY_ORDER:
+		out.append(int(pops.get(cls, 0)))
+	return out
+
+
+func _record_port_population(city_id: String) -> void:
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return
+	_port_pop_records[city_id] = {
+		"day": _world.current_day(),
+		"total": sim.total_population(),
+		"classes": _port_class_pops(sim),
+	}
+
+
+func merchant_ranking_period_is_full_year() -> bool:
+	return _merchant_ring.size() > MERCHANT_RING_DAYS
+
+
+func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_key: String = MERCHANT_SORT_WEALTH) -> Dictionary:
+	if _world == null or _ledger == null or _world.accounting_engine() == null:
+		return {"rows": [], "player_rank": 0, "total": 0}
+	var cur_day: int = _world.current_day()
+	var cache_key: String = "%d|%s|%s" % [_world.current_tick(), period_id, sort_key]
+	if cache_key == _merchant_cache_key and not _merchant_cache.is_empty():
+		return _merchant_cache
+	var acct_eng: Accounting = _world.accounting_engine()
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var use_year: bool = (period_id == MERCHANT_PERIOD_YEAR)
+	var full_year: bool = merchant_ring_has_full_year()
+	var base_data: Dictionary = {}
+	if use_year and full_year:
+		base_data = (_merchant_ring[0] as Dictionary).get("data", {})
+	# 分組：艦隊與艙容
+	var fleets_by: Dictionary = {}
+	var player_key: String = "%s:%s" % [String(player_account_ref()[0]), _player_id]
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		var ok_key: String = "%s:%s" % [String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]), String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])]
+		if not fleets_by.has(ok_key):
+			fleets_by[ok_key] = {"ships": 0, "cap": 0, "inv": 0, "home": ""}
+		var fe: Dictionary = fleets_by[ok_key]
+		fe["ships"] = int(fe["ships"]) + fl.ships.size()
+		fe["cap"] = int(fe["cap"]) + BigFrac.round_half_to_even_int(BigFrac.from_int_frac(fl.total_cargo_capacity))
+		fe["inv"] = int(fe["inv"]) + fl.cargo_hold.total_ex_tax_inventory_value_raw()
+		if String(fe["home"]).is_empty() and fl.home_port_id != null:
+			fe["home"] = String(fl.home_port_id)
+	var housing_by: Dictionary = {}
+	var workshop_by: Dictionary = {}
+	var wh_by: Dictionary = {}
+	var wh_inv_by: Dictionary = {}
+	var gov_titles_by: Dictionary = {}
+	var owner_ids: Array = []
+	for tid_r in _trader_archetypes_by_id.keys():
+		owner_ids.append(String(tid_r))
+	owner_ids.sort()
+	owner_ids.append(_player_id)
+	for cid_v in all_city_ids_sorted():
+		var cid: String = String(cid_v)
+		var csim: SingleCitySimulation = _world.get_city(cid)
+		if csim == null:
+			continue
+		for hb_v in csim.housing_buildings():
+			var hb: SingleCitySimulation.HousingBuildingSpec = hb_v
+			if hb.owner_account.size() >= 2:
+				var hk: String = "%s:%s" % [String(hb.owner_account[0]), String(hb.owner_account[1])]
+				housing_by[hk] = int(housing_by.get(hk, 0)) + 1
+		for ws_v in csim.workshops():
+			var ws: SingleCitySimulation.WorkshopState = ws_v
+			if ws.owner_account.size() >= 2:
+				var wk: String = "%s:%s" % [String(ws.owner_account[0]), String(ws.owner_account[1])]
+				workshop_by[wk] = int(workshop_by.get(wk, 0)) + 1
+		for oid_v in owner_ids:
+			var oid: String = String(oid_v)
+			var wh: Warehouse = _world.get_player_warehouse(cid, oid)
+			if wh != null:
+				var wkey: String = ("%s:%s" % [String(player_account_ref()[0]), oid]) if oid == _player_id else ("%s:%s" % [trader_type, oid])
+				wh_by[wkey] = int(wh_by.get(wkey, 0)) + 1
+				wh_inv_by[wkey] = int(wh_inv_by.get(wkey, 0)) + wh.total_accounting_inventory_value_raw()
+		if is_polity_governance_active():
+			var gh: Variant = _world.polity_governance().call("governor_of_city", cid)
+			if gh is Array and (gh as Array).size() >= 2:
+				var gk: String = "%s:%s" % [String((gh as Array)[0]), String((gh as Array)[1])]
+				if not gov_titles_by.has(gk):
+					gov_titles_by[gk] = []
+				(gov_titles_by[gk] as Array).append(city_governor_title_zh(cid))
+	var rows: Array = []
+	for oid_v2 in owner_ids:
+		var oid2: String = String(oid_v2)
+		var is_player: bool = (oid2 == _player_id)
+		var acct_ref: Array = player_account_ref() if is_player else [trader_type, oid2]
+		var okey: String = "%s:%s" % [String(acct_ref[0]), String(acct_ref[1])]
+		var oidx2: int = _player_account_idx if is_player else _ledger.find_account(Ledger.AccountType.TRADER, oid2)
+		var cash_raw: int = _ledger.balance_of(oidx2) if oidx2 >= 0 else 0
+		var fe2: Dictionary = fleets_by.get(okey, {"ships": 0, "cap": 0, "inv": 0, "home": ""})
+		var bucket: Accounting.PnLBucket = acct_eng.account_bucket_of(acct_ref)
+		var rev_raw: int = bucket.total_revenue_raw()
+		var net_raw: int = bucket.operating_net_profit_raw()
+		if use_year and full_year:
+			var bd: Array = base_data.get(oid2, [0, 0])
+			rev_raw -= int(bd[0])
+			net_raw -= int(bd[1])
+		var wealth_raw: int = cash_raw + int(fe2["inv"]) + int(wh_inv_by.get(okey, 0))
+		var home_pid: String = _player_home_port_id if is_player else String(fe2["home"])
+		var wh_cnt: int = int(wh_by.get(okey, 0))
+		var hs_cnt: int = int(housing_by.get(okey, 0))
+		var ws_cnt: int = int(workshop_by.get(okey, 0))
+		var title_txt: String = NO_VALUE_DASH
+		if is_player:
+			title_txt = String(get_player_prestige_ui_data().get("title_zh", NO_VALUE_DASH))
+		elif gov_titles_by.has(okey):
+			title_txt = "、".join(PackedStringArray(gov_titles_by[okey] as Array))
+		rows.append({
+			"owner_id": oid2,
+			"is_player": is_player,
+			"name_zh": player_display_name() if is_player else trader_short_name(oid2),
+			"home_zh": ("%s／%s" % [node_name_zh(home_pid), city_trade_circle_name_zh(home_pid)]) if not home_pid.is_empty() else NO_VALUE_DASH,
+			"wealth_raw": wealth_raw,
+			"revenue_raw": rev_raw,
+			"net_raw": net_raw,
+			"ships": int(fe2["ships"]),
+			"capacity": int(fe2["cap"]),
+			"warehouses": wh_cnt,
+			"workshops": ws_cnt,
+			"housings": hs_cnt,
+			"assets_count": wh_cnt + ws_cnt + hs_cnt,
+			"title_text": title_txt,
+		})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ka: int = _merchant_sort_value(a, sort_key)
+		var kb: int = _merchant_sort_value(b, sort_key)
+		if ka != kb:
+			return ka > kb
+		if int(a["wealth_raw"]) != int(b["wealth_raw"]):
+			return int(a["wealth_raw"]) > int(b["wealth_raw"])
+		return String(a["owner_id"]) < String(b["owner_id"]))
+	var p_rank: int = 0
+	for i in range(rows.size()):
+		var rd: Dictionary = rows[i]
+		rd["rank"] = i + 1
+		rd["wealth_text"] = format_money_raw(int(rd["wealth_raw"]), HUD_SILVER_DECIMALS)
+		rd["revenue_text"] = format_money_raw(int(rd["revenue_raw"]), HUD_SILVER_DECIMALS)
+		rd["net_text"] = format_signed_money_raw(int(rd["net_raw"]), HUD_SILVER_DECIMALS)
+		rd["fleet_text"] = "%s艘／%s格" % [format_int_comma(int(rd["ships"])), format_int_comma(int(rd["capacity"]))]
+		rd["assets_text"] = "棧%s／坊%s／居%s" % [str(rd["warehouses"]), str(rd["workshops"]), str(rd["housings"])]
+		if bool(rd["is_player"]):
+			p_rank = i + 1
+	var note: String = ""
+	if use_year and not full_year:
+		note = "未滿一年，依開局至今計算"
+	_merchant_cache = {
+		"rows": rows,
+		"player_rank": p_rank,
+		"total": rows.size(),
+		"period_id": period_id,
+		"sort_key": sort_key,
+		"period_note": note,
+		"rank_text": "本號當前排名：第 %d / %d 名" % [p_rank, rows.size()],
+	}
+	_merchant_cache_key = cache_key
+	return _merchant_cache
+
+
+func merchant_ring_has_full_year() -> bool:
+	return _merchant_ring.size() > MERCHANT_RING_DAYS
+
+
+func merchant_ring_size() -> int:
+	return _merchant_ring.size()
+
+
+func _merchant_sort_value(row: Dictionary, sort_key: String) -> int:
+	match sort_key:
+		MERCHANT_SORT_REVENUE:
+			return int(row["revenue_raw"])
+		MERCHANT_SORT_NET:
+			return int(row["net_raw"])
+		MERCHANT_SORT_FLEET:
+			return int(row["capacity"])
+		MERCHANT_SORT_ASSETS:
+			return int(row["assets_count"])
+	return int(row["wealth_raw"])
+
+
+# ---- G12：海疆港誌（三級非全知）----
+func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionary:
+	var rows: Array = []
+	if _world == null:
+		return {"rows": rows}
+	var cur_day: int = _world.current_day()
+	for cid_v in all_city_ids_sorted():
+		var cid: String = String(cid_v)
+		var sim: SingleCitySimulation = _world.get_city(cid)
+		if sim == null:
+			continue
+		var tier: int = port_visibility_tier(cid)
+		var depth_zh: String = "深水港" if city_harbor_depth(cid) == "deep" else "淺水港"
+		var specs: PackedStringArray = PackedStringArray()
+		for sp_v in city_specialty_goods_summary(cid):
+			specs.append(String((sp_v as Dictionary).get("name_zh", "")))
+		var row: Dictionary = {
+			"city_id": cid,
+			"name_zh": node_name_zh(cid),
+			"circle_zh": city_trade_circle_name_zh(cid),
+			"tier": tier,
+			"depth_zh": depth_zh,
+			"specialty_text": "、".join(specs) if not specs.is_empty() else NO_VALUE_DASH,
+			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
+			"has_housing": false,
+			"has_workshop": false,
+			"pop_total": -1,
+			"pop_classes": [-1, -1, -1, -1],
+			"rich_count": -1,
+			"tax_raw_sort": -1,
+			"tax_text": UNKNOWN_PORT_LABEL,
+			"facility_text": depth_zh,
+			"age_text": UNKNOWN_PORT_LABEL,
+			"pop_text": UNKNOWN_PORT_LABEL,
+		}
+		for hb_v in sim.housing_buildings():
+			if _is_player_owner_acct((hb_v as SingleCitySimulation.HousingBuildingSpec).owner_account):
+				row["has_housing"] = true
+		for ws_v in sim.workshops():
+			if _is_player_owner_acct((ws_v as SingleCitySimulation.WorkshopState).owner_account):
+				row["has_workshop"] = true
+		if tier != VISIBILITY_TIER_UNKNOWN:
+			var sy_insp: Dictionary = _world.inspect_shipyard(cid)
+			var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
+			var sy_tier: String = String(sy_snap.get("tier", "small"))
+			row["facility_text"] = "%s／%s" % [depth_zh, String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢"))]
+			row["tax_text"] = city_effective_trade_tax_text(cid)
+			row["tax_raw_sort"] = sim.market().effective_trade_tax_rate(_player_account_ref)[0]
+			var rec: Dictionary = {}
+			if tier == VISIBILITY_TIER_LIVE:
+				rec = {"day": cur_day, "total": sim.total_population(), "classes": _port_class_pops(sim)}
+				row["age_text"] = "即時"
+			else:
+				rec = _port_pop_records.get(cid, {})
+				var age: int = port_intel_age_days(cid)
+				if not rec.is_empty():
+					age = maxi(0, cur_day - int(rec["day"]))
+				row["age_text"] = "今日" if age <= 0 else "%d 日前" % age
+			if not rec.is_empty():
+				var cl: Array = rec["classes"]
+				row["pop_total"] = int(rec["total"])
+				row["pop_classes"] = cl
+				row["rich_count"] = int(cl[RESIDENT_CLASS_DISPLAY_ORDER.size() - 1])
+				row["pop_text"] = format_int_comma(int(rec["total"]))
+			else:
+				row["pop_text"] = "人口未載"
+		rows.append(row)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if sort_key == GAZETTE_SORT_NAME:
+			return String(a["name_zh"]) < String(b["name_zh"])
+		var ka: int = _gazette_sort_value(a, sort_key)
+		var kb: int = _gazette_sort_value(b, sort_key)
+		if ka != kb:
+			return ka > kb
+		return String(a["city_id"]) < String(b["city_id"]))
+	return {"rows": rows, "sort_key": sort_key}
+
+
+func _gazette_sort_value(row: Dictionary, sort_key: String) -> int:
+	match sort_key:
+		GAZETTE_SORT_RICH:
+			return int(row["rich_count"])
+		GAZETTE_SORT_TAX:
+			return int(row["tax_raw_sort"])
+	return int(row["pop_total"])
 
 
 func build_port_info_popup_data(city_id: String) -> Dictionary:
@@ -3711,8 +4099,32 @@ func build_market_counter_rows(
 
 		var has_player_stock: bool = (wh_qty_raw > 0) or (fl_qty_raw > 0)
 		var r_avg_txt: String = "均價 —"
+		var r_avg_only: String = ""
 		if right_raw > 0:
 			r_avg_txt = "均價 %s 兩" % format_frac_decimal(right_avg_if, HUD_SILVER_DECIMALS)
+			r_avg_only = "均價 %s" % format_frac_decimal(right_avg_if, HUD_SILVER_DECIMALS)
+
+		# G12：單件現價 vs 批量均價（買高／砸低 >= 5% 標硃砂）
+		var left_spot_txt: String = ""
+		var right_spot_txt: String = ""
+		var left_impact: bool = false
+		var right_impact: bool = false
+		if channel != CHANNEL_WH_SHIP:
+			var spot_d: Dictionary = _market_single_unit_spot_raw(city_id, gid)
+			var sb_raw: int = int(spot_d.get("buy_raw", 0))
+			var ss_raw: int = int(spot_d.get("sell_raw", 0))
+			if sb_raw > 0:
+				left_spot_txt = "單件 %s" % format_money_raw(sb_raw, HUD_SILVER_DECIMALS)
+				var l_eff_n: int = int(q.get("left_eff_units", 0))
+				if l_eff_n > 1:
+					var l_avg_raw: int = int(q.get("left_total_raw", 0)) / l_eff_n
+					left_impact = ((l_avg_raw - sb_raw) * 100) >= (BATCH_PRICE_IMPACT_WARN_PCT * sb_raw)
+			if ss_raw > 0:
+				right_spot_txt = "單件 %s" % format_money_raw(ss_raw, HUD_SILVER_DECIMALS)
+				var r_eff_n: int = int(q.get("right_eff_units", 0))
+				if r_eff_n > 1:
+					var r_avg_raw: int = int(q.get("right_total_raw", 0)) / r_eff_n
+					right_impact = ((ss_raw - r_avg_raw) * 100) >= (BATCH_PRICE_IMPACT_WARN_PCT * ss_raw)
 
 		rows.append({
 			"good_id": gid,
@@ -3727,11 +4139,36 @@ func build_market_counter_rows(
 			"right_stock_units": right_units,
 			"right_stock_text": "%s 件" % format_int_comma(right_units),
 			"right_avg_cost_text": r_avg_txt,
+			"right_avg_price_text": r_avg_only,
+			"unit_space_text": format_cargo_space_per_unit_text(gid),
+			"left_spot_text": left_spot_txt,
+			"right_spot_text": right_spot_txt,
+			"left_impact": left_impact,
+			"right_impact": right_impact,
 			"has_player_stock": has_player_stock,
 			"quotes": q,
 		})
 	Int128Math.clear_error()
 	return rows
+
+
+## G12：單件現價（買入含稅實付／賣出稅後實得，raw）；不可得者回 0。
+func _market_single_unit_spot_raw(city_id: String, good_id: String) -> Dictionary:
+	var out: Dictionary = {"buy_raw": 0, "sell_raw": 0}
+	if _world == null:
+		return out
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return out
+	var b1: Dictionary = preview_buy(city_id, good_id, 1)
+	if bool(b1.get("ok", false)):
+		out["buy_raw"] = int(b1.get("total_cost_raw", 0))
+	var s1_q: Dictionary = sim.market().quote_sell(good_id, maxi(1, qty_scale()), player_account_ref())
+	if not s1_q.is_empty():
+		out["sell_raw"] = int(s1_q.get("net_cash_delta_raw", 0))
+	else:
+		Int128Math.clear_error()
+	return out
 
 
 func _format_intel_age_text(age_days: int) -> String:
@@ -3936,6 +4373,7 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"name_zh": good_name_zh(good_id),
 		"is_specialty": is_spec,
 		"cargo_space_text": format_cargo_space_text(good_id),
+		"unit_space_text": format_cargo_space_per_unit_text(good_id),
 		"industry_role_text": good_industry_role_text(good_id),
 		"base_price_raw": base_price_raw,
 		"base_price_text": "%s 兩" % format_frac_decimal(base_bf, HUD_SILVER_DECIMALS),
@@ -10126,6 +10564,28 @@ const G9C_REPUTATION_TIERS_ZH: PackedStringArray = [
 ]
 
 
+## G12：單件體積文字（例：`1.4 格/件`；整數 `1 格/件`，嚴禁 `.0`）。
+func format_cargo_space_per_unit_text(good_id: String) -> String:
+	return "%s/件" % format_cargo_space_text(good_id)
+
+
+## G12：堆疊實際佔艙格數（無條件進位純整數）；`qty_raw` 為內部精度數量。
+func cargo_stack_cells_raw(good_id: String, qty_raw: int) -> int:
+	if qty_raw <= 0:
+		return 0
+	var sp: PackedInt64Array = good_cargo_space(good_id)
+	var sp_num: int = int(sp[0]) if sp.size() >= 2 else 1
+	var sp_den: int = int(sp[1]) if (sp.size() >= 2 and int(sp[1]) > 0) else 1
+	var den: int = sp_den * maxi(1, qty_scale())
+	var num_bf: Array = BigFrac.make_ints(sp_num * qty_raw, den)
+	return maxi(0, BigFrac.ceil_int(num_bf))
+
+
+## G12：以「件」為單位之堆疊佔艙格數（無條件進位純整數）。
+func cargo_stack_cells_units(good_id: String, units: int) -> int:
+	return cargo_stack_cells_raw(good_id, units * maxi(1, qty_scale()))
+
+
 func format_cargo_space_text(good_id: String) -> String:
 	var sp: PackedInt64Array = good_cargo_space(good_id)
 	if sp.size() < 2 or int(sp[1]) <= 0:
@@ -10337,33 +10797,54 @@ func build_market_batch_preview(
 		var tr_units: int = b_eff if b_eff > 0 else s_eff
 		transfer_line = "免稅調撥（批量 %d）：移轉艙容 %s（原均價無損結轉）" % [
 			tr_units if tr_units > 0 else maxi(1, batch_size),
-			_format_space_units_text(good_id, tr_units if tr_units > 0 else maxi(0, batch_size)),
+			"%d 格" % cargo_stack_cells_units(good_id, tr_units if tr_units > 0 else maxi(0, batch_size)),
 		]
 	else:
 		if b_eff > 0:
-			buy_line = "買入（批量 %d）：含稅實付 %s 兩（均價 %s · 佔艙 %s）" % [
+			buy_line = "買入（批量 %d）：含稅實付 %s 兩（均價 %s）" % [
 				b_eff,
 				format_money_raw(b_cost_raw, HUD_SILVER_DECIMALS),
 				format_money_raw(b_unit_raw, HUD_SILVER_DECIMALS),
-				_format_space_units_text(good_id, b_eff),
 			]
 		else:
 			buy_line = "買入：%s" % String(quotes.get("left_disable_reason", "當前無可購量"))
 
 		if s_eff > 0:
-			sell_line = "賣出（批量 %d）：稅後實得 %s 兩（淨利 %s%s 兩 · 騰艙 %s）" % [
+			sell_line = "賣出（批量 %d）：稅後實得 %s 兩（淨利 %s%s 兩）" % [
 				s_eff,
 				format_money_raw(s_rev_raw, HUD_SILVER_DECIMALS),
 				sign_prefix,
 				format_money_raw(s_profit_raw, HUD_SILVER_DECIMALS),
-				_format_space_units_text(good_id, s_eff),
 			]
 		else:
 			sell_line = "賣出：%s" % String(quotes.get("right_disable_reason", "尚待備貨"))
 
+	# G12：本批佔艙格數（無條件進位純整數）與裝後／買後餘艙（無條件捨去純整數）
+	var space_text: String = ""
+	if fl_ok and channel != CHANNEL_MARKET_WH:
+		var load_units: int = 0
+		var verb_after: String = "買後"
+		if channel == CHANNEL_MARKET_SHIP:
+			load_units = b_eff
+		else:
+			load_units = b_eff
+			verb_after = "裝後"
+		if load_units > 0:
+			var rem_bf: Array = fleet_remaining_cargo_space_big(fl)
+			var used_bf2: Array = BigFrac.mul(BigFrac.from_int_frac(good_cargo_space(good_id)), BigFrac.from_int(load_units))
+			var left_bf: Array = BigFrac.sub(rem_bf, used_bf2)
+			var left_cells: int = maxi(0, BigFrac.floor_int(left_bf)) if BigFrac.sign_of(left_bf) > 0 else 0
+			space_text = "本批佔 %d 格 · %s餘 %d 格" % [cargo_stack_cells_units(good_id, load_units), verb_after, left_cells]
+	var sell_space_text: String = ""
+	if s_eff > 0 and channel != CHANNEL_WH_SHIP:
+		sell_space_text = "本批騰出 %d 格" % cargo_stack_cells_units(good_id, s_eff)
+
 	return {
 		"channel": channel,
 		"batch_size": batch_size,
+		"unit_space_text": format_cargo_space_per_unit_text(good_id),
+		"buy_space_text": space_text,
+		"sell_space_text": sell_space_text,
 		"has_docked_fleet": fl_ok,
 		"has_warehouse": wh != null,
 		"ship_units": ship_units,
@@ -10661,7 +11142,8 @@ func build_macro_stats_ui_data(
 		var sell_pid: String = String(primary_good_cur["max_sell_port_id"])
 		var buy_age_s: String = _format_intel_age_text(int(port_age_by_id.get(buy_pid, 0)))
 		var sell_age_s: String = _format_intel_age_text(int(port_age_by_id.get(sell_pid, 0)))
-		arb_txt = "%s（%s）→ %s（%s） %s 兩／格" % [
+		# G12：價差另起一行並使用「兩/格」，避免卡片窄寬時「兩/格」被拆斷成兩行
+		arb_txt = "%s（%s）→ %s（%s）\n%s 兩/格" % [
 			node_name_zh(buy_pid),
 			buy_age_s,
 			node_name_zh(sell_pid),

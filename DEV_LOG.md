@@ -1157,3 +1157,17 @@
 - **CI 攔截與補修（`51002358178` → `無頭回歸 (saveload-and-stability)`）**：
   - 雲端首跑其餘 4 項作業（靜態契約／資產審計、22 場景 132 張視覺大滿貫、`golden-and-unified`、`fast-ui-smoke`）全綠，僅 `g6b_batch1_saveload_parity.gd` 失敗 4 項：使用者回報「ci不過」後查出 `game_session.gd` 之 `_notice_restore_state()` 漏掉還原新加欄位 `"repeat_count"`，導致讀檔後比對少掉 `"repeat_count":1`。
   - 補上 `"repeat_count": maxi(1, int(nt.get("repeat_count", 1)))` 後，本地實跑 `g6b_batch1_saveload_parity.gd` **PASS（0 raw 差異）** 與 `g11_playtest_ux_fixes_smoke.gd` **54/54 PASS**，已推上 `G11-Playtest-UX-Fixes` 交由 CI 重跑。
+
+---
+
+## 2026-12-22｜G12-Trade-Map-And-Ledger-UX（雙價市場升級、大海圖互動質感、帳房雙總覽頁）
+
+- **範圍**：僅動 `godot/ui/**`、`godot/tests/**`、`tools/visual/ui_snapshot_runner.gd`、`AGENTS.md` 第 22 條第（5）點與 `docs/REPO_MAP.md`；`godot/core/**`、`src/`、`tests/`、`data/`、`.github/`、`docs/reports/` 零改動。
+- **做了什麼**：
+  1. **港口雙價市場**：右上詳情改回無格素宣紙；單件體積（`N 格/件`）、佔艙（`佔 N 格`、買後餘格）三處補齊（市場／船隊側欄船艙現貨／倉船調撥）；買賣鈕主數字為批量均價、副字為單件現價（衝擊 `>= 5%` 顯硃砂）；持倉欄直接顯示 `均價 xx.xx`（空倉隱藏），維持物件池原地更新。
+  2. **大海圖**：城市暈圈與母港／商棧識別環、懸停 `1.12x` 放大與暖金外圈（輕觸音效）、雙軌船牌（常駐我方金牌＋懸停展開他方船訊，守三級迷霧）、港口浮窗移除重複急單、急單符號懸停小卡、右鍵出航確認改為目標港上方就地小框（無遮罩，外點或 `Esc` 關閉）。
+  3. **帳房**：新增第 4 分頁「天下商號榜」（`GameSession` 361 日環形緩衝記錄各商號累計營收／淨利，支援近 1 年與開局至今）與第 5 分頁「海疆港誌」（18 港，三級時效標示，點港名關窗並聚焦海圖）；牙行最佳價差卡 `0.87 兩/格` 單行顯示。
+- **已執行並通過（本地）**：`g12_trade_map_and_ledger_ux_smoke.gd` 210/210；`g11_playtest_ux_fixes_smoke.gd` 54/54；`g9c`、`m6_batch2_seamap`、`g7b_batch2`、`m6_ui_smoke_runner`（舊斷言「2 個分頁」改為 5）、`check_strict_json.gd` 10/10；視覺閘門 `market_trade, world_map_hud, fleet_sidebar, warehouse, accounting, accounting_merchants, accounting_gazette, broker_guild`（雙解析度 × 三態 = 48 張）`pass=48 fail=0 xray_defects=0`，並以 `view_file` 目視 market／broker_guild／world_map_hud／商號榜截圖。
+- **踩坑與修正**：閘門攔到市場彈窗超出視窗（列數 10→9、走勢圖與間距收斂）、新頁表頭與列錯位（補捲軸軌道寬）、期間／排序鈕無字（補最小寬度）、金額僅 1 位小數（改兩位）、港名按鈕字級 13px（改 14px）、末列半截裁切（固定整列高）、`safe_inset` 越界 6px（表格卡左右內縮）。
+- **決策／假設**：資料檔實際有 25 家散商（與開發者面板 `EXPECTED_TRADERS_COUNT=25` 一致），商號榜故為 25＋本號＝26 列，與規格文字「22 家」不同；商號榜環形緩衝屬 UI 層暫存，不寫入存檔，讀檔後重新累積（未滿一年依開局至今計算）。
+- **未完成／交雲端 CI**：全庫 22 場景大滿貫、13 支無頭回歸、黃金對照；真機懸停動畫順滑度與音效聽感（無頭模式僅能驗證狀態值）待製作人本機驗收。

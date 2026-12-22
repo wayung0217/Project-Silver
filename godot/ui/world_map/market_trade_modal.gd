@@ -45,10 +45,12 @@ const GOOD_ICON_SIZE: int = 28
 const INTEL_ICON_SIZE: int = 38
 const SUPPLY_BEAD_COUNT: int = 4
 const SUPPLY_BEAD_PX: int = 16
-const ROW_HEIGHT_PX: int = 46
+## 表頭右側補位寬度（對齊列區捲軸安全軌道）。單位：px。來源：AGENTS.md 第19條 14~16px
+const HEADER_GUTTER_PX: int = 14
+const ROW_HEIGHT_PX: int = 54
 const ROW_SEP_PX: int = 4
 const ROW_PITCH_PX: int = ROW_HEIGHT_PX + ROW_SEP_PX
-const DEFAULT_SCROLL_VISIBLE_ROWS: int = 10
+const DEFAULT_SCROLL_VISIBLE_ROWS: int = 9
 const MIN_SCROLL_VISIBLE_ROWS: int = 6
 const COIN_BTN_MIN_W: int = 138
 const PCT_DEN: int = 100
@@ -132,6 +134,7 @@ var _preview_sell_lbl: Label = null
 var _preview_spot_vs_batch_lbl: Label = null
 var _preview_impact_warn_lbl: Label = null
 var _preview_transfer_lbl: Label = null
+var _preview_space_lbl: Label = null
 
 # 右下卡：外港前三排行 ＋ 公開特產產地（素雅雙重朱絲框）
 var _broker_sell_box: VBoxContainer = null
@@ -191,7 +194,7 @@ func _build_ui() -> void:
 	root_vb.name = "MarketRootVBox"
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 10)
+	root_vb.add_theme_constant_override("separation", 8)
 	_frame_panel.add_child(root_vb)
 
 	# 置頂烏木嵌銅標題木匾（含牙行商會入口與古銅關閉方扣）
@@ -447,6 +450,11 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_hdr_right_col_lbl = _make_hdr_lbl("船艙", 76.0, HORIZONTAL_ALIGNMENT_RIGHT)
 	for hl in [c1, _hdr_supply_lbl, _hdr_left_col_lbl, _hdr_act_buy_lbl, _hdr_act_sell_lbl, _hdr_right_col_lbl]:
 		hdr_row.add_child(hl)
+	# 表頭右側補捲軸軌道寬，與下方列欄位對齊（G12）
+	var hdr_gutter := Control.new()
+	hdr_gutter.custom_minimum_size = Vector2(float(HEADER_GUTTER_PX), 0.0)
+	hdr_gutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr_row.add_child(hdr_gutter)
 
 	var hdr_div := UIInkDivider.new()
 	hdr_div.setup(_assets, 8, 1)
@@ -560,7 +568,21 @@ func _build_static_good_rows() -> void:
 		name_btn.add_theme_stylebox_override("hover", empty_sb)
 		name_btn.add_theme_stylebox_override("pressed", empty_sb)
 		name_btn.pressed.connect(func() -> void: select_good(gid))
-		col1.add_child(name_btn)
+		var name_vb := VBoxContainer.new()
+		name_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		name_vb.add_theme_constant_override("separation", 0)
+		col1.add_child(name_vb)
+		name_vb.add_child(name_btn)
+
+		var vol_lbl := Label.new()
+		vol_lbl.name = "GoodUnitSpace_%s" % gid
+		vol_lbl.text = ""
+		vol_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vol_lbl.add_theme_font_size_override("font_size", 12)
+		vol_lbl.add_theme_color_override("font_color", INK_SUB)
+		_tb.apply_numeric_font(vol_lbl)
+		name_vb.add_child(vol_lbl)
 
 		var seal_badge := UISealBadge.new()
 		seal_badge.name = "GoodSeal_%s" % gid
@@ -593,46 +615,66 @@ func _build_static_good_rows() -> void:
 		_tb.apply_numeric_font(left_stk_lbl)
 		hb.add_child(left_stk_lbl)
 
-		# Col 4: 雙牌買入／裝船快按
+		# Col 4: 雙牌買入／裝船快按（下方淡墨副字：單件現價）
 		var btn_left := UICompactCoinButton.new()
 		btn_left.name = "BtnLeftAct_%s" % gid
 		btn_left.custom_minimum_size = Vector2(float(COIN_BTN_MIN_W), 34.0)
 		btn_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		btn_left.size_flags_stretch_ratio = 150.0
 		btn_left.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W, "UI_Btn_Trade_Buy_Plate", "UI_Icon_Trade_Buy")
 		btn_left.pressed.connect(func() -> void: execute_row_action(gid, true))
-		hb.add_child(btn_left)
+		var left_cell: Dictionary = _make_coin_cell(btn_left, "LeftSpot_%s" % gid)
+		hb.add_child(left_cell["cell"] as Control)
 
-		# Col 5: 雙牌賣出／卸倉快按
+		# Col 5: 雙牌賣出／卸倉快按（下方淡墨副字：單件現價）
 		var btn_right := UICompactCoinButton.new()
 		btn_right.name = "BtnRightAct_%s" % gid
 		btn_right.custom_minimum_size = Vector2(float(COIN_BTN_MIN_W), 34.0)
 		btn_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		btn_right.size_flags_stretch_ratio = 150.0
 		btn_right.setup(_assets, _tb, "—", true, "", COIN_BTN_MIN_W, "UI_Btn_Trade_Sell_Plate", "UI_Icon_Trade_Sell")
 		btn_right.pressed.connect(func() -> void: execute_row_action(gid, false))
-		hb.add_child(btn_right)
+		var right_cell: Dictionary = _make_coin_cell(btn_right, "RightSpot_%s" % gid)
+		hb.add_child(right_cell["cell"] as Control)
 
-		# Col 6: 右方自持庫存（均價入 Tooltip）
+		# Col 6: 右方自持庫存（第一行件數；第二行 12px 淡墨持倉均價，空倉隱藏）
+		var right_vb := VBoxContainer.new()
+		right_vb.name = "RightHoldCell_%s" % gid
+		right_vb.custom_minimum_size = Vector2(76.0, 0.0)
+		right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		right_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		right_vb.size_flags_stretch_ratio = 76.0
+		right_vb.add_theme_constant_override("separation", 0)
+		hb.add_child(right_vb)
+
 		var right_stk_lbl := Label.new()
 		right_stk_lbl.text = "0 件"
-		right_stk_lbl.custom_minimum_size = Vector2(76.0, 0.0)
 		right_stk_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		right_stk_lbl.size_flags_stretch_ratio = 76.0
 		right_stk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		right_stk_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		right_stk_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		right_stk_lbl.add_theme_font_size_override("font_size", 13)
 		right_stk_lbl.add_theme_color_override("font_color", INK_DARK)
 		_tb.apply_numeric_font(right_stk_lbl)
-		hb.add_child(right_stk_lbl)
+		right_vb.add_child(right_stk_lbl)
+
+		var right_avg_lbl := Label.new()
+		right_avg_lbl.name = "RightHoldAvg_%s" % gid
+		right_avg_lbl.text = ""
+		right_avg_lbl.visible = false
+		right_avg_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		right_avg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		right_avg_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		right_avg_lbl.add_theme_font_size_override("font_size", 12)
+		right_avg_lbl.add_theme_color_override("font_color", INK_SUB)
+		_tb.apply_numeric_font(right_avg_lbl)
+		right_vb.add_child(right_avg_lbl)
 
 		_row_widgets[gid] = {
 			"row_index": idx,
 			"panel": row_p,
 			"name_btn": name_btn,
+			"vol_lbl": vol_lbl,
 			"seal_badge": seal_badge,
 			"supply_col": col2,
 			"supply_gauge": supply_gauge,
@@ -640,11 +682,35 @@ func _build_static_good_rows() -> void:
 			"left_stk_lbl": left_stk_lbl,
 			"btn_left": btn_left,
 			"btn_right": btn_right,
+			"left_spot_lbl": left_cell["spot"],
+			"right_spot_lbl": right_cell["spot"],
 			"right_stk_lbl": right_stk_lbl,
+			"right_avg_lbl": right_avg_lbl,
 		}
 	_ordered_good_ids = PackedStringArray(gid_arr)
 	if not _ordered_good_ids.is_empty():
 		_selected_good_id = String(_ordered_good_ids[0])
+
+
+## G12：買賣快按下方緊鄰一行 12px 淡墨「單件現價」副字（批量衝擊 >= 5% 時改硃砂色）。
+func _make_coin_cell(btn: UICompactCoinButton, spot_name: String) -> Dictionary:
+	var cell := VBoxContainer.new()
+	cell.custom_minimum_size = Vector2(float(COIN_BTN_MIN_W), 0.0)
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cell.size_flags_stretch_ratio = 150.0
+	cell.add_theme_constant_override("separation", 0)
+	cell.add_child(btn)
+	var spot := Label.new()
+	spot.name = spot_name
+	spot.text = ""
+	spot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spot.add_theme_font_size_override("font_size", 12)
+	spot.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(spot)
+	cell.add_child(spot)
+	return {"cell": cell, "spot": spot}
 
 
 func _make_row_style(row_idx: int, is_selected: bool) -> StyleBoxFlat:
@@ -675,12 +741,12 @@ func _build_right_intel_pane(parent: Control) -> void:
 	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_stretch_ratio = 1.0
-	right_vb.add_theme_constant_override("separation", 6)
+	right_vb.add_theme_constant_override("separation", 4)
 	parent.add_child(right_vb)
 
-	# ── 右上卡：貨品基本面 ＋ 30 日走勢圖（全遊戲唯一合法 UI_Chart_PaperGrid_Frame）──
+	# ── 右上卡：貨品基本面文字（素宣紙）；其下獨立方格紙卡僅放 30 日走勢圖 ──
 	var trend_card := UIPaperGridFrame.new()
-	trend_card.setup(_assets, _tb, [], true)
+	trend_card.setup(_assets, _tb, [], false)
 	trend_card.name = "TrendPaperGrid"
 	trend_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(trend_card)
@@ -747,7 +813,7 @@ func _build_right_intel_pane(parent: Control) -> void:
 	nm_vb.add_child(meta_hb)
 
 	_intel_space_lbl = Label.new()
-	_intel_space_lbl.text = "佔艙：—"
+	_intel_space_lbl.text = "單件體積：—"
 	_intel_space_lbl.add_theme_font_size_override("font_size", 12)
 	_intel_space_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_intel_space_lbl)
@@ -798,16 +864,25 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_tb.apply_numeric_font(_intel_urgent_lbl)
 	tv.add_child(_intel_urgent_lbl)
 
+	# 走勢圖本體獨立置於方格紙卡（全遊戲唯一合法使用 UI_Chart_PaperGrid_Frame 之處）
+	var chart_card := UIPaperGridFrame.new()
+	chart_card.setup(_assets, _tb, [], true)
+	chart_card.name = "TrendChartPaperGrid"
+	chart_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(chart_card)
+	var cv: VBoxContainer = chart_card.body_container()
+	cv.add_theme_constant_override("separation", 3)
+
 	var leg_lbl := Label.new()
 	leg_lbl.text = "炭墨實線：市價　淡墨虛線：基準　松石虛線：帳簿　硃砂虛線：持倉均價"
 	leg_lbl.add_theme_font_size_override("font_size", 12)
 	leg_lbl.add_theme_color_override("font_color", INK_SUB)
-	tv.add_child(leg_lbl)
+	cv.add_child(leg_lbl)
 
 	_trend_chart = PriceTrendChart.new()
 	_trend_chart.name = "MarketPriceTrendChart"
-	_trend_chart.custom_minimum_size = Vector2(0.0, 104.0)
-	tv.add_child(_trend_chart)
+	_trend_chart.custom_minimum_size = Vector2(0.0, 72.0)
+	cv.add_child(_trend_chart)
 
 	# ── 右中卡：本港持倉 ＋ 當次批量精算預覽（素雅雙重朱絲框）──
 	var preview_card := UIPaperGridFrame.new()
@@ -850,6 +925,16 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_preview_spot_vs_batch_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_preview_spot_vs_batch_lbl)
 	pv.add_child(_preview_spot_vs_batch_lbl)
+
+	_preview_space_lbl = Label.new()
+	_preview_space_lbl.name = "BatchSpaceLabel"
+	_preview_space_lbl.visible = false
+	_preview_space_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_space_lbl.add_theme_font_override("font", _tb.bold_font())
+	_preview_space_lbl.add_theme_font_size_override("font_size", 13)
+	_preview_space_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_numeric_font(_preview_space_lbl)
+	pv.add_child(_preview_space_lbl)
 
 	var buy_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Buy", INK_PROFIT)
 	_preview_buy_row = buy_row_d["row"] as HBoxContainer
@@ -1304,6 +1389,21 @@ func refresh() -> void:
 		var r_lbl: Label = w["right_stk_lbl"] as Label
 		r_lbl.text = String(r["right_stock_text"])
 		r_lbl.tooltip_text = String(r["right_avg_cost_text"])
+		# G12：持倉均價直接上畫面（僅自持數量 > 0 時顯示第二行）
+		var r_avg_lbl: Label = w["right_avg_lbl"] as Label
+		var avg_only: String = String(r.get("right_avg_price_text", ""))
+		r_avg_lbl.visible = int(r.get("right_stock_units", 0)) > 0 and not avg_only.is_empty()
+		r_avg_lbl.text = avg_only
+		r_avg_lbl.tooltip_text = String(r["right_avg_cost_text"])
+
+		# G12：單件體積、買賣單件現價（批量衝擊 >= 5% 時標硃砂）
+		(w["vol_lbl"] as Label).text = String(r.get("unit_space_text", ""))
+		var ls_lbl: Label = w["left_spot_lbl"] as Label
+		var rs_lbl: Label = w["right_spot_lbl"] as Label
+		ls_lbl.text = String(r.get("left_spot_text", ""))
+		rs_lbl.text = String(r.get("right_spot_text", ""))
+		ls_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("left_impact", false)) else INK_SUB)
+		rs_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("right_impact", false)) else INK_SUB)
 
 	_urgent_wh_hint_lbl.visible = (_channel == GameSession.CHANNEL_MARKET_WH and any_urgent)
 	_counter_footer_lbl.text = "貨品（%d）· 四珠：少珠緊俏高價、多珠充裕低價 · 港存 0 件表示已售罄" % visible_cnt
@@ -1380,7 +1480,7 @@ func _refresh_intel_panel() -> void:
 	_intel_icon.texture = _assets.get_good_texture(_selected_good_id)
 	_intel_title_lbl.text = String(intel.get("name_zh", _selected_good_id))
 	_intel_spec_lbl.visible = bool(intel.get("is_specialty", false))
-	_intel_space_lbl.text = "佔艙：%s" % String(intel.get("cargo_space_text", "1 格"))
+	_intel_space_lbl.text = "單件體積：%s" % String(intel.get("unit_space_text", "1 格/件"))
 	_intel_role_lbl.text = "產業定位：%s" % String(intel.get("industry_role_text", "—"))
 
 	var band: int = int(intel.get("band", 2))
@@ -1433,6 +1533,11 @@ func _refresh_intel_panel() -> void:
 	_hold_wh_val_lbl.text = String(prev.get("wh_text", "未設商棧"))
 
 	var is_tr: bool = (_channel == GameSession.CHANNEL_WH_SHIP)
+	var space_ln: String = String(prev.get("buy_space_text", ""))
+	if space_ln.is_empty():
+		space_ln = String(prev.get("sell_space_text", ""))
+	_preview_space_lbl.visible = not space_ln.is_empty()
+	_preview_space_lbl.text = "%s · %s" % [String(prev.get("unit_space_text", "")), space_ln] if not space_ln.is_empty() else ""
 	_preview_buy_row.visible = not is_tr
 	_preview_sell_row.visible = not is_tr
 	_preview_transfer_lbl.visible = is_tr

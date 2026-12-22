@@ -1,7 +1,7 @@
 extends PanelContainer
 ## G8D 大海圖左上角「港口資訊浮窗」（x=18, y=80, w=316）：
 ## 1. 烏木嵌銅緊湊標題木匾右緣掛載城市狀態圖示列（設棧／急單／市長，滑鼠懸停顯詳情）；
-## 2. 2×3 結構化規格微卡（管轄政權、港口深淺、貿易稅率、城市人口、官辦船塢、港口急單）；
+## 2. 2×3 結構化規格微卡（管轄政權、港口深淺、貿易稅率、城市人口、官辦船塢；急單明細改由海圖急單符號懸停小卡呈現）；
 ## 3. 移除重複捷徑三鈕，底部保留唯一主行動鈕「進入城內」；
 ## 4. 駐港船隊改換升級版暗底嵌銅主副牌，全數採用「性質（數字）」表述並清零 ×N。
 
@@ -37,10 +37,7 @@ var _depth_lbl: Label = null
 var _tax_lbl: Label = null
 var _pop_lbl: Label = null
 var _shipyard_lbl: Label = null
-var _urgent_status_lbl: Label = null
 var _spec_row: HFlowContainer = null
-var _urgent_section: VBoxContainer = null
-var _urgent_rows_box: VBoxContainer = null
 var _fleets_box: VBoxContainer = null
 var _card_sb: StyleBoxTexture = null
 var _player_badge_sb: StyleBoxTexture = null
@@ -135,7 +132,6 @@ func _build_ui() -> void:
 	_tax_lbl = _make_stat_cell(grid, "基礎港稅", "TaxLabel")
 	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
 	_shipyard_lbl = _make_stat_cell(grid, "官辦船塢", "ShipyardTierLabel")
-	_urgent_status_lbl = _make_stat_cell(grid, "港口急單", "UrgentStatusLabel")
 	_standing_lbl = _make_stat_cell(grid, "商引階級", "StandingLabel")
 
 	# 2b. 公開特產圖示列（非機密靜態資訊，全 18 港皆顯）
@@ -145,19 +141,7 @@ func _build_ui() -> void:
 	_spec_row.add_theme_constant_override("v_separation", 4)
 	root_vb.add_child(_spec_row)
 
-	# 3. 活躍急單需求明細
-	_urgent_section = VBoxContainer.new()
-	_urgent_section.name = "UrgentSection"
-	_urgent_section.visible = false
-	_urgent_section.add_theme_constant_override("separation", 4)
-	root_vb.add_child(_urgent_section)
-
-	_add_clean_section_header(_urgent_section, "當前急單需求", _assets.color_of("vermilion_red"))
-
-	_urgent_rows_box = VBoxContainer.new()
-	_urgent_rows_box.name = "UrgentRowsBox"
-	_urgent_rows_box.add_theme_constant_override("separation", 4)
-	_urgent_section.add_child(_urgent_rows_box)
+	# 3. G12：急單明細已移至大海圖急單符號懸停小卡，本卡不再重複顯示
 
 	# 4. 駐港船隊標籤區（升級版主副牌）
 	_add_clean_section_header(root_vb, "駐港船隊", _assets.color_of("bronze_dark"))
@@ -271,7 +255,7 @@ func refresh() -> void:
 	var intel_status_txt: String = String(data.get("intel_status_text", ""))
 	var urgents: Array = data.get("urgent_orders", [])
 	if _plaque != null:
-		_plaque.set_title(city_zh, "")
+		_plaque.set_title(city_zh, intel_status_txt if not can_enter else "")
 		var status_icons: Array = []
 		if bool(data.get("has_player_warehouse", false)):
 			status_icons.append({
@@ -334,43 +318,6 @@ func refresh() -> void:
 			g_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 			chip_hb.add_child(g_lbl)
 			_spec_row.add_child(chip)
-
-	if not can_enter:
-		_urgent_status_lbl.text = intel_status_txt if not intel_status_txt.is_empty() else "尚未派船造訪"
-		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_urgent_section.visible = false
-		_clear_children(_urgent_rows_box)
-	elif urgents.is_empty():
-		_urgent_status_lbl.text = "無急單"
-		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-		_urgent_section.visible = false
-		_clear_children(_urgent_rows_box)
-	else:
-		_urgent_status_lbl.text = "有急單（%d）" % urgents.size()
-		_urgent_status_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
-		_urgent_section.visible = true
-		_clear_children(_urgent_rows_box)
-		var max_rows: int = _assets.port_popup_max_urgent_rows()
-		var show_cnt: int = mini(max_rows, urgents.size())
-		for i in range(show_cnt):
-			var u: Dictionary = urgents[i]
-			var row_p := PanelContainer.new()
-			row_p.add_theme_stylebox_override("panel", _card_sb)
-			_urgent_rows_box.add_child(row_p)
-
-			var row_lbl := Label.new()
-			row_lbl.text = String(u.get("display_text", ""))
-			row_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			row_lbl.add_theme_font_size_override("font_size", 13)
-			row_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-			_tb.apply_numeric_font(row_lbl)
-			row_p.add_child(row_lbl)
-		if urgents.size() > show_cnt:
-			var more_lbl := Label.new()
-			more_lbl.text = "… 另有 %d 項急單" % (urgents.size() - show_cnt)
-			more_lbl.add_theme_font_size_override("font_size", 12)
-			more_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
-			_urgent_rows_box.add_child(more_lbl)
 
 	_clear_children(_fleets_box)
 	var p_fleets: Array = data.get("docked_player_fleets", [])
@@ -448,8 +395,6 @@ func get_controls() -> Dictionary:
 		"tax_label": _tax_lbl,
 		"pop_label": _pop_lbl,
 		"shipyard_label": _shipyard_lbl,
-		"urgent_status_label": _urgent_status_lbl,
-		"urgent_rows_box": _urgent_rows_box,
 		"fleets_box": _fleets_box,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,

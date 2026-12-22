@@ -1,8 +1,8 @@
 extends Control
-## G11 右鍵外港出航輕量確認小框（DepartureConfirmPopup）：
-## 1. 繼承 ThemeBuilder 與 UI_Panel_Drawer_Main / UIPlaqueHeader 器物風格，經 UIMotion.open_modal / close_modal 進出；
+## G12 右鍵外港出航就地輕量確認小框（DepartureConfirmPopup）：
+## 1. 不再鋪全螢幕暗幕，改為錨定於目標港口（或點擊處）正上方的素宣紙小框；自動夾制於視口與右側船隊欄之內，經 UIMotion 進出；
 ## 2. 顯示船隊名、起點 → 終點港、預計航程（純中文時長）、淺港駁船轉運加時與預估規費（0.00 兩），以及停泊整備／修船冷卻狀態；
-## 3. 若處於冷卻期，禁用「確認出航」鈕並明確提示尚餘小時數；沿用 G10 既有點擊／出航／受阻音效。
+## 3. 若處於冷卻期，禁用「確認出航」鈕並明確提示尚餘小時數；點小框外空白處或按 Esc 即取消；沿用 G10 既有點擊／出航／受阻音效。
 
 signal confirm_requested()
 signal cancel_requested()
@@ -11,11 +11,12 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
-const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 
-const POPUP_W_PX: int = 500
-const FRAME_MARGIN_PX: int = 36
+const POPUP_W_PX: int = 420
+const ANCHOR_GAP_PX: int = 10
+const VIEWPORT_MARGIN_PX: int = 8
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -25,9 +26,9 @@ const INK_AMBER := Color("#8A5418")
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 
-var _backdrop: ColorRect = null
-var _frame_panel: PanelContainer = null
-var _plaque: UIPlaqueHeader = null
+var _frame_panel: UIPaperGridFrame = null
+var _title_lbl: Label = null
+var _fleet_lbl: Label = null
 var _route_lbl: Label = null
 var _voyage_lbl: Label = null
 var _lighterage_lbl: Label = null
@@ -47,51 +48,37 @@ func _build_ui() -> void:
 	visible = false
 	name = "DepartureConfirmPopup"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	_backdrop = ColorRect.new()
-	_backdrop.name = "DepartureConfirmBackdrop"
-	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_backdrop.color = UIMotion.BACKDROP_COLOR
-	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backdrop.add_to_group("ui_decorative")
-	add_child(_backdrop)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-
-	_frame_panel = PanelContainer.new()
+	_frame_panel = UIPaperGridFrame.new()
+	_frame_panel.setup(_assets, _tb)
 	_frame_panel.name = "DepartureConfirmFrame"
+	_frame_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_frame_panel.custom_minimum_size = Vector2(float(POPUP_W_PX), 0.0)
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_frame_panel.add_theme_stylebox_override(
-		"panel",
-		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
-	)
-	center.add_child(_frame_panel)
+	add_child(_frame_panel)
 
-	var vb := VBoxContainer.new()
+	var vb: VBoxContainer = _frame_panel.body_container()
 	vb.name = "DepartureConfirmVBox"
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 10)
-	_frame_panel.add_child(vb)
+	vb.add_theme_constant_override("separation", 8)
 
-	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "拔錨出航確認", "", true, false)
-	_plaque.close_requested.connect(func() -> void:
-		AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
-		close_popup(true))
-	vb.add_child(_plaque)
+	_title_lbl = Label.new()
+	_title_lbl.name = "DepartureTitleLabel"
+	_title_lbl.text = "拔錨出航確認"
+	_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_title_lbl.add_theme_font_size_override("font_size", 18)
+	_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	vb.add_child(_title_lbl)
 
-	var info_card := PanelContainer.new()
-	info_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12))
-	vb.add_child(info_card)
+	_fleet_lbl = Label.new()
+	_fleet_lbl.name = "DepartureFleetLabel"
+	_fleet_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fleet_lbl.add_theme_font_size_override("font_size", 14)
+	_fleet_lbl.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(_fleet_lbl)
 
-	var ivb := VBoxContainer.new()
-	ivb.add_theme_constant_override("separation", 8)
-	info_card.add_child(ivb)
+	var ivb := vb
 
 	_route_lbl = Label.new()
 	_route_lbl.name = "DepartureRouteLabel"
@@ -163,7 +150,7 @@ func _build_ui() -> void:
 	btn_row.add_child(_btn_confirm)
 
 
-func open_popup(data: Dictionary) -> void:
+func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 	_payload = data.duplicate(true)
 	var fleet_name: String = String(data.get("fleet_name", "我方船隊"))
 	var origin_zh: String = String(data.get("origin_zh", "—"))
@@ -175,7 +162,7 @@ func open_popup(data: Dictionary) -> void:
 	var can_depart: bool = bool(data.get("can_depart_now", true))
 	var cd_msg: String = String(data.get("cooldown_message", ""))
 
-	_plaque.set_title("拔錨出航確認", fleet_name)
+	_fleet_lbl.text = fleet_name
 	_route_lbl.text = "%s → %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
 	_voyage_lbl.text = "預計航程：%s" % voy_txt
 
@@ -197,16 +184,55 @@ func open_popup(data: Dictionary) -> void:
 
 	UIMotion.sync_button_state(_btn_confirm)
 	visible = true
-	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
+	_frame_panel.reset_size()
+	place_above_anchor(anchor_screen)
+	UIMotion.open_modal(_frame_panel, null, UIMotion.is_instant())
+
+
+## 將小框置於錨點正上方（空間不足則改置下方），並夾制於視口與右側船隊欄之內
+func place_above_anchor(anchor_screen: Vector2) -> void:
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return
+	var sz: Vector2 = _frame_panel.get_combined_minimum_size()
+	sz.x = maxf(sz.x, float(POPUP_W_PX))
+	_frame_panel.size = sz
+	var right_limit: float = vp.x - float(_assets.fleet_sidebar_width()) - float(VIEWPORT_MARGIN_PX)
+	var top_limit: float = float(_assets.hud_topbar_height()) + float(VIEWPORT_MARGIN_PX)
+	var pos := Vector2.ZERO
+	if anchor_screen.is_finite():
+		pos = Vector2(anchor_screen.x - sz.x * 0.5, anchor_screen.y - sz.y - float(ANCHOR_GAP_PX))
+		if pos.y < top_limit:
+			pos.y = anchor_screen.y + float(ANCHOR_GAP_PX) * 4.0
+	else:
+		pos = Vector2((vp.x - sz.x) * 0.5, (vp.y - sz.y) * 0.5)
+	pos.x = clampf(pos.x, float(VIEWPORT_MARGIN_PX), maxf(float(VIEWPORT_MARGIN_PX), right_limit - sz.x))
+	pos.y = clampf(pos.y, top_limit, maxf(top_limit, vp.y - sz.y - float(VIEWPORT_MARGIN_PX)))
+	_frame_panel.position = pos
+
+
+func frame_rect() -> Rect2:
+	return Rect2(_frame_panel.position, _frame_panel.size)
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if not mb.pressed:
+		return
+	if frame_rect().has_point(get_local_mouse_position()):
+		return
+	close_popup(true)
 
 
 func close_popup(emit_cancel: bool = false) -> void:
 	if not visible:
 		return
-	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+	if emit_cancel:
+		cancel_requested.emit()
+	UIMotion.close_modal(_frame_panel, null, func() -> void:
 		visible = false
-		if emit_cancel:
-			cancel_requested.emit()
 	, UIMotion.is_instant())
 
 
@@ -217,6 +243,7 @@ func get_payload() -> Dictionary:
 func get_controls() -> Dictionary:
 	return {
 		"frame_panel": _frame_panel,
+		"fleet_lbl": _fleet_lbl,
 		"route_lbl": _route_lbl,
 		"voyage_lbl": _voyage_lbl,
 		"lighterage_lbl": _lighterage_lbl,

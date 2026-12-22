@@ -989,7 +989,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 			break
 	_assert_true(found_nf, "本號明細應呈現 2A 商棧直貿 non_fleet 活動")
 
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 2, "帳房總冊應僅含 2 個本號分頁")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個分頁（G12 新增天下商號榜與海疆港誌）")
 	var dev_panel_ci: Control = _map_screen.call("get_dev_console_panel") as Control
 	if dev_panel_ci != null:
 		dev_panel_ci.call("set_active_tab", 1)
