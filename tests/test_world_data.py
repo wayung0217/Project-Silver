@@ -635,7 +635,7 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         out_gid = recipes_map[ws.recipe_id].output_good_id
         ningbo_out_counts[out_gid] = ningbo_out_counts.get(out_gid, 0) + 1
     assert ningbo_out_counts.get("rice", 0) == 0
-    assert ningbo_out_counts.get("cloth", 0) == 1
+    assert ningbo_out_counts.get("cloth", 0) == 6
     assert "ws_ningbo_cloth_1" in {ws.workshop_id for ws in ningbo.workshops}
 
     dz_cloth = [
@@ -643,14 +643,14 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in cities["dengzhou"].workshops
         if recipes_map[ws.recipe_id].output_good_id == "cloth"
     ]
-    assert len(dz_cloth) == 1
+    assert len(dz_cloth) == 6
 
     hoian_rice = [
         ws
         for ws in cities["hoian"].workshops
         if recipes_map[ws.recipe_id].output_good_id == "rice"
     ]
-    assert len(hoian_rice) == 3
+    assert len(hoian_rice) == 18
 
     busan = cities["busan"]
     assert "salt" in busan.specialty_goods
@@ -670,12 +670,12 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
-    assert world_ws_counts["rice"] == 18
-    assert world_ws_counts["salt"] == 6
-    assert world_ws_counts["bricks"] == 3
-    assert world_ws_counts["cloth"] == 3
-    assert world_ws_counts["weapons"] == 2
-    assert world_ws_counts["cannons"] == 2
+    assert world_ws_counts["rice"] == 108
+    assert world_ws_counts["salt"] == 36
+    assert world_ws_counts["bricks"] == 18
+    assert world_ws_counts["cloth"] == 18
+    assert world_ws_counts["weapons"] == 12
+    assert world_ws_counts["cannons"] == 12
 
     # 磚瓦輕量化與產能微調
     assert goods_map["bricks"].cargo_space == Fraction(1, 1)
@@ -781,15 +781,15 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     }
     assert ce.decision_interval_days == 7
     assert ce.city_wallet_gate_enabled is True
-    assert ce.initial_city_cash == Fraction(50000, 1)
-    assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
+    assert ce.initial_city_cash == Fraction(300000, 1)
+    assert ce.city_wallet_safety_reserve == Fraction(120000, 1)
     assert ce.housing_standard_beds == 40
     assert ce.housing_zone_scores["inner_core"] == 100
     assert ce.housing_zone_scores["city_outer"] == 60
     assert ce.housing_zone_scores["suburb"] == 40
     assert ce.housing_min_actual_occupancy_ratio == Fraction(75, 100)
     assert ce.housing_lookahead_days == 7
-    assert ce.housing_max_new_per_review == 7
+    assert ce.housing_max_new_per_review == 42
     assert ce.workshop_post_start_grace_days == 56
     assert ce.workshop_severe_post_start_grace_days == 14
     assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
@@ -815,11 +815,11 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     # 預設四帳開啟時 CITY=0、CITY_TREASURY=0、CITY_LORD=50,000 元；關閉旗標時維持 CITY=50,000 元
     built_default = build_world_from_data(bundle)
     assert built_default.city_expansion_config.enabled is True
-    assert built_default.city_expansion_config.city_wallet_safety_reserve == Fraction(20000, 1)
+    assert built_default.city_expansion_config.city_wallet_safety_reserve == Fraction(120000, 1)
     assert len(built_default.city_lord_accounts) == len(built_default.city_accounts)
     assert len(built_default.city_treasury_accounts) == len(built_default.city_accounts)
     zero_money = Money.from_whole(0, bundle.rules.money_scale)
-    fifty_k = Money.from_whole(50000, bundle.rules.money_scale)
+    fifty_k = Money.from_whole(300000, bundle.rules.money_scale)
     for c_acct in built_default.city_accounts.values():
         assert built_default.ledger.balance_of(c_acct) == zero_money
     for ct_acct in built_default.city_treasury_accounts.values():
@@ -990,8 +990,8 @@ def test_l3b_v6_fleet_expansion_and_dynamic_buy_order_rules() -> None:
     fe = rules.trader_fleet_expansion
 
     assert ce.buy_order_market_premium_multiplier == Fraction(105, 100)
-    assert ce.initial_city_cash == Fraction(50000, 1)
-    assert ce.city_wallet_safety_reserve == Fraction(20000, 1)
+    assert ce.initial_city_cash == Fraction(300000, 1)
+    assert ce.city_wallet_safety_reserve == Fraction(120000, 1)
     assert fe is not None
     assert fe.enabled is True
     assert fe.review_interval_days == 60
