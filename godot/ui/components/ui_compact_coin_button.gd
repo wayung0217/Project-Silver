@@ -52,6 +52,7 @@ func setup(
 
 	disabled = is_disabled
 	UIMotion.attach_button_feedback(self)
+	UIMotion.set_button_sfx(self, "")
 
 
 func set_plate_style(assets: AssetProvider, plate_key: String, icon_key: String = "") -> void:

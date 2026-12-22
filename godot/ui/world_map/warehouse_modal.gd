@@ -15,6 +15,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
@@ -819,11 +820,13 @@ func execute_establish_warehouse() -> Dictionary:
 	var res: Dictionary = _session.execute_establish_player_warehouse(_city_id)
 	_confirming_establish = false
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
 		var msg: String = String(res.get("message", "已開立本號商棧"))
 		_set_status(msg, true)
 		refresh()
 		world_state_mutated.emit(msg)
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_m: String = String(res.get("message", res.get("error", "開立商棧失敗")))
 		_set_status(err_m, false)
 	return res
@@ -844,11 +847,13 @@ func execute_transfer(qty: int, to_fleet: bool) -> Dictionary:
 		_city_id, _selected_fleet_id, _selected_good_id, qty, to_fleet
 	)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
 		var msg: String = String(res.get("message", "調撥完成"))
 		_set_status(msg, true)
 		refresh()
 		world_state_mutated.emit(msg)
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_m: String = String(res.get("message", res.get("error", "調撥失敗")))
 		_set_status(err_m, false)
 	return res

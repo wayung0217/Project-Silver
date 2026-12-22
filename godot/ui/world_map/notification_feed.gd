@@ -10,6 +10,7 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const BANNER_KEY: String = "UI_Banner_Toast_Notice"
 ## 同時顯示之未讀橫幅上限（UI 表現層）。
@@ -114,6 +115,8 @@ func refresh() -> void:
 			bn.set_meta(UIMotion.META_BASE_POS, pos)
 			_banners[nid] = bn
 			UIMotion.open_drawer(bn, true, UIMotion.is_instant())
+			if not UIMotion.is_instant():
+				AudioSvc.play_sfx_static("SFX_Notice_Alert")
 		else:
 			var ex: PanelContainer = _banners[nid]
 			if ex.position != pos and not ex.has_meta(UIMotion.META_TWEEN):

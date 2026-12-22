@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "description": "《白銀世紀》G10 音樂與音效系統純整數設定表（嚴守零浮點紅線：音量為 0..100 整數、時間為毫秒 ms 整數、音高為千分比 permille 整數）",
+  "default_volumes_pct": {
+    "master": 85,
+    "bgm": 70,
+    "ambience": 65,
+    "sfx": 80
+  },
+  "volume_step_pct": 5,
+  "timings_ms": {
+    "main_menu_fade_in_ms": 800,
+    "main_menu_fade_out_ms": 1000,
+    "world_fade_in_ms": 1000,
+    "world_fade_out_ms": 1000,
+    "world_gap_min_ms": 8000,
+    "world_gap_max_ms": 12000,
+    "combat_world_fade_out_ms": 800,
+    "combat_fade_in_ms": 500,
+    "combat_fade_out_ms": 800,
+    "combat_world_resume_fade_in_ms": 1000,
+    "tavern_amb_fade_in_ms": 500,
+    "tavern_amb_fade_out_ms": 500,
+    "sfx_throttle_ms": 50
+  },
+  "sfx_pool_size": 8,
+  "default_pitch_range_permille": {
+    "min": 970,
+    "max": 1030
+  },
+  "cannon_pitch_ranges_permille": {
+    "round_shot": {
+      "min": 940,
+      "max": 1000
+    },
+    "chain_shot": {
+      "min": 1020,
+      "max": 1100
+    },
+    "grape_shot": {
+      "min": 1120,
+      "max": 1220
+    },
+    "default": {
+      "min": 960,
+      "max": 1040
+    }
+  },
+  "bgm": {
+    "BGM_MainMenu": {
+      "path": "res://assets/audio/bgm/BGM_MainMenu.ogg",
+      "loop": true
+    },
+    "BGM_World_01": {
+      "path": "res://assets/audio/bgm/BGM_World_01.ogg",
+      "loop": false
+    },
+    "BGM_World_02": {
+      "path": "res://assets/audio/bgm/BGM_World_02.ogg",
+      "loop": false
+    },
+    "BGM_World_03": {
+      "path": "res://assets/audio/bgm/BGM_World_03.ogg",
+      "loop": false
+    },
+    "BGM_NavalCombat": {
+      "path": "res://assets/audio/bgm/BGM_NavalCombat.ogg",
+      "loop": true
+    }
+  },
+  "world_playlist": [
+    "BGM_World_01",
+    "BGM_World_02",
+    "BGM_World_03"
+  ],
+  "ambience": {
+    "AMB_Ocean": {
+      "path": "",
+      "loop": true
+    },
+    "AMB_HarborCity": {
+      "path": "",
+      "loop": true
+    },
+    "AMB_Tavern": {
+      "path": "res://assets/audio/ambience/AMB_Tavern.ogg",
+      "loop": true
+    }
+  },
+  "sfx": {
+    "SFX_UI_BronzeClick": {
+      "path": "res://assets/audio/sfx/SFX_UI_BronzeClick.wav"
+    },
+    "SFX_UI_WoodDrawer": {
+      "path": "res://assets/audio/sfx/SFX_UI_WoodDrawer.wav"
+    },
+    "SFX_UI_PaperFlip": {
+      "path": "res://assets/audio/sfx/SFX_UI_PaperFlip.wav"
+    },
+    "SFX_UI_TabWood": {
+      "path": "res://assets/audio/sfx/SFX_UI_TabWood.wav"
+    },
+    "SFX_UI_BlockedWood": {
+      "path": "res://assets/audio/sfx/SFX_UI_BlockedWood.wav"
+    },
+    "SFX_Trade_Buy": {
+      "path": "res://assets/audio/sfx/SFX_Trade_Buy.wav"
+    },
+    "SFX_Trade_Sell": {
+      "path": "res://assets/audio/sfx/SFX_Trade_Sell.wav"
+    },
+    "SFX_Stamp_Seal": {
+      "path": "res://assets/audio/sfx/SFX_Stamp_Seal.wav"
+    },
+    "SFX_Cargo_Transfer": {
+      "path": "res://assets/audio/sfx/SFX_Cargo_Transfer.wav"
+    },
+    "SFX_Notice_Alert": {
+      "path": "res://assets/audio/sfx/SFX_Notice_Alert.wav"
+    },
+    "SFX_Ship_Depart": {
+      "path": "res://assets/audio/sfx/SFX_Ship_Depart.wav"
+    },
+    "SFX_Ship_Arrive": {
+      "path": "res://assets/audio/sfx/SFX_Ship_Arrive.wav"
+    },
+    "SFX_Ship_Repair": {
+      "path": "res://assets/audio/sfx/SFX_Ship_Repair.wav"
+    },
+    "SFX_Ship_Launch": {
+      "path": "res://assets/audio/sfx/SFX_Ship_Launch.wav"
+    },
+    "SFX_Tavern_Recruit": {
+      "path": "res://assets/audio/sfx/SFX_Tavern_Recruit.wav"
+    },
+    "SFX_Combat_Cannon": {
+      "path": "res://assets/audio/sfx/SFX_Combat_Cannon.wav"
+    },
+    "SFX_Combat_WoodHit": {
+      "path": "res://assets/audio/sfx/SFX_Combat_WoodHit.wav"
+    },
+    "SFX_Combat_SailTear": {
+      "path": "res://assets/audio/sfx/SFX_Combat_SailTear.wav"
+    },
+    "SFX_Combat_Board": {
+      "path": "res://assets/audio/sfx/SFX_Combat_Board.wav"
+    },
+    "SFX_Combat_Victory": {
+      "path": "res://assets/audio/sfx/SFX_Combat_Victory.wav"
+    }
+  }
+}

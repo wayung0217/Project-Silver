@@ -14,6 +14,7 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
@@ -610,8 +611,10 @@ func execute_save_to_slot(slot_id: String, custom_label: String = "", skip_confi
 
 	var res: Dictionary = _save_mgr.save_to_slot(_session, slot_id, use_lbl, _view_state_snapshot)
 	if not bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_set_error(String(res.get("error", "寫入存檔失敗")))
 		return res
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal")
 	refresh_slots()
 	slots_changed.emit()
 	save_completed.emit(slot_id, res)

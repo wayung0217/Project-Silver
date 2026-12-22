@@ -14,6 +14,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
@@ -1912,6 +1913,7 @@ func donate_to_city_treasury(amount_taels: int) -> Dictionary:
 		return {"ok": false, "error": "NotReady"}
 	_pending_donate_taels = 0
 	var res: Dictionary = _session.execute_donate_to_city_treasury(_city_id, amount_taels)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	var msg: String = String(res.get("message", res.get("error", "")))
 	set_status_message(msg, bool(res.get("ok", false)))
 	refresh()
@@ -1923,6 +1925,7 @@ func register_mayor_election() -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_register_mayor_election(_city_id)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	var msg: String = String(res.get("message", res.get("error", "")))
 	set_status_message(msg, bool(res.get("ok", false)))
 	refresh()
@@ -1934,6 +1937,7 @@ func set_trade_tax_rate(rate_pct: int) -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_mayor_set_trade_tax_rate(_city_id, rate_pct)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	var msg: String = String(res.get("message", res.get("error", "")))
 	set_status_message(msg, bool(res.get("ok", false)))
 	refresh()
@@ -1946,6 +1950,7 @@ func start_treasury_project(project_type: String) -> Dictionary:
 		return {"ok": false, "error": "NotReady"}
 	_pending_project_type = ""
 	var res: Dictionary = _session.execute_mayor_start_port_project(_city_id, project_type)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	var msg: String = String(res.get("message", res.get("error", "")))
 	set_status_message(msg, bool(res.get("ok", false)))
 	refresh()

@@ -15,9 +15,11 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UIAudioSettingsGrid = preload("res://ui/components/ui_audio_settings_grid.gd")
 
 const BTN_WIDTH: float = 296.0
-const BTN_HEIGHT: float = 44.0
+const BTN_HEIGHT: float = 42.0
+const MODAL_MIN_W: float = 620.0
 const CONFIRM_RETURN_MENU: String = "return_menu"
 const CONFIRM_QUIT_GAME: String = "quit_game"
 const INK_DARK: Color = Color("#1E1815")
@@ -26,6 +28,7 @@ const INK_SUB: Color = Color("#5C4938")
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _buttons: Dictionary = {}
+var _audio_grid: UIAudioSettingsGrid = null
 var _pending_confirm: String = ""
 
 var _backdrop: ColorRect = null
@@ -63,7 +66,7 @@ func _build_ui() -> void:
 	var sz: Vector2i = _assets.system_menu_modal_size()
 	_frame_panel = PanelContainer.new()
 	_frame_panel.name = "SystemMenuModalFrame"
-	_frame_panel.custom_minimum_size = Vector2(float(sz.x), float(sz.y))
+	_frame_panel.custom_minimum_size = Vector2(maxf(float(sz.x), MODAL_MIN_W), float(sz.y))
 	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
@@ -136,6 +139,23 @@ func _build_ui() -> void:
 	(_buttons["load"] as Button).pressed.connect(func() -> void: load_requested.emit())
 	(_buttons["return_menu"] as Button).pressed.connect(func() -> void: request_return_to_menu(false))
 	(_buttons["quit"] as Button).pressed.connect(func() -> void: request_quit_game(false))
+
+	var audio_div := UIInkDivider.new()
+	audio_div.setup(_assets, 8, 1)
+	btn_list.add_child(audio_div)
+
+	var audio_hdr := Label.new()
+	audio_hdr.name = "AudioSectionHeader"
+	audio_hdr.text = "音訊設定"
+	audio_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	audio_hdr.add_theme_font_override("font", _tb.bold_font())
+	audio_hdr.add_theme_font_size_override("font_size", 15)
+	audio_hdr.add_theme_color_override("font_color", INK_DARK)
+	btn_list.add_child(audio_hdr)
+
+	_audio_grid = UIAudioSettingsGrid.new()
+	_audio_grid.setup(_assets, _tb, null, true)
+	btn_list.add_child(_audio_grid)
 
 	_build_confirm_overlay()
 
@@ -220,6 +240,8 @@ func open_modal() -> void:
 	_pending_confirm = ""
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
+	if _audio_grid != null:
+		_audio_grid.sync_from_audio()
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
@@ -286,3 +308,7 @@ func get_frame_panel() -> PanelContainer:
 
 func get_root_vbox() -> VBoxContainer:
 	return _root_vbox
+
+
+func get_audio_grid() -> UIAudioSettingsGrid:
+	return _audio_grid

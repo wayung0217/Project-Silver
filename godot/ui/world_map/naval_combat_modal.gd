@@ -14,6 +14,8 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
+const BOARDING_DIST_MAX: int = 20
 
 const RANGE_BANNER_KEY: String = "UI_Banner_Naval_RangeScroll"
 ## 距離軸橫幅最小高度（px，版面常數）。
@@ -49,6 +51,10 @@ var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _plaque: UIPlaqueHeader = null
 var _battle_id: String = ""
+var _last_audio_round: int = -1
+var _last_hull_pcts: Dictionary = {}
+var _last_sail_pcts: Dictionary = {}
+var _was_boarding_range: bool = false
 
 var _strip: RangeStrip = null
 var _info_lbl: Label = null
@@ -322,14 +328,20 @@ func open_modal(battle_id: String = "") -> void:
 		_session.set_combat_focus_battle(battle_id)
 	_battle_id = _session.combat_focus_battle_id()
 	_session.set_combat_collapsed(false)
+	_last_audio_round = -1
+	_last_hull_pcts.clear()
+	_last_sail_pcts.clear()
+	_was_boarding_range = false
 	visible = true
 	refresh()
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
+	AudioSvc.enter_naval_combat_overlay_static()
 
 
 func close_modal() -> void:
 	if not visible:
 		return
+	AudioSvc.exit_naval_combat_overlay_static()
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
 		visible = false
 		modal_closed.emit()
@@ -349,6 +361,8 @@ func _on_collapse_pressed() -> void:
 
 func _on_order_pressed(ship_id: String, code: String) -> void:
 	if _session.naval_combat_set_ship_order(_battle_id, ship_id, code):
+		if code == "board":
+			AudioSvc.play_sfx_static("SFX_Combat_Board")
 		refresh()
 
 
@@ -359,6 +373,8 @@ func _on_ammo_pressed(ship_id: String, code: String) -> void:
 
 func _on_fleet_order_pressed(code: String) -> void:
 	_session.naval_combat_set_fleet_order(_battle_id, code)
+	if code == "board":
+		AudioSvc.play_sfx_static("SFX_Combat_Board")
 	refresh()
 
 
@@ -411,7 +427,58 @@ func refresh() -> void:
 	for e_v in esc:
 		esc_names.append(String((e_v as Dictionary)["name_zh"]))
 	_escaped_lbl.text = "、".join(esc_names)
-	_status_lbl.text = "交戰第 %d 刻 · 我方在場（%d）" % [int(v["rounds"]), (v["player_ships"] as Array).size()]
+	var cur_round: int = int(v["rounds"])
+	_status_lbl.text = "交戰第 %d 刻 · 我方在場（%d）" % [cur_round, (v["player_ships"] as Array).size()]
+	_emit_combat_tick_sfx(v, cur_round, nearest)
+
+
+func _ammo_to_pitch_variant(ammo_code: String) -> String:
+	match ammo_code:
+		"solid":
+			return "round_shot"
+		"chain":
+			return "chain_shot"
+		"grape":
+			return "grape_shot"
+		_:
+			return "default"
+
+
+func _emit_combat_tick_sfx(v: Dictionary, cur_round: int, nearest: int) -> void:
+	if not visible:
+		return
+	var ships: Array = v.get("player_ships", []) as Array
+	var hull_hit: bool = false
+	var sail_tear: bool = false
+	var lead_ammo: String = "solid"
+	if not ships.is_empty():
+		lead_ammo = String((ships[0] as Dictionary).get("ammo", "solid"))
+	var next_hulls: Dictionary = {}
+	var next_sails: Dictionary = {}
+	for s_v in ships:
+		var s: Dictionary = s_v
+		var sid: String = String(s.get("ship_id", ""))
+		var hp: int = int(s.get("hull_pct", 100))
+		var sp: int = int(s.get("sail_pct", 100))
+		next_hulls[sid] = hp
+		next_sails[sid] = sp
+		if _last_hull_pcts.has(sid) and hp < int(_last_hull_pcts[sid]):
+			hull_hit = true
+		if _last_sail_pcts.has(sid) and sp < int(_last_sail_pcts[sid]):
+			sail_tear = true
+	var boarding_now: bool = (nearest >= 0 and nearest <= BOARDING_DIST_MAX)
+	if _last_audio_round >= 0 and cur_round > _last_audio_round:
+		AudioSvc.play_sfx_static("SFX_Combat_Cannon", _ammo_to_pitch_variant(lead_ammo))
+		if hull_hit:
+			AudioSvc.play_sfx_static("SFX_Combat_WoodHit")
+		if sail_tear:
+			AudioSvc.play_sfx_static("SFX_Combat_SailTear")
+		if boarding_now and not _was_boarding_range:
+			AudioSvc.play_sfx_static("SFX_Combat_Board")
+	_last_audio_round = cur_round
+	_last_hull_pcts = next_hulls
+	_last_sail_pcts = next_sails
+	_was_boarding_range = boarding_now
 
 
 func _sync_player_cards(v: Dictionary, grape_ok: bool, grape_tip: String) -> void:

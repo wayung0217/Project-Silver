@@ -13,6 +13,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
@@ -461,11 +462,13 @@ func execute_build_workshop(good_id: String) -> Dictionary:
 		return {"ok": false, "error": "尚未就緒"}
 	var res: Dictionary = _session.execute_build_player_workshop(_city_id, good_id)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
 		var msg: String = String(res.get("message", "已立項建廠"))
 		_set_status(msg, true)
 		refresh()
 		world_state_mutated.emit(msg)
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_m: String = String(res.get("message", res.get("error", "立項建廠失敗")))
 		_set_status(err_m, false)
 	return res
@@ -478,11 +481,13 @@ func execute_supply_site(site_id: String, from_fleet: bool) -> Dictionary:
 		_city_id, site_id, from_fleet, _selected_fleet_id if from_fleet else ""
 	)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
 		var msg: String = String(res.get("message", "投料完成"))
 		_set_status(msg, true)
 		refresh()
 		world_state_mutated.emit(msg)
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_m: String = String(res.get("message", res.get("error", "投料失敗")))
 		_set_status(err_m, false)
 	return res

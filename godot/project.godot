@@ -10,6 +10,14 @@ config/name="白銀世紀 Project-Silver"
 run/main_scene="res://ui/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.8")
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
+[autoload]
+
+AudioManager="*res://ui/services/audio_manager.gd"
+
 [display]
 
 window/size/viewport_width=1920

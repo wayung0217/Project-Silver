@@ -16,6 +16,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
@@ -2126,6 +2127,7 @@ func order_ship(ship_type_id: String) -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_order_ship(_city_id, ship_type_id)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res
@@ -2145,10 +2147,13 @@ func claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionar
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_claim_order(order_id, target_fleet_id)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Ship_Launch")
 		var assigned_fid: String = String(res.get("fleet_id", ""))
 		if not assigned_fid.is_empty():
 			_selected_fleet_id = assigned_fid
 			fleet_selection_sync_requested.emit(assigned_fid)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res
@@ -2158,6 +2163,7 @@ func repair_selected_fleet() -> Dictionary:
 	if _session == null or _selected_fleet_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_repair_fleet(_selected_fleet_id)
+	AudioSvc.play_sfx_static("SFX_Ship_Repair" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res
@@ -2214,6 +2220,7 @@ func start_port_project_direct(project_type: String) -> Dictionary:
 		return {"ok": false, "error": "NotReady"}
 	_pending_confirm_project_type = ""
 	var res: Dictionary = _session.execute_start_port_project(_city_id, project_type)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res
@@ -2223,6 +2230,7 @@ func supply_project_from_fleet(project_id: String, fleet_id: String, good_id: St
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_supply_port_project_from_fleet(_city_id, project_id, fleet_id, good_id)
+	AudioSvc.play_sfx_static("SFX_Cargo_Transfer" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res

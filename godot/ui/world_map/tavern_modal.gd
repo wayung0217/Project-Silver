@@ -14,6 +14,7 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const SCROLL_GUTTER_PX: int = 14
 const STAT_ICON_PX: int = 22
@@ -241,11 +242,13 @@ func open_modal(port_id: String, fleet_id: String = "") -> void:
 	visible = true
 	refresh()
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
+	AudioSvc.set_ambience_static("AMB_Tavern")
 
 
 func close_modal() -> void:
 	if not visible:
 		return
+	AudioSvc.stop_ambience_static()
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
 		visible = false
 		modal_closed.emit()
@@ -272,9 +275,11 @@ func _on_fleet_pick(fid: String) -> void:
 func _on_recruit_step() -> void:
 	var res: Dictionary = _session.tavern_recruit(_fleet_id, GameSession.TAVERN_RECRUIT_STEP_DEFAULT)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Tavern_Recruit")
 		_emit_msg(res, "已招募水手（%d）" % int(res.get("hired_count", 0)))
 		_status_lbl.text = "已招募水手（%d），雇金 %s 兩" % [int(res.get("hired_count", 0)), _session.format_money_raw(int(res.get("cost_raw", 0)), 2)]
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_emit_msg(res, "招募未成")
 	refresh()
 
@@ -286,6 +291,10 @@ func _on_recruit_fill() -> void:
 		if String(f["fleet_id"]) == _fleet_id:
 			var gap: int = maxi(0, int(f["max_crew"]) - int(f["cur_crew"]))
 			var res: Dictionary = _session.tavern_recruit(_fleet_id, mini(gap, int(v["pool_available"])))
+			if bool(res.get("ok", false)):
+				AudioSvc.play_sfx_static("SFX_Tavern_Recruit")
+			else:
+				AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 			_emit_msg(res, "招募未成")
 			break
 	refresh()
@@ -299,10 +308,12 @@ func _on_auto_mode(code: String) -> void:
 func _on_resupply() -> void:
 	var res: Dictionary = _session.tavern_resupply_armory(_fleet_id)
 	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Tavern_Recruit")
 		var txt: String = "已補軍械，增（%d）點，花費 %s 兩" % [int(res.get("added_armory_pts", 0)), _session.format_money_raw(int(res.get("cost_raw", 0)), 2)]
 		_status_lbl.text = txt
 		world_state_mutated.emit(txt)
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_emit_msg(res, "補軍械未成")
 	refresh()
 

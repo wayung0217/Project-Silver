@@ -17,6 +17,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
@@ -1128,9 +1129,14 @@ func execute_row_action(good_id: String, is_left_action: bool) -> Dictionary:
 		_port_id, fid, _channel, good_id, is_left_action, _batch_size
 	)
 	if bool(res.get("ok", false)):
+		if _channel == GameSession.CHANNEL_WH_SHIP:
+			AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
+		else:
+			AudioSvc.play_sfx_static("SFX_Trade_Buy" if is_left_action else "SFX_Trade_Sell")
 		refresh()
 		world_state_mutated.emit(String(res.get("message", "交易完成")))
 	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		world_state_mutated.emit(String(res.get("error", "操作未執行")))
 	return res
 

@@ -7,6 +7,7 @@ signal tab_changed(index: int, tab_id: String)
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const ACTIVE_KEY: String = "UI_Tab_Active_Bronze"
 const INACTIVE_KEY: String = "UI_Tab_Inactive_WoodWell"
@@ -77,6 +78,7 @@ func setup(
 		btn.add_theme_font_size_override("font_size", TAB_FONT_SIZE)
 		btn.add_theme_constant_override("outline_size", 0)
 		UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, dis_tint)
+		UIMotion.set_button_sfx(btn, "")
 		btn.pressed.connect(_on_tab_pressed.bind(i))
 		add_child(btn)
 		_buttons.append(btn)
@@ -147,5 +149,6 @@ func set_tab_label(idx: int, label_text: String) -> void:
 func _on_tab_pressed(idx: int) -> void:
 	if idx == _active_index:
 		return
+	AudioSvc.play_sfx_static("SFX_UI_TabWood" if _subordinate else "SFX_UI_PaperFlip")
 	set_active_index(idx, true)
 

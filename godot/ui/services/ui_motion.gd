@@ -31,6 +31,8 @@ const TAB_SLIDE_PX: float = 6.0
 const BACKDROP_COLOR: Color = Color(0.055, 0.039, 0.027, 0.55)
 const CURTAIN_COLOR: Color = Color(0.078, 0.063, 0.047, 1.0)
 
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
+
 const META_TWEEN: String = "_ui_motion_tween"
 const META_BACKDROP_TWEEN: String = "_ui_motion_backdrop_tween"
 const META_BTN_BOUND: String = "_ui_motion_btn_bound"
@@ -38,6 +40,8 @@ const META_BTN_NORMAL_TINT: String = "_ui_motion_btn_normal_tint"
 const META_BTN_DISABLED_TINT: String = "_ui_motion_btn_disabled_tint"
 const META_BTN_MOUSE_FILTER: String = "_ui_motion_saved_mouse_filter"
 const META_BASE_POS: String = "_ui_motion_base_pos"
+const META_SFX_ID: String = "_ui_motion_sfx_id"
+const META_SFX_BOUND: String = "_ui_motion_sfx_bound"
 
 static var instant_mode: bool = false
 
@@ -87,6 +91,20 @@ static func _restore_mouse(ctrl: Control) -> void:
 		ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
 
 
+static func set_button_sfx(btn: BaseButton, sfx_id: String) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	btn.set_meta(META_SFX_ID, sfx_id)
+
+
+static func _on_btn_sfx_pressed(btn: BaseButton) -> void:
+	if btn == null or not is_instance_valid(btn) or btn.disabled:
+		return
+	var sfx_id: String = String(btn.get_meta(META_SFX_ID, "SFX_UI_BronzeClick"))
+	if not sfx_id.is_empty():
+		AudioSvc.play_sfx_static(sfx_id)
+
+
 static func attach_button_feedback(
 		btn: BaseButton,
 		normal_tint: Color = MODULATE_NORMAL,
@@ -101,6 +119,9 @@ static func attach_button_feedback(
 		btn.mouse_exited.connect(_on_btn_hover.bind(btn, false))
 		btn.button_down.connect(_on_btn_press.bind(btn, true))
 		btn.button_up.connect(_on_btn_press.bind(btn, false))
+	if not btn.has_meta(META_SFX_BOUND):
+		btn.set_meta(META_SFX_BOUND, true)
+		btn.pressed.connect(_on_btn_sfx_pressed.bind(btn))
 	sync_button_state(btn)
 
 
@@ -190,6 +211,7 @@ static func open_modal(panel: Control, backdrop: ColorRect = null, instant: bool
 			backdrop.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		return
 
+	AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
 	panel.scale = MODAL_START_SCALE
 	panel.modulate = Color(panel.modulate.r, panel.modulate.g, panel.modulate.b, 0.0)
 	var tw: Tween = panel.create_tween()
@@ -247,6 +269,7 @@ static func close_modal(
 			on_closed.call()
 		return
 
+	AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
 	var tw: Tween = panel.create_tween()
 	if tw == null:
 		panel.visible = false
@@ -295,6 +318,7 @@ static func open_drawer(panel: Control, from_right: bool = true, instant: bool =
 		panel.position = base_pos
 		panel.modulate.a = 1.0
 		return
+	AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
 	var offset_x: float = DRAWER_SLIDE_IN_PX if from_right else -DRAWER_SLIDE_IN_PX
 	panel.position = base_pos + Vector2(offset_x, 0.0)
 	panel.modulate.a = 0.0
@@ -328,6 +352,7 @@ static func close_drawer(panel: Control, to_right: bool = true, instant: bool = 
 		panel.modulate.a = 1.0
 		_restore_mouse(panel)
 		return
+	AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
 	var offset_x: float = DRAWER_SLIDE_OUT_PX if to_right else -DRAWER_SLIDE_OUT_PX
 	var tw: Tween = panel.create_tween()
 	if tw == null:

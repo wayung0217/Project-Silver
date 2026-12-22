@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 32 檔 (46,887 行) ｜ `scripts/` 42 檔 (47,364 行) ｜ `tests/` 45 檔 (32,351 行, 302 項頂層測試) ｜ `godot/` 154 檔 (125,436 行) ｜ `tools/` 14 檔 (5,008 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 6 檔 ｜ `src/silver_sim/` 32 檔 (47,164 行) ｜ `scripts/` 42 檔 (47,364 行) ｜ `tests/` 45 檔 (32,343 行, 302 項頂層測試) ｜ `godot/` 158 檔 (128,102 行) ｜ `tools/` 14 檔 (5,008 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -21,7 +21,7 @@
 | `accounting.py` | 3149 | 獨立會計損益模組（O(1) 歸集、城主雙分部與全帳 0 誤差對帳） | `AccountingEngine`:L560 / `PnLBucket`:L48 / `WorkshopGroupPnLBucket`:L362 / `AccountingEngine.verify_city_lord_division_reconciliation`:L2240 | `construction`, `fixed_point`, `ledger`, `warehouse` |
 | `auto_route.py` | 1263 | 玩家自動循環航線價格曲線限價可買賣量求解 | `PlayerAutoRoute`:L405 / `execute_player_auto_route_at_port`:L762 | `fixed_point`, `fleet`, `hull_repair`, `ledger`, `market`, `pricing`, `sea_chart`, `warehouse` |
 | `broker_intel.py` | 1038 | 牙行雙向延遲情報簿、業主私簿、郵袋同步與純整數均值回歸 | `BrokerIntelNetwork`:L156 / `BrokerIntelConfig`:L51 | `buy_orders`, `fixed_point`, `ledger`, `pricing`, `trader_ai` |
-| `broker_macro_stats.py` | 776 | 模擬子模組 | — | `broker_intel`, `buy_orders`, `fleet`, `ledger` |
+| `broker_macro_stats.py` | 1044 | 模擬子模組 | — | `broker_intel`, `buy_orders`, `fleet`, `ledger` |
 | `buy_orders.py` | 879 | 港口臨時收購急單簿（城建與造船共用，含單調版本號） | `PortBuyOrderBook`:L263 / `PortBuyOrder`:L47 | `fixed_point`, `fleet`, `ledger`, `market`, `pricing`, `warehouse` |
 | `city_expansion.py` | 1851 | D1 每週錯開城市動態擴建、住宅三圈選址、減產與重啟引擎 | `CityExpansionEngine`:L493 / `CityExpansionConfig`:L60 | `construction`, `fixed_point`, `ledger`, `merchant_advisor`, `pricing`, `settlement`, `simulation`, `trader_ai` |
 | `construction.py` | 1205 | 住宅三圈土地配額與兩階段工地施工管理器（籌料／完工） | `ConstructionManager`:L361 / `ConstructionProject`:L297 | `buy_orders`, `fixed_point`, `ledger`, `pricing`, `settlement`, `warehouse` |
@@ -47,7 +47,7 @@
 | `trader_advisor.py` | 1929 | L2 商會戰略顧問（無狀態循環生成、三段吃水派班與航線分配） | `assign_guild_mandates`:L1228 / `generate_candidate_loops`:L535 | `fixed_point`, `pricing`, `sea_chart` |
 | `trader_ai.py` | 8531 | 跨城散商 AI 主決策（雙端積分混裝買貨、7A 斬倉、7B 調度） | `plan_trade_route`:L2172 / `capture_live_city_intel`:L1325 | `auto_route`, `buy_orders`, `fixed_point`, `fleet`, `harbor_lighterage`, `ledger`, `pricing`, `sea_chart`, `trader_advisor`, `warehouse` |
 | `warehouse.py` | 472 | 城市／玩家倉庫、雙帳面成本均價與純整數批次槽位讀寫介面 | `Warehouse`:L83 / `InventorySlot`:L45 | `fixed_point` |
-| `world.py` | 1832 | 24 tick 多城市推進時鐘、同步日結調度、船員日薪與全圖守恆 | `MultiCityWorld`:L222 / `WorldSimulationConfig`:L89 | `auto_route`, `buy_orders`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `market`, `sea_chart`, `shipbuilding`, `simulation`, `warehouse` |
+| `world.py` | 1841 | 24 tick 多城市推進時鐘、同步日結調度、船員日薪與全圖守恆 | `MultiCityWorld`:L222 / `WorldSimulationConfig`:L89 | `auto_route`, `buy_orders`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `market`, `sea_chart`, `shipbuilding`, `simulation`, `warehouse` |
 | `world_data.py` | 6187 | 跨引擎 JSON 資料載入器、靜態防呆驗證與完整世界組裝器 | `load_world_data`:L3116 / `validate_world_data`:L3805 / `build_world_from_data`:L4603 | `accounting`, `broker_intel`, `broker_macro_stats`, `city_expansion`, `construction`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `naval_combat`, `official_procurement`, `pirate_director`, `polity_governance`, `population`, `pricing`, `sea_chart`, `settlement`, `shipbuilding`, `simulation`, `tavern`, `trader_advisor`, `trader_ai`, `warehouse`, `world` |
 
 #### 四帳分離與市政金庫快查座標（L4D 已定案）
@@ -108,7 +108,7 @@
 |---|---:|---:|---|
 | `test_auto_route.py` | 682 | 6 | 自動循環航線價格限價與可買賣量求解 |
 | `test_broker_intel.py` | 1345 | 14 | F2 牙行延遲情報簿、郵袋雙向同步與純整數回歸 |
-| `test_broker_macro_stats.py` | 271 | 4 | 專項回歸測試 |
+| `test_broker_macro_stats.py` | 263 | 4 | 專項回歸測試 |
 | `test_buy_orders.py` | 1194 | 9 | 港口收購急單簿、版本號更新與優先交貨 |
 | `test_city_expansion.py` | 2780 | 19 | D1 城市動態擴建、住宅三圈選址與封存／重啟 |
 | `test_config.py` | 90 | 4 | L1/L2 凍結設定表參數合法性檢查 |
@@ -165,10 +165,11 @@
 | `godot/config/m7_m72_rules.json` | 22 | M7-2 玩家商棧開辦費、六檔無冷卻調產與自動航線預設純整數設定檔 |
 | `godot/config/m7_m73_rules.json` | 45 | Godot 設定檔 |
 | `godot/config/m7_port_projects.json` | 51 | M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點） |
+| `godot/ui/config/audio_config.json` | 152 | Godot 介面／服務模組 |
 | `godot/ui/config/new_game_defaults.json` | 71 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
 | `godot/ui/config/npc_merchant_name_pool.json` | 175 | Godot 介面／服務模組 |
 | `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
-| `godot/ui/config/sea_map_layout.json` | 139 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
+| `godot/ui/config/sea_map_layout.json` | 159 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
 | `godot/ui/config/ui_frame_specs.json` | 1241 | G8 邊框切片、safe_inset 安全區、三級彈窗尺寸與間距 Token 單一真相（純整數零浮點） |
 | `godot/ui/config/ui_theme_palette.json` | 1668 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
 | `godot/core/economy/accounting.gd` | 3138 | Godot Headless 純整數模擬核心模組 |
@@ -193,7 +194,7 @@
 | `godot/core/num/int_frac.gd` | 193 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/auto_route.gd` | 1315 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/broker_intel.gd` | 1177 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/broker_macro_stats.gd` | 803 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/broker_macro_stats.gd` | 1071 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/cargo_hold.gd` | 363 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/fleet.gd` | 1811 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/harbor_lighterage.gd` | 600 | Godot Headless 純整數模擬核心模組 |
@@ -215,56 +216,59 @@
 | `godot/core/world/port_projects.gd` | 1219 | M7-1 港務大工程兩階段籌料施工與升階管理器 |
 | `godot/core/world/sea_chart.gd` | 407 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/tavern.gd` | 554 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/world/world.gd` | 3453 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world.gd` | 3459 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_builder.gd` | 1509 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_data_loader.gd` | 1752 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_data_validator.gd` | 1586 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_save.gd` | 487 | 純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗） |
-| `godot/ui/common/save_load_modal.gd` | 693 | Godot 介面／服務模組 |
+| `godot/ui/common/save_load_modal.gd` | 696 | Godot 介面／服務模組 |
+| `godot/ui/components/ui_audio_settings_grid.gd` | 202 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_bead_gauge.gd` | 109 | Godot 介面／服務模組 |
-| `godot/ui/components/ui_compact_coin_button.gd` | 82 | Godot 介面／服務模組 |
+| `godot/ui/components/ui_compact_coin_button.gd` | 83 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_income_statement.gd` | 251 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_ink_divider.gd` | 45 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_paper_grid_frame.gd` | 94 | Godot 介面／服務模組 |
-| `godot/ui/components/ui_physical_bar.gd` | 202 | Godot 介面／服務模組 |
+| `godot/ui/components/ui_physical_bar.gd` | 250 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_plaque_header.gd` | 206 | Godot 介面／服務模組 |
 | `godot/ui/components/ui_seal_badge.gd` | 70 | Godot 介面／服務模組 |
-| `godot/ui/components/ui_tab_bar.gd` | 151 | Godot 介面／服務模組 |
-| `godot/ui/main_menu/main_menu.gd` | 381 | Godot 介面／服務模組 |
+| `godot/ui/components/ui_tab_bar.gd` | 154 | Godot 介面／服務模組 |
+| `godot/ui/main_menu/main_menu.gd` | 491 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/new_game_setup_modal.gd` | 986 | Godot 介面／服務模組 |
 | `godot/ui/services/asset_provider.gd` | 1601 | Godot 介面／服務模組 |
-| `godot/ui/services/game_session.gd` | 10627 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與自動航線資料組裝 |
+| `godot/ui/services/audio_manager.gd` | 894 | Godot 介面／服務模組 |
+| `godot/ui/services/game_session.gd` | 10820 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與自動航線資料組裝 |
 | `godot/ui/services/save_slot_manager.gd` | 581 | user://saves/ 自動與手動槽位管理與原子寫入服務 |
 | `godot/ui/services/theme_builder.gd` | 1000 | Godot 介面／服務模組 |
-| `godot/ui/services/ui_motion.gd` | 389 | Godot 介面／服務模組 |
+| `godot/ui/services/ui_motion.gd` | 414 | Godot 介面／服務模組 |
 | `godot/ui/services/ui_registry.gd` | 53 | Godot 介面／服務模組 |
-| `godot/ui/world_map/accounting_modal.gd` | 1014 | Godot 介面／服務模組 |
-| `godot/ui/world_map/auto_route_modal.gd` | 1892 | M7-2 ③ 自動循環航線雙欄配置彈窗（雙港範本、多站點／純字串限價買賣裝卸、自動修船與環形日誌） |
-| `godot/ui/world_map/battle_report_modal.gd` | 183 | Godot 介面／服務模組 |
-| `godot/ui/world_map/broker_guild_modal.gd` | 1146 | Godot 介面／服務模組 |
+| `godot/ui/world_map/accounting_modal.gd` | 1015 | Godot 介面／服務模組 |
+| `godot/ui/world_map/auto_route_modal.gd` | 1899 | M7-2 ③ 自動循環航線雙欄配置彈窗（雙港範本、多站點／純字串限價買賣裝卸、自動修船與環形日誌） |
+| `godot/ui/world_map/battle_report_modal.gd` | 188 | Godot 介面／服務模組 |
+| `godot/ui/world_map/broker_guild_modal.gd` | 1151 | Godot 介面／服務模組 |
 | `godot/ui/world_map/city_info_modal.gd` | 482 | Godot 介面／服務模組 |
 | `godot/ui/world_map/city_interior_view.gd` | 600 | Godot 介面／服務模組 |
 | `godot/ui/world_map/combat_status_tag.gd` | 61 | Godot 介面／服務模組 |
 | `godot/ui/world_map/dev_console_panel.gd` | 885 | M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進） |
 | `godot/ui/world_map/fleet_sidebar.gd` | 1399 | Godot 介面／服務模組 |
-| `godot/ui/world_map/macro_stats_table_view.gd` | 487 | Godot 介面／服務模組 |
-| `godot/ui/world_map/market_trade_modal.gd` | 1531 | Godot 介面／服務模組 |
-| `godot/ui/world_map/naval_combat_modal.gd` | 579 | Godot 介面／服務模組 |
-| `godot/ui/world_map/notification_feed.gd` | 142 | Godot 介面／服務模組 |
+| `godot/ui/world_map/macro_stats_table_view.gd` | 689 | Godot 介面／服務模組 |
+| `godot/ui/world_map/market_trade_modal.gd` | 1537 | Godot 介面／服務模組 |
+| `godot/ui/world_map/naval_combat_modal.gd` | 646 | Godot 介面／服務模組 |
+| `godot/ui/world_map/notification_feed.gd` | 145 | Godot 介面／服務模組 |
 | `godot/ui/world_map/placeholder_modal.gd` | 182 | 餘下 2 個未開放功能印匾彈窗（市舶司公庫、牙行商會） |
-| `godot/ui/world_map/player_housing_modal.gd` | 1257 | M7-2 ⑧ 本號民居院落互動彈窗（三圈限額、立項興建、商棧／船艙雙源直投與 4 階租金明細） |
-| `godot/ui/world_map/player_workshop_modal.gd` | 1355 | M7-2 ⑨ 本號工坊實業互動彈窗（特產白名單、建廠直投、六檔無冷卻調產封存與餘料可撐天數） |
+| `godot/ui/world_map/player_housing_modal.gd` | 1262 | M7-2 ⑧ 本號民居院落互動彈窗（三圈限額、立項興建、商棧／船艙雙源直投與 4 階租金明細） |
+| `godot/ui/world_map/player_workshop_modal.gd` | 1360 | M7-2 ⑨ 本號工坊實業互動彈窗（特產白名單、建廠直投、六檔無冷卻調產封存與餘料可撐天數） |
 | `godot/ui/world_map/port_info_popup.gd` | 445 | Godot 介面／服務模組 |
-| `godot/ui/world_map/price_trend_chart.gd` | 203 | Godot 介面／服務模組 |
-| `godot/ui/world_map/sea_map_canvas.gd` | 796 | Godot 介面／服務模組 |
-| `godot/ui/world_map/shipyard_modal.gd` | 2237 | M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建） |
+| `godot/ui/world_map/price_trend_chart.gd` | 212 | Godot 介面／服務模組 |
+| `godot/ui/world_map/sea_map_canvas.gd` | 923 | Godot 介面／服務模組 |
+| `godot/ui/world_map/shipyard_modal.gd` | 2245 | M7-1 ② 造船塢三分頁彈窗（7 款可造船型、修船／拆調併、疏浚／船廠擴建） |
 | `godot/ui/world_map/stage2_ui_kit.gd` | 143 | Godot 介面／服務模組 |
-| `godot/ui/world_map/system_menu_modal.gd` | 288 | Godot 介面／服務模組 |
-| `godot/ui/world_map/tavern_modal.gd` | 449 | Godot 介面／服務模組 |
+| `godot/ui/world_map/system_menu_modal.gd` | 314 | Godot 介面／服務模組 |
+| `godot/ui/world_map/tavern_modal.gd` | 460 | Godot 介面／服務模組 |
 | `godot/ui/world_map/top_hud_bar.gd` | 263 | Godot 介面／服務模組 |
-| `godot/ui/world_map/warehouse_modal.gd` | 1443 | M7-2 ⑥ 本號商棧貨倉雙分頁彈窗（外港設棧、18 貨倉船免稅互搬、16 港總覽與跳轉捷徑） |
-| `godot/ui/world_map/world_map_screen.gd` | 2190 | 大海圖／城內景主控舞台與單一互斥彈窗調度器 |
-| `godot/ui/world_map/yamen_treasury_modal.gd` | 1953 | Godot 介面／服務模組 |
+| `godot/ui/world_map/warehouse_modal.gd` | 1448 | M7-2 ⑥ 本號商棧貨倉雙分頁彈窗（外港設棧、18 貨倉船免稅互搬、16 港總覽與跳轉捷徑） |
+| `godot/ui/world_map/world_map_screen.gd` | 2222 | 大海圖／城內景主控舞台與單一互斥彈窗調度器 |
+| `godot/ui/world_map/yamen_treasury_modal.gd` | 1958 | Godot 介面／服務模組 |
+| `godot/tests/g10_audio_system_smoke.gd` | 212 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g6b_batch1_saveload_parity.gd` | 384 | G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試 |
 | `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 448 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
 | `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |

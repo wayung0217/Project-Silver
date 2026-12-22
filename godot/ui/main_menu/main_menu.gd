@@ -13,6 +13,9 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const NewGameSetupModal = preload("res://ui/main_menu/new_game_setup_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UIAudioSettingsGrid = preload("res://ui/components/ui_audio_settings_grid.gd")
 
 const WORLD_MAP_SCENE_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const CRUISE_SPEED_X_FALLBACK: float = 22.0
@@ -39,6 +42,10 @@ var _status_label: Label = null
 var _continue_summary_lbl: Label = null
 var _setup_modal: NewGameSetupModal = null
 var _load_modal: SaveLoadModal = null
+var _audio_modal: Control = null
+var _audio_backdrop: ColorRect = null
+var _audio_card: PanelContainer = null
+var _audio_grid: UIAudioSettingsGrid = null
 var _latest_save_meta: Dictionary = {}
 
 
@@ -53,6 +60,7 @@ func _ready() -> void:
 	_load_cruise_params()
 	_build_ui(pre_stats)
 	refresh_continue_state()
+	AudioSvc.enter_main_menu_static()
 
 
 func _load_cruise_params() -> void:
@@ -154,7 +162,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true, "tip": "建立新商號並開啟東亞海貿旅程"},
 		{"id": "continue", "text": "繼續遊戲", "enabled": false, "primary": false, "tip": "尚無可繼續的存檔"},
 		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false, "tip": "瀏覽並載入既有航海存檔"},
-		{"id": "options", "text": "遊戲選項", "enabled": false, "primary": false, "tip": "視聽與操作偏好設定（尚未開放）"},
+		{"id": "options", "text": "音訊設定", "enabled": true, "primary": false, "tip": "調整主音量、配樂、環境與音效音量"},
 		{"id": "mods", "text": "模組管理", "enabled": false, "primary": false, "tip": "外部商貿擴充管理（尚未開放）"},
 		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false, "tip": "關閉《白銀世紀》"},
 	]
@@ -181,6 +189,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	(_buttons["new_game"] as Button).pressed.connect(open_setup_modal)
 	(_buttons["continue"] as Button).pressed.connect(_on_continue_pressed)
 	(_buttons["load_game"] as Button).pressed.connect(open_load_modal)
+	(_buttons["options"] as Button).pressed.connect(open_audio_modal)
 	(_buttons["quit"] as Button).pressed.connect(_on_quit_pressed)
 
 	_continue_summary_lbl = Label.new()
@@ -218,6 +227,72 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	_load_modal.slots_changed.connect(refresh_continue_state)
 	_load_modal.modal_closed.connect(refresh_continue_state)
 
+	_build_audio_modal()
+
+
+func _build_audio_modal() -> void:
+	_audio_modal = Control.new()
+	_audio_modal.name = "MainMenuAudioModal"
+	_audio_modal.visible = false
+	_audio_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_audio_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_audio_modal)
+
+	_audio_backdrop = ColorRect.new()
+	_audio_backdrop.name = "MainMenuAudioBackdrop"
+	_audio_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_audio_backdrop.color = UIMotion.BACKDROP_COLOR
+	_audio_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_audio_modal.add_child(_audio_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_audio_modal.add_child(center)
+
+	_audio_card = PanelContainer.new()
+	_audio_card.name = "MainMenuAudioFrame"
+	_audio_card.custom_minimum_size = Vector2(680.0, 0.0)
+	_audio_card.clip_contents = true
+	_audio_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_audio_card)
+	center.add_child(_audio_card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_audio_card.add_child(vb)
+
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "音訊設定", "絲竹配樂 · 器物音效", true, true)
+	plaque.close_requested.connect(close_audio_modal)
+	vb.add_child(plaque)
+
+	var div_top := UIInkDivider.new()
+	div_top.setup(_assets, 8, 1)
+	vb.add_child(div_top)
+
+	var paper := UIPaperGridFrame.new()
+	paper.setup(_assets, _tb, [])
+	vb.add_child(paper)
+
+	_audio_grid = UIAudioSettingsGrid.new()
+	_audio_grid.setup(_assets, _tb, null, false)
+	paper.body_container().add_child(_audio_grid)
+
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(foot)
+
+	var btn_done := Button.new()
+	btn_done.name = "BtnAudioDone"
+	btn_done.text = "完成"
+	btn_done.custom_minimum_size = Vector2(144.0, 38.0)
+	btn_done.add_theme_font_override("font", _tb.bold_font())
+	btn_done.add_theme_font_size_override("font_size", 15)
+	_tb.style_primary_button(btn_done, [14, 6], "full")
+	UIMotion.attach_button_feedback(btn_done)
+	btn_done.pressed.connect(close_audio_modal)
+	foot.add_child(btn_done)
+
 
 func _process(delta: float) -> void:
 	if _bg_map == null:
@@ -234,6 +309,10 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		if (event as InputEventKey).keycode == KEY_ESCAPE:
+			if _audio_modal != null and _audio_modal.visible:
+				close_audio_modal()
+				get_viewport().set_input_as_handled()
+				return
 			if _load_modal != null and _load_modal.visible:
 				_load_modal.close_modal()
 				get_viewport().set_input_as_handled()
@@ -306,8 +385,39 @@ func open_load_modal() -> void:
 	_save_mgr = UiRegistry.get_save_manager()
 	if _setup_modal != null and _setup_modal.visible:
 		_setup_modal.close_modal()
+	if _audio_modal != null and _audio_modal.visible:
+		close_audio_modal()
 	if _load_modal != null:
 		_load_modal.open_modal(SaveLoadModal.MODE_LOAD, null, {}, false)
+
+
+func open_audio_modal() -> void:
+	if _setup_modal != null and _setup_modal.visible:
+		_setup_modal.close_modal()
+	if _load_modal != null and _load_modal.visible:
+		_load_modal.close_modal()
+	if _audio_grid != null:
+		_audio_grid.sync_from_audio()
+	if _audio_modal != null:
+		_audio_modal.visible = true
+		UIMotion.open_modal(_audio_card, _audio_backdrop, UIMotion.is_instant())
+
+
+func close_audio_modal() -> void:
+	if _audio_modal == null or not _audio_modal.visible:
+		return
+	UIMotion.close_modal(_audio_card, _audio_backdrop, func() -> void:
+		if _audio_modal != null:
+			_audio_modal.visible = false
+	)
+
+
+func get_audio_modal() -> Control:
+	return _audio_modal
+
+
+func get_audio_grid() -> UIAudioSettingsGrid:
+	return _audio_grid
 
 
 func start_new_game_session(seed_override: int = -1, overrides: Dictionary = {}) -> Dictionary:

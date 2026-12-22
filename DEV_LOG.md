@@ -1113,3 +1113,18 @@
   1. `game_session.gd` 初版誤呼不存在之 `is_good_public_specialty()`（改查 `public_specialty_origin_ports()`）及使用禁用箭頭 `'➔'`（由 `m6_ui_smoke_runner.gd` 攔截並改回 `'→'`）。
   2. 首輪視覺閘門攔截 `macro_stats_table_view.gd` 20 顆貨品鈕使用 `StyleBoxFlat`（`flat=20`）且字級 `12px`／副標 `11px`（改用正式 `UI_Tab_Active_Bronze`／`UI_Tab_Inactive_WoodWell` 材質貼圖與 `14px`／`12px` 字級後 `flat=0`、字級違規歸零）；複檢攔截 `broker_guild` 捲軸底部 `馬尼拉` `6px` 半切（`ROW_H_PX: 34 → 32` 後全數 `clips=0`）。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張大滿貫視覺閘門與其餘未修改回歸測試交由 `.github/workflows/godot-visual-ci.yml` 雲端把關；凍結區維持 `0` 修改。
+
+## 2026-12-22｜G10-Audio-System（音樂與音效系統：`AudioManager` 三態配樂機・海戰原秒數接續・26 音檔全觸發點接線・2×2 青銅尺木槽音量面板）
+- **內容**：
+  1. **四軌匯流排與零浮點設定檔**：新增 `godot/default_bus_layout.tres`（`Master` / `BGM` / `Ambience` / `SFX`）與純整數 `godot/ui/config/audio_config.json`（預設音量 `85/70/65/80%`、步進 `5%`、全毫秒淡入淡出／靜默留白／`50ms` 節流與火砲彈種千分比音高區間），註冊 Autoload `AudioManager`（`godot/ui/services/audio_manager.gd`）。
+  2. **雙軌音檔載入器與三態配樂狀態機**：`AudioManager` 支援無 `.import` 之 `AudioStreamOggVorbis` / `AudioStreamWAV` buffer 載入快取、無頭模式狀態追蹤護欄、獨立 `user://audio_settings.json` 純整數持久化；實作 `MAIN_MENU` → `WORLD_PLAYLIST`（三首不連號洗牌，進出城／開關彈窗不斷歌）→ `NAVAL_COMBAT_OVERLAY`（僅點開海戰視窗時暫停保留原秒數、關閉或戰畢時原處淡入接續）；酒館環境音 `AMB_Tavern.ogg` 隨 `TavernModal` 開關淡入淡出，已取消之 `AMB_Ocean` / `AMB_HarborCity` 空路徑靜默略過。
+  3. **20 項 SFX 全觸發點接線**：集中掛載於 `UIMotion`（`SFX_UI_BronzeClick` 支援按鈕覆寫免雙播、`SFX_UI_WoodDrawer` 於 `instant_mode` 自動靜默）、`UITabBar`（主頁籤 `SFX_UI_PaperFlip`／子分頁 `SFX_UI_TabWood`）、`NotificationFeed`（`SFX_Notice_Alert`）、`MarketTradeModal`（買賣／免稅裝卸／受阻）、`WarehouseModal`、`PlayerHousingModal`、`PlayerWorkshopModal`、`ShipyardModal`、`YamenTreasuryModal`、`SaveLoadModal`、`AutoRouteModal`、`WorldMapScreen`（派船離港／抵港偵測／迷霧受阻）、`TavernModal`、`NavalCombatModal`（齊射／破木／撕帆／接舷）與 `BattleReportModal`（大捷）。
+  4. **器物化 2×2 音訊設定面板**：新增 `godot/ui/components/ui_audio_settings_grid.gd` 並擴充 `UIPhysicalBar.enable_interactive_ratio()`（零原生 `HSlider`、零 `StyleBoxFlat`），內嵌至 `SystemMenuModal` 並啟用 `MainMenu` 之「音訊設定」共用彈窗。
+- **已執行並通過（本地）**：
+  - 零浮點與資產稽核：`check_strict_json.gd` **10/10 PASS**；Python 零浮點 JSON **10/10 PASS**；`ui_asset_and_code_audit.py` **100/100 PNG、`white_fringe_warnings=0`**。
+  - Godot 專項與回歸：`g10_audio_system_smoke.gd` **104/104 PASS**（`0` 警告）；`golden_runner.gd` **396,301/396,301 PASS**；`g6b_batch2_ui_saveload_smoke.gd`、`g9b_batch3_stage2_ui_smoke.gd`、`g9c_stage3_dual_ledger_and_market_smoke.gd`、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` 全數零錯誤通過。
+  - 雙解析度 × 三態視覺 X 光閘門：`run_visual_gate.sh --scenes=main_menu,system_menu --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce` **12/12 PASS (6/6 YES)**（`xray_defects=0, flat=0, blacklist=0, kv_gt3=0, off_palette=0.00%`），已用 `view_file` 親眼檢視 `main_menu`、`system_menu` 截圖與 `_xray.png`。
+- **踩坑與修正（皆於本地提交前攔截）**：
+  1. `ui_audio_settings_grid.gd` 初版引用不存在之 `UI_Row_Strip_Light` 貼圖鍵，改用核定之 `ThemeBuilder.make_recessed_card_stylebox()` 後零警告。
+  2. `world_map_screen.gd` 新增之 `_check_player_fleet_arrival_sfx()` 初版誤用 `World.MultiCityWorld` 與 `player_fleets()`，修正為 `World` 與 `list_fleets()` 過濾 `PLAYER` 業主後 4 支回歸測試全綠。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫與 `m6_ui_smoke_runner.gd` 等未改動分片交由 `.github/workflows/godot-visual-ci.yml` 雲端把關；實機人耳試聽音量平衡與淡入淡出聽感待製作人本機驗收。

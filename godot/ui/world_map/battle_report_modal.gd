@@ -11,6 +11,7 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const SCROLL_GUTTER_PX: int = 14
 const SPACE_INTRA_PX: int = 10
@@ -130,6 +131,10 @@ func open_modal(battle_id: String) -> void:
 	refresh()
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
+	if _outcome_lbl != null:
+		var ot: String = _outcome_lbl.text
+		if ot.contains("勝") or ot.contains("捷") or ot.contains("俘") or ot.contains("擒") or ot.contains("潰") or ot.contains("剿"):
+			AudioSvc.play_sfx_static("SFX_Combat_Victory")
 
 
 func close_modal() -> void:

@@ -39,6 +39,10 @@ var _icon_rect: TextureRect = null
 var _trough: PanelContainer = null
 var _fill_rect: TextureRect = null
 var _value_lbl: Label = null
+var _interactive: bool = false
+var _interactive_step_pct: int = 5
+var _interactive_dragging: bool = false
+var _interactive_callback: Callable = Callable()
 
 
 func setup(
@@ -174,6 +178,50 @@ func set_cargo_ints(used_int: int, cap_int: int, exact_used_text: String = "") -
 
 func get_value_label() -> Label:
 	return _value_lbl
+
+
+func enable_interactive_ratio(step_pct: int, on_changed: Callable) -> void:
+	_interactive = true
+	_interactive_step_pct = maxi(1, step_pct)
+	_interactive_callback = on_changed
+	if _trough != null:
+		_trough.mouse_filter = Control.MOUSE_FILTER_STOP
+		_trough.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if not _trough.gui_input.is_connected(_on_trough_gui_input):
+			_trough.gui_input.connect(_on_trough_gui_input)
+
+
+func set_ratio_from_local_x(local_x: float, emit_callback: bool = true, is_release: bool = true) -> int:
+	if _trough == null:
+		return 0
+	var w: float = maxf(1.0, _trough.size.x)
+	var ratio: float = clampf(local_x / w, 0.0, 1.0)
+	var step: int = maxi(1, _interactive_step_pct)
+	var pct: int = clampi(int(round((ratio * 100.0) / float(step))) * step, 0, 100)
+	set_value(pct, "")
+	if emit_callback and _interactive_callback.is_valid():
+		_interactive_callback.call(pct, is_release)
+	return pct
+
+
+func _on_trough_gui_input(ev: InputEvent) -> void:
+	if not _interactive or _trough == null:
+		return
+	if ev is InputEventMouseButton:
+		var mb: InputEventMouseButton = ev as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_interactive_dragging = true
+				set_ratio_from_local_x(mb.position.x, true, false)
+				_trough.accept_event()
+			elif _interactive_dragging:
+				_interactive_dragging = false
+				set_ratio_from_local_x(mb.position.x, true, true)
+				_trough.accept_event()
+	elif ev is InputEventMouseMotion and _interactive_dragging:
+		var mm: InputEventMouseMotion = ev as InputEventMouseMotion
+		set_ratio_from_local_x(mm.position.x, true, false)
+		_trough.accept_event()
 
 
 static func build_slipway_slots(assets: AssetProvider, total_slots: int, busy_slots: int, icon_px: int = 22) -> HBoxContainer:

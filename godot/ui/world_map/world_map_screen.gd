@@ -8,6 +8,7 @@ extends Control
 const World = preload("res://core/world/world.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
@@ -128,6 +129,7 @@ var _pointer_down_screen: Vector2 = Vector2.ZERO
 var _pointer_last_screen: Vector2 = Vector2.ZERO
 var _pointer_dragged: bool = false
 var _pending_reroute_waypoints: Array = []
+var _last_player_fleet_statuses: Dictionary = {}
 
 
 func _ready() -> void:
@@ -161,6 +163,7 @@ func _ready() -> void:
 	_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
 		_fleet_sidebar.refresh()
+	AudioSvc.enter_world_playlist_static()
 
 
 func _build_scene_nodes() -> void:
@@ -774,6 +777,7 @@ func _current_world_day() -> int:
 
 
 func refresh_ui() -> void:
+	_check_player_fleet_arrival_sfx()
 	if _top_bar != null:
 		_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
@@ -1047,10 +1051,34 @@ func _on_accounting_requested() -> void:
 	toggle_accounting_modal()
 
 
+func _check_player_fleet_arrival_sfx() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var w: World = _session.world()
+	if w == null:
+		return
+	var next_statuses: Dictionary = {}
+	for fl_v in w.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl == null or fl.owner_account_ref.size() <= Fleet.ACCT_TYPE_POS:
+			continue
+		if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]).to_upper() != "PLAYER":
+			continue
+		var fid: String = fl.fleet_id
+		var st: String = String(fl.status)
+		next_statuses[fid] = st
+		if _last_player_fleet_statuses.has(fid):
+			var prev_st: String = String(_last_player_fleet_statuses[fid])
+			if prev_st == Fleet.STATUS_SAILING and st == Fleet.STATUS_DOCKED:
+				AudioSvc.play_sfx_static("SFX_Ship_Arrive")
+	_last_player_fleet_statuses = next_statuses
+
+
 func enter_city_view(city_id: String) -> void:
 	if city_id.is_empty():
 		return
 	if _session != null and _session.is_ready() and not _session.has_live_port_access(city_id):
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		show_toast("須有本號船隊停泊或已設商棧方可進入%s城內" % _session.node_name_zh(city_id))
 		return
 	if _calibration_mode:
@@ -1804,9 +1832,11 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
 	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, node_id, use_wps)
 	if not bool(dep_res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_s: String = String(dep_res.get("error", "出航失敗"))
 		show_toast(err_s)
 		return {"ok": false, "action": "depart_failed", "message": err_s}
+	AudioSvc.play_sfx_static("SFX_Ship_Depart")
 	_pending_reroute_waypoints.clear()
 
 	var route_np: Array = _session.fleet_active_route_node_path(fl)

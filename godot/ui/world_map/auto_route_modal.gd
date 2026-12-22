@@ -15,6 +15,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
@@ -1786,8 +1787,11 @@ func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dict
 	spec["preserve_pnl"] = preserve_pnl
 	var r: Dictionary = _session.execute_save_player_auto_route(_fleet_id, spec)
 	if not bool(r.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_set_status(String(r.get("error", "儲存航線失敗")), true)
 		return r
+	if target_en:
+		AudioSvc.play_sfx_static("SFX_Ship_Depart")
 	_dirty = false
 	_draft_enabled = target_en
 	_reload_from_session(true)
@@ -1801,9 +1805,12 @@ func toggle_route_enabled() -> Dictionary:
 		return save_draft(not _draft_enabled, true)
 	var r: Dictionary = _session.execute_toggle_player_auto_route(_fleet_id, not _draft_enabled)
 	if not bool(r.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_set_status(String(r.get("error", "切換狀態失敗")), true)
 		return r
 	_draft_enabled = bool(r.get("enabled", _draft_enabled))
+	if _draft_enabled:
+		AudioSvc.play_sfx_static("SFX_Ship_Depart")
 	_reload_from_session(true)
 	_set_status(String(r.get("message", "")), false)
 	world_state_mutated.emit(String(r.get("message", "")))
