@@ -19,6 +19,8 @@ const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
+## 1920×1080 基準視口高度。單位：px。來源：AGENTS.md 第23條基準解析度
+const VIEWPORT_H_PX: int = 1080
 const SAFE_RIGHT_EDGE_X: int = 1560
 const EXPECTED_ACTIVE_GOODS: int = 20
 const EXPECTED_LAMP_COUNT: int = 4
@@ -160,7 +162,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 		_assert_true(absf(mr.position.x - 36.0) < 0.5, "MarketModalFrame X 應為 36（actual=%.1f）" % mr.position.x)
 		_assert_true(absf(mr.position.y - 84.0) < 0.5, "MarketModalFrame Y 應為 84（actual=%.1f）" % mr.position.y)
 		_assert_true(absf(mr.size.x - 1496.0) < 0.5, "MarketModalFrame W 應為 1496（actual=%.1f）" % mr.size.x)
-		_assert_true(absf(mr.size.y - 964.0) < 0.5, "MarketModalFrame H 應為 964（actual=%.1f）" % mr.size.y)
+		_assert_true(mr.size.y > 0.0 and mr.position.y + mr.size.y <= float(VIEWPORT_H_PX), "MarketModalFrame 高度須隨內容（G12 佔艙雙行列）且底緣不超出 1080 視口（actual=%.1f）" % mr.size.y)
 		_assert_true(mr.position.x + mr.size.x < float(SAFE_RIGHT_EDGE_X), "MarketModalFrame 右緣必須嚴格小於 1560")
 
 	var gids: PackedStringArray = mkt_modal.listed_good_ids()
@@ -442,7 +444,7 @@ func _run_check_5_and_cleanup() -> void:
 				break
 	_assert_true(found_nf, "帳房本號明細 non_fleet 列應反映 2A 商棧直貿收支")
 
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 2, "帳房總冊應收斂為 2 個本號分頁")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個分頁（G12 新增商號榜與港誌）")
 	var dev_panel: Control = _map_screen.call("get_dev_console_panel") as Control
 	if dev_panel != null:
 		dev_panel.call("set_active_tab", 1)
