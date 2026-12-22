@@ -37,6 +37,7 @@ def test_quarterly_tribute_no_money_printing_and_expiry_unfreeze() -> None:
             assert grec.imbalance.raw == 0
 
     # 驗算現金守恆、會計總帳對帳與無超買（保留額 <= 帳戶餘額）
+    assert built.accounting_engine is not None
     assert built.accounting_engine.verify_cash_reconciliation(w).max_abs_diff_raw == 0
     for cid in pg.circle_ids:
         ga = op.gov_account(cid)
@@ -94,6 +95,7 @@ def test_official_procurement_delivery_conservation_and_4x_credit() -> None:
             nature=ExpenseNature.PASSIVE,
         ),
     )
+    assert built.accounting_engine is not None
     built.accounting_engine.record_treasury_tribute(
         treasury_account=hk.municipal_treasury_account,
         gov_account=ming_gov,
@@ -135,6 +137,7 @@ def test_official_procurement_delivery_conservation_and_4x_credit() -> None:
     rice_rec = next(r for r in rep.settlement.global_goods_conservation.records if r.good_id == "rice")
     assert rice_rec.official_procurement_consumed.raw == 10 * q_scale
     assert rice_rec.imbalance.raw == 0
+    assert built.accounting_engine is not None
     assert built.accounting_engine.verify_cash_reconciliation(w).max_abs_diff_raw == 0
 
 
@@ -157,6 +160,7 @@ def test_official_procurement_whitelist_caps_priority_and_two_path_direct_buy() 
     # 1. 常態白名單絕對排除 8 種工業建材與基礎口糧；優先序排於城建與造船之後
     assert not (set(op.config.routine_luxury_whitelist) & FORBIDDEN_ROUTINE_GOODS)
     assert not (set(op.config.routine_ordnance_goods) & FORBIDDEN_ROUTINE_GOODS)
+    assert bundle.rules.shipbuilding is not None
     assert op.config.buy_order_priority_rank > bundle.rules.shipbuilding.buy_order_priority_rank
     assert op.config.buy_order_priority_rank > bundle.rules.city_expansion.workshop_buy_order_priority_rank
     with pytest.raises(ValueError, match="forbidden"):
@@ -176,6 +180,7 @@ def test_official_procurement_whitelist_caps_priority_and_two_path_direct_buy() 
             nature=ExpenseNature.PASSIVE,
         ),
     )
+    assert built.accounting_engine is not None
     built.accounting_engine.record_treasury_tribute(
         treasury_account=ml.municipal_treasury_account,
         gov_account=west_gov,
@@ -198,6 +203,7 @@ def test_official_procurement_whitelist_caps_priority_and_two_path_direct_buy() 
             c.city_warehouse.withdraw_with_accounting(
                 "silk", c.city_warehouse.quantity_of("silk")
             )
+    assert built.accounting_engine is not None
     built.accounting_engine.capture_initial_baselines(w)
     # 直接對馬六甲做 Path 1 直購測試
     spent_raw, bought_raw = op._try_local_surplus_direct_buy(
@@ -211,6 +217,7 @@ def test_official_procurement_whitelist_caps_priority_and_two_path_direct_buy() 
     assert bought_raw > 0
     assert spent_raw > 0
     assert op.total_local_direct_buy_cash_raw == spent_raw
+    assert built.accounting_engine is not None
     assert built.accounting_engine.verify_cash_reconciliation(w).max_abs_diff_raw == 0
     assert op._pick_safe_external_port(w, ["manila", "melaka", "batavia"], "manila", "silk") is None
 

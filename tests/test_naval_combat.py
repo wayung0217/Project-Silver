@@ -5,6 +5,7 @@ capture vs scuttle, ransom, GOV zero-printing bounty, conservation, and save/res
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Any
 from pathlib import Path
 
 from silver_sim import (
@@ -24,7 +25,7 @@ from silver_sim import (
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
-def _setup_combat_world(seed: int = 123, player_cash: int = 50000):
+def _setup_combat_world(seed: int = 123, player_cash: int = 50000) -> tuple[Any, ...]:
     bundle = load_world_data(DATA_DIR)
     built = build_world_from_data(
         bundle,

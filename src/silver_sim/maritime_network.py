@@ -70,7 +70,7 @@ class MaritimeNetwork:
         # 建立唯一整數空間桶槽 ID：先配發要衝，再依排序航道與小航點索引配發
         self._chokepoint_bucket_ids: dict[str, int] = {}
         self._lane_dot_buckets: dict[tuple[str, int], int] = {}
-        self._lane_track_points: dict[str, tuple[tuple[int, int], ...]] = {}
+        self._lane_track_points: dict[tuple[str, str], tuple[tuple[int, int], ...]] = {}
         self._lane_lookup: dict[tuple[str, str], SeaLane] = {}
 
         next_bucket = 1

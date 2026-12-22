@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
 from silver_sim.construction import (
@@ -656,8 +656,8 @@ class SingleCitySimulation:
         self._shipbuilding_delivery_callback: (
             Callable[[str, str, Quantity, int], None] | None
         ) = None
-        self._polity_governance = None
-        self._official_procurement_engine = None
+        self._polity_governance: Any = None
+        self._official_procurement_engine: Any = None
         self._phase_timings: dict[str, float] | None = None
 
         initial_consumption, initial_pricing_ref = (
@@ -689,12 +689,12 @@ class SingleCitySimulation:
         if self._construction_manager is not None:
             self._construction_manager.set_accounting_engine(engine)
 
-    def set_polity_governance(self, gov) -> None:
+    def set_polity_governance(self, gov: Any) -> None:
         """掛載五大通商圈治理控制器（同步綁定至市場）。"""
         self._polity_governance = gov
         self._market.set_polity_governance(gov)
 
-    def set_official_procurement_engine(self, engine) -> None:
+    def set_official_procurement_engine(self, engine: Any) -> None:
         """掛載官府採辦與應急徵購引擎。"""
         self._official_procurement_engine = engine
 

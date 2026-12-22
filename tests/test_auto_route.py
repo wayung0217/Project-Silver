@@ -17,7 +17,7 @@ from silver_sim.auto_route import (
     max_sell_qty_within_price_limit,
 )
 from silver_sim.fixed_point import Money, Quantity
-from silver_sim.fleet import FleetRegistry, FleetStatus, Ship, ShipTypeSpec
+from silver_sim.fleet import Fleet, FleetRegistry, FleetStatus, Ship, ShipTypeSpec
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.pricing import (
@@ -579,7 +579,7 @@ def test_stage4_fill_up_unload_cost_basis_sell_and_cash_reserve_floor() -> None:
     assert empty_route.enabled is True
     assert empty_route.complete_loop_check("port_b", 50, 3) is True
     assert empty_route.enabled is False
-    assert empty_route.last_pause_reason == PAUSE_REASON_EMPTY_LOOPS
+    assert empty_route.last_pause_reason == PAUSE_REASON_EMPTY_LOOPS  # type: ignore[unreachable]  # mypy 於前行 enabled is True 斷言後誤判窄化（運行期 complete_loop_check 會改寫 enabled）
     assert len(empty_route.pause_alerts) == 1
 
 

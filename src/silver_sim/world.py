@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Protocol
+from typing import Any, Protocol
 
 from silver_sim.auto_route import (
     AutoRouteActionRecord,
@@ -237,13 +237,13 @@ class MultiCityWorld:
         harbor_lighterage_manager: HarborLighterageManager | None = None,
         accounting_engine: AccountingEngine | None = None,
         shipbuilding_manager: ShipbuildingManager | None = None,
-        maritime_network=None,
-        polity_governance=None,
-        official_procurement_engine=None,
-        tavern_manager=None,
-        naval_combat=None,
-        pirate_director=None,
-        broker_macro_stats=None,
+        maritime_network: Any = None,
+        polity_governance: Any = None,
+        official_procurement_engine: Any = None,
+        tavern_manager: Any = None,
+        naval_combat: Any = None,
+        pirate_director: Any = None,
+        broker_macro_stats: Any = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -560,31 +560,31 @@ class MultiCityWorld:
         return self._intel_sync_hook
 
     @property
-    def maritime_network(self):
+    def maritime_network(self) -> Any:
         return self._maritime_network
 
     @property
-    def polity_governance(self):
+    def polity_governance(self) -> Any:
         return self._polity_governance
 
     @property
-    def official_procurement_engine(self):
+    def official_procurement_engine(self) -> Any:
         return self._official_procurement_engine
 
     @property
-    def tavern_manager(self):
+    def tavern_manager(self) -> Any:
         return self._tavern_manager
 
     @property
-    def naval_combat(self):
+    def naval_combat(self) -> Any:
         return self._naval_combat
 
     @property
-    def broker_macro_stats(self):
+    def broker_macro_stats(self) -> Any:
         return self._broker_macro_stats
 
     @property
-    def pirate_director(self):
+    def pirate_director(self) -> Any:
         return self._pirate_director
 
     def has_player_warehouse(self, city_id: str, player_id: str) -> bool:

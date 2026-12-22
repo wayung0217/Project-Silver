@@ -511,7 +511,7 @@ class PolityGovernanceSystem:
             q = Quantity.from_fraction_ceil(qty_frac, self._qty_scale)
             required_raw[gid] = q.raw
             delivered_raw[gid] = 0
-            base_price = city.market.price_model.profile_of(gid).base_price
+            base_price = city.market.price_model.profile_of(gid).base_price  # type: ignore[attr-defined]  # PriceModel Protocol 未宣告；實作類別 FiveBandPriceModel 具備
             max_price = base_price * self._config.port_project_buy_order_price_multiplier
             oid = f"{target_id}_{gid}"
             order_ids[gid] = oid

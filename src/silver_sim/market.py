@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import (
@@ -138,7 +138,7 @@ class CityMarket:
         self._city_trade_tax_share = city_trade_tax_share
         self._min_buy_price_today: dict[str, Fraction] = {}
         self._accounting_engine: AccountingEngine | None = None
-        self._polity_governance = None
+        self._polity_governance: Any = None
 
     @property
     def accounting_engine(self) -> AccountingEngine | None:
@@ -148,10 +148,10 @@ class CityMarket:
         self._accounting_engine = engine
 
     @property
-    def polity_governance(self):
+    def polity_governance(self) -> Any:
         return self._polity_governance
 
-    def set_polity_governance(self, gov) -> None:
+    def set_polity_governance(self, gov: Any) -> None:
         self._polity_governance = gov
 
     @property
@@ -240,9 +240,10 @@ class CityMarket:
             and self._polity_governance is not None
             and self._polity_governance.enabled
         ):
-            return self._trade_tax_rate * self._polity_governance.tax_multiplier(
+            multiplier: Fraction = self._polity_governance.tax_multiplier(
                 self._city_id, counterparty
             )
+            return self._trade_tax_rate * multiplier
         return self._trade_tax_rate
 
     def compute_trade_tax(

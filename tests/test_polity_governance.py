@@ -149,6 +149,7 @@ def test_governor_appointment_decay_and_isolated_public_project() -> None:
             memo="test_fund_treasury",
         ),
     )
+    assert built2.accounting_engine is not None
     built2.accounting_engine._acct_bucket(treasury2).rent_income_raw += fund_raw
 
     p2_before = built2.ledger.balance_of(p2).raw
@@ -165,6 +166,9 @@ def test_governor_appointment_decay_and_isolated_public_project() -> None:
         )
     for d in range(181, 201):
         pg2.advance_port_projects_day(w2, d)
+    assert built2.shipbuilding_manager is not None
+    assert built2.harbor_lighterage_manager is not None
+    assert built2.accounting_engine is not None
     assert built2.shipbuilding_manager.facility_of("ningbo").tier is ShipyardTier.MEDIUM
     assert built2.harbor_lighterage_manager.harbor_depth_of("ningbo") is HarborDepth.SHALLOW
     assert built2.accounting_engine.verify_cash_reconciliation(w2).max_abs_diff_raw == 0

@@ -1179,7 +1179,7 @@ class AccountingEngine:
             g_b = (
                 self._gov_buckets.get(gov_account.entity_id)
                 if gov_account.account_type is AccountType.GOV
-                else self._acct_buckets.get(gov_account)
+                else self._acct_buckets.get(gov_account)  # type: ignore[attr-defined]  # 疑似既有 bug：屬性不存在（僅 CITY/玩家類帳戶才可達），依指示不修
             )
             if g_b is None:
                 g_b = self._acct_bucket(gov_account)

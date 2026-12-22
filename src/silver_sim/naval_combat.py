@@ -1081,10 +1081,10 @@ class NavalCombatSystem:
             return 0
         gov_acct = AccountId(AccountType.GOV, circle_gov_id)
         try:
-            avail_raw = world.ledger.balance_of(gov_acct).raw
+            avail_raw: int = world.ledger.balance_of(gov_acct).raw
         except Exception:
             return 0
-        pay_raw = min(max(0, avail_raw), want_raw)
+        pay_raw: int = min(max(0, avail_raw), want_raw)
         if pay_raw <= 0:
             return 0
         day_index = world.current_day + 1

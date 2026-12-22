@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Any
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,7 @@ from silver_sim import (
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
-def _setup_player_fleet_with_cash(cash_taels: int = 20000):
+def _setup_player_fleet_with_cash(cash_taels: int = 20000) -> tuple[Any, ...]:
     bundle = load_world_data(DATA_DIR)
     built = build_world_from_data(
         bundle,

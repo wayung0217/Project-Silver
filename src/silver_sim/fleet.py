@@ -1663,7 +1663,7 @@ class FleetRegistry:
         port_min_stay_ticks: int,
         min_voyage_ticks: int,
         hull_config: HullRepairConfig | None = None,
-        route_override=None,
+        route_override: Any = None,
         undercrew_floor_ratio: Fraction = Fraction(1, 2),
     ) -> VoyageState:
         """檢驗停泊與出塢約束、紅線禁航與最短航路後，下令船隊以鎖定有效航速起航。"""

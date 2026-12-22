@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrder
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
@@ -263,7 +263,7 @@ class OfficialProcurementEngine:
                     self._total_expired_orders += 1
         return expired_count
 
-    def _eligible_local_surplus_whole_units(self, city, good_id: str) -> int:
+    def _eligible_local_surplus_whole_units(self, city: Any, good_id: str) -> int:
         """依貨物類別（軍械 vs 奢侈品）檢查城市安全底倉與燈號，回傳可直購之最大整數件數。"""
         if good_id not in city.tracked_goods:
             return 0
@@ -287,7 +287,7 @@ class OfficialProcurementEngine:
             if daily_cons > daily_ref:
                 daily_ref = daily_cons
 
-        stock_raw = city.city_warehouse.quantity_of(good_id).raw
+        stock_raw: int = city.city_warehouse.quantity_of(good_id).raw
         reserve_qty = (
             Quantity.from_fraction_ceil(daily_ref * safety_days, self._qty_scale)
             if (safety_days > 0 and daily_ref > 0)
@@ -298,7 +298,7 @@ class OfficialProcurementEngine:
 
     def _max_affordable_whole_units(
         self,
-        city,
+        city: Any,
         good_id: str,
         max_units: int,
         budget_raw: int,
@@ -339,7 +339,7 @@ class OfficialProcurementEngine:
     def _try_local_surplus_direct_buy(
         self,
         world: MultiCityWorld,
-        city,
+        city: Any,
         circle_id: str,
         good_id: str,
         budget_raw: int,
@@ -467,7 +467,7 @@ class OfficialProcurementEngine:
             if gid not in city.tracked_goods:
                 continue
             capped_budget = min(budget_raw, avail_raw)
-            base_price = city.market.price_model.profile_of(gid).base_price
+            base_price = city.market.price_model.profile_of(gid).base_price  # type: ignore[attr-defined]  # PriceModel Protocol 未宣告；實作類別 FiveBandPriceModel 具備
             max_price = base_price * self._config.buy_order_price_multiplier
             max_dynamic_px = base_price * self._config.buy_order_max_price_multiplier
             if isinstance(city.market.price_model, FiveBandPriceModel):
