@@ -70,17 +70,23 @@ var _good_btn_pool: Array[Dictionary] = []
 var _spec_title_lbls: Array[Label] = []
 var _spec_val_lbls: Array[Label] = []
 var _spec_sub_lbl: Label = null
+var _spec_sub3_lbl: Label = null
+var _spec_sub4_lbl: Label = null
 
 var _period_bar: UITabBar = null
 var _chart_sub_lbl: Label = null
 var _legend_lbl: Label = null
 var _chart: PriceTrendChart = null
 
+var _r_title_lbl: Label = null
 var _sort_bar: UITabBar = null
 var _scroll: ScrollContainer = null
 var _rows_vbox: VBoxContainer = null
 var _row_pool: Array[Dictionary] = []
 var _empty_lbl: Label = null
+var _btn_toggle_unknown: Button = null
+var _show_unknown_ports: bool = false
+var _last_data: Dictionary = {}
 var _footer_lbl: Label = null
 
 var _row_sb_even: StyleBoxFlat = null
@@ -280,14 +286,28 @@ func _build_main_split() -> void:
 		var vl := Label.new()
 		vl.add_theme_font_size_override("font_size", 14)
 		vl.add_theme_color_override("font_color", INK_DARK)
-		vl.clip_text = true
+		vl.clip_text = false
+		vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_tb.apply_numeric_font(vl)
 		cv.add_child(vl)
 		if ci == 1:
 			_spec_sub_lbl = Label.new()
+			_spec_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_spec_sub_lbl.add_theme_font_size_override("font_size", 12)
 			_spec_sub_lbl.add_theme_color_override("font_color", INK_BRONZE)
 			cv.add_child(_spec_sub_lbl)
+		elif ci == 2:
+			_spec_sub3_lbl = Label.new()
+			_spec_sub3_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_spec_sub3_lbl.add_theme_font_size_override("font_size", 12)
+			_spec_sub3_lbl.add_theme_color_override("font_color", INK_SUB)
+			cv.add_child(_spec_sub3_lbl)
+		elif ci == 3:
+			_spec_sub4_lbl = Label.new()
+			_spec_sub4_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_spec_sub4_lbl.add_theme_font_size_override("font_size", 12)
+			_spec_sub4_lbl.add_theme_color_override("font_color", INK_SUB)
+			cv.add_child(_spec_sub4_lbl)
 		spec_grid.add_child(cell)
 		_spec_title_lbls.append(tl)
 		_spec_val_lbls.append(vl)
@@ -353,14 +373,14 @@ func _build_main_split() -> void:
 	r_top.add_theme_constant_override("separation", 8)
 	r_body.add_child(r_top)
 
-	var r_title := Label.new()
-	r_title.text = "全海圖 18 港商訊來源明細"
-	r_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	r_title.add_theme_font_override("font", _tb.bold_font())
-	r_title.add_theme_font_size_override("font_size", 13)
-	r_title.add_theme_color_override("font_color", INK_DARK)
-	r_top.add_child(r_title)
+	_r_title_lbl = Label.new()
+	_r_title_lbl.text = "已知港商訊來源明細"
+	_r_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_r_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_r_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_r_title_lbl.add_theme_font_size_override("font_size", 13)
+	_r_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	r_top.add_child(_r_title_lbl)
 
 	_sort_bar = UITabBar.new()
 	_sort_bar.name = "MacroSortTabBar"
@@ -431,6 +451,21 @@ func _build_main_split() -> void:
 	_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	_rows_vbox.add_child(_empty_lbl)
 
+	_btn_toggle_unknown = Button.new()
+	_btn_toggle_unknown.name = "BtnToggleUnknownPorts"
+	_btn_toggle_unknown.text = "展開未探明港口（0）"
+	_btn_toggle_unknown.visible = false
+	_btn_toggle_unknown.custom_minimum_size = Vector2(192.0, 30.0)
+	_btn_toggle_unknown.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn_toggle_unknown.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_toggle_unknown, [12, 4], "regular")
+	preload("res://ui/services/ui_motion.gd").attach_button_feedback(_btn_toggle_unknown)
+	_btn_toggle_unknown.pressed.connect(func() -> void:
+		_show_unknown_ports = not _show_unknown_ports
+		if not _last_data.is_empty():
+			update_data(_last_data))
+	r_body.add_child(_btn_toggle_unknown)
+
 	var f_div := UIInkDivider.new()
 	f_div.setup(_assets, 4, 2)
 	r_body.add_child(f_div)
@@ -483,6 +518,7 @@ func _ensure_pool(needed: int) -> void:
 func update_data(data: Dictionary) -> void:
 	if data.is_empty():
 		return
+	_last_data = data
 	if data.has("selected_good_id"):
 		_selected_good_id = String(data["selected_good_id"])
 	_coverage_lbl.text = String(data.get("coverage_text", ""))
@@ -492,20 +528,30 @@ func update_data(data: Dictionary) -> void:
 	if not goods_list.is_empty():
 		_ensure_good_chips(goods_list)
 
+	var known_cnt: int = int(data.get("reconcile_known_ports", 0))
+	var total_ports: int = int(data.get("total_ports", 0))
+	var is_full_map: bool = (total_ports > 0 and known_cnt >= total_ports)
+	if _r_title_lbl != null:
+		_r_title_lbl.text = ("全海圖 %d 港商訊來源明細" % total_ports) if is_full_map else ("已知 %d／%d 港商訊來源明細" % [known_cnt, total_ports])
+
 	var sc: Dictionary = data.get("summary_card", {}) as Dictionary
 	if _spec_title_lbls.size() >= 4 and _spec_val_lbls.size() >= 4:
 		_spec_title_lbls[0].text = String(sc.get("cell1_label", "貨品與基準價"))
 		_spec_val_lbls[0].text = String(sc.get("cell1_value", "—"))
-		_spec_title_lbls[1].text = String(sc.get("cell2_label", "全海圖已知總日產／總日耗"))
+		_spec_title_lbls[1].text = String(sc.get("cell2_label", "已知港日產／日耗"))
 		_spec_val_lbls[1].text = String(sc.get("cell2_value", "—"))
 		if _spec_sub_lbl != null:
 			_spec_sub_lbl.text = String(sc.get("cell2_sub", ""))
-		_spec_title_lbls[2].text = String(sc.get("cell3_label", "當下全圖已知均價"))
+		_spec_title_lbls[2].text = String(sc.get("cell3_label", "已知港有效均價"))
 		_spec_val_lbls[2].text = String(sc.get("cell3_value", "—"))
+		if _spec_sub3_lbl != null:
+			_spec_sub3_lbl.text = String(sc.get("cell3_sub", ""))
 		if sc.has("cell3_color") and sc["cell3_color"] is Color:
 			_spec_val_lbls[2].add_theme_color_override("font_color", sc["cell3_color"] as Color)
-		_spec_title_lbls[3].text = String(sc.get("cell4_label", "全圖急單缺口與最佳價差"))
+		_spec_title_lbls[3].text = String(sc.get("cell4_label", "急單缺口與最佳價差"))
 		_spec_val_lbls[3].text = String(sc.get("cell4_value", "—"))
+		if _spec_sub4_lbl != null:
+			_spec_sub4_lbl.text = String(sc.get("cell4_sub", ""))
 
 	var rec_days: int = int(data.get("chart_recorded_days", 0))
 	_chart_sub_lbl.text = "已記錄 %d 日走勢" % rec_days
@@ -513,7 +559,7 @@ func update_data(data: Dictionary) -> void:
 	_legend_lbl.text = (
 		"實線：本所公簿均價　虛線：本號私簿均價　細虛線：基準價"
 		if is_dual
-		else "實線：全圖已知均價　細虛線：基準價"
+		else ("實線：全圖有效均價　細虛線：基準價" if is_full_map else "實線：已知港均價　細虛線：基準價")
 	)
 	_chart.set_series(
 		data.get("chart_points", []) as Array,
@@ -525,18 +571,35 @@ func update_data(data: Dictionary) -> void:
 		"尚無商訊"
 	)
 
-	var rows: Array = (data.get("port_rows", data.get("rows", [])) as Array).duplicate()
-	_sort_port_rows(rows)
-	_empty_lbl.visible = rows.is_empty()
-	_ensure_pool(rows.size())
+	var all_rows: Array = (data.get("port_rows", data.get("rows", [])) as Array).duplicate()
+	_sort_port_rows(all_rows)
+	var known_rows: Array = []
+	var unknown_rows: Array = []
+	for rv in all_rows:
+		var rd: Dictionary = rv as Dictionary
+		if bool(rd.get("is_known", false)):
+			known_rows.append(rd)
+		else:
+			unknown_rows.append(rd)
+
+	var shown_rows: Array = all_rows if _show_unknown_ports else known_rows
+	if _btn_toggle_unknown != null:
+		if unknown_rows.is_empty():
+			_btn_toggle_unknown.visible = false
+		else:
+			_btn_toggle_unknown.visible = true
+			_btn_toggle_unknown.text = ("收合未探明港口（%d）" % unknown_rows.size()) if _show_unknown_ports else ("展開未探明港口（%d）" % unknown_rows.size())
+
+	_empty_lbl.visible = shown_rows.is_empty()
+	_ensure_pool(shown_rows.size())
 	for idx in range(_row_pool.size()):
 		var entry: Dictionary = _row_pool[idx]
 		var panel: PanelContainer = entry["panel"] as PanelContainer
-		if idx >= rows.size():
+		if idx >= shown_rows.size():
 			panel.visible = false
 			continue
 		panel.visible = true
-		var pr: Dictionary = rows[idx] as Dictionary
+		var pr: Dictionary = shown_rows[idx] as Dictionary
 		var lbls: Array[Label] = entry["labels"] as Array[Label]
 		var is_known: bool = bool(pr.get("is_known", false))
 		panel.modulate = Color(1.0, 1.0, 1.0, 1.0) if is_known else Color(1.0, 1.0, 1.0, 0.56)
@@ -671,6 +734,12 @@ func get_controls() -> Dictionary:
 		"scroll": _scroll,
 		"row_pool": _row_pool,
 		"footer_label": _footer_lbl,
+		"r_title_label": _r_title_lbl,
+		"btn_toggle_unknown": _btn_toggle_unknown,
+		"spec_sub_lbl": _spec_sub_lbl,
+		"spec_sub3_lbl": _spec_sub3_lbl,
+		"spec_sub4_lbl": _spec_sub4_lbl,
+		"spec_title_lbls": _spec_title_lbls,
 	}
 
 

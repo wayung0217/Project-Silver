@@ -313,15 +313,26 @@ func refresh() -> void:
 		for sg_v in specs:
 			var sg: Dictionary = sg_v as Dictionary
 			var chip := PanelContainer.new()
-			chip.tooltip_text = "特產：%s" % String(sg.get("name_zh", ""))
+			var sp_name: String = String(sg.get("name_zh", ""))
+			chip.tooltip_text = "特產：%s" % sp_name
 			chip.add_theme_stylebox_override("panel", _card_sb)
+			var chip_hb := HBoxContainer.new()
+			chip_hb.add_theme_constant_override("separation", 4)
+			chip.add_child(chip_hb)
 			var g_ic := TextureRect.new()
 			g_ic.texture = _assets.get_good_texture(String(sg.get("good_id", "")))
 			g_ic.custom_minimum_size = Vector2(20.0, 20.0)
 			g_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			g_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			g_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			g_ic.add_to_group("ui_decorative")
-			chip.add_child(g_ic)
+			chip_hb.add_child(g_ic)
+			var g_lbl := Label.new()
+			g_lbl.text = sp_name
+			g_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			g_lbl.add_theme_font_size_override("font_size", 12)
+			g_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+			chip_hb.add_child(g_lbl)
 			_spec_row.add_child(chip)
 
 	if not can_enter:

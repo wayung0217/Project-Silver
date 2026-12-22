@@ -129,6 +129,8 @@ var _preview_buy_row: HBoxContainer = null
 var _preview_buy_lbl: Label = null
 var _preview_sell_row: HBoxContainer = null
 var _preview_sell_lbl: Label = null
+var _preview_spot_vs_batch_lbl: Label = null
+var _preview_impact_warn_lbl: Label = null
 var _preview_transfer_lbl: Label = null
 
 # 右下卡：外港前三排行 ＋ 公開特產產地（素雅雙重朱絲框）
@@ -547,6 +549,7 @@ func _build_static_good_rows() -> void:
 		name_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		name_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		name_btn.custom_minimum_size = Vector2(0.0, 28.0)
 		name_btn.add_theme_font_override("font", _tb.bold_font())
 		name_btn.add_theme_font_size_override("font_size", 14)
 		name_btn.add_theme_color_override("font_color", INK_DARK)
@@ -839,6 +842,15 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_hold_wh_val_lbl = wh_cell["val"] as Label
 	hold_hb.add_child(wh_cell["card"] as Control)
 
+	_preview_spot_vs_batch_lbl = Label.new()
+	_preview_spot_vs_batch_lbl.name = "BatchSpotVsAvgLabel"
+	_preview_spot_vs_batch_lbl.visible = false
+	_preview_spot_vs_batch_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_spot_vs_batch_lbl.add_theme_font_size_override("font_size", 12)
+	_preview_spot_vs_batch_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_preview_spot_vs_batch_lbl)
+	pv.add_child(_preview_spot_vs_batch_lbl)
+
 	var buy_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Buy", INK_PROFIT)
 	_preview_buy_row = buy_row_d["row"] as HBoxContainer
 	_preview_buy_row.name = "BatchPreviewBuyRow"
@@ -852,6 +864,16 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_preview_sell_lbl = sell_row_d["label"] as Label
 	_preview_sell_lbl.name = "BatchPreviewSellLabel"
 	pv.add_child(_preview_sell_row)
+
+	_preview_impact_warn_lbl = Label.new()
+	_preview_impact_warn_lbl.name = "BatchPriceImpactWarningLabel"
+	_preview_impact_warn_lbl.visible = false
+	_preview_impact_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_impact_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	_preview_impact_warn_lbl.add_theme_font_size_override("font_size", 12)
+	_preview_impact_warn_lbl.add_theme_color_override("font_color", INK_LOSS)
+	_tb.apply_numeric_font(_preview_impact_warn_lbl)
+	pv.add_child(_preview_impact_warn_lbl)
 
 	_preview_transfer_lbl = Label.new()
 	_preview_transfer_lbl.name = "BatchPreviewTransferLabel"
@@ -1165,11 +1187,17 @@ func refresh() -> void:
 	var has_fl: bool = (fl != null)
 
 	var psum: Dictionary = _session.get_port_summary(_port_id)
-	var tax_txt: String = _session.city_trade_tax_text(_port_id)
+	var tax_txt: String = _session.city_effective_trade_tax_text(_port_id)
+	var tax_tip: String = _session.city_trade_tax_tooltip(_port_id)
 	_plaque.set_title(
 		"%s · 港口雙價市場" % String(psum.get("name_zh", _port_id)),
 		"貿易稅率 %s" % tax_txt
 	)
+	var sub_lbl: Label = _plaque.get_subtitle_label()
+	if sub_lbl != null:
+		sub_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		sub_lbl.tooltip_text = tax_tip
+	_plaque.tooltip_text = tax_tip
 
 	var ch_idx: int = CHANNEL_KEYS.find(_channel)
 	_channel_tab_bar.set_active_index(maxi(0, ch_idx), false)
@@ -1278,7 +1306,7 @@ func refresh() -> void:
 		r_lbl.tooltip_text = String(r["right_avg_cost_text"])
 
 	_urgent_wh_hint_lbl.visible = (_channel == GameSession.CHANNEL_MARKET_WH and any_urgent)
-	_counter_footer_lbl.text = "貨品（%d）· 點擊貨名檢視走勢 · 懸停雙牌可察看總額與明細" % visible_cnt
+	_counter_footer_lbl.text = "貨品（%d）· 四珠：少珠緊俏高價、多珠充裕低價 · 港存 0 件表示已售罄" % visible_cnt
 	_refresh_row_highlights()
 	_refresh_intel_panel()
 	_snap_market_scroll_height()
@@ -1409,8 +1437,16 @@ func _refresh_intel_panel() -> void:
 	_preview_sell_row.visible = not is_tr
 	_preview_transfer_lbl.visible = is_tr
 	if is_tr:
+		_preview_spot_vs_batch_lbl.visible = false
+		_preview_impact_warn_lbl.visible = false
 		_preview_transfer_lbl.text = String(prev.get("transfer_line_text", "—"))
 	else:
+		var sv_txt: String = String(prev.get("spot_vs_batch_text", ""))
+		_preview_spot_vs_batch_lbl.visible = not sv_txt.is_empty()
+		_preview_spot_vs_batch_lbl.text = sv_txt
+		var iw_txt: String = String(prev.get("price_impact_warning_text", ""))
+		_preview_impact_warn_lbl.visible = not iw_txt.is_empty()
+		_preview_impact_warn_lbl.text = iw_txt
 		_preview_buy_lbl.text = String(prev.get("buy_line_text", "—"))
 		_preview_sell_lbl.text = String(prev.get("sell_line_text", "—"))
 		var b_eff: int = int(prev.get("buy_eff_units", 0))

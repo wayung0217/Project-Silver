@@ -149,7 +149,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "開局籌備 · 商號立冊", "自訂商號、開局母港、起步本金與純商船座艦", true, false)
+	plaque.setup(_assets, _tb, "開局籌備 · 商號立冊", "自訂商號、開局母港、起步本金與民營商船座艦", true, false)
 	plaque.close_requested.connect(_on_cancel_pressed)
 	_root_vbox.add_child(plaque)
 	var title_lbl: Label = plaque.get_title_label()
@@ -324,7 +324,7 @@ func _build_ui() -> void:
 	right_col.add_theme_constant_override("separation", 10)
 	cols.add_child(right_col)
 
-	_add_section_header(right_col, "起步規模與初始座艦（限純商船）")
+	_add_section_header(right_col, "起步規模與初始座艦（僅限民營商船）")
 
 	var preset_hb := HBoxContainer.new()
 	preset_hb.name = "StartingPresetsRow"
@@ -408,7 +408,7 @@ func _build_ui() -> void:
 	silver_row.add_child(_silver_range_lbl)
 
 	var ship_hdr_lbl := Label.new()
-	ship_hdr_lbl.text = "初始座艦（僅限純商船，排除武裝商船與軍船）"
+	ship_hdr_lbl.text = "初始座艦（僅限民營商船，排除重型武裝戰艦）"
 	ship_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
 	ship_hdr_lbl.add_theme_font_size_override("font_size", 13)
 	ship_hdr_lbl.add_theme_color_override("font_color", INK_DARK)

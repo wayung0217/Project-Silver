@@ -31,6 +31,7 @@ const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const NavalCombatModal = preload("res://ui/world_map/naval_combat_modal.gd")
 const TavernModal = preload("res://ui/world_map/tavern_modal.gd")
 const BattleReportModal = preload("res://ui/world_map/battle_report_modal.gd")
+const DepartureConfirmPopup = preload("res://ui/world_map/departure_confirm_popup.gd")
 const NotificationFeed = preload("res://ui/world_map/notification_feed.gd")
 const CombatStatusTag = preload("res://ui/world_map/combat_status_tag.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
@@ -99,6 +100,8 @@ var _placeholder_modal: PlaceholderModal = null
 var _system_menu_modal: SystemMenuModal = null
 var _save_load_modal: SaveLoadModal = null
 var _dev_console_panel: DevConsolePanel = null
+var _departure_confirm_popup: DepartureConfirmPopup = null
+var _pending_departure: Dictionary = {}
 var _suppress_dev_panel_refresh: bool = false
 var _danger_plaque: Control = null
 var _danger_body_lbl: Label = null
@@ -177,7 +180,7 @@ func _build_scene_nodes() -> void:
 	_camera.enabled = true
 	_camera.limit_left = 0
 	_camera.limit_top = 0
-	_camera.limit_right = int(_map_w)
+	_camera.limit_right = int(_map_w) + int(round(float(_assets.fleet_sidebar_width()) / clampf(float(int(_session.layout().get("camera_min_zoom_percent", 45))) / 100.0, 0.25, 1.0)))
 	_camera.limit_bottom = int(_map_h)
 	var def_zoom: float = float(int(_session.layout().get("camera_default_zoom_percent", 90))) / 100.0
 	def_zoom = clampf(def_zoom, _min_zoom, _max_zoom)
@@ -377,6 +380,13 @@ func _build_scene_nodes() -> void:
 	_dev_console_panel.advance_days_requested.connect(_on_dev_advance_days_requested)
 	_dev_console_panel.naval_battle_triggered.connect(open_naval_combat_modal)
 	_dev_console_panel.fleet_hint_provider = func() -> String: return _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
+
+	_departure_confirm_popup = DepartureConfirmPopup.new()
+	_departure_confirm_popup.name = "DepartureConfirmPopup"
+	hud_root.add_child(_departure_confirm_popup)
+	_departure_confirm_popup.setup(_assets, _tb)
+	_departure_confirm_popup.confirm_requested.connect(func() -> void: confirm_pending_departure())
+	_departure_confirm_popup.cancel_requested.connect(func() -> void: _pending_departure.clear())
 
 	_build_toast_banner(hud_root, top_h, sb_w)
 	_build_stage2_hud(hud_root, top_h, sb_w)
@@ -988,7 +998,10 @@ func _set_camera_position(target_pos: Vector2) -> void:
 		vp_sz = Vector2(1920.0, 1080.0)
 	var half_w: float = (vp_sz.x * 0.5) / _camera.zoom.x
 	var half_h: float = (vp_sz.y * 0.5) / _camera.zoom.y
-	var cx: float = _map_w * 0.5 if half_w * 2.0 >= _map_w else clampf(target_pos.x, half_w, _map_w - half_w)
+	var sb_world_w: float = float(_assets.fleet_sidebar_width()) / _camera.zoom.x if _assets != null else 0.0
+	var east_pad_w: float = 96.0 / _camera.zoom.x
+	var max_world_x: float = _map_w + sb_world_w + east_pad_w
+	var cx: float = max_world_x * 0.5 if half_w * 2.0 >= max_world_x else clampf(target_pos.x, half_w, max_world_x - half_w)
 	var cy: float = _map_h * 0.5 if half_h * 2.0 >= _map_h else clampf(target_pos.y, half_h, _map_h - half_h)
 	_camera.position = Vector2(cx, cy)
 
@@ -1815,27 +1828,108 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		return {"ok": false, "action": "blocked_red_hull", "port_id": node_id, "fleet_id": fl.fleet_id, "message": warn_msg}
 
 	var cur_tick: int = world.current_tick()
+	var cooldown_reason: String = ""
+	var remaining_hours: int = 0
+	var cooldown_msg: String = ""
 	if fl.is_repairing(cur_tick):
-		var rem_rep: int = maxi(1, fl.repair_complete_tick - cur_tick)
-		var rep_msg: String = "%s 正在船塢維修中，剩餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
-		show_toast(rep_msg)
-		return {"ok": false, "action": "blocked_cooldown", "reason": "repairing", "remaining_hours": rem_rep, "message": rep_msg}
-
-	var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
-	if cur_tick < earliest:
-		var rem_stay: int = maxi(1, earliest - cur_tick)
-		var stay_msg: String = "%s 停泊整備未滿，剩餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_stay]
-		show_toast(stay_msg)
-		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}
+		cooldown_reason = "repairing"
+		remaining_hours = maxi(1, fl.repair_complete_tick - cur_tick)
+		cooldown_msg = "船塢修船中，尚餘 %d 小時方可離港" % remaining_hours
+	else:
+		var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
+		if cur_tick < earliest:
+			cooldown_reason = "min_stay"
+			remaining_hours = maxi(1, earliest - cur_tick)
+			cooldown_msg = "停泊整備中，尚餘 %d 小時方可離港" % remaining_hours
 
 	var use_wps: Array = _pending_reroute_waypoints.duplicate()
 	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
-	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, node_id, use_wps)
+	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
+	var light_extra_h: int = int(pv.get("lighterage_extra_ticks", 0))
+	var light_fee_raw: int = int(pv.get("lighterage_fee_raw", 0))
+	var can_depart_now: bool = cooldown_reason.is_empty()
+
+	_pending_departure = {
+		"fleet_id": fl.fleet_id,
+		"fleet_name": _session.fleet_display_name(fl),
+		"origin": cur_port,
+		"origin_zh": _session.node_name_zh(cur_port),
+		"destination": node_id,
+		"destination_zh": _session.node_name_zh(node_id),
+		"waypoints": use_wps,
+		"is_reroute": not use_wps.is_empty(),
+		"voyage_ticks": voy_ticks,
+		"voyage_text": _session.format_ticks_duration(voy_ticks),
+		"lighterage_extra_hours": light_extra_h,
+		"lighterage_fee_raw": light_fee_raw,
+		"lighterage_fee_text": _session.format_money_raw(light_fee_raw, GameSession.HUD_SILVER_DECIMALS),
+		"can_depart_now": can_depart_now,
+		"cooldown_reason": cooldown_reason,
+		"remaining_hours": remaining_hours,
+		"cooldown_message": cooldown_msg,
+	}
+	if _departure_confirm_popup != null:
+		_departure_confirm_popup.open_popup(_pending_departure)
+	return {
+		"ok": true,
+		"action": "confirm_departure",
+		"fleet_id": fl.fleet_id,
+		"origin": cur_port,
+		"destination": node_id,
+		"waypoints": use_wps,
+		"voyage_ticks": voy_ticks,
+		"lighterage_extra_hours": light_extra_h,
+		"lighterage_fee_raw": light_fee_raw,
+		"can_depart_now": can_depart_now,
+		"cooldown_reason": cooldown_reason,
+		"remaining_hours": remaining_hours,
+		"message": cooldown_msg if not can_depart_now else "",
+	}
+
+
+func confirm_pending_departure() -> Dictionary:
+	if _pending_departure.is_empty() or _session == null or not _session.is_ready():
+		return {"ok": false, "action": "noop", "message": "目前無待確認航次"}
+	var pend: Dictionary = _pending_departure.duplicate(true)
+	var fid: String = String(pend.get("fleet_id", ""))
+	var dest_id: String = String(pend.get("destination", ""))
+	var cur_port: String = String(pend.get("origin", ""))
+	var use_wps: Array = pend.get("waypoints", []) as Array
+	var world: World = _session.world()
+	var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(fid)
+	if fl == null:
+		cancel_pending_departure()
+		return {"ok": false, "action": "depart_failed", "message": "找不到指定船隊"}
+	if world.fleet_requires_mandatory_repair(fl):
+		cancel_pending_departure()
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		return {"ok": false, "action": "blocked_red_hull", "message": "船體耐久低於紅線，須先修船"}
+	var cur_tick: int = world.current_tick()
+	if fl.is_repairing(cur_tick):
+		var rem_rep: int = maxi(1, fl.repair_complete_tick - cur_tick)
+		var rep_msg: String = "%s 正在船塢維修中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		show_toast(rep_msg)
+		return {"ok": false, "action": "blocked_cooldown", "reason": "repairing", "remaining_hours": rem_rep, "message": rep_msg}
+	var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
+	if cur_tick < earliest:
+		var rem_stay: int = maxi(1, earliest - cur_tick)
+		var stay_msg: String = "%s 停泊整備未滿，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_stay]
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		show_toast(stay_msg)
+		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}
+
+	var pv: Dictionary = _session.preview_dispatch(fl, dest_id)
+	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, dest_id, use_wps)
 	if not bool(dep_res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_s: String = String(dep_res.get("error", "出航失敗"))
 		show_toast(err_s)
 		return {"ok": false, "action": "depart_failed", "message": err_s}
+
+	_pending_departure.clear()
+	if _departure_confirm_popup != null:
+		_departure_confirm_popup.close_popup(false)
 	AudioSvc.play_sfx_static("SFX_Ship_Depart")
 	_pending_reroute_waypoints.clear()
 
@@ -1847,23 +1941,37 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 	var dep_msg: String = "%s 已拔錨%s%s（預計航程 %s）" % [
 		_session.fleet_display_name(fl),
 		"繞航 " if not use_wps.is_empty() else "直航 ",
-		_session.node_name_zh(node_id),
+		_session.node_name_zh(dest_id),
 		_session.format_ticks_duration(voy_ticks),
 	]
 	if int(pv.get("lighterage_extra_ticks", 0)) > 0:
-		dep_msg += "｜含淺港駁船轉運 +%dh" % int(pv.get("lighterage_extra_ticks", 0))
+		dep_msg += "，含淺港駁船轉運，加時 %d 小時" % int(pv.get("lighterage_extra_ticks", 0))
 	show_toast(dep_msg)
 	return {
 		"ok": true,
 		"action": "departed",
 		"fleet_id": fl.fleet_id,
 		"origin": cur_port,
-		"destination": node_id,
+		"destination": dest_id,
 		"waypoints": use_wps,
 		"node_path": route_np,
 		"voyage_ticks": voy_ticks,
 		"message": dep_msg,
 	}
+
+
+func cancel_pending_departure() -> void:
+	_pending_departure.clear()
+	if _departure_confirm_popup != null:
+		_departure_confirm_popup.close_popup(false)
+
+
+func is_departure_confirm_open() -> bool:
+	return _departure_confirm_popup != null and _departure_confirm_popup.visible
+
+
+func get_departure_confirm_popup() -> DepartureConfirmPopup:
+	return _departure_confirm_popup
 
 
 func _is_system_overlay_open() -> bool:

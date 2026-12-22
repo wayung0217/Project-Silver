@@ -32,7 +32,7 @@ const DEFAULT_MODAL_H: int = 960
 const FRAME_MARGIN_PX: int = 36
 const LEFT_COL_WIDTH_PX: float = 446.0
 const SCROLL_GUTTER_PX: int = 16
-const DEFAULT_STOP_ACTION_QTY_UNITS: int = 10
+const DEFAULT_STOP_ACTION_QTY_UNITS: int = 20
 const MAX_ACTION_QTY_UNITS: int = 99999
 const ROUTE_NAME_MAX_CHARS: int = 24
 const QTY_INPUT_MAX_CHARS: int = 6
@@ -48,7 +48,7 @@ const INK_LOSS := Color("#8E261E")
 const INK_AMBER := Color("#8A5418")
 const INK_BRONZE := Color("#6E5229")
 const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
-const CARD_SELECTED_TINT := Color(0.91, 0.86, 0.76, 1.0)
+const CARD_SELECTED_TINT := Color(0.88, 0.80, 0.65, 1.0)
 const CARD_ZONE_TINT := Color(0.93, 0.90, 0.84, 1.0)
 
 const REPAIR_THR_OPTS: Array = [50, 60, 65, 70, 80, 90]
@@ -269,7 +269,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "自動循環航線", "五步靠港流水線 · 低點擊決策工作台", true, false)
+	_plaque.setup(_assets, _tb, "自動循環航線", "商船循環配載與自動靠港調度", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -945,8 +945,79 @@ func _render_left_status(data: Dictionary) -> void:
 		_edit_route_name.text = _draft_route_name
 		_syncing_controls = false
 	_render_loop_metrics()
+	_sync_toggle_guard_and_pause_status(data)
+
+
+func _draft_total_action_count() -> int:
+	var cnt: int = 0
+	for s_v in _draft_stops:
+		cnt += ((s_v as Dictionary).get("actions", []) as Array).size()
+	return cnt
+
+
+func _collect_draft_warnings() -> PackedStringArray:
+	var warns: PackedStringArray = PackedStringArray()
+	if _session == null or _draft_stops.is_empty():
+		return warns
+	var sold_or_unloaded: Dictionary = {}
+	for s_v in _draft_stops:
+		for a_v in ((s_v as Dictionary).get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				sold_or_unloaded[String(act.get("good_id", ""))] = true
+	for i in range(_draft_stops.size()):
+		var st: Dictionary = _draft_stops[i] as Dictionary
+		var pid: String = String(st.get("port_id", ""))
+		var p_zh: String = _session.node_name_zh(pid)
+		for a_v in (st.get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype != AutoRoute.ACTION_BUY_FROM_MARKET:
+				continue
+			var gid: String = String(act.get("good_id", ""))
+			var g_zh: String = _session.good_name_zh(gid)
+			var spot_r: int = _session.known_market_price_raw_for_port(pid, gid)
+			if spot_r > 0:
+				var p_res: Dictionary = _session.parse_price_limit_text_to_big_frac(String(act.get("price_limit_text", "")))
+				if bool(p_res.get("ok", false)) and p_res.get("big_frac", null) != null:
+					var BigFrac := preload("res://core/num/big_frac.gd")
+					var lim_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(p_res["big_frac"] as Array, BigFrac.from_int(_session.money_scale())))
+					if lim_raw < spot_r:
+						warns.append("%s買入「%s」限價 %s 低於已知市價 %s" % [
+							p_zh, g_zh,
+							_session.format_money_raw(lim_raw, 2),
+							_session.format_money_raw(spot_r, 2),
+						])
+			if not sold_or_unloaded.has(gid):
+				warns.append("%s買入「%s」後各站皆無賣出或卸棧動作" % [p_zh, g_zh])
+	return warns
+
+
+func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
 	if _btn_toggle != null:
-		_btn_toggle.text = "暫停巡航" if _draft_enabled else "啟用自動巡航"
+		var enough_stops: bool = _draft_stops.size() >= AutoRoute.MIN_ROUTE_STOPS
+		var enough_acts: bool = _draft_total_action_count() > 0
+		if _draft_enabled:
+			_btn_toggle.text = "暫停巡航"
+			_btn_toggle.disabled = false
+			_btn_toggle.tooltip_text = "暫停本船隊自動循環巡航"
+		else:
+			_btn_toggle.text = "啟用自動巡航"
+			var can_en: bool = enough_stops and enough_acts
+			_btn_toggle.disabled = not can_en
+			if not enough_stops:
+				_btn_toggle.tooltip_text = "請至少排入 2 個停靠港"
+			elif not enough_acts:
+				_btn_toggle.tooltip_text = "請至少在任一站點設定 1 項買賣或裝卸動作"
+			else:
+				_btn_toggle.tooltip_text = "儲存設定並啟用自動循環巡航"
+	var pause_zh: String = String(data.get("last_pause_reason_zh", "")).strip_edges()
+	var is_actually_enabled: bool = bool(data.get("enabled", false))
+	if not is_actually_enabled and not pause_zh.is_empty():
+		_set_status("已暫停（%s）" % pause_zh, true)
+	elif not _dirty and is_actually_enabled:
+		_set_status("已啟用", false)
 
 
 func _render_loop_metrics() -> void:
@@ -975,7 +1046,14 @@ func _render_port_options(data: Dictionary) -> void:
 	if _opt_add_port == null or _opt_add_port.get_popup().visible:
 		return
 	var ports: Array = data.get("port_options", []) as Array
-	if _opt_add_port.item_count != ports.size():
+	var same: bool = (_opt_add_port.item_count == ports.size())
+	if same:
+		for i in range(ports.size()):
+			var p_chk: Dictionary = ports[i] as Dictionary
+			if String(_opt_add_port.get_item_metadata(i)) != String(p_chk["city_id"]):
+				same = false
+				break
+	if not same:
 		_opt_add_port.clear()
 		for i in range(ports.size()):
 			var p: Dictionary = ports[i] as Dictionary
@@ -1079,7 +1157,9 @@ func _render_stop_chain() -> void:
 				sell_cnt += 1
 			else:
 				buy_cnt += 1
-		(slot["counts"] as Label).text = "卸賣（%d） 裝買（%d）" % [sell_cnt, buy_cnt]
+		var counts_lbl: Label = slot["counts"] as Label
+		counts_lbl.text = "卸賣（%d） 裝買（%d）" % [sell_cnt, buy_cnt]
+		counts_lbl.add_theme_color_override("font_color", INK_DARK if is_sel else INK_SUB)
 		(slot["btn_up"] as Button).disabled = (i == 0)
 		(slot["btn_dn"] as Button).disabled = (i == need - 1)
 
@@ -1432,7 +1512,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			chk_cb.text = "保本+5%"
 			chk_cb.button_pressed = bool(act.get("protect_cost_basis", false))
 			chk_cb.add_theme_font_size_override("font_size", 14)
-			chk_cb.tooltip_text = "啟用時以船艙含稅平均成本加 5% 作為最低稅後賣出底價"
+			chk_cb.tooltip_text = "開啟後若賣價低於成本+5%將暫停出售，批量較大時可能造成壓艙"
 			chk_cb.toggled.connect(func(v: bool) -> void:
 				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["protect_cost_basis"] = v
 				_dirty = true)
@@ -1554,35 +1634,34 @@ func _quick_sell_goods(gids: Array) -> void:
 			"unlimited_qty": true,
 			"qty_units": 0,
 			"price_limit_text": "",
-			"protect_cost_basis": true,
+			"protect_cost_basis": false,
 			"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 		})
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func _quick_buy_good(gid: String) -> void:
 	if _draft_stops.is_empty() or gid.is_empty():
 		return
-	var base_txt: String = "10.00"
-	for g_v in (_last_data.get("good_options", []) as Array):
-		var g: Dictionary = g_v as Dictionary
-		if String(g.get("good_id", "")) == gid:
-			base_txt = String(g.get("base_price_text", "10.00"))
-			break
+	var cur_pid: String = String((_draft_stops[_selected_stop_idx] as Dictionary).get("port_id", ""))
+	var buy_px_txt: String = _session.suggest_auto_route_buy_limit_text(cur_pid, gid) if _session != null else "10.00"
+	var def_qty: int = _session.default_auto_route_buy_qty_units(_fleet_id) if _session != null else DEFAULT_STOP_ACTION_QTY_UNITS
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
 		"good_id": gid,
-		"unlimited_qty": true,
-		"qty_units": 0,
-		"price_limit_text": base_txt,
+		"unlimited_qty": false,
+		"qty_units": def_qty,
+		"price_limit_text": buy_px_txt,
 		"protect_cost_basis": false,
 		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 	})
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func _on_add_other_good_buy() -> void:
@@ -1596,23 +1675,29 @@ func _add_typed_action(atype: String) -> void:
 		return
 	var g_opts: Array = _last_data.get("good_options", []) as Array
 	var gid: String = String((g_opts[0] as Dictionary)["good_id"]) if not g_opts.is_empty() else "grain"
-	var base_txt: String = String((g_opts[0] as Dictionary).get("base_price_text", "10.00")) if not g_opts.is_empty() else ""
+	var cur_pid: String = String((_draft_stops[_selected_stop_idx] as Dictionary).get("port_id", ""))
+	var is_buy: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET)
+	var px_txt: String = ""
+	if is_buy:
+		px_txt = _session.suggest_auto_route_buy_limit_text(cur_pid, gid) if _session != null else "10.00"
+	var def_qty: int = _session.default_auto_route_buy_qty_units(_fleet_id) if _session != null else DEFAULT_STOP_ACTION_QTY_UNITS
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": atype,
 		"good_id": gid,
-		"unlimited_qty": true,
-		"qty_units": 0,
-		"price_limit_text": base_txt if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "",
+		"unlimited_qty": not is_buy,
+		"qty_units": def_qty if is_buy else 0,
+		"price_limit_text": px_txt,
 		"fill_up_enabled": false,
 		"fill_up_to_units": 50,
 		"keep_floor_enabled": false,
 		"keep_floor_units": 20,
-		"protect_cost_basis": (atype == AutoRoute.ACTION_SELL_TO_MARKET),
+		"protect_cost_basis": false,
 		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 	})
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func _nudge_action_price(stop_idx: int, action_idx: int, pct_delta: int) -> void:
@@ -1734,6 +1819,7 @@ func add_stop(port_id: String = "") -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_render_loop_metrics()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func move_stop(idx: int, delta: int) -> void:
@@ -1759,6 +1845,7 @@ func delete_stop(idx: int) -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_render_loop_metrics()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func add_action(stop_idx: int) -> void:
@@ -1778,10 +1865,12 @@ func remove_action(stop_idx: int, action_idx: int) -> void:
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dictionary:
 	var target_en: bool = _draft_enabled if force_enable == null else bool(force_enable)
+	var warns: PackedStringArray = _collect_draft_warnings()
 	var spec: Dictionary = get_draft_snapshot()
 	spec["enabled"] = target_en
 	spec["preserve_pnl"] = preserve_pnl
@@ -1795,8 +1884,12 @@ func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dict
 	_dirty = false
 	_draft_enabled = target_en
 	_reload_from_session(true)
-	_set_status(String(r.get("message", "已儲存自動航線")), false)
-	world_state_mutated.emit(String(r.get("message", "")))
+	var base_msg: String = String(r.get("message", "已儲存自動航線"))
+	if not warns.is_empty():
+		_set_status("%s（提醒：%s）" % [base_msg, "；".join(warns)], true)
+	else:
+		_set_status(base_msg, false)
+	world_state_mutated.emit(base_msg)
 	return r
 
 

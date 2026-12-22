@@ -1128,3 +1128,29 @@
   1. `ui_audio_settings_grid.gd` 初版引用不存在之 `UI_Row_Strip_Light` 貼圖鍵，改用核定之 `ThemeBuilder.make_recessed_card_stylebox()` 後零警告。
   2. `world_map_screen.gd` 新增之 `_check_player_fleet_arrival_sfx()` 初版誤用 `World.MultiCityWorld` 與 `player_fleets()`，修正為 `World` 與 `list_fleets()` 過濾 `PLAYER` 業主後 4 支回歸測試全綠。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫與 `m6_ui_smoke_runner.gd` 等未改動分片交由 `.github/workflows/godot-visual-ci.yml` 雲端把關；實機人耳試聽音量平衡與淡入淡出聽感待製作人本機驗收。
+
+## 2026-12-22｜G11-Playtest-UX-Fixes（半年試玩 UX／資訊透明度與防呆全面修復：雙價均價預覽・自動航線預設重做・牙行口徑誠實化・右鍵出航確認小框・帳房與文案統一）
+- **背景與命名對齊**：由製作人確認自 `G10-Audio-System`（`f8d7b80`）切出新分支 `G11-Playtest-UX-Fixes`（原計畫 G9E 順延為 G11），新增之出航確認小框與通知關閉按鈕沿用 G10 核定音效；凍結保護區維持 `0` 修改。
+- **內容**：
+  1. **批次一（核心決策止血）**：
+     - **市場透明度與批量防呆（`market_trade_modal.gd`、`game_session.gd`）**：詳情區並排「單件現價」與「批量預估均價」，偏離 `>= 5%`（命名常數 `BATCH_PRICE_IMPACT_WARN_PCT`）顯示白話警示；部分成交回饋改列實際成交件數與截斷原因；買賣鈕禁用 Tooltip 指向單一真實阻擋原因；貨名點擊高度 `>= 28px` 並補齊四珠與零港存已售罄圖例；表頭改顯實質貿易稅率並附基礎／階級折扣 Tooltip。
+     - **自動航線預設與防呆（`auto_route_modal.gd`、`game_session.gd`）**：新增買入改採已知市價上浮 15% 作為預設限價、`unlimited_qty = false`（依船隊總艙容純整數比例，限制 15～30 件）；新增賣出預設 `protect_cost_basis = false` 並附說明；站點下拉依航程由近到遠排序；站點 `< 2` 或無動作時禁用「啟用自動巡航」，儲存時提示低於市價買入與缺後續賣出／卸棧動作；空跑暫停日誌與通知明列受阻站點／貨品／原因，狀態燈正確同步為「已暫停（原因）」。
+     - **牙行口徑誠實化與開局收斂（`macro_stats_table_view.gd`、`game_session.gd`）**：2×2 規格卡同框揭露覆蓋港數、平均延遲與最舊天數；未全知時改稱「已知 N 港日產／日耗」、「已知港有效均價」；有效算術均價剔除日產 0 且日耗 0 之地板價空港（全空時退回並標註）；最佳價差附上兩端時效與「未計航程、商稅與批量價格衝擊」提示；逐港明細表預設折疊未探明港口（`展開未探明港口（N）`）。
+     - **右鍵外港出航確認小框與整備提前揭露（新增 `departure_confirm_popup.gd`，更新 `world_map_screen.gd`、`fleet_sidebar.gd`）**：通過危船禁航檢查後改彈繼承 `ThemeBuilder` 與 `UIMotion` 之確認小框，顯示船隊名、起訖港、中文航程、淺港駁船加時與規費（`0.00 兩`）及整備／修船冷卻攔截；側欄停泊狀態列提前顯示「整備中／修船中（尚餘 N 小時）」。
+  2. **批次二（數字公信力、文案統一與版面收斂）**：
+     - **帳房口徑與負零清理（`accounting_modal.gd`、`game_session.gd`）**：「期初以來淨增減」改採帳面資產總值淨變動（副標並列期初本金與現金變動）；統一 `_strip_negative_zero()` 與 `format_signed_money_raw(-val)` 消除 `-0.00 兩`；停泊／在航統一改稱「船艙貨」。
+     - **文案、稅率與符號一致性**：`city_interior_view.gd` 與 `market_trade_modal.gd` 統一顯示實質貿易稅率並啟用 Tooltip 懸停；`new_game_setup_modal.gd` 修正為「僅限民營商船（排除重型武裝戰艦）」；維修鈕移除負號改為「修滿（X 兩）」「緊急賒修（X 兩）」；側欄過濾 `qty_raw <= 0` 殘留行；清除 `｜`、`+8h` 與工程化副標題。
+     - **版面與通知體驗**：側欄 `UIPhysicalBar` 補齊 `船況`／`艙容` 標籤並確保底部「水手日薪」附註無裁切；港口彈窗特產圖示旁補短貨名；地圖右界預留東側港口避開右側船隊欄；`notification_feed.gd` 支援同船隊同類空跑通知原地去重計次、超過 7 遊戲日自動歸檔、`關閉` 與 `清除未讀` 按鈕。
+- **已執行並通過（本地）**：
+  - 專項測試：`g11_playtest_ux_fixes_smoke.gd` **54/54 PASS**（最終 4 檔微調與市場實質稅率修正後已重跑通過）。
+  - 零浮點與相關回歸（於最終 4 檔視覺微調前跑通）：`check_strict_json.gd` **10/10 PASS**、Python 零浮點 JSON **10/10 PASS**、`m6_batch2_seamap_smoke.gd` PASS、`g9c_stage3_dual_ledger_and_market_smoke.gd` PASS、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` PASS、`g7b_batch2_industry_warehouse_ui_smoke.gd` PASS、`m6_ui_smoke_runner.gd` PASS（`day=26, redlines=0`）。
+  - 雙解析度（`1920×1080`／`2560×1440`）三態（`empty/normal/stress`）視覺 X 光閘門：
+    - `accounting`、`auto_route_logistics`、`city_interior`、`fleet_sidebar`、`new_game_setup`（第 1 輪）：全部 **PASS (6/6 YES)、`xray_defects=0, flat=0, kv_gt3=0`**。
+    - `auto_route`、`broker_guild`、`accounting_private_intel`、`world_map_hud`（第 2 輪微調後）：**PASS (6/6 YES)、`xray_defects=0, flat=0, blacklist=0, kv_gt3=0`**。
+    - `market_trade`（實質稅率修正後複檢）：**6/6 PASS (6/6 YES)、`xray_defects=0, flat=0, blacklist=0, kv_gt3=0`**；已用 `view_file` 親眼檢視實機截圖與 `_xray.png`。
+  - 倉庫地圖：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（380 行）。
+- **踩坑與修正（皆於本地提交前攔截）**：
+  1. `view_file` 目視檢查 `broker_guild_1920x1080_normal.png` 發現右上表格標題仍停留在舊文字（因 `macro_stats_table_view.gd` 殘留區域變數 `var r_title` 導致 `_r_title_lbl` 為空），修復後正常顯示 `已知 4／18 港商訊來源明細`。
+  2. 首輪視覺閘門攔截 4 處審美規則：`market_trade` 頁腳出現黑名單詞「無現貨」（改為「已售罄」）、`auto_route` 選中站點卡片對比度 `3.90:1`（調整底色與字色達標 `>= 4.5:1`）、`BtnToggleUnknownPorts` 與通知按鈕字級未達 `14px`（統一升級 `14px`）。
+  3. 第 2 輪目視檢查 `market_trade_1920x1080_normal.png` 發現表頭仍顯示基礎稅率 `貿易稅率 2%`，而 `auto_route` 顯示實質稅率 `商稅 1.60%`；修正 `market_trade_modal.gd` 改呼 `city_effective_trade_tax_text()` 並補掛 Tooltip，同步於 `city_interior_view.gd` 補齊 `_banner_sub.mouse_filter = Control.MOUSE_FILTER_PASS`；複檢 `market_trade` 截圖確認顯示 `貿易稅率 1.6%` 且 6/6 全綠。
+- **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫、未改動分片回歸測試與 `396,301` 項 `golden_runner.gd` 黃金對照交由 `.github/workflows/godot-visual-ci.yml` 雲端把關；最終微調後未在本地重跑全部舊回歸測試（交 CI 驗證）；實機人耳音效聽感與長天數人工試玩待製作人本機驗收。

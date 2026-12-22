@@ -500,12 +500,15 @@ func refresh() -> void:
 
 	_banner_icon.texture = _assets.get_port_texture(int(ci.get("port_tier", 1)))
 	_banner_title.text = "%s城內" % String(ci.get("name_zh", _city_id))
-	_banner_sub.text = "%s · %s · 港稅 %s · 人口 %s" % [
+	var eff_tax_txt: String = _session.city_effective_trade_tax_text(_city_id)
+	_banner_sub.text = "%s　%s　實質港稅 %s　人口 %s" % [
 		String(ci.get("port_tier_label", "商港")),
 		String(ci.get("depth_label_zh", "")),
-		String(ci.get("tax_text", "2%")),
+		eff_tax_txt,
 		String(ci.get("total_population_text", "0 人")),
 	]
+	_banner_sub.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_sub.tooltip_text = _session.city_trade_tax_tooltip(_city_id)
 
 	if _building_sub_labels.has("bldg_city_housing"):
 		(_building_sub_labels["bldg_city_housing"] as Label).text = "城內 %d 棟 · 城情" % int(bc.get("housing", 0))

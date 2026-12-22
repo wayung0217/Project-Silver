@@ -31,6 +31,7 @@ var _tb: ThemeBuilder = null
 var _banners: Dictionary = {}
 var _dying: Array = []
 var _more_lbl: Label = null
+var _btn_clear_all: Button = null
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -44,14 +45,26 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_more_lbl.visible = false
 	add_child(_more_lbl)
 
+	_btn_clear_all = Button.new()
+	_btn_clear_all.name = "BtnClearAllNotices"
+	_btn_clear_all.text = "清除未讀"
+	_btn_clear_all.visible = false
+	_btn_clear_all.custom_minimum_size = Vector2(102.0, 28.0)
+	_btn_clear_all.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_clear_all, [10, 3], "regular")
+	UIMotion.attach_button_feedback(_btn_clear_all)
+	_btn_clear_all.pressed.connect(clear_all_unread)
+	add_child(_btn_clear_all)
+
 
 func _slot_pos(idx: int) -> Vector2:
 	return Vector2(0.0, float(idx * (BANNER_H_PX + BANNER_GAP_PX)))
 
 
 func _make_banner(n: Dictionary) -> PanelContainer:
+	var nid: int = int(n["nid"])
 	var p := PanelContainer.new()
-	p.name = "NoticeBanner_%d" % int(n["nid"])
+	p.name = "NoticeBanner_%d" % nid
 	var si: Array[int] = _assets.frame_safe_inset(BANNER_KEY)
 	p.add_theme_stylebox_override("panel", _assets.build_configured_stylebox(BANNER_KEY, [si[0], si[2], si[1], si[3]]))
 	p.custom_minimum_size = Vector2(float(BANNER_W_PX), float(BANNER_H_PX))
@@ -62,23 +75,56 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	vb.add_theme_constant_override("separation", 2)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(vb)
+
+	var top_hb := HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 6)
+	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(top_hb)
+
 	var t := Kit.make_label(String(n["title"]), TITLE_FS_PX, _assets.color_of(TITLE_INK_KEY), _tb, true)
 	t.name = "NoticeTitle"
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(t)
+	top_hb.add_child(t)
+
+	var btn_x := Button.new()
+	btn_x.name = "BtnCloseNotice_%d" % nid
+	btn_x.text = "關閉"
+	btn_x.custom_minimum_size = Vector2(56.0, 24.0)
+	btn_x.focus_mode = Control.FOCUS_NONE
+	btn_x.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_x, [6, 2])
+	UIMotion.attach_button_feedback(btn_x)
+	btn_x.pressed.connect(func() -> void: dismiss(nid))
+	top_hb.add_child(btn_x)
+
 	var b := Kit.make_label(String(n["body"]), BODY_FS_PX, _assets.color_of(BODY_INK_KEY), _tb)
 	b.name = "NoticeBody"
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.clip_text = true
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(b)
-	p.gui_input.connect(_on_banner_input.bind(int(n["nid"])))
+	p.gui_input.connect(_on_banner_input.bind(nid))
 	return p
 
 
 func _on_banner_input(ev: InputEvent, nid: int) -> void:
 	if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		activate(nid)
+
+
+## 單筆關閉：僅標為已讀並播放 G10 按鈕音效，不開啟目標彈窗。
+func dismiss(nid: int) -> void:
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	_session.notice_mark_read(nid)
+	refresh()
+
+
+## 一鍵清除未讀。
+func clear_all_unread() -> void:
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	_session.notices_mark_all_read()
+	refresh()
 
 
 ## 點擊或程式觸發：標為已讀並通知上層開啟對應目標。
@@ -119,6 +165,12 @@ func refresh() -> void:
 				AudioSvc.play_sfx_static("SFX_Notice_Alert")
 		else:
 			var ex: PanelContainer = _banners[nid]
+			var tl: Label = ex.find_child("NoticeTitle", true, false) as Label
+			if tl != null:
+				tl.text = String(n["title"])
+			var bl: Label = ex.find_child("NoticeBody", true, false) as Label
+			if bl != null:
+				bl.text = String(n["body"])
 			if ex.position != pos and not ex.has_meta(UIMotion.META_TWEEN):
 				ex.position = pos
 			ex.set_meta(UIMotion.META_BASE_POS, pos)
@@ -132,9 +184,13 @@ func refresh() -> void:
 			else:
 				_dying.append(old)
 	var hidden_n: int = unread.size() - shown.size()
+	var foot_pos: Vector2 = _slot_pos(shown.size())
 	_more_lbl.visible = hidden_n > 0
 	_more_lbl.text = "另有未讀（%d）" % hidden_n
-	_more_lbl.position = _slot_pos(shown.size())
+	_more_lbl.position = foot_pos + Vector2(0.0, 4.0)
+	if _btn_clear_all != null:
+		_btn_clear_all.visible = unread.size() >= 2
+		_btn_clear_all.position = foot_pos + Vector2(float(BANNER_W_PX) - 102.0, 0.0)
 
 
 func banner_count() -> int:
@@ -143,3 +199,7 @@ func banner_count() -> int:
 
 func get_banner(nid: int) -> Control:
 	return _banners.get(nid, null) as Control
+
+
+func get_clear_all_button() -> Button:
+	return _btn_clear_all

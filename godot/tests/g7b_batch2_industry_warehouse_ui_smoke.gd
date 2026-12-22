@@ -375,8 +375,10 @@ func _run_all() -> void:
 	var earliest_dep: int = pf1.earliest_departure_tick(session.port_min_stay_ticks())
 	while world.current_tick() < earliest_dep:
 		session.step_tick()
-	var dep_rc: Dictionary = screen.call("handle_map_right_click", TEST_TARGET_PORT)
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "自香港右鍵福州應即刻啟航")
+	var dep_ask: Dictionary = screen.call("handle_map_right_click", TEST_TARGET_PORT)
+	_assert_eq_str(String(dep_ask.get("action", "")), "confirm_departure", "自香港右鍵福州應彈出出航確認框")
+	var dep_rc: Dictionary = screen.call("confirm_pending_departure")
+	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
 
 	var arrived_fz: bool = false
 	for _t in range(MAX_SAIL_TICKS):

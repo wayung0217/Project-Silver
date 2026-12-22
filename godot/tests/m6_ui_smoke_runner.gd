@@ -729,8 +729,10 @@ func _phase_b1_popup_toast_and_market() -> void:
 	while world.current_tick() < earliest and cw < MAX_COOL_WAIT_TICKS:
 		_assert_true(bool(session.step_tick().get("advanced", false)), "推進修船冷卻應成功")
 		cw += 1
-	var dep_rc: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "滿冷卻右鍵廣州應即刻啟航")
+	var dep_ask: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
+	_assert_eq_str(String(dep_ask.get("action", "")), "confirm_departure", "滿冷卻右鍵廣州應彈出出航確認框")
+	var dep_rc: Dictionary = _map_screen.call("confirm_pending_departure")
+	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
 	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "海圖應高亮廣州航線")
 
 	var arrived: bool = false

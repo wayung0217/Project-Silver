@@ -700,18 +700,23 @@ func _render_overview_page() -> void:
 	var ws_wage_raw: int = int(owner_b.get("workshop_wages_raw", 0))
 	var land_rent_raw: int = int(owner_b.get("land_rent_raw", 0))
 
+	var net_worth_delta_raw: int = net_worth_raw - open_raw
+	var cash_delta_raw: int = end_raw - open_raw
 	_add_kpi_card(
 		_overview_kpi_grid,
 		"期初以來淨增減",
-		"%s 兩" % _session.format_signed_money_raw(end_raw - open_raw, MONEY_DECIMALS),
-		"期初本金 %s 兩" % _session.format_money_raw(open_raw, MONEY_DECIMALS),
-		_profit_color(end_raw - open_raw)
+		"%s 兩" % _session.format_signed_money_raw(net_worth_delta_raw, MONEY_DECIMALS),
+		"期初本金 %s 兩（現金變動 %s 兩）" % [
+			_session.format_money_raw(open_raw, MONEY_DECIMALS),
+			_session.format_signed_money_raw(cash_delta_raw, MONEY_DECIMALS),
+		],
+		_profit_color(net_worth_delta_raw)
 	)
 	_add_kpi_card(
 		_overview_kpi_grid,
 		"帳面資產總值",
 		"%s 兩" % _session.format_money_raw(net_worth_raw, MONEY_DECIMALS),
-		"商棧 %s · 在途 %s" % [_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS)],
+		"商棧 %s · 船艙貨 %s" % [_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS)],
 		INK_DARK
 	)
 	_add_kpi_card(
@@ -732,9 +737,9 @@ func _render_overview_page() -> void:
 	if _income_stmt != null:
 		_income_stmt.update_values(
 			"%s 兩" % _session.format_money_raw(rev_raw, MONEY_DECIMALS),
-			"-%s 兩" % _session.format_money_raw(cogs_raw, MONEY_DECIMALS),
+			"%s 兩" % _session.format_signed_money_raw(-cogs_raw, MONEY_DECIMALS),
 			"%s 兩" % _session.format_signed_money_raw(gp_raw, MONEY_DECIMALS),
-			"-%s 兩" % _session.format_money_raw(opex_raw, MONEY_DECIMALS),
+			"%s 兩" % _session.format_signed_money_raw(-opex_raw, MONEY_DECIMALS),
 			"含港稅、薪資、修船、駁船、工資與地租共 6 項",
 			"%s 兩" % _session.format_signed_money_raw(op_net_raw, MONEY_DECIMALS),
 			1 if op_net_raw > 0 else (-1 if op_net_raw < 0 else 0),
@@ -742,19 +747,19 @@ func _render_overview_page() -> void:
 			1 if gp_raw > 0 else (-1 if gp_raw < 0 else 0)
 		)
 		_income_stmt.update_expense_breakdown([
-			{"label": "貿易港稅", "value_text": "-%s 兩" % _session.format_money_raw(tax_raw, MONEY_DECIMALS)},
-			{"label": "水手薪資", "value_text": "-%s 兩" % _session.format_money_raw(crew_raw, MONEY_DECIMALS)},
-			{"label": "船體修繕", "value_text": "-%s 兩" % _session.format_money_raw(repair_raw, MONEY_DECIMALS)},
-			{"label": "淺港駁船", "value_text": "-%s 兩" % _session.format_money_raw(light_raw, MONEY_DECIMALS)},
-			{"label": "工坊工資", "value_text": "-%s 兩" % _session.format_money_raw(ws_wage_raw, MONEY_DECIMALS)},
-			{"label": "宅地地租", "value_text": "-%s 兩" % _session.format_money_raw(land_rent_raw, MONEY_DECIMALS)},
+			{"label": "貿易港稅", "value_text": "%s 兩" % _session.format_signed_money_raw(-tax_raw, MONEY_DECIMALS)},
+			{"label": "水手薪資", "value_text": "%s 兩" % _session.format_signed_money_raw(-crew_raw, MONEY_DECIMALS)},
+			{"label": "船體修繕", "value_text": "%s 兩" % _session.format_signed_money_raw(-repair_raw, MONEY_DECIMALS)},
+			{"label": "淺港駁船", "value_text": "%s 兩" % _session.format_signed_money_raw(-light_raw, MONEY_DECIMALS)},
+			{"label": "工坊工資", "value_text": "%s 兩" % _session.format_signed_money_raw(-ws_wage_raw, MONEY_DECIMALS)},
+			{"label": "宅地地租", "value_text": "%s 兩" % _session.format_signed_money_raw(-land_rent_raw, MONEY_DECIMALS)},
 		])
 
 	if _non_op_note_lbl != null:
 		_non_op_note_lbl.text = "附註 · 業外淨收支：%s 兩" % _session.format_signed_money_raw(non_op_raw, MONEY_DECIMALS)
 
 	_add_asset_card(_asset_cards_grid, "商棧存貨帳面值", "%s 兩" % _session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), "各港本號商棧庫存折價")
-	_add_asset_card(_asset_cards_grid, "在途船貨帳面值", "%s 兩" % _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS), "全船隊貨艙載貨折價")
+	_add_asset_card(_asset_cards_grid, "船艙貨帳面值", "%s 兩" % _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS), "全船隊貨艙載貨折價")
 	_add_asset_card(_asset_cards_grid, "艦船編制", "艦船（%d）" % ship_cnt, "總艙容 %d 格" % cap_int)
 	_add_asset_card(_asset_cards_grid, "已設分棧", "商棧（%d）" % wh_cnt, "覆蓋母港與外港分號")
 	_add_asset_card(_asset_cards_grid, "自有民居", "民居（%d）" % house_cnt, "依日結算租金與地租")
@@ -804,7 +809,7 @@ func _render_overview_page() -> void:
 				d_nm_l.add_theme_color_override("font_color", INK_DARK)
 				d_vb.add_child(d_nm_l)
 				var d_mid_l := Label.new()
-				d_mid_l.text = "營收 %s · 費用 -%s" % [_session.format_money_raw(d_rev, MONEY_DECIMALS), _session.format_money_raw(d_opx, MONEY_DECIMALS)]
+				d_mid_l.text = "營收 %s · 費用 %s" % [_session.format_money_raw(d_rev, MONEY_DECIMALS), _session.format_signed_money_raw(-d_opx, MONEY_DECIMALS)]
 				d_mid_l.clip_text = true
 				d_mid_l.add_theme_font_size_override("font_size", 12)
 				d_mid_l.add_theme_color_override("font_color", INK_SUB)

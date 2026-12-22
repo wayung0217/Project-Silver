@@ -216,11 +216,18 @@ func _run_all() -> void:
 	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "修離紅線後危船木牌應自動關閉")
 
 	var cool_rc: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
-	_assert_true(not bool(cool_rc.get("ok", true)), "維修中右鍵外港應受冷卻攔截")
-	_assert_eq_str(String(cool_rc.get("action", "")), "blocked_cooldown", "維修中應回傳 blocked_cooldown")
-	_assert_eq_str(String(cool_rc.get("reason", "")), "repairing", "冷卻原因應為 repairing")
+	_assert_true(bool(cool_rc.get("ok", false)), "維修中右鍵外港應開啟出航確認框")
+	_assert_eq_str(String(cool_rc.get("action", "")), "confirm_departure", "維修中應回傳 confirm_departure")
+	_assert_true(not bool(cool_rc.get("can_depart_now", true)), "維修中確認框應標示不可立即出航")
+	_assert_eq_str(String(cool_rc.get("cooldown_reason", "")), "repairing", "冷卻原因應為 repairing")
 	_assert_true(int(cool_rc.get("remaining_hours", 0)) > 0, "應回傳剩餘小時數")
+	var dep_popup: Control = map_screen.call("get_departure_confirm_popup") as Control
+	var dep_ctrls: Dictionary = dep_popup.call("get_controls") as Dictionary
+	_assert_true((dep_ctrls["btn_confirm"] as Button).disabled, "維修冷卻中確認出航鈕應禁用")
+	var cool_blk: Dictionary = map_screen.call("confirm_pending_departure")
+	_assert_true(not bool(cool_blk.get("ok", true)), "維修中強制確認應被攔截")
 	_assert_true("小時方可離港" in String(map_screen.call("last_toast_message")), "冷卻提示應含「小時方可離港」")
+	map_screen.call("cancel_pending_departure")
 
 	var earliest: int = pf.earliest_departure_tick(session.port_min_stay_ticks())
 	var waited: int = 0
@@ -229,9 +236,12 @@ func _run_all() -> void:
 		waited += 1
 	map_screen.call("refresh_ui")
 
-	var dep_rc: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
-	_assert_true(bool(dep_rc.get("ok", false)), "滿冷卻後右鍵崖州應即刻啟航: %s" % str(dep_rc.get("message", "")))
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "應回傳 departed")
+	var dep_ask: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
+	_assert_eq_str(String(dep_ask.get("action", "")), "confirm_departure", "滿冷卻右鍵崖州應彈出出航確認框")
+	_assert_true(bool(dep_ask.get("can_depart_now", false)), "滿冷卻應允許確認出航")
+	var dep_rc: Dictionary = map_screen.call("confirm_pending_departure")
+	_assert_true(bool(dep_rc.get("ok", false)), "點擊確認出航後應啟航: %s" % str(dep_rc.get("message", "")))
+	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認後應回傳 departed")
 	_assert_eq_str(pf.status, Fleet.STATUS_SAILING, "啟航後船隊狀態應轉為 sailing")
 	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "啟航後大海圖應高亮航線")
 	var badge_s: Dictionary = session.fleet_status_badge(pf)
@@ -275,10 +285,14 @@ func _run_all() -> void:
 	map_screen.call("refresh_ui")
 
 	var stay_rc: Dictionary = map_screen.call("handle_map_right_click", "hongkong")
-	_assert_true(not bool(stay_rc.get("ok", true)), "剛進港未滿最短停泊時間應受冷卻攔截")
-	_assert_eq_str(String(stay_rc.get("action", "")), "blocked_cooldown", "應回傳 blocked_cooldown")
-	_assert_eq_str(String(stay_rc.get("reason", "")), "min_stay", "原因應為 min_stay")
+	_assert_true(bool(stay_rc.get("ok", false)), "剛進港未滿最短停泊時間右鍵外港應開啟出航確認框")
+	_assert_eq_str(String(stay_rc.get("action", "")), "confirm_departure", "應回傳 confirm_departure")
+	_assert_true(not bool(stay_rc.get("can_depart_now", true)), "整備冷卻中應標示不可立即出航")
+	_assert_eq_str(String(stay_rc.get("cooldown_reason", "")), "min_stay", "原因應為 min_stay")
 	_assert_true(int(stay_rc.get("remaining_hours", 0)) > 0, "應回傳停泊剩餘小時數")
+	var stay_blk: Dictionary = map_screen.call("confirm_pending_departure")
+	_assert_true(not bool(stay_blk.get("ok", true)), "整備未滿強制確認應被攔截")
+	map_screen.call("cancel_pending_departure")
 
 	# 9. 驗證活躍急單港口之海圖朱紅「急單」印記與 PortInfoPopup 需求明細
 	var urgent_pid: String = ""

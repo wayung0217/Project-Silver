@@ -1277,8 +1277,20 @@ static func _insert_commas(base: String) -> String:
 	return ("-" if neg else "") + out_whole + frac
 
 
+static func _strip_negative_zero(txt: String) -> String:
+	if not txt.begins_with("-"):
+		return txt
+	for i in range(1, txt.length()):
+		var ch: String = txt[i]
+		if ch != "0" and ch != "." and ch != ",":
+			return txt
+	return txt.substr(1)
+
+
 func format_money_raw(raw_val: int, decimals: int = DISPLAY_DECIMALS) -> String:
-	return _insert_commas(Accounting.PureFormat.format_money_raw(raw_val, money_scale(), decimals))
+	if raw_val == 0:
+		return _insert_commas(Accounting.PureFormat.format_money_raw(0, money_scale(), decimals))
+	return _strip_negative_zero(_insert_commas(Accounting.PureFormat.format_money_raw(raw_val, money_scale(), decimals)))
 
 
 func format_signed_money_raw(raw_val: int, decimals: int = DISPLAY_DECIMALS) -> String:
@@ -1294,14 +1306,14 @@ func format_qty_raw(qty_raw_val: int, decimals: int = -1) -> String:
 	if dec < 0:
 		dec = 0 if (qty_raw_val % qs) == 0 else Accounting.DEFAULT_FORMAT_DECIMALS
 	var bf: Array = BigFrac.make_ints(qty_raw_val, qs)
-	return _insert_commas(Accounting.PureFormat.format_big_frac_decimal(bf, dec))
+	return _strip_negative_zero(_insert_commas(Accounting.PureFormat.format_big_frac_decimal(bf, dec)))
 
 
 func format_frac_decimal(frac_v: Variant, decimals: int = DISPLAY_DECIMALS) -> String:
 	var txt: String = Accounting.PureFormat.format_big_frac_decimal(frac_v, decimals)
 	if txt == "-":
 		return txt
-	return _insert_commas(txt)
+	return _strip_negative_zero(_insert_commas(txt))
 
 
 func format_frac_pct(frac_v: Variant, decimals: int = DISPLAY_DECIMALS) -> String:
@@ -2371,7 +2383,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 			"visible": true,
 			"enabled": true,
 			"is_danger": false,
-			"label": "修滿 (-%s 兩)" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
+			"label": "修滿（%s 兩）" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
 			"cost_raw": full_cost_raw,
 			"remaining_ticks": int(q_full.get("fleet_repair_ticks", 0)),
 			"target_ratio": null,
@@ -2388,7 +2400,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 					"visible": true,
 					"enabled": true,
 					"is_danger": false,
-					"label": "修至40%% (-%s 兩)" % format_money_raw(em_cost_raw, HUD_SILVER_DECIMALS),
+					"label": "修至40%%（%s 兩）" % format_money_raw(em_cost_raw, HUD_SILVER_DECIMALS),
 					"cost_raw": em_cost_raw,
 					"remaining_ticks": int((em_q["quote"] as Dictionary).get("fleet_repair_ticks", 0)),
 					"target_ratio": em_ratio,
@@ -2398,7 +2410,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 				"visible": true,
 				"enabled": true,
 				"is_danger": true,
-				"label": "緊急賒帳修至40%",
+				"label": "緊急賒修（%s 兩）" % format_money_raw(em_cost_raw, HUD_SILVER_DECIMALS),
 				"cost_raw": em_cost_raw,
 				"remaining_ticks": int((em_q["quote"] as Dictionary).get("fleet_repair_ticks", 0)),
 				"target_ratio": em_ratio,
@@ -2409,7 +2421,7 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 		"visible": true,
 		"enabled": false,
 		"is_danger": false,
-		"label": "銀兩不足 (-%s 兩)" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
+		"label": "銀兩不足（%s 兩）" % format_money_raw(full_cost_raw, HUD_SILVER_DECIMALS),
 		"cost_raw": full_cost_raw,
 		"remaining_ticks": 0,
 		"target_ratio": null,
@@ -2470,9 +2482,21 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 	var crew_sum: Dictionary = _fleet_crew_summary(fl)
 
 	var loc_text: String = "在途"
+	var cooldown_status_text: String = ""
 	var rem_ticks: int = 0
 	if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
 		loc_text = node_name_zh(String(fl.current_port_id))
+		var now_t: int = _world.current_tick() if _world != null else 0
+		if fl.is_repairing(now_t):
+			var rep_rem_h: int = maxi(1, fl.repair_complete_tick - now_t)
+			cooldown_status_text = "修船中（尚餘 %d 小時）" % rep_rem_h
+			loc_text = "%s · %s" % [loc_text, cooldown_status_text]
+		else:
+			var earliest_t: int = fl.earliest_departure_tick(port_min_stay_ticks())
+			if now_t < earliest_t:
+				var stay_rem_h: int = maxi(1, earliest_t - now_t)
+				cooldown_status_text = "整備中（尚餘 %d 小時）" % stay_rem_h
+				loc_text = "%s · %s" % [loc_text, cooldown_status_text]
 	elif fl.voyage is Dictionary:
 		var voy: Dictionary = fl.voyage as Dictionary
 		var route: Dictionary = voy.get("route", {})
@@ -2487,6 +2511,7 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"current_port_id": String(fl.current_port_id) if (fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null) else "",
 		"badge": badge,
 		"location_text": loc_text,
+		"cooldown_status_text": cooldown_status_text,
 		"remaining_voyage_ticks": rem_ticks,
 		"ship_count": fl.ships.size(),
 		"hull_bf": hull_bf,
@@ -2548,6 +2573,8 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 	for gid_s in fl.cargo_hold.list_active_goods():
 		var gid: String = String(gid_s)
 		var q_raw: int = fl.cargo_hold.quantity_of(gid)
+		if q_raw <= 0:
+			continue
 		var tot_c_raw: int = fl.cargo_hold.total_cost_of(gid)
 		var avg_bf: Array = BigFrac.div(BigFrac.make_ints(tot_c_raw, m_scale), BigFrac.make_ints(q_raw, qs))
 		cargo_rows.append({
@@ -2959,6 +2986,26 @@ func city_trade_tax_text(city_id: String) -> String:
 	return format_tax_rate_pct(sim.market().trade_tax_rate)
 
 
+func city_effective_trade_tax_text(city_id: String) -> String:
+	if _world == null:
+		return "0%"
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return "0%"
+	var eff_if: PackedInt64Array = sim.market().effective_trade_tax_rate(_player_account_ref)
+	return format_tax_rate_pct(eff_if)
+
+
+func city_trade_tax_tooltip(city_id: String) -> String:
+	var base_txt: String = city_trade_tax_text(city_id)
+	var eff_txt: String = city_effective_trade_tax_text(city_id)
+	if base_txt == eff_txt:
+		return "本港貿易稅率 %s（無折扣）" % eff_txt
+	var st_info: Dictionary = player_circle_standing_info(city_id)
+	var tier_zh: String = String(st_info.get("tier_name_zh", "商引"))
+	return "基礎 %s，%s實質 %s" % [base_txt, tier_zh, eff_txt]
+
+
 func city_harbor_depth(city_id: String) -> String:
 	if _world == null:
 		return "shallow"
@@ -3326,12 +3373,19 @@ func compute_effective_channel_quotes(
 	var left_tot: int = 0
 	var left_top: String = "買入：暫不可買"
 	var left_sub: String = "—"
+	var left_disable_reason: String = ""
 
 	var right_max: int = 0
 	var right_eff: int = 0
 	var right_tot: int = 0
 	var right_top: String = "賣出：無持貨"
 	var right_sub: String = "—"
+	var right_disable_reason: String = ""
+
+	var sim: SingleCitySimulation = _world.get_city(city_id) if _world != null else null
+	var mkt_stock_units: int = 0
+	if sim != null:
+		mkt_stock_units = maxi(0, sim.market().max_buyable_quantity(good_id)) / maxi(1, qs)
 
 	if channel == CHANNEL_MARKET_SHIP:
 		if fl_ok:
@@ -3346,9 +3400,17 @@ func compute_effective_channel_quotes(
 				left_sub = "單價 %s 兩（%d 件）" % [format_frac_decimal(bu_bf, HUD_SILVER_DECIMALS), left_eff]
 			else:
 				left_eff = 0
-		else:
+		if left_eff <= 0:
+			if not fl_ok:
+				left_disable_reason = "本港暫無停泊我方船隊"
+			elif mkt_stock_units <= 0:
+				left_disable_reason = "本港目前無現貨"
+			elif _fleet_free_units_for_good(fl, good_id) <= 0:
+				left_disable_reason = "船艙剩餘空間不足"
+			else:
+				left_disable_reason = "本號銀兩不足"
 			left_top = "買入：暫不可買"
-			left_sub = "無停泊船隊" if not fl_ok else "餘銀不足、本港無存或艙容已滿"
+			left_sub = left_disable_reason
 
 		if fl_ok:
 			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
@@ -3362,9 +3424,13 @@ func compute_effective_channel_quotes(
 				right_sub = "單價 %s 兩（%d 件）" % [format_frac_decimal(su_bf, HUD_SILVER_DECIMALS), right_eff]
 			else:
 				right_eff = 0
-		else:
-			right_top = "賣出：無持貨"
-			right_sub = "無停泊船隊" if not fl_ok else "船艙無貨"
+		if right_eff <= 0:
+			if not fl_ok:
+				right_disable_reason = "本港暫無停泊我方船隊"
+			else:
+				right_disable_reason = "船艙未持有此貨"
+			right_top = "賣出：暫不可售"
+			right_sub = right_disable_reason
 
 	elif channel == CHANNEL_MARKET_WH:
 		if wh != null:
@@ -3379,9 +3445,15 @@ func compute_effective_channel_quotes(
 				left_sub = "單價 %s 兩（%d 件）" % [format_frac_decimal(wbu_bf, HUD_SILVER_DECIMALS), left_eff]
 			else:
 				left_eff = 0
-		else:
+		if left_eff <= 0:
+			if wh == null:
+				left_disable_reason = "本港尚未設立本號商棧"
+			elif mkt_stock_units <= 0:
+				left_disable_reason = "本港目前無現貨"
+			else:
+				left_disable_reason = "本號銀兩不足"
 			left_top = "買入：暫不可買"
-			left_sub = "本港未設商棧" if wh == null else "餘銀不足或本港無存"
+			left_sub = left_disable_reason
 
 		if wh != null:
 			right_max = maxi(0, wh.quantity_of(good_id)) / qs
@@ -3395,11 +3467,16 @@ func compute_effective_channel_quotes(
 				right_sub = "單價 %s 兩（%d 件）" % [format_frac_decimal(wsu_bf, HUD_SILVER_DECIMALS), right_eff]
 			else:
 				right_eff = 0
-		else:
-			right_top = "賣出：無庫存"
-			right_sub = "本港未設商棧" if wh == null else "商棧無存貨"
+		if right_eff <= 0:
+			if wh == null:
+				right_disable_reason = "本港尚未設立本號商棧"
+			else:
+				right_disable_reason = "商棧未持有此貨"
+			right_top = "賣出：暫不可售"
+			right_sub = right_disable_reason
 
 	elif channel == CHANNEL_WH_SHIP:
+		var wh_units: int = maxi(0, wh.quantity_of(good_id)) / qs if wh != null else 0
 		if fl_ok and wh != null:
 			left_max = max_fleet_units_for_transfer(fl, good_id, wh.quantity_of(good_id))
 			left_eff = left_max if batch_size <= 0 else mini(batch_size, left_max)
@@ -3407,8 +3484,16 @@ func compute_effective_channel_quotes(
 			left_top = "裝載上船 →"
 			left_sub = "%d 件（免稅）" % left_eff
 		else:
+			if not fl_ok:
+				left_disable_reason = "本港暫無停泊我方船隊"
+			elif wh == null:
+				left_disable_reason = "本港尚未設立本號商棧"
+			elif wh_units <= 0:
+				left_disable_reason = "商棧目前無存貨"
+			else:
+				left_disable_reason = "船艙剩餘空間不足"
 			left_top = "裝載上船 →"
-			left_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "商棧無存或艙容已滿"
+			left_sub = left_disable_reason
 
 		if fl_ok and wh != null:
 			right_max = maxi(0, fl.cargo_hold.quantity_of(good_id)) / qs
@@ -3417,8 +3502,14 @@ func compute_effective_channel_quotes(
 			right_top = "← 卸入商棧"
 			right_sub = "%d 件（免稅）" % right_eff
 		else:
+			if not fl_ok:
+				right_disable_reason = "本港暫無停泊我方船隊"
+			elif wh == null:
+				right_disable_reason = "本港尚未設立本號商棧"
+			else:
+				right_disable_reason = "船艙未持有此貨"
 			right_top = "← 卸入商棧"
-			right_sub = "需停泊船隊與商棧" if (not fl_ok or wh == null) else "船艙無貨"
+			right_sub = right_disable_reason
 
 	return {
 		"left_max_units": left_max,
@@ -3426,14 +3517,60 @@ func compute_effective_channel_quotes(
 		"left_total_raw": left_tot,
 		"left_top_text": left_top,
 		"left_sub_text": left_sub,
+		"left_disable_reason": left_disable_reason,
 		"left_enabled": left_eff > 0,
 		"right_max_units": right_max,
 		"right_eff_units": right_eff,
 		"right_total_raw": right_tot,
 		"right_top_text": right_top,
 		"right_sub_text": right_sub,
+		"right_disable_reason": right_disable_reason,
 		"right_enabled": right_eff > 0,
 	}
+
+
+func _fleet_free_units_for_good(fl: Fleet.FleetInstance, good_id: String) -> int:
+	if fl == null:
+		return 0
+	var used_bf: Array = fleet_used_cargo_space_big(fl)
+	var cap_bf: Array = BigFrac.from_int_frac(fl.total_cargo_capacity)
+	var rem_bf: Array = BigFrac.sub(cap_bf, used_bf)
+	if BigFrac.sign_of(rem_bf) <= 0:
+		return 0
+	var unit_sp_bf: Array = BigFrac.from_int_frac(good_cargo_space(good_id))
+	if BigFrac.sign_of(unit_sp_bf) <= 0:
+		return 999999
+	return maxi(0, BigFrac.floor_int(BigFrac.div(rem_bf, unit_sp_bf)))
+
+
+func _partial_fill_reason(city_id: String, fl: Fleet.FleetInstance, channel: String, good_id: String, is_left: bool) -> String:
+	var qs: int = maxi(1, qty_scale())
+	if channel == CHANNEL_MARKET_SHIP:
+		if is_left:
+			var sim: SingleCitySimulation = _world.get_city(city_id)
+			var mkt_rem: int = maxi(0, sim.market().max_buyable_quantity(good_id)) / qs if sim != null else 0
+			if mkt_rem <= 0:
+				return "港存已空"
+			if _fleet_free_units_for_good(fl, good_id) <= 0:
+				return "船艙已滿"
+			return "餘銀已盡"
+		return "船艙已空"
+	elif channel == CHANNEL_MARKET_WH:
+		if is_left:
+			var sim2: SingleCitySimulation = _world.get_city(city_id)
+			var mkt_rem2: int = maxi(0, sim2.market().max_buyable_quantity(good_id)) / qs if sim2 != null else 0
+			if mkt_rem2 <= 0:
+				return "港存已空"
+			return "餘銀已盡"
+		return "商棧已空"
+	else:
+		if is_left:
+			var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+			var wh_rem: int = maxi(0, wh.quantity_of(good_id)) / qs if wh != null else 0
+			if wh_rem <= 0:
+				return "商棧已空"
+			return "船艙已滿"
+		return "船艙已空"
 
 
 func execute_market_channel_action(
@@ -3449,43 +3586,77 @@ func execute_market_channel_action(
 	var q: Dictionary = compute_effective_channel_quotes(city_id, fl, channel, good_id, batch_size)
 	var eff_units: int = int(q["left_eff_units"]) if is_left_action else int(q["right_eff_units"])
 	if eff_units <= 0:
-		return {"ok": false, "error": "無可執行數量"}
+		var reason_s: String = String(q["left_disable_reason"] if is_left_action else q["right_disable_reason"])
+		return {"ok": false, "error": reason_s if not reason_s.is_empty() else "無可執行數量"}
 	var qs: int = qty_scale()
 	var cash_before: int = player_silver_raw()
 	var res: Dictionary = {"ok": false, "error": "未知通道"}
 	var g_zh: String = good_name_zh(good_id)
+	var is_partial: bool = (batch_size > 0 and eff_units < batch_size)
+	var partial_reason: String = ""
 
 	if channel == CHANNEL_MARKET_SHIP:
 		if is_left_action:
 			res = _world.player_buy_for_fleet(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
-				res["message"] = "已買入 %s（%d 件）上船（實付 %s 兩）" % [g_zh, eff_units, format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)]
+				var paid_s: String = format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, true)
+					res["message"] = "實買 %s %d 件（%s，實付 %s 兩）" % [g_zh, eff_units, partial_reason, paid_s]
+				else:
+					res["message"] = "已買入 %s（%d 件）上船（實付 %s 兩）" % [g_zh, eff_units, paid_s]
 		else:
 			res = _world.sell_fleet_cargo_at_port(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
-				res["message"] = "已售出船艙 %s（%d 件）（實收 %s 兩）" % [g_zh, eff_units, format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)]
+				var recv_s: String = format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, false)
+					res["message"] = "實售 %s %d 件（%s，實收 %s 兩）" % [g_zh, eff_units, partial_reason, recv_s]
+				else:
+					res["message"] = "已售出船艙 %s（%d 件）（實收 %s 兩）" % [g_zh, eff_units, recv_s]
 	elif channel == CHANNEL_MARKET_WH:
 		if is_left_action:
 			res = execute_warehouse_buy(city_id, good_id, eff_units)
 			if bool(res.get("ok", false)):
-				res["message"] = "已直購 %s（%d 件）入商棧（實付 %s 兩）" % [g_zh, eff_units, format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)]
+				var paid_s2: String = format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, true)
+					res["message"] = "實買 %s %d 件入商棧（%s，實付 %s 兩）" % [g_zh, eff_units, partial_reason, paid_s2]
+				else:
+					res["message"] = "已直購 %s（%d 件）入商棧（實付 %s 兩）" % [g_zh, eff_units, paid_s2]
 		else:
 			res = execute_warehouse_sell(city_id, good_id, eff_units)
 			if bool(res.get("ok", false)):
-				res["message"] = "已自商棧直售 %s（%d 件）（實收 %s 兩）" % [g_zh, eff_units, format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)]
+				var recv_s2: String = format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, false)
+					res["message"] = "實售商棧 %s %d 件（%s，實收 %s 兩）" % [g_zh, eff_units, partial_reason, recv_s2]
+				else:
+					res["message"] = "已自商棧直售 %s（%d 件）（實收 %s 兩）" % [g_zh, eff_units, recv_s2]
 	elif channel == CHANNEL_WH_SHIP:
 		if is_left_action:
 			res = _world.player_load_from_warehouse(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
-				res["message"] = "已自商棧裝載 %s（%d 件）上船（免稅）" % [g_zh, eff_units]
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, true)
+					res["message"] = "實裝 %s %d 件上船（%s，免稅）" % [g_zh, eff_units, partial_reason]
+				else:
+					res["message"] = "已自商棧裝載 %s（%d 件）上船（免稅）" % [g_zh, eff_units]
 		else:
 			res = _world.player_unload_to_warehouse(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
-				res["message"] = "已卸載 %s（%d 件）入商棧（免稅）" % [g_zh, eff_units]
+				if is_partial:
+					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, false)
+					res["message"] = "實卸 %s %d 件入商棧（%s，免稅）" % [g_zh, eff_units, partial_reason]
+				else:
+					res["message"] = "已卸載 %s（%d 件）入商棧（免稅）" % [g_zh, eff_units]
 
 	if not bool(res.get("ok", false)):
 		return res
 	res["executed_units"] = eff_units
+	res["requested_units"] = batch_size
+	res["partial_fill"] = is_partial
+	res["partial_reason"] = partial_reason
 	res["cash_delta_raw"] = player_silver_raw() - cash_before
 	return res
 
@@ -7180,6 +7351,84 @@ func execute_reset_auto_route_pnl(fleet_id: String) -> Dictionary:
 	return {"ok": true, "message": "已重置本航線累計損益統計"}
 
 
+const AUTO_ROUTE_DEFAULT_BUY_MARKUP_PCT: int = 115
+const AUTO_ROUTE_DEFAULT_BUY_QTY_MIN: int = 15
+const AUTO_ROUTE_DEFAULT_BUY_QTY_MAX: int = 30
+const AUTO_ROUTE_DEFAULT_BUY_CAP_DIVISOR: int = 10
+
+
+func known_market_price_raw_for_port(port_id: String, good_id: String) -> int:
+	if _world == null or port_id.is_empty() or good_id.is_empty():
+		return -1
+	var ref_d: Dictionary = auto_route_quote_reference(port_id, good_id)
+	var tier: String = String(ref_d.get("tier", "fog"))
+	if tier == "fog":
+		return -1
+	var px_raw: int = int(ref_d.get("price_raw", -1))
+	return px_raw if px_raw > 0 else -1
+
+
+func suggest_auto_route_buy_limit_text(port_id: String, good_id: String) -> String:
+	var m_scale: int = maxi(1, money_scale())
+	var ref_raw: int = known_market_price_raw_for_port(port_id, good_id)
+	if ref_raw <= 0:
+		ref_raw = BigFrac.round_half_to_even_int(BigFrac.mul(good_base_price_bf(good_id), BigFrac.from_int(m_scale)))
+	if ref_raw <= 0:
+		ref_raw = 10 * m_scale
+	var sug_raw: int = maxi(1, (ref_raw * AUTO_ROUTE_DEFAULT_BUY_MARKUP_PCT + 99) / 100)
+	return format_money_raw(sug_raw, HUD_SILVER_DECIMALS)
+
+
+func default_auto_route_buy_qty_units(fleet_id: String) -> int:
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return clampi(20, AUTO_ROUTE_DEFAULT_BUY_QTY_MIN, AUTO_ROUTE_DEFAULT_BUY_QTY_MAX)
+	var cap_int: int = BigFrac.floor_int(BigFrac.from_int_frac(fl.total_cargo_capacity))
+	var q: int = cap_int / maxi(1, AUTO_ROUTE_DEFAULT_BUY_CAP_DIVISOR)
+	return clampi(q, AUTO_ROUTE_DEFAULT_BUY_QTY_MIN, AUTO_ROUTE_DEFAULT_BUY_QTY_MAX)
+
+
+func describe_auto_route_pause_reason(fl: Fleet.FleetInstance, ar_d: Dictionary) -> String:
+	var reason_s: String = String(ar_d.get("last_pause_reason", "")).strip_edges()
+	if reason_s.is_empty():
+		return ""
+	if reason_s == AutoRoute.PAUSE_REASON_STUCK_CREW:
+		return "水手不足且無法募齊"
+	if reason_s == AutoRoute.PAUSE_REASON_STUCK_HULL:
+		return "船體損壞過重待修"
+	if reason_s == AutoRoute.PAUSE_REASON_EMPTY_LOOPS:
+		var stops: Array = ar_d.get("stops", []) as Array
+		var m_scale: int = maxi(1, money_scale())
+		for st_v in stops:
+			var st: Dictionary = st_v as Dictionary
+			var pid: String = String(st.get("port_id", ""))
+			var p_zh: String = node_name_zh(pid)
+			var sim: SingleCitySimulation = _world.get_city(pid) if _world != null else null
+			for a_v in (st.get("actions", []) as Array):
+				var act: Dictionary = a_v as Dictionary
+				var atype: String = String(act.get("action_type", ""))
+				var gid: String = String(act.get("good_id", ""))
+				var g_zh: String = good_name_zh(gid)
+				if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+					var lim_v: Variant = act.get("price_limit", null)
+					var spot_r: int = known_market_price_raw_for_port(pid, gid)
+					if lim_v != null and spot_r > 0:
+						var lim_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(BigFrac.from_variant(lim_v), BigFrac.from_int(m_scale)))
+						if lim_raw < spot_r:
+							return "%s買入「%s」限價 %s 低於市價 %s" % [
+								p_zh, g_zh,
+								format_money_raw(lim_raw, HUD_SILVER_DECIMALS),
+								format_money_raw(spot_r, HUD_SILVER_DECIMALS),
+							]
+					if sim != null and sim.market().max_buyable_quantity(gid) <= 0:
+						return "%s「%s」港內無貨" % [p_zh, g_zh]
+				elif atype == AutoRoute.ACTION_SELL_TO_MARKET and bool(act.get("protect_cost_basis", false)):
+					if fl != null and fl.cargo_hold.quantity_of(gid) > 0:
+						return "%s賣出「%s」疑被保本保護擋住" % [p_zh, g_zh]
+		return "連續空跑未成交"
+	return reason_s
+
+
 func _format_effective_tax_pct_text(port_id: String) -> String:
 	if _world == null:
 		return "0.00%"
@@ -7344,6 +7593,13 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 			"specialty_goods": c_specs,
 			"specialty_names_text": "、".join(c_spec_names) if not c_spec_names.is_empty() else "—",
 		})
+
+	port_opts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var da: int = int(a.get("leg_days_from_prev", 0))
+		var db: int = int(b.get("leg_days_from_prev", 0))
+		if da != db:
+			return da < db
+		return String(a.get("name_zh", "")) < String(b.get("name_zh", "")))
 
 	var good_opts: Array = []
 	for g_v in _active_goods_list:
@@ -9600,11 +9856,27 @@ func visible_pirate_patrols() -> Array:
 
 # ── 商行訊息匣（NotificationCenter）───────────────────────────────────────────
 
+const NOTICE_AUTO_EXPIRE_DAYS: int = 7
+
+
+func _expire_stale_notices() -> void:
+	if _world == null:
+		return
+	var now_t: int = _world.current_tick()
+	var max_age_t: int = NOTICE_AUTO_EXPIRE_DAYS * maxi(1, ticks_per_day())
+	for nt_v in _notices:
+		var nt: Dictionary = nt_v
+		if not bool(nt.get("read", false)) and (now_t - int(nt.get("tick", now_t))) >= max_age_t:
+			nt["read"] = true
+
+
 func notices_all() -> Array:
+	_expire_stale_notices()
 	return _notices
 
 
 func notices_unread_count() -> int:
+	_expire_stale_notices()
 	var n: int = 0
 	for nt_v in _notices:
 		if not bool((nt_v as Dictionary).get("read", false)):
@@ -9619,6 +9891,11 @@ func notice_mark_read(nid: int) -> void:
 			nt["read"] = true
 
 
+func notices_mark_all_read() -> void:
+	for nt_v in _notices:
+		(nt_v as Dictionary)["read"] = true
+
+
 func notice_by_id(nid: int) -> Dictionary:
 	for nt_v in _notices:
 		if int((nt_v as Dictionary).get("nid", -1)) == nid:
@@ -9627,15 +9904,27 @@ func notice_by_id(nid: int) -> Dictionary:
 
 
 func _push_notice(kind: String, title: String, body: String, target_kind: String, target_id: String) -> void:
+	var now_t: int = _world.current_tick() if _world != null else 0
+	if kind == "auto_route_pause":
+		for nt_v in _notices:
+			var nt: Dictionary = nt_v
+			if not bool(nt.get("read", false)) and String(nt.get("kind", "")) == kind and String(nt.get("target_id", "")) == target_id:
+				var rep: int = int(nt.get("repeat_count", 1)) + 1
+				nt["repeat_count"] = rep
+				nt["tick"] = now_t
+				nt["title"] = title
+				nt["body"] = "%s（累計 %d 次）" % [body, rep]
+				return
 	_notice_seq += 1
 	_notices.append({
 		"nid": _notice_seq,
-		"tick": _world.current_tick() if _world != null else 0,
+		"tick": now_t,
 		"kind": kind,
 		"title": title,
 		"body": body,
 		"target_kind": target_kind,
 		"target_id": target_id,
+		"repeat_count": 1,
 		"read": false,
 	})
 	while _notices.size() > NOTICE_QUEUE_MAX:
@@ -9734,7 +10023,8 @@ func _poll_notices() -> int:
 				var body_s: String = "%s於%s自動停航，請查閱航線設定。" % [fleet_display_name(pf), port_zh]
 				if reason_s == AutoRoute.PAUSE_REASON_EMPTY_LOOPS:
 					title_s = "航線空跑止血"
-					body_s = "%s於%s連續空跑未成交，已自動暫停。" % [fleet_display_name(pf), port_zh]
+					var detail_why: String = describe_auto_route_pause_reason(pf, ar_ctrl.to_dict() if ar_ctrl.has_method("to_dict") else {"last_pause_reason": reason_s})
+					body_s = "%s於%s已自動暫停：%s。" % [fleet_display_name(pf), port_zh, detail_why]
 				elif reason_s == AutoRoute.PAUSE_REASON_STUCK_CREW:
 					title_s = "航線缺員卡港"
 					body_s = "%s於%s水手不足且無法募齊，已自動暫停。" % [fleet_display_name(pf), port_zh]
@@ -9945,6 +10235,9 @@ func _calc_withdrawal_cost_raw(held_qty_raw: int, total_cost_raw: int, out_qty_r
 	return BigInt.to_int(BigInt.floor_div(num_bi, BigInt.from_int(held_qty_raw)))
 
 
+const BATCH_PRICE_IMPACT_WARN_PCT: int = 5
+
+
 func build_market_batch_preview(
 		port_id: String,
 		fleet_or_null: Variant,
@@ -9978,6 +10271,55 @@ func build_market_batch_preview(
 		var bu_bf: Array = BigFrac.div(BigFrac.make_ints(b_cost_raw, m_scale), BigFrac.from_int(b_eff))
 		b_unit_raw = BigFrac.round_half_to_even_int(BigFrac.mul(bu_bf, BigFrac.from_int(m_scale)))
 
+	var s_unit_raw: int = 0
+	if s_eff > 0:
+		var su_bf: Array = BigFrac.div(BigFrac.make_ints(s_rev_raw, m_scale), BigFrac.from_int(s_eff))
+		s_unit_raw = BigFrac.round_half_to_even_int(BigFrac.mul(su_bf, BigFrac.from_int(m_scale)))
+
+	# 單件現價對照（與批量均價同口徑：買入含稅／賣出稅後）
+	var spot_buy_1_raw: int = 0
+	var spot_sell_1_raw: int = 0
+	var sim_pv: SingleCitySimulation = _world.get_city(port_id) if _world != null else null
+	if sim_pv != null:
+		var b1: Dictionary = preview_buy(port_id, good_id, 1)
+		if bool(b1.get("ok", false)):
+			spot_buy_1_raw = int(b1.get("total_cost_raw", 0))
+		var s1_q: Dictionary = sim_pv.market().quote_sell(good_id, qs, player_account_ref())
+		if not s1_q.is_empty():
+			spot_sell_1_raw = int(s1_q.get("net_cash_delta_raw", 0))
+		else:
+			Int128Math.clear_error()
+
+	var spot_vs_batch_txt: String = ""
+	var buy_dev_pct: int = 0
+	var sell_dev_pct: int = 0
+	var impact_warn_txt: String = ""
+	if channel != CHANNEL_WH_SHIP:
+		var parts_sv: PackedStringArray = PackedStringArray()
+		if spot_buy_1_raw > 0:
+			var b_cmp: String = "（單件 %s" % format_money_raw(spot_buy_1_raw, HUD_SILVER_DECIMALS)
+			if b_eff > 0:
+				b_cmp += " / 均價 %s" % format_money_raw(b_unit_raw, HUD_SILVER_DECIMALS)
+				buy_dev_pct = ((b_unit_raw - spot_buy_1_raw) * 100) / maxi(1, spot_buy_1_raw)
+			b_cmp += "）"
+			parts_sv.append("買" + b_cmp)
+		if spot_sell_1_raw > 0:
+			var s_cmp: String = "（單件 %s" % format_money_raw(spot_sell_1_raw, HUD_SILVER_DECIMALS)
+			if s_eff > 0:
+				s_cmp += " / 均價 %s" % format_money_raw(s_unit_raw, HUD_SILVER_DECIMALS)
+				sell_dev_pct = ((spot_sell_1_raw - s_unit_raw) * 100) / maxi(1, spot_sell_1_raw)
+			s_cmp += "）"
+			parts_sv.append("賣" + s_cmp)
+		spot_vs_batch_txt = "單件與批量均價：" + " · ".join(parts_sv) if not parts_sv.is_empty() else ""
+
+		var warn_parts: PackedStringArray = PackedStringArray()
+		if buy_dev_pct >= BATCH_PRICE_IMPACT_WARN_PCT and b_eff > 1:
+			warn_parts.append("買入均價較單件現價偏高 %d%%" % buy_dev_pct)
+		if sell_dev_pct >= BATCH_PRICE_IMPACT_WARN_PCT and s_eff > 1:
+			warn_parts.append("賣出均價較單件現價偏低 %d%%" % sell_dev_pct)
+		if not warn_parts.is_empty():
+			impact_warn_txt = "批量較大，%s，分批或少量交易更划算" % "且".join(warn_parts)
+
 	var s_cogs_raw: int = 0
 	if s_eff > 0:
 		if channel == CHANNEL_MARKET_SHIP:
@@ -9998,17 +10340,17 @@ func build_market_batch_preview(
 		]
 	else:
 		if b_eff > 0:
-			buy_line = "買入（批量 %d）：含稅實付 %s 兩（折合單價 %s · 佔艙 %s）" % [
+			buy_line = "買入（批量 %d）：含稅實付 %s 兩（均價 %s · 佔艙 %s）" % [
 				b_eff,
 				format_money_raw(b_cost_raw, HUD_SILVER_DECIMALS),
 				format_money_raw(b_unit_raw, HUD_SILVER_DECIMALS),
 				_format_space_units_text(good_id, b_eff),
 			]
 		else:
-			buy_line = "買入：當前無可購量"
+			buy_line = "買入：%s" % String(quotes.get("left_disable_reason", "當前無可購量"))
 
 		if s_eff > 0:
-			sell_line = "賣出（批量 %d）：稅後實得 %s 兩（預估淨利 %s%s 兩 · 騰艙 %s）" % [
+			sell_line = "賣出（批量 %d）：稅後實得 %s 兩（淨利 %s%s 兩 · 騰艙 %s）" % [
 				s_eff,
 				format_money_raw(s_rev_raw, HUD_SILVER_DECIMALS),
 				sign_prefix,
@@ -10016,7 +10358,7 @@ func build_market_batch_preview(
 				_format_space_units_text(good_id, s_eff),
 			]
 		else:
-			sell_line = "賣出：尚待備貨"
+			sell_line = "賣出：%s" % String(quotes.get("right_disable_reason", "尚待備貨"))
 
 	return {
 		"channel": channel,
@@ -10032,6 +10374,13 @@ func build_market_batch_preview(
 		"buy_eff_units": b_eff,
 		"buy_total_raw": b_cost_raw,
 		"buy_unit_raw": b_unit_raw,
+		"buy_dev_pct": buy_dev_pct,
+		"spot_buy_1_raw": spot_buy_1_raw,
+		"spot_sell_1_raw": spot_sell_1_raw,
+		"sell_unit_raw": s_unit_raw,
+		"sell_dev_pct": sell_dev_pct,
+		"spot_vs_batch_text": spot_vs_batch_txt,
+		"price_impact_warning_text": impact_warn_txt,
 		"buy_line_text": buy_line,
 		"sell_eff_units": s_eff,
 		"sell_net_cash_raw": s_rev_raw,
@@ -10239,7 +10588,60 @@ func build_macro_stats_ui_data(
 	var sum_cons_u: int = int(primary_det["sum_daily_cons_raw"]) / qs
 	var sum_net_u: int = sum_prod_u - sum_cons_u
 	var sum_urg_u: int = int(primary_det["sum_urgent_shortfall_raw"]) / qs
+	var m_scale_i: int = maxi(1, money_scale())
+
+	var oldest_age_days: int = 0
+	var age_sum_days: int = 0
+	var eff_price_sum: int = 0
+	var eff_price_cnt: int = 0
+	var all_price_sum: int = 0
+	var all_price_cnt: int = 0
+	var port_age_by_id: Dictionary = {}
+	for pr_chk_v in (primary_det["ports"] as Array):
+		var pr_chk: Dictionary = pr_chk_v as Dictionary
+		if not bool(pr_chk.get("is_known", false)):
+			continue
+		var chk_pid: String = String(pr_chk["port_id"])
+		var chk_age: int = maxi(0, int(pr_chk.get("age_days", 0)))
+		port_age_by_id[chk_pid] = chk_age
+		if chk_age > oldest_age_days:
+			oldest_age_days = chk_age
+		age_sum_days += chk_age
+		var chk_px_r: int = int(pr_chk.get("price_raw", -1))
+		if chk_px_r >= 0:
+			all_price_sum += chk_px_r
+			all_price_cnt += 1
+			var chk_prod: int = int(pr_chk.get("daily_prod_raw", 0))
+			var chk_cons: int = int(pr_chk.get("daily_cons_raw", 0))
+			var is_zero_activity: bool = (chk_prod <= 0 and chk_cons <= 0)
+			var is_at_floor: bool = false
+			if is_zero_activity and _world != null:
+				var chk_sim: SingleCitySimulation = _world.get_city(chk_pid)
+				if chk_sim != null:
+					var f_bf: Array = chk_sim.market().price_model.floor_price_big(eff_gid, chk_sim.market().is_specialty(eff_gid))
+					var floor_raw: int = BigFrac.floor_int(BigFrac.mul(f_bf, BigFrac.from_int(m_scale_i)))
+					if chk_px_r <= floor_raw:
+						is_at_floor = true
+			if not (is_zero_activity and is_at_floor):
+				eff_price_sum += chk_px_r
+				eff_price_cnt += 1
+
+	var avg_age_disp: int = BrokerMacroStats._div_half_up_i64(age_sum_days, known_cnt) if known_cnt > 0 else 0
+	var used_effective_avg: bool = eff_price_cnt > 0
 	var cur_avg_raw: int = int(primary_det["avg_price_raw"])
+	var avg_basis_note: String = "有效產銷港算術均價"
+	if used_effective_avg:
+		cur_avg_raw = BrokerMacroStats._div_half_up_i64(eff_price_sum, eff_price_cnt)
+		if eff_price_cnt < all_price_cnt:
+			avg_basis_note = "有效產銷港算術均價（%d 港，已剔除 %d 空港）" % [eff_price_cnt, all_price_cnt - eff_price_cnt]
+		else:
+			avg_basis_note = "有效產銷港算術均價（%d 港）" % eff_price_cnt
+	elif all_price_cnt > 0:
+		cur_avg_raw = BrokerMacroStats._div_half_up_i64(all_price_sum, all_price_cnt)
+		avg_basis_note = "全已知港算術均價（無產銷港）"
+	else:
+		avg_basis_note = "尚無有效商訊"
+
 	var cur_avg_txt: String = "尚無商訊"
 	var cur_avg_col: Color = G9C_INK_SUB
 	if known_cnt > 0 and cur_avg_raw >= 0:
@@ -10252,45 +10654,64 @@ func build_macro_stats_ui_data(
 	var primary_good_cur: Dictionary = pl_good_cur if use_player else p_good_cur
 
 	var arb_txt: String = "急單缺口 %d 件" % sum_urg_u if sum_urg_u > 0 else "暫無急單"
+	var arb_sub: String = "依記錄市價估算，未計航程、商稅與批量價格衝擊"
 	if bool(primary_good_cur.get("has_arbitrage", false)):
-		arb_txt = "%s → %s（%s 兩／格）" % [
-			node_name_zh(String(primary_good_cur["min_buy_port_id"])),
-			node_name_zh(String(primary_good_cur["max_sell_port_id"])),
+		var buy_pid: String = String(primary_good_cur["min_buy_port_id"])
+		var sell_pid: String = String(primary_good_cur["max_sell_port_id"])
+		var buy_age_s: String = _format_intel_age_text(int(port_age_by_id.get(buy_pid, 0)))
+		var sell_age_s: String = _format_intel_age_text(int(port_age_by_id.get(sell_pid, 0)))
+		arb_txt = "%s（%s）→ %s（%s） %s 兩／格" % [
+			node_name_zh(buy_pid),
+			buy_age_s,
+			node_name_zh(sell_pid),
+			sell_age_s,
 			format_money_raw(int(primary_good_cur["profit_per_space_raw"]), HUD_SILVER_DECIMALS),
 		]
+
+	var is_full_map: bool = (known_cnt >= total_ports and total_ports > 0)
+	var oldest_txt: String = "皆為今日" if oldest_age_days <= 0 else ("最舊 %d 日前" % oldest_age_days)
+	var cov_cell_sub: String = "覆蓋 %d／%d 港 · 平均延遲 %d 日 · %s" % [known_cnt, total_ports, avg_age_disp, oldest_txt]
+	var cell2_lbl: String = "全海圖已知總日產／總日耗" if is_full_map else ("已知 %d 港日產／日耗" % known_cnt)
+	var cell3_lbl: String = "全圖有效均價" if is_full_map else "已知港有效均價"
 
 	var summary_card: Dictionary = {
 		"cell1_label": "貨品與基準價",
 		"cell1_value": "%s（基準 %s 兩）" % [good_name_zh(eff_gid), format_money_raw(base_px_raw, HUD_SILVER_DECIMALS)],
-		"cell2_label": "全海圖已知總日產／總日耗",
+		"cell2_label": cell2_lbl,
 		"cell2_value": ("%d ／ %d（淨 %s%d）" % [sum_prod_u, sum_cons_u, "+" if sum_net_u > 0 else "", sum_net_u]) if known_cnt > 0 else "尚無商訊",
-		"cell2_sub": "彙算自已知 %d 港" % known_cnt,
-		"cell3_label": "當下全圖已知均價",
+		"cell2_sub": cov_cell_sub,
+		"cell3_label": cell3_lbl,
 		"cell3_value": cur_avg_txt,
+		"cell3_sub": avg_basis_note,
 		"cell3_color": cur_avg_col,
-		"cell4_label": "全圖急單缺口與最佳價差",
+		"cell4_label": "急單缺口與最佳價差",
 		"cell4_value": arb_txt,
+		"cell4_sub": arb_sub,
 	}
 	if is_diff:
 		var pl_cnt: int = int(pl_det["known_port_count"])
 		var pl_prod_u: int = int(pl_det["sum_daily_prod_raw"]) / qs
 		var pl_cons_u: int = int(pl_det["sum_daily_cons_raw"]) / qs
 		summary_card["cell2_value"] = "公 %d／%d　私 %d／%d" % [sum_prod_u, sum_cons_u, pl_prod_u, pl_cons_u]
-		summary_card["cell2_sub"] = "公簿 %d 港　私簿 %d 港" % [known_cnt, pl_cnt]
+		summary_card["cell2_sub"] = "公簿 %d／%d 港（%s）· 私簿 %d 港" % [known_cnt, total_ports, oldest_txt, pl_cnt]
 		var pl_avg_r: int = int(pl_det["avg_price_raw"])
 		var pl_avg_s: String = ("%s 兩" % format_money_raw(pl_avg_r, HUD_SILVER_DECIMALS)) if pl_cnt > 0 and pl_avg_r >= 0 else "—"
 		var p_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
-		summary_card["cell3_label"] = "公簿均價 ／ 私簿均價"
+		summary_card["cell3_label"] = "公簿有效均價 ／ 私簿均價"
 		summary_card["cell3_value"] = "公 %s　私 %s" % [p_avg_s, pl_avg_s]
 
 	var footer_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
-	var reconcile_footer: String = "已知 %d 港合計：總日產 %d ／ 總日耗 %d（淨 %s%d）　當下全圖已知均價 %s" % [
+	var footer_scope_lbl: String = "全圖有效均價" if is_full_map else "已知港均價"
+	var reconcile_footer: String = "已知 %d／%d 港合計：日產 %d ／ 日耗 %d（淨 %s%d）　%s %s（%s）" % [
 		known_cnt,
+		total_ports,
 		sum_prod_u,
 		sum_cons_u,
 		"+" if sum_net_u > 0 else "",
 		sum_net_u,
+		footer_scope_lbl,
 		footer_avg_s,
+		oldest_txt,
 	]
 
 	# ── 折線圖資料（近 30 日 / 近 1 年 / 開局至今）──

@@ -1,0 +1,226 @@
+extends Control
+## G11 右鍵外港出航輕量確認小框（DepartureConfirmPopup）：
+## 1. 繼承 ThemeBuilder 與 UI_Panel_Drawer_Main / UIPlaqueHeader 器物風格，經 UIMotion.open_modal / close_modal 進出；
+## 2. 顯示船隊名、起點 → 終點港、預計航程（純中文時長）、淺港駁船轉運加時與預估規費（0.00 兩），以及停泊整備／修船冷卻狀態；
+## 3. 若處於冷卻期，禁用「確認出航」鈕並明確提示尚餘小時數；沿用 G10 既有點擊／出航／受阻音效。
+
+signal confirm_requested()
+signal cancel_requested()
+
+const AssetProvider = preload("res://ui/services/asset_provider.gd")
+const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+
+const POPUP_W_PX: int = 500
+const FRAME_MARGIN_PX: int = 36
+
+const INK_DARK := Color("#2B2623")
+const INK_SUB := Color("#5C4938")
+const INK_LOSS := Color("#8E261E")
+const INK_AMBER := Color("#8A5418")
+
+var _assets: AssetProvider = null
+var _tb: ThemeBuilder = null
+
+var _backdrop: ColorRect = null
+var _frame_panel: PanelContainer = null
+var _plaque: UIPlaqueHeader = null
+var _route_lbl: Label = null
+var _voyage_lbl: Label = null
+var _lighterage_lbl: Label = null
+var _cooldown_lbl: Label = null
+var _btn_confirm: Button = null
+var _btn_cancel: Button = null
+var _payload: Dictionary = {}
+
+
+func setup(p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
+	_assets = p_assets
+	_tb = p_tb
+	_build_ui()
+
+
+func _build_ui() -> void:
+	visible = false
+	name = "DepartureConfirmPopup"
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	_backdrop = ColorRect.new()
+	_backdrop.name = "DepartureConfirmBackdrop"
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.color = UIMotion.BACKDROP_COLOR
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backdrop.add_to_group("ui_decorative")
+	add_child(_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	_frame_panel = PanelContainer.new()
+	_frame_panel.name = "DepartureConfirmFrame"
+	_frame_panel.custom_minimum_size = Vector2(float(POPUP_W_PX), 0.0)
+	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_frame_panel.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
+	)
+	center.add_child(_frame_panel)
+
+	var vb := VBoxContainer.new()
+	vb.name = "DepartureConfirmVBox"
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	_frame_panel.add_child(vb)
+
+	_plaque = UIPlaqueHeader.new()
+	_plaque.setup(_assets, _tb, "拔錨出航確認", "", true, false)
+	_plaque.close_requested.connect(func() -> void:
+		AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+		close_popup(true))
+	vb.add_child(_plaque)
+
+	var info_card := PanelContainer.new()
+	info_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12))
+	vb.add_child(info_card)
+
+	var ivb := VBoxContainer.new()
+	ivb.add_theme_constant_override("separation", 8)
+	info_card.add_child(ivb)
+
+	_route_lbl = Label.new()
+	_route_lbl.name = "DepartureRouteLabel"
+	_route_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_route_lbl.add_theme_font_override("font", _tb.bold_font())
+	_route_lbl.add_theme_font_size_override("font_size", 16)
+	_route_lbl.add_theme_color_override("font_color", INK_DARK)
+	ivb.add_child(_route_lbl)
+
+	_voyage_lbl = Label.new()
+	_voyage_lbl.name = "DepartureVoyageLabel"
+	_voyage_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_voyage_lbl.add_theme_font_size_override("font_size", 14)
+	_voyage_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_voyage_lbl)
+	ivb.add_child(_voyage_lbl)
+
+	_lighterage_lbl = Label.new()
+	_lighterage_lbl.name = "DepartureLighterageLabel"
+	_lighterage_lbl.visible = false
+	_lighterage_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lighterage_lbl.add_theme_font_size_override("font_size", 14)
+	_lighterage_lbl.add_theme_color_override("font_color", INK_AMBER)
+	_tb.apply_numeric_font(_lighterage_lbl)
+	ivb.add_child(_lighterage_lbl)
+
+	_cooldown_lbl = Label.new()
+	_cooldown_lbl.name = "DepartureCooldownLabel"
+	_cooldown_lbl.visible = false
+	_cooldown_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cooldown_lbl.add_theme_font_override("font", _tb.bold_font())
+	_cooldown_lbl.add_theme_font_size_override("font_size", 14)
+	_cooldown_lbl.add_theme_color_override("font_color", INK_LOSS)
+	_tb.apply_numeric_font(_cooldown_lbl)
+	ivb.add_child(_cooldown_lbl)
+
+	var div := UIInkDivider.new()
+	div.setup(_assets, 6, 1)
+	vb.add_child(div)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	btn_row.add_theme_constant_override("separation", 12)
+	vb.add_child(btn_row)
+
+	_btn_cancel = Button.new()
+	_btn_cancel.name = "BtnCancelDeparture"
+	_btn_cancel.text = "取消"
+	_btn_cancel.custom_minimum_size = Vector2(104.0, 36.0)
+	_btn_cancel.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_cancel, [14, 6], "regular")
+	UIMotion.attach_button_feedback(_btn_cancel)
+	_btn_cancel.pressed.connect(func() -> void:
+		close_popup(true))
+	btn_row.add_child(_btn_cancel)
+
+	_btn_confirm = Button.new()
+	_btn_confirm.name = "BtnConfirmDeparture"
+	_btn_confirm.text = "確認出航"
+	_btn_confirm.custom_minimum_size = Vector2(128.0, 36.0)
+	_btn_confirm.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_confirm, [16, 6])
+	UIMotion.attach_button_feedback(_btn_confirm)
+	_btn_confirm.pressed.connect(func() -> void:
+		if _btn_confirm.disabled:
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			return
+		confirm_requested.emit())
+	btn_row.add_child(_btn_confirm)
+
+
+func open_popup(data: Dictionary) -> void:
+	_payload = data.duplicate(true)
+	var fleet_name: String = String(data.get("fleet_name", "我方船隊"))
+	var origin_zh: String = String(data.get("origin_zh", "—"))
+	var dest_zh: String = String(data.get("destination_zh", "—"))
+	var is_reroute: bool = bool(data.get("is_reroute", false))
+	var voy_txt: String = String(data.get("voyage_text", "—"))
+	var light_extra_h: int = int(data.get("lighterage_extra_hours", 0))
+	var light_fee_txt: String = String(data.get("lighterage_fee_text", "0.00"))
+	var can_depart: bool = bool(data.get("can_depart_now", true))
+	var cd_msg: String = String(data.get("cooldown_message", ""))
+
+	_plaque.set_title("拔錨出航確認", fleet_name)
+	_route_lbl.text = "%s → %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
+	_voyage_lbl.text = "預計航程：%s" % voy_txt
+
+	if light_extra_h > 0:
+		_lighterage_lbl.visible = true
+		_lighterage_lbl.text = "淺港駁船轉運：加時 %d 小時，預估駁船規費 %s 兩" % [light_extra_h, light_fee_txt]
+	else:
+		_lighterage_lbl.visible = false
+
+	if not can_depart and not cd_msg.is_empty():
+		_cooldown_lbl.visible = true
+		_cooldown_lbl.text = cd_msg
+		_btn_confirm.disabled = true
+		_btn_confirm.tooltip_text = cd_msg
+	else:
+		_cooldown_lbl.visible = false
+		_btn_confirm.disabled = false
+		_btn_confirm.tooltip_text = "確認立即拔錨啟航"
+
+	UIMotion.sync_button_state(_btn_confirm)
+	visible = true
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
+
+
+func close_popup(emit_cancel: bool = false) -> void:
+	if not visible:
+		return
+	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
+		visible = false
+		if emit_cancel:
+			cancel_requested.emit()
+	, UIMotion.is_instant())
+
+
+func get_payload() -> Dictionary:
+	return _payload.duplicate(true)
+
+
+func get_controls() -> Dictionary:
+	return {
+		"frame_panel": _frame_panel,
+		"route_lbl": _route_lbl,
+		"voyage_lbl": _voyage_lbl,
+		"lighterage_lbl": _lighterage_lbl,
+		"cooldown_lbl": _cooldown_lbl,
+		"btn_confirm": _btn_confirm,
+		"btn_cancel": _btn_cancel,
+	}

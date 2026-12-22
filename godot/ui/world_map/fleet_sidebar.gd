@@ -542,6 +542,23 @@ func _make_stat_row(icon_key: String, lbl: Label) -> HBoxContainer:
 	return row
 
 
+func _make_labeled_bar_row(tag_txt: String, bar: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 6)
+	var lbl := Label.new()
+	lbl.text = tag_txt
+	lbl.custom_minimum_size = Vector2(30.0, 0.0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_override("font", _tb.bold_font())
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	row.add_child(lbl)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(bar)
+	return row
+
+
 ## 艦列卡點選：選中該隊；若處於海戰狀態則一併請求開啟戰況面板。
 func _on_list_card_picked(fid: String) -> void:
 	select_fleet(fid, true)
@@ -626,7 +643,7 @@ func _update_adaptive_height() -> void:
 			body_h = float(show_cards) * LIST_CARD_EST_HEIGHT_PX + float(maxi(0, show_cards - 1)) * LIST_CARD_SEP_PX
 		target_h = clampf(LIST_CHROME_HEIGHT_PX + body_h, MIN_SIDEBAR_HEIGHT_PX, max_h)
 	else:
-		target_h = clampf(STATUS_EST_HEIGHT_PX, MIN_SIDEBAR_HEIGHT_PX, max_h)
+		target_h = clampf(maxf(STATUS_EST_HEIGHT_PX, max_h), MIN_SIDEBAR_HEIGHT_PX, max_h)
 	offset_top = top_y
 	offset_bottom = top_y + target_h
 	size.y = target_h
@@ -822,12 +839,14 @@ func _add_fleet_card(card_d: Dictionary) -> void:
 	vb.add_child(loc_lbl)
 
 	var hull_bar := UIPhysicalBar.new()
+	hull_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久", 16, true, 40)
-	vb.add_child(hull_bar)
+	vb.add_child(_make_labeled_bar_row("船況", hull_bar))
 
 	var cargo_bar := UIPhysicalBar.new()
+	cargo_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 16, true, 76)
-	vb.add_child(cargo_bar)
+	vb.add_child(_make_labeled_bar_row("艙容", cargo_bar))
 
 	var crew_lbl := Label.new()
 	crew_lbl.name = "CrewLabel_" + fid
@@ -969,12 +988,14 @@ func _ensure_mgmt_info_built() -> void:
 	h_top.add_child(_btn_repair_inline)
 
 	_mgmt_hull_bar = UIPhysicalBar.new()
+	_mgmt_hull_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mgmt_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久", 18, true, 44)
-	hull_vb.add_child(_mgmt_hull_bar)
+	hull_vb.add_child(_make_labeled_bar_row("船況", _mgmt_hull_bar))
 
 	_mgmt_cargo_bar = UIPhysicalBar.new()
+	_mgmt_cargo_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mgmt_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 18, true, 76)
-	hull_vb.add_child(_mgmt_cargo_bar)
+	hull_vb.add_child(_make_labeled_bar_row("艙容", _mgmt_cargo_bar))
 
 	var grid := GridContainer.new()
 	grid.name = "MgmtStatGrid"
