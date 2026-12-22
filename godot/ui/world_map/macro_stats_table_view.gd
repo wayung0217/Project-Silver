@@ -33,6 +33,7 @@ const GOOD_CHIP_COLS: int = 10
 const GOOD_CHIP_H_PX: int = 32
 const SCROLL_GUTTER_PX: int = 16
 const ROW_H_PX: int = 32
+const ROW_H_PRIVATE_PX: int = 34
 const ROW_SEP_PX: int = 2
 const COL_GAP_PX: int = 6
 
@@ -451,7 +452,8 @@ func _ensure_pool(needed: int) -> void:
 		var panel := PanelContainer.new()
 		panel.name = "MacroRow_%d" % idx
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.custom_minimum_size = Vector2(0.0, float(ROW_H_PX))
+		var row_h: int = ROW_H_PX if _allow_scope_switch else ROW_H_PRIVATE_PX
+		panel.custom_minimum_size = Vector2(0.0, float(row_h))
 		panel.add_theme_stylebox_override("panel", _row_sb_even if (idx % 2 == 0) else _row_sb_odd)
 
 		var hb := HBoxContainer.new()
