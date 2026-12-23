@@ -1,0 +1,390 @@
+{
+ "ship_type_id": "fuchuan",
+ "canvas": [
+  1024,
+  1024
+ ],
+ "angles_mode": "5_MIRROR",
+ "origin": "top-left [0,0], integer pixels",
+ "directions": {
+  "N": {
+   "rotation_deg": 0,
+   "sail_anchor": [
+    490,
+    398
+   ],
+   "bow_wave": [
+    512,
+    499
+   ],
+   "stern_wake": [
+    512,
+    857
+   ],
+   "flag_top": [
+    512,
+    181
+   ],
+   "cannon_ports_port": [
+    [
+     405,
+     671
+    ],
+    [
+     405,
+     629
+    ],
+    [
+     409,
+     588
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     618,
+     671
+    ],
+    [
+     618,
+     629
+    ],
+    [
+     614,
+     588
+    ]
+   ]
+  },
+  "NE": {
+   "rotation_deg": -45,
+   "sail_anchor": [
+    539,
+    400
+   ],
+   "bow_wave": [
+    765,
+    551
+   ],
+   "stern_wake": [
+    258,
+    804
+   ],
+   "flag_top": [
+    548,
+    189
+   ],
+   "cannon_ports_port": [
+    [
+     391,
+     624
+    ],
+    [
+     450,
+     595
+    ],
+    [
+     512,
+     567
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     541,
+     699
+    ],
+    [
+     600,
+     670
+    ],
+    [
+     656,
+     639
+    ]
+   ]
+  },
+  "E": {
+   "rotation_deg": -90,
+   "sail_anchor": [
+    571,
+    418
+   ],
+   "bow_wave": [
+    870,
+    678
+   ],
+   "stern_wake": [
+    153,
+    678
+   ],
+   "flag_top": [
+    563,
+    207
+   ],
+   "cannon_ports_port": [
+    [
+     448,
+     586
+    ],
+    [
+     531,
+     586
+    ],
+    [
+     614,
+     588
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     448,
+     692
+    ],
+    [
+     531,
+     692
+    ],
+    [
+     614,
+     690
+    ]
+   ]
+  },
+  "SE": {
+   "rotation_deg": -135,
+   "sail_anchor": [
+    569,
+    442
+   ],
+   "bow_wave": [
+    765,
+    804
+   ],
+   "stern_wake": [
+    258,
+    551
+   ],
+   "flag_top": [
+    548,
+    225
+   ],
+   "cannon_ports_port": [
+    [
+     541,
+     579
+    ],
+    [
+     600,
+     608
+    ],
+    [
+     656,
+     639
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     391,
+     654
+    ],
+    [
+     450,
+     683
+    ],
+    [
+     512,
+     711
+    ]
+   ]
+  },
+  "S": {
+   "rotation_deg": -180,
+   "sail_anchor": [
+    533,
+    458
+   ],
+   "bow_wave": [
+    511,
+    857
+   ],
+   "stern_wake": [
+    512,
+    499
+   ],
+   "flag_top": [
+    512,
+    232
+   ],
+   "cannon_ports_port": [
+    [
+     618,
+     607
+    ],
+    [
+     618,
+     649
+    ],
+    [
+     614,
+     690
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     405,
+     607
+    ],
+    [
+     405,
+     649
+    ],
+    [
+     409,
+     690
+    ]
+   ]
+  },
+  "SW": {
+   "rotation_deg": -225,
+   "sail_anchor": [
+    454,
+    442
+   ],
+   "bow_wave": [
+    258,
+    804
+   ],
+   "stern_wake": [
+    765,
+    551
+   ],
+   "flag_top": [
+    475,
+    225
+   ],
+   "cannon_ports_port": [
+    [
+     632,
+     654
+    ],
+    [
+     573,
+     683
+    ],
+    [
+     511,
+     711
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     482,
+     579
+    ],
+    [
+     423,
+     608
+    ],
+    [
+     367,
+     639
+    ]
+   ],
+   "mirrored_from": "SE"
+  },
+  "W": {
+   "rotation_deg": -270,
+   "sail_anchor": [
+    452,
+    418
+   ],
+   "bow_wave": [
+    153,
+    678
+   ],
+   "stern_wake": [
+    870,
+    678
+   ],
+   "flag_top": [
+    460,
+    207
+   ],
+   "cannon_ports_port": [
+    [
+     575,
+     692
+    ],
+    [
+     492,
+     692
+    ],
+    [
+     409,
+     690
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     575,
+     586
+    ],
+    [
+     492,
+     586
+    ],
+    [
+     409,
+     588
+    ]
+   ],
+   "mirrored_from": "E"
+  },
+  "NW": {
+   "rotation_deg": -315,
+   "sail_anchor": [
+    484,
+    400
+   ],
+   "bow_wave": [
+    258,
+    551
+   ],
+   "stern_wake": [
+    765,
+    804
+   ],
+   "flag_top": [
+    475,
+    189
+   ],
+   "cannon_ports_port": [
+    [
+     482,
+     699
+    ],
+    [
+     423,
+     670
+    ],
+    [
+     367,
+     639
+    ]
+   ],
+   "cannon_ports_starboard": [
+    [
+     632,
+     624
+    ],
+    [
+     573,
+     595
+    ],
+    [
+     511,
+     567
+    ]
+   ],
+   "mirrored_from": "NE"
+  }
+ }
+}
