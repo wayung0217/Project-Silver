@@ -1001,17 +1001,34 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 				continue
 			if proj_v is Dictionary:
 				var pd: Dictionary = proj_v
+				var pkind: String = str(pd.get("kind", ""))
 				var ptype: String = str(pd.get("project_type", ""))
-				var tkind: String = "workshop" if ("workshop" in ptype) else "housing"
+				var tkind: String = "workshop" if (pkind == Construction.KIND_WORKSHOP or ("workshop" in ptype)) else "housing"
 				var oa: Variant = pd.get("owner_account", null)
 				var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
+				var t_sub_id: String = str(pd.get("target_id", ""))
+				var g_id: String = str(pd.get("target_good_id", "")) if pd.get("target_good_id", null) != null else ""
+				var p_tier: int = 1
+				var h_spec_v: Variant = pd.get("housing_spec", null)
+				var w_spec_v: Variant = pd.get("workshop_spec", null)
+				if tkind == "housing" and h_spec_v is Dictionary:
+					var h_spec: Dictionary = h_spec_v
+					if t_sub_id.is_empty():
+						t_sub_id = str(h_spec.get("building_id", ""))
+				elif tkind == "workshop" and w_spec_v is Dictionary:
+					var w_spec: Dictionary = w_spec_v
+					if t_sub_id.is_empty():
+						t_sub_id = str(w_spec.get("workshop_id", ""))
+					if g_id.is_empty():
+						g_id = str(w_spec.get("output_good_id", ""))
+					p_tier = maxi(1, int(w_spec.get("tier", 1)))
 				site_list.append({
 					"job_id": str(pd.get("project_id", "")),
 					"target_kind": tkind,
-					"target_sub_id": str(pd.get("target_id", "")),
+					"target_sub_id": t_sub_id,
 					"owner_id": owner_id,
-					"good_id": str(pd.get("target_good_id", "")) if pd.get("target_good_id", null) != null else "",
-					"tier": 1,
+					"good_id": g_id,
+					"tier": p_tier,
 					"w": 2,
 					"h": 2,
 				})
@@ -1851,7 +1868,7 @@ func quote_establish_player_warehouse(player_account: Variant, city_id: String) 
 	}
 
 
-func player_establish_warehouse(player_account: Variant, city_id: String) -> Dictionary:
+func player_establish_warehouse(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1) -> Dictionary:
 	var q: Dictionary = quote_establish_player_warehouse(player_account, city_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -1859,6 +1876,15 @@ func player_establish_warehouse(player_account: Variant, city_id: String) -> Dic
 		return {"ok": false, "error": ERR_VALUE, "message": "已在本港設有商棧"}
 	if not bool(q.get("can_establish", false)):
 		return {"ok": false, "error": ERR_INSUFFICIENT_FUNDS, "message": String(q.get("reason", "無法開立商棧"))}
+	var explicit_grid: bool = (gx >= 0 and gy >= 0)
+	var pre_plan: Dictionary = {}
+	if explicit_grid:
+		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_pre == null:
+			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
+		pre_plan = g_pre.plan_building_placement("warehouse", "player_warehouse", gx, gy, 2, 2, "")
+		if not bool(pre_plan.get("ok", false)):
+			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
 	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
 	var entity_id: String = String(pa["entity_id"])
 	var p_idx: int = int(pa["ledger_idx"])
@@ -1887,12 +1913,21 @@ func player_establish_warehouse(player_account: Variant, city_id: String) -> Dic
 	if wh == null:
 		return _fail_from_state()
 	_sync_warehouses_cache()
+	var grid_bldg: Dictionary = {}
+	if explicit_grid:
+		var g_post: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_post != null:
+			grid_bldg = g_post.place_building(
+				"pwh_%s_%s" % [city_id, entity_id], "warehouse", "player_warehouse", entity_id, "", 1, 1, gx, gy, 2, 2
+			)
 	return {
 		"ok": true,
 		"city_id": city_id,
 		"warehouse": wh,
 		"establish_fee_raw": fee_raw,
 		"new_balance_raw": _ledger.balance_of(p_idx),
+		"grid_building": grid_bldg,
+		"auto_road_cells": pre_plan.get("auto_road_cells", []),
 	}
 
 
@@ -2467,7 +2502,7 @@ func quote_player_housing_construction(player_account: Variant, city_id: String)
 	}
 
 
-func player_build_housing(player_account: Variant, city_id: String) -> Dictionary:
+func player_build_housing(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1) -> Dictionary:
 	var q: Dictionary = quote_player_housing_construction(player_account, city_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -2477,8 +2512,19 @@ func player_build_housing(player_account: Variant, city_id: String) -> Dictionar
 		var err_code: String = ERR_INSUFFICIENT_FUNDS if int(q["player_balance_raw"]) < int(q["cash_cost_raw"]) else ERR_VALUE
 		return {"ok": false, "error": err_code, "message": String(q.get("reason", "無法立項住宅建案"))}
 
+	var explicit_grid: bool = (gx >= 0 and gy >= 0)
+	var pre_plan: Dictionary = {}
+	if explicit_grid:
+		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_pre == null:
+			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
+		pre_plan = g_pre.plan_building_placement("housing", "", gx, gy, 2, 2, "")
+		if not bool(pre_plan.get("ok", false)):
+			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
+
 	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
-	var wh: Warehouse = get_player_warehouse(city_id, String(pa["entity_id"]))
+	var entity_id: String = String(pa["entity_id"])
+	var wh: Warehouse = get_player_warehouse(city_id, entity_id)
 	var res: Dictionary = player_start_housing_construction(city_id, {
 		"owner_account": pa["acct"],
 		"owner_warehouse": wh,
@@ -2491,6 +2537,18 @@ func player_build_housing(player_account: Variant, city_id: String) -> Dictionar
 	})
 	if not bool(res.get("ok", false)):
 		return res
+	if explicit_grid:
+		var g_post: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_post != null:
+			var proj: Dictionary = res.get("project", {}) as Dictionary
+			var pid: String = String(proj.get("project_id", ""))
+			var h_spec: Dictionary = proj.get("housing_spec", {}) as Dictionary if proj.get("housing_spec", null) is Dictionary else {}
+			var bid: String = String(h_spec.get("building_id", ""))
+			var site_b: Dictionary = g_post.place_construction_site(
+				pid, "housing", bid, entity_id, "", 1, 1, gx, gy, 2, 2
+			)
+			res["grid_site"] = site_b
+			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
 	res["quote"] = q
 	return res
 
@@ -2602,7 +2660,9 @@ func list_player_buildable_workshops(player_account: Variant, city_id: String) -
 func player_build_workshop(
 		player_account: Variant,
 		city_id: String,
-		output_good_id: String) -> Dictionary:
+		output_good_id: String,
+		gx: int = -1,
+		gy: int = -1) -> Dictionary:
 	var q: Dictionary = quote_player_workshop_construction(player_account, city_id, output_good_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -2612,8 +2672,19 @@ func player_build_workshop(
 		var err_code: String = ERR_INSUFFICIENT_FUNDS if int(q["player_balance_raw"]) < int(q["cash_cost_raw"]) else ERR_VALUE
 		return {"ok": false, "error": err_code, "message": String(q.get("reason", "無法立項工坊建案"))}
 
+	var explicit_grid: bool = (gx >= 0 and gy >= 0)
+	var pre_plan: Dictionary = {}
+	if explicit_grid:
+		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_pre == null:
+			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
+		pre_plan = g_pre.plan_building_placement("workshop", output_good_id, gx, gy, 2, 2, output_good_id)
+		if not bool(pre_plan.get("ok", false)):
+			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
+
 	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
-	var wh: Warehouse = get_player_warehouse(city_id, String(pa["entity_id"]))
+	var entity_id: String = String(pa["entity_id"])
+	var wh: Warehouse = get_player_warehouse(city_id, entity_id)
 	var res: Dictionary = player_start_workshop_construction(city_id, {
 		"owner_account": pa["acct"],
 		"owner_warehouse": wh,
@@ -2632,8 +2703,36 @@ func player_build_workshop(
 	})
 	if not bool(res.get("ok", false)):
 		return res
+	if explicit_grid:
+		var g_post: CityGrid.PortCityGridState = city_grid_of(city_id)
+		if g_post != null:
+			var proj: Dictionary = res.get("project", {}) as Dictionary
+			var pid: String = String(proj.get("project_id", ""))
+			var w_spec: Dictionary = proj.get("workshop_spec", {}) as Dictionary if proj.get("workshop_spec", null) is Dictionary else {}
+			var wid: String = String(w_spec.get("workshop_id", ""))
+			var site_b: Dictionary = g_post.place_construction_site(
+				pid, "workshop", wid, entity_id, output_good_id, int(q["tier"]), 1, gx, gy, 2, 2
+			)
+			res["grid_site"] = site_b
+			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
 	res["quote"] = q
 	return res
+
+
+func place_city_building_at(
+		player_account: Variant,
+		city_id: String,
+		kind: String,
+		sub_id: String,
+		gx: int,
+		gy: int) -> Dictionary:
+	if kind == "warehouse":
+		return player_establish_warehouse(player_account, city_id, gx, gy)
+	if kind == "housing":
+		return player_build_housing(player_account, city_id, gx, gy)
+	if kind == "workshop":
+		return player_build_workshop(player_account, city_id, sub_id, gx, gy)
+	return {"ok": false, "error": ERR_VALUE, "message": "不支援的營建類別：%s" % kind}
 
 
 func list_player_construction_sites(player_account: Variant, city_id: String = "") -> Dictionary:

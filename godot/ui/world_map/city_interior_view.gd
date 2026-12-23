@@ -8,13 +8,16 @@ extends Control
 
 signal building_route_requested(modal_id: String, context: Dictionary)
 signal docked_fleet_clicked(fleet_id: String)
+signal world_state_mutated(status_msg: String)
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const LayeredShipSprite = preload("res://ui/components/layered_ship_sprite.gd")
 
 const WORLD_W: float = 3200.0
@@ -108,6 +111,7 @@ class CityWorldCanvas extends Control:
 	var _road_map: Dictionary = {}
 	var _plaza_map: Dictionary = {}
 	var _draw_items_cache: Array = []
+	var _zone_overlay_cache: Array = []
 
 	func setup_canvas(p_assets: AssetProvider) -> void:
 		_assets = p_assets
@@ -132,20 +136,80 @@ class CityWorldCanvas extends Control:
 			var k: int = (int(r["gy"]) << 16) | (int(r["gx"]) & 0xFFFF)
 			_road_map[k] = String(r["style"])
 		_rebuild_draw_items()
+		_rebuild_zone_overlay_cache()
 		queue_redraw()
 
 	func set_grid_overlay_visible(show_grid: bool) -> void:
 		_grid_overlay_visible = show_grid
 		queue_redraw()
 
+	func is_grid_overlay_visible() -> bool:
+		return _grid_overlay_visible
+
 	func set_preview_plan(plan: Dictionary) -> void:
 		_preview_plan = plan.duplicate(true)
 		queue_redraw()
+
+	func preview_plan() -> Dictionary:
+		return _preview_plan
 
 	func set_hovered_building(bid: String) -> void:
 		if _hovered_bldg_id != bid:
 			_hovered_bldg_id = bid
 			queue_redraw()
+
+	static func _in_rect(rect: Dictionary, gx: int, gy: int) -> bool:
+		if rect.is_empty():
+			return false
+		return gx >= int(rect.get("gx_min", 0)) and gx <= int(rect.get("gx_max", -1)) and gy >= int(rect.get("gy_min", 0)) and gy <= int(rect.get("gy_max", -1))
+
+	func _rebuild_zone_overlay_cache() -> void:
+		_zone_overlay_cache.clear()
+		var tpl: Dictionary = _snapshot.get("template", {})
+		if tpl.is_empty():
+			return
+		var z_a: Dictionary = tpl.get("zone_a_rect", {}) as Dictionary
+		var z_b: Dictionary = tpl.get("zone_b_rect", {}) as Dictionary
+		var water_set: Dictionary = tpl.get("water_cells", {}) as Dictionary
+		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		var wall_in: Dictionary = tpl.get("wall_inner", {}) as Dictionary
+		var wall_out: Dictionary = tpl.get("wall_outer", {}) as Dictionary
+		var occ_set: Dictionary = {}
+		for b_v in _snapshot.get("buildings", []):
+			var b: Dictionary = b_v
+			var bx: int = int(b["gx"])
+			var by: int = int(b["gy"])
+			var bw: int = int(b["w"])
+			var bh: int = int(b["h"])
+			for dy in range(bh):
+				for dx in range(bw):
+					occ_set[((by + dy) << 16) | ((bx + dx) & 0xFFFF)] = true
+		var c_zone_a := Color(0.84, 0.70, 0.38, 0.10)
+		var c_zone_b := Color(0.38, 0.62, 0.60, 0.08)
+		var c_blocked := Color(0.70, 0.24, 0.20, 0.14)
+		for gy in range(_rows):
+			for gx in range(_cols):
+				var k: int = (gy << 16) | (gx & 0xFFFF)
+				var col: Color
+				if water_set.has(k):
+					continue
+				elif quay_set.has(k) or _plaza_map.has(k) or wall_in.has(k) or wall_out.has(k):
+					col = c_blocked
+				elif occ_set.has(k) or _road_map.has(k):
+					continue
+				elif _in_rect(z_a, gx, gy):
+					col = c_zone_a
+				elif _in_rect(z_b, gx, gy):
+					col = c_zone_b
+				else:
+					continue
+				var poly := PackedVector2Array([
+					grid_to_world(float(gx), float(gy)),
+					grid_to_world(float(gx + 1), float(gy)),
+					grid_to_world(float(gx + 1), float(gy + 1)),
+					grid_to_world(float(gx), float(gy + 1)),
+				])
+				_zone_overlay_cache.append([poly, col])
 
 	func grid_to_world(gx: float, gy: float) -> Vector2:
 		return Vector2(
@@ -408,9 +472,12 @@ class CityWorldCanvas extends Control:
 				var flip_r: bool = (w_c or e_c) and not (n_c or s_c)
 				_draw_sprite_at(tex_key, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_r)
 
-		# 5. G17B 預留：預設隱藏營建棋盤格線與建築／道路殘影
+		# 5. G17B：預設隱藏營建棋盤格線與分區淡暈；有預覽計畫時繪製 A* 自動延伸道路殘影
 		if _grid_overlay_visible:
-			var gc := Color(0.96, 0.90, 0.72, 0.24)
+			for ov_v in _zone_overlay_cache:
+				var ov: Array = ov_v
+				draw_colored_polygon(ov[0] as PackedVector2Array, ov[1] as Color)
+			var gc := Color(0.28, 0.22, 0.16, 0.16)
 			for i in range(0, _cols + 1):
 				draw_line(grid_to_world(float(i), 0.0), grid_to_world(float(i), float(_rows)), gc, 1.0)
 			for j in range(0, _rows + 1):
@@ -418,7 +485,8 @@ class CityWorldCanvas extends Control:
 
 		if not _preview_plan.is_empty():
 			var ok_p: bool = bool(_preview_plan.get("ok", false))
-			var fill_p := Color(0.24, 0.62, 0.44, 0.35) if ok_p else Color(0.72, 0.24, 0.20, 0.38)
+			var fill_p := Color(0.24, 0.62, 0.44, 0.32) if ok_p else Color(0.72, 0.24, 0.20, 0.36)
+			var stroke_p := Color(0.32, 0.80, 0.56, 0.92) if ok_p else Color(0.88, 0.30, 0.24, 0.92)
 			var pgx: int = int(_preview_plan.get("gx", 0))
 			var pgy: int = int(_preview_plan.get("gy", 0))
 			var pw: int = int(_preview_plan.get("w", 2))
@@ -430,17 +498,42 @@ class CityWorldCanvas extends Control:
 				grid_to_world(float(pgx), float(pgy + ph)),
 			])
 			draw_colored_polygon(poly, fill_p)
-			for rc_v in _preview_plan.get("auto_road_cells", []):
-				var rc: Dictionary = rc_v
-				var rx: float = float(int(rc["gx"]))
-				var ry: float = float(int(rc["gy"]))
-				var rpoly := PackedVector2Array([
-					grid_to_world(rx, ry),
-					grid_to_world(rx + 1.0, ry),
-					grid_to_world(rx + 1.0, ry + 1.0),
-					grid_to_world(rx, ry + 1.0),
-				])
-				draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.35))
+			var poly_line := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
+			draw_polyline(poly_line, stroke_p, 2.5, true)
+			if ok_p:
+				var ghost_road_set: Dictionary = {}
+				for rc_v in _preview_plan.get("auto_road_cells", []):
+					var rc: Dictionary = rc_v
+					var grk: int = (int(rc["gy"]) << 16) | (int(rc["gx"]) & 0xFFFF)
+					ghost_road_set[grk] = String(rc.get("style", "bluestone"))
+				for rc_v in _preview_plan.get("auto_road_cells", []):
+					var rc: Dictionary = rc_v
+					var rgx: int = int(rc["gx"])
+					var rgy: int = int(rc["gy"])
+					var rx: float = float(rgx)
+					var ry: float = float(rgy)
+					var rstyle: String = String(rc.get("style", "bluestone"))
+					var n_c: bool = _is_road_or_plaza(rgx, rgy - 1) or ghost_road_set.has(((rgy - 1) << 16) | (rgx & 0xFFFF))
+					var s_c: bool = _is_road_or_plaza(rgx, rgy + 1) or ghost_road_set.has(((rgy + 1) << 16) | (rgx & 0xFFFF))
+					var w_c: bool = _is_road_or_plaza(rgx - 1, rgy) or ghost_road_set.has((rgy << 16) | ((rgx - 1) & 0xFFFF))
+					var e_c: bool = _is_road_or_plaza(rgx + 1, rgy) or ghost_road_set.has((rgy << 16) | ((rgx + 1) & 0xFFFF))
+					var deg: int = (1 if n_c else 0) + (1 if s_c else 0) + (1 if w_c else 0) + (1 if e_c else 0)
+					var ctr: Vector2 = grid_to_world(rx + 0.5, ry + 0.5)
+					var rpoly := PackedVector2Array([
+						grid_to_world(rx, ry),
+						grid_to_world(rx + 1.0, ry),
+						grid_to_world(rx + 1.0, ry + 1.0),
+						grid_to_world(rx, ry + 1.0),
+					])
+					draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.28))
+					if deg >= 3 or (rstyle == "bluestone" and (n_c or s_c) and (w_c or e_c)):
+						_draw_sprite_at("City_Ming_Infra_Plaza_Stone_1x1", ctr, SPRITE_DRAW_CFG["ground_1x1"], false, Color(0.88, 1.0, 0.90, 0.72))
+					else:
+						var rtex: String = "City_Ming_Infra_Road_Bluestone_1x1" if rstyle == "bluestone" else "City_Ming_Infra_Road_Suburb_1x1"
+						var flip_gr: bool = (w_c or e_c) and not (n_c or s_c)
+						_draw_sprite_at(rtex, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_gr, Color(0.88, 1.0, 0.90, 0.72))
+					var rline := PackedVector2Array([rpoly[0], rpoly[1], rpoly[2], rpoly[3], rpoly[0]])
+					draw_polyline(rline, Color(0.95, 0.85, 0.58, 0.65), 1.5, true)
 
 		# 6. 嚴格等角畫家演算法：建築、工地、雙重城牆、城門、古井與松柳
 		for item_v in _draw_items_cache:
@@ -454,6 +547,28 @@ class CityWorldCanvas extends Control:
 				bool(item["flip_h"]),
 				mod_c
 			)
+
+		# 6.5 G17B：目標格半透明建築殘影（繪於上方確保不被鄰屋遮擋）
+		if not _preview_plan.is_empty():
+			var ok_g: bool = bool(_preview_plan.get("ok", false))
+			var gkey: String = String(_preview_plan.get("asset_key", ""))
+			if not gkey.is_empty():
+				var ggx: int = int(_preview_plan.get("gx", 0))
+				var ggy: int = int(_preview_plan.get("gy", 0))
+				var gw: int = int(_preview_plan.get("w", 2))
+				var gh: int = int(_preview_plan.get("h", 2))
+				var g_anchor: Vector2 = grid_to_world(float(ggx + gw), float(ggy + gh))
+				var g_mod := Color(0.76, 1.0, 0.84, 0.70) if ok_g else Color(1.0, 0.56, 0.52, 0.56)
+				_draw_sprite_at(gkey, g_anchor, SPRITE_DRAW_CFG["bldg_2x2"], false, g_mod)
+				var g_stroke := Color(0.32, 0.80, 0.56, 0.90) if ok_g else Color(0.90, 0.30, 0.24, 0.90)
+				var gpoly := PackedVector2Array([
+					grid_to_world(float(ggx), float(ggy)),
+					grid_to_world(float(ggx + gw), float(ggy)),
+					grid_to_world(float(ggx + gw), float(ggy + gh)),
+					grid_to_world(float(ggx), float(ggy + gh)),
+					grid_to_world(float(ggx), float(ggy)),
+				])
+				draw_polyline(gpoly, g_stroke, 2.0, true)
 
 
 var _session: GameSession = null
@@ -473,12 +588,56 @@ var _building_sub_labels: Dictionary = {}
 var _banner_icon: TextureRect = null
 var _banner_title: Label = null
 var _banner_sub: Label = null
+var _build_toggle_btn: Button = null
 var _recenter_btn: Button = null
 var _hover_card: PanelContainer = null
 var _hover_title: Label = null
 var _hover_sub: Label = null
+var _quay_panel: PanelContainer = null
 var _quay_fleets_box: HBoxContainer = null
 var _docked_fleet_buttons: Dictionary = {}
+
+# G17B 營建模式 UI 與狀態（M7-3 節點池化）
+var _build_mode: bool = false
+var _build_tab: int = 1
+var _armed_kind: String = ""
+var _armed_sub_id: String = ""
+var _last_hover_cell: Vector2i = Vector2i(-999, -999)
+var _last_preview_plan: Dictionary = {}
+var _last_build_catalog: Dictionary = {}
+var _last_wall_data: Dictionary = {}
+
+var _ghost_tooltip_card: PanelContainer = null
+var _ghost_tip_title: Label = null
+var _ghost_tip_line1: Label = null
+var _ghost_tip_line2: Label = null
+
+var _build_toolbar_panel: PanelContainer = null
+var _build_tab_buttons: Array = []
+var _policy_badge_lbl: Label = null
+var _btn_exit_build: Button = null
+var _build_tab_pages: Array = []
+var _build_wh_card_btn: Button = null
+var _build_wh_sub_lbl: Label = null
+var _build_house_card_btn: Button = null
+var _build_house_sub_lbl: Label = null
+var _build_ws_scroll_box: HBoxContainer = null
+var _build_ws_keys: Array = []
+var _build_ws_cards: Dictionary = {}
+var _build_ws_empty_lbl: Label = null
+var _wall_stage_badge_lbl: Label = null
+var _wall_cards_box: HBoxContainer = null
+var _wall_card_nodes: Dictionary = {}
+
+var _site_card_panel: PanelContainer = null
+var _active_site_id: String = ""
+var _site_title_lbl: Label = null
+var _site_owner_lbl: Label = null
+var _site_status_lbl: Label = null
+var _site_mat_rows: Array = []
+var _site_btn_supply_wh: Button = null
+var _site_btn_supply_fl: Button = null
+var _site_feedback_lbl: Label = null
 
 var _last_snapshot: Dictionary = {}
 var _zoom: float = DEFAULT_ZOOM
@@ -613,7 +772,27 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_banner_sub)
 	bvb.add_child(_banner_sub)
 
-	# 右上角視角回正小鈕
+	# 右上角營建切換鈕（複用 UI_Icon_Stat_Build）與視角回正小鈕
+	_build_toggle_btn = Button.new()
+	_build_toggle_btn.name = "BtnToggleCityBuildMode"
+	_build_toggle_btn.text = "營建"
+	_build_toggle_btn.tooltip_text = "切換實體棋盤營建模式（快捷鍵 B）"
+	_build_toggle_btn.anchor_left = 1.0
+	_build_toggle_btn.anchor_right = 1.0
+	_build_toggle_btn.anchor_top = 0.0
+	_build_toggle_btn.offset_left = -236.0
+	_build_toggle_btn.offset_right = -134.0
+	_build_toggle_btn.offset_top = 18.0
+	_build_toggle_btn.offset_bottom = 52.0
+	_build_toggle_btn.add_theme_font_size_override("font_size", 14)
+	_build_toggle_btn.icon = _assets.get_texture("UI_Icon_Stat_Build")
+	_build_toggle_btn.expand_icon = true
+	_tb.style_secondary_button(_build_toggle_btn, [10, 4], "full")
+	_build_toggle_btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	_build_toggle_btn.pressed.connect(func() -> void: toggle_build_mode())
+	UIMotion.attach_button_feedback(_build_toggle_btn)
+	add_child(_build_toggle_btn)
+
 	_recenter_btn = Button.new()
 	_recenter_btn.name = "BtnRecenterCityView"
 	_recenter_btn.text = "回正視角"
@@ -662,24 +841,24 @@ func _build_ui() -> void:
 	hvb.add_child(_hover_sub)
 
 	# 左下方碼頭停泊船隊條
-	var quay_panel := PanelContainer.new()
-	quay_panel.name = "CityQuayFleetsPanel"
-	quay_panel.anchor_left = 0.0
-	quay_panel.anchor_right = 0.0
-	quay_panel.anchor_top = 1.0
-	quay_panel.anchor_bottom = 1.0
-	quay_panel.offset_left = 20.0
-	quay_panel.offset_right = 640.0
-	quay_panel.offset_top = -114.0
-	quay_panel.offset_bottom = -16.0
-	_tb.style_framed_parchment_box(quay_panel, 12, 8)
-	add_child(quay_panel)
-	_tb.attach_parchment_surface(quay_panel, 2.0)
-	_tb.attach_drop_shadow(quay_panel, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.45), 5)
+	_quay_panel = PanelContainer.new()
+	_quay_panel.name = "CityQuayFleetsPanel"
+	_quay_panel.anchor_left = 0.0
+	_quay_panel.anchor_right = 0.0
+	_quay_panel.anchor_top = 1.0
+	_quay_panel.anchor_bottom = 1.0
+	_quay_panel.offset_left = 20.0
+	_quay_panel.offset_right = 640.0
+	_quay_panel.offset_top = -114.0
+	_quay_panel.offset_bottom = -16.0
+	_tb.style_framed_parchment_box(_quay_panel, 12, 8)
+	add_child(_quay_panel)
+	_tb.attach_parchment_surface(_quay_panel, 2.0)
+	_tb.attach_drop_shadow(_quay_panel, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.45), 5)
 
 	var q_vb := VBoxContainer.new()
 	q_vb.add_theme_constant_override("separation", 4)
-	quay_panel.add_child(q_vb)
+	_quay_panel.add_child(q_vb)
 
 	var q_hdr := Label.new()
 	q_hdr.text = "碼頭停泊船隊"
@@ -702,10 +881,51 @@ func _build_ui() -> void:
 	_quay_fleets_box.add_theme_constant_override("separation", 8)
 	q_scroll.add_child(_quay_fleets_box)
 
+	# G17B 隨游標報價浮標（宣紙器物紋理底板，動態避邊）
+	_ghost_tooltip_card = PanelContainer.new()
+	_ghost_tooltip_card.name = "CityBuildGhostTooltip"
+	_ghost_tooltip_card.custom_minimum_size = Vector2(210.0, 62.0)
+	_ghost_tooltip_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ghost_tooltip_card.hide()
+	_tb.style_framed_parchment_box(_ghost_tooltip_card, 12, 8)
+	add_child(_ghost_tooltip_card)
+	_tb.attach_parchment_surface(_ghost_tooltip_card, 2.0)
+	_tb.attach_drop_shadow(_ghost_tooltip_card, Vector2(4.0, 6.0), 10, Color(0.06, 0.05, 0.04, 0.42), 4)
+
+	var gtvb := VBoxContainer.new()
+	gtvb.add_theme_constant_override("separation", 2)
+	_ghost_tooltip_card.add_child(gtvb)
+
+	_ghost_tip_title = Label.new()
+	_ghost_tip_title.add_theme_font_override("font", _tb.bold_font())
+	_ghost_tip_title.add_theme_font_size_override("font_size", 13)
+	_ghost_tip_title.add_theme_color_override("font_color", Color("#2B2623"))
+	gtvb.add_child(_ghost_tip_title)
+
+	_ghost_tip_line1 = Label.new()
+	_ghost_tip_line1.add_theme_font_size_override("font_size", 12)
+	_ghost_tip_line1.add_theme_color_override("font_color", Color("#5C4938"))
+	_tb.apply_numeric_font(_ghost_tip_line1)
+	gtvb.add_child(_ghost_tip_line1)
+
+	_ghost_tip_line2 = Label.new()
+	_ghost_tip_line2.add_theme_font_size_override("font_size", 12)
+	_ghost_tip_line2.add_theme_color_override("font_color", Color("#26593C"))
+	_tb.apply_numeric_font(_ghost_tip_line2)
+	gtvb.add_child(_ghost_tip_line2)
+
+	_build_g17b_toolbar()
+	_build_g17b_site_card()
+
 
 func open_city(city_id: String) -> void:
 	var changed: bool = (_city_id != city_id)
 	_city_id = city_id
+	if changed:
+		clear_build_selection()
+		close_site_card()
+		if _build_mode:
+			set_build_mode(false)
 	refresh()
 	if changed:
 		recenter_camera()
@@ -737,7 +957,25 @@ func _apply_camera_transform() -> void:
 	_pan_center.y = clampf(_pan_center.y, half_h, WORLD_H - half_h)
 	_world_stage.scale = Vector2(_zoom, _zoom)
 	_world_stage.position = Vector2(vw * 0.5, vh * 0.5) - _pan_center * _zoom
+	_layout_floating_panels(vw, vh)
 	_reposition_landmarks()
+
+
+func _layout_floating_panels(vw: float, vh: float) -> void:
+	if _build_toolbar_panel != null:
+		var tb_w: float = maxf(640.0, vw - 40.0)
+		var tb_h: float = 160.0
+		_build_toolbar_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_build_toolbar_panel.position = Vector2(20.0, maxf(80.0, vh - tb_h - 16.0))
+		_build_toolbar_panel.size = Vector2(tb_w, tb_h)
+		_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
+	if _site_card_panel != null:
+		var sc_w: float = 342.0
+		var sc_h: float = 244.0
+		_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_site_card_panel.position = Vector2(maxf(20.0, vw - sc_w - 20.0), 68.0)
+		_site_card_panel.size = Vector2(sc_w, sc_h)
+		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
 
 
 func refresh() -> void:
@@ -763,6 +1001,10 @@ func refresh() -> void:
 	_banner_sub.tooltip_text = _session.city_trade_tax_tooltip(_city_id)
 
 	_refresh_quay_fleets()
+	if _build_mode:
+		_refresh_build_toolbar()
+	if not _active_site_id.is_empty() and _site_card_panel != null and _site_card_panel.visible:
+		_refresh_site_card()
 	_apply_camera_transform()
 
 
@@ -908,6 +1150,28 @@ func _building_at_local_pos(local_pos: Vector2) -> Dictionary:
 		return {}
 	var world_pos: Vector2 = _pan_center + (local_pos - size * 0.5) / _zoom
 	var gp: Vector2i = _world_canvas.world_to_grid(world_pos)
+	var aw: Dictionary = _last_snapshot.get("active_wall_project", {}) as Dictionary
+	if not aw.is_empty():
+		var aw_pt: String = String(aw.get("project_type", ""))
+		var tpl: Dictionary = _last_snapshot.get("template", {}) as Dictionary
+		var g_key: String = "gate_slots_inner" if aw_pt == "wall_to_inner" else ("gate_slots_outer" if aw_pt == "wall_to_outer" else "")
+		if not g_key.is_empty():
+			for gs_v in (tpl.get(g_key, []) as Array):
+				var gs: Dictionary = gs_v
+				var gx: int = int(gs.get("gx", 0))
+				var gy: int = int(gs.get("gy", 0))
+				var gw: int = int(gs.get("w", 2))
+				var gh: int = int(gs.get("h", 2))
+				if gp.x >= gx and gp.x < gx + gw and gp.y >= gy and gp.y < gy + gh:
+					return {
+						"building_id": String(aw.get("project_id", "wall_gate_inner" if aw_pt == "wall_to_inner" else "wall_gate_outer")),
+						"kind": "wall_construction",
+						"project_id": String(aw.get("project_id", "")),
+						"project_type": aw_pt,
+						"owner_label_zh": "城防築城",
+						"title_zh": String(aw.get("display_name_zh", "城門築城工地")),
+						"gx": gx, "gy": gy, "w": gw, "h": gh,
+					}
 	for b_v in _last_snapshot.get("buildings", []):
 		var b: Dictionary = b_v
 		var k: String = String(b["kind"])
@@ -959,7 +1223,10 @@ func _describe_building(b: Dictionary) -> Dictionary:
 			sub = "%s　地段分 %d" % [owner_lbl, score]
 		"construction":
 			title = "竹棚營建工地"
-			sub = "%s　籌料施工中" % owner_lbl
+			sub = "%s　點擊查看進度與補料" % owner_lbl
+		"wall_construction":
+			title = String(b.get("title_zh", "城門築城工地"))
+			sub = "城防工地　點擊查看進度與補料"
 	return {"title": title, "sub": sub}
 
 
@@ -974,8 +1241,12 @@ func _gui_input(event: InputEvent) -> void:
 			_zoom = clampf(_zoom - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM)
 			_apply_camera_transform()
 			accept_event()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			if _build_mode:
+				handle_escape()
+				accept_event()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.double_click and mb.pressed:
+			if mb.double_click and mb.pressed and _armed_kind.is_empty():
 				recenter_camera()
 				accept_event()
 			elif mb.pressed:
@@ -985,9 +1256,14 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 			else:
 				if _dragging and not _drag_moved:
-					var hit: Dictionary = _building_at_local_pos(mb.position)
-					if not hit.is_empty():
-						_handle_building_click(hit)
+					if _build_mode and not _armed_kind.is_empty() and _world_canvas != null:
+						var wp: Vector2 = _pan_center + (mb.position - size * 0.5) / _zoom
+						var gp: Vector2i = _world_canvas.world_to_grid(wp)
+						confirm_build_placement_at_grid(gp.x, gp.y)
+					else:
+						var hit: Dictionary = _building_at_local_pos(mb.position)
+						if not hit.is_empty():
+							_handle_building_click(hit)
 				_dragging = false
 				accept_event()
 	elif event is InputEventMouseMotion:
@@ -999,8 +1275,19 @@ func _gui_input(event: InputEvent) -> void:
 			_last_drag_pos = mm.position
 			_pan_center -= delta / _zoom
 			_apply_camera_transform()
+			if _ghost_tooltip_card != null:
+				_ghost_tooltip_card.hide()
 			accept_event()
+		elif _build_mode and not _armed_kind.is_empty() and _world_canvas != null:
+			_hover_card.hide()
+			var wp2: Vector2 = _pan_center + (mm.position - size * 0.5) / _zoom
+			var gp2: Vector2i = _world_canvas.world_to_grid(wp2)
+			if gp2 != _last_hover_cell or _last_preview_plan.is_empty():
+				preview_grid_cell(gp2.x, gp2.y)
+			_position_ghost_tooltip(mm.position)
 		else:
+			if _ghost_tooltip_card != null:
+				_ghost_tooltip_card.hide()
 			var hit: Dictionary = _building_at_local_pos(mm.position)
 			_hovered_building = hit
 			if _world_canvas != null:
@@ -1016,6 +1303,9 @@ func _gui_input(event: InputEvent) -> void:
 
 func _handle_building_click(b: Dictionary) -> void:
 	var k: String = String(b.get("kind", ""))
+	if k == "construction" or k == "wall_construction":
+		open_site_card(String(b.get("building_id", b.get("project_id", ""))))
+		return
 	var is_player: bool = (String(b.get("owner_label_zh", "")) == "本號產業")
 	match k:
 		"market", "dock":
@@ -1052,7 +1342,850 @@ func activate_building(bldg_id: String) -> Dictionary:
 	return {"ok": false, "error": "未知建築編號：%s" % bldg_id}
 
 
-# ================================================================ G17B 預留：格線切換與殘影預覽接口
+# ================================================================ G17B 營建工具列與工地浮卡
+
+func _style_tab_btn(btn: Button, active: bool) -> void:
+	var key: String = "UI_Tab_Active_Bronze" if active else "UI_Tab_Inactive_WoodWell"
+	var sb: StyleBoxTexture = _assets.build_configured_stylebox(key, [14, 5], Color(1.0, 1.0, 1.0, 1.0), "full")
+	btn.add_theme_stylebox_override("normal", sb)
+	btn.add_theme_stylebox_override("hover", sb)
+	btn.add_theme_stylebox_override("pressed", sb)
+	btn.add_theme_stylebox_override("focus", sb)
+	btn.add_theme_color_override("font_color", Color("#FFF8EB") if active else Color("#F5EFE2"))
+	btn.add_theme_color_override("font_hover_color", Color("#FFF8EB"))
+	btn.add_theme_color_override("font_pressed_color", Color("#FFF8EB"))
+
+
+func _build_g17b_toolbar() -> void:
+	_build_toolbar_panel = PanelContainer.new()
+	_build_toolbar_panel.name = "CityBuildToolbar"
+	_build_toolbar_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_build_toolbar_panel.position = Vector2(20.0, 840.0)
+	_build_toolbar_panel.size = Vector2(1520.0, 160.0)
+	_build_toolbar_panel.custom_minimum_size = Vector2(0.0, 152.0)
+	_build_toolbar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_toolbar_panel.hide()
+	_tb.style_framed_parchment_box(_build_toolbar_panel, 14, 10)
+	add_child(_build_toolbar_panel)
+	_tb.attach_parchment_surface(_build_toolbar_panel, 2.0)
+	_tb.attach_drop_shadow(_build_toolbar_panel, Vector2(0.0, -4.0), 14, Color(0.06, 0.05, 0.04, 0.44), 5)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 8)
+	_build_toolbar_panel.add_child(root_vb)
+
+	# 頂部頁籤列：4 分頁 + 工坊區策唯讀徽標 + 退出營建鈕
+	var tab_hb := HBoxContainer.new()
+	tab_hb.add_theme_constant_override("separation", 8)
+	root_vb.add_child(tab_hb)
+
+	var tab_names: Array = ["本號商棧", "本號民居", "本號工坊", "城防築城"]
+	_build_tab_buttons.clear()
+	for i in range(tab_names.size()):
+		var tbtn := Button.new()
+		tbtn.name = "BtnBuildTab_%d" % i
+		tbtn.text = String(tab_names[i])
+		tbtn.custom_minimum_size = Vector2(108.0, 32.0)
+		tbtn.add_theme_font_override("font", _tb.bold_font())
+		tbtn.add_theme_font_size_override("font_size", 14)
+		var cap_i: int = i
+		tbtn.pressed.connect(func() -> void: set_build_tab(cap_i))
+		_style_tab_btn(tbtn, i == _build_tab)
+		UIMotion.attach_button_feedback(tbtn)
+		tab_hb.add_child(tbtn)
+		_build_tab_buttons.append(tbtn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tab_hb.add_child(spacer)
+
+	var pol_badge := PanelContainer.new()
+	pol_badge.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, Color(0.95, 0.92, 0.85, 1.0)))
+	tab_hb.add_child(pol_badge)
+
+	_policy_badge_lbl = Label.new()
+	_policy_badge_lbl.name = "CityWorkshopPolicyBadge"
+	_policy_badge_lbl.text = "工坊：城內外皆可"
+	_policy_badge_lbl.add_theme_font_size_override("font_size", 12)
+	_policy_badge_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	pol_badge.add_child(_policy_badge_lbl)
+
+	_btn_exit_build = Button.new()
+	_btn_exit_build.name = "BtnExitCityBuildMode"
+	_btn_exit_build.text = "退出營建"
+	_btn_exit_build.tooltip_text = "退出營建模式返回觀覽"
+	_btn_exit_build.custom_minimum_size = Vector2(104.0, 32.0)
+	_btn_exit_build.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_exit_build, [10, 4], "full")
+	_btn_exit_build.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	_btn_exit_build.pressed.connect(func() -> void: set_build_mode(false))
+	UIMotion.attach_button_feedback(_btn_exit_build)
+	tab_hb.add_child(_btn_exit_build)
+
+	var tb_div := UIInkDivider.new()
+	tb_div.setup(_assets, 8, 1)
+	root_vb.add_child(tb_div)
+
+	# 分頁內容區
+	_build_tab_pages.clear()
+
+	# Tab 0: 本號商棧
+	var p_wh := HBoxContainer.new()
+	p_wh.name = "BuildPageWarehouse"
+	p_wh.add_theme_constant_override("separation", 12)
+	p_wh.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_child(p_wh)
+	var wh_pair: Dictionary = _make_single_build_card(p_wh, "BtnPickWarehouse", "City_Ming_Core_Warehouse_2x2", "本號商棧", "貨倉與免稅轉運基地")
+	_build_wh_card_btn = wh_pair["btn"] as Button
+	_build_wh_sub_lbl = wh_pair["sub"] as Label
+	_build_wh_card_btn.pressed.connect(_on_warehouse_card_pressed)
+	var wh_note := Label.new()
+	wh_note.text = "商棧為外港開辦民居、工坊與免稅裝卸之前提，每港限設一座；落位時道路免費自動延伸至官街。"
+	wh_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wh_note.custom_minimum_size = Vector2(280.0, 0.0)
+	wh_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wh_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	wh_note.add_theme_font_size_override("font_size", 13)
+	wh_note.add_theme_color_override("font_color", Color("#5C4938"))
+	p_wh.add_child(wh_note)
+	_build_tab_pages.append(p_wh)
+
+	# Tab 1: 本號民居
+	var p_hs := HBoxContainer.new()
+	p_hs.name = "BuildPageHousing"
+	p_hs.add_theme_constant_override("separation", 12)
+	p_hs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_child(p_hs)
+	var hs_pair: Dictionary = _make_single_build_card(p_hs, "BtnPickHousing", "City_Ming_Res_Inner_v1_2x2", "本號民居", "依選址分區自動建宅")
+	_build_house_card_btn = hs_pair["btn"] as Button
+	_build_house_sub_lbl = hs_pair["sub"] as Label
+	_build_house_card_btn.pressed.connect(func() -> void: select_build_item("housing", ""))
+	var hs_note := Label.new()
+	hs_note.text = "甲區內城建為大院，乙區外城建為商宅，丙區鄉郊建為瓦舍；點選空地立即立起竹棚，道路免費相連。"
+	hs_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hs_note.custom_minimum_size = Vector2(280.0, 0.0)
+	hs_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hs_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hs_note.add_theme_font_size_override("font_size", 13)
+	hs_note.add_theme_color_override("font_color", Color("#5C4938"))
+	p_hs.add_child(hs_note)
+	_build_tab_pages.append(p_hs)
+
+	# Tab 2: 本號工坊（水平捲動 M7-3 池化）
+	var p_ws := ScrollContainer.new()
+	p_ws.name = "BuildPageWorkshops"
+	p_ws.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_ws.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p_ws.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p_ws.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	root_vb.add_child(p_ws)
+	_build_ws_scroll_box = HBoxContainer.new()
+	_build_ws_scroll_box.name = "BuildWorkshopsHBox"
+	_build_ws_scroll_box.add_theme_constant_override("separation", 10)
+	_build_ws_scroll_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p_ws.add_child(_build_ws_scroll_box)
+	_build_ws_empty_lbl = Label.new()
+	_build_ws_empty_lbl.text = "本港目前無可興建之特產工坊"
+	_build_ws_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_build_ws_empty_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	_build_ws_empty_lbl.hide()
+	_build_ws_scroll_box.add_child(_build_ws_empty_lbl)
+	_build_tab_pages.append(p_ws)
+
+	# Tab 3: 城防築城
+	var p_wall := HBoxContainer.new()
+	p_wall.name = "BuildPageWalls"
+	p_wall.add_theme_constant_override("separation", 12)
+	p_wall.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_child(p_wall)
+
+	var st_box := PanelContainer.new()
+	st_box.custom_minimum_size = Vector2(156.0, 0.0)
+	st_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.95, 0.92, 0.85, 1.0)))
+	p_wall.add_child(st_box)
+	var st_vb := VBoxContainer.new()
+	st_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	st_vb.add_theme_constant_override("separation", 4)
+	st_box.add_child(st_vb)
+	var st_cap := Label.new()
+	st_cap.text = "目前城防"
+	st_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st_cap.add_theme_font_size_override("font_size", 12)
+	st_cap.add_theme_color_override("font_color", Color("#5C4938"))
+	st_vb.add_child(st_cap)
+	_wall_stage_badge_lbl = Label.new()
+	_wall_stage_badge_lbl.name = "CityWallStageBadge"
+	_wall_stage_badge_lbl.text = "無牆聚落"
+	_wall_stage_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_wall_stage_badge_lbl.add_theme_font_override("font", _tb.bold_font())
+	_wall_stage_badge_lbl.add_theme_font_size_override("font_size", 15)
+	_wall_stage_badge_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	st_vb.add_child(_wall_stage_badge_lbl)
+
+	_wall_cards_box = HBoxContainer.new()
+	_wall_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wall_cards_box.add_theme_constant_override("separation", 12)
+	p_wall.add_child(_wall_cards_box)
+	_build_wall_card_slot("wall_to_inner", "修築內城牆")
+	_build_wall_card_slot("wall_to_outer", "擴築外郭大城牆")
+	_build_tab_pages.append(p_wall)
+
+	_sync_build_tab_visibility()
+
+
+func _make_single_build_card(parent: Control, btn_name: String, asset_key: String, title: String, sub_txt: String) -> Dictionary:
+	var btn := Button.new()
+	btn.name = btn_name
+	btn.text = ""
+	btn.custom_minimum_size = Vector2(288.0, 82.0)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_stylebox_override("normal", _tb.make_recessed_card_stylebox(10, 8, Color(0.96, 0.93, 0.87, 1.0)))
+	btn.add_theme_stylebox_override("hover", _tb.make_recessed_card_stylebox(10, 8, Color(0.99, 0.96, 0.89, 1.0)))
+	btn.add_theme_stylebox_override("pressed", _tb.make_recessed_card_stylebox(10, 8, Color(0.90, 0.85, 0.72, 1.0)))
+	btn.add_theme_stylebox_override("focus", _tb.make_recessed_card_stylebox(10, 8, Color(0.99, 0.96, 0.89, 1.0)))
+	UIMotion.attach_button_feedback(btn)
+	parent.add_child(btn)
+
+	var hb := HBoxContainer.new()
+	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hb.offset_left = 10.0
+	hb.offset_right = -10.0
+	hb.offset_top = 6.0
+	hb.offset_bottom = -6.0
+	hb.add_theme_constant_override("separation", 10)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(hb)
+
+	var ico := TextureRect.new()
+	ico.texture = _assets.get_texture(asset_key)
+	ico.custom_minimum_size = Vector2(62.0, 62.0)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ico.add_to_group("ui_decorative")
+	hb.add_child(ico)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(vb)
+
+	var tl := Label.new()
+	tl.text = title
+	tl.add_theme_font_override("font", _tb.bold_font())
+	tl.add_theme_font_size_override("font_size", 14)
+	tl.add_theme_color_override("font_color", Color("#2B2623"))
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(tl)
+
+	var sl := Label.new()
+	sl.text = sub_txt
+	sl.add_theme_font_size_override("font_size", 12)
+	sl.add_theme_color_override("font_color", Color("#5C4938"))
+	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tb.apply_numeric_font(sl)
+	vb.add_child(sl)
+	return {"btn": btn, "title": tl, "sub": sl, "icon": ico}
+
+
+func _build_wall_card_slot(project_type: String, default_title: String) -> void:
+	var card := PanelContainer.new()
+	card.name = "WallProjectCard_%s" % project_type
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, Color(0.96, 0.93, 0.87, 1.0)))
+	_wall_cards_box.add_child(card)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	card.add_child(hb)
+
+	var ico := TextureRect.new()
+	ico.texture = _assets.get_texture("City_Ming_Wall_Gate_2x2")
+	ico.custom_minimum_size = Vector2(56.0, 56.0)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.add_to_group("ui_decorative")
+	hb.add_child(ico)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 2)
+	hb.add_child(vb)
+
+	var tl := Label.new()
+	tl.text = default_title
+	tl.add_theme_font_override("font", _tb.bold_font())
+	tl.add_theme_font_size_override("font_size", 14)
+	tl.add_theme_color_override("font_color", Color("#2B2623"))
+	vb.add_child(tl)
+
+	var sub := Label.new()
+	sub.text = "待查"
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.add_theme_color_override("font_color", Color("#5C4938"))
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tb.apply_numeric_font(sub)
+	vb.add_child(sub)
+
+	var btn_vb := VBoxContainer.new()
+	btn_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_vb.add_theme_constant_override("separation", 4)
+	hb.add_child(btn_vb)
+
+	var btn_start := Button.new()
+	btn_start.name = "BtnStartWall_%s" % project_type
+	btn_start.text = "捐資立項"
+	btn_start.custom_minimum_size = Vector2(96.0, 28.0)
+	btn_start.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_primary_button(btn_start, [8, 3])
+	UIMotion.attach_button_feedback(btn_start)
+	var cap_pt: String = project_type
+	btn_start.pressed.connect(func() -> void: _on_wall_start_pressed(cap_pt))
+	btn_vb.add_child(btn_start)
+
+	var sup_hb := HBoxContainer.new()
+	sup_hb.add_theme_constant_override("separation", 4)
+	btn_vb.add_child(sup_hb)
+
+	var btn_wh := Button.new()
+	btn_wh.name = "BtnWallSupplyWh_%s" % project_type
+	btn_wh.text = "商棧直供"
+	btn_wh.custom_minimum_size = Vector2(74.0, 26.0)
+	btn_wh.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(btn_wh, [6, 2], "full")
+	UIMotion.attach_button_feedback(btn_wh)
+	btn_wh.pressed.connect(func() -> void: _on_wall_supply_pressed(cap_pt, "warehouse"))
+	sup_hb.add_child(btn_wh)
+
+	var btn_fl := Button.new()
+	btn_fl.name = "BtnWallSupplyFl_%s" % project_type
+	btn_fl.text = "船隊直供"
+	btn_fl.custom_minimum_size = Vector2(74.0, 26.0)
+	btn_fl.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(btn_fl, [6, 2], "full")
+	UIMotion.attach_button_feedback(btn_fl)
+	btn_fl.pressed.connect(func() -> void: _on_wall_supply_pressed(cap_pt, "fleet"))
+	sup_hb.add_child(btn_fl)
+
+	_wall_card_nodes[project_type] = {
+		"title": tl, "sub": sub,
+		"btn_start": btn_start, "btn_wh": btn_wh, "btn_fl": btn_fl,
+	}
+
+
+func _build_g17b_site_card() -> void:
+	_site_card_panel = PanelContainer.new()
+	_site_card_panel.name = "CityConstructionSiteCard"
+	_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_site_card_panel.position = Vector2(1198.0, 68.0)
+	_site_card_panel.size = Vector2(342.0, 244.0)
+	_site_card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_site_card_panel.hide()
+	_tb.style_framed_parchment_box(_site_card_panel, 14, 10)
+	add_child(_site_card_panel)
+	_tb.attach_parchment_surface(_site_card_panel, 2.0)
+	_tb.attach_drop_shadow(_site_card_panel, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.46), 5)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	_site_card_panel.add_child(vb)
+
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr_hb)
+
+	var t_vb := VBoxContainer.new()
+	t_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_vb.add_theme_constant_override("separation", 1)
+	hdr_hb.add_child(t_vb)
+
+	_site_title_lbl = Label.new()
+	_site_title_lbl.name = "SiteCardTitle"
+	_site_title_lbl.text = "營建工地"
+	_site_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_site_title_lbl.add_theme_font_size_override("font_size", 15)
+	_site_title_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	t_vb.add_child(_site_title_lbl)
+
+	_site_owner_lbl = Label.new()
+	_site_owner_lbl.text = "本號產業"
+	_site_owner_lbl.add_theme_font_size_override("font_size", 12)
+	_site_owner_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	t_vb.add_child(_site_owner_lbl)
+
+	var btn_x := Button.new()
+	btn_x.name = "BtnCloseSiteCard"
+	btn_x.text = "關"
+	btn_x.tooltip_text = "關閉工地詳情"
+	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
+	btn_x.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(btn_x, [6, 2], "full")
+	btn_x.pressed.connect(close_site_card)
+	UIMotion.attach_button_feedback(btn_x)
+	hdr_hb.add_child(btn_x)
+
+	var s_div := UIInkDivider.new()
+	s_div.setup(_assets, 8, 1)
+	vb.add_child(s_div)
+
+	_site_status_lbl = Label.new()
+	_site_status_lbl.text = "籌料備建中"
+	_site_status_lbl.add_theme_font_size_override("font_size", 13)
+	_site_status_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	_tb.apply_numeric_font(_site_status_lbl)
+	vb.add_child(_site_status_lbl)
+
+	_site_mat_rows.clear()
+	for i in range(3):
+		var row_hb := HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 6)
+		vb.add_child(row_hb)
+		var ml := Label.new()
+		ml.custom_minimum_size = Vector2(54.0, 0.0)
+		ml.add_theme_font_size_override("font_size", 12)
+		ml.add_theme_color_override("font_color", Color("#2B2623"))
+		row_hb.add_child(ml)
+		var pbar := UIPhysicalBar.new()
+		pbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pbar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "0 / 0", "建材進度", 14, false, 0)
+		row_hb.add_child(pbar)
+		var ql := Label.new()
+		ql.custom_minimum_size = Vector2(68.0, 0.0)
+		ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		ql.add_theme_font_size_override("font_size", 12)
+		ql.add_theme_color_override("font_color", Color("#5C4938"))
+		_tb.apply_numeric_font(ql)
+		row_hb.add_child(ql)
+		_site_mat_rows.append({"row": row_hb, "name": ml, "bar": pbar, "qty": ql})
+
+	var btn_hb := HBoxContainer.new()
+	btn_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(btn_hb)
+
+	_site_btn_supply_wh = Button.new()
+	_site_btn_supply_wh.name = "BtnSiteSupplyWarehouse"
+	_site_btn_supply_wh.text = "從本號商棧直供"
+	_site_btn_supply_wh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_btn_supply_wh.custom_minimum_size = Vector2(0.0, 32.0)
+	_site_btn_supply_wh.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_primary_button(_site_btn_supply_wh, [8, 4])
+	_site_btn_supply_wh.pressed.connect(func() -> void: _on_site_supply_pressed("warehouse"))
+	UIMotion.attach_button_feedback(_site_btn_supply_wh)
+	btn_hb.add_child(_site_btn_supply_wh)
+
+	_site_btn_supply_fl = Button.new()
+	_site_btn_supply_fl.name = "BtnSiteSupplyFleet"
+	_site_btn_supply_fl.text = "從停港船隊直供"
+	_site_btn_supply_fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_btn_supply_fl.custom_minimum_size = Vector2(0.0, 32.0)
+	_site_btn_supply_fl.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(_site_btn_supply_fl, [8, 4], "full")
+	_site_btn_supply_fl.pressed.connect(func() -> void: _on_site_supply_pressed("fleet"))
+	UIMotion.attach_button_feedback(_site_btn_supply_fl)
+	btn_hb.add_child(_site_btn_supply_fl)
+
+	_site_feedback_lbl = Label.new()
+	_site_feedback_lbl.text = ""
+	_site_feedback_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_site_feedback_lbl.add_theme_font_size_override("font_size", 12)
+	_site_feedback_lbl.add_theme_color_override("font_color", Color("#26593C"))
+	vb.add_child(_site_feedback_lbl)
+
+
+func _sync_build_tab_visibility() -> void:
+	for i in range(_build_tab_buttons.size()):
+		_style_tab_btn(_build_tab_buttons[i] as Button, i == _build_tab)
+	for j in range(_build_tab_pages.size()):
+		(_build_tab_pages[j] as Control).visible = (j == _build_tab)
+
+
+func _refresh_build_toolbar() -> void:
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		return
+	_last_build_catalog = _session.city_build_catalog_for_port(_city_id)
+	_policy_badge_lbl.text = String(_last_build_catalog.get("policy_label_zh", "工坊：城內外皆可"))
+
+	var wh: Dictionary = _last_build_catalog.get("warehouse", {}) as Dictionary
+	var has_wh: bool = bool(wh.get("already_exists", false))
+	_build_wh_sub_lbl.text = "已設棧，點擊定位" if has_wh else ("規費 %s" % String(wh.get("cash_cost_text", "—")))
+	_build_wh_card_btn.tooltip_text = String(wh.get("reason", "")) if not bool(wh.get("can_build", false)) else "選擇後點擊城內空地落位商棧"
+
+	var hs: Dictionary = _last_build_catalog.get("housing", {}) as Dictionary
+	_build_house_sub_lbl.text = "規費 %s · %d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
+	_build_house_card_btn.disabled = false
+	_build_house_card_btn.tooltip_text = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
+
+	# M7-3 池化更新工坊卡片
+	var ws_arr: Array = _last_build_catalog.get("workshops", []) as Array
+	var new_keys: Array = []
+	for w_v in ws_arr:
+		new_keys.append(String((w_v as Dictionary).get("good_id", "")))
+	if ws_arr.is_empty():
+		_build_ws_empty_lbl.show()
+		for k_old in _build_ws_cards.keys():
+			((_build_ws_cards[k_old] as Dictionary)["btn"] as Button).hide()
+	else:
+		_build_ws_empty_lbl.hide()
+		if new_keys != _build_ws_keys:
+			for old_k in _build_ws_cards.keys().duplicate():
+				var old_btn: Button = ((_build_ws_cards[old_k] as Dictionary)["btn"] as Button)
+				if old_btn != null and is_instance_valid(old_btn):
+					_build_ws_scroll_box.remove_child(old_btn)
+					old_btn.queue_free()
+			_build_ws_cards.clear()
+			_build_ws_keys = new_keys.duplicate()
+			for w_v2 in ws_arr:
+				var wd: Dictionary = w_v2
+				var gid: String = String(wd["good_id"])
+				var pair: Dictionary = _make_single_build_card(
+					_build_ws_scroll_box,
+					"BtnPickWorkshop_%s" % gid,
+					String(wd.get("asset_key", "City_Ming_Core_Construct_Med_2x2")),
+					String(wd.get("name_zh", "工坊")),
+					String(wd.get("cash_cost_text", "—"))
+				)
+				var b_ws: Button = pair["btn"] as Button
+				b_ws.custom_minimum_size = Vector2(224.0, 82.0)
+				var cap_gid: String = gid
+				b_ws.pressed.connect(func() -> void: select_build_item("workshop", cap_gid))
+				_build_ws_cards[gid] = pair
+		for w_v3 in ws_arr:
+			var wd3: Dictionary = w_v3
+			var gid3: String = String(wd3["good_id"])
+			var rec: Dictionary = _build_ws_cards[gid3]
+			var b3: Button = rec["btn"] as Button
+			b3.show()
+			var ind_tag: String = "輕工" if bool(wd3.get("is_light_industry", false)) else "重工"
+			(rec["sub"] as Label).text = "%s · %s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
+			b3.tooltip_text = String(wd3.get("reason", "")) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
+			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
+			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 1.0 if bool(wd3.get("can_build", false)) else 0.65)
+
+	# 城防築城分頁
+	_last_wall_data = _session.inspect_city_wall_projects(_city_id)
+	_wall_stage_badge_lbl.text = String(_last_wall_data.get("wall_stage_label_zh", "無牆聚落"))
+	for pr_v in (_last_wall_data.get("projects", []) as Array):
+		var pr: Dictionary = pr_v
+		var pt: String = String(pr.get("project_type", ""))
+		if not _wall_card_nodes.has(pt):
+			continue
+		var wn: Dictionary = _wall_card_nodes[pt]
+		(wn["title"] as Label).text = String(pr.get("display_name_zh", pt))
+		var st_lbl: String = String(pr.get("status_label_zh", ""))
+		var fee_txt: String = String(pr.get("cash_fee_text", "—"))
+		var st_code: String = String(pr.get("status", ""))
+		var sub_txt: String = "%s · 規費 %s" % [st_lbl, fee_txt]
+		if st_code == "GATHERING_MATERIALS":
+			var m_parts: PackedStringArray = PackedStringArray()
+			for m_v in (pr.get("materials", []) as Array):
+				var md: Dictionary = m_v
+				m_parts.append("%s %s" % [String(md["name_zh"]), String(md["progress_text"])])
+			sub_txt = "%s · %s" % [st_lbl, "、".join(m_parts)]
+		elif st_code == "BUILDING":
+			sub_txt = "%s · 剩餘 %d 日" % [st_lbl, int(pr.get("remaining_build_days", 0))]
+		elif st_code == "LOCKED_PREREQ" and not String(pr.get("locked_reason", "")).is_empty():
+			sub_txt = String(pr["locked_reason"])
+		(wn["sub"] as Label).text = sub_txt
+		var b_st: Button = wn["btn_start"] as Button
+		b_st.disabled = not bool(pr.get("can_start", false))
+		b_st.tooltip_text = String(pr.get("start_disabled_reason", "")) if b_st.disabled else String(pr.get("benefit_summary", "發起捐資立項"))
+		UIMotion.sync_button_state(b_st)
+		var b_wh: Button = wn["btn_wh"] as Button
+		b_wh.disabled = not bool(pr.get("can_supply_warehouse", false))
+		b_wh.tooltip_text = String(pr.get("warehouse_disabled_reason", "")) if b_wh.disabled else "自本號商棧免稅直供缺料"
+		UIMotion.sync_button_state(b_wh)
+		var b_fl: Button = wn["btn_fl"] as Button
+		b_fl.disabled = not bool(pr.get("can_supply_fleet", false))
+		b_fl.tooltip_text = String(pr.get("fleet_disabled_reason", "")) if b_fl.disabled else "自停港船隊免稅直供缺料"
+		UIMotion.sync_button_state(b_fl)
+
+
+func _on_warehouse_card_pressed() -> void:
+	if _session == null or _city_id.is_empty():
+		return
+	var wh: Dictionary = _last_build_catalog.get("warehouse", {}) as Dictionary
+	if bool(wh.get("already_exists", false)):
+		for b_v in _last_snapshot.get("buildings", []):
+			var b: Dictionary = b_v
+			if String(b.get("kind", "")) == "warehouse" and String(b.get("owner_label_zh", "")) == "本號產業":
+				_pan_center = _world_canvas.grid_to_world(float(int(b["gx"])) + 1.0, float(int(b["gy"])) + 1.0)
+				_apply_camera_transform()
+				return
+		return
+	select_build_item("warehouse", "")
+
+
+func _on_wall_start_pressed(project_type: String) -> void:
+	if _session == null or _city_id.is_empty():
+		return
+	var res: Dictionary = _session.start_city_wall_project(_city_id, project_type, false)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		refresh()
+		world_state_mutated.emit(String(res.get("message", "已立項築城工程")))
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		world_state_mutated.emit(String(res.get("message", res.get("error", "立項築城失敗"))))
+
+
+func _on_wall_supply_pressed(project_type: String, source: String) -> void:
+	if _session == null or _city_id.is_empty():
+		return
+	var pid: String = ""
+	for pr_v in (_last_wall_data.get("projects", []) as Array):
+		var pr: Dictionary = pr_v
+		if String(pr.get("project_type", "")) == project_type:
+			pid = String(pr.get("project_id", ""))
+			break
+	if pid.is_empty():
+		return
+	var res: Dictionary = _session.supply_city_wall_project(_city_id, pid, source)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Load")
+		refresh()
+		world_state_mutated.emit(String(res.get("message", "已直供築城建材")))
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		world_state_mutated.emit(String(res.get("message", res.get("error", "直供失敗"))))
+
+
+func _refresh_site_card() -> void:
+	if _session == null or _city_id.is_empty() or _active_site_id.is_empty():
+		close_site_card()
+		return
+	var info: Dictionary = _session.inspect_city_construction_site(_city_id, _active_site_id)
+	if not bool(info.get("ok", false)):
+		close_site_card()
+		return
+	_site_title_lbl.text = String(info.get("title_zh", "營建工地"))
+	_site_owner_lbl.text = String(info.get("owner_label_zh", "地方坊肆"))
+	var st_lbl: String = String(info.get("status_label_zh", "籌料備建中"))
+	var rem_d: int = int(info.get("remaining_days", 0))
+	var tot_d: int = int(info.get("total_days", 1))
+	_site_status_lbl.text = "%s · 剩餘 %d / %d 日" % [st_lbl, rem_d, tot_d]
+	var mats: Array = info.get("materials", []) as Array
+	for i in range(_site_mat_rows.size()):
+		var mr_ui: Dictionary = _site_mat_rows[i]
+		var row_c: Control = mr_ui["row"] as Control
+		if i < mats.size():
+			var m: Dictionary = mats[i]
+			row_c.show()
+			(mr_ui["name"] as Label).text = String(m.get("name_zh", ""))
+			var pbar: UIPhysicalBar = mr_ui["bar"] as UIPhysicalBar
+			pbar.set_value(int(m.get("ratio_bp", 0)) / 100, "")
+			(mr_ui["qty"] as Label).text = String(m.get("progress_text", "0 / 0"))
+		else:
+			row_c.hide()
+	var can_wh: bool = bool(info.get("can_supply_warehouse", false))
+	var can_fl: bool = bool(info.get("can_supply_fleet", false))
+	_site_btn_supply_wh.disabled = not can_wh
+	_site_btn_supply_wh.tooltip_text = String(info.get("warehouse_disabled_reason", "")) if not can_wh else "自本號商棧免稅直供缺料"
+	UIMotion.sync_button_state(_site_btn_supply_wh)
+	_site_btn_supply_fl.disabled = not can_fl
+	_site_btn_supply_fl.tooltip_text = String(info.get("fleet_disabled_reason", "")) if not can_fl else ("自 %s 免稅直供缺料" % String(info.get("supply_fleet_name_zh", "停港船隊")))
+	UIMotion.sync_button_state(_site_btn_supply_fl)
+
+
+func _on_site_supply_pressed(source: String) -> void:
+	if _session == null or _city_id.is_empty() or _active_site_id.is_empty():
+		return
+	var res: Dictionary = _session.supply_city_construction_site(_city_id, _active_site_id, source)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Load")
+		_site_feedback_lbl.add_theme_color_override("font_color", Color("#26593C"))
+		_site_feedback_lbl.text = String(res.get("message", "已免稅直供建材"))
+		refresh()
+		world_state_mutated.emit(_site_feedback_lbl.text)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		_site_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+		_site_feedback_lbl.text = String(res.get("message", res.get("error", "直供失敗")))
+
+
+func _position_ghost_tooltip(cursor_local: Vector2) -> void:
+	if _ghost_tooltip_card == null or _last_preview_plan.is_empty():
+		return
+	var ok_p: bool = bool(_last_preview_plan.get("ok", false))
+	var bname: String = String(_last_preview_plan.get("building_name_zh", "建築"))
+	var zlbl: String = String(_last_preview_plan.get("zone_label_zh", "內城"))
+	var sc: int = int(_last_preview_plan.get("location_score", 40))
+	_ghost_tip_title.text = "%s　%s·%d 分" % [bname, zlbl, sc]
+	if ok_p:
+		var rcnt: int = int(_last_preview_plan.get("auto_road_count", 0))
+		_ghost_tip_line1.text = "規費 %s　道路免費延伸（%d 格）" % [String(_last_preview_plan.get("cash_cost_text", "0.00 兩")), rcnt]
+		_ghost_tip_line1.add_theme_color_override("font_color", Color("#5C4938"))
+		var m_parts: PackedStringArray = PackedStringArray()
+		for mr_v in (_last_preview_plan.get("material_rows", []) as Array):
+			var mr: Dictionary = mr_v
+			m_parts.append("%s（%s）" % [String(mr["name_zh"]), String(mr["qty_text"])])
+		if m_parts.is_empty():
+			_ghost_tip_line2.text = "點擊落位即刻完工啟用"
+		else:
+			_ghost_tip_line2.text = "所需：%s" % "、".join(m_parts)
+		_ghost_tip_line2.add_theme_color_override("font_color", Color("#26593C"))
+		_ghost_tip_line2.show()
+	else:
+		_ghost_tip_line1.text = String(_last_preview_plan.get("error_zh", "不可於此處落位"))
+		_ghost_tip_line1.add_theme_color_override("font_color", Color("#8E261E"))
+		_ghost_tip_line2.hide()
+	var card_sz: Vector2 = _ghost_tooltip_card.get_combined_minimum_size()
+	var vw: float = size.x if size.x > 100.0 else 1560.0
+	var vh: float = size.y if size.y > 100.0 else 1016.0
+	var max_y: float = vh - (190.0 if _build_mode else 16.0) - card_sz.y
+	var px: float = clampf(cursor_local.x + 18.0, 16.0, maxf(16.0, vw - card_sz.x - 16.0))
+	var py: float = clampf(cursor_local.y + 18.0, 16.0, maxf(16.0, max_y))
+	_ghost_tooltip_card.position = Vector2(px, py)
+	_ghost_tooltip_card.show()
+
+
+# ================================================================ G17B 公開 API
+
+func set_build_mode(enabled: bool) -> void:
+	_build_mode = enabled
+	set_grid_overlay_visible(enabled)
+	if _build_toggle_btn != null:
+		if enabled:
+			_build_toggle_btn.text = "營建中"
+			_tb.style_primary_button(_build_toggle_btn, [10, 4], "full")
+		else:
+			_build_toggle_btn.text = "營建"
+			_tb.style_secondary_button(_build_toggle_btn, [10, 4], "full")
+			_build_toggle_btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	if _quay_panel != null:
+		_quay_panel.visible = not enabled
+	if enabled:
+		_hover_card.hide()
+		_refresh_build_toolbar()
+		_layout_floating_panels(size.x if size.x > 100.0 else 1560.0, size.y if size.y > 100.0 else 1016.0)
+		if _build_toolbar_panel != null:
+			UIMotion.open_drawer(_build_toolbar_panel, false)
+	else:
+		clear_build_selection()
+		if _build_toolbar_panel != null:
+			_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
+			UIMotion.close_drawer(_build_toolbar_panel, false)
+
+
+func toggle_build_mode() -> bool:
+	set_build_mode(not _build_mode)
+	return _build_mode
+
+
+func is_build_mode() -> bool:
+	return _build_mode
+
+
+func set_build_tab(tab_idx: int) -> void:
+	_build_tab = clampi(tab_idx, 0, 3)
+	_sync_build_tab_visibility()
+	if _build_mode:
+		_refresh_build_toolbar()
+
+
+func get_build_tab() -> int:
+	return _build_tab
+
+
+func select_build_item(kind: String, sub_id: String = "") -> void:
+	_armed_kind = kind
+	_armed_sub_id = sub_id
+	_last_hover_cell = Vector2i(-999, -999)
+	if _build_mode:
+		_refresh_build_toolbar()
+
+
+func clear_build_selection() -> void:
+	_armed_kind = ""
+	_armed_sub_id = ""
+	_last_hover_cell = Vector2i(-999, -999)
+	_last_preview_plan = {}
+	clear_preview_placement()
+	if _ghost_tooltip_card != null:
+		_ghost_tooltip_card.hide()
+
+
+func enter_build_mode_with_selection(kind: String, sub_id: String = "") -> void:
+	set_build_mode(true)
+	if kind == "warehouse":
+		set_build_tab(0)
+	elif kind == "housing":
+		set_build_tab(1)
+	elif kind == "workshop":
+		set_build_tab(2)
+	select_build_item(kind, sub_id)
+
+
+func handle_escape() -> bool:
+	if not _armed_kind.is_empty():
+		clear_build_selection()
+		return true
+	if _site_card_panel != null and _site_card_panel.visible:
+		close_site_card()
+		return true
+	if _build_mode:
+		set_build_mode(false)
+		return true
+	return false
+
+
+func preview_grid_cell(gx: int, gy: int) -> Dictionary:
+	if _session == null or _city_id.is_empty() or _armed_kind.is_empty():
+		return {}
+	_last_hover_cell = Vector2i(gx, gy)
+	var gid: String = _armed_sub_id if _armed_kind == "workshop" else ""
+	var plan: Dictionary = _session.plan_city_building_placement(_city_id, _armed_kind, _armed_sub_id, gx, gy, 2, 2, gid)
+	_last_preview_plan = plan
+	preview_placement(plan)
+	return plan
+
+
+func confirm_build_placement_at_grid(gx: int, gy: int) -> Dictionary:
+	if _session == null or _city_id.is_empty() or _armed_kind.is_empty():
+		return {"ok": false, "error": "no_selection"}
+	var res: Dictionary = _session.place_city_building_at(_city_id, _armed_kind, _armed_sub_id, gx, gy)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		var keep_kind: String = _armed_kind
+		if keep_kind == "warehouse":
+			clear_build_selection()
+		else:
+			_last_hover_cell = Vector2i(-999, -999)
+		refresh()
+		world_state_mutated.emit(String(res.get("message", "已定點落位營建")))
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		world_state_mutated.emit(String(res.get("message", res.get("error", "此處不可營建"))))
+	return res
+
+
+func open_site_card(site_id: String) -> Dictionary:
+	if _session == null or _city_id.is_empty() or site_id.is_empty():
+		return {"ok": false}
+	var info: Dictionary = _session.inspect_city_construction_site(_city_id, site_id)
+	if not bool(info.get("ok", false)):
+		return info
+	_active_site_id = site_id
+	if _site_feedback_lbl != null:
+		_site_feedback_lbl.text = ""
+	_refresh_site_card()
+	if _site_card_panel != null:
+		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.open_drawer(_site_card_panel, true)
+	return info
+
+
+func close_site_card() -> void:
+	_active_site_id = ""
+	if _site_card_panel != null:
+		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.close_drawer(_site_card_panel, true)
+
 
 func set_grid_overlay_visible(show_grid: bool) -> void:
 	_grid_overlay_visible = show_grid
@@ -1061,6 +2194,7 @@ func set_grid_overlay_visible(show_grid: bool) -> void:
 
 
 func preview_placement(plan: Dictionary) -> void:
+	_last_preview_plan = plan.duplicate(true)
 	if _world_canvas != null:
 		_world_canvas.set_preview_plan(plan)
 
@@ -1080,3 +2214,22 @@ func get_docked_fleet_buttons() -> Dictionary:
 
 func get_last_snapshot() -> Dictionary:
 	return _last_snapshot
+
+
+func get_build_controls() -> Dictionary:
+	return {
+		"toggle_btn": _build_toggle_btn,
+		"toolbar": _build_toolbar_panel,
+		"tab_buttons": _build_tab_buttons,
+		"exit_btn": _btn_exit_build,
+		"policy_badge": _policy_badge_lbl,
+		"wh_btn": _build_wh_card_btn,
+		"house_btn": _build_house_card_btn,
+		"ws_cards": _build_ws_cards,
+		"wall_stage_badge": _wall_stage_badge_lbl,
+		"wall_cards": _wall_card_nodes,
+		"ghost_tooltip": _ghost_tooltip_card,
+		"site_card": _site_card_panel,
+		"site_supply_wh_btn": _site_btn_supply_wh,
+		"site_supply_fl_btn": _site_btn_supply_fl,
+	}

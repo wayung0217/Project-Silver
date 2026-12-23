@@ -258,6 +258,7 @@ func _build_scene_nodes() -> void:
 	_player_housing_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_HOUSING))
 	_player_housing_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_player_housing_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+	_player_housing_modal.city_build_requested.connect(_on_modal_city_build_requested)
 
 	_player_workshop_modal = PlayerWorkshopModal.new()
 	_player_workshop_modal.name = "PlayerWorkshopModal"
@@ -266,6 +267,7 @@ func _build_scene_nodes() -> void:
 	_player_workshop_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_WORKSHOP))
 	_player_workshop_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_player_workshop_modal.open_warehouse_requested.connect(_on_modal_open_warehouse_requested)
+	_player_workshop_modal.city_build_requested.connect(_on_modal_city_build_requested)
 
 	_warehouse_modal = WarehouseModal.new()
 	_warehouse_modal.name = "WarehouseModal"
@@ -479,6 +481,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_interior.setup(_session, _assets, _tb)
 	_city_interior.building_route_requested.connect(_on_city_building_route_requested)
 	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
+	_city_interior.world_state_mutated.connect(_on_drawer_world_mutated)
 
 
 func _build_danger_warning_plaque(stage: Control) -> void:
@@ -868,6 +871,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_accounting_modal()
 			get_viewport().set_input_as_handled()
 			return
+		elif ke.keycode == KEY_B:
+			if not modal_open and not _is_text_input_focused() and _view_mode == VIEW_CITY and _city_interior != null:
+				_city_interior.toggle_build_mode()
+				get_viewport().set_input_as_handled()
+			return
 		elif ke.keycode == KEY_ESCAPE:
 			if is_departure_confirm_open():
 				cancel_pending_departure()
@@ -882,6 +890,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			elif _view_mode == VIEW_CITY:
+				if _city_interior != null and _city_interior.handle_escape():
+					get_viewport().set_input_as_handled()
+					return
 				return_to_seamap()
 				get_viewport().set_input_as_handled()
 				return
@@ -1662,6 +1673,16 @@ func _on_modal_open_warehouse_requested(city_id: String) -> void:
 	close_port_info_popup()
 	var fid: String = _resolve_preferred_docked_fleet_id(city_id)
 	open_warehouse_modal(city_id, fid)
+
+
+func _on_modal_city_build_requested(city_id: String, kind: String, sub_id: String) -> void:
+	if city_id.is_empty():
+		return
+	close_active_modal()
+	if _view_mode != VIEW_CITY or _current_city_id != city_id:
+		enter_city_view(city_id)
+	if _view_mode == VIEW_CITY and _current_city_id == city_id and _city_interior != null:
+		_city_interior.enter_build_mode_with_selection(kind, sub_id)
 
 
 func _on_warehouse_navigate_requested(modal_id: String, city_id: String) -> void:

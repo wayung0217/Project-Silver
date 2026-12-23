@@ -715,14 +715,45 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 					w_ci.upgrade_city_wall_stage(home_port, 2)
 					var g_s = w_ci.city_grid_of(home_port)
 					if g_s != null:
-						for hi in range(18):
+						for hi in range(10):
 							g_s.place_building("snap_h_s_%d" % hi, "housing", "city_outer", "city", "", 1, (hi % 3) + 1)
 						var s_goods: Array = ["rice", "salt", "tea", "sugar", "timber", "bricks", "ore", "hemp", "raw_silk", "spices", "meat", "liquor", "tools", "cloth", "tung_oil", "weapons", "porcelain", "silk", "lacquerware", "cannons"]
-						for wi in range(14):
+						for wi in range(6):
 							g_s.place_building("snap_w_s_%d" % wi, "workshop", String(s_goods[wi]), "city", String(s_goods[wi]), 2, (wi % 2) + 1)
 						g_s.place_construction_site("snap_site_1", "housing", "snap_site_h1", "player_1", "", 1, 1)
 						g_s.place_construction_site("snap_site_2", "workshop", "snap_site_w1", "city", "porcelain", 3, 1)
 			ws.call("enter_city_view", home_port)
+			if state_tag == "stress" and ws.has_method("get_city_interior"):
+				var civ_s = ws.call("get_city_interior")
+				if civ_s != null and civ_s.has_method("enter_build_mode_with_selection"):
+					civ_s.call("enter_build_mode_with_selection", "housing", "")
+					if _current_session != null and _current_session.world() != null:
+						var g_pv = _current_session.world().city_grid_of(home_port)
+						if g_pv != null:
+							var cols_p: int = int(g_pv.template["cols"])
+							var rows_p: int = int(g_pv.template["rows"])
+							var best_gx: int = -1
+							var best_gy: int = -1
+							var fb_gx: int = -1
+							var fb_gy: int = -1
+							for gy_p in range(14, mini(34, rows_p - 4)):
+								for gx_p in range(14, mini(34, cols_p - 4)):
+									var pl_p: Dictionary = _current_session.plan_city_building_placement(home_port, "housing", "", gx_p, gy_p, 2, 2, "")
+									if bool(pl_p.get("ok", false)):
+										if int(pl_p.get("auto_road_count", 0)) > 0:
+											best_gx = gx_p
+											best_gy = gy_p
+											break
+										elif fb_gx < 0:
+											fb_gx = gx_p
+											fb_gy = gy_p
+								if best_gx >= 0:
+									break
+							if best_gx < 0:
+								best_gx = fb_gx
+								best_gy = fb_gy
+							if best_gx >= 0:
+								civ_s.call("preview_grid_cell", best_gx, best_gy)
 		"fleet_sidebar":
 			if sb != null:
 				if state_tag == "empty":

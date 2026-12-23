@@ -8,6 +8,7 @@ extends Control
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(city_id: String)
+signal city_build_requested(city_id: String, kind: String, sub_id: String)
 
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -315,15 +316,31 @@ func _build_ui() -> void:
 	_build_mats_box.add_theme_constant_override("separation", 6)
 	b_info_vb.add_child(_build_mats_box)
 
+	var b_btn_hb := HBoxContainer.new()
+	b_btn_hb.add_theme_constant_override("separation", 6)
+	b_btn_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b_hb.add_child(b_btn_hb)
+
 	_btn_build_housing = Button.new()
 	_btn_build_housing.name = "BtnBuildHousing"
 	_btn_build_housing.text = "立項興建"
-	_btn_build_housing.custom_minimum_size = Vector2(126.0, 38.0)
-	_btn_build_housing.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tb.style_compact_primary_button(_btn_build_housing, [12, 4])
+	_btn_build_housing.custom_minimum_size = Vector2(106.0, 36.0)
+	_btn_build_housing.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_primary_button(_btn_build_housing, [10, 4])
 	UIMotion.attach_button_feedback(_btn_build_housing)
 	_btn_build_housing.pressed.connect(_on_build_housing_pressed)
-	b_hb.add_child(_btn_build_housing)
+	b_btn_hb.add_child(_btn_build_housing)
+
+	var btn_grid_h := Button.new()
+	btn_grid_h.name = "BtnBuildHousingOnGrid"
+	btn_grid_h.text = "城內選址"
+	btn_grid_h.tooltip_text = "返回城內景並進入營建模式親自選定宅基地"
+	btn_grid_h.custom_minimum_size = Vector2(96.0, 36.0)
+	btn_grid_h.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(btn_grid_h, [10, 4], "full")
+	UIMotion.attach_button_feedback(btn_grid_h)
+	btn_grid_h.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "housing", ""))
+	b_btn_hb.add_child(btn_grid_h)
 
 	var mid_div2 := UIInkDivider.new()
 	mid_div2.setup(_assets, 8, 1)

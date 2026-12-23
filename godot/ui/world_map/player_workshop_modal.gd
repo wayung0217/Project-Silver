@@ -8,6 +8,7 @@ extends Control
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(city_id: String)
+signal city_build_requested(city_id: String, kind: String, sub_id: String)
 
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -211,14 +212,14 @@ func _build_ui() -> void:
 	var left_col := VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 0.90
+	left_col.size_flags_stretch_ratio = 1.06
 	left_col.add_theme_constant_override("separation", 8)
 	body_split.add_child(left_col)
 
 	# 左上：特產工坊立項朱絲框
 	var bld_frame := UIPaperGridFrame.new()
 	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 1.065
+	bld_frame.size_flags_stretch_ratio = 1.38
 	bld_frame.setup(_assets, _tb, [])
 	left_col.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
@@ -637,18 +638,35 @@ func _render_buildable_workshops() -> void:
 			_tb.apply_numeric_font(r2)
 			vb.add_child(r2)
 
+			var w_btn_hb := HBoxContainer.new()
+			w_btn_hb.add_theme_constant_override("separation", 6)
+			w_btn_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			hb.add_child(w_btn_hb)
+
 			var btn := Button.new()
 			btn.name = "BtnBuildWorkshop_%s" % gid
 			btn.text = "立項建廠"
-			btn.custom_minimum_size = Vector2(96.0, 34.0)
-			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			_tb.style_compact_primary_button(btn, [10, 4])
+			btn.custom_minimum_size = Vector2(80.0, 34.0)
+			btn.add_theme_font_size_override("font_size", 14)
+			_tb.style_compact_primary_button(btn, [8, 4])
 			UIMotion.attach_button_feedback(btn)
 			var cap_gid: String = gid
 			btn.pressed.connect(func() -> void: execute_build_workshop(cap_gid))
-			hb.add_child(btn)
+			w_btn_hb.add_child(btn)
+
+			var btn_grid_w := Button.new()
+			btn_grid_w.name = "BtnBuildWorkshopOnGrid_%s" % gid
+			btn_grid_w.text = "選址"
+			btn_grid_w.tooltip_text = "返回城內景並手持此特產工坊親自選址"
+			btn_grid_w.custom_minimum_size = Vector2(56.0, 34.0)
+			btn_grid_w.add_theme_font_size_override("font_size", 14)
+			_tb.style_secondary_button(btn_grid_w, [8, 4], "full")
+			UIMotion.attach_button_feedback(btn_grid_w)
+			btn_grid_w.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "workshop", cap_gid))
+			w_btn_hb.add_child(btn_grid_w)
+
 			_build_buttons[gid] = btn
-			_buildable_cards[gid] = {"r1": r1, "r2": r2, "btn": btn}
+			_buildable_cards[gid] = {"r1": r1, "r2": r2, "btn": btn, "grid_btn": btn_grid_w}
 
 	var first_block_reason: String = ""
 	for o_v2 in opts:

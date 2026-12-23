@@ -1336,3 +1336,30 @@
   - `g7c_batch1_core_and_ui_stability.gd`、`m6_ui_smoke_runner.gd`、`g7a_batch1_port_projects_parity.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd`、`g17a_city_grid_parity_and_ui_smoke.gd` 全數 `[PASS]`；
   - `tools/visual/run_visual_gate.sh --scenes=shipyard_projects --res=1920x1080,2560x1440 --states=empty,normal,stress --out-root=artifacts/g17a_shipyard_fix --enforce`：**6/6 PASS（6/6 YES）**，`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、`contrast=5.73:1`，並以 `view_file` 親眼複驗 `shipyard_projects_1920x1080_stress.png` 與 `_xray.png`。
 - **待驗證項目**：本次修復推送後之雲端全套 CI（含 `fast-ui-smoke` 其餘腳本與 192 張視覺大滿貫）尚待 GitHub Actions 自動執行完成。
+
+---
+
+## 2026-12-23｜G17B 玩家 `B` 鍵實體棋盤營建模式・殘影即時預覽・工地直點補料與城防築城介面（`G17B-City-Grid-Interactive-Build-UI`）
+
+### 本階段實作摘要
+- **Slice 1（`world.gd` / `game_session.gd`）**：
+  - 修正 `_collect_city_grid_entities()` 讀取 `Construction` 實際鍵名（`kind`、`housing_spec.building_id`、`workshop_spec.workshop_id/output_good_id/tier`），避免工坊工地同步時誤判為民居。
+  - 為 `player_establish_warehouse`、`player_build_housing`、`player_build_workshop` 新增可選 `(gx := -1, gy := -1)` 參數與統一入口 `place_city_building_at`（預設 `-1` 時 100% 沿用 `G17A` 自動選址與黃金基準零差異；指定合法座標時於扣款前先驗算 `plan_building_placement`，驗證通過後立即於原址立起竹棚並免費鋪設 `auto_road_cells`）。
+  - 於 `GameSession` 新增純整數／`BigFrac` 門面：`city_build_catalog_for_port`、中文增強版 `plan_city_building_placement`、`place_city_building_at`、`inspect_city_construction_site`、`supply_city_construction_site`、`inspect_city_wall_projects`（嚴格只抓 `wall_to_inner`／`wall_to_outer`，不動造船塢預設 `include_wall_projects = false` 3 項工程）、`start_city_wall_project` 與 `supply_city_wall_project`，並嚴守三級戰爭迷霧與政權商引門檻。
+- **Slice 2（`city_interior_view.gd` / `world_map_screen.gd`）**：
+  - 新增右上角「營建」切換鈕（複用 `UI_Icon_Stat_Build`）與鍵盤 **`B`** 鍵切換、`Esc`／滑鼠右鍵分段退回（先放開手持 ➔ 再關工地卡 ➔ 再退出營建模式 ➔ 最後回大海圖）。
+  - 觀覽態維持隱藏格線；營建態繪製柔和等角墨線與甲／乙區淡暈、禁建區淡朱紅提示（丙區維持素宣原紙留白）、目標格真實建築立繪殘影、以及 A* 免費自動延伸道路殘影（含路口自動切為廣場石磚），並附動態避邊的宣紙報價浮標。
+- **Slice 3（營建工具列、工地補料卡與既有彈窗連動）**：
+  - 底部展開 `160px` 古籍宣紙紋理營建工具列（4 顆銅木頁籤：本號商棧／本號民居／M7-3 池化特產工坊／城防築城，含工坊區策徽標與「退出營建」鈕，零 `OptionButton`、零禁用廢字與零黑名單熱鍵括號）。
+  - 支援點擊任一竹棚工地（含施工中城門竹棚）開啟右側進度與免稅直供浮卡（`UIPhysicalBar` 進度條＋「從本號商棧直供」／「從停港船隊直供」）。
+  - 於 `player_housing_modal.gd` 與 `player_workshop_modal.gd` 保留既有自動下單按鈕與 API 的前提下，並排新增「城內選址」／「選址」捷徑鈕，點擊平滑切換回城內營建模式並預選手持建築。
+- **視覺挑刺與精修**：
+  - 透過 `run_visual_gate.sh` 實機截圖與 `view_file` 親眼檢查，修正底部工具列因 `autowrap` 與錨點尺寸撐高至 `857px` 的問題（改採顯式 `_layout_floating_panels` 固定 `160px` 高）、將亮銅選中分頁字色改為暖象牙白 `#FFF8EB`（對比度升至 `5.48:1`）、統一互動按鈕字級 `>= 14px`、調整 `player_workshop` 左上建廠框比例消除最後 `6px` 捲軸底裁切，並柔和化營建格線／分區淡暈以確保 `stress` 態維持 `25%–65%` 留白呼吸區。
+
+### 已執行並通過（本地）
+- **靜態契約與零浮點檢查**：GDScript 禁三引號與自繼承檢查（`55` 檔 `issues=0`）；Godot `check_strict_json.gd`（`19/19` PASS）；資產數量維持精準 `337` 張 PNG（`frame_stress_sheet.py` `rendered=25, pending=0`）。
+- **核心與無頭 UI 回歸測試**：`golden_runner.gd`（**396,326 項檢查 0 diff**）、`g17b_city_build_ui_smoke.gd`（`[PASS]`）、`g17a_city_grid_parity_and_ui_smoke.gd`（`[PASS]`）、`m6_batch1_smoke.gd`（`[PASS]`）、`m6_ui_smoke_runner.gd`（`[PASS]`）、`g7a_batch2_shipyard_ui_smoke.gd`（`[PASS]`）、`g7b_batch2_industry_warehouse_ui_smoke.gd`（`[PASS]`）、`g15_dynamic_autoroute_parity_and_ui_smoke.gd`（`[PASS]`）；精修後複跑 `g17b` 與 `g7b_batch2` 全數 `[PASS]`。
+- **雙解析度三態視覺 X 光門禁（36/36 PASS，6/6 YES）**：`city_interior`、`player_workshop`（v3 `12/12 PASS`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`contrast >= 5.09:1`）與 `player_housing`、`shipyard_projects`、`warehouse`、`world_map_hud`（`24/24 PASS`、`xray_defects=0`），並已使用 `view_file` 親眼檢視 `city_interior`、`player_workshop`、`player_housing` 與 `shipyard_projects` 之實機截圖與 `_xray.png`。
+
+### 未完成／待雲端驗證項目
+- 其餘未直接改動場景之全庫 192 張視覺大滿貫與剩餘獨立無頭回歸測試，交由本次收官 `git push` 後之 GitHub Actions `.github/workflows/godot-visual-ci.yml` 自動把關。

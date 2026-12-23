@@ -6834,6 +6834,10 @@ func _project_benefit_summary(project_type: String, specs_sum: Dictionary) -> St
 			int(md.get("max_active_orders", 3)),
 			int(lg.get("max_active_orders", 5)),
 		]
+	if project_type == PortProjects.TYPE_WALL_TO_INNER:
+		return "修築內城牆與青石城門，城內甲區全面升格百分配宅，黃土路鋪換青石"
+	if project_type == PortProjects.TYPE_WALL_TO_OUTER:
+		return "保留舊內城並外擴雙重城垣，乙區外城升格六十分地段，全面升級青石官道"
 	return ""
 
 
@@ -12214,12 +12218,58 @@ func city_wall_stage(city_id: String) -> int:
 	return _world.city_wall_stage_of(city_id)
 
 
+const CITY_GRID_ERROR_ZH: Dictionary = {
+	"out_of_bounds": "超出城區範圍",
+	"water": "水域禁建",
+	"quay": "泊岸碼頭區",
+	"plaza_reserved": "官街廣場保留",
+	"wall_corridor": "城垣預留走廊",
+	"road": "已有道路",
+	"occupied": "已有建築",
+	"workshop_zone_policy_denied": "工坊區限",
+	"not_specialty": "本港不產此料",
+	"already_exists": "本港已設商棧",
+	"no_warehouse": "須先於本港設商棧",
+	"insufficient_funds": "庫銀不足",
+	"standing_locked": "商望未達門檻",
+	"fog_locked": "無駐船或商棧",
+	"missing_city_grid": "此港棋盤未就緒",
+	"world_not_ready": "世界尚未初始化",
+}
+
+
 func city_wall_stage_label_zh(wall_stage: int) -> String:
 	if wall_stage >= 2:
 		return "雙重城垣"
 	if wall_stage == 1:
 		return "單重內城"
 	return "無牆聚落"
+
+
+func city_zone_label_zh(zone: String) -> String:
+	if zone == "zone_a":
+		return "內城"
+	if zone == "zone_b":
+		return "外城"
+	return "鄉郊"
+
+
+func city_grid_error_zh(err_code: String) -> String:
+	return String(CITY_GRID_ERROR_ZH.get(err_code, err_code))
+
+
+func city_workshop_policy_label_zh(city_id: String) -> String:
+	if _world == null or city_id.is_empty():
+		return "工坊：城內外皆可"
+	var g = _world.city_grid_of(city_id)
+	if g == null:
+		return "工坊：城內外皆可"
+	var pol: String = String(g.rules.get("workshop_zone_policy", "all_zones"))
+	if pol == "split_by_industry":
+		return "工坊：輕工入城／重工郊外"
+	if pol == "outside_walls_only":
+		return "工坊：限城外興建"
+	return "工坊：城內外皆可"
 
 
 func active_wall_project_for_city(city_id: String) -> Dictionary:
@@ -12249,18 +12299,20 @@ func city_grid_snapshot(city_id: String) -> Dictionary:
 		return {}
 	var is_live: bool = (not docked_player_fleets_at(city_id).is_empty()) or _world.has_player_warehouse(city_id, _player_id)
 	var active_wall: Dictionary = active_wall_project_for_city(city_id)
+	var pwh_owner_tag: String = "pwh_%s_%s" % [city_id, _player_id]
 	var b_list: Array = []
 	var bkeys: Array = g.buildings.keys()
 	bkeys.sort()
 	for bk_v in bkeys:
 		var b: Dictionary = (g.buildings[bk_v] as Dictionary).duplicate(true)
+		var oid: String = String(b.get("owner_id", "city"))
+		var is_mine: bool = (oid == _player_id) or (oid == pwh_owner_tag)
 		# 三級戰爭迷霧：無駐船／無商棧之外港僅保留公開外觀與歸屬類別，不外露內部工地細節與私密代號
-		if not is_live and String(b.get("owner_id", "")) != _player_id:
+		if not is_live and not is_mine:
 			b["owner_label_zh"] = "地方坊肆"
 			b["fog_masked"] = true
 		else:
-			var oid: String = String(b.get("owner_id", "city"))
-			b["owner_label_zh"] = "本號產業" if oid == _player_id else ("官府公署" if oid == "city" else "地方坊肆")
+			b["owner_label_zh"] = "本號產業" if is_mine else ("官府公署" if oid == "city" else "地方坊肆")
 			b["fog_masked"] = false
 		b_list.append(b)
 	var r_list: Array = []
@@ -12278,11 +12330,116 @@ func city_grid_snapshot(city_id: String) -> Dictionary:
 		"template": g.template,
 		"wall_stage": g.wall_stage,
 		"wall_stage_label_zh": city_wall_stage_label_zh(g.wall_stage),
+		"workshop_policy": String(g.rules.get("workshop_zone_policy", "all_zones")),
+		"workshop_policy_label_zh": city_workshop_policy_label_zh(city_id),
 		"is_live": is_live,
 		"active_wall_project": active_wall,
 		"buildings": b_list,
 		"roads": r_list,
 		"walled_fill_pct": g.walled_buildable_fill_pct(),
+	}
+
+
+func _preview_asset_key_for(g, kind: String, good_id: String, location_score: int) -> String:
+	if kind == "warehouse":
+		return "City_Ming_Core_Warehouse_2x2"
+	if kind == "workshop":
+		var tpl_assets: Dictionary = (g.template.get("workshop_asset_by_good", {}) as Dictionary) if g != null else {}
+		var w_key: String = String(tpl_assets.get(good_id, ""))
+		return w_key if not w_key.is_empty() else "City_Ming_Core_Construct_Med_2x2"
+	if location_score >= 100:
+		return "City_Ming_Res_Inner_v1_2x2"
+	if location_score >= 60:
+		return "City_Ming_Res_Outer_v1_2x2"
+	return "City_Ming_Res_Suburb_v1_2x2"
+
+
+func _format_material_rows_for_preview(mat_raw_map: Dictionary) -> Array:
+	var out: Array = []
+	var keys: Array = mat_raw_map.keys()
+	keys.sort()
+	for gid_v in keys:
+		var gid: String = String(gid_v)
+		var q_raw: int = int(mat_raw_map[gid_v])
+		if q_raw <= 0:
+			continue
+		out.append({
+			"good_id": gid,
+			"name_zh": good_name_zh(gid),
+			"required_raw": q_raw,
+			"qty_text": format_qty_raw(q_raw, 0),
+		})
+	return out
+
+
+func city_build_catalog_for_port(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var g = _world.city_grid_of(city_id)
+	var tpl_assets: Dictionary = (g.template.get("workshop_asset_by_good", {}) as Dictionary) if g != null else {}
+	var light_goods: Dictionary = (g.template.get("light_industry_goods", {}) as Dictionary) if g != null else {}
+	var wh_q: Dictionary = _world.quote_establish_player_warehouse(player_account_ref(), city_id)
+	var has_wh: bool = bool(wh_q.get("already_exists", false)) or (_world.get_player_warehouse(city_id, _player_id) != null)
+	var wh_fee_raw: int = int(wh_q.get("establish_fee_raw", 0))
+	var wh_can: bool = (not has_wh) and bool(wh_q.get("can_establish", false))
+	var wh_reason: String = String(wh_q.get("reason", ""))
+	if has_wh:
+		wh_reason = "已設棧，點擊定位"
+
+	var h_q: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
+	var h_fee_raw: int = int(h_q.get("cash_cost_raw", 0))
+	var h_mats: Array = _format_material_rows_for_preview(h_q.get("required_materials_raw", {}) as Dictionary)
+
+	var ws_list_r: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
+	var ws_items: Array = []
+	for o_v in (ws_list_r.get("options", []) as Array):
+		var o: Dictionary = o_v
+		var gid: String = String(o.get("output_good_id", ""))
+		var fee_raw: int = int(o.get("cash_cost_raw", 0))
+		ws_items.append({
+			"good_id": gid,
+			"name_zh": "%s工坊" % good_name_zh(gid),
+			"good_name_zh": good_name_zh(gid),
+			"asset_key": String(tpl_assets.get(gid, "City_Ming_Core_Construct_Med_2x2")),
+			"tier": int(o.get("tier", 1)),
+			"cash_cost_raw": fee_raw,
+			"cash_cost_text": "%s 兩" % format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
+			"build_days": int(o.get("build_days", 10)),
+			"material_rows": _format_material_rows_for_preview(o.get("required_materials_raw", {}) as Dictionary),
+			"can_build": bool(o.get("can_build", false)),
+			"reason": String(o.get("reason", "")),
+			"is_light_industry": light_goods.has(gid),
+		})
+
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"wall_stage": g.wall_stage if g != null else 0,
+		"wall_stage_label_zh": city_wall_stage_label_zh(g.wall_stage if g != null else 0),
+		"policy_label_zh": city_workshop_policy_label_zh(city_id),
+		"has_warehouse": has_wh,
+		"warehouse": {
+			"kind": "warehouse",
+			"name_zh": "本號商棧",
+			"asset_key": "City_Ming_Core_Warehouse_2x2",
+			"already_exists": has_wh,
+			"cash_cost_raw": wh_fee_raw,
+			"cash_cost_text": "%s 兩" % format_money_raw(wh_fee_raw, HUD_SILVER_DECIMALS),
+			"can_build": wh_can,
+			"reason": wh_reason,
+		},
+		"housing": {
+			"kind": "housing",
+			"name_zh": "本號民居",
+			"asset_key": _preview_asset_key_for(g, "housing", "", 100),
+			"cash_cost_raw": h_fee_raw,
+			"cash_cost_text": "%s 兩" % format_money_raw(h_fee_raw, HUD_SILVER_DECIMALS),
+			"build_days": int(h_q.get("build_days", 10)),
+			"material_rows": h_mats,
+			"can_build": bool(h_q.get("can_build", false)),
+			"reason": String(h_q.get("reason", "")),
+		},
+		"workshops": ws_items,
 	}
 
 
@@ -12297,19 +12454,445 @@ func plan_city_building_placement(
 		good_id: String = "",
 		policy_override: String = "") -> Dictionary:
 	if _world == null or city_id.is_empty():
-		return {"ok": false, "error": "world_not_ready"}
-	return _world.plan_city_building_placement(city_id, kind, sub_id, gx, gy, w, h, good_id, policy_override)
+		return {"ok": false, "error": "world_not_ready", "error_zh": city_grid_error_zh("world_not_ready")}
+	var eff_good: String = good_id if not good_id.is_empty() else (sub_id if kind == "workshop" else "")
+	var plan: Dictionary = _world.plan_city_building_placement(city_id, kind, sub_id, gx, gy, w, h, eff_good, policy_override)
+	var g = _world.city_grid_of(city_id)
+	var lscore: int = int(plan.get("location_score", 40))
+	var zone_s: String = String(plan.get("zone", "zone_c"))
+	var err_s: String = String(plan.get("error", ""))
+	var cash_raw: int = 0
+	var mat_rows: Array = []
+	var b_name: String = "建築"
+
+	if kind == "warehouse":
+		b_name = "本號商棧"
+		var wq: Dictionary = _world.quote_establish_player_warehouse(player_account_ref(), city_id)
+		cash_raw = int(wq.get("establish_fee_raw", 0))
+		if bool(plan.get("ok", false)) and bool(wq.get("already_exists", false)):
+			plan["ok"] = false
+			err_s = "already_exists"
+	elif kind == "housing":
+		b_name = "內城大院" if lscore >= 100 else ("外城商宅" if lscore >= 60 else "鄉郊瓦舍")
+		var hq: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
+		cash_raw = int(hq.get("cash_cost_raw", 0))
+		mat_rows = _format_material_rows_for_preview(hq.get("required_materials_raw", {}) as Dictionary)
+	elif kind == "workshop":
+		b_name = "%s工坊" % good_name_zh(eff_good)
+		var sim_w = _world.get_city(city_id)
+		var is_spec: bool = sim_w != null and sim_w.specialty_goods().has(eff_good)
+		if bool(plan.get("ok", false)) and not is_spec:
+			plan["ok"] = false
+			err_s = "not_specialty"
+		var wsq: Dictionary = _world.quote_player_workshop_construction(player_account_ref(), city_id, eff_good)
+		if bool(wsq.get("ok", false)):
+			cash_raw = int(wsq.get("cash_cost_raw", 0))
+			mat_rows = _format_material_rows_for_preview(wsq.get("required_materials_raw", {}) as Dictionary)
+
+	var roads_arr: Array = plan.get("auto_road_cells", []) as Array
+	plan["error"] = err_s
+	plan["error_zh"] = city_grid_error_zh(err_s) if not err_s.is_empty() else ""
+	plan["zone_label_zh"] = city_zone_label_zh(zone_s)
+	plan["building_name_zh"] = b_name
+	plan["asset_key"] = _preview_asset_key_for(g, kind, eff_good, lscore)
+	plan["cash_cost_raw"] = cash_raw
+	plan["cash_cost_text"] = "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS)
+	plan["material_rows"] = mat_rows
+	plan["auto_road_count"] = roads_arr.size()
+	return plan
+
+
+func place_city_building_at(
+		city_id: String,
+		kind: String,
+		sub_id: String,
+		gx: int,
+		gy: int) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {"ok": false, "error": "world_not_ready", "message": city_grid_error_zh("world_not_ready")}
+	if not has_live_port_access(city_id):
+		return {"ok": false, "error": "fog_locked", "message": "須有本號船隊停泊或已設商棧，方可於本港營建"}
+	if kind == "warehouse":
+		if is_polity_governance_active():
+			var pg_wh: RefCounted = _world.polity_governance()
+			var has_dk: bool = not docked_player_fleets_at(city_id).is_empty()
+			var gate_wh: Dictionary = pg_wh.call("can_establish_warehouse", city_id, player_account_ref(), has_dk) as Dictionary
+			if not bool(gate_wh.get("ok", false)):
+				var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
+				return {
+					"ok": false,
+					"error": "PolityStandingError",
+					"message": "須於「%s」達%s以上並有船隊停泊，方可設立商棧" % [
+						city_trade_circle_name_zh(city_id),
+						STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
+					],
+				}
+		var res_wh: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, "warehouse", sub_id, gx, gy)
+		if not bool(res_wh.get("ok", false)):
+			var err_w: String = String(res_wh.get("error", ""))
+			res_wh["message"] = String(res_wh.get("message", city_grid_error_zh(err_w)))
+			return res_wh
+		_refresh_visited_ports()
+		refresh_port_tiers()
+		var rcnt_wh: int = (res_wh.get("auto_road_cells", []) as Array).size()
+		res_wh["message"] = "已於%s落位設立本號商棧（規費 %s 兩，道路免費延伸 %d 格）" % [
+			node_name_zh(city_id),
+			format_money_raw(int(res_wh.get("establish_fee_raw", 0)), HUD_SILVER_DECIMALS),
+			rcnt_wh,
+		]
+		return res_wh
+
+	if kind == "housing" or kind == "workshop":
+		if is_polity_governance_active():
+			var pg_p: RefCounted = _world.polity_governance()
+			var has_wh_p: bool = _world.get_player_warehouse(city_id, _player_id) != null
+			var gate_p: Dictionary = pg_p.call("can_build_property", city_id, player_account_ref(), has_wh_p) as Dictionary
+			if not bool(gate_p.get("ok", false)):
+				var req_t_p: int = int((pg_p.call("config") as Dictionary).get("min_tier_for_property", 2))
+				return {
+					"ok": false,
+					"error": "PolityStandingError",
+					"message": "須先於本港設立商棧" if not has_wh_p else ("須於「%s」達%s以上方可興建產業" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_p, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
+				}
+		var res_p: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, kind, sub_id, gx, gy)
+		if not bool(res_p.get("ok", false)):
+			var err_p: String = String(res_p.get("error", ""))
+			res_p["message"] = String(res_p.get("message", city_grid_error_zh(err_p)))
+			return res_p
+		refresh_port_tiers()
+		var proj: Dictionary = res_p.get("project", {}) as Dictionary
+		var q_p: Dictionary = res_p.get("quote", {}) as Dictionary
+		var rcnt_p: int = (res_p.get("auto_road_cells", []) as Array).size()
+		var title_p: String = "民居" if kind == "housing" else ("%s工坊" % good_name_zh(sub_id))
+		res_p["project_id"] = String(proj.get("project_id", ""))
+		res_p["message"] = "已於%s定點立項興建%s（規費 %s 兩，免費延伸 %d 格道路，點擊竹棚可直投建材）" % [
+			node_name_zh(city_id),
+			title_p,
+			format_money_raw(int(q_p.get("cash_cost_raw", 0)), HUD_SILVER_DECIMALS),
+			rcnt_p,
+		]
+		return res_p
+	return {"ok": false, "error": "ValueError", "message": "不支援的營建類別"}
+
+
+func _pick_best_supply_fleet_at(port_id: String, needed_goods: Array, preferred_fleet_id: String = "") -> Fleet.FleetInstance:
+	var docked: Array = docked_player_fleets_at(port_id)
+	var cur_tick: int = _world.current_tick() if _world != null else 0
+	if not preferred_fleet_id.is_empty():
+		for fl_v in docked:
+			var fl_p: Fleet.FleetInstance = fl_v
+			if fl_p.fleet_id == preferred_fleet_id and not fl_p.is_repairing(cur_tick):
+				return fl_p
+	var first_ok: Fleet.FleetInstance = null
+	for fl_v in docked:
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.is_repairing(cur_tick):
+			continue
+		if first_ok == null:
+			first_ok = fl
+		for gid_v in needed_goods:
+			if fl.cargo_hold.quantity_of(String(gid_v)) > 0:
+				return fl
+	return first_ok
+
+
+func inspect_city_construction_site(port_id: String, site_id: String) -> Dictionary:
+	if _world == null or port_id.is_empty() or site_id.is_empty():
+		return {"ok": false, "error": "ValueError", "message": "無效工地查詢"}
+	var is_live: bool = has_live_port_access(port_id)
+	var wh: Warehouse = _world.get_player_warehouse(port_id, _player_id)
+	var cur_tick: int = _world.current_tick()
+
+	# 1. 優先比對進行中的城牆築城工地（wall_gate_inner / wall_gate_outer 或 pp_xxxx）
+	var aw: Dictionary = active_wall_project_for_city(port_id)
+	var wall_match: bool = false
+	if not aw.is_empty():
+		var aw_pid: String = String(aw.get("project_id", ""))
+		var aw_pt: String = String(aw.get("project_type", ""))
+		if site_id == aw_pid or site_id == "site_%s" % aw_pid or site_id == "wall_gate_inner" and aw_pt == "wall_to_inner" or site_id == "wall_gate_outer" and aw_pt == "wall_to_outer":
+			wall_match = true
+	if wall_match:
+		var wp_pid: String = String(aw.get("project_id", ""))
+		var wp_st: String = String(aw.get("status", PortProjects.STATUS_GATHERING_MATERIALS))
+		var sp_acct: Array = aw.get("sponsor_account", []) as Array
+		var is_treasury: bool = (sp_acct.size() >= 2 and String(sp_acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY])
+		var req_map: Dictionary = aw.get("required_raw", {}) as Dictionary
+		var rec_map: Dictionary = aw.get("received_raw", {}) as Dictionary
+		var needed_goods: Array = []
+		var mat_keys: Array = req_map.keys()
+		mat_keys.sort()
+		for gid_v in mat_keys:
+			var gid_n: String = String(gid_v)
+			if int(req_map[gid_v]) > int(rec_map.get(gid_n, 0)):
+				needed_goods.append(gid_n)
+		var best_fl: Fleet.FleetInstance = _pick_best_supply_fleet_at(port_id, needed_goods)
+		var mat_rows: Array = []
+		var wh_sup_tot: int = 0
+		var fl_sup_tot: int = 0
+		for gid_v in mat_keys:
+			var gid: String = String(gid_v)
+			var rq: int = int(req_map[gid])
+			var dq: int = int(rec_map.get(gid, 0))
+			var sq: int = maxi(0, rq - dq)
+			var wh_av: int = wh.quantity_of(gid) if wh != null else 0
+			var fl_av: int = best_fl.cargo_hold.quantity_of(gid) if best_fl != null else 0
+			wh_sup_tot += mini(sq, wh_av)
+			fl_sup_tot += mini(sq, fl_av)
+			mat_rows.append({
+				"good_id": gid,
+				"name_zh": good_name_zh(gid),
+				"required_raw": rq,
+				"delivered_raw": dq,
+				"shortfall_raw": sq,
+				"ratio_bp": (dq * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN,
+				"warehouse_avail_raw": wh_av,
+				"fleet_avail_raw": fl_av,
+				"progress_text": "%s / %s" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
+			})
+		var is_gathering: bool = (wp_st == PortProjects.STATUS_GATHERING_MATERIALS)
+		var can_wh: bool = is_live and is_gathering and (not is_treasury) and wh != null and wh_sup_tot > 0
+		var can_fl: bool = is_live and is_gathering and (not is_treasury) and best_fl != null and (not best_fl.is_repairing(cur_tick)) and fl_sup_tot > 0
+		var wh_dis: String = "公庫工程限公開採購" if is_treasury else ("本港未設商棧" if wh == null else ("料已籌齊" if not is_gathering else ("暫無缺口建材" if wh_sup_tot <= 0 else "")))
+		var fl_dis: String = "公庫工程限公開採購" if is_treasury else ("本港無停泊船隊" if best_fl == null else ("料已籌齊" if not is_gathering else ("暫無缺口建材" if fl_sup_tot <= 0 else "")))
+		return {
+			"ok": true,
+			"port_id": port_id,
+			"site_id": site_id,
+			"project_id": wp_pid,
+			"is_wall_project": true,
+			"is_player_owned": (not is_treasury),
+			"fog_masked": not is_live,
+			"title_zh": String(aw.get("display_name_zh", "城防築城工程")),
+			"owner_label_zh": "市政公庫撥款" if is_treasury else "本號捐資築城",
+			"status": wp_st,
+			"status_label_zh": String(PORT_PROJECT_STATUS_LABELS.get(wp_st, "籌料施工中")),
+			"remaining_days": int(aw.get("remaining_build_days", 0)),
+			"total_days": int(aw.get("build_days", 1)),
+			"materials": mat_rows,
+			"can_supply_warehouse": can_wh,
+			"can_supply_fleet": can_fl,
+			"supply_fleet_id": best_fl.fleet_id if best_fl != null else "",
+			"supply_fleet_name_zh": fleet_display_name(best_fl) if best_fl != null else "",
+			"warehouse_disabled_reason": wh_dis,
+			"fleet_disabled_reason": fl_dis,
+		}
+
+	# 2. 比對一般城內竹棚工地（住宅／工坊）
+	var clean_pid: String = site_id.trim_prefix("site_")
+	var sim = _world.get_city(port_id)
+	if sim == null or sim.construction_manager() == null:
+		return {"ok": false, "error": "KeyError", "message": "找不到指定工地"}
+	var cm: Construction = sim.construction_manager() as Construction
+	var proj: Dictionary = cm.get_project(clean_pid)
+	if proj.is_empty():
+		return {"ok": false, "error": "KeyError", "message": "此工地已完工或不存在"}
+	var p_owner: Array = proj.get("owner_account", []) as Array
+	var is_mine: bool = (p_owner.size() >= 2 and String(p_owner[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(p_owner[1]) == _player_id)
+	var p_kind: String = String(proj.get("kind", "housing"))
+	var p_title: String = "民居營建工地"
+	if p_kind == Construction.KIND_WORKSHOP:
+		var ws_sp: Variant = proj.get("workshop_spec", null)
+		var g_id: String = String((ws_sp as Dictionary).get("output_good_id", "")) if ws_sp is Dictionary else ""
+		p_title = "%s工坊工地" % good_name_zh(g_id) if not g_id.is_empty() else "工坊營建工地"
+	var p_st: String = String(proj.get("status", Construction.STATUS_GATHERING_MATERIALS))
+	var p_gathering: bool = (p_st == Construction.STATUS_GATHERING_MATERIALS)
+
+	var needed_g2: Array = []
+	for rp_v in (proj.get("required_materials", []) as Array):
+		var rp: Array = rp_v
+		var gid_r: String = String(rp[0])
+		if int(rp[1]) > Construction.project_delivered_of(proj, gid_r):
+			needed_g2.append(gid_r)
+	var fl2: Fleet.FleetInstance = _pick_best_supply_fleet_at(port_id, needed_g2) if (is_mine and is_live) else null
+	var mats_out: Array = []
+	var wh_sup2: int = 0
+	var fl_sup2: int = 0
+	for rp_v in (proj.get("required_materials", []) as Array):
+		var rp: Array = rp_v
+		var gid2: String = String(rp[0])
+		var rq2: int = int(rp[1])
+		var dq2: int = Construction.project_delivered_of(proj, gid2)
+		var sq2: int = maxi(0, rq2 - dq2)
+		var wh_av2: int = wh.quantity_of(gid2) if (wh != null and is_mine and is_live) else 0
+		var fl_av2: int = fl2.cargo_hold.quantity_of(gid2) if (fl2 != null and is_mine and is_live) else 0
+		wh_sup2 += mini(sq2, wh_av2)
+		fl_sup2 += mini(sq2, fl_av2)
+		mats_out.append({
+			"good_id": gid2,
+			"name_zh": good_name_zh(gid2),
+			"required_raw": rq2,
+			"delivered_raw": dq2,
+			"shortfall_raw": sq2,
+			"ratio_bp": (dq2 * BASIS_POINTS_DEN) / rq2 if rq2 > 0 else BASIS_POINTS_DEN,
+			"warehouse_avail_raw": wh_av2,
+			"fleet_avail_raw": fl_av2,
+			"progress_text": "%s / %s" % [format_qty_raw(dq2, 0), format_qty_raw(rq2, 0)],
+		})
+
+	var can_wh2: bool = is_live and is_mine and p_gathering and wh != null and wh_sup2 > 0
+	var can_fl2: bool = is_live and is_mine and p_gathering and fl2 != null and (not fl2.is_repairing(cur_tick)) and fl_sup2 > 0
+	var wh_dis2: String = "非本號產業工地" if not is_mine else ("料已籌齊" if not p_gathering else ("本港未設商棧" if wh == null else ("暫無缺口建材" if wh_sup2 <= 0 else "")))
+	var fl_dis2: String = "非本號產業工地" if not is_mine else ("料已籌齊" if not p_gathering else ("本港無停泊船隊" if fl2 == null else ("暫無缺口建材" if fl_sup2 <= 0 else "")))
+	var st_lbl2: String = "籌料備建中" if p_gathering else ("施工倒數中" if p_st == Construction.STATUS_BUILDING else "已完工")
+	return {
+		"ok": true,
+		"port_id": port_id,
+		"site_id": "site_%s" % clean_pid,
+		"project_id": clean_pid,
+		"is_wall_project": false,
+		"is_player_owned": is_mine,
+		"fog_masked": (not is_live and not is_mine),
+		"title_zh": p_title,
+		"owner_label_zh": "本號產業" if is_mine else "地方坊肆",
+		"status": p_st,
+		"status_label_zh": st_lbl2,
+		"remaining_days": int(proj.get("remaining_build_days", 0)),
+		"total_days": int(proj.get("total_build_days", 1)),
+		"materials": mats_out,
+		"can_supply_warehouse": can_wh2,
+		"can_supply_fleet": can_fl2,
+		"supply_fleet_id": fl2.fleet_id if fl2 != null else "",
+		"supply_fleet_name_zh": fleet_display_name(fl2) if fl2 != null else "",
+		"warehouse_disabled_reason": wh_dis2,
+		"fleet_disabled_reason": fl_dis2,
+	}
+
+
+func supply_city_construction_site(
+		port_id: String,
+		site_id: String,
+		source: String,
+		fleet_id: String = "") -> Dictionary:
+	var info: Dictionary = inspect_city_construction_site(port_id, site_id)
+	if not bool(info.get("ok", false)):
+		return info
+	var pid: String = String(info.get("project_id", ""))
+	var is_wall: bool = bool(info.get("is_wall_project", false))
+	var from_fleet: bool = (source == "fleet")
+	var eff_fid: String = fleet_id if not fleet_id.is_empty() else String(info.get("supply_fleet_id", ""))
+	if is_wall:
+		return supply_city_wall_project(port_id, pid, source, eff_fid)
+	return execute_supply_construction_site(port_id, pid, from_fleet, eff_fid)
+
+
+func inspect_city_wall_projects(port_id: String) -> Dictionary:
+	if _world == null or port_id.is_empty():
+		return {"ok": false, "projects": [], "wall_stage": 0, "wall_stage_label_zh": "無牆聚落"}
+	var insp: Dictionary = _world.inspect_port_projects(port_id, true)
+	if not bool(insp.get("ok", false)):
+		return {"ok": false, "projects": [], "wall_stage": _world.city_wall_stage_of(port_id), "wall_stage_label_zh": city_wall_stage_label_zh(_world.city_wall_stage_of(port_id))}
+	var cur_cash_raw: int = player_silver_raw()
+	var cur_tick: int = _world.current_tick()
+	var player_wh: Warehouse = _world.get_player_warehouse(port_id, _player_id)
+	var docked: Array = docked_player_fleets_at(port_id)
+	var wall_stage: int = _world.city_wall_stage_of(port_id)
+	var cards: Array = []
+	for q_v in (insp.get("projects", []) as Array):
+		var q: Dictionary = q_v
+		var pt: String = String(q.get("project_type", ""))
+		if pt != PortProjects.TYPE_WALL_TO_INNER and pt != PortProjects.TYPE_WALL_TO_OUTER:
+			continue
+		var st_s: String = String(q.get("status", PortProjects.STATUS_AVAILABLE))
+		var fee_raw: int = int(q.get("cash_fee_raw", 0))
+		var sponsor_acct: Array = (q.get("sponsor_account", []) as Array).duplicate()
+		var is_treasury_funded: bool = (
+			sponsor_acct.size() >= 2
+			and String(sponsor_acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+		)
+		var mat_rows: Array = []
+		var needed_g: Array = []
+		var wh_sup_tot: int = 0
+		for m_v in (q.get("materials", []) as Array):
+			var m: Dictionary = m_v
+			var gid: String = String(m.get("good_id", ""))
+			var rq: int = int(m.get("required_raw", 0))
+			var dq: int = int(m.get("received_raw", 0))
+			var rem: int = int(m.get("remaining_raw", 0))
+			if rem > 0:
+				needed_g.append(gid)
+			var wh_av: int = player_wh.quantity_of(gid) if player_wh != null else 0
+			wh_sup_tot += mini(rem, wh_av)
+			mat_rows.append({
+				"good_id": gid,
+				"name_zh": good_name_zh(gid),
+				"required_raw": rq,
+				"received_raw": dq,
+				"remaining_raw": rem,
+				"progress_text": "%s / %s" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
+				"ratio_bp": (dq * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN,
+			})
+		var best_fl: Fleet.FleetInstance = _pick_best_supply_fleet_at(port_id, needed_g)
+		var fl_sup_tot: int = 0
+		if best_fl != null and not best_fl.is_repairing(cur_tick):
+			for mr_v in mat_rows:
+				var mr: Dictionary = mr_v
+				fl_sup_tot += mini(int(mr["remaining_raw"]), best_fl.cargo_hold.quantity_of(String(mr["good_id"])))
+		var is_gathering: bool = (st_s == PortProjects.STATUS_GATHERING_MATERIALS)
+		cards.append({
+			"project_id": String(q.get("project_id", "")),
+			"project_type": pt,
+			"display_name_zh": String(q.get("display_name_zh", pt)),
+			"status": st_s,
+			"status_label_zh": String(PORT_PROJECT_STATUS_LABELS.get(st_s, st_s)),
+			"locked_reason": String(q.get("locked_reason", "")),
+			"benefit_summary": _project_benefit_summary(pt, {}),
+			"is_treasury_funded": is_treasury_funded,
+			"sponsor_label_zh": "市政公庫撥款" if is_treasury_funded else ("本號捐資" if not sponsor_acct.is_empty() else ""),
+			"cash_fee_raw": fee_raw,
+			"cash_fee_text": "%s 兩" % format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
+			"can_start": st_s == PortProjects.STATUS_AVAILABLE and cur_cash_raw >= fee_raw,
+			"start_disabled_reason": String(q.get("locked_reason", "")) if st_s != PortProjects.STATUS_AVAILABLE else ("庫銀不足" if cur_cash_raw < fee_raw else ""),
+			"build_days": int(q.get("build_days", 1)),
+			"remaining_build_days": int(q.get("remaining_build_days", 0)),
+			"materials": mat_rows,
+			"total_required_raw": int(q.get("total_required_raw", 0)),
+			"total_received_raw": int(q.get("total_received_raw", 0)),
+			"can_supply_warehouse": is_gathering and (not is_treasury_funded) and player_wh != null and wh_sup_tot > 0,
+			"can_supply_fleet": is_gathering and (not is_treasury_funded) and best_fl != null and fl_sup_tot > 0,
+			"supply_fleet_id": best_fl.fleet_id if best_fl != null else "",
+			"supply_fleet_name_zh": fleet_display_name(best_fl) if best_fl != null else "",
+			"warehouse_disabled_reason": "公庫工程限公開採購" if is_treasury_funded else ("本港未設商棧" if player_wh == null else ("暫無缺口建材" if wh_sup_tot <= 0 else "")),
+			"fleet_disabled_reason": "公庫工程限公開採購" if is_treasury_funded else ("本港無停泊船隊" if best_fl == null else ("暫無缺口建材" if fl_sup_tot <= 0 else "")),
+		})
+	return {
+		"ok": true,
+		"port_id": port_id,
+		"wall_stage": wall_stage,
+		"wall_stage_label_zh": city_wall_stage_label_zh(wall_stage),
+		"projects": cards,
+		"has_docked_fleet": not docked.is_empty(),
+	}
+
+
+func start_city_wall_project(port_id: String, project_type: String, sponsor_is_treasury: bool = false) -> Dictionary:
+	return start_wall_project(port_id, project_type, sponsor_is_treasury)
+
+
+func supply_city_wall_project(port_id: String, project_id: String, source: String, fleet_id: String = "") -> Dictionary:
+	if source == "fleet":
+		var eff_fid: String = fleet_id
+		if eff_fid.is_empty():
+			var fl: Fleet.FleetInstance = _pick_best_supply_fleet_at(port_id, ["timber", "bricks", "tools"])
+			eff_fid = fl.fleet_id if fl != null else ""
+		if eff_fid.is_empty():
+			return {"ok": false, "error": "FleetNotDockedError", "message": "本港目前無可調用船隊"}
+		return execute_supply_port_project_from_fleet(port_id, project_id, eff_fid)
+	return execute_supply_port_project_from_warehouse(port_id, project_id)
 
 
 func start_wall_project(city_id: String, project_type: String, sponsor_is_treasury: bool = true) -> Dictionary:
 	if _world == null or city_id.is_empty():
-		return {"ok": false, "error": "world_not_ready"}
+		return {"ok": false, "error": "world_not_ready", "message": "世界尚未初始化"}
 	if project_type != "wall_to_inner" and project_type != "wall_to_outer":
-		return {"ok": false, "error": "invalid_wall_project_type"}
+		return {"ok": false, "error": "invalid_wall_project_type", "message": "未知城防工程"}
 	if sponsor_is_treasury:
 		var sim = _world.get_city(city_id)
 		if sim == null:
-			return {"ok": false, "error": "city_not_found"}
-		return _world.start_port_project(sim.municipal_treasury_account(), city_id, project_type)
-	return _world.start_port_project(_player_account_ref, city_id, project_type)
+			return {"ok": false, "error": "city_not_found", "message": "找不到指定港口"}
+		var res_t: Dictionary = _world.start_port_project(sim.municipal_treasury_account(), city_id, project_type)
+		if bool(res_t.get("ok", false)):
+			refresh_port_tiers()
+			res_t["message"] = "已由市政公庫立項築城工程"
+		return res_t
+	return execute_start_port_project(city_id, project_type)
 
