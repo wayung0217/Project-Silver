@@ -197,8 +197,8 @@ func _test_assets_44_and_theme() -> void:
 		_assert_true(disk_pngs.has(rp), "資產總表幽靈路徑（磁碟不存在）：%s" % rp)
 
 	var map_tex: Texture2D = ap.get_texture("Sea_Map_EastAsia_Base")
-	_assert_eq_int(map_tex.get_width(), 3200, "海圖底板實測寬度應為 3200")
-	_assert_eq_int(map_tex.get_height(), 2400, "海圖底板實測高度應為 2400")
+	_assert_eq_int(map_tex.get_width(), 6400, "海圖底板實測寬度應為 6400")
+	_assert_eq_int(map_tex.get_height(), 4800, "海圖底板實測高度應為 4800")
 
 	var active_ring: Texture2D = ap.get_texture("Map_Node_Waypoint_Active")
 	var ring_img: Image = active_ring.get_image()
@@ -233,8 +233,8 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	var bg_tr: TextureRect = _find_first_texture_rect(menu)
 	_assert_true(bg_tr != null and bg_tr.texture != null, "主選單應掛載海圖背景 TextureRect")
 	if bg_tr != null and bg_tr.texture != null:
-		_assert_eq_int(bg_tr.texture.get_width(), 3200, "主選單海圖背景寬度應為 3200")
-		_assert_eq_int(bg_tr.texture.get_height(), 2400, "主選單海圖背景高度應為 2400")
+		_assert_eq_int(bg_tr.texture.get_width(), 6400, "主選單海圖背景寬度應為 6400")
+		_assert_eq_int(bg_tr.texture.get_height(), 4800, "主選單海圖背景高度應為 4800")
 
 	var btns: Dictionary = menu.call("get_menu_buttons")
 	_assert_eq_int(btns.size(), 6, "主選單應有 6 顆按鈕")

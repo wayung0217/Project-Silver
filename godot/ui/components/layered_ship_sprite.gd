@@ -31,31 +31,32 @@ const FACTION_FLAG_KEYS: Dictionary = {
 	"pirate": "Naval_Flag_Pirate",
 }
 
-const SAIL_DAMAGE_SHADER_CODE: String = """shader_type canvas_item;
-uniform sampler2D damage_mask : source_color;
-uniform float damage_level = 0.0;
-void fragment() {
-	vec4 base = texture(TEXTURE, UV);
-	if (base.a < 0.01) {
-		discard;
-	}
-	if (damage_level <= 0.001) {
-		COLOR = base * COLOR;
-	} else {
-		float m = texture(damage_mask, UV).r;
-		float hole_thr = damage_level;
-		float edge_thr = damage_level + 0.08;
-		if (m < hole_thr) {
-			discard;
-		} else if (m < edge_thr) {
-			vec3 scorch = mix(vec3(0.18, 0.12, 0.08), base.rgb, (m - hole_thr) / 0.08);
-			COLOR = vec4(scorch, base.a) * COLOR;
-		} else {
-			COLOR = base * COLOR;
-		}
-	}
-}
-"""
+const SAIL_DAMAGE_SHADER_CODE: String = (
+	"shader_type canvas_item;\n"
+	+ "uniform sampler2D damage_mask : source_color;\n"
+	+ "uniform float damage_level = 0.0;\n"
+	+ "void fragment() {\n"
+	+ "\tvec4 base = texture(TEXTURE, UV);\n"
+	+ "\tif (base.a < 0.01) {\n"
+	+ "\t\tdiscard;\n"
+	+ "\t}\n"
+	+ "\tif (damage_level <= 0.001) {\n"
+	+ "\t\tCOLOR = base * COLOR;\n"
+	+ "\t} else {\n"
+	+ "\t\tfloat m = texture(damage_mask, UV).r;\n"
+	+ "\t\tfloat hole_thr = damage_level;\n"
+	+ "\t\tfloat edge_thr = damage_level + 0.08;\n"
+	+ "\t\tif (m < hole_thr) {\n"
+	+ "\t\t\tdiscard;\n"
+	+ "\t\t} else if (m < edge_thr) {\n"
+	+ "\t\t\tvec3 scorch = mix(vec3(0.18, 0.12, 0.08), base.rgb, (m - hole_thr) / 0.08);\n"
+	+ "\t\t\tCOLOR = vec4(scorch, base.a) * COLOR;\n"
+	+ "\t\t} else {\n"
+	+ "\t\t\tCOLOR = base * COLOR;\n"
+	+ "\t\t}\n"
+	+ "\t}\n"
+	+ "}\n"
+)
 
 var _assets: Object = null
 var _ship_type_id: String = "fuchuan"
