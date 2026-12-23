@@ -767,6 +767,10 @@ func _on_day_finished(completed_day_index: int) -> void:
 	_record_merchant_ring_and_port_pops()
 	record_daily_price_snapshot()
 	var retain_days: int = int(_defaults.get("ledger_retain_days", 30))
+	if _bundle != null and _bundle.get("rules", null) is Dictionary:
+		var sr_v: Variant = (_bundle["rules"] as Dictionary).get("save_retention", null)
+		if sr_v is Dictionary and (sr_v as Dictionary).has("ledger_retain_days"):
+			retain_days = int((sr_v as Dictionary)["ledger_retain_days"])
 	if completed_day_index > retain_days and _ledger != null:
 		var prune_up_to: int = completed_day_index - retain_days
 		var cur_seq: int = _ledger.total_entry_count()
@@ -6000,7 +6004,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 	}
 
 
-func export_session_save_dict(
+func prepare_session_save_snapshot(
 		save_label: String = "",
 		ui_view_state: Dictionary = {},
 		saved_unix_sec: int = 0,
@@ -6020,7 +6024,19 @@ func export_session_save_dict(
 		"initial_fleet_id": _player_initial_fleet_id,
 		"initial_ship_type_id": _initial_ship_type_id,
 	}
-	return WorldSave.export_world_save(_built, meta, ui_session_save_state(ui_view_state), data_dir)
+	return WorldSave.prepare_world_save_snapshot(_built, meta, ui_session_save_state(ui_view_state), data_dir)
+
+
+func export_session_save_dict(
+		save_label: String = "",
+		ui_view_state: Dictionary = {},
+		saved_unix_sec: int = 0,
+		save_kind: String = "manual",
+		data_dir: String = "") -> Dictionary:
+	var snap: Dictionary = prepare_session_save_snapshot(save_label, ui_view_state, saved_unix_sec, save_kind, data_dir)
+	if not bool(snap.get("ok", false)):
+		return snap
+	return WorldSave.finalize_world_save_bundle(snap)
 
 
 func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -> Dictionary:

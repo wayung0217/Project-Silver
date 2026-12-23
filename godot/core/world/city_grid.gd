@@ -1283,13 +1283,26 @@ class PortCityGridState extends RefCounted:
 		var bkeys: Array = buildings.keys()
 		bkeys.sort()
 		for bk_v in bkeys:
-			b_list.append((buildings[bk_v] as Dictionary).duplicate(true))
+			var b_src: Dictionary = buildings[bk_v]
+			var b_out: Dictionary = {}
+			for k in b_src:
+				var v: Variant = b_src[k]
+				if k == "owner_id" and String(v) == "city":
+					continue
+				if k == "variant" and int(v) == 1:
+					continue
+				if k == "tier" and int(v) == 1:
+					continue
+				if (k == "job_id" or k == "good_id" or k == "target_kind" or k == "target_sub_id" or k == "sub_id") and String(v).is_empty():
+					continue
+				b_out[k] = v.duplicate(true) if typeof(v) == TYPE_DICTIONARY or typeof(v) == TYPE_ARRAY else v
+			b_list.append(b_out)
 		var r_list: Array = []
 		var rkeys: Array = roads.keys()
 		rkeys.sort()
 		for rk_v in rkeys:
 			var rk: int = int(rk_v)
-			r_list.append({"gx": rk & 0xFFFF, "gy": rk >> 16, "style": String(roads[rk])})
+			r_list.append([rk, String(roads[rk])])
 		return {
 			"city_id": city_id,
 			"template_id": String(template["template_id"]),
@@ -1308,10 +1321,25 @@ class PortCityGridState extends RefCounted:
 		st._occupied.clear()
 		st._prop_seq = int(data.get("prop_seq", 1))
 		for r_v in data.get("roads", []):
-			var r: Dictionary = r_v
-			st.roads[(int(r["gy"]) << 16) | (int(r["gx"]) & 0xFFFF)] = String(r["style"])
+			if r_v is Array:
+				var ra: Array = r_v
+				if ra.size() >= 2:
+					st.roads[int(ra[0])] = String(ra[1])
+			elif r_v is Dictionary:
+				var r: Dictionary = r_v
+				st.roads[(int(r["gy"]) << 16) | (int(r["gx"]) & 0xFFFF)] = String(r["style"])
 		for bd_v in data.get("buildings", []):
-			st._register_building((bd_v as Dictionary).duplicate(true))
+			var b_in: Dictionary = (bd_v as Dictionary).duplicate(true)
+			if not b_in.has("owner_id"):
+				b_in["owner_id"] = "city"
+			if not b_in.has("variant"):
+				b_in["variant"] = 1
+			if not b_in.has("tier"):
+				b_in["tier"] = 1
+			for dk in ["job_id", "good_id", "target_kind", "target_sub_id", "sub_id"]:
+				if not b_in.has(dk):
+					b_in[dk] = ""
+			st._register_building(b_in)
 		return st
 
 	static func rebuild_from_city_entities(

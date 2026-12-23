@@ -115,6 +115,15 @@ func _run() -> void:
 	var world: Object = session.world()
 	var ledger: Object = session.get("_ledger") as Object
 	var retain_days: int = int((session.get("_defaults") as Dictionary).get("ledger_retain_days", 30))
+	var wc_g13: Variant = world.get("_world_ctx")
+	if wc_g13 is Dictionary:
+		var sr_g13: Variant = (wc_g13 as Dictionary).get("save_retention", null)
+		if sr_g13 is Dictionary and (sr_g13 as Dictionary).has("ledger_retain_days"):
+			retain_days = int((sr_g13 as Dictionary)["ledger_retain_days"])
+	if retain_days == 30 and session.get("_bundle") is Dictionary:
+		var sr_b: Variant = ((session.get("_bundle") as Dictionary).get("rules", {}) as Dictionary).get("save_retention", null)
+		if sr_b is Dictionary and (sr_b as Dictionary).has("ledger_retain_days"):
+			retain_days = int((sr_b as Dictionary)["ledger_retain_days"])
 
 	for step_i in range(total_ticks):
 		var t0: int = Time.get_ticks_usec()

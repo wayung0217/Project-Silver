@@ -18,7 +18,8 @@ const Accounting = preload("res://core/economy/accounting.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 
-const SAVE_SCHEMA_VERSION: int = 1
+const SAVE_SCHEMA_VERSION: int = 2
+const MIN_COMPAT_SAVE_SCHEMA_VERSION: int = 1
 const TAG_KEY: String = "__sv__"
 const TAG_PI64: String = "pi64"
 const TAG_PSA: String = "psa"
@@ -382,8 +383,15 @@ static func _player_fleet_summary(world: World, player_id: String) -> Dictionary
 	return {"fleet_count": fleet_count, "ship_count": ship_count}
 
 
-## 匯出完整世界與 UI 會話為可嚴格序列化之純整數存檔字典與規範 JSON 字串。
-static func export_world_save(
+static func _is_supported_schema_version(v: Variant) -> bool:
+	if typeof(v) != TYPE_INT:
+		return false
+	var iv: int = int(v)
+	return iv >= MIN_COMPAT_SAVE_SCHEMA_VERSION and iv <= SAVE_SCHEMA_VERSION
+
+
+## 主執行緒快速快照（僅計算資料指紋、五紅線自檢、匯出純整數世界狀態與 UI 狀態，不做 encode_value 與 JSON 字串化）。
+static func prepare_world_save_snapshot(
 		built: Dictionary,
 		meta: Dictionary = {},
 		ui_session_state: Dictionary = {},
@@ -399,14 +407,7 @@ static func export_world_save(
 	if not bool(integ_res.get("ok", false)):
 		return integ_res
 
-	var err_box := PackedStringArray([""])
-	var enc_world_val: Variant = _encode_owned_in_place(world.export_save_state(), err_box)
-	if err_box[0] != "":
-		return _fail(err_box[0])
-	var enc_ui: Dictionary = encode_value(ui_session_state)
-	if not bool(enc_ui.get("ok", false)):
-		return enc_ui
-
+	var raw_world_state: Dictionary = world.export_save_state()
 	var p_id: String = String(meta.get("player_id", built.get("player_id", "") if built.get("player_id", null) != null else ""))
 	var home_pid: String = String(meta.get("home_port_id", built.get("player_home_port_id", "") if built.get("player_home_port_id", null) != null else ""))
 	var p_silver_raw: int = 0
@@ -437,12 +438,31 @@ static func export_world_save(
 		"initial_fleet_id": String(meta.get("initial_fleet_id", built.get("player_initial_fleet_id", "player_fleet_1") if built.get("player_initial_fleet_id", null) != null else "")),
 		"initial_ship_type_id": String(meta.get("initial_ship_type_id", "fuchuan")),
 	}
-	var save_dict: Dictionary = {
+	return {
+		"ok": true,
 		"header": header,
+		"raw_world_state": raw_world_state,
+		"raw_ui_session_state": ui_session_state,
+		"redlines": integ_res["redlines"],
+	}
+
+
+## 可於背景執行緒執行：對獨佔快照進行零浮點驗證、PackedArray 編碼與嚴格 JSON 字串化。
+static func finalize_world_save_bundle(snapshot: Dictionary) -> Dictionary:
+	if not bool(snapshot.get("ok", false)):
+		return snapshot
+	var err_box := PackedStringArray([""])
+	var enc_world_val: Variant = _encode_owned_in_place(snapshot["raw_world_state"], err_box)
+	if err_box[0] != "":
+		return _fail(err_box[0])
+	var enc_ui: Dictionary = encode_value(snapshot["raw_ui_session_state"])
+	if not bool(enc_ui.get("ok", false)):
+		return enc_ui
+	var save_dict: Dictionary = {
+		"header": snapshot["header"],
 		"world_state": enc_world_val,
 		"ui_session_state": enc_ui["value"],
 	}
-	# header 全為純 int/string 且 hashes 來自 HashingContext.hex_encode()；world_state 與 ui_session_state 皆已通過嚴格零浮點驗證。
 	var json_res: Dictionary = StrictJson.stringify_prevalidated(save_dict)
 	if not bool(json_res.get("ok", false)):
 		return json_res
@@ -450,8 +470,20 @@ static func export_world_save(
 		"ok": true,
 		"save_dict": save_dict,
 		"json_text": json_res["text"],
-		"redlines": integ_res["redlines"],
+		"redlines": snapshot["redlines"],
 	}
+
+
+## 匯出完整世界與 UI 會話為可嚴格序列化之純整數存檔字典與規範 JSON 字串。
+static func export_world_save(
+		built: Dictionary,
+		meta: Dictionary = {},
+		ui_session_state: Dictionary = {},
+		data_dir: String = "") -> Dictionary:
+	var snap: Dictionary = prepare_world_save_snapshot(built, meta, ui_session_state, data_dir)
+	if not bool(snap.get("ok", false)):
+		return snap
+	return finalize_world_save_bundle(snap)
 
 
 static func parse_save_json(json_text: String) -> Dictionary:
@@ -471,7 +503,7 @@ static func inspect_save_header(json_text: String, data_dir: String = "") -> Dic
 	if not (sd.get("header", null) is Dictionary):
 		return _fail("存檔缺少 header 區段")
 	var hdr: Dictionary = sd["header"]
-	if typeof(hdr.get("save_schema_version", null)) != TYPE_INT or int(hdr["save_schema_version"]) != SAVE_SCHEMA_VERSION:
+	if not _is_supported_schema_version(hdr.get("save_schema_version", null)):
 		return _fail(ERR_SCHEMA_MISMATCH)
 	var live_hash: Dictionary = compute_data_sha256_bundle(data_dir)
 	if not bool(live_hash.get("ok", false)):
@@ -487,7 +519,7 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 	if not (save_dict.get("header", null) is Dictionary):
 		return _fail("存檔缺少 header 區段")
 	var hdr: Dictionary = save_dict["header"]
-	if typeof(hdr.get("save_schema_version", null)) != TYPE_INT or int(hdr["save_schema_version"]) != SAVE_SCHEMA_VERSION:
+	if not _is_supported_schema_version(hdr.get("save_schema_version", null)):
 		return _fail(ERR_SCHEMA_MISMATCH)
 
 	var live_hash: Dictionary = compute_data_sha256_bundle(data_dir)

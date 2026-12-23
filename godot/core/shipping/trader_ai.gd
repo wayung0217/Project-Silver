@@ -73,6 +73,9 @@ const ROUND_TRIP_SHORTLIST_SIZE: int = 3
 const DISPERSION_SALT_OUTBOUND: String = "outbound"
 const DISPERSION_SALT_HOME_RT: String = "home_rt"
 const DISPERSION_KEY_SEP: String = "|"
+## G18 TD-01 確定性 7B 空船候選對剪枝上限（先以上界快篩排除無利候選，僅對前 4 名執行完整曲線快篩）。
+const REPO_PRUNE_TOP_PAIRS: int = 4
+const ADVISOR_MEMO_MAX_ENTRIES: int = 4000
 
 
 # ---------------------------------------------------------------- 實例狀態（對齊 TrampTraderAI.__init__）
@@ -111,14 +114,19 @@ var _advisor_phases_injected: bool = false
 var _injected_dispersion_picks: Dictionary = {}
 var _sea_distance_cache_cities: PackedStringArray = PackedStringArray()
 var _sea_distance_cache: Dictionary = {}
+var _sea_route_total_cache: Dictionary = {}
 var _per_good_spaces_micro_cache: Dictionary = {}
 var _per_good_spaces_source_ref: Variant = null
+var _advisor_memo: Dictionary = {}
 var _burn_memory: Dictionary = {}
 var _pending_leg_expectations: Dictionary = {}
 var _liner_unprofitable_streak: Dictionary = {}
 var _liner_last_fail_mark: Dictionary = {}
 var _broken_liner_fleets: Dictionary = {}
 var _last_emergency_replan_tick: Dictionary = {}
+var _last_owner_fleet_counts: Dictionary = {}
+var _tick_eval_cursor_tick: int = NO_TICK
+var _tick_eval_count: int = 0
 
 # 全域遙測計數器（與 TraderAITelemetry 欄位 1:1 對應）
 var _decision_evaluations: int = 0
@@ -472,13 +480,53 @@ func _get_sea_distances_by_pair(world_ctx: Dictionary) -> Dictionary:
 	return _sea_distance_cache
 
 
+func _get_route_total_if(world_ctx: Dictionary, orig_id: String, dest_id: String) -> PackedInt64Array:
+	var key: String = orig_id + DISPERSION_KEY_SEP + dest_id
+	if _sea_route_total_cache.has(key):
+		return _sea_route_total_cache[key]
+	var sea_chart: SeaChart = world_ctx["sea_chart"]
+	Int128Math.clear_error()
+	var sr_res: Dictionary = sea_chart.shortest_route(orig_id, dest_id)
+	Int128Math.clear_error()
+	if not sr_res.get("ok", false):
+		var empty_if := PackedInt64Array()
+		_sea_route_total_cache[key] = empty_if
+		return empty_if
+	var tot: PackedInt64Array = sr_res["route"]["total"]
+	_sea_route_total_cache[key] = tot
+	return tot
+
+
 # ---------------------------------------------------------------- L2 商會顧問週檢與零洩漏邊界（L3825-L4040）
+
+func _effective_idle_recheck_ticks() -> int:
+	if bool(_config.get("perf_enabled", false)) and int(_config.get("perf_idle_replan_cooldown_hours", 0)) > 0:
+		return int(_config["perf_idle_replan_cooldown_hours"])
+	return int(_config["idle_recheck_ticks"])
+
+
+func _effective_advisor_interval_days() -> int:
+	if _advisor_config == null:
+		return 1
+	if bool(_config.get("perf_enabled", false)) and int(_config.get("perf_advisor_replan_interval_days", 0)) > 0:
+		return int(_config["perf_advisor_replan_interval_days"])
+	return int((_advisor_config as Dictionary)["review_interval_days"])
+
+
+func _effective_max_fleet_evals_per_tick() -> int:
+	if bool(_config.get("perf_enabled", false)) and int(_config.get("perf_max_fleet_evals_per_tick", 0)) > 0:
+		return int(_config["perf_max_fleet_evals_per_tick"])
+	return 0
+
+
+func next_think_tick_of(fleet_id: String) -> int:
+	return int(_idle_next_check_tick.get(fleet_id, 0))
+
 
 func _ensure_advisor_phases(owner_ids: Array, injected_phases: Variant = null) -> void:
 	if _advisor_config == null:
 		return
-	var adv: Dictionary = _advisor_config
-	var interval: int = int(adv["review_interval_days"])
+	var interval: int = _effective_advisor_interval_days()
 	var dedup: Dictionary = {}
 	for oid_v in owner_ids:
 		dedup[String(oid_v)] = true
@@ -537,9 +585,30 @@ func initialize_advisor_mandates(world_ctx: Dictionary, current_tick: int = 0, i
 	_ensure_advisor_phases(fleets_by_owner.keys(), injected_phases)
 	var owner_keys: Array = fleets_by_owner.keys()
 	owner_keys.sort()
+	var shared_init_ctx: Dictionary = {
+		"snap_cache": {},
+		"profile_cache": {},
+		"shared_leg_cands": {},
+		"shared_orig_cost": {},
+		"shared_dest_meta": {},
+		"shared_dest_proj": {},
+		"sea_dists": _get_sea_distances_by_pair(world_ctx),
+		"shallow_set": {},
+		"lt_extra_stay": 0,
+		"lt_fee_per_cap": BigFrac.zero(),
+	}
+	var lt_v_init: Variant = world_ctx.get("harbor_lighterage_manager", null)
+	if lt_v_init != null:
+		var lt_mgr_init: HarborLighterage = lt_v_init
+		if lt_mgr_init.is_enabled():
+			var ss_init: Dictionary = shared_init_ctx["shallow_set"]
+			for sp_id in lt_mgr_init.shallow_port_ids():
+				ss_init[String(sp_id)] = true
+			shared_init_ctx["lt_extra_stay"] = int(lt_mgr_init._config["extra_stay_ticks"])
+			shared_init_ctx["lt_fee_per_cap"] = BigFrac.from_int_frac(lt_mgr_init._config["fee_per_deep_cargo_capacity"])
 	var reviewed: int = 0
 	for oid in owner_keys:
-		_review_single_owner_mandates(world_ctx, String(oid), current_tick, fleets_by_owner[oid])
+		_review_single_owner_mandates(world_ctx, String(oid), current_tick, fleets_by_owner[oid], shared_init_ctx)
 		reviewed += 1
 	return reviewed
 
@@ -563,14 +632,29 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 	var owner_keys: Array = fleets_by_owner.keys()
 	owner_keys.sort()
 	_ensure_advisor_phases(owner_keys)
-	var adv: Dictionary = _advisor_config
-	var interval: int = int(adv["review_interval_days"])
+	var interval: int = _effective_advisor_interval_days()
 	var phase_due: int = day_index % interval
 	var ticks_per_day: int = int((world_ctx["config"] as Dictionary)["ticks_per_day"])
 	var current_tick: int = day_index * ticks_per_day
+	var perf_on: bool = bool(_config.get("perf_enabled", false))
 	var reviewed: int = 0
+	if _advisor_memo.is_empty() or ((_advisor_memo["shared_leg_cands"] as Dictionary).size() > ADVISOR_MEMO_MAX_ENTRIES):
+		_advisor_memo = {
+			"profile_cache": {},
+			"shared_leg_cands": {},
+			"shared_orig_cost": {},
+			"shared_dest_meta": {},
+			"shared_dest_proj": {},
+		}
+	elif (_advisor_memo["shared_dest_proj"] as Dictionary).size() > ADVISOR_MEMO_MAX_ENTRIES * 3:
+		(_advisor_memo["shared_dest_proj"] as Dictionary).clear()
 	var shared_ctx: Dictionary = {
 		"snap_cache": {},
+		"profile_cache": _advisor_memo["profile_cache"],
+		"shared_leg_cands": _advisor_memo["shared_leg_cands"],
+		"shared_orig_cost": _advisor_memo["shared_orig_cost"],
+		"shared_dest_meta": _advisor_memo["shared_dest_meta"],
+		"shared_dest_proj": _advisor_memo["shared_dest_proj"],
 		"sea_dists": _get_sea_distances_by_pair(world_ctx),
 	}
 	var lt_v_top: Variant = world_ctx.get("harbor_lighterage_manager", null)
@@ -588,9 +672,22 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 	shared_ctx["lt_extra_stay"] = lt_extra_stay_top
 	shared_ctx["lt_fee_per_cap"] = lt_fee_per_cap_top
 	for oid in owner_keys:
-		if int(_advisor_owner_phase.get(oid, -1)) != phase_due:
+		var oid_s: String = String(oid)
+		var o_fleets: Array = fleets_by_owner[oid]
+		var due_by_phase: bool = (int(_advisor_owner_phase.get(oid, -1)) == phase_due)
+		var needs_catchup: bool = false
+		if perf_on and not due_by_phase:
+			var prev_cnt: int = int(_last_owner_fleet_counts.get(oid_s, -1))
+			if prev_cnt != -1 and prev_cnt != o_fleets.size():
+				needs_catchup = true
+			else:
+				for fl_c in o_fleets:
+					if not _mandates.has((fl_c as Fleet.FleetInstance).fleet_id):
+						needs_catchup = true
+						break
+		if not due_by_phase and not needs_catchup:
 			continue
-		_review_single_owner_mandates(world_ctx, String(oid), current_tick, fleets_by_owner[oid], shared_ctx)
+		_review_single_owner_mandates(world_ctx, oid_s, current_tick, o_fleets, shared_ctx)
 		reviewed += 1
 	return reviewed
 
@@ -680,13 +777,15 @@ func _review_single_owner_mandates(
 
 	var snap_cache: Variant = (shared_ctx as Dictionary)["snap_cache"] if shared_ctx != null else null
 	var known_snaps: Dictionary = {}
+	var owner_snap_ids: Dictionary = {}
 	for cid_v in raw_intels:
 		var cid: String = String(cid_v)
 		var it_v: Variant = raw_intels[cid_v]
 		if it_v is TraderIntel.CityMarketIntel:
 			var it_obj: TraderIntel.CityMarketIntel = it_v
+			var sid: int = it_obj.snap_uid()
+			owner_snap_ids[cid] = sid
 			if snap_cache != null:
-				var sid: int = it_obj.get_instance_id()
 				var sc_d: Dictionary = snap_cache
 				if sc_d.has(sid):
 					known_snaps[cid] = sc_d[sid]
@@ -717,12 +816,22 @@ func _review_single_owner_mandates(
 	var lt_extra_stay: int
 	var lt_fee_per_cap: Array
 	var sea_dists: Dictionary
+	var owner_shared_day_ctx: Variant = null
 	if shared_ctx != null:
 		var sh: Dictionary = shared_ctx
 		shallow_set = sh["shallow_set"]
 		lt_extra_stay = int(sh["lt_extra_stay"])
 		lt_fee_per_cap = sh["lt_fee_per_cap"]
 		sea_dists = sh["sea_dists"]
+		if sh.has("profile_cache"):
+			owner_shared_day_ctx = {
+				"profile_cache": sh["profile_cache"],
+				"shared_leg_cands": sh["shared_leg_cands"],
+				"shared_orig_cost": sh["shared_orig_cost"],
+				"shared_dest_meta": sh["shared_dest_meta"],
+				"shared_dest_proj": sh["shared_dest_proj"],
+				"snap_ids": owner_snap_ids,
+			}
 	else:
 		var lt_v: Variant = world_ctx.get("harbor_lighterage_manager", null)
 		shallow_set = {}
@@ -751,7 +860,8 @@ func _review_single_owner_mandates(
 		broken_ids,
 		shallow_set,
 		lt_extra_stay,
-		lt_fee_per_cap)
+		lt_fee_per_cap,
+		owner_shared_day_ctx)
 
 	for fid_v in new_mandates:
 		var fid: String = String(fid_v)
@@ -767,7 +877,9 @@ func _review_single_owner_mandates(
 		):
 			_liner_unprofitable_streak.erase(fid)
 			_liner_last_fail_mark.erase(fid)
+			_idle_next_check_tick.erase(fid)
 
+	_last_owner_fleet_counts[owner_id] = fleets.size()
 	if _broken_liner_fleets.has(owner_id):
 		var brk_dict: Dictionary = _broken_liner_fleets[owner_id]
 		for fid_v in new_mandates:
@@ -1454,10 +1566,10 @@ func _record_liner_failure_and_maybe_replan(
 	var dock_anchor_tick: int = maxi(fleet.arrived_tick, fleet.repair_complete_tick)
 	var elapsed_stay: int = current_tick - dock_anchor_tick
 	if elapsed_stay < delay_ticks:
-		var wake_tick: int = mini(current_tick + int(_config["idle_recheck_ticks"]), dock_anchor_tick + delay_ticks)
+		var wake_tick: int = mini(current_tick + _effective_idle_recheck_ticks(), dock_anchor_tick + delay_ticks)
 		return {"replanned": false, "wake_tick": wake_tick}
 
-	var min_step: int = maxi(int(_config["idle_recheck_ticks"]), delay_ticks)
+	var min_step: int = maxi(_effective_idle_recheck_ticks(), delay_ticks)
 	var should_increment: bool = false
 	if not _liner_last_fail_mark.has(fid):
 		should_increment = true
@@ -1488,7 +1600,31 @@ func _record_liner_failure_and_maybe_replan(
 		_broken_liner_fleets[owner_id] = {}
 	(_broken_liner_fleets[owner_id] as Dictionary)[fid] = true
 	_last_emergency_replan_tick[owner_id] = current_tick
-	_review_single_owner_mandates(world_ctx, owner_id, current_tick)
+	var em_shared_ctx: Variant = null
+	if not _advisor_memo.is_empty():
+		em_shared_ctx = {
+			"snap_cache": {},
+			"profile_cache": _advisor_memo["profile_cache"],
+			"shared_leg_cands": _advisor_memo["shared_leg_cands"],
+			"shared_orig_cost": _advisor_memo["shared_orig_cost"],
+			"shared_dest_meta": _advisor_memo["shared_dest_meta"],
+			"shared_dest_proj": _advisor_memo["shared_dest_proj"],
+			"sea_dists": _get_sea_distances_by_pair(world_ctx),
+			"shallow_set": {},
+			"lt_extra_stay": 0,
+			"lt_fee_per_cap": BigFrac.zero(),
+		}
+		var lt_v_em: Variant = world_ctx.get("harbor_lighterage_manager", null)
+		if lt_v_em != null:
+			var lt_em: HarborLighterage = lt_v_em
+			if lt_em.is_enabled():
+				var sh_em: Dictionary = {}
+				for sp_em in lt_em.shallow_port_ids():
+					sh_em[String(sp_em)] = true
+				(em_shared_ctx as Dictionary)["shallow_set"] = sh_em
+				(em_shared_ctx as Dictionary)["lt_extra_stay"] = int(lt_em._config["extra_stay_ticks"])
+				(em_shared_ctx as Dictionary)["lt_fee_per_cap"] = BigFrac.from_int_frac(lt_em._config["fee_per_deep_cargo_capacity"])
+	_review_single_owner_mandates(world_ctx, owner_id, current_tick, null, em_shared_ctx)
 	_liner_circuit_breaker_triggers += 1
 	var stats: Dictionary = _get_fleet_stats(fleet)
 	stats["liner_circuit_breaker_triggers"] = int(stats["liner_circuit_breaker_triggers"]) + 1
@@ -2989,12 +3125,10 @@ func _find_best_reposition_candidate(
 	for x_id in city_ids:
 		if x_id == port_id or not buy_intel_map.has(x_id):
 			continue
-		Int128Math.clear_error()
-		var r_hx_res: Dictionary = sea_chart.shortest_route(port_id, x_id)
-		Int128Math.clear_error()
-		if not r_hx_res.get("ok", false):
+		var r_hx_tot: PackedInt64Array = _get_route_total_if(world_ctx, port_id, x_id)
+		if r_hx_tot.is_empty():
 			continue
-		var vt_hx: Dictionary = SeaChart.compute_voyage_ticks(r_hx_res["route"]["total"], eff_speed, min_vt)
+		var vt_hx: Dictionary = SeaChart.compute_voyage_ticks(r_hx_tot, eff_speed, min_vt)
 		if not vt_hx.get("ok", false):
 			continue
 		var t_hx: int = int(vt_hx["value"])
@@ -3003,12 +3137,10 @@ func _find_best_reposition_candidate(
 			var y_id: String = String(y_v)
 			if y_id == x_id or not sell_intel_map.has(y_id):
 				continue
-			Int128Math.clear_error()
-			var r_xy_res: Dictionary = sea_chart.shortest_route(x_id, y_id)
-			Int128Math.clear_error()
-			if not r_xy_res.get("ok", false):
+			var r_xy_tot: PackedInt64Array = _get_route_total_if(world_ctx, x_id, y_id)
+			if r_xy_tot.is_empty():
 				continue
-			var vt_xy: Dictionary = SeaChart.compute_voyage_ticks(r_xy_res["route"]["total"], eff_speed, min_vt)
+			var vt_xy: Dictionary = SeaChart.compute_voyage_ticks(r_xy_tot, eff_speed, min_vt)
 			if not vt_xy.get("ok", false):
 				continue
 			repo_pairs.append([x_id, t_hx, y_id, int(vt_xy["value"])])
@@ -3028,12 +3160,145 @@ func _find_best_reposition_candidate(
 		var def_sp_micro: int = _round_space_micro(_parse_space_bf(def_good_sp))
 		var cap_space_micro: int = BigFrac.floor_int(
 			BigFrac.mul(cap_bf, BigFrac.from_int(TraderRoutePlanner.SCREEN_SPACE_SCALE)))
+		var use_fast_prune: bool = (
+			bool(_config.get("perf_enabled", false))
+			and bool(_config.get("perf_enable_fast_candidate_pruning", false))
+			and repo_pairs.size() > REPO_PRUNE_TOP_PAIRS
+		)
+		var active_repo_pairs: Array = repo_pairs
+		if use_fast_prune:
+			var x_items_map: Dictionary = {}
+			var x_ka_map: Dictionary = {}
+			var y_top_map: Dictionary = {}
+			var y_kb_map: Dictionary = {}
+			var max_t_xy_by_y: Dictionary = {}
+			for pr_v in repo_pairs:
+				var y_k: String = String(pr_v[2])
+				var t_k: int = int(pr_v[3])
+				if not max_t_xy_by_y.has(y_k) or t_k > int(max_t_xy_by_y[y_k]):
+					max_t_xy_by_y[y_k] = t_k
+			var qty_sc_p: int = int(wcfg["qty_scale"])
+			var days_mul_p: int = TraderRoutePlanner.SCREEN_RATE_EXTRA * TraderRoutePlanner.SCREEN_DAYS_SCALE
+			var sq_lim_p: int = Int128Math.SAFE_SQ_FACTOR_LIMIT
+			var ub_cands: Array = []
+			for pr_v in repo_pairs:
+				var xp: String = String(pr_v[0])
+				var t_hx_p: int = int(pr_v[1])
+				var yp: String = String(pr_v[2])
+				var t_xy_p: int = int(pr_v[3])
+				if not x_items_map.has(xp):
+					var xi: TraderIntel.CityMarketIntel = buy_intel_map[xp]
+					var x_raw_list: Array
+					if xi._repo_x_items_ready:
+						x_raw_list = xi._repo_x_items_cache
+					else:
+						x_raw_list = []
+						for gx in xi.list_tradable_goods():
+							var sax: int = xi.stock_of(gx)
+							if sax > 0:
+								var pax: int = xi.spot_price_scaled(gx)
+								var uspx: int = int(per_good_micro.get(gx, def_sp_micro))
+								x_raw_list.append([gx, pax, uspx, sax])
+						xi._repo_x_items_cache = x_raw_list
+						xi._repo_x_items_ready = true
+					var x_list: Array = []
+					for xri in x_raw_list:
+						var sax2: int = int(xri[3])
+						var uspx2: int = int(xri[2])
+						var sp_x: int = (sax2 * uspx2) / qty_sc_p if (sax2 <= sq_lim_p and uspx2 <= sq_lim_p) else Int128Math.mul_div_floor(sax2, uspx2, qty_sc_p)
+						var sp_cap_x: int = mini(cap_space_micro, sp_x)
+						if sp_cap_x > 0:
+							x_list.append([xri[0], int(xri[1]), uspx2, sp_cap_x])
+					x_items_map[xp] = x_list
+					x_ka_map[xp] = xi.k_buy_scaled()
+				var x_list_p: Array = x_items_map[xp]
+				if x_list_p.is_empty():
+					continue
+				if not y_top_map.has(yp):
+					var yi: TraderIntel.CityMarketIntel = sell_intel_map[yp]
+					var kb_y: int = yi.k_sell_scaled()
+					y_kb_map[yp] = kb_y
+					var y_dict: Dictionary
+					if kb_y <= 0:
+						y_dict = {}
+					elif not has_proj and yi._repo_y_top_no_proj_ready:
+						y_dict = yi._repo_y_top_no_proj_cache
+					else:
+						y_dict = {}
+						var max_v_s: int = 0
+						if has_proj:
+							max_v_s = BigFrac.floor_int(BigFrac.mul(
+								BigFrac.make_ints(int(max_t_xy_by_y[yp]) * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+						for gy in yi.list_tradable_goods():
+							var sby: int = yi.stock_of(gy)
+							var sby_min: int = sby
+							if has_proj and max_v_s > 0:
+								var ddy: int = yi.drawdown_sub_of(gy)
+								if ddy > 0:
+									var dd_sub_tot: int = (ddy * max_v_s) / days_mul_p if (ddy <= sq_lim_p and max_v_s <= sq_lim_p) else Int128Math.mul_div_floor(ddy, max_v_s, days_mul_p)
+									sby_min = maxi(0, sby - dd_sub_tot)
+							var pby: int = yi.spot_price_scaled(gy)
+							if sby_min != sby and yi.is_five_band:
+								pby = TraderIntel._Core.eval_int_knots(yi.knots_int_of(gy), yi.daily_sub_of(gy), sby_min)
+							var ord_y: Array = yi.buy_orders_scaled_of(gy)
+							if not ord_y.is_empty():
+								var otop_y: int = int(ord_y[0][1])
+								if otop_y > pby:
+									pby = otop_y
+							y_dict[gy] = pby
+						if not has_proj:
+							yi._repo_y_top_no_proj_cache = y_dict
+							yi._repo_y_top_no_proj_ready = true
+					y_top_map[yp] = y_dict
+				var kb_yp: int = int(y_kb_map[yp])
+				if kb_yp <= 0:
+					continue
+				var ka_xp: int = int(x_ka_map[xp])
+				var y_d_p: Dictionary = y_top_map[yp]
+				var best_ub_total: int = 0
+				for xit in x_list_p:
+					var gid_p: String = String(xit[0])
+					if not y_d_p.has(gid_p):
+						continue
+					var pa_p: int = int(xit[1])
+					var pb_p: int = int(y_d_p[gid_p])
+					var diff_p: int = 0
+					if pb_p >= 0 and pa_p >= 0 and pb_p <= sq_lim_p and pa_p <= sq_lim_p and kb_yp <= sq_lim_p and ka_xp <= sq_lim_p:
+						diff_p = (pb_p * kb_yp - pa_p * ka_xp)
+					else:
+						diff_p = Int128Math.mul_div_floor(pb_p, kb_yp, 1) - Int128Math.mul_div_floor(pa_p, ka_xp, 1)
+					if diff_p > 0:
+						var sp_cap_p: int = int(xit[3])
+						var usp_p: int = maxi(1, int(xit[2]))
+						var g_ub: int = (diff_p * sp_cap_p) / usp_p if (diff_p <= sq_lim_p and sp_cap_p <= sq_lim_p) else Int128Math.mul_div_floor(diff_p, sp_cap_p, usp_p)
+						if g_ub > best_ub_total:
+							best_ub_total = g_ub
+				if best_ub_total > 0:
+					var tot_tp: int = maxi(1, t_hx_p + stay + t_xy_p + stay)
+					var ub_rate: int = best_ub_total / tot_tp
+					ub_cands.append([ub_rate, tot_tp, xp, t_hx_p, yp, t_xy_p])
+			if ub_cands.is_empty():
+				return null
+			ub_cands.sort_custom(func(a: Array, b: Array) -> bool:
+				if int(a[0]) != int(b[0]):
+					return int(a[0]) > int(b[0])
+				if int(a[1]) != int(b[1]):
+					return int(a[1]) < int(b[1])
+				if String(a[2]) != String(b[2]):
+					return String(a[2]) < String(b[2])
+				return String(a[4]) < String(b[4]))
+			var keep_n: int = mini(REPO_PRUNE_TOP_PAIRS, ub_cands.size())
+			var pruned_list: Array = []
+			for ui in range(keep_n):
+				var urow: Array = ub_cands[ui]
+				pruned_list.append([String(urow[2]), int(urow[3]), String(urow[4]), int(urow[5])])
+			active_repo_pairs = pruned_list
 		var lt_cache: Dictionary = {}
 		var conf_buy_cache: Dictionary = {}
 		var conf_sell_cache: Dictionary = {}
 		var v_days_cache: Dictionary = {}
 		var scored_repo: Array = []
-		for pair in repo_pairs:
+		for pair in active_repo_pairs:
 			var x_id: String = String(pair[0])
 			var t_hx: int = int(pair[1])
 			var y_id: String = String(pair[2])
@@ -4268,7 +4533,7 @@ func _dispatch_roamer_or_classic_inner(
 				world_ctx, fleet, String(rr_d["x_id"]), current_tick, DISPATCH_REPOSITION, false, 0, false, bool(rr_d["was_preventive"]))
 			return "classic_reposition"
 
-	_idle_next_check_tick[fid] = current_tick + int(_config["idle_recheck_ticks"])
+	_idle_next_check_tick[fid] = current_tick + _effective_idle_recheck_ticks()
 	return "idle_wait"
 
 
@@ -4729,15 +4994,25 @@ func handle_docked_trader_fleet(
 				if new_mandate != null:
 					if _try_dispatch_liner(world_ctx, fleet, port_id, current_tick, new_mandate as Dictionary, all_events):
 						return {"ok": true, "action": "liner_replanned_dispatched", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
-					_idle_next_check_tick[fid] = current_tick + int(_config["idle_recheck_ticks"])
+					_idle_next_check_tick[fid] = current_tick + _effective_idle_recheck_ticks()
 					return {"ok": true, "action": "liner_replanned_idle", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
 			else:
 				var wt: Variant = brk_res["wake_tick"]
-				_idle_next_check_tick[fid] = int(wt) if wt != null else (current_tick + int(_config["idle_recheck_ticks"]))
+				_idle_next_check_tick[fid] = int(wt) if wt != null else (current_tick + _effective_idle_recheck_ticks())
 				return {"ok": true, "action": "liner_idle_wait", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
 		else:
-			_idle_next_check_tick[fid] = current_tick + int(_config["idle_recheck_ticks"])
+			_idle_next_check_tick[fid] = current_tick + _effective_idle_recheck_ticks()
 			return {"ok": true, "action": "liner_cargo_idle_wait", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
+
+	var max_evals: int = _effective_max_fleet_evals_per_tick()
+	if max_evals > 0:
+		if _tick_eval_cursor_tick != current_tick:
+			_tick_eval_cursor_tick = current_tick
+			_tick_eval_count = 0
+		if _tick_eval_count >= max_evals:
+			_idle_cooldown_skips += 1
+			return {"ok": true, "action": "tick_eval_cap_wait", "accounting_events": all_events, "shipbuilding_consumed_delta": sb_delta}
+		_tick_eval_count += 1
 
 	if all_intel == null:
 		all_intel = _fetch_all_intel(world_ctx, fleet, port_id, current_tick)
@@ -4761,7 +5036,46 @@ static func _seek_cand_less(a: Array, b: Array) -> bool:
 	return String(a[1]) < String(b[1])
 
 
-func export_save_state() -> Dictionary:
+func export_save_state(prune_tick: int = -1) -> Dictionary:
+	var burn_out: Dictionary = {}
+	var use_prune: bool = prune_tick >= 0 and _advisor_enabled()
+	var horizon_ticks: int = 0
+	if use_prune:
+		var adv: Dictionary = _advisor_config
+		horizon_ticks = int(adv["burn_memory_horizon_days"]) * int(adv["ticks_per_day"])
+	for ok in _burn_memory:
+		var recs: Dictionary = _burn_memory[ok]
+		var kept: Dictionary = {}
+		for bk in recs:
+			var rec: Dictionary = recs[bk]
+			if use_prune and (prune_tick - int(rec["last_burn_tick"])) >= horizon_ticks:
+				continue
+			kept[bk] = [
+				int(rec["last_burn_tick"]),
+				TraderIntel.CityMarketIntel._pack_bf(rec["severity"] as Array),
+			]
+		if not kept.is_empty():
+			burn_out[ok] = kept
+	var fs_out: Dictionary = {}
+	for fid_fs in _fleet_stats:
+		var src_fs: Dictionary = _fleet_stats[fid_fs]
+		var dst_fs: Dictionary = {}
+		for fk in src_fs:
+			var fv: Variant = src_fs[fk]
+			var ft: int = typeof(fv)
+			if fk == "fleet_id" or fk == "home_port_id":
+				dst_fs[fk] = fv
+			elif ft == TYPE_INT and int(fv) == 0:
+				continue
+			elif ft == TYPE_STRING and String(fv).is_empty():
+				continue
+			elif ft == TYPE_DICTIONARY and (fv as Dictionary).is_empty():
+				continue
+			elif ft == TYPE_ARRAY and (fv as Array).size() == 2 and fv[0] is PackedInt64Array and BigFrac.sign_of(fv) == 0:
+				continue
+			else:
+				dst_fs[fk] = (fv as Dictionary).duplicate(true) if ft == TYPE_DICTIONARY else ((fv as Array).duplicate(true) if ft == TYPE_ARRAY else fv)
+		fs_out[fid_fs] = dst_fs
 	return {
 		"last_arrival_processed_tick": _last_arrival_processed_tick.duplicate(true),
 		"idle_next_check_tick": _idle_next_check_tick.duplicate(true),
@@ -4771,7 +5085,7 @@ func export_save_state() -> Dictionary:
 		"away_hops": _away_hops.duplicate(true),
 		"planned_returns": _planned_returns.duplicate(true),
 		"planned_reposition_buys": _planned_reposition_buys.duplicate(true),
-		"fleet_stats": _fleet_stats.duplicate(true),
+		"fleet_stats": fs_out,
 		"exp_window_trade_dispatches": _exp_window_trade_dispatches.duplicate(true),
 		"exp_window_trade_load_sum": _exp_window_trade_load_sum.duplicate(true),
 		"pending_ship_expansion": _pending_ship_expansion.duplicate(true),
@@ -4786,7 +5100,7 @@ func export_save_state() -> Dictionary:
 		"advisor_phases_initialized": _advisor_phases_initialized,
 		"advisor_phases_injected": _advisor_phases_injected,
 		"injected_dispersion_picks": _injected_dispersion_picks.duplicate(true),
-		"burn_memory": _burn_memory.duplicate(true),
+		"burn_memory": burn_out,
 		"pending_leg_expectations": _pending_leg_expectations.duplicate(true),
 		"liner_unprofitable_streak": _liner_unprofitable_streak.duplicate(true),
 		"liner_last_fail_mark": _liner_last_fail_mark.duplicate(true),
@@ -4820,6 +5134,9 @@ func export_save_state() -> Dictionary:
 		"liner_stop_loss_local_sold_qty_raw": _liner_stop_loss_local_sold_qty_raw,
 		"roamer_stop_loss_local_sold_qty_raw": _roamer_stop_loss_local_sold_qty_raw,
 		"non_trade_ship_ai_purchase_count": _non_trade_ship_ai_purchase_count,
+		"last_owner_fleet_counts": _last_owner_fleet_counts.duplicate(true),
+		"tick_eval_cursor_tick": _tick_eval_cursor_tick,
+		"tick_eval_count": _tick_eval_count,
 	}
 
 
@@ -4832,7 +5149,16 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_away_hops = (st["away_hops"] as Dictionary).duplicate(true)
 	_planned_returns = (st["planned_returns"] as Dictionary).duplicate(true)
 	_planned_reposition_buys = (st["planned_reposition_buys"] as Dictionary).duplicate(true)
-	_fleet_stats = (st["fleet_stats"] as Dictionary).duplicate(true)
+	_fleet_stats = {}
+	var fs_in: Dictionary = st["fleet_stats"] as Dictionary
+	for fid_fs in fs_in:
+		var saved_fs: Dictionary = fs_in[fid_fs]
+		var full_fs: Dictionary = TraderIntel.make_mutable_fleet_telemetry(
+			String(saved_fs.get("fleet_id", fid_fs)), saved_fs.get("home_port_id", null))
+		for fk in saved_fs:
+			var fv: Variant = saved_fs[fk]
+			full_fs[fk] = (fv as Dictionary).duplicate(true) if typeof(fv) == TYPE_DICTIONARY else ((fv as Array).duplicate(true) if typeof(fv) == TYPE_ARRAY else fv)
+		_fleet_stats[fid_fs] = full_fs
 	_exp_window_trade_dispatches = (st["exp_window_trade_dispatches"] as Dictionary).duplicate(true)
 	_exp_window_trade_load_sum = (st["exp_window_trade_load_sum"] as Dictionary).duplicate(true)
 	_pending_ship_expansion = (st["pending_ship_expansion"] as Dictionary).duplicate(true)
@@ -4847,7 +5173,34 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_advisor_phases_initialized = bool(st["advisor_phases_initialized"])
 	_advisor_phases_injected = bool(st["advisor_phases_injected"])
 	_injected_dispersion_picks = (st["injected_dispersion_picks"] as Dictionary).duplicate(true)
-	_burn_memory = (st["burn_memory"] as Dictionary).duplicate(true)
+	_burn_memory = {}
+	var bm_in: Dictionary = st["burn_memory"] as Dictionary
+	for ok_bm in bm_in:
+		var recs_in: Dictionary = bm_in[ok_bm]
+		var recs_out: Dictionary = {}
+		for bk_v in recs_in:
+			var bk_s: String = String(bk_v)
+			var rv: Variant = recs_in[bk_v]
+			if rv is Array:
+				var ra: Array = rv
+				var parts: PackedStringArray = bk_s.split(TraderAdvisor.KEY_SEP)
+				var pid_b: String = parts[0] if parts.size() >= 1 else ""
+				var gid_b: String = parts[1] if parts.size() >= 2 else ""
+				recs_out[bk_s] = {
+					"port_id": pid_b,
+					"good_id": gid_b,
+					"last_burn_tick": int(ra[0]),
+					"severity": TraderIntel.CityMarketIntel._unpack_bf(ra[1]),
+				}
+			else:
+				var rd: Dictionary = (rv as Dictionary).duplicate(true)
+				if rd.has("severity") and rd["severity"] is Array:
+					var sa: Array = rd["severity"] as Array
+					if sa.size() == 2 and (typeof(sa[0]) == TYPE_INT or typeof(sa[1]) == TYPE_INT):
+						rd["severity"] = TraderIntel.CityMarketIntel._unpack_bf(sa)
+				recs_out[bk_s] = rd
+		if not recs_out.is_empty():
+			_burn_memory[String(ok_bm)] = recs_out
 	_pending_leg_expectations = (st["pending_leg_expectations"] as Dictionary).duplicate(true)
 	_liner_unprofitable_streak = (st["liner_unprofitable_streak"] as Dictionary).duplicate(true)
 	_liner_last_fail_mark = (st["liner_last_fail_mark"] as Dictionary).duplicate(true)
@@ -4881,8 +5234,13 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_liner_stop_loss_local_sold_qty_raw = int(st["liner_stop_loss_local_sold_qty_raw"])
 	_roamer_stop_loss_local_sold_qty_raw = int(st["roamer_stop_loss_local_sold_qty_raw"])
 	_non_trade_ship_ai_purchase_count = int(st["non_trade_ship_ai_purchase_count"])
+	_last_owner_fleet_counts = (st.get("last_owner_fleet_counts", {}) as Dictionary).duplicate(true)
+	_tick_eval_cursor_tick = int(st.get("tick_eval_cursor_tick", NO_TICK))
+	_tick_eval_count = int(st.get("tick_eval_count", 0))
+	_advisor_memo.clear()
 	_sea_distance_cache_cities = PackedStringArray()
 	_sea_distance_cache.clear()
+	_sea_route_total_cache.clear()
 	_per_good_spaces_micro_cache.clear()
 	_per_good_spaces_source_ref = null
 	return {"ok": true}

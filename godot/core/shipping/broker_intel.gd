@@ -1119,13 +1119,87 @@ static func _restore_pooled_book_map(book_in: Dictionary, rebuilt_pool: Array) -
 	return {"ok": true, "map": out}
 
 
+static func _intern_pool_entry(val: Variant, pool: Array, idx_map: Dictionary) -> int:
+	var key: String = JSON.stringify(val, "", true)
+	if idx_map.has(key):
+		return int(idx_map[key])
+	var idx: int = pool.size()
+	pool.append(val)
+	idx_map[key] = idx
+	return idx
+
+
 func export_save_state() -> Dictionary:
 	var pool: Array = []
 	var id_to_idx: Dictionary = {}
 	var ports_out: Dictionary = _export_pooled_book_map(_port_ledgers, pool, id_to_idx)
 	var owners_out: Dictionary = _export_pooled_book_map(_owner_ledgers, pool, id_to_idx)
 	var bags_out: Dictionary = _export_pooled_book_map(_carried_mailbags, pool, id_to_idx)
-	return {
+	var dc_pool: Array = []
+	var dc_map: Dictionary = {}
+	var spec_pool: Array = []
+	var spec_map: Dictionary = {}
+	var ldp_pool: Array = []
+	var ldp_map: Dictionary = {}
+	var wsc_pool: Array = []
+	var wsc_map: Dictionary = {}
+	var gkeys_pool: Array = []
+	var gkeys_map: Dictionary = {}
+	for i in range(pool.size()):
+		var snap: Dictionary = pool[i]
+		if snap.has("daily_consumption"):
+			var dc_d: Dictionary = snap["daily_consumption"]
+			var dks: Array = dc_d.keys()
+			dks.sort()
+			var dvals: Array = []
+			dvals.resize(dks.size() * 2)
+			for ki in range(dks.size()):
+				var pair: Array = dc_d[dks[ki]]
+				dvals[ki * 2] = pair[0]
+				dvals[ki * 2 + 1] = pair[1]
+			var dgki: int = _intern_pool_entry(dks, gkeys_pool, gkeys_map)
+			snap["dc_i"] = _intern_pool_entry([dgki, dvals], dc_pool, dc_map)
+			snap.erase("daily_consumption")
+		if snap.has("true_daily_consumption"):
+			var tdc_d: Dictionary = snap["true_daily_consumption"]
+			var tks: Array = tdc_d.keys()
+			tks.sort()
+			var tvals: Array = []
+			tvals.resize(tks.size() * 2)
+			for ki in range(tks.size()):
+				var tpair: Array = tdc_d[tks[ki]]
+				tvals[ki * 2] = tpair[0]
+				tvals[ki * 2 + 1] = tpair[1]
+			var tgki: int = _intern_pool_entry(tks, gkeys_pool, gkeys_map)
+			snap["tdc_i"] = _intern_pool_entry([tgki, tvals], dc_pool, dc_map)
+			snap.erase("true_daily_consumption")
+		if snap.has("specialty_goods"):
+			snap["sp_i"] = _intern_pool_entry(snap["specialty_goods"], spec_pool, spec_map)
+			snap.erase("specialty_goods")
+		if snap.has("local_daily_production"):
+			snap["ldp_i"] = _intern_pool_entry(snap["local_daily_production"], ldp_pool, ldp_map)
+			snap.erase("local_daily_production")
+		if snap.has("active_workshop_counts_by_good"):
+			snap["wsc_i"] = _intern_pool_entry(snap["active_workshop_counts_by_good"], wsc_pool, wsc_map)
+			snap.erase("active_workshop_counts_by_good")
+		if snap.has("stocks_by_good"):
+			var stk: Dictionary = snap["stocks_by_good"]
+			var ks: Array = stk.keys()
+			ks.sort()
+			var vals: Array = []
+			vals.resize(ks.size())
+			for ki in range(ks.size()):
+				vals[ki] = stk[ks[ki]]
+			var gki: int = _intern_pool_entry(ks, gkeys_pool, gkeys_map)
+			snap["stk_p"] = [gki, vals]
+			snap.erase("stocks_by_good")
+		if snap.has("qty_scale") and int(snap["qty_scale"]) == 1000:
+			snap.erase("qty_scale")
+		if snap.has("money_scale") and int(snap["money_scale"]) == 100:
+			snap.erase("money_scale")
+		if snap.has("is_five_band") and bool(snap["is_five_band"]):
+			snap.erase("is_five_band")
+	var out: Dictionary = {
 		"snap_pool": pool,
 		"port_ledgers": ports_out,
 		"owner_ledgers": owners_out,
@@ -1137,6 +1211,32 @@ func export_save_state() -> Dictionary:
 		"port_snapshots_updated_by_mailbag": _port_snapshots_updated_by_mailbag,
 		"owner_snapshots_pulled_from_port": _owner_snapshots_pulled_from_port,
 	}
+	if not dc_pool.is_empty():
+		out["dc_pool"] = dc_pool
+	if not spec_pool.is_empty():
+		out["spec_pool"] = spec_pool
+	if not ldp_pool.is_empty():
+		out["ldp_pool"] = ldp_pool
+	if not wsc_pool.is_empty():
+		out["wsc_pool"] = wsc_pool
+	if not gkeys_pool.is_empty():
+		out["gkeys_pool"] = gkeys_pool
+	return out
+
+
+static func _decode_dc_pool_entry(entry: Variant, gkeys_pool: Array) -> Dictionary:
+	if entry is Dictionary:
+		return entry as Dictionary
+	var arr: Array = entry as Array
+	var gki: int = int(arr[0])
+	if gki < 0 or gki >= gkeys_pool.size():
+		return {"__err__": gki}
+	var ks: Array = gkeys_pool[gki]
+	var vals: Array = arr[1]
+	var out: Dictionary = {}
+	for ki in range(ks.size()):
+		out[String(ks[ki])] = [vals[ki * 2], vals[ki * 2 + 1]]
+	return out
 
 
 func restore_save_state(st: Dictionary, price_model: Object) -> Dictionary:
@@ -1144,10 +1244,65 @@ func restore_save_state(st: Dictionary, price_model: Object) -> Dictionary:
 	_owner_ledgers.clear()
 	_carried_mailbags.clear()
 	var pool_in: Array = st.get("snap_pool", [])
+	var dc_pool: Array = st.get("dc_pool", [])
+	var spec_pool: Array = st.get("spec_pool", [])
+	var ldp_pool: Array = st.get("ldp_pool", [])
+	var wsc_pool: Array = st.get("wsc_pool", [])
+	var gkeys_pool: Array = st.get("gkeys_pool", [])
+	var rebuilt_dc: Array = []
+	rebuilt_dc.resize(dc_pool.size())
+	for di in range(dc_pool.size()):
+		var dec_dc: Dictionary = _decode_dc_pool_entry(dc_pool[di], gkeys_pool)
+		if dec_dc.has("__err__"):
+			return {"ok": false, "error": "BrokerIntel dc_pool gkeys 索引越界: %d" % int(dec_dc["__err__"])}
+		rebuilt_dc[di] = dec_dc
 	var rebuilt_pool: Array = []
 	rebuilt_pool.resize(pool_in.size())
 	for i in range(pool_in.size()):
-		var res: Dictionary = TraderIntel.CityMarketIntel.restore_save_state(pool_in[i] as Dictionary, price_model)
+		var raw_snap: Dictionary = (pool_in[i] as Dictionary).duplicate()
+		if raw_snap.has("dc_i"):
+			var dci: int = int(raw_snap["dc_i"])
+			if dci < 0 or dci >= rebuilt_dc.size():
+				return {"ok": false, "error": "BrokerIntel dc_pool 索引越界: %d" % dci}
+			raw_snap["daily_consumption"] = rebuilt_dc[dci]
+		if raw_snap.has("tdc_i"):
+			var tdci: int = int(raw_snap["tdc_i"])
+			if tdci < 0 or tdci >= rebuilt_dc.size():
+				return {"ok": false, "error": "BrokerIntel dc_pool(tdc) 索引越界: %d" % tdci}
+			raw_snap["true_daily_consumption"] = rebuilt_dc[tdci]
+		if raw_snap.has("sp_i"):
+			var spi: int = int(raw_snap["sp_i"])
+			if spi < 0 or spi >= spec_pool.size():
+				return {"ok": false, "error": "BrokerIntel spec_pool 索引越界: %d" % spi}
+			raw_snap["specialty_goods"] = spec_pool[spi]
+		if raw_snap.has("ldp_i"):
+			var ldpi: int = int(raw_snap["ldp_i"])
+			if ldpi < 0 or ldpi >= ldp_pool.size():
+				return {"ok": false, "error": "BrokerIntel ldp_pool 索引越界: %d" % ldpi}
+			raw_snap["local_daily_production"] = ldp_pool[ldpi]
+		if raw_snap.has("wsc_i"):
+			var wsci: int = int(raw_snap["wsc_i"])
+			if wsci < 0 or wsci >= wsc_pool.size():
+				return {"ok": false, "error": "BrokerIntel wsc_pool 索引越界: %d" % wsci}
+			raw_snap["active_workshop_counts_by_good"] = wsc_pool[wsci]
+		if raw_snap.has("stk_p"):
+			var sp_arr: Array = raw_snap["stk_p"] as Array
+			var gki: int = int(sp_arr[0])
+			if gki < 0 or gki >= gkeys_pool.size():
+				return {"ok": false, "error": "BrokerIntel gkeys_pool 索引越界: %d" % gki}
+			var ks: Array = gkeys_pool[gki]
+			var vals: Array = sp_arr[1]
+			var stk_d: Dictionary = {}
+			for ki in range(ks.size()):
+				stk_d[String(ks[ki])] = int(vals[ki])
+			raw_snap["stocks_by_good"] = stk_d
+		if not raw_snap.has("qty_scale"):
+			raw_snap["qty_scale"] = 1000
+		if not raw_snap.has("money_scale"):
+			raw_snap["money_scale"] = 100
+		if not raw_snap.has("is_five_band"):
+			raw_snap["is_five_band"] = true
+		var res: Dictionary = TraderIntel.CityMarketIntel.restore_save_state(raw_snap, price_model)
 		if not bool(res.get("ok", false)):
 			return res
 		rebuilt_pool[i] = res["intel"]

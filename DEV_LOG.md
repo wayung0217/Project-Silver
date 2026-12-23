@@ -1363,3 +1363,51 @@
 
 ### 未完成／待雲端驗證項目
 - 其餘未直接改動場景之全庫 192 張視覺大滿貫與剩餘獨立無頭回歸測試，交由本次收官 `git push` 後之 GitHub Actions `.github/workflows/godot-visual-ci.yml` 自動把關。
+
+---
+
+## 2026-12-23｜G18 核心 AI 算力降載（TD-01 路線 A）與存檔結構瘦身高速序列化（TD-02）（`G18-Core-AI-Perf-And-FastSave`）
+
+### 本階段實作摘要
+- **Slice 1（G17B 基線量測與 5.50 MB 存檔拆解）**：於 `Seed 1313` 完成 35 天／840 小時剖析與第 30 天存檔結構拆解，確認瓶頸集中在 `tick_port_trader_ai`、`day_trader_advisor_plan` 與 `ledger`／`broker_intel`／`city_expansion`／`broker_macro_stats`／`trader_ai` 存檔冗餘鍵名與未封存歷史。
+- **Slice 2（TD-01 雙端 1:1 零浮點 AI 降載）**：
+  - 於 `data/economy_rules.json` 新增純整數零浮點 `"trader_ai_perf"`（`idle_replan_cooldown_hours=12`、`advisor_replan_interval_days=14`、`max_fleet_evals_per_tick=1`、`enable_tick_intel_cache=true`、`enable_fast_candidate_pruning=true`）與 `"save_retention"`（`ledger_retain_days=14`、`city_expansion_max_events=120`、`broker_macro_history_max_days=360`）。
+  - 雙端（Python 與 Godot）1:1 同步實作港內閒置思考冷卻與即時喚醒、同 Tick 唯讀情報快取、`fast_screen_route_int_direct`／`_fast_alloc_int_direct_py` 確定性候選剪枝與 `REPO_PRUNE_TOP_PAIRS = 4`（並修正 Python `SCREEN_PRICE_SCALE` `10_000 → 1_000_000` 及補齊 `gp_raw > 0` 過濾達 25/25 組 0 diff），並將商會顧問改為 14 日錯峰排班＋跨日 `snap_uid` 記憶快取。
+  - 修正 `m4b_trader_dispatch_suite.gd` 與 `m4b_trader_liner_expansion_suite.gd` 補接 `rules.trader_ai_perf`（並於 `advisor_bridge` 7 日階段測試保留 `perf_advisor_replan_interval_days=0`），修正 `PureIntRefTraderAI` 同步鏡像 `REPO_PRUNE_TOP_PAIRS = 4`；經 `PYTHONPATH=src python3 scripts/gen_godot_golden.py` 正規重封黃金檔。
+- **Slice 3（TD-02 v2 存檔瘦身與 `< 300 ms` 無感背景存檔）**：
+  - `SAVE_SCHEMA_VERSION` 升為 `2`，**100% 向下相容讀取 `v1`（`G17B`）舊存檔**；維持 `.sav.json` 純零浮點 `StrictJson` 格式與 `SHA-256` 資料指紋校驗。
+  - 實作 `ledger` 帳目備註字典化＋14 日保留滾動封存、`broker_intel` 跨 `snap_pool` 共用字典池化（`dc_pool`／`spec_pool`／`ldp_pool`／`wsc_pool`／`gkeys_pool`）與 `dc_pool` 扁平化、`trader_ai` `burn_memory` 陣列化與 `fleet_stats` 稀疏省略、`city_expansion` `good_signal_history` 扁平化、`city_grids` 道路壓縮與預設建築鍵省略、`broker_macro_stats` `GoodRingSeries` 陣列化，以及 `_ce_pack_bf`／`_pack_bf` 匯出前 `BigFrac.make()` 規範約分（兼修 `g6b_batch1` 讀檔逐位元差異）。
+  - 將 `finalize_world_save_bundle` 字串化與 meta/index JSON 編碼移入 `SaveSlotManager._bg_write_autosave_job` 背景執行緒。
+
+### G17B 基線 vs G18 實測對照表（`Seed 1313`）
+
+| 指標 | G17B 基線 | G18 優化後（最新實測） | 變化 |
+|---|---:|---:|---:|
+| 普通小時結算 `avg / p95 / max`（`g14`） | `106.82 / 423.80 / 2,496.02 ms` | `66.00 / 168.52 / 598.41 ms` | 均值 `-38.2%`／尖峰 **`-76.0%`**（`g13`: `63.83 / 167.91 / 592.86 ms`） |
+| `tick_port_trader_ai` 總耗時（`g14`） | `80,867.34 ms` | `47,475.30 ms` | **`-41.3%`** |
+| 過日結算 Tick 24 `avg / p95 / max`（`g14`） | `1,524.48 / 1,819.50 / 1,981.34 ms` | `1,022.45 / 1,469.53 / 1,812.90 ms` | 均值 **`-32.9%`**（`g13`: `970.30 / 1,452.49 / 1,612.04 ms`） |
+| `day_trader_advisor_plan` 總耗時（`g14`） | `38,045.01 ms` | `21,637.41 ms` | **`-43.1%`** |
+| 第 30 天 `.sav.json` 存檔大小（`g13`） | `5,501,803 bytes`（`5.25 MB`） | **`1,366,495 bytes`（`1.30 MB`）** | **`-75.2%`**（達成 `< 1.5 MB`） |
+| 自動存檔主執行緒停頓（`g13`） | `1,706.75 ms` | **`268.41 ms`**（`g18`: `247.11 ms`） | **`-84.3%`**（達成 `< 300 ms`） |
+| 第 30 → 60 天存檔成長倍率（`g18`） | — | `1.30 MB → 1.46 MB`（**`1.12x`**） | 有界平緩成長 |
+
+### 180 天多城經濟健康度摘要（`scripts/run_l3a_baseline.py --days 180 --seed 1313`）
+- 總耗時 `118.277 s`（`657.093 ms/日`），**全數硬紅線（金錢、全帳重播、全球貨物、水手、商人逐帳、船隊工時、修船、駁船、城主雙分部、造船）誤差恆為 `0 raw`**，**僵屍船 `0` 隊**，18/18 城庫非負。
+- **誠實觀察與風險註記**：（1）過日總計均值（`~970–1,022 ms`）仍高於 `< 300 ms` 目標，係因凍結區非 AI 過日固定基底約 `~280–320 ms/日`（城結算／D1 擴建／定價人口等）加上受 `m3b_trader_advisor.json` 精確 `BigFrac` 分數約束之顧問評分（`618.2 ms/日`）；（2）普通小時尖峰（`~598 ms`）仍來自緊急顧問重算，而非每小時常態計算；（3）180 天模式 B 中 `regional_staple` 合計 `+17,864.7` 元，但 `trunk_merchant`/`venture_arbitrageur` 呈虧損（合計 `-181,070.9` 元，15/25 商期末低於本金，且巴達維亞人口 `100 -> 66`、多港有米鹽缺貨日），本次不越權調整 `data/` 經濟平衡參數。
+
+### 已執行並通過（本地）
+- `PYTHONPATH=src /opt/pipx/bin/pytest -q`：**`312 passed`**（`315.18s`）
+- `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`：**31/31 份黃金檔一致**
+- `godot/tests/golden_runner.gd`：**`396,279 / 396,279` 全數通過（0 diff）**
+- `g6b_batch1_saveload_parity.gd`：**`[PASS]`**（盤中存檔 `1,289,794 bytes`、續跑 10 天 `0 raw`）
+- `g6b_batch2_ui_saveload_smoke.gd`：**`[PASS]`**
+- `g17a_city_grid_parity_and_ui_smoke.gd`：**`[PASS]`**
+- `g17b_city_build_ui_smoke.gd`：**`[PASS]`**
+- `g13_tick_perf_profiler.gd`、`g14_core_hotspots_profiler.gd`：已執行完成並更新數據（`g13` 同步修正讀取 `save_retention.ledger_retain_days = 14`）
+- `tools/visual/check_strict_json.gd`：**`19/19 PASS`**；`data/economy_rules.json` 零浮點；修改／新增 `.gd` 三引號違規 `0` 處；`godot/assets/` PNG 維持 **`337`** 張；凍結保護區 **0** 改動
+- `g18_perf_and_fastsave_smoke.gd`：**`[G18] ALL CHECKS PASSED (0 failures)`**（零 `SCRIPT ERROR`；第 30 天 `1,366,514 bytes / 1.30 MB`、`pi64_wrappers=4812`、自動存檔主執行緒停頓 `256.02 ms`、v2 續跑 7 天 0 diff、舊版 v1 向下相容還原與推進 1 天五大紅線 `0 raw`、第 60 天 `1,531,586 bytes / 1.46 MB`、`d60/d30 = 1.12x`）
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（395 行）
+
+### 未完成／待雲端驗證項目
+- `tools/visual/ui_asset_and_code_audit.py`：本地 Python 環境缺 `numpy` 無法執行，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+- `tools/visual/run_visual_gate.sh --enforce`：本階段 0 UI 版面與美術改動，全庫 22 場景視覺大滿貫交由雲端 `.github/workflows/godot-visual-ci.yml` 把關。

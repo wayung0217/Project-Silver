@@ -639,8 +639,108 @@ class PureIntRefTraderAI(TrampTraderAI):
             def_sp_micro = round_half_even_micro(world.config.default_good_cargo_space)
             buy_caches = {x_id: _IntIntelCache(buy_intel_map[x_id]) for x_id in buy_intel_map}
             sell_caches = {y_id: _IntIntelCache(sell_intel_map[y_id]) for y_id in sell_intel_map}
+            active_repo_pairs = repo_pairs
+            from silver_sim.trader_ai import (
+                REPO_PRUNE_TOP_PAIRS,
+                _bf_floor_mul_int,
+                _eval_int_knots_py,
+                _intel_buy_orders_s,
+                _intel_daily_sub,
+                _intel_drawdown_sub,
+                _intel_k_buy_s,
+                _intel_k_sell_s,
+                _intel_knots_s,
+                _intel_spot_s,
+                SCREEN_RATE_EXTRA,
+            )
+            if (
+                bool(getattr(self._config, "perf_enabled", False))
+                and bool(getattr(self._config, "perf_enable_fast_candidate_pruning", False))
+                and len(repo_pairs) > REPO_PRUNE_TOP_PAIRS
+            ):
+                max_t_xy_by_y: dict[str, int] = {}
+                for _, _, y_k, t_k in repo_pairs:
+                    if y_k not in max_t_xy_by_y or t_k > max_t_xy_by_y[y_k]:
+                        max_t_xy_by_y[y_k] = t_k
+                qty_sc_p = world.config.qty_scale
+                days_mul_p = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+                has_proj = proj_ratio.numerator > 0
+                x_items_map: dict[str, list[tuple[str, int, int, int]]] = {}
+                x_ka_map: dict[str, int] = {}
+                y_top_map: dict[str, dict[str, int]] = {}
+                y_kb_map: dict[str, int] = {}
+                ub_cands: list[tuple[int, int, str, int, str, int]] = []
+                for xp, t_hx_p, yp, t_xy_p in repo_pairs:
+                    if xp not in x_items_map:
+                        xi = buy_intel_map[xp]
+                        x_list: list[tuple[str, int, int, int]] = []
+                        for gx in xi.list_tradable_goods():
+                            sax = xi.stock_of(gx).raw
+                            if sax > 0:
+                                pax = _intel_spot_s(xi, gx)
+                                uspx = per_good_micro.get(gx, def_sp_micro)
+                                sp_cap_x = min(cap_micro, (sax * uspx) // qty_sc_p)
+                                if sp_cap_x > 0:
+                                    x_list.append((gx, pax, uspx, sp_cap_x))
+                        x_items_map[xp] = x_list
+                        x_ka_map[xp] = _intel_k_buy_s(xi)
+                    x_list_p = x_items_map[xp]
+                    if not x_list_p:
+                        continue
+                    if yp not in y_top_map:
+                        yi = sell_intel_map[yp]
+                        kb_y = _intel_k_sell_s(yi)
+                        y_kb_map[yp] = kb_y
+                        y_dict: dict[str, int] = {}
+                        if kb_y > 0:
+                            max_v_s = (
+                                _bf_floor_mul_int(Fraction(max_t_xy_by_y[yp] * SCREEN_DAYS_SCALE, tpd) * proj_ratio, 1)
+                                if has_proj
+                                else 0
+                            )
+                            for gy in yi.list_tradable_goods():
+                                sby = yi.stock_of(gy).raw
+                                sby_min = sby
+                                if has_proj and max_v_s > 0:
+                                    ddy = _intel_drawdown_sub(yi, gy)
+                                    if ddy > 0:
+                                        sby_min = max(0, sby - (ddy * max_v_s) // days_mul_p)
+                                pby = _intel_spot_s(yi, gy)
+                                if sby_min != sby and yi._is_five_band:  # noqa: SLF001
+                                    pby = _eval_int_knots_py(_intel_knots_s(yi, gy), _intel_daily_sub(yi, gy), sby_min)
+                                ord_y = _intel_buy_orders_s(yi, gy)
+                                if ord_y and ord_y[0][1] > pby:
+                                    pby = ord_y[0][1]
+                                y_dict[gy] = pby
+                        y_top_map[yp] = y_dict
+                    kb_yp = y_kb_map[yp]
+                    if kb_yp <= 0:
+                        continue
+                    ka_xp = x_ka_map[xp]
+                    y_d_p = y_top_map[yp]
+                    best_ub_total = 0
+                    for gid_p, pa_p, usp_raw, sp_cap_p in x_list_p:
+                        if gid_p not in y_d_p:
+                            continue
+                        pb_p = y_d_p[gid_p]
+                        diff_p = pb_p * kb_yp - pa_p * ka_xp
+                        if diff_p > 0:
+                            usp_p = usp_raw if usp_raw > 1 else 1
+                            g_ub = (diff_p * sp_cap_p) // usp_p
+                            if g_ub > best_ub_total:
+                                best_ub_total = g_ub
+                    if best_ub_total > 0:
+                        tot_tp = max(1, t_hx_p + stay + t_xy_p + stay)
+                        ub_rate = best_ub_total // tot_tp
+                        ub_cands.append((ub_rate, tot_tp, xp, t_hx_p, yp, t_xy_p))
+                if not ub_cands:
+                    return None
+                ub_cands.sort(key=lambda r: (-r[0], r[1], r[2], r[4]))
+                active_repo_pairs = [
+                    (r[2], r[3], r[4], r[5]) for r in ub_cands[:REPO_PRUNE_TOP_PAIRS]
+                ]
             scored_repo: list[tuple[Fraction, int, str, int, str, int]] = []
-            for x_id, t_hx, y_id, t_xy in repo_pairs:
+            for x_id, t_hx, y_id, t_xy in active_repo_pairs:
                 lt_ext_hx, lt_fee_hx_raw = self._lighterage_penalty_for(world, fleet, x_id)
                 lt_ext_xy, lt_fee_xy_raw = self._lighterage_penalty_for(world, fleet, y_id)
                 v_xy_s = (

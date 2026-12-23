@@ -258,40 +258,10 @@ func _write_global_text_atomic(g_dir: String, g_target: String, content: String,
 	return {"ok": true, "path": g_target}
 
 
-func _prepare_slot_bundle(
-		session: GameSession,
-		slot_id: String,
-		is_auto: bool,
-		save_label: String,
-		ui_view_state: Dictionary,
-		saved_unix_sec: int,
-		data_dir: String = "") -> Dictionary:
-	if session == null or not session.is_ready():
-		return {"ok": false, "error": "尚無進行中的遊戲可存檔"}
-	if not is_valid_slot_id(slot_id):
-		return {"ok": false, "error": "無效的存檔槽位：%s" % slot_id}
-
-	var use_unix: int = _resolve_unix_sec(saved_unix_sec)
-	var clean_lbl: String = save_label.strip_edges()
-	if clean_lbl.is_empty():
-		clean_lbl = _default_save_label(session, is_auto)
-	elif clean_lbl.length() > _save_label_max_chars:
-		clean_lbl = clean_lbl.substr(0, _save_label_max_chars)
-
-	var save_kind: String = "autosave" if is_auto else "manual"
-	var exp_res: Dictionary = session.export_session_save_dict(
-		clean_lbl, ui_view_state, use_unix, save_kind, data_dir
-	)
-	if not bool(exp_res.get("ok", false)):
-		return exp_res
-
-	var sd: Dictionary = exp_res["save_dict"] as Dictionary
-	var hdr: Dictionary = sd["header"] as Dictionary
-	var sav_text: String = String(exp_res["json_text"])
-
+func _build_meta_dict(session: GameSession, slot_id: String, is_auto: bool, clean_lbl: String, save_kind: String, use_unix: int, hdr: Dictionary) -> Dictionary:
 	var time_str: String = Time.get_datetime_string_from_unix_time(use_unix, false).replace("T", " ")
 	var home_id: String = String(hdr.get("home_port_id", session.player_home_port_id()))
-	var meta_dict: Dictionary = {
+	return {
 		"slot_id": slot_id,
 		"is_auto": is_auto,
 		"save_schema_version": int(hdr.get("save_schema_version", WorldSave.SAVE_SCHEMA_VERSION)),
@@ -315,18 +285,44 @@ func _prepare_slot_bundle(
 		"player_ship_count": int(hdr.get("player_ship_count", 0)),
 		"seed": int(hdr.get("seed", session.effective_seed())),
 	}
-	var meta_json_res: Dictionary = StrictJson.stringify(meta_dict)
-	if not bool(meta_json_res.get("ok", false)):
-		return meta_json_res
 
+
+func _prepare_slot_snapshot(
+		session: GameSession,
+		slot_id: String,
+		is_auto: bool,
+		save_label: String,
+		ui_view_state: Dictionary,
+		saved_unix_sec: int,
+		data_dir: String = "") -> Dictionary:
+	if session == null or not session.is_ready():
+		return {"ok": false, "error": "尚無進行中的遊戲可存檔"}
+	if not is_valid_slot_id(slot_id):
+		return {"ok": false, "error": "無效的存檔槽位：%s" % slot_id}
+
+	var use_unix: int = _resolve_unix_sec(saved_unix_sec)
+	var clean_lbl: String = save_label.strip_edges()
+	if clean_lbl.is_empty():
+		clean_lbl = _default_save_label(session, is_auto)
+	elif clean_lbl.length() > _save_label_max_chars:
+		clean_lbl = clean_lbl.substr(0, _save_label_max_chars)
+
+	var save_kind: String = "autosave" if is_auto else "manual"
+	var snap_res: Dictionary = session.prepare_session_save_snapshot(
+		clean_lbl, ui_view_state, use_unix, save_kind, data_dir
+	)
+	if not bool(snap_res.get("ok", false)):
+		return snap_res
+
+	var hdr: Dictionary = snap_res["header"] as Dictionary
+	var meta_dict: Dictionary = _build_meta_dict(session, slot_id, is_auto, clean_lbl, save_kind, use_unix, hdr)
 	return {
 		"ok": true,
 		"slot_id": slot_id,
 		"is_auto": is_auto,
 		"use_unix": use_unix,
 		"meta": meta_dict,
-		"sav_text": sav_text,
-		"meta_text": String(meta_json_res["text"]),
+		"snapshot": snap_res,
 		"sav_path": slot_sav_path(slot_id),
 		"meta_path": slot_meta_path(slot_id),
 		"g_dir": ProjectSettings.globalize_path(_save_dir),
@@ -334,6 +330,29 @@ func _prepare_slot_bundle(
 		"g_meta_path": ProjectSettings.globalize_path(slot_meta_path(slot_id)),
 		"tmp_suffix": _temp_suffix,
 	}
+
+
+func _prepare_slot_bundle(
+		session: GameSession,
+		slot_id: String,
+		is_auto: bool,
+		save_label: String,
+		ui_view_state: Dictionary,
+		saved_unix_sec: int,
+		data_dir: String = "") -> Dictionary:
+	var snap_job: Dictionary = _prepare_slot_snapshot(session, slot_id, is_auto, save_label, ui_view_state, saved_unix_sec, data_dir)
+	if not bool(snap_job.get("ok", false)):
+		return snap_job
+	var fin_res: Dictionary = WorldSave.finalize_world_save_bundle(snap_job["snapshot"] as Dictionary)
+	if not bool(fin_res.get("ok", false)):
+		return fin_res
+	var meta_json_res: Dictionary = StrictJson.stringify(snap_job["meta"] as Dictionary)
+	if not bool(meta_json_res.get("ok", false)):
+		return meta_json_res
+	snap_job.erase("snapshot")
+	snap_job["sav_text"] = String(fin_res["json_text"])
+	snap_job["meta_text"] = String(meta_json_res["text"])
+	return snap_job
 
 
 func _write_slot_bundle(
@@ -364,15 +383,33 @@ func _write_slot_bundle(
 
 
 func _bg_write_autosave_job(job: Dictionary) -> Dictionary:
+	var sav_text: String = ""
+	var meta_text: String = ""
+	if job.has("snapshot"):
+		var fin_res: Dictionary = WorldSave.finalize_world_save_bundle(job["snapshot"] as Dictionary)
+		if not bool(fin_res.get("ok", false)):
+			return fin_res
+		sav_text = String(fin_res["json_text"])
+		var meta_js: Dictionary = StrictJson.stringify(job["meta"] as Dictionary)
+		if not bool(meta_js.get("ok", false)):
+			return meta_js
+		meta_text = String(meta_js["text"])
+	else:
+		sav_text = String(job["sav_text"])
+		meta_text = String(job["meta_text"])
+	var idx_text: String = String(job.get("idx_text", ""))
+	if idx_text.is_empty() and job.has("idx_dict"):
+		var idx_js: Dictionary = StrictJson.stringify(job["idx_dict"] as Dictionary)
+		idx_text = String(idx_js["text"]) if bool(idx_js.get("ok", false)) else "{}"
 	var g_dir: String = String(job["g_dir"])
 	var tmp_suf: String = String(job["tmp_suffix"])
-	var wr_sav: Dictionary = _write_global_text_atomic(g_dir, String(job["g_sav_path"]), String(job["sav_text"]), tmp_suf)
+	var wr_sav: Dictionary = _write_global_text_atomic(g_dir, String(job["g_sav_path"]), sav_text, tmp_suf)
 	if not bool(wr_sav.get("ok", false)):
 		return wr_sav
-	var wr_meta: Dictionary = _write_global_text_atomic(g_dir, String(job["g_meta_path"]), String(job["meta_text"]), tmp_suf)
+	var wr_meta: Dictionary = _write_global_text_atomic(g_dir, String(job["g_meta_path"]), meta_text, tmp_suf)
 	if not bool(wr_meta.get("ok", false)):
 		return wr_meta
-	_write_global_text_atomic(g_dir, String(job["g_idx_path"]), String(job["idx_text"]), tmp_suf)
+	_write_global_text_atomic(g_dir, String(job["g_idx_path"]), idx_text, tmp_suf)
 	return {
 		"ok": true,
 		"slot_id": String(job["slot_id"]),
@@ -455,7 +492,7 @@ func save_autosave_async(
 	var cur_idx: int = _read_autosave_next_index()
 	var target_slot: String = auto_ids[cur_idx]
 	var use_unix: int = _resolve_unix_sec(saved_unix_sec)
-	var prep: Dictionary = _prepare_slot_bundle(
+	var prep: Dictionary = _prepare_slot_snapshot(
 		session, target_slot, true, "", ui_view_state, use_unix, data_dir
 	)
 	if not bool(prep.get("ok", false)):
@@ -466,8 +503,7 @@ func save_autosave_async(
 		"last_slot_id": target_slot,
 		"saved_unix_sec": use_unix,
 	}
-	var idx_js: Dictionary = StrictJson.stringify(idx_dict)
-	prep["idx_text"] = String(idx_js["text"]) if bool(idx_js.get("ok", false)) else "{}"
+	prep["idx_dict"] = idx_dict
 	prep["g_idx_path"] = ProjectSettings.globalize_path(autosave_index_path())
 
 	_bg_save_thread = Thread.new()
@@ -603,7 +639,7 @@ func _scan_slot_meta(
 	var m: Dictionary = pr["value"] as Dictionary
 	var compatible: bool = true
 	var reason: String = ""
-	if typeof(m.get("save_schema_version", null)) != TYPE_INT or int(m.get("save_schema_version", -1)) != WorldSave.SAVE_SCHEMA_VERSION:
+	if not WorldSave._is_supported_schema_version(m.get("save_schema_version", null)):
 		compatible = false
 		reason = "版本不符"
 	elif not has_live_hashes:

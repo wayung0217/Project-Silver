@@ -216,31 +216,96 @@ class GoodRingSeries extends RefCounted:
 			out.append({"day": start_day + i, "price_raw": int(ring_price_raw[slot])})
 		return out
 
-	func export_state() -> Dictionary:
-		return {
-			"ring_price_raw": ring_price_raw.duplicate(),
-			"head_idx": head_idx,
-			"recorded_days": recorded_days,
-			"rolling_sum_short_raw": rolling_sum_short_raw,
-			"rolling_valid_days_short": rolling_valid_days_short,
-			"rolling_sum_long_raw": rolling_sum_long_raw,
-			"rolling_valid_days_long": rolling_valid_days_long,
-			"all_time_sum_raw": all_time_sum_raw,
-			"all_time_valid_days": all_time_valid_days,
-			"last_price_raw": last_price_raw,
-			"history_days": history_days.duplicate(),
-			"history_prices_raw": history_prices_raw.duplicate(),
-		}
+	func export_state() -> Variant:
+		var cnt: int = mini(recorded_days, long_window_days)
+		if recorded_days == 0 and history_days.is_empty():
+			return []
+		var filled: Array = []
+		filled.resize(cnt)
+		for i in range(cnt):
+			var slot: int = (head_idx - cnt + i) % long_window_days
+			if slot < 0:
+				slot += long_window_days
+			filled[i] = int(ring_price_raw[slot])
+		var arr: Array = [
+			head_idx,
+			recorded_days,
+			rolling_sum_short_raw,
+			rolling_valid_days_short,
+			rolling_sum_long_raw,
+			rolling_valid_days_long,
+			all_time_sum_raw,
+			all_time_valid_days,
+			last_price_raw,
+			filled,
+		]
+		if not history_days.is_empty():
+			var matches_ring: bool = (history_days.size() == cnt and recorded_days <= long_window_days)
+			if matches_ring:
+				for j in range(cnt):
+					if int(history_days[j]) != (j + 1) or int(history_prices_raw[j]) != int(filled[j]):
+						matches_ring = false
+						break
+			if not matches_ring:
+				arr.append(history_days.duplicate())
+				arr.append(history_prices_raw.duplicate())
+		return arr
+
+	static func from_state_variant(raw_v: Variant, p_long_window_days: int) -> GoodRingSeries:
+		if raw_v is Array:
+			var arr: Array = raw_v as Array
+			var inst: GoodRingSeries = GoodRingSeries.new(p_long_window_days)
+			if arr.is_empty():
+				return inst
+			inst.head_idx = int(arr[0])
+			inst.recorded_days = int(arr[1])
+			inst.rolling_sum_short_raw = int(arr[2])
+			inst.rolling_valid_days_short = int(arr[3])
+			inst.rolling_sum_long_raw = int(arr[4])
+			inst.rolling_valid_days_long = int(arr[5])
+			inst.all_time_sum_raw = int(arr[6])
+			inst.all_time_valid_days = int(arr[7])
+			inst.last_price_raw = int(arr[8])
+			var f_in: Array = arr[9] as Array
+			var cnt: int = mini(f_in.size(), p_long_window_days)
+			for i in range(cnt):
+				var slot: int = (inst.head_idx - cnt + i) % p_long_window_days
+				if slot < 0:
+					slot += p_long_window_days
+				inst.ring_price_raw[slot] = int(f_in[i])
+			if arr.size() >= 12:
+				var hd_in: Array = arr[10] as Array
+				var hp_in: Array = arr[11] as Array
+				if hd_in.size() == hp_in.size():
+					for j in range(hd_in.size()):
+						inst.history_days.append(int(hd_in[j]))
+						inst.history_prices_raw.append(int(hp_in[j]))
+			elif inst.recorded_days > 0 and inst.recorded_days <= p_long_window_days:
+				var cnt2: int = mini(f_in.size(), inst.recorded_days)
+				for k in range(cnt2):
+					inst.history_days.append(k + 1)
+					inst.history_prices_raw.append(int(f_in[k]))
+			return inst
+		return from_state(raw_v as Dictionary, p_long_window_days)
 
 	static func from_state(raw: Dictionary, p_long_window_days: int) -> GoodRingSeries:
 		var inst: GoodRingSeries = GoodRingSeries.new(p_long_window_days)
-		var arr_in: Array = raw.get("ring_price_raw", []) as Array
-		if arr_in.size() != p_long_window_days:
-			return inst
-		for i in range(p_long_window_days):
-			inst.ring_price_raw[i] = int(arr_in[i])
 		inst.head_idx = int(raw.get("head_idx", 0))
 		inst.recorded_days = int(raw.get("recorded_days", 0))
+		if raw.has("ring_filled"):
+			var f_in: Array = raw["ring_filled"] as Array
+			var cnt: int = mini(f_in.size(), p_long_window_days)
+			for i in range(cnt):
+				var slot: int = (inst.head_idx - cnt + i) % p_long_window_days
+				if slot < 0:
+					slot += p_long_window_days
+				inst.ring_price_raw[slot] = int(f_in[i])
+		else:
+			var arr_in: Array = raw.get("ring_price_raw", []) as Array
+			if arr_in.size() != p_long_window_days:
+				return inst
+			for i in range(p_long_window_days):
+				inst.ring_price_raw[i] = int(arr_in[i])
 		inst.rolling_sum_short_raw = int(raw.get("rolling_sum_short_raw", 0))
 		inst.rolling_valid_days_short = int(raw.get("rolling_valid_days_short", 0))
 		inst.rolling_sum_long_raw = int(raw.get("rolling_sum_long_raw", 0))
@@ -248,12 +313,19 @@ class GoodRingSeries extends RefCounted:
 		inst.all_time_sum_raw = int(raw.get("all_time_sum_raw", 0))
 		inst.all_time_valid_days = int(raw.get("all_time_valid_days", 0))
 		inst.last_price_raw = int(raw.get("last_price_raw", NO_SAMPLE_SENTINEL))
-		var hd_in: Array = raw.get("history_days", []) as Array
-		var hp_in: Array = raw.get("history_prices_raw", []) as Array
-		if hd_in.size() == hp_in.size():
-			for j in range(hd_in.size()):
-				inst.history_days.append(int(hd_in[j]))
-				inst.history_prices_raw.append(int(hp_in[j]))
+		if raw.has("history_days") and raw.has("history_prices_raw"):
+			var hd_in: Array = raw.get("history_days", []) as Array
+			var hp_in: Array = raw.get("history_prices_raw", []) as Array
+			if hd_in.size() == hp_in.size():
+				for j in range(hd_in.size()):
+					inst.history_days.append(int(hd_in[j]))
+					inst.history_prices_raw.append(int(hp_in[j]))
+		elif raw.has("ring_filled") and inst.recorded_days > 0 and inst.recorded_days <= p_long_window_days:
+			var f_in2: Array = raw["ring_filled"] as Array
+			var cnt2: int = mini(f_in2.size(), inst.recorded_days)
+			for k in range(cnt2):
+				inst.history_days.append(k + 1)
+				inst.history_prices_raw.append(int(f_in2[k]))
 		return inst
 
 
@@ -643,13 +715,7 @@ func record_day_end(world_obj: Object, day_index: int, current_tick: int) -> voi
 				else:
 					var snap: TraderIntel.CityMarketIntel = snaps[cid_v] as TraderIntel.CityMarketIntel
 					if snap != null and snap.price_model._profiles.has(gid):
-						var sid: int = snap.get_instance_id()
-						var sc_map: Dictionary
-						if snap_px_cache.has(sid):
-							sc_map = snap_px_cache[sid]
-						else:
-							sc_map = {}
-							snap_px_cache[sid] = sc_map
+						var sc_map: Dictionary = snap._bms_px_raw_cache
 						if sc_map.has(gid):
 							pr_s = int(sc_map[gid])
 						else:
@@ -1106,8 +1172,8 @@ func restore_save_state(raw_v: Variant) -> Dictionary:
 		var bd: Dictionary = b_in as Dictionary
 		var dst_bm: Dictionary = _series[bid] as Dictionary
 		for gid in _active_goods:
-			if bd.has(gid) and bd[gid] is Dictionary:
-				dst_bm[gid] = GoodRingSeries.from_state(bd[gid] as Dictionary, _long_window_days)
+			if bd.has(gid) and (bd[gid] is Array or bd[gid] is Dictionary):
+				dst_bm[gid] = GoodRingSeries.from_state_variant(bd[gid], _long_window_days)
 	_player_visited_snapshots.clear()
 	if raw.has("player_visited_snapshots") and raw["player_visited_snapshots"] is Dictionary:
 		_needs_legacy_visited_seed = false

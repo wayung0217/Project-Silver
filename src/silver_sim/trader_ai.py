@@ -71,6 +71,586 @@ ROUND_TRIP_SHORTLIST_SIZE = 3
 HERD_CONGESTION_FLEET_THRESHOLD = 3
 _ZERO_FRACTION = Fraction(0)
 
+# G18 TD-01：與 Godot trader_route_planner.gd / trader_ai.gd 1:1 位元對齊之純整數快篩與剪枝常數
+SCREEN_PRICE_SCALE = 1_000_000
+SCREEN_DAYS_SCALE = 1000
+SCREEN_RATE_EXTRA = 1000
+SCREEN_SPACE_SCALE = 1_000_000
+_TRAPEZOID_DIVISOR = 2
+REPO_PRUNE_TOP_PAIRS = 4
+
+
+def _bf_floor_mul_int(frac: Fraction, scale: int) -> int:
+    return (frac.numerator * scale) // frac.denominator
+
+
+def _intel_k_buy_s(intel: CityMarketIntel) -> int:
+    return _bf_floor_mul_int(intel._k_buy, SCREEN_PRICE_SCALE)  # noqa: SLF001
+
+
+def _intel_k_sell_s(intel: CityMarketIntel) -> int:
+    return _bf_floor_mul_int(intel._k_sell, SCREEN_PRICE_SCALE)  # noqa: SLF001
+
+
+def _intel_knots_s(intel: CityMarketIntel, good_id: str) -> list[tuple[int, int]]:
+    if not intel._is_five_band:  # noqa: SLF001
+        return []
+    raw_knots = intel.price_model.clamped_days_knots(good_id, is_specialty=intel.is_specialty(good_id))  # type: ignore[union-attr]
+    return [
+        (_bf_floor_mul_int(x, SCREEN_DAYS_SCALE), _bf_floor_mul_int(y, SCREEN_PRICE_SCALE))
+        for x, y in raw_knots
+    ]
+
+
+def _intel_daily_sub(intel: CityMarketIntel, good_id: str) -> int:
+    return _bf_floor_mul_int(intel.consumption_of(good_id), intel.qty_scale * SCREEN_RATE_EXTRA)
+
+
+def _intel_drawdown_sub(intel: CityMarketIntel, good_id: str) -> int:
+    return _bf_floor_mul_int(intel.net_daily_drawdown_of(good_id), intel.qty_scale * SCREEN_RATE_EXTRA)
+
+
+def _eval_int_knots_py(knots_s: list[tuple[int, int]], daily_sub: int, stock_raw: int) -> int:
+    if not knots_s:
+        return 0
+    last_idx = len(knots_s) - 1
+    if daily_sub <= 0:
+        return knots_s[last_idx][1]
+    scale_mul = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+    days_s = (stock_raw * scale_mul) // daily_sub
+    if days_s <= knots_s[0][0]:
+        return knots_s[0][1]
+    if days_s >= knots_s[last_idx][0]:
+        return knots_s[last_idx][1]
+    for idx in range(last_idx):
+        x1, y1 = knots_s[idx + 1]
+        if days_s <= x1:
+            x0, y0 = knots_s[idx]
+            if x1 <= x0:
+                return y0
+            return y0 + ((y1 - y0) * (days_s - x0)) // (x1 - x0)
+    return knots_s[last_idx][1]
+
+
+def _intel_spot_s(intel: CityMarketIntel, good_id: str) -> int:
+    if intel._is_five_band:  # noqa: SLF001
+        return _eval_int_knots_py(_intel_knots_s(intel, good_id), _intel_daily_sub(intel, good_id), intel.stock_of(good_id).raw)
+    return _bf_floor_mul_int(intel.current_price(good_id), SCREEN_PRICE_SCALE)
+
+
+def _intel_buy_orders_s(intel: CityMarketIntel, good_id: str) -> list[tuple[int, int]]:
+    orders = intel.buy_orders_of(good_id)
+    if not orders:
+        return []
+    out: list[tuple[int, int]] = []
+    for o in orders:
+        out.append((o.remaining_qty.raw, _bf_floor_mul_int(o.effective_unit_price, SCREEN_PRICE_SCALE)))
+    return out
+
+
+def _integrate_int_knots_py(
+    knots_s: list[tuple[int, int]],
+    daily_sub: int,
+    q_lo_raw: int,
+    q_hi_raw: int,
+    qty_scale: int,
+    money_scale: int,
+) -> int:
+    if q_hi_raw <= q_lo_raw or not knots_s:
+        return 0
+    last_idx = len(knots_s) - 1
+    floor_p_s = knots_s[last_idx][1]
+    if daily_sub <= 0:
+        silver_s = ((q_hi_raw - q_lo_raw) * floor_p_s) // qty_scale
+        return (silver_s * money_scale) // SCREEN_PRICE_SCALE
+    days_mul = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+    d_lo = (q_lo_raw * days_mul) // daily_sub
+    d_hi = (q_hi_raw * days_mul) // daily_sub
+    area_sum = 0
+    for idx in range(last_idx):
+        x0, y0 = knots_s[idx]
+        x1, y1 = knots_s[idx + 1]
+        if x1 <= d_lo:
+            continue
+        if x0 >= d_hi:
+            break
+        l_d = x0 if d_lo <= x0 else d_lo
+        r_d = x1 if d_hi >= x1 else d_hi
+        w_d = r_d - l_d
+        if w_d <= 0:
+            continue
+        p_l = y0
+        p_r = y1
+        if x1 > x0:
+            dx_k = x1 - x0
+            dy_k = y1 - y0
+            if l_d > x0:
+                p_l = y0 + (dy_k * (l_d - x0)) // dx_k
+            if r_d < x1:
+                p_r = y0 + (dy_k * (r_d - x0)) // dx_k
+        area_sum += ((p_l + p_r) * w_d) // _TRAPEZOID_DIVISOR
+    last_x = knots_s[last_idx][0]
+    if d_hi > last_x:
+        tl = last_x if d_lo <= last_x else d_lo
+        tw = d_hi - tl
+        if tw > 0:
+            area_sum += floor_p_s * tw
+    if area_sum <= 0:
+        return 0
+    silver_scaled = (area_sum * daily_sub) // (SCREEN_DAYS_SCALE * SCREEN_RATE_EXTRA * qty_scale)
+    return (silver_scaled * money_scale) // SCREEN_PRICE_SCALE
+
+
+def _integrate_int_intel_py(intel: CityMarketIntel, good_id: str, q_lo_raw: int, q_hi_raw: int) -> int:
+    if q_hi_raw <= q_lo_raw:
+        return 0
+    if intel._is_five_band:  # noqa: SLF001
+        return _integrate_int_knots_py(
+            _intel_knots_s(intel, good_id),
+            _intel_daily_sub(intel, good_id),
+            q_lo_raw,
+            q_hi_raw,
+            intel.qty_scale,
+            intel.money_scale,
+        )
+    mid_px_s = _intel_spot_s(intel, good_id)
+    silver_s = ((q_hi_raw - q_lo_raw) * mid_px_s) // intel.qty_scale
+    return (silver_s * intel.money_scale) // SCREEN_PRICE_SCALE
+
+
+def _merge_buy_orders_with_market_int_py(
+    knots_s: list[tuple[int, int]],
+    daily_sub: int,
+    base_stock_raw: int,
+    orders_s: list[tuple[int, int]],
+    max_total_q_raw: int,
+) -> list[tuple[int, int, int, int]]:
+    if max_total_q_raw <= 0 or not knots_s:
+        return []
+    last_idx = len(knots_s) - 1
+    floor_p_s = knots_s[last_idx][1]
+    pieces: list[tuple[int, int, int]] = []
+    if daily_sub <= 0:
+        pieces.append((-1, floor_p_s, floor_p_s))
+    else:
+        days_mul = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+        d_start = (base_stock_raw * days_mul) // daily_sub
+        for idx in range(last_idx):
+            xa, ya = knots_s[idx]
+            xb, yb = knots_s[idx + 1]
+            if xb <= d_start:
+                continue
+            left_d = xa if d_start <= xa else d_start
+            left_p = ya
+            if left_d != xa and xb > xa:
+                left_p = ya + ((yb - ya) * (left_d - xa)) // (xb - xa)
+            dx_raw = ((xb - left_d) * daily_sub) // days_mul
+            if dx_raw > 0:
+                pieces.append((dx_raw, left_p, yb))
+        pieces.append((-1, floor_p_s, floor_p_s))
+    segments: list[tuple[int, int, int, int]] = []
+    q_cur = 0
+    ord_idx = 0
+    mkt_idx = 0
+    rem_dx, mkt_p0, mkt_p1 = pieces[0]
+    while q_cur < max_total_q_raw:
+        need = max_total_q_raw - q_cur
+        has_ord = ord_idx < len(orders_s)
+        ord_px = orders_s[ord_idx][1] if has_ord else -1
+        if has_ord and ord_px >= mkt_p0:
+            ord_rem = orders_s[ord_idx][0]
+            take_q = ord_rem if ord_rem <= need else need
+            if take_q > 0:
+                segments.append((q_cur, q_cur + take_q, ord_px, ord_px))
+                q_cur += take_q
+            ord_idx += 1
+            continue
+        if rem_dx < 0:
+            segments.append((q_cur, max_total_q_raw, mkt_p0, mkt_p0))
+            break
+        if has_ord and mkt_p1 < ord_px < mkt_p0:
+            split_dx = (rem_dx * (mkt_p0 - ord_px)) // (mkt_p0 - mkt_p1)
+            take_q2 = split_dx if split_dx <= need else need
+            if take_q2 > 0:
+                end_p2 = ord_px if take_q2 == split_dx else mkt_p0 - ((mkt_p0 - mkt_p1) * take_q2) // rem_dx
+                segments.append((q_cur, q_cur + take_q2, mkt_p0, end_p2))
+                q_cur += take_q2
+                rem_dx -= take_q2
+                mkt_p0 = end_p2
+            else:
+                mkt_p0 = ord_px
+            if rem_dx <= 0:
+                mkt_idx += 1
+                rem_dx, mkt_p0, mkt_p1 = pieces[mkt_idx]
+        else:
+            take_q3 = rem_dx if rem_dx <= need else need
+            if take_q3 > 0:
+                end_p3 = mkt_p1 if take_q3 == rem_dx else mkt_p0 - ((mkt_p0 - mkt_p1) * take_q3) // rem_dx
+                segments.append((q_cur, q_cur + take_q3, mkt_p0, end_p3))
+                q_cur += take_q3
+                rem_dx -= take_q3
+                if rem_dx <= 0:
+                    mkt_idx += 1
+                    rem_dx, mkt_p0, mkt_p1 = pieces[mkt_idx]
+                else:
+                    mkt_p0 = end_p3
+            else:
+                mkt_idx += 1
+                rem_dx, mkt_p0, mkt_p1 = pieces[mkt_idx]
+    return segments
+
+
+def _integrate_merged_int_money_py(
+    segs: list[tuple[int, int, int, int]],
+    qty_scale: int,
+    money_scale: int,
+) -> int:
+    silver_s = 0
+    for q0, q1, p0, p1 in segs:
+        if q1 > q0:
+            mid_p = (p0 + p1) // _TRAPEZOID_DIVISOR
+            silver_s += ((q1 - q0) * mid_p) // qty_scale
+    return (silver_s * money_scale) // SCREEN_PRICE_SCALE
+
+
+def _snap_buy_cost_int_py(
+    origin_intel: CityMarketIntel,
+    sp_map: Mapping[str, int],
+    unit_spaces: Mapping[str, int],
+    good_curve_meta: Mapping[str, tuple[int, int]],
+    k_a: int,
+) -> int:
+    cost_raw = 0
+    qty_scale = origin_intel.qty_scale
+    for g, sp_m in sp_map.items():
+        if sp_m > 0:
+            sa_g = good_curve_meta[g][0]
+            q_raw = min(sa_g, (sp_m * qty_scale) // unit_spaces[g])
+            if q_raw > 0:
+                gross = _integrate_int_intel_py(origin_intel, g, sa_g - q_raw, sa_g)
+                cost_raw += (gross * k_a) // SCREEN_PRICE_SCALE
+    return cost_raw
+
+
+def _fast_alloc_int_direct_py(
+    origin_intel: CityMarketIntel,
+    dest_intel: CityMarketIntel,
+    remaining_space_micro: int,
+    available_cash_raw: int,
+    unlimited_cash: bool,
+    per_good_spaces_micro: Mapping[str, int],
+    default_space_micro: int,
+) -> tuple[dict[str, int], int]:
+    qty_scale = origin_intel.qty_scale
+    k_a = _intel_k_buy_s(origin_intel)
+    k_b = _intel_k_sell_s(dest_intel)
+    both_five_band = origin_intel._is_five_band and dest_intel._is_five_band  # noqa: SLF001
+    days_mul = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+
+    segs_by_good: dict[str, list[tuple[int, int, int, int]]] = {}
+    unit_spaces: dict[str, int] = {}
+    good_curve_meta: dict[str, tuple[int, int]] = {}
+    good_rem_orders: dict[str, list[tuple[int, int]]] = {}
+    quick_rejects = 0
+
+    if remaining_space_micro > 0 and (unlimited_cash or available_cash_raw > 0):
+        for gid in origin_intel.list_tradable_goods():
+            sa = origin_intel.stock_of(gid).raw
+            if sa <= 0:
+                continue
+            if k_b <= 0:
+                quick_rejects += 1
+                continue
+            p_a = _intel_spot_s(origin_intel, gid)
+            sb_eff = dest_intel.stock_of(gid).raw
+            p_b = _intel_spot_s(dest_intel, gid)
+            rem_ord = _intel_buy_orders_s(dest_intel, gid)
+            p_b_top = max(p_b, rem_ord[0][1]) if rem_ord else p_b
+            if p_b_top * k_b <= p_a * k_a:
+                quick_rejects += 1
+                continue
+            unit_sp = per_good_spaces_micro.get(gid, default_space_micro)
+            max_q_space = (remaining_space_micro * qty_scale) // unit_sp
+            q_cap = sa if sa < max_q_space else max_q_space
+            if q_cap <= 0:
+                continue
+
+            good_segs: list[tuple[int, int, int, int]] = []
+            if both_five_band:
+                fk_a = _intel_knots_s(origin_intel, gid)
+                fk_b = _intel_knots_s(dest_intel, gid)
+                da = _intel_daily_sub(origin_intel, gid)
+                db = _intel_daily_sub(dest_intel, gid)
+                if not rem_ord:
+                    pts_set = {0, q_cap}
+                    if da > 0:
+                        for kpx, _ in fk_a:
+                            qp = sa - (kpx * da) // days_mul
+                            if 0 < qp < q_cap:
+                                pts_set.add(qp)
+                    if db > 0:
+                        for kpx, _ in fk_b:
+                            qp = (kpx * db) // days_mul - sb_eff
+                            if 0 < qp < q_cap:
+                                pts_set.add(qp)
+                    pts = sorted(pts_set)
+                    qa = pts[0]
+                    pb_a0 = _eval_int_knots_py(fk_b, db, sb_eff + qa)
+                    pa_a0 = _eval_int_knots_py(fk_a, da, sa - qa)
+                    ma = (pb_a0 * k_b) // SCREEN_PRICE_SCALE - (pa_a0 * k_a) // SCREEN_PRICE_SCALE
+                    for pidx in range(len(pts) - 1):
+                        if ma <= 0:
+                            break
+                        qb = pts[pidx + 1]
+                        pb_b0 = _eval_int_knots_py(fk_b, db, sb_eff + qb)
+                        pa_b0 = _eval_int_knots_py(fk_a, da, sa - qb)
+                        mb = (pb_b0 * k_b) // SCREEN_PRICE_SCALE - (pa_b0 * k_a) // SCREEN_PRICE_SCALE
+                        x0_m = (qa * unit_sp) // qty_scale
+                        y0_s = (ma * SCREEN_SPACE_SCALE) // unit_sp
+                        if mb >= 0:
+                            x1_m = (qb * unit_sp) // qty_scale
+                            y1_s = (mb * SCREEN_SPACE_SCALE) // unit_sp
+                            if x1_m > x0_m:
+                                good_segs.append((x0_m, x1_m, y0_s, y1_s))
+                            if mb == 0:
+                                break
+                            qa = qb
+                            ma = mb
+                        else:
+                            denom = ma - mb
+                            q_star = qa + ((qb - qa) * ma) // denom if denom > 0 else qa
+                            xs_m = (q_star * unit_sp) // qty_scale
+                            if xs_m > x0_m:
+                                good_segs.append((x0_m, xs_m, y0_s, 0))
+                            break
+                else:
+                    d_segs = _merge_buy_orders_with_market_int_py(fk_b, db, sb_eff, rem_ord, q_cap)
+                    a_pts_set: set[int] = set()
+                    if da > 0:
+                        for kpx, _ in fk_a:
+                            qp = sa - (kpx * da) // days_mul
+                            if 0 < qp < q_cap:
+                                a_pts_set.add(qp)
+                    a_pts = sorted(a_pts_set)
+                    stopped = False
+                    for bq0, bq1, bp0, bp1 in d_segs:
+                        if stopped:
+                            break
+                        if bq1 <= bq0:
+                            continue
+                        sub_pts = [bq0] + [qp for qp in a_pts if bq0 < qp < bq1] + [bq1]
+                        b_span = bq1 - bq0
+                        for sidx in range(len(sub_pts) - 1):
+                            qa2 = sub_pts[sidx]
+                            qb2 = sub_pts[sidx + 1]
+                            pa_qa = _eval_int_knots_py(fk_a, da, sa - qa2)
+                            pb_qa = bp0 if bp0 == bp1 else bp0 + ((bp1 - bp0) * (qa2 - bq0)) // b_span
+                            ma2 = (pb_qa * k_b) // SCREEN_PRICE_SCALE - (pa_qa * k_a) // SCREEN_PRICE_SCALE
+                            if ma2 <= 0:
+                                stopped = True
+                                break
+                            pa_qb = _eval_int_knots_py(fk_a, da, sa - qb2)
+                            pb_qb = bp0 if bp0 == bp1 else bp0 + ((bp1 - bp0) * (qb2 - bq0)) // b_span
+                            mb2 = (pb_qb * k_b) // SCREEN_PRICE_SCALE - (pa_qb * k_a) // SCREEN_PRICE_SCALE
+                            x0_m2 = (qa2 * unit_sp) // qty_scale
+                            y0_s2 = (ma2 * SCREEN_SPACE_SCALE) // unit_sp
+                            if mb2 >= 0:
+                                x1_m2 = (qb2 * unit_sp) // qty_scale
+                                y1_s2 = (mb2 * SCREEN_SPACE_SCALE) // unit_sp
+                                if x1_m2 > x0_m2:
+                                    good_segs.append((x0_m2, x1_m2, y0_s2, y1_s2))
+                                if mb2 == 0:
+                                    stopped = True
+                                    break
+                            else:
+                                denom2 = ma2 - mb2
+                                q_star2 = qa2 + ((qb2 - qa2) * ma2) // denom2 if denom2 > 0 else qa2
+                                xs_m2 = (q_star2 * unit_sp) // qty_scale
+                                if xs_m2 > x0_m2:
+                                    good_segs.append((x0_m2, xs_m2, y0_s2, 0))
+                                stopped = True
+                                break
+                    good_rem_orders[gid] = rem_ord
+            else:
+                m0 = (p_b_top * k_b) // SCREEN_PRICE_SCALE - (p_a * k_a) // SCREEN_PRICE_SCALE
+                if m0 > 0:
+                    qx1 = (q_cap * unit_sp) // qty_scale
+                    if qx1 > 0:
+                        good_segs.append((0, qx1, (m0 * SCREEN_SPACE_SCALE) // unit_sp, 0))
+                    if rem_ord:
+                        good_rem_orders[gid] = rem_ord
+
+            if good_segs:
+                segs_by_good[gid] = good_segs
+                unit_spaces[gid] = unit_sp
+                good_curve_meta[gid] = (sa, sb_eff)
+
+    est_buy_qty_raw: dict[str, int] = {}
+    if not segs_by_good:
+        return est_buy_qty_raw, quick_rejects
+
+    gids = sorted(segs_by_good.keys())
+    alloc_sp = {g: 0 for g in gids}
+    snapshots: list[dict[str, int]] = []
+    if not unlimited_cash:
+        snapshots.append(dict(alloc_sp))
+    heights_set: set[int] = set()
+    horiz_by_y: dict[int, list[tuple[str, int, int]]] = {}
+    slope_entries: list[list[Any]] = []
+    for g in gids:
+        seg_list = segs_by_good[g]
+        s_segs: list[tuple[int, int, int, int]] = []
+        has_prev = False
+        prev_y1 = 0
+        is_mono = True
+        for x0, x1, y0, y1 in seg_list:
+            heights_set.add(y0)
+            if y1 != y0:
+                heights_set.add(y1)
+            if y0 == y1:
+                horiz_by_y.setdefault(y0, []).append((g, x0, x1))
+            elif y0 > y1:
+                if has_prev and y0 > prev_y1:
+                    is_mono = False
+                has_prev = True
+                prev_y1 = y1
+                s_segs.append((y0, y1, x1 - x0, y0 - y1))
+        slope_entries.append([g, s_segs, seg_list, len(s_segs), 0, is_mono])
+
+    heights = sorted(heights_set, reverse=True)
+    rem = remaining_space_micro
+    n_h = len(heights)
+    for hidx in range(n_h):
+        if rem <= 0:
+            break
+        hy = heights[hidx]
+        if hy in horiz_by_y:
+            for hg, hx0, hx1 in horiz_by_y[hy]:
+                if rem <= 0:
+                    break
+                cur_sp = alloc_sp[hg]
+                if cur_sp <= hx1:
+                    sx = cur_sp if cur_sp > hx0 else hx0
+                    step = min(hx1 - sx, rem)
+                    if step > 0:
+                        alloc_sp[hg] = sx + step
+                        rem -= step
+                        if not unlimited_cash:
+                            snapshots.append(dict(alloc_sp))
+        if rem <= 0 or hidx == n_h - 1:
+            break
+        ny = heights[hidx + 1]
+        dy = hy - ny
+        if dy <= 0:
+            continue
+        active_needs: list[tuple[str, int]] = []
+        needed_space = 0
+        for se in slope_entries:
+            sg, s_segs, seg_list, n_s, c, is_mono = se
+            if is_mono:
+                while c < n_s and s_segs[c][1] >= hy:
+                    c += 1
+                se[4] = c
+                if c < n_s:
+                    ss_y0, ss_y1, ss_w, ss_h = s_segs[c]
+                    if ss_y0 >= hy and ss_y1 <= ny:
+                        need_g = (dy * ss_w) // ss_h
+                        if need_g > 0:
+                            active_needs.append((sg, need_g))
+                            needed_space += need_g
+            else:
+                for sx0, sx1, sy0_r, sy1_r in seg_list:
+                    if sy0_r > sy1_r and sy0_r >= hy and sy1_r <= ny:
+                        need_g2 = (dy * (sx1 - sx0)) // (sy0_r - sy1_r)
+                        if need_g2 > 0:
+                            active_needs.append((sg, need_g2))
+                            needed_space += need_g2
+                        break
+        if needed_space <= 0:
+            continue
+        if needed_space <= rem:
+            for ag, an_v in active_needs:
+                alloc_sp[ag] += an_v
+            rem -= needed_space
+            if not unlimited_cash:
+                snapshots.append(dict(alloc_sp))
+        else:
+            for ag, an_v in active_needs:
+                alloc_sp[ag] += (rem * an_v) // needed_space
+            rem = 0
+            if not unlimited_cash:
+                snapshots.append(dict(alloc_sp))
+            break
+
+    chosen_sp = alloc_sp
+    if not unlimited_cash:
+        full_c = _snap_buy_cost_int_py(origin_intel, alloc_sp, unit_spaces, good_curve_meta, k_a)
+        if full_c > available_cash_raw and full_c > 0:
+            lo_s = snapshots[0]
+            hi_s = snapshots[-1]
+            lo_c = 0
+            hi_c = full_c
+            for sidx in range(len(snapshots) - 1):
+                c_nxt = _snap_buy_cost_int_py(origin_intel, snapshots[sidx + 1], unit_spaces, good_curve_meta, k_a)
+                if c_nxt > available_cash_raw:
+                    lo_s = snapshots[sidx]
+                    hi_s = snapshots[sidx + 1]
+                    hi_c = c_nxt
+                    break
+                lo_c = c_nxt
+            cash_span = hi_c - lo_c
+            cash_rem = max(0, min(available_cash_raw - lo_c, max(0, cash_span)))
+            chosen_sp = {}
+            for g in gids:
+                s0_g = lo_s.get(g, 0)
+                s1_g = hi_s.get(g, 0)
+                chosen_sp[g] = (s0_g + ((s1_g - s0_g) * cash_rem) // cash_span) if cash_span > 0 else s0_g
+
+    money_scale = origin_intel.money_scale
+    for g in gids:
+        sp_m = chosen_sp.get(g, 0)
+        if sp_m <= 0:
+            continue
+        q_raw = (sp_m * qty_scale) // unit_spaces[g]
+        if q_raw <= 0:
+            continue
+        sa_g, sb_eff_g = good_curve_meta[g]
+        if q_raw > sa_g:
+            q_raw = sa_g
+        if q_raw <= 0:
+            continue
+        bc_gross = _integrate_int_intel_py(origin_intel, g, sa_g - q_raw, sa_g)
+        bc_raw = (bc_gross * k_a) // SCREEN_PRICE_SCALE
+        rem_ord = good_rem_orders.get(g, [])
+        if not rem_ord:
+            if dest_intel._is_five_band:  # noqa: SLF001
+                sr_gross = _integrate_int_knots_py(
+                    _intel_knots_s(dest_intel, g),
+                    _intel_daily_sub(dest_intel, g),
+                    sb_eff_g,
+                    sb_eff_g + q_raw,
+                    qty_scale,
+                    money_scale,
+                )
+            else:
+                sr_gross = _integrate_int_intel_py(dest_intel, g, sb_eff_g, sb_eff_g + q_raw)
+        elif dest_intel._is_five_band:  # noqa: SLF001
+            segs_g = _merge_buy_orders_with_market_int_py(
+                _intel_knots_s(dest_intel, g),
+                _intel_daily_sub(dest_intel, g),
+                sb_eff_g,
+                rem_ord,
+                q_raw,
+            )
+            sr_gross = _integrate_merged_int_money_py(segs_g, qty_scale, money_scale)
+        else:
+            top_px_s = rem_ord[0][1]
+            sr_gross = (((q_raw * top_px_s) // qty_scale) * money_scale) // SCREEN_PRICE_SCALE
+        sr_raw = (sr_gross * k_b) // SCREEN_PRICE_SCALE
+        if sr_raw - bc_raw > 0:
+            est_buy_qty_raw[g] = q_raw
+    return est_buy_qty_raw, quick_rejects
+
 
 def _ceil_fraction_to_int(val: Fraction) -> int:
     num = val.numerator
@@ -196,6 +776,12 @@ class TraderAIConfig:
     stop_loss_relocation_require_gain_above_wages: bool = True
     stop_loss_max_relocation_voyage_ticks: int = 120
     stop_loss_dust_clear_ratio: Fraction = Fraction(0)
+    perf_enabled: bool = False
+    perf_idle_replan_cooldown_hours: int = 0
+    perf_advisor_replan_interval_days: int = 0
+    perf_max_fleet_evals_per_tick: int = 0
+    perf_enable_tick_intel_cache: bool = False
+    perf_enable_fast_candidate_pruning: bool = False
     _min_dispatch_profit_f: float = field(init=False, repr=False, compare=False)
     _min_dispatch_roi_f: float = field(init=False, repr=False, compare=False)
     _hop_discount_step_f: float = field(init=False, repr=False, compare=False)
@@ -2263,54 +2849,123 @@ def plan_trade_route(
         else dest_intel
     )
 
-    # Step B：蒐集各貨從 A -> B 之邊際淨利線段（含 2 次乘法快篩與折點解析）
-    candidate_goods = origin_intel.list_tradable_goods()
-    segments_by_good: dict[str, tuple[_MarginalSpaceSegment, ...]] = {}
-    unit_spaces: dict[str, Fraction] = {}
     quick_rejects = 0
-
-    if remaining_cargo_space.numerator > 0:
-        for gid in candidate_goods:
-            unit_sp = (
-                per_good_spaces.get(gid, default_good_cargo_space)
-                if per_good_spaces is not None
-                else default_good_cargo_space
-            )
-            max_qty_for_space = (
-                remaining_cargo_space
-                if (unit_sp.numerator == 1 and unit_sp.denominator == 1)
-                else (remaining_cargo_space / unit_sp)
-            )
-            segs, rejected = build_good_marginal_segments(
-                origin_intel=origin_intel,
-                dest_intel=dest_intel_for_new,
-                good_id=gid,
-                dest_stock_offset=None,
-                max_space_qty=max_qty_for_space,
-                unit_space=unit_sp,
-            )
-            if rejected:
-                quick_rejects += 1
-            elif segs:
-                segments_by_good[gid] = segs
-                unit_spaces[gid] = unit_sp
-
-    # Step C：純艙位限制下之精確水平線掃描混裝
-    active_goods = tuple(sorted(segments_by_good.keys()))
-    alloc_space, snapshots = _waterfill_space_trajectory(
-        good_ids=active_goods,
-        segments_by_good=segments_by_good,
-        remaining_cargo_space=remaining_cargo_space,
+    chosen_qtys: dict[str, Quantity] = {}
+    used_fast_int_alloc = (
+        bool(getattr(config, "perf_enabled", False))
+        and bool(getattr(config, "perf_enable_fast_candidate_pruning", False))
+        and remaining_cargo_space.numerator > 0
+        and (unlimited_cash or available_cash.raw > 0)
     )
-    chosen_qtys = _alloc_to_quantities(
-        good_ids=active_goods,
-        alloc_space=alloc_space,
-        unit_spaces=unit_spaces,
-        qty_scale=qty_scale,
-    )
+    if used_fast_int_alloc:
+        rem_sp_micro = _bf_floor_mul_int(remaining_cargo_space, SCREEN_SPACE_SCALE)
+        def_sp_micro = _bf_floor_mul_int(default_good_cargo_space, SCREEN_SPACE_SCALE)
+        pg_micro: dict[str, int] = {}
+        if per_good_spaces is not None:
+            for pg_k, pg_v in per_good_spaces.items():
+                pg_micro[pg_k] = _bf_floor_mul_int(pg_v, SCREEN_SPACE_SCALE)
+        est_map, quick_rejects = _fast_alloc_int_direct_py(
+            origin_intel,
+            dest_intel_for_new,
+            rem_sp_micro,
+            available_cash.raw,
+            unlimited_cash,
+            pg_micro,
+            def_sp_micro,
+        )
+        raw_qtys = {g: q for g, q in est_map.items() if q > 0}
+        if not unlimited_cash and raw_qtys:
+            fq_keys = sorted(raw_qtys.keys())
+            tot_c_chk = 0
+            c_by_g: dict[str, int] = {}
+            for fg in fq_keys:
+                q_fg = raw_qtys[fg]
+                cfg_raw = origin_intel.quote_buy_total(fg, Quantity._from_trusted_raw(q_fg, qty_scale))[2].raw  # noqa: SLF001
+                c_by_g[fg] = cfg_raw
+                tot_c_chk += cfg_raw
+            if tot_c_chk > available_cash.raw:
+                for fg in fq_keys:
+                    if tot_c_chk <= available_cash.raw:
+                        break
+                    cur_q_fg = raw_qtys[fg]
+                    old_cg = c_by_g[fg]
+                    excess = tot_c_chk - available_cash.raw
+                    lo_fg = 0
+                    hi_fg = cur_q_fg - 1
+                    keep_fg = 0
+                    keep_cg = 0
+                    target_cg = max(0, old_cg - excess)
+                    while lo_fg <= hi_fg:
+                        mid_fg = lo_fg + ((hi_fg - lo_fg) >> 1)
+                        if mid_fg == 0:
+                            keep_fg = 0
+                            keep_cg = 0
+                            lo_fg = 1
+                            continue
+                        m_c = origin_intel.quote_buy_total(fg, Quantity._from_trusted_raw(mid_fg, qty_scale))[2].raw  # noqa: SLF001
+                        if m_c <= target_cg:
+                            keep_fg = mid_fg
+                            keep_cg = m_c
+                            lo_fg = mid_fg + 1
+                        else:
+                            hi_fg = mid_fg - 1
+                    tot_c_chk = tot_c_chk - old_cg + keep_cg
+                    if keep_fg > 0:
+                        raw_qtys[fg] = keep_fg
+                    else:
+                        raw_qtys.pop(fg, None)
+        chosen_qtys = {
+            g: Quantity._from_trusted_raw(q, qty_scale)  # noqa: SLF001
+            for g, q in raw_qtys.items()
+        }
+    else:
+        # Step B：蒐集各貨從 A -> B 之邊際淨利線段（含 2 次乘法快篩與折點解析）
+        candidate_goods = origin_intel.list_tradable_goods()
+        segments_by_good: dict[str, tuple[_MarginalSpaceSegment, ...]] = {}
+        unit_spaces: dict[str, Fraction] = {}
+
+        if remaining_cargo_space.numerator > 0:
+            for gid in candidate_goods:
+                unit_sp = (
+                    per_good_spaces.get(gid, default_good_cargo_space)
+                    if per_good_spaces is not None
+                    else default_good_cargo_space
+                )
+                max_qty_for_space = (
+                    remaining_cargo_space
+                    if (unit_sp.numerator == 1 and unit_sp.denominator == 1)
+                    else (remaining_cargo_space / unit_sp)
+                )
+                segs, rejected = build_good_marginal_segments(
+                    origin_intel=origin_intel,
+                    dest_intel=dest_intel_for_new,
+                    good_id=gid,
+                    dest_stock_offset=None,
+                    max_space_qty=max_qty_for_space,
+                    unit_space=unit_sp,
+                )
+                if rejected:
+                    quick_rejects += 1
+                elif segs:
+                    segments_by_good[gid] = segs
+                    unit_spaces[gid] = unit_sp
+
+        # Step C：純艙位限制下之精確水平線掃描混裝
+        active_goods = tuple(sorted(segments_by_good.keys()))
+        alloc_space, snapshots = _waterfill_space_trajectory(
+            good_ids=active_goods,
+            segments_by_good=segments_by_good,
+            remaining_cargo_space=remaining_cargo_space,
+        )
+        chosen_qtys = _alloc_to_quantities(
+            good_ids=active_goods,
+            alloc_space=alloc_space,
+            unit_spaces=unit_spaces,
+            qty_scale=qty_scale,
+        )
 
     # Step D：若不允許透支買貨，依現金上限沿最優邊際路徑精確縮放並分配餘額
-    if not unlimited_cash and chosen_qtys:
+    if not used_fast_int_alloc and not unlimited_cash and chosen_qtys:
         if available_cash.raw <= 0:
             chosen_qtys = {}
         else:
@@ -3681,6 +4336,9 @@ class TrampTraderAI:
         self._liner_last_fail_mark: dict[str, tuple[str, int, int]] = {}
         self._broken_liner_fleets: dict[str, set[str]] = {}
         self._last_emergency_replan_tick: dict[str, int] = {}
+        self._last_owner_fleet_counts: dict[str, int] = {}
+        self._tick_eval_cursor_tick: int = -1
+        self._tick_eval_count: int = 0
 
         self._decision_evaluations = 0
         self._idle_cooldown_skips = 0
@@ -3851,11 +4509,41 @@ class TrampTraderAI:
             )
         return self._per_good_spaces_float_cache
 
+    def _effective_idle_recheck_ticks(self) -> int:
+        if (
+            self._config.perf_enabled
+            and self._config.perf_idle_replan_cooldown_hours > 0
+        ):
+            return self._config.perf_idle_replan_cooldown_hours
+        return self._config.idle_recheck_ticks
+
+    def _effective_advisor_interval_days(self) -> int:
+        adv = self._advisor_config
+        if adv is None:
+            return 1
+        if (
+            self._config.perf_enabled
+            and self._config.perf_advisor_replan_interval_days > 0
+        ):
+            return self._config.perf_advisor_replan_interval_days
+        return adv.review_interval_days
+
+    def _effective_max_fleet_evals_per_tick(self) -> int:
+        if (
+            self._config.perf_enabled
+            and self._config.perf_max_fleet_evals_per_tick > 0
+        ):
+            return self._config.perf_max_fleet_evals_per_tick
+        return 0
+
+    def next_think_tick_of(self, fleet_id: str) -> int:
+        return self._idle_next_check_tick.get(fleet_id, 0)
+
     def _ensure_advisor_phases(self, owner_ids: Iterable[str]) -> None:
         adv = self._advisor_config
         if adv is None:
             return
-        interval = adv.review_interval_days
+        interval = self._effective_advisor_interval_days()
         sorted_owners = sorted(set(owner_ids))
         if not self._advisor_phases_initialized:
             self._advisor_phases_initialized = True
@@ -3902,7 +4590,7 @@ class TrampTraderAI:
     def review_trader_advisor_mandates(
         self, world: MultiCityWorld, day_index: int
     ) -> int:
-        """L2 交錯 7 天日終週檢：僅替當日相位到期之商會重新推論不重疊委任狀。"""
+        """L2 交錯日終週檢：僅替當日相位到期（或有未分配船隊／船數異動）之商會重新推論委任狀。"""
         adv = self._advisor_config
         if adv is None or not adv.enabled:
             return 0
@@ -3914,18 +4602,27 @@ class TrampTraderAI:
         if not fleets_by_owner:
             return 0
         self._ensure_advisor_phases(fleets_by_owner.keys())
-        interval = adv.review_interval_days
+        interval = self._effective_advisor_interval_days()
         phase_due = day_index % interval
         current_tick = day_index * world.config.ticks_per_day
         reviewed = 0
         for owner_id in sorted(fleets_by_owner.keys()):
-            if self._advisor_owner_phase.get(owner_id) != phase_due:
+            o_fleets = fleets_by_owner[owner_id]
+            due_by_phase = (self._advisor_owner_phase.get(owner_id) == phase_due)
+            needs_catchup = False
+            if self._config.perf_enabled and not due_by_phase:
+                prev_cnt = self._last_owner_fleet_counts.get(owner_id, -1)
+                if prev_cnt != -1 and prev_cnt != len(o_fleets):
+                    needs_catchup = True
+                elif any(fl.fleet_id not in self._mandates for fl in o_fleets):
+                    needs_catchup = True
+            if not due_by_phase and not needs_catchup:
                 continue
             self._review_single_owner_mandates(
                 world,
                 owner_id=owner_id,
                 current_tick=current_tick,
-                owner_fleets=fleets_by_owner[owner_id],
+                owner_fleets=o_fleets,
             )
             reviewed += 1
         return reviewed
@@ -4062,6 +4759,8 @@ class TrampTraderAI:
             ):
                 self._liner_unprofitable_streak.pop(fid, None)
                 self._liner_last_fail_mark.pop(fid, None)
+                self._idle_next_check_tick.pop(fid, None)
+        self._last_owner_fleet_counts[owner_id] = len(fleets)
         if owner_id in self._broken_liner_fleets:
             for fid in new_mandates:
                 self._broken_liner_fleets[owner_id].discard(fid)
@@ -4633,7 +5332,7 @@ class TrampTraderAI:
         elapsed_stay = current_tick - dock_anchor_tick
         if elapsed_stay < delay_ticks:
             wake_tick = min(
-                current_tick + self._config.idle_recheck_ticks,
+                current_tick + self._effective_idle_recheck_ticks(),
                 dock_anchor_tick + delay_ticks,
             )
             return (False, wake_tick)
@@ -4644,7 +5343,7 @@ class TrampTraderAI:
             or prev_mark[0] != port_id
             or prev_mark[1] != dock_anchor_tick
             or (current_tick - prev_mark[2])
-            >= max(self._config.idle_recheck_ticks, delay_ticks)
+            >= max(self._effective_idle_recheck_ticks(), delay_ticks)
         )
         if should_increment:
             self._liner_unprofitable_streak[fid] = (
@@ -6127,13 +6826,106 @@ class TrampTraderAI:
             shortlisted_repo = repo_pairs
             count_qr_in_exact = True
         else:
+            active_repo_pairs: list[tuple[str, int, str, int]] = repo_pairs
+            if (
+                bool(getattr(self._config, "perf_enabled", False))
+                and bool(getattr(self._config, "perf_enable_fast_candidate_pruning", False))
+                and len(repo_pairs) > REPO_PRUNE_TOP_PAIRS
+            ):
+                cap_space_micro = _bf_floor_mul_int(total_capacity, SCREEN_SPACE_SCALE)
+                def_sp_micro = _bf_floor_mul_int(world.config.default_good_cargo_space, SCREEN_SPACE_SCALE)
+                per_good_micro: dict[str, int] = {}
+                if world.config.per_good_cargo_spaces is not None:
+                    for pg_k, pg_v in world.config.per_good_cargo_spaces.items():
+                        per_good_micro[pg_k] = _bf_floor_mul_int(pg_v, SCREEN_SPACE_SCALE)
+                max_t_xy_by_y: dict[str, int] = {}
+                for _, _, y_k, t_k in repo_pairs:
+                    if y_k not in max_t_xy_by_y or t_k > max_t_xy_by_y[y_k]:
+                        max_t_xy_by_y[y_k] = t_k
+                qty_sc_p = world.config.qty_scale
+                days_mul_p = SCREEN_RATE_EXTRA * SCREEN_DAYS_SCALE
+                has_proj = proj_ratio.numerator > 0
+                x_items_map: dict[str, list[tuple[str, int, int, int]]] = {}
+                x_ka_map: dict[str, int] = {}
+                y_top_map: dict[str, dict[str, int]] = {}
+                y_kb_map: dict[str, int] = {}
+                ub_cands: list[tuple[int, int, str, int, str, int]] = []
+                for xp, t_hx_p, yp, t_xy_p in repo_pairs:
+                    if xp not in x_items_map:
+                        xi = buy_intel_map[xp]
+                        x_list: list[tuple[str, int, int, int]] = []
+                        for gx in xi.list_tradable_goods():
+                            sax = xi.stock_of(gx).raw
+                            if sax > 0:
+                                pax = _intel_spot_s(xi, gx)
+                                uspx = per_good_micro.get(gx, def_sp_micro)
+                                sp_cap_x = min(cap_space_micro, (sax * uspx) // qty_sc_p)
+                                if sp_cap_x > 0:
+                                    x_list.append((gx, pax, uspx, sp_cap_x))
+                        x_items_map[xp] = x_list
+                        x_ka_map[xp] = _intel_k_buy_s(xi)
+                    x_list_p = x_items_map[xp]
+                    if not x_list_p:
+                        continue
+                    if yp not in y_top_map:
+                        yi = sell_intel_map[yp]
+                        kb_y = _intel_k_sell_s(yi)
+                        y_kb_map[yp] = kb_y
+                        y_dict: dict[str, int] = {}
+                        if kb_y > 0:
+                            max_v_s = (
+                                _bf_floor_mul_int(Fraction(max_t_xy_by_y[yp] * SCREEN_DAYS_SCALE, tpd) * proj_ratio, 1)
+                                if has_proj
+                                else 0
+                            )
+                            for gy in yi.list_tradable_goods():
+                                sby = yi.stock_of(gy).raw
+                                sby_min = sby
+                                if has_proj and max_v_s > 0:
+                                    ddy = _intel_drawdown_sub(yi, gy)
+                                    if ddy > 0:
+                                        sby_min = max(0, sby - (ddy * max_v_s) // days_mul_p)
+                                pby = _intel_spot_s(yi, gy)
+                                if sby_min != sby and yi._is_five_band:  # noqa: SLF001
+                                    pby = _eval_int_knots_py(_intel_knots_s(yi, gy), _intel_daily_sub(yi, gy), sby_min)
+                                ord_y = _intel_buy_orders_s(yi, gy)
+                                if ord_y and ord_y[0][1] > pby:
+                                    pby = ord_y[0][1]
+                                y_dict[gy] = pby
+                        y_top_map[yp] = y_dict
+                    kb_yp = y_kb_map[yp]
+                    if kb_yp <= 0:
+                        continue
+                    ka_xp = x_ka_map[xp]
+                    y_d_p = y_top_map[yp]
+                    best_ub_total = 0
+                    for gid_p, pa_p, usp_raw, sp_cap_p in x_list_p:
+                        if gid_p not in y_d_p:
+                            continue
+                        pb_p = y_d_p[gid_p]
+                        diff_p = pb_p * kb_yp - pa_p * ka_xp
+                        if diff_p > 0:
+                            usp_p = usp_raw if usp_raw > 1 else 1
+                            g_ub = (diff_p * sp_cap_p) // usp_p
+                            if g_ub > best_ub_total:
+                                best_ub_total = g_ub
+                    if best_ub_total > 0:
+                        tot_tp = max(1, t_hx_p + stay + t_xy_p + stay)
+                        ub_rate = best_ub_total // tot_tp
+                        ub_cands.append((ub_rate, tot_tp, xp, t_hx_p, yp, t_xy_p))
+                if not ub_cands:
+                    return None
+                ub_cands.sort(key=lambda r: (-r[0], r[1], r[2], r[4]))
+                active_repo_pairs = [
+                    (r[2], r[3], r[4], r[5]) for r in ub_cands[:REPO_PRUNE_TOP_PAIRS]
+                ]
             cap_f = float(total_capacity)
             cash_f = float(available_cash.to_fraction())
             per_good_f = self._get_per_good_spaces_float(world)
             def_sp_f = float(world.config.default_good_cargo_space)
             money_scale_f = float(world.config.money_scale)
             scored_repo: list[tuple[float, int, str, int, str, int]] = []
-            for x_id, t_hx, y_id, t_xy in repo_pairs:
+            for x_id, t_hx, y_id, t_xy in active_repo_pairs:
                 lt_ext_hx, lt_fee_hx_raw = self._lighterage_penalty_for(
                     world, fleet, x_id
                 )
@@ -8364,7 +9156,7 @@ class TrampTraderAI:
                             ):
                                 return
                             self._idle_next_check_tick[fid] = (
-                                current_tick + self._config.idle_recheck_ticks
+                                current_tick + self._effective_idle_recheck_ticks()
                             )
                             return
                         # 緊急重簽降轉為 OPPORTUNIST_ROAMER 時，平滑交棒給下方機動船全圖比價
@@ -8372,14 +9164,24 @@ class TrampTraderAI:
                         self._idle_next_check_tick[fid] = (
                             wake_tick
                             if wake_tick is not None
-                            else (current_tick + self._config.idle_recheck_ticks)
+                            else (current_tick + self._effective_idle_recheck_ticks())
                         )
                         return
                 else:
                     self._idle_next_check_tick[fid] = (
-                        current_tick + self._config.idle_recheck_ticks
+                        current_tick + self._effective_idle_recheck_ticks()
                     )
                     return
+
+            max_evals = self._effective_max_fleet_evals_per_tick()
+            if max_evals > 0:
+                if self._tick_eval_cursor_tick != current_tick:
+                    self._tick_eval_cursor_tick = current_tick
+                    self._tick_eval_count = 0
+                if self._tick_eval_count >= max_evals:
+                    self._idle_cooldown_skips += 1
+                    return
+                self._tick_eval_count += 1
 
             if self._advisor_enabled():
                 roamer_dispatch_base = stats.trade_dispatches
@@ -8515,7 +9317,7 @@ class TrampTraderAI:
                     return
 
             self._idle_next_check_tick[fid] = (
-                current_tick + self._config.idle_recheck_ticks
+                current_tick + self._effective_idle_recheck_ticks()
             )
         finally:
             if roamer_dispatch_base is not None and self._advisor_enabled():

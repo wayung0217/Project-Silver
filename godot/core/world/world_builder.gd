@@ -857,6 +857,12 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"stop_loss_relocation_require_gain_above_wages": rules["trader_stop_loss_relocation_require_gain_above_wages"],
 		"stop_loss_max_relocation_voyage_ticks": rules["trader_stop_loss_max_relocation_voyage_ticks"],
 		"stop_loss_dust_clear_ratio": rules["trader_stop_loss_dust_clear_ratio"],
+		"perf_enabled": bool((rules["trader_ai_perf"] as Dictionary)["enabled"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
+		"perf_idle_replan_cooldown_hours": int((rules["trader_ai_perf"] as Dictionary)["idle_replan_cooldown_hours"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_advisor_replan_interval_days": int((rules["trader_ai_perf"] as Dictionary)["advisor_replan_interval_days"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_max_fleet_evals_per_tick": int((rules["trader_ai_perf"] as Dictionary)["max_fleet_evals_per_tick"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_enable_tick_intel_cache": bool((rules["trader_ai_perf"] as Dictionary)["enable_tick_intel_cache"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
+		"perf_enable_fast_candidate_pruning": bool((rules["trader_ai_perf"] as Dictionary)["enable_fast_candidate_pruning"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
 	})
 	if not trader_ai_cfg_res.get("ok", false):
 		return trader_ai_cfg_res
@@ -915,6 +921,10 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var ce_max_ev: Variant = overrides.get("city_expansion_max_events", null)
 	if ce_max_ev != null and int(ce_max_ev) > 0:
 		city_expansion_engine.set_max_recorded_events(int(ce_max_ev))
+	elif rules.get("save_retention", null) is Dictionary:
+		var sr_max_ev: int = int((rules["save_retention"] as Dictionary).get("city_expansion_max_events", 0))
+		if sr_max_ev > 0:
+			city_expansion_engine.set_max_recorded_events(sr_max_ev)
 
 	var world_cfg_res: Dictionary = World.make_config({
 		"money_scale": money_scale,

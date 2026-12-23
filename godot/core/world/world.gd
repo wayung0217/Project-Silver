@@ -3668,7 +3668,7 @@ func export_save_state() -> Dictionary:
 		"city_expansion": (_city_expansion_handler as Object).call("export_save_state") if _city_expansion_handler != null else null,
 		"broker_intel": (_intel_sync_hook as Object).call("export_save_state") if _intel_sync_hook != null else null,
 		"broker_macro_stats": _broker_macro_stats.export_save_state() if _broker_macro_stats != null else null,
-		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
+		"trader_ai": (_trader_ai_handler as Object).call("export_save_state", _current_tick) if _trader_ai_handler != null else null,
 		"accounting": _accounting_engine.export_save_state() if _accounting_engine != null else null,
 		"city_grids": grids_out,
 	}

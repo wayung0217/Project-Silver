@@ -686,7 +686,7 @@ def _build_section1_advisor_bridge(
         },
         staple_good_ids=frozenset({"rice", "salt"}),
     )
-    t_cfg = replace(tmpl.trader_config, initial_stagger_seed=42)
+    t_cfg = replace(tmpl.trader_config, initial_stagger_seed=42, perf_advisor_replan_interval_days=0)
     archetypes = {
         "owner_a": MerchantArchetype.REGIONAL_STAPLE,
         "owner_b": MerchantArchetype.TRUNK_MERCHANT,

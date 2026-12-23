@@ -510,6 +510,12 @@ static func make_trader_ai_config(fields: Dictionary) -> Dictionary:
 			"stop_loss_relocation_require_gain_above_wages": bool(sl_req_wages_v),
 			"stop_loss_max_relocation_voyage_ticks": int(sl_max_vt_v),
 			"stop_loss_dust_clear_ratio": sl_dust,
+			"perf_enabled": bool(fields.get("perf_enabled", false)),
+			"perf_idle_replan_cooldown_hours": int(fields.get("perf_idle_replan_cooldown_hours", 0)),
+			"perf_advisor_replan_interval_days": int(fields.get("perf_advisor_replan_interval_days", 0)),
+			"perf_max_fleet_evals_per_tick": int(fields.get("perf_max_fleet_evals_per_tick", 0)),
+			"perf_enable_tick_intel_cache": bool(fields.get("perf_enable_tick_intel_cache", false)),
+			"perf_enable_fast_candidate_pruning": bool(fields.get("perf_enable_fast_candidate_pruning", false)),
 			"_hop_discount_step_scaled": BigFrac.floor_int(BigFrac.mul(hds, BigFrac.from_int(SCREEN_PRICE_SCALE))),
 			"_min_discount_floor_scaled": BigFrac.floor_int(BigFrac.mul(mdfr, BigFrac.from_int(SCREEN_PRICE_SCALE))),
 			"_voyage_proj_scaled": BigFrac.floor_int(BigFrac.mul(proj_ratio, BigFrac.from_int(SCREEN_DAYS_SCALE))),
@@ -1100,6 +1106,19 @@ class CityMarketIntel:
 	var _drawdown_sub_cache: Dictionary = {}
 	var _spot_int_cache: Dictionary = {}
 	var _buy_orders_int_cache: Dictionary = {}
+	static var _next_snap_uid: int = 1
+	var _snap_uid: int = 0
+	var _bms_px_raw_cache: Dictionary = {}
+	var _repo_x_items_ready: bool = false
+	var _repo_x_items_cache: Array = []
+	var _repo_y_top_no_proj_ready: bool = false
+	var _repo_y_top_no_proj_cache: Dictionary = {}
+
+	func snap_uid() -> int:
+		if _snap_uid == 0:
+			_snap_uid = _next_snap_uid
+			_next_snap_uid += 1
+		return _snap_uid
 
 	static func from_derived(
 			base: CityMarketIntel,
@@ -1427,8 +1446,12 @@ class CityMarketIntel:
 			"net_proceeds_raw": trade_amt - tax_amt,
 		}
 
+	var _advisor_snap_cache: Dictionary = {}
+
 	## 無損輸出給 M3B TraderAdvisor 使用的標準 PortIntelSnapshot 字典。
 	func to_advisor_port_snapshot() -> Dictionary:
+		if not _advisor_snap_cache.is_empty():
+			return _advisor_snap_cache
 		var bo_out: Dictionary = {}
 		for gid in buy_orders_by_good:
 			var arr: Array = []
@@ -1439,7 +1462,7 @@ class CityMarketIntel:
 				})
 			if not arr.is_empty():
 				bo_out[gid] = arr
-		return TraderAdvisor.make_port_intel_snapshot({
+		var built_snap: Dictionary = TraderAdvisor.make_port_intel_snapshot({
 			"city_id": city_id,
 			"qty_scale": qty_scale,
 			"money_scale": money_scale,
@@ -1453,6 +1476,9 @@ class CityMarketIntel:
 			"true_daily_consumption": true_daily_consumption,
 			"local_daily_production": local_daily_production,
 		})
+		if bool(built_snap.get("ok", false)):
+			_advisor_snap_cache = built_snap
+		return built_snap
 
 	# ---- 純 int64 快篩懶載入快取（零 float）
 
@@ -1530,40 +1556,95 @@ class CityMarketIntel:
 		_buy_orders_int_cache[good_id] = out
 		return out
 
+	static func _pack_bf(bf: Array) -> Array:
+		var rbf: Array = BigFrac.make(bf[0] as PackedInt64Array, bf[1] as PackedInt64Array)
+		var n: PackedInt64Array = rbf[0]
+		var d: PackedInt64Array = rbf[1]
+		var nv: Variant
+		if n.size() == 2 and int(n[1]) <= Int128Math.INT64_MAX:
+			nv = int(n[0]) * int(n[1])
+		else:
+			nv = n.duplicate()
+		var dv: Variant
+		if d.size() == 2 and int(d[1]) <= Int128Math.INT64_MAX:
+			dv = int(d[0]) * int(d[1])
+		else:
+			dv = d.duplicate()
+		return [nv, dv]
+
+	static func _unpack_bf(raw: Variant) -> Array:
+		var arr: Array = raw as Array
+		var nv: Variant = arr[0]
+		var dv: Variant = arr[1]
+		var nb: PackedInt64Array = BigInt.from_int(int(nv)) if typeof(nv) == TYPE_INT else (nv as PackedInt64Array)
+		var db: PackedInt64Array = BigInt.from_int(int(dv)) if typeof(dv) == TYPE_INT else (dv as PackedInt64Array)
+		return BigFrac.make(nb, db)
+
+	static func _pack_bf_map(src: Dictionary) -> Dictionary:
+		var out: Dictionary = {}
+		for k in src:
+			out[k] = _pack_bf(src[k] as Array)
+		return out
+
+	static func _unpack_bf_map(src: Dictionary) -> Dictionary:
+		var out: Dictionary = {}
+		for k in src:
+			out[k] = _unpack_bf(src[k])
+		return out
+
 	func export_save_state() -> Dictionary:
-		return {
+		var out: Dictionary = {
 			"city_id": city_id,
 			"qty_scale": qty_scale,
 			"money_scale": money_scale,
-			"trade_tax_rate": BigFrac.make(trade_tax_rate[0], trade_tax_rate[1]),
-			"daily_consumption": daily_consumption.duplicate(true),
+			"trade_tax_rate": _pack_bf(trade_tax_rate),
+			"daily_consumption": _pack_bf_map(daily_consumption),
 			"specialty_goods": specialty_goods.duplicate(true),
 			"stocks_by_good": stocks_by_good.duplicate(true),
 			"observed_tick": observed_tick,
-			"buy_orders_by_good": buy_orders_by_good.duplicate(true),
-			"true_daily_consumption": (true_daily_consumption as Dictionary).duplicate(true) if true_daily_consumption != null else null,
-			"local_daily_production": (local_daily_production as Dictionary).duplicate(true) if local_daily_production != null else null,
-			"total_population": total_population,
-			"active_workshop_counts_by_good": (active_workshop_counts_by_good as Dictionary).duplicate(true) if active_workshop_counts_by_good != null else null,
-			"is_unknown_fallback": is_unknown_fallback,
-			"k_buy": BigFrac.make(k_buy[0], k_buy[1]),
-			"k_sell": BigFrac.make(k_sell[0], k_sell[1]),
 			"is_five_band": is_five_band,
 		}
+		if not buy_orders_by_good.is_empty():
+			var bo_out: Dictionary = {}
+			for gid_b in buy_orders_by_good:
+				var list_b: Array = buy_orders_by_good[gid_b]
+				if list_b.is_empty():
+					continue
+				var packed_b: Array = []
+				for eb in list_b:
+					var ed: Dictionary = (eb as Dictionary).duplicate(true)
+					if ed.has("effective_unit_price") and ed["effective_unit_price"] is Array:
+						ed["effective_unit_price"] = _pack_bf(ed["effective_unit_price"] as Array)
+					packed_b.append(ed)
+				bo_out[gid_b] = packed_b
+			if not bo_out.is_empty():
+				out["buy_orders_by_good"] = bo_out
+		if true_daily_consumption != null:
+			var tdc_d: Dictionary = true_daily_consumption as Dictionary
+			if tdc_d != daily_consumption:
+				out["true_daily_consumption"] = _pack_bf_map(tdc_d)
+		if local_daily_production != null and not (local_daily_production as Dictionary).is_empty():
+			out["local_daily_production"] = _pack_bf_map(local_daily_production as Dictionary)
+		if total_population != null:
+			out["total_population"] = total_population
+		if active_workshop_counts_by_good != null and not (active_workshop_counts_by_good as Dictionary).is_empty():
+			out["active_workshop_counts_by_good"] = (active_workshop_counts_by_good as Dictionary).duplicate(true)
+		if is_unknown_fallback:
+			out["is_unknown_fallback"] = true
+		return out
 
 	static func restore_save_state(st: Dictionary, p_price_model: Object) -> Dictionary:
 		var inst := CityMarketIntel.new()
 		inst.city_id = String(st["city_id"])
 		inst.qty_scale = int(st["qty_scale"])
 		inst.money_scale = int(st["money_scale"])
-		var ttr: Array = st["trade_tax_rate"]
-		inst.trade_tax_rate = BigFrac.make(ttr[0], ttr[1])
+		inst.trade_tax_rate = _unpack_bf(st["trade_tax_rate"])
 		var tax_if: PackedInt64Array = _Core.big_frac_to_intfrac_or_empty(inst.trade_tax_rate)
 		if not tax_if.is_empty():
 			inst._tax_num_i = tax_if[0]
 			inst._tax_den_i = tax_if[1]
 		inst.price_model = p_price_model
-		var dc_in: Dictionary = (st["daily_consumption"] as Dictionary).duplicate(true)
+		var dc_in: Dictionary = _unpack_bf_map(st.get("daily_consumption", {}) as Dictionary)
 		inst.daily_consumption = dc_in
 		var dc_if_rebuilt: Dictionary = {}
 		for gs_v in dc_in:
@@ -1571,22 +1652,41 @@ class CityMarketIntel:
 			if not p_if.is_empty():
 				dc_if_rebuilt[String(gs_v)] = p_if
 		inst.daily_consumption_if = dc_if_rebuilt
-		inst.specialty_goods = (st["specialty_goods"] as Dictionary).duplicate(true)
-		inst.stocks_by_good = (st["stocks_by_good"] as Dictionary).duplicate(true)
+		inst.specialty_goods = (st.get("specialty_goods", {}) as Dictionary).duplicate(true)
+		inst.stocks_by_good = (st.get("stocks_by_good", {}) as Dictionary).duplicate(true)
 		inst.observed_tick = int(st["observed_tick"])
-		inst.buy_orders_by_good = (st["buy_orders_by_good"] as Dictionary).duplicate(true)
+		var bo_raw: Dictionary = st.get("buy_orders_by_good", {}) as Dictionary
+		var bo_rebuilt: Dictionary = {}
+		for gid_b in bo_raw:
+			var list_b: Array = []
+			for eb in (bo_raw[gid_b] as Array):
+				var ed: Dictionary = (eb as Dictionary).duplicate(true)
+				if ed.has("effective_unit_price") and ed["effective_unit_price"] is Array:
+					ed["effective_unit_price"] = _unpack_bf(ed["effective_unit_price"])
+				list_b.append(ed)
+			bo_rebuilt[gid_b] = list_b
+		inst.buy_orders_by_good = bo_rebuilt
 		var tdc_v: Variant = st.get("true_daily_consumption", null)
-		inst.true_daily_consumption = (tdc_v as Dictionary).duplicate(true) if tdc_v != null else null
+		if tdc_v != null:
+			inst.true_daily_consumption = _unpack_bf_map(tdc_v as Dictionary)
+		elif st.has("k_buy"):
+			inst.true_daily_consumption = null
+		else:
+			inst.true_daily_consumption = dc_in.duplicate(true)
 		var ldp_v: Variant = st.get("local_daily_production", null)
-		inst.local_daily_production = (ldp_v as Dictionary).duplicate(true) if ldp_v != null else null
+		inst.local_daily_production = _unpack_bf_map(ldp_v as Dictionary) if ldp_v != null else null
 		inst.total_population = st.get("total_population", null)
 		var wsc_v: Variant = st.get("active_workshop_counts_by_good", null)
 		inst.active_workshop_counts_by_good = (wsc_v as Dictionary).duplicate(true) if wsc_v != null else null
-		inst.is_unknown_fallback = bool(st["is_unknown_fallback"])
-		var kb: Array = st["k_buy"]
-		var ks: Array = st["k_sell"]
-		inst.k_buy = BigFrac.make(kb[0], kb[1])
-		inst.k_sell = BigFrac.make(ks[0], ks[1])
+		inst.is_unknown_fallback = bool(st.get("is_unknown_fallback", false))
+		if st.has("k_buy") and st.has("k_sell"):
+			inst.k_buy = _unpack_bf(st["k_buy"])
+			inst.k_sell = _unpack_bf(st["k_sell"])
+		else:
+			var one_bf: Array = BigFrac.one()
+			inst.k_buy = BigFrac.add(one_bf, inst.trade_tax_rate)
+			var raw_ks: Array = BigFrac.sub(one_bf, inst.trade_tax_rate)
+			inst.k_sell = raw_ks if BigFrac.sign_of(raw_ks) > 0 else BigFrac.zero()
 		inst.is_five_band = bool(st["is_five_band"])
 		var tset: Dictionary = {}
 		for gs in inst.stocks_by_good:

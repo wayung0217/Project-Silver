@@ -204,9 +204,10 @@ func _setup_rich_world_session() -> GameSession:
 	var total_entries: int = led.total_entry_count()
 	if total_entries > 10:
 		var arch_up_to: int = total_entries - 5
-		var prune_r: int = maxi(1, w.current_day() - 1)
-		var arch_res: Dictionary = led.archive_entries(arch_up_to, prune_r)
-		_assert_true(not arch_res.is_empty() and int(arch_res.get("segment_imbalance_raw", -1)) == 0, "觸發 Ledger A2 滾動封存應成功")
+		if arch_up_to > led.archived_entry_count():
+			var prune_r: int = maxi(1, w.current_day() - 1)
+			var arch_res: Dictionary = led.archive_entries(arch_up_to, prune_r)
+			_assert_true(not arch_res.is_empty() and int(arch_res.get("segment_imbalance_raw", -1)) == 0, "觸發 Ledger A2 滾動封存應成功")
 	_assert_true(led.archived_entry_count() > 0, "A2 滾動封存計數應 > 0")
 	return gs
 

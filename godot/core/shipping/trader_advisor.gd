@@ -677,14 +677,21 @@ static func _new_score_caches() -> Dictionary:
 # ================================================================ 步驟 1：提煉港口供需檔案
 
 ## 步驟 1：提煉各已知港口的穩定出口源、進口缺口與民生缺糧警戒貨種。
-static func extract_port_supply_demand_profiles(known_intels: Dictionary, config: Dictionary) -> Dictionary:
+static func extract_port_supply_demand_profiles(known_intels: Dictionary, config: Dictionary, shared_profile_cache: Variant = null, snap_ids: Variant = null) -> Dictionary:
 	var low_stock_days: Array = config["staple_feeder_low_stock_days"]
 	var staple_set: Dictionary = config["staple_good_ids"]
 	var profiles: Dictionary = {}
 	var cids: Array = known_intels.keys()
 	cids.sort()
+	var use_prof_cache: bool = (shared_profile_cache is Dictionary) and (snap_ids is Dictionary)
 	for cid in cids:
 		var intel: Dictionary = known_intels[cid]
+		var prof_key: int = 0
+		if use_prof_cache and (snap_ids as Dictionary).has(cid):
+			prof_key = int((snap_ids as Dictionary)[cid])
+			if (shared_profile_cache as Dictionary).has(prof_key):
+				profiles[cid] = (shared_profile_cache as Dictionary)[prof_key]
+				continue
 		var pm: Pricing = intel["price_model"]
 		var surplus_set: Dictionary = {}
 		var deficit_set: Dictionary = {}
@@ -734,7 +741,7 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 		deficit.sort()
 		staple_deficit.sort()
 		urgent_orders.sort()
-		profiles[cid] = {
+		var built_prof: Dictionary = {
 			"city_id": cid,
 			"surplus_goods": surplus,
 			"deficit_goods": deficit,
@@ -745,6 +752,9 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 			"staple_deficit_set": staple_deficit_set,
 			"urgent_buy_order_set": urgent_orders_set,
 		}
+		profiles[cid] = built_prof
+		if use_prof_cache and prof_key != 0:
+			(shared_profile_cache as Dictionary)[prof_key] = built_prof
 	return profiles
 
 
@@ -907,21 +917,33 @@ static func _build_leg_candidates(origin_intel: Dictionary, dest_intel: Dictiona
 	var orig_cost_cache: Variant = null
 	var dest_meta_cache: Variant = null
 	var dest_proj_cache: Variant = null
-	if caches != null:
-		var cdict: Dictionary = caches
-		if not cdict.has("orig_cost"):
-			cdict["orig_cost"] = {}
-		if not cdict.has("dest_meta"):
-			cdict["dest_meta"] = {}
-		if not cdict.has("dest_proj"):
-			cdict["dest_proj"] = {}
-		orig_cost_cache = cdict["orig_cost"]
-		dest_meta_cache = cdict["dest_meta"]
-		dest_proj_cache = cdict["dest_proj"]
 	var orig_city_id: String = origin_intel["city_id"]
 	var dest_proj_prefix: String = dest_city_id + KEY_SEP + str(travel_ticks) + KEY_SEP
 	var dest_meta_prefix: String = dest_city_id + KEY_SEP
 	var orig_cost_prefix: String = orig_city_id + KEY_SEP
+	if caches != null:
+		var cdict: Dictionary = caches
+		if cdict.has("shared_orig_cost") and cdict.has("snap_ids"):
+			var sid_map: Dictionary = cdict["snap_ids"]
+			if sid_map.has(orig_city_id) and sid_map.has(dest_city_id):
+				var osid: String = str(int(sid_map[orig_city_id]))
+				var dsid: String = str(int(sid_map[dest_city_id]))
+				orig_cost_cache = cdict["shared_orig_cost"]
+				dest_meta_cache = cdict["shared_dest_meta"]
+				dest_proj_cache = cdict["shared_dest_proj"]
+				orig_cost_prefix = osid + KEY_SEP
+				dest_meta_prefix = dsid + KEY_SEP
+				dest_proj_prefix = dsid + KEY_SEP + str(travel_ticks) + KEY_SEP
+		if orig_cost_cache == null:
+			if not cdict.has("orig_cost"):
+				cdict["orig_cost"] = {}
+			if not cdict.has("dest_meta"):
+				cdict["dest_meta"] = {}
+			if not cdict.has("dest_proj"):
+				cdict["dest_proj"] = {}
+			orig_cost_cache = cdict["orig_cost"]
+			dest_meta_cache = cdict["dest_meta"]
+			dest_proj_cache = cdict["dest_proj"]
 
 	var candidates: Array = []
 	for gid in origin_intel["tradable_goods"]:
@@ -1200,9 +1222,69 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 			if leg_cand_cache.has(cand_key):
 				ranked = leg_cand_cache[cand_key]
 			else:
-				ranked = _build_leg_candidates(
-					orig_intel, dest_intel, profiles.get(dest_id, null),
-					travel_ticks, archetype, current_tick, config, trade_memory, local_caches)
+				var shared_leg_cands: Variant = local_caches.get("shared_leg_cands", null)
+				var s_ids: Variant = local_caches.get("snap_ids", null)
+				var burn_ports: Variant = local_caches.get("burn_ports", null)
+				var dest_has_burn: bool = (burn_ports != null and (burn_ports as Dictionary).has(dest_id))
+				var shared_ckey: String = ""
+				var can_use_shared: bool = (
+					shared_leg_cands is Dictionary
+					and s_ids is Dictionary
+					and (s_ids as Dictionary).has(orig_id)
+					and (s_ids as Dictionary).has(dest_id)
+				)
+				if can_use_shared:
+					shared_ckey = "%d|%d|%d|%s" % [int((s_ids as Dictionary)[orig_id]), int((s_ids as Dictionary)[dest_id]), travel_ticks, archetype]
+				if can_use_shared and (shared_leg_cands as Dictionary).has(shared_ckey):
+					var base_ranked: Array = (shared_leg_cands as Dictionary)[shared_ckey]
+					if not dest_has_burn or base_ranked.is_empty():
+						ranked = base_ranked
+					else:
+						var adjusted: Array = []
+						adjusted.resize(base_ranked.size())
+						for ri in range(base_ranked.size()):
+							var row: Array = base_ranked[ri]
+							var bm: Array = burn_multiplier(trade_memory, dest_id, String(row[2]), current_tick, config)
+							if BigInt.is_one(bm[0]) and BigInt.is_one(bm[1]):
+								adjusted[ri] = row
+							else:
+								adjusted[ri] = [BigFrac.mul(row[0], bm), row[1], row[2], row[3], row[4]]
+						adjusted.sort_custom(func(a: Array, b: Array) -> bool:
+							var c: int = BigFrac.cmp(a[0], b[0])
+							if c != 0:
+								return c > 0
+							return String(a[2]) > String(b[2]))
+						ranked = adjusted
+				else:
+					if can_use_shared and dest_has_burn:
+						var base_r: Array = _build_leg_candidates(
+							orig_intel, dest_intel, profiles.get(dest_id, null),
+							travel_ticks, archetype, current_tick, config, null, local_caches)
+						(shared_leg_cands as Dictionary)[shared_ckey] = base_r
+						if base_r.is_empty():
+							ranked = base_r
+						else:
+							var adj2: Array = []
+							adj2.resize(base_r.size())
+							for ri2 in range(base_r.size()):
+								var row2: Array = base_r[ri2]
+								var bm2: Array = burn_multiplier(trade_memory, dest_id, String(row2[2]), current_tick, config)
+								if BigInt.is_one(bm2[0]) and BigInt.is_one(bm2[1]):
+									adj2[ri2] = row2
+								else:
+									adj2[ri2] = [BigFrac.mul(row2[0], bm2), row2[1], row2[2], row2[3], row2[4]]
+							adj2.sort_custom(func(a: Array, b: Array) -> bool:
+								var c: int = BigFrac.cmp(a[0], b[0])
+								if c != 0:
+									return c > 0
+								return String(a[2]) > String(b[2]))
+							ranked = adj2
+					else:
+						ranked = _build_leg_candidates(
+							orig_intel, dest_intel, profiles.get(dest_id, null),
+							travel_ticks, archetype, current_tick, config, trade_memory, local_caches)
+						if can_use_shared:
+							(shared_leg_cands as Dictionary)[shared_ckey] = ranked
 				leg_cand_cache[cand_key] = ranked
 			packed = _pack_leg_candidates(ranked, cap_bf)
 			leg_cache[leg_key] = packed
@@ -1407,7 +1489,7 @@ static func _has_same_keys(d1: Dictionary, arr: Array) -> bool:
 # ================================================================ 步驟 4：商會委任派班
 
 ## 步驟 4：依商會情報與船隊結構產生全商會「班輪＋機動」雙軌不重疊航線委任狀。
-static func assign_guild_mandates(_owner_key: String, archetype: String, home_port_id: Variant, fleets: Array, known_intels: Dictionary, distance_cells_by_pair: Dictionary, current_tick: int, config: Dictionary, existing_mandates: Variant = null, trade_memory: Variant = null, broken_fleet_ids: Dictionary = {}, shallow_port_ids: Dictionary = {}, lighterage_extra_stay_ticks: int = 0, lighterage_fee_per_deep_cap: Array = []) -> Dictionary:
+static func assign_guild_mandates(_owner_key: String, archetype: String, home_port_id: Variant, fleets: Array, known_intels: Dictionary, distance_cells_by_pair: Dictionary, current_tick: int, config: Dictionary, existing_mandates: Variant = null, trade_memory: Variant = null, broken_fleet_ids: Dictionary = {}, shallow_port_ids: Dictionary = {}, lighterage_extra_stay_ticks: int = 0, lighterage_fee_per_deep_cap: Array = [], shared_day_ctx: Variant = null) -> Dictionary:
 	if fleets.is_empty():
 		return {}
 
@@ -1418,11 +1500,35 @@ static func assign_guild_mandates(_owner_key: String, archetype: String, home_po
 			result[fid] = make_mandate(fid, ROLE_OPPORTUNIST_ROAMER, [], [], current_tick, 0, REASON_ROAMER_DISABLED)
 		return result
 
-	var profiles: Dictionary = extract_port_supply_demand_profiles(known_intels, config)
+	var shared_prof_cache: Variant = null
+	var shared_snap_ids: Variant = null
+	if shared_day_ctx is Dictionary:
+		var sd: Dictionary = shared_day_ctx
+		shared_prof_cache = sd.get("profile_cache", null)
+		shared_snap_ids = sd.get("snap_ids", null)
+	var profiles: Dictionary = extract_port_supply_demand_profiles(known_intels, config, shared_prof_cache, shared_snap_ids)
 	var known_port_ids: Array = known_intels.keys()
 	known_port_ids.sort()
 	var loop_pool_by_anchor: Dictionary = {}
 	var caches: Dictionary = _new_score_caches()
+	if shared_day_ctx is Dictionary:
+		var sd2: Dictionary = shared_day_ctx
+		caches["shared_leg_cands"] = sd2["shared_leg_cands"]
+		caches["shared_orig_cost"] = sd2["shared_orig_cost"]
+		caches["shared_dest_meta"] = sd2["shared_dest_meta"]
+		caches["shared_dest_proj"] = sd2["shared_dest_proj"]
+		caches["snap_ids"] = shared_snap_ids
+		var burn_ports: Dictionary = {}
+		if trade_memory != null and config["enable_burn_memory"]:
+			var recs: Dictionary = (trade_memory as Dictionary)["records_by_key"]
+			if not recs.is_empty():
+				var horizon_ticks: int = int(config["burn_memory_horizon_days"]) * int(config["ticks_per_day"])
+				for bk in recs:
+					var rec: Dictionary = recs[bk]
+					var age_t: int = current_tick - int(rec["last_burn_tick"])
+					if age_t >= 0 and age_t < horizon_ticks:
+						burn_ports[String(rec["port_id"])] = true
+		caches["burn_ports"] = burn_ports
 
 	var n_fleets: int = fleets.size()
 	var reuse_roles: bool = (

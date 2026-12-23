@@ -680,6 +680,20 @@ func inject_shareholder_capital(to_idx: int, amount_raw: int) -> Dictionary:
 
 
 func export_save_state() -> Dictionary:
+	var memo_dict: Array = []
+	var memo_lookup: Dictionary = {}
+	var memo_idx := PackedInt64Array()
+	var n_em: int = _e_memo.size()
+	memo_idx.resize(n_em)
+	for i in range(n_em):
+		var ms: String = _e_memo[i]
+		if memo_lookup.has(ms):
+			memo_idx[i] = int(memo_lookup[ms])
+		else:
+			var mid: int = memo_dict.size()
+			memo_dict.append(ms)
+			memo_lookup[ms] = mid
+			memo_idx[i] = mid
 	return {
 		"money_scale": money_scale,
 		"trader_allow_negative_buy": trader_allow_negative_buy,
@@ -698,7 +712,8 @@ func export_save_state() -> Dictionary:
 		"e_to": _e_to.duplicate(),
 		"e_amount": _e_amount.duplicate(),
 		"e_nature": _e_nature.duplicate(),
-		"e_memo": _e_memo.duplicate(),
+		"e_memo_dict": memo_dict,
+		"e_memo_idx": memo_idx,
 		"archived_entry_count": _archived_entry_count,
 		"wallet_net": _wallet_net,
 		"mars_net": _mars_net,
@@ -732,8 +747,24 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	var et: PackedInt64Array = st["e_to"]
 	var ea: PackedInt64Array = st["e_amount"]
 	var en: PackedInt64Array = st["e_nature"]
-	var em: PackedStringArray = st["e_memo"]
 	var n_ent: int = er.size()
+	var em := PackedStringArray()
+	if st.has("e_memo_dict") and st.has("e_memo_idx"):
+		var md_v: Array = st["e_memo_dict"] as Array
+		var mi_v: PackedInt64Array = st["e_memo_idx"] as PackedInt64Array
+		if mi_v.size() != n_ent:
+			return {"ok": false, "error": "Ledger e_memo_idx 長度不一致"}
+		em.resize(n_ent)
+		var md_sz: int = md_v.size()
+		for i in range(n_ent):
+			var mid: int = int(mi_v[i])
+			if mid < 0 or mid >= md_sz:
+				return {"ok": false, "error": "Ledger e_memo_idx 越界"}
+			em[i] = String(md_v[mid])
+	elif st.has("e_memo"):
+		em = st["e_memo"]
+	else:
+		return {"ok": false, "error": "Ledger 缺少 e_memo 欄位"}
 	if ec.size() != n_ent or ef.size() != n_ent or et.size() != n_ent or ea.size() != n_ent or en.size() != n_ent or em.size() != n_ent:
 		return {"ok": false, "error": "Ledger 分錄陣列長度不一致"}
 

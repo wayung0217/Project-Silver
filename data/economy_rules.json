@@ -2173,6 +2173,72 @@
       "unit": "件（>= 0）",
       "status": "規格已定",
       "source": "G15 §2.1"
+    },
+    "trader_ai_perf": {
+      "purpose": "G18 電腦商號 AI 算力降載總區段（TD-01 路線 A，Python 與 Godot 雙端 1:1 零浮點同步）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enabled": {
+      "purpose": "是否啟用 G18 商號 AI 降載排程、同 Tick 唯讀快取與確定性剪枝",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.idle_replan_cooldown_hours": {
+      "purpose": "電腦商號空船或無利可圖時之重新尋路冷卻間隔小時數（到港／卸貨／交單／修船出塢／新委任時立即歸零）",
+      "unit": "小時（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.advisor_replan_interval_days": {
+      "purpose": "25 家電腦商號顧問過日輪流重算長期環線之週期間隔天數（有閒置未分配船隊或船隊異動時允許當日補算）",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.max_fleet_evals_per_tick": {
+      "purpose": "單一小時 Tick 內最多允許幾艘電腦商號船隊執行完整路線重算（到港卸貨／修船／交單不受此限，避免開局同刻齊醒尖峰；0 表示不限）",
+      "unit": "艘船隊 / 小時（>= 0）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enable_tick_intel_cache": {
+      "purpose": "是否於單一 Tick 內共享唯讀港口行情與航程快取（該港發生實際成交時立即精準失效）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enable_fast_candidate_pruning": {
+      "purpose": "是否於昂貴雙端積分混裝前先執行確定性輕量無利剪枝與快篩預檢",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "save_retention": {
+      "purpose": "G18 存檔瘦身與防多年期膨脹滾動視窗上限（TD-02，純整數零浮點）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.ledger_retain_days": {
+      "purpose": "分類帳保留逐筆交易明細與備註之滾動天數（逾期分錄壓縮為期初彙總，總額與五大守恆 0 誤差）",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.city_expansion_max_events": {
+      "purpose": "城市動態擴建事件日誌最多保留之近期筆數（防多年期存檔無限膨脹）",
+      "unit": "筆（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.broker_macro_history_max_days": {
+      "purpose": "牙行宏觀價格環形序列保留之最大天數上限",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
     }
   },
   "maritime_network": {
@@ -2534,5 +2600,18 @@
     "zone_score_inner": 100,
     "zone_score_outer": 60,
     "zone_score_suburb": 40
+  },
+  "trader_ai_perf": {
+    "enabled": true,
+    "idle_replan_cooldown_hours": 12,
+    "advisor_replan_interval_days": 14,
+    "max_fleet_evals_per_tick": 1,
+    "enable_tick_intel_cache": true,
+    "enable_fast_candidate_pruning": true
+  },
+  "save_retention": {
+    "ledger_retain_days": 14,
+    "city_expansion_max_events": 120,
+    "broker_macro_history_max_days": 360
   }
 }

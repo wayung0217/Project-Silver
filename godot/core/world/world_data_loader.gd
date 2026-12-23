@@ -317,6 +317,47 @@ static func _parse_auto_route_rules(raw_ar: Variant) -> Dictionary:
 	return _ok(out)
 
 
+static func _parse_trader_ai_perf_rules(raw_tp: Variant) -> Dictionary:
+	if raw_tp == null:
+		return _ok(null)
+	if not (raw_tp is Dictionary):
+		return _err("trader_ai_perf 須為 JSON 物件")
+	var d: Dictionary = raw_tp
+	var out: Dictionary = {}
+	for bk in ["enabled", "enable_tick_intel_cache", "enable_fast_candidate_pruning"]:
+		if not d.has(bk):
+			return _err("trader_ai_perf 缺少必填參數: %s" % bk)
+		var br: Dictionary = parse_strict_bool(d[bk], "trader_ai_perf.%s" % bk)
+		if not br["ok"]:
+			return br
+		out[bk] = bool(br["value"])
+	for ik in ["idle_replan_cooldown_hours", "advisor_replan_interval_days", "max_fleet_evals_per_tick"]:
+		if not d.has(ik):
+			return _err("trader_ai_perf 缺少必填參數: %s" % ik)
+		var ir: Dictionary = parse_strict_int(d[ik], "trader_ai_perf.%s" % ik)
+		if not ir["ok"]:
+			return ir
+		out[ik] = int(ir["value"])
+	return _ok(out)
+
+
+static func _parse_save_retention_rules(raw_sr: Variant) -> Dictionary:
+	if raw_sr == null:
+		return _ok(null)
+	if not (raw_sr is Dictionary):
+		return _err("save_retention 須為 JSON 物件")
+	var d: Dictionary = raw_sr
+	var out: Dictionary = {}
+	for ik in ["ledger_retain_days", "city_expansion_max_events", "broker_macro_history_max_days"]:
+		if not d.has(ik):
+			return _err("save_retention 缺少必填參數: %s" % ik)
+		var ir: Dictionary = parse_strict_int(d[ik], "save_retention.%s" % ik)
+		if not ir["ok"]:
+			return ir
+		out[ik] = int(ir["value"])
+	return _ok(out)
+
+
 static func _parse_broker_intel_rules(raw_bi: Variant) -> Dictionary:
 	if raw_bi == null:
 		return _ok(null)
@@ -803,6 +844,12 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	var ar_r: Dictionary = _parse_auto_route_rules(raw.get("auto_route", null))
 	if not ar_r["ok"]:
 		return ar_r
+	var tp_r: Dictionary = _parse_trader_ai_perf_rules(raw.get("trader_ai_perf", null))
+	if not tp_r["ok"]:
+		return tp_r
+	var sr_r: Dictionary = _parse_save_retention_rules(raw.get("save_retention", null))
+	if not sr_r["ok"]:
+		return sr_r
 
 	var out: Dictionary = {
 		"schema_version": sv_r["value"],
@@ -818,6 +865,8 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"shipbuilding": sb_r["value"],
 		"land_rent": lr_r["value"],
 		"auto_route": ar_r["value"],
+		"trader_ai_perf": tp_r["value"],
+		"save_retention": sr_r["value"],
 		"maritime_network_raw": raw.get("maritime_network", null),
 		"polity_governance_raw": raw.get("polity_governance", null),
 		"official_procurement_raw": raw.get("official_procurement", null),

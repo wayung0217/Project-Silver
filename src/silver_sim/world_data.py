@@ -825,6 +825,29 @@ class EconomyRulesData:
     naval_combat_raw: Mapping[str, Any] | None = None
     pirate_director_raw: Mapping[str, Any] | None = None
     auto_route: AutoRouteRulesData | None = None
+    trader_ai_perf: TraderAIPerfRulesData | None = None
+    save_retention: SaveRetentionRulesData | None = None
+
+
+@dataclass(frozen=True)
+class TraderAIPerfRulesData:
+    """G18 電腦商號 AI 算力降載規則（從 economy_rules.json 載入，純整數零浮點）。"""
+
+    enabled: bool
+    idle_replan_cooldown_hours: int
+    advisor_replan_interval_days: int
+    max_fleet_evals_per_tick: int
+    enable_tick_intel_cache: bool
+    enable_fast_candidate_pruning: bool
+
+
+@dataclass(frozen=True)
+class SaveRetentionRulesData:
+    """G18 存檔瘦身與滾動保留視窗規則（從 economy_rules.json 載入，純整數零浮點）。"""
+
+    ledger_retain_days: int
+    city_expansion_max_events: int
+    broker_macro_history_max_days: int
 
 
 @dataclass(frozen=True)
@@ -1835,6 +1858,52 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         naval_combat_raw=raw.get("naval_combat"),
         pirate_director_raw=raw.get("pirate_director"),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
+        trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
+        save_retention=_parse_save_retention_rules(raw.get("save_retention")),
+    )
+
+
+def _parse_trader_ai_perf_rules(raw_tp: Any) -> TraderAIPerfRulesData | None:
+    if raw_tp is None:
+        return None
+    if not isinstance(raw_tp, Mapping):
+        raise ValueError("trader_ai_perf 須為 JSON 物件")
+
+    def _req_bool(key: str) -> bool:
+        if key not in raw_tp:
+            raise ValueError(f"trader_ai_perf 缺少必填參數: {key}")
+        return parse_strict_bool(raw_tp[key], field_name=f"trader_ai_perf.{key}")
+
+    def _req_int(key: str) -> int:
+        if key not in raw_tp:
+            raise ValueError(f"trader_ai_perf 缺少必填參數: {key}")
+        return parse_strict_int(raw_tp[key], field_name=f"trader_ai_perf.{key}")
+
+    return TraderAIPerfRulesData(
+        enabled=_req_bool("enabled"),
+        idle_replan_cooldown_hours=_req_int("idle_replan_cooldown_hours"),
+        advisor_replan_interval_days=_req_int("advisor_replan_interval_days"),
+        max_fleet_evals_per_tick=_req_int("max_fleet_evals_per_tick"),
+        enable_tick_intel_cache=_req_bool("enable_tick_intel_cache"),
+        enable_fast_candidate_pruning=_req_bool("enable_fast_candidate_pruning"),
+    )
+
+
+def _parse_save_retention_rules(raw_sr: Any) -> SaveRetentionRulesData | None:
+    if raw_sr is None:
+        return None
+    if not isinstance(raw_sr, Mapping):
+        raise ValueError("save_retention 須為 JSON 物件")
+
+    def _req_int(key: str) -> int:
+        if key not in raw_sr:
+            raise ValueError(f"save_retention 缺少必填參數: {key}")
+        return parse_strict_int(raw_sr[key], field_name=f"save_retention.{key}")
+
+    return SaveRetentionRulesData(
+        ledger_retain_days=_req_int("ledger_retain_days"),
+        city_expansion_max_events=_req_int("city_expansion_max_events"),
+        broker_macro_history_max_days=_req_int("broker_macro_history_max_days"),
     )
 
 
@@ -3459,6 +3528,22 @@ def _validate_rules(
             add_issue("rules.auto_route.market_sell_max_consumption_days 須 >= 0")
         if ar.unexplored_port_fallback_demand_qty < 0:
             add_issue("rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
+    if rules.trader_ai_perf is not None:
+        tp = rules.trader_ai_perf
+        if tp.idle_replan_cooldown_hours < 1:
+            add_issue("rules.trader_ai_perf.idle_replan_cooldown_hours 須 >= 1")
+        if tp.advisor_replan_interval_days < 1:
+            add_issue("rules.trader_ai_perf.advisor_replan_interval_days 須 >= 1")
+        if tp.max_fleet_evals_per_tick < 0:
+            add_issue("rules.trader_ai_perf.max_fleet_evals_per_tick 須 >= 0")
+    if rules.save_retention is not None:
+        sr = rules.save_retention
+        if sr.ledger_retain_days < 1:
+            add_issue("rules.save_retention.ledger_retain_days 須 >= 1")
+        if sr.city_expansion_max_events < 1:
+            add_issue("rules.save_retention.city_expansion_max_events 須 >= 1")
+        if sr.broker_macro_history_max_days < 1:
+            add_issue("rules.save_retention.broker_macro_history_max_days 須 >= 1")
     if rules.broker_intel is not None:
         bi = rules.broker_intel
         if bi.reversion_horizon_days < 1:
@@ -5262,6 +5347,34 @@ def build_world_from_data(
             rules.trader_stop_loss_max_relocation_voyage_ticks
         ),
         stop_loss_dust_clear_ratio=rules.trader_stop_loss_dust_clear_ratio,
+        perf_enabled=(
+            rules.trader_ai_perf.enabled if rules.trader_ai_perf is not None else False
+        ),
+        perf_idle_replan_cooldown_hours=(
+            rules.trader_ai_perf.idle_replan_cooldown_hours
+            if rules.trader_ai_perf is not None
+            else 0
+        ),
+        perf_advisor_replan_interval_days=(
+            rules.trader_ai_perf.advisor_replan_interval_days
+            if rules.trader_ai_perf is not None
+            else 0
+        ),
+        perf_max_fleet_evals_per_tick=(
+            rules.trader_ai_perf.max_fleet_evals_per_tick
+            if rules.trader_ai_perf is not None
+            else 0
+        ),
+        perf_enable_tick_intel_cache=(
+            rules.trader_ai_perf.enable_tick_intel_cache
+            if rules.trader_ai_perf is not None
+            else False
+        ),
+        perf_enable_fast_candidate_pruning=(
+            rules.trader_ai_perf.enable_fast_candidate_pruning
+            if rules.trader_ai_perf is not None
+            else False
+        ),
     )
 
     use_broker_intel = (

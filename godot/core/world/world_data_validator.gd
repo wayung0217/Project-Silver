@@ -454,6 +454,24 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		if int(bi["macro_stats_stale_age_days"]) < MIN_POSITIVE_INT:
 			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_stale_age_days 須 >= 1")
 
+	if rules.get("trader_ai_perf", null) != null:
+		var tp: Dictionary = rules["trader_ai_perf"]
+		if int(tp["idle_replan_cooldown_hours"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.idle_replan_cooldown_hours 須 >= 1")
+		if int(tp["advisor_replan_interval_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.advisor_replan_interval_days 須 >= 1")
+		if int(tp["max_fleet_evals_per_tick"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.max_fleet_evals_per_tick 須 >= 0")
+
+	if rules.get("save_retention", null) != null:
+		var sr: Dictionary = rules["save_retention"]
+		if int(sr["ledger_retain_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.ledger_retain_days 須 >= 1")
+		if int(sr["city_expansion_max_events"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.city_expansion_max_events 須 >= 1")
+		if int(sr["broker_macro_history_max_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.broker_macro_history_max_days 須 >= 1")
+
 	if rules.get("trader_advisor", null) != null:
 		var ta: Dictionary = rules["trader_advisor"]
 		if int(ta["review_interval_days"]) < MIN_POSITIVE_INT:

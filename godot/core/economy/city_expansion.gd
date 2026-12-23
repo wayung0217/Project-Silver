@@ -2149,13 +2149,67 @@ func on_daily_settlement_step9(
 	return {"ok": true}
 
 
+static func _ce_pack_bf(bf: Array) -> Array:
+	var rbf: Array = BigFrac.make(bf[0] as PackedInt64Array, bf[1] as PackedInt64Array)
+	var n: PackedInt64Array = rbf[0]
+	var d: PackedInt64Array = rbf[1]
+	var nv: Variant = int(n[0]) * int(n[1]) if (n.size() == 2 and int(n[1]) <= Int128Math.INT64_MAX) else n.duplicate()
+	var dv: Variant = int(d[0]) * int(d[1]) if (d.size() == 2 and int(d[1]) <= Int128Math.INT64_MAX) else d.duplicate()
+	return [nv, dv]
+
+
+static func _ce_unpack_bf(nv: Variant, dv: Variant) -> Array:
+	var nb: PackedInt64Array = BigInt.from_int(int(nv)) if typeof(nv) == TYPE_INT else (nv as PackedInt64Array)
+	var db: PackedInt64Array = BigInt.from_int(int(dv)) if typeof(dv) == TYPE_INT else (dv as PackedInt64Array)
+	return BigFrac.make(nb, db)
+
+
 func export_save_state() -> Dictionary:
+	var gl_out: Dictionary = {}
+	for cid in _group_loss_history:
+		var cmap: Dictionary = _group_loss_history[cid]
+		var cmap_out: Dictionary = {}
+		for gk in cmap:
+			var dq: Array = cmap[gk]
+			if dq.is_empty():
+				continue
+			var rows: Array = []
+			rows.resize(dq.size())
+			for i in range(dq.size()):
+				var rec: Dictionary = dq[i]
+				var pp: Array = _ce_pack_bf(rec["actual_profit"] as Array)
+				rows[i] = [int(rec["day_index"]), pp[0], pp[1], 1 if bool(rec["is_mild_loss"]) else 0, 1 if bool(rec["is_severe_loss"]) else 0]
+			cmap_out[gk] = rows
+		if not cmap_out.is_empty():
+			gl_out[cid] = cmap_out
+	var gs_out: Dictionary = {}
+	for cid in _good_signal_history:
+		var smap: Dictionary = _good_signal_history[cid]
+		var smap_out: Dictionary = {}
+		for gid in smap:
+			var gdq: Array = smap[gid]
+			if gdq.is_empty():
+				continue
+			var srows: Array = []
+			srows.resize(gdq.size() * 5)
+			for i in range(gdq.size()):
+				var srec: Dictionary = gdq[i]
+				var sp: Array = _ce_pack_bf(srec["price"] as Array)
+				var b_off: int = i * 5
+				srows[b_off] = int(srec["day_index"])
+				srows[b_off + 1] = sp[0]
+				srows[b_off + 2] = sp[1]
+				srows[b_off + 3] = int(srec["band"])
+				srows[b_off + 4] = int(srec["stock_raw"])
+			smap_out[gid] = srows
+		if not smap_out.is_empty():
+			gs_out[cid] = smap_out
 	return {
 		"stagger_seed": _stagger_seed,
 		"phases_initialized": _phases_initialized,
 		"city_phases": _city_phases.duplicate(true),
-		"group_loss_history": _group_loss_history.duplicate(true),
-		"good_signal_history": _good_signal_history.duplicate(true),
+		"group_loss_history": gl_out,
+		"good_signal_history": gs_out,
 		"last_step_down_by_city_good": _last_step_down_by_city_good.duplicate(true),
 		"last_step_up_by_city_good": _last_step_up_by_city_good.duplicate(true),
 		"last_ws_full_or_start_by_city_good": _last_ws_full_or_start_by_city_good.duplicate(true),
@@ -2170,8 +2224,64 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_stagger_seed = int(st["stagger_seed"])
 	_phases_initialized = bool(st["phases_initialized"])
 	_city_phases = (st["city_phases"] as Dictionary).duplicate(true)
-	_group_loss_history = (st["group_loss_history"] as Dictionary).duplicate(true)
-	_good_signal_history = (st["good_signal_history"] as Dictionary).duplicate(true)
+	_group_loss_history = {}
+	var gl_in: Dictionary = st.get("group_loss_history", {}) as Dictionary
+	for cid in gl_in:
+		var cmap_in: Dictionary = gl_in[cid]
+		var cmap_out: Dictionary = {}
+		for gk in cmap_in:
+			var dq_in: Array = cmap_in[gk]
+			var dq_out: Array = []
+			dq_out.resize(dq_in.size())
+			for i in range(dq_in.size()):
+				var entry: Variant = dq_in[i]
+				if entry is Array:
+					var ea: Array = entry
+					dq_out[i] = {
+						"day_index": int(ea[0]),
+						"actual_profit": _ce_unpack_bf(ea[1], ea[2]),
+						"is_mild_loss": int(ea[3]) != 0,
+						"is_severe_loss": int(ea[4]) != 0,
+					}
+				else:
+					dq_out[i] = (entry as Dictionary).duplicate(true)
+			cmap_out[gk] = dq_out
+		_group_loss_history[cid] = cmap_out
+	_good_signal_history = {}
+	var gs_in: Dictionary = st.get("good_signal_history", {}) as Dictionary
+	for cid in gs_in:
+		var smap_in: Dictionary = gs_in[cid]
+		var smap_out: Dictionary = {}
+		for gid in smap_in:
+			var gdq_in: Array = smap_in[gid]
+			var gdq_out: Array = []
+			if not gdq_in.is_empty() and not (gdq_in[0] is Array) and not (gdq_in[0] is Dictionary):
+				var cnt: int = gdq_in.size() / 5
+				gdq_out.resize(cnt)
+				for i in range(cnt):
+					var bo: int = i * 5
+					gdq_out[i] = {
+						"day_index": int(gdq_in[bo]),
+						"price": _ce_unpack_bf(gdq_in[bo + 1], gdq_in[bo + 2]),
+						"band": int(gdq_in[bo + 3]),
+						"stock_raw": int(gdq_in[bo + 4]),
+					}
+			else:
+				gdq_out.resize(gdq_in.size())
+				for i in range(gdq_in.size()):
+					var sentry: Variant = gdq_in[i]
+					if sentry is Array:
+						var sa: Array = sentry
+						gdq_out[i] = {
+							"day_index": int(sa[0]),
+							"price": _ce_unpack_bf(sa[1], sa[2]),
+							"band": int(sa[3]),
+							"stock_raw": int(sa[4]),
+						}
+					else:
+						gdq_out[i] = (sentry as Dictionary).duplicate(true)
+			smap_out[gid] = gdq_out
+		_good_signal_history[cid] = smap_out
 	_last_step_down_by_city_good = (st["last_step_down_by_city_good"] as Dictionary).duplicate(true)
 	_last_step_up_by_city_good = (st["last_step_up_by_city_good"] as Dictionary).duplicate(true)
 	_last_ws_full_or_start_by_city_good = (st["last_ws_full_or_start_by_city_good"] as Dictionary).duplicate(true)
