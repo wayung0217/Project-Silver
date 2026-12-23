@@ -12204,3 +12204,112 @@ func build_broker_guild_trade_circles() -> Array:
 			"members": members,
 		})
 	return out
+
+
+# ================================================================ G17A 實體棋盤與三階段築城 UI 查詢門面
+
+func city_wall_stage(city_id: String) -> int:
+	if _world == null or city_id.is_empty():
+		return 0
+	return _world.city_wall_stage_of(city_id)
+
+
+func city_wall_stage_label_zh(wall_stage: int) -> String:
+	if wall_stage >= 2:
+		return "雙重城垣"
+	if wall_stage == 1:
+		return "單重內城"
+	return "無牆聚落"
+
+
+func active_wall_project_for_city(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var pp = _world.port_project_manager()
+	if pp == null:
+		return {}
+	var plist: Array = pp.list_projects(city_id, null)
+	for p_v in plist:
+		var p: Dictionary = p_v
+		var pt: String = String(p.get("project_type", ""))
+		if pt != "wall_to_inner" and pt != "wall_to_outer":
+			continue
+		var st: String = String(p.get("status", ""))
+		if st == "GATHERING_MATERIALS" or st == "BUILDING":
+			return p.duplicate(true)
+	return {}
+
+
+func city_grid_snapshot(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	_world.sync_city_grid_from_sim(city_id)
+	var g = _world.city_grid_of(city_id)
+	if g == null:
+		return {}
+	var is_live: bool = (not docked_player_fleets_at(city_id).is_empty()) or _world.has_player_warehouse(city_id, _player_id)
+	var active_wall: Dictionary = active_wall_project_for_city(city_id)
+	var b_list: Array = []
+	var bkeys: Array = g.buildings.keys()
+	bkeys.sort()
+	for bk_v in bkeys:
+		var b: Dictionary = (g.buildings[bk_v] as Dictionary).duplicate(true)
+		# 三級戰爭迷霧：無駐船／無商棧之外港僅保留公開外觀與歸屬類別，不外露內部工地細節與私密代號
+		if not is_live and String(b.get("owner_id", "")) != _player_id:
+			b["owner_label_zh"] = "地方坊肆"
+			b["fog_masked"] = true
+		else:
+			var oid: String = String(b.get("owner_id", "city"))
+			b["owner_label_zh"] = "本號產業" if oid == _player_id else ("官府公署" if oid == "city" else "地方坊肆")
+			b["fog_masked"] = false
+		b_list.append(b)
+	var r_list: Array = []
+	var rkeys: Array = g.roads.keys()
+	rkeys.sort()
+	for rk_v in rkeys:
+		var rk: int = int(rk_v)
+		r_list.append({
+			"gx": rk & 0xFFFF,
+			"gy": rk >> 16,
+			"style": String(g.roads[rk]),
+		})
+	return {
+		"city_id": city_id,
+		"template": g.template,
+		"wall_stage": g.wall_stage,
+		"wall_stage_label_zh": city_wall_stage_label_zh(g.wall_stage),
+		"is_live": is_live,
+		"active_wall_project": active_wall,
+		"buildings": b_list,
+		"roads": r_list,
+		"walled_fill_pct": g.walled_buildable_fill_pct(),
+	}
+
+
+func plan_city_building_placement(
+		city_id: String,
+		kind: String,
+		sub_id: String,
+		gx: int,
+		gy: int,
+		w: int = 2,
+		h: int = 2,
+		good_id: String = "",
+		policy_override: String = "") -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {"ok": false, "error": "world_not_ready"}
+	return _world.plan_city_building_placement(city_id, kind, sub_id, gx, gy, w, h, good_id, policy_override)
+
+
+func start_wall_project(city_id: String, project_type: String, sponsor_is_treasury: bool = true) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {"ok": false, "error": "world_not_ready"}
+	if project_type != "wall_to_inner" and project_type != "wall_to_outer":
+		return {"ok": false, "error": "invalid_wall_project_type"}
+	if sponsor_is_treasury:
+		var sim = _world.get_city(city_id)
+		if sim == null:
+			return {"ok": false, "error": "city_not_found"}
+		return _world.start_port_project(sim.municipal_treasury_account(), city_id, project_type)
+	return _world.start_port_project(_player_account_ref, city_id, project_type)
+

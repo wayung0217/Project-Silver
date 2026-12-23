@@ -1,0 +1,8695 @@
+{
+  "schema_version": 1,
+  "status": "approved_g17a",
+  "description": "18港明代城內景標準2:1等角棋盤地貌模板、中央廣場保留區、雙重城垣走廊與泊位純整數設定（嚴禁浮點數）",
+  "grid": {
+    "canvas_width": 3200,
+    "canvas_height": 2400,
+    "cols": 46,
+    "rows": 46,
+    "tile_w": 128,
+    "tile_h": 64,
+    "iso_step_x": 64,
+    "iso_step_y": 32,
+    "origin_x": 1600,
+    "origin_y": -504,
+    "ward_net_w": 4,
+    "ward_net_h": 6,
+    "ward_period_x": 5,
+    "ward_period_y": 7
+  },
+  "workshop_asset_by_good": {
+    "rice": "City_Ming_Wks_T1_Rice_2x2",
+    "salt": "City_Ming_Wks_T1_Salt_2x2",
+    "tea": "City_Ming_Wks_T1_Tea_2x2",
+    "sugar": "City_Ming_Wks_T2_Sugar_2x2",
+    "timber": "City_Ming_Wks_T1_Lumber_2x2",
+    "bricks": "City_Ming_Wks_T1_Brick_2x2",
+    "ore": "City_Ming_Wks_T1_Ore_2x2",
+    "hemp": "City_Ming_Wks_T1_Hemp_2x2",
+    "raw_silk": "City_Ming_Wks_T1_RawSilk_2x2",
+    "spices": "City_Ming_Wks_T1_Spice_2x2",
+    "meat": "City_Ming_Wks_T1_Meat_2x2",
+    "liquor": "City_Ming_Wks_T2_Wine_2x2",
+    "tools": "City_Ming_Wks_T2_Tool_2x2",
+    "cloth": "City_Ming_Wks_T2_Cloth_2x2",
+    "tung_oil": "City_Ming_Wks_T1_TungOil_2x2",
+    "weapons": "City_Ming_Wks_T2_Weapons_2x2",
+    "porcelain": "City_Ming_Wks_T3_Porcelain_2x2",
+    "silk": "City_Ming_Wks_T3_Silk_2x2",
+    "lacquerware": "City_Ming_Wks_T3_Lacquer_2x2",
+    "cannons": "City_Ming_Wks_T3_Cannons_2x2"
+  },
+  "light_industry_goods": [
+    "tea",
+    "raw_silk",
+    "cloth",
+    "silk",
+    "porcelain",
+    "lacquerware",
+    "sugar",
+    "liquor",
+    "tools"
+  ],
+  "port_template_map": {
+    "dengzhou": {
+      "template_id": "DeepBay_SW",
+      "initial_wall_stage": 1
+    },
+    "ningbo": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 1
+    },
+    "yuegang": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 1
+    },
+    "hongkong": {
+      "template_id": "DeepBay_SW",
+      "initial_wall_stage": 0
+    },
+    "yazhou": {
+      "template_id": "DeepBay_SW",
+      "initial_wall_stage": 0
+    },
+    "busan": {
+      "template_id": "DeepBay_SW",
+      "initial_wall_stage": 0
+    },
+    "naha": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 0
+    },
+    "anping": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 0
+    },
+    "sakai": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 0
+    },
+    "nagasaki": {
+      "template_id": "DeepBay_SW",
+      "initial_wall_stage": 1
+    },
+    "hoian": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 0
+    },
+    "ayutthaya": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 1
+    },
+    "brunei": {
+      "template_id": "ShallowRiver_SW",
+      "initial_wall_stage": 0
+    },
+    "makassar": {
+      "template_id": "DeepBay_SE",
+      "initial_wall_stage": 0
+    },
+    "aceh": {
+      "template_id": "DeepBay_SE",
+      "initial_wall_stage": 0
+    },
+    "manila": {
+      "template_id": "DeepBay_SE",
+      "initial_wall_stage": 1
+    },
+    "melaka": {
+      "template_id": "DeepBay_SE",
+      "initial_wall_stage": 1
+    },
+    "batavia": {
+      "template_id": "DeepBay_SE",
+      "initial_wall_stage": 1
+    }
+  },
+  "templates": {
+    "DeepBay_SW": {
+      "template_id": "DeepBay_SW",
+      "map_asset_key": "City_Ming_Map_DeepBay_SW",
+      "default_dock_asset_key": "City_Ming_Core_Dock_Deep_3x3",
+      "waterfront_side": "SW",
+      "water_axis": "gy",
+      "water_min_index": 39,
+      "quay_index": 38,
+      "zone_a_rect": {
+        "gx_min": 19,
+        "gx_max": 33,
+        "gy_min": 22,
+        "gy_max": 37
+      },
+      "zone_b_rect": {
+        "gx_min": 15,
+        "gx_max": 36,
+        "gy_min": 15,
+        "gy_max": 37
+      },
+      "wall_corridor_inner": [
+        [
+          18,
+          21
+        ],
+        [
+          19,
+          21
+        ],
+        [
+          20,
+          21
+        ],
+        [
+          21,
+          21
+        ],
+        [
+          22,
+          21
+        ],
+        [
+          23,
+          21
+        ],
+        [
+          24,
+          21
+        ],
+        [
+          25,
+          21
+        ],
+        [
+          26,
+          21
+        ],
+        [
+          27,
+          21
+        ],
+        [
+          28,
+          21
+        ],
+        [
+          29,
+          21
+        ],
+        [
+          30,
+          21
+        ],
+        [
+          31,
+          21
+        ],
+        [
+          32,
+          21
+        ],
+        [
+          33,
+          21
+        ],
+        [
+          34,
+          21
+        ],
+        [
+          18,
+          22
+        ],
+        [
+          34,
+          22
+        ],
+        [
+          18,
+          23
+        ],
+        [
+          34,
+          23
+        ],
+        [
+          18,
+          24
+        ],
+        [
+          34,
+          24
+        ],
+        [
+          18,
+          25
+        ],
+        [
+          34,
+          25
+        ],
+        [
+          18,
+          26
+        ],
+        [
+          34,
+          26
+        ],
+        [
+          18,
+          27
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          18,
+          28
+        ],
+        [
+          34,
+          28
+        ],
+        [
+          18,
+          29
+        ],
+        [
+          34,
+          29
+        ],
+        [
+          18,
+          30
+        ],
+        [
+          34,
+          30
+        ],
+        [
+          18,
+          31
+        ],
+        [
+          34,
+          31
+        ],
+        [
+          18,
+          32
+        ],
+        [
+          34,
+          32
+        ],
+        [
+          18,
+          33
+        ],
+        [
+          34,
+          33
+        ],
+        [
+          18,
+          34
+        ],
+        [
+          34,
+          34
+        ],
+        [
+          18,
+          35
+        ],
+        [
+          34,
+          35
+        ],
+        [
+          18,
+          36
+        ],
+        [
+          34,
+          36
+        ],
+        [
+          18,
+          37
+        ],
+        [
+          34,
+          37
+        ]
+      ],
+      "wall_corridor_inner_corners": [
+        [
+          18,
+          21
+        ],
+        [
+          34,
+          21
+        ],
+        [
+          18,
+          37
+        ],
+        [
+          34,
+          37
+        ]
+      ],
+      "wall_corridor_outer": [
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          14
+        ],
+        [
+          16,
+          14
+        ],
+        [
+          17,
+          14
+        ],
+        [
+          18,
+          14
+        ],
+        [
+          19,
+          14
+        ],
+        [
+          20,
+          14
+        ],
+        [
+          21,
+          14
+        ],
+        [
+          22,
+          14
+        ],
+        [
+          23,
+          14
+        ],
+        [
+          24,
+          14
+        ],
+        [
+          25,
+          14
+        ],
+        [
+          26,
+          14
+        ],
+        [
+          27,
+          14
+        ],
+        [
+          28,
+          14
+        ],
+        [
+          29,
+          14
+        ],
+        [
+          30,
+          14
+        ],
+        [
+          31,
+          14
+        ],
+        [
+          32,
+          14
+        ],
+        [
+          33,
+          14
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          35,
+          14
+        ],
+        [
+          36,
+          14
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          14,
+          15
+        ],
+        [
+          37,
+          15
+        ],
+        [
+          14,
+          16
+        ],
+        [
+          37,
+          16
+        ],
+        [
+          14,
+          17
+        ],
+        [
+          37,
+          17
+        ],
+        [
+          14,
+          18
+        ],
+        [
+          37,
+          18
+        ],
+        [
+          14,
+          19
+        ],
+        [
+          37,
+          19
+        ],
+        [
+          14,
+          20
+        ],
+        [
+          37,
+          20
+        ],
+        [
+          14,
+          21
+        ],
+        [
+          37,
+          21
+        ],
+        [
+          14,
+          22
+        ],
+        [
+          37,
+          22
+        ],
+        [
+          14,
+          23
+        ],
+        [
+          37,
+          23
+        ],
+        [
+          14,
+          24
+        ],
+        [
+          37,
+          24
+        ],
+        [
+          14,
+          25
+        ],
+        [
+          37,
+          25
+        ],
+        [
+          14,
+          26
+        ],
+        [
+          37,
+          26
+        ],
+        [
+          14,
+          27
+        ],
+        [
+          37,
+          27
+        ],
+        [
+          14,
+          28
+        ],
+        [
+          37,
+          28
+        ],
+        [
+          14,
+          29
+        ],
+        [
+          37,
+          29
+        ],
+        [
+          14,
+          30
+        ],
+        [
+          37,
+          30
+        ],
+        [
+          14,
+          31
+        ],
+        [
+          37,
+          31
+        ],
+        [
+          14,
+          32
+        ],
+        [
+          37,
+          32
+        ],
+        [
+          14,
+          33
+        ],
+        [
+          37,
+          33
+        ],
+        [
+          14,
+          34
+        ],
+        [
+          37,
+          34
+        ],
+        [
+          14,
+          35
+        ],
+        [
+          37,
+          35
+        ],
+        [
+          14,
+          36
+        ],
+        [
+          37,
+          36
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "wall_corridor_outer_corners": [
+        [
+          14,
+          14
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "gate_slots_inner": [
+        {
+          "gx": 25,
+          "gy": 20,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              25,
+              21
+            ],
+            [
+              26,
+              21
+            ]
+          ]
+        },
+        {
+          "gx": 17,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              18,
+              29
+            ],
+            [
+              18,
+              30
+            ]
+          ]
+        },
+        {
+          "gx": 34,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              34,
+              29
+            ],
+            [
+              34,
+              30
+            ]
+          ]
+        }
+      ],
+      "gate_slots_outer": [
+        {
+          "gx": 25,
+          "gy": 13,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              25,
+              14
+            ],
+            [
+              26,
+              14
+            ]
+          ]
+        },
+        {
+          "gx": 13,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              14,
+              29
+            ],
+            [
+              14,
+              30
+            ]
+          ]
+        },
+        {
+          "gx": 37,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              37,
+              29
+            ],
+            [
+              37,
+              30
+            ]
+          ]
+        }
+      ],
+      "plaza_reserved": [
+        [
+          23,
+          28
+        ],
+        [
+          24,
+          28
+        ],
+        [
+          25,
+          28
+        ],
+        [
+          26,
+          28
+        ],
+        [
+          27,
+          28
+        ],
+        [
+          28,
+          28
+        ],
+        [
+          23,
+          29
+        ],
+        [
+          24,
+          29
+        ],
+        [
+          25,
+          29
+        ],
+        [
+          26,
+          29
+        ],
+        [
+          27,
+          29
+        ],
+        [
+          28,
+          29
+        ],
+        [
+          23,
+          30
+        ],
+        [
+          24,
+          30
+        ],
+        [
+          25,
+          30
+        ],
+        [
+          26,
+          30
+        ],
+        [
+          27,
+          30
+        ],
+        [
+          28,
+          30
+        ],
+        [
+          23,
+          31
+        ],
+        [
+          24,
+          31
+        ],
+        [
+          25,
+          31
+        ],
+        [
+          26,
+          31
+        ],
+        [
+          27,
+          31
+        ],
+        [
+          28,
+          31
+        ],
+        [
+          23,
+          32
+        ],
+        [
+          24,
+          32
+        ],
+        [
+          25,
+          32
+        ],
+        [
+          26,
+          32
+        ],
+        [
+          27,
+          32
+        ],
+        [
+          28,
+          32
+        ],
+        [
+          23,
+          33
+        ],
+        [
+          24,
+          33
+        ],
+        [
+          25,
+          33
+        ],
+        [
+          26,
+          33
+        ],
+        [
+          27,
+          33
+        ],
+        [
+          28,
+          33
+        ]
+      ],
+      "civic_buildings": [
+        {
+          "id": "bldg_dock",
+          "kind": "dock",
+          "sub_id": "dock",
+          "gx": 25,
+          "gy": 36,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Dock_Deep_3x3"
+        },
+        {
+          "id": "bldg_shipyard",
+          "kind": "shipyard",
+          "sub_id": "shipyard",
+          "gx": 19,
+          "gy": 36,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
+        },
+        {
+          "id": "bldg_yamen",
+          "kind": "yamen",
+          "sub_id": "yamen",
+          "gx": 25,
+          "gy": 24,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Yamen_3x3"
+        },
+        {
+          "id": "bldg_market",
+          "kind": "market",
+          "sub_id": "market",
+          "gx": 30,
+          "gy": 28,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Market_3x3"
+        },
+        {
+          "id": "bldg_broker",
+          "kind": "broker",
+          "sub_id": "broker",
+          "gx": 20,
+          "gy": 28,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Broker_2x2"
+        },
+        {
+          "id": "bldg_tavern",
+          "kind": "tavern",
+          "sub_id": "tavern",
+          "gx": 20,
+          "gy": 31,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Tavern_2x2"
+        }
+      ],
+      "plaza_props": [
+        {
+          "id": "plaza_well_1",
+          "kind": "prop",
+          "sub_id": "well",
+          "gx": 25,
+          "gy": 30,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Props_Well_1x1"
+        },
+        {
+          "id": "plaza_pine_1",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 23,
+          "gy": 28,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_Pine_1x1"
+        },
+        {
+          "id": "plaza_pine_2",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 28,
+          "gy": 33,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_WillowBamboo_1x1"
+        }
+      ],
+      "initial_roads": [
+        {
+          "gx": 11,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 12,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 13,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 14,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 15,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 15,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 16,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 16,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 17,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 17,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 18,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 18,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 20,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 20,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 21,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 21,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 11,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 12,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 13,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 14,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 15,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 16,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 17,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 18,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 19,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 20,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 21,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 36,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 36,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 37,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 38,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 39,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 40,
+          "gy": 29,
+          "style": "suburb"
+        }
+      ],
+      "water_cells": [
+        [
+          0,
+          39
+        ],
+        [
+          1,
+          39
+        ],
+        [
+          2,
+          39
+        ],
+        [
+          3,
+          39
+        ],
+        [
+          4,
+          39
+        ],
+        [
+          5,
+          39
+        ],
+        [
+          6,
+          39
+        ],
+        [
+          7,
+          39
+        ],
+        [
+          8,
+          39
+        ],
+        [
+          9,
+          39
+        ],
+        [
+          10,
+          39
+        ],
+        [
+          11,
+          39
+        ],
+        [
+          12,
+          39
+        ],
+        [
+          13,
+          39
+        ],
+        [
+          14,
+          39
+        ],
+        [
+          15,
+          39
+        ],
+        [
+          16,
+          39
+        ],
+        [
+          17,
+          39
+        ],
+        [
+          18,
+          39
+        ],
+        [
+          19,
+          39
+        ],
+        [
+          20,
+          39
+        ],
+        [
+          21,
+          39
+        ],
+        [
+          22,
+          39
+        ],
+        [
+          23,
+          39
+        ],
+        [
+          24,
+          39
+        ],
+        [
+          25,
+          39
+        ],
+        [
+          26,
+          39
+        ],
+        [
+          27,
+          39
+        ],
+        [
+          28,
+          39
+        ],
+        [
+          29,
+          39
+        ],
+        [
+          30,
+          39
+        ],
+        [
+          31,
+          39
+        ],
+        [
+          32,
+          39
+        ],
+        [
+          33,
+          39
+        ],
+        [
+          34,
+          39
+        ],
+        [
+          35,
+          39
+        ],
+        [
+          36,
+          39
+        ],
+        [
+          37,
+          39
+        ],
+        [
+          38,
+          39
+        ],
+        [
+          39,
+          39
+        ],
+        [
+          40,
+          39
+        ],
+        [
+          41,
+          39
+        ],
+        [
+          42,
+          39
+        ],
+        [
+          43,
+          39
+        ],
+        [
+          44,
+          39
+        ],
+        [
+          45,
+          39
+        ],
+        [
+          0,
+          40
+        ],
+        [
+          1,
+          40
+        ],
+        [
+          2,
+          40
+        ],
+        [
+          3,
+          40
+        ],
+        [
+          4,
+          40
+        ],
+        [
+          5,
+          40
+        ],
+        [
+          6,
+          40
+        ],
+        [
+          7,
+          40
+        ],
+        [
+          8,
+          40
+        ],
+        [
+          9,
+          40
+        ],
+        [
+          10,
+          40
+        ],
+        [
+          11,
+          40
+        ],
+        [
+          12,
+          40
+        ],
+        [
+          13,
+          40
+        ],
+        [
+          14,
+          40
+        ],
+        [
+          15,
+          40
+        ],
+        [
+          16,
+          40
+        ],
+        [
+          17,
+          40
+        ],
+        [
+          18,
+          40
+        ],
+        [
+          19,
+          40
+        ],
+        [
+          20,
+          40
+        ],
+        [
+          21,
+          40
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          23,
+          40
+        ],
+        [
+          24,
+          40
+        ],
+        [
+          25,
+          40
+        ],
+        [
+          26,
+          40
+        ],
+        [
+          27,
+          40
+        ],
+        [
+          28,
+          40
+        ],
+        [
+          29,
+          40
+        ],
+        [
+          30,
+          40
+        ],
+        [
+          31,
+          40
+        ],
+        [
+          32,
+          40
+        ],
+        [
+          33,
+          40
+        ],
+        [
+          34,
+          40
+        ],
+        [
+          35,
+          40
+        ],
+        [
+          36,
+          40
+        ],
+        [
+          37,
+          40
+        ],
+        [
+          38,
+          40
+        ],
+        [
+          39,
+          40
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          41,
+          40
+        ],
+        [
+          42,
+          40
+        ],
+        [
+          43,
+          40
+        ],
+        [
+          44,
+          40
+        ],
+        [
+          45,
+          40
+        ],
+        [
+          0,
+          41
+        ],
+        [
+          1,
+          41
+        ],
+        [
+          2,
+          41
+        ],
+        [
+          3,
+          41
+        ],
+        [
+          4,
+          41
+        ],
+        [
+          5,
+          41
+        ],
+        [
+          6,
+          41
+        ],
+        [
+          7,
+          41
+        ],
+        [
+          8,
+          41
+        ],
+        [
+          9,
+          41
+        ],
+        [
+          10,
+          41
+        ],
+        [
+          11,
+          41
+        ],
+        [
+          12,
+          41
+        ],
+        [
+          13,
+          41
+        ],
+        [
+          14,
+          41
+        ],
+        [
+          15,
+          41
+        ],
+        [
+          16,
+          41
+        ],
+        [
+          17,
+          41
+        ],
+        [
+          18,
+          41
+        ],
+        [
+          19,
+          41
+        ],
+        [
+          20,
+          41
+        ],
+        [
+          21,
+          41
+        ],
+        [
+          22,
+          41
+        ],
+        [
+          23,
+          41
+        ],
+        [
+          24,
+          41
+        ],
+        [
+          25,
+          41
+        ],
+        [
+          26,
+          41
+        ],
+        [
+          27,
+          41
+        ],
+        [
+          28,
+          41
+        ],
+        [
+          29,
+          41
+        ],
+        [
+          30,
+          41
+        ],
+        [
+          31,
+          41
+        ],
+        [
+          32,
+          41
+        ],
+        [
+          33,
+          41
+        ],
+        [
+          34,
+          41
+        ],
+        [
+          35,
+          41
+        ],
+        [
+          36,
+          41
+        ],
+        [
+          37,
+          41
+        ],
+        [
+          38,
+          41
+        ],
+        [
+          39,
+          41
+        ],
+        [
+          40,
+          41
+        ],
+        [
+          41,
+          41
+        ],
+        [
+          42,
+          41
+        ],
+        [
+          43,
+          41
+        ],
+        [
+          44,
+          41
+        ],
+        [
+          45,
+          41
+        ],
+        [
+          0,
+          42
+        ],
+        [
+          1,
+          42
+        ],
+        [
+          2,
+          42
+        ],
+        [
+          3,
+          42
+        ],
+        [
+          4,
+          42
+        ],
+        [
+          5,
+          42
+        ],
+        [
+          6,
+          42
+        ],
+        [
+          7,
+          42
+        ],
+        [
+          8,
+          42
+        ],
+        [
+          9,
+          42
+        ],
+        [
+          10,
+          42
+        ],
+        [
+          11,
+          42
+        ],
+        [
+          12,
+          42
+        ],
+        [
+          13,
+          42
+        ],
+        [
+          14,
+          42
+        ],
+        [
+          15,
+          42
+        ],
+        [
+          16,
+          42
+        ],
+        [
+          17,
+          42
+        ],
+        [
+          18,
+          42
+        ],
+        [
+          19,
+          42
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          21,
+          42
+        ],
+        [
+          22,
+          42
+        ],
+        [
+          23,
+          42
+        ],
+        [
+          24,
+          42
+        ],
+        [
+          25,
+          42
+        ],
+        [
+          26,
+          42
+        ],
+        [
+          27,
+          42
+        ],
+        [
+          28,
+          42
+        ],
+        [
+          29,
+          42
+        ],
+        [
+          30,
+          42
+        ],
+        [
+          31,
+          42
+        ],
+        [
+          32,
+          42
+        ],
+        [
+          33,
+          42
+        ],
+        [
+          34,
+          42
+        ],
+        [
+          35,
+          42
+        ],
+        [
+          36,
+          42
+        ],
+        [
+          37,
+          42
+        ],
+        [
+          38,
+          42
+        ],
+        [
+          39,
+          42
+        ],
+        [
+          40,
+          42
+        ],
+        [
+          41,
+          42
+        ],
+        [
+          42,
+          42
+        ],
+        [
+          43,
+          42
+        ],
+        [
+          44,
+          42
+        ],
+        [
+          45,
+          42
+        ],
+        [
+          0,
+          43
+        ],
+        [
+          1,
+          43
+        ],
+        [
+          2,
+          43
+        ],
+        [
+          3,
+          43
+        ],
+        [
+          4,
+          43
+        ],
+        [
+          5,
+          43
+        ],
+        [
+          6,
+          43
+        ],
+        [
+          7,
+          43
+        ],
+        [
+          8,
+          43
+        ],
+        [
+          9,
+          43
+        ],
+        [
+          10,
+          43
+        ],
+        [
+          11,
+          43
+        ],
+        [
+          12,
+          43
+        ],
+        [
+          13,
+          43
+        ],
+        [
+          14,
+          43
+        ],
+        [
+          15,
+          43
+        ],
+        [
+          16,
+          43
+        ],
+        [
+          17,
+          43
+        ],
+        [
+          18,
+          43
+        ],
+        [
+          19,
+          43
+        ],
+        [
+          20,
+          43
+        ],
+        [
+          21,
+          43
+        ],
+        [
+          22,
+          43
+        ],
+        [
+          23,
+          43
+        ],
+        [
+          24,
+          43
+        ],
+        [
+          25,
+          43
+        ],
+        [
+          26,
+          43
+        ],
+        [
+          27,
+          43
+        ],
+        [
+          28,
+          43
+        ],
+        [
+          29,
+          43
+        ],
+        [
+          30,
+          43
+        ],
+        [
+          31,
+          43
+        ],
+        [
+          32,
+          43
+        ],
+        [
+          33,
+          43
+        ],
+        [
+          34,
+          43
+        ],
+        [
+          35,
+          43
+        ],
+        [
+          36,
+          43
+        ],
+        [
+          37,
+          43
+        ],
+        [
+          38,
+          43
+        ],
+        [
+          39,
+          43
+        ],
+        [
+          40,
+          43
+        ],
+        [
+          41,
+          43
+        ],
+        [
+          42,
+          43
+        ],
+        [
+          43,
+          43
+        ],
+        [
+          44,
+          43
+        ],
+        [
+          45,
+          43
+        ],
+        [
+          0,
+          44
+        ],
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          44
+        ],
+        [
+          3,
+          44
+        ],
+        [
+          4,
+          44
+        ],
+        [
+          5,
+          44
+        ],
+        [
+          6,
+          44
+        ],
+        [
+          7,
+          44
+        ],
+        [
+          8,
+          44
+        ],
+        [
+          9,
+          44
+        ],
+        [
+          10,
+          44
+        ],
+        [
+          11,
+          44
+        ],
+        [
+          12,
+          44
+        ],
+        [
+          13,
+          44
+        ],
+        [
+          14,
+          44
+        ],
+        [
+          15,
+          44
+        ],
+        [
+          16,
+          44
+        ],
+        [
+          17,
+          44
+        ],
+        [
+          18,
+          44
+        ],
+        [
+          19,
+          44
+        ],
+        [
+          20,
+          44
+        ],
+        [
+          21,
+          44
+        ],
+        [
+          22,
+          44
+        ],
+        [
+          23,
+          44
+        ],
+        [
+          24,
+          44
+        ],
+        [
+          25,
+          44
+        ],
+        [
+          26,
+          44
+        ],
+        [
+          27,
+          44
+        ],
+        [
+          28,
+          44
+        ],
+        [
+          29,
+          44
+        ],
+        [
+          30,
+          44
+        ],
+        [
+          31,
+          44
+        ],
+        [
+          32,
+          44
+        ],
+        [
+          33,
+          44
+        ],
+        [
+          34,
+          44
+        ],
+        [
+          35,
+          44
+        ],
+        [
+          36,
+          44
+        ],
+        [
+          37,
+          44
+        ],
+        [
+          38,
+          44
+        ],
+        [
+          39,
+          44
+        ],
+        [
+          40,
+          44
+        ],
+        [
+          41,
+          44
+        ],
+        [
+          42,
+          44
+        ],
+        [
+          43,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          45,
+          44
+        ],
+        [
+          0,
+          45
+        ],
+        [
+          1,
+          45
+        ],
+        [
+          2,
+          45
+        ],
+        [
+          3,
+          45
+        ],
+        [
+          4,
+          45
+        ],
+        [
+          5,
+          45
+        ],
+        [
+          6,
+          45
+        ],
+        [
+          7,
+          45
+        ],
+        [
+          8,
+          45
+        ],
+        [
+          9,
+          45
+        ],
+        [
+          10,
+          45
+        ],
+        [
+          11,
+          45
+        ],
+        [
+          12,
+          45
+        ],
+        [
+          13,
+          45
+        ],
+        [
+          14,
+          45
+        ],
+        [
+          15,
+          45
+        ],
+        [
+          16,
+          45
+        ],
+        [
+          17,
+          45
+        ],
+        [
+          18,
+          45
+        ],
+        [
+          19,
+          45
+        ],
+        [
+          20,
+          45
+        ],
+        [
+          21,
+          45
+        ],
+        [
+          22,
+          45
+        ],
+        [
+          23,
+          45
+        ],
+        [
+          24,
+          45
+        ],
+        [
+          25,
+          45
+        ],
+        [
+          26,
+          45
+        ],
+        [
+          27,
+          45
+        ],
+        [
+          28,
+          45
+        ],
+        [
+          29,
+          45
+        ],
+        [
+          30,
+          45
+        ],
+        [
+          31,
+          45
+        ],
+        [
+          32,
+          45
+        ],
+        [
+          33,
+          45
+        ],
+        [
+          34,
+          45
+        ],
+        [
+          35,
+          45
+        ],
+        [
+          36,
+          45
+        ],
+        [
+          37,
+          45
+        ],
+        [
+          38,
+          45
+        ],
+        [
+          39,
+          45
+        ],
+        [
+          40,
+          45
+        ],
+        [
+          41,
+          45
+        ],
+        [
+          42,
+          45
+        ],
+        [
+          43,
+          45
+        ],
+        [
+          44,
+          45
+        ],
+        [
+          45,
+          45
+        ]
+      ],
+      "quay_cells": [
+        [
+          0,
+          38
+        ],
+        [
+          1,
+          38
+        ],
+        [
+          2,
+          38
+        ],
+        [
+          3,
+          38
+        ],
+        [
+          4,
+          38
+        ],
+        [
+          5,
+          38
+        ],
+        [
+          6,
+          38
+        ],
+        [
+          7,
+          38
+        ],
+        [
+          8,
+          38
+        ],
+        [
+          9,
+          38
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          11,
+          38
+        ],
+        [
+          12,
+          38
+        ],
+        [
+          13,
+          38
+        ],
+        [
+          14,
+          38
+        ],
+        [
+          15,
+          38
+        ],
+        [
+          16,
+          38
+        ],
+        [
+          17,
+          38
+        ],
+        [
+          18,
+          38
+        ],
+        [
+          19,
+          38
+        ],
+        [
+          20,
+          38
+        ],
+        [
+          21,
+          38
+        ],
+        [
+          22,
+          38
+        ],
+        [
+          23,
+          38
+        ],
+        [
+          24,
+          38
+        ],
+        [
+          25,
+          38
+        ],
+        [
+          26,
+          38
+        ],
+        [
+          27,
+          38
+        ],
+        [
+          28,
+          38
+        ],
+        [
+          29,
+          38
+        ],
+        [
+          30,
+          38
+        ],
+        [
+          31,
+          38
+        ],
+        [
+          32,
+          38
+        ],
+        [
+          33,
+          38
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          35,
+          38
+        ],
+        [
+          36,
+          38
+        ],
+        [
+          37,
+          38
+        ],
+        [
+          38,
+          38
+        ],
+        [
+          39,
+          38
+        ],
+        [
+          40,
+          38
+        ],
+        [
+          41,
+          38
+        ],
+        [
+          42,
+          38
+        ],
+        [
+          43,
+          38
+        ],
+        [
+          44,
+          38
+        ],
+        [
+          45,
+          38
+        ]
+      ],
+      "land_cell_count": 1387,
+      "moored_ship_berths": [
+        {
+          "x": 820,
+          "y": 1820,
+          "dir": "SE"
+        },
+        {
+          "x": 1140,
+          "y": 1990,
+          "dir": "NW"
+        },
+        {
+          "x": 1460,
+          "y": 2160,
+          "dir": "SE"
+        }
+      ],
+      "ward_phase_x": 19,
+      "ward_phase_y": 22,
+      "focus_center_xy": [
+        1600,
+        1280
+      ]
+    },
+    "DeepBay_SE": {
+      "template_id": "DeepBay_SE",
+      "map_asset_key": "City_Ming_Map_DeepBay_SE",
+      "default_dock_asset_key": "City_Ming_Core_Dock_Deep_3x3",
+      "waterfront_side": "SE",
+      "water_axis": "gx",
+      "water_min_index": 39,
+      "quay_index": 38,
+      "zone_a_rect": {
+        "gx_min": 22,
+        "gx_max": 37,
+        "gy_min": 19,
+        "gy_max": 33
+      },
+      "zone_b_rect": {
+        "gx_min": 15,
+        "gx_max": 37,
+        "gy_min": 15,
+        "gy_max": 36
+      },
+      "wall_corridor_inner": [
+        [
+          21,
+          18
+        ],
+        [
+          21,
+          19
+        ],
+        [
+          21,
+          20
+        ],
+        [
+          21,
+          21
+        ],
+        [
+          21,
+          22
+        ],
+        [
+          21,
+          23
+        ],
+        [
+          21,
+          24
+        ],
+        [
+          21,
+          25
+        ],
+        [
+          21,
+          26
+        ],
+        [
+          21,
+          27
+        ],
+        [
+          21,
+          28
+        ],
+        [
+          21,
+          29
+        ],
+        [
+          21,
+          30
+        ],
+        [
+          21,
+          31
+        ],
+        [
+          21,
+          32
+        ],
+        [
+          21,
+          33
+        ],
+        [
+          21,
+          34
+        ],
+        [
+          22,
+          18
+        ],
+        [
+          22,
+          34
+        ],
+        [
+          23,
+          18
+        ],
+        [
+          23,
+          34
+        ],
+        [
+          24,
+          18
+        ],
+        [
+          24,
+          34
+        ],
+        [
+          25,
+          18
+        ],
+        [
+          25,
+          34
+        ],
+        [
+          26,
+          18
+        ],
+        [
+          26,
+          34
+        ],
+        [
+          27,
+          18
+        ],
+        [
+          27,
+          34
+        ],
+        [
+          28,
+          18
+        ],
+        [
+          28,
+          34
+        ],
+        [
+          29,
+          18
+        ],
+        [
+          29,
+          34
+        ],
+        [
+          30,
+          18
+        ],
+        [
+          30,
+          34
+        ],
+        [
+          31,
+          18
+        ],
+        [
+          31,
+          34
+        ],
+        [
+          32,
+          18
+        ],
+        [
+          32,
+          34
+        ],
+        [
+          33,
+          18
+        ],
+        [
+          33,
+          34
+        ],
+        [
+          34,
+          18
+        ],
+        [
+          34,
+          34
+        ],
+        [
+          35,
+          18
+        ],
+        [
+          35,
+          34
+        ],
+        [
+          36,
+          18
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          37,
+          18
+        ],
+        [
+          37,
+          34
+        ]
+      ],
+      "wall_corridor_inner_corners": [
+        [
+          21,
+          18
+        ],
+        [
+          21,
+          34
+        ],
+        [
+          37,
+          18
+        ],
+        [
+          37,
+          34
+        ]
+      ],
+      "wall_corridor_outer": [
+        [
+          14,
+          14
+        ],
+        [
+          14,
+          15
+        ],
+        [
+          14,
+          16
+        ],
+        [
+          14,
+          17
+        ],
+        [
+          14,
+          18
+        ],
+        [
+          14,
+          19
+        ],
+        [
+          14,
+          20
+        ],
+        [
+          14,
+          21
+        ],
+        [
+          14,
+          22
+        ],
+        [
+          14,
+          23
+        ],
+        [
+          14,
+          24
+        ],
+        [
+          14,
+          25
+        ],
+        [
+          14,
+          26
+        ],
+        [
+          14,
+          27
+        ],
+        [
+          14,
+          28
+        ],
+        [
+          14,
+          29
+        ],
+        [
+          14,
+          30
+        ],
+        [
+          14,
+          31
+        ],
+        [
+          14,
+          32
+        ],
+        [
+          14,
+          33
+        ],
+        [
+          14,
+          34
+        ],
+        [
+          14,
+          35
+        ],
+        [
+          14,
+          36
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          15,
+          14
+        ],
+        [
+          15,
+          37
+        ],
+        [
+          16,
+          14
+        ],
+        [
+          16,
+          37
+        ],
+        [
+          17,
+          14
+        ],
+        [
+          17,
+          37
+        ],
+        [
+          18,
+          14
+        ],
+        [
+          18,
+          37
+        ],
+        [
+          19,
+          14
+        ],
+        [
+          19,
+          37
+        ],
+        [
+          20,
+          14
+        ],
+        [
+          20,
+          37
+        ],
+        [
+          21,
+          14
+        ],
+        [
+          21,
+          37
+        ],
+        [
+          22,
+          14
+        ],
+        [
+          22,
+          37
+        ],
+        [
+          23,
+          14
+        ],
+        [
+          23,
+          37
+        ],
+        [
+          24,
+          14
+        ],
+        [
+          24,
+          37
+        ],
+        [
+          25,
+          14
+        ],
+        [
+          25,
+          37
+        ],
+        [
+          26,
+          14
+        ],
+        [
+          26,
+          37
+        ],
+        [
+          27,
+          14
+        ],
+        [
+          27,
+          37
+        ],
+        [
+          28,
+          14
+        ],
+        [
+          28,
+          37
+        ],
+        [
+          29,
+          14
+        ],
+        [
+          29,
+          37
+        ],
+        [
+          30,
+          14
+        ],
+        [
+          30,
+          37
+        ],
+        [
+          31,
+          14
+        ],
+        [
+          31,
+          37
+        ],
+        [
+          32,
+          14
+        ],
+        [
+          32,
+          37
+        ],
+        [
+          33,
+          14
+        ],
+        [
+          33,
+          37
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          34,
+          37
+        ],
+        [
+          35,
+          14
+        ],
+        [
+          35,
+          37
+        ],
+        [
+          36,
+          14
+        ],
+        [
+          36,
+          37
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "wall_corridor_outer_corners": [
+        [
+          14,
+          14
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "gate_slots_inner": [
+        {
+          "gx": 20,
+          "gy": 25,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              21,
+              25
+            ],
+            [
+              21,
+              26
+            ]
+          ]
+        },
+        {
+          "gx": 29,
+          "gy": 17,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              29,
+              18
+            ],
+            [
+              30,
+              18
+            ]
+          ]
+        },
+        {
+          "gx": 29,
+          "gy": 34,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              29,
+              34
+            ],
+            [
+              30,
+              34
+            ]
+          ]
+        }
+      ],
+      "gate_slots_outer": [
+        {
+          "gx": 13,
+          "gy": 25,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              14,
+              25
+            ],
+            [
+              14,
+              26
+            ]
+          ]
+        },
+        {
+          "gx": 29,
+          "gy": 13,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              29,
+              14
+            ],
+            [
+              30,
+              14
+            ]
+          ]
+        },
+        {
+          "gx": 29,
+          "gy": 37,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              29,
+              37
+            ],
+            [
+              30,
+              37
+            ]
+          ]
+        }
+      ],
+      "plaza_reserved": [
+        [
+          28,
+          23
+        ],
+        [
+          28,
+          24
+        ],
+        [
+          28,
+          25
+        ],
+        [
+          28,
+          26
+        ],
+        [
+          28,
+          27
+        ],
+        [
+          28,
+          28
+        ],
+        [
+          29,
+          23
+        ],
+        [
+          29,
+          24
+        ],
+        [
+          29,
+          25
+        ],
+        [
+          29,
+          26
+        ],
+        [
+          29,
+          27
+        ],
+        [
+          29,
+          28
+        ],
+        [
+          30,
+          23
+        ],
+        [
+          30,
+          24
+        ],
+        [
+          30,
+          25
+        ],
+        [
+          30,
+          26
+        ],
+        [
+          30,
+          27
+        ],
+        [
+          30,
+          28
+        ],
+        [
+          31,
+          23
+        ],
+        [
+          31,
+          24
+        ],
+        [
+          31,
+          25
+        ],
+        [
+          31,
+          26
+        ],
+        [
+          31,
+          27
+        ],
+        [
+          31,
+          28
+        ],
+        [
+          32,
+          23
+        ],
+        [
+          32,
+          24
+        ],
+        [
+          32,
+          25
+        ],
+        [
+          32,
+          26
+        ],
+        [
+          32,
+          27
+        ],
+        [
+          32,
+          28
+        ],
+        [
+          33,
+          23
+        ],
+        [
+          33,
+          24
+        ],
+        [
+          33,
+          25
+        ],
+        [
+          33,
+          26
+        ],
+        [
+          33,
+          27
+        ],
+        [
+          33,
+          28
+        ]
+      ],
+      "civic_buildings": [
+        {
+          "id": "bldg_dock",
+          "kind": "dock",
+          "sub_id": "dock",
+          "gx": 36,
+          "gy": 25,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Dock_Deep_3x3"
+        },
+        {
+          "id": "bldg_shipyard",
+          "kind": "shipyard",
+          "sub_id": "shipyard",
+          "gx": 36,
+          "gy": 19,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
+        },
+        {
+          "id": "bldg_yamen",
+          "kind": "yamen",
+          "sub_id": "yamen",
+          "gx": 24,
+          "gy": 25,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Yamen_3x3"
+        },
+        {
+          "id": "bldg_market",
+          "kind": "market",
+          "sub_id": "market",
+          "gx": 28,
+          "gy": 30,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Market_3x3"
+        },
+        {
+          "id": "bldg_broker",
+          "kind": "broker",
+          "sub_id": "broker",
+          "gx": 28,
+          "gy": 20,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Broker_2x2"
+        },
+        {
+          "id": "bldg_tavern",
+          "kind": "tavern",
+          "sub_id": "tavern",
+          "gx": 31,
+          "gy": 20,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Tavern_2x2"
+        }
+      ],
+      "plaza_props": [
+        {
+          "id": "plaza_well_1",
+          "kind": "prop",
+          "sub_id": "well",
+          "gx": 30,
+          "gy": 25,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Props_Well_1x1"
+        },
+        {
+          "id": "plaza_pine_1",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 28,
+          "gy": 23,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_Pine_1x1"
+        },
+        {
+          "id": "plaza_pine_2",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 33,
+          "gy": 28,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_WillowBamboo_1x1"
+        }
+      ],
+      "initial_roads": [
+        {
+          "gx": 29,
+          "gy": 11,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 12,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 13,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 14,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 15,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 15,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 16,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 16,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 17,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 17,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 18,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 18,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 19,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 19,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 19,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 20,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 20,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 21,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 21,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 24,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 24,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 24,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 24,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 25,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 25,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 25,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 25,
+          "style": "bluestone"
+        },
+        {
+          "gx": 11,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 12,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 13,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 14,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 15,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 16,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 17,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 18,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 19,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 20,
+          "gy": 26,
+          "style": "suburb"
+        },
+        {
+          "gx": 21,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 26,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 36,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 36,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 37,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 38,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 39,
+          "style": "suburb"
+        },
+        {
+          "gx": 29,
+          "gy": 40,
+          "style": "suburb"
+        }
+      ],
+      "water_cells": [
+        [
+          39,
+          0
+        ],
+        [
+          39,
+          1
+        ],
+        [
+          39,
+          2
+        ],
+        [
+          39,
+          3
+        ],
+        [
+          39,
+          4
+        ],
+        [
+          39,
+          5
+        ],
+        [
+          39,
+          6
+        ],
+        [
+          39,
+          7
+        ],
+        [
+          39,
+          8
+        ],
+        [
+          39,
+          9
+        ],
+        [
+          39,
+          10
+        ],
+        [
+          39,
+          11
+        ],
+        [
+          39,
+          12
+        ],
+        [
+          39,
+          13
+        ],
+        [
+          39,
+          14
+        ],
+        [
+          39,
+          15
+        ],
+        [
+          39,
+          16
+        ],
+        [
+          39,
+          17
+        ],
+        [
+          39,
+          18
+        ],
+        [
+          39,
+          19
+        ],
+        [
+          39,
+          20
+        ],
+        [
+          39,
+          21
+        ],
+        [
+          39,
+          22
+        ],
+        [
+          39,
+          23
+        ],
+        [
+          39,
+          24
+        ],
+        [
+          39,
+          25
+        ],
+        [
+          39,
+          26
+        ],
+        [
+          39,
+          27
+        ],
+        [
+          39,
+          28
+        ],
+        [
+          39,
+          29
+        ],
+        [
+          39,
+          30
+        ],
+        [
+          39,
+          31
+        ],
+        [
+          39,
+          32
+        ],
+        [
+          39,
+          33
+        ],
+        [
+          39,
+          34
+        ],
+        [
+          39,
+          35
+        ],
+        [
+          39,
+          36
+        ],
+        [
+          39,
+          37
+        ],
+        [
+          39,
+          38
+        ],
+        [
+          39,
+          39
+        ],
+        [
+          39,
+          40
+        ],
+        [
+          39,
+          41
+        ],
+        [
+          39,
+          42
+        ],
+        [
+          39,
+          43
+        ],
+        [
+          39,
+          44
+        ],
+        [
+          39,
+          45
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          40,
+          1
+        ],
+        [
+          40,
+          2
+        ],
+        [
+          40,
+          3
+        ],
+        [
+          40,
+          4
+        ],
+        [
+          40,
+          5
+        ],
+        [
+          40,
+          6
+        ],
+        [
+          40,
+          7
+        ],
+        [
+          40,
+          8
+        ],
+        [
+          40,
+          9
+        ],
+        [
+          40,
+          10
+        ],
+        [
+          40,
+          11
+        ],
+        [
+          40,
+          12
+        ],
+        [
+          40,
+          13
+        ],
+        [
+          40,
+          14
+        ],
+        [
+          40,
+          15
+        ],
+        [
+          40,
+          16
+        ],
+        [
+          40,
+          17
+        ],
+        [
+          40,
+          18
+        ],
+        [
+          40,
+          19
+        ],
+        [
+          40,
+          20
+        ],
+        [
+          40,
+          21
+        ],
+        [
+          40,
+          22
+        ],
+        [
+          40,
+          23
+        ],
+        [
+          40,
+          24
+        ],
+        [
+          40,
+          25
+        ],
+        [
+          40,
+          26
+        ],
+        [
+          40,
+          27
+        ],
+        [
+          40,
+          28
+        ],
+        [
+          40,
+          29
+        ],
+        [
+          40,
+          30
+        ],
+        [
+          40,
+          31
+        ],
+        [
+          40,
+          32
+        ],
+        [
+          40,
+          33
+        ],
+        [
+          40,
+          34
+        ],
+        [
+          40,
+          35
+        ],
+        [
+          40,
+          36
+        ],
+        [
+          40,
+          37
+        ],
+        [
+          40,
+          38
+        ],
+        [
+          40,
+          39
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          40,
+          41
+        ],
+        [
+          40,
+          42
+        ],
+        [
+          40,
+          43
+        ],
+        [
+          40,
+          44
+        ],
+        [
+          40,
+          45
+        ],
+        [
+          41,
+          0
+        ],
+        [
+          41,
+          1
+        ],
+        [
+          41,
+          2
+        ],
+        [
+          41,
+          3
+        ],
+        [
+          41,
+          4
+        ],
+        [
+          41,
+          5
+        ],
+        [
+          41,
+          6
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          41,
+          8
+        ],
+        [
+          41,
+          9
+        ],
+        [
+          41,
+          10
+        ],
+        [
+          41,
+          11
+        ],
+        [
+          41,
+          12
+        ],
+        [
+          41,
+          13
+        ],
+        [
+          41,
+          14
+        ],
+        [
+          41,
+          15
+        ],
+        [
+          41,
+          16
+        ],
+        [
+          41,
+          17
+        ],
+        [
+          41,
+          18
+        ],
+        [
+          41,
+          19
+        ],
+        [
+          41,
+          20
+        ],
+        [
+          41,
+          21
+        ],
+        [
+          41,
+          22
+        ],
+        [
+          41,
+          23
+        ],
+        [
+          41,
+          24
+        ],
+        [
+          41,
+          25
+        ],
+        [
+          41,
+          26
+        ],
+        [
+          41,
+          27
+        ],
+        [
+          41,
+          28
+        ],
+        [
+          41,
+          29
+        ],
+        [
+          41,
+          30
+        ],
+        [
+          41,
+          31
+        ],
+        [
+          41,
+          32
+        ],
+        [
+          41,
+          33
+        ],
+        [
+          41,
+          34
+        ],
+        [
+          41,
+          35
+        ],
+        [
+          41,
+          36
+        ],
+        [
+          41,
+          37
+        ],
+        [
+          41,
+          38
+        ],
+        [
+          41,
+          39
+        ],
+        [
+          41,
+          40
+        ],
+        [
+          41,
+          41
+        ],
+        [
+          41,
+          42
+        ],
+        [
+          41,
+          43
+        ],
+        [
+          41,
+          44
+        ],
+        [
+          41,
+          45
+        ],
+        [
+          42,
+          0
+        ],
+        [
+          42,
+          1
+        ],
+        [
+          42,
+          2
+        ],
+        [
+          42,
+          3
+        ],
+        [
+          42,
+          4
+        ],
+        [
+          42,
+          5
+        ],
+        [
+          42,
+          6
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          42,
+          8
+        ],
+        [
+          42,
+          9
+        ],
+        [
+          42,
+          10
+        ],
+        [
+          42,
+          11
+        ],
+        [
+          42,
+          12
+        ],
+        [
+          42,
+          13
+        ],
+        [
+          42,
+          14
+        ],
+        [
+          42,
+          15
+        ],
+        [
+          42,
+          16
+        ],
+        [
+          42,
+          17
+        ],
+        [
+          42,
+          18
+        ],
+        [
+          42,
+          19
+        ],
+        [
+          42,
+          20
+        ],
+        [
+          42,
+          21
+        ],
+        [
+          42,
+          22
+        ],
+        [
+          42,
+          23
+        ],
+        [
+          42,
+          24
+        ],
+        [
+          42,
+          25
+        ],
+        [
+          42,
+          26
+        ],
+        [
+          42,
+          27
+        ],
+        [
+          42,
+          28
+        ],
+        [
+          42,
+          29
+        ],
+        [
+          42,
+          30
+        ],
+        [
+          42,
+          31
+        ],
+        [
+          42,
+          32
+        ],
+        [
+          42,
+          33
+        ],
+        [
+          42,
+          34
+        ],
+        [
+          42,
+          35
+        ],
+        [
+          42,
+          36
+        ],
+        [
+          42,
+          37
+        ],
+        [
+          42,
+          38
+        ],
+        [
+          42,
+          39
+        ],
+        [
+          42,
+          40
+        ],
+        [
+          42,
+          41
+        ],
+        [
+          42,
+          42
+        ],
+        [
+          42,
+          43
+        ],
+        [
+          42,
+          44
+        ],
+        [
+          42,
+          45
+        ],
+        [
+          43,
+          0
+        ],
+        [
+          43,
+          1
+        ],
+        [
+          43,
+          2
+        ],
+        [
+          43,
+          3
+        ],
+        [
+          43,
+          4
+        ],
+        [
+          43,
+          5
+        ],
+        [
+          43,
+          6
+        ],
+        [
+          43,
+          7
+        ],
+        [
+          43,
+          8
+        ],
+        [
+          43,
+          9
+        ],
+        [
+          43,
+          10
+        ],
+        [
+          43,
+          11
+        ],
+        [
+          43,
+          12
+        ],
+        [
+          43,
+          13
+        ],
+        [
+          43,
+          14
+        ],
+        [
+          43,
+          15
+        ],
+        [
+          43,
+          16
+        ],
+        [
+          43,
+          17
+        ],
+        [
+          43,
+          18
+        ],
+        [
+          43,
+          19
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          43,
+          21
+        ],
+        [
+          43,
+          22
+        ],
+        [
+          43,
+          23
+        ],
+        [
+          43,
+          24
+        ],
+        [
+          43,
+          25
+        ],
+        [
+          43,
+          26
+        ],
+        [
+          43,
+          27
+        ],
+        [
+          43,
+          28
+        ],
+        [
+          43,
+          29
+        ],
+        [
+          43,
+          30
+        ],
+        [
+          43,
+          31
+        ],
+        [
+          43,
+          32
+        ],
+        [
+          43,
+          33
+        ],
+        [
+          43,
+          34
+        ],
+        [
+          43,
+          35
+        ],
+        [
+          43,
+          36
+        ],
+        [
+          43,
+          37
+        ],
+        [
+          43,
+          38
+        ],
+        [
+          43,
+          39
+        ],
+        [
+          43,
+          40
+        ],
+        [
+          43,
+          41
+        ],
+        [
+          43,
+          42
+        ],
+        [
+          43,
+          43
+        ],
+        [
+          43,
+          44
+        ],
+        [
+          43,
+          45
+        ],
+        [
+          44,
+          0
+        ],
+        [
+          44,
+          1
+        ],
+        [
+          44,
+          2
+        ],
+        [
+          44,
+          3
+        ],
+        [
+          44,
+          4
+        ],
+        [
+          44,
+          5
+        ],
+        [
+          44,
+          6
+        ],
+        [
+          44,
+          7
+        ],
+        [
+          44,
+          8
+        ],
+        [
+          44,
+          9
+        ],
+        [
+          44,
+          10
+        ],
+        [
+          44,
+          11
+        ],
+        [
+          44,
+          12
+        ],
+        [
+          44,
+          13
+        ],
+        [
+          44,
+          14
+        ],
+        [
+          44,
+          15
+        ],
+        [
+          44,
+          16
+        ],
+        [
+          44,
+          17
+        ],
+        [
+          44,
+          18
+        ],
+        [
+          44,
+          19
+        ],
+        [
+          44,
+          20
+        ],
+        [
+          44,
+          21
+        ],
+        [
+          44,
+          22
+        ],
+        [
+          44,
+          23
+        ],
+        [
+          44,
+          24
+        ],
+        [
+          44,
+          25
+        ],
+        [
+          44,
+          26
+        ],
+        [
+          44,
+          27
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          44,
+          29
+        ],
+        [
+          44,
+          30
+        ],
+        [
+          44,
+          31
+        ],
+        [
+          44,
+          32
+        ],
+        [
+          44,
+          33
+        ],
+        [
+          44,
+          34
+        ],
+        [
+          44,
+          35
+        ],
+        [
+          44,
+          36
+        ],
+        [
+          44,
+          37
+        ],
+        [
+          44,
+          38
+        ],
+        [
+          44,
+          39
+        ],
+        [
+          44,
+          40
+        ],
+        [
+          44,
+          41
+        ],
+        [
+          44,
+          42
+        ],
+        [
+          44,
+          43
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          44,
+          45
+        ],
+        [
+          45,
+          0
+        ],
+        [
+          45,
+          1
+        ],
+        [
+          45,
+          2
+        ],
+        [
+          45,
+          3
+        ],
+        [
+          45,
+          4
+        ],
+        [
+          45,
+          5
+        ],
+        [
+          45,
+          6
+        ],
+        [
+          45,
+          7
+        ],
+        [
+          45,
+          8
+        ],
+        [
+          45,
+          9
+        ],
+        [
+          45,
+          10
+        ],
+        [
+          45,
+          11
+        ],
+        [
+          45,
+          12
+        ],
+        [
+          45,
+          13
+        ],
+        [
+          45,
+          14
+        ],
+        [
+          45,
+          15
+        ],
+        [
+          45,
+          16
+        ],
+        [
+          45,
+          17
+        ],
+        [
+          45,
+          18
+        ],
+        [
+          45,
+          19
+        ],
+        [
+          45,
+          20
+        ],
+        [
+          45,
+          21
+        ],
+        [
+          45,
+          22
+        ],
+        [
+          45,
+          23
+        ],
+        [
+          45,
+          24
+        ],
+        [
+          45,
+          25
+        ],
+        [
+          45,
+          26
+        ],
+        [
+          45,
+          27
+        ],
+        [
+          45,
+          28
+        ],
+        [
+          45,
+          29
+        ],
+        [
+          45,
+          30
+        ],
+        [
+          45,
+          31
+        ],
+        [
+          45,
+          32
+        ],
+        [
+          45,
+          33
+        ],
+        [
+          45,
+          34
+        ],
+        [
+          45,
+          35
+        ],
+        [
+          45,
+          36
+        ],
+        [
+          45,
+          37
+        ],
+        [
+          45,
+          38
+        ],
+        [
+          45,
+          39
+        ],
+        [
+          45,
+          40
+        ],
+        [
+          45,
+          41
+        ],
+        [
+          45,
+          42
+        ],
+        [
+          45,
+          43
+        ],
+        [
+          45,
+          44
+        ],
+        [
+          45,
+          45
+        ]
+      ],
+      "quay_cells": [
+        [
+          38,
+          0
+        ],
+        [
+          38,
+          1
+        ],
+        [
+          38,
+          2
+        ],
+        [
+          38,
+          3
+        ],
+        [
+          38,
+          4
+        ],
+        [
+          38,
+          5
+        ],
+        [
+          38,
+          6
+        ],
+        [
+          38,
+          7
+        ],
+        [
+          38,
+          8
+        ],
+        [
+          38,
+          9
+        ],
+        [
+          38,
+          10
+        ],
+        [
+          38,
+          11
+        ],
+        [
+          38,
+          12
+        ],
+        [
+          38,
+          13
+        ],
+        [
+          38,
+          14
+        ],
+        [
+          38,
+          15
+        ],
+        [
+          38,
+          16
+        ],
+        [
+          38,
+          17
+        ],
+        [
+          38,
+          18
+        ],
+        [
+          38,
+          19
+        ],
+        [
+          38,
+          20
+        ],
+        [
+          38,
+          21
+        ],
+        [
+          38,
+          22
+        ],
+        [
+          38,
+          23
+        ],
+        [
+          38,
+          24
+        ],
+        [
+          38,
+          25
+        ],
+        [
+          38,
+          26
+        ],
+        [
+          38,
+          27
+        ],
+        [
+          38,
+          28
+        ],
+        [
+          38,
+          29
+        ],
+        [
+          38,
+          30
+        ],
+        [
+          38,
+          31
+        ],
+        [
+          38,
+          32
+        ],
+        [
+          38,
+          33
+        ],
+        [
+          38,
+          34
+        ],
+        [
+          38,
+          35
+        ],
+        [
+          38,
+          36
+        ],
+        [
+          38,
+          37
+        ],
+        [
+          38,
+          38
+        ],
+        [
+          38,
+          39
+        ],
+        [
+          38,
+          40
+        ],
+        [
+          38,
+          41
+        ],
+        [
+          38,
+          42
+        ],
+        [
+          38,
+          43
+        ],
+        [
+          38,
+          44
+        ],
+        [
+          38,
+          45
+        ]
+      ],
+      "land_cell_count": 1387,
+      "moored_ship_berths": [
+        {
+          "x": 2380,
+          "y": 1820,
+          "dir": "SW"
+        },
+        {
+          "x": 2060,
+          "y": 1990,
+          "dir": "NE"
+        },
+        {
+          "x": 1740,
+          "y": 2160,
+          "dir": "SW"
+        }
+      ],
+      "ward_phase_x": 22,
+      "ward_phase_y": 19,
+      "focus_center_xy": [
+        1600,
+        1280
+      ]
+    },
+    "ShallowRiver_SW": {
+      "template_id": "ShallowRiver_SW",
+      "map_asset_key": "City_Ming_Map_ShallowRiver_SW",
+      "default_dock_asset_key": "City_Ming_Core_Lighterage_Shallow_3x3",
+      "waterfront_side": "SW",
+      "water_axis": "gy",
+      "water_min_index": 39,
+      "quay_index": 38,
+      "zone_a_rect": {
+        "gx_min": 19,
+        "gx_max": 33,
+        "gy_min": 22,
+        "gy_max": 37
+      },
+      "zone_b_rect": {
+        "gx_min": 15,
+        "gx_max": 36,
+        "gy_min": 15,
+        "gy_max": 37
+      },
+      "wall_corridor_inner": [
+        [
+          18,
+          21
+        ],
+        [
+          19,
+          21
+        ],
+        [
+          20,
+          21
+        ],
+        [
+          21,
+          21
+        ],
+        [
+          22,
+          21
+        ],
+        [
+          23,
+          21
+        ],
+        [
+          24,
+          21
+        ],
+        [
+          25,
+          21
+        ],
+        [
+          26,
+          21
+        ],
+        [
+          27,
+          21
+        ],
+        [
+          28,
+          21
+        ],
+        [
+          29,
+          21
+        ],
+        [
+          30,
+          21
+        ],
+        [
+          31,
+          21
+        ],
+        [
+          32,
+          21
+        ],
+        [
+          33,
+          21
+        ],
+        [
+          34,
+          21
+        ],
+        [
+          18,
+          22
+        ],
+        [
+          34,
+          22
+        ],
+        [
+          18,
+          23
+        ],
+        [
+          34,
+          23
+        ],
+        [
+          18,
+          24
+        ],
+        [
+          34,
+          24
+        ],
+        [
+          18,
+          25
+        ],
+        [
+          34,
+          25
+        ],
+        [
+          18,
+          26
+        ],
+        [
+          34,
+          26
+        ],
+        [
+          18,
+          27
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          18,
+          28
+        ],
+        [
+          34,
+          28
+        ],
+        [
+          18,
+          29
+        ],
+        [
+          34,
+          29
+        ],
+        [
+          18,
+          30
+        ],
+        [
+          34,
+          30
+        ],
+        [
+          18,
+          31
+        ],
+        [
+          34,
+          31
+        ],
+        [
+          18,
+          32
+        ],
+        [
+          34,
+          32
+        ],
+        [
+          18,
+          33
+        ],
+        [
+          34,
+          33
+        ],
+        [
+          18,
+          34
+        ],
+        [
+          34,
+          34
+        ],
+        [
+          18,
+          35
+        ],
+        [
+          34,
+          35
+        ],
+        [
+          18,
+          36
+        ],
+        [
+          34,
+          36
+        ],
+        [
+          18,
+          37
+        ],
+        [
+          34,
+          37
+        ]
+      ],
+      "wall_corridor_inner_corners": [
+        [
+          18,
+          21
+        ],
+        [
+          34,
+          21
+        ],
+        [
+          18,
+          37
+        ],
+        [
+          34,
+          37
+        ]
+      ],
+      "wall_corridor_outer": [
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          14
+        ],
+        [
+          16,
+          14
+        ],
+        [
+          17,
+          14
+        ],
+        [
+          18,
+          14
+        ],
+        [
+          19,
+          14
+        ],
+        [
+          20,
+          14
+        ],
+        [
+          21,
+          14
+        ],
+        [
+          22,
+          14
+        ],
+        [
+          23,
+          14
+        ],
+        [
+          24,
+          14
+        ],
+        [
+          25,
+          14
+        ],
+        [
+          26,
+          14
+        ],
+        [
+          27,
+          14
+        ],
+        [
+          28,
+          14
+        ],
+        [
+          29,
+          14
+        ],
+        [
+          30,
+          14
+        ],
+        [
+          31,
+          14
+        ],
+        [
+          32,
+          14
+        ],
+        [
+          33,
+          14
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          35,
+          14
+        ],
+        [
+          36,
+          14
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          14,
+          15
+        ],
+        [
+          37,
+          15
+        ],
+        [
+          14,
+          16
+        ],
+        [
+          37,
+          16
+        ],
+        [
+          14,
+          17
+        ],
+        [
+          37,
+          17
+        ],
+        [
+          14,
+          18
+        ],
+        [
+          37,
+          18
+        ],
+        [
+          14,
+          19
+        ],
+        [
+          37,
+          19
+        ],
+        [
+          14,
+          20
+        ],
+        [
+          37,
+          20
+        ],
+        [
+          14,
+          21
+        ],
+        [
+          37,
+          21
+        ],
+        [
+          14,
+          22
+        ],
+        [
+          37,
+          22
+        ],
+        [
+          14,
+          23
+        ],
+        [
+          37,
+          23
+        ],
+        [
+          14,
+          24
+        ],
+        [
+          37,
+          24
+        ],
+        [
+          14,
+          25
+        ],
+        [
+          37,
+          25
+        ],
+        [
+          14,
+          26
+        ],
+        [
+          37,
+          26
+        ],
+        [
+          14,
+          27
+        ],
+        [
+          37,
+          27
+        ],
+        [
+          14,
+          28
+        ],
+        [
+          37,
+          28
+        ],
+        [
+          14,
+          29
+        ],
+        [
+          37,
+          29
+        ],
+        [
+          14,
+          30
+        ],
+        [
+          37,
+          30
+        ],
+        [
+          14,
+          31
+        ],
+        [
+          37,
+          31
+        ],
+        [
+          14,
+          32
+        ],
+        [
+          37,
+          32
+        ],
+        [
+          14,
+          33
+        ],
+        [
+          37,
+          33
+        ],
+        [
+          14,
+          34
+        ],
+        [
+          37,
+          34
+        ],
+        [
+          14,
+          35
+        ],
+        [
+          37,
+          35
+        ],
+        [
+          14,
+          36
+        ],
+        [
+          37,
+          36
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "wall_corridor_outer_corners": [
+        [
+          14,
+          14
+        ],
+        [
+          37,
+          14
+        ],
+        [
+          14,
+          37
+        ],
+        [
+          37,
+          37
+        ]
+      ],
+      "gate_slots_inner": [
+        {
+          "gx": 25,
+          "gy": 20,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              25,
+              21
+            ],
+            [
+              26,
+              21
+            ]
+          ]
+        },
+        {
+          "gx": 17,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              18,
+              29
+            ],
+            [
+              18,
+              30
+            ]
+          ]
+        },
+        {
+          "gx": 34,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              34,
+              29
+            ],
+            [
+              34,
+              30
+            ]
+          ]
+        }
+      ],
+      "gate_slots_outer": [
+        {
+          "gx": 25,
+          "gy": 13,
+          "w": 2,
+          "h": 2,
+          "axis": "NW_SE",
+          "pass_cells": [
+            [
+              25,
+              14
+            ],
+            [
+              26,
+              14
+            ]
+          ]
+        },
+        {
+          "gx": 13,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              14,
+              29
+            ],
+            [
+              14,
+              30
+            ]
+          ]
+        },
+        {
+          "gx": 37,
+          "gy": 29,
+          "w": 2,
+          "h": 2,
+          "axis": "SW_NE",
+          "pass_cells": [
+            [
+              37,
+              29
+            ],
+            [
+              37,
+              30
+            ]
+          ]
+        }
+      ],
+      "plaza_reserved": [
+        [
+          23,
+          28
+        ],
+        [
+          24,
+          28
+        ],
+        [
+          25,
+          28
+        ],
+        [
+          26,
+          28
+        ],
+        [
+          27,
+          28
+        ],
+        [
+          28,
+          28
+        ],
+        [
+          23,
+          29
+        ],
+        [
+          24,
+          29
+        ],
+        [
+          25,
+          29
+        ],
+        [
+          26,
+          29
+        ],
+        [
+          27,
+          29
+        ],
+        [
+          28,
+          29
+        ],
+        [
+          23,
+          30
+        ],
+        [
+          24,
+          30
+        ],
+        [
+          25,
+          30
+        ],
+        [
+          26,
+          30
+        ],
+        [
+          27,
+          30
+        ],
+        [
+          28,
+          30
+        ],
+        [
+          23,
+          31
+        ],
+        [
+          24,
+          31
+        ],
+        [
+          25,
+          31
+        ],
+        [
+          26,
+          31
+        ],
+        [
+          27,
+          31
+        ],
+        [
+          28,
+          31
+        ],
+        [
+          23,
+          32
+        ],
+        [
+          24,
+          32
+        ],
+        [
+          25,
+          32
+        ],
+        [
+          26,
+          32
+        ],
+        [
+          27,
+          32
+        ],
+        [
+          28,
+          32
+        ],
+        [
+          23,
+          33
+        ],
+        [
+          24,
+          33
+        ],
+        [
+          25,
+          33
+        ],
+        [
+          26,
+          33
+        ],
+        [
+          27,
+          33
+        ],
+        [
+          28,
+          33
+        ]
+      ],
+      "civic_buildings": [
+        {
+          "id": "bldg_dock",
+          "kind": "dock",
+          "sub_id": "dock",
+          "gx": 25,
+          "gy": 36,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Lighterage_Shallow_3x3"
+        },
+        {
+          "id": "bldg_shipyard",
+          "kind": "shipyard",
+          "sub_id": "shipyard",
+          "gx": 19,
+          "gy": 36,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
+        },
+        {
+          "id": "bldg_yamen",
+          "kind": "yamen",
+          "sub_id": "yamen",
+          "gx": 25,
+          "gy": 24,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Yamen_3x3"
+        },
+        {
+          "id": "bldg_market",
+          "kind": "market",
+          "sub_id": "market",
+          "gx": 30,
+          "gy": 28,
+          "w": 3,
+          "h": 3,
+          "asset_key": "City_Ming_Core_Market_3x3"
+        },
+        {
+          "id": "bldg_broker",
+          "kind": "broker",
+          "sub_id": "broker",
+          "gx": 20,
+          "gy": 28,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Broker_2x2"
+        },
+        {
+          "id": "bldg_tavern",
+          "kind": "tavern",
+          "sub_id": "tavern",
+          "gx": 20,
+          "gy": 31,
+          "w": 2,
+          "h": 2,
+          "asset_key": "City_Ming_Core_Tavern_2x2"
+        }
+      ],
+      "plaza_props": [
+        {
+          "id": "plaza_well_1",
+          "kind": "prop",
+          "sub_id": "well",
+          "gx": 25,
+          "gy": 30,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Props_Well_1x1"
+        },
+        {
+          "id": "plaza_pine_1",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 23,
+          "gy": 28,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_Pine_1x1"
+        },
+        {
+          "id": "plaza_pine_2",
+          "kind": "foliage",
+          "sub_id": "pine",
+          "gx": 28,
+          "gy": 33,
+          "w": 1,
+          "h": 1,
+          "asset_key": "City_Ming_Infra_Foliage_WillowBamboo_1x1"
+        }
+      ],
+      "initial_roads": [
+        {
+          "gx": 11,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 12,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 13,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 14,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 15,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 15,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 16,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 16,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 17,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 17,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 18,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 18,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 19,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 20,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 20,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 21,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 21,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 22,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 23,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 24,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 25,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 11,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 12,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 13,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 14,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 15,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 16,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 17,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 18,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 19,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 20,
+          "style": "suburb"
+        },
+        {
+          "gx": 26,
+          "gy": 21,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 22,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 26,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 27,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 28,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 27,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 28,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 30,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 29,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 30,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 31,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 32,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 23,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 29,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 35,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 36,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 36,
+          "gy": 35,
+          "style": "suburb"
+        },
+        {
+          "gx": 37,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 38,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 39,
+          "gy": 29,
+          "style": "suburb"
+        },
+        {
+          "gx": 40,
+          "gy": 29,
+          "style": "suburb"
+        }
+      ],
+      "water_cells": [
+        [
+          0,
+          39
+        ],
+        [
+          1,
+          39
+        ],
+        [
+          2,
+          39
+        ],
+        [
+          3,
+          39
+        ],
+        [
+          4,
+          39
+        ],
+        [
+          5,
+          39
+        ],
+        [
+          6,
+          39
+        ],
+        [
+          7,
+          39
+        ],
+        [
+          8,
+          39
+        ],
+        [
+          9,
+          39
+        ],
+        [
+          10,
+          39
+        ],
+        [
+          11,
+          39
+        ],
+        [
+          12,
+          39
+        ],
+        [
+          13,
+          39
+        ],
+        [
+          14,
+          39
+        ],
+        [
+          15,
+          39
+        ],
+        [
+          16,
+          39
+        ],
+        [
+          17,
+          39
+        ],
+        [
+          18,
+          39
+        ],
+        [
+          19,
+          39
+        ],
+        [
+          20,
+          39
+        ],
+        [
+          21,
+          39
+        ],
+        [
+          22,
+          39
+        ],
+        [
+          23,
+          39
+        ],
+        [
+          24,
+          39
+        ],
+        [
+          25,
+          39
+        ],
+        [
+          26,
+          39
+        ],
+        [
+          27,
+          39
+        ],
+        [
+          28,
+          39
+        ],
+        [
+          29,
+          39
+        ],
+        [
+          30,
+          39
+        ],
+        [
+          31,
+          39
+        ],
+        [
+          32,
+          39
+        ],
+        [
+          33,
+          39
+        ],
+        [
+          34,
+          39
+        ],
+        [
+          35,
+          39
+        ],
+        [
+          36,
+          39
+        ],
+        [
+          37,
+          39
+        ],
+        [
+          38,
+          39
+        ],
+        [
+          39,
+          39
+        ],
+        [
+          40,
+          39
+        ],
+        [
+          41,
+          39
+        ],
+        [
+          42,
+          39
+        ],
+        [
+          43,
+          39
+        ],
+        [
+          44,
+          39
+        ],
+        [
+          45,
+          39
+        ],
+        [
+          0,
+          40
+        ],
+        [
+          1,
+          40
+        ],
+        [
+          2,
+          40
+        ],
+        [
+          3,
+          40
+        ],
+        [
+          4,
+          40
+        ],
+        [
+          5,
+          40
+        ],
+        [
+          6,
+          40
+        ],
+        [
+          7,
+          40
+        ],
+        [
+          8,
+          40
+        ],
+        [
+          9,
+          40
+        ],
+        [
+          10,
+          40
+        ],
+        [
+          11,
+          40
+        ],
+        [
+          12,
+          40
+        ],
+        [
+          13,
+          40
+        ],
+        [
+          14,
+          40
+        ],
+        [
+          15,
+          40
+        ],
+        [
+          16,
+          40
+        ],
+        [
+          17,
+          40
+        ],
+        [
+          18,
+          40
+        ],
+        [
+          19,
+          40
+        ],
+        [
+          20,
+          40
+        ],
+        [
+          21,
+          40
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          23,
+          40
+        ],
+        [
+          24,
+          40
+        ],
+        [
+          25,
+          40
+        ],
+        [
+          26,
+          40
+        ],
+        [
+          27,
+          40
+        ],
+        [
+          28,
+          40
+        ],
+        [
+          29,
+          40
+        ],
+        [
+          30,
+          40
+        ],
+        [
+          31,
+          40
+        ],
+        [
+          32,
+          40
+        ],
+        [
+          33,
+          40
+        ],
+        [
+          34,
+          40
+        ],
+        [
+          35,
+          40
+        ],
+        [
+          36,
+          40
+        ],
+        [
+          37,
+          40
+        ],
+        [
+          38,
+          40
+        ],
+        [
+          39,
+          40
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          41,
+          40
+        ],
+        [
+          42,
+          40
+        ],
+        [
+          43,
+          40
+        ],
+        [
+          44,
+          40
+        ],
+        [
+          45,
+          40
+        ],
+        [
+          0,
+          41
+        ],
+        [
+          1,
+          41
+        ],
+        [
+          2,
+          41
+        ],
+        [
+          3,
+          41
+        ],
+        [
+          4,
+          41
+        ],
+        [
+          5,
+          41
+        ],
+        [
+          6,
+          41
+        ],
+        [
+          7,
+          41
+        ],
+        [
+          8,
+          41
+        ],
+        [
+          9,
+          41
+        ],
+        [
+          10,
+          41
+        ],
+        [
+          11,
+          41
+        ],
+        [
+          12,
+          41
+        ],
+        [
+          13,
+          41
+        ],
+        [
+          14,
+          41
+        ],
+        [
+          15,
+          41
+        ],
+        [
+          16,
+          41
+        ],
+        [
+          17,
+          41
+        ],
+        [
+          18,
+          41
+        ],
+        [
+          19,
+          41
+        ],
+        [
+          20,
+          41
+        ],
+        [
+          21,
+          41
+        ],
+        [
+          22,
+          41
+        ],
+        [
+          23,
+          41
+        ],
+        [
+          24,
+          41
+        ],
+        [
+          25,
+          41
+        ],
+        [
+          26,
+          41
+        ],
+        [
+          27,
+          41
+        ],
+        [
+          28,
+          41
+        ],
+        [
+          29,
+          41
+        ],
+        [
+          30,
+          41
+        ],
+        [
+          31,
+          41
+        ],
+        [
+          32,
+          41
+        ],
+        [
+          33,
+          41
+        ],
+        [
+          34,
+          41
+        ],
+        [
+          35,
+          41
+        ],
+        [
+          36,
+          41
+        ],
+        [
+          37,
+          41
+        ],
+        [
+          38,
+          41
+        ],
+        [
+          39,
+          41
+        ],
+        [
+          40,
+          41
+        ],
+        [
+          41,
+          41
+        ],
+        [
+          42,
+          41
+        ],
+        [
+          43,
+          41
+        ],
+        [
+          44,
+          41
+        ],
+        [
+          45,
+          41
+        ],
+        [
+          0,
+          42
+        ],
+        [
+          1,
+          42
+        ],
+        [
+          2,
+          42
+        ],
+        [
+          3,
+          42
+        ],
+        [
+          4,
+          42
+        ],
+        [
+          5,
+          42
+        ],
+        [
+          6,
+          42
+        ],
+        [
+          7,
+          42
+        ],
+        [
+          8,
+          42
+        ],
+        [
+          9,
+          42
+        ],
+        [
+          10,
+          42
+        ],
+        [
+          11,
+          42
+        ],
+        [
+          12,
+          42
+        ],
+        [
+          13,
+          42
+        ],
+        [
+          14,
+          42
+        ],
+        [
+          15,
+          42
+        ],
+        [
+          16,
+          42
+        ],
+        [
+          17,
+          42
+        ],
+        [
+          18,
+          42
+        ],
+        [
+          19,
+          42
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          21,
+          42
+        ],
+        [
+          22,
+          42
+        ],
+        [
+          23,
+          42
+        ],
+        [
+          24,
+          42
+        ],
+        [
+          25,
+          42
+        ],
+        [
+          26,
+          42
+        ],
+        [
+          27,
+          42
+        ],
+        [
+          28,
+          42
+        ],
+        [
+          29,
+          42
+        ],
+        [
+          30,
+          42
+        ],
+        [
+          31,
+          42
+        ],
+        [
+          32,
+          42
+        ],
+        [
+          33,
+          42
+        ],
+        [
+          34,
+          42
+        ],
+        [
+          35,
+          42
+        ],
+        [
+          36,
+          42
+        ],
+        [
+          37,
+          42
+        ],
+        [
+          38,
+          42
+        ],
+        [
+          39,
+          42
+        ],
+        [
+          40,
+          42
+        ],
+        [
+          41,
+          42
+        ],
+        [
+          42,
+          42
+        ],
+        [
+          43,
+          42
+        ],
+        [
+          44,
+          42
+        ],
+        [
+          45,
+          42
+        ],
+        [
+          0,
+          43
+        ],
+        [
+          1,
+          43
+        ],
+        [
+          2,
+          43
+        ],
+        [
+          3,
+          43
+        ],
+        [
+          4,
+          43
+        ],
+        [
+          5,
+          43
+        ],
+        [
+          6,
+          43
+        ],
+        [
+          7,
+          43
+        ],
+        [
+          8,
+          43
+        ],
+        [
+          9,
+          43
+        ],
+        [
+          10,
+          43
+        ],
+        [
+          11,
+          43
+        ],
+        [
+          12,
+          43
+        ],
+        [
+          13,
+          43
+        ],
+        [
+          14,
+          43
+        ],
+        [
+          15,
+          43
+        ],
+        [
+          16,
+          43
+        ],
+        [
+          17,
+          43
+        ],
+        [
+          18,
+          43
+        ],
+        [
+          19,
+          43
+        ],
+        [
+          20,
+          43
+        ],
+        [
+          21,
+          43
+        ],
+        [
+          22,
+          43
+        ],
+        [
+          23,
+          43
+        ],
+        [
+          24,
+          43
+        ],
+        [
+          25,
+          43
+        ],
+        [
+          26,
+          43
+        ],
+        [
+          27,
+          43
+        ],
+        [
+          28,
+          43
+        ],
+        [
+          29,
+          43
+        ],
+        [
+          30,
+          43
+        ],
+        [
+          31,
+          43
+        ],
+        [
+          32,
+          43
+        ],
+        [
+          33,
+          43
+        ],
+        [
+          34,
+          43
+        ],
+        [
+          35,
+          43
+        ],
+        [
+          36,
+          43
+        ],
+        [
+          37,
+          43
+        ],
+        [
+          38,
+          43
+        ],
+        [
+          39,
+          43
+        ],
+        [
+          40,
+          43
+        ],
+        [
+          41,
+          43
+        ],
+        [
+          42,
+          43
+        ],
+        [
+          43,
+          43
+        ],
+        [
+          44,
+          43
+        ],
+        [
+          45,
+          43
+        ],
+        [
+          0,
+          44
+        ],
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          44
+        ],
+        [
+          3,
+          44
+        ],
+        [
+          4,
+          44
+        ],
+        [
+          5,
+          44
+        ],
+        [
+          6,
+          44
+        ],
+        [
+          7,
+          44
+        ],
+        [
+          8,
+          44
+        ],
+        [
+          9,
+          44
+        ],
+        [
+          10,
+          44
+        ],
+        [
+          11,
+          44
+        ],
+        [
+          12,
+          44
+        ],
+        [
+          13,
+          44
+        ],
+        [
+          14,
+          44
+        ],
+        [
+          15,
+          44
+        ],
+        [
+          16,
+          44
+        ],
+        [
+          17,
+          44
+        ],
+        [
+          18,
+          44
+        ],
+        [
+          19,
+          44
+        ],
+        [
+          20,
+          44
+        ],
+        [
+          21,
+          44
+        ],
+        [
+          22,
+          44
+        ],
+        [
+          23,
+          44
+        ],
+        [
+          24,
+          44
+        ],
+        [
+          25,
+          44
+        ],
+        [
+          26,
+          44
+        ],
+        [
+          27,
+          44
+        ],
+        [
+          28,
+          44
+        ],
+        [
+          29,
+          44
+        ],
+        [
+          30,
+          44
+        ],
+        [
+          31,
+          44
+        ],
+        [
+          32,
+          44
+        ],
+        [
+          33,
+          44
+        ],
+        [
+          34,
+          44
+        ],
+        [
+          35,
+          44
+        ],
+        [
+          36,
+          44
+        ],
+        [
+          37,
+          44
+        ],
+        [
+          38,
+          44
+        ],
+        [
+          39,
+          44
+        ],
+        [
+          40,
+          44
+        ],
+        [
+          41,
+          44
+        ],
+        [
+          42,
+          44
+        ],
+        [
+          43,
+          44
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          45,
+          44
+        ],
+        [
+          0,
+          45
+        ],
+        [
+          1,
+          45
+        ],
+        [
+          2,
+          45
+        ],
+        [
+          3,
+          45
+        ],
+        [
+          4,
+          45
+        ],
+        [
+          5,
+          45
+        ],
+        [
+          6,
+          45
+        ],
+        [
+          7,
+          45
+        ],
+        [
+          8,
+          45
+        ],
+        [
+          9,
+          45
+        ],
+        [
+          10,
+          45
+        ],
+        [
+          11,
+          45
+        ],
+        [
+          12,
+          45
+        ],
+        [
+          13,
+          45
+        ],
+        [
+          14,
+          45
+        ],
+        [
+          15,
+          45
+        ],
+        [
+          16,
+          45
+        ],
+        [
+          17,
+          45
+        ],
+        [
+          18,
+          45
+        ],
+        [
+          19,
+          45
+        ],
+        [
+          20,
+          45
+        ],
+        [
+          21,
+          45
+        ],
+        [
+          22,
+          45
+        ],
+        [
+          23,
+          45
+        ],
+        [
+          24,
+          45
+        ],
+        [
+          25,
+          45
+        ],
+        [
+          26,
+          45
+        ],
+        [
+          27,
+          45
+        ],
+        [
+          28,
+          45
+        ],
+        [
+          29,
+          45
+        ],
+        [
+          30,
+          45
+        ],
+        [
+          31,
+          45
+        ],
+        [
+          32,
+          45
+        ],
+        [
+          33,
+          45
+        ],
+        [
+          34,
+          45
+        ],
+        [
+          35,
+          45
+        ],
+        [
+          36,
+          45
+        ],
+        [
+          37,
+          45
+        ],
+        [
+          38,
+          45
+        ],
+        [
+          39,
+          45
+        ],
+        [
+          40,
+          45
+        ],
+        [
+          41,
+          45
+        ],
+        [
+          42,
+          45
+        ],
+        [
+          43,
+          45
+        ],
+        [
+          44,
+          45
+        ],
+        [
+          45,
+          45
+        ]
+      ],
+      "quay_cells": [
+        [
+          0,
+          38
+        ],
+        [
+          1,
+          38
+        ],
+        [
+          2,
+          38
+        ],
+        [
+          3,
+          38
+        ],
+        [
+          4,
+          38
+        ],
+        [
+          5,
+          38
+        ],
+        [
+          6,
+          38
+        ],
+        [
+          7,
+          38
+        ],
+        [
+          8,
+          38
+        ],
+        [
+          9,
+          38
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          11,
+          38
+        ],
+        [
+          12,
+          38
+        ],
+        [
+          13,
+          38
+        ],
+        [
+          14,
+          38
+        ],
+        [
+          15,
+          38
+        ],
+        [
+          16,
+          38
+        ],
+        [
+          17,
+          38
+        ],
+        [
+          18,
+          38
+        ],
+        [
+          19,
+          38
+        ],
+        [
+          20,
+          38
+        ],
+        [
+          21,
+          38
+        ],
+        [
+          22,
+          38
+        ],
+        [
+          23,
+          38
+        ],
+        [
+          24,
+          38
+        ],
+        [
+          25,
+          38
+        ],
+        [
+          26,
+          38
+        ],
+        [
+          27,
+          38
+        ],
+        [
+          28,
+          38
+        ],
+        [
+          29,
+          38
+        ],
+        [
+          30,
+          38
+        ],
+        [
+          31,
+          38
+        ],
+        [
+          32,
+          38
+        ],
+        [
+          33,
+          38
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          35,
+          38
+        ],
+        [
+          36,
+          38
+        ],
+        [
+          37,
+          38
+        ],
+        [
+          38,
+          38
+        ],
+        [
+          39,
+          38
+        ],
+        [
+          40,
+          38
+        ],
+        [
+          41,
+          38
+        ],
+        [
+          42,
+          38
+        ],
+        [
+          43,
+          38
+        ],
+        [
+          44,
+          38
+        ],
+        [
+          45,
+          38
+        ]
+      ],
+      "land_cell_count": 1387,
+      "moored_ship_berths": [
+        {
+          "x": 760,
+          "y": 1920,
+          "dir": "SE"
+        },
+        {
+          "x": 1080,
+          "y": 2080,
+          "dir": "NW"
+        },
+        {
+          "x": 1400,
+          "y": 2240,
+          "dir": "SE"
+        }
+      ],
+      "ward_phase_x": 19,
+      "ward_phase_y": 22,
+      "focus_center_xy": [
+        1600,
+        1280
+      ]
+    }
+  }
+}

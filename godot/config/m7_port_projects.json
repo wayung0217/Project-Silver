@@ -46,6 +46,31 @@
         "tools": "65",
         "hemp": "80"
       }
+    },
+    "wall_to_inner": {
+      "display_name_zh": "修築內城磚牆（無牆→內城）",
+      "cash_fee": "60000",
+      "build_days": 25,
+      "required_current_wall_stage": 0,
+      "target_wall_stage": 1,
+      "required_materials": {
+        "bricks": "180",
+        "timber": "100",
+        "tools": "40"
+      }
+    },
+    "wall_to_outer": {
+      "display_name_zh": "擴築外郭大城牆（內城→雙重城垣）",
+      "cash_fee": "140000",
+      "build_days": 45,
+      "required_current_wall_stage": 1,
+      "target_wall_stage": 2,
+      "min_population": 200,
+      "required_materials": {
+        "bricks": "360",
+        "timber": "200",
+        "tools": "80"
+      }
     }
   }
 }

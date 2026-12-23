@@ -2305,6 +2305,31 @@
           "tools": "65",
           "hemp": "80"
         }
+      },
+      "wall_to_inner": {
+        "display_name_zh": "修築內城磚牆（無牆→內城）",
+        "cash_fee": "60000",
+        "build_days": 25,
+        "required_current_wall_stage": 0,
+        "target_wall_stage": 1,
+        "required_materials": {
+          "bricks": "180",
+          "timber": "100",
+          "tools": "40"
+        }
+      },
+      "wall_to_outer": {
+        "display_name_zh": "擴築外郭大城牆（內城→雙重城垣）",
+        "cash_fee": "140000",
+        "build_days": 45,
+        "required_current_wall_stage": 1,
+        "target_wall_stage": 2,
+        "min_population": 200,
+        "required_materials": {
+          "bricks": "360",
+          "timber": "200",
+          "tools": "80"
+        }
       }
     }
   },
@@ -2493,5 +2518,21 @@
     "market_demand_horizon_pad_days": 3,
     "market_sell_max_consumption_days": 15,
     "unexplored_port_fallback_demand_qty": 10
+  },
+  "city_grid": {
+    "description": "G17A 城內景實體棋盤、6 棟封閉里坊上限、自動免費鋪路與三階段築城地段分區策略（純整數／字串，嚴禁浮點數）",
+    "workshop_zone_policy": "all_zones",
+    "road_build_free": true,
+    "demolish_enabled": false,
+    "max_block_span_cells": 6,
+    "max_suburb_industrial_span_cells": 8,
+    "ai_wall_auto_upgrade_fill_pct": 75,
+    "ai_wall_inner_min_population": 120,
+    "ai_wall_outer_min_population": 280,
+    "ai_wall_treasury_reserve": "20000",
+    "gate_outer_ring_distance": 5,
+    "zone_score_inner": 100,
+    "zone_score_outer": 60,
+    "zone_score_suburb": 40
   }
 }

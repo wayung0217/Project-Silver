@@ -46,6 +46,9 @@ class PortProjectSpec:
     required_current_harbor_depth: str | None = None
     target_harbor_depth: str | None = None
     require_deep_harbor: bool = False
+    required_current_wall_stage: int | None = None
+    target_wall_stage: int | None = None
+    min_population: int = 0
 
 
 @dataclass(frozen=True)
@@ -470,6 +473,18 @@ class PolityGovernanceSystem:
                 raise ValueError(
                     f"Project {project_id!r} requires depth {spec.required_current_harbor_depth!r}, got {cur_depth!r}"
                 )
+        if spec.required_current_wall_stage is not None and hasattr(world, "city_wall_stage_of"):
+            cur_ws = world.city_wall_stage_of(city_id)
+            if cur_ws != spec.required_current_wall_stage:
+                raise ValueError(
+                    f"Project {project_id!r} requires wall_stage {spec.required_current_wall_stage}, got {cur_ws}"
+                )
+        if spec.min_population > 0:
+            pop = sum(city.populations.values())
+            if pop < spec.min_population:
+                raise ValueError(
+                    f"Project {project_id!r} requires population >= {spec.min_population}, got {pop}"
+                )
 
         treasury = city.municipal_treasury_account
         fee_money = Money.from_fraction(
@@ -606,6 +621,8 @@ class PolityGovernanceSystem:
                 and world.harbor_lighterage_manager is not None
             ):
                 world.harbor_lighterage_manager.upgrade_harbor_to_deep(cid)
+            if spec.target_wall_stage is not None and hasattr(world, "upgrade_city_wall_stage"):
+                world.upgrade_city_wall_stage(cid, spec.target_wall_stage)
             done = ActivePortProject(
                 project_id=proj.project_id,
                 city_id=proj.city_id,

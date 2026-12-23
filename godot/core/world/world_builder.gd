@@ -1449,6 +1449,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	if not world_res.get("ok", false):
 		return world_res
 	var world: World = world_res["world"]
+	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
 	if broker_intel_net != null:
 		var bi_init_res: Dictionary = (broker_intel_net as BrokerIntel).initialize_world(world.world_ctx(), DEFAULT_DAY_ZERO_TICK)

@@ -1834,6 +1834,75 @@ class MultiCityWorld:
             daily_settlement=daily_settlement,
         )
 
+    def _ensure_city_grids(self) -> None:
+        if hasattr(self, "_city_grids") and self._city_grids:
+            return
+        from silver_sim.city_grid import CityGridCatalog, CityGridRules, PortCityGridState
+        import json as _json
+        from pathlib import Path as _Path
+
+        root = _Path(__file__).resolve().parents[2]
+        cat_path = root / "data" / "city_grid_templates.json"
+        if not cat_path.exists():
+            self._city_grid_catalog = None
+            self._city_grids = {}
+            return
+        catalog = CityGridCatalog.load_from_path(cat_path)
+        rules_path = root / "data" / "economy_rules.json"
+        raw_cg = {}
+        if rules_path.exists():
+            raw_cg = _json.loads(rules_path.read_text(encoding="utf-8")).get("city_grid", {})
+        rules = CityGridRules.from_mapping(raw_cg)
+        self._city_grid_catalog = catalog
+        self._city_grid_rules = rules
+        self._city_grids: dict[str, PortCityGridState] = {}
+        for cid in self._city_ids:
+            sim = self._cities[cid]
+            h_specs = [
+                {
+                    "building_id": b.building_id,
+                    "ring_id": b.ring_id,
+                    "owner_id": b.owner_account[1] if isinstance(b.owner_account, tuple) else "city",
+                }
+                for b in sim.housing_buildings
+            ]
+            w_specs = [
+                {
+                    "workshop_id": w.workshop_id,
+                    "recipe_id": w.recipe_id,
+                    "good_id": w.output_good_id,
+                    "tier": 1,
+                    "owner_id": w.owner_account[1] if isinstance(w.owner_account, tuple) else "city",
+                }
+                for w in sim.workshops
+            ]
+            pwh_ids = [f"pwh_{cid}_{pid}" for pid in sorted(sim.player_warehouses.keys())]
+            self._city_grids[cid] = PortCityGridState.rebuild_from_city_entities(
+                cid, catalog, h_specs, w_specs, pwh_ids, (), rules=rules
+            )
+
+    def city_grid_of(self, city_id: str):
+        self._ensure_city_grids()
+        return self._city_grids.get(city_id)
+
+    def city_wall_stage_of(self, city_id: str) -> int:
+        g = self.city_grid_of(city_id)
+        return g.wall_stage if g is not None else 0
+
+    def upgrade_city_wall_stage(self, city_id: str, new_stage: int) -> dict[str, object]:
+        g = self.city_grid_of(city_id)
+        if g is None:
+            raise KeyError(f"City grid not found for {city_id!r}")
+        res = g.upgrade_wall_stage(new_stage)
+        score_updates = res.get("housing_score_updates", {})
+        if score_updates and city_id in self._cities:
+            sim = self._cities[city_id]
+            existing_ids = {b.building_id for b in sim.housing_buildings}
+            filtered = {bid: int(sc) for bid, sc in score_updates.items() if bid in existing_ids}
+            if filtered:
+                sim.update_housing_location_scores(filtered)
+        return res
+
     def advance_day(self) -> WorldDayReport:
         """推進一整日（連續推進 ticks_per_day 個 tick 至完成當日同步日結算）。"""
         ticks: list[TickReport] = []

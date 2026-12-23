@@ -318,6 +318,18 @@
   * `godot/assets/art/UI/`（12 張新增＋3 張彈藥圖示更新）：新增 `UI_Icon_Naval_Armory.png`、`UI_Icon_Naval_AutoPilot.png`、`UI_Icon_Naval_Cannon.png`、`UI_Icon_Naval_Collapse.png`、`UI_Icon_Naval_Crew.png`、`UI_Icon_Naval_Hull.png`、`UI_Icon_Naval_Negotiate.png`、`UI_Icon_Naval_Sail.png`、`UI_Icon_Naval_SyncFleet.png`、`UI_Icon_Order_Board.png`、`UI_Icon_Order_Retreat.png`、`UI_Icon_Order_Skirmish.png`；更新既有 `UI_Icon_Ammo_Chain.png`、`UI_Icon_Ammo_Grape.png`、`UI_Icon_Ammo_Solid.png`。
 * **青瓷海面審美色票校準**：`tools/visual/aesthetic_thresholds.json` 之核定色票新增 4 組青瓷海面主色（`#95A7A8`、`#7E9598`、`#688286`、`#AFC0C0`），供 `aesthetic_linter.py` 計算海戰開闊海面留白率。
 
+### 6.6 G17A 明代城內景《南都繁會圖》底圖與 51 項等角城景資產入庫補記（2026-12）
+
+本節記錄 `G17-City-Grid-And-Ming-Interior` 分支正式入庫並登記於 `godot/ui/config/ui_theme_palette.json` 之 **54 張城內景正式 PNG**（既有 283 張＋本次新增 54 張，磁碟與總表雙向對帳共計 **`337` 張 PNG**，零缺漏、零孤兒、零白邊警告、零浮點 JSON）：
+
+* **高解析城景地貌底圖（3 張，`6400 × 4800` RGB，邏輯畫布 `0.5×` 超採樣）**：`City_Ming_Map_DeepBay_SW.png`、`City_Ming_Map_DeepBay_SE.png`、`City_Ming_Map_ShallowRiver_SW.png`。
+* **核心功能與竹棚工地（13 張，`1024 × 1024` RGBA）**：`City_Ming_Core_Market_3x3.png`、`City_Ming_Core_Yamen_3x3.png`、`City_Ming_Core_Dock_Deep_3x3.png`、`City_Ming_Core_Lighterage_Shallow_3x3.png`、`City_Ming_Core_Shipyard_Small/Medium/Large_3x3.png`、`City_Ming_Core_Broker_2x2.png`、`City_Ming_Core_Tavern_2x2.png`、`City_Ming_Core_Warehouse_2x2.png`、`City_Ming_Core_Construct_Small/Med_2x2.png`、`City_Ming_Core_Construct_Large_3x3.png`。
+* **道路、駁岸、廣場與景觀（8 張，`1024 × 1024` RGBA）**：`Road_Bluestone_1x1`、`Road_Suburb_1x1`、`Plaza_Stone_1x1`、`Quay_Straight_1x1`、`Quay_Corner_1x1`、`Props_Well_1x1`、`Foliage_Pine_1x1`、`Foliage_WillowBamboo_1x1`。
+* **三圈民居院落（7 張，`1024 × 1024` RGBA）**：`Res_Inner_v1/v2_2x2`、`Res_Outer_v1/v2_2x2`、`Res_Suburb_v1/v2_2x2`、`Res_Suburb_Yard_v1_2x2`。
+* **雙重城垣構件（3 張，`1024 × 1024` RGBA）**：`Wall_Straight_1x1`、`Wall_Corner_1x1`、`Wall_Gate_2x2`。
+* **特產工坊（20 張，`1024 × 1024` RGBA）**：完整對應 `data/goods.json` 全部 20 種商品（T1 11 種、T2 5 種、T3 4 種）。
+* **審美色票校準**：`tools/visual/aesthetic_thresholds.json` 新增明代城景底圖主色票（暖黃宣紙陸地、深淺灣水色與石板灰），並於 `aesthetic_linter.py` 針對 `city_interior` 城景視口（扣除右側船隊欄）量測開放空間呼吸佔比。
+
 ---
 
 ## 附錄：已停用方案（只作歷史紀錄，不得作為量產依據）

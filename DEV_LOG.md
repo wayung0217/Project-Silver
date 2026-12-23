@@ -1293,3 +1293,32 @@
 ### 未完成／交雲端 CI
 - 小幅視覺精修（船卡寬度、水花偏移、戰報 `hull_dmg_display` 與 `font_color`、城內泊船 Y 座標）完成後，僅重跑 `g9b_batch3_stage2_ui_smoke.gd` 與 `naval_combat`／`city_interior` 12 張 `--enforce` 視覺閘門；未於精修後重跑 `g9b_dev_naval_sandbox_smoke.gd`、`g9d`、`g15`、`m6_ui_smoke_runner.gd`（改動未觸及其專屬邏輯）。
 - 全庫 22 場景 132 張視覺大滿貫與全部 13 支無頭回歸套件，將於本次收官 `git push` 後交由 `.github/workflows/godot-visual-ci.yml` 雲端執行（不執行 `gh run watch`）。
+
+---
+
+## 2026-12-23｜G17A 城內景《南都繁會圖》實體棋盤底層・6 棟封閉里坊・三階段雙重築城與 337 美術資產換裝（`G17-City-Grid-And-Ming-Interior`）
+
+### 討論與進度
+- 接手遠端預推分支 `G17-City-Grid-And-Ming-Interior`（基線 `30328a2`），完成 54 張明代城內景正式 PNG 入庫註冊（全庫 `godot/assets/art/` 共 **`337/337` 張**，零缺漏、零孤兒、零尺寸不符、零白邊警告）。
+- 實際取樣 3 張 `6400×4800` 底圖水岸線像素（確認 `DeepBay_SW` / `DeepBay_SE` 斜率精準對齊 `±0.5`），產出純整數零浮點 `data/city_grid_templates.json`（並鏡像至 `godot/config/city_grid_templates.json`），完成 18 港映射、石砌駁岸、碼頭／船塢臨水錨點、`6×6` 中央保留大廣場、兩道城垣保留走廊（`zone_a` / `zone_b` / `zone_c`）與 3 處深水泊位。
+- 於 `data/economy_rules.json` 新增 `"city_grid"` 策略區與 `"wall_to_inner"`／`"wall_to_outer"` 兩階築城大工程，同步鏡像至 `godot/config/m7_port_projects.json` 並正規重封黃金對照檔（`scripts/gen_godot_golden.py`）。
+- 實作雙端 1:1 實體棋盤與里坊選址模組（`src/silver_sim/city_grid.py`、`godot/core/world/city_grid.gd`）：含 `plan_building_placement`（預留 `G17B` Ghost Preview API）、免費正交 A* 鋪路、**6 棟一坊（`2×3` 棟 `2×2`）封閉里坊演算法**（嚴格橫巷截斷防貪食蛇）、三態 `workshop_zone_policy`、工地竹棚原址完工轉換、舊內牆永久保留之雙重築城升級（`0→1→2`）與甲乙丙三區地段重估升格，以及 G13～G16 舊存檔無痛遷移。
+- 全面重構 `godot/ui/world_map/city_interior_view.gd` 為《南都繁會圖》全實景等角舞台：支援 `0.5×` 超採樣底圖、雙向駁岸、丁字／十字路口自動改鋪 `Plaza_Stone_1x1`、完整保留 G16 收帆停泊 `LayeredShipSprite`、平移縮放回正鏡頭、1:1 螢幕座標清晰功能地標木牌、平時零雜訊懸停浮卡（遵守三級戰爭迷霧）與 `G17B` 預覽掛鉤。
+- 同步更新 `docs/design/Project-Silver-Image-v2_1.md` §6.6、`docs/REPO_MAP.md`、`tools/visual/aesthetic_thresholds.json`、`tools/visual/aesthetic_linter.py` 與 `tools/visual/ui_snapshot_runner.gd`。
+
+### 踩坑與誠實紀錄
+1. **GDScript 內部類別與 `active_projects()` 型別差異**：初版 `city_grid.gd` 在內部類別呼叫外部靜態函式遭攔截，改為 `PortCityGridState` 自帶靜態輔助函式後編譯通過；`world.gd` 收集工地時原誤將 `Construction.active_projects()` 之 `Dictionary` 轉型為 `Object`，修正為同時相容 `Dictionary` 與 `Object` 後歸零。
+2. **實機截圖與 X 光門禁攔截之精修**：
+   - 首輪預設縮放 `0.72` 造成左側造船塢半裁切，且地標木牌置於縮放層 `_world_stage` 內被壓縮至 `48.2×17.4` 觸發 `below_min_size` 與字級低於 `14px`；已調整預設縮放為 `0.56` 完整收納造船塢、碼頭與雙重城垣，將地標木牌移至 1:1 螢幕座標層並升至 `14px`（`96×32`），同步微調倉庫靠港選址避免遮擋大市集。
+   - `aesthetic_linter.py` 首輪對 `city_interior` 誤裁切至 `FleetSidebar` 量測留白（得 `0.0%–0.3%`），已改對扣除右側船隊欄 `360px` 後之城景視口量測，並收緊色距／梯度閾值（`<=20 / <=8`），三態留白穩定落於 `63.6%`（`empty`）、`52.3%–52.4%`（`normal`）、`30.7%–31.2%`（`stress`）。
+3. **黃金檔檔案數量斷言**：新增 `data/city_grid_templates.json` 後 `golden_runner.gd` 其餘 `396,325` 項數值全數 `0 diff`，僅 `EXPECTED_DATA_FILE_COUNT` 須由 `6` 更新為 `7`，更新後全部 `396,326` 項通過。
+
+### 已執行並通過（本地）
+- **Python 測試與黃金檔**：`pytest tests/test_city_grid.py -v`（5 passed）、全量 `PYTHONPATH=src pytest -q`（**312 passed**）、`scripts/gen_godot_golden.py --check`（31 份一致）。
+- **靜態契約與零浮點檢查**：Python 零浮點 JSON（`11/11`）、Godot `check_strict_json.gd`（`19/19`）、GDScript 禁三引號與自繼承檢查（`55` 檔）。
+- **Godot 核心與 UI 回歸**：`golden_runner.gd`（**396,326 項檢查 0 diff**）、`g17a_city_grid_parity_and_ui_smoke.gd`（`[PASS]`）、`m6_batch1_smoke.gd`（`[PASS]`，`337/337` 真 PNG 零佔位）、`g9b_stage2_core_parity.gd`（`4/4`）、`g9b_batch3_stage2_ui_smoke.gd`（`[PASS]`）。
+- **資產與雙解析度視覺門禁**：`ui_asset_and_code_audit.py`（`337/337` 雙向對帳、`missing=[]`、`orphans=[]`、`bad_dims=[]`、`white_fringe_warnings=[]`）；`frame_stress_sheet.py`（`rendered=25, pending=0`）；`run_visual_gate.sh --scenes=city_interior --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce` **6/6 PASS（6/6 YES）**（`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、`contrast=5.48:1 / 5.39:1`），並已使用 `view_file` 親眼複驗各態實機截圖與 `_xray.png`。
+
+### 未完成／留待後續
+- 玩家按 `B` 鍵切換營建格線、滑鼠懸停「建築殘影＋A* 道路殘影」即時預覽、底部建築選單與工地直點補料前端互動工具列，留待 **`G17B`** 實作（底層 `plan_city_building_placement` 與渲染預覽掛鉤已就緒）。
+- 全庫 22 場景 132 張視覺大滿貫與其餘未改動之無頭回歸測試（如 `g15`、`m6_ui_smoke_runner.gd` 等），交由本次收官 `git push` 後之雲端 `.github/workflows/godot-visual-ci.yml` 自動驗證。

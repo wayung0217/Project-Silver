@@ -701,6 +701,27 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 				else:
 					sb.call("set_list_filter", "all")
 					sb.call("set_active_tab", 0)
+			if _current_session != null and _current_session.world() != null:
+				var w_ci = _current_session.world()
+				if state_tag == "normal":
+					w_ci.upgrade_city_wall_stage(home_port, 1)
+					var g_n = w_ci.city_grid_of(home_port)
+					if g_n != null:
+						for hi in range(8):
+							g_n.place_building("snap_h_n_%d" % hi, "housing", "city_inner", "city", "", 1, (hi % 2) + 1)
+						for wi in range(4):
+							g_n.place_building("snap_w_n_%d" % wi, "workshop", "tea", "city", ["tea", "cloth", "porcelain", "silk"][wi], 2, 1)
+				elif state_tag == "stress":
+					w_ci.upgrade_city_wall_stage(home_port, 2)
+					var g_s = w_ci.city_grid_of(home_port)
+					if g_s != null:
+						for hi in range(18):
+							g_s.place_building("snap_h_s_%d" % hi, "housing", "city_outer", "city", "", 1, (hi % 3) + 1)
+						var s_goods: Array = ["rice", "salt", "tea", "sugar", "timber", "bricks", "ore", "hemp", "raw_silk", "spices", "meat", "liquor", "tools", "cloth", "tung_oil", "weapons", "porcelain", "silk", "lacquerware", "cannons"]
+						for wi in range(14):
+							g_s.place_building("snap_w_s_%d" % wi, "workshop", String(s_goods[wi]), "city", String(s_goods[wi]), 2, (wi % 2) + 1)
+						g_s.place_construction_site("snap_site_1", "housing", "snap_site_h1", "player_1", "", 1, 1)
+						g_s.place_construction_site("snap_site_2", "workshop", "snap_site_w1", "city", "porcelain", 3, 1)
 			ws.call("enter_city_view", home_port)
 		"fleet_sidebar":
 			if sb != null:

@@ -42,6 +42,7 @@ const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const Tavern = preload("res://core/world/tavern.gd")
 const NavalCombat = preload("res://core/world/naval_combat.gd")
 const PirateDirector = preload("res://core/world/pirate_director.gd")
+const CityGrid = preload("res://core/world/city_grid.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -257,6 +258,9 @@ var _broker_macro_stats: BrokerMacroStats = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 var _auto_route_rules: Dictionary = {}
+var _city_grid_catalog: CityGrid.CityGridCatalog = null
+var _city_grid_rules: Dictionary = {}
+var _city_grids: Dictionary = {}
 
 var _auto_routes: Dictionary = {}
 var _current_tick: int = 0
@@ -538,6 +542,8 @@ func _init_reusable_world_ctx() -> void:
 		"auto_resupply_docked_fleet": Callable(self, "_hook_auto_resupply_docked_fleet"),
 		"upgrade_harbor_to_deep": Callable(self, "upgrade_harbor_to_deep"),
 		"upgrade_shipyard_tier": Callable(self, "upgrade_shipyard_tier"),
+		"city_wall_stage_of": Callable(self, "city_wall_stage_of"),
+		"upgrade_city_wall_stage": Callable(self, "upgrade_city_wall_stage"),
 		"get_player_warehouse": Callable(self, "get_player_warehouse"),
 		"has_player_warehouse": Callable(self, "has_player_warehouse"),
 	}
@@ -900,6 +906,7 @@ func upgrade_harbor_to_deep(port_id: String) -> Dictionary:
 		return _fail_from_state()
 	if bool(upgraded):
 		_harbor_depths[port_id] = HarborLighterage.DEPTH_DEEP
+		_sync_city_grid_civic_assets(port_id)
 	return {"ok": true, "upgraded": bool(upgraded)}
 
 
@@ -910,7 +917,255 @@ func upgrade_shipyard_tier(city_id: String, new_tier: String) -> Dictionary:
 	var tier_out: String = _shipbuilding_manager.upgrade_tier(city_id, new_tier)
 	if tier_out.is_empty():
 		return _fail_from_state()
+	_sync_city_grid_civic_assets(city_id)
 	return {"ok": true, "tier": tier_out}
+
+
+func _ensure_city_grid_catalog_loaded() -> void:
+	if _city_grid_catalog != null:
+		return
+	var loaded: Dictionary = CityGrid.CityGridCatalog.load_default()
+	if bool(loaded.get("ok", false)):
+		_city_grid_catalog = loaded["catalog"] as CityGrid.CityGridCatalog
+	if _city_grid_rules.is_empty():
+		_city_grid_rules = CityGrid.default_rules()
+
+
+func _sync_city_grid_civic_assets(city_id: String) -> void:
+	if not _city_grids.has(city_id):
+		return
+	var g: CityGrid.PortCityGridState = _city_grids[city_id]
+	if g.buildings.has("bldg_dock"):
+		var depth: String = _harbor_lighterage_manager.harbor_depth_of(city_id) if _harbor_lighterage_manager != null else String(_harbor_depths.get(city_id, HarborLighterage.DEPTH_DEEP))
+		(g.buildings["bldg_dock"] as Dictionary)["asset_key"] = (
+			"City_Ming_Core_Dock_Deep_3x3"
+			if depth == HarborLighterage.DEPTH_DEEP
+			else "City_Ming_Core_Lighterage_Shallow_3x3"
+		)
+	if g.buildings.has("bldg_shipyard") and _shipbuilding_manager != null:
+		var fac: Dictionary = _shipbuilding_manager.facility_of(city_id)
+		var stier: String = String(fac.get("tier", "small"))
+		var ykey: String = "City_Ming_Core_Shipyard_Small_3x3"
+		if stier == "large":
+			ykey = "City_Ming_Core_Shipyard_Large_3x3"
+		elif stier == "medium":
+			ykey = "City_Ming_Core_Shipyard_Medium_3x3"
+		(g.buildings["bldg_shipyard"] as Dictionary)["asset_key"] = ykey
+
+
+func _collect_city_grid_entities(city_id: String) -> Dictionary:
+	var sim: SingleCitySimulation = _cities[city_id]
+	var h_list: Array = []
+	for hb_v in sim.housing_buildings():
+		var hb: Object = hb_v as Object
+		if hb == null:
+			continue
+		var oa: Variant = hb.get("owner_account")
+		var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
+		var bid_v: Variant = hb.get("building_id")
+		var rid_v: Variant = hb.get("ring_id")
+		h_list.append({
+			"building_id": str(bid_v) if bid_v != null else "",
+			"ring_id": str(rid_v) if rid_v != null else "",
+			"owner_id": owner_id,
+		})
+	var w_list: Array = []
+	for ws_v in sim.workshops():
+		var ws: Object = ws_v as Object
+		if ws == null:
+			continue
+		var oa: Variant = ws.get("owner_account")
+		var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
+		var wid_v: Variant = ws.get("workshop_id")
+		var rec_v: Variant = ws.get("recipe_id")
+		var og_v: Variant = ws.get("output_good_id")
+		w_list.append({
+			"workshop_id": str(wid_v) if wid_v != null else "",
+			"recipe_id": str(rec_v) if rec_v != null else "",
+			"good_id": str(og_v) if og_v != null else "",
+			"tier": 1,
+			"owner_id": owner_id,
+		})
+	var pwh_ids: Array = []
+	var wh_reg: WarehouseRegistry = sim.warehouse_registry()
+	if wh_reg != null:
+		for wh_v in wh_reg.list_warehouses():
+			var wh: Warehouse = wh_v
+			if wh != null and wh.owner_type == Warehouse.OwnerType.PLAYER:
+				pwh_ids.append("pwh_%s_%s" % [city_id, wh.owner_id])
+	var site_list: Array = []
+	var cm: Construction = sim.construction_manager()
+	if cm != null:
+		for proj_v in cm.active_projects():
+			if proj_v == null:
+				continue
+			if proj_v is Dictionary:
+				var pd: Dictionary = proj_v
+				var ptype: String = str(pd.get("project_type", ""))
+				var tkind: String = "workshop" if ("workshop" in ptype) else "housing"
+				var oa: Variant = pd.get("owner_account", null)
+				var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
+				site_list.append({
+					"job_id": str(pd.get("project_id", "")),
+					"target_kind": tkind,
+					"target_sub_id": str(pd.get("target_id", "")),
+					"owner_id": owner_id,
+					"good_id": str(pd.get("target_good_id", "")) if pd.get("target_good_id", null) != null else "",
+					"tier": 1,
+					"w": 2,
+					"h": 2,
+				})
+			elif proj_v is Object:
+				var proj: Object = proj_v as Object
+				var pt_v: Variant = proj.get("project_type")
+				var ptype: String = str(pt_v) if pt_v != null else ""
+				var tkind: String = "workshop" if ("workshop" in ptype) else "housing"
+				var oa: Variant = proj.get("owner_account")
+				var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
+				var pj_v: Variant = proj.get("project_id")
+				var tid_v: Variant = proj.get("target_id")
+				var tg_v: Variant = proj.get("target_good_id")
+				site_list.append({
+					"job_id": str(pj_v) if pj_v != null else "",
+					"target_kind": tkind,
+					"target_sub_id": str(tid_v) if tid_v != null else "",
+					"owner_id": owner_id,
+					"good_id": str(tg_v) if tg_v != null else "",
+					"tier": 1,
+					"w": 2,
+					"h": 2,
+				})
+	return {
+		"housing": h_list,
+		"workshops": w_list,
+		"player_warehouses": pwh_ids,
+		"active_sites": site_list,
+	}
+
+
+func ensure_city_grids_initialized(city_grid_rules_in: Dictionary = {}) -> void:
+	if not city_grid_rules_in.is_empty():
+		_city_grid_rules = CityGrid.parse_rules(city_grid_rules_in)
+	_ensure_city_grid_catalog_loaded()
+	if _city_grid_catalog == null:
+		return
+	for cid_s in _city_ids:
+		if _city_grids.has(cid_s):
+			_sync_city_grid_civic_assets(cid_s)
+			continue
+		var ents: Dictionary = _collect_city_grid_entities(cid_s)
+		var g: CityGrid.PortCityGridState = CityGrid.PortCityGridState.rebuild_from_city_entities(
+			cid_s,
+			_city_grid_catalog,
+			ents["housing"] as Array,
+			ents["workshops"] as Array,
+			ents["player_warehouses"] as Array,
+			ents["active_sites"] as Array,
+			-1,
+			_city_grid_rules
+		)
+		_city_grids[cid_s] = g
+		_sync_city_grid_civic_assets(cid_s)
+
+
+func sync_city_grid_from_sim(city_id: String) -> void:
+	_ensure_city_grid_catalog_loaded()
+	if _city_grid_catalog == null or not _cities.has(city_id):
+		return
+	if not _city_grids.has(city_id):
+		ensure_city_grids_initialized()
+		return
+	var g: CityGrid.PortCityGridState = _city_grids[city_id]
+	var ents: Dictionary = _collect_city_grid_entities(city_id)
+	var live_site_ids: Dictionary = {}
+	for s_v in (ents["active_sites"] as Array):
+		var s: Dictionary = s_v
+		var jid: String = String(s["job_id"])
+		live_site_ids[jid] = true
+		var site_bid: String = "site_%s" % jid
+		if not g.buildings.has(site_bid):
+			g.place_construction_site(
+				jid, String(s["target_kind"]), String(s["target_sub_id"]),
+				String(s["owner_id"]), String(s["good_id"]), int(s["tier"]), 1, -1, -1, 2, 2
+			)
+	# Complete finished scaffolding sites in-place
+	var old_keys: Array = g.buildings.keys()
+	for bk_v in old_keys:
+		var b: Dictionary = g.buildings.get(bk_v, {})
+		if b.is_empty() or String(b.get("kind", "")) != "construction":
+			continue
+		var jid: String = String(b.get("job_id", ""))
+		if not jid.is_empty() and not live_site_ids.has(jid):
+			g.complete_construction_site(jid, String(b.get("target_sub_id", "")))
+	# Ensure every housing/workshop/warehouse exists on grid
+	var hs: Array = ents["housing"] as Array
+	for i in range(hs.size()):
+		var h: Dictionary = hs[i]
+		var bid: String = String(h["building_id"])
+		if not g.buildings.has(bid):
+			g.place_building(bid, "housing", String(h["ring_id"]), String(h["owner_id"]), "", 1, (i % 3) + 1, -1, -1, 2, 2)
+	var ws_arr: Array = ents["workshops"] as Array
+	for i in range(ws_arr.size()):
+		var w: Dictionary = ws_arr[i]
+		var wid: String = String(w["workshop_id"])
+		if not g.buildings.has(wid):
+			g.place_building(wid, "workshop", String(w["recipe_id"]), String(w["owner_id"]), String(w["good_id"]), int(w["tier"]), (i % 2) + 1, -1, -1, 2, 2)
+	for pw_id_v in (ents["player_warehouses"] as Array):
+		var pw_id: String = String(pw_id_v)
+		if not g.buildings.has(pw_id):
+			g.place_building(pw_id, "warehouse", "player_warehouse", pw_id, "", 1, 1, -1, -1, 2, 2)
+	_sync_city_grid_civic_assets(city_id)
+
+
+func city_grid_catalog() -> CityGrid.CityGridCatalog:
+	_ensure_city_grid_catalog_loaded()
+	return _city_grid_catalog
+
+
+func city_grid_of(city_id: String) -> CityGrid.PortCityGridState:
+	ensure_city_grids_initialized()
+	return _city_grids.get(city_id, null) as CityGrid.PortCityGridState
+
+
+func city_wall_stage_of(city_id: String) -> int:
+	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
+	return g.wall_stage if g != null else 0
+
+
+func upgrade_city_wall_stage(city_id: String, new_stage: int) -> Dictionary:
+	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
+	if g == null:
+		return _fail_res(ERR_KEY)
+	var res: Dictionary = g.upgrade_wall_stage(new_stage)
+	if not bool(res.get("ok", false)):
+		return res
+	var score_updates: Dictionary = res.get("housing_score_updates", {})
+	if _cities.has(city_id) and not score_updates.is_empty():
+		var sim: SingleCitySimulation = _cities[city_id]
+		var filtered: Dictionary = {}
+		for hb_v in sim.housing_buildings():
+			var bid: String = String((hb_v as Object).get("building_id"))
+			if score_updates.has(bid):
+				filtered[bid] = int(score_updates[bid])
+		if not filtered.is_empty():
+			sim.update_housing_location_scores(filtered)
+	return res
+
+
+func plan_city_building_placement(
+		city_id: String,
+		kind: String,
+		sub_id: String,
+		gx: int,
+		gy: int,
+		w: int = 2,
+		h: int = 2,
+		good_id: String = "",
+		policy_override: String = "") -> Dictionary:
+	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
+	if g == null:
+		return {"ok": false, "error": "missing_city_grid"}
+	return g.plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, policy_override)
 
 
 func inspect_shipyard(city_id: String) -> Dictionary:
@@ -2806,6 +3061,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if not rep.get("ok", false):
 			return rep
 		_sync_city_summary(cid_s)
+		if not _city_grids.is_empty():
+			sync_city_grid_from_sim(cid_s)
 		city_reports.append({"city_id": cid_s, "report": rep})
 		if _accounting_engine != null:
 			var t_acc10: int = Time.get_ticks_usec() if track_time else 0
@@ -3286,6 +3543,10 @@ func export_save_state() -> Dictionary:
 	var routes_out: Dictionary = {}
 	for fid_v in _auto_routes:
 		routes_out[String(fid_v)] = (_auto_routes[fid_v] as AutoRoute.RouteController).export_save_state()
+	var grids_out: Dictionary = {}
+	for cid_s in _city_ids:
+		if _city_grids.has(cid_s):
+			grids_out[cid_s] = (_city_grids[cid_s] as CityGrid.PortCityGridState).export_state()
 	return {
 		"current_tick": _current_tick,
 		"current_day": _current_day,
@@ -3310,6 +3571,7 @@ func export_save_state() -> Dictionary:
 		"broker_macro_stats": _broker_macro_stats.export_save_state() if _broker_macro_stats != null else null,
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state") if _trader_ai_handler != null else null,
 		"accounting": _accounting_engine.export_save_state() if _accounting_engine != null else null,
+		"city_grids": grids_out,
 	}
 
 
@@ -3404,6 +3666,28 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var acc_res: Dictionary = _accounting_engine.restore_save_state(st["accounting"] as Dictionary)
 		if not bool(acc_res.get("ok", false)):
 			return acc_res
+
+	_city_grids.clear()
+	_ensure_city_grid_catalog_loaded()
+	if _city_grid_catalog != null:
+		var grids_in_v: Variant = st.get("city_grids", null)
+		if grids_in_v is Dictionary and not (grids_in_v as Dictionary).is_empty():
+			var grids_in: Dictionary = grids_in_v
+			for cid_s in _city_ids:
+				if grids_in.has(cid_s):
+					_city_grids[cid_s] = CityGrid.PortCityGridState.restore_state(
+						grids_in[cid_s] as Dictionary, _city_grid_catalog, _city_grid_rules
+					)
+				else:
+					var ents: Dictionary = _collect_city_grid_entities(cid_s)
+					_city_grids[cid_s] = CityGrid.PortCityGridState.rebuild_from_city_entities(
+						cid_s, _city_grid_catalog, ents["housing"] as Array, ents["workshops"] as Array,
+						ents["player_warehouses"] as Array, ents["active_sites"] as Array, -1, _city_grid_rules
+					)
+				_sync_city_grid_civic_assets(cid_s)
+		else:
+			# G13~G16 舊存檔無痛遷移：依現有住宅／工坊／商棧／工地確定性補建實體棋盤座標
+			ensure_city_grids_initialized()
 
 	_current_tick = int(st["current_tick"])
 	_current_day = int(st["current_day"])

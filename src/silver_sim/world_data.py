@@ -5753,6 +5753,17 @@ def build_world_from_data(
                 required_current_harbor_depth=p_obj.get("required_current_harbor_depth"),
                 target_harbor_depth=p_obj.get("target_harbor_depth"),
                 require_deep_harbor=bool(p_obj.get("require_deep_harbor", False)),
+                required_current_wall_stage=(
+                    parse_strict_int(p_obj["required_current_wall_stage"], field_name=f"port_projects.{pid}.required_current_wall_stage")
+                    if p_obj.get("required_current_wall_stage") is not None
+                    else None
+                ),
+                target_wall_stage=(
+                    parse_strict_int(p_obj["target_wall_stage"], field_name=f"port_projects.{pid}.target_wall_stage")
+                    if p_obj.get("target_wall_stage") is not None
+                    else None
+                ),
+                min_population=parse_strict_int(p_obj.get("min_population", 0), field_name=f"port_projects.{pid}.min_population"),
             )
         pg_cfg = PolityGovernanceConfig(
             enabled=pg_enabled,

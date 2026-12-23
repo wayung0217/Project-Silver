@@ -25,7 +25,7 @@ const M4C_FILTERS: PackedStringArray = ["accounting", "broker_intel", "merchant_
 const M5_FILTERS: PackedStringArray = ["city_expansion", "world_data", "world"]
 
 const SMOKE_GOLDEN_NAME: String = "m0_smoke.json"
-const EXPECTED_DATA_FILE_COUNT: int = 6
+const EXPECTED_DATA_FILE_COUNT: int = 7
 const TWO_POW_53_PLUS_1: int = 9007199254740993
 const INT64_MAX_VALUE: int = 9223372036854775807
 const INT64_MIN_VALUE: int = -9223372036854775807 - 1

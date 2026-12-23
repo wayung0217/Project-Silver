@@ -3653,6 +3653,546 @@
       "width": 128,
       "height": 128,
       "label": "周旋戰術圖示"
+    },
+    {
+      "key": "City_Ming_Core_Broker_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Broker_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "牙行商會館"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Large_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Large_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "大型竹棚工地"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Med_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Med_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "中型竹棚工地"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Small_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Small_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "小型竹棚工地"
+    },
+    {
+      "key": "City_Ming_Core_Dock_Deep_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Dock_Deep_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "深水官碼頭"
+    },
+    {
+      "key": "City_Ming_Core_Lighterage_Shallow_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Lighterage_Shallow_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "淺水駁運碼頭"
+    },
+    {
+      "key": "City_Ming_Core_Market_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Market_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "港口大市集"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Large_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Large_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "大型官辦船塢"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Medium_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Medium_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "中型官辦船塢"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Small_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Small_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "小型造船塢"
+    },
+    {
+      "key": "City_Ming_Core_Tavern_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Tavern_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "臨港酒館"
+    },
+    {
+      "key": "City_Ming_Core_Warehouse_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Warehouse_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "商棧貨倉"
+    },
+    {
+      "key": "City_Ming_Core_Yamen_3x3",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Yamen_3x3.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "市舶司衙門"
+    },
+    {
+      "key": "City_Ming_Infra_Foliage_Pine_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Foliage_Pine_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "迎客松"
+    },
+    {
+      "key": "City_Ming_Infra_Foliage_WillowBamboo_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Foliage_WillowBamboo_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "垂柳修竹"
+    },
+    {
+      "key": "City_Ming_Infra_Plaza_Stone_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Plaza_Stone_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石板廣場磚"
+    },
+    {
+      "key": "City_Ming_Infra_Props_Well_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Props_Well_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "里坊古井"
+    },
+    {
+      "key": "City_Ming_Infra_Quay_Corner_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Quay_Corner_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸轉角"
+    },
+    {
+      "key": "City_Ming_Infra_Quay_Straight_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Quay_Straight_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸直段"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Bluestone_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Bluestone_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "青石板官街"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Suburb_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Suburb_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "郊區黃土路"
+    },
+    {
+      "key": "City_Ming_Map_DeepBay_SE",
+      "category": "city_map",
+      "subdir": "City",
+      "filename": "City_Ming_Map_DeepBay_SE.png",
+      "aliases": [],
+      "width": 6400,
+      "height": 4800,
+      "label": "明代城景底圖（深水灣東南向）"
+    },
+    {
+      "key": "City_Ming_Map_DeepBay_SW",
+      "category": "city_map",
+      "subdir": "City",
+      "filename": "City_Ming_Map_DeepBay_SW.png",
+      "aliases": [],
+      "width": 6400,
+      "height": 4800,
+      "label": "明代城景底圖（深水灣西南向）"
+    },
+    {
+      "key": "City_Ming_Map_ShallowRiver_SW",
+      "category": "city_map",
+      "subdir": "City",
+      "filename": "City_Ming_Map_ShallowRiver_SW.png",
+      "aliases": [],
+      "width": 6400,
+      "height": 4800,
+      "label": "明代城景底圖（淺水河口西南向）"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v1_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v1_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "內城大院民居一型"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v2_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v2_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "內城大院民居二型"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v1_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v1_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "外城青瓦民居一型"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v2_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v2_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "外城青瓦民居二型"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_Yard_v1_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_Yard_v1_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "鄉郊菜園瓦舍"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v1_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v1_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "鄉郊草堂民居一型"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v2_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v2_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "鄉郊草堂民居二型"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "磚砌城牆角樓"
+    },
+    {
+      "key": "City_Ming_Wall_Gate_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Gate_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城門箭樓"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "磚砌城牆直段"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Brick_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Brick_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "磚瓦窯坊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Hemp_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Hemp_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "原麻田莊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Lumber_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Lumber_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "伐木場"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Meat_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Meat_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "肉畜坊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Ore_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Ore_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "採礦坑場"
+    },
+    {
+      "key": "City_Ming_Wks_T1_RawSilk_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_RawSilk_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "蠶桑繅絲坊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Rice_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Rice_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "米穀碾坊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Salt_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Salt_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "煮鹽場"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Spice_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Spice_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "香料曬場"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Tea_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Tea_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "製茶作坊"
+    },
+    {
+      "key": "City_Ming_Wks_T1_TungOil_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_TungOil_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "桐油榨坊"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Cloth_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Cloth_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "織布作坊"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Sugar_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Sugar_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "製糖作坊"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Tool_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Tool_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "鐵器工具坊"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Weapons_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Weapons_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "軍械作坊"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Wine_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Wine_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "釀酒坊"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Cannons_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Cannons_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "火炮鑄造局"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Lacquer_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Lacquer_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "漆器精坊"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Porcelain_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Porcelain_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "瓷器官窯"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Silk_2x2",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Silk_2x2.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "雲錦絲綢局"
     }
   ]
 }

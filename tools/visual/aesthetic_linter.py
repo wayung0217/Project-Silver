@@ -526,6 +526,35 @@ def lint_snapshot(
             ws_pct = float((dists_n <= 16.0).mean()) * 100.0
         else:
             ws_pct = 0.0
+    elif data.get("scene") == "city_interior":
+        # 城內景《南都繁會圖》全實景舞台：對整個城景視口（扣除右側船隊欄 360px）計算暖黃宣紙陸地、青灰石板與青綠港灣／河道呼吸空間佔比
+        city_right_px = max(100, iw - int(round(360.0 * sx)))
+        city_top_px = int(round(64.0 * sy))
+        roi_c = img_arr[city_top_px:ih, 0:city_right_px].astype(np.float32)
+        if roi_c.size > 0:
+            city_bg_pal = np.array(
+                [
+                    [215, 187, 144],  # 暖黃宣紙陸地 #D7BB90
+                    [211, 180, 135],  # 陸地微暗調 #D3B487
+                    [220, 193, 151],  # 陸地微亮調 #DCC197
+                    [112, 133, 138],  # 深水灣水面 #70858A
+                    [131, 151, 145],  # 淺水河道 #839791
+                    [163, 155, 139],  # 石板廣場 #A39B8B
+                    [232, 224, 206],  # 城內宣紙底框
+                ],
+                dtype=np.float32,
+            )
+            luma_c = 0.2126 * roi_c[..., 0] + 0.7152 * roi_c[..., 1] + 0.0722 * roi_c[..., 2]
+            gx_c = np.zeros_like(luma_c)
+            gy_c = np.zeros_like(luma_c)
+            gx_c[:, 1:] = np.abs(np.diff(luma_c, axis=1))
+            gy_c[1:, :] = np.abs(np.diff(luma_c, axis=0))
+            grad_c = (gx_c + gy_c)[::2, ::2].reshape(-1)
+            sub_c = roi_c[::2, ::2].reshape(-1, 3)
+            dists_c = np.sqrt(((sub_c[:, None, :] - city_bg_pal[None, :, :]) ** 2).sum(axis=2)).min(axis=1)
+            ws_pct = float(((dists_c <= 20.0) & (grad_c <= 8.0)).mean()) * 100.0
+        else:
+            ws_pct = 0.0
     else:
         ws_pct = compute_whitespace_ratio(
             img_arr, crop_box, float(ws_cfg["smooth_grad_threshold"]), float(ws_cfg["bg_color_dist_threshold"])
