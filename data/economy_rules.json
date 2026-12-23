@@ -2071,6 +2071,54 @@
       "unit": "布林開關",
       "status": "規格已定",
       "source": "Stage2_G9B"
+    },
+    "auto_route.smart_hold_buffer_pct": {
+      "purpose": "開啟智慧留艙且迴圈內存在多個 AUTO 買入／裝船站點時，預留總艙容之彈性緩衝比例",
+      "unit": "整數百分比（0..99）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.smart_hold_min_stop_share_pct": {
+      "purpose": "迴圈內每個具有效 AUTO 買入／裝船規則之後續站點保底享有之最低可分配艙位比例（防止大港吸乾小特產港艙位）",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.workshop_keep_safety_days": {
+      "purpose": "AUTO 從本港商棧裝船時，預設優先為本港自家工坊保留之安全原料底倉天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.workshop_unload_target_days": {
+      "purpose": "AUTO 卸載至本港商棧時，預設為本港自家工坊補足之原料用量水位天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.transit_warehouse_default_target_qty": {
+      "purpose": "本港無消耗該貨品之自家工坊且玩家未自訂目標水位時，AUTO 卸入純轉運商棧之預設目標庫存件數",
+      "unit": "件（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.market_demand_horizon_pad_days": {
+      "purpose": "依已知情報估算下游公開市場航程期間消耗缺口時，於預估航行天數外加之緩衝天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.market_sell_max_consumption_days": {
+      "purpose": "AUTO 向公開市場賣出且玩家未手填強制最低價時，單次拋售上限不超過該港已知日耗之天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.unexplored_port_fallback_demand_qty": {
+      "purpose": "下游賣出站點尚處 observed_tick == 0 未探明迷霧時的保守單品試探買入上限件數",
+      "unit": "件（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
     }
   },
   "maritime_network": {
@@ -2372,5 +2420,15 @@
         "armory_ratio": "0.55"
       }
     ]
+  },
+  "auto_route": {
+    "smart_hold_buffer_pct": 5,
+    "smart_hold_min_stop_share_pct": 15,
+    "workshop_keep_safety_days": 10,
+    "workshop_unload_target_days": 18,
+    "transit_warehouse_default_target_qty": 40,
+    "market_demand_horizon_pad_days": 3,
+    "market_sell_max_consumption_days": 15,
+    "unexplored_port_fallback_demand_qty": 10
   }
 }

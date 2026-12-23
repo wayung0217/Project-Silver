@@ -244,6 +244,7 @@ class MultiCityWorld:
         naval_combat=None,
         pirate_director=None,
         broker_macro_stats=None,
+        auto_route_rules: Mapping[str, int] | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -298,6 +299,9 @@ class MultiCityWorld:
         self._naval_combat = naval_combat
         self._pirate_director = pirate_director
         self._broker_macro_stats = broker_macro_stats
+        self._auto_route_rules: dict[str, int] | None = (
+            dict(auto_route_rules) if auto_route_rules is not None else None
+        )
         self._ledger = ledger
         self._cities = city_map
         self._city_ids: tuple[str, ...] = tuple(sorted(city_map.keys()))
@@ -558,6 +562,10 @@ class MultiCityWorld:
     @property
     def intel_sync_hook(self) -> FleetIntelSyncHook | None:
         return self._intel_sync_hook
+
+    @property
+    def auto_route_rules(self) -> dict[str, int] | None:
+        return dict(self._auto_route_rules) if self._auto_route_rules is not None else None
 
     @property
     def maritime_network(self):

@@ -290,6 +290,33 @@ static func _parse_land_rent_rules(raw_lr: Variant) -> Dictionary:
 	})
 
 
+static func _parse_auto_route_rules(raw_ar: Variant) -> Dictionary:
+	if raw_ar == null:
+		return _ok(null)
+	if not (raw_ar is Dictionary):
+		return _err("auto_route 須為 JSON 物件")
+	var d: Dictionary = raw_ar
+	var keys: PackedStringArray = [
+		"smart_hold_buffer_pct",
+		"smart_hold_min_stop_share_pct",
+		"workshop_keep_safety_days",
+		"workshop_unload_target_days",
+		"transit_warehouse_default_target_qty",
+		"market_demand_horizon_pad_days",
+		"market_sell_max_consumption_days",
+		"unexplored_port_fallback_demand_qty",
+	]
+	var out: Dictionary = {}
+	for k_s in keys:
+		if not d.has(k_s):
+			return _err("auto_route 缺少必填參數: %s" % k_s)
+		var iv_r: Dictionary = parse_strict_int(d[k_s], "auto_route.%s" % k_s)
+		if not iv_r["ok"]:
+			return iv_r
+		out[k_s] = int(iv_r["value"])
+	return _ok(out)
+
+
 static func _parse_broker_intel_rules(raw_bi: Variant) -> Dictionary:
 	if raw_bi == null:
 		return _ok(null)
@@ -773,6 +800,9 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	var lr_r: Dictionary = _parse_land_rent_rules(raw.get("land_rent", null))
 	if not lr_r["ok"]:
 		return lr_r
+	var ar_r: Dictionary = _parse_auto_route_rules(raw.get("auto_route", null))
+	if not ar_r["ok"]:
+		return ar_r
 
 	var out: Dictionary = {
 		"schema_version": sv_r["value"],
@@ -787,6 +817,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"harbor_lighterage": hl_r["value"],
 		"shipbuilding": sb_r["value"],
 		"land_rent": lr_r["value"],
+		"auto_route": ar_r["value"],
 		"maritime_network_raw": raw.get("maritime_network", null),
 		"polity_governance_raw": raw.get("polity_governance", null),
 		"official_procurement_raw": raw.get("official_procurement", null),

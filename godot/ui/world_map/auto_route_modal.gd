@@ -80,6 +80,7 @@ var _draft_cash_floor_text: String = "0.00"
 var _draft_auto_pause_empty: bool = true
 var _draft_empty_threshold: int = 2
 var _draft_combat_doctrine: String = AutoRoute.DEFAULT_COMBAT_DOCTRINE
+var _draft_smart_hold_reserve: bool = true
 var _draft_stops: Array = []
 
 var _backdrop: ColorRect = null
@@ -95,6 +96,7 @@ var _hull_bar: UIPhysicalBar = null
 var _cargo_bar: UIPhysicalBar = null
 var _fleet_metrics_lbl: Label = null
 var _edit_route_name: LineEdit = null
+var _btn_smart_hold: Button = null
 var _stops_chain_vbox: VBoxContainer = null
 var _stop_chain_pool: Array = []
 var _opt_add_port: OptionButton = null
@@ -166,6 +168,7 @@ var _btn_reset_pnl: Button = null
 var _status_lbl: Label = null
 var _last_schedule_key: String = ""
 var _quote_ref_bindings: Array = []
+var _est_bindings: Array = []
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -377,8 +380,26 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	nm_row.add_child(_btn_clear)
 
 	var chain_hdr := HBoxContainer.new()
+	chain_hdr.add_theme_constant_override("separation", 6)
 	cvb.add_child(chain_hdr)
 	chain_hdr.add_child(_make_label("環形停靠站鏈", 14, INK_DARK, true))
+	var ch_sp := Control.new()
+	ch_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chain_hdr.add_child(ch_sp)
+	_btn_smart_hold = Button.new()
+	_btn_smart_hold.name = "BtnSmartHoldReserve"
+	_btn_smart_hold.text = "智慧留艙"
+	_btn_smart_hold.custom_minimum_size = Vector2(110.0, 30.0)
+	_btn_smart_hold.focus_mode = Control.FOCUS_NONE
+	_btn_smart_hold.add_theme_font_size_override("font_size", 14)
+	_btn_smart_hold.add_theme_constant_override("outline_size", 0)
+	_btn_smart_hold.add_theme_constant_override("h_separation", 4)
+	_btn_smart_hold.tooltip_text = "開啟時自動保留 5% 緩衝與後續站點保底艙位，避免大港吸乾小特產港艙容"
+	UIMotion.attach_button_feedback(_btn_smart_hold)
+	UIMotion.set_button_sfx(_btn_smart_hold, "")
+	_btn_smart_hold.pressed.connect(_on_toggle_smart_hold_reserve)
+	chain_hdr.add_child(_btn_smart_hold)
+	_sync_smart_hold_button_style()
 
 	_stops_chain_vbox = _make_gutter_scroll(cvb, "StopsChainVBox", true)
 
@@ -685,21 +706,25 @@ func _build_tab_schedule(host: Control) -> void:
 	var sc_vb := _make_gutter_scroll(sched_frame.body_container(), "ScheduleActionsVBox", true)
 	sc_vb.add_theme_constant_override("separation", 10)
 
-	# 上半區：到港先騰艙回款
+	# 上半區：市集買賣（向公開市集買入／向公開市集賣出）
 	var up_hdr := HBoxContainer.new()
 	up_hdr.add_theme_constant_override("separation", 8)
 	sc_vb.add_child(up_hdr)
-	up_hdr.add_child(_make_label("到港先騰艙回款", 15, INK_DARK, true))
+	up_hdr.add_child(_make_label("市集買賣", 15, INK_DARK, true))
+	_lbl_cargo_est = _make_label("預估裝艙：0 / 0 格", 13, INK_SUB, true)
+	up_hdr.add_child(_lbl_cargo_est)
+	_lbl_cargo_warn = _make_label("", 12, INK_AMBER)
+	up_hdr.add_child(_lbl_cargo_warn)
 	var up_sp := Control.new()
 	up_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	up_hdr.add_child(up_sp)
-	_btn_add_unload = _make_btn("BtnAddUnload", "卸入商棧", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE))
-	up_hdr.add_child(_btn_add_unload)
+	_btn_add_buy = _make_btn("BtnAddBuy", "市場買入", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_BUY_FROM_MARKET))
+	up_hdr.add_child(_btn_add_buy)
 	_btn_add_sell = _make_btn("BtnAddSell", "市場賣出", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_SELL_TO_MARKET))
 	up_hdr.add_child(_btn_add_sell)
 
 	_upper_zone_vbox = VBoxContainer.new()
-	_upper_zone_vbox.name = "UpperUnloadSellVBox"
+	_upper_zone_vbox.name = "UpperMarketZoneVBox"
 	_upper_zone_vbox.add_theme_constant_override("separation", 6)
 	sc_vb.add_child(_upper_zone_vbox)
 
@@ -707,25 +732,22 @@ func _build_tab_schedule(host: Control) -> void:
 	mid_div.setup(_assets)
 	sc_vb.add_child(mid_div)
 
-	# 下半區：離港前補貨裝艙
+	# 下半區：棧房調撥（從本號商棧裝船／卸載至本號商棧）
 	var lo_hdr := HBoxContainer.new()
 	lo_hdr.add_theme_constant_override("separation", 8)
 	sc_vb.add_child(lo_hdr)
-	lo_hdr.add_child(_make_label("離港前補貨裝艙", 15, INK_DARK, true))
-	_lbl_cargo_est = _make_label("預計最大裝艙：0 / 0 格", 13, INK_SUB, true)
-	lo_hdr.add_child(_lbl_cargo_est)
-	_lbl_cargo_warn = _make_label("", 12, INK_AMBER)
-	lo_hdr.add_child(_lbl_cargo_warn)
+	lo_hdr.add_child(_make_label("棧房調撥", 15, INK_DARK, true))
+	lo_hdr.add_child(_make_label("免稅直通本號商棧與自家工坊", 12, INK_SUB))
 	var lo_sp := Control.new()
 	lo_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lo_hdr.add_child(lo_sp)
 	_btn_add_load = _make_btn("BtnAddLoad", "商棧裝船", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE))
 	lo_hdr.add_child(_btn_add_load)
-	_btn_add_buy = _make_btn("BtnAddBuy", "市場買入", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_BUY_FROM_MARKET))
-	lo_hdr.add_child(_btn_add_buy)
+	_btn_add_unload = _make_btn("BtnAddUnload", "卸入商棧", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE))
+	lo_hdr.add_child(_btn_add_unload)
 
 	_lower_zone_vbox = VBoxContainer.new()
-	_lower_zone_vbox.name = "LowerLoadBuyVBox"
+	_lower_zone_vbox.name = "LowerWarehouseZoneVBox"
 	_lower_zone_vbox.add_theme_constant_override("separation", 6)
 	sc_vb.add_child(_lower_zone_vbox)
 
@@ -1034,9 +1056,11 @@ func _reload_from_session(sync_draft: bool) -> void:
 		_draft_auto_pause_empty = bool(data.get("auto_pause_on_empty_loops", true))
 		_draft_empty_threshold = maxi(1, int(data.get("empty_loop_pause_threshold", 2)))
 		_draft_combat_doctrine = String(data.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+		_draft_smart_hold_reserve = bool(data.get("smart_hold_reserve", true))
 		_draft_stops = (data.get("stops", []) as Array).duplicate(true)
 		_selected_stop_idx = clampi(_selected_stop_idx, 0, maxi(0, _draft_stops.size() - 1))
 
+	_sync_smart_hold_button_style()
 	_render_fleet_selector(data)
 	_render_left_status(data)
 	_render_port_options(data)
@@ -1446,12 +1470,102 @@ func _refresh_quote_ref_bindings() -> void:
 				bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
 
 
+func _action_mode_of(act: Dictionary) -> String:
+	var m: String = String(act.get("mode", "")).strip_edges().to_upper()
+	if m == AutoRoute.ACTION_MODE_AUTO or m == AutoRoute.ACTION_MODE_FIXED or m == AutoRoute.ACTION_MODE_FULL:
+		return m
+	if bool(act.get("fill_up_enabled", false)):
+		return AutoRoute.ACTION_MODE_AUTO
+	if bool(act.get("unlimited_qty", false)):
+		return AutoRoute.ACTION_MODE_FULL
+	return AutoRoute.ACTION_MODE_AUTO
+
+
+func _full_mode_label(atype: String) -> String:
+	if atype == AutoRoute.ACTION_SELL_TO_MARKET:
+		return "全賣"
+	if atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+		return "全卸"
+	return "裝滿"
+
+
+func _sync_smart_hold_button_style() -> void:
+	if _btn_smart_hold == null or _assets == null or _tb == null:
+		return
+	var on: bool = _draft_smart_hold_reserve
+	var plate: String = "UI_Tab_Active_Bronze" if on else "UI_Tab_Inactive_WoodWell"
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox(plate, [8, 8, 4, 4], UIMotion.MODULATE_NORMAL)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox(plate, [8, 8, 4, 4], UIMotion.MODULATE_HOVER)
+	var fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB")) if on else _assets.color_of("wood_well_text", Color("#EDE4D3"))
+	_btn_smart_hold.add_theme_stylebox_override("normal", norm_sb)
+	_btn_smart_hold.add_theme_stylebox_override("hover", hov_sb)
+	_btn_smart_hold.add_theme_stylebox_override("pressed", norm_sb)
+	_btn_smart_hold.add_theme_color_override("font_color", fg)
+	_btn_smart_hold.add_theme_color_override("font_hover_color", fg)
+	_btn_smart_hold.add_theme_color_override("font_pressed_color", fg)
+	_btn_smart_hold.add_theme_font_override("font", _tb.bold_font() if on else _tb.body_font())
+	_btn_smart_hold.icon = _assets.get_scaled_icon_texture("UI_Glyph_Check_Cinnabar", 14) if on else null
+	_btn_smart_hold.tooltip_text = (
+		"智慧留艙已開啟：自動保留 5% 緩衝與後續站點保底艙位，防止大港吸乾小特產港艙容"
+		if on else
+		"智慧留艙已關閉：本站「自動」買入／裝船不再為後續站點預留艙位"
+	)
+
+
+func _on_toggle_smart_hold_reserve() -> void:
+	_draft_smart_hold_reserve = not _draft_smart_hold_reserve
+	_dirty = true
+	AudioSvc.play_sfx_static("SFX_UI_Click")
+	_sync_smart_hold_button_style()
+	_refresh_estimate_bindings()
+
+
+func _refresh_estimate_bindings() -> void:
+	if _session == null or _draft_stops.is_empty():
+		return
+	var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
+	var est_res: Dictionary = _session.estimate_auto_route_stop_plan(_fleet_id, get_draft_snapshot(), si)
+	if not bool(est_res.get("ok", false)):
+		return
+	var plans: Array = est_res.get("action_plans", []) as Array
+	for b_v in _est_bindings:
+		var b: Dictionary = b_v as Dictionary
+		var ai: int = int(b["action_idx"])
+		var lbl: Label = b["label"] as Label
+		if lbl == null or ai < 0 or ai >= plans.size():
+			continue
+		var pd: Dictionary = plans[ai] as Dictionary
+		var est_q: int = int(pd.get("estimated_qty", 0))
+		var est_s: int = int(pd.get("estimated_slots", 0))
+		var tip: String = String(pd.get("reason_tooltip", ""))
+		lbl.text = "預估 %d 件（%d 格）" % [est_q, est_s]
+		lbl.tooltip_text = tip
+	# 同步更新上區「預估裝艙」
+	if _lbl_cargo_est != null:
+		var cap_int: int = int(_last_data.get("cargo_cap_int", 1))
+		var est_load_cells: int = 0
+		var st_acts: Array = (_draft_stops[si] as Dictionary).get("actions", []) as Array
+		for a_i in range(st_acts.size()):
+			var act: Dictionary = st_acts[a_i] as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype != AutoRoute.ACTION_BUY_FROM_MARKET and atype != AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+				continue
+			if a_i < plans.size():
+				est_load_cells += int((plans[a_i] as Dictionary).get("estimated_slots", 0))
+		_lbl_cargo_est.text = "預估裝艙：%d / %d 格" % [est_load_cells, cap_int]
+		if est_load_cells > cap_int:
+			_lbl_cargo_warn.text = "超出艙容，將按列依序裝滿即止"
+		else:
+			_lbl_cargo_warn.text = ""
+
+
 func _compute_schedule_render_key() -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	parts.append(_fleet_id)
 	parts.append(str(_selected_stop_idx))
 	parts.append(str(_draft_stops.size()))
 	parts.append(str(int(_last_data.get("cargo_cap_int", 0))))
+	parts.append("sh1" if _draft_smart_hold_reserve else "sh0")
 	if not _draft_stops.is_empty():
 		var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
 		var st: Dictionary = _draft_stops[si] as Dictionary
@@ -1470,15 +1584,13 @@ func _compute_schedule_render_key() -> String:
 			parts.append("sp:" + String((sp_v as Dictionary).get("good_id", "")))
 		for a_v in (st.get("actions", []) as Array):
 			var a: Dictionary = a_v as Dictionary
-			parts.append("%s,%s,%s,%d,%s,%d,%s,%d,%s,%s" % [
+			parts.append("%s,%s,%s,%d,%d,%d,%s,%s" % [
 				String(a.get("action_type", "")),
 				String(a.get("good_id", "")),
-				"1" if bool(a.get("unlimited_qty", true)) else "0",
+				_action_mode_of(a),
 				int(a.get("qty_units", 0)),
-				"1" if bool(a.get("fill_up_enabled", false)) else "0",
-				int(a.get("fill_up_to_units", 0)),
-				"1" if bool(a.get("keep_floor_enabled", false)) else "0",
-				int(a.get("keep_floor_units", 0)),
+				int(a.get("safety_days", 0)),
+				int(a.get("target_stock_units", 0)),
 				"1" if bool(a.get("protect_cost_basis", false)) else "0",
 				String(a.get("price_limit_text", "")),
 			])
@@ -1500,9 +1612,11 @@ func _render_schedule_tab() -> void:
 	var s_key: String = _compute_schedule_render_key()
 	if s_key == _last_schedule_key:
 		_refresh_quote_ref_bindings()
+		_refresh_estimate_bindings()
 		return
 	_last_schedule_key = s_key
 	_quote_ref_bindings.clear()
+	_est_bindings.clear()
 
 	_clear_container(_chips_incoming_row)
 	_clear_container(_chips_specialty_row)
@@ -1512,7 +1626,7 @@ func _render_schedule_tab() -> void:
 	if _draft_stops.is_empty():
 		_lbl_stop_title.text = "尚未加入停靠站"
 		_lbl_stop_meta.text = "請先於左欄「新增停靠港」排入至少 2 站"
-		_lbl_cargo_est.text = "預計最大裝艙：0 / %d 格" % int(_last_data.get("cargo_cap_int", 0))
+		_lbl_cargo_est.text = "預估裝艙：0 / %d 格" % int(_last_data.get("cargo_cap_int", 0))
 		_lbl_cargo_warn.text = ""
 		return
 
@@ -1522,7 +1636,7 @@ func _render_schedule_tab() -> void:
 	var p_opt: Dictionary = _find_port_opt(pid)
 	var has_wh: bool = bool(p_opt.get("has_warehouse", false))
 	_lbl_stop_title.text = "第 %d 站：%s" % [_selected_stop_idx + 1, _session.node_name_zh(pid)]
-	_lbl_stop_meta.text = "商稅 %s · %s" % [String(p_opt.get("effective_tax_text", "0.00%")), ("已設商棧" if has_wh else "未設商棧")]
+	_lbl_stop_meta.text = "商稅 %s，%s" % [String(p_opt.get("effective_tax_text", "0.00%")), ("已設商棧" if has_wh else "未設商棧")]
 
 	_btn_add_unload.disabled = not has_wh
 	_btn_add_unload.tooltip_text = "" if has_wh else "本港未設自家商棧，無法卸棧"
@@ -1541,7 +1655,7 @@ func _render_schedule_tab() -> void:
 				if not gid_in.is_empty() and not incoming_gids.has(gid_in):
 					incoming_gids.append(gid_in)
 	if not incoming_gids.is_empty():
-		var btn_all := _make_btn("ChipSellAllIncoming", "全數保本賣出上站來貨", 172.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
+		var btn_all := _make_btn("ChipSellAllIncoming", "全數自動賣出上站來貨", 176.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
 		btn_all.add_theme_font_size_override("font_size", 14)
 		_chips_incoming_row.add_child(btn_all)
 		for g_in in incoming_gids:
@@ -1562,43 +1676,100 @@ func _render_schedule_tab() -> void:
 		sb.add_theme_font_size_override("font_size", 14)
 		_chips_specialty_row.add_child(sb)
 
-	# 分組渲染動作列（上半區：卸棧＋賣出；下半區：裝船＋買入）
+	# 預先向核心查詢當下迷霧視野的單站動態預估（與實跑共用同一引擎）
+	var est_res: Dictionary = _session.estimate_auto_route_stop_plan(_fleet_id, get_draft_snapshot(), _selected_stop_idx) if _session != null else {}
+	var plans: Array = est_res.get("action_plans", []) as Array
+
+	# 上下雙區嚴格分流：上區「市集買賣」、下區「棧房調撥」
 	var actions: Array = st.get("actions", []) as Array
-	var up_cnt: int = 0
-	var lo_cnt: int = 0
+	var mkt_cnt: int = 0
+	var wh_cnt: int = 0
 	var est_load_cells: int = 0
 	var cap_int: int = int(_last_data.get("cargo_cap_int", 1))
 	for a_idx in range(actions.size()):
 		var act: Dictionary = actions[a_idx] as Dictionary
 		var atype: String = String(act.get("action_type", ""))
-		var gid_est: String = String(act.get("good_id", ""))
-		var row_ctrl: Control = _build_action_row(_selected_stop_idx, a_idx, act, pid, has_wh)
-		if atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE or atype == AutoRoute.ACTION_SELL_TO_MARKET:
+		var plan_d: Dictionary = (plans[a_idx] as Dictionary) if a_idx < plans.size() else {}
+		var row_ctrl: Control = _build_action_row(_selected_stop_idx, a_idx, act, pid, has_wh, plan_d)
+		if atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_SELL_TO_MARKET:
 			_upper_zone_vbox.add_child(row_ctrl)
-			up_cnt += 1
+			mkt_cnt += 1
 		else:
 			_lower_zone_vbox.add_child(row_ctrl)
-			lo_cnt += 1
-			if bool(act.get("unlimited_qty", true)):
-				est_load_cells = cap_int
-			else:
-				var q_u: int = maxi(0, int(act.get("qty_units", 0)))
-				est_load_cells += _session.cargo_stack_cells_units(gid_est, q_u) if _session != null else q_u
-	if up_cnt == 0:
-		_upper_zone_vbox.add_child(_make_label("本區暫無排程（可使用上方「上站來貨」晶片快速加入）", 12, INK_SUB))
-	if lo_cnt == 0:
-		_lower_zone_vbox.add_child(_make_label("本區暫無排程（可點擊上方「本站特產」晶片快速加入）", 12, INK_SUB))
+			wh_cnt += 1
+		if atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+			est_load_cells += int(plan_d.get("estimated_slots", 0))
+	if mkt_cnt == 0:
+		_upper_zone_vbox.add_child(_make_label("本區尚無市集買賣排程（可點選上方特產或來貨晶片加入）", 12, INK_SUB))
+	if wh_cnt == 0:
+		_lower_zone_vbox.add_child(_make_label("本區尚無棧房調撥排程（僅讀取本號商棧與自家工坊）", 12, INK_SUB))
 
-	_lbl_cargo_est.text = "預計最大裝艙：%d / %d 格" % [est_load_cells, cap_int]
+	_lbl_cargo_est.text = "預估裝艙：%d / %d 格" % [est_load_cells, cap_int]
 	if est_load_cells > cap_int:
 		_lbl_cargo_warn.text = "超出艙容，將按列依序裝滿即止"
 	else:
 		_lbl_cargo_warn.text = ""
 
 
-func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id: String, has_wh: bool) -> PanelContainer:
+func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode: String) -> HBoxContainer:
+	var cap := HBoxContainer.new()
+	cap.name = "ModeCapsule_%d_%d" % [stop_idx, action_idx]
+	cap.add_theme_constant_override("separation", 2)
+	var modes: Array = [
+		[AutoRoute.ACTION_MODE_AUTO, "自動", "依下游已知情報缺口、本號工坊水位與智慧留艙自動算量"],
+		[AutoRoute.ACTION_MODE_FIXED, "定量", "手動鎖定單次固定整數件數"],
+		[AutoRoute.ACTION_MODE_FULL, _full_mode_label(atype), (
+			"裝滿剩餘艙容（多站航線可能佔滿後續站點艙位）"
+			if (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE)
+			else ("全賣船上可售貨量（仍自動保護下游棧房原料）" if atype == AutoRoute.ACTION_SELL_TO_MARKET else "將船上該貨全數卸入本港商棧")
+		)],
+	]
+	for item_v in modes:
+		var item: Array = item_v as Array
+		var m_code: String = String(item[0])
+		var m_lbl: String = String(item[1])
+		var m_tip: String = String(item[2])
+		var is_act: bool = (m_code == cur_mode)
+		var btn := Button.new()
+		btn.name = "BtnMode_%s_%d_%d" % [m_code, stop_idx, action_idx]
+		btn.text = m_lbl
+		btn.tooltip_text = m_tip
+		btn.custom_minimum_size = Vector2(56.0, 28.0)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_constant_override("outline_size", 0)
+		var plate: String = "UI_Tab_Active_Bronze" if is_act else "UI_Tab_Inactive_WoodWell"
+		var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox(plate, [6, 6, 3, 3], UIMotion.MODULATE_NORMAL)
+		var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox(plate, [6, 6, 3, 3], UIMotion.MODULATE_HOVER)
+		var fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB")) if is_act else _assets.color_of("wood_well_text", Color("#EDE4D3"))
+		btn.add_theme_stylebox_override("normal", norm_sb)
+		btn.add_theme_stylebox_override("hover", hov_sb)
+		btn.add_theme_stylebox_override("pressed", norm_sb)
+		btn.add_theme_color_override("font_color", fg)
+		btn.add_theme_color_override("font_hover_color", fg)
+		btn.add_theme_color_override("font_pressed_color", fg)
+		btn.add_theme_font_override("font", _tb.bold_font() if is_act else _tb.body_font())
+		UIMotion.attach_button_feedback(btn)
+		UIMotion.set_button_sfx(btn, "")
+		btn.pressed.connect(func() -> void:
+			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
+			if _action_mode_of(d) == m_code:
+				return
+			d["mode"] = m_code
+			d["unlimited_qty"] = (m_code == AutoRoute.ACTION_MODE_FULL)
+			if m_code == AutoRoute.ACTION_MODE_FIXED and int(d.get("qty_units", 0)) <= 0:
+				d["qty_units"] = DEFAULT_STOP_ACTION_QTY_UNITS
+			_dirty = true
+			AudioSvc.play_sfx_static("SFX_UI_Click")
+			_render_schedule_tab())
+		cap.add_child(btn)
+	return cap
+
+
+func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id: String, has_wh: bool, plan_d: Dictionary = {}) -> PanelContainer:
 	var atype: String = String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET))
 	var gid: String = String(act.get("good_id", ""))
+	var mode: String = _action_mode_of(act)
 	var is_market: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_SELL_TO_MARKET)
 	var is_wh: bool = not is_market
 	var is_load_or_buy: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE)
@@ -1634,7 +1805,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 	hb.add_child(tl)
 
 	var opt_good := OptionButton.new()
-	opt_good.custom_minimum_size = Vector2(96.0, 26.0)
+	opt_good.custom_minimum_size = Vector2(92.0, 26.0)
 	opt_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(opt_good)
 	var g_opts: Array = _last_data.get("good_options", []) as Array
@@ -1650,110 +1821,35 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		_render_schedule_tab())
 	hb.add_child(opt_good)
 
-	if atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
-		var opt_mode := OptionButton.new()
-		opt_mode.custom_minimum_size = Vector2(102.0, 26.0)
-		opt_mode.add_item("全部卸棧")
-		opt_mode.add_item("定額卸棧")
-		opt_mode.add_item("補齊水線")
-		var cur_m: int = 2 if bool(act.get("fill_up_enabled", false)) else (0 if bool(act.get("unlimited_qty", true)) else 1)
-		opt_mode.select(cur_m)
-		opt_mode.item_selected.connect(func(i: int) -> void:
-			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
-			d["fill_up_enabled"] = (i == 2)
-			d["unlimited_qty"] = (i == 0 or i == 2)
-			if i == 1 and int(d.get("qty_units", 0)) <= 0:
-				d["qty_units"] = DEFAULT_STOP_ACTION_QTY_UNITS
-			_dirty = true
-			_render_schedule_tab())
-		hb.add_child(opt_mode)
-		if cur_m != 0:
-			var e_q := LineEdit.new()
-			e_q.custom_minimum_size = Vector2(68.0, 26.0)
-			e_q.max_length = QTY_INPUT_MAX_CHARS
-			e_q.text = str(int(act.get("fill_up_to_units", 50)) if cur_m == 2 else int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS)))
-			e_q.text_changed.connect(func(t: String) -> void:
-				var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
-				if cur_m == 2:
-					d["fill_up_to_units"] = maxi(0, int(t))
-				else:
-					d["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
-				_dirty = true)
-			hb.add_child(e_q)
-			hb.add_child(_make_label("件", 12, INK_SUB))
-	elif atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
-		var chk_keep := CheckBox.new()
-		chk_keep.text = "底倉"
-		chk_keep.button_pressed = bool(act.get("keep_floor_enabled", false))
-		chk_keep.add_theme_font_size_override("font_size", 14)
-		chk_keep.toggled.connect(func(v: bool) -> void:
-			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["keep_floor_enabled"] = v
-			_dirty = true
-			_render_schedule_tab())
-		hb.add_child(chk_keep)
-		if chk_keep.button_pressed:
-			var e_fl := LineEdit.new()
-			e_fl.custom_minimum_size = Vector2(64.0, 26.0)
-			e_fl.text = str(int(act.get("keep_floor_units", 20)))
-			e_fl.text_changed.connect(func(t: String) -> void:
-				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["keep_floor_units"] = maxi(0, int(t))
-				_dirty = true)
-			hb.add_child(e_fl)
-			hb.add_child(_make_label("件", 12, INK_SUB))
-	else:
-		# 市場買入 / 市場賣出
-		var chk_unlim := CheckBox.new()
-		chk_unlim.text = "不限"
-		chk_unlim.button_pressed = bool(act.get("unlimited_qty", true))
-		chk_unlim.add_theme_font_size_override("font_size", 14)
-		chk_unlim.toggled.connect(func(v: bool) -> void:
-			var d: Dictionary = _draft_stops[stop_idx]["actions"][action_idx] as Dictionary
-			d["unlimited_qty"] = v
-			if not v and int(d.get("qty_units", 0)) <= 0:
-				d["qty_units"] = DEFAULT_STOP_ACTION_QTY_UNITS
-			_dirty = true
-			_render_schedule_tab())
-		hb.add_child(chk_unlim)
-		if not chk_unlim.button_pressed:
-			var e_qty := LineEdit.new()
-			e_qty.custom_minimum_size = Vector2(58.0, 26.0)
-			e_qty.text = str(int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS)))
-			e_qty.text_changed.connect(func(t: String) -> void:
-				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
-				_dirty = true)
-			hb.add_child(e_qty)
-		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
-			var b_smart := _make_btn("BtnSmartQty_%d_%d" % [stop_idx, action_idx], "智能配額", 82.0, 26.0, false, func() -> void: _apply_smart_buy_qty(stop_idx, action_idx))
-			b_smart.tooltip_text = "依目標港已知日耗與航線往返天數試算安全配額（未探明港採保守艙容比例）"
-			hb.add_child(b_smart)
-		if atype == AutoRoute.ACTION_SELL_TO_MARKET:
-			var chk_cb := CheckBox.new()
-			chk_cb.text = "保本+5%"
-			chk_cb.button_pressed = bool(act.get("protect_cost_basis", false))
-			chk_cb.add_theme_font_size_override("font_size", 14)
-			chk_cb.tooltip_text = "開啟後若賣價低於成本+5%將暫停出售，批量較大時可能造成壓艙"
-			chk_cb.toggled.connect(func(v: bool) -> void:
-				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["protect_cost_basis"] = v
-				_dirty = true)
-			hb.add_child(chk_cb)
+	# 三態切換膠囊：自動 / 定量 / 裝滿(全賣|全卸)
+	hb.add_child(_build_mode_capsule(stop_idx, action_idx, atype, mode))
 
-		var e_px := LineEdit.new()
-		e_px.custom_minimum_size = Vector2(78.0, 26.0)
-		e_px.max_length = PRICE_INPUT_MAX_CHARS
-		e_px.placeholder_text = "限價"
-		e_px.text = String(act.get("price_limit_text", ""))
-		_tb.apply_numeric_font(e_px)
-		e_px.text_changed.connect(func(t: String) -> void:
-			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = t
+	if mode == AutoRoute.ACTION_MODE_AUTO:
+		var est_q: int = int(plan_d.get("estimated_qty", 0))
+		var est_s: int = int(plan_d.get("estimated_slots", 0))
+		var est_lbl := _make_label("預估 %d 件（%d 格）" % [est_q, est_s], 12, INK_DARK, true)
+		est_lbl.name = "EstLabel_%d_%d" % [stop_idx, action_idx]
+		est_lbl.tooltip_text = String(plan_d.get("reason_tooltip", ""))
+		est_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+		hb.add_child(est_lbl)
+		_est_bindings.append({"action_idx": action_idx, "label": est_lbl})
+	elif mode == AutoRoute.ACTION_MODE_FIXED:
+		var e_qty := LineEdit.new()
+		e_qty.name = "EditFixedQty_%d_%d" % [stop_idx, action_idx]
+		e_qty.custom_minimum_size = Vector2(62.0, 26.0)
+		e_qty.max_length = QTY_INPUT_MAX_CHARS
+		e_qty.text = str(maxi(1, int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS))))
+		_tb.apply_numeric_font(e_qty)
+		e_qty.text_changed.connect(func(t: String) -> void:
+			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
 			_dirty = true)
-		hb.add_child(e_px)
-		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
-			var bm := _make_btn("BtnPxDown_%d_%d" % [stop_idx, action_idx], "-10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, -10))
-			bm.add_theme_font_size_override("font_size", 14)
-			hb.add_child(bm)
-			var bp := _make_btn("BtnPxUp_%d_%d" % [stop_idx, action_idx], "+10%", 48.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, 10))
-			bp.add_theme_font_size_override("font_size", 14)
-			hb.add_child(bp)
+		hb.add_child(e_qty)
+		hb.add_child(_make_label("件", 12, INK_SUB))
+	else:
+		var full_hint: String = "可能佔滿後續站點艙位" if (is_load_or_buy and _draft_stops.size() >= 2) else ("全賣可售" if atype == AutoRoute.ACTION_SELL_TO_MARKET else "全卸現貨")
+		var fh_lbl := _make_label(full_hint, 12, INK_AMBER if (is_load_or_buy and _draft_stops.size() >= 2) else INK_SUB)
+		fh_lbl.tooltip_text = String(plan_d.get("reason_tooltip", ""))
+		hb.add_child(fh_lbl)
 
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1761,48 +1857,29 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 	var btn_rm := _make_btn("BtnRmAct_%d_%d" % [stop_idx, action_idx], "刪", 34.0, 26.0, false, func() -> void: remove_action(stop_idx, action_idx))
 	hb.add_child(btn_rm)
 
-	# 單件體積與佔艙資訊（買入／裝船列統一對齊 G12 規格）
-	if is_load_or_buy and _session != null:
-		var unit_sp_txt: String = _session.format_cargo_space_per_unit_text(gid)
-		var occ_txt: String = ""
-		if bool(act.get("unlimited_qty", true)):
-			occ_txt = "依餘艙裝載"
-		else:
-			var occ_cells: int = _session.cargo_stack_cells_units(gid, maxi(0, int(act.get("qty_units", 0))))
-			occ_txt = "佔 %d 格" % occ_cells
-		var vol_lbl := _make_label("單件 %s · %s" % [unit_sp_txt, occ_txt], 12, INK_SUB)
-		vol_lbl.name = "ActionVolLabel_%d_%d" % [stop_idx, action_idx]
-		outer_vb.add_child(vol_lbl)
-
-	# 商棧裝船：若本城自家工坊需要此原料，提示日耗並提供「保留 10 日工坊原料」一鍵鈕
-	if atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE and _session != null:
-		var ws_dem: Dictionary = _session.player_workshop_raw_material_daily_demand(port_id, gid)
-		if bool(ws_dem.get("has_demand", false)):
-			var res_units: int = int(ws_dem.get("reserve_units", 0))
-			var ws_row := HBoxContainer.new()
-			ws_row.add_theme_constant_override("separation", 8)
-			outer_vb.add_child(ws_row)
-			var ws_lbl := _make_label(
-				"本城自家工坊日耗：%s %s 件（%d 日料＝%d 件）" % [
-					_session.good_name_zh(gid),
-					String(ws_dem.get("daily_text", "0")),
-					int(ws_dem.get("reserve_days", 10)),
-					res_units,
-				],
-				12, INK_AMBER, true
-			)
-			ws_lbl.name = "WorkshopRawHint_%d_%d" % [stop_idx, action_idx]
-			ws_row.add_child(ws_lbl)
-			var b_keep := _make_btn("BtnKeepWorkshopRaw_%d_%d" % [stop_idx, action_idx], "保留 10 日工坊原料", 150.0, 24.0, false, func() -> void: _apply_workshop_raw_floor(stop_idx, action_idx, res_units))
-			b_keep.add_theme_font_size_override("font_size", 12)
-			ws_row.add_child(b_keep)
-
-	# 限價框旁／下方內嵌三級非全知行情參照
+	# 次列：市集限價／保本微調，或棧房工坊目標與底倉提示
 	if is_market:
-		var qref: Dictionary = _session.auto_route_quote_reference(port_id, gid)
 		var q_row := HBoxContainer.new()
 		q_row.add_theme_constant_override("separation", 6)
 		outer_vb.add_child(q_row)
+		var e_px := LineEdit.new()
+		e_px.custom_minimum_size = Vector2(78.0, 24.0)
+		e_px.max_length = PRICE_INPUT_MAX_CHARS
+		e_px.placeholder_text = "限價選填"
+		e_px.text = String(act.get("price_limit_text", ""))
+		_tb.apply_numeric_font(e_px)
+		e_px.text_changed.connect(func(t: String) -> void:
+			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = t
+			_dirty = true)
+		q_row.add_child(e_px)
+		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+			var bm := _make_btn("BtnPxDown_%d_%d" % [stop_idx, action_idx], "-10%", 54.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, -10))
+			bm.add_theme_font_size_override("font_size", 14)
+			q_row.add_child(bm)
+			var bp := _make_btn("BtnPxUp_%d_%d" % [stop_idx, action_idx], "+10%", 54.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, 10))
+			bp.add_theme_font_size_override("font_size", 14)
+			q_row.add_child(bp)
+		var qref: Dictionary = _session.auto_route_quote_reference(port_id, gid)
 		var bg: UIBeadGauge = null
 		if bool(qref.get("has_bead", false)):
 			bg = UIBeadGauge.new()
@@ -1817,6 +1894,11 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			"label": q_lbl,
 			"bead": bg,
 		})
+	elif _session != null:
+		var wh_tip: String = String(plan_d.get("reason_tooltip", ""))
+		if not wh_tip.is_empty():
+			var wh_lbl := _make_label(wh_tip, 12, INK_SUB)
+			outer_vb.add_child(wh_lbl)
 
 	return card
 
@@ -1886,7 +1968,8 @@ func _quick_sell_goods(gids: Array) -> void:
 		acts.append({
 			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
 			"good_id": gid,
-			"unlimited_qty": true,
+			"mode": AutoRoute.ACTION_MODE_AUTO,
+			"unlimited_qty": false,
 			"qty_units": 0,
 			"price_limit_text": "",
 			"protect_cost_basis": false,
@@ -1901,15 +1984,13 @@ func _quick_sell_goods(gids: Array) -> void:
 func _quick_buy_good(gid: String) -> void:
 	if _draft_stops.is_empty() or gid.is_empty():
 		return
-	var cur_pid: String = String((_draft_stops[_selected_stop_idx] as Dictionary).get("port_id", ""))
-	var buy_px_txt: String = _session.suggest_auto_route_buy_limit_text(cur_pid, gid) if _session != null else "10.00"
-	var def_qty: int = _session.default_auto_route_buy_qty_units(_fleet_id) if _session != null else DEFAULT_STOP_ACTION_QTY_UNITS
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
 		"good_id": gid,
+		"mode": AutoRoute.ACTION_MODE_AUTO,
 		"unlimited_qty": false,
-		"qty_units": def_qty,
-		"price_limit_text": buy_px_txt,
+		"qty_units": 0,
+		"price_limit_text": "",
 		"protect_cost_basis": false,
 		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 	})
@@ -1926,17 +2007,12 @@ func _apply_smart_buy_qty(stop_idx: int, action_idx: int) -> void:
 	if action_idx < 0 or action_idx >= acts.size():
 		return
 	var d: Dictionary = acts[action_idx] as Dictionary
-	var gid: String = String(d.get("good_id", ""))
-	var res: Dictionary = _session.suggest_auto_route_smart_buy_qty(_fleet_id, _draft_stops, stop_idx, gid)
-	if not bool(res.get("ok", false)):
-		_set_status(String(res.get("message", "智能配額試算失敗")), true)
-		return
+	d["mode"] = AutoRoute.ACTION_MODE_AUTO
 	d["unlimited_qty"] = false
-	d["qty_units"] = maxi(1, int(res.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS)))
 	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
 	_render_schedule_tab()
-	_set_status(String(res.get("message", "")), String(res.get("tier", "")) == "fog")
+	_set_status("已切換為自動動態算量", false)
 
 
 func _apply_workshop_raw_floor(stop_idx: int, action_idx: int, reserve_units: int) -> void:
@@ -1946,12 +2022,13 @@ func _apply_workshop_raw_floor(stop_idx: int, action_idx: int, reserve_units: in
 	if action_idx < 0 or action_idx >= acts.size():
 		return
 	var d: Dictionary = acts[action_idx] as Dictionary
+	d["mode"] = AutoRoute.ACTION_MODE_AUTO
 	d["keep_floor_enabled"] = true
 	d["keep_floor_units"] = maxi(1, reserve_units)
 	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
 	_render_schedule_tab()
-	_set_status("已設定保留 10 日工坊原料底倉：%d 件" % maxi(1, reserve_units), false)
+	_set_status("已切換自動模式並保留工坊原料底倉：%d 件" % maxi(1, reserve_units), false)
 
 
 func _on_quick_sell_non_specialty() -> void:
@@ -1994,7 +2071,8 @@ func _on_quick_sell_non_specialty() -> void:
 		acts.append({
 			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
 			"good_id": String(gid_v),
-			"unlimited_qty": true,
+			"mode": AutoRoute.ACTION_MODE_AUTO,
+			"unlimited_qty": false,
 			"qty_units": 0,
 			"price_limit_text": "",
 			"protect_cost_basis": false,
@@ -2005,7 +2083,7 @@ func _on_quick_sell_non_specialty() -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
-	_set_status("已加入 %d 項非特產賣出排程" % to_add.size(), false)
+	_set_status("已加入 %d 項非特產自動賣出排程" % to_add.size(), false)
 
 
 func _on_quick_buy_local_specialties() -> void:
@@ -2013,8 +2091,6 @@ func _on_quick_buy_local_specialties() -> void:
 		return
 	var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
 	var st: Dictionary = _draft_stops[si] as Dictionary
-	var cur_pid: String = String(st.get("port_id", ""))
-	var p_opt: Dictionary = _find_port_opt(cur_pid)
 	var acts: Array = st["actions"] as Array
 	var existing_buys: Dictionary = {}
 	for a_v in acts:
@@ -2022,6 +2098,8 @@ func _on_quick_buy_local_specialties() -> void:
 		if String(a.get("action_type", "")) == AutoRoute.ACTION_BUY_FROM_MARKET:
 			existing_buys[String(a.get("good_id", ""))] = true
 
+	var cur_pid: String = String(st.get("port_id", ""))
+	var p_opt: Dictionary = _find_port_opt(cur_pid)
 	var to_add: Array = []
 	for sp_v in (p_opt.get("specialty_goods", []) as Array):
 		var gid: String = String((sp_v as Dictionary).get("good_id", ""))
@@ -2032,18 +2110,15 @@ func _on_quick_buy_local_specialties() -> void:
 	if to_add.is_empty():
 		_set_status("本站特產已全數排入買入", false)
 		return
-	var split_map: Dictionary = _session.suggest_auto_route_specialty_split_qtys(_fleet_id, to_add)
 	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 	for gid_v in to_add:
-		var gid: String = String(gid_v)
-		var q_u: int = maxi(1, int(split_map.get(gid, DEFAULT_STOP_ACTION_QTY_UNITS)))
-		var buy_px_txt: String = _session.suggest_auto_route_buy_limit_text(cur_pid, gid)
 		acts.append({
 			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
-			"good_id": gid,
+			"good_id": String(gid_v),
+			"mode": AutoRoute.ACTION_MODE_AUTO,
 			"unlimited_qty": false,
-			"qty_units": q_u,
-			"price_limit_text": buy_px_txt,
+			"qty_units": 0,
+			"price_limit_text": "",
 			"protect_cost_basis": false,
 			"min_margin_bps": def_margin,
 		})
@@ -2052,7 +2127,7 @@ func _on_quick_buy_local_specialties() -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
-	_set_status("已加入 %d 項當地特產買入（按艙容與單件體積均分）" % to_add.size(), false)
+	_set_status("已加入 %d 項當地特產自動買入（隨市場缺口與智慧留艙動態調整）" % to_add.size(), false)
 
 
 func _on_add_other_good_buy() -> void:
@@ -2066,22 +2141,19 @@ func _add_typed_action(atype: String) -> void:
 		return
 	var g_opts: Array = _last_data.get("good_options", []) as Array
 	var gid: String = String((g_opts[0] as Dictionary)["good_id"]) if not g_opts.is_empty() else "grain"
-	var cur_pid: String = String((_draft_stops[_selected_stop_idx] as Dictionary).get("port_id", ""))
-	var is_buy: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET)
-	var px_txt: String = ""
-	if is_buy:
-		px_txt = _session.suggest_auto_route_buy_limit_text(cur_pid, gid) if _session != null else "10.00"
-	var def_qty: int = _session.default_auto_route_buy_qty_units(_fleet_id) if _session != null else DEFAULT_STOP_ACTION_QTY_UNITS
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": atype,
 		"good_id": gid,
-		"unlimited_qty": not is_buy,
-		"qty_units": def_qty if is_buy else 0,
-		"price_limit_text": px_txt,
+		"mode": AutoRoute.ACTION_MODE_AUTO,
+		"unlimited_qty": false,
+		"qty_units": 0,
+		"safety_days": 0,
+		"target_stock_units": 0,
+		"price_limit_text": "",
 		"fill_up_enabled": false,
-		"fill_up_to_units": 50,
+		"fill_up_to_units": 0,
 		"keep_floor_enabled": false,
-		"keep_floor_units": 20,
+		"keep_floor_units": 0,
 		"protect_cost_basis": false,
 		"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 	})
@@ -2160,8 +2232,10 @@ func _on_apply_template_pressed() -> void:
 			_draft_cash_floor_text = String(sp.get("account_cash_reserve_floor_text", "0.00"))
 			_draft_auto_pause_empty = bool(sp.get("auto_pause_on_empty_loops", true))
 			_draft_combat_doctrine = String(sp.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
+			_draft_smart_hold_reserve = bool(sp.get("smart_hold_reserve", true))
 			_selected_stop_idx = 0
 			_dirty = true
+			_sync_smart_hold_button_style()
 			# 套用範本覆蓋航線時歸零統計
 			save_draft(false, false)
 			_set_status("已套用航線範本「%s」並重置統計" % String(t.get("name", "")), false)
@@ -2353,6 +2427,7 @@ func get_draft_snapshot() -> Dictionary:
 		"auto_pause_on_empty_loops": _draft_auto_pause_empty,
 		"empty_loop_pause_threshold": _draft_empty_threshold,
 		"combat_doctrine": _draft_combat_doctrine,
+		"smart_hold_reserve": _draft_smart_hold_reserve,
 		"stops": _draft_stops.duplicate(true),
 	}
 
@@ -2361,6 +2436,7 @@ func get_controls() -> Dictionary:
 	return {
 		"opt_fleet": _opt_fleet,
 		"edit_route_name": _edit_route_name,
+		"btn_smart_hold": _btn_smart_hold,
 		"btn_save": _btn_save,
 		"btn_toggle": _btn_toggle,
 		"btn_clear": _btn_clear,

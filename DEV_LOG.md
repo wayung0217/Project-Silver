@@ -1234,3 +1234,32 @@
   2. 本地試跑歷史腳本 `g7a_batch1_port_projects_parity.gd` 與 `g7b_batch1_core_parity.gd` 出現失敗，經查兩支 G7 舊腳本仍寫死 G9 改版前已從 `data/world_map.json` 移除之 `"guangzhou"`／`"fuzhou"` 港口代碼，`.github/workflows/godot-visual-ci.yml` 亦已排除該兩支腳本，屬既有歷史問題而非 G14 回歸（未改動該兩支舊腳本）。
   3. 第 30 日 5.31 MB 存檔序列化已壓掉 68.0%（`3,619.6 → 1,159.3 ms`），但在不改動存檔結構的前提下受限於 Godot 原生 C++ `JSON.stringify` 對 5.31 MB 物件樹之處理下限，尚未達成 `< 300 ms` 理想目標。
 - **未完成／交雲端 CI**：全庫 22 場景 132 張視覺大滿貫與雲端全套無頭回歸將於單次 `git push` 後交由 GitHub Actions `.github/workflows/godot-visual-ci.yml` 執行（本地不輪詢 `gh run watch`）。
+
+---
+
+## 2026-12-23｜G15 自動貿易動態三態升級・跨站智慧留艙・市集棧房雙軌分流與 G7 歷史測試翻新（`G15-Dynamic-AutoTrade-And-Test-Cleanup`）
+
+### 討論了什麼
+- 依製作人核定之 G15 指令，自 `G14-Core-Perf-And-FastSave`（`37a0190`）切出 `G15-Dynamic-AutoTrade-And-Test-Cleanup`，在不新增任何外部美術貼圖的前提下完成三條主線：
+  1. **Slice 1（Python & Godot 1:1 零浮點核心）**：於 `data/economy_rules.json` 新增 `"auto_route"` 零浮點參數區段（8 項純整數參數＋說明區，無 Magic Number），雙端實作 `AUTO / FIXED / FULL` 三態動態算量、跨站共用「智慧留艙」（`5%` 緩衝＋`15%` 後續站點保底）、嚴格「市集 vs 棧房」雙軌分流（保護下游自家工坊原料不被中繼港誤賣、卸倉依工坊 `18` 日原料水位或純轉運倉 `40` 件目標、裝船預設保留 `10` 日安全底倉）、三級情報迷霧合規（`observed_tick == 0` 未探明港不洩漏真實庫存，統一採保守 `10` 件試探），以及無損遷移 G13/G14 缺少 `mode` 欄位的舊存檔。
+  2. **Slice 2（`GameSession` & `AutoRouteModal`）**：新增唯讀 `estimate_auto_route_stop_plan(...)` 供 UI 查詢預估件數、佔艙格數與一行白話拆解；將自動航線排程視窗明確拆為上區「市集買賣」／下區「棧房調撥」（以 `UIInkDivider` 分隔），以三態青銅／胡桃木膠囊（`自動` / `定量` / `裝滿`·`全賣`·`全卸`）取代舊勾選與按鈕，並於左欄新增非 `CheckBox` 之「智慧留艙」開關，保留 G13 三分頁架構與 M7-3 原地更新。
+  3. **Slice 3（`TD-03` 舊測試翻新）**：翻新 `godot/tests/g7a_batch1_port_projects_parity.gd`（改用 `"yazhou"` 替代已移除之 `"guangzhou"`/`"fuzhou"`）與 `godot/tests/g7b_batch1_core_parity.gd`（`EXPECTED_PORT_COUNT` 改 `18`、主要測試港對齊 `"yazhou"`，Suite 3 依 `Stage1_G9A` 火炮已正式啟用更新 `cannons` 白名單斷言並改用貧民勞力餘量充裕之 `"anping"` 確保封存復工招工穩定）。
+
+### 踩坑與誠實紀錄
+1. **`godot/tests/golden/m0_smoke.json` 2 行雜湊同步**：原指令同時授權修改 `data/economy_rules.json` 並凍結 `godot/tests/golden/*.json`，惟 `m0_smoke.json` 硬性釘住 `economy_rules.json` 的 `sha256` 與 `top_level_key_count`；比照既有 G9B／G9C 慣例，僅同步更新此 2 行（`70eae2eb1ff017dad91d8b008aa6067026f8b805bbbc9c4fc41a72b5e9cc6a3d` 與 `29`），其餘 30 份黃金 JSON 維持 `0` 改動。
+2. **開局均衡價買不到 1 件試探貨**：實跑場景 A 發現遊戲開局各城皆處於 `BAND_2` 均衡價（`price == base_price`），若 `_auto_price_ceiling_for_buy` 僅用 `base_price` 作上限，買入第 1 件即超過 `base_price` 而買到 `0` 件；已雙端改採 `GoodPriceProfile` 之均衡帶上界 `base_price * (1 + band2_half_swing_ratio)`（零新增 Magic Number），讓未探明港可在均衡價內正常試探。
+3. **Python / Godot 實測攔截之隱藏 API 與語言差異缺陷**：
+   - Python `src/silver_sim/auto_route.py`：`_workshop_daily_need_raw` 原僅判斷 `Mapping` 而忽略 `WorkshopState.full_input_demands` 之 `tuple` 格式；`_estimate_voyage_days` 原誤呼不存在之 `shortest_distance()` 與 `voyage_speed`（且被 `try/except` 吞錯），已改為 `shortest_route(...).total_distance_cells` 與 `effective_speed_cells_per_tick()`。
+   - Godot `godot/core/shipping/auto_route.gd`：`_estimate_voyage_days` 原誤讀 `sr["distance"]`、`fleet.voyage_speed` 與 `vt["ticks"]`，已改為 `sr["route"]["total"]`、`fleet.effective_speed_cells_per_tick()` 與 `vt["value"]`；`_compute_downstream_auto_need` 原於 GDScript 4 lambda 內修改外層基本型別變數（傳值捕獲導致累加無效），已改用傳址 `Dictionary` 累加器 `acc` 根治。
+   - 存讀檔往返遷移條件：`restore_save_state` 原將顯式 `"mode": ""` 也當作 G13/G14 舊存檔遷移，導致 `g7b_batch1_core_parity` 位元比對失敗；已改為僅在缺少 `"mode"` 鍵時遷移，確保舊存檔無損遷移與既有路線位元往返皆 100% 正確。
+4. **視覺 X 光與 6 題計分卡精修**：首輪雙解析度 18 張截圖雖幾何違規 `= 0`、黑名單 `= 0`，但 `Q3` 抓出 `BtnSmartHoldReserve`（`13px`）與既有 `-10%`／`+10%` 微調鈕（`12px`）低於互動字 `14px` 下限，且發現 Tooltip 誤寫 `5%%`；已全數修正並補拍 `auto_route_schedule` 雙解析度三態至 `6/6 PASS`。
+
+### 已執行並通過（本地）
+- **Python 測試與黃金檔**：`pytest tests/test_auto_route.py`（10/10，含場景 A–D）、`pytest tests/test_world_data.py`（26/26）、`scripts/gen_godot_golden.py --check`（31 份一致）。
+- **Godot 無頭測試**：`check_strict_json.gd`（10/10 零浮點）、`golden_runner.gd`（**31 套／396,301 項檢查 0 diff**）、`g15_dynamic_autoroute_parity_and_ui_smoke.gd`（**56 checks, 0 failures**，五大守恆紅線 `0 raw`）、`g7a_batch1_port_projects_parity.gd`（通過）、`g7b_batch1_core_parity.gd`（通過）、`g7b_batch3_autoroute_ui_smoke.gd`（通過）、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd`（通過）。
+- **視覺審美與壞味道稽核**：`ui_asset_and_code_audit.py`（PNG `100/100`、缺失 `.import` `= 0`、`auto_route_modal.gd` 黑名單 `= 0`、無新增壞味道）；雙解析度（`1920×1080`、`2560×1440`）× 三態（`empty`/`normal`/`stress`）視覺 X 光閘門：`auto_route` 6/6、`auto_route_logistics` 6/6、`auto_route_schedule`（精修後複跑）**6/6 PASS（合計 18/18 滿分，`breaches=0, overlaps=0, clips=0, vp_overflows=0, flat=0, dark_hdr=0, blacklist=0, kv_gt3=0`）**；已以 `view_file` 親眼檢視實機截圖與 `_xray.png`。
+- **倉庫地圖**：已執行 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步更新 `docs/REPO_MAP.md`（386 行）。
+
+### 未完成／交雲端 CI
+- 其餘未改動場景之全庫 22 場景 132 張視覺大滿貫與完整無頭回歸套件，將於本分支唯一一次收官 `git push` 後交由 `.github/workflows/godot-visual-ci.yml` 雲端執行（本地不執行 `gh run watch`）。
+- 備註：`g7b_batch3_autoroute_ui_smoke.gd` 與 `g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` 最後未在 `BtnPxDown`/`BtnPxUp` 字級微調（`12→14px`）後重跑（僅 `g15` 與 `auto_route_schedule` 雙解析度三態視覺閘門於最終 UI 修改後複驗通過）。

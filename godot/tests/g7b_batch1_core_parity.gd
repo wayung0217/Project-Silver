@@ -31,7 +31,7 @@ const PARITY_RUN_DAYS: int = 15
 const V1_ADVANCE_DAYS: int = 3
 const EXPECTED_WAREHOUSE_FEE_TAELS: int = 5000
 const EXPECTED_MAX_RECENT_LOGS: int = 20
-const EXPECTED_PORT_COUNT: int = 16
+const EXPECTED_PORT_COUNT: int = 18
 const CAPACITY_TIER_FULL: int = 100
 const CAPACITY_TIER_HIGH: int = 80
 const CAPACITY_TIER_MID: int = 60
@@ -250,25 +250,25 @@ func _test_1_warehouse_and_repair_lock() -> void:
 	# 資金不足開立福州商棧應被攔截
 	var poor_built: Dictionary = _build_test_world("hongkong", "niaochuan", "100")
 	var poor_world: World = poor_built["world"]
-	var poor_res: Dictionary = poor_world.player_establish_warehouse(poor_built["player_account"], "fuzhou")
+	var poor_res: Dictionary = poor_world.player_establish_warehouse(poor_built["player_account"], "yazhou")
 	_assert_true(not bool(poor_res.get("ok", false)), "庫銀 100 兩不可開立 5,000 兩外港商棧")
 
 	# 正常開立福州商棧
 	var bal_before: int = led.balance_of(p_idx)
 	var capex_before: int = int(_player_pnl_summary(world).get("capex_construction_cash_raw", 0))
 	var nf_capex_before: int = _player_non_fleet_capex_cash_raw(world)
-	var q_fz: Dictionary = world.quote_establish_player_warehouse(p_acct, "fuzhou")
+	var q_fz: Dictionary = world.quote_establish_player_warehouse(p_acct, "yazhou")
 	_assert_true(bool(q_fz.get("ok", false)) and bool(q_fz["can_establish"]), "福州開立商棧報價應可開立")
 	_assert_eq_int(int(q_fz["establish_fee_raw"]), EXPECTED_WAREHOUSE_FEE_TAELS * ms, "開棧費 raw 應為 5000 * money_scale")
 
-	var est_res: Dictionary = world.player_establish_warehouse(p_acct, "fuzhou")
+	var est_res: Dictionary = world.player_establish_warehouse(p_acct, "yazhou")
 	_assert_true(bool(est_res.get("ok", false)), "福州開立本號商棧應成功")
 	_assert_eq_int(led.balance_of(p_idx), bal_before - EXPECTED_WAREHOUSE_FEE_TAELS * ms, "開棧後玩家餘額應實扣 5,000 兩")
 	var capex_after: int = int(_player_pnl_summary(world).get("capex_construction_cash_raw", 0))
 	var nf_capex_after: int = _player_non_fleet_capex_cash_raw(world)
 	_assert_eq_int(capex_after - capex_before, EXPECTED_WAREHOUSE_FEE_TAELS * ms, "開棧費須記入玩家總帳 capex_construction_cash_raw")
 	_assert_eq_int(nf_capex_after - nf_capex_before, EXPECTED_WAREHOUSE_FEE_TAELS * ms, "開棧費須記入 non_fleet 分部 capex_construction_cash_raw")
-	_assert_true(world.get_player_warehouse("fuzhou", PLAYER_ID) != null, "開棧後應立即取得福州玩家商棧")
+	_assert_true(world.get_player_warehouse("yazhou", PLAYER_ID) != null, "開棧後應立即取得福州玩家商棧")
 	_assert_redlines_zero(world, "Suite1 開立福州商棧後")
 
 	# 檢查 16 港摘要表
@@ -303,7 +303,7 @@ func _test_1_warehouse_and_repair_lock() -> void:
 	_assert_redlines_zero(world, "Suite1 倉船雙向轉移後")
 
 	# 航行至福州承接自然耗損，開修後驗證「修船期間禁止倉船裝卸鎖」
-	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "fuzhou", 12), "航行至福州停泊應成功")
+	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "yazhou", 12), "航行至福州停泊應成功")
 	var rep_q: Dictionary = world.quote_fleet_repair(FLEET_PRIMARY)
 	if bool(rep_q.get("ok", false)) and bool((rep_q["quote"] as Dictionary).get("can_repair", false)):
 		var rep_res: Dictionary = world.player_repair_fleet(FLEET_PRIMARY)
@@ -313,7 +313,7 @@ func _test_1_warehouse_and_repair_lock() -> void:
 		_assert_true(not bool(lock_unload.get("ok", false)), "維修中應拒絕卸貨進商棧")
 		_assert_eq_str(String(lock_unload.get("error", "")), Fleet.ERR_REPAIR_IN_PROGRESS, "維修中卸貨錯誤碼應為 FleetRepairInProgressError")
 		# 先將一點鹽備入福州商棧，測試修船中裝貨同樣鎖住
-		_buy_into_warehouse(world, "fuzhou", p_acct, world.get_player_warehouse("fuzhou", PLAYER_ID), "tea", 1 * qs)
+		_buy_into_warehouse(world, "yazhou", p_acct, world.get_player_warehouse("yazhou", PLAYER_ID), "tea", 1 * qs)
 		var lock_load: Dictionary = world.player_load_from_warehouse(FLEET_PRIMARY, "tea", 1 * qs)
 		_assert_true(not bool(lock_load.get("ok", false)), "維修中應拒絕自商棧裝貨")
 		_assert_eq_str(String(lock_load.get("error", "")), Fleet.ERR_REPAIR_IN_PROGRESS, "維修中裝貨錯誤碼應為 FleetRepairInProgressError")
@@ -343,19 +343,19 @@ func _test_2_housing_supply_and_completion() -> void:
 	_assert_eq_str(String(poor_h.get("error", "")), World.ERR_INSUFFICIENT_FUNDS, "庫銀不足建房錯誤碼應為 InsufficientFundsError")
 
 	# 在福州開立商棧並啟動住宅建案
-	_assert_true(bool(world.player_establish_warehouse(p_acct, "fuzhou").get("ok", false)), "福州開棧應成功")
-	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "fuzhou", 12), "帆船赴福州停泊應成功")
+	_assert_true(bool(world.player_establish_warehouse(p_acct, "yazhou").get("ok", false)), "福州開棧應成功")
+	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "yazhou", 12), "帆船赴福州停泊應成功")
 
-	var q_h: Dictionary = world.quote_player_housing_construction(p_acct, "fuzhou")
+	var q_h: Dictionary = world.quote_player_housing_construction(p_acct, "yazhou")
 	_assert_true(bool(q_h.get("ok", false)) and bool(q_h["can_build"]), "福州商棧齊備應可報價建房")
-	var start_h: Dictionary = world.player_build_housing(p_acct, "fuzhou")
+	var start_h: Dictionary = world.player_build_housing(p_acct, "yazhou")
 	_assert_true(bool(start_h.get("ok", false)), "福州住宅立項應成功")
 	var proj: Dictionary = start_h["project"]
 	var pid: String = String(proj["project_id"])
 	_assert_eq_str(String(proj["status"]), Construction.STATUS_GATHERING_MATERIALS, "剛立項住宅應在籌料階段並掛出急單")
 
 	# 核驗 buy_order_book 確實有對應急單
-	var fz_sim = world.get_city("fuzhou")
+	var fz_sim = world.get_city("yazhou")
 	var bo_book = fz_sim.buy_order_book()
 	var oid_list: Array = []
 	for pair in proj["buy_order_ids"]:
@@ -367,7 +367,7 @@ func _test_2_housing_supply_and_completion() -> void:
 	# 推進至盤中第 9 tick，混合自福州商棧與停泊船艙直投完料
 	while (world.current_tick() % TICKS_PER_DAY) != MIDDAY_TARGET_TICK_IN_DAY:
 		_assert_true(bool(world.advance_tick().get("ok", false)), "推進至第 9 tick 應成功")
-	_supply_site_completely(world, p_acct, "fuzhou", pid, FLEET_PRIMARY, true)
+	_supply_site_completely(world, p_acct, "yazhou", pid, FLEET_PRIMARY, true)
 
 	# 確認所有綁定急單已原子撤單歸零，防止 AI 商船重複交貨破帳
 	for oid_s in oid_list:
@@ -406,47 +406,47 @@ func _test_3_workshop_whitelist_and_control() -> void:
 	var world: World = built["world"]
 	var p_acct: Array = built["player_account"]
 
-	# 香港白名單檢核：禁非特產 (silk)、禁未啟用軍械 (cannons)
+	# 香港白名單檢核：禁非特產 (silk)；Stage1_G9A 後 cannons 已正式啟用且為香港特產
 	var non_spec: Dictionary = world.quote_player_workshop_construction(p_acct, "hongkong", "silk")
 	_assert_true(not bool(non_spec.get("ok", false)), "香港不可興建非特產 silk 工坊")
-	var inactive_good: Dictionary = world.quote_player_workshop_construction(p_acct, "hongkong", "cannons")
-	_assert_true(not bool(inactive_good.get("ok", false)), "未啟用商品 cannons 不可興建工坊")
+	var cannons_q: Dictionary = world.quote_player_workshop_construction(p_acct, "hongkong", "cannons")
+	_assert_true(bool(cannons_q.get("ok", false)), "Stage1_G9A 已啟用商品 cannons 且屬香港特產應可報價興建工坊")
 	var list_hk: Dictionary = world.list_player_buildable_workshops(p_acct, "hongkong")
 	_assert_true(bool(list_hk.get("ok", false)), "查詢香港可建工坊應成功")
 	var opt_ids: Array = []
 	for opt_v in list_hk["options"]:
 		opt_ids.append(String((opt_v as Dictionary)["output_good_id"]))
 	_assert_true(opt_ids.has("salt"), "香港可建工坊應包含 salt")
-	_assert_true(not opt_ids.has("cannons"), "香港可建工坊列表不得暴露未啟用 cannons")
+	_assert_true(opt_ids.has("cannons"), "Stage1_G9A 後香港可建工坊列表應包含 cannons")
 	_assert_true(not opt_ids.has("silk"), "香港可建工坊列表不得暴露非特產 silk")
 
 	# 寧波無商棧不可建廠
 	var no_wh_ws: Dictionary = world.player_build_workshop(p_acct, "ningbo", "tea")
 	_assert_true(not bool(no_wh_ws.get("ok", false)), "無商棧港口不可興建工坊")
 
-	# 福州開棧並興建木材 timber 工坊（免前置原料、專倉閉環生產）
-	_assert_true(bool(world.player_establish_warehouse(p_acct, "fuzhou").get("ok", false)), "福州開棧應成功")
-	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "fuzhou", 12), "赴福州停泊應成功")
+	# 安平（dist=36，貧民勞力餘量充裕）開棧並興建木材 timber 工坊（免前置原料、專倉閉環生產）
+	_assert_true(bool(world.player_establish_warehouse(p_acct, "anping").get("ok", false)), "安平開棧應成功")
+	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "anping", 12), "赴安平停泊應成功")
 
-	var ws_start: Dictionary = world.player_build_workshop(p_acct, "fuzhou", "timber")
-	_assert_true(bool(ws_start.get("ok", false)), "福州特產 timber 工坊立項應成功")
+	var ws_start: Dictionary = world.player_build_workshop(p_acct, "anping", "timber")
+	_assert_true(bool(ws_start.get("ok", false)), "安平特產 timber 工坊立項應成功")
 	var ws_pid: String = String((ws_start["project"] as Dictionary)["project_id"])
-	_supply_site_completely(world, p_acct, "fuzhou", ws_pid, FLEET_PRIMARY, true)
+	_supply_site_completely(world, p_acct, "anping", ws_pid, FLEET_PRIMARY, true)
 
 	for _d in range(MAX_WAIT_BUILD_DAYS):
 		_assert_true(bool(world.advance_day().get("ok", false)), "工坊施工日結應成功")
-		var grp_chk: Dictionary = world.inspect_player_workshop_groups(p_acct, "fuzhou")
+		var grp_chk: Dictionary = world.inspect_player_workshop_groups(p_acct, "anping")
 		if not (grp_chk["groups"] as Array).is_empty():
 			break
 
-	var grp1: Dictionary = world.inspect_player_workshop_groups(p_acct, "fuzhou")
+	var grp1: Dictionary = world.inspect_player_workshop_groups(p_acct, "anping")
 	_assert_true(not (grp1["groups"] as Array).is_empty(), "玩家工坊應如期落成")
 	var g_info: Dictionary = (grp1["groups"] as Array)[0]
 	_assert_eq_int(int(g_info["capacity_pct"]), CAPACITY_TIER_FULL, "落成初期工坊應為 100% 滿產")
 	var ws_id: String = String(((g_info["workshops"] as Array)[0] as Dictionary)["workshop_id"])
 
 	# 先清空（或記下）玩家商棧當下木材庫存，跑 2 天驗證產出專倉入庫與地租／工資計入
-	var fz_wh: Warehouse = world.get_player_warehouse("fuzhou", PLAYER_ID)
+	var fz_wh: Warehouse = world.get_player_warehouse("anping", PLAYER_ID)
 	var stock_before: int = fz_wh.quantity_of("timber")
 	var lr_before: int = int(_player_pnl_summary(world).get("land_rent_raw", 0))
 	for _p in range(POST_COMPLETE_SETTLE_DAYS):
@@ -457,19 +457,19 @@ func _test_3_workshop_whitelist_and_control() -> void:
 	_assert_redlines_zero(world, "Suite3 玩家工坊閉環生產後")
 
 	# 測試無冷卻六檔產能連續單日切換：100 -> 60 -> 0 -> 100（非法 55 檔須拒絕）
-	var bad_cap: Dictionary = world.player_set_workshop_capacity(p_acct, "fuzhou", "timber", INVALID_CAPACITY_TIER)
+	var bad_cap: Dictionary = world.player_set_workshop_capacity(p_acct, "anping", "timber", INVALID_CAPACITY_TIER)
 	_assert_true(not bool(bad_cap.get("ok", false)), "不在六檔內的產能數值（55%）應被拒絕")
 
-	var cap60: Dictionary = world.player_set_workshop_capacity(p_acct, "fuzhou", "timber", CAPACITY_TIER_MID)
+	var cap60: Dictionary = world.player_set_workshop_capacity(p_acct, "anping", "timber", CAPACITY_TIER_MID)
 	_assert_true(bool(cap60.get("ok", false)), "調降至 60% 產能應立即成功（無 AI 冷卻）")
-	var grp60: Dictionary = (world.inspect_player_workshop_groups(p_acct, "fuzhou")["groups"] as Array)[0]
+	var grp60: Dictionary = (world.inspect_player_workshop_groups(p_acct, "anping")["groups"] as Array)[0]
 	_assert_eq_int(int(grp60["capacity_pct"]), CAPACITY_TIER_MID, "群組產能應立即反映為 60%")
 	_assert_true(bool(world.advance_day().get("ok", false)), "60% 產能日結應成功")
 
 	# 次日直接切至 0% 封存，再驗證停產期間商棧木材不增加但照繳地租
-	var cap0: Dictionary = world.player_set_workshop_capacity(p_acct, "fuzhou", "timber", CAPACITY_TIER_ZERO)
+	var cap0: Dictionary = world.player_set_workshop_capacity(p_acct, "anping", "timber", CAPACITY_TIER_ZERO)
 	_assert_true(bool(cap0.get("ok", false)), "次日直接調至 0% 封存應立即成功（無冷卻）")
-	var grp0: Dictionary = (world.inspect_player_workshop_groups(p_acct, "fuzhou")["groups"] as Array)[0]
+	var grp0: Dictionary = (world.inspect_player_workshop_groups(p_acct, "anping")["groups"] as Array)[0]
 	_assert_eq_int(int(grp0["capacity_pct"]), CAPACITY_TIER_ZERO, "切至 0% 後產能應為 0%")
 	_assert_eq_int(int(grp0["mothballed_count"]), 1, "切至 0% 後應立即標記封存")
 	var stock_moth_before: int = fz_wh.quantity_of("timber")
@@ -479,18 +479,18 @@ func _test_3_workshop_whitelist_and_control() -> void:
 	_assert_true(int(_player_pnl_summary(world).get("land_rent_raw", 0)) > lr_moth_before, "封存期間仍須依方案 A 照繳地租")
 
 	# 次日直接無冷卻復工至 100%（首日於 Step 7 復招工人，次日產出正式入庫）
-	var cap100: Dictionary = world.player_set_workshop_capacity(p_acct, "fuzhou", "timber", CAPACITY_TIER_FULL)
+	var cap100: Dictionary = world.player_set_workshop_capacity(p_acct, "anping", "timber", CAPACITY_TIER_FULL)
 	_assert_true(bool(cap100.get("ok", false)), "次日無冷卻直接回復 100% 應成功")
-	var grp100: Dictionary = (world.inspect_player_workshop_groups(p_acct, "fuzhou")["groups"] as Array)[0]
+	var grp100: Dictionary = (world.inspect_player_workshop_groups(p_acct, "anping")["groups"] as Array)[0]
 	_assert_eq_int(int(grp100["capacity_pct"]), CAPACITY_TIER_FULL, "復工後應回復 100%")
 	for _r_idx in range(POST_COMPLETE_SETTLE_DAYS):
 		_assert_true(bool(world.advance_day().get("ok", false)), "復工後營運日結應成功")
-	var grp_rehired: Dictionary = (world.inspect_player_workshop_groups(p_acct, "fuzhou")["groups"] as Array)[0]
+	var grp_rehired: Dictionary = (world.inspect_player_workshop_groups(p_acct, "anping")["groups"] as Array)[0]
 	_assert_true(int(grp_rehired["active_workers_sum"]) > 0, "復工後應於 Step 7 重新招募到工人")
 	_assert_true(fz_wh.quantity_of("timber") > stock_moth_before, "復工後次日玩家商棧應恢復木材入庫")
 
 	# 測試單棟封存與復工包裝及他方工坊權限保護
-	var fz_sim = world.get_city("fuzhou")
+	var fz_sim = world.get_city("anping")
 	var ai_ws_id: String = ""
 	for w_v in fz_sim.workshops():
 		var w = w_v
@@ -498,10 +498,10 @@ func _test_3_workshop_whitelist_and_control() -> void:
 			ai_ws_id = w.workshop_id
 			break
 	if not ai_ws_id.is_empty():
-		var steal_res: Dictionary = world.player_mothball_workshop(p_acct, "fuzhou", ai_ws_id)
+		var steal_res: Dictionary = world.player_mothball_workshop(p_acct, "anping", ai_ws_id)
 		_assert_true(not bool(steal_res.get("ok", false)), "玩家不可封存城主或他人所屬工坊")
-	_assert_true(bool(world.player_mothball_workshop(p_acct, "fuzhou", ws_id).get("ok", false)), "封存本號單棟工坊應成功")
-	_assert_true(bool(world.player_reopen_workshop(p_acct, "fuzhou", ws_id).get("ok", false)), "復工本號單棟工坊應成功")
+	_assert_true(bool(world.player_mothball_workshop(p_acct, "anping", ws_id).get("ok", false)), "封存本號單棟工坊應成功")
+	_assert_true(bool(world.player_reopen_workshop(p_acct, "anping", ws_id).get("ok", false)), "復工本號單棟工坊應成功")
 	_assert_redlines_zero(world, "Suite3 六檔調產與單棟封存復工完成")
 
 
@@ -513,7 +513,7 @@ func _test_4_auto_route_and_logs() -> void:
 	var p_acct: Array = built["player_account"]
 	var qs: int = int(world.config()["qty_scale"])
 
-	_assert_true(bool(world.player_establish_warehouse(p_acct, "fuzhou").get("ok", false)), "福州開棧應成功")
+	_assert_true(bool(world.player_establish_warehouse(p_acct, "yazhou").get("ok", false)), "福州開棧應成功")
 	var hk_wh: Warehouse = world.get_player_warehouse("hongkong", PLAYER_ID)
 	_buy_into_warehouse(world, "hongkong", p_acct, hk_wh, "salt", AUTOROUTE_QTY_FIVE * qs)
 
@@ -531,7 +531,7 @@ func _test_4_auto_route_and_logs() -> void:
 				],
 			},
 			{
-				"port_id": "fuzhou",
+				"port_id": "yazhou",
 				"actions": [
 					{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "good_id": "salt", "quantity_raw": null, "price_limit": null},
 					{"action_type": AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, "good_id": "salt", "quantity_raw": AUTOROUTE_QTY_FIVE * qs, "price_limit": null},
@@ -574,7 +574,7 @@ func _test_5_15d_save_load_parity_and_v1() -> void:
 	var qs: int = int(world.config()["qty_scale"])
 
 	# 1. 建立外港商棧（福州），並於香港興建一座鹽坊至落成並調為 80% 產能
-	_assert_true(bool(world.player_establish_warehouse(p_acct, "fuzhou").get("ok", false)), "Suite5 福州開棧應成功")
+	_assert_true(bool(world.player_establish_warehouse(p_acct, "yazhou").get("ok", false)), "Suite5 福州開棧應成功")
 	var ws_start: Dictionary = world.player_build_workshop(p_acct, "hongkong", "salt")
 	_assert_true(bool(ws_start.get("ok", false)), "Suite5 香港鹽坊立項應成功")
 	var hk_ws_pid: String = String((ws_start["project"] as Dictionary)["project_id"])
@@ -586,7 +586,7 @@ func _test_5_15d_save_load_parity_and_v1() -> void:
 	_assert_true(bool(world.player_set_workshop_capacity(p_acct, "hongkong", "salt", CAPACITY_TIER_HIGH).get("ok", false)), "Suite5 香港鹽坊設為 80% 應成功")
 
 	# 2. 於福州發起住宅（維持籌料中），並為船隊設定香港<->福州自動航線
-	var h_res: Dictionary = world.player_build_housing(p_acct, "fuzhou")
+	var h_res: Dictionary = world.player_build_housing(p_acct, "yazhou")
 	_assert_true(bool(h_res.get("ok", false)), "Suite5 福州住宅立項應成功")
 	var fz_h_pid: String = String((h_res["project"] as Dictionary)["project_id"])
 
@@ -603,7 +603,7 @@ func _test_5_15d_save_load_parity_and_v1() -> void:
 				],
 			},
 			{
-				"port_id": "fuzhou",
+				"port_id": "yazhou",
 				"actions": [
 					{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "good_id": "salt", "quantity_raw": null, "price_limit": null},
 					{"action_type": AutoRoute.ACTION_BUY_FROM_MARKET, "good_id": "timber", "quantity_raw": AUTOROUTE_QTY_FIVE * qs, "price_limit": "50"},
@@ -620,10 +620,10 @@ func _test_5_15d_save_load_parity_and_v1() -> void:
 		_assert_true(bool(world.advance_tick().get("ok", false)), "Suite5 推進至第 9 tick 應成功")
 	_assert_eq_int(world.current_tick() % TICKS_PER_DAY, MIDDAY_TARGET_TICK_IN_DAY, "存檔前應精確停於第 9 tick")
 
-	var fz_wh: Warehouse = world.get_player_warehouse("fuzhou", PLAYER_ID)
-	_buy_into_warehouse(world, "fuzhou", p_acct, fz_wh, "timber", PARTIAL_SUPPLY_ONE * qs)
+	var fz_wh: Warehouse = world.get_player_warehouse("yazhou", PLAYER_ID)
+	_buy_into_warehouse(world, "yazhou", p_acct, fz_wh, "timber", PARTIAL_SUPPLY_ONE * qs)
 	var mid_sup: Dictionary = world.player_supply_construction_site_material(
-		p_acct, "fuzhou", fz_h_pid, World.SUPPLY_SOURCE_WAREHOUSE, "", "timber", PARTIAL_SUPPLY_ONE * qs
+		p_acct, "yazhou", fz_h_pid, World.SUPPLY_SOURCE_WAREHOUSE, "", "timber", PARTIAL_SUPPLY_ONE * qs
 	)
 	_assert_true(bool(mid_sup.get("ok", false)), "盤中第 9 tick 投料 1 單位 timber 應成功")
 	_assert_redlines_zero(world, "Suite5 盤中第 9 tick 存檔前")

@@ -824,6 +824,33 @@ class EconomyRulesData:
     tavern_raw: Mapping[str, Any] | None = None
     naval_combat_raw: Mapping[str, Any] | None = None
     pirate_director_raw: Mapping[str, Any] | None = None
+    auto_route: AutoRouteRulesData | None = None
+
+
+@dataclass(frozen=True)
+class AutoRouteRulesData:
+    """玩家動態自動貿易三態算量與跨站智慧留艙規則（從 economy_rules.json 載入，純整數零浮點）。"""
+
+    smart_hold_buffer_pct: int
+    smart_hold_min_stop_share_pct: int
+    workshop_keep_safety_days: int
+    workshop_unload_target_days: int
+    transit_warehouse_default_target_qty: int
+    market_demand_horizon_pad_days: int
+    market_sell_max_consumption_days: int
+    unexplored_port_fallback_demand_qty: int
+
+    def to_config_dict(self) -> dict[str, int]:
+        return {
+            "smart_hold_buffer_pct": self.smart_hold_buffer_pct,
+            "smart_hold_min_stop_share_pct": self.smart_hold_min_stop_share_pct,
+            "workshop_keep_safety_days": self.workshop_keep_safety_days,
+            "workshop_unload_target_days": self.workshop_unload_target_days,
+            "transit_warehouse_default_target_qty": self.transit_warehouse_default_target_qty,
+            "market_demand_horizon_pad_days": self.market_demand_horizon_pad_days,
+            "market_sell_max_consumption_days": self.market_sell_max_consumption_days,
+            "unexplored_port_fallback_demand_qty": self.unexplored_port_fallback_demand_qty,
+        }
 
 
 @dataclass(frozen=True)
@@ -1807,6 +1834,30 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         tavern_raw=raw.get("tavern"),
         naval_combat_raw=raw.get("naval_combat"),
         pirate_director_raw=raw.get("pirate_director"),
+        auto_route=_parse_auto_route_rules(raw.get("auto_route")),
+    )
+
+
+def _parse_auto_route_rules(raw_ar: Any) -> AutoRouteRulesData | None:
+    if raw_ar is None:
+        return None
+    if not isinstance(raw_ar, Mapping):
+        raise ValueError("auto_route 須為 JSON 物件")
+
+    def _req_int(key: str) -> int:
+        if key not in raw_ar:
+            raise ValueError(f"auto_route 缺少必填參數: {key}")
+        return parse_strict_int(raw_ar[key], field_name=f"auto_route.{key}")
+
+    return AutoRouteRulesData(
+        smart_hold_buffer_pct=_req_int("smart_hold_buffer_pct"),
+        smart_hold_min_stop_share_pct=_req_int("smart_hold_min_stop_share_pct"),
+        workshop_keep_safety_days=_req_int("workshop_keep_safety_days"),
+        workshop_unload_target_days=_req_int("workshop_unload_target_days"),
+        transit_warehouse_default_target_qty=_req_int("transit_warehouse_default_target_qty"),
+        market_demand_horizon_pad_days=_req_int("market_demand_horizon_pad_days"),
+        market_sell_max_consumption_days=_req_int("market_sell_max_consumption_days"),
+        unexplored_port_fallback_demand_qty=_req_int("unexplored_port_fallback_demand_qty"),
     )
 
 
@@ -3390,6 +3441,24 @@ def _validate_rules(
         add_issue("rules.trader_preventive_restock_low_stock_days 須 >= 0")
     if rules.trader_preventive_restock_priority_multiplier < 1:
         add_issue("rules.trader_preventive_restock_priority_multiplier 須 >= 1")
+    if rules.auto_route is not None:
+        ar = rules.auto_route
+        if not (0 <= ar.smart_hold_buffer_pct < 100):
+            add_issue("rules.auto_route.smart_hold_buffer_pct 須介於 [0, 99]")
+        if not (0 <= ar.smart_hold_min_stop_share_pct <= 100):
+            add_issue("rules.auto_route.smart_hold_min_stop_share_pct 須介於 [0, 100]")
+        if ar.workshop_keep_safety_days < 0:
+            add_issue("rules.auto_route.workshop_keep_safety_days 須 >= 0")
+        if ar.workshop_unload_target_days < 0:
+            add_issue("rules.auto_route.workshop_unload_target_days 須 >= 0")
+        if ar.transit_warehouse_default_target_qty < 0:
+            add_issue("rules.auto_route.transit_warehouse_default_target_qty 須 >= 0")
+        if ar.market_demand_horizon_pad_days < 0:
+            add_issue("rules.auto_route.market_demand_horizon_pad_days 須 >= 0")
+        if ar.market_sell_max_consumption_days < 0:
+            add_issue("rules.auto_route.market_sell_max_consumption_days 須 >= 0")
+        if ar.unexplored_port_fallback_demand_qty < 0:
+            add_issue("rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
     if rules.broker_intel is not None:
         bi = rules.broker_intel
         if bi.reversion_horizon_days < 1:
@@ -6142,6 +6211,9 @@ def build_world_from_data(
         naval_combat=naval_combat,
         pirate_director=pirate_director,
         broker_macro_stats=broker_macro_stats,
+        auto_route_rules=(
+            rules.auto_route.to_config_dict() if rules.auto_route is not None else None
+        ),
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)

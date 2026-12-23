@@ -414,6 +414,25 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 	if BigFrac.cmp(rules["trader_preventive_restock_priority_multiplier"], one_bf) < 0:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_preventive_restock_priority_multiplier 須 >= 1")
 
+	if rules.get("auto_route", null) != null:
+		var ar: Dictionary = rules["auto_route"]
+		if int(ar["smart_hold_buffer_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_buffer_pct"]) >= 100:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_buffer_pct 須介於 [0, 99]")
+		if int(ar["smart_hold_min_stop_share_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_min_stop_share_pct"]) > 100:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_min_stop_share_pct 須介於 [0, 100]")
+		if int(ar["workshop_keep_safety_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.workshop_keep_safety_days 須 >= 0")
+		if int(ar["workshop_unload_target_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.workshop_unload_target_days 須 >= 0")
+		if int(ar["transit_warehouse_default_target_qty"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.transit_warehouse_default_target_qty 須 >= 0")
+		if int(ar["market_demand_horizon_pad_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.market_demand_horizon_pad_days 須 >= 0")
+		if int(ar["market_sell_max_consumption_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.market_sell_max_consumption_days 須 >= 0")
+		if int(ar["unexplored_port_fallback_demand_qty"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
+
 	if rules.get("broker_intel", null) != null:
 		var bi: Dictionary = rules["broker_intel"]
 		if int(bi["reversion_horizon_days"]) < MIN_POSITIVE_INT:

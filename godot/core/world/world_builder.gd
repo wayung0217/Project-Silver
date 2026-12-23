@@ -1444,6 +1444,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
+		"auto_route_rules": rules.get("auto_route", null),
 	})
 	if not world_res.get("ok", false):
 		return world_res

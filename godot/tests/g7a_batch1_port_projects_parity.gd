@@ -409,7 +409,7 @@ func _cargo_biz_total_raw(ch: Fleet.CargoHold) -> int:
 
 func _test_3_direct_ship_transfer() -> void:
 	# 使用廣州開局與 Day 0 充足貨量直接組建「2 艦來源船隊（福船＋鳥船）」與「1 艦目標船隊（鳥船）」並驗證冷卻繼承
-	var built: Dictionary = _build_test_world("guangzhou", "fuchuan", "400000")
+	var built: Dictionary = _build_test_world("yazhou", "fuchuan", "400000")
 	if built.is_empty():
 		return
 	var world: World = built["world"]
@@ -427,7 +427,7 @@ func _test_3_direct_ship_transfer() -> void:
 	_assert_true(bool(sh2_res.get("ok", false)) and bool(sh3_res.get("ok", false)), "建立測試鳥船應成功")
 	_assert_true(bool(world.fleet_registry().add_ship_to_fleet(FLEET_PRIMARY, sh2_res["ship"]).get("ok", false)), "加掛第 2 艘鳥船至 pf1 應成功")
 	var cf2_res: Dictionary = world.fleet_registry().create_fleet(
-		"player_fleet_2", p_idx, p_acct, "guangzhou", [sh3_res["ship"]], world.sea_chart(), 0, "guangzhou"
+		"player_fleet_2", p_idx, p_acct, "yazhou", [sh3_res["ship"]], world.sea_chart(), 0, "yazhou"
 	)
 	_assert_true(bool(cf2_res.get("ok", false)), "建立第 2 支停泊船隊 pf2 應成功")
 
@@ -454,7 +454,7 @@ func _test_3_direct_ship_transfer() -> void:
 	_assert_true(not fuchuan_sid.is_empty() and not niao_sid.is_empty(), "應正確辨識福船與鳥船艦號")
 
 	# 先裝填 pf2 至 75~95 艙（確保 pf2 必達 75+），再裝填 pf1 至 135~250 艙（超過單艘鳥船 100 上限）
-	var gz_sim = world.get_city("guangzhou")
+	var gz_sim = world.get_city("yazhou")
 	var per_sp: Variant = world.config()["per_good_cargo_spaces"]
 	var def_sp: Variant = world.config()["default_good_cargo_space"]
 
@@ -536,7 +536,7 @@ func _test_3_direct_ship_transfer() -> void:
 	_assert_redlines_zero(world, "案例 B 直接調艦＋自動溢出轉貨後")
 
 	# 案例 C：掛上自動航線後移走來源最後一艘鳥船 -> 自動併隊退役＋清理自動航線
-	var stop_gz: Dictionary = AutoRoute.make_stop("guangzhou", [])
+	var stop_gz: Dictionary = AutoRoute.make_stop("yazhou", [])
 	var stop_hk: Dictionary = AutoRoute.make_stop("hongkong", [])
 	var ar_ctrl: Variant = AutoRoute.create_route([stop_gz, stop_hk], world.sea_chart(), 0, true, false)
 	_assert_true(ar_ctrl != null, "建立測試自動航線應成功")
@@ -577,8 +577,8 @@ func _test_4_midday_save_reload_parity_and_v1_compat() -> void:
 	world.supply_port_project_from_fleet(FLEET_PRIMARY, yg_pid, "timber", 85 * qs)
 
 	# 赴福州與安平補齊餘下 timber 35（另預留 5 timber 供寧波盤中投料）＋ bricks 35
-	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "fuzhou", 10), "赴福州補料應順利靠港")
-	var fz_sim = world.get_city("fuzhou")
+	_assert_true(_sail_and_complete_at_port(world, FLEET_PRIMARY, "yazhou", 10), "赴福州補料應順利靠港")
+	var fz_sim = world.get_city("yazhou")
 	var fz_t: int = mini(45 * qs, fz_sim.market().max_buyable_quantity("timber"))
 	if fz_t > 0:
 		world.player_buy_for_fleet(FLEET_PRIMARY, "timber", fz_t)

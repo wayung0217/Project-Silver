@@ -8157,6 +8157,7 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 	var auto_pause_on_empty_loops: bool = true
 	var empty_loop_pause_threshold: int = def_empty_thr
 	var combat_doctrine: String = def_doctrine
+	var smart_hold_reserve: bool = true
 	var consecutive_empty_loops: int = 0
 	var last_pause_reason: String = ""
 	var pnl_bucket: Dictionary = AutoRoute.empty_route_pnl_bucket()
@@ -8185,6 +8186,7 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		auto_pause_on_empty_loops = bool(ar_d.get("auto_pause_on_empty_loops", true))
 		empty_loop_pause_threshold = maxi(1, int(ar_d.get("empty_loop_pause_threshold", def_empty_thr)))
 		combat_doctrine = String(ar_d.get("combat_doctrine", def_doctrine))
+		smart_hold_reserve = bool(ar_d.get("smart_hold_reserve", true))
 		consecutive_empty_loops = int(ar_d.get("consecutive_empty_loops", 0))
 		last_pause_reason = String(ar_d.get("last_pause_reason", ""))
 		if ar_d.get("route_pnl_bucket", null) is Dictionary:
@@ -8201,16 +8203,33 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 				var act: Dictionary = a_v as Dictionary
 				var gid: String = String(act.get("good_id", ""))
 				var q_raw_v: Variant = act.get("quantity_raw", null)
-				var is_unlim: bool = (q_raw_v == null)
-				var q_units: int = 0 if is_unlim else maxi(1, int(q_raw_v) / qs)
+				var fq_raw_v: Variant = act.get("fixed_qty_raw", null)
+				var raw_mode: String = String(act.get("mode", AutoRoute.ACTION_MODE_LEGACY))
 				var fill_v: Variant = act.get("fill_up_to_qty_raw", null)
 				var keep_v: Variant = act.get("keep_floor_qty_raw", null)
+				var eff_mode: String = raw_mode
+				if eff_mode.is_empty():
+					if fill_v != null:
+						eff_mode = AutoRoute.ACTION_MODE_AUTO
+					elif q_raw_v == null:
+						eff_mode = AutoRoute.ACTION_MODE_FULL
+					else:
+						eff_mode = AutoRoute.ACTION_MODE_FIXED
+				var is_unlim: bool = (eff_mode == AutoRoute.ACTION_MODE_FULL)
+				var eff_q_raw: Variant = fq_raw_v if fq_raw_v != null else q_raw_v
+				var q_units: int = 0 if (eff_q_raw == null or eff_mode == AutoRoute.ACTION_MODE_FULL) else maxi(1, int(eff_q_raw) / qs)
+				var tgt_raw_i: int = int(act.get("target_stock_raw", 0))
+				if tgt_raw_i <= 0 and fill_v != null:
+					tgt_raw_i = int(fill_v)
 				ui_actions.append({
 					"action_type": String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET)),
 					"good_id": gid,
 					"good_name_zh": good_name_zh(gid),
+					"mode": eff_mode,
 					"unlimited_qty": is_unlim,
 					"qty_units": q_units,
+					"safety_days": int(act.get("safety_days", 0)),
+					"target_stock_units": maxi(0, tgt_raw_i / qs),
 					"price_limit_text": format_auto_route_price_limit(act.get("price_limit", null)),
 					"fill_up_enabled": fill_v != null,
 					"fill_up_to_units": 0 if fill_v == null else maxi(0, int(fill_v) / qs),
@@ -8354,6 +8373,7 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"auto_pause_on_empty_loops": auto_pause_on_empty_loops,
 		"empty_loop_pause_threshold": empty_loop_pause_threshold,
 		"combat_doctrine": combat_doctrine,
+		"smart_hold_reserve": smart_hold_reserve,
 		"consecutive_empty_loops": consecutive_empty_loops,
 		"last_pause_reason": last_pause_reason,
 		"route_pnl_bucket": pnl_bucket,
@@ -8367,6 +8387,107 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"action_options": action_opts,
 		"fleet_list": fleet_list,
 		"default_port_id": String(card["current_port_id"]) if not String(card["current_port_id"]).is_empty() else _player_home_port_id,
+	}
+
+
+## G15：唯讀預估單站各規則動態配額、智慧留艙百分比與一行白話拆解（直接複用核心 compute_stop_plan）。
+func estimate_auto_route_stop_plan(fleet_id: String, draft_spec: Dictionary, stop_idx: int) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+	var ui_stops: Array = draft_spec.get("stops", []) as Array
+	if ui_stops.size() < AutoRoute.MIN_ROUTE_STOPS or stop_idx < 0 or stop_idx >= ui_stops.size():
+		return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+	var qs: int = maxi(1, qty_scale())
+	var core_stops: Array = []
+	for s_v in ui_stops:
+		var st_d: Dictionary = s_v as Dictionary
+		var pid: String = String(st_d.get("port_id", ""))
+		if pid.is_empty() or _world.get_city(pid) == null:
+			return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+		var acts_out: Array = []
+		for a_v in (st_d.get("actions", []) as Array):
+			var a_d: Dictionary = a_v as Dictionary
+			var at: String = String(a_d.get("action_type", ""))
+			var gid: String = String(a_d.get("good_id", ""))
+			if not AutoRoute.VALID_ACTION_TYPES.has(at) or gid.is_empty():
+				continue
+			var raw_mode: String = String(a_d.get("mode", "")).strip_edges().to_upper()
+			var eff_mode: String = raw_mode
+			if eff_mode != AutoRoute.ACTION_MODE_AUTO and eff_mode != AutoRoute.ACTION_MODE_FIXED and eff_mode != AutoRoute.ACTION_MODE_FULL:
+				eff_mode = AutoRoute.ACTION_MODE_FULL if bool(a_d.get("unlimited_qty", false)) else AutoRoute.ACTION_MODE_FIXED
+			var fq_raw: Variant = null
+			var q_raw: Variant = null
+			if eff_mode == AutoRoute.ACTION_MODE_FIXED:
+				var qu: int = maxi(0, int(a_d.get("qty_units", 0)))
+				fq_raw = qu * qs
+				q_raw = qu * qs if qu > 0 else null
+			var px_v: Variant = null
+			if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_SELL_TO_MARKET:
+				var p_res: Dictionary = parse_price_limit_text_to_big_frac(String(a_d.get("price_limit_text", "")))
+				if bool(p_res.get("ok", false)):
+					px_v = p_res.get("big_frac", null)
+			var tgt_raw: int = maxi(0, int(a_d.get("target_stock_units", 0))) * qs
+			if tgt_raw <= 0 and bool(a_d.get("fill_up_enabled", false)):
+				tgt_raw = maxi(0, int(a_d.get("fill_up_to_units", 0))) * qs
+			var kf_raw: Variant = null
+			if at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE and bool(a_d.get("keep_floor_enabled", false)):
+				kf_raw = maxi(0, int(a_d.get("keep_floor_units", 0))) * qs
+			var act_d: Dictionary = AutoRoute.make_action(
+				at, gid, q_raw, px_v, null, kf_raw,
+				bool(a_d.get("protect_cost_basis", false)),
+				int(a_d.get("min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
+				eff_mode, fq_raw,
+				maxi(0, int(a_d.get("safety_days", 0))),
+				tgt_raw
+			)
+			if not act_d.is_empty():
+				acts_out.append(act_d)
+		core_stops.append(AutoRoute.make_stop(pid, acts_out))
+	# 若存在相鄰同港則略過動態預估避免建立控制器失敗
+	for i in range(core_stops.size()):
+		var nx: int = (i + 1) % core_stops.size()
+		if String((core_stops[i] as Dictionary)["port_id"]) == String((core_stops[nx] as Dictionary)["port_id"]):
+			return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+	var ctrl_v: Variant = AutoRoute.create_route(
+		core_stops, _world.sea_chart(), stop_idx, true, true, null, null, "", -1, 1,
+		AutoRoute.CREW_REFILL_NONE, false, AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW, 0, false,
+		AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD, AutoRoute.DEFAULT_COMBAT_DOCTRINE,
+		bool(draft_spec.get("smart_hold_reserve", true))
+	)
+	if ctrl_v == null:
+		return {"ok": false, "action_plans": [], "smart_hold_active": false, "other_hold_share_pct": 0}
+	var cur_pid: String = String((core_stops[stop_idx] as Dictionary)["port_id"])
+	var city_sim: SingleCitySimulation = _world.get_city(cur_pid)
+	var cur_mkt: Market = city_sim.market() if city_sim != null else null
+	var cur_wh: Warehouse = _world.get_player_warehouse(cur_pid, _player_id)
+	var cfg: Dictionary = _world.config()
+	var plan: Dictionary = AutoRoute.compute_stop_plan(
+		fl, ctrl_v as AutoRoute.RouteController, stop_idx, cur_mkt, cur_wh,
+		cfg.get("per_good_cargo_spaces", null), cfg.get("default_good_cargo_space", [1, 1]), _world
+	)
+	var raw_plans: Array = plan.get("action_plans", []) as Array
+	var other_pct: int = int(plan.get("other_hold_share_pct", 0))
+	var ui_plans: Array = []
+	for p_v in raw_plans:
+		var pd: Dictionary = p_v as Dictionary
+		ui_plans.append({
+			"estimated_qty": int(pd.get("est_qty_units", 0)),
+			"estimated_slots": int(pd.get("est_slots", 0)),
+			"stop_hold_share_pct": other_pct,
+			"reason_tooltip": String(pd.get("reason_zh", "")),
+			"fog_tier": String(pd.get("fog_tier", "live")),
+			"mode": String(pd.get("mode", AutoRoute.ACTION_MODE_AUTO)),
+		})
+	return {
+		"ok": true,
+		"smart_hold_active": bool(plan.get("smart_hold_active", false)),
+		"other_hold_share_pct": other_pct,
+		"usable_slots": int(plan.get("usable_slots", 0)),
+		"total_slots": int(plan.get("total_slots", 0)),
+		"action_plans": ui_plans,
 	}
 
 
@@ -8403,7 +8524,8 @@ func build_auto_route_shuttle_template(
 			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
 			"good_id": g_ba,
 			"good_name_zh": good_name_zh(g_ba),
-			"unlimited_qty": true,
+			"mode": AutoRoute.ACTION_MODE_AUTO,
+			"unlimited_qty": false,
 			"qty_units": 0,
 			"price_limit_text": "",
 		})
@@ -8411,7 +8533,8 @@ func build_auto_route_shuttle_template(
 		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
 		"good_id": g_ab,
 		"good_name_zh": good_name_zh(g_ab),
-		"unlimited_qty": true,
+		"mode": AutoRoute.ACTION_MODE_AUTO,
+		"unlimited_qty": false,
 		"qty_units": 0,
 		"price_limit_text": "",
 	})
@@ -8419,7 +8542,8 @@ func build_auto_route_shuttle_template(
 		"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
 		"good_id": g_ab,
 		"good_name_zh": good_name_zh(g_ab),
-		"unlimited_qty": true,
+		"mode": AutoRoute.ACTION_MODE_AUTO,
+		"unlimited_qty": false,
 		"qty_units": 0,
 		"price_limit_text": "",
 	})
@@ -8428,7 +8552,8 @@ func build_auto_route_shuttle_template(
 			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
 			"good_id": g_ba,
 			"good_name_zh": good_name_zh(g_ba),
-			"unlimited_qty": true,
+			"mode": AutoRoute.ACTION_MODE_AUTO,
+			"unlimited_qty": false,
 			"qty_units": 0,
 			"price_limit_text": "",
 		})
@@ -8523,13 +8648,18 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 			var gid: String = String(a_d.get("good_id", "")).strip_edges()
 			if not _goods_meta_by_id.has(gid) or not bool((_goods_meta_by_id[gid] as Dictionary).get("active_in_simulation", false)):
 				return {"ok": false, "error": "第 %d 站選擇的商品未啟用或無效：%s" % [i + 1, gid]}
+			var raw_mode: String = String(a_d.get("mode", "")).strip_edges().to_upper()
+			var has_explicit_mode: bool = (raw_mode == AutoRoute.ACTION_MODE_AUTO or raw_mode == AutoRoute.ACTION_MODE_FIXED or raw_mode == AutoRoute.ACTION_MODE_FULL)
 			var is_unlim: bool = bool(a_d.get("unlimited_qty", false))
 			var q_units: int = int(a_d.get("qty_units", 0))
+			var eff_mode: String = raw_mode if has_explicit_mode else (AutoRoute.ACTION_MODE_FULL if is_unlim else AutoRoute.ACTION_MODE_FIXED)
 			var q_raw_v: Variant = null
-			if not is_unlim:
+			var fixed_raw_v: Variant = null
+			if eff_mode == AutoRoute.ACTION_MODE_FIXED:
 				if q_units <= 0:
-					return {"ok": false, "error": "第 %d 站 %s 件數須大於 0，或勾選「不限」" % [i + 1, good_name_zh(gid)]}
+					return {"ok": false, "error": "第 %d 站 %s 件數須大於 0，或切換為「自動」" % [i + 1, good_name_zh(gid)]}
 				q_raw_v = q_units * qs
+				fixed_raw_v = q_units * qs
 			var px_limit_v: Variant = null
 			if act_type == AutoRoute.ACTION_BUY_FROM_MARKET or act_type == AutoRoute.ACTION_SELL_TO_MARKET:
 				var p_res: Dictionary = parse_price_limit_text_to_big_frac(String(a_d.get("price_limit_text", "")))
@@ -8542,6 +8672,9 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 			var keep_floor_raw_v: Variant = null
 			if act_type == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE and bool(a_d.get("keep_floor_enabled", false)):
 				keep_floor_raw_v = maxi(0, int(a_d.get("keep_floor_units", 0))) * qs
+			var tgt_stock_raw: int = maxi(0, int(a_d.get("target_stock_units", 0))) * qs
+			if tgt_stock_raw <= 0 and fill_up_raw_v != null:
+				tgt_stock_raw = int(fill_up_raw_v)
 			var def_margin_bps: int = int(ar_cfg.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 			core_acts.append({
 				"action_type": act_type,
@@ -8552,6 +8685,10 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 				"keep_floor_qty_raw": keep_floor_raw_v,
 				"protect_cost_basis": bool(a_d.get("protect_cost_basis", false)) if act_type == AutoRoute.ACTION_SELL_TO_MARKET else false,
 				"min_margin_bps": int(a_d.get("min_margin_bps", def_margin_bps)),
+				"mode": eff_mode if has_explicit_mode else AutoRoute.ACTION_MODE_LEGACY,
+				"fixed_qty_raw": fixed_raw_v,
+				"safety_days": maxi(0, int(a_d.get("safety_days", 0))),
+				"target_stock_raw": tgt_stock_raw,
 			})
 		core_stops.append({"port_id": pid, "actions": core_acts})
 
@@ -8612,6 +8749,7 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 		"auto_pause_on_empty_loops": bool(ui_spec.get("auto_pause_on_empty_loops", true)),
 		"empty_loop_pause_threshold": maxi(1, int(ui_spec.get("empty_loop_pause_threshold", def_empty_thr))),
 		"combat_doctrine": String(ui_spec.get("combat_doctrine", def_doctrine)),
+		"smart_hold_reserve": bool(ui_spec.get("smart_hold_reserve", true)),
 		"preserve_pnl": bool(ui_spec.get("preserve_pnl", true)),
 		"stops": core_stops,
 	}

@@ -256,6 +256,7 @@ var _pirate_director: PirateDirector = null
 var _broker_macro_stats: BrokerMacroStats = null
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
+var _auto_route_rules: Dictionary = {}
 
 var _auto_routes: Dictionary = {}
 var _current_tick: int = 0
@@ -423,6 +424,10 @@ static func create(params: Dictionary) -> Dictionary:
 		if not (acc_v is Accounting):
 			return _fail_res(ERR_TYPE)
 		world._accounting_engine = acc_v
+
+	var arr_v: Variant = params.get("auto_route_rules", null)
+	if arr_v is Dictionary:
+		world._auto_route_rules = (arr_v as Dictionary).duplicate(true)
 
 	var pir_v: Variant = params.get("player_industry_rules", null)
 	if pir_v is Dictionary and not (pir_v as Dictionary).is_empty():
@@ -703,6 +708,10 @@ func active_round_index() -> int:
 
 func intel_sync_hook() -> Variant:
 	return _intel_sync_hook
+
+
+func auto_route_rules() -> Dictionary:
+	return _auto_route_rules.duplicate()
 
 
 func broker_macro_stats() -> BrokerMacroStats:
@@ -1325,7 +1334,11 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 				a_d.get("fill_up_to_qty_raw", null),
 				a_d.get("keep_floor_qty_raw", null),
 				bool(a_d.get("protect_cost_basis", false)),
-				int(a_d.get("min_margin_bps", def_min_margin_bps))
+				int(a_d.get("min_margin_bps", def_min_margin_bps)),
+				String(a_d.get("mode", AutoRoute.ACTION_MODE_LEGACY)),
+				a_d.get("fixed_qty_raw", null),
+				int(a_d.get("safety_days", 0)),
+				int(a_d.get("target_stock_raw", 0))
 			)
 			if act.is_empty():
 				return _fail_from_state()
@@ -1377,6 +1390,7 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	var auto_pause_empty: bool = bool(spec.get("auto_pause_on_empty_loops", true))
 	var empty_thr: int = int(spec.get("empty_loop_pause_threshold", def_empty_thr))
 	var doctrine: String = String(spec.get("combat_doctrine", def_doctrine))
+	var smart_hold: bool = bool(spec.get("smart_hold_reserve", true))
 	var preserve_pnl: bool = bool(spec.get("preserve_pnl", true))
 
 	var ctrl_v: Variant = AutoRoute.create_route(
@@ -1396,7 +1410,8 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 		cash_floor_raw,
 		auto_pause_empty,
 		empty_thr,
-		doctrine
+		doctrine,
+		smart_hold
 	)
 	if ctrl_v == null:
 		return _fail_from_state()
@@ -1455,6 +1470,7 @@ func inspect_player_auto_route(fleet_id: String) -> Dictionary:
 			"auto_pause_on_empty_loops": ctrl.auto_pause_on_empty_loops(),
 			"empty_loop_pause_threshold": ctrl.empty_loop_pause_threshold(),
 			"combat_doctrine": ctrl.combat_doctrine(),
+			"smart_hold_reserve": ctrl.smart_hold_reserve(),
 			"consecutive_empty_loops": ctrl.consecutive_empty_loops(),
 			"last_pause_reason": ctrl.last_pause_reason(),
 			"last_pause_tick": ctrl.last_pause_tick(),

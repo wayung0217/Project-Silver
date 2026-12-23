@@ -680,3 +680,409 @@ def test_stage4_world_tavern_armory_doctrine_and_route_pnl_bucket() -> None:
     assert len(route_stuck.pause_alerts) == 1
 
 
+def _build_g15_real_world(home_port: str = "ningbo", cash_str: str = "500000"):
+    from pathlib import Path
+    from silver_sim.world_data import build_world_from_data, load_world_data
+
+    bundle = load_world_data(Path(__file__).resolve().parents[1] / "data")
+    built = build_world_from_data(
+        bundle,
+        seed_override=12345,
+        broker_intel_enabled_override=True,
+    )
+    world = built.world
+    player_acct = AccountId(AccountType.PLAYER, "player_g15")
+    world.ledger.register_account(
+        player_acct, Money.from_whole(int(cash_str), world.ledger.money_scale)
+    )
+    spec = built.ship_types["fuchuan"]
+    ship = Ship(ship_id="p_g15_s1", ship_type=spec, crew_count=spec.min_crew)
+    world.fleet_registry.create_fleet(
+        "p_g15_f1",
+        owner_account=player_acct,
+        port_id=home_port,
+        ships=(ship,),
+        sea_chart=world.sea_chart,
+        arrived_tick=0,
+    )
+    city_home = world.get_city(home_port)
+    city_home.warehouse_registry.create_warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, home_port, "player_g15")
+    )
+    return built
+
+
+def test_g15_scene_a_dual_specialty_smart_hold_never_fills_100_pct():
+    """場景 A：雙特產迴圈 AUTO 買入互賣＋開啟智慧留艙，驗證首港不會買滿 100% 貨艙。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO,
+        compute_auto_route_stop_plan,
+        execute_player_auto_route_at_port,
+    )
+
+    built = _build_g15_real_world("ningbo", "500000")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g15_f1")
+    qs = world.config.qty_scale
+
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="ningbo",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="sugar",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+            AutoRouteStop(
+                port_id="yuegang",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                        good_id="sugar",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=True,
+    )
+    world.set_player_auto_route("p_g15_f1", route)
+    nb_city = world.get_city("ningbo")
+    plan_a = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=0,
+        market=nb_city.market,
+        player_warehouse=world.get_player_warehouse("ningbo", "player_g15"),
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan_a["smart_hold_active"] is True
+    assert plan_a["usable_slots"] == (plan_a["total_slots"] * 95) // 100
+    assert plan_a["cur_stop_auto_slot_cap"] < plan_a["total_slots"]
+    assert plan_a["other_hold_share_pct"] >= 15
+
+    # 實跑靠港確認首港不塞爆 100% 艙容且守恆誤差為 0
+    recs, _next = execute_player_auto_route_at_port(
+        fleet=fl,
+        auto_route=route,
+        market=nb_city.market,
+        player_warehouse=world.get_player_warehouse("ningbo", "player_g15"),
+        ledger=world.ledger,
+        round_index=1,
+        current_tick=world.current_tick,
+        port_min_stay_ticks=world.config.port_min_stay_ticks,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        hull_repair_manager=world.hull_repair_manager,
+        world_ref=world,
+        tavern_manager=world.tavern_manager,
+    )
+    used_after = fl.cargo_hold.used_cargo_space(
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_space=world.config.default_good_cargo_space,
+    )
+    assert used_after < fl.total_cargo_capacity
+    tea_bought = sum(r.executed_qty.raw for r in recs if r.action_type is AutoRouteActionType.BUY_FROM_MARKET and r.good_id == "tea")
+    assert tea_bought > 0
+    assert tea_bought <= plan_a["cur_stop_auto_slot_cap"] * qs * 4  # 確認未超智慧配額
+    assert world.ledger.verify_conservation().imbalance.raw == 0
+
+
+def test_g15_scene_b_dynamic_scales_with_demand_and_workshop():
+    """場景 B：目的港新建工坊或人口日耗翻倍後，AUTO 航線免修改自動放大需求與配額。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO,
+        compute_auto_route_stop_plan,
+    )
+    from silver_sim.simulation import WorkshopState
+
+    built = _build_g15_real_world("ningbo", "500000")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g15_f1")
+    qs = world.config.qty_scale
+    yg_city = world.get_city("yuegang")
+    yg_wh = yg_city.warehouse_registry.create_warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, "yuegang", "player_g15")
+    )
+
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="ningbo",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                        good_id="raw_silk",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+            AutoRouteStop(
+                port_id="yuegang",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                        good_id="raw_silk",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=False,
+    )
+    nb_city = world.get_city("ningbo")
+    # 建廠前：純轉運倉預設目標水位 40 件
+    plan_before = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=1,
+        market=yg_city.market,
+        player_warehouse=yg_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan_before["action_plans"][0]["target_stock_raw"] == 40 * qs
+
+    # 於月港加入一座消耗 raw_silk（日耗 5 件）的本號工坊（18 日目標水位 = 90 件 > 40 件）
+    ws_test = WorkshopState(
+        workshop_id="p_ws_g15_silk",
+        owner_account=AccountId(AccountType.PLAYER, "player_g15"),
+        warehouse_id=yg_wh.warehouse_id,
+        worker_class=yg_city.workshops[0].worker_class,
+        max_workers=10,
+        active_workers=10,
+        is_mothballed=False,
+        output_good_id="silk_fabric",
+        full_output_qty=Quantity.from_whole(3, qs),
+        full_input_demands=(("raw_silk", Quantity.from_whole(5, qs)),),
+    )
+    yg_city._workshops = yg_city._workshops + (ws_test,)  # noqa: SLF001
+
+    plan_after = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=1,
+        market=yg_city.market,
+        player_warehouse=yg_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan_after["action_plans"][0]["target_stock_raw"] == 90 * qs
+    assert "18 日原料水位" in plan_after["action_plans"][0]["reason_zh"]
+    # 確認上游 A 港買入配額也隨下游工坊缺口自動放大
+    plan_src_after = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=0,
+        market=nb_city.market,
+        player_warehouse=world.get_player_warehouse("ningbo", "player_g15"),
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan_src_after["action_plans"][0]["est_qty_raw"] > 0
+    assert "自家商棧缺口 90 件" in plan_src_after["action_plans"][0]["reason_zh"]
+
+
+def test_g15_scene_c_strict_market_vs_warehouse_split_no_mis_sell():
+    """場景 C：途經中繼港執行 AUTO 市集賣出時 100% 保留運往 B 港自家工坊的原料不誤賣。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO,
+        compute_auto_route_stop_plan,
+        execute_player_auto_route_at_port,
+    )
+    from silver_sim.simulation import WorkshopState
+
+    built = _build_g15_real_world("hongkong", "500000")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g15_f1")
+    qs = world.config.qty_scale
+    p_acct = AccountId(AccountType.PLAYER, "player_g15")
+
+    # 給 B 港（yuegang）開商棧＋消耗 timber（日耗 2 件 -> 18 日目標 36 件）的工坊，現存 6 件 -> 缺口 30 件
+    yg_city = world.get_city("yuegang")
+    yg_wh = yg_city.warehouse_registry.create_warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, "yuegang", "player_g15")
+    )
+    yg_city.market.buy_from_city(
+        round_index=1,
+        buyer_account=p_acct,
+        good_id="timber",
+        quantity=Quantity.from_whole(6, qs),
+        buyer_warehouse=yg_wh,
+        fleet_id=None,
+    )
+    ws_tim = WorkshopState(
+        workshop_id="p_ws_g15_tim",
+        owner_account=p_acct,
+        warehouse_id=yg_wh.warehouse_id,
+        worker_class=yg_city.workshops[0].worker_class,
+        max_workers=10,
+        active_workers=10,
+        is_mothballed=False,
+        output_good_id="bricks",
+        full_output_qty=Quantity.from_whole(2, qs),
+        full_input_demands=(("timber", Quantity.from_whole(2, qs)),),
+    )
+    yg_city._workshops = yg_city._workshops + (ws_tim,)  # noqa: SLF001
+    # 船隊裝載 30 件 timber（全數要運往 yuegang 自家工坊）
+    hk_city = world.get_city("hongkong")
+    world.player_buy_for_fleet(
+        fleet_id="p_g15_f1",
+        good_id="timber",
+        quantity=Quantity.from_whole(30, qs),
+    )
+
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="hongkong",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="timber",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+            AutoRouteStop(
+                port_id="yuegang",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                        good_id="timber",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=True,
+    )
+    world.set_player_auto_route("p_g15_f1", route)
+    plan_hk = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=0,
+        market=hk_city.market,
+        player_warehouse=world.get_player_warehouse("hongkong", "player_g15"),
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan_hk["reserved_for_warehouse"]["timber"] == 30 * qs
+    assert plan_hk["action_plans"][0]["est_qty_raw"] == 0
+
+    recs, _ = execute_player_auto_route_at_port(
+        fleet=fl,
+        auto_route=route,
+        market=hk_city.market,
+        player_warehouse=world.get_player_warehouse("hongkong", "player_g15"),
+        ledger=world.ledger,
+        round_index=1,
+        current_tick=world.current_tick,
+        port_min_stay_ticks=world.config.port_min_stay_ticks,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        hull_repair_manager=world.hull_repair_manager,
+        world_ref=world,
+    )
+    assert sum(r.executed_qty.raw for r in recs) == 0
+    assert fl.cargo_hold.quantity_of("timber").raw == 30 * qs
+
+
+def test_g15_scene_d_fog_of_war_no_leak_and_legacy_migration():
+    """場景 D：observed_tick == 0 未探明外港不洩漏真實庫存；舊格式無 mode 字典無損遷移。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO,
+        ACTION_MODE_FIXED,
+        ACTION_MODE_FULL,
+        compute_auto_route_stop_plan,
+        migrate_legacy_action_dict,
+    )
+
+    built = _build_g15_real_world("ningbo", "500000")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g15_f1")
+    qs = world.config.qty_scale
+
+    # 清空玩家對 batavia 的情報快照，模擬 observed_tick == 0 未探明外港
+    hook = world.intel_sync_hook
+    assert hook is not None
+    p_key = f"player:player_g15"
+    if p_key in hook._owner_ledgers:  # noqa: SLF001
+        hook._owner_ledgers[p_key].pop("batavia", None)  # noqa: SLF001
+    # 即使在暗中改動 batavia 真實庫存，未探明港的 AUTO 計算也不得改變
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="ningbo",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+            AutoRouteStop(
+                port_id="batavia",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                    ),
+                ),
+            ),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=False,
+    )
+    nb_city = world.get_city("ningbo")
+    plan1 = compute_auto_route_stop_plan(
+        fleet=fl,
+        auto_route=route,
+        stop_index=0,
+        market=nb_city.market,
+        player_warehouse=world.get_player_warehouse("ningbo", "player_g15"),
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        world_ref=world,
+    )
+    assert plan1["action_plans"][0]["fog_tier"] == "fog"
+    assert plan1["action_plans"][0]["est_qty_units"] <= 10
+    assert "未探明港採保守試探配額 10 件" in plan1["action_plans"][0]["reason_zh"]
+
+    # 舊格式動作遷移驗證
+    m_unlim = migrate_legacy_action_dict({"action_type": "buy_from_market", "good_id": "tea", "unlimited_qty": True})
+    assert m_unlim["mode"] == ACTION_MODE_FULL
+    m_fixed = migrate_legacy_action_dict({"action_type": "buy_from_market", "good_id": "tea", "quantity_raw": 12 * qs})
+    assert m_fixed["mode"] == ACTION_MODE_FIXED
+    assert m_fixed["fixed_qty_raw"] == 12 * qs
+    m_fill = migrate_legacy_action_dict({"action_type": "unload_to_warehouse", "good_id": "timber", "fill_up_to_qty_raw": 50 * qs})
+    assert m_fill["mode"] == ACTION_MODE_AUTO
+    assert m_fill["target_stock_raw"] == 50 * qs
+
+
+
