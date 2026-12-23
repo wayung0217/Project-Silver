@@ -47,6 +47,15 @@ const TYPE_HARBOR_DREDGE: String = "harbor_dredge"
 const TYPE_SHIPYARD_TO_LARGE: String = "shipyard_to_large"
 const TYPE_WALL_TO_INNER: String = "wall_to_inner"
 const TYPE_WALL_TO_OUTER: String = "wall_to_outer"
+const CORE_PROJECT_TYPES: PackedStringArray = [
+	TYPE_HARBOR_DREDGE,
+	TYPE_SHIPYARD_TO_MEDIUM,
+	TYPE_SHIPYARD_TO_LARGE,
+]
+const OPTIONAL_PROJECT_TYPES: PackedStringArray = [
+	TYPE_WALL_TO_INNER,
+	TYPE_WALL_TO_OUTER,
+]
 const PROJECT_TYPES: PackedStringArray = [
 	TYPE_HARBOR_DREDGE,
 	TYPE_SHIPYARD_TO_MEDIUM,
@@ -223,7 +232,11 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 	var parsed_projs: Dictionary = {}
 	for pt_s in PROJECT_TYPES:
 		var pt: String = String(pt_s)
-		if not raw_projs.has(pt) or not (raw_projs[pt] is Dictionary):
+		if not raw_projs.has(pt):
+			if pt in OPTIONAL_PROJECT_TYPES:
+				continue
+			return _fail_res(ERR_KEY, "港務工程設定缺少工程型別：%s" % pt)
+		if not (raw_projs[pt] is Dictionary):
 			return _fail_res(ERR_KEY, "港務工程設定缺少工程型別：%s" % pt)
 		var rp: Dictionary = raw_projs[pt]
 		for pk in ["display_name_zh", "cash_fee", "build_days", "required_materials"]:
@@ -311,6 +324,8 @@ static func create(
 	var cfg_projs: Dictionary = cfg["projects"]
 	for pt_s in PROJECT_TYPES:
 		var pt: String = String(pt_s)
+		if not cfg_projs.has(pt):
+			continue
 		var pspec: Dictionary = cfg_projs[pt]
 		var fee_raw: int = Pricing.big_frac_to_money_raw(
 			pspec["cash_fee"], money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES
@@ -680,20 +695,29 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 	}
 
 
-func inspect_port_projects(world_ctx: Dictionary, city_id: String) -> Dictionary:
+func inspect_port_projects(world_ctx: Dictionary, city_id: String, include_wall_projects: bool = false) -> Dictionary:
 	Int128Math.clear_error()
 	var cities: Dictionary = world_ctx.get("cities", {})
 	if not cities.has(city_id):
 		return _fail_res(ERR_KEY, "找不到港口：%s" % city_id)
+	var target_types: PackedStringArray = PROJECT_TYPES if include_wall_projects else CORE_PROJECT_TYPES
+	var target_set: Dictionary = {}
 	var quotes: Array = []
-	for pt_s in PROJECT_TYPES:
-		var q_res: Dictionary = quote_project(world_ctx, city_id, String(pt_s))
+	for pt_s in target_types:
+		var pt: String = String(pt_s)
+		if not _project_specs.has(pt):
+			continue
+		target_set[pt] = true
+		var q_res: Dictionary = quote_project(world_ctx, city_id, pt)
 		if not bool(q_res.get("ok", false)):
 			return q_res
 		quotes.append(q_res["quote"])
 	var active: Array = []
 	for p in list_projects(city_id, null):
-		var st_s: String = String((p as Dictionary)["status"])
+		var pd: Dictionary = p
+		if not target_set.has(String(pd.get("project_type", ""))):
+			continue
+		var st_s: String = String(pd["status"])
 		if st_s == STATUS_GATHERING_MATERIALS or st_s == STATUS_BUILDING:
 			active.append(p)
 	return {

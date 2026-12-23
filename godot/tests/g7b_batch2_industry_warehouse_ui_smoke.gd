@@ -316,7 +316,9 @@ func _run_all() -> void:
 
 	screen.call("enter_city_view", TEST_TARGET_PORT)
 	await process_frame
-	_assert_true(_tree_contains_text(city_view, "尚未設棧"), "城內景 bldg_warehouse 副標應顯示尚未設棧且不含未開放")
+	var wh_bldg_btn: Button = city_view.get_building_buttons().get("bldg_warehouse", null) as Button
+	var wh_bldg_txt: String = (wh_bldg_btn.text + " " + wh_bldg_btn.tooltip_text) if wh_bldg_btn != null else ""
+	_assert_true(wh_bldg_btn != null and "尚未設棧" in wh_bldg_txt and not ("未開放" in wh_bldg_txt), "城內景 bldg_warehouse 副標應顯示尚未設棧且不含未開放（actual=%s）" % wh_bldg_txt)
 	_assert_true(not _tree_contains_text(city_view, "尚未設棧（未開放）"), "城內景商棧不可再顯示（未開放）")
 	city_view.activate_building("bldg_warehouse")
 	await process_frame

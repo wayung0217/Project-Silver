@@ -1268,11 +1268,11 @@ func port_project_manager() -> PortProjects:
 	return _port_project_manager
 
 
-func inspect_port_projects(city_id: String) -> Dictionary:
+func inspect_port_projects(city_id: String, include_wall_projects: bool = false) -> Dictionary:
 	if _port_project_manager == null:
 		return _fail_res(ERR_RUNTIME)
 	_sync_world_ctx_clock()
-	return _port_project_manager.inspect_port_projects(_world_ctx, city_id)
+	return _port_project_manager.inspect_port_projects(_world_ctx, city_id, include_wall_projects)
 
 
 func quote_port_project(city_id: String, project_type: String) -> Dictionary:

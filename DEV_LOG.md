@@ -1322,3 +1322,17 @@
 ### 未完成／留待後續
 - 玩家按 `B` 鍵切換營建格線、滑鼠懸停「建築殘影＋A* 道路殘影」即時預覽、底部建築選單與工地直點補料前端互動工具列，留待 **`G17B`** 實作（底層 `plan_city_building_placement` 與渲染預覽掛鉤已就緒）。
 - 全庫 22 場景 132 張視覺大滿貫與其餘未改動之無頭回歸測試（如 `g15`、`m6_ui_smoke_runner.gd` 等），交由本次收官 `git push` 後之雲端 `.github/workflows/godot-visual-ci.yml` 自動驗證。
+
+### 雲端 CI 修復補充（`G17A` 港務大工程隔離與地標懸停提示對齊）
+- **使用者回報問題**：首次收官推送（`6e2ee71`）後，雲端 `Godot CI` 與 `Godot Visual & Full Regression CI` 多項失敗。
+- **根因盤點**：
+  1. 將市政築城 `wall_to_inner`／`wall_to_outer` 直接混入 `PortProjects.PROJECT_TYPES` 必選清單與預設 `inspect_port_projects()` 回傳值，同時造成三項連鎖紅燈：（a）`g7c_batch1_core_and_ui_stability.gd` 的舊版 3 項港務測試設定缺築城鍵值導致解析失敗；（b）`m6_ui_smoke_runner.gd` 斷言造船塢分頁三應為 3 項大工程（實際變成 5 項）；（c）`shipyard_projects` 雙解析度 6 張視覺快照溢位（`xray_defects=30`）。
+  2. 本地補跑先前被雲端提前取消之 `fast-ui-smoke` 相關腳本時，另發現 `g7a_batch2_shipyard_ui_smoke.gd` 與 `g7b_batch2_industry_warehouse_ui_smoke.gd` 仍檢查改版前城內景多行按鈕的副標子標籤（「造船港務」／「尚未設棧」），與 `G17A` 單行清爽地標木牌設計不符。
+- **修正內容**：
+  - `godot/core/world/port_projects.gd` 與 `godot/core/world/world.gd`：拆分 `CORE_PROJECT_TYPES`（必選 3 項港務）與 `OPTIONAL_PROJECT_TYPES`（選填 2 項築城），`parse_config()`／`create()` 支援舊版 3 項設定；`inspect_port_projects(..., include_wall_projects: bool = false)` 預設僅回傳造船塢分頁三所需之 3 項港務／船廠工程，並同步過濾 `active_projects`（兩項築城仍可透過 `quote_project`／`start_port_project`／`active_wall_project_for_city` 與 `include_wall_projects=true` 正常運作）。
+  - `godot/ui/world_map/city_interior_view.gd`、`godot/tests/g7a_batch2_shipyard_ui_smoke.gd`、`godot/tests/g7b_batch2_industry_warehouse_ui_smoke.gd`：維持城景清爽無雜訊，為核心地標木牌補上滑鼠懸停提示（`bldg_warehouse` 依是否設棧動態切換「本號商棧・尚未設棧／貨倉盤點」），並調整兩支測試改讀按鈕文字與提示文字，繼續嚴守不含「未開放」字樣。
+- **本地驗證通過**：
+  - GDScript 靜態契約檢查（56 檔）PASS；
+  - `g7c_batch1_core_and_ui_stability.gd`、`m6_ui_smoke_runner.gd`、`g7a_batch1_port_projects_parity.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd`、`g17a_city_grid_parity_and_ui_smoke.gd` 全數 `[PASS]`；
+  - `tools/visual/run_visual_gate.sh --scenes=shipyard_projects --res=1920x1080,2560x1440 --states=empty,normal,stress --out-root=artifacts/g17a_shipyard_fix --enforce`：**6/6 PASS（6/6 YES）**，`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、`contrast=5.73:1`，並以 `view_file` 親眼複驗 `shipyard_projects_1920x1080_stress.png` 與 `_xray.png`。
+- **待驗證項目**：本次修復推送後之雲端全套 CI（含 `fast-ui-smoke` 其餘腳本與 192 張視覺大滿貫）尚待 GitHub Actions 自動執行完成。

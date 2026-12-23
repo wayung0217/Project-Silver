@@ -325,6 +325,8 @@ func _run_all() -> void:
 			var bn: Node = b_stack.pop_back()
 			if bn is Label:
 				sy_texts += " " + (bn as Label).text
+			elif bn is Button:
+				sy_texts += " " + (bn as Button).text + " " + (bn as Button).tooltip_text
 			for bch in bn.get_children():
 				b_stack.append(bch)
 		_assert_true("造船港務" in sy_texts and not ("未開放" in sy_texts), "城內景 bldg_shipyard 副標應含造船港務且不再含未開放（actual=%s）" % sy_texts)

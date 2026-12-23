@@ -40,12 +40,12 @@ const BUILDING_SPECS: Array = [
 ]
 
 const LANDMARK_LABELS: Dictionary = {
-	"bldg_dock": {"title": "港口碼頭", "route": "market_trade"},
-	"bldg_shipyard": {"title": "造船塢", "route": "shipyard_fleet"},
-	"bldg_yamen": {"title": "市舶司", "route": "city_yamen_treasury"},
-	"bldg_market": {"title": "大市集", "route": "market_trade"},
-	"bldg_broker": {"title": "牙行館", "route": "city_broker_guild"},
-	"bldg_tavern": {"title": "酒館", "route": "city_tavern"},
+	"bldg_dock": {"title": "港口碼頭", "route": "market_trade", "tooltip": "港口碼頭・雙價交易"},
+	"bldg_shipyard": {"title": "造船塢", "route": "shipyard_fleet", "tooltip": "造船港務・造船維修"},
+	"bldg_yamen": {"title": "市舶司", "route": "city_yamen_treasury", "tooltip": "公署政務・公庫稅租"},
+	"bldg_market": {"title": "大市集", "route": "market_trade", "tooltip": "官市交易・貨物買賣"},
+	"bldg_broker": {"title": "牙行館", "route": "city_broker_guild", "tooltip": "商會牙行・跨港商情"},
+	"bldg_tavern": {"title": "酒館", "route": "city_tavern", "tooltip": "臨港酒館・水手風聲"},
 }
 
 const GOOD_NAME_ZH: Dictionary = {
@@ -534,6 +534,7 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.name = "BtnIso_%s" % bid
 		btn.text = String(info["title"])
+		btn.tooltip_text = String(info.get("tooltip", info["title"]))
 		btn.custom_minimum_size = Vector2(96.0, 32.0)
 		btn.size = Vector2(96.0, 32.0)
 		btn.add_theme_font_override("font", _tb.bold_font())
@@ -551,6 +552,7 @@ func _build_ui() -> void:
 	var wh_btn := Button.new()
 	wh_btn.name = "BtnIso_bldg_warehouse"
 	wh_btn.text = "本號商棧"
+	wh_btn.tooltip_text = "本號商棧・尚未設棧"
 	wh_btn.custom_minimum_size = Vector2(96.0, 32.0)
 	wh_btn.size = Vector2(96.0, 32.0)
 	wh_btn.add_theme_font_override("font", _tb.bold_font())
@@ -780,8 +782,12 @@ func _reposition_landmarks() -> void:
 		var bid: String = String(bid_v)
 		var btn: Button = _landmark_buttons[bid] as Button
 		if not bmap.has(bid):
+			if bid == "bldg_warehouse":
+				btn.tooltip_text = "本號商棧・尚未設棧"
 			btn.hide()
 			continue
+		if bid == "bldg_warehouse":
+			btn.tooltip_text = "本號商棧・貨倉盤點"
 		var b: Dictionary = bmap[bid]
 		var gx: float = float(int(b["gx"])) + float(int(b["w"])) * 0.5
 		var gy: float = float(int(b["gy"])) + float(int(b["h"])) * 0.5
