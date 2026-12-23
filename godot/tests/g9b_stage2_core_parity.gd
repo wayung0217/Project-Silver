@@ -376,9 +376,91 @@ func _test_pirate_director_and_saveload() -> void:
 	_pass("test_pirate_director_and_saveload")
 
 
+func _test_g16_v1_naval_rules() -> void:
+	var built: Dictionary = _build_world({"pirate_director_enabled_override": false})
+	var world: World = built["world"]
+	var nc: NavalCombat = world.naval_combat()
+	var led: Ledger = world.ledger()
+	var fl_reg: Fleet.FleetRegistry = world.fleet_registry()
+	var st_map: Dictionary = built["ship_types"] as Dictionary
+	var galleon: Dictionary = st_map["galleon"] as Dictionary
+	var lancaran: Dictionary = st_map["lancaran"] as Dictionary
+	var cfg: Dictionary = nc.config()
+	_assert_eq_int(int(cfg["max_battle_ticks"]), 96, "G16 max_battle_ticks 須為 96")
+	_assert_eq_int(int(cfg["hit_base_pct"]), 85, "G16 hit_base_pct 須為 85")
+	_assert_eq_int(int(cfg["hit_ref_range"]), 50, "G16 hit_ref_range 須為 50")
+	_assert_eq_int(BigFrac.floor_int(BigFrac.make_ints(-7, 2)), -4, "BigFrac.floor_int(-7/2) 須為 -4")
+
+	var p_idx: int = led.find_account(Ledger.AccountType.PLAYER, PLAYER_ID)
+	var p_acct: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], PLAYER_ID]
+	var s_g: Dictionary = Fleet.make_ship("g_lead", galleon, int(galleon["standard_crew"]), HULL_SCALE)["ship"]
+	fl_reg.create_fleet("pf_g16", p_idx, p_acct, HOME_PORT, [s_g], world.sea_chart(), 0, HOME_PORT)
+	var fl_g: Fleet.FleetInstance = fl_reg.get_fleet("pf_g16")
+	var pf: Dictionary = Fleet.make_ship("p_front", lancaran, int(lancaran["standard_crew"]), HULL_SCALE)["ship"]
+	var pb: Dictionary = Fleet.make_ship("p_back", lancaran, int(lancaran["standard_crew"]), HULL_SCALE)["ship"]
+	var b: NavalCombat.BattleState = nc.start_battle(fl_g, "pb_g16", "試戰艦隊", [pf, pb], 5000, "circle_ming", "台灣海峽", 10, 1, false)
+	var ms: NavalCombat.CombatShipState = b.merchant_ships[0] as NavalCombat.CombatShipState
+	var ps_front: NavalCombat.CombatShipState = b.pirate_ships[0] as NavalCombat.CombatShipState
+	var ps_back: NavalCombat.CombatShipState = b.pirate_ships[1] as NavalCombat.CombatShipState
+
+	# 1) 負距離修正 floor(-7/2) = -4（含 pinned 迴避归零 + captain stat 3 -> floor(0.75)=0）
+	ps_back.pinned_by_ids["dummy"] = true
+	ms.captain_combat_stat = 3
+	ps_back.captain_combat_stat = 0
+	var hit_57: int = nc._compute_hit_chance_pct(ms, ps_back, BigFrac.from_int(57), NavalCombat.AMMO_SOLID, null)
+	_assert_eq_int(hit_57, 81, "dist=57 命中率應為 81（85 - 4）")
+	ps_back.pinned_by_ids.clear()
+	ms.captain_combat_stat = 0
+
+	# 2) 手動鎖定後排敵艦與不可選阻斷
+	ps_back.targetable = false
+	_assert_true(not nc.set_ship_target(b.battle_id, "g_lead", "p_back"), "不可選敵艦不應允許手動鎖定")
+	ps_back.targetable = true
+	_assert_true(nc.set_ship_target(b.battle_id, "g_lead", "p_back"), "超射程可選敵艦應允許手動鎖定")
+	_assert_eq_str(ms.manual_target_id, "p_back", "manual_target_id 須寫入 p_back")
+
+	# 3) 葡萄彈 dist=76 > 60 時自動全速逼近
+	ms.x = BigFrac.from_int(-38)
+	ps_front.x = BigFrac.from_int(0)
+	ps_back.x = BigFrac.from_int(38)
+	ps_front.order = NavalCombat.ORDER_SKIRMISH
+	ps_back.order = NavalCombat.ORDER_SKIRMISH
+	nc.set_ship_order(b.battle_id, "g_lead", NavalCombat.ORDER_SKIRMISH)
+	nc.set_ship_ammo(b.battle_id, "g_lead", NavalCombat.AMMO_GRAPE)
+	nc.step_battle_round(b.battle_id, world, 2)
+	_assert_true(BigFrac.cmp(ms.x, BigFrac.from_int(-38)) > 0, "葡萄彈超射程時應自動逼近鎖定目標")
+	_assert_true(not b.round_events.is_empty(), "每 Tick 結算後 round_events 應有紀錄")
+
+	# 4) 舊存檔缺欄位向下相容
+	var legacy: Dictionary = nc.export_save_state()
+	var lb: Dictionary = (legacy["active_battles"] as Dictionary)[b.battle_id] as Dictionary
+	lb.erase("round_events")
+	for sd_v in (lb["merchant_ships"] as Array) + (lb["pirate_ships"] as Array):
+		var sd: Dictionary = sd_v as Dictionary
+		sd.erase("manual_target_id")
+		sd.erase("targetable")
+		sd.erase("captain_combat_stat")
+	nc.restore_save_state(legacy)
+	var b3: NavalCombat.BattleState = nc.get_battle(b.battle_id)
+	var ms3: NavalCombat.CombatShipState = b3.merchant_ships[0] as NavalCombat.CombatShipState
+	_assert_eq_str(ms3.manual_target_id, "", "舊存檔缺 manual_target_id 應回退空字串")
+	_assert_true(ms3.targetable, "舊存檔缺 targetable 應回退 true")
+	_assert_eq_int(ms3.captain_combat_stat, 0, "舊存檔缺 captain_combat_stat 應回退 0")
+	_assert_eq_int(b3.round_events.size(), 0, "舊存檔缺 round_events 應回退空陣列")
+
+	# 目標沉沒時自動回退最近敵艦
+	nc.set_ship_target(b3.battle_id, "g_lead", "p_back")
+	(b3.pirate_ships[1] as NavalCombat.CombatShipState).status = NavalCombat.SHIP_SUNK
+	var rt: NavalCombat.CombatShipState = nc._resolve_target(ms3, [b3.pirate_ships[0]])
+	_assert_eq_str(rt.ship_id, "p_front", "鎖定目標離場後應回退最近敵艦")
+	_assert_eq_str(ms3.manual_target_id, "", "回退後 manual_target_id 應自動清空")
+	_pass("test_g16_v1_naval_rules")
+
+
 func _init() -> void:
 	_test_tavern_and_armory()
 	_test_naval_combat_mechanics()
 	_test_pirate_director_and_saveload()
+	_test_g16_v1_naval_rules()
 	print("[G9B-Stage2-Parity] passed=%d failed=%d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)

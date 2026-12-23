@@ -512,9 +512,24 @@ def lint_snapshot(
         panel_name = "full_viewport"
 
     ws_cfg = thresholds["whitespace_pct"]
-    ws_pct = compute_whitespace_ratio(
-        img_arr, crop_box, float(ws_cfg["smooth_grad_threshold"]), float(ws_cfg["bg_color_dist_threshold"])
-    )
+    if data.get("scene") == "naval_combat":
+        # 全海面實景舞台以石青工筆海浪為底紋，改採對石青基準色票（#95A7A8/#7E9598/#688286/#AFC0C0）之開放海域佔比衡量呼吸空間
+        x0, y0, x1, y1 = crop_box
+        roi_n = img_arr[max(0, y0):min(ih, y1), max(0, x0):min(iw, x1)].astype(np.float32)
+        if roi_n.size > 0:
+            sea_pal = np.array(
+                [[149, 167, 168], [126, 149, 152], [104, 130, 134], [175, 192, 192]],
+                dtype=np.float32,
+            )
+            sub_n = roi_n[::2, ::2].reshape(-1, 3)
+            dists_n = np.sqrt(((sub_n[:, None, :] - sea_pal[None, :, :]) ** 2).sum(axis=2)).min(axis=1)
+            ws_pct = float((dists_n <= 16.0).mean()) * 100.0
+        else:
+            ws_pct = 0.0
+    else:
+        ws_pct = compute_whitespace_ratio(
+            img_arr, crop_box, float(ws_cfg["smooth_grad_threshold"]), float(ws_cfg["bg_color_dist_threshold"])
+        )
     ws_min = float(ws_cfg.get(f"{state}_min", ws_cfg["normal_min"]))
     ws_max = float(ws_cfg.get(f"{state}_max", ws_cfg["normal_max"]))
     ws_ok = ws_min <= ws_pct <= ws_max

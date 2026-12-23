@@ -2030,6 +2030,60 @@
       "status": "待定",
       "source": "Stage2_G9B 平衡校準"
     },
+    "naval_combat.hit_base_pct": {
+      "purpose": "火炮齊射基礎命中率百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_min_pct": {
+      "purpose": "火炮齊射最終命中率下限百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_max_pct": {
+      "purpose": "火炮齊射最終命中率上限百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_ref_range": {
+      "purpose": "距離命中修正之基準海距（低於加命中、高於扣命中）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_range_slope": {
+      "purpose": "每偏離基準海距 1 海丈之命中率斜率（負數向下取整）",
+      "unit": "百分比 / 海丈",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.evade_speed_mult": {
+      "purpose": "目標有效航速（格/刻）換算迴避百分比之倍率",
+      "unit": "百分比 / (格/刻)",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.evade_boarding_stance_mult": {
+      "purpose": "目標採接舷衝鋒態時之航速迴避保留倍率（被勾住時強制為 0）",
+      "unit": "比率（無因次）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.grape_hit_bonus_pct": {
+      "purpose": "葡萄彈（霰彈）散射命中率加成",
+      "unit": "整數百分比",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.captain_hit_stat_slope": {
+      "purpose": "雙方船長戰鬥數值差對命中率之修正斜率（保留未來擴充）",
+      "unit": "百分比 / 點",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
     "pirate_director.enabled": {
       "purpose": "海寇生態調度器總開關",
       "unit": "布林開關",
@@ -2315,9 +2369,9 @@
         "max_range": 60
       }
     },
-    "base_hull_damage_per_cannon": "3.0",
-    "base_sail_damage_per_cannon": "2.0",
-    "base_crew_shrapnel_per_cannon": "0.50",
+    "base_hull_damage_per_cannon": "2.0",
+    "base_sail_damage_per_cannon": "1.0",
+    "base_crew_shrapnel_per_cannon": "0.30",
     "hull_yellow_firepower_mult": "0.70",
     "hull_red_firepower_mult": "0.40",
     "anti_boarding_shrapnel_mult": "0.50",
@@ -2340,13 +2394,22 @@
     "bounty_per_pirate_ship_taels": "1200",
     "scuttle_prize_per_ship_taels": "600",
     "bounty_standing_points_per_ship": 35,
-    "max_battle_ticks": 48,
+    "max_battle_ticks": 96,
     "max_battle_reports_kept": 120,
     "ai_ransom_hull_ratio": "0.40",
     "ai_ransom_crew_ratio": "0.55",
     "ai_ransom_unarmed_boarding_margin": 20,
     "pirate_chain_shot_target_sail_threshold": 45,
-    "pirate_grape_shot_crew_ratio": "0.40"
+    "pirate_grape_shot_crew_ratio": "0.40",
+    "hit_base_pct": 85,
+    "hit_min_pct": 35,
+    "hit_max_pct": 95,
+    "hit_ref_range": 50,
+    "hit_range_slope": "0.50",
+    "evade_speed_mult": 18,
+    "evade_boarding_stance_mult": "0.50",
+    "grape_hit_bonus_pct": 10,
+    "captain_hit_stat_slope": "0.25"
   },
   "pirate_director": {
     "enabled": true,

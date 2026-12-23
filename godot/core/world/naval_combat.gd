@@ -63,10 +63,22 @@ const DEFAULT_ARMORY_COST_DEATH: int = 50
 const DEFAULT_MAX_SHIPS_PER_FLEET: int = 8
 const DEFAULT_IMMUNITY_TICKS: int = 24
 const DEFAULT_STANDING_PER_SHIP: int = 35
-const DEFAULT_MAX_BATTLE_TICKS: int = 48
+const DEFAULT_MAX_BATTLE_TICKS: int = 96
 const DEFAULT_MAX_REPORTS_KEPT: int = 120
 const DEFAULT_AI_UNARMED_MARGIN: int = 20
 const DEFAULT_PIRATE_CHAIN_SAIL_THR: int = 45
+const DEFAULT_HIT_BASE_PCT: int = 85
+const DEFAULT_HIT_MIN_PCT: int = 35
+const DEFAULT_HIT_MAX_PCT: int = 95
+const DEFAULT_HIT_REF_RANGE: int = 50
+const DEFAULT_EVADE_SPEED_MULT: int = 18
+const DEFAULT_GRAPE_HIT_BONUS_PCT: int = 10
+const MAX_ROUND_EVENTS_KEPT: int = 40
+const SKIRMISH_BAND_PAD_BOARD_MAX: int = 5
+const SKIRMISH_BAND_PAD_BOARD_MIN: int = 1
+const SKIRMISH_BAND_PAD_RANGE: int = 5
+const SKIRMISH_BAND_WIDTH: int = 10
+const SKIRMISH_BAND_TRIG_PAD: int = 5
 const ARMORY_PTS_PER_ARMED: int = 100
 const HEAVY_FALLBACK_CANNON_THR: int = 6
 const DISENGAGE_SPEED_BONUS_MULT: int = 30
@@ -100,6 +112,9 @@ class CombatShipState extends RefCounted:
 	var pinned_by_ids: Dictionary = {}
 	var cargo_capacity: Array = []
 	var is_heavy_cannon: bool = false
+	var manual_target_id: String = ""
+	var targetable: bool = true
+	var captain_combat_stat: int = 0
 
 
 class BattleState extends RefCounted:
@@ -123,6 +138,7 @@ class BattleState extends RefCounted:
 	var resolved: bool = false
 	var outcome: String = ""
 	var logs: Array = []
+	var round_events: Array = []
 
 
 var _config: Dictionary = {}
@@ -240,9 +256,9 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"sail_speed_base_ratio": _parse_bf(raw.get("sail_speed_base_ratio", null), BigFrac.make_ints(1, 4)),
 		"sail_speed_variable_ratio": _parse_bf(raw.get("sail_speed_variable_ratio", null), BigFrac.make_ints(3, 4)),
 		"ammo_specs": ammo_specs,
-		"base_hull_damage_per_cannon": _parse_bf(raw.get("base_hull_damage_per_cannon", null), BigFrac.from_int(3)),
-		"base_sail_damage_per_cannon": _parse_bf(raw.get("base_sail_damage_per_cannon", null), BigFrac.from_int(2)),
-		"base_crew_shrapnel_per_cannon": _parse_bf(raw.get("base_crew_shrapnel_per_cannon", null), BigFrac.make_ints(1, 2)),
+		"base_hull_damage_per_cannon": _parse_bf(raw.get("base_hull_damage_per_cannon", null), BigFrac.from_int(2)),
+		"base_sail_damage_per_cannon": _parse_bf(raw.get("base_sail_damage_per_cannon", null), BigFrac.from_int(1)),
+		"base_crew_shrapnel_per_cannon": _parse_bf(raw.get("base_crew_shrapnel_per_cannon", null), BigFrac.make_ints(3, 10)),
 		"hull_yellow_firepower_mult": _parse_bf(raw.get("hull_yellow_firepower_mult", null), BigFrac.make_ints(7, 10)),
 		"hull_red_firepower_mult": _parse_bf(raw.get("hull_red_firepower_mult", null), BigFrac.make_ints(2, 5)),
 		"anti_boarding_shrapnel_mult": _parse_bf(raw.get("anti_boarding_shrapnel_mult", null), BigFrac.make_ints(1, 2)),
@@ -272,6 +288,15 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"ai_ransom_unarmed_boarding_margin": int(raw.get("ai_ransom_unarmed_boarding_margin", DEFAULT_AI_UNARMED_MARGIN)),
 		"pirate_chain_shot_target_sail_threshold": int(raw.get("pirate_chain_shot_target_sail_threshold", DEFAULT_PIRATE_CHAIN_SAIL_THR)),
 		"pirate_grape_shot_crew_ratio": _parse_bf(raw.get("pirate_grape_shot_crew_ratio", null), BigFrac.make_ints(2, 5)),
+		"hit_base_pct": int(raw.get("hit_base_pct", DEFAULT_HIT_BASE_PCT)),
+		"hit_min_pct": int(raw.get("hit_min_pct", DEFAULT_HIT_MIN_PCT)),
+		"hit_max_pct": int(raw.get("hit_max_pct", DEFAULT_HIT_MAX_PCT)),
+		"hit_ref_range": int(raw.get("hit_ref_range", DEFAULT_HIT_REF_RANGE)),
+		"hit_range_slope": _parse_bf(raw.get("hit_range_slope", null), BigFrac.make_ints(1, 2)),
+		"evade_speed_mult": int(raw.get("evade_speed_mult", DEFAULT_EVADE_SPEED_MULT)),
+		"evade_boarding_stance_mult": _parse_bf(raw.get("evade_boarding_stance_mult", null), BigFrac.make_ints(1, 2)),
+		"grape_hit_bonus_pct": int(raw.get("grape_hit_bonus_pct", DEFAULT_GRAPE_HIT_BONUS_PCT)),
+		"captain_hit_stat_slope": _parse_bf(raw.get("captain_hit_stat_slope", null), BigFrac.make_ints(1, 4)),
 	}
 
 
@@ -522,6 +547,29 @@ func set_ship_ammo(battle_id: String, ship_id: String, ammo: String) -> bool:
 	return false
 
 
+func set_ship_target(battle_id: String, ship_id: String, target_ship_id: String) -> bool:
+	var b: BattleState = get_battle(battle_id)
+	if b == null or b.resolved:
+		return false
+	var actor: CombatShipState = null
+	for s_v in b.merchant_ships:
+		var s: CombatShipState = s_v as CombatShipState
+		if s.ship_id == ship_id and s.status == SHIP_ACTIVE:
+			actor = s
+			break
+	if actor == null:
+		return false
+	if target_ship_id.is_empty():
+		actor.manual_target_id = ""
+		return true
+	for e_v in b.pirate_ships:
+		var e: CombatShipState = e_v as CombatShipState
+		if e.ship_id == target_ship_id and e.status == SHIP_ACTIVE and e.targetable:
+			actor.manual_target_id = target_ship_id
+			return true
+	return false
+
+
 func set_fleet_order(battle_id: String, order: String) -> int:
 	var b: BattleState = get_battle(battle_id)
 	if b == null or b.resolved:
@@ -573,6 +621,35 @@ func _active_list(ships: Array) -> Array:
 	return out
 
 
+func _append_round_event(
+		b: BattleState,
+		current_tick: int,
+		kind: String,
+		actor: CombatShipState,
+		target: CombatShipState,
+		ammo: String = "",
+		hull_d: int = 0,
+		sail_d: int = 0,
+		crew_d: int = 0) -> void:
+	b.round_events.append({
+		"tick": current_tick,
+		"round": b.rounds_elapsed,
+		"kind": kind,
+		"actor_id": actor.ship_id,
+		"actor_name_zh": actor.ship_id,
+		"actor_side": actor.side,
+		"target_id": target.ship_id if target != null else "",
+		"target_name_zh": target.ship_id if target != null else "",
+		"target_side": target.side if target != null else "",
+		"ammo": ammo,
+		"hull_dmg": hull_d,
+		"sail_dmg": sail_d,
+		"crew_dmg": crew_d,
+	})
+	while b.round_events.size() > MAX_ROUND_EVENTS_KEPT:
+		b.round_events.pop_front()
+
+
 func _pick_nearest(actor: CombatShipState, enemies: Array) -> CombatShipState:
 	if enemies.is_empty():
 		return null
@@ -595,6 +672,62 @@ func _pick_nearest(actor: CombatShipState, enemies: Array) -> CombatShipState:
 			best = cand
 			best_dist = cd
 	return best
+
+
+func _resolve_target(actor: CombatShipState, enemies: Array) -> CombatShipState:
+	if enemies.is_empty():
+		return null
+	if not actor.pinned_by_ids.is_empty():
+		var pinned_alive: Array = []
+		for e_v in enemies:
+			var e: CombatShipState = e_v as CombatShipState
+			if actor.pinned_by_ids.has(e.ship_id):
+				pinned_alive.append(e)
+		if not pinned_alive.is_empty():
+			var best_p: CombatShipState = pinned_alive[0] as CombatShipState
+			var best_pd: Array = _bf_abs(BigFrac.sub(best_p.x, actor.x))
+			for i in range(1, pinned_alive.size()):
+				var cand_p: CombatShipState = pinned_alive[i] as CombatShipState
+				var cpd: Array = _bf_abs(BigFrac.sub(cand_p.x, actor.x))
+				var cmp_pd: int = BigFrac.cmp(cpd, best_pd)
+				if cmp_pd < 0 or (cmp_pd == 0 and cand_p.ship_id < best_p.ship_id):
+					best_p = cand_p
+					best_pd = cpd
+			return best_p
+	if not actor.manual_target_id.is_empty():
+		for e_v in enemies:
+			var e: CombatShipState = e_v as CombatShipState
+			if e.ship_id == actor.manual_target_id and e.targetable:
+				return e
+		actor.manual_target_id = ""
+	return _pick_nearest(actor, enemies)
+
+
+func _compute_hit_chance_pct(
+		actor: CombatShipState,
+		target: CombatShipState,
+		dist: Array,
+		ammo: String,
+		hull_cfg: Variant) -> int:
+	var cfg: Dictionary = _config
+	var dist_diff: Array = BigFrac.sub(BigFrac.from_int(int(cfg["hit_ref_range"])), dist)
+	var dist_mod: int = BigFrac.floor_int(BigFrac.mul(dist_diff, cfg["hit_range_slope"] as Array))
+	var scale_div: Array = BigFrac.from_int(maxi(1, int(cfg["move_cells_to_axis_scale"])))
+	var v_eff: Array = BigFrac.div(_ship_move_speed(target, hull_cfg), scale_div)
+	var stance_mult: Array = BigFrac.one()
+	if not target.pinned_by_ids.is_empty():
+		stance_mult = BigFrac.zero()
+	elif target.order == ORDER_BOARD:
+		stance_mult = cfg["evade_boarding_stance_mult"] as Array
+	var evade_mod: int = BigFrac.floor_int(BigFrac.mul(BigFrac.mul(v_eff, BigFrac.from_int(int(cfg["evade_speed_mult"]))), stance_mult))
+	var ammo_mod: int = int(cfg["grape_hit_bonus_pct"]) if ammo == AMMO_GRAPE else 0
+	var cap_diff: Array = BigFrac.from_int(actor.captain_combat_stat - target.captain_combat_stat)
+	var captain_mod: int = BigFrac.floor_int(BigFrac.mul(cap_diff, cfg["captain_hit_stat_slope"] as Array))
+	return clampi(
+		int(cfg["hit_base_pct"]) + dist_mod - evade_mod + ammo_mod + captain_mod,
+		int(cfg["hit_min_pct"]),
+		int(cfg["hit_max_pct"])
+	)
 
 
 func _calc_armed_counts(crew: int, armory_pts: int) -> Array:
@@ -694,17 +827,19 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	# ---------------- Phase A: 同步位移計算 ----------------
 	var new_x: Dictionary = {}
 	var escaped_ids: Dictionary = {}
-	var boarding_rng_bf: Array = BigFrac.from_int(int(cfg["boarding_range"]))
+	var boarding_rng_i: int = int(cfg["boarding_range"])
+	var boarding_rng_bf: Array = BigFrac.from_int(boarding_rng_i)
 	var axis_min_bf: Array = BigFrac.from_int(int(cfg["axis_min"]))
 	var axis_max_bf: Array = BigFrac.from_int(int(cfg["axis_max"]))
 	var one_bf: Array = BigFrac.one()
 	var neg_one_bf: Array = BigFrac.neg(one_bf)
 	var fallback_mult: Array = cfg["skirmish_fallback_speed_mult"] as Array
+	var ammo_specs: Dictionary = cfg["ammo_specs"] as Dictionary
 
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
 		var enemies: Array = p_alive if actor.side == SIDE_PLAYER else m_alive
-		var target: CombatShipState = _pick_nearest(actor, enemies)
+		var target: CombatShipState = _resolve_target(actor, enemies)
 		var dir_escape: Array = neg_one_bf if actor.side == SIDE_PLAYER else one_bf
 		var dir_enemy: Array = BigFrac.neg(dir_escape)
 		if target != null:
@@ -739,6 +874,7 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 					actor.pinned_by_ids.clear()
 					new_x[actor.ship_id] = BigFrac.add(actor.x, BigFrac.mul(dir_escape, spd))
 					b.logs.append("第%d刻：%s成功脫鉤後撤" % [b.rounds_elapsed, actor.ship_id])
+					_append_round_event(b, current_tick, "disengage", actor, target)
 				else:
 					new_x[actor.ship_id] = actor.x
 			else:
@@ -760,6 +896,12 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 			var r_min: int = int(cfg["skirmish_heavy_min_range"]) if actor.is_heavy_cannon else int(cfg["skirmish_light_min_range"])
 			var r_max: int = int(cfg["skirmish_heavy_max_range"]) if actor.is_heavy_cannon else int(cfg["skirmish_light_max_range"])
 			var trig: int = int(cfg["skirmish_retreat_trigger_heavy"]) if actor.is_heavy_cannon else int(cfg["skirmish_retreat_trigger_light"])
+			if int(actor.ship_type["cannons"]) > 0:
+				var a_spec_mv: Dictionary = ammo_specs[actor.ammo] as Dictionary
+				var eff_range_mv: int = mini(_ship_weapon_range(actor), int(a_spec_mv["max_range"]))
+				r_max = mini(r_max, maxi(boarding_rng_i + SKIRMISH_BAND_PAD_BOARD_MAX, eff_range_mv - SKIRMISH_BAND_PAD_RANGE))
+				r_min = mini(r_min, maxi(boarding_rng_i + SKIRMISH_BAND_PAD_BOARD_MIN, r_max - SKIRMISH_BAND_WIDTH))
+				trig = mini(trig, maxi(boarding_rng_i, r_min - SKIRMISH_BAND_TRIG_PAD))
 			if BigFrac.cmp(dist, BigFrac.from_int(trig)) < 0:
 				new_x[actor.ship_id] = BigFrac.add(actor.x, BigFrac.mul(dir_escape, BigFrac.mul(spd, fallback_mult)))
 			elif BigFrac.cmp(dist, BigFrac.from_int(r_max)) > 0:
@@ -793,7 +935,7 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 			if not escaped_ids.has((e_v as CombatShipState).ship_id):
 				enemies_in.append(e_v)
 		if not enemies_in.is_empty():
-			var t: CombatShipState = _pick_nearest(actor, enemies_in)
+			var t: CombatShipState = _resolve_target(actor, enemies_in)
 			if t != null and BigFrac.cmp(_bf_abs(BigFrac.sub(t.x, actor.x)), boarding_rng_bf) <= 0:
 				actor.pinned_target_id = t.ship_id
 				t.pinned_by_ids[actor.ship_id] = true
@@ -813,7 +955,6 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	var p_armory_spend: int = 0
 
 	var mid_rng_bf: Array = BigFrac.from_int(int(cfg["mid_cannon_range"]))
-	var ammo_specs: Dictionary = cfg["ammo_specs"] as Dictionary
 	var base_hull_d: Array = cfg["base_hull_damage_per_cannon"] as Array
 	var base_sail_d: Array = cfg["base_sail_damage_per_cannon"] as Array
 	var base_crew_d: Array = cfg["base_crew_shrapnel_per_cannon"] as Array
@@ -839,7 +980,7 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 				enemies_in.append(e_v)
 		if enemies_in.is_empty():
 			continue
-		var target: CombatShipState = _pick_nearest(actor, enemies_in)
+		var target: CombatShipState = _resolve_target(actor, enemies_in)
 		if target == null:
 			continue
 		var dist: Array = _bf_abs(BigFrac.sub(target.x, actor.x))
@@ -862,6 +1003,11 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		if BigFrac.cmp(dist, BigFrac.from_int(eff_range)) > 0:
 			continue
 
+		var hit_pct: int = _compute_hit_chance_pct(actor, target, dist, ammo, hull_cfg)
+		if _rng_next_pct() >= hit_pct:
+			_append_round_event(b, current_tick, "shot_miss", actor, target, ammo)
+			continue
+
 		var hp_mult: Array = _hull_firepower_mult(actor, hull_cfg)
 		var min_c: int = maxi(1, int(actor.ship_type["min_crew"]))
 		var crew_op: Array = BigFrac.min_val(one_bf, BigFrac.make_ints(maxi(0, actor.crew), min_c))
@@ -881,6 +1027,7 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		hull_dmg[target.ship_id] = int(hull_dmg[target.ship_id]) + h_d
 		sail_dmg[target.ship_id] = int(sail_dmg[target.ship_id]) + s_d
 		crew_dmg[target.ship_id] = int(crew_dmg[target.ship_id]) + c_d
+		_append_round_event(b, current_tick, "shot_hit", actor, target, ammo, h_d, s_d, c_d)
 
 	# 2) 接舷白刃
 	var arm_cost_tick: int = int(cfg["armory_cost_per_armed_tick"])
@@ -934,6 +1081,8 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 			melee_deaths_m += mini(m_loss, t_armed)
 		else:
 			melee_deaths_p += mini(m_loss, t_armed)
+		if m_loss > 0:
+			_append_round_event(b, current_tick, "melee", actor, target, "", 0, 0, m_loss)
 
 	# ---------------- Phase C: 統一套用本回合結果 ----------------
 	var arm_cost_death: int = int(cfg["armory_cost_per_armed_death"])
@@ -960,17 +1109,20 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 			s.pinned_by_ids.clear()
 			s.pinned_target_id = ""
 			b.logs.append("第%d刻：%s船體毀損沉沒" % [b.rounds_elapsed, s.ship_id])
+			_append_round_event(b, current_tick, "sunk", s, s, "", int(hull_dmg[s.ship_id]), int(sail_dmg[s.ship_id]), dead)
 		elif s.side == SIDE_PIRATE and s.crew <= _bf_floor_pos(BigFrac.mul(BigFrac.from_int(s.start_crew), surr_ratio)):
 			s.status = SHIP_SURRENDERED
 			s.pinned_by_ids.clear()
 			s.pinned_target_id = ""
 			b.logs.append("第%d刻：%s水手潰散掛旗投降" % [b.rounds_elapsed, s.ship_id])
+			_append_round_event(b, current_tick, "surrender", s, s, "", 0, 0, dead)
 		elif s.side == SIDE_PLAYER and s.crew <= 0:
 			s.status = SHIP_SUNK
 			s.crew = 0
 			s.pinned_by_ids.clear()
 			s.pinned_target_id = ""
 			b.logs.append("第%d刻：%s全員陣亡失控沉沒" % [b.rounds_elapsed, s.ship_id])
+			_append_round_event(b, current_tick, "sunk", s, s, "", int(hull_dmg[s.ship_id]), int(sail_dmg[s.ship_id]), dead)
 
 	var m_now: Array = _active_list(b.merchant_ships)
 	var p_now: Array = _active_list(b.pirate_ships)
@@ -1394,6 +1546,9 @@ func _ser_ship_state(s: CombatShipState) -> Dictionary:
 		"cap_num": String(cap_pair[0]),
 		"cap_den": String(cap_pair[1]),
 		"is_heavy_cannon": s.is_heavy_cannon,
+		"manual_target_id": s.manual_target_id,
+		"targetable": s.targetable,
+		"captain_combat_stat": s.captain_combat_stat,
 	}
 
 
@@ -1422,6 +1577,9 @@ func _deser_ship_state(d: Dictionary) -> CombatShipState:
 		cs.pinned_by_ids[String(pid_v)] = true
 	cs.cargo_capacity = BigFrac.from_text_pair([String(d["cap_num"]), String(d["cap_den"])])
 	cs.is_heavy_cannon = bool(d.get("is_heavy_cannon", _is_heavy_ship_type(spec)))
+	cs.manual_target_id = String(d.get("manual_target_id", ""))
+	cs.targetable = bool(d.get("targetable", true))
+	cs.captain_combat_stat = int(d.get("captain_combat_stat", 0))
 	return cs
 
 
@@ -1459,6 +1617,7 @@ func export_save_state() -> Dictionary:
 			"resolved": b.resolved,
 			"outcome": b.outcome,
 			"logs": b.logs.duplicate(),
+			"round_events": b.round_events.duplicate(true),
 		}
 	return {
 		"enabled": enabled(),
@@ -1521,6 +1680,10 @@ func restore_save_state(st: Variant) -> Dictionary:
 			b.logs = []
 			for lv in (bd.get("logs", []) as Array):
 				b.logs.append(String(lv))
+			b.round_events = []
+			for ev_v in (bd.get("round_events", []) as Array):
+				if ev_v is Dictionary:
+					b.round_events.append((ev_v as Dictionary).duplicate(true))
 			_active_battles[String(bid_v)] = b
 	_battle_reports = []
 	for rep_v in (state.get("battle_reports", []) as Array):

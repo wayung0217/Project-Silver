@@ -188,6 +188,14 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
     else:
         pad_left = pad_right = pad_top = pad_bottom = 0
 
+    rel = png_path.relative_to(assets_root).as_posix()
+    subdir = png_path.parent.relative_to(assets_root).as_posix()
+    exempt_naval_white_fx = subdir in ("Naval", "art/Naval") and (
+        png_path.name == "Naval_Sea_Foam_Overlay_Tile.png"
+        or png_path.name.startswith("Naval_FX_BowWave_")
+        or png_path.name in ("Naval_FX_GunSmoke.png", "Naval_FX_WaterSplash.png")
+    )
+
     semi_avg_hex: str | None = None
     semi_avg_luma: float | None = None
     white_fringe_warning = False
@@ -195,7 +203,7 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         semi_rgb = rgb[semi_mask].mean(axis=0)
         semi_avg_hex = rgb_to_hex(semi_rgb)
         semi_avg_luma = round(float(luma_arr(semi_rgb)), 2)
-        if semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD:
+        if not exempt_naval_white_fx and semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD:
             white_fringe_warning = True
 
     opaque_avg_hex: str | None = None
@@ -205,8 +213,6 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         opaque_avg_hex = rgb_to_hex(op_rgb.mean(axis=0))
         opaque_luma_std = round(float(luma_arr(op_rgb).std()), 2)
 
-    rel = png_path.relative_to(assets_root).as_posix()
-    subdir = png_path.parent.relative_to(assets_root).as_posix()
     import_info = parse_import_file(png_path.with_suffix(png_path.suffix + ".import"))
 
     return {

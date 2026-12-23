@@ -896,21 +896,47 @@ func _draw() -> void:
 				"pos": t_pos,
 				"is_hostile": t_is_h,
 				"ship_type_id": String(tr_d.get("ship_type_id", "fuchuan")),
+				"heading_dir": String(tr_d.get("heading_dir", "SE")),
 				"count": 1,
 			}
 		else:
 			var bk: Dictionary = ai_sailing_buckets[key_xy] as Dictionary
 			bk["count"] = int(bk["count"]) + 1
 
+	var flag_player_tex: Texture2D = _assets.get_texture("Naval_Flag_Player")
+	var flag_merch_tex: Texture2D = _assets.get_texture("Naval_Flag_Merchant")
+	var flag_pirate_tex: Texture2D = _assets.get_texture("Naval_Flag_Pirate")
+
 	for bk_v in ai_sailing_buckets.values():
 		var bk: Dictionary = bk_v as Dictionary
 		var b_pos: Vector2 = bk["pos"] as Vector2
 		var b_h: bool = bool(bk["is_hostile"])
-		var b_tex: Texture2D = _assets.get_ship_texture(String(bk["ship_type_id"]))
+		var b_stid: String = String(bk["ship_type_id"])
+		var b_dir: String = String(bk.get("heading_dir", "SE"))
+		var b_info: Dictionary = _assets.get_ship_layer_info(b_stid, b_dir, "combined")
+		var b_tex: Texture2D = b_info.get("texture", null) as Texture2D
+		var b_flip: bool = bool(b_info.get("flip_h", false))
 		var b_cnt: int = int(bk["count"])
 		var b_sz := Vector2(SHIP_BASE_PX * ai_sailing_scale, SHIP_BASE_PX * ai_sailing_scale)
 		_draw_ellipse_shadow(b_pos + Vector2(0.0, b_sz.y * 0.28), b_sz.x * 0.30, b_sz.y * 0.10, contact_shadow_c)
-		draw_texture_rect(b_tex, Rect2(b_pos - b_sz * 0.5, b_sz), false, Color(0.92, 0.62, 0.56, 0.94) if b_h else Color(0.86, 0.84, 0.80, 0.84))
+		if b_tex != null:
+			var b_tint: Color = Color(0.95, 0.72, 0.66, 0.96) if b_h else Color(0.90, 0.88, 0.84, 0.90)
+			if b_flip:
+				draw_set_transform(b_pos, 0.0, Vector2(-1.0, 1.0))
+				draw_texture_rect(b_tex, Rect2(-b_sz * 0.5, b_sz), false, b_tint)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				draw_texture_rect(b_tex, Rect2(b_pos - b_sz * 0.5, b_sz), false, b_tint)
+		var b_flag: Texture2D = flag_pirate_tex if b_h else flag_merch_tex
+		if b_flag != null:
+			var b_anc: Dictionary = _assets.get_ship_anchors(b_stid, b_dir)
+			var b_ft: Variant = b_anc.get("flag_top", null)
+			var bf_pos: Vector2 = b_pos + Vector2(0.0, -b_sz.y * 0.32)
+			if b_ft is Array and (b_ft as Array).size() >= 2:
+				var fta: Array = b_ft as Array
+				bf_pos = (b_pos - b_sz * 0.5) + Vector2(float(fta[0]) * b_sz.x / 1024.0, float(fta[1]) * b_sz.y / 1024.0)
+			var bf_sz := Vector2(12.0, 12.0)
+			draw_texture_rect(b_flag, Rect2(bf_pos - Vector2(2.0, 9.0), bf_sz), false)
 		if b_cnt > 1:
 			var cnt_txt: String = "海寇（%d）" % b_cnt if b_h else "商船（%d）" % b_cnt
 			var c_tw: float = _tb.numeric_font().get_string_size(cnt_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
@@ -930,7 +956,11 @@ func _draw() -> void:
 		var target_pp: Vector2 = trp.get("pos", Vector2.ZERO)
 		var prev_pp: Vector2 = _sailing_prev_pos.get(fid_p, target_pp) as Vector2
 		var p_pos: Vector2 = prev_pp.lerp(target_pp, interp_k)
-		var p_tex: Texture2D = _assets.get_ship_texture(String(trp.get("ship_type_id", "fuchuan")))
+		var p_stid: String = String(trp.get("ship_type_id", "fuchuan"))
+		var p_dir: String = String(trp.get("heading_dir", "SE"))
+		var p_info: Dictionary = _assets.get_ship_layer_info(p_stid, p_dir, "combined")
+		var p_tex: Texture2D = p_info.get("texture", null) as Texture2D
+		var p_flip: bool = bool(p_info.get("flip_h", false))
 		var p_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
 		var p_rect := Rect2(p_pos - p_sz * 0.5, p_sz)
 		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
@@ -938,7 +968,22 @@ func _draw() -> void:
 		var r_scale: float = 1.25 if fid_p == _selected_fleet_id else 1.12
 		var r_sz := Vector2(p_sz.x * r_scale, p_sz.y * r_scale)
 		draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96 if fid_p == _selected_fleet_id else 0.76))
-		draw_texture_rect(p_tex, p_rect, false)
+		if p_tex != null:
+			if p_flip:
+				draw_set_transform(p_pos, 0.0, Vector2(-1.0, 1.0))
+				draw_texture_rect(p_tex, Rect2(-p_sz * 0.5, p_sz), false)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				draw_texture_rect(p_tex, p_rect, false)
+		if flag_player_tex != null:
+			var p_anc: Dictionary = _assets.get_ship_anchors(p_stid, p_dir)
+			var p_ft: Variant = p_anc.get("flag_top", null)
+			var pf_pos: Vector2 = p_pos + Vector2(0.0, -p_sz.y * 0.34)
+			if p_ft is Array and (p_ft as Array).size() >= 2:
+				var pfta: Array = p_ft as Array
+				pf_pos = p_rect.position + Vector2(float(pfta[0]) * p_sz.x / 1024.0, float(pfta[1]) * p_sz.y / 1024.0)
+			var pf_sz := Vector2(14.0, 14.0)
+			draw_texture_rect(flag_player_tex, Rect2(pf_pos - Vector2(2.0, 11.0), pf_sz), false)
 		_player_ship_hit_rects.append({"node_id": String(trp.get("to_node_id", "")), "fleet_id": p_fl.fleet_id, "rect": p_rect})
 
 	# 3a-2. G9B 海寇巡弋徽章（推離要衝選取環外徑至少 8px 淨空）與交戰中船隊標記

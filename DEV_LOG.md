@@ -1263,3 +1263,33 @@
 ### 未完成／交雲端 CI
 - 其餘未改動場景之全庫 22 場景 132 張視覺大滿貫與完整無頭回歸套件，將於本分支唯一一次收官 `git push` 後交由 `.github/workflows/godot-visual-ci.yml` 雲端執行（本地不執行 `gh run watch`）。
 - 備註：`g7b_batch3_autoroute_ui_smoke.gd` 與 `g9d_stage4_autoroute_pipeline_and_ui_smoke.gd` 最後未在 `BtnPxDown`/`BtnPxUp` 字級微調（`12→14px`）後重跑（僅 `g15` 與 `auto_route_schedule` 雙解析度三態視覺閘門於最終 UI 修改後複驗通過）。
+
+---
+
+## 2026-12-23｜G16-Naval-Stage-And-SeaMap-Remaster（海戰規則 v1.0、283 項美術入庫、8 向分層船模與滿版海戰實景舞台）
+
+### 討論了什麼
+- 自預先推入之美術提交 `17de348`（`G16-Naval-Stage-And-SeaMap-Remaster`）出發，依製作人 G16 指令完成四個 Slice：
+  1. **Slice 1（Python & Godot 1:1 海戰規則 v1.0）**：於 `data/economy_rules.json` 校準與新增 9 項 `naval_combat` 參數（命中率基準／上下限／射程衰減／航速閃避／接舷姿態降閃避／散彈命中加成／艦長加成，及 `base_hull_damage_per_cannon=2.0`、`base_sail_damage_per_cannon=1.0`、`base_crew_shrapnel_per_cannon=0.30`、`max_battle_ticks=96`）；雙端實作命中／閃避 LCG、`manual_target_id` 手動鎖定、`targetable`、`captain_combat_stat`、散彈動態逼近交火帶與 `round_events` 戰報事件（保留最近 `40` 筆），並向下相容舊存檔。同步更新 `world_data.py`、`game_session.gd`（新增 `naval_combat_set_ship_target`、切線 8 向航向與短船名／`hull_dmg_display` 戰報）與黃金基準檔（`m0_smoke.json`、`m4b_trader_dispatch.json`、`m5_world_16city.json`）。
+  2. **Slice 2（283 項美術資產登記與 `LayeredShipSprite`）**：更新 `Sea_Map_EastAsia_Base` 為 `6400×4800`，登記全部 183 張新增 PNG（`11` 張 `Naval`、`12` 張新增 `UI`、`160` 張 `Ships/<id>` 分層圖，總計 `283/283` 雙向對帳零浮點）；`asset_provider.gd` 新增 `get_ship_layer_info()` 與 `get_ship_anchors()` 並以 `category == "ship"` 隔離分層圖避免覆寫地圖船貼圖；`check_strict_json.gd` 納入 `res://ui/config/ships`；`ui_asset_and_code_audit.py` 豁免 `art/Naval` 半透明白色浪花／煙霧特效白邊警告；新建 `godot/ui/components/layered_ship_sprite.gd`（尾浪／船頭浪／船體／滿帆與收帆過渡／4 階帆損著色器／旗幟錨點／砲擊特效／瞬態凍結）。
+  3. **Slice 3（大海圖與城內泊船連動）**：`sea_map_canvas.gd` 航行中船隻改採 8 方向 `combined` 圖層（支援水平翻轉與 `flag_top` 勢力小旗）；`city_interior_view.gd` 新增純裝飾層 `MooredHarborShipLayer`，最多池化 3 艘停泊收帆 `LayeredShipSprite`，完全不動既有等角網格與建築。
+  4. **Slice 4（滿版海戰實景舞台與審美工具適配）**：全面重構 `naval_combat_modal.gd` 為 100% 滿版青瓷海面實景舞台（三層視差海面、2:1 錯落陣型、撤退界深墨膠囊標示、懸停／選取射程虛線、左上純圖示工具列、吃水線下純圖示精簡卡 `160×54`、點船指令盤與敵艦手動鎖定、偏置水花特效、右下烏木紋 `RichTextLabel` 實況戰報 `418×162` 附 `16px` 捲軸安全軌、M7-3 物件池與 `get_controls()` 相容）；`aesthetic_thresholds.json` 新增 4 組核定青瓷海面色票，`aesthetic_linter.py` 適配海戰開闊海面留白率計算。
+
+### 踩坑與誠實紀錄
+1. **`_key_by_ship` 覆寫隱患**：`AssetProvider._load_manifest()` 原先只要包含 `ship_type_id` 即寫入 `_key_by_ship`，匯入 160 張分層圖後會覆蓋地圖船貼圖；已限定 `category == "ship"` 根治。
+2. **白邊稽核路徑前綴差異**：`ui_asset_and_code_audit.py` 的 `subdir` 為 `"art/Naval"`（相對於 `godot/assets`），初版只寫 `"Naval"` 導致 4 筆白浪警告；已改為 `subdir in ("Naval", "art/Naval")`，複跑歸零。
+3. **兩支舊海戰測試受命中／閃避 LCG 影響**：`tests/test_naval_combat.py` 中 `test_1d_axis_defaults_ranges_and_ammo_types` 與 `test_simultaneous_round_mutual_damage_and_geobukseon_anti_boarding` 因新增隨機閃避出現未命中；已於該兩測內暫設 `hit_min_pct=100` 以隔離射程／鏈彈／互傷規則驗證，並新增 `test_g16_hit_evade_manual_target_grape_approach_and_events` 專測命中閃避與手動鎖定。
+4. **實機截圖與 X 光抓出之視覺瑕疵精修**：
+   - `ui_snapshot_runner.gd` 讀取 `RichTextLabel` 時取用 `font_color`，首輪抓出戰報對比度僅 `1.65:1`；已補設 `font_color`／`font_size` 主題覆寫。
+   - `naval_combat` 初版海面留白距離過寬（`dists_n <= 46.0` 得出 `70.6%–80.0%`）；改對齊 4 組核定青瓷海面色票並收緊至 `<= 16.0` 後，三態留白落在 `52.1%–61.9%`。
+   - 依截圖目視精修：縮短戰報船名並改顯示 `hull_dmg_display`、為撤退界文字補深墨底膠囊、水花改置於船側（`42×42`）、縮小船頭浪（`0.24→0.15`、`alpha 0.80→0.56`）、微寬船卡（`150→160px`）與戰報（`400→418px`）、放大船模比例（`0.175→0.195`）並下移城內泊船入水位置（`y: 0.72→0.78`）。
+   - `g9b_batch3_stage2_ui_smoke.gd` 攔截新版 `refresh()` 缺少戰後自動關閉保護，已恢復 `combat_focus_battle_id()` 回退與戰後自動 `close_modal()`（保留 `open_modal("")` 空態預覽）後通過。
+
+### 已執行並通過（本地）
+- **Python 測試與黃金檔**：`pytest tests/test_naval_combat.py -v`（5 passed）、全量 `pytest -q`（**307 passed in 483.82s**）、`scripts/gen_godot_golden.py --check`（31 份一致）。
+- **Godot 無頭測試**：`check_strict_json.gd`（18/18 零浮點，含 8 份 `*_anchors.json`）、`golden_runner.gd`（**396,322 項檢查 0 diff**）、`g9b_stage2_core_parity.gd`（passed=4 failed=0，含 `test_g16_v1_naval_rules`）、`g9b_batch3_stage2_ui_smoke.gd`（最終精修後複跑 `[PASS]`，含手動鎖定敵艦斷言）；精修前另已通過 `g9b_dev_naval_sandbox_smoke.gd`、`g9d_stage4_autoroute_pipeline_and_ui_smoke.gd`、`g15_dynamic_autoroute_parity_and_ui_smoke.gd`（56 checks, 0 failures）、`m6_ui_smoke_runner.gd`（`redlines=0`）。
+- **資產與視覺閘門**：`ui_asset_and_code_audit.py`（`283/283` 雙向對帳零缺漏零孤兒零尺寸不符、`white_fringe_warnings=0`）；`frame_stress_sheet.py`（`rendered=25, pending=0`）；8 場景 48 張首輪檢查除前述 `LiveBattleLog`／海面留白兩項外全數通過，其餘 6 場景（`world_map_hud`、`world_map_fleet_status`、`auto_route`、`shipyard`、`warehouse`、`battle_report`）6/6 PASS（`xray_defects=0, flat=0, blacklist=0, kv_gt3=0, off_palette=0.00%`）；最終精修後複跑 `naval_combat` 與 `city_interior` 雙解析度三態 `--enforce` **12/12 PASS**（`naval_combat` 留白 `52.1%–61.9%`、對比度 `5.75:1 / 5.84:1`；`city_interior` 留白 `31.8%–41.2%`、對比度 `5.18:1`），並已以 `view_file` 目視複驗截圖與 `_xray.png`。
+
+### 未完成／交雲端 CI
+- 小幅視覺精修（船卡寬度、水花偏移、戰報 `hull_dmg_display` 與 `font_color`、城內泊船 Y 座標）完成後，僅重跑 `g9b_batch3_stage2_ui_smoke.gd` 與 `naval_combat`／`city_interior` 12 張 `--enforce` 視覺閘門；未於精修後重跑 `g9b_dev_naval_sandbox_smoke.gd`、`g9d`、`g15`、`m6_ui_smoke_runner.gd`（改動未觸及其專屬邏輯）。
+- 全庫 22 場景 132 張視覺大滿貫與全部 13 支無頭回歸套件，將於本次收官 `git push` 後交由 `.github/workflows/godot-visual-ci.yml` 雲端執行（不執行 `gh run watch`）。

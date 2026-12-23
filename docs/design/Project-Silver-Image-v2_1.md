@@ -283,7 +283,7 @@
 
 | 資產 ID | 類別 | 標準檔案名稱 | 生成模型與參數 | 匯入規格 | 狀態 |
 | ----- | ----- | ----- | ----- | ----- | ----- |
-| `MAP_SEA_001` | `Map_Base` | `Sea_Map_EastAsia_Base.png` | `FLUX 3 Image Klein` (`1600×1200`) + `4x-UltraSharp` Lanczos 縮放 | `3200 × 2400` (Keep Aspect) | 雙底板驗收通過 |
+| `MAP_SEA_001` | `Map_Base` | `Sea_Map_EastAsia_Base.png` | `FLUX 3 Image Klein` (`1600×1200`) + `4x-UltraSharp` Lanczos 縮放（G16 升格為 `6400 × 4800`） | `6400 × 4800` (Keep Aspect) | 已匯入 Godot |
 | `UI_PNL_001` | `UI_Panel` | `UI_Panel_Drawer_Main.png` | `Qwen Image 2.1` (`1:1`, `cfg 1.0`, `steps 25`, `Seed 0`) | 9-Slice | 已匯入 Godot |
 | `UI_BTN_001` | `UI_Button` | `UI_Btn_Primary_Bronze_Normal.png` | `Qwen Image 2.1` (`16:9`, `cfg 1.0`, `steps 25`, `Seed 0`) | 9-Slice | 已匯入 Godot |
 | `UI_BTN_002` | `UI_Button` | `UI_Btn_Secondary_Wood_Normal.png` | `Qwen Image 2.1` (`16:9`, `cfg 1.0`, `steps 25`, `Seed 0`) | 9-Slice | 已匯入 Godot |
@@ -303,6 +303,20 @@
 * 資產登記簿為唯一資產狀態來源，目前共 **102 項**：原資產 44 項「已匯入 Godot」；UI 器物母圖 6 項「已去背待匯入」、1 項「已交付待匯入（不透明底板）」；城市內景 51 項「待重新生成」。5 張預切圓珠為衍生圖，不另計資產。
 * 城市資產分流：43 項建築類資產採 Blender 灰模＋深度遮罩＋LoRA 三段流；8 項底圖、道路、廣場與植被採純 2D 單段式。登記簿已新增 Pass 3 欄，Pass 1／2／3 參數分欄登記。
 * 佔地待核對：`CTY_008`、`CTY_020`、`CTY_024`、`CTY_046`、`CTY_048`、`CTY_049` 須先確認最終佔地，並同步目標檔名、Blender 模組與用途說明，才可量產。
+
+### 6.5 G16 海圖升級、8 向分層船模與海戰實景資產入庫補記（2026-12）
+
+本節記錄 `G16-Naval-Stage-And-SeaMap-Remaster` 分支正式入庫並登記於 `godot/ui/config/ui_theme_palette.json` 之美術資產（既有 100 張＋本次新增 183 張，磁碟與總表雙向對帳共計 **283 張 PNG**，零浮點 JSON）：
+
+* **大海圖底圖升格（1 項更新）**：`MAP_SEA_001`（`Sea_Map_EastAsia_Base.png`）更新為 `6400 × 4800` 高解析青綠山水東亞古海圖。
+* **明代青綠風格港口地標（5 項更新）**：`PRT_001~005`（`Port_Marker_Lv1_Village.png`～`Port_Marker_Lv5_Metropolis.png`）全面換裝重繪版（`256 × 256`）。
+* **8 向分層船模與錨點（160 項新增＋8 項地圖船更新＋8 份錨點 JSON）**：
+  * `SHP_001~008`（`niaochuan`、`shachuan`、`fuchuan`、`guangchuan`、`galleon`、`sekibune`、`geobukseon`、`lancaran`）更新 `Ship_*_Map.png`（8 張）。
+  * 每船型新增 8 方向（水平翻轉共用 5 組原始方位）× 4 圖層（`combined`／`hull`／`sail_full`／`sail_furled` 等分層組件）共 **160 張 PNG**，對應 8 份純整數錨點檔置於 `godot/ui/config/ships/*_anchors.json`（含 `flag_top`、`bow_wave`、`stern_wake` 與砲口座標），供 `LayeredShipSprite` 與大海圖航行切線轉向使用。
+* **海戰實景舞台與特效圖示（11 項 Naval＋12 項新增 UI 圖示，並更新既有 3 項彈藥圖示）**：
+  * `godot/assets/art/Naval/`（11 張）：無縫青瓷海面底圖與浪花疊層（`Naval_Sea_Base_Tile.png`、`Naval_Sea_Foam_Overlay_Tile.png`）、船頭浪與水花／煙霧／砲口火光／帆損遮罩（`Naval_FX_BowWave_01.png`、`Naval_FX_BowWave_02.png`、`Naval_FX_WaterSplash.png`、`Naval_FX_GunSmoke.png`、`Naval_FX_MuzzleFlash.png`、`Naval_FX_SailDamage_Mask.png`）及三方勢力旗幟（`Naval_Flag_Player.png`、`Naval_Flag_Merchant.png`、`Naval_Flag_Pirate.png`）。上述半透明白色海浪／煙霧特效已於 `tools/visual/ui_asset_and_code_audit.py` 白邊檢查中豁免。
+  * `godot/assets/art/UI/`（12 張新增＋3 張彈藥圖示更新）：新增 `UI_Icon_Naval_Armory.png`、`UI_Icon_Naval_AutoPilot.png`、`UI_Icon_Naval_Cannon.png`、`UI_Icon_Naval_Collapse.png`、`UI_Icon_Naval_Crew.png`、`UI_Icon_Naval_Hull.png`、`UI_Icon_Naval_Negotiate.png`、`UI_Icon_Naval_Sail.png`、`UI_Icon_Naval_SyncFleet.png`、`UI_Icon_Order_Board.png`、`UI_Icon_Order_Retreat.png`、`UI_Icon_Order_Skirmish.png`；更新既有 `UI_Icon_Ammo_Chain.png`、`UI_Icon_Ammo_Grape.png`、`UI_Icon_Ammo_Solid.png`。
+* **青瓷海面審美色票校準**：`tools/visual/aesthetic_thresholds.json` 之核定色票新增 4 組青瓷海面主色（`#95A7A8`、`#7E9598`、`#688286`、`#AFC0C0`），供 `aesthetic_linter.py` 計算海戰開闊海面留白率。
 
 ---
 

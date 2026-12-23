@@ -8,6 +8,7 @@ const StrictJson = preload("res://core/io/strict_json.gd")
 const PALETTE_PATH: String = "res://ui/config/ui_theme_palette.json"
 const FRAME_SPECS_PATH: String = "res://ui/config/ui_frame_specs.json"
 const ART_ROOT_DIR: String = "res://assets/art/"
+const SHIP_ANCHORS_DIR: String = "res://ui/config/ships/"
 
 const DEFAULT_SLICE_MARGIN: int = 16
 const PROCEDURAL_GEN_SCALE_THRESHOLD: int = 128
@@ -22,6 +23,7 @@ var _entries_by_key: Dictionary = {}
 var _key_by_good: Dictionary = {}
 var _key_by_ship: Dictionary = {}
 var _key_by_port_tier: Dictionary = {}
+var _ship_anchors_cache: Dictionary = {}
 var _ordered_keys: PackedStringArray = PackedStringArray()
 
 var _textures: Dictionary = {}
@@ -67,7 +69,7 @@ func _load_manifest(palette_path: String) -> void:
 		keys_arr.append(key)
 		if item.has("good_id"):
 			_key_by_good[String(item["good_id"])] = key
-		if item.has("ship_type_id"):
+		if item.has("ship_type_id") and String(item.get("category", "")) == "ship":
 			_key_by_ship[String(item["ship_type_id"])] = key
 		if item.has("tier") and String(item.get("category", "")) == "port":
 			_key_by_port_tier[int(item["tier"])] = key
@@ -413,6 +415,55 @@ func get_port_texture(tier: int) -> Texture2D:
 	var clamped: int = clampi(tier, 1, 5)
 	var key: String = String(_key_by_port_tier.get(clamped, "Port_Marker_Lv1_Village"))
 	return get_texture(key)
+
+
+## 查詢 8 向分層船圖（SW/W/NW 自動映射讀取 SE/E/NE 並回傳 flip_h=true）。
+func get_ship_layer_info(ship_type_id: String, dir_code: String, layer: String = "combined") -> Dictionary:
+	var sid: String = ship_type_id if not ship_type_id.is_empty() else "fuchuan"
+	var dc: String = dir_code.to_upper()
+	var flip_h: bool = false
+	var asset_dir: String = dc
+	match dc:
+		"SW":
+			asset_dir = "SE"
+			flip_h = true
+		"W":
+			asset_dir = "E"
+			flip_h = true
+		"NW":
+			asset_dir = "NE"
+			flip_h = true
+		"N", "NE", "E", "SE", "S":
+			asset_dir = dc
+		_:
+			asset_dir = "SE"
+	var lyr: String = layer if layer in ["combined", "hull", "sail_full", "sail_furled"] else "combined"
+	var key: String = "%s_%s_%s" % [sid, asset_dir, lyr]
+	var tex: Texture2D = get_texture(key)
+	if tex == null:
+		tex = get_ship_texture(sid)
+		flip_h = false
+	return {"texture": tex, "flip_h": flip_h, "asset_dir": asset_dir, "key": key}
+
+
+## 載入並快取純整數 8 向船隻錨點 JSON（SW/W/NW 已預先算妥鏡像與左右舷互換，切勿重複翻轉）。
+func get_ship_anchors(ship_type_id: String, dir_code: String) -> Dictionary:
+	var sid: String = ship_type_id if not ship_type_id.is_empty() else "fuchuan"
+	if not _ship_anchors_cache.has(sid):
+		var path: String = SHIP_ANCHORS_DIR + sid + "_anchors.json"
+		var parsed: Dictionary = _parse_json_file(path)
+		if bool(parsed.get("ok", false)) and parsed.get("value", null) is Dictionary:
+			_ship_anchors_cache[sid] = parsed["value"]
+		else:
+			_ship_anchors_cache[sid] = {}
+	var full: Dictionary = _ship_anchors_cache[sid] as Dictionary
+	var dirs: Dictionary = full.get("directions", {}) as Dictionary
+	var dc: String = dir_code.to_upper()
+	if dirs.has(dc):
+		return (dirs[dc] as Dictionary)
+	if dirs.has("SE"):
+		return (dirs["SE"] as Dictionary)
+	return {}
 
 
 func build_configured_stylebox(

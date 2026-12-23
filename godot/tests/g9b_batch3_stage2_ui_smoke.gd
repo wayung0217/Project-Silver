@@ -153,6 +153,14 @@ func _run_all() -> void:
 	var cs: Object = (live.merchant_ships as Array)[0]
 	_assert_true(String(cs.order) == "retreat", "逐船指令應寫入核心")
 	_assert_true(String(cs.ammo) == "chain", "彈種應寫入核心")
+	# G16：點選彈種後進入敵艦手動鎖定模式，點擊敵艦寫入 manual_target_id
+	var ctl_tgt: Dictionary = combat.call("get_controls") as Dictionary
+	_assert_true(bool(ctl_tgt.get("target_mode_active", false)), "點選彈種後應開啟手動鎖定模式")
+	var enemy_rows_d: Dictionary = ctl_tgt["enemy_rows"] as Dictionary
+	if not enemy_rows_d.is_empty():
+		var e_sid0: String = String(enemy_rows_d.keys()[0])
+		combat.call("_on_enemy_ship_clicked", e_sid0)
+		_assert_true(String(cs.manual_target_id) == e_sid0, "點擊敵艦應將 manual_target_id 寫入核心")
 	for _i in range(CROSS_TICK_STEPS):
 		if session.player_active_battle_ids().has(bid):
 			session.step_tick()

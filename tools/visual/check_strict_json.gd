@@ -8,6 +8,7 @@ const StrictJson = preload("res://core/io/strict_json.gd")
 const SCAN_DIRS: PackedStringArray = [
 	"res://config",
 	"res://ui/config",
+	"res://ui/config/ships",
 ]
 const MIN_EXPECTED_JSON_COUNT: int = 9
 

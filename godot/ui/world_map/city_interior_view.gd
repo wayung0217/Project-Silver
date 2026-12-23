@@ -14,6 +14,7 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const LayeredShipSprite = preload("res://ui/components/layered_ship_sprite.gd")
 
 const ISO_GRID_STEP_X: float = 64.0
 const ISO_GRID_STEP_Y: float = 32.0
@@ -278,6 +279,8 @@ var _building_buttons: Dictionary = {}
 var _building_sub_labels: Dictionary = {}
 var _quay_fleets_box: HBoxContainer = null
 var _docked_fleet_buttons: Dictionary = {}
+var _moored_ship_layer: Control = null
+var _moored_ship_sprites: Dictionary = {}
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -297,6 +300,13 @@ func _build_ui() -> void:
 	_canvas.name = "IsoGridCanvas"
 	add_child(_canvas)
 	_canvas.setup_canvas(_assets, opt_tex)
+
+	_moored_ship_layer = Control.new()
+	_moored_ship_layer.name = "MooredHarborShipLayer"
+	_moored_ship_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_moored_ship_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moored_ship_layer.add_to_group("ui_decorative")
+	add_child(_moored_ship_layer)
 
 	# 左上角深烏木金邊城池等角總覽橫匾
 	var banner := PanelContainer.new()
@@ -527,6 +537,45 @@ func refresh() -> void:
 	_refresh_quay_fleets()
 
 
+func _refresh_moored_harbor_ships(docked: Array) -> void:
+	if _moored_ship_layer == null:
+		return
+	var keep_ids: Dictionary = {}
+	var view_w: float = size.x if size.x > 100.0 else 1560.0
+	var view_h: float = size.y if size.y > 100.0 else 1024.0
+	var max_draw: int = mini(3, docked.size())
+	var slot_fracs: Array = [
+		Vector2(0.09, 0.78),
+		Vector2(0.22, 0.84),
+		Vector2(0.36, 0.90),
+	]
+	for i in range(max_draw):
+		var fl: Fleet.FleetInstance = docked[i]
+		var fid: String = fl.fleet_id
+		keep_ids[fid] = true
+		var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
+		var dir_code: String = "SE" if (i % 2 == 0) else "SW"
+		var sprite: LayeredShipSprite = _moored_ship_sprites.get(fid, null) as LayeredShipSprite
+		if sprite == null or not is_instance_valid(sprite):
+			sprite = LayeredShipSprite.new()
+			sprite.name = "MooredShip_%s" % fid
+			sprite.add_to_group("ui_decorative")
+			_moored_ship_layer.add_child(sprite)
+			_moored_ship_sprites[fid] = sprite
+		var ship_px: float = clampf(view_h * 0.21, 150.0, 220.0)
+		sprite.configure(_assets, lead_type, dir_code, "player", ship_px, true, float(i) * 1.4)
+		sprite.set_show_wake(false)
+		var sf: Vector2 = slot_fracs[i] as Vector2
+		sprite.position = Vector2(view_w * sf.x - ship_px * 0.5, view_h * sf.y - ship_px * 0.62)
+	for old_id_v in _moored_ship_sprites.keys().duplicate():
+		var old_id: String = String(old_id_v)
+		if not keep_ids.has(old_id):
+			var old_sp: Node = _moored_ship_sprites[old_id] as Node
+			if old_sp != null and is_instance_valid(old_sp):
+				old_sp.queue_free()
+			_moored_ship_sprites.erase(old_id)
+
+
 func _refresh_quay_fleets() -> void:
 	for ch in _quay_fleets_box.get_children():
 		_quay_fleets_box.remove_child(ch)
@@ -534,8 +583,10 @@ func _refresh_quay_fleets() -> void:
 	_docked_fleet_buttons.clear()
 
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		_refresh_moored_harbor_ships([])
 		return
 	var docked: Array = _session.docked_player_fleets_at(_city_id)
+	_refresh_moored_harbor_ships(docked)
 	if docked.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "本港碼頭目前無我方停泊船隊"

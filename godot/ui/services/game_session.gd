@@ -2905,14 +2905,23 @@ func sailing_fleets_track_positions() -> Array:
 		var dot_idx: int = int(voy.get("dot_idx", 0))
 		var b_id: int = int(voy.get("current_bucket_id", 0))
 		var pts: Array = get_lane_track_points(u, v)
+		var dir_vec := Vector2.ZERO
 		if not pts.is_empty():
 			var idx_c: int = clampi(dot_idx, 0, pts.size() - 1)
 			var pt_v: Variant = pts[idx_c]
 			if pt_v is Array and (pt_v as Array).size() >= 2:
 				pos = Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1]))
+			var i_prev: int = maxi(0, idx_c - 1)
+			var i_next: int = mini(pts.size() - 1, idx_c + 1)
+			if i_next > i_prev and (pts[i_prev] is Array) and (pts[i_next] is Array):
+				var pp0: Array = pts[i_prev] as Array
+				var pp1: Array = pts[i_next] as Array
+				if pp0.size() >= 2 and pp1.size() >= 2:
+					dir_vec = Vector2(float(pp1[0]) - float(pp0[0]), float(pp1[1]) - float(pp0[1]))
 		elif _node_meta_by_id.has(u) and _node_meta_by_id.has(v):
 			var pu: Vector2 = node_pixel_pos(u)
 			var pv: Vector2 = node_pixel_pos(v)
+			dir_vec = pv - pu
 			var seg_dist_v: Variant = seg.get("dist", null)
 			var rem_seg_v: Variant = voy.get("remaining_seg", null)
 			var t_ratio: float = 0.0
@@ -2926,6 +2935,27 @@ func sailing_fleets_track_positions() -> Array:
 						if IntFrac.is_valid(ratio_if) and ratio_if[1] > 0:
 							t_ratio = clampf(float(ratio_if[0]) / float(ratio_if[1]), 0.0, 1.0)
 			pos = pu.lerp(pv, t_ratio)
+		if dir_vec.length_squared() < 0.01 and _node_meta_by_id.has(u) and _node_meta_by_id.has(v):
+			dir_vec = node_pixel_pos(v) - node_pixel_pos(u)
+		var heading_dir: String = "SE"
+		if dir_vec.length_squared() >= 0.01:
+			var deg: float = rad_to_deg(atan2(dir_vec.y, dir_vec.x))
+			if deg >= -22.5 and deg < 22.5:
+				heading_dir = "E"
+			elif deg >= 22.5 and deg < 67.5:
+				heading_dir = "SE"
+			elif deg >= 67.5 and deg < 112.5:
+				heading_dir = "S"
+			elif deg >= 112.5 and deg < 157.5:
+				heading_dir = "SW"
+			elif deg >= 157.5 or deg < -157.5:
+				heading_dir = "W"
+			elif deg >= -157.5 and deg < -112.5:
+				heading_dir = "NW"
+			elif deg >= -112.5 and deg < -67.5:
+				heading_dir = "N"
+			else:
+				heading_dir = "NE"
 		out.append({
 			"fleet": fl,
 			"fleet_id": fl.fleet_id,
@@ -2933,6 +2963,7 @@ func sailing_fleets_track_positions() -> Array:
 			"is_hostile": is_h,
 			"ship_type_id": String(fl.ships[0]["ship_type_id"]) if not fl.ships.is_empty() else "fuchuan",
 			"pos": pos,
+			"heading_dir": heading_dir,
 			"from_node_id": u,
 			"to_node_id": v,
 			"dot_idx": dot_idx,
@@ -10323,22 +10354,44 @@ func _combat_ship_x_int(s: Object) -> int:
 	return BigFrac.round_half_up_int(s.x as Array)
 
 
-func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int) -> Dictionary:
-	var max_h: int = maxi(1, int(s.max_hull_raw))
-	var hull_pct: int = clampi((int(s.hull_raw) * PCT_DEN) / max_h, 0, PCT_DEN)
+func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int, resolved_target_id: String = "") -> Dictionary:
+	var h_scale: int = maxi(1, int(s.hull_scale))
+	var max_h_raw: int = maxi(1, int(s.max_hull_raw))
+	var cur_h_raw: int = maxi(0, int(s.hull_raw))
+	var hull_pct: int = clampi((cur_h_raw * PCT_DEN) / max_h_raw, 0, PCT_DEN)
+	var hull_max_i: int = maxi(1, (max_h_raw + h_scale - 1) / h_scale)
+	var hull_cur_i: int = 0 if cur_h_raw <= 0 else maxi(1, (cur_h_raw + h_scale - 1) / h_scale)
+	hull_cur_i = mini(hull_cur_i, hull_max_i)
+	var st_dict: Dictionary = s.ship_type as Dictionary if s.ship_type is Dictionary else {}
+	var cannons_max: int = int(st_dict.get("cannons", 0))
+	var max_crew_i: int = maxi(1, int(st_dict.get("max_crew", maxi(1, int(s.start_crew)))))
+	var sail_max_i: int = PCT_DEN
+	var sail_cur_i: int = clampi(int(s.sail_hp), 0, sail_max_i)
 	return {
 		"ship_id": String(s.ship_id),
+		"ship_type_id": String(s.ship_type_id),
 		"name_zh": "%s 第%d艘" % [ship_name_zh(String(s.ship_type_id)), idx + 1],
 		"x": _combat_ship_x_int(s),
 		"hull_pct": hull_pct,
 		"hull_text": "%d%%" % hull_pct,
-		"sail_pct": clampi(int(s.sail_hp), 0, PCT_DEN),
-		"sail_text": "%d%%" % clampi(int(s.sail_hp), 0, PCT_DEN),
+		"hull_cur": hull_cur_i,
+		"hull_max": hull_max_i,
+		"sail_pct": sail_cur_i,
+		"sail_text": "%d%%" % sail_cur_i,
+		"sail_cur": sail_cur_i,
+		"sail_max": sail_max_i,
 		"crew": int(s.crew),
+		"max_crew": max_crew_i,
+		"cannons": cannons_max,
+		"max_cannons": cannons_max,
 		"armory_share": fleet_armory_share,
 		"status": String(s.status),
 		"order": String(s.order),
 		"ammo": String(s.ammo),
+		"manual_target_id": String(s.manual_target_id),
+		"resolved_target_id": resolved_target_id,
+		"targetable": bool(s.targetable),
+		"pinned_by_count": (s.pinned_by_ids as Dictionary).size() if s.pinned_by_ids is Dictionary else 0,
 	}
 
 
@@ -10354,19 +10407,38 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 	var active_p: Array = []
 	var escaped_p: Array = []
 	var active_e: Array = []
+	var active_p_objs: Array = []
+	var active_e_objs: Array = []
+	var name_map: Dictionary = {}
 	var cap_pts: int = 0
 	var fl_o: Fleet.FleetInstance = _world.fleet_registry().get_fleet(String(b.merchant_fleet_id)) \
 		if _world.fleet_registry().has_fleet(String(b.merchant_fleet_id)) else null
 	if fl_o != null:
 		cap_pts = fl_o.armory_pts_cap
-	var act_cnt: int = 0
 	for s_v in b.merchant_ships:
 		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
-			act_cnt += 1
+			active_p_objs.append(s_v)
+	for s_v in b.pirate_ships:
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+			active_e_objs.append(s_v)
+	var act_cnt: int = active_p_objs.size()
 	var share: int = int(b.merchant_armory_pts) / maxi(1, act_cnt)
 	var idx: int = 0
+	var short_name_map: Dictionary = {}
+	var hull_scale_map: Dictionary = {}
 	for s_v in b.merchant_ships:
-		var v: Dictionary = _combat_ship_view(s_v, idx, share)
+		var res_t_id: String = ""
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE and not active_e_objs.is_empty():
+			var rt_obj: Object = nc._resolve_target(s_v, active_e_objs)
+			if rt_obj != null:
+				res_t_id = String(rt_obj.ship_id)
+		var v: Dictionary = _combat_ship_view(s_v, idx, share, res_t_id)
+		var full_n: String = String(v["name_zh"])
+		name_map[String(s_v.ship_id)] = full_n
+		var base_n: String = ship_name_zh(String(s_v.ship_type_id))
+		var p_idx_zh: int = base_n.find("（")
+		short_name_map[String(s_v.ship_id)] = "%s %d號" % [base_n.substr(0, p_idx_zh) if p_idx_zh > 0 else base_n, idx + 1]
+		hull_scale_map[String(s_v.ship_id)] = maxi(1, int(s_v.hull_scale))
 		idx += 1
 		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
 			active_p.append(v)
@@ -10374,7 +10446,17 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 			escaped_p.append(v)
 	idx = 0
 	for s_v in b.pirate_ships:
-		var v2: Dictionary = _combat_ship_view(s_v, idx, 0)
+		var res_et_id: String = ""
+		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE and not active_p_objs.is_empty():
+			var ret_obj: Object = nc._resolve_target(s_v, active_p_objs)
+			if ret_obj != null:
+				res_et_id = String(ret_obj.ship_id)
+		var v2: Dictionary = _combat_ship_view(s_v, idx, 0, res_et_id)
+		name_map[String(s_v.ship_id)] = String(v2["name_zh"])
+		var base_ne: String = ship_name_zh(String(s_v.ship_type_id))
+		var pe_idx_zh: int = base_ne.find("（")
+		short_name_map[String(s_v.ship_id)] = "%s %d號" % [base_ne.substr(0, pe_idx_zh) if pe_idx_zh > 0 else base_ne, idx + 1]
+		hull_scale_map[String(s_v.ship_id)] = maxi(1, int(s_v.hull_scale))
 		idx += 1
 		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
 			active_e.append(v2)
@@ -10384,6 +10466,24 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 			var d: int = absi(int(pv["x"]) - int(ev["x"]))
 			if nearest < 0 or d < nearest:
 				nearest = d
+	var events_out: Array = []
+	for ev_raw in (b.round_events as Array):
+		if ev_raw is Dictionary:
+			var ev_c: Dictionary = (ev_raw as Dictionary).duplicate()
+			var aid: String = String(ev_c.get("actor_id", ""))
+			var tid: String = String(ev_c.get("target_id", ""))
+			if short_name_map.has(aid):
+				ev_c["actor_name_zh"] = String(short_name_map[aid])
+			elif name_map.has(aid):
+				ev_c["actor_name_zh"] = String(name_map[aid])
+			if short_name_map.has(tid):
+				ev_c["target_name_zh"] = String(short_name_map[tid])
+			elif name_map.has(tid):
+				ev_c["target_name_zh"] = String(name_map[tid])
+			var raw_hd: int = int(ev_c.get("hull_dmg", 0))
+			var t_hs: int = int(hull_scale_map.get(tid, 100))
+			ev_c["hull_dmg_display"] = 0 if raw_hd <= 0 else maxi(1, (raw_hd + t_hs - 1) / t_hs)
+			events_out.append(ev_c)
 	var grape_rng: int = int(cfg.get(GRAPE_RANGE_CFG_KEY, 0))
 	return {
 		"ok": true,
@@ -10391,6 +10491,7 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		"location_label": String(b.location_label),
 		"pirate_name": String(b.pirate_name_zh),
 		"rounds": int(b.rounds_elapsed),
+		"max_rounds": int(cfg.get("max_battle_ticks", 96)),
 		"auto_delegate": bool(b.auto_delegate),
 		"ransom_pending": bool(b.pending_ransom),
 		"axis_min": int(cfg.get("axis_min", 0)),
@@ -10399,13 +10500,14 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		"band_mid": int(cfg.get("mid_cannon_range", 0)),
 		"band_long": int(cfg.get("long_cannon_range", 0)),
 		"nearest_distance": nearest,
-		"grape_allowed": nearest >= 0 and nearest <= grape_rng,
+		"grape_allowed": true,
 		"grape_range": grape_rng,
 		"armory_pts": int(b.merchant_armory_pts),
 		"armory_cap": cap_pts,
 		"player_ships": active_p,
 		"escaped_ships": escaped_p,
 		"enemy_ships": active_e,
+		"round_events": events_out,
 	}
 
 
@@ -10419,6 +10521,12 @@ func naval_combat_set_ship_ammo(battle_id: String, ship_id: String, ammo: String
 	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
 		return false
 	return _world.naval_combat().set_ship_ammo(battle_id, ship_id, ammo)
+
+
+func naval_combat_set_ship_target(battle_id: String, ship_id: String, target_ship_id: String) -> bool:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return false
+	return _world.naval_combat().set_ship_target(battle_id, ship_id, target_ship_id)
 
 
 func naval_combat_set_fleet_order(battle_id: String, order: String) -> int:
