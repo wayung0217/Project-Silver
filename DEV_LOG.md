@@ -1519,3 +1519,49 @@
 ### 既有非 CI 舊測試基線備註與微瑕觀察
 - `g11_playtest_ux_fixes_smoke.gd`（`1/54` 失敗：`預設買入量應介於 15..30 件`）與 `g13_autoroute_map_and_perf_smoke.gd`（`2/48` 失敗：舊字樣 `格/件`／`佔 X 格`）皆為 G15 改為 `ACTION_MODE_AUTO` 與 `預估 X 件（Y 格）` 前之舊測試斷言，且不在 GitHub Actions CI 清單內，本階段維持不改以免越權擴大變更範圍。
 - `view_file` 目視發現既有小字形缺陷：`MingTradeKai-Regular` 缺 `⇄` 字形，造成 `game_session.gd:8794` 預設自動航線名 `香港⇄月港` 顯示小方框（粗體通道頁籤正常）；可於後續獨立微修處理。
+
+---
+
+## 2026-12-24｜G21 玩家自動貿易大腦升級（方案 A）＋ G20 遺留微瑕清零
+
+### 交付分支與基線
+- 自最新綠燈 `G20-Playtest-Polish-And-UI-Subtraction`（`bf84649`）切出新分支 `G21-Smart-AutoTrade-Profit-Upgrade`。
+- 世界平衡資料（`world_map.json`、`ships.json`、`goods.json`、`recipes.json`、`consumption.json`、`city_grid_templates.json`）、25 家散商 AI、`.github/**`、`docs/reports/**` 與美術資產（維持 `337` 張 PNG、`0` 新增、`0` 慘白殘邊）全數 **0 修改**。
+
+### 實作摘要
+1. **Slice 1（規則擴充與雙端大腦 1:1 升級）**：
+   - `data/economy_rules.json#auto_route` 新增 4 項純整數規則與 `parameter_metadata`：`smart_hold_max_reserve_pct=35`、`sell_hold_for_better_port_min_gain_bps=1500`、`sell_hold_lookahead_max_stops=3`、`buy_min_profit_margin_bps=300`；Python／Godot 雙端載入與驗證器同步。
+   - `src/silver_sim/auto_route.py` 與 `godot/core/shipping/auto_route.gd` 1:1 純整數／`Fraction`／`BigFrac` 同步升級（零浮點）：
+     - 解除 `BUY_FROM_MARKET` 因中途港亦勾買入而造成的下游視野截斷（完整掃描其餘 `n - 1` 站；僅 `LOAD_FROM_WAREHOUSE` → `UNLOAD_TO_WAREHOUSE` 維持防重複搬運截斷）。
+     - 站內 `AUTO` 買入／裝船改採三級確定性貪婪裝滿（Tier 0 保產線自家工坊原料缺口 > Tier 1 高毛利套利按每格預估淨利降冪 > Tier 2 轉運商棧 > Tier 3 未探明試探），Step 4 市場買入依 `greedy_buy_order` 執行優先將現金配予高毛利貨；買入自動邊際價上限扣除 `buy_min_profit_margin_bps` 與買方港稅。
+     - 動態滾動智慧留艙：廢除 `k * 15% >= 100%` 均分切碎邏輯，封頂 `usable_slots * smart_hold_max_reserve_pct / 100` 並扣除沿途賣／卸既有貨騰出的 `expected_freed_slots`。
+     - 跨站惜售：僅對 `AUTO` 且未手填 `price_limit` 之 `SELL_TO_MARKET` 生效，向前 `sell_hold_lookahead_max_stops` 站掃描合法已知非特產賣出港（嚴守三級迷霧，絕不偷看 `observed_tick == 0`），稅後扣駁船淨賣價高出 `>= 15%` 時留艙惜售（`FULL` / `FIXED` 不觸發）。
+   - 正規重封黃金檔（`scripts/gen_godot_golden.py`）：僅 `m0_smoke.json` 因 `economy_rules.json` SHA-256 變動更新，其餘 30 份黃金檔零異動。
+2. **Slice 2（門面擴充、原位 UI 升級與 G20 微瑕清零）**：
+   - `GameSession.estimate_auto_route_stop_plan` 新增 `est_load_fill_pct_int`、`has_fog_stops`、`effective_reserve_slots` 與單列 `target_port_name_zh`、`unit_slot_profit_text`（固定 `0.00`）、`hold_for_port_name_zh`、`hold_gain_pct_int`，並升級白話 Tooltip。
+   - `AutoRouteModal` 原位更新智慧留艙開關 Tooltip、單列預估 Tooltip、`預估裝艙：X / Y 格（滿載 Z%）`，並將 `_lbl_cargo_warn` 移至獨立固定高度（`20px`）單行槽位（禁 `visible=false` 摺疊），確保切換站點／開關留艙 **`0 px` 縱向零跳動**；保留 M7-3 物件池。
+   - 修復 `game_session.gd` 預設自動航線建議名 `⇄`（改為 `—`，消除 `MingTradeKai-Regular` 缺字方框）。
+   - 翻新 `g11_playtest_ux_fixes_smoke.gd`（`AUTO` 斷言）與 `g13_autoroute_map_and_perf_smoke.gd`（`預估 X 件（Y 格）` 斷言），並同步更新 `test_auto_route.py` / `g15` 舊 15% 均分留艙斷言為 G21 彈性留艙不變量。
+
+### 60 天 12 港實戰基準（Python・G19 5× 基線・seed `12345`・守恆誤差皆為 `0 raw`）
+- **1 艘鳥船（100 格）・智慧留艙開**：平均滿載率 **`86.7%`**、60 天淨利 **`6,511.54` 兩**（現金 `+2,987.14`＋貨值 `3,524.40`）、營業收入 `36,383.43`、COGS `27,704.96`、營業費用 `2,166.93`、`loops=3`。
+- **1 艘鳥船（100 格）・智慧留艙關**：平均滿載率 **`99.5%`**、60 天淨利 **`8,635.76` 兩**（現金 `-844.46`＋貨值 `9,480.22`）、`loops=3`。
+- **1 艘福船（300 格）・智慧留艙開**：平均滿載率 **`91.4%`**、60 天淨利 **`7,469.73` 兩**（現金 `-7,548.63`＋貨值 `15,018.36`）、營業收入 `53,798.36`、COGS `41,868.62`、營業費用 `4,460.01`、`loops=2`。
+- **1 艘福船（300 格）・智慧留艙關**：平均滿載率 **`99.9%`**、60 天淨利 **`7,030.28` 兩**（現金 `-9,339.36`＋貨值 `16,369.64`）、`loops=2`。
+
+### 已執行並通過（本地）
+- `PYTHONPATH=src pytest -v tests/test_auto_route.py`：**14/14 通過**（含 60 天鳥船基準測試）。
+- `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`：**31/31 份黃金檔一致**。
+- `godot/tests/golden_runner.gd`：**`[PASS] 全部 413011 項檢查通過`（0 diff）**。
+- `tools/visual/check_strict_json.gd`：**`PASS (19/19 files)`**；`data/*.json` 零浮點 `0` 處；`godot/` GDScript 三引號 `0` 處。
+- `tools/visual/ui_asset_and_code_audit.py`：**`337` 張 PNG、`0` 慘白殘邊**。
+- `godot/tests/g21_smart_autoroute_parity_and_ui_smoke.gd`：**`PASS (69 checks, 0 failures)`**。
+- 關聯無頭回歸全數通過：`g15`（`58/58`）、`g20`、`g11`（`54/54`）、`g13`（`47/47`）、`g9d`、`g7b_batch3`、`g6b_batch1`（存檔 `1,545,800 bytes`、續跑 10 天 `0 raw`）、`m6_ui_smoke_runner.gd`（`redlines=0`）。
+- 雙解析度三態視覺 X 光閘門（`auto_route,auto_route_schedule,auto_route_logistics` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **18 張**）：**`pass=18 fail=0`、`breaches=0 overlaps=0 clips=0 vp_overflows=0`、`flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`、6/6 YES、留白率 `41.3%～64.9%`**；並以 `view_file` 親眼複驗原圖與 `_xray.png`。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`397` 行）。
+
+### 踩坑與誠實紀律
+- 實作期間 Godot 編譯器捕捉重複常數 `BPS_DENOMINATOR`（已於雙端移除重複宣告）。
+- `test_g15_scene_a` 與 `g15` 原斷言 `other_hold_share_pct >= 15`，在 G21 廢除均分後首港（福船 `300` 格）因月港糖需求僅 `28` 格加 `15` 緩衝得 `14%`，已依 G21 彈性留艙不變量更新斷言。
+- `g21` 測試撰寫期間修正 `_reveal_port`（改用 `world._world_ctx` 呼叫 `on_fleet_arrival`）、`stocks_by_good` 欄位名稱、起運港由茶特產月港改為非特產香港，以及 M7-3 檢查時機。
+- 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
