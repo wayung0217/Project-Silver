@@ -265,24 +265,22 @@ class CityWorldCanvas extends Control:
 				return {"key": "%s_Cross_1x1" % prefix, "rot_steps": 0, "flip_h": false}
 			14:
 				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 0, "flip_h": false}
-			13:
-				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 1, "flip_h": false}
-			11:
-				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 2, "flip_h": false}
 			7:
-				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 3, "flip_h": false}
+				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 0, "flip_h": true}
 			6:
 				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 0, "flip_h": false}
-			12:
-				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 1, "flip_h": false}
-			9:
-				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 2, "flip_h": false}
-			3:
-				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 3, "flip_h": false}
-			10, 2, 8:
+			2, 8, 10:
 				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": true}
-			_:
+			0, 1, 4, 5:
 				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+			_:
+				# TD-03（留待後續補齊 6 張北／西向新路磚，嚴禁以 Transform2D 剪切旋轉失真充數）：
+				#   mask 11 (NE+SE+NW) -> {prefix}_TJunc_NW_1x1
+				#   mask 13 (NE+SW+NW) -> {prefix}_TJunc_NE_1x1
+				#   mask 9  (NE+NW)    -> {prefix}_Corner_N_1x1
+				#   mask 12 (SW+NW)    -> {prefix}_Corner_W_1x1 (flip_h=false)
+				#   mask 3  (NE+SE)    -> {prefix}_Corner_E_1x1 (flip_h=true)
+				return {"key": "%s_Cross_1x1" % prefix, "rot_steps": 0, "flip_h": false}
 
 	static func compute_wall_ring_segment_states(total_count: int, progress_permille: int, vanguard_count: int = 3) -> Dictionary:
 		var total: int = maxi(0, total_count)
@@ -305,7 +303,7 @@ class CityWorldCanvas extends Control:
 		var m_se: bool = has_se
 		var m_sw: bool = has_sw
 		var m_nw: bool = has_nw
-		# 雙格寬主幹道消除平行鄰格之假丁字路緣（保留真實轉角、支路丁字與十字路口）
+		# 鄰接廣場邊界時消除平行鄰格之假丁字路緣（保留真實轉角、支路丁字與十字路口）
 		if has_nw and has_se and not (has_ne and has_sw):
 			if has_ne and (_is_road_or_plaza(gx - 1, gy - 1) or extra_set.has(((gy - 1) << 16) | ((gx - 1) & 0xFFFF))) and (_is_road_or_plaza(gx + 1, gy - 1) or extra_set.has(((gy - 1) << 16) | ((gx + 1) & 0xFFFF))):
 				m_ne = false
@@ -330,31 +328,8 @@ class CityWorldCanvas extends Control:
 	func _draw_road_tile(style: String, mask: int, ctr: Vector2, mod: Color = Color(1.0, 1.0, 1.0, 1.0)) -> void:
 		var spec: Dictionary = resolve_road_tile_for_mask(style, mask)
 		var rkey: String = String(spec["key"])
-		var rot_steps: int = int(spec["rot_steps"])
 		var flip_h: bool = bool(spec["flip_h"])
-		if rot_steps == 0:
-			_draw_sprite_at(rkey, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_h, mod)
-			return
-		var t: Texture2D = _tex(rkey)
-		if t == null:
-			return
-		var cfg: Dictionary = SPRITE_DRAW_CFG["ground_1x1"]
-		var g_scale: float = float(_sprite_scale_permille) / 1000.0
-		var sc: float = (float(cfg["scale_num"]) / float(cfg["scale_den"])) * g_scale
-		var draw_w: float = float(t.get_width()) * sc
-		var draw_h: float = float(t.get_height()) * sc
-		var ax: float = float(cfg["anchor_x"]) * sc
-		var ay: float = float(cfg["anchor_y"]) * sc
-		var iso_rot: Transform2D
-		if rot_steps == 1:
-			iso_rot = Transform2D(Vector2(0.0, 0.5), Vector2(-2.0, 0.0), Vector2.ZERO)
-		elif rot_steps == 2:
-			iso_rot = Transform2D(Vector2(-1.0, 0.0), Vector2(0.0, -1.0), Vector2.ZERO)
-		else:
-			iso_rot = Transform2D(Vector2(0.0, -0.5), Vector2(2.0, 0.0), Vector2.ZERO)
-		draw_set_transform_matrix(Transform2D(0.0, ctr) * iso_rot)
-		draw_texture_rect(t, Rect2(-ax, -ay, draw_w, draw_h), false, mod)
-		draw_set_transform_matrix(Transform2D.IDENTITY)
+		_draw_sprite_at(rkey, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_h, mod)
 
 	func _tex(key: String) -> Texture2D:
 		if _assets == null or key.is_empty():
@@ -433,6 +408,11 @@ class CityWorldCanvas extends Control:
 				"depth": depth,
 				"gy": gy + bh,
 				"gx": gx + bw,
+				"gx0": gx,
+				"gy0": gy,
+				"gx1": gx + bw,
+				"gy1": gy + bh,
+				"kind": kind,
 				"sub": sub_order,
 				"key": akey,
 				"anchor": anchor,
@@ -534,6 +514,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx + gw) + (gy + gh),
 					"gy": gy + gh,
 					"gx": gx + gw,
+					"gx0": gx,
+					"gy0": gy,
+					"gx1": gx + gw,
+					"gy1": gy + gh,
+					"kind": "wall_gate",
 					"sub": 14,
 					"key": "City_Ming_Wall_Gate_2x2",
 					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
@@ -546,6 +531,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx + gw) + (gy + gh),
 					"gy": gy + gh,
 					"gx": gx + gw,
+					"gx0": gx,
+					"gy0": gy,
+					"gx1": gx + gw,
+					"gy1": gy + gh,
+					"kind": "construction",
 					"sub": 15,
 					"key": "City_Ming_Core_Construct_Med_2x2",
 					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
@@ -571,6 +561,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx2 + 1) + (gy2 + 1),
 					"gy": gy2 + 1,
 					"gx": gx2 + 1,
+					"gx0": gx2,
+					"gy0": gy2,
+					"gx1": gx2 + 1,
+					"gy1": gy2 + 1,
+					"kind": "wall",
 					"sub": 13,
 					"key": "City_Ming_Wall_Corner_1x1" if is_corner else "City_Ming_Wall_Straight_1x1",
 					"anchor": anchor,
@@ -583,6 +578,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx2 + 1) + (gy2 + 1),
 					"gy": gy2 + 1,
 					"gx": gx2 + 1,
+					"gx0": gx2,
+					"gy0": gy2,
+					"gx1": gx2 + 1,
+					"gy1": gy2 + 1,
+					"kind": "wall_construct",
 					"sub": 13,
 					"key": "City_Ming_Wall_Construct_Corner_1x1" if is_corner else "City_Ming_Wall_Construct_Straight_1x1",
 					"anchor": anchor,
@@ -610,6 +610,11 @@ class CityWorldCanvas extends Control:
 				"depth": (gx + gw) + (gy + gh),
 				"gy": gy + gh,
 				"gx": gx + gw,
+				"gx0": gx,
+				"gy0": gy,
+				"gx1": gx + gw,
+				"gy1": gy + gh,
+				"kind": "construction",
 				"sub": 15,
 				"key": "City_Ming_Core_Construct_Med_2x2",
 				"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
@@ -630,6 +635,11 @@ class CityWorldCanvas extends Control:
 				"depth": (gx + gw) + (gy + gh),
 				"gy": gy + gh,
 				"gx": gx + gw,
+				"gx0": gx,
+				"gy0": gy,
+				"gx1": gx + gw,
+				"gy1": gy + gh,
+				"kind": "wall_gate",
 				"sub": 14,
 				"key": "City_Ming_Wall_Gate_2x2",
 				"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
@@ -651,6 +661,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx + 1) + (gy + 1),
 					"gy": gy + 1,
 					"gx": gx + 1,
+					"gx0": gx,
+					"gy0": gy,
+					"gx1": gx + 1,
+					"gy1": gy + 1,
+					"kind": "wall",
 					"sub": 13,
 					"key": "City_Ming_Wall_Corner_1x1",
 					"anchor": anchor,
@@ -666,6 +681,11 @@ class CityWorldCanvas extends Control:
 					"depth": (gx + 1) + (gy + 1),
 					"gy": gy + 1,
 					"gx": gx + 1,
+					"gx0": gx,
+					"gy0": gy,
+					"gx1": gx + 1,
+					"gy1": gy + 1,
+					"kind": "wall",
 					"sub": 13,
 					"key": "City_Ming_Wall_Straight_1x1",
 					"anchor": anchor,

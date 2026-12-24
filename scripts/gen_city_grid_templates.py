@@ -129,9 +129,9 @@ def _build_sw_template(
         {"gx": 60, "gy": 46, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[60, 46], [60, 47]]},
     ]
 
-    # 6×6 中央石板大廣場（置於內城正中）
+    # 6×8 中央石板大廣場（G25 延伸至衙門前庭 gx=40..45, gy=42..49，消滅門前沙地破洞）
     plaza_reserved: list[list[int]] = [
-        [gx, gy] for gy in range(44, 50) for gx in range(40, 46)
+        [gx, gy] for gy in range(42, 50) for gx in range(40, 46)
     ]
     plaza_set = {(c[0], c[1]) for c in plaza_reserved}
 
@@ -156,7 +156,7 @@ def _build_sw_template(
         {"id": "plaza_pine_2", "kind": "foliage", "sub_id": "pine", "gx": 45, "gy": 49, "w": 1, "h": 1, "asset_key": "City_Ming_Infra_Foliage_WillowBamboo_1x1"},
     ]
 
-    # 官街主幹道（十字大道＋濱海路＋內城環路，嚴格避開廣場、建築與非城門牆格）
+    # 官街主幹道（G25 統一單格寬標準官道＋衙門北側雙翼繞道＋濱海路＋內城巷道）
     wall_set = {(c[0], c[1]) for c in wall_inner} | {(c[0], c[1]) for c in wall_outer}
     gate_pass = set()
     for gs in gate_slots_inner + gate_slots_outer:
@@ -164,26 +164,24 @@ def _build_sw_template(
             gate_pass.add((pc[0], pc[1]))
 
     road_coords: set[tuple[int, int]] = set()
-    # 東西向主大街（貫通西外門→西內門→廣場→東內門→東外門→郊外）
+    # 東西向單格主大街（貫通西外門→西內門→廣場→東內門→東外門→郊外）
     for gx in range(15, 67):
         road_coords.add((gx, 46))
-        road_coords.add((gx, 47))
-    # 南北向主大道（北郊→北外門→北內門→衙門北→分流廣場左右→碼頭前）
+    # 南北向單格主大道（北段直達衙門北緣；南段自廣場直通碼頭正門）
     for gy in range(14, 39):
         road_coords.add((42, gy))
-        road_coords.add((43, gy))
-    for gy in range(42, 59):
+    for gy in range(50, 59):
         road_coords.add((42, gy))
-        road_coords.add((43, gy))
-    # 沿衙門東西兩側接通廣場北側
-    for gx in range(40, 46):
-        road_coords.add((gx, 42))
-    road_coords.add((40, 43))
-    road_coords.add((45, 43))
+    # 衙門北緣橫街與東西兩側單格夾道，垂直匯入 6×8 中央石板廣場
+    for gx in range(40, 45):
+        road_coords.add((gx, 38))
+    for gy in range(39, 42):
+        road_coords.add((40, gy))
+        road_coords.add((44, gy))
     # 濱海駁岸大道（連接造船塢、碼頭與東西城牆內側）
     for gx in range(31, 55):
         road_coords.add((gx, 58))
-    # 內城主要十字分區横縦巷（對齊 ward_phase_x=31, ward_phase_y=33 -> 巷在 35, 40, 45, 50 與 39, 46, 53）
+    # 內城主要十字分區橫縱巷（對齊 ward_phase_x=31 -> 巷在 35, 50 與 53）
     for gx in range(31, 55):
         road_coords.add((gx, 53))
     for gy in range(33, 59):

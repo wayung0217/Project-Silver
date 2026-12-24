@@ -71,14 +71,19 @@ func _test_road_bitmask_autotile_both_styles() -> void:
 			_assert_true(not key.is_empty(), "%s mask=%d 必須回傳貼圖鍵名" % [style, mask])
 			_assert_true("Plaza_Stone" not in key, "%s mask=%d 嚴禁退回廣場磚充數" % [style, mask])
 			_assert_true(key.begins_with(prefix), "%s mask=%d 必須維持道路風格一致" % [style, mask])
-			_assert_true(rot_s >= 0 and rot_s <= 3, "%s mask=%d rot_steps 必須為 0..3" % [style, mask])
+			_assert_eq_int(rot_s, 0, "%s mask=%d G25 嚴禁旋轉剪切（rot_steps 必須為 0）" % [style, mask])
 
-		# 精確拓撲驗證：十字 / 四向丁字 / 四向轉角 / 雙向直路
+		# 精確拓撲驗證：零剪切無損 flip_h 映射（TD-03 未入庫北/西向磚回退 Cross_1x1）
 		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 15)["key"]), "%s_Cross_1x1" % prefix, "%s 十字路口映射" % style)
-		for t_mask in [14, 13, 11, 7]:
-			_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, t_mask)["key"]), "%s_TJunc_1x1" % prefix, "%s 丁字路口 mask=%d" % [style, t_mask])
-		for c_mask in [6, 12, 9, 3]:
-			_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, c_mask)["key"]), "%s_Corner_1x1" % prefix, "%s 轉角 mask=%d" % [style, c_mask])
+		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 14)["key"]), "%s_TJunc_1x1" % prefix, "%s 丁字路口 mask=14" % style)
+		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 14)["flip_h"]) else 0, 0, "%s 丁字路口 mask=14 不翻轉" % style)
+		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 7)["key"]), "%s_TJunc_1x1" % prefix, "%s 丁字路口 mask=7" % style)
+		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 7)["flip_h"]) else 0, 1, "%s 丁字路口 mask=7 水平鏡像" % style)
+		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 6)["key"]), "%s_Corner_1x1" % prefix, "%s 轉角 mask=6" % style)
+		for fb_mask in [11, 13, 9, 12, 3]:
+			var fb_spec: Dictionary = CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, fb_mask)
+			_assert_eq_str(String(fb_spec["key"]), "%s_Cross_1x1" % prefix, "%s TD-03 mask=%d 無損回退 Cross_1x1" % [style, fb_mask])
+			_assert_eq_int(1 if bool(fb_spec["flip_h"]) else 0, 0, "%s TD-03 mask=%d 不翻轉" % [style, fb_mask])
 		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 5)["key"]), "%s_1x1" % prefix, "%s SW-NE 直路" % style)
 		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 5)["flip_h"]) else 0, 0, "%s SW-NE 不翻轉" % style)
 		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 10)["key"]), "%s_1x1" % prefix, "%s NW-SE 直路" % style)

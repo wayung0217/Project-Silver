@@ -29,6 +29,14 @@ var _flag_breeze_mat: ShaderMaterial = null
 
 var _bldg_pool: Array[Sprite2D] = []
 var _bldg_item_ids: Array[String] = []
+var _bldg_anchors: PackedVector2Array = PackedVector2Array()
+var _bldg_scales: PackedFloat32Array = PackedFloat32Array()
+var _bldg_ax: PackedFloat32Array = PackedFloat32Array()
+var _bldg_ay: PackedFloat32Array = PackedFloat32Array()
+var _bldg_subs: PackedInt32Array = PackedInt32Array()
+var _bldg_sort_y: PackedFloat32Array = PackedFloat32Array()
+var _bldg_ranks: PackedInt32Array = PackedInt32Array()
+var _cached_draw_items: Array = []
 var _foliage_mats: Dictionary = {}
 var _cloth_mats: Dictionary = {}
 var _foliage_key_set: Dictionary = {}
@@ -42,7 +50,9 @@ var _active_smoke_count: int = 0
 var _citizen_pool: Array[Sprite2D] = []
 var _citizen_frames: Array = [] # [role][frame_idx] -> AtlasTexture
 var _citizen_feet_offset_y: float = -260.0
+var _citizen_half_w: float = -128.0
 var _citizen_scale_base: float = 0.21
+var _cur_cit_scale: float = 0.13125
 var _cit_pos: PackedVector2Array = PackedVector2Array()
 var _cit_target: PackedVector2Array = PackedVector2Array()
 var _cit_cur_cell: PackedInt32Array = PackedInt32Array()
@@ -57,8 +67,12 @@ var _cit_time_accum: float = 0.0
 var _cit_rng_state: int = 20260423
 
 var _cell_world_pos: PackedVector2Array = PackedVector2Array()
+var _cell_sort_y: PackedFloat32Array = PackedFloat32Array()
+var _cell_ranks: PackedInt32Array = PackedInt32Array()
+var _cell_key_to_idx: Dictionary = {}
 var _cell_neighbors: Array = [] # Array of PackedInt32Array
 var _cur_sprite_scale: float = 0.625
+var _last_origin_y: float = -488.0
 
 
 func _init() -> void:
@@ -217,6 +231,7 @@ func _init_citizen_pool() -> void:
 	_cit_anim_fps = float(maxi(1, int(cc.get("anim_fps", 6))))
 	_citizen_scale_base = base_h / maxf(1.0, float(crop_h))
 	_citizen_feet_offset_y = -float(crop_h) * 0.96
+	_citizen_half_w = -float(frame_w) * 0.5
 
 	_citizen_frames.clear()
 	var sheet_tex: Texture2D = _assets.get_texture(sheet_key) if _assets != null else null
@@ -374,11 +389,174 @@ func _breeze_material_for(asset_key: String, phase_seed: float) -> ShaderMateria
 	return null
 
 
+static func compute_kahn_dag_sort_ranks(static_rects: Array, cell_rects: Array) -> Dictionary:
+	## 為所有靜態建築/城牆/景觀與可步行格建立螢幕水平投影重疊的嚴格遮擋 DAG，
+	## 以確定性 Kahn 拓撲排序計算整數層級 topo_rank（僅於進城/變更時執行一次）。
+	var n_stat: int = static_rects.size()
+	var n_cell: int = cell_rects.size()
+	var total: int = n_stat + n_cell
+	var x0 := PackedInt32Array()
+	var y0 := PackedInt32Array()
+	var x1 := PackedInt32Array()
+	var y1 := PackedInt32Array()
+	var u0 := PackedInt32Array()
+	var u1 := PackedInt32Array()
+	var depth_key := PackedInt32Array()
+	x0.resize(total)
+	y0.resize(total)
+	x1.resize(total)
+	y1.resize(total)
+	u0.resize(total)
+	u1.resize(total)
+	depth_key.resize(total)
+
+	for i in range(n_stat):
+		var r: Array = static_rects[i] as Array
+		var ax0: int = int(r[0])
+		var ay0: int = int(r[1])
+		var ax1: int = int(r[2])
+		var ay1: int = int(r[3])
+		x0[i] = ax0
+		y0[i] = ay0
+		x1[i] = ax1
+		y1[i] = ay1
+		u0[i] = ax0 - ay1
+		u1[i] = ax1 - ay0
+		depth_key[i] = ax1 + ay1
+	for j in range(n_cell):
+		var idx: int = n_stat + j
+		var cr: Array = cell_rects[j] as Array
+		var cx0: int = int(cr[0])
+		var cy0: int = int(cr[1])
+		var cx1: int = int(cr[2])
+		var cy1: int = int(cr[3])
+		x0[idx] = cx0
+		y0[idx] = cy0
+		x1[idx] = cx1
+		y1[idx] = cy1
+		u0[idx] = cx0 - cy1
+		u1[idx] = cx1 - cy0
+		depth_key[idx] = cx1 + cy1
+
+	# 依螢幕水平投影左界 u0 升冪排序，將遮擋偏序掃描從 O(N^2) 壓至局部掃描
+	var order: Array[int] = []
+	order.resize(total)
+	for i in range(total):
+		order[i] = i
+	order.sort_custom(func(a: int, b: int) -> bool:
+		if u0[a] != u0[b]:
+			return u0[a] < u0[b]
+		if depth_key[a] != depth_key[b]:
+			return depth_key[a] < depth_key[b]
+		return a < b
+	)
+
+	var adj: Array = []
+	adj.resize(total)
+	for i in range(total):
+		adj[i] = PackedInt32Array()
+	var indeg := PackedInt32Array()
+	indeg.resize(total)
+
+	for p in range(total):
+		var a: int = order[p]
+		var au1: int = u1[a]
+		var ax0: int = x0[a]
+		var ay0: int = y0[a]
+		var ax1: int = x1[a]
+		var ay1: int = y1[a]
+		for q in range(p + 1, total):
+			var b: int = order[q]
+			if u0[b] >= au1:
+				break
+			var bx0: int = x0[b]
+			var by0: int = y0[b]
+			var bx1: int = x1[b]
+			var by1: int = y1[b]
+			# 矩形重疊時不建邊（如城門覆蓋 pass_cells）確保無環
+			if (ax1 <= bx0 and ay0 < by1) or (ay1 <= by0 and ax0 < bx1):
+				var la: PackedInt32Array = adj[a] as PackedInt32Array
+				la.append(b)
+				adj[a] = la
+				indeg[b] += 1
+			elif (bx1 <= ax0 and by0 < ay1) or (by1 <= ay0 and bx0 < ax1):
+				var lb: PackedInt32Array = adj[b] as PackedInt32Array
+				lb.append(a)
+				adj[b] = lb
+				indeg[a] += 1
+
+	# 確定性 Kahn 拓撲排序（同批以 depth_key、節點索引穩定破平）
+	var ranks := PackedInt32Array()
+	ranks.resize(total)
+	var ready: Array[int] = []
+	for i in range(total):
+		if indeg[i] == 0:
+			ready.append(i)
+	var visited := PackedByteArray()
+	visited.resize(total)
+	var cur_rank: int = 0
+	var placed: int = 0
+	var head: int = 0
+	while head < ready.size():
+		var batch_end: int = ready.size()
+		var batch: Array[int] = []
+		for bi in range(head, batch_end):
+			batch.append(ready[bi])
+		head = batch_end
+		batch.sort_custom(func(a: int, b: int) -> bool:
+			if depth_key[a] != depth_key[b]:
+				return depth_key[a] < depth_key[b]
+			return a < b
+		)
+		for u in batch:
+			if visited[u] != 0:
+				continue
+			visited[u] = 1
+			ranks[u] = cur_rank
+			cur_rank += 1
+			placed += 1
+			var nbrs: PackedInt32Array = adj[u] as PackedInt32Array
+			for v in nbrs:
+				indeg[v] -= 1
+				if indeg[v] == 0:
+					ready.append(v)
+
+	# 極端循環防呆：若有未訪節點，按等角 depth_key 穩定補齊
+	if placed < total:
+		var rem: Array[int] = []
+		for i in range(total):
+			if visited[i] == 0:
+				rem.append(i)
+		rem.sort_custom(func(a: int, b: int) -> bool:
+			if depth_key[a] != depth_key[b]:
+				return depth_key[a] < depth_key[b]
+			return a < b
+		)
+		for u in rem:
+			ranks[u] = cur_rank
+			cur_rank += 1
+
+	var static_ranks := PackedInt32Array()
+	static_ranks.resize(n_stat)
+	for i in range(n_stat):
+		static_ranks[i] = ranks[i]
+	var cell_ranks := PackedInt32Array()
+	cell_ranks.resize(n_cell)
+	for j in range(n_cell):
+		cell_ranks[j] = ranks[n_stat + j]
+	return {
+		"static_ranks": static_ranks,
+		"cell_ranks": cell_ranks,
+		"had_cycle": placed < total,
+	}
+
+
 func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg_id: String) -> void:
 	if _ysort_root == null or _assets == null:
 		return
 	var g_scale: float = float(sprite_scale_permille) / 1000.0
 	_cur_sprite_scale = g_scale
+	_cached_draw_items = draw_items
 	var needed: int = draw_items.size()
 	while _bldg_pool.size() < needed:
 		var sp := Sprite2D.new()
@@ -388,6 +566,14 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		_ysort_root.add_child(sp)
 		_bldg_pool.append(sp)
 		_bldg_item_ids.append("")
+
+	_bldg_anchors.resize(needed)
+	_bldg_scales.resize(needed)
+	_bldg_ax.resize(needed)
+	_bldg_ay.resize(needed)
+	_bldg_subs.resize(needed)
+	_bldg_sort_y.resize(needed)
+	_bldg_ranks.resize(needed)
 
 	var smoke_idx: int = 0
 	var max_smoke: int = _smoke_pool.size()
@@ -400,6 +586,7 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		if t == null:
 			sp.visible = false
 			_bldg_item_ids[i] = ""
+			_bldg_scales[i] = 0.0
 			continue
 		var cfg: Dictionary = item["cfg"] as Dictionary
 		var sc: float = (float(cfg["scale_num"]) / float(cfg["scale_den"])) * g_scale
@@ -410,6 +597,14 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		var sub_ord: int = int(item.get("sub", 10))
 		var bid: String = String(item.get("bldg_id", ""))
 
+		_bldg_anchors[i] = anchor
+		_bldg_scales[i] = sc
+		_bldg_ax[i] = ax
+		_bldg_ay[i] = ay
+		_bldg_subs[i] = sub_ord
+		_bldg_sort_y[i] = anchor.y + float(sub_ord) * 0.01
+		_bldg_ranks[i] = i
+
 		sp.texture = t
 		sp.offset = Vector2(-ax, -ay)
 		sp.position = Vector2(anchor.x, anchor.y + float(sub_ord) * 0.01)
@@ -419,7 +614,7 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		sp.visible = true
 		_bldg_item_ids[i] = bid
 
-		# 掛載窯爐／灶火建築煙囪淡煙（取自純整數 city_interior_vfx.json）
+		# 掛載窯爐／灶火建築煙囪淡煙（嚴格錨定真實世界座標 anchor，不受 Y-Sort 偏移影響）
 		if smoke_idx < max_smoke and _smoke_emitters_cfg.has(key):
 			var offsets: Array = _smoke_emitters_cfg[key] as Array
 			for off_v in offsets:
@@ -449,6 +644,22 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		cp_off.visible = false
 
 
+func _apply_static_sort_y(i: int, sort_y: float) -> void:
+	var sp: Sprite2D = _bldg_pool[i]
+	if i >= _bldg_scales.size():
+		return
+	var sc: float = _bldg_scales[i]
+	if sc <= 0.0001:
+		return
+	var anchor: Vector2 = _bldg_anchors[i]
+	var ax: float = _bldg_ax[i]
+	var ay: float = _bldg_ay[i]
+	var delta_y: float = sort_y - anchor.y
+	sp.position = Vector2(anchor.x, sort_y)
+	sp.offset = Vector2(-ax, -ay - delta_y / sc)
+	_bldg_sort_y[i] = sort_y
+
+
 func update_hovered_building(hovered_bldg_id: String) -> void:
 	for i in range(_bldg_pool.size()):
 		var sp: Sprite2D = _bldg_pool[i]
@@ -467,8 +678,9 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 	var pop_per: int = maxi(1, int(cc.get("pop_per_citizen", 80)))
 	var desired: int = clampi(int(population / pop_per), min_act, mini(max_act, _citizen_pool.size()))
 	_cit_active = desired
+	_last_origin_y = float(tpl.get("origin_y", -488))
 
-	# 建置可步行路網圖（道路＋廣場＋駁岸）
+	# 建置可步行路網圖（道路＋廣場＋駁岸；G25 排除古井／松柳等 1×1 實體景觀格）
 	var walkable: Dictionary = {}
 	var plaza_map: Dictionary = tpl.get("plaza_reserved", {}) as Dictionary
 	var quay_map: Dictionary = tpl.get("quay_cells", {}) as Dictionary
@@ -478,20 +690,70 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		walkable[int(pk_v)] = true
 	for qk_v in quay_map.keys():
 		walkable[int(qk_v)] = true
+	# 排除廣場與道路上之實體景觀物件格（避免市民穿過古井或樹幹）
+	for pp_v in (tpl.get("plaza_props", []) as Array):
+		var pp: Dictionary = pp_v
+		var px0: int = int(pp.get("gx", 0))
+		var py0: int = int(pp.get("gy", 0))
+		var pw: int = int(pp.get("w", 1))
+		var ph: int = int(pp.get("h", 1))
+		for dy in range(ph):
+			for dx in range(pw):
+				walkable.erase(((py0 + dy) << 16) | ((px0 + dx) & 0xFFFF))
+	for item_v in _cached_draw_items:
+		var it: Dictionary = item_v
+		var ikind: String = String(it.get("kind", ""))
+		if ikind == "prop" or ikind == "foliage":
+			var gx0_p: int = int(it.get("gx0", 0))
+			var gy0_p: int = int(it.get("gy0", 0))
+			var gx1_p: int = int(it.get("gx1", gx0_p + 1))
+			var gy1_p: int = int(it.get("gy1", gy0_p + 1))
+			for cy_p in range(gy0_p, gy1_p):
+				for cx_p in range(gx0_p, gx1_p):
+					walkable.erase((cy_p << 16) | (cx_p & 0xFFFF))
 
 	var keys: Array = walkable.keys()
 	keys.sort()
-	var key_to_idx: Dictionary = {}
+	_cell_key_to_idx.clear()
 	var cell_cnt: int = keys.size()
 	_cell_world_pos.resize(cell_cnt)
+	_cell_sort_y.resize(cell_cnt)
+	_cell_ranks.resize(cell_cnt)
 	_cell_neighbors.clear()
 	_cell_neighbors.resize(cell_cnt)
+	var cell_rects: Array = []
+	cell_rects.resize(cell_cnt)
 	for i in range(cell_cnt):
 		var k: int = int(keys[i])
-		key_to_idx[k] = i
+		_cell_key_to_idx[k] = i
 		var gx: int = k & 0xFFFF
 		var gy: int = k >> 16
 		_cell_world_pos[i] = _grid_to_world_tpl(tpl, float(gx) + 0.5, float(gy) + 0.5)
+		cell_rects[i] = [gx, gy, gx + 1, gy + 1]
+
+	# G25：靜態建築/城牆/景觀與所有步行格一次性 Kahn DAG 拓撲排序＋零像素位移補償
+	var stat_rects: Array = []
+	var n_stat: int = _cached_draw_items.size()
+	stat_rects.resize(n_stat)
+	for si in range(n_stat):
+		var sit: Dictionary = _cached_draw_items[si] as Dictionary
+		if sit.has("gx0") and sit.has("gx1"):
+			stat_rects[si] = [int(sit["gx0"]), int(sit["gy0"]), int(sit["gx1"]), int(sit["gy1"])]
+		else:
+			var gx_f: int = int(sit.get("gx", 0))
+			var gy_f: int = int(sit.get("gy", 0))
+			stat_rects[si] = [gx_f - 1, gy_f - 1, gx_f, gy_f]
+	var dag: Dictionary = compute_kahn_dag_sort_ranks(stat_rects, cell_rects)
+	var s_ranks: PackedInt32Array = dag["static_ranks"] as PackedInt32Array
+	var c_ranks: PackedInt32Array = dag["cell_ranks"] as PackedInt32Array
+	_bldg_ranks = s_ranks
+	_cell_ranks = c_ranks
+	for si in range(mini(n_stat, _bldg_pool.size())):
+		var tie_sub: int = _bldg_subs[si] if si < _bldg_subs.size() else 10
+		var sy: float = _last_origin_y + float(s_ranks[si]) * 4.0 + float(tie_sub) * 0.01
+		_apply_static_sort_y(si, sy)
+	for ci_r in range(cell_cnt):
+		_cell_sort_y[ci_r] = _last_origin_y + float(c_ranks[ci_r]) * 4.0 + 0.50
 
 	for i in range(cell_cnt):
 		var k2: int = int(keys[i])
@@ -503,11 +765,12 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 			var nx: int = gx2 + int(ov[0])
 			var ny: int = gy2 + int(ov[1])
 			var nk: int = (ny << 16) | (nx & 0xFFFF)
-			if key_to_idx.has(nk):
-				nbrs.append(int(key_to_idx[nk]))
+			if _cell_key_to_idx.has(nk):
+				nbrs.append(int(_cell_key_to_idx[nk]))
 		_cell_neighbors[i] = nbrs
 
 	var c_sc: float = _citizen_scale_base * (float(sprite_scale_permille) / 1000.0)
+	_cur_cit_scale = maxf(0.001, c_sc)
 	if cell_cnt == 0:
 		for ci in range(_citizen_pool.size()):
 			_citizen_pool[ci].visible = false
@@ -529,9 +792,16 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 			var next_i: int = _pick_next_cell(cur_i, -1)
 			_cit_target_cell[ci] = next_i
 			_cit_target[ci] = _cell_world_pos[next_i]
-		sp.scale = Vector2(c_sc, c_sc)
-		sp.position = _cit_pos[ci]
-		var target_dx: float = _cit_target[ci].x - _cit_pos[ci].x
+		sp.scale = Vector2(_cur_cit_scale, _cur_cit_scale)
+		var tgt_i: int = _cit_target_cell[ci]
+		var cit_sort_y: float = _cell_sort_y[cur_i]
+		if tgt_i >= 0 and tgt_i < cell_cnt:
+			cit_sort_y = maxf(cit_sort_y, _cell_sort_y[tgt_i])
+		var pos_c: Vector2 = _cit_pos[ci]
+		var dy_c: float = cit_sort_y - pos_c.y
+		sp.position = Vector2(pos_c.x, cit_sort_y)
+		sp.offset = Vector2(_citizen_half_w, _citizen_feet_offset_y - dy_c / _cur_cit_scale)
+		var target_dx: float = _cit_target[ci].x - pos_c.x
 		sp.flip_h = (target_dx < -0.1)
 		if not _citizen_frames.is_empty():
 			var role_arr: Array = _citizen_frames[_cit_role[ci]] as Array
@@ -564,6 +834,8 @@ func update_citizens(delta: float) -> void:
 	var dt: float = minf(delta, 0.08)
 	_cit_time_accum += dt
 	var frame_step: float = _cit_anim_fps * dt
+	var cell_cnt: int = _cell_sort_y.size()
+	var inv_c_sc: float = 1.0 / _cur_cit_scale
 	for i in range(_cit_active):
 		var sp: Sprite2D = _citizen_pool[i]
 		if not sp.visible:
@@ -592,11 +864,53 @@ func update_citizens(delta: float) -> void:
 			pos.y += dy * inv_d * step_dist
 			sp.flip_h = (dx < -0.1)
 		_cit_pos[i] = pos
-		sp.position = pos
+		var ci_now: int = _cit_cur_cell[i]
+		var ci_tgt: int = _cit_target_cell[i]
+		var cit_sort_y: float = pos.y
+		if ci_now >= 0 and ci_now < cell_cnt:
+			cit_sort_y = _cell_sort_y[ci_now]
+			if ci_tgt >= 0 and ci_tgt < cell_cnt:
+				cit_sort_y = maxf(cit_sort_y, _cell_sort_y[ci_tgt])
+		var delta_y: float = cit_sort_y - pos.y
+		sp.position = Vector2(pos.x, cit_sort_y)
+		sp.offset = Vector2(_citizen_half_w, _citizen_feet_offset_y - delta_y * inv_c_sc)
 		var ph: float = _cit_phase[i] + frame_step
 		_cit_phase[i] = ph
 		var role_arr: Array = _citizen_frames[_cit_role[i]] as Array
 		sp.texture = role_arr[int(ph) % role_arr.size()] as Texture2D
+
+
+func get_cell_sort_y(gx: int, gy: int) -> float:
+	var ck: int = (gy << 16) | (gx & 0xFFFF)
+	if not _cell_key_to_idx.has(ck):
+		return NAN
+	var idx: int = int(_cell_key_to_idx[ck])
+	return _cell_sort_y[idx] if idx >= 0 and idx < _cell_sort_y.size() else NAN
+
+
+func is_cell_walkable(gx: int, gy: int) -> bool:
+	return _cell_key_to_idx.has((gy << 16) | (gx & 0xFFFF))
+
+
+func get_bldg_sort_info(bldg_id: String) -> Dictionary:
+	for i in range(mini(_bldg_item_ids.size(), _bldg_pool.size())):
+		if _bldg_item_ids[i] == bldg_id and _bldg_pool[i].visible:
+			var sp: Sprite2D = _bldg_pool[i]
+			var anchor: Vector2 = _bldg_anchors[i]
+			var sc: float = _bldg_scales[i]
+			var ax: float = _bldg_ax[i]
+			var ay: float = _bldg_ay[i]
+			var rendered_anchor_y: float = sp.position.y + (ay + sp.offset.y) * sc
+			return {
+				"sort_y": sp.position.y,
+				"anchor_y": anchor.y,
+				"rendered_anchor_y": rendered_anchor_y,
+				"pixel_err_y": absf(rendered_anchor_y - anchor.y),
+				"rank": _bldg_ranks[i] if i < _bldg_ranks.size() else -1,
+				"ax": ax,
+				"sc": sc,
+			}
+	return {}
 
 
 func flag_breeze_material() -> ShaderMaterial:
@@ -623,6 +937,7 @@ func get_stats() -> Dictionary:
 		"smoke_pool_size": _smoke_pool.size(),
 		"smoke_active_count": _active_smoke_count,
 		"bldg_pool_size": _bldg_pool.size(),
+		"walkable_cell_count": _cell_world_pos.size(),
 		"water_shader_ready": _water_shader != null and _water_mat != null,
 		"breeze_shader_ready": _breeze_shader != null,
 	}
