@@ -1475,3 +1475,47 @@
   1. `godot/tests/m6_ui_smoke_runner.gd`：G19 5× 下香港開局 `timber` 為 `225` 件，Day 1 下單鳥船不再觸發 `timber` 急單（僅 `hemp` `25` 件急單，且香港 `hemp = 0` Day 0 無法購得）。改於 Day 0 透過正式 `execute_warehouse_buy` 暫借超額木材保留 `92` 件（跨日後約 `80` 件，既觸發真實 `timber` 急單又維持合理市價低於急單出價，避免過度抽乾推升市價至 `22.13` 兩），驗證 1 件急單優先撮合扣減後再透過 `execute_warehouse_sell` 歸還市場；本地重跑 **`[PASS]`（`redlines=0`）**。
   2. `tools/visual/ui_snapshot_runner.gd`（`city_interior` `stress` 雙解析度留白率 `21.1%` / `22.3%` < `25%`；其餘 `190/192` 張全綠）：原在 1× 香港（`7` 棟）外加 `16` 棟建築，遇 G19 5× 香港開局 `27` 棟時膨脹至 `45` 棟。已移除重複硬塞的 `16` 棟，保留雙城牆、`2` 處施工中竹棚工地與完整營建模式 UI（共 `29` 棟，仍高於 1× 時代 `25` 棟）；待推送後由雲端視覺大滿貫確認留白率回復 `>= 25%`。
 - 第二輪 CI（`51491077596` / `51491077594`）：**`Godot CI` 全綠通過**，`Godot Visual & Full Regression CI` 達 **`191/192`** 通過，僅 `city_interior_1920x1080_stress.png` 留白率 **`24.9%`**（距 `25.0%` 僅差 `0.1%`；`2560x1440_stress` 已達 `26.0%` 通過）。已同步移除 `tools/visual/ui_snapshot_runner.gd` 中多餘的 `snap_site_1`（第 20 天香港本身已有 2 處真實 AI 竹棚工地），本地實拍復刻 `aesthetic_linter.py` 公式驗證 `1920x1080` **`25.55%`**、`2560x1440` **`26.58%`**，雙解析度皆穩過 `>= 25.0%`（並以 `view_file` 親眼確認畫面完整無重疊），推送後待雲端確認全綠。
+
+
+---
+
+## G20：試玩除錯與介面減法精修（全 14 項）
+
+- **分支**：`G20-Playtest-Polish-And-UI-Subtraction`（自 `G19-5x-Opening-Economy-And-Half-Wage` @ `bf7d922` 切出）
+- **新增 PNG**：`0` 張（維持 `337/337`、`0` 缺 import、`0` 白邊）
+- **凍結保護區修改**：`src/`、`tests/`、`data/`、`godot/core/`、`.github/`、`docs/reports/`、`godot/tests/golden/` 全程 **`0`** 修改
+
+### 三個 Slice 本地提交
+1. **Slice 1（`77575ee`）**：
+   - 大海圖拔除黃色底圈／同心圓環，5 階港口地標放大（`port_marker_px: 78 → 104`），補上實測 PNG 視覺中心校正（`PORT_CENTROID_OFFSETS_NORM`）、暖宣微亮托底暈與城名木牌右上狀態印章（設棧／急單／主政）；
+   - 金色十字羅盤選框嚴格綁定當前選中我方船隊即時座標（停泊或航行海上）；航行目的地僅提亮木牌，絕不雙重顯示；
+   - 城名木牌下方船隊摘要木牌改為動態緊湊垂直堆疊（`我方（N） → 商船（N） → 海寇（N）`，`5px` 微間距）；
+   - 根治九宮格朱絲框左右／上下模糊霧化：`asset_provider.gd` 對具切片邊距之 UI 貼圖停用並清除 mipmaps，且 `UIPaperGridFrame` 採 `TEXTURE_FILTER_LINEAR`；
+   - `new_game_setup_modal.gd` 鎖定左欄寬度、特產改緊湊小圖示槽（懸停顯示貨名）、固定駁船警告與錯誤提示高度、拉開底注間距 `10px`；
+   - `UIPaperGridFrame.fit_compact_to_width()` 收緊短內容自適應浮窗（`DepartureConfirmPopup`、`PortInfoPopup`、急單浮窗）。
+2. **Slice 2（`50becc3`）**：
+   - `market_trade_modal.gd` 右半欄 4 框併為 3 框，`price_trend_chart.gd` 折線圖拉高至 `170px+` 並補滑鼠懸停當日價格浮窗，產業定位／特產產地收折至名稱旁「詳」懸停浮窗，`MarketModalFrame` 緊湊收斂至 `1080p` 視口內零溢位；
+   - `accounting_modal.gd` 第 4／5 分頁捲動區設 `SIZE_EXPAND_FILL` 向下延伸並新增 `_snap_rank_scroll_height()` 依整列行高自動切齊，徹底消除 `scroll_bottom_half_clip`；
+   - 天下商號榜／海疆港誌補 `區間：`／直立分隔／`排序：`／`▼` 指示，「本號位列：第 N 名（共 M 家）」；徹底拆欄（`母港`／`所屬商圈`／`船數`／`總艙容`／圖示置中表頭 `商棧`・`工坊`・`民居`；港誌 `港名`／`所屬商圈`／`水深`／`船塢`／`特產` 橫排 `22×22` 小圖示＋浮窗）；清理非單位 `/` 與 `·` 拼接；
+   - `GameSession` 集中剝離 8 種船型顯示名括號註解（零修改 `data/ships.json`）；`macro_stats_table_view.gd` 補迷霧口徑提示卡。
+3. **Slice 3（`852be28`）**：
+   - 核實淺水鳥船靠淺／深港駁船費恆為 `0.00`、駁船加時恆為 `0` tick；將籠統「整備／整備中」細分為 **`靠港裝卸`／`駁船轉運`／`船塢修繕`** 三態並補倒數浮窗（保留分頁標題「後勤整備與巡航日誌」）；
+   - `auto_route_modal.gd` 四項升級：「一鍵加入非特產」補齊全 20 項活躍商品中之全部非本站特產（自動去重、預設自動賣出）；強制單站單貨唯一一列（已加入者置灰禁用標「已加入」）；補「自動買入／賣出」淺白懸停浮窗；移除左下角舊城市下拉選單與新增鈕，改留「點擊海圖港口即可加入航點」淡墨提示；
+   - 新增純 UI 層無損持久化「船隊題名」改名（`fleet_sidebar.gd`、`auto_route_modal.gd`、`shipyard_modal.gd` 原地「題名」銅鈕＋`LineEdit` 上限 10 字、留空還原預設番號、聚焦時攔截反引號／空白鍵／`F`／`1~3`），存於 `ui_session_state["fleet_custom_names"]` 並於讀檔時清理孤兒鍵（零觸碰 `godot/core/`）；
+   - `UIPaperGridFrame.fit_compact_to_width()` 補換行 `Label` 寬度＋`update_minimum_size()` 強制重算，根治 `DepartureConfirmFrame` 首開偶發暴衝至 `817px`。
+
+### 已執行並通過（本地）
+- `tools/visual/check_strict_json.gd`：**`PASS (19/19 files)`** 零浮點 JSON。
+- `python3 scripts/gen_godot_golden.py --check`：**`31/31` 份黃金檔一致**。
+- `godot/tests/golden_runner.gd`：**`[PASS] 全部 413011 項檢查通過`（0 diff）**。
+- `tools/visual/ui_asset_and_code_audit.py`：**`337/337` PNG、`0` missing import、`0` 白邊**。
+- `tools/visual/frame_stress_sheet.py`：**`rendered=25, pending=0`**。
+- `tools/visual/verify_maritime_network.py`：**`ports=18 chokepoints=13 lanes=59 crossings=0 errors=0`**。
+- 雙解析度三態視覺閘門（15 場景 × `1920x1080,2560x1440` × `empty,normal,stress`）：**`captured=90 failures=0`、`breaches=0 overlaps=0 clips=0 vp_overflows=0`、`pass=90 fail=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`**；並以 `view_file` 親眼檢視關鍵實機 PNG 與 `_xray.png`。
+- 新增 `godot/tests/g20_playtest_polish_and_ui_subtraction_smoke.gd`：**`[PASS]`**。
+- 關聯煙霧回歸通過：`m6_batch1`、`m6_batch2`、`m6_batch3`、`g6b_batch1`（solo）、`g6b_batch2`、`g7a_batch2`、`g7b_batch2`、`g7b_batch3`、`g7c_batch3`、`g9b_batch3`、`g9c_stage3`、`g9d_stage4`、`g12`（`210/210`）、`g15`、`m6_ui_smoke_runner.gd`（全數 CI 列管項目通過）。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`396` 行）。
+
+### 既有非 CI 舊測試基線備註與微瑕觀察
+- `g11_playtest_ux_fixes_smoke.gd`（`1/54` 失敗：`預設買入量應介於 15..30 件`）與 `g13_autoroute_map_and_perf_smoke.gd`（`2/48` 失敗：舊字樣 `格/件`／`佔 X 格`）皆為 G15 改為 `ACTION_MODE_AUTO` 與 `預估 X 件（Y 格）` 前之舊測試斷言，且不在 GitHub Actions CI 清單內，本階段維持不改以免越權擴大變更範圍。
+- `view_file` 目視發現既有小字形缺陷：`MingTradeKai-Regular` 缺 `⇄` 字形，造成 `game_session.gd:8794` 預設自動航線名 `香港⇄月港` 顯示小方框（粗體通道頁籤正常）；可於後續獨立微修處理。
