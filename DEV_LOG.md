@@ -1565,3 +1565,44 @@
 - `test_g15_scene_a` 與 `g15` 原斷言 `other_hold_share_pct >= 15`，在 G21 廢除均分後首港（福船 `300` 格）因月港糖需求僅 `28` 格加 `15` 緩衝得 `14%`，已依 G21 彈性留艙不變量更新斷言。
 - `g21` 測試撰寫期間修正 `_reveal_port`（改用 `world._world_ctx` 呼叫 `on_fleet_arrival`）、`stocks_by_good` 欄位名稱、起運港由茶特產月港改為非特產香港，以及 M7-3 檢查時機。
 - 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+
+---
+
+## 2026-12-24｜G22 城景 80×40 棋盤擴容、雙向營建核心與 9 張新圖入冊
+
+### 討論與範圍邊界
+- 直接基於製作人預推 9 張 PNG（`ed60179`）之分支 `G22-City-Grid-80x40-And-Rotation-Core` 執行；維持 5 項 G23 範圍外項目（碼頭 NPC 船、動態水墨水面 Shader、市民／煙囪粒子／微風 Shader、4 鄰格位元遮罩路口拼接、逐段竹棚架城牆視覺）不動。
+- 凍結保護區（`data/world_map.json`、`ships.json`、`goods.json`、`recipes.json`、`consumption.json`、`economy_rules.json`、`.github/**`、`docs/reports/**`）維持 **0 修改**。
+
+### 實際進度
+- **Slice 1（資產註冊＋80×40 三模板重算＋雙端城建核心）**：
+  - 於 `godot/ui/config/ui_theme_palette.json` 新增登錄 `CTY_055`～`CTY_063` 共 9 張 PNG（僅增 90 行），資產總表達成 **`346 / 346`、0 孤兒、0 缺失、0 慘白殘邊**。
+  - 新增確定性產生器 `scripts/gen_city_grid_templates.py`，重算並鏡像同步 `data/city_grid_templates.json` 與 `godot/config/city_grid_templates.json`（純整數零浮點）：`canvas_width: 3200`、`canvas_height: 2400`、`tile_w: 80`、`tile_h: 40`、`iso_step_x: 40`、`iso_step_y: 20`、`origin_x: 1600`、`origin_y: -488`、`cols: 74`、`rows: 74`、`sprite_scale_permille: 625`、`ward_net_w: 4`、`ward_net_h: 6`、`ward_period_x: 5`、`ward_period_y: 7`。
+  - 泊位 `moored_ship_berths` 擴充至 **8 席**並寫入朝陸 `heading`（`DeepBay_SW` / `ShallowRiver_SW` → `NE`；`DeepBay_SE` → `NW`）。
+  - 城牆環線 `wall_rings`（內城 `82` 格、外郭 `115` 格）按順時針連續序列排序（相鄰曼哈頓距離恆為 `1`），核心層提供 `wall_ring_cells` / `wall_ring_index_of` 純整數查詢。
+  - Python `src/silver_sim/city_grid.py` 與 Godot `godot/core/world/city_grid.gd`（及 `world.gd` 橋接）1:1 同步實作建築 `facing`（`SW` / `SE`，舊檔缺欄預設回退 `SW`）、門位導向 A* 鋪路（正門優先，遇田字／封閉里坊遮擋自動回退開放側翼邊緣保證可達）、動態 `dock_anchor` 商棧偏岸距離與確定性 AI 自動朝向；正規重封黃金檔（僅 `m0_smoke.json` 雜湊更新，其餘 30 份 0 變動）。
+- **Slice 2（城內景 80×40 表現層、`R` 鍵旋轉營建與泊位船頭朝陸）**：
+  - `godot/ui/world_map/city_interior_view.gd` 讀取模板 `sprite_scale_permille`（`625‰`）等比縮放建築／地磚／城牆／地標偏移與停泊船隻尺寸，建築與預覽殘影依 `facing == "SE"` 翻轉 `flip_h`，停泊玩家船隊讀取泊位 `heading`（最多 8 席）。
+  - 新增 `BtnRotateCityBuildFacing`（`轉向：朝西南` / `轉向：朝東南`，字級 `14px`）與 `world_map_screen.gd` `KEY_R` 快捷鍵（含 `LineEdit` / `TextEdit` 聚焦防搶鍵保護），並透過 `game_session.gd` 貫穿 `facing` 參數。
+
+### 三套模板實測容量（80×40・74×74・可見畫布內）
+- `DeepBay_SW`：`land_vis = 3,443`、可見嚴格里坊 `2×2` 槽位 **`466` 座**（全圖 `594+` 座、貪婪 `666` 座）、8 席泊位 `heading = NE`、`ward_phase = (31, 30)`。
+- `DeepBay_SE`：`land_vis = 3,443`、可見嚴格里坊 `2×2` 槽位 **`463` 座**（全圖 `590+` 座、貪婪 `665` 座）、8 席泊位 `heading = NW`、`ward_phase = (33, 30)`。
+- `ShallowRiver_SW`：`land_vis = 3,443`、可見嚴格里坊 `2×2` 槽位 **`466` 座**（全圖 `594+` 座、貪婪 `666` 座）、8 席泊位 `heading = NE`、`ward_phase = (31, 30)`。
+
+### 已執行並通過（本地）
+- `PYTHONPATH=src pytest -v tests/test_city_grid.py`：**7/7 通過**；完整 `PYTHONPATH=src pytest -q`：**319 passed in 381.12s**。
+- Python ↔ Godot `city_grid` 雙端對拍（三模板選址＋朝向＋SW/SE 門位 A*＋田字側翼回退）：**`0 diff`**。
+- `PYTHONPATH=src python3 scripts/gen_godot_golden.py` 與 `--check`：**31/31 份黃金檔一致**（僅 `m0_smoke.json` 模板雜湊更新）。
+- `godot/tests/golden_runner.gd`：**`[PASS] 全部 413011 項檢查通過`（0 diff）**。
+- `godot/tests/g22_city_grid_80x40_and_rotation_smoke.gd`：**`PASS (668 checks, 0 failures)`**；`g17a`、`g17b`、`g6b_batch1`（存檔 `1,614,614 bytes`）、`g21`（`69/69`）、`m6_ui_smoke_runner.gd`（`redlines=0`）全數通過。
+- `tools/visual/check_strict_json.gd`：**`PASS (19/19 files)`**；GDScript 三引號 **`0`** 處。
+- `tools/visual/ui_asset_and_code_audit.py`：**`346 / 346` PNG、`0` 孤兒、`0` 慘白殘邊**；`frame_stress_sheet.py`：**`rendered=25, pending=0`**。
+- 雙解析度三態視覺 X 光閘門（`city_interior,world_map_hud` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **12 張**）：**`pass=12 fail=0`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、6/6 YES**；`city_interior` 1080p `stress` 留白率 **`37.5%`**（1440p **`38.8%`**），並以 `view_file` 親眼複驗原圖與 `_xray.png`。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`399` 行）。
+
+### 踩坑與誠實紀律
+- 實作期間曾對 `src/silver_sim/city_grid.py` 同時發出兩次平行編輯，導致 `PlacementPlan.facing` 與 `place_building` 參數一度遺失，已於 `pytest` 捕捉後立即修復並重新通過。
+- Godot `PortCityGridState` 內部類別初次呼叫外層 `normalize_facing()` 觸發解析錯誤，已修正為內聯三元，並重跑 `g22`、`g17a`、`g17b`、`golden_runner`、`g6b_batch1` 確認零錯誤。
+- 首次視覺 X 光閘門捕捉 `BtnRotateCityBuildFacing` 按鈕字級 `13px < 14px`（互動按鈕下限）導致 `stress` 態 `5/6`；已提升至 `14px`（寬 `138px`）並重跑 12 張閘門全數 `PASS (6/6)`。
+- 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
