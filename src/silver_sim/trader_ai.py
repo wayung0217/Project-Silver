@@ -1947,10 +1947,16 @@ def capture_live_city_intel(
 
     local_prod = city.active_daily_production_by_good
     active_ws_counts = city.active_workshop_counts_by_good
-    sats_int = {
-        cls.value: frac.numerator // frac.denominator
-        for cls, frac in city.satisfactions.items()
-    }
+    raw_sats = getattr(city, "satisfactions", None)
+    sats_int: dict[str, int] | None = (
+        {
+            cls.value: frac.numerator // frac.denominator
+            for cls, frac in raw_sats.items()
+        }
+        if raw_sats is not None
+        else None
+    )
+    raw_total_beds = getattr(city, "total_beds", None)
 
     return CityMarketIntel(
         city_id=city_id,
@@ -1967,7 +1973,7 @@ def capture_live_city_intel(
         local_daily_production=local_prod,
         total_population=city.total_population,
         active_workshop_counts_by_good=active_ws_counts,
-        total_beds=city.total_beds,
+        total_beds=raw_total_beds,
         class_satisfactions_int=sats_int,
         is_unknown_fallback=False,
     )
