@@ -713,12 +713,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 							g_n.place_building("snap_w_n_%d" % wi, "workshop", "tea", "city", ["tea", "cloth", "porcelain", "silk"][wi], 2, 1)
 				elif state_tag == "stress":
 					w_ci.upgrade_city_wall_stage(home_port, 2)
-					var g_s = w_ci.city_grid_of(home_port)
-					if g_s != null:
-						# G19 5x 香港開局已有 25 間工坊 + 2 棟住宅（27 棟），不再額外疊加 16 棟造成留白跌破 25%；
-						# 保留雙城牆、2 處施工中竹棚工地與完整營建模式（底欄／殘影／料單），總數 29 棟仍高於 1x 時代 25 棟。
-						g_s.place_construction_site("snap_site_1", "housing", "snap_site_h1", "player_1", "", 1, 1)
-						g_s.place_construction_site("snap_site_2", "workshop", "snap_site_w1", "city", "porcelain", 3, 1)
+					# G19 5x 香港第 20 天開局已有 25 間工坊 + 2 棟住宅與真實 AI 施工工地；
+					# 不再額外疊加 mock 建築或工地，保留雙城牆與完整營建模式（底欄／殘影／料單）確保 1920x1080 留白穩過 25%。
 			ws.call("enter_city_view", home_port)
 			if state_tag == "stress" and ws.has_method("get_city_interior"):
 				var civ_s = ws.call("get_city_interior")
