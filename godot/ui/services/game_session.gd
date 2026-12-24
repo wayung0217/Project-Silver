@@ -479,7 +479,8 @@ func get_setup_catalog() -> Dictionary:
 		var det_int: int = BigFrac.floor_int(det_v as Array) if det_v is Array else 0
 		ships_out.append({
 			"ship_type_id": String(st["ship_type_id"]),
-			"name_zh": String(st["name_zh_tw"]),
+			"name_zh": strip_ship_name_parens(String(st["name_zh_tw"])),
+			"name_zh_full": String(st["name_zh_tw"]),
 			"cargo_capacity_text": _format_trimmed_big_frac(cap_bf, 0),
 			"speed_per_day_text": _format_trimmed_big_frac(spd_day_bf, 1),
 			"standard_crew": int(st.get("standard_crew", 0)),
@@ -684,7 +685,28 @@ func good_name_zh(good_id: String) -> String:
 	return String(g.get("name_zh_tw", good_id))
 
 
+static func strip_ship_name_parens(raw_name: String) -> String:
+	var s: String = raw_name.strip_edges()
+	var idx_fw: int = s.find("（")
+	var idx_hw: int = s.find("(")
+	var cut: int = -1
+	if idx_fw >= 0 and idx_hw >= 0:
+		cut = mini(idx_fw, idx_hw)
+	elif idx_fw >= 0:
+		cut = idx_fw
+	elif idx_hw >= 0:
+		cut = idx_hw
+	if cut > 0:
+		return s.substr(0, cut).strip_edges()
+	return s
+
+
 func ship_name_zh(ship_type_id: String) -> String:
+	var s: Dictionary = _ships_meta_by_id.get(ship_type_id, {})
+	return strip_ship_name_parens(String(s.get("name_zh_tw", ship_type_id)))
+
+
+func ship_name_tooltip_zh(ship_type_id: String) -> String:
 	var s: Dictionary = _ships_meta_by_id.get(ship_type_id, {})
 	return String(s.get("name_zh_tw", ship_type_id))
 
@@ -1814,7 +1836,7 @@ func build_accounting_report_data() -> Dictionary:
 	var ship_type_names: Dictionary = {}
 	for st_id_v in _ships_meta_by_id:
 		var st_id: String = String(st_id_v)
-		ship_type_names[st_id] = String((_ships_meta_by_id[st_id] as Dictionary).get("name_zh_tw", st_id))
+		ship_type_names[st_id] = strip_ship_name_parens(String((_ships_meta_by_id[st_id] as Dictionary).get("name_zh_tw", st_id)))
 
 	var fleet_mandate_roles: Dictionary = {}
 	var tai: Variant = _built.get("trader_ai", null)
@@ -2580,7 +2602,8 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		ship_rows.append({
 			"ship_id": String(sh.get("ship_id", "")),
 			"ship_type_id": stid,
-			"type_name_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
+			"type_name_zh": ship_name_zh(stid),
+			"type_name_tooltip_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
 			"crew_count": int(sh.get("crew_count", 0)),
 			"max_crew": int(st.get("max_crew", 0)),
 			"cannons": sh_cannons,
@@ -3364,6 +3387,8 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 			"owner_id": oid2,
 			"is_player": is_player,
 			"name_zh": player_display_name() if is_player else trader_short_name(oid2),
+			"home_port_zh": node_name_zh(home_pid) if not home_pid.is_empty() else NO_VALUE_DASH,
+			"circle_zh": city_trade_circle_name_zh(home_pid) if not home_pid.is_empty() else NO_VALUE_DASH,
 			"home_zh": ("%s／%s" % [node_name_zh(home_pid), city_trade_circle_name_zh(home_pid)]) if not home_pid.is_empty() else NO_VALUE_DASH,
 			"wealth_raw": wealth_raw,
 			"revenue_raw": rev_raw,
@@ -3391,8 +3416,10 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 		rd["wealth_text"] = format_money_raw(int(rd["wealth_raw"]), HUD_SILVER_DECIMALS)
 		rd["revenue_text"] = format_money_raw(int(rd["revenue_raw"]), HUD_SILVER_DECIMALS)
 		rd["net_text"] = format_signed_money_raw(int(rd["net_raw"]), HUD_SILVER_DECIMALS)
-		rd["fleet_text"] = "%s艘／%s格" % [format_int_comma(int(rd["ships"])), format_int_comma(int(rd["capacity"]))]
-		rd["assets_text"] = "棧%s／坊%s／居%s" % [str(rd["warehouses"]), str(rd["workshops"]), str(rd["housings"])]
+		rd["ship_count_text"] = format_int_comma(int(rd["ships"]))
+		rd["capacity_text"] = format_int_comma(int(rd["capacity"]))
+		rd["fleet_text"] = "%s艘 %s格" % [format_int_comma(int(rd["ships"])), format_int_comma(int(rd["capacity"]))]
+		rd["assets_text"] = "棧 %s 坊 %s 居 %s" % [str(rd["warehouses"]), str(rd["workshops"]), str(rd["housings"])]
 		if bool(rd["is_player"]):
 			p_rank = i + 1
 	var note: String = ""
@@ -3405,7 +3432,7 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 		"period_id": period_id,
 		"sort_key": sort_key,
 		"period_note": note,
-		"rank_text": "本號當前排名：第 %d / %d 名" % [p_rank, rows.size()],
+		"rank_text": "本號位列：第 %d 名（共 %d 家）" % [p_rank, rows.size()],
 	}
 	_merchant_cache_key = cache_key
 	return _merchant_cache
@@ -3444,9 +3471,12 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 		if sim == null:
 			continue
 		var tier: int = port_visibility_tier(cid)
-		var depth_zh: String = "深水港" if city_harbor_depth(cid) == "deep" else "淺水港"
+		var is_deep_p: bool = (city_harbor_depth(cid) == "deep")
+		var depth_zh: String = "深水港" if is_deep_p else "淺水港"
+		var depth_short: String = "深水" if is_deep_p else "淺水"
+		var spec_list: Array = city_specialty_goods_summary(cid)
 		var specs: PackedStringArray = PackedStringArray()
-		for sp_v in city_specialty_goods_summary(cid):
+		for sp_v in spec_list:
 			specs.append(String((sp_v as Dictionary).get("name_zh", "")))
 		var row: Dictionary = {
 			"city_id": cid,
@@ -3454,6 +3484,9 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 			"circle_zh": city_trade_circle_name_zh(cid),
 			"tier": tier,
 			"depth_zh": depth_zh,
+			"depth_short": depth_short,
+			"shipyard_short": UNKNOWN_PORT_LABEL,
+			"specialty_goods": spec_list,
 			"specialty_text": "、".join(specs) if not specs.is_empty() else NO_VALUE_DASH,
 			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
 			"has_housing": false,
@@ -3477,7 +3510,16 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 			var sy_insp: Dictionary = _world.inspect_shipyard(cid)
 			var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
 			var sy_tier: String = String(sy_snap.get("tier", "small"))
-			row["facility_text"] = "%s／%s" % [depth_zh, String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢"))]
+			var sy_full_lbl: String = String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢"))
+			var sy_short_lbl: String = "無"
+			if sy_tier == "large":
+				sy_short_lbl = "大型"
+			elif sy_tier == "medium":
+				sy_short_lbl = "中型"
+			elif sy_tier == "small":
+				sy_short_lbl = "小型"
+			row["shipyard_short"] = sy_short_lbl
+			row["facility_text"] = "%s　%s" % [depth_zh, sy_full_lbl]
 			row["tax_text"] = city_effective_trade_tax_text(cid)
 			row["tax_raw_sort"] = sim.market().effective_trade_tax_rate(_player_account_ref)[0]
 			var rec: Dictionary = {}
@@ -6355,7 +6397,8 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 
 		catalog_rows.append({
 			"ship_type_id": stid,
-			"name_zh": String(st.get("name_zh_tw", stid)),
+			"name_zh": strip_ship_name_parens(String(st.get("name_zh_tw", stid))),
+			"name_zh_full": String(st.get("name_zh_tw", stid)),
 			"ship_role": role_id,
 			"role_zh": String(SHIP_ROLE_LABELS.get(role_id, "商船")),
 			"draft_class": draft_c,
@@ -6645,7 +6688,8 @@ func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = 
 				ship_rows.append({
 					"ship_id": String(sh.get("ship_id", "")),
 					"ship_type_id": stid,
-					"type_name_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
+					"type_name_zh": ship_name_zh(stid),
+			"type_name_tooltip_zh": String(st.get("name_zh_tw", ship_name_zh(stid))),
 					"draft_class": draft_c,
 					"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
 					"cargo_cap_text": format_frac_decimal(cap_bf, 0),
@@ -7290,7 +7334,7 @@ func dev_naval_ship_type_options() -> Array:
 	var out: Array = []
 	for st_v in (_bundle.get("ship_types", []) as Array):
 		var st: Dictionary = st_v
-		out.append({"id": String(st.get("ship_type_id", "")), "name": String(st.get("name_zh_tw", ""))})
+		out.append({"id": String(st.get("ship_type_id", "")), "name": strip_ship_name_parens(String(st.get("name_zh_tw", ""))), "tooltip": String(st.get("name_zh_tw", ""))})
 	return out
 
 
@@ -7341,7 +7385,7 @@ func execute_dev_add_ship_to_fleet(fleet_id: String, ship_type_id: String) -> Di
 	var integrity: Dictionary = WorldSave.verify_world_integrity(_world)
 	if not bool(integrity.get("ok", false)):
 		return {"ok": false, "message": "加船後守恆驗算異常", "redlines": integrity.get("redlines", {})}
-	return {"ok": true, "message": "已加入 %s（艦數 %d/%d）" % [String(spec.get("name_zh_tw", ship_type_id)), fl.ships.size(), max_ships]}
+	return {"ok": true, "message": "已加入 %s（艦數 %d/%d）" % [strip_ship_name_parens(String(spec.get("name_zh_tw", ship_type_id))), fl.ships.size(), max_ships]}
 
 
 ## 沙盒：一鍵補滿所選船隊全船水手至 max_crew、軍械點數至上限（免扣銀兩）。
@@ -11275,18 +11319,18 @@ func build_market_batch_preview(
 		if spot_buy_1_raw > 0:
 			var b_cmp: String = "（單件 %s" % format_money_raw(spot_buy_1_raw, HUD_SILVER_DECIMALS)
 			if b_eff > 0:
-				b_cmp += " / 均價 %s" % format_money_raw(b_unit_raw, HUD_SILVER_DECIMALS)
+				b_cmp += "　均價 %s" % format_money_raw(b_unit_raw, HUD_SILVER_DECIMALS)
 				buy_dev_pct = ((b_unit_raw - spot_buy_1_raw) * 100) / maxi(1, spot_buy_1_raw)
 			b_cmp += "）"
 			parts_sv.append("買" + b_cmp)
 		if spot_sell_1_raw > 0:
 			var s_cmp: String = "（單件 %s" % format_money_raw(spot_sell_1_raw, HUD_SILVER_DECIMALS)
 			if s_eff > 0:
-				s_cmp += " / 均價 %s" % format_money_raw(s_unit_raw, HUD_SILVER_DECIMALS)
+				s_cmp += "　均價 %s" % format_money_raw(s_unit_raw, HUD_SILVER_DECIMALS)
 				sell_dev_pct = ((spot_sell_1_raw - s_unit_raw) * 100) / maxi(1, spot_sell_1_raw)
 			s_cmp += "）"
 			parts_sv.append("賣" + s_cmp)
-		spot_vs_batch_txt = "單件與批量均價：" + " · ".join(parts_sv) if not parts_sv.is_empty() else ""
+		spot_vs_batch_txt = "單件與批量均價：" + "　".join(parts_sv) if not parts_sv.is_empty() else ""
 
 		var warn_parts: PackedStringArray = PackedStringArray()
 		if buy_dev_pct >= BATCH_PRICE_IMPACT_WARN_PCT and b_eff > 1:

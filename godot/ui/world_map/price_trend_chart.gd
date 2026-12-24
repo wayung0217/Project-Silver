@@ -8,7 +8,7 @@ const Accounting = preload("res://core/economy/accounting.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
-const CHART_HEIGHT_PX: float = 168.0
+const CHART_HEIGHT_PX: float = 186.0
 const PAD_LEFT: float = 66.0
 const PAD_RIGHT: float = 12.0
 const PAD_TOP: float = 12.0
@@ -30,6 +30,7 @@ var _secondary_label: String = ""
 func _init() -> void:
 	custom_minimum_size = Vector2(0.0, CHART_HEIGHT_PX)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 func set_series(
@@ -51,7 +52,30 @@ func set_series(
 	_empty_text = empty_text
 	_primary_label = primary_label
 	_secondary_label = secondary_label
+	tooltip_text = ""
 	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseMotion) or _points.is_empty():
+		return
+	var mm: InputEventMouseMotion = event as InputEventMouseMotion
+	var pw: float = maxf(24.0, size.x - PAD_LEFT - PAD_RIGHT)
+	var rel_x: float = clampf(mm.position.x - PAD_LEFT, 0.0, pw)
+	var n: int = _points.size()
+	var idx: int = 0 if n <= 1 else clampi(int(roundf((rel_x / pw) * float(n - 1))), 0, n - 1)
+	var pt: Dictionary = _points[idx] as Dictionary
+	var day_num: int = int(pt.get("day", idx)) + 1
+	var lines: PackedStringArray = PackedStringArray(["第 %d 日" % day_num])
+	var mp: int = int(pt.get("market_price_raw", -1))
+	if mp >= 0:
+		var mp_lbl: String = _primary_label if not _primary_label.is_empty() else "市價"
+		lines.append("%s：%s 兩" % [mp_lbl, Accounting.PureFormat.format_money_raw(mp, _money_scale, 2)])
+	var op: int = int(pt.get("owner_price_raw", -1))
+	if op >= 0:
+		var op_lbl: String = _secondary_label if not _secondary_label.is_empty() else "帳簿"
+		lines.append("%s：%s 兩" % [op_lbl, Accounting.PureFormat.format_money_raw(op, _money_scale, 2)])
+	tooltip_text = "\n".join(lines)
 
 
 func point_count() -> int:

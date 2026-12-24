@@ -451,6 +451,18 @@ func _build_main_split() -> void:
 	_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	_rows_vbox.add_child(_empty_lbl)
 
+	var fog_card := PanelContainer.new()
+	fog_card.name = "MacroFogNoticeCard"
+	fog_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fog_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
+	r_body.add_child(fog_card)
+	var fog_lbl := Label.new()
+	fog_lbl.text = "商訊口徑說明：尚未探明之港口暫不計入均價與日淨供需統計，待商船親訪或郵袋傳回後自動補錄。"
+	fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fog_lbl.add_theme_font_size_override("font_size", 12)
+	fog_lbl.add_theme_color_override("font_color", INK_SUB)
+	fog_card.add_child(fog_lbl)
+
 	_btn_toggle_unknown = Button.new()
 	_btn_toggle_unknown.name = "BtnToggleUnknownPorts"
 	_btn_toggle_unknown.text = "展開未探明港口（0）"

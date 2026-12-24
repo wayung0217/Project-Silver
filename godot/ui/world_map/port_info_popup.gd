@@ -372,7 +372,7 @@ func refresh() -> void:
 	var st_txt: String = ""
 	if _standing_lbl != null:
 		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
-		st_txt = "%s · %s" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]
+		st_txt = "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]
 	var specs: Array = data.get("specialty_goods", []) as Array
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var m_cnt: int = int(data.get("docked_merchant_count", -1))

@@ -206,7 +206,7 @@ func _run() -> void:
 		session.step_day()
 	var rk: Dictionary = session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_YEAR, GameSession.MERCHANT_SORT_WEALTH)
 	_assert_eq_int((rk["rows"] as Array).size(), MERCHANT_TOTAL, "天下商號榜應含本號與資料檔全部同行商號共 26 列")
-	_assert_true(String(rk["rank_text"]).begins_with("本號當前排名：第 "), "應有本號排名橫條")
+	_assert_true(String(rk["rank_text"]).begins_with("本號位列：第 "), "應有本號排名橫條")
 	_assert_eq_str(String(rk["period_note"]), "未滿一年，依開局至今計算", "未滿一年應標註改以累計計算")
 	var wealth_prev: int = 1 << 62
 	var player_rows: int = 0

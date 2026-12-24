@@ -754,7 +754,7 @@ func _render_overview_page() -> void:
 		_overview_kpi_grid,
 		"帳面資產總值",
 		"%s 兩" % _session.format_money_raw(net_worth_raw, MONEY_DECIMALS),
-		"商棧 %s · 船艙貨 %s" % [_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS)],
+		"商棧 %s　船艙貨 %s" % [_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS)],
 		INK_DARK
 	)
 	_add_kpi_card(
@@ -767,7 +767,7 @@ func _render_overview_page() -> void:
 	_add_kpi_card(
 		_overview_kpi_grid,
 		"本號規模",
-		"船隊（%d） · 商棧（%d）" % [fleet_cnt, wh_cnt],
+		"船隊（%d）　商棧（%d）" % [fleet_cnt, wh_cnt],
 		"累計資本支出 %s 兩" % _session.format_money_raw(capex_raw, MONEY_DECIMALS),
 		INK_DARK
 	)
@@ -794,7 +794,7 @@ func _render_overview_page() -> void:
 		])
 
 	if _non_op_note_lbl != null:
-		_non_op_note_lbl.text = "附註 · 業外淨收支：%s 兩" % _session.format_signed_money_raw(non_op_raw, MONEY_DECIMALS)
+		_non_op_note_lbl.text = "附註：業外淨收支 %s 兩" % _session.format_signed_money_raw(non_op_raw, MONEY_DECIMALS)
 
 	_add_asset_card(_asset_cards_grid, "商棧存貨帳面值", "%s 兩" % _session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), "各港本號商棧庫存折價")
 	_add_asset_card(_asset_cards_grid, "船艙貨帳面值", "%s 兩" % _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS), "全船隊貨艙載貨折價")
@@ -847,7 +847,7 @@ func _render_overview_page() -> void:
 				d_nm_l.add_theme_color_override("font_color", INK_DARK)
 				d_vb.add_child(d_nm_l)
 				var d_mid_l := Label.new()
-				d_mid_l.text = "營收 %s · 費用 %s" % [_session.format_money_raw(d_rev, MONEY_DECIMALS), _session.format_signed_money_raw(-d_opx, MONEY_DECIMALS)]
+				d_mid_l.text = "營收 %s　費用 %s" % [_session.format_money_raw(d_rev, MONEY_DECIMALS), _session.format_signed_money_raw(-d_opx, MONEY_DECIMALS)]
 				d_mid_l.clip_text = true
 				d_mid_l.add_theme_font_size_override("font_size", 12)
 				d_mid_l.add_theme_color_override("font_color", INK_SUB)
@@ -914,14 +914,14 @@ func _render_overview_page() -> void:
 				b_role_l.add_theme_color_override("font_color", INK_PROFIT if role_txt == "母港" else INK_BRONZE)
 				b_top.add_child(b_role_l)
 				var b_stk_l := Label.new()
-				b_stk_l.text = "庫存 %s 件 · %s" % [String(bp.get("total_stock_text", "0")), String(bp.get("total_value_text", "0.00 兩"))]
+				b_stk_l.text = "庫存 %s 件　%s" % [String(bp.get("total_stock_text", "0")), String(bp.get("total_value_text", "0.00 兩"))]
 				b_stk_l.clip_text = true
 				b_stk_l.add_theme_font_size_override("font_size", 12)
 				b_stk_l.add_theme_color_override("font_color", INK_DARK)
 				_themes.apply_numeric_font(b_stk_l)
 				b_vb.add_child(b_stk_l)
 				var b_prop_l := Label.new()
-				b_prop_l.text = "民居（%d） · 工坊（%d）" % [h_cnt, w_cnt]
+				b_prop_l.text = "民居（%d）　工坊（%d）" % [h_cnt, w_cnt]
 				b_prop_l.clip_text = true
 				b_prop_l.add_theme_font_size_override("font_size", 12)
 				b_prop_l.add_theme_color_override("font_color", INK_SUB)
@@ -994,21 +994,21 @@ func _render_details_page() -> void:
 		_details_kpi_grid,
 		"現役船隊淨利",
 		"%s 兩" % _session.format_signed_money_raw(active_net_raw, MONEY_DECIMALS),
-		"船隊（%d） · 營收 %s 兩" % [active_fleet_cnt, _session.format_money_raw(active_rev_raw, MONEY_DECIMALS)],
+		"船隊（%d）　營收 %s 兩" % [active_fleet_cnt, _session.format_money_raw(active_rev_raw, MONEY_DECIMALS)],
 		_profit_color(active_net_raw)
 	)
 	_add_kpi_card(
 		_details_kpi_grid,
 		"非船隊與實業淨利",
 		"%s 兩" % _session.format_signed_money_raw(nf_net_raw, MONEY_DECIMALS),
-		"營收 %s 兩 · 資支 %s 兩" % [_session.format_money_raw(nf_rev_raw, MONEY_DECIMALS), _session.format_money_raw(nf_capex_raw, MONEY_DECIMALS)],
+		"營收 %s 兩　資支 %s 兩" % [_session.format_money_raw(nf_rev_raw, MONEY_DECIMALS), _session.format_money_raw(nf_capex_raw, MONEY_DECIMALS)],
 		_profit_color(nf_net_raw)
 	)
 	_add_kpi_card(
 		_details_kpi_grid,
 		"本號累計營業淨利",
 		"%s 兩" % _session.format_signed_money_raw(t_np, MONEY_DECIMALS),
-		"毛利率 %s · 累計營收 %s 兩" % [_session.format_pair_value(tb.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), _session.format_money_raw(int(tb.get("total_revenue_raw", 0)), MONEY_DECIMALS)],
+		"毛利率 %s　累計營收 %s 兩" % [_session.format_pair_value(tb.get("gross_margin_pct_pair", null), PCT_DECIMALS, "%"), _session.format_money_raw(int(tb.get("total_revenue_raw", 0)), MONEY_DECIMALS)],
 		_profit_color(t_np)
 	)
 	_add_kpi_card(
@@ -1053,7 +1053,7 @@ func _snap_player_scroll() -> void:
 	_player_rows_scroll.custom_minimum_size.y = floorf(maxf(PLAYER_ROW_H + 36.0, used))
 
 
-# ---------------- G12：天下商號榜／海疆港誌 ----------------
+# ---------------- G12 / G20：天下商號榜／海疆港誌 ----------------
 const MERCHANT_PERIOD_IDS: Array = [GameSession.MERCHANT_PERIOD_YEAR, GameSession.MERCHANT_PERIOD_ALL]
 const MERCHANT_PERIOD_LABELS: Array = ["近 1 年（360 日）", "開局至今（累計）"]
 const MERCHANT_SORT_IDS: Array = [
@@ -1066,29 +1066,59 @@ const GAZETTE_SORT_IDS: Array = [
 ]
 const GAZETTE_SORT_LABELS: Array = ["總人口", "富商數", "實質港稅", "港名"]
 const MERCHANT_COLUMNS: Array = [
-	["名次", 56, true], ["商號名", 150, false], ["母港／商圈", 150, false], ["總身家", 118, true],
-	["營業收入", 118, true], ["營業淨利", 118, true], ["船隊規模", 130, true], ["據點與實業", 130, false], ["聲望／頭銜", 120, false],
+	["名次", 48, true, ""], ["商號名", 142, false, ""], ["母港", 68, false, ""], ["所屬商圈", 104, false, ""],
+	["總身家", 106, true, ""], ["營業收入", 102, true, ""], ["營業淨利", 102, true, ""],
+	["船數", 52, true, ""], ["總艙容", 66, true, ""],
+	["商棧", 46, true, "UI_Icon_City_Warehouse"], ["工坊", 46, true, "UI_Icon_Stat_Build"], ["民居", 46, true, "UI_Icon_Building_Tavern"],
+	["商譽頭銜", 112, false, ""],
 ]
 const GAZETTE_COLUMNS: Array = [
-	["港名／商圈", 170, false], ["總人口", 84, true], ["貧民", 66, true], ["中產", 66, true], ["精英", 66, true],
-	["富人", 66, true], ["特產", 190, false], ["設施", 150, false], ["實質港稅", 80, true], ["本號進駐", 110, false], ["情報時效", 80, false],
+	["港名", 76, false], ["所屬商圈", 104, false], ["總人口", 74, true],
+	["貧民", 56, true], ["中產", 56, true], ["精英", 56, true], ["富人", 62, true],
+	["特產", 204, false], ["水深", 54, false], ["船塢", 54, false],
+	["實質港稅", 76, true], ["本號進駐", 96, false], ["情報時效", 74, false],
 ]
-const RANK_SCROLL_GUTTER_PX: int = 14
-## 排行榜／港誌可視列數（整列對齊，避免末列被半截裁切）。單位：列。來源：待定佔位
-const RANK_VISIBLE_ROWS: int = 10
-## 排序／期間切換列每項最小寬度。單位：px。來源：待定佔位
-const SORT_BAR_ITEM_MIN_W_PX: int = 124
-## 期間切換（近1年／開局至今）每項最小寬度。單位：px。來源：待定佔位
-const PERIOD_BAR_ITEM_MIN_W_PX: int = 190
-## 表格卡內上下留白（避免撞 safe_inset）。單位：px。來源：待定佔位
+const RANK_SCROLL_GUTTER_PX: int = 16
+const RANK_SCROLL_MIN_H_PX: float = 160.0
+const SORT_BAR_ITEM_MIN_W_PX: int = 114
+const PERIOD_BAR_ITEM_MIN_W_PX: int = 176
 const TABLE_CARD_PAD_TOP_PX: int = 4
 const TABLE_CARD_PAD_SIDE_PX: int = 8
-const TABLE_CARD_PAD_BOTTOM_PX: int = 10
-## 商號榜固定列池上限（散商資料檔現為 25 家＋本號 26 列；預留餘裕）。單位：列。來源：待定佔位
+const TABLE_CARD_PAD_BOTTOM_PX: int = 8
 const MERCHANT_ROW_COUNT_HINT: int = 32
-## 互動元件字級下限。單位：px。來源：AGENTS.md 第19條（正文最小14px）
 const INTERACTIVE_FONT_MIN_PX: int = 14
 const GAZETTE_NAME_COL: int = 0
+const GAZETTE_SPEC_COL: int = 7
+const GAZETTE_SPEC_ICON_PX: float = 22.0
+
+
+func _make_prefix_label(parent: Control, txt: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = txt
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lbl.add_theme_font_override("font", _themes.bold_font())
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", INK_SUB)
+	parent.add_child(lbl)
+	return lbl
+
+
+func _make_short_v_divider(parent: Control) -> void:
+	var dv := ColorRect.new()
+	dv.custom_minimum_size = Vector2(1.0, 22.0)
+	dv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dv.color = Color(0.45, 0.36, 0.27, 0.45)
+	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dv.add_to_group("ui_decorative")
+	parent.add_child(dv)
+
+
+func _refresh_sort_bar_arrows(bar: UITabBar, labels: Array, ids: Array, active_id: String) -> void:
+	if bar == null:
+		return
+	for i in range(labels.size()):
+		var is_act: bool = (String(ids[i]) == active_id)
+		bar.set_tab_label(i, ("%s ▼" % String(labels[i])) if is_act else String(labels[i]))
 
 
 func _make_sort_bar(parent: Control, name_s: String, labels: Array, ids: Array, on_pick: Callable) -> UITabBar:
@@ -1105,13 +1135,27 @@ func _make_sort_bar(parent: Control, name_s: String, labels: Array, ids: Array, 
 
 
 func _make_rank_scroll(parent: Control, scroll_name: String) -> VBoxContainer:
+	var holder := VBoxContainer.new()
+	holder.name = scroll_name + "Holder"
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	holder.add_theme_constant_override("separation", 0)
+	parent.add_child(holder)
 	var scroll := ScrollContainer.new()
 	scroll.name = scroll_name
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	scroll.custom_minimum_size = Vector2(0.0, float(RANK_VISIBLE_ROWS) * (PLAYER_ROW_H + PLAYER_ROW_SEP) - PLAYER_ROW_SEP)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0.0, RANK_SCROLL_MIN_H_PX)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(scroll)
+	holder.add_child(scroll)
+	var snap_pad := Control.new()
+	snap_pad.name = scroll_name + "SnapPad"
+	snap_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	snap_pad.size_flags_vertical = Control.SIZE_SHRINK_END
+	snap_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(snap_pad)
+	holder.resized.connect(_snap_rank_scroll_height.bind(holder, snap_pad))
+	_snap_rank_scroll_height.call_deferred(holder, snap_pad)
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", int(PLAYER_ROW_SEP))
@@ -1119,10 +1163,51 @@ func _make_rank_scroll(parent: Control, scroll_name: String) -> VBoxContainer:
 	return box
 
 
+func _snap_rank_scroll_height(holder: VBoxContainer, snap_pad: Control) -> void:
+	if holder == null or snap_pad == null or not is_instance_valid(holder) or not is_instance_valid(snap_pad):
+		return
+	var avail: float = floorf(holder.size.y)
+	if avail <= RANK_SCROLL_MIN_H_PX:
+		snap_pad.custom_minimum_size.y = 0.0
+		return
+	var pitch: float = PLAYER_ROW_H + PLAYER_ROW_SEP
+	var full_rows: int = maxi(1, int(floorf((avail + PLAYER_ROW_SEP) / pitch)))
+	var target_h: float = float(full_rows) * pitch - PLAYER_ROW_SEP
+	snap_pad.custom_minimum_size.y = maxf(0.0, avail - target_h)
+
+
 func _header_cells(cols: Array) -> Array:
 	var out: Array = []
 	for c in cols:
-		out.append(_make_cell(String(c[0]), int(c[1]), bool(c[2]), INK_BRONZE, true, true))
+		var lbl_txt: String = String(c[0])
+		var w_px: int = int(c[1])
+		var is_right: bool = bool(c[2])
+		var icon_key: String = String(c[3]) if c.size() >= 4 else ""
+		if not icon_key.is_empty():
+			var tex: Texture2D = _assets.get_texture(icon_key)
+			if tex != null:
+				var wrap := CenterContainer.new()
+				wrap.custom_minimum_size = Vector2(float(w_px), 24.0)
+				wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				wrap.size_flags_stretch_ratio = float(w_px)
+				wrap.tooltip_text = lbl_txt
+				wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+				var ic := TextureRect.new()
+				ic.texture = tex
+				ic.custom_minimum_size = Vector2(20.0, 20.0)
+				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				ic.add_to_group("ui_decorative")
+				wrap.add_child(ic)
+				out.append(wrap)
+				continue
+		var cell: Label = _make_cell(lbl_txt, w_px, is_right, INK_BRONZE, true, true)
+		if lbl_txt in ["商棧", "工坊", "民居"]:
+			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cell.tooltip_text = {"商棧": "本號商棧", "工坊": "實業工坊", "民居": "民居院落"}.get(lbl_txt, lbl_txt)
+			cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		out.append(cell)
 	return out
 
 
@@ -1131,7 +1216,7 @@ func _build_page_merchants(parent: Control) -> void:
 	_page_merchants.name = "PageMerchants"
 	_page_merchants.visible = false
 	_page_merchants.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_merchants.add_theme_constant_override("separation", 8)
+	_page_merchants.add_theme_constant_override("separation", 6)
 	parent.add_child(_page_merchants)
 
 	_merchant_rank_lbl = Label.new()
@@ -1142,17 +1227,25 @@ func _build_page_merchants(parent: Control) -> void:
 	_page_merchants.add_child(_merchant_rank_lbl)
 
 	var tools_row := HBoxContainer.new()
-	tools_row.add_theme_constant_override("separation", 14)
+	tools_row.add_theme_constant_override("separation", 8)
 	_page_merchants.add_child(tools_row)
+	_make_prefix_label(tools_row, "區間：")
 	_merchant_period_bar = _make_sort_bar(tools_row, "MerchantPeriodBar", MERCHANT_PERIOD_LABELS, MERCHANT_PERIOD_IDS, func(i: int) -> void:
 		_merchant_period_id = String(MERCHANT_PERIOD_IDS[i])
 		_render_merchants_page())
 	_merchant_period_bar.custom_minimum_size.x = float(PERIOD_BAR_ITEM_MIN_W_PX * MERCHANT_PERIOD_LABELS.size())
+	_make_short_v_divider(tools_row)
+	_make_prefix_label(tools_row, "排序：")
 	_merchant_sort_bar = _make_sort_bar(tools_row, "MerchantSortBar", MERCHANT_SORT_LABELS, MERCHANT_SORT_IDS, func(i: int) -> void:
 		_merchant_sort_key = String(MERCHANT_SORT_IDS[i])
 		_render_merchants_page())
+	_refresh_sort_bar_arrows(_merchant_sort_bar, MERCHANT_SORT_LABELS, MERCHANT_SORT_IDS, _merchant_sort_key)
+
+	# 固定單行佔位提示列（切換區間 0 px 跳動）
 	_merchant_note_lbl = Label.new()
 	_merchant_note_lbl.name = "MerchantPeriodNote"
+	_merchant_note_lbl.custom_minimum_size = Vector2(0.0, 18.0)
+	_merchant_note_lbl.visible = true
 	_merchant_note_lbl.add_theme_font_size_override("font_size", 12)
 	_merchant_note_lbl.add_theme_color_override("font_color", INK_SUB)
 	_page_merchants.add_child(_merchant_note_lbl)
@@ -1169,21 +1262,26 @@ func _build_page_merchants(parent: Control) -> void:
 	body.add_child(head_holder)
 	var hdr_panel_MerchantHeaderRow: PanelContainer = _add_table_row(head_holder, _header_cells(MERCHANT_COLUMNS), "header", 30.0)
 	hdr_panel_MerchantHeaderRow.name = "MerchantHeaderRow"
+	(hdr_panel_MerchantHeaderRow.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 	_add_header_gutter(hdr_panel_MerchantHeaderRow)
 	var rows_box: VBoxContainer = _make_rank_scroll(body, "MerchantRowsScroll")
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
 	for r in range(MERCHANT_ROW_COUNT_HINT):
 		var cells: Array = []
-		for c in MERCHANT_COLUMNS:
-			cells.append(_make_cell("", int(c[1]), bool(c[2])))
+		for ci in range(MERCHANT_COLUMNS.size()):
+			var c: Array = MERCHANT_COLUMNS[ci]
+			var cell: Label = _make_cell("", int(c[1]), bool(c[2]))
+			if ci >= 9 and ci <= 11:
+				cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			cells.append(cell)
 		var panel: PanelContainer = _add_table_row(rows_box, cells, "row", PLAYER_ROW_H)
 		panel.name = "MerchantRow_%d" % r
+		(panel.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 		panel.visible = false
 		_merchant_rows.append({"panel": panel, "cells": cells, "kind": "row"})
 
 
 func _make_inset_body(card: UIPaperGridFrame) -> VBoxContainer:
-	# 表格卡內再縮進左右留白，使捲動區落在 safe_inset 之內
 	var mc := MarginContainer.new()
 	mc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mc.add_theme_constant_override("margin_left", TABLE_CARD_PAD_SIDE_PX)
@@ -1203,7 +1301,6 @@ func _make_pad(h_px: int) -> Control:
 
 
 func _add_header_gutter(hdr_panel: PanelContainer) -> void:
-	# 表頭右側補捲軸軌道寬，與下方列欄位對齊
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(float(RANK_SCROLL_GUTTER_PX), 0.0)
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1225,11 +1322,12 @@ func _set_signed_cell(lbl: Label, raw_val: int, txt: String) -> void:
 func _render_merchants_page() -> void:
 	if _session == null or _page_merchants == null:
 		return
+	_refresh_sort_bar_arrows(_merchant_sort_bar, MERCHANT_SORT_LABELS, MERCHANT_SORT_IDS, _merchant_sort_key)
 	var data: Dictionary = _session.build_merchant_ranking_data(_merchant_period_id, _merchant_sort_key)
 	var rows: Array = data.get("rows", [])
 	_merchant_rank_lbl.text = String(data.get("rank_text", ""))
 	_merchant_note_lbl.text = String(data.get("period_note", ""))
-	_merchant_note_lbl.visible = not _merchant_note_lbl.text.is_empty()
+	_merchant_note_lbl.visible = true
 	for i in range(_merchant_rows.size()):
 		var ent: Dictionary = _merchant_rows[i]
 		var panel: PanelContainer = ent["panel"]
@@ -1243,14 +1341,18 @@ func _render_merchants_page() -> void:
 		var cells: Array = ent["cells"]
 		(cells[0] as Label).text = str(int(rd["rank"]))
 		(cells[1] as Label).text = ("【本號】" + String(rd["name_zh"])) if is_p else String(rd["name_zh"])
-		(cells[2] as Label).text = String(rd["home_zh"])
-		(cells[3] as Label).text = String(rd["wealth_text"])
-		(cells[4] as Label).text = String(rd["revenue_text"])
-		_set_signed_cell(cells[5] as Label, int(rd["net_raw"]), String(rd["net_text"]))
-		(cells[6] as Label).text = String(rd["fleet_text"])
-		(cells[7] as Label).text = String(rd["assets_text"])
-		(cells[8] as Label).text = String(rd["title_text"])
-		(panel as Control).tooltip_text = "%s · 母港 %s" % [String(rd["name_zh"]), String(rd["home_zh"])]
+		(cells[2] as Label).text = String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))
+		(cells[3] as Label).text = String(rd.get("circle_zh", GameSession.NO_VALUE_DASH))
+		(cells[4] as Label).text = String(rd["wealth_text"])
+		(cells[5] as Label).text = String(rd["revenue_text"])
+		_set_signed_cell(cells[6] as Label, int(rd["net_raw"]), String(rd["net_text"]))
+		(cells[7] as Label).text = String(rd.get("ship_count_text", str(int(rd.get("ships", 0)))))
+		(cells[8] as Label).text = String(rd.get("capacity_text", str(int(rd.get("capacity", 0)))))
+		(cells[9] as Label).text = str(int(rd.get("warehouses", 0)))
+		(cells[10] as Label).text = str(int(rd.get("workshops", 0)))
+		(cells[11] as Label).text = str(int(rd.get("housings", 0)))
+		(cells[12] as Label).text = String(rd["title_text"])
+		(panel as Control).tooltip_text = "%s　母港 %s" % [String(rd["name_zh"]), String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))]
 	_rendered_counts["merchant_rows"] = rows.size()
 
 
@@ -1294,21 +1396,24 @@ func _build_page_gazette(parent: Control) -> void:
 	_page_gazette.name = "PageGazette"
 	_page_gazette.visible = false
 	_page_gazette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_page_gazette.add_theme_constant_override("separation", 8)
+	_page_gazette.add_theme_constant_override("separation", 6)
 	parent.add_child(_page_gazette)
 
 	var tools_row := HBoxContainer.new()
-	tools_row.add_theme_constant_override("separation", 14)
+	tools_row.add_theme_constant_override("separation", 8)
 	_page_gazette.add_child(tools_row)
+	_make_prefix_label(tools_row, "排序：")
 	_gazette_sort_bar = _make_sort_bar(tools_row, "GazetteSortBar", GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, func(i: int) -> void:
 		_gazette_sort_key = String(GAZETTE_SORT_IDS[i])
 		_render_gazette_page())
+	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key)
+
 	_gazette_note_lbl = Label.new()
 	_gazette_note_lbl.name = "GazetteFogNote"
+	_gazette_note_lbl.custom_minimum_size = Vector2(0.0, 18.0)
 	_gazette_note_lbl.text = "有駐船或設棧之港為即時情報；曾造訪或郵袋傳回者為舊情報；未探明港僅載地理水文。點港名可回大海圖定位。"
 	_gazette_note_lbl.add_theme_font_size_override("font_size", 12)
 	_gazette_note_lbl.add_theme_color_override("font_color", INK_SUB)
-	_gazette_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_page_gazette.add_child(_gazette_note_lbl)
 
 	var card := UIPaperGridFrame.new()
@@ -1323,6 +1428,7 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(head_holder)
 	var hdr_panel_GazetteHeaderRow: PanelContainer = _add_table_row(head_holder, _header_cells(GAZETTE_COLUMNS), "header", 30.0)
 	hdr_panel_GazetteHeaderRow.name = "GazetteHeaderRow"
+	(hdr_panel_GazetteHeaderRow.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 	_add_header_gutter(hdr_panel_GazetteHeaderRow)
 	var rows_box: VBoxContainer = _make_rank_scroll(body, "GazetteRowsScroll")
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
@@ -1345,10 +1451,20 @@ func _build_page_gazette(parent: Control) -> void:
 				btn.set_meta("city_id", "")
 				btn.pressed.connect(_on_gazette_port_pressed.bind(btn))
 				cells.append(btn)
+			elif ci == GAZETTE_SPEC_COL:
+				var spec_box := HBoxContainer.new()
+				spec_box.custom_minimum_size = Vector2(float(c[1]), GAZETTE_SPEC_ICON_PX)
+				spec_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				spec_box.size_flags_stretch_ratio = float(c[1])
+				spec_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+				spec_box.add_theme_constant_override("separation", 4)
+				spec_box.mouse_filter = Control.MOUSE_FILTER_PASS
+				cells.append(spec_box)
 			else:
 				cells.append(_make_cell("", int(c[1]), bool(c[2])))
 		var panel: PanelContainer = _add_table_row(rows_box, cells, "row", PLAYER_ROW_H)
 		panel.name = "GazetteRow_%d" % r
+		(panel.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 		panel.visible = false
 		_gazette_rows.append({"panel": panel, "cells": cells, "kind": "row"})
 
@@ -1367,6 +1483,7 @@ func _on_gazette_port_pressed(btn: Button) -> void:
 func _render_gazette_page() -> void:
 	if _session == null or _page_gazette == null:
 		return
+	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key)
 	var data: Dictionary = _session.build_port_gazetteer_data(_gazette_sort_key)
 	var rows: Array = data.get("rows", [])
 	for i in range(_gazette_rows.size()):
@@ -1381,16 +1498,21 @@ func _render_gazette_page() -> void:
 		var cells: Array = ent["cells"]
 		var nm: Button = cells[0] as Button
 		nm.set_meta("city_id", String(rd["city_id"]))
-		nm.text = "%s／%s" % [String(rd["name_zh"]), String(rd["circle_zh"])]
+		nm.text = String(rd["name_zh"])
 		nm.tooltip_text = "前往大海圖定位 %s" % String(rd["name_zh"])
+		(cells[1] as Label).text = String(rd["circle_zh"])
 		var known: bool = int(rd["tier"]) != GameSession.VISIBILITY_TIER_UNKNOWN
-		(cells[1] as Label).text = String(rd["pop_text"])
+		(cells[2] as Label).text = String(rd["pop_text"])
 		var pcs: Array = rd["pop_classes"]
 		for k in range(4):
-			(cells[2 + k] as Label).text = str(int(pcs[k])) if int(pcs[k]) >= 0 else GameSession.NO_VALUE_DASH
-		(cells[6] as Label).text = String(rd["specialty_text"])
-		(cells[7] as Label).text = String(rd["facility_text"])
-		(cells[8] as Label).text = String(rd["tax_text"])
+			(cells[3 + k] as Label).text = str(int(pcs[k])) if int(pcs[k]) >= 0 else GameSession.NO_VALUE_DASH
+		var spec_box: HBoxContainer = cells[GAZETTE_SPEC_COL] as HBoxContainer
+		var spec_tip: String = "本港特產：%s" % String(rd["specialty_text"])
+		spec_box.tooltip_text = spec_tip
+		_populate_spec_icons(spec_box, rd.get("specialty_goods", []) as Array, spec_tip)
+		(cells[8] as Label).text = String(rd.get("depth_short", rd.get("depth_zh", "")))
+		(cells[9] as Label).text = String(rd.get("shipyard_short", GameSession.UNKNOWN_PORT_LABEL))
+		(cells[10] as Label).text = String(rd["tax_text"])
 		var marks: PackedStringArray = PackedStringArray()
 		if bool(rd["has_warehouse"]):
 			marks.append("商棧")
@@ -1398,10 +1520,32 @@ func _render_gazette_page() -> void:
 			marks.append("工坊")
 		if bool(rd["has_housing"]):
 			marks.append("民居")
-		(cells[9] as Label).text = "、".join(marks) if not marks.is_empty() else GameSession.NO_VALUE_DASH
-		(cells[10] as Label).text = String(rd["age_text"])
-		(cells[10] as Label).add_theme_color_override("font_color", INK_DARK if known else INK_SUB)
+		(cells[11] as Label).text = "、".join(marks) if not marks.is_empty() else GameSession.NO_VALUE_DASH
+		(cells[12] as Label).text = String(rd["age_text"])
+		(cells[12] as Label).add_theme_color_override("font_color", INK_DARK if known else INK_SUB)
 	_rendered_counts["gazette_rows"] = rows.size()
+
+
+func _populate_spec_icons(box: HBoxContainer, spec_goods: Array, full_tip: String) -> void:
+	while box.get_child_count() < spec_goods.size():
+		var ic := TextureRect.new()
+		ic.custom_minimum_size = Vector2(GAZETTE_SPEC_ICON_PX, GAZETTE_SPEC_ICON_PX)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ic.mouse_filter = Control.MOUSE_FILTER_PASS
+		ic.add_to_group("ui_decorative")
+		box.add_child(ic)
+	for idx in range(box.get_child_count()):
+		var ic_n: TextureRect = box.get_child(idx) as TextureRect
+		if idx >= spec_goods.size():
+			ic_n.visible = false
+			continue
+		var sg: Dictionary = spec_goods[idx] as Dictionary
+		var gid: String = String(sg.get("good_id", ""))
+		ic_n.visible = true
+		ic_n.texture = _assets.get_good_texture(gid)
+		ic_n.tooltip_text = full_tip
 
 
 func get_frame_panel() -> PanelContainer:
