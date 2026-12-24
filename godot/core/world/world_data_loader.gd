@@ -690,7 +690,7 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		"housing_build_materials": h_mats,
 		"workshop_build_materials_by_tier": ws_mats_by_tier,
 	}
-	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false], ["workshop_cash_distress_stop_loss_enabled", true]]:
+	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false], ["workshop_cash_distress_stop_loss_enabled", true], ["lord_allow_higher_tier_workshops", true]]:
 		var k: String = String(bk[0])
 		var v: Variant = raw_ce.get(k, bk[1]) if bk[1] != null else raw_ce.get(k, null)
 		var br: Dictionary = parse_strict_bool(v, "city_expansion.%s" % k)
@@ -702,6 +702,14 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 	if not wcb_r["ok"]:
 		return wcb_r
 	ce_out["workshop_chronic_loss_bypass_glut_days"] = wcb_r["value"]
+
+	if raw_ce.has("lord_fallback_housing_occupancy_ratio") and raw_ce["lord_fallback_housing_occupancy_ratio"] != null:
+		var lf_r: Dictionary = parse_exact_fraction(raw_ce["lord_fallback_housing_occupancy_ratio"], "city_expansion.lord_fallback_housing_occupancy_ratio")
+		if not lf_r["ok"]:
+			return lf_r
+		ce_out["lord_fallback_housing_occupancy_ratio"] = lf_r["value"]
+	else:
+		ce_out["lord_fallback_housing_occupancy_ratio"] = null
 
 	var sev_grace_def: Variant = raw_ce.get("workshop_post_start_grace_days", null)
 	for ik in [
@@ -1691,13 +1699,40 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			if TraderAdvisor.ALL_ARCHETYPES.find(archetype) < 0:
 				return _err("%s.archetype: 未知流派 '%s'" % [ctx, archetype])
 
+		var actor_tier: String = "rival_tycoon"
+		if entry.has("actor_tier"):
+			var at_r: Dictionary = _require_str(entry, "actor_tier", ctx)
+			if not at_r["ok"]:
+				return at_r
+			actor_tier = String(at_r["value"])
+			if actor_tier != "official_staple" and actor_tier != "rival_tycoon":
+				return _err("%s.actor_tier: 未知層級 '%s'" % [ctx, actor_tier])
+		var display_name_zh: String = String(entry.get("display_name_zh", ""))
+		var doctrine: String = String(entry.get("doctrine", ""))
+		var fixed_route_ports: Array = []
+		if entry.has("fixed_route_ports") and entry["fixed_route_ports"] is Array:
+			for fp_v in (entry["fixed_route_ports"] as Array):
+				var fp_s: String = String(fp_v)
+				if not fp_s.is_empty():
+					fixed_route_ports.append(fp_s)
+
 		var tid_r: Dictionary = _require_str(entry, "trader_id", ctx)
 		var ic_r: Dictionary = parse_exact_fraction(entry.get("initial_cash", null), "%s.initial_cash" % ctx)
 		var tst_r: Dictionary = _require_str(entry, "status", ctx)
 		for r in [tid_r, ic_r, tst_r]:
 			if not (r as Dictionary)["ok"]:
 				return r
-		traders.append({"trader_id": tid_r["value"], "initial_cash": ic_r["value"], "fleets": fleets, "status": tst_r["value"], "archetype": archetype})
+		traders.append({
+			"trader_id": tid_r["value"],
+			"initial_cash": ic_r["value"],
+			"fleets": fleets,
+			"status": tst_r["value"],
+			"archetype": archetype,
+			"actor_tier": actor_tier,
+			"display_name_zh": display_name_zh,
+			"doctrine": doctrine,
+			"fixed_route_ports": fixed_route_ports,
+		})
 
 	return _ok({
 		"governments": govs,

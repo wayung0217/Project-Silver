@@ -214,7 +214,7 @@ class HousingZoneQuota extends RefCounted:
 			return _outer_capacity - int(_used[RING_CITY_OUTER])
 		return null
 
-	func next_ring_for_beds(beds: Variant) -> Dictionary:
+	func next_ring_for_beds(beds: Variant, prefer_outer_suburb: bool = false) -> Dictionary:
 		if typeof(beds) != TYPE_INT:
 			Int128Math._fail(ERR_TYPE)
 			return {"ok": false, "error": ERR_TYPE}
@@ -223,7 +223,7 @@ class HousingZoneQuota extends RefCounted:
 			Int128Math._fail(ERR_VALUE)
 			return {"ok": false, "error": ERR_VALUE}
 		var ring: String
-		if int(_used[RING_INNER_CORE]) + b <= _inner_capacity:
+		if not prefer_outer_suburb and int(_used[RING_INNER_CORE]) + b <= _inner_capacity:
 			ring = RING_INNER_CORE
 		elif int(_used[RING_CITY_OUTER]) + b <= _outer_capacity:
 			ring = RING_CITY_OUTER
@@ -231,8 +231,8 @@ class HousingZoneQuota extends RefCounted:
 			ring = RING_SUBURB
 		return {"ok": true, "ring": ring, "score": _scores[ring]}
 
-	func allocate_for_beds(beds: Variant) -> Dictionary:
-		var res: Dictionary = next_ring_for_beds(beds)
+	func allocate_for_beds(beds: Variant, prefer_outer_suburb: bool = false) -> Dictionary:
+		var res: Dictionary = next_ring_for_beds(beds, prefer_outer_suburb)
 		if not res.get("ok", false):
 			return res
 		var ring: String = res["ring"]
@@ -867,7 +867,8 @@ func start_housing_project(
 		cash_cost_raw: Variant,
 		project_id: Variant = null,
 		building_id: Variant = null,
-		city_market: Variant = null) -> Dictionary:
+		city_market: Variant = null,
+		prefer_outer_suburb: bool = false) -> Dictionary:
 	Int128Math.clear_error()
 	if _housing_zone_quota == null:
 		return _fail_dict(ERR_VALUE)
@@ -900,7 +901,7 @@ func start_housing_project(
 		return _fail_dict(ERR_VALUE)
 
 	var quota: HousingZoneQuota = _housing_zone_quota
-	var ring_check: Dictionary = quota.next_ring_for_beds(beds)
+	var ring_check: Dictionary = quota.next_ring_for_beds(beds, prefer_outer_suburb)
 	if not ring_check.get("ok", false):
 		return ring_check
 
@@ -911,7 +912,7 @@ func start_housing_project(
 		return charge_res
 	var events: Array = (charge_res["accounting_events"] as Array).duplicate()
 
-	var alloc: Dictionary = quota.allocate_for_beds(beds)
+	var alloc: Dictionary = quota.allocate_for_beds(beds, prefer_outer_suburb)
 	if not alloc.get("ok", false):
 		return alloc
 	var pull_res: Dictionary = _initial_pull_and_post_orders(
@@ -1397,6 +1398,16 @@ func has_gathering_city_housing() -> bool:
 			is_city_side_account(p["owner_account"])
 			and p["kind"] == KIND_HOUSING
 			and p["status"] == STATUS_GATHERING_MATERIALS
+		):
+			return true
+	return false
+
+
+func has_in_progress_merchant_housing() -> bool:
+	for p in active_projects():
+		if (
+			not is_city_side_account(p["owner_account"])
+			and p["kind"] == KIND_HOUSING
 		):
 			return true
 	return false

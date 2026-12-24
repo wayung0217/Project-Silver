@@ -56,6 +56,11 @@
       "ship_type_id": "shachuan"
     }
   ],
+  "rival_count_options": [4, 6, 8, 12],
+  "default_rival_count": 8,
+  "default_rival_starting_preset_id": "humble",
+  "rival_aggression_presets": ["gentle", "standard", "cutthroat"],
+  "default_rival_aggression": "standard",
   "speed_step_intervals_ms": {
     "0": 0,
     "1": 600,

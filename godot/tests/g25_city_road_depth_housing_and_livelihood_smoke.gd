@@ -157,13 +157,14 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 	_assert_eq_int(int(th["rich_demote_threshold"]), 40, "動態讀取 rich_demote_threshold 應為 40")
 
 	# 3. 驗證階層統一名稱與商品民生定位
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.MIDDLE]), "平民", "middle 階層應統一為平民")
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.ELITE]), "富戶", "elite 階層應統一為富戶")
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.RICH]), "富商", "rich 階層應統一為富商")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.POOR]), "平民", "poor 階層應統一為平民")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.MIDDLE]), "中產", "middle 階層應統一為中產")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.ELITE]), "精英", "elite 階層應統一為精英")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.RICH]), "富人", "rich 階層應統一為富人")
 	_assert_true("全階層必需品" in gs.good_industry_role_text("rice"), "米應標為全階層必需品")
-	_assert_true("平民以上必需品" in gs.good_industry_role_text("tea"), "茶應標為平民以上必需品")
-	_assert_true("富戶以上必需品" in gs.good_industry_role_text("cloth"), "布應標為富戶以上必需品")
-	_assert_true("富商必需品" in gs.good_industry_role_text("silk"), "絲綢應標為富商必需品")
+	_assert_true("中產以上必需品" in gs.good_industry_role_text("tea"), "茶應標為中產以上必需品")
+	_assert_true("精英以上必需品" in gs.good_industry_role_text("cloth"), "布應標為精英以上必需品")
+	_assert_true("富人必需品" in gs.good_industry_role_text("silk"), "絲綢應標為富人必需品")
 	_assert_true("營建造船建材" in gs.good_industry_role_text("timber"), "木材應標為營建造船建材（不扣民心）")
 	_assert_true("營建造船建材" in gs.good_industry_role_text("bricks"), "磚石應標為營建造船建材（不扣民心）")
 
@@ -249,7 +250,7 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 	var m_intel: Dictionary = gs.build_market_good_intel("hongkong", "rice")
 	_assert_true(m_intel.has("local_resident_cons_text") and m_intel.has("local_workshop_cons_text"), "市場貨品情報應含居民與工坊日耗拆帳")
 	var h_data: Dictionary = gs.build_player_housing_data("hongkong")
-	_assert_true(h_data.has("city_vacant_beds") and h_data.has("poor_sat_int") and h_data.has("housing_migration_note"), "本號民居資料應含空床與貧民民心遷入短評")
+	_assert_true(h_data.has("city_vacant_beds") and h_data.has("poor_sat_int") and h_data.has("housing_migration_note"), "本號民居資料應含空床與平民民心遷入短評")
 
 	# 驗證 MarketTradeModal & PlayerHousingModal 可開啟不報錯
 	var docked_hk: Array = gs.docked_player_fleets_at("hongkong")

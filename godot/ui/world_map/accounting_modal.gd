@@ -1064,7 +1064,7 @@ const MERCHANT_SORT_LABELS: Array = ["總身家", "營業收入", "營業淨利"
 const GAZETTE_SORT_IDS: Array = [
 	GameSession.GAZETTE_SORT_POP, GameSession.GAZETTE_SORT_RICH, GameSession.GAZETTE_SORT_TAX, GameSession.GAZETTE_SORT_NAME,
 ]
-const GAZETTE_SORT_LABELS: Array = ["總人口", "富商數", "實質港稅", "港名"]
+const GAZETTE_SORT_LABELS: Array = ["總人口", "富人數", "實質港稅", "港名"]
 const MERCHANT_COLUMNS: Array = [
 	["名次", 48, true, ""], ["商號名", 142, false, ""], ["母港", 68, false, ""], ["所屬商圈", 104, false, ""],
 	["總身家", 106, true, ""], ["營業收入", 102, true, ""], ["營業淨利", 102, true, ""],
@@ -1074,7 +1074,7 @@ const MERCHANT_COLUMNS: Array = [
 ]
 const GAZETTE_COLUMNS: Array = [
 	["港名", 76, false], ["所屬商圈", 104, false], ["總人口", 74, true],
-	["貧民", 56, true], ["中產", 56, true], ["精英", 56, true], ["富人", 62, true],
+	["平民", 56, true], ["中產", 56, true], ["精英", 56, true], ["富人", 62, true],
 	["特產", 204, false], ["水深", 54, false], ["船塢", 54, false],
 	["實質港稅", 76, true], ["本號進駐", 96, false], ["情報時效", 74, false],
 ]

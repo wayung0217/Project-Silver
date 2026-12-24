@@ -9344,1029 +9344,618 @@
   ],
   "traders": [
     {
-      "trader_id": "trader_ningbo_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_ningbo_1",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ningbo_1_aux1",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_1_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ningbo_1_aux2",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_ningbo_2",
+      "trader_id": "official_staple_01",
+      "display_name_zh": "官督漕船・釜登線",
+      "actor_tier": "official_staple",
       "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "busan",
+        "dengzhou"
+      ],
       "initial_cash": "30000",
       "fleets": [
         {
-          "fleet_id": "fleet_ningbo_2",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_2",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ningbo_2_aux1",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_2_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ningbo_2_aux2",
-          "home_port_id": "ningbo",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ningbo_2_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_ayutthaya_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_ayutthaya_1",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ayutthaya_1_aux1",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_1_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ayutthaya_1_aux2",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_ayutthaya_2",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_ayutthaya_2",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_2",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ayutthaya_2_aux1",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_2_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_ayutthaya_2_aux2",
-          "home_port_id": "ayutthaya",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_ayutthaya_2_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_hongkong_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hongkong_1",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hongkong_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hongkong_1_aux1",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hongkong_1_aux1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hongkong_1_aux2",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hongkong_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_nagasaki_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_nagasaki_1",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_nagasaki_1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_nagasaki_1_aux1",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_nagasaki_1_aux1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_nagasaki_1_aux2",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_nagasaki_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_sakai_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_sakai_1",
-          "home_port_id": "sakai",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_sakai_1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_sakai_1_aux1",
-          "home_port_id": "sakai",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_sakai_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_sakai_1_aux2",
-          "home_port_id": "sakai",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_sakai_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_busan_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_busan_1",
+          "fleet_id": "official_staple_01_fleet",
           "home_port_id": "busan",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_busan_1",
+              "ship_id": "official_staple_01_shachuan",
               "ship_type_id": "shachuan"
             }
           ]
-        },
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_02",
+      "display_name_zh": "官督漕船・釜崎線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "busan",
+        "nagasaki"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
         {
-          "fleet_id": "fleet_busan_1_aux1",
+          "fleet_id": "official_staple_02_fleet",
           "home_port_id": "busan",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_busan_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_busan_1_aux2",
-          "home_port_id": "busan",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_busan_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_naha_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_naha_1",
-          "home_port_id": "naha",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_naha_1",
+              "ship_id": "official_staple_02_shachuan",
               "ship_type_id": "shachuan"
             }
           ]
-        },
-        {
-          "fleet_id": "fleet_naha_1_aux1",
-          "home_port_id": "naha",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_naha_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_naha_1_aux2",
-          "home_port_id": "naha",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_naha_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
         }
       ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
     },
     {
-      "trader_id": "trader_yuegang_1",
-      "archetype": "venture_arbitrageur",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_yuegang_1",
-          "home_port_id": "yuegang",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_yuegang_1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_yuegang_1_aux1",
-          "home_port_id": "yuegang",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_yuegang_1_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_yuegang_1_aux2",
-          "home_port_id": "yuegang",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_yuegang_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_anping_1",
+      "trader_id": "official_staple_03",
+      "display_name_zh": "官督漕船・崎堺線",
+      "actor_tier": "official_staple",
       "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "nagasaki",
+        "sakai"
+      ],
       "initial_cash": "30000",
       "fleets": [
         {
-          "fleet_id": "fleet_anping_1",
+          "fleet_id": "official_staple_03_fleet",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_03_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_04",
+      "display_name_zh": "官督漕船・安那線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "anping",
+        "naha"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_04_fleet",
           "home_port_id": "anping",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_anping_1",
+              "ship_id": "official_staple_04_shachuan",
               "ship_type_id": "shachuan"
             }
           ]
-        },
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_05",
+      "display_name_zh": "官督漕船・安寧線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "anping",
+        "ningbo"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
         {
-          "fleet_id": "fleet_anping_1_aux1",
+          "fleet_id": "official_staple_05_fleet",
           "home_port_id": "anping",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_anping_1_aux1",
-              "ship_type_id": "niaochuan"
+              "ship_id": "official_staple_05_shachuan",
+              "ship_type_id": "shachuan"
             }
           ]
-        },
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_06",
+      "display_name_zh": "官督漕船・安月線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "anping",
+        "yuegang"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
         {
-          "fleet_id": "fleet_anping_1_aux2",
+          "fleet_id": "official_staple_06_fleet",
           "home_port_id": "anping",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "ship_anping_1_aux2",
-              "ship_type_id": "niaochuan"
+              "ship_id": "official_staple_06_shachuan",
+              "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
     },
     {
-      "trader_id": "trader_manila_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "80000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_manila_1",
-          "home_port_id": "manila",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_manila_1",
-              "ship_type_id": "galleon"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_manila_1_aux1",
-          "home_port_id": "manila",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_manila_1_aux1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_manila_1_aux2",
-          "home_port_id": "manila",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_manila_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_brunei_1",
+      "trader_id": "official_staple_07",
+      "display_name_zh": "官督漕船・崖港線",
+      "actor_tier": "official_staple",
       "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "yazhou",
+        "hongkong"
+      ],
       "initial_cash": "30000",
       "fleets": [
         {
-          "fleet_id": "fleet_brunei_1",
-          "home_port_id": "brunei",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_brunei_1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_brunei_1_aux1",
-          "home_port_id": "brunei",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_brunei_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_brunei_1_aux2",
-          "home_port_id": "brunei",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_brunei_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_hoian_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hoian_1",
-          "home_port_id": "hoian",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hoian_1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hoian_1_aux1",
-          "home_port_id": "hoian",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hoian_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hoian_1_aux2",
-          "home_port_id": "hoian",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_hoian_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_melaka_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_melaka_1",
-          "home_port_id": "melaka",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_melaka_1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_melaka_1_aux1",
-          "home_port_id": "melaka",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_melaka_1_aux1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_melaka_1_aux2",
-          "home_port_id": "melaka",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_melaka_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_batavia_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "80000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_batavia_1",
-          "home_port_id": "batavia",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_batavia_1",
-              "ship_type_id": "galleon"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_batavia_1_aux1",
-          "home_port_id": "batavia",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_batavia_1_aux1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_batavia_1_aux2",
-          "home_port_id": "batavia",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "ship_batavia_1_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_free_nagasaki",
-      "archetype": "venture_arbitrageur",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_free_nagasaki",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_nagasaki",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_nagasaki_aux1",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_nagasaki_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_nagasaki_aux2",
-          "home_port_id": "nagasaki",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_nagasaki_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_free_manila",
-      "archetype": "venture_arbitrageur",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_free_manila",
-          "home_port_id": "manila",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_manila",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_manila_aux1",
-          "home_port_id": "manila",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_manila_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_manila_aux2",
-          "home_port_id": "manila",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_manila_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_free_melaka",
-      "archetype": "venture_arbitrageur",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_free_melaka",
-          "home_port_id": "melaka",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_melaka",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_melaka_aux1",
-          "home_port_id": "melaka",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_melaka_aux1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_free_melaka_aux2",
-          "home_port_id": "melaka",
-          "bound_to_home_port": false,
-          "ships": [
-            {
-              "ship_id": "ship_free_melaka_aux2",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "待定（L3B v4 運力擴編測試：22 商共 66 支獨立船隊＝原 22 隊＋每商增 2 支小型快船）"
-    },
-    {
-      "trader_id": "trader_hongkong_2",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_hongkong_2",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_hongkong_2_s1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hongkong_2_aux1",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_hongkong_2_aux1_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_hongkong_2_aux2",
-          "home_port_id": "hongkong",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_hongkong_2_aux2_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "Stage1_G9A"
-    },
-    {
-      "trader_id": "trader_dengzhou_1",
-      "archetype": "trunk_merchant",
-      "initial_cash": "50000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_dengzhou_1",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_1_s1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_dengzhou_1_aux1",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_1_aux1_s1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_dengzhou_1_aux2",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_1_aux2_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "Stage1_G9A"
-    },
-    {
-      "trader_id": "trader_dengzhou_2",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_dengzhou_2",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_2_s1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_dengzhou_2_aux1",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_2_aux1_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_dengzhou_2_aux2",
-          "home_port_id": "dengzhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_dengzhou_2_aux2_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        }
-      ],
-      "status": "Stage1_G9A"
-    },
-    {
-      "trader_id": "trader_yazhou_1",
-      "archetype": "regional_staple",
-      "initial_cash": "30000",
-      "fleets": [
-        {
-          "fleet_id": "fleet_yazhou_1",
+          "fleet_id": "official_staple_07_fleet",
           "home_port_id": "yazhou",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "fleet_yazhou_1_s1",
+              "ship_id": "official_staple_07_shachuan",
               "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_yazhou_1_aux1",
-          "home_port_id": "yazhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_yazhou_1_aux1_s1",
-              "ship_type_id": "niaochuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_yazhou_1_aux2",
-          "home_port_id": "yazhou",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_yazhou_1_aux2_s1",
-              "ship_type_id": "niaochuan"
             }
           ]
         }
       ],
-      "status": "Stage1_G9A"
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
     },
     {
-      "trader_id": "trader_makassar_1",
+      "trader_id": "official_staple_08",
+      "display_name_zh": "官督漕船・港會線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "hongkong",
+        "hoian"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_08_fleet",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_08_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_09",
+      "display_name_zh": "官督漕船・安呂線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "anping",
+        "manila"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_09_fleet",
+          "home_port_id": "anping",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_09_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_10",
+      "display_name_zh": "官督漕船・望渤線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "makassar",
+        "brunei"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_10_fleet",
+          "home_port_id": "makassar",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_10_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_11",
+      "display_name_zh": "官督漕船・望巴線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "makassar",
+        "batavia"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_11_fleet",
+          "home_port_id": "makassar",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_11_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_12",
+      "display_name_zh": "官督漕船・滿亞線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "melaka",
+        "aceh"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_12_fleet",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_12_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "official_staple_13",
+      "display_name_zh": "官督漕船・暹滿線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "ayutthaya",
+        "melaka"
+      ],
+      "initial_cash": "30000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_13_fleet",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_13_shachuan",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+    },
+    {
+      "trader_id": "rival_ningbo_shen",
+      "display_name_zh": "沈記協和號",
+      "actor_tier": "rival_tycoon",
       "archetype": "trunk_merchant",
-      "initial_cash": "50000",
+      "doctrine": "industrial_monopolist",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
       "fleets": [
         {
-          "fleet_id": "fleet_makassar_1",
-          "home_port_id": "makassar",
+          "fleet_id": "rival_ningbo_shen_fleet_1",
+          "home_port_id": "ningbo",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "fleet_makassar_1_s1",
-              "ship_type_id": "fuchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_makassar_1_aux1",
-          "home_port_id": "makassar",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_makassar_1_aux1_s1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_makassar_1_aux2",
-          "home_port_id": "makassar",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_makassar_1_aux2_s1",
+              "ship_id": "rival_ningbo_shen_ship_1",
               "ship_type_id": "niaochuan"
             }
           ]
         }
       ],
-      "status": "Stage1_G9A"
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
     },
     {
-      "trader_id": "trader_aceh_1",
-      "archetype": "venture_arbitrageur",
-      "initial_cash": "50000",
+      "trader_id": "rival_yuegang_lin",
+      "display_name_zh": "林記通洋行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "trunk_merchant",
+      "doctrine": "industrial_monopolist",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
       "fleets": [
         {
-          "fleet_id": "fleet_aceh_1",
-          "home_port_id": "aceh",
+          "fleet_id": "rival_yuegang_lin_fleet_1",
+          "home_port_id": "yuegang",
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "fleet_aceh_1_s1",
-              "ship_type_id": "guangchuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_aceh_1_aux1",
-          "home_port_id": "aceh",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_aceh_1_aux1_s1",
-              "ship_type_id": "shachuan"
-            }
-          ]
-        },
-        {
-          "fleet_id": "fleet_aceh_1_aux2",
-          "home_port_id": "aceh",
-          "bound_to_home_port": true,
-          "ships": [
-            {
-              "ship_id": "fleet_aceh_1_aux2_s1",
+              "ship_id": "rival_yuegang_lin_ship_1",
               "ship_type_id": "niaochuan"
             }
           ]
         }
       ],
-      "status": "Stage1_G9A"
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_sakai_fan",
+      "display_name_zh": "范氏順風號",
+      "actor_tier": "rival_tycoon",
+      "archetype": "trunk_merchant",
+      "doctrine": "industrial_monopolist",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_sakai_fan_fleet_1",
+          "home_port_id": "sakai",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_sakai_fan_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_hongkong_he",
+      "display_name_zh": "何氏萬順號",
+      "actor_tier": "rival_tycoon",
+      "archetype": "trunk_merchant",
+      "doctrine": "ocean_galleon",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_hongkong_he_fleet_1",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_hongkong_he_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_manila_zheng",
+      "display_name_zh": "鄭記靖海行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "trunk_merchant",
+      "doctrine": "ocean_galleon",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_manila_zheng_fleet_1",
+          "home_port_id": "manila",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_manila_zheng_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_batavia_wu",
+      "display_name_zh": "吳氏永泰號",
+      "actor_tier": "rival_tycoon",
+      "archetype": "trunk_merchant",
+      "doctrine": "ocean_galleon",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_batavia_wu_fleet_1",
+          "home_port_id": "batavia",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_batavia_wu_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_nagasaki_xu",
+      "display_name_zh": "許氏廣利行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "venture_arbitrageur",
+      "doctrine": "speculative_clipper",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_nagasaki_xu_fleet_1",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_nagasaki_xu_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_anping_chen",
+      "display_name_zh": "陳記福海行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "venture_arbitrageur",
+      "doctrine": "speculative_clipper",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_anping_chen_fleet_1",
+          "home_port_id": "anping",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_anping_chen_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_hoian_cai",
+      "display_name_zh": "蔡記振遠行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "venture_arbitrageur",
+      "doctrine": "speculative_clipper",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_hoian_cai_fleet_1",
+          "home_port_id": "hoian",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_hoian_cai_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_dengzhou_han",
+      "display_name_zh": "韓氏匯通號",
+      "actor_tier": "rival_tycoon",
+      "archetype": "regional_staple",
+      "doctrine": "bulk_lifeline",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_dengzhou_han_fleet_1",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_dengzhou_han_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_ayutthaya_guo",
+      "display_name_zh": "郭氏信義行",
+      "actor_tier": "rival_tycoon",
+      "archetype": "regional_staple",
+      "doctrine": "bulk_lifeline",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_ayutthaya_guo_fleet_1",
+          "home_port_id": "ayutthaya",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_ayutthaya_guo_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
+    },
+    {
+      "trader_id": "rival_melaka_feng",
+      "display_name_zh": "馮氏南洋號",
+      "actor_tier": "rival_tycoon",
+      "archetype": "regional_staple",
+      "doctrine": "bulk_lifeline",
+      "fixed_route_ports": [],
+      "initial_cash": "20000",
+      "fleets": [
+        {
+          "fleet_id": "rival_melaka_feng_fleet_1",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "rival_melaka_feng_ship_1",
+              "ship_type_id": "niaochuan"
+            }
+          ]
+        }
+      ],
+      "status": "G26 三層海貿底座（傳奇宿敵商號池）"
     }
   ]
 }

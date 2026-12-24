@@ -382,7 +382,7 @@ func _build_ui() -> void:
 	_empty_container.add_child(guide_row)
 
 	for g_pair in [
-		["地段優先入駐", "內城優先滿租，富商與富戶優先承租高地段院落。"],
+		["地段優先入駐", "內城優先滿租，富人與精英優先承租高地段院落。"],
 		["定額地租核算", "每日依圈層固定扣繳地租，空置床位仍須計租。"],
 	]:
 		var g_card := PanelContainer.new()
@@ -780,7 +780,7 @@ func _render_quota_and_build_quote() -> void:
 		(zc["z_use"] as Label).text = "已建 %s / %s" % [String(zr2["used_text"]), String(zr2["capacity_text"])]
 		(zc["z_lr"] as Label).text = "地租 %s" % String(zr2["land_rent_text"])
 
-	_city_ref_lbl.text = "全城常住 %s／%s 床（空置 %s 床，佔床 %s）　貧民民心 %d（%s）" % [
+	_city_ref_lbl.text = "全城常住 %s／%s 床（空置 %s 床，佔床 %s）　平民民心 %d（%s）" % [
 		_session.format_int_comma(int(d.get("city_total_population", d.get("city_occupied_beds", 0)))),
 		_session.format_int_comma(int(d.get("city_total_beds", 0))),
 		_session.format_int_comma(int(d.get("city_vacant_beds", 0))),

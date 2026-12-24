@@ -39,9 +39,9 @@
     },
     "rents_by_class": {
       "poor": "0.10",
-      "middle": "0.20",
-      "elite": "0.40",
-      "rich": "0.80"
+      "middle": "0.12",
+      "elite": "0.14",
+      "rich": "0.16"
     }
   },
   "satisfaction": {
@@ -278,14 +278,16 @@
     "ping_pong_window_days": 60,
     "separate_city_treasury_enabled": true,
     "workshop_cash_distress_stop_loss_enabled": true,
-    "workshop_chronic_loss_bypass_glut_days": 14
+    "workshop_chronic_loss_bypass_glut_days": 14,
+    "lord_allow_higher_tier_workshops": false,
+    "lord_fallback_housing_occupancy_ratio": "0.90"
   },
   "land_rent": {
     "enabled": true,
     "housing_daily_by_zone": {
-      "inner_core": "3.5",
-      "city_outer": "1.5",
-      "suburb": "1"
+      "inner_core": "3.00",
+      "city_outer": "1.80",
+      "suburb": "1.00"
     },
     "workshop_daily_by_tier": {
       "1": "8",
@@ -1753,6 +1755,18 @@
       "unit": "天",
       "status": "Stage1_G9A 校準",
       "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.lord_allow_higher_tier_workshops": {
+      "purpose": "坊廂產籍（CITY_LORD）是否允許自動新建二、三級高階加工工坊（關閉後僅保底一級基礎農林鹽礦原料）",
+      "unit": "布林開關",
+      "status": "G26 規格已定",
+      "source": "G26 三層海貿底座校準"
+    },
+    "city_expansion.lord_fallback_housing_occupancy_ratio": {
+      "purpose": "坊廂產籍（CITY_LORD）自動補蓋慢速公屋安全網之佔床率觸發門檻（行商有在建住宅時暫緩，且優先補外城／郊區）",
+      "unit": "比率（無因次）",
+      "status": "G26 規格已定",
+      "source": "G26 三層海貿底座校準"
     },
     "trader_ai.stop_loss_local_small_cargo_ratio": {
       "purpose": "停損清倉時若單品佔船隊總艙容 <= 此比例則就地出清，避免碎尾貨空跑遷航",

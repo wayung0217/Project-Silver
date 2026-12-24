@@ -4635,10 +4635,10 @@ const BASIS_POINTS_DEN: int = 10000
 const DEFAULT_HOUSING_BEDS: int = 40
 const DEFAULT_WORKSHOP_WORKERS: int = 30
 const WORKER_CLASS_NAMES: Dictionary = {
-	Settlement.ResidentClass.POOR: "貧民",
-	Settlement.ResidentClass.MIDDLE: "平民",
-	Settlement.ResidentClass.ELITE: "富戶",
-	Settlement.ResidentClass.RICH: "富商",
+	Settlement.ResidentClass.POOR: "平民",
+	Settlement.ResidentClass.MIDDLE: "中產",
+	Settlement.ResidentClass.ELITE: "精英",
+	Settlement.ResidentClass.RICH: "富人",
 }
 const RESIDENT_CLASS_DISPLAY_ORDER: Array[int] = [
 	Settlement.ResidentClass.POOR,
@@ -5132,7 +5132,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 			"tier": ws.tier,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(ws.tier, "初階")),
 			"worker_class": ws.worker_class,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "貧民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "平民")),
 			"active_workers": ws.active_workers,
 			"effective_max_workers": eff_max,
 			"missing_workers": missing,
@@ -5488,7 +5488,7 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 			"tier": tier_i,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "平民")),
 			"max_workers": int(q.get("max_workers", DEFAULT_WORKSHOP_WORKERS)),
 			"full_output_qty_raw": out_raw,
 			"full_output_text": "+%s 件/日" % _format_trimmed_big_frac(out_bf, 2),
@@ -5673,7 +5673,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			"tier": tier_i,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "平民")),
 			"workshop_count": ws_cnt,
 			"mothballed_count": moth_cnt,
 			"is_mothballed": is_moth,

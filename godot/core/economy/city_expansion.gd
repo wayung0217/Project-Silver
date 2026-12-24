@@ -418,6 +418,12 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_land_rent_by_tier": ws_lr_norm,
 			"workshop_cash_distress_stop_loss_enabled": bool(raw.get("workshop_cash_distress_stop_loss_enabled", true)),
 			"workshop_chronic_loss_bypass_glut_days": int(raw.get("workshop_chronic_loss_bypass_glut_days", 14)),
+			"lord_allow_higher_tier_workshops": bool(raw.get("lord_allow_higher_tier_workshops", true)),
+			"lord_fallback_housing_occupancy_ratio": (
+				_to_bf(raw["lord_fallback_housing_occupancy_ratio"])
+				if raw.get("lord_fallback_housing_occupancy_ratio", null) != null
+				else null
+			),
 		},
 	}
 
@@ -1533,12 +1539,19 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 		return
 	if cm.has_gathering_city_housing():
 		return
+	var fallback_ratio_v: Variant = _config.get("lord_fallback_housing_occupancy_ratio", null)
+	var use_fallback_net: bool = fallback_ratio_v != null
+	if use_fallback_net and cm.has_in_progress_merchant_housing():
+		return
 
 	var total_pop: int = city.total_population()
 	var potential_beds: int = city.total_beds() + cm.counted_in_progress_housing_beds()
 	if potential_beds > 0:
 		var actual_occ: Array = BigFrac.make_ints(total_pop, potential_beds)
-		if BigFrac.cmp(actual_occ, _config["housing_min_actual_occupancy_ratio"]) < 0:
+		var min_occ_req: Array = _config["housing_min_actual_occupancy_ratio"]
+		if use_fallback_net and BigFrac.cmp(fallback_ratio_v as Array, min_occ_req) > 0:
+			min_occ_req = fallback_ratio_v as Array
+		if BigFrac.cmp(actual_occ, min_occ_req) < 0:
 			return
 
 	var open_poor_vac: int = 0
@@ -1582,6 +1595,8 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 	var cid: String = city.city_id()
 	var stats: Dictionary = _get_city_stats(cid)
 	var trigger_ratio: Array = _config["housing_occupancy_trigger_ratio"]
+	if use_fallback_net and BigFrac.cmp(fallback_ratio_v as Array, trigger_ratio) > 0:
+		trigger_ratio = fallback_ratio_v as Array
 	var started_now: int = 0
 	var max_new: int = int(_config["housing_max_new_per_review"])
 	var lord_acct: Array = city.city_lord_account()
@@ -1608,6 +1623,7 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 			"total_build_days": int(_config["housing_build_days"]),
 			"cash_cost_raw": cash_cost_raw,
 			"round_index": day_index,
+			"prefer_outer_suburb": use_fallback_net,
 		})
 		if not start_res.get("ok", false):
 			break
@@ -1694,6 +1710,9 @@ func _run_step9_4_workshop_expansion(
 		if not _recipes_by_output.has(gid):
 			continue
 		var bp: Dictionary = _recipes_by_output[gid]
+		if not bool(_config.get("lord_allow_higher_tier_workshops", true)) and int(bp.get("tier", DEFAULT_TIER)) > DEFAULT_TIER:
+			_record_ws_skip(cid, gid, "lord_t1_only")
+			continue
 		var city_ws_for_good: Array = city_ws_by_good.get(gid, [])
 
 		if not city_ws_for_good.is_empty():

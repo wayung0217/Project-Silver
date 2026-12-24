@@ -152,13 +152,18 @@ class HousingZoneQuota:
             return self._outer_capacity - self._used[HousingZoneRing.CITY_OUTER]
         return None
 
-    def next_ring_for_beds(self, beds: int) -> tuple[HousingZoneRing, int]:
-        """查詢若新增指定床位數之住宅，依由內往外規則會落於哪一圈及對應地段分。"""
+    def next_ring_for_beds(
+        self, beds: int, *, prefer_outer_suburb: bool = False
+    ) -> tuple[HousingZoneRing, int]:
+        """查詢若新增指定床位數之住宅，依由內往外規則會落於哪一圈及對應地段分（prefer_outer_suburb=True 時跳過內城蛋黃區）。"""
         if isinstance(beds, bool) or not isinstance(beds, int):
             raise TypeError("beds must be int")
         if beds < 1:
             raise ValueError(f"beds must be >= 1, got {beds}")
-        if self._used[HousingZoneRing.INNER_CORE] + beds <= self._inner_capacity:
+        if (
+            not prefer_outer_suburb
+            and self._used[HousingZoneRing.INNER_CORE] + beds <= self._inner_capacity
+        ):
             ring = HousingZoneRing.INNER_CORE
         elif self._used[HousingZoneRing.CITY_OUTER] + beds <= self._outer_capacity:
             ring = HousingZoneRing.CITY_OUTER
@@ -166,9 +171,13 @@ class HousingZoneQuota:
             ring = HousingZoneRing.SUBURB
         return ring, self._scores[ring]
 
-    def allocate_for_beds(self, beds: int) -> tuple[HousingZoneRing, int]:
-        """為新立項住宅扣減對應地段圈床位額度（由內圈蛋黃區優先填滿至郊區）。"""
-        ring, score = self.next_ring_for_beds(beds)
+    def allocate_for_beds(
+        self, beds: int, *, prefer_outer_suburb: bool = False
+    ) -> tuple[HousingZoneRing, int]:
+        """為新立項住宅扣減對應地段圈床位額度（預設由內圈蛋黃區優先填滿至郊區；安全網公屋可指定避開內城）。"""
+        ring, score = self.next_ring_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
         self._used[ring] += beds
         return ring, score
 
@@ -742,6 +751,7 @@ class ConstructionManager:
         project_id: str | None = None,
         building_id: str | None = None,
         city_market: CityMarket | None = None,
+        prefer_outer_suburb: bool = False,
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
         """立項一筆住宅建案：先扣現金費 → 分配三圈地段 → 自倉領料／向市場買餘料 → 差額發 PortBuyOrder。"""
         if self._housing_zone_quota is None:
@@ -771,7 +781,9 @@ class ConstructionManager:
             raise ValueError(f"Duplicate building_id in projects: {resolved_bid!r}")
 
         # 預先檢驗三圈地段（SUBURB 無上限故只檢參數合法性）
-        self._housing_zone_quota.next_ring_for_beds(beds)
+        self._housing_zone_quota.next_ring_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
 
         # 先扣款（若餘額不足或閘門擋下則提前報錯，確保所有狀態零改動）
         self._charge_construction_cost(
@@ -784,7 +796,9 @@ class ConstructionManager:
         )
 
         # 正式扣減地段配額、自倉領料／直購並就缺口掛出 PortBuyOrder
-        ring, loc_score = self._housing_zone_quota.allocate_for_beds(beds)
+        ring, loc_score = self._housing_zone_quota.allocate_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
         pulled, delivered_pairs, order_pairs, status = self._initial_pull_and_post_orders(
             project_id=resolved_pid,
             round_index=round_index,
@@ -1164,6 +1178,16 @@ class ConstructionManager:
                 _is_city_side_account(p.owner_account)
                 and p.kind is ConstructionKind.HOUSING
                 and p.status is ConstructionStatus.GATHERING_MATERIALS
+            ):
+                return True
+        return False
+
+    def has_in_progress_merchant_housing(self) -> bool:
+        """檢查該城是否已有行商（玩家／宿敵）在建住宅工地（籌料或施工中，供 CITY_LORD 暫緩搶建）。"""
+        for p in self.active_projects():
+            if (
+                not _is_city_side_account(p.owner_account)
+                and p.kind is ConstructionKind.HOUSING
             ):
                 return True
         return False

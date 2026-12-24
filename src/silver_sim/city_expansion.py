@@ -121,6 +121,8 @@ class CityExpansionConfig:
     workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
     workshop_cash_distress_stop_loss_enabled: bool = True
     workshop_chronic_loss_bypass_glut_days: int = 14
+    lord_allow_higher_tier_workshops: bool = True
+    lord_fallback_housing_occupancy_ratio: Fraction | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -275,6 +277,12 @@ class CityExpansionConfig:
             raise TypeError("workshop_cash_distress_stop_loss_enabled must be bool")
         if self.workshop_chronic_loss_bypass_glut_days < 0:
             raise ValueError("workshop_chronic_loss_bypass_glut_days must be >= 0")
+        if not isinstance(self.lord_allow_higher_tier_workshops, bool):
+            raise TypeError("lord_allow_higher_tier_workshops must be bool")
+        if self.lord_fallback_housing_occupancy_ratio is not None and not (
+            0 < self.lord_fallback_housing_occupancy_ratio <= 1
+        ):
+            raise ValueError("lord_fallback_housing_occupancy_ratio must be in (0, 1]")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -1262,13 +1270,19 @@ class CityExpansionEngine:
             return
         if cm.has_gathering_city_housing():
             return
+        fallback_ratio = self._config.lord_fallback_housing_occupancy_ratio
+        use_fallback_net = fallback_ratio is not None
+        if use_fallback_net and cm.has_in_progress_merchant_housing():
+            return
 
         total_pop = sum(city.populations.values())
         potential_beds = city.total_beds + cm.counted_in_progress_housing_beds()
+        min_occ_req = self._config.housing_min_actual_occupancy_ratio
+        if use_fallback_net and fallback_ratio > min_occ_req:
+            min_occ_req = fallback_ratio
         if (
             potential_beds > 0
-            and Fraction(total_pop, potential_beds)
-            < self._config.housing_min_actual_occupancy_ratio
+            and Fraction(total_pop, potential_beds) < min_occ_req
         ):
             return
 
@@ -1317,6 +1331,8 @@ class CityExpansionEngine:
 
         stats = self._get_city_stats(city.city_id)
         trigger_ratio = self._config.housing_occupancy_trigger_ratio
+        if use_fallback_net and fallback_ratio > trigger_ratio:
+            trigger_ratio = fallback_ratio
         started_now = 0
         max_new = self._config.housing_max_new_per_review
 
@@ -1351,6 +1367,7 @@ class CityExpansionEngine:
                 total_build_days=self._config.housing_build_days,
                 cash_cost=cash_cost,
                 round_index=day_index,
+                prefer_outer_suburb=use_fallback_net,
             )
             assert proj.housing_spec is not None
             ring_val = proj.housing_spec.zone_ring.value
@@ -1422,6 +1439,9 @@ class CityExpansionEngine:
         for gid in sorted(city.market.specialty_goods):
             bp = self._recipes_by_output.get(gid)
             if bp is None:
+                continue
+            if not self._config.lord_allow_higher_tier_workshops and bp.tier > 1:
+                self._record_ws_skip(cid, gid, "lord_t1_only")
                 continue
 
             city_ws_for_good = city_ws_by_good.get(gid, ())

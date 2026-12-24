@@ -1603,7 +1603,8 @@ func start_housing_construction(p: Dictionary) -> Dictionary:
 		p["cash_cost_raw"],
 		p.get("project_id", null),
 		bid_v,
-		_market
+		_market,
+		bool(p.get("prefer_outer_suburb", false))
 	)
 	if not res.get("ok", false):
 		return res

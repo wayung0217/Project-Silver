@@ -290,6 +290,8 @@ class CityExpansionRulesData:
     housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
     workshop_cash_distress_stop_loss_enabled: bool = True
     workshop_chronic_loss_bypass_glut_days: int = 14
+    lord_allow_higher_tier_workshops: bool = True
+    lord_fallback_housing_occupancy_ratio: Fraction | None = None
 
     def to_city_expansion_config(
         self,
@@ -376,6 +378,12 @@ class CityExpansionRulesData:
             ),
             workshop_chronic_loss_bypass_glut_days=(
                 self.workshop_chronic_loss_bypass_glut_days
+            ),
+            lord_allow_higher_tier_workshops=(
+                self.lord_allow_higher_tier_workshops
+            ),
+            lord_fallback_housing_occupancy_ratio=(
+                self.lord_fallback_housing_occupancy_ratio
             ),
         )
 
@@ -1145,6 +1153,10 @@ class TraderInitData:
     fleets: tuple[TraderFleetInitData, ...]
     status: str
     archetype: MerchantArchetype = MerchantArchetype.TRUNK_MERCHANT
+    actor_tier: str = "rival_tycoon"
+    display_name_zh: str = ""
+    doctrine: str = ""
+    fixed_route_ports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1582,6 +1594,18 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         workshop_chronic_loss_bypass_glut_days=parse_strict_int(
             raw_ce.get("workshop_chronic_loss_bypass_glut_days", 14),
             field_name="city_expansion.workshop_chronic_loss_bypass_glut_days",
+        ),
+        lord_allow_higher_tier_workshops=parse_strict_bool(
+            raw_ce.get("lord_allow_higher_tier_workshops", True),
+            field_name="city_expansion.lord_allow_higher_tier_workshops",
+        ),
+        lord_fallback_housing_occupancy_ratio=(
+            parse_exact_fraction(
+                raw_ce["lord_fallback_housing_occupancy_ratio"],
+                field_name="city_expansion.lord_fallback_housing_occupancy_ratio",
+            )
+            if raw_ce.get("lord_fallback_housing_occupancy_ratio") is not None
+            else None
         ),
     )
 
@@ -3224,6 +3248,21 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
         else:
             del raw_arch
             archetype = MerchantArchetype.TRUNK_MERCHANT
+        actor_tier = "rival_tycoon"
+        if "actor_tier" in entry:
+            actor_tier = _require_str(entry, "actor_tier", context=ctx)
+            if actor_tier not in ("official_staple", "rival_tycoon"):
+                raise ValueError(
+                    f"{ctx}.actor_tier: 未知層級 {actor_tier!r}（僅允許 official_staple / rival_tycoon）"
+                )
+        display_name_zh = str(entry.get("display_name_zh", "") or "")
+        doctrine = str(entry.get("doctrine", "") or "")
+        raw_fixed = entry.get("fixed_route_ports", ())
+        fixed_route_ports: tuple[str, ...] = ()
+        if raw_fixed:
+            if not isinstance(raw_fixed, list):
+                raise ValueError(f"{ctx}.fixed_route_ports: 須為陣列")
+            fixed_route_ports = tuple(str(p) for p in raw_fixed if str(p))
         traders.append(
             TraderInitData(
                 trader_id=_require_str(entry, "trader_id", context=ctx),
@@ -3233,6 +3272,10 @@ def _parse_world_map(raw: dict[str, Any]) -> WorldMapData:
                 fleets=tuple(fleets),
                 status=_require_str(entry, "status", context=ctx),
                 archetype=archetype,
+                actor_tier=actor_tier,
+                display_name_zh=display_name_zh,
+                doctrine=doctrine,
+                fixed_route_ports=fixed_route_ports,
             )
         )
 
@@ -3882,6 +3925,10 @@ def _validate_rules(
         add_issue("rules.city_expansion.ping_pong_window_days 須 >= 1")
     if ce.workshop_chronic_loss_bypass_glut_days < 0:
         add_issue("rules.city_expansion.workshop_chronic_loss_bypass_glut_days 須 >= 0")
+    if ce.lord_fallback_housing_occupancy_ratio is not None and not (
+        0 < ce.lord_fallback_housing_occupancy_ratio <= 1
+    ):
+        add_issue("rules.city_expansion.lord_fallback_housing_occupancy_ratio 須介於 (0, 1]")
 
     hw = rules.hull_wear_repair
     if hw is not None:

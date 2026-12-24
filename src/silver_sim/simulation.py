@@ -925,6 +925,7 @@ class SingleCitySimulation:
         round_index: int | None = None,
         project_id: str | None = None,
         building_id: str | None = None,
+        prefer_outer_suburb: bool = False,
     ) -> ConstructionProject:
         """立項城市或玩家住宅工程（注意：嚴禁更動市場 daily_consumption）。"""
         if self._construction_manager is None:
@@ -954,6 +955,7 @@ class SingleCitySimulation:
             project_id=project_id,
             building_id=building_id,
             city_market=self._market,
+            prefer_outer_suburb=prefer_outer_suburb,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:

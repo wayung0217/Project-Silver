@@ -17,10 +17,10 @@ const CLASS_ORDER: Array[int] = [
 	Settlement.ResidentClass.RICH,
 ]
 const CLASS_NAMES_ZH: Dictionary = {
-	Settlement.ResidentClass.POOR: "貧民",
-	Settlement.ResidentClass.MIDDLE: "平民",
-	Settlement.ResidentClass.ELITE: "富戶",
-	Settlement.ResidentClass.RICH: "富商",
+	Settlement.ResidentClass.POOR: "平民",
+	Settlement.ResidentClass.MIDDLE: "中產",
+	Settlement.ResidentClass.ELITE: "精英",
+	Settlement.ResidentClass.RICH: "富人",
 }
 const CLASS_KEYS: Dictionary = {
 	Settlement.ResidentClass.POOR: "poor",
@@ -294,7 +294,7 @@ static func build_class_livelihood_rows(
 		else:
 			tooltip_lines.append("尚未探明本港居民民心，親訪停泊或設棧後解鎖即時明細")
 		tooltip_lines.append("門檻規則：遷入線 %d 分、基礎上限 %d 分（滿分 %d 分）" % [mig_th, base_cap, sat_max])
-		tooltip_lines.append("警戒規則：外逃線 %d 分、富商降級線 %d 分" % [leave_th, rich_dem])
+		tooltip_lines.append("警戒規則：外逃線 %d 分、富人降級線 %d 分" % [leave_th, rich_dem])
 
 		rows.append({
 			"class_id": cls_i,
@@ -408,19 +408,19 @@ static func good_industry_role_text(bundle: Dictionary, session: Object, good_id
 	elif nec_poor and nec_mid and nec_elite and nec_rich:
 		role_head = "全階層必需品"
 	elif nec_mid and bon_poor:
-		role_head = "平民以上必需品・貧民消費品"
+		role_head = "中產以上必需品・平民消費品"
 	elif nec_elite and bon_mid:
-		role_head = "富戶以上必需品・平民消費品"
+		role_head = "精英以上必需品・中產消費品"
 	elif nec_rich and bon_elite:
-		role_head = "富商必需品・富戶消費品"
+		role_head = "富人必需品・精英消費品"
 	elif nec_poor:
-		role_head = "貧民必需品"
-	elif nec_mid:
 		role_head = "平民必需品"
+	elif nec_mid:
+		role_head = "中產必需品"
 	elif nec_elite:
-		role_head = "富戶必需品"
+		role_head = "精英必需品"
 	elif nec_rich:
-		role_head = "富商必需品"
+		role_head = "富人必需品"
 	elif in_any_cons:
 		role_head = "民生修繕微耗（不扣民心）"
 	elif inputs.is_empty():
