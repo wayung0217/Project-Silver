@@ -1421,6 +1421,52 @@ func docked_player_fleets_at(city_id: String) -> Array:
 	return out
 
 
+## G23：查詢當前真實停泊於指定港口的 NPC 商船隊（嚴守三級戰爭迷霧：無駐船且未設本號商棧之外港回傳空陣列）。
+## 依抵達時間由早到晚、再依總艙容由大到小排序，僅作碼頭泊位展示之用，絕不憑空造假船。
+func docked_npc_fleets_at(city_id: String) -> Array:
+	var out: Array = []
+	if _world == null or city_id.is_empty():
+		return out
+	var is_live: bool = (not docked_player_fleets_at(city_id).is_empty()) or _world.has_player_warehouse(city_id, _player_id)
+	if not is_live:
+		return out
+	var trader_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	for fl_v in _world.fleet_registry().docked_fleets_at_port(city_id):
+		var fl: Fleet.FleetInstance = fl_v
+		if fl == null:
+			continue
+		if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == trader_t:
+			out.append(fl)
+	out.sort_custom(func(a: Fleet.FleetInstance, b: Fleet.FleetInstance) -> bool:
+		if a.arrived_tick != b.arrived_tick:
+			return a.arrived_tick < b.arrived_tick
+		var cap_cmp: int = IntFrac.cmp(a.total_cargo_capacity, b.total_cargo_capacity)
+		if cap_cmp != 0:
+			return cap_cmp > 0
+		return a.fleet_id < b.fleet_id
+	)
+	return out
+
+
+## G23：三級迷霧合規之停泊 NPC 商船公開摘要（僅含商號名、旗艦淨船名、艦數與泊靠狀態；嚴禁外洩貨艙明細、成本或庫銀）。
+func public_npc_fleet_summary(fl: Fleet.FleetInstance) -> Dictionary:
+	if fl == null or _world == null:
+		return {}
+	var trader_id: String = String(fl.owner_account_ref[Fleet.ACCT_OWNER_POS])
+	var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
+	var now_t: int = _world.current_tick()
+	var status_zh: String = "船塢修繕中" if fl.is_repairing(now_t) else "靠港停泊"
+	return {
+		"fleet_id": fl.fleet_id,
+		"is_npc": true,
+		"trader_name_zh": trader_display_name(trader_id),
+		"flagship_name_zh": ship_name_zh(lead_type),
+		"lead_ship_type_id": lead_type,
+		"ship_count": fl.ships.size(),
+		"status_label_zh": status_zh,
+	}
+
+
 func good_cargo_space(good_id: String) -> PackedInt64Array:
 	if _world == null:
 		return IntFrac.one()
@@ -12530,6 +12576,37 @@ func active_wall_project_for_city(city_id: String) -> Dictionary:
 	return {}
 
 
+## G23：將進行中城牆工程換算為純整數千分比進度（0..1000），供城景表現層逐段顯示已完工城牆＋竹棚架前鋒。
+## 備料階段佔 0..350‰（依實際運抵建材佔比）；施工階段佔 350..999‰（依已施工天數佔比）。
+## 純唯讀視覺換算，絕不改動核心城防數值與生效時機。
+static func compute_wall_project_progress_permille(proj: Dictionary) -> int:
+	if proj.is_empty():
+		return 0
+	var st: String = String(proj.get("status", ""))
+	if st == "COMPLETED":
+		return 1000
+	var gather_cap: int = 350
+	var build_span: int = 650
+	if st == "GATHERING_MATERIALS":
+		var req_map: Dictionary = proj.get("required_raw", {}) as Dictionary
+		var rec_map: Dictionary = proj.get("received_raw", {}) as Dictionary
+		var tot_req: int = 0
+		var tot_rec: int = 0
+		for gk_v in req_map.keys():
+			var req_v: int = maxi(0, int(req_map[gk_v]))
+			tot_req += req_v
+			tot_rec += clampi(int(rec_map.get(gk_v, 0)), 0, req_v)
+		if tot_req <= 0:
+			return 0
+		return clampi((tot_rec * gather_cap) / tot_req, 0, gather_cap)
+	if st == "BUILDING":
+		var b_days: int = maxi(1, int(proj.get("build_days", 1)))
+		var rem_days: int = clampi(int(proj.get("remaining_build_days", b_days)), 0, b_days)
+		var elapsed: int = b_days - rem_days
+		return clampi(gather_cap + (elapsed * build_span) / b_days, gather_cap, 999)
+	return 0
+
+
 func city_grid_snapshot(city_id: String) -> Dictionary:
 	if _world == null or city_id.is_empty():
 		return {}
@@ -12539,6 +12616,7 @@ func city_grid_snapshot(city_id: String) -> Dictionary:
 		return {}
 	var is_live: bool = (not docked_player_fleets_at(city_id).is_empty()) or _world.has_player_warehouse(city_id, _player_id)
 	var active_wall: Dictionary = active_wall_project_for_city(city_id)
+	var wall_progress_permille: int = compute_wall_project_progress_permille(active_wall)
 	var pwh_owner_tag: String = "pwh_%s_%s" % [city_id, _player_id]
 	var b_list: Array = []
 	var bkeys: Array = g.buildings.keys()
@@ -12570,6 +12648,7 @@ func city_grid_snapshot(city_id: String) -> Dictionary:
 		"template": g.template,
 		"wall_stage": g.wall_stage,
 		"wall_stage_label_zh": city_wall_stage_label_zh(g.wall_stage),
+		"wall_progress_permille": wall_progress_permille,
 		"workshop_policy": String(g.rules.get("workshop_zone_policy", "all_zones")),
 		"workshop_policy_label_zh": city_workshop_policy_label_zh(city_id),
 		"is_live": is_live,

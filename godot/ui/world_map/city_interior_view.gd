@@ -63,6 +63,8 @@ const SPRITE_DRAW_CFG: Dictionary = {
 	"quay_1x1": {"scale_num": 128.0, "scale_den": 284.0, "anchor_x": 512.0, "anchor_y": 581.0},
 	"wall_straight": {"scale_num": 128.0, "scale_den": 215.0, "anchor_x": 512.0, "anchor_y": 564.0},
 	"wall_corner": {"scale_num": 140.0, "scale_den": 250.0, "anchor_x": 512.0, "anchor_y": 572.0},
+	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 215.0, "anchor_x": 512.0, "anchor_y": 584.0},
+	"wall_construct_corner": {"scale_num": 140.0, "scale_den": 250.0, "anchor_x": 512.0, "anchor_y": 592.0},
 	"wall_gate": {"scale_num": 256.0, "scale_den": 381.0, "anchor_x": 512.0, "anchor_y": 606.0},
 	"bldg_2x2": {"scale_num": 256.0, "scale_den": 465.0, "anchor_x": 512.0, "anchor_y": 628.0},
 	"market_3x3": {"scale_num": 384.0, "scale_den": 656.0, "anchor_x": 512.0, "anchor_y": 668.0},
@@ -74,6 +76,12 @@ const SPRITE_DRAW_CFG: Dictionary = {
 	"pine_1x1": {"scale_num": 0.22, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 930.0},
 	"willow_1x1": {"scale_num": 0.21, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 918.0},
 }
+
+const ROAD_BIT_NE: int = 1
+const ROAD_BIT_SE: int = 2
+const ROAD_BIT_SW: int = 4
+const ROAD_BIT_NW: int = 8
+const WALL_CONSTRUCT_VANGUARD_CELLS: int = 3
 
 
 static func _sprite_cfg_for(kind: String, w: int, h: int, asset_key: String) -> Dictionary:
@@ -111,7 +119,9 @@ class CityWorldCanvas extends Control:
 	var _sprite_scale_permille: int = 625
 	var _road_map: Dictionary = {}
 	var _plaza_map: Dictionary = {}
+	var _quay_map: Dictionary = {}
 	var _draw_items_cache: Array = []
+	var _wall_survey_cache: Array = []
 	var _zone_overlay_cache: Array = []
 
 	func setup_canvas(p_assets: AssetProvider) -> void:
@@ -132,6 +142,7 @@ class CityWorldCanvas extends Control:
 			_rows = int(tpl.get("rows", 74))
 			_sprite_scale_permille = int(tpl.get("sprite_scale_permille", 625))
 			_plaza_map = tpl.get("plaza_reserved", {}) as Dictionary
+			_quay_map = tpl.get("quay_cells", {}) as Dictionary
 		_road_map.clear()
 		for r_v in snap.get("roads", []):
 			var r: Dictionary = r_v
@@ -228,7 +239,87 @@ class CityWorldCanvas extends Control:
 
 	func _is_road_or_plaza(gx: int, gy: int) -> bool:
 		var k: int = (gy << 16) | (gx & 0xFFFF)
-		return _road_map.has(k) or _plaza_map.has(k)
+		return _road_map.has(k) or _plaza_map.has(k) or _quay_map.has(k)
+
+	static func resolve_road_tile_for_mask(style: String, mask: int) -> Dictionary:
+		var prefix: String = "City_Ming_Infra_Road_Bluestone" if style == "bluestone" else "City_Ming_Infra_Road_Suburb"
+		var m: int = mask & 15
+		match m:
+			15:
+				return {"key": "%s_Cross_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+			14:
+				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+			13:
+				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 1, "flip_h": false}
+			11:
+				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 2, "flip_h": false}
+			7:
+				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 3, "flip_h": false}
+			6:
+				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+			12:
+				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 1, "flip_h": false}
+			9:
+				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 2, "flip_h": false}
+			3:
+				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 3, "flip_h": false}
+			10, 2, 8:
+				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": true}
+			_:
+				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+
+	static func compute_wall_ring_segment_states(total_count: int, progress_permille: int, vanguard_count: int = 3) -> Dictionary:
+		var total: int = maxi(0, total_count)
+		if total == 0:
+			return {"built_count": 0, "vanguard_end": 0, "total": 0}
+		var pm: int = clampi(progress_permille, 0, 1000)
+		if pm >= 1000:
+			return {"built_count": total, "vanguard_end": total, "total": total}
+		var built_count: int = clampi((total * pm) / 1000, 0, total)
+		var v_len: int = maxi(0, vanguard_count)
+		var vanguard_end: int = mini(total, built_count + v_len)
+		return {"built_count": built_count, "vanguard_end": vanguard_end, "total": total}
+
+	func _road_mask_at(gx: int, gy: int, extra_set: Dictionary = {}) -> int:
+		var m: int = 0
+		if _is_road_or_plaza(gx, gy - 1) or extra_set.has(((gy - 1) << 16) | (gx & 0xFFFF)):
+			m |= 1
+		if _is_road_or_plaza(gx + 1, gy) or extra_set.has((gy << 16) | ((gx + 1) & 0xFFFF)):
+			m |= 2
+		if _is_road_or_plaza(gx, gy + 1) or extra_set.has(((gy + 1) << 16) | (gx & 0xFFFF)):
+			m |= 4
+		if _is_road_or_plaza(gx - 1, gy) or extra_set.has((gy << 16) | ((gx - 1) & 0xFFFF)):
+			m |= 8
+		return m
+
+	func _draw_road_tile(style: String, mask: int, ctr: Vector2, mod: Color = Color(1.0, 1.0, 1.0, 1.0)) -> void:
+		var spec: Dictionary = resolve_road_tile_for_mask(style, mask)
+		var rkey: String = String(spec["key"])
+		var rot_steps: int = int(spec["rot_steps"])
+		var flip_h: bool = bool(spec["flip_h"])
+		if rot_steps == 0:
+			_draw_sprite_at(rkey, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_h, mod)
+			return
+		var t: Texture2D = _tex(rkey)
+		if t == null:
+			return
+		var cfg: Dictionary = SPRITE_DRAW_CFG["ground_1x1"]
+		var g_scale: float = float(_sprite_scale_permille) / 1000.0
+		var sc: float = (float(cfg["scale_num"]) / float(cfg["scale_den"])) * g_scale
+		var draw_w: float = float(t.get_width()) * sc
+		var draw_h: float = float(t.get_height()) * sc
+		var ax: float = float(cfg["anchor_x"]) * sc
+		var ay: float = float(cfg["anchor_y"]) * sc
+		var iso_rot: Transform2D
+		if rot_steps == 1:
+			iso_rot = Transform2D(Vector2(0.0, 0.5), Vector2(-2.0, 0.0), Vector2.ZERO)
+		elif rot_steps == 2:
+			iso_rot = Transform2D(Vector2(-1.0, 0.0), Vector2(0.0, -1.0), Vector2.ZERO)
+		else:
+			iso_rot = Transform2D(Vector2(0.0, -0.5), Vector2(2.0, 0.0), Vector2.ZERO)
+		draw_set_transform_matrix(Transform2D(0.0, ctr) * iso_rot)
+		draw_texture_rect(t, Rect2(-ax, -ay, draw_w, draw_h), false, mod)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 
 	func _tex(key: String) -> Texture2D:
 		if _assets == null or key.is_empty():
@@ -274,11 +365,13 @@ class CityWorldCanvas extends Control:
 
 	func _rebuild_draw_items() -> void:
 		_draw_items_cache.clear()
+		_wall_survey_cache.clear()
 		var tpl: Dictionary = _snapshot.get("template", {})
 		if tpl.is_empty():
 			return
 		var wf_side: String = String(tpl.get("waterfront_side", "SW"))
 		var wall_stage: int = int(_snapshot.get("wall_stage", 0))
+		var wall_progress_pm: int = int(_snapshot.get("wall_progress_permille", 0))
 		var active_wall: Dictionary = _snapshot.get("active_wall_project", {})
 		var active_wall_type: String = String(active_wall.get("project_type", ""))
 
@@ -296,9 +389,7 @@ class CityWorldCanvas extends Control:
 			var b_facing: String = String(b.get("facing", "SW")).to_upper()
 			var flip_h: bool = (wf_side == "SE") if (kind == "dock" or kind == "shipyard") else (b_facing == "SE" and kind != "prop" and kind != "foliage")
 			var cfg: Dictionary = _sprite_cfg_for(kind, bw, bh, akey)
-			var anchor: Vector2 = grid_to_world(float(gx) + float(bw) * 0.5, float(gy) + float(bh) * 0.5) if kind == "market" else grid_to_world(float(gx + bw), float(gy + bh))
-			if kind == "market":
-				anchor = grid_to_world(float(gx + bw), float(gy + bh))
+			var anchor: Vector2 = grid_to_world(float(gx + bw), float(gy + bh))
 			var depth: int = (gx + bw) + (gy + bh)
 			var sub_order: int = 10
 			if kind == "prop" or kind == "foliage":
@@ -325,7 +416,18 @@ class CityWorldCanvas extends Control:
 				wf_side
 			)
 		elif active_wall_type == "wall_to_inner":
-			_append_gate_scaffolds(tpl.get("gate_slots_inner", []) as Array)
+			var ring_in: Array = tpl.get("wall_ring_inner_ordered", []) as Array
+			if not ring_in.is_empty():
+				_append_progressive_wall_ring(
+					ring_in,
+					tpl.get("wall_inner", {}) as Dictionary,
+					tpl.get("wall_inner_corners", {}) as Dictionary,
+					tpl.get("gate_slots_inner", []) as Array,
+					tpl.get("gate_pass_inner", {}) as Dictionary,
+					wall_progress_pm
+				)
+			else:
+				_append_gate_scaffolds(tpl.get("gate_slots_inner", []) as Array)
 
 		# Outer Wall (stage 2: inner wall stays intact!)
 		if wall_stage >= 2:
@@ -337,7 +439,18 @@ class CityWorldCanvas extends Control:
 				wf_side
 			)
 		elif active_wall_type == "wall_to_outer":
-			_append_gate_scaffolds(tpl.get("gate_slots_outer", []) as Array)
+			var ring_out: Array = tpl.get("wall_ring_outer_ordered", []) as Array
+			if not ring_out.is_empty():
+				_append_progressive_wall_ring(
+					ring_out,
+					tpl.get("wall_outer", {}) as Dictionary,
+					tpl.get("wall_outer_corners", {}) as Dictionary,
+					tpl.get("gate_slots_outer", []) as Array,
+					tpl.get("gate_pass_outer", {}) as Dictionary,
+					wall_progress_pm
+				)
+			else:
+				_append_gate_scaffolds(tpl.get("gate_slots_outer", []) as Array)
 
 		_draw_items_cache.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			if int(a["depth"]) != int(b["depth"]):
@@ -348,6 +461,108 @@ class CityWorldCanvas extends Control:
 				return int(a["gx"]) < int(b["gx"])
 			return int(a["sub"]) < int(b["sub"])
 		)
+
+	func _append_progressive_wall_ring(
+			ring_cells: Array,
+			wall_set: Dictionary,
+			corners: Dictionary,
+			gates: Array,
+			gate_pass: Dictionary,
+			progress_permille: int) -> void:
+		var seg: Dictionary = compute_wall_ring_segment_states(ring_cells.size(), progress_permille, WALL_CONSTRUCT_VANGUARD_CELLS)
+		var built_count: int = int(seg["built_count"])
+		var vanguard_end: int = int(seg["vanguard_end"])
+
+		# 預建每個格位在順時針環線之索引
+		var idx_by_key: Dictionary = {}
+		for i in range(ring_cells.size()):
+			var rc: Array = ring_cells[i]
+			var rk: int = (int(rc[1]) << 16) | (int(rc[0]) & 0xFFFF)
+			idx_by_key[rk] = i
+
+		# 城門於其通道格被築城前鋒越過後轉為完工；前鋒期間顯示建造竹棚；尚未動工顯示放樣線
+		for gs_v in gates:
+			var gs: Dictionary = gs_v
+			var gx: int = int(gs["gx"])
+			var gy: int = int(gs["gy"])
+			var gw: int = int(gs["w"])
+			var gh: int = int(gs["h"])
+			var axis: String = String(gs.get("axis", "NW_SE"))
+			var min_idx: int = ring_cells.size()
+			for pc_v in (gs.get("pass_cells", []) as Array):
+				var pc: Array = pc_v
+				var pk: int = (int(pc[1]) << 16) | (int(pc[0]) & 0xFFFF)
+				if idx_by_key.has(pk):
+					min_idx = mini(min_idx, int(idx_by_key[pk]))
+			if min_idx < built_count:
+				_draw_items_cache.append({
+					"depth": (gx + gw) + (gy + gh),
+					"gy": gy + gh,
+					"gx": gx + gw,
+					"sub": 14,
+					"key": "City_Ming_Wall_Gate_2x2",
+					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
+					"cfg": SPRITE_DRAW_CFG["wall_gate"],
+					"flip_h": (axis == "SW_NE"),
+					"bldg_id": "",
+				})
+			elif min_idx < vanguard_end:
+				_draw_items_cache.append({
+					"depth": (gx + gw) + (gy + gh),
+					"gy": gy + gh,
+					"gx": gx + gw,
+					"sub": 15,
+					"key": "City_Ming_Core_Construct_Med_2x2",
+					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
+					"cfg": SPRITE_DRAW_CFG["bldg_2x2"],
+					"flip_h": false,
+					"bldg_id": "",
+				})
+
+		for i in range(ring_cells.size()):
+			var rc2: Array = ring_cells[i]
+			var gx2: int = int(rc2[0])
+			var gy2: int = int(rc2[1])
+			var wk: int = (gy2 << 16) | (gx2 & 0xFFFF)
+			if gate_pass.has(wk):
+				continue
+			var is_corner: bool = corners.has(wk)
+			var has_e: bool = wall_set.has((gy2 << 16) | ((gx2 + 1) & 0xFFFF))
+			var has_w: bool = wall_set.has((gy2 << 16) | ((gx2 - 1) & 0xFFFF))
+			var is_gx_run: bool = has_e or has_w
+			var anchor: Vector2 = grid_to_world(float(gx2 + 1), float(gy2 + 1))
+			if i < built_count:
+				_draw_items_cache.append({
+					"depth": (gx2 + 1) + (gy2 + 1),
+					"gy": gy2 + 1,
+					"gx": gx2 + 1,
+					"sub": 13,
+					"key": "City_Ming_Wall_Corner_1x1" if is_corner else "City_Ming_Wall_Straight_1x1",
+					"anchor": anchor,
+					"cfg": SPRITE_DRAW_CFG["wall_corner"] if is_corner else SPRITE_DRAW_CFG["wall_straight"],
+					"flip_h": false if is_corner else (not is_gx_run),
+					"bldg_id": "",
+				})
+			elif i < vanguard_end:
+				_draw_items_cache.append({
+					"depth": (gx2 + 1) + (gy2 + 1),
+					"gy": gy2 + 1,
+					"gx": gx2 + 1,
+					"sub": 13,
+					"key": "City_Ming_Wall_Construct_Corner_1x1" if is_corner else "City_Ming_Wall_Construct_Straight_1x1",
+					"anchor": anchor,
+					"cfg": SPRITE_DRAW_CFG["wall_construct_corner"] if is_corner else SPRITE_DRAW_CFG["wall_construct_straight"],
+					"flip_h": false if is_corner else (not is_gx_run),
+					"bldg_id": "",
+				})
+			else:
+				_wall_survey_cache.append(PackedVector2Array([
+					grid_to_world(float(gx2), float(gy2)),
+					grid_to_world(float(gx2 + 1), float(gy2)),
+					grid_to_world(float(gx2 + 1), float(gy2 + 1)),
+					grid_to_world(float(gx2), float(gy2 + 1)),
+					grid_to_world(float(gx2), float(gy2)),
+				]))
 
 	func _append_gate_scaffolds(gates: Array) -> void:
 		for g_v in gates:
@@ -455,7 +670,7 @@ class CityWorldCanvas extends Control:
 			var ctr: Vector2 = grid_to_world(float(int(p[0])) + 0.5, float(int(p[1])) + 0.5)
 			_draw_sprite_at("City_Ming_Infra_Plaza_Stone_1x1", ctr, SPRITE_DRAW_CFG["ground_1x1"], false)
 
-		# 4. 全城道路網（丁字／十字路口自動改鋪四向對稱廣場石磚）
+		# 4. 全城道路網（G23：4 鄰格位元遮罩自動拼接直路／轉角／丁字／十字，全面廢除廣場磚充數）
 		var rkeys: Array = _road_map.keys()
 		rkeys.sort()
 		for rk_v in rkeys:
@@ -463,18 +678,9 @@ class CityWorldCanvas extends Control:
 			var gx: int = rk & 0xFFFF
 			var gy: int = rk >> 16
 			var style: String = String(_road_map[rk])
-			var n_c: bool = _is_road_or_plaza(gx, gy - 1)
-			var s_c: bool = _is_road_or_plaza(gx, gy + 1)
-			var w_c: bool = _is_road_or_plaza(gx - 1, gy)
-			var e_c: bool = _is_road_or_plaza(gx + 1, gy)
-			var deg: int = (1 if n_c else 0) + (1 if s_c else 0) + (1 if w_c else 0) + (1 if e_c else 0)
+			var mask: int = _road_mask_at(gx, gy)
 			var ctr: Vector2 = grid_to_world(float(gx) + 0.5, float(gy) + 0.5)
-			if deg >= 3 or (style == "bluestone" and (n_c or s_c) and (w_c or e_c)):
-				_draw_sprite_at("City_Ming_Infra_Plaza_Stone_1x1", ctr, SPRITE_DRAW_CFG["ground_1x1"], false)
-			else:
-				var tex_key: String = "City_Ming_Infra_Road_Bluestone_1x1" if style == "bluestone" else "City_Ming_Infra_Road_Suburb_1x1"
-				var flip_r: bool = (w_c or e_c) and not (n_c or s_c)
-				_draw_sprite_at(tex_key, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_r)
+			_draw_road_tile(style, mask, ctr)
 
 		# 5. G17B：預設隱藏營建棋盤格線與分區淡暈；有預覽計畫時繪製 A* 自動延伸道路殘影
 		if _grid_overlay_visible:
@@ -517,11 +723,7 @@ class CityWorldCanvas extends Control:
 					var rx: float = float(rgx)
 					var ry: float = float(rgy)
 					var rstyle: String = String(rc.get("style", "bluestone"))
-					var n_c: bool = _is_road_or_plaza(rgx, rgy - 1) or ghost_road_set.has(((rgy - 1) << 16) | (rgx & 0xFFFF))
-					var s_c: bool = _is_road_or_plaza(rgx, rgy + 1) or ghost_road_set.has(((rgy + 1) << 16) | (rgx & 0xFFFF))
-					var w_c: bool = _is_road_or_plaza(rgx - 1, rgy) or ghost_road_set.has((rgy << 16) | ((rgx - 1) & 0xFFFF))
-					var e_c: bool = _is_road_or_plaza(rgx + 1, rgy) or ghost_road_set.has((rgy << 16) | ((rgx + 1) & 0xFFFF))
-					var deg: int = (1 if n_c else 0) + (1 if s_c else 0) + (1 if w_c else 0) + (1 if e_c else 0)
+					var gmask: int = _road_mask_at(rgx, rgy, ghost_road_set)
 					var ctr: Vector2 = grid_to_world(rx + 0.5, ry + 0.5)
 					var rpoly := PackedVector2Array([
 						grid_to_world(rx, ry),
@@ -530,14 +732,15 @@ class CityWorldCanvas extends Control:
 						grid_to_world(rx, ry + 1.0),
 					])
 					draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.28))
-					if deg >= 3 or (rstyle == "bluestone" and (n_c or s_c) and (w_c or e_c)):
-						_draw_sprite_at("City_Ming_Infra_Plaza_Stone_1x1", ctr, SPRITE_DRAW_CFG["ground_1x1"], false, Color(0.88, 1.0, 0.90, 0.72))
-					else:
-						var rtex: String = "City_Ming_Infra_Road_Bluestone_1x1" if rstyle == "bluestone" else "City_Ming_Infra_Road_Suburb_1x1"
-						var flip_gr: bool = (w_c or e_c) and not (n_c or s_c)
-						_draw_sprite_at(rtex, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_gr, Color(0.88, 1.0, 0.90, 0.72))
+					_draw_road_tile(rstyle, gmask, ctr, Color(0.88, 1.0, 0.90, 0.72))
 					var rline := PackedVector2Array([rpoly[0], rpoly[1], rpoly[2], rpoly[3], rpoly[0]])
 					draw_polyline(rline, Color(0.95, 0.85, 0.58, 0.65), 1.5, true)
+
+		# 5.5 G23：尚未動工之城牆放樣基準線（極低對比，不搶視線）
+		if not _wall_survey_cache.is_empty():
+			var survey_col := Color(0.56, 0.44, 0.30, 0.34)
+			for sp_v in _wall_survey_cache:
+				draw_polyline(sp_v as PackedVector2Array, survey_col, 1.2, true)
 
 		# 6. 嚴格等角畫家演算法：建築、工地、雙重城牆、城門、古井與松柳
 		for item_v in _draw_items_cache:
@@ -923,6 +1126,7 @@ func _build_ui() -> void:
 
 	_build_g17b_toolbar()
 	_build_g17b_site_card()
+	_build_npc_fleet_card()
 
 
 func open_city(city_id: String) -> void:
@@ -931,6 +1135,7 @@ func open_city(city_id: String) -> void:
 	if changed:
 		clear_build_selection()
 		close_site_card()
+		close_npc_fleet_card()
 		if _build_mode:
 			set_build_mode(false)
 	refresh()
@@ -1061,25 +1266,39 @@ func _reposition_landmarks() -> void:
 		btn.show()
 
 
-func _refresh_moored_harbor_ships(docked: Array) -> void:
+func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) -> void:
 	if _moored_ship_layer == null:
 		return
 	var tpl: Dictionary = _last_snapshot.get("template", {})
 	var berths: Array = tpl.get("moored_ship_berths", [])
 	var g_scale: float = float(tpl.get("sprite_scale_permille", 625)) / 1000.0
 	var keep_ids: Dictionary = {}
-	var max_draw: int = mini(docked.size(), berths.size())
+	_moored_ship_meta.clear()
 	var ship_px: float = roundf(215.0 * g_scale)
 	if ship_px < 120.0:
 		ship_px = 120.0
-	for i in range(max_draw):
-		var fl: Fleet.FleetInstance = docked[i]
+
+	var assigned: Array = []
+	for fl_v in docked_player:
+		if assigned.size() >= berths.size():
+			break
+		assigned.append({"fleet": fl_v, "is_npc": false})
+	for npc_v in docked_npc:
+		if assigned.size() >= berths.size():
+			break
+		assigned.append({"fleet": npc_v, "is_npc": true})
+
+	for i in range(assigned.size()):
+		var entry: Dictionary = assigned[i]
+		var fl: Fleet.FleetInstance = entry["fleet"]
+		var is_npc: bool = bool(entry["is_npc"])
 		var fid: String = fl.fleet_id
 		keep_ids[fid] = true
 		var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
 		var berth: Dictionary = berths[i]
 		var default_heading: String = "NW" if String(tpl.get("waterfront_side", "SW")) == "SE" else "NE"
 		var dir_code: String = String(berth.get("heading", berth.get("dir", default_heading)))
+		var faction: String = "merchant" if is_npc else "player"
 		var sprite: LayeredShipSprite = _moored_ship_sprites.get(fid, null) as LayeredShipSprite
 		if sprite == null or not is_instance_valid(sprite):
 			sprite = LayeredShipSprite.new()
@@ -1087,9 +1306,22 @@ func _refresh_moored_harbor_ships(docked: Array) -> void:
 			sprite.add_to_group("ui_decorative")
 			_moored_ship_layer.add_child(sprite)
 			_moored_ship_sprites[fid] = sprite
-		sprite.configure(_assets, lead_type, dir_code, "player", ship_px, true, float(i) * 1.4)
+		sprite.configure(_assets, lead_type, dir_code, faction, ship_px, true, float(i) * 1.4)
 		sprite.set_show_wake(false)
-		sprite.position = Vector2(float(berth["x"]) - ship_px * 0.5, float(berth["y"]) - ship_px * 0.58)
+		var sx: float = float(berth["x"]) - ship_px * 0.5
+		var sy: float = float(berth["y"]) - ship_px * 0.58
+		sprite.position = Vector2(sx, sy)
+		var summary: Dictionary = _session.public_npc_fleet_summary(fl) if (is_npc and _session != null) else {}
+		_moored_ship_meta[fid] = {
+			"fleet_id": fid,
+			"is_npc": is_npc,
+			"faction": faction,
+			"heading": dir_code,
+			"berth_index": i,
+			"world_rect": Rect2(sx + ship_px * 0.16, sy + ship_px * 0.18, ship_px * 0.68, ship_px * 0.64),
+			"summary": summary,
+			"center": Vector2(float(berth["x"]), float(berth["y"])),
+		}
 	for old_id_v in _moored_ship_sprites.keys().duplicate():
 		var old_id: String = String(old_id_v)
 		if not keep_ids.has(old_id):
@@ -1097,6 +1329,8 @@ func _refresh_moored_harbor_ships(docked: Array) -> void:
 			if old_sp != null and is_instance_valid(old_sp):
 				old_sp.queue_free()
 			_moored_ship_sprites.erase(old_id)
+	if not _active_npc_fleet_id.is_empty() and not _moored_ship_meta.has(_active_npc_fleet_id):
+		close_npc_fleet_card()
 
 
 func _refresh_quay_fleets() -> void:
@@ -1106,10 +1340,11 @@ func _refresh_quay_fleets() -> void:
 	_docked_fleet_buttons.clear()
 
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		_refresh_moored_harbor_ships([])
+		_refresh_moored_harbor_ships([], [])
 		return
 	var docked: Array = _session.docked_player_fleets_at(_city_id)
-	_refresh_moored_harbor_ships(docked)
+	var docked_npc: Array = _session.docked_npc_fleets_at(_city_id)
+	_refresh_moored_harbor_ships(docked, docked_npc)
 	if docked.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "本港目前無我方停泊船隊"
@@ -2177,6 +2412,9 @@ func handle_escape() -> bool:
 	if _site_card_panel != null and _site_card_panel.visible:
 		close_site_card()
 		return true
+	if _npc_fleet_card != null and _npc_fleet_card.visible:
+		close_npc_fleet_card()
+		return true
 	if _build_mode:
 		set_build_mode(false)
 		return true
@@ -2259,6 +2497,126 @@ func get_building_buttons() -> Dictionary:
 
 func get_docked_fleet_buttons() -> Dictionary:
 	return _docked_fleet_buttons.duplicate()
+
+
+func get_moored_harbor_ship_meta() -> Dictionary:
+	return _moored_ship_meta.duplicate(true)
+
+
+func get_npc_fleet_card() -> PanelContainer:
+	return _npc_fleet_card
+
+
+func _moored_ship_at_local_pos(local_pos: Vector2) -> Dictionary:
+	if _moored_ship_meta.is_empty():
+		return {}
+	var world_pos: Vector2 = _pan_center + (local_pos - size * 0.5) / _zoom
+	for fid_v in _moored_ship_meta.keys():
+		var meta: Dictionary = _moored_ship_meta[fid_v] as Dictionary
+		var r: Rect2 = meta.get("world_rect", Rect2()) as Rect2
+		if r.has_point(world_pos):
+			return meta
+	return {}
+
+
+func _build_npc_fleet_card() -> void:
+	_npc_fleet_card = PanelContainer.new()
+	_npc_fleet_card.name = "CityNpcFleetInfoCard"
+	_npc_fleet_card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_npc_fleet_card.position = Vector2(20.0, 680.0)
+	_npc_fleet_card.size = Vector2(272.0, 152.0)
+	_npc_fleet_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_npc_fleet_card.hide()
+	_tb.style_framed_parchment_box(_npc_fleet_card, 14, 10)
+	add_child(_npc_fleet_card)
+	_tb.attach_parchment_surface(_npc_fleet_card, 2.0)
+	_tb.attach_drop_shadow(_npc_fleet_card, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.48), 5)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	_npc_fleet_card.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr)
+
+	var flag_ico := TextureRect.new()
+	flag_ico.texture = _assets.get_texture("Naval_Flag_Merchant")
+	flag_ico.custom_minimum_size = Vector2(22.0, 22.0)
+	flag_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	flag_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	flag_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flag_ico.add_to_group("ui_decorative")
+	hdr.add_child(flag_ico)
+
+	_npc_fleet_title_lbl = Label.new()
+	_npc_fleet_title_lbl.name = "NpcFleetCardTitle"
+	_npc_fleet_title_lbl.text = "來港商隊"
+	_npc_fleet_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_npc_fleet_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_npc_fleet_title_lbl.add_theme_font_size_override("font_size", 15)
+	_npc_fleet_title_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	hdr.add_child(_npc_fleet_title_lbl)
+
+	var close_btn := TextureButton.new()
+	close_btn.name = "BtnCloseNpcFleetCard"
+	close_btn.texture_normal = _assets.get_texture("UI_Icon_Close_Bronze")
+	close_btn.ignore_texture_size = true
+	close_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	close_btn.custom_minimum_size = Vector2(22.0, 22.0)
+	close_btn.tooltip_text = "關閉"
+	close_btn.pressed.connect(close_npc_fleet_card)
+	hdr.add_child(close_btn)
+
+	var div := UIInkDivider.new()
+	div.setup(_assets, 8, 1)
+	vb.add_child(div)
+
+	_npc_fleet_flagship_lbl = Label.new()
+	_npc_fleet_flagship_lbl.name = "NpcFleetCardFlagship"
+	_npc_fleet_flagship_lbl.add_theme_font_size_override("font_size", 14)
+	_npc_fleet_flagship_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	vb.add_child(_npc_fleet_flagship_lbl)
+
+	_npc_fleet_count_lbl = Label.new()
+	_npc_fleet_count_lbl.name = "NpcFleetCardCount"
+	_npc_fleet_count_lbl.add_theme_font_size_override("font_size", 14)
+	_npc_fleet_count_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	_tb.apply_numeric_font(_npc_fleet_count_lbl)
+	vb.add_child(_npc_fleet_count_lbl)
+
+	_npc_fleet_status_lbl = Label.new()
+	_npc_fleet_status_lbl.name = "NpcFleetCardStatus"
+	_npc_fleet_status_lbl.add_theme_font_size_override("font_size", 12)
+	_npc_fleet_status_lbl.add_theme_color_override("font_color", Color("#26593C"))
+	vb.add_child(_npc_fleet_status_lbl)
+
+
+func open_npc_fleet_card(fleet_id: String) -> Dictionary:
+	if not _moored_ship_meta.has(fleet_id):
+		return {"ok": false}
+	var meta: Dictionary = _moored_ship_meta[fleet_id] as Dictionary
+	if not bool(meta.get("is_npc", false)):
+		return {"ok": false}
+	var summary: Dictionary = meta.get("summary", {}) as Dictionary
+	if summary.is_empty():
+		return {"ok": false}
+	_active_npc_fleet_id = fleet_id
+	_npc_fleet_title_lbl.text = String(summary.get("trader_name_zh", "外來商號"))
+	_npc_fleet_flagship_lbl.text = "旗艦船型：%s" % String(summary.get("flagship_name_zh", "商船"))
+	_npc_fleet_count_lbl.text = "編隊規模：艦船（%d）" % int(summary.get("ship_count", 1))
+	_npc_fleet_status_lbl.text = "泊靠狀態：%s" % String(summary.get("status_label_zh", "靠港停泊"))
+	if _npc_fleet_card != null:
+		_npc_fleet_card.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.open_drawer(_npc_fleet_card, true)
+	return {"ok": true, "summary": summary.duplicate(true)}
+
+
+func close_npc_fleet_card() -> void:
+	_active_npc_fleet_id = ""
+	if _npc_fleet_card != null and _npc_fleet_card.visible:
+		_npc_fleet_card.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.close_drawer(_npc_fleet_card, true)
 
 
 func get_last_snapshot() -> Dictionary:

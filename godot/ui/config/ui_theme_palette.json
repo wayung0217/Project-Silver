@@ -4283,6 +4283,56 @@
       "width": 1024,
       "height": 1024,
       "label": "雲錦絲綢局"
+    },
+    {
+      "key": "UI_Icon_Captain",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Captain.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "船長徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Elite",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Elite.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "精銳水手徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Rookie",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Rookie.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "新手水手徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Veteran",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Veteran.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "熟練水手徽章"
+    },
+    {
+      "key": "UI_Naval_WhiteFlag",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Naval_WhiteFlag.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "投降白旗"
     }
   ]
 }
