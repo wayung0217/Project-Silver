@@ -353,7 +353,9 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 				loc_lbl,
 				band.current_bucket_id,
 				current_tick,
-				auto_del
+				auto_del,
+				"raider",
+				"convoy"
 			)
 			if has_active_route:
 				var doctrine: String = String(auto_route_v.call("combat_doctrine"))

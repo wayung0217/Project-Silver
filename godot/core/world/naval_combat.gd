@@ -27,6 +27,10 @@ const SHIP_ACTIVE: String = "active_combat"
 const SHIP_ESCAPED: String = "escaped_standby"
 const SHIP_SUNK: String = "sunk"
 const SHIP_SURRENDERED: String = "surrendered"
+const SHIP_DERELICT: String = "derelict"
+
+const MOTIVE_RAIDER: String = "raider"
+const MOTIVE_CONVOY: String = "convoy"
 
 const SIDE_PLAYER: String = "player"
 const SIDE_PIRATE: String = "pirate"
@@ -38,13 +42,18 @@ const LCG_MULT: int = 1664525
 const LCG_INC: int = 1013904223
 const LCG_MASK: int = 0xFFFFFFFF
 const PCT_MOD: int = 100
+const BPS_SCALE: int = 10000
+const MILLI_SCALE: int = 1000
 
 ## 預設設定常數（來源：economy_rules.json / naval_combat.py 規格已定）。
 const DEFAULT_AXIS_MIN: int = -100
 const DEFAULT_AXIS_MAX: int = 100
 const DEFAULT_DEFENDER_START_X: int = -38
 const DEFAULT_ATTACKER_START_X: int = 38
-const DEFAULT_BOARDING_RANGE: int = 20
+const DEFAULT_BOARDING_RANGE: int = 15
+const DEFAULT_OPEN_DIST_MULT_BPS: int = 12000
+const DEFAULT_OPEN_DIST_UNARMED_FALLBACK: int = 40
+const DEFAULT_RETREAT_AXIS_PAD: int = 95
 const DEFAULT_MID_CANNON_RANGE: int = 60
 const DEFAULT_LONG_CANNON_RANGE: int = 85
 const DEFAULT_SKIRMISH_HEAVY_MIN: int = 65
@@ -53,13 +62,29 @@ const DEFAULT_SKIRMISH_LIGHT_MIN: int = 35
 const DEFAULT_SKIRMISH_LIGHT_MAX: int = 55
 const DEFAULT_SKIRMISH_TRIG_HEAVY: int = 60
 const DEFAULT_SKIRMISH_TRIG_LIGHT: int = 25
-const DEFAULT_MOVE_SCALE: int = 12
+const DEFAULT_MOVE_SCALE_MILLI: int = 6500
 const DEFAULT_SAIL_MAX_HP: int = 100
-const DEFAULT_DISENGAGE_BASE: int = 55
+const DEFAULT_FIRST_ROUND_DEF_BPS: int = 7500
+const DEFAULT_ALLY_COVER_FIRE_BPS: int = 7000
+const DEFAULT_DISENGAGE_BASE_BPS: int = 4500
+const DEFAULT_DISENGAGE_RETREAT_BONUS_BPS: int = 1500
+const DEFAULT_DISENGAGE_MIN_BPS: int = 2000
+const DEFAULT_DISENGAGE_MAX_BPS: int = 9000
+const DEFAULT_DISENGAGE_FAIL_PITY_THR: int = 2
+const DEFAULT_DISENGAGE_FAIL_PITY_BONUS_BPS: int = 2500
+const DEFAULT_DISENGAGE_REBOARD_IMM_TICKS: int = 1
+const DEFAULT_DISENGAGE_BASE: int = 45
 const DEFAULT_DISENGAGE_MIN: int = 20
 const DEFAULT_DISENGAGE_MAX: int = 90
 const DEFAULT_ARMORY_COST_TICK: int = 12
 const DEFAULT_ARMORY_COST_DEATH: int = 50
+const DEFAULT_SURRENDER_CREW_LOW_PCT: int = 25
+const DEFAULT_SURRENDER_HULL_PCT: int = 50
+const DEFAULT_SURRENDER_MELEE_DISADV_BPS: int = 5000
+const DEFAULT_RAIDER_CHAIN_SAIL_PCT: int = 40
+const DEFAULT_RAIDER_HOLD_SOLID_HULL_PCT: int = 45
+const DEFAULT_RAIDER_BOARD_RATIO_BPS: int = 10500
+const DEFAULT_RAIDER_RETREAT_HULL_PCT: int = 25
 const DEFAULT_MAX_SHIPS_PER_FLEET: int = 8
 const DEFAULT_IMMUNITY_TICKS: int = 24
 const DEFAULT_STANDING_PER_SHIP: int = 35
@@ -81,8 +106,8 @@ const SKIRMISH_BAND_WIDTH: int = 10
 const SKIRMISH_BAND_TRIG_PAD: int = 5
 const ARMORY_PTS_PER_ARMED: int = 100
 const HEAVY_FALLBACK_CANNON_THR: int = 6
-const DISENGAGE_SPEED_BONUS_MULT: int = 30
-const DISENGAGE_CREW_BONUS_MULT: int = 15
+const DISENGAGE_SPEED_BONUS_BPS_MULT: int = 3000
+const DISENGAGE_CREW_BONUS_BPS_MULT: int = 1500
 const AI_RANSOM_MIN_ROUNDS: int = 3
 const SENTINEL_LARGE_DIST: int = 999
 const LOG_TAIL_RANSOM: int = 4
@@ -115,6 +140,12 @@ class CombatShipState extends RefCounted:
 	var manual_target_id: String = ""
 	var targetable: bool = true
 	var captain_combat_stat: int = 0
+	var melee_partner_id: String = ""
+	var melee_first_round_defender: bool = false
+	var disengage_fail_streak: int = 0
+	var reboard_immune_ticks: int = 0
+	var reboard_immune_enemy_id: String = ""
+	var crew_skill_disengage_bonus_bps: int = 0
 
 
 class BattleState extends RefCounted:
@@ -139,6 +170,10 @@ class BattleState extends RefCounted:
 	var outcome: String = ""
 	var logs: Array = []
 	var round_events: Array = []
+	var open_dist: int = 76
+	var axis_limit: int = 100
+	var attacker_motive: String = MOTIVE_RAIDER
+	var defender_motive: String = MOTIVE_CONVOY
 
 
 var _config: Dictionary = {}
@@ -186,6 +221,22 @@ static func _parse_bf(v: Variant, fallback: Array) -> Array:
 	if v is PackedInt64Array and IntFrac.is_valid(v as PackedInt64Array):
 		return BigFrac.from_int_frac(v as PackedInt64Array)
 	return BigFrac.from_variant(v)
+
+
+static func _parse_bps_or_frac(raw: Dictionary, bps_key: String, frac_key: String, fallback: Array) -> Array:
+	if raw.has(bps_key):
+		return BigFrac.make_ints(int(raw[bps_key]), BPS_SCALE)
+	if raw.has(frac_key):
+		return _parse_bf(raw[frac_key], fallback)
+	return fallback
+
+
+static func _parse_milli_or_frac(raw: Dictionary, milli_key: String, frac_key: String, fallback: Array) -> Array:
+	if raw.has(milli_key):
+		return BigFrac.make_ints(int(raw[milli_key]), MILLI_SCALE)
+	if raw.has(frac_key):
+		return _parse_bf(raw[frac_key], fallback)
+	return fallback
 
 
 static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Dictionary:
@@ -240,6 +291,9 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"defender_start_x": int(raw.get("defender_start_x", DEFAULT_DEFENDER_START_X)),
 		"attacker_start_x": int(raw.get("attacker_start_x", DEFAULT_ATTACKER_START_X)),
 		"boarding_range": int(raw.get("boarding_range", DEFAULT_BOARDING_RANGE)),
+		"open_dist_range_mult_bps": int(raw.get("open_dist_range_mult_bps", DEFAULT_OPEN_DIST_MULT_BPS)),
+		"open_dist_unarmed_fallback": int(raw.get("open_dist_unarmed_fallback", DEFAULT_OPEN_DIST_UNARMED_FALLBACK)),
+		"retreat_axis_pad": int(raw.get("retreat_axis_pad", DEFAULT_RETREAT_AXIS_PAD)),
 		"mid_cannon_range": int(raw.get("mid_cannon_range", DEFAULT_MID_CANNON_RANGE)),
 		"long_cannon_range": int(raw.get("long_cannon_range", DEFAULT_LONG_CANNON_RANGE)),
 		"heavy_cannon_ship_types": heavy_types,
@@ -249,29 +303,45 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"skirmish_light_max_range": int(raw.get("skirmish_light_max_range", DEFAULT_SKIRMISH_LIGHT_MAX)),
 		"skirmish_retreat_trigger_heavy": int(raw.get("skirmish_retreat_trigger_heavy", DEFAULT_SKIRMISH_TRIG_HEAVY)),
 		"skirmish_retreat_trigger_light": int(raw.get("skirmish_retreat_trigger_light", DEFAULT_SKIRMISH_TRIG_LIGHT)),
-		"skirmish_fallback_speed_mult": _parse_bf(raw.get("skirmish_fallback_speed_mult", null), BigFrac.make_ints(1, 2)),
+		"skirmish_fallback_speed_mult": _parse_bps_or_frac(raw, "skirmish_fallback_speed_mult_bps", "skirmish_fallback_speed_mult", BigFrac.make_ints(7, 10)),
 		"skirmish_broadside_damage_mult": _parse_bf(raw.get("skirmish_broadside_damage_mult", null), BigFrac.make_ints(23, 20)),
-		"move_cells_to_axis_scale": int(raw.get("move_cells_to_axis_scale", DEFAULT_MOVE_SCALE)),
+		"move_cells_to_axis_scale": _parse_milli_or_frac(raw, "move_cells_to_axis_scale_milli", "move_cells_to_axis_scale", BigFrac.make_ints(DEFAULT_MOVE_SCALE_MILLI, MILLI_SCALE)),
 		"sail_max_hp": int(raw.get("sail_max_hp", DEFAULT_SAIL_MAX_HP)),
 		"sail_speed_base_ratio": _parse_bf(raw.get("sail_speed_base_ratio", null), BigFrac.make_ints(1, 4)),
 		"sail_speed_variable_ratio": _parse_bf(raw.get("sail_speed_variable_ratio", null), BigFrac.make_ints(3, 4)),
 		"ammo_specs": ammo_specs,
-		"base_hull_damage_per_cannon": _parse_bf(raw.get("base_hull_damage_per_cannon", null), BigFrac.from_int(2)),
-		"base_sail_damage_per_cannon": _parse_bf(raw.get("base_sail_damage_per_cannon", null), BigFrac.from_int(1)),
-		"base_crew_shrapnel_per_cannon": _parse_bf(raw.get("base_crew_shrapnel_per_cannon", null), BigFrac.make_ints(3, 10)),
+		"base_hull_damage_per_cannon": _parse_milli_or_frac(raw, "base_hull_damage_per_cannon_milli", "base_hull_damage_per_cannon", BigFrac.make_ints(11, 10)),
+		"base_sail_damage_per_cannon": _parse_milli_or_frac(raw, "base_sail_damage_per_cannon_milli", "base_sail_damage_per_cannon", BigFrac.make_ints(9, 10)),
+		"base_crew_shrapnel_per_cannon": _parse_milli_or_frac(raw, "base_crew_shrapnel_per_cannon_milli", "base_crew_shrapnel_per_cannon", BigFrac.make_ints(1, 4)),
 		"hull_yellow_firepower_mult": _parse_bf(raw.get("hull_yellow_firepower_mult", null), BigFrac.make_ints(7, 10)),
 		"hull_red_firepower_mult": _parse_bf(raw.get("hull_red_firepower_mult", null), BigFrac.make_ints(2, 5)),
 		"anti_boarding_shrapnel_mult": _parse_bf(raw.get("anti_boarding_shrapnel_mult", null), BigFrac.make_ints(1, 2)),
 		"anti_boarding_melee_mult": _parse_bf(raw.get("anti_boarding_melee_mult", null), BigFrac.make_ints(3, 20)),
 		"unarmed_boarding_power_mult": _parse_bf(raw.get("unarmed_boarding_power_mult", null), BigFrac.make_ints(7, 20)),
 		"unarmed_casualty_mult": _parse_bf(raw.get("unarmed_casualty_mult", null), BigFrac.make_ints(3, 2)),
-		"boarding_base_casualty_rate": _parse_bf(raw.get("boarding_base_casualty_rate", null), BigFrac.make_ints(9, 50)),
+		"boarding_base_casualty_rate": _parse_bps_or_frac(raw, "melee_base_rate_bps", "boarding_base_casualty_rate", BigFrac.make_ints(2, 25)),
+		"first_round_boarding_defense_mult_bps": int(raw.get("first_round_boarding_defense_mult_bps", DEFAULT_FIRST_ROUND_DEF_BPS)),
+		"ally_cover_fire_mult_bps": int(raw.get("ally_cover_fire_mult_bps", DEFAULT_ALLY_COVER_FIRE_BPS)),
+		"disengage_base_bps": int(raw.get("disengage_base_bps", DEFAULT_DISENGAGE_BASE_BPS)),
+		"disengage_retreat_bonus_bps": int(raw.get("disengage_retreat_bonus_bps", DEFAULT_DISENGAGE_RETREAT_BONUS_BPS)),
+		"disengage_min_bps": int(raw.get("disengage_min_bps", DEFAULT_DISENGAGE_MIN_BPS)),
+		"disengage_max_bps": int(raw.get("disengage_max_bps", DEFAULT_DISENGAGE_MAX_BPS)),
+		"disengage_fail_pity_threshold": int(raw.get("disengage_fail_pity_threshold", DEFAULT_DISENGAGE_FAIL_PITY_THR)),
+		"disengage_fail_pity_bonus_bps": int(raw.get("disengage_fail_pity_bonus_bps", DEFAULT_DISENGAGE_FAIL_PITY_BONUS_BPS)),
+		"disengage_reboard_immunity_ticks": int(raw.get("disengage_reboard_immunity_ticks", DEFAULT_DISENGAGE_REBOARD_IMM_TICKS)),
 		"disengage_base_chance_pct": int(raw.get("disengage_base_chance_pct", DEFAULT_DISENGAGE_BASE)),
 		"disengage_min_chance_pct": int(raw.get("disengage_min_chance_pct", DEFAULT_DISENGAGE_MIN)),
 		"disengage_max_chance_pct": int(raw.get("disengage_max_chance_pct", DEFAULT_DISENGAGE_MAX)),
 		"armory_cost_per_armed_tick": int(raw.get("armory_cost_per_armed_tick", DEFAULT_ARMORY_COST_TICK)),
 		"armory_cost_per_armed_death": int(raw.get("armory_cost_per_armed_death", DEFAULT_ARMORY_COST_DEATH)),
-		"surrender_crew_ratio": _parse_bf(raw.get("surrender_crew_ratio", null), BigFrac.make_ints(1, 5)),
+		"surrender_crew_ratio": _parse_bf(raw.get("surrender_crew_ratio", null), BigFrac.make_ints(1, 4)),
+		"surrender_crew_low_pct": int(raw.get("surrender_crew_low_pct", DEFAULT_SURRENDER_CREW_LOW_PCT)),
+		"surrender_hull_pct": int(raw.get("surrender_hull_pct", DEFAULT_SURRENDER_HULL_PCT)),
+		"surrender_melee_disadvantage_bps": int(raw.get("surrender_melee_disadvantage_bps", DEFAULT_SURRENDER_MELEE_DISADV_BPS)),
+		"raider_chain_sail_threshold_pct": int(raw.get("raider_chain_sail_threshold_pct", DEFAULT_RAIDER_CHAIN_SAIL_PCT)),
+		"raider_hold_solid_hull_pct": int(raw.get("raider_hold_solid_hull_pct", DEFAULT_RAIDER_HOLD_SOLID_HULL_PCT)),
+		"raider_boarding_power_ratio_bps": int(raw.get("raider_boarding_power_ratio_bps", DEFAULT_RAIDER_BOARD_RATIO_BPS)),
+		"raider_retreat_hull_pct": int(raw.get("raider_retreat_hull_pct", DEFAULT_RAIDER_RETREAT_HULL_PCT)),
 		"max_ships_per_fleet": int(raw.get("max_ships_per_fleet", DEFAULT_MAX_SHIPS_PER_FLEET)),
 		"ransom_cargo_share": _parse_bf(raw.get("ransom_cargo_share", null), BigFrac.make_ints(2, 5)),
 		"ransom_cash_ratio_of_cargo_value": _parse_bf(raw.get("ransom_cash_ratio_of_cargo_value", null), BigFrac.make_ints(1, 4)),
@@ -448,8 +518,39 @@ func _ship_move_speed(st: CombatShipState, hull_cfg: Variant) -> Array:
 		crew_mult = cr if BigFrac.cmp(cr, fl) > 0 else fl
 	var sail_mult: Array = _sail_speed_mult(st.sail_hp)
 	var base_spd: Array = BigFrac.from_int_frac(st.ship_type["speed_cells_per_tick"] as PackedInt64Array)
-	var move_scale: Array = BigFrac.from_int(int(_config["move_cells_to_axis_scale"]))
+	var move_scale: Array = _parse_bf(_config["move_cells_to_axis_scale"], BigFrac.make_ints(DEFAULT_MOVE_SCALE_MILLI, MILLI_SCALE))
 	return BigFrac.mul(BigFrac.mul(BigFrac.mul(BigFrac.mul(base_spd, move_scale), hull_mult_bf), crew_mult), sail_mult)
+
+
+func _ship_weapon_range_spec(spec: Dictionary) -> int:
+	if int(spec.get("cannons", 0)) <= 0:
+		return 0
+	if _is_heavy_ship_type(spec):
+		return int(_config["long_cannon_range"])
+	return int(_config["mid_cannon_range"])
+
+
+func _compute_open_dist_and_axis(merchant_ships: Array, pirate_ships: Array) -> Array:
+	var max_range: int = 0
+	for s_v in merchant_ships:
+		var sh: Dictionary = s_v as Dictionary
+		var r: int = _ship_weapon_range_spec(sh["ship_type"] as Dictionary)
+		if r > max_range:
+			max_range = r
+	for s_v in pirate_ships:
+		var sh2: Dictionary = s_v as Dictionary
+		var r2: int = _ship_weapon_range_spec(sh2["ship_type"] as Dictionary)
+		if r2 > max_range:
+			max_range = r2
+	var open_dist: int = int(_config["open_dist_unarmed_fallback"])
+	if max_range > 0:
+		var mult_bps: int = int(_config["open_dist_range_mult_bps"])
+		open_dist = (max_range * mult_bps + (BPS_SCALE / HALF_DIV)) / BPS_SCALE
+	var half_dist: int = open_dist / HALF_DIV
+	var axis_limit: int = half_dist + int(_config["retreat_axis_pad"])
+	var def_x: int = -half_dist
+	var atk_x: int = open_dist - half_dist
+	return [open_dist, axis_limit, def_x, atk_x]
 
 
 func _make_combat_ship(sh: Dictionary, side: String, start_x: int, order: String) -> CombatShipState:
@@ -484,11 +585,16 @@ func start_battle(
 		location_label: String,
 		bucket_id: int,
 		current_tick: int,
-		auto_delegate: bool = false) -> BattleState:
+		auto_delegate: bool = false,
+		attacker_motive: String = MOTIVE_RAIDER,
+		defender_motive: String = MOTIVE_CONVOY) -> BattleState:
 	_battle_seq += 1
 	var bid: String = "battle_%d_%04d" % [current_tick, _battle_seq]
-	var def_x: int = int(_config["defender_start_x"])
-	var atk_x: int = int(_config["attacker_start_x"])
+	var geom: Array = _compute_open_dist_and_axis(merchant_fleet.ships, pirate_ships)
+	var open_dist: int = int(geom[0])
+	var axis_limit: int = int(geom[1])
+	var def_x: int = int(geom[2])
+	var atk_x: int = int(geom[3])
 	var b: BattleState = BattleState.new()
 	b.battle_id = bid
 	b.started_tick = current_tick
@@ -503,7 +609,11 @@ func start_battle(
 	b.merchant_armory_pts = merchant_fleet.armory_pts
 	b.pirate_armory_pts = maxi(0, pirate_armory_pts)
 	b.auto_delegate = auto_delegate
-	b.logs.append("於%s遭遇%s（海距 %d 海丈）" % [location_label, pirate_name_zh, atk_x - def_x])
+	b.open_dist = open_dist
+	b.axis_limit = axis_limit
+	b.attacker_motive = attacker_motive
+	b.defender_motive = defender_motive
+	b.logs.append("於%s遭遇%s（海距 %d 海丈）" % [location_label, pirate_name_zh, open_dist])
 
 	for s_v in merchant_fleet.ships:
 		var sh: Dictionary = s_v as Dictionary
@@ -703,6 +813,169 @@ func _resolve_target(actor: CombatShipState, enemies: Array) -> CombatShipState:
 	return _pick_nearest(actor, enemies)
 
 
+func _calc_boarding_power(ship: CombatShipState, pool_pts: int) -> Array:
+	var arm: Array = _calc_armed_counts(ship.crew, pool_pts)
+	var c_armed: int = int(arm[0])
+	var c_unarmed: int = int(arm[1])
+	var unarmed_pwr: Array = _config["unarmed_boarding_power_mult"] as Array
+	var b_mult: Array = BigFrac.from_int_frac(ship.ship_type["boarding_mult"] as PackedInt64Array)
+	return BigFrac.mul(
+		BigFrac.add(BigFrac.from_int(c_armed), BigFrac.mul(BigFrac.from_int(c_unarmed), unarmed_pwr)),
+		b_mult
+	)
+
+
+func _calc_side_firepower(ships: Array, hull_cfg: Variant) -> Array:
+	var total: Array = BigFrac.zero()
+	var one_bf: Array = BigFrac.one()
+	for s_v in ships:
+		var s: CombatShipState = s_v as CombatShipState
+		var cannons_i: int = int(s.ship_type["cannons"])
+		if s.status != SHIP_ACTIVE or cannons_i <= 0:
+			continue
+		var hp_mult: Array = _hull_firepower_mult(s, hull_cfg)
+		var min_c: int = maxi(1, int(s.ship_type["min_crew"]))
+		var crew_op: Array = BigFrac.min_val(one_bf, BigFrac.make_ints(maxi(0, s.crew), min_c))
+		total = BigFrac.add(total, BigFrac.mul(BigFrac.mul(BigFrac.from_int(cannons_i), hp_mult), crew_op))
+	return total
+
+
+func _is_reboard_immune_pair(a: CombatShipState, b: CombatShipState) -> bool:
+	if a.reboard_immune_ticks > 0 and a.reboard_immune_enemy_id == b.ship_id:
+		return true
+	if b.reboard_immune_ticks > 0 and b.reboard_immune_enemy_id == a.ship_id:
+		return true
+	return false
+
+
+func _clear_melee_link(s: CombatShipState, all_ships_by_id: Dictionary) -> void:
+	var pid: String = s.melee_partner_id
+	if not pid.is_empty() and all_ships_by_id.has(pid):
+		var partner: CombatShipState = all_ships_by_id[pid] as CombatShipState
+		if partner.melee_partner_id == s.ship_id:
+			partner.melee_partner_id = ""
+			partner.melee_first_round_defender = false
+			partner.pinned_target_id = ""
+			partner.pinned_by_ids.erase(s.ship_id)
+	s.melee_partner_id = ""
+	s.melee_first_round_defender = false
+	s.pinned_target_id = ""
+	s.pinned_by_ids.clear()
+
+
+func _pick_nearest_ship_in(actor: CombatShipState, pool: Array) -> CombatShipState:
+	if pool.is_empty():
+		return null
+	var best: CombatShipState = pool[0] as CombatShipState
+	var best_d: Array = _bf_abs(BigFrac.sub(best.x, actor.x))
+	for i in range(1, pool.size()):
+		var cand: CombatShipState = pool[i] as CombatShipState
+		var cd: Array = _bf_abs(BigFrac.sub(cand.x, actor.x))
+		var c: int = BigFrac.cmp(cd, best_d)
+		if c < 0 or (c == 0 and cand.ship_id < best.ship_id):
+			best = cand
+			best_d = cd
+	return best
+
+
+func _pick_unengaged_enemy(actor: CombatShipState, enemies: Array) -> CombatShipState:
+	var free: Array = []
+	for e_v in enemies:
+		var e: CombatShipState = e_v as CombatShipState
+		if e.melee_partner_id.is_empty() and not _is_reboard_immune_pair(actor, e):
+			free.append(e)
+	return _pick_nearest_ship_in(actor, free)
+
+
+func _apply_motive_ai_for_ship(
+		actor: CombatShipState,
+		motive: String,
+		enemies: Array,
+		own_firepower: Array,
+		enemy_firepower: Array,
+		own_pool_pts: int,
+		enemy_pool_pts: int) -> void:
+	if enemies.is_empty():
+		return
+	var cfg: Dictionary = _config
+	if motive == MOTIVE_CONVOY:
+		if int(actor.ship_type["cannons"]) <= 0:
+			actor.order = ORDER_RETREAT
+			return
+		actor.order = ORDER_SKIRMISH
+		if actor.melee_partner_id.is_empty():
+			var engaged: Array = []
+			for e_v in enemies:
+				var e: CombatShipState = e_v as CombatShipState
+				if not e.melee_partner_id.is_empty():
+					engaged.append(e)
+			if not engaged.is_empty():
+				var cover_tgt: CombatShipState = _pick_nearest_ship_in(actor, engaged)
+				actor.manual_target_id = cover_tgt.ship_id
+		return
+
+	# 通用劫掠動機（raider）
+	var retreat_hull_pct: int = int(cfg["raider_retreat_hull_pct"])
+	if actor.hull_raw * PCT_MOD < actor.max_hull_raw * retreat_hull_pct and BigFrac.cmp(own_firepower, enemy_firepower) < 0:
+		actor.order = ORDER_RETREAT
+		return
+
+	var target: CombatShipState = null
+	if not actor.melee_partner_id.is_empty():
+		for e_v in enemies:
+			var e: CombatShipState = e_v as CombatShipState
+			if e.ship_id == actor.melee_partner_id:
+				target = e
+				break
+	else:
+		target = _pick_unengaged_enemy(actor, enemies)
+		if target == null:
+			target = _pick_nearest_ship_in(actor, enemies)
+			actor.manual_target_id = target.ship_id
+			actor.order = ORDER_SKIRMISH
+		else:
+			actor.manual_target_id = target.ship_id
+	if target == null:
+		return
+
+	var my_pwr: Array = _calc_boarding_power(actor, own_pool_pts)
+	var t_pwr: Array = _calc_boarding_power(target, enemy_pool_pts)
+	var can_board_target: bool = target.melee_partner_id.is_empty() and not _is_reboard_immune_pair(actor, target)
+	var ratio_bps: int = int(cfg["raider_boarding_power_ratio_bps"])
+	var want_board: bool = (
+		int(target.ship_type["cannons"]) <= 0
+		or target.sail_hp <= 0
+		or BigFrac.sign_of(t_pwr) <= 0
+		or BigFrac.cmp(BigFrac.mul(my_pwr, BigFrac.from_int(BPS_SCALE)), BigFrac.mul(t_pwr, BigFrac.from_int(ratio_bps))) >= 0
+	)
+	if not actor.melee_partner_id.is_empty():
+		actor.order = ORDER_BOARD if want_board else ORDER_SKIRMISH
+	elif want_board and can_board_target:
+		actor.order = ORDER_BOARD
+	else:
+		actor.order = ORDER_SKIRMISH
+
+	var sail_max: int = int(cfg["sail_max_hp"])
+	var t_sail_high: bool = target.sail_hp * PCT_MOD > sail_max * int(cfg["raider_chain_sail_threshold_pct"])
+	var t_hull_low: bool = target.hull_raw * PCT_MOD <= target.max_hull_raw * int(cfg["raider_hold_solid_hull_pct"])
+	var dist: Array = _bf_abs(BigFrac.sub(target.x, actor.x))
+	var ammo_specs: Dictionary = cfg["ammo_specs"] as Dictionary
+	var grape_max_rng: int = int((ammo_specs[AMMO_GRAPE] as Dictionary)["max_range"])
+	var actor_bm: Array = BigFrac.from_int_frac(actor.ship_type["boarding_mult"] as PackedInt64Array)
+	if t_hull_low:
+		actor.ammo = AMMO_CHAIN if t_sail_high else AMMO_GRAPE
+	elif t_sail_high:
+		actor.ammo = AMMO_CHAIN
+	elif (
+		BigFrac.cmp(dist, BigFrac.from_int(grape_max_rng)) <= 0
+		and BigFrac.cmp(actor_bm, BigFrac.one()) > 0
+		and target.crew > 0
+	):
+		actor.ammo = AMMO_GRAPE
+	else:
+		actor.ammo = AMMO_SOLID
+
+
 func _compute_hit_chance_pct(
 		actor: CombatShipState,
 		target: CombatShipState,
@@ -712,10 +985,12 @@ func _compute_hit_chance_pct(
 	var cfg: Dictionary = _config
 	var dist_diff: Array = BigFrac.sub(BigFrac.from_int(int(cfg["hit_ref_range"])), dist)
 	var dist_mod: int = BigFrac.floor_int(BigFrac.mul(dist_diff, cfg["hit_range_slope"] as Array))
-	var scale_div: Array = BigFrac.from_int(maxi(1, int(cfg["move_cells_to_axis_scale"])))
+	var raw_scale: Array = _parse_bf(cfg["move_cells_to_axis_scale"], BigFrac.make_ints(DEFAULT_MOVE_SCALE_MILLI, MILLI_SCALE))
+	var min_scale: Array = BigFrac.make_ints(1, MILLI_SCALE)
+	var scale_div: Array = raw_scale if BigFrac.cmp(raw_scale, min_scale) > 0 else min_scale
 	var v_eff: Array = BigFrac.div(_ship_move_speed(target, hull_cfg), scale_div)
 	var stance_mult: Array = BigFrac.one()
-	if not target.pinned_by_ids.is_empty():
+	if not target.melee_partner_id.is_empty() or not target.pinned_by_ids.is_empty():
 		stance_mult = BigFrac.zero()
 	elif target.order == ORDER_BOARD:
 		stance_mult = cfg["evade_boarding_stance_mult"] as Array
@@ -728,6 +1003,26 @@ func _compute_hit_chance_pct(
 		int(cfg["hit_min_pct"]),
 		int(cfg["hit_max_pct"])
 	)
+
+
+func _compute_disengage_chance_bps(
+		actor: CombatShipState,
+		partner: CombatShipState,
+		actor_spd: Array,
+		hull_cfg: Variant) -> int:
+	var cfg: Dictionary = _config
+	var one_bf: Array = BigFrac.one()
+	var raw_t_spd: Array = _ship_move_speed(partner, hull_cfg)
+	var min_t_spd: Array = BigFrac.make_ints(1, 10)
+	var t_spd: Array = raw_t_spd if BigFrac.cmp(raw_t_spd, min_t_spd) > 0 else min_t_spd
+	var spd_bonus: int = _bf_floor_pos(BigFrac.mul(BigFrac.sub(BigFrac.div(actor_spd, t_spd), one_bf), BigFrac.from_int(DISENGAGE_SPEED_BONUS_BPS_MULT)))
+	var crew_ratio: Array = BigFrac.make_ints(maxi(1, actor.crew), maxi(1, partner.crew))
+	var crew_bonus: int = _bf_floor_pos(BigFrac.mul(BigFrac.sub(crew_ratio, one_bf), BigFrac.from_int(DISENGAGE_CREW_BONUS_BPS_MULT)))
+	var order_bonus: int = int(cfg["disengage_retreat_bonus_bps"]) if actor.order == ORDER_RETREAT else 0
+	var pity_bonus: int = int(cfg["disengage_fail_pity_bonus_bps"]) if actor.disengage_fail_streak >= int(cfg["disengage_fail_pity_threshold"]) else 0
+	var skill_bonus: int = actor.crew_skill_disengage_bonus_bps
+	var raw_bps: int = int(cfg["disengage_base_bps"]) + order_bonus + spd_bonus + crew_bonus + skill_bonus + pity_bonus
+	return clampi(raw_bps, int(cfg["disengage_min_bps"]), int(cfg["disengage_max_bps"]))
 
 
 func _calc_armed_counts(crew: int, armory_pts: int) -> Array:
@@ -771,7 +1066,7 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 				low_hull = true
 			if BigFrac.cmp(BigFrac.make_ints(s.crew, maxi(1, s.start_crew)), ai_crew_r) <= 0:
 				low_crew = true
-			if not s.pinned_by_ids.is_empty():
+			if not s.melee_partner_id.is_empty() or not s.pinned_by_ids.is_empty():
 				is_pinned = true
 		var p_hull_now: int = 0
 		var p_hull_max: int = 0
@@ -811,11 +1106,22 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 
 	var all_alive: Array = m_alive.duplicate()
 	all_alive.append_array(p_alive)
+	var alive_by_id: Dictionary = {}
 	var alive_ids: Dictionary = {}
 	for s_v in all_alive:
-		alive_ids[(s_v as CombatShipState).ship_id] = true
+		var sid_a: String = (s_v as CombatShipState).ship_id
+		alive_by_id[sid_a] = s_v
+		alive_ids[sid_a] = true
+
+	var axis_min_bf: Array = BigFrac.from_int(-b.axis_limit)
+	var axis_max_bf: Array = BigFrac.from_int(b.axis_limit)
+
 	for s_v in all_alive:
 		var s: CombatShipState = s_v as CombatShipState
+		if not s.melee_partner_id.is_empty():
+			var pt_chk: Variant = alive_by_id.get(s.melee_partner_id, null)
+			if pt_chk == null or (pt_chk as CombatShipState).melee_partner_id != s.ship_id:
+				_clear_melee_link(s, alive_by_id)
 		var keep_pins: Dictionary = {}
 		for pid_v in s.pinned_by_ids:
 			if alive_ids.has(pid_v):
@@ -824,23 +1130,69 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		if not s.pinned_target_id.is_empty() and not alive_ids.has(s.pinned_target_id):
 			s.pinned_target_id = ""
 
-	# ---------------- Phase A: 同步位移計算 ----------------
+	# ---------------- Phase A0: 動機導向 AI 決策 ----------------
+	var m_fire: Array = _calc_side_firepower(m_alive, hull_cfg)
+	var p_fire: Array = _calc_side_firepower(p_alive, hull_cfg)
+	if b.auto_delegate:
+		for ms_v in m_alive:
+			_apply_motive_ai_for_ship(ms_v as CombatShipState, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts)
+	for ps_v in p_alive:
+		_apply_motive_ai_for_ship(ps_v as CombatShipState, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts)
+
+	# ---------------- Phase A: 同步位移與脫鉤檢定 ----------------
 	var new_x: Dictionary = {}
 	var escaped_ids: Dictionary = {}
+	var newly_immune_ids: Dictionary = {}
+	var just_disengaged_ids: Dictionary = {}
 	var boarding_rng_i: int = int(cfg["boarding_range"])
 	var boarding_rng_bf: Array = BigFrac.from_int(boarding_rng_i)
-	var axis_min_bf: Array = BigFrac.from_int(int(cfg["axis_min"]))
-	var axis_max_bf: Array = BigFrac.from_int(int(cfg["axis_max"]))
 	var one_bf: Array = BigFrac.one()
 	var neg_one_bf: Array = BigFrac.neg(one_bf)
 	var fallback_mult: Array = cfg["skirmish_fallback_speed_mult"] as Array
 	var ammo_specs: Dictionary = cfg["ammo_specs"] as Dictionary
+	var imm_ticks_cfg: int = int(cfg["disengage_reboard_immunity_ticks"])
 
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
 		var enemies: Array = p_alive if actor.side == SIDE_PLAYER else m_alive
-		var target: CombatShipState = _resolve_target(actor, enemies)
 		var dir_escape: Array = neg_one_bf if actor.side == SIDE_PLAYER else one_bf
+		var spd: Array = _ship_move_speed(actor, hull_cfg)
+
+		if not actor.melee_partner_id.is_empty():
+			var partner_v: Variant = alive_by_id.get(actor.melee_partner_id, null)
+			if partner_v != null and (actor.order == ORDER_RETREAT or actor.order == ORDER_SKIRMISH):
+				var partner: CombatShipState = partner_v as CombatShipState
+				var chance_bps: int = _compute_disengage_chance_bps(actor, partner, spd, hull_cfg)
+				if _rng_next_int(BPS_SCALE) < chance_bps:
+					actor.disengage_fail_streak = 0
+					var partner_id: String = partner.ship_id
+					_clear_melee_link(actor, alive_by_id)
+					actor.reboard_immune_ticks = imm_ticks_cfg
+					actor.reboard_immune_enemy_id = partner_id
+					newly_immune_ids[actor.ship_id] = true
+					just_disengaged_ids[actor.ship_id] = true
+					just_disengaged_ids[partner_id] = true
+					new_x[actor.ship_id] = BigFrac.add(actor.x, BigFrac.mul(dir_escape, spd))
+					b.logs.append("第%d刻：%s成功脫鉤後撤" % [b.rounds_elapsed, actor.ship_id])
+					_append_round_event(b, current_tick, "disengage", actor, partner)
+				else:
+					actor.disengage_fail_streak += 1
+					new_x[actor.ship_id] = actor.x
+			else:
+				new_x[actor.ship_id] = actor.x
+			continue
+
+		if just_disengaged_ids.has(actor.ship_id):
+			new_x[actor.ship_id] = actor.x
+			continue
+
+		var target: CombatShipState = _resolve_target(actor, enemies)
+		if actor.order == ORDER_BOARD and target != null:
+			if not target.melee_partner_id.is_empty() or _is_reboard_immune_pair(actor, target):
+				var alt: CombatShipState = _pick_unengaged_enemy(actor, enemies)
+				if alt != null:
+					target = alt
+					actor.manual_target_id = alt.ship_id
 		var dir_enemy: Array = BigFrac.neg(dir_escape)
 		if target != null:
 			var cmp_x: int = BigFrac.cmp(target.x, actor.x)
@@ -848,50 +1200,21 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 				dir_enemy = one_bf
 			elif cmp_x < 0:
 				dir_enemy = neg_one_bf
-		var spd: Array = _ship_move_speed(actor, hull_cfg)
 		var dist: Array = _bf_abs(BigFrac.sub(target.x, actor.x)) if target != null else BigFrac.from_int(SENTINEL_LARGE_DIST)
 
-		if not actor.pinned_by_ids.is_empty():
-			if actor.order == ORDER_RETREAT and target != null:
-				var raw_t_spd: Array = _ship_move_speed(target, hull_cfg)
-				var min_t_spd: Array = BigFrac.make_ints(1, 10)
-				var t_spd: Array = raw_t_spd if BigFrac.cmp(raw_t_spd, min_t_spd) > 0 else min_t_spd
-				var spd_bonus: int = _bf_floor_pos(BigFrac.mul(BigFrac.sub(BigFrac.div(spd, t_spd), one_bf), BigFrac.from_int(DISENGAGE_SPEED_BONUS_MULT)))
-				var crew_ratio: Array = BigFrac.make_ints(maxi(1, actor.crew), maxi(1, target.crew))
-				var crew_bonus: int = _bf_floor_pos(BigFrac.mul(BigFrac.sub(crew_ratio, one_bf), BigFrac.from_int(DISENGAGE_CREW_BONUS_MULT)))
-				var chance: int = clampi(
-					int(cfg["disengage_base_chance_pct"]) + spd_bonus + crew_bonus,
-					int(cfg["disengage_min_chance_pct"]),
-					int(cfg["disengage_max_chance_pct"])
-				)
-				if _rng_next_pct() < chance:
-					for pid_v in actor.pinned_by_ids.keys():
-						var pid_s: String = String(pid_v)
-						for e_v in enemies:
-							var e: CombatShipState = e_v as CombatShipState
-							if e.ship_id == pid_s and e.pinned_target_id == actor.ship_id:
-								e.pinned_target_id = ""
-					actor.pinned_by_ids.clear()
-					new_x[actor.ship_id] = BigFrac.add(actor.x, BigFrac.mul(dir_escape, spd))
-					b.logs.append("第%d刻：%s成功脫鉤後撤" % [b.rounds_elapsed, actor.ship_id])
-					_append_round_event(b, current_tick, "disengage", actor, target)
-				else:
-					new_x[actor.ship_id] = actor.x
-			else:
-				new_x[actor.ship_id] = actor.x
-			continue
-
 		if actor.order == ORDER_BOARD:
-			if target != null and BigFrac.cmp(dist, boarding_rng_bf) <= 0:
-				new_x[actor.ship_id] = actor.x
-			else:
-				var nx: Array = BigFrac.add(actor.x, BigFrac.mul(dir_enemy, spd))
-				if target != null:
+			if target != null and target.melee_partner_id.is_empty() and not _is_reboard_immune_pair(actor, target):
+				if BigFrac.cmp(dist, boarding_rng_bf) <= 0:
+					new_x[actor.ship_id] = actor.x
+				else:
+					var nx: Array = BigFrac.add(actor.x, BigFrac.mul(dir_enemy, spd))
 					if BigFrac.sign_of(dir_enemy) > 0 and BigFrac.cmp(nx, target.x) > 0:
 						nx = target.x
 					elif BigFrac.sign_of(dir_enemy) < 0 and BigFrac.cmp(nx, target.x) < 0:
 						nx = target.x
-				new_x[actor.ship_id] = nx
+					new_x[actor.ship_id] = nx
+			else:
+				new_x[actor.ship_id] = actor.x
 		elif actor.order == ORDER_SKIRMISH:
 			var r_min: int = int(cfg["skirmish_heavy_min_range"]) if actor.is_heavy_cannon else int(cfg["skirmish_light_min_range"])
 			var r_max: int = int(cfg["skirmish_heavy_max_range"]) if actor.is_heavy_cannon else int(cfg["skirmish_light_max_range"])
@@ -913,34 +1236,64 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		else:
 			new_x[actor.ship_id] = BigFrac.add(actor.x, BigFrac.mul(dir_escape, spd))
 
+	# 邊界規則：唯有指令為 RETREAT 觸界才會脫戰；SKIRMISH／BOARD 強制鎖在界內
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
 		var nx: Array = new_x[actor.ship_id] as Array
-		if actor.side == SIDE_PLAYER and BigFrac.cmp(nx, axis_min_bf) <= 0:
+		if actor.order == ORDER_RETREAT and actor.side == SIDE_PLAYER and BigFrac.cmp(nx, axis_min_bf) <= 0:
 			actor.x = axis_min_bf
 			escaped_ids[actor.ship_id] = true
-		elif actor.side == SIDE_PIRATE and BigFrac.cmp(nx, axis_max_bf) >= 0:
+		elif actor.order == ORDER_RETREAT and actor.side == SIDE_PIRATE and BigFrac.cmp(nx, axis_max_bf) >= 0:
 			actor.x = axis_max_bf
 			escaped_ids[actor.ship_id] = true
 		else:
 			actor.x = _bf_clamp(nx, axis_min_bf, axis_max_bf)
 
+	# ---------------- Phase A2: 嚴格 1v1 接舷鎖定 ----------------
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
-		if escaped_ids.has(actor.ship_id) or actor.order != ORDER_BOARD:
+		if escaped_ids.has(actor.ship_id) or not actor.melee_partner_id.is_empty() or just_disengaged_ids.has(actor.ship_id):
+			continue
+		if actor.order != ORDER_BOARD:
 			continue
 		var enemies_raw: Array = p_alive if actor.side == SIDE_PLAYER else m_alive
 		var enemies_in: Array = []
 		for e_v in enemies_raw:
-			if not escaped_ids.has((e_v as CombatShipState).ship_id):
-				enemies_in.append(e_v)
-		if not enemies_in.is_empty():
-			var t: CombatShipState = _resolve_target(actor, enemies_in)
-			if t != null and BigFrac.cmp(_bf_abs(BigFrac.sub(t.x, actor.x)), boarding_rng_bf) <= 0:
-				actor.pinned_target_id = t.ship_id
-				t.pinned_by_ids[actor.ship_id] = true
+			var e: CombatShipState = e_v as CombatShipState
+			if (
+				not escaped_ids.has(e.ship_id)
+				and e.melee_partner_id.is_empty()
+				and not just_disengaged_ids.has(e.ship_id)
+				and not _is_reboard_immune_pair(actor, e)
+				and BigFrac.cmp(_bf_abs(BigFrac.sub(e.x, actor.x)), boarding_rng_bf) <= 0
+			):
+				enemies_in.append(e)
+		if enemies_in.is_empty():
+			continue
+		var t_lock: CombatShipState = null
+		if not actor.manual_target_id.is_empty():
+			for e_v in enemies_in:
+				var e2: CombatShipState = e_v as CombatShipState
+				if e2.ship_id == actor.manual_target_id:
+					t_lock = e2
+					break
+		if t_lock == null:
+			t_lock = _pick_nearest_ship_in(actor, enemies_in)
+		actor.melee_partner_id = t_lock.ship_id
+		t_lock.melee_partner_id = actor.ship_id
+		actor.pinned_target_id = t_lock.ship_id
+		t_lock.pinned_target_id = actor.ship_id
+		actor.pinned_by_ids = {t_lock.ship_id: true}
+		t_lock.pinned_by_ids = {actor.ship_id: true}
+		actor.melee_first_round_defender = false
+		var t_pool_lock: int = b.merchant_armory_pts if t_lock.side == SIDE_PLAYER else b.pirate_armory_pts
+		var t_arm_lock: Array = _calc_armed_counts(t_lock.crew, t_pool_lock)
+		t_lock.melee_first_round_defender = (
+			t_lock.order != ORDER_BOARD
+			and (int(t_lock.ship_type["cannons"]) > 0 or int(t_arm_lock[0]) > 0)
+		)
 
-	# ---------------- Phase B: 同步火力與接舷結算 ----------------
+	# ---------------- Phase B: 同步火力與 1v1 白刃結算 ----------------
 	var hull_dmg: Dictionary = {}
 	var sail_dmg: Dictionary = {}
 	var crew_dmg: Dictionary = {}
@@ -954,7 +1307,6 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	var m_armory_spend: int = 0
 	var p_armory_spend: int = 0
 
-	var mid_rng_bf: Array = BigFrac.from_int(int(cfg["mid_cannon_range"]))
 	var base_hull_d: Array = cfg["base_hull_damage_per_cannon"] as Array
 	var base_sail_d: Array = cfg["base_sail_damage_per_cannon"] as Array
 	var base_crew_d: Array = cfg["base_crew_shrapnel_per_cannon"] as Array
@@ -964,11 +1316,13 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	var unarmed_pwr: Array = cfg["unarmed_boarding_power_mult"] as Array
 	var unarmed_cas: Array = cfg["unarmed_casualty_mult"] as Array
 	var board_cas_rate: Array = cfg["boarding_base_casualty_rate"] as Array
+	var cover_mult: Array = BigFrac.make_ints(int(cfg["ally_cover_fire_mult_bps"]), BPS_SCALE)
+	var first_def_mult: Array = BigFrac.make_ints(int(cfg["first_round_boarding_defense_mult_bps"]), BPS_SCALE)
 
-	# 1) 火炮齊射
+	# 1) 火炮齊射（白刃纏鬥中與全速撤退期間禁止開砲）
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
-		if escaped_ids.has(actor.ship_id):
+		if escaped_ids.has(actor.ship_id) or not actor.melee_partner_id.is_empty():
 			continue
 		var cannons_i: int = int(actor.ship_type["cannons"])
 		if cannons_i <= 0 or actor.order == ORDER_RETREAT:
@@ -984,19 +1338,6 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		if target == null:
 			continue
 		var dist: Array = _bf_abs(BigFrac.sub(target.x, actor.x))
-		if actor.side == SIDE_PIRATE:
-			var t_b_mult: Array = BigFrac.from_int_frac(actor.ship_type["boarding_mult"] as PackedInt64Array)
-			if target.order == ORDER_RETREAT and target.sail_hp > int(cfg["pirate_chain_shot_target_sail_threshold"]):
-				actor.ammo = AMMO_CHAIN
-			elif (
-				BigFrac.cmp(dist, mid_rng_bf) <= 0
-				and BigFrac.cmp(t_b_mult, one_bf) > 0
-				and BigFrac.cmp(BigFrac.make_ints(target.crew, maxi(1, target.start_crew)), cfg["pirate_grape_shot_crew_ratio"] as Array) > 0
-				and target.hull_raw > (target.max_hull_raw / HALF_DIV)
-			):
-				actor.ammo = AMMO_GRAPE
-			else:
-				actor.ammo = AMMO_SOLID
 		var ammo: String = actor.ammo
 		var a_spec: Dictionary = ammo_specs[ammo] as Dictionary
 		var eff_range: int = mini(_ship_weapon_range(actor), int(a_spec["max_range"]))
@@ -1012,6 +1353,8 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		var min_c: int = maxi(1, int(actor.ship_type["min_crew"]))
 		var crew_op: Array = BigFrac.min_val(one_bf, BigFrac.make_ints(maxi(0, actor.crew), min_c))
 		var order_mult: Array = broadside_mult if actor.order == ORDER_SKIRMISH else one_bf
+		if not target.melee_partner_id.is_empty():
+			order_mult = BigFrac.mul(order_mult, cover_mult)
 		var scale_mult: Array = BigFrac.mul(BigFrac.mul(hp_mult, crew_op), order_mult)
 		var cannons_bf: Array = BigFrac.from_int(cannons_i)
 
@@ -1029,29 +1372,18 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		crew_dmg[target.ship_id] = int(crew_dmg[target.ship_id]) + c_d
 		_append_round_event(b, current_tick, "shot_hit", actor, target, ammo, h_d, s_d, c_d)
 
-	# 2) 接舷白刃
+	# 2) 嚴格 1v1 接舷白刃
 	var arm_cost_tick: int = int(cfg["armory_cost_per_armed_tick"])
 	for actor_v in all_alive:
 		var actor: CombatShipState = actor_v as CombatShipState
-		if escaped_ids.has(actor.ship_id):
+		if escaped_ids.has(actor.ship_id) or actor.melee_partner_id.is_empty():
 			continue
-		var enemies_raw: Array = p_alive if actor.side == SIDE_PLAYER else m_alive
-		var close_enemies: Array = []
-		for e_v in enemies_raw:
-			var e: CombatShipState = e_v as CombatShipState
-			if not escaped_ids.has(e.ship_id) and BigFrac.cmp(_bf_abs(BigFrac.sub(e.x, actor.x)), boarding_rng_bf) <= 0:
-				close_enemies.append(e)
-		if close_enemies.is_empty():
+		var tgt_v: Variant = alive_by_id.get(actor.melee_partner_id, null)
+		if tgt_v == null:
 			continue
-		var target: CombatShipState = close_enemies[0] as CombatShipState
-		var best_cd: Array = _bf_abs(BigFrac.sub(target.x, actor.x))
-		for i in range(1, close_enemies.size()):
-			var ce: CombatShipState = close_enemies[i] as CombatShipState
-			var cd: Array = _bf_abs(BigFrac.sub(ce.x, actor.x))
-			var cmp_c: int = BigFrac.cmp(cd, best_cd)
-			if cmp_c < 0 or (cmp_c == 0 and ce.ship_id < target.ship_id):
-				target = ce
-				best_cd = cd
+		var target: CombatShipState = tgt_v as CombatShipState
+		if escaped_ids.has(target.ship_id) or target.melee_partner_id != actor.ship_id:
+			continue
 		var pool_pts: int = b.merchant_armory_pts if actor.side == SIDE_PLAYER else b.pirate_armory_pts
 		var actor_arm: Array = _calc_armed_counts(actor.crew, pool_pts)
 		var c_armed: int = int(actor_arm[0])
@@ -1069,6 +1401,8 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 		var raw_loss: Array = BigFrac.mul(power, board_cas_rate)
 		if bool(target.ship_type.get("anti_boarding", false)):
 			raw_loss = BigFrac.mul(raw_loss, anti_b_melee)
+		if target.melee_first_round_defender:
+			raw_loss = BigFrac.mul(raw_loss, first_def_mult)
 		var t_pool: int = b.merchant_armory_pts if target.side == SIDE_PLAYER else b.pirate_armory_pts
 		var t_arm: Array = _calc_armed_counts(target.crew, t_pool)
 		var t_armed: int = int(t_arm[0])
@@ -1091,38 +1425,66 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	b.merchant_armory_pts = maxi(0, b.merchant_armory_pts - m_armory_spend)
 	b.pirate_armory_pts = maxi(0, b.pirate_armory_pts - p_armory_spend)
 
-	var surr_ratio: Array = cfg["surrender_crew_ratio"] as Array
+	for s_v in all_alive:
+		(s_v as CombatShipState).melee_first_round_defender = false
+
+	var dead_by_id: Dictionary = {}
 	for s_v in all_alive:
 		var s: CombatShipState = s_v as CombatShipState
 		if escaped_ids.has(s.ship_id):
+			_clear_melee_link(s, alive_by_id)
 			s.status = SHIP_ESCAPED
-			s.pinned_by_ids.clear()
-			s.pinned_target_id = ""
 			continue
 		s.hull_raw = maxi(0, s.hull_raw - int(hull_dmg[s.ship_id]))
 		s.sail_hp = maxi(0, s.sail_hp - int(sail_dmg[s.ship_id]))
 		var dead: int = mini(s.crew, int(crew_dmg[s.ship_id]))
 		s.crew -= dead
+		dead_by_id[s.ship_id] = dead
+
+	var surr_crew_pct: int = int(cfg["surrender_crew_low_pct"])
+	var surr_hull_pct: int = int(cfg["surrender_hull_pct"])
+	var surr_disadv_bps: int = int(cfg["surrender_melee_disadvantage_bps"])
+	for s_v in all_alive:
+		var s: CombatShipState = s_v as CombatShipState
+		if escaped_ids.has(s.ship_id):
+			continue
+		var dead: int = int(dead_by_id[s.ship_id])
 		if s.hull_raw <= 0:
+			_clear_melee_link(s, alive_by_id)
 			s.status = SHIP_SUNK
 			s.crew = 0
-			s.pinned_by_ids.clear()
-			s.pinned_target_id = ""
 			b.logs.append("第%d刻：%s船體毀損沉沒" % [b.rounds_elapsed, s.ship_id])
 			_append_round_event(b, current_tick, "sunk", s, s, "", int(hull_dmg[s.ship_id]), int(sail_dmg[s.ship_id]), dead)
-		elif s.side == SIDE_PIRATE and s.crew <= _bf_floor_pos(BigFrac.mul(BigFrac.from_int(s.start_crew), surr_ratio)):
-			s.status = SHIP_SURRENDERED
-			s.pinned_by_ids.clear()
-			s.pinned_target_id = ""
-			b.logs.append("第%d刻：%s水手潰散掛旗投降" % [b.rounds_elapsed, s.ship_id])
-			_append_round_event(b, current_tick, "surrender", s, s, "", 0, 0, dead)
+		elif s.side == SIDE_PIRATE:
+			var low_crew: bool = s.crew * PCT_MOD <= s.start_crew * surr_crew_pct
+			var low_hull: bool = s.hull_raw * PCT_MOD <= s.max_hull_raw * surr_hull_pct
+			var melee_outmatched: bool = false
+			if not s.melee_partner_id.is_empty() and alive_by_id.has(s.melee_partner_id):
+				var pt_o: CombatShipState = alive_by_id[s.melee_partner_id] as CombatShipState
+				if pt_o.status == SHIP_ACTIVE:
+					var my_p: Array = _calc_boarding_power(s, b.pirate_armory_pts)
+					var pt_p: Array = _calc_boarding_power(pt_o, b.merchant_armory_pts)
+					if BigFrac.sign_of(pt_p) > 0 and BigFrac.cmp(BigFrac.mul(my_p, BigFrac.from_int(BPS_SCALE)), BigFrac.mul(pt_p, BigFrac.from_int(surr_disadv_bps))) <= 0:
+						melee_outmatched = true
+			if s.crew <= 0 or (low_crew and (low_hull or melee_outmatched)):
+				_clear_melee_link(s, alive_by_id)
+				s.status = SHIP_SURRENDERED
+				b.logs.append("第%d刻：%s水手潰散掛旗投降" % [b.rounds_elapsed, s.ship_id])
+				_append_round_event(b, current_tick, "surrender", s, s, "", 0, 0, dead)
 		elif s.side == SIDE_PLAYER and s.crew <= 0:
-			s.status = SHIP_SUNK
+			_clear_melee_link(s, alive_by_id)
+			s.status = SHIP_DERELICT
 			s.crew = 0
-			s.pinned_by_ids.clear()
-			s.pinned_target_id = ""
-			b.logs.append("第%d刻：%s全員陣亡失控沉沒" % [b.rounds_elapsed, s.ship_id])
-			_append_round_event(b, current_tick, "sunk", s, s, "", int(hull_dmg[s.ship_id]), int(sail_dmg[s.ship_id]), dead)
+			b.logs.append("第%d刻：%s全員折損轉入失控漂流" % [b.rounds_elapsed, s.ship_id])
+			_append_round_event(b, current_tick, "derelict", s, s, "", int(hull_dmg[s.ship_id]), int(sail_dmg[s.ship_id]), dead)
+
+	for s_v in all_alive:
+		var s: CombatShipState = s_v as CombatShipState
+		if not newly_immune_ids.has(s.ship_id) and s.reboard_immune_ticks > 0:
+			s.reboard_immune_ticks -= 1
+			if s.reboard_immune_ticks <= 0:
+				s.reboard_immune_ticks = 0
+				s.reboard_immune_enemy_id = ""
 
 	var m_now: Array = _active_list(b.merchant_ships)
 	var p_now: Array = _active_list(b.pirate_ships)
@@ -1161,15 +1523,22 @@ func _deduct_cargo_share(fleet: Fleet.FleetInstance, share: Array, world: Object
 func _resolve_ransom(b: BattleState, world: Object, fleet: Fleet.FleetInstance, current_tick: int) -> Dictionary:
 	var cfg: Dictionary = _config
 	var m_sunk: Array = []
+	var m_derelict: Array = []
+	var m_lost: Array = []
 	var total_cap: Array = BigFrac.zero()
-	var sunk_cap: Array = BigFrac.zero()
+	var lost_cap: Array = BigFrac.zero()
 	var active_cap: Array = BigFrac.zero()
 	for s_v in b.merchant_ships:
 		var s: CombatShipState = s_v as CombatShipState
 		total_cap = BigFrac.add(total_cap, s.cargo_capacity)
 		if s.status == SHIP_SUNK:
 			m_sunk.append(s)
-			sunk_cap = BigFrac.add(sunk_cap, s.cargo_capacity)
+			m_lost.append(s)
+			lost_cap = BigFrac.add(lost_cap, s.cargo_capacity)
+		elif s.status == SHIP_DERELICT:
+			m_derelict.append(s)
+			m_lost.append(s)
+			lost_cap = BigFrac.add(lost_cap, s.cargo_capacity)
 		elif s.status == SHIP_ACTIVE:
 			active_cap = BigFrac.add(active_cap, s.cargo_capacity)
 	var ransom_share: Array = cfg["ransom_cargo_share"] as Array
@@ -1177,7 +1546,7 @@ func _resolve_ransom(b: BattleState, world: Object, fleet: Fleet.FleetInstance, 
 	if BigFrac.sign_of(total_cap) > 0:
 		cargo_share = BigFrac.min_val(
 			BigFrac.one(),
-			BigFrac.div(BigFrac.add(sunk_cap, BigFrac.mul(ransom_share, active_cap)), total_cap)
+			BigFrac.div(BigFrac.add(lost_cap, BigFrac.mul(ransom_share, active_cap)), total_cap)
 		)
 	var lost_res: Dictionary = _deduct_cargo_share(fleet, cargo_share, world)
 	var lost_by_good: Dictionary = lost_res["lost_by_good"] as Dictionary
@@ -1218,20 +1587,34 @@ func _resolve_ransom(b: BattleState, world: Object, fleet: Fleet.FleetInstance, 
 	var sunk_ids: Array = []
 	for s_v in m_sunk:
 		sunk_ids.append((s_v as CombatShipState).ship_id)
+	var derelict_lost_ids: Array = []
+	for s_v in m_derelict:
+		derelict_lost_ids.append((s_v as CombatShipState).ship_id)
+	var lost_ids: Array = []
+	for s_v in m_lost:
+		lost_ids.append((s_v as CombatShipState).ship_id)
 	var fl_reg: Fleet.FleetRegistry = world.call("fleet_registry")
-	fl_reg.release_ship_ids(sunk_ids)
+	fl_reg.release_ship_ids(lost_ids)
 	var updated_ships: Array = []
 	for s_v in b.merchant_ships:
 		var s: CombatShipState = s_v as CombatShipState
-		if s.status != SHIP_SUNK:
+		if s.status != SHIP_SUNK and s.status != SHIP_DERELICT:
 			var mk_r: Dictionary = Fleet.make_ship(s.ship_id, s.ship_type, maxi(0, s.crew), s.hull_scale, maxi(1, s.hull_raw))
 			if bool(mk_r.get("ok", false)):
 				updated_ships.append(mk_r["ship"])
+	var imm_ticks: int = int(cfg["post_battle_immunity_ticks"])
 	if not updated_ships.is_empty():
 		fleet.replace_ships(updated_ships)
-	fleet.set_active_battle_id("")
-	var imm_ticks: int = int(cfg["post_battle_immunity_ticks"])
-	fleet.set_pirate_immunity_until_tick(current_tick + imm_ticks)
+		fleet.set_active_battle_id("")
+		fleet.set_pirate_immunity_until_tick(current_tick + imm_ticks)
+	else:
+		var mn: Object = world.call("maritime_network")
+		if mn != null:
+			mn.call("register_fleet_bucket", fleet.fleet_id, 0)
+		var acc2: Object = world.call("accounting_engine")
+		if acc2 != null:
+			acc2.call("retire_fleet_bucket", fleet.owner_account_ref, fleet.fleet_id)
+		fl_reg.remove_fleet(fleet.fleet_id)
 
 	var pd: Object = world.call("pirate_director")
 	if pd != null:
@@ -1264,6 +1647,8 @@ func _resolve_ransom(b: BattleState, world: Object, fleet: Fleet.FleetInstance, 
 		"circle_gov_id": b.circle_gov_id,
 		"outcome": "ransomed",
 		"merchant_ships_sunk": sunk_ids,
+		"merchant_ships_rescued": [],
+		"merchant_ships_lost_derelict": derelict_lost_ids,
 		"pirate_ships_sunk": [],
 		"pirate_ships_captured": [],
 		"pirate_ships_scuttled": [],
@@ -1312,23 +1697,24 @@ func _pay_gov_bounty(world: Object, fleet: Fleet.FleetInstance, circle_gov_id: S
 func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance, current_tick: int) -> Dictionary:
 	var cfg: Dictionary = _config
 	var m_sunk: Array = []
-	var m_surv: Array = []
+	var m_derelict: Array = []
+	var m_normal_surv: Array = []
 	var p_sunk: Array = []
 	var p_surr: Array = []
 	var p_alive: Array = []
 	var m_crew_lost: int = 0
 	var p_crew_lost: int = 0
 	var total_cap: Array = BigFrac.zero()
-	var sunk_cap: Array = BigFrac.zero()
 	for s_v in b.merchant_ships:
 		var s: CombatShipState = s_v as CombatShipState
 		m_crew_lost += maxi(0, s.start_crew - s.crew)
 		total_cap = BigFrac.add(total_cap, s.cargo_capacity)
 		if s.status == SHIP_SUNK:
 			m_sunk.append(s)
-			sunk_cap = BigFrac.add(sunk_cap, s.cargo_capacity)
+		elif s.status == SHIP_DERELICT:
+			m_derelict.append(s)
 		else:
-			m_surv.append(s)
+			m_normal_surv.append(s)
 	for s_v in b.pirate_ships:
 		var s: CombatShipState = s_v as CombatShipState
 		p_crew_lost += maxi(0, s.start_crew - s.crew)
@@ -1343,12 +1729,30 @@ func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance,
 	var armory_spent: int = maxi(0, fleet.armory_pts - b.merchant_armory_pts)
 	fleet.set_armory_pts(b.merchant_armory_pts)
 
-	var sunk_share: Array = BigFrac.zero()
+	var m_rescued: Array = []
+	var m_lost_derelict: Array = []
+	var m_surv: Array = []
+	var m_lost_ships: Array = []
+	if pirate_defeated and not m_normal_surv.is_empty():
+		m_rescued = m_derelict
+		m_surv = m_normal_surv.duplicate()
+		m_surv.append_array(m_rescued)
+		m_lost_ships = m_sunk
+	else:
+		m_lost_derelict = m_derelict
+		m_surv = m_normal_surv
+		m_lost_ships = m_sunk.duplicate()
+		m_lost_ships.append_array(m_lost_derelict)
+
+	var lost_cap: Array = BigFrac.zero()
+	for s_v in m_lost_ships:
+		lost_cap = BigFrac.add(lost_cap, (s_v as CombatShipState).cargo_capacity)
+	var lost_share: Array = BigFrac.zero()
 	if m_surv.is_empty():
-		sunk_share = BigFrac.one()
-	elif BigFrac.sign_of(total_cap) > 0 and BigFrac.sign_of(sunk_cap) > 0:
-		sunk_share = BigFrac.div(sunk_cap, total_cap)
-	var lost_res: Dictionary = _deduct_cargo_share(fleet, sunk_share, world)
+		lost_share = BigFrac.one()
+	elif BigFrac.sign_of(total_cap) > 0 and BigFrac.sign_of(lost_cap) > 0:
+		lost_share = BigFrac.div(lost_cap, total_cap)
+	var lost_res: Dictionary = _deduct_cargo_share(fleet, lost_share, world)
 	var lost_by_good: Dictionary = lost_res["lost_by_good"] as Dictionary
 	var lost_cost_raw: int = int(lost_res["lost_cost_raw"])
 
@@ -1365,8 +1769,17 @@ func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance,
 	var m_sunk_ids: Array = []
 	for s_v in m_sunk:
 		m_sunk_ids.append((s_v as CombatShipState).ship_id)
+	var m_rescued_ids: Array = []
+	for s_v in m_rescued:
+		m_rescued_ids.append((s_v as CombatShipState).ship_id)
+	var m_lost_derelict_ids: Array = []
+	for s_v in m_lost_derelict:
+		m_lost_derelict_ids.append((s_v as CombatShipState).ship_id)
+	var m_lost_ids: Array = []
+	for s_v in m_lost_ships:
+		m_lost_ids.append((s_v as CombatShipState).ship_id)
 	var fl_reg: Fleet.FleetRegistry = world.call("fleet_registry")
-	fl_reg.release_ship_ids(m_sunk_ids)
+	fl_reg.release_ship_ids(m_lost_ids)
 
 	var max_ships: int = int(cfg["max_ships_per_fleet"])
 	var scuttle_count: int = 0
@@ -1408,7 +1821,7 @@ func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance,
 		fleet.set_pirate_immunity_until_tick(current_tick + int(cfg["post_battle_immunity_ticks"]))
 		if pirate_defeated:
 			outcome = "victory"
-		elif not m_sunk.is_empty():
+		elif not m_lost_ships.is_empty():
 			outcome = "breakout"
 		else:
 			outcome = "disengaged"
@@ -1478,6 +1891,8 @@ func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance,
 		"circle_gov_id": b.circle_gov_id,
 		"outcome": outcome,
 		"merchant_ships_sunk": m_sunk_ids,
+		"merchant_ships_rescued": m_rescued_ids,
+		"merchant_ships_lost_derelict": m_lost_derelict_ids,
 		"pirate_ships_sunk": p_sunk_ids,
 		"pirate_ships_captured": captured_ids,
 		"pirate_ships_scuttled": scuttled_ids,
@@ -1549,6 +1964,12 @@ func _ser_ship_state(s: CombatShipState) -> Dictionary:
 		"manual_target_id": s.manual_target_id,
 		"targetable": s.targetable,
 		"captain_combat_stat": s.captain_combat_stat,
+		"melee_partner_id": s.melee_partner_id,
+		"melee_first_round_defender": s.melee_first_round_defender,
+		"disengage_fail_streak": s.disengage_fail_streak,
+		"reboard_immune_ticks": s.reboard_immune_ticks,
+		"reboard_immune_enemy_id": s.reboard_immune_enemy_id,
+		"crew_skill_disengage_bonus_bps": s.crew_skill_disengage_bonus_bps,
 	}
 
 
@@ -1580,6 +2001,12 @@ func _deser_ship_state(d: Dictionary) -> CombatShipState:
 	cs.manual_target_id = String(d.get("manual_target_id", ""))
 	cs.targetable = bool(d.get("targetable", true))
 	cs.captain_combat_stat = int(d.get("captain_combat_stat", 0))
+	cs.melee_partner_id = String(d.get("melee_partner_id", ""))
+	cs.melee_first_round_defender = bool(d.get("melee_first_round_defender", false))
+	cs.disengage_fail_streak = int(d.get("disengage_fail_streak", 0))
+	cs.reboard_immune_ticks = int(d.get("reboard_immune_ticks", 0))
+	cs.reboard_immune_enemy_id = String(d.get("reboard_immune_enemy_id", ""))
+	cs.crew_skill_disengage_bonus_bps = int(d.get("crew_skill_disengage_bonus_bps", 0))
 	return cs
 
 
@@ -1618,6 +2045,10 @@ func export_save_state() -> Dictionary:
 			"outcome": b.outcome,
 			"logs": b.logs.duplicate(),
 			"round_events": b.round_events.duplicate(true),
+			"open_dist": b.open_dist,
+			"axis_limit": b.axis_limit,
+			"attacker_motive": b.attacker_motive,
+			"defender_motive": b.defender_motive,
 		}
 	return {
 		"enabled": enabled(),
@@ -1651,6 +2082,8 @@ func restore_save_state(st: Variant) -> Dictionary:
 	_battle_seq = int(state.get("battle_seq", 0))
 	_capture_seq = int(state.get("capture_seq", 0))
 	_active_battles.clear()
+	var legacy_axis_limit: int = maxi(absi(int(_config.get("axis_min", DEFAULT_AXIS_MIN))), absi(int(_config.get("axis_max", DEFAULT_AXIS_MAX))))
+	var legacy_open_dist: int = maxi(0, int(_config.get("attacker_start_x", DEFAULT_ATTACKER_START_X)) - int(_config.get("defender_start_x", DEFAULT_DEFENDER_START_X)))
 	var ab_in: Variant = state.get("active_battles", {})
 	if ab_in is Dictionary:
 		for bid_v in (ab_in as Dictionary):
@@ -1684,6 +2117,10 @@ func restore_save_state(st: Variant) -> Dictionary:
 			for ev_v in (bd.get("round_events", []) as Array):
 				if ev_v is Dictionary:
 					b.round_events.append((ev_v as Dictionary).duplicate(true))
+			b.open_dist = int(bd.get("open_dist", legacy_open_dist))
+			b.axis_limit = int(bd.get("axis_limit", legacy_axis_limit))
+			b.attacker_motive = String(bd.get("attacker_motive", MOTIVE_RAIDER))
+			b.defender_motive = String(bd.get("defender_motive", MOTIVE_CONVOY))
 			_active_battles[String(bid_v)] = b
 	_battle_reports = []
 	for rep_v in (state.get("battle_reports", []) as Array):

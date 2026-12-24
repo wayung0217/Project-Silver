@@ -6201,6 +6201,18 @@ def build_world_from_data(
             str(x) for x in (nc_raw.get("heavy_cannon_ship_types") or ())
         )
         default_nc = NavalCombatConfig()
+        def _parse_bps_or_frac(bps_key: str, frac_key: str, default_frac: Fraction) -> Fraction:
+            if bps_key in nc_raw:
+                return Fraction(parse_strict_int(nc_raw[bps_key], field_name=f"naval_combat.{bps_key}"), 10000)
+            if frac_key in nc_raw:
+                return parse_exact_fraction(nc_raw[frac_key], field_name=f"naval_combat.{frac_key}")
+            return default_frac
+        def _parse_milli_or_frac(milli_key: str, frac_key: str, default_frac: Fraction) -> Fraction:
+            if milli_key in nc_raw:
+                return Fraction(parse_strict_int(nc_raw[milli_key], field_name=f"naval_combat.{milli_key}"), 1000)
+            if frac_key in nc_raw:
+                return parse_exact_fraction(nc_raw[frac_key], field_name=f"naval_combat.{frac_key}")
+            return default_frac
         nc_cfg = NavalCombatConfig(
             enabled=nc_enabled,
             axis_min=parse_strict_int(nc_raw.get("axis_min", default_nc.axis_min), field_name="naval_combat.axis_min"),
@@ -6208,6 +6220,9 @@ def build_world_from_data(
             defender_start_x=parse_strict_int(nc_raw.get("defender_start_x", default_nc.defender_start_x), field_name="naval_combat.defender_start_x"),
             attacker_start_x=parse_strict_int(nc_raw.get("attacker_start_x", default_nc.attacker_start_x), field_name="naval_combat.attacker_start_x"),
             boarding_range=parse_strict_int(nc_raw.get("boarding_range", default_nc.boarding_range), field_name="naval_combat.boarding_range"),
+            open_dist_range_mult_bps=parse_strict_int(nc_raw.get("open_dist_range_mult_bps", default_nc.open_dist_range_mult_bps), field_name="naval_combat.open_dist_range_mult_bps"),
+            open_dist_unarmed_fallback=parse_strict_int(nc_raw.get("open_dist_unarmed_fallback", default_nc.open_dist_unarmed_fallback), field_name="naval_combat.open_dist_unarmed_fallback"),
+            retreat_axis_pad=parse_strict_int(nc_raw.get("retreat_axis_pad", default_nc.retreat_axis_pad), field_name="naval_combat.retreat_axis_pad"),
             mid_cannon_range=parse_strict_int(nc_raw.get("mid_cannon_range", default_nc.mid_cannon_range), field_name="naval_combat.mid_cannon_range"),
             long_cannon_range=parse_strict_int(nc_raw.get("long_cannon_range", default_nc.long_cannon_range), field_name="naval_combat.long_cannon_range"),
             heavy_cannon_ship_types=heavy_types,
@@ -6217,29 +6232,45 @@ def build_world_from_data(
             skirmish_light_max_range=parse_strict_int(nc_raw.get("skirmish_light_max_range", default_nc.skirmish_light_max_range), field_name="naval_combat.skirmish_light_max_range"),
             skirmish_retreat_trigger_heavy=parse_strict_int(nc_raw.get("skirmish_retreat_trigger_heavy", default_nc.skirmish_retreat_trigger_heavy), field_name="naval_combat.skirmish_retreat_trigger_heavy"),
             skirmish_retreat_trigger_light=parse_strict_int(nc_raw.get("skirmish_retreat_trigger_light", default_nc.skirmish_retreat_trigger_light), field_name="naval_combat.skirmish_retreat_trigger_light"),
-            skirmish_fallback_speed_mult=parse_exact_fraction(nc_raw.get("skirmish_fallback_speed_mult", "0.50"), field_name="naval_combat.skirmish_fallback_speed_mult"),
+            skirmish_fallback_speed_mult=_parse_bps_or_frac("skirmish_fallback_speed_mult_bps", "skirmish_fallback_speed_mult", default_nc.skirmish_fallback_speed_mult),
             skirmish_broadside_damage_mult=parse_exact_fraction(nc_raw.get("skirmish_broadside_damage_mult", "1.15"), field_name="naval_combat.skirmish_broadside_damage_mult"),
-            move_cells_to_axis_scale=parse_strict_int(nc_raw.get("move_cells_to_axis_scale", default_nc.move_cells_to_axis_scale), field_name="naval_combat.move_cells_to_axis_scale"),
+            move_cells_to_axis_scale=_parse_milli_or_frac("move_cells_to_axis_scale_milli", "move_cells_to_axis_scale", default_nc.move_cells_to_axis_scale),
             sail_max_hp=parse_strict_int(nc_raw.get("sail_max_hp", default_nc.sail_max_hp), field_name="naval_combat.sail_max_hp"),
             sail_speed_base_ratio=parse_exact_fraction(nc_raw.get("sail_speed_base_ratio", "0.25"), field_name="naval_combat.sail_speed_base_ratio"),
             sail_speed_variable_ratio=parse_exact_fraction(nc_raw.get("sail_speed_variable_ratio", "0.75"), field_name="naval_combat.sail_speed_variable_ratio"),
             ammo_specs=ammo_specs if len(ammo_specs) == 3 else default_nc.ammo_specs,
-            base_hull_damage_per_cannon=parse_exact_fraction(nc_raw.get("base_hull_damage_per_cannon", "2.0"), field_name="naval_combat.base_hull_damage_per_cannon"),
-            base_sail_damage_per_cannon=parse_exact_fraction(nc_raw.get("base_sail_damage_per_cannon", "1.0"), field_name="naval_combat.base_sail_damage_per_cannon"),
-            base_crew_shrapnel_per_cannon=parse_exact_fraction(nc_raw.get("base_crew_shrapnel_per_cannon", "0.30"), field_name="naval_combat.base_crew_shrapnel_per_cannon"),
+            base_hull_damage_per_cannon=_parse_milli_or_frac("base_hull_damage_per_cannon_milli", "base_hull_damage_per_cannon", default_nc.base_hull_damage_per_cannon),
+            base_sail_damage_per_cannon=_parse_milli_or_frac("base_sail_damage_per_cannon_milli", "base_sail_damage_per_cannon", default_nc.base_sail_damage_per_cannon),
+            base_crew_shrapnel_per_cannon=_parse_milli_or_frac("base_crew_shrapnel_per_cannon_milli", "base_crew_shrapnel_per_cannon", default_nc.base_crew_shrapnel_per_cannon),
             hull_yellow_firepower_mult=parse_exact_fraction(nc_raw.get("hull_yellow_firepower_mult", "0.70"), field_name="naval_combat.hull_yellow_firepower_mult"),
             hull_red_firepower_mult=parse_exact_fraction(nc_raw.get("hull_red_firepower_mult", "0.40"), field_name="naval_combat.hull_red_firepower_mult"),
             anti_boarding_shrapnel_mult=parse_exact_fraction(nc_raw.get("anti_boarding_shrapnel_mult", "0.50"), field_name="naval_combat.anti_boarding_shrapnel_mult"),
             anti_boarding_melee_mult=parse_exact_fraction(nc_raw.get("anti_boarding_melee_mult", "0.15"), field_name="naval_combat.anti_boarding_melee_mult"),
             unarmed_boarding_power_mult=parse_exact_fraction(nc_raw.get("unarmed_boarding_power_mult", "0.35"), field_name="naval_combat.unarmed_boarding_power_mult"),
             unarmed_casualty_mult=parse_exact_fraction(nc_raw.get("unarmed_casualty_mult", "1.50"), field_name="naval_combat.unarmed_casualty_mult"),
-            boarding_base_casualty_rate=parse_exact_fraction(nc_raw.get("boarding_base_casualty_rate", "0.18"), field_name="naval_combat.boarding_base_casualty_rate"),
+            boarding_base_casualty_rate=_parse_bps_or_frac("melee_base_rate_bps", "boarding_base_casualty_rate", default_nc.boarding_base_casualty_rate),
+            first_round_boarding_defense_mult_bps=parse_strict_int(nc_raw.get("first_round_boarding_defense_mult_bps", default_nc.first_round_boarding_defense_mult_bps), field_name="naval_combat.first_round_boarding_defense_mult_bps"),
+            ally_cover_fire_mult_bps=parse_strict_int(nc_raw.get("ally_cover_fire_mult_bps", default_nc.ally_cover_fire_mult_bps), field_name="naval_combat.ally_cover_fire_mult_bps"),
+            disengage_base_bps=parse_strict_int(nc_raw.get("disengage_base_bps", default_nc.disengage_base_bps), field_name="naval_combat.disengage_base_bps"),
+            disengage_retreat_bonus_bps=parse_strict_int(nc_raw.get("disengage_retreat_bonus_bps", default_nc.disengage_retreat_bonus_bps), field_name="naval_combat.disengage_retreat_bonus_bps"),
+            disengage_min_bps=parse_strict_int(nc_raw.get("disengage_min_bps", default_nc.disengage_min_bps), field_name="naval_combat.disengage_min_bps"),
+            disengage_max_bps=parse_strict_int(nc_raw.get("disengage_max_bps", default_nc.disengage_max_bps), field_name="naval_combat.disengage_max_bps"),
+            disengage_fail_pity_threshold=parse_strict_int(nc_raw.get("disengage_fail_pity_threshold", default_nc.disengage_fail_pity_threshold), field_name="naval_combat.disengage_fail_pity_threshold"),
+            disengage_fail_pity_bonus_bps=parse_strict_int(nc_raw.get("disengage_fail_pity_bonus_bps", default_nc.disengage_fail_pity_bonus_bps), field_name="naval_combat.disengage_fail_pity_bonus_bps"),
+            disengage_reboard_immunity_ticks=parse_strict_int(nc_raw.get("disengage_reboard_immunity_ticks", default_nc.disengage_reboard_immunity_ticks), field_name="naval_combat.disengage_reboard_immunity_ticks"),
             disengage_base_chance_pct=parse_strict_int(nc_raw.get("disengage_base_chance_pct", default_nc.disengage_base_chance_pct), field_name="naval_combat.disengage_base_chance_pct"),
             disengage_min_chance_pct=parse_strict_int(nc_raw.get("disengage_min_chance_pct", default_nc.disengage_min_chance_pct), field_name="naval_combat.disengage_min_chance_pct"),
             disengage_max_chance_pct=parse_strict_int(nc_raw.get("disengage_max_chance_pct", default_nc.disengage_max_chance_pct), field_name="naval_combat.disengage_max_chance_pct"),
             armory_cost_per_armed_tick=parse_strict_int(nc_raw.get("armory_cost_per_armed_tick", default_nc.armory_cost_per_armed_tick), field_name="naval_combat.armory_cost_per_armed_tick"),
             armory_cost_per_armed_death=parse_strict_int(nc_raw.get("armory_cost_per_armed_death", default_nc.armory_cost_per_armed_death), field_name="naval_combat.armory_cost_per_armed_death"),
-            surrender_crew_ratio=parse_exact_fraction(nc_raw.get("surrender_crew_ratio", "0.20"), field_name="naval_combat.surrender_crew_ratio"),
+            surrender_crew_ratio=parse_exact_fraction(nc_raw.get("surrender_crew_ratio", "0.25"), field_name="naval_combat.surrender_crew_ratio"),
+            surrender_crew_low_pct=parse_strict_int(nc_raw.get("surrender_crew_low_pct", default_nc.surrender_crew_low_pct), field_name="naval_combat.surrender_crew_low_pct"),
+            surrender_hull_pct=parse_strict_int(nc_raw.get("surrender_hull_pct", default_nc.surrender_hull_pct), field_name="naval_combat.surrender_hull_pct"),
+            surrender_melee_disadvantage_bps=parse_strict_int(nc_raw.get("surrender_melee_disadvantage_bps", default_nc.surrender_melee_disadvantage_bps), field_name="naval_combat.surrender_melee_disadvantage_bps"),
+            raider_chain_sail_threshold_pct=parse_strict_int(nc_raw.get("raider_chain_sail_threshold_pct", default_nc.raider_chain_sail_threshold_pct), field_name="naval_combat.raider_chain_sail_threshold_pct"),
+            raider_hold_solid_hull_pct=parse_strict_int(nc_raw.get("raider_hold_solid_hull_pct", default_nc.raider_hold_solid_hull_pct), field_name="naval_combat.raider_hold_solid_hull_pct"),
+            raider_boarding_power_ratio_bps=parse_strict_int(nc_raw.get("raider_boarding_power_ratio_bps", default_nc.raider_boarding_power_ratio_bps), field_name="naval_combat.raider_boarding_power_ratio_bps"),
+            raider_retreat_hull_pct=parse_strict_int(nc_raw.get("raider_retreat_hull_pct", default_nc.raider_retreat_hull_pct), field_name="naval_combat.raider_retreat_hull_pct"),
             max_ships_per_fleet=parse_strict_int(nc_raw.get("max_ships_per_fleet", default_nc.max_ships_per_fleet), field_name="naval_combat.max_ships_per_fleet"),
             ransom_cargo_share=parse_exact_fraction(nc_raw.get("ransom_cargo_share", "0.40"), field_name="naval_combat.ransom_cargo_share"),
             ransom_cash_ratio_of_cargo_value=parse_exact_fraction(nc_raw.get("ransom_cash_ratio_of_cargo_value", "0.25"), field_name="naval_combat.ransom_cash_ratio_of_cargo_value"),

@@ -37,6 +37,13 @@ SKIRMISH_BAND_PAD_BOARD_MIN: int = 1
 SKIRMISH_BAND_PAD_RANGE: int = 5
 SKIRMISH_BAND_WIDTH: int = 10
 SKIRMISH_BAND_TRIG_PAD: int = 5
+BPS_SCALE: int = 10000
+MILLI_SCALE: int = 1000
+PCT_SCALE: int = 100
+DISENGAGE_SPEED_BONUS_BPS_MULT: int = 3000
+DISENGAGE_CREW_BONUS_BPS_MULT: int = 1500
+MOTIVE_RAIDER: str = "raider"
+MOTIVE_CONVOY: str = "convoy"
 
 
 class CombatOrder(str, Enum):
@@ -56,6 +63,7 @@ class CombatShipStatus(str, Enum):
     ESCAPED_STANDBY = "escaped_standby"
     SUNK = "sunk"
     SURRENDERED = "surrendered"
+    DERELICT = "derelict"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +81,10 @@ class NavalCombatConfig:
     axis_max: int = 100
     defender_start_x: int = -38
     attacker_start_x: int = 38
-    boarding_range: int = 20
+    boarding_range: int = 15
+    open_dist_range_mult_bps: int = 12000
+    open_dist_unarmed_fallback: int = 40
+    retreat_axis_pad: int = 95
     mid_cannon_range: int = 60
     long_cannon_range: int = 85
     heavy_cannon_ship_types: frozenset[str] = field(default_factory=frozenset)
@@ -83,9 +94,9 @@ class NavalCombatConfig:
     skirmish_light_max_range: int = 55
     skirmish_retreat_trigger_heavy: int = 60
     skirmish_retreat_trigger_light: int = 25
-    skirmish_fallback_speed_mult: Fraction = Fraction(1, 2)
+    skirmish_fallback_speed_mult: Fraction = Fraction(7, 10)
     skirmish_broadside_damage_mult: Fraction = Fraction(23, 20)
-    move_cells_to_axis_scale: int = 12
+    move_cells_to_axis_scale: Fraction = Fraction(13, 2)
     sail_max_hp: int = 100
     sail_speed_base_ratio: Fraction = Fraction(1, 4)
     sail_speed_variable_ratio: Fraction = Fraction(3, 4)
@@ -96,22 +107,38 @@ class NavalCombatConfig:
             AmmoType.GRAPE: AmmoSpec(Fraction(1, 4), Fraction(1, 5), Fraction(9, 5), 60),
         }
     )
-    base_hull_damage_per_cannon: Fraction = Fraction(2, 1)
-    base_sail_damage_per_cannon: Fraction = Fraction(1, 1)
-    base_crew_shrapnel_per_cannon: Fraction = Fraction(3, 10)
+    base_hull_damage_per_cannon: Fraction = Fraction(11, 10)
+    base_sail_damage_per_cannon: Fraction = Fraction(9, 10)
+    base_crew_shrapnel_per_cannon: Fraction = Fraction(1, 4)
     hull_yellow_firepower_mult: Fraction = Fraction(7, 10)
     hull_red_firepower_mult: Fraction = Fraction(2, 5)
     anti_boarding_shrapnel_mult: Fraction = Fraction(1, 2)
     anti_boarding_melee_mult: Fraction = Fraction(3, 20)
     unarmed_boarding_power_mult: Fraction = Fraction(7, 20)
     unarmed_casualty_mult: Fraction = Fraction(3, 2)
-    boarding_base_casualty_rate: Fraction = Fraction(9, 50)
-    disengage_base_chance_pct: int = 55
+    boarding_base_casualty_rate: Fraction = Fraction(2, 25)
+    first_round_boarding_defense_mult_bps: int = 7500
+    ally_cover_fire_mult_bps: int = 7000
+    disengage_base_bps: int = 4500
+    disengage_retreat_bonus_bps: int = 1500
+    disengage_min_bps: int = 2000
+    disengage_max_bps: int = 9000
+    disengage_fail_pity_threshold: int = 2
+    disengage_fail_pity_bonus_bps: int = 2500
+    disengage_reboard_immunity_ticks: int = 1
+    disengage_base_chance_pct: int = 45
     disengage_min_chance_pct: int = 20
     disengage_max_chance_pct: int = 90
     armory_cost_per_armed_tick: int = 12
     armory_cost_per_armed_death: int = 50
-    surrender_crew_ratio: Fraction = Fraction(1, 5)
+    surrender_crew_ratio: Fraction = Fraction(1, 4)
+    surrender_crew_low_pct: int = 25
+    surrender_hull_pct: int = 50
+    surrender_melee_disadvantage_bps: int = 5000
+    raider_chain_sail_threshold_pct: int = 40
+    raider_hold_solid_hull_pct: int = 45
+    raider_boarding_power_ratio_bps: int = 10500
+    raider_retreat_hull_pct: int = 25
     max_ships_per_fleet: int = 8
     ransom_cargo_share: Fraction = Fraction(2, 5)
     ransom_cash_ratio_of_cargo_value: Fraction = Fraction(1, 4)
@@ -162,6 +189,12 @@ class CombatShipState:
     manual_target_id: str = ""
     targetable: bool = True
     captain_combat_stat: int = 0
+    melee_partner_id: str = ""
+    melee_first_round_defender: bool = False
+    disengage_fail_streak: int = 0
+    reboard_immune_ticks: int = 0
+    reboard_immune_enemy_id: str = ""
+    crew_skill_disengage_bonus_bps: int = 0
 
 
 @dataclass(slots=True)
@@ -187,6 +220,10 @@ class BattleState:
     outcome: str = ""
     logs: list[str] = field(default_factory=list)
     round_events: list[dict[str, Any]] = field(default_factory=list)
+    open_dist: int = 76
+    axis_limit: int = 100
+    attacker_motive: str = MOTIVE_RAIDER
+    defender_motive: str = MOTIVE_CONVOY
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +256,8 @@ class BattleReportRecord:
     armory_spent_pts: int
     standing_points_awarded: int
     summary_lines: tuple[str, ...]
+    merchant_ships_rescued: tuple[str, ...] = ()
+    merchant_ships_lost_derelict: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -235,6 +274,8 @@ class BattleReportRecord:
             "circle_gov_id": self.circle_gov_id,
             "outcome": self.outcome,
             "merchant_ships_sunk": list(self.merchant_ships_sunk),
+            "merchant_ships_rescued": list(self.merchant_ships_rescued),
+            "merchant_ships_lost_derelict": list(self.merchant_ships_lost_derelict),
             "pirate_ships_sunk": list(self.pirate_ships_sunk),
             "pirate_ships_captured": list(self.pirate_ships_captured),
             "pirate_ships_scuttled": list(self.pirate_ships_scuttled),
@@ -281,6 +322,8 @@ class BattleReportRecord:
             armory_spent_pts=int(d.get("armory_spent_pts", 0)),
             standing_points_awarded=int(d.get("standing_points_awarded", 0)),
             summary_lines=tuple(str(x) for x in d.get("summary_lines", [])),
+            merchant_ships_rescued=tuple(str(x) for x in d.get("merchant_ships_rescued", [])),
+            merchant_ships_lost_derelict=tuple(str(x) for x in d.get("merchant_ships_lost_derelict", [])),
         )
 
 
@@ -455,6 +498,35 @@ class NavalCombatSystem:
             return spec.ship_type_id in self._config.heavy_cannon_ship_types
         return spec.cannons >= 6
 
+    def _ship_weapon_range_spec(self, spec: ShipTypeSpec) -> int:
+        if spec.cannons <= 0:
+            return 0
+        if self._is_heavy_ship_type(spec):
+            return self._config.long_cannon_range
+        return self._config.mid_cannon_range
+
+    def _compute_open_dist_and_axis(
+        self, merchant_ships: list[Ship], pirate_ships: list[Ship]
+    ) -> tuple[int, int, int, int]:
+        cfg = self._config
+        max_range = 0
+        for s in merchant_ships:
+            r = self._ship_weapon_range_spec(s.ship_type)
+            if r > max_range:
+                max_range = r
+        for s in pirate_ships:
+            r = self._ship_weapon_range_spec(s.ship_type)
+            if r > max_range:
+                max_range = r
+        if max_range <= 0:
+            open_dist = cfg.open_dist_unarmed_fallback
+        else:
+            open_dist = (max_range * cfg.open_dist_range_mult_bps + (BPS_SCALE // 2)) // BPS_SCALE
+        axis_limit = open_dist // 2 + cfg.retreat_axis_pad
+        def_x = -(open_dist // 2)
+        atk_x = open_dist - (open_dist // 2)
+        return open_dist, axis_limit, def_x, atk_x
+
     def start_battle(
         self,
         *,
@@ -468,10 +540,15 @@ class NavalCombatSystem:
         bucket_id: int,
         current_tick: int,
         auto_delegate: bool = False,
+        attacker_motive: str = MOTIVE_RAIDER,
+        defender_motive: str = MOTIVE_CONVOY,
     ) -> BattleState:
         self._battle_seq += 1
         bid = f"battle_{current_tick}_{self._battle_seq:04d}"
         cfg = self._config
+        open_dist, axis_limit, def_x, atk_x = self._compute_open_dist_and_axis(
+            list(merchant_fleet.ships), pirate_ships
+        )
         m_states: list[CombatShipState] = []
         for s in merchant_fleet.ships:
             m_states.append(
@@ -480,7 +557,7 @@ class NavalCombatSystem:
                     ship_type_id=s.ship_type.ship_type_id,
                     ship_type=s.ship_type,
                     side="player",
-                    x=Fraction(cfg.defender_start_x, 1),
+                    x=Fraction(def_x, 1),
                     hull_raw=s.effective_hull_raw,
                     max_hull_raw=s.max_hull_raw,
                     hull_scale=s.hull_scale,
@@ -496,7 +573,6 @@ class NavalCombatSystem:
             )
         p_states: list[CombatShipState] = []
         for s in pirate_ships:
-            # 海寇傾向突進接舷以奪貨
             p_order = CombatOrder.BOARD if s.ship_type.boarding_mult >= Fraction(6, 5) or s.ship_type.cannons < 6 else CombatOrder.SKIRMISH
             p_states.append(
                 CombatShipState(
@@ -504,7 +580,7 @@ class NavalCombatSystem:
                     ship_type_id=s.ship_type.ship_type_id,
                     ship_type=s.ship_type,
                     side="pirate",
-                    x=Fraction(cfg.attacker_start_x, 1),
+                    x=Fraction(atk_x, 1),
                     hull_raw=s.effective_hull_raw,
                     max_hull_raw=s.max_hull_raw,
                     hull_scale=s.hull_scale,
@@ -534,7 +610,11 @@ class NavalCombatSystem:
             merchant_ships=m_states,
             pirate_ships=p_states,
             auto_delegate=auto_delegate,
-            logs=[f"於{location_label}遭遇{pirate_name_zh}（海距 {cfg.attacker_start_x - cfg.defender_start_x} 海丈）"],
+            logs=[f"於{location_label}遭遇{pirate_name_zh}（海距 {open_dist} 海丈）"],
+            open_dist=open_dist,
+            axis_limit=axis_limit,
+            attacker_motive=attacker_motive,
+            defender_motive=defender_motive,
         )
         self._active_battles[bid] = battle
         merchant_fleet.set_active_battle_id(bid)
@@ -692,6 +772,142 @@ class NavalCombatSystem:
         armed = min(crew, max(0, armory_pts) // 100)
         return armed, crew - armed
 
+    def _calc_boarding_power(self, ship: CombatShipState, pool_pts: int) -> Fraction:
+        c_armed, c_unarmed = self._calc_armed_counts(ship.crew, pool_pts)
+        return (
+            Fraction(c_armed, 1) + Fraction(c_unarmed, 1) * self._config.unarmed_boarding_power_mult
+        ) * ship.ship_type.boarding_mult
+
+    def _calc_side_firepower(
+        self, ships: list[CombatShipState], hull_cfg: HullRepairConfig | None
+    ) -> Fraction:
+        total = Fraction(0, 1)
+        for s in ships:
+            if s.status is not CombatShipStatus.ACTIVE_COMBAT or s.ship_type.cannons <= 0:
+                continue
+            hp_mult = self._hull_firepower_mult(s, hull_cfg)
+            min_c = max(1, s.ship_type.min_crew)
+            crew_op = min(Fraction(1, 1), Fraction(max(0, s.crew), min_c))
+            total += Fraction(s.ship_type.cannons, 1) * hp_mult * crew_op
+        return total
+
+    def _is_reboard_immune_pair(self, a: CombatShipState, b: CombatShipState) -> bool:
+        if a.reboard_immune_ticks > 0 and a.reboard_immune_enemy_id == b.ship_id:
+            return True
+        if b.reboard_immune_ticks > 0 and b.reboard_immune_enemy_id == a.ship_id:
+            return True
+        return False
+
+    def _clear_melee_link(self, s: CombatShipState, all_ships_by_id: Mapping[str, CombatShipState]) -> None:
+        pid = s.melee_partner_id
+        if pid and pid in all_ships_by_id:
+            partner = all_ships_by_id[pid]
+            if partner.melee_partner_id == s.ship_id:
+                partner.melee_partner_id = ""
+                partner.melee_first_round_defender = False
+                partner.pinned_target_id = None
+                partner.pinned_by_ids.discard(s.ship_id)
+        s.melee_partner_id = ""
+        s.melee_first_round_defender = False
+        s.pinned_target_id = None
+        s.pinned_by_ids.clear()
+
+    def _pick_unengaged_enemy(
+        self, actor: CombatShipState, enemies: list[CombatShipState]
+    ) -> CombatShipState | None:
+        free = [
+            e for e in enemies
+            if not e.melee_partner_id and not self._is_reboard_immune_pair(actor, e)
+        ]
+        if not free:
+            return None
+        return min(free, key=lambda e: (abs(e.x - actor.x), e.ship_id))
+
+    def _apply_motive_ai_for_ship(
+        self,
+        actor: CombatShipState,
+        motive: str,
+        enemies: list[CombatShipState],
+        own_firepower: Fraction,
+        enemy_firepower: Fraction,
+        own_pool_pts: int,
+        enemy_pool_pts: int,
+    ) -> None:
+        if not enemies:
+            return
+        cfg = self._config
+        if motive == MOTIVE_CONVOY:
+            if actor.ship_type.cannons <= 0:
+                actor.order = CombatOrder.RETREAT
+                return
+            actor.order = CombatOrder.SKIRMISH
+            # 優先對正在白刃纏鬥友軍的敵艦提供 70% 零誤傷掩護砲火
+            if not actor.melee_partner_id:
+                engaged_enemies = [e for e in enemies if e.melee_partner_id]
+                if engaged_enemies:
+                    cover_tgt = min(engaged_enemies, key=lambda e: (abs(e.x - actor.x), e.ship_id))
+                    actor.manual_target_id = cover_tgt.ship_id
+            return
+
+        # 通用劫掠動機（raider：避免誤沉獵物、適時接舷、劣勢殘血逃生）
+        if actor.hull_raw * PCT_SCALE < actor.max_hull_raw * cfg.raider_retreat_hull_pct and own_firepower < enemy_firepower:
+            actor.order = CombatOrder.RETREAT
+            return
+
+        # 若已在 1v1 白刃纏鬥中，專注白刃目標
+        if actor.melee_partner_id:
+            target = next((e for e in enemies if e.ship_id == actor.melee_partner_id), None)
+        else:
+            target = self._pick_unengaged_enemy(actor, enemies)
+            if target is None:
+                # 所有敵艦均已被纏鬥：改以控距砲火掩護友軍（70% 零誤傷）
+                target = min(enemies, key=lambda e: (abs(e.x - actor.x), e.ship_id))
+                actor.manual_target_id = target.ship_id
+                actor.order = CombatOrder.SKIRMISH
+            else:
+                actor.manual_target_id = target.ship_id
+        if target is None:
+            return
+
+        my_pwr = self._calc_boarding_power(actor, own_pool_pts)
+        t_pwr = self._calc_boarding_power(target, enemy_pool_pts)
+        can_board_target = (
+            not target.melee_partner_id
+            and not self._is_reboard_immune_pair(actor, target)
+        )
+        want_board = (
+            target.ship_type.cannons <= 0
+            or target.sail_hp <= 0
+            or t_pwr <= 0
+            or (my_pwr * BPS_SCALE >= t_pwr * cfg.raider_boarding_power_ratio_bps)
+        )
+        if actor.melee_partner_id:
+            actor.order = CombatOrder.BOARD if want_board else CombatOrder.SKIRMISH
+        elif want_board and can_board_target:
+            actor.order = CombatOrder.BOARD
+        else:
+            actor.order = CombatOrder.SKIRMISH
+
+        # 劫掠彈種邏輯：1) 帆 > 40% 優先鏈彈削帆；2) 船體 <= 45% 停止實心彈改用葡萄彈／鏈彈避免誤沉
+        t_sail_high = target.sail_hp * PCT_SCALE > cfg.sail_max_hp * cfg.raider_chain_sail_threshold_pct
+        t_hull_low = target.hull_raw * PCT_SCALE <= target.max_hull_raw * cfg.raider_hold_solid_hull_pct
+        dist = abs(target.x - actor.x)
+        if t_hull_low:
+            if t_sail_high:
+                actor.ammo = AmmoType.CHAIN
+            else:
+                actor.ammo = AmmoType.GRAPE
+        elif t_sail_high:
+            actor.ammo = AmmoType.CHAIN
+        elif (
+            dist <= Fraction(cfg.ammo_specs[AmmoType.GRAPE].max_range, 1)
+            and actor.ship_type.boarding_mult > Fraction(1, 1)
+            and target.crew > 0
+        ):
+            actor.ammo = AmmoType.GRAPE
+        else:
+            actor.ammo = AmmoType.SOLID
+
     def _compute_hit_chance_pct(
         self,
         actor: CombatShipState,
@@ -702,8 +918,9 @@ class NavalCombatSystem:
     ) -> int:
         cfg = self._config
         dist_mod = math.floor((Fraction(cfg.hit_ref_range, 1) - dist) * cfg.hit_range_slope)
-        v_eff = self._ship_move_speed(target, hull_cfg) / Fraction(max(1, cfg.move_cells_to_axis_scale), 1)
-        if target.pinned_by_ids:
+        scale_div = max(Fraction(1, 1000), Fraction(cfg.move_cells_to_axis_scale))
+        v_eff = self._ship_move_speed(target, hull_cfg) / scale_div
+        if target.melee_partner_id or target.pinned_by_ids:
             stance_mult = Fraction(0, 1)
         elif target.order is CombatOrder.BOARD:
             stance_mult = cfg.evade_boarding_stance_mult
@@ -720,13 +937,36 @@ class NavalCombatSystem:
             min(cfg.hit_max_pct, cfg.hit_base_pct + dist_mod - evade_mod + ammo_mod + captain_mod),
         )
 
+    def _compute_disengage_chance_bps(
+        self,
+        actor: CombatShipState,
+        partner: CombatShipState,
+        actor_spd: Fraction,
+        hull_cfg: HullRepairConfig | None,
+    ) -> int:
+        cfg = self._config
+        t_spd = max(Fraction(1, 10), self._ship_move_speed(partner, hull_cfg))
+        spd_bonus = _floor_frac_int((actor_spd / t_spd - Fraction(1, 1)) * DISENGAGE_SPEED_BONUS_BPS_MULT)
+        crew_ratio = Fraction(max(1, actor.crew), max(1, partner.crew))
+        crew_bonus = _floor_frac_int((crew_ratio - Fraction(1, 1)) * DISENGAGE_CREW_BONUS_BPS_MULT)
+        order_bonus = cfg.disengage_retreat_bonus_bps if actor.order is CombatOrder.RETREAT else 0
+        pity_bonus = (
+            cfg.disengage_fail_pity_bonus_bps
+            if actor.disengage_fail_streak >= cfg.disengage_fail_pity_threshold
+            else 0
+        )
+        # 預留未來「水手熟練度與船長技能」bps 掛鉤（預設 0）
+        skill_bonus = actor.crew_skill_disengage_bonus_bps
+        raw_bps = cfg.disengage_base_bps + order_bonus + spd_bonus + crew_bonus + skill_bonus + pity_bonus
+        return max(cfg.disengage_min_bps, min(cfg.disengage_max_bps, raw_bps))
+
     def step_battle_round(
         self,
         battle_id: str,
         world: Any,
         current_tick: int,
     ) -> BattleReportRecord | None:
-        """推進單場海戰 1 Tick（100% 雙邊同步回合：當回合被擊沉之船隻仍完成本回合開火與白刃）。"""
+        """推進單場海戰 1 Tick（100% 雙邊同步回合、1v1 白刃鎖定、友軍 70% 掩護零誤傷、敵降白旗駐場、我方失控漂流）。"""
         b = self._active_battles.get(battle_id)
         if b is None or b.resolved:
             return None
@@ -734,11 +974,10 @@ class NavalCombatSystem:
         hull_cfg: HullRepairConfig | None = world.hull_repair_manager.config if world.hull_repair_manager is not None else None
         fleet: Fleet = world.fleet_registry.get_fleet(b.merchant_fleet_id)
 
-        # 若玩家／AI 請求破財議和，立即結算
         if b.pending_ransom:
             return self._resolve_ransom(b, world, fleet, current_tick)
 
-        # AI 散商遇襲自動理性處理（若無重炮護航，且面對接舷或受損風險則選擇破財止損）
+        # AI 散商遇襲自動理性處理
         pd = getattr(world, "pirate_director", None)
         if (
             b.auto_delegate
@@ -767,7 +1006,7 @@ class NavalCombatSystem:
             p_hull_now = sum(max(0, s.hull_raw) for s in p_act)
             p_hull_max = sum(max(1, s.max_hull_raw) for s in p_act)
             pirate_still_healthy = Fraction(p_hull_now, max(1, p_hull_max)) > cfg.ai_ransom_hull_ratio
-            is_pinned = any(bool(s.pinned_by_ids) for s in m_act)
+            is_pinned = any(bool(s.melee_partner_id or s.pinned_by_ids) for s in m_act)
             close_threat = (
                 min_dist <= Fraction(cfg.boarding_range + cfg.ai_ransom_unarmed_boarding_margin, 1)
                 and (
@@ -791,7 +1030,6 @@ class NavalCombatSystem:
                     and min_dist <= Fraction(cfg.mid_cannon_range, 1)
                 )
             ):
-                # 讓海商嘗試撤退或直接破財止損避免長年運輸崩潰
                 return self._resolve_ransom(b, world, fleet, current_tick)
 
         b.rounds_elapsed += 1
@@ -800,70 +1038,109 @@ class NavalCombatSystem:
         if not m_alive or not p_alive:
             return self._finalize_battle(b, world, fleet, current_tick)
 
-        # 清理已離場船隻的纏鬥參照
-        alive_ids = {s.ship_id for s in m_alive} | {s.ship_id for s in p_alive}
-        for s in m_alive + p_alive:
+        all_alive = m_alive + p_alive
+        alive_by_id = {s.ship_id: s for s in all_alive}
+        alive_ids = set(alive_by_id.keys())
+        axis_min_f = Fraction(-b.axis_limit, 1)
+        axis_max_f = Fraction(b.axis_limit, 1)
+
+        # 清理失效或單邊不對稱之 1v1 纏鬥參照
+        for s in all_alive:
+            if s.melee_partner_id:
+                partner = alive_by_id.get(s.melee_partner_id)
+                if partner is None or partner.melee_partner_id != s.ship_id:
+                    self._clear_melee_link(s, alive_by_id)
             s.pinned_by_ids = {pid for pid in s.pinned_by_ids if pid in alive_ids}
             if s.pinned_target_id is not None and s.pinned_target_id not in alive_ids:
                 s.pinned_target_id = None
 
-        # ---------------- Phase A: 同步位移計算（方向：我方脫離 -100，敵方脫離 +100） ----------------
+        # ---------------- Phase A0: 動機導向 AI 決策 ----------------
+        m_fire = self._calc_side_firepower(m_alive, hull_cfg)
+        p_fire = self._calc_side_firepower(p_alive, hull_cfg)
+        if b.auto_delegate:
+            for ms in m_alive:
+                self._apply_motive_ai_for_ship(
+                    ms, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts
+                )
+        for ps in p_alive:
+            self._apply_motive_ai_for_ship(
+                ps, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts
+            )
+
+        # ---------------- Phase A: 同步位移與脫鉤檢定 ----------------
         new_x: dict[str, Fraction] = {}
         escaped_ids: set[str] = set()
-        for actor in m_alive + p_alive:
-            enemies = p_alive if actor.side == "player" else m_alive
-            target = self._resolve_target(actor, enemies)
-            dir_escape = Fraction(-1, 1) if actor.side == "player" else Fraction(1, 1)
-            dir_enemy = -dir_escape if target is None else (Fraction(1, 1) if target.x > actor.x else (Fraction(-1, 1) if target.x < actor.x else -dir_escape))
-            spd = self._ship_move_speed(actor, hull_cfg)
-            dist = abs(target.x - actor.x) if target is not None else Fraction(999, 1)
+        newly_immune_ids: set[str] = set()
+        just_disengaged_ids: set[str] = set()
 
-            # 若已被敵方纏鬥（D <= boarding_range）
-            if actor.pinned_by_ids:
-                if actor.order is CombatOrder.RETREAT and target is not None:
-                    # 脫鉤檢定（依航速與水手比決定）
-                    t_spd = max(Fraction(1, 10), self._ship_move_speed(target, hull_cfg))
-                    spd_bonus = _floor_frac_int((spd / t_spd - Fraction(1, 1)) * 30)
-                    crew_ratio = Fraction(max(1, actor.crew), max(1, target.crew))
-                    crew_bonus = _floor_frac_int((crew_ratio - Fraction(1, 1)) * 15)
-                    chance = max(
-                        cfg.disengage_min_chance_pct,
-                        min(cfg.disengage_max_chance_pct, cfg.disengage_base_chance_pct + spd_bonus + crew_bonus),
-                    )
-                    if self._rng.next_pct() < chance:
-                        for pid in list(actor.pinned_by_ids):
-                            for e in enemies:
-                                if e.ship_id == pid and e.pinned_target_id == actor.ship_id:
-                                    e.pinned_target_id = None
-                        actor.pinned_by_ids.clear()
-                        nx = actor.x + dir_escape * spd
-                        new_x[actor.ship_id] = nx
+        for actor in all_alive:
+            enemies = p_alive if actor.side == "player" else m_alive
+            dir_escape = Fraction(-1, 1) if actor.side == "player" else Fraction(1, 1)
+            spd = self._ship_move_speed(actor, hull_cfg)
+
+            # 若處於 1v1 白刃纏鬥中：位移鎖死為 0，僅 retreat / skirmish 可嘗試脫鉤
+            if actor.melee_partner_id:
+                partner = alive_by_id.get(actor.melee_partner_id)
+                if partner is not None and actor.order in (CombatOrder.RETREAT, CombatOrder.SKIRMISH):
+                    chance_bps = self._compute_disengage_chance_bps(actor, partner, spd, hull_cfg)
+                    if self._rng.next_int(BPS_SCALE) < chance_bps:
+                        actor.disengage_fail_streak = 0
+                        partner_id = partner.ship_id
+                        self._clear_melee_link(actor, alive_by_id)
+                        actor.reboard_immune_ticks = cfg.disengage_reboard_immunity_ticks
+                        actor.reboard_immune_enemy_id = partner_id
+                        newly_immune_ids.add(actor.ship_id)
+                        just_disengaged_ids.add(actor.ship_id)
+                        just_disengaged_ids.add(partner_id)
+                        new_x[actor.ship_id] = actor.x + dir_escape * spd
                         b.logs.append(f"第{b.rounds_elapsed}刻：{actor.ship_id}成功脫鉤後撤")
                         self._append_round_event(
                             b,
                             current_tick=current_tick,
                             kind="disengage",
                             actor=actor,
-                            target=target,
+                            target=partner,
                         )
                     else:
+                        actor.disengage_fail_streak += 1
                         new_x[actor.ship_id] = actor.x
                 else:
                     new_x[actor.ship_id] = actor.x
                 continue
 
+            if actor.ship_id in just_disengaged_ids:
+                new_x[actor.ship_id] = actor.x
+                continue
+
+            target = self._resolve_target(actor, enemies)
+            # 防圍毆分流：衝鋒接舷若原目標已被纏鬥或防再接舷免疫，自動轉向未纏鬥敵艦
+            if actor.order is CombatOrder.BOARD and target is not None:
+                if target.melee_partner_id or self._is_reboard_immune_pair(actor, target):
+                    alt = self._pick_unengaged_enemy(actor, enemies)
+                    if alt is not None:
+                        target = alt
+                        actor.manual_target_id = alt.ship_id
+            dir_enemy = (
+                -dir_escape
+                if target is None
+                else (Fraction(1, 1) if target.x > actor.x else (Fraction(-1, 1) if target.x < actor.x else -dir_escape))
+            )
+            dist = abs(target.x - actor.x) if target is not None else Fraction(999, 1)
+
             if actor.order is CombatOrder.BOARD:
-                if target is not None and dist <= Fraction(cfg.boarding_range, 1):
-                    new_x[actor.ship_id] = actor.x
-                else:
-                    nx = actor.x + dir_enemy * spd
-                    # 不越過目標以免反向閃過
-                    if target is not None:
+                if target is not None and not target.melee_partner_id and not self._is_reboard_immune_pair(actor, target):
+                    if dist <= Fraction(cfg.boarding_range, 1):
+                        new_x[actor.ship_id] = actor.x
+                    else:
+                        nx = actor.x + dir_enemy * spd
                         if dir_enemy > 0 and nx > target.x:
                             nx = target.x
                         elif dir_enemy < 0 and nx < target.x:
                             nx = target.x
-                    new_x[actor.ship_id] = nx
+                        new_x[actor.ship_id] = nx
+                else:
+                    # 所有敵艦均已被纏鬥或免疫：保持目前位置以利掩護射擊
+                    new_x[actor.ship_id] = actor.x
             elif actor.order is CombatOrder.SKIRMISH:
                 if actor.is_heavy_cannon:
                     r_min, r_max, trig = cfg.skirmish_heavy_min_range, cfg.skirmish_heavy_max_range, cfg.skirmish_retreat_trigger_heavy
@@ -886,40 +1163,69 @@ class NavalCombatSystem:
             else:  # RETREAT
                 new_x[actor.ship_id] = actor.x + dir_escape * spd
 
-        for actor in m_alive + p_alive:
+        # 邊界規則：唯有指令為 RETREAT 觸界才會脫戰；SKIRMISH／BOARD 強制鎖在界內
+        for actor in all_alive:
             nx = new_x[actor.ship_id]
-            if actor.side == "player" and nx <= Fraction(cfg.axis_min, 1):
-                actor.x = Fraction(cfg.axis_min, 1)
+            if actor.order is CombatOrder.RETREAT and actor.side == "player" and nx <= axis_min_f:
+                actor.x = axis_min_f
                 escaped_ids.add(actor.ship_id)
-            elif actor.side == "pirate" and nx >= Fraction(cfg.axis_max, 1):
-                actor.x = Fraction(cfg.axis_max, 1)
+            elif actor.order is CombatOrder.RETREAT and actor.side == "pirate" and nx >= axis_max_f:
+                actor.x = axis_max_f
                 escaped_ids.add(actor.ship_id)
             else:
-                actor.x = _clamp_frac(nx, Fraction(cfg.axis_min, 1), Fraction(cfg.axis_max, 1))
+                actor.x = _clamp_frac(nx, axis_min_f, axis_max_f)
 
-        # 護航攔截牽制更新（D <= boarding_range 的突進船纏住鎖定目標）
-        for actor in m_alive + p_alive:
-            if actor.ship_id in escaped_ids:
+        # ---------------- Phase A2: 嚴格 1v1 接舷鎖定（防圍毆分流） ----------------
+        for actor in all_alive:
+            if actor.ship_id in escaped_ids or actor.melee_partner_id or actor.ship_id in just_disengaged_ids:
                 continue
-            enemies = [e for e in (p_alive if actor.side == "player" else m_alive) if e.ship_id not in escaped_ids]
-            if actor.order is CombatOrder.BOARD and enemies:
-                t = self._resolve_target(actor, enemies)
-                if t is not None and abs(t.x - actor.x) <= Fraction(cfg.boarding_range, 1):
-                    actor.pinned_target_id = t.ship_id
-                    t.pinned_by_ids.add(actor.ship_id)
+            if actor.order is not CombatOrder.BOARD:
+                continue
+            enemies_in = [
+                e for e in (p_alive if actor.side == "player" else m_alive)
+                if e.ship_id not in escaped_ids
+                and not e.melee_partner_id
+                and e.ship_id not in just_disengaged_ids
+                and not self._is_reboard_immune_pair(actor, e)
+                and abs(e.x - actor.x) <= Fraction(cfg.boarding_range, 1)
+            ]
+            if not enemies_in:
+                continue
+            target = None
+            if actor.manual_target_id:
+                target = next((e for e in enemies_in if e.ship_id == actor.manual_target_id), None)
+            if target is None:
+                target = min(enemies_in, key=lambda e: (abs(e.x - actor.x), e.ship_id))
+            # 對稱鎖定 1v1
+            actor.melee_partner_id = target.ship_id
+            target.melee_partner_id = actor.ship_id
+            actor.pinned_target_id = target.ship_id
+            target.pinned_target_id = actor.ship_id
+            actor.pinned_by_ids = {target.ship_id}
+            target.pinned_by_ids = {actor.ship_id}
+            actor.melee_first_round_defender = False
+            t_pool = b.merchant_armory_pts if target.side == "player" else b.pirate_armory_pts
+            t_armed, _ = self._calc_armed_counts(target.crew, t_pool)
+            target.melee_first_round_defender = (
+                target.order is not CombatOrder.BOARD
+                and (target.ship_type.cannons > 0 or t_armed > 0)
+            )
 
-        # ---------------- Phase B: 同步火力與接舷結算（本回合離場前之所有存活船同時結算） ----------------
-        hull_dmg: dict[str, int] = {s.ship_id: 0 for s in m_alive + p_alive}
-        sail_dmg: dict[str, int] = {s.ship_id: 0 for s in m_alive + p_alive}
-        crew_dmg: dict[str, int] = {s.ship_id: 0 for s in m_alive + p_alive}
+        # ---------------- Phase B: 同步火力與 1v1 白刃結算 ----------------
+        hull_dmg: dict[str, int] = {s.ship_id: 0 for s in all_alive}
+        sail_dmg: dict[str, int] = {s.ship_id: 0 for s in all_alive}
+        crew_dmg: dict[str, int] = {s.ship_id: 0 for s in all_alive}
         melee_deaths_m: int = 0
         melee_deaths_p: int = 0
         m_armory_spend: int = 0
         p_armory_spend: int = 0
 
-        # 1) 火炮齊射（全速撤退期間不橫身開火）
-        for actor in m_alive + p_alive:
-            if actor.ship_id in escaped_ids:
+        cover_mult = Fraction(cfg.ally_cover_fire_mult_bps, BPS_SCALE)
+        first_def_mult = Fraction(cfg.first_round_boarding_defense_mult_bps, BPS_SCALE)
+
+        # 1) 火炮齊射（白刃纏鬥中與全速撤退期間禁止開砲）
+        for actor in all_alive:
+            if actor.ship_id in escaped_ids or actor.melee_partner_id:
                 continue
             if actor.ship_type.cannons <= 0 or actor.order is CombatOrder.RETREAT:
                 continue
@@ -930,21 +1236,6 @@ class NavalCombatSystem:
             if target is None:
                 continue
             dist = abs(target.x - actor.x)
-            if actor.side == "pirate":
-                if (
-                    target.order is CombatOrder.RETREAT
-                    and target.sail_hp > cfg.pirate_chain_shot_target_sail_threshold
-                ):
-                    actor.ammo = AmmoType.CHAIN
-                elif (
-                    dist <= Fraction(cfg.mid_cannon_range, 1)
-                    and actor.ship_type.boarding_mult > Fraction(1, 1)
-                    and Fraction(target.crew, max(1, target.start_crew)) > cfg.pirate_grape_shot_crew_ratio
-                    and target.hull_raw > (target.max_hull_raw // 2)
-                ):
-                    actor.ammo = AmmoType.GRAPE
-                else:
-                    actor.ammo = AmmoType.SOLID
             ammo = actor.ammo
             ammo_spec = cfg.ammo_specs[ammo]
             eff_range = min(self._ship_weapon_range(actor), ammo_spec.max_range)
@@ -967,6 +1258,9 @@ class NavalCombatSystem:
             min_c = max(1, actor.ship_type.min_crew)
             crew_op_mult = min(Fraction(1, 1), Fraction(max(0, actor.crew), min_c))
             order_mult = cfg.skirmish_broadside_damage_mult if actor.order is CombatOrder.SKIRMISH else Fraction(1, 1)
+            # 友軍炮火掩護（對正在白刃纏鬥的敵艦 70% 威力、零友軍誤傷）
+            if target.melee_partner_id:
+                order_mult *= cover_mult
             scale_mult = hp_mult * crew_op_mult * order_mult
             cannons_f = Fraction(actor.ship_type.cannons, 1)
 
@@ -994,18 +1288,15 @@ class NavalCombatSystem:
                 crew_d=c_d,
             )
 
-        # 2) 接舷白刃（D <= boarding_range，依軍械點計算持械/無械與軍械消耗）
-        for actor in m_alive + p_alive:
-            if actor.ship_id in escaped_ids:
+        # 2) 嚴格 1v1 接舷白刃
+        for actor in all_alive:
+            if actor.ship_id in escaped_ids or not actor.melee_partner_id:
                 continue
-            enemies = [e for e in (p_alive if actor.side == "player" else m_alive) if e.ship_id not in escaped_ids]
-            close_enemies = [e for e in enemies if abs(e.x - actor.x) <= Fraction(cfg.boarding_range, 1)]
-            if not close_enemies:
+            target = alive_by_id.get(actor.melee_partner_id)
+            if target is None or target.ship_id in escaped_ids or target.melee_partner_id != actor.ship_id:
                 continue
-            target = min(close_enemies, key=lambda e: (abs(e.x - actor.x), e.ship_id))
             pool_pts = b.merchant_armory_pts if actor.side == "player" else b.pirate_armory_pts
             c_armed, c_unarmed = self._calc_armed_counts(actor.crew, pool_pts)
-            # 本 tick 接舷耗械（12 * C_armed）
             tick_arm_cost = c_armed * cfg.armory_cost_per_armed_tick
             if actor.side == "player":
                 m_armory_spend += tick_arm_cost
@@ -1018,7 +1309,9 @@ class NavalCombatSystem:
             raw_loss = power * cfg.boarding_base_casualty_rate
             if target.ship_type.anti_boarding:
                 raw_loss *= cfg.anti_boarding_melee_mult
-            # 無械承受傷亡放大 1.50
+            # 有武裝防守艦首回合被強行接舷：承受白刃傷害減免 25%
+            if target.melee_first_round_defender:
+                raw_loss *= first_def_mult
             t_pool = b.merchant_armory_pts if target.side == "player" else b.pirate_armory_pts
             t_armed, t_unarmed = self._calc_armed_counts(target.crew, t_pool)
             if t_armed == 0 and t_unarmed > 0:
@@ -1039,27 +1332,36 @@ class NavalCombatSystem:
                     crew_d=m_loss,
                 )
 
-        # ---------------- Phase C: 統一套用本回合結果（零先手偏袒） ----------------
+        # ---------------- Phase C: 統一套用本回合結果 ----------------
         m_armory_spend += melee_deaths_m * cfg.armory_cost_per_armed_death
         p_armory_spend += melee_deaths_p * cfg.armory_cost_per_armed_death
         b.merchant_armory_pts = max(0, b.merchant_armory_pts - m_armory_spend)
         b.pirate_armory_pts = max(0, b.pirate_armory_pts - p_armory_spend)
 
-        for s in m_alive + p_alive:
+        for s in all_alive:
+            s.melee_first_round_defender = False
+
+        # 先套用傷害與陣亡，再判定敵降／失控漂流（使 1:2 白刃劣勢判斷同步使用最新人數）
+        dead_by_id: dict[str, int] = {}
+        for s in all_alive:
             if s.ship_id in escaped_ids:
+                self._clear_melee_link(s, alive_by_id)
                 s.status = CombatShipStatus.ESCAPED_STANDBY
-                s.pinned_by_ids.clear()
-                s.pinned_target_id = None
                 continue
             s.hull_raw = max(0, s.hull_raw - hull_dmg[s.ship_id])
             s.sail_hp = max(0, s.sail_hp - sail_dmg[s.ship_id])
             dead = min(s.crew, crew_dmg[s.ship_id])
             s.crew -= dead
+            dead_by_id[s.ship_id] = dead
+
+        for s in all_alive:
+            if s.ship_id in escaped_ids:
+                continue
+            dead = dead_by_id[s.ship_id]
             if s.hull_raw <= 0:
+                self._clear_melee_link(s, alive_by_id)
                 s.status = CombatShipStatus.SUNK
                 s.crew = 0
-                s.pinned_by_ids.clear()
-                s.pinned_target_id = None
                 b.logs.append(f"第{b.rounds_elapsed}刻：{s.ship_id}船體毀損沉沒")
                 self._append_round_event(
                     b,
@@ -1071,30 +1373,39 @@ class NavalCombatSystem:
                     sail_d=sail_dmg[s.ship_id],
                     crew_d=dead,
                 )
-            elif s.side == "pirate" and s.crew <= max(0, _floor_frac_int(Fraction(s.start_crew, 1) * cfg.surrender_crew_ratio)):
-                # 投降潰散（僅海寇船觸發投降，若為船體 > 0 之可生擒海寇艦）
-                s.status = CombatShipStatus.SURRENDERED
-                s.pinned_by_ids.clear()
-                s.pinned_target_id = None
-                b.logs.append(f"第{b.rounds_elapsed}刻：{s.ship_id}水手潰散掛旗投降")
-                self._append_round_event(
-                    b,
-                    current_tick=current_tick,
-                    kind="surrender",
-                    actor=s,
-                    target=s,
-                    crew_d=dead,
-                )
+            elif s.side == "pirate":
+                low_crew = s.crew * PCT_SCALE <= s.start_crew * cfg.surrender_crew_low_pct
+                low_hull = s.hull_raw * PCT_SCALE <= s.max_hull_raw * cfg.surrender_hull_pct
+                melee_outmatched = False
+                if s.melee_partner_id and s.melee_partner_id in alive_by_id:
+                    partner = alive_by_id[s.melee_partner_id]
+                    if partner.status is CombatShipStatus.ACTIVE_COMBAT:
+                        my_p = self._calc_boarding_power(s, b.pirate_armory_pts)
+                        pt_p = self._calc_boarding_power(partner, b.merchant_armory_pts)
+                        if pt_p > 0 and my_p * BPS_SCALE <= pt_p * cfg.surrender_melee_disadvantage_bps:
+                            melee_outmatched = True
+                if s.crew <= 0 or (low_crew and (low_hull or melee_outmatched)):
+                    self._clear_melee_link(s, alive_by_id)
+                    s.status = CombatShipStatus.SURRENDERED
+                    b.logs.append(f"第{b.rounds_elapsed}刻：{s.ship_id}水手潰散掛旗投降")
+                    self._append_round_event(
+                        b,
+                        current_tick=current_tick,
+                        kind="surrender",
+                        actor=s,
+                        target=s,
+                        crew_d=dead,
+                    )
             elif s.side == "player" and s.crew <= 0:
-                s.status = CombatShipStatus.SUNK
+                # 我方水手歸零但船體尚存：進入失控漂流（derelict），不沉船
+                self._clear_melee_link(s, alive_by_id)
+                s.status = CombatShipStatus.DERELICT
                 s.crew = 0
-                s.pinned_by_ids.clear()
-                s.pinned_target_id = None
-                b.logs.append(f"第{b.rounds_elapsed}刻：{s.ship_id}全員陣亡失控沉沒")
+                b.logs.append(f"第{b.rounds_elapsed}刻：{s.ship_id}全員折損轉入失控漂流")
                 self._append_round_event(
                     b,
                     current_tick=current_tick,
-                    kind="sunk",
+                    kind="derelict",
                     actor=s,
                     target=s,
                     hull_d=hull_dmg[s.ship_id],
@@ -1102,7 +1413,14 @@ class NavalCombatSystem:
                     crew_d=dead,
                 )
 
-        # 檢查戰鬥是否結束或超時安全脫離
+        # 遞減先前刻賦予之防再接舷免疫
+        for s in all_alive:
+            if s.ship_id not in newly_immune_ids and s.reboard_immune_ticks > 0:
+                s.reboard_immune_ticks -= 1
+                if s.reboard_immune_ticks <= 0:
+                    s.reboard_immune_ticks = 0
+                    s.reboard_immune_enemy_id = ""
+
         m_now = self._active_list(b.merchant_ships)
         p_now = self._active_list(b.pirate_ships)
         if not m_now or not p_now or b.rounds_elapsed >= cfg.max_battle_ticks:
@@ -1151,9 +1469,11 @@ class NavalCombatSystem:
     ) -> BattleReportRecord:
         cfg = self._config
         m_sunk = [s for s in b.merchant_ships if s.status is CombatShipStatus.SUNK]
-        # 獻出先前已沉船艙容 + 仍在場未脫離船隻所分攤之艙容比例 × ransom_cargo_share（0.40）
+        m_derelict = [s for s in b.merchant_ships if s.status is CombatShipStatus.DERELICT]
+        m_lost = m_sunk + m_derelict
+        # 獻出已沉船與失控漂流船艙容 + 仍在場未脫離船隻所分攤之艙容比例 × ransom_cargo_share（0.40）
         total_cap = sum((s.cargo_capacity for s in b.merchant_ships), Fraction(0))
-        sunk_cap = sum((s.cargo_capacity for s in m_sunk), Fraction(0))
+        lost_cap = sum((s.cargo_capacity for s in m_lost), Fraction(0))
         active_cap = sum(
             (s.cargo_capacity for s in b.merchant_ships if s.status is CombatShipStatus.ACTIVE_COMBAT),
             Fraction(0),
@@ -1161,7 +1481,7 @@ class NavalCombatSystem:
         if total_cap > 0:
             cargo_share = min(
                 Fraction(1, 1),
-                (sunk_cap + cfg.ransom_cargo_share * active_cap) / total_cap,
+                (lost_cap + cfg.ransom_cargo_share * active_cap) / total_cap,
             )
         else:
             cargo_share = cfg.ransom_cargo_share
@@ -1195,15 +1515,15 @@ class NavalCombatSystem:
                     ransom_cash_raw=paid_cash,
                 )
 
-        # 同步回寫船體與傷亡（船帆自動重置 100）
+        # 同步回寫船體與傷亡（船帆自動重置 100；失控漂流船議和視同遺失）
         m_crew_lost = sum(max(0, s.start_crew - s.crew) for s in b.merchant_ships)
         p_crew_lost = sum(max(0, s.start_crew - s.crew) for s in b.pirate_ships)
         armory_spent = max(0, fleet.armory_pts - b.merchant_armory_pts)
         fleet.set_armory_pts(b.merchant_armory_pts)
-        world.fleet_registry.release_ship_ids(s.ship_id for s in m_sunk)
+        world.fleet_registry.release_ship_ids(s.ship_id for s in m_lost)
         updated_ships = []
         for s in b.merchant_ships:
-            if s.status is not CombatShipStatus.SUNK:
+            if s.status not in (CombatShipStatus.SUNK, CombatShipStatus.DERELICT):
                 updated_ships.append(
                     Ship(
                         ship_id=s.ship_id,
@@ -1215,8 +1535,16 @@ class NavalCombatSystem:
                 )
         if updated_ships:
             fleet.replace_ships(tuple(updated_ships))
-        fleet.set_active_battle_id(None)
-        fleet.set_pirate_immunity_until_tick(current_tick + cfg.post_battle_immunity_ticks)
+            fleet.set_active_battle_id(None)
+            fleet.set_pirate_immunity_until_tick(current_tick + cfg.post_battle_immunity_ticks)
+        else:
+            if world.maritime_network is not None:
+                world.maritime_network.register_fleet_bucket(fleet.fleet_id, 0)
+            if world.accounting_engine is not None:
+                world.accounting_engine.retire_fleet_bucket(
+                    owner_account=fleet.owner_account, fleet_id=fleet.fleet_id
+                )
+            world.fleet_registry.remove_fleet(fleet.fleet_id)
 
         # 通知海寇冷卻（但不銷毀海寇）
         pd = getattr(world, "pirate_director", None)
@@ -1245,6 +1573,8 @@ class NavalCombatSystem:
             circle_gov_id=b.circle_gov_id,
             outcome="ransomed",
             merchant_ships_sunk=tuple(s.ship_id for s in m_sunk),
+            merchant_ships_rescued=(),
+            merchant_ships_lost_derelict=tuple(s.ship_id for s in m_derelict),
             pirate_ships_sunk=(),
             pirate_ships_captured=(),
             pirate_ships_scuttled=(),
@@ -1309,7 +1639,11 @@ class NavalCombatSystem:
     ) -> BattleReportRecord:
         cfg = self._config
         m_sunk = [s for s in b.merchant_ships if s.status is CombatShipStatus.SUNK]
-        m_surv = [s for s in b.merchant_ships if s.status is not CombatShipStatus.SUNK]
+        m_derelict = [s for s in b.merchant_ships if s.status is CombatShipStatus.DERELICT]
+        m_normal_surv = [
+            s for s in b.merchant_ships
+            if s.status in (CombatShipStatus.ACTIVE_COMBAT, CombatShipStatus.ESCAPED_STANDBY)
+        ]
         p_sunk = [s for s in b.pirate_ships if s.status is CombatShipStatus.SUNK]
         p_surr = [s for s in b.pirate_ships if s.status is CombatShipStatus.SURRENDERED]
         p_alive = [s for s in b.pirate_ships if s.status is CombatShipStatus.ACTIVE_COMBAT]
@@ -1320,18 +1654,30 @@ class NavalCombatSystem:
         armory_spent = max(0, fleet.armory_pts - b.merchant_armory_pts)
         fleet.set_armory_pts(b.merchant_armory_pts)
 
-        # 按沉沒商船佔原全隊艙容比例核銷隨船貨物（全滅時確保 100% 清空殘貨）
+        # 勝戰且尚有正常存活艦時，失控漂流船全數由艦隊拖帶救回（保留船體與貨物）；敗戰或撤退則失控船視同遺失
+        if pirate_defeated and m_normal_surv:
+            m_rescued = m_derelict
+            m_lost_derelict: list[CombatShipState] = []
+            m_surv = m_normal_surv + m_rescued
+            m_lost_ships = m_sunk
+        else:
+            m_rescued = []
+            m_lost_derelict = m_derelict
+            m_surv = m_normal_surv
+            m_lost_ships = m_sunk + m_lost_derelict
+
+        # 按遺失商船（沉沒 + 未救回失控船）佔原全隊艙容比例核銷隨船貨物（全滅時確保 100% 清空殘貨）
         if not m_surv:
-            sunk_share = Fraction(1, 1)
+            lost_share = Fraction(1, 1)
         else:
             total_cap = sum((s.cargo_capacity for s in b.merchant_ships), Fraction(0))
-            sunk_cap = sum((s.cargo_capacity for s in m_sunk), Fraction(0))
-            sunk_share = (sunk_cap / total_cap) if (total_cap > 0 and sunk_cap > 0) else Fraction(0)
+            lost_cap = sum((s.cargo_capacity for s in m_lost_ships), Fraction(0))
+            lost_share = (lost_cap / total_cap) if (total_cap > 0 and lost_cap > 0) else Fraction(0)
         lost_by_good, lost_cost_raw = self._deduct_cargo_share(
-            fleet, sunk_share, world, b.battle_id, "sunk"
+            fleet, lost_share, world, b.battle_id, "sunk"
         )
 
-        # 生擒可捕獲海寇船（lancaran / sekibune）且我方存活艦數 < 8 上限
+        # 生擒可捕獲海寇船（lancaran / sekibune）且我方存活艦數 < 上限
         captured_ids: list[str] = []
         scuttled_ids: list[str] = []
         captured_crew_joined = 0
@@ -1345,8 +1691,8 @@ class NavalCombatSystem:
             )
             for s in m_surv
         ]
-        # 釋放沉船 ID
-        world.fleet_registry.release_ship_ids(s.ship_id for s in m_sunk)
+        # 釋放沉船與未救回失控船 ID
+        world.fleet_registry.release_ship_ids(s.ship_id for s in m_lost_ships)
 
         scuttle_count = 0
         if pirate_defeated and new_fleet_ships:
@@ -1375,7 +1721,6 @@ class NavalCombatSystem:
         # 決定勝負結果
         if not new_fleet_ships:
             outcome = "defeat"
-            # 若全滅則移除船隊並結清會計桶
             if world.maritime_network is not None:
                 world.maritime_network.register_fleet_bucket(fleet.fleet_id, 0)
             if world.accounting_engine is not None:
@@ -1384,7 +1729,6 @@ class NavalCombatSystem:
                 )
             world.fleet_registry.remove_fleet(fleet.fleet_id)
         else:
-            # 更新船隊存活與生擒艦隻（保留原船隊不拆隊，戰術 sail_hp 自動重置 100）
             fleet.replace_ships(tuple(new_fleet_ships))
             for cid in captured_ids:
                 world.fleet_registry.reserve_ship_id(cid)
@@ -1392,7 +1736,7 @@ class NavalCombatSystem:
             fleet.set_pirate_immunity_until_tick(current_tick + cfg.post_battle_immunity_ticks)
             if pirate_defeated:
                 outcome = "victory"
-            elif m_sunk:
+            elif m_lost_ships:
                 outcome = "breakout"
             else:
                 outcome = "disengaged"
@@ -1413,7 +1757,6 @@ class NavalCombatSystem:
             standing_pts = cfg.bounty_standing_points_per_ship * defeated_cnt
             pg = getattr(world, "polity_governance", None)
             if pg is not None and pg.enabled and standing_pts > 0:
-                # 挑選同商圈任一港口登記聲望貢獻
                 for cid_c in sorted(world.list_city_ids()):
                     if pg.circle_of_city(cid_c) == b.circle_gov_id:
                         raw_contrib = standing_pts * pg.divisor_raw
@@ -1464,6 +1807,8 @@ class NavalCombatSystem:
             circle_gov_id=b.circle_gov_id,
             outcome=outcome,
             merchant_ships_sunk=tuple(s.ship_id for s in m_sunk),
+            merchant_ships_rescued=tuple(s.ship_id for s in m_rescued),
+            merchant_ships_lost_derelict=tuple(s.ship_id for s in m_lost_derelict),
             pirate_ships_sunk=tuple(s.ship_id for s in p_sunk),
             pirate_ships_captured=tuple(captured_ids),
             pirate_ships_scuttled=tuple(scuttled_ids),
@@ -1530,6 +1875,12 @@ class NavalCombatSystem:
             "manual_target_id": s.manual_target_id,
             "targetable": s.targetable,
             "captain_combat_stat": s.captain_combat_stat,
+            "melee_partner_id": s.melee_partner_id,
+            "melee_first_round_defender": s.melee_first_round_defender,
+            "disengage_fail_streak": s.disengage_fail_streak,
+            "reboard_immune_ticks": s.reboard_immune_ticks,
+            "reboard_immune_enemy_id": s.reboard_immune_enemy_id,
+            "crew_skill_disengage_bonus_bps": s.crew_skill_disengage_bonus_bps,
         }
 
     def _deser_ship_state(self, d: Mapping[str, Any]) -> CombatShipState:
@@ -1557,6 +1908,12 @@ class NavalCombatSystem:
             manual_target_id=str(d.get("manual_target_id", "")),
             targetable=bool(d.get("targetable", True)),
             captain_combat_stat=int(d.get("captain_combat_stat", 0)),
+            melee_partner_id=str(d.get("melee_partner_id", "")),
+            melee_first_round_defender=bool(d.get("melee_first_round_defender", False)),
+            disengage_fail_streak=int(d.get("disengage_fail_streak", 0)),
+            reboard_immune_ticks=int(d.get("reboard_immune_ticks", 0)),
+            reboard_immune_enemy_id=str(d.get("reboard_immune_enemy_id", "")),
+            crew_skill_disengage_bonus_bps=int(d.get("crew_skill_disengage_bonus_bps", 0)),
         )
 
     def export_save_state(self) -> dict[str, Any]:
@@ -1588,6 +1945,10 @@ class NavalCombatSystem:
                     "outcome": b.outcome,
                     "logs": list(b.logs),
                     "round_events": [dict(ev) for ev in b.round_events],
+                    "open_dist": b.open_dist,
+                    "axis_limit": b.axis_limit,
+                    "attacker_motive": b.attacker_motive,
+                    "defender_motive": b.defender_motive,
                 }
                 for bid, b in sorted(self._active_battles.items())
             },
@@ -1615,6 +1976,8 @@ class NavalCombatSystem:
         self._battle_seq = int(state.get("battle_seq", 0))
         self._capture_seq = int(state.get("capture_seq", 0))
         self._active_battles.clear()
+        legacy_axis_limit = max(abs(self._config.axis_min), abs(self._config.axis_max))
+        legacy_open_dist = max(0, self._config.attacker_start_x - self._config.defender_start_x)
         for bid, bd in (state.get("active_battles") or {}).items():
             self._active_battles[str(bid)] = BattleState(
                 battle_id=str(bd["battle_id"]),
@@ -1638,6 +2001,10 @@ class NavalCombatSystem:
                 outcome=str(bd.get("outcome", "")),
                 logs=[str(x) for x in bd.get("logs", [])],
                 round_events=[dict(ev) for ev in bd.get("round_events", [])],
+                open_dist=int(bd.get("open_dist", legacy_open_dist)),
+                axis_limit=int(bd.get("axis_limit", legacy_axis_limit)),
+                attacker_motive=str(bd.get("attacker_motive", MOTIVE_RAIDER)),
+                defender_motive=str(bd.get("defender_motive", MOTIVE_CONVOY)),
             )
         self._battle_reports = [
             BattleReportRecord.from_dict(r) for r in (state.get("battle_reports") or [])

@@ -212,18 +212,22 @@ func _test_naval_combat_mechanics() -> void:
 	var st_unarmed: Dictionary = _pick_ship_type(st_map, func(st: Dictionary) -> bool: return int(st.get("cannons", 0)) == 0)
 	_assert_true(not st_anti.is_empty() and not st_cap.is_empty() and not st_unarmed.is_empty(), "資料驅動船型查詢須齊全")
 
-	# A. 同時互沉（零先手偏袒）驗證
+	# A. 同時互沉（零先手偏袒）驗證（G24：白刃期間禁砲擊且 raider 殘血 <25% 會轉 retreat，改以距 25 失帆對轟驗證）
 	var fl_m: Fleet.FleetInstance = fl_reg.get_fleet(FLEET_ID)
-	var sh_m_low: Dictionary = Fleet.ship_with_hull_raw(fl_m.ships[0] as Dictionary, 1)["ship"]
+	var sh_m_low: Dictionary = Fleet.ship_with_hull_raw(fl_m.ships[0] as Dictionary, 100)["ship"]
+	sh_m_low["max_hull_raw"] = 300
 	fl_m.replace_ships([sh_m_low])
-	var p_low: Dictionary = Fleet.make_ship("pir_low_1", st_cap, int(st_cap["standard_crew"]), HULL_SCALE, 1)["ship"]
+	var p_low: Dictionary = Fleet.make_ship("pir_low_1", st_cap, int(st_cap["standard_crew"]), HULL_SCALE, 100)["ship"]
+	p_low["max_hull_raw"] = 300
 	var b_sim: NavalCombat.BattleState = nc.start_battle(fl_m, "test_band_sim", "試戰海寇", [p_low], 0, "circle_ming", "試戰海域", 1, 1, false)
 	var ms_sim: NavalCombat.CombatShipState = b_sim.merchant_ships[0] as NavalCombat.CombatShipState
 	var ps_sim: NavalCombat.CombatShipState = b_sim.pirate_ships[0] as NavalCombat.CombatShipState
 	ms_sim.x = BigFrac.from_int(0)
-	ps_sim.x = BigFrac.from_int(10)
-	ms_sim.order = NavalCombat.ORDER_BOARD
-	ps_sim.order = NavalCombat.ORDER_BOARD
+	ps_sim.x = BigFrac.from_int(25)
+	ms_sim.sail_hp = 0
+	ps_sim.sail_hp = 0
+	ms_sim.order = NavalCombat.ORDER_SKIRMISH
+	ps_sim.order = NavalCombat.ORDER_SKIRMISH
 	var rep_sim: Variant = null
 	for tick_i in range(2, 40):
 		rep_sim = nc.step_battle_round(b_sim.battle_id, world, tick_i)

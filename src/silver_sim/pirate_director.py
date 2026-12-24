@@ -259,6 +259,8 @@ class PirateDirector:
                     bucket_id=band.current_bucket_id,
                     current_tick=current_tick,
                     auto_delegate=auto_del,
+                    attacker_motive="raider",
+                    defender_motive="convoy",
                 )
                 if has_active_route:
                     from silver_sim.auto_route import (
