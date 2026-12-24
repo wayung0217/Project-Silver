@@ -158,15 +158,15 @@ func _run() -> void:
 	_assert_true(sched_txt.contains("佔 ") and sched_txt.contains(" 格"), "排程買入列應標明佔艙格數")
 	_assert_true(not sched_txt.contains(".0 格"), "佔艙與體積不得出現 .0 假小數")
 
-	# 切到站 2（長崎）測「一鍵賣出所有非特產」
+	# 切到站 2（長崎）測「一鍵加入非特產」
 	ar.call("_on_stop_selected_on_map", 1)
 	await process_frame
 	var btn_sell_non: Button = ctrls["btn_quick_sell_non_spec"] as Button
-	_assert_true(btn_sell_non != null, "應有「一鍵賣出所有非特產」按鈕")
+	_assert_true(btn_sell_non != null, "應有「一鍵加入非特產」按鈕")
 	btn_sell_non.pressed.emit()
 	await process_frame
 	var ng_acts: Array = (ar.get_draft_snapshot()["stops"][1] as Dictionary)["actions"] as Array
-	_assert_true(not ng_acts.is_empty(), "按下「一鍵賣出所有非特產」後應批次新增賣出動作")
+	_assert_true(not ng_acts.is_empty(), "按下「一鍵加入非特產」後應批次新增賣出動作")
 	for a_v in ng_acts:
 		_assert_true(not bool((a_v as Dictionary).get("protect_cost_basis", true)), "一鍵賣出預設應維持 protect_cost_basis=false")
 

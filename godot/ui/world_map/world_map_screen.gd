@@ -867,6 +867,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var modal_open: bool = not _active_modal_id.is_empty()
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var ke: InputEventKey = event as InputEventKey
+		if _is_text_input_focused() and ke.keycode != KEY_ESCAPE:
+			return
 		if ke.keycode == KEY_F:
 			toggle_accounting_modal()
 			get_viewport().set_input_as_handled()
@@ -2007,16 +2009,11 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 	var cooldown_reason: String = ""
 	var remaining_hours: int = 0
 	var cooldown_msg: String = ""
-	if fl.is_repairing(cur_tick):
-		cooldown_reason = "repairing"
-		remaining_hours = maxi(1, fl.repair_complete_tick - cur_tick)
-		cooldown_msg = "船塢修船中，尚餘 %d 小時方可離港" % remaining_hours
-	else:
-		var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
-		if cur_tick < earliest:
-			cooldown_reason = "min_stay"
-			remaining_hours = maxi(1, earliest - cur_tick)
-			cooldown_msg = "停泊整備中，尚餘 %d 小時方可離港" % remaining_hours
+	var st_info: Dictionary = _session.fleet_dock_stay_state(fl)
+	if String(st_info.get("state_key", "ready")) != "ready":
+		cooldown_reason = "repairing" if String(st_info["state_key"]) == "repair" else "min_stay"
+		remaining_hours = int(st_info.get("remaining_hours", 1))
+		cooldown_msg = "%s，尚餘 %d 小時方可離港" % [String(st_info.get("label", "靠港裝卸")), remaining_hours]
 
 	var use_wps: Array = _pending_reroute_waypoints.duplicate()
 	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
@@ -2087,14 +2084,15 @@ func confirm_pending_departure() -> Dictionary:
 	var cur_tick: int = world.current_tick()
 	if fl.is_repairing(cur_tick):
 		var rem_rep: int = maxi(1, fl.repair_complete_tick - cur_tick)
-		var rep_msg: String = "%s 正在船塢維修中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
+		var rep_msg: String = "%s 正在船塢修繕中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		show_toast(rep_msg)
 		return {"ok": false, "action": "blocked_cooldown", "reason": "repairing", "remaining_hours": rem_rep, "message": rep_msg}
 	var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
 	if cur_tick < earliest:
-		var rem_stay: int = maxi(1, earliest - cur_tick)
-		var stay_msg: String = "%s 停泊整備未滿，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_stay]
+		var st_c: Dictionary = _session.fleet_dock_stay_state(fl)
+		var rem_stay: int = int(st_c.get("remaining_hours", maxi(1, earliest - cur_tick)))
+		var stay_msg: String = "%s %s中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), String(st_c.get("label", "靠港裝卸")), rem_stay]
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		show_toast(stay_msg)
 		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}

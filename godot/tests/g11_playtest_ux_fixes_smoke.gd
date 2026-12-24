@@ -87,7 +87,7 @@ func _run() -> void:
 
 	var card_d: Dictionary = session.build_fleet_sidebar_card_data(pf)
 	if world.current_tick() < pf.earliest_departure_tick(session.port_min_stay_ticks()):
-		_assert_true("整備中" in String(card_d.get("location_text", "")), "停泊冷卻期側欄應提前顯示整備中")
+		_assert_true("靠港裝卸" in String(card_d.get("location_text", "")) or "駁船轉運" in String(card_d.get("location_text", "")), "停泊冷卻期側欄應提前顯示精準停港狀態")
 
 	# 3. 市場單件現價 vs 批量均價、>=5% 偏離警示、精準單一禁用原因、部分成交與貨名按鈕高度
 	var mkt_modal: MarketTradeModal = screen.find_child("MarketTradeModal", true, false) as MarketTradeModal

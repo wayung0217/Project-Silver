@@ -85,6 +85,8 @@ var _fleet_ops_empty_box: VBoxContainer = null
 var _fleet_ops_body: HBoxContainer = null
 var _ops_fleet_switcher_box: HBoxContainer = null
 var _ops_selected_summary_lbl: Label = null
+var _edit_ops_rename_fleet: LineEdit = null
+var _ops_renaming_fleet_id: String = ""
 var _ops_ships_scroll: ScrollContainer = null
 var _ops_ships_box: VBoxContainer = null
 var _btn_ops_repair: Button = null
@@ -504,14 +506,57 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_ops_fleet_switcher_box.add_theme_constant_override("separation", 6)
 	left_col.add_child(_ops_fleet_switcher_box)
 
+	var sum_row := HBoxContainer.new()
+	sum_row.add_theme_constant_override("separation", 8)
+	left_col.add_child(sum_row)
+
 	_ops_selected_summary_lbl = Label.new()
 	_ops_selected_summary_lbl.name = "OpsSelectedSummaryLabel"
+	_ops_selected_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ops_selected_summary_lbl.text = "—"
 	_ops_selected_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ops_selected_summary_lbl.add_theme_font_size_override("font_size", 13)
 	_ops_selected_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_ops_selected_summary_lbl)
-	left_col.add_child(_ops_selected_summary_lbl)
+	sum_row.add_child(_ops_selected_summary_lbl)
+
+	var btn_ops_ren := Button.new()
+	btn_ops_ren.name = "BtnOpsRenameFleet"
+	btn_ops_ren.text = "題名"
+	btn_ops_ren.tooltip_text = "為選中船隊自訂名稱（上限 10 字，留空可恢復預設番號）"
+	btn_ops_ren.custom_minimum_size = Vector2(52.0, 26.0)
+	btn_ops_ren.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_ops_ren.focus_mode = Control.FOCUS_NONE
+	btn_ops_ren.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_ops_ren, [6, 2])
+	UIMotion.attach_button_feedback(btn_ops_ren)
+	btn_ops_ren.pressed.connect(_begin_ops_fleet_rename)
+	sum_row.add_child(btn_ops_ren)
+
+	_edit_ops_rename_fleet = LineEdit.new()
+	_edit_ops_rename_fleet.name = "EditOpsRenameFleet"
+	_edit_ops_rename_fleet.visible = false
+	_edit_ops_rename_fleet.max_length = GameSession.FLEET_CUSTOM_NAME_MAX_CHARS
+	_edit_ops_rename_fleet.placeholder_text = "輸入船隊名（上限 10 字，留空還原）"
+	_edit_ops_rename_fleet.custom_minimum_size = Vector2(0.0, 30.0)
+	_edit_ops_rename_fleet.add_theme_font_size_override("font_size", 14)
+	_edit_ops_rename_fleet.add_theme_stylebox_override("normal", _tb.make_recessed_card_stylebox(8, 4))
+	_edit_ops_rename_fleet.add_theme_stylebox_override("focus", _tb.make_recessed_card_stylebox(8, 4))
+	_edit_ops_rename_fleet.add_theme_color_override("font_color", INK_DARK)
+	_edit_ops_rename_fleet.text_submitted.connect(func(_t: String) -> void: _commit_ops_fleet_rename())
+	_edit_ops_rename_fleet.focus_exited.connect(func() -> void:
+		if not _ops_renaming_fleet_id.is_empty():
+			_commit_ops_fleet_rename())
+	_edit_ops_rename_fleet.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventKey and (ev as InputEventKey).pressed:
+			var kc: Key = (ev as InputEventKey).keycode
+			if kc == KEY_ESCAPE:
+				_ops_renaming_fleet_id = ""
+				_edit_ops_rename_fleet.visible = false
+				_edit_ops_rename_fleet.accept_event()
+			elif kc == KEY_QUOTELEFT:
+				_edit_ops_rename_fleet.accept_event())
+	left_col.add_child(_edit_ops_rename_fleet)
 
 	_ops_ships_scroll = ScrollContainer.new()
 	_ops_ships_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1394,12 +1439,12 @@ func _render_page_fleet_ops() -> void:
 		var is_sel2: bool = (fid2 == _selected_fleet_id)
 		var fr: Dictionary = _ops_fleet_rows[fid2]
 		var bf2: Button = fr["btn"]
-		bf2.text = "%s · 艦船（%d）" % [String(fl_d2.get("display_name", fid2)), int(fl_d2.get("ship_count", 0))]
+		bf2.text = "%s（%d 艘）" % [String(fl_d2.get("display_name", fid2)), int(fl_d2.get("ship_count", 0))]
 		if bool(fr["last_sel"]) != is_sel2:
 			fr["last_sel"] = is_sel2
 			_style_fleet_chip(bf2, is_sel2)
 
-	_ops_selected_summary_lbl.text = "%s · 耐久 %s · 貨艙 %s/%s 格（%s） · %s" % [
+	_ops_selected_summary_lbl.text = "%s　耐久 %s　貨艙 %s／%s 格（%s）　%s" % [
 		String(sel.get("display_name", "")),
 		String(sel.get("hull_pct_text", "100%")),
 		String(sel.get("cargo_used_text", "0.0")),
@@ -2249,3 +2294,28 @@ func supply_project_from_warehouse(project_id: String, good_id: String = "") -> 
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
 	return res
+
+
+func _begin_ops_fleet_rename() -> void:
+	if _session == null or _selected_fleet_id.is_empty() or _edit_ops_rename_fleet == null:
+		return
+	var fl = _session.world().fleet_registry().get_fleet(_selected_fleet_id)
+	if fl == null:
+		return
+	_ops_renaming_fleet_id = _selected_fleet_id
+	_edit_ops_rename_fleet.text = _session.fleet_display_name(fl)
+	_edit_ops_rename_fleet.visible = true
+	_edit_ops_rename_fleet.grab_focus()
+	_edit_ops_rename_fleet.select_all()
+
+
+func _commit_ops_fleet_rename() -> void:
+	if _ops_renaming_fleet_id.is_empty() or _edit_ops_rename_fleet == null or _session == null:
+		return
+	var fid: String = _ops_renaming_fleet_id
+	_ops_renaming_fleet_id = ""
+	var new_raw: String = _edit_ops_rename_fleet.text
+	_edit_ops_rename_fleet.visible = false
+	_session.set_fleet_custom_name(fid, new_raw)
+	refresh()
+	world_state_mutated.emit("")

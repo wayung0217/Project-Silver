@@ -113,7 +113,11 @@ func fit_compact_to_width(target_w: float, max_h: float = 0.0) -> Vector2:
 	var inner_w: float = maxf(80.0, target_w - pad_l - pad_r)
 	if _body_slot != null:
 		_constrain_wrapped_labels(_body_slot, inner_w)
+		_body_slot.update_minimum_size()
+	if _root_vbox != null:
+		_root_vbox.update_minimum_size()
 	custom_minimum_size = Vector2(target_w, 0.0)
+	update_minimum_size()
 	reset_size()
 	var ms: Vector2 = get_combined_minimum_size()
 	var fit_w: float = maxf(target_w, ms.x)
@@ -130,5 +134,8 @@ func _constrain_wrapped_labels(node: Node, max_w: float) -> void:
 			var lbl: Label = ch as Label
 			if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
 				lbl.custom_minimum_size.x = max_w
+				lbl.size.x = max_w
+				lbl.update_minimum_size()
 		elif ch is Container:
 			_constrain_wrapped_labels(ch, max_w)
+			(ch as Container).update_minimum_size()

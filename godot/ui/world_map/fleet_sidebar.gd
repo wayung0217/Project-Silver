@@ -92,6 +92,9 @@ var _page_status: VBoxContainer = null
 var _status_plaque: UIPlaqueHeader = null
 var _status_scroll: ScrollContainer = null
 var _btn_back_to_list: Button = null
+var _btn_rename_fleet: Button = null
+var _edit_rename_fleet: LineEdit = null
+var _renaming_fleet_id: String = ""
 
 var _btn_mgmt_info: Button = null
 var _btn_mgmt_ships: Button = null
@@ -320,6 +323,19 @@ func _build_status_page(parent: Control) -> void:
 
 	var hrow: HBoxContainer = _status_plaque.get_header_row()
 	if hrow != null:
+		_btn_rename_fleet = Button.new()
+		_btn_rename_fleet.name = "BtnRenameFleet"
+		_btn_rename_fleet.text = "題名"
+		_btn_rename_fleet.tooltip_text = "為此船隊自訂名稱（上限 10 字，留空可恢復預設番號）"
+		_btn_rename_fleet.custom_minimum_size = Vector2(52.0, 28.0)
+		_btn_rename_fleet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_btn_rename_fleet.focus_mode = Control.FOCUS_NONE
+		_btn_rename_fleet.add_theme_font_size_override("font_size", 14)
+		_tb.style_compact_secondary_button(_btn_rename_fleet, [6, 2])
+		UIMotion.attach_button_feedback(_btn_rename_fleet)
+		_btn_rename_fleet.pressed.connect(_begin_fleet_rename)
+		hrow.add_child(_btn_rename_fleet)
+
 		_btn_back_to_list = Button.new()
 		_btn_back_to_list.name = "BtnBackToList"
 		_btn_back_to_list.text = "返回"
@@ -332,6 +348,30 @@ func _build_status_page(parent: Control) -> void:
 		UIMotion.attach_button_feedback(_btn_back_to_list)
 		_btn_back_to_list.pressed.connect(func() -> void: set_active_tab(TAB_LIST))
 		hrow.add_child(_btn_back_to_list)
+
+	_edit_rename_fleet = LineEdit.new()
+	_edit_rename_fleet.name = "EditRenameFleet"
+	_edit_rename_fleet.visible = false
+	_edit_rename_fleet.max_length = GameSession.FLEET_CUSTOM_NAME_MAX_CHARS
+	_edit_rename_fleet.placeholder_text = "輸入船隊名（上限 10 字，留空還原）"
+	_edit_rename_fleet.custom_minimum_size = Vector2(0.0, 32.0)
+	_edit_rename_fleet.add_theme_font_size_override("font_size", 14)
+	_edit_rename_fleet.add_theme_stylebox_override("normal", _tb.make_recessed_card_stylebox(8, 4))
+	_edit_rename_fleet.add_theme_stylebox_override("focus", _tb.make_recessed_card_stylebox(8, 4))
+	_edit_rename_fleet.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_edit_rename_fleet.text_submitted.connect(func(_t: String) -> void: _commit_fleet_rename())
+	_edit_rename_fleet.focus_exited.connect(func() -> void:
+		if not _renaming_fleet_id.is_empty():
+			_commit_fleet_rename())
+	_edit_rename_fleet.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventKey and (ev as InputEventKey).pressed:
+			var kc: Key = (ev as InputEventKey).keycode
+			if kc == KEY_ESCAPE:
+				_cancel_fleet_rename()
+				_edit_rename_fleet.accept_event()
+			elif kc == KEY_QUOTELEFT:
+				_edit_rename_fleet.accept_event())
+	_page_status.add_child(_edit_rename_fleet)
 
 	_status_scroll = ScrollContainer.new()
 	_status_scroll.name = "StatusSessionsScroll"
@@ -929,7 +969,10 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 		s_ico.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
 	s_ico.tooltip_text = String(badge.get("label", "停泊"))
 
-	(cc["loc_lbl"] as Label).text = String(card_d["location_text"])
+	var loc_l: Label = cc["loc_lbl"] as Label
+	loc_l.text = String(card_d["location_text"])
+	loc_l.tooltip_text = String(card_d.get("cooldown_tooltip", ""))
+	loc_l.mouse_filter = Control.MOUSE_FILTER_PASS if not loc_l.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
 
 	var hull_pct: int = _pct_int_from_bigfrac(card_d["hull_bf"])
 	(cc["hull_bar"] as UIPhysicalBar).set_value(hull_pct, String(card_d["hull_pct_text"]), "船體耐久：%s" % String(card_d["hull_pct_text"]))
@@ -942,14 +985,14 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 
 	var c_lbl: Label = cc["crew_lbl"] as Label
 	c_lbl.name = "CrewLabel_" + fid
-	c_lbl.text = "艦艇（%d）· 水手 %d / %d 人" % [
+	c_lbl.text = "艦艇（%d）　水手 %d／%d 人" % [
 		int(card_d["ship_count"]),
 		int(card_d["cur_crew"]),
 		int(card_d["max_crew"]),
 	]
 	var a_lbl: Label = cc["armory_lbl"] as Label
 	a_lbl.name = "ArmoryLabel_" + fid
-	a_lbl.text = "軍械 %d / %d 點" % [
+	a_lbl.text = "軍械 %d／%d 點" % [
 		int(card_d.get("armory_pts", 0)),
 		int(card_d.get("armory_cap", 0)),
 	]
@@ -1092,8 +1135,8 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 				_tb.style_compact_primary_button(_btn_repair_inline, [6, 2])
 		UIMotion.sync_button_state(_btn_repair_inline)
 
-	(_mgmt_kv_vals["crew"] as Label).text = "%d / %d 人" % [int(detail["cur_crew"]), int(detail["max_crew"])]
-	(_mgmt_kv_vals["cannons"] as Label).text = "%d 門 · 威懾 %s" % [int(detail["total_cannons"]), String(detail["deterrence_text"])]
+	(_mgmt_kv_vals["crew"] as Label).text = "%d／%d 人" % [int(detail["cur_crew"]), int(detail["max_crew"])]
+	(_mgmt_kv_vals["cannons"] as Label).text = "%d 門　威懾 %s" % [int(detail["total_cannons"]), String(detail["deterrence_text"])]
 	(_mgmt_kv_vals["speed"] as Label).text = String(detail["speed_text"])
 	(_mgmt_kv_vals["captain"] as Label).text = String(detail["captain_text"])
 
@@ -1168,10 +1211,10 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 		var sr2: Dictionary = sr_v2
 		var sid2: String = String(sr2["ship_id"])
 		var sc: Dictionary = _mgmt_ship_caches[sid2]
-		(sc["nm_lbl"] as Label).text = "%s · 第%d艦" % [String(sr2["type_name_zh"]), int(sc["ord"])]
+		(sc["nm_lbl"] as Label).text = "%s（第%d艦）" % [String(sr2["type_name_zh"]), int(sc["ord"])]
 		var hp_i: int = int(sr2.get("hull_pct_int", 100))
 		(sc["hull_bar"] as UIPhysicalBar).set_value(hp_i, String(sr2["hull_pct_text"]), "單艦耐久：%s" % String(sr2["hull_pct_text"]))
-		(sc["l_crew"] as Label).text = "%d / %d 人" % [int(sr2["crew_count"]), int(sr2["max_crew"])]
+		(sc["l_crew"] as Label).text = "%d／%d 人" % [int(sr2["crew_count"]), int(sr2["max_crew"])]
 		(sc["l_can"] as Label).text = String(sr2.get("cannons_text", "%d 門" % int(sr2["cannons"])))
 		(sc["l_spd"] as Label).text = String(sr2["speed_text"])
 		(sc["l_det"] as Label).text = String(sr2["deterrence_text"])
@@ -1186,7 +1229,7 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 		_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green") if ar_en else _assets.color_of("charcoal_ink"))
 		_auto_chain_lbl.text = "站序：%s" % String(detail.get("auto_route_chain_text", "—"))
 		_auto_chain_lbl.visible = true
-		_auto_days_lbl.text = "目標：%s · %d 天" % [
+		_auto_days_lbl.text = "目標：%s　運行 %d 天" % [
 			String(detail.get("auto_route_target_text", "—")),
 			int(detail["auto_active_days"]),
 		]
@@ -1425,7 +1468,7 @@ func _render_finance_auto_box(detail: Dictionary) -> void:
 
 	var ar_en: bool = bool(detail.get("auto_route_enabled", false))
 	var st_lbl2: Label = _fin_auto_cache["st_lbl"]
-	st_lbl2.text = "%s · %s · 已啟動 %d 天" % [
+	st_lbl2.text = "%s（%s）　已啟動 %d 天" % [
 		String(detail.get("auto_route_name", "")),
 		String(detail.get("auto_route_status_text", "運行中" if ar_en else "已暫停")),
 		int(detail.get("auto_active_days", 0)),
@@ -1451,6 +1494,37 @@ func _render_finance_auto_box(detail: Dictionary) -> void:
 			lr.add_theme_color_override("font_color", _assets.color_of("loss_red"))
 		else:
 			lr.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+
+
+func _begin_fleet_rename() -> void:
+	if _session == null or _selected_fleet_id.is_empty() or _edit_rename_fleet == null:
+		return
+	var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(_selected_fleet_id)
+	if fl == null:
+		return
+	_renaming_fleet_id = _selected_fleet_id
+	_edit_rename_fleet.text = _session.fleet_display_name(fl)
+	_edit_rename_fleet.visible = true
+	_edit_rename_fleet.grab_focus()
+	_edit_rename_fleet.select_all()
+
+
+func _commit_fleet_rename() -> void:
+	if _renaming_fleet_id.is_empty() or _edit_rename_fleet == null or _session == null:
+		return
+	var fid: String = _renaming_fleet_id
+	_renaming_fleet_id = ""
+	var new_raw: String = _edit_rename_fleet.text
+	_edit_rename_fleet.visible = false
+	_session.set_fleet_custom_name(fid, new_raw)
+	refresh()
+	world_state_mutated.emit("")
+
+
+func _cancel_fleet_rename() -> void:
+	_renaming_fleet_id = ""
+	if _edit_rename_fleet != null:
+		_edit_rename_fleet.visible = false
 
 
 func execute_repair_action() -> Dictionary:

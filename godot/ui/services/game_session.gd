@@ -176,6 +176,8 @@ var _active_goods_list: Array = []
 var _trader_archetypes_by_id: Dictionary = {}
 var _npc_trader_name_seed: int = 0
 var _npc_trader_name_map: Dictionary = {}
+const FLEET_CUSTOM_NAME_MAX_CHARS: int = 10
+var _fleet_custom_names: Dictionary = {}
 
 var _player_id: String = "player_1"
 var _player_display_name: String = "大明海商"
@@ -605,6 +607,7 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_price_history_by_city.clear()
 	_last_price_history_day = -1
 	_visited_port_ids.clear()
+	_fleet_custom_names.clear()
 	_refresh_visited_ports()
 	_notice_restore_state(null)
 	record_daily_price_snapshot()
@@ -2267,7 +2270,7 @@ func format_player_silver_2dp() -> String:
 	return format_money_raw(player_silver_raw(), HUD_SILVER_DECIMALS) + " 兩"
 
 
-func fleet_display_name(fl: Fleet.FleetInstance) -> String:
+func fleet_default_display_name(fl: Fleet.FleetInstance) -> String:
 	if fl == null:
 		return "未知船隊"
 	var fid: String = fl.fleet_id
@@ -2284,6 +2287,77 @@ func fleet_display_name(fl: Fleet.FleetInstance) -> String:
 		if owner_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
 			return "%s商隊" % trader_short_name(owner_e)
 	return fid
+
+
+func fleet_custom_name(fleet_id: String) -> String:
+	return String(_fleet_custom_names.get(fleet_id, "")).strip_edges()
+
+
+func set_fleet_custom_name(fleet_id: String, raw_name: String) -> String:
+	var fid: String = fleet_id.strip_edges()
+	if fid.is_empty():
+		return ""
+	var cleaned: String = raw_name.strip_edges()
+	if cleaned.length() > FLEET_CUSTOM_NAME_MAX_CHARS:
+		cleaned = cleaned.substr(0, FLEET_CUSTOM_NAME_MAX_CHARS)
+	if cleaned.is_empty():
+		_fleet_custom_names.erase(fid)
+		return ""
+	_fleet_custom_names[fid] = cleaned
+	return cleaned
+
+
+func fleet_display_name(fl: Fleet.FleetInstance) -> String:
+	if fl == null:
+		return "未知船隊"
+	var custom: String = fleet_custom_name(fl.fleet_id)
+	if not custom.is_empty():
+		return custom
+	return fleet_default_display_name(fl)
+
+
+func fleet_dock_stay_state(fl: Fleet.FleetInstance) -> Dictionary:
+	if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null or _world == null:
+		return {"state_key": "ready", "label": "", "status_text": "", "tooltip": "", "remaining_hours": 0}
+	var now_t: int = _world.current_tick()
+	if fl.is_repairing(now_t):
+		var rep_h: int = maxi(1, fl.repair_complete_tick - now_t)
+		var rep_dur: String = ("%d 日" % (rep_h / 24)) if (rep_h >= 24 and rep_h % 24 == 0) else ("%d 小時" % rep_h)
+		return {
+			"state_key": "repair",
+			"label": "船塢修繕",
+			"status_text": "船塢修繕（尚餘 %d 小時）" % rep_h,
+			"tooltip": "船塢修繕船體中，預計 %s 後出塢" % rep_dur,
+			"remaining_hours": rep_h,
+		}
+	var min_stay: int = port_min_stay_ticks()
+	var earliest_t: int = fl.earliest_departure_tick(min_stay)
+	if now_t < earliest_t:
+		var rem_h: int = maxi(1, earliest_t - now_t)
+		var pid: String = String(fl.current_port_id)
+		var is_shallow_port: bool = city_harbor_depth(pid) == "shallow"
+		var is_lighterage: bool = (
+			is_shallow_port
+			and fl.has_deep_draft_ship
+			and fl.min_depart_tick_floor > fl.arrived_tick + min_stay
+			and now_t < fl.min_depart_tick_floor
+		)
+		if is_lighterage:
+			return {
+				"state_key": "lighterage",
+				"label": "駁船轉運",
+				"status_text": "駁船轉運（尚餘 %d 小時）" % rem_h,
+				"tooltip": "深船淺港駁船轉運中，預計 %d 小時後完成裝卸" % rem_h,
+				"remaining_hours": rem_h,
+			}
+		return {
+			"state_key": "loading",
+			"label": "靠港裝卸",
+			"status_text": "靠港裝卸（尚餘 %d 小時）" % rem_h,
+			"tooltip": "碼頭裝卸補給中，預計 %d 小時後拔錨續航" % rem_h,
+			"remaining_hours": rem_h,
+		}
+	return {"state_key": "ready", "label": "", "status_text": "", "tooltip": "可隨時拔錨出航", "remaining_hours": 0}
 
 
 func fleet_overall_hull_big(fl: Fleet.FleetInstance) -> Array:
@@ -2529,20 +2603,17 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 
 	var loc_text: String = "在途"
 	var cooldown_status_text: String = ""
+	var cooldown_tooltip: String = ""
+	var cooldown_state_key: String = "ready"
 	var rem_ticks: int = 0
 	if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
 		loc_text = node_name_zh(String(fl.current_port_id))
-		var now_t: int = _world.current_tick() if _world != null else 0
-		if fl.is_repairing(now_t):
-			var rep_rem_h: int = maxi(1, fl.repair_complete_tick - now_t)
-			cooldown_status_text = "修船中（尚餘 %d 小時）" % rep_rem_h
-			loc_text = "%s · %s" % [loc_text, cooldown_status_text]
-		else:
-			var earliest_t: int = fl.earliest_departure_tick(port_min_stay_ticks())
-			if now_t < earliest_t:
-				var stay_rem_h: int = maxi(1, earliest_t - now_t)
-				cooldown_status_text = "整備中（尚餘 %d 小時）" % stay_rem_h
-				loc_text = "%s · %s" % [loc_text, cooldown_status_text]
+		var dst: Dictionary = fleet_dock_stay_state(fl)
+		cooldown_state_key = String(dst.get("state_key", "ready"))
+		cooldown_tooltip = String(dst.get("tooltip", ""))
+		if cooldown_state_key != "ready":
+			cooldown_status_text = String(dst.get("status_text", ""))
+			loc_text = "%s　%s" % [loc_text, cooldown_status_text]
 	elif fl.voyage is Dictionary:
 		var voy: Dictionary = fl.voyage as Dictionary
 		var route: Dictionary = voy.get("route", {})
@@ -2558,6 +2629,8 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"badge": badge,
 		"location_text": loc_text,
 		"cooldown_status_text": cooldown_status_text,
+		"cooldown_tooltip": cooldown_tooltip,
+		"cooldown_state_key": cooldown_state_key,
 		"remaining_voyage_ticks": rem_ticks,
 		"ship_count": fl.ships.size(),
 		"hull_bf": hull_bf,
@@ -6030,6 +6103,21 @@ func view_state_hints() -> Dictionary:
 	}
 
 
+func _export_active_fleet_custom_names() -> Dictionary:
+	var out: Dictionary = {}
+	if _world == null:
+		return out
+	var reg: Fleet.FleetRegistry = _world.fleet_registry()
+	for fid_v in _fleet_custom_names.keys():
+		var fid: String = String(fid_v)
+		if reg.get_fleet(fid) == null:
+			continue
+		var nm: String = String(_fleet_custom_names[fid_v]).strip_edges()
+		if not nm.is_empty():
+			out[fid] = nm
+	return out
+
+
 func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 	var sel_fid: String = String(ui_view_state.get("selected_fleet_id", _selected_fleet_id_hint))
 	var foc_pid: String = String(ui_view_state.get("focused_port_id", _focused_port_id_hint))
@@ -6054,6 +6142,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"camera": cam_d,
 		"npc_trader_name_seed": _npc_trader_name_seed,
 		"npc_trader_name_map": _npc_trader_name_map.duplicate(true),
+		"fleet_custom_names": _export_active_fleet_custom_names(),
 		"visited_port_ids": _visited_port_ids.keys(),
 		"stage2_notice_state": _notice_save_state(),
 	}
@@ -6145,6 +6234,18 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_index_metadata()
 
 	_visited_port_ids.clear()
+	_fleet_custom_names.clear()
+	var saved_fcn_v: Variant = ui_st.get("fleet_custom_names", null)
+	if saved_fcn_v is Dictionary:
+		for f_k in (saved_fcn_v as Dictionary).keys():
+			var fid_k: String = String(f_k).strip_edges()
+			if fid_k.is_empty() or new_world.fleet_registry().get_fleet(fid_k) == null:
+				continue
+			var fn_v: String = String((saved_fcn_v as Dictionary)[f_k]).strip_edges()
+			if not fn_v.is_empty():
+				if fn_v.length() > FLEET_CUSTOM_NAME_MAX_CHARS:
+					fn_v = fn_v.substr(0, FLEET_CUSTOM_NAME_MAX_CHARS)
+				_fleet_custom_names[fid_k] = fn_v
 	var saved_visited_v: Variant = ui_st.get("visited_port_ids", null)
 	if saved_visited_v is Array:
 		for vp_v in (saved_visited_v as Array):
@@ -6657,11 +6758,10 @@ func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = 
 		var rep_rem_h: int = maxi(0, fl.repair_complete_tick - cur_tick) if is_rep else 0
 		var earliest_dep: int = fl.earliest_departure_tick(min_stay)
 		var stay_rem_h: int = maxi(0, earliest_dep - cur_tick)
-		var cool_txt: String = "整備完畢，可隨時出航"
-		if is_rep:
-			cool_txt = "船塢維修中（剩 %d 小時完工）" % rep_rem_h
-		elif stay_rem_h > 0:
-			cool_txt = "停泊整備中（剩 %d 小時可離港）" % stay_rem_h
+		var dst_ops: Dictionary = fleet_dock_stay_state(fl)
+		var cool_txt: String = "可隨時拔錨出航"
+		if String(dst_ops.get("state_key", "ready")) != "ready":
+			cool_txt = String(dst_ops.get("status_text", ""))
 
 		var entry_sum: Dictionary = {
 			"fleet_id": fl.fleet_id,

@@ -309,6 +309,66 @@ func _build_ui() -> void:
 	if _btn_close != null:
 		hdr_row.move_child(_opt_fleet, _btn_close.get_index())
 
+	var edit_ar_ren := LineEdit.new()
+	edit_ar_ren.name = "EditAutoRouteRenameFleet"
+	edit_ar_ren.visible = false
+	edit_ar_ren.max_length = GameSession.FLEET_CUSTOM_NAME_MAX_CHARS
+	edit_ar_ren.custom_minimum_size = Vector2(140.0, 30.0)
+	edit_ar_ren.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	edit_ar_ren.add_theme_font_size_override("font_size", 14)
+	edit_ar_ren.add_theme_stylebox_override("normal", _tb.make_recessed_card_stylebox(6, 3))
+	edit_ar_ren.add_theme_stylebox_override("focus", _tb.make_recessed_card_stylebox(6, 3))
+	edit_ar_ren.add_theme_color_override("font_color", INK_DARK)
+	hdr_row.add_child(edit_ar_ren)
+	if _btn_close != null:
+		hdr_row.move_child(edit_ar_ren, _btn_close.get_index())
+
+	var btn_ar_ren := Button.new()
+	btn_ar_ren.name = "BtnAutoRouteRenameFleet"
+	btn_ar_ren.text = "題名"
+	btn_ar_ren.tooltip_text = "為當前船隊自訂名稱（上限 10 字，留空可恢復預設番號）"
+	btn_ar_ren.custom_minimum_size = Vector2(52.0, 30.0)
+	btn_ar_ren.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_ar_ren.focus_mode = Control.FOCUS_NONE
+	btn_ar_ren.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_ar_ren, [6, 2])
+	UIMotion.attach_button_feedback(btn_ar_ren)
+	hdr_row.add_child(btn_ar_ren)
+	if _btn_close != null:
+		hdr_row.move_child(btn_ar_ren, _btn_close.get_index())
+
+	var commit_ar_ren: Callable = func() -> void:
+		if not edit_ar_ren.visible or _session == null or _fleet_id.is_empty():
+			return
+		var new_raw: String = edit_ar_ren.text
+		edit_ar_ren.visible = false
+		_opt_fleet.visible = true
+		_session.set_fleet_custom_name(_fleet_id, new_raw)
+		refresh()
+		world_state_mutated.emit("")
+	btn_ar_ren.pressed.connect(func() -> void:
+		if _session == null or _fleet_id.is_empty():
+			return
+		var fl = _session.world().fleet_registry().get_fleet(_fleet_id)
+		if fl == null:
+			return
+		_opt_fleet.visible = false
+		edit_ar_ren.text = _session.fleet_display_name(fl)
+		edit_ar_ren.visible = true
+		edit_ar_ren.grab_focus()
+		edit_ar_ren.select_all())
+	edit_ar_ren.text_submitted.connect(func(_t: String) -> void: commit_ar_ren.call())
+	edit_ar_ren.focus_exited.connect(func() -> void: commit_ar_ren.call())
+	edit_ar_ren.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventKey and (ev as InputEventKey).pressed:
+			var kc: Key = (ev as InputEventKey).keycode
+			if kc == KEY_ESCAPE:
+				edit_ar_ren.visible = false
+				_opt_fleet.visible = true
+				edit_ar_ren.accept_event()
+			elif kc == KEY_QUOTELEFT:
+				edit_ar_ren.accept_event())
+
 	var body_split := HBoxContainer.new()
 	body_split.name = "AutoRouteSplitBody"
 	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -403,19 +463,10 @@ func _build_left_column(parent: HBoxContainer) -> void:
 
 	_stops_chain_vbox = _make_gutter_scroll(cvb, "StopsChainVBox", true)
 
-	var add_row := HBoxContainer.new()
-	add_row.add_theme_constant_override("separation", 6)
-	cvb.add_child(add_row)
-	_opt_add_port = OptionButton.new()
-	_opt_add_port.name = "OptAddStopPort"
-	_opt_add_port.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_add_port.custom_minimum_size = Vector2(0.0, 32.0)
-	_opt_add_port.clip_text = true
-	_opt_add_port.add_theme_font_size_override("font_size", 14)
-	_tb.apply_numeric_font(_opt_add_port)
-	add_row.add_child(_opt_add_port)
-	_btn_add_stop = _make_btn("BtnAddStop", "新增停靠港", 108.0, 32.0, false, func() -> void: add_stop(""))
-	add_row.add_child(_btn_add_stop)
+	var map_add_hint := _make_label("點擊海圖港口即可加入航點", 12, INK_SUB)
+	map_add_hint.name = "LblStopAddMapHint"
+	map_add_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cvb.add_child(map_add_hint)
 
 	# 3. 單圈回本底線 2x2 規格格
 	var base_card := PanelContainer.new()
@@ -663,8 +714,8 @@ func _build_tab_schedule(host: Control) -> void:
 	var hdr_sp := Control.new()
 	hdr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_hdr.add_child(hdr_sp)
-	_btn_quick_sell_non_spec = _make_btn("BtnQuickSellNonSpecialty", "一鍵賣出所有非特產", 162.0, 28.0, false, _on_quick_sell_non_specialty)
-	_btn_quick_sell_non_spec.tooltip_text = "將前序站點買入或裝船、且非本站特產之所有貨品加入本站賣出"
+	_btn_quick_sell_non_spec = _make_btn("BtnQuickSellNonSpecialty", "一鍵加入非特產", 148.0, 28.0, false, _on_quick_sell_non_specialty)
+	_btn_quick_sell_non_spec.tooltip_text = "將全海圖所有非本站特產之活躍商品（共 20 項中扣除特產）一次加入本站自動賣出，自動去重"
 	st_hdr.add_child(_btn_quick_sell_non_spec)
 	_btn_quick_buy_spec = _make_btn("BtnQuickBuySpecialties", "一鍵買入當地特產", 150.0, 28.0, false, _on_quick_buy_local_specialties)
 	_btn_quick_buy_spec.tooltip_text = "將本站所有特產加入買入，並按本船總艙容與單件體積均分合理件數"
@@ -1093,6 +1144,11 @@ func _render_fleet_selector(data: Dictionary) -> void:
 			var f_d: Dictionary = fleets[i] as Dictionary
 			_opt_fleet.add_item("%s" % String(f_d["display_name"]))
 			_opt_fleet.set_item_metadata(i, String(f_d["fleet_id"]))
+	else:
+		for i in range(fleets.size()):
+			var new_nm: String = String((fleets[i] as Dictionary)["display_name"])
+			if _opt_fleet.get_item_text(i) != new_nm:
+				_opt_fleet.set_item_text(i, new_nm)
 	for i in range(_opt_fleet.item_count):
 		if String(_opt_fleet.get_item_metadata(i)) == _fleet_id:
 			_opt_fleet.select(i)
@@ -1256,7 +1312,7 @@ func _render_map_tab() -> void:
 		else:
 			var si: int = clampi(_selected_stop_idx, 0, n - 1)
 			var pid: String = stop_pids[si]
-			_lbl_map_selected_stop.text = "目前選中：第 %d 站 · %s" % [si + 1, _session.node_name_zh(pid)]
+			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s" % [si + 1, _session.node_name_zh(pid)]
 	var has_sel: bool = (n > 0 and _selected_stop_idx >= 0 and _selected_stop_idx < n)
 	if _btn_map_edit_stop != null:
 		_btn_map_edit_stop.disabled = not has_sel
@@ -1597,17 +1653,40 @@ func _compute_schedule_render_key() -> String:
 	return ";".join(parts)
 
 
+func _stop_existing_goods_set(exclude_action_idx: int = -1) -> Dictionary:
+	var out: Dictionary = {}
+	if _draft_stops.is_empty():
+		return out
+	var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
+	var acts: Array = (_draft_stops[si] as Dictionary).get("actions", []) as Array
+	for ai in range(acts.size()):
+		if ai == exclude_action_idx:
+			continue
+		var gg: String = String((acts[ai] as Dictionary).get("good_id", ""))
+		if not gg.is_empty():
+			out[gg] = true
+	return out
+
+
 func _render_schedule_tab() -> void:
 	if _lbl_stop_title == null:
 		return
 	if _opt_other_good != null and not _opt_other_good.get_popup().visible:
 		var g_opts: Array = _last_data.get("good_options", []) as Array
-		if _opt_other_good.item_count != g_opts.size():
-			_opt_other_good.clear()
-			for i in range(g_opts.size()):
-				var g: Dictionary = g_opts[i] as Dictionary
-				_opt_other_good.add_item(String(g["name_zh"]))
-				_opt_other_good.set_item_metadata(i, String(g["good_id"]))
+		var used_set_top: Dictionary = _stop_existing_goods_set()
+		_opt_other_good.clear()
+		var first_avail_idx: int = -1
+		for i in range(g_opts.size()):
+			var g: Dictionary = g_opts[i] as Dictionary
+			var ggid: String = String(g["good_id"])
+			var already_in: bool = used_set_top.has(ggid)
+			_opt_other_good.add_item(("%s（已加入）" % String(g["name_zh"])) if already_in else String(g["name_zh"]))
+			_opt_other_good.set_item_metadata(i, ggid)
+			_opt_other_good.set_item_disabled(i, already_in)
+			if not already_in and first_avail_idx < 0:
+				first_avail_idx = i
+		if first_avail_idx >= 0:
+			_opt_other_good.select(first_avail_idx)
 
 	var s_key: String = _compute_schedule_render_key()
 	if s_key == _last_schedule_key:
@@ -1625,8 +1704,8 @@ func _render_schedule_tab() -> void:
 
 	if _draft_stops.is_empty():
 		_lbl_stop_title.text = "尚未加入停靠站"
-		_lbl_stop_meta.text = "請先於左欄「新增停靠港」排入至少 2 站"
-		_lbl_cargo_est.text = "預估裝艙：0 / %d 格" % int(_last_data.get("cargo_cap_int", 0))
+		_lbl_stop_meta.text = "請點擊左欄海圖港口排入至少 2 站"
+		_lbl_cargo_est.text = "預估裝艙：0／%d 格" % int(_last_data.get("cargo_cap_int", 0))
 		_lbl_cargo_warn.text = ""
 		return
 
@@ -1715,9 +1794,14 @@ func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode
 	var cap := HBoxContainer.new()
 	cap.name = "ModeCapsule_%d_%d" % [stop_idx, action_idx]
 	cap.add_theme_constant_override("separation", 2)
+	var auto_tip: String = "依下游已知情報缺口與本號工坊水位自動算量"
+	if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+		auto_tip = "掌櫃僅於本港市價低於划算門檻時買進，一旦買至市價漲達門檻或觸及智慧留艙上限即自動停手，絕不追高買貴"
+	elif atype == AutoRoute.ACTION_SELL_TO_MARKET:
+		auto_tip = "掌櫃將船上此貨賣至市價跌近成本底線即停手，未售完尾貨留艙帶往下一站續賣，絕不賤賣賠本"
 	var modes: Array = [
-		[AutoRoute.ACTION_MODE_AUTO, "自動", "依下游已知情報缺口、本號工坊水位與智慧留艙自動算量"],
-		[AutoRoute.ACTION_MODE_FIXED, "定量", "手動鎖定單次固定整數件數"],
+		[AutoRoute.ACTION_MODE_AUTO, "自動", auto_tip],
+		[AutoRoute.ACTION_MODE_FIXED, "定量", "手動鎖定單次固定整數件數（依設定件數執行）"],
 		[AutoRoute.ACTION_MODE_FULL, _full_mode_label(atype), (
 			"裝滿剩餘艙容（多站航線可能佔滿後續站點艙位）"
 			if (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE)
@@ -1805,18 +1889,25 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 	hb.add_child(tl)
 
 	var opt_good := OptionButton.new()
-	opt_good.custom_minimum_size = Vector2(92.0, 26.0)
+	opt_good.custom_minimum_size = Vector2(102.0, 26.0)
 	opt_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(opt_good)
 	var g_opts: Array = _last_data.get("good_options", []) as Array
+	var used_other: Dictionary = _stop_existing_goods_set(action_idx)
 	for gi in range(g_opts.size()):
 		var gd: Dictionary = g_opts[gi] as Dictionary
-		opt_good.add_item(String(gd["name_zh"]))
-		opt_good.set_item_metadata(gi, String(gd["good_id"]))
-		if String(gd["good_id"]) == gid:
+		var gg_id: String = String(gd["good_id"])
+		var dup_in_stop: bool = used_other.has(gg_id)
+		opt_good.add_item(("%s（已加入）" % String(gd["name_zh"])) if dup_in_stop else String(gd["name_zh"]))
+		opt_good.set_item_metadata(gi, gg_id)
+		opt_good.set_item_disabled(gi, dup_in_stop)
+		if gg_id == gid:
 			opt_good.select(gi)
 	opt_good.item_selected.connect(func(i: int) -> void:
-		(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["good_id"] = String(opt_good.get_item_metadata(i))
+		var picked: String = String(opt_good.get_item_metadata(i))
+		if _stop_existing_goods_set(action_idx).has(picked):
+			return
+		(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["good_id"] = picked
 		_dirty = true
 		_render_schedule_tab())
 	hb.add_child(opt_good)
@@ -1963,8 +2054,13 @@ func _quick_sell_goods(gids: Array) -> void:
 	if _draft_stops.is_empty():
 		return
 	var acts: Array = _draft_stops[_selected_stop_idx]["actions"] as Array
+	var existing_goods: Dictionary = _stop_existing_goods_set()
+	var added_cnt: int = 0
 	for g_v in gids:
 		var gid: String = String(g_v)
+		if gid.is_empty() or existing_goods.has(gid):
+			continue
+		existing_goods[gid] = true
 		acts.append({
 			"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
 			"good_id": gid,
@@ -1975,6 +2071,10 @@ func _quick_sell_goods(gids: Array) -> void:
 			"protect_cost_basis": false,
 			"min_margin_bps": int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS)),
 		})
+		added_cnt += 1
+	if added_cnt <= 0:
+		_set_status("所選貨品已存在於本站排程中", false)
+		return
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
@@ -1983,6 +2083,9 @@ func _quick_sell_goods(gids: Array) -> void:
 
 func _quick_buy_good(gid: String) -> void:
 	if _draft_stops.is_empty() or gid.is_empty():
+		return
+	if _stop_existing_goods_set().has(gid):
+		_set_status("該貨品已存在於本站排程中", false)
 		return
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
@@ -2043,28 +2146,17 @@ func _on_quick_sell_non_specialty() -> void:
 		spec_set[String((sp_v as Dictionary).get("good_id", ""))] = true
 
 	var acts: Array = st["actions"] as Array
-	var existing_sells: Dictionary = {}
-	for a_v in acts:
-		var a: Dictionary = a_v as Dictionary
-		if String(a.get("action_type", "")) == AutoRoute.ACTION_SELL_TO_MARKET:
-			existing_sells[String(a.get("good_id", ""))] = true
-
+	var existing_goods: Dictionary = _stop_existing_goods_set()
+	var g_opts: Array = _last_data.get("good_options", []) as Array
 	var to_add: Array = []
-	for other_i in range(_draft_stops.size()):
-		if other_i == si:
+	for g_v in g_opts:
+		var gid: String = String((g_v as Dictionary).get("good_id", ""))
+		if gid.is_empty() or spec_set.has(gid) or existing_goods.has(gid) or to_add.has(gid):
 			continue
-		for a_v in ((_draft_stops[other_i] as Dictionary).get("actions", []) as Array):
-			var a: Dictionary = a_v as Dictionary
-			var at: String = String(a.get("action_type", ""))
-			if at != AutoRoute.ACTION_BUY_FROM_MARKET and at != AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
-				continue
-			var gid: String = String(a.get("good_id", ""))
-			if gid.is_empty() or spec_set.has(gid) or existing_sells.has(gid) or to_add.has(gid):
-				continue
-			to_add.append(gid)
+		to_add.append(gid)
 
 	if to_add.is_empty():
-		_set_status("無可新增之非特產賣出貨品", false)
+		_set_status("所有非特產商品皆已在排程中", false)
 		return
 	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 	for gid_v in to_add:
@@ -2083,7 +2175,7 @@ func _on_quick_sell_non_specialty() -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
-	_set_status("已加入 %d 項非特產自動賣出排程" % to_add.size(), false)
+	_set_status("已補齊 %d 項非特產自動賣出排程" % to_add.size(), false)
 
 
 func _on_quick_buy_local_specialties() -> void:
@@ -2092,23 +2184,19 @@ func _on_quick_buy_local_specialties() -> void:
 	var si: int = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
 	var st: Dictionary = _draft_stops[si] as Dictionary
 	var acts: Array = st["actions"] as Array
-	var existing_buys: Dictionary = {}
-	for a_v in acts:
-		var a: Dictionary = a_v as Dictionary
-		if String(a.get("action_type", "")) == AutoRoute.ACTION_BUY_FROM_MARKET:
-			existing_buys[String(a.get("good_id", ""))] = true
+	var existing_goods: Dictionary = _stop_existing_goods_set()
 
 	var cur_pid: String = String(st.get("port_id", ""))
 	var p_opt: Dictionary = _find_port_opt(cur_pid)
 	var to_add: Array = []
 	for sp_v in (p_opt.get("specialty_goods", []) as Array):
 		var gid: String = String((sp_v as Dictionary).get("good_id", ""))
-		if gid.is_empty() or existing_buys.has(gid) or to_add.has(gid):
+		if gid.is_empty() or existing_goods.has(gid) or to_add.has(gid):
 			continue
 		to_add.append(gid)
 
 	if to_add.is_empty():
-		_set_status("本站特產已全數排入買入", false)
+		_set_status("本站特產已全數排入", false)
 		return
 	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
 	for gid_v in to_add:
@@ -2133,6 +2221,9 @@ func _on_quick_buy_local_specialties() -> void:
 func _on_add_other_good_buy() -> void:
 	if _opt_other_good == null or _opt_other_good.selected < 0:
 		return
+	if _opt_other_good.is_item_disabled(_opt_other_good.selected):
+		_set_status("該貨品已存在於本站排程中", false)
+		return
 	_quick_buy_good(String(_opt_other_good.get_item_metadata(_opt_other_good.selected)))
 
 
@@ -2140,7 +2231,16 @@ func _add_typed_action(atype: String) -> void:
 	if _draft_stops.is_empty():
 		return
 	var g_opts: Array = _last_data.get("good_options", []) as Array
-	var gid: String = String((g_opts[0] as Dictionary)["good_id"]) if not g_opts.is_empty() else "grain"
+	var existing_goods: Dictionary = _stop_existing_goods_set()
+	var gid: String = ""
+	for g_v in g_opts:
+		var cand: String = String((g_v as Dictionary).get("good_id", ""))
+		if not cand.is_empty() and not existing_goods.has(cand):
+			gid = cand
+			break
+	if gid.is_empty():
+		_set_status("本站已排滿全部可交易商品", false)
+		return
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": atype,
 		"good_id": gid,
