@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 33 檔 (50,860 行) ｜ `scripts/` 42 檔 (47,470 行) ｜ `tests/` 46 檔 (33,041 行, 312 項頂層測試) ｜ `godot/` 172 檔 (155,189 行) ｜ `tools/` 14 檔 (5,127 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 33 檔 (50,860 行) ｜ `scripts/` 42 檔 (47,470 行) ｜ `tests/` 46 檔 (33,128 行, 313 項頂層測試) ｜ `godot/` 172 檔 (155,262 行) ｜ `tools/` 14 檔 (5,127 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -13,7 +13,7 @@
 | `goods.json` | 380 | Keys(4): schema_version, description, goods, status | 全海圖商品基準價、供需彈性、重量／體積、啟用旗標（含軍械保留） |
 | `recipes.json` | 193 | Keys(3): schema_version, description, recipes | 工坊生產配方（原料清單、每日滿編產量、就業階層）與建築建材需求 |
 | `ships.json` | 243 | Keys(3): schema_version, description, ship_types | 8 種史實船型屬性（倉容、航速、水手、吃水深淺、造船工期／料單／價格） |
-| `world_map.json` | 6009 | Keys(8): schema_version, status, description, governments... | 16 座歷史港口初始人口、工坊、住宅、冷啟動庫存與航道網絡拓撲 |
+| `world_map.json` | 8307 | Keys(8): schema_version, status, description, governments... | 16 座歷史港口初始人口、工坊、住宅、冷啟動庫存與航道網絡拓撲 |
 
 ### A2. 模擬核心（`src/silver_sim/`）
 | 模組 | 行數 | 白話職責 | 核心符號與行號 | 執行期依賴 |
@@ -153,7 +153,7 @@
 | `test_trader_ai.py` | 4630 | 33 | 散商混裝採購、7A 斬倉、7B 調度與帳本增量掃描 |
 | `test_warehouse.py` | 176 | 6 | 倉庫雙帳面成本、均價計算與批次槽位介面 |
 | `test_world.py` | 783 | 5 | 多城市 24 tick 時鐘與跨海全域雙重守恆 |
-| `test_world_data.py` | 1567 | 26 | JSON 資料載入驗證與零 Magic Number／浮點紅線 |
+| `test_world_data.py` | 1654 | 27 | JSON 資料載入驗證與零 Magic Number／浮點紅線 |
 
 ### A5. 核心規格與驗收檔案索引（`docs/`・`config/`）
 - **現行唯一經濟規格**：`docs/design/economy_v15.md`（含 §2 四帳業主、§4 八大錢包／方案 A 地租／`100%` 貿易稅、§7.7 城主雙分部會計、§8 D1 擴建與 `G1+G2`、§11.K 驗收紅線）。
@@ -283,9 +283,9 @@
 | `godot/tests/g13_tick_perf_profiler.gd` | 272 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g14_core_hotspots_profiler.gd` | 472 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g15_dynamic_autoroute_parity_and_ui_smoke.gd` | 394 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/g17a_city_grid_parity_and_ui_smoke.gd` | 181 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/g17a_city_grid_parity_and_ui_smoke.gd` | 221 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g17b_city_build_ui_smoke.gd` | 340 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/g18_perf_and_fastsave_smoke.gd` | 371 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/g18_perf_and_fastsave_smoke.gd` | 404 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g6b_batch1_saveload_parity.gd` | 385 | G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試 |
 | `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 448 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
 | `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |

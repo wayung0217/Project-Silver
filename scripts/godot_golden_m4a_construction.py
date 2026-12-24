@@ -369,8 +369,8 @@ def _build_rules_and_validation_section(rules_raw: dict[str, Any], cfg: Construc
     p1_acct = aid("player", "p1")
     t1_acct = aid("trader", "t1")
     for a, init_whole in (
-        (city_acct, 20_500),
-        (lord_acct, 20_400),
+        (city_acct, 100_500),
+        (lord_acct, 100_400),
         (p1_acct, 5_000),
         (t1_acct, 5_000),
     ):
@@ -421,7 +421,7 @@ def _build_rules_and_validation_section(rules_raw: dict[str, Any], cfg: Construc
     daily = DailyConsumptionSnapshot.from_mapping(CONS_DEFAULT)
 
     # 依 data/economy_rules.json 計算含 14.0 / 2.0 現金費：
-    # city_wallet_safety_reserve = 20000；city=20500, lord=20400 -> 超過 500/400 的費用必被錢包閘門原子阻擋
+    # city_wallet_safety_reserve = 100000；city=100500, lord=100400 -> 超過 500/400 的費用必被錢包閘門原子阻擋
     h_mult = _decimal(ce["housing_construction_cash_cost_ratio_of_materials"])
     w_mult = _decimal(ce["construction_cash_cost_ratio_of_materials"])
     assert h_mult is not None and w_mult is not None
@@ -655,7 +655,7 @@ def _build_legacy_lifecycle_section(
     p1_acct = aid("player", "p1")
     t1_acct = aid("trader", "t1")
     for a, init_w in (
-        (city_acct, 50_000),
+        (city_acct, 250_000),
         (gov_acct, 0),
         (p1_acct, 10_000),
         (t1_acct, 20_000),
@@ -941,9 +941,9 @@ def _build_four_account_split_section(rules_cfg: ConstructionRulesConfig) -> dic
     tres_acct = aid("city_treasury", "quanzhou_treasury")
     gov_acct = aid("gov", "ming")
     for a, init_w in (
-        (city_acct, 50_000),
-        (lord_acct, 30_000),
-        (tres_acct, 5_000),  # 低於 20,000 安全線，驗證 CITY_TREASURY 不受錢包閘門限制
+        (city_acct, 250_000),
+        (lord_acct, 110_000),
+        (tres_acct, 5_000),  # 低於 100,000 安全線，驗證 CITY_TREASURY 不受錢包閘門限制
         (gov_acct, 0),
     ):
         ledger.register_account(a, Money.from_whole(init_w, MONEY_SCALE))
@@ -1009,7 +1009,7 @@ def _build_four_account_split_section(rules_cfg: ConstructionRulesConfig) -> dic
         acct.pop_events(), round_index=1, city_id="quanzhou", pulled=pulled_lord
     )
 
-    # CITY_TREASURY 繞過 20,000 閘門測試（僅用 tools 與餘料測試直購）
+    # CITY_TREASURY 繞過 100,000 閘門測試（僅用 tools 與餘料測試直購）
     p_tres, pulled_tres = mgr.start_workshop_project(
         round_index=1,
         owner_account=tres_acct,

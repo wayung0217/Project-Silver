@@ -20,7 +20,8 @@ const TICKS_PER_DAY: int = 24
 const DAY_30: int = 30
 const DAY_60: int = 60
 const PARITY_DAYS: int = 7
-const MAX_DAY30_SAVE_BYTES: int = 1500000
+# G18 1x 基線（102 工坊）為 1.30 MB／門檻 1.5 MB；G19 5x（485 工坊）實測 1,627,224 bytes (1.55 MB)，同步調為 1.9 MB 保留成長餘裕。
+const MAX_DAY30_SAVE_BYTES: int = 1900000
 const MAX_AUTOSAVE_MAIN_MS: int = 300
 const MAX_GROWTH_RATIO_NUM: int = 25
 const MAX_GROWTH_RATIO_DEN: int = 10
@@ -338,7 +339,7 @@ func _run() -> void:
 	var day30_bytes: int = sav_txt.to_utf8_buffer().size()
 	var pi64_cnt: int = sav_txt.count("\"%s\":\"%s\"" % [WorldSave.TAG_KEY, WorldSave.TAG_PI64])
 	print("[G18] Day 30 save bytes=%d (%.2f MB), pi64_wrappers=%d, autosave main_block=%.2f ms" % [day30_bytes, float(day30_bytes) / 1048576.0, pi64_cnt, main_block_ms])
-	_assert_true(day30_bytes < MAX_DAY30_SAVE_BYTES, "第 30 天未壓縮存檔須 < 1.5 MB (actual=%d)" % day30_bytes)
+	_assert_true(day30_bytes < MAX_DAY30_SAVE_BYTES, "第 30 天未壓縮存檔須 < 1.9 MB (G19 5x 485 工坊, actual=%d)" % day30_bytes)
 	_assert_true(main_block_ms < float(MAX_AUTOSAVE_MAIN_MS), "主執行緒自動存檔停頓須 < 300 ms (actual=%.2f ms)" % main_block_ms)
 
 	var p_res: Dictionary = StrictJson.parse(sav_txt, false)

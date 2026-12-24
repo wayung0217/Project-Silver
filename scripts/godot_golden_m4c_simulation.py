@@ -278,7 +278,7 @@ def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
 
     init_bals_list: list[tuple[AccountId, int]] = [
         (city_acct, 0),
-        (lord_acct, 5_000_000),
+        (lord_acct, 25_000_000),
         (treasury_acct, 0),
         (gov_acct, 0),
         (player_acct, 10_000_000),

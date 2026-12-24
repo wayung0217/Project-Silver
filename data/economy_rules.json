@@ -102,7 +102,7 @@
       "enabled": true,
       "review_interval_days": 60,
       "min_recent_trade_load_ratio": "0.82",
-      "max_ships_per_fleet": 8,
+      "max_ships_per_fleet": 12,
       "max_new_ships_per_trader_per_review": 1,
       "min_trips_since_last_expansion": 6,
       "cash_reserve_after_purchase": "24000",
@@ -190,14 +190,14 @@
   },
   "shipping": {
     "default_good_cargo_space": "1",
-    "sailor_wage_per_day": "2"
+    "sailor_wage_per_day": "1"
   },
   "city_expansion": {
     "enabled": true,
     "decision_interval_days": 7,
     "city_wallet_gate_enabled": true,
-    "initial_city_cash": "50000",
-    "city_wallet_safety_reserve": "20000",
+    "initial_city_cash": "250000",
+    "city_wallet_safety_reserve": "100000",
     "housing_standard_beds": 40,
     "housing_zone_scores": {
       "inner_core": 100,
@@ -211,7 +211,7 @@
     "housing_occupancy_trigger_ratio": "0.85",
     "housing_min_actual_occupancy_ratio": "0.75",
     "housing_lookahead_days": 7,
-    "housing_max_new_per_review": 7,
+    "housing_max_new_per_review": 35,
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
@@ -2476,7 +2476,7 @@
     "armory_cost_per_armed_tick": 12,
     "armory_cost_per_armed_death": 50,
     "surrender_crew_ratio": "0.20",
-    "max_ships_per_fleet": 8,
+    "max_ships_per_fleet": 12,
     "ransom_cargo_share": "0.40",
     "ransom_cash_ratio_of_cargo_value": "0.25",
     "ransom_cash_min_taels": "200",

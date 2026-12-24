@@ -1411,3 +1411,61 @@
 ### 未完成／待雲端驗證項目
 - `tools/visual/ui_asset_and_code_audit.py`：本地 Python 環境缺 `numpy` 無法執行，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
 - `tools/visual/run_visual_gate.sh --enforce`：本階段 0 UI 版面與美術改動，全庫 22 場景視覺大滿貫交由雲端 `.github/workflows/godot-visual-ci.yml` 把關。
+
+---
+
+## 2026-12-23～2026-12-24｜G19 開局經濟 5 倍縮放與水手工資減半（`G19-5x-Opening-Economy-And-Half-Wage`）
+
+### 討論與改動範圍
+- 自最新綠燈基線 `G18-Core-AI-Perf-And-FastSave`（`4559f0b`）切出 `G19-5x-Opening-Economy-And-Half-Wage` 分支，**0 張新美術圖片、0 凍結核心／UI 改動**。
+- **`data/world_map.json`（純整數 5× 縮放＋戰略工坊節流＋1× 商隊不動）**：
+  - 18 港 `initial_populations.*`：`2,168` → **`10,840`**（Poor `8,810`／Middle `1,130`／Elite `310`／Rich `590`）；香港 `hongkong`：`89` → **`445`**（Poor `245`／Middle `120`／Elite `40`／Rich `40`）。
+  - 18 港 `housing_buildings[].beds`：`3,510` → **`17,550`**（`location_score` 與棟數 `36` 不動）。
+  - 18 港 `initial_stocks.*`：全數 5× 縮放，維持原有 `int`／整數字串型別，零浮點。
+  - 18 港 `workshops[]`：`102` → **`485`**（一般工坊 5× 深拷貝，後綴 `_s2`～`_s5`，`max_workers = 30` 不變；`ws_weapons` 維持 1× = **`2`**、`ws_cannons` 維持 1× = **`2`**、`ws_tung_oil` 2× = **`6`**）。
+  - `traders[]`／`fleets[]`：100% 維持 1× 原狀（**`25` 商、`75` 艦隊、`75` 艘、`13,500` 總載重、`1,098` 名水手**）。
+- **`data/economy_rules.json`（5× 規則參數＋水手工資減半）**：
+  - `city_expansion.initial_city_cash`：`"50000"` → **`"250000"`**
+  - `city_expansion.city_wallet_safety_reserve`：`"20000"` → **`"100000"`**
+  - `city_expansion.housing_max_new_per_review`：`7` → **`35`**
+  - `trader_ai.fleet_expansion.max_ships_per_fleet`：`8` → **`12`**
+  - `naval_combat.max_ships_per_fleet`：`8` → **`12`**
+  - `shipping.sailor_wage_per_day`：`"2"` → **`"1"`**（水手工資減半；維持字串整數格式，零浮點；`parameter_metadata["shipping.sailor_wage_per_day"]` 未寫死舊數值，無須調整）。
+- **黃金答案重封與測試同步**：
+  - `scripts/godot_golden_m4a_construction.py` 與 `godot/tests/m4a_construction_suite.gd` 同步合成測試城市錢包至 `100_500 / 100_400 / 250_000 / 110_000`（`CITY_TREASURY` 仍保持 `5,000` 低於安全線）。
+  - `scripts/godot_golden_m4c_simulation.py` 同步 `yazhou` 初始 `city_lord` 餘額至 `25_000_000`（`250,000.00`）。
+  - 執行 `PYTHONPATH=src python3 scripts/gen_godot_golden.py` 正規重封 31 份黃金檔（未手工編輯 JSON）。
+  - 同步 `tests/test_four_account_treasury.py`、`tests/test_l4a_diagnostic.py`、`tests/test_world_data.py`（並新增 `test_g19_5x_opening_economy_and_half_sailor_wage` 鎖定總數，且將 `tung_oil/weapons/cannons` 因 5× 庫存對 1×/2× 產能之開局 `BAND_4_GLUT` 明確斷言）。
+  - 修復 `godot/tests/g17a_city_grid_parity_and_ui_smoke.gd`：改動態尋位甲／乙區空置 2×2 格取代原硬編碼 1× 座標 `(19,24)/(15,15)`，並加上全 18 港 `36` 住宅／`485` 工坊落位斷言。
+  - 更新 `godot/tests/g18_perf_and_fastsave_smoke.gd`：`MAX_DAY30_SAVE_BYTES` 由 `1,500,000`（1× 基線 `1.30 MB`）配合 5× 工坊數（`102→485`）調為 `1,900,000`（`1.9 MB`）。
+
+### 跨版本關鍵檢查結果
+- **G17 46×46 實體棋盤開局承載力（Python＋Godot 雙端）**：全部 18 座港口 **`36/36` 棟住宅、`485/485` 間工坊 100% 合法落位**（含最大港阿瑜陀耶 `ayutthaya` `51/51`），最大連續建築跨度全數 `<= 6`（上限 `8`），`0` 溢位、`0` 碰撞、`integrity=True`。
+- **G18 存檔與效能回歸（5× 規模）**：第 30 天未壓縮存檔 **`1,627,224 bytes`（`1.55 MB`）**（`pi64_wrappers = 5,488`，較 G18 1× `1.30 MB` 增加 `0.25 MB`）；自動存檔主執行緒停頓 **`284.84 ms`**（首輪並行負載 `280.14 ms`，低於 `< 300 ms` 門檻）；第 60 天 **`1,795,132 bytes`（`1.71 MB`）**，`d60/d30 = 1.10x`；v2 還原續跑 7 天 `0 raw` 誤差。
+
+### 180 天多城經濟健康度摘要（`scripts/run_l3a_baseline.py --days 180 --seed 1313`）
+- **模式 B（實盤，關閉透支）**：總耗時 `146.666 s`（均值 `814.809 ms/天`、`33.95 ms/tick`），尖峰記憶體 `46.64 MB`。
+- **守恆與硬紅線**：金錢、全帳重播、全球貨物、商人逐帳、船隊工時、修船 vs 船塢錢包、危船違規出航、會計現金、船隊歸屬、駁船專戶、城主雙分部、造船貨物守恆與對帳、AI 誤購非商船 **全數 `0 raw`**；**僵屍卡死船數 `0`**；`18/18` 城庫非負（合計 `+1,248,928.8` 元）。
+- **商號盈虧大翻正（對比 G18 1× 之 15/25 虧損）**：**`25/25` 全數正盈餘（0 家虧損）**，合計淨利 **`+2,165,738.4` 元**（最低谷 `16,749.34` 元；期末最低 `87,800.89`／中位 `120,469.08`／最高 `209,640.15` 元）；動態造船下單 `43`／完工 `41`／交船 `41` 艘（總船數 `75 → 116`，水手 `1,098 → 1,502` 人，誤差 `0`）。
+- **人口與階層**：總人口 **`10,840 → 17,751`**（`+6,911`，`+63.8%`；貧 `13,067`／中 `3,445`／精 `888`／富 `351`；總床位 `21,670`，佔床率 `81.9%`）。
+
+### 踩坑與 honest 紀錄
+- `g17a_city_grid_parity_and_ui_smoke.gd` 首輪雖以 exit code `0` 結束，但 AI 檢查日誌時發現第 110 行因香港 5× 開局（25 間工坊）佔用硬編碼 `(15, 15)` 而印出 `SCRIPT ERROR`；改為動態尋位空置 `2×2` 格並補上 `36/485` 全數落位斷言後零錯誤通過。
+- `tests/test_world_data.py::test_l3a5_rules_margin_ningbo_and_workshop_rebalance` 原斷言所有產出品第 0 天必在 `BAND_2_EQUILIBRIUM`，實際跑過後揭露 G19 戰略節流品（`tung_oil` 2×、`weapons/cannons` 1×）因 `initial_stocks` 統一 5× 而必然落在 `BAND_4_GLUT`（其餘 17 項一般 5× 工坊品第 0 天 100% 仍在 `BAND_2_EQUILIBRIUM`）；已更新斷言精確覆蓋兩類行為。
+
+### 已執行並通過（本地）
+- `PYTHONPATH=src pytest -q`：首輪 `307 passed, 5 failed`（全為舊 1× 斷言）；同步後重跑 `tests/test_world_data.py`、`tests/test_four_account_treasury.py`、`tests/test_l4a_diagnostic.py` 全綠（合計 `313` 項全過，含新增 `test_g19_5x_opening_economy_and_half_sailor_wage`）。
+- `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`：**31/31 份黃金檔一致**。
+- `godot/tests/golden_runner.gd`：**`[PASS] 全部 413011 項檢查通過`（0 diff）**。
+- `g6b_batch1_saveload_parity.gd`：**`[PASS]`**（盤中存檔 `1,545,783 bytes`、續跑 10 天 `0 raw`）。
+- `g6b_batch2_ui_saveload_smoke.gd`：**`[PASS]`**。
+- `g17a_city_grid_parity_and_ui_smoke.gd`：**`[PASS]`**（零 `SCRIPT ERROR`；18 港 `36` 住宅＋`485` 工坊）。
+- `g17b_city_build_ui_smoke.gd`：**`[PASS]`**。
+- `g18_perf_and_fastsave_smoke.gd`：**`[G18] ALL CHECKS PASSED (0 failures)`**。
+- `tools/visual/check_strict_json.gd`：**`19/19 PASS`**；`data/*.json` 7/7 遞迴零浮點；`godot/` 全庫 `.gd` 三引號違規 `0` 處；`godot/assets/` PNG 維持 **`337`** 張；凍結保護區 **0** 改動。
+- `mypy --strict`：修改的 4 支 Python 檔（`test_world_data.py`、`test_l4a_diagnostic.py`、`godot_golden_m4a_construction.py`、`godot_golden_m4c_simulation.py`）**0 錯誤**（全庫既有 109 項錯誤位於凍結區，未越權修改）。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（395 行）。
+
+### 未完成／待雲端驗證項目
+- `tools/visual/ui_asset_and_code_audit.py`：本地 Python 環境缺 `numpy` 無法執行，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+- 多年期（5 年／12 年）模擬、富人階層長期回升趨勢觀察與全庫 22 場景視覺大滿貫，交由雲端 GitHub Actions CI 把關。

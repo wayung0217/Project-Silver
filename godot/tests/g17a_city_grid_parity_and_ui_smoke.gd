@@ -56,6 +56,8 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 	var w: World = gs.world()
 	var cids: Array = w.list_city_ids()
 	_assert_eq_int(cids.size(), 18, "應完整建立 18 座港口棋盤")
+	var total_housing: int = 0
+	var total_workshops: int = 0
 	for cid_v in cids:
 		var cid: String = String(cid_v)
 		var g = w.city_grid_of(cid)
@@ -64,6 +66,15 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 			continue
 		var chk: Dictionary = g.verify_integrity()
 		_assert_true(bool(chk.get("ok", false)), "%s 棋盤完整性失敗：%s" % [cid, str(chk.get("errors", []))])
+		for b_v in g.buildings.values():
+			var bd: Dictionary = b_v
+			var kind: String = String(bd.get("kind", ""))
+			if kind == "housing":
+				total_housing += 1
+			elif kind == "workshop":
+				total_workshops += 1
+	_assert_eq_int(total_housing, 36, "G19 全 18 港開局住宅應全數落位 36 棟")
+	_assert_eq_int(total_workshops, 485, "G19 全 18 港開局工坊應全數落位 485 間")
 
 	# 連續 AI 擴建 28 棟驗證 6 棟一坊防貪食蛇上限
 	var hg = w.city_grid_of("hongkong")
@@ -87,6 +98,25 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 	_assert_eq_int(int(done_b["gy"]), sy, "完工後 gy 必須原址不變")
 
 
+func _find_open_2x2_slot(g, target_zone: String, want_stage0_score: int, want_stage1_score: int, want_stage2_score: int) -> Vector2i:
+	var grid_w: int = int(g.template.get("grid_w", 46))
+	var grid_h: int = int(g.template.get("grid_h", 46))
+	for gy in range(0, grid_h - 1):
+		for gx in range(0, grid_w - 1):
+			if CityGrid.zone_of_cell(g.template, gx, gy) != target_zone:
+				continue
+			if CityGrid.location_score_for_cell(g.template, 0, gx, gy, g.rules) != want_stage0_score:
+				continue
+			if CityGrid.location_score_for_cell(g.template, 1, gx, gy, g.rules) != want_stage1_score:
+				continue
+			if CityGrid.location_score_for_cell(g.template, 2, gx, gy, g.rules) != want_stage2_score:
+				continue
+			var plan: Dictionary = g.plan_building_placement("housing", "", gx, gy, 2, 2, "", CityGrid.POLICY_ALL_ZONES)
+			if bool(plan.get("ok", false)):
+				return Vector2i(gx, gy)
+	return Vector2i(-1, -1)
+
+
 func _test_workshop_zone_policies_and_wall_upgrades() -> void:
 	var gs := GameSession.new()
 	gs.start_new_game(42)
@@ -94,18 +124,27 @@ func _test_workshop_zone_policies_and_wall_upgrades() -> void:
 	var g = w.city_grid_of("hongkong")
 	_assert_eq_int(g.wall_stage, 0, "香港開局預設應為無牆聚落 (0)")
 
-	var p_all: Dictionary = g.plan_building_placement("workshop", "ore", 19, 24, 2, 2, "ore", CityGrid.POLICY_ALL_ZONES)
-	var p_lt: Dictionary = g.plan_building_placement("workshop", "silk", 19, 24, 2, 2, "silk", CityGrid.POLICY_SPLIT_BY_INDUSTRY)
-	var p_hv: Dictionary = g.plan_building_placement("workshop", "ore", 19, 24, 2, 2, "ore", CityGrid.POLICY_SPLIT_BY_INDUSTRY)
-	var p_out: Dictionary = g.plan_building_placement("workshop", "silk", 19, 24, 2, 2, "silk", CityGrid.POLICY_OUTSIDE_WALLS_ONLY)
+	var slot_a: Vector2i = _find_open_2x2_slot(g, CityGrid.ZONE_A, 60, 100, 100)
+	var slot_b: Vector2i = _find_open_2x2_slot(g, CityGrid.ZONE_B, 40, 40, 60)
+	_assert_true(slot_a.x >= 0, "香港甲區應能找到空置 2x2 格（評分 60->100->100）")
+	_assert_true(slot_b.x >= 0, "香港乙區應能找到空置 2x2 格（評分 40->40->60）")
+	if slot_a.x < 0 or slot_b.x < 0:
+		return
+
+	var p_all: Dictionary = g.plan_building_placement("workshop", "ore", slot_a.x, slot_a.y, 2, 2, "ore", CityGrid.POLICY_ALL_ZONES)
+	var p_lt: Dictionary = g.plan_building_placement("workshop", "silk", slot_a.x, slot_a.y, 2, 2, "silk", CityGrid.POLICY_SPLIT_BY_INDUSTRY)
+	var p_hv: Dictionary = g.plan_building_placement("workshop", "ore", slot_a.x, slot_a.y, 2, 2, "ore", CityGrid.POLICY_SPLIT_BY_INDUSTRY)
+	var p_out: Dictionary = g.plan_building_placement("workshop", "silk", slot_a.x, slot_a.y, 2, 2, "silk", CityGrid.POLICY_OUTSIDE_WALLS_ONLY)
 	_assert_true(bool(p_all["ok"]), "all_zones 應允許甲區建重工坊")
 	_assert_true(bool(p_lt["ok"]), "split_by_industry 應允許甲區建絲綢輕工坊")
 	_assert_true(not bool(p_hv["ok"]), "split_by_industry 應禁止甲區建礦坑重工坊")
 	_assert_true(not bool(p_out["ok"]), "outside_walls_only 應禁止甲區建所有工坊")
 
 	# 階段 0 -> 1 -> 2 升格驗證
-	var hb_a: Dictionary = g.place_building("test_hb_a", "housing", "", "city", "", 1, 1, 19, 24, 2, 2)
-	var hb_b: Dictionary = g.place_building("test_hb_b", "housing", "", "city", "", 1, 1, 15, 15, 2, 2)
+	var hb_a: Dictionary = g.place_building("test_hb_a", "housing", "", "city", "", 1, 1, slot_a.x, slot_a.y, 2, 2)
+	var hb_b: Dictionary = g.place_building("test_hb_b", "housing", "", "city", "", 1, 1, slot_b.x, slot_b.y, 2, 2)
+	_assert_true(not hb_a.is_empty(), "甲區測試民居應成功落位")
+	_assert_true(not hb_b.is_empty(), "乙區測試民居應成功落位")
 	_assert_eq_int(int(hb_a["location_score"]), 60, "無牆階段甲區遠角應為 60 分")
 	_assert_eq_int(int(hb_b["location_score"]), 40, "無牆階段乙區應為 40 分")
 
@@ -119,6 +158,7 @@ func _test_workshop_zone_policies_and_wall_upgrades() -> void:
 	_assert_eq_int(int((r2["housing_score_updates"] as Dictionary)["test_hb_a"]), 100, "外牆完工甲區仍維持 100 分")
 	_assert_eq_int(int((r2["housing_score_updates"] as Dictionary)["test_hb_b"]), 60, "外牆完工乙區應升格為 60 分")
 	_assert_true(int(r2["upgraded_roads"]) > 0, "外牆完工應有郊區黃土路升格為青石板路")
+
 
 
 func _test_save_roundtrip_and_legacy_migration() -> void:

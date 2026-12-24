@@ -428,7 +428,7 @@ def test_long_horizon_seed_records_initial_snapshot_and_archetype_summaries() ->
 
     short_days = 2
     seed_val = 42
-    expected_init_pop = 2168
+    expected_init_pop = 10840
     expected_init_ships = 75
     expected_archetype_count = 3
     report = run_long_horizon_seed(

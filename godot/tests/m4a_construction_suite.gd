@@ -182,7 +182,7 @@ static func _run_rules_and_validation(gr: Dictionary, money_scale: int, qty_scal
 	var lord_ref: Array = ["city_lord", "quanzhou_lord"]
 	var p1_ref: Array = ["player", "p1"]
 	var t1_ref: Array = ["trader", "t1"]
-	for row in [[city_ref, 20500], [lord_ref, 20400], [p1_ref, 5000], [t1_ref, 5000]]:
+	for row in [[city_ref, 100500], [lord_ref, 100400], [p1_ref, 5000], [t1_ref, 5000]]:
 		var r: Array = row[0]
 		led.register_account(Ledger.ACCOUNT_TYPE_VALUES.find(r[0]), r[1], int(row[1]) * money_scale)
 
@@ -310,7 +310,7 @@ static func _run_legacy_lifecycle(gl: Dictionary, money_scale: int, qty_scale: i
 	var gov_ref: Array = ["gov", "ming"]
 	var p1_ref: Array = ["player", "p1"]
 	var t1_ref: Array = ["trader", "t1"]
-	for row in [[city_ref, 50000], [gov_ref, 0], [p1_ref, 10000], [t1_ref, 20000]]:
+	for row in [[city_ref, 250000], [gov_ref, 0], [p1_ref, 10000], [t1_ref, 20000]]:
 		var r: Array = row[0]
 		led.register_account(Ledger.ACCOUNT_TYPE_VALUES.find(r[0]), r[1], int(row[1]) * money_scale)
 
@@ -526,7 +526,7 @@ static func _run_four_account_split(gf: Dictionary, money_scale: int, qty_scale:
 	var lord_ref: Array = ["city_lord", "quanzhou_lord"]
 	var tres_ref: Array = ["city_treasury", "quanzhou_treasury"]
 	var gov_ref: Array = ["gov", "ming"]
-	for row in [[city_ref, 50000], [lord_ref, 30000], [tres_ref, 5000], [gov_ref, 0]]:
+	for row in [[city_ref, 250000], [lord_ref, 110000], [tres_ref, 5000], [gov_ref, 0]]:
 		var r: Array = row[0]
 		led.register_account(Ledger.ACCOUNT_TYPE_VALUES.find(r[0]), r[1], int(row[1]) * money_scale)
 
