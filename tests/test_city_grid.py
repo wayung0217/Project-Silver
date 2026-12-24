@@ -131,9 +131,9 @@ def test_wall_stages_0_to_1_to_2_location_scores_roads_and_roundtrip() -> None:
     st = PortCityGridState("hongkong", tpl, WALL_STAGE_NONE, rules=rules)
 
     # Verify a cell in zone_a (far corner from plaza) and a cell in zone_b (far from inner gate)
-    za_far = (19, 24)
-    zb_far = (15, 15)
-    zc_pt = (10, 10)
+    za_far = (31, 33)
+    zb_far = (23, 23)
+    zc_pt = (15, 15)
     assert zone_of_cell(tpl, *za_far) == ZONE_A
     assert zone_of_cell(tpl, *zb_far) == ZONE_B
     assert zone_of_cell(tpl, *zc_pt) == ZONE_C
@@ -163,11 +163,114 @@ def test_wall_stages_0_to_1_to_2_location_scores_roads_and_roundtrip() -> None:
     assert r2["housing_score_updates"]["hb_b"] == 60
     assert "Res_Outer" in st.buildings["hb_b"].asset_key
     assert r2["upgraded_roads"] > 0
-    # Confirm inner wall cells untouched and zone_b road upgraded
-    assert st.roads[(26, 16)] == ROAD_BLUESTONE
-    assert st.roads[(26, 11)] == ROAD_SUBURB
+    # Confirm zone_b road upgraded to bluestone while zone_c stays suburb
+    assert st.roads[(42, 26)] == ROAD_BLUESTONE
+    assert st.roads[(42, 18)] == ROAD_SUBURB
 
     # Export / restore roundtrip 100% identical
     snap = st.export_state()
     st2 = PortCityGridState.restore_state(snap, cat, rules)
     assert st2.export_state() == snap
+
+
+def test_g22_80x40_capacity_berths_and_continuous_wall_rings() -> None:
+    cat = _load_catalog()
+    assert cat.cols == 74 and cat.rows == 74
+    assert cat.sprite_scale_permille == 625
+    expected_headings = {
+        "DeepBay_SW": "NE",
+        "ShallowRiver_SW": "NE",
+        "DeepBay_SE": "NW",
+    }
+    for tid, want_heading in expected_headings.items():
+        tpl = cat.templates[tid]
+        assert tpl.tile_w == 80 and tpl.tile_h == 40
+        assert tpl.iso_step_x == 40 and tpl.iso_step_y == 20
+        assert tpl.sprite_scale_permille == 625
+        # Berths: 6..8 seats facing land
+        assert 6 <= len(tpl.moored_ship_berths) <= 8
+        for b in tpl.moored_ship_berths:
+            assert b["heading"] == want_heading
+            assert b["dir"] == want_heading
+        # Continuous wall rings (manhattan step == 1)
+        for stage in (WALL_STAGE_INNER, WALL_STAGE_OUTER):
+            ring = tpl.wall_ring_cells(stage)
+            assert len(ring) >= 50
+            assert len(set(ring)) == len(ring)
+            for i in range(1, len(ring)):
+                d = abs(ring[i][0] - ring[i - 1][0]) + abs(ring[i][1] - ring[i - 1][1])
+                assert d == 1, f"{tid} stage {stage} ring broken at {i}: {ring[i-1]} -> {ring[i]}"
+            assert tpl.wall_ring_index_of(stage, ring[0][0], ring[0][1]) == 0
+            assert tpl.wall_ring_index_of(stage, ring[-1][0], ring[-1][1]) == len(ring) - 1
+            assert tpl.wall_ring_index_of(stage, 0, 0) == -1
+        # Visible ward 2x2 capacity check (450..520 target)
+        st = PortCityGridState(tid, tpl, WALL_STAGE_OUTER, CityGridRules())
+        ox = tpl.ward_phase_x % tpl.ward_period_x
+        oy = tpl.ward_phase_y % tpl.ward_period_y
+        vis_slots = 0
+        for wy in range(oy, tpl.rows - 1, tpl.ward_period_y):
+            for wx in range(ox, tpl.cols - 1, tpl.ward_period_x):
+                for ri in range(3):
+                    for ci in range(2):
+                        gx, gy = wx + ci * 2, wy + ri * 2
+                        if all(st.is_cell_blocked_for_building(gx + dx, gy + dy) is None for dy in range(2) for dx in range(2)):
+                            cx = tpl.origin_x + (gx + 1 - (gy + 1)) * tpl.iso_step_x
+                            cy = tpl.origin_y + (gx + 1 + (gy + 1)) * tpl.iso_step_y
+                            if 0 <= cx <= 3200 and 0 <= cy <= 2400:
+                                vis_slots += 1
+        assert 450 <= vis_slots <= 520, f"{tid} vis_slots={vis_slots} out of [450, 520]"
+
+
+def test_g22_facing_door_astar_flank_fallback_and_legacy_restore() -> None:
+    cat = _load_catalog()
+    tpl = cat.templates["DeepBay_SW"]
+    st = PortCityGridState("test_g22", tpl, WALL_STAGE_NONE, CityGridRules())
+
+    # 1. Explicit SW vs SE door-facing A* connects through preferred front door edge
+    # Place isolated slot in open suburb with clear paths both SW and SE
+    p_sw = st.plan_building_placement("housing", "", 10, 10, 2, 2, facing="SW")
+    p_se = st.plan_building_placement("housing", "", 10, 10, 2, 2, facing="SE")
+    assert p_sw.ok and p_sw.facing == "SW" and len(p_sw.auto_road_cells) > 0
+    assert p_se.ok and p_se.facing == "SE" and len(p_se.auto_road_cells) > 0
+    first_sw = (p_sw.auto_road_cells[0]["gx"], p_sw.auto_road_cells[0]["gy"])
+    first_se = (p_se.auto_road_cells[0]["gx"], p_se.auto_road_cells[0]["gy"])
+    assert first_sw in set(st.door_adjacent_cells(10, 10, 2, 2, "SW"))
+    assert first_se in set(st.door_adjacent_cells(10, 10, 2, 2, "SE"))
+
+    # 2. Diamond / 田-shaped occlusion: block SW & SE front edges completely; must fall back to open flank!
+    b_front_sw = st.place_building("blk_sw", "housing", "", "city", gx=10, gy=12, w=2, h=2, facing="SW")
+    b_front_se = st.place_building("blk_se", "housing", "", "city", gx=12, gy=10, w=2, h=2, facing="SE")
+    assert b_front_sw is not None and b_front_se is not None
+    # Remove any auto roads touching (10,10) so we test true flank fallback from blocked doors
+    for gx_r in range(8, 15):
+        for gy_r in range(8, 15):
+            if (gx_r, gy_r) in st.roads:
+                del st.roads[(gx_r, gy_r)]
+    # Block corner diagonals too around door edges
+    p_occ = st.plan_building_placement("housing", "", 10, 10, 2, 2, facing="SW")
+    assert p_occ.ok and len(p_occ.auto_road_cells) > 0, "田字遮擋下必須回退至開放側翼鋪路"
+    first_occ = (p_occ.auto_road_cells[0]["gx"], p_occ.auto_road_cells[0]["gy"])
+    assert first_occ not in set(st.door_adjacent_cells(10, 10, 2, 2, "SW"))
+
+    # 3. AI deterministic auto-facing
+    st2 = PortCityGridState("test_auto", tpl, WALL_STAGE_NONE, CityGridRules())
+    # Directly adjacent to a road on SW side (gy=46, 47 is road -> building at gy=44 touches SW)
+    f_sw = st2.choose_auto_facing(26, 44, 2, 2)
+    assert f_sw == "SW"
+    # Directly adjacent to a road on SE side (gx=42, 43 is road -> building at gx=40 touches SE)
+    f_se = st2.choose_auto_facing(40, 26, 2, 2)
+    assert f_se == "SE"
+
+    # 4. Facing persists across construction completion and save/restore; missing facing defaults to SW
+    site = st2.place_construction_site("j_rot", "housing", "h_rot", "player_1", gx=10, gy=10, facing="SE")
+    assert site is not None and site.facing == "SE"
+    done = st2.complete_construction_site("j_rot", "h_rot")
+    assert done is not None and done.facing == "SE"
+    snap = st2.export_state()
+    # Strip facing to simulate legacy v1/v2 save
+    for bd in snap["buildings"]:
+        if bd["building_id"] == "h_rot":
+            bd.pop("facing", None)
+    st3 = PortCityGridState.restore_state(snap, cat, CityGridRules())
+    assert st3.buildings["h_rot"].facing == "SW"
+

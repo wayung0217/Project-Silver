@@ -1178,11 +1178,12 @@ func plan_city_building_placement(
 		w: int = 2,
 		h: int = 2,
 		good_id: String = "",
-		policy_override: String = "") -> Dictionary:
+		policy_override: String = "",
+		facing: String = "") -> Dictionary:
 	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
 	if g == null:
 		return {"ok": false, "error": "missing_city_grid"}
-	return g.plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, policy_override)
+	return g.plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, policy_override, facing)
 
 
 func inspect_shipyard(city_id: String) -> Dictionary:
@@ -1868,7 +1869,7 @@ func quote_establish_player_warehouse(player_account: Variant, city_id: String) 
 	}
 
 
-func player_establish_warehouse(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1) -> Dictionary:
+func player_establish_warehouse(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1, facing: String = "") -> Dictionary:
 	var q: Dictionary = quote_establish_player_warehouse(player_account, city_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -1882,7 +1883,7 @@ func player_establish_warehouse(player_account: Variant, city_id: String, gx: in
 		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
 		if g_pre == null:
 			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
-		pre_plan = g_pre.plan_building_placement("warehouse", "player_warehouse", gx, gy, 2, 2, "")
+		pre_plan = g_pre.plan_building_placement("warehouse", "player_warehouse", gx, gy, 2, 2, "", "", facing)
 		if not bool(pre_plan.get("ok", false)):
 			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
 	var pa: Dictionary = _resolve_player_acct_and_idx(player_account)
@@ -1918,7 +1919,7 @@ func player_establish_warehouse(player_account: Variant, city_id: String, gx: in
 		var g_post: CityGrid.PortCityGridState = city_grid_of(city_id)
 		if g_post != null:
 			grid_bldg = g_post.place_building(
-				"pwh_%s_%s" % [city_id, entity_id], "warehouse", "player_warehouse", entity_id, "", 1, 1, gx, gy, 2, 2
+				"pwh_%s_%s" % [city_id, entity_id], "warehouse", "player_warehouse", entity_id, "", 1, 1, gx, gy, 2, 2, "", facing
 			)
 	return {
 		"ok": true,
@@ -2502,7 +2503,7 @@ func quote_player_housing_construction(player_account: Variant, city_id: String)
 	}
 
 
-func player_build_housing(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1) -> Dictionary:
+func player_build_housing(player_account: Variant, city_id: String, gx: int = -1, gy: int = -1, facing: String = "") -> Dictionary:
 	var q: Dictionary = quote_player_housing_construction(player_account, city_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -2518,7 +2519,7 @@ func player_build_housing(player_account: Variant, city_id: String, gx: int = -1
 		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
 		if g_pre == null:
 			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
-		pre_plan = g_pre.plan_building_placement("housing", "", gx, gy, 2, 2, "")
+		pre_plan = g_pre.plan_building_placement("housing", "", gx, gy, 2, 2, "", "", facing)
 		if not bool(pre_plan.get("ok", false)):
 			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
 
@@ -2545,7 +2546,7 @@ func player_build_housing(player_account: Variant, city_id: String, gx: int = -1
 			var h_spec: Dictionary = proj.get("housing_spec", {}) as Dictionary if proj.get("housing_spec", null) is Dictionary else {}
 			var bid: String = String(h_spec.get("building_id", ""))
 			var site_b: Dictionary = g_post.place_construction_site(
-				pid, "housing", bid, entity_id, "", 1, 1, gx, gy, 2, 2
+				pid, "housing", bid, entity_id, "", 1, 1, gx, gy, 2, 2, facing
 			)
 			res["grid_site"] = site_b
 			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
@@ -2662,7 +2663,8 @@ func player_build_workshop(
 		city_id: String,
 		output_good_id: String,
 		gx: int = -1,
-		gy: int = -1) -> Dictionary:
+		gy: int = -1,
+		facing: String = "") -> Dictionary:
 	var q: Dictionary = quote_player_workshop_construction(player_account, city_id, output_good_id)
 	if not bool(q.get("ok", false)):
 		return q
@@ -2678,7 +2680,7 @@ func player_build_workshop(
 		var g_pre: CityGrid.PortCityGridState = city_grid_of(city_id)
 		if g_pre == null:
 			return {"ok": false, "error": ERR_RUNTIME, "message": "此港棋盤尚未就緒"}
-		pre_plan = g_pre.plan_building_placement("workshop", output_good_id, gx, gy, 2, 2, output_good_id)
+		pre_plan = g_pre.plan_building_placement("workshop", output_good_id, gx, gy, 2, 2, output_good_id, "", facing)
 		if not bool(pre_plan.get("ok", false)):
 			return {"ok": false, "error": String(pre_plan.get("error", ERR_VALUE)), "plan": pre_plan}
 
@@ -2711,7 +2713,7 @@ func player_build_workshop(
 			var w_spec: Dictionary = proj.get("workshop_spec", {}) as Dictionary if proj.get("workshop_spec", null) is Dictionary else {}
 			var wid: String = String(w_spec.get("workshop_id", ""))
 			var site_b: Dictionary = g_post.place_construction_site(
-				pid, "workshop", wid, entity_id, output_good_id, int(q["tier"]), 1, gx, gy, 2, 2
+				pid, "workshop", wid, entity_id, output_good_id, int(q["tier"]), 1, gx, gy, 2, 2, facing
 			)
 			res["grid_site"] = site_b
 			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
@@ -2725,13 +2727,14 @@ func place_city_building_at(
 		kind: String,
 		sub_id: String,
 		gx: int,
-		gy: int) -> Dictionary:
+		gy: int,
+		facing: String = "") -> Dictionary:
 	if kind == "warehouse":
-		return player_establish_warehouse(player_account, city_id, gx, gy)
+		return player_establish_warehouse(player_account, city_id, gx, gy, facing)
 	if kind == "housing":
-		return player_build_housing(player_account, city_id, gx, gy)
+		return player_build_housing(player_account, city_id, gx, gy, facing)
 	if kind == "workshop":
-		return player_build_workshop(player_account, city_id, sub_id, gx, gy)
+		return player_build_workshop(player_account, city_id, sub_id, gx, gy, facing)
 	return {"ok": false, "error": ERR_VALUE, "message": "不支援的營建類別：%s" % kind}
 
 

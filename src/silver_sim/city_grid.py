@@ -38,6 +38,18 @@ DEFAULT_AI_WALL_FILL_PCT = 75
 DEFAULT_AI_WALL_INNER_MIN_POP = 120
 DEFAULT_AI_WALL_OUTER_MIN_POP = 280
 
+FACING_SW = "SW"
+FACING_SE = "SE"
+VALID_FACINGS = (FACING_SW, FACING_SE)
+DEFAULT_SPRITE_SCALE_PERMILLE = 625
+
+
+def normalize_facing(facing: str | None) -> str:
+    val = str(facing or "").strip().upper()
+    if val in VALID_FACINGS:
+        return val
+    return FACING_SW
+
 
 def _reject_float(raw: str) -> None:
     raise ValueError(f"city_grid_templates.json 禁止出現浮點數：{raw}")
@@ -108,6 +120,7 @@ class GridBuilding:
     good_id: str = ""
     tier: int = 1
     asset_key: str = ""
+    facing: str = FACING_SW
     # For completed scaffolding conversion
     target_kind: str = ""
     target_sub_id: str = ""
@@ -129,6 +142,7 @@ class GridBuilding:
             "good_id": self.good_id,
             "tier": int(self.tier),
             "asset_key": self.asset_key,
+            "facing": normalize_facing(self.facing),
             "target_kind": self.target_kind,
             "target_sub_id": self.target_sub_id,
         }
@@ -151,6 +165,7 @@ class GridBuilding:
             good_id=str(d.get("good_id", "")),
             tier=int(d.get("tier", 1)),
             asset_key=str(d.get("asset_key", "")),
+            facing=normalize_facing(str(d.get("facing", FACING_SW))),
             target_kind=str(d.get("target_kind", "")),
             target_sub_id=str(d.get("target_sub_id", "")),
         )
@@ -171,6 +186,8 @@ class CityGridTemplate:
     wall_inner_corners: frozenset[tuple[int, int]]
     wall_outer: frozenset[tuple[int, int]]
     wall_outer_corners: frozenset[tuple[int, int]]
+    wall_ring_inner_ordered: tuple[tuple[int, int], ...]
+    wall_ring_outer_ordered: tuple[tuple[int, int], ...]
     gate_slots_inner: tuple[dict[str, Any], ...]
     gate_slots_outer: tuple[dict[str, Any], ...]
     gate_pass_inner: frozenset[tuple[int, int]]
@@ -193,6 +210,7 @@ class CityGridTemplate:
     iso_step_y: int
     origin_x: int
     origin_y: int
+    sprite_scale_permille: int
     ward_net_w: int
     ward_net_h: int
     ward_period_x: int
@@ -205,6 +223,27 @@ class CityGridTemplate:
 
     def all_wall_cells(self) -> frozenset[tuple[int, int]]:
         return self.wall_inner | self.wall_outer
+
+    def wall_ring_cells(self, stage: int) -> tuple[tuple[int, int], ...]:
+        if stage == WALL_STAGE_INNER:
+            return self.wall_ring_inner_ordered
+        if stage == WALL_STAGE_OUTER:
+            return self.wall_ring_outer_ordered
+        return ()
+
+    def wall_ring_index_of(self, stage: int, gx: int, gy: int) -> int:
+        ring = self.wall_ring_cells(stage)
+        target = (int(gx), int(gy))
+        try:
+            return ring.index(target)
+        except ValueError:
+            return -1
+
+    def dock_anchor(self) -> tuple[int, int]:
+        for cb in self.civic_buildings:
+            if str(cb.get("kind", "")) == "dock":
+                return (int(cb["gx"]), int(cb["gy"]))
+        return self.plaza_center()
 
     def plaza_center(self) -> tuple[int, int]:
         if not self.plaza_reserved:
@@ -223,6 +262,7 @@ class CityGridCatalog:
         g = raw["grid"]
         self.cols = int(g["cols"])
         self.rows = int(g["rows"])
+        self.sprite_scale_permille = int(g.get("sprite_scale_permille", DEFAULT_SPRITE_SCALE_PERMILLE))
         self.workshop_asset_by_good = {str(k): str(v) for k, v in raw["workshop_asset_by_good"].items()}
         self.light_industry_goods = frozenset(str(x) for x in raw.get("light_industry_goods", []))
         self.port_template_map: dict[str, dict[str, Any]] = {
@@ -239,6 +279,11 @@ class CityGridCatalog:
             gp_in = frozenset((int(p[0]), int(p[1])) for gs in gi for p in gs["pass_cells"])
             gp_out = frozenset((int(p[0]), int(p[1])) for gs in go for p in gs["pass_cells"])
             fc = td.get("focus_center_xy", [1600, 1280])
+            wr = td.get("wall_rings", {})
+            raw_ring_in = wr.get("inner", td["wall_corridor_inner"])
+            raw_ring_out = wr.get("outer", td["wall_corridor_outer"])
+            ring_in = tuple((int(c[0]), int(c[1])) for c in raw_ring_in)
+            ring_out = tuple((int(c[0]), int(c[1])) for c in raw_ring_out)
             self.templates[str(tid)] = CityGridTemplate(
                 template_id=str(tid),
                 map_asset_key=str(td["map_asset_key"]),
@@ -257,6 +302,8 @@ class CityGridCatalog:
                 wall_outer_corners=frozenset(
                     (int(c[0]), int(c[1])) for c in td["wall_corridor_outer_corners"]
                 ),
+                wall_ring_inner_ordered=ring_in,
+                wall_ring_outer_ordered=ring_out,
                 gate_slots_inner=gi,
                 gate_slots_outer=go,
                 gate_pass_inner=gp_in,
@@ -279,6 +326,7 @@ class CityGridCatalog:
                 iso_step_y=int(g["iso_step_y"]),
                 origin_x=int(g["origin_x"]),
                 origin_y=int(g["origin_y"]),
+                sprite_scale_permille=int(g.get("sprite_scale_permille", DEFAULT_SPRITE_SCALE_PERMILLE)),
                 ward_net_w=int(g.get("ward_net_w", 4)),
                 ward_net_h=int(g.get("ward_net_h", 6)),
                 ward_period_x=int(g.get("ward_period_x", 5)),
@@ -314,6 +362,7 @@ class PlacementPlan:
     auto_road_cells: tuple[dict[str, Any], ...]
     cash_cost: int = 0
     material_cost: dict[str, int] = field(default_factory=dict)
+    facing: str = FACING_SW
 
 
 def in_rect(rect: Mapping[str, int], gx: int, gy: int) -> bool:
@@ -534,35 +583,36 @@ class PortCityGridState:
     def _road_targets(self) -> set[tuple[int, int]]:
         return set(self.roads.keys()) | set(self.template.plaza_reserved)
 
-    def _plan_auto_road_cells(self, gx: int, gy: int, w: int, h: int) -> list[dict[str, Any]]:
+    @staticmethod
+    def door_adjacent_cells(gx: int, gy: int, w: int, h: int, facing: str) -> list[tuple[int, int]]:
+        f = normalize_facing(facing)
+        if f == FACING_SE:
+            return [(gx + w, gy + dy) for dy in range(h)]
+        return [(gx + dx, gy + h) for dx in range(w)]
+
+    def choose_auto_facing(self, gx: int, gy: int, w: int = 2, h: int = 2) -> str:
         targets = self._road_targets()
-        if not targets:
-            return []
-        # Check if footprint already touches any road or plaza cell
-        starts: list[tuple[int, int]] = []
-        footprint: set[tuple[int, int]] = set()
-        for dy in range(h):
-            for dx in range(w):
-                footprint.add((gx + dx, gy + dy))
-        seen_start: set[tuple[int, int]] = set()
-        for fx, fy in sorted(footprint):
-            for nx, ny in ((fx - 1, fy), (fx + 1, fy), (fx, fy - 1), (fx, fy + 1)):
-                if (nx, ny) in footprint:
-                    continue
-                if (nx, ny) in targets:
-                    return []
-                if (nx, ny) not in seen_start and self.is_cell_walkable_for_road(nx, ny):
-                    seen_start.add((nx, ny))
-                    starts.append((nx, ny))
+        sw_adj = sum(1 for c in self.door_adjacent_cells(gx, gy, w, h, FACING_SW) if c in targets)
+        se_adj = sum(1 for c in self.door_adjacent_cells(gx, gy, w, h, FACING_SE) if c in targets)
+        if sw_adj > se_adj:
+            return FACING_SW
+        if se_adj > sw_adj:
+            return FACING_SE
+        # Deterministic fallback when tied (both touch road or neither touches road)
+        return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
+
+    def _run_astar_from_starts(
+        self,
+        starts: list[tuple[int, int]],
+        footprint: set[tuple[int, int]],
+        targets: set[tuple[int, int]],
+        target_list: list[tuple[int, int]],
+    ) -> list[dict[str, Any]]:
         if not starts:
             return []
 
-        # Deterministic A* (tie-break by f, g, gy, gx) to nearest road/plaza
-        # Use bounding target sample for admissible fast Manhattan heuristic
-        target_list = sorted(targets)
-
         def h_cost(x: int, y: int) -> int:
-            best = 999
+            best = 9999
             for tx, ty in target_list:
                 d = abs(x - tx) + abs(y - ty)
                 if d < best:
@@ -584,7 +634,6 @@ class PortCityGridState:
             _f, g, cy, cx = heapq.heappop(heap)
             if g > g_score.get((cx, cy), 10**9):
                 continue
-            # Check if adjacent to an existing road/plaza
             for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
                 if (nx, ny) in targets:
                     found_end = (cx, cy)
@@ -617,6 +666,50 @@ class PortCityGridState:
             for px, py in path
         ]
 
+    def _plan_auto_road_cells(
+        self, gx: int, gy: int, w: int, h: int, facing: str = FACING_SW
+    ) -> list[dict[str, Any]]:
+        targets = self._road_targets()
+        if not targets:
+            return []
+        footprint: set[tuple[int, int]] = set()
+        for dy in range(h):
+            for dx in range(w):
+                footprint.add((gx + dx, gy + dy))
+
+        # Check if footprint already touches any road or plaza cell
+        for fx, fy in sorted(footprint):
+            for nx, ny in ((fx - 1, fy), (fx + 1, fy), (fx, fy - 1), (fx, fy + 1)):
+                if (nx, ny) not in footprint and (nx, ny) in targets:
+                    return []
+
+        door_set = set(self.door_adjacent_cells(gx, gy, w, h, facing))
+        front_starts: list[tuple[int, int]] = []
+        seen_front: set[tuple[int, int]] = set()
+        for nx, ny in sorted(door_set):
+            if (nx, ny) not in footprint and (nx, ny) not in seen_front and self.is_cell_walkable_for_road(nx, ny):
+                seen_front.add((nx, ny))
+                front_starts.append((nx, ny))
+
+        target_list = sorted(targets)
+        # Phase A: prefer connecting road to the building's front door edge
+        if front_starts:
+            door_path = self._run_astar_from_starts(front_starts, footprint, targets, target_list)
+            if door_path:
+                return door_path
+
+        # Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+        flank_starts: list[tuple[int, int]] = []
+        seen_flank: set[tuple[int, int]] = set()
+        for fx, fy in sorted(footprint):
+            for nx, ny in ((fx - 1, fy), (fx + 1, fy), (fx, fy - 1), (fx, fy + 1)):
+                if (nx, ny) in footprint or (nx, ny) in seen_front or (nx, ny) in seen_flank:
+                    continue
+                if self.is_cell_walkable_for_road(nx, ny):
+                    seen_flank.add((nx, ny))
+                    flank_starts.append((nx, ny))
+        return self._run_astar_from_starts(flank_starts, footprint, targets, target_list)
+
     def plan_building_placement(
         self,
         kind: str,
@@ -627,21 +720,25 @@ class PortCityGridState:
         h: int = 2,
         good_id: str = "",
         policy_override: str | None = None,
+        facing: str = "",
     ) -> PlacementPlan:
         policy = policy_override if policy_override is not None else self.rules.workshop_zone_policy
         z = zone_of_cell(self.template, gx, gy)
         loc_score = location_score_for_cell(self.template, self.wall_stage, gx, gy, self.rules)
+        eff_facing = normalize_facing(facing) if facing else self.choose_auto_facing(gx, gy, w, h)
         for dy in range(h):
             for dx in range(w):
                 reason = self.is_cell_blocked_for_building(gx + dx, gy + dy)
                 if reason is not None:
-                    return PlacementPlan(False, reason, gx, gy, w, h, z, loc_score, ())
+                    return PlacementPlan(False, reason, gx, gy, w, h, z, loc_score, (), facing=eff_facing)
                 cz = zone_of_cell(self.template, gx + dx, gy + dy)
                 if not is_workshop_allowed_in_zone(
                     kind, good_id, cz, self.wall_stage, policy, self.template.light_industry_goods
                 ):
-                    return PlacementPlan(False, "workshop_zone_policy_denied", gx, gy, w, h, cz, loc_score, ())
-        auto_roads = self._plan_auto_road_cells(gx, gy, w, h)
+                    return PlacementPlan(
+                        False, "workshop_zone_policy_denied", gx, gy, w, h, cz, loc_score, (), facing=eff_facing
+                    )
+        auto_roads = self._plan_auto_road_cells(gx, gy, w, h, eff_facing)
         return PlacementPlan(
             ok=True,
             error="",
@@ -654,6 +751,7 @@ class PortCityGridState:
             auto_road_cells=tuple(auto_roads),
             cash_cost=0,
             material_cost={},
+            facing=eff_facing,
         )
 
     def _is_non_civic_bldg_cell(self, gx: int, gy: int) -> bool:
@@ -829,7 +927,10 @@ class PortCityGridState:
                         dist = abs(gx - plaza_cx) + abs(gy - plaza_cy)
                         if kind == "warehouse":
                             # Close to harbor quay flank (leaves Market front clear!)
-                            dist = abs(gx - 22) + abs(gy - 36)
+                            dock_gx, dock_gy = tpl.dock_anchor()
+                            wh_tx = dock_gx - 3 if tpl.waterfront_side == "SW" else dock_gx - 1
+                            wh_ty = dock_gy - 1 if tpl.waterfront_side == "SW" else dock_gy - 3
+                            dist = abs(gx - wh_tx) + abs(gy - wh_ty)
                             pref_rank = 0 if z == ZONE_A else (1 if z == ZONE_B else 2)
                             partial_rank = 0 if (0 < wcnt < 6) else 1
                             score_key = (pref_rank, partial_rank, dist, gy, gx, 0)
@@ -907,6 +1008,7 @@ class PortCityGridState:
         w: int = 2,
         h: int = 2,
         preferred_zone: str = "",
+        facing: str = "",
     ) -> GridBuilding | None:
         if building_id in self.buildings:
             return self.buildings[building_id]
@@ -915,7 +1017,9 @@ class PortCityGridState:
                 kind, sub_id=sub_id, good_id=good_id, w=w, h=h, preferred_zone=preferred_zone
             )
         else:
-            plan = self.plan_building_placement(kind, sub_id, gx, gy, w=w, h=h, good_id=good_id)
+            plan = self.plan_building_placement(
+                kind, sub_id, gx, gy, w=w, h=h, good_id=good_id, facing=facing
+            )
         if plan is None or not plan.ok:
             return None
 
@@ -933,6 +1037,7 @@ class PortCityGridState:
         elif kind == "construction":
             akey = "City_Ming_Core_Construct_Large_3x3" if (w >= 3 or h >= 3) else "City_Ming_Core_Construct_Small_2x2"
 
+        eff_facing = normalize_facing(facing) if facing else normalize_facing(plan.facing)
         b = GridBuilding(
             building_id=building_id,
             kind=kind,
@@ -948,6 +1053,7 @@ class PortCityGridState:
             good_id=good_id,
             tier=tier,
             asset_key=akey,
+            facing=eff_facing,
         )
         self._register_building(b)
         wx, wy = self._ward_origin_of(b.gx, b.gy)
@@ -970,6 +1076,7 @@ class PortCityGridState:
         gy: int | None = None,
         w: int = 2,
         h: int = 2,
+        facing: str = "",
     ) -> GridBuilding | None:
         bid = f"site_{job_id}"
         b = self.place_building(
@@ -984,6 +1091,7 @@ class PortCityGridState:
             gy=gy,
             w=w,
             h=h,
+            facing=facing,
         )
         if b is None:
             return None
@@ -1036,6 +1144,7 @@ class PortCityGridState:
             good_id=site.good_id,
             tier=site.tier,
             asset_key=akey,
+            facing=normalize_facing(site.facing),
         )
         self._register_building(done)
         return done

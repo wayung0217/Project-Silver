@@ -3655,6 +3655,16 @@
       "label": "周旋戰術圖示"
     },
     {
+      "key": "City_Ming_Anim_Citizens_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Anim_Citizens_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "行走市民序列圖"
+    },
+    {
       "key": "City_Ming_Core_Broker_2x2",
       "category": "city_iso",
       "subdir": "City",
@@ -3855,6 +3865,36 @@
       "label": "青石板官街"
     },
     {
+      "key": "City_Ming_Infra_Road_Bluestone_Corner_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Bluestone_Corner_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "青石板官街轉角"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Bluestone_Cross_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Bluestone_Cross_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "青石板官街十字路口"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Bluestone_TJunc_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Bluestone_TJunc_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "青石板官街丁字路口"
+    },
+    {
       "key": "City_Ming_Infra_Road_Suburb_1x1",
       "category": "city_iso",
       "subdir": "City",
@@ -3863,6 +3903,36 @@
       "width": 1024,
       "height": 1024,
       "label": "郊區黃土路"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Suburb_Corner_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Suburb_Corner_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "郊區黃土路轉角"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Suburb_Cross_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Suburb_Cross_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "郊區黃土路十字路口"
+    },
+    {
+      "key": "City_Ming_Infra_Road_Suburb_TJunc_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Road_Suburb_TJunc_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "郊區黃土路丁字路口"
     },
     {
       "key": "City_Ming_Map_DeepBay_SE",
@@ -3963,6 +4033,26 @@
       "width": 1024,
       "height": 1024,
       "label": "鄉郊草堂民居二型"
+    },
+    {
+      "key": "City_Ming_Wall_Construct_Corner_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Construct_Corner_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城牆竹棚角段"
+    },
+    {
+      "key": "City_Ming_Wall_Construct_Straight_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Construct_Straight_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城牆竹棚直段"
     },
     {
       "key": "City_Ming_Wall_Corner_1x1",

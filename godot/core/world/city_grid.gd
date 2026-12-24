@@ -38,6 +38,18 @@ const DEFAULT_AI_WALL_INNER_MIN_POP: int = 120
 const DEFAULT_AI_WALL_OUTER_MIN_POP: int = 280
 const LARGE_INT: int = 1000000000
 
+const FACING_SW: String = "SW"
+const FACING_SE: String = "SE"
+const DEFAULT_SPRITE_SCALE_PERMILLE: int = 625
+const ASTAR_MAX_STEPS: int = 8192
+
+
+static func normalize_facing(facing: String) -> String:
+	var val: String = facing.strip_edges().to_upper()
+	if val == FACING_SE:
+		return FACING_SE
+	return FACING_SW
+
 
 static func cell_key(gx: int, gy: int) -> int:
 	return (gy << 16) | (gx & 0xFFFF)
@@ -96,14 +108,15 @@ static func parse_rules(raw_v: Variant) -> Dictionary:
 
 
 class CityGridCatalog extends RefCounted:
-	var cols: int = 46
-	var rows: int = 46
-	var tile_w: int = 128
-	var tile_h: int = 64
-	var iso_step_x: int = 64
-	var iso_step_y: int = 32
+	var cols: int = 74
+	var rows: int = 74
+	var tile_w: int = 80
+	var tile_h: int = 40
+	var iso_step_x: int = 40
+	var iso_step_y: int = 20
 	var origin_x: int = 1600
-	var origin_y: int = -504
+	var origin_y: int = -488
+	var sprite_scale_permille: int = DEFAULT_SPRITE_SCALE_PERMILLE
 	var canvas_width: int = 3200
 	var canvas_height: int = 2400
 	var ward_net_w: int = 4
@@ -146,6 +159,7 @@ class CityGridCatalog extends RefCounted:
 		iso_step_y = int(g["iso_step_y"])
 		origin_x = int(g["origin_x"])
 		origin_y = int(g["origin_y"])
+		sprite_scale_permille = int(g.get("sprite_scale_permille", DEFAULT_SPRITE_SCALE_PERMILLE))
 		ward_net_w = int(g.get("ward_net_w", 4))
 		ward_net_h = int(g.get("ward_net_h", 6))
 		ward_period_x = int(g.get("ward_period_x", 5))
@@ -231,6 +245,33 @@ class CityGridCatalog extends RefCounted:
 			var c: Array = c_v
 			quay_set[(int(c[1]) << 16) | (int(c[0]) & 0xFFFF)] = true
 		var fc: Array = td.get("focus_center_xy", [1600, 1280])
+		var wr: Dictionary = td.get("wall_rings", {}) if td.get("wall_rings", null) is Dictionary else {}
+		var raw_ring_in: Array = wr.get("inner", td.get("wall_corridor_inner", [])) as Array
+		var raw_ring_out: Array = wr.get("outer", td.get("wall_corridor_outer", [])) as Array
+		var ring_in: Array = []
+		var ring_in_idx: Dictionary = {}
+		for i_ri in range(raw_ring_in.size()):
+			var ci: Array = raw_ring_in[i_ri]
+			var gx_i: int = int(ci[0])
+			var gy_i: int = int(ci[1])
+			ring_in.append([gx_i, gy_i])
+			ring_in_idx[(gy_i << 16) | (gx_i & 0xFFFF)] = i_ri
+		var ring_out: Array = []
+		var ring_out_idx: Dictionary = {}
+		for i_ro in range(raw_ring_out.size()):
+			var co: Array = raw_ring_out[i_ro]
+			var gx_o: int = int(co[0])
+			var gy_o: int = int(co[1])
+			ring_out.append([gx_o, gy_o])
+			ring_out_idx[(gy_o << 16) | (gx_o & 0xFFFF)] = i_ro
+		var dock_gx: int = p_cx
+		var dock_gy: int = p_cy
+		for cb_d_v in td.get("civic_buildings", []):
+			var cb_d: Dictionary = cb_d_v
+			if String(cb_d.get("kind", "")) == "dock":
+				dock_gx = int(cb_d["gx"])
+				dock_gy = int(cb_d["gy"])
+				break
 		return {
 			"template_id": tid,
 			"map_asset_key": String(td["map_asset_key"]),
@@ -245,6 +286,10 @@ class CityGridCatalog extends RefCounted:
 			"wall_inner_corners": wi_corners,
 			"wall_outer": wo_set,
 			"wall_outer_corners": wo_corners,
+			"wall_ring_inner_ordered": ring_in,
+			"wall_ring_inner_index": ring_in_idx,
+			"wall_ring_outer_ordered": ring_out,
+			"wall_ring_outer_index": ring_out_idx,
 			"gate_slots_inner": (td["gate_slots_inner"] as Array).duplicate(true),
 			"gate_slots_outer": (td["gate_slots_outer"] as Array).duplicate(true),
 			"gate_pass_inner": gp_in,
@@ -254,6 +299,8 @@ class CityGridCatalog extends RefCounted:
 			"plaza_pts": plaza_pts,
 			"plaza_cx": p_cx,
 			"plaza_cy": p_cy,
+			"dock_gx": dock_gx,
+			"dock_gy": dock_gy,
 			"civic_buildings": (td["civic_buildings"] as Array).duplicate(true),
 			"plaza_props": (td.get("plaza_props", []) as Array).duplicate(true),
 			"initial_roads": (td["initial_roads"] as Array).duplicate(true),
@@ -272,6 +319,7 @@ class CityGridCatalog extends RefCounted:
 			"iso_step_y": iso_step_y,
 			"origin_x": origin_x,
 			"origin_y": origin_y,
+			"sprite_scale_permille": sprite_scale_permille,
 			"ward_net_w": ward_net_w,
 			"ward_net_h": ward_net_h,
 			"ward_period_x": ward_period_x,
@@ -552,6 +600,7 @@ class PortCityGridState extends RefCounted:
 				"good_id": "",
 				"tier": 1,
 				"asset_key": String(cb.get("asset_key", "")),
+				"facing": FACING_SE if String(cb.get("facing", FACING_SW)).strip_edges().to_upper() == FACING_SE else FACING_SW,
 				"target_kind": "",
 				"target_sub_id": "",
 			}
@@ -574,6 +623,7 @@ class PortCityGridState extends RefCounted:
 				"good_id": "",
 				"tier": 1,
 				"asset_key": String(pp.get("asset_key", "")),
+				"facing": FACING_SE if String(pp.get("facing", FACING_SW)).strip_edges().to_upper() == FACING_SE else FACING_SW,
 				"target_kind": "",
 				"target_sub_id": "",
 			}
@@ -662,43 +712,55 @@ class PortCityGridState extends RefCounted:
 					break
 		return best
 
-	func _plan_auto_road_cells(gx: int, gy: int, w: int, h: int) -> Array:
-		var targets: Dictionary = _target_set()
-		if targets.is_empty():
-			return []
-		var footprint: Dictionary = {}
-		for dy in range(h):
-			for dx in range(w):
-				footprint[((gy + dy) << 16) | ((gx + dx) & 0xFFFF)] = true
+	func wall_ring_cells(stage: int) -> Array:
+		if stage == WALL_STAGE_INNER:
+			return template.get("wall_ring_inner_ordered", []) as Array
+		if stage == WALL_STAGE_OUTER:
+			return template.get("wall_ring_outer_ordered", []) as Array
+		return []
 
-		var seen_start: Dictionary = {}
-		var starts: Array = []
-		var fp_keys: Array = footprint.keys()
-		fp_keys.sort()
-		for fk_v in fp_keys:
-			var fk: int = int(fk_v)
-			var fx: int = fk & 0xFFFF
-			var fy: int = fk >> 16
-			for dir_v in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
-				var d: Array = dir_v
-				var nx: int = fx + int(d[0])
-				var ny: int = fy + int(d[1])
-				var nk: int = (ny << 16) | (nx & 0xFFFF)
-				if footprint.has(nk):
-					continue
-				if targets.has(nk):
-					return []
-				if not seen_start.has(nk) and is_cell_walkable_for_road(nx, ny):
-					seen_start[nk] = true
-					starts.append(nk)
+	func wall_ring_index_of(stage: int, gx: int, gy: int) -> int:
+		var ck: int = (gy << 16) | (gx & 0xFFFF)
+		if stage == WALL_STAGE_INNER:
+			var idx_in: Dictionary = template.get("wall_ring_inner_index", {}) as Dictionary
+			return int(idx_in.get(ck, -1))
+		if stage == WALL_STAGE_OUTER:
+			var idx_out: Dictionary = template.get("wall_ring_outer_index", {}) as Dictionary
+			return int(idx_out.get(ck, -1))
+		return -1
+
+	static func door_adjacent_cells(gx: int, gy: int, w: int, h: int, facing: String) -> Array:
+		var f: String = FACING_SE if facing.strip_edges().to_upper() == FACING_SE else FACING_SW
+		var out: Array = []
+		if f == FACING_SE:
+			for dy in range(h):
+				out.append([gx + w, gy + dy])
+		else:
+			for dx in range(w):
+				out.append([gx + dx, gy + h])
+		return out
+
+	func choose_auto_facing(gx: int, gy: int, w: int = 2, h: int = 2) -> String:
+		var targets: Dictionary = _target_set()
+		var sw_adj: int = 0
+		for c_v in door_adjacent_cells(gx, gy, w, h, FACING_SW):
+			var c: Array = c_v
+			if targets.has((int(c[1]) << 16) | (int(c[0]) & 0xFFFF)):
+				sw_adj += 1
+		var se_adj: int = 0
+		for c_v in door_adjacent_cells(gx, gy, w, h, FACING_SE):
+			var c: Array = c_v
+			if targets.has((int(c[1]) << 16) | (int(c[0]) & 0xFFFF)):
+				se_adj += 1
+		if sw_adj > se_adj:
+			return FACING_SW
+		if se_adj > sw_adj:
+			return FACING_SE
+		return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
+
+	func _run_astar_from_starts(starts: Array, footprint: Dictionary, targets: Dictionary, target_keys: Array) -> Array:
 		if starts.is_empty():
 			return []
-		starts.sort()
-
-		var target_keys: Array = targets.keys()
-		target_keys.sort()
-
-		# Deterministic binary min-heap of [f, g, gy, gx]
 		var open_arr: Array = []
 		var g_score: Dictionary = {}
 		var parent: Dictionary = {}
@@ -712,11 +774,9 @@ class PortCityGridState extends RefCounted:
 			open_arr.append([1 + hv, 1, sy, sx])
 
 		var found_end: int = -1
-		var max_steps: int = 4096
 		var steps: int = 0
-		while not open_arr.is_empty() and steps < max_steps:
+		while not open_arr.is_empty() and steps < ASTAR_MAX_STEPS:
 			steps += 1
-			# Pick minimum [f, g, gy, gx]
 			var best_idx: int = 0
 			var best_item: Array = open_arr[0]
 			for i in range(1, open_arr.size()):
@@ -774,6 +834,70 @@ class PortCityGridState extends RefCounted:
 			})
 		return out
 
+	func _plan_auto_road_cells(gx: int, gy: int, w: int, h: int, facing: String = FACING_SW) -> Array:
+		var targets: Dictionary = _target_set()
+		if targets.is_empty():
+			return []
+		var footprint: Dictionary = {}
+		for dy in range(h):
+			for dx in range(w):
+				footprint[((gy + dy) << 16) | ((gx + dx) & 0xFFFF)] = true
+
+		var fp_keys: Array = footprint.keys()
+		fp_keys.sort()
+		for fk_v in fp_keys:
+			var fk: int = int(fk_v)
+			var fx: int = fk & 0xFFFF
+			var fy: int = fk >> 16
+			for dir_v in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
+				var d: Array = dir_v
+				var nx: int = fx + int(d[0])
+				var ny: int = fy + int(d[1])
+				var nk: int = (ny << 16) | (nx & 0xFFFF)
+				if not footprint.has(nk) and targets.has(nk):
+					return []
+
+		var seen_front: Dictionary = {}
+		var front_starts: Array = []
+		for dc_v in door_adjacent_cells(gx, gy, w, h, facing):
+			var dc: Array = dc_v
+			var dx_i: int = int(dc[0])
+			var dy_i: int = int(dc[1])
+			var dk: int = (dy_i << 16) | (dx_i & 0xFFFF)
+			if not footprint.has(dk) and not seen_front.has(dk) and is_cell_walkable_for_road(dx_i, dy_i):
+				seen_front[dk] = true
+				front_starts.append(dk)
+		front_starts.sort()
+
+		var target_keys: Array = targets.keys()
+		target_keys.sort()
+
+		# Phase A: prefer connecting road to the building's front door edge
+		if not front_starts.is_empty():
+			var door_path: Array = _run_astar_from_starts(front_starts, footprint, targets, target_keys)
+			if not door_path.is_empty():
+				return door_path
+
+		# Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+		var seen_flank: Dictionary = {}
+		var flank_starts: Array = []
+		for fk_v in fp_keys:
+			var fk: int = int(fk_v)
+			var fx: int = fk & 0xFFFF
+			var fy: int = fk >> 16
+			for dir_v in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
+				var d: Array = dir_v
+				var nx: int = fx + int(d[0])
+				var ny: int = fy + int(d[1])
+				var nk: int = (ny << 16) | (nx & 0xFFFF)
+				if footprint.has(nk) or seen_front.has(nk) or seen_flank.has(nk):
+					continue
+				if is_cell_walkable_for_road(nx, ny):
+					seen_flank[nk] = true
+					flank_starts.append(nk)
+		flank_starts.sort()
+		return _run_astar_from_starts(flank_starts, footprint, targets, target_keys)
+
 	static func _cmp_astar(a: Array, b: Array) -> bool:
 		if int(a[0]) != int(b[0]):
 			return int(a[0]) < int(b[0])
@@ -791,10 +915,12 @@ class PortCityGridState extends RefCounted:
 			w: int = 2,
 			h: int = 2,
 			good_id: String = "",
-			policy_override: String = "") -> Dictionary:
+			policy_override: String = "",
+			facing: String = "") -> Dictionary:
 		var policy: String = policy_override if not policy_override.is_empty() else String(rules["workshop_zone_policy"])
 		var z: String = zone_of_cell(template, gx, gy)
 		var lscore: int = location_score_for_cell(template, wall_stage, gx, gy, rules)
+		var eff_facing: String = (FACING_SE if facing.strip_edges().to_upper() == FACING_SE else FACING_SW) if not facing.is_empty() else choose_auto_facing(gx, gy, w, h)
 		var light_goods: Dictionary = template["light_industry_goods"]
 		for dy in range(h):
 			for dx in range(w):
@@ -803,20 +929,20 @@ class PortCityGridState extends RefCounted:
 					return {
 						"ok": false, "error": reason, "gx": gx, "gy": gy, "w": w, "h": h,
 						"zone": z, "location_score": lscore, "auto_road_cells": [],
-						"cash_cost": 0, "material_cost": {},
+						"cash_cost": 0, "material_cost": {}, "facing": eff_facing,
 					}
 				var cz: String = zone_of_cell(template, gx + dx, gy + dy)
 				if not is_workshop_allowed_in_zone(kind, good_id, cz, wall_stage, policy, light_goods):
 					return {
 						"ok": false, "error": "workshop_zone_policy_denied", "gx": gx, "gy": gy, "w": w, "h": h,
 						"zone": cz, "location_score": lscore, "auto_road_cells": [],
-						"cash_cost": 0, "material_cost": {},
+						"cash_cost": 0, "material_cost": {}, "facing": eff_facing,
 					}
-		var auto_roads: Array = _plan_auto_road_cells(gx, gy, w, h)
+		var auto_roads: Array = _plan_auto_road_cells(gx, gy, w, h, eff_facing)
 		return {
 			"ok": true, "error": "", "gx": gx, "gy": gy, "w": w, "h": h,
 			"zone": z, "location_score": lscore, "auto_road_cells": auto_roads,
-			"cash_cost": 0, "material_cost": {},
+			"cash_cost": 0, "material_cost": {}, "facing": eff_facing,
 		}
 
 	func _is_non_civic_bldg_cell(gx: int, gy: int) -> bool:
@@ -936,6 +1062,7 @@ class PortCityGridState extends RefCounted:
 					"good_id": "",
 					"tier": 1,
 					"asset_key": akey,
+					"facing": FACING_SW,
 					"target_kind": "",
 					"target_sub_id": "",
 				}
@@ -1001,7 +1128,12 @@ class PortCityGridState extends RefCounted:
 						var dist: int = absi(gx - plaza_cx) + absi(gy - plaza_cy)
 						var skey: Array = []
 						if kind == "warehouse":
-							dist = absi(gx - 22) + absi(gy - 36)
+							var d_gx: int = int(template.get("dock_gx", plaza_cx))
+							var d_gy: int = int(template.get("dock_gy", plaza_cy))
+							var wf_sw: bool = String(template.get("waterfront_side", "SW")) == "SW"
+							var wh_tx: int = d_gx - 3 if wf_sw else d_gx - 1
+							var wh_ty: int = d_gy - 1 if wf_sw else d_gy - 3
+							dist = absi(gx - wh_tx) + absi(gy - wh_ty)
 							var pr: int = 0 if z == ZONE_A else (1 if z == ZONE_B else 2)
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
 							skey = [pr, part, dist, gy, gx, 0]
@@ -1066,10 +1198,11 @@ class PortCityGridState extends RefCounted:
 			gy: int = -1,
 			w: int = 2,
 			h: int = 2,
-			preferred_zone: String = "") -> Dictionary:
+			preferred_zone: String = "",
+			facing: String = "") -> Dictionary:
 		if buildings.has(building_id):
 			return buildings[building_id]
-		var plan: Dictionary = choose_ward_placement(kind, sub_id, good_id, w, h, preferred_zone) if (gx < 0 or gy < 0) else plan_building_placement(kind, sub_id, gx, gy, w, h, good_id)
+		var plan: Dictionary = choose_ward_placement(kind, sub_id, good_id, w, h, preferred_zone) if (gx < 0 or gy < 0) else plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, "", facing)
 		if not bool(plan.get("ok", false)):
 			return {}
 		for rc_v in plan.get("auto_road_cells", []):
@@ -1084,6 +1217,7 @@ class PortCityGridState extends RefCounted:
 			akey = "City_Ming_Core_Warehouse_2x2"
 		elif kind == "construction":
 			akey = "City_Ming_Core_Construct_Large_3x3" if (w >= 3 or h >= 3) else "City_Ming_Core_Construct_Small_2x2"
+		var eff_facing: String = (FACING_SE if facing.strip_edges().to_upper() == FACING_SE else FACING_SW) if not facing.is_empty() else String(plan.get("facing", FACING_SW))
 		var b: Dictionary = {
 			"building_id": building_id,
 			"kind": kind,
@@ -1100,6 +1234,7 @@ class PortCityGridState extends RefCounted:
 			"good_id": good_id,
 			"tier": tier,
 			"asset_key": akey,
+			"facing": eff_facing,
 			"target_kind": "",
 			"target_sub_id": "",
 		}
@@ -1122,9 +1257,10 @@ class PortCityGridState extends RefCounted:
 			gx: int = -1,
 			gy: int = -1,
 			w: int = 2,
-			h: int = 2) -> Dictionary:
+			h: int = 2,
+			facing: String = "") -> Dictionary:
 		var bid: String = "site_%s" % job_id
-		var b: Dictionary = place_building(bid, "construction", target_sub_id, owner_id, good_id, tier, variant, gx, gy, w, h)
+		var b: Dictionary = place_building(bid, "construction", target_sub_id, owner_id, good_id, tier, variant, gx, gy, w, h, "", facing)
 		if b.is_empty():
 			return {}
 		b["job_id"] = job_id
@@ -1169,6 +1305,7 @@ class PortCityGridState extends RefCounted:
 			"good_id": String(site["good_id"]),
 			"tier": int(site["tier"]),
 			"asset_key": akey,
+			"facing": FACING_SE if String(site.get("facing", FACING_SW)).to_upper() == FACING_SE else FACING_SW,
 			"target_kind": "",
 			"target_sub_id": "",
 		}
@@ -1339,6 +1476,10 @@ class PortCityGridState extends RefCounted:
 			for dk in ["job_id", "good_id", "target_kind", "target_sub_id", "sub_id"]:
 				if not b_in.has(dk):
 					b_in[dk] = ""
+			if not b_in.has("facing"):
+				b_in["facing"] = FACING_SW
+			else:
+				b_in["facing"] = FACING_SE if String(b_in["facing"]).strip_edges().to_upper() == FACING_SE else FACING_SW
 			st._register_building(b_in)
 		return st
 
