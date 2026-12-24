@@ -814,6 +814,19 @@ func player_has_warehouse_at(port_id: String) -> bool:
 	return _world.get_player_warehouse(port_id, _player_id) != null
 
 
+func is_player_mayor_at(port_id: String) -> bool:
+	if port_id.is_empty() or _world == null:
+		return false
+	var sim = _world.get_city(port_id)
+	if sim == null:
+		return false
+	var gov_holder: Variant = _world.polity_governance().call("governor_of_city", port_id) if is_polity_governance_active() else sim.governor_account()
+	if gov_holder is Array:
+		var ga: Array = gov_holder as Array
+		return ga.size() >= 2 and String(ga[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(ga[1]) == _player_id
+	return false
+
+
 func has_real_broker_intel(port_id: String) -> bool:
 	if port_id.is_empty() or _world == null:
 		return false

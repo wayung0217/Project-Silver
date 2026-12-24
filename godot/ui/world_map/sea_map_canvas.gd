@@ -27,19 +27,15 @@ const COMBAT_MARK_PX: float = 30.0
 const COMBAT_MARK_OFFSET_Y_PX: float = 46.0
 const HOVER_WING_ANIM_SEC: float = 0.14
 const HOVER_ICON_SCALE_GAIN: float = 0.12
-const HALO_RADIUS_RATIO: float = 0.46
-const HALO_FILL_ALPHA: float = 0.18
-const HALO_RING_ALPHA: float = 0.42
-const HALO_RING_WIDTH_PX: float = 2.0
-const HOVER_RING_WIDTH_PX: float = 3.0
-const HOVER_RING_GAP_PX: float = 4.0
-const HOME_RING_GAP_PX: float = 8.0
-const WAREHOUSE_RING_GAP_PX: float = 12.0
-const IDENTITY_RING_ALPHA: float = 0.78
-const BADGE_ROW_GAP_PX: float = 6.0
-const BADGE_TRACK_GAP_PX: float = 4.0
+const WARM_HALO_COLOR: Color = Color(0.969, 0.945, 0.890, 1.0)
+const WARM_HALO_RADIUS_RATIO: float = 0.36
+const BADGE_ROW_GAP_PX: float = 5.0
+const BADGE_TRACK_GAP_PX: float = 5.0
 const BADGE_ROW2_SLIDE_PX: float = 6.0
 const BADGE_GAP_PX: float = 6.0
+const PLAQUE_ICON_PX: float = 18.0
+const PLAQUE_ICON_GAP_PX: float = 2.0
+const DOCKED_FLAGSHIP_OFFSET: Vector2 = Vector2(34.0, 10.0)
 const HOVER_KEEP_HALF_W_PX: float = 120.0
 const HOVER_KEEP_PAD_PX: float = 6.0
 const URGENT_SEAL_HIT_PAD_PX: float = 4.0
@@ -48,6 +44,15 @@ const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
 const LABEL_FONT_SIZE: int = 16
 const BADGE_FONT_SIZE: int = 13
+
+## 實測 Lv1..Lv5 港口地標 256×256 PNG 內實體建築視覺質心相對畫布中心 (128, 128) 之正規化偏移
+const PORT_CENTROID_OFFSETS_NORM: Array[Vector2] = [
+	Vector2(-0.0082, 0.0805),
+	Vector2(-0.0203, 0.0617),
+	Vector2(-0.0051, 0.0547),
+	Vector2(-0.0250, 0.0422),
+	Vector2(-0.0059, 0.0348),
+]
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -69,6 +74,7 @@ var _hover_keep_rect: Rect2 = Rect2()
 var _urgent_seal_rects: Dictionary = {}
 var _live_port_ids: Dictionary = {}
 var _own_warehouse_port_ids: Dictionary = {}
+var _governor_port_ids: Dictionary = {}
 var _transient_node_id: String = ""
 var _transient_timer: float = 0.0
 var _calibration_mode: bool = false
@@ -93,6 +99,9 @@ var _tex_map_base: Texture2D = null
 var _tex_track_dot: Texture2D = null
 var _tex_wp_normal: Texture2D = null
 var _tex_wp_active: Texture2D = null
+var _tex_icon_warehouse: Texture2D = null
+var _tex_icon_urgent: Texture2D = null
+var _tex_icon_governor: Texture2D = null
 var _last_fleets_sig: String = ""
 
 
@@ -105,6 +114,9 @@ func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_session: GameSession) 
 		_tex_track_dot = _assets.get_texture("Map_Node_TrackPoint_Dot")
 		_tex_wp_normal = _assets.get_texture("Map_Node_Waypoint_Normal")
 		_tex_wp_active = _assets.get_texture("Map_Node_Waypoint_Active")
+		_tex_icon_warehouse = _assets.get_texture("UI_Icon_City_Warehouse")
+		_tex_icon_urgent = _assets.get_texture("UI_Icon_City_UrgentOrder")
+		_tex_icon_governor = _assets.get_texture("UI_Icon_City_Governor")
 	sync_from_session()
 
 
@@ -191,6 +203,7 @@ func refresh_fleets() -> void:
 	_urgent_port_ids.clear()
 	_live_port_ids.clear()
 	_own_warehouse_port_ids.clear()
+	_governor_port_ids.clear()
 	for pid_s in _port_ids:
 		var pid: String = String(pid_s)
 		if _session.port_has_active_buy_orders(pid):
@@ -202,6 +215,9 @@ func refresh_fleets() -> void:
 		if _session.player_has_warehouse_at(pid):
 			_own_warehouse_port_ids[pid] = true
 			sig_parts.append("w:" + pid)
+		if _session.is_player_mayor_at(pid):
+			_governor_port_ids[pid] = true
+			sig_parts.append("m:" + pid)
 	var new_sig: String = "|".join(sig_parts)
 	if moved_any or new_sig != _last_fleets_sig:
 		_last_fleets_sig = new_sig
@@ -695,6 +711,20 @@ func _draw() -> void:
 
 	var hovered_overlays: Array = []
 
+	# G20 項目 3：金色十字羅盤框唯一專屬於「當前選中我方船隊之即時座標」；在航時絕不出現在起終港。
+	var sel_fleet_docked_nid: String = ""
+	var sel_fleet_is_sailing: bool = false
+	if not _selected_fleet_id.is_empty():
+		for pf_sel_v in _session.all_player_fleets():
+			var pf_sel: Fleet.FleetInstance = pf_sel_v
+			if pf_sel != null and pf_sel.fleet_id == _selected_fleet_id:
+				if pf_sel.status == Fleet.STATUS_DOCKED and pf_sel.current_port_id != null:
+					sel_fleet_docked_nid = String(pf_sel.current_port_id)
+				else:
+					sel_fleet_is_sailing = true
+				break
+	var route_dest_nid: String = String(_highlighted_route[_highlighted_route.size() - 1]) if _highlighted_route.size() >= 2 else ""
+
 	for nid_s in _all_node_ids:
 		var nid: String = String(nid_s)
 		var pos: Vector2 = _node_positions.get(nid, Vector2.ZERO)
@@ -702,63 +732,38 @@ func _draw() -> void:
 		var is_selected: bool = (nid == _selected_node_id)
 		var is_hovered: bool = (nid == _hovered_node_id)
 		var is_leaving: bool = (nid == _leaving_node_id)
+		var is_route_dest: bool = (is_port and not route_dest_nid.is_empty() and nid == route_dest_nid)
 		var hov_k: float = hover_strength_of(nid)
 		var grp: Dictionary = _fleet_groups.get(nid, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
 		var p_fleets: Array = grp["player_fleets"]
 		var m_fleets: Array = grp["merchant_fleets"]
 		var h_fleets: Array = grp["hostile_fleets"]
-		var has_player: bool = not p_fleets.is_empty()
-		var show_active_ring: bool = (has_player or is_selected or nid == _transient_node_id)
+		var show_compass_ring: bool = (not sel_fleet_is_sailing and not sel_fleet_docked_nid.is_empty() and nid == sel_fleet_docked_nid)
 
-		# (a) 要衝底圖永遠保留繪製（嚴禁選取時漏畫底層星盤）；再同心疊加黃銅選取準星環
+		# (a) 要衝底圖永遠保留繪製；金色十字羅盤選框僅跟隨當前選中我方船隊即時位置
 		if not is_port:
 			var norm_ring: Texture2D = _tex_wp_normal if _tex_wp_normal != null else _assets.get_texture("Map_Node_Waypoint_Normal")
 			var nsz := Vector2(wp_base_px, wp_base_px)
-			var wp_alpha: float = 1.0 if (show_active_ring or is_hovered) else wp_normal_alpha
+			var wp_alpha: float = 1.0 if (show_compass_ring or is_hovered or is_selected) else wp_normal_alpha
 			draw_texture_rect(norm_ring, Rect2(pos - nsz * 0.5, nsz), false, Color(1.0, 1.0, 1.0, wp_alpha))
-		if show_active_ring:
+		if show_compass_ring:
 			var active_ring: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
 			var ring_px: float = port_active_ring_px if is_port else wp_active_ring_px
 			var ring_sz := Vector2(ring_px, ring_px)
-			var ring_tint := Color(1.0, 1.0, 1.0, 1.0) if has_player else Color(0.95, 0.85, 0.65, 0.90)
-			draw_texture_rect(active_ring, Rect2(pos - ring_sz * 0.5, ring_sz), false, ring_tint)
+			draw_texture_rect(active_ring, Rect2(pos - ring_sz * 0.5, ring_sz), false, Color(1.0, 0.94, 0.76, 0.96))
 
-		# (b) 港口 Lv1–Lv5 地標、水彩接觸影與急單朱紅小印
+		# (b) 港口 Lv1–Lv5 放大地標（視覺質心死鎖 pos，墊柔和暖宣微亮襯底＋水彩接觸影，拔除黃圈與同心環）
 		if is_port:
 			var tier: int = _session.get_port_tier(nid)
 			var port_tex: Texture2D = _assets.get_port_texture(tier)
 			var psz := Vector2(port_marker_px, port_marker_px)
-			var port_offset := Vector2(-20.0, -18.0) if has_player else Vector2(0.0, -4.0)
-			var port_center: Vector2 = pos + port_offset
-			var halo_r: float = psz.x * HALO_RADIUS_RATIO
-			var bronze_c: Color = _assets.color_of("bronze_gold")
-			draw_circle(port_center, halo_r, Color(bronze_c.r, bronze_c.g, bronze_c.b, HALO_FILL_ALPHA))
-			draw_arc(port_center, halo_r, 0.0, TAU, 36, Color(bronze_c.r, bronze_c.g, bronze_c.b, HALO_RING_ALPHA), HALO_RING_WIDTH_PX, true)
-			if nid == _session.player_home_port_id():
-				draw_arc(port_center, halo_r + HOME_RING_GAP_PX, 0.0, TAU, 36, Color(seal_bg_c.r, seal_bg_c.g, seal_bg_c.b, IDENTITY_RING_ALPHA), HALO_RING_WIDTH_PX, true)
-			if _own_warehouse_port_ids.has(nid):
-				var jade_c: Color = _assets.color_of("bead_jade")
-				draw_arc(port_center, halo_r + WAREHOUSE_RING_GAP_PX, 0.0, TAU, 36, Color(jade_c.r, jade_c.g, jade_c.b, IDENTITY_RING_ALPHA), HALO_RING_WIDTH_PX, true)
-			if hov_k > 0.01:
-				draw_arc(port_center, halo_r + HOVER_RING_GAP_PX, 0.0, TAU, 40, Color(cart_sel_bd.r, cart_sel_bd.g, cart_sel_bd.b, hov_k), HOVER_RING_WIDTH_PX, true)
 			var psz_s: Vector2 = psz * (1.0 + HOVER_ICON_SCALE_GAIN * hov_k)
-			_draw_ellipse_shadow(port_center + Vector2(0.0, psz_s.y * 0.30), psz_s.x * 0.36, psz_s.y * 0.12, contact_shadow_c)
-			draw_texture_rect(port_tex, Rect2(port_center - psz_s * 0.5, psz_s), false)
-			if _urgent_port_ids.has(nid):
-				var seal_rect := Rect2(Vector2(roundf(port_center.x + 12.0), roundf(port_center.y - 34.0)), Vector2(36.0, 18.0))
-				_urgent_seal_rects[nid] = seal_rect
-				draw_rect(Rect2(seal_rect.position + Vector2(2.0, 2.0), seal_rect.size), pill_shadow_c, true)
-				draw_rect(seal_rect, seal_bg_c, true)
-				draw_rect(seal_rect, seal_bd_c, false, 1.2)
-				draw_string(
-					_tb.bold_font(),
-					seal_rect.position + Vector2(6.0, 13.0),
-					"急單",
-					HORIZONTAL_ALIGNMENT_LEFT,
-					-1.0,
-					11,
-					seal_fg_c
-				)
+			var c_idx: int = clampi(tier - 1, 0, PORT_CENTROID_OFFSETS_NORM.size() - 1)
+			var c_off: Vector2 = PORT_CENTROID_OFFSETS_NORM[c_idx]
+			var draw_center: Vector2 = pos - Vector2(c_off.x * psz_s.x, c_off.y * psz_s.y)
+			_draw_warm_paper_halo(pos, psz_s.x * WARM_HALO_RADIUS_RATIO)
+			_draw_ellipse_shadow(pos + Vector2(0.0, psz_s.y * 0.22), psz_s.x * 0.34, psz_s.y * 0.11, contact_shadow_c)
+			draw_texture_rect(port_tex, Rect2(draw_center - psz_s * 0.5, psz_s), false)
 
 		# (c) 停港船隊渲染（在航船隊改於下方 3a 依 TrackPoint 精確像素座標繪製，避免重複殘影）
 		var p_docked: Array = []
@@ -773,20 +778,21 @@ func _draw() -> void:
 				m_docked.append(mf_inst)
 		if not p_docked.is_empty():
 			var extra_cnt: int = mini(MULTI_PLAYER_GHOST_LIMIT, p_docked.size() - 1)
+			var p_anchor: Vector2 = (pos + DOCKED_FLAGSHIP_OFFSET) if is_port else pos
 			for g_i in range(extra_cnt, 0, -1):
 				var gfl: Fleet.FleetInstance = p_docked[g_i]
 				var g_stype: String = String(gfl.ships[0]["ship_type_id"])
 				var g_tex: Texture2D = _assets.get_ship_texture(g_stype)
 				var g_sz := Vector2(SHIP_BASE_PX * 0.72, SHIP_BASE_PX * 0.72)
-				var g_pos := pos + Vector2(16.0 * float(g_i), -10.0 * float(g_i))
+				var g_pos := p_anchor + Vector2(14.0 * float(g_i), -10.0 * float(g_i))
 				draw_texture_rect(g_tex, Rect2(g_pos - g_sz * 0.5, g_sz), false, Color(1.0, 1.0, 1.0, 0.55))
 
 			var flag_fl: Fleet.FleetInstance = p_docked[0]
 			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"])
 			var flag_tex: Texture2D = _assets.get_ship_texture(flag_stype)
 			var flag_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
-			_draw_ellipse_shadow(pos + Vector2(0.0, flag_sz.y * 0.30), flag_sz.x * 0.34, flag_sz.y * 0.11, contact_shadow_c)
-			var flag_rect := Rect2(pos - flag_sz * 0.5, flag_sz)
+			_draw_ellipse_shadow(p_anchor + Vector2(0.0, flag_sz.y * 0.30), flag_sz.x * 0.34, flag_sz.y * 0.11, contact_shadow_c)
+			var flag_rect := Rect2(p_anchor - flag_sz * 0.5, flag_sz)
 			draw_texture_rect(flag_tex, flag_rect, false)
 			_player_ship_hit_rects.append({"node_id": nid, "fleet_id": flag_fl.fleet_id, "rect": flag_rect})
 		elif not m_docked.is_empty():
@@ -794,12 +800,12 @@ func _draw() -> void:
 			var ai_stype: String = String(ai_fl.ships[0]["ship_type_id"])
 			var ai_tex: Texture2D = _assets.get_ship_texture(ai_stype)
 			var ai_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
-			var ai_offset := Vector2(22.0, 8.0) if is_port else Vector2.ZERO
+			var ai_offset := Vector2(30.0, 12.0) if is_port else Vector2.ZERO
 			var ai_center: Vector2 = pos + ai_offset
 			_draw_ellipse_shadow(ai_center + Vector2(0.0, ai_sz.y * 0.30), ai_sz.x * 0.32, ai_sz.y * 0.10, contact_shadow_c)
 			draw_texture_rect(ai_tex, Rect2(ai_center - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
 
-		# (d) 明代古籍籤條港名／要衝銘牌（要衝縮小一階且推離選取準星環外徑至少 8px 淨空）
+		# (d) 明代古籍籤條港名／要衝銘牌（狀態印章圖示掛載於城名木牌右上側）
 		var label_str: String = _session.node_name_zh(nid)
 		var font: Font = _tb.bold_font() if is_port else _tb.body_font()
 		var lbl_fs: int = port_label_font_px if is_port else wp_label_font_px
@@ -807,11 +813,11 @@ func _draw() -> void:
 		var pill_h: float = 25.0 if is_port else wp_label_h_px
 		var pill_pad_x: float = 18.0 if is_port else wp_label_pad_x_px
 		var pill_sz := Vector2(roundf(txt_sz.x + pill_pad_x), pill_h)
-		var wp_outer_r: float = (wp_active_ring_px if show_active_ring else wp_base_px) * 0.5
+		var wp_outer_r: float = (wp_active_ring_px if show_compass_ring else wp_base_px) * 0.5
 		var pill_y: float = roundf(pos.y + port_label_off_y) if is_port else roundf(pos.y + wp_outer_r + wp_ring_clearance_px)
 		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), pill_y)
 		var pill_rect := Rect2(pill_pos, pill_sz)
-		var is_lit: bool = (is_selected or is_hovered)
+		var is_lit: bool = (is_selected or is_hovered or is_route_dest)
 
 		if is_port and (is_hovered or is_leaving):
 			hovered_overlays.append({
@@ -833,41 +839,48 @@ func _draw() -> void:
 			draw_rect(inner_rect, Color(0.56, 0.43, 0.22, 0.85) if is_lit else cart_inner, false, 1.0)
 			var text_baseline_y: float = pill_pos.y + roundf((pill_h + float(lbl_fs)) * 0.5 - 2.0)
 			draw_string(font, Vector2(pill_pos.x + roundf(pill_pad_x * 0.5), text_baseline_y), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs, cart_sel_fg if is_lit else ink_c)
+			if is_port:
+				_draw_plaque_status_icons(nid, pill_rect, 1.0, pill_shadow_c)
 
-		# (e) 雙軌船牌：港口軌道 1 常駐我方金牌；軌道 2（他方商船／海寇）僅懸停或點選時於固定位置展開
+		# (e) 動態緊湊垂直堆疊船牌（依 我方 → 商船 → 海寇 順序，僅渲染數量 > 0 且絕不留空白斷層）
 		var ivory_fg: Color = _assets.color_of("hud_text_ivory")
 		var gold_fg: Color = _assets.color_of("hud_silver_gold")
 		var player_entry: Dictionary = {"kind": "player", "tex": "UI_Badge_Fleet_Player", "text": "我方（%d）" % p_fleets.size(), "fg": gold_fg, "h": BADGE_PLAYER_H_PX, "fs": 13, "bold": true}
 		var merchant_entry: Dictionary = {"kind": "merchant", "tex": "UI_Badge_Fleet_Merchant", "text": "商船（%d）" % m_fleets.size(), "fg": ivory_fg, "h": BADGE_MERCHANT_H_PX, "fs": 12, "bold": false}
 		var hostile_entry: Dictionary = {"kind": "hostile", "tex": "UI_Badge_Fleet_Hostile", "text": "海寇（%d）" % h_fleets.size(), "fg": ivory_fg, "h": BADGE_HOSTILE_H_PX, "fs": 13, "bold": true}
-		var track_top_y: float = roundf(pill_pos.y + pill_sz.y + BADGE_ROW_GAP_PX)
+		var cur_top_y: float = roundf(pill_pos.y + pill_sz.y + BADGE_ROW_GAP_PX)
 		if is_port:
+			var stacked_rows: Array = []
 			if not p_fleets.is_empty():
-				_draw_badge_row(nid, pos.x, [player_entry], roundf(track_top_y + BADGE_PLAYER_H_PX * 0.5), 1.0, true, pill_shadow_c)
-			var row2: Array = []
-			if _live_port_ids.has(nid):
-				if not m_fleets.is_empty():
-					row2.append(merchant_entry)
-				if not h_fleets.is_empty():
-					row2.append(hostile_entry)
+				stacked_rows.append({"entry": player_entry, "alpha": 1.0, "slide": 0.0, "hit": true})
 			var row2_k: float = maxf(hov_k, 1.0 if is_selected else 0.0)
-			if not row2.is_empty():
-				var row2_cy: float = roundf(track_top_y + BADGE_PLAYER_H_PX + BADGE_TRACK_GAP_PX + BADGE_HOSTILE_H_PX * 0.5)
-				if row2_k > 0.02:
-					_draw_badge_row(nid, pos.x, row2, row2_cy + (1.0 - row2_k) * -BADGE_ROW2_SLIDE_PX, row2_k, row2_k >= 0.99, pill_shadow_c)
-				if is_hovered:
-					var keep_bottom: float = row2_cy + BADGE_HOSTILE_H_PX * 0.5 + HOVER_KEEP_PAD_PX
-					_hover_keep_rect = Rect2(Vector2(pos.x - HOVER_KEEP_HALF_W_PX, pill_pos.y - HOVER_KEEP_PAD_PX), Vector2(HOVER_KEEP_HALF_W_PX * 2.0, keep_bottom - pill_pos.y + HOVER_KEEP_PAD_PX))
+			if _live_port_ids.has(nid) and row2_k > 0.02:
+				if not m_fleets.is_empty():
+					stacked_rows.append({"entry": merchant_entry, "alpha": row2_k, "slide": (1.0 - row2_k) * -BADGE_ROW2_SLIDE_PX, "hit": row2_k >= 0.99})
+				if not h_fleets.is_empty():
+					stacked_rows.append({"entry": hostile_entry, "alpha": row2_k, "slide": (1.0 - row2_k) * -BADGE_ROW2_SLIDE_PX, "hit": row2_k >= 0.99})
+			for sr_v in stacked_rows:
+				var sr: Dictionary = sr_v as Dictionary
+				var ent: Dictionary = sr["entry"] as Dictionary
+				var rh: float = float(ent["h"])
+				_draw_badge_row(nid, pos.x, [ent], roundf(cur_top_y + rh * 0.5) + float(sr["slide"]), float(sr["alpha"]), bool(sr["hit"]), pill_shadow_c)
+				cur_top_y += rh + BADGE_TRACK_GAP_PX
+			if is_hovered and not stacked_rows.is_empty():
+				var keep_bottom: float = cur_top_y - BADGE_TRACK_GAP_PX + HOVER_KEEP_PAD_PX
+				_hover_keep_rect = Rect2(Vector2(pos.x - HOVER_KEEP_HALF_W_PX, pill_pos.y - HOVER_KEEP_PAD_PX), Vector2(HOVER_KEEP_HALF_W_PX * 2.0, keep_bottom - pill_pos.y + HOVER_KEEP_PAD_PX))
 		else:
-			var flat: Array = []
+			var wp_rows: Array = []
 			if not p_fleets.is_empty():
-				flat.append(player_entry)
+				wp_rows.append(player_entry)
 			if not m_fleets.is_empty() and (is_hovered or is_selected):
-				flat.append(merchant_entry)
+				wp_rows.append(merchant_entry)
 			if not h_fleets.is_empty():
-				flat.append(hostile_entry)
-			if not flat.is_empty():
-				_draw_badge_row(nid, pos.x, flat, roundf(track_top_y + BADGE_PLAYER_H_PX * 0.5), 1.0, true, pill_shadow_c)
+				wp_rows.append(hostile_entry)
+			for wp_ent_v in wp_rows:
+				var wp_ent: Dictionary = wp_ent_v as Dictionary
+				var wrh: float = float(wp_ent["h"])
+				_draw_badge_row(nid, pos.x, [wp_ent], roundf(cur_top_y + wrh * 0.5), 1.0, true, pill_shadow_c)
+				cur_top_y += wrh + BADGE_TRACK_GAP_PX
 
 		# (f) F12 座標校準框線
 		if _calibration_mode:
@@ -964,10 +977,10 @@ func _draw() -> void:
 		var p_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
 		var p_rect := Rect2(p_pos - p_sz * 0.5, p_sz)
 		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
-		var active_ring_t: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
-		var r_scale: float = 1.25 if fid_p == _selected_fleet_id else 1.12
-		var r_sz := Vector2(p_sz.x * r_scale, p_sz.y * r_scale)
-		draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96 if fid_p == _selected_fleet_id else 0.76))
+		if fid_p == _selected_fleet_id:
+			var active_ring_t: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
+			var r_sz := Vector2(p_sz.x * 1.25, p_sz.y * 1.25)
+			draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96))
 		if p_tex != null:
 			if p_flip:
 				draw_set_transform(p_pos, 0.0, Vector2(-1.0, 1.0))
@@ -992,7 +1005,7 @@ func _draw() -> void:
 		var pp_node: String = String(pp["node_id"])
 		if not _node_positions.has(pp_node):
 			continue
-		var pp_is_sel: bool = (pp_node == _selected_node_id or pp_node == _transient_node_id)
+		var pp_is_sel: bool = (not sel_fleet_is_sailing and pp_node == sel_fleet_docked_nid)
 		var pp_r: float = (wp_active_ring_px if pp_is_sel else wp_base_px) * 0.5
 		_draw_pirate_patrol_badge(_node_positions[pp_node] as Vector2, "海寇（%d）" % int(pp["ship_count"]), pp_r + wp_ring_clearance_px + BADGE_HOSTILE_H_PX)
 	var combat_tex: Texture2D = _assets.get_texture("UI_Icon_Fleet_Combat")
@@ -1060,6 +1073,7 @@ func _draw() -> void:
 		var h_inner := Rect2(h_pos + Vector2(2.0, 2.0), h_sz - Vector2(4.0, 4.0))
 		draw_rect(h_inner, Color(0.56, 0.43, 0.22, 0.85) if h_lit else cart_inner, false, 1.0)
 		draw_string(h_font, h_pos + Vector2(9.0, 18.0), h_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, cart_sel_fg if h_lit else ink_c)
+		_draw_plaque_status_icons(h_nid, h_rect, 1.0, pill_shadow_c)
 
 
 func _draw_badge_row(nid: String, center_x: float, entries: Array, row_center_y: float, alpha: float, register_hits: bool, shadow_c: Color) -> void:
@@ -1117,4 +1131,36 @@ func _draw_ellipse_shadow(center: Vector2, rx: float, ry: float, col: Color) -> 
 		var ang: float = TAU * float(i) / float(SEGMENTS)
 		pts[i] = center + Vector2(cos(ang) * rx, sin(ang) * ry)
 	draw_colored_polygon(pts, col)
+
+
+## 柔和暖熟宣紙微亮托底暈（無硬邊圓環、無黃圈）
+func _draw_warm_paper_halo(center: Vector2, radius: float) -> void:
+	draw_circle(center, radius * 1.18, Color(WARM_HALO_COLOR.r, WARM_HALO_COLOR.g, WARM_HALO_COLOR.b, 0.14))
+	draw_circle(center, radius * 0.88, Color(WARM_HALO_COLOR.r, WARM_HALO_COLOR.g, WARM_HALO_COLOR.b, 0.24))
+	draw_circle(center, radius * 0.58, Color(WARM_HALO_COLOR.r, WARM_HALO_COLOR.g, WARM_HALO_COLOR.b, 0.30))
+
+
+## 於城名木牌右上側掛載微型器物印章圖示（已設商棧、港口急單、本號主政），並註冊急單懸停熱區
+func _draw_plaque_status_icons(nid: String, pill_rect: Rect2, alpha: float, shadow_c: Color) -> void:
+	var icons: Array = []
+	if _own_warehouse_port_ids.has(nid) and _tex_icon_warehouse != null:
+		icons.append({"id": "warehouse", "tex": _tex_icon_warehouse})
+	if _urgent_port_ids.has(nid) and _tex_icon_urgent != null:
+		icons.append({"id": "urgent", "tex": _tex_icon_urgent})
+	if _governor_port_ids.has(nid) and _tex_icon_governor != null:
+		icons.append({"id": "governor", "tex": _tex_icon_governor})
+	if icons.is_empty():
+		return
+	var ic_sz := Vector2(PLAQUE_ICON_PX, PLAQUE_ICON_PX)
+	var start_x: float = roundf(pill_rect.position.x + pill_rect.size.x - PLAQUE_ICON_PX * 0.45)
+	var ic_y: float = roundf(pill_rect.position.y - PLAQUE_ICON_PX * 0.55)
+	var tint := Color(1.0, 1.0, 1.0, alpha)
+	for i in range(icons.size()):
+		var item: Dictionary = icons[i] as Dictionary
+		var ir := Rect2(Vector2(start_x + float(i) * (PLAQUE_ICON_PX + PLAQUE_ICON_GAP_PX), ic_y), ic_sz)
+		draw_circle(ir.get_center() + Vector2(1.0, 1.0), PLAQUE_ICON_PX * 0.52, Color(shadow_c.r, shadow_c.g, shadow_c.b, shadow_c.a * 0.85 * alpha))
+		draw_circle(ir.get_center(), PLAQUE_ICON_PX * 0.54, Color(0.957, 0.929, 0.871, 0.86 * alpha))
+		draw_texture_rect(item["tex"] as Texture2D, ir, false, tint)
+		if String(item["id"]) == "urgent":
+			_urgent_seal_rects[nid] = ir
 

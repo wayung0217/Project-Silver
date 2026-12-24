@@ -1558,7 +1558,9 @@ func _update_urgent_hover_card(port_id: String) -> void:
 			lbl.visible = true
 		else:
 			lbl.visible = false
-	_urgent_card.reset_size()
+	var vp_u: Vector2 = get_viewport_rect().size
+	var max_uh: float = maxf(220.0, vp_u.y * 0.55) if vp_u.y > 0.0 else 420.0
+	_urgent_card.fit_compact_to_width(float(URGENT_CARD_W_PX), max_uh)
 	_place_urgent_card(port_id)
 	_urgent_card.visible = true
 	if UIMotion.is_instant():
@@ -1571,9 +1573,8 @@ func _update_urgent_hover_card(port_id: String) -> void:
 
 func _place_urgent_card(port_id: String) -> void:
 	var vp: Vector2 = get_viewport_rect().size
-	var sz: Vector2 = _urgent_card.get_combined_minimum_size()
-	sz.x = maxf(sz.x, float(URGENT_CARD_W_PX))
-	_urgent_card.size = sz
+	var max_uh: float = maxf(220.0, vp.y * 0.55) if vp.y > 0.0 else 420.0
+	var sz: Vector2 = _urgent_card.fit_compact_to_width(float(URGENT_CARD_W_PX), max_uh)
 	var seal_rect: Rect2 = _map_canvas.urgent_seal_rect_of(port_id)
 	var xf: Transform2D = _map_canvas.get_global_transform_with_canvas()
 	var top_center: Vector2 = xf * (seal_rect.position + Vector2(seal_rect.size.x * 0.5, 0.0))

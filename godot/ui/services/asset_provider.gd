@@ -477,9 +477,9 @@ func build_configured_stylebox(
 	var variants_dict: Variant = entry.get("variants", null)
 	if not variant.is_empty() and variants_dict is Dictionary and (variants_dict as Dictionary).has(variant):
 		cfg_src = (variants_dict as Dictionary)[variant] as Dictionary
-		tex = get_prescaled_ui_texture(key, int(cfg_src.get("w", entry.get("width", 128))), int(cfg_src.get("h", entry.get("height", 64))))
+		tex = get_prescaled_ui_texture(key, int(cfg_src.get("w", entry.get("width", 128))), int(cfg_src.get("h", entry.get("height", 64))), false)
 	elif entry.has("prescale_width") and entry.has("prescale_height"):
-		tex = get_prescaled_ui_texture(key, int(entry["prescale_width"]), int(entry["prescale_height"]))
+		tex = get_prescaled_ui_texture(key, int(entry["prescale_width"]), int(entry["prescale_height"]), false)
 	else:
 		tex = get_texture(key)
 
@@ -690,22 +690,26 @@ func _finalize_loaded_texture(src_tex: Texture2D, entry: Dictionary) -> Texture2
 		img.decompress()
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
-	img.generate_mipmaps()
+	var is_sliced_ui: bool = entry.has("slice_margins") or entry.has("slice_margin")
+	if is_sliced_ui:
+		img.clear_mipmaps()
+	else:
+		img.generate_mipmaps()
 	var out_tex: ImageTexture = ImageTexture.create_from_image(img)
 	out_tex.resource_name = key
 	return out_tex
 
 
-func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Texture2D:
+func get_prescaled_ui_texture(key: String, target_w: int, target_h: int, use_mipmaps: bool = true) -> Texture2D:
 	var w: int = maxi(1, target_w)
 	var h: int = maxi(1, target_h)
-	var cache_key: String = "%s_%dx%d" % [key, w, h]
+	var cache_key: String = "%s_%dx%d_%s" % [key, w, h, "m" if use_mipmaps else "nm"]
 	if _scaled_ui_textures.has(cache_key):
 		return _scaled_ui_textures[cache_key] as Texture2D
 	var base_tex: Texture2D = get_texture(key)
 	if base_tex == null:
 		return null
-	if base_tex.get_width() == w and base_tex.get_height() == h:
+	if use_mipmaps and base_tex.get_width() == w and base_tex.get_height() == h:
 		_scaled_ui_textures[cache_key] = base_tex
 		return base_tex
 	var raw_img: Image = base_tex.get_image()
@@ -716,8 +720,11 @@ func get_prescaled_ui_texture(key: String, target_w: int, target_h: int) -> Text
 		img.decompress()
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
-	img.resize(w, h, Image.INTERPOLATE_LANCZOS)
-	img.generate_mipmaps()
+	img.clear_mipmaps()
+	if img.get_width() != w or img.get_height() != h:
+		img.resize(w, h, Image.INTERPOLATE_LANCZOS)
+	if use_mipmaps:
+		img.generate_mipmaps()
 	var scaled_tex: ImageTexture = ImageTexture.create_from_image(img)
 	scaled_tex.resource_name = key
 	_scaled_ui_textures[cache_key] = scaled_tex
@@ -757,7 +764,6 @@ func get_recessed_parchment_slot_texture() -> Texture2D:
 					clampf(base_c.b + grain - 0.002, 0.0, 1.0),
 					1.0
 				))
-	img.generate_mipmaps()
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	tex.resource_name = "Surface_Recessed_Parchment_Slot"
 	_recessed_parchment_slot_tex = tex
@@ -793,7 +799,6 @@ func get_parchment_popup_texture() -> Texture2D:
 					clampf(base_c.b + grain - 0.002, 0.0, 1.0),
 					1.0
 				))
-	img.generate_mipmaps()
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	tex.resource_name = "Surface_Parchment_Popup"
 	_parchment_popup_tex = tex

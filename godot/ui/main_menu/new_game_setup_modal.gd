@@ -74,6 +74,7 @@ var _ship_buttons: Dictionary = {}
 var _ship_card_panels: Dictionary = {}
 var _shallow_warning_panel: PanelContainer = null
 var _shallow_warning_lbl: Label = null
+var _shallow_warning_active: bool = false
 var _seed_edit: LineEdit = null
 var _seed_range_lbl: Label = null
 var _error_lbl: Label = null
@@ -169,10 +170,13 @@ func _build_ui() -> void:
 	cols.add_theme_constant_override("separation", 18)
 	_root_vbox.add_child(cols)
 
-	# 左欄：商號名諱 ＋ 十八港開局母港與預覽
+	# 左欄：商號名諱 ＋ 十八港開局母港與預覽（鎖定固定欄寬，切換 18 港 0 px 跳動）
 	var left_col := VBoxContainer.new()
+	left_col.name = "SetupLeftColumn"
 	left_col.custom_minimum_size = Vector2(COL_LEFT_WIDTH, 0.0)
+	left_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.clip_contents = true
 	left_col.add_theme_constant_override("separation", 8)
 	cols.add_child(left_col)
 
@@ -243,7 +247,7 @@ func _build_ui() -> void:
 	left_col.add_child(preview_card)
 
 	var pv_vb := VBoxContainer.new()
-	pv_vb.add_theme_constant_override("separation", 8)
+	pv_vb.add_theme_constant_override("separation", 10)
 	preview_card.add_child(pv_vb)
 
 	var pv_top := HBoxContainer.new()
@@ -297,22 +301,25 @@ func _build_ui() -> void:
 
 	var sp_tile := PanelContainer.new()
 	sp_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp_tile.custom_minimum_size = Vector2(0.0, 68.0)
 	sp_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
 	pv_vb.add_child(sp_tile)
 	var sp_vb := VBoxContainer.new()
 	sp_vb.add_theme_constant_override("separation", 6)
 	sp_tile.add_child(sp_vb)
 	var sp_cap := Label.new()
-	sp_cap.text = "特產物資"
+	sp_cap.text = "特產物資（懸停圖示察看品名）"
 	sp_cap.add_theme_font_size_override("font_size", 12)
 	sp_cap.add_theme_color_override("font_color", INK_SUB)
 	sp_vb.add_child(sp_cap)
 	_port_specs_flow = HBoxContainer.new()
-	_port_specs_flow.add_theme_constant_override("separation", 12)
+	_port_specs_flow.custom_minimum_size = Vector2(0.0, SPEC_ICON_SIZE + 10.0)
+	_port_specs_flow.add_theme_constant_override("separation", 8)
 	sp_vb.add_child(_port_specs_flow)
 
 	var wh_note := Label.new()
 	wh_note.text = "註：開局將於選定母港免費設立本號初始商棧"
+	wh_note.custom_minimum_size = Vector2(0.0, 20.0)
 	wh_note.add_theme_font_size_override("font_size", 12)
 	wh_note.add_theme_color_override("font_color", INK_PROFIT)
 	pv_vb.add_child(wh_note)
@@ -340,7 +347,7 @@ func _build_ui() -> void:
 		btn_p.name = "BtnPreset_%s" % pid
 		btn_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn_p.custom_minimum_size = Vector2(0.0, 42.0)
-		btn_p.text = "%s\n%s兩 · %s" % [
+		btn_p.text = "%s\n%s兩　%s" % [
 			String(pr["name_zh"]),
 			GameSession._insert_commas(String(pr["starting_silver"])),
 			s_short,
@@ -492,10 +499,12 @@ func _build_ui() -> void:
 		cvb.add_child(pick_btn)
 		_ship_buttons[st_id] = pick_btn
 
-	# 深船配淺港即時暗朱紅駁船警示牌
+	# 深船配淺港即時暗朱紅駁船警示牌（固定預留高度，切換港口／船型 0 px 跳動）
 	_shallow_warning_panel = PanelContainer.new()
 	_shallow_warning_panel.name = "ShallowPortWarningBanner"
-	_shallow_warning_panel.visible = false
+	_shallow_warning_panel.custom_minimum_size = Vector2(0.0, 48.0)
+	_shallow_warning_panel.visible = true
+	_shallow_warning_panel.modulate.a = 0.0
 	_shallow_warning_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(1.0, 0.94, 0.91, 1.0)))
 	right_col.add_child(_shallow_warning_panel)
 
@@ -573,7 +582,9 @@ func _build_ui() -> void:
 
 	_error_lbl = Label.new()
 	_error_lbl.name = "SetupErrorLabel"
-	_error_lbl.visible = false
+	_error_lbl.custom_minimum_size = Vector2(0.0, 22.0)
+	_error_lbl.visible = true
+	_error_lbl.text = ""
 	_error_lbl.add_theme_font_override("font", _tb.bold_font())
 	_error_lbl.add_theme_font_size_override("font_size", 14)
 	_error_lbl.add_theme_color_override("font_color", INK_LOSS)
@@ -832,7 +843,7 @@ func _refresh_port_preview() -> void:
 	var tier: int = int(pd.get("initial_tier", 1))
 	_port_preview_icon.texture = _assets.get_port_texture(tier)
 	var local_polity: String = String(pd.get("local_polity_label", pd.get("gov_name_zh", "")))
-	_port_preview_title.text = "%s · %s" % [String(pd["name_zh"]), local_polity] if not local_polity.is_empty() else String(pd["name_zh"])
+	_port_preview_title.text = String(pd["name_zh"])
 	if _port_circle_lbl != null:
 		_port_circle_lbl.text = String(pd.get("trade_circle_name_zh", ""))
 	_port_preview_metrics.text = "%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))
@@ -858,33 +869,29 @@ func _refresh_port_preview() -> void:
 	else:
 		for sg_v in specs:
 			var sg: Dictionary = sg_v as Dictionary
-			var chip := HBoxContainer.new()
-			chip.add_theme_constant_override("separation", 6)
-			_port_specs_flow.add_child(chip)
+			var sp_name: String = String(sg["name_zh"])
 			var slot := PanelContainer.new()
 			slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			slot.tooltip_text = "本港特產：%s" % sp_name
 			slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(5, 5))
 			var gtex := TextureRect.new()
 			gtex.texture = _assets.get_good_texture(String(sg["good_id"]))
 			gtex.custom_minimum_size = Vector2(SPEC_ICON_SIZE, SPEC_ICON_SIZE)
 			gtex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			gtex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			gtex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			gtex.add_to_group("ui_decorative")
 			slot.add_child(gtex)
-			chip.add_child(slot)
-			var g_lbl := Label.new()
-			g_lbl.text = String(sg["name_zh"])
-			g_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			g_lbl.add_theme_font_size_override("font_size", 13)
-			g_lbl.add_theme_color_override("font_color", INK_DARK)
-			chip.add_child(g_lbl)
+			_port_specs_flow.add_child(slot)
 
 
 func _refresh_shallow_warning() -> void:
 	var pd: Dictionary = _ports_by_id.get(_selected_port_id, {}) as Dictionary
 	var sd: Dictionary = _ships_by_id.get(_selected_ship_id, {}) as Dictionary
 	var show_warn: bool = String(sd.get("draft_class", "")) == "deep" and String(pd.get("harbor_depth", "")) == "shallow"
-	_shallow_warning_panel.visible = show_warn
+	_shallow_warning_active = show_warn
+	_shallow_warning_panel.visible = true
+	_shallow_warning_panel.modulate.a = 1.0 if show_warn else 0.0
 	if show_warn:
 		var ship_short: String = String(sd.get("name_zh", _selected_ship_id)).split("（")[0]
 		_shallow_warning_lbl.text = "注意：%s屬深吃水大船，進出淺水母港每次須額外停泊 %d 小時並繳納淺港駁船費（%s 兩/艙格）" % [
@@ -892,12 +899,14 @@ func _refresh_shallow_warning() -> void:
 			_lighterage_extra_ticks,
 			_lighterage_fee_text,
 		]
+	else:
+		_shallow_warning_lbl.text = ""
 
 
 func _set_error(msg: String) -> void:
 	if _error_lbl != null:
 		_error_lbl.text = msg
-		_error_lbl.visible = not msg.is_empty()
+		_error_lbl.visible = true
 
 
 func _clear_error() -> void:
@@ -913,7 +922,7 @@ func get_port_buttons() -> Dictionary:
 
 
 func is_shallow_warning_visible() -> bool:
-	return _shallow_warning_panel != null and _shallow_warning_panel.visible
+	return _shallow_warning_active
 
 
 func shallow_warning_text() -> String:

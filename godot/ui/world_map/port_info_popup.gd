@@ -103,6 +103,8 @@ func _build_ui() -> void:
 	offset_right = px + pw
 	offset_bottom = py
 	custom_minimum_size = Vector2(pw, 0.0)
+	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_theme_stylebox_override("panel", _make_popup_frame_style())
 	_card_sb = _make_stat_card_style()
@@ -262,6 +264,7 @@ func _ensure_fleet_static_nodes() -> void:
 		_fleet_fog_lbl.name = "FogOfWarHintLabel"
 		_fleet_fog_lbl.text = "須派船停泊或設棧方可探明港情"
 		_fleet_fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_fleet_fog_lbl.custom_minimum_size.x = maxf(160.0, float(_assets.port_popup_width()) - float(POPUP_PAD_PX) * 2.0)
 		_fleet_fog_lbl.add_theme_font_size_override("font_size", 13)
 		_fleet_fog_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_fleet_fog_lbl.visible = false

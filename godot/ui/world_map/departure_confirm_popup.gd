@@ -184,7 +184,9 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 
 	UIMotion.sync_button_state(_btn_confirm)
 	visible = true
-	_frame_panel.reset_size()
+	var vp_h: float = get_viewport_rect().size.y
+	var max_popup_h: float = maxf(240.0, vp_h * 0.65) if vp_h > 0.0 else 460.0
+	_frame_panel.fit_compact_to_width(float(POPUP_W_PX), max_popup_h)
 	place_above_anchor(anchor_screen)
 	UIMotion.open_modal(_frame_panel, null, UIMotion.is_instant())
 
@@ -194,9 +196,8 @@ func place_above_anchor(anchor_screen: Vector2) -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		return
-	var sz: Vector2 = _frame_panel.get_combined_minimum_size()
-	sz.x = maxf(sz.x, float(POPUP_W_PX))
-	_frame_panel.size = sz
+	var max_popup_h: float = maxf(240.0, vp.y * 0.65)
+	var sz: Vector2 = _frame_panel.fit_compact_to_width(float(POPUP_W_PX), max_popup_h)
 	var right_limit: float = vp.x - float(_assets.fleet_sidebar_width()) - float(VIEWPORT_MARGIN_PX)
 	var top_limit: float = float(_assets.hud_topbar_height()) + float(VIEWPORT_MARGIN_PX)
 	var pos := Vector2.ZERO
