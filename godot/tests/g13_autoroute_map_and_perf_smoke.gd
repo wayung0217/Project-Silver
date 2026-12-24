@@ -154,8 +154,7 @@ func _run() -> void:
 	_assert_true(sum_cells <= cap_int, "一鍵買入當地特產總佔艙不可超過船艙容量 (sum=%d, cap=%d)" % [sum_cells, cap_int])
 
 	var sched_txt: String = _collect_texts(ar)
-	_assert_true(sched_txt.contains("格/件"), "排程買入列應標明單件體積 (格/件)")
-	_assert_true(sched_txt.contains("佔 ") and sched_txt.contains(" 格"), "排程買入列應標明佔艙格數")
+	_assert_true(sched_txt.contains("預估 ") and sched_txt.contains(" 件（") and sched_txt.contains(" 格）"), "排程買入列應標明「預估 X 件（Y 格）」")
 	_assert_true(not sched_txt.contains(".0 格"), "佔艙與體積不得出現 .0 假小數")
 
 	# 切到站 2（長崎）測「一鍵加入非特產」

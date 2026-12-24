@@ -157,7 +157,7 @@ func _run() -> void:
 	var acts_sel: Array = ((snap["stops"] as Array)[1] as Dictionary)["actions"] as Array
 	var b_act: Dictionary = acts_sel[0] as Dictionary
 	_assert_true(not bool(b_act.get("unlimited_qty", true)), "新增買入預設應為限量而非不限量")
-	_assert_true(int(b_act.get("qty_units", 0)) >= 15 and int(b_act.get("qty_units", 0)) <= 30, "預設買入量應介於 15..30 件")
+	_assert_true(String(b_act.get("mode", "")) == "AUTO", "新增買入預設應為 AUTO 動態算量模式")
 	ar_modal.call("_quick_sell_goods", ["salt"])
 	var snap2: Dictionary = ar_modal.get_draft_snapshot()
 	var acts_sel2: Array = ((snap2["stops"] as Array)[1] as Dictionary)["actions"] as Array

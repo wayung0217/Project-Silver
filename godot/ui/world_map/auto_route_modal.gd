@@ -454,7 +454,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_btn_smart_hold.add_theme_font_size_override("font_size", 14)
 	_btn_smart_hold.add_theme_constant_override("outline_size", 0)
 	_btn_smart_hold.add_theme_constant_override("h_separation", 4)
-	_btn_smart_hold.tooltip_text = "開啟時自動保留 5% 緩衝與後續站點保底艙位，避免大港吸乾小特產港艙容"
+	_btn_smart_hold.tooltip_text = "開啟中：計入中途賣貨騰出的空間，最多為後續高利潤站點保留彈性餘艙，本站其餘艙位優先裝滿每格最賺錢的貨品。"
 	UIMotion.attach_button_feedback(_btn_smart_hold)
 	UIMotion.set_button_sfx(_btn_smart_hold, "")
 	_btn_smart_hold.pressed.connect(_on_toggle_smart_hold_reserve)
@@ -762,10 +762,8 @@ func _build_tab_schedule(host: Control) -> void:
 	up_hdr.add_theme_constant_override("separation", 8)
 	sc_vb.add_child(up_hdr)
 	up_hdr.add_child(_make_label("市集買賣", 15, INK_DARK, true))
-	_lbl_cargo_est = _make_label("預估裝艙：0 / 0 格", 13, INK_SUB, true)
+	_lbl_cargo_est = _make_label("預估裝艙：0 / 0 格（滿載 0%）", 13, INK_SUB, true)
 	up_hdr.add_child(_lbl_cargo_est)
-	_lbl_cargo_warn = _make_label("", 12, INK_AMBER)
-	up_hdr.add_child(_lbl_cargo_warn)
 	var up_sp := Control.new()
 	up_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	up_hdr.add_child(up_sp)
@@ -773,6 +771,13 @@ func _build_tab_schedule(host: Control) -> void:
 	up_hdr.add_child(_btn_add_buy)
 	_btn_add_sell = _make_btn("BtnAddSell", "市場賣出", 94.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_SELL_TO_MARKET))
 	up_hdr.add_child(_btn_add_sell)
+
+	_lbl_cargo_warn = _make_label("", 12, INK_AMBER)
+	_lbl_cargo_warn.name = "CargoWarnLabel"
+	_lbl_cargo_warn.custom_minimum_size = Vector2(0.0, 20.0)
+	_lbl_cargo_warn.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_cargo_warn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc_vb.add_child(_lbl_cargo_warn)
 
 	_upper_zone_vbox = VBoxContainer.new()
 	_upper_zone_vbox.name = "UpperMarketZoneVBox"
@@ -1562,9 +1567,9 @@ func _sync_smart_hold_button_style() -> void:
 	_btn_smart_hold.add_theme_font_override("font", _tb.bold_font() if on else _tb.body_font())
 	_btn_smart_hold.icon = _assets.get_scaled_icon_texture("UI_Glyph_Check_Cinnabar", 14) if on else null
 	_btn_smart_hold.tooltip_text = (
-		"智慧留艙已開啟：自動保留 5% 緩衝與後續站點保底艙位，防止大港吸乾小特產港艙容"
+		"開啟中：計入中途賣貨騰出的空間，最多為後續高利潤站點保留彈性餘艙，本站其餘艙位優先裝滿每格最賺錢的貨品。"
 		if on else
-		"智慧留艙已關閉：本站「自動」買入／裝船不再為後續站點預留艙位"
+		"已關閉：本站剩餘艙位 100% 按每格淨利由高到低優先裝滿，不為後續站點預留空間。"
 	)
 
 
@@ -1574,6 +1579,21 @@ func _on_toggle_smart_hold_reserve() -> void:
 	AudioSvc.play_sfx_static("SFX_UI_Click")
 	_sync_smart_hold_button_style()
 	_refresh_estimate_bindings()
+
+
+func _update_cargo_est_bar(est_load_cells: int, cap_int: int, est_res: Dictionary) -> void:
+	if _lbl_cargo_est == null or _lbl_cargo_warn == null:
+		return
+	var safe_cap: int = maxi(1, cap_int)
+	var fill_pct: int = int(est_res.get("est_load_fill_pct_int", clampi((est_load_cells * 100) / safe_cap, 0, 100)))
+	var has_fog: bool = bool(est_res.get("has_fog_stops", false))
+	_lbl_cargo_est.text = "預估裝艙：%d / %d 格（滿載 %d%%）" % [est_load_cells, cap_int, fill_pct]
+	if est_load_cells > cap_int:
+		_lbl_cargo_warn.text = "超出艙容，將按淨利順序裝滿即止"
+	elif has_fog and fill_pct < 60:
+		_lbl_cargo_warn.text = "航線含未探明港採保守試探，實訪或收牙行情報後自動放量"
+	else:
+		_lbl_cargo_warn.text = ""
 
 
 func _refresh_estimate_bindings() -> void:
@@ -1596,7 +1616,7 @@ func _refresh_estimate_bindings() -> void:
 		var tip: String = String(pd.get("reason_tooltip", ""))
 		lbl.text = "預估 %d 件（%d 格）" % [est_q, est_s]
 		lbl.tooltip_text = tip
-	# 同步更新上區「預估裝艙」
+	# 同步更新上區「預估裝艙」與固定槽位提醒（嚴守 0 px 縱向零跳動）
 	if _lbl_cargo_est != null:
 		var cap_int: int = int(_last_data.get("cargo_cap_int", 1))
 		var est_load_cells: int = 0
@@ -1608,11 +1628,7 @@ func _refresh_estimate_bindings() -> void:
 				continue
 			if a_i < plans.size():
 				est_load_cells += int((plans[a_i] as Dictionary).get("estimated_slots", 0))
-		_lbl_cargo_est.text = "預估裝艙：%d / %d 格" % [est_load_cells, cap_int]
-		if est_load_cells > cap_int:
-			_lbl_cargo_warn.text = "超出艙容，將按列依序裝滿即止"
-		else:
-			_lbl_cargo_warn.text = ""
+		_update_cargo_est_bar(est_load_cells, cap_int, est_res)
 
 
 func _compute_schedule_render_key() -> String:
@@ -1705,7 +1721,7 @@ func _render_schedule_tab() -> void:
 	if _draft_stops.is_empty():
 		_lbl_stop_title.text = "尚未加入停靠站"
 		_lbl_stop_meta.text = "請點擊左欄海圖港口排入至少 2 站"
-		_lbl_cargo_est.text = "預估裝艙：0／%d 格" % int(_last_data.get("cargo_cap_int", 0))
+		_lbl_cargo_est.text = "預估裝艙：0 / %d 格（滿載 0%%）" % int(_last_data.get("cargo_cap_int", 0))
 		_lbl_cargo_warn.text = ""
 		return
 
@@ -1783,11 +1799,7 @@ func _render_schedule_tab() -> void:
 	if wh_cnt == 0:
 		_lower_zone_vbox.add_child(_make_label("本區尚無棧房調撥排程（僅讀取本號商棧與自家工坊）", 12, INK_SUB))
 
-	_lbl_cargo_est.text = "預估裝艙：%d / %d 格" % [est_load_cells, cap_int]
-	if est_load_cells > cap_int:
-		_lbl_cargo_warn.text = "超出艙容，將按列依序裝滿即止"
-	else:
-		_lbl_cargo_warn.text = ""
+	_update_cargo_est_bar(est_load_cells, cap_int, est_res)
 
 
 func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode: String) -> HBoxContainer:

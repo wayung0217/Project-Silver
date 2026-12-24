@@ -8678,23 +8678,90 @@ func estimate_auto_route_stop_plan(fleet_id: String, draft_spec: Dictionary, sto
 	)
 	var raw_plans: Array = plan.get("action_plans", []) as Array
 	var other_pct: int = int(plan.get("other_hold_share_pct", 0))
+	var tot_slots_i: int = int(plan.get("total_slots", 0))
+	var cap_slots_i: int = maxi(1, tot_slots_i)
+	var cur_tick_i: int = _world.current_tick()
+	var tpd_i: int = maxi(1, int(cfg.get("ticks_per_day", 24)))
+	var ms_i: int = maxi(1, money_scale())
+
+	var has_fog_stops: bool = false
+	var hook: Object = _world.intel_sync_hook() as Object
+	var snaps_d: Dictionary = {}
+	if hook != null and hook.has_method("owner_ledger_snapshot"):
+		var p_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+		var sv: Variant = hook.call("owner_ledger_snapshot", p_ref)
+		if sv is Dictionary:
+			snaps_d = sv as Dictionary
+	for cs_v in core_stops:
+		var cpid: String = String((cs_v as Dictionary)["port_id"])
+		if not AutoRoute._has_live_player_presence(_world, cur_pid, cpid, _player_id):
+			var snap_v: Variant = snaps_d.get(cpid, null)
+			if not (snap_v is Object and int((snap_v as Object).get("observed_tick")) > 0):
+				has_fog_stops = true
+				break
+
+	var est_load_cells: int = 0
 	var ui_plans: Array = []
 	for p_v in raw_plans:
 		var pd: Dictionary = p_v as Dictionary
+		var at_p: String = String(pd.get("action_type", ""))
+		var mode_p: String = String(pd.get("mode", AutoRoute.ACTION_MODE_AUTO))
+		var est_slots_p: int = int(pd.get("est_slots", 0))
+		if at_p == AutoRoute.ACTION_BUY_FROM_MARKET or at_p == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+			est_load_cells += est_slots_p
+		var fog_t: String = String(pd.get("fog_tier", "live"))
+		if fog_t == "fog":
+			has_fog_stops = true
+		var tgt_pid: String = String(pd.get("target_port_id", ""))
+		var tgt_name: String = node_name_zh(tgt_pid) if not tgt_pid.is_empty() else ""
+		var tgt_obs: int = int(pd.get("target_obs_tick", 0))
+		var usp_v: Variant = pd.get("unit_slot_profit_bf", null)
+		var usp_txt: String = ""
+		if usp_v is Array and BigFrac.is_valid(usp_v as Array):
+			var usp_raw: int = BigFrac.floor_int(BigFrac.mul(usp_v as Array, BigFrac.from_int(ms_i)))
+			usp_txt = format_money_raw(usp_raw, 2)
+		var hold_pid: String = String(pd.get("hold_for_port_id", ""))
+		var hold_name: String = node_name_zh(hold_pid) if not hold_pid.is_empty() else ""
+		var hold_pct: int = int(pd.get("hold_gain_pct", 0))
+		var prio_t: int = int(pd.get("priority_tier", 9))
+
+		var tip: String = String(pd.get("reason_zh", ""))
+		if mode_p == AutoRoute.ACTION_MODE_AUTO and at_p == AutoRoute.ACTION_BUY_FROM_MARKET:
+			if prio_t == 0:
+				tip = "優先保留自家工坊原料缺口：%s" % tip
+			elif not tgt_name.is_empty() and not usp_txt.is_empty():
+				var intel_zh: String = "即時"
+				if fog_t == "delayed":
+					var age_d: int = maxi(0, (cur_tick_i - tgt_obs) / tpd_i) if tgt_obs > 0 else 0
+					intel_zh = "今日" if age_d <= 0 else ("%d 日前" % age_d)
+				tip = "每格預估淨利 %s 兩，預計運往【%s】出售（情報：%s）" % [usp_txt, tgt_name, intel_zh]
+			elif fog_t == "fog":
+				tip = "下游含未探明港，先以保守試探量裝船，親訪或收牙行情報後自動放量"
+		elif mode_p == AutoRoute.ACTION_MODE_AUTO and at_p == AutoRoute.ACTION_SELL_TO_MARKET:
+			if not hold_name.is_empty():
+				tip = "本港暫緩出售，留待【%s】高價變現（預估多賺 %d%%）" % [hold_name, hold_pct]
 		ui_plans.append({
 			"estimated_qty": int(pd.get("est_qty_units", 0)),
-			"estimated_slots": int(pd.get("est_slots", 0)),
+			"estimated_slots": est_slots_p,
 			"stop_hold_share_pct": other_pct,
-			"reason_tooltip": String(pd.get("reason_zh", "")),
-			"fog_tier": String(pd.get("fog_tier", "live")),
-			"mode": String(pd.get("mode", AutoRoute.ACTION_MODE_AUTO)),
+			"reason_tooltip": tip,
+			"fog_tier": fog_t,
+			"mode": mode_p,
+			"target_port_name_zh": tgt_name,
+			"unit_slot_profit_text": usp_txt,
+			"hold_for_port_name_zh": hold_name,
+			"hold_gain_pct_int": hold_pct,
 		})
+	var fill_pct: int = clampi((est_load_cells * 100) / cap_slots_i, 0, 100)
 	return {
 		"ok": true,
 		"smart_hold_active": bool(plan.get("smart_hold_active", false)),
 		"other_hold_share_pct": other_pct,
 		"usable_slots": int(plan.get("usable_slots", 0)),
-		"total_slots": int(plan.get("total_slots", 0)),
+		"total_slots": tot_slots_i,
+		"est_load_fill_pct_int": fill_pct,
+		"has_fog_stops": has_fog_stops,
+		"effective_reserve_slots": int(plan.get("effective_reserve_slots", 0)),
 		"action_plans": ui_plans,
 	}
 
@@ -8791,7 +8858,7 @@ func build_auto_route_shuttle_template(
 	return {
 		"ok": true,
 		"stops": stops,
-		"route_name_suggestion": "%s⇄%s" % [node_name_zh(pa), node_name_zh(pb)],
+		"route_name_suggestion": "%s—%s" % [node_name_zh(pa), node_name_zh(pb)],
 	}
 
 
