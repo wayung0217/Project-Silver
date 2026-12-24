@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "description": "G23 城內景動態效果純整數設定檔（市民物件池、煙囪淡煙掛點、微風擺動與水墨水體參數；嚴禁浮點數）",
+  "citizens": {
+    "sheet_key": "City_Ming_Anim_Citizens_Sheet",
+    "pool_max": 40,
+    "min_active": 15,
+    "max_active": 40,
+    "pop_per_citizen": 80,
+    "anim_fps": 6,
+    "speed_world_px_per_sec_min": 22,
+    "speed_world_px_per_sec_max": 36,
+    "sprite_draw_height_base_px": 56,
+    "frame_width": 256,
+    "row_crop_height": 272,
+    "col_count": 4,
+    "row_defs": [
+      {
+        "role": "commoner",
+        "y_top": 44,
+        "feet_y": 306,
+        "weight": 50
+      },
+      {
+        "role": "merchant",
+        "y_top": 382,
+        "feet_y": 645,
+        "weight": 30
+      },
+      {
+        "role": "porter",
+        "y_top": 716,
+        "feet_y": 975,
+        "weight": 20
+      }
+    ]
+  },
+  "smoke": {
+    "max_emitters": 24,
+    "particle_amount": 10,
+    "lifetime_ms": 3000,
+    "rise_px_per_sec": 22,
+    "drift_x_px_per_sec": 8,
+    "scale_min_permille": 850,
+    "scale_max_permille": 1850,
+    "alpha_pct": 38,
+    "texture_px": 32,
+    "emitters_by_asset_key": {
+      "City_Ming_Wks_T3_Porcelain_2x2": [[-163, -411]],
+      "City_Ming_Wks_T2_Tool_2x2": [[0, -492]],
+      "City_Ming_Wks_T2_Weapons_2x2": [[-1, -329]],
+      "City_Ming_Wks_T3_Cannons_2x2": [[161, -411]],
+      "City_Ming_Wks_T2_Wine_2x2": [[161, -410]],
+      "City_Ming_Wks_T2_Sugar_2x2": [[-1, -330]],
+      "City_Ming_Wks_T1_Brick_2x2": [[-1, -492]],
+      "City_Ming_Wks_T1_Salt_2x2": [[-122, -183]],
+      "City_Ming_Core_Tavern_2x2": [[-22, -353]]
+    }
+  },
+  "breeze": {
+    "foliage_amplitude_permille": 24,
+    "foliage_speed_permille": 1350,
+    "foliage_root_pin_permille": 860,
+    "cloth_amplitude_permille": 16,
+    "cloth_speed_permille": 1650,
+    "cloth_region_x_min_permille": 380,
+    "cloth_region_x_max_permille": 710,
+    "cloth_region_y_min_permille": 410,
+    "cloth_region_y_max_permille": 570,
+    "cloth_asset_key": "City_Ming_Wks_T2_Cloth_2x2",
+    "foliage_asset_keys": [
+      "City_Ming_Infra_Foliage_Pine_1x1",
+      "City_Ming_Infra_Foliage_WillowBamboo_1x1"
+    ]
+  },
+  "water": {
+    "max_ship_ripples": 8,
+    "ripple_alpha_pct": 26,
+    "foam_alpha_pct": 38,
+    "ship_ring_alpha_pct": 42,
+    "ship_ring_radius_px": 86,
+    "foam_band_px": 58
+  }
+}

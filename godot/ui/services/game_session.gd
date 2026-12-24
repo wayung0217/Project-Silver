@@ -1452,7 +1452,7 @@ func docked_npc_fleets_at(city_id: String) -> Array:
 func public_npc_fleet_summary(fl: Fleet.FleetInstance) -> Dictionary:
 	if fl == null or _world == null:
 		return {}
-	var trader_id: String = String(fl.owner_account_ref[Fleet.ACCT_OWNER_POS])
+	var trader_id: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
 	var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
 	var now_t: int = _world.current_tick()
 	var status_zh: String = "船塢修繕中" if fl.is_repairing(now_t) else "靠港停泊"

@@ -254,6 +254,11 @@ func set_ship_modulate(col: Color) -> void:
 		_body_pivot.modulate = col
 
 
+func set_flag_material(mat: Material) -> void:
+	if _flag_rect != null:
+		_flag_rect.material = mat
+
+
 func _refresh_textures_and_anchors() -> void:
 	if _assets == null:
 		return

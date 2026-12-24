@@ -1606,3 +1606,32 @@
 - Godot `PortCityGridState` 內部類別初次呼叫外層 `normalize_facing()` 觸發解析錯誤，已修正為內聯三元，並重跑 `g22`、`g17a`、`g17b`、`golden_runner`、`g6b_batch1` 確認零錯誤。
 - 首次視覺 X 光閘門捕捉 `BtnRotateCityBuildFacing` 按鈕字級 `13px < 14px`（互動按鈕下限）導致 `stress` 態 `5/6`；已提升至 `14px`（寬 `138px`）並重跑 12 張閘門全數 `PASS (6/6)`。
 - 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+
+---
+
+## 2026-12-24｜G23 城景生命力動態、路口自動拼接、碼頭真船、逐段築城（＋預推 5 張海戰／水手圖入冊 351/351）
+
+### 討論與完成進度
+- **分支基線**：直接檢出製作人已預推 5 張 PNG 之 `G23-City-Interior-Visuals-And-Life`（基線 `94d0ed8`）。
+- **預推 5 張 PNG 驗淨與入冊（351/351）**：實測 `UI_Naval_WhiteFlag.png`、`UI_Icon_Captain.png`、`UI_Icon_Crew_Rookie.png`、`UI_Icon_Crew_Veteran.png`、`UI_Icon_Crew_Elite.png` 皆已為乾淨 `1024×1024 RGBA` 透明底（四角 `Alpha=0`、`semi_white=0`、目視無黑／白殘邊，無須破壞性重刷去背），已全部登錄進 `godot/ui/config/ui_theme_palette.json`（`351/351`、`0` 孤兒、`0` 慘白殘邊）。
+- **Slice 1（道路拼接、逐段築城、碼頭真船）**：
+  - `godot/ui/world_map/city_interior_view.gd`：實作 4 鄰格（`NE/SE/SW/NW`）位元遮罩道路自動拼接（含雙格寬主幹道平行鄰格假丁字路緣消除規則與 2:1 等角旋轉變換矩陣），徹底廢除廣場磚充數，套用青石與郊區夯土全套轉角／丁字／十字圖塊（含營建道路預覽殘影）。
+  - `godot/ui/services/game_session.gd` + `city_interior_view.gd`：唯讀換算城牆工程進度千分比（備料 `0..350‰`、施工 `350..999‰`），依順時針連續城牆環線渲染已完成段＋前緣 3 格明代竹棚架（`CTY_061`/`CTY_062`）＋未動工段低對比放樣線，核心城防數值與生效時機 0 改動。
+  - `godot/ui/services/game_session.gd` + `city_interior_view.gd`：於 8 席朝陸泊位優先停泊玩家船隊後補入真實停泊 NPC 商船（`Naval_Flag_Merchant`），嚴守三級戰爭迷霧（無駐船且未設商棧之外港回傳空清單）；點擊 NPC 船隊彈出 G8D 風格精簡公開船訊卡（僅含商號名、無括號旗艦船型、`艦船（N）`與泊靠狀態，零貨艙／庫銀外洩）。
+- **Slice 2（水墨水體 Shader、微風 Shader、市民物件池、煙囪淡煙）**：
+  - 新增純整數零浮點設定檔 `godot/ui/config/city_interior_vfx.json`、輕量水墨動態水面 Shader `godot/ui/shaders/city_ink_water.gdshader`（波紋＋拍岸白沫＋最多 8 席船底同心波紋）、微風擺動 Shader `godot/ui/shaders/city_breeze_sway.gdshader`（松樹／垂柳竹叢樹冠擺動、織布坊晾布中段輕晃、船隊旗幟微拂，底座釘死），以及 `godot/ui/world_map/city_life_layer.gd` 管理真實 Y-Sort 建築物件池、行走市民物件池（`CTY_063` 依實測腳底基線裁切 3 類角色列，依人口動態啟用 15～40 位、`_process` 零配置）與煙囪淡煙 `CPUParticles2D` 池（`local_coords = true`）。
+  - `godot/ui/components/layered_ship_sprite.gd`：補上 `set_flag_material()` 供停泊旗幟掛載微風著色器。
+
+### 已執行並通過（本地）
+- **凍結保護區 diff**：`src/`、`tests/`、`data/`、`godot/core/`、`.github/`、`docs/reports/`、`godot/tests/golden/` 相較 `origin/G22-City-Grid-80x40-And-Rotation-Core` 為 **0 修改**。
+- `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check`：**31 份黃金檔一致**；`godot/tests/golden_runner.gd`：**`[PASS] 全部 413011 項檢查通過`（0 diff）**。
+- `tools/visual/check_strict_json.gd`：**`PASS (20/20 files)`**；GDScript 三引號掃描：**`0`** 違規。
+- `python3 tools/visual/ui_asset_and_code_audit.py`：**`351 / 351` 張 PNG、`0` 缺失 `.import`、`0` 孤兒、`0` 慘白殘邊**；`frame_stress_sheet.py`：**`rendered=25, pending=0`**。
+- 新增 `godot/tests/g23_city_interior_visuals_and_life_smoke.gd`：**`PASS (198 checks, 0 failures)`**；既有回歸 `g22`（`668 checks, 0 failures`）、`g17a`、`g17b`、`g6b_batch1`（`1,614,614 bytes`）、`m6_ui_smoke_runner.gd`（`redlines=0`）全數通過。
+- 雙解析度三態視覺 X 光閘門（`city_interior,world_map_hud` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **12 張**，OpenGL 4.5 Mesa llvmpipe 零著色器錯誤）：**`pass=12 fail=0`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`偏色=0.00%`、6/6 YES**；已用 `view_file` 多輪親眼檢視實機截圖與 `_xray.png`。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`402` 行）。
+
+### 踩坑與誠實紀律
+- 實作期間曾對同一檔案發出平行 `replace_file_content`，導致 `city_interior_view.gd` 遺失 7 個 NPC 浮窗欄位與 `refresh()` 中 `_life` 同步呼叫，且 `game_session.gd` 一處 `Fleet.ACCT_OWNER_POS` 未覆寫回 `ACCT_ENTITY_POS`；皆由 `g23` 測試即時捕捉並已修正通過。
+- 第一輪 `view_file` 目視挑刺捕捉兩處畫面細節：（1）雙格寬大道誤觸 `TJunc` 路緣形成重複小方格，已加入平行雙車道位元消除規則使大道完全平順；（2）`CPUParticles2D` 原設 `local_coords = false` 導致煙霧在相機縮放前烘焙於舊座標而飄在窯爐右下沙地，已改為 `local_coords = true` 並重拍確認煙霧正對每根煙囪口。
+- 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
