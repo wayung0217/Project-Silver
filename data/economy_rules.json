@@ -2174,6 +2174,30 @@
       "status": "規格已定",
       "source": "G15 §2.1"
     },
+    "auto_route.smart_hold_max_reserve_pct": {
+      "purpose": "開啟「智慧留艙」時，為後續站點保留艙容之總上限佔比；確保當站至少可動用 65% 可用餘艙裝走高淨利貨品，杜絕多站均分切碎",
+      "unit": "整數百分比（0..90）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.sell_hold_for_better_port_min_gain_bps": {
+      "purpose": "「自動賣出」跨站惜售門檻：後方前瞻站點存在已知稅後實得賣價高出本港至少該萬分比時，本港才留艙惜售",
+      "unit": "萬分比 bps（10000 = 100%）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.sell_hold_lookahead_max_stops": {
+      "purpose": "「自動賣出」跨站惜售之最大前瞻站數，防止為過遠港口無限期抱貨壓低周轉",
+      "unit": "站數（>= 0）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.buy_min_profit_margin_bps": {
+      "purpose": "市集「自動買入」最低預期稅後淨利安全墊，自動推算買入邊際價上限時扣除",
+      "unit": "萬分比 bps（10000 = 100%）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
     "trader_ai_perf": {
       "purpose": "G18 電腦商號 AI 算力降載總區段（TD-01 路線 A，Python 與 Godot 雙端 1:1 零浮點同步）",
       "unit": "設定物件",
@@ -2583,7 +2607,11 @@
     "transit_warehouse_default_target_qty": 40,
     "market_demand_horizon_pad_days": 3,
     "market_sell_max_consumption_days": 15,
-    "unexplored_port_fallback_demand_qty": 10
+    "unexplored_port_fallback_demand_qty": 10,
+    "smart_hold_max_reserve_pct": 35,
+    "sell_hold_for_better_port_min_gain_bps": 1500,
+    "sell_hold_lookahead_max_stops": 3,
+    "buy_min_profit_margin_bps": 300
   },
   "city_grid": {
     "description": "G17A 城內景實體棋盤、6 棟封閉里坊上限、自動免費鋪路與三階段築城地段分區策略（純整數／字串，嚴禁浮點數）",

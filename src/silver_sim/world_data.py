@@ -862,6 +862,10 @@ class AutoRouteRulesData:
     market_demand_horizon_pad_days: int
     market_sell_max_consumption_days: int
     unexplored_port_fallback_demand_qty: int
+    smart_hold_max_reserve_pct: int
+    sell_hold_for_better_port_min_gain_bps: int
+    sell_hold_lookahead_max_stops: int
+    buy_min_profit_margin_bps: int
 
     def to_config_dict(self) -> dict[str, int]:
         return {
@@ -873,6 +877,10 @@ class AutoRouteRulesData:
             "market_demand_horizon_pad_days": self.market_demand_horizon_pad_days,
             "market_sell_max_consumption_days": self.market_sell_max_consumption_days,
             "unexplored_port_fallback_demand_qty": self.unexplored_port_fallback_demand_qty,
+            "smart_hold_max_reserve_pct": self.smart_hold_max_reserve_pct,
+            "sell_hold_for_better_port_min_gain_bps": self.sell_hold_for_better_port_min_gain_bps,
+            "sell_hold_lookahead_max_stops": self.sell_hold_lookahead_max_stops,
+            "buy_min_profit_margin_bps": self.buy_min_profit_margin_bps,
         }
 
 
@@ -1927,6 +1935,10 @@ def _parse_auto_route_rules(raw_ar: Any) -> AutoRouteRulesData | None:
         market_demand_horizon_pad_days=_req_int("market_demand_horizon_pad_days"),
         market_sell_max_consumption_days=_req_int("market_sell_max_consumption_days"),
         unexplored_port_fallback_demand_qty=_req_int("unexplored_port_fallback_demand_qty"),
+        smart_hold_max_reserve_pct=_req_int("smart_hold_max_reserve_pct"),
+        sell_hold_for_better_port_min_gain_bps=_req_int("sell_hold_for_better_port_min_gain_bps"),
+        sell_hold_lookahead_max_stops=_req_int("sell_hold_lookahead_max_stops"),
+        buy_min_profit_margin_bps=_req_int("buy_min_profit_margin_bps"),
     )
 
 
@@ -3528,6 +3540,14 @@ def _validate_rules(
             add_issue("rules.auto_route.market_sell_max_consumption_days 須 >= 0")
         if ar.unexplored_port_fallback_demand_qty < 0:
             add_issue("rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
+        if not (0 <= ar.smart_hold_max_reserve_pct <= 90):
+            add_issue("rules.auto_route.smart_hold_max_reserve_pct 須介於 [0, 90]")
+        if ar.sell_hold_for_better_port_min_gain_bps < 0:
+            add_issue("rules.auto_route.sell_hold_for_better_port_min_gain_bps 須 >= 0")
+        if ar.sell_hold_lookahead_max_stops < 0:
+            add_issue("rules.auto_route.sell_hold_lookahead_max_stops 須 >= 0")
+        if ar.buy_min_profit_margin_bps < 0:
+            add_issue("rules.auto_route.buy_min_profit_margin_bps 須 >= 0")
     if rules.trader_ai_perf is not None:
         tp = rules.trader_ai_perf
         if tp.idle_replan_cooldown_hours < 1:

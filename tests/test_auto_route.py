@@ -776,7 +776,9 @@ def test_g15_scene_a_dual_specialty_smart_hold_never_fills_100_pct():
     assert plan_a["smart_hold_active"] is True
     assert plan_a["usable_slots"] == (plan_a["total_slots"] * 95) // 100
     assert plan_a["cur_stop_auto_slot_cap"] < plan_a["total_slots"]
-    assert plan_a["other_hold_share_pct"] >= 15
+    assert plan_a["effective_reserve_slots"] > 0
+    assert plan_a["other_hold_share_pct"] > 0
+    assert plan_a["cur_stop_auto_slot_cap"] >= (plan_a["usable_slots"] * 65) // 100
 
     # 實跑靠港確認首港不塞爆 100% 艙容且守恆誤差為 0
     recs, _next = execute_player_auto_route_at_port(
@@ -1083,6 +1085,274 @@ def test_g15_scene_d_fog_of_war_no_leak_and_legacy_migration():
     m_fill = migrate_legacy_action_dict({"action_type": "unload_to_warehouse", "good_id": "timber", "fill_up_to_qty_raw": 50 * qs})
     assert m_fill["mode"] == ACTION_MODE_AUTO
     assert m_fill["target_stock_raw"] == 50 * qs
+
+
+def _build_g21_world(home_port: str = "hongkong", ship_type: str = "niaochuan", cash_str: str = "500000"):
+    from pathlib import Path
+    from silver_sim.world_data import build_world_from_data, load_world_data
+
+    bundle = load_world_data(Path(__file__).resolve().parents[1] / "data")
+    built = build_world_from_data(
+        bundle,
+        seed_override=12345,
+        broker_intel_enabled_override=True,
+    )
+    world = built.world
+    player_acct = AccountId(AccountType.PLAYER, "player_g21")
+    world.ledger.register_account(
+        player_acct, Money.from_whole(int(cash_str), world.ledger.money_scale)
+    )
+    spec = built.ship_types[ship_type]
+    ship = Ship(ship_id="p_g21_s1", ship_type=spec, crew_count=spec.min_crew)
+    world.fleet_registry.create_fleet(
+        "p_g21_f1",
+        owner_account=player_acct,
+        port_id=home_port,
+        ships=(ship,),
+        sea_chart=world.sea_chart,
+        arrived_tick=0,
+    )
+    city_home = world.get_city(home_port)
+    city_home.warehouse_registry.create_warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, home_port, "player_g21")
+    )
+    return bundle, built, player_acct
+
+
+def _reveal_port_g21(world, player_acct: AccountId, port_id: str, tick_val: int = 1) -> None:
+    hook = world.intel_sync_hook
+    assert hook is not None
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    hook.on_fleet_arrival(world, fl, port_id, tick_val)
+
+
+def test_g21_12port_no_truncation_and_smart_hold_35_cap():
+    """G21：① 12 港全勾買賣不再因中途 BUY 截斷視野；③ 智慧留艙 35% 封頂並扣除沿途 expected_freed_slots。"""
+    from silver_sim.auto_route import ACTION_MODE_AUTO, compute_auto_route_stop_plan
+
+    bundle, built, p_acct = _build_g21_world("hongkong", "niaochuan")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    qs = world.config.qty_scale
+    ar = world.auto_route_rules
+    assert ar["smart_hold_max_reserve_pct"] == 35
+    assert ar["sell_hold_for_better_port_min_gain_bps"] == 1500
+    assert ar["sell_hold_lookahead_max_stops"] == 3
+    assert ar["buy_min_profit_margin_bps"] == 300
+
+    ports_12 = [
+        "hongkong", "yuegang", "ningbo", "dengzhou", "busan", "nagasaki",
+        "sakai", "naha", "anping", "manila", "hoian", "yazhou",
+    ]
+    for pid in ports_12:
+        _reveal_port_g21(world, p_acct, pid, 1)
+
+    goods_7 = ["tea", "raw_silk", "silk", "porcelain", "sugar", "salt", "rice"]
+    stops = []
+    for pid in ports_12:
+        acts = [AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, g, mode=ACTION_MODE_AUTO) for g in goods_7]
+        acts += [AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, g, mode=ACTION_MODE_AUTO) for g in goods_7]
+        stops.append(AutoRouteStop(port_id=pid, actions=tuple(acts)))
+    route = PlayerAutoRoute(stops=tuple(stops), sea_chart=world.sea_chart, smart_hold_reserve=True)
+    world.set_player_auto_route("p_g21_f1", route)
+    hk_mkt = world.get_city("hongkong").market
+    hk_wh = world.get_player_warehouse("hongkong", "player_g21")
+
+    plan_on = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )
+    usable = plan_on["usable_slots"]
+    assert plan_on["effective_reserve_slots"] <= (usable * 35) // 100
+    assert plan_on["cur_stop_auto_slot_cap"] >= (usable * 65) // 100
+    assert any(
+        ap["action_type"] == AutoRouteActionType.BUY_FROM_MARKET.value and ap["target_port_id"] != ""
+        for ap in plan_on["action_plans"]
+    )
+
+    # 裝上 20 件米（將在下一站賣出），expected_freed_slots > 0 並折抵留艙
+    world.player_buy_for_fleet(fleet_id="p_g21_f1", good_id="rice", quantity=Quantity.from_whole(20, qs))
+    plan_freed = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )
+    assert plan_freed["expected_freed_slots"] > 0
+
+    # 關閉智慧留艙時 100% 開放剩餘可用艙容
+    route_off = PlayerAutoRoute(stops=tuple(stops), sea_chart=world.sea_chart, smart_hold_reserve=False)
+    plan_off = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route_off, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )
+    assert plan_off["effective_reserve_slots"] == 0
+    assert plan_off["cur_stop_auto_slot_cap"] < plan_off["total_slots"]  # 已裝 20 件米
+
+
+def test_g21_greedy_profit_priority_and_workshop_tier0():
+    """G21：② 每格淨利由高到低貪婪裝滿，且第一優先保護自家工坊原料缺口（Tier 0）。"""
+    from silver_sim.auto_route import ACTION_MODE_AUTO, compute_auto_route_stop_plan
+    from silver_sim.simulation import WorkshopState
+
+    _, built, p_acct = _build_g21_world("ningbo", "niaochuan")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    qs = world.config.qty_scale
+    yg_city = world.get_city("yuegang")
+    yg_wh = yg_city.warehouse_registry.create_warehouse(
+        WarehouseId(WarehouseOwnerType.PLAYER, "yuegang", "player_g21")
+    )
+    _reveal_port_g21(world, p_acct, "yuegang", 1)
+
+    ws_in = WorkshopState(
+        workshop_id="p_ws_g21_silk", owner_account=p_acct, warehouse_id=yg_wh.warehouse_id,
+        worker_class=yg_city.workshops[0].worker_class, max_workers=10, active_workers=10,
+        is_mothballed=False, output_good_id="silk",
+        full_output_qty=Quantity.from_whole(6, qs),
+        full_input_demands=(("raw_silk", Quantity.from_whole(10, qs)),),
+    )
+    yg_city._workshops = yg_city._workshops + (ws_in,)  # noqa: SLF001
+
+    route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="ningbo",
+                actions=(
+                    AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, "tea", mode=ACTION_MODE_AUTO),
+                    AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, "raw_silk", mode=ACTION_MODE_AUTO),
+                ),
+            ),
+            AutoRouteStop(
+                port_id="yuegang",
+                actions=(
+                    AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, "tea", mode=ACTION_MODE_AUTO),
+                    AutoRouteAction(AutoRouteActionType.UNLOAD_TO_WAREHOUSE, "raw_silk", mode=ACTION_MODE_AUTO),
+                ),
+            ),
+        ),
+        sea_chart=world.sea_chart, smart_hold_reserve=False,
+    )
+    plan = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route, stop_index=0, market=world.get_city("ningbo").market,
+        player_warehouse=world.get_player_warehouse("ningbo", "player_g21"),
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )
+    assert plan["greedy_buy_order"][0] == 1
+    assert plan["action_plans"][1]["priority_tier"] == 0
+    assert plan["action_plans"][1]["est_qty_raw"] > 0
+
+
+def test_g21_cross_stop_sell_hold_and_fog_isolation():
+    """G21：④ 15% 跨站惜售僅對 AUTO 觸發，FULL/FIXED 不觸發，且嚴守三級迷霧不偷看未探明港。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO, ACTION_MODE_FIXED, ACTION_MODE_FULL, compute_auto_route_stop_plan,
+    )
+
+    _, built, p_acct = _build_g21_world("hongkong", "niaochuan")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    qs = world.config.qty_scale
+    world.player_buy_for_fleet(fleet_id="p_g21_f1", good_id="tea", quantity=Quantity.from_whole(10, qs))
+    _reveal_port_g21(world, p_acct, "sakai", 1)
+
+    # 將玩家對 sakai 的延遲情報 tea 庫存設為 0（模擬已知缺貨高價港）
+    hook = world.intel_sync_hook
+    assert hook is not None
+    snaps = hook.owner_ledger_snapshot(p_acct)
+    sk_snap = snaps["sakai"]
+    new_sbg = dict(sk_snap.stocks_by_good)
+    new_sbg["tea"] = Quantity.zero(qs)
+    object.__setattr__(sk_snap, "stocks_by_good", new_sbg)
+
+    hk_mkt = world.get_city("hongkong").market
+    hk_wh = world.get_player_warehouse("hongkong", "player_g21")
+    stop_dst = AutoRouteStop("sakai", (AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, "tea", mode=ACTION_MODE_AUTO),))
+
+    r_auto = PlayerAutoRoute(
+        stops=(AutoRouteStop("hongkong", (AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, "tea", mode=ACTION_MODE_AUTO),)), stop_dst),
+        sea_chart=world.sea_chart, smart_hold_reserve=False,
+    )
+    p_auto = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=r_auto, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )["action_plans"][0]
+    assert p_auto["est_qty_raw"] == 0
+    assert p_auto["hold_for_port_id"] == "sakai"
+    assert p_auto["hold_gain_pct"] >= 15
+
+    # FULL / FIXED 不觸發惜售
+    for m_chk in (ACTION_MODE_FULL, ACTION_MODE_FIXED):
+        act_s = AutoRouteAction(
+            AutoRouteActionType.SELL_TO_MARKET, "tea", mode=m_chk,
+            fixed_qty_raw=5 * qs if m_chk == ACTION_MODE_FIXED else 0,
+        )
+        r_m = PlayerAutoRoute(
+            stops=(AutoRouteStop("hongkong", (act_s,)), stop_dst),
+            sea_chart=world.sea_chart, smart_hold_reserve=False,
+        )
+        pm = compute_auto_route_stop_plan(
+            fleet=fl, auto_route=r_m, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+            per_good_spaces=world.config.per_good_cargo_spaces,
+            default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+        )["action_plans"][0]
+        assert pm["est_qty_raw"] > 0
+        assert pm["hold_for_port_id"] == ""
+
+    # 清除 sakai 情報模擬迷霧 (observed_tick == 0)，嚴禁偷看觸發惜售
+    p_key = "player:player_g21"
+    hook._owner_ledgers[p_key].pop("sakai", None)  # noqa: SLF001
+    p_fog = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=r_auto, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )["action_plans"][0]
+    assert p_fog["hold_for_port_id"] == ""
+
+
+def test_g21_niaochuan_12port_60day_profit_benchmark():
+    """G21：⑤ G19 5× 基線下 1 艘鳥船（100 格）× 12 城全自動買賣實跑 60 天基準驗證。"""
+    from silver_sim.auto_route import ACTION_MODE_AUTO
+
+    bundle, built, p_acct = _build_g21_world("hongkong", "niaochuan")
+    world = built.world
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    ports_12 = [
+        "hongkong", "yuegang", "ningbo", "dengzhou", "busan", "nagasaki",
+        "sakai", "naha", "anping", "manila", "hoian", "yazhou",
+    ]
+    all_goods = sorted(g.good_id for g in bundle.goods if getattr(g, "enabled", True))
+    stops = []
+    for pid in ports_12:
+        acts = [AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, g, mode=ACTION_MODE_AUTO) for g in all_goods]
+        acts += [AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, g, mode=ACTION_MODE_AUTO) for g in all_goods]
+        stops.append(AutoRouteStop(port_id=pid, actions=tuple(acts)))
+    route = PlayerAutoRoute(stops=tuple(stops), sea_chart=world.sea_chart, smart_hold_reserve=True)
+    world.set_player_auto_route("p_g21_f1", route)
+
+    total_cap = float(fl.total_cargo_capacity)
+    fill_samples = []
+    last_port = fl.current_port_id
+    for _ in range(60 * 24):
+        world.advance_tick()
+        if fl.status.value == "sailing" and last_port is not None:
+            used = float(fl.cargo_hold.used_cargo_space(
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_space=world.config.default_good_cargo_space,
+            ))
+            fill_samples.append(used / total_cap * 100.0)
+            last_port = None
+        elif fl.status.value == "docked":
+            last_port = fl.current_port_id
+    avg_fill = sum(fill_samples) / len(fill_samples)
+    net_pnl_silver = route.route_pnl_bucket["operating_net_profit_raw"] / world.config.money_scale
+    assert avg_fill >= 70.0
+    assert net_pnl_silver >= 3500.0
+    assert world.ledger.verify_conservation().imbalance.raw == 0
+
 
 
 

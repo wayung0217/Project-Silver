@@ -305,6 +305,10 @@ static func _parse_auto_route_rules(raw_ar: Variant) -> Dictionary:
 		"market_demand_horizon_pad_days",
 		"market_sell_max_consumption_days",
 		"unexplored_port_fallback_demand_qty",
+		"smart_hold_max_reserve_pct",
+		"sell_hold_for_better_port_min_gain_bps",
+		"sell_hold_lookahead_max_stops",
+		"buy_min_profit_margin_bps",
 	]
 	var out: Dictionary = {}
 	for k_s in keys:

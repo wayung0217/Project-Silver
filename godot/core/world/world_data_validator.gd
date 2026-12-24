@@ -432,6 +432,14 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.market_sell_max_consumption_days 須 >= 0")
 		if int(ar["unexplored_port_fallback_demand_qty"]) < MIN_NON_NEG_INT:
 			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
+		if int(ar["smart_hold_max_reserve_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_max_reserve_pct"]) > 90:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_max_reserve_pct 須介於 [0, 90]")
+		if int(ar["sell_hold_for_better_port_min_gain_bps"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.sell_hold_for_better_port_min_gain_bps 須 >= 0")
+		if int(ar["sell_hold_lookahead_max_stops"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.sell_hold_lookahead_max_stops 須 >= 0")
+		if int(ar["buy_min_profit_margin_bps"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.buy_min_profit_margin_bps 須 >= 0")
 
 	if rules.get("broker_intel", null) != null:
 		var bi: Dictionary = rules["broker_intel"]

@@ -401,12 +401,17 @@ const DEFAULT_AUTO_ROUTE_RULES: Dictionary = {
 	"market_demand_horizon_pad_days": 3,
 	"market_sell_max_consumption_days": 15,
 	"unexplored_port_fallback_demand_qty": 10,
+	"smart_hold_max_reserve_pct": 35,
+	"sell_hold_for_better_port_min_gain_bps": 1500,
+	"sell_hold_lookahead_max_stops": 3,
+	"buy_min_profit_margin_bps": 300,
 }
 
 const FALLBACK_EQ_DAYS_SPECIALTY: int = 28
 const FALLBACK_EQ_DAYS_NON_SPECIALTY: int = 10
 const DEFAULT_TICKS_PER_DAY: int = 24
 const PERCENT_DENOMINATOR: int = 100
+const MAX_SMART_HOLD_RESERVE_PCT_CAP: int = 90
 
 
 static func resolve_auto_route_rules(rules_v: Variant) -> Dictionary:
@@ -1452,6 +1457,7 @@ static func _query_known_market_view(
 			return {
 				"known": true,
 				"tier": "live",
+				"observed_tick": 0,
 				"stock_raw": stock_raw,
 				"daily_bf": daily_bf,
 				"eq_stock_raw": eq_stock_raw,
@@ -1469,6 +1475,7 @@ static func _query_known_market_view(
 				var snap_v: Variant = (snaps_v as Dictionary).get(dst_port_id, null)
 				if snap_v is Object and int((snap_v as Object).get("observed_tick")) > 0:
 					var snap: Object = snap_v as Object
+					var obs_tick2: int = int(snap.get("observed_tick"))
 					var stock_raw2: int = int(snap.call("stock_of", good_id))
 					var daily_bf2: Array = snap.call("consumption_of", good_id) as Array
 					var is_spec2: bool = bool(snap.call("is_specialty", good_id))
@@ -1486,6 +1493,7 @@ static func _query_known_market_view(
 					return {
 						"known": true,
 						"tier": "delayed",
+						"observed_tick": obs_tick2,
 						"stock_raw": stock_raw2,
 						"daily_bf": daily_bf2,
 						"eq_stock_raw": eq_stock_raw2,
@@ -1589,6 +1597,7 @@ static func _compute_downstream_auto_need(
 		auto_route: RouteController,
 		stop_idx: int,
 		good_id: String,
+		action_type: String,
 		cur_port_id: String,
 		fleet: Variant,
 		world_ref: Object,
@@ -1602,18 +1611,24 @@ static func _compute_downstream_auto_need(
 	var n: int = stops.size()
 	var src_pid: String = String((stops[stop_idx] as Dictionary)["port_id"])
 	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
+	var is_wh_load: bool = (action_type == ACTION_LOAD_FROM_WAREHOUSE)
+	var margin_bps: int = maxi(0, int(rules["buy_min_profit_margin_bps"]))
+	var unit_sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(good_id, per_good_spaces, default_good_cargo_space)
+	var unit_bf: Array = BigFrac.from_int_frac(unit_sp) if not unit_sp.is_empty() else BigFrac.one()
 
 	var src_view: Dictionary = _query_known_market_view(world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market)
 	var src_buy_px_bf: Variant = null
-	if bool(src_view.get("known", false)) and src_view.get("spot_price_bf", null) != null:
-		var s_tax_bf: Array = src_view.get("tax_rate_bf", BigFrac.zero()) as Array
-		src_buy_px_bf = BigFrac.mul(src_view["spot_price_bf"] as Array, BigFrac.add(BigFrac.one(), s_tax_bf))
+	var src_tax_bf: Array = BigFrac.zero()
+	if bool(src_view.get("known", false)):
+		src_tax_bf = src_view.get("tax_rate_bf", BigFrac.zero()) as Array
+		if src_view.get("spot_price_bf", null) != null:
+			src_buy_px_bf = BigFrac.mul(src_view["spot_price_bf"] as Array, BigFrac.add(BigFrac.one(), src_tax_bf))
 
 	var explicit_dests: Array = []
 	for step in range(1, n):
 		var idx: int = (stop_idx + step) % n
 		var st: Dictionary = stops[idx] as Dictionary
-		var hit_reload: bool = false
+		var hit_wh_reload: bool = false
 		for a_v in (st.get("actions", []) as Array):
 			var act: Dictionary = a_v as Dictionary
 			if String(act["good_id"]) != good_id:
@@ -1621,38 +1636,46 @@ static func _compute_downstream_auto_need(
 			var at: String = String(act["action_type"])
 			if at == ACTION_SELL_TO_MARKET or at == ACTION_UNLOAD_TO_WAREHOUSE:
 				explicit_dests.append([String(st["port_id"]), act])
-			elif at == ACTION_BUY_FROM_MARKET or at == ACTION_LOAD_FROM_WAREHOUSE:
-				hit_reload = true
-		if hit_reload:
+			elif is_wh_load and at == ACTION_LOAD_FROM_WAREHOUSE:
+				hit_wh_reload = true
+		if hit_wh_reload:
 			break
 
 	var acc: Dictionary = {
 		"total_need_raw": 0,
 		"market_part_raw": 0,
 		"wh_part_raw": 0,
+		"ws_gap_raw": 0,
 		"seen_fog": false,
 		"seen_delayed": false,
 		"seen_live": false,
 		"best_net_sell_bf": null,
+		"best_target_port_id": "",
+		"best_target_tier": "",
+		"best_target_obs_tick": 0,
 	}
 	var pad_days: int = maxi(0, int(rules["market_demand_horizon_pad_days"]))
 	var fog_fallback_raw: int = maxi(0, int(rules["unexplored_port_fallback_demand_qty"])) * qty_scale
+	var bps_den_bf: Array = BigFrac.from_int(BPS_DENOMINATOR)
+	var bps_req_bf: Array = BigFrac.from_int(BPS_DENOMINATOR + margin_bps)
 
-	var eval_market: Callable = func(dst_pid: String, is_fallback: bool) -> void:
+	var eval_market: Callable = func(dst_pid: String, skip_if_specialty: bool) -> void:
+		if dst_pid == src_pid:
+			return
 		var v: Dictionary = _query_known_market_view(
-			world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale,
-			origin_market if dst_pid == cur_port_id else null
+			world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market
 		)
 		if not bool(v.get("known", false)):
 			acc["seen_fog"] = true
 			acc["market_part_raw"] = int(acc["market_part_raw"]) + fog_fallback_raw
 			acc["total_need_raw"] = int(acc["total_need_raw"]) + fog_fallback_raw
 			return
-		if String(v["tier"]) == "live":
+		var v_tier: String = String(v["tier"])
+		if v_tier == "live":
 			acc["seen_live"] = true
 		else:
 			acc["seen_delayed"] = true
-		if is_fallback and bool(v.get("is_specialty", false)):
+		if skip_if_specialty and bool(v.get("is_specialty", false)):
 			return
 		if v.get("spot_price_bf", null) != null:
 			var d_tax_bf: Array = v.get("tax_rate_bf", BigFrac.zero()) as Array
@@ -1660,10 +1683,22 @@ static func _compute_downstream_auto_need(
 			var net_bf: Array = BigFrac.sub(BigFrac.mul(v["spot_price_bf"] as Array, BigFrac.sub(BigFrac.one(), d_tax_bf)), lt_bf)
 			if BigFrac.sign_of(net_bf) > 0:
 				var cur_best: Variant = acc["best_net_sell_bf"]
-				if cur_best == null or BigFrac.cmp(net_bf, cur_best as Array) > 0:
+				var cur_pid_b: String = String(acc["best_target_port_id"])
+				var is_better: bool = false
+				if cur_best == null:
+					is_better = true
+				else:
+					var cmp_v: int = BigFrac.cmp(net_bf, cur_best as Array)
+					if cmp_v > 0 or (cmp_v == 0 and dst_pid < cur_pid_b):
+						is_better = true
+				if is_better:
 					acc["best_net_sell_bf"] = net_bf
-			if src_buy_px_bf != null and BigFrac.cmp(net_bf, src_buy_px_bf as Array) < 0:
-				return
+					acc["best_target_port_id"] = dst_pid
+					acc["best_target_tier"] = v_tier
+					acc["best_target_obs_tick"] = int(v.get("observed_tick", 0))
+			if src_buy_px_bf != null:
+				if BigFrac.cmp(BigFrac.mul(net_bf, bps_den_bf), BigFrac.mul(src_buy_px_bf as Array, bps_req_bf)) <= 0:
+					return
 		var v_days: int = _estimate_voyage_days(world_ref, fleet, src_pid, dst_pid)
 		var daily_bf: Array = v["daily_bf"] as Array
 		var horizon_raw: int = BigFrac.ceil_int(BigFrac.mul(daily_bf, BigFrac.from_int((v_days + pad_days) * qty_scale)))
@@ -1681,26 +1716,32 @@ static func _compute_downstream_auto_need(
 			var at: String = String(act["action_type"])
 			if at == ACTION_UNLOAD_TO_WAREHOUSE:
 				var gap_w: int = 0
+				var has_ws: bool = false
 				var m_str: String = String(act.get("mode", ACTION_MODE_LEGACY))
 				if m_str == ACTION_MODE_FIXED:
 					gap_w = _effective_fixed_qty_raw(act)
+					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id)) > 0
 				elif m_str == ACTION_MODE_FULL:
 					var cap_bf: Array = BigFrac.from_int_frac(fleet.total_cargo_capacity)
-					var sp_if: PackedInt64Array = CargoHold.resolve_good_cargo_space(good_id, per_good_spaces, default_good_cargo_space)
-					gap_w = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(cap_bf, BigFrac.from_int_frac(sp_if)), BigFrac.from_int(qty_scale)))
+					gap_w = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(cap_bf, unit_bf), BigFrac.from_int(qty_scale)))
+					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id)) > 0
 				else:
 					var tgt_ov: int = int(act.get("target_stock_raw", 0))
 					if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
 						tgt_ov = int(act["fill_up_to_qty_raw"])
 					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, good_id, tgt_ov, qty_scale, rules)
+					has_ws = bool(t_info["has_workshop"])
 					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, good_id, cur_wh, cur_port_id)
 					gap_w = maxi(0, int(t_info["target_raw"]) - dst_wh_raw)
 				acc["wh_part_raw"] = int(acc["wh_part_raw"]) + gap_w
+				if has_ws and gap_w > 0:
+					acc["ws_gap_raw"] = int(acc["ws_gap_raw"]) + gap_w
 				acc["total_need_raw"] = int(acc["total_need_raw"]) + gap_w
 			elif at == ACTION_SELL_TO_MARKET:
 				if not seen_mkt_pids.has(dst_pid):
 					seen_mkt_pids[dst_pid] = true
-					eval_market.call(dst_pid, false)
+					var skip_spec: bool = (String(act.get("mode", ACTION_MODE_LEGACY)) == ACTION_MODE_AUTO and act.get("price_limit", null) == null)
+					eval_market.call(dst_pid, skip_spec)
 	else:
 		for step in range(1, n):
 			var idx2: int = (stop_idx + step) % n
@@ -1714,7 +1755,27 @@ static func _compute_downstream_auto_need(
 	var market_part_raw: int = int(acc["market_part_raw"])
 	var wh_part_raw: int = int(acc["wh_part_raw"])
 	var total_need_raw: int = int(acc["total_need_raw"])
-	var tier_out: String = "fog" if (seen_fog and not seen_live and not seen_delayed) else ("delayed" if seen_delayed else "live")
+	var best_pid_out: String = String(acc["best_target_port_id"])
+	var tier_out: String = ""
+	if not best_pid_out.is_empty():
+		tier_out = String(acc["best_target_tier"])
+	elif seen_fog and not seen_live and not seen_delayed:
+		tier_out = "fog"
+	elif seen_delayed:
+		tier_out = "delayed"
+	else:
+		tier_out = "live"
+
+	var unit_slot_profit_bf: Variant = null
+	var is_profitable: bool = false
+	var best_ns_v: Variant = acc["best_net_sell_bf"]
+	if best_ns_v != null and src_buy_px_bf != null and BigFrac.sign_of(unit_bf) > 0:
+		unit_slot_profit_bf = BigFrac.div(BigFrac.sub(best_ns_v as Array, src_buy_px_bf as Array), unit_bf)
+		is_profitable = BigFrac.cmp(BigFrac.mul(best_ns_v as Array, bps_den_bf), BigFrac.mul(src_buy_px_bf as Array, bps_req_bf)) > 0
+	elif is_wh_load and best_ns_v != null and BigFrac.sign_of(best_ns_v as Array) > 0 and BigFrac.sign_of(unit_bf) > 0:
+		unit_slot_profit_bf = BigFrac.div(best_ns_v as Array, unit_bf)
+		is_profitable = true
+
 	var m_u: int = (market_part_raw + qty_scale - 1) / qty_scale if market_part_raw > 0 else 0
 	var w_u: int = (wh_part_raw + qty_scale - 1) / qty_scale if wh_part_raw > 0 else 0
 	var sum_zh: String = ""
@@ -1728,15 +1789,31 @@ static func _compute_downstream_auto_need(
 		sum_zh = "下游市集缺口 %d 件" % m_u
 	return {
 		"need_raw": total_need_raw,
+		"wh_part_raw": wh_part_raw,
+		"ws_gap_raw": int(acc["ws_gap_raw"]),
 		"tier": tier_out,
 		"summary": sum_zh,
-		"best_net_sell_bf": acc["best_net_sell_bf"],
+		"best_net_sell_bf": best_ns_v,
+		"best_target_port_id": best_pid_out,
+		"best_target_obs_tick": int(acc["best_target_obs_tick"]),
+		"unit_slot_profit_bf": unit_slot_profit_bf,
+		"src_tax_rate_bf": src_tax_bf,
+		"is_profitable": is_profitable,
 	}
 
 
-static func _auto_price_ceiling_for_buy(market: Market, good_id: String, best_net_sell_bf: Variant) -> Variant:
+static func _auto_price_ceiling_for_buy(
+		market: Market,
+		good_id: String,
+		best_net_sell_bf: Variant,
+		margin_bps: int = 0,
+		src_tax_rate_bf: Variant = null) -> Variant:
 	if best_net_sell_bf != null and BigFrac.sign_of(best_net_sell_bf as Array) > 0:
-		return best_net_sell_bf
+		var eff_margin: int = maxi(0, margin_bps)
+		var tax_bf: Array = src_tax_rate_bf as Array if (src_tax_rate_bf is Array and BigFrac.is_valid(src_tax_rate_bf as Array)) else BigFrac.zero()
+		var num_bf: Array = BigFrac.mul(best_net_sell_bf as Array, BigFrac.from_int(BPS_DENOMINATOR))
+		var den_bf: Array = BigFrac.mul(BigFrac.from_int(BPS_DENOMINATOR + eff_margin), BigFrac.add(BigFrac.one(), tax_bf))
+		return BigFrac.div(num_bf, den_bf)
 	if market != null and market.price_model != null:
 		var bp_if: PackedInt64Array = market.price_model.base_price_of(good_id)
 		if not bp_if.is_empty() and bp_if[NUM] > 0:
@@ -1752,7 +1829,205 @@ static func _auto_price_ceiling_for_buy(market: Market, good_id: String, best_ne
 	return null
 
 
-## 純函數計算單站各動作動態配額、跨站智慧留艙與白話拆解理由（供靠港實跑與 UI 預估共用）。
+static func _compute_expected_freed_slots(
+		auto_route: RouteController,
+		cur_stop_idx: int,
+		stop_demand_slots: Dictionary,
+		fleet: Variant,
+		world_ref: Object,
+		player_id: String,
+		rules: Dictionary,
+		per_good_spaces: Variant,
+		default_good_cargo_space: Variant,
+		origin_market: Market,
+		cur_wh: Variant) -> int:
+	var stops: Array = auto_route.stops()
+	var n: int = stops.size()
+	var next_buy_step: int = 0
+	for step in range(1, n):
+		var idx: int = (cur_stop_idx + step) % n
+		if int(stop_demand_slots.get(idx, 0)) > 0:
+			next_buy_step = step
+			break
+	if next_buy_step <= 0:
+		return 0
+
+	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
+	var cur_pid: String = String((stops[cur_stop_idx] as Dictionary)["port_id"])
+	var rem_hold: Dictionary = {}
+	for g_s in fleet.cargo_hold.list_goods():
+		var q_h: int = int(fleet.cargo_hold.quantity_of(g_s))
+		if q_h > 0:
+			rem_hold[g_s] = q_h
+	if rem_hold.is_empty():
+		return 0
+
+	var freed_bf: Array = BigFrac.zero()
+	var cap_days: int = maxi(0, int(rules["market_sell_max_consumption_days"]))
+	for step in range(1, next_buy_step + 1):
+		var idx2: int = (cur_stop_idx + step) % n
+		var st: Dictionary = stops[idx2] as Dictionary
+		var dst_pid: String = String(st["port_id"])
+		var acts: Array = st.get("actions", []) as Array
+		var reserved_at_stop: Dictionary = _compute_reserved_for_warehouse(auto_route, idx2, fleet, world_ref, player_id, rules, cur_wh)
+		for a_v in acts:
+			var act: Dictionary = a_v as Dictionary
+			if String(act["action_type"]) != ACTION_UNLOAD_TO_WAREHOUSE:
+				continue
+			var gid: String = String(act["good_id"])
+			var avail: int = int(rem_hold.get(gid, 0))
+			if avail <= 0:
+				continue
+			var wh_obj: Variant = null
+			if dst_pid == cur_pid and cur_wh != null:
+				wh_obj = cur_wh
+			elif world_ref != null and world_ref.has_method("get_player_warehouse"):
+				wh_obj = world_ref.call("get_player_warehouse", dst_pid, player_id)
+			if wh_obj == null:
+				continue
+			var freed: int = 0
+			var m_s: String = String(act.get("mode", ACTION_MODE_LEGACY))
+			if m_s == ACTION_MODE_FULL:
+				freed = avail
+			elif m_s == ACTION_MODE_FIXED:
+				freed = mini(avail, _effective_fixed_qty_raw(act))
+			else:
+				var tgt_ov: int = int(act.get("target_stock_raw", 0))
+				if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
+					tgt_ov = int(act["fill_up_to_qty_raw"])
+				var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules)
+				var dst_wh_raw: int = int((wh_obj as Warehouse).quantity_of(gid))
+				freed = mini(avail, maxi(0, int(t_info["target_raw"]) - dst_wh_raw))
+			if freed > 0:
+				rem_hold[gid] = avail - freed
+				var sp_if: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_spaces, default_good_cargo_space)
+				var sp_bf: Array = BigFrac.from_int_frac(sp_if) if not sp_if.is_empty() else BigFrac.one()
+				freed_bf = BigFrac.add(freed_bf, BigFrac.mul(BigFrac.make_ints(freed, qty_scale), sp_bf))
+		for a_v2 in acts:
+			var act2: Dictionary = a_v2 as Dictionary
+			if String(act2["action_type"]) != ACTION_SELL_TO_MARKET:
+				continue
+			var gid2: String = String(act2["good_id"])
+			var avail_h: int = int(rem_hold.get(gid2, 0))
+			if avail_h <= 0:
+				continue
+			var res_raw: int = int(reserved_at_stop.get(gid2, 0))
+			var avail2: int = maxi(0, avail_h - res_raw)
+			if avail2 <= 0:
+				continue
+			var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, gid2, qty_scale, origin_market)
+			if not bool(v.get("known", false)):
+				continue
+			var m_s2: String = String(act2.get("mode", ACTION_MODE_LEGACY))
+			if m_s2 == ACTION_MODE_AUTO and act2.get("price_limit", null) == null and bool(v.get("is_specialty", false)):
+				continue
+			var freed2: int = 0
+			if m_s2 == ACTION_MODE_FULL:
+				freed2 = avail2
+			elif m_s2 == ACTION_MODE_FIXED:
+				freed2 = mini(avail2, _effective_fixed_qty_raw(act2))
+			else:
+				var daily_bf: Array = v["daily_bf"] as Array
+				if BigFrac.sign_of(daily_bf) > 0:
+					var cap_raw: int = BigFrac.ceil_int(BigFrac.mul(daily_bf, BigFrac.from_int(cap_days * qty_scale)))
+					freed2 = mini(avail2, cap_raw)
+				else:
+					freed2 = avail2
+			if freed2 > 0:
+				rem_hold[gid2] = avail_h - freed2
+				var sp_if2: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid2, per_good_spaces, default_good_cargo_space)
+				var sp_bf2: Array = BigFrac.from_int_frac(sp_if2) if not sp_if2.is_empty() else BigFrac.one()
+				freed_bf = BigFrac.add(freed_bf, BigFrac.mul(BigFrac.make_ints(freed2, qty_scale), sp_bf2))
+	return BigFrac.floor_int(freed_bf)
+
+
+static func _find_better_lookahead_sell_port(
+		auto_route: RouteController,
+		cur_stop_idx: int,
+		good_id: String,
+		market: Market,
+		fleet: Variant,
+		world_ref: Object,
+		player_id: String,
+		rules: Dictionary,
+		per_good_spaces: Variant,
+		default_good_cargo_space: Variant) -> Dictionary:
+	var stops: Array = auto_route.stops()
+	var n: int = stops.size()
+	var max_look: int = mini(maxi(0, int(rules["sell_hold_lookahead_max_stops"])), n - 1)
+	if max_look <= 0:
+		return {"port_id": "", "gain_pct": 0}
+	var min_gain_bps: int = maxi(0, int(rules["sell_hold_for_better_port_min_gain_bps"]))
+	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
+	var cur_pid: String = String((stops[cur_stop_idx] as Dictionary)["port_id"])
+
+	var cur_view: Dictionary = _query_known_market_view(world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market)
+	if not bool(cur_view.get("known", false)) or cur_view.get("spot_price_bf", null) == null:
+		return {"port_id": "", "gain_pct": 0}
+	var cur_tax_bf: Array = cur_view.get("tax_rate_bf", BigFrac.zero()) as Array
+	var cur_lt_bf: Array = _estimate_lighterage_unit_fee_bf(world_ref, fleet, cur_pid, good_id, per_good_spaces, default_good_cargo_space)
+	var cur_net_bf: Array = BigFrac.sub(BigFrac.mul(cur_view["spot_price_bf"] as Array, BigFrac.sub(BigFrac.one(), cur_tax_bf)), cur_lt_bf)
+	if BigFrac.sign_of(cur_net_bf) <= 0:
+		return {"port_id": "", "gain_pct": 0}
+
+	var bps_den_bf: Array = BigFrac.from_int(BPS_DENOMINATOR)
+	var bps_req_bf: Array = BigFrac.from_int(BPS_DENOMINATOR + min_gain_bps)
+	var threshold_lhs_req: Array = BigFrac.mul(cur_net_bf, bps_req_bf)
+
+	var best_pid: String = ""
+	var best_net_bf: Variant = null
+	var best_gain_pct: int = 0
+	for step in range(1, max_look + 1):
+		var idx: int = (cur_stop_idx + step) % n
+		var st: Dictionary = stops[idx] as Dictionary
+		var dst_pid: String = String(st["port_id"])
+		if dst_pid == cur_pid:
+			continue
+		var has_sell: bool = false
+		for a_v in (st.get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			if String(act["action_type"]) == ACTION_SELL_TO_MARKET and String(act["good_id"]) == good_id:
+				has_sell = true
+				break
+		if not has_sell:
+			continue
+		var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market)
+		if not bool(v.get("known", false)) or bool(v.get("is_specialty", false)):
+			continue
+		var daily_bf: Array = v.get("daily_bf", BigFrac.zero()) as Array
+		if BigFrac.sign_of(daily_bf) <= 0 or v.get("spot_price_bf", null) == null:
+			continue
+		var dst_tax_bf: Array = v.get("tax_rate_bf", BigFrac.zero()) as Array
+		var dst_lt_bf: Array = _estimate_lighterage_unit_fee_bf(world_ref, fleet, dst_pid, good_id, per_good_spaces, default_good_cargo_space)
+		var dst_net_bf: Array = BigFrac.sub(BigFrac.mul(v["spot_price_bf"] as Array, BigFrac.sub(BigFrac.one(), dst_tax_bf)), dst_lt_bf)
+		if BigFrac.cmp(BigFrac.mul(dst_net_bf, bps_den_bf), threshold_lhs_req) >= 0:
+			var is_better: bool = false
+			if best_net_bf == null:
+				is_better = true
+			else:
+				var cmp_b: int = BigFrac.cmp(dst_net_bf, best_net_bf as Array)
+				if cmp_b > 0 or (cmp_b == 0 and dst_pid < best_pid):
+					is_better = true
+			if is_better:
+				best_net_bf = dst_net_bf
+				best_pid = dst_pid
+				best_gain_pct = BigFrac.floor_int(BigFrac.div(BigFrac.mul(BigFrac.sub(dst_net_bf, cur_net_bf), BigFrac.from_int(PERCENT_DENOMINATOR)), cur_net_bf))
+	return {"port_id": best_pid, "gain_pct": best_gain_pct}
+
+
+static func _entry_priority_tier(e: Dictionary) -> int:
+	if int(e["ws_gap_cells"]) > 0:
+		return 0
+	if bool(e["is_profitable"]) and e["unit_slot_profit_bf"] != null:
+		return 1
+	if int(e["wh_part_raw"]) > 0 and int(e["need_raw"]) > 0:
+		return 2
+	if String(e["tier"]) == "fog" and int(e["need_raw"]) > 0:
+		return 3
+	return 9
+
+
+## 純函數計算單站各動作動態配額、每格淨利貪婪滿載、動態智慧留艙與跨站惜售（供靠港實跑與 UI 預估共用）。
 static func compute_stop_plan(
 		fleet: Variant,
 		auto_route: RouteController,
@@ -1777,7 +2052,8 @@ static func compute_stop_plan(
 	var rem_bf: Array = fleet.remaining_cargo_space_big(per_good_spaces, default_good_cargo_space)
 	var rem_slots_now: int = 0 if rem_bf.is_empty() else maxi(0, BigFrac.floor_int(rem_bf))
 	var buf_pct: int = clampi(int(rules["smart_hold_buffer_pct"]), 0, 99)
-	var min_share_pct: int = clampi(int(rules["smart_hold_min_stop_share_pct"]), 0, 100)
+	var max_reserve_pct: int = clampi(int(rules["smart_hold_max_reserve_pct"]), 0, MAX_SMART_HOLD_RESERVE_PCT_CAP)
+	var margin_bps: int = maxi(0, int(rules["buy_min_profit_margin_bps"]))
 
 	var stop_auto_goods: Dictionary = {}
 	var stop_demand_slots: Dictionary = {}
@@ -1792,100 +2068,167 @@ static func compute_stop_plan(
 			if String(act.get("mode", ACTION_MODE_LEGACY)) == ACTION_MODE_AUTO and (at == ACTION_BUY_FROM_MARKET or at == ACTION_LOAD_FROM_WAREHOUSE):
 				var gid: String = String(act["good_id"])
 				var dn: Dictionary = _compute_downstream_auto_need(
-					auto_route, s_i, gid, cur_pid, fleet, world_ref, player_id, rules,
+					auto_route, s_i, gid, at, cur_pid, fleet, world_ref, player_id, rules,
 					per_good_spaces, default_good_cargo_space,
 					market if s_i == stop_index else null,
 					player_warehouse
 				)
 				var need_raw: int = int(dn["need_raw"])
+				var ws_gap_raw: int = int(dn["ws_gap_raw"])
 				if s_i == stop_index:
-					need_raw = maxi(0, need_raw - int(fleet.cargo_hold.quantity_of(gid)))
+					var in_hold_i: int = int(fleet.cargo_hold.quantity_of(gid))
+					need_raw = maxi(0, need_raw - in_hold_i)
+					ws_gap_raw = maxi(0, ws_gap_raw - in_hold_i)
 				var unit_sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_spaces, default_good_cargo_space)
+				var unit_bf: Array = BigFrac.from_int_frac(unit_sp) if not unit_sp.is_empty() else BigFrac.one()
 				var cells: int = 0
 				if need_raw > 0 and not unit_sp.is_empty():
-					cells = BigFrac.ceil_int(BigFrac.mul(BigFrac.make_ints(need_raw, qty_scale), BigFrac.from_int_frac(unit_sp)))
+					cells = BigFrac.ceil_int(BigFrac.mul(BigFrac.make_ints(need_raw, qty_scale), unit_bf))
+				var ws_gap_cells: int = 0
+				if ws_gap_raw > 0 and not unit_sp.is_empty():
+					ws_gap_cells = BigFrac.ceil_int(BigFrac.mul(BigFrac.make_ints(ws_gap_raw, qty_scale), unit_bf))
 				entries.append({
 					"a_i": a_i,
+					"act": act,
 					"good_id": gid,
+					"unit_bf": unit_bf,
 					"need_raw": need_raw,
 					"cells": cells,
+					"wh_part_raw": int(dn["wh_part_raw"]),
+					"ws_gap_raw": ws_gap_raw,
+					"ws_gap_cells": ws_gap_cells,
 					"tier": String(dn["tier"]),
 					"summary": String(dn["summary"]),
 					"best_net_sell_bf": dn["best_net_sell_bf"],
+					"best_target_port_id": String(dn["best_target_port_id"]),
+					"best_target_obs_tick": int(dn["best_target_obs_tick"]),
+					"unit_slot_profit_bf": dn["unit_slot_profit_bf"],
+					"src_tax_rate_bf": dn["src_tax_rate_bf"],
+					"is_profitable": bool(dn["is_profitable"]),
 				})
 				sum_cells += cells
 		if not entries.is_empty():
 			stop_auto_goods[s_i] = entries
 			stop_demand_slots[s_i] = sum_cells
 
-	var other_auto_cnt: int = 0
+	var other_auto_stops: Array = []
 	for k_v in stop_auto_goods.keys():
-		if int(k_v) != stop_index:
-			other_auto_cnt += 1
-	var use_smart_hold: bool = auto_route.smart_hold_reserve() and other_auto_cnt >= 1
+		var ki: int = int(k_v)
+		if ki != stop_index and int(stop_demand_slots.get(ki, 0)) > 0:
+			other_auto_stops.append(ki)
+	var use_smart_hold: bool = auto_route.smart_hold_reserve() and other_auto_stops.size() >= 1
 	var usable_slots: int = (total_slots * (PERCENT_DENOMINATOR - buf_pct)) / PERCENT_DENOMINATOR
 	var held_over_slots: int = maxi(0, total_slots - rem_slots_now)
-	var pool_slots: int = maxi(0, usable_slots - held_over_slots)
 
 	var cur_stop_auto_slot_cap: int = rem_slots_now
 	var other_hold_share_pct: int = 0
+	var expected_freed_slots: int = 0
+	var effective_reserve_slots: int = 0
 	if use_smart_hold and stop_auto_goods.has(stop_index):
-		var active_stops: Array = stop_auto_goods.keys()
-		active_stops.sort()
-		var k: int = active_stops.size()
-		if k * min_share_pct >= PERCENT_DENOMINATOR:
-			var eq_w: Array = []
-			for s_v in active_stops:
-				eq_w.append([str(int(s_v)), 1])
-			var eq_alloc: Dictionary = _allocate_largest_remainder_ints(pool_slots, eq_w)
-			cur_stop_auto_slot_cap = mini(rem_slots_now, int(eq_alloc.get(str(stop_index), 0)))
-		else:
-			var floors: Dictionary = {}
-			var used_floor: int = 0
-			for s_v in active_stops:
-				var si_i: int = int(s_v)
-				var fl_val: int = (pool_slots * min_share_pct) / PERCENT_DENOMINATOR
-				floors[si_i] = fl_val
-				used_floor += fl_val
-			var rest: int = maxi(0, pool_slots - used_floor)
-			var ex_w: Array = []
-			var ex_sum: int = 0
-			for s_v in active_stops:
-				var si_i2: int = int(s_v)
-				var w_val: int = maxi(0, int(stop_demand_slots.get(si_i2, 0)) - int(floors[si_i2]))
-				ex_w.append([str(si_i2), w_val])
-				ex_sum += w_val
-			if ex_sum <= 0:
-				ex_w.clear()
-				for s_v in active_stops:
-					ex_w.append([str(int(s_v)), 1])
-			var ex_alloc: Dictionary = _allocate_largest_remainder_ints(rest, ex_w)
-			var cur_alloc: int = int(floors[stop_index]) + int(ex_alloc.get(str(stop_index), 0))
-			cur_stop_auto_slot_cap = mini(rem_slots_now, cur_alloc)
+		var max_reserve_cap: int = (usable_slots * max_reserve_pct) / PERCENT_DENOMINATOR
+		var downstream_need_slots: int = 0
+		for os_v in other_auto_stops:
+			downstream_need_slots += int(stop_demand_slots.get(int(os_v), 0))
+		expected_freed_slots = _compute_expected_freed_slots(
+			auto_route, stop_index, stop_demand_slots, fleet, world_ref, player_id, rules,
+			per_good_spaces, default_good_cargo_space, market, player_warehouse
+		)
+		effective_reserve_slots = maxi(0, mini(downstream_need_slots, max_reserve_cap) - expected_freed_slots)
+		cur_stop_auto_slot_cap = mini(rem_slots_now, maxi(0, usable_slots - held_over_slots - effective_reserve_slots))
 		if total_slots > 0:
 			var other_slots: int = maxi(0, total_slots - cur_stop_auto_slot_cap)
 			other_hold_share_pct = mini(PERCENT_DENOMINATOR, (other_slots * PERCENT_DENOMINATOR) / total_slots)
 
 	var slot_budget_by_action: Dictionary = {}
+	var greedy_est_by_action: Dictionary = {}
+	var greedy_px_by_action: Dictionary = {}
+	var greedy_tier_by_action: Dictionary = {}
+	var greedy_buy_order: Array = []
 	var cur_auto_lookup: Dictionary = {}
+
 	if stop_auto_goods.has(stop_index):
-		var cur_entries: Array = stop_auto_goods[stop_index] as Array
-		var gw: Array = []
-		var gw_sum: int = 0
+		var cur_entries: Array = (stop_auto_goods[stop_index] as Array).duplicate()
 		for e_v in cur_entries:
 			var e: Dictionary = e_v as Dictionary
 			cur_auto_lookup[int(e["a_i"])] = e
-			gw.append(["%s#%d" % [String(e["good_id"]), int(e["a_i"])], int(e["cells"])])
-			gw_sum += int(e["cells"])
-		if gw_sum > 0:
-			var alloc_m: Dictionary = _allocate_largest_remainder_ints(cur_stop_auto_slot_cap, gw)
-			for e_v in cur_entries:
-				var e2: Dictionary = e_v as Dictionary
-				slot_budget_by_action[int(e2["a_i"])] = int(alloc_m.get("%s#%d" % [String(e2["good_id"]), int(e2["a_i"])], 0))
-		else:
-			for e_v in cur_entries:
-				var e3: Dictionary = e_v as Dictionary
-				slot_budget_by_action[int(e3["a_i"])] = 0
+		cur_entries.sort_custom(func(ea_v: Variant, eb_v: Variant) -> bool:
+			var ea: Dictionary = ea_v as Dictionary
+			var eb: Dictionary = eb_v as Dictionary
+			var ta: int = _entry_priority_tier(ea)
+			var tb: int = _entry_priority_tier(eb)
+			if ta != tb:
+				return ta < tb
+			if ta == 0:
+				var wa: int = int(ea["ws_gap_cells"])
+				var wb: int = int(eb["ws_gap_cells"])
+				if wa != wb:
+					return wa > wb
+			elif ta == 1:
+				var cmp_p: int = BigFrac.cmp(ea["unit_slot_profit_bf"] as Array, eb["unit_slot_profit_bf"] as Array)
+				if cmp_p != 0:
+					return cmp_p > 0
+			elif ta == 2:
+				var ca: int = int(ea["cells"])
+				var cb: int = int(eb["cells"])
+				if ca != cb:
+					return ca > cb
+			var ga: String = String(ea["good_id"])
+			var gb: String = String(eb["good_id"])
+			if ga != gb:
+				return ga < gb
+			return int(ea["a_i"]) < int(eb["a_i"])
+		)
+
+		var rem_budget_bf: Array = BigFrac.from_int(maxi(0, cur_stop_auto_slot_cap))
+		var sim_loaded: Dictionary = {}
+		for e_v2 in cur_entries:
+			var e2: Dictionary = e_v2 as Dictionary
+			var a_i2: int = int(e2["a_i"])
+			var act2: Dictionary = e2["act"] as Dictionary
+			var at2: String = String(act2["action_type"])
+			var gid2: String = String(e2["good_id"])
+			var unit_bf2: Array = e2["unit_bf"] as Array
+			var pt2: int = _entry_priority_tier(e2)
+			greedy_tier_by_action[a_i2] = pt2
+			greedy_buy_order.append(a_i2)
+			var est_e: int = 0
+			var px_e: Variant = act2.get("price_limit", null)
+
+			if pt2 < 9 and BigFrac.sign_of(rem_budget_bf) > 0 and BigFrac.sign_of(unit_bf2) > 0:
+				var slot_cap_raw: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(rem_budget_bf, unit_bf2), BigFrac.from_int(qty_scale)))
+				var need_e: int = int(e2["need_raw"])
+				if at2 == ACTION_LOAD_FROM_WAREHOUSE:
+					if player_warehouse != null:
+						var wh_raw_e: int = int((player_warehouse as Warehouse).quantity_of(gid2))
+						var ws_daily_e: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid2)
+						var eff_days_e: int = int(act2.get("safety_days", 0))
+						if eff_days_e <= 0:
+							eff_days_e = int(rules["workshop_keep_safety_days"])
+						var ws_keep_e: int = BigFrac.ceil_int(BigFrac.mul(ws_daily_e, BigFrac.from_int(eff_days_e))) if BigFrac.sign_of(ws_daily_e) > 0 else 0
+						var kf_base: int = int(act2.get("keep_floor_qty_raw", 0)) if act2.get("keep_floor_qty_raw", null) != null else 0
+						var kf_e: int = maxi(kf_base, ws_keep_e)
+						var avail_e: int = maxi(0, wh_raw_e - kf_e)
+						est_e = mini(avail_e, mini(need_e, slot_cap_raw))
+						if est_e > 0:
+							sim_loaded[gid2] = int(sim_loaded.get(gid2, 0)) + est_e
+				elif at2 == ACTION_BUY_FROM_MARKET:
+					var need_rem: int = maxi(0, need_e - int(sim_loaded.get(gid2, 0)))
+					if act2.get("price_limit", null) == null and market != null:
+						px_e = _auto_price_ceiling_for_buy(market, gid2, e2["best_net_sell_bf"], margin_bps, e2["src_tax_rate_bf"])
+					est_e = mini(need_rem, slot_cap_raw)
+					if market != null:
+						est_e = mini(est_e, market.max_buyable_quantity(gid2))
+						if px_e != null and est_e > 0:
+							est_e = maxi(0, max_buy_qty_within_price_limit(market, gid2, px_e, est_e))
+			if est_e > 0:
+				var used_bf: Array = BigFrac.mul(BigFrac.make_ints(est_e, qty_scale), unit_bf2)
+				var next_rem: Array = BigFrac.sub(rem_budget_bf, used_bf)
+				rem_budget_bf = next_rem if BigFrac.sign_of(next_rem) > 0 else BigFrac.zero()
+				slot_budget_by_action[a_i2] = BigFrac.ceil_int(used_bf)
+			else:
+				slot_budget_by_action[a_i2] = 0
+			greedy_est_by_action[a_i2] = maxi(0, est_e)
+			greedy_px_by_action[a_i2] = px_e
 
 	var action_plans: Array = []
 	for a_i in range(stop_actions.size()):
@@ -1905,6 +2248,12 @@ static func compute_stop_plan(
 		var auto_px_limit: Variant = act.get("price_limit", null)
 		var tier_s: String = "live"
 		var reason_zh: String = ""
+		var target_port_id: String = ""
+		var target_obs_tick: int = 0
+		var unit_slot_profit_bf: Variant = null
+		var hold_for_port_id: String = ""
+		var hold_gain_pct: int = 0
+		var prio_tier_out: int = 9
 
 		if atype == ACTION_UNLOAD_TO_WAREHOUSE:
 			if player_warehouse == null:
@@ -1945,24 +2294,37 @@ static func compute_stop_plan(
 					sell_max_raw = 0
 					reason_zh = "本港特產不倒賣（避免原產地虧稅）"
 				else:
-					if market != null:
-						var mbps: int = int(act.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS)) if bool(act.get("protect_cost_basis", false)) else 0
-						auto_px_limit = _compute_cost_basis_sell_floor(fleet, market, gid, mbps, act.get("price_limit", null))
-						if act.get("price_limit", null) == null:
-							var daily_if_s: PackedInt64Array = market.pricing_reference_rate.get(gid, IntFrac.zero())
-							if daily_if_s[NUM] > 0:
-								var cap_days: int = maxi(0, int(rules["market_sell_max_consumption_days"]))
-								sell_max_raw = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int_frac(daily_if_s), BigFrac.from_int(cap_days * qty_scale)))
-					var cap_s: int = avail_sell if sell_max_raw == null else mini(avail_sell, int(sell_max_raw))
-					if market != null and auto_px_limit != null and cap_s > 0:
-						var ms: int = max_sell_qty_within_price_limit(market, gid, auto_px_limit, cap_s)
-						est_raw = maxi(0, ms)
-					else:
-						est_raw = cap_s
-					if res_raw > 0:
-						reason_zh = "保留下游自家工坊原料 %d 件後動態拋售" % (res_raw / qty_scale)
-					else:
-						reason_zh = "依保本底線與市場吸收上限動態賣出"
+					if market != null and act.get("price_limit", null) == null and avail_sell > 0:
+						var hold_info: Dictionary = _find_better_lookahead_sell_port(
+							auto_route, stop_index, gid, market, fleet, world_ref, player_id, rules,
+							per_good_spaces, default_good_cargo_space
+						)
+						var h_pid: String = String(hold_info["port_id"])
+						if not h_pid.is_empty():
+							hold_for_port_id = h_pid
+							hold_gain_pct = int(hold_info["gain_pct"])
+							est_raw = 0
+							sell_max_raw = 0
+							reason_zh = "本港暫緩出售，留待 %s 高價變現（預估多賺 %d%%）" % [h_pid, hold_gain_pct]
+					if hold_for_port_id.is_empty():
+						if market != null:
+							var mbps: int = int(act.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS)) if bool(act.get("protect_cost_basis", false)) else 0
+							auto_px_limit = _compute_cost_basis_sell_floor(fleet, market, gid, mbps, act.get("price_limit", null))
+							if act.get("price_limit", null) == null:
+								var daily_if_s: PackedInt64Array = market.pricing_reference_rate.get(gid, IntFrac.zero())
+								if daily_if_s[NUM] > 0:
+									var cap_days: int = maxi(0, int(rules["market_sell_max_consumption_days"]))
+									sell_max_raw = BigFrac.ceil_int(BigFrac.mul(BigFrac.from_int_frac(daily_if_s), BigFrac.from_int(cap_days * qty_scale)))
+						var cap_s: int = avail_sell if sell_max_raw == null else mini(avail_sell, int(sell_max_raw))
+						if market != null and auto_px_limit != null and cap_s > 0:
+							var ms: int = max_sell_qty_within_price_limit(market, gid, auto_px_limit, cap_s)
+							est_raw = maxi(0, ms)
+						else:
+							est_raw = cap_s
+						if res_raw > 0:
+							reason_zh = "保留下游自家工坊原料 %d 件後動態拋售" % (res_raw / qty_scale)
+						else:
+							reason_zh = "依保本底線與市場吸收上限動態賣出"
 		elif atype == ACTION_LOAD_FROM_WAREHOUSE:
 			var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid)
 			var eff_days: int = int(act.get("safety_days", 0))
@@ -1984,12 +2346,13 @@ static func compute_stop_plan(
 				reason_zh = "定量自商棧裝船 %d 件" % (fq_l / qty_scale)
 			else:
 				var lu: Dictionary = cur_auto_lookup.get(a_i, {}) as Dictionary
-				var need_l: int = int(lu.get("need_raw", 0))
 				tier_s = String(lu.get("tier", "live"))
 				var sum_l: String = String(lu.get("summary", ""))
-				var sb_l: int = int(slot_budget_by_action.get(a_i, rem_slots_now))
-				var sb_cap_l: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(BigFrac.from_int(sb_l), unit_bf), BigFrac.from_int(qty_scale)))
-				est_raw = mini(avail_load, mini(need_l, sb_cap_l))
+				target_port_id = String(lu.get("best_target_port_id", ""))
+				target_obs_tick = int(lu.get("best_target_obs_tick", 0))
+				unit_slot_profit_bf = lu.get("unit_slot_profit_bf", null)
+				prio_tier_out = int(greedy_tier_by_action.get(a_i, 9))
+				est_raw = int(greedy_est_by_action.get(a_i, 0))
 				if use_smart_hold:
 					reason_zh = "%s，智慧留艙為後續站點預留 %d%% 艙位" % [sum_l, other_hold_share_pct]
 				else:
@@ -1999,7 +2362,7 @@ static func compute_stop_plan(
 				var max_sp_b: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(BigFrac.from_int(rem_slots_now), unit_bf), BigFrac.from_int(qty_scale)))
 				var stk_b: int = market.max_buyable_quantity(gid) if market != null else max_sp_b
 				est_raw = mini(max_sp_b, stk_b)
-				reason_zh = "裝滿剩餘艙容（可能佔滿後續站點艙位）" if other_auto_cnt > 0 else "裝滿剩餘艙容"
+				reason_zh = "裝滿剩餘艙容（可能佔滿後續站點艙位）" if other_auto_stops.size() > 0 else "裝滿剩餘艙容"
 			elif mode == ACTION_MODE_FIXED:
 				var max_sp_bf: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(BigFrac.from_int(rem_slots_now), unit_bf), BigFrac.from_int(qty_scale)))
 				var fq_b: int = _effective_fixed_qty_raw(act)
@@ -2008,19 +2371,15 @@ static func compute_stop_plan(
 				reason_zh = "定量買入 %d 件" % (fq_b / qty_scale)
 			else:
 				var bu: Dictionary = cur_auto_lookup.get(a_i, {}) as Dictionary
-				var need_b: int = int(bu.get("need_raw", 0))
 				tier_s = String(bu.get("tier", "live"))
 				var sum_b: String = String(bu.get("summary", ""))
-				var sb_b: int = int(slot_budget_by_action.get(a_i, rem_slots_now))
-				var sb_cap_b: int = BigFrac.floor_int(BigFrac.mul(BigFrac.div(BigFrac.from_int(sb_b), unit_bf), BigFrac.from_int(qty_scale)))
-				if act.get("price_limit", null) == null and market != null:
-					auto_px_limit = _auto_price_ceiling_for_buy(market, gid, bu.get("best_net_sell_bf", null))
-				est_raw = mini(need_b, sb_cap_b)
-				if market != null:
-					est_raw = mini(est_raw, market.max_buyable_quantity(gid))
-					if auto_px_limit != null and est_raw > 0:
-						var mb: int = max_buy_qty_within_price_limit(market, gid, auto_px_limit, est_raw)
-						est_raw = maxi(0, mb)
+				target_port_id = String(bu.get("best_target_port_id", ""))
+				target_obs_tick = int(bu.get("best_target_obs_tick", 0))
+				unit_slot_profit_bf = bu.get("unit_slot_profit_bf", null)
+				prio_tier_out = int(greedy_tier_by_action.get(a_i, 9))
+				est_raw = int(greedy_est_by_action.get(a_i, 0))
+				if act.get("price_limit", null) == null:
+					auto_px_limit = greedy_px_by_action.get(a_i, null)
 				if use_smart_hold:
 					reason_zh = "%s，智慧留艙為後續站點預留 %d%% 艙位" % [sum_b, other_hold_share_pct]
 				else:
@@ -2043,6 +2402,12 @@ static func compute_stop_plan(
 			"auto_price_limit": auto_px_limit,
 			"fog_tier": tier_s,
 			"reason_zh": reason_zh,
+			"target_port_id": target_port_id,
+			"target_obs_tick": target_obs_tick,
+			"unit_slot_profit_bf": unit_slot_profit_bf,
+			"hold_for_port_id": hold_for_port_id,
+			"hold_gain_pct": hold_gain_pct,
+			"priority_tier": prio_tier_out,
 		})
 
 	return {
@@ -2052,6 +2417,9 @@ static func compute_stop_plan(
 		"cur_stop_auto_slot_cap": cur_stop_auto_slot_cap,
 		"other_hold_share_pct": other_hold_share_pct,
 		"smart_hold_active": use_smart_hold,
+		"effective_reserve_slots": effective_reserve_slots,
+		"expected_freed_slots": expected_freed_slots,
+		"greedy_buy_order": greedy_buy_order,
 		"action_plans": action_plans,
 	}
 
@@ -2357,6 +2725,7 @@ static func execute_player_auto_route_at_port(
 			run_step3_tavern.call()
 
 			var buy_plans: Array = []
+			var greedy_buy_order: Array = []
 			var loaded_wh_map: Dictionary = {}
 			if dynamic_active:
 				var bp: Dictionary = compute_stop_plan(
@@ -2364,18 +2733,30 @@ static func execute_player_auto_route_at_port(
 					per_good_spaces, default_good_cargo_space, world_ref
 				)
 				buy_plans = bp["action_plans"] as Array
+				greedy_buy_order = bp.get("greedy_buy_order", []) as Array
 			for a_i in range(stop_actions.size()):
 				var act_l: Dictionary = stop_actions[a_i] as Dictionary
 				if String(act_l["action_type"]) == ACTION_LOAD_FROM_WAREHOUSE:
 					var pv_l: Variant = buy_plans[a_i] if dynamic_active else null
 					if not run_action.call(act_l, pv_l, null, loaded_wh_map):
 						return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+			var exec_buy_indices: Array = []
+			var seen_buy_idx: Dictionary = {}
+			for g_idx_v in greedy_buy_order:
+				var gi: int = int(g_idx_v)
+				if String((stop_actions[gi] as Dictionary)["action_type"]) == ACTION_BUY_FROM_MARKET:
+					exec_buy_indices.append(gi)
+					seen_buy_idx[gi] = true
 			for a_i in range(stop_actions.size()):
-				var act_b: Dictionary = stop_actions[a_i] as Dictionary
-				if String(act_b["action_type"]) == ACTION_BUY_FROM_MARKET:
-					var pv_b: Variant = buy_plans[a_i] if dynamic_active else null
-					if not run_action.call(act_b, pv_b, null, loaded_wh_map):
-						return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+				var act_b_chk: Dictionary = stop_actions[a_i] as Dictionary
+				if String(act_b_chk["action_type"]) == ACTION_BUY_FROM_MARKET and not seen_buy_idx.has(a_i):
+					exec_buy_indices.append(a_i)
+			for b_idx_v in exec_buy_indices:
+				var bi: int = int(b_idx_v)
+				var act_b: Dictionary = stop_actions[bi] as Dictionary
+				var pv_b: Variant = buy_plans[bi] if dynamic_active else null
+				if not run_action.call(act_b, pv_b, null, loaded_wh_map):
+					return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
 			auto_route.mark_buy_executed_for_arrival(arrived)
 			auto_route.mark_executed_for_arrival(arrived)
 

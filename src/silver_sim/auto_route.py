@@ -306,6 +306,10 @@ DEFAULT_AUTO_ROUTE_RULES: dict[str, int] = {
     "market_demand_horizon_pad_days": 3,
     "market_sell_max_consumption_days": 15,
     "unexplored_port_fallback_demand_qty": 10,
+    "smart_hold_max_reserve_pct": 35,
+    "sell_hold_for_better_port_min_gain_bps": 1500,
+    "sell_hold_lookahead_max_stops": 3,
+    "buy_min_profit_margin_bps": 300,
 }
 
 # G15 均衡庫存日數備援（來源：broker_intel.py stale_*_target_days 規格已定）
@@ -313,6 +317,7 @@ FALLBACK_EQ_DAYS_SPECIALTY = 28
 FALLBACK_EQ_DAYS_NON_SPECIALTY = 10
 DEFAULT_TICKS_PER_DAY = 24
 PERCENT_DENOMINATOR = 100
+MAX_SMART_HOLD_RESERVE_PCT_CAP = 90
 
 
 def resolve_auto_route_rules(rules: Mapping[str, int] | None) -> dict[str, int]:
@@ -1127,6 +1132,7 @@ def _query_known_market_view(
             return {
                 "known": True,
                 "tier": "live",
+                "observed_tick": 0,
                 "stock_raw": stock_q.raw,
                 "daily_frac": daily_f,
                 "eq_stock_raw": eq_stock_raw,
@@ -1143,7 +1149,8 @@ def _query_known_market_view(
 
             snaps = owner_snap_fn(AccountId(AccountType.PLAYER, player_id))
             snap = snaps.get(dst_port_id, None) if isinstance(snaps, Mapping) else None
-            if snap is not None and int(getattr(snap, "observed_tick", 0)) > 0:
+            obs_tick = int(getattr(snap, "observed_tick", 0)) if snap is not None else 0
+            if snap is not None and obs_tick > 0:
                 stock_q = snap.stock_of(good_id)
                 stock_raw = stock_q.raw if hasattr(stock_q, "raw") else int(stock_q)
                 daily_f = Fraction(snap.consumption_of(good_id))
@@ -1168,6 +1175,7 @@ def _query_known_market_view(
                 return {
                     "known": True,
                     "tier": "delayed",
+                    "observed_tick": obs_tick,
                     "stock_raw": stock_raw,
                     "daily_frac": daily_f,
                     "eq_stock_raw": eq_stock_raw,
@@ -1290,6 +1298,7 @@ def _compute_downstream_auto_need_raw(
     auto_route: PlayerAutoRoute,
     stop_idx: int,
     good_id: str,
+    action_type: AutoRouteActionType,
     cur_port_id: str,
     fleet: Fleet,
     world_ref: object | None,
@@ -1299,29 +1308,37 @@ def _compute_downstream_auto_need_raw(
     default_good_cargo_space: Fraction,
     origin_market: CityMarket | None = None,
     cur_warehouse: Warehouse | None = None,
-) -> tuple[int, str, str, Fraction | None]:
-    """估算指定站點 (stop_idx) 對 good_id 之下游需求總量 (raw, tier, summary, best_net_sell_price)。"""
+) -> dict[str, object]:
+    """估算指定站點 (stop_idx) 對 good_id 之下游需求、最佳賣點、每格預估淨利與迷霧層級。"""
     stops = auto_route.stops
     n = len(stops)
     src_pid = stops[stop_idx].port_id
     qty_scale = fleet.cargo_hold.qty_scale
+    is_wh_load = action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE
+    margin_bps = max(0, int(rules["buy_min_profit_margin_bps"]))
+    unit_sp = resolve_good_cargo_space(
+        good_id,
+        per_good_spaces=per_good_spaces,
+        default_space=default_good_cargo_space,
+    )
 
     # 取得起運港已知買價（用於判斷下游公開市場是否有利可圖）
     src_view = _query_known_market_view(
         world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market
     )
     src_buy_px: Fraction | None = None
+    src_tax = Fraction(0)
     if src_view.get("known", False):
+        src_tax = Fraction(src_view.get("tax_rate", Fraction(0)))
         sp = src_view.get("spot_price", None)
         if sp is not None:
-            src_tax = Fraction(src_view.get("tax_rate", Fraction(0)))
             src_buy_px = Fraction(sp) * (Fraction(1) + src_tax)
 
     explicit_dests: list[tuple[str, AutoRouteAction]] = []
     for step in range(1, n):
         idx = (stop_idx + step) % n
         st = stops[idx]
-        hit_reload = False
+        hit_wh_reload = False
         for act in st.actions:
             if act.good_id != good_id:
                 continue
@@ -1330,12 +1347,9 @@ def _compute_downstream_auto_need_raw(
                 AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
             ):
                 explicit_dests.append((st.port_id, act))
-            elif act.action_type in (
-                AutoRouteActionType.BUY_FROM_MARKET,
-                AutoRouteActionType.LOAD_FROM_WAREHOUSE,
-            ):
-                hit_reload = True
-        if hit_reload:
+            elif is_wh_load and act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
+                hit_wh_reload = True
+        if hit_wh_reload:
             break
 
     total_need_raw = 0
@@ -1344,15 +1358,21 @@ def _compute_downstream_auto_need_raw(
     seen_live = False
     market_part_raw = 0
     wh_part_raw = 0
+    ws_gap_raw = 0
     best_net_sell: Fraction | None = None
+    best_target_port_id = ""
+    best_target_tier = ""
+    best_target_obs_tick = 0
     pad_days = max(0, int(rules["market_demand_horizon_pad_days"]))
     fog_fallback_raw = max(0, int(rules["unexplored_port_fallback_demand_qty"])) * qty_scale
 
-    def _eval_market_dest(dst_pid: str, is_fallback: bool) -> None:
-        nonlocal total_need_raw, market_part_raw, seen_fog, seen_delayed, seen_live, best_net_sell
+    def _eval_market_dest(dst_pid: str, is_fallback: bool, skip_if_specialty: bool) -> None:
+        nonlocal total_need_raw, market_part_raw, seen_fog, seen_delayed, seen_live
+        nonlocal best_net_sell, best_target_port_id, best_target_tier, best_target_obs_tick
+        if dst_pid == src_pid:
+            return
         v = _query_known_market_view(
-            world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale,
-            origin_market if dst_pid == cur_port_id else None,
+            world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market
         )
         if not v.get("known", False):
             seen_fog = True
@@ -1364,7 +1384,7 @@ def _compute_downstream_auto_need_raw(
             seen_live = True
         else:
             seen_delayed = True
-        if is_fallback and bool(v.get("is_specialty", False)):
+        if skip_if_specialty and bool(v.get("is_specialty", False)):
             return
         dst_spot = v.get("spot_price", None)
         if dst_spot is not None:
@@ -1373,9 +1393,19 @@ def _compute_downstream_auto_need_raw(
                 world_ref, fleet, dst_pid, good_id, per_good_spaces, default_good_cargo_space
             )
             net_sell = Fraction(dst_spot) * (Fraction(1) - dst_tax) - lt_fee
-            if net_sell > 0 and (best_net_sell is None or net_sell > best_net_sell):
+            if net_sell > 0 and (
+                best_net_sell is None
+                or net_sell > best_net_sell
+                or (net_sell == best_net_sell and dst_pid < best_target_port_id)
+            ):
                 best_net_sell = net_sell
-            if src_buy_px is not None and net_sell < src_buy_px:
+                best_target_port_id = dst_pid
+                best_target_tier = tier
+                best_target_obs_tick = int(v.get("observed_tick", 0))
+            if src_buy_px is not None and (
+                net_sell * Fraction(BPS_DENOMINATOR, 1)
+                <= src_buy_px * Fraction(BPS_DENOMINATOR + margin_bps, 1)
+            ):
                 return
         v_days = _estimate_voyage_days(world_ref, fleet, src_pid, dst_pid)
         daily_f = Fraction(v["daily_frac"])
@@ -1391,25 +1421,22 @@ def _compute_downstream_auto_need_raw(
         seen_market_pids: set[str] = set()
         for dst_pid, act in explicit_dests:
             if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE:
+                has_ws = False
                 if act.mode == ACTION_MODE_FIXED:
                     gap = act.effective_fixed_qty_raw()
+                    has_ws = _workshop_daily_need_raw(world_ref, dst_pid, player_id, good_id) > 0
                 elif act.mode == ACTION_MODE_FULL:
                     gap = _ceil_fraction_to_int(
-                        fleet.total_cargo_capacity
-                        / resolve_good_cargo_space(
-                            good_id,
-                            per_good_spaces=per_good_spaces,
-                            default_space=default_good_cargo_space,
-                        )
-                        * Fraction(qty_scale, 1)
+                        fleet.total_cargo_capacity / unit_sp * Fraction(qty_scale, 1)
                     )
+                    has_ws = _workshop_daily_need_raw(world_ref, dst_pid, player_id, good_id) > 0
                 else:
                     tgt_override = (
                         act.target_stock_raw
                         if act.target_stock_raw > 0
                         else (act.fill_up_to_qty_raw or 0)
                     )
-                    tgt_raw, _, _ = _compute_unload_target_raw(
+                    tgt_raw, has_ws, _ = _compute_unload_target_raw(
                         world_ref, dst_pid, player_id, good_id, tgt_override, qty_scale, rules
                     )
                     dst_wh_raw = _get_player_warehouse_qty_raw(
@@ -1417,19 +1444,42 @@ def _compute_downstream_auto_need_raw(
                     )
                     gap = max(0, tgt_raw - dst_wh_raw)
                 wh_part_raw += gap
+                if has_ws and gap > 0:
+                    ws_gap_raw += gap
                 total_need_raw += gap
             elif act.action_type is AutoRouteActionType.SELL_TO_MARKET:
                 if dst_pid not in seen_market_pids:
                     seen_market_pids.add(dst_pid)
-                    _eval_market_dest(dst_pid, False)
+                    skip_spec = act.mode == ACTION_MODE_AUTO and act.price_limit is None
+                    _eval_market_dest(dst_pid, False, skip_spec)
     else:
         for step in range(1, n):
             idx = (stop_idx + step) % n
             dst_pid = stops[idx].port_id
             if dst_pid != src_pid:
-                _eval_market_dest(dst_pid, True)
+                _eval_market_dest(dst_pid, True, True)
 
-    tier_out = "fog" if (seen_fog and not seen_live and not seen_delayed) else ("delayed" if seen_delayed else "live")
+    if best_target_port_id:
+        tier_out = best_target_tier
+    elif seen_fog and not seen_live and not seen_delayed:
+        tier_out = "fog"
+    elif seen_delayed:
+        tier_out = "delayed"
+    else:
+        tier_out = "live"
+
+    unit_slot_profit: Fraction | None = None
+    is_profitable = False
+    if best_net_sell is not None and src_buy_px is not None and unit_sp > 0:
+        unit_slot_profit = (best_net_sell - src_buy_px) / unit_sp
+        is_profitable = (
+            best_net_sell * Fraction(BPS_DENOMINATOR, 1)
+            > src_buy_px * Fraction(BPS_DENOMINATOR + margin_bps, 1)
+        )
+    elif is_wh_load and best_net_sell is not None and best_net_sell > 0 and unit_sp > 0:
+        unit_slot_profit = best_net_sell / unit_sp
+        is_profitable = True
+
     m_u = (market_part_raw + qty_scale - 1) // qty_scale if market_part_raw > 0 else 0
     w_u = (wh_part_raw + qty_scale - 1) // qty_scale if wh_part_raw > 0 else 0
     if seen_fog and m_u > 0 and w_u == 0 and not seen_live and not seen_delayed:
@@ -1440,16 +1490,35 @@ def _compute_downstream_auto_need_raw(
         summary = f"下游自家商棧缺口 {w_u} 件"
     else:
         summary = f"下游市集缺口 {m_u} 件"
-    return (total_need_raw, tier_out, summary, best_net_sell)
+    return {
+        "need_raw": total_need_raw,
+        "wh_part_raw": wh_part_raw,
+        "ws_gap_raw": ws_gap_raw,
+        "tier": tier_out,
+        "summary": summary,
+        "best_net_sell": best_net_sell,
+        "best_target_port_id": best_target_port_id,
+        "best_target_obs_tick": best_target_obs_tick,
+        "unit_slot_profit": unit_slot_profit,
+        "src_tax_rate": src_tax,
+        "is_profitable": is_profitable,
+    }
 
 
 def _auto_price_ceiling_for_buy(
     market: CityMarket,
     good_id: str,
     best_net_sell: Fraction | None,
+    margin_bps: int = 0,
+    src_tax_rate: Fraction = Fraction(0),
 ) -> Fraction | None:
     if best_net_sell is not None and best_net_sell > 0:
-        return best_net_sell
+        eff_margin = max(0, int(margin_bps))
+        return (
+            best_net_sell
+            * Fraction(BPS_DENOMINATOR, BPS_DENOMINATOR + eff_margin)
+            / (Fraction(1) + src_tax_rate)
+        )
     pm = market._price_model  # noqa: SLF001
     profiles = getattr(pm, "_profiles", None)
     if isinstance(profiles, Mapping) and good_id in profiles:
@@ -1461,6 +1530,207 @@ def _auto_price_ceiling_for_buy(
                 return Fraction(bp) * (Fraction(1) + Fraction(hs))
             return Fraction(bp)
     return None
+
+
+def _compute_expected_freed_slots(
+    auto_route: PlayerAutoRoute,
+    cur_stop_idx: int,
+    stop_demand_slots: Mapping[int, int],
+    fleet: Fleet,
+    world_ref: object | None,
+    player_id: str,
+    rules: Mapping[str, int],
+    per_good_spaces: Mapping[str, Fraction] | None,
+    default_good_cargo_space: Fraction,
+    origin_market: CityMarket | None,
+    cur_warehouse: Warehouse | None,
+) -> int:
+    """估算船隊離開本站後、抵達下一個具需求之買入站點前（含該站先賣卸），船上既有貨物預計騰出的格數。"""
+    stops = auto_route.stops
+    n = len(stops)
+    next_buy_step = 0
+    for step in range(1, n):
+        idx = (cur_stop_idx + step) % n
+        if stop_demand_slots.get(idx, 0) > 0:
+            next_buy_step = step
+            break
+    if next_buy_step <= 0:
+        return 0
+
+    qty_scale = fleet.cargo_hold.qty_scale
+    cur_pid = stops[cur_stop_idx].port_id
+    rem_hold_raw: dict[str, int] = {}
+    for gid, slot in fleet.cargo_hold._slots.items():  # noqa: SLF001
+        if slot.quantity.raw > 0:
+            rem_hold_raw[gid] = slot.quantity.raw
+    if not rem_hold_raw:
+        return 0
+
+    freed_frac = Fraction(0)
+    cap_days = max(0, int(rules["market_sell_max_consumption_days"]))
+    for step in range(1, next_buy_step + 1):
+        idx = (cur_stop_idx + step) % n
+        st = stops[idx]
+        dst_pid = st.port_id
+        reserved_at_stop = _compute_reserved_for_warehouse(
+            auto_route, idx, fleet, world_ref, player_id, rules, cur_warehouse
+        )
+        # 先卸商棧
+        for act in st.actions:
+            if act.action_type is not AutoRouteActionType.UNLOAD_TO_WAREHOUSE:
+                continue
+            gid = act.good_id
+            avail = rem_hold_raw.get(gid, 0)
+            if avail <= 0:
+                continue
+            wh_obj = (
+                cur_warehouse
+                if (dst_pid == cur_pid and cur_warehouse is not None)
+                else (
+                    world_ref.get_player_warehouse(dst_pid, player_id)
+                    if (world_ref is not None and callable(getattr(world_ref, "get_player_warehouse", None)))
+                    else None
+                )
+            )
+            if wh_obj is None:
+                continue
+            freed = 0
+            if act.mode == ACTION_MODE_FULL:
+                freed = avail
+            elif act.mode == ACTION_MODE_FIXED:
+                freed = min(avail, act.effective_fixed_qty_raw())
+            else:
+                tgt_ov = act.target_stock_raw if act.target_stock_raw > 0 else (act.fill_up_to_qty_raw or 0)
+                tgt_raw, _, _ = _compute_unload_target_raw(
+                    world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules
+                )
+                dst_wh_raw = wh_obj.quantity_of(gid).raw
+                freed = min(avail, max(0, tgt_raw - dst_wh_raw))
+            if freed > 0:
+                rem_hold_raw[gid] = avail - freed
+                unit_sp = resolve_good_cargo_space(
+                    gid, per_good_spaces=per_good_spaces, default_space=default_good_cargo_space
+                )
+                freed_frac += Fraction(freed, qty_scale) * unit_sp
+        # 再賣市場（嚴守迷霧：不讀未探明港真實日耗與特產屬性）
+        for act in st.actions:
+            if act.action_type is not AutoRouteActionType.SELL_TO_MARKET:
+                continue
+            gid = act.good_id
+            avail_h = rem_hold_raw.get(gid, 0)
+            if avail_h <= 0:
+                continue
+            res_raw = reserved_at_stop.get(gid, 0)
+            avail = max(0, avail_h - res_raw)
+            if avail <= 0:
+                continue
+            v = _query_known_market_view(
+                world_ref, cur_pid, dst_pid, player_id, gid, qty_scale, origin_market
+            )
+            if not v.get("known", False):
+                continue
+            if act.mode == ACTION_MODE_AUTO and act.price_limit is None and bool(v.get("is_specialty", False)):
+                continue
+            freed = 0
+            if act.mode == ACTION_MODE_FULL:
+                freed = avail
+            elif act.mode == ACTION_MODE_FIXED:
+                freed = min(avail, act.effective_fixed_qty_raw())
+            else:
+                daily_f = Fraction(v["daily_frac"])
+                if daily_f > 0:
+                    cap_raw = _ceil_fraction_to_int(daily_f * Fraction(cap_days * qty_scale, 1))
+                    freed = min(avail, cap_raw)
+                else:
+                    freed = avail
+            if freed > 0:
+                rem_hold_raw[gid] = avail_h - freed
+                unit_sp = resolve_good_cargo_space(
+                    gid, per_good_spaces=per_good_spaces, default_space=default_good_cargo_space
+                )
+                freed_frac += Fraction(freed, qty_scale) * unit_sp
+    return _floor_fraction_to_int(freed_frac)
+
+
+def _find_better_lookahead_sell_port(
+    auto_route: PlayerAutoRoute,
+    cur_stop_idx: int,
+    good_id: str,
+    market: CityMarket,
+    fleet: Fleet,
+    world_ref: object | None,
+    player_id: str,
+    rules: Mapping[str, int],
+    per_good_spaces: Mapping[str, Fraction] | None,
+    default_good_cargo_space: Fraction,
+) -> tuple[str, int]:
+    """跨站惜售檢查：向前最多 lookahead 站掃描已知非特產賣出港，若稅後淨賣價高出門檻則回傳 (port_id, gain_pct)。"""
+    stops = auto_route.stops
+    n = len(stops)
+    max_look = min(max(0, int(rules["sell_hold_lookahead_max_stops"])), n - 1)
+    if max_look <= 0:
+        return ("", 0)
+    min_gain_bps = max(0, int(rules["sell_hold_for_better_port_min_gain_bps"]))
+    qty_scale = fleet.cargo_hold.qty_scale
+    cur_pid = stops[cur_stop_idx].port_id
+
+    cur_view = _query_known_market_view(
+        world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market
+    )
+    if not cur_view.get("known", False):
+        return ("", 0)
+    cur_spot = cur_view.get("spot_price", None)
+    if cur_spot is None:
+        return ("", 0)
+    cur_tax = Fraction(cur_view.get("tax_rate", Fraction(0)))
+    cur_lt = _estimate_lighterage_unit_fee(
+        world_ref, fleet, cur_pid, good_id, per_good_spaces, default_good_cargo_space
+    )
+    cur_net = Fraction(cur_spot) * (Fraction(1) - cur_tax) - cur_lt
+    if cur_net <= 0:
+        return ("", 0)
+
+    best_pid = ""
+    best_net: Fraction | None = None
+    best_gain_pct = 0
+    for step in range(1, max_look + 1):
+        idx = (cur_stop_idx + step) % n
+        st = stops[idx]
+        dst_pid = st.port_id
+        if dst_pid == cur_pid:
+            continue
+        has_sell = any(
+            a.action_type is AutoRouteActionType.SELL_TO_MARKET and a.good_id == good_id
+            for a in st.actions
+        )
+        if not has_sell:
+            continue
+        v = _query_known_market_view(
+            world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market
+        )
+        if not v.get("known", False):
+            continue
+        if bool(v.get("is_specialty", False)):
+            continue
+        daily_f = Fraction(v.get("daily_frac", Fraction(0)))
+        if daily_f <= 0:
+            continue
+        dst_spot = v.get("spot_price", None)
+        if dst_spot is None:
+            continue
+        dst_tax = Fraction(v.get("tax_rate", Fraction(0)))
+        dst_lt = _estimate_lighterage_unit_fee(
+            world_ref, fleet, dst_pid, good_id, per_good_spaces, default_good_cargo_space
+        )
+        dst_net = Fraction(dst_spot) * (Fraction(1) - dst_tax) - dst_lt
+        if dst_net * Fraction(BPS_DENOMINATOR, 1) >= cur_net * Fraction(BPS_DENOMINATOR + min_gain_bps, 1):
+            if best_net is None or dst_net > best_net or (dst_net == best_net and dst_pid < best_pid):
+                best_net = dst_net
+                best_pid = dst_pid
+                best_gain_pct = _floor_fraction_to_int(
+                    (dst_net - cur_net) * Fraction(PERCENT_DENOMINATOR, 1) / cur_net
+                )
+    return (best_pid, best_gain_pct)
 
 
 def compute_auto_route_stop_plan(
@@ -1475,7 +1745,7 @@ def compute_auto_route_stop_plan(
     world_ref: object | None = None,
     rules_override: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
-    """純函數計算單站各動作動態配額、智慧留艙與白話理由（供實跑與 UI 預估共用）。"""
+    """純函數計算單站各動作動態配額、每格淨利貪婪滿載、動態智慧留艙與跨站惜售（供實跑與 UI 預估共用）。"""
     rules = (
         resolve_auto_route_rules(rules_override)
         if rules_override is not None
@@ -1500,24 +1770,26 @@ def compute_auto_route_stop_plan(
         )
     )
     buf_pct = max(0, min(99, int(rules["smart_hold_buffer_pct"])))
-    min_share_pct = max(0, min(100, int(rules["smart_hold_min_stop_share_pct"])))
+    max_reserve_pct = max(0, min(MAX_SMART_HOLD_RESERVE_PCT_CAP, int(rules["smart_hold_max_reserve_pct"])))
+    margin_bps = max(0, int(rules["buy_min_profit_margin_bps"]))
 
-    # 計算跨站各 AUTO 買／裝站點的需求格數 D(s)
-    stop_auto_goods: dict[int, list[tuple[int, AutoRouteAction, int, int, str, str, Fraction | None]]] = {}
+    # 計算跨站各 AUTO 買／裝站點的需求與預估每格淨利
+    stop_auto_goods: dict[int, list[dict[str, object]]] = {}
     stop_demand_slots: dict[int, int] = {}
     for s_i in range(n):
         st = stops[s_i]
-        entries: list[tuple[int, AutoRouteAction, int, int, str, str, Fraction | None]] = []
+        entries: list[dict[str, object]] = []
         sum_cells = 0
         for a_i, act in enumerate(st.actions):
             if act.mode == ACTION_MODE_AUTO and act.action_type in (
                 AutoRouteActionType.BUY_FROM_MARKET,
                 AutoRouteActionType.LOAD_FROM_WAREHOUSE,
             ):
-                need_raw, tier_s, sum_zh, best_net = _compute_downstream_auto_need_raw(
+                dn = _compute_downstream_auto_need_raw(
                     auto_route,
                     s_i,
                     act.good_id,
+                    act.action_type,
                     cur_pid,
                     fleet,
                     world_ref,
@@ -1528,56 +1800,80 @@ def compute_auto_route_stop_plan(
                     market if s_i == stop_index else None,
                     player_warehouse,
                 )
+                need_raw = int(dn["need_raw"])
+                ws_gap_raw = int(dn["ws_gap_raw"])
                 if s_i == stop_index:
                     in_hold = fleet.cargo_hold.quantity_of(act.good_id).raw
                     need_raw = max(0, need_raw - in_hold)
+                    ws_gap_raw = max(0, ws_gap_raw - in_hold)
                 unit_sp = resolve_good_cargo_space(
                     act.good_id,
                     per_good_spaces=per_good_spaces,
                     default_space=default_good_cargo_space,
                 )
-                cells = _ceil_fraction_to_int(
-                    Fraction(need_raw, qty_scale) * unit_sp
-                ) if need_raw > 0 else 0
-                entries.append((a_i, act, need_raw, cells, tier_s, sum_zh, best_net))
+                cells = (
+                    _ceil_fraction_to_int(Fraction(need_raw, qty_scale) * unit_sp)
+                    if need_raw > 0
+                    else 0
+                )
+                ws_gap_cells = (
+                    _ceil_fraction_to_int(Fraction(ws_gap_raw, qty_scale) * unit_sp)
+                    if ws_gap_raw > 0
+                    else 0
+                )
+                entries.append({
+                    "a_i": a_i,
+                    "act": act,
+                    "good_id": act.good_id,
+                    "unit_sp": unit_sp,
+                    "need_raw": need_raw,
+                    "cells": cells,
+                    "wh_part_raw": int(dn["wh_part_raw"]),
+                    "ws_gap_raw": ws_gap_raw,
+                    "ws_gap_cells": ws_gap_cells,
+                    "tier": str(dn["tier"]),
+                    "summary": str(dn["summary"]),
+                    "best_net_sell": dn["best_net_sell"],
+                    "best_target_port_id": str(dn["best_target_port_id"]),
+                    "best_target_obs_tick": int(dn["best_target_obs_tick"]),
+                    "unit_slot_profit": dn["unit_slot_profit"],
+                    "src_tax_rate": Fraction(dn["src_tax_rate"]),
+                    "is_profitable": bool(dn["is_profitable"]),
+                })
                 sum_cells += cells
         if entries:
             stop_auto_goods[s_i] = entries
             stop_demand_slots[s_i] = sum_cells
 
-    other_auto_stops = [s_i for s_i in stop_auto_goods if s_i != stop_index]
+    other_auto_stops = [s_i for s_i in stop_auto_goods if s_i != stop_index and stop_demand_slots.get(s_i, 0) > 0]
     use_smart_hold = bool(auto_route.smart_hold_reserve) and len(other_auto_stops) >= 1
     usable_slots = (total_slots * (PERCENT_DENOMINATOR - buf_pct)) // PERCENT_DENOMINATOR
     held_over_slots = max(0, total_slots - rem_slots_now)
-    pool_slots = max(0, usable_slots - held_over_slots)
 
     cur_stop_auto_slot_cap = rem_slots_now
     other_hold_share_pct = 0
+    expected_freed_slots = 0
+    effective_reserve_slots = 0
     if use_smart_hold and stop_index in stop_auto_goods:
-        active_stops = sorted(stop_auto_goods.keys())
-        k = len(active_stops)
-        if k * min_share_pct >= PERCENT_DENOMINATOR:
-            eq_alloc = _allocate_largest_remainder_ints(
-                pool_slots, [(str(s_i), 1) for s_i in active_stops]
-            )
-            cur_stop_auto_slot_cap = min(rem_slots_now, eq_alloc.get(str(stop_index), 0))
-        else:
-            floors: dict[int, int] = {}
-            used_floor = 0
-            for s_i in active_stops:
-                fl_val = (pool_slots * min_share_pct) // PERCENT_DENOMINATOR
-                floors[s_i] = fl_val
-                used_floor += fl_val
-            rest = max(0, pool_slots - used_floor)
-            excess_weights = [
-                (str(s_i), max(0, stop_demand_slots.get(s_i, 0) - floors[s_i]))
-                for s_i in active_stops
-            ]
-            if sum(w for _, w in excess_weights) <= 0:
-                excess_weights = [(str(s_i), 1) for s_i in active_stops]
-            extra_alloc = _allocate_largest_remainder_ints(rest, excess_weights)
-            cur_alloc = floors[stop_index] + extra_alloc.get(str(stop_index), 0)
-            cur_stop_auto_slot_cap = min(rem_slots_now, cur_alloc)
+        max_reserve_cap = (usable_slots * max_reserve_pct) // PERCENT_DENOMINATOR
+        downstream_need_slots = sum(stop_demand_slots.get(s_i, 0) for s_i in other_auto_stops)
+        expected_freed_slots = _compute_expected_freed_slots(
+            auto_route,
+            stop_index,
+            stop_demand_slots,
+            fleet,
+            world_ref,
+            player_id,
+            rules,
+            per_good_spaces,
+            default_good_cargo_space,
+            market,
+            player_warehouse,
+        )
+        effective_reserve_slots = max(0, min(downstream_need_slots, max_reserve_cap) - expected_freed_slots)
+        cur_stop_auto_slot_cap = min(
+            rem_slots_now, max(0, usable_slots - held_over_slots - effective_reserve_slots)
+        )
         if total_slots > 0:
             other_slots = max(0, total_slots - cur_stop_auto_slot_cap)
             other_hold_share_pct = min(
@@ -1585,23 +1881,91 @@ def compute_auto_route_stop_plan(
                 (other_slots * PERCENT_DENOMINATOR) // total_slots,
             )
 
-    # 站內多項 AUTO 貨品依需求格數最大餘數分配
+    # 站內 AUTO 買入／裝船：三級確定性排序貪婪吃滿本站可用艙容配額
+    def _entry_sort_key(e: dict[str, object]) -> tuple[int, Fraction, str, int]:
+        gid_e = str(e["good_id"])
+        ai_e = int(e["a_i"])
+        ws_c = int(e["ws_gap_cells"])
+        if ws_c > 0:
+            return (0, Fraction(-ws_c, 1), gid_e, ai_e)
+        if bool(e["is_profitable"]) and e["unit_slot_profit"] is not None:
+            return (1, -Fraction(e["unit_slot_profit"]), gid_e, ai_e)
+        if int(e["wh_part_raw"]) > 0 and int(e["need_raw"]) > 0:
+            return (2, Fraction(-int(e["cells"]), 1), gid_e, ai_e)
+        if str(e["tier"]) == "fog" and int(e["need_raw"]) > 0:
+            return (3, Fraction(0), gid_e, ai_e)
+        return (9, Fraction(0), gid_e, ai_e)
+
     slot_budget_by_action: dict[int, int] = {}
+    greedy_est_by_action: dict[int, int] = {}
+    greedy_px_by_action: dict[int, Fraction | None] = {}
+    greedy_tier_by_action: dict[int, int] = {}
+    greedy_buy_order: list[int] = []
+    cur_auto_lookup: dict[int, dict[str, object]] = {}
+
     if stop_index in stop_auto_goods:
         cur_entries = stop_auto_goods[stop_index]
-        weights = [(f"{act.good_id}#{a_i}", cells) for a_i, act, _, cells, _, _, _ in cur_entries]
-        if sum(w for _, w in weights) > 0:
-            alloc_map = _allocate_largest_remainder_ints(cur_stop_auto_slot_cap, weights)
-            for a_i, act, _, _, _, _, _ in cur_entries:
-                slot_budget_by_action[a_i] = alloc_map.get(f"{act.good_id}#{a_i}", 0)
-        else:
-            for a_i, _, _, _, _, _, _ in cur_entries:
-                slot_budget_by_action[a_i] = 0
+        for e in cur_entries:
+            cur_auto_lookup[int(e["a_i"])] = e
+        sorted_entries = sorted(cur_entries, key=_entry_sort_key)
+        rem_budget_frac = Fraction(max(0, cur_stop_auto_slot_cap), 1)
+        sim_loaded_by_good: dict[str, int] = {}
 
-    cur_auto_lookup = {
-        a_i: (need_raw, cells, tier_s, sum_zh, best_net)
-        for a_i, _, need_raw, cells, tier_s, sum_zh, best_net in stop_auto_goods.get(stop_index, [])
-    }
+        for e in sorted_entries:
+            a_i = int(e["a_i"])
+            act = e["act"]
+            gid = str(e["good_id"])
+            unit_sp = Fraction(e["unit_sp"])
+            prio_tier = _entry_sort_key(e)[0]
+            greedy_tier_by_action[a_i] = prio_tier
+            greedy_buy_order.append(a_i)
+            est_e = 0
+            px_e: Fraction | None = act.price_limit
+
+            if prio_tier < 9 and rem_budget_frac > 0 and unit_sp > 0:
+                slot_cap_raw = _floor_fraction_to_int(
+                    (rem_budget_frac / unit_sp) * Fraction(qty_scale, 1)
+                )
+                need_e = int(e["need_raw"])
+                if act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
+                    if player_warehouse is not None:
+                        wh_raw_e = player_warehouse.quantity_of(gid).raw
+                        ws_daily_e = _workshop_daily_need_raw(world_ref, cur_pid, player_id, gid)
+                        eff_days_e = act.safety_days if act.safety_days > 0 else int(rules["workshop_keep_safety_days"])
+                        ws_keep_e = _ceil_fraction_to_int(ws_daily_e * Fraction(eff_days_e, 1)) if ws_daily_e > 0 else 0
+                        kf_e = max(act.keep_floor_qty_raw or 0, ws_keep_e)
+                        avail_e = max(0, wh_raw_e - kf_e)
+                        est_e = min(avail_e, need_e, slot_cap_raw)
+                        if est_e > 0:
+                            sim_loaded_by_good[gid] = sim_loaded_by_good.get(gid, 0) + est_e
+                elif act.action_type is AutoRouteActionType.BUY_FROM_MARKET:
+                    need_rem = max(0, need_e - sim_loaded_by_good.get(gid, 0))
+                    if act.price_limit is None and market is not None:
+                        px_e = _auto_price_ceiling_for_buy(
+                            market,
+                            gid,
+                            e["best_net_sell"],
+                            margin_bps,
+                            Fraction(e["src_tax_rate"]),
+                        )
+                    est_e = min(need_rem, slot_cap_raw)
+                    if market is not None:
+                        est_e = min(est_e, market.max_buyable_quantity(gid).raw)
+                        if px_e is not None and est_e > 0:
+                            est_e = max_buy_qty_within_price_limit(
+                                market=market,
+                                good_id=gid,
+                                max_marginal_price=px_e,
+                                max_qty=Quantity(raw=est_e, scale=qty_scale),
+                            ).raw
+            if est_e > 0:
+                used_frac = Fraction(est_e, qty_scale) * unit_sp
+                rem_budget_frac = max(Fraction(0), rem_budget_frac - used_frac)
+                slot_budget_by_action[a_i] = _ceil_fraction_to_int(used_frac)
+            else:
+                slot_budget_by_action[a_i] = 0
+            greedy_est_by_action[a_i] = max(0, est_e)
+            greedy_px_by_action[a_i] = px_e
 
     action_plans: list[dict[str, object]] = []
     for a_i, act in enumerate(stop.actions):
@@ -1623,6 +1987,12 @@ def compute_auto_route_stop_plan(
         auto_px_limit: Fraction | None = act.price_limit
         tier_s = "live"
         reason_zh = ""
+        target_port_id = ""
+        target_obs_tick = 0
+        unit_slot_profit: Fraction | None = None
+        hold_for_port_id = ""
+        hold_gain_pct = 0
+        prio_tier_out = 9
 
         if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE:
             if player_warehouse is None:
@@ -1668,36 +2038,57 @@ def compute_auto_route_stop_plan(
                     sell_max_raw = 0
                     reason_zh = "本港特產不倒賣（避免原產地虧稅）"
                 else:
-                    if market is not None:
-                        margin_bps = act.min_margin_bps if act.protect_cost_basis else 0
-                        auto_px_limit = _compute_cost_basis_sell_floor(
-                            fleet=fleet,
-                            market=market,
-                            good_id=gid,
-                            min_margin_bps=margin_bps,
-                            base_price_limit=act.price_limit,
+                    # G21 跨站惜售檢查（僅 AUTO 且未手填 price_limit，嚴守三級迷霧）
+                    if market is not None and act.price_limit is None and avail_sell > 0:
+                        h_pid, h_pct = _find_better_lookahead_sell_port(
+                            auto_route,
+                            stop_index,
+                            gid,
+                            market,
+                            fleet,
+                            world_ref,
+                            player_id,
+                            rules,
+                            per_good_spaces,
+                            default_good_cargo_space,
                         )
-                        if act.price_limit is None:
-                            daily_f = market.pricing_reference_rate.consumption_of(gid)
-                            if daily_f > 0:
-                                cap_days = max(0, int(rules["market_sell_max_consumption_days"]))
-                                sell_max_raw = _ceil_fraction_to_int(
-                                    daily_f * Fraction(cap_days * qty_scale, 1)
-                                )
-                    cap_s = avail_sell if sell_max_raw is None else min(avail_sell, sell_max_raw)
-                    if market is not None and auto_px_limit is not None and cap_s > 0:
-                        est_raw = max_sell_qty_within_price_limit(
-                            market=market,
-                            good_id=gid,
-                            min_marginal_price=auto_px_limit,
-                            max_qty=Quantity(raw=cap_s, scale=qty_scale),
-                        ).raw
-                    else:
-                        est_raw = cap_s
-                    if res_raw > 0:
-                        reason_zh = f"保留下游自家工坊原料 {res_raw // qty_scale} 件後動態拋售"
-                    else:
-                        reason_zh = "依保本底線與市場吸收上限動態賣出"
+                        if h_pid:
+                            hold_for_port_id = h_pid
+                            hold_gain_pct = h_pct
+                            est_raw = 0
+                            sell_max_raw = 0
+                            reason_zh = f"本港暫緩出售，留待 {h_pid} 高價變現（預估多賺 {h_pct}%）"
+                    if not hold_for_port_id:
+                        if market is not None:
+                            margin_bps_s = act.min_margin_bps if act.protect_cost_basis else 0
+                            auto_px_limit = _compute_cost_basis_sell_floor(
+                                fleet=fleet,
+                                market=market,
+                                good_id=gid,
+                                min_margin_bps=margin_bps_s,
+                                base_price_limit=act.price_limit,
+                            )
+                            if act.price_limit is None:
+                                daily_f = market.pricing_reference_rate.consumption_of(gid)
+                                if daily_f > 0:
+                                    cap_days = max(0, int(rules["market_sell_max_consumption_days"]))
+                                    sell_max_raw = _ceil_fraction_to_int(
+                                        daily_f * Fraction(cap_days * qty_scale, 1)
+                                    )
+                        cap_s = avail_sell if sell_max_raw is None else min(avail_sell, sell_max_raw)
+                        if market is not None and auto_px_limit is not None and cap_s > 0:
+                            est_raw = max_sell_qty_within_price_limit(
+                                market=market,
+                                good_id=gid,
+                                min_marginal_price=auto_px_limit,
+                                max_qty=Quantity(raw=cap_s, scale=qty_scale),
+                            ).raw
+                        else:
+                            est_raw = cap_s
+                        if res_raw > 0:
+                            reason_zh = f"保留下游自家工坊原料 {res_raw // qty_scale} 件後動態拋售"
+                        else:
+                            reason_zh = "依保本底線與市場吸收上限動態賣出"
 
         elif act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
             ws_daily = _workshop_daily_need_raw(world_ref, cur_pid, player_id, gid)
@@ -1721,14 +2112,14 @@ def compute_auto_route_stop_plan(
                 est_raw = min(avail_load, max_sp_raw, act.effective_fixed_qty_raw())
                 reason_zh = f"定量自商棧裝船 {act.effective_fixed_qty_raw() // qty_scale} 件"
             else:
-                need_raw, _, tier_s, sum_zh, _ = cur_auto_lookup.get(
-                    a_i, (0, 0, "live", "", None)
-                )
-                slot_b = slot_budget_by_action.get(a_i, rem_slots_now)
-                slot_cap_raw = _floor_fraction_to_int(
-                    (Fraction(slot_b, 1) / unit_sp) * Fraction(qty_scale, 1)
-                )
-                est_raw = min(avail_load, need_raw, slot_cap_raw)
+                lu = cur_auto_lookup.get(a_i, {})
+                tier_s = str(lu.get("tier", "live"))
+                sum_zh = str(lu.get("summary", ""))
+                target_port_id = str(lu.get("best_target_port_id", ""))
+                target_obs_tick = int(lu.get("best_target_obs_tick", 0))
+                unit_slot_profit = lu.get("unit_slot_profit", None)
+                prio_tier_out = greedy_tier_by_action.get(a_i, 9)
+                est_raw = greedy_est_by_action.get(a_i, 0)
                 if use_smart_hold:
                     reason_zh = f"{sum_zh}，智慧留艙為後續站點預留 {other_hold_share_pct}% 艙位"
                 else:
@@ -1750,25 +2141,16 @@ def compute_auto_route_stop_plan(
                 est_raw = min(max_sp_raw, stock_raw, act.effective_fixed_qty_raw())
                 reason_zh = f"定量買入 {act.effective_fixed_qty_raw() // qty_scale} 件"
             else:
-                need_raw, _, tier_s, sum_zh, best_net = cur_auto_lookup.get(
-                    a_i, (0, 0, "live", "", None)
-                )
-                slot_b = slot_budget_by_action.get(a_i, rem_slots_now)
-                slot_cap_raw = _floor_fraction_to_int(
-                    (Fraction(slot_b, 1) / unit_sp) * Fraction(qty_scale, 1)
-                )
-                if act.price_limit is None and market is not None:
-                    auto_px_limit = _auto_price_ceiling_for_buy(market, gid, best_net)
-                est_raw = min(need_raw, slot_cap_raw)
-                if market is not None:
-                    est_raw = min(est_raw, market.max_buyable_quantity(gid).raw)
-                    if auto_px_limit is not None and est_raw > 0:
-                        est_raw = max_buy_qty_within_price_limit(
-                            market=market,
-                            good_id=gid,
-                            max_marginal_price=auto_px_limit,
-                            max_qty=Quantity(raw=est_raw, scale=qty_scale),
-                        ).raw
+                bu = cur_auto_lookup.get(a_i, {})
+                tier_s = str(bu.get("tier", "live"))
+                sum_zh = str(bu.get("summary", ""))
+                target_port_id = str(bu.get("best_target_port_id", ""))
+                target_obs_tick = int(bu.get("best_target_obs_tick", 0))
+                unit_slot_profit = bu.get("unit_slot_profit", None)
+                prio_tier_out = greedy_tier_by_action.get(a_i, 9)
+                est_raw = greedy_est_by_action.get(a_i, 0)
+                if act.price_limit is None:
+                    auto_px_limit = greedy_px_by_action.get(a_i, None)
                 if use_smart_hold:
                     reason_zh = f"{sum_zh}，智慧留艙為後續站點預留 {other_hold_share_pct}% 艙位"
                 else:
@@ -1792,6 +2174,12 @@ def compute_auto_route_stop_plan(
                 "auto_price_limit": auto_px_limit,
                 "fog_tier": tier_s,
                 "reason_zh": reason_zh,
+                "target_port_id": target_port_id,
+                "target_obs_tick": target_obs_tick,
+                "unit_slot_profit": unit_slot_profit,
+                "hold_for_port_id": hold_for_port_id,
+                "hold_gain_pct": hold_gain_pct,
+                "priority_tier": prio_tier_out,
             }
         )
 
@@ -1802,6 +2190,9 @@ def compute_auto_route_stop_plan(
         "cur_stop_auto_slot_cap": cur_stop_auto_slot_cap,
         "other_hold_share_pct": other_hold_share_pct,
         "smart_hold_active": use_smart_hold,
+        "effective_reserve_slots": effective_reserve_slots,
+        "expected_freed_slots": expected_freed_slots,
+        "greedy_buy_order": greedy_buy_order,
         "action_plans": action_plans,
     }
 
@@ -2368,8 +2759,9 @@ def execute_player_auto_route_at_port(
             # Step 3：酒館自動補員 ＆ 先商棧後市場限價補軍械
             _run_step3_tavern_and_armory()
 
-            # Step 4：先商棧保留底倉裝船，再市場三重護欄買入（即時依最新剩餘艙容重算智慧留艙）
+            # Step 4：先商棧保留底倉裝船，再市場三重護欄買入（依每格淨利貪婪順序優先動用現金）
             buy_plans_list: list[dict[str, object]] = []
+            greedy_buy_order: list[int] = []
             loaded_from_wh: dict[str, int] = {}
             if dynamic_active:
                 buy_plan = compute_auto_route_stop_plan(
@@ -2383,6 +2775,7 @@ def execute_player_auto_route_at_port(
                     world_ref=world_ref,
                 )
                 buy_plans_list = buy_plan["action_plans"]  # type: ignore[assignment]
+                greedy_buy_order = list(buy_plan.get("greedy_buy_order", ()))  # type: ignore[arg-type]
             for a_i, action in enumerate(stop.actions):
                 if action.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
                     _run_action(
@@ -2390,13 +2783,21 @@ def execute_player_auto_route_at_port(
                         plan=buy_plans_list[a_i] if dynamic_active else None,
                         loaded_from_wh=loaded_from_wh,
                     )
+            exec_buy_indices: list[int] = []
+            seen_buy_idx: set[int] = set()
+            for a_i in greedy_buy_order:
+                if stop.actions[a_i].action_type is AutoRouteActionType.BUY_FROM_MARKET:
+                    exec_buy_indices.append(a_i)
+                    seen_buy_idx.add(a_i)
             for a_i, action in enumerate(stop.actions):
-                if action.action_type is AutoRouteActionType.BUY_FROM_MARKET:
-                    _run_action(
-                        action,
-                        plan=buy_plans_list[a_i] if dynamic_active else None,
-                        loaded_from_wh=loaded_from_wh,
-                    )
+                if action.action_type is AutoRouteActionType.BUY_FROM_MARKET and a_i not in seen_buy_idx:
+                    exec_buy_indices.append(a_i)
+            for a_i in exec_buy_indices:
+                _run_action(
+                    stop.actions[a_i],
+                    plan=buy_plans_list[a_i] if dynamic_active else None,
+                    loaded_from_wh=loaded_from_wh,
+                )
             auto_route.mark_buy_executed_for_arrival(fleet.arrived_tick)
             auto_route.mark_executed_for_arrival(fleet.arrived_tick)
 

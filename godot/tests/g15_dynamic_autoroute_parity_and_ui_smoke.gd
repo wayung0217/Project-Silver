@@ -128,7 +128,9 @@ func _test_scene_a_smart_hold() -> void:
 	_assert_true(bool(plan_a["smart_hold_active"]), "雙特產迴圈智慧留艙應為啟用")
 	_assert_eq_int(int(plan_a["usable_slots"]), (int(plan_a["total_slots"]) * 95) / 100, "可用艙位預算應為 95%")
 	_assert_true(int(plan_a["cur_stop_auto_slot_cap"]) < int(plan_a["total_slots"]), "首港配額不得佔滿 100% 貨艙")
-	_assert_true(int(plan_a["other_hold_share_pct"]) >= 15, "應為後續站點預留至少 15% 艙位")
+	_assert_true(int(plan_a["effective_reserve_slots"]) > 0, "應為後續站點計算正向彈性保留格數")
+	_assert_true(int(plan_a["other_hold_share_pct"]) > 0, "應為後續站點預留正向比例艙位")
+	_assert_true(int(plan_a["cur_stop_auto_slot_cap"]) >= (int(plan_a["usable_slots"]) * 65) / 100, "當站至少可動用 65% 可用餘艙")
 
 	var exec_r: Dictionary = AutoRoute.execute_player_auto_route_at_port(
 		fl, ctrl, nb_sim.market(), world.get_player_warehouse("ningbo", PLAYER_ID),
