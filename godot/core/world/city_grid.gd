@@ -1076,6 +1076,25 @@ class PortCityGridState extends RefCounted:
 				return int(a[i]) < int(b[i])
 		return false
 
+	static func _housing_target_match_rank(target_score: int, cell_score: int) -> int:
+		if target_score <= 0:
+			return 0
+		if target_score >= 100:
+			return 0 if cell_score >= 100 else 1
+		if target_score >= 60:
+			return 0 if (cell_score >= 60 and cell_score < 100) else 1
+		return 0 if (cell_score > 0 and cell_score < 60) else 1
+
+	var _lscore_cache: Dictionary = {}
+
+	func _cached_lscore(gx: int, gy: int) -> int:
+		var ck: int = (wall_stage << 24) | (gy << 12) | (gx & 0xFFF)
+		if _lscore_cache.has(ck):
+			return int(_lscore_cache[ck])
+		var sc: int = location_score_for_cell(template, wall_stage, gx, gy, rules)
+		_lscore_cache[ck] = sc
+		return sc
+
 	func choose_ward_placement(
 			kind: String,
 			sub_id: String = "",
@@ -1083,9 +1102,15 @@ class PortCityGridState extends RefCounted:
 			w: int = 2,
 			h: int = 2,
 			preferred_zone: String = "",
-			policy_override: String = "") -> Dictionary:
+			policy_override: String = "",
+			target_location_score: int = 0) -> Dictionary:
 		var policy: String = policy_override if not policy_override.is_empty() else String(rules["workshop_zone_policy"])
 		var light_goods: Dictionary = template["light_industry_goods"]
+		var water_d: Dictionary = template["water_cells"]
+		var quay_d: Dictionary = template["quay_cells"]
+		var plaza_d: Dictionary = template["plaza_reserved"]
+		var wi_d: Dictionary = template["wall_inner"]
+		var wo_d: Dictionary = template["wall_outer"]
 		var plaza_cx: int = int(template["plaza_cx"])
 		var plaza_cy: int = int(template["plaza_cy"])
 		var px: int = int(template["ward_period_x"])
@@ -1094,6 +1119,14 @@ class PortCityGridState extends RefCounted:
 		var oy: int = int(template["ward_phase_y"]) % py
 		var cols: int = int(template["cols"])
 		var rows: int = int(template["rows"])
+		var is_housing: bool = (kind == "housing")
+		var is_warehouse: bool = (kind == "warehouse")
+		var is_workshop: bool = (kind == "workshop")
+		var d_gx: int = int(template.get("dock_gx", plaza_cx))
+		var d_gy: int = int(template.get("dock_gy", plaza_cy))
+		var wf_sw: bool = String(template.get("waterfront_side", "SW")) == "SW"
+		var wh_tx: int = d_gx - 3 if wf_sw else d_gx - 1
+		var wh_ty: int = d_gy - 1 if wf_sw else d_gy - 3
 
 		var has_best: bool = false
 		var best_key: Array = []
@@ -1105,46 +1138,54 @@ class PortCityGridState extends RefCounted:
 			var wx: int = ox
 			while wx <= cols - w:
 				var wcnt: int = _ward_building_count(wx, wy)
+				if wcnt >= 6 and w == 2 and h == 2:
+					wx += px
+					continue
 				for row_i in range(3):
 					for col_i in range(2):
 						var gx: int = wx + col_i * 2
 						var gy: int = wy + row_i * 2
 						var z: String = zone_of_cell(template, gx, gy)
-						if not is_workshop_allowed_in_zone(kind, good_id, z, wall_stage, policy, light_goods):
-							continue
-						if _violates_contiguous_span(gx, gy, w, h, kind, z):
+						if is_workshop and not is_workshop_allowed_in_zone(kind, good_id, z, wall_stage, policy, light_goods):
 							continue
 						var blocked: bool = false
 						for dy in range(h):
+							var cy: int = gy + dy
+							if cy < 0 or cy >= rows:
+								blocked = true
+								break
 							for dx in range(w):
-								if not is_cell_blocked_for_building(gx + dx, gy + dy).is_empty():
+								var cx: int = gx + dx
+								if cx < 0 or cx >= cols:
+									blocked = true
+									break
+								var ck: int = (cy << 16) | (cx & 0xFFFF)
+								if _occupied.has(ck) or roads.has(ck) or water_d.has(ck) or quay_d.has(ck) or plaza_d.has(ck) or wi_d.has(ck) or wo_d.has(ck):
 									blocked = true
 									break
 							if blocked:
 								break
 						if blocked:
 							continue
-						var lscore: int = location_score_for_cell(template, wall_stage, gx, gy, rules)
+						if _violates_contiguous_span(gx, gy, w, h, kind, z):
+							continue
 						var dist: int = absi(gx - plaza_cx) + absi(gy - plaza_cy)
-						var skey: Array = []
-						if kind == "warehouse":
-							var d_gx: int = int(template.get("dock_gx", plaza_cx))
-							var d_gy: int = int(template.get("dock_gy", plaza_cy))
-							var wf_sw: bool = String(template.get("waterfront_side", "SW")) == "SW"
-							var wh_tx: int = d_gx - 3 if wf_sw else d_gx - 1
-							var wh_ty: int = d_gy - 1 if wf_sw else d_gy - 3
+						var skey: Array
+						if is_warehouse:
 							dist = absi(gx - wh_tx) + absi(gy - wh_ty)
 							var pr: int = 0 if z == ZONE_A else (1 if z == ZONE_B else 2)
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
 							skey = [pr, part, dist, gy, gx, 0]
-						elif kind == "workshop":
+						elif is_workshop:
 							var pr: int = 0 if ((not preferred_zone.is_empty() and z == preferred_zone) or z == ZONE_B) else (1 if z == ZONE_C else 2)
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
 							skey = [pr, part, dist, gy, gx, 0]
 						else:
+							var lscore: int = _cached_lscore(gx, gy) if is_housing else 0
 							var pr: int = 0 if (preferred_zone.is_empty() or z == preferred_zone) else 1
+							var mr: int = _housing_target_match_rank(target_location_score, lscore)
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
-							skey = [pr, -lscore, part, dist, gy, gx]
+							skey = [pr * 2 + mr, -lscore, part, dist, gy, gx]
 						if not has_best or _cmp_tuple6(skey, best_key):
 							has_best = true
 							best_key = skey
@@ -1176,7 +1217,8 @@ class PortCityGridState extends RefCounted:
 					continue
 				var lscore: int = location_score_for_cell(template, wall_stage, gx, gy, rules)
 				var dist: int = absi(gx - plaza_cx) + absi(gy - plaza_cy)
-				var skey: Array = [-lscore if kind == "housing" else 0, dist, gy, gx, 0, 0]
+				var mr: int = _housing_target_match_rank(target_location_score, lscore) if kind == "housing" else 0
+				var skey: Array = [mr, -lscore if kind == "housing" else 0, dist, gy, gx, 0]
 				if not has_best or _cmp_tuple6(skey, best_key):
 					has_best = true
 					best_key = skey
@@ -1199,10 +1241,11 @@ class PortCityGridState extends RefCounted:
 			w: int = 2,
 			h: int = 2,
 			preferred_zone: String = "",
-			facing: String = "") -> Dictionary:
+			facing: String = "",
+			target_location_score: int = 0) -> Dictionary:
 		if buildings.has(building_id):
 			return buildings[building_id]
-		var plan: Dictionary = choose_ward_placement(kind, sub_id, good_id, w, h, preferred_zone) if (gx < 0 or gy < 0) else plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, "", facing)
+		var plan: Dictionary = choose_ward_placement(kind, sub_id, good_id, w, h, preferred_zone, "", target_location_score) if (gx < 0 or gy < 0) else plan_building_placement(kind, sub_id, gx, gy, w, h, good_id, "", facing)
 		if not bool(plan.get("ok", false)):
 			return {}
 		for rc_v in plan.get("auto_road_cells", []):
@@ -1499,9 +1542,18 @@ class PortCityGridState extends RefCounted:
 		hs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["building_id"]) < String(b["building_id"]))
 		for i in range(hs.size()):
 			var h: Dictionary = hs[i]
+			var rid: String = String(h.get("ring_id", ""))
+			var target_score: int = int(h.get("location_score", 0))
+			if target_score <= 0:
+				if rid == "inner_core":
+					target_score = 100
+				elif rid == "city_outer":
+					target_score = 60
+				elif rid == "suburb":
+					target_score = 40
 			st.place_building(
-				String(h["building_id"]), "housing", String(h.get("ring_id", "")),
-				String(h.get("owner_id", "city")), "", 1, (i % 3) + 1, -1, -1, 2, 2
+				String(h["building_id"]), "housing", rid,
+				String(h.get("owner_id", "city")), "", 1, (i % 3) + 1, -1, -1, 2, 2, "", "", target_score
 			)
 		var ws_list: Array = workshop_specs.duplicate()
 		ws_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["workshop_id"]) < String(b["workshop_id"]))

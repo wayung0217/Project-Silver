@@ -1586,6 +1586,10 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
     }
     hk_pop: dict[ResidentClass, int] | None = None
     total_beds = 0
+    total_housing_buildings = 0
+    core_housing_buildings = 0
+    outer_housing_buildings = 0
+    hk_housing_counts = (0, 0)
     total_workshops = 0
     special_counts: dict[str, int] = {}
     seen_ws_ids: set[str] = set()
@@ -1593,8 +1597,14 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
     for city in bundle.world_map.cities:
         for cls_key, count in city.initial_populations.items():
             pop_by_class[cls_key] += count
+        total_housing_buildings += len(city.housing_buildings)
+        c_core = sum(1 for h in city.housing_buildings if h.location_score == 100)
+        c_outer = sum(1 for h in city.housing_buildings if h.location_score == 60)
+        core_housing_buildings += c_core
+        outer_housing_buildings += c_outer
         if city.city_id == "hongkong":
             hk_pop = dict(city.initial_populations)
+            hk_housing_counts = (c_core, c_outer)
         total_beds += sum(h.beds for h in city.housing_buildings)
         for ws in city.workshops:
             total_workshops += 1
@@ -1616,6 +1626,10 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
         ResidentClass.ELITE: 40,
         ResidentClass.RICH: 40,
     }
+    assert total_housing_buildings == 449
+    assert core_housing_buildings == 271
+    assert outer_housing_buildings == 178
+    assert hk_housing_counts == (11, 7)
     assert total_beds == 17550
     assert total_workshops == 485
     assert special_counts == {"ws_weapons": 2, "ws_cannons": 2, "ws_tung_oil": 6}

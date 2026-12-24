@@ -1861,8 +1861,13 @@ class MultiCityWorld:
             h_specs = [
                 {
                     "building_id": b.building_id,
-                    "ring_id": b.ring_id,
-                    "owner_id": b.owner_account[1] if isinstance(b.owner_account, tuple) else "city",
+                    "ring_id": b.zone_ring or "",
+                    "location_score": int(b.location_score),
+                    "owner_id": (
+                        b.owner_account[1]
+                        if isinstance(b.owner_account, tuple)
+                        else getattr(b.owner_account, "entity_id", "city")
+                    ),
                 }
                 for b in sim.housing_buildings
             ]
@@ -1872,11 +1877,19 @@ class MultiCityWorld:
                     "recipe_id": w.recipe_id,
                     "good_id": w.output_good_id,
                     "tier": 1,
-                    "owner_id": w.owner_account[1] if isinstance(w.owner_account, tuple) else "city",
+                    "owner_id": (
+                        w.owner_account[1]
+                        if isinstance(w.owner_account, tuple)
+                        else getattr(w.owner_account, "entity_id", "city")
+                    ),
                 }
                 for w in sim.workshops
             ]
-            pwh_ids = [f"pwh_{cid}_{pid}" for pid in sorted(sim.player_warehouses.keys())]
+            pwh_ids = sorted(
+                f"pwh_{cid}_{wid.owner_id}"
+                for wid in sim.warehouse_registry.list_warehouse_ids()
+                if wid.owner_type == WarehouseOwnerType.PLAYER
+            )
             self._city_grids[cid] = PortCityGridState.rebuild_from_city_entities(
                 cid, catalog, h_specs, w_specs, pwh_ids, (), rules=rules
             )

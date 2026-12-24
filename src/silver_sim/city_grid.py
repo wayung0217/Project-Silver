@@ -880,6 +880,16 @@ class PortCityGridState:
                 self._register_building(pb)
                 return
 
+    @staticmethod
+    def _housing_target_match_rank(target_score: int, cell_score: int) -> int:
+        if target_score <= 0:
+            return 0
+        if target_score >= 100:
+            return 0 if cell_score >= 100 else 1
+        if target_score >= 60:
+            return 0 if (60 <= cell_score < 100) else 1
+        return 0 if (0 < cell_score < 60) else 1
+
     def choose_ward_placement(
         self,
         kind: str,
@@ -889,6 +899,7 @@ class PortCityGridState:
         h: int = 2,
         preferred_zone: str = "",
         policy_override: str | None = None,
+        target_location_score: int = 0,
     ) -> PlacementPlan | None:
         tpl = self.template
         policy = policy_override if policy_override is not None else self.rules.workshop_zone_policy
@@ -946,10 +957,11 @@ class PortCityGridState:
                             partial_rank = 0 if (0 < wcnt < 6) else 1
                             score_key = (pref_rank, partial_rank, dist, gy, gx, 0)
                         else:
-                            # Housing: strictly prioritize higher location_score, then fill partial wards!
+                            # Housing: match target location_score tier first, then higher location_score, then fill partial wards!
                             pref_rank = 0 if (not preferred_zone or z == preferred_zone) else 1
+                            match_rank = self._housing_target_match_rank(target_location_score, lscore)
                             partial_rank = 0 if (0 < wcnt < 6) else 1
-                            score_key = (pref_rank, -lscore, partial_rank, dist, gy, gx)
+                            score_key = (pref_rank * 2 + match_rank, -lscore, partial_rank, dist, gy, gx)
                         plan = PlacementPlan(True, "", gx, gy, w, h, z, lscore, (), 0, {})
                         candidates.append((score_key, plan))
 
@@ -962,7 +974,7 @@ class PortCityGridState:
             )
 
         # Pass 2: fallback scan over any legal non-snake cell
-        fallback: list[tuple[tuple[int, int, int, int], int, int]] = []
+        fallback: list[tuple[tuple[int, int, int, int, int], int, int]] = []
         for gy in range(tpl.rows - h + 1):
             for gx in range(tpl.cols - w + 1):
                 z = zone_of_cell(tpl, gx, gy)
@@ -984,7 +996,8 @@ class PortCityGridState:
                     continue
                 lscore = location_score_for_cell(tpl, self.wall_stage, gx, gy, self.rules)
                 dist = abs(gx - plaza_cx) + abs(gy - plaza_cy)
-                key = (-lscore if kind == "housing" else 0, dist, gy, gx)
+                match_rank = self._housing_target_match_rank(target_location_score, lscore) if kind == "housing" else 0
+                key = (match_rank, -lscore if kind == "housing" else 0, dist, gy, gx)
                 fallback.append((key, gx, gy))
         if not fallback:
             return None
@@ -1009,12 +1022,19 @@ class PortCityGridState:
         h: int = 2,
         preferred_zone: str = "",
         facing: str = "",
+        target_location_score: int = 0,
     ) -> GridBuilding | None:
         if building_id in self.buildings:
             return self.buildings[building_id]
         if gx is None or gy is None:
             plan = self.choose_ward_placement(
-                kind, sub_id=sub_id, good_id=good_id, w=w, h=h, preferred_zone=preferred_zone
+                kind,
+                sub_id=sub_id,
+                good_id=good_id,
+                w=w,
+                h=h,
+                preferred_zone=preferred_zone,
+                target_location_score=target_location_score,
             )
         else:
             plan = self.plan_building_placement(
@@ -1296,14 +1316,25 @@ class PortCityGridState:
         ws = init_wall if wall_stage_override is None else int(wall_stage_override)
         st = cls(city_id=city_id, template=tpl, wall_stage=ws, rules=rules)
         for i, h in enumerate(sorted(housing_specs, key=lambda x: str(x["building_id"]))):
+            rid = str(h.get("ring_id", ""))
+            ts_raw = h.get("location_score", 0)
+            target_score = int(ts_raw) if ts_raw is not None and int(ts_raw) > 0 else 0
+            if target_score <= 0:
+                if rid == "inner_core":
+                    target_score = 100
+                elif rid == "city_outer":
+                    target_score = 60
+                elif rid == "suburb":
+                    target_score = 40
             st.place_building(
                 building_id=str(h["building_id"]),
                 kind="housing",
-                sub_id=str(h.get("ring_id", "")),
+                sub_id=rid,
                 owner_id=str(h.get("owner_id", "city")),
                 variant=(i % 3) + 1,
                 w=2,
                 h=2,
+                target_location_score=target_score,
             )
         for i, w_sp in enumerate(sorted(workshop_specs, key=lambda x: str(x["workshop_id"]))):
             st.place_building(

@@ -963,10 +963,12 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 		var oa: Variant = hb.get("owner_account")
 		var owner_id: String = str(oa[1]) if (oa is Array and (oa as Array).size() >= 2 and oa[1] != null) else "city"
 		var bid_v: Variant = hb.get("building_id")
-		var rid_v: Variant = hb.get("ring_id")
+		var rid_v: Variant = hb.get("zone_ring")
+		var ls_v: Variant = hb.get("location_score")
 		h_list.append({
 			"building_id": str(bid_v) if bid_v != null else "",
 			"ring_id": str(rid_v) if rid_v != null else "",
+			"location_score": int(ls_v) if ls_v != null else 0,
 			"owner_id": owner_id,
 		})
 	var w_list: Array = []
@@ -1120,7 +1122,16 @@ func sync_city_grid_from_sim(city_id: String) -> void:
 		var h: Dictionary = hs[i]
 		var bid: String = String(h["building_id"])
 		if not g.buildings.has(bid):
-			g.place_building(bid, "housing", String(h["ring_id"]), String(h["owner_id"]), "", 1, (i % 3) + 1, -1, -1, 2, 2)
+			var rid: String = String(h["ring_id"])
+			var target_score: int = int(h.get("location_score", 0))
+			if target_score <= 0:
+				if rid == "inner_core":
+					target_score = 100
+				elif rid == "city_outer":
+					target_score = 60
+				elif rid == "suburb":
+					target_score = 40
+			g.place_building(bid, "housing", rid, String(h["owner_id"]), "", 1, (i % 3) + 1, -1, -1, 2, 2, "", "", target_score)
 	var ws_arr: Array = ents["workshops"] as Array
 	for i in range(ws_arr.size()):
 		var w: Dictionary = ws_arr[i]

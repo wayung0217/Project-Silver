@@ -3208,13 +3208,93 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_dengzhou_core",
-          "beds": 420,
+          "building_id": "h_dengzhou_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_dengzhou_outer",
-          "beds": 280,
+          "building_id": "h_dengzhou_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_core_11",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_dengzhou_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_dengzhou_outer_07",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -3424,13 +3504,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_ningbo_core",
-          "beds": 540,
+          "building_id": "h_ningbo_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_ningbo_outer",
-          "beds": 360,
+          "building_id": "h_ningbo_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ningbo_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ningbo_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -3641,13 +3826,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_yuegang_core",
-          "beds": 540,
+          "building_id": "h_yuegang_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_yuegang_outer",
-          "beds": 360,
+          "building_id": "h_yuegang_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yuegang_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yuegang_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -3889,13 +4179,93 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_hongkong_core",
-          "beds": 420,
+          "building_id": "h_hongkong_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_hongkong_outer",
-          "beds": 280,
+          "building_id": "h_hongkong_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_core_11",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hongkong_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hongkong_outer_07",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -4105,13 +4475,93 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_yazhou_core",
-          "beds": 420,
+          "building_id": "h_yazhou_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_yazhou_outer",
-          "beds": 280,
+          "building_id": "h_yazhou_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_core_11",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_yazhou_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_yazhou_outer_07",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -4303,13 +4753,193 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_busan_core",
-          "beds": 900,
+          "building_id": "h_busan_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_busan_outer",
-          "beds": 600,
+          "building_id": "h_busan_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_16",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_17",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_18",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_19",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_20",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_21",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_22",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_core_23",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_busan_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_10",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_11",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_12",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_13",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_14",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_busan_outer_15",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -4607,13 +5237,78 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_naha_core",
-          "beds": 330,
+          "building_id": "h_naha_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_naha_outer",
-          "beds": 220,
+          "building_id": "h_naha_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_core_09",
+          "beds": 10,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_naha_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_naha_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_naha_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_naha_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_naha_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_naha_outer_06",
+          "beds": 20,
           "location_score": 60
         }
       ],
@@ -4732,13 +5427,163 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_anping_core",
-          "beds": 750,
+          "building_id": "h_anping_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_anping_outer",
-          "beds": 500,
+          "building_id": "h_anping_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_16",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_17",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_18",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_core_19",
+          "beds": 30,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_anping_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_10",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_11",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_12",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_anping_outer_13",
+          "beds": 20,
           "location_score": 60
         }
       ],
@@ -4979,13 +5824,78 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_sakai_core",
-          "beds": 360,
+          "building_id": "h_sakai_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_sakai_outer",
-          "beds": 240,
+          "building_id": "h_sakai_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_sakai_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_sakai_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_sakai_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_sakai_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_sakai_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_sakai_outer_06",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -5135,13 +6045,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_nagasaki_core",
-          "beds": 540,
+          "building_id": "h_nagasaki_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_nagasaki_outer",
-          "beds": 360,
+          "building_id": "h_nagasaki_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_nagasaki_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_nagasaki_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -5356,13 +6371,143 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_hoian_core",
-          "beds": 660,
+          "building_id": "h_hoian_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_hoian_outer",
-          "beds": 440,
+          "building_id": "h_hoian_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_16",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_core_17",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_hoian_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_10",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_hoian_outer_11",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -5572,13 +6717,238 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_ayutthaya_core",
-          "beds": 1110,
+          "building_id": "h_ayutthaya_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_ayutthaya_outer",
-          "beds": 740,
+          "building_id": "h_ayutthaya_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_16",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_17",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_18",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_19",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_20",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_21",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_22",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_23",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_24",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_25",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_26",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_27",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_core_28",
+          "beds": 30,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_ayutthaya_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_10",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_11",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_12",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_13",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_14",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_15",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_16",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_17",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_18",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_ayutthaya_outer_19",
+          "beds": 20,
           "location_score": 60
         }
       ],
@@ -5942,13 +7312,113 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_brunei_core",
-          "beds": 510,
+          "building_id": "h_brunei_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_brunei_outer",
-          "beds": 340,
+          "building_id": "h_brunei_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_core_13",
+          "beds": 30,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_brunei_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_brunei_outer_09",
+          "beds": 20,
           "location_score": 60
         }
       ],
@@ -6109,13 +7579,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_makassar_core",
-          "beds": 540,
+          "building_id": "h_makassar_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_makassar_outer",
-          "beds": 360,
+          "building_id": "h_makassar_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_makassar_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_makassar_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -6337,13 +7912,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_aceh_core",
-          "beds": 540,
+          "building_id": "h_aceh_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_aceh_outer",
-          "beds": 360,
+          "building_id": "h_aceh_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_aceh_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_aceh_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -6582,13 +8262,178 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_manila_core",
-          "beds": 810,
+          "building_id": "h_manila_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_manila_outer",
-          "beds": 540,
+          "building_id": "h_manila_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_16",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_17",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_18",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_19",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_20",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_core_21",
+          "beds": 10,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_manila_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_10",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_11",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_12",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_13",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_manila_outer_14",
+          "beds": 20,
           "location_score": 60
         }
       ],
@@ -6863,13 +8708,128 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_melaka_core",
-          "beds": 600,
+          "building_id": "h_melaka_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_melaka_outer",
-          "beds": 400,
+          "building_id": "h_melaka_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_14",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_core_15",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_melaka_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_09",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_melaka_outer_10",
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -7085,13 +9045,118 @@
       },
       "housing_buildings": [
         {
-          "building_id": "h_batavia_core",
-          "beds": 540,
+          "building_id": "h_batavia_core_01",
+          "beds": 40,
           "location_score": 100
         },
         {
-          "building_id": "h_batavia_outer",
-          "beds": 360,
+          "building_id": "h_batavia_core_02",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_03",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_04",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_05",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_06",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_07",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_08",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_09",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_10",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_11",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_12",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_13",
+          "beds": 40,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_core_14",
+          "beds": 20,
+          "location_score": 100
+        },
+        {
+          "building_id": "h_batavia_outer_01",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_02",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_03",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_04",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_05",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_06",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_07",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_08",
+          "beds": 40,
+          "location_score": 60
+        },
+        {
+          "building_id": "h_batavia_outer_09",
+          "beds": 40,
           "location_score": 60
         }
       ],

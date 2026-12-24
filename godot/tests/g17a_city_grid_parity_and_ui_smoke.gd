@@ -73,11 +73,29 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 				total_housing += 1
 			elif kind == "workshop":
 				total_workshops += 1
-	_assert_eq_int(total_housing, 36, "G19 全 18 港開局住宅應全數落位 36 棟")
+	_assert_eq_int(total_housing, 449, "G25 全 18 港開局住宅應全數落位 449 棟")
 	_assert_eq_int(total_workshops, 485, "G19 全 18 港開局工坊應全數落位 485 間")
 
 	# 連續 AI 擴建 28 棟驗證 6 棟一坊防貪食蛇上限
 	var hg = w.city_grid_of("hongkong")
+	var hk_core_ok: int = 0
+	var hk_core_100: int = 0
+	var hk_outer_ok: int = 0
+	for bk_v in hg.buildings:
+		var bid: String = String(bk_v)
+		var bd: Dictionary = hg.buildings[bk_v]
+		var sc: int = int(bd.get("location_score", 0))
+		if bid.begins_with("h_hongkong_core_"):
+			_assert_true(sc == 100 or sc == 60, "香港內城民居應優先落於 100 分格，超額回退 60 分：%s (got %d)" % [bid, sc])
+			if sc == 100:
+				hk_core_100 += 1
+			hk_core_ok += 1
+		elif bid.begins_with("h_hongkong_outer_"):
+			_assert_eq_int(sc, 60, "香港外城民居應落於 60 分地段：%s" % bid)
+			hk_outer_ok += 1
+	_assert_eq_int(hk_core_ok, 11, "香港開局內城民居應為 11 棟")
+	_assert_true(hk_core_100 >= 7, "香港無牆階段可用 100 分里坊格應全數由內城民居優先進駐（實測 %d）" % hk_core_100)
+	_assert_eq_int(hk_outer_ok, 7, "香港開局外城民居應為 7 棟")
 	for i in range(18):
 		var b: Dictionary = hg.place_building("t_h_%02d" % i, "housing", "city_inner", "city", "", 1, (i % 3) + 1)
 		_assert_true(not b.is_empty(), "香港擴建民居 %d 應成功" % i)
