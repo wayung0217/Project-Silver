@@ -1088,6 +1088,8 @@ class CityMarketIntel:
 	var local_daily_production: Variant = null
 	var total_population: Variant = null
 	var active_workshop_counts_by_good: Variant = null
+	var total_beds: Variant = null
+	var class_satisfactions_int: Variant = null
 	var is_unknown_fallback: bool = false
 
 	var k_buy: Array = []
@@ -1629,6 +1631,10 @@ class CityMarketIntel:
 			out["total_population"] = total_population
 		if active_workshop_counts_by_good != null and not (active_workshop_counts_by_good as Dictionary).is_empty():
 			out["active_workshop_counts_by_good"] = (active_workshop_counts_by_good as Dictionary).duplicate(true)
+		if total_beds != null:
+			out["total_beds"] = int(total_beds)
+		if class_satisfactions_int != null and not (class_satisfactions_int as Dictionary).is_empty():
+			out["class_satisfactions_int"] = (class_satisfactions_int as Dictionary).duplicate(true)
 		if is_unknown_fallback:
 			out["is_unknown_fallback"] = true
 		return out
@@ -1678,6 +1684,9 @@ class CityMarketIntel:
 		inst.total_population = st.get("total_population", null)
 		var wsc_v: Variant = st.get("active_workshop_counts_by_good", null)
 		inst.active_workshop_counts_by_good = (wsc_v as Dictionary).duplicate(true) if wsc_v != null else null
+		inst.total_beds = int(st["total_beds"]) if st.has("total_beds") and st["total_beds"] != null else null
+		var csi_v: Variant = st.get("class_satisfactions_int", null)
+		inst.class_satisfactions_int = (csi_v as Dictionary).duplicate(true) if csi_v is Dictionary else null
 		inst.is_unknown_fallback = bool(st.get("is_unknown_fallback", false))
 		if st.has("k_buy") and st.has("k_sell"):
 			inst.k_buy = _unpack_bf(st["k_buy"])
@@ -1856,6 +1865,26 @@ static func make_city_market_intel(fields: Dictionary) -> Dictionary:
 				wsc[String(gid_v)] = int(cv)
 		ws_counts = wsc
 
+	var t_beds: Variant = fields.get("total_beds", null)
+	if t_beds != null:
+		if not _Core.is_valid_int(t_beds):
+			return _Core.err(ERR_TYPE)
+		if int(t_beds) < 0:
+			return _Core.err(ERR_VALUE)
+		t_beds = int(t_beds)
+
+	var c_sats_int: Variant = null
+	if fields.has("class_satisfactions_int") and fields["class_satisfactions_int"] != null:
+		if not (fields["class_satisfactions_int"] is Dictionary):
+			return _Core.err(ERR_TYPE)
+		var csi_out: Dictionary = {}
+		for ck_v in (fields["class_satisfactions_int"] as Dictionary):
+			var sv_v: Variant = (fields["class_satisfactions_int"] as Dictionary)[ck_v]
+			if not _Core.is_valid_int(sv_v):
+				return _Core.err(ERR_TYPE)
+			csi_out[String(ck_v)] = int(sv_v)
+		c_sats_int = csi_out
+
 	var is_unk_v: Variant = fields.get("is_unknown_fallback", false)
 	if typeof(is_unk_v) != TYPE_BOOL:
 		return _Core.err(ERR_TYPE)
@@ -1890,6 +1919,8 @@ static func make_city_market_intel(fields: Dictionary) -> Dictionary:
 	inst.local_daily_production = local_prod
 	inst.total_population = total_pop
 	inst.active_workshop_counts_by_good = ws_counts
+	inst.total_beds = t_beds
+	inst.class_satisfactions_int = c_sats_int
 	inst.is_unknown_fallback = bool(is_unk_v)
 	var one_bf: Array = BigFrac.one()
 	inst.k_buy = BigFrac.add(one_bf, tax_bf)
@@ -1973,6 +2004,8 @@ static func capture_live_city_intel(
 		"local_daily_production": city_ctx.get("active_daily_production_by_good", null),
 		"total_population": city_ctx.get("total_population", null),
 		"active_workshop_counts_by_good": city_ctx.get("active_workshop_counts_by_good", null),
+		"total_beds": city_ctx.get("total_beds", null),
+		"class_satisfactions_int": city_ctx.get("class_satisfactions_int", null),
 		"is_unknown_fallback": false,
 	})
 

@@ -620,6 +620,7 @@ class SingleCitySimulation:
         self._cached_consumption_workshops_ref: tuple[WorkshopState, ...] | None = None
         # §6 冷啟動與空階層：無人口階層滿意度以遷入門檻起步
         self._satisfactions: dict[ResidentClass, Fraction] = {}
+        self._last_resident_consumption_satisfied: dict[tuple[ResidentClass, str], bool] = {}
         for cls in RESIDENT_SUPPLY_PRIORITY:
             if self._populations[cls] == 0:
                 self._satisfactions[cls] = config.satisfaction_config.migration_threshold
@@ -819,6 +820,10 @@ class SingleCitySimulation:
     @property
     def satisfactions(self) -> dict[ResidentClass, Fraction]:
         return dict(self._satisfactions)
+
+    @property
+    def last_resident_consumption_satisfied(self) -> dict[tuple[ResidentClass, str], bool]:
+        return dict(self._last_resident_consumption_satisfied)
 
     @property
     def workshops(self) -> tuple[WorkshopState, ...]:
@@ -1468,6 +1473,10 @@ class SingleCitySimulation:
             precomputed_class_demands=step2_class_demands,
             land_rent_charges=land_rent_charges,
         )
+        self._last_resident_consumption_satisfied = {
+            (rec.resident_class, rec.good_id): bool(rec.satisfied)
+            for rec in settlement_report.resident_records
+        }
         if (
             self._polity_governance is not None
             and self._polity_governance.enabled

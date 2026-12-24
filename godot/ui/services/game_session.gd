@@ -35,6 +35,7 @@ const WorldBuilder = preload("res://core/world/world_builder.gd")
 const NavalCombatMod = preload("res://core/world/naval_combat.gd")
 const World = preload("res://core/world/world.gd")
 const WorldSave = preload("res://core/world/world_save.gd")
+const LivelihoodUIHelper = preload("res://ui/services/livelihood_ui_helper.gd")
 
 const DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const PORT_TIERS_PATH: String = "res://ui/config/port_tier_rules.json"
@@ -4571,6 +4572,13 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 			var u_px_txt: String = format_frac_decimal(u_px_bf, HUD_SILVER_DECIMALS) if not u_px_bf.is_empty() else format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS)
 			loc_urgent_text = "本港急單：%s 兩（尚缺 %s 件）" % [u_px_txt, format_qty_raw(tot_rem, 0)]
 
+	var liv_cons: Dictionary = LivelihoodUIHelper.compute_local_good_consumption_breakdown(
+		sim, _bundle, good_id, qs_i, loc_stock_raw, loc_no_cons, loc_dos_days
+	)
+	var liv_res_raw: int = int(liv_cons.get("resident_daily_raw", 0))
+	var liv_ws_raw: int = int(liv_cons.get("workshop_daily_raw", 0))
+	var urg_liv_txt: String = String(liv_cons.get("urgent_livelihood_text", ""))
+
 	var base_price_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(base_bf, BigFrac.from_int(m_scale)))
 	var spec_origins: Array = public_specialty_origin_ports(good_id)
 	var spec_origin_names: PackedStringArray = PackedStringArray()
@@ -4594,6 +4602,11 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"local_daily_cons_raw": loc_cons_raw,
 		"local_daily_prod_text": format_qty_raw(loc_prod_raw, 0),
 		"local_daily_cons_text": format_qty_raw(loc_cons_raw, 0),
+		"local_resident_cons_raw": liv_res_raw,
+		"local_workshop_cons_raw": liv_ws_raw,
+		"local_resident_cons_text": format_qty_raw(liv_res_raw, 0),
+		"local_workshop_cons_text": format_qty_raw(liv_ws_raw, 0),
+		"urgent_livelihood_text": urg_liv_txt,
 		"local_stock_raw": loc_stock_raw,
 		"local_no_consumption": loc_no_cons,
 		"local_days_of_supply": loc_dos_days,
@@ -4623,9 +4636,9 @@ const DEFAULT_HOUSING_BEDS: int = 40
 const DEFAULT_WORKSHOP_WORKERS: int = 30
 const WORKER_CLASS_NAMES: Dictionary = {
 	Settlement.ResidentClass.POOR: "貧民",
-	Settlement.ResidentClass.MIDDLE: "中產",
-	Settlement.ResidentClass.ELITE: "精英",
-	Settlement.ResidentClass.RICH: "富人",
+	Settlement.ResidentClass.MIDDLE: "平民",
+	Settlement.ResidentClass.ELITE: "富戶",
+	Settlement.ResidentClass.RICH: "富商",
 }
 const RESIDENT_CLASS_DISPLAY_ORDER: Array[int] = [
 	Settlement.ResidentClass.POOR,
@@ -4692,6 +4705,29 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	var pops: Dictionary = sim.populations()
 	var total_pop: int = sim.total_population()
 
+	var is_live: bool = has_live_port_access(city_id)
+	var fog_tier: int = 1 if is_live else 3
+	var intel_snap: TraderIntel.CityMarketIntel = null
+	var age_days: int = 0
+	if not is_live:
+		var bi_v: Variant = _built.get("broker_intel", null)
+		if bi_v is BrokerIntel:
+			var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
+			var cand: TraderIntel.CityMarketIntel = owner_snaps.get(city_id, null) as TraderIntel.CityMarketIntel
+			if cand != null and cand.observed_tick > 0:
+				intel_snap = cand
+				fog_tier = 2
+				var tpd: int = maxi(1, int(_world.config().get("ticks_per_day", 24)))
+				age_days = maxi(0, (_world.current_tick() - cand.observed_tick) / tpd)
+
+	var liv: Dictionary = LivelihoodUIHelper.build_class_livelihood_rows(
+		self, sim, _bundle, fog_tier, intel_snap, age_days, qty_scale()
+	)
+	var eff_pop: int = int(liv.get("total_pop", total_pop))
+	var eff_beds: int = int(liv.get("total_beds", sim.total_beds()))
+	var eff_vacant: int = int(liv.get("vacant_beds", maxi(0, eff_beds - eff_pop)))
+	var eff_full: bool = bool(liv.get("is_full", false))
+
 	var class_rows: Array = []
 	for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
 		var cnt: int = int(pops.get(cls_i, 0))
@@ -4727,8 +4763,15 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"harbor_depth": depth,
 		"depth_label_zh": "深水良港" if depth == HarborLighterage.DEPTH_DEEP else "淺水泊港",
 		"tax_text": city_trade_tax_text(city_id),
-		"total_population": total_pop,
-		"total_population_text": "%s 人" % format_int_comma(total_pop),
+		"fog_tier": fog_tier,
+		"is_live": is_live,
+		"age_days": age_days,
+		"total_population": eff_pop,
+		"total_population_text": "%s 人" % format_int_comma(eff_pop),
+		"total_beds": eff_beds,
+		"vacant_beds": eff_vacant,
+		"is_full": eff_full,
+		"livelihood": liv,
 		"class_rows": class_rows,
 		"specialties": _city_active_specialties_snapshot(city_id, mkt),
 		"building_counts": {
@@ -4938,6 +4981,9 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 	var h_sites: Array = _build_enriched_construction_sites(city_id, Construction.KIND_HOUSING)
 	var docked_f: Array = _build_docked_supply_fleets(city_id)
 
+	var liv_h: Dictionary = LivelihoodUIHelper.build_class_livelihood_rows(
+		self, sim, _bundle, 1, null, 0, qty_scale()
+	)
 	return {
 		"city_id": city_id,
 		"name_zh": node_name_zh(city_id),
@@ -4965,9 +5011,13 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 		"construction_sites": h_sites,
 		"docked_fleets": docked_f,
 		"city_total_buildings": sim.housing_buildings().size(),
+		"city_total_population": city_total_pop,
 		"city_total_beds": city_total_beds,
 		"city_occupied_beds": city_occ,
+		"city_vacant_beds": maxi(0, city_total_beds - city_total_pop),
 		"city_occupancy_pct_text": format_frac_pct(city_occ_bf, 1),
+		"poor_sat_int": int(liv_h.get("poor_sat_int", 0)),
+		"housing_migration_note": String(liv_h.get("housing_migration_note", "—")),
 	}
 
 
@@ -11431,53 +11481,7 @@ func format_cargo_space_text(good_id: String) -> String:
 
 
 func good_industry_role_text(good_id: String) -> String:
-	var recipes_v: Variant = _bundle.get("recipes", [])
-	var cons_d: Dictionary = (_bundle.get("consumption", {}) as Dictionary).get("per_capita_daily", {}) as Dictionary
-	var inputs: PackedStringArray = PackedStringArray()
-	var used_by: PackedStringArray = PackedStringArray()
-	if recipes_v is Array:
-		for r_v in (recipes_v as Array):
-			if not (r_v is Dictionary):
-				continue
-			var r: Dictionary = r_v as Dictionary
-			var out_gid: String = String(r.get("output_good_id", ""))
-			var in_map: Dictionary = r.get("inputs_per_worker_per_day", {}) as Dictionary
-			if out_gid == good_id:
-				var in_keys: Array = in_map.keys()
-				in_keys.sort()
-				for ik in in_keys:
-					inputs.append(good_name_zh(String(ik)))
-			if in_map.has(good_id) and not out_gid.is_empty():
-				used_by.append(good_name_zh(out_gid))
-
-	var classes_consumed: PackedStringArray = PackedStringArray()
-	for cls_k in ["poor", "middle", "elite", "rich"]:
-		var cm: Dictionary = cons_d.get(cls_k, {}) as Dictionary
-		if cm.has(good_id):
-			classes_consumed.append(cls_k)
-
-	var role_head: String = "工坊原料"
-	if good_id == "weapons" or good_id == "cannons":
-		role_head = "軍械成品" if good_id == "weapons" else "重砲軍械"
-	elif classes_consumed.has("poor"):
-		role_head = "民生剛需"
-	elif classes_consumed.has("middle"):
-		role_head = "中產日用"
-	elif classes_consumed.has("elite") or classes_consumed.has("rich"):
-		role_head = "高階奢侈"
-	elif inputs.is_empty():
-		role_head = "基礎原料"
-	else:
-		role_head = "工坊中間品"
-
-	var parts: PackedStringArray = PackedStringArray()
-	if not inputs.is_empty():
-		parts.append("耗：" + "、".join(inputs))
-	if not used_by.is_empty():
-		parts.append("供：" + "、".join(used_by))
-	if parts.is_empty():
-		return role_head
-	return "%s（%s）" % [role_head, "；".join(parts)]
+	return LivelihoodUIHelper.good_industry_role_text(_bundle, self, good_id)
 
 
 func public_specialty_origin_ports(good_id: String) -> Array:

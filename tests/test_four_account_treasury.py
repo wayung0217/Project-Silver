@@ -281,14 +281,17 @@ def test_scheme_a_land_rent_empty_housing_mothballed_ws_and_bed_scaling() -> Non
     assert rep.land_rent_records[0].housing_land_rent_raw == h_charge.raw
     assert rep.land_rent_records[0].workshop_land_rent_raw == w_charge.raw
 
-    # 真實海圖中 >40 床大住宅地段亦須按床位等效棟數課徵地租
+    # G25 後真實海圖 449 棟初始民居皆已拆為 <=40 床標準棟；選取含餘數小棟之港口驗證按床位等效棟數課徵地租
     built = build_world_from_data(bundle, seed_override=TEST_SEED)
     built.world.set_trader_ai_handler(None)
+    for c in bundle.world_map.cities:
+        for hb in built.world.get_city(c.city_id).housing_buildings:
+            assert hb.beds <= HOUSING_STD_BEDS
     multi_bed_cid = next(
         c.city_id
         for c in bundle.world_map.cities
         if built.world.get_city(c.city_id).total_beds
-        > len(built.world.get_city(c.city_id).housing_buildings) * HOUSING_STD_BEDS
+        < len(built.world.get_city(c.city_id).housing_buildings) * HOUSING_STD_BEDS
     )
     sim_mb = built.world.get_city(multi_bed_cid)
     assert bundle.rules.land_rent is not None

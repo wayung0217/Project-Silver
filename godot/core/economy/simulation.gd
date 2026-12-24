@@ -982,6 +982,7 @@ var _cached_pricing_reference_rate: Variant = null
 var _cached_consumption_populations: Variant = null
 var _cached_consumption_workshops_version: int = -1
 var _satisfactions: Dictionary = {}
+var _last_resident_consumption_satisfied: Dictionary = {}
 var _remainders: Dictionary = {}
 var _current_round: int = START_ROUND_INDEX
 var _buy_order_book: BuyOrders = null
@@ -1306,6 +1307,12 @@ func total_population() -> int:
 
 func satisfactions() -> Dictionary:
 	return _satisfactions.duplicate()
+
+func last_resident_consumption_satisfied() -> Dictionary:
+	return _last_resident_consumption_satisfied.duplicate(true)
+
+func has_last_resident_consumption_snapshot() -> bool:
+	return not _last_resident_consumption_satisfied.is_empty()
 
 func workshops() -> Array:
 	return _workshops.duplicate()
@@ -2291,6 +2298,17 @@ func advance_day_steps_1_to_8() -> Dictionary:
 	})
 	if settlement_report.is_empty() or Int128Math.last_error != "":
 		return _fail_from_state()
+	var snap_sat: Dictionary = {}
+	for rec_v in settlement_report.get("resident_records", []):
+		var rec: Dictionary = rec_v
+		var rc_k: String = String(rec.get("resident_class", ""))
+		var gid_k: String = String(rec.get("good_id", ""))
+		if rc_k.is_empty() or gid_k.is_empty():
+			continue
+		if not snap_sat.has(rc_k):
+			snap_sat[rc_k] = {}
+		(snap_sat[rc_k] as Dictionary)[gid_k] = bool(rec.get("satisfied", false))
+	_last_resident_consumption_satisfied = snap_sat
 	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
 		for lr_rec_v in settlement_report.get("land_rent_records", []):
 			var lr_rec: Dictionary = lr_rec_v

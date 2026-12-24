@@ -39,6 +39,7 @@ var _gov_badge_lbl: Label = null
 var _depth_badge_lbl: Label = null
 var _tax_badge_lbl: Label = null
 var _pop_badge_lbl: Label = null
+var _beds_badge_lbl: Label = null
 var _pop_cards_grid: GridContainer = null
 var _specialty_box: VBoxContainer = null
 var _bldg_tiles_box: HBoxContainer = null
@@ -124,7 +125,7 @@ func _build_ui() -> void:
 		_port_icon.add_to_group("ui_decorative")
 		ico_slot.add_child(_port_icon)
 
-	# 四格結構化規格條（所屬政權、港灣水深、貿易港稅、常住人口）
+	# 五格結構化規格條（所屬政權、港灣水深、貿易港稅、常住人口、住宅床位）
 	var kpi_row := HBoxContainer.new()
 	kpi_row.name = "CityInfoSpecStrip"
 	kpi_row.add_theme_constant_override("separation", 8)
@@ -134,6 +135,7 @@ func _build_ui() -> void:
 	_depth_badge_lbl = _make_kpi_card(kpi_row, "港灣水深", "—", "CityDepthBadge")
 	_tax_badge_lbl = _make_kpi_card(kpi_row, "貿易港稅", "—", "CityTaxBadge")
 	_pop_badge_lbl = _make_kpi_card(kpi_row, "常住人口", "0 人", "CityTotalPopBadge")
+	_beds_badge_lbl = _make_kpi_card(kpi_row, "住宅床位", "—", "CityBedsBadge")
 
 	# 中段雙聯素底朱絲框
 	var mid_split := HBoxContainer.new()
@@ -141,18 +143,18 @@ func _build_ui() -> void:
 	mid_split.add_theme_constant_override("separation", 10)
 	root_vb.add_child(mid_split)
 
-	# 左聯：四階層人口結構（2×2 舊竹紙微卡 ＋ 比例木槽條）
+	# 左聯：城內人口與四階層民心（4 張單欄 3 行卡片 ＋ UIPhysicalBar，嚴禁 UIBeadGauge）
 	var left_frame := UIPaperGridFrame.new()
 	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_frame.size_flags_stretch_ratio = 1.04
+	left_frame.size_flags_stretch_ratio = 1.18
 	left_frame.setup(_assets, _tb, [])
 	mid_split.add_child(left_frame)
 	var lvb: VBoxContainer = left_frame.body_container()
-	lvb.add_theme_constant_override("separation", 8)
+	lvb.add_theme_constant_override("separation", 6)
 
 	var l_hdr := Label.new()
-	l_hdr.text = "城內人口結構"
+	l_hdr.text = "城內人口與四階層民心"
 	l_hdr.add_theme_font_override("font", _tb.bold_font())
 	l_hdr.add_theme_font_size_override("font_size", 14)
 	l_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -164,21 +166,22 @@ func _build_ui() -> void:
 
 	_pop_cards_grid = GridContainer.new()
 	_pop_cards_grid.name = "PopulationClassCards"
-	_pop_cards_grid.columns = 2
+	_pop_cards_grid.columns = 1
+	_pop_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pop_cards_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_pop_cards_grid.add_theme_constant_override("h_separation", 8)
-	_pop_cards_grid.add_theme_constant_override("v_separation", 8)
+	_pop_cards_grid.add_theme_constant_override("v_separation", 6)
 	lvb.add_child(_pop_cards_grid)
 
 	# 右聯：本城特產與市價（保留全遊戲唯二合法之五態供需圓珠）
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_frame.size_flags_stretch_ratio = 0.96
+	right_frame.size_flags_stretch_ratio = 0.88
 	right_frame.setup(_assets, _tb, [])
 	mid_split.add_child(right_frame)
 	var rvb: VBoxContainer = right_frame.body_container()
-	rvb.add_theme_constant_override("separation", 8)
+	rvb.add_theme_constant_override("separation", 6)
 
 	var r_hdr := Label.new()
 	r_hdr.text = "本城特產與價位熱度"
@@ -224,7 +227,7 @@ func _build_ui() -> void:
 func _make_kpi_card(parent: HBoxContainer, cap_txt: String, init_val: String, val_name: String) -> Label:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_BAMBOO_TINT))
 	parent.add_child(card)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
@@ -239,11 +242,23 @@ func _make_kpi_card(parent: HBoxContainer, cap_txt: String, init_val: String, va
 	val.text = init_val
 	val.clip_text = true
 	val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	val.add_theme_font_size_override("font_size", 15)
+	val.add_theme_font_size_override("font_size", 14)
 	val.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(val)
 	vb.add_child(val)
 	return val
+
+
+func _tone_color_parchment(tone: String) -> Color:
+	if tone == "danger":
+		return Color("#A63A2A")
+	if tone == "good":
+		return Color("#26593C")
+	if tone == "amber":
+		return Color("#8C5D18")
+	if tone == "muted":
+		return INK_SUB
+	return INK_DARK
 
 
 func _make_row_style(row_idx: int, pad_h: int = 8, pad_v: int = 6) -> StyleBoxFlat:
@@ -288,55 +303,115 @@ func refresh() -> void:
 	var tier: int = int(d.get("port_tier", 1))
 	var tier_lbl: String = String(d.get("port_tier_label", "商港"))
 	var gov_zh: String = String(d.get("gov_name_zh", "自由港"))
+	var fog_tier: int = int(d.get("fog_tier", 1))
+	var liv: Dictionary = d.get("livelihood", {}) as Dictionary
+	var t_pop: int = int(liv.get("total_pop", d.get("total_population", 0)))
+	var t_beds: int = int(liv.get("total_beds", d.get("total_beds", 0)))
+	var v_beds: int = int(liv.get("vacant_beds", d.get("vacant_beds", maxi(0, t_beds - t_pop))))
+	var is_full: bool = bool(liv.get("is_full", t_beds > 0 and t_pop >= t_beds))
+	var age_days: int = int(liv.get("age_days", d.get("age_days", 0)))
+
 	_port_icon.texture = _assets.get_port_texture(tier)
 	_title_lbl.text = "%s · %s" % [String(d.get("name_zh", _city_id)), tier_lbl]
 	_gov_lbl.text = "地方風物與商港規模"
 	_gov_badge_lbl.text = gov_zh
 	_depth_badge_lbl.text = String(d.get("depth_label_zh", "—"))
 	_tax_badge_lbl.text = String(d.get("tax_text", "2%"))
-	_pop_badge_lbl.text = String(d.get("total_population_text", "0 人"))
+
+	if fog_tier == 3:
+		_pop_badge_lbl.text = "未探明"
+		_beds_badge_lbl.text = "—"
+		_beds_badge_lbl.add_theme_color_override("font_color", INK_SUB)
+		_beds_badge_lbl.tooltip_text = "未探明外港，親訪停泊或設棧後解鎖住宅床位"
+	elif fog_tier == 2:
+		_pop_badge_lbl.text = "%s 人（%d日前）" % [_session.format_int_comma(t_pop), age_days]
+		if t_beds > 0:
+			_beds_badge_lbl.text = "%s／%s 床" % [_session.format_int_comma(t_pop), _session.format_int_comma(t_beds)]
+			_beds_badge_lbl.add_theme_color_override("font_color", Color("#A63A2A") if is_full else INK_DARK)
+			_beds_badge_lbl.tooltip_text = "歷史探明（%d 日前）：當時總床位 %s 床、空置 %s 床" % [age_days, _session.format_int_comma(t_beds), _session.format_int_comma(v_beds)]
+		else:
+			_beds_badge_lbl.text = "—"
+			_beds_badge_lbl.add_theme_color_override("font_color", INK_SUB)
+			_beds_badge_lbl.tooltip_text = "該次歷史情報未記錄住宅床位"
+	else:
+		_pop_badge_lbl.text = String(d.get("total_population_text", "0 人"))
+		_beds_badge_lbl.text = "%s／%s 床" % [_session.format_int_comma(t_pop), _session.format_int_comma(t_beds)]
+		_beds_badge_lbl.add_theme_color_override("font_color", Color("#A63A2A") if is_full else INK_DARK)
+		_beds_badge_lbl.tooltip_text = ("全城床位已滿，流民無法遷入，宜興建新宅" if is_full else ("全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)))
 
 	_clear_children(_pop_cards_grid)
-	var class_rows: Array = d.get("class_rows", [])
-	for c_i in range(class_rows.size()):
-		var cr: Dictionary = class_rows[c_i]
-		var bp: int = clampi(int(cr.get("ratio_bp", 0)), 0, 10000)
-		var pct_int: int = (bp + 50) / 100
+	var liv_rows: Array = liv.get("class_rows", []) as Array
+	if liv_rows.is_empty():
+		liv_rows = d.get("class_rows", []) as Array
+	for c_i in range(liv_rows.size()):
+		var cr: Dictionary = liv_rows[c_i]
+		var sat_max: int = maxi(1, int(cr.get("sat_max", 100)))
+		var sat_score: int = int(cr.get("sat_score", -1))
+		var status_tag: String = String(cr.get("status_tag", "未探明"))
+		var status_tone: String = String(cr.get("status_tone", "muted"))
+		var line3_txt: String = String(cr.get("line3_text", "未探明（親訪或設棧後解鎖）"))
+		var line3_alert: bool = bool(cr.get("line3_alert", false))
+		var tip_txt: String = String(cr.get("tooltip_text", ""))
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+		card.tooltip_text = tip_txt
+		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
 		_pop_cards_grid.add_child(card)
 
 		var cvb := VBoxContainer.new()
 		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
-		cvb.add_theme_constant_override("separation", 6)
+		cvb.mouse_filter = Control.MOUSE_FILTER_PASS
+		cvb.add_theme_constant_override("separation", 4)
 		card.add_child(cvb)
 
+		# 第 1 行：階層名 人數（佔比%） ＋ 右側狀態短籤
 		var chb := HBoxContainer.new()
+		chb.mouse_filter = Control.MOUSE_FILTER_PASS
 		chb.add_theme_constant_override("separation", 6)
 		cvb.add_child(chb)
 
 		var c_nm := Label.new()
-		c_nm.text = String(cr["name_zh"])
+		var cnt_val: int = int(cr.get("count", -1))
+		if fog_tier == 1 and cnt_val >= 0:
+			c_nm.text = "%s %s 人（%d%%）" % [String(cr.get("name_zh", "居民")), _session.format_int_comma(cnt_val), int(cr.get("pct_int", 0))]
+		else:
+			c_nm.text = String(cr.get("name_zh", "居民"))
 		c_nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c_nm.clip_text = true
+		c_nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c_nm.mouse_filter = Control.MOUSE_FILTER_PASS
 		c_nm.add_theme_font_override("font", _tb.bold_font())
 		c_nm.add_theme_font_size_override("font_size", 14)
 		c_nm.add_theme_color_override("font_color", INK_DARK)
 		chb.add_child(c_nm)
 
-		var c_cnt := Label.new()
-		c_cnt.text = String(cr["count_text"])
-		c_cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		c_cnt.add_theme_font_size_override("font_size", 17)
-		c_cnt.add_theme_color_override("font_color", INK_DARK)
-		_tb.apply_bold_numeric_font(c_cnt)
-		chb.add_child(c_cnt)
+		var c_tag := Label.new()
+		c_tag.text = status_tag
+		c_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		c_tag.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_tag.add_theme_font_override("font", _tb.bold_font())
+		c_tag.add_theme_font_size_override("font_size", 12)
+		c_tag.add_theme_color_override("font_color", _tone_color_parchment(status_tone))
+		chb.add_child(c_tag)
 
-		var ratio_bar := UIPhysicalBar.new()
-		ratio_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, pct_int, "%d%%" % pct_int, "人口佔比 %d%%" % pct_int, 16, false, 48)
-		cvb.add_child(ratio_bar)
+		# 第 2 行：UIPhysicalBar（MODE_PROGRESS，0..100，嚴禁用 UIBeadGauge）
+		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
+		var bar_txt: String = ("民心 %d／%d" % [sat_score, sat_max]) if sat_score >= 0 else "未探明"
+		var sat_bar := UIPhysicalBar.new()
+		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, bar_pct, bar_txt, tip_txt, 16, false, 96)
+		cvb.add_child(sat_bar)
+
+		# 第 3 行：單行必需品／消費品／上限或迷霧提示（裁剪防換行撐破）
+		var c_l3 := Label.new()
+		c_l3.text = line3_txt
+		c_l3.clip_text = true
+		c_l3.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c_l3.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_l3.add_theme_font_size_override("font_size", 12)
+		c_l3.add_theme_color_override("font_color", Color("#A63A2A") if line3_alert else INK_SUB)
+		cvb.add_child(c_l3)
 
 	_clear_children(_specialty_box)
 	var specs: Array = d.get("specialties", [])
@@ -411,8 +486,13 @@ func refresh() -> void:
 
 	_clear_children(_bldg_tiles_box)
 	var bc: Dictionary = d.get("building_counts", {})
+	var housing_sub: String = "民居規模未探明"
+	if fog_tier == 1:
+		housing_sub = ("共 %s 床（已滿）" % _session.format_int_comma(t_beds)) if is_full else ("共 %s 床（空 %s）" % [_session.format_int_comma(t_beds), _session.format_int_comma(v_beds)])
+	elif fog_tier == 2 and t_beds > 0:
+		housing_sub = "共 %s 床（%d日前）" % [_session.format_int_comma(t_beds), age_days]
 	var tile_specs: Array = [
-		["民居院落", "%d 棟" % int(bc.get("housing", 0)), "三圈宅邸"],
+		["民居院落", "%d 棟" % int(bc.get("housing", 0)) if fog_tier == 1 else "—", housing_sub],
 		["各類工坊", "%d 間" % int(bc.get("workshop", 0)), "城營與商辦"],
 		["商棧貨倉", "%d 座" % int(bc.get("warehouse", 1)), "公倉與本號" if int(bc.get("player_warehouse", 0)) > 0 else "僅市政公倉"],
 		["造船塢", "%d 座" % int(bc.get("shipyard", 1)), String(bc.get("shipyard_tier_zh", "小型船廠"))],
@@ -449,8 +529,10 @@ func refresh() -> void:
 		var t_sub := Label.new()
 		t_sub.text = String(t[2])
 		t_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t_sub.clip_text = true
+		t_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		t_sub.add_theme_font_size_override("font_size", 12)
-		t_sub.add_theme_color_override("font_color", INK_SUB)
+		t_sub.add_theme_color_override("font_color", Color("#A63A2A") if (t_i == 0 and fog_tier == 1 and is_full) else INK_SUB)
 		tvb.add_child(t_sub)
 
 
@@ -473,6 +555,7 @@ func get_controls() -> Dictionary:
 		"frame_panel": _frame_panel,
 		"title_label": _title_lbl,
 		"pop_badge_label": _pop_badge_lbl,
+		"beds_badge_label": _beds_badge_lbl,
 		"gov_badge_label": _gov_badge_lbl,
 		"depth_badge_label": _depth_badge_lbl,
 		"tax_badge_label": _tax_badge_lbl,

@@ -1492,7 +1492,10 @@ func _refresh_intel_panel() -> void:
 	var prod_txt: String = String(intel.get("local_daily_prod_text", "0"))
 	var cons_txt: String = String(intel.get("local_daily_cons_text", "0"))
 	var supply_days_note: String = "無本地消耗" if bool(intel.get("local_no_consumption", true)) else ("港存可撐 %d 日" % int(intel.get("local_days_of_supply", 0)))
-	var detail_tip: String = "產業定位：%s\n特產產地：%s\n本港庫存：%s" % [role_txt, origin_txt, supply_days_note]
+	var res_cons_txt: String = String(intel.get("local_resident_cons_text", "0"))
+	var ws_cons_txt: String = String(intel.get("local_workshop_cons_text", "0"))
+	var cons_breakdown_line: String = "日耗拆解：居民民生 %s 件 ＋ 工坊原料 %s 件（%s）" % [res_cons_txt, ws_cons_txt, supply_days_note]
+	var detail_tip: String = "民生定位：%s\n%s\n特產產地：%s" % [role_txt, cons_breakdown_line, origin_txt]
 	if _intel_detail_badge != null:
 		_intel_detail_badge.tooltip_text = detail_tip
 		if _intel_detail_badge.get_parent() is Control:
@@ -1519,11 +1522,18 @@ func _refresh_intel_panel() -> void:
 		_intel_prod_val_lbl.text = "%s 件" % prod_txt
 	if _intel_cons_val_lbl != null:
 		_intel_cons_val_lbl.text = "%s 件" % cons_txt
-		_intel_cons_val_lbl.tooltip_text = supply_days_note
+		_intel_cons_val_lbl.tooltip_text = detail_tip
 
 	var loc_urg_txt: String = String(intel.get("local_urgent_text", ""))
 	_intel_urgent_lbl.visible = true
-	_intel_urgent_lbl.text = loc_urg_txt
+	if not loc_urg_txt.is_empty():
+		_intel_urgent_lbl.text = loc_urg_txt
+		_intel_urgent_lbl.add_theme_color_override("font_color", Color("#A63A2A"))
+	else:
+		var liv_urg_txt: String = String(intel.get("urgent_livelihood_text", ""))
+		_intel_urgent_lbl.text = liv_urg_txt
+		if not liv_urg_txt.is_empty():
+			_intel_urgent_lbl.add_theme_color_override("font_color", Color("#A63A2A"))
 
 	# ── 框 2：30 日價格走勢折線圖 ──
 	var hist_pts: Array = intel.get("history_points", [])

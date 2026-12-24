@@ -1290,6 +1290,8 @@ class CityMarketIntel:
     local_daily_production: Mapping[str, Fraction] | None = None
     total_population: int | None = None
     active_workshop_counts_by_good: Mapping[str, int] | None = None
+    total_beds: int | None = None
+    class_satisfactions_int: Mapping[str, int] | None = None
     is_unknown_fallback: bool = False
     _spot_price_cache: dict[str, Fraction] = field(
         init=False, repr=False, compare=False
@@ -1945,6 +1947,10 @@ def capture_live_city_intel(
 
     local_prod = city.active_daily_production_by_good
     active_ws_counts = city.active_workshop_counts_by_good
+    sats_int = {
+        cls.value: frac.numerator // frac.denominator
+        for cls, frac in city.satisfactions.items()
+    }
 
     return CityMarketIntel(
         city_id=city_id,
@@ -1961,6 +1967,8 @@ def capture_live_city_intel(
         local_daily_production=local_prod,
         total_population=city.total_population,
         active_workshop_counts_by_good=active_ws_counts,
+        total_beds=city.total_beds,
+        class_satisfactions_int=sats_int,
         is_unknown_fallback=False,
     )
 

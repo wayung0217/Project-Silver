@@ -497,6 +497,8 @@ func _init_reusable_world_ctx() -> void:
 			"tracked_goods": sim.tracked_goods(),
 			"has_gathering_city_construction_for_good": Callable(sim, "has_gathering_city_construction_for_good"),
 			"total_population": sim.total_population(),
+			"total_beds": sim.total_beds(),
+			"class_satisfactions_int": _class_satisfactions_int_map(sim),
 			"active_daily_production_by_good": sim.active_daily_production_by_good(),
 			"active_workshop_counts_by_good": sim.active_workshop_counts_by_good(),
 		}
@@ -563,6 +565,17 @@ func _hook_auto_resupply_docked_fleet(fl: Fleet.FleetInstance, port_id: String, 
 		_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, round_index)
 
 
+func _class_satisfactions_int_map(sim: SingleCitySimulation) -> Dictionary:
+	var sats: Dictionary = sim.satisfactions()
+	var out: Dictionary = {}
+	for cls_i in Settlement.RESIDENT_SUPPLY_PRIORITY:
+		var ck: String = String(Settlement.CLASS_VALUES[cls_i])
+		var sv: Variant = sats.get(cls_i, null)
+		if sv is Array and not (sv as Array).is_empty():
+			out[ck] = BigFrac.floor_int(sv as Array)
+	return out
+
+
 func _sync_city_summary(cid: String) -> void:
 	if not _cities.has(cid) or not _city_summaries.has(cid):
 		return
@@ -571,6 +584,8 @@ func _sync_city_summary(cid: String) -> void:
 	cs["construction_manager"] = sim.construction_manager()
 	cs["construction"] = sim.construction_manager()
 	cs["total_population"] = sim.total_population()
+	cs["total_beds"] = sim.total_beds()
+	cs["class_satisfactions_int"] = _class_satisfactions_int_map(sim)
 	cs["active_daily_production_by_good"] = sim.active_daily_production_by_good()
 	cs["active_workshop_counts_by_good"] = sim.active_workshop_counts_by_good()
 
