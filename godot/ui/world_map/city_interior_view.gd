@@ -103,11 +103,12 @@ class CityWorldCanvas extends Control:
 	var _preview_plan: Dictionary = {}
 	var _hovered_bldg_id: String = ""
 	var _origin_x: float = 1600.0
-	var _origin_y: float = -504.0
-	var _step_x: float = 64.0
-	var _step_y: float = 32.0
-	var _cols: int = 46
-	var _rows: int = 46
+	var _origin_y: float = -488.0
+	var _step_x: float = 40.0
+	var _step_y: float = 20.0
+	var _cols: int = 74
+	var _rows: int = 74
+	var _sprite_scale_permille: int = 625
 	var _road_map: Dictionary = {}
 	var _plaza_map: Dictionary = {}
 	var _draw_items_cache: Array = []
@@ -124,11 +125,12 @@ class CityWorldCanvas extends Control:
 		var tpl: Dictionary = snap.get("template", {})
 		if not tpl.is_empty():
 			_origin_x = float(tpl.get("origin_x", 1600))
-			_origin_y = float(tpl.get("origin_y", -504))
-			_step_x = float(tpl.get("iso_step_x", 64))
-			_step_y = float(tpl.get("iso_step_y", 32))
-			_cols = int(tpl.get("cols", 46))
-			_rows = int(tpl.get("rows", 46))
+			_origin_y = float(tpl.get("origin_y", -488))
+			_step_x = float(tpl.get("iso_step_x", 40))
+			_step_y = float(tpl.get("iso_step_y", 20))
+			_cols = int(tpl.get("cols", 74))
+			_rows = int(tpl.get("rows", 74))
+			_sprite_scale_permille = int(tpl.get("sprite_scale_permille", 625))
 			_plaza_map = tpl.get("plaza_reserved", {}) as Dictionary
 		_road_map.clear()
 		for r_v in snap.get("roads", []):
@@ -237,7 +239,8 @@ class CityWorldCanvas extends Control:
 		var t: Texture2D = _tex(key)
 		if t == null:
 			return
-		var sc: float = float(cfg["scale_num"]) / float(cfg["scale_den"])
+		var g_scale: float = float(_sprite_scale_permille) / 1000.0
+		var sc: float = (float(cfg["scale_num"]) / float(cfg["scale_den"])) * g_scale
 		var draw_w: float = float(t.get_width()) * sc
 		var draw_h: float = float(t.get_height()) * sc
 		var ax: float = float(cfg["anchor_x"]) * sc
@@ -290,7 +293,8 @@ class CityWorldCanvas extends Control:
 			var akey: String = String(b.get("asset_key", ""))
 			if akey.is_empty():
 				continue
-			var flip_h: bool = (kind == "dock" or kind == "shipyard") and (wf_side == "SE")
+			var b_facing: String = String(b.get("facing", "SW")).to_upper()
+			var flip_h: bool = (wf_side == "SE") if (kind == "dock" or kind == "shipyard") else (b_facing == "SE" and kind != "prop" and kind != "foliage")
 			var cfg: Dictionary = _sprite_cfg_for(kind, bw, bh, akey)
 			var anchor: Vector2 = grid_to_world(float(gx) + float(bw) * 0.5, float(gy) + float(bh) * 0.5) if kind == "market" else grid_to_world(float(gx + bw), float(gy + bh))
 			if kind == "market":
@@ -559,7 +563,8 @@ class CityWorldCanvas extends Control:
 				var gh: int = int(_preview_plan.get("h", 2))
 				var g_anchor: Vector2 = grid_to_world(float(ggx + gw), float(ggy + gh))
 				var g_mod := Color(0.76, 1.0, 0.84, 0.70) if ok_g else Color(1.0, 0.56, 0.52, 0.56)
-				_draw_sprite_at(gkey, g_anchor, SPRITE_DRAW_CFG["bldg_2x2"], false, g_mod)
+				var g_flip: bool = String(_preview_plan.get("facing", "SW")).to_upper() == "SE"
+				_draw_sprite_at(gkey, g_anchor, SPRITE_DRAW_CFG["bldg_2x2"], g_flip, g_mod)
 				var g_stroke := Color(0.32, 0.80, 0.56, 0.90) if ok_g else Color(0.90, 0.30, 0.24, 0.90)
 				var gpoly := PackedVector2Array([
 					grid_to_world(float(ggx), float(ggy)),
@@ -602,6 +607,7 @@ var _build_mode: bool = false
 var _build_tab: int = 1
 var _armed_kind: String = ""
 var _armed_sub_id: String = ""
+var _armed_facing: String = "SW"
 var _last_hover_cell: Vector2i = Vector2i(-999, -999)
 var _last_preview_plan: Dictionary = {}
 var _last_build_catalog: Dictionary = {}
@@ -614,6 +620,7 @@ var _ghost_tip_line2: Label = null
 
 var _build_toolbar_panel: PanelContainer = null
 var _build_tab_buttons: Array = []
+var _btn_rotate_build: Button = null
 var _policy_badge_lbl: Label = null
 var _btn_exit_build: Button = null
 var _build_tab_pages: Array = []
@@ -1034,11 +1041,13 @@ func _reposition_landmarks() -> void:
 		var gx: float = float(int(b["gx"])) + float(int(b["w"])) * 0.5
 		var gy: float = float(int(b["gy"])) + float(int(b["h"])) * 0.5
 		var wpt: Vector2 = _world_canvas.grid_to_world(gx, gy)
-		var y_off: float = 158.0 if int(b["w"]) >= 3 else 134.0
+		var tpl_lm: Dictionary = _last_snapshot.get("template", {})
+		var g_scale_lm: float = float(tpl_lm.get("sprite_scale_permille", 625)) / 1000.0
+		var y_off: float = (158.0 if int(b["w"]) >= 3 else 134.0) * g_scale_lm
 		if bid == "bldg_dock":
-			y_off = 112.0
+			y_off = 112.0 * g_scale_lm
 		elif bid == "bldg_shipyard":
-			y_off = 122.0
+			y_off = 122.0 * g_scale_lm
 		var spt: Vector2 = Vector2(vw * 0.5, vh * 0.5) + (wpt - Vector2(0.0, y_off) - _pan_center) * _zoom
 		var bw: float = maxf(96.0, btn.size.x)
 		var bh: float = maxf(32.0, btn.size.y)
@@ -1057,15 +1066,20 @@ func _refresh_moored_harbor_ships(docked: Array) -> void:
 		return
 	var tpl: Dictionary = _last_snapshot.get("template", {})
 	var berths: Array = tpl.get("moored_ship_berths", [])
+	var g_scale: float = float(tpl.get("sprite_scale_permille", 625)) / 1000.0
 	var keep_ids: Dictionary = {}
-	var max_draw: int = mini(mini(3, docked.size()), berths.size())
+	var max_draw: int = mini(docked.size(), berths.size())
+	var ship_px: float = roundf(215.0 * g_scale)
+	if ship_px < 120.0:
+		ship_px = 120.0
 	for i in range(max_draw):
 		var fl: Fleet.FleetInstance = docked[i]
 		var fid: String = fl.fleet_id
 		keep_ids[fid] = true
 		var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
 		var berth: Dictionary = berths[i]
-		var dir_code: String = String(berth.get("dir", "SE"))
+		var default_heading: String = "NW" if String(tpl.get("waterfront_side", "SW")) == "SE" else "NE"
+		var dir_code: String = String(berth.get("heading", berth.get("dir", default_heading)))
 		var sprite: LayeredShipSprite = _moored_ship_sprites.get(fid, null) as LayeredShipSprite
 		if sprite == null or not is_instance_valid(sprite):
 			sprite = LayeredShipSprite.new()
@@ -1073,7 +1087,6 @@ func _refresh_moored_harbor_ships(docked: Array) -> void:
 			sprite.add_to_group("ui_decorative")
 			_moored_ship_layer.add_child(sprite)
 			_moored_ship_sprites[fid] = sprite
-		var ship_px: float = 215.0
 		sprite.configure(_assets, lead_type, dir_code, "player", ship_px, true, float(i) * 1.4)
 		sprite.set_show_wake(false)
 		sprite.position = Vector2(float(berth["x"]) - ship_px * 0.5, float(berth["y"]) - ship_px * 0.58)
@@ -1399,6 +1412,18 @@ func _build_g17b_toolbar() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tab_hb.add_child(spacer)
+
+	_btn_rotate_build = Button.new()
+	_btn_rotate_build.name = "BtnRotateCityBuildFacing"
+	_btn_rotate_build.text = "轉向：朝西南"
+	_btn_rotate_build.tooltip_text = "切換建築朝向（快捷鍵 R）"
+	_btn_rotate_build.custom_minimum_size = Vector2(138.0, 32.0)
+	_btn_rotate_build.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_rotate_build, [10, 4], "full")
+	_btn_rotate_build.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	_btn_rotate_build.pressed.connect(func() -> void: rotate_build_facing())
+	UIMotion.attach_button_feedback(_btn_rotate_build)
+	tab_hb.add_child(_btn_rotate_build)
 
 	var pol_badge := PanelContainer.new()
 	pol_badge.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, Color(0.95, 0.92, 0.85, 1.0)))
@@ -2015,7 +2040,8 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 	var bname: String = String(_last_preview_plan.get("building_name_zh", "建築"))
 	var zlbl: String = String(_last_preview_plan.get("zone_label_zh", "內城"))
 	var sc: int = int(_last_preview_plan.get("location_score", 40))
-	_ghost_tip_title.text = "%s　%s·%d 分" % [bname, zlbl, sc]
+	var facing_zh: String = "朝東南" if String(_last_preview_plan.get("facing", _armed_facing)).to_upper() == "SE" else "朝西南"
+	_ghost_tip_title.text = "%s　%s·%d 分（%s）" % [bname, zlbl, sc, facing_zh]
 	if ok_p:
 		var rcnt: int = int(_last_preview_plan.get("auto_road_count", 0))
 		_ghost_tip_line1.text = "規費 %s　道路免費延伸（%d 格）" % [String(_last_preview_plan.get("cash_cost_text", "0.00 兩")), rcnt]
@@ -2061,6 +2087,7 @@ func set_build_mode(enabled: bool) -> void:
 		_quay_panel.visible = not enabled
 	if enabled:
 		_hover_card.hide()
+		_sync_rotate_button_label()
 		_refresh_build_toolbar()
 		_layout_floating_panels(size.x if size.x > 100.0 else 1560.0, size.y if size.y > 100.0 else 1016.0)
 		if _build_toolbar_panel != null:
@@ -2070,6 +2097,28 @@ func set_build_mode(enabled: bool) -> void:
 		if _build_toolbar_panel != null:
 			_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
 			UIMotion.close_drawer(_build_toolbar_panel, false)
+
+
+func _sync_rotate_button_label() -> void:
+	if _btn_rotate_build != null:
+		_btn_rotate_build.text = "轉向：朝東南" if _armed_facing == "SE" else "轉向：朝西南"
+
+
+func get_build_facing() -> String:
+	return _armed_facing
+
+
+func set_build_facing(facing: String) -> void:
+	_armed_facing = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+	_sync_rotate_button_label()
+	if _build_mode and not _armed_kind.is_empty() and _last_hover_cell.x >= 0 and _last_hover_cell.y >= 0:
+		preview_grid_cell(_last_hover_cell.x, _last_hover_cell.y)
+
+
+func rotate_build_facing() -> String:
+	var nxt: String = "SE" if _armed_facing == "SW" else "SW"
+	set_build_facing(nxt)
+	return _armed_facing
 
 
 func toggle_build_mode() -> bool:
@@ -2139,7 +2188,7 @@ func preview_grid_cell(gx: int, gy: int) -> Dictionary:
 		return {}
 	_last_hover_cell = Vector2i(gx, gy)
 	var gid: String = _armed_sub_id if _armed_kind == "workshop" else ""
-	var plan: Dictionary = _session.plan_city_building_placement(_city_id, _armed_kind, _armed_sub_id, gx, gy, 2, 2, gid)
+	var plan: Dictionary = _session.plan_city_building_placement(_city_id, _armed_kind, _armed_sub_id, gx, gy, 2, 2, gid, "", _armed_facing)
 	_last_preview_plan = plan
 	preview_placement(plan)
 	return plan
@@ -2148,7 +2197,7 @@ func preview_grid_cell(gx: int, gy: int) -> Dictionary:
 func confirm_build_placement_at_grid(gx: int, gy: int) -> Dictionary:
 	if _session == null or _city_id.is_empty() or _armed_kind.is_empty():
 		return {"ok": false, "error": "no_selection"}
-	var res: Dictionary = _session.place_city_building_at(_city_id, _armed_kind, _armed_sub_id, gx, gy)
+	var res: Dictionary = _session.place_city_building_at(_city_id, _armed_kind, _armed_sub_id, gx, gy, _armed_facing)
 	if bool(res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
 		var keep_kind: String = _armed_kind
@@ -2221,6 +2270,7 @@ func get_build_controls() -> Dictionary:
 		"toggle_btn": _build_toggle_btn,
 		"toolbar": _build_toolbar_panel,
 		"tab_buttons": _build_tab_buttons,
+		"rotate_btn": _btn_rotate_build,
 		"exit_btn": _btn_exit_build,
 		"policy_badge": _policy_badge_lbl,
 		"wh_btn": _build_wh_card_btn,

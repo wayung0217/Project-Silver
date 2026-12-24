@@ -12692,11 +12692,12 @@ func plan_city_building_placement(
 		w: int = 2,
 		h: int = 2,
 		good_id: String = "",
-		policy_override: String = "") -> Dictionary:
+		policy_override: String = "",
+		facing: String = "") -> Dictionary:
 	if _world == null or city_id.is_empty():
 		return {"ok": false, "error": "world_not_ready", "error_zh": city_grid_error_zh("world_not_ready")}
 	var eff_good: String = good_id if not good_id.is_empty() else (sub_id if kind == "workshop" else "")
-	var plan: Dictionary = _world.plan_city_building_placement(city_id, kind, sub_id, gx, gy, w, h, eff_good, policy_override)
+	var plan: Dictionary = _world.plan_city_building_placement(city_id, kind, sub_id, gx, gy, w, h, eff_good, policy_override, facing)
 	var g = _world.city_grid_of(city_id)
 	var lscore: int = int(plan.get("location_score", 40))
 	var zone_s: String = String(plan.get("zone", "zone_c"))
@@ -12747,7 +12748,8 @@ func place_city_building_at(
 		kind: String,
 		sub_id: String,
 		gx: int,
-		gy: int) -> Dictionary:
+		gy: int,
+		facing: String = "") -> Dictionary:
 	if _world == null or city_id.is_empty():
 		return {"ok": false, "error": "world_not_ready", "message": city_grid_error_zh("world_not_ready")}
 	if not has_live_port_access(city_id):
@@ -12767,7 +12769,7 @@ func place_city_building_at(
 						STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
 					],
 				}
-		var res_wh: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, "warehouse", sub_id, gx, gy)
+		var res_wh: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, "warehouse", sub_id, gx, gy, facing)
 		if not bool(res_wh.get("ok", false)):
 			var err_w: String = String(res_wh.get("error", ""))
 			res_wh["message"] = String(res_wh.get("message", city_grid_error_zh(err_w)))
@@ -12794,7 +12796,7 @@ func place_city_building_at(
 					"error": "PolityStandingError",
 					"message": "須先於本港設立商棧" if not has_wh_p else ("須於「%s」達%s以上方可興建產業" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_p, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
 				}
-		var res_p: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, kind, sub_id, gx, gy)
+		var res_p: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, kind, sub_id, gx, gy, facing)
 		if not bool(res_p.get("ok", false)):
 			var err_p: String = String(res_p.get("error", ""))
 			res_p["message"] = String(res_p.get("message", city_grid_error_zh(err_p)))

@@ -99,8 +99,8 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 
 
 func _find_open_2x2_slot(g, target_zone: String, want_stage0_score: int, want_stage1_score: int, want_stage2_score: int) -> Vector2i:
-	var grid_w: int = int(g.template.get("grid_w", 46))
-	var grid_h: int = int(g.template.get("grid_h", 46))
+	var grid_w: int = int(g.template.get("cols", 74))
+	var grid_h: int = int(g.template.get("rows", 74))
 	for gy in range(0, grid_h - 1):
 		for gx in range(0, grid_w - 1):
 			if CityGrid.zone_of_cell(g.template, gx, gy) != target_zone:

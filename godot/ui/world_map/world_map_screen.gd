@@ -878,6 +878,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_city_interior.toggle_build_mode()
 				get_viewport().set_input_as_handled()
 			return
+		elif ke.keycode == KEY_R:
+			if not modal_open and not _is_text_input_focused() and _view_mode == VIEW_CITY and _city_interior != null and _city_interior.is_build_mode():
+				_city_interior.rotate_build_facing()
+				get_viewport().set_input_as_handled()
+			return
 		elif ke.keycode == KEY_ESCAPE:
 			if is_departure_confirm_open():
 				cancel_pending_departure()
