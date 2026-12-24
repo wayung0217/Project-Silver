@@ -62,6 +62,12 @@
     "2": 250,
     "3": 90
   },
+  "naval_combat_speed_intervals_ms": {
+    "0": 0,
+    "1": 1200,
+    "2": 600,
+    "3": 250
+  },
   "dev_tools": {
     "enabled_outside_release": true,
     "default_silver_grant_taels": 1000000,

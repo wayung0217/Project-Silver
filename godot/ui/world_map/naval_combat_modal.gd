@@ -20,7 +20,7 @@ const LayeredShipSprite = preload("res://ui/components/layered_ship_sprite.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
-const BOARDING_DIST_MAX: int = 20
+const BOARDING_DIST_MAX: int = 15
 const SCROLL_GUTTER_PX: int = 16
 const CMD_ICON_PX: int = 24
 const STAT_ICON_PX: int = 15
@@ -29,6 +29,10 @@ const LOG_H_PX: int = 162
 const CARD_W_PX: int = 160
 const CARD_H_PX: int = 54
 const TOOLBAR_BTN_PX: int = 40
+const SPEED_BTN_W_PX: int = 56
+const SPEED_BTN_H_PX: int = 36
+const SPEED_BTN_FS_PX: int = 14
+const WHITE_FLAG_PX: int = 52
 const MINI_BAR_W_PX: int = 28
 const MINI_BAR_H_PX: int = 6
 const EMPTY_CARD_W_PX: int = 380
@@ -40,9 +44,17 @@ const TARGET_RING_COL: Color = Color(0.95, 0.34, 0.28, 0.95)
 const SELECT_RING_COL: Color = Color(0.96, 0.80, 0.42, 0.92)
 const RANGE_LINE_COL: Color = Color(0.96, 0.86, 0.58, 0.86)
 const CARD_PARCHMENT_TINT: Color = Color(0.97, 0.94, 0.88, 0.95)
+const DERELICT_MODULATE: Color = Color(0.70, 0.70, 0.68, 0.78)
+const SURRENDERED_MODULATE: Color = Color(0.86, 0.86, 0.84, 0.86)
 const LOG_TEXT_IVORY: String = "#F2E9D2"
 const LOG_PLAYER_HEX: String = "#F5D798"
 const LOG_ENEMY_HEX: String = "#E05A4F"
+const SPEED_DEFS: Array = [
+	{"code": 0, "label": "暫停", "tip": "暫停海戰推演"},
+	{"code": 1, "label": "慢速", "tip": "戰術慢速推演（每刻 1.2 秒）"},
+	{"code": 2, "label": "正常", "tip": "戰術正常推演（每刻 0.6 秒）"},
+	{"code": 3, "label": "快速", "tip": "戰術快速推演（每刻 0.25 秒）"},
+]
 
 const ORDER_DEFS: Array = [
 	{"code": "board", "tip": "接舷肉搏（點擊後可再選敵艦鎖定）", "icon": "UI_Icon_Order_Board"},
@@ -98,6 +110,10 @@ var _btn_sync: Button = null
 var _btn_auto: Button = null
 var _btn_ransom: Button = null
 var _btn_collapse: Button = null
+var _speed_btns: Dictionary = {}
+var _speed_intervals_ms: Dictionary = {"0": 0, "1": 1200, "2": 600, "3": 250}
+var _tactical_speed: int = 0
+var _tactical_accum_ms: int = 0
 var _sync_popup: PanelContainer = null
 var _fleet_order_btns: Dictionary = {}
 var _fleet_ammo_btns: Dictionary = {}
@@ -179,7 +195,8 @@ class SeaOverlay extends Control:
 		if max_cannons > 0:
 			var ammo_s: String = String(p_data.get("ammo", "solid"))
 			var rng_val: float = float(view.get("band_mid", 60)) if ammo_s == "grape" else float(view.get("band_long", 85))
-			var rx: float = (w * 0.68) * (rng_val / 200.0)
+			var ax_span: float = maxf(1.0, float(view.get("axis_max", 100)) - float(view.get("axis_min", -100)))
+			var rx: float = (w * 0.68) * (rng_val / ax_span)
 			var ry: float = rx * 0.44
 			_draw_dashed_ellipse(p_ctr, rx, ry, Color(0.96, 0.85, 0.56, 0.34), 1.5)
 
@@ -436,6 +453,34 @@ func _build_top_left_toolbar() -> void:
 	_btn_collapse.pressed.connect(_on_collapse_pressed)
 	hb.add_child(_btn_collapse)
 
+	# 獨立 4 段戰術倍速切換列（與大地圖時間軸完全解耦，字級 14px）
+	var sep := VSeparator.new()
+	sep.modulate = Color(0.45, 0.34, 0.20, 0.55)
+	sep.add_to_group("ui_decorative")
+	hb.add_child(sep)
+
+	var spd_box := HBoxContainer.new()
+	spd_box.name = "TacticalSpeedBar"
+	spd_box.add_theme_constant_override("separation", 4)
+	hb.add_child(spd_box)
+	_speed_btns.clear()
+	for sd_v in SPEED_DEFS:
+		var sd: Dictionary = sd_v
+		var scode: int = int(sd["code"])
+		var sbtn := Button.new()
+		sbtn.name = "BtnCombatSpeed_%d" % scode
+		sbtn.text = String(sd["label"])
+		sbtn.tooltip_text = String(sd["tip"])
+		sbtn.custom_minimum_size = Vector2(float(SPEED_BTN_W_PX), float(SPEED_BTN_H_PX))
+		sbtn.add_theme_font_override("font", _tb.bold_font())
+		sbtn.add_theme_font_size_override("font_size", SPEED_BTN_FS_PX)
+		sbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sbtn.pressed.connect(func() -> void: set_tactical_speed(scode))
+		Kit.attach_feedback(sbtn)
+		spd_box.add_child(sbtn)
+		_speed_btns[scode] = sbtn
+	_sync_speed_buttons()
+
 	# 隱藏式戰術距離摘要標籤（供相容 get_controls）
 	_info_lbl = Kit.make_label("", 12, Kit.INK_DARK, _tb, true)
 	_info_lbl.name = "CombatInfoLabel"
@@ -581,6 +626,50 @@ func _layout_corner_widgets() -> void:
 		_empty_placard.position = Vector2((w - float(EMPTY_CARD_W_PX)) * 0.5, (h - float(EMPTY_CARD_H_PX)) * 0.5)
 
 
+func set_tactical_speed(spd: int) -> void:
+	_tactical_speed = clampi(spd, 0, 3)
+	_tactical_accum_ms = 0
+	_sync_speed_buttons()
+
+
+func tactical_speed() -> int:
+	return _tactical_speed
+
+
+func _sync_speed_buttons() -> void:
+	for sc_v in _speed_btns.keys():
+		var sc: int = int(sc_v)
+		var btn: Button = _speed_btns[sc_v] as Button
+		if btn == null:
+			continue
+		if sc == _tactical_speed:
+			_tb.style_compact_active_subtab(btn)
+		else:
+			_tb.style_compact_inactive_subtab(btn)
+
+
+func _step_tactical_clock(delta_ms: int) -> void:
+	if _tactical_speed <= 0 or _battle_id.is_empty() or _session == null:
+		return
+	var interval_ms: int = int(_speed_intervals_ms.get(str(_tactical_speed), 0))
+	if interval_ms <= 0:
+		return
+	_tactical_accum_ms += maxi(0, delta_ms)
+	if _tactical_accum_ms < interval_ms:
+		return
+	_tactical_accum_ms = mini(_tactical_accum_ms - interval_ms, interval_ms)
+	var res: Dictionary = _session.step_combat_tick(_battle_id)
+	if not bool(res.get("ok", false)) or bool(res.get("resolved", false)):
+		_tactical_speed = 0
+		_tactical_accum_ms = 0
+		_sync_speed_buttons()
+		refresh()
+		world_state_mutated.emit("海戰已分勝負，可至商行訊息匣查閱戰報")
+		return
+	refresh()
+	world_state_mutated.emit("海戰推進一拍")
+
+
 func _process(delta: float) -> void:
 	if not visible:
 		return
@@ -594,6 +683,7 @@ func _process(delta: float) -> void:
 	if _sea_foam_rect != null:
 		_sea_foam_rect.modulate.a = 0.50 + sin(_sea_scroll_t * 0.85) * 0.22
 	_layout_sea_tiles()
+	_step_tactical_clock(int(round(delta * 1000.0)))
 
 
 # ── 外部 API ────────────────────────────────────────────────────────────────
@@ -603,6 +693,10 @@ func open_modal(battle_id: String = "") -> void:
 		_session.set_combat_focus_battle(battle_id)
 	_battle_id = _session.combat_focus_battle_id()
 	_session.set_combat_collapsed(false)
+	_speed_intervals_ms = _session.naval_combat_speed_intervals_ms()
+	_tactical_speed = 0
+	_tactical_accum_ms = 0
+	_sync_speed_buttons()
 	_last_audio_round = -1
 	_last_fx_round = -1
 	_last_hull_pcts.clear()
@@ -625,6 +719,9 @@ func open_modal(battle_id: String = "") -> void:
 func close_modal() -> void:
 	if not visible:
 		return
+	_tactical_speed = 0
+	_tactical_accum_ms = 0
+	_sync_speed_buttons()
 	_selected_ship_id = ""
 	_targeting_mode = false
 	AudioSvc.exit_naval_combat_overlay_static()
@@ -701,7 +798,17 @@ func _on_ransom_pressed() -> void:
 		world_state_mutated.emit("已請求破財議和")
 
 
+func _is_ship_flagged(ship_id: String, list_key: String, flag_key: String) -> bool:
+	for sv in (_last_view.get(list_key, []) as Array):
+		var sd: Dictionary = sv as Dictionary
+		if String(sd.get("ship_id", "")) == ship_id:
+			return bool(sd.get(flag_key, false))
+	return false
+
+
 func _on_player_ship_clicked(ship_id: String) -> void:
+	if _is_ship_flagged(ship_id, "player_ships", "is_derelict"):
+		return
 	if _selected_ship_id == ship_id and not _targeting_mode:
 		_selected_ship_id = ""
 		_targeting_mode = false
@@ -712,6 +819,8 @@ func _on_player_ship_clicked(ship_id: String) -> void:
 
 
 func _on_enemy_ship_clicked(enemy_ship_id: String) -> void:
+	if _is_ship_flagged(enemy_ship_id, "enemy_ships", "is_surrendered"):
+		return
 	if _targeting_mode and not _selected_ship_id.is_empty():
 		if _session.naval_combat_set_ship_target(_battle_id, _selected_ship_id, enemy_ship_id):
 			_targeting_mode = false
@@ -842,7 +951,7 @@ func _clear_dead_entities(live_p: Dictionary, live_e: Dictionary) -> void:
 		var sid: String = String(sid_v)
 		if not live_p.has(sid):
 			var cd: Dictionary = _cards[sid] as Dictionary
-			for k in ["root", "palette", "sprite"]:
+			for k in ["root", "palette", "sprite", "derelict_badge"]:
 				var n: Node = cd.get(k, null) as Node
 				if n != null and is_instance_valid(n):
 					n.queue_free()
@@ -852,7 +961,7 @@ func _clear_dead_entities(live_p: Dictionary, live_e: Dictionary) -> void:
 		var esid: String = String(esid_v)
 		if not live_e.has(esid):
 			var ed: Dictionary = _enemy_rows[esid] as Dictionary
-			for k2 in ["root", "sprite"]:
+			for k2 in ["root", "sprite", "white_flag"]:
 				var n2: Node = ed.get(k2, null) as Node
 				if n2 != null and is_instance_valid(n2):
 					n2.queue_free()
@@ -1026,8 +1135,19 @@ func _create_player_entity(sid: String) -> Dictionary:
 		a_row.add_child(ab)
 		ammo_btns[code2] = ab
 
+	var derelict_badge := PanelContainer.new()
+	derelict_badge.name = "DerelictBadge_%s" % sid
+	derelict_badge.visible = false
+	derelict_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	derelict_badge.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color(0.92, 0.89, 0.84, 0.92)))
+	var d_lbl: Label = Kit.make_label("失控漂流", 12, Kit.INK_DARK, _tb, true)
+	d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	derelict_badge.add_child(d_lbl)
+	_cards_layer.add_child(derelict_badge)
+
 	parts["sprite"] = sprite
 	parts["palette"] = pal
+	parts["derelict_badge"] = derelict_badge
 	parts["ammo_row"] = a_row
 	parts["order_btns"] = order_btns
 	parts["ammo_btns"] = ammo_btns
@@ -1048,6 +1168,17 @@ func _create_enemy_entity(sid: String) -> Dictionary:
 	_ships_layer.add_child(sprite)
 	_ship_sprites[sid] = sprite
 
+	var white_flag := TextureRect.new()
+	white_flag.name = "WhiteFlag_%s" % sid
+	white_flag.texture = _assets.get_texture("UI_Naval_WhiteFlag")
+	white_flag.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	white_flag.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	white_flag.size = Vector2(float(WHITE_FLAG_PX), float(WHITE_FLAG_PX))
+	white_flag.visible = false
+	white_flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	white_flag.add_to_group("ui_decorative")
+	_ships_layer.add_child(white_flag)
+
 	var parts: Dictionary = _build_param_card_nodes(sid, false)
 	var card_root: PanelContainer = parts["root"] as PanelContainer
 	card_root.gui_input.connect(func(ev: InputEvent) -> void:
@@ -1057,6 +1188,7 @@ func _create_enemy_entity(sid: String) -> Dictionary:
 	)
 	_cards_layer.add_child(card_root)
 	parts["sprite"] = sprite
+	parts["white_flag"] = white_flag
 	return parts
 
 
@@ -1072,6 +1204,8 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 	var can_max: int = int(s.get("max_cannons", can_cur))
 	var ord_s: String = String(s.get("order", "skirmish"))
 	var ammo_s: String = String(s.get("ammo", "solid"))
+	var is_surr: bool = bool(s.get("is_surrendered", false))
+	var is_derelict: bool = bool(s.get("is_derelict", false))
 
 	var hull_col: Color = Color("#3B6E5C") if hull_pct > 60 else (Color("#B87A28") if hull_pct > 25 else Color("#9A2B22"))
 	(cd["hull_bar"] as MiniMeterBar).set_pct(hull_pct, hull_col)
@@ -1087,19 +1221,47 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 	var ord_key: String = String(ORDER_ICON_MAP.get(ord_s, "UI_Icon_Order_Skirmish"))
 	(cd["ord_ico"] as TextureRect).texture = _assets.get_scaled_icon_texture(ord_key, 16)
 	var ammo_ico: TextureRect = cd["ammo_ico"] as TextureRect
-	ammo_ico.visible = not no_cannon
-	if not no_cannon:
+	ammo_ico.visible = not no_cannon and not is_surr and not is_derelict
+	if ammo_ico.visible:
 		var ammo_key: String = String(AMMO_ICON_MAP.get(ammo_s, "UI_Icon_Ammo_Solid"))
 		ammo_ico.texture = _assets.get_scaled_icon_texture(ammo_key, 16)
 
-	var tip_line: String = "%s | 船體 %d/%d · 帆 %d/%d · 水手 %d/%d · 火炮 %d/%d" % [
+	var sprite_n: LayeredShipSprite = cd.get("sprite", null) as LayeredShipSprite
+	var card_root: Control = cd["root"] as Control
+	var status_tip: String = ""
+	if is_surr:
+		status_tip = "已降伏（勝戰可俘獲）"
+		if sprite_n != null:
+			sprite_n.modulate = SURRENDERED_MODULATE
+		card_root.modulate = Color(0.92, 0.92, 0.90, 0.80)
+	elif is_derelict:
+		status_tip = "失控漂流（勝戰可拖帶救回）"
+		if sprite_n != null:
+			sprite_n.modulate = DERELICT_MODULATE
+		card_root.modulate = Color(0.84, 0.84, 0.82, 0.82)
+	else:
+		if sprite_n != null:
+			sprite_n.modulate = Color.WHITE
+		card_root.modulate = Color.WHITE
+
+	var tip_core: String = "%s　船體 %d/%d · 帆 %d/%d · 水手 %d/%d · 火炮 %d/%d" % [
 		String(s.get("name_zh", "")), hull_cur, hull_max, sail_cur, sail_max, crew_cur, crew_max, can_cur, can_max
 	]
-	(cd["root"] as Control).tooltip_text = tip_line
+	var tip_line: String = "%s\n%s" % [status_tip, tip_core] if not status_tip.is_empty() else tip_core
+	card_root.tooltip_text = tip_line
+	if sprite_n != null:
+		sprite_n.tooltip_text = status_tip if not status_tip.is_empty() else String(s.get("name_zh", ""))
 
 	if is_player:
+		var dbadge: Control = cd.get("derelict_badge", null) as Control
+		if dbadge != null:
+			dbadge.visible = is_derelict
+			dbadge.tooltip_text = "失控漂流（勝戰可拖帶救回）"
 		var ammo_row: Control = cd["ammo_row"] as Control
-		ammo_row.visible = not no_cannon
+		ammo_row.visible = not no_cannon and not is_derelict
+		if is_derelict and _selected_ship_id == String(s.get("ship_id", "")):
+			_selected_ship_id = ""
+			_targeting_mode = false
 		if String(cd["last_order"]) != ord_s:
 			cd["last_order"] = ord_s
 			for code_v in (cd["order_btns"] as Dictionary).keys():
@@ -1117,7 +1279,12 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 				else:
 					_tb.style_compact_inactive_subtab(ab)
 		# G16：葡萄彈超射程仍可點選（自動逼近）
-		Kit.set_btn_enabled((cd["ammo_btns"] as Dictionary)["grape"] as Button, not no_cannon, "")
+		Kit.set_btn_enabled((cd["ammo_btns"] as Dictionary)["grape"] as Button, not no_cannon and not is_derelict, "")
+	else:
+		var wf: TextureRect = cd.get("white_flag", null) as TextureRect
+		if wf != null:
+			wf.visible = is_surr
+			wf.tooltip_text = "已降伏（勝戰可俘獲）"
 
 
 func _ship_heading_for_state(s: Dictionary, is_player: bool) -> String:
@@ -1181,8 +1348,9 @@ func _place_side_ships(
 		# 避開右下角戰報區
 		if cx + float(CARD_W_PX) * 0.5 > w - float(LOG_W_PX) - 24.0 and cy + float(CARD_H_PX) > h - float(LOG_H_PX) - 34.0:
 			cy = h - float(LOG_H_PX) - float(CARD_H_PX) - 52.0
-		# 避開左上角工具列區
-		if cx - float(CARD_W_PX) * 0.5 < 340.0 and cy - ship_px * 0.45 < 78.0:
+		# 避開左上角工具列區（含 4 段戰術倍速列動態寬度）
+		var tb_right: float = (_toolbar_panel.position.x + maxf(340.0, _toolbar_panel.size.x) + 18.0) if _toolbar_panel != null else 580.0
+		if cx - float(CARD_W_PX) * 0.5 < tb_right and cy - ship_px * 0.45 < 78.0:
 			cy = 78.0 + ship_px * 0.45
 
 		out_centers[sid] = Vector2(cx, cy)
@@ -1208,6 +1376,18 @@ func _place_side_ships(
 			var pal_x: float = clampf(cx - 64.0, 10.0, w - 138.0)
 			var pal_y: float = maxf(68.0, cy - ship_px * 0.62 - 68.0)
 			pal.position = Vector2(roundf(pal_x), roundf(pal_y))
+			var dbadge: Control = cd.get("derelict_badge", null) as Control
+			if dbadge != null:
+				var bw: float = maxf(68.0, dbadge.size.x)
+				var bx: float = clampf(cx - bw * 0.5, 10.0, w - bw - 10.0)
+				var by: float = maxf(70.0, cy - ship_px * 0.62 - 26.0)
+				dbadge.position = Vector2(roundf(bx), roundf(by))
+		else:
+			var wf: TextureRect = cd.get("white_flag", null) as TextureRect
+			if wf != null:
+				var fx: float = clampf(cx - float(WHITE_FLAG_PX) * 0.5 + 8.0, 10.0, w - float(WHITE_FLAG_PX) - 10.0)
+				var fy: float = maxf(64.0, cy - ship_px * 0.66 - float(WHITE_FLAG_PX) * 0.55)
+				wf.position = Vector2(roundf(fx), roundf(fy))
 
 
 func _sync_palettes_and_highlights() -> void:
@@ -1215,7 +1395,8 @@ func _sync_palettes_and_highlights() -> void:
 		var sid: String = String(sid_v)
 		var cd: Dictionary = _cards[sid] as Dictionary
 		var pal: Control = cd["palette"] as Control
-		var is_sel: bool = (sid == _selected_ship_id)
+		var is_derelict: bool = _is_ship_flagged(sid, "player_ships", "is_derelict")
+		var is_sel: bool = (sid == _selected_ship_id) and not is_derelict
 		pal.visible = is_sel
 		var sp: LayeredShipSprite = cd["sprite"] as LayeredShipSprite
 		sp.set_target_highlight(is_sel, SELECT_RING_COL)
@@ -1224,12 +1405,12 @@ func _sync_palettes_and_highlights() -> void:
 	var tgt_map: Dictionary = {}
 	for ev in es:
 		var ed: Dictionary = ev
-		tgt_map[String(ed["ship_id"])] = bool(ed.get("targetable", true))
+		tgt_map[String(ed["ship_id"])] = bool(ed.get("targetable", true)) and not bool(ed.get("is_surrendered", false))
 	for esid_v in _enemy_rows.keys():
 		var esid: String = String(esid_v)
 		var ed_row: Dictionary = _enemy_rows[esid] as Dictionary
 		var sp_e: LayeredShipSprite = ed_row["sprite"] as LayeredShipSprite
-		var show_ring: bool = _targeting_mode and bool(tgt_map.get(esid, true))
+		var show_ring: bool = _targeting_mode and bool(tgt_map.get(esid, false))
 		sp_e.set_target_highlight(show_ring, TARGET_RING_COL)
 	_sync_overlay_focus()
 
@@ -1284,7 +1465,9 @@ func _sync_battle_log(v: Dictionary) -> void:
 			"sunk":
 				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 毀損沉沒" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
 			"surrender":
-				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 掛旗投降" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
+				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 掛出白旗投降" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
+			"derelict":
+				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 水手耗盡，失控漂流" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
 	_log_rtl.text = "\n".join(lines)
 
 
@@ -1380,6 +1563,9 @@ func get_controls() -> Dictionary:
 		"btn_ransom": _btn_ransom,
 		"btn_collapse": _btn_collapse,
 		"btn_sync": _btn_sync,
+		"toolbar_panel": _toolbar_panel,
+		"speed_btns": _speed_btns,
+		"tactical_speed": _tactical_speed,
 		"battle_log": _log_rtl,
 		"fleet_order_btns": _fleet_order_btns,
 		"fleet_ammo_btns": _fleet_ammo_btns,

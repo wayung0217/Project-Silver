@@ -781,8 +781,9 @@ func _process(delta: float) -> void:
 			var step: Vector2 = pan_dir.normalized() * (_pan_speed / _camera.zoom.x) * delta
 			_set_camera_position(_camera.position + step)
 
-	# 推進模擬時鐘（每幀最多 1 tick）
-	if _session != null and _session.is_ready():
+	# 推進模擬時鐘（每幀最多 1 tick）；海戰實景視窗開啟時與大地圖時間軸完全解耦
+	var combat_open: bool = _naval_combat_modal != null and _naval_combat_modal.visible
+	if not combat_open and _session != null and _session.is_ready():
 		var delta_ms: int = int(round(delta * MSEC_PER_SEC))
 		var adv: Dictionary = _session.update_scheduler(delta_ms)
 		_handle_tick_result(adv)

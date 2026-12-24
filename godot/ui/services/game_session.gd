@@ -93,6 +93,7 @@ const DEFAULT_DEFAULTS: Dictionary = {
 	"temp_file_suffix": ".tmp",
 	"save_label_max_chars": 28,
 	"speed_step_intervals_ms": {"0": 0, "1": 600, "2": 250, "3": 90},
+	"naval_combat_speed_intervals_ms": {"0": 0, "1": 1200, "2": 600, "3": 250},
 	"dev_tools": {
 		"enabled_outside_release": true,
 		"default_silver_grant_taels": 1000000,
@@ -10644,6 +10645,26 @@ func _combat_ship_x_int(s: Object) -> int:
 	return BigFrac.round_half_up_int(s.x as Array)
 
 
+func naval_combat_speed_intervals_ms() -> Dictionary:
+	var raw: Variant = _defaults.get("naval_combat_speed_intervals_ms", {"0": 0, "1": 1200, "2": 600, "3": 250})
+	if raw is Dictionary:
+		return (raw as Dictionary).duplicate()
+	return {"0": 0, "1": 1200, "2": 600, "3": 250}
+
+
+func step_combat_tick(battle_id: String) -> Dictionary:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return {"ok": false, "resolved": false}
+	var rep: Variant = _world.naval_combat().step_battle_round(battle_id, _world, int(_world.current_tick()))
+	var new_notice_count: int = _poll_notices()
+	return {
+		"ok": true,
+		"resolved": rep != null,
+		"report": rep,
+		"new_notice_count": new_notice_count,
+	}
+
+
 func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int, resolved_target_id: String = "") -> Dictionary:
 	var h_scale: int = maxi(1, int(s.hull_scale))
 	var max_h_raw: int = maxi(1, int(s.max_hull_raw))
@@ -10657,6 +10678,9 @@ func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int, resolved_ta
 	var max_crew_i: int = maxi(1, int(st_dict.get("max_crew", maxi(1, int(s.start_crew)))))
 	var sail_max_i: int = PCT_DEN
 	var sail_cur_i: int = clampi(int(s.sail_hp), 0, sail_max_i)
+	var st_code: String = String(s.status)
+	var is_surr: bool = (st_code == NavalCombatMod.SHIP_SURRENDERED)
+	var is_derelict: bool = (st_code == NavalCombatMod.SHIP_DERELICT)
 	return {
 		"ship_id": String(s.ship_id),
 		"ship_type_id": String(s.ship_type_id),
@@ -10675,17 +10699,23 @@ func _combat_ship_view(s: Object, idx: int, fleet_armory_share: int, resolved_ta
 		"cannons": cannons_max,
 		"max_cannons": cannons_max,
 		"armory_share": fleet_armory_share,
-		"status": String(s.status),
+		"status": st_code,
+		"is_surrendered": is_surr,
+		"is_derelict": is_derelict,
 		"order": String(s.order),
 		"ammo": String(s.ammo),
 		"manual_target_id": String(s.manual_target_id),
 		"resolved_target_id": resolved_target_id,
-		"targetable": bool(s.targetable),
+		"targetable": bool(s.targetable) and not is_surr and not is_derelict,
+		"melee_partner_id": String(s.melee_partner_id),
+		"disengage_fail_streak": int(s.disengage_fail_streak),
+		"reboard_immune_ticks": int(s.reboard_immune_ticks),
 		"pinned_by_count": (s.pinned_by_ids as Dictionary).size() if s.pinned_by_ids is Dictionary else 0,
 	}
 
 
 ## 戰況視圖（供海戰面板；不含任何跨城情報）。距離 D＝我方在場艦與海寇在場艦之最近整數距離。
+## G24：已投降敵艦（白旗）與失控漂流我艦保留於戰場視圖陣列中，但不納入軍械平攤與測距目標。
 func naval_combat_view(battle_id: String) -> Dictionary:
 	if _world == null or _world.naval_combat() == null:
 		return {"ok": false}
@@ -10700,6 +10730,8 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 	var active_p_objs: Array = []
 	var active_e_objs: Array = []
 	var name_map: Dictionary = {}
+	var surrendered_cnt: int = 0
+	var derelict_cnt: int = 0
 	var cap_pts: int = 0
 	var fl_o: Fleet.FleetInstance = _world.fleet_registry().get_fleet(String(b.merchant_fleet_id)) \
 		if _world.fleet_registry().has_fleet(String(b.merchant_fleet_id)) else null
@@ -10722,7 +10754,7 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 			var rt_obj: Object = nc._resolve_target(s_v, active_e_objs)
 			if rt_obj != null:
 				res_t_id = String(rt_obj.ship_id)
-		var v: Dictionary = _combat_ship_view(s_v, idx, share, res_t_id)
+		var v: Dictionary = _combat_ship_view(s_v, idx, share if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE else 0, res_t_id)
 		var full_n: String = String(v["name_zh"])
 		name_map[String(s_v.ship_id)] = full_n
 		var base_n: String = ship_name_zh(String(s_v.ship_type_id))
@@ -10730,9 +10762,13 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		short_name_map[String(s_v.ship_id)] = "%s %d號" % [base_n.substr(0, p_idx_zh) if p_idx_zh > 0 else base_n, idx + 1]
 		hull_scale_map[String(s_v.ship_id)] = maxi(1, int(s_v.hull_scale))
 		idx += 1
-		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+		var s_st: String = String(s_v.status)
+		if s_st == NavalCombatMod.SHIP_ACTIVE:
 			active_p.append(v)
-		elif String(s_v.status) == NavalCombatMod.SHIP_ESCAPED:
+		elif s_st == NavalCombatMod.SHIP_DERELICT:
+			derelict_cnt += 1
+			active_p.append(v)
+		elif s_st == NavalCombatMod.SHIP_ESCAPED:
 			escaped_p.append(v)
 	idx = 0
 	for s_v in b.pirate_ships:
@@ -10748,12 +10784,17 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		short_name_map[String(s_v.ship_id)] = "%s %d號" % [base_ne.substr(0, pe_idx_zh) if pe_idx_zh > 0 else base_ne, idx + 1]
 		hull_scale_map[String(s_v.ship_id)] = maxi(1, int(s_v.hull_scale))
 		idx += 1
-		if String(s_v.status) == NavalCombatMod.SHIP_ACTIVE:
+		var e_st: String = String(s_v.status)
+		if e_st == NavalCombatMod.SHIP_ACTIVE:
+			active_e.append(v2)
+		elif e_st == NavalCombatMod.SHIP_SURRENDERED:
+			surrendered_cnt += 1
 			active_e.append(v2)
 	var nearest: int = -1
-	for pv in active_p:
-		for ev in active_e:
-			var d: int = absi(int(pv["x"]) - int(ev["x"]))
+	for pv_obj in active_p_objs:
+		var px_i: int = _combat_ship_x_int(pv_obj)
+		for ev_obj in active_e_objs:
+			var d: int = absi(px_i - _combat_ship_x_int(ev_obj))
 			if nearest < 0 or d < nearest:
 				nearest = d
 	var events_out: Array = []
@@ -10775,6 +10816,7 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 			ev_c["hull_dmg_display"] = 0 if raw_hd <= 0 else maxi(1, (raw_hd + t_hs - 1) / t_hs)
 			events_out.append(ev_c)
 	var grape_rng: int = int(cfg.get(GRAPE_RANGE_CFG_KEY, 0))
+	var b_axis_limit: int = int(b.axis_limit)
 	return {
 		"ok": true,
 		"battle_id": String(b.battle_id),
@@ -10784,8 +10826,10 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		"max_rounds": int(cfg.get("max_battle_ticks", 96)),
 		"auto_delegate": bool(b.auto_delegate),
 		"ransom_pending": bool(b.pending_ransom),
-		"axis_min": int(cfg.get("axis_min", 0)),
-		"axis_max": int(cfg.get("axis_max", 0)),
+		"open_dist": int(b.open_dist),
+		"axis_limit": b_axis_limit,
+		"axis_min": -b_axis_limit,
+		"axis_max": b_axis_limit,
 		"band_boarding": int(cfg.get("boarding_range", 0)),
 		"band_mid": int(cfg.get("mid_cannon_range", 0)),
 		"band_long": int(cfg.get("long_cannon_range", 0)),
@@ -10794,6 +10838,8 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		"grape_range": grape_rng,
 		"armory_pts": int(b.merchant_armory_pts),
 		"armory_cap": cap_pts,
+		"surrendered_count": surrendered_cnt,
+		"derelict_count": derelict_cnt,
 		"player_ships": active_p,
 		"escaped_ships": escaped_p,
 		"enemy_ships": active_e,
@@ -10851,8 +10897,9 @@ func _battle_owned(battle_id: String) -> bool:
 ## 戰報摘要去內部代號：我方沉沒船艦 id 顯示為「我方船艦」，其餘內部船 id 顯示為「海寇船艦」。
 func _sanitize_summary_lines(rep: Dictionary) -> Array:
 	var mine: Dictionary = {}
-	for sid_v in (rep.get("merchant_ships_sunk", []) as Array):
-		mine[String(sid_v)] = true
+	for k in ["merchant_ships_sunk", "merchant_ships_rescued", "merchant_ships_lost_derelict"]:
+		for sid_v in (rep.get(k, []) as Array):
+			mine[String(sid_v)] = true
 	var rx := RegEx.new()
 	rx.compile(SHIP_ID_TOKEN_PATTERN)
 	var out: Array = []
@@ -10886,6 +10933,8 @@ func battle_report_view(battle_id: String) -> Dictionary:
 		for g_v in gkeys:
 			loss_rows.append("%s（%s）" % [good_name_zh(String(g_v)), format_qty_raw(int(lost_d[g_v]), 0)])
 		var out_code: String = String(rep.get("outcome", ""))
+		var rescued_cnt: int = (rep.get("merchant_ships_rescued", []) as Array).size()
+		var lost_derelict_cnt: int = (rep.get("merchant_ships_lost_derelict", []) as Array).size()
 		return {
 			"ok": true,
 			"battle_id": battle_id,
@@ -10895,10 +10944,14 @@ func battle_report_view(battle_id: String) -> Dictionary:
 			"pirate_name": String(rep.get("pirate_name_zh", "")),
 			"rounds": int(rep.get("rounds_elapsed", 0)),
 			"ended_tick": int(rep.get("ended_tick", 0)),
+			"rescued_count": rescued_cnt,
+			"lost_derelict_count": lost_derelict_cnt,
 			"count_rows": [
 				"擊沉（%d）" % (rep.get("pirate_ships_sunk", []) as Array).size(),
 				"生擒（%d）" % (rep.get("pirate_ships_captured", []) as Array).size(),
 				"我方沉沒（%d）" % (rep.get("merchant_ships_sunk", []) as Array).size(),
+				"救回（%d）" % rescued_cnt,
+				"失控遺失（%d）" % lost_derelict_cnt,
 			],
 			"merchant_crew_lost": int(rep.get("merchant_crew_lost", 0)),
 			"pirate_crew_lost": int(rep.get("pirate_crew_lost", 0)),

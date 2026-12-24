@@ -1635,3 +1635,51 @@
 - 實作期間曾對同一檔案發出平行 `replace_file_content`，導致 `city_interior_view.gd` 遺失 7 個 NPC 浮窗欄位與 `refresh()` 中 `_life` 同步呼叫，且 `game_session.gd` 一處 `Fleet.ACCT_OWNER_POS` 未覆寫回 `ACCT_ENTITY_POS`；皆由 `g23` 測試即時捕捉並已修正通過。
 - 第一輪 `view_file` 目視挑刺捕捉兩處畫面細節：（1）雙格寬大道誤觸 `TJunc` 路緣形成重複小方格，已加入平行雙車道位元消除規則使大道完全平順；（2）`CPUParticles2D` 原設 `local_coords = false` 導致煙霧在相機縮放前烘焙於舊座標而飄在窯爐右下沙地，已改為 `local_coords = true` 並重拍確認煙霧正對每根煙囪口。
 - 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+
+---
+
+## 2026-12-24（G24）：海戰 2.0 引擎、動機導向 AI 與戰術節奏重構
+
+### 討論與完成進度
+- **分支基線**：自最新綠燈基線 `G23-City-Interior-Visuals-And-Life`（提交 `758bcb5`）切出 `G24-Naval-Combat-2-0`；0 張新增 PNG（直接複用已於 G23 入冊之 `UI_Naval_WhiteFlag.png`），保護區檔案（`world_map.json`、`ships.json`、`goods.json`、`recipes.json`、`consumption.json`、`city_grid_templates.json`、`.github/**`、`docs/reports/**`）維持 **0 修改**。
+- **Slice 1（`economy_rules.json` 純整數／bps 校準＋Python × Godot 雙端海戰 2.0 引擎與動機 AI 1:1 重構）**：
+  - `data/economy_rules.json`、`src/silver_sim/world_data.py`、`src/silver_sim/naval_combat.py`、`src/silver_sim/pirate_director.py`、`godot/core/world/naval_combat.gd`、`godot/core/world/pirate_director.gd`：
+    - 全面改採零浮點純整數／`_bps`／`_milli` 參數（`open_dist_range_mult_bps: 12000`、雙方無砲保底 `40` 海丈、`retreat_axis_pad: 95`、`move_cells_to_axis_scale_milli: 6500`、`skirmish_fallback_speed_mult_bps: 7000`、`boarding_range: 15`、`max_battle_ticks: 96`、`base_hull_damage_per_cannon_milli: 1100`、`base_sail_damage_per_cannon_milli: 900`、`base_crew_shrapnel_per_cannon_milli: 250`、`melee_base_rate_bps: 800`）。
+    - 僅 `retreat` 觸界脫戰，`skirmish` 觸界強制鎖在界內不誤判脫戰。
+    - 嚴格 1v1 白刃纏鬥鎖定（禁移禁砲、防圍毆分流、首回合有武裝防守艦承受傷害減免 `25%`）與 `70%` 友軍炮火掩護（零誤傷）。
+    - 脫鉤機制：`45%` 基礎＋`retreat` 加成 `15%`＋航速／水手修正＋預留 `crew_skill_disengage_bonus_bps` 掛鉤（預設 `0`），夾限 `20%～90%`、連敗 `2` 次觸發 `+25%` 保底、成功賦予 `1` 刻防再接舷免疫。
+    - 通用動機 AI（`raider` 劫掠型 vs `convoy` 護航商隊型）與海盜導演串接。
+    - 敵艦投降白旗駐場（`SHIP_SURRENDERED`）、我方「船體歸零才沉沒／水手歸零進入 `SHIP_DERELICT` 失控漂流」（勝戰拖帶救回保留船體貨物，敗戰／撤退／議和遺失並嚴格按艙容 `0 raw` 核銷），戰報新增 `merchant_ships_rescued`／`merchant_ships_lost_derelict`，存讀檔支援完整新欄位與舊存檔向下相容。
+- **Slice 2（海戰節奏控制、白旗與失控漂流 UI 改造）**：
+  - `godot/ui/config/new_game_defaults.json`、`godot/ui/services/game_session.gd`、`godot/ui/world_map/world_map_screen.gd`：新增純整數 `naval_combat_speed_intervals_ms`（`0 / 1200 / 600 / 250` ms）與 `step_combat_tick()`；海戰視窗開啟時凍結大地圖模擬時鐘，與戰術節奏完全解耦。
+  - `godot/ui/world_map/naval_combat_modal.gd`：開戰自動暫停、左上工具列加入 G8D 風格 4 段倍速切換鈕（`暫停`／`慢速`／`正常`／`快速`，字級 `14px`）、工具列寬度動態避讓；投降敵艦掛載 `UI_Naval_WhiteFlag` 白旗與「已降伏（勝戰可俘獲）」提示且不可選為目標；失控漂流我艦低飽和呈現並顯示 `失控漂流` 徽記與「失控漂流（勝戰可拖帶救回）」提示且禁用指令盤；動態使用 `axis_min`/`axis_max` 與記錄 `derelict` 戰報事件。
+  - `godot/ui/world_map/battle_report_modal.gd`：以全形 `性質（數字）` 平衡呈現 `擊沉`／`生擒`／`我方沉沒`／`救回`／`失控遺失` 五卡明細，並於 `_sanitize_summary_lines` 遮罩全部我方救回／失控遺失船艦內部代號。
+
+### 已執行並通過（本地）
+- **Python 核心與測試**：`PYTHONPATH=src pytest -q` → **`325 passed`**（含 `tests/test_naval_combat.py` 與 `tests/test_pirate_director.py` 全數新增測試）。
+- **【唯讀快檢】180 天五倍經濟與水手半薪相容體檢（`seed=42`, `126.4s`，未改動核定參數）**：
+  - AI 商號：**`25 / 25` 轉盈**（虧損 `0`）；僵屍船隊／僵屍船：**`0 / 0`**。
+  - 海戰場數：**啟動 `66`／結算 `66`／進行中 `0`**；分布：**議和 `29`／脫戰 `34`／勝戰 `3`**。
+  - 擊沉／生擒／商船沉沒／救回／失控遺失：**`3 / 3 / 0 / 0 / 0`**；水手戰損 `0`、收編俘虜 `9`。
+  - 賞銀／議和贖金 raw：`119440`／`1070780`；四大帳務紅線誤差（`money / cash / fleet / lord_div`）：**全為 `0 raw`**（另 180 天日結全程通過 `verify_global_goods_conservation`，未觸發貨物失衡例外）。
+- **黃金基準重封與雙端對拍**：
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py` 與 `--check` → **31 份黃金檔一致**。
+  - `godot/tests/golden_runner.gd` → **`[PASS] 全部 413035 項檢查通過`（`0 diff`）**。
+- **Godot 回歸與新增 G24 驗收**：
+  - `godot/tests/g24_naval_combat_2_0_parity_and_ui_smoke.gd` → **`passed=88 failed=0`**。
+  - `godot/tests/g9b_stage2_core_parity.gd` → **`passed=4 failed=0`**。
+  - `godot/tests/g9b_batch3_stage2_ui_smoke.gd` → **`PASS`**。
+  - `godot/tests/g9b_dev_naval_sandbox_smoke.gd` → **`PASS`**。
+  - `godot/tests/g6b_batch1_saveload_parity.gd` → **`PASS`（`1,616,552 bytes`）**。
+  - `godot/tests/m6_ui_smoke_runner.gd` → **`PASS`（`redlines=0`）**。
+- **靜態、零浮點、資產與視覺 X 光門禁**：
+  - `tools/visual/check_strict_json.gd` → **`PASS (20/20 files)`**；`data/economy_rules.json` 零浮點檢查 → **`PASS`**；GDScript 三引號／自繼承掃描 → **`0` 違規**。
+  - `python3 tools/visual/ui_asset_and_code_audit.py` → **`351 / 351` 張 PNG、`0` 缺失 `.import`、`0` 孤兒、`0` 慘白殘邊**；`frame_stress_sheet.py` → **`rendered=25, pending=0`**。
+  - `tools/visual/run_visual_gate.sh --scenes=naval_combat,battle_report --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce` → **`snapshots=12 pass=12 fail=0`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、6/6 YES**；已用 `view_file` 親眼檢視 `naval_combat` 與 `battle_report` 之 `1080p`/`2K` 原圖與 `_xray.png`。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`403` 行）。
+
+### 踩坑與誠實紀律
+- 新增 `g24_naval_combat_2_0_parity_and_ui_smoke.gd` 時，首輪因沿用猜測之 preload 路徑、`cargo_hold.qty_raw`、`melee_base_rate_bps` 鍵名、`_choose_ai_order_and_ammo` 名稱及未夾限之水手人數比（`sekibune max_crew` vs `fuchuan standard_crew` 觸頂 `9000 bps`）導致測試失敗；全數對齊實際核心介面並修正測試條件後，`passed=88 failed=0`。
+- `battle_report_1920x1080_empty.png` 於無戰報空態時呈現既有空白卡片殼層（非本次 G24 引入，未擅自變更快照腳本），`normal`/`stress` 狀態實機顯示完整清晰（`stress` 已呈現 `失控遺失（3）` 與「我方船艦全員折損轉入失控漂流」）。
+- 180 天唯讀快檢中商船沉沒與失控漂流數皆為 `0`，且脫戰 (`34`) 與議和 (`29`) 占比高（勝戰 `3`），未擅自調整核定海戰 2.0 數值，完整數據已交製作人審閱。
+- 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。

@@ -76,12 +76,27 @@ func _build_ui() -> void:
 	body.add_child(_count_row)
 	for i in range(3):
 		var card := Kit.make_card(_tb)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_count_row.add_child(card)
 		var lbl := Kit.make_label("", COUNT_CARD_FS_PX, Kit.INK_DARK, _tb, true)
 		lbl.name = "BattleCountLabel_%d" % i
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(lbl)
 		_count_lbls.append(lbl)
+
+	var count_row2 := HBoxContainer.new()
+	count_row2.name = "BattleCountRowSecondary"
+	count_row2.add_theme_constant_override("separation", SPACE_INTRA_PX)
+	body.add_child(count_row2)
+	for i in range(3, 5):
+		var card_s := Kit.make_card(_tb)
+		card_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		count_row2.add_child(card_s)
+		var lbl_s := Kit.make_label("", 17, Kit.INK_DARK, _tb, true)
+		lbl_s.name = "BattleCountLabel_%d" % i
+		lbl_s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_s.add_child(lbl_s)
+		_count_lbls.append(lbl_s)
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "BattleReportScroll"
