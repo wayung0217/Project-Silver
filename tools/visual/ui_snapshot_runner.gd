@@ -715,11 +715,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 					w_ci.upgrade_city_wall_stage(home_port, 2)
 					var g_s = w_ci.city_grid_of(home_port)
 					if g_s != null:
-						for hi in range(10):
-							g_s.place_building("snap_h_s_%d" % hi, "housing", "city_outer", "city", "", 1, (hi % 3) + 1)
-						var s_goods: Array = ["rice", "salt", "tea", "sugar", "timber", "bricks", "ore", "hemp", "raw_silk", "spices", "meat", "liquor", "tools", "cloth", "tung_oil", "weapons", "porcelain", "silk", "lacquerware", "cannons"]
-						for wi in range(6):
-							g_s.place_building("snap_w_s_%d" % wi, "workshop", String(s_goods[wi]), "city", String(s_goods[wi]), 2, (wi % 2) + 1)
+						# G19 5x 香港開局已有 25 間工坊 + 2 棟住宅（27 棟），不再額外疊加 16 棟造成留白跌破 25%；
+						# 保留雙城牆、2 處施工中竹棚工地與完整營建模式（底欄／殘影／料單），總數 29 棟仍高於 1x 時代 25 棟。
 						g_s.place_construction_site("snap_site_1", "housing", "snap_site_h1", "player_1", "", 1, 1)
 						g_s.place_construction_site("snap_site_2", "workshop", "snap_site_w1", "city", "porcelain", 3, 1)
 			ws.call("enter_city_view", home_port)

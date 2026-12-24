@@ -618,6 +618,14 @@ func _phase_b1_popup_toast_and_market() -> void:
 				bought_urg_goods[mgid] = true
 	_assert_true(not bought_urg_goods.is_empty(), "Day 0 應至少購得 1 項鳥船急單物資上船")
 
+	var timber_reserve_draw_units: int = 0
+	var hk_timber_avail_raw: int = world.get_city("hongkong").market().max_buyable_quantity("timber")
+	if bought_urg_goods.has("timber") and hk_timber_avail_raw > 92 * qs:
+		timber_reserve_draw_units = int((hk_timber_avail_raw - 92 * qs) / qs)
+		if timber_reserve_draw_units > 0:
+			var draw_res: Dictionary = session.execute_warehouse_buy("hongkong", "timber", timber_reserve_draw_units)
+			_assert_true(bool(draw_res.get("ok", false)), "G19 5x 下暫借香港超額木材入商棧以觸發真實造船急單應成功")
+
 	_map_screen.call("close_active_modal")
 	var sd_urg_wait: Dictionary = session.step_day()
 	_assert_true(bool(sd_urg_wait.get("ok", false)), "跨日至 Day 1 重置當日買價護欄應成功")
@@ -673,6 +681,9 @@ func _phase_b1_popup_toast_and_market() -> void:
 			if String((u_v2 as Dictionary)["good_id"]) == urg_gid:
 				urg_rem_after += int((u_v2 as Dictionary)["remaining_qty_raw"])
 		_assert_eq_int(urg_rem_after, urg_rem_before - qs, "急單成交後該筆急單剩餘需求量應精確扣減 1 件")
+	if timber_reserve_draw_units > 0:
+		var ret_res: Dictionary = session.execute_warehouse_sell("hongkong", "timber", timber_reserve_draw_units)
+		_assert_true(bool(ret_res.get("ok", false)), "急單驗證後歸還暫借木材至香港市場應成功")
 
 	# 2c. wh_ship 免稅裝卸＋推進至造船完工領船＋拆出 player_fleet_2 測即時切換船隊
 	mkt_modal.set_channel(GameSession.CHANNEL_MARKET_SHIP)

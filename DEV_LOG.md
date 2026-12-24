@@ -1469,3 +1469,8 @@
 ### 未完成／待雲端驗證項目
 - `tools/visual/ui_asset_and_code_audit.py`：本地 Python 環境缺 `numpy` 無法執行，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
 - 多年期（5 年／12 年）模擬、富人階層長期回升趨勢觀察與全庫 22 場景視覺大滿貫，交由雲端 GitHub Actions CI 把關。
+
+### CI 修復補記（G19 推後兩處測試基線對齊）
+- 雲端 CI（run `51486085635` / `51486085579`）其餘 job 全綠，唯二失敗項皆源自 5× 開局基線變化：
+  1. `godot/tests/m6_ui_smoke_runner.gd`：G19 5× 下香港開局 `timber` 為 `225` 件，Day 1 下單鳥船不再觸發 `timber` 急單（僅 `hemp` `25` 件急單，且香港 `hemp = 0` Day 0 無法購得）。改於 Day 0 透過正式 `execute_warehouse_buy` 暫借超額木材保留 `92` 件（跨日後約 `80` 件，既觸發真實 `timber` 急單又維持合理市價低於急單出價，避免過度抽乾推升市價至 `22.13` 兩），驗證 1 件急單優先撮合扣減後再透過 `execute_warehouse_sell` 歸還市場；本地重跑 **`[PASS]`（`redlines=0`）**。
+  2. `tools/visual/ui_snapshot_runner.gd`（`city_interior` `stress` 雙解析度留白率 `21.1%` / `22.3%` < `25%`；其餘 `190/192` 張全綠）：原在 1× 香港（`7` 棟）外加 `16` 棟建築，遇 G19 5× 香港開局 `27` 棟時膨脹至 `45` 棟。已移除重複硬塞的 `16` 棟，保留雙城牆、`2` 處施工中竹棚工地與完整營建模式 UI（共 `29` 棟，仍高於 1× 時代 `25` 棟）；待推送後由雲端視覺大滿貫確認留白率回復 `>= 25%`。
