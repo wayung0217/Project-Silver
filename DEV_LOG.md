@@ -1683,3 +1683,60 @@
 - `battle_report_1920x1080_empty.png` 於無戰報空態時呈現既有空白卡片殼層（非本次 G24 引入，未擅自變更快照腳本），`normal`/`stress` 狀態實機顯示完整清晰（`stress` 已呈現 `失控遺失（3）` 與「我方船艦全員折損轉入失控漂流」）。
 - 180 天唯讀快檢中商船沉沒與失控漂流數皆為 `0`，且脫戰 (`34`) 與議和 (`29`) 占比高（勝戰 `3`），未擅自調整核定海戰 2.0 數值，完整數據已交製作人審閱。
 - 未受改動影響之全庫 22 場景 132 張視覺大滿貫與其餘回歸測試，交由本次收官 `git push` 後之 GitHub Actions CI 把關。
+
+---
+
+## G25：`G25-City-Road-Depth-Housing-And-Livelihood-UI`（2026-12-24）
+
+- **基線分支**：自 `origin/G24-Naval-Combat-2-0`（`6d7eef2`）切出；新增 PNG **`0` 張**（全庫維持 `351 / 351` 張），`docs/reports/**` 與 `.github/**` **`0` 修改**。
+
+### 核心交付（3 個本地 Slice）
+1. **Slice 1（`89b118d`）— 18 港開局民居「標準 40 床／棟」實體拆分、內外城分區落位與黃金檔重封**：
+   - `data/world_map.json`：初始民居確定性拆分由 `36` 棟 ➔ **`449` 棟**（內城 `271` 棟／`10,530` 床、外城 `178` 棟／`7,020` 床，香港 `11` 內＋`7` 外＝`18` 棟、最大港大城府 `47` 棟），全圖總床位恆為 **`17,550`**、租金權重和 **`1,474,200`** 100% 恆等，零浮點。
+   - 雙端 `src/silver_sim/{world,city_grid}.py` ↔ `godot/core/world/{world,city_grid}.gd`：收集民居時補帶 `location_score`（修正 `ring_id` ➔ `zone_ring` 舊欄位錯誤），支援按目標地段分優先配位與無空位時優雅回退；`city_grid.gd` 加入無損 `_lscore_cache` 與滿 6 棟里坊快跳，將 `start_new_game(42)` 耗時由 `>98s` 降至 `15.2s`。
+   - 同步更新 `tests/test_world_data.py` 與 `godot/tests/g17a_city_grid_parity_and_ui_smoke.gd`，並重封 4 份黃金檔（`m0_smoke`、`m4c_simulation`、`m5_city_expansion`、`m5_world_data`）。
+2. **Slice 2（`2d92910`）— 路網單格化、衙門前庭 `6×8` 廣場補磚、零失真道路映射與 Kahn DAG 拓撲深度排序**：
+   - `scripts/gen_city_grid_templates.py` 重產雙端 `city_grid_templates.json`：`plaza_reserved` 擴展為完整 `6×8 = 48` 格（消滅衙門前庭 `(41, 43)` / `(44, 43)` 沙地破洞），東西／南北主幹道收斂為單格寬並新增衙門北緣與兩側單格夾道，自動鏡像至 `DeepBay_SE`（3 套模板皆 `plaza=48`、`roads=177`）。重封 `m0_smoke.json` 檔案雜湊。
+   - `godot/ui/world_map/city_interior_view.gd`：徹底拔除 `_draw_road_tile` 中 `iso_rot` 剪切旋轉，16 態道路僅保留原圖直繪與無損 `flip_h`（`mask=7` 以 `TJunc` 水平鏡像修復；`mask in [11, 13, 9, 12, 3]` 無損回退 `Cross_1x1`，標註 **`TD-03`** 技術債待後續補 6 張缺向路磚）。
+   - `city_interior_view.gd`＋`city_life_layer.gd`：將 `plaza_props` 排除出市民步行格，於 `sync_draw_items`／`sync_citizens` 一次性預計算靜態 Kahn DAG 拓撲層級並以 `Sprite2D` `offset.y` 零像素位移補償實現精準 Y-Sort（煙囪粒子仍錨定真實世界座標），避免市民穿過前牆或樹井。同步更新 `g23_city_interior_visuals_and_life_smoke.gd`。
+3. **Slice 3（`2385e9f`）— 跨四面板民生透明度、獨立輔助模組與三級戰爭迷霧**：
+   - 新增唯讀組裝模組 `godot/ui/services/livelihood_ui_helper.gd`（`507` 行，零業務浮點）：動態讀取設定檔門檻（實際為 `sat_max=100`、`base_cap=80`、`migration_threshold=60`、`leave_threshold=30`、`rich_demote_threshold=40`），實作 `_class_table` 同時相容整數列舉鍵與字串鍵、第 0 日唯讀乾跑試算、三級迷霧快照組裝、`good_industry_role_text` 與日耗拆帳。
+   - 雙端 `simulation.{py,gd}` 保存 `last_resident_consumption_satisfied`；雙端 `trader_ai.py`／`trader_intel.gd`（及 `world.gd` 摘要同步）於 `CityMarketIntel` 新增 `total_beds` 與 `class_satisfactions_int`（向下相容舊版 `v1`/`v2` 存讀檔）。
+   - `game_session.gd` 統一 `WORKER_CLASS_NAMES`（`貧民`/`平民`/`富戶`/`富商`）並薄轉發至 `livelihood_ui_helper.gd`（淨減 `46` 行）。
+   - 四面板升級：城內景左上橫匾可點擊開 `CityInfoModal`（附焦茶銅 `［城情］` 與人口／床位／民心單行摘要）；`city_info_modal.gd` 擴充為 5 格 KPI（新增 `住宅床位`）＋4 張全寬 3 行民心卡（`UIPhysicalBar`，禁 `UIBeadGauge`，含 Tier 1/2/3 迷霧與完整懸停明細）；`market_trade_modal.gd` 升級 `詳` 與 `本港日耗` 三行拆帳 Tooltip 及固定 `16px` 民生緊缺／斷供警示（`0 px` 跳動）；`player_housing_modal.gd` 升級全城床位佔用／貧民民心／遷入短評並統一「富商與富戶」用語。
+   - 同步更新 `tests/test_four_account_treasury.py`（配合全部 449 棟皆 `<=40` 床改以餘數床棟驗證地租比例縮放），並新增 `godot/tests/g25_city_road_depth_housing_and_livelihood_smoke.gd`。
+
+### 已執行並通過的測試
+- **Python**：
+  - `PYTHONPATH=src pytest -q` 首輪 `324 passed, 1 failed`（僅 `test_four_account_treasury.py:287` 因舊斷言尋找 `>40` 床單棟失敗）；更新該測試後 `pytest tests/test_four_account_treasury.py -q` → **`8 passed in 31.23s`**（含 `test_world_data.py` + `test_city_grid.py` `34 passed`）。
+- **黃金檔與雙端對拍**：
+  - `PYTHONPATH=src python3 scripts/gen_godot_golden.py --check` → **`31` 份黃金檔一致**。
+  - `godot/tests/golden_runner.gd` → **`[PASS] 全部 413371 項檢查通過`（`0 diff`）**。
+  - Python ↔ Godot 18 港 `city_grid` 落位對拍 → **`total_buildings=934, diffs=0`**。
+- **Godot 無頭煙霧回歸（11/11 全綠）**：
+  - `g25_city_road_depth_housing_and_livelihood_smoke.gd` → **`[PASS] (220 checks, 0 failures)`**。
+  - `g23_city_interior_visuals_and_life_smoke.gd` → **`[PASS] (212 checks, 0 failures)`**。
+  - `g22_city_grid_80x40_and_rotation_smoke.gd` → **`[PASS] (668 checks, 0 failures)`**。
+  - `g20_playtest_polish_and_ui_subtraction_smoke.gd` → **`[PASS]`**。
+  - `g17a_city_grid_parity_and_ui_smoke.gd` → **`[PASS]`**。
+  - `g17b_city_build_ui_smoke.gd` → **`[PASS]`**。
+  - `g12_trade_map_and_ledger_ux_smoke.gd` → **`[PASS] 210/210`**。
+  - `g6b_batch1_saveload_parity.gd` → **`[PASS]`（`1,796,559 bytes`, 10 天 `0 raw`）**。
+  - `m6_batch1_smoke.gd` → **`[PASS]`（`351/351`）**。
+  - `m6_batch3_market_smoke.gd` → **`[PASS]`（`redlines=0`）**。
+  - `m6_ui_smoke_runner.gd` → **`[PASS]`（`redlines=0`）**。
+- **靜態、零浮點、資產與視覺 X 光門禁**：
+  - `tools/visual/check_strict_json.gd` → **`PASS (20/20 files)`**；`data/*.json` 零浮點 → **`PASS`**；GDScript 三引號／自繼承 → **`0` 違規**。
+  - `python3 tools/visual/ui_asset_and_code_audit.py`（`godot --import` 後）→ **`total_png_count: 351`、`missing_import_count: 0`、`white_fringe_warnings: []`**；`ui_theme_palette.json` 雙向對帳 **`reg: 351 / disk: 351 / missing: [] / orphans: []`**。
+  - `tools/visual/run_visual_gate.sh --scenes=city_interior,city_info,market_trade,player_housing,world_map_hud --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce` → **`snapshots=30 pass=30 fail=0 xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`（6/6 YES）**。
+  - 修正 `player_housing_modal.gd:385`（「富戶與精英」➔「富商與富戶」）後重跑 `player_housing` 單場景閘門 → **`snapshots=6 pass=6 fail=0 xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`（6/6 YES）**。
+  - 已透過 `view_file` 親眼檢視 `city_interior`、`city_info`、`market_trade`、`player_housing`、`world_map_hud` 之 `1080p`/`2K` 實機截圖與 `_xray.png` 疊圖（`player_housing` 修正後已複檢）。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`405` 行）。
+
+### 踩坑、技術債與誠實紀律
+- **技術債 `TD-03`**：6 張缺向路磚（對應 `mask in [11, 13, 9, 12, 3]`）目前以無損 `Cross_1x1` 回退，未新增 PNG、未預註冊至 `ui_theme_palette.json`，留待後續補圖階段處理。
+- **地段空位上限實況**：`rules.gate_outer_ring_distance = 5` 下，`wall_stage=0`（如香港）僅有 `7` 處 `lscore == 100` 空里坊格，故香港 `11` 棟內城民居填滿 `7` 格後其餘 `4` 棟依回退規則落於 `60` 分格（`7` 棟外城民居全數落於 `60` 分格）；`wall_stage=1` 港口（大城府、登州、寧波）有 `58` 處 `100` 分格與 `9` 處 `60` 分格，超額外城民居回退至 `100` 分格。
+- **`world.py` 潛在舊錯順手修復**：修正 `_ensure_city_grids` 原先誤用 `b.ring_id`、`owner_account` tuple 下標與不存在之 `sim.player_warehouses`。
+- **首輪 `g25` 除錯**：修正 `_bundle["consumption"]` 以 int enum 為鍵（導入 `_class_table`）、`player_flagship_id` 與 `get_market_trade_modal` 測試 API 名稱差異後，`220 checks, 0 failures`。
+- **已知既有範圍外細節**：`godot/ui/world_map/accounting_modal.gd:1077`（`GAZETTE_COLUMNS`）仍沿用舊欄名「中產／精英／富人」，本次未跨範圍更動（`g12` 已通過）；`livelihood_ui_helper.gd` 實測 `507` 行（略高於 `500` 行目標，保留可讀性未硬切）；本次於 `player_housing_modal.gd` 修改後未重跑全套 `g25`（僅複檢 `player_housing` 視覺閘門，該文案未涉邏輯）。
+- **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未受改動影響之其餘 Godot 無頭回歸測試與完整 CI 工作流程，交由本次收官 `git push` 後之 GitHub Actions 把關。
