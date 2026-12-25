@@ -26,11 +26,11 @@ from silver_sim.fleet import (
     transfer_warehouse_to_fleet,
 )
 from silver_sim.hull_repair import HullRepairManager
-from silver_sim.ledger import AccountType, Ledger
+from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.pricing import FiveBandPriceModel
 from silver_sim.sea_chart import SeaChart
-from silver_sim.warehouse import Warehouse
+from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
 
 def _ceil_fraction_to_int(val: Fraction) -> int:
@@ -926,11 +926,52 @@ def _get_ticks_per_day(world_ref: object | None) -> int:
     return DEFAULT_TICKS_PER_DAY
 
 
+def _resolve_merchant_warehouse(
+    world_ref: object | None,
+    port_id: str,
+    owner_id: str,
+    owner_account_type: AccountType = AccountType.PLAYER,
+) -> Warehouse | None:
+    if world_ref is None or not port_id or not owner_id:
+        return None
+    if owner_account_type is AccountType.PLAYER:
+        get_wh = getattr(world_ref, "get_player_warehouse", None)
+        if callable(get_wh):
+            return get_wh(port_id, owner_id)
+    else:
+        get_mwh = getattr(world_ref, "get_merchant_warehouse", None)
+        if callable(get_mwh):
+            return get_mwh(port_id, owner_id)
+    get_city = getattr(world_ref, "get_city", None)
+    if callable(get_city):
+        try:
+            cs = get_city(port_id)
+        except Exception:
+            cs = None
+        reg = getattr(cs, "warehouse_registry", None) if cs is not None else None
+        if reg is not None:
+            wh_type = (
+                WarehouseOwnerType.PLAYER
+                if owner_account_type is AccountType.PLAYER
+                else WarehouseOwnerType.TRADER
+                if owner_account_type is AccountType.TRADER
+                else None
+            )
+            if wh_type is not None:
+                wid = WarehouseId(wh_type, port_id, owner_id)
+                try:
+                    return reg.get_warehouse(wid)
+                except KeyError:
+                    return None
+    return None
+
+
 def _workshop_daily_need_raw(
     world_ref: object | None,
     port_id: str,
     player_id: str,
     good_id: str,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> Fraction:
     """讀取本號第一方私帳：本港未封存自家工坊對指定原料之每日總需求量（raw/日）。"""
     if world_ref is None or not port_id or not player_id or not good_id:
@@ -951,7 +992,7 @@ def _workshop_daily_need_raw(
         if owner is None:
             continue
         if (
-            getattr(owner, "account_type", None) is not AccountType.PLAYER
+            getattr(owner, "account_type", None) is not owner_account_type
             or getattr(owner, "entity_id", "") != player_id
         ):
             continue
@@ -986,13 +1027,13 @@ def _has_live_player_presence(
     cur_port_id: str,
     dst_port_id: str,
     player_id: str,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> bool:
     if dst_port_id == cur_port_id:
         return True
     if world_ref is None or not player_id:
         return False
-    get_wh = getattr(world_ref, "get_player_warehouse", None)
-    if callable(get_wh) and get_wh(dst_port_id, player_id) is not None:
+    if _resolve_merchant_warehouse(world_ref, dst_port_id, player_id, owner_account_type) is not None:
         return True
     reg = getattr(world_ref, "fleet_registry", None)
     if reg is not None:
@@ -1002,7 +1043,7 @@ def _has_live_player_presence(
                 acct = getattr(fl, "owner_account", None)
                 if (
                     acct is not None
-                    and getattr(acct, "account_type", None) is AccountType.PLAYER
+                    and getattr(acct, "account_type", None) is owner_account_type
                     and getattr(acct, "entity_id", "") == player_id
                 ):
                     return True
@@ -1101,9 +1142,12 @@ def _query_known_market_view(
     good_id: str,
     qty_scale: int,
     fallback_market: CityMarket | None = None,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> dict[str, object]:
     """嚴守三級非全知情報迷霧查詢公開市場視圖。observed_tick == 0 絕不讀取真實城市資料。"""
-    if _has_live_player_presence(world_ref, cur_port_id, dst_port_id, player_id):
+    if _has_live_player_presence(
+        world_ref, cur_port_id, dst_port_id, player_id, owner_account_type
+    ):
         mkt: CityMarket | None = None
         if dst_port_id == cur_port_id and fallback_market is not None:
             mkt = fallback_market
@@ -1123,11 +1167,8 @@ def _query_known_market_view(
             eq_stock_raw = _floor_fraction_to_int(daily_f * Fraction(eq_days * qty_scale, 1))
             price_model = mkt._price_model  # noqa: SLF001
             spot_p = price_model.price_at(good_id, stock_q, daily_f, is_specialty=is_spec)
-            # 以 PLAYER 身分查詢實質商稅率
-            from silver_sim.ledger import AccountId
-
             tax_rate = mkt.effective_trade_tax_rate(
-                AccountId(AccountType.PLAYER, player_id)
+                AccountId(owner_account_type, player_id)
             )
             return {
                 "known": True,
@@ -1145,9 +1186,7 @@ def _query_known_market_view(
         hook = getattr(world_ref, "intel_sync_hook", None)
         owner_snap_fn = getattr(hook, "owner_ledger_snapshot", None) if hook is not None else None
         if callable(owner_snap_fn):
-            from silver_sim.ledger import AccountId
-
-            snaps = owner_snap_fn(AccountId(AccountType.PLAYER, player_id))
+            snaps = owner_snap_fn(AccountId(owner_account_type, player_id))
             snap = snaps.get(dst_port_id, None) if isinstance(snaps, Mapping) else None
             obs_tick = int(getattr(snap, "observed_tick", 0)) if snap is not None else 0
             if snap is not None and obs_tick > 0:
@@ -1195,9 +1234,12 @@ def _compute_unload_target_raw(
     target_stock_raw: int,
     qty_scale: int,
     rules: Mapping[str, int],
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> tuple[int, bool, int]:
     """回傳 (target_raw, has_workshop, ws_days_target_raw)。"""
-    ws_daily_raw = _workshop_daily_need_raw(world_ref, dst_port_id, player_id, good_id)
+    ws_daily_raw = _workshop_daily_need_raw(
+        world_ref, dst_port_id, player_id, good_id, owner_account_type
+    )
     if ws_daily_raw > 0:
         days = max(0, int(rules["workshop_unload_target_days"]))
         ws_tgt = _ceil_fraction_to_int(ws_daily_raw * Fraction(days, 1))
@@ -1215,14 +1257,13 @@ def _get_player_warehouse_qty_raw(
     good_id: str,
     fallback_wh: Warehouse | None = None,
     fallback_port_id: str = "",
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> int:
     wh: Warehouse | None = None
     if port_id == fallback_port_id and fallback_wh is not None:
         wh = fallback_wh
-    elif world_ref is not None and player_id:
-        get_wh = getattr(world_ref, "get_player_warehouse", None)
-        if callable(get_wh):
-            wh = get_wh(port_id, player_id)
+    else:
+        wh = _resolve_merchant_warehouse(world_ref, port_id, player_id, owner_account_type)
     if wh is None:
         return 0
     return wh.quantity_of(good_id).raw
@@ -1236,6 +1277,7 @@ def _compute_reserved_for_warehouse(
     player_id: str,
     rules: Mapping[str, int],
     cur_warehouse: Warehouse | None = None,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> dict[str, int]:
     """前置掃描下游自家商棧卸貨需求，防止中繼港 market_sell 誤賣要運給自家工坊的原料。"""
     stops = auto_route.stops
@@ -1276,10 +1318,12 @@ def _compute_reserved_for_warehouse(
                         else (act.fill_up_to_qty_raw or 0)
                     )
                     tgt_raw, _, _ = _compute_unload_target_raw(
-                        world_ref, dst_pid, player_id, gid, tgt_override, qty_scale, rules
+                        world_ref, dst_pid, player_id, gid, tgt_override, qty_scale, rules,
+                        owner_account_type,
                     )
                     dst_wh_raw = _get_player_warehouse_qty_raw(
-                        world_ref, dst_pid, player_id, gid, cur_warehouse, cur_pid
+                        world_ref, dst_pid, player_id, gid, cur_warehouse, cur_pid,
+                        owner_account_type,
                     )
                     gap = max(0, tgt_raw - dst_wh_raw)
                     reserved[gid] = min(in_hold_raw, reserved.get(gid, 0) + gap)
@@ -1308,6 +1352,7 @@ def _compute_downstream_auto_need_raw(
     default_good_cargo_space: Fraction,
     origin_market: CityMarket | None = None,
     cur_warehouse: Warehouse | None = None,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> dict[str, object]:
     """估算指定站點 (stop_idx) 對 good_id 之下游需求、最佳賣點、每格預估淨利與迷霧層級。"""
     stops = auto_route.stops
@@ -1324,7 +1369,8 @@ def _compute_downstream_auto_need_raw(
 
     # 取得起運港已知買價（用於判斷下游公開市場是否有利可圖）
     src_view = _query_known_market_view(
-        world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market
+        world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market,
+        owner_account_type,
     )
     src_buy_px: Fraction | None = None
     src_tax = Fraction(0)
@@ -1372,7 +1418,8 @@ def _compute_downstream_auto_need_raw(
         if dst_pid == src_pid:
             return
         v = _query_known_market_view(
-            world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market
+            world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market,
+            owner_account_type,
         )
         if not v.get("known", False):
             seen_fog = True
@@ -1424,12 +1471,16 @@ def _compute_downstream_auto_need_raw(
                 has_ws = False
                 if act.mode == ACTION_MODE_FIXED:
                     gap = act.effective_fixed_qty_raw()
-                    has_ws = _workshop_daily_need_raw(world_ref, dst_pid, player_id, good_id) > 0
+                    has_ws = _workshop_daily_need_raw(
+                        world_ref, dst_pid, player_id, good_id, owner_account_type
+                    ) > 0
                 elif act.mode == ACTION_MODE_FULL:
                     gap = _ceil_fraction_to_int(
                         fleet.total_cargo_capacity / unit_sp * Fraction(qty_scale, 1)
                     )
-                    has_ws = _workshop_daily_need_raw(world_ref, dst_pid, player_id, good_id) > 0
+                    has_ws = _workshop_daily_need_raw(
+                        world_ref, dst_pid, player_id, good_id, owner_account_type
+                    ) > 0
                 else:
                     tgt_override = (
                         act.target_stock_raw
@@ -1437,10 +1488,12 @@ def _compute_downstream_auto_need_raw(
                         else (act.fill_up_to_qty_raw or 0)
                     )
                     tgt_raw, has_ws, _ = _compute_unload_target_raw(
-                        world_ref, dst_pid, player_id, good_id, tgt_override, qty_scale, rules
+                        world_ref, dst_pid, player_id, good_id, tgt_override, qty_scale, rules,
+                        owner_account_type,
                     )
                     dst_wh_raw = _get_player_warehouse_qty_raw(
-                        world_ref, dst_pid, player_id, good_id, cur_warehouse, cur_port_id
+                        world_ref, dst_pid, player_id, good_id, cur_warehouse, cur_port_id,
+                        owner_account_type,
                     )
                     gap = max(0, tgt_raw - dst_wh_raw)
                 wh_part_raw += gap
@@ -1544,6 +1597,7 @@ def _compute_expected_freed_slots(
     default_good_cargo_space: Fraction,
     origin_market: CityMarket | None,
     cur_warehouse: Warehouse | None,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> int:
     """估算船隊離開本站後、抵達下一個具需求之買入站點前（含該站先賣卸），船上既有貨物預計騰出的格數。"""
     stops = auto_route.stops
@@ -1573,7 +1627,8 @@ def _compute_expected_freed_slots(
         st = stops[idx]
         dst_pid = st.port_id
         reserved_at_stop = _compute_reserved_for_warehouse(
-            auto_route, idx, fleet, world_ref, player_id, rules, cur_warehouse
+            auto_route, idx, fleet, world_ref, player_id, rules, cur_warehouse,
+            owner_account_type,
         )
         # 先卸商棧
         for act in st.actions:
@@ -1586,11 +1641,7 @@ def _compute_expected_freed_slots(
             wh_obj = (
                 cur_warehouse
                 if (dst_pid == cur_pid and cur_warehouse is not None)
-                else (
-                    world_ref.get_player_warehouse(dst_pid, player_id)
-                    if (world_ref is not None and callable(getattr(world_ref, "get_player_warehouse", None)))
-                    else None
-                )
+                else _resolve_merchant_warehouse(world_ref, dst_pid, player_id, owner_account_type)
             )
             if wh_obj is None:
                 continue
@@ -1602,7 +1653,8 @@ def _compute_expected_freed_slots(
             else:
                 tgt_ov = act.target_stock_raw if act.target_stock_raw > 0 else (act.fill_up_to_qty_raw or 0)
                 tgt_raw, _, _ = _compute_unload_target_raw(
-                    world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules
+                    world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules,
+                    owner_account_type,
                 )
                 dst_wh_raw = wh_obj.quantity_of(gid).raw
                 freed = min(avail, max(0, tgt_raw - dst_wh_raw))
@@ -1625,7 +1677,8 @@ def _compute_expected_freed_slots(
             if avail <= 0:
                 continue
             v = _query_known_market_view(
-                world_ref, cur_pid, dst_pid, player_id, gid, qty_scale, origin_market
+                world_ref, cur_pid, dst_pid, player_id, gid, qty_scale, origin_market,
+                owner_account_type,
             )
             if not v.get("known", False):
                 continue
@@ -1663,6 +1716,7 @@ def _find_better_lookahead_sell_port(
     rules: Mapping[str, int],
     per_good_spaces: Mapping[str, Fraction] | None,
     default_good_cargo_space: Fraction,
+    owner_account_type: AccountType = AccountType.PLAYER,
 ) -> tuple[str, int]:
     """跨站惜售檢查：向前最多 lookahead 站掃描已知非特產賣出港，若稅後淨賣價高出門檻則回傳 (port_id, gain_pct)。"""
     stops = auto_route.stops
@@ -1675,7 +1729,8 @@ def _find_better_lookahead_sell_port(
     cur_pid = stops[cur_stop_idx].port_id
 
     cur_view = _query_known_market_view(
-        world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market
+        world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market,
+        owner_account_type,
     )
     if not cur_view.get("known", False):
         return ("", 0)
@@ -1706,7 +1761,8 @@ def _find_better_lookahead_sell_port(
         if not has_sell:
             continue
         v = _query_known_market_view(
-            world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market
+            world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market,
+            owner_account_type,
         )
         if not v.get("known", False):
             continue
@@ -1753,13 +1809,15 @@ def compute_auto_route_stop_plan(
     )
     qty_scale = fleet.cargo_hold.qty_scale
     player_id = fleet.owner_account.entity_id
+    owner_account_type = fleet.owner_account.account_type
     stops = auto_route.stops
     n = len(stops)
     stop = stops[stop_index]
     cur_pid = stop.port_id
 
     reserved = _compute_reserved_for_warehouse(
-        auto_route, stop_index, fleet, world_ref, player_id, rules, player_warehouse
+        auto_route, stop_index, fleet, world_ref, player_id, rules, player_warehouse,
+        owner_account_type,
     )
 
     total_slots = _floor_fraction_to_int(fleet.total_cargo_capacity)
@@ -1799,6 +1857,7 @@ def compute_auto_route_stop_plan(
                     default_good_cargo_space,
                     market if s_i == stop_index else None,
                     player_warehouse,
+                    owner_account_type,
                 )
                 need_raw = int(dn["need_raw"])
                 ws_gap_raw = int(dn["ws_gap_raw"])
@@ -1869,6 +1928,7 @@ def compute_auto_route_stop_plan(
             default_good_cargo_space,
             market,
             player_warehouse,
+            owner_account_type,
         )
         effective_reserve_slots = max(0, min(downstream_need_slots, max_reserve_cap) - expected_freed_slots)
         cur_stop_auto_slot_cap = min(
@@ -1930,7 +1990,9 @@ def compute_auto_route_stop_plan(
                 if act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
                     if player_warehouse is not None:
                         wh_raw_e = player_warehouse.quantity_of(gid).raw
-                        ws_daily_e = _workshop_daily_need_raw(world_ref, cur_pid, player_id, gid)
+                        ws_daily_e = _workshop_daily_need_raw(
+                            world_ref, cur_pid, player_id, gid, owner_account_type
+                        )
                         eff_days_e = act.safety_days if act.safety_days > 0 else int(rules["workshop_keep_safety_days"])
                         ws_keep_e = _ceil_fraction_to_int(ws_daily_e * Fraction(eff_days_e, 1)) if ws_daily_e > 0 else 0
                         kf_e = max(act.keep_floor_qty_raw or 0, ws_keep_e)
@@ -1977,7 +2039,7 @@ def compute_auto_route_stop_plan(
         )
         in_hold_raw = fleet.cargo_hold.quantity_of(gid).raw
         wh_raw = _get_player_warehouse_qty_raw(
-            world_ref, cur_pid, player_id, gid, player_warehouse, cur_pid
+            world_ref, cur_pid, player_id, gid, player_warehouse, cur_pid, owner_account_type
         )
         mode = act.mode
         est_raw = 0
@@ -2011,7 +2073,8 @@ def compute_auto_route_stop_plan(
                     else (act.fill_up_to_qty_raw or 0)
                 )
                 target_raw, has_ws, _ = _compute_unload_target_raw(
-                    world_ref, cur_pid, player_id, gid, tgt_override, qty_scale, rules
+                    world_ref, cur_pid, player_id, gid, tgt_override, qty_scale, rules,
+                    owner_account_type,
                 )
                 gap = max(0, target_raw - wh_raw)
                 est_raw = min(in_hold_raw, gap)
@@ -2051,6 +2114,7 @@ def compute_auto_route_stop_plan(
                             rules,
                             per_good_spaces,
                             default_good_cargo_space,
+                            owner_account_type,
                         )
                         if h_pid:
                             hold_for_port_id = h_pid
@@ -2091,7 +2155,9 @@ def compute_auto_route_stop_plan(
                             reason_zh = "依保本底線與市場吸收上限動態賣出"
 
         elif act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
-            ws_daily = _workshop_daily_need_raw(world_ref, cur_pid, player_id, gid)
+            ws_daily = _workshop_daily_need_raw(
+                world_ref, cur_pid, player_id, gid, owner_account_type
+            )
             eff_days = act.safety_days if act.safety_days > 0 else int(rules["workshop_keep_safety_days"])
             ws_keep = _ceil_fraction_to_int(ws_daily * Fraction(eff_days, 1)) if ws_daily > 0 else 0
             keep_floor_raw = max(keep_floor_raw, ws_keep)
@@ -2216,9 +2282,9 @@ def execute_player_auto_route_at_port(
     tavern_manager: object | None = None,
 ) -> tuple[tuple[AutoRouteActionRecord, ...], str | None]:
     """為停港玩家船隊執行自動循環航線當站動作（五步靠港流水線），並於滿足停泊與出塢時數後回傳下一站港 ID。"""
-    if fleet.owner_account.account_type is not AccountType.PLAYER:
+    if fleet.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
         raise FleetOwnershipError(
-            f"PlayerAutoRoute only supports PLAYER fleets, got {fleet.owner_account}"
+            f"MerchantAutoRoute only supports PLAYER or TRADER fleets, got {fleet.owner_account}"
         )
     if not auto_route.enabled:
         return ((), None)
@@ -2305,6 +2371,7 @@ def execute_player_auto_route_at_port(
     zero_money = Money.zero(money_scale)
     reserve_floor_raw = max(0, auto_route.account_cash_reserve_floor_raw)
     records: list[AutoRouteActionRecord] = []
+    sold_goods_this_call: set[str] = set()
 
     def _run_action(
         action: AutoRouteAction,
@@ -2314,6 +2381,17 @@ def execute_player_auto_route_at_port(
     ) -> None:
         eff_mode = action.mode
         if action.action_type is AutoRouteActionType.BUY_FROM_MARKET:
+            if action.good_id in sold_goods_this_call:
+                records.append(
+                    AutoRouteActionRecord(
+                        stop_port_id=port_id,
+                        action_type=action.action_type,
+                        good_id=action.good_id,
+                        executed_qty=zero_qty,
+                        net_cash_delta=zero_money,
+                    )
+                )
+                return
             max_space_raw = _max_loadable_units_raw(
                 fleet=fleet,
                 good_id=action.good_id,
@@ -2435,6 +2513,8 @@ def execute_player_auto_route_at_port(
                 exec_qty, net_delta = sell_unified(
                     fleet, action.good_id, cap_qty, eff_price_limit
                 )
+                if exec_qty.raw > 0:
+                    sold_goods_this_call.add(action.good_id)
                 auto_route.record_loop_trade_qty(exec_qty.raw)
                 records.append(
                     AutoRouteActionRecord(
@@ -2461,6 +2541,7 @@ def execute_player_auto_route_at_port(
                         good_id=action.good_id,
                         quantity=cap_qty,
                     )
+                    sold_goods_this_call.add(action.good_id)
                     auto_route.record_loop_trade_qty(cap_qty.raw)
                     records.append(
                         AutoRouteActionRecord(
@@ -2822,3 +2903,8 @@ def execute_player_auto_route_at_port(
                     return (tuple(records), None)
             next_port = auto_route.advance_to_next_stop()
     return (tuple(records), next_port)
+
+
+# 商號通用自動循環航線別名（向後相容既有 PlayerAutoRoute 與 execute_player_auto_route_at_port）
+MerchantAutoRoute = PlayerAutoRoute
+execute_merchant_auto_route_at_port = execute_player_auto_route_at_port
