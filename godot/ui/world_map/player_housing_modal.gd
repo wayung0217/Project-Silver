@@ -21,6 +21,7 @@ const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 
 const FRAME_MARGIN_PX: int = 36
 const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
@@ -51,6 +52,16 @@ var _noi_lbl: Label = null
 
 var _no_wh_banner: PanelContainer = null
 var _btn_go_wh: Button = null
+var _tab_bar: UITabBar = null
+var _active_tab_idx: int = 0
+var _body_split: HBoxContainer = null
+var _acq_panel: UIPaperGridFrame = null
+var _acq_scroll: ScrollContainer = null
+var _acq_vbox: VBoxContainer = null
+var _acq_empty_lbl: Label = null
+var _acq_row_keys: Array = []
+var _acq_row_cache: Dictionary = {}
+var _acq_buttons: Dictionary = {}
 
 var _zone_quota_box: HBoxContainer = null
 var _city_ref_lbl: Label = null
@@ -215,11 +226,58 @@ func _build_ui() -> void:
 	_btn_go_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
 	nwh_hb.add_child(_btn_go_wh)
 
+	_tab_bar = UITabBar.new()
+	_tab_bar.name = "HousingModalTabBar"
+	_tab_bar.setup(_assets, _tb, [
+		{"id": "owned", "label": "本號民居管理"},
+		{"id": "acquire", "label": "港內可併購民宅"},
+	], 0, true, 34, 16)
+	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: switch_tab(idx))
+	_root_vbox.add_child(_tab_bar)
+
 	# 主體雙欄：左欄（配額＋新建＋已落成明細）｜ 右欄（在建住宅工地免稅直投）
 	var body_split := HBoxContainer.new()
+	_body_split = body_split
 	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_split.add_theme_constant_override("separation", 12)
 	_root_vbox.add_child(body_split)
+
+	_acq_panel = UIPaperGridFrame.new()
+	_acq_panel.name = "HousingAcquisitionPanel"
+	_acq_panel.visible = false
+	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_acq_panel.setup(_assets, _tb, [])
+	_root_vbox.add_child(_acq_panel)
+	var acq_body: VBoxContainer = _acq_panel.body_container()
+	acq_body.add_theme_constant_override("separation", 8)
+	var acq_hdr := Label.new()
+	acq_hdr.text = "港內可併購民宅清單（不良地價抄底與公產優先）"
+	acq_hdr.add_theme_font_override("font", _tb.bold_font())
+	acq_hdr.add_theme_font_size_override("font_size", 14)
+	acq_hdr.add_theme_color_override("font_color", INK_DARK)
+	acq_body.add_child(acq_hdr)
+	var acq_div := UIInkDivider.new()
+	acq_div.setup(_assets, 8, 1)
+	acq_body.add_child(acq_div)
+	_acq_empty_lbl = Label.new()
+	_acq_empty_lbl.name = "HousingAcqEmptyLabel"
+	_acq_empty_lbl.text = "目前本港無可顯示之外港非本號民宅（須先有駐船或商棧）"
+	_acq_empty_lbl.visible = false
+	_acq_empty_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	acq_body.add_child(_acq_empty_lbl)
+	_acq_scroll = ScrollContainer.new()
+	_acq_scroll.name = "HousingAcqScroll"
+	_acq_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_acq_scroll.clip_contents = true
+	_acq_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	acq_body.add_child(_acq_scroll)
+	_acq_vbox = VBoxContainer.new()
+	_acq_vbox.name = "HousingAcqVBox"
+	_acq_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_vbox.add_theme_constant_override("separation", 6)
+	_tb.wrap_scroll_content(_acq_scroll, _acq_vbox, 14)
 
 	var left_frame := UIPaperGridFrame.new()
 	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -716,6 +774,8 @@ func refresh() -> void:
 		_render_populated_state()
 
 	_render_construction_sites()
+	if _active_tab_idx == 1:
+		_render_acquisition_tab()
 
 
 func _render_quota_and_build_quote() -> void:
@@ -1278,4 +1338,138 @@ func get_controls() -> Dictionary:
 		"supply_wh_buttons": _supply_wh_buttons,
 		"supply_fleet_buttons": _supply_fleet_buttons,
 		"status_label": _status_lbl,
+		"tab_bar": _tab_bar,
+		"acq_panel": _acq_panel,
+		"acq_buttons": _acq_buttons,
+		"acq_rows": _acq_row_cache,
 	}
+
+
+func switch_tab(tab_idx: int) -> void:
+	_active_tab_idx = clampi(tab_idx, 0, 1)
+	if _tab_bar != null:
+		_tab_bar.set_active_index(_active_tab_idx, false)
+	if _body_split != null:
+		_body_split.visible = (_active_tab_idx == 0)
+	if _acq_panel != null:
+		_acq_panel.visible = (_active_tab_idx == 1)
+	if _active_tab_idx == 1:
+		_render_acquisition_tab()
+
+
+func execute_acquire_property(target_id: String) -> Dictionary:
+	if _session == null or _city_id.is_empty():
+		return {"ok": false, "error": "session_not_ready"}
+	var res: Dictionary = _session.execute_property_acquisition(_city_id, "housing", target_id)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		var msg: String = String(res.get("message", "已完成民宅過戶"))
+		_set_status(msg, true)
+		refresh()
+		world_state_mutated.emit(msg)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		_set_status(String(res.get("message", res.get("error", "暫不符合收購條件"))), false)
+	return res
+
+
+func _render_acquisition_tab() -> void:
+	if _session == null or _acq_vbox == null or _city_id.is_empty():
+		return
+	var rows: Array = _session.list_acquirable_properties(_city_id, "housing")
+	_acq_empty_lbl.visible = rows.is_empty()
+	_acq_scroll.visible = not rows.is_empty()
+	if rows.is_empty():
+		return
+	var new_keys: Array = []
+	for rv in rows:
+		new_keys.append(String((rv as Dictionary).get("target_id", "")))
+	if new_keys != _acq_row_keys:
+		_clear_children(_acq_vbox)
+		_acq_row_cache.clear()
+		_acq_buttons.clear()
+		_acq_row_keys = new_keys.duplicate()
+		for i in range(rows.size()):
+			var d: Dictionary = rows[i]
+			var tid: String = String(d.get("target_id", ""))
+			var card := PanelContainer.new()
+			card.name = "AcqHsRow_%d" % i
+			card.add_theme_stylebox_override("panel", _make_row_style(i, 12, 8))
+			_acq_vbox.add_child(card)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 12)
+			card.add_child(hb)
+			var info_vb := VBoxContainer.new()
+			info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info_vb.add_theme_constant_override("separation", 2)
+			hb.add_child(info_vb)
+			var lbl_t := Label.new()
+			lbl_t.add_theme_font_override("font", _tb.bold_font())
+			lbl_t.add_theme_font_size_override("font_size", 14)
+			lbl_t.add_theme_color_override("font_color", INK_DARK)
+			info_vb.add_child(lbl_t)
+			var lbl_s := Label.new()
+			lbl_s.add_theme_font_size_override("font_size", 12)
+			lbl_s.add_theme_color_override("font_color", INK_SUB)
+			_tb.apply_numeric_font(lbl_s)
+			info_vb.add_child(lbl_s)
+			var tag_pill := PanelContainer.new()
+			tag_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			hb.add_child(tag_pill)
+			var lbl_tag := Label.new()
+			lbl_tag.add_theme_font_override("font", _tb.bold_font())
+			lbl_tag.add_theme_font_size_override("font_size", 12)
+			tag_pill.add_child(lbl_tag)
+			var lbl_px := Label.new()
+			lbl_px.custom_minimum_size = Vector2(138.0, 0.0)
+			lbl_px.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			lbl_px.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			lbl_px.add_theme_font_override("font", _tb.bold_font())
+			lbl_px.add_theme_font_size_override("font_size", 14)
+			lbl_px.add_theme_color_override("font_color", INK_LOSS)
+			_tb.apply_bold_numeric_font(lbl_px)
+			hb.add_child(lbl_px)
+			var btn := Button.new()
+			btn.name = "BtnAcqHs_%s" % tid
+			btn.custom_minimum_size = Vector2(154.0, 32.0)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			btn.add_theme_font_size_override("font_size", 12)
+			_tb.style_compact_primary_button(btn, [10, 4])
+			UIMotion.attach_button_feedback(btn)
+			var cap_tid: String = tid
+			btn.pressed.connect(func() -> void: execute_acquire_property(cap_tid))
+			hb.add_child(btn)
+			_acq_buttons[tid] = btn
+			_acq_row_cache[tid] = {
+				"card": card,
+				"title": lbl_t,
+				"sub": lbl_s,
+				"pill": tag_pill,
+				"tag": lbl_tag,
+				"price": lbl_px,
+				"btn": btn,
+			}
+	for i in range(rows.size()):
+		var r: Dictionary = rows[i]
+		var tid2: String = String(r.get("target_id", ""))
+		if not _acq_row_cache.has(tid2):
+			continue
+		var cache: Dictionary = _acq_row_cache[tid2]
+		var is_dist: bool = bool(r.get("is_distressed", false))
+		(cache["card"] as PanelContainer).add_theme_stylebox_override("panel", _make_row_style(i, 12, 8))
+		(cache["title"] as Label).text = "%s　%s" % [String(r.get("title_zh", "民宅")), String(r.get("owner_label_zh", "民間坊廂產籍"))]
+		(cache["sub"] as Label).text = "%s　%s　%s" % [String(r.get("zone_label_zh", "")), String(r.get("status_label_zh", "")), String(r.get("premium_label_zh", ""))]
+		var pill: PanelContainer = cache["pill"] as PanelContainer
+		pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color("#F2DED8") if is_dist else Color("#DCEAD9")))
+		var tl: Label = cache["tag"] as Label
+		tl.text = String(r.get("valuation_badge_zh", "收益估值"))
+		tl.add_theme_color_override("font_color", INK_LOSS if is_dist else INK_PROFIT)
+		(cache["price"] as Label).text = String(r.get("final_price_text", "0.00 兩"))
+		var can_b: bool = bool(r.get("can_acquire", false))
+		var b_btn: Button = cache["btn"] as Button
+		b_btn.disabled = not can_b
+		var r_zh: String = String(r.get("reject_reason_zh", ""))
+		b_btn.text = "收購" if can_b else r_zh
+		b_btn.tooltip_text = ("斥資 %s 立即過戶" % String(r.get("final_price_text", "0.00 兩"))) if can_b else r_zh
+		UIMotion.sync_button_state(b_btn)
+

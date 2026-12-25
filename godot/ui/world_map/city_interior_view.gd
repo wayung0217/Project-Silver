@@ -954,6 +954,27 @@ var _site_btn_supply_wh: Button = null
 var _site_btn_supply_fl: Button = null
 var _site_feedback_lbl: Label = null
 
+var _acq_card_panel: PanelContainer = null
+var _active_acq_kind: String = ""
+var _active_acq_target_id: String = ""
+var _acq_title_lbl: Label = null
+var _acq_owner_lbl: Label = null
+var _acq_meta_lbl: Label = null
+var _acq_basis_pill: PanelContainer = null
+var _acq_basis_badge: Label = null
+var _acq_nav_box: PanelContainer = null
+var _acq_nav_val_lbl: Label = null
+var _acq_earn_box: PanelContainer = null
+var _acq_earn_cap_lbl: Label = null
+var _acq_earn_val_lbl: Label = null
+var _acq_distressed_lbl: Label = null
+var _acq_premium_lbl: Label = null
+var _acq_total_lbl: Label = null
+var _acq_btn_buy: Button = null
+var _acq_btn_city_info: Button = null
+var _acq_feedback_lbl: Label = null
+var _acq_last_quote: Dictionary = {}
+
 var _last_snapshot: Dictionary = {}
 var _zoom: float = DEFAULT_ZOOM
 var _pan_center: Vector2 = Vector2(1600.0, 1280.0)
@@ -1308,6 +1329,7 @@ func _build_ui() -> void:
 
 	_build_g17b_toolbar()
 	_build_g17b_site_card()
+	_build_g27b_acquisition_card()
 	_build_npc_fleet_card()
 
 
@@ -1317,6 +1339,7 @@ func open_city(city_id: String) -> void:
 	if changed:
 		clear_build_selection()
 		close_site_card()
+		close_acquisition_card()
 		close_npc_fleet_card()
 		if _build_mode:
 			set_build_mode(false)
@@ -1370,6 +1393,13 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 		_site_card_panel.position = Vector2(maxf(20.0, vw - sc_w - 20.0), 68.0)
 		_site_card_panel.size = Vector2(sc_w, sc_h)
 		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
+	if _acq_card_panel != null:
+		var ac_w: float = 432.0
+		var ac_h: float = 316.0
+		_acq_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_acq_card_panel.position = Vector2(maxf(20.0, vw - ac_w - 20.0), 68.0)
+		_acq_card_panel.size = Vector2(ac_w, ac_h)
+		_acq_card_panel.remove_meta(UIMotion.META_BASE_POS)
 	if _npc_fleet_card != null:
 		var nc_w: float = 272.0
 		var nc_h: float = 152.0
@@ -1445,6 +1475,8 @@ func refresh() -> void:
 		_refresh_build_toolbar()
 	if not _active_site_id.is_empty() and _site_card_panel != null and _site_card_panel.visible:
 		_refresh_site_card()
+	if not _active_acq_target_id.is_empty() and _acq_card_panel != null and _acq_card_panel.visible:
+		_refresh_acquisition_card()
 	_apply_camera_transform()
 
 
@@ -1833,9 +1865,17 @@ func _handle_building_click(b: Dictionary) -> void:
 		"warehouse":
 			_emit_modal_route("bldg_warehouse", "city_warehouse")
 		"housing":
-			_emit_modal_route("bldg_player_housing" if is_player else "bldg_city_housing", "city_housing" if is_player else "city_info")
+			if is_player:
+				close_acquisition_card()
+				_emit_modal_route("bldg_player_housing", "city_housing")
+			else:
+				open_acquisition_card("housing", String(b.get("building_id", "")))
 		"workshop":
-			_emit_modal_route("bldg_player_workshop" if is_player else "bldg_city_workshop", "city_workshop" if is_player else "city_info")
+			if is_player:
+				close_acquisition_card()
+				_emit_modal_route("bldg_player_workshop", "city_workshop")
+			else:
+				open_acquisition_card("workshop", String(b.get("building_id", "")))
 
 
 func _emit_modal_route(bldg_id: String, modal_id: String) -> void:
@@ -2676,6 +2716,9 @@ func handle_escape() -> bool:
 	if _site_card_panel != null and _site_card_panel.visible:
 		close_site_card()
 		return true
+	if _acq_card_panel != null and _acq_card_panel.visible:
+		close_acquisition_card()
+		return true
 	if _npc_fleet_card != null and _npc_fleet_card.visible:
 		close_npc_fleet_card()
 		return true
@@ -2721,6 +2764,7 @@ func open_site_card(site_id: String) -> Dictionary:
 	var info: Dictionary = _session.inspect_city_construction_site(_city_id, site_id)
 	if not bool(info.get("ok", false)):
 		return info
+	close_acquisition_card()
 	_active_site_id = site_id
 	if _site_feedback_lbl != null:
 		_site_feedback_lbl.text = ""
@@ -2736,6 +2780,321 @@ func close_site_card() -> void:
 	if _site_card_panel != null:
 		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
 		UIMotion.close_drawer(_site_card_panel, true)
+
+
+func _build_g27b_acquisition_card() -> void:
+	_acq_card_panel = PanelContainer.new()
+	_acq_card_panel.name = "CityPropertyAcquisitionCard"
+	_acq_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_acq_card_panel.position = Vector2(1108.0, 68.0)
+	_acq_card_panel.size = Vector2(432.0, 316.0)
+	_acq_card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_acq_card_panel.hide()
+	_tb.style_framed_parchment_box(_acq_card_panel, 16, 12)
+	add_child(_acq_card_panel)
+	_tb.attach_parchment_surface(_acq_card_panel, 2.0)
+	_tb.attach_drop_shadow(_acq_card_panel, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.46), 5)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	_acq_card_panel.add_child(vb)
+
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr_hb)
+
+	var t_vb := VBoxContainer.new()
+	t_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_vb.add_theme_constant_override("separation", 2)
+	hdr_hb.add_child(t_vb)
+
+	_acq_title_lbl = Label.new()
+	_acq_title_lbl.name = "AcqCardTitle"
+	_acq_title_lbl.text = "產業估價"
+	_acq_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_title_lbl.add_theme_font_size_override("font_size", 16)
+	_acq_title_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	t_vb.add_child(_acq_title_lbl)
+
+	_acq_owner_lbl = Label.new()
+	_acq_owner_lbl.name = "AcqCardOwner"
+	_acq_owner_lbl.text = "民間坊廂產籍"
+	_acq_owner_lbl.add_theme_font_size_override("font_size", 12)
+	_acq_owner_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	t_vb.add_child(_acq_owner_lbl)
+
+	_acq_basis_pill = PanelContainer.new()
+	_acq_basis_pill.name = "AcqCardBasisPill"
+	_acq_basis_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_acq_basis_pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color("#E9DBC2")))
+	hdr_hb.add_child(_acq_basis_pill)
+
+	_acq_basis_badge = Label.new()
+	_acq_basis_badge.text = "地價抄底"
+	_acq_basis_badge.add_theme_font_override("font", _tb.bold_font())
+	_acq_basis_badge.add_theme_font_size_override("font_size", 12)
+	_acq_basis_badge.add_theme_color_override("font_color", Color("#8E261E"))
+	_acq_basis_pill.add_child(_acq_basis_badge)
+
+	var btn_x := Button.new()
+	btn_x.name = "BtnCloseAcqCard"
+	btn_x.text = "關"
+	btn_x.tooltip_text = "關閉估價卡"
+	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
+	btn_x.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(btn_x, [6, 2], "full")
+	btn_x.pressed.connect(close_acquisition_card)
+	UIMotion.attach_button_feedback(btn_x)
+	hdr_hb.add_child(btn_x)
+
+	var div1 := UIInkDivider.new()
+	div1.setup(_assets, 8, 1)
+	vb.add_child(div1)
+
+	_acq_meta_lbl = Label.new()
+	_acq_meta_lbl.name = "AcqCardMeta"
+	_acq_meta_lbl.text = "外城坊廂 1.25 倍　核定床位 40 床"
+	_acq_meta_lbl.add_theme_font_size_override("font_size", 13)
+	_acq_meta_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	_tb.apply_numeric_font(_acq_meta_lbl)
+	vb.add_child(_acq_meta_lbl)
+
+	# 雙軌估值並排對照盒（避免連續純文字鍵值清單）
+	var dual_hb := HBoxContainer.new()
+	dual_hb.add_theme_constant_override("separation", 10)
+	vb.add_child(dual_hb)
+
+	_acq_nav_box = PanelContainer.new()
+	_acq_nav_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_nav_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5")))
+	dual_hb.add_child(_acq_nav_box)
+	var nav_vb := VBoxContainer.new()
+	nav_vb.add_theme_constant_override("separation", 3)
+	_acq_nav_box.add_child(nav_vb)
+	var nav_cap := Label.new()
+	nav_cap.text = "重置地價底線"
+	nav_cap.add_theme_font_size_override("font_size", 12)
+	nav_cap.add_theme_color_override("font_color", Color("#5C4938"))
+	nav_vb.add_child(nav_cap)
+	_acq_nav_val_lbl = Label.new()
+	_acq_nav_val_lbl.name = "AcqCardNavVal"
+	_acq_nav_val_lbl.text = "0.00 兩"
+	_acq_nav_val_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_nav_val_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_nav_val_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	_tb.apply_bold_numeric_font(_acq_nav_val_lbl)
+	nav_vb.add_child(_acq_nav_val_lbl)
+
+	_acq_earn_box = PanelContainer.new()
+	_acq_earn_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_earn_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5")))
+	dual_hb.add_child(_acq_earn_box)
+	var earn_vb := VBoxContainer.new()
+	earn_vb.add_theme_constant_override("separation", 3)
+	_acq_earn_box.add_child(earn_vb)
+	_acq_earn_cap_lbl = Label.new()
+	_acq_earn_cap_lbl.text = "近30日年化營業利益（1.0 年）"
+	_acq_earn_cap_lbl.add_theme_font_size_override("font_size", 12)
+	_acq_earn_cap_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	_acq_earn_cap_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	earn_vb.add_child(_acq_earn_cap_lbl)
+	_acq_earn_val_lbl = Label.new()
+	_acq_earn_val_lbl.name = "AcqCardEarnVal"
+	_acq_earn_val_lbl.text = "0.00 兩"
+	_acq_earn_val_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_earn_val_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_earn_val_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	_tb.apply_bold_numeric_font(_acq_earn_val_lbl)
+	earn_vb.add_child(_acq_earn_val_lbl)
+
+	_acq_distressed_lbl = Label.new()
+	_acq_distressed_lbl.name = "AcqCardDistressedHint"
+	_acq_distressed_lbl.text = "不良資產・觸發地價抄底"
+	_acq_distressed_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_distressed_lbl.add_theme_font_size_override("font_size", 12)
+	_acq_distressed_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+	_acq_distressed_lbl.hide()
+	vb.add_child(_acq_distressed_lbl)
+
+	var tot_panel := PanelContainer.new()
+	tot_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 7, Color("#E7DAC0")))
+	vb.add_child(tot_panel)
+	var tot_hb := HBoxContainer.new()
+	tot_hb.add_theme_constant_override("separation", 8)
+	tot_panel.add_child(tot_hb)
+	_acq_premium_lbl = Label.new()
+	_acq_premium_lbl.name = "AcqCardPremium"
+	_acq_premium_lbl.text = "公允價（1.00 倍）"
+	_acq_premium_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_premium_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_acq_premium_lbl.add_theme_font_size_override("font_size", 12)
+	_acq_premium_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	tot_hb.add_child(_acq_premium_lbl)
+	var tot_cap := Label.new()
+	tot_cap.text = "收購交割總價"
+	tot_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tot_cap.add_theme_font_size_override("font_size", 12)
+	tot_cap.add_theme_color_override("font_color", Color("#2B2623"))
+	tot_hb.add_child(tot_cap)
+	_acq_total_lbl = Label.new()
+	_acq_total_lbl.name = "AcqCardTotalPrice"
+	_acq_total_lbl.text = "0.00 兩"
+	_acq_total_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_total_lbl.add_theme_font_size_override("font_size", 15)
+	_acq_total_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+	_tb.apply_bold_numeric_font(_acq_total_lbl)
+	tot_hb.add_child(_acq_total_lbl)
+
+	var btn_hb := HBoxContainer.new()
+	btn_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(btn_hb)
+
+	_acq_btn_buy = Button.new()
+	_acq_btn_buy.name = "BtnAcqExecuteBuy"
+	_acq_btn_buy.text = "收購產權"
+	_acq_btn_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_btn_buy.custom_minimum_size = Vector2(0.0, 34.0)
+	_acq_btn_buy.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_primary_button(_acq_btn_buy, [10, 4])
+	_acq_btn_buy.pressed.connect(_on_acq_buy_pressed)
+	UIMotion.attach_button_feedback(_acq_btn_buy)
+	btn_hb.add_child(_acq_btn_buy)
+
+	_acq_btn_city_info = Button.new()
+	_acq_btn_city_info.name = "BtnAcqOpenCityInfo"
+	_acq_btn_city_info.text = "查看城情民生"
+	_acq_btn_city_info.custom_minimum_size = Vector2(126.0, 34.0)
+	_acq_btn_city_info.add_theme_font_size_override("font_size", 12)
+	_tb.style_secondary_button(_acq_btn_city_info, [10, 4], "full")
+	_acq_btn_city_info.pressed.connect(func() -> void:
+		close_acquisition_card()
+		_emit_modal_route("bldg_city_info", "city_info")
+	)
+	UIMotion.attach_button_feedback(_acq_btn_city_info)
+	btn_hb.add_child(_acq_btn_city_info)
+
+	_acq_feedback_lbl = Label.new()
+	_acq_feedback_lbl.name = "AcqCardFeedback"
+	_acq_feedback_lbl.text = ""
+	_acq_feedback_lbl.add_theme_font_size_override("font_size", 12)
+	_acq_feedback_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	_acq_feedback_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_acq_feedback_lbl)
+
+
+func _refresh_acquisition_card() -> void:
+	if _session == null or _city_id.is_empty() or _active_acq_target_id.is_empty():
+		close_acquisition_card()
+		return
+	var info: Dictionary = _session.inspect_property_acquisition(_city_id, _active_acq_kind, _active_acq_target_id)
+	if not bool(info.get("ok", false)):
+		close_acquisition_card()
+		return
+	_acq_last_quote = info
+	_acq_title_lbl.text = String(info.get("title_zh", "產業估價"))
+	_acq_owner_lbl.text = "原業主　%s" % String(info.get("owner_label_zh", "民間坊廂產籍"))
+	_acq_meta_lbl.text = "%s　%s" % [String(info.get("zone_label_zh", "")), String(info.get("status_label_zh", ""))]
+	var is_dist: bool = bool(info.get("is_distressed", false))
+	_acq_basis_badge.text = String(info.get("valuation_badge_zh", "地價抄底"))
+	_acq_basis_badge.add_theme_color_override("font_color", Color("#8E261E") if is_dist else Color("#26593C"))
+	_acq_basis_pill.add_theme_stylebox_override(
+		"panel",
+		_tb.make_recessed_card_stylebox(8, 3, Color("#F2DED8") if is_dist else Color("#DCEAD9"))
+	)
+	_acq_nav_box.add_theme_stylebox_override(
+		"panel",
+		_tb.make_recessed_card_stylebox(10, 8, Color("#E7D6BB") if is_dist else Color("#EFE6D5"))
+	)
+	_acq_earn_box.add_theme_stylebox_override(
+		"panel",
+		_tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5") if is_dist else Color("#E7D6BB"))
+	)
+	_acq_nav_val_lbl.text = String(info.get("nav_value_text", "0.00 兩"))
+	_acq_earn_cap_lbl.text = String(info.get("earnings_label_zh", "近30日年化營業利益（1.0 年）"))
+	_acq_earn_val_lbl.text = String(info.get("earnings_value_text", "0.00 兩"))
+	var earn_raw: int = int(info.get("earnings_value_raw", 0))
+	_acq_distressed_lbl.visible = is_dist
+	if earn_raw <= 0:
+		_acq_distressed_lbl.text = "不良資產・觸發地價抄底"
+	else:
+		_acq_distressed_lbl.text = "低於重置底線・採用地價抄底"
+	_acq_premium_lbl.text = String(info.get("premium_label_zh", "公允價（1.00 倍）"))
+	_acq_total_lbl.text = String(info.get("final_price_text", "0.00 兩"))
+	var can_buy: bool = bool(info.get("can_acquire", false))
+	_acq_btn_buy.disabled = not can_buy
+	var rej_zh: String = String(info.get("reject_reason_zh", ""))
+	_acq_btn_buy.text = "收購產權" if can_buy else rej_zh
+	_acq_btn_buy.tooltip_text = "斥資 %s 立即過戶為本號產業" % String(info.get("final_price_text", "0.00 兩")) if can_buy else rej_zh
+	UIMotion.sync_button_state(_acq_btn_buy)
+	if not can_buy and _acq_feedback_lbl.text.is_empty():
+		_acq_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+		_acq_feedback_lbl.text = rej_zh
+
+
+func _on_acq_buy_pressed() -> void:
+	if _session == null or _city_id.is_empty() or _active_acq_target_id.is_empty():
+		return
+	var res: Dictionary = _session.execute_property_acquisition(_city_id, _active_acq_kind, _active_acq_target_id)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		var msg: String = String(res.get("message", "已完成產權過戶"))
+		_acq_feedback_lbl.add_theme_color_override("font_color", Color("#26593C"))
+		_acq_feedback_lbl.text = msg
+		refresh()
+		world_state_mutated.emit(msg)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		_acq_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+		_acq_feedback_lbl.text = String(res.get("message", res.get("error", "暫不符合收購條件")))
+
+
+func open_acquisition_card(property_kind: String, target_id: String) -> Dictionary:
+	if _session == null or _city_id.is_empty() or target_id.is_empty():
+		return {"ok": false}
+	var info: Dictionary = _session.inspect_property_acquisition(_city_id, property_kind, target_id)
+	if not bool(info.get("ok", false)):
+		return info
+	close_site_card()
+	close_npc_fleet_card()
+	_active_acq_kind = property_kind
+	_active_acq_target_id = target_id
+	if _acq_feedback_lbl != null:
+		_acq_feedback_lbl.text = ""
+	_refresh_acquisition_card()
+	if _acq_card_panel != null:
+		_acq_card_panel.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.open_drawer(_acq_card_panel, true)
+	return info
+
+
+func close_acquisition_card() -> void:
+	_active_acq_kind = ""
+	_active_acq_target_id = ""
+	if _acq_card_panel != null:
+		_acq_card_panel.remove_meta(UIMotion.META_BASE_POS)
+		UIMotion.close_drawer(_acq_card_panel, true)
+
+
+func get_acquisition_card_panel() -> PanelContainer:
+	return _acq_card_panel
+
+
+func get_acquisition_controls() -> Dictionary:
+	return {
+		"panel": _acq_card_panel,
+		"title": _acq_title_lbl,
+		"owner": _acq_owner_lbl,
+		"meta": _acq_meta_lbl,
+		"basis_badge": _acq_basis_badge,
+		"nav_val": _acq_nav_val_lbl,
+		"earn_val": _acq_earn_val_lbl,
+		"premium": _acq_premium_lbl,
+		"total_price": _acq_total_lbl,
+		"btn_buy": _acq_btn_buy,
+		"btn_city_info": _acq_btn_city_info,
+		"feedback": _acq_feedback_lbl,
+		"last_quote": _acq_last_quote,
+	}
 
 
 func set_grid_overlay_visible(show_grid: bool) -> void:

@@ -13362,3 +13362,260 @@ func start_wall_project(city_id: String, project_type: String, sponsor_is_treasu
 		return res_t
 	return execute_start_port_project(city_id, project_type)
 
+
+const ACQ_ZONE_LABEL_ZH: Dictionary = {
+	"inner_core": "內城核心 1.50 倍",
+	"city_outer": "外城坊廂 1.25 倍",
+	"suburb": "近郊 1.10 倍",
+}
+
+const ACQ_TIER_ZH: Dictionary = {
+	1: "一階",
+	2: "二階",
+	3: "三階",
+}
+
+
+func _acq_reject_reason_zh(code: String, cooldown_days: int) -> String:
+	match code:
+		"protection_cooldown":
+			return "產權保護期（剩 %d 日）" % maxi(1, cooldown_days)
+		"governor_asset_protected":
+			return "現任商首轄港產業受保護"
+		"standing_tier_too_low":
+			return "須先設本號商棧並達二階商引"
+		"buyer_warehouse_missing":
+			return "須先設本號商棧並達二階商引"
+		"insufficient_funds":
+			return "本號銀兩不足"
+		"self_acquisition":
+			return "本號已持有此產業"
+		"target_owned_by_player":
+			return "不可收購本號產業"
+		"target_not_found":
+			return "找不到指定產業"
+		"invalid_buyer":
+			return "買方帳戶不符資格"
+		_:
+			return "暫不符合收購條件"
+
+
+func _acq_owner_label_and_public(owner_acct: Array) -> Dictionary:
+	if owner_acct.size() < 2:
+		return {"label": "民間坊廂產籍", "is_public": true, "is_player": false}
+	var ot: String = String(owner_acct[0])
+	var oid: String = String(owner_acct[1])
+	if ot == "player" and oid == _player_id:
+		return {"label": "本號產業", "is_public": false, "is_player": true}
+	if ot == "city" or ot == "city_lord" or ot == "city_treasury":
+		return {"label": "民間坊廂產籍", "is_public": true, "is_player": false}
+	if ot == "trader":
+		return {"label": trader_short_name(oid), "is_public": false, "is_player": false}
+	return {"label": "民間坊廂產籍", "is_public": true, "is_player": false}
+
+
+func _format_acq_quote_dict(
+		city_id: String,
+		property_kind: String,
+		target_id: String,
+		q: Dictionary,
+		sim: Object,
+		has_live_access: bool) -> Dictionary:
+	var owner_acct: Array = q.get("seller_account", []) as Array if q.get("seller_account", null) is Array else []
+	var owner_info: Dictionary = _acq_owner_label_and_public(owner_acct)
+	var is_pub: bool = bool(owner_info["is_public"])
+	var is_mine: bool = bool(owner_info["is_player"])
+	var zone_ring: String = String(q.get("zone_ring", "city_outer"))
+	var zone_lbl: String = String(ACQ_ZONE_LABEL_ZH.get(zone_ring, "外城坊廂 1.25 倍"))
+	var basis: String = String(q.get("valuation_basis", "nav_floor"))
+	var is_distressed: bool = (basis == "nav_floor")
+	var basis_badge: String = "地價抄底" if is_distressed else "收益估值"
+	var nav_raw: int = int(q.get("nav_value_raw", 0))
+	var earn_raw: int = int(q.get("earnings_value_raw", 0))
+	var ann_raw: int = int(q.get("annualized_profit_raw", 0))
+	var final_raw: int = int(q.get("final_price_raw", 0))
+	var rec_days: int = int(q.get("recorded_days", 0))
+	var cd_rem: int = int(q.get("cooldown_remaining_days", 0))
+
+	var title_zh: String = "坊廂產業"
+	var status_lbl: String = ""
+	var act_w: int = 0
+	var max_w: int = 0
+	var is_moth: bool = false
+	var beds: int = 0
+	var good_id: String = ""
+	var tier: int = 1
+	var earn_lbl: String = "近30日年化營業利益（1.0 年）" if property_kind == "workshop" else "近30日年化淨房租（3.0 年）"
+
+	if property_kind == "workshop":
+		for ws_v in (sim.call("workshops") as Array):
+			var ws: Object = ws_v as Object
+			if ws != null and String(ws.get("workshop_id")) == target_id:
+				good_id = String(ws.get("output_good_id"))
+				tier = int(ws.get("tier"))
+				act_w = int(ws.get("active_workers"))
+				max_w = int(ws.get("max_workers"))
+				is_moth = bool(ws.get("is_mothballed"))
+				break
+		var tier_zh: String = String(ACQ_TIER_ZH.get(tier, "一階"))
+		title_zh = "%s工坊（%s）" % [good_name_zh(good_id), tier_zh]
+		status_lbl = "停工封存" if is_moth else ("在職熟工 %d / %d 人" % [act_w, max_w])
+	else:
+		for hb_v in (sim.call("housing_buildings") as Array):
+			var hb: Object = hb_v as Object
+			if hb != null and String(hb.get("building_id")) == target_id:
+				beds = int(hb.get("beds"))
+				break
+		var house_kind_zh: String = "內城大院" if zone_ring == "inner_core" else ("外城青瓦民居" if zone_ring == "city_outer" else "鄉郊草堂瓦舍")
+		title_zh = "%s（%d 床）" % [house_kind_zh, beds]
+		status_lbl = "核定床位 %d 床" % beds
+
+	var can_acq: bool = bool(q.get("can_acquire", false))
+	var rej_code: String = String(q.get("reject_reason", ""))
+	var rej_zh: String = "" if can_acq else _acq_reject_reason_zh(rej_code, cd_rem)
+	if not has_live_access and not is_mine:
+		can_acq = false
+		rej_code = "no_live_presence"
+		rej_zh = "須先有本號船隊駐港或已設商棧"
+
+	return {
+		"ok": true,
+		"property_kind": property_kind,
+		"city_id": city_id,
+		"target_id": target_id,
+		"title_zh": title_zh,
+		"good_id": good_id,
+		"tier": tier,
+		"beds": beds,
+		"active_workers": act_w,
+		"max_workers": max_w,
+		"is_mothballed": is_moth,
+		"owner_label_zh": String(owner_info["label"]),
+		"is_public_owner": is_pub,
+		"is_player_owned": is_mine,
+		"zone_ring": zone_ring,
+		"zone_label_zh": zone_lbl,
+		"status_label_zh": status_lbl,
+		"nav_value_raw": nav_raw,
+		"nav_value_text": "%s 兩" % format_money_raw(nav_raw, HUD_SILVER_DECIMALS),
+		"earnings_value_raw": earn_raw,
+		"earnings_value_text": "%s 兩" % format_money_raw(earn_raw, HUD_SILVER_DECIMALS),
+		"annualized_profit_raw": ann_raw,
+		"annualized_profit_text": "%s 兩" % format_money_raw(ann_raw, HUD_SILVER_DECIMALS),
+		"earnings_label_zh": earn_lbl,
+		"recorded_days": rec_days,
+		"valuation_basis": basis,
+		"valuation_badge_zh": basis_badge,
+		"is_distressed": is_distressed,
+		"premium_label_zh": "公允價（1.00 倍）" if is_pub else "敵意併購（+30%）",
+		"final_price_raw": final_raw,
+		"final_price_text": "%s 兩" % format_money_raw(final_raw, HUD_SILVER_DECIMALS),
+		"can_acquire": can_acq,
+		"reject_reason": rej_code,
+		"reject_reason_zh": rej_zh,
+		"cooldown_remaining_days": cd_rem,
+		"fog_masked": not has_live_access,
+	}
+
+
+func inspect_property_acquisition(city_id: String, property_kind: String, target_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty() or target_id.is_empty():
+		return {"ok": false, "error": "world_not_ready", "message": "世界尚未初始化"}
+	var sim: Object = _world.get_city(city_id) as Object
+	if sim == null:
+		return {"ok": false, "error": "city_not_found", "message": "找不到指定港口"}
+	var buyer_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	var has_wh: bool = _world.has_player_warehouse(city_id, _player_id)
+	var has_docked: bool = not docked_player_fleets_at(city_id).is_empty()
+	var has_live: bool = has_wh or has_docked
+	var q: Dictionary = (
+		_world.quote_workshop_acquisition(buyer_ref, city_id, target_id)
+		if property_kind == "workshop"
+		else _world.quote_housing_acquisition(buyer_ref, city_id, target_id)
+	)
+	if q.is_empty() or String(q.get("reject_reason", "")) == "target_not_found":
+		return {"ok": false, "error": "target_not_found", "message": "找不到指定產業"}
+	return _format_acq_quote_dict(city_id, property_kind, target_id, q, sim, has_live)
+
+
+func list_acquirable_properties(city_id: String, property_kind: String) -> Array:
+	var out: Array = []
+	if _world == null or city_id.is_empty():
+		return out
+	var sim: Object = _world.get_city(city_id) as Object
+	if sim == null:
+		return out
+	var has_wh: bool = _world.has_player_warehouse(city_id, _player_id)
+	var has_docked: bool = not docked_player_fleets_at(city_id).is_empty()
+	var has_live: bool = has_wh or has_docked
+	if not has_live:
+		return out
+	var buyer_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	if property_kind == "workshop":
+		for ws_v in (sim.call("workshops") as Array):
+			var ws: Object = ws_v as Object
+			if ws == null:
+				continue
+			var oa: Array = ws.get("owner_account") as Array
+			if oa.size() >= 2 and String(oa[0]) == "player" and String(oa[1]) == _player_id:
+				continue
+			var wid: String = String(ws.get("workshop_id"))
+			var q: Dictionary = _world.quote_workshop_acquisition(buyer_ref, city_id, wid)
+			out.append(_format_acq_quote_dict(city_id, "workshop", wid, q, sim, has_live))
+	else:
+		for hb_v in (sim.call("housing_buildings") as Array):
+			var hb: Object = hb_v as Object
+			if hb == null:
+				continue
+			var hoa: Array = hb.get("owner_account") as Array
+			if hoa.size() >= 2 and String(hoa[0]) == "player" and String(hoa[1]) == _player_id:
+				continue
+			var bid: String = String(hb.get("building_id"))
+			var qh: Dictionary = _world.quote_housing_acquisition(buyer_ref, city_id, bid)
+			out.append(_format_acq_quote_dict(city_id, "housing", bid, qh, sim, has_live))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var da: bool = bool(a.get("is_distressed", false))
+		var db: bool = bool(b.get("is_distressed", false))
+		if da != db:
+			return da
+		var pa: bool = bool(a.get("is_public_owner", false))
+		var pb: bool = bool(b.get("is_public_owner", false))
+		if pa != pb:
+			return pa
+		var pr_a: int = int(a.get("final_price_raw", 0))
+		var pr_b: int = int(b.get("final_price_raw", 0))
+		if pr_a != pr_b:
+			return pr_a < pr_b
+		return String(a.get("target_id", "")) < String(b.get("target_id", ""))
+	)
+	return out
+
+
+func execute_property_acquisition(city_id: String, property_kind: String, target_id: String) -> Dictionary:
+	var preview: Dictionary = inspect_property_acquisition(city_id, property_kind, target_id)
+	if not bool(preview.get("ok", false)):
+		return preview
+	if not bool(preview.get("can_acquire", false)):
+		return {
+			"ok": false,
+			"error": String(preview.get("reject_reason", "cannot_acquire")),
+			"message": String(preview.get("reject_reason_zh", "暫不符合收購條件")),
+			"quote": preview,
+		}
+	var buyer_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], _player_id]
+	var res: Dictionary = (
+		_world.execute_workshop_acquisition(buyer_ref, city_id, target_id)
+		if property_kind == "workshop"
+		else _world.execute_housing_acquisition(buyer_ref, city_id, target_id)
+	)
+	if bool(res.get("ok", false)):
+		var price_txt: String = "%s 兩" % format_money_raw(int(res.get("final_price_raw", 0)), HUD_SILVER_DECIMALS)
+		res["message"] = "已斥資 %s 完成過戶：%s" % [price_txt, String(preview.get("title_zh", "產業"))]
+		res["title_zh"] = String(preview.get("title_zh", "產業"))
+		res["final_price_text"] = price_txt
+	else:
+		var err_c: String = String(res.get("error", ""))
+		res["message"] = _acq_reject_reason_zh(err_c, int(preview.get("cooldown_remaining_days", 0)))
+	return res
+
+
