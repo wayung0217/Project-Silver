@@ -1740,3 +1740,35 @@
 - **首輪 `g25` 除錯**：修正 `_bundle["consumption"]` 以 int enum 為鍵（導入 `_class_table`）、`player_flagship_id` 與 `get_market_trade_modal` 測試 API 名稱差異後，`220 checks, 0 failures`。
 - **已知既有範圍外細節**：`godot/ui/world_map/accounting_modal.gd:1077`（`GAZETTE_COLUMNS`）仍沿用舊欄名「中產／精英／富人」，本次未跨範圍更動（`g12` 已通過）；`livelihood_ui_helper.gd` 實測 `507` 行（略高於 `500` 行目標，保留可讀性未硬切）；本次於 `player_housing_modal.gd` 修改後未重跑全套 `g25`（僅複檢 `player_housing` 視覺閘門，該文案未涉邏輯）。
 - **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未受改動影響之其餘 Godot 無頭回歸測試與完整 CI 工作流程，交由本次收官 `git push` 後之 GitHub Actions 把關。
+
+## 2026-12-25｜G26-Three-Tier-Maritime-Base-And-Rival-Setup（三層海貿底座、宿敵開局三維度自訂、四階層正名與坊廂產籍）
+
+### 完成內容
+- **四階層顯示名全遊戲統一**：底層英文鍵（`poor / middle / elite / rich`）不動，顯示層統一改為 **`平民 ／ 中產 ／ 精英 ／ 富人`**（涵蓋 `game_session.gd`、`livelihood_ui_helper.gd`、`player_housing_modal.gd`、`accounting_modal.gd` 海疆港誌 `GAZETTE_COLUMNS` 表頭與 `g25` 煙霧測試）。
+- **第一層陸上底座校準**：`data/economy_rules.json` 新增 `city_expansion.lord_allow_higher_tier_workshops: false`、`lord_fallback_housing_occupancy_ratio: "0.90"`（雙端 `city_expansion.py/.gd` 1:1 實作，停建高階加工廠且行商在建住宅時暫緩搶建公屋）；住宅租金校準為 `0.10 / 0.12 / 0.14 / 0.16` 兩/人·日，地租為內城 `3.00`／外城 `1.80`／郊區 `1.00` 兩/棟·日（40 床基準靜態回本期收斂至約 `2.0～2.85` 年）。
+- **第二層與第三層名單拆分與雙端獨立新模組**：
+  - `data/world_map.json` 重構為 **13 支雙港點對點官督民生小漕船**（`30,000` 兩、`shachuan`、`official_staple`）＋ **12 家傳奇宿敵商號池**（`20,000` 兩、`niaochuan`、`rival_tycoon`、四大流派各 3 家，字號對齊 `npc_merchant_name_pool.json`）。
+  - 新增獨立模組 `official_staple_service.py/.gd`（O(1) 兩港民生擺渡、繞過 `trader_ai`、終身零擴編、排除於 `PolityGovernance` 之外）與 `rival_fleet_evolver.py/.gd`（確定性均衡抽選 `4/6/8/12` 家、三檔起跑家底與侵略性、30 日雙軌造船、五商船多樣化與不拖速護航）。船型名單與流派偏好矩陣全數集中於 `data/economy_rules.json#rival_tycoon`，零硬編碼船型 ID。
+- **三大前端介面升級**：
+  - `new_game_setup_modal.gd`：新增「同行競爭格局」三組古雅器物分段按鈕（同行字號 `4/6/8/12` 預設 `8`、同行家底 `humble/steady/wealthy` 預設 `humble`、商戰風氣 `gentle/standard/cutthroat` 預設 `standard`，零原生 `OptionButton`、零現代術語、`14px` 互動字級）。
+  - `yamen_treasury_modal.gd`：「城主私庫」正式更名為 **`民間坊廂產籍`**（副標：`本地庶民農坊與民居結餘`），並同步更新四帳說明文字。
+  - `accounting_modal.gd` ＋ `game_session.gd`：「天下商號榜」自動過濾 13 支官督民生漕船，僅顯示玩家本號與本局登場之 `4～12` 家傳奇宿敵（共 `5～13` 列）。
+- **其他同期修整**：`run_l3b_long_horizon.py`、`run_l3a_baseline.py`、`run_l4a_diagnostic.py`、`l4b2_report_helpers.py` 改讀活性商號／即時船隊與動態 `created_tick`；`new_game_setup` 按鈕字級 `14px`、`livelihood_ui_helper`「缺貨下滑／跌落」改為「匱乏下滑／跌落」、`city_info_modal` 警示紅統一採官方色票 `#9A2B22`；新增 `tests/test_official_staple_and_rival_evolver.py` 與 `godot/tests/g26_three_tier_maritime_and_rival_setup_smoke.gd`；**`0` 張新增 PNG**（維持 `351 / 351`），`docs/reports/**` 與 `.github/**` **`0` 修改**。
+
+### 本地已驗證項目
+- **3 年期（`1,080` 天，Seed 42，白手起家 `20,000` 兩）無頭壓測**：
+  - `4` 家宿敵：金錢／會計現金／坊廂雙分部誤差 **`0 raw`**，官督 `13` 隊（`600` 航次、`2,655,512.0` 單位、`0` 商引積分），零人口崩盤（總人口 `4,867`；`naha 41/41, brunei 53/53, batavia 238/51, aceh 112/112, yazhou 86/86, dengzhou 56/56`），宿敵擴至 `8` 隊（軌道 A `1` 單／軌道 B `4` 單／新成軍 `4` 隊；下單 `shachuan:2, fuchuan:1, galleon:1, guangchuan:1` 加起始 `niaochuan:4`）。
+  - `8` 家宿敵：全誤差 **`0 raw`**，官督 `13` 隊（`603` 航次、`2,000,566.0` 單位、`0` 商引積分），零人口崩盤（總人口 `6,714`；`naha 56/45, brunei 67/48, batavia 194/56, aceh 205/112, yazhou 199/112, dengzhou 54/54`），宿敵擴至 `20` 隊 `21` 船（軌道 A `6` 單／軌道 B `10` 單／新成軍 `12` 隊；實存 `niaochuan:8, shachuan:5, fuchuan:3, galleon:3, guangchuan:1`，另海戰生擒 `lancaran:1`）。
+  - `12` 家宿敵：全誤差 **`0 raw`**，官督 `13` 隊（`604` 航次、`1,582,848.0` 單位、`0` 商引積分），零人口崩盤（總人口 `9,709`；`naha 45/45, brunei 55/52, batavia 176/70, aceh 145/112, yazhou 439/110, dengzhou 443/51`），宿敵擴至 `52` 隊 `60` 船（軌道 A `17` 單／軌道 B `29` 單／新成軍 `40` 隊；實存 `niaochuan:12, shachuan:13, galleon:13, fuchuan:8, guangchuan:7`，另海戰生擒 `lancaran:7`）。
+- **Python 測試與黃金基準**：全套 `pytest` 原跑 `324/332`，更新 8 項舊名單常數／`trader_records`／FIFO 對帳排除官船後，8 項全數重跑通過；`gen_godot_golden.py --check` 通過（`31` 份）；`golden_runner.gd` 通過（**`404,380` 項檢查、`0 diff`**）。
+- **靜態、零浮點與資產對帳**：`check_strict_json.gd` PASS（`20/20`）；`data/*.json` 與 `godot/**/config/*.json` 零浮點 `0` 違規；GDScript 禁三引號／自繼承 `0` 違規；`ui_asset_and_code_audit.py` 維持 **`351 / 351` 張 PNG**、`missing_import_count: 0`。
+- **Godot 無頭回歸**：`g26`（`1,206 checks`）、`g25`（`221 checks`）、`g20`、`g18`（Day 30 `1.33 MB` / `197.62 ms`, Day 60 `1.40 MB` / `1.06x`）、`g12`（`160/160`）、`g7c_batch2`、`g6b_batch1`（10 天逐位元 `0 raw`）全數 PASS。（`g6b_batch2`／`m6_batch1`／`m6_ui_smoke_runner.gd` 見本次收官回報。）
+- **雙解析度視覺 X 光閘門**：受影響 7 場景（`new_game_setup, yamen_treasury, accounting, city_interior, city_info, market_trade, player_housing`）× `1920x1080 / 2560x1440` × `empty / normal / stress` 首輪 `42` 張 `xray_defects=0`，`accounting / market_trade / player_housing / yamen_treasury` `24/24 PASS`；修正 `new_game_setup` 按鈕字級、`livelihood_ui_helper` 黑名單詞與 `city_info_modal` 警示紅對比後，重跑 3 場景 `18/18 PASS (6/6)`（`flat=0 / dark_hdr=0 / blacklist=0 / kv_gt3=0`），已透過 `view_file` 親眼檢視改動場景實機截圖與 `_xray.png`。
+- **踩坑紀錄**：
+  1. `test_l4b2` AST 反硬編碼檢查揭露新模組不可寫死船型 ID，已將五商船與流派偏好矩陣全數移入 `data/economy_rules.json#rival_tycoon`。
+  2. `golden_runner.gd` 揭露 `godot_golden_m5_city_expansion.py` 漏序列化 `lord_allow_higher_tier_workshops` 導致 16 項 `lord_t1_only` 差異，補齊後 `404,380` 項 `0 diff`。
+  3. `g6b_batch1` 揭露 `world.gd` 存讀檔 `_init_reusable_world_ctx()` 清掉 `official_staple_trader_ids_map`（`13 → 0`），納入初始化與還原重同步後逐位元 `0 raw`。
+  4. `g18` 揭露 `rival_fleet_evolver.gd` 漏轉 `BigFrac.from_variant()` 且漏消費 `sb.place_order/claim_order` 之 `accounting_events`，補齊後 Day 30 全紅線 `0 raw` 通過。
+  5. `run_visual_gate.sh` 揭露 `new_game_setup` 新按鈕 `13px`、`livelihood_ui_helper`「缺貨下滑／跌落」命中黑名單與 `city_info_modal` `#A63A2A` 對比 `4.48:1`，修正後 `18/18 PASS`。
+- **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 更新 `docs/REPO_MAP.md`（`411` 行）。
+- **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未改動之其餘 Godot 無頭回歸測試與長年期 CI 體檢工作流程，交由 `git push` 後之 GitHub Actions 把關。
