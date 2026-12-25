@@ -37,7 +37,7 @@ const DEFAULT_DREDGE_DAYS: int = 30
 const DEFAULT_MED_DAYS: int = 20
 const DEFAULT_LARGE_DAYS: int = 40
 const EXPECTED_CATALOG_COUNT: int = 7
-const MAX_SIM_DAYS_WAIT: int = 90
+const MAX_SIM_DAYS_WAIT: int = 120 # G26B 木材漲價後第 2 單約第 88 日料齊，留足 10 日工期與餘裕
 const OVERLOAD_TARGET_UNITS: int = 130
 
 var _failures: PackedStringArray = PackedStringArray()
@@ -597,11 +597,23 @@ func _run_all() -> void:
 	_assert_true(found_retired_row, "帳房報表 player_ledger 應顯示已重組歸檔船隊列")
 
 	# 再直接調撥單艦：從超載邊緣 2 艘的 fid 直接將 1 艘調入 fid2（自動帶走溢出貨物），不產生第三隊編號
+	if fl_obj == null or fl_obj.ships.size() < 2:
+		_assert_true(false, "直接調撥單艦前置失敗：fid 船數不足 2 艘")
+		for f_msg in _failures:
+			printerr("[FAIL] %s" % f_msg)
+		quit(1)
+		return
 	var tr_ship_id: String = String((fl_obj.ships[1] as Dictionary)["ship_id"])
 	var tr_res: Dictionary = sy_modal.transfer_ship(fid, fid2, tr_ship_id)
 	_assert_true(bool(tr_res.get("ok", false)), "同港直接調撥單艦至 fid2 應成功: %s" % String(tr_res.get("error", "")))
 	var fl2: Fleet.FleetInstance = session.world().fleet_registry().get_fleet(fid2)
 	_assert_eq_int(fl_obj.ships.size(), 1, "直接調撥後 fid 應餘 1 艘")
+	if fl2 == null:
+		_assert_true(false, "直接調撥後目標船隊 fid2 不存在（fid2=%s）" % fid2)
+		for f_msg in _failures:
+			printerr("[FAIL] %s" % f_msg)
+		quit(1)
+		return
 	_assert_eq_int(fl2.ships.size(), 2, "直接調撥後 fid2 應增為 2 艘")
 	_assert_true(fl2.cargo_hold.has_active_cargo(), "直接調撥單艦應自動平衡溢出貨物至目標船隊 fid2")
 

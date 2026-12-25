@@ -606,13 +606,19 @@ func _run_all() -> void:
 		var rem_sites: Array = session.build_player_workshop_data(TEST_TARGET_PORT).get("construction_sites", []) as Array
 		_assert_true(false, "桐油工坊應於 %d 天內竣工投產（sites=%s）" % [MAX_WORKSHOP_WAIT_DAYS, str(rem_sites)])
 
-	# 確保福州商棧有充足原料木材後再推進 2 個完整營業日，驗證專倉閉環投產、餘料可撐天數與累計損益
+	# 確保崖州商棧有充足原料木材後推進至少 2 個營業日（最多 14 日等待中產勞工入駐），驗證專倉閉環投產、餘料可撐天數與累計損益
 	var cur_raw_t: int = wh_fz.quantity_of("timber") / q_scale
 	if cur_raw_t < 20:
 		_buy_up_to_units(session, TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_WH, "timber", 20 - cur_raw_t)
-	for _p in range(2):
+	for _p in range(14):
 		var sd_p: Dictionary = session.step_day()
 		_assert_true(bool(sd_p.get("ok", false)), "工坊閉環生產推進不可出錯")
+		if _p >= 1:
+			var chk_g: Array = session.build_player_workshop_data(TEST_TARGET_PORT).get("workshop_groups", []) as Array
+			if not chk_g.is_empty():
+				var cg0: Dictionary = chk_g[0]
+				if int(cg0.get("warehouse_output_stock_raw", 0)) > 0 or int(cg0.get("acct_output_qty_raw", 0)) > 0:
+					break
 
 	pw_modal.refresh()
 	await process_frame

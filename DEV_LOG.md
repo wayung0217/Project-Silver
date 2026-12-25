@@ -1807,3 +1807,10 @@
 - **雙解析度視覺 X 光閘門**：`market_trade,auto_route` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **`12/12 PASS (6/6)`**（`xray_defects=0`, `flat=0(dark_hdr=0)`, `blacklist=0`, `kv_gt3=0`, `偏色=0.00%`）；已透過 `view_file` 親眼檢視實機截圖與 `_xray.png`，確認全品項顯示純整數 **`1 格/件`** 無 `.0` 殘留。
 - **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（`411` 行）。
 - **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未改動之其餘 Godot 無頭回歸測試、以及長年期體檢 CI 工作流程，交由本次 `git push` 後之 GitHub Actions 把關。
+
+### 補記（CI `fast-ui-smoke` 修復與全 10 支本地驗證）
+- 首推雲端 CI（run `51722349329`／`51722349409`）共 `5/6` 通過（含 `Godot CI`、靜態契約、`golden-and-unified`、`saveload-and-stability` 與 `22 場景 132 張` 視覺大滿貫），僅 `fast-ui-smoke` 於 `g7a_batch2_shipyard_ui_smoke.gd:605` 因 `fl2 == null` 撞上未處理 `SCRIPT ERROR` 掛死至 `20m` 逾時取消。
+- **本地診斷根因（均非宿敵塞滿船塢，未更動 `rival_fleet_evolver.py/.gd` 或黃金檔）**：
+  1. `g7a_batch2_shipyard_ui_smoke.gd`：寧波僅有玩家自身 3 張單（`000001` 已撤、`000002` Day 42 竣工、`000003` Day 88 料齊開工 → Day 97 達舊 `90` 日上限時僅剩 `remaining_build_days = 1`）。已將 `MAX_SIM_DAYS_WAIT` 調升為 `120` 日，並於 `fl_obj`／`fl2` 補上空值防護與提早輸出失敗後 `quit(1)`，防堵無頭掛死。
+  2. `g7b_batch2_industry_warehouse_ui_smoke.gd`（補跑未執行到的後 5 支時攔截）：崖州第 28 日中產人口 `61` 人，原有 2 間城主桐油工坊已滿編 `30+30=60` 人，玩家新建桐油工坊剛竣工時 `active_workers_sum = 0`，固定等 `2` 個營業日尚未產出成品。已改為等待至少 `2` 日、最多 `14` 日（產出即停），未弱化任何斷言。
+- **本地驗證結果**：`fast-ui-smoke` 全 10 支測試現已全數通過（`m6_batch1`、`m6_batch2`、`m6_batch3`、`g6b_batch2` 於 CI 通過；`g7b_batch3`、`g7c_batch3`、`g9b_batch3`、`g9b_dev_naval_sandbox`、`g7a_batch2`、`g7b_batch2` 於本地通過），本次未更動核心模擬、資料檔與黃金基準。
