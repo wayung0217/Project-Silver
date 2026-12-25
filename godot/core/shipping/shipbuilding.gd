@@ -829,8 +829,13 @@ func inspect_shipyard(port_id: String, harbor_depth: String) -> Dictionary:
 	}
 
 
-## 依船型、船廠費率與 active_goods 動態試算報價、工期與兩類材料清單；失敗回傳空字典並設錯誤。
-func quote_order(port_id: String, ship_type_id: String, harbor_depth: String) -> Dictionary:
+## 依船型、船廠費率、商首現金費折扣與 active_goods 動態試算報價、工期與兩類材料清單；失敗回傳空字典並設錯誤。
+func quote_order(
+		port_id: String,
+		ship_type_id: String,
+		harbor_depth: String,
+		is_governor_priority: bool = false,
+		cash_fee_multiplier: Variant = null) -> Dictionary:
 	Int128Math.clear_error()
 	var fac: Dictionary = facility_of(port_id)
 	if fac.is_empty():
@@ -838,19 +843,29 @@ func quote_order(port_id: String, ship_type_id: String, harbor_depth: String) ->
 	if not _ship_types.has(ship_type_id):
 		Int128Math._fail(ERR_KEY)
 		return {}
+	var mult_bf: Array = BigFrac.one()
+	if cash_fee_multiplier != null:
+		mult_bf = BigFrac.from_variant(cash_fee_multiplier)
+		if mult_bf.is_empty() or not BigFrac.is_valid(mult_bf) or BigFrac.sign_of(mult_bf) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
 	var st: Dictionary = _ship_types[ship_type_id]
 	var elig: Dictionary = check_eligibility(port_id, ship_type_id, harbor_depth)
 	if not elig.get("ok", false):
 		return {}
 
 	var eff_ref_bf: Array = BigFrac.from_int_frac(st["effective_reference_price"])
+	var price_bf: Array = BigFrac.mul(eff_ref_bf, fac["price_multiplier"])
+	if cash_fee_multiplier != null:
+		price_bf = BigFrac.mul(price_bf, mult_bf)
 	var prepaid_raw: int = Pricing.big_frac_to_money_raw(
-		BigFrac.mul(eff_ref_bf, fac["price_multiplier"]),
+		price_bf,
 		_money_scale,
 		FixedPoint.MoneyRounding.CITY_RECEIVES)
 	if Int128Math.last_error != "":
 		return {}
 
+	var _unused_gov_prio: bool = is_governor_priority
 	var eff_days: int = 0
 	if int(st["build_days"]) >= MIN_DAYS:
 		eff_days = maxi(MIN_DAYS, BigFrac.ceil_int(BigFrac.div(BigFrac.from_int(st["build_days"]), fac["speed_multiplier"])))
@@ -930,7 +945,9 @@ func place_order(
 		target_fleet_id: Variant = null,
 		approved_day: Variant = null,
 		enforce_concurrent_limits: bool = false,
-		max_ships_per_fleet: Variant = null) -> Dictionary:
+		max_ships_per_fleet: Variant = null,
+		is_governor_priority: bool = false,
+		cash_fee_multiplier: Variant = null) -> Dictionary:
 	Int128Math.clear_error()
 	if not _config["enabled"]:
 		return _fail_dict(ERR_RUNTIME)
@@ -944,7 +961,7 @@ func place_order(
 	if fac.is_empty():
 		return _fail_state()
 	var harbor_depth: String = _resolve_harbor_depth(world_ctx, port_id)
-	var quote: Dictionary = quote_order(port_id, ship_type_id, harbor_depth)
+	var quote: Dictionary = quote_order(port_id, ship_type_id, harbor_depth, is_governor_priority, cash_fee_multiplier)
 	if quote.is_empty():
 		return _fail_state()
 	if not quote["eligible"]:
@@ -1058,6 +1075,7 @@ func place_order(
 		"last_arrival_good_id": null,
 		"unactivated_materials": quote["unactivated_materials"],
 		"buy_order_ids_by_good": {},
+		"is_governor_priority": is_governor_priority,
 		"has_escalated_buy_order": false,
 		"ready_for_slipway_seq": null,
 		"claimed_ship_id": null,
@@ -1302,6 +1320,10 @@ func _enter_building(order: Dictionary, world_ctx: Dictionary, current_day: int,
 
 
 static func _slipway_wait_less(a: Dictionary, b: Dictionary) -> bool:
+	var pa: bool = bool(a.get("is_governor_priority", false))
+	var pb: bool = bool(b.get("is_governor_priority", false))
+	if pa != pb:
+		return pa
 	var sa: int = int(a["ready_for_slipway_seq"]) if a["ready_for_slipway_seq"] != null else int(a["created_seq"])
 	var sb: int = int(b["ready_for_slipway_seq"]) if b["ready_for_slipway_seq"] != null else int(b["created_seq"])
 	if sa != sb:
@@ -1926,6 +1948,10 @@ func export_save_state() -> Dictionary:
 
 func restore_save_state(st: Dictionary) -> Dictionary:
 	_orders = (st["orders"] as Dictionary).duplicate(true)
+	for oid in _orders:
+		var o_d: Dictionary = _orders[oid]
+		if not o_d.has("is_governor_priority"):
+			o_d["is_governor_priority"] = false
 	_orders_by_port = (st["orders_by_port"] as Dictionary).duplicate(true)
 	_pending_order_ids = (st["pending_order_ids"] as Array).duplicate(true)
 	_next_order_seq = int(st["next_order_seq"])

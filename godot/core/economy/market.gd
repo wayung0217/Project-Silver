@@ -100,6 +100,18 @@ func polity_governance() -> Variant:
 	return _polity_governance
 
 
+## 動態調整本城基礎貿易稅率（合法範圍 0%～20%）。
+func set_trade_tax_rate(new_rate: PackedInt64Array) -> Dictionary:
+	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0:
+		Int128Math._fail(ERR_VALUE)
+		return {"ok": false, "error": ERR_VALUE}
+	if IntFrac.cmp(new_rate, IntFrac.make(1, 5)) > 0:
+		Int128Math._fail(ERR_VALUE)
+		return {"ok": false, "error": ERR_VALUE}
+	trade_tax_rate = new_rate.duplicate()
+	return {"ok": true, "trade_tax_rate": trade_tax_rate.duplicate()}
+
+
 ## 建立市場（對應 Python CityMarket.__init__）；驗證失敗回傳 null 並設 ValueError。
 ## p_city_tax_idx 為 -1 代表未指定（沿用城市帳戶）；p_pricing_reference_rate 為 null 代表沿用每日消耗量。
 static func create(p_city_id: String, p_ledger: Ledger, p_city_idx: int, p_city_tax_idx: int, p_gov_idx: int, p_city_warehouse: Warehouse, p_price_model: Pricing, p_trade_tax_rate: PackedInt64Array, p_daily_consumption: Dictionary, p_specialty_goods: Dictionary, p_pricing_reference_rate: Variant, p_city_trade_tax_share: PackedInt64Array):
@@ -361,6 +373,9 @@ func _record_market_tax_contribution(counterparty_idx: int, trade_amount_raw: in
 	if _polity_governance == null or not bool((_polity_governance as Object).call("enabled")):
 		return
 	if trade_amount_raw <= 0:
+		return
+	var eff_rate: PackedInt64Array = effective_trade_tax_rate(counterparty_idx)
+	if eff_rate.is_empty() or IntFrac.sign(eff_rate) <= 0:
 		return
 	var base_tax_raw: int = FixedPoint.money_apply_rate(
 		trade_amount_raw, trade_tax_rate[NUM], trade_tax_rate[DEN], FixedPoint.MoneyRounding.CITY_RECEIVES

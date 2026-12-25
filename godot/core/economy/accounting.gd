@@ -82,6 +82,7 @@ const EVENT_COMBAT_CARGO_LOSS: String = "record_combat_cargo_loss"
 const EVENT_NAVAL_BOUNTY: String = "record_naval_bounty"
 const EVENT_RETIRE_FLEET_BUCKET: String = "retire_fleet_bucket"
 const EVENT_PROPERTY_ACQUISITION: String = "record_property_acquisition"
+const EVENT_GOVERNOR_DIVIDEND: String = "record_governor_dividend"
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -269,6 +270,7 @@ class PnLBucket:
 	var combat_cargo_loss_raw: int = 0
 	var naval_bounty_income_raw: int = 0
 	var property_disposal_income_raw: int = 0
+	var governor_dividend_income_raw: int = 0
 
 	func total_revenue_raw() -> int:
 		return (
@@ -351,6 +353,7 @@ class PnLBucket:
 			or combat_cargo_loss_raw != 0
 			or naval_bounty_income_raw != 0
 			or property_disposal_income_raw != 0
+			or governor_dividend_income_raw != 0
 		)
 
 	func add_from(other: PnLBucket) -> void:
@@ -383,6 +386,7 @@ class PnLBucket:
 		combat_cargo_loss_raw += other.combat_cargo_loss_raw
 		naval_bounty_income_raw += other.naval_bounty_income_raw
 		property_disposal_income_raw += other.property_disposal_income_raw
+		governor_dividend_income_raw += other.governor_dividend_income_raw
 
 	func copy_bucket() -> PnLBucket:
 		var out: PnLBucket = PnLBucket.new()
@@ -419,6 +423,7 @@ class PnLBucket:
 		combat_cargo_loss_raw = 0
 		naval_bounty_income_raw = 0
 		property_disposal_income_raw = 0
+		governor_dividend_income_raw = 0
 
 	func to_exact_dict(money_scale: int, include_extended: bool = false) -> Dictionary:
 		var gm: Array = gross_margin_ratio_big()
@@ -486,6 +491,8 @@ class PnLBucket:
 		if include_extended or capex_property_acquisition_raw != 0 or property_disposal_income_raw != 0:
 			payload["capex_property_acquisition_raw"] = capex_property_acquisition_raw
 			payload["property_disposal_income_raw"] = property_disposal_income_raw
+		if include_extended or governor_dividend_income_raw != 0:
+			payload["governor_dividend_income_raw"] = governor_dividend_income_raw
 		return payload
 
 	func export_save_state() -> Dictionary:
@@ -519,6 +526,7 @@ class PnLBucket:
 			"combat_cargo_loss_raw": combat_cargo_loss_raw,
 			"naval_bounty_income_raw": naval_bounty_income_raw,
 			"property_disposal_income_raw": property_disposal_income_raw,
+			"governor_dividend_income_raw": governor_dividend_income_raw,
 		}
 
 	static func restore_save_state(st: Dictionary) -> PnLBucket:
@@ -552,6 +560,7 @@ class PnLBucket:
 		b.combat_cargo_loss_raw = int(st.get("combat_cargo_loss_raw", 0))
 		b.naval_bounty_income_raw = int(st.get("naval_bounty_income_raw", 0))
 		b.property_disposal_income_raw = int(st.get("property_disposal_income_raw", 0))
+		b.governor_dividend_income_raw = int(st.get("governor_dividend_income_raw", 0))
 		return b
 
 
@@ -1177,6 +1186,9 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_PROPERTY_ACQUISITION:
 		record_property_acquisition(ev["buyer_account"], ev["seller_account"], int(ev["amount_raw"]))
 		return {"ok": true}
+	if kind == EVENT_GOVERNOR_DIVIDEND:
+		record_governor_dividend(ev["treasury_account"], ev["governor_account"], int(ev["amount_raw"]))
+		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
 
@@ -1681,6 +1693,26 @@ func record_property_acquisition(
 		if s_nf != null:
 			(s_nf as PnLBucket).non_operating_net_raw += amount_raw
 			(s_nf as PnLBucket).property_disposal_income_raw += amount_raw
+
+
+func record_governor_dividend(
+		treasury_account: Variant,
+		governor_account: Variant,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var treas_p: Dictionary = _parse_acct_ref(treasury_account)
+	if not treas_p.is_empty() and String(treas_p["type"]) != ACCT_MARS_POOL:
+		_acct_bucket_parsed(treas_p).non_operating_expense_raw += amount_raw
+	var gov_p: Dictionary = _parse_acct_ref(governor_account)
+	if not gov_p.is_empty() and String(gov_p["type"]) != ACCT_MARS_POOL:
+		var gb: PnLBucket = _acct_bucket_parsed(gov_p)
+		gb.non_operating_net_raw += amount_raw
+		gb.governor_dividend_income_raw += amount_raw
+		var g_nf: Variant = _non_fleet_bucket_parsed(gov_p)
+		if g_nf != null:
+			(g_nf as PnLBucket).non_operating_net_raw += amount_raw
+			(g_nf as PnLBucket).governor_dividend_income_raw += amount_raw
 
 
 func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:

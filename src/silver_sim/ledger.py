@@ -63,6 +63,7 @@ class MoneyFlowCategory(str, Enum):
     PIRATE_RANSOM = "pirate_ransom"  # 海戰破財議和買路銀：PLAYER / TRADER -> MARS_POOL
     NAVAL_BOUNTY = "naval_bounty"  # 剿匪賞銀（零印鈔實支）：所屬通商圈 GOV -> PLAYER / TRADER
     PROPERTY_ACQUISITION = "property_acquisition"  # 建築產權併購價款（買方 -> 原業主，禁收購 PLAYER）
+    GOVERNOR_DIVIDEND = "governor_dividend"  # 特許商首／總督轄港稅租分紅：市政公庫 -> 現任商首私庫
 
 
 class ExpenseNature(str, Enum):
@@ -265,6 +266,10 @@ _ALLOWED_FLOWS: dict[
                 AccountType.TRADER,
             }
         ),
+    ),
+    MoneyFlowCategory.GOVERNOR_DIVIDEND: (
+        frozenset({AccountType.CITY_TREASURY, AccountType.CITY}),
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
     ),
 }
 
