@@ -1580,6 +1580,7 @@ class MultiCityWorld:
             self._polity_governance.run_famine_accountability_check(self, day_index)
             self._polity_governance.settle_daily_governor_dividends(self, day_index)
             self._polity_governance.run_governor_review(self, day_index)
+            self._polity_governance.run_ai_governor_policy_review(self, day_index)
             self._polity_governance.run_ai_governor_upgrades(self, day_index)
         if (
             self._official_procurement_engine is not None

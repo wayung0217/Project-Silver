@@ -8,6 +8,7 @@ const BigFrac = preload("res://core/num/big_frac.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
 const Pricing = preload("res://core/economy/pricing.gd")
 const BuyOrders = preload("res://core/economy/buy_orders.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
@@ -55,6 +56,13 @@ var _city_last_day_dividend_raw: Dictionary = {}
 var _account_total_dividend_raw: Dictionary = {}
 var _last_policy_change_day: Dictionary = {}
 var _policy_cooldown_exempt: Dictionary = {}
+var _window_city_tax_raw: Dictionary = {}
+var _prev_window_city_tax_raw: Dictionary = {}
+var _prev_tariff_rate: Dictionary = {}
+var _laffer_cooldown_windows: Dictionary = {}
+var _window_days_elapsed: Dictionary = {}
+var _window_contrib_delta_raw: Dictionary = {}
+var _ai_policy_history: Array = []
 
 
 static func _bf(v: Variant) -> Array:
@@ -393,6 +401,7 @@ func record_contribution(city_id: String, acct_ref: Array, base_tax_equiv_raw: i
 	_circle_standing_raw[c_key] = int(_circle_standing_raw.get(c_key, 0)) + delta_raw
 	var p_key: String = _pair_key(acct_ref, city_id)
 	_port_contribution_raw[p_key] = int(_port_contribution_raw.get(p_key, 0)) + delta_raw
+	_window_contrib_delta_raw[p_key] = int(_window_contrib_delta_raw.get(p_key, 0)) + delta_raw
 	return delta_raw
 
 
@@ -638,6 +647,7 @@ func record_daily_city_tax(city_id: String, amount_raw: int) -> void:
 	if not enabled() or amount_raw <= 0:
 		return
 	_today_city_tax_raw[city_id] = int(_today_city_tax_raw.get(city_id, 0)) + amount_raw
+	_window_city_tax_raw[city_id] = int(_window_city_tax_raw.get(city_id, 0)) + amount_raw
 
 
 func record_daily_land_rent(city_id: String, amount_raw: int) -> void:
@@ -840,12 +850,18 @@ func run_governor_review(world_ctx: Dictionary, day_index: int) -> Array:
 			_governor_term_dividend_raw[cid] = 0
 			_last_policy_change_day.erase(cid)
 			_policy_cooldown_exempt[cid] = false
+			_prev_tariff_rate.erase(cid)
+			_prev_window_city_tax_raw.erase(cid)
+			_laffer_cooldown_windows.erase(cid)
 		else:
 			var cur_non_gov_mult: Array = _bf(sim.call("non_governor_workshop_land_rent_mult"))
 			sim.call("set_governor_land_rent_policy", winner, self_mult_bf, cur_non_gov_mult)
 			if not _acct_eq(prev_gov, winner):
 				_governor_term_dividend_raw[cid] = 0
 				_policy_cooldown_exempt[cid] = true
+				_prev_tariff_rate.erase(cid)
+				_prev_window_city_tax_raw.erase(cid)
+				_laffer_cooldown_windows.erase(cid)
 		var rec: Dictionary = {
 			"day_index": day_index,
 			"city_id": cid,
@@ -1129,6 +1145,323 @@ func run_ai_governor_upgrades(world_ctx: Dictionary, day_index: int) -> Array:
 	return started
 
 
+func _is_policy_reelection_safe(
+	gov_contrib_raw: int,
+	gov_vel: Array,
+	d_rem: int,
+	rivals: Array,
+	contrib_by_acct: Dictionary,
+	vel_by_acct: Dictionary,
+	base_lr: Dictionary,
+	cur_ws_mult: Array,
+	cur_tau: Array,
+	cand_ws_mult: Array,
+	cand_tau: Array,
+	w_lr: Array
+) -> bool:
+	var d_rem_bf: Array = BigFrac.from_int(d_rem)
+	var gov_proj: Array = BigFrac.add(BigFrac.from_int(gov_contrib_raw), BigFrac.mul(gov_vel, d_rem_bf))
+	var b_zero: Array = BigFrac.zero()
+	var cur_tau_pos: bool = BigFrac.sign_of(cur_tau) > 0
+	for r_v in rivals:
+		var r_arr: Array = r_v
+		var rk: String = _acct_key(r_arr)
+		var r_contrib: Array = BigFrac.from_int(int(contrib_by_acct.get(rk, 0)))
+		var r_vel: Array = vel_by_acct.get(rk, b_zero) as Array
+		var br_entry: Dictionary = base_lr.get(rk, {}) as Dictionary
+		var ws_b: Array = BigFrac.from_int(int(br_entry.get("ws_base_raw", 0)))
+		var h_b: Array = BigFrac.from_int(int(br_entry.get("housing_base_raw", 0)))
+		var ws_lr_cur: Array = BigFrac.mul(BigFrac.mul(ws_b, cur_ws_mult), w_lr)
+		var h_lr_cur: Array = BigFrac.mul(h_b, w_lr)
+		var non_lr_cur: Array = BigFrac.sub(BigFrac.sub(r_vel, ws_lr_cur), h_lr_cur)
+		if BigFrac.sign_of(non_lr_cur) < 0:
+			non_lr_cur = b_zero
+		var ws_lr_new: Array = BigFrac.mul(BigFrac.mul(ws_b, cand_ws_mult), w_lr)
+		var non_lr_new: Array = BigFrac.div(BigFrac.mul(non_lr_cur, cand_tau), cur_tau) if cur_tau_pos else non_lr_cur
+		var r_vel_new: Array = BigFrac.add(BigFrac.add(h_lr_cur, ws_lr_new), non_lr_new)
+		var r_proj: Array = BigFrac.add(r_contrib, BigFrac.mul(r_vel_new, d_rem_bf))
+		if BigFrac.cmp(gov_proj, r_proj) <= 0:
+			return false
+	return true
+
+
+func _clear_window_contrib_for_city(city_id: String) -> void:
+	var suffix: String = KEY_SEP + city_id
+	var to_del: Array = []
+	for k_v in _window_contrib_delta_raw:
+		var ks: String = String(k_v)
+		if ks.ends_with(suffix):
+			to_del.append(ks)
+	for kd in to_del:
+		_window_contrib_delta_raw.erase(kd)
+
+
+func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Array:
+	if not enabled():
+		return []
+	var pol_interval: int = maxi(1, int(_config.get("governor_policy_review_interval_days", 15)))
+	var rev_interval: int = maxi(1, int(_config.get("governor_review_interval_days", 180)))
+	var rem_mod: int = day_index % rev_interval
+	var d_rem: int = rev_interval if rem_mod == 0 else (rev_interval - rem_mod)
+	var tariff_opts: Array = _config["governor_tariff_options"] as Array
+	var ws_lr_opts: Array = _config["governor_workshop_land_rent_options"] as Array
+	var cw_map: Dictionary = _config["contribution_weights"] as Dictionary
+	var w_lr: Array = cw_map.get("land_rent", BigFrac.one()) as Array
+	var div_rate: Array = _config["governor_dividend_rate"] as Array
+	var self_lr_m: Array = _config["governor_self_land_rent_multiplier"] as Array
+	var b_zero: Array = BigFrac.zero()
+
+	var city_sims: Dictionary = world_ctx["city_sims"]
+	var city_ids: Array = city_sims.keys()
+	city_ids.sort()
+	var decisions: Array = []
+
+	for cid_v in city_ids:
+		var cid: String = String(cid_v)
+		if not _city_to_circle.has(cid):
+			continue
+		_window_days_elapsed[cid] = int(_window_days_elapsed.get(cid, 0)) + 1
+		var gov_v: Variant = _governors.get(cid, null)
+		if not (gov_v is Array):
+			continue
+		var gov_arr: Array = gov_v
+		if String(gov_arr[ACCT_TYPE_POS]) != "trader":
+			continue
+		var is_new_exempt: bool = bool(_policy_cooldown_exempt.get(cid, false))
+		var is_due: bool = is_new_exempt or (day_index > 0 and day_index % pol_interval == 0)
+		if not is_due:
+			continue
+		if policy_cooldown_remaining_days(cid, day_index) > 0:
+			continue
+
+		var sim: Object = city_sims[cid]
+		var mkt: Object = sim.call("market")
+		var cur_tau: Array = BigFrac.from_int_frac(mkt.get("trade_tax_rate") as PackedInt64Array)
+		var cur_ws_mult: Array = _bf(sim.call("non_governor_workshop_land_rent_mult"))
+		var cur_window_tax: int = int(_window_city_tax_raw.get(cid, 0))
+		var has_prev_tax: bool = _prev_window_city_tax_raw.has(cid)
+		var prev_window_tax: int = int(_prev_window_city_tax_raw.get(cid, 0))
+		var has_prev_tau: bool = _prev_tariff_rate.has(cid)
+		var prev_tariff: Array = (_bf(_prev_tariff_rate[cid]) if has_prev_tau else [])
+		var win_days: int = int(_window_days_elapsed.get(cid, 0))
+
+		var base_lr: Dictionary = sim.call("merchant_base_land_rent_breakdown") as Dictionary
+		var gov_key: String = _acct_key(gov_arr)
+		var rivals_map: Dictionary = {}
+		for cand_v in port_candidates(world_ctx, cid):
+			var c_acct: Array = (cand_v as Dictionary)["account"] as Array
+			var ck: String = _acct_key(c_acct)
+			if ck != gov_key:
+				rivals_map[ck] = c_acct.duplicate()
+		var wh_reg: Object = sim.call("warehouse_registry") as Object
+		if wh_reg != null:
+			for wh_v in (wh_reg.call("list_warehouses") as Array):
+				var wh: Object = wh_v
+				var ot: int = int(wh.get("owner_type"))
+				var at_str: String = ""
+				if ot == Warehouse.OwnerType.PLAYER:
+					at_str = "player"
+				elif ot == Warehouse.OwnerType.TRADER:
+					at_str = "trader"
+				else:
+					continue
+				var w_acct: Array = [at_str, String(wh.get("owner_id"))]
+				var wk: String = _acct_key(w_acct)
+				if wk != gov_key:
+					rivals_map[wk] = w_acct
+		var rival_keys: Array = rivals_map.keys()
+		rival_keys.sort()
+		var rivals: Array = []
+		for rk_v in rival_keys:
+			rivals.append(rivals_map[rk_v])
+
+		var contrib_by_acct: Dictionary = {gov_key: int(_port_contribution_raw.get(_pair_key(gov_arr, cid), 0))}
+		for r_v in rivals:
+			var r_a: Array = r_v
+			contrib_by_acct[_acct_key(r_a)] = int(_port_contribution_raw.get(_pair_key(r_a, cid), 0))
+
+		var has_win_delta: bool = false
+		var win_suffix: String = KEY_SEP + cid
+		for wdk_v in _window_contrib_delta_raw:
+			if String(wdk_v).ends_with(win_suffix) and int(_window_contrib_delta_raw[wdk_v]) > 0:
+				has_win_delta = true
+				break
+
+		var vel_by_acct: Dictionary = {}
+		var all_accts: Array = [gov_arr]
+		for r_v2 in rivals:
+			all_accts.append(r_v2)
+		for a_v in all_accts:
+			var a_arr: Array = a_v
+			var ak: String = _acct_key(a_arr)
+			if has_win_delta and win_days > 0:
+				var d_raw: int = int(_window_contrib_delta_raw.get(_pair_key(a_arr, cid), 0))
+				vel_by_acct[ak] = BigFrac.make_ints(d_raw, win_days)
+			else:
+				var br_e: Dictionary = base_lr.get(ak, {}) as Dictionary
+				var ws_b: Array = BigFrac.from_int(int(br_e.get("ws_base_raw", 0)))
+				var h_b: Array = BigFrac.from_int(int(br_e.get("housing_base_raw", 0)))
+				if ak == gov_key:
+					vel_by_acct[ak] = BigFrac.mul(BigFrac.mul(BigFrac.add(ws_b, h_b), self_lr_m), w_lr)
+				else:
+					vel_by_acct[ak] = BigFrac.mul(BigFrac.add(BigFrac.mul(ws_b, cur_ws_mult), h_b), w_lr)
+
+		# 第 2 關 — 民生與缺糧救市關
+		var sim_cfg: Dictionary = sim.call("config") as Dictionary
+		var sat_cfg: Dictionary = sim_cfg.get("satisfaction_config", sim_cfg.get("population_flow_config", {})) as Dictionary
+		var mig_thr: Array = _bf(sat_cfg.get("migration_threshold", "50"))
+		var sats: Dictionary = sim.call("satisfactions") as Dictionary
+		var poor_sat: Array = mig_thr
+		if sats.has(3):
+			poor_sat = _bf(sats[3])
+		elif sats.has("poor"):
+			poor_sat = _bf(sats["poor"])
+		var force_min_tariff: bool = BigFrac.cmp(poor_sat, mig_thr) < 0
+		if not force_min_tariff:
+			var pmodel: Object = mkt.get("price_model")
+			for sg in ["rice", "salt"]:
+				var has_g: bool = false
+				if pmodel != null:
+					var profs: Variant = pmodel.get("_profiles")
+					if profs is Dictionary:
+						has_g = (profs as Dictionary).has(sg)
+				if has_g:
+					var band: int = int(mkt.call("current_band", sg))
+					if band == Pricing.BAND_0_CRITICAL or band == Pricing.BAND_1_SHORTAGE:
+						force_min_tariff = true
+						break
+		var allowed_tariffs: Array = [tariff_opts[0]] if force_min_tariff else tariff_opts
+
+		# 第 3 關 (A) — 外商工坊地租「養・套・殺」
+		var lr_others_base: int = 0
+		for b_ak_v in base_lr:
+			if String(b_ak_v) != gov_key:
+				lr_others_base += int((base_lr[b_ak_v] as Dictionary).get("ws_base_raw", 0))
+		var gov_contrib_raw: int = int(contrib_by_acct[gov_key])
+		var gov_vel: Array = vel_by_acct[gov_key] as Array
+
+		var chosen_ws_mult: Array = ws_lr_opts[0] as Array
+		if lr_others_base > 0:
+			var safe_ws_opts: Array = []
+			for cand_m_v in ws_lr_opts:
+				var cand_m: Array = cand_m_v as Array
+				var any_ok: bool = false
+				for cand_t_v in allowed_tariffs:
+					if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, cand_m, cand_t_v as Array, w_lr):
+						any_ok = true
+						break
+				if any_ok:
+					safe_ws_opts.append(cand_m)
+			if not safe_ws_opts.is_empty():
+				var best_m: Array = safe_ws_opts[0] as Array
+				var best_rev: Array = BigFrac.mul(BigFrac.mul(div_rate, best_m), BigFrac.from_int(lr_others_base))
+				for si in range(1, safe_ws_opts.size()):
+					var sm: Array = safe_ws_opts[si] as Array
+					var srev: Array = BigFrac.mul(BigFrac.mul(div_rate, sm), BigFrac.from_int(lr_others_base))
+					var cmp_r: int = BigFrac.cmp(srev, best_rev)
+					if cmp_r > 0 or (cmp_r == 0 and BigFrac.cmp(sm, best_m) < 0):
+						best_m = sm
+						best_rev = srev
+				chosen_ws_mult = best_m
+
+		# 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」
+		var laffer_rollback: bool = false
+		var chosen_tau: Array = allowed_tariffs[0] as Array
+		if force_min_tariff:
+			chosen_tau = tariff_opts[0] as Array
+		elif (not is_new_exempt) and has_prev_tau and BigFrac.cmp(cur_tau, prev_tariff) > 0 and has_prev_tax and cur_window_tax < prev_window_tax:
+			var lower_opts: Array = []
+			for t_v in tariff_opts:
+				var t_bf: Array = t_v as Array
+				if BigFrac.cmp(t_bf, cur_tau) < 0:
+					lower_opts.append(t_bf)
+			chosen_tau = (lower_opts[lower_opts.size() - 1] as Array) if not lower_opts.is_empty() else (tariff_opts[0] as Array)
+			_laffer_cooldown_windows[cid] = 1
+			laffer_rollback = true
+		elif int(_laffer_cooldown_windows.get(cid, 0)) > 0:
+			_laffer_cooldown_windows[cid] = int(_laffer_cooldown_windows[cid]) - 1
+			var le_opts: Array = []
+			for t_v2 in allowed_tariffs:
+				var t_bf2: Array = t_v2 as Array
+				if BigFrac.cmp(t_bf2, cur_tau) <= 0:
+					le_opts.append(t_bf2)
+			var target_tau: Array = (le_opts[le_opts.size() - 1] as Array) if not le_opts.is_empty() else (allowed_tariffs[0] as Array)
+			chosen_tau = allowed_tariffs[0] as Array
+			for ri in range(le_opts.size() - 1, -1, -1):
+				var ct: Array = le_opts[ri] as Array
+				if BigFrac.cmp(ct, target_tau) <= 0 and _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, ct, w_lr):
+					chosen_tau = ct
+					break
+		else:
+			var has_non_gov_activity: bool = (cur_window_tax > 0) or (lr_others_base > 0) or (not rivals.is_empty())
+			var safe_tariffs: Array = []
+			for t_v3 in allowed_tariffs:
+				var t_bf3: Array = t_v3 as Array
+				if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, t_bf3, w_lr):
+					safe_tariffs.append(t_bf3)
+			if safe_tariffs.is_empty():
+				chosen_tau = allowed_tariffs[0] as Array
+			elif has_non_gov_activity:
+				var higher_safe: Array = []
+				var le_safe: Array = []
+				var cur_in_safe: bool = false
+				for st_v in safe_tariffs:
+					var st_bf: Array = st_v as Array
+					var c: int = BigFrac.cmp(st_bf, cur_tau)
+					if c > 0:
+						higher_safe.append(st_bf)
+					elif c == 0:
+						cur_in_safe = true
+						le_safe.append(st_bf)
+					else:
+						le_safe.append(st_bf)
+				if not higher_safe.is_empty():
+					chosen_tau = higher_safe[0] as Array
+				elif cur_in_safe:
+					chosen_tau = cur_tau
+				elif not le_safe.is_empty():
+					chosen_tau = le_safe[le_safe.size() - 1] as Array
+				else:
+					chosen_tau = safe_tariffs[0] as Array
+			else:
+				if _bf_in_list(cur_tau, allowed_tariffs):
+					chosen_tau = cur_tau
+				else:
+					chosen_tau = allowed_tariffs[int(allowed_tariffs.size() / 2)] as Array
+
+		set_governor_port_policy(world_ctx, gov_arr, cid, chosen_tau, chosen_ws_mult, day_index)
+		if is_new_exempt:
+			_prev_tariff_rate.erase(cid)
+			_prev_window_city_tax_raw.erase(cid)
+		else:
+			_prev_tariff_rate[cid] = cur_tau.duplicate(true)
+			_prev_window_city_tax_raw[cid] = cur_window_tax
+		_window_city_tax_raw[cid] = 0
+		_window_days_elapsed[cid] = 0
+		_clear_window_contrib_for_city(cid)
+
+		var drec: Dictionary = {
+			"day_index": day_index,
+			"city_id": cid,
+			"governor_account": gov_arr.duplicate(),
+			"tariff_rate": chosen_tau.duplicate(true),
+			"non_gov_workshop_land_rent_mult": chosen_ws_mult.duplicate(true),
+			"force_min_tariff": force_min_tariff,
+			"laffer_rollback": laffer_rollback,
+			"lr_others_base_raw": lr_others_base,
+			"cur_window_tax_raw": cur_window_tax,
+			"prev_window_tax_raw": (prev_window_tax if has_prev_tax else null),
+		}
+		decisions.append(drec)
+		_ai_policy_history.append(drec)
+
+	return decisions
+
+
+func ai_policy_history() -> Array:
+	return _ai_policy_history.duplicate(true)
+
+
 func export_save_state() -> Dictionary:
 	return {
 		"enabled": enabled(),
@@ -1147,6 +1480,13 @@ func export_save_state() -> Dictionary:
 		"account_total_dividend_raw": _account_total_dividend_raw.duplicate(true),
 		"last_policy_change_day": _last_policy_change_day.duplicate(true),
 		"policy_cooldown_exempt": _policy_cooldown_exempt.duplicate(true),
+		"window_city_tax_raw": _window_city_tax_raw.duplicate(true),
+		"prev_window_city_tax_raw": _prev_window_city_tax_raw.duplicate(true),
+		"prev_tariff_rate": _prev_tariff_rate.duplicate(true),
+		"laffer_cooldown_windows": _laffer_cooldown_windows.duplicate(true),
+		"window_days_elapsed": _window_days_elapsed.duplicate(true),
+		"window_contrib_delta_raw": _window_contrib_delta_raw.duplicate(true),
+		"ai_policy_history": _ai_policy_history.duplicate(true),
 	}
 
 
@@ -1173,4 +1513,11 @@ func restore_save_state(st: Variant) -> Dictionary:
 	_account_total_dividend_raw = (d.get("account_total_dividend_raw", {}) as Dictionary).duplicate(true)
 	_last_policy_change_day = (d.get("last_policy_change_day", {}) as Dictionary).duplicate(true)
 	_policy_cooldown_exempt = (d.get("policy_cooldown_exempt", {}) as Dictionary).duplicate(true)
+	_window_city_tax_raw = (d.get("window_city_tax_raw", {}) as Dictionary).duplicate(true)
+	_prev_window_city_tax_raw = (d.get("prev_window_city_tax_raw", {}) as Dictionary).duplicate(true)
+	_prev_tariff_rate = (d.get("prev_tariff_rate", {}) as Dictionary).duplicate(true)
+	_laffer_cooldown_windows = (d.get("laffer_cooldown_windows", {}) as Dictionary).duplicate(true)
+	_window_days_elapsed = (d.get("window_days_elapsed", {}) as Dictionary).duplicate(true)
+	_window_contrib_delta_raw = (d.get("window_contrib_delta_raw", {}) as Dictionary).duplicate(true)
+	_ai_policy_history = (d.get("ai_policy_history", []) as Array).duplicate(true)
 	return {"ok": true}

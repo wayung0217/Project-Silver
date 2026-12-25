@@ -3466,6 +3466,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		_polity_governance.run_famine_accountability_check(_world_ctx, day_index)
 		_polity_governance.settle_daily_governor_dividends(_world_ctx, day_index)
 		_polity_governance.run_governor_review(_world_ctx, day_index)
+		_polity_governance.run_ai_governor_policy_review(_world_ctx, day_index)
 		_polity_governance.run_ai_governor_upgrades(_world_ctx, day_index)
 	if _official_procurement_engine != null and _official_procurement_engine.enabled():
 		var op_res: Dictionary = _official_procurement_engine.run_quarterly_cycle(_world_ctx, day_index)

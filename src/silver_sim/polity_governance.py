@@ -228,6 +228,14 @@ class PolityGovernanceSystem:
         self._account_total_dividend_raw: dict[AccountId, int] = {}
         self._last_policy_change_day: dict[str, int] = {}
         self._policy_cooldown_exempt: dict[str, bool] = {}
+        # G28 Slice 2：拉弗曲線與連任安全不等式視窗追蹤
+        self._window_city_tax_raw: dict[str, int] = {}
+        self._prev_window_city_tax_raw: dict[str, int] = {}
+        self._prev_tariff_rate: dict[str, Fraction] = {}
+        self._laffer_cooldown_windows: dict[str, int] = {}
+        self._window_days_elapsed: dict[str, int] = {}
+        self._window_contrib_delta_raw: dict[tuple[AccountId, str], int] = {}
+        self._ai_policy_history: list[dict[str, object]] = []
 
     @property
     def config(self) -> PolityGovernanceConfig:
@@ -338,6 +346,7 @@ class PolityGovernanceSystem:
         self._circle_standing_raw[c_key] = self._circle_standing_raw.get(c_key, 0) + delta_raw
         p_key = (account_id, city_id)
         self._port_contribution_raw[p_key] = self._port_contribution_raw.get(p_key, 0) + delta_raw
+        self._window_contrib_delta_raw[p_key] = self._window_contrib_delta_raw.get(p_key, 0) + delta_raw
         return delta_raw
 
     def penalize_standing_points(
@@ -560,6 +569,7 @@ class PolityGovernanceSystem:
         if not self._config.enabled or amount_raw <= 0:
             return
         self._today_city_tax_raw[city_id] = self._today_city_tax_raw.get(city_id, 0) + amount_raw
+        self._window_city_tax_raw[city_id] = self._window_city_tax_raw.get(city_id, 0) + amount_raw
 
     def record_daily_land_rent(self, city_id: str, amount_raw: int) -> None:
         if not self._config.enabled or amount_raw <= 0:
@@ -749,6 +759,9 @@ class PolityGovernanceSystem:
                 self._governor_term_dividend_raw[city_id] = 0
                 self._last_policy_change_day.pop(city_id, None)
                 self._policy_cooldown_exempt[city_id] = False
+                self._prev_tariff_rate.pop(city_id, None)
+                self._prev_window_city_tax_raw.pop(city_id, None)
+                self._laffer_cooldown_windows.pop(city_id, None)
             else:
                 city.set_governor_land_rent_policy(
                     winner,
@@ -758,6 +771,9 @@ class PolityGovernanceSystem:
                 if winner != prev_gov:
                     self._governor_term_dividend_raw[city_id] = 0
                     self._policy_cooldown_exempt[city_id] = True
+                    self._prev_tariff_rate.pop(city_id, None)
+                    self._prev_window_city_tax_raw.pop(city_id, None)
+                    self._laffer_cooldown_windows.pop(city_id, None)
             rec = GovernorReviewRecord(
                 day_index=day_index,
                 city_id=city_id,
@@ -1050,3 +1066,353 @@ class PolityGovernanceSystem:
                     self.authorize_governor_port_project(world, cid, gov, candidate_pid, day_index)
                 )
         return tuple(started)
+
+    def _is_policy_reelection_safe(
+        self,
+        *,
+        gov_contrib_raw: int,
+        gov_vel: Fraction,
+        d_rem: int,
+        rivals: list[AccountId],
+        contrib_by_acct: Mapping[AccountId, int],
+        vel_by_acct: Mapping[AccountId, Fraction],
+        base_lr: Mapping[AccountId, tuple[int, int]],
+        cur_ws_mult: Fraction,
+        cur_tau: Fraction,
+        cand_ws_mult: Fraction,
+        cand_tau: Fraction,
+        w_lr: Fraction,
+    ) -> bool:
+        """第 1 關 — 內生政治連任安全不等式（純 Fraction 零浮點、零魔術數字）。"""
+        gov_proj = Fraction(gov_contrib_raw, 1) + gov_vel * d_rem
+        for rival in rivals:
+            r_contrib = Fraction(contrib_by_acct.get(rival, 0), 1)
+            r_vel = vel_by_acct.get(rival, Fraction(0, 1))
+            ws_b, h_b = base_lr.get(rival, (0, 0))
+            ws_lr_cur = Fraction(ws_b, 1) * cur_ws_mult * w_lr
+            h_lr_cur = Fraction(h_b, 1) * w_lr
+            non_lr_cur = max(Fraction(0, 1), r_vel - ws_lr_cur - h_lr_cur)
+            ws_lr_new = Fraction(ws_b, 1) * cand_ws_mult * w_lr
+            non_lr_new = (non_lr_cur * cand_tau / cur_tau) if cur_tau > 0 else non_lr_cur
+            r_vel_new = h_lr_cur + ws_lr_new + non_lr_new
+            r_proj = r_contrib + r_vel_new * d_rem
+            if gov_proj <= r_proj:
+                return False
+        return True
+
+    def _clear_window_contrib_for_city(self, city_id: str) -> None:
+        to_del = [k for k in self._window_contrib_delta_raw if k[1] == city_id]
+        for k in to_del:
+            del self._window_contrib_delta_raw[k]
+
+    def run_ai_governor_policy_review(
+        self, world: MultiCityWorld, day_index: int
+    ) -> tuple[dict[str, object], ...]:
+        """G28 Slice 2：零魔術數字 AI 商首施政決策樹（連任不等式 ＋ 缺糧救市 ＋ 養套殺地租 ＋ 實績拉弗曲線）。"""
+        if not self._config.enabled:
+            return ()
+        from silver_sim.pricing import PriceBand
+        from silver_sim.settlement import ResidentClass
+        from silver_sim.warehouse import WarehouseOwnerType
+
+        pol_interval = max(1, self._config.governor_policy_review_interval_days)
+        rev_interval = max(1, self._config.governor_review_interval_days)
+        rem_mod = day_index % rev_interval
+        d_rem = rev_interval if rem_mod == 0 else (rev_interval - rem_mod)
+        tariff_opts = tuple(sorted(self._config.governor_tariff_options))
+        ws_lr_opts = tuple(sorted(self._config.governor_workshop_land_rent_options))
+        w_lr = self._config.contribution_weights.get("land_rent", Fraction(1, 1))
+        div_rate = self._config.governor_dividend_rate
+        decisions: list[dict[str, object]] = []
+
+        for cid in world.list_city_ids():
+            if cid not in self._city_to_circle:
+                continue
+            self._window_days_elapsed[cid] = self._window_days_elapsed.get(cid, 0) + 1
+            gov = self._governors.get(cid)
+            if gov is None or gov.account_type is not AccountType.TRADER:
+                continue
+            is_new_exempt = self._policy_cooldown_exempt.get(cid, False)
+            is_due = is_new_exempt or (day_index > 0 and day_index % pol_interval == 0)
+            if not is_due:
+                continue
+            if self.policy_cooldown_remaining_days(cid, day_index) > 0:
+                continue
+
+            city = world.get_city(cid)
+            cur_tau = city.market.trade_tax_rate
+            cur_ws_mult = city.non_governor_workshop_land_rent_mult
+            cur_window_tax = self._window_city_tax_raw.get(cid, 0)
+            prev_window_tax = self._prev_window_city_tax_raw.get(cid)
+            prev_tariff = self._prev_tariff_rate.get(cid)
+            win_days = self._window_days_elapsed.get(cid, 0)
+
+            base_lr = city.merchant_base_land_rent_breakdown()
+            rivals_set: set[AccountId] = set()
+            for cand_acct, _c_raw, _c_tier in self.port_candidates(world, cid):
+                if cand_acct != gov:
+                    rivals_set.add(cand_acct)
+            for wid in city.warehouse_registry.list_warehouse_ids():
+                if wid.owner_type is WarehouseOwnerType.PLAYER:
+                    acct = AccountId(AccountType.PLAYER, wid.owner_id)
+                elif wid.owner_type is WarehouseOwnerType.TRADER:
+                    acct = AccountId(AccountType.TRADER, wid.owner_id)
+                else:
+                    continue
+                if acct != gov:
+                    rivals_set.add(acct)
+            rivals = sorted(rivals_set, key=lambda a: (a.account_type.value, a.entity_id))
+
+            contrib_by_acct: dict[AccountId, int] = {
+                gov: self._port_contribution_raw.get((gov, cid), 0)
+            }
+            for r in rivals:
+                contrib_by_acct[r] = self._port_contribution_raw.get((r, cid), 0)
+
+            has_win_delta = any(
+                k[1] == cid and v > 0 for k, v in self._window_contrib_delta_raw.items()
+            )
+            vel_by_acct: dict[AccountId, Fraction] = {}
+            all_accts = [gov, *rivals]
+            for acct in all_accts:
+                if has_win_delta and win_days > 0:
+                    vel_by_acct[acct] = Fraction(
+                        self._window_contrib_delta_raw.get((acct, cid), 0), win_days
+                    )
+                else:
+                    ws_b, h_b = base_lr.get(acct, (0, 0))
+                    if acct == gov:
+                        self_m = self._config.governor_self_land_rent_multiplier
+                        vel_by_acct[acct] = (
+                            Fraction(ws_b + h_b, 1) * self_m * w_lr
+                        )
+                    else:
+                        vel_by_acct[acct] = (
+                            Fraction(ws_b, 1) * cur_ws_mult + Fraction(h_b, 1)
+                        ) * w_lr
+
+            # 第 2 關 — 民生與缺糧救市關
+            mkt = city.market
+            mig_thr = city.config.satisfaction_config.migration_threshold
+            poor_sat = city.satisfactions.get(ResidentClass.POOR, mig_thr)
+            force_min_tariff = poor_sat < mig_thr
+            if not force_min_tariff:
+                for sg in ("rice", "salt"):
+                    if sg in mkt.price_model._profiles:  # noqa: SLF001
+                        band = mkt.current_band(sg)
+                        if band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE):
+                            force_min_tariff = True
+                            break
+            allowed_tariffs = (tariff_opts[0],) if force_min_tariff else tariff_opts
+
+            # 第 3 關 (A) — 外商工坊地租「養・套・殺」
+            lr_others_base = sum(
+                ws_b for owner, (ws_b, _h_b) in base_lr.items() if owner != gov
+            )
+            gov_contrib_raw = contrib_by_acct[gov]
+            gov_vel = vel_by_acct[gov]
+
+            if lr_others_base == 0:
+                chosen_ws_mult = ws_lr_opts[0]
+            else:
+                safe_ws_opts: list[Fraction] = []
+                for cand_m in ws_lr_opts:
+                    if any(
+                        self._is_policy_reelection_safe(
+                            gov_contrib_raw=gov_contrib_raw,
+                            gov_vel=gov_vel,
+                            d_rem=d_rem,
+                            rivals=rivals,
+                            contrib_by_acct=contrib_by_acct,
+                            vel_by_acct=vel_by_acct,
+                            base_lr=base_lr,
+                            cur_ws_mult=cur_ws_mult,
+                            cur_tau=cur_tau,
+                            cand_ws_mult=cand_m,
+                            cand_tau=cand_t,
+                            w_lr=w_lr,
+                        )
+                        for cand_t in allowed_tariffs
+                    ):
+                        safe_ws_opts.append(cand_m)
+                if safe_ws_opts:
+                    chosen_ws_mult = max(
+                        safe_ws_opts,
+                        key=lambda m: (div_rate * m * lr_others_base, -m),
+                    )
+                else:
+                    chosen_ws_mult = ws_lr_opts[0]
+
+            # 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」
+            laffer_rollback = False
+            if force_min_tariff:
+                chosen_tau = tariff_opts[0]
+            elif (
+                not is_new_exempt
+                and prev_tariff is not None
+                and cur_tau > prev_tariff
+                and prev_window_tax is not None
+                and cur_window_tax < prev_window_tax
+            ):
+                lower_opts = [t for t in tariff_opts if t < cur_tau]
+                chosen_tau = lower_opts[-1] if lower_opts else tariff_opts[0]
+                self._laffer_cooldown_windows[cid] = 1
+                laffer_rollback = True
+            elif self._laffer_cooldown_windows.get(cid, 0) > 0:
+                self._laffer_cooldown_windows[cid] = (
+                    self._laffer_cooldown_windows[cid] - 1
+                )
+                le_opts = [t for t in allowed_tariffs if t <= cur_tau]
+                target_tau = le_opts[-1] if le_opts else allowed_tariffs[0]
+                chosen_tau = allowed_tariffs[0]
+                for cand_t in reversed([t for t in allowed_tariffs if t <= target_tau]):
+                    if self._is_policy_reelection_safe(
+                        gov_contrib_raw=gov_contrib_raw,
+                        gov_vel=gov_vel,
+                        d_rem=d_rem,
+                        rivals=rivals,
+                        contrib_by_acct=contrib_by_acct,
+                        vel_by_acct=vel_by_acct,
+                        base_lr=base_lr,
+                        cur_ws_mult=cur_ws_mult,
+                        cur_tau=cur_tau,
+                        cand_ws_mult=chosen_ws_mult,
+                        cand_tau=cand_t,
+                        w_lr=w_lr,
+                    ):
+                        chosen_tau = cand_t
+                        break
+            else:
+                has_non_gov_activity = (
+                    cur_window_tax > 0 or lr_others_base > 0 or len(rivals) > 0
+                )
+                safe_tariffs = [
+                    t
+                    for t in allowed_tariffs
+                    if self._is_policy_reelection_safe(
+                        gov_contrib_raw=gov_contrib_raw,
+                        gov_vel=gov_vel,
+                        d_rem=d_rem,
+                        rivals=rivals,
+                        contrib_by_acct=contrib_by_acct,
+                        vel_by_acct=vel_by_acct,
+                        base_lr=base_lr,
+                        cur_ws_mult=cur_ws_mult,
+                        cur_tau=cur_tau,
+                        cand_ws_mult=chosen_ws_mult,
+                        cand_tau=t,
+                        w_lr=w_lr,
+                    )
+                ]
+                if not safe_tariffs:
+                    chosen_tau = allowed_tariffs[0]
+                elif has_non_gov_activity:
+                    higher_safe = [t for t in safe_tariffs if t > cur_tau]
+                    if higher_safe:
+                        chosen_tau = higher_safe[0]
+                    elif cur_tau in safe_tariffs:
+                        chosen_tau = cur_tau
+                    else:
+                        le_safe = [t for t in safe_tariffs if t <= cur_tau]
+                        chosen_tau = le_safe[-1] if le_safe else safe_tariffs[0]
+                else:
+                    if cur_tau in allowed_tariffs:
+                        chosen_tau = cur_tau
+                    else:
+                        chosen_tau = allowed_tariffs[len(allowed_tariffs) // 2]
+
+            self.set_governor_port_policy(
+                world, gov, cid, chosen_tau, chosen_ws_mult, day_index
+            )
+            if is_new_exempt:
+                self._prev_tariff_rate.pop(cid, None)
+                self._prev_window_city_tax_raw.pop(cid, None)
+            else:
+                self._prev_tariff_rate[cid] = cur_tau
+                self._prev_window_city_tax_raw[cid] = cur_window_tax
+            self._window_city_tax_raw[cid] = 0
+            self._window_days_elapsed[cid] = 0
+            self._clear_window_contrib_for_city(cid)
+
+            rec: dict[str, object] = {
+                "day_index": day_index,
+                "city_id": cid,
+                "governor_account": gov,
+                "tariff_rate": chosen_tau,
+                "non_gov_workshop_land_rent_mult": chosen_ws_mult,
+                "force_min_tariff": force_min_tariff,
+                "laffer_rollback": laffer_rollback,
+                "lr_others_base_raw": lr_others_base,
+                "cur_window_tax_raw": cur_window_tax,
+                "prev_window_tax_raw": prev_window_tax,
+            }
+            decisions.append(rec)
+            self._ai_policy_history.append(rec)
+
+        return tuple(decisions)
+
+    @property
+    def ai_policy_history(self) -> tuple[dict[str, object], ...]:
+        return tuple(self._ai_policy_history)
+
+    def export_save_state(self) -> dict[str, object]:
+        return {
+            "enabled": self._config.enabled,
+            "governors": {
+                cid: ([a.account_type.value, a.entity_id] if a is not None else None)
+                for cid, a in self._governors.items()
+            },
+            "today_city_tax_raw": dict(self._today_city_tax_raw),
+            "today_land_rent_raw": dict(self._today_land_rent_raw),
+            "governor_term_dividend_raw": dict(self._governor_term_dividend_raw),
+            "city_total_dividend_raw": dict(self._city_total_dividend_raw),
+            "city_last_day_dividend_raw": dict(self._city_last_day_dividend_raw),
+            "account_total_dividend_raw": {
+                f"{a.account_type.value}:{a.entity_id}": v
+                for a, v in self._account_total_dividend_raw.items()
+            },
+            "last_policy_change_day": dict(self._last_policy_change_day),
+            "policy_cooldown_exempt": dict(self._policy_cooldown_exempt),
+            "window_city_tax_raw": dict(self._window_city_tax_raw),
+            "prev_window_city_tax_raw": dict(self._prev_window_city_tax_raw),
+            "prev_tariff_rate": {
+                cid: f"{f.numerator}/{f.denominator}"
+                for cid, f in self._prev_tariff_rate.items()
+            },
+            "laffer_cooldown_windows": dict(self._laffer_cooldown_windows),
+            "window_days_elapsed": dict(self._window_days_elapsed),
+            "window_contrib_delta_raw": {
+                f"{a.account_type.value}:{a.entity_id}|{cid}": v
+                for (a, cid), v in self._window_contrib_delta_raw.items()
+            },
+        }
+
+    def restore_save_state(self, state: Mapping[str, object]) -> None:
+        if "enabled" in state:
+            object.__setattr__(self._config, "enabled", bool(state["enabled"]))
+        self._today_city_tax_raw = dict(state.get("today_city_tax_raw", {}))  # type: ignore[arg-type]
+        self._today_land_rent_raw = dict(state.get("today_land_rent_raw", {}))  # type: ignore[arg-type]
+        self._governor_term_dividend_raw = dict(state.get("governor_term_dividend_raw", {}))  # type: ignore[arg-type]
+        self._city_total_dividend_raw = dict(state.get("city_total_dividend_raw", {}))  # type: ignore[arg-type]
+        self._city_last_day_dividend_raw = dict(state.get("city_last_day_dividend_raw", {}))  # type: ignore[arg-type]
+        self._last_policy_change_day = dict(state.get("last_policy_change_day", {}))  # type: ignore[arg-type]
+        self._policy_cooldown_exempt = dict(state.get("policy_cooldown_exempt", {}))  # type: ignore[arg-type]
+        self._window_city_tax_raw = dict(state.get("window_city_tax_raw", {}))  # type: ignore[arg-type]
+        self._prev_window_city_tax_raw = dict(state.get("prev_window_city_tax_raw", {}))  # type: ignore[arg-type]
+        self._prev_tariff_rate = {
+            str(cid): Fraction(str(v))
+            for cid, v in dict(state.get("prev_tariff_rate", {})).items()  # type: ignore[arg-type]
+        }
+        self._laffer_cooldown_windows = dict(state.get("laffer_cooldown_windows", {}))  # type: ignore[arg-type]
+        self._window_days_elapsed = dict(state.get("window_days_elapsed", {}))  # type: ignore[arg-type]
+        raw_wc: dict[str, int] = dict(state.get("window_contrib_delta_raw", {}))  # type: ignore[arg-type]
+        self._window_contrib_delta_raw = {}
+        for k, v in raw_wc.items():
+            acct_s, cid_s = k.split("|", 1)
+            at_s, eid_s = acct_s.split(":", 1)
+            self._window_contrib_delta_raw[(AccountId(AccountType(at_s), eid_s), cid_s)] = int(v)
+        raw_ad: dict[str, int] = dict(state.get("account_total_dividend_raw", {}))  # type: ignore[arg-type]
+        self._account_total_dividend_raw = {}
+        for k, v in raw_ad.items():
+            at_s, eid_s = k.split(":", 1)
+            self._account_total_dividend_raw[AccountId(AccountType(at_s), eid_s)] = int(v)
