@@ -139,6 +139,7 @@ class RivalTycoonDirector:
         self._housings_acquired: int = 0
         self._housings_acquired_public: int = 0
         self._housings_acquired_rival: int = 0
+        self._private_inputs_procured_qty_raw: int = 0
 
     @property
     def config(self) -> RivalTycoonConfig:
@@ -170,6 +171,7 @@ class RivalTycoonDirector:
             "housings_acquired": self._housings_acquired,
             "housings_acquired_public": self._housings_acquired_public,
             "housings_acquired_rival": self._housings_acquired_rival,
+            "private_inputs_procured_qty_raw": self._private_inputs_procured_qty_raw,
         }
 
     def set_build_catalog(self, catalog: RivalBuildCatalog | None) -> None:
@@ -211,6 +213,7 @@ class RivalTycoonDirector:
             "housings_acquired": self._housings_acquired,
             "housings_acquired_public": self._housings_acquired_public,
             "housings_acquired_rival": self._housings_acquired_rival,
+            "private_inputs_procured_qty_raw": self._private_inputs_procured_qty_raw,
         }
 
     def restore_state(self, state: Mapping[str, Any] | None) -> None:
@@ -250,6 +253,7 @@ class RivalTycoonDirector:
         self._housings_acquired = int(state.get("housings_acquired", 0))
         self._housings_acquired_public = int(state.get("housings_acquired_public", 0))
         self._housings_acquired_rival = int(state.get("housings_acquired_rival", 0))
+        self._private_inputs_procured_qty_raw = int(state.get("private_inputs_procured_qty_raw", 0))
 
     def _is_wealthy_tier(self, cash: Fraction) -> bool:
         return (
@@ -482,6 +486,213 @@ class RivalTycoonDirector:
                     cnt += 1
         return cnt
 
+    def _estimate_workshop_daily_net_margin(
+        self,
+        sim: Any,
+        acct: AccountId,
+        output_good_id: str,
+        full_output_qty_raw: int,
+        full_input_demands: tuple[tuple[str, Quantity], ...] | list[tuple[str, Quantity]],
+        worker_class: ResidentClass,
+        max_workers: int,
+        tier: int,
+        qty_scale: int,
+    ) -> Fraction:
+        """按當下公開市價（含實質港稅、工資與地租）估算單座工坊滿編日均邊際貢獻。"""
+        mkt = sim.market
+        eff_tax = mkt.effective_trade_tax_rate(counterparty=acct)
+        rev = Fraction(full_output_qty_raw, qty_scale) * mkt.current_price(output_good_id)
+        inp_cost = Fraction(0, 1)
+        for ig, iq in full_input_demands:
+            inp_cost += Fraction(iq.raw, qty_scale) * mkt.current_price(ig)
+        inp_with_tax = inp_cost * (Fraction(1, 1) + eff_tax)
+        wage_unit = sim.config.wages_by_class.get(worker_class, Fraction(0, 1))
+        wage_cost = Fraction(max_workers, 1) * wage_unit
+        land_rent_cost = Fraction(0, 1)
+        if getattr(sim.config, "land_rent_enabled", False):
+            rent_base = sim.config.workshop_land_rent_by_tier.get(tier, Fraction(0, 1))
+            rent_mult = sim._effective_workshop_land_rent_multiplier(acct)  # noqa: SLF001
+            land_rent_cost = rent_base * rent_mult
+        return rev - inp_with_tax - wage_cost - land_rent_cost
+
+    def _has_viable_input_supply(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        city_id: str,
+        output_good_id: str,
+        full_output_qty_raw: int,
+        full_input_demands: tuple[tuple[str, Quantity], ...] | list[tuple[str, Quantity]],
+        worker_class: ResidentClass,
+        max_workers: int,
+        tier: int,
+        cash: Fraction,
+    ) -> bool:
+        """原料供應鏈盡職調查：每項原料須滿足本地市集充裕且加工為正，或自有產地商棧＋可用專線運力。"""
+        if not full_input_demands:
+            return True
+        acct = AccountId(AccountType.TRADER, trader_id)
+        sim = world.get_city(city_id)
+        mkt = sim.market
+        qty_scale = world.config.qty_scale
+        buffer_days = self._config.workshop_input_buffer_days
+        spot_margin = self._estimate_workshop_daily_net_margin(
+            sim=sim,
+            acct=acct,
+            output_good_id=output_good_id,
+            full_output_qty_raw=full_output_qty_raw,
+            full_input_demands=full_input_demands,
+            worker_class=worker_class,
+            max_workers=max_workers,
+            tier=tier,
+            qty_scale=qty_scale,
+        )
+        spot_profitable = spot_margin > 0
+
+        owned_wh_ports = self._trader_warehouse_ports(world, trader_id)
+        trader_fleets = [
+            f for f in world.fleet_registry.list_fleets() if f.owner_account == acct
+        ]
+        active_liners = [
+            f for f in trader_fleets if world._has_active_auto_route(f)  # noqa: SLF001
+        ]
+        has_free_liner_cap = len(active_liners) < self._max_liners(cash)
+
+        for ig, iq in full_input_demands:
+            need_buf_raw = iq.raw * buffer_days
+            # 路徑 A：當地公開市集現貨充裕且按當下市價（含稅、工資與地租）加工邊際為正
+            if spot_profitable and mkt.max_buyable_quantity(ig).raw >= need_buf_raw:
+                continue
+            # 路徑 B：自身已於該原料產地港設有商棧，且尚有可用專線運力或既有專線直供本港
+            has_origin_wh = any(
+                cp != city_id and ig in world.get_city(cp).market.specialty_goods
+                for cp in owned_wh_ports
+            )
+            if has_origin_wh:
+                if has_free_liner_cap:
+                    continue
+                has_existing_supply_liner = False
+                for fl in active_liners:
+                    route = world.get_player_auto_route(fl.fleet_id)
+                    if route is None:
+                        continue
+                    has_src = False
+                    has_dst = False
+                    for stop in route.stops:
+                        for act in stop.actions:
+                            if act.good_id != ig:
+                                continue
+                            if act.action_type in (
+                                AutoRouteActionType.BUY_FROM_MARKET,
+                                AutoRouteActionType.LOAD_FROM_WAREHOUSE,
+                            ):
+                                has_src = True
+                            if (
+                                stop.port_id == city_id
+                                and act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE
+                            ):
+                                has_dst = True
+                    if has_src and has_dst:
+                        has_existing_supply_liner = True
+                        break
+                if has_existing_supply_liner:
+                    continue
+            return False
+        return True
+
+    def _procure_private_warehouse_inputs(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        day_index: int,
+    ) -> None:
+        """對稱補齊私家工坊閉環：每日從當地公開市集採購正毛利在職加工工坊之缺口原料存入私倉。"""
+        acct = AccountId(AccountType.TRADER, trader_id)
+        qty_scale = world.config.qty_scale
+        m_scale = world.config.money_scale
+        buffer_days = self._config.workshop_input_buffer_days
+        _cash, _reserve, avail = compute_rival_capital_guard(world, trader_id, self._config)
+        avail_raw = (avail.numerator * m_scale) // avail.denominator
+        if avail_raw <= 0:
+            return
+
+        for cid in self._trader_warehouse_ports(world, trader_id):
+            if avail_raw <= 0:
+                break
+            wh = world.get_trader_warehouse(cid, trader_id)
+            if wh is None:
+                continue
+            sim = world.get_city(cid)
+            mkt = sim.market
+            target_raw_by_good: dict[str, int] = {}
+            for ws in sim.workshops:
+                if (
+                    ws.owner_account != acct
+                    or ws.is_mothballed
+                    or not ws.full_input_demands
+                ):
+                    continue
+                net_margin = self._estimate_workshop_daily_net_margin(
+                    sim=sim,
+                    acct=acct,
+                    output_good_id=ws.output_good_id,
+                    full_output_qty_raw=ws.full_output_qty.raw,
+                    full_input_demands=ws.full_input_demands,
+                    worker_class=ws.worker_class,
+                    max_workers=ws.max_workers,
+                    tier=ws.tier,
+                    qty_scale=qty_scale,
+                )
+                if net_margin <= 0:
+                    continue
+                for ig, iq in ws.full_input_demands:
+                    target_raw_by_good[ig] = (
+                        target_raw_by_good.get(ig, 0) + iq.raw * buffer_days
+                    )
+            for gid in sorted(target_raw_by_good.keys()):
+                if avail_raw <= 0:
+                    break
+                target_raw = target_raw_by_good[gid]
+                have_raw = wh.quantity_of(gid).raw
+                deficit_raw = target_raw - have_raw
+                if deficit_raw <= 0:
+                    continue
+                max_mkt_raw = mkt.max_buyable_quantity(gid).raw
+                buy_raw = min(deficit_raw, max_mkt_raw)
+                buy_units = buy_raw // qty_scale
+                if buy_units <= 0:
+                    continue
+                buy_q = Quantity(raw=buy_units * qty_scale, scale=qty_scale)
+                q = mkt.quote_buy(gid, buy_q, counterparty=acct)
+                cost_raw = -q.counterparty_net_cash_delta.raw
+                if cost_raw > avail_raw:
+                    est_units = (avail_raw * buy_units) // cost_raw if cost_raw > 0 else 0
+                    chosen_units = 0
+                    while est_units > 0:
+                        cand_q = Quantity(raw=est_units * qty_scale, scale=qty_scale)
+                        cand_quote = mkt.quote_buy(gid, cand_q, counterparty=acct)
+                        cand_cost = -cand_quote.counterparty_net_cash_delta.raw
+                        if cand_cost <= avail_raw:
+                            chosen_units = est_units
+                            buy_q = cand_q
+                            cost_raw = cand_cost
+                            break
+                        est_units -= 1
+                    if chosen_units <= 0:
+                        continue
+                try:
+                    mkt.buy_from_city(
+                        round_index=day_index,
+                        buyer_account=acct,
+                        good_id=gid,
+                        quantity=buy_q,
+                        buyer_warehouse=wh,
+                    )
+                    avail_raw = max(0, avail_raw - cost_raw)
+                    self._private_inputs_procured_qty_raw += buy_q.raw
+                except Exception:
+                    continue
+
     def _clear_private_warehouse_surplus(
         self,
         world: MultiCityWorld,
@@ -491,7 +702,7 @@ class RivalTycoonDirector:
         """100% 玩家對等：將宿敵私家商棧中超出自用工坊備料與在建建材的剩餘成品售入當地港口市集，避免工坊只出不進導致現金流乾涸。"""
         acct = AccountId(AccountType.TRADER, trader_id)
         qty_scale = world.config.qty_scale
-        input_buffer_days = 2
+        input_buffer_days = self._config.workshop_input_buffer_days
         for cid in self._trader_warehouse_ports(world, trader_id):
             wh = world.get_trader_warehouse(cid, trader_id)
             if wh is None:
@@ -675,6 +886,19 @@ class RivalTycoonDirector:
                     inp_cost += Fraction(iq.raw, qty_scale) * mkt.current_price(ig)
                 margin = rev - inp_cost
                 if margin <= 0:
+                    continue
+                if rec.full_input_demands and not self._has_viable_input_supply(
+                    world=world,
+                    trader_id=trader_id,
+                    city_id=cid,
+                    output_good_id=gid,
+                    full_output_qty_raw=rec.full_output_qty.raw,
+                    full_input_demands=rec.full_input_demands,
+                    worker_class=rec.worker_class,
+                    max_workers=rec.max_workers,
+                    tier=rec.tier,
+                    cash=cash,
+                ):
                     continue
                 score = margin
                 if is_t2_t3:
@@ -978,12 +1202,15 @@ class RivalTycoonDirector:
         avail: Fraction,
         *,
         distressed_only: bool,
+        cash: Fraction | None = None,
     ) -> bool:
         from silver_sim.property_acquisition import VALUATION_BASIS_NAV_FLOOR
 
         if not wh_ports or avail <= 0:
             return False
         acct = AccountId(AccountType.TRADER, trader_id)
+        if cash is None:
+            cash, _res, _av = compute_rival_capital_guard(world, trader_id, self._config)
         m_scale = world.config.money_scale
         avail_raw = (avail.numerator * m_scale) // avail.denominator
         if avail_raw <= 0:
@@ -1038,6 +1265,19 @@ class RivalTycoonDirector:
                     else:
                         if not (is_public or is_distressed):
                             continue
+                    if ws.full_input_demands and not self._has_viable_input_supply(
+                        world=world,
+                        trader_id=trader_id,
+                        city_id=cid,
+                        output_good_id=ws.output_good_id,
+                        full_output_qty_raw=ws.full_output_qty.raw,
+                        full_input_demands=ws.full_input_demands,
+                        worker_class=ws.worker_class,
+                        max_workers=ws.max_workers,
+                        tier=ws.tier,
+                        cash=cash,
+                    ):
+                        continue
                     score = 0
                     if is_distressed:
                         score += 500
@@ -1124,8 +1364,9 @@ class RivalTycoonDirector:
         prefer_gf = bool(self._config.prefer_greenfield_when_land_available)
 
         for tid in self.active_rival_ids:
-            # 每日巡檢孤兒專線並將私家商棧中超出工坊備料與在建建材之剩餘產出售入當地市集
+            # 每日巡檢孤兒專線、從當地市集補齊在職加工工坊缺口原料，並將超額產出售回市集
             self.detach_orphaned_liners_for_trader(world, tid)
+            self._procure_private_warehouse_inputs(world, tid, day_index)
             self._clear_private_warehouse_surplus(world, tid, day_index)
 
             workshops_now = len(self._trader_workshops(world, tid))
@@ -1159,7 +1400,7 @@ class RivalTycoonDirector:
                     # 3) 場景 B：空地充裕時僅狙擊 tier >= opportunistic_mna_min_tier 之 nav_floor 不良資產
                     if not did_act and wh_ports:
                         did_act = self._try_acquire_property(
-                            world, tid, wh_ports, avail, distressed_only=True
+                            world, tid, wh_ports, avail, distressed_only=True, cash=cash
                         )
                         if did_act:
                             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
@@ -1167,7 +1408,7 @@ class RivalTycoonDirector:
                     # 舊順序：先不良抄底再新建
                     if not did_act and wh_ports:
                         did_act = self._try_acquire_property(
-                            world, tid, wh_ports, avail, distressed_only=True
+                            world, tid, wh_ports, avail, distressed_only=True, cash=cash
                         )
                         if did_act:
                             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
@@ -1183,7 +1424,7 @@ class RivalTycoonDirector:
                 # 4) G27B 場景 A：滿地塊突圍，改為收購坊廂公產或非商首不良資產
                 if not did_act and wh_ports:
                     self._try_acquire_property(
-                        world, tid, wh_ports, avail, distressed_only=False
+                        world, tid, wh_ports, avail, distressed_only=False, cash=cash
                     )
 
             if liner_due or ws_completed:

@@ -73,6 +73,7 @@ class RivalTycoonConfig:
     prefer_greenfield_when_land_available: bool = True
     opportunistic_mna_min_tier_when_land_available: int = 2
     use_active_workers_for_greenfield_check: bool = True
+    workshop_input_buffer_days: int = 2
     diversity_unowned_bonus_bps: int = 2500
     default_rival_count: int = 12
     default_rival_starting_preset_id: str = "humble"
@@ -177,6 +178,9 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         ),
         use_active_workers_for_greenfield_check=bool(
             raw.get("use_active_workers_for_greenfield_check", True)
+        ),
+        workshop_input_buffer_days=max(
+            1, int(raw.get("workshop_input_buffer_days", 2))
         ),
         diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
         default_rival_count=int(raw.get("default_rival_count", 12)),

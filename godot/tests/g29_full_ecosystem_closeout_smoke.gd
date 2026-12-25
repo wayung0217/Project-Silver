@@ -113,7 +113,7 @@ func _run() -> void:
 				continue
 			if f_t1 == null and int(ws.tier) == 1 and (String(ws.output_good_id) == "salt" or String(ws.output_good_id) == "tea"):
 				f_t1 = ws
-			elif f_t2 == null and int(ws.tier) >= 2 and (not ws.full_input_demands.is_empty()):
+			elif f_t2 == null and int(ws.tier) >= 2 and (not ws.full_input_demands.is_empty()) and rtd.PRIORITY_T2_T3_GOODS.has(String(ws.output_good_id)) and bool(rtd._has_viable_input_supply(w, buyer_id, cid, String(ws.output_good_id), int(ws.full_output_qty_raw), ws.full_input_demands, int(ws.worker_class), int(ws.max_workers), int(ws.tier), BigFrac.from_int(2000000))):
 				f_t2 = ws
 		if f_t1 != null and f_t2 != null:
 			city_id = cid
@@ -192,6 +192,17 @@ func _run() -> void:
 	var before_raw: int = s_wh.quantity_of(in_gid)
 	rtd._clear_private_warehouse_surplus(w, seller_id, 100)
 	_assert_true(s_wh.quantity_of(in_gid) < before_raw, "former owner warehouse surplus cleared after losing workshop")
+
+	# 3b. 驗證新業主復工後每日自當地公開市集補購原料入私倉，且清倉不回賣備料額度、守恆 0 raw
+	sim.reopen_workshop(String(t2_ws.workshop_id), 100)
+	var b_before: int = b_wh.quantity_of(in_gid)
+	rtd._procure_private_warehouse_inputs(w, buyer_id, 100)
+	var b_after: int = b_wh.quantity_of(in_gid)
+	_assert_true(b_after > b_before, "new owner daily local input procurement fills private warehouse")
+	_assert_true(int(rtd.telemetry()["private_inputs_procured_qty_raw"]) > 0, "private_inputs_procured_qty_raw telemetry incremented")
+	rtd._clear_private_warehouse_surplus(w, buyer_id, 100)
+	_assert_true(b_wh.quantity_of(in_gid) == b_after, "surplus clear preserves freshly procured input buffer")
+	_assert_true(led.assert_conservation(), "ledger conservation holds after private input procurement")
 
 	# 4. 可選互動態實機截圖輸出（僅在提供 --snap-dir= 時執行）
 	if not snap_dir.is_empty():

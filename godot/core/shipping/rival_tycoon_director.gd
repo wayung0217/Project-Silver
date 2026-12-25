@@ -48,6 +48,7 @@ var _zombie_idle_days_threshold: int = 30
 var _prefer_greenfield_when_land_available: bool = true
 var _opportunistic_mna_min_tier_when_land_available: int = 2
 var _use_active_workers_for_greenfield_check: bool = true
+var _workshop_input_buffer_days: int = 2
 
 var _rival_doctrines: Dictionary = {}
 var _rival_home_ports: Dictionary = {}
@@ -80,6 +81,7 @@ var _workshops_acquired_rival: int = 0
 var _housings_acquired: int = 0
 var _housings_acquired_public: int = 0
 var _housings_acquired_rival: int = 0
+var _private_inputs_procured_qty_raw: int = 0
 
 
 func _init(
@@ -106,6 +108,7 @@ func _init(
 	_prefer_greenfield_when_land_available = bool(raw_cfg.get("prefer_greenfield_when_land_available", true))
 	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
 	_use_active_workers_for_greenfield_check = bool(raw_cfg.get("use_active_workers_for_greenfield_check", true))
+	_workshop_input_buffer_days = maxi(1, int(raw_cfg.get("workshop_input_buffer_days", 2)))
 
 	_rival_doctrines = rival_doctrines.duplicate()
 	_rival_home_ports = rival_home_ports.duplicate()
@@ -167,6 +170,7 @@ func telemetry() -> Dictionary:
 		"housings_acquired": _housings_acquired,
 		"housings_acquired_public": _housings_acquired_public,
 		"housings_acquired_rival": _housings_acquired_rival,
+		"private_inputs_procured_qty_raw": _private_inputs_procured_qty_raw,
 	}
 
 
@@ -200,6 +204,7 @@ func to_save_dict() -> Dictionary:
 		"housings_acquired": _housings_acquired,
 		"housings_acquired_public": _housings_acquired_public,
 		"housings_acquired_rival": _housings_acquired_rival,
+		"private_inputs_procured_qty_raw": _private_inputs_procured_qty_raw,
 	}
 
 
@@ -242,6 +247,7 @@ func restore_save_dict(d: Dictionary) -> void:
 	_housings_acquired = int(d.get("housings_acquired", 0))
 	_housings_acquired_public = int(d.get("housings_acquired_public", 0))
 	_housings_acquired_rival = int(d.get("housings_acquired_rival", 0))
+	_private_inputs_procured_qty_raw = int(d.get("private_inputs_procured_qty_raw", 0))
 
 
 func _is_wealthy_tier(cash_bf: Array) -> bool:
@@ -503,6 +509,207 @@ func _count_active_construction_sites(world: Variant, trader_id: String) -> int:
 	return cnt
 
 
+func _estimate_workshop_daily_net_margin(
+		sim: Variant,
+		acct_ref: Array,
+		output_good_id: String,
+		full_output_qty_raw: int,
+		full_input_demands: Array,
+		worker_class: int,
+		max_workers: int,
+		tier: int,
+		q_scale: int) -> Array:
+	var mkt = sim.market()
+	var eff_tax_bf: Array = BigFrac.from_int_frac(mkt.effective_trade_tax_rate(acct_ref))
+	var rev_bf: Array = BigFrac.mul(
+		BigFrac.make_ints(full_output_qty_raw, q_scale),
+		BigFrac.from_int_frac(mkt.current_price(output_good_id))
+	)
+	var inp_bf: Array = BigFrac.zero()
+	for id_v in full_input_demands:
+		var ip: Array = id_v
+		inp_bf = BigFrac.add(
+			inp_bf,
+			BigFrac.mul(
+				BigFrac.make_ints(int(ip[1]), q_scale),
+				BigFrac.from_int_frac(mkt.current_price(String(ip[0])))
+			)
+		)
+	var inp_with_tax_bf: Array = BigFrac.mul(inp_bf, BigFrac.add(BigFrac.one(), eff_tax_bf))
+	var sim_cfg: Dictionary = sim.config() as Dictionary
+	var wages_map: Dictionary = sim_cfg.get("wages_by_class", {}) as Dictionary
+	var wage_unit_bf: Array = wages_map.get(worker_class, BigFrac.zero()) as Array
+	var wage_cost_bf: Array = BigFrac.mul(BigFrac.from_int(max_workers), wage_unit_bf)
+	var land_rent_bf: Array = BigFrac.zero()
+	if bool(sim_cfg.get("land_rent_enabled", false)):
+		var w_lr_map: Dictionary = sim_cfg.get("workshop_land_rent_by_tier", {}) as Dictionary
+		var rent_base_bf: Array = w_lr_map.get(tier, BigFrac.zero()) as Array
+		var rent_mult_bf: Array = sim._effective_workshop_land_rent_multiplier(acct_ref)
+		land_rent_bf = BigFrac.mul(rent_base_bf, rent_mult_bf)
+	return BigFrac.sub(BigFrac.sub(BigFrac.sub(rev_bf, inp_with_tax_bf), wage_cost_bf), land_rent_bf)
+
+
+func _has_viable_input_supply(
+		world: Variant,
+		trader_id: String,
+		city_id: String,
+		output_good_id: String,
+		full_output_qty_raw: int,
+		full_input_demands: Array,
+		worker_class: int,
+		max_workers: int,
+		tier: int,
+		cash_bf: Array) -> bool:
+	if full_input_demands.is_empty():
+		return true
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var sim = world.get_city(city_id)
+	var mkt = sim.market()
+	var q_scale: int = int(world.config()["qty_scale"])
+	var spot_margin_bf: Array = _estimate_workshop_daily_net_margin(
+		sim, acct_ref, output_good_id, full_output_qty_raw, full_input_demands,
+		worker_class, max_workers, tier, q_scale
+	)
+	var spot_profitable: bool = BigFrac.sign_of(spot_margin_bf) > 0
+
+	var owned_wh_ports: Array[String] = _trader_warehouse_ports(world, trader_id)
+	var active_liners: Array = []
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			if bool(world.has_active_auto_route(fl)):
+				active_liners.append(fl)
+	var has_free_liner_cap: bool = active_liners.size() < _max_liners(cash_bf)
+
+	for id_v in full_input_demands:
+		var ip: Array = id_v
+		var ig: String = String(ip[0])
+		var need_buf_raw: int = int(ip[1]) * _workshop_input_buffer_days
+		if spot_profitable and int(mkt.max_buyable_quantity(ig)) >= need_buf_raw:
+			continue
+		var has_origin_wh: bool = false
+		for cp in owned_wh_ports:
+			if cp != city_id and world.get_city(cp).specialty_goods().has(ig):
+				has_origin_wh = true
+				break
+		if has_origin_wh:
+			if has_free_liner_cap:
+				continue
+			var has_existing_supply_liner: bool = false
+			for fl_a_v in active_liners:
+				var fl_a: Fleet.FleetInstance = fl_a_v
+				var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_a.fleet_id)
+				if ctrl == null:
+					continue
+				var has_src: bool = false
+				var has_dst: bool = false
+				for stop_v in ctrl.stops():
+					var stop: Dictionary = stop_v as Dictionary
+					var port_id: String = String(stop.get("port_id", ""))
+					for act_v in (stop.get("actions", []) as Array):
+						var act: Dictionary = act_v as Dictionary
+						if String(act.get("good_id", "")) != ig:
+							continue
+						var at: String = String(act.get("action_type", ""))
+						if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+							has_src = true
+						if port_id == city_id and at == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+							has_dst = true
+				if has_src and has_dst:
+					has_existing_supply_liner = true
+					break
+			if has_existing_supply_liner:
+				continue
+		return false
+	return true
+
+
+func _procure_private_warehouse_inputs(world: Variant, trader_id: String, day_index: int) -> void:
+	var led: Ledger = world.ledger()
+	var buyer_idx: int = led.find_account(Ledger.AccountType.TRADER, trader_id)
+	if buyer_idx < 0:
+		return
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var q_scale: int = int(world.config()["qty_scale"])
+	var m_scale: int = int(world.config()["money_scale"])
+	var guard: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, trader_id, _working_capital_per_ship, _working_capital_reserve)
+	var avail_bf: Array = guard["available_bf"] as Array
+	var avail_raw: int = BigFrac.floor_int(BigFrac.mul(avail_bf, BigFrac.from_int(m_scale)))
+	if avail_raw <= 0:
+		return
+
+	for cid in _trader_warehouse_ports(world, trader_id):
+		if avail_raw <= 0:
+			break
+		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
+		if wh == null:
+			continue
+		var sim = world.get_city(cid)
+		var mkt = sim.market()
+		var target_raw_by_good: Dictionary = {}
+		for ws in sim.workshops():
+			var wo: Array = ws.owner_account
+			if ws.is_mothballed or ws.full_input_demands.is_empty():
+				continue
+			if wo.size() < 2 or String(wo[0]) != trader_type or String(wo[1]) != trader_id:
+				continue
+			var net_margin_bf: Array = _estimate_workshop_daily_net_margin(
+				sim, acct_ref, String(ws.output_good_id), int(ws.full_output_qty_raw),
+				ws.full_input_demands, int(ws.worker_class), int(ws.max_workers), int(ws.tier), q_scale
+			)
+			if BigFrac.sign_of(net_margin_bf) <= 0:
+				continue
+			for id_v in ws.full_input_demands:
+				var ip: Array = id_v
+				var ig: String = String(ip[0])
+				target_raw_by_good[ig] = int(target_raw_by_good.get(ig, 0)) + int(ip[1]) * _workshop_input_buffer_days
+		var gids: Array = target_raw_by_good.keys()
+		gids.sort()
+		for gid_v in gids:
+			if avail_raw <= 0:
+				break
+			var gid: String = String(gid_v)
+			var target_raw: int = int(target_raw_by_good[gid])
+			var have_raw: int = wh.quantity_of(gid)
+			var deficit_raw: int = target_raw - have_raw
+			if deficit_raw <= 0:
+				continue
+			var max_mkt_raw: int = int(mkt.max_buyable_quantity(gid))
+			var buy_raw: int = mini(deficit_raw, max_mkt_raw)
+			var buy_units: int = int(buy_raw / q_scale)
+			if buy_units <= 0:
+				continue
+			var exec_raw: int = buy_units * q_scale
+			var q: Dictionary = mkt.quote_buy(gid, exec_raw, buyer_idx)
+			if q.is_empty():
+				continue
+			var cost_raw: int = -int(q.get("net_cash_delta_raw", 0))
+			if cost_raw > avail_raw:
+				var est_units: int = BigFrac.floor_int(BigFrac.mul(BigFrac.make_ints(avail_raw, cost_raw), BigFrac.from_int(buy_units))) if cost_raw > 0 else 0
+				var chosen_units: int = 0
+				while est_units > 0:
+					var cand_raw: int = est_units * q_scale
+					var cand_q: Dictionary = mkt.quote_buy(gid, cand_raw, buyer_idx)
+					if not cand_q.is_empty():
+						var cand_cost: int = -int(cand_q.get("net_cash_delta_raw", 0))
+						if cand_cost <= avail_raw:
+							chosen_units = est_units
+							exec_raw = cand_raw
+							cost_raw = cand_cost
+							break
+					est_units -= 1
+				if chosen_units <= 0:
+					continue
+			var res: Dictionary = mkt.buy_from_city(day_index, buyer_idx, gid, exec_raw, wh)
+			if not res.is_empty():
+				if world.has_method("_consume_accounting_events"):
+					world._consume_accounting_events(res.get("accounting_events", []))
+				avail_raw = maxi(0, avail_raw - cost_raw)
+				_private_inputs_procured_qty_raw += exec_raw
+
+
 func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_index: int) -> void:
 	var led: Ledger = world.ledger()
 	var seller_idx: int = led.find_account(Ledger.AccountType.TRADER, trader_id)
@@ -510,7 +717,7 @@ func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_ind
 		return
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var q_scale: int = int(world.config()["qty_scale"])
-	var input_buffer_days: int = 2
+	var input_buffer_days: int = _workshop_input_buffer_days
 	for cid in _trader_warehouse_ports(world, trader_id):
 		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
 		if wh == null:
@@ -725,6 +932,9 @@ func _try_start_workshop(
 				inp_bf = BigFrac.add(inp_bf, BigFrac.mul(BigFrac.make_ints(int(pair[1]), q_scale), BigFrac.from_int_frac(mkt.current_price(String(pair[0])))))
 			var margin_bf: Array = BigFrac.sub(rev_bf, inp_bf)
 			if BigFrac.sign_of(margin_bf) <= 0:
+				continue
+			var inp_demands_r: Array = rec.get("full_input_demands", []) as Array
+			if (not inp_demands_r.is_empty()) and (not _has_viable_input_supply(world, trader_id, cid, gid, out_q_raw, inp_demands_r, w_cls, max_w, tier, cash_bf)):
 				continue
 			var score_bf: Array = margin_bf
 			if is_t2_t3:
@@ -1003,9 +1213,14 @@ func _try_acquire_property(
 		trader_id: String,
 		wh_ports: Array[String],
 		avail_bf: Array,
-		distressed_only: bool) -> bool:
+		distressed_only: bool,
+		cash_bf: Array = []) -> bool:
 	if wh_ports.is_empty() or BigFrac.sign_of(avail_bf) <= 0:
 		return false
+	var eff_cash_bf: Array = cash_bf
+	if eff_cash_bf.is_empty():
+		var g_tmp: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, trader_id, _working_capital_per_ship, _working_capital_reserve)
+		eff_cash_bf = g_tmp["cash_bf"] as Array
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var acct_ref: Array = [trader_type, trader_id]
 	var m_scale: int = int(world.config()["money_scale"])
@@ -1067,6 +1282,8 @@ func _try_acquire_property(
 				else:
 					if not (is_pub or is_dist):
 						continue
+				if (not ws.full_input_demands.is_empty()) and (not _has_viable_input_supply(world, trader_id, cid, og, int(ws.full_output_qty_raw), ws.full_input_demands, int(ws.worker_class), int(ws.max_workers), int(ws.tier), eff_cash_bf)):
+					continue
 				var sc: int = 0
 				if is_dist:
 					sc += 500
@@ -1191,6 +1408,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 
 	for tid in active_rival_ids():
 		detach_orphaned_liners_for_trader(world, tid)
+		_procure_private_warehouse_inputs(world, tid, day_index)
 		_clear_private_warehouse_surplus(world, tid, day_index)
 		var ws_now: int = _trader_workshops(world, tid).size()
 		var prev_ws: int = int(_last_workshop_count.get(tid, ws_now))
@@ -1225,14 +1443,14 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 						cash_bf = g4g["cash_bf"] as Array
 						avail_bf = g4g["available_bf"] as Array
 				if (not did_act) and (not wh_ports.is_empty()):
-					did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true)
+					did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true, cash_bf)
 					if did_act:
 						var gag: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 						cash_bf = gag["cash_bf"] as Array
 						avail_bf = gag["available_bf"] as Array
 			else:
 				if (not did_act) and (not wh_ports.is_empty()):
-					did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true)
+					did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true, cash_bf)
 					if did_act:
 						var ga: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 						cash_bf = ga["cash_bf"] as Array
@@ -1251,7 +1469,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 						avail_bf = g4["available_bf"] as Array
 
 			if (not did_act) and (not wh_ports.is_empty()):
-				_try_acquire_property(world, tid, wh_ports, avail_bf, false)
+				_try_acquire_property(world, tid, wh_ports, avail_bf, false, cash_bf)
 
 		if liner_due or ws_completed:
 			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed)

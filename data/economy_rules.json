@@ -2458,6 +2458,12 @@
       "status": "規格已定",
       "source": "G29"
     },
+    "rival_tycoon.workshop_input_buffer_days": {
+      "purpose": "宿敵私家商棧對轄下在職加工工坊之原料安全備料天數（同步用於每日公開市集補庫與餘料清倉保留額度）",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G29"
+    },
     "polity_governance.governor_dividend_treasury_floor": {
       "purpose": "商首每日 12% 稅租增量分紅之獨立公庫安全底線（與每季朝廷上貢 50,000 兩門檻脫鉤）",
       "unit": "銀兩（十進位字串）",
@@ -2916,6 +2922,7 @@
     "prefer_greenfield_when_land_available": true,
     "opportunistic_mna_min_tier_when_land_available": 2,
     "use_active_workers_for_greenfield_check": true,
+    "workshop_input_buffer_days": 2,
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,
     "default_rival_starting_preset_id": "humble",

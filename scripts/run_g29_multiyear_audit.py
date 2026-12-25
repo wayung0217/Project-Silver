@@ -215,11 +215,16 @@ def _run_one_case(args: tuple[int, int, int]) -> dict[str, Any]:
     ports_detail: list[dict[str, Any]] = []
     final_total_pop = 0
     final_ws_total = 0
+    final_pop_by_class: dict[str, int] = {"poor": 0, "middle": 0, "elite": 0, "rich": 0}
     for cid in sorted(city_ids):
         sim = w.get_city(cid)
         p_now = sim.total_population
         final_total_pop += p_now
         final_ws_total += len(sim.workshops)
+        final_pop_by_class["poor"] += int(sim.populations.get(ResidentClass.POOR, 0))
+        final_pop_by_class["middle"] += int(sim.populations.get(ResidentClass.MIDDLE, 0))
+        final_pop_by_class["elite"] += int(sim.populations.get(ResidentClass.ELITE, 0))
+        final_pop_by_class["rich"] += int(sim.populations.get(ResidentClass.RICH, 0))
         p_init = init_pop_by_city[cid]
         pct = (p_now * 100.0 / p_init) if p_init > 0 else 0.0
         gov_now = pg.governor_of_city(cid) if (pg is not None and pg.enabled) else None
@@ -311,6 +316,7 @@ def _run_one_case(args: tuple[int, int, int]) -> dict[str, Any]:
         "population": {
             "init_total": init_total_pop,
             "final_total": final_total_pop,
+            "final_by_class": final_pop_by_class,
             "retention_pct": round(final_total_pop * 100.0 / init_total_pop, 2) if init_total_pop > 0 else 0.0,
             "init_workshops": init_ws_total,
             "final_workshops": final_ws_total,
@@ -358,6 +364,7 @@ def main() -> None:
         rd = r["rival_director"]
         g = r["governance"]
         p = r["population"]
+        bc = p.get("final_by_class", {})
         print(
             f"=== 宿敵 {r['rival_count']} 家 | Seed {r['seed']} | {r['days']}d ({r['elapsed_s']}s) ==="
         )
@@ -368,7 +375,7 @@ def main() -> None:
             f"  僵屍: zombies_60d={z['zombies_60d']} {z['details']} | 官督: {o['count']} 隊 bankrupt={o['bankrupt']} standing={o['standing_points_total']}"
         )
         print(
-            f"  實業新建: wh={rd.get('warehouses_established', 0)} ws={rd.get('workshops_started', 0)} (T2={rd.get('workshops_t2_started', 0)}, T3={rd.get('workshops_t3_started', 0)}, T2/T3={rd.get('workshops_t2_t3_started', 0)}) hs={rd.get('housings_started', 0)}"
+            f"  實業新建: wh={rd.get('warehouses_established', 0)} ws={rd.get('workshops_started', 0)} (T2={rd.get('workshops_t2_started', 0)}, T3={rd.get('workshops_t3_started', 0)}, T2/T3={rd.get('workshops_t2_t3_started', 0)}) hs={rd.get('housings_started', 0)} | 私倉補料raw={rd.get('private_inputs_procured_qty_raw', 0)}"
         )
         print(
             f"  M&A 併購: total={rd.get('properties_acquired', 0)} ws={rd.get('workshops_acquired', 0)} (pub={rd.get('workshops_acquired_public', 0)}, rival={rd.get('workshops_acquired_rival', 0)}) hs={rd.get('housings_acquired', 0)} (pub={rd.get('housings_acquired_public', 0)}, rival={rd.get('housings_acquired_rival', 0)})"
@@ -383,7 +390,7 @@ def main() -> None:
             f"  G28 施政: 決策={g['ai_policy_decisions']} | 地租 0.80x={g['land_rent_080_nurture']} 1.00x={g['land_rent_100_neutral']}(回退={g['land_rent_revert_to_100']}) 3.00x={g['land_rent_300_harvest']} | 關稅 1%={g['tariff_001_low']}(救市={g['force_min_tariff_rescue']}) 2%={g['tariff_002_mid']} 4%={g['tariff_004_high']} 拉弗降稅={g['laffer_rollback_count']}"
         )
         print(
-            f"  人口與工坊: {p['init_total']} -> {p['final_total']} ({p['retention_pct']}%) | 工坊 {p['init_workshops']} -> {p['final_workshops']}"
+            f"  人口與工坊: {p['init_total']} -> {p['final_total']} ({p['retention_pct']}%) [poor={bc.get('poor', 0)}, mid={bc.get('middle', 0)}, elite={bc.get('elite', 0)}, rich={bc.get('rich', 0)}] | 工坊 {p['init_workshops']} -> {p['final_workshops']}"
         )
 
 
