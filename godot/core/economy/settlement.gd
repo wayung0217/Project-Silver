@@ -38,6 +38,7 @@ const EMPLOYABLE_CLASSES: Array[int] = [ResidentClass.ELITE, ResidentClass.MIDDL
 ## 工坊業主可為城市／城主／玩家（規格已定）。
 const WORKSHOP_OWNER_TYPES: Array[int] = [
 	Ledger.AccountType.CITY, Ledger.AccountType.CITY_LORD, Ledger.AccountType.PLAYER,
+	Ledger.AccountType.TRADER,
 ]
 
 const ERR_VALUE: String = "ValueError"

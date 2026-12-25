@@ -312,8 +312,9 @@ class HousingBuildingSpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Housing owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         if self.beds < 0:
             raise ValueError(f"beds must be >= 0, got {self.beds}")
 

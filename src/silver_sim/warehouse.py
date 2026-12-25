@@ -20,6 +20,12 @@ class WarehouseOwnerType(str, Enum):
 
     CITY = "city"
     PLAYER = "player"
+    TRADER = "trader"
+
+
+def is_private_merchant_owner_type(owner_type: WarehouseOwnerType) -> bool:
+    """判斷倉庫持有者是否為私家特許行商（PLAYER 或 TRADER）。"""
+    return owner_type in (WarehouseOwnerType.PLAYER, WarehouseOwnerType.TRADER)
 
 
 @dataclass(frozen=True, order=True)
