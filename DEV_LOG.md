@@ -1872,3 +1872,33 @@
 - **雙解析度視覺 X 光閘門與資產對帳**：`city_interior,player_housing,accounting_merchants`（`18/18 PASS`）及最終版 `player_workshop`（`6/6 PASS`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`偏色=0.00%`），合計 `24/24 PASS`；已用 `view_file` 親眼檢視 `player_workshop` 最終版 `normal`/`stress`/`stress_xray`、`player_housing_normal`、`city_interior_normal`、`accounting_merchants_normal`。`ui_asset_and_code_audit.py` 維持 **`351 / 351` 張 PNG**，保護區 diff 為空。
 - **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（`424` 行）。
 - **待雲端 CI 補驗與備註**：最終版全量 `pytest`、修正 `_profiles` 後之 `m5_scorecard_runner.gd`、其餘未改動場景之 `22` 場景 `132` 張視覺大滿貫與全庫無頭回歸交由 GitHub Actions CI 把關；另 `run_visual_gate.sh` 預設僅拍各面板主分頁，未單獨拍攝「城內產權併購估價卡開啟態」與「工坊／民宅可併購分頁」之實機渲染圖（已由 `g27b_property_acquisition_ui_smoke.gd` 覆蓋功能與同步斷言）。
+
+---
+
+## G28A（合流）＋ G28 — 商首四大特權、零魔術數字拉弗曲線 AI 商首與市舶司施政 UI（`G28-Polity-Governor-Privileges-And-Laffer-AI`，2026-12-25）
+
+### 分支與合流基線
+- 自 `origin/G27B-Property-Acquisition-World-And-UI`（`62ed071`）切出本分支，並於 `e91cf2a` 合併平行底層分支 `origin/G28A-Governor-Core-Infra`（`bec143b`），解決 `src/silver_sim/accounting.py` 單一並列衝突（同時保留 `record_property_acquisition` 與 `record_governor_dividend`）。
+- 嚴守保護邊界：未碰觸 `docs/reports/**`、`.github/**` 與美術資產（維持 **`351 / 351` 張 PNG**、缺失 `.import` 為 `0`）；零浮點 JSON 與零魔術數字鐵律全數維持（`governor_local_land_rent_multiplier` 維持 `"1.00"` 避免雙重打折）。
+
+### 分批實作摘要
+- **Slice 0（`d61d823`）**：補齊 `scripts/godot_golden_m4c_accounting.py` 匯出 `governor_dividend_income_raw` 並重封 `31` 份黃金檔（`m2_ledger.json`、`m4c_accounting.json`）；合流基線 `pytest` `354 passed`、`golden_runner.gd` `409,754` 項 `0 diff`、`g28a` 與 `g27b` 皆 PASS。
+- **Slice 1（`188db9b`）**：於 `data/economy_rules.json#polity_governance` 校準／新增配置鍵（`tier_thresholds_points["3"]=700`、`governor_local_tax_multiplier="0.00"`、`ai_governor_upgrade_safety_mult="1.25"`、`governor_dividend_rate="0.12"`、`governor_shipyard_fee_multiplier="0.85"`、`governor_self_land_rent_multiplier="0.50"`、`governor_tariff_options=["0.01","0.02","0.04"]`、`governor_workshop_land_rent_options=["0.80","1.00","3.00"]`、`governor_policy_review_interval_days=15`）並重封 `m0_smoke.json`；雙端 1:1 接線四大特權（每日稅租 `12%` 分紅含公庫安全水位截斷、轄港 `0%` 免稅與防刷分、船塢優先插隊與 `85` 折、`0.50x` 自肥地租與 `set_governor_port_policy` 施政冷卻／更迭重設），完整納入存讀檔。
+- **Slice 2（`832e6fe`）**：於 `polity_governance.py/.gd` 實作零魔術數字 AI 商首決策樹（內生連任安全不等式、缺糧／貧民滿意度救市鎖最低稅率、外商工坊地租「養 `0.80x`／殺 `3.00x`／退 `1.00x`」、實績拉弗曲線關稅試探與下滑回退冷卻 `1` 週期），並新增 `tests/test_g28_governor_privileges_and_laffer_ai.py`。
+- **Slice 3（`5fb73c0`）**：
+  - 升級 `game_session.gd`（修正 `appointed_governor`／`winning_contribution_raw`／`cash_fee` 既有鍵名錯配，新增分紅與雙政令資料與 `execute_governor_set_port_policy`）、`yamen_treasury_modal.gd` 第三分頁（商首特權分紅／敵對高壓警示橫幅、並排雙政令卡含 M7-3 按鈕池化與印章音效）及 `shipyard_modal.gd`（商首 `85` 折與優先排程提示）。
+  - 經 `yamen_governance` 雙解析度視覺閘門攔截並修復兩項真實版面缺陷：（1）原 `YamenTreasuryProjectsBox` 橫排 `5` 張工程卡導致主框向右溢出 `+212px` 壓到右側船隊欄（並連帶拉低 `stress` `45 天` 對比度至 `1.22:1` 及留白率至 `21.7%`），改為 `ScrollContainer`（預留 `16px` 右側捲軸安全軌道）＋ `3` 欄 `GridContainer`（`3+2` 排列、緊湊自動換行）；（2）新增之 `6` 顆政令按鈕字級由 `13px` 調為 `14px`。
+  - 新增 `godot/tests/g28_governor_privileges_and_ui_smoke.gd`（涵蓋雙端對齊、雙政令切換、非商首重課警示、船塢 `85` 折與存讀檔續跑 `24` ticks 五大紅線 `0 raw`）。
+
+### 本地已驗證項目
+- **Python 測試**：最終全量 `PYTHONPATH=src pytest -q` **`359 passed in 339.91s`**（`0 failed`）。
+- **黃金基準對照**：`python3 scripts/gen_godot_golden.py --check`（`31` 份 OK）與 Godot `golden_runner.gd` **`409,754` 項 `0 diff`**。
+- **360 天總體檢**：`m5_scorecard_runner.gd`（`360` 天，Seed 42）**`17 / 17` 項適用硬紅線全 `0`**（總耗時 `277,183 ms`，峰值記憶體 `226.53 MB`）。
+- **Godot 無頭煙霧回歸**：`g28`（`53/0`）、`g28a`（`PASS`）、`g27b`（`49/0`）、`g27`（`52/0`）、`g26`（`1,230/0`）、`g18`（`PASS`）、`g12`（`161/161`）、`g9b_batch3`（`PASS`）、`g7a_batch2`（`PASS`）、`g6b_batch1`（`PASS`）、`m6_ui_smoke_runner.gd`（`PASS`，`redlines=0`）。
+- **雙解析度視覺 X 光閘門與資產審計**：`yamen_treasury,shipyard,city_interior,accounting_merchants`（`24/24 PASS`）及修正後 `yamen_governance`（`6/6 PASS`，留白率 `34.1%～34.4%`，最低對比度 `5.04:1～5.89:1`），合計 **`30 / 30 PASS`**（`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`偏色=0.00%`）；已用 `view_file` 親眼檢視 `yamen_governance` 修正後 `normal`/`stress`/`stress_xray`、`yamen_treasury_stress`/`stress_xray`、`shipyard_normal`、`city_interior_normal`、`accounting_merchants_normal`。`ui_asset_and_code_audit.py` 確認 **`351 / 351` 張 PNG**、缺失 `.import` 為 `0`、亮灰殘邊為 `0`。
+- **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（`428` 行）。
+
+### 待雲端 CI 補驗與誠實備註
+- `m5_scorecard_runner.gd` 自身輸出未逐港列印 360 天內商首產生數、分紅總額與 AI 施政次數，故該特定 Seed 42 跑批中之實績統計未於本機單獨展開記錄（商首產生／分紅／AI 決策樹功能與守恆已由 `test_g28_governor_privileges_and_laffer_ai.py` 與 `g28` 無頭煙霧覆蓋驗證）。
+- `yamen_governance` 截圖閘門預設拍攝「商首懸缺態」，「玩家商首主政態」與「宿敵高壓警告態」文案與按鈕行為已由 `g28_governor_privileges_and_ui_smoke.gd`（`53/0`）覆蓋斷言，未額外另存渲染截圖。
+- 未修改場景之全庫 `22` 場景 `132` 張視覺大滿貫與其餘回歸測試交由分支收官 `git push` 後之 GitHub Actions CI 自動把關。
