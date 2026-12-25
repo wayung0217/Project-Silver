@@ -1297,8 +1297,15 @@ static func _resolve_merchant_warehouse(world_ref: Object, port_id: String, owne
 	if owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
 		if world_ref.has_method("get_player_warehouse"):
 			return world_ref.call("get_player_warehouse", port_id, owner_id)
+	elif owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER] and world_ref.has_method("get_trader_warehouse"):
+		return world_ref.call("get_trader_warehouse", port_id, owner_id)
 	elif world_ref.has_method("get_merchant_warehouse"):
-		return world_ref.call("get_merchant_warehouse", port_id, owner_id)
+		var wh_t: int = (
+			Warehouse.OwnerType.TRADER
+			if owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+			else Warehouse.OwnerType.PLAYER
+		)
+		return world_ref.call("get_merchant_warehouse", wh_t, port_id, owner_id)
 	if world_ref.has_method("get_city"):
 		var cs: Variant = world_ref.call("get_city", port_id)
 		if cs is Object and (cs as Object).has_method("warehouse_registry"):

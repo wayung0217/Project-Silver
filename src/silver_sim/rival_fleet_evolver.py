@@ -207,7 +207,7 @@ def compute_pending_construction_reserve(
                 continue
             if proj.owner_account != acct:
                 continue
-            for gid, req_q in proj.required_materials.items():
+            for gid, req_q in proj.required_materials:
                 del_raw = proj.delivered_of(gid, qty_scale).raw
                 rem_raw = max(0, req_q.raw - del_raw)
                 if rem_raw <= 0:
@@ -216,7 +216,8 @@ def compute_pending_construction_reserve(
                 if unit_px is None:
                     unit_px = sim.market.current_price(gid)
                 total += Fraction(rem_raw, qty_scale) * unit_px
-    return total
+    # 預留 1.5x 動態跟價緩衝，防止木磚急單追價擊穿周轉金底線
+    return total * Fraction(3, 2)
 
 
 def compute_rival_capital_guard(

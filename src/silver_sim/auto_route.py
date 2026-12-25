@@ -939,9 +939,18 @@ def _resolve_merchant_warehouse(
         if callable(get_wh):
             return get_wh(port_id, owner_id)
     else:
+        if owner_account_type is AccountType.TRADER:
+            get_twh = getattr(world_ref, "get_trader_warehouse", None)
+            if callable(get_twh):
+                return get_twh(port_id, owner_id)
         get_mwh = getattr(world_ref, "get_merchant_warehouse", None)
         if callable(get_mwh):
-            return get_mwh(port_id, owner_id)
+            wh_t = (
+                WarehouseOwnerType.TRADER
+                if owner_account_type is AccountType.TRADER
+                else WarehouseOwnerType.PLAYER
+            )
+            return get_mwh(wh_t, port_id, owner_id)
     get_city = getattr(world_ref, "get_city", None)
     if callable(get_city):
         try:

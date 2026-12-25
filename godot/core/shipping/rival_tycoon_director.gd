@@ -270,7 +270,13 @@ func _estimate_mats_bf(req_mats: Dictionary, base_prices: Dictionary, qty_scale:
 		if q_raw <= 0:
 			continue
 		var gid: String = String(gid_v)
-		var px_bf: Array = BigFrac.from_int_frac(base_prices[gid]) if base_prices.has(gid) else BigFrac.from_int(10)
+		var px_bf: Array = BigFrac.zero()
+		if base_prices.has(gid):
+			var bp_v: Variant = base_prices[gid]
+			if bp_v is Array:
+				px_bf = bp_v as Array
+			elif bp_v is PackedInt64Array:
+				px_bf = BigFrac.from_int_frac(bp_v as PackedInt64Array)
 		total = BigFrac.add(total, BigFrac.mul(BigFrac.make_ints(q_raw, qty_scale), px_bf))
 	return total
 
@@ -351,12 +357,13 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 				var donor: Fleet.FleetInstance = grp[i]
 				if target.ships.size() + donor.ships.size() > _max_ships_per_fleet:
 					continue
-				for sh_d in donor.ships.duplicate():
-					world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
+				var donor_ships: Array = donor.ships.duplicate()
 				var ae = world.accounting_engine()
 				if ae != null:
 					ae.retire_fleets_for_reorg(acct_ref, [donor.fleet_id])
 				world.fleet_registry().remove_fleet(donor.fleet_id)
+				for sh_d in donor_ships:
+					world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
 				_fleet_idle_days.erase(donor.fleet_id)
 				_fleet_last_state.erase(donor.fleet_id)
 				_fleet_idle_days[target.fleet_id] = 0
@@ -377,7 +384,7 @@ func _can_branch_to_port(world: Variant, trader_id: String, cash_bf: Array, city
 	var sc = world.sea_chart()
 	if sc != null:
 		for ln in sc.neighbors(home):
-			if String(ln["to_port"]) == city_id or String(ln["from_port"]) == city_id:
+			if String(ln["to"]) == city_id or String(ln["from"]) == city_id:
 				return true
 	return false
 
@@ -415,7 +422,7 @@ func _try_establish_branch_warehouse(
 		score += sim.specialty_goods().size() * 100
 		if not home.is_empty() and cid != home and sc != null:
 			for ln in sc.neighbors(home):
-				if String(ln["to_port"]) == cid or String(ln["from_port"]) == cid:
+				if String(ln["to"]) == cid or String(ln["from"]) == cid:
 					score += 40
 					break
 		if score > best_score:
@@ -432,21 +439,112 @@ func _try_establish_branch_warehouse(
 	return false
 
 
+func _max_concurrent_constructions(cash_bf: Array) -> int:
+	return 2 if _is_wealthy_tier(cash_bf) else 1
+
+
+func _count_active_construction_sites(world: Variant, trader_id: String) -> int:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var cnt: int = 0
+	for cid_s in world.list_city_ids():
+		var cm = world.get_city(cid_s).construction_manager()
+		if cm == null:
+			continue
+		for pv in cm.active_projects():
+			var po: Array = (pv as Dictionary).get("owner_account", [])
+			if po.size() >= 2 and String(po[0]) == trader_type and String(po[1]) == trader_id:
+				cnt += 1
+	return cnt
+
+
+func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_index: int) -> void:
+	var led: Ledger = world.ledger()
+	var seller_idx: int = led.find_account(Ledger.AccountType.TRADER, trader_id)
+	if seller_idx < 0:
+		return
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var q_scale: int = int(world.config()["qty_scale"])
+	var input_buffer_days: int = 2
+	for cid in _trader_warehouse_ports(world, trader_id):
+		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
+		if wh == null:
+			continue
+		var sim = world.get_city(cid)
+		var reserve_raw: Dictionary = {}
+		for ws in sim.workshops():
+			var wo: Array = ws.owner_account
+			if (not ws.is_mothballed) and wo.size() >= 2 and String(wo[0]) == trader_type and String(wo[1]) == trader_id:
+				for id_v in ws.full_input_demands:
+					var ip: Array = id_v
+					var ig: String = String(ip[0])
+					reserve_raw[ig] = int(reserve_raw.get(ig, 0)) + int(ip[1]) * input_buffer_days
+		var cm = sim.construction_manager()
+		if cm != null:
+			for pv in cm.active_projects():
+				var proj: Dictionary = pv
+				var po: Array = proj.get("owner_account", [])
+				if po.size() < 2 or String(po[0]) != trader_type or String(po[1]) != trader_id:
+					continue
+				var del_m: Dictionary = {}
+				var del_v: Variant = proj.get("delivered_materials", [])
+				if del_v is Dictionary:
+					del_m = del_v as Dictionary
+				elif del_v is Array:
+					for dp_v in (del_v as Array):
+						var dp: Array = dp_v
+						if dp.size() >= 2:
+							del_m[String(dp[0])] = int(dp[1])
+				var req_v: Variant = proj.get("required_materials", [])
+				if req_v is Array:
+					for rp_v in (req_v as Array):
+						var rp: Array = rp_v
+						if rp.size() >= 2:
+							var mg: String = String(rp[0])
+							var rem_m: int = maxi(0, int(rp[1]) - int(del_m.get(mg, 0)))
+							if rem_m > 0:
+								reserve_raw[mg] = int(reserve_raw.get(mg, 0)) + rem_m
+		var gids: Array = wh.list_goods()
+		gids.sort()
+		var mkt = sim.market()
+		for gid_v in gids:
+			var gid: String = String(gid_v)
+			var have_raw: int = wh.quantity_of(gid)
+			var keep_raw: int = int(reserve_raw.get(gid, 0))
+			var excess_raw: int = have_raw - keep_raw
+			if excess_raw < q_scale:
+				continue
+			var sell_raw: int = int(excess_raw / q_scale) * q_scale
+			if sell_raw <= 0:
+				continue
+			var q: Dictionary = mkt.quote_sell(gid, sell_raw, seller_idx)
+			if q.is_empty():
+				continue
+			if int(q.get("trade_amount_raw", 0)) <= int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0)):
+				continue
+			var res: Dictionary = mkt.sell_to_city(day_index, seller_idx, gid, sell_raw, wh)
+			if not res.is_empty() and world.has_method("_consume_accounting_events"):
+				world._consume_accounting_events(res.get("accounting_events", []))
+
+
 func _try_start_housing(
 		world: Variant,
 		trader_id: String,
 		cat: Dictionary,
 		wh_ports: Array[String],
+		cash_bf: Array,
 		avail_bf: Array,
 		day_index: int) -> bool:
 	if cat.is_empty():
+		return false
+	if _count_active_construction_sites(world, trader_id) >= _max_concurrent_constructions(cash_bf):
 		return false
 	var m_scale: int = int(world.config()["money_scale"])
 	var q_scale: int = int(world.config()["qty_scale"])
 	var req_mats: Dictionary = cat.get("housing_required_materials_raw", {}) as Dictionary
 	var base_prices: Dictionary = cat.get("base_prices", {}) as Dictionary
 	var cash_cost_raw: int = int(cat.get("housing_cash_cost_raw", 0))
-	var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), _estimate_mats_bf(req_mats, base_prices, q_scale))
+	var mat_buf_bf: Array = BigFrac.mul(_estimate_mats_bf(req_mats, base_prices, q_scale), BigFrac.make_ints(3, 2))
+	var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), mat_buf_bf)
 	if BigFrac.cmp(avail_bf, need_bf) < 0:
 		return false
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
@@ -501,9 +599,12 @@ func _try_start_workshop(
 		trader_id: String,
 		cat: Dictionary,
 		wh_ports: Array[String],
+		cash_bf: Array,
 		avail_bf: Array,
 		day_index: int) -> bool:
 	if cat.is_empty():
+		return false
+	if _count_active_construction_sites(world, trader_id) >= _max_concurrent_constructions(cash_bf):
 		return false
 	var m_scale: int = int(world.config()["money_scale"])
 	var q_scale: int = int(world.config()["qty_scale"])
@@ -566,7 +667,8 @@ func _try_start_workshop(
 				continue
 			var req_mats: Dictionary = req_by_tier[tier] as Dictionary
 			var cash_cost_raw: int = int(cash_by_tier[tier])
-			var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), _estimate_mats_bf(req_mats, base_prices, q_scale))
+			var mat_buf_bf: Array = BigFrac.mul(_estimate_mats_bf(req_mats, base_prices, q_scale), BigFrac.make_ints(3, 2))
+			var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), mat_buf_bf)
 			if BigFrac.cmp(avail_bf, need_bf) < 0:
 				continue
 			var out_q_raw: int = int(rec.get("full_output_qty_raw", 0))
@@ -665,7 +767,7 @@ func _review_liners(
 				if ctrl != null:
 					var b: Dictionary = ctrl.route_pnl_bucket()
 					var net_raw: int = int(b.get("sales_revenue_raw", 0)) - int(b.get("cogs_raw", 0)) - int(b.get("trade_tax_raw", 0)) - int(b.get("crew_wages_raw", 0)) - int(b.get("ship_repair_raw", 0)) - int(b.get("lighterage_fee_raw", 0))
-					if net_raw < 0:
+					if net_raw < 0 or int(_fleet_idle_days.get(fl_l.fleet_id, 0)) >= _zombie_idle_days_threshold:
 						world.clear_merchant_auto_route(fl_l.fleet_id)
 						_liner_assigned_day.erase(fl_l.fleet_id)
 						_liners_detached += 1
@@ -740,7 +842,7 @@ func _review_liners(
 			]),
 		]
 
-	var ctrl_new: Variant = AutoRoute.RouteController.create_route(stops, world.sea_chart(), 0, true)
+	var ctrl_new: Variant = AutoRoute.create_route(stops, world.sea_chart(), 0, true)
 	if ctrl_new != null:
 		var sr: Dictionary = world.set_merchant_auto_route(free_fl.fleet_id, ctrl_new as AutoRoute.RouteController)
 		if bool(sr.get("ok", false)):
@@ -757,6 +859,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var liner_due: bool = (day_index > 0 and day_index % _liner_review_interval_days == 0)
 
 	for tid in active_rival_ids():
+		_clear_private_warehouse_surplus(world, tid, day_index)
 		var ws_now: int = _trader_workshops(world, tid).size()
 		var prev_ws: int = int(_last_workshop_count.get(tid, ws_now))
 		var ws_completed: bool = (ws_now > prev_ws)
@@ -776,13 +879,13 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 				avail_bf = g2["available_bf"] as Array
 				wh_ports = _trader_warehouse_ports(world, tid)
 			if (not did_act) and (not wh_ports.is_empty()):
-				did_act = _try_start_housing(world, tid, cat, wh_ports, avail_bf, day_index)
+				did_act = _try_start_housing(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
 				if did_act:
 					var g3: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 					cash_bf = g3["cash_bf"] as Array
 					avail_bf = g3["available_bf"] as Array
 			if (not did_act) and (not wh_ports.is_empty()):
-				_try_start_workshop(world, tid, cat, wh_ports, avail_bf, day_index)
+				_try_start_workshop(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
 
 		if liner_due or ws_completed:
 			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed)

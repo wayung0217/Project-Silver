@@ -677,7 +677,7 @@ class MultiCityWorld:
                     amount_raw=fee_raw,
                 )
         city.warehouse_registry.create_warehouse(
-            WarehouseOwnerType.TRADER, city_id, trader_id
+            WarehouseId(WarehouseOwnerType.TRADER, city_id, trader_id)
         )
         return True
 
@@ -1548,6 +1548,11 @@ class MultiCityWorld:
             and self._rival_tycoon_director.config.director_enabled
         ):
             self._rival_tycoon_director.on_day_end(self, day_index, self._current_tick)
+            for cid in self._city_ids:
+                pending_const_dir = self._cities[cid].consume_pending_construction_consumed()
+                for gid, val in pending_const_dir.items():
+                    if val > 0:
+                        construction_raw[gid] = construction_raw.get(gid, 0) + val
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._rival_fleet_evolver is not None and self._rival_fleet_evolver.config.enabled:

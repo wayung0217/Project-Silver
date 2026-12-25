@@ -20,7 +20,7 @@ from silver_sim.auto_route import (
     PlayerAutoRoute,
 )
 from silver_sim.construction import ConstructionStatus
-from silver_sim.fixed_point import Money, Quantity
+from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import FleetStatus
 from silver_sim.ledger import AccountId, AccountType
 from silver_sim.rival_fleet_evolver import (
@@ -339,13 +339,14 @@ class RivalTycoonDirector:
                     if len(target.ships) + len(donor.ships) > max_ships:
                         continue
                     try:
-                        for sh in list(donor.ships):
-                            world.fleet_registry.add_ship_to_fleet(target.fleet_id, sh)
+                        donor_ships = list(donor.ships)
                         if world.accounting_engine is not None:
                             world.accounting_engine.retire_fleets_for_reorg(
                                 owner_account=acct, fleet_ids=(donor.fleet_id,)
                             )
                         world.fleet_registry.remove_fleet(donor.fleet_id)
+                        for sh in donor_ships:
+                            world.fleet_registry.add_ship_to_fleet(target.fleet_id, sh)
                         self._fleet_idle_days.pop(donor.fleet_id, None)
                         self._fleet_last_state.pop(donor.fleet_id, None)
                         self._fleet_idle_days[target.fleet_id] = 0
@@ -372,12 +373,9 @@ class RivalTycoonDirector:
         if hc and cc and hc == cc:
             return True
         # 或海圖直連鄰港
-        try:
-            for lane in world.sea_chart.neighbors(home):
-                if lane.to_port == city_id or lane.from_port == city_id:
-                    return True
-        except Exception:
-            pass
+        for lane in world.sea_chart.neighbors(home):
+            if lane.to_node_id == city_id or lane.from_node_id == city_id:
+                return True
         return False
 
     def _try_establish_branch_warehouse(
@@ -396,7 +394,9 @@ class RivalTycoonDirector:
         fee_frac = self._config.warehouse_establish_fee
         if avail < fee_frac:
             return False
-        fee_raw = Money.from_fraction(fee_frac, world.config.money_scale).raw
+        fee_raw = Money.from_fraction(
+            fee_frac, world.config.money_scale, rounding=MoneyRounding.CITY_PAYS
+        ).raw
         home = self._rival_home_ports.get(trader_id, "")
 
         # 優先開母港商棧，其次選已探明且允許設點的高價值港
@@ -413,13 +413,10 @@ class RivalTycoonDirector:
             score += len(sim.market.specialty_goods) * 100
             # 有直連海路加分
             if home and cid != home:
-                try:
-                    for lane in world.sea_chart.neighbors(home):
-                        if lane.to_port == cid or lane.from_port == cid:
-                            score += 40
-                            break
-                except Exception:
-                    pass
+                for lane in world.sea_chart.neighbors(home):
+                    if lane.to_node_id == cid or lane.from_node_id == cid:
+                        score += 40
+                        break
             candidates.append((-score, cid))
         if not candidates:
             return False
@@ -430,21 +427,87 @@ class RivalTycoonDirector:
             self._warehouses_established += 1
         return ok
 
+    def _max_concurrent_constructions(self, cash: Fraction) -> int:
+        return 2 if self._is_wealthy_tier(cash) else 1
+
+    def _count_active_construction_sites(self, world: MultiCityWorld, trader_id: str) -> int:
+        acct = AccountId(AccountType.TRADER, trader_id)
+        cnt = 0
+        for cid in world.list_city_ids():
+            cm = world.get_city(cid).construction_manager
+            if cm is None:
+                continue
+            for p in cm.active_projects():
+                if p.owner_account == acct:
+                    cnt += 1
+        return cnt
+
+    def _clear_private_warehouse_surplus(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        day_index: int,
+    ) -> None:
+        """100% 玩家對等：將宿敵私家商棧中超出自用工坊備料與在建建材的剩餘成品售入當地港口市集，避免工坊只出不進導致現金流乾涸。"""
+        acct = AccountId(AccountType.TRADER, trader_id)
+        qty_scale = world.config.qty_scale
+        input_buffer_days = 2
+        for cid in self._trader_warehouse_ports(world, trader_id):
+            wh = world.get_trader_warehouse(cid, trader_id)
+            if wh is None:
+                continue
+            sim = world.get_city(cid)
+            reserve_raw: dict[str, int] = {}
+            for ws in sim.workshops:
+                if ws.owner_account == acct and not ws.is_mothballed:
+                    for ig, iq in ws.full_input_demands:
+                        reserve_raw[ig] = reserve_raw.get(ig, 0) + iq.raw * input_buffer_days
+            cm = sim.construction_manager
+            if cm is not None:
+                for p in cm.active_projects():
+                    if p.owner_account != acct:
+                        continue
+                    for mg, rq in p.required_materials:
+                        rem_m = max(0, rq.raw - p.delivered_of(mg, qty_scale).raw)
+                        if rem_m > 0:
+                            reserve_raw[mg] = reserve_raw.get(mg, 0) + rem_m
+            for gid in sorted(wh.list_goods()):
+                have_raw = wh.quantity_of(gid).raw
+                keep_raw = reserve_raw.get(gid, 0)
+                excess_raw = have_raw - keep_raw
+                sell_raw = (excess_raw // qty_scale) * qty_scale
+                if sell_raw <= 0:
+                    continue
+                sell_q = Quantity(raw=sell_raw, scale=qty_scale)
+                q = sim.market.quote_sell(gid, sell_q, counterparty=acct)
+                if q.trade_amount.raw <= q.city_tax_amount.raw + q.gov_tax_amount.raw:
+                    continue
+                sim.market.sell_to_city(
+                    round_index=day_index,
+                    seller_account=acct,
+                    good_id=gid,
+                    quantity=sell_q,
+                    seller_warehouse=wh,
+                )
+
     def _try_start_housing(
         self,
         world: MultiCityWorld,
         trader_id: str,
         cat: RivalBuildCatalog,
         wh_ports: list[str],
+        cash: Fraction,
         avail: Fraction,
         day_index: int,
     ) -> bool:
+        if self._count_active_construction_sites(world, trader_id) >= self._max_concurrent_constructions(cash):
+            return False
         acct = AccountId(AccountType.TRADER, trader_id)
         est_mat_cost = _estimate_materials_cost(
             cat.housing_required_materials, cat.base_prices, world.config.qty_scale
         )
         cash_cost_frac = cat.housing_cash_cost.to_fraction()
-        total_need = cash_cost_frac + est_mat_cost
+        total_need = cash_cost_frac + (est_mat_cost * Fraction(3, 2))
         if avail < total_need:
             return False
         occ_threshold = self._config.housing_trigger_occupancy_ratio
@@ -518,9 +581,12 @@ class RivalTycoonDirector:
         trader_id: str,
         cat: RivalBuildCatalog,
         wh_ports: list[str],
+        cash: Fraction,
         avail: Fraction,
         day_index: int,
     ) -> bool:
+        if self._count_active_construction_sites(world, trader_id) >= self._max_concurrent_constructions(cash):
+            return False
         acct = AccountId(AccountType.TRADER, trader_id)
         doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
         aff_goods = DOCTRINE_GOOD_AFFINITY.get(doc, frozenset())
@@ -544,7 +610,7 @@ class RivalTycoonDirector:
             mkt = sim.market
             for gid in sorted(cat.recipes_by_output.keys()):
                 rec = cat.recipes_by_output[gid]
-                if gid not in mkt.daily_consumption.rates and gid not in mkt.specialty_goods:
+                if gid not in sim.tracked_goods and gid not in mkt.specialty_goods:
                     continue
                 is_t2_t3 = rec.tier >= 2 or gid in PRIORITY_T2_T3_GOODS
                 if not is_t2_t3 and gid not in mkt.specialty_goods:
@@ -558,7 +624,7 @@ class RivalTycoonDirector:
                 if req_mats is None or cash_cost is None:
                     continue
                 est_mat = _estimate_materials_cost(req_mats, cat.base_prices, qty_scale)
-                if avail < cash_cost.to_fraction() + est_mat:
+                if avail < cash_cost.to_fraction() + (est_mat * Fraction(3, 2)):
                     continue
                 # 計算毛利
                 out_px = mkt.current_price(gid)
@@ -577,7 +643,7 @@ class RivalTycoonDirector:
                 if gid in aff_goods:
                     score += Fraction(250, 1)
                 if gid in SCARCE_T1_GOODS:
-                    d_cons = mkt.daily_consumption.rate_of(gid)
+                    d_cons = mkt.daily_consumption.consumption_of(gid)
                     stk = Fraction(mkt.max_buyable_quantity(gid).raw, qty_scale)
                     if d_cons > 0 and stk < d_cons * Fraction(10, 1):
                         score += Fraction(300, 1)
@@ -675,7 +741,7 @@ class RivalTycoonDirector:
                             - int(b.get("ship_repair_raw", 0))
                             - int(b.get("lighterage_fee_raw", 0))
                         )
-                        if net < 0:
+                        if net < 0 or self._fleet_idle_days.get(fl.fleet_id, 0) >= self._config.zombie_idle_days_threshold:
                             world.clear_merchant_auto_route(fl.fleet_id)
                             self._liner_assigned_day.pop(fl.fleet_id, None)
                             self._liners_detached += 1
@@ -771,6 +837,9 @@ class RivalTycoonDirector:
         liner_due = (day_index > 0 and day_index % self._config.liner_review_interval_days == 0)
 
         for tid in self.active_rival_ids:
+            # 每日將私家商棧中超出工坊備料與在建建材之剩餘產出售入當地市集（100% 玩家對等）
+            self._clear_private_warehouse_surplus(world, tid, day_index)
+
             workshops_now = len(self._trader_workshops(world, tid))
             prev_ws = self._last_workshop_count.get(tid, workshops_now)
             ws_completed = workshops_now > prev_ws
@@ -790,12 +859,12 @@ class RivalTycoonDirector:
                     wh_ports = self._trader_warehouse_ports(world, tid)
                 # 2) 在已設商棧港口檢查 >=85% 住房率民宅先行擴建
                 if not did_act and wh_ports:
-                    did_act = self._try_start_housing(world, tid, cat, wh_ports, avail, day_index)
+                    did_act = self._try_start_housing(world, tid, cat, wh_ports, cash, avail, day_index)
                     if did_act:
                         cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
                 # 3) T2/T3 缺口製造業（或稀缺 T1）工坊投資
                 if not did_act and wh_ports:
-                    self._try_start_workshop(world, tid, cat, wh_ports, avail, day_index)
+                    self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
 
             if liner_due or ws_completed:
                 self._review_liners(

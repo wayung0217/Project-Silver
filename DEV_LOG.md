@@ -1814,3 +1814,35 @@
   1. `g7a_batch2_shipyard_ui_smoke.gd`：寧波僅有玩家自身 3 張單（`000001` 已撤、`000002` Day 42 竣工、`000003` Day 88 料齊開工 → Day 97 達舊 `90` 日上限時僅剩 `remaining_build_days = 1`）。已將 `MAX_SIM_DAYS_WAIT` 調升為 `120` 日，並於 `fl_obj`／`fl2` 補上空值防護與提早輸出失敗後 `quit(1)`，防堵無頭掛死。
   2. `g7b_batch2_industry_warehouse_ui_smoke.gd`（補跑未執行到的後 5 支時攔截）：崖州第 28 日中產人口 `61` 人，原有 2 間城主桐油工坊已滿編 `30+30=60` 人，玩家新建桐油工坊剛竣工時 `active_workers_sum = 0`，固定等 `2` 個營業日尚未產出成品。已改為等待至少 `2` 日、最多 `14` 日（產出即停），未弱化任何斷言。
 - **本地驗證結果**：`fast-ui-smoke` 全 10 支測試現已全數通過（`m6_batch1`、`m6_batch2`、`m6_batch3`、`g6b_batch2` 於 CI 通過；`g7b_batch3`、`g7c_batch3`、`g9b_batch3`、`g9b_dev_naval_sandbox`、`g7a_batch2`、`g7b_batch2` 於本地通過），本次未更動核心模擬、資料檔與黃金基準。
+
+---
+
+## G27 — 宿敵實業大商號總管與全圖急單廣播（`G27-Rival-Tycoon-Industrial-Director-And-Urgent-Broadcast`，2026-12-25）
+
+### 分支與合流基線
+- 自 `origin/G26B-Unified-Cargo-And-Staple-Rescue-Balance`（`09f327b`）切出本分支，零衝突合併平行基建分支 `origin/G27A-Merchant-Owner-Parity-Infra`（`4b6aee4`），開放 `TRADER` 開棧、立項營建、收租與發急單平權。
+- 未碰觸 `docs/reports/**`、`.github/**` 與美術資產（維持 **`351 / 351` 張 PNG**）；維持 4 階層名稱、全 20 商品 `cargo_space: "1"`、官督 13 隊 `40,000` 兩本金與零人工保留空地。
+
+### 分批實作摘要
+- **Slice 0（`857abce`）**：更新 4 處歷史負向 `TRADER` 測試（`tests/test_ledger.py`、`godot_golden_m3a_settlement.py`、`godot_golden_m4a_buy_orders.py`、`godot_golden_m4a_construction.py` 與對應 GDScript suite），保留對真正非法帳戶／業主型別（如 `GOV`／`LIGHTERAGE`）的負向斷言並重封 31 份黃金檔。
+- **Slice 1（`b95a3e8`）**：`game_session.gd`／`port_info_popup.gd` 解鎖全圖公開急單即時廣播（`global_broadcast_buy_orders == true` 時免駐留懸停即看品名／單價／尚需件數／剩餘天數）並細化 `PURPOSE_CONSTRUCTION` 發單方標籤（`公庫城建`／`商號營建`／`本號營建`）；未駐留港的一般市價、庫存、人口明細與 `進入城內` 按鈕仍嚴守三級情報迷霧。
+- **Slice 2（`02ebe8b`）**：新增雙端 1:1 零浮點 `rival_tycoon_director.py/.gd` 與 `data/economy_rules.json#rival_tycoon` 參數（區域 `4` 棧／`5` 隊／`1` 專線、巨賈 `7` 棧／`8` 隊／`2` 專線、`working_capital_per_ship: "2500"`、`housing_trigger_occupancy_ratio: "0.85"`），共用三方周轉金硬護欄與僵屍船隊暫停／整併自癒，泛化 `world.py/.gd` 之 `MerchantAutoRoute` 雙軌船隊調度，並透過 `LAND_RENT`（`TRADER → CITY_TREASURY`）結算開棧規費以維持 `0 raw` 對帳。
+- **Slice 3（產籍修正、守恆／破產根因修復與驗收）**：
+  1. 修正 `build_merchant_ranking_data` 漏算 `TRADER` 私倉與 `city_interior_view.gd:1460` 誤綁宿敵倉庫為玩家 `bldg_warehouse` 地標之問題，並於城內視圖與工地檢視顯示宿敵字號（私倉貨物與專線私簿維持保密）。
+  2. 修復 `world.py/.gd` 在 `rival_tycoon_director.on_day_end` 後立即匯入 `consume_pending_construction_consumed()`（根治初投建材 `-8,000 raw` 守恆誤差）。
+  3. 修復 `auto_route.py/.gd` 呼叫 `get_merchant_warehouse` 參數數量不一致、`rival_tycoon_director.py/.gd` 航道邊欄位名誤寫（`to_port/from_port` → `to_node_id/from_node_id` 及 `to/from`）、`rival_fleet_evolver.gd` 之 `delivered_materials` 與 `price_model.base_price_of(gid)` 呼叫、以及 `rival_tycoon_director.gd:_estimate_mats_bf` 誤轉 `BigFrac` 型別。
+  4. **根治 `r12` 宿敵破產僵屍船隊（`zombie_fleets: 7 → 0`）**：確診宿敵工坊每日付薪與地租卻將成品鎖在私倉未售入當地市集，致 `rival_batavia_wu` 等商號跌破 `0` 兩停擺。已於雙端 `rival_tycoon_director` 補上：① **每日私倉剩餘成品售入當地市集**（保留自用工坊 `2` 日備料與在建建材，走正規 `market.sell_to_city` 照付貿易稅與記錄會計事件）；② **全球同時在建工地封頂**（區域 `≤ 1`、巨賈 `≤ 2`）與 `1.5×` 動態跟價緩衝；③ 專線閒置滿門檻自動卸載退回自由套利。
+
+### 本地已驗證項目
+- **3 年期（`1,080` 天，Seed 42）`4 ／ 8 ／ 12` 家宿敵壓測（最終版程式碼）**：
+  - **五大守恆與會計對帳誤差（`money / goods / cash / lord_div / fleet`）：三組全數 `0 raw`**；官督 `13` 隊商引積分皆為 `0`、零破產。
+  - **`4` 家宿敵**：總人口 `10,840 → 10,264`（`12/18` 港 `≥ 80%`）；官督最低現金 `35,856.31` 兩（急診 `1,435`）；宿敵 `15` 隊 `39` 船、**僵屍隊 `0`**、`28` 棧（最高單家 `7`）、`30` 工坊（此跑批 `T2/T3: 0`）、`7` 民宅、專線實運 `163.1` 件。
+  - **`8` 家宿敵**：總人口 `10,840 → 12,931`（`15/18` 港 `≥ 80%`）；官督最低現金 `22,263.99` 兩（急診降至 **`779`**）；宿敵 `41` 隊 `100` 船、**僵屍隊 `0`**、`56` 棧（最高單家 `7`）、`125` 工坊（**`T2/T3: 10`，含 `cloth: 7, lacquerware: 3`**）、`34` 民宅、專線實運 `57,615.8` 件。
+  - **`12` 家宿敵**：總人口 `10,840 → 16,999`（**`17/18` 港 `≥ 80%`**，僅 `brunei 77.7%`）；官督最低現金 `16,463.84` 兩（急診降至 **`750`**）；宿敵 `85` 隊 `239` 船、**僵屍隊 `0`**、`80` 棧（最高單家 `7`）、`228` 工坊（**`T2/T3: 24`，含 `cloth: 15, tools: 4, lacquerware: 3, liquor: 1, silk: 1`**）、`120` 民宅、專線實運 `343,250.6` 件。
+- **專項測試與黃金基準**：`tests/test_rival_tycoon_director.py`（`4/4 PASS`）、`tests/test_merchant_owner_parity.py`（`3/3 PASS`）、`g27_rival_tycoon_director_and_urgent_ui_smoke.gd`（`52/52 PASS`，0 腳本錯誤）；重封 `m0_smoke.json` 後 `gen_godot_golden.py --check`（`31` 份）與 `golden_runner.gd`（**`405,323` 項檢查、`0 diff`**）全數通過。
+- **全量 `pytest` 備註**：改動前全量執行為 `339 passed, 2 failed`（`test_merchant_owner_parity.py` 已修復並單獨重驗 `3/3 PASS`；`test_official_procurement.py` 第 90 日僅 `lacquerware` 轉掛外部單、軍械已走當地直購，未更動 `official_procurement` 邏輯）；**最終修復後尚未重跑全量 341 項 `pytest`**，交由本次推送後雲端 CI 補驗。
+- **靜態、零浮點與資產對帳**：JSON 零浮點檢查通過、`check_strict_json.gd`（`20/20`）、`ui_asset_and_code_audit.py`（`351 / 351` PNG，`missing_import_count: 0`）、GDScript 靜態檢查通過。
+- **Godot 無頭煙霧回歸**：`g27`（`52/52`，最終版 0 腳本錯誤）、`g26`（`1,206`，最終版 0 腳本錯誤）、`g21`（`69`，最終版 0 腳本錯誤）、`g18`（Day 60 `1.45 MB / 1.10x`，最終版 0 腳本錯誤）、`g25`（`221`）、`g12`（`161/161`）、`g7a_batch2`、`g7b_batch2`、`g7b_batch3`、`g7c_batch3`、`g6b_batch1`、`m6_ui_smoke_runner.gd` 全數 PASS。
+- **雙解析度視覺 X 光閘門**：`world_map_hud,city_interior,city_info,accounting_merchants,broker_guild` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **`30/30 PASS (6/6)`**（`xray_defects=0`, `flat=0(dark_hdr=0)`, `blacklist=0`, `kv_gt3=0`, `偏色=0.00%`）；已用 `view_file` 親眼檢視 5 張壓力態截圖與 2 張 `_xray.png`（註：天下商號榜壓力態超長玩家商號名尾端略緊貼欄寬，未擴改版面）。
+- **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`。
+- **待雲端 CI 驗證項**：全量 `pytest`（最終版）、未改動之其餘 Godot 無頭回歸、全庫 `22` 場景 `132` 張視覺大滿貫與長年期體檢工作流程，交由本次單次 `git push` 後之 GitHub Actions 把關。

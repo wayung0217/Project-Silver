@@ -668,22 +668,41 @@ static func compute_rival_capital_guard(
 		var cm = sim.construction_manager()
 		if cm == null:
 			continue
-		for p_v in cm.list_projects("gathering_materials"):
+		for p_v in cm.list_projects():
 			var proj: Dictionary = p_v
+			if String(proj.get("status", "")) != "gathering_materials":
+				continue
 			var po: Array = proj.get("owner_account", [])
 			if po.size() < 2 or String(po[0]) != trader_type or String(po[1]) != trader_id:
 				continue
-			var req_m: Dictionary = proj.get("required_materials", {})
-			var del_m: Dictionary = proj.get("delivered_materials", {})
-			for gid_v in req_m:
-				var gid: String = String(gid_v)
-				var rq: int = int(req_m[gid_v])
+			var req_v: Variant = proj.get("required_materials", [])
+			var del_v: Variant = proj.get("delivered_materials", [])
+			var del_m: Dictionary = {}
+			if del_v is Dictionary:
+				del_m = del_v as Dictionary
+			elif del_v is Array:
+				for dp_v in (del_v as Array):
+					var dp: Array = dp_v
+					if dp.size() >= 2:
+						del_m[String(dp[0])] = int(dp[1])
+			var req_pairs: Array = []
+			if req_v is Array:
+				req_pairs = req_v as Array
+			elif req_v is Dictionary:
+				for gk in (req_v as Dictionary):
+					req_pairs.append([gk, (req_v as Dictionary)[gk]])
+			for pair_v in req_pairs:
+				var pair: Array = pair_v
+				var gid: String = String(pair[0])
+				var rq: int = int(pair[1])
 				var dq: int = int(del_m.get(gid, 0))
 				var rem_q: int = maxi(0, rq - dq)
 				if rem_q <= 0:
 					continue
-				var u_px: Array = BigFrac.from_int_frac(sim.market().base_price(gid))
+				var u_px: Array = BigFrac.from_int_frac(sim.market().price_model.base_price_of(gid))
 				con_reserve_bf = BigFrac.add(con_reserve_bf, BigFrac.mul(BigFrac.make_ints(rem_q, qty_scale), u_px))
+	# 預留 1.5x 動態跟價緩衝，防止木磚急單追價擊穿周轉金底線
+	con_reserve_bf = BigFrac.mul(con_reserve_bf, BigFrac.make_ints(3, 2))
 	var ship_floor_bf: Array = BigFrac.mul(per_ship_bf, BigFrac.from_int(active_ships + pending_ships)) if BigFrac.sign_of(per_ship_bf) > 0 else fallback_reserve_bf
 	var floor_bf: Array = BigFrac.add(ship_floor_bf, con_reserve_bf)
 	var avail_bf: Array = BigFrac.sub(cash_bf, floor_bf)

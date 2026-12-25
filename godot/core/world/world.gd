@@ -758,10 +758,6 @@ func rival_tycoon_director() -> Variant:
 	return _rival_tycoon_director
 
 
-func intel_sync_hook() -> Variant:
-	return _intel_sync_hook
-
-
 func set_rival_tycoon_director(d: Variant) -> void:
 	_rival_tycoon_director = d
 
@@ -899,7 +895,8 @@ func establish_trader_warehouse(trader_id: String, city_id: String, fee_raw: int
 		var recp: Array = sim.municipal_treasury_account()
 		if recp.size() < 2:
 			recp = sim.city_account()
-		var r_idx: int = _ledger.find_account(Ledger.account_type_from_value(String(recp[0])), String(recp[1]))
+		var recp_type_idx: int = Ledger.ACCOUNT_TYPE_VALUES.find(String(recp[0]))
+		var r_idx: int = _ledger.find_account(recp_type_idx, String(recp[1])) if recp_type_idx >= 0 else -1
 		if r_idx < 0:
 			recp = sim.city_account()
 			r_idx = _ledger.find_account(Ledger.AccountType.CITY, String(recp[1]))
@@ -3440,6 +3437,9 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 
 	if _rival_tycoon_director != null and bool((_rival_tycoon_director as Object).call("enabled")):
 		(_rival_tycoon_director as Object).call("on_day_end", self, day_index, _current_tick)
+		for cid_d in _city_ids:
+			var sim_d: SingleCitySimulation = _cities[cid_d] as SingleCitySimulation
+			_merge_raw_map(construction_raw, sim_d.consume_pending_construction_consumed())
 
 	# Step 11b：散商動態擴編週期巡檢（G26 啟用 rival_fleet_evolver 時接管）＋ L2 商會顧問日終週檢
 	if _rival_fleet_evolver != null and bool((_rival_fleet_evolver as Object).call("enabled")):

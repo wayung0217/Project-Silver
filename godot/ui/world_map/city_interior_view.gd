@@ -1457,7 +1457,7 @@ func _reposition_landmarks() -> void:
 	for b_v in _last_snapshot.get("buildings", []):
 		var b: Dictionary = b_v
 		bmap[String(b["building_id"])] = b
-		if String(b["kind"]) == "warehouse" and String(b.get("owner_id", "")) != "city":
+		if String(b["kind"]) == "warehouse" and String(b.get("owner_label_zh", "")) == "本號產業":
 			bmap["bldg_warehouse"] = b
 
 	for bid_v in _landmark_buttons.keys():

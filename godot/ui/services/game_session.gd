@@ -3518,9 +3518,12 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 				workshop_by[wk] = int(workshop_by.get(wk, 0)) + 1
 		for oid_v in owner_ids:
 			var oid: String = String(oid_v)
-			var wh: Warehouse = _world.get_player_warehouse(cid, oid)
+			var is_p_wh: bool = (oid == _player_id)
+			var wh: Warehouse = _world.get_merchant_warehouse(
+				Warehouse.OwnerType.PLAYER if is_p_wh else Warehouse.OwnerType.TRADER, cid, oid
+			)
 			if wh != null:
-				var wkey: String = ("%s:%s" % [String(player_account_ref()[0]), oid]) if oid == _player_id else ("%s:%s" % [trader_type, oid])
+				var wkey: String = ("%s:%s" % [String(player_account_ref()[0]), oid]) if is_p_wh else ("%s:%s" % [trader_type, oid])
 				wh_by[wkey] = int(wh_by.get(wkey, 0)) + 1
 				wh_inv_by[wkey] = int(wh_inv_by.get(wkey, 0)) + wh.total_accounting_inventory_value_raw()
 		if is_polity_governance_active():
@@ -4804,7 +4807,12 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	var sy_tier: String = String(sy_snap.get("tier", "small"))
 	var sy_tier_zh: String = String(SHIPYARD_TIER_LABELS.get(sy_tier, "小型船廠"))
 	var has_player_wh: bool = _world.get_player_warehouse(city_id, _player_id) != null
-	var wh_cnt: int = 1 + (1 if has_player_wh else 0)
+	var wh_cnt: int = 0
+	for wh_v in sim.warehouse_registry().list_warehouses():
+		if wh_v != null:
+			wh_cnt += 1
+	if wh_cnt <= 0:
+		wh_cnt = 1 + (1 if has_player_wh else 0)
 	var depth: String = city_harbor_depth(city_id)
 
 	var p_tier: int = get_port_tier(city_id)
@@ -12755,7 +12763,14 @@ func city_grid_snapshot(city_id: String) -> Dictionary:
 			b["owner_label_zh"] = "地方坊肆"
 			b["fog_masked"] = true
 		else:
-			b["owner_label_zh"] = "本號產業" if is_mine else ("官府公署" if oid == "city" else "地方坊肆")
+			if is_mine:
+				b["owner_label_zh"] = "本號產業"
+			elif oid == "city":
+				b["owner_label_zh"] = "官府公署"
+			elif _trader_archetypes_by_id.has(oid):
+				b["owner_label_zh"] = trader_short_name(oid)
+			else:
+				b["owner_label_zh"] = "地方坊肆"
 			b["fog_masked"] = false
 		b_list.append(b)
 	var r_list: Array = []
@@ -13180,6 +13195,11 @@ func inspect_city_construction_site(port_id: String, site_id: String) -> Diction
 	var wh_dis2: String = "非本號產業工地" if not is_mine else ("料已籌齊" if not p_gathering else ("本港未設商棧" if wh == null else ("暫無缺口建材" if wh_sup2 <= 0 else "")))
 	var fl_dis2: String = "非本號產業工地" if not is_mine else ("料已籌齊" if not p_gathering else ("本港無停泊船隊" if fl2 == null else ("暫無缺口建材" if fl_sup2 <= 0 else "")))
 	var st_lbl2: String = "籌料備建中" if p_gathering else ("施工倒數中" if p_st == Construction.STATUS_BUILDING else "已完工")
+	var site_owner_lbl: String = "地方坊肆"
+	if is_mine:
+		site_owner_lbl = "本號產業"
+	elif p_owner.size() >= 2 and String(p_owner[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+		site_owner_lbl = trader_short_name(String(p_owner[1]))
 	return {
 		"ok": true,
 		"port_id": port_id,
@@ -13189,7 +13209,7 @@ func inspect_city_construction_site(port_id: String, site_id: String) -> Diction
 		"is_player_owned": is_mine,
 		"fog_masked": (not is_live and not is_mine),
 		"title_zh": p_title,
-		"owner_label_zh": "本號產業" if is_mine else "地方坊肆",
+		"owner_label_zh": site_owner_lbl,
 		"status": p_st,
 		"status_label_zh": st_lbl2,
 		"remaining_days": int(proj.get("remaining_build_days", 0)),
