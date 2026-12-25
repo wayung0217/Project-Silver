@@ -75,6 +75,7 @@ var _tab_buttons: Array = []
 
 var _page_build: VBoxContainer = null
 var _build_slot_summary_lbl: Label = null
+var _governor_privilege_lbl: Label = null
 var _catalog_scroll: ScrollContainer = null
 var _catalog_list_box: VBoxContainer = null
 var _orders_scroll: ScrollContainer = null
@@ -422,6 +423,15 @@ func _build_page_build(parent: Control) -> void:
 	_build_slot_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_bold_numeric_font(_build_slot_summary_lbl)
 	right_col.add_child(_build_slot_summary_lbl)
+
+	_governor_privilege_lbl = Label.new()
+	_governor_privilege_lbl.name = "GovernorShipyardPrivilegeLabel"
+	_governor_privilege_lbl.visible = false
+	_governor_privilege_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_governor_privilege_lbl.add_theme_font_size_override("font_size", 12)
+	_governor_privilege_lbl.add_theme_color_override("font_color", INK_PROFIT)
+	_tb.apply_bold_numeric_font(_governor_privilege_lbl)
+	right_col.add_child(_governor_privilege_lbl)
 
 	_orders_scroll = ScrollContainer.new()
 	_orders_scroll.name = "ShipOrdersScroll"
@@ -858,6 +868,10 @@ func _render_page_build(ov: Dictionary) -> void:
 		int(ov.get("free_order_slots", 0)),
 		int(ov.get("other_active_orders_count", 0)),
 	]
+	if _governor_privilege_lbl != null:
+		var gov_badge: String = String(ov.get("governor_shipyard_badge_text", ""))
+		_governor_privilege_lbl.visible = not gov_badge.is_empty()
+		_governor_privilege_lbl.text = gov_badge
 
 	var cat_rows: Array = ov.get("catalog_rows", []) as Array
 	var new_cat_keys: Array = []
@@ -1028,7 +1042,12 @@ func _render_page_build(ov: Dictionary) -> void:
 		var blk2: Label = cr["blk_lbl"]
 		blk2.visible = not block_txt2.is_empty()
 		blk2.text = block_txt2
-		(cr["px_lbl"] as Label).text = String(r2.get("prepaid_price_text", "0.00 兩"))
+		var px_txt2: String = String(r2.get("prepaid_price_text", "0.00 兩"))
+		var is_gd2: bool = bool(r2.get("is_governor_discount", false))
+		var px_lbl2: Label = cr["px_lbl"] as Label
+		px_lbl2.text = ("%s（%d 折）" % [px_txt2, int(r2.get("governor_shipyard_discount_pct", 85))]) if is_gd2 else px_txt2
+		px_lbl2.add_theme_color_override("font_color", INK_PROFIT if is_gd2 else INK_DARK)
+		px_lbl2.tooltip_text = "本號現任本港商首，享現金工料費折扣與船台優先插隊" if is_gd2 else ""
 		bo2.disabled = not can_ord2
 		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else "預付訂金下單建造此船型"
 		UIMotion.sync_button_state(bo2)

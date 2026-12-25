@@ -6603,13 +6603,22 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 	var m_scale: int = money_scale()
 
 	Int128Math.clear_error()
+	var is_p_gov_sy: bool = false
+	var gov_sy_disc_pct: int = 100
+	if is_polity_governance_active():
+		var pg_sy: RefCounted = _world.polity_governance()
+		var sy_terms: Dictionary = pg_sy.call("governor_shipyard_terms", city_id, player_account_ref()) as Dictionary
+		is_p_gov_sy = bool(sy_terms.get("is_governor_priority", false))
+		if is_p_gov_sy:
+			var sy_mult_bf: Array = sy_terms.get("cash_fee_multiplier", BigFrac.one()) as Array
+			gov_sy_disc_pct = BigFrac.floor_int(BigFrac.mul(sy_mult_bf, BigFrac.from_int(100)))
 	var catalog_rows: Array = []
 	for st_v in (_bundle.get("ship_types", []) as Array):
 		var st: Dictionary = st_v
 		if not bool(st.get("buildable", false)):
 			continue
 		var stid: String = String(st.get("ship_type_id", ""))
-		var q_res: Dictionary = _world.quote_shipbuilding_order(city_id, stid)
+		var q_res: Dictionary = _world.quote_shipbuilding_order(city_id, stid, player_account_ref())
 		var q: Dictionary = q_res.get("quote", {}) as Dictionary if bool(q_res.get("ok", false)) else {}
 		var elig: bool = bool(q.get("eligible", false))
 		var prepaid_raw: int = int(q.get("prepaid_price_raw", 0))
@@ -6682,6 +6691,8 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			"total_build_days": total_days,
 			"prepaid_price_raw": prepaid_raw,
 			"prepaid_price_text": "%s 兩" % format_money_raw(prepaid_raw, HUD_SILVER_DECIMALS),
+			"is_governor_discount": is_p_gov_sy,
+			"governor_shipyard_discount_pct": gov_sy_disc_pct,
 			"can_afford": can_afford,
 			"eligible": elig,
 			"can_order": can_order,
@@ -6804,6 +6815,9 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 		"player_silver_raw": cur_cash_raw,
 		"player_silver_text": "%s 兩" % format_money_raw(cur_cash_raw, HUD_SILVER_DECIMALS),
 		"money_scale": m_scale,
+		"is_player_governor": is_p_gov_sy,
+		"governor_shipyard_discount_pct": gov_sy_disc_pct,
+		"governor_shipyard_badge_text": ("本號現任本港%s：工料費 %d 折、船台優先插隊" % [city_governor_title_zh(city_id), gov_sy_disc_pct]) if is_p_gov_sy else "",
 		"catalog_rows": catalog_rows,
 		"player_orders": player_orders,
 		"claim_target_fleets": claim_targets,
@@ -6827,7 +6841,7 @@ func execute_shipyard_order_ship(city_id: String, ship_type_id: String) -> Dicti
 					STANDING_TIER_NAMES_ZH[clampi(req_t_ws, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
 				],
 			}
-	var pre_q: Dictionary = _world.quote_shipbuilding_order(city_id, ship_type_id)
+	var pre_q: Dictionary = _world.quote_shipbuilding_order(city_id, ship_type_id, player_account_ref())
 	var pre_cost: int = int((pre_q.get("quote", {}) as Dictionary).get("prepaid_price_raw", 0)) if bool(pre_q.get("ok", false)) else 0
 	if pre_cost > player_silver_raw():
 		return {
@@ -9525,12 +9539,14 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		if String(ev.get("city_id", "")) != city_id:
 			continue
 		var d_idx_e: int = int(ev.get("day_index", 0))
+		var win_acct: Variant = ev.get("appointed_governor", ev.get("new_governor", []))
+		var win_raw: int = int(ev.get("winning_contribution_raw", ev.get("top_contribution_raw", 0)))
 		elec_logs_ui.append({
 			"day_index": d_idx_e,
 			"date_text": format_day_date_zh(d_idx_e),
-			"winner_name": _municipal_account_display_name(ev.get("new_governor", [])),
+			"winner_name": _municipal_account_display_name(win_acct),
 			"winner_key": "",
-			"winner_points": int(ev.get("top_contribution_raw", 0)) / div_raw,
+			"winner_points": win_raw / div_raw,
 			"candidate_count": int(ev.get("candidate_count", 0)),
 			"is_term_renewal": false,
 		})
@@ -9552,7 +9568,7 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 	for pk_v in proj_keys:
 		var pid: String = String(pk_v)
 		var sp: Dictionary = raw_specs[pid] as Dictionary
-		var cash_bf: Array = sp.get("cash_cost", BigFrac.zero()) as Array
+		var cash_bf: Array = sp.get("cash_fee", sp.get("cash_cost", BigFrac.zero())) as Array
 		var fee_raw: int = Pricing.big_frac_to_money_raw(cash_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES) if not cash_bf.is_empty() else 0
 		var post_bal_raw: int = treas_bal_raw - fee_raw
 		var meets_floor: bool = post_bal_raw >= 0
@@ -9598,7 +9614,84 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 			"treasury_disabled_reason": tr_dis,
 		})
 
+	# G28 商首四大特權與施政政令（純整數／BigFrac 計算）
 	var cur_tax_bp: int = int(BigFrac.floor_int(BigFrac.mul(BigFrac.from_int_frac(sim.market().trade_tax_rate), BigFrac.from_int(10000))))
+	var cur_tax_pct: int = int(cur_tax_bp / 100)
+	var cur_ws_mult_bf: Array = sim.non_governor_workshop_land_rent_mult()
+	var cur_ws_mult_pct: int = int(BigFrac.floor_int(BigFrac.mul(cur_ws_mult_bf, BigFrac.from_int(100))))
+	var div_rate_bf: Array = pg_cfg.get("governor_dividend_rate", BigFrac.make_ints(12, 100)) as Array
+	var div_rate_pct: int = int(BigFrac.floor_int(BigFrac.mul(div_rate_bf, BigFrac.from_int(100))))
+	var sy_mult_bf: Array = pg_cfg.get("governor_shipyard_fee_multiplier", BigFrac.make_ints(85, 100)) as Array
+	var sy_disc_pct: int = int(BigFrac.floor_int(BigFrac.mul(sy_mult_bf, BigFrac.from_int(100))))
+	var self_lr_bf: Array = pg_cfg.get("governor_self_land_rent_multiplier", BigFrac.make_ints(50, 100)) as Array
+	var self_lr_pct: int = int(BigFrac.floor_int(BigFrac.mul(self_lr_bf, BigFrac.from_int(100))))
+	var pol_cd_days: int = maxi(1, int(pg_cfg.get("governor_policy_review_interval_days", 15)))
+	var pol_cd_rem: int = int(pg.call("policy_cooldown_remaining_days", city_id, cur_day))
+	var div_stats: Dictionary = pg.call("governor_dividend_stats", city_id, pa_ref) as Dictionary
+	var term_div_raw: int = int(div_stats.get("term_dividend_raw", 0))
+	var city_tot_div_raw: int = int(div_stats.get("city_total_dividend_raw", 0))
+	var last_div_raw: int = int(div_stats.get("last_day_dividend_raw", 0))
+
+	var base_lr_map: Dictionary = sim.merchant_base_land_rent_breakdown()
+	var non_gov_ws_count: int = 0
+	var non_gov_ws_base_raw: int = 0
+	for bl_ak_v in base_lr_map:
+		var bl_ak: String = String(bl_ak_v)
+		if not gov_key_s.is_empty() and bl_ak == gov_key_s:
+			continue
+		var bl_e: Dictionary = base_lr_map[bl_ak_v] as Dictionary
+		non_gov_ws_count += int(bl_e.get("ws_count", 0))
+		non_gov_ws_base_raw += int(bl_e.get("ws_base_raw", 0))
+	var est_daily_ws_rent_raw: int = int((non_gov_ws_base_raw * cur_ws_mult_pct) / 100)
+
+	var tariff_opts_raw: Array = pg_cfg.get("governor_tariff_options", []) as Array
+	var tariff_opts_ui: Array = []
+	for ti in range(tariff_opts_raw.size()):
+		var tbf: Array = tariff_opts_raw[ti] as Array
+		var t_bp: int = int(BigFrac.floor_int(BigFrac.mul(tbf, BigFrac.from_int(10000))))
+		var t_pct: int = int(t_bp / 100)
+		var t_lbl: String = ("寬關 %d%%" if ti == 0 else ("重關 %d%%" if ti == tariff_opts_raw.size() - 1 else "常例 %d%%")) % t_pct
+		var is_cur_t: bool = (t_bp == cur_tax_bp)
+		var can_app_t: bool = is_p_gov and (pol_cd_rem <= 0) and (not is_cur_t)
+		var dis_t: String = ""
+		if not is_p_gov:
+			dis_t = "僅現任%s可核定" % gov_title
+		elif pol_cd_rem > 0 and not is_cur_t:
+			dis_t = "施政冷卻尚餘 %d 日" % pol_cd_rem
+		tariff_opts_ui.append({
+			"rate_bp": t_bp,
+			"rate_pct": t_pct,
+			"label_zh": t_lbl,
+			"is_current": is_cur_t,
+			"can_apply": can_app_t,
+			"disabled_reason": dis_t,
+		})
+
+	var ws_opts_raw: Array = pg_cfg.get("governor_workshop_land_rent_options", []) as Array
+	var ws_opts_ui: Array = []
+	for wi in range(ws_opts_raw.size()):
+		var wbf: Array = ws_opts_raw[wi] as Array
+		var w_pct: int = int(BigFrac.floor_int(BigFrac.mul(wbf, BigFrac.from_int(100))))
+		var w_mult_s: String = "%d.%dx" % [int(w_pct / 100), int((w_pct % 100) / 10)]
+		var w_lbl: String = ("寬政 %s" if wi == 0 else ("重課 %s" if wi == ws_opts_raw.size() - 1 else "平徵 %s")) % w_mult_s
+		var is_cur_w: bool = (w_pct == cur_ws_mult_pct)
+		var can_app_w: bool = is_p_gov and (pol_cd_rem <= 0) and (not is_cur_w)
+		var dis_w: String = ""
+		if not is_p_gov:
+			dis_w = "僅現任%s可核定" % gov_title
+		elif pol_cd_rem > 0 and not is_cur_w:
+			dis_w = "施政冷卻尚餘 %d 日" % pol_cd_rem
+		ws_opts_ui.append({
+			"mult_pct": w_pct,
+			"mult_text": w_mult_s,
+			"label_zh": w_lbl,
+			"is_current": is_cur_w,
+			"can_apply": can_app_w,
+			"disabled_reason": dis_w,
+		})
+
+	var cur_ws_mult_txt: String = "%d.%dx" % [int(cur_ws_mult_pct / 100), int((cur_ws_mult_pct % 100) / 10)]
+	var is_hostile_policy: bool = (not is_p_gov) and (gov_holder != null) and (cur_ws_mult_pct > 100 or cur_tax_bp > 200)
 	return {
 		"ok": true,
 		"enabled": true,
@@ -9622,8 +9715,29 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		"trade_tax_rate_bp": cur_tax_bp,
 		"trade_tax_text": String(standing["effective_tax_pct_text"]),
 		"base_trade_tax_text": String(standing["base_tax_pct_text"]),
-		"tax_cooldown_days": 0,
-		"tax_cooldown_remaining_days": 0,
+		"current_tariff_bp": cur_tax_bp,
+		"current_tariff_pct": cur_tax_pct,
+		"current_tariff_pct_text": "%d%%" % cur_tax_pct,
+		"current_non_gov_ws_mult_pct": cur_ws_mult_pct,
+		"current_non_gov_ws_mult_text": cur_ws_mult_txt,
+		"tax_cooldown_days": pol_cd_days,
+		"tax_cooldown_remaining_days": pol_cd_rem,
+		"policy_cooldown_days": pol_cd_days,
+		"policy_cooldown_remaining_days": pol_cd_rem,
+		"dividend_rate_pct": div_rate_pct,
+		"shipyard_discount_pct": sy_disc_pct,
+		"self_land_rent_discount_pct": self_lr_pct,
+		"term_dividend_raw": term_div_raw,
+		"term_dividend_text": "%s 兩" % format_money_raw(term_div_raw, HUD_SILVER_DECIMALS),
+		"city_total_dividend_raw": city_tot_div_raw,
+		"city_total_dividend_text": "%s 兩" % format_money_raw(city_tot_div_raw, HUD_SILVER_DECIMALS),
+		"last_day_dividend_raw": last_div_raw,
+		"last_day_dividend_text": "%s 兩" % format_money_raw(last_div_raw, HUD_SILVER_DECIMALS),
+		"non_gov_workshop_count": non_gov_ws_count,
+		"non_gov_workshop_base_rent_raw": non_gov_ws_base_raw,
+		"est_daily_non_gov_ws_rent_raw": est_daily_ws_rent_raw,
+		"est_daily_non_gov_ws_rent_text": "%s 兩" % format_money_raw(est_daily_ws_rent_raw, HUD_SILVER_DECIMALS),
+		"is_player_under_hostile_policy": is_hostile_policy,
 		"city_balance_raw": city_acct_bal_raw,
 		"city_balance_text": "%s 兩" % format_money_raw(city_acct_bal_raw, HUD_SILVER_DECIMALS),
 		"city_lord_balance_raw": lord_acct_bal_raw,
@@ -9663,7 +9777,7 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		"min_governor_tier": min_gov_tier,
 		"mayor_term": {"remaining_days": days_until_rev},
 		"election": {"is_open": false, "remaining_days": days_until_rev},
-		"min_election_points": int((pg_cfg.get("tier_thresholds_points", {}) as Dictionary).get(str(min_gov_tier), 1200)),
+		"min_election_points": int((pg_cfg.get("tier_thresholds_points", {}) as Dictionary).get(str(min_gov_tier), 700)),
 		"vacant_election_days": rev_interval_d,
 		"challenge_election_days": rev_interval_d,
 		"mayor_term_days": rev_interval_d,
@@ -9682,6 +9796,8 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 		"recent_election_logs": elec_logs_ui,
 		"prestige": get_player_prestige_ui_data(),
 		"tax_options": [],
+		"tariff_options": tariff_opts_ui,
+		"workshop_land_rent_options": ws_opts_ui,
 		"project_reserve_floor_taels": proj_floor_taels,
 		"project_reserve_floor_raw": trib_floor_raw,
 		"project_reserve_floor_text": "%s 兩" % format_money_raw(trib_floor_raw, HUD_SILVER_DECIMALS),
@@ -10040,6 +10156,29 @@ func execute_mayor_set_trade_tax_rate(city_id: String, rate_pct: int) -> Diction
 		node_name_zh(city_id),
 		rate_pct,
 	]
+	return res
+
+
+func execute_governor_set_port_policy(city_id: String, tariff_bp: int, non_gov_ws_mult_pct: int) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
+	if not is_polity_governance_active():
+		return {"ok": false, "error": "Disabled", "message": "本局未啟用商首施政制度"}
+	var tariff_bf: Array = BigFrac.make_ints(tariff_bp, 10000)
+	var ws_mult_bf: Array = BigFrac.make_ints(non_gov_ws_mult_pct, 100)
+	var res: Dictionary = _world.set_governor_port_policy(player_account_ref(), city_id, tariff_bf, ws_mult_bf)
+	if not bool(res.get("ok", false)):
+		var cd_r: int = int(res.get("cooldown_remaining_days", 0))
+		if cd_r > 0:
+			res["message"] = "施政冷卻中，尚餘 %d 日方可再度核定" % cd_r
+		elif String(res.get("error", "")) == "PermissionError":
+			res["message"] = "僅現任本港%s可核定轄港政令" % city_governor_title_zh(city_id)
+		else:
+			res["message"] = "核定轄港政令失敗"
+		return res
+	var t_pct: int = int(tariff_bp / 100)
+	var m_txt: String = "%d.%dx" % [int(non_gov_ws_mult_pct / 100), int((non_gov_ws_mult_pct % 100) / 10)]
+	res["message"] = "已核定%s政令：外商關稅 %d%%、外商工坊地租 %s" % [node_name_zh(city_id), t_pct, m_txt]
 	return res
 
 

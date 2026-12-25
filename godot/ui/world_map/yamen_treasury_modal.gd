@@ -118,17 +118,27 @@ var _elec_log_rows: Array = []
 
 var _page_governance: VBoxContainer = null
 var _gov_auth_lbl: Label = null
+var _gov_priv_summary_lbl: Label = null
+var _policy_row: HBoxContainer = null
 var _tax_card: PanelContainer = null
+var _tax_hdr_lbl: Label = null
 var _tax_status_lbl: Label = null
 var _tax_btns_box: HBoxContainer = null
 var _tax_keys: Array = []
 var _tax_buttons: Dictionary = {}
 var _tax_btn_styles: Dictionary = {}
 var _tax_hint_lbl: Label = null
+var _lr_card: PanelContainer = null
+var _lr_status_lbl: Label = null
+var _lr_btns_box: HBoxContainer = null
+var _lr_keys: Array = []
+var _lr_buttons: Dictionary = {}
+var _lr_btn_styles: Dictionary = {}
+var _lr_hint_lbl: Label = null
 
 var _proj_floor_lbl: Label = null
 var _proj_headroom_bar: UIPhysicalBar = null
-var _proj_cards_box: HBoxContainer = null
+var _proj_cards_box: GridContainer = null
 var _proj_keys: Array = []
 var _project_cards: Dictionary = {}
 var _project_card_caches: Dictionary = {}
@@ -846,53 +856,103 @@ func _build_page_governance(parent: Control) -> void:
 	_page_governance.add_theme_constant_override("separation", 10)
 	parent.add_child(_page_governance)
 
-	# 1. 權限橫幅
+	# 1. 權限與商首特權分紅橫幅
 	var auth_card := PanelContainer.new()
 	auth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
 	_page_governance.add_child(auth_card)
+	var auth_vb := VBoxContainer.new()
+	auth_vb.add_theme_constant_override("separation", 4)
+	auth_card.add_child(auth_vb)
 	_gov_auth_lbl = Label.new()
 	_gov_auth_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_gov_auth_lbl.add_theme_font_size_override("font_size", 13)
+	_gov_auth_lbl.add_theme_font_size_override("font_size", 14)
 	_gov_auth_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_numeric_font(_gov_auth_lbl)
-	auth_card.add_child(_gov_auth_lbl)
+	auth_vb.add_child(_gov_auth_lbl)
 
-	# 2. 核定本港貿易港稅（僅舊制市政選舉模式顯示）
+	_gov_priv_summary_lbl = Label.new()
+	_gov_priv_summary_lbl.name = "GovPrivilegeSummaryLabel"
+	_gov_priv_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gov_priv_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_bold_numeric_font(_gov_priv_summary_lbl)
+	auth_vb.add_child(_gov_priv_summary_lbl)
+
+	# 2. 轄港雙政令卡（並排：左＝外商公開市集關稅，右＝外商工坊行規地租）
+	_policy_row = HBoxContainer.new()
+	_policy_row.name = "GovernorPolicyCardsRow"
+	_policy_row.add_theme_constant_override("separation", 10)
+	_page_governance.add_child(_policy_row)
+
 	_tax_card = PanelContainer.new()
-	_tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
-	_page_governance.add_child(_tax_card)
+	_tax_card.name = "GovernorTariffCard"
+	_tax_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tax_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
+	_policy_row.add_child(_tax_card)
 	var tax_vb := VBoxContainer.new()
-	tax_vb.add_theme_constant_override("separation", 8)
+	tax_vb.add_theme_constant_override("separation", 6)
 	_tax_card.add_child(tax_vb)
 
-	var t_hdr := Label.new()
-	t_hdr.text = "核定本港貿易港稅（0%–5%）"
-	t_hdr.add_theme_font_override("font", _tb.bold_font())
-	t_hdr.add_theme_font_size_override("font_size", 15)
-	t_hdr.add_theme_color_override("font_color", INK_DARK)
-	tax_vb.add_child(t_hdr)
-
-	var tax_hb := HBoxContainer.new()
-	tax_hb.add_theme_constant_override("separation", 12)
-	tax_vb.add_child(tax_hb)
+	_tax_hdr_lbl = Label.new()
+	_tax_hdr_lbl.text = "外商公開市集關稅"
+	_tax_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_tax_hdr_lbl.add_theme_font_size_override("font_size", 15)
+	_tax_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
+	tax_vb.add_child(_tax_hdr_lbl)
 
 	_tax_status_lbl = Label.new()
-	_tax_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tax_status_lbl.add_theme_font_size_override("font_size", 14)
+	_tax_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tax_status_lbl.add_theme_font_size_override("font_size", 13)
 	_tax_status_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(_tax_status_lbl)
-	tax_hb.add_child(_tax_status_lbl)
+	tax_vb.add_child(_tax_status_lbl)
 
 	_tax_btns_box = HBoxContainer.new()
 	_tax_btns_box.name = "MayorTaxButtonsBox"
 	_tax_btns_box.add_theme_constant_override("separation", 6)
-	tax_hb.add_child(_tax_btns_box)
+	tax_vb.add_child(_tax_btns_box)
 
 	_tax_hint_lbl = Label.new()
+	_tax_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tax_hint_lbl.add_theme_font_size_override("font_size", 12)
 	_tax_hint_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_tax_hint_lbl)
 	tax_vb.add_child(_tax_hint_lbl)
+
+	_lr_card = PanelContainer.new()
+	_lr_card.name = "GovernorLandRentCard"
+	_lr_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lr_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
+	_policy_row.add_child(_lr_card)
+	var lr_vb := VBoxContainer.new()
+	lr_vb.add_theme_constant_override("separation", 6)
+	_lr_card.add_child(lr_vb)
+
+	var lr_hdr := Label.new()
+	lr_hdr.text = "外商工坊行規地租"
+	lr_hdr.add_theme_font_override("font", _tb.bold_font())
+	lr_hdr.add_theme_font_size_override("font_size", 15)
+	lr_hdr.add_theme_color_override("font_color", INK_DARK)
+	lr_vb.add_child(lr_hdr)
+
+	_lr_status_lbl = Label.new()
+	_lr_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lr_status_lbl.add_theme_font_size_override("font_size", 13)
+	_lr_status_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_lr_status_lbl)
+	lr_vb.add_child(_lr_status_lbl)
+
+	_lr_btns_box = HBoxContainer.new()
+	_lr_btns_box.name = "GovernorLandRentButtonsBox"
+	_lr_btns_box.add_theme_constant_override("separation", 6)
+	lr_vb.add_child(_lr_btns_box)
+
+	_lr_hint_lbl = Label.new()
+	_lr_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lr_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_lr_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_lr_hint_lbl)
+	lr_vb.add_child(_lr_hint_lbl)
 
 	# 3. 公庫撥款發起港務大工程朱絲框
 	var proj_frame := UIPaperGridFrame.new()
@@ -934,11 +994,27 @@ func _build_page_governance(parent: Control) -> void:
 	lock_note.add_theme_color_override("font_color", INK_SUB)
 	proj_vb.add_child(lock_note)
 
-	_proj_cards_box = HBoxContainer.new()
+	var proj_scroll := ScrollContainer.new()
+	proj_scroll.name = "YamenTreasuryProjectsScroll"
+	proj_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	proj_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	proj_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	proj_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	proj_vb.add_child(proj_scroll)
+
+	var proj_gutter := MarginContainer.new()
+	proj_gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	proj_gutter.add_theme_constant_override("margin_right", 16)
+	proj_gutter.add_theme_constant_override("margin_bottom", 4)
+	proj_scroll.add_child(proj_gutter)
+
+	_proj_cards_box = GridContainer.new()
 	_proj_cards_box.name = "YamenTreasuryProjectsBox"
-	_proj_cards_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_proj_cards_box.add_theme_constant_override("separation", 12)
-	proj_vb.add_child(_proj_cards_box)
+	_proj_cards_box.columns = 3
+	_proj_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_proj_cards_box.add_theme_constant_override("h_separation", 10)
+	_proj_cards_box.add_theme_constant_override("v_separation", 10)
+	proj_gutter.add_child(_proj_cards_box)
 
 
 func open_modal(city_id: String, tab_idx: int = -1) -> void:
@@ -1015,6 +1091,8 @@ func get_controls() -> Dictionary:
 		"btn_register_mayor": _btn_register_mayor,
 		"leaderboard_rows": _leaderboard_rows,
 		"tax_buttons": _tax_buttons,
+		"land_rent_buttons": _lr_buttons,
+		"gov_priv_summary_label": _gov_priv_summary_lbl,
 		"project_cards": _project_cards,
 		"project_start_buttons": _project_start_buttons,
 		"project_confirm_buttons": _project_confirm_buttons,
@@ -1431,20 +1509,56 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
 	var is_p_gov: bool = bool(yd.get("is_player_governor", yd.get("is_player_mayor", false)))
 	var tax_cd_rem: int = int(yd.get("tax_cooldown_remaining_days", 0))
+	var pol_cd_rem: int = int(yd.get("policy_cooldown_remaining_days", tax_cd_rem))
+	var pol_cd_days: int = maxi(1, int(yd.get("policy_cooldown_days", yd.get("tax_cooldown_days", 15))))
+	var is_hostile: bool = bool(yd.get("is_player_under_hostile_policy", false))
+	var div_pct: int = int(yd.get("dividend_rate_pct", 12))
+	var sy_disc_pct: int = int(yd.get("shipyard_discount_pct", 85))
+	var self_lr_pct: int = int(yd.get("self_land_rent_discount_pct", 50))
+	var self_lr_zhe: int = int(self_lr_pct / 10)
+	var days_rev: int = int(yd.get("days_until_review", 0))
+
 	if is_polity:
 		if is_p_gov:
-			_gov_auth_lbl.text = "%s職權已啟用：本號現獲委任為%s%s，可授權市政公庫撥款發起港務工程（僅走公開市場採購，嚴禁私人直投）。" % [
+			_gov_auth_lbl.text = "%s職權已啟用：本號現任%s%s，可核定外商關稅與工坊地租，並授權公庫造港。" % [
 				gov_title,
 				String(yd.get("name_zh", "")),
 				gov_title,
 			]
 			_gov_auth_lbl.add_theme_color_override("font_color", INK_PROFIT)
+			if _gov_priv_summary_lbl != null:
+				_gov_priv_summary_lbl.text = "本港免商稅 0%% ・ 本號地租 %d 折 ・ 船塢優先插隊與工料 %d 折 ・ 每日稅租 %d%% 分紅（本任期 %s ・ 累計 %s）" % [
+					self_lr_zhe,
+					sy_disc_pct,
+					div_pct,
+					String(yd.get("term_dividend_text", "0.00 兩")),
+					String(yd.get("city_total_dividend_text", "0.00 兩")),
+				]
+				_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_PROFIT)
 		else:
-			_gov_auth_lbl.text = "目前尚無公庫授權權限（現任%s：%s）；須於本港商圈累積商引並獲委任後方可授權公庫造港。" % [
+			_gov_auth_lbl.text = "現任%s：%s ・ 下次評議尚餘 %d 日 ・ 累計已發稅租分紅 %s" % [
 				gov_title,
 				String(yd.get("governor_display_name", "懸缺")),
+				days_rev,
+				String(yd.get("city_total_dividend_text", "0.00 兩")),
 			]
 			_gov_auth_lbl.add_theme_color_override("font_color", INK_SUB)
+			if _gov_priv_summary_lbl != null:
+				if is_hostile:
+					_gov_priv_summary_lbl.text = "警示：現任%s正實施高壓稅租（關稅 %s ・ 外商工坊地租 %s），可衝高本港貢獻奪回%s反制。" % [
+						gov_title,
+						String(yd.get("current_tariff_pct_text", "2%")),
+						String(yd.get("current_non_gov_ws_mult_text", "1.0x")),
+						gov_title,
+					]
+					_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_LOSS)
+				else:
+					_gov_priv_summary_lbl.text = "主政特權：本港免商稅 0%% ・ 本號地租 %d 折 ・ 船塢優先插隊與工料 %d 折 ・ 每日稅租 %d%% 分紅" % [
+						self_lr_zhe,
+						sy_disc_pct,
+						div_pct,
+					]
+					_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	elif is_p_gov:
 		_gov_auth_lbl.text = "%s職權已啟用：本號現為%s%s，可核定本港貿易港稅（每 %d 日限調整一次）並代市政公庫撥款發起港務工程。" % [
 			gov_title,
@@ -1453,75 +1567,223 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			int(yd.get("tax_cooldown_days", 30)),
 		]
 		_gov_auth_lbl.add_theme_color_override("font_color", INK_PROFIT)
+		if _gov_priv_summary_lbl != null:
+			_gov_priv_summary_lbl.text = ""
 	else:
 		_gov_auth_lbl.text = "目前尚無施政權限（現任%s：%s）；請先累積本港貢獻並獲委任。" % [
 			gov_title,
 			String(yd.get("governor_display_name", "懸缺")),
 		]
 		_gov_auth_lbl.add_theme_color_override("font_color", INK_SUB)
+		if _gov_priv_summary_lbl != null:
+			_gov_priv_summary_lbl.text = ""
 
-	var tax_opts: Array = yd.get("tax_options", []) as Array
-	if _tax_card != null:
-		_tax_card.visible = (not is_polity) and (not tax_opts.is_empty())
+	if _gov_priv_summary_lbl != null:
+		_gov_priv_summary_lbl.visible = not _gov_priv_summary_lbl.text.is_empty()
 
-	if not is_polity and not tax_opts.is_empty():
-		_tax_status_lbl.text = "現行貿易港稅 %s · %s" % [
-			String(yd.get("trade_tax_text", "2%")),
-			("冷卻尚餘 %d 日" % tax_cd_rem) if tax_cd_rem > 0 else "可調整稅率",
-		]
+	var cur_tariff_bp: int = int(yd.get("current_tariff_bp", 200))
+	var cur_ws_mult_pct: int = int(yd.get("current_non_gov_ws_mult_pct", 100))
 
-		var new_tkeys: Array = []
-		for to_v in tax_opts:
-			new_tkeys.append(int((to_v as Dictionary).get("rate_pct", 0)))
-		if new_tkeys != _tax_keys:
-			for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
-				var ch: Node = _tax_btns_box.get_child(idx)
-				_tax_btns_box.remove_child(ch)
-				ch.free()
-			_tax_buttons.clear()
-			_tax_btn_styles.clear()
-			_tax_keys = new_tkeys.duplicate()
+	if is_polity:
+		var t_opts_p: Array = yd.get("tariff_options", []) as Array
+		var w_opts_p: Array = yd.get("workshop_land_rent_options", []) as Array
+		if _policy_row != null:
+			_policy_row.visible = (not t_opts_p.is_empty()) or (not w_opts_p.is_empty())
+		if _tax_card != null:
+			_tax_card.visible = not t_opts_p.is_empty()
+		if _tax_hdr_lbl != null:
+			_tax_hdr_lbl.text = "外商公開市集關稅"
+		if _lr_card != null:
+			_lr_card.visible = not w_opts_p.is_empty()
+
+		if not t_opts_p.is_empty():
+			_tax_status_lbl.text = "現行 %s ・ %s" % [
+				String(yd.get("current_tariff_pct_text", "2%")),
+				("冷卻尚餘 %d 日" % pol_cd_rem) if pol_cd_rem > 0 else "可調整",
+			]
+			var new_tkeys_p: Array = []
+			for to_vp in t_opts_p:
+				new_tkeys_p.append(int((to_vp as Dictionary).get("rate_bp", 0)))
+			if new_tkeys_p != _tax_keys:
+				for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
+					var ch: Node = _tax_btns_box.get_child(idx)
+					_tax_btns_box.remove_child(ch)
+					ch.free()
+				_tax_buttons.clear()
+				_tax_btn_styles.clear()
+				_tax_keys = new_tkeys_p.duplicate()
+				for to_vp in t_opts_p:
+					var td: Dictionary = to_vp
+					var bp: int = int(td.get("rate_bp", 0))
+					var btn := Button.new()
+					btn.name = "BtnTaxBp_%d" % bp
+					btn.custom_minimum_size = Vector2(96.0, 32.0)
+					btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					btn.add_theme_font_size_override("font_size", 14)
+					_tb.apply_bold_numeric_font(btn)
+					UIMotion.attach_button_feedback(btn)
+					var cap_bp: int = bp
+					btn.pressed.connect(func() -> void: set_governor_port_policy(cap_bp, int(_last_data.get("current_non_gov_ws_mult_pct", 100))))
+					_tax_btns_box.add_child(btn)
+					_tax_buttons[bp] = btn
+					_tax_btn_styles[bp] = -1
+			var first_t_dis: String = ""
+			for to_vp2 in t_opts_p:
+				var td2: Dictionary = to_vp2
+				var bp2: int = int(td2.get("rate_bp", 0))
+				var is_cur_t: bool = bool(td2.get("is_current", false))
+				var can_app_t: bool = bool(td2.get("can_apply", false))
+				var tb2: Button = _tax_buttons.get(bp2, null) as Button
+				if tb2 == null:
+					continue
+				tb2.text = String(td2.get("label_zh", ""))
+				tb2.disabled = not can_app_t
+				var dis_rt: String = String(td2.get("disabled_reason", ""))
+				tb2.tooltip_text = dis_rt if (not can_app_t and not is_cur_t) else ("現行關稅" if is_cur_t else "切換外商關稅並同步寫入本港市集")
+				var st_c: int = 2 if is_cur_t else (1 if can_app_t else 0)
+				if int(_tax_btn_styles.get(bp2, -1)) != st_c:
+					_tax_btn_styles[bp2] = st_c
+					if is_cur_t:
+						_tb.style_compact_active_subtab(tb2, [8, 4])
+					elif can_app_t:
+						_tb.style_compact_primary_button(tb2, [8, 4])
+					else:
+						_tb.style_compact_secondary_button(tb2, [8, 4])
+				UIMotion.sync_button_state(tb2)
+				if not can_app_t and not is_cur_t and first_t_dis.is_empty():
+					first_t_dis = dis_rt
+			_tax_hint_lbl.text = first_t_dis if not first_t_dis.is_empty() else ("調整後進入 %d 日冷卻（本號豁免商稅）。" % pol_cd_days)
+
+		if not w_opts_p.is_empty():
+			var ws_cnt_p: int = int(yd.get("non_gov_workshop_count", 0))
+			_lr_status_lbl.text = "現行 %s ・ 外商工坊（%d）預估日租 %s" % [
+				String(yd.get("current_non_gov_ws_mult_text", "1.0x")),
+				ws_cnt_p,
+				String(yd.get("est_daily_non_gov_ws_rent_text", "0.00 兩")),
+			]
+			var new_wkeys: Array = []
+			for wo_v in w_opts_p:
+				new_wkeys.append(int((wo_v as Dictionary).get("mult_pct", 100)))
+			if new_wkeys != _lr_keys:
+				for idx in range(_lr_btns_box.get_child_count() - 1, -1, -1):
+					var ch_w: Node = _lr_btns_box.get_child(idx)
+					_lr_btns_box.remove_child(ch_w)
+					ch_w.free()
+				_lr_buttons.clear()
+				_lr_btn_styles.clear()
+				_lr_keys = new_wkeys.duplicate()
+				for wo_v in w_opts_p:
+					var wd: Dictionary = wo_v
+					var mpct: int = int(wd.get("mult_pct", 100))
+					var wbtn := Button.new()
+					wbtn.name = "BtnWsLandRentPct_%d" % mpct
+					wbtn.custom_minimum_size = Vector2(96.0, 32.0)
+					wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					wbtn.add_theme_font_size_override("font_size", 14)
+					_tb.apply_bold_numeric_font(wbtn)
+					UIMotion.attach_button_feedback(wbtn)
+					var cap_mpct: int = mpct
+					wbtn.pressed.connect(func() -> void: set_governor_port_policy(int(_last_data.get("current_tariff_bp", 200)), cap_mpct))
+					_lr_btns_box.add_child(wbtn)
+					_lr_buttons[mpct] = wbtn
+					_lr_btn_styles[mpct] = -1
+			var first_w_dis: String = ""
+			for wo_v2 in w_opts_p:
+				var wd2: Dictionary = wo_v2
+				var mpct2: int = int(wd2.get("mult_pct", 100))
+				var is_cur_w: bool = bool(wd2.get("is_current", false))
+				var can_app_w: bool = bool(wd2.get("can_apply", false))
+				var wb2: Button = _lr_buttons.get(mpct2, null) as Button
+				if wb2 == null:
+					continue
+				wb2.text = String(wd2.get("label_zh", ""))
+				wb2.disabled = not can_app_w
+				var dis_rw: String = String(wd2.get("disabled_reason", ""))
+				wb2.tooltip_text = dis_rw if (not can_app_w and not is_cur_w) else ("現行行規地租" if is_cur_w else "調整非商首私家工坊地租倍率（外商民宅維持平徵）")
+				var st_cw: int = 2 if is_cur_w else (1 if can_app_w else 0)
+				if int(_lr_btn_styles.get(mpct2, -1)) != st_cw:
+					_lr_btn_styles[mpct2] = st_cw
+					if is_cur_w:
+						_tb.style_compact_active_subtab(wb2, [8, 4])
+					elif can_app_w:
+						_tb.style_compact_primary_button(wb2, [8, 4])
+					else:
+						_tb.style_compact_secondary_button(wb2, [8, 4])
+				UIMotion.sync_button_state(wb2)
+				if not can_app_w and not is_cur_w and first_w_dis.is_empty():
+					first_w_dis = dis_rw
+			_lr_hint_lbl.text = first_w_dis if not first_w_dis.is_empty() else ("僅課外商私家工坊，外商民宅維持平徵（本號地租 %d 折）。" % self_lr_zhe)
+	else:
+		var tax_opts: Array = yd.get("tax_options", []) as Array
+		if _lr_card != null:
+			_lr_card.visible = false
+		if _policy_row != null:
+			_policy_row.visible = not tax_opts.is_empty()
+		if _tax_card != null:
+			_tax_card.visible = not tax_opts.is_empty()
+		if _tax_hdr_lbl != null:
+			_tax_hdr_lbl.text = "核定本港貿易港稅（0%–5%）"
+
+		if not tax_opts.is_empty():
+			_tax_status_lbl.text = "現行貿易港稅 %s ・ %s" % [
+				String(yd.get("trade_tax_text", "2%")),
+				("冷卻尚餘 %d 日" % tax_cd_rem) if tax_cd_rem > 0 else "可調整稅率",
+			]
+
+			var new_tkeys: Array = []
 			for to_v in tax_opts:
-				var pct: int = int((to_v as Dictionary).get("rate_pct", 0))
-				var btn := Button.new()
-				btn.name = "BtnTaxPct_%d" % pct
-				btn.custom_minimum_size = Vector2(90.0, 34.0)
-				btn.add_theme_font_size_override("font_size", 14)
-				_tb.apply_bold_numeric_font(btn)
-				UIMotion.attach_button_feedback(btn)
-				var cap_pct: int = pct
-				btn.pressed.connect(func() -> void: set_trade_tax_rate(cap_pct))
-				_tax_btns_box.add_child(btn)
-				_tax_buttons[pct] = btn
-				_tax_btn_styles[pct] = -1
+				new_tkeys.append(int((to_v as Dictionary).get("rate_pct", 0)))
+			if new_tkeys != _tax_keys:
+				for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
+					var ch: Node = _tax_btns_box.get_child(idx)
+					_tax_btns_box.remove_child(ch)
+					ch.free()
+				_tax_buttons.clear()
+				_tax_btn_styles.clear()
+				_tax_keys = new_tkeys.duplicate()
+				for to_v in tax_opts:
+					var pct: int = int((to_v as Dictionary).get("rate_pct", 0))
+					var btn := Button.new()
+					btn.name = "BtnTaxPct_%d" % pct
+					btn.custom_minimum_size = Vector2(90.0, 34.0)
+					btn.add_theme_font_size_override("font_size", 14)
+					_tb.apply_bold_numeric_font(btn)
+					UIMotion.attach_button_feedback(btn)
+					var cap_pct: int = pct
+					btn.pressed.connect(func() -> void: set_trade_tax_rate(cap_pct))
+					_tax_btns_box.add_child(btn)
+					_tax_buttons[pct] = btn
+					_tax_btn_styles[pct] = -1
 
-		var first_tax_dis: String = ""
-		for to_v2 in tax_opts:
-			var t2: Dictionary = to_v2
-			var pct2: int = int(t2.get("rate_pct", 0))
-			var is_cur: bool = bool(t2.get("is_current", false))
-			var can_app: bool = bool(t2.get("can_apply", false))
-			var tb2: Button = _tax_buttons.get(pct2, null) as Button
-			if tb2 == null:
-				continue
-			tb2.text = "%d%%（現行）" % pct2 if is_cur else "%d%%" % pct2
-			tb2.disabled = not can_app
-			var dis_r: String = String(t2.get("disabled_reason", ""))
-			tb2.tooltip_text = dis_r if (not can_app and not is_cur) else ("現行稅率" if is_cur else "將港稅調整為 %d%%" % pct2)
-			var st_code: int = 2 if is_cur else (1 if can_app else 0)
-			if int(_tax_btn_styles.get(pct2, -1)) != st_code:
-				_tax_btn_styles[pct2] = st_code
-				if is_cur:
-					_tb.style_compact_active_subtab(tb2, [10, 4])
-				elif can_app:
-					_tb.style_compact_primary_button(tb2, [10, 4])
-				else:
-					_tb.style_compact_secondary_button(tb2, [10, 4])
-			UIMotion.sync_button_state(tb2)
-			if not can_app and not is_cur and first_tax_dis.is_empty():
-				first_tax_dis = dis_r
+			var first_tax_dis: String = ""
+			for to_v2 in tax_opts:
+				var t2: Dictionary = to_v2
+				var pct2: int = int(t2.get("rate_pct", 0))
+				var is_cur: bool = bool(t2.get("is_current", false))
+				var can_app: bool = bool(t2.get("can_apply", false))
+				var tb2: Button = _tax_buttons.get(pct2, null) as Button
+				if tb2 == null:
+					continue
+				tb2.text = "%d%%（現行）" % pct2 if is_cur else "%d%%" % pct2
+				tb2.disabled = not can_app
+				var dis_r: String = String(t2.get("disabled_reason", ""))
+				tb2.tooltip_text = dis_r if (not can_app and not is_cur) else ("現行稅率" if is_cur else "將港稅調整為 %d%%" % pct2)
+				var st_code: int = 2 if is_cur else (1 if can_app else 0)
+				if int(_tax_btn_styles.get(pct2, -1)) != st_code:
+					_tax_btn_styles[pct2] = st_code
+					if is_cur:
+						_tb.style_compact_active_subtab(tb2, [10, 4])
+					elif can_app:
+						_tb.style_compact_primary_button(tb2, [10, 4])
+					else:
+						_tb.style_compact_secondary_button(tb2, [10, 4])
+				UIMotion.sync_button_state(tb2)
+				if not can_app and not is_cur and first_tax_dis.is_empty():
+					first_tax_dis = dis_r
 
-		_tax_hint_lbl.text = first_tax_dis if not first_tax_dis.is_empty() else "點選目標稅率立即生效（調整後進入 30 日冷卻期）。"
+			_tax_hint_lbl.text = first_tax_dis if not first_tax_dis.is_empty() else "點選目標稅率立即生效（調整後進入 30 日冷卻期）。"
+	var _unused_bp: int = cur_tariff_bp
+	var _unused_wp: int = cur_ws_mult_pct
 
 	var head_s: String = String(yd.get("treasury_spendable_headroom_text", "0.00 兩"))
 	var floor_s: String = String(yd.get("project_reserve_floor_text", "20,000.00 兩"))
@@ -1557,13 +1819,13 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			var card := PanelContainer.new()
 			card.name = "YamenProjCard_%s" % pt
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
+			card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
 			_proj_cards_box.add_child(card)
 			_project_cards[pt] = card
 
 			var cvb := VBoxContainer.new()
-			cvb.add_theme_constant_override("separation", 6)
+			cvb.add_theme_constant_override("separation", 5)
 			card.add_child(cvb)
 
 			var hdr_hb := HBoxContainer.new()
@@ -1572,13 +1834,14 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 
 			var p_seal := UISealBadge.new()
 			p_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			p_seal.setup(_assets, _tb, "待辦", 34)
+			p_seal.setup(_assets, _tb, "待辦", 32)
 			hdr_hb.add_child(p_seal)
 
 			var ttl := Label.new()
 			ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ttl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ttl.add_theme_font_override("font", _tb.bold_font())
-			ttl.add_theme_font_size_override("font_size", 15)
+			ttl.add_theme_font_size_override("font_size", 14)
 			ttl.add_theme_color_override("font_color", INK_DARK)
 			hdr_hb.add_child(ttl)
 
@@ -1784,13 +2047,13 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 
 		var mats2: Array = pr2.get("materials", []) as Array
 		var show_mats: bool = (not is_done) and (not mats2.is_empty())
-		(pc["card"] as PanelContainer).size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_done else Control.SIZE_EXPAND_FILL
+		(pc["card"] as PanelContainer).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		(pc["p_div"] as Control).visible = not is_done
 		(pc["kpi_grid"] as Control).visible = not is_done
 		(pc["post_panel"] as Control).visible = not is_done
 		(pc["mat_hdr"] as Control).visible = show_mats
 		(pc["mat_grid"] as Control).visible = show_mats
-		(pc["p_spacer"] as Control).visible = not is_done
+		(pc["p_spacer"] as Control).visible = false
 		(pc["prog_card"] as Control).visible = show_mats
 
 		var seal_txt: String = "竣工" if is_done else ("採料" if st_s == PortProjects.STATUS_GATHERING_MATERIALS else ("施工" if st_s == PortProjects.STATUS_BUILDING else ("待辦" if st_s == PortProjects.STATUS_AVAILABLE else "未解")))
@@ -1937,6 +2200,18 @@ func set_trade_tax_rate(rate_pct: int) -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_mayor_set_trade_tax_rate(_city_id, rate_pct)
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
+	var msg: String = String(res.get("message", res.get("error", "")))
+	set_status_message(msg, bool(res.get("ok", false)))
+	refresh()
+	world_state_mutated.emit(msg)
+	return res
+
+
+func set_governor_port_policy(tariff_bp: int, non_gov_ws_mult_pct: int) -> Dictionary:
+	if _session == null or _city_id.is_empty():
+		return {"ok": false, "error": "NotReady"}
+	var res: Dictionary = _session.execute_governor_set_port_policy(_city_id, tariff_bp, non_gov_ws_mult_pct)
 	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	var msg: String = String(res.get("message", res.get("error", "")))
 	set_status_message(msg, bool(res.get("ok", false)))
