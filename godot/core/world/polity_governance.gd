@@ -145,6 +145,9 @@ static func make_config(pg_raw: Dictionary = {}, pp_raw: Dictionary = {}) -> Dic
 	var gov_div_rate: Array = _bf(pg_raw.get("governor_dividend_rate", "0.12"))
 	if gov_div_rate.is_empty() or BigFrac.sign_of(gov_div_rate) < 0 or BigFrac.cmp(gov_div_rate, BigFrac.one()) > 0:
 		return {"ok": false, "error": ERR_VALUE}
+	var gov_div_floor: Array = _bf(pg_raw.get("governor_dividend_treasury_floor", "5000"))
+	if gov_div_floor.is_empty() or BigFrac.sign_of(gov_div_floor) < 0:
+		return {"ok": false, "error": ERR_VALUE}
 	var gov_sy_mult: Array = _bf(pg_raw.get("governor_shipyard_fee_multiplier", "0.85"))
 	if gov_sy_mult.is_empty() or BigFrac.sign_of(gov_sy_mult) <= 0:
 		return {"ok": false, "error": ERR_VALUE}
@@ -224,6 +227,7 @@ static func make_config(pg_raw: Dictionary = {}, pp_raw: Dictionary = {}) -> Dic
 			"land_rent_multiplier_by_tier": lr_map,
 			"governor_local_land_rent_multiplier": gov_lr_mult,
 			"governor_dividend_rate": gov_div_rate,
+			"governor_dividend_treasury_floor": gov_div_floor,
 			"governor_shipyard_fee_multiplier": gov_sy_mult,
 			"governor_self_land_rent_multiplier": gov_self_lr_mult,
 			"governor_tariff_options": tariff_opts,
@@ -743,12 +747,9 @@ func settle_daily_governor_dividends(world_ctx: Dictionary, day_index: int) -> A
 		return []
 	var rate: Array = _config["governor_dividend_rate"] as Array
 	var reserve_floor_raw: int = 0
-	var op: Variant = world_ctx.get("official_procurement_engine", null)
-	if op != null and bool((op as Object).call("enabled")):
-		var op_cfg: Dictionary = (op as Object).call("config") as Dictionary
-		var floor_bf: Array = _bf(op_cfg.get("treasury_reserve_floor", "0"))
-		if not floor_bf.is_empty():
-			reserve_floor_raw = _money_raw_city_receives(floor_bf, _money_scale)
+	var div_floor_bf: Variant = _config.get("governor_dividend_treasury_floor", null)
+	if div_floor_bf is Array and not (div_floor_bf as Array).is_empty():
+		reserve_floor_raw = _money_raw_city_receives(div_floor_bf as Array, _money_scale)
 	var led: Ledger = world_ctx["ledger"]
 	var city_sims: Dictionary = world_ctx["city_sims"]
 	var acc_eng: Variant = world_ctx.get("accounting_engine", null)

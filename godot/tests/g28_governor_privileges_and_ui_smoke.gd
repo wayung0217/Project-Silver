@@ -85,15 +85,20 @@ func _run() -> void:
 	pg.run_governor_review(w.world_ctx(), 180)
 	_assert_true(pg.governor_of_city(city_id) != null and String(pg.governor_of_city(city_id)[1]) == session.player_id(), "player appointed governor")
 
-	# 2. 特權 ① 12% 分紅與安全底線截斷
-	var op = w.official_procurement_engine()
-	var floor_raw: int = Pricing.big_frac_to_money_raw(op.config()["treasury_reserve_floor"] as Array, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	# 2. 特權 ① 12% 分紅與獨立安全底線（5,000 兩）截斷
+	var floor_raw: int = Pricing.big_frac_to_money_raw(pg.config()["governor_dividend_treasury_floor"] as Array, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	_assert_true(floor_raw == 5000 * m_scale, "governor_dividend_treasury_floor == 5000")
 	var tr_idx: int = led.find_account(Ledger.AccountType.CITY_TREASURY, String(tr_ref[1]))
 	var tr_bal0: int = led.balance_of(tr_idx)
-	if tr_bal0 < floor_raw + 500 * m_scale:
-		var need_raw: int = (floor_raw + 500 * m_scale) - tr_bal0
+	var target_bal: int = floor_raw + 500 * m_scale
+	if tr_bal0 < target_bal:
+		var need_raw: int = target_bal - tr_bal0
 		_fund(led, tr_ref, need_raw, w.active_round_index())
 		w.accounting_engine().record_land_rent_transfer([Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.MARS_POOL], Ledger.MARS_POOL_ENTITY_ID], tr_ref, need_raw)
+	elif tr_bal0 > target_bal:
+		var drain_raw: int = tr_bal0 - target_bal
+		led.transfer(w.active_round_index(), Ledger.make_spec(Ledger.MoneyFlowCategory.LAND_RENT, tr_idx, led.find_account(Ledger.AccountType.MARS_POOL, Ledger.MARS_POOL_ENTITY_ID), drain_raw, Ledger.ExpenseNature.PASSIVE, "g29_test_cap_setup"))
+		w.accounting_engine().record_land_rent_transfer(tr_ref, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.MARS_POOL], Ledger.MARS_POOL_ENTITY_ID], drain_raw)
 	var p_bal_before_div: int = led.balance_of(p_idx)
 	pg.record_daily_city_tax(city_id, 6000 * m_scale)
 	pg.record_daily_land_rent(city_id, 4000 * m_scale)

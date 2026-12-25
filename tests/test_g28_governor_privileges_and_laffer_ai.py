@@ -126,13 +126,14 @@ def test_g28_privilege_1_dividend_and_reserve_floor_cap() -> None:
     _appoint_governor(built, city_id, player, day_index=180)
 
     floor_raw = Money.from_fraction(
-        w.official_procurement_engine.config.treasury_reserve_floor,
+        pg.config.governor_dividend_treasury_floor,
         m_scale,
         rounding=MoneyRounding.CITY_RECEIVES,
     ).raw
+    assert floor_raw == 5000 * m_scale
 
-    # 情況 A：公庫低於安全底線時分紅為 0，不得掏空公庫
-    _fund_account(w, treasury, 10000, day_index=181)
+    # 情況 A：公庫不高於商首分紅安全底線（5,000 兩）時分紅為 0，不得掏空公庫
+    _fund_account(w, treasury, 5000, day_index=181)
     pg.record_daily_city_tax(city_id, 5000 * m_scale)
     pg.record_daily_land_rent(city_id, 5000 * m_scale)
     p_before = built.ledger.balance_of(player).raw
@@ -140,8 +141,8 @@ def test_g28_privilege_1_dividend_and_reserve_floor_cap() -> None:
     assert payouts == ()
     assert built.ledger.balance_of(player).raw == p_before
 
-    # 情況 B：公庫僅高於底線 500 兩，應發 12% * 10,000 = 1,200 兩，但須被截斷為 500 兩
-    _fund_account(w, treasury, 40500, day_index=182)
+    # 情況 B：公庫僅高於底線 500 兩（5,500 兩），應發 12% * 10,000 = 1,200 兩，但須被截斷為 500 兩
+    _fund_account(w, treasury, 500, day_index=182)
     assert built.ledger.balance_of(treasury).raw == floor_raw + 500 * m_scale
     pg.record_daily_city_tax(city_id, 6000 * m_scale)
     pg.record_daily_land_rent(city_id, 4000 * m_scale)

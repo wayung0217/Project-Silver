@@ -6083,6 +6083,10 @@ def build_world_from_data(
                 pg_raw.get("governor_dividend_rate", "0.12"),
                 field_name="polity_governance.governor_dividend_rate",
             ),
+            governor_dividend_treasury_floor=parse_exact_fraction(
+                pg_raw.get("governor_dividend_treasury_floor", "5000"),
+                field_name="polity_governance.governor_dividend_treasury_floor",
+            ),
             governor_shipyard_fee_multiplier=parse_exact_fraction(
                 pg_raw.get("governor_shipyard_fee_multiplier", "0.85"),
                 field_name="polity_governance.governor_shipyard_fee_multiplier",

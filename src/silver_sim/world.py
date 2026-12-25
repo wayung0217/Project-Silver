@@ -2256,6 +2256,15 @@ class MultiCityWorld:
             return PropertyAcquisitionResult(ok=False, error=gate_q.reject_reason, quote=gate_q)
 
         sim = self._cities[city_id]
+        prev_owner: AccountId | None = None
+        lost_inputs: frozenset[str] = frozenset()
+        lost_output = ""
+        for ws in sim.workshops:
+            if ws.workshop_id == workshop_id:
+                prev_owner = ws.owner_account
+                lost_inputs = frozenset(ig for ig, _iq in ws.full_input_demands)
+                lost_output = ws.output_good_id
+                break
         mats, base_prices, cash_ratio = self._resolve_property_acq_materials(
             "workshop", sim, workshop_id
         )
@@ -2285,9 +2294,73 @@ class MultiCityWorld:
             current_day=self._current_day,
             governor_account=gov_acct,
         )
-        if res.ok and grid is not None:
-            grid.set_building_owner(workshop_id, buyer_account.entity_id)
+        if res.ok:
+            if grid is not None:
+                grid.set_building_owner(workshop_id, buyer_account.entity_id)
+            if prev_owner is not None and prev_owner.account_type is AccountType.TRADER:
+                self._cleanup_orphaned_trader_routes_after_workshop_loss(
+                    prev_owner.entity_id, city_id, lost_inputs, lost_output
+                )
         return res
+
+    def _cleanup_orphaned_trader_routes_after_workshop_loss(
+        self,
+        prev_owner_id: str,
+        city_id: str,
+        lost_inputs: frozenset[str],
+        lost_output: str,
+    ) -> int:
+        if self._rival_tycoon_director is not None:
+            return int(
+                self._rival_tycoon_director.on_workshop_ownership_lost(
+                    self, prev_owner_id, city_id, lost_inputs, lost_output
+                )
+            )
+        from silver_sim.auto_route import AutoRouteActionType
+
+        acct = AccountId(AccountType.TRADER, prev_owner_id)
+        sim = self._cities[city_id]
+        remaining_inputs = {
+            ig
+            for ws in sim.workshops
+            if ws.owner_account == acct
+            for ig, _iq in ws.full_input_demands
+        }
+        remaining_outputs = {
+            ws.output_good_id for ws in sim.workshops if ws.owner_account == acct
+        }
+        detached = 0
+        for fl in sorted(self._fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
+            if fl.owner_account != acct or not self._has_active_auto_route(fl):
+                continue
+            route = self._auto_routes.get(fl.fleet_id)
+            if route is None:
+                continue
+            is_orphan = False
+            for stop in route.stops:
+                if stop.port_id != city_id:
+                    continue
+                for act in stop.actions:
+                    if (
+                        act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE
+                        and act.good_id in lost_inputs
+                        and act.good_id not in remaining_inputs
+                    ):
+                        is_orphan = True
+                        break
+                    if (
+                        act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE
+                        and act.good_id == lost_output
+                        and act.good_id not in remaining_outputs
+                    ):
+                        is_orphan = True
+                        break
+                if is_orphan:
+                    break
+            if is_orphan:
+                self.clear_merchant_auto_route(fl.fleet_id)
+                detached += 1
+        return detached
 
     def quote_housing_acquisition(
         self,

@@ -123,15 +123,22 @@ class RivalTycoonDirector:
         self._warehouses_established: int = 0
         self._workshops_started: int = 0
         self._workshops_t2_t3_started: int = 0
+        self._workshops_t2_started: int = 0
+        self._workshops_t3_started: int = 0
         self._workshops_started_by_good: dict[str, int] = {}
         self._housings_started: int = 0
         self._liners_assigned: int = 0
         self._liners_detached: int = 0
+        self._orphan_liners_detached: int = 0
         self._liner_units_moved_raw: int = 0
         self._fleets_consolidated: int = 0
         self._properties_acquired: int = 0
         self._workshops_acquired: int = 0
+        self._workshops_acquired_public: int = 0
+        self._workshops_acquired_rival: int = 0
         self._housings_acquired: int = 0
+        self._housings_acquired_public: int = 0
+        self._housings_acquired_rival: int = 0
 
     @property
     def config(self) -> RivalTycoonConfig:
@@ -147,15 +154,22 @@ class RivalTycoonDirector:
             "warehouses_established": self._warehouses_established,
             "workshops_started": self._workshops_started,
             "workshops_t2_t3_started": self._workshops_t2_t3_started,
+            "workshops_t2_started": self._workshops_t2_started,
+            "workshops_t3_started": self._workshops_t3_started,
             "workshops_started_by_good": dict(self._workshops_started_by_good),
             "housings_started": self._housings_started,
             "liners_assigned": self._liners_assigned,
             "liners_detached": self._liners_detached,
+            "orphan_liners_detached": self._orphan_liners_detached,
             "liner_units_moved_raw": self._liner_units_moved_raw,
             "fleets_consolidated": self._fleets_consolidated,
             "properties_acquired": self._properties_acquired,
             "workshops_acquired": self._workshops_acquired,
+            "workshops_acquired_public": self._workshops_acquired_public,
+            "workshops_acquired_rival": self._workshops_acquired_rival,
             "housings_acquired": self._housings_acquired,
+            "housings_acquired_public": self._housings_acquired_public,
+            "housings_acquired_rival": self._housings_acquired_rival,
         }
 
     def set_build_catalog(self, catalog: RivalBuildCatalog | None) -> None:
@@ -181,15 +195,22 @@ class RivalTycoonDirector:
             "warehouses_established": self._warehouses_established,
             "workshops_started": self._workshops_started,
             "workshops_t2_t3_started": self._workshops_t2_t3_started,
+            "workshops_t2_started": self._workshops_t2_started,
+            "workshops_t3_started": self._workshops_t3_started,
             "workshops_started_by_good": dict(self._workshops_started_by_good),
             "housings_started": self._housings_started,
             "liners_assigned": self._liners_assigned,
             "liners_detached": self._liners_detached,
+            "orphan_liners_detached": self._orphan_liners_detached,
             "liner_units_moved_raw": self._liner_units_moved_raw,
             "fleets_consolidated": self._fleets_consolidated,
             "properties_acquired": self._properties_acquired,
             "workshops_acquired": self._workshops_acquired,
+            "workshops_acquired_public": self._workshops_acquired_public,
+            "workshops_acquired_rival": self._workshops_acquired_rival,
             "housings_acquired": self._housings_acquired,
+            "housings_acquired_public": self._housings_acquired_public,
+            "housings_acquired_rival": self._housings_acquired_rival,
         }
 
     def restore_state(self, state: Mapping[str, Any] | None) -> None:
@@ -210,6 +231,8 @@ class RivalTycoonDirector:
         self._warehouses_established = int(state.get("warehouses_established", 0))
         self._workshops_started = int(state.get("workshops_started", 0))
         self._workshops_t2_t3_started = int(state.get("workshops_t2_t3_started", 0))
+        self._workshops_t2_started = int(state.get("workshops_t2_started", 0))
+        self._workshops_t3_started = int(state.get("workshops_t3_started", 0))
         if isinstance(state.get("workshops_started_by_good"), Mapping):
             self._workshops_started_by_good = {
                 str(k): int(v) for k, v in state["workshops_started_by_good"].items()
@@ -217,11 +240,16 @@ class RivalTycoonDirector:
         self._housings_started = int(state.get("housings_started", 0))
         self._liners_assigned = int(state.get("liners_assigned", 0))
         self._liners_detached = int(state.get("liners_detached", 0))
+        self._orphan_liners_detached = int(state.get("orphan_liners_detached", 0))
         self._liner_units_moved_raw = int(state.get("liner_units_moved_raw", 0))
         self._fleets_consolidated = int(state.get("fleets_consolidated", 0))
         self._properties_acquired = int(state.get("properties_acquired", 0))
         self._workshops_acquired = int(state.get("workshops_acquired", 0))
+        self._workshops_acquired_public = int(state.get("workshops_acquired_public", 0))
+        self._workshops_acquired_rival = int(state.get("workshops_acquired_rival", 0))
         self._housings_acquired = int(state.get("housings_acquired", 0))
+        self._housings_acquired_public = int(state.get("housings_acquired_public", 0))
+        self._housings_acquired_rival = int(state.get("housings_acquired_rival", 0))
 
     def _is_wealthy_tier(self, cash: Fraction) -> bool:
         return (
@@ -706,6 +734,10 @@ class RivalTycoonDirector:
             self._workshops_started += 1
             if rec.tier >= 2 or rec.output_good_id in PRIORITY_T2_T3_GOODS:
                 self._workshops_t2_t3_started += 1
+            if rec.tier == 2:
+                self._workshops_t2_started += 1
+            elif rec.tier >= 3:
+                self._workshops_t3_started += 1
             self._workshops_started_by_good[rec.output_good_id] = (
                 self._workshops_started_by_good.get(rec.output_good_id, 0) + 1
             )
@@ -848,6 +880,95 @@ class RivalTycoonDirector:
             return True
         return grid.choose_ward_placement(kind=kind, w=2, h=2) is not None
 
+    def detach_orphaned_liners_for_trader(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        *,
+        city_id: str | None = None,
+        lost_input_goods: frozenset[str] | set[str] | None = None,
+        lost_output_good: str | None = None,
+    ) -> int:
+        acct = AccountId(AccountType.TRADER, trader_id)
+        trader_fleets = sorted(
+            (f for f in world.fleet_registry.list_fleets() if f.owner_account == acct),
+            key=lambda f: f.fleet_id,
+        )
+        owned_inputs_cache: dict[str, set[str]] = {}
+        owned_outputs_cache: dict[str, set[str]] = {}
+
+        def _ensure_city_goods(cid: str) -> None:
+            if cid in owned_inputs_cache:
+                return
+            ins: set[str] = set()
+            outs: set[str] = set()
+            sim = world.get_city(cid)
+            for ws in sim.workshops:
+                if ws.owner_account == acct:
+                    outs.add(ws.output_good_id)
+                    for ig, _iq in ws.full_input_demands:
+                        ins.add(ig)
+            owned_inputs_cache[cid] = ins
+            owned_outputs_cache[cid] = outs
+
+        detached = 0
+        for fl in trader_fleets:
+            if not world._has_active_auto_route(fl):  # noqa: SLF001
+                continue
+            route = world.get_player_auto_route(fl.fleet_id)
+            if route is None:
+                continue
+            is_orphan = False
+            for stop in route.stops:
+                if city_id is not None and stop.port_id != city_id:
+                    continue
+                if stop.port_id not in world.list_city_ids():
+                    continue
+                _ensure_city_goods(stop.port_id)
+                for act in stop.actions:
+                    if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE:
+                        if (lost_input_goods is None or act.good_id in lost_input_goods) and (
+                            act.good_id not in owned_inputs_cache[stop.port_id]
+                        ):
+                            is_orphan = True
+                            break
+                    elif act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
+                        if (lost_output_good is None or act.good_id == lost_output_good) and (
+                            act.good_id not in owned_outputs_cache[stop.port_id]
+                        ):
+                            is_orphan = True
+                            break
+                if is_orphan:
+                    break
+            if is_orphan:
+                world.clear_merchant_auto_route(fl.fleet_id)
+                self._liner_assigned_day.pop(fl.fleet_id, None)
+                self._fleet_idle_days[fl.fleet_id] = 0
+                self._liners_detached += 1
+                self._orphan_liners_detached += 1
+                detached += 1
+        return detached
+
+    def on_workshop_ownership_lost(
+        self,
+        world: MultiCityWorld,
+        prev_owner_id: str,
+        city_id: str,
+        lost_input_goods: frozenset[str] | set[str],
+        lost_output_good: str,
+    ) -> int:
+        detached = self.detach_orphaned_liners_for_trader(
+            world,
+            prev_owner_id,
+            city_id=city_id,
+            lost_input_goods=lost_input_goods,
+            lost_output_good=lost_output_good,
+        )
+        self._last_workshop_count[prev_owner_id] = len(
+            self._trader_workshops(world, prev_owner_id)
+        )
+        return detached
+
     def _try_acquire_property(
         self,
         world: MultiCityWorld,
@@ -872,67 +993,72 @@ class RivalTycoonDirector:
             if (pg is not None and pg.enabled)
             else 0
         )
+        prefer_gf = bool(self._config.prefer_greenfield_when_land_available)
+        min_tier_gf = int(self._config.opportunistic_mna_min_tier_when_land_available)
         doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
         aff_goods = DOCTRINE_GOOD_AFFINITY.get(doc, frozenset())
 
         best_key: tuple[int, int, str, str, str] | None = None
-        best_pick: tuple[str, str, str] | None = None
+        best_pick: tuple[str, str, str, bool] | None = None
 
         for cid in sorted(wh_ports):
             if pg is not None and pg.enabled:
                 if pg.standing_tier_for_city(acct, cid) < req_tier:
                     continue
             sim = world.get_city(cid)
-            if not distressed_only:
-                has_ws_plot = self._city_grid_has_buildable_plot(world, cid, "workshop")
-                has_h_plot = self._city_grid_has_buildable_plot(world, cid, "housing")
-                if has_ws_plot and has_h_plot:
-                    continue
-            # 1) 檢索可收購工坊
-            for ws in sim.workshops:
-                if ws.owner_account.account_type is AccountType.PLAYER:
-                    continue
-                if ws.owner_account == acct:
-                    continue
-                q = world.quote_workshop_acquisition(acct, cid, ws.workshop_id)
-                if not q.can_acquire or q.final_price_raw > avail_raw:
-                    continue
-                is_distressed = q.valuation_basis == VALUATION_BASIS_NAV_FLOOR
-                is_public = ws.owner_account.account_type in (
-                    AccountType.CITY,
-                    AccountType.CITY_LORD,
-                    AccountType.CITY_TREASURY,
-                )
-                if distressed_only:
-                    if not is_distressed:
+            has_ws_plot = self._city_grid_has_buildable_plot(world, cid, "workshop")
+            has_h_plot = self._city_grid_has_buildable_plot(world, cid, "housing")
+            if not distressed_only and has_ws_plot and has_h_plot:
+                continue
+            # 1) 檢索可收購工坊（若空地尚存且啟用 Greenfield First，場景 B 僅狙擊高階不良資產，場景 A 須工坊地塊已滿）
+            allow_ws_in_port = distressed_only or (not has_ws_plot)
+            if allow_ws_in_port:
+                for ws in sim.workshops:
+                    if ws.owner_account.account_type is AccountType.PLAYER:
                         continue
-                    if ws.output_good_id not in aff_goods and ws.output_good_id not in PRIORITY_T2_T3_GOODS:
+                    if ws.owner_account == acct:
                         continue
-                else:
-                    if not (is_public or is_distressed):
+                    if distressed_only and prefer_gf and has_ws_plot and ws.tier < min_tier_gf:
                         continue
-                score = 0
-                if is_distressed:
-                    score += 500
-                if ws.output_good_id in aff_goods:
-                    score += 250
-                if ws.tier >= 2:
-                    score += 180
-                if ws.active_workers > 0 and not ws.is_mothballed:
-                    score += 120
-                if q.zone_ring == "inner_core":
-                    score += 80
-                elif q.zone_ring == "city_outer":
-                    score += 40
-                if is_public:
-                    score += 60
-                cand_key = (-score, q.final_price_raw, cid, "workshop", ws.workshop_id)
-                if best_key is None or cand_key < best_key:
-                    best_key = cand_key
-                    best_pick = ("workshop", cid, ws.workshop_id)
+                    q = world.quote_workshop_acquisition(acct, cid, ws.workshop_id)
+                    if not q.can_acquire or q.final_price_raw > avail_raw:
+                        continue
+                    is_distressed = q.valuation_basis == VALUATION_BASIS_NAV_FLOOR
+                    is_public = ws.owner_account.account_type in (
+                        AccountType.CITY,
+                        AccountType.CITY_LORD,
+                        AccountType.CITY_TREASURY,
+                    )
+                    if distressed_only:
+                        if not is_distressed:
+                            continue
+                        if ws.output_good_id not in aff_goods and ws.output_good_id not in PRIORITY_T2_T3_GOODS:
+                            continue
+                    else:
+                        if not (is_public or is_distressed):
+                            continue
+                    score = 0
+                    if is_distressed:
+                        score += 500
+                    if ws.output_good_id in aff_goods:
+                        score += 250
+                    if ws.tier >= 2:
+                        score += 180
+                    if ws.active_workers > 0 and not ws.is_mothballed:
+                        score += 120
+                    if q.zone_ring == "inner_core":
+                        score += 80
+                    elif q.zone_ring == "city_outer":
+                        score += 40
+                    if is_public:
+                        score += 60
+                    cand_key = (-score, q.final_price_raw, cid, "workshop", ws.workshop_id)
+                    if best_key is None or cand_key < best_key:
+                        best_key = cand_key
+                        best_pick = ("workshop", cid, ws.workshop_id, is_public)
 
-            # 2) Scene A（滿地塊突圍）亦檢索民宅
-            if not distressed_only:
+            # 2) Scene A（滿民宅地塊突圍）亦檢索民宅
+            if not distressed_only and (not has_h_plot):
                 for hb in sim.housing_buildings:
                     if hb.owner_account.account_type is AccountType.PLAYER:
                         continue
@@ -959,22 +1085,30 @@ class RivalTycoonDirector:
                     cand_key_h = (-score_h, q_h.final_price_raw, cid, "housing", hb.building_id)
                     if best_key is None or cand_key_h < best_key:
                         best_key = cand_key_h
-                        best_pick = ("housing", cid, hb.building_id)
+                        best_pick = ("housing", cid, hb.building_id, is_public_h)
 
         if best_pick is None:
             return False
-        kind, cid_p, tid_p = best_pick
+        kind, cid_p, tid_p, is_pub_pick = best_pick
         if kind == "workshop":
             res = world.execute_workshop_acquisition(acct, cid_p, tid_p)
             if res.ok:
                 self._properties_acquired += 1
                 self._workshops_acquired += 1
+                if is_pub_pick:
+                    self._workshops_acquired_public += 1
+                else:
+                    self._workshops_acquired_rival += 1
                 return True
         else:
             res = world.execute_housing_acquisition(acct, cid_p, tid_p)
             if res.ok:
                 self._properties_acquired += 1
                 self._housings_acquired += 1
+                if is_pub_pick:
+                    self._housings_acquired_public += 1
+                else:
+                    self._housings_acquired_rival += 1
                 return True
         return False
 
@@ -986,9 +1120,11 @@ class RivalTycoonDirector:
         cat = self._build_catalog or _default_build_catalog_from_world(world)
         ind_due = (day_index > 0 and day_index % self._config.industrial_review_interval_days == 0)
         liner_due = (day_index > 0 and day_index % self._config.liner_review_interval_days == 0)
+        prefer_gf = bool(self._config.prefer_greenfield_when_land_available)
 
         for tid in self.active_rival_ids:
-            # 每日將私家商棧中超出工坊備料與在建建材之剩餘產出售入當地市集（100% 玩家對等）
+            # 每日巡檢孤兒專線並將私家商棧中超出工坊備料與在建建材之剩餘產出售入當地市集
+            self.detach_orphaned_liners_for_trader(world, tid)
             self._clear_private_warehouse_surplus(world, tid, day_index)
 
             workshops_now = len(self._trader_workshops(world, tid))
@@ -1008,23 +1144,41 @@ class RivalTycoonDirector:
                 if did_act:
                     cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
                     wh_ports = self._trader_warehouse_ports(world, tid)
-                # 2a) G27B 場景 B：狙擊跌入 nav_floor 之不良資產工坊（符合流派與周轉金硬護欄）
-                if not did_act and wh_ports:
-                    did_act = self._try_acquire_property(
-                        world, tid, wh_ports, avail, distressed_only=True
-                    )
-                    if did_act:
-                        cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
-                # 2b) 在已設商棧港口檢查 >=85% 住房率民宅先行擴建
-                if not did_act and wh_ports:
-                    did_act = self._try_start_housing(world, tid, cat, wh_ports, cash, avail, day_index)
-                    if did_act:
-                        cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
-                # 3) T2/T3 缺口製造業（或稀缺 T1）工坊投資
-                if not did_act and wh_ports:
-                    did_act = self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
-                    if did_act:
-                        cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+
+                if prefer_gf:
+                    # 2) G29 Greenfield First：有空地優先新建民宅與缺口工坊
+                    if not did_act and wh_ports:
+                        did_act = self._try_start_housing(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    if not did_act and wh_ports:
+                        did_act = self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    # 3) 場景 B：空地充裕時僅狙擊 tier >= opportunistic_mna_min_tier 之 nav_floor 不良資產
+                    if not did_act and wh_ports:
+                        did_act = self._try_acquire_property(
+                            world, tid, wh_ports, avail, distressed_only=True
+                        )
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                else:
+                    # 舊順序：先不良抄底再新建
+                    if not did_act and wh_ports:
+                        did_act = self._try_acquire_property(
+                            world, tid, wh_ports, avail, distressed_only=True
+                        )
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    if not did_act and wh_ports:
+                        did_act = self._try_start_housing(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    if not did_act and wh_ports:
+                        did_act = self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+
                 # 4) G27B 場景 A：滿地塊突圍，改為收購坊廂公產或非商首不良資產
                 if not did_act and wh_ports:
                     self._try_acquire_property(

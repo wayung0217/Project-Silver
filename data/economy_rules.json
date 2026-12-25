@@ -2439,6 +2439,24 @@
       "unit": "日（>= 1）",
       "status": "規格已定",
       "source": "G27"
+    },
+    "rival_tycoon.prefer_greenfield_when_land_available": {
+      "purpose": "目標港口尚有合法可建空地時，宿敵優先新建缺口工坊與民宅（避免過度併購一階官坊擠壓新建產能）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "rival_tycoon.opportunistic_mna_min_tier_when_land_available": {
+      "purpose": "目標港口尚有合法可建空地時，不良資產抄底（nav_floor）允許收購之最低工坊階級",
+      "unit": "階級（整數 1~3）",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "polity_governance.governor_dividend_treasury_floor": {
+      "purpose": "商首每日 12% 稅租增量分紅之獨立公庫安全底線（與每季朝廷上貢 50,000 兩門檻脫鉤）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G29"
     }
   },
   "maritime_network": {
@@ -2473,6 +2491,7 @@
     },
     "governor_local_land_rent_multiplier": "1.00",
     "governor_dividend_rate": "0.12",
+    "governor_dividend_treasury_floor": "5000",
     "governor_shipyard_fee_multiplier": "0.85",
     "governor_self_land_rent_multiplier": "0.50",
     "governor_tariff_options": [
@@ -2888,6 +2907,8 @@
     "warehouse_establish_fee": "5000",
     "housing_trigger_occupancy_ratio": "0.85",
     "zombie_idle_days_threshold": 30,
+    "prefer_greenfield_when_land_available": true,
+    "opportunistic_mna_min_tier_when_land_available": 2,
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,
     "default_rival_starting_preset_id": "humble",

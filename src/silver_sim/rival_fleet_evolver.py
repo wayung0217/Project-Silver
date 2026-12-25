@@ -70,6 +70,8 @@ class RivalTycoonConfig:
     warehouse_establish_fee: Fraction = Fraction(5000, 1)
     housing_trigger_occupancy_ratio: Fraction = Fraction(85, 100)
     zombie_idle_days_threshold: int = 30
+    prefer_greenfield_when_land_available: bool = True
+    opportunistic_mna_min_tier_when_land_available: int = 2
     diversity_unowned_bonus_bps: int = 2500
     default_rival_count: int = 12
     default_rival_starting_preset_id: str = "humble"
@@ -166,6 +168,12 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
             str(raw.get("housing_trigger_occupancy_ratio", "0.85"))
         ),
         zombie_idle_days_threshold=max(1, int(raw.get("zombie_idle_days_threshold", 30))),
+        prefer_greenfield_when_land_available=bool(
+            raw.get("prefer_greenfield_when_land_available", True)
+        ),
+        opportunistic_mna_min_tier_when_land_available=max(
+            1, int(raw.get("opportunistic_mna_min_tier_when_land_available", 2))
+        ),
         diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
         default_rival_count=int(raw.get("default_rival_count", 12)),
         default_rival_starting_preset_id=str(

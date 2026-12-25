@@ -97,6 +97,7 @@ class PolityGovernanceConfig:
     )
     governor_local_land_rent_multiplier: Fraction = Fraction(1, 1)
     governor_dividend_rate: Fraction = Fraction(3, 25)
+    governor_dividend_treasury_floor: Fraction = Fraction(5000, 1)
     governor_shipyard_fee_multiplier: Fraction = Fraction(17, 20)
     governor_self_land_rent_multiplier: Fraction = Fraction(1, 2)
     governor_tariff_options: tuple[Fraction, ...] = (
@@ -164,6 +165,10 @@ class PolityGovernanceSystem:
         if config.governor_dividend_rate < 0 or config.governor_dividend_rate > 1:
             raise ValueError(
                 f"governor_dividend_rate must be in [0, 1], got {config.governor_dividend_rate}"
+            )
+        if config.governor_dividend_treasury_floor < 0:
+            raise ValueError(
+                f"governor_dividend_treasury_floor must be >= 0, got {config.governor_dividend_treasury_floor}"
             )
         if config.governor_shipyard_fee_multiplier <= 0:
             raise ValueError(
@@ -656,15 +661,11 @@ class PolityGovernanceSystem:
         if not self._config.enabled:
             return ()
         rate = self._config.governor_dividend_rate
-        op = getattr(world, "official_procurement_engine", None)
-        if op is not None and getattr(op, "enabled", False):
-            reserve_floor_raw = Money.from_fraction(
-                op.config.treasury_reserve_floor,
-                self._money_scale,
-                rounding=MoneyRounding.CITY_RECEIVES,
-            ).raw
-        else:
-            reserve_floor_raw = 0
+        reserve_floor_raw = Money.from_fraction(
+            self._config.governor_dividend_treasury_floor,
+            self._money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        ).raw
 
         payouts: list[dict[str, object]] = []
         for city_id in world.list_city_ids():

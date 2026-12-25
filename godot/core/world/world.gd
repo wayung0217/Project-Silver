@@ -4244,6 +4244,21 @@ func execute_workshop_acquisition(buyer_account: Variant, city_id: String, works
 	if not bool(gate_q.get("can_acquire", false)):
 		return {"ok": false, "error": String(gate_q.get("reject_reason", "")), "quote": gate_q}
 	var sim: SingleCitySimulation = _cities[city_id]
+	var prev_owner_type: String = ""
+	var prev_owner_id: String = ""
+	var lost_inputs: Dictionary = {}
+	var lost_output: String = ""
+	for ws_v in sim.workshops():
+		var ws = ws_v
+		if String(ws.workshop_id) == workshop_id:
+			if ws.owner_account.size() >= 2:
+				prev_owner_type = String(ws.owner_account[0])
+				prev_owner_id = String(ws.owner_account[1])
+			lost_output = String(ws.output_good_id)
+			for id_v in ws.full_input_demands:
+				var ip: Array = id_v
+				lost_inputs[String(ip[0])] = true
+			break
 	var mp: Dictionary = _resolve_property_acq_materials("workshop", sim, workshop_id)
 	var cfg: Dictionary = _property_acquisition_config if not _property_acquisition_config.is_empty() else PropertyAcquisition.make_default_config()
 	var def_zone: String = String(cfg.get("default_workshop_zone_ring", PropertyAcquisition.DEFAULT_WORKSHOP_ZONE_RING))
@@ -4263,9 +4278,68 @@ func execute_workshop_acquisition(buyer_account: Variant, city_id: String, works
 		"current_day": _current_day,
 		"governor_account": gov_acct,
 	})
-	if bool(res.get("ok", false)) and g != null:
-		g.set_building_owner(workshop_id, String(buyer_ref[1]))
+	if bool(res.get("ok", false)):
+		if g != null:
+			g.set_building_owner(workshop_id, String(buyer_ref[1]))
+		var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+		if prev_owner_type == trader_type and not prev_owner_id.is_empty():
+			_cleanup_orphaned_trader_routes_after_workshop_loss(prev_owner_id, city_id, lost_inputs, lost_output)
 	return res
+
+
+func _cleanup_orphaned_trader_routes_after_workshop_loss(
+		prev_owner_id: String,
+		city_id: String,
+		lost_inputs: Dictionary,
+		lost_output: String) -> int:
+	if _rival_tycoon_director != null:
+		return int((_rival_tycoon_director as Object).call(
+			"on_workshop_ownership_lost", self, prev_owner_id, city_id, lost_inputs, lost_output
+		))
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var sim: SingleCitySimulation = _cities[city_id]
+	var remaining_inputs: Dictionary = {}
+	var remaining_outputs: Dictionary = {}
+	for ws_v in sim.workshops():
+		var ws = ws_v
+		var wo: Array = ws.owner_account
+		if wo.size() >= 2 and String(wo[0]) == trader_type and String(wo[1]) == prev_owner_id:
+			remaining_outputs[String(ws.output_good_id)] = true
+			for id_v in ws.full_input_demands:
+				var ip: Array = id_v
+				remaining_inputs[String(ip[0])] = true
+	var detached: int = 0
+	var fleets: Array = _fleet_registry.list_fleets()
+	for fl_v in fleets:
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[ACCT_TYPE_POS]) != trader_type or String(fl.owner_account_ref[ACCT_ENTITY_POS]) != prev_owner_id:
+			continue
+		if not has_active_auto_route(fl):
+			continue
+		var ctrl: AutoRoute.RouteController = _auto_routes.get(fl.fleet_id, null) as AutoRoute.RouteController
+		if ctrl == null:
+			continue
+		var is_orphan: bool = false
+		for stop_v in ctrl.stops():
+			var stop: Dictionary = stop_v as Dictionary
+			if String(stop.get("port_id", "")) != city_id:
+				continue
+			for act_v in (stop.get("actions", []) as Array):
+				var act: Dictionary = act_v as Dictionary
+				var at: String = String(act.get("action_type", ""))
+				var gid: String = String(act.get("good_id", ""))
+				if at == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE and lost_inputs.has(gid) and (not remaining_inputs.has(gid)):
+					is_orphan = true
+					break
+				if at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE and gid == lost_output and (not remaining_outputs.has(gid)):
+					is_orphan = true
+					break
+			if is_orphan:
+				break
+		if is_orphan:
+			clear_merchant_auto_route(fl.fleet_id)
+			detached += 1
+	return detached
 
 
 func quote_housing_acquisition(buyer_account: Variant, city_id: String, building_id: String) -> Dictionary:
