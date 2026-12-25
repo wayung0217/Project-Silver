@@ -234,8 +234,8 @@ static func _run_validation_errors(spec: Dictionary, money_scale: int, qty_scale
 	out["make_empty_order_id"] = _err()
 
 	Int128Math.clear_error()
-	BuyOrders.make_order("o1", "quanzhou", trader_ref, BuyOrders.PURPOSE_CONSTRUCTION, "proj_1", "rice", q1, [100, 1], 0, 0)
-	out["make_bad_owner_trader"] = _err()
+	BuyOrders.make_order("o1", "quanzhou", ["lighterage", "lg1"], BuyOrders.PURPOSE_CONSTRUCTION, "proj_1", "rice", q1, [100, 1], 0, 0)
+	out["make_bad_owner_lighterage"] = _err()
 
 	Int128Math.clear_error()
 	BuyOrders.make_order("o1", "quanzhou", city_ref, BuyOrders.PURPOSE_CONSTRUCTION, "proj_1", "rice", q1, [100, 1], 0, 0, null, null, "palace")

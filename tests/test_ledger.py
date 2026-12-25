@@ -559,15 +559,47 @@ def test_construction_cost_category_and_directions() -> None:
         )
     assert ledger.balance_of(player) == Money(raw=500, scale=TEST_MONEY_SCALE)
 
-    # 3. 禁止散商／政府／火星池作為發起方，禁止非火星池作為接收方
-    invalid_specs = (
+    # 2b. G27A：散商 TRADER 比照玩家支付建築現金費（ACTIVE 餘額檢查，起始餘額 1000 raw）與收取住宅租金
+    ledger.transfer(
+        1,
         TransferSpec(
             category=MoneyFlowCategory.CONSTRUCTION_COST,
             from_account=trader,
             to_account=MARS_POOL_ACCOUNT,
-            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            amount=Money(raw=600, scale=TEST_MONEY_SCALE),
             nature=ExpenseNature.ACTIVE,
+            memo="trader_build_workshop",
         ),
+    )
+    assert ledger.balance_of(trader) == Money(raw=400, scale=TEST_MONEY_SCALE)
+    with pytest.raises(InsufficientFundsError):
+        ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.CONSTRUCTION_COST,
+                from_account=trader,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money(raw=500, scale=TEST_MONEY_SCALE),
+                nature=ExpenseNature.ACTIVE,
+                memo="trader_insufficient",
+            ),
+        )
+    assert ledger.balance_of(trader) == Money(raw=400, scale=TEST_MONEY_SCALE)
+    ledger.transfer(
+        1,
+        TransferSpec(
+            category=MoneyFlowCategory.RENT,
+            from_account=MARS_POOL_ACCOUNT,
+            to_account=trader,
+            amount=Money(raw=500, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+            memo="trader_housing_rent",
+        ),
+    )
+    assert ledger.balance_of(trader) == Money(raw=900, scale=TEST_MONEY_SCALE)
+
+    # 3. 禁止政府／火星池作為發起方，禁止非火星池作為接收方
+    invalid_specs = (
         TransferSpec(
             category=MoneyFlowCategory.CONSTRUCTION_COST,
             from_account=gov,
@@ -603,6 +635,13 @@ def test_construction_cost_category_and_directions() -> None:
             amount=Money(raw=10, scale=TEST_MONEY_SCALE),
             nature=ExpenseNature.ACTIVE,
         ),
+        TransferSpec(
+            category=MoneyFlowCategory.RENT,
+            from_account=trader,
+            to_account=MARS_POOL_ACCOUNT,
+            amount=Money(raw=10, scale=TEST_MONEY_SCALE),
+            nature=ExpenseNature.PASSIVE,
+        ),
     )
     for bad in invalid_specs:
         with pytest.raises(InvalidMoneyFlowError):
@@ -612,7 +651,7 @@ def test_construction_cost_category_and_directions() -> None:
     assert rep_r1.imbalance == Money.zero(TEST_MONEY_SCALE)
     rep_all = ledger.verify_conservation(full_replay=True)
     assert rep_all.imbalance == Money.zero(TEST_MONEY_SCALE)
-    assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=7500, scale=TEST_MONEY_SCALE)
+    assert ledger.balance_of(MARS_POOL_ACCOUNT) == Money(raw=7600, scale=TEST_MONEY_SCALE)
 
 
 def test_ship_purchase_money_flow_and_active_balance_check() -> None:

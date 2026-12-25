@@ -469,10 +469,10 @@ def _build_rules_and_validation_section(rules_raw: dict[str, Any], cfg: Construc
                 cash_cost=Money.from_whole(100, MONEY_SCALE),
             )
         ),
-        "bad_owner_trader": _cap(
+        "bad_owner_gov": _cap(
             lambda: mgr.start_workshop_project(
                 round_index=1,
-                owner_account=t1_acct,
+                owner_account=aid("gov", "g1"),
                 owner_warehouse=wh_city,
                 ledger=ledger,
                 buy_order_book=book_qz,

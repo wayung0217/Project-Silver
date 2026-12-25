@@ -168,7 +168,10 @@ def build_spec_error_cases() -> dict[str, list[dict[str, Any]]]:
             "owner_account": ["city_lord", "l1"], "recipe_id": "fine_flour", "tier": 2,
         }),
         ("empty_workshop_id", {"workshop_id": ""}),
-        ("bad_owner_trader", {"owner_account": ["trader", "tr1"]}),
+        ("ok_explicit_recipe_trader", {
+            "owner_account": ["trader", "tr1"], "warehouse_id": ["trader", "c1", "tr1"], "recipe_id": "fine_flour", "tier": 2,
+        }),
+        ("bad_owner_gov", {"owner_account": ["gov", "g1"]}),
         ("rich_cannot_work", {"worker_class": "rich"}),
         ("max_workers_zero", {"max_workers": 0, "locked_workers": 0}),
         ("locked_negative", {"locked_workers": -1}),

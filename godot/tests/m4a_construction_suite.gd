@@ -231,8 +231,8 @@ static func _run_rules_and_validation(gr: Dictionary, money_scale: int, qty_scal
 	errs["housing_no_quota"] = _err_from(mgr_no_quota.start_housing_project(
 		1, city_ref, wh_city, led, book_qz, cons_map, 40, req_h, bp_map, 5, 100 * money_scale))
 	Int128Math.clear_error()
-	errs["bad_owner_trader"] = _err_from(mgr.start_workshop_project(
-		1, t1_ref, wh_city, led, book_qz, cons_map, Settlement.ResidentClass.POOR, 10, "bricks",
+	errs["bad_owner_gov"] = _err_from(mgr.start_workshop_project(
+		1, ["gov", "g1"], wh_city, led, book_qz, cons_map, Settlement.ResidentClass.POOR, 10, "bricks",
 		5 * qty_scale, [], req_w, bp_map, 5, 100 * money_scale))
 	Int128Math.clear_error()
 	errs["wrong_wh_city"] = _err_from(mgr.start_housing_project(

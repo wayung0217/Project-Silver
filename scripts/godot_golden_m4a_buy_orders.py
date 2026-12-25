@@ -309,11 +309,11 @@ def _build_validation_errors(spec: ShipTypeSpec) -> dict[str, str]:
             created_day=0,
         )
     )
-    errors["make_bad_owner_trader"] = _cap(
+    errors["make_bad_owner_lighterage"] = _cap(
         lambda: PortBuyOrder(
             order_id="o1",
             city_id="quanzhou",
-            owner_account=trader_acct,
+            owner_account=aid("lighterage", "lg1"),
             purpose=BuyOrderPurpose.CONSTRUCTION,
             target_id="proj_1",
             good_id="rice",
