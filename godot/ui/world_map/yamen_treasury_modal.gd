@@ -117,6 +117,7 @@ var _elec_logs_empty_lbl: Label = null
 var _elec_log_rows: Array = []
 
 var _page_governance: VBoxContainer = null
+var _gov_auth_card: PanelContainer = null
 var _gov_auth_lbl: Label = null
 var _gov_priv_summary_lbl: Label = null
 var _policy_row: HBoxContainer = null
@@ -857,12 +858,12 @@ func _build_page_governance(parent: Control) -> void:
 	parent.add_child(_page_governance)
 
 	# 1. 權限與商首特權分紅橫幅
-	var auth_card := PanelContainer.new()
-	auth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
-	_page_governance.add_child(auth_card)
+	_gov_auth_card = PanelContainer.new()
+	_gov_auth_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
+	_page_governance.add_child(_gov_auth_card)
 	var auth_vb := VBoxContainer.new()
 	auth_vb.add_theme_constant_override("separation", 4)
-	auth_card.add_child(auth_vb)
+	_gov_auth_card.add_child(auth_vb)
 	_gov_auth_lbl = Label.new()
 	_gov_auth_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gov_auth_lbl.add_theme_font_size_override("font_size", 14)
@@ -1517,6 +1518,13 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 	var self_lr_pct: int = int(yd.get("self_land_rent_discount_pct", 50))
 	var self_lr_zhe: int = int(self_lr_pct / 10)
 	var days_rev: int = int(yd.get("days_until_review", 0))
+
+	if _gov_auth_card != null:
+		var use_hostile_tint: bool = is_polity and (not is_p_gov) and is_hostile
+		_gov_auth_card.add_theme_stylebox_override(
+			"panel",
+			_tb.make_recessed_card_stylebox(12, 8, Color("#F2DED8") if use_hostile_tint else CARD_BAMBOO_TINT)
+		)
 
 	if is_polity:
 		if is_p_gov:

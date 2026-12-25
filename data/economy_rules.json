@@ -2452,6 +2452,12 @@
       "status": "規格已定",
       "source": "G29"
     },
+    "rival_tycoon.use_active_workers_for_greenfield_check": {
+      "purpose": "宿敵新建工坊評估可用勞動力時，改按在崗人數（active_workers）而非理論滿編（max_workers）扣除，避免缺料減編港誤鎖 T2/T3 擴建",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29"
+    },
     "polity_governance.governor_dividend_treasury_floor": {
       "purpose": "商首每日 12% 稅租增量分紅之獨立公庫安全底線（與每季朝廷上貢 50,000 兩門檻脫鉤）",
       "unit": "銀兩（十進位字串）",
@@ -2909,6 +2915,7 @@
     "zombie_idle_days_threshold": 30,
     "prefer_greenfield_when_land_available": true,
     "opportunistic_mna_min_tier_when_land_available": 2,
+    "use_active_workers_for_greenfield_check": true,
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,
     "default_rival_starting_preset_id": "humble",

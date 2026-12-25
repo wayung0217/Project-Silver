@@ -47,6 +47,7 @@ def test_g29_config_keys_loaded() -> None:
     assert rtd is not None
     assert rtd.config.prefer_greenfield_when_land_available is True
     assert rtd.config.opportunistic_mna_min_tier_when_land_available == 2
+    assert rtd.config.use_active_workers_for_greenfield_check is True
     assert pg is not None
     assert pg.config.governor_dividend_treasury_floor == Fraction(5000, 1)
 

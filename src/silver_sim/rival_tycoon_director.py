@@ -608,8 +608,9 @@ class RivalTycoonDirector:
 
     def _free_workers_for_class(self, sim: Any, w_cls: ResidentClass) -> int:
         pop = sim.populations.get(w_cls, 0)
+        use_active = bool(self._config.use_active_workers_for_greenfield_check)
         used = sum(
-            ws.max_workers
+            (ws.active_workers if use_active else ws.max_workers)
             for ws in sim.workshops
             if not ws.is_mothballed and ws.worker_class is w_cls
         )

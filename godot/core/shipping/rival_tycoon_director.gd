@@ -47,6 +47,7 @@ var _housing_trigger_occupancy_ratio: Array = []
 var _zombie_idle_days_threshold: int = 30
 var _prefer_greenfield_when_land_available: bool = true
 var _opportunistic_mna_min_tier_when_land_available: int = 2
+var _use_active_workers_for_greenfield_check: bool = true
 
 var _rival_doctrines: Dictionary = {}
 var _rival_home_ports: Dictionary = {}
@@ -104,6 +105,7 @@ func _init(
 	_zombie_idle_days_threshold = maxi(1, int(raw_cfg.get("zombie_idle_days_threshold", 30)))
 	_prefer_greenfield_when_land_available = bool(raw_cfg.get("prefer_greenfield_when_land_available", true))
 	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
+	_use_active_workers_for_greenfield_check = bool(raw_cfg.get("use_active_workers_for_greenfield_check", true))
 
 	_rival_doctrines = rival_doctrines.duplicate()
 	_rival_home_ports = rival_home_ports.duplicate()
@@ -703,7 +705,7 @@ func _try_start_workshop(
 			var used_w: int = 0
 			for ws2 in sim.workshops():
 				if (not ws2.is_mothballed) and int(ws2.worker_class) == w_cls:
-					used_w += int(ws2.max_workers)
+					used_w += int(ws2.active_workers) if _use_active_workers_for_greenfield_check else int(ws2.max_workers)
 			var free_w: int = maxi(0, int(pops.get(w_cls, 0)) - used_w)
 			if free_w < maxi(1, int(max_w / 2)):
 				continue
