@@ -14,12 +14,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "10",
-      "elasticity": "0.45",
-      "cargo_space": "0.6",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "16",
+      "elasticity": "0.90",
+      "cargo_space": "1",
+      "price_floor_override": "2.40",
+      "price_ceiling_override": "48",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "salt",
@@ -34,12 +34,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "10",
-      "elasticity": "0.45",
-      "cargo_space": "0.6",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "16",
+      "elasticity": "0.90",
+      "cargo_space": "1",
+      "price_floor_override": "2.40",
+      "price_ceiling_override": "48",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "tea",
@@ -52,12 +52,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "16",
-      "elasticity": "0.55",
-      "cargo_space": "0.8",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "20",
+      "elasticity": "0.85",
+      "cargo_space": "1",
+      "price_floor_override": "3.80",
+      "price_ceiling_override": "55",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "sugar",
@@ -70,12 +70,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "16",
-      "elasticity": "0.55",
-      "cargo_space": "0.9",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "20",
+      "elasticity": "0.85",
+      "cargo_space": "1",
+      "price_floor_override": "3.80",
+      "price_ceiling_override": "55",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "timber",
@@ -91,12 +91,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "10",
-      "elasticity": "0.50",
-      "cargo_space": "1.0",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "14",
+      "elasticity": "0.80",
+      "cargo_space": "1",
+      "price_floor_override": "2.80",
+      "price_ceiling_override": "40",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "bricks",
@@ -109,12 +109,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "14",
-      "elasticity": "0.50",
-      "cargo_space": "1.0",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "18",
+      "elasticity": "0.80",
+      "cargo_space": "1",
+      "price_floor_override": "4.00",
+      "price_ceiling_override": "50",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "ore",
@@ -127,12 +127,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "12",
-      "elasticity": "0.55",
-      "cargo_space": "1.0",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "16",
+      "elasticity": "0.80",
+      "cargo_space": "1",
+      "price_floor_override": "3.60",
+      "price_ceiling_override": "45",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "hemp",
@@ -145,12 +145,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "12",
-      "elasticity": "0.55",
-      "cargo_space": "0.9",
-      "price_floor_override": null,
-      "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "base_price": "16",
+      "elasticity": "0.80",
+      "cargo_space": "1",
+      "price_floor_override": "3.60",
+      "price_ceiling_override": "45",
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "raw_silk",
@@ -163,12 +163,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "20",
-      "elasticity": "0.65",
-      "cargo_space": "1.0",
+      "base_price": "24",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "spices",
@@ -182,12 +182,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "36",
-      "elasticity": "0.80",
-      "cargo_space": "1.1",
+      "base_price": "38",
+      "elasticity": "0.85",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3A-5 基準價校準"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "meat",
@@ -201,12 +201,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "32",
-      "elasticity": "0.65",
-      "cargo_space": "1.4",
+      "base_price": "38",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "liquor",
@@ -219,12 +219,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "44",
-      "elasticity": "0.70",
-      "cargo_space": "1.6",
+      "base_price": "54",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "tools",
@@ -239,12 +239,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "46",
-      "elasticity": "0.75",
-      "cargo_space": "1.8",
+      "base_price": "52",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "cloth",
@@ -259,12 +259,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "46",
-      "elasticity": "0.75",
-      "cargo_space": "1.5",
+      "base_price": "52",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "tung_oil",
@@ -278,12 +278,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "42",
-      "elasticity": "0.70",
-      "cargo_space": "1.4",
+      "base_price": "48",
+      "elasticity": "0.80",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "weapons",
@@ -295,12 +295,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "70",
+      "base_price": "72",
       "elasticity": "0.85",
-      "cargo_space": "1.8",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "Stage1_G9A 基準價重校（+22.6% 批發淨利）"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "porcelain",
@@ -314,12 +314,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "126",
-      "elasticity": "0.95",
-      "cargo_space": "2.6",
+      "base_price": "132",
+      "elasticity": "0.90",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "silk",
@@ -332,12 +332,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "140",
-      "elasticity": "0.95",
-      "cargo_space": "2.4",
+      "base_price": "144",
+      "elasticity": "0.90",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "lacquerware",
@@ -350,12 +350,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "140",
-      "elasticity": "0.95",
-      "cargo_space": "2.6",
+      "base_price": "144",
+      "elasticity": "0.90",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "L3B v4 全工坊 30 人基準價重校"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
     {
       "good_id": "cannons",
@@ -369,12 +369,12 @@
       "active_in_simulation": true,
       "reserved_reason": null,
       "base_price": "256",
-      "elasticity": "1.00",
-      "cargo_space": "3.5",
+      "elasticity": "0.95",
+      "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "Stage1_G9A 正式啟用"
+      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     }
   ],
-  "status": "Stage1_G9A（20 種商品全面啟用）"
+  "status": "G26B（20 種商品全面啟用，全數 1 件 = 1 格）"
 }

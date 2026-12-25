@@ -677,9 +677,12 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
     assert world_ws_counts["weapons"] == 2
     assert world_ws_counts["cannons"] == 2
 
-    # 磚瓦輕量化與產能微調
+    # G26B：全數 20 種商品劃一 1 件 = 1 格，磚瓦基準價調整為 18
+    assert len(bundle.goods) == 20
+    for g in bundle.goods:
+        assert g.cargo_space == Fraction(1, 1), f"{g.good_id}: cargo_space={g.cargo_space}"
     assert goods_map["bricks"].cargo_space == Fraction(1, 1)
-    assert goods_map["bricks"].base_price == Fraction(14, 1)
+    assert goods_map["bricks"].base_price == Fraction(18, 1)
     assert recipes_by_out["bricks"].output_per_worker_per_day == Fraction(22, 100)
 
     # 1-A 全體 10 項加工品按原料基準價＋工資須至少保有 20% 毛利
@@ -772,7 +775,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     ce = bundle.rules.city_expansion
     assert ce.enabled is True
     assert ce.separate_city_treasury_enabled is True
-    assert ce.housing_construction_cash_cost_ratio_of_materials == Fraction(14, 1)
+    assert ce.housing_construction_cash_cost_ratio_of_materials == Fraction(102, 10)
     assert bundle.rules.land_rent is not None
     assert bundle.rules.land_rent.enabled is True
     assert bundle.rules.land_rent.housing_daily_by_zone == {

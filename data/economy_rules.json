@@ -221,7 +221,7 @@
     "housing_build_days": 10,
     "workshop_build_days": 14,
     "construction_cash_cost_ratio_of_materials": "2.0",
-    "housing_construction_cash_cost_ratio_of_materials": "14.0",
+    "housing_construction_cash_cost_ratio_of_materials": "10.2",
     "housing_build_materials": {
       "timber": "8",
       "bricks": "6"
@@ -339,7 +339,7 @@
     "buy_order_escalation_grace_days": 14,
     "buy_order_escalation_step_days": 7,
     "buy_order_escalation_step_increment": "0.15",
-    "buy_order_max_price_multiplier": "1.75",
+    "buy_order_max_price_multiplier": "1.60",
     "buy_order_priority_rank": 2,
     "max_concurrent_orders_per_trader": 1,
     "max_concurrent_orders_per_fleet": 1,
@@ -791,10 +791,10 @@
       "source": "docs/design/economy_v14.md §4.2, §8.2"
     },
     "city_expansion.housing_construction_cash_cost_ratio_of_materials": {
-      "purpose": "標準住宅立項時繳付火星池之 CONSTRUCTION_COST 現金造價倍率（P2-A 設為 14.0，使 8 木＋6 磚基準料 164 元搭配現金 2,296 元構成總造價 2,460 元）",
+      "purpose": "標準住宅立項時繳付火星池之 CONSTRUCTION_COST 現金造價倍率（G26B 回調為 10.2，使 8 木×14＋6 磚×18＝220 基準料搭配現金 2,244 元構成總造價 2,464 元，維持與原 2,460 元一致）",
       "unit": "倍率（>= 0，十進位字串）",
       "status": "待定",
-      "source": "docs/design/economy_v14.md §8.2（L4D P2-A 住宅獨立造價校準）"
+      "source": "G26B 住宅造價倍率回調（原 L4D P2-A 14.0）"
     },
     "city_expansion.housing_build_materials": {
       "purpose": "每棟標準住宅所需消耗建材清單（木材＋磚瓦）",
@@ -1613,10 +1613,10 @@
       "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
     },
     "shipbuilding.buy_order_max_price_multiplier": {
-      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（G9A 啟用武器/火炮後校準為 1.75x，確保全部 7 種可造船最壞情況仍保有正船塢毛利，再受貨物天花板價與防同城套利夾制）",
+      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（G26B 調升基礎建材與加工品價後比照 G9A 先例校準為 1.60x，確保全部 7 種可造船最壞情況仍保有正船塢毛利，再受貨物天花板價與防同城套利夾制）",
       "unit": "無因次倍率（>= buy_order_price_multiplier，十進位字串）",
       "status": "待定",
-      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J; G9A Stage 1"
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J; G9A Stage 1; G26B"
     },
     "shipbuilding.buy_order_priority_rank": {
       "purpose": "造船廠 PortBuyOrder 之靜態優先順位等級（0=住宅 > 1=工坊 > 2=造船，確保民生與城建優先）",
