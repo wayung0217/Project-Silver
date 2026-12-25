@@ -182,6 +182,13 @@ def _bucket_exact_to_json(
         payload["city_tax_income_text"] = _fmt_money_raw(b.city_tax_income_raw, money_scale)
         payload["capex_housing_text"] = _fmt_money_raw(b.capex_housing_raw, money_scale)
         payload["capex_workshop_text"] = _fmt_money_raw(b.capex_workshop_raw, money_scale)
+    if (
+        include_extended
+        or b.capex_property_acquisition_raw != 0
+        or b.property_disposal_income_raw != 0
+    ):
+        payload["capex_property_acquisition_raw"] = b.capex_property_acquisition_raw
+        payload["property_disposal_income_raw"] = b.property_disposal_income_raw
     return payload
 
 

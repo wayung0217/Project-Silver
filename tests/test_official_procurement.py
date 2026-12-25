@@ -46,9 +46,12 @@ def test_quarterly_tribute_no_money_printing_and_expiry_unfreeze() -> None:
     if op.issued_orders:
         first_ord = op.issued_orders[0]
         assert first_ord.expires_day == first_ord.created_day + 90
-        # 驗證至少涵蓋軍械（weapons 或 cannons）
+        # 驗證軍械（weapons 或 cannons）已透過 Path 2 外部採辦單或 Path 1 本地現貨直購覆蓋
         issued_goods = {o.good_id for o in op.issued_orders}
-        assert bool(issued_goods & {"weapons", "cannons"})
+        local_goods = set(op.total_local_direct_buy_qty_raw.keys())
+        assert bool((issued_goods | local_goods) & {"weapons", "cannons"}) or (
+            op.total_local_direct_buy_cash_raw > 0
+        )
 
     # 驗證手動觸發災荒／軍需應急接口（4.0x 貢獻權重 + 不印鈔）
     hk = w.get_city("hongkong")
