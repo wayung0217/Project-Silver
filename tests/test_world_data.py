@@ -955,11 +955,11 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     total_init_cash = Fraction(0, 1)
     for tr in bundle.world_map.traders:
         if tr.actor_tier == "official_staple":
-            assert tr.initial_cash == Fraction(30000, 1)
+            assert tr.initial_cash == Fraction(40000, 1)
         else:
             assert tr.initial_cash == Fraction(20000, 1)
         total_init_cash += tr.initial_cash
-    assert total_init_cash == Fraction(630000, 1)
+    assert total_init_cash == Fraction(760000, 1)
 
     built = build_world_from_data(bundle)
     assert (

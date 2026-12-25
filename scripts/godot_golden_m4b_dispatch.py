@@ -2096,10 +2096,11 @@ def _build_section4_stop_loss_and_redzone(
         ships=(Ship("sr1", tmpl.ship_types["niaochuan"]),),
         sea_chart=r_reloc.world.sea_chart, arrived_tick=20,
     )
+    # G26B 全商品 1 件=1 格後，將過期火炮由 5 件調為 18 件（18 格 > 小量門檻 10 格，對齊原 5×3.5=17.5 格）
     fl_r.cargo_hold.deposit_with_total_cost(
         "cannons",
-        Quantity(raw=5 * QTY_SCALE, scale=QTY_SCALE),
-        Money.from_whole(1000, MONEY_SCALE),
+        Quantity(raw=18 * QTY_SCALE, scale=QTY_SCALE),
+        Money.from_whole(3600, MONEY_SCALE),
         source_lot_age=CargoLotAge(hops_held=3, first_loaded_tick=0),
     )
     ai_r = PureIntRefTraderAI(config=cfg_sl)

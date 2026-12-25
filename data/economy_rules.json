@@ -341,7 +341,7 @@
     "buy_order_escalation_step_increment": "0.15",
     "buy_order_max_price_multiplier": "1.60",
     "buy_order_priority_rank": 2,
-    "max_concurrent_orders_per_trader": 1,
+    "max_concurrent_orders_per_trader": 2,
     "max_concurrent_orders_per_fleet": 1,
     "order_seek_redirect_days": 30,
     "pickup_overdue_redirect_days": 14,
@@ -2277,6 +2277,102 @@
       "unit": "天（>= 1）",
       "status": "規格已定",
       "source": "G18 TD-02"
+    },
+    "official_staple_service": {
+      "purpose": "G26/G26B 官督民生雙港點對點漕船急診平準高低水位分層參數（零硬編碼）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.emergency_goods": {
+      "purpose": "急診救命模式專屬民生品類（僅米與鹽，無條件免除商業正毛利門檻馳援）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.emergency_stock_days": {
+      "purpose": "目的港米／鹽庫存可撐天數低於此水位時強制觸發急診馳援（>= 此水位時官船不得搶運米鹽，留給玩家與宿敵獲利）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.emergency_target_stock_days": {
+      "purpose": "急診救命補貨目標水位（另加計單程航行期間目的港預計消耗量）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.origin_min_reserve_days": {
+      "purpose": "起運港米／鹽急診外調時至少須保留之最低庫存天數",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.construction_goods": {
+      "purpose": "平時無斷糧風險時順帶調節之建材品類（木材、磚瓦）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.construction_dest_max_days": {
+      "purpose": "平時建材活水觸發上限（目的港庫存低於此天數且扣雙向港稅後有正毛利才運）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.construction_origin_min_days": {
+      "purpose": "平時建材活水外調時起運港至少須保留之最低庫存天數",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.idle_recheck_ticks": {
+      "purpose": "官督漕船於無急診亦無正毛利建材可運港口之停港待命重檢與主動折返對岸間隔",
+      "unit": "tick / 小時（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.min_margin_ratio_bps": {
+      "purpose": "平時建材活水扣雙向港稅後所需之最低淨毛利率（0 bps = 嚴格正毛利）",
+      "unit": "基點 bps（1/10000）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.min_cargo_ratio_bps": {
+      "purpose": "平時建材非急診趟次之最小裝載艙容佔比門檻",
+      "unit": "基點 bps（1/10000）",
+      "status": "規格已定",
+      "source": "G26/G26B"
+    },
+    "rival_tycoon": {
+      "purpose": "G26/G26B 宿敵雙軌造船演化與起跑設定參數",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G26/G26B"
+    },
+    "rival_tycoon.add_ship_min_load_ratio": {
+      "purpose": "軌道 A 既有活躍船隊擴容加船之平均滿載率門檻（G26B 由 0.82 下調為 0.68）",
+      "unit": "比率（0~1 十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.priority_expand_fleet_max_ships": {
+      "purpose": "存在船數低於此門檻之活躍獲利商隊時，優先執行軌道 A 加船至該規模再投入軌道 B 開新隊",
+      "unit": "艘數（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.max_orders_per_review": {
+      "purpose": "單一宿敵商號每 30 天檢視期最多允許新下之造船單數（仍受 max_concurrent_orders_per_trader 約束）",
+      "unit": "單數（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.new_fleet_min_retained_surplus": {
+      "purpose": "軌道 B 扣除周轉準備金後另開新隊之保留盈餘門檻（G26B 由 28000 下調為 18000）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
     }
   },
   "maritime_network": {
@@ -2674,21 +2770,30 @@
   "official_staple_service": {
     "enabled": true,
     "allowed_goods": ["rice", "salt", "timber", "bricks"],
-    "dest_safety_stock_days": "18",
-    "origin_min_reserve_days": "5",
-    "idle_wait_ticks": 12,
-    "min_margin_ratio_bps": 200,
+    "emergency_goods": ["rice", "salt"],
+    "emergency_stock_days": "7",
+    "emergency_target_stock_days": "14",
+    "dest_safety_stock_days": "16",
+    "origin_min_reserve_days": "4",
+    "construction_goods": ["timber", "bricks"],
+    "construction_dest_max_days": "16",
+    "construction_origin_min_days": "5",
+    "idle_recheck_ticks": 6,
+    "idle_wait_ticks": 6,
+    "min_margin_ratio_bps": 0,
     "min_cargo_ratio_bps": 500
   },
   "rival_tycoon": {
     "enabled": true,
     "fleet_review_interval_days": 30,
-    "add_ship_min_load_ratio": "0.82",
+    "add_ship_min_load_ratio": "0.68",
+    "priority_expand_fleet_max_ships": 3,
+    "max_orders_per_review": 2,
     "max_ships_per_fleet": 5,
     "max_fleets_general": 5,
     "max_fleets_wealthy": 6,
     "wealthy_cash_threshold": "120000",
-    "new_fleet_min_retained_surplus": "28000",
+    "new_fleet_min_retained_surplus": "18000",
     "working_capital_reserve": "15000",
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,

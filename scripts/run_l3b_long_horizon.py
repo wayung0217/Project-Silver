@@ -1906,9 +1906,25 @@ def run_long_horizon_seed(
             for sh in lf.ships:
                 sid_t = sh.ship_type.ship_type_id
                 live_ship_type_counts[sid_t] = live_ship_type_counts.get(sid_t, 0) + 1
+        os_svc = world.official_staple_service
+        q_scale_val = world.config.qty_scale
         shipping_capacity = {
             "trader_count": len(built.trader_accounts),
             "official_staple_fleet_count": len(live_official_fleets),
+            "official_staple_total_trips": os_svc.total_trips if os_svc is not None else 0,
+            "official_staple_units_moved": (
+                round(os_svc.total_units_moved_raw / q_scale_val, QTY_ROUND_DIGITS)
+                if os_svc is not None
+                else 0.0
+            ),
+            "official_staple_emergency_trips": (
+                os_svc.emergency_trips if os_svc is not None else 0
+            ),
+            "official_staple_emergency_units_moved": (
+                round(os_svc.emergency_units_moved_raw / q_scale_val, QTY_ROUND_DIGITS)
+                if os_svc is not None
+                else 0.0
+            ),
             "rival_fleet_count": len(live_rival_fleets),
             "rival_ship_type_counts": live_ship_type_counts,
             "fleet_count": len(live_all_fleets),

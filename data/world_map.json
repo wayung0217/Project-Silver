@@ -9353,7 +9353,7 @@
         "busan",
         "dengzhou"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_01_fleet",
@@ -9379,7 +9379,7 @@
         "busan",
         "nagasaki"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_02_fleet",
@@ -9405,7 +9405,7 @@
         "nagasaki",
         "sakai"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_03_fleet",
@@ -9431,7 +9431,7 @@
         "anping",
         "naha"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_04_fleet",
@@ -9457,7 +9457,7 @@
         "anping",
         "ningbo"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_05_fleet",
@@ -9483,7 +9483,7 @@
         "anping",
         "yuegang"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_06_fleet",
@@ -9509,7 +9509,7 @@
         "yazhou",
         "hongkong"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_07_fleet",
@@ -9535,7 +9535,7 @@
         "hongkong",
         "hoian"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_08_fleet",
@@ -9553,19 +9553,19 @@
     },
     {
       "trader_id": "official_staple_09",
-      "display_name_zh": "官督漕船・安呂線",
+      "display_name_zh": "官督漕船・會呂線",
       "actor_tier": "official_staple",
       "archetype": "regional_staple",
       "doctrine": "official_staple",
       "fixed_route_ports": [
-        "anping",
+        "hoian",
         "manila"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_09_fleet",
-          "home_port_id": "anping",
+          "home_port_id": "hoian",
           "bound_to_home_port": true,
           "ships": [
             {
@@ -9587,7 +9587,7 @@
         "makassar",
         "brunei"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_10_fleet",
@@ -9613,7 +9613,7 @@
         "makassar",
         "batavia"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_11_fleet",
@@ -9639,7 +9639,7 @@
         "melaka",
         "aceh"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_12_fleet",
@@ -9665,7 +9665,7 @@
         "ayutthaya",
         "melaka"
       ],
-      "initial_cash": "30000",
+      "initial_cash": "40000",
       "fleets": [
         {
           "fleet_id": "official_staple_13_fleet",

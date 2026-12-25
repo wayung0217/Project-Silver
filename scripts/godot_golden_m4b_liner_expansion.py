@@ -1143,12 +1143,12 @@ def _run_liner_scenario(
     w3_specs["quanzhou"] = {
         "depth": HarborDepth.DEEP,
         "daily_consumption": {g: Fraction(10) for g in tracked},
-        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 60 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
+        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 300 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
     }
     w3_specs["ningbo"] = {
         "depth": HarborDepth.DEEP,
         "daily_consumption": {g: Fraction(10) for g in tracked},
-        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 200 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
+        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 300 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
     }
     w3_specs["macau"] = {
         "depth": HarborDepth.DEEP,

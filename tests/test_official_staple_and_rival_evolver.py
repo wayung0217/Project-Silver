@@ -23,7 +23,7 @@ EXPECTED_OFFICIAL_ROUTES = {
     frozenset(("anping", "yuegang")),
     frozenset(("yazhou", "hongkong")),
     frozenset(("hongkong", "hoian")),
-    frozenset(("anping", "manila")),
+    frozenset(("hoian", "manila")),
     frozenset(("makassar", "brunei")),
     frozenset(("makassar", "batavia")),
     frozenset(("melaka", "aceh")),
@@ -42,7 +42,7 @@ def test_world_map_three_tier_roster_and_13_point_to_point_routes() -> None:
 
     routes = set()
     for off in officials:
-        assert off.initial_cash == Fraction(30000, 1)
+        assert off.initial_cash == Fraction(40000, 1)
         assert len(off.fleets) == 1
         fl = off.fleets[0]
         assert len(fl.ships) == 1
@@ -202,3 +202,114 @@ def test_escort_candidate_enforces_non_slowing_and_value_risk_rules() -> None:
         min_polity_tier=2,
         is_high_value_route=False,
     )
+
+
+def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
+    """驗證 G26B 官督漕船高低水位分層：
+    1) 目的港米鹽 >= 7 天時不搶運米鹽；
+    2) 目的港米 < 7 天時即使無商業正毛利亦無條件急診馳援；
+    3) 停港無貨可運達 idle_recheck_ticks（6）後主動折返對岸巡檢。
+    """
+    from silver_sim.fixed_point import Quantity
+
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(
+        bundle,
+        seed_override=42,
+        rival_count=4,
+        rival_starting_preset_id="humble",
+        rival_aggression="standard",
+    )
+    world = built.world
+    svc = world.official_staple_service
+    assert svc is not None
+    assert svc.config.emergency_stock_days == Fraction(7, 1)
+    assert svc.config.emergency_target_stock_days == Fraction(14, 1)
+    assert svc.config.origin_min_reserve_days == Fraction(4, 1)
+    assert svc.config.idle_recheck_ticks == 6
+
+    fl = world.fleet_registry.get_fleet("official_staple_09_fleet")
+    assert fl.current_port_id == "hoian"
+    assert svc.route_ports_of("official_staple_09") == ("hoian", "manila")
+
+    hoian = world.get_city("hoian")
+    manila = world.get_city("manila")
+    q_scale = world.config.qty_scale
+
+    # 讓兩港米鹽皆充裕（>= 20 天）且木磚充裕，驗證不搶運米鹽
+    for city in (hoian, manila):
+        for gid in ("rice", "salt", "timber", "bricks"):
+            if gid in city.tracked_goods:
+                ref = city.market.pricing_reference_rate.consumption_of(gid)
+                cur = city.city_warehouse.quantity_of(gid).to_fraction()
+                target = max(Fraction(200, 1), ref * Fraction(25, 1))
+                if cur < target:
+                    city.city_warehouse.deposit(
+                        gid,
+                        Quantity.from_fraction_floor(target - cur, q_scale),
+                        Fraction(10, 1),
+                    )
+    picks_normal, is_em_normal = svc._plan_loads(world, "hoian", "manila", fl)
+    assert not is_em_normal
+    assert all(gid not in ("rice", "salt") for gid, _ in picks_normal)
+
+    # 驗證待命 idle_recheck_ticks (6) 後主動折返對岸
+    tick0 = 20
+    fl._last_arrived_tick = 0  # 確保已過 port_min_stay_ticks
+    assert svc.handle_docked_fleet(world, fl, "hoian", tick0) is True
+    assert fl.voyage is None  # 第一次進入待命 6 tick
+    assert svc.handle_docked_fleet(world, fl, "hoian", tick0 + 5) is True
+    assert fl.voyage is None
+    assert svc.handle_docked_fleet(world, fl, "hoian", tick0 + 6) is True
+    assert fl.voyage is not None
+    assert fl.voyage.route.destination_port_id == "manila"
+
+    # 重置停港於 hoian，製造馬尼拉米嚴重斷糧（< 7 天），驗證急診馳援啟動
+    manila_rice = manila.city_warehouse.quantity_of("rice")
+    manila_ref = manila.market.pricing_reference_rate.consumption_of("rice")
+    keep_rice = Quantity.from_fraction_floor(manila_ref * Fraction(2, 1), q_scale)
+    if manila_rice.raw > keep_rice.raw:
+        manila.city_warehouse.withdraw(
+            "rice", Quantity(raw=manila_rice.raw - keep_rice.raw, scale=q_scale)
+        )
+    picks_em, is_em = svc._plan_loads(world, "hoian", "manila", fl)
+    assert is_em is True
+    assert any(gid == "rice" and qty > 0 for gid, qty in picks_em)
+
+
+def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(
+        bundle,
+        seed_override=42,
+        rival_count=4,
+        rival_starting_preset_id="humble",
+        rival_aggression="standard",
+    )
+    world = built.world
+    ev = world.rival_fleet_evolver
+    assert ev is not None
+    assert ev.config.add_ship_min_load_ratio == Fraction(68, 100)
+    assert ev.config.new_fleet_min_retained_surplus == Fraction(18000, 1)
+    assert ev.config.priority_expand_fleet_max_ships == 3
+    assert ev.config.max_orders_per_review == 2
+    assert world.shipbuilding_manager.config.max_concurrent_orders_per_trader == 2
+
+    # 使用 steady/wealthy 實盤家底驗證優先軌道 A 加船且每期最多可下 2 單（1A + 1B）
+    built_w = build_world_from_data(
+        bundle,
+        seed_override=42,
+        rival_count=4,
+        rival_starting_preset_id="wealthy",
+        rival_aggression="standard",
+    )
+    world_w = built_w.world
+    ev_w = world_w.rival_fleet_evolver
+    tid = ev_w.active_rival_ids[0]
+    acct = built_w.trader_accounts[tid]
+    fl = next(f for f in world_w.fleet_registry.list_fleets() if f.owner_account == acct)
+    ev_w._load_samples[fl.fleet_id] = [7500] * 10
+    ev_w.on_day_end(world_w, day_index=30, tick_idx=30 * 24)
+    assert ev_w.telemetry["track_a_orders"] >= 1
+    assert ev_w.telemetry["track_a_orders"] + ev_w.telemetry["track_b_orders"] >= 2
+

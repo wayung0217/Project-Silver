@@ -1339,18 +1339,18 @@ func _try_dispatch_liner(
 		if has_proj:
 			v_next_s = BigFrac.floor_int(BigFrac.mul(
 				BigFrac.make_ints(t_next * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
-		var scr_p: Dictionary = TraderRoutePlanner.fast_screen_route_int({
-			"origin_intel": raw_sub[port_id],
-			"dest_intel": sell_intel[next_stop],
-			"remaining_space_micro": rem_space_micro,
-			"available_cash_raw": available_cash_raw,
-			"unlimited_cash": unlimited_cash,
-			"per_good_spaces_micro": per_good_micro,
-			"default_space_micro": def_sp_micro,
-			"leftover_goods": screen_leftovers,
-			"config": _config,
-			"voyage_days_scaled": v_next_s,
-		})
+		var scr_p: Dictionary = TraderRoutePlanner.fast_screen_route_int_direct(
+			raw_sub[port_id],
+			sell_intel[next_stop],
+			rem_space_micro,
+			available_cash_raw,
+			unlimited_cash,
+			per_good_micro,
+			def_sp_micro,
+			screen_leftovers,
+			_config,
+			v_next_s,
+			true)
 		_quick_reject_skips += int(scr_p["quick_rejects"])
 		if int(scr_p["est_net_profit_raw"]) - lt_fee_next_raw > 0:
 			var prim_res: Dictionary = TraderRoutePlanner.plan_trade_route({

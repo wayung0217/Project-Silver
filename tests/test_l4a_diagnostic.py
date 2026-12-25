@@ -65,7 +65,7 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     # 1. 嚴格唯讀無侵入：5 天執行結果與無掛鉤完全一致，且預設真實讀取 world_map.json 分層開局本金
     assert rep.startup_cash_whole is None
-    assert rep.initial_total_cash_whole == 630000.0
+    assert rep.initial_total_cash_whole == 760000.0
     assert rep.min_initial_cash_whole == 20000.0
     assert rep.max_money_imbalance_raw == 0
     assert rep.full_replay_money_imbalance_raw == 0

@@ -503,8 +503,11 @@ static func _run_pending_and_error(ws: Dictionary, sb_raw: Dictionary, cons_map:
 	var wctx: Dictionary = _setup_world_base(cons_map, pm, ship_types, money_scale, qty_scale, hull_scale, {"rice": 100}, {"rice": 100})
 	var fac_qz: Dictionary = _make_fac("quanzhou", "medium", ["fujian", "ming_coastal"])
 	var fac_nh: Dictionary = _make_fac("naha", "small", ["japan", "ming_coastal", "ryukyu"])
+	var conc1_raw: Dictionary = sb_raw.duplicate(true)
+	conc1_raw["max_concurrent_orders_per_trader"] = 1
+	var cfg_conc1: Dictionary = Shipbuilding.make_config(conc1_raw)["config"]
 	var mgr: Shipbuilding = Shipbuilding.create(
-		cfg, {"quanzhou": fac_qz, "naha": fac_nh}, ship_types, mats, active_goods, base_prices, money_scale, qty_scale, hull_scale)
+		cfg_conc1, {"quanzhou": fac_qz, "naha": fac_nh}, ship_types, mats, active_goods, base_prices, money_scale, qty_scale, hull_scale)
 
 	var off_raw: Dictionary = sb_raw.duplicate(true)
 	off_raw["enabled"] = false

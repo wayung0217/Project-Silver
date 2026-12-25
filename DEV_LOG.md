@@ -1772,3 +1772,38 @@
   5. `run_visual_gate.sh` 揭露 `new_game_setup` 新按鈕 `13px`、`livelihood_ui_helper`「缺貨下滑／跌落」命中黑名單與 `city_info_modal` `#A63A2A` 對比 `4.48:1`，修正後 `18/18 PASS`。
 - **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 更新 `docs/REPO_MAP.md`（`411` 行）。
 - **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未改動之其餘 Godot 無頭回歸測試與長年期 CI 體檢工作流程，交由 `git push` 後之 GitHub Actions 把關。
+
+---
+
+## 2026-12-25｜G26B 統一貨物佔格「1 件＝1 格」、官督漕船急診平準分層與宿敵主力擴編校準
+
+### 討論了什麼
+- 延續 `G26` 3 年壓測暴露之人口萎縮（`10,840 → 4,867 / 6,714 / 9,709`）與宿敵單船孤隊（8 家 `20` 隊僅 `21` 艘）問題，依工單執行：
+  1. **Slice 1（commit `95f096e`）**：`data/goods.json` 全 20 種商品劃一 `cargo_space: "1"` 並依沙盒配平表重校 `base_price / elasticity / price_floor_override / price_ceiling_override`；`data/economy_rules.json` 將 `city_expansion.housing_construction_cash_cost_ratio_of_materials` 由 `"14.0"` 下調為 `"10.2"`（維持住宅基準總造價約 `2,464` 兩）。同步將 `shipbuilding.buy_order_max_price_multiplier` 由 `"1.75"` 微調為 `"1.60"`（沿用 G9A 先例，確保新木磚價下 7 種可造船皆保船塢正毛利）。
+  2. **Slice 2**：
+     - `data/world_map.json`：將第 `09` 支官督民生小漕船由 `anping⇄manila` 改線為 **`hoian⇄manila`（官督漕船・會呂線，`home_port_id: "hoian"`）** 分流安平。
+     - `official_staple_service.py/.gd` ＋ `data/economy_rules.json#official_staple_service`：升級為「官民高低水位分層・急診救命零斷鏈」——`rice/salt` 對岸 `< emergency_stock_days ("7")` 天無條件免正毛利馳援，補至 `emergency_target_stock_days ("14")` 天加單程航行消耗（起運港保留 `origin_min_reserve_days ("4")` 天）；`>= 7` 天不搶運米鹽；平時僅在 `timber/bricks` 對岸 `< "16"` 天、起運港 `> "5"` 天且扣雙向港稅有正毛利時載運；停港無貨 `idle_recheck_ticks: 6` 小時後主動折返對岸巡檢。
+     - `rival_fleet_evolver.py/.gd` ＋ `data/economy_rules.json#rival_tycoon`：優先壯大既有 `< 3` 艘活躍獲利船隊（`add_ship_min_load_ratio: "0.68"`），再執行軌道 B 開新隊（`new_fleet_min_retained_surplus: "18000"`），每 30 日檢視期最多下單 `2` 艘（同步將 `shipbuilding.max_concurrent_orders_per_trader` 由 `1` 升為 `2`）。
+     - `scripts/run_l3b_long_horizon.py`：修正官督漕船運量除以 `qty_scale` 輸出真實件數，並新增急診趟次與件數指標。
+- **製作人拍板（`ask_question`）**：在 `v4` 3 年壓測達成五項守恆全 `0 raw`、`4` 家總人口止跌回升至 `11,228`、`8` 家宿敵壯大至 `48` 隊 `150` 船（平均 `3.12` 艘/隊、五商船齊全），但受限於既有世界產能／床位結構上限（未動世界成長與工坊產能設定），拍板接受 `v4` 平衡現況，並將 13 支官督漕船 `initial_cash` 由 `"30000"` 調升至 **`"40000"`** 消除 `r12` 極端組 `official_staple_03` `-7.27` 兩赤字（實測升至 `+12,663.12` 兩零破產）。
+
+### 揭露並修復之隱藏問題
+1. **`official_staple_service.py/.gd` 未呼叫船塢自動維修**：原版跑 80～140 天後 13 艘官船全跌入紅燈禁航永久停擺並原地耗損破產；補接 `hull_repair_manager.try_auto_repair_fleet()` 與開航前船員／船況守門。
+2. **`rival_fleet_evolver.py` 誤傳 `HarborDepth.value` 字串給 `quote_order`**：導致淺水港誤放行深吃水大船並於 `place_order` 靜默失敗；已改傳 `HarborDepth` 列舉。
+3. **`rival_fleet_evolver.py/.gd` 軌道 A 等船基準誤寫 `created_day < 15`**：導致造期 `>= 15` 日新船完工即自立單船孤隊；已改為 `ready_day < 30` 日。
+4. **`official_staple_service.gd` 跨語言鍵名修正（由 `golden_runner.gd` 攔截）**：修復 `rcpt["quote"]["qty_raw"]`（原誤讀 `quantity_raw` 致多付 2 倍稅與延誤 6 小時）、`rt["route"]["total"]`（原誤讀 `total_distance_cells`）及 `vt_r["value"]`（原誤讀 `ticks`）。
+5. **`trader_ai.gd` `_try_dispatch_liner` 初篩假陰性修正（由 `golden_runner.gd` 攔截）**：`fast_screen_route_int_direct` 因 `1/1000` 日截斷與向下取整在 `hongkong → yuegang` 算出 `988 raw`（Python 浮點快篩 `10.058` 兩、精算 `BigFrac` `1,002 raw`）跌破 `10.00` 兩門檻而被跳過；在不改動 `fast_screen_route_int_direct` 與 `m4b_trader_planner` 黃金公式前提下，於該單一航線預篩呼叫改傳 `skip_threshold = true`，由緊接其後之精確 `plan_trade_route` 把關門檻。
+
+### 本地已驗證項目
+- **3 年期（`1,080` 天，Seed 42，白手起家 `20,000` 兩）無頭壓測（`v4`）**：
+  - **守恆鐵律（三組全數 `0 raw`）**：金錢守恆、全球貨物、會計現金、民間坊廂雙分部、船隊→業主誤差全為 `0 raw`；官督 `13` 隊商引積分皆為 `0`，零破產。
+  - **`4` 家宿敵（官船 `30,000` 兩跑批）**：總人口 `10,840 → 11,228`（`14/18` 港達開局 `80%` 以上；低於 `80%`：`batavia 198/500 (39.6%)`、`dengzhou 317/500 (63.4%)`、`manila 572/845 (67.7%)`、`sakai 89/295 (30.2%)`）；官督 `6,414` 航次（急診 `1,423`）、實運 `287,397.0` 件（急診 `244,417.0`）、期末最低現金 `22,445.85` 兩；宿敵 `16` 隊 `53` 船（均 `3.31` 艘；`niaochuan:25, shachuan:18, fuchuan:3, galleon:3, guangchuan:2, lancaran:2`），僵屍隊 `0`。
+  - **`8` 家宿敵（官船 `30,000` 兩跑批）**：總人口 `10,840 → 13,124`（`15/18` 港 `>= 80%`；低於 `80%`：`brunei 80/440 (18.2%)`、`manila 649/845 (76.8%)`、`naha 211/265 (79.6%)`）；官督 `6,423` 航次（急診 `1,299`）、實運 `252,659.0` 件（急診 `213,647.0`）、期末最低現金 `3,804.65` 兩；宿敵 `48` 隊 `150` 船（均 `3.12` 艘；`niaochuan:50, fuchuan:42, shachuan:27, galleon:21, guangchuan:6, lancaran:4`），五商船齊全，僵屍隊 `5`（`rival_hongkong_he_fleet_1..5`）。
+  - **`12` 家宿敵（官船調升 `40,000` 兩重測）**：總人口 `10,840 → 13,000`（`15/18` 港 `>= 80%`；低於 `80%`：`brunei 72/440 (16.4%)`、`dengzhou 320/500 (64.0%)`、`naha 196/265 (74.0%)`）；官督 `6,436` 航次（急診 `1,264`）、實運 `220,194.0` 件（急診 `187,515.0`）、期末最低現金 **`12,663.12` 兩（零破產）**；宿敵 `68` 隊 `192` 船（均 `2.82` 艘；`niaochuan:54, fuchuan:45, shachuan:34, galleon:25, guangchuan:25, lancaran:9`），五商船齊全，僵屍隊 `0`。
+  - *（註：`r4_v4` 與 `r8_v4` 未在官船 `30,000 → 40,000` 兩調整後重跑，僅 `r12` 以 `40,000` 兩重跑驗證消除 `-7.27` 赤字；原工單建議目標中 `r4` 全 18 港 `>=80%`、`r8` 總人口 `>=14,500` 與 `r12` 總人口 `>=18,000` 之差距已由製作人拍板接受保留。）*
+- **Python 測試與黃金基準**：全量 `PYTHONPATH=src pytest -q` 通過 **`334 passed`**（`216.95s`）；`gen_godot_golden.py --check` 通過（`31` 份）；`golden_runner.gd` 通過（**`404,359` 項檢查、`0 diff`**）。
+- **靜態、零浮點與資產對帳**：JSON 零浮點檢查通過（`19` 檔 `0` 浮點）；`check_strict_json.gd` 通過（`20/20`）；`ui_asset_and_code_audit.py` 維持 **`351 / 351` 張 PNG**、`missing_import_count: 0`；GDScript 靜態檢查 `0` 違規。
+- **Godot 無頭煙霧回歸**：`g26`（`1,206 checks, 0 failures`，最終程式碼重驗）、`g25`（`221`）、`g21`（`69`）、`g18`（Day 30 `1.30 MB / 200.57 ms`, Day 60 `1.42 MB / 1.09x`）、`g15`（`58`）、`g12`（`160/160`）、`g6b_batch1`（10 天 `0 raw`，最終程式碼重驗）、`m6_batch3`（`redlines=0`）、`m6_ui_smoke_runner.gd`（`redlines=0`）全數 PASS。
+- **雙解析度視覺 X 光閘門**：`market_trade,auto_route` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **`12/12 PASS (6/6)`**（`xray_defects=0`, `flat=0(dark_hdr=0)`, `blacklist=0`, `kv_gt3=0`, `偏色=0.00%`）；已透過 `view_file` 親眼檢視實機截圖與 `_xray.png`，確認全品項顯示純整數 **`1 格/件`** 無 `.0` 殘留。
+- **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（`411` 行）。
+- **待雲端 CI 驗證項**：全庫 `22` 場景 `132` 張視覺大滿貫、未改動之其餘 Godot 無頭回歸測試、以及長年期體檢 CI 工作流程，交由本次 `git push` 後之 GitHub Actions 把關。

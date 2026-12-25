@@ -885,8 +885,11 @@ def _build_pending_and_error_section(
         mars_share=Fraction(0),
         dockyard_share=Fraction(1),
     )
+    from dataclasses import replace as _dc_replace
+
+    cfg_conc1 = _dc_replace(cfg, max_concurrent_orders_per_trader=1)
     mgr = ShipbuildingManager(
-        config=cfg,
+        config=cfg_conc1,
         facilities={"quanzhou": fac_qz, "naha": fac_nh},
         ship_types=ships,
         build_materials_by_ship_type=mats,

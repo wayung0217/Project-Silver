@@ -22,7 +22,9 @@ const DOCTRINE_ORDER: Array[String] = [
 
 var _enabled: bool = true
 var _fleet_review_interval_days: int = 30
-var _add_ship_min_load_ratio_bps: int = 8200
+var _add_ship_min_load_ratio_bps: int = 6800
+var _priority_expand_fleet_max_ships: int = 3
+var _max_orders_per_review: int = 2
 var _max_ships_per_fleet: int = 5
 var _max_fleets_general: int = 5
 var _max_fleets_wealthy: int = 6
@@ -64,14 +66,16 @@ func _init(
 		initial_fleet_created_ticks: Dictionary = {}) -> void:
 	_enabled = bool(raw_cfg.get("enabled", true))
 	_fleet_review_interval_days = maxi(1, int(raw_cfg.get("fleet_review_interval_days", 30)))
-	var load_bf: Array = _parse_bf_safe(raw_cfg.get("add_ship_min_load_ratio", "0.82"), 82, 100)
+	var load_bf: Array = _parse_bf_safe(raw_cfg.get("add_ship_min_load_ratio", "0.68"), 68, 100)
 	_add_ship_min_load_ratio_bps = BigFrac.floor_int(BigFrac.mul(load_bf, BigFrac.from_int(BPS_DENOM)))
+	_priority_expand_fleet_max_ships = maxi(1, int(raw_cfg.get("priority_expand_fleet_max_ships", 3)))
+	_max_orders_per_review = maxi(1, int(raw_cfg.get("max_orders_per_review", 2)))
 	_max_ships_per_fleet = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 5)))
 	_max_fleets_general = maxi(1, int(raw_cfg.get("max_fleets_general", 5)))
 	_max_fleets_wealthy = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 6)))
 	_wealthy_cash_threshold = _parse_bf_safe(raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
 	_wealthy_preferred_min_cargo_capacity = _parse_bf_safe(raw_cfg.get("wealthy_preferred_min_cargo_capacity", "300"), 300, 1)
-	_new_fleet_min_retained_surplus = _parse_bf_safe(raw_cfg.get("new_fleet_min_retained_surplus", "28000"), 28000, 1)
+	_new_fleet_min_retained_surplus = _parse_bf_safe(raw_cfg.get("new_fleet_min_retained_surplus", "18000"), 18000, 1)
 	_working_capital_reserve = _parse_bf_safe(raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
 	_diversity_unowned_bonus_bps = int(raw_cfg.get("diversity_unowned_bonus_bps", 2500))
 	_escort_min_polity_tier = int(raw_cfg.get("escort_min_polity_tier", 2))
@@ -394,7 +398,8 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 					if world.has_method("_consume_accounting_events"):
 						world._consume_accounting_events(cr_a.get("accounting_events", []))
 					continue
-			if day_index - int(order["created_day"]) < 15:
+			var wait_base_day: int = int(order["ready_day"]) if order.get("ready_day", null) != null else day_index
+			if day_index - wait_base_day < 30:
 				continue
 
 		var seq: int = int(_next_fleet_seq.get(tid, 2))
@@ -546,6 +551,8 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var max_per_fleet: int = int(sb.config()["max_concurrent_orders_per_fleet"])
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var all_fleets: Array = world.fleet_registry().list_fleets()
+	var max_orders_review: int = maxi(1, _max_orders_per_review)
+	var prio_max_ships: int = maxi(1, _priority_expand_fleet_max_ships)
 
 	for tid in active_rival_ids():
 		var acct_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
@@ -569,10 +576,29 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					owned_types[String((sh_v as Dictionary)["ship_type_id"])] = true
 		if trader_fleets.is_empty():
 			continue
+		trader_fleets.sort_custom(func(a: Fleet.FleetInstance, b: Fleet.FleetInstance) -> bool:
+			return a.fleet_id < b.fleet_id
+		)
 
+		var orders_this_review: int = 0
+
+		# 1) 優先執行軌道 A：先把船數 < priority_expand_fleet_max_ships (3) 之活躍獲利商隊擴編至 2~3 艘
+		for fl_v in trader_fleets:
+			if orders_this_review >= max_orders_review or sb.open_orders_for_owner_count(acct_ref) >= max_per_trader or BigFrac.sign_of(budget_bf) <= 0:
+				break
+			var fl_p: Fleet.FleetInstance = fl_v
+			if fl_p.ships.size() >= prio_max_ships:
+				continue
+			var r_a1: Dictionary = _try_place_track_a(world, sb, world_ctx, led, acct_idx, acct_ref, tid, fl_p, owned_types, cash_bf, budget_bf, min_load_bps, max_per_fleet, money_scale, day_index)
+			if bool(r_a1["ok"]):
+				orders_this_review += 1
+				cash_bf = r_a1["cash_bf"] as Array
+				budget_bf = r_a1["budget_bf"] as Array
+
+		# 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
 		var max_fleets: int = _max_fleets_wealthy if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 else _max_fleets_general
 		var last_new_d: int = int(_last_new_fleet_day.get(tid, -999))
-		if trader_fleets.size() < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
+		if orders_this_review < max_orders_review and sb.open_orders_for_owner_count(acct_ref) < max_per_trader and trader_fleets.size() < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
 			var hp: String = String(_rival_home_ports.get(tid, ""))
 			var hl_b = world.harbor_lighterage_manager()
 			var hp_shallow: bool = hl_b != null and not hp.is_empty() and String(hl_b.harbor_depth_of(hp)) == "shallow"
@@ -586,39 +612,79 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					_orders_placed_by_type[st_b] = int(_orders_placed_by_type.get(st_b, 0)) + 1
 					_track_b_orders += 1
 					_last_new_fleet_day[tid] = day_index
-					continue
+					owned_types[st_b] = true
+					orders_this_review += 1
+					cash_bf = BigFrac.make_ints(led.balance_of(acct_idx), money_scale)
+					budget_bf = BigFrac.sub(cash_bf, _working_capital_reserve)
+					if BigFrac.sign_of(budget_bf) < 0:
+						budget_bf = BigFrac.zero()
 
-		for fl_v in trader_fleets:
-			var fl: Fleet.FleetInstance = fl_v
-			if fl.ships.size() >= _max_ships_per_fleet:
+		# 3) 若仍有額度與資金，繼續對船數 >= 3 且 < max_ships_per_fleet 之滿載船隊執行軌道 A 擴容
+		for fl_v2 in trader_fleets:
+			if orders_this_review >= max_orders_review or sb.open_orders_for_owner_count(acct_ref) >= max_per_trader or BigFrac.sign_of(budget_bf) <= 0:
+				break
+			var fl_o: Fleet.FleetInstance = fl_v2
+			if fl_o.ships.size() < prio_max_ships:
 				continue
-			if sb.open_orders_for_fleet_count(fl.fleet_id) >= max_per_fleet:
-				continue
-			var samples: Array = _load_samples.get(fl.fleet_id, [])
-			if samples.is_empty():
-				continue
-			var sum_bps: int = 0
-			for s_v in samples:
-				sum_bps += int(s_v)
-			if int(sum_bps / samples.size()) < min_load_bps:
-				continue
-			var min_spd: Array = []
-			var has_shallow: bool = false
-			for sh_v in fl.ships:
-				var sh_d: Dictionary = sh_v
-				var st_s: Dictionary = sb.ship_types().get(String(sh_d["ship_type_id"]), {})
-				if String(st_s.get("draft_class", "deep")) == "shallow":
-					has_shallow = true
-				var spd: Array = BigFrac.from_variant(st_s.get("speed_cells_per_tick", BigFrac.one()))
-				if min_spd.is_empty() or BigFrac.cmp(spd, min_spd) < 0:
-					min_spd = spd
-			var pick_a: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, has_shallow, min_spd, budget_bf, day_index)
-			if not pick_a.is_empty():
-				var po_a: Dictionary = sb.place_order(world_ctx, String(pick_a["port_id"]), acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, _max_ships_per_fleet)
-				if bool(po_a.get("ok", false)):
-					if world.has_method("_consume_accounting_events"):
-						world._consume_accounting_events(po_a.get("accounting_events", []))
-					var st_a: String = String(pick_a["ship_type_id"])
-					_orders_placed_by_type[st_a] = int(_orders_placed_by_type.get(st_a, 0)) + 1
-					_track_a_orders += 1
-					break
+			var r_a2: Dictionary = _try_place_track_a(world, sb, world_ctx, led, acct_idx, acct_ref, tid, fl_o, owned_types, cash_bf, budget_bf, min_load_bps, max_per_fleet, money_scale, day_index)
+			if bool(r_a2["ok"]):
+				orders_this_review += 1
+				cash_bf = r_a2["cash_bf"] as Array
+				budget_bf = r_a2["budget_bf"] as Array
+
+
+func _try_place_track_a(
+		world: Variant,
+		sb: Shipbuilding,
+		world_ctx: Dictionary,
+		led: Ledger,
+		acct_idx: int,
+		acct_ref: Array,
+		tid: String,
+		fl: Fleet.FleetInstance,
+		owned_types: Dictionary,
+		cash_bf: Array,
+		budget_bf: Array,
+		min_load_bps: int,
+		max_per_fleet: int,
+		money_scale: int,
+		day_index: int) -> Dictionary:
+	if fl.ships.size() >= _max_ships_per_fleet:
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	if sb.open_orders_for_fleet_count(fl.fleet_id) >= max_per_fleet:
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	var samples: Array = _load_samples.get(fl.fleet_id, [])
+	if samples.is_empty():
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	var sum_bps: int = 0
+	for s_v in samples:
+		sum_bps += int(s_v)
+	if int(sum_bps / samples.size()) < min_load_bps:
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	var min_spd: Array = []
+	var has_shallow: bool = false
+	for sh_v in fl.ships:
+		var sh_d: Dictionary = sh_v
+		var st_s: Dictionary = sb.ship_types().get(String(sh_d["ship_type_id"]), {})
+		if String(st_s.get("draft_class", "deep")) == "shallow":
+			has_shallow = true
+		var spd: Array = BigFrac.from_variant(st_s.get("speed_cells_per_tick", BigFrac.one()))
+		if min_spd.is_empty() or BigFrac.cmp(spd, min_spd) < 0:
+			min_spd = spd
+	var pick_a: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, has_shallow, min_spd, budget_bf, day_index)
+	if pick_a.is_empty():
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	var po_a: Dictionary = sb.place_order(world_ctx, String(pick_a["port_id"]), acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, _max_ships_per_fleet)
+	if not bool(po_a.get("ok", false)):
+		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
+	if world.has_method("_consume_accounting_events"):
+		world._consume_accounting_events(po_a.get("accounting_events", []))
+	var st_a: String = String(pick_a["ship_type_id"])
+	_orders_placed_by_type[st_a] = int(_orders_placed_by_type.get(st_a, 0)) + 1
+	_track_a_orders += 1
+	owned_types[st_a] = true
+	var new_cash_bf: Array = BigFrac.make_ints(led.balance_of(acct_idx), money_scale)
+	var new_budget_bf: Array = BigFrac.sub(new_cash_bf, _working_capital_reserve)
+	if BigFrac.sign_of(new_budget_bf) < 0:
+		new_budget_bf = BigFrac.zero()
+	return {"ok": true, "cash_bf": new_cash_bf, "budget_bf": new_budget_bf}

@@ -1265,25 +1265,25 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
     bundle = load_world_data(DATA_DIR)
     by_id = {t.trader_id: t.initial_cash for t in bundle.world_map.traders}
     assert len(by_id) == 25
-    assert sum(by_id.values()) == Fraction(630000, 1)
+    assert sum(by_id.values()) == Fraction(760000, 1)
     assert min(by_id.values()) == Fraction(20000, 1)
-    assert by_id["official_staple_01"] == Fraction(30000, 1)
+    assert by_id["official_staple_01"] == Fraction(40000, 1)
     assert by_id["rival_manila_zheng"] == Fraction(20000, 1)
 
     baseline_rep = run_l3a_baseline(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     funded = baseline_rep.funded_subrun
     assert funded.initial_trader_cash_whole is None
-    assert funded.initial_total_cash_whole == 630000.0
+    assert funded.initial_total_cash_whole == 760000.0
     assert funded.min_initial_cash_whole == 20000.0
     funded_init_by_trader = {r.trader_id: r.initial_cash_whole for r in funded.trader_records}
-    assert funded_init_by_trader["official_staple_01"] == 30000.0
+    assert funded_init_by_trader["official_staple_01"] == 40000.0
     assert funded_init_by_trader["rival_manila_zheng"] == 20000.0
     assert funded_init_by_trader["rival_batavia_wu"] == 20000.0
     assert funded_init_by_trader["rival_hongkong_he"] == 20000.0
 
     diag_rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     assert diag_rep.startup_cash_whole is None
-    assert diag_rep.initial_total_cash_whole == 630000.0
+    assert diag_rep.initial_total_cash_whole == 760000.0
     assert diag_rep.min_initial_cash_whole == 20000.0
 
     lh_rep = run_long_horizon_seed(
@@ -1293,7 +1293,7 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
         seed=TEST_SEED,
     )
     day0_snap = lh_rep["initial_snapshot"]
-    assert day0_snap["total_trader_cash_whole"] == 630000.0
+    assert day0_snap["total_trader_cash_whole"] == 760000.0
     assert day0_snap["weakest_trader_cash_whole"] == 20000.0
 
 

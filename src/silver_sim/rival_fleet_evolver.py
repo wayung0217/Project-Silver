@@ -50,12 +50,14 @@ class StartingPreset:
 class RivalTycoonConfig:
     enabled: bool = True
     fleet_review_interval_days: int = 30
-    add_ship_min_load_ratio: Fraction = Fraction(82, 100)
+    add_ship_min_load_ratio: Fraction = Fraction(68, 100)
+    priority_expand_fleet_max_ships: int = 3
+    max_orders_per_review: int = 2
     max_ships_per_fleet: int = 5
     max_fleets_general: int = 5
     max_fleets_wealthy: int = 6
     wealthy_cash_threshold: Fraction = Fraction(120000, 1)
-    new_fleet_min_retained_surplus: Fraction = Fraction(28000, 1)
+    new_fleet_min_retained_surplus: Fraction = Fraction(18000, 1)
     working_capital_reserve: Fraction = Fraction(15000, 1)
     diversity_unowned_bonus_bps: int = 2500
     default_rival_count: int = 12
@@ -117,13 +119,17 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
     return RivalTycoonConfig(
         enabled=bool(raw.get("enabled", True)),
         fleet_review_interval_days=max(1, int(raw.get("fleet_review_interval_days", 30))),
-        add_ship_min_load_ratio=Fraction(str(raw.get("add_ship_min_load_ratio", "0.82"))),
+        add_ship_min_load_ratio=Fraction(str(raw.get("add_ship_min_load_ratio", "0.68"))),
+        priority_expand_fleet_max_ships=max(
+            1, int(raw.get("priority_expand_fleet_max_ships", 3))
+        ),
+        max_orders_per_review=max(1, int(raw.get("max_orders_per_review", 2))),
         max_ships_per_fleet=max(1, int(raw.get("max_ships_per_fleet", 5))),
         max_fleets_general=max(1, int(raw.get("max_fleets_general", 5))),
         max_fleets_wealthy=max(1, int(raw.get("max_fleets_wealthy", 6))),
         wealthy_cash_threshold=Fraction(str(raw.get("wealthy_cash_threshold", "120000"))),
         new_fleet_min_retained_surplus=Fraction(
-            str(raw.get("new_fleet_min_retained_surplus", "28000"))
+            str(raw.get("new_fleet_min_retained_surplus", "18000"))
         ),
         working_capital_reserve=Fraction(str(raw.get("working_capital_reserve", "15000"))),
         diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
@@ -429,8 +435,10 @@ class RivalFleetEvolver:
                         continue
                 except Exception:
                     pass
-                # 目標隊伍尚未返港且等超過 15 天時，直接另組新隊交船避免永久卡住船塢泊位
-                if day_index - order.created_day < 15:
+                # 目標隊伍尚未返港且自完工（ready_day）起等超過 30 天時，才另組新隊交船避免永久卡住船塢泊位
+                # （註：trader_ai 內建 pickup_overdue_redirect_days=14 會主動導航目標船隊前來領船）
+                wait_base_day = order.ready_day if order.ready_day is not None else day_index
+                if day_index - wait_base_day < 30:
                     continue
 
             seq = self._next_fleet_seq.get(tid, 2)
@@ -519,7 +527,11 @@ class RivalFleetEvolver:
                 if sb.active_slot_count(pid) >= fac.max_active_orders(sb.config):
                     continue
                 hl = world.harbor_lighterage_manager
-                h_depth = hl.harbor_depth_of(pid).value if hl is not None else "deep"
+                if hl is not None:
+                    h_depth = hl.harbor_depth_of(pid)
+                else:
+                    from silver_sim.harbor_lighterage import HarborDepth
+                    h_depth = HarborDepth.DEEP
                 try:
                     q = sb.quote_order(port_id=pid, ship_type_id=st_id, harbor_depth=h_depth)
                 except Exception:
@@ -599,9 +611,67 @@ class RivalFleetEvolver:
         reserve = self._config.working_capital_reserve
 
         all_fleets = list(world.fleet_registry.list_fleets())
+        max_orders_review = max(1, self._config.max_orders_per_review)
+        prio_max_ships = max(1, self._config.priority_expand_fleet_max_ships)
+
+        def _try_place_track_a(
+            tid: str,
+            acct: AccountId,
+            fl: Any,
+            owned_types: set[str],
+            cash_frac: Fraction,
+            budget_frac: Fraction,
+        ) -> tuple[bool, Fraction, Fraction]:
+            if len(fl.ships) >= self._config.max_ships_per_fleet:
+                return False, cash_frac, budget_frac
+            if sb.open_orders_for_fleet_count(fl.fleet_id) >= sb.config.max_concurrent_orders_per_fleet:
+                return False, cash_frac, budget_frac
+            samples = self._load_samples.get(fl.fleet_id, [])
+            if not samples:
+                return False, cash_frac, budget_frac
+            avg_bps = sum(samples) // len(samples)
+            if avg_bps < min_load_bps:
+                return False, cash_frac, budget_frac
+            min_spd = min(s.ship_type.speed_cells_per_tick for s in fl.ships)
+            has_shallow = any(s.ship_type.draft_class.value == "shallow" for s in fl.ships)
+            pick_a = self._choose_best_ship_and_port(
+                world,
+                trader_id=tid,
+                cash_frac=cash_frac,
+                owned_types=owned_types,
+                prefer_shallow=has_shallow,
+                allow_escort_for_fleet_speed=min_spd,
+                budget_frac=budget_frac,
+                day_index=day_index,
+            )
+            if pick_a is None:
+                return False, cash_frac, budget_frac
+            port_id, st_id = pick_a
+            try:
+                sb.place_order(
+                    world=world,
+                    port_id=port_id,
+                    buyer_account=acct,
+                    ship_type_id=st_id,
+                    target_fleet_id=fl.fleet_id,
+                    approved_day=day_index,
+                    enforce_concurrent_limits=True,
+                    max_ships_per_fleet=self._config.max_ships_per_fleet,
+                )
+                self._orders_placed_by_type[st_id] = (
+                    self._orders_placed_by_type.get(st_id, 0) + 1
+                )
+                self._track_a_orders += 1
+                owned_types.add(st_id)
+                new_cash = world.ledger.balance_of(acct).to_fraction()
+                return True, new_cash, max(Fraction(0, 1), new_cash - reserve)
+            except Exception:
+                return False, cash_frac, budget_frac
+
         for tid in self.active_rival_ids:
             acct = AccountId(AccountType.TRADER, tid)
-            if sb.open_orders_for_owner_count(acct) >= sb.config.max_concurrent_orders_per_trader:
+            max_per_trader = sb.config.max_concurrent_orders_per_trader
+            if sb.open_orders_for_owner_count(acct) >= max_per_trader:
                 continue
             cash = world.ledger.balance_of(acct).to_fraction()
             if cash <= reserve:
@@ -612,22 +682,40 @@ class RivalFleetEvolver:
             ]
             if not trader_fleets:
                 continue
+            trader_fleets.sort(key=lambda f: f.fleet_id)
 
             owned_types: set[str] = set()
             for fl in trader_fleets:
                 for sh in fl.ships:
                     owned_types.add(sh.ship_type.ship_type_id)
 
+            orders_this_review = 0
+
+            # 1) 優先執行軌道 A：先把船數 < priority_expand_fleet_max_ships (3) 之活躍獲利商隊擴編至 2~3 艘
+            for fl in trader_fleets:
+                if orders_this_review >= max_orders_review:
+                    break
+                if sb.open_orders_for_owner_count(acct) >= max_per_trader:
+                    break
+                if budget <= 0 or len(fl.ships) >= prio_max_ships:
+                    continue
+                ok_a, cash, budget = _try_place_track_a(
+                    tid, acct, fl, owned_types, cash, budget
+                )
+                if ok_a:
+                    orders_this_review += 1
+
+            # 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
             max_fleets = (
                 self._config.max_fleets_wealthy
                 if cash >= self._config.wealthy_cash_threshold
                 else self._config.max_fleets_general
             )
-
-            # 軌道 B（保留盈餘另開新隊）：不受既有船隊滿載率限制！
             last_new_d = self._last_new_fleet_day.get(tid, -999)
             if (
-                len(trader_fleets) < max_fleets
+                orders_this_review < max_orders_review
+                and sb.open_orders_for_owner_count(acct) < max_per_trader
+                and len(trader_fleets) < max_fleets
                 and budget >= surplus_req
                 and (day_index - last_new_d) >= agg.new_fleet_cooldown_days
             ):
@@ -666,51 +754,23 @@ class RivalFleetEvolver:
                         )
                         self._track_b_orders += 1
                         self._last_new_fleet_day[tid] = day_index
-                        continue
+                        owned_types.add(st_id)
+                        orders_this_review += 1
+                        cash = world.ledger.balance_of(acct).to_fraction()
+                        budget = max(Fraction(0, 1), cash - reserve)
                     except Exception:
                         pass
 
-            # 軌道 A（既有船隊滿載擴容）：平均滿載率 >= add_ship_min_load_ratio 且船數 < max_ships_per_fleet
+            # 3) 若仍有額度與資金，繼續對船數 >= 3 且 < max_ships_per_fleet 之滿載船隊執行軌道 A 擴容
             for fl in trader_fleets:
-                if len(fl.ships) >= self._config.max_ships_per_fleet:
+                if orders_this_review >= max_orders_review:
+                    break
+                if sb.open_orders_for_owner_count(acct) >= max_per_trader:
+                    break
+                if budget <= 0 or len(fl.ships) < prio_max_ships:
                     continue
-                if sb.open_orders_for_fleet_count(fl.fleet_id) >= sb.config.max_concurrent_orders_per_fleet:
-                    continue
-                samples = self._load_samples.get(fl.fleet_id, [])
-                if not samples:
-                    continue
-                avg_bps = sum(samples) // len(samples)
-                if avg_bps < min_load_bps:
-                    continue
-                min_spd = min(s.ship_type.speed_cells_per_tick for s in fl.ships)
-                has_shallow = any(s.ship_type.draft_class.value == "shallow" for s in fl.ships)
-                pick_a = self._choose_best_ship_and_port(
-                    world,
-                    trader_id=tid,
-                    cash_frac=cash,
-                    owned_types=owned_types,
-                    prefer_shallow=has_shallow,
-                    allow_escort_for_fleet_speed=min_spd,
-                    budget_frac=budget,
-                    day_index=day_index,
+                ok_a2, cash, budget = _try_place_track_a(
+                    tid, acct, fl, owned_types, cash, budget
                 )
-                if pick_a is not None:
-                    port_id, st_id = pick_a
-                    try:
-                        sb.place_order(
-                            world=world,
-                            port_id=port_id,
-                            buyer_account=acct,
-                            ship_type_id=st_id,
-                            target_fleet_id=fl.fleet_id,
-                            approved_day=day_index,
-                            enforce_concurrent_limits=True,
-                            max_ships_per_fleet=self._config.max_ships_per_fleet,
-                        )
-                        self._orders_placed_by_type[st_id] = (
-                            self._orders_placed_by_type.get(st_id, 0) + 1
-                        )
-                        self._track_a_orders += 1
-                        break
-                    except Exception:
-                        pass
+                if ok_a2:
+                    orders_this_review += 1
