@@ -333,13 +333,13 @@ class PolityGovernanceSystem:
         for cid in sorted(world.list_city_ids()):
             sim = world.get_city(cid)
             leave_thr = sim.config.population_flow_config.leave_threshold
-            com_sat = sim.satisfactions.get(ResidentClass.COMMONER, leave_thr)
+            com_sat = sim.satisfactions.get(ResidentClass.POOR, leave_thr)
             if com_sat >= leave_thr:
                 continue
             mkt = sim.market
             staple_crisis = False
             for sg in ("rice", "salt"):
-                if sg in mkt.price_model.good_ids and mkt.current_band(sg) is PriceBand.BAND_0_CRITICAL:
+                if sg in mkt.price_model._profiles and mkt.current_band(sg) is PriceBand.BAND_0_CRITICAL:  # noqa: SLF001
                     staple_crisis = True
                     break
             if not staple_crisis:

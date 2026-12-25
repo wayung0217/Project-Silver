@@ -2103,8 +2103,8 @@ class MultiCityWorld:
             base_prices = cat.base_prices
         else:
             base_prices = {
-                gid: sim.market.price_model.base_price_of(gid)
-                for gid in sim.market.price_model.good_ids
+                gid: sim.market.price_model.profile_of(gid).base_price
+                for gid in sim.market.price_model._profiles  # noqa: SLF001
             }
         if kind == "housing":
             if cat is not None and getattr(cat, "housing_required_materials", None):

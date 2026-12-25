@@ -137,7 +137,7 @@ func _build_ui() -> void:
 	_root_vbox.name = "PlayerWorkshopRootVBox"
 	_root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_root_vbox.add_theme_constant_override("separation", 8)
+	_root_vbox.add_theme_constant_override("separation", 5)
 	_frame_panel.add_child(_root_vbox)
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣）
@@ -190,7 +190,7 @@ func _build_ui() -> void:
 	_no_wh_banner = PanelContainer.new()
 	_no_wh_banner.name = "WorkshopNoWarehouseBanner"
 	_no_wh_banner.visible = false
-	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 7, CARD_BAMBOO_TINT))
+	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 2, CARD_BAMBOO_TINT))
 	_root_vbox.add_child(_no_wh_banner)
 
 	var nwh_hb := HBoxContainer.new()
@@ -208,8 +208,8 @@ func _build_ui() -> void:
 	_btn_go_wh = Button.new()
 	_btn_go_wh.name = "BtnGoEstablishWarehouseWorkshop"
 	_btn_go_wh.text = "前往商棧開立"
-	_btn_go_wh.custom_minimum_size = Vector2(138.0, 32.0)
-	_tb.style_compact_primary_button(_btn_go_wh, [12, 4])
+	_btn_go_wh.custom_minimum_size = Vector2(138.0, 26.0)
+	_tb.style_compact_primary_button(_btn_go_wh, [12, 2])
 	UIMotion.attach_button_feedback(_btn_go_wh)
 	_btn_go_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
 	nwh_hb.add_child(_btn_go_wh)
@@ -219,7 +219,7 @@ func _build_ui() -> void:
 	_tab_bar.setup(_assets, _tb, [
 		{"id": "owned", "label": "本號工坊營運"},
 		{"id": "acquire", "label": "港內可併購工坊"},
-	], 0, true, 34, 16)
+	], 0, true, 30, 15)
 	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: switch_tab(idx))
 	_root_vbox.add_child(_tab_bar)
 
@@ -271,17 +271,17 @@ func _build_ui() -> void:
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_stretch_ratio = 1.06
-	left_col.add_theme_constant_override("separation", 8)
+	left_col.add_theme_constant_override("separation", 6)
 	body_split.add_child(left_col)
 
 	# 左上：特產工坊立項朱絲框
 	var bld_frame := UIPaperGridFrame.new()
 	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 1.38
+	bld_frame.size_flags_stretch_ratio = 1.79
 	bld_frame.setup(_assets, _tb, [])
 	left_col.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
-	bld_vb.add_theme_constant_override("separation", 6)
+	bld_vb.add_theme_constant_override("separation", 4)
 
 	var bld_hdr := Label.new()
 	bld_hdr.text = "本港特產工坊立項"
@@ -291,7 +291,7 @@ func _build_ui() -> void:
 	bld_vb.add_child(bld_hdr)
 
 	var bld_div := UIInkDivider.new()
-	bld_div.setup(_assets, 8, 1)
+	bld_div.setup(_assets, 4, 1)
 	bld_vb.add_child(bld_div)
 
 	var bld_scroll := ScrollContainer.new()
@@ -304,17 +304,17 @@ func _build_ui() -> void:
 	_buildable_vbox = VBoxContainer.new()
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_buildable_vbox.add_theme_constant_override("separation", 5)
+	_buildable_vbox.add_theme_constant_override("separation", 4)
 	_tb.wrap_scroll_content(bld_scroll, _buildable_vbox, 14)
 
 	# 左下：在建工坊工地朱絲框
 	var sites_frame := UIPaperGridFrame.new()
 	sites_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_frame.size_flags_stretch_ratio = 0.935
+	sites_frame.size_flags_stretch_ratio = 1.00
 	sites_frame.setup(_assets, _tb, [])
 	left_col.add_child(sites_frame)
 	var s_vb: VBoxContainer = sites_frame.body_container()
-	s_vb.add_theme_constant_override("separation", 6)
+	s_vb.add_theme_constant_override("separation", 4)
 
 	var s_hdr := Label.new()
 	s_hdr.text = "本港在建工坊工地"
@@ -395,6 +395,7 @@ func _build_ui() -> void:
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本號於本港尚無已落成工坊，可於左側特產名錄立項建廠"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_plaque_lbl.custom_minimum_size = Vector2(360.0, 0.0)
 	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 14)
 	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -659,7 +660,7 @@ func _render_buildable_workshops() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "BuildableWorkshopCard_%s" % gid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, CARD_BAMBOO_TINT))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 2, CARD_BAMBOO_TINT))
 			_buildable_vbox.add_child(card)
 
 			var hb := HBoxContainer.new()
@@ -680,7 +681,7 @@ func _render_buildable_workshops() -> void:
 
 			var vb := VBoxContainer.new()
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			vb.add_theme_constant_override("separation", 2)
+			vb.add_theme_constant_override("separation", 1)
 			hb.add_child(vb)
 
 			var r1 := Label.new()

@@ -386,10 +386,10 @@ func run_famine_accountability_check(world_ctx: Dictionary, day_index: int) -> A
 		var leave_thr: Array = _bf(sat_cfg.get("leave_threshold", "30"))
 		var sats: Dictionary = sim.call("satisfactions") as Dictionary
 		var com_sat: Array = leave_thr
-		if sats.has(0):
-			com_sat = _bf(sats[0])
-		elif sats.has("commoner"):
-			com_sat = _bf(sats["commoner"])
+		if sats.has(3):
+			com_sat = _bf(sats[3])
+		elif sats.has("poor"):
+			com_sat = _bf(sats["poor"])
 		if BigFrac.cmp(com_sat, leave_thr) >= 0:
 			continue
 		var mkt: Object = sim.call("market") as Object
@@ -398,13 +398,9 @@ func run_famine_accountability_check(world_ctx: Dictionary, day_index: int) -> A
 		for sg in ["rice", "salt"]:
 			var has_g: bool = false
 			if pmodel != null:
-				var gids: Variant = pmodel.get("good_ids")
-				if gids is Array:
-					has_g = (gids as Array).has(sg)
-				elif gids is Dictionary:
-					has_g = (gids as Dictionary).has(sg)
-			if not has_g and mkt.has_method("has_good"):
-				has_g = bool(mkt.call("has_good", sg))
+				var profs: Variant = pmodel.get("_profiles")
+				if profs is Dictionary:
+					has_g = (profs as Dictionary).has(sg)
 			if has_g and int(mkt.call("current_band", sg)) == Pricing.BAND_0_CRITICAL:
 				staple_crisis = true
 				break

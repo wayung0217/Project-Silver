@@ -4124,9 +4124,11 @@ func _resolve_property_acq_materials(kind: String, sim: SingleCitySimulation, ta
 		base_prices = cat["base_prices"] as Dictionary
 	else:
 		var pm = sim.market().price_model
-		for gid_v in pm.good_ids:
-			var gid_s: String = String(gid_v)
-			base_prices[gid_s] = pm.base_price_of(gid_s)
+		var profs: Variant = pm.get("_profiles")
+		if profs is Dictionary:
+			for gid_v in (profs as Dictionary):
+				var gid_s: String = String(gid_v)
+				base_prices[gid_s] = pm.base_price_of(gid_s)
 	if kind == "housing":
 		var h_mats: Dictionary = (cat.get("housing_required_materials_raw", {}) as Dictionary) if cat.get("housing_required_materials_raw", null) is Dictionary else {}
 		var h_ratio: Array = _to_big_frac(cat.get("housing_cash_cost_ratio", BigFrac.zero()))

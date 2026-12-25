@@ -1846,3 +1846,29 @@
 - **雙解析度視覺 X 光閘門**：`world_map_hud,city_interior,city_info,accounting_merchants,broker_guild` × `1920x1080,2560x1440` × `empty,normal,stress` 共 **`30/30 PASS (6/6)`**（`xray_defects=0`, `flat=0(dark_hdr=0)`, `blacklist=0`, `kv_gt3=0`, `偏色=0.00%`）；已用 `view_file` 親眼檢視 5 張壓力態截圖與 2 張 `_xray.png`（註：天下商號榜壓力態超長玩家商號名尾端略緊貼欄寬，未擴改版面）。
 - **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`。
 - **待雲端 CI 驗證項**：全量 `pytest`（最終版）、未改動之其餘 Godot 無頭回歸、全庫 `22` 場景 `132` 張視覺大滿貫與長年期體檢工作流程，交由本次單次 `git push` 後之 GitHub Actions 把關。
+
+---
+
+## G27BA（合流）＋ G27B — 產權雙軌收購世界層接線、宿敵 M&A、飢荒問責與估價卡／清單 UI（`G27B-Property-Acquisition-World-And-UI`，2026-12-25）
+
+### 分支與合流基線
+- 自 `origin/G27-Rival-Tycoon-Industrial-Director-And-Urgent-Broadcast`（`8e0700e`）切出本分支，並於 `f016bb6` 合併平行底層分支 `origin/G27BA-Property-Acquisition-Core-Infra`（`6c4b03a`），解決 `src/silver_sim/accounting.py` 單一並列方法衝突（並存 `record_land_rent_transfer` 與 `record_property_acquisition`）。
+- 未碰觸 `docs/reports/**`、`.github/**` 與美術資產（維持 **`351 / 351` 張 PNG**）；維持 4 階層顯示名 `平民 ／ 中產 ／ 精英 ／ 富人` 與全 20 商品 `cargo_space: "1"`。
+
+### 分批實作摘要
+- **Slice 0（`3fd3ce4`）**：補齊 `scripts/godot_golden_m4c_accounting.py` 匯出 `capex_property_acquisition_raw`／`property_disposal_income_raw` 並重封黃金檔（`31` 份）；更新 `tests/test_official_procurement.py` 第 90 日軍械斷言以承認 Path 1 本地直購完成動支（實測 `cannons=10000`、`weapons=36000`、`total_local_direct_buy_cash_raw=235012`）；`PYTHONPATH=src pytest -q` 全量 `346 passed`、`golden_runner.gd` `406,747` 項檢查 `0 diff`。
+- **Slice 1（`93de1aa`）**：於 `data/economy_rules.json` 納管 `"property_acquisition"` 區塊與飢荒問責每日扣分參數（`famine_governor_daily_standing_penalty_points: 5`、`famine_mothball_daily_standing_penalty_points: 8`，全零浮點），雙端載入器與 `src/silver_sim/__init__.py` 1:1 同步匯出；於 `world.py/.gd` 接線 `quote/execute_{workshop,housing}_acquisition`（自動讀 `city_grid` 地段、二階商引與私棧檢核、主政商首保護與過戶同步 `city_grid` 業主）；於 `rival_tycoon_director.py/.gd` 實作滿地塊突圍與不良資產 `nav_floor` 狙擊抄底（嚴守周轉金硬護欄與禁收購 `PLAYER`）；於 `polity_governance.py/.gd` 實作飢荒港主政商首與封存糧鹽坊每日扣減商引積分。
+- **Slice 2（`791becd`）**：`game_session.gd` 補齊併購報價／清單／執行門面（`0.00 兩`、純整數、三級迷霧守門）；`city_interior_view.gd` 點擊非本號已落成工坊／民宅改開雙軌估值「產權併購估價卡」（`open_acquisition_card`，含 `查看城情民生` 次要鈕與 `SFX_Stamp_Seal` 音效）；`player_workshop_modal.gd` 與 `player_housing_modal.gd` 新增 M7-3 池化「港內可併購工坊／港內可併購民宅」`UITabBar` 分頁。
+- **Slice 3（核心修正、版面精修與驗收）**：
+  1. 修復專項測試攔截之真實核心缺陷：`polity_governance.py/.gd` 之 `ResidentClass.COMMONER` → `POOR`（`3`），以及 `polity_governance.py/.gd`、`world.py/.gd` 之 `price_model.good_ids` → `_profiles`。
+  2. 修復 `player_workshop_modal.gd` 加入 `UITabBar` 後之兩個版面回歸：依實測像素精調 `bld_frame / sites_frame` 比例為 `1.79:1.00` 與內距（7 間特產工坊卡與完整在建鹽工坊卡含投料雙鈕同步零裁切），並補上 `_empty_plaque_lbl.custom_minimum_size = Vector2(360.0, 0.0)` 防止 `AUTOWRAP_WORD_SMART` 在窄寬度誤拉高至 `465px` 造成 `yuegang` 視窗高達 `962px`。
+
+### 本地已驗證項目
+- **專項測試**：`tests/test_g27b_world_acquisition_and_famine_penalty.py`（最終版連同 `test_property_acquisition.py`、`test_official_procurement.py`、`test_polity_governance.py` 共 `15 passed in 58.01s`）；`godot/tests/g27b_property_acquisition_ui_smoke.gd` **`passed=49 failed=0`**；Slice 0 全量 `pytest` `346 passed`、黃金基準 `406,747` 項 **`0 diff`**。
+- **長時間模擬驗證**：
+  - `m5_scorecard_runner.gd`（`360` 天，Seed 42）：**`17 / 17` 紅線全 `0`**（總耗時 `266,327 ms`，峰值記憶體 `223.81 MB`；註：於 `_profiles` 修正前執行，該跑批未觸發飢荒路徑）。
+  - Python `1,080` 天 `8` 家宿敵壓測（Seed 42，最終版）：`money=0 / goods=0 / cash=0 / fleet=0 / lord_div=0`，宿敵完成 `properties_acquired=339`（`ws=339, hs=0`）、`workshops_started=24`、`housings_started=4`、`warehouses_established=45`、`liners_assigned=38`（耗時 `396.8s`）；另觀測到 **`zombies_60d=1`**。
+- **Godot 無頭煙霧回歸**：`g27b`（`49/0`）、`g27`（`52/0`）、`g27ba`（`PASS`）、`g26`（`1,206/0`）、`g25`（`221/0`）、`g18`（`PASS`）、`g12`（`161/161`）、`g7b_batch2`（`PASS`）、`g6b_batch1`（`PASS`）、`m6_ui_smoke_runner.gd`（最終版 `PASS`，`redlines=0`）。
+- **雙解析度視覺 X 光閘門與資產對帳**：`city_interior,player_housing,accounting_merchants`（`18/18 PASS`）及最終版 `player_workshop`（`6/6 PASS`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`偏色=0.00%`），合計 `24/24 PASS`；已用 `view_file` 親眼檢視 `player_workshop` 最終版 `normal`/`stress`/`stress_xray`、`player_housing_normal`、`city_interior_normal`、`accounting_merchants_normal`。`ui_asset_and_code_audit.py` 維持 **`351 / 351` 張 PNG**，保護區 diff 為空。
+- **倉庫地圖**：已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（`424` 行）。
+- **待雲端 CI 補驗與備註**：最終版全量 `pytest`、修正 `_profiles` 後之 `m5_scorecard_runner.gd`、其餘未改動場景之 `22` 場景 `132` 張視覺大滿貫與全庫無頭回歸交由 GitHub Actions CI 把關；另 `run_visual_gate.sh` 預設僅拍各面板主分頁，未單獨拍攝「城內產權併購估價卡開啟態」與「工坊／民宅可併購分頁」之實機渲染圖（已由 `g27b_property_acquisition_ui_smoke.gd` 覆蓋功能與同步斷言）。
