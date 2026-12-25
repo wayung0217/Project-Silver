@@ -779,7 +779,7 @@ func _review_liners(
 	var free_fl: Fleet.FleetInstance = null
 	for fl_c_v in trader_fleets:
 		var fl_c: Fleet.FleetInstance = fl_c_v
-		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not bool(world.has_active_auto_route(fl_c))):
+		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not bool(world.has_active_auto_route(fl_c))) and fl_c.cargo_hold.list_active_goods().is_empty():
 			free_fl = fl_c
 			break
 	if free_fl == null:

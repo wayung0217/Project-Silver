@@ -759,6 +759,7 @@ class RivalTycoonDirector:
             and not f.in_combat
             and f.ships
             and not world._has_active_auto_route(f)  # noqa: SLF001
+            and sum(f.cargo_hold.quantity_of(g).raw for g in f.cargo_hold.list_goods()) == 0
         ]
         if not free_fleets:
             return
