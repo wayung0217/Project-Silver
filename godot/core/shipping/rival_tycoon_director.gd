@@ -1277,6 +1277,8 @@ func _try_acquire_property(
 				if distressed_only:
 					if not is_dist:
 						continue
+					if (not is_pub) and (not bool(ws.is_mothballed)):
+						continue
 					if (not aff_map.has(og)) and (not PRIORITY_T2_T3_GOODS.has(og)):
 						continue
 				else:

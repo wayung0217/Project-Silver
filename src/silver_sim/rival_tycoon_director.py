@@ -1260,6 +1260,8 @@ class RivalTycoonDirector:
                     if distressed_only:
                         if not is_distressed:
                             continue
+                        if (not is_public) and (not ws.is_mothballed):
+                            continue
                         if ws.output_good_id not in aff_goods and ws.output_good_id not in PRIORITY_T2_T3_GOODS:
                             continue
                     else:
