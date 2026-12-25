@@ -189,6 +189,8 @@ def _bucket_exact_to_json(
     ):
         payload["capex_property_acquisition_raw"] = b.capex_property_acquisition_raw
         payload["property_disposal_income_raw"] = b.property_disposal_income_raw
+    if include_extended or b.governor_dividend_income_raw != 0:
+        payload["governor_dividend_income_raw"] = b.governor_dividend_income_raw
     return payload
 
 
