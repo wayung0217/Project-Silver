@@ -989,6 +989,7 @@ class RivalTycoonDirector:
         active_liners = [f for f in trader_fleets if world._has_active_auto_route(f)]  # noqa: SLF001
 
         # 1) 卸載虧損超過 45 日或已無工坊之專線
+        detached_now: set[str] = set()
         if not force_assign:
             for fl in list(active_liners):
                 assigned_d = self._liner_assigned_day.get(fl.fleet_id, day_index)
@@ -997,6 +998,7 @@ class RivalTycoonDirector:
                     self._liner_assigned_day.pop(fl.fleet_id, None)
                     self._liners_detached += 1
                     active_liners.remove(fl)
+                    detached_now.add(fl.fleet_id)
                     continue
                 if day_index - assigned_d >= self._config.liner_review_interval_days:
                     route = world.get_player_auto_route(fl.fleet_id)
@@ -1015,8 +1017,9 @@ class RivalTycoonDirector:
                             self._liner_assigned_day.pop(fl.fleet_id, None)
                             self._liners_detached += 1
                             active_liners.remove(fl)
+                            detached_now.add(fl.fleet_id)
 
-        # 2) 指派空閒船隊掛載 MerchantAutoRoute 服務自家工坊鏈
+        # 2) 指派空閒船隊掛載 MerchantAutoRoute 服務自家工坊鏈（排除當輪剛卸載或已停滯超門檻之船隊，交回 TraderAI 脫困）
         cap = self._max_liners(cash)
         if not workshops or len(active_liners) >= cap:
             return
@@ -1027,6 +1030,8 @@ class RivalTycoonDirector:
             and not f.is_repairing(tick_idx)
             and not f.in_combat
             and f.ships
+            and f.fleet_id not in detached_now
+            and self._fleet_idle_days.get(f.fleet_id, 0) < self._config.zombie_idle_days_threshold
             and not world._has_active_auto_route(f)  # noqa: SLF001
             and sum(f.cargo_hold.quantity_of(g).raw for g in f.cargo_hold.list_goods()) == 0
         ]

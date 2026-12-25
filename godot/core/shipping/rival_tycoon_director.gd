@@ -1012,6 +1012,7 @@ func _review_liners(
 		return a.fleet_id < b.fleet_id
 	)
 
+	var detached_now: Dictionary = {}
 	if not force_assign:
 		for fl_l_v in active_liners.duplicate():
 			var fl_l: Fleet.FleetInstance = fl_l_v
@@ -1021,6 +1022,7 @@ func _review_liners(
 				_liner_assigned_day.erase(fl_l.fleet_id)
 				_liners_detached += 1
 				active_liners.erase(fl_l)
+				detached_now[fl_l.fleet_id] = true
 				continue
 			if day_index - ad >= _liner_review_interval_days:
 				var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_l.fleet_id)
@@ -1032,6 +1034,7 @@ func _review_liners(
 						_liner_assigned_day.erase(fl_l.fleet_id)
 						_liners_detached += 1
 						active_liners.erase(fl_l)
+						detached_now[fl_l.fleet_id] = true
 
 	var cap: int = _max_liners(cash_bf)
 	if workshops.is_empty() or active_liners.size() >= cap:
@@ -1039,7 +1042,7 @@ func _review_liners(
 	var free_fl: Fleet.FleetInstance = null
 	for fl_c_v in trader_fleets:
 		var fl_c: Fleet.FleetInstance = fl_c_v
-		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not bool(world.has_active_auto_route(fl_c))) and fl_c.cargo_hold.list_active_goods().is_empty():
+		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not detached_now.has(fl_c.fleet_id)) and int(_fleet_idle_days.get(fl_c.fleet_id, 0)) < _zombie_idle_days_threshold and (not bool(world.has_active_auto_route(fl_c))) and fl_c.cargo_hold.list_active_goods().is_empty():
 			free_fl = fl_c
 			break
 	if free_fl == null:
