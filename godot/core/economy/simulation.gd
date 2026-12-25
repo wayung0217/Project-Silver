@@ -980,6 +980,8 @@ var _city_account: Array = []
 var _city_lord_account: Array = []
 var _municipal_treasury_account: Array = []
 var _governor_account: Variant = null
+var _governor_self_land_rent_mult: Array = BigFrac.one()
+var _non_governor_workshop_land_rent_mult: Array = BigFrac.one()
 var _gov_account: Array = []
 var _city_warehouse: Warehouse = null
 var _housing_buildings: Array = []
@@ -1253,12 +1255,66 @@ func set_governor_account(raw_gov_lord: Variant) -> Dictionary:
 	return {"ok": true, "governor_account": _copy_acct(ga)}
 
 func set_trade_tax_rate(new_rate: PackedInt64Array) -> Dictionary:
-	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0:
-		return {"ok": false, "error": ERR_VALUE, "message": "貿易稅率必須為非負精確分數"}
+	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0 or IntFrac.cmp(new_rate, IntFrac.make(1, 5)) > 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "貿易稅率必須介於 0% 至 20% 之間"}
 	_config["trade_tax_rate"] = new_rate.duplicate()
 	if _market != null:
-		_market.trade_tax_rate = new_rate.duplicate()
+		var m_res: Dictionary = _market.set_trade_tax_rate(new_rate)
+		if not bool(m_res.get("ok", false)):
+			return m_res
 	return {"ok": true, "trade_tax_rate": new_rate.duplicate()}
+
+func governor_self_land_rent_mult() -> Array:
+	return _governor_self_land_rent_mult.duplicate(true)
+
+func non_governor_workshop_land_rent_mult() -> Array:
+	return _non_governor_workshop_land_rent_mult.duplicate(true)
+
+func set_governor_land_rent_policy(
+		raw_governor_account: Variant,
+		governor_self_mult: Variant = null,
+		non_governor_workshop_mult: Variant = null) -> Dictionary:
+	var self_bf: Array = BigFrac.one() if governor_self_mult == null else _to_big_frac(governor_self_mult)
+	if self_bf.is_empty() or not BigFrac.is_valid(self_bf) or BigFrac.sign_of(self_bf) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "商首自繳地租乘數必須 >= 0"}
+	var ws_bf: Array = BigFrac.one() if non_governor_workshop_mult == null else _to_big_frac(non_governor_workshop_mult)
+	if ws_bf.is_empty() or not BigFrac.is_valid(ws_bf) or BigFrac.sign_of(ws_bf) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "外商工坊地租乘數必須 >= 0"}
+	var gov_res: Dictionary = set_governor_account(raw_governor_account)
+	if not bool(gov_res.get("ok", false)):
+		return gov_res
+	_governor_self_land_rent_mult = self_bf
+	_non_governor_workshop_land_rent_mult = ws_bf
+	return {
+		"ok": true,
+		"governor_account": governor_account(),
+		"governor_self_land_rent_mult": _governor_self_land_rent_mult.duplicate(true),
+		"non_governor_workshop_land_rent_mult": _non_governor_workshop_land_rent_mult.duplicate(true),
+	}
+
+func _effective_housing_land_rent_multiplier(owner_ref: Array) -> Array:
+	var base_mult: Array = (
+		(_polity_governance as Object).call("land_rent_multiplier", _city_id, owner_ref)
+		if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
+		else BigFrac.one()
+	)
+	if _governor_account != null and _acct_key_str(owner_ref) == _acct_key_str(_governor_account as Array):
+		return BigFrac.mul(base_mult, _governor_self_land_rent_mult)
+	return base_mult
+
+func _effective_workshop_land_rent_multiplier(owner_ref: Array) -> Array:
+	var base_mult: Array = (
+		(_polity_governance as Object).call("land_rent_multiplier", _city_id, owner_ref)
+		if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
+		else BigFrac.one()
+	)
+	if _governor_account != null:
+		if _acct_key_str(owner_ref) == _acct_key_str(_governor_account as Array):
+			return BigFrac.mul(base_mult, _governor_self_land_rent_mult)
+		var otype: String = String(owner_ref[ACCT_TYPE_POS])
+		if otype == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] or otype == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+			return BigFrac.mul(base_mult, _non_governor_workshop_land_rent_mult)
+	return base_mult
 
 func municipal_treasury_account() -> Array:
 	return _copy_acct(_municipal_treasury_account)
@@ -2185,11 +2241,7 @@ func _build_land_rent_charges() -> Array:
 		var h_map: Dictionary = h_counts_by_owner.get(ak, {})
 		var h_zkeys: Array = h_map.keys()
 		h_zkeys.sort()
-		var lr_mult: Array = (
-			(_polity_governance as Object).call("land_rent_multiplier", _city_id, ref)
-			if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
-			else BigFrac.one()
-		)
+		var h_lr_mult: Array = _effective_housing_land_rent_multiplier(ref)
 		var h_charge_list: Array = []
 		for zr in h_zkeys:
 			var zr_str: String = String(zr)
@@ -2201,7 +2253,7 @@ func _build_land_rent_charges() -> Array:
 				if std_beds != null and int(std_beds) > 0
 				else BigFrac.from_int(b_cnt)
 			)
-			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr_str, big_zero), lr_mult)
+			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr_str, big_zero), h_lr_mult)
 			var zone_charge: int = Pricing.big_frac_to_money_raw(
 				BigFrac.mul(equiv_units, unit_rent),
 				m_scale,
@@ -2214,11 +2266,12 @@ func _build_land_rent_charges() -> Array:
 		var w_map: Dictionary = w_counts_by_owner.get(ak, {})
 		var t_keys: Array = w_map.keys()
 		t_keys.sort()
+		var w_lr_mult: Array = _effective_workshop_land_rent_multiplier(ref)
 		var w_charge_list: Array = []
 		for t_lvl_v in t_keys:
 			var t_lvl: int = int(t_lvl_v)
 			var w_cnt: int = int(w_map[t_lvl])
-			var t_rent: Array = BigFrac.mul(w_lr_map.get(t_lvl, big_zero), lr_mult)
+			var t_rent: Array = BigFrac.mul(w_lr_map.get(t_lvl, big_zero), w_lr_mult)
 			var unit_w_charge: int = Pricing.big_frac_to_money_raw(
 				t_rent,
 				m_scale,
@@ -2610,6 +2663,8 @@ func export_save_state() -> Dictionary:
 		"construction_manager": _construction_manager.export_save_state() if _construction_manager != null else null,
 		"housing_zone_quota_fallback": _housing_zone_quota.export_save_state() if (_construction_manager == null and _housing_zone_quota != null) else null,
 		"governor_account": governor_account(),
+		"governor_self_land_rent_mult": _governor_self_land_rent_mult.duplicate(true),
+		"non_governor_workshop_land_rent_mult": _non_governor_workshop_land_rent_mult.duplicate(true),
 		"workshop_daily_ebitda_history": _workshop_daily_ebitda_history.duplicate(true),
 		"housing_daily_noi_history": _housing_daily_noi_history.duplicate(true),
 	}
@@ -2662,6 +2717,22 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 			return gov_res
 	else:
 		_governor_account = null
+
+	if st.has("governor_self_land_rent_mult"):
+		var g_self_bf: Array = _to_big_frac(st["governor_self_land_rent_mult"])
+		if g_self_bf.is_empty() or not BigFrac.is_valid(g_self_bf) or BigFrac.sign_of(g_self_bf) < 0:
+			return {"ok": false, "error": "SingleCitySimulation governor_self_land_rent_mult 無效"}
+		_governor_self_land_rent_mult = g_self_bf
+	else:
+		_governor_self_land_rent_mult = BigFrac.one()
+
+	if st.has("non_governor_workshop_land_rent_mult"):
+		var ng_ws_bf: Array = _to_big_frac(st["non_governor_workshop_land_rent_mult"])
+		if ng_ws_bf.is_empty() or not BigFrac.is_valid(ng_ws_bf) or BigFrac.sign_of(ng_ws_bf) < 0:
+			return {"ok": false, "error": "SingleCitySimulation non_governor_workshop_land_rent_mult 無效"}
+		_non_governor_workshop_land_rent_mult = ng_ws_bf
+	else:
+		_non_governor_workshop_land_rent_mult = BigFrac.one()
 
 	var bo_res: Dictionary = _buy_order_book.restore_save_state(st["buy_order_book"] as Dictionary)
 	if not bool(bo_res.get("ok", false)):
@@ -2858,9 +2929,7 @@ func compute_housing_daily_noi_by_building() -> Dictionary:
 			var meta: Array = oz_meta[ozk]
 			var lr_owner: Array = meta[0]
 			var zr2: String = String(meta[1])
-			var lr_mult: Array = BigFrac.one()
-			if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
-				lr_mult = (_polity_governance as Object).call("land_rent_multiplier", _city_id, lr_owner)
+			var lr_mult: Array = _effective_housing_land_rent_multiplier(lr_owner)
 			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr2, big_zero), lr_mult)
 			var total_lr_frac: Array = big_zero
 			var alloc_lr: Array = []

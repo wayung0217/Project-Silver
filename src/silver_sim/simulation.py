@@ -602,6 +602,8 @@ class SingleCitySimulation:
                 f"city_lord_account must be CITY or CITY_LORD, got {resolved_lord}"
             )
         self._governor_account = governor_account
+        self._governor_self_land_rent_mult: Fraction = Fraction(1, 1)
+        self._non_governor_workshop_land_rent_mult: Fraction = Fraction(1, 1)
         self._municipal_treasury_account = resolved_treasury
         self._city_lord_account = resolved_lord
         self._gov_account = gov_account
@@ -718,6 +720,65 @@ class SingleCitySimulation:
                 f"governor_account must be PLAYER or TRADER, got {account}"
             )
         self._governor_account = account
+
+    @property
+    def governor_self_land_rent_mult(self) -> Fraction:
+        return self._governor_self_land_rent_mult
+
+    @property
+    def non_governor_workshop_land_rent_mult(self) -> Fraction:
+        return self._non_governor_workshop_land_rent_mult
+
+    def set_governor_land_rent_policy(
+        self,
+        governor_account: AccountId | None,
+        governor_self_mult: Fraction = Fraction(1, 1),
+        non_governor_workshop_mult: Fraction = Fraction(1, 1),
+    ) -> None:
+        """設定本港商首差別地租政令：商首自繳（宅＋坊）乘數與外商工坊乘數（公產與外商民宅不受重課）。"""
+        if not isinstance(governor_self_mult, Fraction):
+            raise TypeError(
+                f"governor_self_mult must be Fraction, got {type(governor_self_mult).__name__}"
+            )
+        if not isinstance(non_governor_workshop_mult, Fraction):
+            raise TypeError(
+                "non_governor_workshop_mult must be Fraction, "
+                f"got {type(non_governor_workshop_mult).__name__}"
+            )
+        if governor_self_mult < 0:
+            raise ValueError(
+                f"governor_self_mult must be >= 0, got {governor_self_mult}"
+            )
+        if non_governor_workshop_mult < 0:
+            raise ValueError(
+                f"non_governor_workshop_mult must be >= 0, got {non_governor_workshop_mult}"
+            )
+        self.set_governor_account(governor_account)
+        self._governor_self_land_rent_mult = governor_self_mult
+        self._non_governor_workshop_land_rent_mult = non_governor_workshop_mult
+
+    def _effective_housing_land_rent_multiplier(self, owner: AccountId) -> Fraction:
+        base_mult = (
+            self._polity_governance.land_rent_multiplier(self._city_id, owner)
+            if self._polity_governance is not None and self._polity_governance.enabled
+            else Fraction(1, 1)
+        )
+        if self._governor_account is not None and owner == self._governor_account:
+            return base_mult * self._governor_self_land_rent_mult
+        return base_mult
+
+    def _effective_workshop_land_rent_multiplier(self, owner: AccountId) -> Fraction:
+        base_mult = (
+            self._polity_governance.land_rent_multiplier(self._city_id, owner)
+            if self._polity_governance is not None and self._polity_governance.enabled
+            else Fraction(1, 1)
+        )
+        if self._governor_account is not None:
+            if owner == self._governor_account:
+                return base_mult * self._governor_self_land_rent_mult
+            if owner.account_type in (AccountType.PLAYER, AccountType.TRADER):
+                return base_mult * self._non_governor_workshop_land_rent_mult
+        return base_mult
 
     def record_official_procurement_consumed(self, good_id: str, qty_raw: int) -> None:
         """記錄當日官府採辦直購消耗量（raw），供日終全球貨物守恆核對。"""
@@ -1415,11 +1476,8 @@ class SingleCitySimulation:
             ):
                 h_map = h_counts_by_owner.get(lr_owner, {})
                 w_map = w_counts_by_owner.get(lr_owner, {})
-                lr_mult = (
-                    self._polity_governance.land_rent_multiplier(self._city_id, lr_owner)
-                    if self._polity_governance is not None and self._polity_governance.enabled
-                    else Fraction(1, 1)
-                )
+                h_lr_mult = self._effective_housing_land_rent_multiplier(lr_owner)
+                w_lr_mult = self._effective_workshop_land_rent_multiplier(lr_owner)
                 h_charge_list: list[tuple[str, Money, int, int]] = []
                 for zr, (b_cnt, b_beds) in sorted(h_map.items()):
                     equiv_units = (
@@ -1429,7 +1487,7 @@ class SingleCitySimulation:
                     )
                     unit_rent = (
                         self._config.housing_land_rent_by_zone.get(zr, Fraction(0))
-                        * lr_mult
+                        * h_lr_mult
                     )
                     zone_charge = Money.from_fraction(
                         equiv_units * unit_rent,
@@ -1449,7 +1507,7 @@ class SingleCitySimulation:
                                     self._config.workshop_land_rent_by_tier.get(
                                         t_lvl, Fraction(0)
                                     )
-                                    * lr_mult,
+                                    * w_lr_mult,
                                     m_scale,
                                     rounding=MoneyRounding.CITY_RECEIVES,
                                 ),
@@ -1795,11 +1853,7 @@ class SingleCitySimulation:
                 zr = _resolve_housing_zone_ring(b, zone_scores)
                 by_owner_zone.setdefault((b.owner_account, zr), []).append(b)
             for (lr_owner, zr), b_list in by_owner_zone.items():
-                lr_mult = (
-                    self._polity_governance.land_rent_multiplier(self._city_id, lr_owner)
-                    if self._polity_governance is not None and self._polity_governance.enabled
-                    else Fraction(1, 1)
-                )
+                lr_mult = self._effective_housing_land_rent_multiplier(lr_owner)
                 unit_rent = (
                     self._config.housing_land_rent_by_zone.get(zr, zero_frac) * lr_mult
                 )

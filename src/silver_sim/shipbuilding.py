@@ -461,6 +461,7 @@ class ShipbuildingOrder:
     ready_for_slipway_seq: int | None = None
     claimed_ship_id: str | None = None
     claimed_fleet_id: str | None = None
+    is_governor_priority: bool = False
 
     def remaining_material_raw(self, good_id: str) -> int:
         req = self.physical_required_raw.get(good_id, 0)
@@ -800,8 +801,16 @@ class ShipbuildingManager:
         ship_type_id: str,
         *,
         harbor_depth: HarborDepth,
+        is_governor_priority: bool = False,
+        cash_fee_multiplier: Fraction = Fraction(1, 1),
     ) -> ShipbuildingQuote:
-        """依船型、船廠等級費率與貨物 active_in_simulation 狀態試算造船報價、工期與材料清單。"""
+        """依船型、船廠費率、商首現金費折扣與貨物 active_in_simulation 狀態試算造船報價、工期與材料清單。"""
+        _require_fraction(cash_fee_multiplier, "cash_fee_multiplier")
+        if cash_fee_multiplier < 0:
+            raise ValueError(
+                f"cash_fee_multiplier must be >= 0, got {cash_fee_multiplier}"
+            )
+        _ = is_governor_priority
         fac = self.facility_of(port_id)
         st = self._ship_types.get(ship_type_id)
         if st is None:
@@ -809,8 +818,11 @@ class ShipbuildingManager:
         eligible, reason = self.check_eligibility(
             port_id, ship_type_id, harbor_depth=harbor_depth
         )
+        price_frac = st.effective_reference_price * fac.price_multiplier
+        if cash_fee_multiplier != 1:
+            price_frac = price_frac * cash_fee_multiplier
         prepaid = Money.from_fraction(
-            st.effective_reference_price * fac.price_multiplier,
+            price_frac,
             self._money_scale,
             rounding=MoneyRounding.CITY_RECEIVES,
         )
@@ -866,6 +878,8 @@ class ShipbuildingManager:
         approved_day: int | None = None,
         enforce_concurrent_limits: bool = False,
         max_ships_per_fleet: int | None = None,
+        is_governor_priority: bool = False,
+        cash_fee_multiplier: Fraction = Fraction(1, 1),
     ) -> ShipbuildingOrder:
         """向指定港口造船廠預付全額訂金並立項為 PENDING（同 tick 暫停期絕不提前買料或觸碰火星池）。"""
         if not self._config.enabled:
@@ -874,6 +888,8 @@ class ShipbuildingManager:
             raise ValueError(
                 f"Shipbuilding buyer must be PLAYER or TRADER, got {buyer_account.account_type.value}"
             )
+        if not isinstance(is_governor_priority, bool):
+            raise TypeError("is_governor_priority must be bool")
 
         fac = self.facility_of(port_id)
         harbor_depth = (
@@ -881,7 +897,13 @@ class ShipbuildingManager:
             if world.harbor_lighterage_manager is not None
             else HarborDepth.DEEP
         )
-        quote = self.quote_order(port_id, ship_type_id, harbor_depth=harbor_depth)
+        quote = self.quote_order(
+            port_id,
+            ship_type_id,
+            harbor_depth=harbor_depth,
+            is_governor_priority=is_governor_priority,
+            cash_fee_multiplier=cash_fee_multiplier,
+        )
         if not quote.eligible:
             raise ShipbuildingEligibilityError(
                 f"Port {port_id!r} ({harbor_depth.value}) cannot build {ship_type_id!r}: "
@@ -997,6 +1019,7 @@ class ShipbuildingManager:
             physical_direct_buy_raw=phys_direct,
             physical_buy_order_raw=phys_bo,
             unactivated_materials=quote.unactivated_materials,
+            is_governor_priority=is_governor_priority,
         )
         self._orders[order_id] = order
         self._orders_by_port[port_id].append(order_id)
@@ -1247,6 +1270,7 @@ class ShipbuildingManager:
         ]
         waiting.sort(
             key=lambda o: (
+                not o.is_governor_priority,
                 o.ready_for_slipway_seq if o.ready_for_slipway_seq is not None else o.created_seq,
                 o.order_id,
             )

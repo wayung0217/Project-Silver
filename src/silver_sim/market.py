@@ -186,6 +186,16 @@ class CityMarket:
     def trade_tax_rate(self) -> Fraction:
         return self._trade_tax_rate
 
+    def set_trade_tax_rate(self, new_rate: Fraction) -> None:
+        """動態調整本城基礎貿易稅率（合法範圍 0%～20%）。"""
+        if not isinstance(new_rate, Fraction):
+            raise TypeError(f"new_rate must be Fraction, got {type(new_rate).__name__}")
+        if new_rate < 0 or new_rate > Fraction(1, 5):
+            raise ValueError(
+                f"trade_tax_rate must be within [0, 1/5], got {new_rate}"
+            )
+        self._trade_tax_rate = new_rate
+
     @property
     def city_trade_tax_share(self) -> Fraction:
         return self._city_trade_tax_share
@@ -493,6 +503,7 @@ class CityMarket:
             self._polity_governance is not None
             and self._polity_governance.enabled
             and quote.trade_amount.raw > 0
+            and self.effective_trade_tax_rate(buyer_account) > 0
         ):
             base_tax_equiv_raw = Money.from_fraction(
                 quote.trade_amount.to_fraction() * self._trade_tax_rate,
@@ -601,6 +612,7 @@ class CityMarket:
             self._polity_governance is not None
             and self._polity_governance.enabled
             and quote.trade_amount.raw > 0
+            and self.effective_trade_tax_rate(seller_account) > 0
         ):
             base_tax_equiv_raw = Money.from_fraction(
                 quote.trade_amount.to_fraction() * self._trade_tax_rate,

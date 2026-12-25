@@ -86,6 +86,7 @@ class PnLBucket:
     combat_cargo_loss_raw: int = 0
     naval_bounty_income_raw: int = 0
     property_disposal_income_raw: int = 0
+    governor_dividend_income_raw: int = 0
 
     @property
     def total_revenue_raw(self) -> int:
@@ -173,6 +174,7 @@ class PnLBucket:
             or self.combat_cargo_loss_raw != 0
             or self.naval_bounty_income_raw != 0
             or self.property_disposal_income_raw != 0
+            or self.governor_dividend_income_raw != 0
         )
 
     def add_from(self, other: PnLBucket) -> None:
@@ -205,6 +207,7 @@ class PnLBucket:
         self.combat_cargo_loss_raw += other.combat_cargo_loss_raw
         self.naval_bounty_income_raw += other.naval_bounty_income_raw
         self.property_disposal_income_raw += other.property_disposal_income_raw
+        self.governor_dividend_income_raw += other.governor_dividend_income_raw
 
     def copy(self) -> PnLBucket:
         return PnLBucket(
@@ -237,6 +240,7 @@ class PnLBucket:
             combat_cargo_loss_raw=self.combat_cargo_loss_raw,
             naval_bounty_income_raw=self.naval_bounty_income_raw,
             property_disposal_income_raw=self.property_disposal_income_raw,
+            governor_dividend_income_raw=self.governor_dividend_income_raw,
         )
 
     def reset(self) -> None:
@@ -269,6 +273,7 @@ class PnLBucket:
         self.combat_cargo_loss_raw = 0
         self.naval_bounty_income_raw = 0
         self.property_disposal_income_raw = 0
+        self.governor_dividend_income_raw = 0
 
     def to_dict(
         self,
@@ -376,6 +381,10 @@ class PnLBucket:
             )
             payload["property_disposal_income_raw"] = (
                 self.property_disposal_income_raw
+            )
+        if include_extended or self.governor_dividend_income_raw != 0:
+            payload["governor_dividend_income_raw"] = (
+                self.governor_dividend_income_raw
             )
         return payload
 
@@ -1433,6 +1442,34 @@ class AccountingEngine:
                     self._owner_non_fleet_buckets[seller_account] = s_nf
                 s_nf.non_operating_net_raw += amount_raw
                 s_nf.property_disposal_income_raw += amount_raw
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_governor_dividend(
+        self,
+        *,
+        treasury_account: AccountId,
+        governor_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        """記錄商首轄港稅租分紅：公庫計業外支出、商首計業外淨收入，維持三大對帳 0 raw 且不污染營業毛利。"""
+        if amount_raw <= 0:
+            return
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+        if treasury_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(treasury_account).non_operating_expense_raw += amount_raw
+        if governor_account.account_type is not AccountType.MARS_POOL:
+            gb = self._acct_bucket(governor_account)
+            gb.non_operating_net_raw += amount_raw
+            gb.governor_dividend_income_raw += amount_raw
+            if governor_account.account_type in (AccountType.TRADER, AccountType.PLAYER):
+                g_nf = self._owner_non_fleet_buckets.get(governor_account)
+                if g_nf is None:
+                    g_nf = PnLBucket()
+                    self._owner_non_fleet_buckets[governor_account] = g_nf
+                g_nf.non_operating_net_raw += amount_raw
+                g_nf.governor_dividend_income_raw += amount_raw
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 

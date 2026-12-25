@@ -49,17 +49,19 @@ enum MoneyFlowCategory {
 	PIRATE_RANSOM,
 	NAVAL_BOUNTY,
 	PROPERTY_ACQUISITION,
+	GOVERNOR_DIVIDEND,
 }
 
 const CATEGORY_VALUES: PackedStringArray = [
 	"resident_payment", "wage", "rent", "land_rent", "market_trade", "trade_tax", "crew_wage",
 	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage", "treasury_tribute",
 	"sailor_recruitment", "pirate_ransom", "naval_bounty", "property_acquisition",
+	"governor_dividend",
 ]
 
-## M7-3 Godot 擴充金流分類（索引 16+，保留 CATEGORY_VALUES 與 Python 16 項同步）。
-const EXT_CATEGORY_MUNICIPAL_DONATION: int = 16
-const EXT_CATEGORY_REGIME_TRIBUTE: int = 17
+## M7-3 Godot 擴充金流分類（索引 17+，保留 CATEGORY_VALUES 與 Python 17 項同步）。
+const EXT_CATEGORY_MUNICIPAL_DONATION: int = 17
+const EXT_CATEGORY_REGIME_TRIBUTE: int = 18
 const EXT_CATEGORY_VALUES: PackedStringArray = [
 	"municipal_donation", "regime_tribute",
 ]
@@ -109,7 +111,7 @@ const _T_DOCKYARD: int = 1 << AccountType.DOCKYARD
 const _T_LIGHTERAGE: int = 1 << AccountType.LIGHTERAGE
 const _T_MARS: int = 1 << AccountType.MARS_POOL
 
-## 各類別允許的付款方／收款方帳戶類型位元遮罩（索引 = MoneyFlowCategory）。規格來源：economy_v15.md §4 + Stage 2 G9B + G27BA。
+## 各類別允許的付款方／收款方帳戶類型位元遮罩（索引 = MoneyFlowCategory）。規格來源：economy_v15.md §4 + Stage 2 G9B + G27BA + G28A。
 const FLOW_FROM_MASK: Array[int] = [
 	_T_MARS,
 	_T_CITY | _T_LORD | _T_PLAYER | _T_TRADER,
@@ -127,6 +129,7 @@ const FLOW_FROM_MASK: Array[int] = [
 	_T_PLAYER | _T_TRADER,
 	_T_GOV,
 	_T_PLAYER | _T_TRADER,
+	_T_TREASURY | _T_CITY,
 ]
 const FLOW_TO_MASK: Array[int] = [
 	_T_CITY,
@@ -145,6 +148,7 @@ const FLOW_TO_MASK: Array[int] = [
 	_T_MARS,
 	_T_PLAYER | _T_TRADER,
 	_T_TREASURY | _T_CITY | _T_LORD | _T_TRADER,
+	_T_PLAYER | _T_TRADER,
 ]
 ## SHIP_PURCHASE 特例：玩家／散商付款時，收款方只能是火星池或船塢。
 const SHIP_PURCHASE_PAYER_MASK: int = _T_PLAYER | _T_TRADER
