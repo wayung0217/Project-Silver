@@ -1203,14 +1203,23 @@ def fleet_sell_to_market(
 def _validate_player_warehouse_transfer(fleet: Fleet, warehouse: Warehouse) -> None:
     wid = warehouse.warehouse_id
     _ensure_docked_at_port(fleet, wid.city_id)
-    if fleet.owner_account.account_type is not AccountType.PLAYER:
+    acct_type = fleet.owner_account.account_type
+    expected_wh_type = (
+        WarehouseOwnerType.PLAYER
+        if acct_type is AccountType.PLAYER
+        else WarehouseOwnerType.TRADER
+        if acct_type is AccountType.TRADER
+        else None
+    )
+    if expected_wh_type is None:
         raise FleetOwnershipError(
-            f"Only PLAYER fleets can transfer with player warehouses, "
+            f"Only PLAYER or TRADER fleets can transfer with private merchant warehouses, "
             f"got {fleet.owner_account}"
         )
-    if wid.owner_type is not WarehouseOwnerType.PLAYER:
+    if wid.owner_type is not expected_wh_type:
         raise FleetOwnershipError(
-            f"Cannot transfer directly with non-player warehouse {wid}"
+            f"Warehouse owner_type {wid.owner_type.value!r} does not match fleet owner "
+            f"{fleet.owner_account}"
         )
     if wid.owner_id != fleet.owner_account.entity_id:
         raise FleetOwnershipError(

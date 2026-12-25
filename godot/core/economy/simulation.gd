@@ -72,7 +72,7 @@ const ACCT_TRADER_STR: String = "trader"
 const TREASURY_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_TREASURY_STR]
 const GOVERNOR_ALLOWED_TYPES: PackedStringArray = [ACCT_PLAYER_STR, ACCT_TRADER_STR]
 const LORD_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR]
-const HOUSING_OWNER_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_PLAYER_STR]
+const HOUSING_OWNER_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_PLAYER_STR, ACCT_TRADER_STR]
 const CITY_SIDE_OWNER_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_CITY_TREASURY_STR]
 
 const WORKSHOP_OPTIONAL_FRAC_DEFAULTS: PackedStringArray = []
@@ -1705,6 +1705,9 @@ func supply_construction_project_from_warehouse(
 	var p_otype: String = String(p_owner[ACCT_TYPE_POS])
 	if warehouse.owner_type == Warehouse.OwnerType.PLAYER:
 		if p_otype != ACCT_PLAYER_STR or String(p_owner[1]) != warehouse.owner_id:
+			return _fail_dict(ERR_VALUE)
+	elif warehouse.owner_type == Warehouse.OwnerType.TRADER:
+		if p_otype != ACCT_TRADER_STR or String(p_owner[1]) != warehouse.owner_id:
 			return _fail_dict(ERR_VALUE)
 	elif CITY_SIDE_OWNER_TYPES.find(p_otype) < 0:
 		return _fail_dict(ERR_VALUE)

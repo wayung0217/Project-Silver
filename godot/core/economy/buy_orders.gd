@@ -50,6 +50,7 @@ const ALLOWED_OWNER_TYPES: PackedStringArray = [
 	"city_treasury",
 	"gov",
 	"player",
+	"trader",
 	"dockyard",
 ]
 
@@ -819,7 +820,7 @@ func execute_fleet_delivery_to_order(
 
 	var buyer_nature: int = (
 		Ledger.ExpenseNature.ACTIVE
-		if buyer_type == Ledger.AccountType.PLAYER
+		if (buyer_type == Ledger.AccountType.PLAYER or buyer_type == Ledger.AccountType.TRADER)
 		else Ledger.ExpenseNature.PASSIVE
 	)
 	var seller_idx: int = fleet.owner_account_idx
@@ -992,6 +993,7 @@ func execute_fleet_delivery(
 	var receipts: Array = []
 	var all_events: Array = []
 	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var gov_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV]
 
 	for order in ordered:
@@ -1000,8 +1002,12 @@ func execute_fleet_delivery(
 		var deliver_raw: int = mini(remaining_raw, order["remaining_qty_raw"])
 		var owner_ref: Array = order["owner_account"]
 		var ot_str: String = String(owner_ref[ACCT_TYPE_POS])
-		if ot_str == player_type_str or ot_str == gov_type_str:
-			var b_type: int = Ledger.AccountType.PLAYER if ot_str == player_type_str else Ledger.AccountType.GOV
+		if ot_str == player_type_str or ot_str == trader_type_str or ot_str == gov_type_str:
+			var b_type: int = (
+				Ledger.AccountType.PLAYER
+				if ot_str == player_type_str
+				else (Ledger.AccountType.TRADER if ot_str == trader_type_str else Ledger.AccountType.GOV)
+			)
 			var buyer_idx: int = market.ledger.find_account(b_type, owner_ref[ACCT_ENTITY_POS])
 			if buyer_idx < 0:
 				Int128Math._fail(ERR_KEY)

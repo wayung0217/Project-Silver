@@ -45,6 +45,10 @@ def _is_city_side_account(account: AccountId) -> bool:
     )
 
 
+def _is_private_merchant_account(account: AccountId) -> bool:
+    return account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+
+
 class HousingZoneRing(str, Enum):
     """城內三圈住宅地段圈層（economy_v9.md §2）。"""
 
@@ -481,9 +485,9 @@ class ConstructionManager:
     def _validate_owner_and_warehouse(
         self, owner_account: AccountId, owner_warehouse: Warehouse, ledger: Ledger
     ) -> None:
-        if not (_is_city_side_account(owner_account) or owner_account.account_type is AccountType.PLAYER):
+        if not (_is_city_side_account(owner_account) or _is_private_merchant_account(owner_account)):
             raise ValueError(
-                "Construction owner must be CITY, CITY_LORD, CITY_TREASURY, or PLAYER, "
+                "Construction owner must be CITY, CITY_LORD, CITY_TREASURY, PLAYER, or TRADER, "
                 f"got {owner_account.account_type.value}"
             )
         wid = owner_warehouse.warehouse_id
@@ -497,13 +501,19 @@ class ConstructionManager:
                     f"City-side construction requires CITY warehouse, got {wid.owner_type.value}"
                 )
         else:
-            if wid.owner_type is not WarehouseOwnerType.PLAYER:
+            expected_wh_type = (
+                WarehouseOwnerType.PLAYER
+                if owner_account.account_type is AccountType.PLAYER
+                else WarehouseOwnerType.TRADER
+            )
+            if wid.owner_type is not expected_wh_type:
                 raise ValueError(
-                    f"PLAYER construction requires PLAYER warehouse, got {wid.owner_type.value}"
+                    f"{owner_account.account_type.value.upper()} construction requires "
+                    f"{expected_wh_type.value.upper()} warehouse, got {wid.owner_type.value}"
                 )
             if wid.owner_id != owner_account.entity_id:
                 raise ValueError(
-                    f"Player warehouse owner {wid.owner_id!r} != owner_account {owner_account.entity_id!r}"
+                    f"Merchant warehouse owner {wid.owner_id!r} != owner_account {owner_account.entity_id!r}"
                 )
         if owner_warehouse.qty_scale != self._qty_scale:
             raise ValueError(
@@ -617,7 +627,7 @@ class ConstructionManager:
 
         nature = (
             ExpenseNature.ACTIVE
-            if owner_account.account_type is AccountType.PLAYER
+            if _is_private_merchant_account(owner_account)
             else ExpenseNature.PASSIVE
         )
         ledger.transfer(

@@ -544,6 +544,8 @@ def _inventory_value_by_account(world: MultiCityWorld) -> dict[AccountId, int]:
         wid = wh.warehouse_id
         if wid.owner_type is WarehouseOwnerType.CITY:
             acct = city_accounts[wid.city_id]
+        elif wid.owner_type is WarehouseOwnerType.TRADER:
+            acct = AccountId(AccountType.TRADER, wid.owner_id)
         else:
             acct = AccountId(AccountType.PLAYER, wid.owner_id)
         totals[acct] = (

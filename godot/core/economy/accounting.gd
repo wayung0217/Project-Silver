@@ -11,6 +11,7 @@ const BigInt = preload("res://core/num/big_int.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
 
 ## 百分比乘數（用途：將比率轉為百分點；單位：%；來源：accounting.py L36 規格已定）。
 const PERCENT_MULTIPLIER: int = 100
@@ -978,13 +979,16 @@ func _inventory_value_by_account(ctx: Dictionary) -> Dictionary:
 		var wh: Object = wh_v as Object
 		var o_type: int = int(wh.get("owner_type"))
 		var acct_key: String = ""
-		if o_type == 0:
+		if o_type == Warehouse.OwnerType.CITY:
 			var cid: String = String(wh.get("city_id"))
 			if city_accounts.has(cid):
 				var cp: Dictionary = _parse_acct_ref(city_accounts[cid])
 				acct_key = cp.get("key", "%s%s%s" % [ACCT_CITY, KEY_SEP, cid])
 			else:
 				acct_key = "%s%s%s" % [ACCT_CITY, KEY_SEP, cid]
+		elif o_type == Warehouse.OwnerType.TRADER:
+			var tid: String = String(wh.get("owner_id"))
+			acct_key = "%s%s%s" % [ACCT_TRADER, KEY_SEP, tid]
 		else:
 			var oid: String = String(wh.get("owner_id"))
 			acct_key = "%s%s%s" % [ACCT_PLAYER, KEY_SEP, oid]

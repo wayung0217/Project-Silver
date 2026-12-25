@@ -1283,15 +1283,44 @@ static func _get_ticks_per_day(world_ref: Object) -> int:
 	return DEFAULT_TICKS_PER_DAY
 
 
-static func _is_player_owner_ref(owner_ref: Variant, player_id: String) -> bool:
+static func _is_player_owner_ref(owner_ref: Variant, owner_id: String, owner_type_str: String = "player") -> bool:
 	if owner_ref is Array:
 		var arr: Array = owner_ref as Array
 		if arr.size() >= 2:
-			return String(arr[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(arr[1]) == player_id
+			return String(arr[0]) == owner_type_str and String(arr[1]) == owner_id
 	return false
 
 
-static func _workshop_daily_need_raw_bf(world_ref: Object, port_id: String, player_id: String, good_id: String) -> Array:
+static func _resolve_merchant_warehouse(world_ref: Object, port_id: String, owner_id: String, owner_type_str: String = "player") -> Variant:
+	if world_ref == null or port_id.is_empty() or owner_id.is_empty():
+		return null
+	if owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		if world_ref.has_method("get_player_warehouse"):
+			return world_ref.call("get_player_warehouse", port_id, owner_id)
+	elif world_ref.has_method("get_merchant_warehouse"):
+		return world_ref.call("get_merchant_warehouse", port_id, owner_id)
+	if world_ref.has_method("get_city"):
+		var cs: Variant = world_ref.call("get_city", port_id)
+		if cs is Object and (cs as Object).has_method("warehouse_registry"):
+			var reg: Variant = (cs as Object).call("warehouse_registry")
+			if reg is Object and (reg as Object).has_method("get_warehouse"):
+				var wh_type: int = (
+					Warehouse.OwnerType.PLAYER
+					if owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+					else (Warehouse.OwnerType.TRADER if owner_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER] else -1)
+				)
+				if wh_type >= 0:
+					var prev_err: String = Int128Math.take_error()
+					var wh_v: Variant = (reg as Object).call("get_warehouse", wh_type, port_id, owner_id)
+					var err_now: String = Int128Math.take_error()
+					if not prev_err.is_empty():
+						Int128Math._fail(prev_err)
+					if err_now.is_empty() and wh_v != null:
+						return wh_v
+	return null
+
+
+static func _workshop_daily_need_raw_bf(world_ref: Object, port_id: String, player_id: String, good_id: String, owner_type_str: String = "player") -> Array:
 	if world_ref == null or port_id.is_empty() or player_id.is_empty() or good_id.is_empty():
 		return BigFrac.zero()
 	if not world_ref.has_method("get_city"):
@@ -1306,7 +1335,7 @@ static func _workshop_daily_need_raw_bf(world_ref: Object, port_id: String, play
 			continue
 		var ws: Object = ws_v as Object
 		var owner_v: Variant = ws.get("owner_account")
-		if not _is_player_owner_ref(owner_v, player_id):
+		if not _is_player_owner_ref(owner_v, player_id, owner_type_str):
 			continue
 		if bool(ws.get("is_mothballed")):
 			continue
@@ -1333,19 +1362,19 @@ static func _workshop_daily_need_raw_bf(world_ref: Object, port_id: String, play
 	return total
 
 
-static func _has_live_player_presence(world_ref: Object, cur_port_id: String, dst_port_id: String, player_id: String) -> bool:
+static func _has_live_player_presence(world_ref: Object, cur_port_id: String, dst_port_id: String, player_id: String, owner_type_str: String = "player") -> bool:
 	if dst_port_id == cur_port_id:
 		return true
 	if world_ref == null or player_id.is_empty():
 		return false
-	if world_ref.has_method("get_player_warehouse") and world_ref.call("get_player_warehouse", dst_port_id, player_id) != null:
+	if _resolve_merchant_warehouse(world_ref, dst_port_id, player_id, owner_type_str) != null:
 		return true
 	if world_ref.has_method("fleet_registry"):
 		var reg: Object = world_ref.call("fleet_registry") as Object
 		if reg != null and reg.has_method("docked_fleets_at_port"):
 			var docked: Array = reg.call("docked_fleets_at_port", dst_port_id) as Array
 			for fl_v in docked:
-				if fl_v is Object and _is_player_owner_ref((fl_v as Object).get("owner_account_ref"), player_id):
+				if fl_v is Object and _is_player_owner_ref((fl_v as Object).get("owner_account_ref"), player_id, owner_type_str):
 					return true
 	return false
 
@@ -1430,9 +1459,10 @@ static func _query_known_market_view(
 		player_id: String,
 		good_id: String,
 		qty_scale: int,
-		fallback_market: Market = null) -> Dictionary:
+		fallback_market: Market = null,
+		owner_type_str: String = "player") -> Dictionary:
 	## 嚴守三級非全知情報迷霧查詢公開市場視圖。observed_tick == 0 絕不讀取真實城市資料。
-	if _has_live_player_presence(world_ref, cur_port_id, dst_port_id, player_id):
+	if _has_live_player_presence(world_ref, cur_port_id, dst_port_id, player_id, owner_type_str):
 		var mkt: Market = null
 		if dst_port_id == cur_port_id and fallback_market != null:
 			mkt = fallback_market
@@ -1451,9 +1481,11 @@ static func _query_known_market_view(
 			var spot_bf: Variant = null if raw_sp.is_empty() else BigFrac.make(raw_sp[NUM], raw_sp[DEN])
 			var tax_rate_bf: Array = BigFrac.zero()
 			if mkt.ledger != null:
-				var p_idx: int = mkt.ledger.find_account(Ledger.AccountType.PLAYER, player_id)
-				if p_idx >= 0:
-					tax_rate_bf = BigFrac.from_int_frac(mkt.effective_trade_tax_rate(p_idx))
+				var owner_type_enum: int = Ledger.ACCOUNT_TYPE_VALUES.find(owner_type_str)
+				if owner_type_enum >= 0:
+					var o_idx: int = mkt.ledger.find_account(owner_type_enum, player_id)
+					if o_idx >= 0:
+						tax_rate_bf = BigFrac.from_int_frac(mkt.effective_trade_tax_rate(o_idx))
 			return {
 				"known": true,
 				"tier": "live",
@@ -1469,8 +1501,8 @@ static func _query_known_market_view(
 	if world_ref != null and not player_id.is_empty() and world_ref.has_method("intel_sync_hook"):
 		var hook: Object = world_ref.call("intel_sync_hook") as Object
 		if hook != null and hook.has_method("owner_ledger_snapshot"):
-			var p_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER], player_id]
-			var snaps_v: Variant = hook.call("owner_ledger_snapshot", p_ref)
+			var o_ref: Array = [owner_type_str, player_id]
+			var snaps_v: Variant = hook.call("owner_ledger_snapshot", o_ref)
 			if snaps_v is Dictionary:
 				var snap_v: Variant = (snaps_v as Dictionary).get(dst_port_id, null)
 				if snap_v is Object and int((snap_v as Object).get("observed_tick")) > 0:
@@ -1511,8 +1543,9 @@ static func _compute_unload_target_info(
 		good_id: String,
 		target_stock_raw: int,
 		qty_scale: int,
-		rules: Dictionary) -> Dictionary:
-	var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, dst_port_id, player_id, good_id)
+		rules: Dictionary,
+		owner_type_str: String = "player") -> Dictionary:
+	var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, dst_port_id, player_id, good_id, owner_type_str)
 	if BigFrac.sign_of(ws_daily_bf) > 0:
 		var days: int = maxi(0, int(rules["workshop_unload_target_days"]))
 		var ws_tgt: int = BigFrac.ceil_int(BigFrac.mul(ws_daily_bf, BigFrac.from_int(days)))
@@ -1529,12 +1562,13 @@ static func _get_player_wh_qty_raw(
 		player_id: String,
 		good_id: String,
 		fallback_wh: Variant,
-		fallback_port_id: String) -> int:
+		fallback_port_id: String,
+		owner_type_str: String = "player") -> int:
 	var wh: Variant = null
 	if port_id == fallback_port_id and fallback_wh != null:
 		wh = fallback_wh
-	elif world_ref != null and not player_id.is_empty() and world_ref.has_method("get_player_warehouse"):
-		wh = world_ref.call("get_player_warehouse", port_id, player_id)
+	else:
+		wh = _resolve_merchant_warehouse(world_ref, port_id, player_id, owner_type_str)
 	if wh == null:
 		return 0
 	return int((wh as Warehouse).quantity_of(good_id))
@@ -1547,7 +1581,8 @@ static func _compute_reserved_for_warehouse(
 		world_ref: Object,
 		player_id: String,
 		rules: Dictionary,
-		cur_wh: Variant) -> Dictionary:
+		cur_wh: Variant,
+		owner_type_str: String = "player") -> Dictionary:
 	var stops: Array = auto_route.stops()
 	var n: int = stops.size()
 	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
@@ -1581,8 +1616,8 @@ static func _compute_reserved_for_warehouse(
 					var tgt_ov: int = int(act.get("target_stock_raw", 0))
 					if tgt_ov <= 0 and fill_v != null:
 						tgt_ov = int(fill_v)
-					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules)
-					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, gid, cur_wh, cur_pid)
+					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules, owner_type_str)
+					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, gid, cur_wh, cur_pid, owner_type_str)
 					var gap: int = maxi(0, int(t_info["target_raw"]) - dst_wh_raw)
 					reserved[gid] = mini(in_hold_raw, int(reserved.get(gid, 0)) + gap)
 		for a_v in acts:
@@ -1606,7 +1641,8 @@ static func _compute_downstream_auto_need(
 		per_good_spaces: Variant,
 		default_good_cargo_space: Variant,
 		origin_market: Market,
-		cur_wh: Variant) -> Dictionary:
+		cur_wh: Variant,
+		owner_type_str: String = "player") -> Dictionary:
 	var stops: Array = auto_route.stops()
 	var n: int = stops.size()
 	var src_pid: String = String((stops[stop_idx] as Dictionary)["port_id"])
@@ -1616,7 +1652,7 @@ static func _compute_downstream_auto_need(
 	var unit_sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(good_id, per_good_spaces, default_good_cargo_space)
 	var unit_bf: Array = BigFrac.from_int_frac(unit_sp) if not unit_sp.is_empty() else BigFrac.one()
 
-	var src_view: Dictionary = _query_known_market_view(world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market)
+	var src_view: Dictionary = _query_known_market_view(world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market, owner_type_str)
 	var src_buy_px_bf: Variant = null
 	var src_tax_bf: Array = BigFrac.zero()
 	if bool(src_view.get("known", false)):
@@ -1663,7 +1699,7 @@ static func _compute_downstream_auto_need(
 		if dst_pid == src_pid:
 			return
 		var v: Dictionary = _query_known_market_view(
-			world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market
+			world_ref, cur_port_id, dst_pid, player_id, good_id, qty_scale, origin_market, owner_type_str
 		)
 		if not bool(v.get("known", false)):
 			acc["seen_fog"] = true
@@ -1720,18 +1756,18 @@ static func _compute_downstream_auto_need(
 				var m_str: String = String(act.get("mode", ACTION_MODE_LEGACY))
 				if m_str == ACTION_MODE_FIXED:
 					gap_w = _effective_fixed_qty_raw(act)
-					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id)) > 0
+					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id, owner_type_str)) > 0
 				elif m_str == ACTION_MODE_FULL:
 					var cap_bf: Array = BigFrac.from_int_frac(fleet.total_cargo_capacity)
 					gap_w = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(cap_bf, unit_bf), BigFrac.from_int(qty_scale)))
-					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id)) > 0
+					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id, owner_type_str)) > 0
 				else:
 					var tgt_ov: int = int(act.get("target_stock_raw", 0))
 					if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
 						tgt_ov = int(act["fill_up_to_qty_raw"])
-					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, good_id, tgt_ov, qty_scale, rules)
+					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, good_id, tgt_ov, qty_scale, rules, owner_type_str)
 					has_ws = bool(t_info["has_workshop"])
-					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, good_id, cur_wh, cur_port_id)
+					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, good_id, cur_wh, cur_port_id, owner_type_str)
 					gap_w = maxi(0, int(t_info["target_raw"]) - dst_wh_raw)
 				acc["wh_part_raw"] = int(acc["wh_part_raw"]) + gap_w
 				if has_ws and gap_w > 0:
@@ -1840,7 +1876,8 @@ static func _compute_expected_freed_slots(
 		per_good_spaces: Variant,
 		default_good_cargo_space: Variant,
 		origin_market: Market,
-		cur_wh: Variant) -> int:
+		cur_wh: Variant,
+		owner_type_str: String = "player") -> int:
 	var stops: Array = auto_route.stops()
 	var n: int = stops.size()
 	var next_buy_step: int = 0
@@ -1869,7 +1906,7 @@ static func _compute_expected_freed_slots(
 		var st: Dictionary = stops[idx2] as Dictionary
 		var dst_pid: String = String(st["port_id"])
 		var acts: Array = st.get("actions", []) as Array
-		var reserved_at_stop: Dictionary = _compute_reserved_for_warehouse(auto_route, idx2, fleet, world_ref, player_id, rules, cur_wh)
+		var reserved_at_stop: Dictionary = _compute_reserved_for_warehouse(auto_route, idx2, fleet, world_ref, player_id, rules, cur_wh, owner_type_str)
 		for a_v in acts:
 			var act: Dictionary = a_v as Dictionary
 			if String(act["action_type"]) != ACTION_UNLOAD_TO_WAREHOUSE:
@@ -1881,8 +1918,8 @@ static func _compute_expected_freed_slots(
 			var wh_obj: Variant = null
 			if dst_pid == cur_pid and cur_wh != null:
 				wh_obj = cur_wh
-			elif world_ref != null and world_ref.has_method("get_player_warehouse"):
-				wh_obj = world_ref.call("get_player_warehouse", dst_pid, player_id)
+			else:
+				wh_obj = _resolve_merchant_warehouse(world_ref, dst_pid, player_id, owner_type_str)
 			if wh_obj == null:
 				continue
 			var freed: int = 0
@@ -1895,7 +1932,7 @@ static func _compute_expected_freed_slots(
 				var tgt_ov: int = int(act.get("target_stock_raw", 0))
 				if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
 					tgt_ov = int(act["fill_up_to_qty_raw"])
-				var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules)
+				var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules, owner_type_str)
 				var dst_wh_raw: int = int((wh_obj as Warehouse).quantity_of(gid))
 				freed = mini(avail, maxi(0, int(t_info["target_raw"]) - dst_wh_raw))
 			if freed > 0:
@@ -1915,7 +1952,7 @@ static func _compute_expected_freed_slots(
 			var avail2: int = maxi(0, avail_h - res_raw)
 			if avail2 <= 0:
 				continue
-			var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, gid2, qty_scale, origin_market)
+			var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, gid2, qty_scale, origin_market, owner_type_str)
 			if not bool(v.get("known", false)):
 				continue
 			var m_s2: String = String(act2.get("mode", ACTION_MODE_LEGACY))
@@ -1951,7 +1988,8 @@ static func _find_better_lookahead_sell_port(
 		player_id: String,
 		rules: Dictionary,
 		per_good_spaces: Variant,
-		default_good_cargo_space: Variant) -> Dictionary:
+		default_good_cargo_space: Variant,
+		owner_type_str: String = "player") -> Dictionary:
 	var stops: Array = auto_route.stops()
 	var n: int = stops.size()
 	var max_look: int = mini(maxi(0, int(rules["sell_hold_lookahead_max_stops"])), n - 1)
@@ -1961,7 +1999,7 @@ static func _find_better_lookahead_sell_port(
 	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
 	var cur_pid: String = String((stops[cur_stop_idx] as Dictionary)["port_id"])
 
-	var cur_view: Dictionary = _query_known_market_view(world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market)
+	var cur_view: Dictionary = _query_known_market_view(world_ref, cur_pid, cur_pid, player_id, good_id, qty_scale, market, owner_type_str)
 	if not bool(cur_view.get("known", false)) or cur_view.get("spot_price_bf", null) == null:
 		return {"port_id": "", "gain_pct": 0}
 	var cur_tax_bf: Array = cur_view.get("tax_rate_bf", BigFrac.zero()) as Array
@@ -1991,7 +2029,7 @@ static func _find_better_lookahead_sell_port(
 				break
 		if not has_sell:
 			continue
-		var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market)
+		var v: Dictionary = _query_known_market_view(world_ref, cur_pid, dst_pid, player_id, good_id, qty_scale, market, owner_type_str)
 		if not bool(v.get("known", false)) or bool(v.get("is_specialty", false)):
 			continue
 		var daily_bf: Array = v.get("daily_bf", BigFrac.zero()) as Array
@@ -2041,13 +2079,14 @@ static func compute_stop_plan(
 	var rules: Dictionary = resolve_auto_route_rules(rules_override) if rules_override != null else _get_world_auto_route_rules(world_ref)
 	var qty_scale: int = int(fleet.cargo_hold.qty_scale)
 	var player_id: String = String(fleet.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+	var owner_type_str: String = String(fleet.owner_account_ref[Fleet.ACCT_TYPE_POS])
 	var stops: Array = auto_route.stops()
 	var n: int = stops.size()
 	var stop: Dictionary = stops[stop_index] as Dictionary
 	var cur_pid: String = String(stop["port_id"])
 	var stop_actions: Array = stop.get("actions", []) as Array
 
-	var reserved: Dictionary = _compute_reserved_for_warehouse(auto_route, stop_index, fleet, world_ref, player_id, rules, player_warehouse)
+	var reserved: Dictionary = _compute_reserved_for_warehouse(auto_route, stop_index, fleet, world_ref, player_id, rules, player_warehouse, owner_type_str)
 	var total_slots: int = BigFrac.floor_int(BigFrac.from_int_frac(fleet.total_cargo_capacity))
 	var rem_bf: Array = fleet.remaining_cargo_space_big(per_good_spaces, default_good_cargo_space)
 	var rem_slots_now: int = 0 if rem_bf.is_empty() else maxi(0, BigFrac.floor_int(rem_bf))
@@ -2071,7 +2110,8 @@ static func compute_stop_plan(
 					auto_route, s_i, gid, at, cur_pid, fleet, world_ref, player_id, rules,
 					per_good_spaces, default_good_cargo_space,
 					market if s_i == stop_index else null,
-					player_warehouse
+					player_warehouse,
+					owner_type_str
 				)
 				var need_raw: int = int(dn["need_raw"])
 				var ws_gap_raw: int = int(dn["ws_gap_raw"])
@@ -2131,7 +2171,7 @@ static func compute_stop_plan(
 			downstream_need_slots += int(stop_demand_slots.get(int(os_v), 0))
 		expected_freed_slots = _compute_expected_freed_slots(
 			auto_route, stop_index, stop_demand_slots, fleet, world_ref, player_id, rules,
-			per_good_spaces, default_good_cargo_space, market, player_warehouse
+			per_good_spaces, default_good_cargo_space, market, player_warehouse, owner_type_str
 		)
 		effective_reserve_slots = maxi(0, mini(downstream_need_slots, max_reserve_cap) - expected_freed_slots)
 		cur_stop_auto_slot_cap = mini(rem_slots_now, maxi(0, usable_slots - held_over_slots - effective_reserve_slots))
@@ -2200,7 +2240,7 @@ static func compute_stop_plan(
 				if at2 == ACTION_LOAD_FROM_WAREHOUSE:
 					if player_warehouse != null:
 						var wh_raw_e: int = int((player_warehouse as Warehouse).quantity_of(gid2))
-						var ws_daily_e: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid2)
+						var ws_daily_e: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid2, owner_type_str)
 						var eff_days_e: int = int(act2.get("safety_days", 0))
 						if eff_days_e <= 0:
 							eff_days_e = int(rules["workshop_keep_safety_days"])
@@ -2239,7 +2279,7 @@ static func compute_stop_plan(
 		var unit_sp: PackedInt64Array = CargoHold.resolve_good_cargo_space(gid, per_good_spaces, default_good_cargo_space)
 		var unit_bf: Array = BigFrac.from_int_frac(unit_sp) if not unit_sp.is_empty() else BigFrac.one()
 		var in_hold_raw: int = int(fleet.cargo_hold.quantity_of(gid))
-		var wh_raw: int = _get_player_wh_qty_raw(world_ref, cur_pid, player_id, gid, player_warehouse, cur_pid)
+		var wh_raw: int = _get_player_wh_qty_raw(world_ref, cur_pid, player_id, gid, player_warehouse, cur_pid, owner_type_str)
 
 		var est_raw: int = 0
 		var keep_floor_raw: int = int(act.get("keep_floor_qty_raw", 0)) if act.get("keep_floor_qty_raw", null) != null else 0
@@ -2269,7 +2309,7 @@ static func compute_stop_plan(
 				var tgt_ov: int = int(act.get("target_stock_raw", 0))
 				if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
 					tgt_ov = int(act["fill_up_to_qty_raw"])
-				var t_info: Dictionary = _compute_unload_target_info(world_ref, cur_pid, player_id, gid, tgt_ov, qty_scale, rules)
+				var t_info: Dictionary = _compute_unload_target_info(world_ref, cur_pid, player_id, gid, tgt_ov, qty_scale, rules, owner_type_str)
 				target_raw = int(t_info["target_raw"])
 				est_raw = mini(in_hold_raw, maxi(0, target_raw - wh_raw))
 				var tgt_u: int = (target_raw + qty_scale - 1) / qty_scale
@@ -2297,7 +2337,7 @@ static func compute_stop_plan(
 					if market != null and act.get("price_limit", null) == null and avail_sell > 0:
 						var hold_info: Dictionary = _find_better_lookahead_sell_port(
 							auto_route, stop_index, gid, market, fleet, world_ref, player_id, rules,
-							per_good_spaces, default_good_cargo_space
+							per_good_spaces, default_good_cargo_space, owner_type_str
 						)
 						var h_pid: String = String(hold_info["port_id"])
 						if not h_pid.is_empty():
@@ -2326,7 +2366,7 @@ static func compute_stop_plan(
 						else:
 							reason_zh = "依保本底線與市場吸收上限動態賣出"
 		elif atype == ACTION_LOAD_FROM_WAREHOUSE:
-			var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid)
+			var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid, owner_type_str)
 			var eff_days: int = int(act.get("safety_days", 0))
 			if eff_days <= 0:
 				eff_days = int(rules["workshop_keep_safety_days"])
@@ -2443,7 +2483,9 @@ static func execute_player_auto_route_at_port(
 		tavern_manager: Object = null) -> Dictionary:
 	Int128Math.clear_error()
 	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
-	if fleet.owner_account_ref[Fleet.ACCT_TYPE_POS] != player_type_str:
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var fleet_owner_type_str: String = String(fleet.owner_account_ref[Fleet.ACCT_TYPE_POS])
+	if fleet_owner_type_str != player_type_str and fleet_owner_type_str != trader_type_str:
 		Int128Math._fail(ERR_OWNERSHIP)
 		return {"ok": false, "records": [], "next_port_id": null, "accounting_events": []}
 	if not auto_route.enabled():
@@ -2483,6 +2525,7 @@ static func execute_player_auto_route_at_port(
 
 	var reserve_floor_raw: int = maxi(0, auto_route.account_cash_reserve_floor_raw())
 	var records: Array = []
+	var sold_goods_this_call: Dictionary = {}
 	var run_action: Callable = func(
 			action: Dictionary,
 			plan_v: Variant = null,
@@ -2494,6 +2537,9 @@ static func execute_player_auto_route_at_port(
 		var plan: Dictionary = plan_v as Dictionary if plan_v is Dictionary else {}
 		var has_plan: bool = plan_v is Dictionary
 		if atype == ACTION_BUY_FROM_MARKET:
+			if sold_goods_this_call.has(gid):
+				records.append(_make_record(port_id, atype, gid, 0, 0))
+				return true
 			var max_space_raw: int = max_loadable_units_raw(fleet, gid, per_good_spaces, default_good_cargo_space)
 			if max_space_raw < 0:
 				return false
@@ -2570,6 +2616,8 @@ static func execute_player_auto_route_at_port(
 					return false
 				all_events.append_array(sud.get("accounting_events", []))
 				var exec_q: int = int(sud["executed_qty_raw"])
+				if exec_q > 0:
+					sold_goods_this_call[gid] = true
 				auto_route.record_loop_trade_qty(exec_q)
 				records.append(_make_record(port_id, atype, gid, exec_q, sud["net_cash_delta_raw"]))
 			else:
@@ -2582,6 +2630,7 @@ static func execute_player_auto_route_at_port(
 					if rcpt_s.is_empty():
 						return false
 					all_events.append_array(rcpt_s.get("accounting_events", []))
+					sold_goods_this_call[gid] = true
 					auto_route.record_loop_trade_qty(cap_s)
 					records.append(_make_record(port_id, atype, gid, cap_s, (rcpt_s["quote"] as Dictionary)["net_cash_delta_raw"]))
 				else:
@@ -2777,3 +2826,29 @@ static func execute_player_auto_route_at_port(
 					return {"ok": true, "records": records, "next_port_id": null, "accounting_events": all_events}
 			next_port = auto_route.advance_to_next_stop()
 	return {"ok": true, "records": records, "next_port_id": next_port, "accounting_events": all_events}
+
+
+## 商號通用自動循環航線別名（向後相容既有 RouteController 與 execute_player_auto_route_at_port）。
+const MerchantAutoRoute = RouteController
+
+
+static func execute_merchant_auto_route_at_port(
+		fleet: Variant,
+		auto_route: RouteController,
+		market: Market,
+		merchant_warehouse: Variant,
+		ledger: Ledger,
+		round_index: int,
+		current_tick: int,
+		port_min_stay_ticks: int,
+		per_good_spaces: Variant = null,
+		default_good_cargo_space: Variant = [1, 1],
+		sell_unified: Callable = Callable(),
+		hull_repair_manager: HullRepairManager = null,
+		world_ref: Object = null,
+		tavern_manager: Object = null) -> Dictionary:
+	return execute_player_auto_route_at_port(
+		fleet, auto_route, market, merchant_warehouse, ledger, round_index, current_tick,
+		port_min_stay_ticks, per_good_spaces, default_good_cargo_space, sell_unified,
+		hull_repair_manager, world_ref, tavern_manager
+	)
