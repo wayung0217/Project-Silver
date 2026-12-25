@@ -1129,6 +1129,9 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_TREASURY_TRIBUTE:
 		record_treasury_tribute(ev["treasury_account"], ev["gov_account"], int(ev["amount_raw"]))
 		return {"ok": true}
+	if kind == "record_land_rent_transfer":
+		record_land_rent_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		return {"ok": true}
 	if kind == EVENT_SAILOR_RECRUITMENT:
 		record_sailor_recruitment(ev["owner_account"], String(ev["fleet_id"]), int(ev["amount_raw"]))
 		return {"ok": true}
@@ -1308,6 +1311,23 @@ func record_treasury_tribute(
 		return
 	_acct_bucket_parsed(_parse_acct_ref(treasury_account)).non_operating_expense_raw += amount_raw
 	_acct_bucket_parsed(_parse_acct_ref(gov_account)).non_operating_net_raw += amount_raw
+
+
+func record_land_rent_transfer(
+		payer_account: Variant,
+		recipient_account: Variant,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var payer_p: Dictionary = _parse_acct_ref(payer_account)
+	var recp_p: Dictionary = _parse_acct_ref(recipient_account)
+	if payer_p["type"] != ACCT_MARS_POOL:
+		_acct_bucket_parsed(payer_p).land_rent_raw += amount_raw
+		var nf_lr: Variant = _non_fleet_bucket_parsed(payer_p)
+		if nf_lr != null:
+			(nf_lr as PnLBucket).land_rent_raw += amount_raw
+	if recp_p["type"] != ACCT_MARS_POOL:
+		_acct_bucket_parsed(recp_p).land_rent_income_raw += amount_raw
 
 
 func _apply_transfer_income(revenue_transfers: Array, is_repair: bool) -> void:

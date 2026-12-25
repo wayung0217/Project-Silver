@@ -49,16 +49,27 @@ class StartingPreset:
 @dataclass(frozen=True)
 class RivalTycoonConfig:
     enabled: bool = True
+    director_enabled: bool = True
     fleet_review_interval_days: int = 30
+    industrial_review_interval_days: int = 15
+    liner_review_interval_days: int = 45
     add_ship_min_load_ratio: Fraction = Fraction(68, 100)
     priority_expand_fleet_max_ships: int = 3
     max_orders_per_review: int = 2
     max_ships_per_fleet: int = 5
     max_fleets_general: int = 5
-    max_fleets_wealthy: int = 6
+    max_fleets_wealthy: int = 8
+    max_warehouses_general: int = 4
+    max_warehouses_wealthy: int = 7
+    max_industrial_liner_fleets_general: int = 1
+    max_industrial_liner_fleets_wealthy: int = 2
     wealthy_cash_threshold: Fraction = Fraction(120000, 1)
     new_fleet_min_retained_surplus: Fraction = Fraction(18000, 1)
     working_capital_reserve: Fraction = Fraction(15000, 1)
+    working_capital_per_ship: Fraction = Fraction(2500, 1)
+    warehouse_establish_fee: Fraction = Fraction(5000, 1)
+    housing_trigger_occupancy_ratio: Fraction = Fraction(85, 100)
+    zombie_idle_days_threshold: int = 30
     diversity_unowned_bonus_bps: int = 2500
     default_rival_count: int = 12
     default_rival_starting_preset_id: str = "humble"
@@ -118,7 +129,12 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
 
     return RivalTycoonConfig(
         enabled=bool(raw.get("enabled", True)),
+        director_enabled=bool(raw.get("director_enabled", True)),
         fleet_review_interval_days=max(1, int(raw.get("fleet_review_interval_days", 30))),
+        industrial_review_interval_days=max(
+            1, int(raw.get("industrial_review_interval_days", 15))
+        ),
+        liner_review_interval_days=max(1, int(raw.get("liner_review_interval_days", 45))),
         add_ship_min_load_ratio=Fraction(str(raw.get("add_ship_min_load_ratio", "0.68"))),
         priority_expand_fleet_max_ships=max(
             1, int(raw.get("priority_expand_fleet_max_ships", 3))
@@ -126,12 +142,30 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         max_orders_per_review=max(1, int(raw.get("max_orders_per_review", 2))),
         max_ships_per_fleet=max(1, int(raw.get("max_ships_per_fleet", 5))),
         max_fleets_general=max(1, int(raw.get("max_fleets_general", 5))),
-        max_fleets_wealthy=max(1, int(raw.get("max_fleets_wealthy", 6))),
+        max_fleets_wealthy=max(1, int(raw.get("max_fleets_wealthy", 8))),
+        max_warehouses_general=max(1, int(raw.get("max_warehouses_general", 4))),
+        max_warehouses_wealthy=max(1, int(raw.get("max_warehouses_wealthy", 7))),
+        max_industrial_liner_fleets_general=max(
+            0, int(raw.get("max_industrial_liner_fleets_general", 1))
+        ),
+        max_industrial_liner_fleets_wealthy=max(
+            0, int(raw.get("max_industrial_liner_fleets_wealthy", 2))
+        ),
         wealthy_cash_threshold=Fraction(str(raw.get("wealthy_cash_threshold", "120000"))),
         new_fleet_min_retained_surplus=Fraction(
             str(raw.get("new_fleet_min_retained_surplus", "18000"))
         ),
         working_capital_reserve=Fraction(str(raw.get("working_capital_reserve", "15000"))),
+        working_capital_per_ship=Fraction(
+            str(raw.get("working_capital_per_ship", "2500"))
+        ),
+        warehouse_establish_fee=Fraction(
+            str(raw.get("warehouse_establish_fee", "5000"))
+        ),
+        housing_trigger_occupancy_ratio=Fraction(
+            str(raw.get("housing_trigger_occupancy_ratio", "0.85"))
+        ),
+        zombie_idle_days_threshold=max(1, int(raw.get("zombie_idle_days_threshold", 30))),
         diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
         default_rival_count=int(raw.get("default_rival_count", 12)),
         default_rival_starting_preset_id=str(
@@ -150,6 +184,64 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         starting_presets=presets,
         aggression_multipliers=aggs,
     )
+
+
+def compute_pending_construction_reserve(
+    world: MultiCityWorld, trader_id: str
+) -> Fraction:
+    """估算宿敵在全圖各港尚處於籌料階段之在建工地未付建材備用金（純精確 Fraction）。"""
+    from silver_sim.construction import ConstructionStatus
+
+    acct = AccountId(AccountType.TRADER, trader_id)
+    total = Fraction(0, 1)
+    qty_scale = world.config.qty_scale
+    cat = getattr(world, "rival_build_catalog", None)
+    base_prices = cat.base_prices if cat is not None else {}
+    for cid in world.list_city_ids():
+        sim = world.get_city(cid)
+        cm = sim.construction_manager
+        if cm is None:
+            continue
+        for proj in cm.list_projects():
+            if proj.status is not ConstructionStatus.GATHERING_MATERIALS:
+                continue
+            if proj.owner_account != acct:
+                continue
+            for gid, req_q in proj.required_materials.items():
+                del_raw = proj.delivered_of(gid, qty_scale).raw
+                rem_raw = max(0, req_q.raw - del_raw)
+                if rem_raw <= 0:
+                    continue
+                unit_px = base_prices.get(gid)
+                if unit_px is None:
+                    unit_px = sim.market.current_price(gid)
+                total += Fraction(rem_raw, qty_scale) * unit_px
+    return total
+
+
+def compute_rival_capital_guard(
+    world: MultiCityWorld,
+    trader_id: str,
+    config: RivalTycoonConfig,
+) -> tuple[Fraction, Fraction, Fraction]:
+    """三方周轉金硬護欄共用預算判定：回傳 `(cash, required_floor, available_budget)`。"""
+    acct = AccountId(AccountType.TRADER, trader_id)
+    cash = world.ledger.balance_of(acct).to_fraction()
+    active_ships = 0
+    for fl in world.fleet_registry.list_fleets():
+        if fl.owner_account == acct:
+            active_ships += len(fl.ships)
+    sb = world.shipbuilding_manager
+    pending_ships = sb.open_orders_for_owner_count(acct) if (sb is not None and sb.enabled) else 0
+    con_reserve = compute_pending_construction_reserve(world, trader_id)
+    per_ship = config.working_capital_per_ship
+    if per_ship > 0:
+        ship_floor = per_ship * Fraction(active_ships + pending_ships, 1)
+    else:
+        ship_floor = config.working_capital_reserve
+    required_floor = ship_floor + con_reserve
+    available = max(Fraction(0, 1), cash - required_floor)
+    return cash, required_floor, available
 
 
 def select_rivals_balanced(
@@ -663,20 +755,24 @@ class RivalFleetEvolver:
                 )
                 self._track_a_orders += 1
                 owned_types.add(st_id)
-                new_cash = world.ledger.balance_of(acct).to_fraction()
-                return True, new_cash, max(Fraction(0, 1), new_cash - reserve)
+                new_cash, new_floor, new_budget = compute_rival_capital_guard(
+                    world, tid, self._config
+                )
+                return True, new_cash, new_budget
             except Exception:
                 return False, cash_frac, budget_frac
 
+        director = getattr(world, "rival_tycoon_director", None)
         for tid in self.active_rival_ids:
+            if director is not None and director.is_investment_paused(tid):
+                continue
             acct = AccountId(AccountType.TRADER, tid)
             max_per_trader = sb.config.max_concurrent_orders_per_trader
             if sb.open_orders_for_owner_count(acct) >= max_per_trader:
                 continue
-            cash = world.ledger.balance_of(acct).to_fraction()
-            if cash <= reserve:
+            cash, reserve, budget = compute_rival_capital_guard(world, tid, self._config)
+            if budget <= 0:
                 continue
-            budget = cash - reserve
             trader_fleets = [
                 f for f in all_fleets if f.owner_account == acct
             ]
@@ -756,8 +852,9 @@ class RivalFleetEvolver:
                         self._last_new_fleet_day[tid] = day_index
                         owned_types.add(st_id)
                         orders_this_review += 1
-                        cash = world.ledger.balance_of(acct).to_fraction()
-                        budget = max(Fraction(0, 1), cash - reserve)
+                        cash, reserve, budget = compute_rival_capital_guard(
+                            world, tid, self._config
+                        )
                     except Exception:
                         pass
 

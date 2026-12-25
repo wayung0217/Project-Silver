@@ -2373,6 +2373,72 @@
       "unit": "銀兩（十進位字串）",
       "status": "規格已定",
       "source": "G26B"
+    },
+    "rival_tycoon.director_enabled": {
+      "purpose": "G27 宿敵實業大商號總管開關（開棧、建工坊與民宅、專線調度與防僵屍自癒）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_warehouses_general": {
+      "purpose": "區域豪商（一般檔）私家商棧上限（含母港）",
+      "unit": "座數（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_warehouses_wealthy": {
+      "purpose": "遠洋巨賈（巨賈檔）私家商棧上限（含母港）",
+      "unit": "座數（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_industrial_liner_fleets_general": {
+      "purpose": "區域豪商可掛載 MerchantAutoRoute 實業專線船隊上限",
+      "unit": "隊數（>= 0）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_industrial_liner_fleets_wealthy": {
+      "purpose": "遠洋巨賈可掛載 MerchantAutoRoute 實業專線船隊上限",
+      "unit": "隊數（>= 0）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.industrial_review_interval_days": {
+      "purpose": "宿敵實業置產（開棧、建廠、蓋民宅）定期評估間隔",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.liner_review_interval_days": {
+      "purpose": "宿敵實業專線 MerchantAutoRoute 績效複審間隔",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.working_capital_per_ship": {
+      "purpose": "三方周轉金硬護欄：每艘在役或已下單在建船必須保留之現金底線",
+      "unit": "銀兩／艘（十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.warehouse_establish_fee": {
+      "purpose": "宿敵開立外港私家商棧之開棧規費（比照玩家 5,000 兩繳入市政公庫）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.housing_trigger_occupancy_ratio": {
+      "purpose": "宿敵於已設商棧港口觸發新建標準 40 床私家民宅之住房率門檻",
+      "unit": "比率（0~1 十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.zombie_idle_days_threshold": {
+      "purpose": "防僵屍船隊自癒觸發之連續待機天數門檻（暫停投資並允許同港閒置整併）",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
     }
   },
   "maritime_network": {
@@ -2785,16 +2851,27 @@
   },
   "rival_tycoon": {
     "enabled": true,
+    "director_enabled": true,
     "fleet_review_interval_days": 30,
+    "industrial_review_interval_days": 15,
+    "liner_review_interval_days": 45,
     "add_ship_min_load_ratio": "0.68",
     "priority_expand_fleet_max_ships": 3,
     "max_orders_per_review": 2,
     "max_ships_per_fleet": 5,
     "max_fleets_general": 5,
-    "max_fleets_wealthy": 6,
+    "max_fleets_wealthy": 8,
+    "max_warehouses_general": 4,
+    "max_warehouses_wealthy": 7,
+    "max_industrial_liner_fleets_general": 1,
+    "max_industrial_liner_fleets_wealthy": 2,
     "wealthy_cash_threshold": "120000",
     "new_fleet_min_retained_surplus": "18000",
     "working_capital_reserve": "15000",
+    "working_capital_per_ship": "2500",
+    "warehouse_establish_fee": "5000",
+    "housing_trigger_occupancy_ratio": "0.85",
+    "zombie_idle_days_threshold": 30,
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,
     "default_rival_starting_preset_id": "humble",

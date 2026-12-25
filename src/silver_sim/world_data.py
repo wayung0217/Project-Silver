@@ -6534,6 +6534,92 @@ def build_world_from_data(
         stale_age_days=bms_stale,
     )
 
+    from silver_sim.rival_tycoon_director import (
+        RivalBuildCatalog,
+        RivalRecipeEntry,
+        RivalTycoonDirector,
+    )
+
+    _r_h_mats = {
+        gid: Quantity.from_fraction_ceil(qty_f, rules.qty_scale)
+        for gid, qty_f in ce_cfg.housing_build_materials.items()
+    }
+    _r_h_mat_base = sum(
+        (q.to_fraction() * std_mat_base_prices[g] for g, q in _r_h_mats.items()),
+        Fraction(0, 1),
+    )
+    _r_h_cash = Money.from_fraction(
+        _r_h_mat_base * h_cash_ratio, rules.money_scale, rounding=MoneyRounding.CITY_PAYS
+    )
+    _r_ws_mats: dict[int, dict[str, Quantity]] = {}
+    _r_ws_cash: dict[int, Money] = {}
+    for _tl, _mm in ce_cfg.workshop_build_materials_by_tier.items():
+        _mq = {g: Quantity.from_fraction_ceil(qf, rules.qty_scale) for g, qf in _mm.items()}
+        _r_ws_mats[_tl] = _mq
+        _mb = sum(
+            (q.to_fraction() * std_mat_base_prices[g] for g, q in _mq.items()),
+            Fraction(0, 1),
+        )
+        _r_ws_cash[_tl] = Money.from_fraction(
+            _mb * ce_cfg.construction_cash_cost_ratio_of_materials,
+            rules.money_scale,
+            rounding=MoneyRounding.CITY_PAYS,
+        )
+    _r_recipes: dict[str, RivalRecipeEntry] = {}
+    _active_gids = {g.good_id for g in bundle.active_goods()}
+    _r_good_tiers = {g.good_id: getattr(g, "tier", 1) for g in bundle.goods}
+    _r_max_w_by_tier = rules.standard_workshop_max_workers_by_tier
+    for _rec in bundle.recipes:
+        if _rec.output_good_id not in _active_gids:
+            continue
+        if _rec.output_good_id in _r_recipes:
+            continue
+        _tier = int(_r_good_tiers.get(_rec.output_good_id, 1))
+        _max_w = int(_r_max_w_by_tier.get(_tier, 20))
+        _inps = tuple(
+            (ig, Quantity.from_fraction_ceil(iq * _max_w, rules.qty_scale))
+            for ig, iq in sorted(_rec.inputs_per_worker_per_day.items())
+            if ig in _active_gids and iq > 0
+        )
+        _r_recipes[_rec.output_good_id] = RivalRecipeEntry(
+            recipe_id=_rec.recipe_id,
+            output_good_id=_rec.output_good_id,
+            tier=_tier,
+            worker_class=_rec.worker_class,
+            max_workers=_max_w,
+            full_output_qty=Quantity.from_fraction_ceil(
+                _rec.output_per_worker_per_day * _max_w, rules.qty_scale
+            ),
+            full_input_demands=_inps,
+        )
+    _r_city_circles = {
+        c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
+    }
+    rival_build_catalog = RivalBuildCatalog(
+        housing_standard_beds=ce_cfg.housing_standard_beds,
+        housing_build_days=ce_cfg.housing_build_days,
+        housing_required_materials=_r_h_mats,
+        housing_cash_cost=_r_h_cash,
+        workshop_build_days=ce_cfg.workshop_build_days,
+        workshop_required_materials_by_tier=_r_ws_mats,
+        workshop_cash_cost_by_tier=_r_ws_cash,
+        recipes_by_output=_r_recipes,
+        base_prices=std_mat_base_prices,
+        city_circles=_r_city_circles,
+        good_tiers=_r_good_tiers,
+    )
+    rival_tycoon_director = (
+        RivalTycoonDirector(
+            rt_cfg,
+            rival_doctrines=rival_doctrines,
+            rival_home_ports=rival_home_ports,
+            rival_starting_preset_id=eff_preset_id,
+            build_catalog=rival_build_catalog,
+        )
+        if rival_doctrines and rules.rival_tycoon_raw is not None and rt_cfg.director_enabled
+        else None
+    )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -6559,6 +6645,8 @@ def build_world_from_data(
         ),
         official_staple_service=official_staple_service,
         rival_fleet_evolver=rival_fleet_evolver,
+        rival_tycoon_director=rival_tycoon_director,
+        rival_build_catalog=rival_build_catalog,
         trader_display_names=trader_display_names,
     )
     if broker_intel_net is not None:

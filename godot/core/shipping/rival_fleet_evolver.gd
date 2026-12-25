@@ -21,17 +21,19 @@ const DOCTRINE_ORDER: Array[String] = [
 ]
 
 var _enabled: bool = true
+var _director_enabled: bool = true
 var _fleet_review_interval_days: int = 30
 var _add_ship_min_load_ratio_bps: int = 6800
 var _priority_expand_fleet_max_ships: int = 3
 var _max_orders_per_review: int = 2
 var _max_ships_per_fleet: int = 5
 var _max_fleets_general: int = 5
-var _max_fleets_wealthy: int = 6
+var _max_fleets_wealthy: int = 8
 var _wealthy_cash_threshold: Array = []
 var _wealthy_preferred_min_cargo_capacity: Array = []
 var _new_fleet_min_retained_surplus: Array = []
 var _working_capital_reserve: Array = []
+var _working_capital_per_ship: Array = []
 var _diversity_unowned_bonus_bps: int = 2500
 var _escort_min_polity_tier: int = 2
 var _escort_high_value_cash_threshold: Array = []
@@ -65,6 +67,7 @@ func _init(
 		aggression_id: String = "standard",
 		initial_fleet_created_ticks: Dictionary = {}) -> void:
 	_enabled = bool(raw_cfg.get("enabled", true))
+	_director_enabled = bool(raw_cfg.get("director_enabled", true))
 	_fleet_review_interval_days = maxi(1, int(raw_cfg.get("fleet_review_interval_days", 30)))
 	var load_bf: Array = _parse_bf_safe(raw_cfg.get("add_ship_min_load_ratio", "0.68"), 68, 100)
 	_add_ship_min_load_ratio_bps = BigFrac.floor_int(BigFrac.mul(load_bf, BigFrac.from_int(BPS_DENOM)))
@@ -72,11 +75,12 @@ func _init(
 	_max_orders_per_review = maxi(1, int(raw_cfg.get("max_orders_per_review", 2)))
 	_max_ships_per_fleet = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 5)))
 	_max_fleets_general = maxi(1, int(raw_cfg.get("max_fleets_general", 5)))
-	_max_fleets_wealthy = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 6)))
+	_max_fleets_wealthy = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 8)))
 	_wealthy_cash_threshold = _parse_bf_safe(raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
 	_wealthy_preferred_min_cargo_capacity = _parse_bf_safe(raw_cfg.get("wealthy_preferred_min_cargo_capacity", "300"), 300, 1)
 	_new_fleet_min_retained_surplus = _parse_bf_safe(raw_cfg.get("new_fleet_min_retained_surplus", "18000"), 18000, 1)
 	_working_capital_reserve = _parse_bf_safe(raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
+	_working_capital_per_ship = _parse_bf_safe(raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
 	_diversity_unowned_bonus_bps = int(raw_cfg.get("diversity_unowned_bonus_bps", 2500))
 	_escort_min_polity_tier = int(raw_cfg.get("escort_min_polity_tier", 2))
 	_escort_high_value_cash_threshold = _parse_bf_safe(raw_cfg.get("escort_high_value_cash_threshold", "45000"), 45000, 1)
@@ -554,17 +558,21 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var max_orders_review: int = maxi(1, _max_orders_per_review)
 	var prio_max_ships: int = maxi(1, _priority_expand_fleet_max_ships)
 
+	var dir_v: Variant = world.rival_tycoon_director() if world.has_method("rival_tycoon_director") else null
 	for tid in active_rival_ids():
+		if dir_v != null and bool((dir_v as Object).call("is_investment_paused", tid)):
+			continue
 		var acct_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
 		if acct_idx < 0:
 			continue
 		var acct_ref: Array = [trader_type, tid]
 		if sb.open_orders_for_owner_count(acct_ref) >= max_per_trader:
 			continue
-		var cash_bf: Array = BigFrac.make_ints(led.balance_of(acct_idx), money_scale)
-		if BigFrac.cmp(cash_bf, _working_capital_reserve) <= 0:
+		var guard: Dictionary = compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+		var cash_bf: Array = guard["cash_bf"] as Array
+		var budget_bf: Array = guard["available_bf"] as Array
+		if BigFrac.sign_of(budget_bf) <= 0:
 			continue
-		var budget_bf: Array = BigFrac.sub(cash_bf, _working_capital_reserve)
 
 		var trader_fleets: Array = []
 		var owned_types: Dictionary = {}
@@ -614,10 +622,9 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					_last_new_fleet_day[tid] = day_index
 					owned_types[st_b] = true
 					orders_this_review += 1
-					cash_bf = BigFrac.make_ints(led.balance_of(acct_idx), money_scale)
-					budget_bf = BigFrac.sub(cash_bf, _working_capital_reserve)
-					if BigFrac.sign_of(budget_bf) < 0:
-						budget_bf = BigFrac.zero()
+					var g_b: Dictionary = compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+					cash_bf = g_b["cash_bf"] as Array
+					budget_bf = g_b["available_bf"] as Array
 
 		# 3) 若仍有額度與資金，繼續對船數 >= 3 且 < max_ships_per_fleet 之滿載船隊執行軌道 A 擴容
 		for fl_v2 in trader_fleets:
@@ -631,6 +638,58 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 				orders_this_review += 1
 				cash_bf = r_a2["cash_bf"] as Array
 				budget_bf = r_a2["budget_bf"] as Array
+
+
+static func compute_rival_capital_guard(
+		world: Variant,
+		trader_id: String,
+		per_ship_bf: Array,
+		fallback_reserve_bf: Array) -> Dictionary:
+	var money_scale: int = int(world.config()["money_scale"])
+	var qty_scale: int = int(world.config()["qty_scale"])
+	var led: Ledger = world.ledger()
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var acct_idx: int = led.find_account(Ledger.AccountType.TRADER, trader_id)
+	var cash_bf: Array = BigFrac.make_ints(led.balance_of(acct_idx), money_scale) if acct_idx >= 0 else BigFrac.zero()
+	var active_ships: int = 0
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			active_ships += fl.ships.size()
+	var sb_v: Variant = world.shipbuilding_manager()
+	var pending_ships: int = 0
+	if sb_v != null and (sb_v as Shipbuilding).enabled():
+		pending_ships = (sb_v as Shipbuilding).open_orders_for_owner_count(acct_ref)
+	var con_reserve_bf: Array = BigFrac.zero()
+	var cids: PackedStringArray = world.list_city_ids()
+	for cid_s in cids:
+		var sim = world.get_city(cid_s)
+		var cm = sim.construction_manager()
+		if cm == null:
+			continue
+		for p_v in cm.list_projects("gathering_materials"):
+			var proj: Dictionary = p_v
+			var po: Array = proj.get("owner_account", [])
+			if po.size() < 2 or String(po[0]) != trader_type or String(po[1]) != trader_id:
+				continue
+			var req_m: Dictionary = proj.get("required_materials", {})
+			var del_m: Dictionary = proj.get("delivered_materials", {})
+			for gid_v in req_m:
+				var gid: String = String(gid_v)
+				var rq: int = int(req_m[gid_v])
+				var dq: int = int(del_m.get(gid, 0))
+				var rem_q: int = maxi(0, rq - dq)
+				if rem_q <= 0:
+					continue
+				var u_px: Array = BigFrac.from_int_frac(sim.market().base_price(gid))
+				con_reserve_bf = BigFrac.add(con_reserve_bf, BigFrac.mul(BigFrac.make_ints(rem_q, qty_scale), u_px))
+	var ship_floor_bf: Array = BigFrac.mul(per_ship_bf, BigFrac.from_int(active_ships + pending_ships)) if BigFrac.sign_of(per_ship_bf) > 0 else fallback_reserve_bf
+	var floor_bf: Array = BigFrac.add(ship_floor_bf, con_reserve_bf)
+	var avail_bf: Array = BigFrac.sub(cash_bf, floor_bf)
+	if BigFrac.sign_of(avail_bf) < 0:
+		avail_bf = BigFrac.zero()
+	return {"cash_bf": cash_bf, "floor_bf": floor_bf, "available_bf": avail_bf}
 
 
 func _try_place_track_a(
@@ -683,8 +742,5 @@ func _try_place_track_a(
 	_orders_placed_by_type[st_a] = int(_orders_placed_by_type.get(st_a, 0)) + 1
 	_track_a_orders += 1
 	owned_types[st_a] = true
-	var new_cash_bf: Array = BigFrac.make_ints(led.balance_of(acct_idx), money_scale)
-	var new_budget_bf: Array = BigFrac.sub(new_cash_bf, _working_capital_reserve)
-	if BigFrac.sign_of(new_budget_bf) < 0:
-		new_budget_bf = BigFrac.zero()
-	return {"ok": true, "cash_bf": new_cash_bf, "budget_bf": new_budget_bf}
+	var g_a: Dictionary = compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+	return {"ok": true, "cash_bf": g_a["cash_bf"] as Array, "budget_bf": g_a["available_bf"] as Array}

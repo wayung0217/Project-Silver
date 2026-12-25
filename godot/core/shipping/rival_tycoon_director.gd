@@ -1,0 +1,788 @@
+class_name RivalTycoonDirector
+extends RefCounted
+
+## 《白銀世紀》G27 宿敵實業大商號總管（GDScript，1:1 對齊 rival_tycoon_director.py）。
+## 職責邊界（純整數／BigFrac、零浮點、100% 決定性、嚴守非全知迷霧）：
+## 1. 兩級格局：區域豪商（4 商棧／1 實業專線）vs 遠洋巨賈（7 商棧／2 實業專線）。
+## 2. 共用三方周轉金硬護欄（RivalFleetEvolver.compute_rival_capital_guard）與防僵屍船隊自癒。
+## 3. 每 15 日實業置產審查（非全知選址 → 開立 TRADER 私家商棧 → >=85% 住房率蓋民宅 → T2/T3 缺口加工坊）。
+## 4. 每 45 日（及新工坊竣工當日）MerchantAutoRoute 實業專線複審（虧損或斷料自動卸載退回 TraderAI）。
+
+const BigFrac = preload("res://core/num/big_frac.gd")
+const Ledger = preload("res://core/economy/ledger.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
+const AutoRoute = preload("res://core/shipping/auto_route.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
+const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
+const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
+const FixedPoint = preload("res://core/num/fixed_point.gd")
+
+const PRIORITY_T2_T3_GOODS: Array[String] = [
+	"cloth", "tools", "liquor", "porcelain", "silk", "lacquerware", "tung_oil", "weapons", "cannons",
+]
+const SCARCE_T1_GOODS: Array[String] = [
+	"salt", "tea", "sugar", "hemp", "timber", "bricks", "ore",
+]
+const DOCTRINE_GOOD_AFFINITY: Dictionary = {
+	"industrial_monopolist": {"cloth": true, "tools": true, "porcelain": true, "silk": true, "lacquerware": true, "tung_oil": true},
+	"ocean_galleon": {"silk": true, "porcelain": true, "tea": true, "sugar": true, "weapons": true, "cannons": true},
+	"speculative_clipper": {"tea": true, "silk": true, "lacquerware": true, "liquor": true, "salt": true},
+	"bulk_lifeline": {"cloth": true, "salt": true, "timber": true, "bricks": true, "tools": true, "liquor": true},
+}
+
+var _enabled: bool = true
+var _director_enabled: bool = true
+var _industrial_review_interval_days: int = 15
+var _liner_review_interval_days: int = 45
+var _max_ships_per_fleet: int = 5
+var _max_warehouses_general: int = 4
+var _max_warehouses_wealthy: int = 7
+var _max_liners_general: int = 1
+var _max_liners_wealthy: int = 2
+var _wealthy_cash_threshold: Array = []
+var _working_capital_reserve: Array = []
+var _working_capital_per_ship: Array = []
+var _warehouse_establish_fee: Array = []
+var _housing_trigger_occupancy_ratio: Array = []
+var _zombie_idle_days_threshold: int = 30
+
+var _rival_doctrines: Dictionary = {}
+var _rival_home_ports: Dictionary = {}
+var _starting_preset_id: String = "humble"
+var _city_circles: Dictionary = {}
+
+var _fleet_last_state: Dictionary = {}
+var _fleet_idle_days: Dictionary = {}
+var _investment_paused: Dictionary = {}
+var _liner_assigned_day: Dictionary = {}
+var _last_workshop_count: Dictionary = {}
+var _last_consolidate_day: Dictionary = {}
+
+var _warehouses_established: int = 0
+var _workshops_started: int = 0
+var _workshops_t2_t3_started: int = 0
+var _workshops_started_by_good: Dictionary = {}
+var _housings_started: int = 0
+var _liners_assigned: int = 0
+var _liners_detached: int = 0
+var _liner_units_moved_raw: int = 0
+var _fleets_consolidated: int = 0
+
+
+func _init(
+		raw_cfg: Dictionary,
+		rival_doctrines: Dictionary,
+		rival_home_ports: Dictionary,
+		starting_preset_id: String = "humble",
+		city_circles: Dictionary = {}) -> void:
+	_enabled = bool(raw_cfg.get("enabled", true))
+	_director_enabled = bool(raw_cfg.get("director_enabled", true))
+	_industrial_review_interval_days = maxi(1, int(raw_cfg.get("industrial_review_interval_days", 15)))
+	_liner_review_interval_days = maxi(1, int(raw_cfg.get("liner_review_interval_days", 45)))
+	_max_ships_per_fleet = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 5)))
+	_max_warehouses_general = maxi(1, int(raw_cfg.get("max_warehouses_general", 4)))
+	_max_warehouses_wealthy = maxi(1, int(raw_cfg.get("max_warehouses_wealthy", 7)))
+	_max_liners_general = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_general", 1)))
+	_max_liners_wealthy = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))
+	_wealthy_cash_threshold = _parse_bf_safe(raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
+	_working_capital_reserve = _parse_bf_safe(raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
+	_working_capital_per_ship = _parse_bf_safe(raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
+	_warehouse_establish_fee = _parse_bf_safe(raw_cfg.get("warehouse_establish_fee", "5000"), 5000, 1)
+	_housing_trigger_occupancy_ratio = _parse_bf_safe(raw_cfg.get("housing_trigger_occupancy_ratio", "0.85"), 85, 100)
+	_zombie_idle_days_threshold = maxi(1, int(raw_cfg.get("zombie_idle_days_threshold", 30)))
+
+	_rival_doctrines = rival_doctrines.duplicate()
+	_rival_home_ports = rival_home_ports.duplicate()
+	_starting_preset_id = starting_preset_id
+	_city_circles = city_circles.duplicate()
+
+
+static func _parse_bf_safe(v: Variant, num_def: int, den_def: int) -> Array:
+	if v is Array and (v as Array).size() == 2:
+		return v as Array
+	if typeof(v) == TYPE_INT:
+		return BigFrac.from_int(int(v))
+	if typeof(v) == TYPE_STRING:
+		var r: Dictionary = WorldDataLoader.parse_exact_fraction(String(v), "rival_tycoon")
+		if bool(r.get("ok", false)):
+			return r["value"] as Array
+	return BigFrac.make_ints(num_def, den_def)
+
+
+func enabled() -> bool:
+	return _enabled and _director_enabled
+
+
+func active_rival_ids() -> Array[String]:
+	var out: Array[String] = []
+	for k in _rival_doctrines:
+		out.append(String(k))
+	out.sort()
+	return out
+
+
+func is_investment_paused(trader_id: String) -> bool:
+	return bool(_investment_paused.get(trader_id, false))
+
+
+func record_liner_action_qty_raw(fleet_id: String, qty_raw: int) -> void:
+	if qty_raw > 0 and _liner_assigned_day.has(fleet_id):
+		_liner_units_moved_raw += qty_raw
+
+
+func telemetry() -> Dictionary:
+	return {
+		"warehouses_established": _warehouses_established,
+		"workshops_started": _workshops_started,
+		"workshops_t2_t3_started": _workshops_t2_t3_started,
+		"workshops_started_by_good": _workshops_started_by_good.duplicate(),
+		"housings_started": _housings_started,
+		"liners_assigned": _liners_assigned,
+		"liners_detached": _liners_detached,
+		"liner_units_moved_raw": _liner_units_moved_raw,
+		"fleets_consolidated": _fleets_consolidated,
+	}
+
+
+func to_save_dict() -> Dictionary:
+	return {
+		"rival_doctrines": _rival_doctrines.duplicate(),
+		"rival_home_ports": _rival_home_ports.duplicate(),
+		"starting_preset_id": _starting_preset_id,
+		"city_circles": _city_circles.duplicate(),
+		"fleet_idle_days": _fleet_idle_days.duplicate(),
+		"investment_paused": _investment_paused.duplicate(),
+		"liner_assigned_day": _liner_assigned_day.duplicate(),
+		"last_workshop_count": _last_workshop_count.duplicate(),
+		"last_consolidate_day": _last_consolidate_day.duplicate(),
+		"warehouses_established": _warehouses_established,
+		"workshops_started": _workshops_started,
+		"workshops_t2_t3_started": _workshops_t2_t3_started,
+		"workshops_started_by_good": _workshops_started_by_good.duplicate(),
+		"housings_started": _housings_started,
+		"liners_assigned": _liners_assigned,
+		"liners_detached": _liners_detached,
+		"liner_units_moved_raw": _liner_units_moved_raw,
+		"fleets_consolidated": _fleets_consolidated,
+	}
+
+
+func restore_save_dict(d: Dictionary) -> void:
+	if d.has("starting_preset_id"):
+		_starting_preset_id = String(d["starting_preset_id"])
+	if d.get("rival_doctrines", null) is Dictionary:
+		_rival_doctrines = (d["rival_doctrines"] as Dictionary).duplicate()
+	if d.get("rival_home_ports", null) is Dictionary:
+		_rival_home_ports = (d["rival_home_ports"] as Dictionary).duplicate()
+	if d.get("city_circles", null) is Dictionary:
+		_city_circles = (d["city_circles"] as Dictionary).duplicate()
+	if d.get("fleet_idle_days", null) is Dictionary:
+		_fleet_idle_days = (d["fleet_idle_days"] as Dictionary).duplicate()
+	if d.get("investment_paused", null) is Dictionary:
+		_investment_paused = (d["investment_paused"] as Dictionary).duplicate()
+	if d.get("liner_assigned_day", null) is Dictionary:
+		_liner_assigned_day = (d["liner_assigned_day"] as Dictionary).duplicate()
+	if d.get("last_workshop_count", null) is Dictionary:
+		_last_workshop_count = (d["last_workshop_count"] as Dictionary).duplicate()
+	if d.get("last_consolidate_day", null) is Dictionary:
+		_last_consolidate_day = (d["last_consolidate_day"] as Dictionary).duplicate()
+	_warehouses_established = int(d.get("warehouses_established", 0))
+	_workshops_started = int(d.get("workshops_started", 0))
+	_workshops_t2_t3_started = int(d.get("workshops_t2_t3_started", 0))
+	if d.get("workshops_started_by_good", null) is Dictionary:
+		_workshops_started_by_good = (d["workshops_started_by_good"] as Dictionary).duplicate()
+	_housings_started = int(d.get("housings_started", 0))
+	_liners_assigned = int(d.get("liners_assigned", 0))
+	_liners_detached = int(d.get("liners_detached", 0))
+	_liner_units_moved_raw = int(d.get("liner_units_moved_raw", 0))
+	_fleets_consolidated = int(d.get("fleets_consolidated", 0))
+
+
+func _is_wealthy_tier(cash_bf: Array) -> bool:
+	return _starting_preset_id == "wealthy" or BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0
+
+
+func _max_warehouses(cash_bf: Array) -> int:
+	return _max_warehouses_wealthy if _is_wealthy_tier(cash_bf) else _max_warehouses_general
+
+
+func _max_liners(cash_bf: Array) -> int:
+	return _max_liners_wealthy if _is_wealthy_tier(cash_bf) else _max_liners_general
+
+
+func _known_ports_for(world: Variant, trader_id: String) -> Dictionary:
+	var known: Dictionary = {}
+	var cids: PackedStringArray = world.list_city_ids()
+	var valid_map: Dictionary = {}
+	for cid_s in cids:
+		valid_map[cid_s] = true
+	var hp: String = String(_rival_home_ports.get(trader_id, ""))
+	if not hp.is_empty() and valid_map.has(hp):
+		known[hp] = true
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	for cid_s2 in cids:
+		if world.get_trader_warehouse(cid_s2, trader_id) != null:
+			known[cid_s2] = true
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+				var cpid: String = String(fl.current_port_id)
+				if valid_map.has(cpid):
+					known[cpid] = true
+	var ih: Variant = world.intel_sync_hook() if world.has_method("intel_sync_hook") else null
+	if ih != null and (ih as Object).has_method("owner_ledger_snapshot"):
+		var snaps: Dictionary = (ih as Object).call("owner_ledger_snapshot", acct_ref)
+		for k_v in snaps:
+			var ck: String = String(k_v)
+			if not valid_map.has(ck):
+				continue
+			var sn: Variant = snaps[k_v]
+			if sn != null and int(sn.observed_tick) > 0 and not bool(sn.is_unknown_fallback):
+				known[ck] = true
+	return known
+
+
+func _trader_warehouse_ports(world: Variant, trader_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for cid_s in world.list_city_ids():
+		if world.get_trader_warehouse(cid_s, trader_id) != null:
+			out.append(cid_s)
+	return out
+
+
+func _trader_workshops(world: Variant, trader_id: String) -> Array:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var out: Array = []
+	for cid_s in world.list_city_ids():
+		var sim = world.get_city(cid_s)
+		for ws in sim.workshops():
+			if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == trader_type and String(ws.owner_account[1]) == trader_id:
+				out.append({"city_id": cid_s, "ws": ws})
+	return out
+
+
+func _estimate_mats_bf(req_mats: Dictionary, base_prices: Dictionary, qty_scale: int) -> Array:
+	var total: Array = BigFrac.zero()
+	for gid_v in req_mats:
+		var q_raw: int = int(req_mats[gid_v])
+		if q_raw <= 0:
+			continue
+		var gid: String = String(gid_v)
+		var px_bf: Array = BigFrac.from_int_frac(base_prices[gid]) if base_prices.has(gid) else BigFrac.from_int(10)
+		total = BigFrac.add(total, BigFrac.mul(BigFrac.make_ints(q_raw, qty_scale), px_bf))
+	return total
+
+
+func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int) -> void:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var by_trader: Dictionary = {}
+	for tid in active_rival_ids():
+		by_trader[tid] = []
+	var live_fids: Dictionary = {}
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) != trader_type:
+			continue
+		var tid: String = String(fl.owner_account_ref[1])
+		if not by_trader.has(tid):
+			continue
+		live_fids[fl.fleet_id] = true
+		(by_trader[tid] as Array).append(fl)
+		var c_sum: int = 0
+		for g_s in fl.cargo_hold.list_goods():
+			c_sum += fl.cargo_hold.quantity_of(g_s)
+		var cur_p: String = String(fl.current_port_id) if fl.current_port_id != null else ""
+		var act_v: bool = (fl.voyage != null) or fl.is_repairing(tick_idx) or fl.in_combat
+		var key_s: String = "%s|%d|%d" % [cur_p, 1 if act_v else 0, c_sum]
+		if (not act_v) and fl.status == Fleet.STATUS_DOCKED and String(_fleet_last_state.get(fl.fleet_id, "")) == key_s:
+			_fleet_idle_days[fl.fleet_id] = int(_fleet_idle_days.get(fl.fleet_id, 0)) + 1
+		else:
+			_fleet_idle_days[fl.fleet_id] = 0
+		_fleet_last_state[fl.fleet_id] = key_s
+
+	var stale_fids: Array = []
+	for fid_v in _fleet_idle_days:
+		if not live_fids.has(String(fid_v)):
+			stale_fids.append(fid_v)
+	for sf in stale_fids:
+		_fleet_idle_days.erase(sf)
+		_fleet_last_state.erase(sf)
+		_liner_assigned_day.erase(sf)
+
+	for tid in active_rival_ids():
+		var fls: Array = by_trader[tid]
+		var guard: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+		var has_long_idle: bool = false
+		for fl_v2 in fls:
+			var fl2: Fleet.FleetInstance = fl_v2
+			if int(_fleet_idle_days.get(fl2.fleet_id, 0)) >= _zombie_idle_days_threshold:
+				has_long_idle = true
+				break
+		_investment_paused[tid] = (BigFrac.sign_of(guard["available_bf"] as Array) <= 0) or has_long_idle
+
+		var idle_by_port: Dictionary = {}
+		for fl_v3 in fls:
+			var fl3: Fleet.FleetInstance = fl_v3
+			var c_sum3: int = 0
+			for g_s3 in fl3.cargo_hold.list_goods():
+				c_sum3 += fl3.cargo_hold.quantity_of(g_s3)
+			if fl3.status == Fleet.STATUS_DOCKED and fl3.current_port_id != null and (not fl3.is_repairing(tick_idx)) and (not fl3.in_combat) and fl3.voyage == null and (not bool(world.has_active_auto_route(fl3))) and c_sum3 == 0 and int(_fleet_idle_days.get(fl3.fleet_id, 0)) >= _zombie_idle_days_threshold:
+				var p_id: String = String(fl3.current_port_id)
+				if not idle_by_port.has(p_id):
+					idle_by_port[p_id] = []
+				(idle_by_port[p_id] as Array).append(fl3)
+
+		var pkeys: Array = idle_by_port.keys()
+		pkeys.sort()
+		var acct_ref: Array = [trader_type, tid]
+		for pk_v in pkeys:
+			var grp: Array = idle_by_port[pk_v]
+			if grp.size() < 2:
+				continue
+			grp.sort_custom(func(a: Fleet.FleetInstance, b: Fleet.FleetInstance) -> bool:
+				if a.ships.size() != b.ships.size():
+					return a.ships.size() > b.ships.size()
+				return a.fleet_id < b.fleet_id
+			)
+			var target: Fleet.FleetInstance = grp[0]
+			for i in range(1, grp.size()):
+				var donor: Fleet.FleetInstance = grp[i]
+				if target.ships.size() + donor.ships.size() > _max_ships_per_fleet:
+					continue
+				for sh_d in donor.ships.duplicate():
+					world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
+				var ae = world.accounting_engine()
+				if ae != null:
+					ae.retire_fleets_for_reorg(acct_ref, [donor.fleet_id])
+				world.fleet_registry().remove_fleet(donor.fleet_id)
+				_fleet_idle_days.erase(donor.fleet_id)
+				_fleet_last_state.erase(donor.fleet_id)
+				_fleet_idle_days[target.fleet_id] = 0
+				_fleets_consolidated += 1
+				_last_consolidate_day[tid] = day_index
+
+
+func _can_branch_to_port(world: Variant, trader_id: String, cash_bf: Array, city_id: String) -> bool:
+	if _is_wealthy_tier(cash_bf):
+		return true
+	var home: String = String(_rival_home_ports.get(trader_id, ""))
+	if home.is_empty() or city_id == home:
+		return true
+	var hc: String = String(_city_circles.get(home, ""))
+	var cc: String = String(_city_circles.get(city_id, ""))
+	if not hc.is_empty() and not cc.is_empty() and hc == cc:
+		return true
+	var sc = world.sea_chart()
+	if sc != null:
+		for ln in sc.neighbors(home):
+			if String(ln["to_port"]) == city_id or String(ln["from_port"]) == city_id:
+				return true
+	return false
+
+
+func _try_establish_branch_warehouse(
+		world: Variant,
+		trader_id: String,
+		known_ports: Dictionary,
+		cash_bf: Array,
+		avail_bf: Array) -> bool:
+	var owned_ports: Array[String] = _trader_warehouse_ports(world, trader_id)
+	if owned_ports.size() >= _max_warehouses(cash_bf):
+		return false
+	if BigFrac.cmp(avail_bf, _warehouse_establish_fee) < 0:
+		return false
+	var owned_set: Dictionary = {}
+	for op in owned_ports:
+		owned_set[op] = true
+	var home: String = String(_rival_home_ports.get(trader_id, ""))
+	var kkeys: Array = known_ports.keys()
+	kkeys.sort()
+	var best_score: int = -1
+	var chosen: String = ""
+	var sc = world.sea_chart()
+	for cid_v in kkeys:
+		var cid: String = String(cid_v)
+		if owned_set.has(cid):
+			continue
+		if not _can_branch_to_port(world, trader_id, cash_bf, cid):
+			continue
+		var sim = world.get_city(cid)
+		var score: int = 0
+		if cid == home:
+			score += 1000
+		score += sim.specialty_goods().size() * 100
+		if not home.is_empty() and cid != home and sc != null:
+			for ln in sc.neighbors(home):
+				if String(ln["to_port"]) == cid or String(ln["from_port"]) == cid:
+					score += 40
+					break
+		if score > best_score:
+			best_score = score
+			chosen = cid
+	if chosen.is_empty():
+		return false
+	var m_scale: int = int(world.config()["money_scale"])
+	var fee_raw: int = BigFrac.floor_int(BigFrac.mul(_warehouse_establish_fee, BigFrac.from_int(m_scale)))
+	var res: Dictionary = world.establish_trader_warehouse(trader_id, chosen, fee_raw)
+	if bool(res.get("ok", false)):
+		_warehouses_established += 1
+		return true
+	return false
+
+
+func _try_start_housing(
+		world: Variant,
+		trader_id: String,
+		cat: Dictionary,
+		wh_ports: Array[String],
+		avail_bf: Array,
+		day_index: int) -> bool:
+	if cat.is_empty():
+		return false
+	var m_scale: int = int(world.config()["money_scale"])
+	var q_scale: int = int(world.config()["qty_scale"])
+	var req_mats: Dictionary = cat.get("housing_required_materials_raw", {}) as Dictionary
+	var base_prices: Dictionary = cat.get("base_prices", {}) as Dictionary
+	var cash_cost_raw: int = int(cat.get("housing_cash_cost_raw", 0))
+	var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), _estimate_mats_bf(req_mats, base_prices, q_scale))
+	if BigFrac.cmp(avail_bf, need_bf) < 0:
+		return false
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var beds: int = int(cat.get("housing_standard_beds", 40))
+	var build_days: int = int(cat.get("housing_build_days", 14))
+	for cid in wh_ports:
+		var sim = world.get_city(cid)
+		var cm = sim.construction_manager()
+		if cm == null:
+			continue
+		var has_active: bool = false
+		for pv in cm.active_projects():
+			var po: Array = (pv as Dictionary).get("owner_account", [])
+			if po.size() >= 2 and String(po[0]) == trader_type and String(po[1]) == trader_id and (pv as Dictionary).get("housing_spec", null) != null:
+				has_active = true
+				break
+		if has_active:
+			continue
+		var t_beds: int = sim.total_beds()
+		var t_pop: int = sim.total_population()
+		if t_beds <= 0:
+			continue
+		if BigFrac.cmp(BigFrac.make_ints(t_pop, t_beds), _housing_trigger_occupancy_ratio) < 0:
+			continue
+		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
+		if wh == null:
+			continue
+		var res: Dictionary = sim.start_housing_construction({
+			"owner_account": acct_ref,
+			"owner_warehouse": wh,
+			"beds": beds,
+			"required_materials": req_mats,
+			"base_prices": base_prices,
+			"total_build_days": build_days,
+			"cash_cost_raw": cash_cost_raw,
+			"round_index": day_index,
+		})
+		if bool(res.get("ok", false)):
+			var g = world.city_grid_of(cid)
+			if g != null:
+				var proj: Dictionary = res.get("project", {}) as Dictionary
+				var h_spec: Dictionary = proj.get("housing_spec", {}) as Dictionary if proj.get("housing_spec", null) is Dictionary else {}
+				g.place_construction_site(String(proj.get("project_id", "")), "housing", String(h_spec.get("building_id", "")), trader_id, "", 1, 1, -1, -1, 2, 2)
+			_housings_started += 1
+			return true
+	return false
+
+
+func _try_start_workshop(
+		world: Variant,
+		trader_id: String,
+		cat: Dictionary,
+		wh_ports: Array[String],
+		avail_bf: Array,
+		day_index: int) -> bool:
+	if cat.is_empty():
+		return false
+	var m_scale: int = int(world.config()["money_scale"])
+	var q_scale: int = int(world.config()["qty_scale"])
+	var recipes: Dictionary = cat.get("recipes_by_output", {}) as Dictionary
+	var req_by_tier: Dictionary = cat.get("workshop_required_materials_by_tier_raw", {}) as Dictionary
+	var cash_by_tier: Dictionary = cat.get("workshop_cash_cost_by_tier_raw", {}) as Dictionary
+	var base_prices: Dictionary = cat.get("base_prices", {}) as Dictionary
+	var build_days: int = int(cat.get("workshop_build_days", 20))
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
+	var aff: Dictionary = DOCTRINE_GOOD_AFFINITY.get(doc, {}) as Dictionary
+
+	var best_score: Array = BigFrac.from_int(-100000000)
+	var best_cid: String = ""
+	var best_gid: String = ""
+	var best_rec: Dictionary = {}
+
+	var rkeys: Array = recipes.keys()
+	rkeys.sort()
+	for cid in wh_ports:
+		var sim = world.get_city(cid)
+		var cm = sim.construction_manager()
+		if cm == null:
+			continue
+		var has_active: bool = false
+		for pv in cm.active_projects():
+			var po: Array = (pv as Dictionary).get("owner_account", [])
+			if po.size() >= 2 and String(po[0]) == trader_type and String(po[1]) == trader_id and (pv as Dictionary).get("workshop_spec", null) != null:
+				has_active = true
+				break
+		if has_active:
+			continue
+		var owned_ws: int = 0
+		for ws in sim.workshops():
+			if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == trader_type and String(ws.owner_account[1]) == trader_id:
+				owned_ws += 1
+		if owned_ws >= 3:
+			continue
+		var mkt = sim.market()
+		var pops: Dictionary = sim.populations()
+		var specs: Dictionary = sim.specialty_goods()
+		for gid_v in rkeys:
+			var gid: String = String(gid_v)
+			var rec: Dictionary = recipes[gid_v]
+			var tier: int = int(rec.get("tier", 1))
+			var is_t2_t3: bool = (tier >= 2) or PRIORITY_T2_T3_GOODS.has(gid)
+			if not is_t2_t3 and not specs.has(gid):
+				continue
+			var w_cls: int = int(rec.get("worker_class", 0))
+			var max_w: int = int(rec.get("max_workers", 1))
+			var used_w: int = 0
+			for ws2 in sim.workshops():
+				if (not ws2.is_mothballed) and int(ws2.worker_class) == w_cls:
+					used_w += int(ws2.max_workers)
+			var free_w: int = maxi(0, int(pops.get(w_cls, 0)) - used_w)
+			if free_w < maxi(1, int(max_w / 2)):
+				continue
+			if not req_by_tier.has(tier) or not cash_by_tier.has(tier):
+				continue
+			var req_mats: Dictionary = req_by_tier[tier] as Dictionary
+			var cash_cost_raw: int = int(cash_by_tier[tier])
+			var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), _estimate_mats_bf(req_mats, base_prices, q_scale))
+			if BigFrac.cmp(avail_bf, need_bf) < 0:
+				continue
+			var out_q_raw: int = int(rec.get("full_output_qty_raw", 0))
+			var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_q_raw, q_scale), BigFrac.from_int_frac(mkt.current_price(gid)))
+			var inp_bf: Array = BigFrac.zero()
+			for id_v in (rec.get("full_input_demands", []) as Array):
+				var pair: Array = id_v
+				inp_bf = BigFrac.add(inp_bf, BigFrac.mul(BigFrac.make_ints(int(pair[1]), q_scale), BigFrac.from_int_frac(mkt.current_price(String(pair[0])))))
+			var margin_bf: Array = BigFrac.sub(rev_bf, inp_bf)
+			if BigFrac.sign_of(margin_bf) <= 0:
+				continue
+			var score_bf: Array = margin_bf
+			if is_t2_t3:
+				score_bf = BigFrac.add(score_bf, BigFrac.from_int(500))
+			if gid == "cloth":
+				score_bf = BigFrac.add(score_bf, BigFrac.from_int(400))
+			if aff.has(gid):
+				score_bf = BigFrac.add(score_bf, BigFrac.from_int(250))
+			if BigFrac.cmp(score_bf, best_score) > 0:
+				best_score = score_bf
+				best_cid = cid
+				best_gid = gid
+				best_rec = rec
+
+	if best_cid.is_empty():
+		return false
+	var sim_b = world.get_city(best_cid)
+	var wh_b: Warehouse = world.get_trader_warehouse(best_cid, trader_id)
+	if wh_b == null:
+		return false
+	var b_tier: int = int(best_rec.get("tier", 1))
+	var res_w: Dictionary = sim_b.start_workshop_construction({
+		"owner_account": acct_ref,
+		"owner_warehouse": wh_b,
+		"worker_class": int(best_rec.get("worker_class", 0)),
+		"max_workers": int(best_rec.get("max_workers", 1)),
+		"output_good_id": best_gid,
+		"full_output_qty_raw": int(best_rec.get("full_output_qty_raw", 0)),
+		"full_input_demands": best_rec.get("full_input_demands", []),
+		"required_materials": req_by_tier[b_tier],
+		"base_prices": base_prices,
+		"total_build_days": build_days,
+		"cash_cost_raw": int(cash_by_tier[b_tier]),
+		"round_index": day_index,
+		"recipe_id": String(best_rec.get("recipe_id", best_gid)),
+		"tier": b_tier,
+	})
+	if bool(res_w.get("ok", false)):
+		var gw = world.city_grid_of(best_cid)
+		if gw != null:
+			var proj_w: Dictionary = res_w.get("project", {}) as Dictionary
+			var w_spec: Dictionary = proj_w.get("workshop_spec", {}) as Dictionary if proj_w.get("workshop_spec", null) is Dictionary else {}
+			gw.place_construction_site(String(proj_w.get("project_id", "")), "workshop", String(w_spec.get("workshop_id", "")), trader_id, best_gid, b_tier, 1, -1, -1, 2, 2)
+		_workshops_started += 1
+		if b_tier >= 2 or PRIORITY_T2_T3_GOODS.has(best_gid):
+			_workshops_t2_t3_started += 1
+		_workshops_started_by_good[best_gid] = int(_workshops_started_by_good.get(best_gid, 0)) + 1
+		return true
+	return false
+
+
+func _review_liners(
+		world: Variant,
+		trader_id: String,
+		known_ports: Dictionary,
+		cash_bf: Array,
+		day_index: int,
+		tick_idx: int,
+		force_assign: bool = false) -> void:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var workshops: Array = _trader_workshops(world, trader_id)
+	var trader_fleets: Array = []
+	var active_liners: Array = []
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			trader_fleets.append(fl)
+			if bool(world.has_active_auto_route(fl)):
+				active_liners.append(fl)
+	trader_fleets.sort_custom(func(a: Fleet.FleetInstance, b: Fleet.FleetInstance) -> bool:
+		return a.fleet_id < b.fleet_id
+	)
+
+	if not force_assign:
+		for fl_l_v in active_liners.duplicate():
+			var fl_l: Fleet.FleetInstance = fl_l_v
+			var ad: int = int(_liner_assigned_day.get(fl_l.fleet_id, day_index))
+			if workshops.is_empty():
+				world.clear_merchant_auto_route(fl_l.fleet_id)
+				_liner_assigned_day.erase(fl_l.fleet_id)
+				_liners_detached += 1
+				active_liners.erase(fl_l)
+				continue
+			if day_index - ad >= _liner_review_interval_days:
+				var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_l.fleet_id)
+				if ctrl != null:
+					var b: Dictionary = ctrl.route_pnl_bucket()
+					var net_raw: int = int(b.get("sales_revenue_raw", 0)) - int(b.get("cogs_raw", 0)) - int(b.get("trade_tax_raw", 0)) - int(b.get("crew_wages_raw", 0)) - int(b.get("ship_repair_raw", 0)) - int(b.get("lighterage_fee_raw", 0))
+					if net_raw < 0:
+						world.clear_merchant_auto_route(fl_l.fleet_id)
+						_liner_assigned_day.erase(fl_l.fleet_id)
+						_liners_detached += 1
+						active_liners.erase(fl_l)
+
+	var cap: int = _max_liners(cash_bf)
+	if workshops.is_empty() or active_liners.size() >= cap:
+		return
+	var free_fl: Fleet.FleetInstance = null
+	for fl_c_v in trader_fleets:
+		var fl_c: Fleet.FleetInstance = fl_c_v
+		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not bool(world.has_active_auto_route(fl_c))):
+			free_fl = fl_c
+			break
+	if free_fl == null:
+		return
+
+	workshops.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ta: int = int(a["ws"].tier)
+		var tb: int = int(b["ws"].tier)
+		if ta != tb:
+			return ta > tb
+		if String(a["city_id"]) != String(b["city_id"]):
+			return String(a["city_id"]) < String(b["city_id"])
+		return String(a["ws"].output_good_id) < String(b["ws"].output_good_id)
+	)
+	var ws_port: String = String(workshops[0]["city_id"])
+	var ws = workshops[0]["ws"]
+	if world.get_trader_warehouse(ws_port, trader_id) == null:
+		return
+	var out_gid: String = String(ws.output_good_id)
+	var other_ports: Array[String] = []
+	for k_v in known_ports:
+		var cp: String = String(k_v)
+		if cp != ws_port:
+			other_ports.append(cp)
+	other_ports.sort()
+	if other_ports.is_empty():
+		return
+
+	var stops: Array = []
+	var inp_demands: Array = ws.full_input_demands
+	if not inp_demands.is_empty():
+		var in_gid: String = String((inp_demands[0] as Array)[0])
+		var raw_port: String = other_ports[0]
+		for cp2 in other_ports:
+			if world.get_city(cp2).specialty_goods().has(in_gid):
+				raw_port = cp2
+				break
+		stops = [
+			AutoRoute.make_stop(raw_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid),
+				AutoRoute.make_action(AutoRoute.ACTION_BUY_FROM_MARKET, in_gid),
+			]),
+			AutoRoute.make_stop(ws_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, in_gid),
+				AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid),
+			]),
+		]
+	else:
+		var dest_port: String = other_ports[0]
+		for cp3 in other_ports:
+			if not world.get_city(cp3).specialty_goods().has(out_gid):
+				dest_port = cp3
+				break
+		stops = [
+			AutoRoute.make_stop(ws_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid),
+			]),
+			AutoRoute.make_stop(dest_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid),
+			]),
+		]
+
+	var ctrl_new: Variant = AutoRoute.RouteController.create_route(stops, world.sea_chart(), 0, true)
+	if ctrl_new != null:
+		var sr: Dictionary = world.set_merchant_auto_route(free_fl.fleet_id, ctrl_new as AutoRoute.RouteController)
+		if bool(sr.get("ok", false)):
+			_liner_assigned_day[free_fl.fleet_id] = day_index
+			_liners_assigned += 1
+
+
+func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
+	if not enabled():
+		return
+	_update_idle_and_heal_zombies(world, day_index, tick_idx)
+	var cat: Dictionary = world.player_build_catalog() if world.has_method("player_build_catalog") else {}
+	var ind_due: bool = (day_index > 0 and day_index % _industrial_review_interval_days == 0)
+	var liner_due: bool = (day_index > 0 and day_index % _liner_review_interval_days == 0)
+
+	for tid in active_rival_ids():
+		var ws_now: int = _trader_workshops(world, tid).size()
+		var prev_ws: int = int(_last_workshop_count.get(tid, ws_now))
+		var ws_completed: bool = (ws_now > prev_ws)
+		_last_workshop_count[tid] = ws_now
+
+		var guard: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+		var cash_bf: Array = guard["cash_bf"] as Array
+		var avail_bf: Array = guard["available_bf"] as Array
+		var known_ports: Dictionary = _known_ports_for(world, tid) if (ind_due or liner_due or ws_completed) else {}
+
+		if ind_due and (not is_investment_paused(tid)) and BigFrac.sign_of(avail_bf) > 0:
+			var wh_ports: Array[String] = _trader_warehouse_ports(world, tid)
+			var did_act: bool = _try_establish_branch_warehouse(world, tid, known_ports, cash_bf, avail_bf)
+			if did_act:
+				var g2: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+				cash_bf = g2["cash_bf"] as Array
+				avail_bf = g2["available_bf"] as Array
+				wh_ports = _trader_warehouse_ports(world, tid)
+			if (not did_act) and (not wh_ports.is_empty()):
+				did_act = _try_start_housing(world, tid, cat, wh_ports, avail_bf, day_index)
+				if did_act:
+					var g3: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+					cash_bf = g3["cash_bf"] as Array
+					avail_bf = g3["available_bf"] as Array
+			if (not did_act) and (not wh_ports.is_empty()):
+				_try_start_workshop(world, tid, cat, wh_ports, avail_bf, day_index)
+
+		if liner_due or ws_completed:
+			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed)

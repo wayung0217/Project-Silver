@@ -257,6 +257,7 @@ var _pirate_director: PirateDirector = null
 var _broker_macro_stats: BrokerMacroStats = null
 var _official_staple_service: Variant = null
 var _rival_fleet_evolver: Variant = null
+var _rival_tycoon_director: Variant = null
 var _trader_display_names: Dictionary = {}
 var _trader_actor_tiers: Dictionary = {}
 var _official_staple_trader_ids_map: Dictionary = {}
@@ -753,6 +754,18 @@ func rival_fleet_evolver() -> Variant:
 	return _rival_fleet_evolver
 
 
+func rival_tycoon_director() -> Variant:
+	return _rival_tycoon_director
+
+
+func intel_sync_hook() -> Variant:
+	return _intel_sync_hook
+
+
+func set_rival_tycoon_director(d: Variant) -> void:
+	_rival_tycoon_director = d
+
+
 func official_staple_trader_ids_map() -> Dictionary:
 	return _official_staple_trader_ids_map
 
@@ -852,20 +865,83 @@ func list_city_ids() -> PackedStringArray:
 	return _city_ids
 
 
-func get_player_warehouse(city_id: String, player_id: String) -> Warehouse:
+func get_merchant_warehouse(owner_type: int, city_id: String, owner_id: String) -> Warehouse:
 	if not _cities.has(city_id):
-		Int128Math._fail(ERR_KEY)
 		return null
 	var reg: WarehouseRegistry = (_cities[city_id] as SingleCitySimulation).warehouse_registry()
-	var target_key: String = WarehouseRegistry.key_of(Warehouse.OwnerType.PLAYER, city_id, player_id)
+	var target_key: String = WarehouseRegistry.key_of(owner_type, city_id, owner_id)
 	if _warehouses_by_key.has(target_key):
 		return _warehouses_by_key[target_key]
 	for wh_v in reg.list_warehouses():
 		var wh: Warehouse = wh_v
-		if wh.owner_type == Warehouse.OwnerType.PLAYER and wh.owner_id == player_id:
+		if wh.owner_type == owner_type and wh.owner_id == owner_id:
 			_warehouses_by_key[target_key] = wh
 			return wh
 	return null
+
+
+func get_trader_warehouse(city_id: String, trader_id: String) -> Warehouse:
+	return get_merchant_warehouse(Warehouse.OwnerType.TRADER, city_id, trader_id)
+
+
+func establish_trader_warehouse(trader_id: String, city_id: String, fee_raw: int) -> Dictionary:
+	if not _cities.has(city_id):
+		return {"ok": false, "error": ERR_KEY}
+	if get_trader_warehouse(city_id, trader_id) != null:
+		return {"ok": false, "error": ERR_VALUE}
+	var t_idx: int = _ledger.find_account(Ledger.AccountType.TRADER, trader_id)
+	if t_idx < 0:
+		return {"ok": false, "error": ERR_KEY}
+	if _ledger.balance_of(t_idx) < fee_raw:
+		return {"ok": false, "error": ERR_INSUFFICIENT_FUNDS}
+	var sim: SingleCitySimulation = _cities[city_id]
+	if fee_raw > 0:
+		var recp: Array = sim.municipal_treasury_account()
+		if recp.size() < 2:
+			recp = sim.city_account()
+		var r_idx: int = _ledger.find_account(Ledger.account_type_from_value(String(recp[0])), String(recp[1]))
+		if r_idx < 0:
+			recp = sim.city_account()
+			r_idx = _ledger.find_account(Ledger.AccountType.CITY, String(recp[1]))
+		if r_idx < 0:
+			return {"ok": false, "error": ERR_KEY}
+		var spec: Array = Ledger.make_spec(
+			Ledger.MoneyFlowCategory.LAND_RENT,
+			t_idx,
+			r_idx,
+			fee_raw,
+			Ledger.ExpenseNature.ACTIVE,
+			"%s%s:%s" % [MEMO_WAREHOUSE_ESTABLISH_PREFIX, city_id, trader_id]
+		)
+		if _ledger.transfer(active_round_index(), spec) < 0:
+			return _fail_from_state()
+		var acc_r: Dictionary = _consume_accounting_events([{
+			"kind": "record_land_rent_transfer",
+			"payer_account": [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER], trader_id],
+			"recipient_account": recp,
+			"amount_raw": fee_raw,
+		}])
+		if not bool(acc_r.get("ok", false)):
+			return acc_r
+	var reg: WarehouseRegistry = sim.warehouse_registry()
+	var wh: Warehouse = reg.create_warehouse(Warehouse.OwnerType.TRADER, city_id, trader_id)
+	if wh == null:
+		return _fail_from_state()
+	_warehouses_by_key[WarehouseRegistry.key_of(Warehouse.OwnerType.TRADER, city_id, trader_id)] = wh
+	_sync_warehouses_cache()
+	var g_post: CityGrid.PortCityGridState = city_grid_of(city_id)
+	if g_post != null:
+		g_post.place_building(
+			"twh_%s_%s" % [city_id, trader_id], "warehouse", "trader_warehouse", trader_id, "", 1, 1, -1, -1, 2, 2
+		)
+	return {"ok": true, "warehouse": wh}
+
+
+func get_player_warehouse(city_id: String, player_id: String) -> Warehouse:
+	if not _cities.has(city_id):
+		Int128Math._fail(ERR_KEY)
+		return null
+	return get_merchant_warehouse(Warehouse.OwnerType.PLAYER, city_id, player_id)
 
 
 func has_player_warehouse(city_id: String, player_id: String) -> bool:
@@ -1585,21 +1661,29 @@ func _sync_route_pnl(fleet_id: String, apply_delta: bool) -> void:
 		(_auto_routes[fleet_id] as AutoRoute.RouteController).sync_route_pnl_from_fleet_bucket(snap_v as Dictionary, apply_delta)
 
 
-func _has_active_player_auto_route(fl: Fleet.FleetInstance) -> bool:
+func has_active_auto_route(fl: Fleet.FleetInstance) -> bool:
+	var ot: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
 	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
-	if String(fl.owner_account_ref[ACCT_TYPE_POS]) != player_type:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if ot != player_type and ot != trader_type:
 		return false
 	if not _auto_routes.has(fl.fleet_id):
 		return false
 	return (_auto_routes[fl.fleet_id] as AutoRoute.RouteController).enabled()
 
 
-func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController, preserve_pnl: bool = false) -> Dictionary:
+func _has_active_player_auto_route(fl: Fleet.FleetInstance) -> bool:
+	return has_active_auto_route(fl)
+
+
+func set_merchant_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController, preserve_pnl: bool = false) -> Dictionary:
 	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
 	if fl == null:
 		return _fail_from_state()
+	var ot: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
 	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
-	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if ot != player_type and ot != trader_type:
 		return _fail_res(ERR_OWNERSHIP)
 	if auto_route == null:
 		return _fail_res(ERR_TYPE)
@@ -1613,6 +1697,16 @@ func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteControll
 		auto_route.reset_route_pnl_stats(snap_v)
 	_auto_routes[fleet_id] = auto_route
 	return {"ok": true}
+
+
+func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteController, preserve_pnl: bool = false) -> Dictionary:
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
+		return _fail_res(ERR_OWNERSHIP)
+	return set_merchant_auto_route(fleet_id, auto_route, preserve_pnl)
 
 
 func get_player_auto_route(fleet_id: String) -> Variant:
@@ -1644,6 +1738,10 @@ func resume_player_auto_route(fleet_id: String) -> Dictionary:
 	if ctrl.activated_day() == AutoRoute.UNSET_ACTIVATED_DAY:
 		ctrl.set_activated_day(active_round_index())
 	return {"ok": true}
+
+
+func clear_merchant_auto_route(fleet_id: String) -> void:
+	_auto_routes.erase(fleet_id)
 
 
 func clear_player_auto_route(fleet_id: String) -> void:
@@ -3340,6 +3438,9 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if track_time:
 			_add_phase_usec("day_broker_macro_stats", Time.get_ticks_usec() - t_bms)
 
+	if _rival_tycoon_director != null and bool((_rival_tycoon_director as Object).call("enabled")):
+		(_rival_tycoon_director as Object).call("on_day_end", self, day_index, _current_tick)
+
 	# Step 11b：散商動態擴編週期巡檢（G26 啟用 rival_fleet_evolver 時接管）＋ L2 商會顧問日終週檢
 	if _rival_fleet_evolver != null and bool((_rival_fleet_evolver as Object).call("enabled")):
 		var t_rfe: int = Time.get_ticks_usec() if track_time else 0
@@ -3577,17 +3678,18 @@ func advance_tick() -> Dictionary:
 			if _tavern_manager != null and _tavern_manager.enabled() and not _has_active_player_auto_route(fl):
 				_tavern_manager.auto_resupply_docked_fleet(self, fl, port_id, day_index)
 			var owner_type_str: String = String(fl.owner_account_ref[ACCT_TYPE_POS])
-			if owner_type_str == player_type:
+			if has_active_auto_route(fl):
 				var route_v: Variant = _auto_routes.get(fl.fleet_id, null)
 				if route_v != null and (route_v as AutoRoute.RouteController).enabled():
 					var t_pl: int = Time.get_ticks_usec() if track_time else 0
 					var acct_before_pl: int = _acct_usec_now() if track_time else 0
-					var player_wh: Warehouse = get_player_warehouse(port_id, String(fl.owner_account_ref[ACCT_ENTITY_POS]))
-					var auto_res: Dictionary = AutoRoute.execute_player_auto_route_at_port(
+					var wh_owner_type: int = Warehouse.OwnerType.PLAYER if owner_type_str == player_type else Warehouse.OwnerType.TRADER
+					var owner_wh: Warehouse = get_merchant_warehouse(wh_owner_type, port_id, String(fl.owner_account_ref[ACCT_ENTITY_POS]))
+					var auto_res: Dictionary = AutoRoute.execute_merchant_auto_route_at_port(
 						fl,
 						route_v as AutoRoute.RouteController,
 						city_sim.market(),
-						player_wh,
+						owner_wh,
 						_ledger,
 						day_index,
 						tick_idx,
@@ -3614,6 +3716,8 @@ func advance_tick() -> Dictionary:
 							var rec: Dictionary = rec_v as Dictionary
 							var rec_qty_raw: int = int(rec.get("executed_qty_raw", rec.get("qty_raw", 0)))
 							if rec_qty_raw > 0:
+								if _rival_tycoon_director != null and owner_type_str == trader_type:
+									(_rival_tycoon_director as Object).call("record_liner_action_qty_raw", fl.fleet_id, rec_qty_raw)
 								route_ctrl.append_log_entry({
 									"day_index": day_index,
 									"tick_index": tick_idx,
@@ -3773,6 +3877,7 @@ func export_save_state() -> Dictionary:
 		"city_grids": grids_out,
 		"official_staple_service": (_official_staple_service as Object).call("to_save_dict") if _official_staple_service != null else null,
 		"rival_fleet_evolver": (_rival_fleet_evolver as Object).call("to_save_dict") if _rival_fleet_evolver != null else null,
+		"rival_tycoon_director": (_rival_tycoon_director as Object).call("to_save_dict") if _rival_tycoon_director != null else null,
 		"trader_display_names": _trader_display_names.duplicate(),
 		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
 	}
@@ -3879,6 +3984,9 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 			_world_ctx["official_staple_trader_ids_map"] = _official_staple_trader_ids_map
 	if _rival_fleet_evolver != null and st.get("rival_fleet_evolver", null) is Dictionary:
 		(_rival_fleet_evolver as Object).call("restore_save_dict", st["rival_fleet_evolver"] as Dictionary)
+	if _rival_tycoon_director != null and st.get("rival_tycoon_director", null) is Dictionary:
+		(_rival_tycoon_director as Object).call("restore_save_dict", st["rival_tycoon_director"] as Dictionary)
+	_sync_warehouses_cache()
 	if st.get("trader_display_names", null) is Dictionary:
 		_trader_display_names = (st["trader_display_names"] as Dictionary).duplicate()
 	if st.get("trader_actor_tiers", null) is Dictionary:

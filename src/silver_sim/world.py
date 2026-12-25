@@ -247,6 +247,8 @@ class MultiCityWorld:
         auto_route_rules: Mapping[str, int] | None = None,
         official_staple_service=None,
         rival_fleet_evolver=None,
+        rival_tycoon_director=None,
+        rival_build_catalog=None,
         trader_display_names: Mapping[str, str] | None = None,
     ) -> None:
         if not cities:
@@ -304,6 +306,8 @@ class MultiCityWorld:
         self._broker_macro_stats = broker_macro_stats
         self._official_staple_service = official_staple_service
         self._rival_fleet_evolver = rival_fleet_evolver
+        self._rival_tycoon_director = rival_tycoon_director
+        self._rival_build_catalog = rival_build_catalog
         self._trader_display_names: dict[str, str] = dict(trader_display_names or {})
         self._auto_route_rules: dict[str, int] | None = (
             dict(auto_route_rules) if auto_route_rules is not None else None
@@ -610,6 +614,74 @@ class MultiCityWorld:
         return self._rival_fleet_evolver
 
     @property
+    def rival_tycoon_director(self):
+        return self._rival_tycoon_director
+
+    @property
+    def rival_build_catalog(self):
+        return self._rival_build_catalog
+
+    def set_rival_tycoon_director(self, director) -> None:
+        self._rival_tycoon_director = director
+
+    def set_rival_build_catalog(self, catalog) -> None:
+        self._rival_build_catalog = catalog
+
+    def get_merchant_warehouse(
+        self, owner_type: WarehouseOwnerType, city_id: str, owner_id: str
+    ) -> Warehouse | None:
+        city = self.get_city(city_id)
+        wid = WarehouseId(owner_type, city_id, owner_id)
+        if wid not in city.warehouse_registry.list_warehouse_ids():
+            return None
+        return city.warehouse_registry.get_warehouse(wid)
+
+    def get_trader_warehouse(
+        self, city_id: str, trader_id: str
+    ) -> Warehouse | None:
+        return self.get_merchant_warehouse(WarehouseOwnerType.TRADER, city_id, trader_id)
+
+    def establish_trader_warehouse(
+        self, *, trader_id: str, city_id: str, fee_raw: int
+    ) -> bool:
+        """宿敵開立私家商棧（比照玩家繳交同等開棧費至 CITY_TREASURY／CITY，zero-raw 會計入帳）。"""
+        if self.get_trader_warehouse(city_id, trader_id) is not None:
+            return False
+        acct = AccountId(AccountType.TRADER, trader_id)
+        city = self.get_city(city_id)
+        bal_raw = self._ledger.balance_of(acct).raw
+        if bal_raw < fee_raw:
+            return False
+        if fee_raw > 0:
+            ct_acct = getattr(city, "municipal_treasury_account", None)
+            recp = (
+                ct_acct
+                if ct_acct is not None and ct_acct != city.city_account
+                else city.city_account
+            )
+            self._ledger.transfer(
+                self._current_day,
+                TransferSpec(
+                    category=MoneyFlowCategory.LAND_RENT,
+                    from_account=acct,
+                    to_account=recp,
+                    amount=Money(raw=fee_raw, scale=self._config.money_scale),
+                    nature=ExpenseNature.ACTIVE,
+                    memo=f"warehouse_establish:{city_id}:{trader_id}",
+                ),
+            )
+            if self._accounting_engine is not None:
+                self._accounting_engine.record_land_rent_transfer(
+                    payer_account=acct,
+                    recipient_account=recp,
+                    amount_raw=fee_raw,
+                )
+        city.warehouse_registry.create_warehouse(
+            WarehouseOwnerType.TRADER, city_id, trader_id
+        )
+        return True
+
+    @property
     def official_staple_trader_ids(self) -> frozenset[str]:
         if self._official_staple_service is None:
             return frozenset()
@@ -701,19 +773,22 @@ class MultiCityWorld:
         if snap is not None:
             route.sync_route_pnl_from_fleet_bucket(snap, apply_delta=apply_delta)
 
-    def _has_active_player_auto_route(self, fleet: Fleet) -> bool:
-        if fleet.owner_account.account_type is not AccountType.PLAYER:
+    def _has_active_auto_route(self, fleet: Fleet) -> bool:
+        if fleet.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
             return False
         route = self._auto_routes.get(fleet.fleet_id)
         return route is not None and route.enabled
 
-    def set_player_auto_route(
+    def _has_active_player_auto_route(self, fleet: Fleet) -> bool:
+        return self._has_active_auto_route(fleet)
+
+    def set_merchant_auto_route(
         self, fleet_id: str, auto_route: PlayerAutoRoute, *, preserve_pnl: bool = False
     ) -> None:
         fleet = self._fleet_registry.get_fleet(fleet_id)
-        if fleet.owner_account.account_type is not AccountType.PLAYER:
+        if fleet.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
             raise FleetOwnershipError(
-                f"Cannot attach PlayerAutoRoute to non-player fleet {fleet_id!r}"
+                f"Cannot attach MerchantAutoRoute to fleet {fleet_id!r} owned by {fleet.owner_account}"
             )
         prev = self._auto_routes.get(fleet_id)
         snap = self._fleet_pnl_snapshot(fleet_id)
@@ -725,6 +800,16 @@ class MultiCityWorld:
         else:
             auto_route.reset_route_pnl_stats(snap)
         self._auto_routes[fleet_id] = auto_route
+
+    def set_player_auto_route(
+        self, fleet_id: str, auto_route: PlayerAutoRoute, *, preserve_pnl: bool = False
+    ) -> None:
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.owner_account.account_type is not AccountType.PLAYER:
+            raise FleetOwnershipError(
+                f"Cannot attach PlayerAutoRoute to non-player fleet {fleet_id!r}"
+            )
+        self.set_merchant_auto_route(fleet_id, auto_route, preserve_pnl=preserve_pnl)
 
     def get_player_auto_route(self, fleet_id: str) -> PlayerAutoRoute | None:
         return self._auto_routes.get(fleet_id)
@@ -748,6 +833,9 @@ class MultiCityWorld:
             raise KeyError(f"No auto route attached to fleet {fleet_id!r}")
         self._sync_route_pnl(fleet_id, apply_delta=False)
         route.resume()
+
+    def clear_merchant_auto_route(self, fleet_id: str) -> None:
+        self._auto_routes.pop(fleet_id, None)
 
     def clear_player_auto_route(self, fleet_id: str) -> None:
         self._auto_routes.pop(fleet_id, None)
@@ -1454,6 +1542,13 @@ class MultiCityWorld:
                 self, day_index=day_index, current_tick=self._current_tick
             )
 
+        if (
+            self._rival_tycoon_director is not None
+            and self._rival_tycoon_director.config.enabled
+            and self._rival_tycoon_director.config.director_enabled
+        ):
+            self._rival_tycoon_director.on_day_end(self, day_index, self._current_tick)
+
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._rival_fleet_evolver is not None and self._rival_fleet_evolver.config.enabled:
             t_fexp = time.perf_counter() if timings is not None else 0.0
@@ -1759,7 +1854,7 @@ class MultiCityWorld:
                     self._tavern_manager.auto_resupply_docked_fleet(
                         self, fl, port_id, day_index
                     )
-                if fl.owner_account.account_type is AccountType.PLAYER:
+                if self._has_active_auto_route(fl):
                     auto_route = self._auto_routes.get(fl.fleet_id)
                     if auto_route is not None and auto_route.enabled:
                         t_pl = time.perf_counter() if timings is not None else 0.0
@@ -1773,14 +1868,19 @@ class MultiCityWorld:
                             if timings is not None
                             else 0.0
                         )
-                        player_wh = self.get_player_warehouse(
-                            port_id, fl.owner_account.entity_id
+                        wh_type = (
+                            WarehouseOwnerType.PLAYER
+                            if fl.owner_account.account_type is AccountType.PLAYER
+                            else WarehouseOwnerType.TRADER
+                        )
+                        owner_wh = self.get_merchant_warehouse(
+                            wh_type, port_id, fl.owner_account.entity_id
                         )
                         recs, next_port = execute_player_auto_route_at_port(
                             fleet=fl,
                             auto_route=auto_route,
                             market=city_sim.market,
-                            player_warehouse=player_wh,
+                            player_warehouse=owner_wh,
                             ledger=self._ledger,
                             round_index=day_index,
                             current_tick=tick_idx,
@@ -1796,6 +1896,12 @@ class MultiCityWorld:
                         self._sync_route_pnl(fl.fleet_id, apply_delta=True)
                         if recs:
                             auto_records.append((fl.fleet_id, recs))
+                            if self._rival_tycoon_director is not None and fl.owner_account.account_type is AccountType.TRADER:
+                                for r_item in recs:
+                                    if r_item.executed_qty.raw > 0:
+                                        self._rival_tycoon_director.record_liner_action_qty_raw(
+                                            fl.fleet_id, r_item.executed_qty.raw
+                                        )
                         if next_port is not None and fl.has_min_crew_to_depart:
                             self.depart_fleet_with_hooks(
                                 fleet_id=fl.fleet_id,

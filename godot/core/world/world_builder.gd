@@ -1538,12 +1538,20 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		official_staple_svc = OfficialStapleService.new(os_raw_d, official_routes, official_names)
 		world.set_official_staple_service(official_staple_svc)
 	var rival_evolver: RivalFleetEvolver = null
+	var rival_director: Variant = null
 	if not rival_doctrines.is_empty() and not rt_raw_d.is_empty():
 		rival_evolver = RivalFleetEvolver.new(
 			rt_raw_d, rival_doctrines, rival_home_ports, rival_names,
 			eff_r_preset, eff_r_agg, initial_fleet_created_ticks
 		)
 		world.set_rival_fleet_evolver(rival_evolver)
+		if bool(rt_raw_d.get("director_enabled", true)):
+			var RTD = load("res://core/shipping/rival_tycoon_director.gd")
+			if RTD != null:
+				rival_director = RTD.new(
+					rt_raw_d, rival_doctrines, rival_home_ports, eff_r_preset, city_circles_sel
+				)
+				world.set_rival_tycoon_director(rival_director)
 	world.set_trader_meta(trader_display_names, trader_actor_tiers)
 	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
@@ -1574,6 +1582,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"trader_ai": trader_ai,
 			"official_staple_service": official_staple_svc,
 			"rival_fleet_evolver": rival_evolver,
+			"rival_tycoon_director": rival_director,
 			"trader_display_names": trader_display_names,
 			"trader_actor_tiers": trader_actor_tiers,
 			"rival_count": selected_rivals.size(),

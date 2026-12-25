@@ -1358,6 +1358,27 @@ class AccountingEngine:
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
+    def record_land_rent_transfer(
+        self,
+        *,
+        payer_account: AccountId,
+        recipient_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        if amount_raw <= 0:
+            return
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+        if payer_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(payer_account).land_rent_raw += amount_raw
+            nf = self._fleet_or_non_fleet_bucket(payer_account, None)
+            if nf is not None:
+                nf.land_rent_raw += amount_raw
+        if recipient_account.account_type is not AccountType.MARS_POOL:
+            self._acct_bucket(recipient_account).land_rent_income_raw += amount_raw
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
     def _ensure_fleet_bucket(self, owner_account: AccountId, fleet_id: str) -> PnLBucket:
         fb = self._fleet_buckets.get(fleet_id)
         if fb is None:
