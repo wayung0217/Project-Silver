@@ -451,7 +451,7 @@ func _run_check_5_and_cleanup() -> void:
 		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳應渲染 16 列")
 		dev_panel.call("set_active_tab", 2)
 		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道應渲染 9 列")
-		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "DevConsole 天下二十二商應渲染 22 列")
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("trader_rows", 0)), 13 + session.rival_count(), "DevConsole 商號遙測應渲染 13 官督＋%d 宿敵" % session.rival_count())
 		dev_panel.call("set_active_tab", 0)
 	_map_screen.call("close_active_modal")
 
