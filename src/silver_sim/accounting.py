@@ -77,6 +77,7 @@ class PnLBucket:
     capex_construction_materials_raw: int = 0
     capex_housing_raw: int = 0
     capex_workshop_raw: int = 0
+    capex_property_acquisition_raw: int = 0
 
     # 業外收支 (Non-Operating)
     non_operating_net_raw: int = 0
@@ -84,6 +85,7 @@ class PnLBucket:
     pirate_ransom_raw: int = 0
     combat_cargo_loss_raw: int = 0
     naval_bounty_income_raw: int = 0
+    property_disposal_income_raw: int = 0
 
     @property
     def total_revenue_raw(self) -> int:
@@ -125,6 +127,7 @@ class PnLBucket:
             self.capex_ship_purchase_raw
             + self.capex_construction_cash_raw
             + self.capex_construction_materials_raw
+            + self.capex_property_acquisition_raw
         )
 
     def gross_margin_ratio(self) -> Fraction | None:
@@ -163,11 +166,13 @@ class PnLBucket:
             or self.capex_construction_materials_raw != 0
             or self.capex_housing_raw != 0
             or self.capex_workshop_raw != 0
+            or self.capex_property_acquisition_raw != 0
             or self.non_operating_net_raw != 0
             or self.non_operating_expense_raw != 0
             or self.pirate_ransom_raw != 0
             or self.combat_cargo_loss_raw != 0
             or self.naval_bounty_income_raw != 0
+            or self.property_disposal_income_raw != 0
         )
 
     def add_from(self, other: PnLBucket) -> None:
@@ -193,11 +198,13 @@ class PnLBucket:
         self.capex_construction_materials_raw += other.capex_construction_materials_raw
         self.capex_housing_raw += other.capex_housing_raw
         self.capex_workshop_raw += other.capex_workshop_raw
+        self.capex_property_acquisition_raw += other.capex_property_acquisition_raw
         self.non_operating_net_raw += other.non_operating_net_raw
         self.non_operating_expense_raw += other.non_operating_expense_raw
         self.pirate_ransom_raw += other.pirate_ransom_raw
         self.combat_cargo_loss_raw += other.combat_cargo_loss_raw
         self.naval_bounty_income_raw += other.naval_bounty_income_raw
+        self.property_disposal_income_raw += other.property_disposal_income_raw
 
     def copy(self) -> PnLBucket:
         return PnLBucket(
@@ -223,11 +230,13 @@ class PnLBucket:
             capex_construction_materials_raw=self.capex_construction_materials_raw,
             capex_housing_raw=self.capex_housing_raw,
             capex_workshop_raw=self.capex_workshop_raw,
+            capex_property_acquisition_raw=self.capex_property_acquisition_raw,
             non_operating_net_raw=self.non_operating_net_raw,
             non_operating_expense_raw=self.non_operating_expense_raw,
             pirate_ransom_raw=self.pirate_ransom_raw,
             combat_cargo_loss_raw=self.combat_cargo_loss_raw,
             naval_bounty_income_raw=self.naval_bounty_income_raw,
+            property_disposal_income_raw=self.property_disposal_income_raw,
         )
 
     def reset(self) -> None:
@@ -253,11 +262,13 @@ class PnLBucket:
         self.capex_construction_materials_raw = 0
         self.capex_housing_raw = 0
         self.capex_workshop_raw = 0
+        self.capex_property_acquisition_raw = 0
         self.non_operating_net_raw = 0
         self.non_operating_expense_raw = 0
         self.pirate_ransom_raw = 0
         self.combat_cargo_loss_raw = 0
         self.naval_bounty_income_raw = 0
+        self.property_disposal_income_raw = 0
 
     def to_dict(
         self,
@@ -355,6 +366,17 @@ class PnLBucket:
             payload["pirate_ransom_raw"] = self.pirate_ransom_raw
             payload["combat_cargo_loss_raw"] = self.combat_cargo_loss_raw
             payload["naval_bounty_income_raw"] = self.naval_bounty_income_raw
+        if (
+            include_extended
+            or self.capex_property_acquisition_raw != 0
+            or self.property_disposal_income_raw != 0
+        ):
+            payload["capex_property_acquisition_raw"] = (
+                self.capex_property_acquisition_raw
+            )
+            payload["property_disposal_income_raw"] = (
+                self.property_disposal_income_raw
+            )
         return payload
 
 
@@ -1376,6 +1398,41 @@ class AccountingEngine:
                 nf.land_rent_raw += amount_raw
         if recipient_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(recipient_account).land_rent_income_raw += amount_raw
+        if timings is not None:
+            timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
+    def record_property_acquisition(
+        self,
+        *,
+        buyer_account: AccountId,
+        seller_account: AccountId,
+        amount_raw: int,
+    ) -> None:
+        """記錄建築產權併購價款：買方計入 CapEx、賣方計入業外處分淨收入，不污染營業純利或營收。"""
+        if amount_raw <= 0:
+            return
+        timings = self._phase_timings
+        t0 = _perf_counter() if timings is not None else 0.0
+        if buyer_account.account_type is not AccountType.MARS_POOL:
+            bb = self._acct_bucket(buyer_account)
+            bb.capex_property_acquisition_raw += amount_raw
+            if buyer_account.account_type in (AccountType.TRADER, AccountType.PLAYER):
+                b_nf = self._owner_non_fleet_buckets.get(buyer_account)
+                if b_nf is None:
+                    b_nf = PnLBucket()
+                    self._owner_non_fleet_buckets[buyer_account] = b_nf
+                b_nf.capex_property_acquisition_raw += amount_raw
+        if seller_account.account_type is not AccountType.MARS_POOL:
+            sb = self._acct_bucket(seller_account)
+            sb.non_operating_net_raw += amount_raw
+            sb.property_disposal_income_raw += amount_raw
+            if seller_account.account_type in (AccountType.TRADER, AccountType.PLAYER):
+                s_nf = self._owner_non_fleet_buckets.get(seller_account)
+                if s_nf is None:
+                    s_nf = PnLBucket()
+                    self._owner_non_fleet_buckets[seller_account] = s_nf
+                s_nf.non_operating_net_raw += amount_raw
+                s_nf.property_disposal_income_raw += amount_raw
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
