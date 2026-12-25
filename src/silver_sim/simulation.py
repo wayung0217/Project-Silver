@@ -8,11 +8,14 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING
+
+ROLLING_PROFIT_WINDOW_DAYS: int = 30  # 建築估值近 30 日滾動營業利益視窗（單位：日；規格已定 G27BA）
 
 from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
 from silver_sim.construction import (
@@ -89,6 +92,7 @@ class WorkshopState:
     last_throttled_day: int | None = None
     recipe_id: str | None = None
     tier: int = 1
+    last_acquired_day: int | None = None
 
     def __post_init__(self) -> None:
         if self.recipe_id is None:
@@ -304,6 +308,8 @@ class HousingBuildingSpec:
     beds: int
     location_score: int
     zone_ring: str | None = None
+    completed_day: int = 0
+    last_acquired_day: int | None = None
 
     def __post_init__(self) -> None:
         if not self.building_id:
@@ -622,6 +628,8 @@ class SingleCitySimulation:
         # §6 冷啟動與空階層：無人口階層滿意度以遷入門檻起步
         self._satisfactions: dict[ResidentClass, Fraction] = {}
         self._last_resident_consumption_satisfied: dict[tuple[ResidentClass, str], bool] = {}
+        self._workshop_daily_ebitda_history: dict[str, deque[int]] = {}
+        self._housing_daily_noi_history: dict[str, deque[int]] = {}
         for cls in RESIDENT_SUPPLY_PRIORITY:
             if self._populations[cls] == 0:
                 self._satisfactions[cls] = config.satisfaction_config.migration_threshold
@@ -1480,6 +1488,7 @@ class SingleCitySimulation:
             (rec.resident_class, rec.good_id): bool(rec.satisfied)
             for rec in settlement_report.resident_records
         }
+        self._record_rolling_profit_history(locked_prices, settlement_report)
         if (
             self._polity_governance is not None
             and self._polity_governance.enabled
@@ -1569,6 +1578,7 @@ class SingleCitySimulation:
                                 beds=h_spec.beds,
                                 location_score=h_spec.location_score,
                                 zone_ring=h_spec.zone_ring.value,
+                                completed_day=round_idx,
                             )
                         )
                     elif (
@@ -1709,3 +1719,299 @@ class SingleCitySimulation:
         """執行本輪完整結算期（步驟 1～8 → 步驟 10；單城測試預設不介入步驟 9 跨城 D1 決策）。"""
         pre = self.advance_day_steps_1_to_8()
         return self.finalize_day_step_10(pre)
+
+    # ---------------------------------------------------------------- G27BA: 30 日滾動營業利益與原址無損過戶
+
+    def compute_housing_daily_noi_by_building(self) -> dict[str, int]:
+        """依當下人口與住宅排序（地段高→低、同分按 ID）精算每棟民宅單日租金減地租 NOI（raw 整數）。"""
+        if not self._housing_buildings:
+            return {}
+        m_scale = self._config.money_scale
+        rents_by_class = self._config.rents_by_class
+        zone_scores = self._config.housing_zone_scores
+        std_beds = self._config.housing_standard_beds
+        zero_frac = Fraction(0)
+
+        # 1. 依地段優先住滿制分配每棟入住人口
+        per_b_rent_frac: dict[str, Fraction] = {}
+        by_owner: dict[AccountId, list[HousingBuildingSpec]] = {}
+        remaining_pop: dict[ResidentClass, int] = {
+            cls: self._populations.get(cls, 0) for cls in RESIDENT_SUPPLY_PRIORITY
+        }
+        p_idx = 0
+        n_cls = len(RESIDENT_SUPPLY_PRIORITY)
+        for b in self._housing_buildings:
+            by_owner.setdefault(b.owner_account, []).append(b)
+            avail = b.beds
+            b_frac = zero_frac
+            while avail > 0 and p_idx < n_cls:
+                cls = RESIDENT_SUPPLY_PRIORITY[p_idx]
+                rem = remaining_pop[cls]
+                if rem <= 0:
+                    p_idx += 1
+                    continue
+                seated = rem if rem < avail else avail
+                if seated > 0:
+                    b_frac += Fraction(seated, 1) * rents_by_class[cls]
+                    remaining_pop[cls] = rem - seated
+                    avail -= seated
+            per_b_rent_frac[b.building_id] = b_frac
+
+        # 2. 按業主以最大餘數法將總租金（CITY_RECEIVES 向上取整）分攤回各棟
+        rent_by_b: dict[str, int] = {}
+        for owner, b_list in by_owner.items():
+            total_frac = zero_frac
+            alloc_rows: list[tuple[str, int, int, Fraction]] = []
+            floor_sum = 0
+            for b in b_list:
+                bf = per_b_rent_frac[b.building_id]
+                total_frac += bf
+                scaled = bf * m_scale
+                f_val = scaled.numerator // scaled.denominator
+                alloc_rows.append((b.building_id, b.location_score, f_val, scaled - f_val))
+                floor_sum += f_val
+            owner_rent_raw = Money.from_fraction(
+                total_frac, m_scale, rounding=MoneyRounding.CITY_RECEIVES
+            ).raw
+            extra = owner_rent_raw - floor_sum
+            bonus_ids: set[str] = set()
+            if extra > 0 and alloc_rows:
+                ordered = sorted(
+                    alloc_rows,
+                    key=lambda r: (-r[3], -r[1], r[0]),
+                )
+                for row in ordered[:extra]:
+                    bonus_ids.add(row[0])
+            for bid, _loc, f_val, _rem in alloc_rows:
+                rent_by_b[bid] = f_val + (1 if bid in bonus_ids else 0)
+
+        # 3. 方案 A 定額地租分攤（啟用且非市政公庫自有）
+        lr_by_b: dict[str, int] = {b.building_id: 0 for b in self._housing_buildings}
+        if self._config.land_rent_enabled:
+            by_owner_zone: dict[tuple[AccountId, str], list[HousingBuildingSpec]] = {}
+            for b in self._housing_buildings:
+                if b.owner_account == self._municipal_treasury_account:
+                    continue
+                zr = _resolve_housing_zone_ring(b, zone_scores)
+                by_owner_zone.setdefault((b.owner_account, zr), []).append(b)
+            for (lr_owner, zr), b_list in by_owner_zone.items():
+                lr_mult = (
+                    self._polity_governance.land_rent_multiplier(self._city_id, lr_owner)
+                    if self._polity_governance is not None and self._polity_governance.enabled
+                    else Fraction(1, 1)
+                )
+                unit_rent = (
+                    self._config.housing_land_rent_by_zone.get(zr, zero_frac) * lr_mult
+                )
+                total_lr_frac = zero_frac
+                alloc_lr: list[tuple[str, int, int, Fraction]] = []
+                floor_lr_sum = 0
+                for b in b_list:
+                    equiv_units = (
+                        Fraction(b.beds, std_beds)
+                        if std_beds is not None and std_beds > 0
+                        else Fraction(1, 1)
+                    )
+                    bf_lr = equiv_units * unit_rent
+                    total_lr_frac += bf_lr
+                    scaled_lr = bf_lr * m_scale
+                    f_lr = scaled_lr.numerator // scaled_lr.denominator
+                    alloc_lr.append((b.building_id, b.location_score, f_lr, scaled_lr - f_lr))
+                    floor_lr_sum += f_lr
+                zone_charge_raw = Money.from_fraction(
+                    total_lr_frac, m_scale, rounding=MoneyRounding.CITY_RECEIVES
+                ).raw
+                extra_lr = zone_charge_raw - floor_lr_sum
+                bonus_lr_ids: set[str] = set()
+                if extra_lr > 0 and alloc_lr:
+                    ordered_lr = sorted(
+                        alloc_lr,
+                        key=lambda r: (-r[3], -r[1], r[0]),
+                    )
+                    for row in ordered_lr[:extra_lr]:
+                        bonus_lr_ids.add(row[0])
+                for bid, _loc, f_lr, _rem in alloc_lr:
+                    lr_by_b[bid] = f_lr + (1 if bid in bonus_lr_ids else 0)
+
+        return {
+            b.building_id: rent_by_b.get(b.building_id, 0) - lr_by_b.get(b.building_id, 0)
+            for b in self._housing_buildings
+        }
+
+    def _record_rolling_profit_history(
+        self,
+        locked_prices: Mapping[str, Fraction],
+        settlement_report: SettlementReport,
+    ) -> None:
+        m_scale = self._config.money_scale
+        q_scale = self._config.qty_scale
+        ws_hist = self._workshop_daily_ebitda_history
+        for rec in settlement_report.workshop_records:
+            act_raw = rec.output_quantity.raw
+            if act_raw > 0:
+                px_out = locked_prices[rec.output_good_id]
+                out_val_raw = (act_raw * px_out.numerator * m_scale) // (
+                    px_out.denominator * q_scale
+                )
+            else:
+                out_val_raw = 0
+            in_val_raw = 0
+            for inp_gid, inp_qty in rec.inputs_consumed:
+                iq_raw = inp_qty.raw
+                if iq_raw <= 0:
+                    continue
+                px_in = locked_prices[inp_gid]
+                den_in = px_in.denominator * q_scale
+                in_val_raw += (iq_raw * px_in.numerator * m_scale + den_in - 1) // den_in
+            daily_ebitda_raw = (
+                out_val_raw
+                - in_val_raw
+                - rec.wages_paid.raw
+                - rec.workshop_land_rent_raw
+            )
+            dq = ws_hist.get(rec.workshop_id)
+            if dq is None:
+                dq = deque(maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+                ws_hist[rec.workshop_id] = dq
+            dq.append(daily_ebitda_raw)
+
+        noi_map = self.compute_housing_daily_noi_by_building()
+        h_hist = self._housing_daily_noi_history
+        for bid, daily_noi_raw in noi_map.items():
+            hdq = h_hist.get(bid)
+            if hdq is None:
+                hdq = deque(maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+                h_hist[bid] = hdq
+            hdq.append(daily_noi_raw)
+
+    def get_workshop_rolling_ebitda(self, workshop_id: str) -> tuple[int, int]:
+        """查詢指定工坊近 30 日滾動 EBITDA 紀錄：回傳 (recorded_days, sum_profit_raw)。"""
+        dq = self._workshop_daily_ebitda_history.get(workshop_id)
+        if not dq:
+            return (0, 0)
+        return (len(dq), sum(dq))
+
+    def get_housing_rolling_noi(self, building_id: str) -> tuple[int, int]:
+        """查詢指定民宅近 30 日滾動 NOI 紀錄：回傳 (recorded_days, sum_profit_raw)。"""
+        dq = self._housing_daily_noi_history.get(building_id)
+        if not dq:
+            return (0, 0)
+        return (len(dq), sum(dq))
+
+    def export_rolling_profit_state(self) -> dict[str, dict[str, list[int]]]:
+        """匯出 30 日滾動 EBITDA/NOI 緩衝（純整數，供存讀檔對拍）。"""
+        return {
+            "workshop_daily_ebitda_history": {
+                k: list(v) for k, v in self._workshop_daily_ebitda_history.items()
+            },
+            "housing_daily_noi_history": {
+                k: list(v) for k, v in self._housing_daily_noi_history.items()
+            },
+        }
+
+    def restore_rolling_profit_state(self, state: Mapping[str, object]) -> None:
+        """還原 30 日滾動 EBITDA/NOI 緩衝（缺省為空字典，向下相容舊存檔）。"""
+        ws_in = state.get("workshop_daily_ebitda_history", {})
+        h_in = state.get("housing_daily_noi_history", {})
+        self._workshop_daily_ebitda_history = {
+            str(k): deque((int(x) for x in vals), maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+            for k, vals in ws_in.items()  # type: ignore[union-attr]
+        }
+        self._housing_daily_noi_history = {
+            str(k): deque((int(x) for x in vals), maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+            for k, vals in h_in.items()  # type: ignore[union-attr]
+        }
+
+    def _validate_owner_warehouse(
+        self, owner_account: AccountId, warehouse_id: WarehouseId
+    ) -> None:
+        all_whs = self._all_warehouses_map()
+        if warehouse_id not in all_whs:
+            raise ValueError(f"Warehouse does not exist in city {self._city_id}: {warehouse_id}")
+        if warehouse_id.city_id != self._city_id:
+            raise ValueError(
+                f"Warehouse city {warehouse_id.city_id!r} != {self._city_id!r}"
+            )
+        if owner_account.account_type in (AccountType.PLAYER, AccountType.TRADER):
+            if (
+                warehouse_id.owner_type.value != owner_account.account_type.value
+                or warehouse_id.owner_id != owner_account.entity_id
+            ):
+                raise ValueError(
+                    f"Warehouse {warehouse_id} does not belong to {owner_account}"
+                )
+        elif owner_account.account_type in (AccountType.CITY, AccountType.CITY_LORD):
+            if (
+                warehouse_id.owner_type.value != AccountType.CITY.value
+                or warehouse_id.owner_id != self._city_id
+            ):
+                raise ValueError(
+                    f"City-owned workshop must bind to city warehouse, got {warehouse_id}"
+                )
+        else:
+            raise ValueError(f"Unsupported workshop owner type: {owner_account}")
+
+    def transfer_workshop_ownership(
+        self,
+        workshop_id: str,
+        new_owner_account: AccountId,
+        new_warehouse_id: WarehouseId,
+        acquired_day: int,
+    ) -> WorkshopState:
+        """原址無損過戶工坊：不拆樓、不裁員、保留歷史 EBITDA 紀錄並無縫切換私倉。"""
+        if isinstance(acquired_day, bool) or not isinstance(acquired_day, int) or acquired_day < 0:
+            raise ValueError(f"acquired_day must be non-negative int, got {acquired_day!r}")
+        self._validate_owner_warehouse(new_owner_account, new_warehouse_id)
+        found_idx: int | None = None
+        for i, ws in enumerate(self._workshops):
+            if ws.workshop_id == workshop_id:
+                found_idx = i
+                break
+        if found_idx is None:
+            raise KeyError(f"Unknown workshop_id in city {self._city_id}: {workshop_id!r}")
+        old_ws = self._workshops[found_idx]
+        new_ws = replace(
+            old_ws,
+            owner_account=new_owner_account,
+            warehouse_id=new_warehouse_id,
+            last_acquired_day=acquired_day,
+        )
+        ws_list = list(self._workshops)
+        ws_list[found_idx] = new_ws
+        self._workshops = tuple(ws_list)
+        self._invalidate_workshop_caches()
+        return new_ws
+
+    def transfer_housing_ownership(
+        self,
+        building_id: str,
+        new_owner_account: AccountId,
+        acquired_day: int,
+    ) -> HousingBuildingSpec:
+        """原址無損過戶民宅：保留床位、地段與歷史 NOI 紀錄。"""
+        if isinstance(acquired_day, bool) or not isinstance(acquired_day, int) or acquired_day < 0:
+            raise ValueError(f"acquired_day must be non-negative int, got {acquired_day!r}")
+        if new_owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+            AccountType.PLAYER,
+            AccountType.TRADER,
+        ):
+            raise ValueError(f"Unsupported housing owner type: {new_owner_account}")
+        found_idx: int | None = None
+        for i, hb in enumerate(self._housing_buildings):
+            if hb.building_id == building_id:
+                found_idx = i
+                break
+        if found_idx is None:
+            raise KeyError(f"Unknown building_id in city {self._city_id}: {building_id!r}")
+        old_hb = self._housing_buildings[found_idx]
+        new_hb = replace(
+            old_hb,
+            owner_account=new_owner_account,
+            last_acquired_day=acquired_day,
+        )
+        hb_list = list(self._housing_buildings)
+        hb_list[found_idx] = new_hb
+        self._housing_buildings = tuple(hb_list)
+        return new_hb
