@@ -377,9 +377,14 @@ func refresh() -> void:
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var m_cnt: int = int(data.get("docked_merchant_count", -1))
 
+	var urg_sig: PackedStringArray = PackedStringArray()
+	for u_v in urgents:
+		if urg_sig.size() >= 5:
+			break
+		urg_sig.append(String((u_v as Dictionary).get("display_text", "")))
 	var sig_parts: PackedStringArray = PackedStringArray([
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
-		str(urgents.size()), "1" if has_wh else "0", "1" if is_mayor else "0",
+		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
 		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, str(m_cnt),
 	])
 	for sg_v in specs:
@@ -402,11 +407,22 @@ func refresh() -> void:
 				"icon_key": "UI_Icon_City_Warehouse",
 				"tooltip": "本號已於此港設立商棧",
 			})
-		if can_enter and not urgents.is_empty():
+		if not urgents.is_empty():
+			var tip_lines: PackedStringArray = PackedStringArray(["本港現有 %d 項公開急單：" % urgents.size()])
+			var tip_cap: int = mini(urgents.size(), 5)
+			for ui in range(tip_cap):
+				var ud: Dictionary = urgents[ui] as Dictionary
+				tip_lines.append("・%s 尚需 %s 件（收購 %s 兩）" % [
+					String(ud.get("name_zh", "")),
+					String(ud.get("qty_text", "0")),
+					String(ud.get("unit_price_text", "0.00")),
+				])
+			if urgents.size() > tip_cap:
+				tip_lines.append("・另有 %d 項急單" % (urgents.size() - tip_cap))
 			status_icons.append({
 				"id": "urgent",
 				"icon_key": "UI_Icon_City_UrgentOrder",
-				"tooltip": "本港現有 %d 項公庫急單" % urgents.size(),
+				"tooltip": "\n".join(tip_lines),
 			})
 		if can_enter and is_mayor:
 			status_icons.append({

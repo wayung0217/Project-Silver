@@ -3313,7 +3313,15 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 	return out
 
 
-## G12：大海圖急單符號懸停小卡資料；嚴守非全知——僅本號駐船或商棧之「即時視野」港才列明細。
+## G27：是否啟用全圖公開急單即時廣播（與 AI 商船 BrokerIntelConfig.global_broadcast_buy_orders 保持 100% 對稱）。
+func _is_global_broadcast_buy_orders_enabled() -> bool:
+	var bi_v: Variant = _built.get("broker_intel", null)
+	if bi_v is BrokerIntel:
+		return bool((bi_v as BrokerIntel).config().get("global_broadcast_buy_orders", true))
+	return true
+
+
+## G12／G27：大海圖急單符號懸停小卡資料；公開急單啟用全圖廣播時，免駐留亦即時顯示缺貨明細（一般市場仍守三級迷霧）。
 func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 	var out: Dictionary = {
 		"city_id": city_id,
@@ -3321,7 +3329,9 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		"live": false,
 		"rows": [],
 	}
-	if _world == null or not has_live_port_access(city_id):
+	if _world == null:
+		return out
+	if not _is_global_broadcast_buy_orders_enabled() and not has_live_port_access(city_id):
 		return out
 	out["live"] = true
 	var sim: SingleCitySimulation = _world.get_city(city_id)
@@ -3344,13 +3354,24 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		if eff_bf.is_empty():
 			eff_bf = BigFrac.from_int_frac(mkt.current_price(gid))
 		var purpose: String = String(o.get("purpose", ""))
+		var owner_v: Variant = o.get("owner_account", [])
+		var owner_type: String = ""
+		if owner_v is Array and (owner_v as Array).size() >= 1:
+			owner_type = String((owner_v as Array)[0])
 		var issuer: String = "官府"
 		if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
-			issuer = "城建"
+			if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]:
+				issuer = "公庫城建"
+			elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+				issuer = "商號營建"
+			elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+				issuer = "本號營建"
+			else:
+				issuer = "城建"
 		elif purpose == BuyOrders.PURPOSE_SHIPBUILDING:
 			issuer = "造船"
 		elif purpose == BuyOrders.PURPOSE_PLAYER_ORDER:
-			issuer = "本號"
+			issuer = "本號委託"
 		var exp_v: Variant = o.get("expires_day", null)
 		var days_text: String = "長期"
 		if exp_v != null:
@@ -3741,10 +3762,13 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var is_p_mayor: bool = false
 	var gov_holder: Variant = _world.polity_governance().call("governor_of_city", city_id) if is_polity_governance_active() else sim.governor_account()
 	var gov_disp: String = "未探明"
+	if _is_global_broadcast_buy_orders_enabled():
+		urgent = port_active_buy_orders_summary(city_id)
 	if can_enter:
 		pop = sim.total_population()
 		pop_text = "%s 人" % format_int_comma(pop)
-		urgent = port_active_buy_orders_summary(city_id)
+		if not _is_global_broadcast_buy_orders_enabled():
+			urgent = port_active_buy_orders_summary(city_id)
 		var grp: Dictionary = fleets_by_discrete_node().get(city_id, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
 		for fl_v in grp.get("player_fleets", []):
 			var fl: Fleet.FleetInstance = fl_v
@@ -10095,7 +10119,11 @@ func _buy_order_source_label(ord: Dictionary) -> String:
 		return "本號委託"
 	if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
 		if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]:
-			return "公庫工程急單"
+			return "公庫城建"
+		if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+			return "商號營建"
+		if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+			return "本號營建"
 		if target_id.begins_with("proj_") or ckind.is_empty():
 			return "港務工程急單"
 		if ckind == "housing":

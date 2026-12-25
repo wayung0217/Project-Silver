@@ -135,7 +135,9 @@ func _run() -> void:
 	_assert_true(not popup_ctrls.has("urgent_rows_box"), "港口浮窗不應再有港口急單區塊")
 	var far_card: Dictionary = session.port_urgent_hover_card_data("yazhou")
 	if not session.has_live_port_access("yazhou"):
-		_assert_eq_int((far_card.get("rows", []) as Array).size(), 0, "無駐船外港急單小卡不得洩漏明細")
+		_assert_true(bool(far_card.get("live", false)), "G27: 公開急單廣播啟用時，外港急單懸停小卡應與 AI 對等即時顯示")
+		var far_info: Dictionary = session.build_port_info_popup_data("yazhou")
+		_assert_eq_str(String(far_info.get("population_text", "")), "未探明", "G27: 外港人口仍受三級迷霧保護")
 
 	# ---- 6. 大海圖：懸停強度、離開回落、雙軌船牌 ----
 	var canvas: SeaMapCanvas = screen.find_child("SeaMapCanvas", true, false) as SeaMapCanvas

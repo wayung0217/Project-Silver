@@ -315,8 +315,11 @@ func _run_all() -> void:
 		# G12：港口浮窗不再重複顯示急單區塊，急單明細改由海圖急單印記懸停小卡呈現
 		_assert_true(not p_ctrls.has("urgent_rows_box") and not p_ctrls.has("urgent_status_label"), "G12: 港口浮窗不應再保留重複的港口急單區塊")
 		if not session.has_live_port_access(urgent_pid):
-			var fog_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
-			_assert_eq_int((fog_card.get("rows", []) as Array).size(), 0, "G8D-A3: 未駐留外港不可洩漏即時急單明細")
+			var bcast_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
+			_assert_true(bool(bcast_card.get("live", false)), "G27: 公開急單廣播啟用時，未駐留外港亦可即時查看急單明細")
+			var bcast_pop: Dictionary = session.build_port_info_popup_data(urgent_pid)
+			_assert_true(not bool(bcast_pop.get("can_enter_city", true)), "G27: 公開急單廣播仍不可解鎖未駐留外港進入城內")
+			_assert_eq_str(String(bcast_pop.get("population_text", "")), "未探明", "G27: 公開急單廣播不可洩漏未駐留外港人口明細")
 			pf._current_port_id = urgent_pid
 		var live_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
 		var live_rows: Array = live_card.get("rows", [])
