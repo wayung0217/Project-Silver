@@ -38,6 +38,7 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fleet import FleetStatus
+from silver_sim.trader_ai import FleetAITelemetry
 from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
@@ -401,6 +402,7 @@ def run_long_horizon_seed(
     initial_cash_raw_by_trader: dict[str, int] = {
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
+        if tr.trader_id in built.trader_accounts
     }
 
     pop_start_by_city: dict[str, int] = {}
@@ -462,7 +464,7 @@ def run_long_horizon_seed(
         "total_city_wallets_whole": round(
             init_city_wallets_raw / m_scale, MONEY_ROUND_DIGITS
         ),
-        "trader_count": len(bundle.world_map.traders),
+        "trader_count": len(built.trader_accounts),
         "total_fleets": len(init_fleets),
         "total_ships": init_total_ships,
         "total_cargo_capacity_space": round(
@@ -972,6 +974,8 @@ def run_long_horizon_seed(
 
         for tr in bundle.world_map.traders:
             tid = tr.trader_id
+            if tid not in built.trader_accounts:
+                continue
             acct = built.trader_accounts[tid]
             init_raw = initial_cash_raw_by_trader[tid]
             min_raw = ledger.min_balance_of(acct).raw
@@ -1061,14 +1065,35 @@ def run_long_horizon_seed(
                     sh.crew_count if sh.crew_count is not None else 0
                     for sh in live_fl.ships
                 )
-                snap = fleet_snaps[fid]
+                snap = fleet_snaps.get(fid) or FleetAITelemetry(
+                    fleet_id=fid,
+                    home_port_id=live_fl.home_port_id,
+                    trade_dispatches=0,
+                    empty_reposition_dispatches=0,
+                    stop_loss_local_liquidations=0,
+                    stop_loss_relocation_dispatches=0,
+                    home_arrivals=0,
+                    total_departures=0,
+                    sum_departure_load_ratio=Fraction(0, 1),
+                    goods_bought_qty_raw=0,
+                    goods_bought_space=Fraction(0, 1),
+                    goods_sold_qty_raw=0,
+                    max_other_fleets_same_dest=0,
+                    departures_with_3plus_en_route=0,
+                )
 
                 s_ticks = sailing_ticks_by_fleet[fid]
                 p_ticks = port_stay_ticks_by_fleet[fid]
                 r_ticks = repair_extra_ticks_by_fleet[fid]
                 l_ticks = lighterage_extra_ticks_by_fleet[fid]
                 i_ticks = idle_ticks_by_fleet[fid]
-                if (s_ticks + p_ticks + r_ticks + l_ticks + i_ticks) != elapsed_ticks:
+                created_tick_fl = (
+                    world.rival_fleet_evolver.created_tick_of_fleet(fid)
+                    if world.rival_fleet_evolver is not None
+                    else 0
+                )
+                expected_fl_ticks = max(0, elapsed_ticks - created_tick_fl)
+                if (s_ticks + p_ticks + r_ticks + l_ticks + i_ticks) != expected_fl_ticks:
                     fleet_time_mismatch_count += 1
 
                 fl_ship_days = ship_days_by_fleet.get(fid, 0)
@@ -1865,10 +1890,29 @@ def run_long_horizon_seed(
                 }
             )
 
+        live_all_fleets = list(world.fleet_registry.list_fleets())
+        off_ids_set = world.official_staple_trader_ids
+        live_official_fleets = [
+            f for f in live_all_fleets if f.owner_account.entity_id in off_ids_set
+        ]
+        live_rival_fleets = [
+            f
+            for f in live_all_fleets
+            if f.owner_account.account_type is AccountType.TRADER
+            and f.owner_account.entity_id not in off_ids_set
+        ]
+        live_ship_type_counts: dict[str, int] = {}
+        for lf in live_rival_fleets:
+            for sh in lf.ships:
+                sid_t = sh.ship_type.ship_type_id
+                live_ship_type_counts[sid_t] = live_ship_type_counts.get(sid_t, 0) + 1
         shipping_capacity = {
-            "trader_count": len(bundle.world_map.traders),
-            "fleet_count": total_fleet_count,
-            "current_total_ships": total_ship_count,
+            "trader_count": len(built.trader_accounts),
+            "official_staple_fleet_count": len(live_official_fleets),
+            "rival_fleet_count": len(live_rival_fleets),
+            "rival_ship_type_counts": live_ship_type_counts,
+            "fleet_count": len(live_all_fleets),
+            "current_total_ships": sum(len(f.ships) for f in live_all_fleets),
             "ships_added_total": total_ships_added,
             "ship_purchase_spend_whole": round(
                 total_ship_purchase_raw / m_scale, MONEY_ROUND_DIGITS
@@ -2622,14 +2666,10 @@ def run_long_horizon_seed(
     ]
     final_peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
-    total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    live_all_fleets = list(world.fleet_registry.list_fleets())
+    total_fleets = len(live_all_fleets)
     total_cargo_capacity_space = sum(
-        (
-            built.ship_types[sh.ship_type_id].cargo_capacity
-            for tr in bundle.world_map.traders
-            for fl in tr.fleets
-            for sh in fl.ships
-        ),
+        (fl.total_cargo_capacity for fl in live_all_fleets),
         Fraction(0, 1),
     )
 
@@ -2643,7 +2683,7 @@ def run_long_horizon_seed(
         "total_cities": len(city_ids),
         "total_waypoints": waypoints,
         "total_governments": len(bundle.world_map.governments),
-        "total_traders": len(bundle.world_map.traders),
+        "total_traders": len(built.trader_accounts),
         "total_fleets": total_fleets,
         "total_cargo_capacity_space": round(
             float(total_cargo_capacity_space), QTY_ROUND_DIGITS

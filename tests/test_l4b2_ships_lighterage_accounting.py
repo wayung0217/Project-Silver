@@ -69,9 +69,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 
 EXPECTED_SHIP_COUNT = 8
-EXPECTED_INITIAL_FLEET_COUNT = 75
-EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(13500, 1)
-EXPECTED_INITIAL_TOTAL_CREW = 1098
+EXPECTED_INITIAL_FLEET_COUNT = 25
+EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(4320, 1)
+EXPECTED_INITIAL_TOTAL_CREW = 302
 EXPECTED_TRADER_COUNT = 25
 EXPECTED_PORT_COUNT = 18
 EXPECTED_DEEP_PORT_IDS = frozenset(
@@ -101,11 +101,8 @@ EXPECTED_SHALLOW_PORT_IDS = frozenset(
     }
 )
 EXPECTED_INITIAL_SHIP_COUNTS: dict[str, int] = {
-    "niaochuan": 37,
-    "shachuan": 20,
-    "fuchuan": 8,
-    "guangchuan": 8,
-    "galleon": 2,
+    "shachuan": 13,
+    "niaochuan": 12,
 }
 FORBIDDEN_HARDCODED_SHIP_IDS = frozenset(
     {
@@ -354,7 +351,11 @@ def test_l4b2_warships_pirate_ship_wear_repair_and_ai_purchase_guard() -> None:
     ai = built_ai.trader_ai
     exp_cfg = ai.config.fleet_expansion
     assert exp_cfg is not None
-    trader_acct = sorted(built_ai.trader_accounts.values())[0]
+    trader_acct = next(
+        a
+        for a in sorted(built_ai.trader_accounts.values())
+        if a.entity_id not in built_ai.world.official_staple_trader_ids
+    )
     eligible_trade_fleet = next(
         fl
         for fl in built_ai.world.fleet_registry.list_fleets()
@@ -1264,26 +1265,26 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
     bundle = load_world_data(DATA_DIR)
     by_id = {t.trader_id: t.initial_cash for t in bundle.world_map.traders}
     assert len(by_id) == 25
-    assert sum(by_id.values()) == Fraction(1070000, 1)
-    assert min(by_id.values()) == Fraction(30000, 1)
-    assert by_id["trader_manila_1"] == Fraction(80000, 1)
-    assert by_id["trader_batavia_1"] == Fraction(80000, 1)
+    assert sum(by_id.values()) == Fraction(630000, 1)
+    assert min(by_id.values()) == Fraction(20000, 1)
+    assert by_id["official_staple_01"] == Fraction(30000, 1)
+    assert by_id["rival_manila_zheng"] == Fraction(20000, 1)
 
     baseline_rep = run_l3a_baseline(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     funded = baseline_rep.funded_subrun
     assert funded.initial_trader_cash_whole is None
-    assert funded.initial_total_cash_whole == 1070000.0
-    assert funded.min_initial_cash_whole == 30000.0
+    assert funded.initial_total_cash_whole == 630000.0
+    assert funded.min_initial_cash_whole == 20000.0
     funded_init_by_trader = {r.trader_id: r.initial_cash_whole for r in funded.trader_records}
-    assert funded_init_by_trader["trader_manila_1"] == 80000.0
-    assert funded_init_by_trader["trader_batavia_1"] == 80000.0
-    assert funded_init_by_trader["trader_sakai_1"] == 30000.0
-    assert funded_init_by_trader["trader_hongkong_1"] == 50000.0
+    assert funded_init_by_trader["official_staple_01"] == 30000.0
+    assert funded_init_by_trader["rival_manila_zheng"] == 20000.0
+    assert funded_init_by_trader["rival_batavia_wu"] == 20000.0
+    assert funded_init_by_trader["rival_hongkong_he"] == 20000.0
 
     diag_rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     assert diag_rep.startup_cash_whole is None
-    assert diag_rep.initial_total_cash_whole == 1070000.0
-    assert diag_rep.min_initial_cash_whole == 30000.0
+    assert diag_rep.initial_total_cash_whole == 630000.0
+    assert diag_rep.min_initial_cash_whole == 20000.0
 
     lh_rep = run_long_horizon_seed(
         data_dir=DATA_DIR,
@@ -1292,8 +1293,8 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
         seed=TEST_SEED,
     )
     day0_snap = lh_rep["initial_snapshot"]
-    assert day0_snap["total_trader_cash_whole"] == 1070000.0
-    assert day0_snap["weakest_trader_cash_whole"] == 30000.0
+    assert day0_snap["total_trader_cash_whole"] == 630000.0
+    assert day0_snap["weakest_trader_cash_whole"] == 20000.0
 
 
 def test_l4b2_hull_deferral_cache_exact_equivalence() -> None:

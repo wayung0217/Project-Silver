@@ -2670,5 +2670,91 @@
     "ledger_retain_days": 14,
     "city_expansion_max_events": 120,
     "broker_macro_history_max_days": 360
+  },
+  "official_staple_service": {
+    "enabled": true,
+    "allowed_goods": ["rice", "salt", "timber", "bricks"],
+    "dest_safety_stock_days": "18",
+    "origin_min_reserve_days": "5",
+    "idle_wait_ticks": 12,
+    "min_margin_ratio_bps": 200,
+    "min_cargo_ratio_bps": 500
+  },
+  "rival_tycoon": {
+    "enabled": true,
+    "fleet_review_interval_days": 30,
+    "add_ship_min_load_ratio": "0.82",
+    "max_ships_per_fleet": 5,
+    "max_fleets_general": 5,
+    "max_fleets_wealthy": 6,
+    "wealthy_cash_threshold": "120000",
+    "new_fleet_min_retained_surplus": "28000",
+    "working_capital_reserve": "15000",
+    "diversity_unowned_bonus_bps": 2500,
+    "default_rival_count": 12,
+    "default_rival_starting_preset_id": "humble",
+    "default_rival_aggression": "standard",
+    "escort_min_polity_tier": 2,
+    "escort_high_value_cash_threshold": "45000",
+    "merchant_ship_types": [
+      "niaochuan",
+      "shachuan",
+      "fuchuan",
+      "guangchuan",
+      "galleon"
+    ],
+    "wealthy_preferred_min_cargo_capacity": "300",
+    "doctrine_ship_affinity": {
+      "industrial_monopolist": {
+        "niaochuan": 80,
+        "shachuan": 150,
+        "fuchuan": 180,
+        "guangchuan": 130,
+        "galleon": 160
+      },
+      "ocean_galleon": {
+        "niaochuan": 70,
+        "shachuan": 90,
+        "fuchuan": 190,
+        "guangchuan": 170,
+        "galleon": 240
+      },
+      "speculative_clipper": {
+        "niaochuan": 180,
+        "shachuan": 110,
+        "fuchuan": 120,
+        "guangchuan": 220,
+        "galleon": 90
+      },
+      "bulk_lifeline": {
+        "niaochuan": 90,
+        "shachuan": 210,
+        "fuchuan": 180,
+        "guangchuan": 110,
+        "galleon": 150
+      }
+    },
+    "starting_presets": {
+      "humble": { "starting_silver": "20000", "ship_type_id": "niaochuan" },
+      "steady": { "starting_silver": "50000", "ship_type_id": "fuchuan" },
+      "wealthy": { "starting_silver": "100000", "ship_type_id": "shachuan" }
+    },
+    "aggression_multipliers": {
+      "gentle": {
+        "surplus_req_bps": 12500,
+        "load_ratio_delta_bps": 500,
+        "new_fleet_cooldown_days": 60
+      },
+      "standard": {
+        "surplus_req_bps": 10000,
+        "load_ratio_delta_bps": 0,
+        "new_fleet_cooldown_days": 30
+      },
+      "cutthroat": {
+        "surplus_req_bps": 8000,
+        "load_ratio_delta_bps": -500,
+        "new_fleet_cooldown_days": 20
+      }
+    }
   }
 }

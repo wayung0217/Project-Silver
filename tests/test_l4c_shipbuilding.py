@@ -1215,7 +1215,11 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
     sbm2 = w_ai.shipbuilding_manager
     assert sbm2 is not None
 
-    sample_trader_acct = sorted(built_ai.trader_accounts.values())[0]
+    sample_trader_acct = next(
+        a
+        for a in sorted(built_ai.trader_accounts.values())
+        if a.entity_id not in w_ai.official_staple_trader_ids
+    )
     non_trade_specs = [sp for sp in built_ai.ship_types.values() if not sp.is_ai_trade_ship]
     bad_fids: list[str] = []
     for idx, nsp in enumerate(non_trade_specs):
@@ -1253,6 +1257,7 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         fl
         for fl in w_ai.fleet_registry.list_fleets()
         if fl.owner_account.account_type is AccountType.TRADER
+        and fl.owner_account.entity_id not in w_ai.official_staple_trader_ids
         and fl.status is FleetStatus.DOCKED
         and fl.ships[0].ship_type.is_ai_trade_ship
         and not fl.ships[0].ship_type.is_deep_draft
@@ -1266,14 +1271,25 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         in (MandateRole.STAPLE_FEEDER_LOOP, MandateRole.TRUNK_TRADE_LOOP)
     )
     roamer_fl = next(
-        fl
-        for fl in all_ai_fleets
-        if fl.fleet_id != liner_fl.fleet_id
-        and (
-            fl.fleet_id not in mandates_now
-            or mandates_now[fl.fleet_id].role is MandateRole.OPPORTUNIST_ROAMER
-        )
+        (
+            fl
+            for fl in all_ai_fleets
+            if fl.fleet_id != liner_fl.fleet_id
+            and (
+                fl.fleet_id not in mandates_now
+                or mandates_now[fl.fleet_id].role is MandateRole.OPPORTUNIST_ROAMER
+            )
+        ),
+        None,
     )
+    if roamer_fl is None:
+        roamer_fl = w_ai.fleet_registry.create_fleet(
+            "ai_roamer_test_redirect",
+            owner_account=sample_trader_acct,
+            port_id=port_id,
+            ships=(Ship("ai_roamer_s0", liner_fl.ships[0].ship_type),),
+            sea_chart=built_ai.sea_chart,
+        )
     overdue_threshold = sbm2.config.pickup_overdue_redirect_days
     for test_fl in (liner_fl, roamer_fl):
         if test_fl.status is FleetStatus.SAILING:

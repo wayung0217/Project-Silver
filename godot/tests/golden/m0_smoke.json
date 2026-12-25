@@ -9,8 +9,8 @@
       "top_level_key_count": 6
     },
     "economy_rules.json": {
-      "sha256": "25404bf4f0b48cdf697a7bcd5fbdc0067c211bf0a075878d0c30a7f51600192f",
-      "top_level_key_count": 32
+      "sha256": "cb827a7798debffc7610e1b6e0508a8054387ff7b78142215db340172455cf7f",
+      "top_level_key_count": 34
     },
     "goods.json": {
       "sha256": "0c97ebb516bbb709dc69f2e78557dc78c91bf855e9e71d30b9e75f78eed7d1b8",
@@ -25,7 +25,7 @@
       "top_level_key_count": 3
     },
     "world_map.json": {
-      "sha256": "30b20696f50ce8f8bb253ddfeffdd7701b3703efdfc5ee3308d465417905ef99",
+      "sha256": "b721bea6baaf06e65e1ae1e0b29ddc59a3f2d17d7dd7ae3966d2b8f51e41d4e4",
       "top_level_key_count": 8
     }
   },

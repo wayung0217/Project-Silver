@@ -402,9 +402,9 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     assert len(world.list_city_ids()) == 18
     assert len(built.gov_accounts) == 5
 
-    # 驗證 25 名散商混合 75 支船隊（66 支歸屬母港 + 9 支自由散商）
+    # 驗證 G26 三層海貿底座：13 支官督民生沙船 ＋ 12 家傳奇宿敵鳥船（25 支母港歸屬船隊）
     fleets = world.fleet_registry.list_fleets()
-    assert len(fleets) == 75
+    assert len(fleets) == 25
     bound_ids = {
         fl_d.fleet_id
         for tr_d in bundle.world_map.traders
@@ -413,8 +413,8 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     }
     home_bound = [fl for fl in fleets if fl.fleet_id in bound_ids]
     free_fleets = [fl for fl in fleets if fl.fleet_id not in bound_ids]
-    assert len(home_bound) == 66
-    assert len(free_fleets) == 9
+    assert len(home_bound) == 25
+    assert len(free_fleets) == 0
     assert all(fl.home_port_id == fl.current_port_id for fl in home_bound)
 
     # 驗證 Stage 1 統一 2% 基礎稅率下香港（大明市舶圈）與長崎（日本朱印圈）各自入帳所屬政權與市政金庫
@@ -500,7 +500,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) == 1098
+    assert sum(initial_crews.values()) == 302
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
@@ -776,15 +776,15 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert bundle.rules.land_rent is not None
     assert bundle.rules.land_rent.enabled is True
     assert bundle.rules.land_rent.housing_daily_by_zone == {
-        "inner_core": Fraction(7, 2),
-        "city_outer": Fraction(3, 2),
+        "inner_core": Fraction(3, 1),
+        "city_outer": Fraction(9, 5),
         "suburb": Fraction(1, 1),
     }
     assert bundle.rules.rents_by_class == {
-        ResidentClass.POOR: Fraction(1, 10),
-        ResidentClass.MIDDLE: Fraction(2, 10),
-        ResidentClass.ELITE: Fraction(4, 10),
-        ResidentClass.RICH: Fraction(8, 10),
+        ResidentClass.POOR: Fraction(10, 100),
+        ResidentClass.MIDDLE: Fraction(12, 100),
+        ResidentClass.ELITE: Fraction(14, 100),
+        ResidentClass.RICH: Fraction(16, 100),
     }
     assert ce.decision_interval_days == 7
     assert ce.city_wallet_gate_enabled is True
@@ -951,19 +951,12 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
 
     total_init_cash = Fraction(0, 1)
     for tr in bundle.world_map.traders:
-        has_galleon = any(
-            sh.ship_type_id == "galleon"
-            for fl in tr.fleets
-            for sh in fl.ships
-        )
-        if has_galleon:
-            assert tr.initial_cash == Fraction(80000, 1)
-        elif tr.archetype == "regional_staple":
+        if tr.actor_tier == "official_staple":
             assert tr.initial_cash == Fraction(30000, 1)
         else:
-            assert tr.initial_cash == Fraction(50000, 1)
+            assert tr.initial_cash == Fraction(20000, 1)
         total_init_cash += tr.initial_cash
-    assert total_init_cash == Fraction(1070000, 1)
+    assert total_init_cash == Fraction(630000, 1)
 
     built = build_world_from_data(bundle)
     assert (
@@ -1172,9 +1165,9 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
         assert isinstance(arch_val, str) and arch_val in allowed_arch
         arch_counts[arch_val] = arch_counts.get(arch_val, 0) + 1
     assert arch_counts == {
-        "regional_staple": 12,
-        "trunk_merchant": 8,
-        "venture_arbitrageur": 5,
+        "regional_staple": 16,
+        "trunk_merchant": 6,
+        "venture_arbitrageur": 3,
     }
 
     raw_rules = json.loads((data_dir / "economy_rules.json").read_text(encoding="utf-8"))
@@ -1651,10 +1644,10 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
         for sh in fl.ships
     )
     assert n_traders == 25
-    assert n_fleets == 75
-    assert n_ships == 75
-    assert total_cap == Fraction(13500, 1)
-    assert total_crew == 1098
+    assert n_fleets == 25
+    assert n_ships == 25
+    assert total_cap == Fraction(4320, 1)
+    assert total_crew == 302
 
     raw_rules = json.loads((DATA_DIR / "economy_rules.json").read_text(encoding="utf-8"))
     assert raw_rules["shipping"]["sailor_wage_per_day"] == "1"

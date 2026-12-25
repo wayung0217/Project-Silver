@@ -4608,9 +4608,12 @@ class TrampTraderAI:
         adv = self._advisor_config
         if adv is None or not adv.enabled:
             return 0
+        excl = getattr(world, "official_staple_trader_ids", ())
         fleets_by_owner: dict[str, list[Fleet]] = {}
         for fl in sorted(world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
             if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            if fl.owner_account.entity_id in excl:
                 continue
             fleets_by_owner.setdefault(fl.owner_account.entity_id, []).append(fl)
         if not fleets_by_owner:
@@ -5473,11 +5476,14 @@ class TrampTraderAI:
         sbm = world.shipbuilding_manager
         use_shipbuilding = sbm is not None and sbm.enabled
 
+        excl = getattr(world, "official_staple_trader_ids", ())
         candidates_by_owner: dict[AccountId, list[tuple[Fraction, int, Fleet]]] = {}
         for fl in sorted(
             world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id
         ):
             if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            if fl.owner_account.entity_id in excl:
                 continue
             if not fl.ships[0].ship_type.is_ai_trade_ship:
                 continue

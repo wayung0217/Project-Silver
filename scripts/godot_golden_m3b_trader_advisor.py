@@ -2333,10 +2333,9 @@ def _build_real_world_bundle() -> tuple[
         if tr.archetype is MerchantArchetype.TRUNK_MERCHANT
     )
     stress_tids = (
-        "trader_sakai_1",
-        "trader_brunei_1",
-        "trader_naha_1",
-        "trader_melaka_1",
+        "rival_melaka_feng",
+        "rival_ayutthaya_guo",
+        "rival_dengzhou_han",
         trunk_tid,
     )
     trader_by_id = {t.trader_id: t for t in bundle.world_map.traders}

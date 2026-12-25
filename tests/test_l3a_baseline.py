@@ -18,10 +18,10 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert report.total_cities == 18
     assert report.total_waypoints == 13
     assert report.total_governments == 5
-    assert report.total_fleets == 75
-    assert report.total_home_bound_fleets == 66
-    assert report.total_free_fleets == 9
-    assert report.total_standard_crew == 1098
+    assert report.total_fleets == 25
+    assert report.total_home_bound_fleets == 25
+    assert report.total_free_fleets == 0
+    assert report.total_standard_crew == 302
     assert len(report.b2_checks) == 20
     assert all(chk.passed and chk.margin_passed for chk in report.b2_checks)
     assert all(chk.base_input_processing_cost > 0.0 for chk in report.b2_checks)
@@ -32,7 +32,7 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sub.max_goods_imbalance_raw == 0
         assert sub.max_trader_pnl_diff_raw == 0
         assert sub.fleet_time_mismatch_count == 0
-        assert sub.initial_total_crew == 1098
+        assert sub.initial_total_crew == 302
         assert sub.final_total_crew > 0
         assert sub.total_crew_delta == 0
         assert sub.crew_mismatch_count == 0
@@ -46,11 +46,11 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
             assert isinstance(cr.final_city_wallet_whole, float)
         assert len(sub.good_summaries) == 20
         assert len(sub.trader_records) == 25
-        assert sum(t.fleet_count for t in sub.trader_records) == 75
-        assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 22
-        assert sum(1 for t in sub.trader_records if not t.bound_to_home_port) == 3
+        assert sum(t.fleet_count for t in sub.trader_records) == 25
+        assert sum(1 for t in sub.trader_records if t.bound_to_home_port) == 25
+        assert sum(1 for t in sub.trader_records if not t.bound_to_home_port) == 0
         assert len(sub.ship_type_load_summaries) == 8
-        assert sum(s.fleet_count for s in sub.ship_type_load_summaries) == 75
+        assert sum(s.fleet_count for s in sub.ship_type_load_summaries) == 12
         for tr in sub.trader_records:
             assert tr.pnl_reconciliation_diff_raw == 0
             assert (
@@ -76,7 +76,7 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert "18 城期初期末人口與床位總覽表" in md
     assert "全圖 20 種啟用貨物供需與加權均價表" in md
     assert "各船型滿載率與空船調度拆解表" in md
-    assert "25 名散商（共 75 支船隊）盈虧、行為與扎堆遙測報表" in md
+    assert "25 名散商（共 25 支船隊）盈虧、行為與扎堆遙測報表" in md
     assert "對帳驗證" in md
     assert "香港 (hongkong)" in md
     assert "大城 (ayutthaya)" in md

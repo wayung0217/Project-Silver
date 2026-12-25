@@ -255,6 +255,11 @@ var _tavern_manager: Tavern = null
 var _naval_combat: NavalCombat = null
 var _pirate_director: PirateDirector = null
 var _broker_macro_stats: BrokerMacroStats = null
+var _official_staple_service: Variant = null
+var _rival_fleet_evolver: Variant = null
+var _trader_display_names: Dictionary = {}
+var _trader_actor_tiers: Dictionary = {}
+var _official_staple_trader_ids_map: Dictionary = {}
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 var _auto_route_rules: Dictionary = {}
@@ -548,6 +553,7 @@ func _init_reusable_world_ctx() -> void:
 		"upgrade_city_wall_stage": Callable(self, "upgrade_city_wall_stage"),
 		"get_player_warehouse": Callable(self, "get_player_warehouse"),
 		"has_player_warehouse": Callable(self, "has_player_warehouse"),
+		"official_staple_trader_ids_map": _official_staple_trader_ids_map,
 	}
 
 
@@ -737,6 +743,53 @@ func auto_route_rules() -> Dictionary:
 
 func broker_macro_stats() -> BrokerMacroStats:
 	return _broker_macro_stats
+
+
+func official_staple_service() -> Variant:
+	return _official_staple_service
+
+
+func rival_fleet_evolver() -> Variant:
+	return _rival_fleet_evolver
+
+
+func official_staple_trader_ids_map() -> Dictionary:
+	return _official_staple_trader_ids_map
+
+
+func is_official_staple_trader(trader_id: String) -> bool:
+	return _official_staple_trader_ids_map.has(trader_id)
+
+
+func trader_display_name(trader_id: String) -> String:
+	return String(_trader_display_names.get(trader_id, trader_id))
+
+
+func trader_actor_tier(trader_id: String) -> String:
+	return String(_trader_actor_tiers.get(trader_id, "rival_tycoon"))
+
+
+func set_official_staple_service(svc: Variant) -> void:
+	_official_staple_service = svc
+	_official_staple_trader_ids_map.clear()
+	if svc != null:
+		for tid_v in (svc as Object).call("official_trader_ids"):
+			_official_staple_trader_ids_map[String(tid_v)] = true
+	if _world_ctx is Dictionary and not _world_ctx.is_empty():
+		_world_ctx["official_staple_trader_ids_map"] = _official_staple_trader_ids_map
+
+
+func set_rival_fleet_evolver(ev: Variant) -> void:
+	_rival_fleet_evolver = ev
+
+
+func set_trader_meta(display_names: Dictionary, actor_tiers: Dictionary) -> void:
+	_trader_display_names = display_names.duplicate()
+	_trader_actor_tiers = actor_tiers.duplicate()
+
+
+func build_ctx_snapshot() -> Dictionary:
+	return _world_ctx
 
 
 func trader_ai_handler() -> Variant:
@@ -3287,13 +3340,18 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if track_time:
 			_add_phase_usec("day_broker_macro_stats", Time.get_ticks_usec() - t_bms)
 
-	# Step 11b：散商動態擴編週期巡檢 ＋ L2 商會顧問日終週檢
-	if _trader_ai_handler != null:
-		var ai_obj: Object = _trader_ai_handler as Object
-		if ai_obj.has_method("review_fleet_expansions"):
+	# Step 11b：散商動態擴編週期巡檢（G26 啟用 rival_fleet_evolver 時接管）＋ L2 商會顧問日終週檢
+	if _rival_fleet_evolver != null and bool((_rival_fleet_evolver as Object).call("enabled")):
+		var t_rfe: int = Time.get_ticks_usec() if track_time else 0
+		(_rival_fleet_evolver as Object).call("on_day_end", self, day_index, _current_tick)
+		if track_time:
+			_add_phase_usec("day_world_fleet_expansion", Time.get_ticks_usec() - t_rfe)
+	elif _trader_ai_handler != null:
+		var ai_obj_e: Object = _trader_ai_handler as Object
+		if ai_obj_e.has_method("review_fleet_expansions"):
 			var t_fe: int = Time.get_ticks_usec() if track_time else 0
 			var acct_before_fe: int = _acct_usec_now() if track_time else 0
-			var fe_res: Variant = ai_obj.call("review_fleet_expansions", _world_ctx, day_index)
+			var fe_res: Variant = ai_obj_e.call("review_fleet_expansions", _world_ctx, day_index)
 			if fe_res is Dictionary:
 				var fed: Dictionary = fe_res
 				if not bool(fed.get("ok", true)):
@@ -3305,6 +3363,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 				var acct_fe: int = maxi(0, _acct_usec_now() - acct_before_fe)
 				_add_phase_usec("day_world_fleet_expansion", maxi(0, (Time.get_ticks_usec() - t_fe) - acct_fe))
 
+	if _trader_ai_handler != null:
+		var ai_obj: Object = _trader_ai_handler as Object
 		if ai_obj.has_method("review_trader_advisor_mandates"):
 			var t_adv: int = Time.get_ticks_usec() if track_time else 0
 			ai_obj.call("review_trader_advisor_mandates", _world_ctx, day_index)
@@ -3590,6 +3650,17 @@ func advance_tick() -> Dictionary:
 					if track_time:
 						var acct_pl: int = maxi(0, _acct_usec_now() - acct_before_pl)
 						player_elapsed += maxi(0, (Time.get_ticks_usec() - t_pl) - acct_pl)
+			elif owner_type_str == trader_type and _official_staple_service != null and bool((_official_staple_service as Object).call("handles_fleet", fl)):
+				var t_os: int = Time.get_ticks_usec() if track_time else 0
+				var os_res: Variant = (_official_staple_service as Object).call("handle_docked_fleet", self, fl, port_id, tick_idx)
+				if os_res is Dictionary:
+					var acc_os: Dictionary = _consume_accounting_events((os_res as Dictionary).get("accounting_events", []))
+					if not bool(acc_os.get("ok", true)):
+						return acc_os
+				if fl.voyage != null:
+					departed_ids.append(fl.fleet_id)
+				if track_time:
+					trader_elapsed += Time.get_ticks_usec() - t_os
 			elif owner_type_str == trader_type and _trader_ai_handler != null:
 				var t_tr: int = Time.get_ticks_usec() if track_time else 0
 				var tr_res: Variant = (_trader_ai_handler as Object).call(
@@ -3700,6 +3771,10 @@ func export_save_state() -> Dictionary:
 		"trader_ai": (_trader_ai_handler as Object).call("export_save_state", _current_tick) if _trader_ai_handler != null else null,
 		"accounting": _accounting_engine.export_save_state() if _accounting_engine != null else null,
 		"city_grids": grids_out,
+		"official_staple_service": (_official_staple_service as Object).call("to_save_dict") if _official_staple_service != null else null,
+		"rival_fleet_evolver": (_rival_fleet_evolver as Object).call("to_save_dict") if _rival_fleet_evolver != null else null,
+		"trader_display_names": _trader_display_names.duplicate(),
+		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
 	}
 
 
@@ -3794,6 +3869,20 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		var acc_res: Dictionary = _accounting_engine.restore_save_state(st["accounting"] as Dictionary)
 		if not bool(acc_res.get("ok", false)):
 			return acc_res
+	if _official_staple_service != null:
+		if st.get("official_staple_service", null) is Dictionary:
+			(_official_staple_service as Object).call("restore_save_dict", st["official_staple_service"] as Dictionary)
+		_official_staple_trader_ids_map.clear()
+		for tid_v in (_official_staple_service as Object).call("official_trader_ids"):
+			_official_staple_trader_ids_map[String(tid_v)] = true
+		if _world_ctx is Dictionary and not _world_ctx.is_empty():
+			_world_ctx["official_staple_trader_ids_map"] = _official_staple_trader_ids_map
+	if _rival_fleet_evolver != null and st.get("rival_fleet_evolver", null) is Dictionary:
+		(_rival_fleet_evolver as Object).call("restore_save_dict", st["rival_fleet_evolver"] as Dictionary)
+	if st.get("trader_display_names", null) is Dictionary:
+		_trader_display_names = (st["trader_display_names"] as Dictionary).duplicate()
+	if st.get("trader_actor_tiers", null) is Dictionary:
+		_trader_actor_tiers = (st["trader_actor_tiers"] as Dictionary).duplicate()
 
 	_city_grids.clear()
 	_ensure_city_grid_catalog_loaded()

@@ -437,6 +437,9 @@ static func prepare_world_save_snapshot(
 		"city_expansion_max_events": int(meta.get("city_expansion_max_events", 0)),
 		"initial_fleet_id": String(meta.get("initial_fleet_id", built.get("player_initial_fleet_id", "player_fleet_1") if built.get("player_initial_fleet_id", null) != null else "")),
 		"initial_ship_type_id": String(meta.get("initial_ship_type_id", "fuchuan")),
+		"rival_count": int(meta.get("rival_count", 0)),
+		"rival_starting_preset_id": String(meta.get("rival_starting_preset_id", "")),
+		"rival_aggression": String(meta.get("rival_aggression", "")),
 	}
 	return {
 		"ok": true,
@@ -548,6 +551,15 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 	var max_ev: int = int(hdr.get("city_expansion_max_events", 0))
 	if max_ev > 0:
 		build_overrides["city_expansion_max_events"] = max_ev
+	var rc_saved: int = int(hdr.get("rival_count", 0))
+	if rc_saved > 0:
+		build_overrides["rival_count"] = rc_saved
+	var rsp_saved: String = String(hdr.get("rival_starting_preset_id", ""))
+	if not rsp_saved.is_empty():
+		build_overrides["rival_starting_preset_id"] = rsp_saved
+	var rag_saved: String = String(hdr.get("rival_aggression", ""))
+	if not rag_saved.is_empty():
+		build_overrides["rival_aggression"] = rag_saved
 
 	var p_id: String = String(hdr.get("player_id", ""))
 	var home_pid: String = String(hdr.get("home_port_id", ""))

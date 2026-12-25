@@ -247,6 +247,14 @@ class PolityGovernanceSystem:
     def port_contribution_points(self, account_id: AccountId, city_id: str) -> int:
         return self.port_contribution_raw(account_id, city_id) // self._divisor_raw
 
+    def set_excluded_trader_ids(self, trader_ids: Any) -> None:
+        self._excluded_trader_ids: frozenset[str] = frozenset(
+            str(tid) for tid in trader_ids
+        )
+
+    def is_excluded_trader(self, trader_id: str) -> bool:
+        return trader_id in getattr(self, "_excluded_trader_ids", ())
+
     def record_contribution(
         self,
         city_id: str,
@@ -258,6 +266,11 @@ class PolityGovernanceSystem:
         if not self._config.enabled or base_tax_equiv_raw <= 0:
             return 0
         if account_id.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            return 0
+        if (
+            account_id.account_type is AccountType.TRADER
+            and account_id.entity_id in getattr(self, "_excluded_trader_ids", ())
+        ):
             return 0
         circle_id = self._city_to_circle.get(city_id)
         if circle_id is None:

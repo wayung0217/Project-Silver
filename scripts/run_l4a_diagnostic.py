@@ -793,6 +793,11 @@ def run_l4a_diagnostic(
     l4c_observer = L4CDailyMaterialObserver(built)
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
     trader_accts = set(built.trader_accounts.values())
+    ai_trader_accts = {
+        acct
+        for tid, acct in built.trader_accounts.items()
+        if tid not in world.official_staple_trader_ids
+    }
     last_ledger_seq = 0
     buy_spend_raw = 0
     sell_rev_raw = 0
@@ -836,9 +841,9 @@ def run_l4a_diagnostic(
         nonlocal sb_ledger_margin_split_raw
         for entry in ledger.iter_entries_since(last_ledger_seq):
             if entry.category is MoneyFlowCategory.MARKET_TRADE:
-                if entry.from_account in trader_accts:
+                if entry.from_account in ai_trader_accts:
                     buy_spend_raw += entry.amount.raw
-                if entry.to_account in trader_accts:
+                if entry.to_account in ai_trader_accts:
                     sell_rev_raw += entry.amount.raw
                 if entry.memo.startswith("shipbuilding_direct:"):
                     sb_ledger_direct_buy_raw += entry.amount.raw
@@ -848,7 +853,7 @@ def run_l4a_diagnostic(
                 ):
                     sb_ledger_buy_order_raw += entry.amount.raw
             elif entry.category is MoneyFlowCategory.TRADE_TAX:
-                if entry.from_account in trader_accts:
+                if entry.from_account in ai_trader_accts:
                     trade_tax_raw += entry.amount.raw
             elif entry.category is MoneyFlowCategory.CREW_WAGE:
                 tid_from = trader_acct_to_id.get(entry.from_account)

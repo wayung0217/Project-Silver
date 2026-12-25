@@ -37,6 +37,7 @@ from silver_sim import (
 )
 from silver_sim.fleet import FleetStatus
 from silver_sim.ledger import AccountId, AccountType
+from silver_sim.trader_ai import FleetAITelemetry
 from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
@@ -451,6 +452,7 @@ def _run_subrun(
     initial_cash_raw_by_trader: dict[str, int] = {
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
+        if tr.trader_id in built.trader_accounts
     }
     m_scale_init = rules.money_scale
     initial_total_cash_whole = round(
@@ -832,6 +834,8 @@ def _run_subrun(
 
     for tr in bundle.world_map.traders:
         tid = tr.trader_id
+        if tid not in built.trader_accounts:
+            continue
         acct = built.trader_accounts[tid]
         init_raw = initial_cash_raw_by_trader[tid]
         min_raw = ledger.min_balance_of(acct).raw
@@ -895,7 +899,22 @@ def _run_subrun(
             if not world.fleet_registry.has_fleet(fid):
                 continue
             live_fl = world.fleet_registry.get_fleet(fid)
-            snap = fleet_snaps[fid]
+            snap = fleet_snaps.get(fid) or FleetAITelemetry(
+                fleet_id=fid,
+                home_port_id=live_fl.home_port_id,
+                trade_dispatches=0,
+                empty_reposition_dispatches=0,
+                stop_loss_local_liquidations=0,
+                stop_loss_relocation_dispatches=0,
+                home_arrivals=0,
+                total_departures=0,
+                sum_departure_load_ratio=Fraction(0, 1),
+                goods_bought_qty_raw=0,
+                goods_bought_space=Fraction(0, 1),
+                goods_sold_qty_raw=0,
+                max_other_fleets_same_dest=0,
+                departures_with_3plus_en_route=0,
+            )
             tr_crew_total += sum(
                 sh.crew_count if sh.crew_count is not None else 0
                 for sh in live_fl.ships
@@ -1030,10 +1049,9 @@ def _run_subrun(
     for st in bundle.ship_types:
         st_id = st.ship_type_id
         matching_fids = [
-            tr_fl.fleet_id
-            for tr in bundle.world_map.traders
-            for tr_fl in tr.fleets
-            if tr_fl.ships[0].ship_type_id == st_id
+            fl.fleet_id
+            for fl in world.fleet_registry.list_fleets()
+            if fl.ships and fl.ships[0].ship_type.ship_type_id == st_id and fl.fleet_id in fleet_snaps
         ]
         st_tot_dep = sum(fleet_snaps[fid].total_departures for fid in matching_fids)
         st_trd_dep = sum(fleet_snaps[fid].trade_dispatches for fid in matching_fids)
@@ -1698,9 +1716,16 @@ def run_l3a_baseline(
     )
 
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value in ("waypoint", "chokepoint"))
-    total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    active_trader_ids = {ts.trader_id for ts in diag.trader_records}
+    total_fleets = sum(
+        len(t.fleets) for t in bundle.world_map.traders if t.trader_id in active_trader_ids
+    )
     total_home_bound_fleets = sum(
-        1 for t in bundle.world_map.traders for fl in t.fleets if fl.bound_to_home_port
+        1
+        for t in bundle.world_map.traders
+        if t.trader_id in active_trader_ids
+        for fl in t.fleets
+        if fl.bound_to_home_port
     )
     total_free_fleets = total_fleets - total_home_bound_fleets
     return L3ABaselineReport(

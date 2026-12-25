@@ -306,11 +306,26 @@ func port_contribution_points(acct_ref: Array, city_id: String) -> int:
 	return int(port_contribution_raw(acct_ref, city_id) / _divisor_raw)
 
 
+var _excluded_trader_ids: Dictionary = {}
+
+
+func set_excluded_trader_ids(trader_ids: Array) -> void:
+	_excluded_trader_ids.clear()
+	for tid_v in trader_ids:
+		_excluded_trader_ids[String(tid_v)] = true
+
+
+func is_excluded_trader(tid: String) -> bool:
+	return _excluded_trader_ids.has(tid)
+
+
 func record_contribution(city_id: String, acct_ref: Array, base_tax_equiv_raw: int, weight_key: String) -> int:
 	if not enabled() or base_tax_equiv_raw <= 0:
 		return 0
 	var atype: String = String(acct_ref[ACCT_TYPE_POS])
 	if atype != "player" and atype != "trader":
+		return 0
+	if atype == "trader" and acct_ref.size() >= 2 and _excluded_trader_ids.has(String(acct_ref[1])):
 		return 0
 	if not _city_to_circle.has(city_id):
 		return 0

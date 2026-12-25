@@ -162,6 +162,12 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
         "workshop_land_rent_by_tier": {
             str(t): _bf(v) for t, v in sorted(cfg.workshop_land_rent_by_tier.items())
         },
+        "lord_allow_higher_tier_workshops": cfg.lord_allow_higher_tier_workshops,
+        "lord_fallback_housing_occupancy_ratio": (
+            _bf(cfg.lord_fallback_housing_occupancy_ratio)
+            if cfg.lord_fallback_housing_occupancy_ratio is not None
+            else None
+        ),
     }
 
 

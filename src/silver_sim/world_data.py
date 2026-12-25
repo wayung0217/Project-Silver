@@ -832,6 +832,8 @@ class EconomyRulesData:
     tavern_raw: Mapping[str, Any] | None = None
     naval_combat_raw: Mapping[str, Any] | None = None
     pirate_director_raw: Mapping[str, Any] | None = None
+    official_staple_service_raw: Mapping[str, Any] | None = None
+    rival_tycoon_raw: Mapping[str, Any] | None = None
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
@@ -1889,6 +1891,8 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         tavern_raw=raw.get("tavern"),
         naval_combat_raw=raw.get("naval_combat"),
         pirate_director_raw=raw.get("pirate_director"),
+        official_staple_service_raw=raw.get("official_staple_service"),
+        rival_tycoon_raw=raw.get("rival_tycoon"),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
         trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
         save_retention=_parse_save_retention_rules(raw.get("save_retention")),
@@ -4839,6 +4843,10 @@ def build_world_from_data(
     tavern_enabled_override: bool | None = None,
     naval_combat_enabled_override: bool | None = None,
     pirate_director_enabled_override: bool | None = None,
+    rival_count: int | None = None,
+    rival_starting_preset_id: str | None = None,
+    rival_aggression: str | None = None,
+    player_home_port_id: str | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -5311,14 +5319,68 @@ def build_world_from_data(
     fleet_registry = FleetRegistry(
         qty_scale=rules.qty_scale, money_scale=rules.money_scale
     )
+    from silver_sim.official_staple_service import (
+        OfficialStapleService,
+        parse_official_staple_config,
+    )
+    from silver_sim.rival_fleet_evolver import (
+        RivalFleetEvolver,
+        parse_rival_tycoon_config,
+        select_rivals_balanced,
+    )
+
+    os_cfg = parse_official_staple_config(rules.official_staple_service_raw)
+    rt_cfg = parse_rival_tycoon_config(rules.rival_tycoon_raw)
+    city_to_circle_map = {
+        c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
+    }
+    official_traders = [
+        tr for tr in bundle.world_map.traders if tr.actor_tier == "official_staple"
+    ]
+    rival_pool = [
+        tr for tr in bundle.world_map.traders if tr.actor_tier != "official_staple"
+    ]
+    eff_rival_count = (
+        rt_cfg.default_rival_count if rival_count is None else int(rival_count)
+    )
+    selected_rivals = select_rivals_balanced(
+        rival_pool,
+        rival_count=eff_rival_count,
+        player_home_port_id=player_home_port_id,
+        city_circles=city_to_circle_map,
+    )
+    active_traders = list(official_traders) + list(selected_rivals)
+
+    eff_preset_id = (
+        rt_cfg.default_rival_starting_preset_id
+        if rival_starting_preset_id is None
+        else str(rival_starting_preset_id)
+    )
+    eff_agg_id = (
+        rt_cfg.default_rival_aggression
+        if rival_aggression is None
+        else str(rival_aggression)
+    )
+    chosen_preset = rt_cfg.starting_presets.get(eff_preset_id)
+
+    official_routes: dict[str, tuple[str, str]] = {}
+    official_names: dict[str, str] = {}
+    rival_doctrines: dict[str, str] = {}
+    rival_home_ports: dict[str, str] = {}
+    rival_names: dict[str, str] = {}
+    trader_display_names: dict[str, str] = {}
+    initial_fleet_created_ticks: dict[str, int] = {}
+
     trader_accounts: dict[str, AccountId] = {}
-    for tr in bundle.world_map.traders:
+    for tr in active_traders:
+        is_official = tr.actor_tier == "official_staple"
         t_acct = AccountId(AccountType.TRADER, tr.trader_id)
-        cash_val = (
-            tr.initial_cash
-            if initial_trader_cash_override is None
-            else initial_trader_cash_override
-        )
+        if initial_trader_cash_override is not None:
+            cash_val = initial_trader_cash_override
+        elif not is_official and chosen_preset is not None:
+            cash_val = chosen_preset.starting_silver
+        else:
+            cash_val = tr.initial_cash
         ledger.register_account(
             t_acct,
             Money.from_fraction(
@@ -5326,6 +5388,23 @@ def build_world_from_data(
             ),
         )
         trader_accounts[tr.trader_id] = t_acct
+        disp_nm = tr.display_name_zh or tr.trader_id
+        trader_display_names[tr.trader_id] = disp_nm
+        if is_official:
+            if len(tr.fixed_route_ports) == 2:
+                official_routes[tr.trader_id] = (
+                    tr.fixed_route_ports[0],
+                    tr.fixed_route_ports[1],
+                )
+            elif tr.fleets:
+                hp = tr.fleets[0].home_port_id
+                official_routes[tr.trader_id] = (hp, hp)
+            official_names[tr.trader_id] = disp_nm
+        else:
+            rival_doctrines[tr.trader_id] = tr.doctrine or "bulk_lifeline"
+            rival_home_ports[tr.trader_id] = tr.fleets[0].home_port_id if tr.fleets else ""
+            rival_names[tr.trader_id] = disp_nm
+
         ship_hull_scale = (
             hull_cfg.hull_scale if hull_cfg is not None else DEFAULT_HULL_SCALE
         )
@@ -5333,7 +5412,18 @@ def build_world_from_data(
             ship_objs = tuple(
                 Ship(
                     ship_id=sh.ship_id,
-                    ship_type=ship_type_specs[sh.ship_type_id],
+                    ship_type=ship_type_specs[
+                        (
+                            chosen_preset.ship_type_id
+                            if (
+                                not is_official
+                                and chosen_preset is not None
+                                and rival_starting_preset_id is not None
+                                and chosen_preset.ship_type_id in ship_type_specs
+                            )
+                            else sh.ship_type_id
+                        )
+                    ],
                     hull_scale=ship_hull_scale,
                 )
                 for sh in fl.ships
@@ -5346,6 +5436,27 @@ def build_world_from_data(
                 sea_chart=sea_chart,
                 home_port_id=(fl.home_port_id if fl.bound_to_home_port else None),
             )
+            if not is_official:
+                initial_fleet_created_ticks[fl.fleet_id] = 0
+
+    official_staple_service = (
+        OfficialStapleService(os_cfg, official_routes, official_names)
+        if official_routes
+        else None
+    )
+    rival_fleet_evolver = (
+        RivalFleetEvolver(
+            rt_cfg,
+            rival_doctrines=rival_doctrines,
+            rival_home_ports=rival_home_ports,
+            rival_display_names=rival_names,
+            rival_starting_preset_id=eff_preset_id,
+            rival_aggression=eff_agg_id,
+            initial_fleet_created_ticks=initial_fleet_created_ticks,
+        )
+        if rival_doctrines and rules.rival_tycoon_raw is not None
+        else None
+    )
 
     poor_necessities = frozenset(
         bundle.consumption.necessity_shortage_penalties.get(
@@ -5476,7 +5587,7 @@ def build_world_from_data(
         else None
     )
     trader_archetypes = {
-        tr.trader_id: tr.archetype for tr in bundle.world_map.traders
+        tr.trader_id: tr.archetype for tr in active_traders
     }
 
     trader_ai = TrampTraderAI(
@@ -6033,7 +6144,8 @@ def build_world_from_data(
                 c.city_id: c.trade_tax_rate for c in bundle.world_map.cities
             },
         )
-        for tr in bundle.world_map.traders:
+        polity_governance.set_excluded_trader_ids(official_routes.keys())
+        for tr in selected_rivals:
             if tr.fleets:
                 polity_governance.initialize_starting_standing(
                     trader_accounts[tr.trader_id], tr.fleets[0].home_port_id
@@ -6445,6 +6557,9 @@ def build_world_from_data(
         auto_route_rules=(
             rules.auto_route.to_config_dict() if rules.auto_route is not None else None
         ),
+        official_staple_service=official_staple_service,
+        rival_fleet_evolver=rival_fleet_evolver,
+        trader_display_names=trader_display_names,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)

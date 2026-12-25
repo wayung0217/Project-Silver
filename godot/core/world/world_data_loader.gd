@@ -886,6 +886,8 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"tavern_raw": raw.get("tavern", null),
 		"naval_combat_raw": raw.get("naval_combat", null),
 		"pirate_director_raw": raw.get("pirate_director", null),
+		"official_staple_service_raw": raw.get("official_staple_service", null),
+		"rival_tycoon_raw": raw.get("rival_tycoon", null),
 	}
 
 	var int_specs: Array = [

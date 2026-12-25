@@ -1,0 +1,716 @@
+"""《白銀世紀》G26 宿敵開局編制與雙軌多樣化船隊演化器（RivalFleetEvolver）。
+
+職責範圍：
+1. 確定性均衡抽選 `4 / 6 / 8 / 12` 家傳奇宿敵商號（覆蓋四大流派與五大商圈，優先避開玩家母港）。
+2. 套用三檔起跑家底（humble / steady / wealthy）與三檔商戰風氣（gentle / standard / cutthroat）。
+3. 每 `30` 天低頻雙軌造船演化：
+   - 軌道 A（既有船隊滿載擴容）：平均滿載率 >= 0.82（隨侵略性微調）且船數 < 5。
+   - 軌道 B（保留盈餘另開新隊）：不受舊隊滿載率限制！扣除周轉準備金後盈餘達標且總隊數 < 上限（5 / 巨富 6）。
+4. 五商船多樣化評分（niaochuan / shachuan / fuchuan / guangchuan / galleon）：
+   綜合水深、四大流派偏好、未持有船型多樣性加分、現金規模與合規產地。
+5. 「不拖速 ＋ 貨值風險成本」彈性武裝護航：僅允許 escort_speed >= main_cargo_speed 且達商引二階者掛護航艦。
+6. 嚴禁越界至 G27（不跨城開商棧、不建工坊、不掛載自動航線）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
+
+from silver_sim.ledger import AccountId, AccountType
+from silver_sim.fleet import FleetStatus, ShipRole
+
+if TYPE_CHECKING:
+    from silver_sim.world import MultiCityWorld
+
+BPS_DENOM = 10000
+DOCTRINE_ORDER: tuple[str, ...] = (
+    "industrial_monopolist",
+    "ocean_galleon",
+    "speculative_clipper",
+    "bulk_lifeline",
+)
+
+
+@dataclass(frozen=True)
+class AggressionProfile:
+    surplus_req_bps: int = 10000
+    load_ratio_delta_bps: int = 0
+    new_fleet_cooldown_days: int = 30
+
+
+@dataclass(frozen=True)
+class StartingPreset:
+    starting_silver: Fraction = Fraction(20000, 1)
+    ship_type_id: str = ""
+
+
+@dataclass(frozen=True)
+class RivalTycoonConfig:
+    enabled: bool = True
+    fleet_review_interval_days: int = 30
+    add_ship_min_load_ratio: Fraction = Fraction(82, 100)
+    max_ships_per_fleet: int = 5
+    max_fleets_general: int = 5
+    max_fleets_wealthy: int = 6
+    wealthy_cash_threshold: Fraction = Fraction(120000, 1)
+    new_fleet_min_retained_surplus: Fraction = Fraction(28000, 1)
+    working_capital_reserve: Fraction = Fraction(15000, 1)
+    diversity_unowned_bonus_bps: int = 2500
+    default_rival_count: int = 12
+    default_rival_starting_preset_id: str = "humble"
+    default_rival_aggression: str = "standard"
+    escort_min_polity_tier: int = 2
+    escort_high_value_cash_threshold: Fraction = Fraction(45000, 1)
+    merchant_ship_types: tuple[str, ...] = ()
+    wealthy_preferred_min_cargo_capacity: Fraction = Fraction(300, 1)
+    doctrine_ship_affinity: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    starting_presets: Mapping[str, StartingPreset] = field(default_factory=dict)
+    aggression_multipliers: Mapping[str, AggressionProfile] = field(default_factory=dict)
+
+
+def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfig:
+    if not raw:
+        return RivalTycoonConfig(
+            aggression_multipliers={
+                "gentle": AggressionProfile(12500, 500, 60),
+                "standard": AggressionProfile(10000, 0, 30),
+                "cutthroat": AggressionProfile(8000, -500, 20),
+            },
+        )
+    presets: dict[str, StartingPreset] = {}
+    raw_presets = raw.get("starting_presets", {})
+    if isinstance(raw_presets, Mapping):
+        for pid, pval in raw_presets.items():
+            if isinstance(pval, Mapping):
+                presets[str(pid)] = StartingPreset(
+                    starting_silver=Fraction(str(pval.get("starting_silver", "20000"))),
+                    ship_type_id=str(pval.get("ship_type_id", "")),
+                )
+
+    aggs: dict[str, AggressionProfile] = {}
+    raw_aggs = raw.get("aggression_multipliers", {})
+    if isinstance(raw_aggs, Mapping):
+        for aid, aval in raw_aggs.items():
+            if isinstance(aval, Mapping):
+                aggs[str(aid)] = AggressionProfile(
+                    surplus_req_bps=int(aval.get("surplus_req_bps", 10000)),
+                    load_ratio_delta_bps=int(aval.get("load_ratio_delta_bps", 0)),
+                    new_fleet_cooldown_days=int(aval.get("new_fleet_cooldown_days", 30)),
+                )
+    if not aggs:
+        aggs["standard"] = AggressionProfile()
+
+    m_types: tuple[str, ...] = ()
+    raw_m_types = raw.get("merchant_ship_types", ())
+    if isinstance(raw_m_types, (list, tuple)):
+        m_types = tuple(str(x) for x in raw_m_types if str(x))
+
+    doc_aff: dict[str, dict[str, int]] = {}
+    raw_aff = raw.get("doctrine_ship_affinity", {})
+    if isinstance(raw_aff, Mapping):
+        for dk, dv in raw_aff.items():
+            if isinstance(dv, Mapping):
+                doc_aff[str(dk)] = {str(sk): int(sv) for sk, sv in dv.items()}
+
+    return RivalTycoonConfig(
+        enabled=bool(raw.get("enabled", True)),
+        fleet_review_interval_days=max(1, int(raw.get("fleet_review_interval_days", 30))),
+        add_ship_min_load_ratio=Fraction(str(raw.get("add_ship_min_load_ratio", "0.82"))),
+        max_ships_per_fleet=max(1, int(raw.get("max_ships_per_fleet", 5))),
+        max_fleets_general=max(1, int(raw.get("max_fleets_general", 5))),
+        max_fleets_wealthy=max(1, int(raw.get("max_fleets_wealthy", 6))),
+        wealthy_cash_threshold=Fraction(str(raw.get("wealthy_cash_threshold", "120000"))),
+        new_fleet_min_retained_surplus=Fraction(
+            str(raw.get("new_fleet_min_retained_surplus", "28000"))
+        ),
+        working_capital_reserve=Fraction(str(raw.get("working_capital_reserve", "15000"))),
+        diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
+        default_rival_count=int(raw.get("default_rival_count", 12)),
+        default_rival_starting_preset_id=str(
+            raw.get("default_rival_starting_preset_id", "humble")
+        ),
+        default_rival_aggression=str(raw.get("default_rival_aggression", "standard")),
+        escort_min_polity_tier=int(raw.get("escort_min_polity_tier", 2)),
+        escort_high_value_cash_threshold=Fraction(
+            str(raw.get("escort_high_value_cash_threshold", "45000"))
+        ),
+        merchant_ship_types=m_types,
+        wealthy_preferred_min_cargo_capacity=Fraction(
+            str(raw.get("wealthy_preferred_min_cargo_capacity", "300"))
+        ),
+        doctrine_ship_affinity=doc_aff,
+        starting_presets=presets,
+        aggression_multipliers=aggs,
+    )
+
+
+def select_rivals_balanced(
+    rival_pool: Sequence[Any],
+    *,
+    rival_count: int,
+    player_home_port_id: str | None = None,
+    city_circles: Mapping[str, str] | None = None,
+) -> list[Any]:
+    """確定性均衡抽選 `rival_count` 家宿敵（四流派輪轉、五大商圈覆蓋、優先避開玩家母港）。"""
+    pool = list(rival_pool)
+    if rival_count >= len(pool):
+        return pool
+    if rival_count <= 0:
+        return []
+
+    circles = city_circles or {}
+    by_doc: dict[str, list[Any]] = {d: [] for d in DOCTRINE_ORDER}
+    other: list[Any] = []
+    for tr in pool:
+        doc = str(getattr(tr, "doctrine", "") or "")
+        if doc in by_doc:
+            by_doc[doc].append(tr)
+        else:
+            other.append(tr)
+
+    def _home_port(tr: Any) -> str:
+        fls = getattr(tr, "fleets", ())
+        return str(fls[0].home_port_id) if fls else ""
+
+    for d in DOCTRINE_ORDER:
+        by_doc[d].sort(
+            key=lambda tr: (
+                1 if (player_home_port_id and _home_port(tr) == player_home_port_id) else 0,
+                str(getattr(tr, "trader_id", "")),
+            )
+        )
+
+    picked: list[Any] = []
+    seen_circles: set[str] = set()
+    used_ids: set[str] = set()
+    while len(picked) < rival_count:
+        progressed = False
+        for d in DOCTRINE_ORDER:
+            if len(picked) >= rival_count:
+                break
+            cands = [t for t in by_doc[d] if str(t.trader_id) not in used_ids]
+            if not cands:
+                continue
+            # 優先挑選尚未覆蓋之商圈且不與玩家同母港者
+            cands.sort(
+                key=lambda tr: (
+                    1 if (player_home_port_id and _home_port(tr) == player_home_port_id) else 0,
+                    1 if circles.get(_home_port(tr), "") in seen_circles else 0,
+                    str(tr.trader_id),
+                )
+            )
+            chosen = cands[0]
+            picked.append(chosen)
+            used_ids.add(str(chosen.trader_id))
+            c_id = circles.get(_home_port(chosen), "")
+            if c_id:
+                seen_circles.add(c_id)
+            progressed = True
+        if not progressed:
+            break
+
+    if len(picked) < rival_count:
+        for tr in other:
+            if len(picked) >= rival_count:
+                break
+            if str(tr.trader_id) not in used_ids:
+                picked.append(tr)
+                used_ids.add(str(tr.trader_id))
+    return picked
+
+
+def score_escort_candidate(
+    *,
+    main_cargo_speed: Fraction,
+    escort_speed: Fraction,
+    escort_deterrence: Fraction,
+    escort_role: ShipRole,
+    polity_tier: int,
+    min_polity_tier: int,
+    is_high_value_route: bool,
+) -> bool:
+    """判定護航艦是否符合「不拖速 ＋ 貨值風險成本」規則。"""
+    if escort_speed < main_cargo_speed:
+        return False
+    if escort_deterrence <= 0:
+        return False
+    if escort_role is ShipRole.WARSHIP:
+        if polity_tier < min_polity_tier:
+            return False
+        if not is_high_value_route:
+            return False
+    return True
+
+
+class RivalFleetEvolver:
+    """宿敵雙軌五船型造船與新隊自動成軍演化器（Python 參考實作）。"""
+
+    def __init__(
+        self,
+        config: RivalTycoonConfig,
+        *,
+        rival_doctrines: Mapping[str, str],
+        rival_home_ports: Mapping[str, str],
+        rival_display_names: Mapping[str, str] | None = None,
+        rival_starting_preset_id: str = "humble",
+        rival_aggression: str = "standard",
+        initial_fleet_created_ticks: Mapping[str, int] | None = None,
+    ) -> None:
+        self._config = config
+        self._rival_doctrines: dict[str, str] = dict(rival_doctrines)
+        self._rival_home_ports: dict[str, str] = dict(rival_home_ports)
+        self._rival_display_names: dict[str, str] = dict(rival_display_names or {})
+        self._starting_preset_id = rival_starting_preset_id
+        self._aggression_id = (
+            rival_aggression
+            if rival_aggression in config.aggression_multipliers
+            else config.default_rival_aggression
+        )
+        self._fleet_created_ticks: dict[str, int] = dict(initial_fleet_created_ticks or {})
+        self._next_fleet_seq: dict[str, int] = {}
+        self._last_new_fleet_day: dict[str, int] = {}
+        self._load_samples: dict[str, list[int]] = {}  # fleet_id -> load_ratio_bps
+        self._orders_placed_by_type: dict[str, int] = {}
+        self._new_fleets_formed: int = 0
+        self._track_a_orders: int = 0
+        self._track_b_orders: int = 0
+
+    @property
+    def config(self) -> RivalTycoonConfig:
+        return self._config
+
+    @property
+    def active_rival_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._rival_doctrines.keys()))
+
+    @property
+    def aggression_id(self) -> str:
+        return self._aggression_id
+
+    @property
+    def starting_preset_id(self) -> str:
+        return self._starting_preset_id
+
+    @property
+    def fleet_created_ticks(self) -> Mapping[str, int]:
+        return self._fleet_created_ticks
+
+    @property
+    def telemetry(self) -> dict[str, Any]:
+        return {
+            "active_rivals": len(self._rival_doctrines),
+            "starting_preset_id": self._starting_preset_id,
+            "aggression_id": self._aggression_id,
+            "orders_placed_by_type": dict(self._orders_placed_by_type),
+            "new_fleets_formed": self._new_fleets_formed,
+            "track_a_orders": self._track_a_orders,
+            "track_b_orders": self._track_b_orders,
+        }
+
+    def display_name_of(self, trader_id: str) -> str:
+        return self._rival_display_names.get(trader_id, trader_id)
+
+    def doctrine_of(self, trader_id: str) -> str:
+        return self._rival_doctrines.get(trader_id, "")
+
+    def created_tick_of_fleet(self, fleet_id: str) -> int:
+        return self._fleet_created_ticks.get(fleet_id, 0)
+
+    def snapshot_state(self) -> dict[str, Any]:
+        return {
+            "rival_doctrines": dict(self._rival_doctrines),
+            "rival_home_ports": dict(self._rival_home_ports),
+            "rival_display_names": dict(self._rival_display_names),
+            "starting_preset_id": self._starting_preset_id,
+            "aggression_id": self._aggression_id,
+            "fleet_created_ticks": dict(self._fleet_created_ticks),
+            "next_fleet_seq": dict(self._next_fleet_seq),
+            "last_new_fleet_day": dict(self._last_new_fleet_day),
+            "load_samples": {k: list(v) for k, v in self._load_samples.items()},
+            "orders_placed_by_type": dict(self._orders_placed_by_type),
+            "new_fleets_formed": self._new_fleets_formed,
+            "track_a_orders": self._track_a_orders,
+            "track_b_orders": self._track_b_orders,
+        }
+
+    def restore_state(self, state: Mapping[str, Any] | None) -> None:
+        if not state:
+            return
+        if "starting_preset_id" in state:
+            self._starting_preset_id = str(state["starting_preset_id"])
+        if "aggression_id" in state:
+            self._aggression_id = str(state["aggression_id"])
+        if isinstance(state.get("fleet_created_ticks"), Mapping):
+            self._fleet_created_ticks = {
+                str(k): int(v) for k, v in state["fleet_created_ticks"].items()
+            }
+        if isinstance(state.get("next_fleet_seq"), Mapping):
+            self._next_fleet_seq = {
+                str(k): int(v) for k, v in state["next_fleet_seq"].items()
+            }
+        if isinstance(state.get("last_new_fleet_day"), Mapping):
+            self._last_new_fleet_day = {
+                str(k): int(v) for k, v in state["last_new_fleet_day"].items()
+            }
+        if isinstance(state.get("load_samples"), Mapping):
+            self._load_samples = {
+                str(k): [int(x) for x in v]
+                for k, v in state["load_samples"].items()
+                if isinstance(v, list)
+            }
+        if isinstance(state.get("orders_placed_by_type"), Mapping):
+            self._orders_placed_by_type = {
+                str(k): int(v) for k, v in state["orders_placed_by_type"].items()
+            }
+        self._new_fleets_formed = int(state.get("new_fleets_formed", 0))
+        self._track_a_orders = int(state.get("track_a_orders", 0))
+        self._track_b_orders = int(state.get("track_b_orders", 0))
+
+    def _agg_profile(self) -> AggressionProfile:
+        return self._config.aggression_multipliers.get(
+            self._aggression_id, AggressionProfile()
+        )
+
+    def _record_daily_loads(self, world: MultiCityWorld) -> None:
+        for fl in world.fleet_registry.list_fleets():
+            if fl.owner_account.account_type is not AccountType.TRADER:
+                continue
+            tid = fl.owner_account.entity_id
+            if tid not in self._rival_doctrines:
+                continue
+            cap = fl.total_cargo_capacity
+            if cap <= 0:
+                continue
+            rem = fl.remaining_cargo_space(
+                per_good_spaces=world.config.per_good_cargo_spaces,
+                default_space=world.config.default_good_cargo_space,
+            )
+            used = max(Fraction(0, 1), cap - rem)
+            bps = int((used * Fraction(BPS_DENOM, 1)) // cap)
+            arr = self._load_samples.setdefault(fl.fleet_id, [])
+            arr.append(min(BPS_DENOM, max(0, bps)))
+            if len(arr) > 30:
+                del arr[:-30]
+
+    def _claim_ready_orders(
+        self, world: MultiCityWorld, day_index: int, tick_idx: int
+    ) -> None:
+        sb = world.shipbuilding_manager
+        if sb is None or not sb.enabled:
+            return
+        from silver_sim.shipbuilding import ShipbuildingStatus
+
+        for order in list(sb.list_orders(status=ShipbuildingStatus.READY_FOR_PICKUP)):
+            if order.buyer_account.account_type is not AccountType.TRADER:
+                continue
+            tid = order.buyer_account.entity_id
+            if tid not in self._rival_doctrines:
+                continue
+            target_fid = order.target_fleet_id
+            if target_fid is not None:
+                try:
+                    fl = world.fleet_registry.get_fleet(target_fid)
+                    if (
+                        fl.status is FleetStatus.DOCKED
+                        and fl.current_port_id == order.port_id
+                        and not fl.is_repairing(tick_idx)
+                        and len(fl.ships) < self._config.max_ships_per_fleet
+                    ):
+                        sb.claim_order(
+                            world=world,
+                            order_id=order.order_id,
+                            claimant_account=order.buyer_account,
+                            target_fleet_id=target_fid,
+                            current_day=day_index,
+                            current_tick=tick_idx,
+                        )
+                        continue
+                except Exception:
+                    pass
+                # 目標隊伍尚未返港且等超過 15 天時，直接另組新隊交船避免永久卡住船塢泊位
+                if day_index - order.created_day < 15:
+                    continue
+
+            seq = self._next_fleet_seq.get(tid, 2)
+            new_fid = f"{tid}_fleet_{seq}"
+            while new_fid in {f.fleet_id for f in world.fleet_registry.list_fleets()}:
+                seq += 1
+                new_fid = f"{tid}_fleet_{seq}"
+            self._next_fleet_seq[tid] = seq + 1
+            try:
+                sb.claim_order(
+                    world=world,
+                    order_id=order.order_id,
+                    claimant_account=order.buyer_account,
+                    target_fleet_id=None,
+                    new_fleet_id=new_fid,
+                    current_day=day_index,
+                    current_tick=tick_idx,
+                    home_port_id=order.port_id,
+                )
+                self._fleet_created_ticks[new_fid] = tick_idx
+                self._last_new_fleet_day[tid] = day_index
+                self._new_fleets_formed += 1
+                if world.accounting_engine is not None:
+                    world.accounting_engine.register_fleet_owner(
+                        new_fid, order.buyer_account
+                    )
+            except Exception:
+                continue
+
+    def _choose_best_ship_and_port(
+        self,
+        world: MultiCityWorld,
+        *,
+        trader_id: str,
+        cash_frac: Fraction,
+        owned_types: set[str],
+        prefer_shallow: bool,
+        allow_escort_for_fleet_speed: Fraction | None,
+        budget_frac: Fraction,
+        day_index: int,
+    ) -> tuple[str, str] | None:
+        sb = world.shipbuilding_manager
+        if sb is None or not sb.enabled:
+            return None
+        doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
+        affinities = self._config.doctrine_ship_affinity.get(
+            doc, self._config.doctrine_ship_affinity.get("bulk_lifeline", {})
+        )
+        home_port = self._rival_home_ports.get(trader_id, "")
+        acct = AccountId(AccountType.TRADER, trader_id)
+
+        if self._config.merchant_ship_types:
+            candidates_types: list[str] = list(self._config.merchant_ship_types)
+        else:
+            candidates_types = sorted(
+                sid for sid, sp in sb.ship_types.items() if sp.is_ai_trade_ship and sp.buildable
+            )
+        # 若為既有高價值快船／深水幹線隊且商引達二階，可把不拖速之護航戰艦納入候選評分
+        if (
+            allow_escort_for_fleet_speed is not None
+            and cash_frac >= self._config.escort_high_value_cash_threshold
+        ):
+            for sid, sp in sorted(sb.ship_types.items()):
+                if (
+                    sp.ship_role is ShipRole.WARSHIP
+                    and sp.buildable
+                    and sp.speed_cells_per_tick >= allow_escort_for_fleet_speed
+                    and sid not in candidates_types
+                ):
+                    candidates_types.append(sid)
+
+        best_score = -1
+        best_pick: tuple[str, str] | None = None
+        port_ids = sorted(world.sea_chart.list_port_ids())
+        for st_id in candidates_types:
+            st_spec = sb.ship_types.get(st_id)
+            if st_spec is None or not st_spec.buildable:
+                continue
+            if st_spec.reference_price > budget_frac:
+                continue
+            for pid in port_ids:
+                try:
+                    fac = sb.facility_of(pid)
+                except Exception:
+                    continue
+                if sb.active_slot_count(pid) >= fac.max_active_orders(sb.config):
+                    continue
+                hl = world.harbor_lighterage_manager
+                h_depth = hl.harbor_depth_of(pid).value if hl is not None else "deep"
+                try:
+                    q = sb.quote_order(port_id=pid, ship_type_id=st_id, harbor_depth=h_depth)
+                except Exception:
+                    continue
+                if not q.eligible:
+                    continue
+                if st_spec.ship_role is ShipRole.WARSHIP:
+                    if allow_escort_for_fleet_speed is None:
+                        continue
+                    pg = getattr(world, "polity_governance", None)
+                    tier = pg.standing_tier_for_city(acct, pid) if (pg is not None and pg.enabled) else 0
+                    if not score_escort_candidate(
+                        main_cargo_speed=allow_escort_for_fleet_speed,
+                        escort_speed=st_spec.speed_cells_per_tick,
+                        escort_deterrence=st_spec.deterrence_rating,
+                        escort_role=st_spec.ship_role,
+                        polity_tier=tier,
+                        min_polity_tier=self._config.escort_min_polity_tier,
+                        is_high_value_route=True,
+                    ):
+                        continue
+                    score = 165
+                else:
+                    score = affinities.get(st_id, 100)
+                    # 水深適配加成
+                    if prefer_shallow and st_spec.draft_class.value == "shallow":
+                        score += 35
+                    elif not prefer_shallow and st_spec.draft_class.value == "deep":
+                        score += 35
+                    # 尚未持有之船型多樣性大幅加分（驅動五種商船自然百花齊放）
+                    if st_id not in owned_types:
+                        score += int((score * self._config.diversity_unowned_bonus_bps) // BPS_DENOM)
+                        # 對全球尚未大量建造之船型提供溫和輪替加成
+                        already_ordered = self._orders_placed_by_type.get(st_id, 0)
+                        score += max(0, 90 - already_ordered * 20)
+                    if (
+                        cash_frac >= self._config.wealthy_cash_threshold
+                        and st_spec.draft_class.value == "deep"
+                        and st_spec.cargo_capacity >= self._config.wealthy_preferred_min_cargo_capacity
+                    ):
+                        score += 30
+                if pid == home_port:
+                    score += 12
+                # 微幅輪替避免永遠同序號卡死在同一個港口
+                if (score > best_score) or (
+                    score == best_score and ((day_index + hash(pid)) % 3 == 0)
+                ):
+                    best_score = score
+                    best_pick = (pid, st_id)
+        return best_pick
+
+    def on_day_end(self, world: MultiCityWorld, day_index: int, tick_idx: int) -> None:
+        if not self._config.enabled:
+            return
+        self._record_daily_loads(world)
+        self._claim_ready_orders(world, day_index, tick_idx)
+
+        if day_index % self._config.fleet_review_interval_days != 0:
+            return
+        sb = world.shipbuilding_manager
+        if sb is None or not sb.enabled:
+            return
+
+        agg = self._agg_profile()
+        min_load_bps = max(
+            1000,
+            min(
+                9800,
+                int(self._config.add_ship_min_load_ratio * BPS_DENOM)
+                + agg.load_ratio_delta_bps,
+            ),
+        )
+        surplus_req = (
+            self._config.new_fleet_min_retained_surplus
+            * Fraction(agg.surplus_req_bps, BPS_DENOM)
+        )
+        reserve = self._config.working_capital_reserve
+
+        all_fleets = list(world.fleet_registry.list_fleets())
+        for tid in self.active_rival_ids:
+            acct = AccountId(AccountType.TRADER, tid)
+            if sb.open_orders_for_owner_count(acct) >= sb.config.max_concurrent_orders_per_trader:
+                continue
+            cash = world.ledger.balance_of(acct).to_fraction()
+            if cash <= reserve:
+                continue
+            budget = cash - reserve
+            trader_fleets = [
+                f for f in all_fleets if f.owner_account == acct
+            ]
+            if not trader_fleets:
+                continue
+
+            owned_types: set[str] = set()
+            for fl in trader_fleets:
+                for sh in fl.ships:
+                    owned_types.add(sh.ship_type.ship_type_id)
+
+            max_fleets = (
+                self._config.max_fleets_wealthy
+                if cash >= self._config.wealthy_cash_threshold
+                else self._config.max_fleets_general
+            )
+
+            # 軌道 B（保留盈餘另開新隊）：不受既有船隊滿載率限制！
+            last_new_d = self._last_new_fleet_day.get(tid, -999)
+            if (
+                len(trader_fleets) < max_fleets
+                and budget >= surplus_req
+                and (day_index - last_new_d) >= agg.new_fleet_cooldown_days
+            ):
+                home_p = self._rival_home_ports.get(tid, "")
+                hl = world.harbor_lighterage_manager
+                hp_depth = (
+                    hl.harbor_depth_of(home_p).value
+                    if (hl is not None and home_p in world.list_city_ids())
+                    else "deep"
+                )
+                pick_b = self._choose_best_ship_and_port(
+                    world,
+                    trader_id=tid,
+                    cash_frac=cash,
+                    owned_types=owned_types,
+                    prefer_shallow=(hp_depth == "shallow"),
+                    allow_escort_for_fleet_speed=None,
+                    budget_frac=budget,
+                    day_index=day_index,
+                )
+                if pick_b is not None:
+                    port_id, st_id = pick_b
+                    try:
+                        sb.place_order(
+                            world=world,
+                            port_id=port_id,
+                            buyer_account=acct,
+                            ship_type_id=st_id,
+                            target_fleet_id=None,
+                            approved_day=day_index,
+                            enforce_concurrent_limits=True,
+                            max_ships_per_fleet=self._config.max_ships_per_fleet,
+                        )
+                        self._orders_placed_by_type[st_id] = (
+                            self._orders_placed_by_type.get(st_id, 0) + 1
+                        )
+                        self._track_b_orders += 1
+                        self._last_new_fleet_day[tid] = day_index
+                        continue
+                    except Exception:
+                        pass
+
+            # 軌道 A（既有船隊滿載擴容）：平均滿載率 >= add_ship_min_load_ratio 且船數 < max_ships_per_fleet
+            for fl in trader_fleets:
+                if len(fl.ships) >= self._config.max_ships_per_fleet:
+                    continue
+                if sb.open_orders_for_fleet_count(fl.fleet_id) >= sb.config.max_concurrent_orders_per_fleet:
+                    continue
+                samples = self._load_samples.get(fl.fleet_id, [])
+                if not samples:
+                    continue
+                avg_bps = sum(samples) // len(samples)
+                if avg_bps < min_load_bps:
+                    continue
+                min_spd = min(s.ship_type.speed_cells_per_tick for s in fl.ships)
+                has_shallow = any(s.ship_type.draft_class.value == "shallow" for s in fl.ships)
+                pick_a = self._choose_best_ship_and_port(
+                    world,
+                    trader_id=tid,
+                    cash_frac=cash,
+                    owned_types=owned_types,
+                    prefer_shallow=has_shallow,
+                    allow_escort_for_fleet_speed=min_spd,
+                    budget_frac=budget,
+                    day_index=day_index,
+                )
+                if pick_a is not None:
+                    port_id, st_id = pick_a
+                    try:
+                        sb.place_order(
+                            world=world,
+                            port_id=port_id,
+                            buyer_account=acct,
+                            ship_type_id=st_id,
+                            target_fleet_id=fl.fleet_id,
+                            approved_day=day_index,
+                            enforce_concurrent_limits=True,
+                            max_ships_per_fleet=self._config.max_ships_per_fleet,
+                        )
+                        self._orders_placed_by_type[st_id] = (
+                            self._orders_placed_by_type.get(st_id, 0) + 1
+                        )
+                        self._track_a_orders += 1
+                        break
+                    except Exception:
+                        pass

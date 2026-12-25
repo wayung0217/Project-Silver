@@ -618,12 +618,15 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 		return 0
 	var reg: Fleet.FleetRegistry = world_ctx["fleet_registry"]
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var excl: Dictionary = world_ctx.get("official_staple_trader_ids_map", {}) as Dictionary
 	var fleets_by_owner: Dictionary = {}
 	for fl_v in reg.list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if fl.owner_account_ref[Fleet.ACCT_TYPE_POS] != trader_type:
 			continue
 		var oid: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+		if excl.has(oid):
+			continue
 		if not fleets_by_owner.has(oid):
 			fleets_by_owner[oid] = []
 		(fleets_by_owner[oid] as Array).append(fl)
@@ -1732,11 +1735,14 @@ func review_fleet_expansions(world_ctx: Dictionary, day_index: int) -> Dictionar
 	var min_trips: int = int(exp_cfg["min_trips_since_last_expansion"])
 	var min_load: Array = exp_cfg["min_recent_trade_load_ratio"]
 
+	var excl: Dictionary = world_ctx.get("official_staple_trader_ids_map", {}) as Dictionary
 	var candidates_by_owner: Dictionary = {}
 	var owner_ref_by_key: Dictionary = {}
 	for fl_v in reg.list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if fl.owner_account_ref[Fleet.ACCT_TYPE_POS] != trader_type:
+			continue
+		if excl.has(String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])):
 			continue
 		var first_st: Dictionary = fl.ships[0]["ship_type"]
 		if not bool(first_st["is_ai_trade_ship"]):

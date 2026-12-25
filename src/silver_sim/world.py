@@ -245,6 +245,9 @@ class MultiCityWorld:
         pirate_director=None,
         broker_macro_stats=None,
         auto_route_rules: Mapping[str, int] | None = None,
+        official_staple_service=None,
+        rival_fleet_evolver=None,
+        trader_display_names: Mapping[str, str] | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -299,6 +302,9 @@ class MultiCityWorld:
         self._naval_combat = naval_combat
         self._pirate_director = pirate_director
         self._broker_macro_stats = broker_macro_stats
+        self._official_staple_service = official_staple_service
+        self._rival_fleet_evolver = rival_fleet_evolver
+        self._trader_display_names: dict[str, str] = dict(trader_display_names or {})
         self._auto_route_rules: dict[str, int] | None = (
             dict(auto_route_rules) if auto_route_rules is not None else None
         )
@@ -594,6 +600,27 @@ class MultiCityWorld:
     @property
     def pirate_director(self):
         return self._pirate_director
+
+    @property
+    def official_staple_service(self):
+        return self._official_staple_service
+
+    @property
+    def rival_fleet_evolver(self):
+        return self._rival_fleet_evolver
+
+    @property
+    def official_staple_trader_ids(self) -> frozenset[str]:
+        if self._official_staple_service is None:
+            return frozenset()
+        return self._official_staple_service.official_trader_ids
+
+    @property
+    def trader_display_names(self) -> Mapping[str, str]:
+        return self._trader_display_names
+
+    def display_name_of_trader(self, trader_id: str) -> str:
+        return self._trader_display_names.get(trader_id, trader_id)
 
     def has_player_warehouse(self, city_id: str, player_id: str) -> bool:
         return self.get_player_warehouse(city_id, player_id) is not None
@@ -1428,7 +1455,14 @@ class MultiCityWorld:
             )
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
-        if self._trader_ai_handler is not None:
+        if self._rival_fleet_evolver is not None and self._rival_fleet_evolver.config.enabled:
+            t_fexp = time.perf_counter() if timings is not None else 0.0
+            self._rival_fleet_evolver.on_day_end(self, day_index, self._current_tick)
+            if timings is not None:
+                timings["day_world_fleet_expansion"] = timings.get(
+                    "day_world_fleet_expansion", 0.0
+                ) + (time.perf_counter() - t_fexp)
+        elif self._trader_ai_handler is not None:
             review_fn = getattr(
                 self._trader_ai_handler, "review_fleet_expansions", None
             )
@@ -1785,6 +1819,19 @@ class MultiCityWorld:
                             player_elapsed += max(
                                 0.0, (t_pl_done - t_pl) - hull_delta - acct_pl_delta
                             )
+                elif (
+                    fl.owner_account.account_type is AccountType.TRADER
+                    and self._official_staple_service is not None
+                    and self._official_staple_service.handles_fleet(fl)
+                ):
+                    t_os = time.perf_counter() if timings is not None else 0.0
+                    self._official_staple_service.handle_docked_fleet(
+                        self, fl, port_id, tick_idx
+                    )
+                    if fl.voyage is not None:
+                        departed_ids.append(fl.fleet_id)
+                    if timings is not None:
+                        trader_elapsed += time.perf_counter() - t_os
                 elif (
                     fl.owner_account.account_type is AccountType.TRADER
                     and self._trader_ai_handler is not None

@@ -43,6 +43,8 @@ const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
 const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const TraderAI = preload("res://core/shipping/trader_ai.gd")
+const OfficialStapleService = preload("res://core/shipping/official_staple_service.gd")
+const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
 const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
@@ -729,11 +731,77 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	if cash_ov_v != null and cash_ov_bf.is_empty():
 		return _fail_from_state()
 
-	for tr_v in world_map["traders"]:
+	var os_raw_d: Dictionary = rules.get("official_staple_service_raw", {}) as Dictionary if rules.get("official_staple_service_raw", null) is Dictionary else {}
+	var rt_raw_d: Dictionary = rules.get("rival_tycoon_raw", {}) as Dictionary if rules.get("rival_tycoon_raw", null) is Dictionary else {}
+	var city_circles_sel: Dictionary = {}
+	for c_sel_v in world_map["cities"]:
+		var c_sel: Dictionary = c_sel_v
+		var c_tc: String = String(c_sel.get("trade_circle_id", ""))
+		city_circles_sel[String(c_sel["city_id"])] = c_tc if not c_tc.is_empty() else String(c_sel["gov_id"])
+
+	var official_traders: Array = []
+	var rival_pool: Array = []
+	for tr_split_v in world_map["traders"]:
+		var tr_split: Dictionary = tr_split_v
+		if String(tr_split.get("actor_tier", "rival_tycoon")) == "official_staple":
+			official_traders.append(tr_split)
+		else:
+			rival_pool.append(tr_split)
+
+	var ps_peek: Variant = overrides.get("player_start", null)
+	var p_home_peek: String = String((ps_peek as Dictionary).get("home_port_id", "")) if ps_peek is Dictionary else ""
+	var def_r_cnt: int = int(rt_raw_d.get("default_rival_count", rival_pool.size()))
+	var req_r_cnt: int = int(overrides.get("rival_count", def_r_cnt))
+	var selected_rivals: Array = RivalFleetEvolver.select_rivals_balanced(rival_pool, req_r_cnt, p_home_peek, city_circles_sel)
+	var active_traders: Array = []
+	active_traders.append_array(official_traders)
+	active_traders.append_array(selected_rivals)
+
+	var def_r_preset: String = String(rt_raw_d.get("default_rival_starting_preset_id", "humble"))
+	var has_explicit_r_preset: bool = overrides.has("rival_starting_preset_id") and not String(overrides["rival_starting_preset_id"]).is_empty()
+	var eff_r_preset: String = String(overrides["rival_starting_preset_id"]) if has_explicit_r_preset else def_r_preset
+	var chosen_r_preset: Dictionary = RivalFleetEvolver.resolve_starting_preset(rt_raw_d, eff_r_preset)
+	var def_r_agg: String = String(rt_raw_d.get("default_rival_aggression", "standard"))
+	var eff_r_agg: String = String(overrides.get("rival_aggression", def_r_agg))
+	if eff_r_agg.is_empty():
+		eff_r_agg = def_r_agg
+
+	var official_routes: Dictionary = {}
+	var official_names: Dictionary = {}
+	var rival_doctrines: Dictionary = {}
+	var rival_home_ports: Dictionary = {}
+	var rival_names: Dictionary = {}
+	var trader_display_names: Dictionary = {}
+	var trader_actor_tiers: Dictionary = {}
+	var initial_fleet_created_ticks: Dictionary = {}
+
+	for tr_v in active_traders:
 		var tr: Dictionary = tr_v
 		var tid: String = String(tr["trader_id"])
+		var is_off: bool = String(tr.get("actor_tier", "rival_tycoon")) == "official_staple"
 		trader_archetypes[tid] = String(tr["archetype"])
+		trader_actor_tiers[tid] = "official_staple" if is_off else "rival_tycoon"
+		var disp_nm: String = String(tr.get("display_name_zh", ""))
+		if disp_nm.is_empty():
+			disp_nm = tid
+		trader_display_names[tid] = disp_nm
+		if is_off:
+			var frp: Array = tr.get("fixed_route_ports", []) as Array
+			if frp.size() == 2:
+				official_routes[tid] = [String(frp[0]), String(frp[1])]
+			elif not (tr["fleets"] as Array).is_empty():
+				var hp_o: String = String(((tr["fleets"] as Array)[0] as Dictionary)["home_port_id"])
+				official_routes[tid] = [hp_o, hp_o]
+			official_names[tid] = disp_nm
+		else:
+			rival_doctrines[tid] = String(tr.get("doctrine", "bulk_lifeline"))
+			var r_fls: Array = tr.get("fleets", []) as Array
+			rival_home_ports[tid] = String((r_fls[0] as Dictionary)["home_port_id"]) if not r_fls.is_empty() else ""
+			rival_names[tid] = disp_nm
+
 		var cash_bf: Array = tr["initial_cash"] if cash_ov_v == null else cash_ov_bf
+		if cash_ov_v == null and not is_off and not rt_raw_d.is_empty():
+			cash_bf = chosen_r_preset["starting_silver"] as Array
 		var init_tr_raw: int = Pricing.big_frac_to_money_raw(
 			cash_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
 		)
@@ -747,8 +815,11 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			var ship_objs: Array = []
 			for sh_v in fl_d["ships"]:
 				var sh_d: Dictionary = sh_v
+				var st_use: String = String(sh_d["ship_type_id"])
+				if not is_off and has_explicit_r_preset and ship_type_specs.has(String(chosen_r_preset["ship_type_id"])):
+					st_use = String(chosen_r_preset["ship_type_id"])
 				var mk_s: Dictionary = Fleet.make_ship(
-					String(sh_d["ship_id"]), ship_type_specs[String(sh_d["ship_type_id"])], null, ship_hull_scale
+					String(sh_d["ship_id"]), ship_type_specs[st_use], null, ship_hull_scale
 				)
 				if not mk_s.get("ok", false):
 					return mk_s
@@ -760,6 +831,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			)
 			if not cf_res.get("ok", false):
 				return cf_res
+			if not is_off:
+				initial_fleet_created_ticks[String(fl_d["fleet_id"])] = 0
 
 	var player_id_out: Variant = null
 	var player_acct_out: Variant = null
@@ -1336,7 +1409,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		if not bool(pg_create_res.get("ok", false)):
 			return pg_create_res
 		polity_gov = pg_create_res["system"]
-		for tr_v in world_map["traders"]:
+		(polity_gov as PolityGovernance).set_excluded_trader_ids(official_routes.keys())
+		for tr_v in selected_rivals:
 			var tr_d: Dictionary = tr_v
 			var tr_fleets: Array = tr_d.get("fleets", []) as Array
 			if not tr_fleets.is_empty():
@@ -1459,6 +1533,18 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	if not world_res.get("ok", false):
 		return world_res
 	var world: World = world_res["world"]
+	var official_staple_svc: OfficialStapleService = null
+	if not official_routes.is_empty():
+		official_staple_svc = OfficialStapleService.new(os_raw_d, official_routes, official_names)
+		world.set_official_staple_service(official_staple_svc)
+	var rival_evolver: RivalFleetEvolver = null
+	if not rival_doctrines.is_empty() and not rt_raw_d.is_empty():
+		rival_evolver = RivalFleetEvolver.new(
+			rt_raw_d, rival_doctrines, rival_home_ports, rival_names,
+			eff_r_preset, eff_r_agg, initial_fleet_created_ticks
+		)
+		world.set_rival_fleet_evolver(rival_evolver)
+	world.set_trader_meta(trader_display_names, trader_actor_tiers)
 	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
 	if broker_intel_net != null:
@@ -1486,6 +1572,13 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"world_config": world_cfg,
 			"trader_ai_config": trader_ai_cfg,
 			"trader_ai": trader_ai,
+			"official_staple_service": official_staple_svc,
+			"rival_fleet_evolver": rival_evolver,
+			"trader_display_names": trader_display_names,
+			"trader_actor_tiers": trader_actor_tiers,
+			"rival_count": selected_rivals.size(),
+			"rival_starting_preset_id": eff_r_preset,
+			"rival_aggression": eff_r_agg,
 			"ship_types": ship_type_specs,
 			"gov_accounts": gov_accounts,
 			"city_accounts": city_accounts,
