@@ -81,6 +81,7 @@ const EVENT_PIRATE_RANSOM: String = "record_pirate_ransom"
 const EVENT_COMBAT_CARGO_LOSS: String = "record_combat_cargo_loss"
 const EVENT_NAVAL_BOUNTY: String = "record_naval_bounty"
 const EVENT_RETIRE_FLEET_BUCKET: String = "retire_fleet_bucket"
+const EVENT_PROPERTY_ACQUISITION: String = "record_property_acquisition"
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -260,12 +261,14 @@ class PnLBucket:
 	var capex_construction_materials_raw: int = 0
 	var capex_housing_raw: int = 0
 	var capex_workshop_raw: int = 0
+	var capex_property_acquisition_raw: int = 0
 
 	var non_operating_net_raw: int = 0
 	var non_operating_expense_raw: int = 0
 	var pirate_ransom_raw: int = 0
 	var combat_cargo_loss_raw: int = 0
 	var naval_bounty_income_raw: int = 0
+	var property_disposal_income_raw: int = 0
 
 	func total_revenue_raw() -> int:
 		return (
@@ -298,7 +301,12 @@ class PnLBucket:
 		return gross_profit_raw() - total_opex_raw()
 
 	func total_capex_raw() -> int:
-		return capex_ship_purchase_raw + capex_construction_cash_raw + capex_construction_materials_raw
+		return (
+			capex_ship_purchase_raw
+			+ capex_construction_cash_raw
+			+ capex_construction_materials_raw
+			+ capex_property_acquisition_raw
+		)
 
 	func gross_margin_ratio_big() -> Array:
 		var rev: int = total_revenue_raw()
@@ -336,11 +344,13 @@ class PnLBucket:
 			or capex_construction_materials_raw != 0
 			or capex_housing_raw != 0
 			or capex_workshop_raw != 0
+			or capex_property_acquisition_raw != 0
 			or non_operating_net_raw != 0
 			or non_operating_expense_raw != 0
 			or pirate_ransom_raw != 0
 			or combat_cargo_loss_raw != 0
 			or naval_bounty_income_raw != 0
+			or property_disposal_income_raw != 0
 		)
 
 	func add_from(other: PnLBucket) -> void:
@@ -366,11 +376,13 @@ class PnLBucket:
 		capex_construction_materials_raw += other.capex_construction_materials_raw
 		capex_housing_raw += other.capex_housing_raw
 		capex_workshop_raw += other.capex_workshop_raw
+		capex_property_acquisition_raw += other.capex_property_acquisition_raw
 		non_operating_net_raw += other.non_operating_net_raw
 		non_operating_expense_raw += other.non_operating_expense_raw
 		pirate_ransom_raw += other.pirate_ransom_raw
 		combat_cargo_loss_raw += other.combat_cargo_loss_raw
 		naval_bounty_income_raw += other.naval_bounty_income_raw
+		property_disposal_income_raw += other.property_disposal_income_raw
 
 	func copy_bucket() -> PnLBucket:
 		var out: PnLBucket = PnLBucket.new()
@@ -400,11 +412,13 @@ class PnLBucket:
 		capex_construction_materials_raw = 0
 		capex_housing_raw = 0
 		capex_workshop_raw = 0
+		capex_property_acquisition_raw = 0
 		non_operating_net_raw = 0
 		non_operating_expense_raw = 0
 		pirate_ransom_raw = 0
 		combat_cargo_loss_raw = 0
 		naval_bounty_income_raw = 0
+		property_disposal_income_raw = 0
 
 	func to_exact_dict(money_scale: int, include_extended: bool = false) -> Dictionary:
 		var gm: Array = gross_margin_ratio_big()
@@ -469,6 +483,9 @@ class PnLBucket:
 			payload["pirate_ransom_raw"] = pirate_ransom_raw
 			payload["combat_cargo_loss_raw"] = combat_cargo_loss_raw
 			payload["naval_bounty_income_raw"] = naval_bounty_income_raw
+		if include_extended or capex_property_acquisition_raw != 0 or property_disposal_income_raw != 0:
+			payload["capex_property_acquisition_raw"] = capex_property_acquisition_raw
+			payload["property_disposal_income_raw"] = property_disposal_income_raw
 		return payload
 
 	func export_save_state() -> Dictionary:
@@ -495,11 +512,13 @@ class PnLBucket:
 			"capex_construction_materials_raw": capex_construction_materials_raw,
 			"capex_housing_raw": capex_housing_raw,
 			"capex_workshop_raw": capex_workshop_raw,
+			"capex_property_acquisition_raw": capex_property_acquisition_raw,
 			"non_operating_net_raw": non_operating_net_raw,
 			"non_operating_expense_raw": non_operating_expense_raw,
 			"pirate_ransom_raw": pirate_ransom_raw,
 			"combat_cargo_loss_raw": combat_cargo_loss_raw,
 			"naval_bounty_income_raw": naval_bounty_income_raw,
+			"property_disposal_income_raw": property_disposal_income_raw,
 		}
 
 	static func restore_save_state(st: Dictionary) -> PnLBucket:
@@ -526,11 +545,13 @@ class PnLBucket:
 		b.capex_construction_materials_raw = int(st["capex_construction_materials_raw"])
 		b.capex_housing_raw = int(st["capex_housing_raw"])
 		b.capex_workshop_raw = int(st["capex_workshop_raw"])
+		b.capex_property_acquisition_raw = int(st.get("capex_property_acquisition_raw", 0))
 		b.non_operating_net_raw = int(st["non_operating_net_raw"])
 		b.non_operating_expense_raw = int(st["non_operating_expense_raw"])
 		b.pirate_ransom_raw = int(st.get("pirate_ransom_raw", 0))
 		b.combat_cargo_loss_raw = int(st.get("combat_cargo_loss_raw", 0))
 		b.naval_bounty_income_raw = int(st.get("naval_bounty_income_raw", 0))
+		b.property_disposal_income_raw = int(st.get("property_disposal_income_raw", 0))
 		return b
 
 
@@ -1150,6 +1171,9 @@ func consume_event(ev: Dictionary) -> Dictionary:
 	if kind == EVENT_RETIRE_FLEET_BUCKET:
 		retire_fleet_bucket(ev["owner_account"], String(ev["fleet_id"]))
 		return {"ok": true}
+	if kind == EVENT_PROPERTY_ACQUISITION:
+		record_property_acquisition(ev["buyer_account"], ev["seller_account"], int(ev["amount_raw"]))
+		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
 
@@ -1613,6 +1637,30 @@ func record_non_operating_transfer(
 		var r_nf: Variant = _non_fleet_bucket_parsed(recip_p)
 		if r_nf != null:
 			(r_nf as PnLBucket).non_operating_net_raw += amount_raw
+
+
+func record_property_acquisition(
+		buyer_account: Variant,
+		seller_account: Variant,
+		amount_raw: int) -> void:
+	if amount_raw <= 0:
+		return
+	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
+	if not buyer_p.is_empty() and String(buyer_p["type"]) != ACCT_MARS_POOL:
+		var bb: PnLBucket = _acct_bucket_parsed(buyer_p)
+		bb.capex_property_acquisition_raw += amount_raw
+		var b_nf: Variant = _non_fleet_bucket_parsed(buyer_p)
+		if b_nf != null:
+			(b_nf as PnLBucket).capex_property_acquisition_raw += amount_raw
+	var seller_p: Dictionary = _parse_acct_ref(seller_account)
+	if not seller_p.is_empty() and String(seller_p["type"]) != ACCT_MARS_POOL:
+		var sb: PnLBucket = _acct_bucket_parsed(seller_p)
+		sb.non_operating_net_raw += amount_raw
+		sb.property_disposal_income_raw += amount_raw
+		var s_nf: Variant = _non_fleet_bucket_parsed(seller_p)
+		if s_nf != null:
+			(s_nf as PnLBucket).non_operating_net_raw += amount_raw
+			(s_nf as PnLBucket).property_disposal_income_raw += amount_raw
 
 
 func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:

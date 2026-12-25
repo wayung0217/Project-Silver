@@ -62,6 +62,7 @@ class MoneyFlowCategory(str, Enum):
     SAILOR_RECRUITMENT = "sailor_recruitment"  # 酒館招募水手安家費：PLAYER / TRADER -> MARS_POOL
     PIRATE_RANSOM = "pirate_ransom"  # 海戰破財議和買路銀：PLAYER / TRADER -> MARS_POOL
     NAVAL_BOUNTY = "naval_bounty"  # 剿匪賞銀（零印鈔實支）：所屬通商圈 GOV -> PLAYER / TRADER
+    PROPERTY_ACQUISITION = "property_acquisition"  # 建築產權併購價款（買方 -> 原業主，禁收購 PLAYER）
 
 
 class ExpenseNature(str, Enum):
@@ -254,6 +255,17 @@ _ALLOWED_FLOWS: dict[
         frozenset({AccountType.GOV}),
         frozenset({AccountType.PLAYER, AccountType.TRADER}),
     ),
+    MoneyFlowCategory.PROPERTY_ACQUISITION: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {
+                AccountType.CITY_TREASURY,
+                AccountType.CITY,
+                AccountType.CITY_LORD,
+                AccountType.TRADER,
+            }
+        ),
+    ),
 }
 
 
@@ -280,6 +292,13 @@ def _validate_flow_rule(spec: TransferSpec) -> None:
         raise InvalidMoneyFlowError(
             f"Category {spec.category.value} does not allow receiver type "
             f"{spec.to_account.account_type.value}"
+        )
+    if (
+        spec.category is MoneyFlowCategory.PROPERTY_ACQUISITION
+        and spec.nature is not ExpenseNature.ACTIVE
+    ):
+        raise InvalidMoneyFlowError(
+            f"PROPERTY_ACQUISITION only allows ACTIVE expense nature, got {spec.nature.value}"
         )
     if (
         spec.category is MoneyFlowCategory.SHIP_PURCHASE
@@ -497,9 +516,13 @@ class Ledger:
         checked_active_types = self._checked_active_types
         active_outflows_raw: dict[AccountId, int] = {}
         for spec in specs:
-            if (
+            is_checked_active = (
                 spec.nature is ExpenseNature.ACTIVE
                 and spec.from_account.account_type in checked_active_types
+            )
+            if (
+                is_checked_active
+                or spec.category is MoneyFlowCategory.PROPERTY_ACQUISITION
             ):
                 active_outflows_raw[spec.from_account] = (
                     active_outflows_raw.get(spec.from_account, 0) + spec.amount.raw
