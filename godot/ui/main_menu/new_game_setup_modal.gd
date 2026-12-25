@@ -78,6 +78,12 @@ var _shallow_warning_active: bool = false
 var _seed_edit: LineEdit = null
 var _seed_range_lbl: Label = null
 var _error_lbl: Label = null
+var _selected_rival_count: int = 8
+var _selected_rival_preset_id: String = "humble"
+var _selected_rival_aggression: String = "standard"
+var _rival_count_buttons: Dictionary = {}
+var _rival_preset_buttons: Dictionary = {}
+var _rival_agg_buttons: Dictionary = {}
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_catalog: Dictionary = {}) -> void:
@@ -108,6 +114,10 @@ func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_catalog: Dictionary = 
 
 
 func _add_section_header(parent: Node, title_txt: String) -> void:
+	_add_section_header_return(parent, title_txt)
+
+
+func _add_section_header_return(parent: Node, title_txt: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = title_txt
 	lbl.add_theme_font_override("font", _tb.bold_font())
@@ -117,6 +127,7 @@ func _add_section_header(parent: Node, title_txt: String) -> void:
 	var div := UIInkDivider.new()
 	div.setup(_assets, 8, 1)
 	parent.add_child(div)
+	return lbl
 
 
 func _build_ui() -> void:
@@ -328,7 +339,7 @@ func _build_ui() -> void:
 	var right_col := VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 10)
+	right_col.add_theme_constant_override("separation", 7)
 	cols.add_child(right_col)
 
 	_add_section_header(right_col, "起步規模與初始座艦（僅限民營商船）")
@@ -566,15 +577,123 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_seed_range_lbl)
 	seed_row.add_child(_seed_range_lbl)
 
-	var rule_note_card := PanelContainer.new()
-	rule_note_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8))
-	right_col.add_child(rule_note_card)
-	var rule_note := Label.new()
-	rule_note.text = "每逢新開商局，系統將自海商字號冊中不重複隨機抽出二十五家外港字號，並隨存檔永久鎖定一致。"
-	rule_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rule_note.add_theme_font_size_override("font_size", 13)
-	rule_note.add_theme_color_override("font_color", INK_SUB)
-	rule_note_card.add_child(rule_note)
+	var rival_hdr := _add_section_header_return(right_col, "同行競爭格局")
+	rival_hdr.tooltip_text = "設定本局除十三支官督民生小漕船外之傳奇商號人數、起步家底與商戰風氣"
+
+	var rival_card := PanelContainer.new()
+	rival_card.name = "RivalSetupCard"
+	rival_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8))
+	right_col.add_child(rival_card)
+
+	var rival_vb := VBoxContainer.new()
+	rival_vb.add_theme_constant_override("separation", 6)
+	rival_card.add_child(rival_vb)
+
+	# Row 1: 同行字號 (4 / 6 / 8 / 12)
+	var rc_row := HBoxContainer.new()
+	rc_row.name = "RivalCountRow"
+	rc_row.add_theme_constant_override("separation", 6)
+	rival_vb.add_child(rc_row)
+	var rc_lbl := Label.new()
+	rc_lbl.text = "同行字號"
+	rc_lbl.custom_minimum_size = Vector2(72.0, 0.0)
+	rc_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rc_lbl.add_theme_font_override("font", _tb.bold_font())
+	rc_lbl.add_theme_font_size_override("font_size", 14)
+	rc_lbl.add_theme_color_override("font_color", INK_DARK)
+	rc_row.add_child(rc_lbl)
+	var count_opts_raw: Array = _defaults.get("rival_count_options", [4, 6, 8, 12]) as Array
+	var count_labels: Dictionary = {
+		4: "四家（拓荒）",
+		6: "六家",
+		8: "八家（標準）",
+		12: "十二家（爭霸）",
+	}
+	var count_tips: Dictionary = {
+		4: "四家傳奇商號均衡分佈於四大流派，海路空間寬裕",
+		6: "六家傳奇商號競逐主要航線",
+		8: "八家傳奇商號齊聚（標準推薦），四大流派各兩家",
+		12: "十二家傳奇商號盡數登場，爭霸東亞南洋五大商圈",
+	}
+	for cv in count_opts_raw:
+		var c_int: int = int(cv)
+		var b_rc := Button.new()
+		b_rc.name = "BtnRivalCount_%d" % c_int
+		b_rc.text = String(count_labels.get(c_int, "%d家" % c_int))
+		b_rc.tooltip_text = String(count_tips.get(c_int, ""))
+		b_rc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_rc.custom_minimum_size = Vector2(0.0, 31.0)
+		b_rc.add_theme_font_size_override("font_size", 14)
+		UIMotion.attach_button_feedback(b_rc)
+		b_rc.pressed.connect(select_rival_count.bind(c_int))
+		rc_row.add_child(b_rc)
+		_rival_count_buttons[c_int] = b_rc
+
+	# Row 2: 同行家底 (humble / steady / wealthy)
+	var rp_row := HBoxContainer.new()
+	rp_row.name = "RivalPresetRow"
+	rp_row.add_theme_constant_override("separation", 6)
+	rival_vb.add_child(rp_row)
+	var rp_lbl := Label.new()
+	rp_lbl.text = "同行家底"
+	rp_lbl.custom_minimum_size = Vector2(72.0, 0.0)
+	rp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rp_lbl.add_theme_font_override("font", _tb.bold_font())
+	rp_lbl.add_theme_font_size_override("font_size", 14)
+	rp_lbl.add_theme_color_override("font_color", INK_DARK)
+	rp_row.add_child(rp_lbl)
+	var rp_specs: Array = [
+		{"id": "humble", "label": "白手起家", "tip": "同行自 20,000.00 兩與鳥船起步，與本號公平起跑"},
+		{"id": "steady", "label": "穩健開局", "tip": "同行自 50,000.00 兩與福船起步，節奏穩健"},
+		{"id": "wealthy", "label": "殷實世家", "tip": "同行自 100,000.00 兩與沙船起步，競爭更為激烈"},
+	]
+	for rps_v in rp_specs:
+		var rps: Dictionary = rps_v as Dictionary
+		var rpid: String = String(rps["id"])
+		var b_rp := Button.new()
+		b_rp.name = "BtnRivalPreset_%s" % rpid
+		b_rp.text = String(rps["label"])
+		b_rp.tooltip_text = String(rps["tip"])
+		b_rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_rp.custom_minimum_size = Vector2(0.0, 31.0)
+		b_rp.add_theme_font_size_override("font_size", 14)
+		UIMotion.attach_button_feedback(b_rp)
+		b_rp.pressed.connect(select_rival_starting_preset.bind(rpid))
+		rp_row.add_child(b_rp)
+		_rival_preset_buttons[rpid] = b_rp
+
+	# Row 3: 商戰風氣 (gentle / standard / cutthroat)
+	var ra_row := HBoxContainer.new()
+	ra_row.name = "RivalAggressionRow"
+	ra_row.add_theme_constant_override("separation", 6)
+	rival_vb.add_child(ra_row)
+	var ra_lbl := Label.new()
+	ra_lbl.text = "商戰風氣"
+	ra_lbl.custom_minimum_size = Vector2(72.0, 0.0)
+	ra_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ra_lbl.add_theme_font_override("font", _tb.bold_font())
+	ra_lbl.add_theme_font_size_override("font_size", 14)
+	ra_lbl.add_theme_color_override("font_color", INK_DARK)
+	ra_row.add_child(ra_lbl)
+	var ra_specs: Array = [
+		{"id": "gentle", "label": "謙和", "tip": "同行擴船較緩，適合從容經營"},
+		{"id": "standard", "label": "常態", "tip": "同行依盈餘循序擴編，節奏均衡"},
+		{"id": "cutthroat", "label": "梟雄", "tip": "同行積極造船搶線，考驗運籌手腕"},
+	]
+	for ras_v in ra_specs:
+		var ras: Dictionary = ras_v as Dictionary
+		var raid: String = String(ras["id"])
+		var b_ra := Button.new()
+		b_ra.name = "BtnRivalAgg_%s" % raid
+		b_ra.text = String(ras["label"])
+		b_ra.tooltip_text = String(ras["tip"])
+		b_ra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_ra.custom_minimum_size = Vector2(0.0, 31.0)
+		b_ra.add_theme_font_size_override("font_size", 14)
+		UIMotion.attach_button_feedback(b_ra)
+		b_ra.pressed.connect(select_rival_aggression.bind(raid))
+		ra_row.add_child(b_ra)
+		_rival_agg_buttons[raid] = b_ra
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -677,6 +796,15 @@ func _reset_to_defaults() -> void:
 	if not _ports_by_id.has(def_port) and not _ports.is_empty():
 		def_port = String((_ports[0] as Dictionary)["city_id"])
 	_selected_port_id = def_port
+	_selected_rival_count = int(_defaults.get("default_rival_count", 8))
+	if not _rival_count_buttons.has(_selected_rival_count):
+		_selected_rival_count = 8
+	_selected_rival_preset_id = String(_defaults.get("default_rival_starting_preset_id", "humble"))
+	if not _rival_preset_buttons.has(_selected_rival_preset_id):
+		_selected_rival_preset_id = "humble"
+	_selected_rival_aggression = String(_defaults.get("default_rival_aggression", "standard"))
+	if not _rival_agg_buttons.has(_selected_rival_aggression):
+		_selected_rival_aggression = "standard"
 	apply_preset("steady")
 
 
@@ -779,6 +907,24 @@ func select_ship(ship_type_id: String) -> void:
 		_refresh_selections()
 
 
+func select_rival_count(count_val: int) -> void:
+	if _rival_count_buttons.has(count_val):
+		_selected_rival_count = count_val
+		_refresh_selections()
+
+
+func select_rival_starting_preset(preset_id: String) -> void:
+	if _rival_preset_buttons.has(preset_id):
+		_selected_rival_preset_id = preset_id
+		_refresh_selections()
+
+
+func select_rival_aggression(agg_id: String) -> void:
+	if _rival_agg_buttons.has(agg_id):
+		_selected_rival_aggression = agg_id
+		_refresh_selections()
+
+
 func _sync_preset_highlight_from_inputs() -> void:
 	_active_preset_id = ""
 	var cur_s: String = _silver_edit.text.strip_edges().replace(",", "") if _silver_edit != null else ""
@@ -831,6 +977,30 @@ func _refresh_selections() -> void:
 			var short_nm: String = String((_ships_by_id.get(st_id, {}) as Dictionary).get("name_zh", st_id)).split("（")[0]
 			sb.text = "選用%s" % short_nm
 		UIMotion.sync_button_state(sb)
+
+	for rcv in _rival_count_buttons:
+		var b_rc: Button = _rival_count_buttons[rcv] as Button
+		if int(rcv) == _selected_rival_count:
+			_tb.style_primary_button(b_rc, [6, 3], "compact")
+		else:
+			_tb.style_secondary_button(b_rc, [6, 3], "compact")
+		UIMotion.sync_button_state(b_rc)
+
+	for rpv in _rival_preset_buttons:
+		var b_rp: Button = _rival_preset_buttons[rpv] as Button
+		if String(rpv) == _selected_rival_preset_id:
+			_tb.style_primary_button(b_rp, [6, 3], "compact")
+		else:
+			_tb.style_secondary_button(b_rp, [6, 3], "compact")
+		UIMotion.sync_button_state(b_rp)
+
+	for rav in _rival_agg_buttons:
+		var b_ra: Button = _rival_agg_buttons[rav] as Button
+		if String(rav) == _selected_rival_aggression:
+			_tb.style_primary_button(b_ra, [6, 3], "compact")
+		else:
+			_tb.style_secondary_button(b_ra, [6, 3], "compact")
+		UIMotion.sync_button_state(b_ra)
 
 	_refresh_port_preview()
 	_refresh_shallow_warning()
@@ -937,6 +1107,18 @@ func get_root_vbox() -> VBoxContainer:
 	return _root_vbox
 
 
+func get_rival_count_buttons() -> Dictionary:
+	return _rival_count_buttons
+
+
+func get_rival_preset_buttons() -> Dictionary:
+	return _rival_preset_buttons
+
+
+func get_rival_aggression_buttons() -> Dictionary:
+	return _rival_agg_buttons
+
+
 func get_current_config() -> Dictionary:
 	var s_res: Array = _parse_int_strict(_silver_edit.text if _silver_edit != null else "")
 	var seed_res: Array = _parse_int_strict(_seed_edit.text if _seed_edit != null else "")
@@ -947,6 +1129,9 @@ func get_current_config() -> Dictionary:
 		"ship_type_id": _selected_ship_id,
 		"starting_cash": str(int(s_res[1])) if bool(s_res[0]) else (_silver_edit.text.strip_edges() if _silver_edit != null else ""),
 		"seed": int(seed_res[1]) if bool(seed_res[0]) else -1,
+		"rival_count": _selected_rival_count,
+		"rival_starting_preset_id": _selected_rival_preset_id,
+		"rival_aggression": _selected_rival_aggression,
 	}
 
 
@@ -990,6 +1175,9 @@ func submit_launch() -> Dictionary:
 		"starting_cash": str(silver_i),
 		"enforce_setup_bounds": true,
 		"npc_name_seed": npc_seed_val,
+		"rival_count": _selected_rival_count,
+		"rival_starting_preset_id": _selected_rival_preset_id,
+		"rival_aggression": _selected_rival_aggression,
 	}
 	launch_requested.emit(seed_i, overrides)
 	return {"ok": true, "seed": seed_i, "overrides": overrides}

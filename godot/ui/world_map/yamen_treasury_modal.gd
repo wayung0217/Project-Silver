@@ -418,7 +418,7 @@ func _build_page_treasury(parent: Control) -> void:
 
 	var c1: Dictionary = _make_acct_card(acct_row, "城池日結專戶", "居民日常供需暨物價調節周轉")
 	_acct_city_lbl = c1["value"] as Label
-	var c2: Dictionary = _make_acct_card(acct_row, "城主私庫", "住宅與工坊雙分部業主結餘")
+	var c2: Dictionary = _make_acct_card(acct_row, "民間坊廂產籍", "本地庶民農坊與民居結餘")
 	_acct_lord_lbl = c2["value"] as Label
 	var c3: Dictionary = _make_acct_card(acct_row, "市政公庫", "收受港稅・地租・捐輸並支應公建", "公庫")
 	_acct_treasury_lbl = c3["value"] as Label
@@ -556,7 +556,7 @@ func _build_page_treasury(parent: Control) -> void:
 	dn_vb.add_child(dn_hdr)
 	_donate_note_txt = Label.new()
 	_donate_note_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；公庫盈餘依季按制上貢政權，供港務疏浚與船廠擴建支用。"
+	_donate_note_txt.text = "城池日結專戶、民間坊廂產籍、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；公庫盈餘依季按制上貢政權，供港務疏浚與船廠擴建支用。"
 	_donate_note_txt.add_theme_font_size_override("font_size", 12)
 	_donate_note_txt.add_theme_color_override("font_color", INK_SUB)
 	dn_vb.add_child(_donate_note_txt)
@@ -1099,11 +1099,11 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 			String(yd.get("trade_circle_name_zh", "")),
 			String(yd.get("local_polity_label", yd.get("gov_name_zh", ""))),
 		]
-		_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區商圈庫四帳獨立記帳，互不混挪；盈餘依季按制自動上貢政權。"
+		_donate_note_txt.text = "城池日結專戶、民間坊廂產籍、市政公庫與轄區商圈庫四帳獨立記帳，互不混挪；盈餘依季按制自動上貢政權。"
 	else:
 		_donate_hdr_lbl.text = "本號捐輸市政公庫"
 		_donate_rule_lbl.text = "由本號私庫實銀直入本港市政公庫，立即換算為本港市政貢獻與商號總聲望。"
-		_donate_note_txt.text = "城池日結專戶、城主私庫、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；私人捐輸僅由本號庫銀直入市政公庫。"
+		_donate_note_txt.text = "城池日結專戶、民間坊廂產籍、市政公庫與轄區政權庫四帳獨立記帳，互不混挪；私人捐輸僅由本號庫銀直入市政公庫。"
 		var new_dkeys: Array = []
 		for d_v in don_opts:
 			new_dkeys.append(int((d_v as Dictionary).get("amount_taels", 0)))

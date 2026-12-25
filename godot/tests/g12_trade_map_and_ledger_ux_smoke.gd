@@ -205,7 +205,13 @@ func _run() -> void:
 	for _d in range(2):
 		session.step_day()
 	var rk: Dictionary = session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_YEAR, GameSession.MERCHANT_SORT_WEALTH)
-	_assert_eq_int((rk["rows"] as Array).size(), MERCHANT_TOTAL, "天下商號榜應含本號與資料檔全部同行商號共 26 列")
+	var exp_merchant_rows: int = session.rival_count() + 1
+	_assert_eq_int((rk["rows"] as Array).size(), exp_merchant_rows, "天下商號榜應僅含本號與本局登場宿敵（排除官督漕船）")
+	for rv_chk in rk["rows"]:
+		var rn_chk: String = String((rv_chk as Dictionary).get("name_zh", ""))
+		var oid_chk: String = String((rv_chk as Dictionary).get("owner_id", ""))
+		_assert_true(not oid_chk.begins_with("official_"), "天下商號榜嚴禁混入官督漕船：%s" % oid_chk)
+		_assert_true(not rn_chk.contains("官督漕船"), "天下商號榜嚴禁顯示官督漕船：%s" % rn_chk)
 	_assert_true(String(rk["rank_text"]).begins_with("本號位列：第 "), "應有本號排名橫條")
 	_assert_eq_str(String(rk["period_note"]), "未滿一年，依開局至今計算", "未滿一年應標註改以累計計算")
 	var wealth_prev: int = 1 << 62
@@ -233,7 +239,7 @@ func _run() -> void:
 	for ch in mp.find_children("MerchantRow_*", "PanelContainer", true, false):
 		if (ch as Control).visible:
 			shown_rows += 1
-	_assert_eq_int(shown_rows, MERCHANT_TOTAL, "榜單應顯示 26 列（固定列池原地更新）")
+	_assert_eq_int(shown_rows, session.rival_count() + 1, "榜單應顯示 %d 列（固定列池原地更新，排除官督漕船）" % (session.rival_count() + 1))
 	var mtxt: String = _collect_labels_text(mp)
 	_assert_true("近 1 年（360 日）" in mtxt and "開局至今（累計）" in mtxt, "應提供兩段期間口徑切換")
 	_assert_true(not mtxt.contains("×"), "榜單不得含乘號數量寫法")

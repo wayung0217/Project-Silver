@@ -188,6 +188,9 @@ var _player_account_ref: Array = []
 var _player_home_port_id: String = "hongkong"
 var _player_initial_fleet_id: String = "player_fleet_1"
 var _initial_ship_type_id: String = "fuchuan"
+var _rival_count: int = 8
+var _rival_starting_preset_id: String = "humble"
+var _rival_aggression: String = "standard"
 var _effective_seed: int = 42
 var _starting_silver_str: String = "50000"
 var _city_expansion_max_events: int = 500
@@ -317,6 +320,18 @@ func effective_seed() -> int:
 
 func initial_ship_type_id() -> String:
 	return _initial_ship_type_id
+
+
+func rival_count() -> int:
+	return _rival_count
+
+
+func rival_starting_preset_id() -> String:
+	return _rival_starting_preset_id
+
+
+func rival_aggression() -> String:
+	return _rival_aggression
 
 
 func get_allowed_starting_ship_types(ship_types_source: Variant = null) -> Array:
@@ -569,10 +584,16 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 		"ship_type_id": cand_stype,
 		"create_home_warehouse": bool(player_start_overrides.get("create_home_warehouse", true)),
 	}
+	var req_r_cnt: int = int(player_start_overrides.get("rival_count", _defaults.get("default_rival_count", 8)))
+	var req_r_preset: String = String(player_start_overrides.get("rival_starting_preset_id", _defaults.get("default_rival_starting_preset_id", "humble"))).strip_edges()
+	var req_r_agg: String = String(player_start_overrides.get("rival_aggression", _defaults.get("default_rival_aggression", "standard"))).strip_edges()
 	var overrides: Dictionary = {
 		"seed_override": use_seed,
 		"city_expansion_max_events": max_ce_ev,
 		"player_start": p_start,
+		"rival_count": req_r_cnt,
+		"rival_starting_preset_id": req_r_preset,
+		"rival_aggression": req_r_agg,
 	}
 	if player_start_overrides.has("port_projects_config") and player_start_overrides["port_projects_config"] != null:
 		overrides["port_projects_config"] = player_start_overrides["port_projects_config"]
@@ -591,6 +612,9 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_player_home_port_id = cand_home
 	_player_initial_fleet_id = String(_built.get("player_initial_fleet_id", cand_fid))
 	_initial_ship_type_id = cand_stype
+	_rival_count = int(_built.get("rival_count", req_r_cnt))
+	_rival_starting_preset_id = String(_built.get("rival_starting_preset_id", req_r_preset))
+	_rival_aggression = String(_built.get("rival_aggression", req_r_agg))
 	_effective_seed = use_seed
 	_starting_silver_str = cand_cash
 	_city_expansion_max_events = max_ce_ev
@@ -1245,11 +1269,15 @@ func npc_merchant_name_pool_size() -> int:
 func trader_short_name(trader_id: String) -> String:
 	if trader_id == _player_id:
 		return _player_display_name
+	if _world != null and _world.has_method("trader_display_name"):
+		var w_disp: String = String(_world.trader_display_name(trader_id)).strip_edges()
+		if not w_disp.is_empty() and w_disp != trader_id:
+			return w_disp
 	if _npc_trader_name_map.has(trader_id):
 		var mapped: String = String(_npc_trader_name_map[trader_id]).strip_edges()
 		if not mapped.is_empty():
 			return mapped
-	if trader_id.begins_with("trader_"):
+	if trader_id.begins_with("trader_") or trader_id.begins_with("official_") or trader_id.begins_with("rival_"):
 		var sorted_ids: PackedStringArray = _collect_sorted_trader_ids()
 		var idx: int = sorted_ids.find(trader_id)
 		if idx >= 0:
@@ -3446,7 +3474,10 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 	var gov_titles_by: Dictionary = {}
 	var owner_ids: Array = []
 	for tid_r in _trader_archetypes_by_id.keys():
-		owner_ids.append(String(tid_r))
+		var tid_s: String = String(tid_r)
+		if _world.has_method("is_official_staple_trader") and bool(_world.is_official_staple_trader(tid_s)):
+			continue
+		owner_ids.append(tid_s)
 	owner_ids.sort()
 	owner_ids.append(_player_id)
 	for cid_v in all_city_ids_sorted():
@@ -6226,6 +6257,9 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"player_home_port_id": _player_home_port_id,
 		"player_initial_fleet_id": _player_initial_fleet_id,
 		"initial_ship_type_id": _initial_ship_type_id,
+		"rival_count": _rival_count,
+		"rival_starting_preset_id": _rival_starting_preset_id,
+		"rival_aggression": _rival_aggression,
 		"effective_seed": _effective_seed,
 		"starting_silver_str": _starting_silver_str,
 		"city_expansion_max_events": _city_expansion_max_events,
@@ -6264,6 +6298,9 @@ func prepare_session_save_snapshot(
 		"city_expansion_max_events": _city_expansion_max_events,
 		"initial_fleet_id": _player_initial_fleet_id,
 		"initial_ship_type_id": _initial_ship_type_id,
+		"rival_count": _rival_count,
+		"rival_starting_preset_id": _rival_starting_preset_id,
+		"rival_aggression": _rival_aggression,
 	}
 	return WorldSave.prepare_world_save_snapshot(_built, meta, ui_session_save_state(ui_view_state), data_dir)
 
@@ -6309,6 +6346,9 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_player_home_port_id = String(ui_st.get("player_home_port_id", hdr.get("home_port_id", "hongkong")))
 	_player_initial_fleet_id = String(ui_st.get("player_initial_fleet_id", hdr.get("initial_fleet_id", "player_fleet_1")))
 	_initial_ship_type_id = String(ui_st.get("initial_ship_type_id", hdr.get("initial_ship_type_id", "fuchuan")))
+	_rival_count = int(ui_st.get("rival_count", hdr.get("rival_count", _built.get("rival_count", 8))))
+	_rival_starting_preset_id = String(ui_st.get("rival_starting_preset_id", hdr.get("rival_starting_preset_id", _built.get("rival_starting_preset_id", "humble"))))
+	_rival_aggression = String(ui_st.get("rival_aggression", hdr.get("rival_aggression", _built.get("rival_aggression", "standard"))))
 	_effective_seed = int(ui_st.get("effective_seed", hdr.get("seed", 42)))
 	_starting_silver_str = String(ui_st.get("starting_silver_str", _defaults.get("starting_silver", "50000")))
 	_city_expansion_max_events = int(ui_st.get("city_expansion_max_events", hdr.get("city_expansion_max_events", 500)))

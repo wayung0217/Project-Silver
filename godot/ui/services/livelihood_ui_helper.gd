@@ -268,7 +268,7 @@ static func build_class_livelihood_rows(
 				elif sat_score < leave_th:
 					status_tag = "外逃警戒"
 				else:
-					status_tag = "缺貨下滑"
+					status_tag = "匱乏下滑"
 				status_tone = "danger"
 				line3_text = "必需缺：%s　消費（%d／%d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
 			elif sat_score >= mig_th:
@@ -322,7 +322,7 @@ static func build_class_livelihood_rows(
 	var housing_mig_note: String = "民心不足 %d　暫停遷入" % mig_th
 	if fog_tier == 1:
 		if any_live_shortage:
-			banner_state_text = "缺貨跌落"
+			banner_state_text = "匱乏跌落"
 			banner_state_tone = "danger"
 		elif is_full:
 			banner_state_text = "床位已滿"

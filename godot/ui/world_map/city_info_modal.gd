@@ -251,7 +251,7 @@ func _make_kpi_card(parent: HBoxContainer, cap_txt: String, init_val: String, va
 
 func _tone_color_parchment(tone: String) -> Color:
 	if tone == "danger":
-		return Color("#A63A2A")
+		return Color("#9A2B22")
 	if tone == "good":
 		return Color("#26593C")
 	if tone == "amber":
@@ -327,7 +327,7 @@ func refresh() -> void:
 		_pop_badge_lbl.text = "%s 人（%d日前）" % [_session.format_int_comma(t_pop), age_days]
 		if t_beds > 0:
 			_beds_badge_lbl.text = "%s／%s 床" % [_session.format_int_comma(t_pop), _session.format_int_comma(t_beds)]
-			_beds_badge_lbl.add_theme_color_override("font_color", Color("#A63A2A") if is_full else INK_DARK)
+			_beds_badge_lbl.add_theme_color_override("font_color", Color("#9A2B22") if is_full else INK_DARK)
 			_beds_badge_lbl.tooltip_text = "歷史探明（%d 日前）：當時總床位 %s 床、空置 %s 床" % [age_days, _session.format_int_comma(t_beds), _session.format_int_comma(v_beds)]
 		else:
 			_beds_badge_lbl.text = "—"
@@ -336,7 +336,7 @@ func refresh() -> void:
 	else:
 		_pop_badge_lbl.text = String(d.get("total_population_text", "0 人"))
 		_beds_badge_lbl.text = "%s／%s 床" % [_session.format_int_comma(t_pop), _session.format_int_comma(t_beds)]
-		_beds_badge_lbl.add_theme_color_override("font_color", Color("#A63A2A") if is_full else INK_DARK)
+		_beds_badge_lbl.add_theme_color_override("font_color", Color("#9A2B22") if is_full else INK_DARK)
 		_beds_badge_lbl.tooltip_text = ("全城床位已滿，流民無法遷入，宜興建新宅" if is_full else ("全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)))
 
 	_clear_children(_pop_cards_grid)
@@ -410,7 +410,7 @@ func refresh() -> void:
 		c_l3.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		c_l3.mouse_filter = Control.MOUSE_FILTER_PASS
 		c_l3.add_theme_font_size_override("font_size", 12)
-		c_l3.add_theme_color_override("font_color", Color("#A63A2A") if line3_alert else INK_SUB)
+		c_l3.add_theme_color_override("font_color", Color("#9A2B22") if line3_alert else INK_SUB)
 		cvb.add_child(c_l3)
 
 	_clear_children(_specialty_box)
@@ -532,7 +532,7 @@ func refresh() -> void:
 		t_sub.clip_text = true
 		t_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		t_sub.add_theme_font_size_override("font_size", 12)
-		t_sub.add_theme_color_override("font_color", Color("#A63A2A") if (t_i == 0 and fog_tier == 1 and is_full) else INK_SUB)
+		t_sub.add_theme_color_override("font_color", Color("#9A2B22") if (t_i == 0 and fog_tier == 1 and is_full) else INK_SUB)
 		tvb.add_child(t_sub)
 
 

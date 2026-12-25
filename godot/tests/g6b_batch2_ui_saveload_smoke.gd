@@ -250,7 +250,7 @@ func _run_all() -> void:
 	screen.call("close_active_modal")
 
 	var saved_name_map: Dictionary = session.npc_trader_name_map()
-	_assert_eq_int(saved_name_map.size(), 25, "本局散商名字池應精確綁定 25 位散商")
+	_assert_eq_int(saved_name_map.size(), 13 + session.rival_count(), "本局散商名字池應精確綁定 13 官督＋%d 宿敵" % session.rival_count())
 	var seen_npc_names: Dictionary = {}
 	for tid_k in saved_name_map.keys():
 		var tid_s: String = String(tid_k)

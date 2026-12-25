@@ -844,7 +844,7 @@ func _phase_b3_housing() -> void:
 	_assert_true(not ph_modal.is_empty_state(), "餵入玩家住宅測試物業後應切換為有物業態")
 	var ph_d: Dictionary = ph_modal.last_data()
 	_assert_eq_int(int(ph_d.get("owned_count", 0)), 2, "有物業態應顯示 2 棟自有民居")
-	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), 5 * m_scale, "內城(3.5)+外城(1.5) 方案 A 地租應為 5.0 兩")
+	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), int((480 * m_scale) / 100), "內城(3.00)+外城(1.80) 方案 A 地租應為 4.80 兩")
 	_assert_eq_int(int(ph_d.get("total_net_noi_raw", -999999)), int(ph_d["total_gross_rent_raw"]) - int(ph_d["total_land_rent_raw"]), "住宅 NOI 應等於毛租金減地租")
 	ph_modal.select_building(1)
 
@@ -1007,7 +1007,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳明細應正好呈現 16 城")
 		dev_panel_ci.call("set_active_tab", 2)
 		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道對標應呈現 9 列")
-		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "DevConsole 天下二十二商排行應呈現 22 列")
+		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("trader_rows", 0)), 13 + session.rival_count(), "DevConsole 商號遙測排行應呈現 13 官督＋%d 宿敵" % session.rival_count())
 		dev_panel_ci.call("set_active_tab", 0)
 	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-AllModalsPopulated")
 	_map_screen.call("close_active_modal")
