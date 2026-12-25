@@ -250,6 +250,9 @@ class MultiCityWorld:
         rival_tycoon_director=None,
         rival_build_catalog=None,
         trader_display_names: Mapping[str, str] | None = None,
+        property_acquisition_config=None,
+        housing_cash_cost_ratio: Fraction | None = None,
+        workshop_cash_cost_ratio: Fraction | None = None,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -292,6 +295,7 @@ class MultiCityWorld:
             city_map[cid] = sim
 
         from silver_sim.maritime_network import MaritimeNetwork
+        from silver_sim.property_acquisition import PropertyAcquisitionConfig
 
         self._config = config
         self._sea_chart = sea_chart
@@ -308,6 +312,13 @@ class MultiCityWorld:
         self._rival_fleet_evolver = rival_fleet_evolver
         self._rival_tycoon_director = rival_tycoon_director
         self._rival_build_catalog = rival_build_catalog
+        self._property_acquisition_config = (
+            property_acquisition_config
+            if property_acquisition_config is not None
+            else PropertyAcquisitionConfig()
+        )
+        self._housing_cash_cost_ratio = housing_cash_cost_ratio
+        self._workshop_cash_cost_ratio = workshop_cash_cost_ratio
         self._trader_display_names: dict[str, str] = dict(trader_display_names or {})
         self._auto_route_rules: dict[str, int] | None = (
             dict(auto_route_rules) if auto_route_rules is not None else None
@@ -1522,6 +1533,7 @@ class MultiCityWorld:
         # 不會遺留於 _exp_ledger_cursor 之後而在滾動封存帳本時觸發 StaleLedgerCursorError。
         if self._polity_governance is not None and self._polity_governance.enabled:
             self._polity_governance.advance_port_projects_day(self, day_index)
+            self._polity_governance.run_famine_accountability_check(self, day_index)
             self._polity_governance.run_governor_review(self, day_index)
             self._polity_governance.run_ai_governor_upgrades(self, day_index)
         if (
@@ -2072,6 +2084,237 @@ class MultiCityWorld:
             filtered = {bid: int(sc) for bid, sc in score_updates.items() if bid in existing_ids}
             if filtered:
                 sim.update_housing_location_scores(filtered)
+        return res
+
+    @property
+    def property_acquisition_config(self):
+        return self._property_acquisition_config
+
+    def set_property_acquisition_config(self, cfg) -> None:
+        self._property_acquisition_config = cfg
+
+    def _resolve_property_acq_materials(
+        self, kind: str, sim: SingleCitySimulation, target_id: str
+    ) -> tuple[Mapping[str, Quantity], Mapping[str, Fraction], Fraction]:
+        cat = self._rival_build_catalog
+        q_scale = self._config.qty_scale
+        base_prices: Mapping[str, Fraction]
+        if cat is not None and getattr(cat, "base_prices", None):
+            base_prices = cat.base_prices
+        else:
+            base_prices = {
+                gid: sim.market.price_model.base_price_of(gid)
+                for gid in sim.market.price_model.good_ids
+            }
+        if kind == "housing":
+            if cat is not None and getattr(cat, "housing_required_materials", None):
+                mats = dict(cat.housing_required_materials)
+            else:
+                mats = {}
+            ratio = (
+                self._housing_cash_cost_ratio
+                if self._housing_cash_cost_ratio is not None
+                else Fraction(0, 1)
+            )
+            return mats, base_prices, ratio
+        ws = next((w for w in sim.workshops if w.workshop_id == target_id), None)
+        tier = ws.tier if ws is not None else 1
+        mats = {}
+        if cat is not None and getattr(cat, "workshop_required_materials_by_tier", None):
+            t_map = cat.workshop_required_materials_by_tier
+            mats = dict(t_map.get(tier) or t_map.get(1) or {})
+        ratio = (
+            self._workshop_cash_cost_ratio
+            if self._workshop_cash_cost_ratio is not None
+            else Fraction(0, 1)
+        )
+        return mats, base_prices, ratio
+
+    def _apply_world_acq_standing_gate(
+        self, quote, buyer_account: AccountId, city_id: str
+    ):
+        from dataclasses import replace as _dc_replace
+        from silver_sim.property_acquisition import REJECT_STANDING_TIER_TOO_LOW
+
+        if not quote.can_acquire:
+            return quote
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and buyer_account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+        ):
+            req_tier = int(self._polity_governance.config.min_tier_for_property)
+            cur_tier = int(self._polity_governance.standing_tier_for_city(buyer_account, city_id))
+            if cur_tier < req_tier:
+                return _dc_replace(
+                    quote,
+                    can_acquire=False,
+                    reject_reason=REJECT_STANDING_TIER_TOO_LOW,
+                )
+        return quote
+
+    def quote_workshop_acquisition(
+        self,
+        buyer_account: AccountId,
+        city_id: str,
+        workshop_id: str,
+    ):
+        from silver_sim.property_acquisition import (
+            quote_workshop_acquisition as _quote_ws,
+        )
+
+        sim = self._cities[city_id]
+        mats, base_prices, cash_ratio = self._resolve_property_acq_materials(
+            "workshop", sim, workshop_id
+        )
+        grid = self.city_grid_of(city_id)
+        zone_ring = (
+            grid.zone_ring_of_building(
+                workshop_id, self._property_acquisition_config.default_workshop_zone_ring
+            )
+            if grid is not None
+            else self._property_acquisition_config.default_workshop_zone_ring
+        )
+        gov_acct = (
+            self._polity_governance.governor_of_city(city_id)
+            if (self._polity_governance is not None and self._polity_governance.enabled)
+            else None
+        )
+        q = _quote_ws(
+            city=sim,
+            workshop_id=workshop_id,
+            buyer_account=buyer_account,
+            materials=mats,
+            base_prices=base_prices,
+            cash_cost_ratio=cash_ratio,
+            config=self._property_acquisition_config,
+            zone_ring=zone_ring,
+            current_day=self._current_day,
+            governor_account=gov_acct,
+        )
+        return self._apply_world_acq_standing_gate(q, buyer_account, city_id)
+
+    def execute_workshop_acquisition(
+        self,
+        buyer_account: AccountId,
+        city_id: str,
+        workshop_id: str,
+    ):
+        from silver_sim.property_acquisition import (
+            PropertyAcquisitionResult,
+            execute_workshop_acquisition as _exec_ws,
+        )
+
+        gate_q = self.quote_workshop_acquisition(buyer_account, city_id, workshop_id)
+        if not gate_q.can_acquire:
+            return PropertyAcquisitionResult(ok=False, error=gate_q.reject_reason, quote=gate_q)
+
+        sim = self._cities[city_id]
+        mats, base_prices, cash_ratio = self._resolve_property_acq_materials(
+            "workshop", sim, workshop_id
+        )
+        grid = self.city_grid_of(city_id)
+        zone_ring = (
+            grid.zone_ring_of_building(
+                workshop_id, self._property_acquisition_config.default_workshop_zone_ring
+            )
+            if grid is not None
+            else self._property_acquisition_config.default_workshop_zone_ring
+        )
+        gov_acct = (
+            self._polity_governance.governor_of_city(city_id)
+            if (self._polity_governance is not None and self._polity_governance.enabled)
+            else None
+        )
+        res = _exec_ws(
+            city=sim,
+            workshop_id=workshop_id,
+            buyer_account=buyer_account,
+            materials=mats,
+            base_prices=base_prices,
+            cash_cost_ratio=cash_ratio,
+            config=self._property_acquisition_config,
+            accounting_engine=self._accounting_engine,
+            zone_ring=zone_ring,
+            current_day=self._current_day,
+            governor_account=gov_acct,
+        )
+        if res.ok and grid is not None:
+            grid.set_building_owner(workshop_id, buyer_account.entity_id)
+        return res
+
+    def quote_housing_acquisition(
+        self,
+        buyer_account: AccountId,
+        city_id: str,
+        building_id: str,
+    ):
+        from silver_sim.property_acquisition import (
+            quote_housing_acquisition as _quote_h,
+        )
+
+        sim = self._cities[city_id]
+        mats, base_prices, cash_ratio = self._resolve_property_acq_materials(
+            "housing", sim, building_id
+        )
+        gov_acct = (
+            self._polity_governance.governor_of_city(city_id)
+            if (self._polity_governance is not None and self._polity_governance.enabled)
+            else None
+        )
+        q = _quote_h(
+            city=sim,
+            building_id=building_id,
+            buyer_account=buyer_account,
+            materials=mats,
+            base_prices=base_prices,
+            cash_cost_ratio=cash_ratio,
+            config=self._property_acquisition_config,
+            current_day=self._current_day,
+            governor_account=gov_acct,
+        )
+        return self._apply_world_acq_standing_gate(q, buyer_account, city_id)
+
+    def execute_housing_acquisition(
+        self,
+        buyer_account: AccountId,
+        city_id: str,
+        building_id: str,
+    ):
+        from silver_sim.property_acquisition import (
+            PropertyAcquisitionResult,
+            execute_housing_acquisition as _exec_h,
+        )
+
+        gate_q = self.quote_housing_acquisition(buyer_account, city_id, building_id)
+        if not gate_q.can_acquire:
+            return PropertyAcquisitionResult(ok=False, error=gate_q.reject_reason, quote=gate_q)
+
+        sim = self._cities[city_id]
+        mats, base_prices, cash_ratio = self._resolve_property_acq_materials(
+            "housing", sim, building_id
+        )
+        gov_acct = (
+            self._polity_governance.governor_of_city(city_id)
+            if (self._polity_governance is not None and self._polity_governance.enabled)
+            else None
+        )
+        res = _exec_h(
+            city=sim,
+            building_id=building_id,
+            buyer_account=buyer_account,
+            materials=mats,
+            base_prices=base_prices,
+            cash_cost_ratio=cash_ratio,
+            config=self._property_acquisition_config,
+            accounting_engine=self._accounting_engine,
+            current_day=self._current_day,
+            governor_account=gov_acct,
+        )
+        if res.ok:
+            grid = self.city_grid_of(city_id)
+            if grid is not None:
+                grid.set_building_owner(building_id, buyer_account.entity_id)
         return res
 
     def advance_day(self) -> WorldDayReport:

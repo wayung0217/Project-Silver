@@ -1340,10 +1340,12 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"housing_build_days": int(ce_cfg["housing_build_days"]),
 		"housing_required_materials_raw": h_req_raw,
 		"housing_cash_cost_raw": h_cash_cost_raw,
+		"housing_cash_cost_ratio": h_cash_ratio,
 		"housing_land_rent_by_zone_raw": h_lr_by_zone_raw,
 		"workshop_build_days": int(ce_cfg["workshop_build_days"]),
 		"workshop_required_materials_by_tier_raw": ws_req_by_tier_raw,
 		"workshop_cash_cost_by_tier_raw": ws_cash_by_tier_raw,
+		"workshop_cash_cost_ratio": ws_cash_ratio,
 		"workshop_land_rent_by_tier_raw": ws_lr_by_tier_raw,
 		"recipes_by_output": recipes_by_output.duplicate(true),
 		"base_prices": pp_base_prices,
@@ -1528,6 +1530,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
+		"property_acquisition_raw": rules.get("property_acquisition_raw", null),
 		"auto_route_rules": rules.get("auto_route", null),
 	})
 	if not world_res.get("ok", false):

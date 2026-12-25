@@ -82,6 +82,7 @@ REJECT_SELF_ACQUISITION: str = "self_acquisition"
 REJECT_GOVERNOR_ASSET_PROTECTED: str = "governor_asset_protected"
 REJECT_PROTECTION_COOLDOWN: str = "protection_cooldown"
 REJECT_BUYER_WAREHOUSE_MISSING: str = "buyer_warehouse_missing"
+REJECT_STANDING_TIER_TOO_LOW: str = "standing_tier_too_low"
 REJECT_INSUFFICIENT_FUNDS: str = "insufficient_funds"
 
 VALUATION_BASIS_NAV_FLOOR: str = "nav_floor"
@@ -128,6 +129,77 @@ class PropertyAcquisitionConfig:
     hostile_rival_control_premium: Fraction = DEFAULT_HOSTILE_RIVAL_CONTROL_PREMIUM
     protect_incumbent_governor_assets: bool = DEFAULT_PROTECT_INCUMBENT_GOVERNOR_ASSETS
     default_workshop_zone_ring: str = DEFAULT_WORKSHOP_ZONE_RING
+
+
+def _parse_strict_fraction_val(val: object, default: Fraction, field_name: str) -> Fraction:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        raise ValueError(f"{field_name} must not be bool")
+    if isinstance(val, float):
+        raise ValueError(f"{field_name} must not be float (zero-float rule)")
+    if isinstance(val, Fraction):
+        return val
+    if isinstance(val, int):
+        return Fraction(val, 1)
+    if isinstance(val, str):
+        return Fraction(val.strip())
+    raise ValueError(f"{field_name} unsupported value: {val!r}")
+
+
+def _parse_strict_int_val(val: object, default: int, field_name: str) -> int:
+    if val is None:
+        return default
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{field_name} must be strict int, got {val!r}")
+    return val
+
+
+def parse_property_acquisition_config(
+    raw: Mapping[str, object] | None,
+) -> PropertyAcquisitionConfig:
+    """從 economy_rules.json 之 property_acquisition 區塊解析零浮點設定。"""
+    if not raw:
+        return PropertyAcquisitionConfig()
+    z_in = raw.get("zone_multipliers")
+    zone_mults = dict(DEFAULT_ZONE_MULTIPLIERS)
+    if isinstance(z_in, Mapping):
+        for k, v in z_in.items():
+            zone_mults[str(k)] = _parse_strict_fraction_val(
+                v, DEFAULT_ZONE_MULTIPLIERS.get(str(k), Fraction(1, 1)), f"property_acquisition.zone_multipliers.{k}"
+            )
+    sh_in = raw.get("workshop_shell_multipliers_by_tier")
+    shell_mults = dict(DEFAULT_WORKSHOP_SHELL_MULTIPLIERS_BY_TIER)
+    if isinstance(sh_in, Mapping):
+        for k, v in sh_in.items():
+            tk = int(str(k))
+            shell_mults[tk] = _parse_strict_fraction_val(
+                v, DEFAULT_WORKSHOP_SHELL_MULTIPLIERS_BY_TIER.get(tk, Fraction("2.50")), f"property_acquisition.workshop_shell_multipliers_by_tier.{k}"
+            )
+    prot_raw = raw.get("protect_incumbent_governor_assets", DEFAULT_PROTECT_INCUMBENT_GOVERNOR_ASSETS)
+    if not isinstance(prot_raw, bool):
+        raise ValueError(f"property_acquisition.protect_incumbent_governor_assets must be bool, got {prot_raw!r}")
+    return PropertyAcquisitionConfig(
+        days_per_year=_parse_strict_int_val(raw.get("days_per_year"), DEFAULT_DAYS_PER_YEAR, "property_acquisition.days_per_year"),
+        rolling_window_days=_parse_strict_int_val(raw.get("rolling_window_days"), DEFAULT_ROLLING_WINDOW_DAYS, "property_acquisition.rolling_window_days"),
+        protection_cooldown_days=_parse_strict_int_val(raw.get("protection_cooldown_days"), DEFAULT_PROTECTION_COOLDOWN_DAYS, "property_acquisition.protection_cooldown_days"),
+        zone_multipliers=zone_mults,
+        workshop_shell_multipliers_by_tier=shell_mults,
+        workshop_ebitda_years_multiple=_parse_strict_fraction_val(
+            raw.get("workshop_ebitda_years_multiple"), DEFAULT_WORKSHOP_EBITDA_YEARS_MULTIPLE, "property_acquisition.workshop_ebitda_years_multiple"
+        ),
+        housing_noi_years_multiple=_parse_strict_fraction_val(
+            raw.get("housing_noi_years_multiple"), DEFAULT_HOUSING_NOI_YEARS_MULTIPLE, "property_acquisition.housing_noi_years_multiple"
+        ),
+        public_control_premium=_parse_strict_fraction_val(
+            raw.get("public_control_premium"), DEFAULT_PUBLIC_CONTROL_PREMIUM, "property_acquisition.public_control_premium"
+        ),
+        hostile_rival_control_premium=_parse_strict_fraction_val(
+            raw.get("hostile_rival_control_premium"), DEFAULT_HOSTILE_RIVAL_CONTROL_PREMIUM, "property_acquisition.hostile_rival_control_premium"
+        ),
+        protect_incumbent_governor_assets=prot_raw,
+        default_workshop_zone_ring=str(raw.get("default_workshop_zone_ring", DEFAULT_WORKSHOP_ZONE_RING)),
+    )
 
 
 @dataclass(frozen=True, slots=True)

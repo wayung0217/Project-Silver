@@ -182,6 +182,8 @@ static func make_config(pg_raw: Dictionary = {}, pp_raw: Dictionary = {}) -> Dic
 			"port_project_buy_order_price_multiplier": _bf(pp_raw.get("buy_order_price_multiplier", "1.20")),
 			"port_project_buy_order_market_premium_multiplier": _bf(pp_raw.get("buy_order_market_premium_multiplier", "1.08")),
 			"port_projects": pp_specs,
+			"famine_governor_daily_standing_penalty_points": int(pg_raw.get("famine_governor_daily_standing_penalty_points", 5)),
+			"famine_mothball_daily_standing_penalty_points": int(pg_raw.get("famine_mothball_daily_standing_penalty_points", 8)),
 		},
 	}
 
@@ -340,6 +342,118 @@ func record_contribution(city_id: String, acct_ref: Array, base_tax_equiv_raw: i
 	var p_key: String = _pair_key(acct_ref, city_id)
 	_port_contribution_raw[p_key] = int(_port_contribution_raw.get(p_key, 0)) + delta_raw
 	return delta_raw
+
+
+func penalize_standing_points(city_id: String, acct_ref: Array, penalty_points: int) -> int:
+	if not enabled() or penalty_points <= 0:
+		return 0
+	var atype: String = String(acct_ref[ACCT_TYPE_POS])
+	if atype != "player" and atype != "trader":
+		return 0
+	if not _city_to_circle.has(city_id):
+		return 0
+	var circle_id: String = String(_city_to_circle[city_id])
+	var deduct_raw: int = penalty_points * _divisor_raw
+	var c_key: String = _pair_key(acct_ref, circle_id)
+	var cur_c: int = int(_circle_standing_raw.get(c_key, 0))
+	var new_c: int = cur_c - deduct_raw if cur_c > deduct_raw else 0
+	_circle_standing_raw[c_key] = new_c
+	var p_key: String = _pair_key(acct_ref, city_id)
+	var cur_p: int = int(_port_contribution_raw.get(p_key, 0))
+	var new_p: int = cur_p - deduct_raw if cur_p > deduct_raw else 0
+	_port_contribution_raw[p_key] = new_p
+	return cur_c - new_c
+
+
+func run_famine_accountability_check(world_ctx: Dictionary, day_index: int) -> Array:
+	if not enabled():
+		return []
+	var gov_pen: int = maxi(0, int(_config.get("famine_governor_daily_standing_penalty_points", 5)))
+	var moth_pen: int = maxi(0, int(_config.get("famine_mothball_daily_standing_penalty_points", 8)))
+	var events: Array = []
+	if gov_pen <= 0 and moth_pen <= 0:
+		return events
+	var city_sims: Dictionary = world_ctx.get("city_sims", {}) as Dictionary
+	var city_ids: Array = city_sims.keys()
+	city_ids.sort()
+	for cid_v in city_ids:
+		var cid: String = String(cid_v)
+		var sim: Object = city_sims[cid] as Object
+		if sim == null:
+			continue
+		var sim_cfg: Dictionary = sim.call("config") as Dictionary
+		var sat_cfg: Dictionary = sim_cfg.get("population_flow_config", sim_cfg.get("satisfaction_config", {})) as Dictionary
+		var leave_thr: Array = _bf(sat_cfg.get("leave_threshold", "30"))
+		var sats: Dictionary = sim.call("satisfactions") as Dictionary
+		var com_sat: Array = leave_thr
+		if sats.has(0):
+			com_sat = _bf(sats[0])
+		elif sats.has("commoner"):
+			com_sat = _bf(sats["commoner"])
+		if BigFrac.cmp(com_sat, leave_thr) >= 0:
+			continue
+		var mkt: Object = sim.call("market") as Object
+		var pmodel: Object = mkt.get("price_model")
+		var staple_crisis: bool = false
+		for sg in ["rice", "salt"]:
+			var has_g: bool = false
+			if pmodel != null:
+				var gids: Variant = pmodel.get("good_ids")
+				if gids is Array:
+					has_g = (gids as Array).has(sg)
+				elif gids is Dictionary:
+					has_g = (gids as Dictionary).has(sg)
+			if not has_g and mkt.has_method("has_good"):
+				has_g = bool(mkt.call("has_good", sg))
+			if has_g and int(mkt.call("current_band", sg)) == Pricing.BAND_0_CRITICAL:
+				staple_crisis = true
+				break
+		if not staple_crisis:
+			continue
+
+		var gov: Variant = _governors.get(cid, null)
+		if gov is Array and gov_pen > 0:
+			var gov_arr: Array = gov
+			var g_type: String = String(gov_arr[ACCT_TYPE_POS])
+			if g_type == "player" or g_type == "trader":
+				var g_ded: int = penalize_standing_points(cid, gov_arr, gov_pen)
+				events.append({
+					"day_index": day_index,
+					"city_id": cid,
+					"reason": "famine_governor",
+					"account": [g_type, String(gov_arr[ACCT_ENTITY_POS])],
+					"penalty_points": gov_pen,
+					"deducted_raw": g_ded,
+				})
+
+		if moth_pen > 0:
+			for ws_v in (sim.call("workshops") as Array):
+				var ws: Object = ws_v as Object
+				if ws == null:
+					continue
+				if not bool(ws.get("is_mothballed")):
+					continue
+				var og: String = String(ws.get("output_good_id"))
+				if og != "rice" and og != "salt":
+					continue
+				var wo: Array = ws.get("owner_account") as Array
+				if wo.size() < 2:
+					continue
+				var wt: String = String(wo[ACCT_TYPE_POS])
+				if wt != "player" and wt != "trader":
+					continue
+				var w_ded: int = penalize_standing_points(cid, wo, moth_pen)
+				events.append({
+					"day_index": day_index,
+					"city_id": cid,
+					"reason": "famine_mothballed_staple_workshop",
+					"workshop_id": String(ws.get("workshop_id")),
+					"good_id": og,
+					"account": [wt, String(wo[ACCT_ENTITY_POS])],
+					"penalty_points": moth_pen,
+					"deducted_raw": w_ded,
+				})
+	return events
 
 
 func tax_multiplier(city_id: String, acct_ref: Array) -> Array:

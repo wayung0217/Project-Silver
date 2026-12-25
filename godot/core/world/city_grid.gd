@@ -656,6 +656,25 @@ class PortCityGridState extends RefCounted:
 					_occupied.erase(ck)
 		return b
 
+	func set_building_owner(building_id: String, new_owner_id: String) -> bool:
+		if not buildings.has(building_id):
+			return false
+		var b: Dictionary = buildings[building_id]
+		b["owner_id"] = new_owner_id
+		buildings[building_id] = b
+		return true
+
+	func zone_ring_of_building(building_id: String, default_ring: String = "city_outer") -> String:
+		if not buildings.has(building_id):
+			return default_ring
+		var b: Dictionary = buildings[building_id]
+		var sc: int = int(b.get("location_score", 0))
+		if sc >= int(rules.get("zone_score_inner", DEFAULT_SCORE_INNER)):
+			return "inner_core"
+		if sc >= int(rules.get("zone_score_outer", DEFAULT_SCORE_OUTER)):
+			return "city_outer"
+		return "suburb"
+
 	func is_in_bounds(gx: int, gy: int) -> bool:
 		return gx >= 0 and gx < int(template["cols"]) and gy >= 0 and gy < int(template["rows"])
 

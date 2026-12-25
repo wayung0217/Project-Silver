@@ -43,6 +43,7 @@ const Tavern = preload("res://core/world/tavern.gd")
 const NavalCombat = preload("res://core/world/naval_combat.gd")
 const PirateDirector = preload("res://core/world/pirate_director.gd")
 const CityGrid = preload("res://core/world/city_grid.gd")
+const PropertyAcquisition = preload("res://core/economy/property_acquisition.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -263,6 +264,7 @@ var _trader_actor_tiers: Dictionary = {}
 var _official_staple_trader_ids_map: Dictionary = {}
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
+var _property_acquisition_config: Dictionary = {}
 var _auto_route_rules: Dictionary = {}
 var _city_grid_catalog: CityGrid.CityGridCatalog = null
 var _city_grid_rules: Dictionary = {}
@@ -398,6 +400,11 @@ static func create(params: Dictionary) -> Dictionary:
 		if not (pg_v is PolityGovernance):
 			return _fail_res(ERR_TYPE)
 		world._polity_governance = pg_v
+
+	if params.get("property_acquisition_config", null) is Dictionary:
+		world._property_acquisition_config = (params["property_acquisition_config"] as Dictionary).duplicate(true)
+	else:
+		world._property_acquisition_config = PropertyAcquisition.parse_config(params.get("property_acquisition_raw", null))
 
 	var op_v: Variant = params.get("official_procurement_engine", null)
 	if op_v != null:
@@ -3418,6 +3425,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	var t_pol: int = Time.get_ticks_usec() if track_time else 0
 	if _polity_governance != null and _polity_governance.enabled():
 		_polity_governance.advance_port_projects_day(_world_ctx, day_index)
+		_polity_governance.run_famine_accountability_check(_world_ctx, day_index)
 		_polity_governance.run_governor_review(_world_ctx, day_index)
 		_polity_governance.run_ai_governor_upgrades(_world_ctx, day_index)
 	if _official_procurement_engine != null and _official_procurement_engine.enabled():
@@ -4099,4 +4107,172 @@ func execute_dev_grant_player_silver(player_account_ref: Variant, taels: int = 1
 		"new_initial_raw": int(inj.get("new_initial_raw", 0)),
 		"redlines": redlines,
 	}
+
+
+func property_acquisition_config() -> Dictionary:
+	return _property_acquisition_config
+
+
+func set_property_acquisition_config(cfg: Dictionary) -> void:
+	_property_acquisition_config = cfg.duplicate(true)
+
+
+func _resolve_property_acq_materials(kind: String, sim: SingleCitySimulation, target_id: String) -> Dictionary:
+	var cat: Dictionary = _player_build_catalog
+	var base_prices: Dictionary = {}
+	if cat.get("base_prices", null) is Dictionary and not (cat["base_prices"] as Dictionary).is_empty():
+		base_prices = cat["base_prices"] as Dictionary
+	else:
+		var pm = sim.market().price_model
+		for gid_v in pm.good_ids:
+			var gid_s: String = String(gid_v)
+			base_prices[gid_s] = pm.base_price_of(gid_s)
+	if kind == "housing":
+		var h_mats: Dictionary = (cat.get("housing_required_materials_raw", {}) as Dictionary) if cat.get("housing_required_materials_raw", null) is Dictionary else {}
+		var h_ratio: Array = _to_big_frac(cat.get("housing_cash_cost_ratio", BigFrac.zero()))
+		if h_ratio.is_empty():
+			h_ratio = BigFrac.zero()
+		return {"materials": h_mats, "base_prices": base_prices, "cash_cost_ratio": h_ratio}
+	var tier: int = 1
+	for ws_v in sim.workshops():
+		var ws = ws_v
+		if String(ws.workshop_id) == target_id:
+			tier = int(ws.tier)
+			break
+	var ws_mats: Dictionary = {}
+	var t_map_v: Variant = cat.get("workshop_required_materials_by_tier_raw", null)
+	if t_map_v is Dictionary:
+		var t_map: Dictionary = t_map_v as Dictionary
+		if t_map.has(tier):
+			ws_mats = t_map[tier] as Dictionary
+		elif t_map.has(str(tier)):
+			ws_mats = t_map[str(tier)] as Dictionary
+		elif t_map.has(1):
+			ws_mats = t_map[1] as Dictionary
+	var ws_ratio: Array = _to_big_frac(cat.get("workshop_cash_cost_ratio", BigFrac.zero()))
+	if ws_ratio.is_empty():
+		ws_ratio = BigFrac.zero()
+	return {"materials": ws_mats, "base_prices": base_prices, "cash_cost_ratio": ws_ratio}
+
+
+func _apply_world_acq_standing_gate(q: Dictionary, buyer_ref: Array, city_id: String) -> Dictionary:
+	if not bool(q.get("can_acquire", false)):
+		return q
+	if _polity_governance != null and _polity_governance.enabled():
+		var bt: String = String(buyer_ref[0])
+		if bt == "player" or bt == "trader":
+			var pg_cfg: Dictionary = _polity_governance.config()
+			var req_tier: int = int(pg_cfg.get("min_tier_for_property", 2))
+			var cur_tier: int = _polity_governance.standing_tier_for_city(buyer_ref, city_id)
+			if cur_tier < req_tier:
+				q["can_acquire"] = false
+				q["reject_reason"] = PropertyAcquisition.REJECT_STANDING_TIER_TOO_LOW
+	return q
+
+
+func quote_workshop_acquisition(buyer_account: Variant, city_id: String, workshop_id: String) -> Dictionary:
+	var buyer_ref: Array = _normalize_acct_ref(buyer_account)
+	if not _cities.has(city_id):
+		return {"ok": false, "can_acquire": false, "reject_reason": PropertyAcquisition.REJECT_TARGET_NOT_FOUND}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var mp: Dictionary = _resolve_property_acq_materials("workshop", sim, workshop_id)
+	var cfg: Dictionary = _property_acquisition_config if not _property_acquisition_config.is_empty() else PropertyAcquisition.make_default_config()
+	var def_zone: String = String(cfg.get("default_workshop_zone_ring", PropertyAcquisition.DEFAULT_WORKSHOP_ZONE_RING))
+	var g: Variant = city_grid_of(city_id)
+	var zone_ring: String = g.zone_ring_of_building(workshop_id, def_zone) if g != null else def_zone
+	var gov_acct: Variant = _polity_governance.governor_of_city(city_id) if (_polity_governance != null and _polity_governance.enabled()) else null
+	var q: Dictionary = PropertyAcquisition.quote_workshop_acquisition({
+		"city": sim,
+		"workshop_id": workshop_id,
+		"buyer_account": buyer_ref,
+		"materials": mp["materials"],
+		"base_prices": mp["base_prices"],
+		"cash_cost_ratio": mp["cash_cost_ratio"],
+		"config": cfg,
+		"zone_ring": zone_ring,
+		"current_day": _current_day,
+		"governor_account": gov_acct,
+	})
+	return _apply_world_acq_standing_gate(q, buyer_ref, city_id)
+
+
+func execute_workshop_acquisition(buyer_account: Variant, city_id: String, workshop_id: String) -> Dictionary:
+	var buyer_ref: Array = _normalize_acct_ref(buyer_account)
+	var gate_q: Dictionary = quote_workshop_acquisition(buyer_ref, city_id, workshop_id)
+	if not bool(gate_q.get("can_acquire", false)):
+		return {"ok": false, "error": String(gate_q.get("reject_reason", "")), "quote": gate_q}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var mp: Dictionary = _resolve_property_acq_materials("workshop", sim, workshop_id)
+	var cfg: Dictionary = _property_acquisition_config if not _property_acquisition_config.is_empty() else PropertyAcquisition.make_default_config()
+	var def_zone: String = String(cfg.get("default_workshop_zone_ring", PropertyAcquisition.DEFAULT_WORKSHOP_ZONE_RING))
+	var g: Variant = city_grid_of(city_id)
+	var zone_ring: String = g.zone_ring_of_building(workshop_id, def_zone) if g != null else def_zone
+	var gov_acct: Variant = _polity_governance.governor_of_city(city_id) if (_polity_governance != null and _polity_governance.enabled()) else null
+	var res: Dictionary = PropertyAcquisition.execute_workshop_acquisition({
+		"city": sim,
+		"workshop_id": workshop_id,
+		"buyer_account": buyer_ref,
+		"materials": mp["materials"],
+		"base_prices": mp["base_prices"],
+		"cash_cost_ratio": mp["cash_cost_ratio"],
+		"config": cfg,
+		"accounting_engine": _accounting_engine,
+		"zone_ring": zone_ring,
+		"current_day": _current_day,
+		"governor_account": gov_acct,
+	})
+	if bool(res.get("ok", false)) and g != null:
+		g.set_building_owner(workshop_id, String(buyer_ref[1]))
+	return res
+
+
+func quote_housing_acquisition(buyer_account: Variant, city_id: String, building_id: String) -> Dictionary:
+	var buyer_ref: Array = _normalize_acct_ref(buyer_account)
+	if not _cities.has(city_id):
+		return {"ok": false, "can_acquire": false, "reject_reason": PropertyAcquisition.REJECT_TARGET_NOT_FOUND}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var mp: Dictionary = _resolve_property_acq_materials("housing", sim, building_id)
+	var cfg: Dictionary = _property_acquisition_config if not _property_acquisition_config.is_empty() else PropertyAcquisition.make_default_config()
+	var gov_acct: Variant = _polity_governance.governor_of_city(city_id) if (_polity_governance != null and _polity_governance.enabled()) else null
+	var q: Dictionary = PropertyAcquisition.quote_housing_acquisition({
+		"city": sim,
+		"building_id": building_id,
+		"buyer_account": buyer_ref,
+		"materials": mp["materials"],
+		"base_prices": mp["base_prices"],
+		"cash_cost_ratio": mp["cash_cost_ratio"],
+		"config": cfg,
+		"current_day": _current_day,
+		"governor_account": gov_acct,
+	})
+	return _apply_world_acq_standing_gate(q, buyer_ref, city_id)
+
+
+func execute_housing_acquisition(buyer_account: Variant, city_id: String, building_id: String) -> Dictionary:
+	var buyer_ref: Array = _normalize_acct_ref(buyer_account)
+	var gate_q: Dictionary = quote_housing_acquisition(buyer_ref, city_id, building_id)
+	if not bool(gate_q.get("can_acquire", false)):
+		return {"ok": false, "error": String(gate_q.get("reject_reason", "")), "quote": gate_q}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var mp: Dictionary = _resolve_property_acq_materials("housing", sim, building_id)
+	var cfg: Dictionary = _property_acquisition_config if not _property_acquisition_config.is_empty() else PropertyAcquisition.make_default_config()
+	var gov_acct: Variant = _polity_governance.governor_of_city(city_id) if (_polity_governance != null and _polity_governance.enabled()) else null
+	var res: Dictionary = PropertyAcquisition.execute_housing_acquisition({
+		"city": sim,
+		"building_id": building_id,
+		"buyer_account": buyer_ref,
+		"materials": mp["materials"],
+		"base_prices": mp["base_prices"],
+		"cash_cost_ratio": mp["cash_cost_ratio"],
+		"config": cfg,
+		"accounting_engine": _accounting_engine,
+		"current_day": _current_day,
+		"governor_account": gov_acct,
+	})
+	if bool(res.get("ok", false)):
+		var g: Variant = city_grid_of(city_id)
+		if g != null:
+			g.set_building_owner(building_id, String(buyer_ref[1]))
+	return res
+
 

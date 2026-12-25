@@ -23,6 +23,7 @@ const REJECT_SELF_ACQUISITION: String = "self_acquisition"
 const REJECT_GOVERNOR_ASSET_PROTECTED: String = "governor_asset_protected"
 const REJECT_PROTECTION_COOLDOWN: String = "protection_cooldown"
 const REJECT_BUYER_WAREHOUSE_MISSING: String = "buyer_warehouse_missing"
+const REJECT_STANDING_TIER_TOO_LOW: String = "standing_tier_too_low"
 const REJECT_INSUFFICIENT_FUNDS: String = "insufficient_funds"
 
 const VALUATION_BASIS_NAV_FLOOR: String = "nav_floor"
@@ -57,6 +58,42 @@ static func make_default_config() -> Dictionary:
 		"protect_incumbent_governor_assets": true,
 		"default_workshop_zone_ring": DEFAULT_WORKSHOP_ZONE_RING,
 	}
+
+
+static func parse_config(raw: Variant) -> Dictionary:
+	var cfg: Dictionary = make_default_config()
+	if not (raw is Dictionary):
+		return cfg
+	var d: Dictionary = raw as Dictionary
+	if d.has("days_per_year"):
+		cfg["days_per_year"] = int(d["days_per_year"])
+	if d.has("rolling_window_days"):
+		cfg["rolling_window_days"] = int(d["rolling_window_days"])
+	if d.has("protection_cooldown_days"):
+		cfg["protection_cooldown_days"] = int(d["protection_cooldown_days"])
+	if d.get("zone_multipliers", null) is Dictionary:
+		var zm: Dictionary = cfg["zone_multipliers"] as Dictionary
+		var z_in: Dictionary = d["zone_multipliers"] as Dictionary
+		for zk in z_in:
+			zm[String(zk)] = _to_bf(z_in[zk])
+	if d.get("workshop_shell_multipliers_by_tier", null) is Dictionary:
+		var sm: Dictionary = cfg["workshop_shell_multipliers_by_tier"] as Dictionary
+		var s_in: Dictionary = d["workshop_shell_multipliers_by_tier"] as Dictionary
+		for sk in s_in:
+			sm[int(String(sk))] = _to_bf(s_in[sk])
+	if d.has("workshop_ebitda_years_multiple"):
+		cfg["workshop_ebitda_years_multiple"] = _to_bf(d["workshop_ebitda_years_multiple"])
+	if d.has("housing_noi_years_multiple"):
+		cfg["housing_noi_years_multiple"] = _to_bf(d["housing_noi_years_multiple"])
+	if d.has("public_control_premium"):
+		cfg["public_control_premium"] = _to_bf(d["public_control_premium"])
+	if d.has("hostile_rival_control_premium"):
+		cfg["hostile_rival_control_premium"] = _to_bf(d["hostile_rival_control_premium"])
+	if d.has("protect_incumbent_governor_assets"):
+		cfg["protect_incumbent_governor_assets"] = bool(d["protect_incumbent_governor_assets"])
+	if d.has("default_workshop_zone_ring"):
+		cfg["default_workshop_zone_ring"] = String(d["default_workshop_zone_ring"])
+	return cfg
 
 
 static func _to_bf(v: Variant) -> Array:

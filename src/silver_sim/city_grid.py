@@ -545,6 +545,25 @@ class PortCityGridState:
                     del self._occupied[c]
         return b
 
+    def set_building_owner(self, building_id: str, new_owner_id: str) -> bool:
+        b = self.buildings.get(building_id)
+        if b is None:
+            return False
+        b.owner_id = str(new_owner_id)
+        return True
+
+    def zone_ring_of_building(
+        self, building_id: str, default_ring: str = "city_outer"
+    ) -> str:
+        b = self.buildings.get(building_id)
+        if b is None:
+            return default_ring
+        if b.location_score >= self.rules.zone_score_inner:
+            return "inner_core"
+        if b.location_score >= self.rules.zone_score_outer:
+            return "city_outer"
+        return "suburb"
+
     def is_in_bounds(self, gx: int, gy: int) -> bool:
         return 0 <= gx < self.template.cols and 0 <= gy < self.template.rows
 

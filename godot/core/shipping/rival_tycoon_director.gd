@@ -67,6 +67,9 @@ var _liners_assigned: int = 0
 var _liners_detached: int = 0
 var _liner_units_moved_raw: int = 0
 var _fleets_consolidated: int = 0
+var _properties_acquired: int = 0
+var _workshops_acquired: int = 0
+var _housings_acquired: int = 0
 
 
 func _init(
@@ -141,6 +144,9 @@ func telemetry() -> Dictionary:
 		"liners_detached": _liners_detached,
 		"liner_units_moved_raw": _liner_units_moved_raw,
 		"fleets_consolidated": _fleets_consolidated,
+		"properties_acquired": _properties_acquired,
+		"workshops_acquired": _workshops_acquired,
+		"housings_acquired": _housings_acquired,
 	}
 
 
@@ -164,6 +170,9 @@ func to_save_dict() -> Dictionary:
 		"liners_detached": _liners_detached,
 		"liner_units_moved_raw": _liner_units_moved_raw,
 		"fleets_consolidated": _fleets_consolidated,
+		"properties_acquired": _properties_acquired,
+		"workshops_acquired": _workshops_acquired,
+		"housings_acquired": _housings_acquired,
 	}
 
 
@@ -196,6 +205,9 @@ func restore_save_dict(d: Dictionary) -> void:
 	_liners_detached = int(d.get("liners_detached", 0))
 	_liner_units_moved_raw = int(d.get("liner_units_moved_raw", 0))
 	_fleets_consolidated = int(d.get("fleets_consolidated", 0))
+	_properties_acquired = int(d.get("properties_acquired", 0))
+	_workshops_acquired = int(d.get("workshops_acquired", 0))
+	_housings_acquired = int(d.get("housings_acquired", 0))
 
 
 func _is_wealthy_tier(cash_bf: Array) -> bool:
@@ -850,6 +862,183 @@ func _review_liners(
 			_liners_assigned += 1
 
 
+func _city_grid_has_buildable_plot(world: Variant, city_id: String, kind: String) -> bool:
+	var g: Variant = world.city_grid_of(city_id)
+	if g == null:
+		return true
+	var plan: Dictionary = g.choose_ward_placement(kind, "", "", 2, 2)
+	return bool(plan.get("ok", false))
+
+
+func _try_acquire_property(
+		world: Variant,
+		trader_id: String,
+		wh_ports: Array[String],
+		avail_bf: Array,
+		distressed_only: bool) -> bool:
+	if wh_ports.is_empty() or BigFrac.sign_of(avail_bf) <= 0:
+		return false
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var m_scale: int = int(world.config()["money_scale"])
+	var avail_raw: int = BigFrac.floor_int(BigFrac.mul(avail_bf, BigFrac.from_int(m_scale)))
+	if avail_raw <= 0:
+		return false
+	var pg: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+	var pg_on: bool = (pg != null and bool(pg.enabled()))
+	var req_tier: int = int((pg.config() as Dictionary).get("min_tier_for_property", 2)) if pg_on else 0
+	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
+	var aff_map: Dictionary = DOCTRINE_GOOD_AFFINITY.get(doc, {}) as Dictionary
+
+	var sorted_ports: Array[String] = wh_ports.duplicate()
+	sorted_ports.sort()
+	var best_score: int = -1
+	var best_price: int = 0
+	var best_kind: String = ""
+	var best_city: String = ""
+	var best_tid: String = ""
+
+	for cid in sorted_ports:
+		if pg_on and int(pg.standing_tier_for_city(acct_ref, cid)) < req_tier:
+			continue
+		var sim = world.get_city(cid)
+		if not distressed_only:
+			var has_ws_plot: bool = _city_grid_has_buildable_plot(world, cid, "workshop")
+			var has_h_plot: bool = _city_grid_has_buildable_plot(world, cid, "housing")
+			if has_ws_plot and has_h_plot:
+				continue
+		for ws_v in sim.workshops():
+			var ws = ws_v
+			var wo: Array = ws.owner_account
+			if wo.size() < 2:
+				continue
+			var wt: String = String(wo[0])
+			var we: String = String(wo[1])
+			if wt == "player":
+				continue
+			if wt == trader_type and we == trader_id:
+				continue
+			var q: Dictionary = world.quote_workshop_acquisition(acct_ref, cid, String(ws.workshop_id))
+			if not bool(q.get("can_acquire", false)):
+				continue
+			var price_raw: int = int(q.get("final_price_raw", 0))
+			if price_raw > avail_raw:
+				continue
+			var is_dist: bool = (String(q.get("valuation_basis", "")) == "nav_floor")
+			var is_pub: bool = (wt == "city" or wt == "city_lord" or wt == "city_treasury")
+			var og: String = String(ws.output_good_id)
+			if distressed_only:
+				if not is_dist:
+					continue
+				if (not aff_map.has(og)) and (not PRIORITY_T2_T3_GOODS.has(og)):
+					continue
+			else:
+				if not (is_pub or is_dist):
+					continue
+			var sc: int = 0
+			if is_dist:
+				sc += 500
+			if aff_map.has(og):
+				sc += 250
+			if int(ws.tier) >= 2:
+				sc += 180
+			if int(ws.active_workers) > 0 and (not bool(ws.is_mothballed)):
+				sc += 120
+			var zr: String = String(q.get("zone_ring", ""))
+			if zr == "inner_core":
+				sc += 80
+			elif zr == "city_outer":
+				sc += 40
+			if is_pub:
+				sc += 60
+			var ws_id_s: String = String(ws.workshop_id)
+			var better: bool = false
+			if best_kind.is_empty():
+				better = true
+			elif sc != best_score:
+				better = sc > best_score
+			elif price_raw != best_price:
+				better = price_raw < best_price
+			elif cid != best_city:
+				better = cid < best_city
+			elif "workshop" != best_kind:
+				better = "workshop" < best_kind
+			else:
+				better = ws_id_s < best_tid
+			if better:
+				best_score = sc
+				best_price = price_raw
+				best_kind = "workshop"
+				best_city = cid
+				best_tid = ws_id_s
+
+		if not distressed_only:
+			for hb_v in sim.housing_buildings():
+				var hb = hb_v
+				var ho: Array = hb.owner_account
+				if ho.size() < 2:
+					continue
+				var ht: String = String(ho[0])
+				var he: String = String(ho[1])
+				if ht == "player":
+					continue
+				if ht == trader_type and he == trader_id:
+					continue
+				var bid_s: String = String(hb.building_id)
+				var qh: Dictionary = world.quote_housing_acquisition(acct_ref, cid, bid_s)
+				if not bool(qh.get("can_acquire", false)):
+					continue
+				var pr_h: int = int(qh.get("final_price_raw", 0))
+				if pr_h > avail_raw:
+					continue
+				var is_dist_h: bool = (String(qh.get("valuation_basis", "")) == "nav_floor")
+				var is_pub_h: bool = (ht == "city" or ht == "city_lord" or ht == "city_treasury")
+				if not (is_pub_h or is_dist_h):
+					continue
+				var sch: int = 100
+				if is_dist_h:
+					sch += 200
+				if is_pub_h:
+					sch += 60
+				if String(qh.get("zone_ring", "")) == "inner_core":
+					sch += 60
+				var better_h: bool = false
+				if best_kind.is_empty():
+					better_h = true
+				elif sch != best_score:
+					better_h = sch > best_score
+				elif pr_h != best_price:
+					better_h = pr_h < best_price
+				elif cid != best_city:
+					better_h = cid < best_city
+				elif "housing" != best_kind:
+					better_h = "housing" < best_kind
+				else:
+					better_h = bid_s < best_tid
+				if better_h:
+					best_score = sch
+					best_price = pr_h
+					best_kind = "housing"
+					best_city = cid
+					best_tid = bid_s
+
+	if best_kind.is_empty():
+		return false
+	if best_kind == "workshop":
+		var res_w: Dictionary = world.execute_workshop_acquisition(acct_ref, best_city, best_tid)
+		if bool(res_w.get("ok", false)):
+			_properties_acquired += 1
+			_workshops_acquired += 1
+			return true
+	else:
+		var res_h: Dictionary = world.execute_housing_acquisition(acct_ref, best_city, best_tid)
+		if bool(res_h.get("ok", false)):
+			_properties_acquired += 1
+			_housings_acquired += 1
+			return true
+	return false
+
+
 func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	if not enabled():
 		return
@@ -879,13 +1068,25 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 				avail_bf = g2["available_bf"] as Array
 				wh_ports = _trader_warehouse_ports(world, tid)
 			if (not did_act) and (not wh_ports.is_empty()):
+				did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true)
+				if did_act:
+					var ga: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+					cash_bf = ga["cash_bf"] as Array
+					avail_bf = ga["available_bf"] as Array
+			if (not did_act) and (not wh_ports.is_empty()):
 				did_act = _try_start_housing(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
 				if did_act:
 					var g3: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 					cash_bf = g3["cash_bf"] as Array
 					avail_bf = g3["available_bf"] as Array
 			if (not did_act) and (not wh_ports.is_empty()):
-				_try_start_workshop(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
+				did_act = _try_start_workshop(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
+				if did_act:
+					var g4: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+					cash_bf = g4["cash_bf"] as Array
+					avail_bf = g4["available_bf"] as Array
+			if (not did_act) and (not wh_ports.is_empty()):
+				_try_acquire_property(world, tid, wh_ports, avail_bf, false)
 
 		if liner_due or ws_completed:
 			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed)

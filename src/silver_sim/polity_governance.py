@@ -117,6 +117,8 @@ class PolityGovernanceConfig:
     port_project_buy_order_price_multiplier: Fraction = Fraction(6, 5)
     port_project_buy_order_market_premium_multiplier: Fraction = Fraction(27, 25)
     port_projects: Mapping[str, PortProjectSpec] = field(default_factory=dict)
+    famine_governor_daily_standing_penalty_points: int = 5
+    famine_mothball_daily_standing_penalty_points: int = 8
 
 
 @dataclass(frozen=True)
@@ -284,6 +286,102 @@ class PolityGovernanceSystem:
         p_key = (account_id, city_id)
         self._port_contribution_raw[p_key] = self._port_contribution_raw.get(p_key, 0) + delta_raw
         return delta_raw
+
+    def penalize_standing_points(
+        self,
+        city_id: str,
+        account_id: AccountId,
+        penalty_points: int,
+    ) -> int:
+        """扣除商號於該港所屬通商圈商引積分與單港貢獻度（扣至 0 為止不變負）。"""
+        if not self._config.enabled or penalty_points <= 0:
+            return 0
+        if account_id.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            return 0
+        circle_id = self._city_to_circle.get(city_id)
+        if circle_id is None:
+            return 0
+        deduct_raw = int(penalty_points) * self._divisor_raw
+        c_key = (account_id, circle_id)
+        cur_c = self._circle_standing_raw.get(c_key, 0)
+        new_c = cur_c - deduct_raw if cur_c > deduct_raw else 0
+        self._circle_standing_raw[c_key] = new_c
+        p_key = (account_id, city_id)
+        cur_p = self._port_contribution_raw.get(p_key, 0)
+        new_p = cur_p - deduct_raw if cur_p > deduct_raw else 0
+        self._port_contribution_raw[p_key] = new_p
+        return cur_c - new_c
+
+    def run_famine_accountability_check(
+        self,
+        world: MultiCityWorld,
+        day_index: int,
+    ) -> list[dict[str, object]]:
+        """餓死城市問責：平民滿意度 < leave_threshold 且 rice/salt 處於嚴重缺貨時，
+        扣減現任商首聲望及該港惡意封存糧鹽坊業主之商引與貢獻。"""
+        if not self._config.enabled:
+            return []
+        from silver_sim.pricing import PriceBand
+        from silver_sim.settlement import ResidentClass
+
+        gov_pen = max(0, int(self._config.famine_governor_daily_standing_penalty_points))
+        moth_pen = max(0, int(self._config.famine_mothball_daily_standing_penalty_points))
+        events: list[dict[str, object]] = []
+        if gov_pen <= 0 and moth_pen <= 0:
+            return events
+
+        for cid in sorted(world.list_city_ids()):
+            sim = world.get_city(cid)
+            leave_thr = sim.config.population_flow_config.leave_threshold
+            com_sat = sim.satisfactions.get(ResidentClass.COMMONER, leave_thr)
+            if com_sat >= leave_thr:
+                continue
+            mkt = sim.market
+            staple_crisis = False
+            for sg in ("rice", "salt"):
+                if sg in mkt.price_model.good_ids and mkt.current_band(sg) is PriceBand.BAND_0_CRITICAL:
+                    staple_crisis = True
+                    break
+            if not staple_crisis:
+                continue
+
+            # 1) 在任主政商首失職扣分
+            gov = self._governors.get(cid)
+            if gov is not None and gov_pen > 0 and gov.account_type in (AccountType.PLAYER, AccountType.TRADER):
+                actual_raw = self.penalize_standing_points(cid, gov, gov_pen)
+                events.append(
+                    {
+                        "day_index": day_index,
+                        "city_id": cid,
+                        "reason": "famine_governor",
+                        "account": gov,
+                        "penalty_points": gov_pen,
+                        "deducted_raw": actual_raw,
+                    }
+                )
+
+            # 2) 饑荒封存糧鹽坊惡意斷供扣分
+            if moth_pen > 0:
+                for ws in sim.workshops:
+                    if (
+                        ws.is_mothballed
+                        and ws.output_good_id in ("rice", "salt")
+                        and ws.owner_account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+                    ):
+                        actual_raw = self.penalize_standing_points(cid, ws.owner_account, moth_pen)
+                        events.append(
+                            {
+                                "day_index": day_index,
+                                "city_id": cid,
+                                "reason": "famine_mothballed_staple_workshop",
+                                "workshop_id": ws.workshop_id,
+                                "good_id": ws.output_good_id,
+                                "account": ws.owner_account,
+                                "penalty_points": moth_pen,
+                                "deducted_raw": actual_raw,
+                            }
+                        )
+        return events
 
     def tax_multiplier(self, city_id: str, account_id: AccountId) -> Fraction:
         """回傳該帳戶於本港之商稅折扣乘數（主政單港商首 0.10；否則按通商圈 Tier 0..3）。"""

@@ -2486,7 +2486,9 @@
     "governor_review_interval_days": 180,
     "contribution_decay_ratio": "0.50",
     "ai_governor_upgrade_safety_mult": "2.00",
-    "require_player_warehouse_for_governor": true
+    "require_player_warehouse_for_governor": true,
+    "famine_governor_daily_standing_penalty_points": 5,
+    "famine_mothball_daily_standing_penalty_points": 8
   },
   "official_procurement": {
     "enabled": true,
@@ -2938,5 +2940,25 @@
         "new_fleet_cooldown_days": 20
       }
     }
+  },
+  "property_acquisition": {
+    "days_per_year": 360,
+    "rolling_window_days": 30,
+    "protection_cooldown_days": 90,
+    "zone_multipliers": {
+      "inner_core": "1.50",
+      "city_outer": "1.25",
+      "suburb": "1.10"
+    },
+    "workshop_shell_multipliers_by_tier": {
+      "1": "2.50",
+      "2": "3.00",
+      "3": "3.50"
+    },
+    "workshop_ebitda_years_multiple": "1.00",
+    "housing_noi_years_multiple": "3.00",
+    "public_control_premium": "1.00",
+    "hostile_rival_control_premium": "1.30",
+    "protect_incumbent_governor_assets": true
   }
 }

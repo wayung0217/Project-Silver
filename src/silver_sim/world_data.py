@@ -834,6 +834,7 @@ class EconomyRulesData:
     pirate_director_raw: Mapping[str, Any] | None = None
     official_staple_service_raw: Mapping[str, Any] | None = None
     rival_tycoon_raw: Mapping[str, Any] | None = None
+    property_acquisition_raw: Mapping[str, Any] | None = None
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
@@ -1893,6 +1894,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         pirate_director_raw=raw.get("pirate_director"),
         official_staple_service_raw=raw.get("official_staple_service"),
         rival_tycoon_raw=raw.get("rival_tycoon"),
+        property_acquisition_raw=raw.get("property_acquisition"),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
         trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
         save_retention=_parse_save_retention_rules(raw.get("save_retention")),
@@ -6123,6 +6125,14 @@ def build_world_from_data(
                 field_name="port_projects.buy_order_market_premium_multiplier",
             ),
             port_projects=pp_specs,
+            famine_governor_daily_standing_penalty_points=parse_strict_int(
+                pg_raw.get("famine_governor_daily_standing_penalty_points", 5),
+                field_name="polity_governance.famine_governor_daily_standing_penalty_points",
+            ),
+            famine_mothball_daily_standing_penalty_points=parse_strict_int(
+                pg_raw.get("famine_mothball_daily_standing_penalty_points", 8),
+                field_name="polity_governance.famine_mothball_daily_standing_penalty_points",
+            ),
         )
         city_to_circle = {
             c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
@@ -6620,6 +6630,10 @@ def build_world_from_data(
         else None
     )
 
+    from silver_sim.property_acquisition import parse_property_acquisition_config
+
+    property_acq_cfg = parse_property_acquisition_config(rules.property_acquisition_raw)
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -6648,6 +6662,9 @@ def build_world_from_data(
         rival_tycoon_director=rival_tycoon_director,
         rival_build_catalog=rival_build_catalog,
         trader_display_names=trader_display_names,
+        property_acquisition_config=property_acq_cfg,
+        housing_cash_cost_ratio=h_cash_ratio,
+        workshop_cash_cost_ratio=ce_cfg.construction_cash_cost_ratio_of_materials,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
