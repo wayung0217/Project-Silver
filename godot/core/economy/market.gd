@@ -418,6 +418,10 @@ func buy_from_city(round_index: int, buyer_idx: int, good_id: String, qty_raw: i
 			return {}
 	if not ledger.assert_conservation():
 		return {}
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var c_tax_raw_b: int = int(quote.get("city_tax_raw", 0))
+		if c_tax_raw_b > 0 and ledger.account_type_of(city_tax_idx) == Ledger.AccountType.CITY_TREASURY and (_polity_governance as Object).has_method("record_daily_city_tax"):
+			(_polity_governance as Object).call("record_daily_city_tax", city_id, c_tax_raw_b)
 	_record_market_tax_contribution(buyer_idx, quote["trade_amount_raw"])
 	var ev: Dictionary = _event_base(EVENT_MARKET_BUY, round_index, quote)
 	ev["city_account"] = _acct_ref(city_idx)
@@ -472,6 +476,10 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 		return {}
 	if not ledger.assert_conservation():
 		return {}
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var c_tax_raw_s: int = int(quote.get("city_tax_raw", 0))
+		if c_tax_raw_s > 0 and ledger.account_type_of(city_tax_idx) == Ledger.AccountType.CITY_TREASURY and (_polity_governance as Object).has_method("record_daily_city_tax"):
+			(_polity_governance as Object).call("record_daily_city_tax", city_id, c_tax_raw_s)
 	_record_market_tax_contribution(seller_idx, quote["trade_amount_raw"])
 	var events: Array = []
 	if not defer_accounting:

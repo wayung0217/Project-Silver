@@ -780,6 +780,49 @@ class SingleCitySimulation:
                 return base_mult * self._non_governor_workshop_land_rent_mult
         return base_mult
 
+    def merchant_base_land_rent_breakdown(self) -> dict[AccountId, tuple[int, int]]:
+        """回傳城內私家商號（PLAYER/TRADER）未套用差別地租乘數之 (工坊基礎日地租raw, 民宅基礎日地租raw)。"""
+        if not self._config.land_rent_enabled:
+            return {}
+        m_scale = self._config.money_scale
+        std_beds = self._config.housing_standard_beds
+        h_counts: dict[AccountId, dict[str, tuple[int, int]]] = {}
+        for b in self._housing_buildings:
+            if b.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+                continue
+            zr = _resolve_housing_zone_ring(b, self._config.housing_zone_scores)
+            om = h_counts.setdefault(b.owner_account, {})
+            prev_cnt, prev_beds = om.get(zr, (0, 0))
+            om[zr] = (prev_cnt + 1, prev_beds + b.beds)
+        w_raw: dict[AccountId, int] = {}
+        for ws in self._workshops:
+            if ws.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+                continue
+            unit_raw = Money.from_fraction(
+                self._config.workshop_land_rent_by_tier.get(ws.tier, Fraction(0)),
+                m_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+            w_raw[ws.owner_account] = w_raw.get(ws.owner_account, 0) + unit_raw
+        h_raw: dict[AccountId, int] = {}
+        for owner, om in h_counts.items():
+            total_h = 0
+            for zr, (b_cnt, b_beds) in sorted(om.items()):
+                equiv_units = (
+                    Fraction(b_beds, std_beds)
+                    if std_beds is not None and std_beds > 0
+                    else Fraction(b_cnt, 1)
+                )
+                unit_rent = self._config.housing_land_rent_by_zone.get(zr, Fraction(0))
+                total_h += Money.from_fraction(
+                    equiv_units * unit_rent,
+                    m_scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                ).raw
+            h_raw[owner] = total_h
+        owners = set(w_raw.keys()) | set(h_raw.keys())
+        return {o: (w_raw.get(o, 0), h_raw.get(o, 0)) for o in owners}
+
     def record_official_procurement_consumed(self, good_id: str, qty_raw: int) -> None:
         """記錄當日官府採辦直購消耗量（raw），供日終全球貨物守恆核對。"""
         if qty_raw > 0:
@@ -1555,6 +1598,13 @@ class SingleCitySimulation:
             for lr_rec in settlement_report.land_rent_records:
                 paid_raw = lr_rec.housing_land_rent_raw + lr_rec.workshop_land_rent_raw
                 if paid_raw > 0:
+                    if (
+                        self._municipal_treasury_account.account_type is AccountType.CITY_TREASURY
+                        and hasattr(self._polity_governance, "record_daily_land_rent")
+                    ):
+                        self._polity_governance.record_daily_land_rent(
+                            self._city_id, paid_raw
+                        )
                     self._polity_governance.record_contribution(
                         self._city_id, lr_rec.owner_account, paid_raw, "land_rent"
                     )

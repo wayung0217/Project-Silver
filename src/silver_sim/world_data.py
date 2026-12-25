@@ -6071,13 +6071,52 @@ def build_world_from_data(
             tier_thresholds_points=tier_thresholds,
             tax_multiplier_by_tier=tax_mults,
             governor_local_tax_multiplier=parse_exact_fraction(
-                pg_raw.get("governor_local_tax_multiplier", "0.10"),
+                pg_raw.get("governor_local_tax_multiplier", "0.00"),
                 field_name="polity_governance.governor_local_tax_multiplier",
             ),
             land_rent_multiplier_by_tier=lr_mults,
             governor_local_land_rent_multiplier=parse_exact_fraction(
                 pg_raw.get("governor_local_land_rent_multiplier", "1.00"),
                 field_name="polity_governance.governor_local_land_rent_multiplier",
+            ),
+            governor_dividend_rate=parse_exact_fraction(
+                pg_raw.get("governor_dividend_rate", "0.12"),
+                field_name="polity_governance.governor_dividend_rate",
+            ),
+            governor_shipyard_fee_multiplier=parse_exact_fraction(
+                pg_raw.get("governor_shipyard_fee_multiplier", "0.85"),
+                field_name="polity_governance.governor_shipyard_fee_multiplier",
+            ),
+            governor_self_land_rent_multiplier=parse_exact_fraction(
+                pg_raw.get("governor_self_land_rent_multiplier", "0.50"),
+                field_name="polity_governance.governor_self_land_rent_multiplier",
+            ),
+            governor_tariff_options=tuple(
+                sorted(
+                    parse_exact_fraction(
+                        v, field_name=f"polity_governance.governor_tariff_options[{i}]"
+                    )
+                    for i, v in enumerate(
+                        pg_raw.get("governor_tariff_options")
+                        or ["0.01", "0.02", "0.04"]
+                    )
+                )
+            ),
+            governor_workshop_land_rent_options=tuple(
+                sorted(
+                    parse_exact_fraction(
+                        v,
+                        field_name=f"polity_governance.governor_workshop_land_rent_options[{i}]",
+                    )
+                    for i, v in enumerate(
+                        pg_raw.get("governor_workshop_land_rent_options")
+                        or ["0.80", "1.00", "3.00"]
+                    )
+                )
+            ),
+            governor_policy_review_interval_days=parse_strict_int(
+                pg_raw.get("governor_policy_review_interval_days", 15),
+                field_name="polity_governance.governor_policy_review_interval_days",
             ),
             contribution_weights=c_weights,
             min_tier_for_warehouse=parse_strict_int(
@@ -6105,7 +6144,7 @@ def build_world_from_data(
                 field_name="polity_governance.contribution_decay_ratio",
             ),
             ai_governor_upgrade_safety_mult=parse_exact_fraction(
-                pg_raw.get("ai_governor_upgrade_safety_mult", "2.00"),
+                pg_raw.get("ai_governor_upgrade_safety_mult", "1.25"),
                 field_name="polity_governance.ai_governor_upgrade_safety_mult",
             ),
             require_player_warehouse_for_governor=parse_strict_bool(

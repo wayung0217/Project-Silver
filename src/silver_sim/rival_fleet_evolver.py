@@ -625,8 +625,20 @@ class RivalFleetEvolver:
                 else:
                     from silver_sim.harbor_lighterage import HarborDepth
                     h_depth = HarborDepth.DEEP
+                pg_q = getattr(world, "polity_governance", None)
+                gov_prio, fee_mult = (
+                    pg_q.governor_shipyard_terms(pid, acct)
+                    if pg_q is not None and pg_q.enabled
+                    else (False, Fraction(1, 1))
+                )
                 try:
-                    q = sb.quote_order(port_id=pid, ship_type_id=st_id, harbor_depth=h_depth)
+                    q = sb.quote_order(
+                        port_id=pid,
+                        ship_type_id=st_id,
+                        harbor_depth=h_depth,
+                        is_governor_priority=gov_prio,
+                        cash_fee_multiplier=fee_mult,
+                    )
                 except Exception:
                     continue
                 if not q.eligible:
@@ -740,6 +752,12 @@ class RivalFleetEvolver:
             if pick_a is None:
                 return False, cash_frac, budget_frac
             port_id, st_id = pick_a
+            pg_a = getattr(world, "polity_governance", None)
+            gov_prio_a, fee_mult_a = (
+                pg_a.governor_shipyard_terms(port_id, acct)
+                if pg_a is not None and pg_a.enabled
+                else (False, Fraction(1, 1))
+            )
             try:
                 sb.place_order(
                     world=world,
@@ -750,6 +768,8 @@ class RivalFleetEvolver:
                     approved_day=day_index,
                     enforce_concurrent_limits=True,
                     max_ships_per_fleet=self._config.max_ships_per_fleet,
+                    is_governor_priority=gov_prio_a,
+                    cash_fee_multiplier=fee_mult_a,
                 )
                 self._orders_placed_by_type[st_id] = (
                     self._orders_placed_by_type.get(st_id, 0) + 1
@@ -835,6 +855,12 @@ class RivalFleetEvolver:
                 )
                 if pick_b is not None:
                     port_id, st_id = pick_b
+                    pg_b = getattr(world, "polity_governance", None)
+                    gov_prio_b, fee_mult_b = (
+                        pg_b.governor_shipyard_terms(port_id, acct)
+                        if pg_b is not None and pg_b.enabled
+                        else (False, Fraction(1, 1))
+                    )
                     try:
                         sb.place_order(
                             world=world,
@@ -845,6 +871,8 @@ class RivalFleetEvolver:
                             approved_day=day_index,
                             enforce_concurrent_limits=True,
                             max_ships_per_fleet=self._config.max_ships_per_fleet,
+                            is_governor_priority=gov_prio_b,
+                            cash_fee_multiplier=fee_mult_b,
                         )
                         self._orders_placed_by_type[st_id] = (
                             self._orders_placed_by_type.get(st_id, 0) + 1

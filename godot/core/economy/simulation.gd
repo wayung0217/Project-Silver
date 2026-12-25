@@ -1316,6 +1316,74 @@ func _effective_workshop_land_rent_multiplier(owner_ref: Array) -> Array:
 			return BigFrac.mul(base_mult, _non_governor_workshop_land_rent_mult)
 	return base_mult
 
+func merchant_base_land_rent_breakdown() -> Dictionary:
+	if not bool(_config.get("land_rent_enabled", false)):
+		return {}
+	var m_scale: int = int(_config["money_scale"])
+	var std_beds: Variant = _config.get("housing_standard_beds", null)
+	var z_scores: Dictionary = _config["housing_zone_scores"]
+	var h_lr_map: Dictionary = _config["housing_land_rent_by_zone"]
+	var w_lr_map: Dictionary = _config["workshop_land_rent_by_tier"]
+	var big_zero: Array = BigFrac.zero()
+	var player_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var out: Dictionary = {}
+	var h_counts: Dictionary = {}
+	for hb_v in _housing_buildings:
+		var hb: HousingBuildingSpec = hb_v
+		var bt: String = String(hb.owner_account[ACCT_TYPE_POS])
+		if bt != player_str and bt != trader_str:
+			continue
+		var ak: String = _acct_key_str(hb.owner_account)
+		if not out.has(ak):
+			out[ak] = {"account": _copy_acct(hb.owner_account), "ws_base_raw": 0, "housing_base_raw": 0, "ws_count": 0}
+		var zr: String = resolve_housing_zone_ring(hb, z_scores)
+		if not h_counts.has(ak):
+			h_counts[ak] = {}
+		var om: Dictionary = h_counts[ak]
+		var prev_cb: Array = om.get(zr, [0, 0])
+		om[zr] = [int(prev_cb[0]) + 1, int(prev_cb[1]) + hb.beds]
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		var wt: String = String(ws.owner_account[ACCT_TYPE_POS])
+		if wt != player_str and wt != trader_str:
+			continue
+		var wak: String = _acct_key_str(ws.owner_account)
+		if not out.has(wak):
+			out[wak] = {"account": _copy_acct(ws.owner_account), "ws_base_raw": 0, "housing_base_raw": 0, "ws_count": 0}
+		var unit_raw: int = Pricing.big_frac_to_money_raw(
+			w_lr_map.get(ws.tier, big_zero) as Array,
+			m_scale,
+			FixedPoint.MoneyRounding.CITY_RECEIVES
+		)
+		var entry_w: Dictionary = out[wak]
+		entry_w["ws_base_raw"] = int(entry_w["ws_base_raw"]) + unit_raw
+		entry_w["ws_count"] = int(entry_w["ws_count"]) + 1
+	for ak_v in h_counts:
+		var ak2: String = String(ak_v)
+		var om2: Dictionary = h_counts[ak2]
+		var zkeys: Array = om2.keys()
+		zkeys.sort()
+		var total_h: int = 0
+		for zr2_v in zkeys:
+			var zr2: String = String(zr2_v)
+			var cb: Array = om2[zr2]
+			var b_cnt: int = int(cb[0])
+			var b_beds: int = int(cb[1])
+			var equiv_units: Array = (
+				BigFrac.make_ints(b_beds, int(std_beds))
+				if std_beds != null and int(std_beds) > 0
+				else BigFrac.from_int(b_cnt)
+			)
+			total_h += Pricing.big_frac_to_money_raw(
+				BigFrac.mul(equiv_units, h_lr_map.get(zr2, big_zero) as Array),
+				m_scale,
+				FixedPoint.MoneyRounding.CITY_RECEIVES
+			)
+		var entry_h: Dictionary = out[ak2]
+		entry_h["housing_base_raw"] = total_h
+	return out
+
 func municipal_treasury_account() -> Array:
 	return _copy_acct(_municipal_treasury_account)
 
@@ -2386,10 +2454,13 @@ func advance_day_steps_1_to_8() -> Dictionary:
 	_last_resident_consumption_satisfied = snap_sat
 	_record_rolling_profit_history(locked_prices, settlement_report)
 	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var is_treas_lr: bool = String(_municipal_treasury_account[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
 		for lr_rec_v in settlement_report.get("land_rent_records", []):
 			var lr_rec: Dictionary = lr_rec_v
 			var paid_raw: int = int(lr_rec.get("housing_land_rent_raw", 0)) + int(lr_rec.get("workshop_land_rent_raw", 0))
 			if paid_raw > 0:
+				if is_treas_lr and (_polity_governance as Object).has_method("record_daily_land_rent"):
+					(_polity_governance as Object).call("record_daily_land_rent", _city_id, paid_raw)
 				(_polity_governance as Object).call("record_contribution", _city_id, lr_rec["owner_account"], paid_raw, "land_rent")
 
 	if _accounting_engine != null:

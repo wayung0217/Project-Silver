@@ -110,8 +110,8 @@ def test_governor_appointment_decay_and_isolated_public_project() -> None:
     assert nb_rec.appointed_governor == player
     assert pg.governor_of_city("ningbo") == player
     assert nb.governor_account == player
-    # 主政單港享 1 折商稅（0.10），同圈他港維持 3 折（0.30）
-    assert pg.tax_multiplier("ningbo", player) == Fraction(1, 10)
+    # 主政單港享 0% 免商稅（0.00），同圈他港維持 3 折（0.30）
+    assert pg.tax_multiplier("ningbo", player) == Fraction(0, 1)
     assert pg.tax_multiplier("hongkong", player) == Fraction(3, 10)
     # 貢獻衰減 0.50
     assert pg.port_contribution_raw(player, "ningbo") == before_decay // 2

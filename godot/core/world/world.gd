@@ -1356,12 +1356,20 @@ func inspect_shipyard(city_id: String) -> Dictionary:
 	return {"ok": true, "snapshot": snap}
 
 
-func quote_shipbuilding_order(city_id: String, ship_type_id: String) -> Dictionary:
+func quote_shipbuilding_order(city_id: String, ship_type_id: String, buyer_account: Variant = null) -> Dictionary:
 	if _shipbuilding_manager == null:
 		return _fail_res(ERR_RUNTIME)
 	Int128Math.clear_error()
 	var depth: String = _harbor_lighterage_manager.harbor_depth_of(city_id) if _harbor_lighterage_manager != null else HarborLighterage.DEPTH_DEEP
-	var quote: Dictionary = _shipbuilding_manager.quote_order(city_id, ship_type_id, depth)
+	var gov_prio: bool = false
+	var fee_mult: Variant = null
+	if buyer_account != null and _polity_governance != null and _polity_governance.enabled():
+		var acct_q: Array = _normalize_acct_ref(buyer_account)
+		if not acct_q.is_empty():
+			var terms_q: Dictionary = _polity_governance.call("governor_shipyard_terms", city_id, acct_q) as Dictionary
+			gov_prio = bool(terms_q.get("is_governor_priority", false))
+			fee_mult = terms_q.get("cash_fee_multiplier", null)
+	var quote: Dictionary = _shipbuilding_manager.quote_order(city_id, ship_type_id, depth, gov_prio, fee_mult)
 	if quote.is_empty():
 		return _fail_from_state()
 	return {"ok": true, "quote": quote}
@@ -1379,8 +1387,14 @@ func player_order_ship(
 	if _shipbuilding_manager == null:
 		return _fail_res(ERR_RUNTIME)
 	_sync_world_ctx_clock()
+	var gov_prio: bool = false
+	var fee_mult: Variant = null
+	if _polity_governance != null and _polity_governance.enabled():
+		var terms: Dictionary = _polity_governance.call("governor_shipyard_terms", port_id, acct) as Dictionary
+		gov_prio = bool(terms.get("is_governor_priority", false))
+		fee_mult = terms.get("cash_fee_multiplier", null)
 	var res: Dictionary = _shipbuilding_manager.place_order(
-		_world_ctx, port_id, acct, ship_type_id, target_fleet_id, null, false, null
+		_world_ctx, port_id, acct, ship_type_id, target_fleet_id, null, false, null, gov_prio, fee_mult
 	)
 	if not res.get("ok", false):
 		return res
@@ -1388,6 +1402,30 @@ func player_order_ship(
 	if not acc_r.get("ok", false):
 		return acc_r
 	return res
+
+
+func set_governor_port_policy(
+		actor_account: Variant,
+		city_id: String,
+		tariff_rate: Variant,
+		non_gov_workshop_land_rent_mult: Variant,
+		day_index: Variant = null) -> Dictionary:
+	if _polity_governance == null or not _polity_governance.enabled():
+		return _fail_res(ERR_VALUE)
+	var acct: Array = _normalize_acct_ref(actor_account)
+	if acct.is_empty():
+		return _fail_res(ERR_TYPE)
+	var cur_day: int = current_day() if day_index == null else int(day_index)
+	_sync_world_ctx_clock()
+	return _polity_governance.call(
+		"set_governor_port_policy",
+		_world_ctx,
+		acct,
+		city_id,
+		tariff_rate,
+		non_gov_workshop_land_rent_mult,
+		cur_day
+	) as Dictionary
 
 
 func player_cancel_shipbuilding_order(player_account: Variant, order_id: String) -> Dictionary:
@@ -3426,6 +3464,7 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 	if _polity_governance != null and _polity_governance.enabled():
 		_polity_governance.advance_port_projects_day(_world_ctx, day_index)
 		_polity_governance.run_famine_accountability_check(_world_ctx, day_index)
+		_polity_governance.settle_daily_governor_dividends(_world_ctx, day_index)
 		_polity_governance.run_governor_review(_world_ctx, day_index)
 		_polity_governance.run_ai_governor_upgrades(_world_ctx, day_index)
 	if _official_procurement_engine != null and _official_procurement_engine.enabled():

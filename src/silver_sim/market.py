@@ -502,6 +502,16 @@ class CityMarket:
         if (
             self._polity_governance is not None
             and self._polity_governance.enabled
+            and quote.city_tax_amount.raw > 0
+            and self._city_tax_account.account_type is AccountType.CITY_TREASURY
+            and hasattr(self._polity_governance, "record_daily_city_tax")
+        ):
+            self._polity_governance.record_daily_city_tax(
+                self._city_id, quote.city_tax_amount.raw
+            )
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
             and quote.trade_amount.raw > 0
             and self.effective_trade_tax_rate(buyer_account) > 0
         ):
@@ -608,6 +618,16 @@ class CityMarket:
         )
 
         self._ledger.assert_conservation()
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and quote.city_tax_amount.raw > 0
+            and self._city_tax_account.account_type is AccountType.CITY_TREASURY
+            and hasattr(self._polity_governance, "record_daily_city_tax")
+        ):
+            self._polity_governance.record_daily_city_tax(
+                self._city_id, quote.city_tax_amount.raw
+            )
         if (
             self._polity_governance is not None
             and self._polity_governance.enabled

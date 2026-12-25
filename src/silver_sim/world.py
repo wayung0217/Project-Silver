@@ -468,9 +468,13 @@ class MultiCityWorld:
         return self._shipbuilding_manager.inspect_shipyard(city_id, harbor_depth=depth)
 
     def quote_shipbuilding_order(
-        self, city_id: str, ship_type_id: str
+        self,
+        city_id: str,
+        ship_type_id: str,
+        *,
+        buyer_account: AccountId | None = None,
     ) -> ShipbuildingQuote:
-        """試算於指定港口造指定船型之預付總價、工期、實體建材與軍械外包明細。"""
+        """試算於指定港口造指定船型之預付總價、工期、實體建材與軍械外包明細（商首自動享 85 折與插隊）。"""
         if self._shipbuilding_manager is None:
             raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
         depth = (
@@ -478,8 +482,19 @@ class MultiCityWorld:
             if self._harbor_lighterage_manager is not None
             else HarborDepth.DEEP
         )
+        gov_prio, fee_mult = (
+            self._polity_governance.governor_shipyard_terms(city_id, buyer_account)
+            if buyer_account is not None
+            and self._polity_governance is not None
+            and self._polity_governance.enabled
+            else (False, Fraction(1, 1))
+        )
         return self._shipbuilding_manager.quote_order(
-            city_id, ship_type_id, harbor_depth=depth
+            city_id,
+            ship_type_id,
+            harbor_depth=depth,
+            is_governor_priority=gov_prio,
+            cash_fee_multiplier=fee_mult,
         )
 
     def player_order_ship(
@@ -497,6 +512,11 @@ class MultiCityWorld:
             )
         if self._shipbuilding_manager is None:
             raise RuntimeError("ShipbuildingManager is not configured on MultiCityWorld")
+        gov_prio, fee_mult = (
+            self._polity_governance.governor_shipyard_terms(port_id, player_account)
+            if self._polity_governance is not None and self._polity_governance.enabled
+            else (False, Fraction(1, 1))
+        )
         return self._shipbuilding_manager.place_order(
             world=self,
             port_id=port_id,
@@ -504,6 +524,30 @@ class MultiCityWorld:
             ship_type_id=ship_type_id,
             target_fleet_id=target_fleet_id,
             enforce_concurrent_limits=False,
+            is_governor_priority=gov_prio,
+            cash_fee_multiplier=fee_mult,
+        )
+
+    def set_governor_port_policy(
+        self,
+        *,
+        actor_account: AccountId,
+        city_id: str,
+        tariff_rate: Fraction,
+        non_gov_workshop_land_rent_mult: Fraction,
+        day_index: int | None = None,
+    ) -> dict[str, object]:
+        """在任商首切換轄港外商關稅與外商工坊行規地租。"""
+        if self._polity_governance is None or not self._polity_governance.enabled:
+            raise ValueError("Polity governance is disabled")
+        cur_day = self.current_day if day_index is None else day_index
+        return self._polity_governance.set_governor_port_policy(
+            self,
+            actor_account,
+            city_id,
+            tariff_rate,
+            non_gov_workshop_land_rent_mult,
+            cur_day,
         )
 
     def player_cancel_shipbuilding_order(
@@ -1534,6 +1578,7 @@ class MultiCityWorld:
         if self._polity_governance is not None and self._polity_governance.enabled:
             self._polity_governance.advance_port_projects_day(self, day_index)
             self._polity_governance.run_famine_accountability_check(self, day_index)
+            self._polity_governance.settle_daily_governor_dividends(self, day_index)
             self._polity_governance.run_governor_review(self, day_index)
             self._polity_governance.run_ai_governor_upgrades(self, day_index)
         if (

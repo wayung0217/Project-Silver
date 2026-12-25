@@ -486,7 +486,14 @@ func _choose_best_ship_and_port(
 				continue
 			var hl = world.harbor_lighterage_manager()
 			var h_depth: String = String(hl.harbor_depth_of(pid)) if hl != null else "deep"
-			var q: Dictionary = sb.quote_order(pid, st_id, h_depth)
+			var pg_q: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+			var gov_prio_q: bool = false
+			var fee_mult_q: Variant = null
+			if pg_q != null and bool(pg_q.call("enabled")):
+				var terms_q: Dictionary = pg_q.call("governor_shipyard_terms", pid, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER], trader_id]) as Dictionary
+				gov_prio_q = bool(terms_q.get("is_governor_priority", false))
+				fee_mult_q = terms_q.get("cash_fee_multiplier", null)
+			var q: Dictionary = sb.quote_order(pid, st_id, h_depth, gov_prio_q, fee_mult_q)
 			if q.is_empty() or not bool(q.get("eligible", false)):
 				continue
 			var score: int = 0
@@ -612,7 +619,15 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 			var hp_shallow: bool = hl_b != null and not hp.is_empty() and String(hl_b.harbor_depth_of(hp)) == "shallow"
 			var pick_b: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, hp_shallow, null, budget_bf, day_index)
 			if not pick_b.is_empty():
-				var po_b: Dictionary = sb.place_order(world_ctx, String(pick_b["port_id"]), acct_ref, String(pick_b["ship_type_id"]), null, day_index, true, _max_ships_per_fleet)
+				var port_b: String = String(pick_b["port_id"])
+				var pg_b: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+				var gov_prio_b: bool = false
+				var fee_mult_b: Variant = null
+				if pg_b != null and bool(pg_b.call("enabled")):
+					var terms_b: Dictionary = pg_b.call("governor_shipyard_terms", port_b, acct_ref) as Dictionary
+					gov_prio_b = bool(terms_b.get("is_governor_priority", false))
+					fee_mult_b = terms_b.get("cash_fee_multiplier", null)
+				var po_b: Dictionary = sb.place_order(world_ctx, port_b, acct_ref, String(pick_b["ship_type_id"]), null, day_index, true, _max_ships_per_fleet, gov_prio_b, fee_mult_b)
 				if bool(po_b.get("ok", false)):
 					if world.has_method("_consume_accounting_events"):
 						world._consume_accounting_events(po_b.get("accounting_events", []))
@@ -752,7 +767,15 @@ func _try_place_track_a(
 	var pick_a: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, has_shallow, min_spd, budget_bf, day_index)
 	if pick_a.is_empty():
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
-	var po_a: Dictionary = sb.place_order(world_ctx, String(pick_a["port_id"]), acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, _max_ships_per_fleet)
+	var port_a: String = String(pick_a["port_id"])
+	var pg_a: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+	var gov_prio_a: bool = false
+	var fee_mult_a: Variant = null
+	if pg_a != null and bool(pg_a.call("enabled")):
+		var terms_a: Dictionary = pg_a.call("governor_shipyard_terms", port_a, acct_ref) as Dictionary
+		gov_prio_a = bool(terms_a.get("is_governor_priority", false))
+		fee_mult_a = terms_a.get("cash_fee_multiplier", null)
+	var po_a: Dictionary = sb.place_order(world_ctx, port_a, acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, _max_ships_per_fleet, gov_prio_a, fee_mult_a)
 	if not bool(po_a.get("ok", false)):
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
 	if world.has_method("_consume_accounting_events"):

@@ -76,7 +76,7 @@ class PolityGovernanceConfig:
     standing_points_divisor_taels: Fraction = Fraction(10, 1)
     starting_home_circle_tier: int = 1
     tier_thresholds_points: Mapping[int, int] = field(
-        default_factory=lambda: {0: 0, 1: 50, 2: 350, 3: 1200}
+        default_factory=lambda: {0: 0, 1: 50, 2: 350, 3: 700}
     )
     tax_multiplier_by_tier: Mapping[int, Fraction] = field(
         default_factory=lambda: {
@@ -86,7 +86,7 @@ class PolityGovernanceConfig:
             3: Fraction(3, 10),
         }
     )
-    governor_local_tax_multiplier: Fraction = Fraction(1, 10)
+    governor_local_tax_multiplier: Fraction = Fraction(0, 1)
     land_rent_multiplier_by_tier: Mapping[int, Fraction] = field(
         default_factory=lambda: {
             0: Fraction(1, 1),
@@ -96,6 +96,20 @@ class PolityGovernanceConfig:
         }
     )
     governor_local_land_rent_multiplier: Fraction = Fraction(1, 1)
+    governor_dividend_rate: Fraction = Fraction(3, 25)
+    governor_shipyard_fee_multiplier: Fraction = Fraction(17, 20)
+    governor_self_land_rent_multiplier: Fraction = Fraction(1, 2)
+    governor_tariff_options: tuple[Fraction, ...] = (
+        Fraction(1, 100),
+        Fraction(1, 50),
+        Fraction(1, 25),
+    )
+    governor_workshop_land_rent_options: tuple[Fraction, ...] = (
+        Fraction(4, 5),
+        Fraction(1, 1),
+        Fraction(3, 1),
+    )
+    governor_policy_review_interval_days: int = 15
     contribution_weights: Mapping[str, Fraction] = field(
         default_factory=lambda: {
             "market_trade": Fraction(1, 1),
@@ -111,7 +125,7 @@ class PolityGovernanceConfig:
     min_tier_for_governor: int = 3
     governor_review_interval_days: int = 180
     contribution_decay_ratio: Fraction = Fraction(1, 2)
-    ai_governor_upgrade_safety_mult: Fraction = Fraction(2, 1)
+    ai_governor_upgrade_safety_mult: Fraction = Fraction(5, 4)
     require_player_warehouse_for_governor: bool = True
     port_project_buy_order_priority_rank: int = 2
     port_project_buy_order_price_multiplier: Fraction = Fraction(6, 5)
@@ -147,6 +161,36 @@ class PolityGovernanceSystem:
         city_governor_title: Mapping[str, str] | None = None,
         city_base_tax_rate: Mapping[str, Fraction] | None = None,
     ) -> None:
+        if config.governor_dividend_rate < 0 or config.governor_dividend_rate > 1:
+            raise ValueError(
+                f"governor_dividend_rate must be in [0, 1], got {config.governor_dividend_rate}"
+            )
+        if config.governor_shipyard_fee_multiplier <= 0:
+            raise ValueError(
+                f"governor_shipyard_fee_multiplier must be > 0, got {config.governor_shipyard_fee_multiplier}"
+            )
+        if config.governor_self_land_rent_multiplier < 0:
+            raise ValueError(
+                f"governor_self_land_rent_multiplier must be >= 0, got {config.governor_self_land_rent_multiplier}"
+            )
+        if not config.governor_tariff_options:
+            raise ValueError("governor_tariff_options must be non-empty")
+        for opt in config.governor_tariff_options:
+            if opt < 0 or opt > Fraction(1, 5):
+                raise ValueError(
+                    f"governor_tariff_options entry must be in [0, 1/5], got {opt}"
+                )
+        if not config.governor_workshop_land_rent_options:
+            raise ValueError("governor_workshop_land_rent_options must be non-empty")
+        for opt in config.governor_workshop_land_rent_options:
+            if opt < 0:
+                raise ValueError(
+                    f"governor_workshop_land_rent_options entry must be >= 0, got {opt}"
+                )
+        if config.governor_policy_review_interval_days < 1:
+            raise ValueError(
+                f"governor_policy_review_interval_days must be >= 1, got {config.governor_policy_review_interval_days}"
+            )
         self._config = config
         self._money_scale = money_scale
         self._qty_scale = qty_scale
@@ -175,6 +219,15 @@ class PolityGovernanceSystem:
         self._active_port_projects: dict[str, ActivePortProject] = {}
         self._completed_port_projects: dict[str, list[ActivePortProject]] = {}
         self._port_project_seq: int = 0
+        # G28：每日公庫商稅／地租、商首分紅與政令冷卻
+        self._today_city_tax_raw: dict[str, int] = {}
+        self._today_land_rent_raw: dict[str, int] = {}
+        self._governor_term_dividend_raw: dict[str, int] = {}
+        self._city_total_dividend_raw: dict[str, int] = {}
+        self._city_last_day_dividend_raw: dict[str, int] = {}
+        self._account_total_dividend_raw: dict[AccountId, int] = {}
+        self._last_policy_change_day: dict[str, int] = {}
+        self._policy_cooldown_exempt: dict[str, bool] = {}
 
     @property
     def config(self) -> PolityGovernanceConfig:
@@ -492,6 +545,179 @@ class PolityGovernanceSystem:
         rows.sort(key=lambda r: (-r[1], r[0].account_type.value, r[0].entity_id))
         return tuple(rows)
 
+    def governor_shipyard_terms(
+        self, city_id: str, buyer_account: AccountId | None
+    ) -> tuple[bool, Fraction]:
+        """回傳 (is_governor_priority, cash_fee_multiplier)：僅在任本港商首享插隊與折扣。"""
+        if not self._config.enabled or buyer_account is None:
+            return False, Fraction(1, 1)
+        incumbent = self._governors.get(city_id)
+        if incumbent is not None and incumbent == buyer_account:
+            return True, self._config.governor_shipyard_fee_multiplier
+        return False, Fraction(1, 1)
+
+    def record_daily_city_tax(self, city_id: str, amount_raw: int) -> None:
+        if not self._config.enabled or amount_raw <= 0:
+            return
+        self._today_city_tax_raw[city_id] = self._today_city_tax_raw.get(city_id, 0) + amount_raw
+
+    def record_daily_land_rent(self, city_id: str, amount_raw: int) -> None:
+        if not self._config.enabled or amount_raw <= 0:
+            return
+        self._today_land_rent_raw[city_id] = self._today_land_rent_raw.get(city_id, 0) + amount_raw
+
+    def governor_dividend_stats(
+        self, city_id: str, account_id: AccountId | None = None
+    ) -> dict[str, int]:
+        return {
+            "term_dividend_raw": self._governor_term_dividend_raw.get(city_id, 0),
+            "city_total_dividend_raw": self._city_total_dividend_raw.get(city_id, 0),
+            "last_day_dividend_raw": self._city_last_day_dividend_raw.get(city_id, 0),
+            "account_total_dividend_raw": (
+                self._account_total_dividend_raw.get(account_id, 0)
+                if account_id is not None
+                else 0
+            ),
+        }
+
+    def policy_cooldown_remaining_days(self, city_id: str, current_day: int) -> int:
+        if self._policy_cooldown_exempt.get(city_id, False):
+            return 0
+        last_day = self._last_policy_change_day.get(city_id)
+        if last_day is None:
+            return 0
+        interval = max(1, self._config.governor_policy_review_interval_days)
+        elapsed = current_day - last_day
+        return max(0, interval - elapsed)
+
+    def set_governor_port_policy(
+        self,
+        world: MultiCityWorld,
+        actor_account: AccountId,
+        city_id: str,
+        tariff_rate: Fraction,
+        non_gov_workshop_land_rent_mult: Fraction,
+        current_day: int,
+    ) -> dict[str, object]:
+        """玩家與 AI 共用之商首轄港關稅與差別行規地租施政入口。"""
+        if not self._config.enabled:
+            raise ValueError("Polity governance is disabled")
+        incumbent = self._governors.get(city_id)
+        if incumbent is None or incumbent != actor_account:
+            raise PermissionError(
+                f"Account {actor_account} is not incumbent governor of {city_id!r}"
+            )
+        if tariff_rate not in self._config.governor_tariff_options:
+            raise ValueError(
+                f"tariff_rate {tariff_rate} not in allowed options {self._config.governor_tariff_options}"
+            )
+        if non_gov_workshop_land_rent_mult not in self._config.governor_workshop_land_rent_options:
+            raise ValueError(
+                f"non_gov_workshop_land_rent_mult {non_gov_workshop_land_rent_mult} "
+                f"not in allowed options {self._config.governor_workshop_land_rent_options}"
+            )
+        cd_rem = self.policy_cooldown_remaining_days(city_id, current_day)
+        if cd_rem > 0:
+            raise ValueError(
+                f"Governor policy cooldown active for {city_id!r}: {cd_rem} days remaining"
+            )
+        city = world.get_city(city_id)
+        city.market.set_trade_tax_rate(tariff_rate)
+        city.set_governor_land_rent_policy(
+            actor_account,
+            self._config.governor_self_land_rent_multiplier,
+            non_gov_workshop_land_rent_mult,
+        )
+        self._last_policy_change_day[city_id] = current_day
+        self._policy_cooldown_exempt[city_id] = False
+        return {
+            "city_id": city_id,
+            "actor_account": actor_account,
+            "tariff_rate": tariff_rate,
+            "non_gov_workshop_land_rent_mult": non_gov_workshop_land_rent_mult,
+            "governor_self_land_rent_mult": self._config.governor_self_land_rent_multiplier,
+            "day_index": current_day,
+        }
+
+    def settle_daily_governor_dividends(
+        self, world: MultiCityWorld, day_index: int
+    ) -> tuple[dict[str, object], ...]:
+        """特權①：每日結算轄港公庫當日實收商稅＋地租之 12% 商首分紅（受公庫安全底線截斷）。"""
+        if not self._config.enabled:
+            return ()
+        rate = self._config.governor_dividend_rate
+        op = getattr(world, "official_procurement_engine", None)
+        if op is not None and getattr(op, "enabled", False):
+            reserve_floor_raw = Money.from_fraction(
+                op.config.treasury_reserve_floor,
+                self._money_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+        else:
+            reserve_floor_raw = 0
+
+        payouts: list[dict[str, object]] = []
+        for city_id in world.list_city_ids():
+            tax_today = self._today_city_tax_raw.pop(city_id, 0)
+            rent_today = self._today_land_rent_raw.pop(city_id, 0)
+            self._city_last_day_dividend_raw[city_id] = 0
+            gov_acct = self._governors.get(city_id)
+            if (
+                gov_acct is None
+                or gov_acct.account_type not in (AccountType.PLAYER, AccountType.TRADER)
+                or rate <= 0
+            ):
+                continue
+            today_inflow_raw = tax_today + rent_today
+            if today_inflow_raw <= 0:
+                continue
+            city = world.get_city(city_id)
+            treasury = city.municipal_treasury_account
+            treasury_bal_raw = world.ledger.balance_of(treasury).raw
+            if treasury_bal_raw <= reserve_floor_raw:
+                continue
+            raw_div = (today_inflow_raw * rate.numerator) // rate.denominator
+            payout_raw = min(raw_div, treasury_bal_raw - reserve_floor_raw)
+            if payout_raw <= 0:
+                continue
+            world.ledger.transfer(
+                day_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.GOVERNOR_DIVIDEND,
+                    from_account=treasury,
+                    to_account=gov_acct,
+                    amount=Money(raw=payout_raw, scale=self._money_scale),
+                    nature=ExpenseNature.PASSIVE,
+                    memo=f"governor_dividend:{city_id}:d{day_index}",
+                ),
+            )
+            if world.accounting_engine is not None:
+                world.accounting_engine.record_governor_dividend(
+                    treasury_account=treasury,
+                    governor_account=gov_acct,
+                    amount_raw=payout_raw,
+                )
+            self._governor_term_dividend_raw[city_id] = (
+                self._governor_term_dividend_raw.get(city_id, 0) + payout_raw
+            )
+            self._city_total_dividend_raw[city_id] = (
+                self._city_total_dividend_raw.get(city_id, 0) + payout_raw
+            )
+            self._city_last_day_dividend_raw[city_id] = payout_raw
+            self._account_total_dividend_raw[gov_acct] = (
+                self._account_total_dividend_raw.get(gov_acct, 0) + payout_raw
+            )
+            payouts.append(
+                {
+                    "day_index": day_index,
+                    "city_id": city_id,
+                    "governor_account": gov_acct,
+                    "today_inflow_raw": today_inflow_raw,
+                    "payout_raw": payout_raw,
+                }
+            )
+        return tuple(payouts)
+
     def run_governor_review(
         self,
         world: MultiCityWorld,
@@ -515,7 +741,23 @@ class PolityGovernanceSystem:
             else:
                 winner, win_score = None, 0
             self._governors[city_id] = winner
-            world.get_city(city_id).set_governor_account(winner)
+            city = world.get_city(city_id)
+            if winner is None:
+                base_tax = self._city_base_tax_rate.get(city_id, city.market.trade_tax_rate)
+                city.market.set_trade_tax_rate(base_tax)
+                city.set_governor_land_rent_policy(None, Fraction(1, 1), Fraction(1, 1))
+                self._governor_term_dividend_raw[city_id] = 0
+                self._last_policy_change_day.pop(city_id, None)
+                self._policy_cooldown_exempt[city_id] = False
+            else:
+                city.set_governor_land_rent_policy(
+                    winner,
+                    self._config.governor_self_land_rent_multiplier,
+                    city.non_governor_workshop_land_rent_mult,
+                )
+                if winner != prev_gov:
+                    self._governor_term_dividend_raw[city_id] = 0
+                    self._policy_cooldown_exempt[city_id] = True
             rec = GovernorReviewRecord(
                 day_index=day_index,
                 city_id=city_id,
@@ -753,37 +995,55 @@ class PolityGovernanceSystem:
         return tuple(finished)
 
     def run_ai_governor_upgrades(self, world: MultiCityWorld, day_index: int) -> tuple[ActivePortProject, ...]:
-        """AI 受封商首僅在公庫高於升級成本 2.0 倍安全線時，按確定性規則推進船廠升級／疏浚。"""
+        """AI 受封商首在公庫達升級成本 safety_mult 倍安全線時，按「疏浚 → 船塢 → 城牆」順序立項。"""
         if not self._config.enabled:
             return ()
         started: list[ActivePortProject] = []
         safety_mult = self._config.ai_governor_upgrade_safety_mult
         sb_mgr = world.shipbuilding_manager
         lt_mgr = world.harbor_lighterage_manager
+        priority_order = (
+            "harbor_dredge",
+            "shipyard_to_medium",
+            "shipyard_to_large",
+            "wall_to_inner",
+            "wall_to_outer",
+        )
         for cid in world.list_city_ids():
             gov = self._governors.get(cid)
             if gov is None or gov.account_type is not AccountType.TRADER:
                 continue
             if cid in self._active_port_projects:
                 continue
-            treasury_raw = world.ledger.balance_of(world.get_city(cid).municipal_treasury_account).raw
+            city = world.get_city(cid)
+            treasury_raw = world.ledger.balance_of(city.municipal_treasury_account).raw
+            pop = sum(city.populations.values())
+            cur_tier = sb_mgr.facility_of(cid).tier.value if sb_mgr is not None else None
+            cur_depth = lt_mgr.harbor_depth_of(cid).value if lt_mgr is not None else None
+            cur_ws = world.city_wall_stage_of(cid) if hasattr(world, "city_wall_stage_of") else None
             candidate_pid: str | None = None
-            if sb_mgr is not None and lt_mgr is not None:
-                cur_tier = sb_mgr.facility_of(cid).tier.value
-                cur_depth = lt_mgr.harbor_depth_of(cid).value
-                if cur_tier == "small" and "shipyard_to_medium" in self._config.port_projects:
-                    candidate_pid = "shipyard_to_medium"
-                elif cur_tier == "medium" and cur_depth == "shallow" and "harbor_dredge" in self._config.port_projects:
-                    candidate_pid = "harbor_dredge"
-                elif cur_tier == "medium" and cur_depth == "deep" and "shipyard_to_large" in self._config.port_projects:
-                    candidate_pid = "shipyard_to_large"
+            for pid in priority_order:
+                spec_c = self._config.port_projects.get(pid)
+                if spec_c is None:
+                    continue
+                if spec_c.required_current_shipyard_tier is not None and cur_tier != spec_c.required_current_shipyard_tier:
+                    continue
+                if spec_c.require_deep_harbor and cur_depth != HarborDepth.DEEP.value:
+                    continue
+                if spec_c.required_current_harbor_depth is not None and cur_depth != spec_c.required_current_harbor_depth:
+                    continue
+                if spec_c.required_current_wall_stage is not None and cur_ws != spec_c.required_current_wall_stage:
+                    continue
+                if spec_c.min_population > 0 and pop < spec_c.min_population:
+                    continue
+                candidate_pid = pid
+                break
             if candidate_pid is None:
                 continue
             spec = self._config.port_projects[candidate_pid]
             fee_raw = Money.from_fraction(
                 spec.cash_fee, self._money_scale, rounding=MoneyRounding.CITY_RECEIVES
             ).raw
-            # 公庫安全線：>= 2.0x cash_fee
             required_bal_raw = (fee_raw * safety_mult.numerator) // safety_mult.denominator
             if treasury_raw >= required_bal_raw:
                 started.append(
