@@ -1012,10 +1012,16 @@ static func fleet_sell_to_market(
 static func _validate_player_warehouse_transfer(fleet: FleetInstance, warehouse: Warehouse) -> bool:
 	if not _ensure_docked_at_port(fleet, warehouse.city_id):
 		return false
-	if fleet.owner_account_ref[ACCT_TYPE_POS] != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+	var acct_type_str: String = String(fleet.owner_account_ref[ACCT_TYPE_POS])
+	var expected_wh_type: int = -1
+	if acct_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		expected_wh_type = Warehouse.OwnerType.PLAYER
+	elif acct_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+		expected_wh_type = Warehouse.OwnerType.TRADER
+	if expected_wh_type < 0:
 		Int128Math._fail(ERR_OWNERSHIP)
 		return false
-	if warehouse.owner_type != Warehouse.OwnerType.PLAYER:
+	if warehouse.owner_type != expected_wh_type:
 		Int128Math._fail(ERR_OWNERSHIP)
 		return false
 	if warehouse.owner_id != fleet.owner_account_ref[ACCT_ENTITY_POS]:

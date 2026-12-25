@@ -75,10 +75,11 @@ class PortBuyOrder:
             AccountType.CITY_TREASURY,
             AccountType.GOV,
             AccountType.PLAYER,
+            AccountType.TRADER,
             AccountType.DOCKYARD,
         ):
             raise ValueError(
-                "PortBuyOrder.owner_account must be CITY, CITY_LORD, CITY_TREASURY, GOV, PLAYER, or DOCKYARD, "
+                "PortBuyOrder.owner_account must be CITY, CITY_LORD, CITY_TREASURY, GOV, PLAYER, TRADER, or DOCKYARD, "
                 f"got {self.owner_account.account_type.value}"
             )
         if self.construction_kind is not None and self.construction_kind not in (
@@ -632,7 +633,8 @@ class PortBuyOrderBook:
 
         buyer_nature = (
             ExpenseNature.ACTIVE
-            if order.owner_account.account_type in (AccountType.PLAYER, AccountType.GOV)
+            if order.owner_account.account_type
+            in (AccountType.PLAYER, AccountType.TRADER, AccountType.GOV)
             else ExpenseNature.PASSIVE
         )
         specs: list[TransferSpec] = []
@@ -814,7 +816,11 @@ class PortBuyOrderBook:
                 if remaining_to_deliver <= order.remaining_qty
                 else order.remaining_qty
             )
-            if order.owner_account.account_type in (AccountType.PLAYER, AccountType.GOV):
+            if order.owner_account.account_type in (
+                AccountType.PLAYER,
+                AccountType.TRADER,
+                AccountType.GOV,
+            ):
                 avail_money_raw = market.ledger.balance_of(order.owner_account).raw
                 if avail_money_raw <= 0:
                     continue

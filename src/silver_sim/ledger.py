@@ -156,6 +156,7 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
                 AccountType.PLAYER,
+                AccountType.TRADER,
             }
         ),
     ),
@@ -194,6 +195,7 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
                 AccountType.PLAYER,
+                AccountType.TRADER,
             }
         ),
         frozenset({AccountType.MARS_POOL}),

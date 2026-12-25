@@ -25,9 +25,13 @@ const SLOT_SIZE: int = 3
 ## 未指定會計成本時沿用業務總成本（對應 Python 的 None）。
 const ACCT_COST_SAME_AS_TOTAL: int = -1
 
-## 倉庫持有者類型（排序依字串值：city < player）。
-enum OwnerType { CITY, PLAYER }
-const OWNER_TYPE_VALUES: PackedStringArray = ["city", "player"]
+## 倉庫持有者類型（排序依字串值：city < player < trader）。
+enum OwnerType { CITY, PLAYER, TRADER }
+const OWNER_TYPE_VALUES: PackedStringArray = ["city", "player", "trader"]
+
+
+static func is_private_merchant_owner_type(p_owner_type: int) -> bool:
+	return p_owner_type == OwnerType.PLAYER or p_owner_type == OwnerType.TRADER
 
 var owner_type: int = OwnerType.CITY
 var city_id: String = ""

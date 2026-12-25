@@ -138,8 +138,9 @@ class WorkshopSettlementSpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Workshop owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Workshop owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         if self.worker_class not in EMPLOYABLE_CLASSES:
             raise ValueError(
                 f"Worker class {self.worker_class.value} is not employable (RICH do not work)"
@@ -173,8 +174,9 @@ class HousingOccupancySpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Housing owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         for cls, count in self.residents_by_class:
             if count < 0:
                 raise ValueError(f"Resident count for {cls.value} cannot be negative")

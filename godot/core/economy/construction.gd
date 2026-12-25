@@ -50,7 +50,7 @@ const EVENT_CONSTRUCTION_DIRECT_BUY: String = "record_construction_direct_materi
 const CITY_SIDE_ACCOUNT_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury"]
 const DIRECT_BUY_ACCOUNT_TYPES: PackedStringArray = ["city_lord", "city_treasury"]
 const WALLET_GATE_ACCOUNT_TYPES: PackedStringArray = ["city", "city_lord"]
-const ALLOWED_OWNER_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury", "player"]
+const ALLOWED_OWNER_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury", "player", "trader"]
 
 ## 編號前綴、寬度、分類帳備忘錄與預設參數邊界常數（來源：construction.py L197-202, L571, L622, L680, L1020 規格已定）。
 const PROJECT_ID_PREFIX: String = "proj_"
@@ -619,7 +619,12 @@ func _validate_owner_and_warehouse(owner_account: Variant, owner_warehouse: Ware
 			Int128Math._fail(ERR_VALUE)
 			return false
 	else:
-		if owner_warehouse.owner_type != Warehouse.OwnerType.PLAYER:
+		var expected_wh_type: int = (
+			Warehouse.OwnerType.PLAYER
+			if String(acct[ACCT_TYPE_POS]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+			else Warehouse.OwnerType.TRADER
+		)
+		if owner_warehouse.owner_type != expected_wh_type:
 			Int128Math._fail(ERR_VALUE)
 			return false
 		if owner_warehouse.owner_id != acct[ACCT_ENTITY_POS]:
@@ -725,7 +730,10 @@ func _charge_construction_cost(
 
 	var nature: int = (
 		Ledger.ExpenseNature.ACTIVE
-		if owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+		if (
+			owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+			or owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+		)
 		else Ledger.ExpenseNature.PASSIVE
 	)
 	var ok_id: int = ledger.transfer(
