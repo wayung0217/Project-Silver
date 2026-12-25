@@ -239,7 +239,14 @@ func _run_all() -> void:
 	_assert_eq_int(int(yd0.get("tribute_interval_days", 0)), 90, "季度盈餘上貢週期應為 90 日")
 	_assert_eq_int(int(yd0.get("review_interval_days", 0)), 180, "商首評議週期應為 180 日")
 	_assert_true((ym_modal.get_controls()["donate_buttons"] as Dictionary).is_empty(), "Stage 1 應隱藏舊制捐輸按鈕")
-	_assert_true((ym_modal.get_controls()["tax_buttons"] as Dictionary).is_empty(), "Stage 1 應隱藏舊制手動調稅按鈕")
+	var init_tax_btns: Dictionary = ym_modal.get_controls()["tax_buttons"] as Dictionary
+	var init_lr_btns: Dictionary = ym_modal.get_controls()["land_rent_buttons"] as Dictionary
+	_assert_eq_int(init_tax_btns.size(), 3, "G28 polity_governance 應呈現法定三檔外商關稅按鈕")
+	_assert_eq_int(init_lr_btns.size(), 3, "G28 polity_governance 應呈現法定三檔外商工坊地租按鈕")
+	for tb_v in init_tax_btns.values():
+		_assert_true((tb_v as Button).disabled, "非現任商首時關稅按鈕應停用")
+	for lb_v in init_lr_btns.values():
+		_assert_true((lb_v as Button).disabled, "非現任商首時外商工坊地租按鈕應停用")
 	_assert_true(not (ym_modal.get_controls()["btn_register_mayor"] as Button).visible, "Stage 1 應隱藏舊制參選按鈕（保留物件不釋放）")
 
 	screen.call("open_shipyard_modal", TEST_TARGET_PORT, fid, ShipyardModal.TAB_BUILD)
@@ -340,6 +347,11 @@ func _run_all() -> void:
 				)
 			)
 			_assert_true(tid >= 0, "測試公庫注資應成功")
+			world.accounting_engine().record_land_rent_transfer(
+				[Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.MARS_POOL], Ledger.MARS_POOL_ENTITY_ID],
+				tr_ref,
+				topup
+			)
 		var auth_res: Dictionary = session.execute_authorize_governor_port_project(TEST_TARGET_PORT, chosen_pid)
 		_assert_true(bool(auth_res.get("ok", false)), "商首授權公庫撥款立項應成功: %s" % String(auth_res.get("message", auth_res.get("error", ""))))
 		_assert_true(pg.call("active_port_project", TEST_TARGET_PORT) != null, "授權立項後寧波應存在進行中公庫工程")
